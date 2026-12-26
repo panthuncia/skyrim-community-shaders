@@ -1,11 +1,10 @@
 #include "Hooks.h"
-#include "Snapshot/Holders.h"
 #include "Features/CameraLatencyFix/LateLook.h"
 #include "Features/Upscaling/ExternalLimits.h"
 #include "Snapshot/EngineReads.h"
+#include "Snapshot/Holders.h"
 
 #include "CSEditor/EditorWindow.h"
-#include "HangWatchdog.h"
 #include "EnginePorts/Constants/EngineConstants.h"
 #include "EnginePorts/Engine.h"
 #include "EnginePorts/ImageSpace/ImageSpace.h"
@@ -15,6 +14,7 @@
 #include "EnginePorts/Textures/EngineTextures.h"
 #include "EnginePorts/Tripwire/ForeignDraws.h"
 #include "EnginePorts/Tripwire/Tripwire.h"
+#include "HangWatchdog.h"
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/GpuLoadPass.h"
 #include "RenderGraph/GpuTimingSource.h"
@@ -35,8 +35,8 @@
 #include "EngineFix.h"
 #include "Feature.h"
 #include "Globals.h"
-#include "Menu.h"
 #include "Input/CursorGate.h"
+#include "Menu.h"
 #include "Menu/HardwareCursor.h"
 #include "RenderGraph/Native/FreeSlice.h"
 #include "RenderGraph/Native/Native.h"
@@ -48,11 +48,15 @@
 #include "Util.h"
 
 #include "CSEditor/SceneManager/WeatherTransition.h"
+#include "EnginePorts/Bink/Bink.h"
+#include "EnginePorts/Buffers/EngineBuffers.h"
+#include "EnginePorts/LoadingScreen/LoadingScreen.h"
 #include "Features/DrawcallLimitFix.h"
 #include "Features/Effects11.h"
 #include "Features/ExtendedHorizon.h"
 #include "Features/HDRDisplay.h"
 #include "Features/InteriorSun.h"
+#include "Features/PerformanceOverlay.h"
 #include "Features/PostProcessing.h"
 #include "Features/ProceduralAurora.h"
 #include "Features/RealRain.h"
@@ -63,19 +67,15 @@
 #include "Features/Skin.h"
 #include "Features/SkySync.h"
 #include "Features/Upscaling.h"
-#include "Features/PerformanceOverlay.h"
 #include "Features/Upscaling/FramePresenter.h"
 #include "Features/Upscaling/Streamline.h"
 #include "RenderGraph/FrameAnchors.h"
-#include "EnginePorts/Bink/Bink.h"
-#include "EnginePorts/LoadingScreen/LoadingScreen.h"
-#include "EnginePorts/Buffers/EngineBuffers.h"
 #include "RenderGraph/RenderGraphRuntime.h"
+#include "Snapshot/Publication.h"
+#include "TextureStreaming/Streamer.h"
+#include "Utils/FrameTiming.h"
 #include "Utils/ImportCallSites.h"
 #include "Vram/BlockTrim.h"
-#include "TextureStreaming/Streamer.h"
-#include "Snapshot/Publication.h"
-#include "Utils/FrameTiming.h"
 
 #include <intrin.h>
 #include <unordered_map>
@@ -86,16 +86,15 @@ namespace
 
 	std::unordered_map<void*, std::shared_ptr<const ShaderBytecode>> ShaderBytecodeMap;
 	std::mutex ShaderBytecodeMutex;
-	[[maybe_unused]] const bool g_shaderBytecodeHolders = Snapshot::Holders::Register({ .name = "Hooks.ShaderBytecode", .bound = Snapshot::Holders::Bound::Process,
-		.side = Snapshot::Holders::Side::Any,
-		.count = [] {
-			std::scoped_lock lock(ShaderBytecodeMutex);
-			Snapshot::Holders::Count count{ .items = ShaderBytecodeMap.size() };
-			for (const auto& [shader, bytecode] : ShaderBytecodeMap)
-				count.bytes += bytecode ? bytecode->size() : 0;
-			return count;
-		},
-		.limit = "unbounded, with shader dumping on only: one per engine shader ever created, keyed by its raw pointer", .holds = "a copy of an engine shader's bytecode" });
+	[[maybe_unused]] const bool g_shaderBytecodeHolders = Snapshot::Holders::Register({ .name = "Hooks.ShaderBytecode", .bound = Snapshot::Holders::Bound::Process, .side = Snapshot::Holders::Side::Any, .count = [] {
+																						   std::scoped_lock lock(ShaderBytecodeMutex);
+																						   Snapshot::Holders::Count count{ .items = ShaderBytecodeMap.size() };
+																						   for (const auto& [shader, bytecode] : ShaderBytecodeMap)
+																							   count.bytes += bytecode ? bytecode->size() : 0;
+																						   return count;
+																					   },
+		.limit = "unbounded, with shader dumping on only: one per engine shader ever created, keyed by its raw pointer",
+		.holds = "a copy of an engine shader's bytecode" });
 	std::mutex ShaderDumpMutex;
 
 	void NormalizeLegacyUtilityDescriptors(const RE::BSShader& a_shader, uint& a_vertexDescriptor, uint& a_pixelDescriptor)
@@ -504,22 +503,22 @@ struct IDXGISwapChain_Present
 
 		HRESULT retval;
 		{
-		ZoneScopedN("CS.Present.Chain");
-		retval = globals::features::hdrDisplay.HandleSwapChainPresent(
-			This,
-			SyncInterval,
-			Flags,
-			[&](IDXGISwapChain* swapChain, UINT syncInterval, UINT presentFlags) {
-				return globals::features::upscaling.PresentWithFrameGeneration(
-					swapChain, syncInterval, presentFlags,
-					[&](IDXGISwapChain* sc, UINT si, UINT f) {
-						// HDR Display's deferred composite ends the frame at its own present.
-						if (globals::features::hdrDisplay.IsPresentSuppressed())
-							return func(sc, si, f);
-						return frameEnd(sc, si, f, [](IDXGISwapChain* a_sc, UINT a_si, UINT a_f) { return func(a_sc, a_si, a_f); });
-					});
-			},
-			frameEnd);
+			ZoneScopedN("CS.Present.Chain");
+			retval = globals::features::hdrDisplay.HandleSwapChainPresent(
+				This,
+				SyncInterval,
+				Flags,
+				[&](IDXGISwapChain* swapChain, UINT syncInterval, UINT presentFlags) {
+					return globals::features::upscaling.PresentWithFrameGeneration(
+						swapChain, syncInterval, presentFlags,
+						[&](IDXGISwapChain* sc, UINT si, UINT f) {
+							// HDR Display's deferred composite ends the frame at its own present.
+							if (globals::features::hdrDisplay.IsPresentSuppressed())
+								return func(sc, si, f);
+							return frameEnd(sc, si, f, [](IDXGISwapChain* a_sc, UINT a_si, UINT a_f) { return func(a_sc, a_si, a_f); });
+						});
+				},
+				frameEnd);
 		}
 
 		// A chain that returned without presenting (occluded, a failed frame generation present).
@@ -630,8 +629,9 @@ static void LeaveFullscreenWithoutOutput(IDXGIFactory* a_factory)
 
 	DXGI_ADAPTER_DESC desc{};
 	adapter->GetDesc(&desc);
-	logger::warn("[Display] Adapter {} ({}) reports no monitor (0x{:08X}): starting borderless instead of fullscreen, which would crash. "
-				 "A dxgi.dll in the game folder, such as OptiScaler's, can cause this",
+	logger::warn(
+		"[Display] Adapter {} ({}) reports no monitor (0x{:08X}): starting borderless instead of fullscreen, which would crash. "
+		"A dxgi.dll in the game folder, such as OptiScaler's, can cause this",
 		data.uiAdapter, Util::WStringToString(desc.Description), static_cast<std::uint32_t>(hr));
 	data.fullScreen = false;
 
@@ -840,7 +840,8 @@ struct BSInputDeviceManager_PollInputDevices
 			// (sl_reflex.h: "it can even be used with mode == ReflexMode::eOff"), and it sleeps in the render loop before
 			// simulation. A limiter that waits after the present paces nothing, and a second one beside it causes spikes.
 			const uint32_t reflexLimitUs = renderedFpsLimit > 0.0 ?
-				static_cast<uint32_t>(std::lround(1000000.0 / renderedFpsLimit)) : 0u;
+			                                   static_cast<uint32_t>(std::lround(1000000.0 / renderedFpsLimit)) :
+			                                   0u;
 			Streamline::GetSingleton()->UpdateReflex(wantReflex, wantReflex && upscaling.settings.reflexBoost, upscaling.settings.reflexUseMarkersToOptimize,
 				reflexLimitUs);
 			Streamline::GetSingleton()->SetPCLMarker(Streamline::PclMarker::SimulationStart);

@@ -2,8 +2,8 @@
 
 // Tree LOD's hook point for its depth-commit hole log. Render thread.
 
-#include <cstdint>
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include <cstdint>
 
 namespace DCLF::Features::TreeLod
 {

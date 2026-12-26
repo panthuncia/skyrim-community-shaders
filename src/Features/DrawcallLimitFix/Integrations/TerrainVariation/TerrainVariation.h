@@ -4,8 +4,8 @@
 // The integration keeps that in the object's record, and the shader reads the menu's Enable Mesh Support beside it, so toggling
 // the setting changes no object. Terrain itself needs nothing per object.
 
-#include "SceneRenderer/Api/Feature.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include "SceneRenderer/Api/Feature.h"
 
 #include <cstdint>
 

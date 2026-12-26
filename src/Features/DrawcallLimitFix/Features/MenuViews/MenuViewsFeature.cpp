@@ -1,23 +1,23 @@
 // MenuViews: the detours that put CS's menu scenes in place of the engine's renders.
 
+#include "EnginePorts/Scaleform/Scaleform.h"
+#include "EnginePorts/Tripwire/PluginGaps.h"
+#include "EnginePorts/Tripwire/Tripwire.h"
 #include "Features/DrawcallLimitFix/Features/FirstPerson/FirstPerson.h"
 #include "Features/DrawcallLimitFix/Features/MenuViews/MenuScenes.h"
 #include "Features/DrawcallLimitFix/Features/MenuViews/MenuViews.h"
 #include "Features/DrawcallLimitFix/Features/MenuViews/PluginMapScenes.h"
-#include "EnginePorts/Scaleform/Scaleform.h"
-#include "EnginePorts/Tripwire/PluginGaps.h"
-#include "EnginePorts/Tripwire/Tripwire.h"
 
 #include "SceneRenderer/Api/Passes.h"
 #include "SceneRenderer/EngineAccess/Family/EngineDrawFamily.h"
 #include "SceneRenderer/Settings/Switches.h"
 
+#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/FrameAnchors.h"
 #include "RenderGraph/Native/Native.h"
 #include "Utils/NativeHooks.h"
 #include "Utils/Switches.h"
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 
 #include <intrin.h>
 
@@ -91,8 +91,7 @@ namespace DCLF::Features::MenuViews
 		}
 
 		// first-person.membranes: the shells on the arms and what they hold, in first person's colour epoch.
-		constexpr Api::PassDef kFirstPersonMembranes{ .key = "first-person.membranes", .passName = "{view}.membranes", .kind = Api::PassKind::Render,
-			.make = &Scenes::SceneDraws::MakeFirstPersonPass, .cpuPipeline = true, .recordAtExecution = true, .gpuLate = true };
+		constexpr Api::PassDef kFirstPersonMembranes{ .key = "first-person.membranes", .passName = "{view}.membranes", .kind = Api::PassKind::Render, .make = &Scenes::SceneDraws::MakeFirstPersonPass, .cpuPipeline = true, .recordAtExecution = true, .gpuLate = true };
 
 		void Install(Api::InstallContext& a_context)
 		{

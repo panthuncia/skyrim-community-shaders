@@ -6,17 +6,16 @@
 #include "Snapshot/Holders.h"
 #include "Utils/Zones.h"
 
-
-#include "SceneRenderer/Gpu/Pipelines/DrawPipelines.h"
-#include "SceneRenderer/Render/Dropped.h"
-#include "SceneRenderer/Render/IndirectDraws.h"
 #include "SceneRenderer/EngineAccess/EngineReleases.h"
 #include "SceneRenderer/Extensions/ProgramFamilies.h"
 #include "SceneRenderer/Extensions/ShadowViews.h"
 #include "SceneRenderer/Extensions/Views.h"
+#include "SceneRenderer/Gpu/Pipelines/DrawPipelines.h"
+#include "SceneRenderer/Observe/Observation.h"
+#include "SceneRenderer/Render/Dropped.h"
+#include "SceneRenderer/Render/IndirectDraws.h"
 #include "SceneRenderer/Runtime/SceneScheduler.h"
 #include "SceneRenderer/Settings/Toggles.h"
-#include "SceneRenderer/Observe/Observation.h"
 
 #include <algorithm>
 #include <atomic>
@@ -55,7 +54,7 @@ namespace SceneRenderer::Scene
 		if (!(flags & kObjectShadowOnly))
 			phases |= kSetMain;
 		if (const auto p = tables.objects[a_slot].pipelineIndex; !(flags & kObjectShadowOnly) && p < tables.pipelines.size() &&
-			LodLightingTechnique(tables.pipelines[p].passDescriptor))
+																 LodLightingTechnique(tables.pipelines[p].passDescriptor))
 			phases |= Extensions::Views().lodPhases;
 		if (!(flags & kObjectNoShadow))
 			phases |= kSetCaster | kSetCasterPoint;
@@ -169,7 +168,8 @@ namespace SceneRenderer::Scene
 		}
 		if (!a_partner || !(a_lost & kSetMain) || a_slot >= tables.objects.size())
 			return;
-		const std::uint32_t partner = tables.IsLayer(a_slot) ? tables.layerBase[a_slot] : a_slot < tables.layerOf.size() ? tables.layerOf[a_slot] : kNoObjectSlot;
+		const std::uint32_t partner = tables.IsLayer(a_slot) ? tables.layerBase[a_slot] : a_slot < tables.layerOf.size() ? tables.layerOf[a_slot] :
+		                                                                                                                   kNoObjectSlot;
 		if (partner == kNoObjectSlot || partner >= tables.objects.size())
 			return;
 		const auto mainPhases = static_cast<std::uint8_t>(kSetMain | Extensions::Views().lodPhases);
@@ -400,9 +400,9 @@ namespace SceneRenderer::Scene
 			if (linesInWindow < kLinesPerWindow) {
 				++linesInWindow;
 				logger::info("[DCLF] set resync at frame {} ({} objects, scene {}): {}{}", sceneFrame, objects, live ? "built" : "not built",
-					drawn != setPhaseMask                                 ? fmt::format("phases {:#x} -> {:#x}", setPhaseMask, drawn) :
+					drawn != setPhaseMask                                    ? fmt::format("phases {:#x} -> {:#x}", setPhaseMask, drawn) :
 					!setCursor.Continues(tables.changeLog, tablesGeneration) ? std::string("new tables or a change log the cursor cannot read on") :
-					                                                          std::string("fewer objects"),
+																			   std::string("fewer objects"),
 					skippedLines ? fmt::format(" ({} lines skipped before this one)", skippedLines) : std::string());
 				skippedLines = 0;
 			} else {
@@ -558,11 +558,11 @@ namespace SceneRenderer::Scene
 			++(a_phases ? setStats.joined : setStats.left);
 		if (before && !a_phases) {
 			const std::uint8_t participation = live ? SetParticipation(a_slot, drawn) : std::uint8_t{ 0 };
-			const std::size_t cause = !live                                                    ? 0 :
-			                          !participation                                           ? 1 :
-			                          ((participation & kSetMain) && !IsResidentSlot(a_slot))  ? 2 :
-			                          (a_slot < setWaitCause.size() && setWaitCause[a_slot])   ? 3 :
-			                                                                                     4;
+			const std::size_t cause = !live                                                   ? 0 :
+			                          !participation                                          ? 1 :
+			                          ((participation & kSetMain) && !IsResidentSlot(a_slot)) ? 2 :
+			                          (a_slot < setWaitCause.size() && setWaitCause[a_slot])  ? 3 :
+			                                                                                    4;
 			++setStats.leftBy[cause];
 			if (cause == 3 && a_slot < setWaitWhy.size())
 				++setStats.leftWaiting[(std::min<std::size_t>)(setWaitWhy[a_slot], setStats.leftWaiting.size() - 1)];
@@ -598,7 +598,8 @@ namespace SceneRenderer::Scene
 			if (slot >= objects)
 				continue;
 			// The engine's main passes of both are the base geometry's, so they are members together.
-			const std::uint32_t partner = tables.IsLayer(slot) ? tables.layerBase[slot] : slot < tables.layerOf.size() ? tables.layerOf[slot] : kNoObjectSlot;
+			const std::uint32_t partner = tables.IsLayer(slot) ? tables.layerBase[slot] : slot < tables.layerOf.size() ? tables.layerOf[slot] :
+			                                                                                                             kNoObjectSlot;
 			bool wait = false, partial = false;
 			std::uint8_t phases = CommitDecideSlot(slot, a_commit, wait, &partial);
 			if (setPartialMark.size() < objects)

@@ -4,18 +4,18 @@
 #include "SceneRenderer/Shading/LightingDescriptors.h"
 #include "SceneRenderer/EngineAccess/Lifetime.h"
 
-#include "ShaderCache.h"
-#include "SceneRenderer/Settings/Switches.h"
-#include "SceneRenderer/Settings/Toggles.h"
-#include "State.h"
-#include "SceneRenderer/Render/IndirectDraws.h"
+#include "SceneRenderer/EngineAccess/Capture/SceneCapture.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/Extensions/ClassifyInputs.h"
 #include "SceneRenderer/Extensions/MainRanges.h"
 #include "SceneRenderer/Extensions/ObjectContributors.h"
-#include "SceneRenderer/Shading/FrameGlobals.h"
 #include "SceneRenderer/Handoff/ShadowViews.h"
-#include "SceneRenderer/EngineAccess/Capture/SceneCapture.h"
+#include "SceneRenderer/Render/IndirectDraws.h"
+#include "SceneRenderer/Settings/Switches.h"
+#include "SceneRenderer/Settings/Toggles.h"
+#include "SceneRenderer/Shading/FrameGlobals.h"
+#include "ShaderCache.h"
+#include "State.h"
 
 namespace SceneRenderer
 {
@@ -347,7 +347,7 @@ namespace SceneRenderer
 			// GetRenderPasses tests refraction before the decal flags, so a refracting decal is not a decal.
 			if (f & (Bit(Flag::kRefraction) | Bit(Flag::kTempRefraction))) {
 				if (!Extensions::ObjectClassOn(Api::ObjectClass::Refraction) || !Extensions::ObjectClassOn(Api::ObjectClass::Forward) ||
-				    a_layer || a_property.materialAlpha <= 0.0f) {
+					a_layer || a_property.materialAlpha <= 0.0f) {
 					a_out.rejectedTechnique = kRefractionReject;
 					return Ineligible::Technique;
 				}
@@ -378,7 +378,7 @@ namespace SceneRenderer
 				a_out.forwardDepthTest = a_out.forwardDepthWrite = true;
 				a_out.decalGroup = a_out.decalBlendMode = a_out.decalWriteMode = 0;
 			} else if (translucent && a_out.decalGroup == 0 && !a_layer && a_out.terrainGroup == 0 &&
-			           Extensions::ObjectClassOn(Api::ObjectClass::Forward)) {
+					   Extensions::ObjectClassOn(Api::ObjectClass::Forward)) {
 				// SetupAlphaBlend (FUN_14150bc80) uses source-alpha blending for material fades even without NiAlphaProperty blending.
 				// Mode 0 would make hidden outfit meshes with alpha 0 draw opaque.
 				a_out.forward = true;

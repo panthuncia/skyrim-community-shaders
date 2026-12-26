@@ -2,18 +2,18 @@
 // StrictLightData at PS b3 as a per-draw buffer, and the particle lights' sprites (ParticleLightSprites.h). Callbacks read the feature live.
 
 #include "Features/DrawcallLimitFix/Integrations/LightLimitFix/LightLimitFix.h"
-#include "SceneRenderer/Extensions/IntegrationStatus.h"
-#include "SceneRenderer/Extensions/AncestorValues.h"
-#include "SceneRenderer/Extensions/FrameBindings.h"
-#include "SceneRenderer/Handoff/ShadowViews.h"
-#include "SceneRenderer/Scene/FrameView/FrameView.h"
 #include "Features/DrawcallLimitFix/Integrations/LightLimitFix/LocalShadowViews.h"
 #include "Features/DrawcallLimitFix/Integrations/LightLimitFix/ParticleLightSprites.h"
+#include "SceneRenderer/Extensions/AncestorValues.h"
+#include "SceneRenderer/Extensions/FrameBindings.h"
+#include "SceneRenderer/Extensions/IntegrationStatus.h"
+#include "SceneRenderer/Handoff/ShadowViews.h"
+#include "SceneRenderer/Scene/FrameView/FrameView.h"
 
+#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "Features/LightLimitFix.h"
 #include "Features/LightLimitFix/LightCulling.h"
 #include "Features/LightLimitFix/LocalShadowsPasses.h"
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 
 #include <algorithm>
 #include <array>
@@ -84,16 +84,12 @@ namespace DCLF::Integrations::LightLimitFix
 			// While loaded, its clusters light the effects and its rooms key the room index.
 			const auto loaded = a_context.RegisterClassifyInput({ .name = "light limit fix", .sample = &Loaded });
 			// The room's index in its map, looked up at a join while the map's generation is behind.
-			a_context.RegisterAncestorValue({ .name = "Light Limit Fix's room index", .recordWord = kRoomRecordWord, .none = kNoRoom,
-				.ancestorRtti = { &RoomRtti, &PortalRtti }, .whileOn = loaded, .generation = &RoomMapGeneration, .fill = &RoomMap });
+			a_context.RegisterAncestorValue({ .name = "Light Limit Fix's room index", .recordWord = kRoomRecordWord, .none = kNoRoom, .ancestorRtti = { &RoomRtti, &PortalRtti }, .whileOn = loaded, .generation = &RoomMapGeneration, .fill = &RoomMap });
 			// t35-t37, which the colour passes declare.
-			a_context.RegisterFrameGraphBuffers({ .name = "light limit fix", .firstRegister = kLightsRegister,
-				.resources = { LightCulling::kLightsId, LightCulling::kLightIndexListId, LightCulling::kLightGridId }, .indices = &GraphBufferIndices });
+			a_context.RegisterFrameGraphBuffers({ .name = "light limit fix", .firstRegister = kLightsRegister, .resources = { LightCulling::kLightsId, LightCulling::kLightIndexListId, LightCulling::kLightGridId }, .indices = &GraphBufferIndices });
 			// The local shadow cache. EarlyPrepass updates it after the reflection's faces, which read null.
-			a_context.RegisterFrameTexture({ .name = "light limit fix local shadow data", .textureRegister = kLocalShadowDataRegister,
-				.graphResources = { LocalShadowsPasses::kDataId }, .graphId = &LocalShadowsId<LocalShadowsPasses::kDataId> });
-			a_context.RegisterFrameTexture({ .name = "light limit fix local shadow maps", .textureRegister = kLocalShadowMapsRegister,
-				.graphResources = { LocalShadowsPasses::kCacheId }, .graphId = &LocalShadowsId<LocalShadowsPasses::kCacheId> });
+			a_context.RegisterFrameTexture({ .name = "light limit fix local shadow data", .textureRegister = kLocalShadowDataRegister, .graphResources = { LocalShadowsPasses::kDataId }, .graphId = &LocalShadowsId<LocalShadowsPasses::kDataId> });
+			a_context.RegisterFrameTexture({ .name = "light limit fix local shadow maps", .textureRegister = kLocalShadowMapsRegister, .graphResources = { LocalShadowsPasses::kCacheId }, .graphId = &LocalShadowsId<LocalShadowsPasses::kCacheId> });
 			// The effect sprites that give lights.
 			ParticleSprites::Install(a_context);
 			// StrictLightData, bound per draw, so frame blocks leave PS b3 out.

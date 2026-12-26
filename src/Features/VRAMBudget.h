@@ -125,7 +125,7 @@ private:
 	std::atomic<std::uint64_t> budget = 0;
 	std::atomic<std::uint32_t> cellsUnloaded = 0;
 	std::atomic<std::uint32_t> steps = 0;
-	std::atomic<std::uint32_t> holds = 0;  // steps that did not pay
+	std::atomic<std::uint32_t> holds = 0;                // steps that did not pay
 	std::atomic<std::uint32_t> cellsReturned = 0;        // unloaded cells loaded again within kWatch
 	std::atomic<std::uint32_t> cellsReturnedByGrid = 0;  // of those, the ones first seen already in the grid
 	std::atomic<float> lastStepMs = 0.0f;

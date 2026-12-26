@@ -1,12 +1,12 @@
 // The draw is not indexed: the vertex stage reads its index from BeamIndices by SV_VertexID. The band and area layer are
 // push constants.
 #include "PostProcessing/PhysicalLensFlare/resources.hlsli"
-#define PHYSICAL_LENS_BEAM_RESOURCES(X)               \
-	X(SRV, StructuredBuffer<float4>, Rays, 0)         \
-	X(SRV, StructuredBuffer<Source>, Sources, 1)      \
-	X(SRV, StructuredBuffer<Job>, Jobs, 3)            \
-	X(SRV, StructuredBuffer<Bundle>, Bundles, 4)      \
-	X(SRV, Texture2D<float4>, ApertureField, 5)       \
+#define PHYSICAL_LENS_BEAM_RESOURCES(X)          \
+	X(SRV, StructuredBuffer<float4>, Rays, 0)    \
+	X(SRV, StructuredBuffer<Source>, Sources, 1) \
+	X(SRV, StructuredBuffer<Job>, Jobs, 3)       \
+	X(SRV, StructuredBuffer<Bundle>, Bundles, 4) \
+	X(SRV, Texture2D<float4>, ApertureField, 5)  \
 	X(SAMPLER, SamplerState, ApertureSampler, 0)
 struct GhostChannelConstants
 {
@@ -46,10 +46,10 @@ struct Vertex
 float Cross(float2 a, float2 b) { return a.x * b.y - a.y * b.x; }
 #ifdef PHYSICAL_LENS_AREA_LAYERS
 #	define RETURN_BEAM                                                              \
-			{                                                                            \
-				output.Position.xy = AreaRasterPosition(output.Position.xy, CoarsePass); \
-				return output;                                                           \
-			}
+		{                                                                            \
+			output.Position.xy = AreaRasterPosition(output.Position.xy, CoarsePass); \
+			return output;                                                           \
+		}
 #else
 #	define RETURN_BEAM return output
 #endif

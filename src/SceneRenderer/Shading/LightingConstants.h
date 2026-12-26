@@ -12,9 +12,9 @@
 
 #include "SceneRenderer/Extensions/ObjectContributors.h"
 #include "SceneRenderer/Extensions/ProgramFamilies.h"
-#include "SceneRenderer/Shading/ConstantEvaluator.h"
-#include "SceneRenderer/Scene/Model/Tables.h"
 #include "SceneRenderer/Scene/Model/FrameTables.h"
+#include "SceneRenderer/Scene/Model/Tables.h"
+#include "SceneRenderer/Shading/ConstantEvaluator.h"
 
 namespace SceneRenderer
 {
@@ -27,9 +27,9 @@ namespace SceneRenderer
 	inline constexpr std::uint32_t kVSWorld = 0;
 	inline constexpr std::uint32_t kVSPreviousWorld = 1;
 	inline constexpr std::uint32_t kVSLandBlendParams = 3;  // MTLand, per object
-	inline constexpr std::uint32_t kVSTreeParams = 4;   // TreeAnim wind, per object
+	inline constexpr std::uint32_t kVSTreeParams = 4;       // TreeAnim wind, per object
 	inline constexpr std::uint32_t kVSWindTimers = 5;
-	inline constexpr std::uint32_t kVSTextureProj = 6;      // ProjectedUV, per object
+	inline constexpr std::uint32_t kVSTextureProj = 6;       // ProjectedUV, per object
 	inline constexpr std::uint32_t kVSLeftEyeCenter = 9;     // first PerMaterial VS variable
 	inline constexpr std::uint32_t kVSTexcoordOffset = 11;   // the frame's, because texture transforms patch the rows
 	inline constexpr std::uint32_t kVSHighDetailRange = 12;  // first PerTechnique VS variable

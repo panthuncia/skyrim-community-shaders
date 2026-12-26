@@ -12,9 +12,13 @@
 // Advanced Skin's material table (Integrations/AdvancedSkin/SkinMaterials.cpp) and the landscape seams' quad table
 // (Features/Landscape/LandscapeSeams.cpp) are the models.
 
+#include "Features/DrawcallLimitFix/Features/Water/Diagnostics/WaterTrace.h"
+#include "Features/DrawcallLimitFix/Features/Water/Draw/WaterDraw.h"
+#include "Features/DrawcallLimitFix/Features/Water/Port/WaterPort.h"
 #include "Features/DrawcallLimitFix/Features/Water/Scene/WaterScene.h"
-#include "SceneRenderer/EngineAccess/LiveReads.h"
+#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneCapture.h"
+#include "SceneRenderer/EngineAccess/LiveReads.h"
 #include "SceneRenderer/Extensions/Commits.h"
 #include "SceneRenderer/Extensions/CoordinatorComponents.h"
 #include "SceneRenderer/Extensions/FrameBindings.h"
@@ -31,14 +35,10 @@
 #include "SceneRenderer/Runtime/KeptState.h"
 #include "SceneRenderer/Scene/Model/SceneMirror.h"
 #include "SceneRenderer/Scene/Model/Tables.h"
-#include "Features/DrawcallLimitFix/Features/Water/Diagnostics/WaterTrace.h"
-#include "Features/DrawcallLimitFix/Features/Water/Draw/WaterDraw.h"
-#include "Features/DrawcallLimitFix/Features/Water/Port/WaterPort.h"
 #include "SceneRenderer/Shading/FrameGlobals.h"
 #include "Snapshot/FrameCamera.h"
 #include "Snapshot/PresentationClock.h"
 #include "Snapshot/Publication.h"
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 
 #include <ORGModuleServices/GrowableBufferTypes.h>
 
@@ -301,7 +301,7 @@ namespace DCLF::Features::Water::WaterScene
 			std::vector<MaterialEntry> rows = std::vector<MaterialEntry>(1);
 			Api::FreeRows freeRows;
 			std::unordered_map<const void*, std::uint32_t> rowOf;
-			std::vector<MemberSlot> slots;      // by slot
+			std::vector<MemberSlot> slots;       // by slot
 			std::vector<std::uint32_t> members;  // the slots with a row
 			Port::FrameInputs frame;
 			bool haveFrame = false;
@@ -623,17 +623,14 @@ namespace DCLF::Features::Water::WaterScene
 
 	void RegisterRows(Api::InstallContext& a_context)
 	{
-		rowFamily = a_context.RegisterTableFamily({ .name = "water rows", .make = &MakeRows, .assign = &AssignRows, .same = &SameRows, .clear = &ClearRows,
-			.recycle = &RecycleRow, .recordWord = kWaterRecordWord, .rows = &RowCount });
+		rowFamily = a_context.RegisterTableFamily({ .name = "water rows", .make = &MakeRows, .assign = &AssignRows, .same = &SameRows, .clear = &ClearRows, .recycle = &RecycleRow, .recordWord = kWaterRecordWord, .rows = &RowCount });
 		component = a_context.RegisterCoordinatorComponent({ .name = "water-rows", .make = &MakeRowsComponent, .residency = { .resident = &ListWater, .left = &UnlistWater } });
 		rowsScene = a_context.RegisterSceneResources(
 			{ .name = "water-rows", .setup = &SetupRowsScene, .registerGraph = &RegisterRowsGraph, .require = &RequireRows, .fit = &FitRows, .latched = &LatchedFrame });
 		a_context.RegisterCommitHook({ .name = "water-rows", .commit = &CommitRows });
 		a_context.RegisterFrameBinding({ .name = "water object rows SRV", .textureRegister = Indirect::kObjectRowsRegister, .select = &SelectRows });
 		materialPool = a_context.RegisterFrameRowSet(
-			{ .name = "water-materials", .stride = sizeof(WaterMaterialRow), .kick = &KickMaterials, .sample = &SampleMaterials, .send = &SendMaterials,
-				.require = [](const Api::FrameRowSetRequirements& a_requirements) -> std::uint64_t { return a_requirements.posted; },
-				.postRows = [] { return materialRows.load(std::memory_order_acquire); } });
+			{ .name = "water-materials", .stride = sizeof(WaterMaterialRow), .kick = &KickMaterials, .sample = &SampleMaterials, .send = &SendMaterials, .require = [](const Api::FrameRowSetRequirements& a_requirements) -> std::uint64_t { return a_requirements.posted; }, .postRows = [] { return materialRows.load(std::memory_order_acquire); } });
 		a_context.RegisterFrameBinding({ .name = "water frame row SRV", .textureRegister = kFrameRowRegister, .select = &SelectFrame });
 		a_context.RegisterFrameBinding({ .name = "water materials SRV", .textureRegister = kMaterialPoolRegister, .select = &SelectMaterials });
 		a_context.RegisterShadingField(

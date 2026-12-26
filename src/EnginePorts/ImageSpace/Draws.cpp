@@ -2,17 +2,17 @@
 // each draw's step.
 
 #include "EnginePorts/ImageSpace/Draws.h"
-#include "EnginePorts/ImageSpace/StepSource.h"
+#include "EnginePorts/Constants/EngineConstants.h"
 #include "EnginePorts/ImageSpace/ChainSteps.h"
 #include "EnginePorts/ImageSpace/Core.h"
 #include "EnginePorts/ImageSpace/MenuSteps.h"
 #include "EnginePorts/ImageSpace/NativePost.h"
 #include "EnginePorts/ImageSpace/NativeSteps.h"
 #include "EnginePorts/ImageSpace/StartSteps.h"
+#include "EnginePorts/ImageSpace/StepSource.h"
 #include "EnginePorts/ImageSpace/Steps.h"
 #include "EnginePorts/ImageSpace/WorldSteps.h"
 #include "Globals.h"
-#include "EnginePorts/Constants/EngineConstants.h"
 #include "RenderGraph/Frame/FrameDriver.h"
 #include "RenderGraph/Frame/PostChain.h"
 #include "RenderGraph/Frame/Variables.h"
@@ -144,8 +144,9 @@ namespace RenderGraph::Engine::ImageSpace
 		const auto shape = EngineShapeNow();
 		if (!Frame::Vars::Set(Frame::Vars::EngineImageSpace(), shape, a_writer))
 			return;
-		logger::info("[ORG] ImageSpace: the engine's shape changed ({}): luminance {}, SAO {}, displacement {}, flow copies {}, effects {}, states {}, "
-					 "heightmap steps {}, TAA water {}, compute SAO {}, SAO on {}",
+		logger::info(
+			"[ORG] ImageSpace: the engine's shape changed ({}): luminance {}, SAO {}, displacement {}, flow copies {}, effects {}, states {}, "
+			"heightmap steps {}, TAA water {}, compute SAO {}, SAO on {}",
 			a_writer, shape.luminanceLevels, shape.saoLevels, shape.displacementSize, shape.flowCopySize, shape.effects, shape.states, shape.heightmapSteps,
 			shape.taaWater, shape.saoCs, shape.sao);
 		// The composites' programs build from the first shape with their effects, not from their first revision.

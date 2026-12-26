@@ -6,8 +6,8 @@
 // See dclf-architecture.md, "Fades on the GPU".
 // It must stay last in FeatureList.cpp so every shared registration point keeps its order.
 
-#include "SceneRenderer/Api/Feature.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include "SceneRenderer/Api/Feature.h"
 
 namespace DCLF::Features::Fades
 {

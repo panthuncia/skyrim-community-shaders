@@ -3,8 +3,8 @@
 // They are kept apart from VolumetricCloudsPasses.cpp, which stages each frame's work, because they are long.
 
 // volk must precede every Vulkan header in this translation unit.
-#include <rhi_interop_vulkan.h>
 #include <Resources/GloballyIndexedResource.h>
+#include <rhi_interop_vulkan.h>
 
 #include "Features/PhysicalSky/VolumetricCloudsPassesInternal.h"
 

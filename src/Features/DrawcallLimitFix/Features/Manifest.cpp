@@ -4,20 +4,6 @@
 // Contribution keys (techniques, geometry types, Core class values) are not listed, because the install fails a key two features claim.
 
 // ViewEpoch.h first, because volk must precede every Vulkan header.
-#include "SceneRenderer/Render/Epochs/ViewEpoch.h"
-#include "Features/DrawcallLimitFix/Features/TreeWind/TreeWindScene.h"
-#include "SceneRenderer/Extensions/Commits.h"
-#include "SceneRenderer/Extensions/DeferredRanges.h"
-#include "SceneRenderer/Extensions/FrameBindings.h"
-#include "SceneRenderer/Extensions/Materials.h"
-#include "SceneRenderer/Extensions/ViewCommon.h"
-#include "SceneRenderer/Extensions/Views.h"
-#include "SceneRenderer/Gpu/Pipelines/DrawPipelines.h"
-#include "SceneRenderer/Render/Resources/GpuLayouts.h"
-#include "SceneRenderer/Scene/Model/Records.h"
-#include "SceneRenderer/Scene/Model/SceneSet.h"
-#include "SceneRenderer/Shading/ConstantEvaluator.h"
-#include "SceneRenderer/Shading/LightingConstants.h"
 #include "Features/DrawcallLimitFix/Features/Decals/Decals.h"
 #include "Features/DrawcallLimitFix/Features/Effects/EffectConstants.h"
 #include "Features/DrawcallLimitFix/Features/FirstPerson/FirstPerson.h"
@@ -31,6 +17,7 @@
 #include "Features/DrawcallLimitFix/Features/Shadows/Sun/Sun.h"
 #include "Features/DrawcallLimitFix/Features/TreeLod/TreeLod.h"
 #include "Features/DrawcallLimitFix/Features/TreeWind/TreeWind.h"
+#include "Features/DrawcallLimitFix/Features/TreeWind/TreeWindScene.h"
 #include "Features/DrawcallLimitFix/Features/Water/Draw/WaterDraw.h"
 #include "Features/DrawcallLimitFix/Features/Water/Scene/WaterScene.h"
 #include "Features/DrawcallLimitFix/Integrations/AdvancedSkin/AdvancedSkin.h"
@@ -40,12 +27,12 @@
 #include "Features/DrawcallLimitFix/Integrations/ExtendedMaterials/ExtendedMaterials.h"
 #include "Features/DrawcallLimitFix/Integrations/HairSpecular/HairSpecular.h"
 #include "Features/DrawcallLimitFix/Integrations/IBL/IBL.h"
+#include "Features/DrawcallLimitFix/Integrations/InteriorSun/InteriorSun.h"
+#include "Features/DrawcallLimitFix/Integrations/InteriorSun/WindowEntries.h"
 #include "Features/DrawcallLimitFix/Integrations/LightLimitFix/LightLimitFix.h"
 #include "Features/DrawcallLimitFix/Integrations/PhysicalSky/PhysicalSky.h"
 #include "Features/DrawcallLimitFix/Integrations/ScreenSpaceShadows/ScreenSpaceShadows.h"
 #include "Features/DrawcallLimitFix/Integrations/Skylighting/Skylighting.h"
-#include "Features/DrawcallLimitFix/Integrations/InteriorSun/InteriorSun.h"
-#include "Features/DrawcallLimitFix/Integrations/InteriorSun/WindowEntries.h"
 #include "Features/DrawcallLimitFix/Integrations/SubsurfaceScattering/SubsurfaceScattering.h"
 #include "Features/DrawcallLimitFix/Integrations/TerrainBlending/TerrainBlending.h"
 #include "Features/DrawcallLimitFix/Integrations/TerrainHelper/TerrainHelper.h"
@@ -57,6 +44,19 @@
 #include "Features/DrawcallLimitFix/Integrations/WaterEffects/WaterEffects.h"
 #include "Features/DrawcallLimitFix/Integrations/WetnessEffects/WetnessEffects.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include "SceneRenderer/Extensions/Commits.h"
+#include "SceneRenderer/Extensions/DeferredRanges.h"
+#include "SceneRenderer/Extensions/FrameBindings.h"
+#include "SceneRenderer/Extensions/Materials.h"
+#include "SceneRenderer/Extensions/ViewCommon.h"
+#include "SceneRenderer/Extensions/Views.h"
+#include "SceneRenderer/Gpu/Pipelines/DrawPipelines.h"
+#include "SceneRenderer/Render/Epochs/ViewEpoch.h"
+#include "SceneRenderer/Render/Resources/GpuLayouts.h"
+#include "SceneRenderer/Scene/Model/Records.h"
+#include "SceneRenderer/Scene/Model/SceneSet.h"
+#include "SceneRenderer/Shading/ConstantEvaluator.h"
+#include "SceneRenderer/Shading/LightingConstants.h"
 
 #include <array>
 #include <cstddef>
@@ -508,7 +508,7 @@ namespace DCLF::Features
 		"a material contributor's feature texture registers are not ascending, below t16, past t127, Core's, a frame binding's, a frame "
 		"texture's, a graph buffer's, a frame data register or another contributor's, or more than MaterialRecord's feature slots");
 	static_assert(FeatureTextureSlotsDecoded(), "the feature texture registers, ascending, are not DCLFMaterialTextureIndex's slots (t80 on)");
-	static_assert(FrameConstantRowsValid(),"a frame constant row is outside Core's feature rows of PS b13 or another row's");
+	static_assert(FrameConstantRowsValid(), "a frame constant row is outside Core's feature rows of PS b13 or another row's");
 	static_assert(ViewBitsValid(kFeatureObjectBits, std::size(kFeatureObjectBits), 0u, ~0u), "a feature object bit is not one bit or is another's");
 	static_assert(PropertyBitsValid(), "a property bits registration has no bits or another's");
 	static_assert(ObjectFlagsValid(), "a feature's object flags are Core's (outside kFeatureObjectFlags) or another feature's");
@@ -518,7 +518,8 @@ namespace DCLF::Features
 		for (const std::uint32_t flags : kObjectFlags)
 			all |= flags;
 		return all == kFeatureObjectFlags;
-	}(), "kFeatureObjectFlags holds a bit no feature declares");
+	}(),
+		"kFeatureObjectFlags holds a bit no feature declares");
 	// The root test's bits (27, 28), which DCLFObjects.hlsli and BuildDrawsCS mirror.
 	static_assert(kObjectFadeTest == 1u << 27 && kObjectHeightTest == 1u << 28, "the root test's object flags are not the shaders' bits 27 and 28");
 	static_assert(ViewBitsValid(kRecordFlags, std::size(kRecordFlags), kCoreRecordFlags, 0xFFFFFFFFu),
@@ -534,7 +535,7 @@ namespace DCLF::Features
 	static_assert(PerDrawRegistersValid(kPerDrawPSRegisters, std::size(kPerDrawPSRegisters), Extensions::kCorePerDrawPS),
 		"a per-draw buffer's register is past b13, Core's or another per-draw buffer's");
 	static_assert(Integrations::AdvancedSkin::kSkinPerGeometryRegister == 7, "a per-draw buffer's register is not its HLSL's");
-	static_assert(RecordWordsValid(),"a family's record words are past the object record or another family's");
+	static_assert(RecordWordsValid(), "a family's record words are past the object record or another family's");
 	static_assert(AncestorRecordWordsValid(), "an ancestor value's record word is past the object record, a family's or another ancestor value's");
 	// DCLFObjectRecord's RoomIndex, the record's first word.
 	static_assert(offsetof(BindlessObject, ancestorValue) == Integrations::LightLimitFix::kRoomRecordWord * 4, "Light Limit Fix's record word is not DCLFObjectRecord's RoomIndex");
@@ -547,7 +548,7 @@ namespace DCLF::Features
 	static_assert(Draws::kViewWater == 1u << 12 && (Draws::kViewWater & Draws::kColourViewBits) && !(Draws::kViewWater & Draws::kDepthViewBits),
 		"kViewWater is not BuildDrawsCS's bit 12, or the colour segment does not cull it, or the depth segment does");
 	static_assert(Draws::kDeferredRanges == Api::kDeferredRanges && Draws::DeferredMapHeaderWord(0) == 5 && Draws::kCountDeferredTestedWord * 4 == 176 &&
-	                  Draws::kCountDeferredDroppedWord * 4 == 188,
+					  Draws::kCountDeferredDroppedWord * 4 == 188,
 		"the deferred ranges are not BuildDrawsCS's sections and counters");
 	static_assert(Reflection::kFaces <= Draws::kMaxViewFaces, "the reflection's faces are past Core's kMaxViewFaces");
 	// BindlessObject and BindlessShading mirror the frozen DCLFObjects.hlsli, so neither size nor place may move.
@@ -564,7 +565,7 @@ namespace DCLF::Features
 	static_assert(TreeWind::kTreeRecordWord == TreeWind::kRecordBlockWord + TreeWind::kBlockWindTimers + 2, "TreeWind's record word is not DCLFWindTimers.z");
 	// The water row's reference and tag sit in DCLFTreeParams.xy, inside the record block and clear of the tree's words.
 	static_assert(Water::WaterScene::kWaterRecordWord >= TreeWind::kRecordBlockWord &&
-	                  Water::WaterScene::kWaterRecordWord + 2 <= TreeWind::kRecordBlockWord + Api::kShadingBlockWords,
+					  Water::WaterScene::kWaterRecordWord + 2 <= TreeWind::kRecordBlockWord + Api::kShadingBlockWords,
 		"the water row's record words are outside the record's feature block");
 	// The tree LOD wind reference is DCLFTreeParams.z, which DCLFTreeLodWindStartOf reads.
 	static_assert(TreeWind::kLodRecordWord == TreeWind::kRecordBlockWord + 2, "the tree LOD wind record word is not DCLFTreeParams.z");
@@ -572,17 +573,17 @@ namespace DCLF::Features
 	static_assert(Draws::kMainRangeSlotCount == static_cast<std::uint32_t>(Api::MainRangeSlot::Count) && Draws::kDecalGroups == Api::kFixedMainRanges,
 		"Api::MainRangeSlot is not GpuLayouts.h's range slots");
 	static_assert(Draws::MainRangeCountWord(static_cast<std::uint32_t>(Api::MainRangeSlot::Fixed0)) == Draws::kCountDecalGroupWord &&
-	                  Draws::MainRangeCountWord(static_cast<std::uint32_t>(Api::MainRangeSlot::Fixed1)) == Draws::kCountDecalGroupWord + 1 &&
-	                  Draws::MainRangeCountWord(static_cast<std::uint32_t>(Api::MainRangeSlot::Fixed2)) == Draws::kCountDecalLayerWord &&
-	                  Draws::MainRangeCountWord(static_cast<std::uint32_t>(Api::MainRangeSlot::Appended0)) == Draws::kCountTerrainGroupWord &&
-	                  Draws::MainRangeCountWord(static_cast<std::uint32_t>(Api::MainRangeSlot::Appended1)) == Draws::kCountTerrainGroupWord + 1,
+					  Draws::MainRangeCountWord(static_cast<std::uint32_t>(Api::MainRangeSlot::Fixed1)) == Draws::kCountDecalGroupWord + 1 &&
+					  Draws::MainRangeCountWord(static_cast<std::uint32_t>(Api::MainRangeSlot::Fixed2)) == Draws::kCountDecalLayerWord &&
+					  Draws::MainRangeCountWord(static_cast<std::uint32_t>(Api::MainRangeSlot::Appended0)) == Draws::kCountTerrainGroupWord &&
+					  Draws::MainRangeCountWord(static_cast<std::uint32_t>(Api::MainRangeSlot::Appended1)) == Draws::kCountTerrainGroupWord + 1,
 		"a main range slot does not read BuildDrawsCS's count word for it");
 	// Decal group bits g draw in slot Fixed(g - 1).
 	static_assert(static_cast<std::uint32_t>(Decals::kOpaqueRange) == 1 - 1 && static_cast<std::uint32_t>(Decals::kBlendedRange) == 2 - 1 &&
-	                  static_cast<std::uint32_t>(Decals::kLayerRange) == 3 - 1,
+					  static_cast<std::uint32_t>(Decals::kLayerRange) == 3 - 1,
 		"Decals' range slots are not its groups' (ObjectDecalGroup - 1)");
 	// Terrain group bits g draw in slot Appended(g - 1).
 	static_assert(static_cast<std::uint32_t>(Integrations::TerrainBlending::kTerrainRange) == static_cast<std::uint32_t>(Api::MainRangeSlot::Appended0) + 1 - 1 &&
-	                  static_cast<std::uint32_t>(Integrations::TerrainBlending::kNoBlendRange) == static_cast<std::uint32_t>(Api::MainRangeSlot::Appended0) + 2 - 1,
+					  static_cast<std::uint32_t>(Integrations::TerrainBlending::kNoBlendRange) == static_cast<std::uint32_t>(Api::MainRangeSlot::Appended0) + 2 - 1,
 		"Terrain Blending's range slots are not its terrain groups' (Appended0 + group - 1)");
 }

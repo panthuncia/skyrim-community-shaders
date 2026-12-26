@@ -45,8 +45,8 @@ namespace RenderGraph::TestSupport
 		struct GraphHarnessState
 		{
 			bool reloadAsked = false;
-			std::uint64_t reloadSerial = 0;  // the registry's before the reload was asked
-			std::uint64_t nvperfCapture = 0;                         // 0 for none started
+			std::uint64_t reloadSerial = 0;   // the registry's before the reload was asked
+			std::uint64_t nvperfCapture = 0;  // 0 for none started
 		};
 
 		GraphHarnessState& GraphHarness()
@@ -201,7 +201,9 @@ namespace RenderGraph::TestSupport
 				return true;
 			});
 			AddGraphCommand("list-barriers", [](const std::string& a_arg, std::string&) {
-				org::diagnostics::DiagnosticSkipListBarriers().store(a_arg == "external" ? 1 : a_arg == "all" ? 2 : 0, std::memory_order_relaxed);
+				org::diagnostics::DiagnosticSkipListBarriers().store(a_arg == "external" ? 1 : a_arg == "all" ? 2 :
+																												0,
+					std::memory_order_relaxed);
 				RebuildForSwitch("list-barriers");
 				return true;
 			});

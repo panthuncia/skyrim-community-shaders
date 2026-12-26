@@ -1,16 +1,16 @@
 // The water reflection's epoch: the frame's faces committed inside the depth commit, which hosts their passes, and the view's
 // report lines.
 
+#include "Features/DrawcallLimitFix/Features/Reflection/ReflectionFaces.h"
 #include "Features/DrawcallLimitFix/Features/Reflection/ReflectionView.h"
 #include "Utils/Zones.h"
-#include "Features/DrawcallLimitFix/Features/Reflection/ReflectionFaces.h"
 
+#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "SceneRenderer/Gpu/Pipelines/DrawPipelines.h"
 #include "SceneRenderer/Gpu/Pipelines/DrawPipelinesRhi.h"
 #include "SceneRenderer/Render/IndirectDraws.h"
 #include "SceneRenderer/Scene/FrameView/FrameView.h"
 #include "SceneRenderer/Scene/Model/SceneSet.h"
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 
 #include <algorithm>
 #include <array>
@@ -102,14 +102,16 @@ namespace DCLF::Features::Reflection
 		const auto& s = reflection.skipped;
 		const bool facesReady = std::ranges::any_of(state->faces, [](const auto& a_faces) { return a_faces.ready; });
 		const bool facesOwned = std::ranges::any_of(state->facesOwned, [](bool a_owned) { return a_owned; });
-		std::string text = fmt::format("[DCLF] reflection faces: {} captured (targets colour {}, depth {}); {} LOD pipeline slots, {} forward programs and {} forward pipelines ready, "
-									   "tree LOD's {}; forward pipelines {} requested, {} built, {} failed{}\n",
+		std::string text = fmt::format(
+			"[DCLF] reflection faces: {} captured (targets colour {}, depth {}); {} LOD pipeline slots, {} forward programs and {} forward pipelines ready, "
+			"tree LOD's {}; forward pipelines {} requested, {} built, {} failed{}\n",
 			reflection.facesCaptured, static_cast<int>(state->targets.colour), static_cast<int>(state->targets.depth), reflection.lodSlots, reflection.programsReady,
 			reflection.pipelinesReady, facesReady ? "ready" : "not ready", forward.forwardRequested, forward.forwardReady, forward.forwardFailed,
 			forward.forwardFailed ? " <- FAILED" : "");
-		text += fmt::format("[DCLF] reflection faces drawn: {} frames, {} epochs, {} faces drawn, {} captured after their frame's epoch{}; not drawn: {} not the set's, {} without faces, "
-							"{} not covered, {} stale inputs, {} without resources, {} failed{}; faces' tree LOD {}; "
-							"frame textures without a source: {}\n",
+		text += fmt::format(
+			"[DCLF] reflection faces drawn: {} frames, {} epochs, {} faces drawn, {} captured after their frame's epoch{}; not drawn: {} not the set's, {} without faces, "
+			"{} not covered, {} stale inputs, {} without resources, {} failed{}; faces' tree LOD {}; "
+			"frame textures without a source: {}\n",
 			reflection.updates, reflection.epochs, reflection.facesDrawn, reflection.lateFaces, reflection.lateFaces ? " <- LATE FACES" : "", s[0], s[2], s[1], s[3], s[4], s[5],
 			s[5] ? " <- EPOCH FAILED" : "", facesOwned ? "drawn" : "not drawn",
 			reflection.epochs ? NullFaceTextures(reflection.nullTextures) : std::string("no epochs"));

@@ -8,6 +8,7 @@
 #include "Deferred.h"
 #include "Features/SubsurfaceScattering.h"
 #include "Globals.h"
+#include "RenderGraph/AnchorPasses.h"
 #include "RenderGraph/ComputeProgram.h"
 #include "RenderGraph/Frame/Declare.h"
 #include "RenderGraph/FrameAnchors.h"
@@ -16,7 +17,6 @@
 #include "RenderGraph/RunGate.h"
 #include "RenderGraph/ShaderBindings.h"
 #include "RenderGraph/SharedConstants.h"
-#include "RenderGraph/AnchorPasses.h"
 #include "Utils/D3D.h"
 #include "Utils/Game.h"
 #if defined(ORG_MODULE_SERVICES_HAS_DXC)
@@ -351,4 +351,3 @@ void SubsurfaceScatteringPasses::AfterDeferredPasses()
 	if (!std::exchange(impl->ranThisFrame, false) && !std::exchange(impl->lagLogged, true))
 		logger::info("[ORG] Subsurface Scattering: a frame ran no passes (its stage lags behind the client); it draws nothing (logged once)");
 }
-

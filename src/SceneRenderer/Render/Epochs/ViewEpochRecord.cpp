@@ -1,13 +1,13 @@
 // The view epochs' recording: their passes (cull, a trees view's draw family, draws, a two-pass set's pyramid and second pass),
 // their PassDefs and graph extension.
 
-#include "SceneRenderer/Render/Internal.h"
-#include "SceneRenderer/Render/Resources/DepthPyramids.h"
-#include "SceneRenderer/Render/Passes/DrawHelpers.h"
-#include "SceneRenderer/Render/Epochs/GraphConditions.h"
-#include "SceneRenderer/Render/Epochs/ScheduleExecutor.h"
 #include "SceneRenderer/Extensions/PassContext.h"
 #include "SceneRenderer/Gpu/FrameValues.h"
+#include "SceneRenderer/Render/Epochs/GraphConditions.h"
+#include "SceneRenderer/Render/Epochs/ScheduleExecutor.h"
+#include "SceneRenderer/Render/Internal.h"
+#include "SceneRenderer/Render/Passes/DrawHelpers.h"
+#include "SceneRenderer/Render/Resources/DepthPyramids.h"
 
 #include <ORGModuleServices/Passes/HzbPass.h>
 #include <Render/RenderGraph/RenderGraph.h>
@@ -362,8 +362,11 @@ namespace SceneRenderer
 						begin.height = frame.height;
 						begin.minDepth = 0.0f;
 						begin.maxDepth = frame.depthRange;
-						begin.debugName = second ? (a_prepared.depthOnly ? "DCLF view depth face, second pass" : "DCLF view face, second pass") :
-							a_prepared.depthOnly ? "DCLF view depth face" : mode == DrawMode::Faces ? "DCLF view face" : mode == DrawMode::Colour ? "DCLF first person" : "DCLF first-person depth";
+						begin.debugName = second                   ? (a_prepared.depthOnly ? "DCLF view depth face, second pass" : "DCLF view face, second pass") :
+						                  a_prepared.depthOnly     ? "DCLF view depth face" :
+						                  mode == DrawMode::Faces  ? "DCLF view face" :
+						                  mode == DrawMode::Colour ? "DCLF first person" :
+						                                             "DCLF first-person depth";
 						commands.BeginPass(begin);
 						commands.SetPrimitiveTopology(rhi::PrimitiveTopology::TriangleList);
 						commands.BindLayout(frame.indirect.zLayout);
@@ -451,8 +454,7 @@ namespace SceneRenderer
 				const auto& resources = a_context.View();
 				return MakeLatchedCopiesPass(a_context.Conditions(), [resources, scene = a_context.Main()->scene] { return ViewLatchedTargets(*resources, *scene); }, [kind = resources->traits->kind](const org::PassPrepareContext& a_preparation) {
 					const auto frame = CurrentViewFrame(a_preparation, kind);
-					return frame ? LatchedSource{ frame, frame->latched } : LatchedSource{};
-				});
+					return frame ? LatchedSource{ frame, frame->latched } : LatchedSource{}; });
 			}
 
 			std::shared_ptr<org::RenderPass> ViewBuildDraws(const Api::PassContext& a_context)

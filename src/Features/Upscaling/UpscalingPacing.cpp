@@ -195,14 +195,15 @@ double Upscaling::GetRenderedFrameRateLimit() const
 		return static_cast<double>(targetFps);
 
 	switch (GetFrameGenMethod()) {
-	case FrameGenMethod::kFSR: {
-		// FFX's replacement swapchain owns the present loop, so the limiter sees rendered frames
-		// only: the target is divided by what FFX presents per rendered frame. That is not always 2:
-		// where the render pass supplies no interpolation inputs (the main menu, load screens) FFX
-		// presents one frame per rendered frame and passes them through.
-		const uint32_t presented = Streamline::GetSingleton()->GetFrameGenerationMultiplier();
-		return static_cast<double>(targetFps) / static_cast<double>(std::max(1u, presented));
-	}
+	case FrameGenMethod::kFSR:
+		{
+			// FFX's replacement swapchain owns the present loop, so the limiter sees rendered frames
+			// only: the target is divided by what FFX presents per rendered frame. That is not always 2:
+			// where the render pass supplies no interpolation inputs (the main menu, load screens) FFX
+			// presents one frame per rendered frame and passes them through.
+			const uint32_t presented = Streamline::GetSingleton()->GetFrameGenerationMultiplier();
+			return static_cast<double>(targetFps) / static_cast<double>(std::max(1u, presented));
+		}
 	case FrameGenMethod::kDLSSG:
 		// sl.dlss_g emits its generated frame from inside the present that Reflex's frame limit
 		// throttles, so the limit lands on the presented cadence. The limiter gets the output

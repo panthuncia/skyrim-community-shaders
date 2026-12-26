@@ -1,40 +1,39 @@
 // The render thread's frame report, written at Present. Culling and GPU timings always, full statistics with CS_DCLF_STATS.
 
-#include "SceneRenderer/Observe/ReportSchedule.h"
-#include "Scene.h"
-#include "Engine.h"
 #include "Draws.h"
+#include "Engine.h"
+#include "Scene.h"
+#include "SceneRenderer/Observe/ReportSchedule.h"
 
 #include <algorithm>
 
-#include "SceneRenderer/Render/FrameDriver.h"
-#include "SceneRenderer/Extensions/Reports.h"
-#include "SceneRenderer/Render/Resources/FoliageLayout.h"
-#include "SceneRenderer/Extensions/ShadowViews.h"
 #include "SceneRenderer/Extensions/DrawFamilies.h"
+#include "SceneRenderer/Extensions/Reports.h"
+#include "SceneRenderer/Extensions/ShadowViews.h"
+#include "SceneRenderer/Render/FrameDriver.h"
+#include "SceneRenderer/Render/Resources/FoliageLayout.h"
 
 #include "Deferred.h"
-#include "SceneRenderer/Gpu/BuildExecutor.h"
-#include "Features/DrawcallLimitFix/Features/TextureStreaming/TextureStreaming.h"
-#include "SceneRenderer/Gpu/Pipelines/DrawPipelines.h"
-#include "SceneRenderer/Gpu/GpuResources.h"
 #include "EnginePorts/Textures/GpuTextures.h"
-#include "RenderGraph/RenderGraphRuntime.h"
-#include "SceneRenderer/Render/IndirectDraws.h"
-#include "SceneRenderer/Render/Resources/Helpers.h"
-#include "SceneRenderer/EngineAccess/RenderThreadBudget.h"
-#include "SceneRenderer/Scene/Coordinator/Coordinator.h"
-#include "SceneRenderer/Scene/FrameView/FrameView.h"
-#include "SceneRenderer/Gpu/Pipelines/ShaderPrograms.h"
-#include "SceneRenderer/Handoff/ShadowViews.h"
-#include "SceneRenderer/Settings/Switches.h"
-#include "SceneRenderer/Settings/Toggles.h"
+#include "Features/DrawcallLimitFix/Features/TextureStreaming/TextureStreaming.h"
+#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "RenderGraph/MemoryWindow.h"
 #include "RenderGraph/RenderGraphRuntime.h"
-#include "State.h"
+#include "SceneRenderer/EngineAccess/RenderThreadBudget.h"
+#include "SceneRenderer/Gpu/BuildExecutor.h"
+#include "SceneRenderer/Gpu/GpuResources.h"
+#include "SceneRenderer/Gpu/Pipelines/DrawPipelines.h"
+#include "SceneRenderer/Gpu/Pipelines/ShaderPrograms.h"
+#include "SceneRenderer/Handoff/ShadowViews.h"
 #include "SceneRenderer/Observe/Observation.h"
 #include "SceneRenderer/Render/Dropped.h"
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include "SceneRenderer/Render/IndirectDraws.h"
+#include "SceneRenderer/Render/Resources/Helpers.h"
+#include "SceneRenderer/Scene/Coordinator/Coordinator.h"
+#include "SceneRenderer/Scene/FrameView/FrameView.h"
+#include "SceneRenderer/Settings/Switches.h"
+#include "SceneRenderer/Settings/Toggles.h"
+#include "State.h"
 
 namespace DCLF::Reports
 {
@@ -123,8 +122,9 @@ void DCLF::Reports::Stats(std::uint32_t frame, SceneRenderer::FrameDriver::Count
 		const double frames = std::max(1u, timing.frames);
 		const auto& shaders = SceneRenderer::ShaderPrograms::Get().GetStats();
 		// Lighting programs are compiled per runtime descriptor pair (the pulled stages' literals), so a lookup pair can have several.
-		logger::info("[DCLF] SPIR-V programs: {} requested, {} ready ({} stages from cache), {} failed; shadow (Utility): {} requested, {} ready, {} failed; "
-					 "Lighting lookup pairs {}, {} with several runtime pairs (at most {})",
+		logger::info(
+			"[DCLF] SPIR-V programs: {} requested, {} ready ({} stages from cache), {} failed; shadow (Utility): {} requested, {} ready, {} failed; "
+			"Lighting lookup pairs {}, {} with several runtime pairs (at most {})",
 			shaders.requested, shaders.ready, shaders.fromCache, shaders.failed, shaders.shadowRequested, shaders.shadowReady, shaders.shadowFailed, shaders.lookupPairs,
 			shaders.severalRuntime, shaders.mostRuntime);
 		// Queue waits are what hold a disk cache hit for seconds after a load.
@@ -134,8 +134,9 @@ void DCLF::Reports::Stats(std::uint32_t frame, SceneRenderer::FrameDriver::Count
 				a_kind.wait.p95, a_kind.wait.max, a_kind.run.p50, a_kind.run.p95, a_kind.run.max, a_kind.run.total);
 		};
 		if (pump.kinds[0].tasks || pump.kinds[1].tasks || pump.kinds[2].tasks)
-			logger::info("[DCLF] build pump ({} foreground and {} background at once, at most {} running and {} queued): shader stages {}; pipeline builds {}; "
-						 "background builds {}",
+			logger::info(
+				"[DCLF] build pump ({} foreground and {} background at once, at most {} running and {} queued): shader stages {}; pipeline builds {}; "
+				"background builds {}",
 				pump.width, pump.backgroundWidth, pump.peakRunning, pump.deepest, kind(pump.kinds[0]), kind(pump.kinds[1]), kind(pump.kinds[2]));
 		const auto& indirect = SceneRenderer::DrawPipelines::Get().GetStats();
 		std::string familyLanes;
@@ -143,10 +144,11 @@ void DCLF::Reports::Stats(std::uint32_t frame, SceneRenderer::FrameDriver::Count
 			if (family.label)
 				familyLanes += fmt::format("{} (lane): {} requested, {} built, {} failed{}, frames waited {}; ", family.label, family.requested, family.ready, family.failed,
 					family.failed ? " <- FAILED" : "", family.waits);
-		logger::info("[DCLF] indirect pipelines: {} requested, {} in the set, {} failed ({} Z-prepass pipelines, {} without a pixel stage; {} state classes, the largest of {}); "
-					 "resident {}, released {} ({} keys three times or more, at most {}), built and dropped {}, built again {}; play's waits for a key {} ({:.1f} ms mean, {:.1f} ms longest, over 1/2/4 frames {}/{}/{}); "
-					 "shadow: {} requested, {} in the set, {} failed; "
-					 "set versions published {} (waited {} frames), shadow {} (waited {}); {}forward (lane): {} requested, {} built, {} failed{}, frames waited {}",
+		logger::info(
+			"[DCLF] indirect pipelines: {} requested, {} in the set, {} failed ({} Z-prepass pipelines, {} without a pixel stage; {} state classes, the largest of {}); "
+			"resident {}, released {} ({} keys three times or more, at most {}), built and dropped {}, built again {}; play's waits for a key {} ({:.1f} ms mean, {:.1f} ms longest, over 1/2/4 frames {}/{}/{}); "
+			"shadow: {} requested, {} in the set, {} failed; "
+			"set versions published {} (waited {} frames), shadow {} (waited {}); {}forward (lane): {} requested, {} built, {} failed{}, frames waited {}",
 			indirect.requested, indirect.ready, indirect.failed, indirect.zPipelines, indirect.zDepthOnly, indirect.stateClasses, indirect.largestClass,
 			indirect.resident, indirect.released, indirect.keysReleasedThrice, indirect.mostReleases, indirect.dropped, indirect.recreated, indirect.waits, indirect.waitMeanMs, indirect.waitLongestMs, indirect.waitsOver1,
 			indirect.waitsOver2, indirect.waitsOver4, indirect.shadowRequested, indirect.shadowReady, indirect.shadowFailed,
@@ -223,8 +225,9 @@ void DCLF::Reports::Stats(std::uint32_t frame, SceneRenderer::FrameDriver::Count
 			if (shadow.views)
 				logger::info("{}", SceneRenderer::IndirectDraws::Get().ShadowCapabilityReport());
 			if (shadow.cullTested || shadow.cullClass)
-				logger::info("[DCLF] shadow culling (view {} mode {:#x}, sampled): {} of the caster class, {} outside the sun's entry, {} small, {} under a fading root, "
-							 "{} below the size threshold ({} texels); {} tested, {} drawn, {} rejected by the frustum, {} lost for want of a caster row",
+				logger::info(
+					"[DCLF] shadow culling (view {} mode {:#x}, sampled): {} of the caster class, {} outside the sun's entry, {} small, {} under a fading root, "
+					"{} below the size threshold ({} texels); {} tested, {} drawn, {} rejected by the frustum, {} lost for want of a caster row",
 					shadow.cullSampledView, shadow.cullSampledMode, shadow.cullClass, shadow.cullSunEntryOut, shadow.cullMinRadius, shadow.cullRootFading,
 					shadow.cullBelowTexels, SceneRenderer::Draws::shadowMinTexels.load(std::memory_order_relaxed), shadow.cullTested, shadow.cullDrawn, shadow.cullRejected, shadow.cullRowsLost);
 			logger::info("[DCLF] shadow views by the set: the set's casters {} / {} / {} (plain / clamped / paraboloid, last epoch); {} members a shadow build could not draw{}{}; {} face regions uploaded",
@@ -252,8 +255,8 @@ void DCLF::Reports::Stats(std::uint32_t frame, SceneRenderer::FrameDriver::Count
 			logger::info("[DCLF] terrain under Terrain Blending (sampled frame): {} group 1 inputs, {} near (its terrain depth, and offset into the main depth){}",
 				draws.terrainNearTested, draws.terrainNear,
 				!draws.terrainCpu ? std::string() :
-				fmt::format("; the CPU over the same inputs: {} tested, {} near{}", draws.terrainCpuTested, draws.terrainCpuNear,
-					(draws.terrainNearTested == draws.terrainCpuTested && draws.terrainNear == draws.terrainCpuNear) ? " <- OK" : " <- TB NEAR"));
+									fmt::format("; the CPU over the same inputs: {} tested, {} near{}", draws.terrainCpuTested, draws.terrainCpuNear,
+										(draws.terrainNearTested == draws.terrainCpuTested && draws.terrainNear == draws.terrainCpuNear) ? " <- OK" : " <- TB NEAR"));
 		if (draws.forwardTested || draws.forwardDrawn)
 			logger::info("[DCLF] forward (T7d, sampled frame): {} forward inputs tested, {} in the frustum, {} occluded, {} draws sorted for the forward epoch",
 				draws.forwardTested, draws.forwardInView, draws.forwardOccluded, draws.forwardDrawn);
@@ -266,16 +269,18 @@ void DCLF::Reports::Stats(std::uint32_t frame, SceneRenderer::FrameDriver::Count
 			logger::info("[DCLF] set classes (CPU, published versions so far): {} checks, {} failed{}", indirect.classParityChecks, indirect.classParityMismatches,
 				indirect.classParityMismatches ? " <- SET CLASS" : " <- OK");
 		if (draws.refractionTested || draws.refractionDrawn)
-			logger::info("[DCLF] refraction (T7d, sampled frame): {} refraction inputs tested, {} in the frustum, {} occluded or under a faded root, {} draws "
-						 "into the refraction normals",
+			logger::info(
+				"[DCLF] refraction (T7d, sampled frame): {} refraction inputs tested, {} in the frustum, {} occluded or under a faded root, {} draws "
+				"into the refraction normals",
 				draws.refractionTested, draws.refractionInView, draws.refractionOccluded, draws.refractionDrawn);
 		// Printed only while a deferred range has inputs.
 		if (draws.deferredTested || draws.deferredDropped)
 			logger::info("[DCLF] deferred ranges (sampled frame): {} inputs tested, {} in the frustum, {} occluded, {} draws dropped (no bucket or no room){}",
 				draws.deferredTested, draws.deferredInView, draws.deferredOccluded, draws.deferredDropped, draws.deferredDropped ? " <- DEFERRED DROP" : " <- OK");
 		if (draws.residentInputs || draws.residentResyncs)
-			logger::info("[DCLF] persistent draws (last frame, colour): {} kept inputs, {} sequences, {} pairs, {} not drawable; since the start {} region "
-						 "versions uploaded, {} resyncs (log {}, segment {}, shrunk {}, scope {}, fit {}), {} decal count moves",
+			logger::info(
+				"[DCLF] persistent draws (last frame, colour): {} kept inputs, {} sequences, {} pairs, {} not drawable; since the start {} region "
+				"versions uploaded, {} resyncs (log {}, segment {}, shrunk {}, scope {}, fit {}), {} decal count moves",
 				draws.residentInputs, draws.residentDraws, draws.residentPairs, draws.residentUndrawable, draws.residentEpochs, draws.residentResyncs,
 				draws.residentResyncBy[0], draws.residentResyncBy[1], draws.residentResyncBy[2], draws.residentResyncBy[3], draws.residentResyncBy[4], draws.residentDecalRetakes);
 		if (draws.fadeTested)
@@ -285,25 +290,29 @@ void DCLF::Reports::Stats(std::uint32_t frame, SceneRenderer::FrameDriver::Count
 			logger::warn("[DCLF] {} draws of the last epoch reach past their vertex or index buffer slice", draws.shortBuffers);
 		const auto gpu = SceneRenderer::GpuResources::Scene().GetStats();
 		const auto treeGpu = SceneRenderer::GpuResources::Frame().GetStats();
-		logger::info("[DCLF] game buffers for the render graph: {} stable, {} rejected; {} resolved so far in {:.1f} ms (slowest {:.3f} ms); parity: {} prefetched "
-					 "descriptions taken, {} of buffers the game had released by then (held by the prefetch's reference); tree LOD's (render thread): {} stable, "
-					 "{} rejected, {} resolved in {:.1f} ms (slowest {:.3f} ms)",
+		logger::info(
+			"[DCLF] game buffers for the render graph: {} stable, {} rejected; {} resolved so far in {:.1f} ms (slowest {:.3f} ms); parity: {} prefetched "
+			"descriptions taken, {} of buffers the game had released by then (held by the prefetch's reference); tree LOD's (render thread): {} stable, "
+			"{} rejected, {} resolved in {:.1f} ms (slowest {:.3f} ms)",
 			gpu.cached, gpu.rejected, gpu.resolvedTotal, gpu.resolveMsTotal, gpu.resolveMsMax, gpu.prefetchTaken, gpu.prefetchReleased, treeGpu.cached,
 			treeGpu.rejected, treeGpu.resolvedTotal, treeGpu.resolveMsTotal, treeGpu.resolveMsMax);
 		// Render thread scene time per frame. The scene passes themselves are the coordinator's.
-		logger::info("[DCLF] render thread scene CPU per frame (T6b3d): Present and the frame start's requests and captures {:.3f} ms; BeforeShadowMaps' views {:.3f} "
-					 "(max {:.3f}); EarlyPrepass's posts and material serving {:.3f} (max {:.3f})",
+		logger::info(
+			"[DCLF] render thread scene CPU per frame (T6b3d): Present and the frame start's requests and captures {:.3f} ms; BeforeShadowMaps' views {:.3f} "
+			"(max {:.3f}); EarlyPrepass's posts and material serving {:.3f} (max {:.3f})",
 			timing.eventsMs / frames, timing.sceneMs / frames, timing.sceneMaxMs, timing.buildMs / frames, timing.buildMaxMs);
 		// The joins' frame inputs, posted for the next scene pass. Latest wins.
 		if (const auto inputs = store.TakeAccumulateInputStats(); inputs.ancestorMapsPosted || inputs.pipelineFramesPosted || inputs.pipelineBlocksMade || inputs.pipelineBlocksWaited)
-			logger::info("[DCLF] accumulate frame inputs (T6b2c step 8): room map {} posted, {} taken ({} objects' values moved; the joins' lookups: {} found, {} without a room or portal ancestor in the mirror, {} of a room the map does not name); pipeline frame {} posted, {} taken; {} new pipelines' blocks made by "
-						 "the coordinator, {} waited for a pipeline frame",
+			logger::info(
+				"[DCLF] accumulate frame inputs (T6b2c step 8): room map {} posted, {} taken ({} objects' values moved; the joins' lookups: {} found, {} without a room or portal ancestor in the mirror, {} of a room the map does not name); pipeline frame {} posted, {} taken; {} new pipelines' blocks made by "
+				"the coordinator, {} waited for a pipeline frame",
 				inputs.ancestorMapsPosted, inputs.ancestorMapsTaken, inputs.ancestorValuesMoved, inputs.ancestorFound, inputs.ancestorNoKey, inputs.ancestorNotMapped, inputs.pipelineFramesPosted, inputs.pipelineFramesTaken, inputs.pipelineBlocksMade, inputs.pipelineBlocksWaited);
 		{
 			const auto installs = SceneRenderer::Scene::FrameView::Get().TakePublicationStats();
 			// A publication is installed with the snapshot that carries it.
-			logger::info("[DCLF] scene publications (T6b3b: installed with their snapshot): {} installed ({} skipped past by the builder), {} frames whose snapshot brought "
-						 "no newer one",
+			logger::info(
+				"[DCLF] scene publications (T6b3b: installed with their snapshot): {} installed ({} skipped past by the builder), {} frames whose snapshot brought "
+				"no newer one",
 				installs.installed, installs.skipped, installs.kept);
 		}
 		// The graph's tracked memory, DCLF's included.

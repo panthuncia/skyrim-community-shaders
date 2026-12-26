@@ -22,9 +22,9 @@ namespace Util::Wine
 	 */
 	struct Environment
 	{
-		bool wine = false;        // ntdll exports wine_get_version
-		std::string version;      // Wine's version
-		std::string host;         // the host system's name (wine_get_host_version): "Linux", "Darwin"
+		bool wine = false;    // ntdll exports wine_get_version
+		std::string version;  // Wine's version
+		std::string host;     // the host system's name (wine_get_host_version): "Linux", "Darwin"
 		Display display = Display::kUnknown;
 		bool waylandRequested = false;  // WINE_GRAPHICS_DRIVER names Wayland first (Proton's PROTON_ENABLE_WAYLAND sets it)
 		bool waylandSession = false;    // the desktop is a Wayland session: WAYLAND_DISPLAY, or the host's XDG_SESSION_TYPE

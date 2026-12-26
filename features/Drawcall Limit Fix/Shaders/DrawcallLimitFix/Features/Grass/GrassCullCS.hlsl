@@ -7,8 +7,8 @@
 // Phase 2 retests each list entry against the rebuilt HZB and appends survivors after phase 1's draws.
 // The depth commit zeroes the header and the counts.
 #include "Common/LinearDispatch.hlsli"
-#include "SceneRenderer/CullEye.hlsli"
 #include "ORGModuleServices/HzbTest.hlsli"
+#include "SceneRenderer/CullEye.hlsli"
 
 // With Grass Collision only, which ships the include.
 #ifdef GRASS_WIND
@@ -29,12 +29,12 @@ cbuffer GrassCullConstants : register(b0)
 	uint DrawsIndex;      // RWByteAddressBuffer, the draws buffer
 	uint LatchIndex;      // ByteAddressBuffer, the depth segment's BuildDrawsLatch
 	uint LatchOffset;
-	uint Phase;           // 1 or 2
-	uint RetestOffset;    // bytes to the retest list's first entry
-	uint HzbIndex;        // Texture2D<float>, 0 when there is no HZB
-	uint HzbSizePacked;   // mip 0: width in the low 16 bits, height in the high 16
+	uint Phase;          // 1 or 2
+	uint RetestOffset;   // bytes to the retest list's first entry
+	uint HzbIndex;       // Texture2D<float>, 0 when there is no HZB
+	uint HzbSizePacked;  // mip 0: width in the low 16 bits, height in the high 16
 	uint HzbMips;
-	uint LightIndex;      // RWByteAddressBuffer: the light table, the visible instances' slots first
+	uint LightIndex;  // RWByteAddressBuffer: the light table, the visible instances' slots first
 }
 
 // GrassLayout.h.
@@ -100,7 +100,8 @@ bool InView(float4x4 a_viewProj, float3 a_centre, float a_radius)
 	const float4 r0 = a_viewProj[0], r1 = a_viewProj[1], r2 = a_viewProj[2], r3 = a_viewProj[3];
 	const precise float3 centre = a_centre - LatchCullEye(latch, LatchOffset).xyz;
 	float4 planes[6] = { r3 + r0, r3 - r0, r3 + r1, r3 - r1, r2, r3 - r2 };
-	[unroll] for (uint p = 0; p < 6; ++p) {
+	[unroll] for (uint p = 0; p < 6; ++p)
+	{
 		if (p == 4 && (cullFlags & 0x200u) != 0)
 			continue;
 		const float length = sqrt(dot(planes[p].xyz, planes[p].xyz));
@@ -392,8 +393,7 @@ bool InActiveCollisionTile(ByteAddressBuffer a_draw, float2 a_viewXY, float a_re
 			   max(mask.Load(int3(tileHigh.x, tileLow.y, 0)), mask.Load(int3(tileLow.x, tileHigh.y, 0)))) > 0.0;
 }
 
-[numthreads(64, 1, 1)] void main(uint3 a_thread : SV_DispatchThreadID)
-{
+[numthreads(64, 1, 1)] void main(uint3 a_thread : SV_DispatchThreadID) {
 	const uint id = LinearThread(a_thread.xy, 64);
 	ByteAddressBuffer draw = ResourceDescriptorHeap[DrawIndex];
 	RWByteAddressBuffer draws = ResourceDescriptorHeap[DrawsIndex];

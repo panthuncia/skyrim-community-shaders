@@ -1,10 +1,10 @@
 // The Effects feature's entry. Registers its object classes, the Effect port, write hooks and diagnostics.
 
-#include "Features/DrawcallLimitFix/Features/Effects/Effects.h"
 #include "Features/DrawcallLimitFix/Features/Effects/EffectDescriptors.h"
+#include "Features/DrawcallLimitFix/Features/Effects/Effects.h"
+#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "Globals.h"
 #include "Snapshot/EngineReads.h"
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 
 #include <atomic>
 #include <cstring>

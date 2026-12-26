@@ -63,8 +63,7 @@ namespace SceneRenderer::Scene
 		};
 		const void* key = keyOf([&](const void* a_key) { return mirror.Parent(a_key); }, [&](const void* a_key) -> const void* {
 			const auto* record = mirror.Node(a_key);
-			return record ? record->userData : nullptr;
-		});
+			return record ? record->userData : nullptr; });
 		return key;
 	}
 
@@ -89,7 +88,6 @@ namespace SceneRenderer::Scene
 	{
 		return !a_tracked.moveKey || MovedRecently(a_geometry) || MovedRecently(a_tracked.moveKey) || (a_tracked.moveKeyOuter && MovedRecently(a_tracked.moveKeyOuter));
 	}
-
 
 	Coordinator::PlacementPlan& Coordinator::WalkPlan()
 	{
@@ -455,9 +453,10 @@ namespace SceneRenderer::Scene
 		auto& d = placementDeltaStats;
 		if (DCLF::Diagnostics::Observe().stats && (d.plans || d.dirtyRoots || d.scans)) {
 			const double plans = d.plans ? static_cast<double>(d.plans) : 1.0;
-			logger::info("[DCLF] placement deltas: {} plans ({} resets, {} resized); per plan movers +{:.1f} ~{:.1f} -{:.1f}, roots +{:.1f} -{:.1f}, dependents +{:.1f} ~{:.1f} "
-						 "-{:.1f}; touched {} movers, {} roots, {} dependents, {} planned slots in the change log; dirty roots {} ({} whole), dependents scheduled {} of {} "
-						 "listed; geometry scans {} ({} whole), {} stale slots, {} object slots checked of {}, {} scheduled",
+			logger::info(
+				"[DCLF] placement deltas: {} plans ({} resets, {} resized); per plan movers +{:.1f} ~{:.1f} -{:.1f}, roots +{:.1f} -{:.1f}, dependents +{:.1f} ~{:.1f} "
+				"-{:.1f}; touched {} movers, {} roots, {} dependents, {} planned slots in the change log; dirty roots {} ({} whole), dependents scheduled {} of {} "
+				"listed; geometry scans {} ({} whole), {} stale slots, {} object slots checked of {}, {} scheduled",
 				d.plans, d.resets, d.sized, d.moversJoined / plans, d.moversChanged / plans, d.moversLeft / plans, d.rootsListed / plans, d.rootsLeft / plans,
 				d.dependentsJoined / plans, d.dependentsChanged / plans, d.dependentsLeft / plans, d.moversTouched, d.rootsTouched, d.dependentsTouched, d.logSlots,
 				d.dirtyRoots, d.dirtyRootsWhole, d.rootDependentsScheduled, d.rootDependentsListed, d.scans, d.scansWhole, d.staleSlots, d.scanChecked, d.scanObjects,

@@ -470,9 +470,9 @@ namespace DCLF::Integrations::InteriorSun::WindowEntries
 					const float start = run->openings.empty() ? 0.0f : kDeepestClosed;
 					const RasterProgram::Colour clear{ .view = &a_bindings.targets[c], .load = rhi::LoadOp::Clear, .clear = { start, start, start, start } };
 					program->Draw(passes, { .colours = std::span(&clear, 1),
-											 .viewport = { .width = run->width, .height = run->height },
-											 .vertexCount = 0,
-											 .debugName = "WindowEntries clear" });
+											  .viewport = { .width = run->width, .height = run->height },
+											  .vertexCount = 0,
+											  .debugName = "WindowEntries clear" });
 					if (!cascade.valid || !viewBlocks)
 						continue;
 					const RasterProgram::Viewport viewport{ .x = cascade.x / kEntryStep, .y = cascade.y / kEntryStep, .width = EntrySize(cascade.width), .height = EntrySize(cascade.height) };
@@ -691,10 +691,8 @@ namespace DCLF::Integrations::InteriorSun::WindowEntries
 	void RegisterPasses(Api::InstallContext& a_context)
 	{
 		Openings::RegisterPasses(a_context, &InteriorSunWindows::Wanted);
-		a_context.RegisterPass({ .key = "interior-sun.window-entries", .passName = "cs.dclf.shadow.window-entries", .kind = Api::PassKind::Render,
-			.make = &MakeEntries, .cpuPipeline = true, .recordAtExecution = true, .gpuLate = true, .present = &InteriorSunWindows::Wanted });
-		a_context.RegisterPass({ .key = "interior-sun.window-depth", .passName = "cs.dclf.shadow.window-depth", .kind = Api::PassKind::Render,
-			.make = &MakeDepth, .cpuPipeline = true, .recordAtExecution = true, .gpuLate = true, .present = &InteriorSunWindows::Wanted });
+		a_context.RegisterPass({ .key = "interior-sun.window-entries", .passName = "cs.dclf.shadow.window-entries", .kind = Api::PassKind::Render, .make = &MakeEntries, .cpuPipeline = true, .recordAtExecution = true, .gpuLate = true, .present = &InteriorSunWindows::Wanted });
+		a_context.RegisterPass({ .key = "interior-sun.window-depth", .passName = "cs.dclf.shadow.window-depth", .kind = Api::PassKind::Render, .make = &MakeDepth, .cpuPipeline = true, .recordAtExecution = true, .gpuLate = true, .present = &InteriorSunWindows::Wanted });
 	}
 
 	void Install(Api::InstallContext& a_context)

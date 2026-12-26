@@ -1,6 +1,6 @@
 #include "EnginePorts/Skeleton/Skeleton.h"
-#include "RenderGraph/Native/Native.h"
 #include "RenderGraph/Fatal.h"
+#include "RenderGraph/Native/Native.h"
 #include "Snapshot/EngineReads.h"
 #include "Utils/Switches.h"
 
@@ -9,34 +9,35 @@
 
 #include "EnginePorts/Skeleton/SkeletonSites.h"
 
+#include "EnginePorts/Targets/DisplayFill.h"
+#include "EnginePorts/Targets/EngineTargetSet.h"
+#include "EnginePorts/Tripwire/Tripwire.h"
 #include "Globals.h"
 #include "RenderGraph/AnchorPasses.h"
 #include "RenderGraph/BuildManager.h"
-#include "RenderGraph/Native/NativeInterop.h"
+#include "RenderGraph/DxgiFormats.h"
 #include "RenderGraph/Frame/Declare.h"
 #include "RenderGraph/Frame/FrameDriver.h"
 #include "RenderGraph/Frame/Observed.h"
 #include "RenderGraph/Frame/PostChain.h"
-#include "EnginePorts/Targets/DisplayFill.h"
-#include "EnginePorts/Targets/EngineTargetSet.h"
-#include "EnginePorts/Tripwire/Tripwire.h"
 #include "RenderGraph/FrameAnchors.h"
+#include "RenderGraph/Native/NativeInterop.h"
 #include "RenderGraph/RenderGraphRuntime.h"
 #include "RenderGraph/RunGate.h"
-#include "Utils/Switches.h"
 #include "Utils/Logging.h"
-#include "RenderGraph/DxgiFormats.h"
+#include "Utils/Switches.h"
 
 #include <OpenRenderGraph/Host/GraphHostClass.h>
 #include <OpenRenderGraph/Host/HostOptions.h>
-#include <Render/RenderGraph/RenderGraph.h>
 #include <Render/PassBuilders.h>
+#include <Render/RenderGraph/RenderGraph.h>
 #include <Render/RunSlots.h>
 #include <RenderPasses/Base/TypedRenderGraphPass.h>
 #include <Resources/ExternalTextureResource.h>
 #include <Resources/VersionedTexture.h>
 #include <rhi_helpers.h>
 
+#include "Features/Upscaling.h"
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -52,7 +53,6 @@
 #include <string>
 #include <tuple>
 #include <vector>
-#include "Features/Upscaling.h"
 
 namespace SceneRenderer
 {
@@ -152,15 +152,15 @@ namespace RenderGraph::Engine::Skeleton
 		enum class Host : std::uint8_t
 		{
 			Own,
-			ShadowView,      // its casters are the slices' only writers
+			ShadowView,  // its casters are the slices' only writers
 			ZPrepass,
-			Prepass,         // only light culling runs between these clears and the Prepass anchor
+			Prepass,  // only light culling runs between these clears and the Prepass anchor
 			EngineDraws,
 			DeferredPasses,
-			ImageSpace,      // the water targets, cleared after the water draws. Also kMAIN_ONLY_ALPHA
-			PostChain,       // the TAA mask, cleared inside the post chain when TAA is turned on
-			PreDepthShadows, // shadow slices in a frame where DCLF's shadow view draws none of them, first in the pre-depth stage
-			PreDepth,        // the main depth clear when DCLF's Z-prepass does not host it
+			ImageSpace,       // the water targets, cleared after the water draws. Also kMAIN_ONLY_ALPHA
+			PostChain,        // the TAA mask, cleared inside the post chain when TAA is turned on
+			PreDepthShadows,  // shadow slices in a frame where DCLF's shadow view draws none of them, first in the pre-depth stage
+			PreDepth,         // the main depth clear when DCLF's Z-prepass does not host it
 			Count
 		};
 		constexpr std::size_t kHosts = static_cast<std::size_t>(Host::Count);
@@ -168,7 +168,7 @@ namespace RenderGraph::Engine::Skeleton
 		struct HostInfo
 		{
 			const char* name;
-			bool dclf;                           // a DCLF epoch, else an anchor
+			bool dclf;  // a DCLF epoch, else an anchor
 			// A DCLF host's epoch, or the stage that holds an anchor host wholly. Count for an anchor that stages share.
 			RenderGraphRuntime::Segment segment;
 			Anchor anchor;
@@ -539,7 +539,7 @@ namespace RenderGraph::Engine::Skeleton
 			std::vector<Pending> hostedPending;
 			std::array<std::atomic<std::uint32_t>, kHosts> hostedBuilt{};
 			std::uint32_t generation = 0;
-			bool failed = false;      // the cube group without an anchor: a stage's face sky clears the faces
+			bool failed = false;  // the cube group without an anchor: a stage's face sky clears the faces
 			std::uint64_t taken = 0;
 			std::uint64_t dropped = 0;  // clears replaced by a stage's load operations
 			std::uint64_t placed = 0;
@@ -583,7 +583,7 @@ namespace RenderGraph::Engine::Skeleton
 			bool flushing = false;
 			std::array<GroupState, kGroups> groups;
 			std::array<CopyState, kCopies> copies;
-			RF::DeclaredClient displayFill;  // without Upscaling
+			RF::DeclaredClient displayFill;             // without Upscaling
 			std::map<Target, std::string> noClearPass;  // why a known view has no clear pass, logged once each
 			std::uint64_t shadowMapsFrame = 0;          // the frame whose Main::RenderShadowMaps returned (ShadowMapsReturned)
 		};
@@ -1696,7 +1696,13 @@ namespace RenderGraph::Engine::Skeleton
 			AnchorPasses::Builder builder(anchor, id, order, {}, gate);
 			// A gated copy runs only when the engine copies, whatever later passes read the target.
 			builder.Add(AnchorPasses::Copy{
-				.name = std::move(step), .source = std::move(source), .target = std::move(target), .width = 0, .height = 0, .gate = entry, .mayNotWrite = entry.has_value() });
+				.name = std::move(step),
+				.source = std::move(source),
+				.target = std::move(target),
+				.width = 0,
+				.height = 0,
+				.gate = entry,
+				.mayNotWrite = entry.has_value() });
 			FrameAnchors::ClientDesc client{};
 			client.id = id;
 			client.passes = builder.Take();
@@ -2212,4 +2218,3 @@ namespace RenderGraph::Engine::Skeleton
 		}
 	}
 }
-

@@ -2,11 +2,11 @@
 
 // Internals shared by the full view batch build and the incremental scene lists. Used only on the builder thread.
 
+#include "RenderGraph/BufferRefs.h"
+#include "SceneRenderer/Extensions/MainRanges.h"
 #include "SceneRenderer/Render/Internal.h"
 #include "SceneRenderer/Render/Snapshot/ViewBatches.h"
-#include "SceneRenderer/Extensions/MainRanges.h"
 #include "SceneRenderer/Scene/Model/Tables.h"
-#include "RenderGraph/BufferRefs.h"
 
 #include <ORGModuleServices/Async/InboxQueue.h>
 #include <ORGModuleServices/VersionedBufferBuild.h>
@@ -14,15 +14,15 @@
 #include <Resources/Buffers/Buffer.h>
 
 #include <algorithm>
+#include <ankerl/unordered_dense.h>
 #include <array>
 #include <atomic>
-#include <ankerl/unordered_dense.h>
 #include <bit>
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <string>
-#include <memory>
 #include <vector>
 
 namespace SceneRenderer::Draws::detail
@@ -41,7 +41,7 @@ namespace SceneRenderer::Draws::detail
 		std::uint32_t bucketKey = 0, pipelineSlot = ~0u;
 		std::uint32_t flags = 0, fadeRoot = 0;
 		float fadeDistance = 0.0f;
-		std::uint32_t ranges = 0;  // DrawInput::ranges
+		std::uint32_t ranges = 0;      // DrawInput::ranges
 		std::uint32_t decalGroup = 0;  // 1 to 3, decal list only
 	};
 	/** @brief A run of resident sequences, made the first time an input appears in a view class. */
@@ -280,7 +280,8 @@ namespace SceneRenderer::Draws::detail
 		out |= (f & kObjectLandscapeLights) ? Direct::kLaneLandscapeLights : 0u;
 		out |= ObjectFocusOnly(f) ? Direct::kLaneFocusOnly : 0u;
 		const std::uint32_t terrain = ObjectTerrainGroup(f);
-		out |= terrain == 1 ? Direct::kLaneTerrainGroup1 : terrain == 2 ? Direct::kLaneTerrainGroup2 : 0u;
+		out |= terrain == 1 ? Direct::kLaneTerrainGroup1 : terrain == 2 ? Direct::kLaneTerrainGroup2 :
+		                                                                  0u;
 		return out;
 	}
 
@@ -323,7 +324,8 @@ namespace SceneRenderer::Draws::detail
 				const std::uint32_t bit = Extensions::OcclusionMapOf(v).viewBit;
 				// The bit values come from Features/OcclusionMaps and must match GpuLayouts.h.
 				occlusionBits[v] = bit;
-				occlusionView[v] = bit == (1u << 5) ? ViewType::SkyOccluder : bit == (1u << 6) ? ViewType::PrecipOccluder : ViewType::kCount;
+				occlusionView[v] = bit == (1u << 5) ? ViewType::SkyOccluder : bit == (1u << 6) ? ViewType::PrecipOccluder :
+				                                                                                 ViewType::kCount;
 			}
 		}
 
@@ -542,7 +544,8 @@ namespace SceneRenderer::Draws::detail
 		bool a_extend = false)
 	{
 		std::sort(a_lanes.begin(), a_lanes.end(),
-			[](const Lane& a, const Lane& b) { return a.k0 != b.k0 ? a.k0 < b.k0 : a.k1 != b.k1 ? a.k1 < b.k1 : a.object < b.object; });
+			[](const Lane& a, const Lane& b) { return a.k0 != b.k0 ? a.k0 < b.k0 : a.k1 != b.k1 ? a.k1 < b.k1 :
+			                                                                                      a.object < b.object; });
 		if (!a_extend)
 			a_bucketOf.clear();
 		// Lanes of one bucket key are mostly adjacent after the sort, so cache the last key's bucket.

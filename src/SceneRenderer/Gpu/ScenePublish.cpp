@@ -10,6 +10,11 @@
 #include "SceneRenderer/EngineAccess/Lifetime.h"
 #include "SceneRenderer/EngineAccess/LiveReads.h"
 
+#include "Globals.h"
+#include "RenderGraph/Async/Lanes.h"
+#include "RenderGraph/Async/LatestSlot.h"
+#include "RenderGraph/Fatal.h"
+#include "RenderGraph/FrameAnchors.h"
 #include "SceneRenderer/EngineAccess/Capture/AlwaysRender.h"
 #include "SceneRenderer/EngineAccess/Capture/GeometryRoots.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneCapture.h"
@@ -19,11 +24,6 @@
 #include "SceneRenderer/EngineAccess/Walkers.h"
 #include "SceneRenderer/Runtime/SceneScheduler.h"
 #include "SceneRenderer/Shading/LightingDescriptors.h"
-#include "Globals.h"
-#include "RenderGraph/Async/Lanes.h"
-#include "RenderGraph/Async/LatestSlot.h"
-#include "RenderGraph/Fatal.h"
-#include "RenderGraph/FrameAnchors.h"
 #include "Simulation/Publication.h"
 #include "Snapshot/EngineReads.h"
 #include "Utils/Switches.h"
@@ -375,9 +375,9 @@ namespace SceneRenderer::ScenePublish
 			std::uint64_t number = 0;                           // the last table's
 			std::shared_ptr<const SceneTable> newest;           // the last table
 			ValueLane::Latest latest;
-			std::vector<const void*> written;  // what latest changed that other halves read, not composed yet
+			std::vector<const void*> written;                                  // what latest changed that other halves read, not composed yet
 			ankerl::unordered_dense::map<const void*, std::uint64_t> colours;  // Sky's, each with the order of the read it has
-			std::vector<const void*> placed;   // the geometries whose values came since their sort place was looked for
+			std::vector<const void*> placed;                                   // the geometries whose values came since their sort place was looked for
 		};
 		// Messages for the tree or values from the hooks wait: a pass is wanted.
 		std::atomic<bool> g_dirtyPending{ false };

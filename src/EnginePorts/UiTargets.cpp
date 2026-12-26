@@ -1,8 +1,8 @@
 #include "EnginePorts/UiTargets.h"
 
+#include "EnginePorts/Targets/EngineTargetSet.h"
 #include "Features/HDRDisplay/HDRDisplayPasses.h"
 #include "Globals.h"
-#include "EnginePorts/Targets/EngineTargetSet.h"
 #include "RenderGraph/Frame/Declare.h"
 #include "RenderGraph/Frame/Variables.h"
 
@@ -45,4 +45,3 @@ namespace RenderGraph::Engine::UiTargets
 		return Engine::Targets::FramebufferTexture();
 	}
 }
-

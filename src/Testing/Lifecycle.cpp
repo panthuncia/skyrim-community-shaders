@@ -1,8 +1,8 @@
 // The load milestones and phases, and the phase timeouts.
 #include "EnginePorts/LoadingScreen/LoadingScreen.h"
+#include "RenderGraph/Mode.h"
 #include "RenderGraph/Native/Native.h"
 #include "RenderGraph/Native/RenderThread.h"
-#include "RenderGraph/Mode.h"
 #include "Snapshot/EngineReads.h"
 #include "Testing/Internal.h"
 #include "Testing/Providers/Providers.h"
@@ -28,9 +28,9 @@ namespace Testing
 		bool worldReady = false;
 		bool neverRouted = false;  // native: the render thread has not run since world-ready
 		std::uint32_t readyFrames = 0;
-		std::uint32_t lifecycleFrame = 0;  // the step clock at the previous UpdateLifecycle
+		std::uint32_t lifecycleFrame = 0;      // the step clock at the previous UpdateLifecycle
 		std::uint64_t loadingScreenCalls = 0;  // SetLoadingScreenActive calls seen at the previous UpdateLifecycle
-		double loadTimerStart = -1.0;  // when the wait for world-ready started; below zero: none
+		double loadTimerStart = -1.0;          // when the wait for world-ready started; below zero: none
 
 		// FPS over the last second.
 		double fpsWindowStart = 0.0;

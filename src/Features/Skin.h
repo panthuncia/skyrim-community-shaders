@@ -104,7 +104,7 @@ struct Skin : Feature
 		float4 materialFlags{ 0, 0, 0, 0 };  ///< t71 bound, t74 bound, t72 is a BC5 normal-only map, thickness.
 		SkinData profile{};
 		std::array<winrt::com_ptr<ID3D11ShaderResourceView>, SkinMaterials::TextureCount> views;  ///< t71, t74 and t72; null when absent.
-		std::optional<float> previewWetness;                             ///< The editor's preview sweat, replacing the actor's wetness.
+		std::optional<float> previewWetness;                                                      ///< The editor's preview sweat, replacing the actor's wetness.
 	};
 	/**
 	 * @brief Resolves a geometry's material for Drawcall Limit Fix's rows, from its live engine state. Observes the geometry, so a new

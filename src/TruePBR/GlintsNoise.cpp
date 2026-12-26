@@ -181,4 +181,3 @@ void GlintsNoise::ClearShaderCache()
 
 GlintsNoise::GlintsNoise() = default;
 GlintsNoise::~GlintsNoise() = default;
-

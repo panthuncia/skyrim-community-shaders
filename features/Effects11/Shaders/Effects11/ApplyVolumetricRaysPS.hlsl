@@ -5,7 +5,7 @@
 #include "Common/OrgResources.hlsli"
 #include "Effects11/VolumetricRaysData.hlsli"
 
-#define APPLY_VOLUMETRIC_RAYS_RESOURCES(X)           \
+#define APPLY_VOLUMETRIC_RAYS_RESOURCES(X)            \
 	X(SHARED, ConstantBuffer, Shared, 0)              \
 	X(SRV, Texture2D<float>, BlurredShadowTexture, 0) \
 	X(SRV, Texture2D<float>, RaymarchDepthTexture, 1) \

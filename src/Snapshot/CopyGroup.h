@@ -71,7 +71,6 @@ namespace Snapshot::CopyGroup
 	/** @brief Any thread. Runs a_job once, whole, as a member of the collecting (or next) group: a Preparation job from its start. */
 	void Submit(const char* a_name, std::function<void()> a_job);
 
-
 	/**
 	* @brief Main thread, the update's game-side end, after its renders on this thread (a_renders, 0 for a dropped update): the group
 	* takes no more members, and those of the engine's later writers (stages 5-9) that still wait start.

@@ -1,6 +1,6 @@
 #include "Streamer.h"
-#include "Snapshot/Holders.h"
 #include "Snapshot/EngineReads.h"
+#include "Snapshot/Holders.h"
 
 #include "Features/TextureStreaming.h"
 #include "Globals.h"
@@ -140,12 +140,12 @@ namespace TextureStreaming
 
 			std::mutex buildMutex;  // one build of a texture at a time
 			std::atomic<std::uint32_t> residentTop{ Policy::kNoWindow };
-			std::atomic<bool> baseReady{ false };  // a window exists, or a load failed
+			std::atomic<bool> baseReady{ false };      // a window exists, or a load failed
 			std::atomic<std::uint32_t> failures{ 0 };  // loads failed in a row; a window that is shown ends the row
 			bool GaveUp() const { return failures.load(std::memory_order_relaxed) >= kMaxLoadTries; }
 			std::atomic<bool> baseRequested{ false };
 			std::atomic<const char*> pinnedBy{ "" };  // set before pinned
-			std::atomic<bool> pinned{ false };  // set under stateMutex, so an install sees it or has ended before
+			std::atomic<bool> pinned{ false };        // set under stateMutex, so an install sees it or has ended before
 			// When PinFull last asked for the full window (steady clock, ms): it asks again while the window is not there (a later revision
 			// of the controller's may have replaced the request).
 			std::atomic<std::int64_t> pinAskedMs{ 0 };
@@ -176,19 +176,15 @@ namespace TextureStreaming
 
 		std::mutex g_retiredMutex;
 		std::vector<TextureId> g_retired;
-		[[maybe_unused]] const bool g_streamerHolders = ::Snapshot::Holders::Register({ .name = "TextureStreaming.Textures", .bound = ::Snapshot::Holders::Bound::Record,
-			.side = ::Snapshot::Holders::Side::Any,
-			.count = [] {
-				std::shared_lock lock(g_mutex);
-				return ::Snapshot::Holders::Count{ .items = g_textures.size() + g_shells.size() };
-			},
+		[[maybe_unused]] const bool g_streamerHolders = ::Snapshot::Holders::Register({ .name = "TextureStreaming.Textures", .bound = ::Snapshot::Holders::Bound::Record, .side = ::Snapshot::Holders::Side::Any, .count = [] {
+																						   std::shared_lock lock(g_mutex);
+																						   return ::Snapshot::Holders::Count{ .items = g_textures.size() + g_shells.size() };
+																					   },
 			.holds = "a streamed texture or its engine shell, let go by the shell's release callback" });
-		[[maybe_unused]] const bool g_streamerRetiredHolders = ::Snapshot::Holders::Register({ .name = "TextureStreaming.Retired", .bound = ::Snapshot::Holders::Bound::Frame,
-			.side = ::Snapshot::Holders::Side::Any,
-			.count = [] {
-				std::scoped_lock lock(g_retiredMutex);
-				return ::Snapshot::Holders::Count{ .items = g_retired.size() };
-			},
+		[[maybe_unused]] const bool g_streamerRetiredHolders = ::Snapshot::Holders::Register({ .name = "TextureStreaming.Retired", .bound = ::Snapshot::Holders::Bound::Frame, .side = ::Snapshot::Holders::Side::Any, .count = [] {
+																								  std::scoped_lock lock(g_retiredMutex);
+																								  return ::Snapshot::Holders::Count{ .items = g_retired.size() };
+																							  },
 			.holds = "a released texture id waiting for the streaming worker's tick" });
 		std::mutex g_directMutex;
 		std::vector<std::pair<TextureId, std::uint32_t>> g_direct;  // builds with no scheduler: the tick runs them
@@ -421,8 +417,7 @@ namespace TextureStreaming
 			a_read.bytes = BytesFrom(a_texture.desc, a_read.top);
 			a_read.started = std::chrono::steady_clock::now();
 			if (!ReadFile(a_texture.path, WindowOffset(a_texture, a_read.top), a_read.bytes, a_read.contents)) {
-				Fail(a_texture, a_read.top, std::format("could not read {} bytes at offset {} of the file (missing, shorter than its header says, or unreadable)", a_read.bytes,
-									WindowOffset(a_texture, a_read.top)));
+				Fail(a_texture, a_read.top, std::format("could not read {} bytes at offset {} of the file (missing, shorter than its header says, or unreadable)", a_read.bytes, WindowOffset(a_texture, a_read.top)));
 				return ReadResult::Failed;
 			}
 			a_read.readDone = std::chrono::steady_clock::now();
@@ -524,8 +519,7 @@ namespace TextureStreaming
 			if (SUCCEEDED(result))
 				result = a_texture.device->CreateShaderResourceView(window.get(), nullptr, view.put());
 			if (FAILED(result))
-				return Fail(a_texture, a_read.top, std::format("could not create a {}x{} {} texture with {} mips (error {:#010x})", a_read.desc.Width, a_read.desc.Height,
-										   Util::FormatName(a_read.desc.Format), a_read.desc.MipLevels, static_cast<std::uint32_t>(result)));
+				return Fail(a_texture, a_read.top, std::format("could not create a {}x{} {} texture with {} mips (error {:#010x})", a_read.desc.Width, a_read.desc.Height, Util::FormatName(a_read.desc.Format), a_read.desc.MipLevels, static_cast<std::uint32_t>(result)));
 			Util::SetResourceNameIfUnnamed(window.get(), a_texture.path);
 			Util::SetResourceName(view.get(), "TextureStreaming::Window %s SRV", a_texture.path.c_str());
 			CountBuild(a_read);
@@ -999,9 +993,9 @@ namespace TextureStreaming
 				const bool has = resident != Policy::kNoWindow;
 				const auto side = [&](std::uint32_t a_top) { return std::max(std::max(t.desc.Width, t.desc.Height) >> a_top, 1u); };
 				out << t.path << '\t' << t.desc.Width << '\t' << t.desc.Height << '\t' << t.baseTop << '\t' << (has ? static_cast<int>(resident) : -1) << '\t' << t.wantedTop << '\t'
-					<< (t.pendingTop == Policy::kNoWindow ? -1 : static_cast<int>(t.pendingTop)) << '\t' << t.pendingTicks << '\t' << t.visibleFootprint << '\t' << t.distanceFootprint << '\t'
-					<< t.pinned.load(std::memory_order_relaxed) << '\t' << t.failures.load(std::memory_order_relaxed) << '\t' << (has ? t.bytesFrom[resident] : 0) << '\t'
-					<< t.bytesFrom[t.wantedTop] << '\t' << t.fullBytes << '\t' << side(0) << '\t' << (has ? side(resident) : 0u) << '\t' << side(t.wantedTop) << '\n';
+				    << (t.pendingTop == Policy::kNoWindow ? -1 : static_cast<int>(t.pendingTop)) << '\t' << t.pendingTicks << '\t' << t.visibleFootprint << '\t' << t.distanceFootprint << '\t'
+				    << t.pinned.load(std::memory_order_relaxed) << '\t' << t.failures.load(std::memory_order_relaxed) << '\t' << (has ? t.bytesFrom[resident] : 0) << '\t'
+				    << t.bytesFrom[t.wantedTop] << '\t' << t.fullBytes << '\t' << side(0) << '\t' << (has ? side(resident) : 0u) << '\t' << side(t.wantedTop) << '\n';
 			}
 			logger::info("[TextureStreaming] wrote {} textures to {}", a_textures.size(), a_path.string());
 		}
@@ -1116,7 +1110,6 @@ namespace TextureStreaming
 					source(sink);
 			}
 			g_noted.store(sink.noted, std::memory_order_relaxed);
-
 
 			const auto hasWindow = [](const Texture& a_texture) {
 				return a_texture.residentTop.load(std::memory_order_acquire) != Policy::kNoWindow && !a_texture.GaveUp();
@@ -1562,9 +1555,9 @@ namespace TextureStreaming
 		const auto resident = texture->residentTop.load(std::memory_order_acquire);
 		auto text = resident == Policy::kNoWindow ? std::string("streamed, nothing loaded") :
 		                                            std::format("streamed, loaded from mip {} of {}", resident, texture->desc.MipLevels);
-		text += !window                                                              ? ", the device has no window for it" :
+		text += !window                                                                             ? ", the device has no window for it" :
 		        texture->graphWindow && GraphWindows::ViewOf(*texture->graphWindow) == window.get() ? ", its window is the render graph's" :
-		                                                                               ", its window is a D3D11 texture";
+		                                                                                              ", its window is a D3D11 texture";
 		if (texture->pinned.load(std::memory_order_relaxed))
 			text += ", pinned to full size";
 		if (texture->lastStep != BuildStep::None)

@@ -43,10 +43,10 @@ namespace RenderGraph::Engine::Native::WaterEffects
 		RE::NiPoint3 translate{};
 		float scale = 1.0f;
 		RE::NiFrustum frustum{};
-		std::array<float, 4> port{};  // NiRect<float>: left, right, top, bottom
-		bool plain = false;           // mode 0: no silhouettes and the sky drawn
-		bool noSky = false;           // mode 0x19: no silhouettes and no sky (bReflectSky off)
-		std::uint32_t lodRoots = 0;   // the LOD roots the update added (ReflectionFaces::LodRoots)
+		std::array<float, 4> port{};   // NiRect<float>: left, right, top, bottom
+		bool plain = false;            // mode 0: no silhouettes and the sky drawn
+		bool noSky = false;            // mode 0x19: no silhouettes and no sky (bReflectSky off)
+		std::uint32_t lodRoots = 0;    // the LOD roots the update added (ReflectionFaces::LodRoots)
 		std::array<float, 4> clear{};  // the colour the face clears to (ReflectionFaces::FaceClearColour)
 	};
 

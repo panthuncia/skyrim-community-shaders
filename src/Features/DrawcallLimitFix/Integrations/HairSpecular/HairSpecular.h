@@ -2,8 +2,8 @@
 
 // Hair Specular's tangent shift texture (t73) as a frame texture.
 
-#include "SceneRenderer/Api/Feature.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include "SceneRenderer/Api/Feature.h"
 
 #include <cstdint>
 

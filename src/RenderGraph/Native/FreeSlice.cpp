@@ -106,7 +106,11 @@ namespace RenderGraph::Engine::Native::FreeSlice
 			static std::size_t Bucket(std::uint64_t a_bytes)
 			{
 				const std::uint64_t mib = a_bytes >> 20;
-				return mib < 1 ? 0 : mib < 4 ? 1 : mib < 16 ? 2 : mib < 64 ? 3 : mib < 256 ? 4 : 5;
+				return mib < 1 ? 0 : mib < 4 ? 1 :
+				                 mib < 16    ? 2 :
+				                 mib < 64    ? 3 :
+				                 mib < 256   ? 4 :
+				                               5;
 			}
 
 			void Learn(std::size_t a_bucket, double a_ms) { ms[a_bucket] += 0.2 * (a_ms - ms[a_bucket]); }

@@ -1,14 +1,14 @@
 // Particles' report lines under CS_DCLF_STATS: the snapshots and the master particle systems.
 
-#include "Features/DrawcallLimitFix/Features/Particles/Particles.h"
 #include "Features/DrawcallLimitFix/Features/Particles/MasterParticles.h"
+#include "Features/DrawcallLimitFix/Features/Particles/Particles.h"
+#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "SceneRenderer/Gpu/Pipelines/ProgramFamilySlots.h"
 #include "SceneRenderer/Scene/FrameView/FrameView.h"
 #include "SceneRenderer/Scene/Model/Records.h"
 #include "SceneRenderer/Scene/Model/Tables.h"
 #include "SceneRenderer/Settings/Toggles.h"
 #include "ShaderCache.h"
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 
 #include <string>
 
@@ -26,7 +26,7 @@ namespace DCLF::Features::Particles
 						continue;
 					const auto& pipeline = installedTables.pipelines[object.pipelineIndex];
 					const bool particlePass = (pipeline.passDescriptor & (static_cast<std::uint32_t>(SIE::ShaderCache::EffectShaderFlags::Particles) |
-																				   static_cast<std::uint32_t>(SIE::ShaderCache::EffectShaderFlags::StripParticles))) != 0;
+																			 static_cast<std::uint32_t>(SIE::ShaderCache::EffectShaderFlags::StripParticles))) != 0;
 					members += KeyFamily(pipeline.rasterFlags) == Api::ProgramFamily::Effect && particlePass ? 1u : 0u;
 				}
 			}
@@ -40,8 +40,9 @@ namespace DCLF::Features::Particles
 				members, c.followed, c.captures, c.unchanged, c.contended, c.expansions, c.expandedParticles, c.withoutSnapshot, c.frozen,
 				ParticleSnapshots::kFrozenRuns, c.aligned, c.holds, c.copies, c.published, c.pruned);
 			const auto s = ParticleSnapshots::Strips().Take();
-			text += fmt::format("[DCLF] particle strips: {} systems followed; {} snapshots taken ({} passes with nothing new skipped, {} while another update wrote); "
-								"{} copies of {} points ({} without a snapshot yet)\n",
+			text += fmt::format(
+				"[DCLF] particle strips: {} systems followed; {} snapshots taken ({} passes with nothing new skipped, {} while another update wrote); "
+				"{} copies of {} points ({} without a snapshot yet)\n",
 				s.followed, s.captures, s.unchanged, s.contended, s.expansions, s.expandedParticles, s.withoutSnapshot);
 			// The master particle systems' lifetime and references (MasterParticles.cpp).
 			MasterParticles::Lines(text);

@@ -15,8 +15,8 @@
 #include "SceneRenderer/Extensions/EngineEvents.h"
 #include "SceneRenderer/Render/SceneCoverage.h"
 #include "SceneRenderer/Scene/Model/Lookups.h"
-#include "SceneRenderer/Scene/Model/Tables.h"
 #include "SceneRenderer/Scene/Model/SceneSet.h"
+#include "SceneRenderer/Scene/Model/Tables.h"
 #include "SceneRenderer/Settings/Toggles.h"
 
 namespace SceneRenderer
@@ -57,7 +57,7 @@ namespace SceneRenderer
 	struct ScenePublication
 	{
 		std::uint64_t sequence = 0;
-		std::uint32_t commitFrame = 0;        // the scene frame of the commit it applies (CommitSet's; stats and the install delay)
+		std::uint32_t commitFrame = 0;  // the scene frame of the commit it applies (CommitSet's; stats and the install delay)
 		// The scene frame of the frame inputs its pass took. A pass that committed nothing still has, so a load's hold reads this.
 		std::uint32_t passFrame = 0;
 		std::uint32_t togglesGeneration = 0;  // the toggles generation that commit was made under (FrameInputs)
@@ -151,16 +151,16 @@ namespace SceneRenderer
 		// The slots (ResetObject) and palette blocks (FreeBones) released since the last plan, with their owners' generations. No row or
 		// block continues across them, and an item naming one is stale.
 		std::vector<SceneTables::ReleasedOwner> slotsReleased, blocksReleased;
-		std::vector<const void*> moversLeft;                             // by geometry
-		std::vector<const void*> rootsLeft;                              // by node, with every dependent
+		std::vector<const void*> moversLeft;                              // by geometry
+		std::vector<const void*> rootsLeft;                               // by node, with every dependent
 		std::vector<std::pair<const void*, const void*>> dependentsLeft;  // (root node, geometry) of a root that stays
-		std::vector<Item> movers;                                        // joined or changed (by geometry)
-		std::vector<Root> roots;                                         // listed, or whose dependents joined or changed (by node)
-		bool reset = false;                                              // the kept set is cleared first (the plan carries it whole)
-		std::vector<Item> written;  // once, by the frame that takes the plan
-		std::uint32_t slots = 0;         // the object slots the tables held
-		std::uint32_t boneCapacity = 0;  // the palette rows their blocks span (SceneTables::BoneCapacity)
-		std::uint64_t walk = 0;          // the walk that made it
+		std::vector<Item> movers;                                         // joined or changed (by geometry)
+		std::vector<Root> roots;                                          // listed, or whose dependents joined or changed (by node)
+		bool reset = false;                                               // the kept set is cleared first (the plan carries it whole)
+		std::vector<Item> written;                                        // once, by the frame that takes the plan
+		std::uint32_t slots = 0;                                          // the object slots the tables held
+		std::uint32_t boneCapacity = 0;                                   // the palette rows their blocks span (SceneTables::BoneCapacity)
+		std::uint64_t walk = 0;                                           // the walk that made it
 	};
 
 	// The bytes of a fade node a shading derive reads (BSTreeNode's wind fields end at +0x16C).
@@ -175,8 +175,8 @@ namespace SceneRenderer
 		RE::NiPointer<RE::BSShaderProperty> property;  // a BSLightingShaderProperty (the layer's for a layer's slot), or an effect property
 		RE::NiPointer<RE::BSGeometry> geometry;        // the slot's geometry
 		std::uint32_t slot = kNoObjectSlot;
-		std::uint32_t pass = 0;   // its pipeline's pass descriptor
-		bool member = false;      // a resident record's (SampleShading's a_member)
+		std::uint32_t pass = 0;      // its pipeline's pass descriptor
+		bool member = false;         // a resident record's (SampleShading's a_member)
 		float emissiveScale = 1.0f;  // Extensions::EmissiveScale of the slot's feature bits
 		// A shading contribution's derive input: a copy of the property's fade node, taken on the main thread (FrameValues::
 		// CaptureDeriveNodes). Null when its flags have no contribution or it has no fade node.

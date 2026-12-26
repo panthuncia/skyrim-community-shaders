@@ -319,19 +319,8 @@ namespace SceneRenderer::ScenePublish::TreeLane
 	namespace
 	{
 		// As the tree lane's last pass left them. The lane wakes itself while it keeps anything, so out of the world they still move.
-		[[maybe_unused]] const bool g_sceneTreeKeptHolders = Snapshot::Holders::Register({ .name = "DCLF.SceneTree.Kept", .bound = Snapshot::Holders::Bound::Process,
-			.side = Snapshot::Holders::Side::Any,
-			.count = [] { return Snapshot::Holders::Count{ .items = g_stats.kept.load(std::memory_order_relaxed) }; },
-			.limit = "what left the world in the last minute (kKeptFor): its key and the owner it had, for late names; no reference", .varies = "what left the world in the last minute",
-			.holds = "an object that left the world and is still known by its key; the tree let go of its reference when it left" });
-		[[maybe_unused]] const bool g_sceneTreeHeldHolders = Snapshot::Holders::Register({ .name = "DCLF.SceneTree.Held", .bound = Snapshot::Holders::Bound::Record,
-			.side = Snapshot::Holders::Side::Any,
-			.count = [] { return Snapshot::Holders::Count{ .items = g_stats.held.load(std::memory_order_relaxed) }; },
-			.holds = "an object in the world that a capture described, its reference held by the scene tree until it leaves" });
-		[[maybe_unused]] const bool g_sceneTreeEntryHolders = Snapshot::Holders::Register({ .name = "DCLF.SceneTree.Entries", .bound = Snapshot::Holders::Bound::Process,
-			.side = Snapshot::Holders::Side::Any,
-			.count = [] { return Snapshot::Holders::Count{ .items = g_stats.entries.load(std::memory_order_relaxed) }; },
-			.limit = "the world's objects, and what left it in the last minute (kKeptFor)", .varies = "what left the world in the last minute",
-			.holds = "a scene tree entry: an object in the world, or one that left it in the last minute, by its key" });
+		[[maybe_unused]] const bool g_sceneTreeKeptHolders = Snapshot::Holders::Register({ .name = "DCLF.SceneTree.Kept", .bound = Snapshot::Holders::Bound::Process, .side = Snapshot::Holders::Side::Any, .count = [] { return Snapshot::Holders::Count{ .items = g_stats.kept.load(std::memory_order_relaxed) }; }, .limit = "what left the world in the last minute (kKeptFor): its key and the owner it had, for late names; no reference", .varies = "what left the world in the last minute", .holds = "an object that left the world and is still known by its key; the tree let go of its reference when it left" });
+		[[maybe_unused]] const bool g_sceneTreeHeldHolders = Snapshot::Holders::Register({ .name = "DCLF.SceneTree.Held", .bound = Snapshot::Holders::Bound::Record, .side = Snapshot::Holders::Side::Any, .count = [] { return Snapshot::Holders::Count{ .items = g_stats.held.load(std::memory_order_relaxed) }; }, .holds = "an object in the world that a capture described, its reference held by the scene tree until it leaves" });
+		[[maybe_unused]] const bool g_sceneTreeEntryHolders = Snapshot::Holders::Register({ .name = "DCLF.SceneTree.Entries", .bound = Snapshot::Holders::Bound::Process, .side = Snapshot::Holders::Side::Any, .count = [] { return Snapshot::Holders::Count{ .items = g_stats.entries.load(std::memory_order_relaxed) }; }, .limit = "the world's objects, and what left it in the last minute (kKeptFor)", .varies = "what left the world in the last minute", .holds = "a scene tree entry: an object in the world, or one that left it in the last minute, by its key" });
 	}
 }

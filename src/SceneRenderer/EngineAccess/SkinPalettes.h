@@ -2,13 +2,13 @@
 
 #include <cstdint>
 
-#include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneCapture.h"
+#include "SceneRenderer/EngineAccess/EngineAccess.h"
 
 namespace SceneRenderer::SkinPalettes
 {
 	inline constexpr std::uint32_t kRowsPerBone = 3;  // float4 rows per bone
-	inline constexpr std::uint32_t kMaxRows = 768;   // 256 bones, what a vertex's bone indices can name; the engine's own palettes hold 80
+	inline constexpr std::uint32_t kMaxRows = 768;    // 256 bones, what a vertex's bone indices can name; the engine's own palettes hold 80
 
 	/** @brief The palette rows a skin's record needs, 0 without skin data. */
 	inline std::uint32_t RowsOf(const SceneCapture::GeometryRecord& a_geometry)

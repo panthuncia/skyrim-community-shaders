@@ -1,3 +1,6 @@
+#include "Features/DrawcallLimitFix/Features/Portals/PortalBatch.h"
+#include "Features/DrawcallLimitFix/Features/Portals/PortalBatchLayout.h"
+#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "SceneRenderer/Extensions/CullInputs.h"
 #include "SceneRenderer/Extensions/PassContext.h"
 #include "SceneRenderer/Render/Main/Resources.h"
@@ -5,9 +8,6 @@
 #include "SceneRenderer/Render/Resources/Helpers.h"
 #include "SceneRenderer/Render/Revision/Shapes.h"
 #include "SceneRenderer/Scene/FrameView/FrameView.h"
-#include "Features/DrawcallLimitFix/Features/Portals/PortalBatch.h"
-#include "Features/DrawcallLimitFix/Features/Portals/PortalBatchLayout.h"
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 
 #include <Render/PassBuilders.h>
 

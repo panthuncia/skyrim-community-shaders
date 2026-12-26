@@ -110,7 +110,6 @@ static float DensityContribution = PerTechnique.Rows[23].z;
 #		include "ExponentialHeightFog/ExponentialHeightFog.hlsli"
 #	endif
 
-
 // Mirrors the constant depth biases in ShadowmapRasterizerFix::cascadeDescriptors, in 16-bit shadow map steps
 static const float3 CascadeRasterDepthBias = float3(160, 100, 100) / 65535.0;
 // Halvings used to place a light edge inside the interval it falls in

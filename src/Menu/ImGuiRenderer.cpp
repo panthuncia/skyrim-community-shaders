@@ -36,7 +36,7 @@ namespace ImGuiRenderer
 			bool held = false;
 			bool heldHdr = false;
 			FrameAnchors::Texture heldTarget;
-			std::uint32_t heldFormat = 0;   // rhi::Format, as its value
+			std::uint32_t heldFormat = 0;  // rhi::Format, as its value
 			std::shared_ptr<const RasterProgram> heldProgram;
 			ImDrawData* pending = nullptr;  // the frame RenderDrawData is drawing, for the commit
 			// The draws' D3D11 views' bindings, kept while the same views are drawn.
@@ -103,7 +103,7 @@ namespace ImGuiRenderer
 			TargetKey key{ targets.uiTarget, static_cast<std::uint32_t>(rhi::helpers::ToRHI(targets.uiFormat)), targets.hdr, ImGuiBasicRHI::ProgramFor(a_in) };
 			if (!key.target || targets.uiFormat == DXGI_FORMAT_UNKNOWN)
 				RenderGraph::Fatal("ImGui", fmt::format("the overlay's target ({}, DXGI format {}) has no graph slot", targets.hdr ? "HDR's UI texture" : "kFRAMEBUFFER",
-													static_cast<int>(targets.uiFormat)));
+												static_cast<int>(targets.uiFormat)));
 			return key;
 		}
 

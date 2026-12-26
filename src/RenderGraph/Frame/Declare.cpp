@@ -36,7 +36,7 @@ namespace RenderGraph::Frame
 		{
 			if (!FrameAnchors::IsRenderOwner())
 				RenderGraph::Fatal("frame declaration", fmt::format("{} ran on thread {}, which does not own rendering; declarations are made and evaluated there only",
-					a_what, ::GetCurrentThreadId()));
+															a_what, ::GetCurrentThreadId()));
 		}
 
 		const org::services::VariableSnapshot* DeclaredSnapshotOf(const void* a_snapshot)
@@ -58,7 +58,7 @@ namespace RenderGraph::Frame
 			std::vector<std::byte> bytes(a_dependency.settingSize);
 			if (!CS::SettingRegistry::RaisedBytes(a_dependency.setting, bytes.data(), bytes.size()))
 				RenderGraph::Fatal("frame declaration", fmt::format("{} depends on the setting {}, whose binding is not {} bytes", a_owner, CS::SettingRegistry::Name(a_dependency.setting),
-					a_dependency.settingSize));
+															a_dependency.settingSize));
 			if (bytes.size() > Vars::Lane::SettingValue::kCapacity)
 				RenderGraph::Fatal("frame declaration", fmt::format("{} depends on the setting {}, which is too big to travel with a revision", a_owner, CS::SettingRegistry::Name(a_dependency.setting)));
 			return Vars::Lane::SettingIndex(a_dependency.setting, CS::SettingRegistry::Name(a_dependency.setting), bytes.data(), bytes.size());
@@ -116,8 +116,8 @@ namespace RenderGraph::Frame
 			for (std::size_t i = 0; i < a_state.indices.size() && i < a_dependencies.size(); ++i)
 				if (!a_dependencies[i].frameVariable.empty() && Vars::Lane::ConstantsOnly(a_state.indices[i]))
 					RenderGraph::Fatal("frame declaration", fmt::format("{} depends on {}, which holds constants only and may not size a texture or a buffer; size it by a "
-												"sizing variable such as RenderSize or DisplaySize",
-						a_owner, a_dependencies[i].frameVariable));
+																		"sizing variable such as RenderSize or DisplaySize",
+																a_owner, a_dependencies[i].frameVariable));
 		}
 	}
 
@@ -131,7 +131,7 @@ namespace RenderGraph::Frame
 			Texture3DDescFn desc3D;
 			RenewFn renew;
 			std::shared_ptr<GraphResources::Resource> twin;
-			DeclaredExtent asked{};       // the extent of the last version asked for
+			DeclaredExtent asked{};     // the extent of the last version asked for
 			std::uint64_t renewed = 0;  // the renew count of the last version asked for
 			// The first version is made again on the lane at the first evaluation, so it is born as the declaration says.
 			bool bornPending = false;
@@ -146,9 +146,9 @@ namespace RenderGraph::Frame
 			BufferDescFn desc;
 			D3D11_BUFFER_DESC shape{};  // the first description: only ByteWidth may change
 			std::shared_ptr<GraphResources::StructuredBuffer> twin;
-			std::uint32_t asked = 0;  // the element count of the last version asked for
-			bool zero = false;          // born Zero: every version is uploaded as zeros on the lane
-			bool bornPending = false;   // the first version is made again on the lane at the first evaluation
+			std::uint32_t asked = 0;               // the element count of the last version asked for
+			bool zero = false;                     // born Zero: every version is uploaded as zeros on the lane
+			bool bornPending = false;              // the first version is made again on the lane at the first evaluation
 			const void* writtenVersion = nullptr;  // for Written, as a texture's
 		};
 
@@ -159,8 +159,8 @@ namespace RenderGraph::Frame
 			ClientFunctions functions;
 			ErasedKey key;  // the registered client's, null while none is registered
 			bool registered = false;
-			bool invalid = true;        // evaluated at the next revision: a new declaration
-			bool adoptPending = false;  // the registration's adopted call has not run yet
+			bool invalid = true;                 // evaluated at the next revision: a new declaration
+			bool adoptPending = false;           // the registration's adopted call has not run yet
 			std::uint64_t registeredSerial = 0;  // the change serial of the values the registration was made for
 			// A client with a state (makeState). Its registrations' states by generation, oldest first, until the frames move past
 			// them, and the adopted registration's.
@@ -282,8 +282,7 @@ namespace RenderGraph::Frame
 			logger::info("[ORG] frame declaration: program {} is built for new values; the next revision starts once it is", a_program.name);
 			auto slot = Programs::Detail::Queue(a_program.name, [key = a_key, build = a_program.functions.build]() -> std::shared_ptr<const void> {
 				ZoneScopedN("CS.Frame.Program.Build");
-				return build(key.get());
-			}, true);
+				return build(key.get()); }, true);
 			a_program.building.push_back({ a_key, std::move(slot) });
 		}
 
@@ -596,7 +595,7 @@ namespace RenderGraph::Frame
 			if (a_options.lifetime == GraphResources::Lifetime::Persistent || a_options.versioned || a_options.d3d11 != GraphResources::Export::None ||
 				a_options.joinSlot)
 				RenderGraph::Fatal("frame declaration", fmt::format("{} is a declared transient with a lifetime, versions or an export it cannot have; it is "
-															"Transient (or History to keep it apart), graph-only and unversioned",
+																	"Transient (or History to keep it apart), graph-only and unversioned",
 															a_name));
 		}
 
@@ -785,7 +784,7 @@ namespace RenderGraph::Frame
 		const auto found = std::ranges::find_if(states, [&](const auto& a_state) { return a_state.first == generation; });
 		if (found == states.end())
 			RenderGraph::Fatal("frame declaration", fmt::format("the frame's schedule holds registration {} of client {}, which it never made or the frames moved past", generation,
-				a_client->id));
+														a_client->id));
 		// Schedules only move forward, so the older registrations are done.
 		states.erase(states.begin(), found);
 		out.state = states.front().second;
@@ -1109,4 +1108,3 @@ namespace RenderGraph::Frame
 		}
 	}
 }
-

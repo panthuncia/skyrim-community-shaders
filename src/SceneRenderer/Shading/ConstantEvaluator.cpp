@@ -4,12 +4,12 @@
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "Snapshot/EngineReads.h"
 
+#include "RenderGraph/Frame/Variables.h"
 #include "SceneRenderer/EngineAccess/RenderThreadBudget.h"
 #include "SceneRenderer/Settings/Switches.h"
 #include "SceneRenderer/Shading/LightingConstants.h"
 #include "SceneRenderer/Shading/LightingDescriptors.h"
 #include "SceneRenderer/Shading/MaterialPort.h"
-#include "RenderGraph/Frame/Variables.h"
 
 #include <array>
 #include <cstring>
@@ -49,10 +49,8 @@ namespace SceneRenderer
 		// Kind 0, BSLightingShader's space, and the rules Core's Lighting paths take.
 		static const Api::MaterialPortContribution lighting{
 			.shaderType = static_cast<std::uint8_t>(RE::BSShader::Type::Lighting),
-			.vs = { .variables = kLightingVSVariables, .sized = kLightingVSSized, .scratch = kLightingVSScratch, .groups = { kVSGroups[0], kVSGroups[1], kVSGroups[2] },
-				.first = { kVSFirstVariable[0], kVSFirstVariable[1], kVSFirstVariable[2] } },
-			.ps = { .variables = kLightingPSVariables, .sized = kLightingPSSized, .scratch = kLightingPSScratch, .groups = { kPSGroups[0], kPSGroups[1], kPSGroups[2] },
-				.first = { kPSFirstVariable[0], kPSFirstVariable[1], kPSFirstVariable[2] } },
+			.vs = { .variables = kLightingVSVariables, .sized = kLightingVSSized, .scratch = kLightingVSScratch, .groups = { kVSGroups[0], kVSGroups[1], kVSGroups[2] }, .first = { kVSFirstVariable[0], kVSFirstVariable[1], kVSFirstVariable[2] } },
+			.ps = { .variables = kLightingPSVariables, .sized = kLightingPSSized, .scratch = kLightingPSScratch, .groups = { kPSGroups[0], kPSGroups[1], kPSGroups[2] }, .first = { kPSFirstVariable[0], kPSFirstVariable[1], kPSFirstVariable[2] } },
 			.rules = { .passEnumBase = 0x4800002Du, .deferredPixelBit = kLightingPixelDeferred, .projectedPassBit = kPassProjectedUV, .frameVSVariable = 11 },
 		};
 		return lighting;
@@ -146,13 +144,13 @@ namespace SceneRenderer
 			break;
 		case 9:   // LODLand
 		case 18:  // LODLandNoise
-		{
-			// Bilinear diffuse and normal, and HighDetailRange with its centre absolute.
-			constexpr auto kBilinear = static_cast<std::uint32_t>(RE::BSGraphics::TextureFilterMode::kBilinear);
-			a_out.filterModes[0] = a_out.filterModes[1] = kBilinear;
-			std::memcpy(&a_out.vs.floats[LightingVSLayout().offset[kVSHighDetailRange]], a_inputs.highDetailRange.data(), sizeof(a_inputs.highDetailRange));
-			break;
-		}
+			{
+				// Bilinear diffuse and normal, and HighDetailRange with its centre absolute.
+				constexpr auto kBilinear = static_cast<std::uint32_t>(RE::BSGraphics::TextureFilterMode::kBilinear);
+				a_out.filterModes[0] = a_out.filterModes[1] = kBilinear;
+				std::memcpy(&a_out.vs.floats[LightingVSLayout().offset[kVSHighDetailRange]], a_inputs.highDetailRange.data(), sizeof(a_inputs.highDetailRange));
+				break;
+			}
 		default:
 			break;
 		}

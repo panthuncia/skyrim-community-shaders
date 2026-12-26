@@ -1,9 +1,9 @@
 // volk must precede every Vulkan header in this translation unit.
 #include <rhi_interop_vulkan.h>
 
-#include "ScreenSpaceShadowsPasses.h"
-#include "RenderGraph/Native/Native.h"
 #include "RenderGraph/Fatal.h"
+#include "RenderGraph/Native/Native.h"
+#include "ScreenSpaceShadowsPasses.h"
 
 #include "Features/ScreenSpaceShadows.h"
 #include "Features/ScreenSpaceShadows/PrepassDepth.h"
@@ -26,8 +26,8 @@
 #endif
 
 #include <OpenRenderGraph/Host/HostAccess.h>
-#include <Render/PassBuilders.h>
 #include <Render/LatchBlock.h>
+#include <Render/PassBuilders.h>
 #include <RenderPasses/Base/TypedRenderGraphPass.h>
 #include <Resources/ExternalTextureResource.h>
 #include <Resources/VersionedTexture.h>
@@ -319,8 +319,9 @@ void ScreenSpaceShadowsPasses::Setup(const D3D11_TEXTURE2D_DESC& a_desc)
 		PublishedResources::Publish(*fixed->output);
 		made->fixed = shared;
 		impl = std::move(made);
-		logger::info("[ORG] Screen Space Shadows runs on the render graph ({}x{}, {} samples, depth from {}); its texture, program and client follow "
-					 "the frame revisions",
+		logger::info(
+			"[ORG] Screen Space Shadows runs on the render graph ({}x{}, {} samples, depth from {}); its texture, program and client follow "
+			"the frame revisions",
 			a_desc.Width, a_desc.Height, SampleCountFor(Inputs(nullptr)),
 			DepthLabel(DepthFor(Inputs(nullptr))));
 	} catch (const std::exception& e) {

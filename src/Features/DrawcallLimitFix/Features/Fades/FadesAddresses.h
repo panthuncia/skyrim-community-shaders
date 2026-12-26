@@ -2,22 +2,22 @@
 
 // Address Library ids that only Fades uses. Addresses shared with Core or other features stay in SceneRenderer/EngineAccess/EngineAccess.h.
 
-#include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include "SceneRenderer/EngineAccess/EngineAccess.h"
 
 #include <cstddef>
 #include <cstdint>
 
 namespace DCLF::Features::Fades::Address
 {
-	inline constexpr SceneRenderer::Engine::Offset kFadeStepDivisor{ { 390877 }, { 513153 } };  // float: the fade-in time
-	inline constexpr SceneRenderer::Engine::Offset kFadeStepMax{ { 390885 }, { 513161 } };  // float: the largest fade step
+	inline constexpr SceneRenderer::Engine::Offset kFadeStepDivisor{ { 390877 }, { 513153 } };   // float: the fade-in time
+	inline constexpr SceneRenderer::Engine::Offset kFadeStepMax{ { 390885 }, { 513161 } };       // float: the largest fade step
 	inline constexpr SceneRenderer::Engine::Offset kFadeFrameCounter{ { 390886 }, { 513162 } };  // std::int32_t: the fade code's frame counter
-	inline constexpr SceneRenderer::Engine::Offset kFadeStepTime{ { 390954 }, { 513214 } };  // float: the frame time the fades step by
-	inline constexpr SceneRenderer::Engine::Offset kFloatOne{ { 186482 }, { 228662 } };  // float 1.0
-	inline constexpr SceneRenderer::Engine::Offset kFadeOnVisible{ { 105485 }, { 98848 } };  // BSFadeNode::OnVisible
-	inline constexpr SceneRenderer::Engine::Offset kLeafOnVisible{ { 105588 }, { 98937 } };  // BSLeafAnimNode::OnVisible, which steps the leaf LOD and then calls BSFadeNode's
-	inline constexpr SceneRenderer::Engine::Offset kFadeDistance{ { 105506 }, { 98862 } };  // FUN_14147b110(node, camera, out), returns the distance and LOD level
+	inline constexpr SceneRenderer::Engine::Offset kFadeStepTime{ { 390954 }, { 513214 } };      // float: the frame time the fades step by
+	inline constexpr SceneRenderer::Engine::Offset kFloatOne{ { 186482 }, { 228662 } };          // float 1.0
+	inline constexpr SceneRenderer::Engine::Offset kFadeOnVisible{ { 105485 }, { 98848 } };      // BSFadeNode::OnVisible
+	inline constexpr SceneRenderer::Engine::Offset kLeafOnVisible{ { 105588 }, { 98937 } };      // BSLeafAnimNode::OnVisible, which steps the leaf LOD and then calls BSFadeNode's
+	inline constexpr SceneRenderer::Engine::Offset kFadeDistance{ { 105506 }, { 98862 } };       // FUN_14147b110(node, camera, out), returns the distance and LOD level
 	// BSFadeNode's fade and LOD globals.
 	inline constexpr SceneRenderer::Engine::Offset kFadeOutTime{ { 390878 }, { 513154 } };
 	inline constexpr SceneRenderer::Engine::Offset kFadeInAbove{ { 390879 }, { 513155 } };
@@ -35,8 +35,8 @@ namespace DCLF::Features::Fades::Address
 	inline constexpr SceneRenderer::Engine::Offset kFadeAmountSnapOffset{ { 186632 }, { 228898 } };
 	inline constexpr SceneRenderer::Engine::Offset kFadeSnapRadiusLimit{ { 470092 }, { 230694 } };
 	// The height test in BSTreeNode::OnVisible (AE 0x14147d3c0). The switch byte is a field on the culling process, the rest are globals.
-	inline constexpr std::size_t kProcessTreeHeightTest = 0x121;  // byte on the culling process
+	inline constexpr std::size_t kProcessTreeHeightTest = 0x121;                                 // byte on the culling process
 	inline constexpr SceneRenderer::Engine::Offset kTreeHeightTestOn{ { 390930 }, { 513192 } };  // byte
-	inline constexpr SceneRenderer::Engine::Offset kTreeHeightBase{ { 414568 }, { 527639 } };  // float
-	inline constexpr SceneRenderer::Engine::Offset kTreeHeightLimit{ { 390927 }, { 513190 } };  // float
+	inline constexpr SceneRenderer::Engine::Offset kTreeHeightBase{ { 414568 }, { 527639 } };    // float
+	inline constexpr SceneRenderer::Engine::Offset kTreeHeightLimit{ { 390927 }, { 513190 } };   // float
 }

@@ -20,8 +20,8 @@ namespace SceneRenderer
 #include "SceneRenderer/Render/Revision/Participant.h"
 #include "SceneRenderer/Render/Shadow/ShadowEngine.h"
 
-#include <atomic>
 #include <Render/RunRef.h>
+#include <atomic>
 
 namespace SceneRenderer
 {
@@ -54,7 +54,7 @@ namespace SceneRenderer
 		struct Sizing
 		{
 			std::uint32_t width = 0, height = 0;
-			std::shared_ptr<Resources> made;                       // the sized parts and the dispatch signatures, nothing else yet
+			std::shared_ptr<Resources> made;  // the sized parts and the dispatch signatures, nothing else yet
 			bool failed = false;
 			std::atomic<bool> done{ false };
 		};

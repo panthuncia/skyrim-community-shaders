@@ -9,9 +9,9 @@
 #include <string_view>
 #include <vector>
 
+#include "RenderGraph/Frame/Revision.h"
 #include "SceneRenderer/Api/Views.h"
 #include "SceneRenderer/Render/IndirectDrawStats.h"
-#include "RenderGraph/Frame/Revision.h"
 
 struct ID3D11Texture2D;
 
@@ -443,8 +443,8 @@ namespace SceneRenderer
 		struct ViewDraw
 		{
 			std::uint32_t object = ~0u;
-			std::uint64_t materialVersion = 0;   // moves with the material's record and with what its textures bind, as when streaming swaps a window
-			std::array<float, 4> bound{};        // the world bound when first visited: centre and radius
+			std::uint64_t materialVersion = 0;  // moves with the material's record and with what its textures bind, as when streaming swaps a window
+			std::array<float, 4> bound{};       // the world bound when first visited: centre and radius
 		};
 		/** @brief One frame's scene and shape of a view's epoch, for a reader on another thread. Defined with the views. */
 		struct ViewDrawsCapture;
@@ -546,7 +546,6 @@ namespace SceneRenderer
 		static inline std::uint32_t shadowTraceBits = 0;
 
 	public:
-
 		/**
 		 * @brief Runs one epoch that culls casters into every captured shadow view and draws the occlusion maps. Returns the maps drawn.
 		 * One epoch instead of one per view saves CPU, and is safe because the slices are only read after Main_RenderShadowMaps.

@@ -9,8 +9,8 @@
 // - WaterSceneCensus.cpp: what was tracked and classified, and the report line.
 // - WaterSceneRows.cpp: the per-object water row (a table family), the water material pool and the frame row.
 
-#include "SceneRenderer/Api/Feature.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include "SceneRenderer/Api/Feature.h"
 
 #include <array>
 #include <cstdint>
@@ -46,7 +46,7 @@ namespace DCLF::Features::Water::WaterScene
 	// A water property record's capture (WaterScenePort.cpp). PropertyRecord::feature holds the water flags,
 	// PropertyRecord::projected holds the plane and the cell and flow offsets.
 	inline constexpr std::uint32_t kFeatureFlagsMask = 0x00FFFFFFu;  // BSWaterShaderProperty +0x88, kUnderwater (bit 5) cleared
-	inline constexpr std::uint32_t kFeatureCaptured = 1u << 31;       // set by every water capture
+	inline constexpr std::uint32_t kFeatureCaptured = 1u << 31;      // set by every water capture
 	// The material reads the global reflection cube at t3: it has no static cube, or its +0x17D byte picks the global one (SetupMaterial).
 	inline constexpr std::uint32_t kFeatureGlobalCube = 1u << 27;
 	/** @brief WaterObjectRow::waterFlags: the draw reads the frame's reflection cube at t3 (Water.hlsl's kDCLFWaterFlagGlobalCube). */
@@ -73,9 +73,9 @@ namespace DCLF::Features::Water::WaterScene
 	{
 		std::int32_t cellX = 0, cellY = 0, flowX = 0, flowY = 0;  // as the property holds them
 		std::array<float, 4> plane{};
-		std::uint32_t waterFlags = 0;          // +0x88 without kUnderwater
-		std::uint32_t surfaceDescriptor = 0;   // the surface pass's raw descriptor as classified (Port::kNeutralPassFrame)
-		std::uint32_t generation = 0;          // the row's listing, also its tag in the record
+		std::uint32_t waterFlags = 0;         // +0x88 without kUnderwater
+		std::uint32_t surfaceDescriptor = 0;  // the surface pass's raw descriptor as classified (Port::kNeutralPassFrame)
+		std::uint32_t generation = 0;         // the row's listing, also its tag in the record
 		std::uint32_t padding = 0;
 	};
 	static_assert(sizeof(WaterObjectRow) == 48);
@@ -114,7 +114,7 @@ namespace DCLF::Features::Water::WaterScene
 		ViewProj1,
 		ViewProj2,
 		ViewProj3,
-		Presentation,        // x the game seconds from the ticket to the render's presentation time (0 or less); yzw 0
+		Presentation,  // x the game seconds from the ticket to the render's presentation time (0 or less); yzw 0
 		Count
 	};
 	inline constexpr std::uint32_t kFrameRows = static_cast<std::uint32_t>(FrameRowEntry::Count);
@@ -164,7 +164,7 @@ namespace DCLF::Features::Water::WaterScene
 			Wading,           // wading or hint 13, which the scene path does not draw
 			NoLightLimitFix,  // light passes without Light Limit Fix
 			Skinned,
-			NotCaptured,      // the property record has no water capture
+			NotCaptured,  // the property record has no water capture
 			Count
 		};
 		std::uint32_t attributes = 0;

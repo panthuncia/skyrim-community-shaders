@@ -179,7 +179,7 @@ namespace SceneRenderer::ScenePublish
 			bool geometry = false;
 			bool watched = false;  // as SceneTree's Watched. The root of a reference's subtree may be too
 		};
-		std::vector<Object> objects;           // in the capture's order: an object, then everything below it
+		std::vector<Object> objects;          // in the capture's order: an object, then everything below it
 		std::vector<const void*> references;  // of the objects, sorted
 
 		AttachedObjects() = default;

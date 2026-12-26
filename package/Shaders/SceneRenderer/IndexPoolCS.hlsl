@@ -14,8 +14,7 @@ cbuffer IndexPoolConstants : register(b0)
 
 static const uint kGroupsX = 65535;  // the dispatch's x limit, a copy past it is in the next row
 
-[numthreads(64, 1, 1)] void main(uint3 group : SV_GroupID, uint thread : SV_GroupIndex)
-{
+[numthreads(64, 1, 1)] void main(uint3 group : SV_GroupID, uint thread : SV_GroupIndex) {
 	ByteAddressBuffer latch = ResourceDescriptorHeap[LatchIndex];
 	const uint copy = group.y * kGroupsX + group.x;
 	if (copy >= latch.Load(LatchOffset + 12))

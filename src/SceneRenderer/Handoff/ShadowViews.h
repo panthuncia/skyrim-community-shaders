@@ -31,8 +31,8 @@ namespace SceneRenderer
 		None,
 		NotLighting,  // the rule is that property's
 		DeclZero,
-		Faded,  // material->materialAlpha < 1. The fade node's share is the GPU's
-		Refraction,  // kTempRefraction (2) or kRefraction (15)
+		Faded,         // material->materialAlpha < 1. The fade node's share is the GPU's
+		Refraction,    // kTempRefraction (2) or kRefraction (15)
 		AlphaBlended,  // outside the decal exception
 		// A decal (kDecal 26, kDynamicDecal 27) outside the one exception: kZBufferWrite (32), bit 18 and alpha blending.
 		// The sun's and spot lights' accumulators drop it in FUN_1414b2a60 before asking for a pass.

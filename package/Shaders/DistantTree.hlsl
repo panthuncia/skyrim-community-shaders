@@ -140,7 +140,7 @@ VS_OUTPUT main(uint a_vertex : SV_VertexID, uint a_instance : SV_InstanceID)
 	if (meshSlot == 0xFFFFFFFFu)
 		return vsout;
 	const DeviceRef mesh = DeviceRefAdd(DCLFTreeTable(kDCLFTreeMeshes), 32 * meshSlot);
-	const uint4 meshWords = DeviceLoad(uint4, mesh, 8);  // vertex ref, index ref
+	const uint4 meshWords = DeviceLoad(uint4, mesh, 8);                     // vertex ref, index ref
 	const uint3 meshLayout = DeviceLoad(uint3, DeviceRefAdd(mesh, 16), 4);  // stride, index count, texcoord offset
 	// Past the mesh's indices (the draw draws the largest mesh's count): a degenerate triangle.
 	if (a_vertex >= meshLayout.y)
@@ -336,37 +336,36 @@ void main(PS_INPUT input)
 // CS_DCLF_TREE_LOD_STAGES' entry stamp counts fragments that passed EQUAL (no depth writes: early depth changes nothing drawn).
 [earlydepthstencil]
 #		endif
-PS_OUTPUT main(PS_INPUT input)
-{
-	PS_OUTPUT psout;
-	DCLFTreeProbe(kDCLFStageColourEntry, kDCLFStageColourProbe, input.TexCoord.xy);
-	// A reflection face's trees are reflection draws (the pulled permutation statics are zero otherwise).
-	if (DCLFTreeViewBits.x & (1u << 7))
-		Permutation::ExtraShaderDescriptor |= Permutation::ExtraFlags::InReflection;
+	PS_OUTPUT main(PS_INPUT input) {
+		PS_OUTPUT psout;
+		DCLFTreeProbe(kDCLFStageColourEntry, kDCLFStageColourProbe, input.TexCoord.xy);
+		// A reflection face's trees are reflection draws (the pulled permutation statics are zero otherwise).
+		if (DCLFTreeViewBits.x & (1u << 7))
+			Permutation::ExtraShaderDescriptor |= Permutation::ExtraFlags::InReflection;
 
 #		if defined(EXP_HEIGHT_FOG)
-	const bool inReflection = (Permutation::ExtraShaderDescriptor & Permutation::ExtraFlags::InReflection) != 0;
+		const bool inReflection = (Permutation::ExtraShaderDescriptor & Permutation::ExtraFlags::InReflection) != 0;
 #		endif
 
 #		if defined(RENDER_DEPTH)
-	uint2 temp = uint2(input.Position.xy);
-	uint index = ((temp.x << 2) & 12) | (temp.y & 3);
+		uint2 temp = uint2(input.Position.xy);
+		uint index = ((temp.x << 2) & 12) | (temp.y & 3);
 
-	float depthOffset = 0.5 - DepthOffsets[index];
-	float depthModifier = (input.Depth.w * depthOffset) + input.Depth.z - 0.5;
+		float depthOffset = 0.5 - DepthOffsets[index];
+		float depthModifier = (input.Depth.w * depthOffset) + input.Depth.z - 0.5;
 
-	if (depthModifier < 0) {
-		discard;
-	}
+		if (depthModifier < 0) {
+			discard;
+		}
 
-	float alpha = TexDiffuse.SampleBias(SampDiffuse, input.TexCoord.xy, SharedData::MipBias).w;
+		float alpha = TexDiffuse.SampleBias(SampDiffuse, input.TexCoord.xy, SharedData::MipBias).w;
 
-	if ((alpha - AlphaTestRefRS) < 0) {
-		discard;
-	}
+		if ((alpha - AlphaTestRefRS) < 0) {
+			discard;
+		}
 
-	psout.Diffuse.xyz = input.Depth.xxx / input.Depth.yyy;
-	psout.Diffuse.w = 0;
+		psout.Diffuse.xyz = input.Depth.xxx / input.Depth.yyy;
+		psout.Diffuse.w = 0;
 #		else
 	float4 baseColor = TexDiffuse.SampleBias(SampDiffuse, input.TexCoord.xy, SharedData::MipBias);
 	baseColor.xyz = Color::Albedo(ColorManagement::DiffuseToWorking(baseColor.xyz));
@@ -498,9 +497,9 @@ PS_OUTPUT main(PS_INPUT input)
 #		endif  // RENDER_DEPTH
 
 #		if !defined(RENDER_DEPTH)
-	psout.Diffuse.rgb = PreExposure::EncodeScene(psout.Diffuse.rgb);
+		psout.Diffuse.rgb = PreExposure::EncodeScene(psout.Diffuse.rgb);
 #		endif
-	return psout;
-}
+		return psout;
+	}
 #	endif  // DCLF_PULLED && RENDER_DEPTH
-#endif  // PSHADER
+#endif      // PSHADER

@@ -1,7 +1,7 @@
 #pragma once
 
-#include "SceneRenderer/EngineAccess/Walkers.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneCapture.h"
+#include "SceneRenderer/EngineAccess/Walkers.h"
 
 #include <ankerl/unordered_dense.h>
 

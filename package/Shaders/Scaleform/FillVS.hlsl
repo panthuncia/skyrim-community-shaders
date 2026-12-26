@@ -56,4 +56,3 @@ ScaleformFillVaryings main(uint vertexID : SV_VertexID)
 #endif
 	return output;
 }
-

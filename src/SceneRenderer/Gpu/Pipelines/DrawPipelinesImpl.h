@@ -11,23 +11,25 @@
 #include <mutex>
 #include <rhi_interop_vulkan.h>
 
-#include "SceneRenderer/Gpu/BuildExecutor.h"
-#include "SceneRenderer/Gpu/Pipelines/DrawPipelines.h"
-#include "SceneRenderer/Gpu/Pipelines/DrawPipelinesRhi.h"
-#include "SceneRenderer/Gpu/Pipelines/EngineStates.h"
-#include "SceneRenderer/Gpu/Pipelines/FrameSource.h"
-#include "SceneRenderer/Gpu/Pipelines/PipelineKeySource.h"
+#include "RenderGraph/Async/EventQueue.h"
+#include "RenderGraph/Async/LatestSlot.h"
 #include "SceneRenderer/Extensions/DrawFamilies.h"
 #include "SceneRenderer/Extensions/FrameBindings.h"
 #include "SceneRenderer/Extensions/MaterialPorts.h"
 #include "SceneRenderer/Extensions/Materials.h"
 #include "SceneRenderer/Extensions/ProgramFamilies.h"
 #include "SceneRenderer/Extensions/Views.h"
-#include "RenderGraph/Async/EventQueue.h"
-#include "RenderGraph/Async/LatestSlot.h"
+#include "SceneRenderer/Gpu/BuildExecutor.h"
+#include "SceneRenderer/Gpu/Pipelines/DrawPipelines.h"
+#include "SceneRenderer/Gpu/Pipelines/DrawPipelinesRhi.h"
+#include "SceneRenderer/Gpu/Pipelines/EngineStates.h"
+#include "SceneRenderer/Gpu/Pipelines/FrameSource.h"
+#include "SceneRenderer/Gpu/Pipelines/PipelineKeySource.h"
 #include "SceneRenderer/Scene/SceneWake.h"
 #include "SceneRenderer/Settings/Switches.h"
 
+#include "RenderGraph/Frame/FrameDriver.h"
+#include "RenderGraph/RenderGraphRuntime.h"
 #include "SceneRenderer/Gpu/Pipelines/DxilStages.h"
 #include "SceneRenderer/Gpu/Pipelines/SpirvReflection.h"
 #include "SceneRenderer/Scene/Model/Lookups.h"
@@ -35,8 +37,6 @@
 #include "SceneRenderer/Shading/LightingConstants.h"
 #include "SceneRenderer/Shading/LightingDescriptors.h"
 #include "SceneRenderer/Shading/VertexInput.h"
-#include "RenderGraph/Frame/FrameDriver.h"
-#include "RenderGraph/RenderGraphRuntime.h"
 #include "ShaderCache.h"
 
 #include <Tracy/Tracy.hpp>
@@ -45,6 +45,10 @@
 #include <ORGModuleServices/PipelineRegistry.h>
 #include <rhi_helpers.h>
 
+#include "SceneRenderer/Gpu/Pipelines/PipelineCensus.h"
+#include "SceneRenderer/Observe/Observation.h"
+#include "SceneRenderer/Observe/ParityCounter.h"
+#include "SceneRenderer/Observe/Policy.h"
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -53,10 +57,6 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
-#include "SceneRenderer/Observe/Observation.h"
-#include "SceneRenderer/Observe/ParityCounter.h"
-#include "SceneRenderer/Observe/Policy.h"
-#include "SceneRenderer/Gpu/Pipelines/PipelineCensus.h"
 
 namespace SceneRenderer
 {
@@ -195,7 +195,7 @@ namespace SceneRenderer
 				case Kind::StorageBuffer:
 					// The pixel stage maps the whole t range, the vertex stage the object-buffer run and the frame textures registered for it.
 					mapped = mapped && (a_pixel ? InRange(binding.binding, kBindingShiftT, kTextureRegisters) :
-													 InRange(binding.binding, kVertexTextureBinding, kVertexTextureCount) || Extensions::VertexFrameTexture(binding.binding - kBindingShiftT));
+												  InRange(binding.binding, kVertexTextureBinding, kVertexTextureCount) || Extensions::VertexFrameTexture(binding.binding - kBindingShiftT));
 					break;
 				case Kind::Sampler:
 					mapped = mapped && a_pixel && InRange(binding.binding, kBindingShiftS, kSamplerRegisters);
@@ -769,7 +769,7 @@ namespace SceneRenderer
 		struct RefractionDone
 		{
 			bool lines = false;
-			std::uint32_t generation = 0;  // Refraction::generation at its request
+			std::uint32_t generation = 0;              // Refraction::generation at its request
 			DXGI_FORMAT format = DXGI_FORMAT_UNKNOWN;  // the refraction normals format it was built for
 			Artifact artifact;
 			std::shared_ptr<const Live> live;
@@ -1172,7 +1172,7 @@ namespace SceneRenderer
 				bool asked = false;
 				bool requested = false;
 				bool failed = false;
-				bool programFailed = false;  // for good
+				bool programFailed = false;    // for good
 				std::uint32_t generation = 0;  // Reset starts a new one, so a build for earlier inputs is dropped
 				DXGI_FORMAT format = DXGI_FORMAT_UNKNOWN;
 				org::services::PipelinePayload built;
@@ -1221,7 +1221,7 @@ namespace SceneRenderer
 			ankerl::unordered_dense::map<PipelineKey, ManifestLine, PipelineKeyHash> expandedMain;
 			ankerl::unordered_dense::map<ShadowPipelineKey, ManifestLine, ShadowPipelineKeyHash> expandedShadow;
 			ankerl::unordered_dense::map<ForwardPipelineKey, ManifestLine, ForwardPipelineKeyHash> expandedForward;
-			std::string sources;  // each source's line count, for the summary
+			std::string sources;             // each source's line count, for the summary
 			std::uint32_t otherTargets = 0;  // lines for another session's targets, skipped
 			std::chrono::steady_clock::time_point started;
 			// Whether the inputs posted just before the job can build each kind. When they can, the lane holds the job until it has them.

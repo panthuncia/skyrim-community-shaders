@@ -6,8 +6,8 @@
 #include "DxvkLoader.h"
 #include "EnginePorts/Tripwire/ForeignDraws/DxvkInterop.h"
 #include "RenderGraph/ImageImport.h"
-#include "RenderGraph/Native/NativeInterop.h"
 #include "RenderGraph/Native/Native.h"
+#include "RenderGraph/Native/NativeInterop.h"
 #include "Utils/D3D.h"
 
 #include <vector>
@@ -171,8 +171,9 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws::SideDevice
 		}
 		auto backend = std::make_unique<VulkanBackend>();
 		if (const HRESULT result = create(&info, backend->device.put(), backend->immediate.put()); FAILED(result) || !backend->device || !backend->immediate) {
-			logger::warn("[ORG] foreign draws: DXVK could not make a D3D11 device on the native Vulkan device ({:#x}, see SkyrimSE_d3d11.log); other "
-						 "plugins' overlays are not shown",
+			logger::warn(
+				"[ORG] foreign draws: DXVK could not make a D3D11 device on the native Vulkan device ({:#x}, see SkyrimSE_d3d11.log); other "
+				"plugins' overlays are not shown",
 				static_cast<std::uint32_t>(result));
 			return nullptr;
 		}

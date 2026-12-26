@@ -5,8 +5,8 @@
 // The LOD gates (LodGates.h, LodGateComponent.h) hold each engine LOD swap until DCLF's claims cover the incoming level.
 // Core still owns the LOD fades and the IsLodLand and IsLodObject predicates. See dclf-architecture.md, "LOD".
 
-#include "SceneRenderer/Api/Feature.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include "SceneRenderer/Api/Feature.h"
 
 namespace DCLF::Features::Lod
 {

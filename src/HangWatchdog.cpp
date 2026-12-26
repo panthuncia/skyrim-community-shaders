@@ -4,13 +4,13 @@
 
 #include "CrashDump.h"
 #include "Globals.h"
+#include "RenderGraph/Native/Native.h"
+#include "RenderGraph/RenderGraphRuntime.h"
 #include "ShaderCache.h"
 #include "Testing/Testing.h"
-#include "RenderGraph/RenderGraphRuntime.h"
-#include "RenderGraph/Native/Native.h"
 #include <OpenRenderGraph/Host/GraphHostClass.h>
-#include <rhi_interop_vulkan.h>
 #include <rhi_interop.h>
+#include <rhi_interop_vulkan.h>
 
 #include <cstring>
 #include <ctime>
@@ -22,15 +22,15 @@ namespace HangWatchdog
 	{
 		constexpr std::uint64_t kDefaultSeconds = 15;
 		constexpr int kMaxReports = 3;
-		constexpr std::uint64_t kMainStopMs = 5000;  // a main thread without an update for this long has its stack logged
-		constexpr std::uint64_t kProbeMs = 3000;  // a stall this long has its queues described, well before the report
-		constexpr std::size_t kKeptReports = 6;           // older CommunityShaders-Hang-* pairs are deleted when a new one is written
+		constexpr std::uint64_t kMainStopMs = 5000;         // a main thread without an update for this long has its stack logged
+		constexpr std::uint64_t kProbeMs = 3000;            // a stall this long has its queues described, well before the report
+		constexpr std::size_t kKeptReports = 6;             // older CommunityShaders-Hang-* pairs are deleted when a new one is written
 		constexpr std::uint32_t kHelperTimeoutMs = 180000;  // a dump of a large process can take a while
 
-		std::atomic<bool> started{ false };   // Start ran
-		std::atomic<bool> ignored{ false };   // Ignore ran: the process is ending
-		std::atomic<bool> watching{ false };  // its settings are read: the beats count
-		std::atomic<std::uint64_t> lastBeat{ 0 };  // GetTickCount64 at the last Present; 0 before the first after Start
+		std::atomic<bool> started{ false };            // Start ran
+		std::atomic<bool> ignored{ false };            // Ignore ran: the process is ending
+		std::atomic<bool> watching{ false };           // its settings are read: the beats count
+		std::atomic<std::uint64_t> lastBeat{ 0 };      // GetTickCount64 at the last Present; 0 before the first after Start
 		std::atomic<std::uint32_t> renderThread{ 0 };  // the thread of the last Present
 		std::uint64_t thresholdMs = kDefaultSeconds * 1000;
 		std::atomic<std::uint64_t> lastMainUpdate{ 0 };  // GetTickCount64 at the last game update; 0 before the first after Start
@@ -335,7 +335,7 @@ namespace HangWatchdog
 		{
 			SetThreadDescription(GetCurrentThread(), L"CS hang watchdog");
 			int reports = 0;
-			bool probed = false;  // the current stall's queues were described
+			bool probed = false;   // the current stall's queues were described
 			bool stalled = false;  // the current stall was reported (or found, past the report limit)
 			std::uint64_t lastMinuteLogged = 0;
 			std::uint64_t lastProgress = Progress(), lastProgressTick = 0, lastDeactivatedTick = 0;

@@ -1,10 +1,10 @@
 // SceneGraph: the state graph's hooks, the growth producer and the payload parts' producer.
 // Producers run on the preparation pool and their outcomes on the coordinator lane.
+#include "SceneRenderer/Runtime/SceneGraph.h"
+#include "RenderGraph/Async/Executor.h"
+#include "Snapshot/Holders.h"
 #include <mutex>
 #include <vector>
-#include "SceneRenderer/Runtime/SceneGraph.h"
-#include "Snapshot/Holders.h"
-#include "RenderGraph/Async/Executor.h"
 
 #include <ORGModuleServices/Async/GraphDiagnostics.h>
 #include <ORGModuleServices/Async/StateGraph.h>
@@ -51,7 +51,8 @@ namespace SceneRenderer::Runtime
 		SceneGraph* g_live = nullptr;
 
 		[[maybe_unused]] const bool g_tableHolders = ::Snapshot::Holders::Register({ .name = "DCLF.SceneGraph.VersionTables",
-			.bound = ::Snapshot::Holders::Bound::Process, .side = ::Snapshot::Holders::Side::Any,
+			.bound = ::Snapshot::Holders::Bound::Process,
+			.side = ::Snapshot::Holders::Side::Any,
 			.count = [] {
 				std::scoped_lock held(g_liveLock);
 				if (!g_live)

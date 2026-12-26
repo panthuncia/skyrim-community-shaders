@@ -1,8 +1,8 @@
 // The ancestor value's entry.
 
 #include "SceneRenderer/Extensions/AncestorValues.h"
-#include "SceneRenderer/Extensions/ClassifyInputs.h"
 #include "RenderGraph/Fatal.h"
+#include "SceneRenderer/Extensions/ClassifyInputs.h"
 
 namespace SceneRenderer::Extensions
 {

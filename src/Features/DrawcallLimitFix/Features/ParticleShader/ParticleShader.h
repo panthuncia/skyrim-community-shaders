@@ -10,8 +10,8 @@
 // - ParticleShaderRows.cpp: geometry type 11, its palette rows class (header and quads from the snapshots) and the frame's globals.
 // Included by the feature's sources only.
 
-#include "SceneRenderer/Api/Feature.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include "SceneRenderer/Api/Feature.h"
 
 #include <cstdint>
 

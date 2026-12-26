@@ -1,19 +1,26 @@
 // FrameDriver: the render thread's DCLF work at each engine point of the frame.
 
 #include "SceneRenderer/Render/FrameDriver.h"
+#include "EnginePorts/Targets/EngineTargetSet.h"
+#include "RenderGraph/Native/DeviceLoss.h"
+#include "RenderGraph/Native/RenderThread.h"
+#include "RenderGraph/Native/WorldPass.h"
 #include "SceneRenderer/EngineAccess/Family/EngineDrawFamily.h"
 #include "SceneRenderer/Render/CameraCuts.h"
 #include "SceneRenderer/Render/FrameTicket.h"
 #include "SceneRenderer/Render/LoadHold.h"
-#include "Utils/Zones.h"
-#include "RenderGraph/Native/DeviceLoss.h"
-#include "RenderGraph/Native/RenderThread.h"
-#include "RenderGraph/Native/WorldPass.h"
-#include "EnginePorts/Targets/EngineTargetSet.h"
-#include "StallProbe.h"
 #include "Snapshot/Holders.h"
+#include "StallProbe.h"
+#include "Utils/Zones.h"
 
 #include "Deferred.h"
+#include "EnginePorts/Textures/GpuTextures.h"
+#include "Globals.h"
+#include "RenderGraph/Async/Retirement.h"
+#include "RenderGraph/Fatal.h"
+#include "RenderGraph/Frame/FrameDriver.h"
+#include "RenderGraph/Frame/Variables.h"
+#include "RenderGraph/RenderGraphRuntime.h"
 #include "SceneRenderer/EngineAccess/Capture/AlwaysRender.h"
 #include "SceneRenderer/EngineAccess/Capture/LoadedCapture.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
@@ -32,11 +39,13 @@
 #include "SceneRenderer/Extensions/Views.h"
 #include "SceneRenderer/Gpu/FrameData.h"
 #include "SceneRenderer/Gpu/FrameValues.h"
-#include "SceneRenderer/Gpu/ShadowEvents.h"
-#include "EnginePorts/Textures/GpuTextures.h"
 #include "SceneRenderer/Gpu/Pipelines/DrawPipelines.h"
+#include "SceneRenderer/Gpu/ShadowEvents.h"
 #include "SceneRenderer/Handoff/EntryOwnership.h"
 #include "SceneRenderer/LatePoses/LatePoseOverrides.h"
+#include "SceneRenderer/Observe/Hooks.h"
+#include "SceneRenderer/Observe/ReportEvents.h"
+#include "SceneRenderer/Observe/ReportSchedule.h"
 #include "SceneRenderer/Render/Direct/Cull.h"
 #include "SceneRenderer/Render/Direct/Sites.h"
 #include "SceneRenderer/Render/Epochs/ScheduleExecutor.h"
@@ -49,15 +58,6 @@
 #include "SceneRenderer/Settings/Toggles.h"
 #include "SceneRenderer/Shading/FrameGlobals.h"
 #include "SceneRenderer/Shading/LightingDescriptors.h"
-#include "SceneRenderer/Observe/Hooks.h"
-#include "SceneRenderer/Observe/ReportEvents.h"
-#include "SceneRenderer/Observe/ReportSchedule.h"
-#include "Globals.h"
-#include "RenderGraph/Async/Retirement.h"
-#include "RenderGraph/Fatal.h"
-#include "RenderGraph/Frame/FrameDriver.h"
-#include "RenderGraph/Frame/Variables.h"
-#include "RenderGraph/RenderGraphRuntime.h"
 #include "Snapshot/CopyGroup.h"
 #include "Snapshot/EngineReads.h"
 #include "Snapshot/Publication.h"
@@ -291,7 +291,7 @@ namespace SceneRenderer
 
 	namespace
 	{
-		std::array<TicketPartCapture, kTicketParts> s_ticketParts{};  // install
+		std::array<TicketPartCapture, kTicketParts> s_ticketParts{};   // install
 		std::array<TicketPartFold, kTicketParts> s_ticketPartFolds{};  // install
 	}
 
@@ -675,9 +675,10 @@ namespace SceneRenderer
 				// A lost device ends the game here with its reason logged. A fatal message box would hide behind the full-screen window.
 				const HRESULT removed = globals::d3d::device ? globals::d3d::device->GetDeviceRemovedReason() : S_OK;
 				if (removed != S_OK || ::RenderGraph::Engine::Native::DeviceLoss::Seen()) {
-					const auto reason = fmt::format("Drawcall Limit Fix: the GPU device was lost (D3D11's removed reason {:#x}, BasicRHI saw it {}) before frame {}; "
-													"the game ends. The GPU work it was running is in the log above (crash markers with DXVK_DEBUG=hang, or the hang "
-													"report's stream order)",
+					const auto reason = fmt::format(
+						"Drawcall Limit Fix: the GPU device was lost (D3D11's removed reason {:#x}, BasicRHI saw it {}) before frame {}; "
+						"the game ends. The GPU work it was running is in the log above (crash markers with DXVK_DEBUG=hang, or the hang "
+						"report's stream order)",
 						static_cast<std::uint32_t>(removed), ::RenderGraph::Engine::Native::DeviceLoss::Seen(), view.SceneStep());
 					logger::critical("{}", reason);
 					Testing::ReportDeviceLost("D3D11 device removed at DCLF's frame start", 0, "", "");
@@ -686,8 +687,8 @@ namespace SceneRenderer
 				}
 				if (auto& runtime = RenderGraphRuntime::Get(); !runtime.IsActive())
 					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("the render graph stopped before frame {}, and DCLF draws only through it once it "
-													 "draws. D3D11's device removed reason: {:#x}",
-						view.SceneStep(), static_cast<std::uint32_t>(globals::d3d::device->GetDeviceRemovedReason())));
+																		   "draws. D3D11's device removed reason: {:#x}",
+																   view.SceneStep(), static_cast<std::uint32_t>(globals::d3d::device->GetDeviceRemovedReason())));
 				RenderGraph::Frame::Driver::NoteTapError(RenderGraph::Frame::Driver::TapError::Uncovered, RenderGraph::Frame::SegmentId::Count,
 					fmt::format("DCLF: frame {} is not covered by the scene it adopted at its Begin: {}", view.SceneStep(), draws.CoverageState()));
 			}
@@ -1048,23 +1049,11 @@ namespace SceneRenderer
 	bool FrameDriver::RegisterHolders()
 	{
 		namespace H = ::Snapshot::Holders;
-		H::Register({ .name = "DCLF.FrameTickets", .bound = H::Bound::World, .side = H::Side::Any,
-			.count = [] { return H::Count{ .items = H::Live<FrameTicket>::Alive() }; }, .holds = "a frame ticket: its installed frame, scene and late-pose plan",
-			.end = &EndRenderTickets, .endSide = H::Side::Render, .order = H::EndOrder::RenderTickets });
-		H::Register({ .name = "DCLF.FrameDriver.GameTicket", .bound = H::Bound::World, .side = H::Side::Game,
-			.count = [] { return H::Count{ .items = Get().gameTicket ? 1u : 0u }; }, .holds = "the game side's newest ticket", .end = &EndGameTickets,
-			.order = H::EndOrder::GameTickets });
-		H::Register({ .name = "DCLF.FrameDriver.RenderTickets", .bound = H::Bound::World, .side = H::Side::Render,
-			.count = [] { return H::Count{ .items = (Get().ticket ? 1u : 0u) + (Get().expected ? 1u : 0u) }; },
-			.holds = "the render side's ticket and the routed render's expected one", .end = &EndRenderTickets, .endSide = H::Side::Render,
-			.order = H::EndOrder::RenderTickets });
-		H::Register({ .name = "DCLF.SceneFragment", .bound = H::Bound::World, .side = H::Side::Any,
-			.count = [] { return H::Count{ .items = RenderGraph::Frame::Revision::FragmentPosted(s_sceneSource) ? 1u : 0u }; },
-			.holds = "a posted scene snapshot and its publication, not taken", .end = &EndSceneFragment, .order = H::EndOrder::SceneFragment });
-		H::Register({ .name = "DCLF.ScenePublication", .bound = H::Bound::World, .side = H::Side::Any,
-			.count = [] { return H::Count{ .items = H::Live<ScenePublication>::Alive() }; },
-			.holds = "a scene publication: tables, lookups, claims, catalog and its retirement hold", .end = &EndWakeScene, .endSide = H::Side::Render,
-			.order = H::EndOrder::WakeScene });
+		H::Register({ .name = "DCLF.FrameTickets", .bound = H::Bound::World, .side = H::Side::Any, .count = [] { return H::Count{ .items = H::Live<FrameTicket>::Alive() }; }, .holds = "a frame ticket: its installed frame, scene and late-pose plan", .end = &EndRenderTickets, .endSide = H::Side::Render, .order = H::EndOrder::RenderTickets });
+		H::Register({ .name = "DCLF.FrameDriver.GameTicket", .bound = H::Bound::World, .side = H::Side::Game, .count = [] { return H::Count{ .items = Get().gameTicket ? 1u : 0u }; }, .holds = "the game side's newest ticket", .end = &EndGameTickets, .order = H::EndOrder::GameTickets });
+		H::Register({ .name = "DCLF.FrameDriver.RenderTickets", .bound = H::Bound::World, .side = H::Side::Render, .count = [] { return H::Count{ .items = (Get().ticket ? 1u : 0u) + (Get().expected ? 1u : 0u) }; }, .holds = "the render side's ticket and the routed render's expected one", .end = &EndRenderTickets, .endSide = H::Side::Render, .order = H::EndOrder::RenderTickets });
+		H::Register({ .name = "DCLF.SceneFragment", .bound = H::Bound::World, .side = H::Side::Any, .count = [] { return H::Count{ .items = RenderGraph::Frame::Revision::FragmentPosted(s_sceneSource) ? 1u : 0u }; }, .holds = "a posted scene snapshot and its publication, not taken", .end = &EndSceneFragment, .order = H::EndOrder::SceneFragment });
+		H::Register({ .name = "DCLF.ScenePublication", .bound = H::Bound::World, .side = H::Side::Any, .count = [] { return H::Count{ .items = H::Live<ScenePublication>::Alive() }; }, .holds = "a scene publication: tables, lookups, claims, catalog and its retirement hold", .end = &EndWakeScene, .endSide = H::Side::Render, .order = H::EndOrder::WakeScene });
 		return true;
 	}
 

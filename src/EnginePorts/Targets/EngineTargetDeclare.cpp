@@ -78,8 +78,7 @@ namespace RenderGraph::Engine::Targets
 		{
 			using GraphResources::Lifetime;
 			if (a_copy)
-				return a_index == RT::kMAIN || a_index == RT::kREFRACTION_NORMALS || a_index == RT::kUNDERWATER_MASK ? Lifetime::Transient
-				                                                                                                        : Lifetime::Persistent;
+				return a_index == RT::kMAIN || a_index == RT::kREFRACTION_NORMALS || a_index == RT::kUNDERWATER_MASK ? Lifetime::Transient : Lifetime::Persistent;
 			switch (a_index) {
 			case RT::kINDIRECT:
 			case RT::kINDIRECT_DOWNSCALED:
@@ -449,7 +448,7 @@ namespace RenderGraph::Engine::Targets
 				const auto& record = state.colours[target];
 				formats.push_back(plan && plan->format != DXGI_FORMAT_UNKNOWN ? plan->format :
 								  record.known                                ? static_cast<DXGI_FORMAT>(record.props.format.underlying()) :
-								                                                DXGI_FORMAT_UNKNOWN);
+																				DXGI_FORMAT_UNKNOWN);
 			}
 			if (state.storageCheck(formats))
 				for (const auto target : state.storageTargets) {

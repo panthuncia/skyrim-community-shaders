@@ -21,9 +21,9 @@ namespace Util::Runtime
 	enum class Game : std::uint8_t
 	{
 		Unsupported,
-		Se1597,   // SE 1.5.97
-		Ae1170,   // AE 1.6.1170
-		Ae17104,  // AE 1.7.104
+		Se1597,     // SE 1.5.97
+		Ae1170,     // AE 1.6.1170
+		Ae17104,    // AE 1.7.104
 		AeGog1179,  // AE 1.6.1179, the GOG build
 	};
 

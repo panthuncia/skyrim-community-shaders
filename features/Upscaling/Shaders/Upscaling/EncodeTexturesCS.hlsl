@@ -11,11 +11,11 @@ struct EvaluateConstants
 };
 
 // The frame draws its normals into one of two targets in turn. normalsSwap is 1 when it is the second.
-#define ENCODE_TEXTURES_RESOURCES(X) \
-	X(SRV, Texture2D<float4>, TAAMask, 0) \
-	X(SRV, Texture2D<float4>, NormalsWaterMask, 1) \
-	X(SRV, Texture2D<float4>, NormalsWaterMaskSwap, 2) \
-	X(UAV, RWTexture2D<float>, ReactiveMask, 0) \
+#define ENCODE_TEXTURES_RESOURCES(X)                           \
+	X(SRV, Texture2D<float4>, TAAMask, 0)                      \
+	X(SRV, Texture2D<float4>, NormalsWaterMask, 1)             \
+	X(SRV, Texture2D<float4>, NormalsWaterMaskSwap, 2)         \
+	X(UAV, RWTexture2D<float>, ReactiveMask, 0)                \
 	X(UAV, RWTexture2D<float>, TransparencyCompositionMask, 1) \
 	X(LATCH, EvaluateConstants, Evaluate, 0)
 ORG_PUSH_BLOCK(ENCODE_TEXTURES_RESOURCES(ORG_HANDLE))

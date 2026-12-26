@@ -1,37 +1,37 @@
 // DrawPipelines' public face, the pipeline lane's pass, and the engine states the builds read.
 
 // volk must precede every Vulkan header in this translation unit.
-#include <rhi_interop_vulkan.h>
 #include "Utils/Zones.h"
+#include <rhi_interop_vulkan.h>
 
-#include "SceneRenderer/Gpu/BuildExecutor.h"
-#include "SceneRenderer/Gpu/Pipelines/FoliageVisibility.h"
-#include "SceneRenderer/Gpu/Pipelines/DrawPipelines.h"
-#include "SceneRenderer/Gpu/Pipelines/DrawPipelinesRhi.h"
-#include "SceneRenderer/Gpu/Pipelines/EngineStates.h"
-#include "SceneRenderer/Gpu/Pipelines/FrameSource.h"
+#include "RenderGraph/Async/EventQueue.h"
+#include "RenderGraph/Async/LatestSlot.h"
 #include "SceneRenderer/Extensions/DeferredRanges.h"
 #include "SceneRenderer/Extensions/DrawFamilies.h"
 #include "SceneRenderer/Extensions/MaterialPorts.h"
 #include "SceneRenderer/Extensions/Materials.h"
 #include "SceneRenderer/Extensions/ProgramFamilies.h"
 #include "SceneRenderer/Extensions/Views.h"
+#include "SceneRenderer/Gpu/BuildExecutor.h"
+#include "SceneRenderer/Gpu/Pipelines/DrawPipelines.h"
+#include "SceneRenderer/Gpu/Pipelines/DrawPipelinesRhi.h"
+#include "SceneRenderer/Gpu/Pipelines/EngineStates.h"
+#include "SceneRenderer/Gpu/Pipelines/FoliageVisibility.h"
+#include "SceneRenderer/Gpu/Pipelines/FrameSource.h"
 #include "SceneRenderer/Render/Resources/GpuLayouts.h"
-#include "RenderGraph/Async/EventQueue.h"
-#include "RenderGraph/Async/LatestSlot.h"
 #include "SceneRenderer/Scene/SceneWake.h"
 #include "SceneRenderer/Settings/Switches.h"
 
+#include "EnginePorts/Pipeline/Descriptions.h"
+#include "RenderGraph/Backend.h"
+#include "RenderGraph/FrameAnchors.h"
+#include "RenderGraph/RenderGraphRuntime.h"
 #include "SceneRenderer/Gpu/Pipelines/SpirvReflection.h"
 #include "SceneRenderer/Scene/Model/Lookups.h"
 #include "SceneRenderer/Shading/EngineShaders.h"
 #include "SceneRenderer/Shading/LightingConstants.h"
 #include "SceneRenderer/Shading/LightingDescriptors.h"
 #include "SceneRenderer/Shading/VertexInput.h"
-#include "RenderGraph/Backend.h"
-#include "EnginePorts/Pipeline/Descriptions.h"
-#include "RenderGraph/FrameAnchors.h"
-#include "RenderGraph/RenderGraphRuntime.h"
 #include "ShaderCache.h"
 #include "Utils/Switches.h"
 
@@ -41,45 +41,77 @@
 #include <OpenRenderGraph/Host/HostOptions.h>
 #include <rhi_helpers.h>
 
+#include "RenderGraph/Fatal.h"
+#include "SceneRenderer/Gpu/Pipelines/DrawPipelinesImpl.h"
+#include "SceneRenderer/Observe/Observation.h"
+#include "SceneRenderer/Observe/Policy.h"
+#include "SceneRenderer/Render/Dropped.h"
 #include <algorithm>
 #include <atomic>
 #include <limits>
 #include <stdexcept>
 #include <string_view>
-#include "SceneRenderer/Observe/Observation.h"
-#include "SceneRenderer/Observe/Policy.h"
-#include "SceneRenderer/Gpu/Pipelines/DrawPipelinesImpl.h"
-#include "SceneRenderer/Render/Dropped.h"
-#include "RenderGraph/Fatal.h"
 
 namespace SceneRenderer
 {
 	bool DrawPipelines::Impl::ToRHI(D3D11_BLEND a_factor, rhi::BlendFactor& a_out)
 	{
 		switch (a_factor) {
-		case D3D11_BLEND_ONE: a_out = rhi::BlendFactor::One; return true;
-		case D3D11_BLEND_ZERO: a_out = rhi::BlendFactor::Zero; return true;
-		case D3D11_BLEND_SRC_COLOR: a_out = rhi::BlendFactor::SrcColor; return true;
-		case D3D11_BLEND_INV_SRC_COLOR: a_out = rhi::BlendFactor::InvSrcColor; return true;
-		case D3D11_BLEND_SRC_ALPHA: a_out = rhi::BlendFactor::SrcAlpha; return true;
-		case D3D11_BLEND_INV_SRC_ALPHA: a_out = rhi::BlendFactor::InvSrcAlpha; return true;
-		case D3D11_BLEND_DEST_COLOR: a_out = rhi::BlendFactor::DstColor; return true;
-		case D3D11_BLEND_INV_DEST_COLOR: a_out = rhi::BlendFactor::InvDstColor; return true;
-		case D3D11_BLEND_DEST_ALPHA: a_out = rhi::BlendFactor::DstAlpha; return true;
-		case D3D11_BLEND_INV_DEST_ALPHA: a_out = rhi::BlendFactor::InvDstAlpha; return true;
-		default: return false;  // SRC_ALPHA_SAT, BLEND_FACTOR and the SRC1 family are not in the RHI
+		case D3D11_BLEND_ONE:
+			a_out = rhi::BlendFactor::One;
+			return true;
+		case D3D11_BLEND_ZERO:
+			a_out = rhi::BlendFactor::Zero;
+			return true;
+		case D3D11_BLEND_SRC_COLOR:
+			a_out = rhi::BlendFactor::SrcColor;
+			return true;
+		case D3D11_BLEND_INV_SRC_COLOR:
+			a_out = rhi::BlendFactor::InvSrcColor;
+			return true;
+		case D3D11_BLEND_SRC_ALPHA:
+			a_out = rhi::BlendFactor::SrcAlpha;
+			return true;
+		case D3D11_BLEND_INV_SRC_ALPHA:
+			a_out = rhi::BlendFactor::InvSrcAlpha;
+			return true;
+		case D3D11_BLEND_DEST_COLOR:
+			a_out = rhi::BlendFactor::DstColor;
+			return true;
+		case D3D11_BLEND_INV_DEST_COLOR:
+			a_out = rhi::BlendFactor::InvDstColor;
+			return true;
+		case D3D11_BLEND_DEST_ALPHA:
+			a_out = rhi::BlendFactor::DstAlpha;
+			return true;
+		case D3D11_BLEND_INV_DEST_ALPHA:
+			a_out = rhi::BlendFactor::InvDstAlpha;
+			return true;
+		default:
+			return false;  // SRC_ALPHA_SAT, BLEND_FACTOR and the SRC1 family are not in the RHI
 		}
 	}
 
 	bool DrawPipelines::Impl::ToRHI(D3D11_BLEND_OP a_op, rhi::BlendOp& a_out)
 	{
 		switch (a_op) {
-		case D3D11_BLEND_OP_ADD: a_out = rhi::BlendOp::Add; return true;
-		case D3D11_BLEND_OP_SUBTRACT: a_out = rhi::BlendOp::Sub; return true;
-		case D3D11_BLEND_OP_REV_SUBTRACT: a_out = rhi::BlendOp::RevSub; return true;
-		case D3D11_BLEND_OP_MIN: a_out = rhi::BlendOp::Min; return true;
-		case D3D11_BLEND_OP_MAX: a_out = rhi::BlendOp::Max; return true;
-		default: return false;
+		case D3D11_BLEND_OP_ADD:
+			a_out = rhi::BlendOp::Add;
+			return true;
+		case D3D11_BLEND_OP_SUBTRACT:
+			a_out = rhi::BlendOp::Sub;
+			return true;
+		case D3D11_BLEND_OP_REV_SUBTRACT:
+			a_out = rhi::BlendOp::RevSub;
+			return true;
+		case D3D11_BLEND_OP_MIN:
+			a_out = rhi::BlendOp::Min;
+			return true;
+		case D3D11_BLEND_OP_MAX:
+			a_out = rhi::BlendOp::Max;
+			return true;
+		default:
+			return false;
 		}
 	}
 
@@ -152,8 +184,9 @@ namespace SceneRenderer
 			return false;
 		}
 		if (d3d12)
-			logger::info("[DCLF] D3D12: layouts of root constants and the pass's tables; the pulled stages read their rows and the pass's frame record "
-						 "themselves, and only plain indirect draws are recorded");
+			logger::info(
+				"[DCLF] D3D12: layouts of root constants and the pass's tables; the pulled stages read their rows and the pass's frame record "
+				"themselves, and only plain indirect draws are recorded");
 		deviceGenerated = indirect.pipelineSets && indirect.indexBufferArguments && indirect.maxPipelineSetCount >= kMaxPipelines;
 		// CS_ORG_DEVICE_GENERATED=0 (lab only): Vulkan's GPU-assisted validation turns itself off at the first pipeline made for
 		// device-generated commands, so it draws colour with plain indirect draws as a device without pipeline sets does.
@@ -165,15 +198,17 @@ namespace SceneRenderer
 		if (!gpuDriven)
 			logger::warn("[DCLF] Counted indirect draws unavailable (drawIndirectCount): every cell draws CPU-driven");
 		else if (!deviceGenerated)
-			logger::info("[DCLF] Device-generated commands with pipeline sets unavailable (pipeline sets {}, index buffers {}, up to {} pipelines): "
-						 "the GPU path draws colour with plain indirect draws",
+			logger::info(
+				"[DCLF] Device-generated commands with pipeline sets unavailable (pipeline sets {}, index buffers {}, up to {} pipelines): "
+				"the GPU path draws colour with plain indirect draws",
 				indirect.pipelineSets, indirect.indexBufferArguments, indirect.maxPipelineSetCount);
 		// On descriptor buffers BasicRHI pushes only the device's push constant size (128 to 256 B) and spills the rest to memory.
 		// The draw's 96 B are declared first so they stay pushed at 128 B. Device-generated commands write only pushed bytes.
 		constexpr std::uint32_t kPushBytes = 4 * (kDrawPushWords + kFramePushWords);
 		if (deviceGenerated && indirect.constantArgumentBytes && indirect.constantArgumentBytes < 4 * kDrawPushArgumentWords) {
-			logger::warn("[DCLF] Device-generated commands unavailable: a draw's Constant argument is {} B, and they may write {} B of push data; "
-						 "the GPU path draws colour with plain indirect draws",
+			logger::warn(
+				"[DCLF] Device-generated commands unavailable: a draw's Constant argument is {} B, and they may write {} B of push data; "
+				"the GPU path draws colour with plain indirect draws",
 				4 * kDrawPushArgumentWords, indirect.constantArgumentBytes);
 			deviceGenerated = false;
 		}
@@ -201,7 +236,9 @@ namespace SceneRenderer
 		const auto zRanges = d3d12 ? d3d12Ranges : MainLayoutRanges(true);
 		// No input assembler, since every vertex stage pulls its attributes.
 		const rhi::PipelineLayoutDesc desc{ .ranges = rhi::Span<rhi::LayoutBindingRange>{ mainRanges.data(), static_cast<std::uint32_t>(mainRanges.size()) },
-			.pushConstants = { pushConstants, 2u }, .staticSamplers = {}, .flags = rhi::PF_None };
+			.pushConstants = { pushConstants, 2u },
+			.staticSamplers = {},
+			.flags = rhi::PF_None };
 		logger::info("[DCLF] main layout: {} ranges, {} frame push words", mainRanges.size(), kFramePushWords);
 		if (device.CreatePipelineLayout(desc, layout) != rhi::Result::Ok) {
 			supported = false;
@@ -210,7 +247,9 @@ namespace SceneRenderer
 		}
 		// The Z-prepass plain draws use the main ranges minus the rows'.
 		const rhi::PipelineLayoutDesc zDesc{ .ranges = rhi::Span<rhi::LayoutBindingRange>{ zRanges.data(), static_cast<std::uint32_t>(zRanges.size()) },
-			.pushConstants = { pushConstants, 2u }, .staticSamplers = {}, .flags = rhi::PF_None };
+			.pushConstants = { pushConstants, 2u },
+			.staticSamplers = {},
+			.flags = rhi::PF_None };
 		if (device.CreatePipelineLayout(zDesc, zLayout) != rhi::Result::Ok) {
 			supported = false;
 			logger::error("[DCLF] Indirect pipelines unavailable: could not create the Z-prepass's pipeline layout ({} push data bytes)", kPushBytes);
@@ -223,7 +262,9 @@ namespace SceneRenderer
 		shadowPush[1].num32BitValues = kShadowPushWords;
 		const auto shadowRanges = d3d12 ? std::vector<rhi::LayoutBindingRange>{} : ShadowLayoutRanges();
 		const rhi::PipelineLayoutDesc shadowDesc{ .ranges = rhi::Span<rhi::LayoutBindingRange>{ shadowRanges.data(), static_cast<std::uint32_t>(shadowRanges.size()) },
-			.pushConstants = { shadowPush, 2u }, .staticSamplers = {}, .flags = rhi::PF_None };
+			.pushConstants = { shadowPush, 2u },
+			.staticSamplers = {},
+			.flags = rhi::PF_None };
 		if (device.CreatePipelineLayout(shadowDesc, shadowLayout) != rhi::Result::Ok) {
 			supported = false;
 			logger::error("[DCLF] Indirect pipelines unavailable: could not create the shadow views' pipeline layout ({} push data bytes)", 4 * (kDrawPushWords + kShadowPushWords));
@@ -253,7 +294,9 @@ namespace SceneRenderer
 				ranges = ComputeLayoutRanges(light ? rhi::ShaderStage::Pixel : rhi::ShaderStage::Vertex);
 			}
 			const rhi::PipelineLayoutDesc desc{ .ranges = rhi::Span<rhi::LayoutBindingRange>{ ranges.data(), static_cast<std::uint32_t>(ranges.size()) },
-				.pushConstants = { push, 2u }, .staticSamplers = {}, .flags = rhi::PF_None };
+				.pushConstants = { push, 2u },
+				.staticSamplers = {},
+				.flags = rhi::PF_None };
 			if (device.CreatePipelineLayout(desc, light ? foliageLightLayout : foliagePoseLayout) != rhi::Result::Ok) {
 				supported = false;
 				logger::error("[DCLF] Indirect pipelines unavailable: could not create the foliage {} layout", light ? "lighting" : "pose");
@@ -398,7 +441,7 @@ namespace SceneRenderer
 		if (HasTargetFormats()) {
 			if (!(a_formats == targets) || a_taaMask != impl->taaMaskFormat)
 				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("the main pass's target formats changed ({} -> {}); they are fixed for the session",
-					describe(targets), describe(a_formats)));
+															   describe(targets), describe(a_formats)));
 			return;
 		}
 		targets = a_formats;
@@ -662,8 +705,9 @@ namespace SceneRenderer
 		if (!main && !shadow && !others)
 			return;
 		l.dirty = true;
-		logger::info("[DCLF] pipeline lane: registry generation {}: {} main, {} shadow and {} forward, draw family and refraction pipelines swapped in; the "
-					 "catalog is published again with them",
+		logger::info(
+			"[DCLF] pipeline lane: registry generation {}: {} main, {} shadow and {} forward, draw family and refraction pipelines swapped in; the "
+			"catalog is published again with them",
 			registryGeneration, main, shadow, others);
 	}
 

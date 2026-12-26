@@ -4,6 +4,7 @@
 #include "Features/DrawcallLimitFix/Features/FirstPerson/FirstPersonView.h"
 #include "Snapshot/EngineReads.h"
 
+#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "SceneRenderer/EngineAccess/HookSites.h"
 #include "SceneRenderer/EngineAccess/RenderThreadBudget.h"
 #include "SceneRenderer/Extensions/Triggers.h"
@@ -12,7 +13,6 @@
 #include "SceneRenderer/Shading/FrameGlobals.h"
 #include "Utils/NativeHooks.h"
 #include "Utils/VersionedRelocation.h"
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 
 namespace DCLF::Features::FirstPerson
 {

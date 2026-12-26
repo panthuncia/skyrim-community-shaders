@@ -7,11 +7,11 @@
 // Frames are named by role: role 0 is b - 1, role 1 is b (the view every role is aligned to), role 2 is s, up to role
 // maxHold + 3 = T. A role's slot is (newest + 1 + role) % slots.
 
-#define FS_CELL 8              // analysis pixels a cell side: one detect group
-#define FS_HEADER_WORDS 192    // Core::kHeaderWords
-#define FS_ITEM_WORDS 8        // Core::kItemWords
+#define FS_CELL 8            // analysis pixels a cell side: one detect group
+#define FS_HEADER_WORDS 192  // Core::kHeaderWords
+#define FS_ITEM_WORDS 8      // Core::kItemWords
 #define FS_MAX_HOLD 8
-#define FS_MAX_ROLES 12        // maxHold + 4
+#define FS_MAX_ROLES 12  // maxHold + 4
 
 // Header words (Core::HeaderWord).
 #define FS_COUNT 0
@@ -52,15 +52,15 @@
 // The run's values (Analyzer.cpp FrameConstants). Every member is a whole 16-byte row.
 struct FrameConstants
 {
-	uint4 Size;         // analysis width, height, cells x, cells y
-	uint4 Ring;         // newest slot, slots, max hold, motion mode
-	float4 Scale;       // 1 / analysis width, 1 / analysis height, depth and motion UV scale x, y (dynamic resolution)
-	float4 Gate;        // absolute floor, ratio over the noise floor, blink cap, minimum valid fraction
-	float4 Ema;         // noise EMA rate, blink EMA rate, depth tolerance (share of distance), dark luma
-	uint4 Run;          // readback stamp, test (1: run the detect pass's test and state update), injected kind, list capacity
-	float4 InjectRect;  // the injected rect in analysis UV: x0, y0, x1, y1
-	float4 InjectParam; // the injected value
-	uint4 Crop;         // the newest frame's crop ring slot, crop requests this run, 0, 0
+	uint4 Size;          // analysis width, height, cells x, cells y
+	uint4 Ring;          // newest slot, slots, max hold, motion mode
+	float4 Scale;        // 1 / analysis width, 1 / analysis height, depth and motion UV scale x, y (dynamic resolution)
+	float4 Gate;         // absolute floor, ratio over the noise floor, blink cap, minimum valid fraction
+	float4 Ema;          // noise EMA rate, blink EMA rate, depth tolerance (share of distance), dark luma
+	uint4 Run;           // readback stamp, test (1: run the detect pass's test and state update), injected kind, list capacity
+	float4 InjectRect;   // the injected rect in analysis UV: x0, y0, x1, y1
+	float4 InjectParam;  // the injected value
+	uint4 Crop;          // the newest frame's crop ring slot, crop requests this run, 0, 0
 };
 
 // Per crop request: its rect in analysis UV (x0, y0, x1, y1), the crop ring slots of its roles (Slots[r * 2] roles 0-3,

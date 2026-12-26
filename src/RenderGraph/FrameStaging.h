@@ -44,4 +44,3 @@ namespace RenderGraph
 	template <class T>
 	using RunSlots = org::RunSlots<T>;
 }
-

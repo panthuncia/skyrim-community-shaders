@@ -1,10 +1,10 @@
 #pragma once
 
 #include "SceneRenderer/EngineAccess/Capture/SceneCapture.h"
-#include "Snapshot/ShadowCameras.h"
 #include "SceneRenderer/Observe/MirrorEvents.h"
-#include "SceneRenderer/Scene/Coordinator/Coordinator.h"
 #include "SceneRenderer/Observe/RootViewEvents.h"
+#include "SceneRenderer/Scene/Coordinator/Coordinator.h"
+#include "Snapshot/ShadowCameras.h"
 
 #include <vector>
 
@@ -16,9 +16,9 @@ namespace DCLF::Diagnostics
 	/** @brief Scene points that carry no data. Coordinator thread unless marked render thread. */
 	enum class ScenePoint : std::uint8_t
 	{
-		MirrorCheckPoint,        // at a pass's end (its events all drained)
-		MirrorProbePoint,        // render thread, frame start, the live scene captured for the mirror's observers
-		SceneLaneWork,           // after a pass's scene work, on the scene lane (the diagnostic capture's lane work)
+		MirrorCheckPoint,  // at a pass's end (its events all drained)
+		MirrorProbePoint,  // render thread, frame start, the live scene captured for the mirror's observers
+		SceneLaneWork,     // after a pass's scene work, on the scene lane (the diagnostic capture's lane work)
 	};
 
 	// Scene hook points. Each runs on its Notify's thread, which is the coordinator's pass unless noted, and reads the

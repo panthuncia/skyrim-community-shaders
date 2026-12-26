@@ -122,12 +122,12 @@ namespace RenderGraph::Frame::Boundary
 		struct BoundaryState
 		{
 			std::mutex mutex;
-			BoundaryCounts versions;  // by resource name
+			BoundaryCounts versions;       // by resource name
 			BoundaryCounts firstVersions;  // a new resource's first version, by name
 			BoundaryCounts versionCallers;
 			BoundaryCounts changes;
 			BoundaryCounts attaches;
-			BoundaryCounts refusals;  // by site and reason, any thread
+			BoundaryCounts refusals;            // by site and reason, any thread
 			BoundaryCounts sessionChangeSites;  // late changes in the session, by site: the sources to move before they can be fatal
 			std::uint64_t atBegin = 0;
 			std::uint64_t sessionVersions = 0, sessionFirst = 0, sessionChanges = 0, sessionAttaches = 0, sessionRefusals = 0;
@@ -213,8 +213,9 @@ namespace RenderGraph::Frame::Boundary
 		org::VersionedResource::SetAdoptionObserver(&OnAdoption);
 		// The test run's exit logs the census.
 		Testing::RegisterExitReport([] { LogStats(); });
-		logger::info("[ORG] boundary: versions adopted, builds attached, clients registered and builds requested inside the frame, outside its "
-					 "adoption point, are tap errors (rule R1)");
+		logger::info(
+			"[ORG] boundary: versions adopted, builds attached, clients registered and builds requested inside the frame, outside its "
+			"adoption point, are tap errors (rule R1)");
 	}
 
 	void NoteLateChange(std::string_view a_what, std::string_view a_caller, const std::source_location& a_where)
@@ -271,9 +272,10 @@ namespace RenderGraph::Frame::Boundary
 		const auto part = [](const BoundaryCounts& a_counts) {
 			return a_counts.total ? fmt::format("{} (top: {})", a_counts.total, a_counts.Top()) : std::string("0");
 		};
-		logger::info("[ORG] boundary: late versions {}{}, late changes {}, late attaches {}; new resources made late {}; "
-					 "adoptions at Begin {}; build refusals {}; session: late versions {}, late changes {}, late attaches {}, "
-					 "new resources made late {}; build refusals {}",
+		logger::info(
+			"[ORG] boundary: late versions {}{}, late changes {}, late attaches {}; new resources made late {}; "
+			"adoptions at Begin {}; build refusals {}; session: late versions {}, late changes {}, late attaches {}, "
+			"new resources made late {}; build refusals {}",
 			part(state.versions), state.versionCallers.total ? fmt::format(" (callers: {})", state.versionCallers.Top()) : std::string(), part(state.changes),
 			part(state.attaches), part(state.firstVersions), state.atBegin, part(state.refusals),
 			state.sessionVersions, state.sessionChanges, state.sessionAttaches, state.sessionFirst, state.sessionRefusals);
@@ -289,4 +291,3 @@ namespace RenderGraph::Frame::Boundary
 		state.atBegin = 0;
 	}
 }
-

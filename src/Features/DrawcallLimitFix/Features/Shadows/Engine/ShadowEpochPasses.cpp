@@ -2,18 +2,19 @@
 // draws and the cull counter readback. The occlusion maps' views ride along with the shadow views.
 
 // Main/Resources.h first, because volk must precede every Vulkan header.
-#include "SceneRenderer/Render/Main/Resources.h"
 #include "Features/DrawcallLimitFix/Features/Shadows/Engine/Engine.h"
 #include "SceneRenderer/Extensions/CullInputs.h"
-#include "SceneRenderer/Extensions/ObjectContributors.h"
 #include "SceneRenderer/Extensions/FrameBindings.h"
+#include "SceneRenderer/Extensions/ObjectContributors.h"
 #include "SceneRenderer/Extensions/PassContext.h"
 #include "SceneRenderer/Extensions/ShadowViews.h"
 #include "SceneRenderer/Gpu/FrameValues.h"
 #include "SceneRenderer/Gpu/Pipelines/DrawPipelines.h"
 #include "SceneRenderer/Gpu/Pipelines/DrawPipelinesRhi.h"
+#include "SceneRenderer/Observe/Observation.h"
 #include "SceneRenderer/Render/Epochs/BuildState.h"
 #include "SceneRenderer/Render/Epochs/GraphConditions.h"
+#include "SceneRenderer/Render/Main/Resources.h"
 #include "SceneRenderer/Render/Passes/DrawHelpers.h"
 #include "SceneRenderer/Render/Readback/Readbacks.h"
 #include "SceneRenderer/Render/Resources/GpuLayouts.h"
@@ -23,14 +24,13 @@
 #include "SceneRenderer/Render/Revision/Shapes.h"
 #include "SceneRenderer/Render/Shadow/ShadowFrame.h"
 #include "SceneRenderer/Scene/Model/Records.h"
-#include "SceneRenderer/Observe/Observation.h"
 
+#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "Features/RemoteControl/GpuCounters.h"
 #include "RenderGraph/Backend.h"
 #include "RenderGraph/RenderGraphRuntime.h"
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
-#include <Render/PassBuilders.h>
 #include <Render/LatchBlock.h>
+#include <Render/PassBuilders.h>
 #include <Render/PreparedTablePublisher.h>
 #include <RenderPasses/Base/TypedRenderGraphPass.h>
 #include <rhi.h>
@@ -250,8 +250,8 @@ namespace SceneRenderer::Draws
 	{
 		std::array<std::vector<org::DeclaredViewToken>, kShadowDepthTargets> depthViews{};
 		std::vector<org::ResourceBindingToken> drawArgs, bucketCounts;  // per view slot
-		org::ResourceBindingToken casterRows;  // read by address (DCLF_PULLED)
-		org::ResourceBindingToken pool;  // the index pool (IndexPool)
+		org::ResourceBindingToken casterRows;                           // read by address (DCLF_PULLED)
+		org::ResourceBindingToken pool;                                 // the index pool (IndexPool)
 		org::ResourceBindingToken constants, viewBlocks;
 	};
 
@@ -485,12 +485,9 @@ namespace DCLF::Features::Shadows::Engine
 		std::shared_ptr<org::RenderPass> LatchedCopies(const Api::PassContext& a_context)
 		{
 			// The targets are read when the pass is declared, which may be after the build.
-			return Draws::MakeLatchedCopiesPass(a_context.Conditions(), [shadow = a_context.Shadow(), slots = a_context.Build().shadowSlots, cpu = a_context.Conditions().cpuPipeline] {
-				return LatchedTargets(*shadow, *slots, cpu);
-			}, [](const org::PassPrepareContext& a_preparation) {
+			return Draws::MakeLatchedCopiesPass(a_context.Conditions(), [shadow = a_context.Shadow(), slots = a_context.Build().shadowSlots, cpu = a_context.Conditions().cpuPipeline] { return LatchedTargets(*shadow, *slots, cpu); }, [](const org::PassPrepareContext& a_preparation) {
 				const auto frame = Draws::CurrentShadowFrame(a_preparation);
-				return frame ? Draws::LatchedSource{ frame, frame->latched } : Draws::LatchedSource{};
-			});
+				return frame ? Draws::LatchedSource{ frame, frame->latched } : Draws::LatchedSource{}; });
 		}
 
 		std::shared_ptr<org::RenderPass> IndexPoolCopies(const Api::PassContext& a_context)

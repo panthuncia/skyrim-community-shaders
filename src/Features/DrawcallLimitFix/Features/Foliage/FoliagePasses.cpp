@@ -1,13 +1,13 @@
 // The foliage visibility path's compute passes, between the colour segment's BuildDraws and its draws.
 
 // Main/Resources.h first, because volk must precede every Vulkan header.
-#include "SceneRenderer/Render/Main/Resources.h"
 #include "Features/DrawcallLimitFix/Features/Foliage/Foliage.h"
 #include "SceneRenderer/Extensions/PassContext.h"
 #include "SceneRenderer/Gpu/Pipelines/FoliageVisibility.h"
 #include "SceneRenderer/Gpu/SetupPrograms.h"
 #include "SceneRenderer/Render/DrawFamilies/FamilySlots.h"
 #include "SceneRenderer/Render/Internal.h"
+#include "SceneRenderer/Render/Main/Resources.h"
 #include "SceneRenderer/Render/Passes/DrawHelpers.h"
 #include "SceneRenderer/Render/Resources/DrawIds.h"
 #include "SceneRenderer/Render/Resources/FoliageLayout.h"
@@ -56,8 +56,7 @@ namespace SceneRenderer::Draws
 		{
 			return { "DCLF foliage lists",
 				[a_entry] {
-					return ComputeProgram::Desc{ .source = "SceneRenderer/FoliageListsCS.hlsl", .entry = a_entry,
-						.constantWords = sizeof(ListsConstants) / sizeof(std::uint32_t) };
+					return ComputeProgram::Desc{ .source = "SceneRenderer/FoliageListsCS.hlsl", .entry = a_entry, .constantWords = sizeof(ListsConstants) / sizeof(std::uint32_t) };
 				},
 				&FoliageVisibility::Supported };
 		}

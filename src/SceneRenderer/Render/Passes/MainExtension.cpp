@@ -1,11 +1,11 @@
 // The main graph extension. It registers the main view's resources and adds the depth, colour and forward epochs' passes.
 
-#include "SceneRenderer/Render/Internal.h"
-#include "SceneRenderer/Render/Passes/PassesInternal.h"
-#include "SceneRenderer/Render/Epochs/ScheduleExecutor.h"
 #include "SceneRenderer/Extensions/DepthPyramid.h"
 #include "SceneRenderer/Extensions/MainRanges.h"
 #include "SceneRenderer/Extensions/PassContext.h"
+#include "SceneRenderer/Render/Epochs/ScheduleExecutor.h"
+#include "SceneRenderer/Render/Internal.h"
+#include "SceneRenderer/Render/Passes/PassesInternal.h"
 
 #include <Render/RenderGraph/RenderGraph.h>
 
@@ -27,11 +27,7 @@ namespace SceneRenderer::Draws
 			if (frameBuffer.copy)
 				out.push_back({ frameBuffer.copy, nullptr });
 		// The features' latched scene buffers. Not the next-frame frame rows, which the compute queue reads.
-		Extensions::LatchSceneResources(a_resources.scene->sceneResources,
-			[](void* a_out, const std::shared_ptr<org::Buffer>& a_buffer, const Versioned& a_versioned, std::size_t) {
-				static_cast<std::vector<LatchedTarget>*>(a_out)->push_back({ a_buffer, a_versioned });
-			},
-			&out);
+		Extensions::LatchSceneResources(a_resources.scene->sceneResources, [](void* a_out, const std::shared_ptr<org::Buffer>& a_buffer, const Versioned& a_versioned, std::size_t) { static_cast<std::vector<LatchedTarget>*>(a_out)->push_back({ a_buffer, a_versioned }); }, &out);
 		return out;
 	}
 

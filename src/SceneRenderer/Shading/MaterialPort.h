@@ -49,13 +49,13 @@ namespace SceneRenderer
 		/** @brief A material's fields and texture views at one point. Pure data, so no engine pointer is followed after Capture. */
 		struct MaterialSnapshot
 		{
-			const void* key = nullptr;     // the material
-			const void* vtable = nullptr;  // its class
-			std::uint32_t feature = 0;     // BSShaderMaterial::GetFeature()
+			const void* key = nullptr;                                  // the material
+			const void* vtable = nullptr;                               // its class
+			std::uint32_t feature = 0;                                  // BSShaderMaterial::GetFeature()
 			std::uint8_t materialClass = Extensions::kNoMaterialClass;  // a material contributor's class (Extensions::MaterialClassOf)
-			std::uint8_t port = 0;         // its material port's kind, 0 for Lighting
-			bool emptyOverlay = false;     // a Lighting material's SceneCapture::ShowsEmptyOverlay
-			std::uint32_t size = 0;        // bytes taken
+			std::uint8_t port = 0;                                      // its material port's kind, 0 for Lighting
+			bool emptyOverlay = false;                                  // a Lighting material's SceneCapture::ShowsEmptyOverlay
+			std::uint32_t size = 0;                                     // bytes taken
 			std::array<std::byte, kMaxMaterialBytes> bytes{};
 			std::uint32_t textureCount = 0;
 			std::array<TextureField, kMaxTextureFields> textures{};
@@ -156,8 +156,8 @@ namespace SceneRenderer
 		{
 			None,        // the same fields and views (the reference count aside)
 			Transforms,  // only the bytes a frame patch owns (Extensions::DifferInFrameSpans: the two texture-transform buffers, BSShaderMaterial
-			             // +0xc..+0x2c, and the port's declared frame variables' spans)
-			Fields,      // anything else
+			// +0xc..+0x2c, and the port's declared frame variables' spans)
+			Fields,  // anything else
 		};
 		/**
 		 * @brief Pure. How a_new differs from a_held. The reference count at +0x8 is ignored, since every capture moves it.

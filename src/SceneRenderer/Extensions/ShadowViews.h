@@ -125,14 +125,14 @@ namespace SceneRenderer::Extensions
 	struct OcclusionMapEntry
 	{
 		bool registered = false;
-		const bool* available = nullptr;              // read whenever the map is
+		const bool* available = nullptr;  // read whenever the map is
 		std::uint8_t phase = 0;
 		std::uint32_t viewBit = 0;
 		std::uint32_t (*technique)(const Api::OccluderLeaf&) = nullptr;  // per walked entry
-		bool minRadius = false;                       // kCullMinRadius
-		float (*floorHeight)() = nullptr;             // null means no floor
+		bool minRadius = false;                                          // kCullMinRadius
+		float (*floorHeight)() = nullptr;                                // null means no floor
 		Api::OcclusionTarget target = Api::OcclusionTarget::EngineMask;
-		std::string list, report, targetName;         // owned here
+		std::string list, report, targetName;  // owned here
 		void (*importTarget)(Api::OcclusionTargetImport&) = nullptr;
 		void (*camera)(Api::OcclusionCamera&) = nullptr;
 	};

@@ -25,8 +25,7 @@ static const uint kChunkStride = 32;
 static const uint kGroups = 256;
 static const uint kThreads = 64;
 
-[numthreads(64, 1, 1)] void main(uint3 group : SV_GroupID, uint3 thread : SV_GroupThreadID)
-{
+[numthreads(64, 1, 1)] void main(uint3 group : SV_GroupID, uint3 thread : SV_GroupThreadID) {
 	ByteAddressBuffer latch = ResourceDescriptorHeap[LatchIndex];
 	const uint2 headerAt = latch.Load2(LatchOffset);
 	if (headerAt.x == 0)
@@ -36,7 +35,8 @@ static const uint kThreads = 64;
 	// A header the job wrote nothing into has no chunks and no view. The count stays 0 rather than an early return on two conditions.
 	const uint chunks = counts.y != 0 ? counts.x : 0;
 	ByteAddressBuffer table = ResourceDescriptorHeap[counts.y];
-	[loop] for (uint c = group.x; c < chunks; c += kGroups) {
+	[loop] for (uint c = group.x; c < chunks; c += kGroups)
+	{
 		const uint4 chunk = table.Load4(counts.z + c * kChunkStride);
 		// The same for the whole group: c follows the group.
 		ByteAddressBuffer rows = ResourceDescriptorHeap[table.Load(counts.z + c * kChunkStride + 16)];

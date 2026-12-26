@@ -18,7 +18,6 @@ static int2 screenSizeMin1 = VLData.screenSizeMin1;
 
 #include "Common/SharedData.hlsli"
 
-
 #ifndef TG_DIM
 #	define TG_DIM 256
 #endif
@@ -27,7 +26,6 @@ static int2 screenSizeMin1 = VLData.screenSizeMin1;
 #ifndef WINDOW
 #	define WINDOW 12
 #endif
-
 
 // The input carries ISApplyVolumetricLighting's 8x8 Bayer dither. Taps at even offsets all see
 // the same pixel parity, so its 2x2 checkerboard would pass through. With an odd spacing they land on

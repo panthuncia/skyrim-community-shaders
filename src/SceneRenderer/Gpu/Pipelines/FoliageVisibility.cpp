@@ -12,8 +12,8 @@
 #include "SceneRenderer/Settings/Switches.h"
 #include "ShaderCache.h"
 
-#include <rhi_helpers.h>
 #include <OpenRenderGraph/Host/HostAccess.h>
+#include <rhi_helpers.h>
 
 #include <atomic>
 
@@ -37,7 +37,7 @@ namespace SceneRenderer::FoliageVisibility
 				return "shader barycentrics";
 			// The auto pipeline draws exteriors CPU-driven on the legacy binding models (GraphConditions.cpp), and only the GPU pipeline has the path.
 			if (::RenderGraph::Backend::IsD3D12() ? !shader.unifiedResourceHeaps :
-			                                        (!shader.unboundedDescriptorTables || rhi::vulkan::GetBindingModel(device) == rhi::vulkan::BindingModel_DescriptorSets))
+													(!shader.unboundedDescriptorTables || rhi::vulkan::GetBindingModel(device) == rhi::vulkan::BindingModel_DescriptorSets))
 				return "the current binding model";
 			::IndirectCommandsFeatureInfo indirect{};
 			if (!rhi::IsOk(device.QueryFeatureInfo(&indirect.header)) || !indirect.countedDraws)

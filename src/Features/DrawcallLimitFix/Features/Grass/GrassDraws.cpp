@@ -2,9 +2,8 @@
 // indexed indirect draws, one per bucket and LOD tier, in the two depth phases and the colour pass.
 
 // volk must precede every Vulkan header in the translation unit.
-#include <rhi_interop_vulkan.h>
-#include "Features/DrawcallLimitFix/Features/Grass/GrassTables.h"
 #include "Features/DrawcallLimitFix/Features/Grass/GrassMirror.h"
+#include "Features/DrawcallLimitFix/Features/Grass/GrassTables.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/Extensions/DrawFamilies.h"
 #include "SceneRenderer/Extensions/FrameBindings.h"
@@ -14,12 +13,13 @@
 #include "SceneRenderer/Render/FrameDriver.h"
 #include "Snapshot/EngineReads.h"
 #include "Snapshot/Holders.h"
+#include <rhi_interop_vulkan.h>
 
 #include "GrassShared/GrassFrame.h"
 
+#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "RenderGraph/AnchorPasses.h"
 #include "ShaderCache.h"
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include <Render/PassBuilders.h>
 #include <rhi.h>
 

@@ -348,8 +348,10 @@ namespace RenderGraph::Engine::Native
 			// No commands: the client's barriers move each image from where the operation left it.
 			static std::atomic_flag s_logged;
 			if (!s_logged.test_and_set())
-				logger::info("[ORG native] {}: a context write left a promoted exempt texture outside shader-read; a second submission moves it back "
-				             "for Drawcall Limit Fix's raw view (logged once)", a_label);
+				logger::info(
+					"[ORG native] {}: a context write left a promoted exempt texture outside shader-read; a second submission moves it back "
+					"for Drawcall Limit Fix's raw view (logged once)",
+					a_label);
 			Immediate::Work back;
 			back.accesses = backToShaderRead;
 			back.used = used;

@@ -161,7 +161,7 @@ namespace PostChain
 			Persistent& persistent;
 			Regions regions;
 			std::optional<PhysicalGlare::PSFParams> pending;
-			bool bakedThisBuild = false;  // a bake of this build was submitted
+			bool bakedThisBuild = false;            // a bake of this build was submitted
 			const void* apertureVersion = nullptr;  // the versions the last commit's bake writes
 			std::array<const void*, 3> psfVersions{};
 		};

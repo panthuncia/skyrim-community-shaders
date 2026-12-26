@@ -96,7 +96,7 @@ namespace Switches
 		{
 			std::mutex mutex;
 			std::map<std::string, std::optional<std::string>, std::less<>> values;  // every switch read or set, as first read
-			std::map<std::string, std::string, std::less<>> overrides;  // SetFileValue's
+			std::map<std::string, std::string, std::less<>> overrides;              // SetFileValue's
 		};
 
 		State& Get()

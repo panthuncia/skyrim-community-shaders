@@ -6,8 +6,8 @@
 // The Effect port itself is split across files. EffectMaterial.cpp holds the material port, EffectDescriptors.cpp the descriptors
 // and variants, EffectPrograms.cpp the shader programs, EffectFrame.cpp the frame inputs, and EffectWrites.cpp the write hooks.
 
-#include "SceneRenderer/Api/Feature.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include "SceneRenderer/Api/Feature.h"
 
 #include <cstdint>
 #include <utility>

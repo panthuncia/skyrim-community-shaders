@@ -1,25 +1,25 @@
 // The CPU pipeline's view batches. Each view gets a list of fixed-size SoA batches built from the scene list. The resident
 // sequences are what BuildDrawsCS would store for each drawn range, kept in a pooled buffer version of their own.
 
-#include "SceneRenderer/Render/Internal.h"
-#include "Utils/Zones.h"
 #include "SceneRenderer/Render/Snapshot/ViewBatches.h"
-#include "SceneRenderer/Render/Direct/IndexContents.h"
-#include "SceneRenderer/Render/Snapshot/ShadowCasters.h"
-#include "SceneRenderer/Render/Snapshot/ViewBatchesInternal.h"
 #include "SceneRenderer/Extensions/MainRanges.h"
 #include "SceneRenderer/Gpu/PooledBackings.h"
+#include "SceneRenderer/Render/Direct/IndexContents.h"
+#include "SceneRenderer/Render/Internal.h"
+#include "SceneRenderer/Render/Snapshot/ShadowCasters.h"
+#include "SceneRenderer/Render/Snapshot/ViewBatchesInternal.h"
+#include "Utils/Zones.h"
 
-#include <ORGModuleServices/ElasticCapacity.h>
 #include "RenderGraph/Async/Retirement.h"
 #include "SceneRenderer/Runtime/SceneGraph.h"
+#include <ORGModuleServices/ElasticCapacity.h>
 
 #include <ORGModuleServices/BackingPool.h>
 #include <ORGModuleServices/GrowthPolicy.h>
 #include <ORGModuleServices/VersionedBufferBuild.h>
 #include <OpenRenderGraph/Host/HostAccess.h>
-#include <Resources/Buffers/Buffer.h>
 #include <Render/Runtime/IUploadService.h>
+#include <Resources/Buffers/Buffer.h>
 
 #include <algorithm>
 #include <atomic>
@@ -201,7 +201,7 @@ namespace SceneRenderer::Draws
 		std::shared_ptr<const org::services::PublishedBufferVersion> version;  // null if failed
 		std::string error;
 		std::uint64_t write = 0;
-		bool lists = false;       // made by the incremental lists
+		bool lists = false;  // made by the incremental lists
 	};
 
 	namespace

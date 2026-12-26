@@ -1,12 +1,12 @@
 // Toggles: the flag table with seeds and menu entries, the packed active set, and its writes through a setting.
 #include "SceneRenderer/Settings/Toggles.h"
 
-#include "SceneRenderer/Extensions/Views.h"
-#include "SceneRenderer/Render/Direct/Direct.h"
-#include "SceneRenderer/Scene/FrameView/FrameView.h"
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/Frame/FrameDriver.h"
 #include "RenderGraph/Frame/Variables.h"
+#include "SceneRenderer/Extensions/Views.h"
+#include "SceneRenderer/Render/Direct/Direct.h"
+#include "SceneRenderer/Scene/FrameView/FrameView.h"
 
 #include <algorithm>
 #include <atomic>
@@ -50,7 +50,9 @@ namespace SceneRenderer
 		{
 			ToggleSet set;
 			const auto& cull = SwitchValue(Switch::Cull);
-			set.cullMode = cull.empty() ? DefaultCullMode() : cull == "occlusion" ? 2 : cull == "frustum" ? 1 : 0;
+			set.cullMode = cull.empty() ? DefaultCullMode() : cull == "occlusion" ? 2 :
+			                                              cull == "frustum"       ? 1 :
+			                                                                        0;
 			if (const auto& name = SwitchValue(Switch::CpuPipeline); !name.empty()) {
 				const auto pipeline = PipelineOf(name);
 				if (!pipeline)

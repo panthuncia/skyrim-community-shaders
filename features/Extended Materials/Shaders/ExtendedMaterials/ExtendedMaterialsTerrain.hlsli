@@ -17,7 +17,7 @@
 #	define EM_TERRAIN_WEIGHTS2_SWIZZLE xy
 #endif
 
-#	if !defined(TRUE_PBR)
+#if !defined(TRUE_PBR)
 // The mip of a legacy layer's height: its own height map when it has one, else its colour's alpha.
 float GetTerrainLayerMipLevel(float2 coords, bool hasHeightMap, Texture2D<float4> heightMap, Texture2D<float4> color)
 {
@@ -26,20 +26,20 @@ float GetTerrainLayerMipLevel(float2 coords, bool hasHeightMap, Texture2D<float4
 	else mipLevel = GetMipLevel(coords, color);
 	return mipLevel;
 }
-#	endif
+#endif
 
-#	if defined(EM_TERRAIN_BORROWED_LAYERS)
+#if defined(EM_TERRAIN_BORROWED_LAYERS)
 // The mip of a borrowed layer's height, from its height map or its colour's alpha.
 float GetBorrowedLayerMipLevel(float2 coords, uint extra)
 {
 	float mipLevel = 0.0;
 	[branch] if (LandscapeSeams::HasFlag(LandscapeSeams::FlagDisplacement, extra)) mipLevel = GetMipLevel(coords, LandscapeSeams::DisplacementOf(extra));
-#		if !defined(TRUE_PBR)
+#	if !defined(TRUE_PBR)
 	else mipLevel = GetMipLevel(coords, LandscapeSeams::ColorOf(extra));
-#		endif
+#	endif
 	return mipLevel;
 }
-#	endif
+#endif
 
 // Each layer's mip from the size of the texture its height is read from. The layers' textures differ in size, and with
 // texture streaming each holds its own mip window, so one layer's mip read another layer's window at the wrong detail.
@@ -49,14 +49,14 @@ void InitializeTerrainMipLevels(float2 coords, out float mipLevels[EM_TERRAIN_LA
 	float2 textureDims;
 	TexColorSampler.GetDimensions(textureDims.x, textureDims.y);
 	maxTexDim = max(textureDims.x, textureDims.y);
-#	if defined(TRUE_PBR)
+#if defined(TRUE_PBR)
 	mipLevels[0] = GetMipLevel(coords, TexLandDisplacement0Sampler);
 	mipLevels[1] = GetMipLevel(coords, TexLandDisplacement1Sampler);
 	mipLevels[2] = GetMipLevel(coords, TexLandDisplacement2Sampler);
 	mipLevels[3] = GetMipLevel(coords, TexLandDisplacement3Sampler);
 	mipLevels[4] = GetMipLevel(coords, TexLandDisplacement4Sampler);
 	mipLevels[5] = GetMipLevel(coords, TexLandDisplacement5Sampler);
-#	else
+#else
 	const uint flags = TERRAIN_HELPER_FLAGS;
 	mipLevels[0] = (flags & Permutation::ExtraFeatureFlags::THLand0HasDisplacement) != 0 ? GetMipLevel(coords, TexLandTHDisp0Sampler) : GetMipLevelFromDims(coords, textureDims);
 	mipLevels[1] = GetTerrainLayerMipLevel(coords, (flags & Permutation::ExtraFeatureFlags::THLand1HasDisplacement) != 0, TexLandTHDisp1Sampler, TexLandColor2Sampler);
@@ -64,8 +64,8 @@ void InitializeTerrainMipLevels(float2 coords, out float mipLevels[EM_TERRAIN_LA
 	mipLevels[3] = GetTerrainLayerMipLevel(coords, (flags & Permutation::ExtraFeatureFlags::THLand3HasDisplacement) != 0, TexLandTHDisp3Sampler, TexLandColor4Sampler);
 	mipLevels[4] = GetTerrainLayerMipLevel(coords, (flags & Permutation::ExtraFeatureFlags::THLand4HasDisplacement) != 0, TexLandTHDisp4Sampler, TexLandColor5Sampler);
 	mipLevels[5] = GetTerrainLayerMipLevel(coords, (flags & Permutation::ExtraFeatureFlags::THLand5HasDisplacement) != 0, TexLandTHDisp5Sampler, TexLandColor6Sampler);
-#	endif
-#	if defined(EM_TERRAIN_BORROWED_LAYERS)
+#endif
+#if defined(EM_TERRAIN_BORROWED_LAYERS)
 	mipLevels[6] = 0.0;
 	mipLevels[7] = 0.0;
 	[branch] if (LandscapeSeams::IsActive())
@@ -73,7 +73,7 @@ void InitializeTerrainMipLevels(float2 coords, out float mipLevels[EM_TERRAIN_LA
 		mipLevels[6] = GetBorrowedLayerMipLevel(coords, 0);
 		mipLevels[7] = GetBorrowedLayerMipLevel(coords, 1);
 	}
-#	endif
+#endif
 }
 
 inline float4 TerrainParallaxTexSample(Texture2D tex, float2 uv, float mipLevel, StochasticOffsets sharedOffset, uint layerIndex)
@@ -291,16 +291,16 @@ void ProcessTerrainHeightWeights(TerrainHeightBlend blend, float heights[EM_TERR
 
 #else
 
-#	define EM_TERRAIN_LAYER_SCALAR(N, THFLAG, THSAMPLER, COLSAMPLER, WGT)                                                                \
-		if ((WGT) > 0.01 && (WGT) * params[N].HeightScale >= layerGateThreshold) {                                                        \
-			[branch] if ((TERRAIN_HELPER_FLAGS & (THFLAG)) != 0)                                                                          \
-			{                                                                                                                             \
-				heights[N] = ScaleDisplacement(TerrainParallaxTexSample(THSAMPLER, coords, mipLevels[N], sharedOffset, N).x, params[N]);  \
-			}                                                                                                                             \
-			else                                                                                                                          \
-			{                                                                                                                             \
-				heights[N] = ScaleDisplacement(TerrainColorHeight(COLSAMPLER, coords, mipLevels[N], sharedOffset, N), params[N]);         \
-			}                                                                                                                             \
+#	define EM_TERRAIN_LAYER_SCALAR(N, THFLAG, THSAMPLER, COLSAMPLER, WGT)                                                               \
+		if ((WGT) > 0.01 && (WGT) * params[N].HeightScale >= layerGateThreshold) {                                                       \
+			[branch] if ((TERRAIN_HELPER_FLAGS & (THFLAG)) != 0)                                                                         \
+			{                                                                                                                            \
+				heights[N] = ScaleDisplacement(TerrainParallaxTexSample(THSAMPLER, coords, mipLevels[N], sharedOffset, N).x, params[N]); \
+			}                                                                                                                            \
+			else                                                                                                                         \
+			{                                                                                                                            \
+				heights[N] = ScaleDisplacement(TerrainColorHeight(COLSAMPLER, coords, mipLevels[N], sharedOffset, N), params[N]);        \
+			}                                                                                                                            \
 		}
 
 #	define EM_TERRAIN_FOREACH_LAYER(M)                                                                                 \
@@ -318,20 +318,20 @@ void ProcessTerrainHeightWeights(TerrainHeightBlend blend, float heights[EM_TERR
 #	if defined(TRUE_PBR)
 #		define EM_TERRAIN_BORROWED_COLOR_HEIGHT(N, INDEX)
 #	else
-#		define EM_TERRAIN_BORROWED_COLOR_HEIGHT(N, INDEX)                                                                                                  \
-			else                                                                                                                                            \
-			{                                                                                                                                               \
-				heights[N] = ScaleDisplacement(TerrainColorHeight(LandscapeSeams::ColorOf(INDEX), coords, mipLevels[N], sharedOffset, N), params[N]);         \
+#		define EM_TERRAIN_BORROWED_COLOR_HEIGHT(N, INDEX)                                                                                            \
+			else                                                                                                                                      \
+			{                                                                                                                                         \
+				heights[N] = ScaleDisplacement(TerrainColorHeight(LandscapeSeams::ColorOf(INDEX), coords, mipLevels[N], sharedOffset, N), params[N]); \
 			}
 #	endif
-#	define EM_TERRAIN_BORROWED_LAYER(N, INDEX, WGT)                                                                                                               \
-		[branch] if ((WGT) > 0.01 && (WGT) * params[N].HeightScale >= layerGateThreshold)                                                                          \
-		{                                                                                                                                                          \
-			[branch] if (LandscapeSeams::HasFlag(LandscapeSeams::FlagDisplacement, INDEX))                                                                         \
-			{                                                                                                                                                      \
+#	define EM_TERRAIN_BORROWED_LAYER(N, INDEX, WGT)                                                                                                                 \
+		[branch] if ((WGT) > 0.01 && (WGT) * params[N].HeightScale >= layerGateThreshold)                                                                            \
+		{                                                                                                                                                            \
+			[branch] if (LandscapeSeams::HasFlag(LandscapeSeams::FlagDisplacement, INDEX))                                                                           \
+			{                                                                                                                                                        \
 				heights[N] = ScaleDisplacement(TerrainParallaxTexSample(LandscapeSeams::DisplacementOf(INDEX), coords, mipLevels[N], sharedOffset, N).x, params[N]); \
-			}                                                                                                                                                      \
-			EM_TERRAIN_BORROWED_COLOR_HEIGHT(N, INDEX)                                                                                                             \
+			}                                                                                                                                                        \
+			EM_TERRAIN_BORROWED_COLOR_HEIGHT(N, INDEX)                                                                                                               \
 		}
 #endif
 

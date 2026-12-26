@@ -4,8 +4,8 @@
 #include "Features/TerrainShadows/TerrainShadowsPasses.h"
 
 #include "RenderGraph/AnchorPasses.h"
-#include "RenderGraph/Fatal.h"
 #include "RenderGraph/ComputeProgram.h"
+#include "RenderGraph/Fatal.h"
 #include "RenderGraph/Frame/Declare.h"
 #include "RenderGraph/Frame/Variables.h"
 #include "RenderGraph/FrameAnchors.h"
@@ -18,8 +18,8 @@
 #include "RenderGraph/ShaderBindings.h"
 
 #include <DirectXTex.h>
-#include <Render/PassBuilders.h>
 #include <Render/LatchBlock.h>
+#include <Render/PassBuilders.h>
 #include <RenderPasses/Base/TypedRenderGraphPass.h>
 #include <Resources/VersionedTexture.h>
 
@@ -357,4 +357,3 @@ bool TerrainShadowsPasses::HasHeightmap() const
 
 TerrainShadowsPasses::TerrainShadowsPasses() = default;
 TerrainShadowsPasses::~TerrainShadowsPasses() = default;
-

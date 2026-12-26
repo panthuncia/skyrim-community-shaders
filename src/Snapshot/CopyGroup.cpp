@@ -48,11 +48,11 @@ namespace Snapshot::CopyGroup
 		struct State
 		{
 			std::mutex lock;
-			std::shared_ptr<Group> collecting;              // the group taking members, null after a Seal
-			std::shared_ptr<Group> awaiting;                // the group waiting for its render-safe barrier, until it starts
-			std::vector<StartFn> nextStarts;  // members asked for while no group collected
+			std::shared_ptr<Group> collecting;       // the group taking members, null after a Seal
+			std::shared_ptr<Group> awaiting;         // the group waiting for its render-safe barrier, until it starts
+			std::vector<StartFn> nextStarts;         // members asked for while no group collected
 			std::atomic<std::uint32_t> active{ 0 };  // update groups open or running (one can still run beside the next)
-			bool sealedInUpdate = false;        // the update's group was sealed: no game half may open one before the update's end
+			bool sealedInUpdate = false;             // the update's group was sealed: no game half may open one before the update's end
 			std::uint64_t nextId = 1;
 			std::uintptr_t stagesManager = 0;  // BSThreadStagesManager's global
 		};
@@ -416,9 +416,10 @@ namespace Snapshot::CopyGroup
 		census = fmt::format("; engine reads in members by site: {}{}", census.empty() ? std::string("none") : census,
 			stats.siteOverflow.load(std::memory_order_relaxed) ? fmt::format(" (+{} at sites past the table)", take(stats.siteOverflow)) : std::string{});
 		return fmt::format(
-			"[Snapshot] copy group: {} groups ({} in updates), {} started at the render-safe barrier, {} at once; {} members ({} for the next group); open to start {:.0f} us "
-			"(max {:.0f}), start to end {:.0f} us (max {:.0f}); {} ended after their seal ({:.0f} us after it, max {:.0f}), {} done at it; engine reads outside a member on scene work {}{}",
-			groups, updates, barrier, atOnce, members, next, us(openToStart, started), static_cast<double>(openToStartMax) / 1000.0, us(startToDone, groups),
-			static_cast<double>(startToDoneMax) / 1000.0, afterSeal, us(sealToDone, afterSeal), static_cast<double>(sealToDoneMax) / 1000.0, atSeal, outside, first ? fmt::format(" (first {})", first) : std::string{}) + census;
+				   "[Snapshot] copy group: {} groups ({} in updates), {} started at the render-safe barrier, {} at once; {} members ({} for the next group); open to start {:.0f} us "
+				   "(max {:.0f}), start to end {:.0f} us (max {:.0f}); {} ended after their seal ({:.0f} us after it, max {:.0f}), {} done at it; engine reads outside a member on scene work {}{}",
+				   groups, updates, barrier, atOnce, members, next, us(openToStart, started), static_cast<double>(openToStartMax) / 1000.0, us(startToDone, groups),
+				   static_cast<double>(startToDoneMax) / 1000.0, afterSeal, us(sealToDone, afterSeal), static_cast<double>(sealToDoneMax) / 1000.0, atSeal, outside, first ? fmt::format(" (first {})", first) : std::string{}) +
+		       census;
 	}
 }

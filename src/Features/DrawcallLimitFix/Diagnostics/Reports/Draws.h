@@ -1,9 +1,9 @@
 #pragma once
 
+#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include <array>
 #include <cstdint>
 #include <string>
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 
 // The draws area's report lines, taken from the modules' counters at the render thread's report.
 

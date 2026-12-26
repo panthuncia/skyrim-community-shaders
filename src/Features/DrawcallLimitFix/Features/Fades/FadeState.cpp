@@ -4,14 +4,14 @@
 #include "Features/DrawcallLimitFix/Features/Fades/FadeState.h"
 #include "Features/DrawcallLimitFix/Features/Fades/FadesAddresses.h"
 
+#include "Features/DrawcallLimitFix/Features/Portals/DrawnView.h"
+#include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include "RenderGraph/Native/Native.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/Render/FrameDriver.h"
-#include "Snapshot/ShadowCameras.h"
 #include "SceneRenderer/Shading/FrameGlobals.h"
-#include "Features/DrawcallLimitFix/Features/Portals/DrawnView.h"
-#include "RenderGraph/Native/Native.h"
 #include "Snapshot/Publication.h"
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include "Snapshot/ShadowCameras.h"
 
 #include <algorithm>
 #include <atomic>
@@ -530,7 +530,8 @@ namespace DCLF::FadeState
 
 	std::size_t NodeBytes(std::uint32_t a_plan)
 	{
-		return a_plan == kFadeRootTree ? 0x1B8 : a_plan == kFadeRootLeaf ? 0x170 : 0x158;
+		return a_plan == kFadeRootTree ? 0x1B8 : a_plan == kFadeRootLeaf ? 0x170 :
+		                                                                   0x158;
 	}
 
 	std::uint32_t PlanOf(const RE::NiAVObject& a_node)
@@ -539,7 +540,8 @@ namespace DCLF::FadeState
 		const auto onVisible = (*reinterpret_cast<const std::uintptr_t* const*>(&a_node))[kOnVisibleSlot];
 		return onVisible == base + Features::Fades::Address::kFadeOnVisible ? kFadeRootFade :
 		       onVisible == base + Features::Fades::Address::kLeafOnVisible ? kFadeRootLeaf :
-		       onVisible == base + Engine::Address::kTreeOnVisible ? kFadeRootTree : kFadeRootOther;
+		       onVisible == base + Engine::Address::kTreeOnVisible          ? kFadeRootTree :
+		                                                                      kFadeRootOther;
 	}
 
 	bool TreeLodSelected(const RE::NiAVObject& a_node)

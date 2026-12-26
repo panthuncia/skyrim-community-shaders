@@ -10,9 +10,9 @@
 #include <variant>
 #include <vector>
 
-#include "TerrainVTPasses.h"
 #include "RenderGraph/Async/EventQueue.h"
 #include "RenderGraph/Async/Lanes.h"
+#include "TerrainVTPasses.h"
 
 /**
  * @brief LAND layers and heights of a toroidal window of cells around the camera, which the RVT bakes under LOD
@@ -95,7 +95,6 @@ public:
 	static std::vector<uint32_t> UnloadedTexels(size_t texels);
 
 private:
-
 	struct LoadRequest
 	{
 		uint64_t id;

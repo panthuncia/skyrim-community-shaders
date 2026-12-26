@@ -63,7 +63,7 @@ VS_INPUT PullRippleVertex(uint a_vertexID)
 	return input;
 }
 
-VS_OUTPUT main(uint a_vertexID: SV_VertexID)
+VS_OUTPUT main(uint a_vertexID : SV_VertexID)
 {
 #	if defined(RIPPLE_MAKER_WADING)
 	const VS_INPUT input = PullRippleVertex(a_vertexID % RippleIndices);

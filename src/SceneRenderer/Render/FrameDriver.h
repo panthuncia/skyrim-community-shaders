@@ -3,21 +3,21 @@
 // FrameDriver runs DCLF's render-thread work at each engine point of the frame, from the scene frame's start to Present.
 // The feature's hooks call it. It reads the scene through Scene::FrameView and drives IndirectDraws.
 
-#include "SceneRenderer/Api/Views.h"
 #include "RenderGraph/Frame/Revision.h"
+#include "SceneRenderer/Api/Views.h"
 
+#include <ORGModuleServices/Async/PublishedValue.h>
 #include <array>
-#include <mutex>
 #include <atomic>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <span>
 #include <string_view>
 #include <utility>
-#include <ORGModuleServices/Async/PublishedValue.h>
 
 namespace RE
 {
@@ -42,17 +42,17 @@ namespace SceneRenderer
 	/** @brief A feature's values in the frame ticket: taken of the engine by the game half, read by the render half. */
 	enum class TicketPart : std::uint8_t
 	{
-		WaterScene,  // the tracked water shapes (Features/Water/WaterNative.cpp)
-		SkyRoot,     // the sky root's objects (Features/Sky/SkyNative.cpp)
-		Fades,       // the fade update's engine inputs (Features/Fades/FadeState.cpp)
+		WaterScene,     // the tracked water shapes (Features/Water/WaterNative.cpp)
+		SkyRoot,        // the sky root's objects (Features/Sky/SkyNative.cpp)
+		Fades,          // the fade update's engine inputs (Features/Fades/FadeState.cpp)
 		AnimatedFades,  // the animation job's fade updates (Features/Fades/FadeWriters.cpp)
-		FirstPerson,  // the first-person latch and skeleton walk (Features/FirstPerson/FirstPersonView.cpp)
-		Portals,      // the main camera's portal programs (Features/Portals/PortalsFeature.cpp)
-		Membranes,  // the shader effects' membrane geometry, the world's and first person's (Features/MenuViews/MenuScenesMembranes.cpp)
-		Precipitation,   // the rain and snow geometry (Features/Precipitation/PrecipitationNative.cpp)
-		TreeLodAtlas,    // the worldspace's tree LOD atlas, held (Features/TreeLod/TreeLodTables.cpp)
-		GrassShown,      // there while the engine shows its grass node (Features/Grass/GrassDraws.cpp)
-		LocalMap,        // the local map another plugin asked for (Features/MenuViews/MenuScenesLocalMapRender.cpp)
+		FirstPerson,    // the first-person latch and skeleton walk (Features/FirstPerson/FirstPersonView.cpp)
+		Portals,        // the main camera's portal programs (Features/Portals/PortalsFeature.cpp)
+		Membranes,      // the shader effects' membrane geometry, the world's and first person's (Features/MenuViews/MenuScenesMembranes.cpp)
+		Precipitation,  // the rain and snow geometry (Features/Precipitation/PrecipitationNative.cpp)
+		TreeLodAtlas,   // the worldspace's tree LOD atlas, held (Features/TreeLod/TreeLodTables.cpp)
+		GrassShown,     // there while the engine shows its grass node (Features/Grass/GrassDraws.cpp)
+		LocalMap,       // the local map another plugin asked for (Features/MenuViews/MenuScenesLocalMapRender.cpp)
 		Count
 	};
 	inline constexpr std::size_t kTicketParts = static_cast<std::size_t>(TicketPart::Count);

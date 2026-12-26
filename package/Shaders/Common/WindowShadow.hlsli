@@ -21,31 +21,31 @@ namespace WindowShadow
 // A cascade the frame wrote no entries for reads as at most one texel: the graph's null texture, or an entry map that does not exist
 // (1 by 1). So Active and ReceiverVisibility take a map of one texel or less as none.
 // Pulled shadow casters (DCLF_PULLED) take their caster entries from their view (ClipSunwardCaster's argument).
-#if defined(DCLF_BINDLESS) && defined(WINDOW_SHADOW_FRAME_TEXTURES)
-#	define WINDOW_SHADOW_RECEIVERS
+#	if defined(DCLF_BINDLESS) && defined(WINDOW_SHADOW_FRAME_TEXTURES)
+#		define WINDOW_SHADOW_RECEIVERS
 namespace WindowShadow
 {
 	Texture2D<float> NearEntry : register(t34);
 	Texture2D<float> FarEntry : register(t40);
 	Texture2D<float> DistantEntry : register(t41);
 }
-#elif defined(UTILITY_ORG) && !defined(UTILITY_ORG_SCENE) && defined(PSHADER)
-#	define WINDOW_SHADOW_RECEIVERS
+#	elif defined(UTILITY_ORG) && !defined(UTILITY_ORG_SCENE) && defined(PSHADER)
+#		define WINDOW_SHADOW_RECEIVERS
 namespace WindowShadow
 {
 	static Texture2D<float> NearEntry = ResourceDescriptorHeap[ORG_CB(ShadowMaskDraw).Textures[0].y];
 	static Texture2D<float> FarEntry = ResourceDescriptorHeap[ORG_CB(ShadowMaskDraw).Textures[0].w];
 	static Texture2D<float> DistantEntry = ResourceDescriptorHeap[ORG_CB(ShadowMaskDraw).Textures[1].w];
 }
-#elif defined(CS_ORG_BINDLESS) && defined(VL_GENERATE_RESOURCES)
-#	define WINDOW_SHADOW_RECEIVERS
+#	elif defined(CS_ORG_BINDLESS) && defined(VL_GENERATE_RESOURCES)
+#		define WINDOW_SHADOW_RECEIVERS
 namespace WindowShadow
 {
 	static Texture2D<float> NearEntry = WindowEntriesNear;
 	static Texture2D<float> FarEntry = WindowEntriesFar;
 	static Texture2D<float> DistantEntry = WindowEntriesDistant;
 }
-#endif
+#	endif
 
 namespace WindowShadow
 {
@@ -142,7 +142,7 @@ namespace WindowShadow
 		return lerp(rows.x, rows.y, fraction.x);
 	}
 
-#if defined(WINDOW_SHADOW_RECEIVERS)
+#	if defined(WINDOW_SHADOW_RECEIVERS)
 	float Visibility(uint cascade, float3 positionLS, bool filtered = true)
 	{
 		float visibility = 1.0;
@@ -167,10 +167,10 @@ namespace WindowShadow
 			DistantEntry.GetDimensions(width, height);
 		return width > 1;
 	}
-#else
+#	else
 	float Visibility(uint cascade, float3 positionLS, bool filtered = true) { return 1; }
 	bool Active(uint cascade) { return false; }
-#endif
+#	endif
 
 	/// With no window entry map written, the sun keeps its legacy unmasked path.
 	bool AnyActive()

@@ -17,16 +17,16 @@ static const uint LOCAL_SHADOW_TYPE_OMNI = 2;
 
 struct LocalShadowLookup
 {
-	bool sampled;         // false: unsampled is the visibility
+	bool sampled;  // false: unsampled is the visibility
 	float unsampled;
 	float2 uv;
 	float receiverDepth;  // compared against the map: lit where the map's depth is not less
 	float2 clampMin;      // the taps' window (an omni map's half)
 	float2 clampMax;
-	bool paraboloid;      // a hemisphere or omni map, whose taps stay inside the paraboloid's rim (ClampToParaboloidRim)
-	bool omni;            // two halves stacked
+	bool paraboloid;  // a hemisphere or omni map, whose taps stay inside the paraboloid's rim (ClampToParaboloidRim)
+	bool omni;        // two halves stacked
 	bool lowerHalf;
-	float scale;          // the sampled visibility's factor (a spot light's cone falloff)
+	float scale;  // the sampled visibility's factor (a spot light's cone falloff)
 };
 
 // positionLS is the position through ShadowProj, which takes it relative to Origin. params and coneExponent are the data's Params and

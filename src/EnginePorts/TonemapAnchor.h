@@ -11,7 +11,7 @@ namespace RenderGraph::Engine
 	{
 		FrameAnchors::Texture input;
 		FrameAnchors::Texture output;
-		rhi::Format inputFormat{};     // rhi::Format::Unknown when not known
+		rhi::Format inputFormat{};  // rhi::Format::Unknown when not known
 		rhi::Format outputFormat{};
 		bool chain = false;  // the input is also written by a client that changes the scene
 	};

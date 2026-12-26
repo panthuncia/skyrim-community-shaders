@@ -4,9 +4,9 @@
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/EngineAccess/HookSites.h"
 
+#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "SceneRenderer/EngineAccess/SceneClock.h"
 #include "SceneRenderer/Extensions/EngineEvents.h"
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 
 #include <ORGModuleServices/Async/PinnedVersions.h>
 #include <Tracy/Tracy.hpp>
@@ -406,7 +406,7 @@ namespace DCLF::Features::Lod::LodGates
 			std::vector<Gate*> spare;
 			ankerl::unordered_dense::map<std::uintptr_t, Pending> pending;
 			ankerl::unordered_dense::map<std::uintptr_t, GateRef> held;  // the latest gate holding each block
-			std::vector<Block> deferred;  // released once no flip is in progress
+			std::vector<Block> deferred;                                 // released once no flip is in progress
 			std::unique_ptr<VetoTable> table;
 			org::async::Retired<std::unique_ptr<VetoTable>> retiredTables;
 			std::uint64_t nextToken = 0;
@@ -1206,7 +1206,6 @@ namespace DCLF::Features::Lod::LodGates
 			counters.vetoes.fetch_add(1, std::memory_order_relaxed);
 		return vetoed;
 	}
-
 
 	bool Flip(std::uint64_t a_token)
 	{

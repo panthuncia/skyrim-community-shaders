@@ -34,7 +34,6 @@ namespace SceneRenderer::SceneCapture
 	 * Only what holds still between writer events is a record. Per-frame values belong to FrameValues. Records hold no references.
 	 */
 
-
 	struct NodeRecord
 	{
 		enum Field : std::uint32_t
@@ -313,7 +312,8 @@ namespace SceneRenderer::SceneCapture
 		const NodeRecord* layerFadeNode = nullptr;
 		explicit operator bool() const { return node && geometry; }
 		/** @brief The fade node record of the leaf's property or layer. */
-		const NodeRecord* FadeNodeOf(const PropertyRecord* a_property) const { return a_property == property ? fadeNode : a_property == layer ? layerFadeNode : nullptr; }
+		const NodeRecord* FadeNodeOf(const PropertyRecord* a_property) const { return a_property == property ? fadeNode : a_property == layer ? layerFadeNode :
+		                                                                                                                                        nullptr; }
 		std::uint8_t Type() const { return geometry ? geometry->type : 0; }
 		bool Skinned() const { return geometry && geometry->skin; }
 		/**

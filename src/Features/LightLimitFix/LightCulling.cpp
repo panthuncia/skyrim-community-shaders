@@ -53,7 +53,7 @@ namespace
 		uint32_t lightIndexCounterIndex;
 		uint32_t lightIndexListIndex;
 		uint32_t lightGridIndex;
-		uint32_t latchIndex;    // set at record time from the run's latch region
+		uint32_t latchIndex;  // set at record time from the run's latch region
 		uint32_t latchOffset;
 		uint32_t matrixOffset;  // offsetof(LLFLatch, cameraProjInverse) or offsetof(LLFLatch, cameraView)
 	};
@@ -95,8 +95,8 @@ namespace
 	// The lights, index list and grid are exported for D3D11 at t35-t37 and published by id.
 	struct Resources
 	{
-		Grid setupGrid{};  // the grid Setup was given, used while the display size is zero
-		Grid firstGrid{};  // the grid the first versions hold
+		Grid setupGrid{};         // the grid Setup was given, used while the display size is zero
+		Grid firstGrid{};         // the grid the first versions hold
 		uint32_t lightBytes = 0;  // the light copy always moves the whole capacity
 		std::unique_ptr<GraphResources::StructuredBuffer> lights;
 		std::unique_ptr<GraphResources::StructuredBuffer> lightIndexCounter;
@@ -554,5 +554,3 @@ bool LightCulling::AdoptedClusterGrid(std::array<uint32_t, 3>& a_grid) const
 	a_grid = { axis(render.width, capacity[0]), axis(render.height, capacity[1]), capacity[2] };
 	return true;
 }
-
-

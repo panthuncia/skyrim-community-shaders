@@ -53,9 +53,9 @@ namespace Simulation::Publication
 		std::uint64_t id = 0;       // lane steps sealed before it was made: the step whose writes it holds
 		std::uint64_t version = 0;  // one more for every step made (seals and main-thread publishes)
 		// The step whose writes it holds (SyncPoint, through Seal). Copied by Take.
-		double time = 0.0;          // the simulation's own time: the real seconds of every step sealed so far, each capped as its variant caps it
-		float seconds = 0.0f;       // the step's game seconds (the frame delta its jobs saw)
-		std::int64_t sealNs = 0;    // steady_clock (QPC) nanoseconds at the seal
+		double time = 0.0;        // the simulation's own time: the real seconds of every step sealed so far, each capped as its variant caps it
+		float seconds = 0.0f;     // the step's game seconds (the frame delta its jobs saw)
+		std::int64_t sealNs = 0;  // steady_clock (QPC) nanoseconds at the seal
 
 		/** @brief a_T's table, or null when its family does not publish. */
 		template <class T>

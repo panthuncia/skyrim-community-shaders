@@ -18,19 +18,19 @@
 
 #include "Buffer.h"
 #include "Deferred.h"
+#include "EnginePorts/Targets/TargetRef.h"
+#include "EnginePorts/Textures/GpuTextures.h"
+#include "EnginePorts/Tripwire/Tripwire.h"
 #include "Features/CloudShadows/CloudShadowsPasses.h"
 #include "Features/PhysicalSky/PhysicalSkyPasses.h"
 #include "Features/TerrainShadows/TerrainShadowsPasses.h"
 #include "Features/ViewAtmosphere.h"
 #include "Globals.h"
 #include "RenderGraph/AnchorPasses.h"
-#include "EnginePorts/Textures/GpuTextures.h"
 #include "RenderGraph/ComputeProgram.h"
-#include "EnginePorts/Targets/TargetRef.h"
-#include "EnginePorts/Tripwire/Tripwire.h"
+#include "RenderGraph/Fatal.h"
 #include "RenderGraph/Frame/Declare.h"
 #include "RenderGraph/Frame/Observed.h"
-#include "RenderGraph/Fatal.h"
 #include "RenderGraph/FrameAnchors.h"
 #include "RenderGraph/GraphResources.h"
 #include "RenderGraph/ProgramService.h"
@@ -38,9 +38,9 @@
 #include "RenderGraph/RasterProgram.h"
 #include "RenderGraph/RenderGraphRuntime.h"
 #include "RenderGraph/RunGate.h"
-#include <Render/RunReadback.h>
 #include "RenderGraph/ShaderBindings.h"
 #include "State.h"
+#include <Render/RunReadback.h>
 
 // The handle table's names, in the shader's order.
 #include "../../../features/Physical Sky/Shaders/PhysicalSky/CloudTableList.hlsli"
@@ -286,7 +286,7 @@ namespace VolumetricCloudsPassesDetail
 		std::map<std::string, RenderGraph::Frame::DeclaredTexture3D> textures3D;
 		std::map<std::string, CloudScreenTarget> screens;
 		std::map<std::string, RenderGraph::Frame::DeclaredTexture2D> traces;  // the trace's targets (TraceExtent) and their tiles
-		std::uint64_t generation = 0;  // bumped by every new twin, which registers the client again
+		std::uint64_t generation = 0;                                         // bumped by every new twin, which registers the client again
 	};
 
 	/** @brief The session's twins. One instance, defined in VolumetricCloudsPasses.cpp. Render thread. */
@@ -310,8 +310,8 @@ namespace VolumetricCloudsPassesDetail
 	*/
 	struct CloudSeen
 	{
-		CloudRegistrationKey key;                               // shadowMap left empty
-		std::uint32_t shadowDepth = UINT32_MAX;                 // the engine depth target, UINT32_MAX for none
+		CloudRegistrationKey key;                              // shadowMap left empty
+		std::uint32_t shadowDepth = UINT32_MAX;                // the engine depth target, UINT32_MAX for none
 		winrt::com_ptr<ID3D11ShaderResourceView> shadowOther;  // a view that is no engine target
 
 		bool operator==(const CloudSeen& a_other) const
@@ -450,9 +450,9 @@ struct VolumetricCloudsPasses::Impl
 	std::uint32_t writtenSlot = 0;  // the slot the last commit wrote
 	// The screen targets' versions the last commit read, in Twins().screens' order. Its run's executed callback marks them written.
 	std::vector<const void*> committedScreens;
-	std::optional<std::uint32_t> queryStamp;  // the stamp of the run that last dispatched the lightning query
-	std::uint64_t middleCommits = 0;          // the middle weather map's updates committed when the bounds were last asked for
-	std::uint64_t ndfCommits = 0;             // the same for the NDF maps and the noise LUTs the height bounds read
+	std::optional<std::uint32_t> queryStamp;    // the stamp of the run that last dispatched the lightning query
+	std::uint64_t middleCommits = 0;            // the middle weather map's updates committed when the bounds were last asked for
+	std::uint64_t ndfCommits = 0;               // the same for the NDF maps and the noise LUTs the height bounds read
 	FrameAnchors::Texture voxelLightingTarget;  // the voxel lighting cache the adopted registration binds, when PlanLighting last ran
 	ShadowVolumeKey shadowKey;                  // what the raw shadow volume was last marched from
 	float3 shadowIncrement{};                   // and the step it marched with, from which the resample takes its sub-voxel offsets

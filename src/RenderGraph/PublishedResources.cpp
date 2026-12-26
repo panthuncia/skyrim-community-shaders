@@ -48,7 +48,7 @@ namespace PublishedResources
 		struct ExportEntry
 		{
 			std::string id;
-			const ID3D11ShaderResourceView* srv = nullptr;  // compared, never used
+			const ID3D11ShaderResourceView* srv = nullptr;   // compared, never used
 			const GraphResources::Resource* twin = nullptr;  // its export is read through it while alive has not expired
 			std::weak_ptr<const void> alive;
 			const org::VersionedTexture* slot = nullptr;
@@ -154,10 +154,9 @@ namespace PublishedResources
 				RenderGraph::Fatal("published resources", fmt::format("{} not published as '{}': it has no graph resource or no id", a_resource.Name(), a_id));
 			if (a_resource.Aliasable())
 				RenderGraph::Fatal("published resources", fmt::format("{} not published as '{}': the graph may alias it (a transient, not exported), so another epoch would read nothing",
-					a_resource.Name(), a_id));
+															  a_resource.Name(), a_id));
 			PublishEntry(a_id,
-				{ .name = a_resource.Name(), .resource = a_resource.Graph(), .srv = a_resource.SRV(), .twin = &a_resource, .alive = a_resource.Alive(), .slot = a_resource.Versioned(),
-					.bufferSlot = a_resource.BufferVersions() },
+				{ .name = a_resource.Name(), .resource = a_resource.Graph(), .srv = a_resource.SRV(), .twin = &a_resource, .alive = a_resource.Alive(), .slot = a_resource.Versioned(), .bufferSlot = a_resource.BufferVersions() },
 				a_view);
 		}
 

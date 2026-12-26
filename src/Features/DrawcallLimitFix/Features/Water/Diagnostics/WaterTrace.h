@@ -12,6 +12,7 @@
 // whether the GPU read the rows is not in it.
 // Off, each call costs one relaxed load. In every build.
 
+#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include <array>
 #include <atomic>
 #include <cstddef>
@@ -20,7 +21,6 @@
 #include <string>
 #include <utility>
 #include <vector>
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 
 namespace RE
 {

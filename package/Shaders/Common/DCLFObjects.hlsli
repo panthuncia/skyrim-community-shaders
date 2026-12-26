@@ -62,7 +62,7 @@ struct DCLFShadingRow
 	uint4 LandscapeSeamsTextures[2];  // Weight/data views and six borrowed layer views, each descriptor index + 1 in the low 20 bits (LandscapeSeams.hlsli).
 };
 
-#include "Common/DCLFPlacement.hlsli"
+#	include "Common/DCLFPlacement.hlsli"
 
 #	if defined(DCLF_PULLED)
 // A plain indirect draw's push data (DrawPipelines.h, kPulledPush*): pushed once per draw call, so nothing in it is a draw's
@@ -104,17 +104,17 @@ cbuffer DCLFPushData : register(b190)
 	uint2 DCLFMaterialRowsAddress : packoffset(c0.z);
 	uint2 DCLFVertexLayout : packoffset(c1.x);
 	uint DCLFObjectWordOverride : packoffset(c1.z);
-	uint DCLFDirectFlags : packoffset(c1.w);  // bit 0: kDirectFlagObjectWord; bit 1: kDirectFlagRelativeRows; bit 2: kDirectFlagDrawRecords
-	uint4 DCLFRowBases : packoffset(c2);      // kDirectFlagRelativeRows: the rows' bases' refs (xy: the pipeline rows', zw: the material rows')
-	uint2 DCLFAnimatedRows : packoffset(c3.x);  // kDirectFlagRelativeRows: the frame's copy of the animated material rows' ref (null: none)
-	uint2 DCLFDrawRecords : packoffset(c3.z);   // kDirectFlagDrawRecords: the frame's draw buffer's ref
+	uint DCLFDirectFlags : packoffset(c1.w);       // bit 0: kDirectFlagObjectWord; bit 1: kDirectFlagRelativeRows; bit 2: kDirectFlagDrawRecords
+	uint4 DCLFRowBases : packoffset(c2);           // kDirectFlagRelativeRows: the rows' bases' refs (xy: the pipeline rows', zw: the material rows')
+	uint2 DCLFAnimatedRows : packoffset(c3.x);     // kDirectFlagRelativeRows: the frame's copy of the animated material rows' ref (null: none)
+	uint2 DCLFDrawRecords : packoffset(c3.z);      // kDirectFlagDrawRecords: the frame's draw buffer's ref
 	uint DCLFAnimatedRowCount : packoffset(c4.x);  // kDirectFlagRelativeRows: the rows DCLFAnimatedRows holds
-#		if !defined(__spirv__) && !defined(DCLF_START_INSTANCE)
+#			if !defined(__spirv__) && !defined(DCLF_START_INSTANCE)
 	// D3D12: SV_InstanceID does not count the draw's first instance. The plain draws' command signature writes the draw's instance
 	// into this word per draw instead (DrawPipelines, kDrawPushInstance; BuildDrawsCS stores it before the draw's arguments).
 	// With Shader Model 6.8 (DCLF_START_INSTANCE) the vertex stage adds SV_StartInstanceLocation instead (DCLF_START_INSTANCE_ADD).
 	uint DCLFInstanceWord : packoffset(c5.w);
-#		endif
+#			endif
 };
 #		endif  // DCLF_FOLIAGE
 
@@ -183,19 +183,19 @@ static const uint kDCLFSequenceStride = 136;  // BuildDrawsCS's DrawSequence
 // An indirect run's draw (kDirectFlagDrawRecords; Direct/Recorder.h, IndirectDraw): its instance names its record in the frame's draw
 // buffer, which holds its sequence's index and its object word (DCLFSequenceObjectWord, after this). A record's bytes before its
 // draw differ (DrawPipelinesRhi.h, IndirectDrawPrefix), so the ref names the first record's draw and the stride is a define.
-#		if !defined(DCLF_DRAW_RECORD_STRIDE)
-#			define DCLF_DRAW_RECORD_STRIDE 32
-#		endif
+#			if !defined(DCLF_DRAW_RECORD_STRIDE)
+#				define DCLF_DRAW_RECORD_STRIDE 32
+#			endif
 static uint DCLFDrawRecordWord;
 DeviceRef DCLFDrawSequence(uint a_instance)
 {
-#		if !defined(__spirv__) && !defined(DCLF_START_INSTANCE)
+#			if !defined(__spirv__) && !defined(DCLF_START_INSTANCE)
 	a_instance += DCLFInstanceWord;  // D3D12: the draw's instance from its push word (DCLFPushData)
-#		endif
-#		if defined(VSHADER) && defined(DCLF_VERTEX_WAVE_ONE_DRAW)
+#			endif
+#			if defined(VSHADER) && defined(DCLF_VERTEX_WAVE_ONE_DRAW)
 	// Says that the wave's lanes are one draw's (ShaderPrograms.cpp), so the compiler reads the draw's rows once a wave, not once a vertex.
 	a_instance = WaveReadLaneFirst(a_instance);
-#		endif
+#			endif
 	if ((DCLFDirectFlags & 4u) != 0) {
 		const uint2 record = DeviceLoad(uint2, DeviceRefAdd(DCLFDrawRecords, a_instance * DCLF_DRAW_RECORD_STRIDE + 20), 4);
 		DCLFDrawRecordWord = record.y;
@@ -277,16 +277,17 @@ struct DCLFMaterialRow
 static const DCLFPipelineRow DCLFPipelineRowAddress = { 0 };
 static const DCLFMaterialRow DCLFMaterialRowAddress = { 0, 0 };
 // A constant buffer's vector of n words is in one register, as HLSL packs a block.
-#		define DCLF_BOUND_ROW_ACCESSORS(a_type, a_words) \
-			uint DCLFRowUint(a_type a_row, uint a_offset) { return a_words[a_offset >> 4][(a_offset >> 2) & 3]; } \
+#		define DCLF_BOUND_ROW_ACCESSORS(a_type, a_words)                                                                                             \
+			uint DCLFRowUint(a_type a_row, uint a_offset) { return a_words[a_offset >> 4][(a_offset >> 2) & 3]; }                                     \
 			uint3 DCLFRowUint3(a_type a_row, uint a_offset) { return (a_offset & 4) != 0 ? a_words[a_offset >> 4].yzw : a_words[a_offset >> 4].xyz; } \
-			float DCLFRowFloat(a_type a_row, uint a_offset) { return asfloat(DCLFRowUint(a_row, a_offset)); } \
-			float2 DCLFRowFloat2(a_type a_row, uint a_offset) \
-			{ \
-				const uint4 words = a_words[a_offset >> 4]; \
-				return asfloat((a_offset & 8) != 0 ? words.zw : (a_offset & 4) != 0 ? words.yz : words.xy); \
-			} \
-			float3 DCLFRowFloat3(a_type a_row, uint a_offset) { return asfloat(DCLFRowUint3(a_row, a_offset)); } \
+			float DCLFRowFloat(a_type a_row, uint a_offset) { return asfloat(DCLFRowUint(a_row, a_offset)); }                                         \
+			float2 DCLFRowFloat2(a_type a_row, uint a_offset)                                                                                         \
+			{                                                                                                                                         \
+				const uint4 words = a_words[a_offset >> 4];                                                                                           \
+				return asfloat((a_offset & 8) != 0 ? words.zw : (a_offset & 4) != 0 ? words.yz :                                                      \
+																					  words.xy);                                                      \
+			}                                                                                                                                         \
+			float3 DCLFRowFloat3(a_type a_row, uint a_offset) { return asfloat(DCLFRowUint3(a_row, a_offset)); }                                      \
 			float4 DCLFRowFloat4(a_type a_row, uint a_offset) { return asfloat(a_words[a_offset >> 4]); }
 DCLF_BOUND_ROW_ACCESSORS(DCLFPipelineRow, DCLFPipelineRowWords)
 DCLF_BOUND_ROW_ACCESSORS(DCLFMaterialRow, DCLFMaterialRowWords)
@@ -312,11 +313,11 @@ static DeviceRef DCLFPipelineRowAddress;  // a ref
 // uniform. A stage that shades one draw of the wave at a time defines DCLF_KEYED_DRAWS or DCLF_KEYED_MATERIAL_ROWS.
 ByteAddressBuffer DCLFMaterialBuffer(DCLFMaterialRow a_row)
 {
-#		if defined(DCLF_KEYED_DRAWS) || defined(DCLF_KEYED_MATERIAL_ROWS)
+#			if defined(DCLF_KEYED_DRAWS) || defined(DCLF_KEYED_MATERIAL_ROWS)
 	return DeviceRefBuffer(a_row.ref);
-#		else
+#			else
 	return ResourceDescriptorHeap[NonUniformResourceIndex(a_row.ref.x)];
-#		endif
+#			endif
 }
 #			define DCLFMaterialLoad(T, a_row, a_offset) DCLFMaterialBuffer(a_row).Load<T>((a_row).ref.y + (a_offset))
 float4 DCLFRowFloat4(DeviceRef a_row, uint a_offset) { return asfloat(DeviceLoad(uint4, DeviceRefAdd(a_row, a_offset), 4)); }

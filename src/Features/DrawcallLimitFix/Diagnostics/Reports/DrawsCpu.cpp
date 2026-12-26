@@ -1,11 +1,11 @@
 #include "Draws.h"
 
+#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "SceneRenderer/Render/Direct/Cull.h"
 #include "SceneRenderer/Render/Direct/Sites.h"
 #include "SceneRenderer/Render/Snapshot/ViewBatches.h"
 #include "SceneRenderer/Settings/Toggles.h"
 #include "Utils/ThreadSide.h"
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 
 // The CPU-driven pipeline's report line ([CPU]).
 
@@ -36,11 +36,10 @@ namespace DCLF::Reports
 			if (w.siteEmpty[site] == w.siteRuns[site])
 				empty += fmt::format(" <- {} DREW NOTHING", kSiteNames[site]);
 		}
-		const std::string calls = fmt::format("a frame's calls: {:.0f} draws, {:.0f} indirect draws, {:.0f} pushes, {:.0f} pipeline binds ({:.0f} of the pipeline bound); CPU a frame: render thread {:.0f} us ({:.0f}%)",
-			[&] { double d = 0; for (auto v : w.sum.drawn) d += v; return d / n; }(), w.sum.indirects / n, w.sum.pushes / n, w.sum.binds / n, w.sum.sameBinds / n, w.renderBusyUs / n,
-			w.wallUs > 0.0 ? 100.0 * w.renderBusyUs / w.wallUs : 0.0);
-		return fmt::format("[DCLF] [CPU] {} frames, record {}, batches of {} lanes (the setting); a frame's cull (pool) by view: {}; record by site: {}; {}; "
-						   "{} recording waits for a batch, {} frame slot waits ({:.2f} ms), {:.1f} geometry slots a frame changed since their set (not drawn){}",
+		const std::string calls = fmt::format("a frame's calls: {:.0f} draws, {:.0f} indirect draws, {:.0f} pushes, {:.0f} pipeline binds ({:.0f} of the pipeline bound); CPU a frame: render thread {:.0f} us ({:.0f}%)", [&] { double d = 0; for (auto v : w.sum.drawn) d += v; return d / n; }(), w.sum.indirects / n, w.sum.pushes / n, w.sum.binds / n, w.sum.sameBinds / n, w.renderBusyUs / n, w.wallUs > 0.0 ? 100.0 * w.renderBusyUs / w.wallUs : 0.0);
+		return fmt::format(
+			"[DCLF] [CPU] {} frames, record {}, batches of {} lanes (the setting); a frame's cull (pool) by view: {}; record by site: {}; {}; "
+			"{} recording waits for a batch, {} frame slot waits ({:.2f} ms), {:.1f} geometry slots a frame changed since their set (not drawn){}",
 			w.frames, mode.record == Direct::RecordMode::Indirect ? "indirect" : "serial", Draws::BatchLanes(), views.empty() ? "none" : views,
 			sites.empty() ? "none" : sites, calls, w.sum.waits, w.slotWaits, w.slotWaitMs,
 			w.sum.staleGeometry / n,

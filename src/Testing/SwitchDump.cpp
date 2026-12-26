@@ -28,7 +28,7 @@ namespace Testing
 		struct Columns
 		{
 			std::string_view name;
-			std::string_view key;           // cs-test's typed config key (<table>.<name>), or empty: configs set it in [env]
+			std::string_view key;  // cs-test's typed config key (<table>.<name>), or empty: configs set it in [env]
 			Type type = Type::String;
 			std::string_view defaultValue;  // the text it acts as when unset, or empty
 			std::string_view choices;       // an Enum's values, separated by '|'
@@ -191,13 +191,15 @@ namespace Testing
 					return false;
 			}
 			return true;
-		}(), "every row names a switch of the switch table, in its order, each once");
+		}(),
+			"every row names a switch of the switch table, in its order, each once");
 		static_assert([] {
 			for (const auto& columns : kColumns)
 				if ((columns.type == Type::Enum) != !columns.choices.empty())
 					return false;
 			return true;
-		}(), "an Enum row has choices, and only an Enum row");
+		}(),
+			"an Enum row has choices, and only an Enum row");
 
 		std::string_view Family(std::string_view a_name)
 		{
@@ -255,7 +257,9 @@ namespace Testing
 		SceneRenderer::Api::ForEachFeatureSwitch([&](std::string_view a_name, std::string_view a_kind, bool a_defaultOn, std::string_view a_description) {
 			const bool offByDefault = !a_defaultOn && a_description.starts_with("1:");
 			rows.push_back({ { "name", std::string(a_name) }, { "key", "" }, { "type", a_defaultOn || offByDefault ? "bool" : "string" },
-				{ "default", a_defaultOn ? "1" : offByDefault ? "0" : "" }, { "choices", json::array() }, { "kind", std::string(a_kind) }, { "family", "dclf" },
+				{ "default", a_defaultOn ? "1" : offByDefault ? "0" :
+																"" },
+				{ "choices", json::array() }, { "kind", std::string(a_kind) }, { "family", "dclf" },
 				{ "description", std::string(a_description) } });
 		});
 		std::ranges::sort(rows, {}, [](const json& a_row) { return a_row["name"].get<std::string>(); });

@@ -2,24 +2,24 @@
 // They are constant per draw, so Lighting.hlsl reads them instead of computing them per pixel.
 // PixelRowsCS writes one row per object slot once a frame, first in the depth segment. Pixel shaders read them at t116.
 
+#include "Features/DrawcallLimitFix/Features/Fades/FadeScene.h"
+#include "SceneRenderer/Render/Internal.h"
 #include "SceneRenderer/Render/Main/Resources.h"
 #include "Utils/Zones.h"
-#include "SceneRenderer/Render/Internal.h"
-#include "Features/DrawcallLimitFix/Features/Fades/FadeScene.h"
 
-#include "SceneRenderer/Extensions/FrameBindings.h"
-#include "SceneRenderer/Extensions/FrameRowSets.h"
-#include "SceneRenderer/Extensions/PassContext.h"
-#include "SceneRenderer/Render/Epochs/GraphConditions.h"
-#include "SceneRenderer/Gpu/FrameValues.h"
-#include "SceneRenderer/Gpu/SetupPrograms.h"
-#include "SceneRenderer/Gpu/Pipelines/DrawPipelines.h"
-#include "SceneRenderer/Render/Passes/DrawHelpers.h"
-#include "SceneRenderer/Render/Revision/Shapes.h"
+#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "RenderGraph/BufferRefs.h"
 #include "RenderGraph/ComputeProgram.h"
 #include "RenderGraph/RenderGraphRuntime.h"
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include "SceneRenderer/Extensions/FrameBindings.h"
+#include "SceneRenderer/Extensions/FrameRowSets.h"
+#include "SceneRenderer/Extensions/PassContext.h"
+#include "SceneRenderer/Gpu/FrameValues.h"
+#include "SceneRenderer/Gpu/Pipelines/DrawPipelines.h"
+#include "SceneRenderer/Gpu/SetupPrograms.h"
+#include "SceneRenderer/Render/Epochs/GraphConditions.h"
+#include "SceneRenderer/Render/Passes/DrawHelpers.h"
+#include "SceneRenderer/Render/Revision/Shapes.h"
 
 #include <Render/LatchBlock.h>
 #include <Render/PassBuilders.h>
@@ -45,7 +45,7 @@ namespace SceneRenderer::Draws
 		};
 		static_assert(sizeof(PixelRowsConstants) == 32);
 		constexpr std::uint32_t kPixelRowsConstantWords = sizeof(PixelRowsConstants) / 4;
-		constexpr std::uint32_t kPixelRowsGroups = 64;  // groups of 64 threads that stride over the rows
+		constexpr std::uint32_t kPixelRowsGroups = 64;      // groups of 64 threads that stride over the rows
 		constexpr std::uint32_t kPixelObjectRowBytes = 48;  // sizeof(DCLFPixelObjectRow)
 	}
 
@@ -185,12 +185,11 @@ namespace DCLF::Features::Fades
 	void RegisterPixelRows(Api::InstallContext& a_context)
 	{
 		pixelRowsPool = a_context.RegisterFrameRowSet({ .name = "pixel-rows", .stride = Draws::kPixelObjectRowBytes,
-			.perRender = true,        // the render's object rows, read on the render thread
+			.perRender = true,  // the render's object rows, read on the render thread
 			.gpuWritten = true,
 			.kick = &PixelRowsKick,
 			.require = [](const Api::FrameRowSetRequirements& a_requirements) -> std::uint64_t { return a_requirements.objectRows; } });
 		a_context.RegisterFrameBinding({ .name = "object rows SRV", .textureRegister = kPixelObjectsRegister, .select = &SelectPixelRowsBinding });
-		a_context.RegisterPass({ .key = "fades.pixel-rows", .passName = "cs.dclf.z.pixel-rows", .make = &MakePixelRows, .setup = &PixelRowsSetup,
-			.frameRows = &PixelFrameRows, .cpuPipeline = true });
+		a_context.RegisterPass({ .key = "fades.pixel-rows", .passName = "cs.dclf.z.pixel-rows", .make = &MakePixelRows, .setup = &PixelRowsSetup, .frameRows = &PixelFrameRows, .cpuPipeline = true });
 	}
 }

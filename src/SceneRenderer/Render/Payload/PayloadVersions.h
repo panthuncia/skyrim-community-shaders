@@ -87,10 +87,10 @@ namespace SceneRenderer::Draws
 	struct ScenePayload
 	{
 		std::array<std::shared_ptr<const org::services::PublishedBufferVersion>, kPayloadParts> versions;  // null: the part is absent
-		std::array<std::uint64_t, kPayloadParts> units{};  // the source's (PayloadBuffer::units)
+		std::array<std::uint64_t, kPayloadParts> units{};                                                  // the source's (PayloadBuffer::units)
 		std::uint64_t regionCount = 0, mainInputsAt = 0, shadowInputsAt = 0;
-		bool main = false;    // the main parts (material and pipeline rows, the main inputs) are present
-		bool shadow = false;  // the shadow parts (shadow rows, the shadow inputs) are present
+		bool main = false;                     // the main parts (material and pipeline rows, the main inputs) are present
+		bool shadow = false;                   // the shadow parts (shadow rows, the shadow inputs) are present
 		Extensions::PayloadProducts products;  // the source's
 		std::uint64_t serial = 0;              // the source's
 	};
@@ -100,8 +100,8 @@ namespace SceneRenderer::Draws
 	{
 		std::array<PayloadBuffer, kPayloadParts> parts{};
 		std::uint64_t regionCount = 0, mainInputsAt = 0, shadowInputsAt = 0;
-		bool main = false;    // the main parts (material and pipeline rows, the main inputs) are present
-		bool shadow = false;  // the shadow parts (shadow rows, the shadow inputs) are present
+		bool main = false;         // the main parts (material and pipeline rows, the main inputs) are present
+		bool shadow = false;       // the shadow parts (shadow rows, the shadow inputs) are present
 		std::uint64_t serial = 0;  // the source's
 
 		[[nodiscard]] const PayloadBuffer& operator[](PayloadPart a_part) const { return parts[static_cast<std::size_t>(a_part)]; }

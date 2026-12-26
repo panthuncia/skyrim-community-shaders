@@ -18,7 +18,7 @@ namespace SceneRenderer::Api
 	/** @brief The root test's answer for an object under a root. */
 	struct RootTestOutput
 	{
-		float distance = 0.0f;         // fade-out distance from the root's centre, 0 for none
+		float distance = 0.0f;          // fade-out distance from the root's centre, 0 for none
 		std::uint32_t objectFlags = 0;  // within RootStatesContribution::objectFlags
 	};
 

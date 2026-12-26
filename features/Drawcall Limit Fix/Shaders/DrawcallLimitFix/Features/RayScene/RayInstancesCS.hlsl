@@ -133,9 +133,9 @@ static const uint kMovingInstancesWord = 10;
 static const uint kSurfacesActiveWord = 16;
 static const uint kSurfacesMissingWord = 24;
 
-static const uint kTestSkipAlpha = 1u << 0;   // cutouts are solid
-static const uint kTestLateMovers = 1u << 1;  // moving objects are where they were a frame ago
-static const uint kTestSkipFades = 1u << 2;   // objects that faded out stay
+static const uint kTestSkipAlpha = 1u << 0;      // cutouts are solid
+static const uint kTestLateMovers = 1u << 1;     // moving objects are where they were a frame ago
+static const uint kTestSkipFades = 1u << 2;      // objects that faded out stay
 static const uint kTestSolidSurfaces = 1u << 3;  // every kind of surface has the solid ones' mask too
 
 static const uint kMaterialRowBytes = 1024;
@@ -192,7 +192,8 @@ bool FadedOut(Row a_row, float3 a_fadeNode, out bool a_fading)
 	if (Begin) {
 		// One thread writes the whole row, each word once: nothing orders two threads' writes of one word.
 		if (a_slot == 0) {
-			[unroll] for (uint word = 5; word < 32; ++word) {
+			[unroll] for (uint word = 5; word < 32; ++word)
+			{
 				if (word != 8 && word != 9 && word != 11 && word != 12)
 					frame[word] = 0;
 			}
@@ -300,7 +301,8 @@ bool FadedOut(Row a_row, float3 a_fadeNode, out bool a_fading)
 			// Structures are built opaque, because objects with and without holes share a mesh's.
 			if ((cutout || (seeThrough && object.Texture != 0)) && !(TestFlags & kTestSkipAlpha))
 				flags |= kInstanceForceNonOpaque;
-			uint mask = surface != kRaySceneSurfaceSolid ? RayScene_MaskOf(surface) : cutout ? kRaySceneCutout : kRaySceneOpaque;
+			uint mask = surface != kRaySceneSurfaceSolid ? RayScene_MaskOf(surface) : cutout ? kRaySceneCutout :
+			                                                                                   kRaySceneOpaque;
 			if (TestFlags & kTestSolidSurfaces)
 				mask |= kRaySceneOpaque;
 			instance.IdAndMask = a_slot | (mask << 24);

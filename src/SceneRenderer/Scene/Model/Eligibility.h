@@ -5,8 +5,8 @@
 
 #include <cstdint>
 
-#include "SceneRenderer/Extensions/ObjectContributors.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneCapture.h"
+#include "SceneRenderer/Extensions/ObjectContributors.h"
 #include "SceneRenderer/Handoff/ShadowViews.h"
 #include "SceneRenderer/Shading/LightingDescriptors.h"
 
@@ -31,7 +31,7 @@ namespace SceneRenderer::Eligibility
 		return (a_record.kind & SceneCapture::kKindSwitch)    ? Ineligible::Switch :
 		       (a_record.kind & SceneCapture::kKindOrdered)   ? Ineligible::UnsupportedParent :
 		       (a_record.kind & SceneCapture::kKindBillboard) ? Ineligible::Billboard :
-		                                                         Ineligible::None;
+		                                                        Ineligible::None;
 	}
 
 	// A billboard outranks a switch, which outranks an ordered node. ClassifyFrame finds an ordered node under a switch by itself.
@@ -89,8 +89,8 @@ namespace SceneRenderer::Eligibility
 
 	struct EntryVerdict
 	{
-		bool record = false;      // it holds an object slot
-		bool classified = false;  // a classification ran (Tracked::candidateFrame != 0)
+		bool record = false;                   // it holds an object slot
+		bool classified = false;               // a classification ran (Tracked::candidateFrame != 0)
 		Ineligible reason = Ineligible::None;  // that classification's (Tracked::candidateReason)
 	};
 

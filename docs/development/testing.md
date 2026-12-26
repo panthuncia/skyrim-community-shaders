@@ -7,11 +7,11 @@ Community Shaders runs automated game sessions through two parts:
 
 They talk through two JSON files in the SKSE log folder (`Documents\My Games\Skyrim Special Edition\SKSE`):
 
-| File | Written by | Read by |
-|---|---|---|
-| `CommunityShaders-Test.json` | the harness, before launch | the game, in `SKSEPlugin_Load` |
-| `CommunityShaders-Test.status.json` | the game, about once a second and at every milestone | the harness |
-| `CommunityShaders-Switches.json` | the game, with `CS_TEST_LIST_SWITCHES=1` | `cs-test schema`, `cs-test check-schema` |
+| File                                | Written by                                           | Read by                                  |
+| ----------------------------------- | ---------------------------------------------------- | ---------------------------------------- |
+| `CommunityShaders-Test.json`        | the harness, before launch                           | the game, in `SKSEPlugin_Load`           |
+| `CommunityShaders-Test.status.json` | the game, about once a second and at every milestone | the harness                              |
+| `CommunityShaders-Switches.json`    | the game, with `CS_TEST_LIST_SWITCHES=1`             | `cs-test schema`, `cs-test check-schema` |
 
 The test runner does not depend on any feature. It works with Drawcall Limit Fix (DCLF) disabled at boot. Features add their own commands and load holds through `Testing::RegisterCommand` and `Testing::Holds`.
 
@@ -77,21 +77,21 @@ The harness writes this file. All keys are present; empty means none.
 
 ```json
 {
-  "version": 1,
-  "name": "native-vulkan+quick",
-  "run_id": "1112-151815-p35-native-quick-refs2",
-  "run_dir": "<root>\\runs\\1112-151815-p35-native-quick-refs2",
-  "env": { "CS_ORG_NATIVE_BACKEND": "vulkan", "CS_DCLF_CULL": "frustum", "DXVK_DEBUG": "hang" },
-  "features_disabled": ["Upscaling"],
-  "features_enabled": [],
-  "dclf_ini": { },
-  "game": { "save": "autoload", "cell": "" },
-  "timeouts": { "launch": 60, "compile": 600, "load": 120, "step_wait": 60 },
-  "steps": [
-    { "at": "world-ready", "frames": 60, "do": "shot", "arg": "start" },
-    { "at": "previous", "frames": 10, "do": "exit", "arg": "" }
-  ],
-  "expect": { "reach": "world-ready", "shots": ["start"], "no_log": ["device fault"], "log": [] }
+    "version": 1,
+    "name": "native-vulkan+quick",
+    "run_id": "1112-151815-p35-native-quick-refs2",
+    "run_dir": "<root>\\runs\\1112-151815-p35-native-quick-refs2",
+    "env": { "CS_ORG_NATIVE_BACKEND": "vulkan", "CS_DCLF_CULL": "frustum", "DXVK_DEBUG": "hang" },
+    "features_disabled": ["Upscaling"],
+    "features_enabled": [],
+    "dclf_ini": {},
+    "game": { "save": "autoload", "cell": "" },
+    "timeouts": { "launch": 60, "compile": 600, "load": 120, "step_wait": 60 },
+    "steps": [
+        { "at": "world-ready", "frames": 60, "do": "shot", "arg": "start" },
+        { "at": "previous", "frames": 10, "do": "exit", "arg": "" }
+    ],
+    "expect": { "reach": "world-ready", "shots": ["start"], "no_log": ["device fault"], "log": [] }
 }
 ```
 
@@ -137,32 +137,32 @@ The game rewrites this file about once a second and at every milestone and outco
 
 ```json
 {
-  "version": 1,
-  "run_id": "1112-151815-p35-native-quick-refs2",
-  "pid": 12345,
-  "updated": "2026-11-12T15:18:58.335",
-  "phase": "world",
-  "frame": 412,
-  "fps": 58.2,
-  "milestones": {
-    "plugin":         { "t": 0.0,  "frame": 0 },
-    "data-loaded":    { "t": 6.1,  "frame": 0 },
-    "shaders-ready":  { "t": 9.8,  "frame": 31 },
-    "main-menu":      { "t": 10.2, "frame": 40 },
-    "pipelines-ready": { "t": 10.9, "frame": 52 },
-    "load-start":     { "t": 12.0, "frame": 95 },
-    "loading-screen": { "t": 12.1, "frame": 96 },
-    "world-ready":    { "t": 31.5, "frame": 352 }
-  },
-  "config": { "applied": 14, "features_off": ["Upscaling"], "features_on": [], "unknown": [] },
-  "step": { "index": 1, "do": "exit", "state": "waiting" },
-  "compile": { "done": 1544, "total": 1560 },
-  "holds": ["dclf:load-hold"],
-  "last_error": "[E] Vulkan device fault: invalid read at 0x1f0380000",
-  "outcome": "",
-  "reason": "",
-  "fault": { "address": "0x1f0380000", "markers": "" },
-  "shots": ["start"]
+    "version": 1,
+    "run_id": "1112-151815-p35-native-quick-refs2",
+    "pid": 12345,
+    "updated": "2026-11-12T15:18:58.335",
+    "phase": "world",
+    "frame": 412,
+    "fps": 58.2,
+    "milestones": {
+        "plugin": { "t": 0.0, "frame": 0 },
+        "data-loaded": { "t": 6.1, "frame": 0 },
+        "shaders-ready": { "t": 9.8, "frame": 31 },
+        "main-menu": { "t": 10.2, "frame": 40 },
+        "pipelines-ready": { "t": 10.9, "frame": 52 },
+        "load-start": { "t": 12.0, "frame": 95 },
+        "loading-screen": { "t": 12.1, "frame": 96 },
+        "world-ready": { "t": 31.5, "frame": 352 }
+    },
+    "config": { "applied": 14, "features_off": ["Upscaling"], "features_on": [], "unknown": [] },
+    "step": { "index": 1, "do": "exit", "state": "waiting" },
+    "compile": { "done": 1544, "total": 1560 },
+    "holds": ["dclf:load-hold"],
+    "last_error": "[E] Vulkan device fault: invalid read at 0x1f0380000",
+    "outcome": "",
+    "reason": "",
+    "fault": { "address": "0x1f0380000", "markers": "" },
+    "shots": ["start"]
 }
 ```
 
@@ -170,31 +170,31 @@ The game rewrites this file about once a second and at every milestone and outco
   `Testing::OnGameUpdate`) and every Present outside a game update (the main menu and loading screens publish no snapshot).
   **`render_frame`** counts every Present. Steps and milestones count `frame`, so with `snapshot.cadence` set a run takes its
   steps at the same game time as a normal run. Shots log the snapshot their frame rendered (`[TEST] shot <name> rendered
-  snapshot <id> (render frame <n>)`): a shot asked at game frame N is the first render of snapshot N or later.
+snapshot <id> (render frame <n>)`): a shot asked at game frame N is the first render of snapshot N or later.
   `expect.live_frames` and the graph-frames report count rendered frames.
 - **`phase`** is one of `boot`, `compiling`, `menu`, `loading`, `world` and `exiting`.
 - **Milestones** are recorded the first time each is reached. Every later load records `load-start` and `world-ready` again (and `loading-screen` and `held-frame` when it shows them), in a `loads` array of the same shape. A load is any ServingThread::SetLoadingScreenActive call, which the runner counts: a loading menu (a save loaded, a coc into another cell) or a coc nearby, which calls only the false half and shows no loading menu.
 - **`config.unchecked`** lists `CS_DCLF_*` names that may be DCLF feature switches but could not be checked, because DCLF did not install.
 - **held-frame** is recorded at the first world frame of a load drawn under the loading menu DCLF's load hold keeps up.
 - **world-ready** is recorded when all of these hold:
-  - the loading menu is closed and no hold is active;
-  - the player's parent cell is attached and their 3D is loaded;
-  - 30 game frames (`frame`, the step clock) in a row have passed in that state.
+    - the loading menu is closed and no hold is active;
+    - the player's parent cell is attached and their 3D is loaded;
+    - 30 game frames (`frame`, the step clock) in a row have passed in that state.
 
 ### Outcomes
 
-| Outcome | Set by | When |
-|---|---|---|
-| `passed` | game | the `exit` step ran and every expectation held |
-| `failed` | game | the `exit` step ran and an expectation failed, a step failed, a wait timed out, or a fatal error stopped the game (`reason` starts with `fatal:`; no message box in a test run) |
-| `config-error` | game or harness | an unknown key or switch, or a malformed configuration |
-| `never-loaded` | game or harness | a phase timeout ran out; `reason` names the last milestone reached |
-| `no-progress` | game | the `exit` step ran with no failure, but in a native run with a `mark` step the render thread never ran between world-ready and the exit (the world stayed on Main::DrawFrame, for example under a menu that stayed open), so the marked window's numbers are not valid |
-| `device-lost` | game | the GPU device was lost; `fault` holds the fault address and crash markers. The game exits two seconds later. |
-| `crashed` | game or harness | an unhandled exception, or the process ended without an outcome |
-| `hang` | game or harness | the hang watchdog fired, or the status file was not rewritten for `run.stall_s` (harness) |
-| `never-launched` | harness | no status file within `timeouts.launch` |
-| `timeout` | harness | `run.timeout_s` ran out with no other outcome |
+| Outcome          | Set by          | When                                                                                                                                                                                                                                                                    |
+| ---------------- | --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `passed`         | game            | the `exit` step ran and every expectation held                                                                                                                                                                                                                          |
+| `failed`         | game            | the `exit` step ran and an expectation failed, a step failed, a wait timed out, or a fatal error stopped the game (`reason` starts with `fatal:`; no message box in a test run)                                                                                         |
+| `config-error`   | game or harness | an unknown key or switch, or a malformed configuration                                                                                                                                                                                                                  |
+| `never-loaded`   | game or harness | a phase timeout ran out; `reason` names the last milestone reached                                                                                                                                                                                                      |
+| `no-progress`    | game            | the `exit` step ran with no failure, but in a native run with a `mark` step the render thread never ran between world-ready and the exit (the world stayed on Main::DrawFrame, for example under a menu that stayed open), so the marked window's numbers are not valid |
+| `device-lost`    | game            | the GPU device was lost; `fault` holds the fault address and crash markers. The game exits two seconds later.                                                                                                                                                           |
+| `crashed`        | game or harness | an unhandled exception, or the process ended without an outcome                                                                                                                                                                                                         |
+| `hang`           | game or harness | the hang watchdog fired, or the status file was not rewritten for `run.stall_s` (harness)                                                                                                                                                                               |
+| `never-launched` | harness         | no status file within `timeouts.launch`                                                                                                                                                                                                                                 |
+| `timeout`        | harness         | `run.timeout_s` ran out with no other outcome                                                                                                                                                                                                                           |
 
 The harness writes the final `result.json` in the run folder. It holds the outcome, the reason, the milestones, the stage manifest, the resolved configuration, the shots, the first error and the error counts by message kind. It also has the harness's own checks: `shot_refs` (reference shots), `flicker` (bursts), `live_image`, `graph_frames`, `detectors` (the snapshot detectors' summary) and `cpu_load` (seconds in the world when other processes saturated the CPUs). See `tools/cs-test/README.md`.
 
@@ -206,14 +206,22 @@ With `CS_TEST_LIST_SWITCHES=1` the game writes every switch it knows and exits; 
 
 ```json
 {
-  "version": 2,
-  "dclf_complete": true,
-  "prefixes": ["CS_GPU_COUNTERS_", "CS_NVPERF_", "DXVK_", "VK_"],
-  "features": ["CloudShadows", "..."],
-  "switches": [
-    { "name": "CS_DCLF_CULL", "key": "dclf.cull", "type": "enum", "default": "occlusion", "choices": ["off", "frustum", "occlusion"],
-      "kind": "feature", "family": "dclf", "description": "off|frustum|occlusion (default): GPU culling, the live toggle's seed" }
-  ]
+    "version": 2,
+    "dclf_complete": true,
+    "prefixes": ["CS_GPU_COUNTERS_", "CS_NVPERF_", "DXVK_", "VK_"],
+    "features": ["CloudShadows", "..."],
+    "switches": [
+        {
+            "name": "CS_DCLF_CULL",
+            "key": "dclf.cull",
+            "type": "enum",
+            "default": "occlusion",
+            "choices": ["off", "frustum", "occlusion"],
+            "kind": "feature",
+            "family": "dclf",
+            "description": "off|frustum|occlusion (default): GPU culling, the live toggle's seed"
+        }
+    ]
 }
 ```
 

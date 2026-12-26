@@ -5,9 +5,9 @@
 // GPU layout of the TreeInstances draw family: records, rows and the list header its draws read. TreeLodCullCS.hlsl and
 // DistantTree.hlsl mirror it, so it stays compile-time. Included by the feature's sources only.
 
+#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/Gpu/OwnedRows.h"
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 
 #include <array>
 #include <cstddef>
@@ -56,7 +56,7 @@ namespace DCLF::TreeInstances
 	struct DrawRow
 	{
 		RenderGraph::BufferRef instances, shapes, meshes, visible;  // visible: the list's indices (past the arguments)
-		DescriptorIndex textureIndex, samplerIndex;  // OwnedRow's (TreeLodTextureBinding)
+		DescriptorIndex textureIndex, samplerIndex;                 // OwnedRow's (TreeLodTextureBinding)
 		float alphaRef = 0.0f;
 		std::uint32_t shapeSlots = 0;
 		std::uint32_t maxIndices = 0;

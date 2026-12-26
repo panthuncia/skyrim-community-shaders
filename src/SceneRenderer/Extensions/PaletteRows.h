@@ -84,10 +84,10 @@ namespace SceneRenderer::Api
 	/** @brief An item's write in a chunk. Core's sample goes in, and the block's rows and placement come out. */
 	struct PaletteRowsWrite
 	{
-		void* state = nullptr;      // its PaletteRowsItem::state
-		bool firstPerson = false;   // the render thread owns a first-person item's row
+		void* state = nullptr;     // its PaletteRowsItem::state
+		bool firstPerson = false;  // the render thread owns a first-person item's row
 		std::uint32_t rows = 0;
-		float* palette = nullptr;   // rows float4s, all for the class to write
+		float* palette = nullptr;  // rows float4s, all for the class to write
 		// Out: the placement row's world as row-major 3x4, its previous world, and bound. placed false keeps Core's sample.
 		float world[12]{};
 		float bound[4]{};

@@ -23,19 +23,19 @@
 
 ## Requirements
 
--   Any terminal of your choice (e.g., PowerShell)
--   [Visual Studio Community 2026](https://visualstudio.microsoft.com/)
-    -   Desktop development with C++
-    -   C++ Clang tools for Windows (an individual component). The build needs LLVM 22: if yours is another version, install LLVM 22 from [its releases](https://github.com/llvm/llvm-project/releases) and set `CS_LLVM_DIR` to its folder
-    -   CMake Tools for Windows
-    -   HLSL Tools
--   [Git](https://git-scm.com/downloads)
-    -   Install [Git LFS](https://git-lfs.com/) and run `git lfs install`
-    -   Edit the `PATH` environment variable and add the Git.exe install path as a new value
--   [Vulkan SDK](https://vulkan.lunarg.com/sdk/home#windows) with `VULKAN_SDK` set by the installer
--   [Python 3](https://www.python.org/downloads/)
-    -   Install the DXVK build tools with `python -m pip install meson ninja`
--   [7-Zip](https://www.7-zip.org/) for the compressed AIO archive
+- Any terminal of your choice (e.g., PowerShell)
+- [Visual Studio Community 2026](https://visualstudio.microsoft.com/)
+    - Desktop development with C++
+    - C++ Clang tools for Windows (an individual component). The build needs LLVM 22: if yours is another version, install LLVM 22 from [its releases](https://github.com/llvm/llvm-project/releases) and set `CS_LLVM_DIR` to its folder
+    - CMake Tools for Windows
+    - HLSL Tools
+- [Git](https://git-scm.com/downloads)
+    - Install [Git LFS](https://git-lfs.com/) and run `git lfs install`
+    - Edit the `PATH` environment variable and add the Git.exe install path as a new value
+- [Vulkan SDK](https://vulkan.lunarg.com/sdk/home#windows) with `VULKAN_SDK` set by the installer
+- [Python 3](https://www.python.org/downloads/)
+    - Install the DXVK build tools with `python -m pip install meson ninja`
+- [7-Zip](https://www.7-zip.org/) for the compressed AIO archive
 
 ## Optional Requirements
 
@@ -56,10 +56,10 @@ Install them manually only if you want them in everywhere.
 
 ## User Requirements
 
--   [Address Library for SKSE](https://www.nexusmods.com/skyrimspecialedition/mods/32444)
-    -   Needed for SSE/AE
--   [SSE Engine Fixes](https://www.nexusmods.com/skyrimspecialedition/mods/17230)
--   A Vulkan-capable GPU with a current vendor graphics driver
+- [Address Library for SKSE](https://www.nexusmods.com/skyrimspecialedition/mods/32444)
+    - Needed for SSE/AE
+- [SSE Engine Fixes](https://www.nexusmods.com/skyrimspecialedition/mods/17230)
+- A Vulkan-capable GPU with a current vendor graphics driver
 
 ## Build Instructions
 
@@ -107,9 +107,9 @@ cmake --install ./build/ALL --config Release --prefix $MOD_FOLDER
 
 # Notes
 
--   If you prefer to run the VC environment manually, launch Developer PowerShell or the x64 Native Tools prompt instead of calling vcvarsall.bat directly from PowerShell.
--   `BuildRelease.bat` is the supported one-command release build and fails if the required DXVK or Streamline outputs cannot be produced.
--   Runtime DLLs and their notices are staged under `SKSE/Plugins/CommunityShaders/bin`; the old split `dxvk` and `Streamline` directories are not used.
+- If you prefer to run the VC environment manually, launch Developer PowerShell or the x64 Native Tools prompt instead of calling vcvarsall.bat directly from PowerShell.
+- `BuildRelease.bat` is the supported one-command release build and fails if the required DXVK or Streamline outputs cannot be produced.
+- Runtime DLLs and their notices are staged under `SKSE/Plugins/CommunityShaders/bin`; the old split `dxvk` and `Streamline` directories are not used.
 
 #### Build a package
 

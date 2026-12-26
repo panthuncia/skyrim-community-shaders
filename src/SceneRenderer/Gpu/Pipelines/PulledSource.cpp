@@ -85,7 +85,7 @@ namespace SceneRenderer::PulledSource
 				return true;
 			}
 			out << a_match[1].str() << "static " << a_match[2].str() << type << " " << name << (a_match[5].matched ? "[" + a_match[5].str() + "]" : std::string{}) << ";" << a_match[8].str()
-				<< "\n";
+			    << "\n";
 			if (a_match[5].matched) {
 				const auto count = static_cast<std::uint32_t>(std::stoul(a_match[5].str()));
 				for (std::uint32_t e = 0; e < count; ++e)
@@ -112,7 +112,8 @@ namespace SceneRenderer::PulledSource
 			} else if (trimmed.rfind("};", 0) == 0 || trimmed == "}") {  // Effect.hlsl closes a block without the semicolon
 				// Members become statics, not macros, because other code reuses their names as struct fields.
 				a_rewrite.inBlock = false;
-				out << "void DCLF" << a_rewrite.blockName << "Statics()\n{\n" << a_rewrite.assignments.str() << "}\n";
+				out << "void DCLF" << a_rewrite.blockName << "Statics()\n{\n"
+				    << a_rewrite.assignments.str() << "}\n";
 			} else if (trimmed.empty() || trimmed[0] == '#' || trimmed.rfind("//", 0) == 0) {
 				out << a_line << "\n";
 				if (!trimmed.empty() && trimmed[0] == '#')
@@ -146,7 +147,7 @@ namespace SceneRenderer::PulledSource
 			// The foliage's lighting samples some textures with the mip bias in the sampler (Lighting.hlsl, LIGHTING_SAMPLE_MIP).
 			if (type == "SamplerState")
 				a_rewrite.out << "#if defined(DCLF_FOLIAGE_LIGHT)\nSamplerState DCLFBiased_DCLFRow_" << name << "() { SamplerState r = SamplerDescriptorHeap[DCLF_ROW_INDEX(FoliageBiasedSampler("
-							  << index << "))]; return r; }\n#endif\n";
+				              << index << "))]; return r; }\n#endif\n";
 			++a_rewrite.samplers;
 		}
 
@@ -249,4 +250,5 @@ namespace SceneRenderer::PulledSource
 		result.members = rewrite.members;
 		result.lazy = rewrite.lazy;
 		return result;
-	}}
+	}
+}

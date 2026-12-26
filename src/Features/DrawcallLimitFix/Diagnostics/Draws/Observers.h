@@ -2,8 +2,8 @@
 
 // The draws area's observers, subscribed by InstallDraws to the hook points of Events.h.
 
-#include "SceneRenderer/Scene/Coordinator/Coordinator.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include "SceneRenderer/Scene/Coordinator/Coordinator.h"
 
 namespace SceneRenderer::Draws
 {

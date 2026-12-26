@@ -1,41 +1,41 @@
 // The main epochs' commit on the render thread. It writes the frame's values into the selected revision's shape
 // and uploads the depth commit's scene streams.
-#include "SceneRenderer/Render/Internal.h"
-#include "Utils/Zones.h"
-#include "SceneRenderer/Render/Direct/Cull.h"
-#include "SceneRenderer/Render/Direct/Direct.h"
-#include "SceneRenderer/Render/Direct/Sites.h"
-#include "SceneRenderer/Render/Epochs/GraphConditions.h"
-#include "SceneRenderer/Render/Epochs/ScheduleExecutor.h"
-#include "SceneRenderer/Render/Resources/DepthPyramids.h"
-#include "SceneRenderer/Render/Resources/FrameRecords.h"
+#include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/Extensions/Commits.h"
 #include "SceneRenderer/Extensions/LightVolumes.h"
-#include "SceneRenderer/EngineAccess/EngineAccess.h"
-#include "Snapshot/FrameCamera.h"
-#include "SceneRenderer/Handoff/ShadowViews.h"
 #include "SceneRenderer/Extensions/MainRanges.h"
 #include "SceneRenderer/Extensions/ObjectContributors.h"
 #include "SceneRenderer/Extensions/Registry.h"
 #include "SceneRenderer/Extensions/RootStates.h"
 #include "SceneRenderer/Extensions/SunVolume.h"
 #include "SceneRenderer/Extensions/VertexStreams.h"
-#include "SceneRenderer/Scene/Coordinator/Coordinator.h"
+#include "SceneRenderer/Handoff/ShadowViews.h"
 #include "SceneRenderer/Observe/DrawEvents.h"
 #include "SceneRenderer/Observe/ReportEvents.h"
+#include "SceneRenderer/Render/Direct/Cull.h"
+#include "SceneRenderer/Render/Direct/Direct.h"
+#include "SceneRenderer/Render/Direct/Sites.h"
+#include "SceneRenderer/Render/Epochs/GraphConditions.h"
+#include "SceneRenderer/Render/Epochs/ScheduleExecutor.h"
+#include "SceneRenderer/Render/Internal.h"
+#include "SceneRenderer/Render/Resources/DepthPyramids.h"
+#include "SceneRenderer/Render/Resources/FrameRecords.h"
+#include "SceneRenderer/Scene/Coordinator/Coordinator.h"
+#include "Snapshot/FrameCamera.h"
 #include "Snapshot/Publication.h"
+#include "Utils/Zones.h"
 
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/Frame/FrameDriver.h"
 #include "RenderGraph/PublishedResources.h"
 #include "RenderGraph/UndeclaredAccess.h"
 
+#include <OpenRenderGraph/Host/HostAccess.h>
+#include <OpenRenderGraph/Host/HostOptions.h>
 #include <array>
 #include <optional>
 #include <string>
 #include <string_view>
-#include <OpenRenderGraph/Host/HostAccess.h>
-#include <OpenRenderGraph/Host/HostOptions.h>
 
 namespace SceneRenderer
 {
@@ -99,35 +99,35 @@ namespace SceneRenderer
 	}
 
 	std::shared_ptr<const StreamViews> Draws::MakeStreamViews(ObjectRecordStore& a_objects, ExtrasStore& a_extras, GeometryStore& a_geometries, const TablesContentEpochs& a_oldest,
-			std::shared_ptr<const SceneTables> a_hold, const SceneTables& a_tables, std::uint32_t a_generation, std::uint32_t a_frame)
-		{
-			DCLF_ZONE("CS.DCLF.MakeStreamViews");
-			auto views = std::make_shared<StreamViews>();
-			views->tables = std::move(a_hold);
-			views->generation = a_generation;
-			// The three stores are independent, so they run as pool tasks.
-			GeometryDrawsOut geometries;
-			const auto store = [&](std::size_t a_store) {
-				switch (a_store) {
-				case 0:
-					UpdateObjectRecords(&a_objects, a_oldest.objects, a_tables, a_generation, a_frame, views->objects);
-					break;
-				case 1:
-					UpdateExtras(&a_extras, a_oldest.extras, a_tables, a_generation, views->extras);
-					break;
-				default:
-					UpdateGeometryDraws(&a_geometries, a_oldest.geometries, a_tables, a_generation, a_frame, geometries);
-					break;
-				}
-			};
-			::RenderGraph::Frame::SharedExecutor().ParallelFor("CS.DCLF.MakeStreamViews.Stores", 3, 1, [&](std::size_t a_begin, std::size_t a_end) {
-				DCLF_ZONE("CS.DCLF.MakeStreamViews.StoresShards");
-				for (std::size_t s = a_begin; s < a_end; ++s)
-					store(s);
-			});
-			views->geometries = std::move(geometries.slots);
-			return views;
-		}
+		std::shared_ptr<const SceneTables> a_hold, const SceneTables& a_tables, std::uint32_t a_generation, std::uint32_t a_frame)
+	{
+		DCLF_ZONE("CS.DCLF.MakeStreamViews");
+		auto views = std::make_shared<StreamViews>();
+		views->tables = std::move(a_hold);
+		views->generation = a_generation;
+		// The three stores are independent, so they run as pool tasks.
+		GeometryDrawsOut geometries;
+		const auto store = [&](std::size_t a_store) {
+			switch (a_store) {
+			case 0:
+				UpdateObjectRecords(&a_objects, a_oldest.objects, a_tables, a_generation, a_frame, views->objects);
+				break;
+			case 1:
+				UpdateExtras(&a_extras, a_oldest.extras, a_tables, a_generation, views->extras);
+				break;
+			default:
+				UpdateGeometryDraws(&a_geometries, a_oldest.geometries, a_tables, a_generation, a_frame, geometries);
+				break;
+			}
+		};
+		::RenderGraph::Frame::SharedExecutor().ParallelFor("CS.DCLF.MakeStreamViews.Stores", 3, 1, [&](std::size_t a_begin, std::size_t a_end) {
+			DCLF_ZONE("CS.DCLF.MakeStreamViews.StoresShards");
+			for (std::size_t s = a_begin; s < a_end; ++s)
+				store(s);
+		});
+		views->geometries = std::move(geometries.slots);
+		return views;
+	}
 
 	namespace
 	{
@@ -205,7 +205,7 @@ namespace SceneRenderer
 				// Described once per register. Later ones only count.
 				static std::array<bool, kTextureRegisters> s_described{};
 				NoteDrawInputs(std::exchange(s_described[t], true) ? fmt::format("frame texture t{} is read but not resolved", t) :
-				                                                        fmt::format("frame texture t{} is read but not resolved: {}", t, Extensions::DescribeView(a_held[t].view)));
+																	 fmt::format("frame texture t{} is read but not resolved: {}", t, Extensions::DescribeView(a_held[t].view)));
 			}
 			a_commit.stats.frameTexturesMissing = frameTexturesMissing;
 			a_commit.stats.frameTexturesMissingRegisters = missingRegisters;
@@ -290,7 +290,7 @@ namespace SceneRenderer
 			}
 			// The snapshot builder's payload uploads are counted separately in PayloadVersions.
 			stats.uploadBytes = (payload.materialRowsWritten * sizeof(MaterialRow)) + (payload.pipelineRowsWritten * sizeof(PipelineRow)) +
-			                      payload.body->inputList.size() * sizeof(DrawInput);
+			                    payload.body->inputList.size() * sizeof(DrawInput);
 			stats.records = static_cast<std::uint32_t>(payload.body->materialRows.Count());
 		}
 
@@ -788,4 +788,3 @@ namespace SceneRenderer
 	}
 
 }
-

@@ -47,7 +47,7 @@ namespace RenderGraph::Frame::Recipes
 	/** @brief Who owns a stage's work. */
 	enum class Owner : std::uint8_t
 	{
-		Cs,    // a CS stage: one revision-driven epoch, recorded per description and frame slot, one ticket
+		Cs,        // a CS stage: one revision-driven epoch, recorded per description and frame slot, one ticket
 		Fragment,  // a fragment source's own graphs (Drawcall Limit Fix's), recorded off the frame and adopted as its fragment
 	};
 

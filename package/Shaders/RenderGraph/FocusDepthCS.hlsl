@@ -14,7 +14,7 @@ FOCUSDEPTHCS_ORG_RESOURCES(ORG_RESOURCE)
 
 #include "Common/FrameBuffer.hlsli"
 
-static const float4 ClipInfos = OrgEngineRow(PerGeometryAt, 0);      // as ISSAOCameraZ's
+static const float4 ClipInfos = OrgEngineRow(PerGeometryAt, 0);          // as ISSAOCameraZ's
 static const uint4 LevelInfos = asuint(OrgEngineRow(PerGeometryAt, 1));  // xy: the size of mip 0, z: the level drawn with the contrast weights, 0 for none
 static const float ContrastScale = OrgEngineRow(PerGeometryAt, 2).x;
 

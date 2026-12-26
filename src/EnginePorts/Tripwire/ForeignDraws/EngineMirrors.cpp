@@ -1,6 +1,6 @@
 // volk must precede every Vulkan header in this translation unit (ExternalWork.h).
-#include <rhi_interop_vulkan.h>
 #include "Snapshot/Holders.h"
+#include <rhi_interop_vulkan.h>
 
 #include "EnginePorts/Tripwire/ForeignDraws/EngineMirrors.h"
 
@@ -92,19 +92,18 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws::EngineMirrors
 
 		[[maybe_unused]] const bool g_engineMirrorHolders = [] {
 			namespace H = ::Snapshot::Holders;
-			H::Register({ .name = "ForeignDraws.EngineMirrors", .bound = H::Bound::World, .side = H::Side::Any,
-				.count = [] {
-					auto& cache = GetCache();
-					std::scoped_lock lock(cache.lock);
-					return H::Count{ .items = cache.byTexture.size() + cache.byHandle.size() + cache.refused.size() };
-				},
-				.holds = "an engine texture or view reference and its side-device mirror, or a refused texture's reference", .end = &EndWorld });
-			H::Register({ .name = "ForeignDraws.PluginViews", .bound = H::Bound::Process, .side = H::Side::Any,
-				.count = [] {
-					auto& cache = GetCache();
-					std::scoped_lock lock(cache.lock);
-					return H::Count{ .items = cache.made.size() };
-				},
+			H::Register({ .name = "ForeignDraws.EngineMirrors", .bound = H::Bound::World, .side = H::Side::Any, .count = [] {
+							 auto& cache = GetCache();
+							 std::scoped_lock lock(cache.lock);
+							 return H::Count{ .items = cache.byTexture.size() + cache.byHandle.size() + cache.refused.size() };
+						 },
+				.holds = "an engine texture or view reference and its side-device mirror, or a refused texture's reference",
+				.end = &EndWorld });
+			H::Register({ .name = "ForeignDraws.PluginViews", .bound = H::Bound::Process, .side = H::Side::Any, .count = [] {
+							 auto& cache = GetCache();
+							 std::scoped_lock lock(cache.lock);
+							 return H::Count{ .items = cache.made.size() };
+						 },
 				.limit = "the views plugins still hold: one only the cache holds goes at the world's end",
 				.holds = "a view a plugin made on an engine texture's mirror, and the mirror" });
 			return true;

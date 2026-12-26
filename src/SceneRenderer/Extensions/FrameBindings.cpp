@@ -1,21 +1,21 @@
 // The registered frame bindings' values and registers.
 
 // Internal.h first, because volk must precede every Vulkan header in the translation unit.
-#include "SceneRenderer/Render/Internal.h"
 #include "SceneRenderer/Extensions/FrameBindings.h"
-#include "SceneRenderer/Extensions/Registry.h"
-#include "RenderGraph/ImageImport.h"
-#include "RenderGraph/ImageRegistry.h"
 #include "EnginePorts/ImageSpace/ImageSpace.h"
 #include "EnginePorts/Targets/EngineTargetSet.h"
 #include "EnginePorts/Tripwire/Tripwire.h"
 #include "RenderGraph/Fatal.h"
-#include "RenderGraph/FrameAnchors.h"
 #include "RenderGraph/Frame/FrameDriver.h"
+#include "RenderGraph/FrameAnchors.h"
+#include "RenderGraph/ImageImport.h"
+#include "RenderGraph/ImageRegistry.h"
 #include "RenderGraph/PublishedResources.h"
 #include "RenderGraph/Relocation/Holders.h"
 #include "RenderGraph/RenderGraphRuntime.h"
 #include "RenderGraph/UndeclaredAccess.h"
+#include "SceneRenderer/Extensions/Registry.h"
+#include "SceneRenderer/Render/Internal.h"
 #include "Snapshot/EngineReads.h"
 
 #include <Render/PassBuilders.h>
@@ -41,7 +41,7 @@ namespace SceneRenderer::Extensions
 			Api::FrameBindingSelect select{ a_scene, a_frame, a_renderThread };
 			select.adopted = &a_sealed;
 			bindings[i].select(select);
-			a_out[i] = select.buffer && *select.buffer ? a_sealed.Of(**select.buffer).srvIndex :
+			a_out[i] = select.buffer && *select.buffer     ? a_sealed.Of(**select.buffer).srvIndex :
 			           a_renderThread && select.index != 0 ? select.index :
 			                                                 kNoFrameBinding;
 		}
@@ -560,7 +560,6 @@ namespace SceneRenderer::Extensions
 		return NoteGraphTextureRead(a_reader, a_register, a_texture.name, read, a_index);
 	}
 
-
 	namespace
 	{
 		/** @brief Static "Engine::<target>" ids for a_targets. */
@@ -676,6 +675,6 @@ namespace SceneRenderer::Extensions
 		winrt::com_ptr<ID3D11ShaderResourceView> view;
 		globals::d3d::context->PSGetShaderResources(a_register, 1, view.put());
 		::RenderGraph::Fatal("DCLF frame textures", fmt::format("{} reads t{}, which no feature registers (Api/FrameBindings.h). The context holds {} there", a_reader,
-			a_register, DescribeView(view.get())));
+														a_register, DescribeView(view.get())));
 	}
 }

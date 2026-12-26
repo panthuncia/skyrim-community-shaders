@@ -1,14 +1,14 @@
 // GeometryPort.h's SetupGeometry port: the render thread's PipelineFrame sample and the pure block writers.
 
 #include "SceneRenderer/Shading/GeometryPort.h"
-#include "Snapshot/EngineReads.h"
 #include "RenderGraph/Native/WorldPass.h"
+#include "Snapshot/EngineReads.h"
 
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
-#include "Snapshot/CopyGroup.h"
 #include "SceneRenderer/Extensions/ObjectContributors.h"
-#include "SceneRenderer/Shading/LightingDescriptors.h"
 #include "SceneRenderer/Shading/LightingConstants.h"
+#include "SceneRenderer/Shading/LightingDescriptors.h"
+#include "Snapshot/CopyGroup.h"
 
 #include <algorithm>
 #include <bit>
@@ -30,9 +30,9 @@ namespace SceneRenderer::GeometryPort
 		// Address Library ids SetupGeometry (AE 0x1414dd040) reads.
 		constexpr Engine::Offset kVec3NormalizeImport{ { 417053 }, { 228300 } };  // D3DXVec3Normalize's IAT slot (the thunk at 0x14153d3da)
 		constexpr std::size_t kImageSpaceHdr = 0xe0;
-		constexpr std::size_t kBSLightNiLight = 0x48;     // BSLight -> NiLight*
+		constexpr std::size_t kBSLightNiLight = 0x48;  // BSLight -> NiLight*
 		constexpr std::size_t kNiLightFade = 0x134;
-		constexpr std::size_t kNiLightDirection = 0x140;  // NiDirectionalLight's world direction
+		constexpr std::size_t kNiLightDirection = 0x140;                         // NiDirectionalLight's world direction
 		constexpr Engine::Offset kDirectionalAmbient{ { 390984 }, { 513243 } };  // BSShaderManager::State+0xc8
 		constexpr Engine::Offset kCurrentAccumulator{ { 414600 }, { 527650 } };  // FUN_141480b20's
 		constexpr std::size_t kAccumulatorEye = 0x16c;

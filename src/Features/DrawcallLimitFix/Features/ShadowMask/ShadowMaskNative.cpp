@@ -7,28 +7,28 @@
 // volk must precede every Vulkan header in this translation unit.
 #include <rhi_interop_vulkan.h>
 
-#include "Features/DrawcallLimitFix/Integrations/InteriorSun/WindowEntries.h"
-#include "Features/DrawcallLimitFix/Integrations/LightLimitFix/LocalShadowViews.h"
-#include "Utils/Zones.h"
 #include "Features/DrawcallLimitFix/Features/ShadowMask/ShadowMask.h"
 #include "Features/DrawcallLimitFix/Features/Shadows/Native/NativeCasters.h"
+#include "Features/DrawcallLimitFix/Integrations/InteriorSun/WindowEntries.h"
+#include "Features/DrawcallLimitFix/Integrations/LightLimitFix/LocalShadowViews.h"
 #include "Snapshot/EngineReads.h"
+#include "Utils/Zones.h"
 
-#include "Globals.h"
-#include "Utils/Runtime.h"
-#include "Utils/Switches.h"
 #include "EnginePorts/Pipeline/Descriptions.h"
 #include "EnginePorts/Tripwire/Tripwire.h"
+#include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include "Globals.h"
 #include "RenderGraph/Frame/Variables.h"
 #include "RenderGraph/PublishedResources.h"
 #include "SceneRenderer/Shading/FrameGlobals.h"
-#include "Snapshot/FrameCamera.h"
-#include "Snapshot/Publication.h"
 #include "ShaderCache.h"
 #include "ShaderTools/LegacyGraphicsCompatibility.h"
+#include "Snapshot/FrameCamera.h"
+#include "Snapshot/Publication.h"
 #include "State.h"
 #include "Utils/Logging.h"
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include "Utils/Runtime.h"
+#include "Utils/Switches.h"
 
 #include <rhi_helpers.h>
 
@@ -47,9 +47,9 @@ namespace DCLF::Features::ShadowMask::Native
 		namespace Address
 		{
 			// The engine globals the masks' setup reads (AE, SE).
-			inline constexpr Engine::Offset kWorldBlend{ { 254901 }, { 304858 } };       // std::uint32_t[4]: the world's write mode by mask channel
-			inline constexpr Engine::Offset kMenuBlend{ { 216241 }, { 270481 } };        // std::uint32_t[4]: a menu scene's
-			inline constexpr Engine::Offset kSceneShadows{ { 390933 }, { 513204 } };     // bool: the scene's shadows are on
+			inline constexpr Engine::Offset kWorldBlend{ { 254901 }, { 304858 } };    // std::uint32_t[4]: the world's write mode by mask channel
+			inline constexpr Engine::Offset kMenuBlend{ { 216241 }, { 270481 } };     // std::uint32_t[4]: a menu scene's
+			inline constexpr Engine::Offset kSceneShadows{ { 390933 }, { 513204 } };  // bool: the scene's shadows are on
 		}
 
 		// Read-only constants of the setup (the same values on both runtimes).
@@ -207,7 +207,7 @@ namespace DCLF::Features::ShadowMask::Native
 		};
 
 		std::vector<CachedProgram> s_programs;  // render thread
-		std::uint64_t s_programsEpoch = 0;  // ShadowMaskDraws::ProgramEpoch when s_programs was filled
+		std::uint64_t s_programsEpoch = 0;      // ShadowMaskDraws::ProgramEpoch when s_programs was filled
 
 		/** @brief kSHADOW_MASK's format by its view, read once a view. */
 		std::uint32_t FormatOf(ID3D11RenderTargetView* a_rtv)

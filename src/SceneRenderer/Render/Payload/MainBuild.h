@@ -161,21 +161,21 @@ namespace SceneRenderer::Draws
 	 */
 	struct ResidentRegion : KeptRegion
 	{
-		LogCursor cursor;               // the change log, and the tables generation it was read from
-		std::uint8_t segments = 0;      // the segments its pairs' verdicts are of (MainBuild::Segments)
-		std::vector<std::uint64_t> pairOf;   // per entry: its (material, pipeline)
+		LogCursor cursor;                   // the change log, and the tables generation it was read from
+		std::uint8_t segments = 0;          // the segments its pairs' verdicts are of (MainBuild::Segments)
+		std::vector<std::uint64_t> pairOf;  // per entry: its (material, pipeline)
 		// Per entry, its sequences, or 0 when it cannot draw this frame. A drawable decal is kRegionDecal.
 		std::vector<std::uint8_t> drawsOf;
 		struct Pair
 		{
-			std::uint32_t slot = 0;   // its rows (RowsOf), once it can draw
+			std::uint32_t slot = 0;  // its rows (RowsOf), once it can draw
 			// The objects using this pair, and its place in its material's and pipeline's lists so removal needs no search.
 			std::vector<std::uint32_t> objects;
 			std::uint32_t materialAt = 0, pipelineAt = 0;
-			bool ok = true;           // this build found its rows can draw it
+			bool ok = true;  // this build found its rows can draw it
 			// What the last resolution read. It is resolved again only when this changes. 0 means never resolved.
 			std::uint64_t witness = 0;
-			std::uint32_t skip = 0;  // its skip reason when it cannot draw (the report counts it every build)
+			std::uint32_t skip = 0;                         // its skip reason when it cannot draw (the report counts it every build)
 			std::array<std::uint64_t, 2> frameRegisters{};  // the frame textures its resolution asked for
 			// The owners the region's bundle holds for this pair, refcounted in ownerCounts.
 			const void* bindingSeen = nullptr;
@@ -196,22 +196,22 @@ namespace SceneRenderer::Draws
 		LogCursor materialCursor, lookupCursor;
 		ankerl::unordered_dense::map<std::uint32_t, std::vector<std::uint64_t>> materialPairs;  // material -> its pairs
 		ankerl::unordered_dense::map<std::uint32_t, std::vector<std::uint64_t>> pipelinePairs;  // pipeline -> its pairs
-		std::vector<std::uint32_t> pairObjectAt;  // per object slot: its place in its pair's objects
+		std::vector<std::uint32_t> pairObjectAt;                                                // per object slot: its place in its pair's objects
 		std::vector<std::uint64_t> freshPairs;
 		ankerl::unordered_dense::map<std::uint32_t, std::uint64_t> pipelineWitness;  // the last build's, per pipeline
-		std::vector<std::uint64_t> pipelineWitnessNow;  // this build's, per pipeline slot (kept for its storage)
+		std::vector<std::uint64_t> pipelineWitnessNow;                               // this build's, per pipeline slot (kept for its storage)
 		// Pairs that cannot draw, by skip reason, so the report need not visit them.
 		std::array<std::uint32_t, static_cast<std::size_t>(IndirectDraws::Skip::Count)> skipCounts{};
 		ankerl::unordered_dense::map<std::uint32_t, std::pair<std::uint32_t, std::uint32_t>> pipelines;  // pipeline -> (set index, entries)
 		std::size_t draws = 0;
-		std::size_t decals = 0;               // drawable decal entries
-		std::size_t undrawable = 0;           // entries with no draw this frame
+		std::size_t decals = 0;      // drawable decal entries
+		std::size_t undrawable = 0;  // entries with no draw this frame
 		// Stream indices are relative to the geometry slot count. When it or the stream buffer changes, every stream object is redone.
 		// ~0 means not yet read.
 		std::size_t streamBase = ~std::size_t(0);
-		SceneFit fit;  // what the scene's buffers held at its last build: their growth reads every slot again
+		SceneFit fit;                                          // what the scene's buffers held at its last build: their growth reads every slot again
 		std::array<std::uint32_t, kDecalGroups> decalCount{};  // the decal ranges it was built for (MainBuild::decalCount)
-		std::vector<std::uint32_t> touched;  // this build: the slots whose entry it wrote or removed, or whose log entry it read
+		std::vector<std::uint32_t> touched;                    // this build: the slots whose entry it wrote or removed, or whose log entry it read
 		// Whole-scene mode puts every drawable object, cull-only candidate, decal and face shape in the list, not only residents.
 		// The few that cannot be listed go to the per-frame loop.
 		bool wholeScene = false;

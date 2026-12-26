@@ -3,7 +3,6 @@
 
 #include "Coverage.h"
 #include "Features/DrawcallLimitFix.h"
-#include "Utils/Zones.h"
 #include "Globals.h"
 #include "ShaderCache.h"
 #include "Snapshot/EngineReads.h"
@@ -11,6 +10,7 @@
 #include "State.h"
 #include "Utils/Game.h"
 #include "Utils/GameThread.h"
+#include "Utils/Zones.h"
 
 #include <DirectXPackedVector.h>
 #include <chrono>

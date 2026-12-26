@@ -2,11 +2,11 @@
 // copy, then stores this frame's TexcoordOffset and frame variables into that copy. The installed rows are only read.
 
 // Main/Resources.h first, because volk must precede every Vulkan header.
-#include "SceneRenderer/Render/Main/Resources.h"
 #include "Features/DrawcallLimitFix/Features/TextureTransforms/TextureTransforms.h"
 #include "SceneRenderer/Extensions/PassContext.h"
 #include "SceneRenderer/Gpu/FrameValues.h"
 #include "SceneRenderer/Render/Epochs/GraphConditions.h"
+#include "SceneRenderer/Render/Main/Resources.h"
 #include "SceneRenderer/Render/Passes/DrawHelpers.h"
 #include "SceneRenderer/Render/Revision/Shapes.h"
 
@@ -18,9 +18,9 @@
 #include <RenderPasses/Base/TypedRenderGraphPass.h>
 #include <rhi.h>
 
-#include <cstdint>
-#include "SceneRenderer/Gpu/SetupPrograms.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include "SceneRenderer/Gpu/SetupPrograms.h"
+#include <cstdint>
 
 #include <memory>
 #include <span>
@@ -139,8 +139,8 @@ namespace DCLF::Features::TextureTransforms
 	namespace
 	{
 		const SetupPrograms::Compute kProgram{ "DCLF texture transforms", [] {
-			return ComputeProgram::Desc{ .source = Draws::kShader, .constantWords = Draws::kConstantWords };
-		} };
+												  return ComputeProgram::Desc{ .source = Draws::kShader, .constantWords = Draws::kConstantWords };
+											  } };
 
 		std::shared_ptr<const void> Setup(const Api::PassSetup&)
 		{
@@ -158,7 +158,6 @@ namespace DCLF::Features::TextureTransforms
 	void RegisterPass(Api::InstallContext& a_context)
 	{
 		// The depth latch's stage word names the row set's rows. 0 means no producer this frame, and the shader writes nothing.
-		a_context.RegisterPass({ .key = "texture-transforms.apply", .passName = "cs.dclf.z.texture-transforms", .make = &MakePass, .setup = &Setup,
-			.latchWord = &RowsIndex, .animatedRows = &AnimatedRowsAddress, .cpuPipeline = true });
+		a_context.RegisterPass({ .key = "texture-transforms.apply", .passName = "cs.dclf.z.texture-transforms", .make = &MakePass, .setup = &Setup, .latchWord = &RowsIndex, .animatedRows = &AnimatedRowsAddress, .cpuPipeline = true });
 	}
 }

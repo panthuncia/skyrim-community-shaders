@@ -1,5 +1,5 @@
-#include "InteriorSun.h"
 #include "InteriorSunWindows.h"
+#include "InteriorSun.h"
 
 #include "Features/InteriorSunWindowEntries.h"
 
@@ -38,7 +38,7 @@ namespace
 		// view stays the one materials bind), the views a pane draws by, and the listed rules by mesh group.
 		std::vector<RE::NiSourceTexturePtr> diffuses;
 		std::unordered_map<const ID3D11ShaderResourceView*, InteriorSunWindows::PaneTexture> paneTextures;
-		std::unordered_map<std::string, std::uint8_t> meshClasses;  // by mesh path; a mesh no list names is class 0
+		std::unordered_map<std::string, std::uint8_t> meshClasses;                                         // by mesh path; a mesh no list names is class 0
 		std::array<std::bitset<InteriorSunWindows::kMeshClasses>, InteriorSunWindows::kRuleCodes> passes;  // by rule code, then mesh class
 		std::bitset<InteriorSunWindows::kRuleCodes> transmitCodes;
 		std::vector<std::string> inexactRules;
@@ -324,9 +324,7 @@ namespace
 {
 	namespace H = ::Snapshot::Holders;
 	// The rules' masks and source diffuses, loaded at DataLoaded so a material's diffuse view finds its pane mask.
-	[[maybe_unused]] const bool g_windowRuleHolders = H::Register({ .name = "InteriorSun.WindowRules", .bound = H::Bound::Process, .side = H::Side::Any,
-		.count = [] { return H::Count{ .items = static_cast<std::uint32_t>(windows.masks.size() + windows.diffuses.size()) }; },
-		.limit = "fixed: a mask and up to two diffuses per rule, loaded once", .holds = "the window rules' mask and diffuse textures" });
+	[[maybe_unused]] const bool g_windowRuleHolders = H::Register({ .name = "InteriorSun.WindowRules", .bound = H::Bound::Process, .side = H::Side::Any, .count = [] { return H::Count{ .items = static_cast<std::uint32_t>(windows.masks.size() + windows.diffuses.size()) }; }, .limit = "fixed: a mask and up to two diffuses per rule, loaded once", .holds = "the window rules' mask and diffuse textures" });
 }
 
 void InteriorSun::DrawDebugSection()
@@ -336,8 +334,7 @@ void InteriorSun::DrawDebugSection()
 		return;
 	if (const auto& inexact = InteriorSunWindows::InexactRules(); !inexact.empty()) {
 		const auto& theme = Menu::GetSingleton()->GetTheme();
-		ImGui::TextColored(theme.StatusPalette.Warning, T(TKEY("inexact_mesh_lists"),
-			"Drawcall Limit Fix applies the mesh lists of %u window rules inexactly: their panes pass when the mesh passes any rule sharing their code or class."),
+		ImGui::TextColored(theme.StatusPalette.Warning, T(TKEY("inexact_mesh_lists"), "Drawcall Limit Fix applies the mesh lists of %u window rules inexactly: their panes pass when the mesh passes any rule sharing their code or class."),
 			unsigned(inexact.size()));
 		for (const auto& rule : inexact)
 			ImGui::BulletText("%s", rule.c_str());

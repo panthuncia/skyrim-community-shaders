@@ -2,18 +2,18 @@
 
 #if !defined(CS_NO_DCLF_DIAGNOSTICS)
 
-#include "Snapshot/MotionTrace.h"
+#	include "Snapshot/MotionTrace.h"
 
-#include "Snapshot/GameCamera.h"
-#include "Snapshot/PresentationClock.h"
+#	include "Snapshot/GameCamera.h"
+#	include "Snapshot/PresentationClock.h"
 
-#include "Simulation/Publication.h"
+#	include "Simulation/Publication.h"
 
-#include <algorithm>
-#include <array>
-#include <atomic>
-#include <mutex>
-#include <vector>
+#	include <algorithm>
+#	include <array>
+#	include <atomic>
+#	include <mutex>
+#	include <vector>
 
 namespace Snapshot::MotionTrace
 {

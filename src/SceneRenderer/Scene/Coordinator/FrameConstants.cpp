@@ -2,10 +2,10 @@
 // object extras, technique rows, and the pipeline constants the render thread posts back.
 
 #include "Internal.h"
-#include "Utils/Zones.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/Extensions/MaterialPorts.h"
 #include "SceneRenderer/Extensions/Materials.h"
+#include "Utils/Zones.h"
 
 #include "SceneRenderer/Gpu/FrameValues.h"
 #include "SceneRenderer/Gpu/WriterPublish.h"
@@ -88,14 +88,16 @@ namespace SceneRenderer::Scene
 		const std::uint32_t window = sceneFrame / DCLF::Reports::Interval();
 		if (window != materialReportWindow && DCLF::Diagnostics::Observe().stats) {
 			materialReportWindow = window;
-			logger::info("[DCLF] material captures: {} deduplicated ({} transforms only), {} relisted; evaluations pooled {} in {} rounds, joins' {} prepared "
-						 "{} inline; transform captures left to the frame values {}; applications pooled {}",
+			logger::info(
+				"[DCLF] material captures: {} deduplicated ({} transforms only), {} relisted; evaluations pooled {} in {} rounds, joins' {} prepared "
+				"{} inline; transform captures left to the frame values {}; applications pooled {}",
 				s.deduped, s.transformsOnly, s.relisted, r.evaluationsPooled, r.poolRounds, r.joinPrepared, r.joinInline, r.transformsWatched, r.appliedPooled);
 			auto& mw = materialBindings.work;
 			auto& sw = sharedBindings.work;
 			auto& lr = lookupsResolve;
-			logger::info("[DCLF] material bindings: owner blocks sealed {} shared {}, waiters deduplicated {}; masks resolved {} of {} checked, {} sweeps; "
-						 "pipeline lookups resolved {} of {} witnessed, {} sweeps; shadow lookups resolved {} skipped {}",
+			logger::info(
+				"[DCLF] material bindings: owner blocks sealed {} shared {}, waiters deduplicated {}; masks resolved {} of {} checked, {} sweeps; "
+				"pipeline lookups resolved {} of {} witnessed, {} sweeps; shadow lookups resolved {} skipped {}",
 				mw.sealed, mw.sealShared, mw.waitersDeduped, sw.masksResolved, sw.masksChecked, sw.maskSweeps, lr.pipelinesResolved, lr.pipelinesChecked,
 				lr.pipelineSweeps, lr.shadowResolved, lr.shadowSkipped);
 			s.deduped = s.transformsOnly = s.relisted = 0;

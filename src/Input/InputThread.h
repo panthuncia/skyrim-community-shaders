@@ -35,13 +35,13 @@ namespace Input::Thread
 	/** @brief The published state. Totals only grow; readers take differences. */
 	struct Sample
 	{
-		std::int64_t x = 0, y = 0;  // mouse counts, x right and y down
-		std::int64_t wheel = 0;     // wheel, in DirectInput's units (120 a notch), up positive
-		double stickX = 0.0, stickY = 0.0;                    // the right stick now, -1 to 1, y up
+		std::int64_t x = 0, y = 0;                          // mouse counts, x right and y down
+		std::int64_t wheel = 0;                             // wheel, in DirectInput's units (120 a notch), up positive
+		double stickX = 0.0, stickY = 0.0;                  // the right stick now, -1 to 1, y up
 		double stickIntegralX = 0.0, stickIntegralY = 0.0;  // the right stick's integral over time (stick-seconds)
-		std::int64_t time = 0;                               // QueryPerformanceCounter at the publication
-		std::uint8_t buttons = 0;                            // mouse buttons down: bit 0 left, 1 right, 2 middle, 3 and 4 the side buttons
-		bool foreground = false;                             // a window of this process is in the foreground
+		std::int64_t time = 0;                              // QueryPerformanceCounter at the publication
+		std::uint8_t buttons = 0;                           // mouse buttons down: bit 0 left, 1 right, 2 middle, 3 and 4 the side buttons
+		bool foreground = false;                            // a window of this process is in the foreground
 		bool padConnected = false;
 		Source source = Source::None;
 	};
@@ -96,7 +96,7 @@ namespace Input::Thread
 	struct Stats
 	{
 		Source source = Source::None;
-		std::uint64_t reports = 0;          // Raw Input mouse reports read
+		std::uint64_t reports = 0;           // Raw Input mouse reports read
 		std::uint64_t registrationLost = 0;  // checks that found the registration gone or taken
 		std::uint64_t fallbackReads = 0;     // DirectInput reads in the fallback
 		std::uint64_t padPolls = 0;

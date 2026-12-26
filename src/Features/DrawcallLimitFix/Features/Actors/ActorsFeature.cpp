@@ -2,8 +2,8 @@
 
 #include "Features/DrawcallLimitFix/Features/Actors/Actors.h"
 
-#include "ShaderCache.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include "ShaderCache.h"
 
 #include <cstdint>
 
@@ -22,8 +22,7 @@ namespace DCLF::Features::Actors
 				a_context.RegisterTechnique({ .technique = static_cast<std::uint32_t>(technique) });
 			// Checked every frame because equipment is shown, hidden and swapped with no event. They move by the skeleton,
 			// with no controller or body. Published for Advanced Skin's wetness.
-			a_context.RegisterEntryClass({ .entryClass = Api::EntryClass::ActorOwned, .name = "actor",
-				.ownerFormType = static_cast<std::uint8_t>(RE::FormType::ActorCharacter), .everyFrame = true, .ownMotion = true, .published = true });
+			a_context.RegisterEntryClass({ .entryClass = Api::EntryClass::ActorOwned, .name = "actor", .ownerFormType = static_cast<std::uint8_t>(RE::FormType::ActorCharacter), .everyFrame = true, .ownMotion = true, .published = true });
 			RegisterActorRate(a_context);
 		}
 	}

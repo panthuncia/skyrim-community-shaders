@@ -107,12 +107,24 @@ namespace
 		{
 			auto& at = engine[a_geometry];
 			switch (Pick(6)) {
-			case 0: at.transform[Pick(12)] = static_cast<float>(Pick(2)); break;
-			case 1: at.transform[12 + Pick(12)] = static_cast<float>(Pick(2)); break;
-			case 2: at.transform[24 + Pick(4)] = static_cast<float>(Pick(2)); break;
-			case 3: at.turned = Pick(2) != 0; break;
-			case 4: at.moving = Pick(2) != 0; break;
-			default: at.drawnIsWorld = Pick(2) != 0; break;
+			case 0:
+				at.transform[Pick(12)] = static_cast<float>(Pick(2));
+				break;
+			case 1:
+				at.transform[12 + Pick(12)] = static_cast<float>(Pick(2));
+				break;
+			case 2:
+				at.transform[24 + Pick(4)] = static_cast<float>(Pick(2));
+				break;
+			case 3:
+				at.turned = Pick(2) != 0;
+				break;
+			case 4:
+				at.moving = Pick(2) != 0;
+				break;
+			default:
+				at.drawnIsWorld = Pick(2) != 0;
+				break;
 			}
 		}
 

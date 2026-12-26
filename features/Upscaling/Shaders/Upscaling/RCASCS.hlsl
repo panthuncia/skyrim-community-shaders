@@ -33,7 +33,7 @@ struct EvaluateConstants
 	float2 pad0;
 };
 
-#define RCAS_RESOURCES(X) \
+#define RCAS_RESOURCES(X)                \
 	X(SRV, Texture2D<float4>, Source, 0) \
 	X(UAV, RWTexture2D<float4>, Dest, 0) \
 	X(LATCH, EvaluateConstants, Evaluate, 0)

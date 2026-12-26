@@ -1,10 +1,10 @@
 // The aperture and surface are a latch region, and each dispatch's stage is a push constant.
 #include "Common/OrgResources.hlsli"
-#define PHYSICAL_LENS_GHOST_WAVE_RESOURCES(X)         \
-	X(SRV, Texture2DArray<float4>, Field, 0)          \
-	X(SRV, Texture2D<float4>, Material, 1)            \
-	X(UAV, RWTexture2DArray<float4>, OutField, 0)     \
-	X(UAV, RWTexture2D<float4>, Atlas, 1)             \
+#define PHYSICAL_LENS_GHOST_WAVE_RESOURCES(X)     \
+	X(SRV, Texture2DArray<float4>, Field, 0)      \
+	X(SRV, Texture2D<float4>, Material, 1)        \
+	X(UAV, RWTexture2DArray<float4>, OutField, 0) \
+	X(UAV, RWTexture2D<float4>, Atlas, 1)         \
 	X(UAV, RWTexture2D<float4>, OutMaterial, 2)
 struct GhostWaveConstants
 {

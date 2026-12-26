@@ -5,12 +5,12 @@
 // registration. The family's GPU layout belongs to its feature. Self-contained so features can include it.
 
 // volk must come before every Vulkan header, so SceneBuffers.h goes first.
-#include "SceneRenderer/Render/Resources/SceneBuffers.h"
 #include "SceneRenderer/Api/DrawFamilies.h"
 #include "SceneRenderer/Extensions/DrawFamilies.h"
 #include "SceneRenderer/Extensions/SceneResources.h"
 #include "SceneRenderer/Gpu/Pipelines/DrawFamilyLaneSlots.h"
 #include "SceneRenderer/Gpu/Pipelines/DrawPipelinesRhi.h"
+#include "SceneRenderer/Render/Resources/SceneBuffers.h"
 
 #include <Render/PreparedPass.h>
 
@@ -33,7 +33,7 @@ namespace SceneRenderer::Draws
 		{ Api::DrawFamily::Grass, DrawFamilyLaneSlotOf(Api::DrawFamily::Grass).forwardFlags },
 	} };
 	static_assert(kFamilySlots[static_cast<std::size_t>(Api::DrawFamily::TreeInstances)].family == Api::DrawFamily::TreeInstances &&
-	                  kFamilySlots[static_cast<std::size_t>(Api::DrawFamily::Grass)].family == Api::DrawFamily::Grass,
+					  kFamilySlots[static_cast<std::size_t>(Api::DrawFamily::Grass)].family == Api::DrawFamily::Grass,
 		"kFamilySlots is by family");
 
 	inline const FamilySlot& FamilySlotOf(Api::DrawFamily a_family) { return kFamilySlots[static_cast<std::size_t>(a_family)]; }

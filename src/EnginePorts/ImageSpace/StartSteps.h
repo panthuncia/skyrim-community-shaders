@@ -33,7 +33,7 @@ namespace RenderGraph::Engine::ImageSpace
 		std::uint32_t displacementSize = 0, flowCopySize = 0;
 		std::uint64_t flowMap = 0;
 		std::uint32_t effects = 0, states = 0;
-		std::uint32_t slots = 0;  // displacement slots (DisplacementSlotTarget)
+		std::uint32_t slots = 0;          // displacement slots (DisplacementSlotTarget)
 		Frame::Vars::Extent2D display{};  // the underwater mask is display-sized
 		friend bool operator==(const StartKey&, const StartKey&) = default;
 	};
@@ -69,7 +69,7 @@ namespace RenderGraph::Engine::ImageSpace
 		std::uint32_t slot = 0;   // the displacement step's, set before TakeStartStep
 		std::uint32_t quads = 1;  // the ripples a displacement step's one draw makes, set with it
 		StartOutcome outcome = StartOutcome::Waits;
-		bool maskDrawn = false;  // the underwater mask holds a draw the post chain has not cleared (NativePost)
+		bool maskDrawn = false;              // the underwater mask holds a draw the post chain has not cleared (NativePost)
 		std::uint16_t flows = 0, masks = 0;  // each step's count in the frame so far
 		std::uint64_t frame = UINT64_MAX;
 	};

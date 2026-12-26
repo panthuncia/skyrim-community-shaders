@@ -244,8 +244,8 @@ namespace SceneRenderer
 		auto put = [&](const void* a_data, std::size_t a_bytes, std::size_t a_offset) { ranges.push_back({ a_data, a_bytes, a_offset }); };
 		using Put = decltype(put);
 		const Api::FrameRowSetProducer::RowSink sink{ &put, [](void* a_owner, const void* a_data, std::size_t a_bytes, std::size_t a_offset) {
-															(*static_cast<Put*>(a_owner))(a_data, a_bytes, a_offset);
-														} };
+														 (*static_cast<Put*>(a_owner))(a_data, a_bytes, a_offset);
+													 } };
 		const Api::FrameRowSetProducer::SendTarget sendTarget{ target.address, target.units };
 		{
 			DCLF_ZONE("CS.DCLF.FrameValues.Send.Emit");
@@ -278,8 +278,7 @@ namespace SceneRenderer
 			rowsPastVersion += a_rows.Size() - target.units;
 		auto& ranges = gatherRanges;
 		ranges.clear();
-		a_rows.Emit(from, [&](const void* a_data, std::size_t a_bytes, std::size_t a_offset) { ranges.push_back({ a_data, a_bytes, a_offset }); },
-			static_cast<std::size_t>(target.units));
+		a_rows.Emit(from, [&](const void* a_data, std::size_t a_bytes, std::size_t a_offset) { ranges.push_back({ a_data, a_bytes, a_offset }); }, static_cast<std::size_t>(target.units));
 		if (!a_overrides.empty())
 			SpliceOverrides(ranges, a_overrides, splicedRanges);
 		auto& pool = builtInSent[b % kBuiltInPools];
@@ -519,8 +518,7 @@ namespace SceneRenderer
 					}
 					const auto* region = regions[part];
 					std::memcpy(region->mapped + at, static_cast<const std::byte*>(piece.data) + copied, bytes);
-					table[c++] = { .target = piece.buffer, .dstByte = static_cast<std::uint32_t>(piece.dstOffset + copied),
-						.srcByte = static_cast<std::uint32_t>(region->offset + at), .bytes = static_cast<std::uint32_t>(bytes), .view = region->srvIndex };
+					table[c++] = { .target = piece.buffer, .dstByte = static_cast<std::uint32_t>(piece.dstOffset + copied), .srcByte = static_cast<std::uint32_t>(region->offset + at), .bytes = static_cast<std::uint32_t>(bytes), .view = region->srvIndex };
 					at += padded;
 				}
 			}

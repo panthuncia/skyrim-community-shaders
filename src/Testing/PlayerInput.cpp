@@ -307,12 +307,12 @@ namespace Testing
 		struct FlyRun
 		{
 			std::vector<std::pair<float, float>> points;
-			std::string signal;       // given at the last point, or once the segment's length is flown
-			std::string startSignal;  // given when the player starts moving (after a segment's warp and settle); empty for none
+			std::string signal;                                // given at the last point, or once the segment's length is flown
+			std::string startSignal;                           // given when the player starts moving (after a segment's warp and settle); empty for none
 			std::vector<std::pair<float, std::string>> marks;  // signals to give on the way, by the distance they are given at, in order
 			std::size_t nextMark = 0;
-			float speed = 0.0f;       // game units a second
-			float height = 0.0f;      // above the ground or water
+			float speed = 0.0f;   // game units a second
+			float height = 0.0f;  // above the ground or water
 			std::size_t next = 0;
 			float distance = 0.0f;  // along the planned path from its start, so distance / speed is the flight time
 			float endDistance = std::numeric_limits<float>::infinity();
@@ -322,7 +322,7 @@ namespace Testing
 			float settle = 0.0f;
 			std::optional<std::chrono::steady_clock::time_point> landed;
 			float x = 0.0f, y = 0.0f, z = 0.0f;  // where the flight put the player
-			std::uint32_t blocked = 0;            // steps in a row the engine held the player away from there
+			std::uint32_t blocked = 0;           // steps in a row the engine held the player away from there
 			bool started = false;
 			std::int32_t cellX = 0, cellY = 0;
 			std::uint32_t cells = 0;  // exterior cells entered
@@ -441,8 +441,7 @@ namespace Testing
 						marks.emplace_back(at, name);
 					}
 					std::ranges::stable_sort(marks, {}, &std::pair<float, std::string>::first);
-				}
-				else if ((key == "from" || key == "for" || key == "settle") && numeric)
+				} else if ((key == "from" || key == "for" || key == "settle") && numeric)
 					(key == "from" ? from : key == "for" ? length :
 														   settle) = number;
 				else {

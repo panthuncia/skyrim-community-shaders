@@ -14,8 +14,8 @@
 #include <Resources/Buffers/Buffer.h>
 #include <Resources/Buffers/VersionedBuffer.h>
 
-#include <chrono>
 #include <algorithm>
+#include <chrono>
 #include <filesystem>
 #include <format>
 #include <mutex>
@@ -122,8 +122,9 @@ namespace RenderGraph
 					continue;
 				entry->reportedMismatched = mismatched;
 				entry->reportedSkipped = skipped;
-				logger::info("[ORG] declared view mismatch stats: {} reads '{}': {} mismatched of {} checked, {} skipped (the latch and the backing were "
-							 "different frames)",
+				logger::info(
+					"[ORG] declared view mismatch stats: {} reads '{}': {} mismatched of {} checked, {} skipped (the latch and the backing were "
+					"different frames)",
 					entry->site, entry->what, mismatched, entry->checked.load(std::memory_order_relaxed), skipped);
 			}
 		}
@@ -259,12 +260,12 @@ namespace RenderGraph
 				continue;
 			counts.mismatched.fetch_add(1, std::memory_order_relaxed);
 			if (!counts.logged.exchange(true, std::memory_order_relaxed))
-				logger::warn("[ORG] declared view mismatch: {} reads '{}' through buffer view ref {{slot {}}} (latched in frame {}), the declared buffer's bound "
-							 "backing is slot {} (first; \"declared view mismatch stats\" lines count them)",
+				logger::warn(
+					"[ORG] declared view mismatch: {} reads '{}' through buffer view ref {{slot {}}} (latched in frame {}), the declared buffer's bound "
+					"backing is slot {} (first; \"declared view mismatch stats\" lines count them)",
 					a_site, entry.what, latched.ref.viewSlot, latched.frame, declared.viewSlot);
 		}
 		SummarizeMismatches();
 	}
 
 }
-

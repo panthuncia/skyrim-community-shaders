@@ -3,8 +3,8 @@
 #include "RenderGraph/Port.h"
 #include "Utils/Setting.h"
 
-#include <d3d11.h>
 #include <cstdint>
+#include <d3d11.h>
 #include <functional>
 #include <memory>
 #include <string_view>
@@ -96,7 +96,7 @@ private:
 		None,     // no blend
 		Planned,  // the depth table names the graph's exports, the anchor has not run yet
 		Written,
-		Missed,   // the stage lagged and the anchor ran nothing: the blended depth keeps the last frame's
+		Missed,  // the stage lagged and the anchor ran nothing: the blended depth keeps the last frame's
 	};
 
 	std::shared_ptr<Impl> impl;

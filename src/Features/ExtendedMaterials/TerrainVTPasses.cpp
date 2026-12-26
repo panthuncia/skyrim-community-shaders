@@ -216,8 +216,7 @@ namespace
 			a_builder.PreferQueue(org::QueueKind::Graphics);
 			if (table)
 				return { .pageTable = a_builder.CopyDestination(pageTable) };
-			return { .lodData = a_builder.CopyDestination(lodData), .palette = a_builder.CopyDestination(palette),
-				.lodConstants = a_builder.CopyDestination(lodConstants) };
+			return { .lodData = a_builder.CopyDestination(lodData), .palette = a_builder.CopyDestination(palette), .lodConstants = a_builder.CopyDestination(lodConstants) };
 		}
 
 		// The slot is read when the run records, so the recording depends on nothing else.
@@ -248,7 +247,7 @@ namespace
 			for (const auto& copy : a_upload.copies) {
 				const auto& token = copy.target == TerrainVTPasses::Target::PageTable ? a_bindings.pageTable :
 				                    copy.target == TerrainVTPasses::Target::LodData   ? a_bindings.lodData :
-				                                                                     a_bindings.palette;
+				                                                                        a_bindings.palette;
 				rhi::BufferTextureCopyFootprint footprint{};
 				footprint.texture = a_recording.Resolve(token).GetHandle();
 				footprint.buffer = buffer;
@@ -446,14 +445,11 @@ namespace
 	RenderGraph::Frame::DeclaredTexture2D DeclarePool(const D3D11_TEXTURE2D_DESC& a_desc, const char* a_name)
 	{
 		using namespace RenderGraph::Frame;
-		auto texture = DeclareTexture2D(a_name, DependsOn(Vars::DisplaySize()),
-			[a_desc](const Inputs& a_in) {
+		auto texture = DeclareTexture2D(a_name, DependsOn(Vars::DisplaySize()), [a_desc](const Inputs& a_in) {
 				auto desc = a_desc;
 				desc.Width = TerrainVT::kTilesX * kTile;
 				desc.Height = PoolRows(a_in.Get(Vars::DisplaySize())) * kTile;
-				return desc;
-			},
-			GraphResources::Options{ .lifetime = GraphResources::Lifetime::Persistent, .array = a_desc.ArraySize > 1 });
+				return desc; }, GraphResources::Options{ .lifetime = GraphResources::Lifetime::Persistent, .array = a_desc.ArraySize > 1 });
 		if (!texture || !texture->Graph())
 			RenderGraph::Fatal(TerrainVTPasses::kName, std::format("{} could not be made", a_name));
 		return texture;
@@ -604,8 +600,7 @@ void TerrainVTPasses::Setup()
 	desc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
 	desc.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET;
 	for (std::uint32_t slice = 0; slice < kSlices; ++slice)
-		next->scratch[slice] = MakeTexture(desc, std::array{ "ExtendedMaterials::TerrainVT::Scratch0", "ExtendedMaterials::TerrainVT::Scratch1",
-			"ExtendedMaterials::TerrainVT::Scratch2", "ExtendedMaterials::TerrainVT::Scratch3" }[slice], Lifetime::Transient);
+		next->scratch[slice] = MakeTexture(desc, std::array{ "ExtendedMaterials::TerrainVT::Scratch0", "ExtendedMaterials::TerrainVT::Scratch1", "ExtendedMaterials::TerrainVT::Scratch2", "ExtendedMaterials::TerrainVT::Scratch3" }[slice], Lifetime::Transient);
 
 	desc = base;
 	desc.Width = kBlocks * kMaxBakes;

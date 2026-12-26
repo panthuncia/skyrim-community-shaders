@@ -47,7 +47,7 @@
 #ifdef REFLECTION_SKY_SH
 #	define VIEW_ATMOSPHERE_REFLECTION_OUTPUTS(X) X(UAV, RWTexture2D<sh2>, ReflectionSkySH, 0)
 #else
-#	define VIEW_ATMOSPHERE_REFLECTION_OUTPUTS(X)            \
+#	define VIEW_ATMOSPHERE_REFLECTION_OUTPUTS(X)           \
 		X(UAV, RWTexture3D<float4>, ReflectionLuminance, 0) \
 		X(UAV, RWTexture3D<float4>, ReflectionTransmittance, 1)
 #endif

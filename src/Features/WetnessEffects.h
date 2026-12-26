@@ -213,7 +213,7 @@ public:
 private:
 	void DrawWeatherAnalysis() const;
 
-	size_t rainTimer = 0;  // microseconds; size_t for precision
+	size_t rainTimer = 0;                  // microseconds; size_t for precision
 	Snapshot::UpdateTick steppedSnapshot;  // the snapshot the rain clock last stepped for
 	bool splashesOfStormsLoaded = false;
 

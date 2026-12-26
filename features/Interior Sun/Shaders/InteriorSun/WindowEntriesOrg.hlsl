@@ -8,19 +8,19 @@
 
 struct WindowPane
 {
-	uint2 ViewFrame;       // the shadow view's VS_PerFrame copy (DeviceRef)
-	uint Placements;       // the frame's placement rows' heap index (DCLFPlacement)
-	uint ObjectIndex;      // the pane's placement row
-	uint2 VertexAddress;   // DeviceRef
-	uint2 IndexAddress;    // DeviceRef
-	uint2 VertexLayout;    // BSGraphics::VertexDesc
+	uint2 ViewFrame;      // the shadow view's VS_PerFrame copy (DeviceRef)
+	uint Placements;      // the frame's placement rows' heap index (DCLFPlacement)
+	uint ObjectIndex;     // the pane's placement row
+	uint2 VertexAddress;  // DeviceRef
+	uint2 IndexAddress;   // DeviceRef
+	uint2 VertexLayout;   // BSGraphics::VertexDesc
 	uint VertexStride;
 	uint FirstIndex;
-	uint Mask;             // the mask texture's heap index
-	uint Sampler;          // its sampler's heap index
+	uint Mask;     // the mask texture's heap index
+	uint Sampler;  // its sampler's heap index
 	float AlphaReference;
 	uint TransmitOnly;
-	float4 UVTransform;    // scale in xy, offset in zw
+	float4 UVTransform;  // scale in xy, offset in zw
 };
 
 struct WindowEntryInit
@@ -42,7 +42,7 @@ WINDOW_ENTRIES_ORG_RESOURCES(ORG_RESOURCE)
 
 #if defined(WINDOW_ENTRY_INIT)
 
-float InitializeDepthPS(float4 a_position: SV_Position) : SV_Depth
+float InitializeDepthPS(float4 a_position : SV_Position) : SV_Depth
 {
 	Texture2D<float> entries = ResourceDescriptorHeap[Init.Entries];
 	return WindowShadow::Open(entries.Load(int3(int2(a_position.xy) >> 1, 0))) ? 1.0 : 0.0;
@@ -73,7 +73,7 @@ struct PaneVertex
 
 float4 LoadRow(DeviceRef a_ref, uint a_row) { return asfloat(DeviceLoad(uint4, DeviceRefAdd(a_ref, a_row * 16))); }
 
-PaneVertex PaneVS(uint a_vertexID: SV_VertexID)
+PaneVertex PaneVS(uint a_vertexID : SV_VertexID)
 {
 	DCLFDrawVertexLayout = Pane.VertexLayout;
 	const uint indexNumber = Pane.FirstIndex + a_vertexID;

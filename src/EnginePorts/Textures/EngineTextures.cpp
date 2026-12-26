@@ -1,16 +1,16 @@
 #include "EnginePorts/Textures/EngineTextures.h"
-#include "Snapshot/Holders.h"
 #include "RenderGraph/Native/Native.h"
+#include "Snapshot/Holders.h"
 
 #include "Utils/Switches.h"
 
 // volk must precede every Vulkan header in this translation unit.
 #include <rhi_interop_vulkan.h>
 
-#include "Globals.h"
-#include "RenderGraph/Native/NativeInterop.h"
 #include "EnginePorts/Tripwire/Tripwire.h"
+#include "Globals.h"
 #include "RenderGraph/ImageRegistry.h"
+#include "RenderGraph/Native/NativeInterop.h"
 #include "RenderGraph/Relocation/Holders.h"
 #include "RenderGraph/RenderGraphRuntime.h"
 #include "RenderGraph/UndeclaredAccess.h"
@@ -239,7 +239,7 @@ namespace RenderGraph::Engine::Textures
 			return fail(g_loggedImage, why);
 		// An import of this texture returns this resource instead of importing it again.
 		RenderGraph::ImageRegistry::Register(reinterpret_cast<std::uint64_t>(info.image.image), { record->graph, nullptr,
-			std::make_shared<const org::TextureDescription>(graphDesc), "EngineTextures", a_info.name, RenderGraph::ImageRegistry::Kind::Made });
+																									std::make_shared<const org::TextureDescription>(graphDesc), "EngineTextures", a_info.name, RenderGraph::ImageRegistry::Kind::Made });
 		record->name = a_info.name;
 		record->dimension = a_info.dimension;
 		record->desc.Width = a_info.width;
@@ -373,8 +373,6 @@ namespace RenderGraph::Engine::Textures
 
 	namespace
 	{
-		[[maybe_unused]] const bool g_engineTextureHolders = ::Snapshot::Holders::Register({ .name = "EngineTextures.Records", .bound = ::Snapshot::Holders::Bound::Record,
-			.side = ::Snapshot::Holders::Side::Any, .count = [] { return ::Snapshot::Holders::Count{ .items = GetStats().live }; },
-			.holds = "the ORG twin of an engine texture, let go when the D3D11 texture is destroyed" });
+		[[maybe_unused]] const bool g_engineTextureHolders = ::Snapshot::Holders::Register({ .name = "EngineTextures.Records", .bound = ::Snapshot::Holders::Bound::Record, .side = ::Snapshot::Holders::Side::Any, .count = [] { return ::Snapshot::Holders::Count{ .items = GetStats().live }; }, .holds = "the ORG twin of an engine texture, let go when the D3D11 texture is destroyed" });
 	}
 }

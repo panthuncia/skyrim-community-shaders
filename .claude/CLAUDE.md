@@ -48,15 +48,15 @@ that are broken most often:
   fallback paths. Passes are recorded once: per-frame values go in latches and run gates, never in a client's key.
 - **In a graph mode, a setup or shader failure is fatal.** Don't add a fallback, a switch back to an old path, or a check that hides a bad index.
 
-| Task | Read |
-| --- | --- |
-| Add a feature | `docs/new-feature-template/NewFeatureReadme.md`, a small port to copy |
-| Write or schedule a pass, use game data in one | `docs/development/org-passes.md` |
-| Write a shader | `docs/development/shader-rules.md`, `shader-workflow.md` ("Dual-target shaders") |
-| Draw scene objects from your own cameras | `docs/development/view-sets.md` |
-| Touch threads, snapshots or interpolation | `docs/development/render-thread.md` |
-| Read or hold engine objects | `docs/development/engine-mirror.md`, `lifetimes.md` |
-| Change the scene renderer (DCLF) | `docs/development/dclf-architecture.md`, `dclf-layout.md` |
+| Task                                           | Read                                                                             |
+| ---------------------------------------------- | -------------------------------------------------------------------------------- |
+| Add a feature                                  | `docs/new-feature-template/NewFeatureReadme.md`, a small port to copy            |
+| Write or schedule a pass, use game data in one | `docs/development/org-passes.md`                                                 |
+| Write a shader                                 | `docs/development/shader-rules.md`, `shader-workflow.md` ("Dual-target shaders") |
+| Draw scene objects from your own cameras       | `docs/development/view-sets.md`                                                  |
+| Touch threads, snapshots or interpolation      | `docs/development/render-thread.md`                                              |
+| Read or hold engine objects                    | `docs/development/engine-mirror.md`, `lifetimes.md`                              |
+| Change the scene renderer (DCLF)               | `docs/development/dclf-architecture.md`, `dclf-layout.md`                        |
 
 ## Debugging and testing in game
 

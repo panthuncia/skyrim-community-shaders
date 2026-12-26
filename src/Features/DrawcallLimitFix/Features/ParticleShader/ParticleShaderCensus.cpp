@@ -5,11 +5,11 @@
 
 #include "Features/DrawcallLimitFix/Features/ParticleShader/ParticleShader.h"
 #include "Features/DrawcallLimitFix/Features/ParticleShader/ParticleShaderSnapshots.h"
+#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "SceneRenderer/Extensions/CoordinatorComponents.h"
+#include "SceneRenderer/Observe/ReportSchedule.h"
 #include "SceneRenderer/Scene/Model/SceneMirror.h"
 #include "SceneRenderer/Shading/LightingDescriptors.h"
-#include "SceneRenderer/Observe/ReportSchedule.h"
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 
 #include <array>
 #include <memory>
@@ -33,7 +33,7 @@ namespace DCLF::Features::ParticleShader
 			bool rootMirrored = false;
 			std::unordered_set<const void*> children;
 			std::unordered_map<const void*, std::uint8_t> geometries;  // type-11 children and Core's verdict (Ineligible, 0xFF untracked)
-			std::uint64_t attaches = 0, detaches = 0;  // since the last report
+			std::uint64_t attaches = 0, detaches = 0;                  // since the last report
 			std::uint64_t peakChildren = 0;
 			std::unordered_set<const void*> logged;
 		};
@@ -41,8 +41,9 @@ namespace DCLF::Features::ParticleShader
 		void LogCounts(const CensusState& a_census, std::uint64_t a_attaches, std::uint64_t a_detaches)
 		{
 			const auto s = Snapshots::Get().TakeCounters();
-			logger::info("[DCLF] particle shader census: {} attached, {} detached: {} children, {} particle shader geometries; snapshots since: {} thunk calls, "
-						 "{} captures ({} contended), {} followed, peak {} quads, {} taken, {} without a snapshot, {} too big for their block, {} growths asked, {} property recaptures, {} leaf recaptures",
+			logger::info(
+				"[DCLF] particle shader census: {} attached, {} detached: {} children, {} particle shader geometries; snapshots since: {} thunk calls, "
+				"{} captures ({} contended), {} followed, peak {} quads, {} taken, {} without a snapshot, {} too big for their block, {} growths asked, {} property recaptures, {} leaf recaptures",
 				a_attaches, a_detaches, a_census.children.size(), a_census.geometries.size(), s.thunks, s.captures, s.contended, s.followed, s.peakQuads, s.taken,
 				s.withoutSnapshot, s.unfit, s.grown, s.recaptured, s.leafRecaptured);
 		}
@@ -115,15 +116,17 @@ namespace DCLF::Features::ParticleShader
 			for (std::size_t r = 0; r < reasons.size(); ++r)
 				if (reasons[r])
 					verdicts += fmt::format("{}{} {}", verdicts.empty() ? "" : ", ", kIneligibleNames[r], reasons[r]);
-			logger::info("[DCLF] particle shader census: root {:x} ({}, parent {:x}), {} children (peak {}), {} particle shader geometries ({} untracked; "
-						 "verdicts: {}), {} attaches and {} detaches since the last report",
+			logger::info(
+				"[DCLF] particle shader census: root {:x} ({}, parent {:x}), {} children (peak {}), {} particle shader geometries ({} untracked; "
+				"verdicts: {}), {} attaches and {} detaches since the last report",
 				reinterpret_cast<std::uintptr_t>(census.root), census.rootMirrored ? "mirrored" : "not mirrored", reinterpret_cast<std::uintptr_t>(census.rootParent),
 				census.children.size(), census.peakChildren, census.geometries.size(), untracked, verdicts.empty() ? "none" : verdicts, census.attaches,
 				census.detaches);
 			census.attaches = census.detaches = 0;
 			const auto s = Snapshots::Get().TakeCounters();
-			logger::info("[DCLF] particle shader snapshots: {} thunk calls, {} captures ({} contended), {} followed, peak {} quads; {} taken, {} without a "
-						 "snapshot, {} too big for their block, {} block growths asked, {} property recaptures, {} leaf recaptures; {} tables published, {} records pruned",
+			logger::info(
+				"[DCLF] particle shader snapshots: {} thunk calls, {} captures ({} contended), {} followed, peak {} quads; {} taken, {} without a "
+				"snapshot, {} too big for their block, {} block growths asked, {} property recaptures, {} leaf recaptures; {} tables published, {} records pruned",
 				s.thunks, s.captures, s.contended, s.followed, s.peakQuads, s.taken, s.withoutSnapshot, s.unfit, s.grown, s.recaptured, s.leafRecaptured, s.published, s.pruned);
 		}
 	}

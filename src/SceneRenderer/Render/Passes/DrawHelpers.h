@@ -5,21 +5,21 @@
 // copies, the latched BuildDraws dispatch and the shadow index pool copies. Self-contained so feature passes can include it.
 
 // volk must come before every Vulkan header, so Main/Resources.h goes first.
-#include "SceneRenderer/Render/Main/Resources.h"
+#include "RenderGraph/Backend.h"
 #include "RenderGraph/BufferRef.h"
 #include "SceneRenderer/Api/Passes.h"
 #include "SceneRenderer/Extensions/FrameBindings.h"
 #include "SceneRenderer/Gpu/Pipelines/DrawPipelines.h"
+#include "SceneRenderer/Render/Main/Resources.h"
 #include "SceneRenderer/Render/Payload/Latched.h"
 #include "SceneRenderer/Render/Resources/GpuLayouts.h"
 #include "SceneRenderer/Scene/Model/Records.h"
-#include "RenderGraph/Backend.h"
 
-#include <Render/LatchBlock.h>
-#include <RenderPasses/LatchedCopiesPass.h>
-#include <RenderPasses/Base/TypedRenderGraphPass.h>
 #include <ORGModuleServices/Passes/BucketPlan.h>
 #include <ORGModuleServices/Passes/BucketedDraws.h>
+#include <Render/LatchBlock.h>
+#include <RenderPasses/Base/TypedRenderGraphPass.h>
+#include <RenderPasses/LatchedCopiesPass.h>
 #include <rhi.h>
 
 #include <array>
@@ -90,7 +90,7 @@ namespace SceneRenderer::Draws
 		rhi::ResourceHandle counts{};
 		std::uint64_t countOffset = 0;
 		std::uint32_t capacity = 0;
-		const char* range = nullptr;  // the nvperf range around its execution when a capture selects it
+		const char* range = nullptr;            // the nvperf range around its execution when a capture selects it
 		const char* preprocessRange = nullptr;  // and around its preprocess
 		std::uint32_t stateClass = UINT32_MAX;  // the state class it draws, for its debug label
 	};

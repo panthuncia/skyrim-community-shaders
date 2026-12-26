@@ -11,9 +11,9 @@
 #include <string>
 #include <vector>
 
+#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "RE/N/NiFrustum.h"
 #include "RE/N/NiPoint3.h"
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 
 namespace RE
 {
@@ -41,8 +41,8 @@ namespace DCLF::ShadowCameras
 		std::array<float, 3> eye{};   // posAdjust
 		std::array<float, 4> port{};  // NiRect<float>: left, right, top, bottom, y up
 		Planes frustum;
-		Planes caster;                // UpdateCamera's caster volume. Mask 0 means none.
-		Planes cull;                  // the caster volume if there is one, else the frustum
+		Planes caster;  // UpdateCamera's caster volume. Mask 0 means none.
+		Planes cull;    // the caster volume if there is one, else the frustum
 		// For a portal-strict light, its light context index + 1. Its casters must pass the strict gates. 0 means not gated.
 		std::uint32_t portalContext = 0;
 		// A sun cascade whose map later frames reuse. Its casters are those of the whole box, also the ones whose shadows fall outside

@@ -54,7 +54,7 @@ namespace
 		};
 		std::unordered_map<ID3D11Buffer*, Entry> entries;
 		std::unordered_map<ID3D11Buffer*, std::uint64_t> contents;  // kept over a move, erased by a test that writes the buffer
-		std::set<std::uint32_t> held;  // the view slots some lease names
+		std::set<std::uint32_t> held;                               // the view slots some lease names
 		MovedBuffers moves;
 		std::uint64_t generations = 0, contentNumbers = 0;
 		std::uint32_t views = 0;
@@ -203,12 +203,9 @@ namespace
 						named.push_back(g);
 			}
 			std::size_t count = 0;
-			SceneRenderer::Scene::FollowMovedSlots(registry, std::span<const std::uint32_t>(named), records, imports,
-				[&](std::shared_ptr<const void> a_owner) { retired.push_back(std::move(a_owner)); },
-				[&](std::uint32_t a_slot) {
+			SceneRenderer::Scene::FollowMovedSlots(registry, std::span<const std::uint32_t>(named), records, imports, [&](std::shared_ptr<const void> a_owner) { retired.push_back(std::move(a_owner)); }, [&](std::uint32_t a_slot) {
 					log.push_back(a_slot);
-					++count;
-				});
+					++count; });
 			return count;
 		}
 		IndexRanges::Source SourceOf(std::uint32_t a_slot) const

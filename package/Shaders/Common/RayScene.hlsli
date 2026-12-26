@@ -99,8 +99,8 @@ struct RaySceneObject
 	uint Geometry;  // objects with the same number share a mesh
 	uint Material;  // DCLF's material slot
 	uint Ranges;    // where the frame's Ranges have this object's, plus one. 0: its triangles are one range.
-					// Of a deformed object, where the frame's Parts have its partitions, plus one.
-	float Opacity;                // of the material. 1 for a surface that is not blended
+	// Of a deformed object, where the frame's Parts have its partitions, plus one.
+	float Opacity;               // of the material. 1 for a surface that is not blended
 	uint Normal, NormalSampler;  // of the normal map, or 0: effects, water and shadow casters have none here
 	uint Padding;
 };
@@ -117,12 +117,12 @@ struct RayScenePart
 static const uint kRaySceneObjectCutout = 1u << 0;
 static const uint kRaySceneObjectVertexAlpha = 1u << 1;
 static const uint kRaySceneObjectMoving = 1u << 2;
-static const uint kRaySceneObjectFading = 1u << 3;    // the raster draws it blended while it fades. A ray sees it whole.
-static const uint kRaySceneObjectLod = 1u << 4;       // a shape of the object LOD, which stands in for cells that are not loaded
-static const uint kRaySceneObjectDeformed = 1u << 5;  // its positions are its own: a skin, a face, a tree in the wind, or LOD land
-static const uint kRaySceneObjectSways = 1u << 6;     // a tree or a plant
-static const uint kRaySceneObjectLodLand = 1u << 7;   // the ground of cells that are not loaded
-static const uint kRaySceneObjectSurfaceShift = 8;      // 3 bits: kRaySceneSurface*
+static const uint kRaySceneObjectFading = 1u << 3;       // the raster draws it blended while it fades. A ray sees it whole.
+static const uint kRaySceneObjectLod = 1u << 4;          // a shape of the object LOD, which stands in for cells that are not loaded
+static const uint kRaySceneObjectDeformed = 1u << 5;     // its positions are its own: a skin, a face, a tree in the wind, or LOD land
+static const uint kRaySceneObjectSways = 1u << 6;        // a tree or a plant
+static const uint kRaySceneObjectLodLand = 1u << 7;      // the ground of cells that are not loaded
+static const uint kRaySceneObjectSurfaceShift = 8;       // 3 bits: kRaySceneSurface*
 static const uint kRaySceneObjectSeeThrough = 1u << 11;  // blended over what is behind it
 static const uint kRaySceneObjectAdds = 1u << 12;        // blended, and it only adds light
 static const uint kRaySceneObjectTreeLod = 1u << 13;     // crossed planes of the tree LOD, for the trees of cells that are not loaded. No wind moves them here.
@@ -337,15 +337,15 @@ bool RayScene_Occluded(RaySceneFrame a_scene, RayDesc a_ray, uint a_flags, float
 // What a hit's surface is like, as far as the ray scene knows. The rest of the material is in DCLF's row of RaySceneObject::Material.
 struct RaySceneSurface
 {
-	uint Kind;               // kRaySceneSurface*
-	uint Flags;              // kRaySceneObject*
-	uint Material;           // DCLF's material slot
-	float3 Colour;           // the colour texture's, as stored. 1 without one. A landscape's other layers are not in it.
-	float Opacity;           // 1 where it hides what is behind it. An effect's shader may change it further.
-	float3 Normal;           // of the vertices, or of the triangle where they have none. On the side the ray came from. No normal map.
-	float3 TriangleNormal;   // likewise
+	uint Kind;              // kRaySceneSurface*
+	uint Flags;             // kRaySceneObject*
+	uint Material;          // DCLF's material slot
+	float3 Colour;          // the colour texture's, as stored. 1 without one. A landscape's other layers are not in it.
+	float Opacity;          // 1 where it hides what is behind it. An effect's shader may change it further.
+	float3 Normal;          // of the vertices, or of the triangle where they have none. On the side the ray came from. No normal map.
+	float3 TriangleNormal;  // likewise
 	float2 Uv;
-	float Lod;               // the mip Colour is from
+	float Lod;  // the mip Colour is from
 };
 
 // a_width is the ray's width at the hit: its spread times the distance.
@@ -378,6 +378,5 @@ RaySceneSurface RayScene_SurfaceAt(RaySceneFrame a_scene, RayDesc a_ray, RayScen
 	surface.Normal = size > 1.0e-6f ? smooth / size * (a_hit.FrontFace ? 1.0f : -1.0f) : surface.TriangleNormal;
 	return surface;
 }
-
 
 #endif  // __RAY_SCENE_DEPENDENCY_HLSL__

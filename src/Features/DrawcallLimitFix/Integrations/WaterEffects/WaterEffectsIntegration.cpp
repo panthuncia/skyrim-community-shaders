@@ -3,8 +3,8 @@
 #include "Features/DrawcallLimitFix/Integrations/WaterEffects/WaterEffects.h"
 #include "SceneRenderer/Extensions/IntegrationStatus.h"
 
-#include "Features/WaterEffects.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include "Features/WaterEffects.h"
 
 namespace DCLF::Integrations::WaterEffects
 {
@@ -17,8 +17,7 @@ namespace DCLF::Integrations::WaterEffects
 
 		void Install(Api::InstallContext& a_context)
 		{
-			a_context.RegisterFrameTexture({ .name = "water effects caustics", .textureRegister = kCausticsRegister, .view = &NoView,
-				.graphResources = { ::WaterEffects::kCausticsId }, .graphId = &CausticsId });
+			a_context.RegisterFrameTexture({ .name = "water effects caustics", .textureRegister = kCausticsRegister, .view = &NoView, .graphResources = { ::WaterEffects::kCausticsId }, .graphId = &CausticsId });
 		}
 	}
 

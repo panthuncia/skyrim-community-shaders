@@ -1,10 +1,10 @@
 #include "EnginePorts/Scaleform/UiResources.h"
 
-#include "RenderGraph/Native/Native.h"
+#include "EnginePorts/Scaleform/UiStream.h"
 #include "EnginePorts/Tripwire/ForeignDraws.h"
 #include "EnginePorts/Tripwire/Tripwire.h"
 #include "RenderGraph/Fatal.h"
-#include "EnginePorts/Scaleform/UiStream.h"
+#include "RenderGraph/Native/Native.h"
 #include "Snapshot/Retire.h"
 #include "Testing/Testing.h"
 #include "Utils/D3D.h"
@@ -609,7 +609,7 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 		struct SideCopy
 		{
 			std::mutex lock;
-			winrt::com_ptr<ID3D11Texture2D> texture;                            // null until it is made
+			winrt::com_ptr<ID3D11Texture2D> texture;                           // null until it is made
 			std::optional<Tripwire::ForeignDraws::SideTextureContents> early;  // written before that
 		};
 

@@ -72,7 +72,9 @@ namespace SceneRenderer::Extensions
 			const std::uint32_t row = RowOf(a_object);
 			if (row == kNoFamilyRow)
 				return { 0u, 0u };
-			return { RecordReferenceOf(row), !recordTag ? 0u : row >= rowsEnd ? row : row < rowTag.size() ? rowTag[row] : 0u };
+			return { RecordReferenceOf(row), !recordTag ? 0u : row >= rowsEnd  ? row :
+														   row < rowTag.size() ? rowTag[row] :
+																				 0u };
 		}
 		/** @brief ORs a_object's reference into a_record. Core's bits below the shift are kept. */
 		void WriteRecordWords(std::uint32_t* a_record, std::uint32_t a_object) const

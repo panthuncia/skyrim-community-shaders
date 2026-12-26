@@ -4,25 +4,26 @@
 // volk must precede every Vulkan header in this translation unit.
 #include <rhi_interop_vulkan.h>
 
+#include "Globals.h"
+#include "RenderGraph/Async/Lanes.h"
+#include "RenderGraph/Fatal.h"
+#include "RenderGraph/PipelineCache.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
+#include "SceneRenderer/Extensions/DrawFamilies.h"
+#include "SceneRenderer/Extensions/ObjectContributors.h"
+#include "SceneRenderer/Extensions/ProgramFamilies.h"
+#include "SceneRenderer/Extensions/Views.h"
 #include "SceneRenderer/Gpu/BuildExecutor.h"
 #include "SceneRenderer/Gpu/Pipelines/DrawFamilyLaneSlots.h"
 #include "SceneRenderer/Gpu/Pipelines/DrawPipelines.h"
 #include "SceneRenderer/Gpu/Pipelines/PipelineExpander.h"
 #include "SceneRenderer/Gpu/Pipelines/PipelineKeySource.h"
-#include "SceneRenderer/Extensions/DrawFamilies.h"
-#include "SceneRenderer/Extensions/ObjectContributors.h"
-#include "SceneRenderer/Extensions/ProgramFamilies.h"
-#include "SceneRenderer/Extensions/Views.h"
-#include "Globals.h"
-#include "RenderGraph/Async/Lanes.h"
-#include "RenderGraph/Fatal.h"
-#include "RenderGraph/PipelineCache.h"
 #include "SceneRenderer/Runtime/SceneScheduler.h"
+#include "Snapshot/EngineReads.h"
 #include "Utils/SharedShaderStore.h"
 #include "Utils/Switches.h"
-#include "Snapshot/EngineReads.h"
 
+#include "SceneRenderer/Gpu/Pipelines/DrawPipelinesImpl.h"
 #include <algorithm>
 #include <array>
 #include <bit>
@@ -32,7 +33,6 @@
 #include <string>
 #include <type_traits>
 #include <vector>
-#include "SceneRenderer/Gpu/Pipelines/DrawPipelinesImpl.h"
 
 namespace SceneRenderer
 {
@@ -348,7 +348,7 @@ namespace SceneRenderer
 						Impl::EngineState state{};
 						// The lines the step skips are skipped here too. The step reports the malformed ones.
 						if (deferred ? !Impl::DeferredFromManifest(tag, identity, key, frontCCW) :
-						               !Impl::MainFromManifest(identity, inputs, key, lineTargets, frontCCW, bits, state) || !(lineTargets == Targets()))
+									   !Impl::MainFromManifest(identity, inputs, key, lineTargets, frontCCW, bits, state) || !(lineTargets == Targets()))
 							continue;
 						const auto family = KeyFamily(key.rasterFlags);
 						const auto* shader = family == Api::ProgramFamily::Count ? lighting : ShaderPrograms::FamilyShader(family);
@@ -821,17 +821,11 @@ namespace SceneRenderer
 			for (const auto& key : settled)
 				a_keys.erase(key);
 		};
-		settle(l, p.main, [](const Entry& a_entry) { return a_entry.index != kNotReady; }, [](const PipelineKey& a_key) {
-			logger::warn("[DCLF] pipeline precompile: {} failed; dropped from the pipeline manifest", DescribeKey(a_key));
-		});
-		settle(l.shadow, p.shadow, [](const Entry& a_entry) { return a_entry.index != kNotReady; }, [](const ShadowPipelineKey& a_key) {
-			logger::warn("[DCLF] pipeline precompile: shadow technique {:08X}, raster {:X}, vertex layout {:016X}, view state {} failed; dropped from the pipeline manifest",
-				a_key.technique, a_key.rasterFlags, a_key.vertexLayout, a_key.viewState);
-		});
-		settle(l.forward, p.forward, [](const ForwardEntry& a_entry) { return a_entry.built != nullptr; }, [](const ForwardPipelineKey& a_key) {
-			logger::warn("[DCLF] pipeline precompile: forward VS {:08X} PS {:08X} flags {:X} failed; dropped from the pipeline manifest", a_key.vertexDescriptor,
-				a_key.pixelDescriptor, a_key.flags);
-		});
+		settle(l, p.main, [](const Entry& a_entry) { return a_entry.index != kNotReady; }, [](const PipelineKey& a_key) { logger::warn("[DCLF] pipeline precompile: {} failed; dropped from the pipeline manifest", DescribeKey(a_key)); });
+		settle(l.shadow, p.shadow, [](const Entry& a_entry) { return a_entry.index != kNotReady; }, [](const ShadowPipelineKey& a_key) { logger::warn("[DCLF] pipeline precompile: shadow technique {:08X}, raster {:X}, vertex layout {:016X}, view state {} failed; dropped from the pipeline manifest",
+																																			 a_key.technique, a_key.rasterFlags, a_key.vertexLayout, a_key.viewState); });
+		settle(l.forward, p.forward, [](const ForwardEntry& a_entry) { return a_entry.built != nullptr; }, [](const ForwardPipelineKey& a_key) { logger::warn("[DCLF] pipeline precompile: forward VS {:08X} PS {:08X} flags {:X} failed; dropped from the pipeline manifest", a_key.vertexDescriptor,
+																																					 a_key.pixelDescriptor, a_key.flags); });
 		const auto* input = l.input.get();
 		for (std::size_t d = 0; d < kDrawFamilyLanes; ++d) {
 			if (!p.families[d])
@@ -874,7 +868,7 @@ namespace SceneRenderer
 			return std::ranges::count_if(a_keys, [&](const auto& a_key) { return !a_expanded.contains(a_key); });
 		};
 		p.listedLeft.store(static_cast<std::uint32_t>(listed(p.main, p.expandedMain) + listed(p.shadow, p.expandedShadow) + listed(p.forward, p.expandedForward) +
-													std::ranges::count(p.families, true)) +
+													  std::ranges::count(p.families, true)) +
 							   (p.refraction ? 1u : 0u),
 			std::memory_order_release);
 		if (!p.main.empty() || !p.shadow.empty() || !p.forward.empty() || p.refraction || std::ranges::find(p.families, true) != p.families.end())
@@ -1073,8 +1067,9 @@ namespace SceneRenderer
 		// Its request found the view state among these.
 		if (const auto* input = lane.input.get(); input && input->shadowStates && key.viewState && key.viewState <= input->shadowStates->size())
 			PipelineManifest::Get().Forget(std::string(kShadowPipelineTag), ShadowManifestIdentity(key, input->shadowFormat, (*input->shadowStates)[key.viewState - 1]));
-		logger::warn("[DCLF] pipeline precompile: shadow technique {:08X}, raster {:X}, vertex layout {:016X}, view state {} failed: {}; dropped from the pipeline manifest, "
-					 "built again if a view asks for it",
+		logger::warn(
+			"[DCLF] pipeline precompile: shadow technique {:08X}, raster {:X}, vertex layout {:016X}, view state {} failed: {}; dropped from the pipeline manifest, "
+			"built again if a view asks for it",
 			key.technique, key.rasterFlags, key.vertexLayout, key.viewState, a_why);
 	}
 

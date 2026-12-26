@@ -7,11 +7,11 @@
 #include "Globals.h"
 #include "RenderGraph/ComputeProgram.h"
 #include "RenderGraph/Fatal.h"
-#include "RenderGraph/Native/Native.h"
 #include "RenderGraph/Frame/Declare.h"
 #include "RenderGraph/Frame/FrameDriver.h"
 #include "RenderGraph/FrameAnchors.h"
 #include "RenderGraph/GraphResources.h"
+#include "RenderGraph/Native/Native.h"
 #include "RenderGraph/ProgramService.h"
 #include "RenderGraph/PublishedResources.h"
 #include "RenderGraph/RenderGraphRuntime.h"
@@ -20,8 +20,8 @@
 #include "Utils/Switches.h"
 
 #include <OpenRenderGraph/Host/HostAccess.h>
-#include <Render/PassBuilders.h>
 #include <Render/LatchBlock.h>
+#include <Render/PassBuilders.h>
 #include <Render/RunSlots.h>
 #include <RenderPasses/Base/TypedRenderGraphPass.h>
 #include <Resources/Buffers/Buffer.h>
@@ -188,10 +188,7 @@ namespace
 		// Never aliased, and born zero as an export.
 		const GraphResources::Options exported{ .lifetime = GraphResources::Lifetime::Persistent, .d3d11 = GraphResources::Export::SRV };
 		// One texel per slot while the cache is off (the existence rule). Named apart from the published id, as before.
-		made->texture = DeclareTexture2D(fmt::format("{} (cache)", LocalShadowsPasses::kCacheId),
-			DependsOn(settings.LocalShadowResolution, settings.LocalShadowSlots, Vars::EngineShadowMap()),
-			[format](const Inputs& a_in) { return LocalShadowCacheDesc(LocalShadowCacheResolution(a_in), LocalShadowCacheSlots(a_in), format); },
-			exported, ExistsWhen(DependsOn(settings.EnableLocalShadows, Vars::EngineShadowMap()), [](const Inputs& a_in) { return LocalShadowCacheOn(a_in); }));
+		made->texture = DeclareTexture2D(fmt::format("{} (cache)", LocalShadowsPasses::kCacheId), DependsOn(settings.LocalShadowResolution, settings.LocalShadowSlots, Vars::EngineShadowMap()), [format](const Inputs& a_in) { return LocalShadowCacheDesc(LocalShadowCacheResolution(a_in), LocalShadowCacheSlots(a_in), format); }, exported, ExistsWhen(DependsOn(settings.EnableLocalShadows, Vars::EngineShadowMap()), [](const Inputs& a_in) { return LocalShadowCacheOn(a_in); }));
 		if (!made->texture->SRV())
 			RenderGraph::Fatal(LocalShadowsPasses::kName, "the cache could not be made and exported");
 		return made;

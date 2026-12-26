@@ -33,18 +33,18 @@ bool ScreenshotPasses::Crop(const Pixels& a_pixels, std::uint32_t a_x, std::uint
 // volk must precede every Vulkan header in this translation unit.
 #include <rhi_interop_vulkan.h>
 
+#include "EnginePorts/Targets/EngineTargetSet.h"
+#include "EnginePorts/UiTargets.h"
 #include "Features/HDRDisplay/HDRDisplayPasses.h"
 #include "Globals.h"
 #include "RenderGraph/AnchorPasses.h"
-#include "RenderGraph/Native/Native.h"
-#include "EnginePorts/Targets/EngineTargetSet.h"
-#include "EnginePorts/UiTargets.h"
 #include "RenderGraph/Frame/Declare.h"
 #include "RenderGraph/Frame/Observed.h"
 #include "RenderGraph/Frame/Variables.h"
 #include "RenderGraph/FrameAnchors.h"
 #include "RenderGraph/FrameStaging.h"
 #include "RenderGraph/GraphResources.h"
+#include "RenderGraph/Native/Native.h"
 #include "RenderGraph/RenderGraphRuntime.h"
 #include "RenderGraph/RunGate.h"
 #include "Snapshot/Publication.h"
@@ -53,10 +53,10 @@ bool ScreenshotPasses::Crop(const Pixels& a_pixels, std::uint32_t a_x, std::uint
 #include <OpenRenderGraph/Host/GpuPoint.h>
 #include <OpenRenderGraph/Host/HostAccess.h>
 #include <OpenRenderGraph/Host/HostOptions.h>
-#include <Render/PassBuilders.h>
 #include <OpenRenderGraph/Runtime.h>
-#include <Resources/Buffers/Buffer.h>
+#include <Render/PassBuilders.h>
 #include <RenderPasses/Base/TypedRenderGraphPass.h>
+#include <Resources/Buffers/Buffer.h>
 #include <Resources/ExternalTextureResource.h>
 
 #include <atomic>
@@ -89,11 +89,11 @@ namespace
 		ScreenshotPasses::OnPixels onPixels;
 		std::size_t buffer = kNoBuffer;
 		std::uint32_t width = 0, height = 0, rowPitch = 0;
-		std::uint32_t arraySlice = 0;  // the source's array slice: a cube face's
+		std::uint32_t arraySlice = 0;   // the source's array slice: a cube face's
 		ScreenshotPasses::Frame frame;  // the render frame whose run copied it, set by the commit
-		bool taken = false;          // a run committed it, so the copy is in that run's recording
+		bool taken = false;             // a run committed it, so the copy is in that run's recording
 		std::uint64_t takenAt = 0;
-		bool submitted = false;      // that run was submitted, so point is set
+		bool submitted = false;  // that run was submitted, so point is set
 		org::GpuPoint point;
 	};
 
@@ -738,4 +738,3 @@ const D3D11_TEXTURE2D_DESC* ScreenshotPasses::CleanSceneDesc() const
 {
 	return impl && impl->clean ? &impl->clean->desc : nullptr;
 }
-

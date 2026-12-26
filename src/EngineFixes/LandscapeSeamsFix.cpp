@@ -1,6 +1,6 @@
 #include "LandscapeSeamsFix.h"
-#include "Snapshot/Holders.h"
 #include "Snapshot/EngineReads.h"
+#include "Snapshot/Holders.h"
 
 #include "Features/TerrainHelper.h"
 #include "Globals.h"
@@ -847,35 +847,32 @@ void LandscapeSeamsFix::Install()
 
 bool LandscapeSeamsFix::RegisterHolders()
 {
-	Snapshot::Holders::Register({ .name = "LandscapeSeams.Quads", .bound = Snapshot::Holders::Bound::Process, .side = Snapshot::Holders::Side::Any,
-		.count = [] {
-			auto& fix = GetInstance();
-			std::shared_lock lock(fix.mutex);
-			return Snapshot::Holders::Count{ .items = fix.quads.size() };
-		},
+	Snapshot::Holders::Register({ .name = "LandscapeSeams.Quads", .bound = Snapshot::Holders::Bound::Process, .side = Snapshot::Holders::Side::Any, .count = [] {
+									 auto& fix = GetInstance();
+									 std::shared_lock lock(fix.mutex);
+									 return Snapshot::Holders::Count{ .items = fix.quads.size() };
+								 },
 		.limit = "one worldspace's quads: a worldspace change drops the unloaded quads of the others",
 		.holds = "a land quad's texture slots, border and weights, kept after it unloads so a new neighbour blends against it" });
-	Snapshot::Holders::Register({ .name = "LandscapeSeams.LoadedQuads", .bound = Snapshot::Holders::Bound::Record, .side = Snapshot::Holders::Side::Any,
-		.count = [] {
-			auto& fix = GetInstance();
-			std::shared_lock lock(fix.mutex);
-			return Snapshot::Holders::Count{ .items = fix.loadedQuads.size() };
-		},
+	Snapshot::Holders::Register({ .name = "LandscapeSeams.LoadedQuads", .bound = Snapshot::Holders::Bound::Record, .side = Snapshot::Holders::Side::Any, .count = [] {
+									 auto& fix = GetInstance();
+									 std::shared_lock lock(fix.mutex);
+									 return Snapshot::Holders::Count{ .items = fix.loadedQuads.size() };
+								 },
 		.holds = "a loaded land quad's geometry, held until the engine is its only other holder" });
-	Snapshot::Holders::Register({ .name = "LandscapeSeams.Retired", .bound = Snapshot::Holders::Bound::Frame, .side = Snapshot::Holders::Side::Any,
-		.count = [] {
-			auto& fix = GetInstance();
-			std::size_t retired = 0, queued = 0;
-			{
-				std::shared_lock lock(fix.mutex);
-				retired = fix.retiredGeometry.size();
-			}
-			{
-				std::scoped_lock lock(fix.queueMutex);
-				queued = fix.queuedReleases.size();
-			}
-			return Snapshot::Holders::Count{ .items = retired + queued };
-		},
+	Snapshot::Holders::Register({ .name = "LandscapeSeams.Retired", .bound = Snapshot::Holders::Bound::Frame, .side = Snapshot::Holders::Side::Any, .count = [] {
+									 auto& fix = GetInstance();
+									 std::size_t retired = 0, queued = 0;
+									 {
+										 std::shared_lock lock(fix.mutex);
+										 retired = fix.retiredGeometry.size();
+									 }
+									 {
+										 std::scoped_lock lock(fix.queueMutex);
+										 queued = fix.queuedReleases.size();
+									 }
+									 return Snapshot::Holders::Count{ .items = retired + queued };
+								 },
 		.holds = "a retired geometry reference (released at the next reset) or resources queued for the build lane to let go of" });
 	return true;
 }

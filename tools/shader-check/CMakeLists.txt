@@ -14,26 +14,43 @@ set(_extern "${CMAKE_CURRENT_LIST_DIR}/../../extern")
 set(_spirv_tools "${_extern}/BasicRHI/third_party/SPIRV-Tools")
 
 if(NOT TARGET SPIRV-Tools-opt)
-    set(SPIRV-Headers_SOURCE_DIR "${_extern}/BasicRHI/third_party/SPIRV-Headers")
+    set(SPIRV-Headers_SOURCE_DIR
+        "${_extern}/BasicRHI/third_party/SPIRV-Headers"
+    )
     set(SPIRV_SKIP_EXECUTABLES ON CACHE BOOL "" FORCE)
     set(SPIRV_SKIP_TESTS ON CACHE BOOL "" FORCE)
     set(SPIRV_WERROR OFF CACHE BOOL "" FORCE)
     set(SPIRV_TOOLS_BUILD_STATIC ON CACHE BOOL "" FORCE)
     set(SKIP_SPIRV_TOOLS_INSTALL ON CACHE BOOL "" FORCE)
-    add_subdirectory("${_spirv_tools}" "${CMAKE_CURRENT_BINARY_DIR}/SPIRV-Tools" EXCLUDE_FROM_ALL)
+    add_subdirectory(
+        "${_spirv_tools}"
+        "${CMAKE_CURRENT_BINARY_DIR}/SPIRV-Tools"
+        EXCLUDE_FROM_ALL
+    )
 endif()
 
 add_library(ShaderCheck STATIC ShaderCheck.cpp ShaderCheck.h)
 target_compile_features(ShaderCheck PUBLIC cxx_std_20)
 target_include_directories(ShaderCheck PUBLIC "${CMAKE_CURRENT_LIST_DIR}")
-target_include_directories(ShaderCheck SYSTEM PRIVATE "${_spirv_tools}" "${_spirv_tools}/include" "${_extern}/BasicRHI/third_party/SPIRV-Headers/include"
-    "$<TARGET_PROPERTY:SPIRV-Tools-opt,BINARY_DIR>/../.." "$<TARGET_PROPERTY:SPIRV-Tools-opt,BINARY_DIR>/../../..")
+target_include_directories(
+    ShaderCheck
+    SYSTEM
+    PRIVATE
+        "${_spirv_tools}"
+        "${_spirv_tools}/include"
+        "${_extern}/BasicRHI/third_party/SPIRV-Headers/include"
+        "$<TARGET_PROPERTY:SPIRV-Tools-opt,BINARY_DIR>/../.."
+        "$<TARGET_PROPERTY:SPIRV-Tools-opt,BINARY_DIR>/../../.."
+)
 target_link_libraries(ShaderCheck PRIVATE SPIRV-Tools-opt)
 
 if(PROJECT_IS_TOP_LEVEL)
     include("${_extern}/ORGModuleServices/cmake/ShaderStore.cmake")
     add_executable(shader-check main.cpp)
-    target_link_libraries(shader-check PRIVATE ShaderCheck ORGModuleServices::ShaderStore)
+    target_link_libraries(
+        shader-check
+        PRIVATE ShaderCheck ORGModuleServices::ShaderStore
+    )
 
     # run_tests.py --driver: what a GPU's driver makes of the test cases.
     find_package(Vulkan QUIET)

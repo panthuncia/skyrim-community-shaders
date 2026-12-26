@@ -18,7 +18,8 @@ namespace SwitchRegistry
 				if (!(kSwitches[i - 1].name < kSwitches[i].name))
 					return false;
 			return true;
-		}(), "kSwitches is in alphabetical order, each name once");
+		}(),
+			"kSwitches is in alphabetical order, each name once");
 
 		/** @brief Whether DCLF's features registered a_name. */
 		bool FeatureSwitch(std::string_view a_name)

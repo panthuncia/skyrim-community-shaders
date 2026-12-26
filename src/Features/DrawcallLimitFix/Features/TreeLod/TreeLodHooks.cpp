@@ -1,13 +1,13 @@
 // Tree LOD's engine side: the refill, AddGroup, RemoveGroup and block update hooks, on any thread, push events for the mirror.
 
+#include "Features/DrawcallLimitFix/Features/TreeLod/TreeLod.h"
+#include "Features/DrawcallLimitFix/Features/TreeLod/TreeLodMirror.h"
+#include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include "RenderGraph/Fatal.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneWriter.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/EngineAccess/HookSites.h"
 #include "SceneRenderer/Gpu/ScenePublish.h"
-#include "Features/DrawcallLimitFix/Features/TreeLod/TreeLod.h"
-#include "Features/DrawcallLimitFix/Features/TreeLod/TreeLodMirror.h"
-#include "RenderGraph/Fatal.h"
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 
 #include <algorithm>
 #include <bit>
@@ -22,7 +22,7 @@ namespace DCLF::Features::TreeLod
 		namespace Layout = ::DCLF::TreeInstances;
 
 		// The refill FUN_140504a40 and the shape's AddGroup and RemoveGroup (vfuncs 0x1E0, 0x1E8) are SceneWriterFramework's tree LOD calls.
-		constexpr Engine::Offset kBlockUpdate{ { 31659 }, { 30838 } };      // FUN_140503f70(block): refills the groups not up to date
+		constexpr Engine::Offset kBlockUpdate{ { 31659 }, { 30838 } };                    // FUN_140503f70(block): refills the groups not up to date
 		constexpr Engine::Offset kBlockUpdateSite{ { 31838, 0x1cf }, { 31051, 0x1df } };  // its one call, in the node update (FUN_140510730)
 		// The tree types: 0x28-byte entries (width +4, height +8, base shape +0x20) and their count. A type past the count takes the first entry.
 		constexpr Engine::Offset kTreeTypes{ { 402201 }, { 516088 } }, kTreeTypeCount{ { 402203 }, { 516090 } };

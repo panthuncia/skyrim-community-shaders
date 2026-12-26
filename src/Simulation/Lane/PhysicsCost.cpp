@@ -19,7 +19,6 @@ namespace Simulation::PhysicsCost
 	namespace
 	{
 
-
 		/** @brief CS_HAVOK_TIMING=1: the ragdoll loop's timings, for baselines. */
 		bool Timing()
 		{

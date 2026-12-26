@@ -2,8 +2,8 @@
 
 // The depth commit's hole event, for the report.
 
-#include <cstdint>
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include <cstdint>
 
 namespace DCLF::Features::Grass
 {

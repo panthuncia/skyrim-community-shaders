@@ -62,7 +62,8 @@ namespace SceneRenderer::MaterialPort
 		const auto& port = Extensions::MaterialPorts()[a_out.port];
 		// A port has no Lighting material feature. A property-snapshot port's object is a property, whose vtable has no GetFeature.
 		a_out.feature = a_out.port ? 0u : static_cast<std::uint32_t>(a_material.GetFeature());
-		a_out.size = a_out.materialClass ? Extensions::MaterialClassBytes(a_out.materialClass, a_material) : a_out.port ? port.materialBytes : VanillaClassSize(a_material);
+		a_out.size = a_out.materialClass ? Extensions::MaterialClassBytes(a_out.materialClass, a_material) : a_out.port ? port.materialBytes :
+		                                                                                                                  VanillaClassSize(a_material);
 		a_out.textureCount = 0;
 		a_out.ownTextures = {};
 		a_out.emptyOverlay = false;
@@ -130,8 +131,9 @@ namespace SceneRenderer::MaterialPort
 		void NoteFreed(const RE::BSShaderMaterial* a_material, const void* a_vtable)
 		{
 			if (foreignVtables.fetch_add(1, std::memory_order_relaxed) < 8)
-				logger::error("[DCLF] material capture: material {:p} has vtable {:p} outside any module (freed while a property still named it) on thread {}; "
-							  "no count taken, skipped",
+				logger::error(
+					"[DCLF] material capture: material {:p} has vtable {:p} outside any module (freed while a property still named it) on thread {}; "
+					"no count taken, skipped",
 					static_cast<const void*>(a_material), a_vtable, ::GetCurrentThreadId());
 		}
 
@@ -302,7 +304,8 @@ namespace SceneRenderer::MaterialPort
 		std::size_t at = 0;
 		auto put = [&](std::uint32_t a_word) { w.words[at++] = a_word; };
 		auto bits = [](float a_value) { return std::bit_cast<std::uint32_t>(a_value); };
-		auto targetClass = [](std::int32_t a_target, std::uint32_t a_count) { return a_target < 0 ? 0u : static_cast<std::uint32_t>(a_target) < a_count ? 1u : 2u; };
+		auto targetClass = [](std::int32_t a_target, std::uint32_t a_count) { return a_target < 0 ? 0u : static_cast<std::uint32_t>(a_target) < a_count ? 1u :
+			                                                                                                                                              2u; };
 		const auto& v = a_vanilla;
 		put(std::uint32_t(v.sampled) | std::uint32_t(v.shaderKnown) << 1 | std::uint32_t(v.lodTexParamsZ != 0) << 2 | std::uint32_t(v.landSnowZ != 0) << 3 |
 			std::uint32_t(v.ambientSpecularWritten) << 4 | std::uint32_t(v.snowRimW != 0) << 5 | std::uint32_t(v.fullBright != 0) << 6 | std::uint32_t(v.plainSnowSparkle) << 7 |

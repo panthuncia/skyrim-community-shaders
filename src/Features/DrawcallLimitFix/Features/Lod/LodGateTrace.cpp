@@ -118,7 +118,8 @@ namespace DCLF::Features::Lod::Gates::Trace
 		out.forced = row.forced;
 		out.flipped = row.flipped;
 		out.open = !row.retired && !row.flipped;
-		out.ageMs = Ms(row.openNs, row.flipped ? row.flipNs : row.retired ? row.retiredNs : state.endNs);
+		out.ageMs = Ms(row.openNs, row.flipped ? row.flipNs : row.retired ? row.retiredNs :
+																			state.endNs);
 		out.pending = row.pending;
 		out.unmirrored = row.unmirrored;
 		return out;
@@ -135,10 +136,13 @@ namespace DCLF::Features::Lod::Gates::Trace
 			"token,state,opened_ms,flipped_ms,retired_ms,open_for_ms,incoming_roots,outgoing_roots,incoming_geometries,outgoing_geometries,pending,"
 			"most_pending,unmirrored\n";
 		for (const auto& [token, row] : state.gates) {
-			const char* name = row.retired ? (row.forced ? (row.flipped ? "forced after its flip" : "forced open") : "retired") : row.flipped ? "flipped" : "open";
+			const char* name = row.retired ? (row.forced ? (row.flipped ? "forced after its flip" : "forced open") : "retired") : row.flipped ? "flipped" :
+			                                                                                                                                    "open";
 			const auto at = [&](std::uint64_t a_ns) { return a_ns ? fmt::format("{:.1f}", WindowMs(state, a_ns)) : std::string(); };
 			out += fmt::format("{},{},{},{},{},{:.1f},{},{},{},{},{},{},{}\n", token, name, at(row.openNs), row.flipped ? at(row.flipNs) : std::string(), at(row.retiredNs),
-				Ms(row.openNs, row.flipped ? row.flipNs : row.retired ? row.retiredNs : state.endNs), row.incomingRoots, row.outgoingRoots, row.incomingGeometries,
+				Ms(row.openNs, row.flipped ? row.flipNs : row.retired ? row.retiredNs :
+																		state.endNs),
+				row.incomingRoots, row.outgoingRoots, row.incomingGeometries,
 				row.outgoingGeometries, row.pending, row.maxPending, row.unmirrored);
 		}
 		if (state.dropped)

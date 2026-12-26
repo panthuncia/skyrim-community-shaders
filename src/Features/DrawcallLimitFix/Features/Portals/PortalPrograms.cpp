@@ -4,14 +4,16 @@
 // Helpers.h first, in its own include block, because volk must precede every Vulkan header.
 #include "SceneRenderer/Render/Resources/Helpers.h"
 
-#include "SceneRenderer/Render/Main/Resources.h"
 #include "Features/DrawcallLimitFix/Features/Portals/Diagnostics/PortalHistory.h"
 #include "Features/DrawcallLimitFix/Features/Portals/DrawnView.h"
 #include "Features/DrawcallLimitFix/Features/Portals/PortalBatch.h"
 #include "Features/DrawcallLimitFix/Features/Portals/PortalPrograms.h"
 #include "Features/DrawcallLimitFix/Features/Portals/PortalViews.h"
 #include "Features/DrawcallLimitFix/Features/Portals/Portals.h"
+#include "SceneRenderer/Render/Main/Resources.h"
 
+#include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include "RenderGraph/Async/Retirement.h"
 #include "SceneRenderer/Extensions/Commits.h"
 #include "SceneRenderer/Extensions/CullInputs.h"
 #include "SceneRenderer/Extensions/PassContext.h"
@@ -21,10 +23,8 @@
 #include "SceneRenderer/Render/Payload/Versioned.h"
 #include "SceneRenderer/Render/Resources/SceneBufferSet.h"
 #include "SceneRenderer/Render/Resources/SceneBuffers.h"
-#include "RenderGraph/Async/Retirement.h"
 #include "Snapshot/FrameCamera.h"
 #include "State.h"
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 
 #include <ORGModuleServices/BackingPool.h>
 #include <ORGModuleServices/GrowableBufferTypes.h>

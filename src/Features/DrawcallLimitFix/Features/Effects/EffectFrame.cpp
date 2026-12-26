@@ -2,17 +2,17 @@
 // effects' depth. Sampled on the render thread by each commit; the game's values among them (the lights, the blood globals) come from
 // the frame's globals, which DCLF's frame start took on the game side.
 
+#include "Features/DrawcallLimitFix/Features/Effects/EffectConstants.h"
 #include "Features/DrawcallLimitFix/Features/Effects/Effects.h"
+#include "Globals.h"
+#include "RenderGraph/Native/WorldPass.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/Shading/FrameGlobals.h"
-#include "Features/DrawcallLimitFix/Features/Effects/EffectConstants.h"
-#include "Globals.h"
 #include "Snapshot/EngineReads.h"
 #include "Snapshot/FrameCamera.h"
-#include "RenderGraph/Native/WorldPass.h"
 
-#include "Features/TerrainBlending/TerrainBlendingPasses.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include "Features/TerrainBlending/TerrainBlendingPasses.h"
 
 #include <array>
 #include <cstddef>
@@ -107,7 +107,7 @@ namespace DCLF::Features::Effects
 		void* SoftDepthView()
 		{
 			return CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer) ? static_cast<void*>(CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer)->GetDepthStencilData().depthStencils[RE::RENDER_TARGETS_DEPTHSTENCIL::kPOST_ZPREPASS_COPY].depthSRV) :
-			                                 nullptr;
+			                                                                       nullptr;
 		}
 	}
 
@@ -119,7 +119,6 @@ namespace DCLF::Features::Effects
 		a_context.RegisterFrameConstantRow({ "effect light", kEffectLightFrameRow, &SampleRow<&SampleEffectLight> });
 		a_context.RegisterFrameConstantRow({ "effect blood", kEffectBloodFrameRow, &SampleRow<&SampleEffectBlood> });
 		a_context.RegisterFrameConstantRow({ "effect cloud light", kEffectCloudLightFrameRow, &SampleRow<&SampleEffectCloudLight> });
-		a_context.RegisterFrameTexture({ .name = "effect soft depth", .textureRegister = kSoftDepthRegister, .view = &SoftDepthView,
-			.graphResources = { TerrainBlendingPasses::kBlendedDepthId } });
+		a_context.RegisterFrameTexture({ .name = "effect soft depth", .textureRegister = kSoftDepthRegister, .view = &SoftDepthView, .graphResources = { TerrainBlendingPasses::kBlendedDepthId } });
 	}
 }

@@ -62,9 +62,9 @@ namespace SceneRenderer::Scene
 			bool fading = false;  // bound from a fading pass (kFadingHint)
 		};
 		std::vector<ResidentCounted> residentCounted;
-		std::vector<std::uint32_t> residentsTouched;   // since the last KeepResidentsAlive
+		std::vector<std::uint32_t> residentsTouched;  // since the last KeepResidentsAlive
 		SlotMembers pipelineMembers;
-		std::vector<std::uint32_t> materialMembers;    // by material slot: resident count
+		std::vector<std::uint32_t> materialMembers;  // by material slot: resident count
 		// Cleared again where no resident holds them.
 		std::vector<std::uint32_t> joinMarkedPipelines, joinMarkedMaterials;
 		// Keeps its pipeline and material used so they get built and resolved before the switch.
@@ -94,14 +94,14 @@ namespace SceneRenderer::Scene
 			std::uint32_t object = ~0u, frame = 0;
 			bool valid = false;
 		};
-		std::vector<ResidencyTraceLeave> traceDrops;      // by object slot: its last departure
-		std::vector<std::uint32_t> traceLastUncounted;    // by pipeline slot
+		std::vector<ResidencyTraceLeave> traceDrops;    // by object slot: its last departure
+		std::vector<std::uint32_t> traceLastUncounted;  // by pipeline slot
 		ankerl::unordered_dense::map<PipelineKey, ResidencyTraceLeave, PipelineKeyHash> traceLeft;
 		std::uint32_t traceLogged = 0;
 		// Catches a move split across passes.
 		ankerl::unordered_dense::map<const RE::BSGeometry*, std::uint32_t> erasedByDetach;
 		std::uint64_t splitMoves = 0;
-		ankerl::unordered_dense::set<const RE::BSGeometry*> residentJoining;  // this pass's resident passes, until patched
+		ankerl::unordered_dense::set<const RE::BSGeometry*> residentJoining;       // this pass's resident passes, until patched
 		ankerl::unordered_dense::set<const RE::BSGeometry*> residentLayerJoining;  // the layers'
 	};
 }

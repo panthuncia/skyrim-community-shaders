@@ -6,9 +6,9 @@
 
 #include "SceneRenderer/Api/FrameValues.h"
 #include "SceneRenderer/Api/ObjectContributors.h"
+#include "SceneRenderer/EngineAccess/Capture/SceneCapture.h"
 #include "SceneRenderer/Extensions/ClassifyInputs.h"
 #include "SceneRenderer/Settings/Toggles.h"
-#include "SceneRenderer/EngineAccess/Capture/SceneCapture.h"
 
 #include <array>
 #include <cstddef>
@@ -309,8 +309,8 @@ namespace SceneRenderer::Extensions
 	{
 		std::array<ReferenceFactEntry, kReferenceFactSlots> facts{};  // by ReferenceFactId::index
 		std::uint32_t factCount = 0;
-		std::uint32_t factBits = 0;   // node record fact bits taken
-		std::uint32_t factsNone = 0;  // each fact's none value in its bits
+		std::uint32_t factBits = 0;                                                   // node record fact bits taken
+		std::uint32_t factsNone = 0;                                                  // each fact's none value in its bits
 		std::array<std::string, SceneCapture::kGeometryExtraSlots> geometryExtras{};  // by GeometryExtraId::index
 		std::uint32_t geometryExtraCount = 0;
 		float (*projectedValue)(const Api::LightingJoinView& a_view) = nullptr;  // null means 0

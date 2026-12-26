@@ -19,7 +19,7 @@ namespace SceneRenderer::Draws
 
 	struct GraphConditions
 	{
-		bool interior = false;  // interiors have no grass and no tree LOD
+		bool interior = false;         // interiors have no grass and no tree LOD
 		bool twoPassOcclusion = true;  // cull mode 2, which needs the HZB and depth phase 2
 		// The CPU-driven pipeline. DCLF epochs keep only their CPU-pipeline passes, and the direct sites do the draws.
 		// The GPU-driven graph also draws the forward families, first person's included, on the CPU pipeline's forward sites.
@@ -64,7 +64,6 @@ namespace SceneRenderer::Draws
 
 	/** @brief Render thread: records the conditions the attached graphs were built for. */
 	void AttachGraphConditions(std::shared_ptr<const GraphConditions> a_conditions);
-
 
 	/** @brief Any thread: whether the attached graph is the CPU pipeline's, which decides whether direct sites or epochs draw. */
 	bool GraphBuiltForCpu();

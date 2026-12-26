@@ -245,8 +245,8 @@ void DynamicCubemaps::UpdateCubemap()
 void DynamicCubemaps::PostDeferred()
 {
 	boundReflectionsId = !cubemapValid[activeReflections ? 1 : 0] ? std::string_view{} :
-	                     activeReflections                       ? DynamicCubemapsPasses::kEnvReflectionsBC6HId :
-	                                                               DynamicCubemapsPasses::kEnvBC6HId;
+	                     activeReflections                        ? DynamicCubemapsPasses::kEnvReflectionsBC6HId :
+	                                                                DynamicCubemapsPasses::kEnvBC6HId;
 }
 
 void DynamicCubemaps::SetupResources()

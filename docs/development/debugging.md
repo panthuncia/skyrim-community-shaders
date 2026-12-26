@@ -24,10 +24,10 @@ of them.
 
 The "Graphics API" settings choose the mode for the next start. The switches override them.
 
-| Mode | Set by | What runs | Use it for |
-|---|---|---|---|
-| Vulkan | `CS_ORG_NATIVE_BACKEND=vulkan` | The render graph on its own render thread | The default |
-| DirectX 12 | `CS_ORG_NATIVE_BACKEND=d3d12` | The same on D3D12 | Tells a Vulkan or driver fault from one of ours |
+| Mode                    | Set by                                                    | What runs                                                              | Use it for                                                    |
+| ----------------------- | --------------------------------------------------------- | ---------------------------------------------------------------------- | ------------------------------------------------------------- |
+| Vulkan                  | `CS_ORG_NATIVE_BACKEND=vulkan`                            | The render graph on its own render thread                              | The default                                                   |
+| DirectX 12              | `CS_ORG_NATIVE_BACKEND=d3d12`                             | The same on D3D12                                                      | Tells a Vulkan or driver fault from one of ours               |
 | Lockstep, on either API | "Multithreaded engine" off, or `CS_ORG_NATIVE_LOCKSTEP=1` | No render thread: input, update and render in order on the main thread | The compatibility mode; tells a threading fault from a port's |
 
 - Right in lockstep only: the render thread, the simulation lane, presentation interpolation, or a race between the game
@@ -38,19 +38,19 @@ The "Graphics API" settings choose the mode for the next start. The switches ove
 
 ## Pick the tool
 
-| You see | Start with |
-|---|---|
-| A wrong picture that stays | Screenshots in two modes; [Wrong pictures](#wrong-pictures) |
-| Something flashes for a frame or two | [Flicker](#flicker) |
-| Something is missing or wrongly placed in DCLF's drawing | `CS_DCLF_PARITY=1` and a [diagnostic capture](./diagnostic-capture.md) |
-| Wrong values on the GPU | [Looking at GPU data](#looking-at-gpu-data) |
-| Wrong order, barriers or waits in the graph | The [schedule window](./render-graph-schedule.md) |
-| Vulkan or D3D12 misuse suspected | `CS_ORG_NATIVE_VALIDATION=1`; [validation](./dclf-validation.md#the-vulkan-validation-layer) |
-| Stutter, low frame rate | [Performance](#performance) |
-| Growing or high memory | [Memory](#memory) |
-| A crash, hang or lost device | [Crashes, hangs and lost devices](#crashes-hangs-and-lost-devices) |
-| The game stops at an address lookup | [Address Library audit](#address-library-audit) |
-| A problem on a player's machine | Ask for a [diagnostic capture](./diagnostic-capture.md): one zip with logs, settings, timings and the scene's state |
+| You see                                                  | Start with                                                                                                          |
+| -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| A wrong picture that stays                               | Screenshots in two modes; [Wrong pictures](#wrong-pictures)                                                         |
+| Something flashes for a frame or two                     | [Flicker](#flicker)                                                                                                 |
+| Something is missing or wrongly placed in DCLF's drawing | `CS_DCLF_PARITY=1` and a [diagnostic capture](./diagnostic-capture.md)                                              |
+| Wrong values on the GPU                                  | [Looking at GPU data](#looking-at-gpu-data)                                                                         |
+| Wrong order, barriers or waits in the graph              | The [schedule window](./render-graph-schedule.md)                                                                   |
+| Vulkan or D3D12 misuse suspected                         | `CS_ORG_NATIVE_VALIDATION=1`; [validation](./dclf-validation.md#the-vulkan-validation-layer)                        |
+| Stutter, low frame rate                                  | [Performance](#performance)                                                                                         |
+| Growing or high memory                                   | [Memory](#memory)                                                                                                   |
+| A crash, hang or lost device                             | [Crashes, hangs and lost devices](#crashes-hangs-and-lost-devices)                                                  |
+| The game stops at an address lookup                      | [Address Library audit](#address-library-audit)                                                                     |
+| A problem on a player's machine                          | Ask for a [diagnostic capture](./diagnostic-capture.md): one zip with logs, settings, timings and the scene's state |
 
 ## Wrong pictures
 
@@ -89,11 +89,11 @@ From the least effort to the most:
    placement rows, palettes and textures the frame draws with.
 4. **A readback of your own,** for a value no report has. Write the value to a small buffer in the shader and copy it out with
    `org::RunReadback` (`extern/OpenRenderGraph/include/Render/RunReadback.h`).
-   - The copy belongs to the graph's kept recordings, and the CPU reads it when the same slot runs again, some frames later.
-     Nothing waits for the GPU. Never add a map or a flush that waits: it hides the timing faults you are looking for.
-   - Every result has a stamp that says which run wrote it. Compare it before you believe a value.
-   - Examples: `Diagnostics/Draws/CullCounters.cpp` (DCLF) and the wrapper in `PostProcessing/PostEffect.h`.
-   - Keep it in your branch only, or behind a switch.
+    - The copy belongs to the graph's kept recordings, and the CPU reads it when the same slot runs again, some frames later.
+      Nothing waits for the GPU. Never add a map or a flush that waits: it hides the timing faults you are looking for.
+    - Every result has a stamp that says which run wrote it. Compare it before you believe a value.
+    - Examples: `Diagnostics/Draws/CullCounters.cpp` (DCLF) and the wrapper in `PostProcessing/PostEffect.h`.
+    - Keep it in your branch only, or behind a switch.
 5. **RenderDoc** captures the next frame from its panel in the menu, if your version supports the device's descriptor extensions.
 6. **The driver's shader code,** when the HLSL is right and the result isn't: `BASICRHI_VK_DUMP_ISA=<folder>`.
 
@@ -127,12 +127,12 @@ Report what your change adds or saves in its own passes, hooks or jobs. A whole 
 
 **First copy the log folder** (`Documents\My Games\Skyrim Special Edition\SKSE`): the next start writes a new log.
 
-| You have | Look at |
-|---|---|
-| A crash | The `[CRASH]` lines, the crash logger's file, `CommunityShaders.dmp`: [CPU crashes](./dclf-validation.md#cpu-crashes) |
-| A hang | `CommunityShaders-Hang-<time>.txt`, the stuck thread first: [Hangs](./dclf-validation.md#hangs) |
-| A lost device | The last errors in `CommunityShaders.log`, then [GPU crashes](./dclf-validation.md#gpu-crashes) |
-| A message box that ends the game | It names the rule that was broken. These stops are deliberate. |
+| You have                         | Look at                                                                                                               |
+| -------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| A crash                          | The `[CRASH]` lines, the crash logger's file, `CommunityShaders.dmp`: [CPU crashes](./dclf-validation.md#cpu-crashes) |
+| A hang                           | `CommunityShaders-Hang-<time>.txt`, the stuck thread first: [Hangs](./dclf-validation.md#hangs)                       |
+| A lost device                    | The last errors in `CommunityShaders.log`, then [GPU crashes](./dclf-validation.md#gpu-crashes)                       |
+| A message box that ends the game | It names the rule that was broken. These stops are deliberate.                                                        |
 
 - `DXVK_DEBUG=hang` records how far the GPU got. Set it before you try to catch a lost device: without it the loss says nothing.
 - Then do the same with `CS_ORG_NATIVE_VALIDATION=1`.
@@ -143,7 +143,7 @@ Report what your change adds or saves in its own passes, hooks or jobs. A whole 
   with `ORG_GPU_LEDGER=1` and `0`. `extern/OpenRenderGraph/docs/gpu-memory-ledger.md` describes the checks and the report.
 - `ORG_GPU_LEDGER_HANDLES=1` (with `ORG_GPU_LEDGER=2`) also checks the textures and buffers that passes read through descriptors. Use it for a page fault or
   a lost device after textures were replaced (a resize, an upscaler change), and for garbage that looks like another texture. `[GPULEDGER] handle of a dead
-  resource` names the pass, the binding and the slot: a kept list was not recorded again when its texture went.
+resource` names the pass, the binding and the slot: a kept list was not recorded again when its texture went.
 - If it finds nothing and a freed texture is still read, the index didn't come from a pass's declared views, or the shader didn't use the index that we gave it.
   The second is a known fault of NVIDIA's D3D12 driver, with a workaround (`ORG_NV_STABLE_SLOTS`):
   [how to tell](./render-graph.md#hazard-nvidias-d3d12-driver-keeps-old-descriptor-indices).

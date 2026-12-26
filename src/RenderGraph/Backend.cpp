@@ -38,7 +38,7 @@ namespace RenderGraph::Backend
 	{
 		s_d3d12StartInstance.store(a_supported, std::memory_order_release);
 		logger::info("[ORG] D3D12 first instance: {}", a_supported ? "SV_StartInstanceLocation (Shader Model 6.8)" :
-		                                                             "root constant per draw (the device lacks Shader Model 6.8 or extended command info)");
+																	 "root constant per draw (the device lacks Shader Model 6.8 or extended command info)");
 	}
 
 	bool D3D12InstanceWord()
@@ -66,4 +66,3 @@ namespace RenderGraph::Backend
 #endif
 	}
 }
-

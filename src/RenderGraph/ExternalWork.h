@@ -52,4 +52,3 @@ namespace RenderGraph::ExternalWork
 	/** @brief Waits for the client's submissions and drops it, before the host goes. */
 	void Shutdown();
 }
-

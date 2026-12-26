@@ -5,12 +5,12 @@
 
 #include "EnginePorts/Buffers/EngineBuffers.h"
 #include "EnginePorts/CodeCheck.h"
-#include "Utils/Switches.h"
 #include "Features/DrawcallLimitFix/Diagnostics/Draws/DrawsView.h"
 #include "SceneRenderer/Gpu/GpuResources.h"
 #include "SceneRenderer/Render/Internal.h"
 #include "SceneRenderer/Render/Payload/Geometry.h"
 #include "SceneRenderer/Scene/FrameView/FrameView.h"
+#include "Utils/Switches.h"
 
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "RenderGraph/RenderGraphRuntime.h"
@@ -137,8 +137,7 @@ namespace DCLF::Diagnostics::MeshCapture
 
 		ObjectFacts FactsOfShape(const RE::BSGeometry& a_shape, std::string&& a_ownMesh)
 		{
-			return { .lod = IsObjectLod(&a_shape), .skinned = a_shape.GetGeometryRuntimeData().skinInstance != nullptr, .type = static_cast<std::uint32_t>(const_cast<RE::BSGeometry&>(a_shape).GetType().underlying()),
-				.chain = Chain(&a_shape), .material = Material(a_shape), .world = a_shape.world, .centre = a_shape.worldBound.center, .radius = a_shape.worldBound.radius, .ownMesh = std::move(a_ownMesh) };
+			return { .lod = IsObjectLod(&a_shape), .skinned = a_shape.GetGeometryRuntimeData().skinInstance != nullptr, .type = static_cast<std::uint32_t>(const_cast<RE::BSGeometry&>(a_shape).GetType().underlying()), .chain = Chain(&a_shape), .material = Material(a_shape), .world = a_shape.world, .centre = a_shape.worldBound.center, .radius = a_shape.worldBound.radius, .ownMesh = std::move(a_ownMesh) };
 		}
 
 		const Draws::IndexPool* Pool()

@@ -5,6 +5,8 @@
 #include "Features/DrawcallLimitFix/Features/Portals/Portals.h"
 #include "Features/DrawcallLimitFix/Features/Portals/RoomVisibility.h"
 
+#include "Features/DrawcallLimitFix/Features/Portals/PortalShapes.h"
+#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneWriter.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/EngineAccess/HookSites.h"
@@ -12,9 +14,7 @@
 #include "SceneRenderer/Extensions/EngineEvents.h"
 #include "SceneRenderer/Render/FrameDriver.h"
 #include "SceneRenderer/Settings/Switches.h"
-#include "Features/DrawcallLimitFix/Features/Portals/PortalShapes.h"
 #include "Testing/Testing.h"
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 
 #include <atomic>
 #include <chrono>
@@ -255,12 +255,9 @@ namespace DCLF::Features::Portals
 		void Install(Api::InstallContext& a_context)
 		{
 			a_context.RegisterSwitch({ .name = "CS_DCLF_PORTAL_UNIFORM_SCAN", .kind = Api::SwitchKind::Diagnostic, .description = "Evaluate portal batches with the diagnostic uniform instruction scan" });
-			a_context.RegisterSwitch({ .name = "CS_DCLF_ENGINE_WALK", .kind = Api::SwitchKind::Parity,
-				.description = "1: native keeps the engine's main camera walk and its world bound refreshes" });
-			a_context.RegisterSwitch({ .name = "CS_DCLF_PORTAL_TRACE", .kind = Api::SwitchKind::Diagnostic,
-				.description = "Portal batches write each query's decision trace" });
-			a_context.RegisterSwitch({ .name = "CS_DCLF_PORTAL_DUMP", .kind = Api::SwitchKind::Diagnostic,
-				.description = "1: log the main camera's portal walk every 300 walks: start rooms, portals, occluders, programs; 2: also one line per root with its room, and one line per room placement of a reference in an interior with rooms. A diagnostic capture writes one dump with every root to its portals.txt whatever this is set to" });
+			a_context.RegisterSwitch({ .name = "CS_DCLF_ENGINE_WALK", .kind = Api::SwitchKind::Parity, .description = "1: native keeps the engine's main camera walk and its world bound refreshes" });
+			a_context.RegisterSwitch({ .name = "CS_DCLF_PORTAL_TRACE", .kind = Api::SwitchKind::Diagnostic, .description = "Portal batches write each query's decision trace" });
+			a_context.RegisterSwitch({ .name = "CS_DCLF_PORTAL_DUMP", .kind = Api::SwitchKind::Diagnostic, .description = "1: log the main camera's portal walk every 300 walks: start rooms, portals, occluders, programs; 2: also one line per root with its room, and one line per room placement of a reference in an interior with rooms. A diagnostic capture writes one dump with every root to its portals.txt whatever this is set to" });
 			a_context.RegisterMainCullInput({ .name = "portals",
 				.noProgram = kPortalNoProgram,
 				.programsVersion = &ProgramsVersion,

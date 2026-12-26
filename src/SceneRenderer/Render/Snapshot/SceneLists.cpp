@@ -14,9 +14,9 @@
 
 #include <chrono>
 #include <compare>
-#include <tuple>
 #include <cstring>
 #include <iterator>
+#include <tuple>
 
 namespace SceneRenderer::Draws::detail
 {
@@ -186,8 +186,8 @@ namespace SceneRenderer::Draws::detail
 		std::shared_ptr<BaseLists> base;
 		std::shared_ptr<Direct::ArgsChunks> args;
 		std::shared_ptr<SequenceChunks> sequences;
-		std::uint32_t persistent = 0;      // sequences in the store
-		std::uint32_t deadSequences = 0;   // ... no live lane draws
+		std::uint32_t persistent = 0;     // sequences in the store
+		std::uint32_t deadSequences = 0;  // ... no live lane draws
 		std::vector<std::uint64_t> deadBits;
 		std::size_t deadLanes = 0;
 		// Lanes added since the base, per view, live or gone.
@@ -749,9 +749,10 @@ namespace SceneRenderer::Draws::detail
 		const auto w = std::exchange(s.window, {});
 		if (!w.sets)
 			return {};
-		return fmt::format("[DCLF] scene lists: {} sets ({:.2f} ms each, compactions on the builder included), {} compactions on the builder ({:.1f} ms each), {} on the "
-						   "pool ({:.1f} ms each), {:.1f} objects re-emitted and {:.1f} re-laid (sphere) a set; base {} lanes ({} dead), delta {} lanes, {} persistent "
-						   "sequences ({} dead); {:.1f} KB uploaded a set",
+		return fmt::format(
+			"[DCLF] scene lists: {} sets ({:.2f} ms each, compactions on the builder included), {} compactions on the builder ({:.1f} ms each), {} on the "
+			"pool ({:.1f} ms each), {:.1f} objects re-emitted and {:.1f} re-laid (sphere) a set; base {} lanes ({} dead), delta {} lanes, {} persistent "
+			"sequences ({} dead); {:.1f} KB uploaded a set",
 			w.sets, w.setMs / w.sets, w.compactions, w.compactions ? w.compactMs / w.compactions : 0.0, w.asyncCompactions,
 			w.asyncCompactions ? w.asyncMs / w.asyncCompactions : 0.0, double(w.reemitted) / w.sets, double(w.resphered) / w.sets,
 			s.base ? s.base->laneCount : 0, s.deadLanes, s.deltaLanes, s.persistent, s.deadSequences, double(w.uploaded) / w.sets / 1024.0);

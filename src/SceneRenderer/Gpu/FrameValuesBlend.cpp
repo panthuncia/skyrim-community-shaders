@@ -44,7 +44,8 @@ namespace SceneRenderer
 				const auto at = PaletteRowsOf(offset, held.rows);
 				if (std::size_t(at.current) + held.rows > drawn.palettes.Size())
 					continue;
-				const auto& camera = !held.firstPerson ? a_job.drawnCamera : held.anchor.valid ? held.anchor : unanchored;
+				const auto& camera = !held.firstPerson ? a_job.drawnCamera : held.anchor.valid ? held.anchor :
+				                                                                                 unanchored;
 				// A frozen system seen from where it was last expanded draws the rows it has, and so does a first-person one between two
 				// samples: its anchor stays, and the placement row alone follows the drawn view.
 				if (held.expanded == held.copy && held.expandedCamera == camera) {

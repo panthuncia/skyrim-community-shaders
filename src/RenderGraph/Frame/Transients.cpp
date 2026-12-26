@@ -57,8 +57,9 @@ namespace RenderGraph::Frame::Transients
 		auto& state = Get();
 		state.host = &a_host;
 		state.on.store(true, std::memory_order_release);
-		logger::info("[ORG] frame arena: epochs by their place in the frame (CS stages' transients share one arena by it; every graph counts for "
-					 "the frame transients' derived spans): {}",
+		logger::info(
+			"[ORG] frame arena: epochs by their place in the frame (CS stages' transients share one arena by it; every graph counts for "
+			"the frame transients' derived spans): {}",
 			list);
 		return true;
 	}
@@ -74,4 +75,3 @@ namespace RenderGraph::Frame::Transients
 		return std::pair{ found->label, FromAlias(found->span) };
 	}
 }
-

@@ -46,8 +46,8 @@ public:
 	// Guarded by shaderDefinesMutex; read it through GetDefinesString().
 	std::string shaderDefinesString = "";
 	std::shared_ptr<const std::vector<std::pair<std::string, std::string>>> shaderDefines = std::make_shared<const std::vector<std::pair<std::string, std::string>>>();  // the user's defines, then the feature defines; needed to avoid dangling pointers
-	std::vector<std::pair<std::string, std::string>> userShaderDefines;  // parsed from shaderDefinesString
-	std::vector<std::string> featureShaderDefines;                       // set by features through SetFeatureDefine()
+	std::vector<std::pair<std::string, std::string>> userShaderDefines;                                                                                                  // parsed from shaderDefinesString
+	std::vector<std::string> featureShaderDefines;                                                                                                                       // set by features through SetFeatureDefine()
 	// Guarded by shaderDefinesMutex. Moves when shaderDefines changes; each revision's list is kept (GetDefinesAt).
 	std::uint64_t shaderDefinesRevision = 1;
 	std::vector<std::shared_ptr<const std::vector<std::pair<std::string, std::string>>>> shaderDefinesHistory{ shaderDefines };  // index: revision - 1
@@ -510,7 +510,6 @@ public:
 	std::unordered_map<std::string, bool>& GetDisabledFeatures();
 	void SetFeatureFavorite(const std::string& featureName, bool isFavorite);
 	bool IsFeatureFavorite(const std::string& featureName);
-
 
 	std::unordered_map<std::string, bool> disabledFeatures;
 	std::unordered_map<std::string, bool> favoriteFeatures;

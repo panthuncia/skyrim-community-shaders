@@ -10,7 +10,7 @@
 	X(SRV, Texture2D<float4>, ColorTexture, 0)  \
 	X(SRV, Texture2D<float4>, MaskTexture, 2)   \
 	X(SRV, Texture2D<float4>, AlbedoTexture, 3) \
-	X(CBUFFER, SSSConstants, PerFrameSSS, 1)     \
+	X(CBUFFER, SSSConstants, PerFrameSSS, 1)    \
 	X(PUSH, uint, SkinRectIndex, 2)
 ORG_PUSH_BLOCK(DIFFUSE_EXTRACTION_RESOURCES(ORG_HANDLE))
 

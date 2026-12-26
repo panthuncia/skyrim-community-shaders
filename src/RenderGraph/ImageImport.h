@@ -48,7 +48,7 @@ namespace RenderGraph
 		enum class Kind : std::uint32_t
 		{
 			ContextTracked,  // the native context's own path on an image the graph tracks
-			ContextRace, // the same, where the graph may hold it in another layout
+			ContextRace,     // the same, where the graph may hold it in another layout
 			ViewFromGraph,   // a view (Drawcall Limit Fix) of an image the graph moves, made on the graph resource in the read-only layout
 			Routed,          // the native context's work on a tracked image sent through ORG's external client
 			Count

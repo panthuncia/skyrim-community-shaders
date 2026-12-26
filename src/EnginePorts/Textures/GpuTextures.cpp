@@ -1,9 +1,8 @@
 // The texture registry, the import lane and the samplers.
 
-
 // volk must precede every Vulkan header in this translation unit.
-#include <rhi_interop_vulkan.h>
 #include "Snapshot/Holders.h"
+#include <rhi_interop_vulkan.h>
 
 #include "RenderGraph/Async/Lanes.h"
 #include "RenderGraph/Backend.h"
@@ -16,34 +15,34 @@
 #include "Globals.h"
 #include "Utils/D3D.h"
 
-#include "RenderGraph/Native/NativeInterop.h"
-#include "RenderGraph/Frame/FrameDriver.h"
-#include "RenderGraph/Native/Native.h"
 #include "EnginePorts/Textures/EngineTextures.h"
 #include "EnginePorts/Textures/SideTextures.h"
+#include "EnginePorts/Textures/TextureFeedback.h"
 #include "EnginePorts/Tripwire/Tripwire.h"
+#include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include "RenderGraph/Frame/FrameDriver.h"
+#include "RenderGraph/Native/Native.h"
+#include "RenderGraph/Native/NativeInterop.h"
 #include "RenderGraph/Relocation/Holders.h"
 #include "RenderGraph/RenderGraphRuntime.h"
 #include "RenderGraph/ShaderBindings.h"
 #include "RenderGraph/UndeclaredAccess.h"
-#include "EnginePorts/Textures/TextureFeedback.h"
 #include "TextureStreaming/Policy.h"
 #include "TextureStreaming/Streamer.h"
 #include "Vram/GraphMemory.h"
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 
+#include <ORGModuleServices/Async/PublishedValue.h>
 #include <OpenRenderGraph/Host/HostAccess.h>
 #include <OpenRenderGraph/Host/HostOptions.h>
-#include <Render/RenderGraph/RenderGraph.h>
-#include <Render/Runtime/ResourceCleanupQueue.h>
 #include <Render/BindingTable.h>
+#include <Render/RenderGraph/RenderGraph.h>
 #include <Render/Runtime/DescriptorServiceAccess.h>
 #include <Render/Runtime/IDescriptorService.h>
+#include <Render/Runtime/ResourceCleanupQueue.h>
 #include <Resources/BackedResource.h>
 #include <Resources/Resource.h>
-#include <rhi_helpers.h>
-#include <ORGModuleServices/Async/PublishedValue.h>
 #include <Tracy/Tracy.hpp>
+#include <rhi_helpers.h>
 
 #include <atomic>
 #include <chrono>
@@ -106,8 +105,9 @@ namespace DCLF
 			static std::set<rhi::Format> noted;
 			std::lock_guard lock(mutex);
 			if (noted.insert(a_format).second)
-				logger::warn("[DCLF] Game texture views of format {} refused ({}): BasicRHI stores it as {} (backend {}, swizzle {:X}), the D3D11 view's format is {}, swizzle {:X}; "
-							 "their draws are not drawn",
+				logger::warn(
+					"[DCLF] Game texture views of format {} refused ({}): BasicRHI stores it as {} (backend {}, swizzle {:X}), the D3D11 view's format is {}, swizzle {:X}; "
+					"their draws are not drawn",
 					static_cast<int>(a_format), a_why, static_cast<int>(a_support.storedAs), a_support.backendFormat, a_support.srvSwizzle, static_cast<int>(a_viewFormat), a_viewSwizzle);
 		}
 
@@ -258,7 +258,7 @@ namespace DCLF
 			std::weak_ptr<Registry> registry;
 			ID3D11ShaderResourceView* key = nullptr;
 			std::uint64_t serial = 0;
-			std::uint64_t textureId = 0;  // of the graph texture whose own image it reads
+			std::uint64_t textureId = 0;   // of the graph texture whose own image it reads
 			const void* window = nullptr;  // an identity
 			std::shared_ptr<const void> graphWindow;
 			std::uint32_t sourceTag = ~0u;  // diagnostics
@@ -945,7 +945,7 @@ namespace DCLF
 			}
 			backing->graphResource = std::move(graphResource);
 			a_entry.backing = backing;
-			const rhi::Resource viewed = backing->graphMemory ? backing->graphMemory->allocation.resource :
+			const rhi::Resource viewed = backing->graphMemory   ? backing->graphMemory->allocation.resource :
 			                             backing->graphResource ? backing->graphResource->GetAPIResource() :
 			                                                      backing->image.Get();
 			{
@@ -954,9 +954,7 @@ namespace DCLF
 				a_entry.binding = a_context.service->CreateOwnedShaderResourceView(a_context.deviceOwner, viewed, backing, srv);
 			}
 			if (!a_entry.binding)
-				return Refused(a_entry, Reject::View, std::format("its descriptor could not be created: {}; {}",
-					DescriptorError(a_context, viewed, srv),
-					structured ? std::string("a structured buffer") : Describe(info.image)));
+				return Refused(a_entry, Reject::View, std::format("its descriptor could not be created: {}; {}", DescriptorError(a_context, viewed, srv), structured ? std::string("a structured buffer") : Describe(info.image)));
 			a_entry.index = a_entry.binding.Index();
 			NoteImported(a_sourceTag);
 			return Reject::None;
@@ -1830,8 +1828,9 @@ namespace DCLF
 			const auto row = static_cast<std::size_t>(a_class.domain);
 			return std::format("{} queued, {} running", row < scheduler.queued.size() ? scheduler.queued[row] : 0, row < scheduler.active.size() ? scheduler.active[row] : 0);
 		};
-		return std::format("{} requests ({} waiting for a base window, {} queued, {} being imported); import lane: {}, context {}, epochs {} asked {} drained, "
-						   "{} passes; preparation jobs: {}; streaming jobs: {}; oldest: {}",
+		return std::format(
+			"{} requests ({} waiting for a base window, {} queued, {} being imported); import lane: {}, context {}, epochs {} asked {} drained, "
+			"{} passes; preparation jobs: {}; streaming jobs: {}; oldest: {}",
 			importer.waiting.size(), byStage[0], byStage[1], byStage[2], lane.runnerActive ? "scheduled or running" : "idle",
 			importer.published.Load() ? "published" : "not published", lane.requestedEpoch, lane.drainedEpoch, lane.drainPasses,
 			jobs(::RenderGraph::Frame::Executor::Preparation), jobs(::RenderGraph::Frame::Executor::Streaming), listed);
@@ -1876,13 +1875,7 @@ namespace DCLF
 
 	namespace
 	{
-		[[maybe_unused]] const bool g_gpuTextureHolders = ::Snapshot::Holders::Register({ .name = "GpuTextures.Cached", .bound = ::Snapshot::Holders::Bound::Process,
-			.side = ::Snapshot::Holders::Side::Any,
-			.count = [] { return ::Snapshot::Holders::Count{ .items = GpuTextures::Get().GetStats().registrySlots }; },
-			.limit = "a live entry dies with its object, a rejected view's slot with its view", .varies = "the views of the textures loaded now",
-			.holds = "a texture view's import (weak), or a rejected view's slot keyed by its raw pointer" });
-		[[maybe_unused]] const bool g_gpuTextureCleanupHolders = ::Snapshot::Holders::Register({ .name = "GpuTextures.CleanupPending", .bound = ::Snapshot::Holders::Bound::Frame,
-			.side = ::Snapshot::Holders::Side::Any, .count = [] { return ::Snapshot::Holders::Count{ .items = GpuTextures::Get().GetStats().cleanupPending }; },
-			.holds = "an ORG resource in the cleanup queue, waiting for the GPU" });
+		[[maybe_unused]] const bool g_gpuTextureHolders = ::Snapshot::Holders::Register({ .name = "GpuTextures.Cached", .bound = ::Snapshot::Holders::Bound::Process, .side = ::Snapshot::Holders::Side::Any, .count = [] { return ::Snapshot::Holders::Count{ .items = GpuTextures::Get().GetStats().registrySlots }; }, .limit = "a live entry dies with its object, a rejected view's slot with its view", .varies = "the views of the textures loaded now", .holds = "a texture view's import (weak), or a rejected view's slot keyed by its raw pointer" });
+		[[maybe_unused]] const bool g_gpuTextureCleanupHolders = ::Snapshot::Holders::Register({ .name = "GpuTextures.CleanupPending", .bound = ::Snapshot::Holders::Bound::Frame, .side = ::Snapshot::Holders::Side::Any, .count = [] { return ::Snapshot::Holders::Count{ .items = GpuTextures::Get().GetStats().cleanupPending }; }, .holds = "an ORG resource in the cleanup queue, waiting for the GPU" });
 	}
 }

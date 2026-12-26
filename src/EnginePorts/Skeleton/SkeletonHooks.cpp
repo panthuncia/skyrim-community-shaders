@@ -133,7 +133,7 @@ namespace RenderGraph::Engine::Skeleton
 				whole = whole && (sites[i].function.address() != site.function.address() || matches[i]);
 			if (!whole)
 				RenderGraph::Fatal("engine skeleton", fmt::format("{} at 0x{:X}: a call in its function is not the expected one (another plugin may patch it)",
-															  site.name, AddressOf(site)));
+														  site.name, AddressOf(site)));
 			Patch(site);
 			++patched;
 		}

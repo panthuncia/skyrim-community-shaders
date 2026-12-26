@@ -1,9 +1,9 @@
 // Shadow epoch shapes: per-view bucket sizing, MakeShadowShape and its frame views, and the arena's fixed blocks.
 
-#include "SceneRenderer/Render/Internal.h"
-#include "Utils/Zones.h"
-#include "SceneRenderer/Render/Shadow/ShadowEpochs.h"
 #include "RenderGraph/Fatal.h"
+#include "SceneRenderer/Render/Internal.h"
+#include "SceneRenderer/Render/Shadow/ShadowEpochs.h"
+#include "Utils/Zones.h"
 
 #include <ORGModuleServices/Passes/BucketPlan.h>
 
@@ -85,7 +85,7 @@ namespace SceneRenderer
 			const auto sizing = org::services::SizeBuckets(need, previous, a_slotSequences, ranges);
 			if (sizing.exact > a_slotSequences)
 				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("a shadow view's {} draws past its slot's {} sequences (the scene's draw bound missed them)",
-					sizing.exact, a_slotSequences));
+															   sizing.exact, a_slotSequences));
 			std::vector<ShadowBucket> out(need.size());
 			for (std::size_t b = 0; b < out.size(); ++b)
 				out[b] = { a_row.pipelines[b], ranges[b].first, ranges[b].capacity };
@@ -146,7 +146,7 @@ namespace SceneRenderer
 		{
 			if (a_draws > a_slotDraws)
 				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("a shadow view's {} draws past its sequence buffer's {} (the scene's draw bound missed them)",
-					a_draws, a_slotDraws));
+															   a_draws, a_slotDraws));
 			return GrowCapacity(a_previous, a_draws, a_slotDraws);
 		}
 

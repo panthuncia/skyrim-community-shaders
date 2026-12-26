@@ -30,4 +30,3 @@ namespace RenderGraphSchedule
 	/** @brief Draws the window while it is open. UI thread, inside an ImGui frame. */
 	void DrawWindow();
 }
-

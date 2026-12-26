@@ -2,13 +2,13 @@
 // extension's epoch passes. Apart from Diagnostics' observers, this is the one place DCLF's passes reach the graph.
 
 #include "SceneRenderer/Render/Epochs/ScheduleExecutor.h"
-#include "SceneRenderer/Render/Internal.h"
+#include "RenderGraph/Fatal.h"
 #include "SceneRenderer/Extensions/PassContext.h"
 #include "SceneRenderer/Extensions/Registry.h"
 #include "SceneRenderer/Extensions/Triggers.h"
 #include "SceneRenderer/Render/Epochs/GraphConditions.h"
+#include "SceneRenderer/Render/Internal.h"
 #include "SceneRenderer/Render/Passes/DrawHelpers.h"
-#include "RenderGraph/Fatal.h"
 
 #include <algorithm>
 #include <array>
@@ -106,8 +106,8 @@ namespace SceneRenderer::Draws
 		}
 
 		static_assert(static_cast<int>(Api::EpochShape::Main) == static_cast<int>(ShapeKind::Main) &&
-		                  static_cast<int>(Api::EpochShape::Shadow) == static_cast<int>(ShapeKind::Shadow) &&
-		                  static_cast<int>(Api::EpochShape::View) == static_cast<int>(ShapeKind::View),
+						  static_cast<int>(Api::EpochShape::Shadow) == static_cast<int>(ShapeKind::Shadow) &&
+						  static_cast<int>(Api::EpochShape::View) == static_cast<int>(ShapeKind::View),
 			"Api::EpochShape is Core's ShapeKind");
 
 		/** @brief The row of epoch a_id. ~0u for none. */
@@ -180,11 +180,12 @@ namespace SceneRenderer::Draws
 		{
 			const auto& epoch = a_schedule.epochs[a_row];
 			const auto shape = static_cast<ShapeKind>(epoch.shape);
-			const std::size_t indices = shape == ShapeKind::View ? Extensions::ViewSetCount() : shape == ShapeKind::Shadow ? kShadowShapes : 2;
+			const std::size_t indices = shape == ShapeKind::View ? Extensions::ViewSetCount() : shape == ShapeKind::Shadow ? kShadowShapes :
+			                                                                                                                 2;
 			const std::uint32_t shapeIndex = ShapeIndexOf(epoch);
 			if (static_cast<std::size_t>(epoch.shape) > static_cast<std::size_t>(ShapeKind::View) || shapeIndex >= indices)
 				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("the schedule's epoch {} records a shape Core has not ({} {} {})", epoch.id,
-					static_cast<std::uint32_t>(epoch.shape), epoch.shapeIndex, epoch.viewSet));
+															   static_cast<std::uint32_t>(epoch.shape), epoch.shapeIndex, epoch.viewSet));
 			a_state.ids[a_row] = std::string(epoch.id);
 			a_state.names[a_row] = std::string(epoch.label);
 			auto& traits = a_state.traits[a_row];
@@ -196,8 +197,8 @@ namespace SceneRenderer::Draws
 					shape != ShapeKind::View || !epoch.sharesWith.empty() || !epoch.passes.empty() || a_schedule.epochs[host].trigger != epoch.trigger ||
 					a_schedule.epochs[host].segment != epoch.segment)
 					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("the schedule's epoch {} is hosted by {}, which is not an earlier Main epoch of its own of its trigger and "
-													 "segment, or it is no View epoch of its own with its passes in the host's list",
-						epoch.id, epoch.hostedBy));
+																		   "segment, or it is no View epoch of its own with its passes in the host's list",
+																   epoch.id, epoch.hostedBy));
 				traits.hostedBy = host;
 				a_state.traits[host].hostsMask |= 1u << a_row;
 			}
@@ -206,7 +207,7 @@ namespace SceneRenderer::Draws
 				const auto source = RowOf(a_schedule, epoch.sharesWith);
 				if (source >= a_row || a_state.traits[source].shape != shape || a_state.traits[source].index != shapeIndex || a_state.traits[source].sharesWith != kNoEpoch)
 					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("the schedule's epoch {} shares {}'s shape, which is not an earlier epoch recording that shape itself",
-						epoch.id, epoch.sharesWith));
+																   epoch.id, epoch.sharesWith));
 				traits.sharesWith = source;
 				if (shape == ShapeKind::View) {
 					auto& view = a_state.views[shapeIndex];
@@ -218,7 +219,7 @@ namespace SceneRenderer::Draws
 				return;
 			}
 			auto& owner = shape == ShapeKind::Main ? a_state.mainEpochs[shapeIndex] : shape == ShapeKind::Shadow ? a_state.shadowEpochs[shapeIndex] :
-			                                                                              a_state.views[shapeIndex].epochs[0];
+			                                                                                                       a_state.views[shapeIndex].epochs[0];
 			if (owner != kNoEpoch)
 				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("the schedule's epochs {} and {} both record one shape: the second shares it", a_state.ids[owner], epoch.id));
 			owner = a_row;
@@ -308,7 +309,8 @@ namespace SceneRenderer::Draws
 					const auto found = std::find(named.begin() + static_cast<std::ptrdiff_t>(from), named.end(), stage);
 					if (found == named.end() || std::count(named.begin(), named.end(), stage) != 1)
 						::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("the schedule names view set {}'s stage {} not exactly once, or out of the order its pipeline "
-							"gives", entry.name, stage));
+																			   "gives",
+																	   entry.name, stage));
 					from = static_cast<std::size_t>(found - named.begin()) + 1;
 				}
 			}
@@ -352,7 +354,7 @@ namespace SceneRenderer::Draws
 				continue;
 			if (latchPass != ~0u)
 				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{}'s pass {} asks for the latch's stage word, which {}'s pass {} has: grow BuildDrawsLatch first",
-					state.passes[i].who, state.passes[i].key, state.passes[latchPass].who, state.passes[latchPass].key));
+															   state.passes[i].who, state.passes[i].key, state.passes[latchPass].who, state.passes[latchPass].key));
 			latchPass = i;
 		}
 		// The latch's animated rows likewise. One pass, before the depth build, since every reader of the main rows runs after it.
@@ -362,7 +364,7 @@ namespace SceneRenderer::Draws
 				continue;
 			if (rowsPass != ~0u)
 				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{}'s pass {} asks for the latch's animated rows, which {}'s pass {} has",
-					state.passes[i].who, state.passes[i].key, state.passes[rowsPass].who, state.passes[rowsPass].key));
+															   state.passes[i].who, state.passes[i].key, state.passes[rowsPass].who, state.passes[rowsPass].key));
 			rowsPass = i;
 		}
 		std::uint32_t frameRowsPass = ~0u;
@@ -371,7 +373,7 @@ namespace SceneRenderer::Draws
 				continue;
 			if (frameRowsPass != ~0u)
 				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{}'s pass {} asks for the latch's frame rows, which {}'s pass {} has",
-					state.passes[i].who, state.passes[i].key, state.passes[frameRowsPass].who, state.passes[frameRowsPass].key));
+															   state.passes[i].who, state.passes[i].key, state.passes[frameRowsPass].who, state.passes[frameRowsPass].key));
 			frameRowsPass = i;
 		}
 		bool rowsScheduled = false;
@@ -412,7 +414,7 @@ namespace SceneRenderer::Draws
 					                         std::find(later.begin(), later.end(), kDepthBuild) != later.end();
 					if (!beforeBuild)
 						::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("the schedule's epoch {} names pass {}, which asks for the latch's {}, outside the depth epoch before {}",
-							epoch.id, key, found == latchPass ? "stage word" : "animated rows", kDepthBuild));
+																	   epoch.id, key, found == latchPass ? "stage word" : "animated rows", kDepthBuild));
 					latchScheduled |= found == latchPass;
 					rowsScheduled |= found == rowsPass;
 					frameRowsScheduled |= found == frameRowsPass;

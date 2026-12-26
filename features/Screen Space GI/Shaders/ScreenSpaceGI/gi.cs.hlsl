@@ -47,7 +47,7 @@
 	X(UAV, RWTexture2D<float4>, outY, 1)              \
 	X(UAV, RWTexture2D<float2>, outCoCg, 2)           \
 	X(UAV, RWTexture2D<float4>, outGISpecular, 3)     \
-	X(UAV, RWTexture2D<half3>, outPrevGeo, 4)        \
+	X(UAV, RWTexture2D<half3>, outPrevGeo, 4)         \
 	X(UAV, RWTexture2D<unorm float>, outAoResolved, 5)
 ORG_PUSH_BLOCK(GI_TRACE_RESOURCES(ORG_HANDLE))
 
@@ -192,7 +192,7 @@ void CalculateGI(
 #ifdef GI_SPECULAR
 	const float roughness = max(0.2, saturate(1 - FULLRES_LOAD(srcNormalRoughness, dtid, uv * frameScale, samplerLinearClamp).z));  // can't handle low roughness
 	const float coneHalfAngles = max(5e-2, specularLobeHalfAngle(roughness));                                                       // not too small
-	const float rcpTwoConeHalfAngles = Math::HALF_PI / coneHalfAngles;  // for angles in units of PI
+	const float rcpTwoConeHalfAngles = Math::HALF_PI / coneHalfAngles;                                                              // for angles in units of PI
 #endif
 
 	// Everything that is the same for each sample is worked out before the loops. DXC leaves such work in the loop when it

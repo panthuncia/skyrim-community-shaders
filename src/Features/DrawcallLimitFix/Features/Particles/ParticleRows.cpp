@@ -2,11 +2,11 @@
 // plus placement rows, the quads' geometry slot and the frame's cameras. Each render expands them with the camera it draws
 // with (Expand below), from the copies the sampling job holds.
 
+#include "Features/DrawcallLimitFix/Features/Particles/Particles.h"
+#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/Extensions/PaletteRows.h"
 #include "SceneRenderer/Shading/FrameGlobals.h"
-#include "Features/DrawcallLimitFix/Features/Particles/Particles.h"
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 
 #include <cmath>
 #include <cstring>

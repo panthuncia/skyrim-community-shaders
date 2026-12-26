@@ -43,18 +43,18 @@
 #else
 #	define PHYSSKY_CLOUD_TABLE_ENTRY(X) X(LATCH, PhysSkyCloudTable, CloudTable, 0)
 #endif
-#define PHYSSKY_CLOUD_PUSH(X)                                                  \
-	X(SHARED, ConstantBuffer, Shared, 0)                                       \
-	PHYSSKY_CLOUD_TABLE_ENTRY(X)                                               \
-	X(EXTERN, CloudConstantsData, CloudConstants, 1)                           \
-	X(EXTERN_LATCH, CloudDispatchData, CloudDispatch, 3)                       \
-	X(EXTERN_LATCH, CloudAmbientVolumeData, CloudAmbientVolumeConstants, 2)    \
-	X(EXTERN_LATCH, CloudStormData, StormInstanceConstants, 0)                 \
-	X(EXTERN_LATCH, VoxelLightingData, VoxelLightingUpdate, 4)                 \
-	X(EXTERN_LATCH, DirectionalShadowLightData, ApShadowLight, 98)             \
-	X(EXTERN_LATCH, CloudStormData, CloudStorms, 57)                           \
-	X(EXTERN_LATCH, float4, LocalNdfWeights, 35)                               \
-	X(EXTERN_LATCH, VoxelCloudData, VoxelClouds, 77)                           \
+#define PHYSSKY_CLOUD_PUSH(X)                                               \
+	X(SHARED, ConstantBuffer, Shared, 0)                                    \
+	PHYSSKY_CLOUD_TABLE_ENTRY(X)                                            \
+	X(EXTERN, CloudConstantsData, CloudConstants, 1)                        \
+	X(EXTERN_LATCH, CloudDispatchData, CloudDispatch, 3)                    \
+	X(EXTERN_LATCH, CloudAmbientVolumeData, CloudAmbientVolumeConstants, 2) \
+	X(EXTERN_LATCH, CloudStormData, StormInstanceConstants, 0)              \
+	X(EXTERN_LATCH, VoxelLightingData, VoxelLightingUpdate, 4)              \
+	X(EXTERN_LATCH, DirectionalShadowLightData, ApShadowLight, 98)          \
+	X(EXTERN_LATCH, CloudStormData, CloudStorms, 57)                        \
+	X(EXTERN_LATCH, float4, LocalNdfWeights, 35)                            \
+	X(EXTERN_LATCH, VoxelCloudData, VoxelClouds, 77)                        \
 	X(EXTERN_LATCH, LightningSegment, LightningSegments, 94)
 
 #define PHYSSKY_CLOUD_TABLE_FIELD(N) uint OrgHandle_##N;
@@ -1819,7 +1819,7 @@ static const float SHADOW_HISTORY_WEIGHT = 0.1;
 }
 
 ORG_HEADER_UAV(RWTexture2D<float4>, RWCloudShadowMean, 0)
-groupshared float ShadowMeanSamples[64];
+	groupshared float ShadowMeanSamples[64];
 
 // One 8x8 spatial quadrature per height. Reuse complete local prefixes; where
 // the finite box truncates a ray, integrate the actual curved cloud layer.

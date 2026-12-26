@@ -4,14 +4,14 @@
 // Captured and committed on the render thread. Their shapes come from the revision producer. Features include this header.
 
 // Main/Resources.h first, because volk must precede every Vulkan header.
-#include "SceneRenderer/Render/Main/Resources.h"
+#include "EnginePorts/Textures/GpuTextures.h"
 #include "RenderGraph/BufferRef.h"
 #include "SceneRenderer/Api/Passes.h"
 #include "SceneRenderer/Extensions/DrawFamilies.h"
-#include "EnginePorts/Textures/GpuTextures.h"
 #include "SceneRenderer/Gpu/Pipelines/DrawPipelines.h"
 #include "SceneRenderer/Gpu/Pipelines/DrawPipelinesRhi.h"
 #include "SceneRenderer/Render/Main/FrameLayout.h"
+#include "SceneRenderer/Render/Main/Resources.h"
 #include "SceneRenderer/Render/Payload/Latched.h"
 #include "SceneRenderer/Render/Payload/Versioned.h"
 #include "SceneRenderer/Render/Resources/GpuLayouts.h"
@@ -30,6 +30,8 @@
 
 #include <d3d11.h>
 
+#include <ORGModuleServices/Async/PublishedValue.h>
+#include <ORGModuleServices/Cpu/CullShape.h>
 #include <array>
 #include <atomic>
 #include <cstddef>
@@ -37,8 +39,6 @@
 #include <memory>
 #include <span>
 #include <vector>
-#include <ORGModuleServices/Async/PublishedValue.h>
-#include <ORGModuleServices/Cpu/CullShape.h>
 
 namespace SceneRenderer
 {
@@ -68,9 +68,9 @@ namespace SceneRenderer::Draws
 	{
 		ViewKind kind;
 		std::uint32_t faces;
-		bool trees;  // draw families drawn per face, such as tree LOD
+		bool trees;        // draw families drawn per face, such as tree LOD
 		bool forwardPart;  // a forward range, sorted by the depth epoch and drawn after the buckets by the colour epoch
-		bool depthPass;  // depth epoch draws depth pipelines into the main depth, colour epoch then the colour ones
+		bool depthPass;    // depth epoch draws depth pipelines into the main depth, colour epoch then the colour ones
 		std::uint32_t viewBits;
 		std::array<std::uint32_t, 2> epochs;  // depth or only epoch, then colour, kNoEpoch for none
 		RenderGraphRuntime::Segment segments[2];
@@ -113,7 +113,7 @@ namespace SceneRenderer::Draws
 		std::uint32_t slots = 0;    // pipeline slots the map holds a word for
 		std::uint32_t buckets = 0;  // entries a face's table holds
 		std::uint32_t faceBytes = kViewBlockBytes;
-		std::uint32_t frameBytes = 0;  // none when drawing with the main frame constants
+		std::uint32_t frameBytes = 0;     // none when drawing with the main frame constants
 		std::uint32_t classMapWords = 0;  // none without a forward part
 		std::uint32_t phases = 1;         // 2 for a set that culls in two passes: a second table per face, and the face records
 		std::uint32_t shadowVolumes = 0;  // local shadow light volumes the block holds, none unless TakesShadowVolumes
@@ -151,7 +151,7 @@ namespace SceneRenderer::Draws
 		std::shared_ptr<const org::LatchBlock> latch;
 		std::uint32_t width = 0, height = 0;  // a face's render area
 		float depthRange = 1.0f;              // the viewport's maximum depth
-		std::uint32_t sequenceDraws = 0;  // a face's range of the sequences
+		std::uint32_t sequenceDraws = 0;      // a face's range of the sequences
 		// The pipeline slots that share a pipeline pair, and their range of a face's sequences.
 		struct Bucket
 		{
@@ -362,7 +362,7 @@ namespace SceneRenderer::Draws
 		ForwardTargets targets;
 		std::uint32_t width = 0, height = 0;
 		float depthRange = 1.0f;
-		std::uint64_t techniquesLeftOut = 0;  // lighting techniques (bit = technique) the view does not draw
+		std::uint64_t techniquesLeftOut = 0;    // lighting techniques (bit = technique) the view does not draw
 		std::shared_ptr<DepthPyramid> pyramid;  // a TwoPass set's, once its depth array is made
 		bool operator==(const ViewInputs&) const = default;
 	};

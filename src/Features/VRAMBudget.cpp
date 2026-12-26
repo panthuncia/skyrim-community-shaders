@@ -3,9 +3,9 @@
 
 #include "Vram/Target.h"
 
+#include "EnginePorts/MainTick.h"
 #include "Globals.h"
 #include "Menu.h"
-#include "EnginePorts/MainTick.h"
 #include "Utils/Switches.h"
 #include "Utils/UI.h"
 
@@ -119,7 +119,7 @@ namespace
 		return result;
 	}
 
-	constexpr std::uint8_t kLoadedDetached = 4;      // TESObjectCELL::cellState of a buffered cell nobody is attaching
+	constexpr std::uint8_t kLoadedDetached = 4;        // TESObjectCELL::cellState of a buffered cell nobody is attaching
 	constexpr std::uint32_t kStillLoading = 1u << 21;  // TESForm::formFlags: an IO thread is still building the cell
 
 	// The controller (Tick): a proportional step, cells = gain * excess / (MiB a cell frees), where the MiB a cell frees is

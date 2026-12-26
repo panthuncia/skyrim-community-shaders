@@ -6,20 +6,20 @@
 #include "Utils/Game.h"
 
 // The value types of kTable's rows. The generic functions are instantiated for each.
-#define CS_FRAME_VARIABLE_TYPES(X)  \
-	X(Extent2D)                     \
-	X(Extent3D)                     \
-	X(Upscaler)                     \
-	X(bool)                         \
-	X(ShadowMapShape)               \
-	X(CubemapShape)                 \
-	X(HeightMapIdentity)            \
-	X(SurfaceFormat)                \
-	X(UpscalerOptions)              \
-	X(ImageSpaceShape)              \
-	X(FrameGen::PresentationConfig) \
+#define CS_FRAME_VARIABLE_TYPES(X)                \
+	X(Extent2D)                                   \
+	X(Extent3D)                                   \
+	X(Upscaler)                                   \
+	X(bool)                                       \
+	X(ShadowMapShape)                             \
+	X(CubemapShape)                               \
+	X(HeightMapIdentity)                          \
+	X(SurfaceFormat)                              \
+	X(UpscalerOptions)                            \
+	X(ImageSpaceShape)                            \
+	X(FrameGen::PresentationConfig)               \
 	X(::RenderGraph::Engine::Targets::ShapeTable) \
-	X(std::uint32_t)                \
+	X(std::uint32_t)                              \
 	X(std::uint64_t)
 
 #include "RenderGraph/Frame/VariablesLane.h"
@@ -159,21 +159,24 @@ namespace RenderGraph::Frame::Vars
 				};
 				if (a_index == UpscaleMethod().index)
 					return set.Derive<Upscaler>(std::string(UpscaleMethod().name), { options }, [rows](const VariableSnapshot& a_values) {
-						return rows(a_values).method;
-					}).index;
+								  return rows(a_values).method;
+							  })
+					    .index;
 				if (a_index == RenderSize().index)
 					return set.Derive<Extent2D>(std::string(RenderSize().name), { display, options }, [rows](const VariableSnapshot& a_values) {
-						return NoteDerived(RenderSize(), rows(a_values).render);
-					}).index;
+								  return NoteDerived(RenderSize(), rows(a_values).render);
+							  })
+					    .index;
 				if (a_index == EngineTargetShapes().index) {
 					const auto recorded = EngineTargetRecordedShapes().index;
 					return set.Derive<::RenderGraph::Engine::Targets::ShapeTable>(std::string(EngineTargetShapes().name), { recorded, display, options },
-						[rows](const VariableSnapshot& a_values) {
-							const auto screen = DerivedValue(a_values, DisplaySize());
-							const auto render = rows(a_values).render;
-							return ::RenderGraph::Engine::Targets::WorldShapes(DerivedValue(a_values, EngineTargetRecordedShapes()), { screen.width, screen.height },
-								{ render.width, render.height });
-						}).index;
+								  [rows](const VariableSnapshot& a_values) {
+									  const auto screen = DerivedValue(a_values, DisplaySize());
+									  const auto render = rows(a_values).render;
+									  return ::RenderGraph::Engine::Targets::WorldShapes(DerivedValue(a_values, EngineTargetRecordedShapes()), { screen.width, screen.height },
+										  { render.width, render.height });
+								  })
+					    .index;
 				}
 				RenderGraph::Fatal("frame variables", fmt::format("row {} is marked derived but has no derivation", a_index));
 			}
@@ -332,11 +335,11 @@ namespace RenderGraph::Frame::Vars
 		variables.settingListeners[a_id].push_back({ a_size, std::move(a_listener) });
 	}
 
-#define CS_FRAME_VARIABLE_INSTANTIATE(T)                        \
-		template bool Set<T>(Var<T>, const T&, std::string_view); \
-		template T Written<T>(Var<T>);                             \
-		template T Adopted<T>(Var<T>);                             \
-		template void OnAdopted<T>(Var<T>, std::function<void(const T&, const T&)>);
+#define CS_FRAME_VARIABLE_INSTANTIATE(T)                      \
+	template bool Set<T>(Var<T>, const T&, std::string_view); \
+	template T Written<T>(Var<T>);                            \
+	template T Adopted<T>(Var<T>);                            \
+	template void OnAdopted<T>(Var<T>, std::function<void(const T&, const T&)>);
 	CS_FRAME_VARIABLE_TYPES(CS_FRAME_VARIABLE_INSTANTIATE)
 #undef CS_FRAME_VARIABLE_INSTANTIATE
 
@@ -388,7 +391,7 @@ namespace RenderGraph::Frame::Vars
 			for (const auto& listener : *a_listeners) {
 				if (listener.size != a_value.size)
 					RenderGraph::Fatal("frame variables", fmt::format("a listener of the setting {} takes {} bytes, which holds {}", CS::SettingRegistry::Name(a_settingId), listener.size,
-						a_value.size));
+															  a_value.size));
 				listener.listener(before.data(), a_value.bytes.data());
 			}
 		}

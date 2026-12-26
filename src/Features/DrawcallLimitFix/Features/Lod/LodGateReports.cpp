@@ -2,11 +2,11 @@
 
 #include "Features/DrawcallLimitFix/Features/Lod/LodGateComponent.h"
 
+#include "Features/DrawcallLimitFix/Features/Lod/LodGates.h"
+#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "SceneRenderer/Extensions/CoordinatorComponents.h"
 #include "SceneRenderer/Observe/ReportSchedule.h"
 #include "SceneRenderer/Observe/Spread.h"
-#include "Features/DrawcallLimitFix/Features/Lod/LodGates.h"
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 
 #include <algorithm>
 #include <array>
@@ -86,18 +86,20 @@ namespace DCLF::Features::Lod::Gates
 		for (std::size_t why = 0; why < waitingBy.size(); ++why)
 			if (waitingBy[why])
 				waiting += fmt::format("{}{} {}", waiting.empty() ? "" : ", ", why, waitingBy[why]);
-		auto text = fmt::format("[DCLF] LOD gates (T6b5): {} opened, {} flipped, {} retired flipped, {} forced ({} before their flip), {} outcomes for no gate, {} roots taken "
-								 "by a later gate, {} roots detached, {} with no incoming root; {} incoming and {} outgoing geometries tagged, {} held out at flips ({} held "
-								 "out now); request to flip: ms (p50/p95/max) {}, frames (p50/p95/max) {}; now {} open (oldest {:.1f} ms), {} flipped awaiting their "
-								 "release's outcome; blockers: unmirrored roots {}, unclassified {}, no record {}, not bound {}, waiting (by the set's waiting-for index) {}, "
-								 "a phase short or its layer partner {}",
+		auto text = fmt::format(
+			"[DCLF] LOD gates (T6b5): {} opened, {} flipped, {} retired flipped, {} forced ({} before their flip), {} outcomes for no gate, {} roots taken "
+			"by a later gate, {} roots detached, {} with no incoming root; {} incoming and {} outgoing geometries tagged, {} held out at flips ({} held "
+			"out now); request to flip: ms (p50/p95/max) {}, frames (p50/p95/max) {}; now {} open (oldest {:.1f} ms), {} flipped awaiting their "
+			"release's outcome; blockers: unmirrored roots {}, unclassified {}, no record {}, not bound {}, waiting (by the set's waiting-for index) {}, "
+			"a phase short or its layer partner {}",
 			s.opened, s.flipped, s.retiredFlipped, s.retiredForced, s.forcedOpen, s.unknownOutcomes, s.superseded, s.rootsDetached, s.emptyIncoming, s.taggedIncoming,
 			s.taggedOutgoing, s.heldOut, gateHeldOutCount, Percentiles(s.requestToFlipMs), Percentiles(s.requestToFlipFrames), open, GateMs(oldestNs, now), flipped,
 			unmirrored, unclassified, noRecord, unbound, waiting.empty() ? "-" : waiting, partial);
 		if (noIncoming)
 			text += fmt::format("; {} open gates lost every incoming root (waiting for a forced release)", noIncoming);
-		text += fmt::format("; reused blocks: {} kept notices, {} geometries released from their "
-							"hold-out (committed again), {} outgoing tags dropped before their flip",
+		text += fmt::format(
+			"; reused blocks: {} kept notices, {} geometries released from their "
+			"hold-out (committed again), {} outgoing tags dropped before their flip",
 			s.keptNotices, s.keptCleared, s.keptUntagged);
 		s = {};
 		a_text += text;
@@ -107,8 +109,9 @@ namespace DCLF::Features::Lod::Gates
 	{
 		auto& rs = Releases();
 		if (rs.any)
-			logger::info("[DCLF] LOD gate releases (T6b5): {} released, {} refused (forced or unknown by then), {} in a frame before DCLF draws (no claims installed yet); flip to release: ms "
-						 "(p50/p95/max) {}, frames (p50/p95/max) {}; request to release ms (p50/p95/max) {}",
+			logger::info(
+				"[DCLF] LOD gate releases (T6b5): {} released, {} refused (forced or unknown by then), {} in a frame before DCLF draws (no claims installed yet); flip to release: ms "
+				"(p50/p95/max) {}, frames (p50/p95/max) {}; request to release ms (p50/p95/max) {}",
 				rs.released, rs.refused, rs.beforeDrawing, Percentiles(rs.flipToReleaseMs), Percentiles(rs.flipToReleaseFrames),
 				Percentiles(rs.requestToReleaseMs));
 		if (LodGates::Enabled())

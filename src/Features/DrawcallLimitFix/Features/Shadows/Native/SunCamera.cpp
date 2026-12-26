@@ -13,17 +13,17 @@
 // ulp-level difference only.
 
 #include "Features/DrawcallLimitFix/Features/Shadows/Native/SunCamera.h"
-#include "Utils/VersionedRelocation.h"
 #include "Snapshot/EngineReads.h"
 #include "Snapshot/FrameCamera.h"
 #include "Snapshot/Publication.h"
+#include "Utils/VersionedRelocation.h"
 
 #include "SceneRenderer/Scene/FrameView/FrameView.h"
 
-#include "SceneRenderer/EngineAccess/EngineAccess.h"
-#include "Snapshot/ShadowCameras.h"
 #include "Features/DrawcallLimitFix/Features/Shadows/Sun/SunViews.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include "SceneRenderer/EngineAccess/EngineAccess.h"
+#include "Snapshot/ShadowCameras.h"
 
 #include <algorithm>
 #include <array>
@@ -41,14 +41,14 @@ namespace DCLF::Features::Shadows::Native::SunCameraImpl
 	using SunData = RE::BSShadowDirectionalLight::RUNTIME_DATA;
 
 	// Raw offsets with no CommonLib member. SE and AE use the same ones.
-	constexpr std::size_t kNiAVObjectFlags = 0xF4;     // NiAVObject flags: bit 0 hides the light, and UpdateCamera then does nothing
-	constexpr std::size_t kUnitsPerTexel = 0xCC;       // ShadowmapDescriptor::unitsPerTexel: CommonLib says uint32, the engine stores a float
-	constexpr std::size_t kLightPending = 0xD0;        // BSLight::unk0D0, cleared at the end
-	constexpr std::uint32_t kMemoryContextId = 0x1D;   // the id the engine sets around its allocations here
-	constexpr std::size_t kCameraSize = 0x188;         // sizeof(NiCamera), flat
-	constexpr std::size_t kAccumulatorSize = 0x180;    // sizeof(BSShaderAccumulator), flat
-	constexpr std::uint32_t kAccumulatorArg = 99;      // the accumulator constructor's argument
-	constexpr std::uint32_t kMaxCascades = 3;          // the light's split arrays hold 3; the engine does not check
+	constexpr std::size_t kNiAVObjectFlags = 0xF4;    // NiAVObject flags: bit 0 hides the light, and UpdateCamera then does nothing
+	constexpr std::size_t kUnitsPerTexel = 0xCC;      // ShadowmapDescriptor::unitsPerTexel: CommonLib says uint32, the engine stores a float
+	constexpr std::size_t kLightPending = 0xD0;       // BSLight::unk0D0, cleared at the end
+	constexpr std::uint32_t kMemoryContextId = 0x1D;  // the id the engine sets around its allocations here
+	constexpr std::size_t kCameraSize = 0x188;        // sizeof(NiCamera), flat
+	constexpr std::size_t kAccumulatorSize = 0x180;   // sizeof(BSShaderAccumulator), flat
+	constexpr std::uint32_t kAccumulatorArg = 99;     // the accumulator constructor's argument
+	constexpr std::uint32_t kMaxCascades = 3;         // the light's split arrays hold 3; the engine does not check
 
 	// Plain .rdata constants (AE address, SE address).
 	constexpr float kMovedDistance = 0.01f;   // 0x141ad2818, 0x14152fb58
@@ -1159,8 +1159,9 @@ namespace DCLF::Features::Shadows::Native::SunCameraImpl
 	{
 		if (++a_stats.renders < kRefitLogEvery)
 			return;
-		logger::info("[DCLF] sun refit: {} renders: {} at the fitted camera, {} refitted, {} moved a cascade box ({} grew one), {} kept a box for a transform "
-					 "mismatch; largest turn {:.1f} deg, move {:.0f} texels, growth x{:.3f}; {:.1f} us a refit",
+		logger::info(
+			"[DCLF] sun refit: {} renders: {} at the fitted camera, {} refitted, {} moved a cascade box ({} grew one), {} kept a box for a transform "
+			"mismatch; largest turn {:.1f} deg, move {:.0f} texels, growth x{:.3f}; {:.1f} us a refit",
 			a_stats.renders, a_stats.same, a_stats.refit, a_stats.moved, a_stats.grown, a_stats.mismatched, a_stats.turn, a_stats.shift, a_stats.growth,
 			a_stats.refit ? a_stats.microseconds / static_cast<double>(a_stats.refit) : 0.0);
 		const bool logged = a_stats.loggedMismatch;

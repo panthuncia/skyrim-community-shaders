@@ -45,7 +45,6 @@ struct PS_OUTPUT
 #if defined(PSHADER)
 static const uint MaxLights = 16;
 
-
 PS_OUTPUT main(PS_INPUT input)
 {
 	PS_OUTPUT psout;

@@ -1,12 +1,12 @@
 #include "Engine.h"
 
-#include "SceneRenderer/Observe/ReportSchedule.h"
-#include "SceneRenderer/Observe/ReleaseGuard.h"
-#include "SceneRenderer/EngineAccess/Lifetime.h"
-#include "SceneRenderer/Settings/Toggles.h"
-#include "SceneRenderer/Scene/FrameView/FrameView.h"
-#include "SceneRenderer/Shading/LightingConstants.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include "SceneRenderer/EngineAccess/Lifetime.h"
+#include "SceneRenderer/Observe/ReleaseGuard.h"
+#include "SceneRenderer/Observe/ReportSchedule.h"
+#include "SceneRenderer/Scene/FrameView/FrameView.h"
+#include "SceneRenderer/Settings/Toggles.h"
+#include "SceneRenderer/Shading/LightingConstants.h"
 
 // The engine area's report lines.
 
@@ -17,8 +17,9 @@ namespace DCLF::Reports
 		if (!ReleaseGuard::Installed())
 			return {};
 		const auto c = ReleaseGuard::Take();
-		return fmt::format("[DCLF] release guard (T6b3e, CS_DCLF_RELEASE_GUARD): engine objects' last releases on DCLF's threads: scene lane {}, executor/pool {} "
-						   "({} without a class name){}{}{}{}",
+		return fmt::format(
+			"[DCLF] release guard (T6b3e, CS_DCLF_RELEASE_GUARD): engine objects' last releases on DCLF's threads: scene lane {}, executor/pool {} "
+			"({} without a class name){}{}{}{}",
 			c.lane, c.pool, c.unnamed, c.lane || c.pool ? " <- LANE ENGINE RELEASE; first: " : " <- OK", c.first ? c.first : "", c.lane || c.pool ? ", last: " : "",
 			(c.lane || c.pool) && c.last ? c.last : "");
 	}
@@ -32,11 +33,12 @@ namespace DCLF::Reports
 		const auto freed = [&](std::uint64_t a_freed) { return check ? fmt::format(" ({} named freed objects)", a_freed) : std::string(); };
 		// A freed object refused is a read the accessors stopped, normal for a frame or two after the engine releases a 3D. One refused for
 		// 10 s or more means DCLF keeps the stale object.
-		const char* verdict = c.persistent ? " <- STALE ENGINE POINTERS KEPT (refused 10 s or more); first: " :
+		const char* verdict = c.persistent                     ? " <- STALE ENGINE POINTERS KEPT (refused 10 s or more); first: " :
 		                      c.freedFadeNodes || c.freedSkins ? " <- freed objects refused, not read; first: " :
 		                                                         " <- OK";
-		return fmt::format("[DCLF] engine lifetimes (Engine::Lifetime{}): fade nodes refused off their geometry's chain {}{}; skins refused, not under their "
-						   "actor's 3D {}{}{}{}",
+		return fmt::format(
+			"[DCLF] engine lifetimes (Engine::Lifetime{}): fade nodes refused off their geometry's chain {}{}; skins refused, not under their "
+			"actor's 3D {}{}{}{}",
 			check ? ", CS_DCLF_LIFETIME_CHECK" : "", c.offChainFadeNodes, freed(c.freedFadeNodes), c.unreadableSkins, freed(c.freedSkins), verdict, c.examples);
 	}
 }

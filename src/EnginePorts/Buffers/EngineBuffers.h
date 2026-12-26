@@ -40,8 +40,8 @@ namespace RenderGraph::Engine::Buffers
 	struct Direct
 	{
 		std::uint64_t size = 0;
-		std::uint64_t address = 0;   // 0 without a graph host
-		BufferRef ref;               // null without a graph host
+		std::uint64_t address = 0;  // 0 without a graph host
+		BufferRef ref;              // null without a graph host
 		// For static geometry. contents names the bytes wherever they lie, and the ref and address are right as long as range is held.
 		std::uint64_t contents = 0;
 		std::shared_ptr<const org::Range> range;

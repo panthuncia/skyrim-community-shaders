@@ -327,7 +327,7 @@ namespace SceneRenderer::Draws
 		std::uint32_t indexBufferSize;
 		std::uint32_t indexCount;
 		std::uint32_t firstIndex;
-		std::uint32_t nextRange;  // GeometryBuffers::nextRange
+		std::uint32_t nextRange;               // GeometryBuffers::nextRange
 		std::array<std::uint32_t, 2> lodEnds;  // GeometryBuffers::lodEnds
 	};
 #pragma pack(pop)
@@ -336,7 +336,7 @@ namespace SceneRenderer::Draws
 	// Only values fixed for a pass across executions. Per-execution values live in BuildDrawsLatch, so the recorded dispatch never changes.
 	struct BuildDrawsConstants
 	{
-		std::uint32_t latchIndex;  // the latch block's SRV
+		std::uint32_t latchIndex;      // the latch block's SRV
 		std::uint32_t sequencesIndex;  // ShadowViews: the views' table
 		std::uint32_t countIndex;      // ShadowViews: the table's rows
 		// Row strides. An input's y names a material row in its low 20 bits and a pipeline row in its high 12.
@@ -537,8 +537,8 @@ namespace SceneRenderer::Draws
 	/** @brief One view's row in the table read by BuildDrawsCS's single ShadowViews dispatch. */
 	struct ShadowBuildView
 	{
-		std::uint32_t latchAt = 0;          // the view slot's BuildDrawsLatch, bytes into the frame slot's region
-		std::uint32_t drawArgsIndex = 0;    // draw arguments, count words and bucket counts (UAVs)
+		std::uint32_t latchAt = 0;        // the view slot's BuildDrawsLatch, bytes into the frame slot's region
+		std::uint32_t drawArgsIndex = 0;  // draw arguments, count words and bucket counts (UAVs)
 		std::uint32_t countIndex = 0;
 		std::uint32_t bucketCountsIndex = 0;
 		std::uint32_t sequenceDraws = 0;    // the slot's draw capacity

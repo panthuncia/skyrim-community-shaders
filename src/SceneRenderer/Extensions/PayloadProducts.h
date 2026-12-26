@@ -27,8 +27,8 @@ namespace SceneRenderer::Api
 	class PayloadProductBuild
 	{
 	public:
-		const Draws::MainRows& rows;   // as this build left them
-		const SceneTables& tables;     // the publication's tables the build read
+		const Draws::MainRows& rows;  // as this build left them
+		const SceneTables& tables;    // the publication's tables the build read
 		// Material slots that may have moved since previous was built, unique and in any order. Every slot when there is no previous.
 		std::span<const std::uint32_t> dirtyMaterials;
 		bool everyMaterial = true;

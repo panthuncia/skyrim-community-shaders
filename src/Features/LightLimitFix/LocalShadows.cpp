@@ -573,7 +573,8 @@ void LightLimitFix::CopyLocalShadowMaps()
 		row.outcome = a_outcome;
 		row.claims = a_claims;
 		if (a_info) {
-			row.type = !a_info->parabolic ? "spot" : a_info->maps == 2 ? "omni" : "hemisphere";
+			row.type = !a_info->parabolic ? "spot" : a_info->maps == 2 ? "omni" :
+			                                                             "hemisphere";
 			row.target = a_info->renderTarget;
 			row.engineSlice = a_info->engineSlice;
 			row.mapRadius = a_info->radius;

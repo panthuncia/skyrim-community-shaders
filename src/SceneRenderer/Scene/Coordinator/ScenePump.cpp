@@ -2,19 +2,19 @@
 // The frame never kicks or joins them. Also decides whether a pass publishes and when.
 
 #include "Internal.h"
-#include "Utils/Zones.h"
 #include "SceneRenderer/Scene/FrameView/FrameView.h"
+#include "Utils/Zones.h"
 
+#include "RenderGraph/Async/Lanes.h"
+#include "RenderGraph/Fatal.h"
 #include "SceneRenderer/EngineAccess/RenderThreadBudget.h"
+#include "SceneRenderer/Observe/ReportEvents.h"
+#include "SceneRenderer/Observe/ReportSchedule.h"
 #include "SceneRenderer/Render/IndirectDraws.h"
 #include "SceneRenderer/Runtime/SceneScheduler.h"
 #include "SceneRenderer/Scene/SceneWake.h"
-#include "Snapshot/Holders.h"
 #include "SceneRenderer/Shading/FrameGlobals.h"
-#include "SceneRenderer/Observe/ReportEvents.h"
-#include "SceneRenderer/Observe/ReportSchedule.h"
-#include "RenderGraph/Async/Lanes.h"
-#include "RenderGraph/Fatal.h"
+#include "Snapshot/Holders.h"
 
 #include <ORGModuleServices/Async/SerializedTaskPump.h>
 
@@ -168,8 +168,9 @@ namespace SceneRenderer::Scene
 		std::string lane = "no lane";
 		if (const auto* pump = scenePump.load(std::memory_order_acquire)) {
 			const auto st = pump->GetStats();
-			lane = std::format("epochs requested {} drained {}, runner {}, idle {}, notifications {} ({} coalesced), drains {}, handoff retries {} resubmissions {}, "
-							   "delayed {} armed {}, rejected {}",
+			lane = std::format(
+				"epochs requested {} drained {}, runner {}, idle {}, notifications {} ({} coalesced), drains {}, handoff retries {} resubmissions {}, "
+				"delayed {} armed {}, rejected {}",
 				st.requestedEpoch, st.drainedEpoch, st.runnerActive ? "active" : "inactive", pump->IsIdle(), st.notifications, st.coalescedNotifications, st.drainPasses,
 				st.handoffRetries, st.handoffResubmissions, st.delayedRequests, st.delayedArmed, st.rejected);
 		}
@@ -272,10 +273,11 @@ namespace SceneRenderer::Scene
 			const double frames = static_cast<double>((std::max)(p.frames, 1u));
 			const double publications = static_cast<double>((std::max)(p.published, std::uint64_t(1)));
 			const auto reason = [&](PublishReason a_why) { return p.byReason[static_cast<std::size_t>(a_why)]; };
-			logger::info("[DCLF] publication pacing (W3: a publication only once the snapshot builder took the last, or for the frame's pass): {} full passes over {} frames "
-						 "({:.2f} a frame, max {}), {} publications ({:.2f} a frame, max {}; {} the frame's pass, {} the last taken, {} the first), {} passes deferred "
-						 "({} folded into a later publication); claims {} replayed ({:.1f} keys each), {} copied whole, {} shared again; tables' whole-copied rest "
-						 "{:.3f} ms a publication",
+			logger::info(
+				"[DCLF] publication pacing (W3: a publication only once the snapshot builder took the last, or for the frame's pass): {} full passes over {} frames "
+				"({:.2f} a frame, max {}), {} publications ({:.2f} a frame, max {}; {} the frame's pass, {} the last taken, {} the first), {} passes deferred "
+				"({} folded into a later publication); claims {} replayed ({:.1f} keys each), {} copied whole, {} shared again; tables' whole-copied rest "
+				"{:.3f} ms a publication",
 				p.passes, p.frames, static_cast<double>(p.passes) / frames, p.maxPasses, p.published, static_cast<double>(p.published) / frames, p.maxPublished,
 				reason(PublishReason::Frame), reason(PublishReason::Taken), reason(PublishReason::First), p.deferred, p.folded,
 				p.claimsReplayed, static_cast<double>(p.claimsKeys) / static_cast<double>((std::max)(p.claimsReplayed, std::uint64_t(1))), p.claimsWhole,
@@ -298,15 +300,17 @@ namespace SceneRenderer::Scene
 			for (std::size_t w = 0; w < kLookupsNames.size(); ++w)
 				if (p.lookupsMoved[w])
 					lookupsWords += fmt::format("{}{} {}", lookupsWords.empty() ? "" : ", ", kLookupsNames[w], p.lookupsMoved[w]);
-			logger::info("[DCLF] publication causes (the passes that needed one, each cause counted): {} forced or first, {} set applications, {} set snapshot "
-						 "or node sets, {} deltas ({}), {} publish key moved ({}; lookups: {})",
+			logger::info(
+				"[DCLF] publication causes (the passes that needed one, each cause counted): {} forced or first, {} set applications, {} set snapshot "
+				"or node sets, {} deltas ({}), {} publish key moved ({}; lookups: {})",
 				p.neededBy[0], p.neededBy[1], p.neededBy[2], p.neededBy[3], deltas.empty() ? "none" : deltas, p.neededBy[4],
 				moved.empty() ? "none" : moved, lookupsWords.empty() ? "none" : lookupsWords);
 			const double columns = static_cast<double>(p.replayColumns + p.replaySkipped);
-			logger::info("[DCLF] publication replay (W6: the logs collected once, the columns and records by jobs, the nearest pooled snapshot): per publication {:.1f} "
-						 "log entries for {:.1f} object slots, {:.1f} material-log entries for {:.1f} records; slot columns {:.1f} copied in {:.1f} runs, {:.1f}% skipped (no "
-						 "cause covers them); {} of {} replays on the pool, {} snapshots nearer than the first free; replay {:.3f} ms a publication; pass fixed cost: forward "
-						 "pipelines counted {} times ({} kept), waiting slots compacted {} times ({} kept)",
+			logger::info(
+				"[DCLF] publication replay (W6: the logs collected once, the columns and records by jobs, the nearest pooled snapshot): per publication {:.1f} "
+				"log entries for {:.1f} object slots, {:.1f} material-log entries for {:.1f} records; slot columns {:.1f} copied in {:.1f} runs, {:.1f}% skipped (no "
+				"cause covers them); {} of {} replays on the pool, {} snapshots nearer than the first free; replay {:.3f} ms a publication; pass fixed cost: forward "
+				"pipelines counted {} times ({} kept), waiting slots compacted {} times ({} kept)",
 				static_cast<double>(p.replayLogEntries) / publications, static_cast<double>(p.replaySlots) / publications,
 				static_cast<double>(p.replayMaterialEntries) / publications, static_cast<double>(p.replayMaterials) / publications,
 				static_cast<double>(p.replayColumns) / publications, static_cast<double>(p.replayRuns) / publications,
@@ -340,10 +344,11 @@ namespace SceneRenderer::Scene
 		auto& g = moverGateStats;
 		if (g.perFrameWalks) {
 			const double walks = static_cast<double>(g.perFrameWalks);
-			logger::info("[DCLF] mover gate (the light path by event, the plan as a delta): {} per-frame walks ({} ungated); per walk {:.1f} per-frame entries taken, "
-						 "{:.1f} left for want of an event; placement set {} movers, "
-						 "{} roots ({} still); {} plans ({} with written slots, {} with the set changed; {} candidates the same as the last), {} per-frame walks made none; "
-						 "mirror updates classifying again {} nodes, {} geometries",
+			logger::info(
+				"[DCLF] mover gate (the light path by event, the plan as a delta): {} per-frame walks ({} ungated); per walk {:.1f} per-frame entries taken, "
+				"{:.1f} left for want of an event; placement set {} movers, "
+				"{} roots ({} still); {} plans ({} with written slots, {} with the set changed; {} candidates the same as the last), {} per-frame walks made none; "
+				"mirror updates classifying again {} nodes, {} geometries",
 				g.perFrameWalks, g.ungatedWalks, static_cast<double>(g.due) / walks, static_cast<double>(g.skipped) / walks, moverSet.size(),
 				movingRoots.size() + stillRoots.size(), stillRoots.size(), g.plans, g.plansWritten, g.plansChanged, g.candidatesSame, g.perFrameWithoutPlan, g.mirrorNodes,
 				g.mirrorGeometries);
@@ -434,90 +439,94 @@ namespace SceneRenderer::Scene
 			});
 			return check;
 		});
-		H::Register({ .name = "DCLF.Coordinator.Tracked", .bound = H::Bound::World, .side = H::Side::SceneLane,
-			.count = [] { return H::Count{ .items = Get().tracked.size() }; },
-			.holds = "a tracked geometry: its geometry, property, layer property, source and fade node references", .end = endTables, .endSide = H::Side::SceneLane, .order = H::EndOrder::SceneTables });
-		H::Register({ .name = "DCLF.Coordinator.RecordPins", .bound = H::Bound::Record, .side = H::Side::SceneLane,
-			.count = [] { return H::Count{ .items = Get().recordPins.size() }; }, .holds = "a mirrored object's pin, until the mirror lets go of its record" });
+		H::Register({ .name = "DCLF.Coordinator.Tracked", .bound = H::Bound::World, .side = H::Side::SceneLane, .count = [] { return H::Count{ .items = Get().tracked.size() }; }, .holds = "a tracked geometry: its geometry, property, layer property, source and fade node references", .end = endTables, .endSide = H::Side::SceneLane, .order = H::EndOrder::SceneTables });
+		H::Register({ .name = "DCLF.Coordinator.RecordPins", .bound = H::Bound::Record, .side = H::Side::SceneLane, .count = [] { return H::Count{ .items = Get().recordPins.size() }; }, .holds = "a mirrored object's pin, until the mirror lets go of its record" });
 		H::Register({ .name = "DCLF.Coordinator.EffectDataShapes", .bound = H::Bound::World, .side = H::Side::SceneLane, .count = [] { return H::Count{ .items = Get().effectDataShapes.size() }; }, .holds = "a tracked geometry whose property has effect data", .end = endTables, .endSide = H::Side::SceneLane, .order = H::EndOrder::SceneTables });
-		H::Register({ .name = "DCLF.Coordinator.WorldSwitches", .bound = H::Bound::Record, .side = H::Side::SceneLane,
-			.count = [] { return H::Count{ .items = Get().worldSwitches.size() }; }, .holds = "a switch node's reference" });
-		H::Register({ .name = "DCLF.Coordinator.PassPins", .bound = H::Bound::Frame, .side = H::Side::SceneLane,
-			.count = [] { return H::Count{ .items = Get().batchPins.size() }; },
-			.holds = "a raw pointer valid while a batch is applied; zero between passes" });
+		H::Register({ .name = "DCLF.Coordinator.WorldSwitches", .bound = H::Bound::Record, .side = H::Side::SceneLane, .count = [] { return H::Count{ .items = Get().worldSwitches.size() }; }, .holds = "a switch node's reference" });
+		H::Register({ .name = "DCLF.Coordinator.PassPins", .bound = H::Bound::Frame, .side = H::Side::SceneLane, .count = [] { return H::Count{ .items = Get().batchPins.size() }; }, .holds = "a raw pointer valid while a batch is applied; zero between passes" });
 		// The mirror's: an attach waits for its parent's record across a world's end, as the records themselves do.
-		H::Register({ .name = "DCLF.Coordinator.Unparented", .bound = H::Bound::Record, .side = H::Side::SceneLane,
-			.count = [] { return H::Count{ .items = Get().unparented.size() }; }, .holds = "an attach root waiting for its parent's record" });
-		H::Register({ .name = "DCLF.SceneMirror.Records", .bound = H::Bound::Record, .side = H::Side::SceneLane,
-			.count = [] { return H::Count{ .items = Get().mirror.RecordCount() }; }, .holds = "a node or geometry record (raw keys, no references)" });
-		H::Register({ .name = "DCLF.Coordinator.OpenRetirement", .bound = H::Bound::World, .side = H::Side::SceneLane,
-			.count = [] {
-				const auto& open = Get().retirement.Open();
-				return H::Count{ .items = open.slots.size() + open.imports.size() + open.references.size() + open.owners.size() + open.plain.size() };
-			},
-			.holds = "what the current pass retired: slots, imports, references, owners", .end = endTables, .endSide = H::Side::SceneLane, .order = H::EndOrder::SceneTables });
+		H::Register({ .name = "DCLF.Coordinator.Unparented", .bound = H::Bound::Record, .side = H::Side::SceneLane, .count = [] { return H::Count{ .items = Get().unparented.size() }; }, .holds = "an attach root waiting for its parent's record" });
+		H::Register({ .name = "DCLF.SceneMirror.Records", .bound = H::Bound::Record, .side = H::Side::SceneLane, .count = [] { return H::Count{ .items = Get().mirror.RecordCount() }; }, .holds = "a node or geometry record (raw keys, no references)" });
+		H::Register({ .name = "DCLF.Coordinator.OpenRetirement", .bound = H::Bound::World, .side = H::Side::SceneLane, .count = [] {
+						 const auto& open = Get().retirement.Open();
+						 return H::Count{ .items = open.slots.size() + open.imports.size() + open.references.size() + open.owners.size() + open.plain.size() };
+					 },
+			.holds = "what the current pass retired: slots, imports, references, owners",
+			.end = endTables,
+			.endSide = H::Side::SceneLane,
+			.order = H::EndOrder::SceneTables });
 		// Bound to the publications that name its nodes, like a frame's holders: the main menu's scene publishes too, so a node can live
 		// at the menu after the world's own went.
-		H::Register({ .name = "DCLF.Coordinator.RetirementChain", .bound = H::Bound::Frame, .side = H::Side::Any,
-			.count = [] {
-				const auto stats = Get().retirement.GetStats();
-				return H::Count{ .items = stats.liveNodes + stats.returned };
-			},
+		H::Register({ .name = "DCLF.Coordinator.RetirementChain", .bound = H::Bound::Frame, .side = H::Side::Any, .count = [] {
+						 const auto stats = Get().retirement.GetStats();
+						 return H::Count{ .items = stats.liveNodes + stats.returned };
+					 },
 			.holds = "a published retirement batch still named by a publication, or returned and not recycled" });
-		H::Register({ .name = "DCLF.Coordinator.PlacementPlans", .bound = H::Bound::World, .side = H::Side::SceneLane,
-			.count = [] {
-				// Only movers and roots hold references. Out of the world a plan of the slots the table reset released (numbers only) waits
-				// for the next world's first publication.
-				const auto& c = Get();
-				const auto named = [](const std::shared_ptr<PlacementPlan>& a_plan) -> std::size_t { return a_plan ? a_plan->movers.size() + a_plan->roots.size() : 0; };
-				std::size_t items = named(c.placementPlan) + named(c.placementPlanReady);
-				for (const auto& held : c.placementPlansHeld)
-					items += named(held);
-				return H::Count{ .items = items };
-			},
-			.holds = "a placement plan's mover or root (its geometry and root references)", .end = endTables, .endSide = H::Side::SceneLane, .order = H::EndOrder::SceneTables });
-		H::Register({ .name = "DCLF.Coordinator.RetiredImports", .bound = H::Bound::World, .side = H::Side::SceneLane,
-			.count = [] { return H::Count{ .items = Get().retiredImports.size() }; }, .holds = "an import for the next publication's deltas", .end = endTables, .endSide = H::Side::SceneLane, .order = H::EndOrder::SceneTables });
-		H::Register({ .name = "DCLF.Coordinator.TablesHeld", .bound = H::Bound::World, .side = H::Side::SceneLane,
-			.count = [] {
-				const auto& c = Get();
-				std::size_t held = 0;
-				for (const auto& pooled : c.tablesPool)
-					held += pooled.use_count() > 1 && pooled != c.publishedTables ? 1 : 0;
-				// The published tables are the coordinator's own current ones. Out of the world a pass publishes empty ones.
-				return H::Count{ .items = held };
-			},
-			.holds = "scene tables an older publication still names", .end = endTables, .endSide = H::Side::SceneLane, .order = H::EndOrder::SceneTables });
-		H::Register({ .name = "DCLF.Coordinator.CategoryTaken", .bound = H::Bound::World, .side = H::Side::SceneLane,
-			.count = [] {
-				// Out of the world the capture taken is an empty one, which holds nothing.
-				const auto& taken = Get().categoryTaken;
-				return H::Count{ .items = taken ? taken->nodes.size() + taken->roots.size() + taken->pins.size() : 0u };
-			},
-			.holds = "a category node, root or pin of the capture last taken", .end = endTables, .endSide = H::Side::SceneLane, .order = H::EndOrder::SceneTables });
-		H::Register({ .name = "DCLF.Coordinator.MaterialOwners", .bound = H::Bound::World, .side = H::Side::SceneLane,
-			.count = [] {
-				std::size_t held = 0;
-				for (const auto& owner : Get().materialOwners)
-					held += owner ? 1 : 0;
-				return H::Count{ .items = held };
-			},
-			.holds = "a material slot's material reference", .end = endTables, .endSide = H::Side::SceneLane, .order = H::EndOrder::SceneTables });
-		H::Register({ .name = "DCLF.Coordinator.MaterialViewPins", .bound = H::Bound::World, .side = H::Side::SceneLane,
-			.count = [] {
-				std::size_t live = 0;
-				for (const auto& pins : Get().materialViewPins)
-					live += pins ? 1 : 0;
-				return H::Count{ .items = live };
-			},
-			.holds = "a material slot's texture views", .end = endTables, .endSide = H::Side::SceneLane, .order = H::EndOrder::SceneTables });
-		H::Register({ .name = "DCLF.EngineReleases.Publications", .bound = H::Bound::World, .side = H::Side::Any,
-			.count = [] {
-				const auto pushed = EngineReleases::pushedThrough.load(std::memory_order_relaxed);
-				const auto released = EngineReleases::releasedThrough.load(std::memory_order_relaxed);
-				return H::Count{ .items = pushed > released ? pushed - released : 0 };
-			},
-			.holds = "a publication whose retired batch reached the engine lane and is not released yet (a stamp gap, not an object count)", .end = endTables, .endSide = H::Side::SceneLane, .order = H::EndOrder::SceneTables });
+		H::Register({ .name = "DCLF.Coordinator.PlacementPlans", .bound = H::Bound::World, .side = H::Side::SceneLane, .count = [] {
+						 // Only movers and roots hold references. Out of the world a plan of the slots the table reset released (numbers only) waits
+						 // for the next world's first publication.
+						 const auto& c = Get();
+						 const auto named = [](const std::shared_ptr<PlacementPlan>& a_plan) -> std::size_t { return a_plan ? a_plan->movers.size() + a_plan->roots.size() : 0; };
+						 std::size_t items = named(c.placementPlan) + named(c.placementPlanReady);
+						 for (const auto& held : c.placementPlansHeld)
+							 items += named(held);
+						 return H::Count{ .items = items };
+					 },
+			.holds = "a placement plan's mover or root (its geometry and root references)",
+			.end = endTables,
+			.endSide = H::Side::SceneLane,
+			.order = H::EndOrder::SceneTables });
+		H::Register({ .name = "DCLF.Coordinator.RetiredImports", .bound = H::Bound::World, .side = H::Side::SceneLane, .count = [] { return H::Count{ .items = Get().retiredImports.size() }; }, .holds = "an import for the next publication's deltas", .end = endTables, .endSide = H::Side::SceneLane, .order = H::EndOrder::SceneTables });
+		H::Register({ .name = "DCLF.Coordinator.TablesHeld", .bound = H::Bound::World, .side = H::Side::SceneLane, .count = [] {
+						 const auto& c = Get();
+						 std::size_t held = 0;
+						 for (const auto& pooled : c.tablesPool)
+							 held += pooled.use_count() > 1 && pooled != c.publishedTables ? 1 : 0;
+						 // The published tables are the coordinator's own current ones. Out of the world a pass publishes empty ones.
+						 return H::Count{ .items = held };
+					 },
+			.holds = "scene tables an older publication still names",
+			.end = endTables,
+			.endSide = H::Side::SceneLane,
+			.order = H::EndOrder::SceneTables });
+		H::Register({ .name = "DCLF.Coordinator.CategoryTaken", .bound = H::Bound::World, .side = H::Side::SceneLane, .count = [] {
+						 // Out of the world the capture taken is an empty one, which holds nothing.
+						 const auto& taken = Get().categoryTaken;
+						 return H::Count{ .items = taken ? taken->nodes.size() + taken->roots.size() + taken->pins.size() : 0u };
+					 },
+			.holds = "a category node, root or pin of the capture last taken",
+			.end = endTables,
+			.endSide = H::Side::SceneLane,
+			.order = H::EndOrder::SceneTables });
+		H::Register({ .name = "DCLF.Coordinator.MaterialOwners", .bound = H::Bound::World, .side = H::Side::SceneLane, .count = [] {
+						 std::size_t held = 0;
+						 for (const auto& owner : Get().materialOwners)
+							 held += owner ? 1 : 0;
+						 return H::Count{ .items = held };
+					 },
+			.holds = "a material slot's material reference",
+			.end = endTables,
+			.endSide = H::Side::SceneLane,
+			.order = H::EndOrder::SceneTables });
+		H::Register({ .name = "DCLF.Coordinator.MaterialViewPins", .bound = H::Bound::World, .side = H::Side::SceneLane, .count = [] {
+						 std::size_t live = 0;
+						 for (const auto& pins : Get().materialViewPins)
+							 live += pins ? 1 : 0;
+						 return H::Count{ .items = live };
+					 },
+			.holds = "a material slot's texture views",
+			.end = endTables,
+			.endSide = H::Side::SceneLane,
+			.order = H::EndOrder::SceneTables });
+		H::Register({ .name = "DCLF.EngineReleases.Publications", .bound = H::Bound::World, .side = H::Side::Any, .count = [] {
+						 const auto pushed = EngineReleases::pushedThrough.load(std::memory_order_relaxed);
+						 const auto released = EngineReleases::releasedThrough.load(std::memory_order_relaxed);
+						 return H::Count{ .items = pushed > released ? pushed - released : 0 };
+					 },
+			.holds = "a publication whose retired batch reached the engine lane and is not released yet (a stamp gap, not an object count)",
+			.end = endTables,
+			.endSide = H::Side::SceneLane,
+			.order = H::EndOrder::SceneTables });
 		return true;
 	}
 

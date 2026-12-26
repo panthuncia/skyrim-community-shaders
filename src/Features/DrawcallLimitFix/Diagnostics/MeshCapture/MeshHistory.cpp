@@ -1,13 +1,13 @@
 #include "Features/DrawcallLimitFix/Diagnostics/MeshCapture/MeshHistory.h"
 
-#include "Globals.h"
 #include "EnginePorts/Buffers/EngineBuffers.h"
 #include "EnginePorts/Buffers/GeometryHistory.h"
+#include "Globals.h"
 #include "SceneRenderer/Gpu/GpuResources.h"
 #include "State.h"
 
-#include <ankerl/unordered_dense.h>
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include <ankerl/unordered_dense.h>
 
 namespace DCLF::Diagnostics::MeshHistory
 {
@@ -93,8 +93,7 @@ namespace DCLF::Diagnostics::MeshHistory
 			const auto [last, first] = LastCaptured().try_emplace(g.key, mesh);
 			if (!first && std::exchange(last->second, mesh) == mesh)
 				continue;
-			Shapes().Push({ .shape = g.key, .vertices = mesh.first, .indices = mesh.second, .sequence = a_records.sequence, .frame = frame,
-				.what = ShapeEvent::What::Captured, .vertexCount = g.vertexCount, .indexCount = g.triangleCount * 3u });
+			Shapes().Push({ .shape = g.key, .vertices = mesh.first, .indices = mesh.second, .sequence = a_records.sequence, .frame = frame, .what = ShapeEvent::What::Captured, .vertexCount = g.vertexCount, .indexCount = g.triangleCount * 3u });
 		}
 	}
 
@@ -114,9 +113,7 @@ namespace DCLF::Diagnostics::MeshHistory
 
 	void NoteSlot(const MeshSlotWritten& a_event)
 	{
-		Shapes().Push({ .shape = a_event.shape, .vertices = GpuResources::ContentsOf(a_event.vertexOwner), .indices = a_event.buffers.indexContents, .frame = FrameNow(),
-			.what = a_event.object == ~0u ? ShapeEvent::What::SlotGiven : ShapeEvent::What::Drawn, .vertexCount = a_event.buffers.vertexCount, .indexCount = a_event.buffers.indexCount,
-			.object = a_event.object, .slot = a_event.slot });
+		Shapes().Push({ .shape = a_event.shape, .vertices = GpuResources::ContentsOf(a_event.vertexOwner), .indices = a_event.buffers.indexContents, .frame = FrameNow(), .what = a_event.object == ~0u ? ShapeEvent::What::SlotGiven : ShapeEvent::What::Drawn, .vertexCount = a_event.buffers.vertexCount, .indexCount = a_event.buffers.indexCount, .object = a_event.object, .slot = a_event.slot });
 	}
 
 	std::vector<ShapeEvent> ShapeEvents(std::uint64_t& a_lost) { return Shapes().Read(a_lost); }

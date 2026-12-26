@@ -58,7 +58,7 @@ namespace SceneRenderer
 		AheadPost aheadTaken;  // the coordinator's
 		// Context for main resources made at a frame's Setup, so a snapshot for new resources never waits for a coordinator publication.
 		::RenderGraph::Frame::LatestSlot<AheadContext, ::RenderGraph::Frame::WholeValue> resourcesAheadSlot;
-		AheadContext resourcesAhead;  // the builder's
+		AheadContext resourcesAhead;                            // the builder's
 		std::vector<std::shared_ptr<MainPayload>> payloadPool;  // the snapshot builder's
 		// Builds ahead posted by the coordinator and done by the builder. Fallback streams are refused while one is pending.
 		std::atomic<std::uint64_t> aheadKicked{ 0 };
@@ -208,7 +208,7 @@ namespace SceneRenderer
 			bool payloadFailed = false;
 			// Made once the payload is published, and posted with the snapshot once their sequences are GPU ready.
 			std::shared_ptr<Draws::ViewBatchBuilder> viewBatches;
-			std::uint64_t drawsSerial = 0;  // serial of the sealed set the draws embed addresses from, 0 for none
+			std::uint64_t drawsSerial = 0;     // serial of the sealed set the draws embed addresses from, 0 for none
 			std::uint64_t sealedSequence = 0;  // the assembler sequence of the revision sealed for work
 			std::uint64_t serial = 0, lastPublication = 0;
 			std::uint64_t stamp = 0;  // Holders::WorldStamp when the work was taken; the posted scene carries it
@@ -222,7 +222,7 @@ namespace SceneRenderer
 			std::uint64_t buildsStarted = 0, buildsDiscarded = 0, heldPasses = 0, stagesInline = 0, stagesPooled = 0;
 			std::uint64_t contextsReplaced = 0;
 			bool drawsPosted = false;  // draws were posted in a snapshot (buildsDiscarded counts those that were not)
-			bool fresh = false;  // work taken and not yet made (PassThrough is tried once, for it)
+			bool fresh = false;        // work taken and not yet made (PassThrough is tried once, for it)
 			// A make took the frame's inputs and no snapshot of its revision was posted yet: it waits for a buffer or a build, or its
 			// recordings failed. The last posted snapshot is of older inputs meanwhile, so nothing passes through to it.
 			bool inputsUnposted = false;
@@ -265,14 +265,14 @@ namespace SceneRenderer
 				std::weak_ptr<const PipelineCatalog> catalog;
 				std::uint32_t tablesGeneration = 0;
 				RevisionRequest request;
-				std::uint64_t inputs = 0;     // RevisionInputs::generation
-				ToggleSet toggles{};          // the publication's (RevisionProducer::toggles): moved with the inputs
-				std::uint64_t lookups = 0;    // the lookups' entries the pass reads (RevisionMake::lookupsWitness)
-				std::uint64_t shadowRows = 0; // and the shadow map rows the shapes read (ShadowRowsWitness)
-				std::uint64_t volatiles = 0;  // other inputs, such as the event lists' asks
+				std::uint64_t inputs = 0;      // RevisionInputs::generation
+				ToggleSet toggles{};           // the publication's (RevisionProducer::toggles): moved with the inputs
+				std::uint64_t lookups = 0;     // the lookups' entries the pass reads (RevisionMake::lookupsWitness)
+				std::uint64_t shadowRows = 0;  // and the shadow map rows the shapes read (ShadowRowsWitness)
+				std::uint64_t volatiles = 0;   // other inputs, such as the event lists' asks
 			} key;
-			bool valid = false;      // key is the last sealed revision's, which stands (not failed since)
-			bool reusedNow = false;  // this make kept the last revision (SnapshotPass takes it as sealed)
+			bool valid = false;           // key is the last sealed revision's, which stands (not failed since)
+			bool reusedNow = false;       // this make kept the last revision (SnapshotPass takes it as sealed)
 			std::uint64_t setSerial = 0;  // the set's serial the last seal named (the parity's)
 			// Report counters for ProducerReport.
 			std::uint64_t kept = 0, ran = 0;
@@ -312,7 +312,7 @@ namespace SceneRenderer
 		 */
 		std::unique_ptr<SnapshotWork> WorkToBuild();
 		std::atomic<bool> producerReportWanted{ false };
-		::RenderGraph::Frame::LatestSlot<std::string, ::RenderGraph::Frame::WholeValue> producerReportSlot;      // the builder's report lines, for the frame's report
-		std::string producerReport;                      // the frame's: the newest taken
+		::RenderGraph::Frame::LatestSlot<std::string, ::RenderGraph::Frame::WholeValue> producerReportSlot;  // the builder's report lines, for the frame's report
+		std::string producerReport;                                                                          // the frame's: the newest taken
 	};
 }

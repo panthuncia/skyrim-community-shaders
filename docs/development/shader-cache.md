@@ -8,15 +8,15 @@ was made from still has the same contents. File times play no part.
 
 1. **Look it up** by root file, entry point, target, defines, compiler arguments and compiler.
 2. **Check its files.** The record lists each file the compiler opened, and each path it tried in vain. If all still match, the saved shader is used.
-   This is a *hit*.
+   This is a _hit_.
 3. **Otherwise look in the shipped store** (below), by the same rules.
-4. **Otherwise preprocess it.** If a shader exists for that text, it is used and the record is updated. This is *absorbed*. It covers an edited
+4. **Otherwise preprocess it.** If a shader exists for that text, it is used and the record is updated. This is _absorbed_. It covers an edited
    comment, a change in code that is not active, and variants that come out the same.
 5. **Otherwise compile and save it.**
 
 Builds with shader debug info skip the sharing in step 4, because they contain the source text.
 
-A file is read and hashed once per *generation*. A hot reload or a cleared cache starts a new one, so its files are read again.
+A file is read and hashed once per _generation_. A hot reload or a cleared cache starts a new one, so its files are read again.
 
 ## What a start compiles
 
@@ -43,16 +43,16 @@ files never hits, and the compiler (`dxcompiler.dll`) must be the package's, bec
 
 A line per batch says what happened, with these counts:
 
-| Count | Meaning |
-| --- | --- |
-| hits, shipped | found in the player's store, or in a shipped one |
-| absorbed | found after preprocessing |
-| compiled, failed | built now, or did not compile |
-| remembered | failed before from the same files, so it was not tried again |
-| not saved | compiled, but not written to disk |
-| no record | new: other defines, flags or compiler |
-| root changed, dependency changed | a file changed; the first one is named |
-| artifact invalid | the saved shader was missing or damaged |
+| Count                            | Meaning                                                      |
+| -------------------------------- | ------------------------------------------------------------ |
+| hits, shipped                    | found in the player's store, or in a shipped one             |
+| absorbed                         | found after preprocessing                                    |
+| compiled, failed                 | built now, or did not compile                                |
+| remembered                       | failed before from the same files, so it was not tried again |
+| not saved                        | compiled, but not written to disk                            |
+| no record                        | new: other defines, flags or compiler                        |
+| root changed, dependency changed | a file changed; the first one is named                       |
+| artifact invalid                 | the saved shader was missing or damaged                      |
 
 A start without changes should show only hits and nothing preprocessed. If shaders compile at every start, this line says why.
 

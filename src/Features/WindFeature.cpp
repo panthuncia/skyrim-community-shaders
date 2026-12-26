@@ -1,7 +1,7 @@
 #include "WindFeature.h"
 
-#include "Utils/Zones.h"
 #include "Snapshot/Publication.h"
+#include "Utils/Zones.h"
 #include "Wind.h"
 
 #define I18N_KEY_PREFIX "feature.wind."

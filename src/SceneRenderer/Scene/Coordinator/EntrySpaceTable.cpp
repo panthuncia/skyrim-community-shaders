@@ -5,10 +5,10 @@
 
 #include "SceneRenderer/Runtime/SceneScheduler.h"
 
+#include <Tracy/Tracy.hpp>
 #include <algorithm>
 #include <atomic>
 #include <numeric>
-#include <Tracy/Tracy.hpp>
 
 namespace SceneRenderer::Scene
 {

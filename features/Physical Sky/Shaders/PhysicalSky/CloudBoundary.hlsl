@@ -3,7 +3,7 @@
 #define ORG_SHARED_CONSTANTS
 #include "Common/OrgResources.hlsli"
 
-#define CLOUD_BOUNDARY_RESOURCES(X)                   	X(SHARED, ConstantBuffer, Shared, 0)              	X(SRV, Texture2D<float2>, CloudHeight, 0)         	X(SRV, Texture2D<float3>, CloudModeling, 1)       	X(SAMPLER, SamplerState, FieldSampler, 0)         	X(LATCH, CloudBoundaryData, CloudBoundaryFrame, 0)
+#define CLOUD_BOUNDARY_RESOURCES(X) X(SHARED, ConstantBuffer, Shared, 0) X(SRV, Texture2D<float2>, CloudHeight, 0) X(SRV, Texture2D<float3>, CloudModeling, 1) X(SAMPLER, SamplerState, FieldSampler, 0) X(LATCH, CloudBoundaryData, CloudBoundaryFrame, 0)
 ORG_PUSH_BLOCK(CLOUD_BOUNDARY_RESOURCES(ORG_HANDLE))
 
 #include "Common/FrameBuffer.hlsli"
@@ -12,7 +12,7 @@ ORG_PUSH_BLOCK(CLOUD_BOUNDARY_RESOURCES(ORG_HANDLE))
 #include "PhysicalSky/CloudMotion.hlsli"
 #include "PhysicalSky/CloudPhase.hlsli"
 
-#define CLOUD_BOUNDARY_FIELDS(M, A) 	M(float4, gridOriginSpacing)    	M(float4, fieldFrequencyWind)   	M(float4, shearAltitude)        	M(float4, evolution)            	M(float4, frameDimensions)      	M(float, cloudCurvatureRadius)  	M(float, bottomZ)               	M(uint, gridCellCount)          	M(uint, cloudFrameIndex)        	M(float4, localRect)            	M(float4, localAltitude)          	M(uint, traceScale)
+#define CLOUD_BOUNDARY_FIELDS(M, A) M(float4, gridOriginSpacing) M(float4, fieldFrequencyWind) M(float4, shearAltitude) M(float4, evolution) M(float4, frameDimensions) M(float, cloudCurvatureRadius) M(float, bottomZ) M(uint, gridCellCount) M(uint, cloudFrameIndex) M(float4, localRect) M(float4, localAltitude) M(uint, traceScale)
 
 ORG_GLOBAL_LATCH_BEGIN(CloudBoundaryData, CloudBoundaryParameters, 0)
 CLOUD_BOUNDARY_FIELDS(ORG_GLOBAL_MEMBER, ORG_GLOBAL_ARRAY)

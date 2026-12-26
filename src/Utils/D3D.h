@@ -3,10 +3,10 @@
 #include <array>
 #include <bit>
 #include <cstdint>
-#include <optional>
 #include <d3d11.h>
 #include <d3d11_1.h>
 #include <filesystem>
+#include <optional>
 #include <winrt/base.h>
 
 namespace DirectX

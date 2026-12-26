@@ -26,9 +26,9 @@ namespace ShaderBindings
 	using Handle = org::shader_bindings::Handle;
 	using org::shader_bindings::Words;
 	using Latch = org::shader_bindings::Latch;
-	using org::shader_bindings::LatchOf;
 	using org::shader_bindings::ConstantsOf;
 	using org::shader_bindings::Data;
+	using org::shader_bindings::LatchOf;
 	using SamplerPreset = org::shader_bindings::SamplerPreset;
 	using org::shader_bindings::SamplerDescOf;
 
@@ -52,4 +52,3 @@ namespace ShaderBindings
 	 */
 	org::OwnedDescriptorBinding CreateShaderResourceView(rhi::Resource a_resource, std::shared_ptr<const void> a_owner, const rhi::SrvDesc& a_desc);
 }
-

@@ -7,7 +7,7 @@ struct HiZParameters
 	uint2 DstSize;
 };
 
-#define HIZ_RESOURCES(X)                       \
+#define HIZ_RESOURCES(X)                        \
 	X(SRV, Texture2D<unorm float>, SrcDepth, 0) \
 	X(UAV, RWTexture2D<float>, HiZ, 0)          \
 	X(LATCH, HiZParameters, HiZParams, 0)

@@ -66,7 +66,7 @@ namespace Snapshot::PrecipitationOcclusion
 		bool engineMask = false;     // Main::Precipitation::RenderOcclusion's test: the occlusion map is on, and rain or snow falls
 		bool rainEmitter = false;    // the geometry's particle property has an emitter, which holds the mask's projection
 		MapCameraFixed fixed{};
-		RE::NiPoint3 direction{};                // ComputeProjection's inputs, for DrawnMask
+		RE::NiPoint3 direction{};  // ComputeProjection's inputs, for DrawnMask
 		float cubeSize = 0.0f;
 		RE::NiPoint3 previousForward{};
 		MapCamera mask{};                        // the precipitation mask's camera on the game side

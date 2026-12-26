@@ -66,8 +66,9 @@ namespace RenderGraph::Frame::Revision
 #if !defined(CS_RELEASE_PROFILE)
 		Testing::RegisterExitReport([] { LogStats(); });
 #endif
-		logger::info("[ORG] frame revision: declared extents, buffer contents, staged stage builds and variable changes are prepared off the render "
-					 "thread and adopted whole at a frame's Begin");
+		logger::info(
+			"[ORG] frame revision: declared extents, buffer contents, staged stage builds and variable changes are prepared off the render "
+			"thread and adopted whole at a frame's Begin");
 	}
 
 	namespace
@@ -213,15 +214,17 @@ namespace RenderGraph::Frame::Revision
 		const std::lock_guard lock(coordinator.statsMutex);
 		const auto& w = coordinator.window;
 		const auto& s = coordinator.session;
-		logger::info("[ORG] frame revision: prepared {}, adopted {}, superseded {}, members per revision (max {}), recordings per revision (max {}), builds "
-					 "per revision (max {}, {} in all), buffers {}, frames from first input to adoption (p50/p95/max) {}; recordings asked again {}; session: "
-					 "prepared {}, adopted {}, superseded {}, members (max {}), recordings (max {}), builds (max {}, {} in all), buffers {}, input to "
-					 "adoption {}, asked again {}; with variable changes {} (session {})",
+		logger::info(
+			"[ORG] frame revision: prepared {}, adopted {}, superseded {}, members per revision (max {}), recordings per revision (max {}), builds "
+			"per revision (max {}, {} in all), buffers {}, frames from first input to adoption (p50/p95/max) {}; recordings asked again {}; session: "
+			"prepared {}, adopted {}, superseded {}, members (max {}), recordings (max {}), builds (max {}, {} in all), buffers {}, input to "
+			"adoption {}, asked again {}; with variable changes {} (session {})",
 			w.prepared, w.adopted, w.superseded, w.maxMembers, w.maxRecordings, w.maxBuilds, w.builds, w.buffers, Percentiles(w.inputFrames), w.askedAgain,
 			s.prepared, s.adopted, s.superseded, s.maxMembers, s.maxRecordings, s.maxBuilds, s.builds, s.buffers, Percentiles(s.inputFrames),
 			s.askedAgain, w.variableRevisions, s.variableRevisions);
-		logger::info("[ORG] frame revision fragments: adopted alone {}, with a revision {}; dropped as stale {}, on a replaced build {}, refused {}, "
-					 "superseded {}; session: alone {}, with a revision {}, dropped {}/{}/{}/{}",
+		logger::info(
+			"[ORG] frame revision fragments: adopted alone {}, with a revision {}; dropped as stale {}, on a replaced build {}, refused {}, "
+			"superseded {}; session: alone {}, with a revision {}, dropped {}/{}/{}/{}",
 			w.fragmentsAlone, w.fragmentsWithRevision, w.fragmentsDropped[0], w.fragmentsDropped[1], w.fragmentsDropped[2], w.fragmentsDropped[3], s.fragmentsAlone,
 			s.fragmentsWithRevision, s.fragmentsDropped[0], s.fragmentsDropped[1], s.fragmentsDropped[2], s.fragmentsDropped[3]);
 		coordinator.window = {};

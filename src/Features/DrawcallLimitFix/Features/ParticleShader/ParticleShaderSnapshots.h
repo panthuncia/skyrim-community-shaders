@@ -2,6 +2,7 @@
 
 // Particle shader snapshots for Features/ParticleShader. Included by the feature's sources only.
 
+#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include <array>
 #include <atomic>
 #include <cstddef>
@@ -10,7 +11,6 @@
 #include <mutex>
 #include <unordered_map>
 #include <vector>
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 
 namespace RE
 {

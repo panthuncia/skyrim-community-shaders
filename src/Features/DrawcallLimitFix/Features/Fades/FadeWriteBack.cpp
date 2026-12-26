@@ -5,6 +5,8 @@
 #include "Features/DrawcallLimitFix/Features/Fades/FadesInternal.h"
 #include "Utils/Zones.h"
 
+#include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include "RenderGraph/Fatal.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneCapture.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneTracker.h"
 #include "SceneRenderer/EngineAccess/EngineReleases.h"
@@ -14,8 +16,6 @@
 #include "SceneRenderer/Runtime/SceneScheduler.h"
 #include "SceneRenderer/Scene/FrameView/FrameView.h"
 #include "SceneRenderer/Scene/Model/Tables.h"
-#include "RenderGraph/Fatal.h"
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 
 #include <atomic>
 #include <chrono>

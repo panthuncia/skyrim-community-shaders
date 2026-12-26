@@ -1,10 +1,10 @@
 // The strip particle systems' palette rows class: five rows per point of the system's strips, as the snapshots hold them. The strips lie in
 // the system's space whatever the camera, so every render draws the same rows.
 
-#include "SceneRenderer/Extensions/PaletteRows.h"
-#include "SceneRenderer/Extensions/QuadPattern.h"
 #include "Features/DrawcallLimitFix/Features/Particles/Particles.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include "SceneRenderer/Extensions/PaletteRows.h"
+#include "SceneRenderer/Extensions/QuadPattern.h"
 
 #include <cstring>
 

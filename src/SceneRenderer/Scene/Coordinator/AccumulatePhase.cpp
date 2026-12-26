@@ -1,6 +1,8 @@
 // The coordinator's accumulate phase on the scene lane: membership joins bound, residency kept or dropped, pipeline constants
 // made from the posted pipeline frame, and the shadow dependency index refreshed.
 
+#include "Features/LinearLighting.h"
+#include "Internal.h"
 #include "SceneRenderer/EngineAccess/LiveReads.h"
 #include "SceneRenderer/Extensions/AncestorValues.h"
 #include "SceneRenderer/Extensions/LightVolumes.h"
@@ -16,8 +18,6 @@
 #include "SceneRenderer/Shading/MembershipPass.h"
 #include "Utils/ShaderDescriptor.h"
 #include "Utils/Zones.h"
-#include "Features/LinearLighting.h"
-#include "Internal.h"
 
 #include <cassert>
 
@@ -393,7 +393,6 @@ namespace SceneRenderer::Scene
 		}
 		timer.Add(BuildPart::ClassifyFrame);
 
-
 		JoinBinding binding;
 		if (derivedHit) {
 			binding.pipelineSlot = derived.pipelineSlot;
@@ -430,7 +429,7 @@ namespace SceneRenderer::Scene
 		if (rebindingMembers.erase(objectId)) {
 			// A drawn member switches binding in the publication that can draw it, and draws its current one until then.
 			if (std::uint32_t why = 0; !MainReadyWith(objectId, binding.pipelineSlot, binding.materialSlot, why) ||
-										   RefractionGroupWaits(objectId, trackedEntry->moveKey, binding.pipelineSlot)) {
+									   RefractionGroupWaits(objectId, trackedEntry->moveKey, binding.pipelineSlot)) {
 				StageBinding(objectId, binding.pipelineSlot, binding.materialSlot);
 				residentJoining.erase(a_entry.geometry);
 				return;
@@ -515,8 +514,8 @@ namespace SceneRenderer::Scene
 		// One key bit with two meanings: only ENABLE_LL's Effect and particle shaders read the first, only Lighting's hair the second.
 		if ((key.rasterFlags & kRasterSourceAlphaBlend) && !RasterRefraction(key.rasterFlags))
 			permutation.extraShaderDescriptor |= static_cast<std::uint32_t>((key.rasterFlags & (kRasterEffect | kRasterParticleShader)) ?
-			                                                                    State::ExtraShaderDescriptors::SourceAlphaBlend :
-			                                                                    State::ExtraShaderDescriptors::HairNormalFlow);
+																				State::ExtraShaderDescriptors::SourceAlphaBlend :
+																				State::ExtraShaderDescriptors::HairNormalFlow);
 		tables.permutations[slot] = permutation;
 		tables.pipelineBindingVersion[slot] = tables.NextVersion();
 		// A slot keyed again may keep its used bit, so mark its mask for lookup.
@@ -702,9 +701,10 @@ namespace SceneRenderer::Scene
 		for (const auto* geometry : residentJoining) {
 			++residentStats.failed;
 			const auto entry = tracked.find(const_cast<RE::BSGeometry*>(geometry));
-			const auto cause = entry == tracked.end() || entry->second.objectStamp != objectStamp ? 1u :                  // no record
-			                   entry->second.accumulateReasonPass == passSerial ? 2u :                                           // a verdict of this pass
-			                   3u;                                                                                          // material, or extras rows
+			const auto cause = entry == tracked.end() || entry->second.objectStamp != objectStamp ? 1u :  // no record
+			                       entry->second.accumulateReasonPass == passSerial ? 2u :
+			                                                                          // a verdict of this pass
+			                                                                          3u;  // material, or extras rows
 			++residentStats.failedBy[cause];
 			if (entry != tracked.end() && entry->second.slot != kNoObjectSlot && IsResidentSlot(entry->second.slot))
 				DropResidentSlot(entry->second.slot, true, "join failed");
@@ -1013,7 +1013,9 @@ namespace SceneRenderer::Scene
 					r.ancestorValue = it->second;
 					found = true;
 				}
-			(found ? counters.ancestorFound : entry.ancestorKey ? counters.ancestorNotMapped : counters.ancestorNoKey).fetch_add(1, std::memory_order_relaxed);
+			(found ? counters.ancestorFound : entry.ancestorKey ? counters.ancestorNotMapped :
+																  counters.ancestorNoKey)
+				.fetch_add(1, std::memory_order_relaxed);
 		}
 	}
 
@@ -1041,7 +1043,7 @@ namespace SceneRenderer::Scene
 		std::uint32_t rasterFlags = twoSided ? kRasterTwoSided : 0u;
 		if (descriptors.decalGroup)
 			rasterFlags |= PackDecalRasterFlags(descriptors.decalGroup, descriptors.opaqueInDecalGroup ? 0u : decalBiasMode[descriptors.decalGroup & 3], descriptors.decalBlendMode,
-				               descriptors.decalWriteMode) |  // an opaque effect in decal group 1 has no bias (DeriveEffectDescriptors)
+							   descriptors.decalWriteMode) |  // an opaque effect in decal group 1 has no bias (DeriveEffectDescriptors)
 			               (descriptors.opaqueInDecalGroup ? 0u : kRasterDecalNudge);
 		// As Terrain Blending's replay sets it.
 		if (descriptors.terrainGroup)
@@ -1076,8 +1078,8 @@ namespace SceneRenderer::Scene
 		                TechniqueFlags(descriptors.technique) |
 		                // A Blood effect keeps its threshold too, tested or not.
 		                ((alphaTest || (alpha && (descriptors.pass & family.records.alphaRefPassBits))) ?
-		                        static_cast<std::uint32_t>(alpha->threshold) << kObjectAlphaThresholdShift :
-		                        0u) |
+								static_cast<std::uint32_t>(alpha->threshold) << kObjectAlphaThresholdShift :
+								0u) |
 		                (alphaTest && alphaBlending ? kObjectAlphaBlended : 0u) |
 		                (descriptors.decalGroup ? kObjectDecal | (descriptors.decalGroup << kObjectDecalGroupShift) : 0u) |
 		                (descriptors.terrainGroup << kObjectTerrainGroupShift) |

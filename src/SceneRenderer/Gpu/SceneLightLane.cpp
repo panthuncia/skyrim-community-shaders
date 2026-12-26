@@ -2,6 +2,7 @@
 
 #include "SceneRenderer/Gpu/SceneLightLane.h"
 
+#include "RenderGraph/FrameAnchors.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneCapture.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/EngineAccess/EngineReleases.h"
@@ -9,7 +10,6 @@
 #include "SceneRenderer/EngineAccess/LiveReads.h"
 #include "SceneRenderer/EngineAccess/Walkers.h"
 #include "SceneRenderer/Gpu/SceneLights.h"
-#include "RenderGraph/FrameAnchors.h"
 
 #include <ORGModuleServices/Async/ThreadLogs.h>
 

@@ -5,8 +5,8 @@
 // same writes to the light, its cameras, accumulators, culling process and the engine's globals. Inside the light selection: the
 // native driver's game half for the world, a menu scene's render for its lights. The float math keeps the engine's operation order.
 
-#include <cstdint>
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include <cstdint>
 
 namespace RE
 {

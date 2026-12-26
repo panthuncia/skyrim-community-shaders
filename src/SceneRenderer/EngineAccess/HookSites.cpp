@@ -402,8 +402,7 @@ namespace SceneRenderer::HookSites
 			Conflict(a_name, "its address is not known on this runtime");
 		else if (std::memcmp(reinterpret_cast<const void*>(a_site), a_bytes.data(), a_bytes.size()) != 0) {
 			const auto opcode = *reinterpret_cast<const std::uint8_t*>(a_site);
-			SiteConflict(a_name, a_site, fmt::format("its code is not the engine's (patched{})",
-											 opcode == 0xE8 || opcode == 0xE9 ? fmt::format(" by {}", BranchTargetModule(a_site)) : std::string{}));
+			SiteConflict(a_name, a_site, fmt::format("its code is not the engine's (patched{})", opcode == 0xE8 || opcode == 0xE9 ? fmt::format(" by {}", BranchTargetModule(a_site)) : std::string{}));
 		}
 	}
 

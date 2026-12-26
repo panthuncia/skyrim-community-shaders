@@ -5,8 +5,8 @@
 // other lists push the sequence's address and object word to a pulled pipeline.
 // Recording reads only immutable inputs, so any thread may record its own list.
 
-#include "SceneRenderer/Render/Direct/Direct.h"
 #include "SceneRenderer/Gpu/Pipelines/DrawPipelines.h"
+#include "SceneRenderer/Render/Direct/Direct.h"
 
 #include <ORGModuleServices/Passes/IndirectRuns.h>
 #include <rhi.h>
@@ -102,11 +102,11 @@ namespace SceneRenderer::Direct
 	/** @brief Which pass a recording is in, which decides the pipeline a lane's bucket binds. */
 	enum class RecordPass : std::uint8_t
 	{
-		Depth,       // the Z pipelines (IndirectState::zPipelines by zGroups): main depth, reflection's faces, first person's depth
-		Colour,      // the plain colour pipelines (plainColour): main colour (EQUAL), the decals' second pass, forward
-		DecalDepth,  // the opaque decals' depth pass (plainDepth)
-		Shadow,      // a shadow view or occlusion map (ShadowIndirectState::pipelines)
-		Refraction,  // the refraction normals (IndirectState::refraction)
+		Depth,         // the Z pipelines (IndirectState::zPipelines by zGroups): main depth, reflection's faces, first person's depth
+		Colour,        // the plain colour pipelines (plainColour): main colour (EQUAL), the decals' second pass, forward
+		DecalDepth,    // the opaque decals' depth pass (plainDepth)
+		Shadow,        // a shadow view or occlusion map (ShadowIndirectState::pipelines)
+		Refraction,    // the refraction normals (IndirectState::refraction)
 		WaterMask,     // deferred range 0's pipelines (IndirectState::deferred or deferredAlternate), each with its stencil reference
 		WaterSurface,  // deferred range 1's
 		FocusMark,     // the focus marks (IndirectState::zMarkPipelines by zGroups), with the view's stencil reference

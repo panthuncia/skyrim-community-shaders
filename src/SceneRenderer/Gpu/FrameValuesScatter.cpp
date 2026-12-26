@@ -2,11 +2,11 @@
 // frame value buffers. Only the frame's first committed epoch opens it (FrameValues::LatchScatter); the other runs' latches are zeroed.
 
 // Main/Resources.h first, because volk must precede every Vulkan header.
-#include "SceneRenderer/Render/Main/Resources.h"
 #include "SceneRenderer/Gpu/FrameValuesScatter.h"
 #include "SceneRenderer/Extensions/PassContext.h"
 #include "SceneRenderer/Gpu/FrameValues.h"
 #include "SceneRenderer/Gpu/SetupPrograms.h"
+#include "SceneRenderer/Render/Main/Resources.h"
 #include "SceneRenderer/Render/Payload/Latched.h"
 
 #include "RenderGraph/ComputeProgram.h"
@@ -33,8 +33,8 @@ namespace SceneRenderer::FrameValuesScatter
 		static_assert(sizeof(Constants) == 16);
 
 		const SetupPrograms::Compute kProgram{ "DCLF frame values scatter", [] {
-			return ComputeProgram::Desc{ .source = kShader, .constantWords = sizeof(Constants) / 4 };
-		} };
+												  return ComputeProgram::Desc{ .source = kShader, .constantWords = sizeof(Constants) / 4 };
+											  } };
 
 		struct Bindings
 		{};

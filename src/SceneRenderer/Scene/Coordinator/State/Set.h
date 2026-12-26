@@ -13,10 +13,10 @@ namespace SceneRenderer::Scene
 		std::vector<std::uint32_t> setWaiting;
 		std::vector<std::uint8_t> setWaitingMark;  // per slot: in setWaiting
 		std::vector<std::uint32_t> setQueue;
-		std::vector<std::uint8_t> setQueueMark;    // per slot: in setQueue
-		std::vector<std::uint8_t> setLacking;      // per slot: occluder and reflection phases it takes part in but is not a member of
+		std::vector<std::uint8_t> setQueueMark;          // per slot: in setQueue
+		std::vector<std::uint8_t> setLacking;            // per slot: occluder and reflection phases it takes part in but is not a member of
 		std::array<std::uint32_t, 3> setLackingCount{};  // per occlusion map, then the reflection
-		std::vector<std::uint8_t> setPartialMark;  // per slot: out of the set with some phases ready
+		std::vector<std::uint8_t> setPartialMark;        // per slot: out of the set with some phases ready
 		std::uint32_t setPartialCount = 0;
 		// The last commit's decision for the next ApplySet. A slot holding another geometry by then takes nothing.
 		std::vector<std::uint8_t> setPhasesNext, setLackingNext;
@@ -32,7 +32,7 @@ namespace SceneRenderer::Scene
 		// Claims a publication made that its tables do not draw. A defect, never handed back to the engine.
 		std::uint64_t undrawnClaims = 0;
 		std::string undrawnFirst;
-		std::vector<const RE::BSGeometry*> setGeometry;  // per slot: the geometry a base member is published under
+		std::vector<const RE::BSGeometry*> setGeometry;                                    // per slot: the geometry a base member is published under
 		ankerl::unordered_dense::map<const RE::BSGeometry*, std::uint32_t> setMemberSlot;  // published geometry -> its slot
 		LogCursor setCursor;
 		static constexpr std::uint32_t kWaitSources = 4;
@@ -44,8 +44,8 @@ namespace SceneRenderer::Scene
 		// Held so no other catalog can take its address.
 		std::shared_ptr<const PipelineCatalog> setForwardCatalog;
 		std::uint64_t setForwardCount = 0;
-		std::vector<std::uint8_t> setWaitCause;  // per slot: what it waits on
-		std::vector<std::uint8_t> setWaitWhy;    // per slot: the first reason of its last wait
+		std::vector<std::uint8_t> setWaitCause;    // per slot: what it waits on
+		std::vector<std::uint8_t> setWaitWhy;      // per slot: the first reason of its last wait
 		std::uint64_t setShadowModes = ~0ull;      // the shadow modes and states caster readiness was last taken under
 		std::uint32_t setPhaseMask = ~0u;          // the phases DCLF draws at the last commit
 		std::shared_ptr<SetSnapshot> setBuilding;  // the next publication, kept current by each commit
@@ -59,7 +59,7 @@ namespace SceneRenderer::Scene
 		org::async::ReplayPool<SetSnapshot, ClaimsTraits> claimsPool;
 		std::size_t claimsPublished = ~std::size_t(0);  // publicationClaims' entry
 		bool claimsFresh = false;                       // made by this publication (else shared from the last: held, never written)
-		bool setSnapshotDirty = true;  // setBuilding changed since the last published claims
+		bool setSnapshotDirty = true;                   // setBuilding changed since the last published claims
 		using PendingMap = ankerl::unordered_dense::map<const RE::BSGeometry*, std::uint8_t>;
 		PendingMap setPending;
 		bool setPendingDirty = true;
@@ -74,10 +74,10 @@ namespace SceneRenderer::Scene
 			bool partial = false;
 			std::array<std::uint8_t, 8> whys{};  // waiting reasons in order (waitingBy's index)
 			std::uint8_t whyCount = 0;
-			bool rootViewExcluded = false;       // observed runs: a CategoryRoot view's slot its view takes no part in
-			bool rootViewHeld = false;           // a CategoryRoot view's slot held out of its view
-			std::uint8_t heldWhyCount = 0;       // the reasons noted before it was held out
-			std::uint32_t rootViewSlotWhy = 0;   // IndirectDraws::ViewSlotReady's cause
+			bool rootViewExcluded = false;      // observed runs: a CategoryRoot view's slot its view takes no part in
+			bool rootViewHeld = false;          // a CategoryRoot view's slot held out of its view
+			std::uint8_t heldWhyCount = 0;      // the reasons noted before it was held out
+			std::uint32_t rootViewSlotWhy = 0;  // IndirectDraws::ViewSlotReady's cause
 		};
 	};
 }

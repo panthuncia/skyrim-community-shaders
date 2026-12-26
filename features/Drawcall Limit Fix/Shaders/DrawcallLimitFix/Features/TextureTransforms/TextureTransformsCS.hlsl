@@ -32,8 +32,7 @@ static const uint kMaterialRowBytes = 1024;
 static const uint kMaterialRowHeader = 768;
 static const uint kNoAnimatedRow = 0xFFFFFFFFu;
 
-[numthreads(64, 1, 1)] void main(uint3 id : SV_DispatchThreadID)
-{
+[numthreads(64, 1, 1)] void main(uint3 id : SV_DispatchThreadID) {
 	ByteAddressBuffer latch = ResourceDescriptorHeap[LatchIndex];
 	const uint transformsIndex = latch.Load(LatchOffset + kLatchStageWord);
 	if (transformsIndex == 0)
@@ -49,7 +48,8 @@ static const uint kNoAnimatedRow = 0xFFFFFFFFu;
 	if (Phase == 0) {
 		// Each animated row whole, one 16-byte word per thread.
 		const uint kWords = kMaterialRowBytes / 16;
-		[loop] for (uint w = id.x; w < animated * kWords; w += Threads) {
+		[loop] for (uint w = id.x; w < animated * kWords; w += Threads)
+		{
 			const uint k = w / kWords;
 			const uint installed = transforms[count + 1 + k].RowOffset;
 			if (installed == kNoAnimatedRow)
@@ -59,7 +59,8 @@ static const uint kNoAnimatedRow = 0xFFFFFFFFu;
 		}
 		return;
 	}
-	[loop] for (uint i = id.x; i < count; i += Threads) {
+	[loop] for (uint i = id.x; i < count; i += Threads)
+	{
 		const TextureTransformRow row = transforms[i + 1];
 		// The entry's row's copy, named by its installed header.
 		const uint rowBase = row.RowOffset / kMaterialRowBytes * kMaterialRowBytes;
@@ -69,8 +70,7 @@ static const uint kNoAnimatedRow = 0xFFFFFFFFu;
 		if (k >= animated)
 			continue;
 		const DeviceRef at = DeviceRefAdd(copyBase, k * kMaterialRowBytes + (row.RowOffset - rowBase));
-		[unroll] for (uint c = 0; c < 4; ++c)
-			if ((row.Mask >> c) & 1)
-				DeviceStore(uint, DeviceRefAdd(at, c * 4), asuint(row.Values[c]), 4);
+		[unroll] for (uint c = 0; c < 4; ++c) if ((row.Mask >> c) & 1)
+			DeviceStore(uint, DeviceRefAdd(at, c * 4), asuint(row.Values[c]), 4);
 	}
 }

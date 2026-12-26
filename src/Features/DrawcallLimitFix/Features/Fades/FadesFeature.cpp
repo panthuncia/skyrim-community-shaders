@@ -2,18 +2,18 @@
 // The install order below matters because several pieces must register after other features' equivalents.
 
 #include "Features/DrawcallLimitFix/Features/Fades/FadeScene.h"
-#include "Utils/Hash.h"
 #include "Features/DrawcallLimitFix/Features/Fades/Fades.h"
 #include "Features/DrawcallLimitFix/Features/Fades/FadesInternal.h"
+#include "Utils/Hash.h"
 
-#include "SceneRenderer/Extensions/RootStates.h"
-#include "SceneRenderer/Render/FrameDriver.h"
-#include "SceneRenderer/EngineAccess/Capture/SceneCapture.h"
 #include "Features/DrawcallLimitFix/Features/Fades/FadeRoots.h"
 #include "Features/DrawcallLimitFix/Features/Fades/FadeState.h"
 #include "Features/DrawcallLimitFix/Features/Fades/FadeWriters.h"
-#include "SceneRenderer/Shading/FrameGlobals.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include "SceneRenderer/EngineAccess/Capture/SceneCapture.h"
+#include "SceneRenderer/Extensions/RootStates.h"
+#include "SceneRenderer/Render/FrameDriver.h"
+#include "SceneRenderer/Shading/FrameGlobals.h"
 
 #include <bit>
 

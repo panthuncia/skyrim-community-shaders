@@ -60,7 +60,7 @@ namespace SceneRenderer::Scene
 			PipelineKey key{};
 			std::uint32_t staticFlags = 0;
 			std::uint32_t featureBits = 0;  // SceneTables::featureBits, made with the static flags
-			bool ancestorSet = false;  // the ancestor value retaken (the ancestor map moved on: Light Limit Fix's room map)
+			bool ancestorSet = false;       // the ancestor value retaken (the ancestor map moved on: Light Limit Fix's room map)
 			std::int32_t ancestorValue = -1;
 		};
 		std::vector<JoinPre> joinPres;
@@ -69,6 +69,6 @@ namespace SceneRenderer::Scene
 		std::vector<std::uint32_t> bindQueue;
 		std::vector<std::uint8_t> materialMember;  // per material slot: a resident was bound to it (diagnostic)
 		std::uint32_t membershipWitness = ~0u;     // MembershipWitness at the residents' binding
-		std::vector<std::uint32_t> bindRetry;                // joins that waited for a material, bound by the next joins
+		std::vector<std::uint32_t> bindRetry;      // joins that waited for a material, bound by the next joins
 	};
 }

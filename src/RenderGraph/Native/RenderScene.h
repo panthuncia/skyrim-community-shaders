@@ -1,9 +1,9 @@
 #pragma once
 
+#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include <array>
 #include <cstdint>
 #include <memory>
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 
 namespace DCLF::Features::Shadows::Native
 {
@@ -45,14 +45,14 @@ namespace RenderGraph::Engine::Native::Scene
 	*/
 	struct Prepared
 	{
-		bool valid = false;          // a world frame's game half ran
+		bool valid = false;              // a world frame's game half ran
 		RE::NiCamera* camera = nullptr;  // the world camera, only for the engine's RenderSaoCs
 		// A routed update's DCLF frame ticket (a SceneRenderer::FrameTicket): its render renders it. Null when both halves run at once.
 		std::shared_ptr<const void> sceneTicket;
-		bool firstPerson = false;    // the first-person view is drawn
+		bool firstPerson = false;      // the first-person view is drawn
 		bool firstPersonNode = false;  // with it: the first-person 3D is a node, which RenderDepth's first-person block asks for
-		bool controlDriven = false;  // the movement controller's vfunc +0x78: RenderDepth's and RenderFirstPersonView's second argument
-		bool menuMode = false;       // UI +0x160 above 0: RenderWorld's and RenderFirstPersonView's first argument
+		bool controlDriven = false;    // the movement controller's vfunc +0x78: RenderDepth's and RenderFirstPersonView's second argument
+		bool menuMode = false;         // UI +0x160 above 0: RenderWorld's and RenderFirstPersonView's first argument
 		// The clears before RenderWorld: the normals target's (c, c, 0, 0) and kMAIN's colour.
 		float normalsClear = 0.0f;
 		std::int32_t normalsTarget = 4;  // the normals target this frame (WorldPass::NormalsTarget's rule)

@@ -5,12 +5,12 @@
 // volk must precede every Vulkan header in this translation unit.
 #include <rhi_interop_vulkan.h>
 
-#include "RenderGraph/FrameAnchors.h"
 #include "RenderGraph/Frame/EpochRecordings.h"
 #include "RenderGraph/Frame/FrameDescription.h"
+#include "RenderGraph/Frame/FrameDriver.h"
 #include "RenderGraph/Frame/RecipeTable.h"
 #include "RenderGraph/Frame/RevisionRecordings.h"
-#include "RenderGraph/Frame/FrameDriver.h"
+#include "RenderGraph/FrameAnchors.h"
 #include "RenderGraph/Native/NativeInterop.h"
 #include "RenderGraph/RenderGraphRuntime.h"
 #include "RenderGraph/RunGate.h"
@@ -193,12 +193,12 @@ namespace FrameAnchors
 			{
 				std::shared_ptr<const ClientDesc> desc;
 				bool present = true;
-				std::array<std::uint64_t, 4> rows{}; // rows present, a bit per row
+				std::array<std::uint64_t, 4> rows{};  // rows present, a bit per row
 			};
-			bool all = true; // every pass, before the stage's first key or with absence off
+			bool all = true;  // every pass, before the stage's first key or with absence off
 			std::vector<Client> clients;
-			std::uint64_t serial = 0;   // keys are numbered as they are made
-			std::uint64_t frame = 0;    // the frame whose Begin made it
+			std::uint64_t serial = 0;  // keys are numbered as they are made
+			std::uint64_t frame = 0;   // the frame whose Begin made it
 
 			/** @brief a_hint is where the client likely is: keys list clients in the stage's order. */
 			const Client* Find(const ClientDesc* a_desc, std::size_t a_hint = SIZE_MAX) const
@@ -227,7 +227,7 @@ namespace FrameAnchors
 			std::vector<Client> clients;
 			std::uint64_t requestedSerial = 0;  // the last key a build was asked for with, and the frame it was asked at
 			std::uint64_t requestedFrame = 0;
-			std::uint64_t switchedSerial = 0; // the last requested key whose build switched in
+			std::uint64_t switchedSerial = 0;  // the last requested key whose build switched in
 		};
 
 		/** @brief D3D11 textures dropped on any thread, released later on the render thread. */
@@ -247,13 +247,13 @@ namespace FrameAnchors
 		*/
 		struct EngineImport
 		{
-			winrt::com_ptr<ID3D11Texture2D> texture;  // the current version's D3D11 texture
+			winrt::com_ptr<ID3D11Texture2D> texture;         // the current version's D3D11 texture
 			std::shared_ptr<org::VersionedTexture> slot;     // an id import's
 			std::weak_ptr<org::VersionedTexture> looseSlot;  // a loose one's
 			std::string id;                                  // the id (or the loose holder's name) it was made under, for the logs
 			std::uint64_t image = 0;                         // the current version's VkImage (ID3D12Resource on D3D12)
-			NativeImageInfo info{}; // to import it again with more views
-			org::TextureDescription views; // the current version's views, compared with a new importer's
+			NativeImageInfo info{};                          // to import it again with more views
+			org::TextureDescription views;                   // the current version's views, compared with a new importer's
 			// The current version's graph resource, whose ImageRegistry entry carries the slot, so FindImage finds this import by image.
 			std::weak_ptr<org::Resource> backing;
 			bool ownsBacking = false;  // the anchors imported it (retired when they let go), else another owner's (native's), which only loses the slot
@@ -286,9 +286,9 @@ namespace FrameAnchors
 		/** @brief What every graph build makes the anchors' passes and resources from. Immutable once published. */
 		struct Snapshot
 		{
-			std::uint64_t serial = 0;                                // State::serial when it was published
-			std::vector<std::shared_ptr<const ClientDesc>> clients; // registration order
-			std::vector<ScheduledPass> passes;                       // by anchor, then order key, then registration
+			std::uint64_t serial = 0;                                                             // State::serial when it was published
+			std::vector<std::shared_ptr<const ClientDesc>> clients;                               // registration order
+			std::vector<ScheduledPass> passes;                                                    // by anchor, then order key, then registration
 			std::vector<std::pair<std::string, std::shared_ptr<org::VersionedTexture>>> imports;  // each id's slot
 			// Each declared segment's clients in registration order, made once at Publish.
 			std::array<std::vector<std::shared_ptr<const ClientDesc>>, kDeclared> segmentClients;
@@ -351,9 +351,9 @@ namespace FrameAnchors
 			std::unordered_map<std::string_view, std::size_t> clientIndex;
 			// Each anchor's clients by their index in clients, in order. Made at Publish, so a run walks only its own.
 			std::array<std::vector<std::uint32_t>, kAnchors> anchorClients;
-			std::map<std::string, std::shared_ptr<EngineImport>, std::less<>> imports; // by graph id. Ids of one image share an entry
+			std::map<std::string, std::shared_ptr<EngineImport>, std::less<>> imports;  // by graph id. Ids of one image share an entry
 			std::vector<std::weak_ptr<EngineImport>> loose;                             // the owners of ShareImage's slots no id names
-			std::uint64_t serial = 0;                                  // bumped by every Publish
+			std::uint64_t serial = 0;                                                   // bumped by every Publish
 			std::vector<RetiredGates> retired;
 			std::atomic<std::shared_ptr<const Snapshot>> snapshot;
 			// The stages with an epoch in the frame: all of them once AddToFrame ran.
@@ -371,7 +371,7 @@ namespace FrameAnchors
 			std::array<std::atomic<std::shared_ptr<const BuildKey>>, kDeclared> stagedKeys{};
 			std::array<KeyUse, kDeclared> keyUse;
 			std::uint64_t keySerial = 0;
-			bool describingKey = false; // BeginFrame is describing a stage's key
+			bool describingKey = false;  // BeginFrame is describing a stage's key
 			// While a client's rows are described for a frame: the build's key the frame is described against, and the client (KeyHasRow).
 			const BuildKey* describingAgainst = nullptr;
 			const ClientDesc* describingClient = nullptr;
@@ -407,9 +407,9 @@ namespace FrameAnchors
 			std::array<std::uint64_t, kDeclared> worldEndedFrame{};
 			// Taps so far of each step in the held run. Reset when the frame's first tap takes the ticket.
 			std::array<std::array<std::uint32_t, kMaxSteps>, kDeclared> stepTaps{};
-			std::uint32_t tapInstance = 0;  // the instance the commits running now write (TapInstance)
-			std::atomic<bool> stagesOpen{ false }; // a stage holds uncommitted values. Lets BeforeGpuWork check without the mutex
-			std::atomic<std::uint32_t> stagesOpenMask{ 0 }; // a bit per declared segment, for the residue census
+			std::uint32_t tapInstance = 0;                   // the instance the commits running now write (TapInstance)
+			std::atomic<bool> stagesOpen{ false };           // a stage holds uncommitted values. Lets BeforeGpuWork check without the mutex
+			std::atomic<std::uint32_t> stagesOpenMask{ 0 };  // a bit per declared segment, for the residue census
 			// A stage commit is submitting its block. The census does not count that submission.
 			std::atomic<bool> submittingStage{ false };
 			// GPU work submitted between a stage's first tap and its commit, by reason. It runs ahead of the stage's work on the GPU.

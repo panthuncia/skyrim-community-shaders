@@ -76,7 +76,6 @@ namespace DCLF::PortalModel
 		std::array<float, 3> eye{};  // the camera's position (Reset)
 	};
 
-
 	/** @brief FUN_140e32580: the counts and flags; the arrays' contents stay. */
 	inline void Reset(Program& a_program, const std::array<float, 3>& a_eye)
 	{
@@ -337,7 +336,6 @@ namespace DCLF::PortalModel
 		CompactEmptyGroups(t);
 	}
 
-
 	/**
 	 * @brief One side of a portal for SharedFrustum. A room side: its program in the visibility map, null when the walk did not
 	 * reach it. An unbound side (a null room): unbound space's program, never null, and whether the walk reached unbound space.
@@ -381,7 +379,6 @@ namespace DCLF::PortalModel
 		CompactEmptyGroups(a_out);
 		Finalize(a_out);
 	}
-
 
 	/** @brief One directory entry's source: a program (null when not reached), its room's cull mode, and whether it is a room's. */
 	struct EncodeEntry
@@ -458,7 +455,6 @@ namespace DCLF::PortalModel
 		}
 		a_words.insert(a_words.end(), setWords.begin(), setWords.end());
 	}
-
 
 	/** @brief What decided a Visible verdict (PortalViews::Visible names it). */
 	enum class Reason : std::uint8_t

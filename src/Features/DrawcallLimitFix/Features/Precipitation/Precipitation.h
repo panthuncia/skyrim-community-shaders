@@ -7,13 +7,13 @@
 // The game half takes the precipitation geometry into the frame ticket, and the render half computes each pass's constants and draws
 // them through the family's client after the forward epoch (PrecipitationNative.cpp).
 
+#include "Features/DrawcallLimitFix/Features/Water/Water.h"
+#include "Features/DrawcallLimitFix/Integrations/PhysicalSky/PhysicalSky.h"
+#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "SceneRenderer/Api/Feature.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/EngineAccess/Family/EngineDrawFamily.h"
 #include "SceneRenderer/EngineAccess/Family/EngineDrawProgram.h"
-#include "Features/DrawcallLimitFix/Features/Water/Water.h"
-#include "Features/DrawcallLimitFix/Integrations/PhysicalSky/PhysicalSky.h"
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 
 #include <d3d11.h>
 #include <winrt/base.h>
@@ -79,7 +79,7 @@ namespace DCLF::Features::Precipitation
 		std::uint32_t samplers[kMaterialSlots];
 		RenderGraph::BufferRef vertexRef;  // the vertex buffer view ref the vertex stage pulls through
 		RenderGraph::BufferRef indexRef;   // the index buffer's
-		std::uint32_t vertexLayout[2];  // the draw's VertexDesc
+		std::uint32_t vertexLayout[2];     // the draw's VertexDesc
 		std::uint32_t padding[2];
 		Integrations::PhysicalSky::LatchedHandles physSky;  // the same for every draw of a run
 		RainConstants rain;
@@ -98,7 +98,7 @@ namespace DCLF::Features::Precipitation
 	struct Draw
 	{
 		Family::ProgramKey key;
-		std::shared_ptr<const void> program;  // the RasterProgram
+		std::shared_ptr<const void> program;              // the RasterProgram
 		std::array<std::uint8_t, kMaxColours> colours{};  // indices into kTargets
 		std::uint32_t colourCount = 0;
 		std::uint32_t stencilRef = 0;

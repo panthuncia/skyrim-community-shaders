@@ -1,5 +1,5 @@
 #include "Common/OrgResources.hlsli"
-#define PHYSICAL_LENS_TAIL_RESOURCES(X)                  	X(EXTERN_LATCH, DiffractionConstants, Diffraction, 2) 	X(SRV, StructuredBuffer<float4>, TailSources, 0)     	X(SRV, StructuredBuffer<uint>, TailTiles, 1)         	X(SRV, Texture2DArray<float4>, TailPSF, 2)           	X(SRV, StructuredBuffer<uint>, TailWorkTiles, 3)     	X(SRV, ByteAddressBuffer, TailDispatch, 4)           	X(UAV, RWTexture2DArray<float>, TailRadiance, 0)     	X(SAMPLER, SamplerState, LinearClamp, 0)
+#define PHYSICAL_LENS_TAIL_RESOURCES(X) X(EXTERN_LATCH, DiffractionConstants, Diffraction, 2) X(SRV, StructuredBuffer<float4>, TailSources, 0) X(SRV, StructuredBuffer<uint>, TailTiles, 1) X(SRV, Texture2DArray<float4>, TailPSF, 2) X(SRV, StructuredBuffer<uint>, TailWorkTiles, 3) X(SRV, ByteAddressBuffer, TailDispatch, 4) X(UAV, RWTexture2DArray<float>, TailRadiance, 0) X(SAMPLER, SamplerState, LinearClamp, 0)
 ORG_PUSH_BLOCK(PHYSICAL_LENS_TAIL_RESOURCES(ORG_HANDLE))
 #include "PostProcessing/PhysicalLensImaging/diffraction_parameters.hlsli"
 #include "PostProcessing/PhysicalLensImaging/diffraction_sampling.hlsli"

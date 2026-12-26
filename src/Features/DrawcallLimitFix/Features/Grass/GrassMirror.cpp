@@ -3,14 +3,14 @@
 #include "Features/DrawcallLimitFix/Features/Grass/GrassMirror.h"
 #include "Snapshot/Holders.h"
 
+#include "Features/GrassLighting.h"
 #include "SceneRenderer/Gpu/GpuResources.h"
 #include "SceneRenderer/Render/Dropped.h"
-#include "Features/GrassLighting.h"
 
+#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "GrassShared/GrassFrame.h"
 #include "GrassShared/GrassMeshLibrary.h"
 #include "RenderGraph/Frame/FrameDriver.h"
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 
 #include <algorithm>
 #include <bit>
@@ -452,7 +452,8 @@ namespace DCLF::Features::Grass
 						}
 						row.visibleBase[tier] = tier == 1 ? base - bucket.total : base;
 					}
-					row.flags |= tier == 1 ? GrassInstances::kBucketTierOne : tier == 2 ? GrassInstances::kBucketTierTwo : 0u;
+					row.flags |= tier == 1 ? GrassInstances::kBucketTierOne : tier == 2 ? GrassInstances::kBucketTierTwo :
+					                                                                      0u;
 				}
 				if (tier > 0 && drawn ? it->second.source.pinBase : bucket.key.pinBase)
 					row.flags |= GrassInstances::kBucketPinBase << tier;
@@ -589,9 +590,7 @@ namespace DCLF::Features::Grass
 			return false;
 		}
 		a_mesh.arenaIndices = size;
-		a_mesh.row = { .vertexRef = lease.vertex.buffer.ref, .indexRef = lease.index.buffer.ref, .vertexDesc = a_mesh.source.vertexDesc,
-			.indexCount = a_mesh.source.indexCount, .vertexStride = static_cast<std::uint32_t>(a_mesh.source.vertexDesc & 0xF) * 4,
-			.firstIndex = first, .vertexCount = a_mesh.source.vertexCount };
+		a_mesh.row = { .vertexRef = lease.vertex.buffer.ref, .indexRef = lease.index.buffer.ref, .vertexDesc = a_mesh.source.vertexDesc, .indexCount = a_mesh.source.indexCount, .vertexStride = static_cast<std::uint32_t>(a_mesh.source.vertexDesc & 0xF) * 4, .firstIndex = first, .vertexCount = a_mesh.source.vertexCount };
 		a_mesh.vertexOwner = std::move(lease.vertex.owner);
 		a_mesh.indexOwner = std::move(lease.index.owner);
 		a_mesh.resolved = true;
@@ -645,7 +644,8 @@ namespace DCLF::Features::Grass
 	{
 		Readiness readiness;
 		for (const auto& [key, mesh] : meshes)
-			++(mesh.resolved ? readiness.meshesResolved : mesh.failed ? readiness.meshesFailed : readiness.meshesPending);
+			++(mesh.resolved ? readiness.meshesResolved : mesh.failed ? readiness.meshesFailed :
+																		readiness.meshesPending);
 		for (const auto& bucket : buckets)
 			readiness.bucketsDrawable += bucket.live && bucket.row.Plain().instanceCount ? 1u : 0u;
 		return readiness;
@@ -653,12 +653,7 @@ namespace DCLF::Features::Grass
 
 	namespace
 	{
-		[[maybe_unused]] const bool g_grassMirrorHolders = Snapshot::Holders::Register({ .name = "DCLF.Grass.Mirror", .bound = Snapshot::Holders::Bound::Record,
-			.side = Snapshot::Holders::Side::Render,
-			.count = [] { return Snapshot::Holders::Count{ .items = RenderMirror().Size() + RenderMirror().MeshCount() }; },
-			.holds = "a mirrored grass shape or a leased grass mesh" });
-		[[maybe_unused]] const bool g_grassRetiredHolders = Snapshot::Holders::Register({ .name = "DCLF.Grass.Retired", .bound = Snapshot::Holders::Bound::Frame,
-			.side = Snapshot::Holders::Side::Render, .count = [] { return Snapshot::Holders::Count{ .items = RenderMirror().RetiredCount() }; },
-			.holds = "a mesh lease no table names, waiting for the next grass commit" });
+		[[maybe_unused]] const bool g_grassMirrorHolders = Snapshot::Holders::Register({ .name = "DCLF.Grass.Mirror", .bound = Snapshot::Holders::Bound::Record, .side = Snapshot::Holders::Side::Render, .count = [] { return Snapshot::Holders::Count{ .items = RenderMirror().Size() + RenderMirror().MeshCount() }; }, .holds = "a mirrored grass shape or a leased grass mesh" });
+		[[maybe_unused]] const bool g_grassRetiredHolders = Snapshot::Holders::Register({ .name = "DCLF.Grass.Retired", .bound = Snapshot::Holders::Bound::Frame, .side = Snapshot::Holders::Side::Render, .count = [] { return Snapshot::Holders::Count{ .items = RenderMirror().RetiredCount() }; }, .holds = "a mesh lease no table names, waiting for the next grass commit" });
 	}
 }

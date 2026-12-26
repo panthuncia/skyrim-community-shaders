@@ -3,26 +3,26 @@
 // volk must precede every Vulkan header in this translation unit.
 #include <rhi_interop_vulkan.h>
 
-#include "SceneRenderer/Gpu/BuildExecutor.h"
-#include "SceneRenderer/Gpu/Pipelines/DrawPipelines.h"
-#include "SceneRenderer/Gpu/Pipelines/DrawPipelinesRhi.h"
-#include "SceneRenderer/Gpu/Pipelines/EngineStates.h"
+#include "RenderGraph/Async/EventQueue.h"
+#include "RenderGraph/Async/LatestSlot.h"
 #include "SceneRenderer/Extensions/DrawFamilies.h"
 #include "SceneRenderer/Extensions/MaterialPorts.h"
 #include "SceneRenderer/Extensions/Materials.h"
 #include "SceneRenderer/Extensions/ProgramFamilies.h"
 #include "SceneRenderer/Extensions/Views.h"
-#include "RenderGraph/Async/EventQueue.h"
-#include "RenderGraph/Async/LatestSlot.h"
+#include "SceneRenderer/Gpu/BuildExecutor.h"
+#include "SceneRenderer/Gpu/Pipelines/DrawPipelines.h"
+#include "SceneRenderer/Gpu/Pipelines/DrawPipelinesRhi.h"
+#include "SceneRenderer/Gpu/Pipelines/EngineStates.h"
 #include "SceneRenderer/Scene/SceneWake.h"
 #include "SceneRenderer/Settings/Switches.h"
 
 #include "RenderGraph/RenderGraphRuntime.h"
 #include "SceneRenderer/Gpu/Pipelines/SpirvReflection.h"
-#include "SceneRenderer/Shading/LightingConstants.h"
-#include "SceneRenderer/Shading/EngineShaders.h"
-#include "SceneRenderer/Shading/LightingDescriptors.h"
 #include "SceneRenderer/Scene/Model/Lookups.h"
+#include "SceneRenderer/Shading/EngineShaders.h"
+#include "SceneRenderer/Shading/LightingConstants.h"
+#include "SceneRenderer/Shading/LightingDescriptors.h"
 #include "SceneRenderer/Shading/VertexInput.h"
 #include "ShaderCache.h"
 
@@ -31,16 +31,16 @@
 #include <ORGModuleServices/PipelineRegistry.h>
 #include <rhi_helpers.h>
 
+#include "RenderGraph/Fatal.h"
+#include "SceneRenderer/Gpu/Pipelines/DrawPipelinesImpl.h"
+#include "SceneRenderer/Observe/Observation.h"
+#include "SceneRenderer/Observe/Policy.h"
+#include "SceneRenderer/Render/Dropped.h"
 #include <algorithm>
 #include <atomic>
 #include <limits>
 #include <stdexcept>
 #include <string_view>
-#include "SceneRenderer/Observe/Observation.h"
-#include "SceneRenderer/Render/Dropped.h"
-#include "SceneRenderer/Observe/Policy.h"
-#include "SceneRenderer/Gpu/Pipelines/DrawPipelinesImpl.h"
-#include "RenderGraph/Fatal.h"
 
 namespace SceneRenderer
 {
@@ -106,7 +106,7 @@ namespace SceneRenderer
 		if (input.shadowFormat != DXGI_FORMAT_UNKNOWN) {
 			if (input.shadowFormat != a_format)
 				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("the shadow map format changed ({} -> {}); it is fixed for the session",
-					static_cast<int>(input.shadowFormat), static_cast<int>(a_format)));
+															   static_cast<int>(input.shadowFormat), static_cast<int>(a_format)));
 			return;
 		}
 		if (!Enabled())
@@ -196,11 +196,7 @@ namespace SceneRenderer
 		const auto build = [device = device, layout = ShadowLayout(), key = a_key, depthFormat, rasterState](const ShaderPrograms::ShadowProgram& a_program) {
 			return BuildShadow(device, layout, key, &a_program, depthFormat, rasterState);
 		};
-		auto live = MakeLive(id, ShaderPrograms::SourcePathOf(*input->utility), *program,
-			[technique = programTechnique, utility = input->utility](ShaderPrograms::Rebuilt<ShaderPrograms::ShadowProgram> a_done) {
-				ShaderPrograms::Get().RebuildShadow(technique, *utility, std::move(a_done));
-			},
-			build);
+		auto live = MakeLive(id, ShaderPrograms::SourcePathOf(*input->utility), *program, [technique = programTechnique, utility = input->utility](ShaderPrograms::Rebuilt<ShaderPrograms::ShadowProgram> a_done) { ShaderPrograms::Get().RebuildShadow(technique, *utility, std::move(a_done)); }, build);
 		s.entries.try_emplace(a_key);
 		// A built key is listed in the pipeline manifest for the next startup, and a failed one is dropped from it. An expanded key
 		// is listed only once it is built and play asked for it (PromoteExpandedShadow).
@@ -265,8 +261,7 @@ namespace SceneRenderer
 			a_version.pipelines.assign(s.setPipelines.begin(), s.setPipelines.begin() + admitted);
 			a_version.layouts.assign(s.layouts.begin(), s.layouts.begin() + admitted);
 			a_version.discards.assign(s.discards.begin(), s.discards.begin() + admitted);
-			return true;
-		}, [](const ShadowPipelineKey&) {});
+			return true; }, [](const ShadowPipelineKey&) {});
 	}
 
 	org::services::PipelinePayload DrawPipelines::Impl::BuildShadow(rhi::Device a_device, rhi::PipelineLayoutHandle a_layout, ShadowPipelineKey a_key,
@@ -312,7 +307,8 @@ namespace SceneRenderer
 		state.depthBias = static_cast<float>(a_desc.DepthBias);
 		state.depthBiasClamp = a_desc.DepthBiasClamp;
 		state.slopeScaledDepthBias = a_desc.SlopeScaledDepthBias;
-		state.cull = a_desc.CullMode == D3D11_CULL_NONE ? rhi::CullMode::None : a_desc.CullMode == D3D11_CULL_FRONT ? rhi::CullMode::Front : rhi::CullMode::Back;
+		state.cull = a_desc.CullMode == D3D11_CULL_NONE ? rhi::CullMode::None : a_desc.CullMode == D3D11_CULL_FRONT ? rhi::CullMode::Front :
+		                                                                                                              rhi::CullMode::Back;
 		state.frontCCW = a_desc.FrontCounterClockwise != FALSE;
 		bool added = false;
 		const std::uint32_t id = impl->ShadowRasterStateIdOf(state, added);

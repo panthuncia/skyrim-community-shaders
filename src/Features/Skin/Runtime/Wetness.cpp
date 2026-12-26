@@ -1,6 +1,6 @@
-#include "SceneRenderer/Gpu/WriterPublish.h"
 #include "Features/Skin.h"
 #include "Globals.h"
+#include "SceneRenderer/Gpu/WriterPublish.h"
 #include "Simulation/Publication.h"
 #include "Simulation/Step.h"
 #include "Snapshot/EngineReads.h"

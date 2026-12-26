@@ -111,8 +111,7 @@ SamplerState GrassWrapSampler()
 
 float2 Halfs(uint a_word) { return float2(f16tof32(a_word & 0xFFFFu), f16tof32(a_word >> 16)); }
 
-[numthreads(64, 1, 1)] void main(uint3 a_thread : SV_DispatchThreadID)
-{
+[numthreads(64, 1, 1)] void main(uint3 a_thread : SV_DispatchThreadID) {
 	const uint2 counts = DeviceLoad(uint2, DeviceRefAdd(DrawsRef, kPhaseOneInstances), 4);
 	if (a_thread.x >= min(counts.x + counts.y, kLitInstances))
 		return;

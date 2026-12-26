@@ -2,7 +2,7 @@
 // reduceBounds writes mip n from mip n - 1.
 #include "Common/OrgResources.hlsli"
 
-#define MID_CLOUD_BOUNDS_RESOURCES(X)        	X(SRV, Texture2D<float4>, Weather, 99)  	X(SRV, Texture2D<float2>, Bounds, 105)  	X(UAV, RWTexture2D<float2>, OutputBounds, 5)
+#define MID_CLOUD_BOUNDS_RESOURCES(X) X(SRV, Texture2D<float4>, Weather, 99) X(SRV, Texture2D<float2>, Bounds, 105) X(UAV, RWTexture2D<float2>, OutputBounds, 5)
 ORG_PUSH_BLOCK(MID_CLOUD_BOUNDS_RESOURCES(ORG_HANDLE))
 MID_CLOUD_BOUNDS_RESOURCES(ORG_RESOURCE)
 

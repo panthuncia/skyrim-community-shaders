@@ -305,10 +305,10 @@ namespace FrameAnchors
 	/** @brief What a run did. */
 	enum class RunStatus : std::uint8_t
 	{
-		Ran,       // the clients' values are staged, or at the stage's last step submitted
-		Idle,      // nothing to run: no client active, or no stage takes the tap now
-		Refused,   // the caller does not own rendering (IsRenderOwner), or the runtime is not active
-		Failed,    // the epoch failed (its clients are dropped at the next poll), or the graph stopped
+		Ran,      // the clients' values are staged, or at the stage's last step submitted
+		Idle,     // nothing to run: no client active, or no stage takes the tap now
+		Refused,  // the caller does not own rendering (IsRenderOwner), or the runtime is not active
+		Failed,   // the epoch failed (its clients are dropped at the next poll), or the graph stopped
 	};
 
 	/** @brief Run's result. True only for Ran. For any other status, the work it was run for is not drawn. */

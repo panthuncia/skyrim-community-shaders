@@ -74,7 +74,8 @@ namespace RenderGraph
 	{
 		rhi::ResourceDesc desc{};
 		desc.contentLifetime = a_lifetime;
-		desc.type = a_shape.Is3D() ? rhi::ResourceType::Texture3D : a_shape.Is1D() ? rhi::ResourceType::Texture1D : rhi::ResourceType::Texture2D;
+		desc.type = a_shape.Is3D() ? rhi::ResourceType::Texture3D : a_shape.Is1D() ? rhi::ResourceType::Texture1D :
+		                                                                             rhi::ResourceType::Texture2D;
 		desc.heapType = rhi::HeapType::DeviceLocal;
 		std::uint32_t flags = rhi::RF_None;
 		if (a_shape.bindFlags & D3D11_BIND_RENDER_TARGET)

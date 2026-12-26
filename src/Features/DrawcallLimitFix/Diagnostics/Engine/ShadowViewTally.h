@@ -1,8 +1,8 @@
 #pragma once
 
+#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include <cstdint>
 #include <string>
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 
 namespace DCLF::Diagnostics
 {
@@ -15,7 +15,7 @@ namespace DCLF::Diagnostics
 		std::uint64_t views = 0, viewProj = 0, eye = 0, viewport = 0, casters = 0;  // differing views, by field
 		std::uint64_t cascades = 0, cascadePlanes = 0, cascadeCasters = 0;          // the sun bits' cascades
 		std::uint64_t fullFrusta = 0, fullFrustumPlanes = 0;                        // the full-frustum processes
-		std::uint64_t missing = 0;                                                   // a view or cascade without DCLF's values
+		std::uint64_t missing = 0;                                                  // a view or cascade without DCLF's values
 		float largest = 0.0f;
 		std::string first;
 		/** @brief Notes a difference, keeping the largest and the first of up to four kinds. */

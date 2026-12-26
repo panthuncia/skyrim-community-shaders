@@ -1,14 +1,14 @@
 // Tree wind's pass: next frame's wind (TreeWindCS) on the compute queue in the depth epoch, beside its raster work.
 
 // Shapes.h first, because volk must precede every Vulkan header.
-#include "SceneRenderer/Render/Revision/Shapes.h"
 #include "Features/DrawcallLimitFix/Features/TreeWind/TreeWindScene.h"
 #include "SceneRenderer/Extensions/PassContext.h"
 #include "SceneRenderer/Gpu/FrameValues.h"
 #include "SceneRenderer/Render/Resources/Helpers.h"
+#include "SceneRenderer/Render/Revision/Shapes.h"
 
-#include "RenderGraph/ComputeProgram.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include "RenderGraph/ComputeProgram.h"
 #include <Render/PassBuilders.h>
 #include <RenderPasses/Base/TypedRenderGraphPass.h>
 #include <rhi.h>
@@ -116,7 +116,6 @@ namespace DCLF::Features::TreeWind
 
 	void RegisterPass(Api::InstallContext& a_context)
 	{
-		a_context.RegisterPass({ .key = "tree-wind.next-frame", .passName = "cs.dclf.z.tree-wind", .queue = Api::PassQueue::Compute, .make = &MakePass,
-			.setup = &Setup, .cpuPipeline = true });
+		a_context.RegisterPass({ .key = "tree-wind.next-frame", .passName = "cs.dclf.z.tree-wind", .queue = Api::PassQueue::Compute, .make = &MakePass, .setup = &Setup, .cpuPipeline = true });
 	}
 }

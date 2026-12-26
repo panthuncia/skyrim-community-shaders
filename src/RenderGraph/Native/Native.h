@@ -3,12 +3,12 @@
 #include <d3d11.h>
 #include <dxgi.h>
 
-#include <filesystem>
 #include <cstdint>
-#include <memory>
-#include <string>
+#include <filesystem>
 #include <functional>
+#include <memory>
 #include <span>
+#include <string>
 #include <string_view>
 #include <vector>
 

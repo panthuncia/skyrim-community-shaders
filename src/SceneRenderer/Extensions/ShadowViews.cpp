@@ -1,10 +1,10 @@
 // The shadow-view entries: the features' contributions and what the shadow engine reads of them.
 
 // Internal.h first, because volk must precede every Vulkan header in the translation unit.
-#include "SceneRenderer/Render/Internal.h"
-#include "SceneRenderer/Extensions/Registry.h"
 #include "SceneRenderer/Extensions/ShadowViews.h"
 #include "RenderGraph/Fatal.h"
+#include "SceneRenderer/Extensions/Registry.h"
+#include "SceneRenderer/Render/Internal.h"
 
 namespace SceneRenderer::Extensions
 {

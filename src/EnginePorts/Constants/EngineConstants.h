@@ -68,7 +68,7 @@ namespace RenderGraph::Engine::Constants
 		Group group = Group::Other;
 		std::uint8_t poolIndex = 0;  // bytes = poolIndex * 16, or the custom ring's index
 		std::uint16_t chunk = 0;
-		std::uint32_t offset = 0;    // aligned for a constant buffer view
+		std::uint32_t offset = 0;  // aligned for a constant buffer view
 		std::uint32_t size = 0;
 	};
 
@@ -144,9 +144,9 @@ namespace RenderGraph::Engine::Constants
 		std::uint64_t frames = 0;
 		std::uint64_t uses = 0;
 		std::uint64_t slots = 0;
-		std::uint64_t copies = 0;    // versions copied into the ring
+		std::uint64_t copies = 0;  // versions copied into the ring
 		std::uint64_t bytes = 0;
-		std::uint64_t unwritten = 0; // bound slots whose buffer was never written since first seen
+		std::uint64_t unwritten = 0;  // bound slots whose buffer was never written since first seen
 		std::uint32_t chunks = 0;
 	};
 	Stats GetStats();

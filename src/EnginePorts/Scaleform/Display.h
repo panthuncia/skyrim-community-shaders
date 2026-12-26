@@ -56,11 +56,11 @@ namespace RenderGraph::Engine::Scaleform
 		Kind kind = Kind::Draw;
 		DrawState state;
 		std::uint32_t stencilRef = 0;
-		std::uint32_t record = 0;       // byte offset of its ScaleformFillDraw in the staging bytes
-		std::uint32_t vertexCount = 0;  // triangles times three
+		std::uint32_t record = 0;                               // byte offset of its ScaleformFillDraw in the staging bytes
+		std::uint32_t vertexCount = 0;                          // triangles times three
 		std::int32_t textures[2] = { kNoTexture, kNoTexture };  // indices into Display::textures, or ScratchTexture(k)
-		std::uint8_t samplers[2] = { 0, 0 };    // wrap * 2 + sample
-		bool noColour = false;  // a bitmap fill without a texture writes the stencil only
+		std::uint8_t samplers[2] = { 0, 0 };                    // wrap * 2 + sample
+		bool noColour = false;                                  // a bitmap fill without a texture writes the stencil only
 	};
 
 	/** @brief ScaleformFillDraw in Scaleform/Fill.hlsli. */
@@ -101,10 +101,10 @@ namespace RenderGraph::Engine::Scaleform
 		float viewport[4] = {};  // x, y, width, height
 		// The buffer size GFx laid the display out for (its viewport's buffer). The draw maps it onto the target's size, which
 		// differs after a window resize until the movie is loaded again. Zero for a render texture display, never mapped.
-		float layout[2] = {};                   // width, height
-		ID3D11Texture2D* target = nullptr;      // referenced
+		float layout[2] = {};                            // width, height
+		ID3D11Texture2D* target = nullptr;               // referenced
 		DXGI_FORMAT targetFormat = DXGI_FORMAT_UNKNOWN;  // its RTV's format
-		ID3D11Texture2D* depth = nullptr;       // referenced, null without one
+		ID3D11Texture2D* depth = nullptr;                // referenced, null without one
 		DXGI_FORMAT depthFormat = DXGI_FORMAT_UNKNOWN;
 		// For a target GFx pushed, the scratch image drawn in its place. -1 means `target`, and kLostScratch draws nothing.
 		std::int32_t scratch = -1;

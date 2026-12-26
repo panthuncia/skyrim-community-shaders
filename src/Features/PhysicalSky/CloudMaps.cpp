@@ -2,17 +2,17 @@
 #include <rhi_interop_vulkan.h>
 
 #include "Features/PhysicalSky/CloudMaps.h"
-#include "RenderGraph/Native/Native.h"
 #include "RenderGraph/Fatal.h"
+#include "RenderGraph/Native/Native.h"
 
 CloudMaps::CloudMaps() = default;
 CloudMaps::~CloudMaps() = default;
 
+#include "EnginePorts/Textures/GpuTextures.h"
 #include "Features/PhysicalSky.h"
 #include "Features/PhysicalSky/CloudInputs.h"
 #include "Globals.h"
 #include "RenderGraph/AnchorPasses.h"
-#include "EnginePorts/Textures/GpuTextures.h"
 #include "RenderGraph/ComputeProgram.h"
 #include "RenderGraph/Frame/Declare.h"
 #include "RenderGraph/Frame/FrameDriver.h"
@@ -26,10 +26,10 @@ CloudMaps::~CloudMaps() = default;
 #include "State.h"
 #include "Utils/Logging.h"
 
-#include <OpenRenderGraph/Host/HostAccess.h>
-#include <Resources/ExternalTextureResource.h>
 #include <ORGModuleServices/Passes/GenerateMipsPass.h>
+#include <OpenRenderGraph/Host/HostAccess.h>
 #include <Render/LatchBlock.h>
+#include <Resources/ExternalTextureResource.h>
 
 #include <algorithm>
 #include <deque>
@@ -119,7 +119,7 @@ namespace
 	{
 		struct Placed
 		{
-			StepPtr desc;  // the step as this registration holds it
+			StepPtr desc;             // the step as this registration holds it
 			std::uint32_t entry = 0;  // dispatches only
 			std::uint32_t offset = 0;
 			std::uint32_t bytes = 0;
@@ -739,4 +739,3 @@ bool CloudInputs::Gather(const PhysicalSky& a_feature, Inputs& a_out)
 		return fail("a map or file texture is not on the render graph yet");
 	return true;
 }
-

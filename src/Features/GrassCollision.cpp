@@ -1,10 +1,10 @@
 #include "GrassCollision.h"
-#include "Snapshot/Holders.h"
-#include "SceneRenderer/Gpu/WriterPublish.h"
 #include "GrassCollision/GrassCollisionPasses.h"
+#include "SceneRenderer/Gpu/WriterPublish.h"
 #include "Simulation/Publication.h"
 #include "Snapshot/EngineReads.h"
 #include "Snapshot/FrameCamera.h"
+#include "Snapshot/Holders.h"
 #include "Snapshot/PresentationTrack.h"
 #include "Snapshot/Publication.h"
 #include "Snapshot/Retire.h"
@@ -209,12 +209,8 @@ namespace
 		return count;
 	}
 
-	[[maybe_unused]] const bool g_grassCollisionHolders = ::Snapshot::Holders::Register({ .name = "GrassCollision.Bodies", .bound = ::Snapshot::Holders::Bound::Record,
-		.side = ::Snapshot::Holders::Side::Any, .count = [] { return PublishedCount(false); },
-		.holds = "an actor's collision body node reference, cached for the grass" });
-	[[maybe_unused]] const bool g_grassCollisionReleasedHolders = ::Snapshot::Holders::Register({ .name = "GrassCollision.Released", .bound = ::Snapshot::Holders::Bound::Frame,
-		.side = ::Snapshot::Holders::Side::Any, .count = [] { return PublishedCount(true); },
-		.holds = "a body node let go of, waiting for the next prune to push it to the engine lane" });
+	[[maybe_unused]] const bool g_grassCollisionHolders = ::Snapshot::Holders::Register({ .name = "GrassCollision.Bodies", .bound = ::Snapshot::Holders::Bound::Record, .side = ::Snapshot::Holders::Side::Any, .count = [] { return PublishedCount(false); }, .holds = "an actor's collision body node reference, cached for the grass" });
+	[[maybe_unused]] const bool g_grassCollisionReleasedHolders = ::Snapshot::Holders::Register({ .name = "GrassCollision.Released", .bound = ::Snapshot::Holders::Bound::Frame, .side = ::Snapshot::Holders::Side::Any, .count = [] { return PublishedCount(true); }, .holds = "a body node let go of, waiting for the next prune to push it to the engine lane" });
 
 	/** @brief WriterPublish's bodies sampler. The actor's writer thread, after its write. */
 	bool SampleBodies(RE::Actor& a_actor, std::vector<std::array<float, 4>>& a_out)

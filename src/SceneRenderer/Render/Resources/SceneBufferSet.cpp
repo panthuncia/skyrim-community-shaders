@@ -1,8 +1,8 @@
 // The scene's growable buffers: registration, ties to DCLF's state graph, and the producer's requirements and seals.
-#include "SceneRenderer/Render/Internal.h"
-#include "SceneRenderer/Gpu/PooledBackings.h"
 #include "RenderGraph/Async/Retirement.h"
 #include "RenderGraph/Relocation/Holders.h"
+#include "SceneRenderer/Gpu/PooledBackings.h"
+#include "SceneRenderer/Render/Internal.h"
 
 #include <ORGModuleServices/ElasticCapacity.h>
 
@@ -46,8 +46,9 @@ namespace SceneRenderer::Draws
 		// seal reads them again, and frames wait for a set sealed after the move (AddressesCurrent).
 		::RenderGraph::Relocation::AddBufferMovesListener([this] {
 			const auto epoch = set.NoteBuffersMoved();
-			logger::info("[DCLF] buffers moved: the scene's buffer set reads its device addresses again at its next seal (move {}); "
-						 "frames wait for that set",
+			logger::info(
+				"[DCLF] buffers moved: the scene's buffer set reads its device addresses again at its next seal (move {}); "
+				"frames wait for that set",
 				epoch);
 			WakeSnapshotBuilder();
 		});

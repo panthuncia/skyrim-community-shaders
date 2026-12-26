@@ -33,7 +33,7 @@ static float4 ScaleBias = OrgEngineRow(PerGeometryAt, 2);
 
 // The fullscreen triangle of ORGModuleServices/FullscreenVS.hlsl. The coordinate change is affine, so it interpolates over the larger
 // triangle as it does over the engine's quad.
-VS_OUTPUT main(uint a_vertexID: SV_VertexID)
+VS_OUTPUT main(uint a_vertexID : SV_VertexID)
 {
 	VS_OUTPUT vsout;
 	const float2 texCoord = float2((a_vertexID << 1) & 2, a_vertexID & 2);

@@ -9,12 +9,12 @@ Read [engine-rules.md](../development/engine-rules.md) first. [org-passes.md](..
 
 ## What is in it
 
-| File | What it does |
-|---|---|
-| `NewFeature.h`, `NewFeature.cpp` | Settings, menu, lifecycle. No GPU code |
-| `NewFeature/NewFeaturePasses.h`, `.cpp` | The port: program, latch, run gate and the client that puts the pass in the frame |
-| `New Feature/Shaders/NewFeature/SaturationCS.hlsl` | The shader, written once for every backend |
-| `New Feature/Shaders/Features/NewFeature.ini` | The version and release stage. The file name must be the feature's `GetShortName()` |
+| File                                               | What it does                                                                        |
+| -------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| `NewFeature.h`, `NewFeature.cpp`                   | Settings, menu, lifecycle. No GPU code                                              |
+| `NewFeature/NewFeaturePasses.h`, `.cpp`            | The port: program, latch, run gate and the client that puts the pass in the frame   |
+| `New Feature/Shaders/NewFeature/SaturationCS.hlsl` | The shader, written once for every backend                                          |
+| `New Feature/Shaders/Features/NewFeature.ini`      | The version and release stage. The file name must be the feature's `GetShortName()` |
 
 Don't create D3D11 resources or call the D3D11 context. There is no D3D11 device: the context drops every draw and dispatch.
 
@@ -24,13 +24,13 @@ Don't create D3D11 resources or call the D3D11 context. There is no D3D11 device
 - `New Feature/` goes to `features/`.
 - Rename the files and folders, then replace these names in them:
 
-| Template | Yours, for example | Used for |
-|---|---|---|
-| `NewFeature` | `FilmGrain` | Classes, shader folder, short name, `.ini` |
-| `New Feature` | `Film Grain` | Display name, feature folder |
-| `newFeature` | `filmGrain` | The instance in `globals::features` |
-| `new_feature` | `film_grain` | Translation keys |
-| `cs.new-feature` | `cs.film-grain` | Client, latch and gate ids |
+| Template         | Yours, for example | Used for                                   |
+| ---------------- | ------------------ | ------------------------------------------ |
+| `NewFeature`     | `FilmGrain`        | Classes, shader folder, short name, `.ini` |
+| `New Feature`    | `Film Grain`       | Display name, feature folder               |
+| `newFeature`     | `filmGrain`        | The instance in `globals::features`        |
+| `new_feature`    | `film_grain`       | Translation keys                           |
+| `cs.new-feature` | `cs.film-grain`    | Client, latch and gate ids                 |
 
 ## 2. Register it
 
@@ -52,18 +52,18 @@ Set Saturation to 0 and the world turns grey. Now you have a working starting po
 
 ## 4. Make it yours
 
-| You want to | Do this |
-|---|---|
-| Run at another point of the frame | Pick another anchor (render-graph.md, "Frame anchors"). Change it in the `Builder` and in the recipe |
-| Read depth, normals or albedo | `Bind::Srv(FrameAnchors::EngineTexture(...))`. `src/Features/SubsurfaceScattering/SubsurfaceScatteringPasses.cpp` reads several |
-| Keep a texture of your own | `Frame::DeclareTexture2D`, and register it in `registerResources` (org-passes.md, "Resources") |
-| Use CS's camera and shared data | Add `Bind::Shared()` and set `sharedConstants`. `src/Features/IBL/IBLPasses.cpp` does |
-| Use game data (weather, player, time) | Capture it in a snapshot block (org-passes.md, "Game data for a pass"). Never read engine memory in `commit` |
-| Pick shaders or passes by a setting | Put the setting in `DependsOn` and the client's key. Never put a per-frame value there |
-| Turn passes on and off with the weather or the place | A run gate, not the key (org-passes.md, "Conditions") |
-| Change a value every frame | Add it to the latch struct, in C++ and HLSL |
-| Draw scene objects | A view set ([view-sets.md](../development/view-sets.md)) |
-| Explain it in a bug report | Keep `DescribeState` up to date (below) |
+| You want to                                          | Do this                                                                                                                         |
+| ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| Run at another point of the frame                    | Pick another anchor (render-graph.md, "Frame anchors"). Change it in the `Builder` and in the recipe                            |
+| Read depth, normals or albedo                        | `Bind::Srv(FrameAnchors::EngineTexture(...))`. `src/Features/SubsurfaceScattering/SubsurfaceScatteringPasses.cpp` reads several |
+| Keep a texture of your own                           | `Frame::DeclareTexture2D`, and register it in `registerResources` (org-passes.md, "Resources")                                  |
+| Use CS's camera and shared data                      | Add `Bind::Shared()` and set `sharedConstants`. `src/Features/IBL/IBLPasses.cpp` does                                           |
+| Use game data (weather, player, time)                | Capture it in a snapshot block (org-passes.md, "Game data for a pass"). Never read engine memory in `commit`                    |
+| Pick shaders or passes by a setting                  | Put the setting in `DependsOn` and the client's key. Never put a per-frame value there                                          |
+| Turn passes on and off with the weather or the place | A run gate, not the key (org-passes.md, "Conditions")                                                                           |
+| Change a value every frame                           | Add it to the latch struct, in C++ and HLSL                                                                                     |
+| Draw scene objects                                   | A view set ([view-sets.md](../development/view-sets.md))                                                                        |
+| Explain it in a bug report                           | Keep `DescribeState` up to date (below)                                                                                         |
 
 ### Its part of a diagnostic capture
 

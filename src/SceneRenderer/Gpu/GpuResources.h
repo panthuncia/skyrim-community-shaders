@@ -12,9 +12,9 @@
 
 #include <winrt/base.h>
 
-#include "SceneRenderer/Gpu/MovedBuffers.h"
-#include "RenderGraph/BufferRef.h"
 #include "RenderGraph/Async/EventQueue.h"
+#include "RenderGraph/BufferRef.h"
+#include "SceneRenderer/Gpu/MovedBuffers.h"
 #include "Utils/Resolved.h"
 
 namespace org
@@ -48,7 +48,7 @@ namespace SceneRenderer
 		struct Buffer
 		{
 			std::uint64_t vkBuffer = 0;  // VkBuffer or ID3D12Resource; 0 for a buffer of the graph's, whose ref is made from it
-			std::uint64_t offset = 0;  // offset of the D3D11 buffer within vkBuffer
+			std::uint64_t offset = 0;    // offset of the D3D11 buffer within vkBuffer
 			std::uint64_t size = 0;
 			std::uint64_t address = 0;   // device address of the first byte
 			RenderGraph::BufferRef ref;  // null if none
@@ -56,8 +56,8 @@ namespace SceneRenderer
 		struct LeasedBuffer
 		{
 			Buffer buffer;
-			std::uint64_t generation = 0;  // unique on successful import, including pointer reuse
-			std::uint64_t contents = 0;  // names the bytes: the same after the pool moves them, another after a write. Unique as generation is
+			std::uint64_t generation = 0;       // unique on successful import, including pointer reuse
+			std::uint64_t contents = 0;         // names the bytes: the same after the pool moves them, another after a write. Unique as generation is
 			std::shared_ptr<const void> owner;  // pins the D3D11 buffer and its range, and keeps the entry
 		};
 

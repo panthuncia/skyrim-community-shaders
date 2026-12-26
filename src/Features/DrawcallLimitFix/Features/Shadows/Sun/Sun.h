@@ -4,8 +4,8 @@
 // caster selection records into a board (SunViews.h), and the sun shadow's light record (t98). Included by the feature's sources and
 // Features/Manifest.cpp only.
 
-#include "SceneRenderer/Api/Feature.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include "SceneRenderer/Api/Feature.h"
 
 #include <cstdint>
 

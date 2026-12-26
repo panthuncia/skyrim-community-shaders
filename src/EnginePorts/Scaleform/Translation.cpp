@@ -4,10 +4,6 @@
 
 #include "Snapshot/EngineReads.h"
 
-#include "Features/HDRDisplay.h"
-#include "Features/ScreenshotFeature.h"
-#include "Features/Upscaling.h"
-#include "Globals.h"
 #include "EnginePorts/Scaleform/Display.h"
 #include "EnginePorts/Scaleform/GRendererLayout.h"
 #include "EnginePorts/Scaleform/Passes.h"
@@ -16,6 +12,10 @@
 #include "EnginePorts/Scaleform/UiTrace.h"
 #include "EnginePorts/Tripwire/ForeignDraws.h"
 #include "EnginePorts/Tripwire/Tripwire.h"
+#include "Features/HDRDisplay.h"
+#include "Features/ScreenshotFeature.h"
+#include "Features/Upscaling.h"
+#include "Globals.h"
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/Frame/FrameDriver.h"
 #include "RenderGraph/Frame/MemoryDemand.h"

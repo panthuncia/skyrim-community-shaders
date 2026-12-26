@@ -8,14 +8,14 @@
 // snapshot attaches the staged graphs with it. An epoch's first build goes the same way, and attaches when
 // it is staged, since there is no graph to keep.
 
-#include "SceneRenderer/Render/Internal.h"
+#include "RenderGraph/BuildManager.h"
 #include "SceneRenderer/Render/Epochs/BuildState.h"
 #include "SceneRenderer/Render/Epochs/GraphConditions.h"
-#include "RenderGraph/BuildManager.h"
+#include "SceneRenderer/Render/Internal.h"
 
+#include <OpenRenderGraph/Host/HostAccess.h>
 #include <span>
 #include <utility>
-#include <OpenRenderGraph/Host/HostAccess.h>
 
 namespace SceneRenderer
 {

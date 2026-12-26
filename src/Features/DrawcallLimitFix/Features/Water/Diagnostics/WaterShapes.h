@@ -10,12 +10,12 @@
 // The words say what DCLF's water ranges culled, not what the mask or the surface draws then left on the screen.
 // Off, each call costs one relaxed load. In every build.
 
+#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include <atomic>
 #include <cstdint>
 #include <string>
 #include <utility>
 #include <vector>
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 
 namespace DCLF::Features::Water::Shapes
 {
@@ -54,7 +54,7 @@ namespace DCLF::Features::Water::Shapes
 		std::uint8_t reason = 0;  // Core's candidate verdict (Ineligible)
 		std::uint8_t veto = 0, waitCause = 0, waitWhy = 0;
 		bool classified = false, leafWaiting = false, resident = false;
-		const char* hidden = nullptr;  // the nearest app-culled node at or above the shape, or null
+		const char* hidden = nullptr;   // the nearest app-culled node at or above the shape, or null
 		std::uint32_t hiddenDepth = 0;  // 0 is the shape itself
 		std::uint64_t gate = 0;         // the LOD gate whose mark is on the shape or an ancestor, 0 for none
 		bool gateIncoming = false;      // the mark is the gate's incoming side

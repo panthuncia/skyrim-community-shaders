@@ -7,16 +7,16 @@
 
 #include "PostEffect.h"
 
-#include "Features/LinearLighting.h"
-#include "Features/PostProcessing/ColorGrading.h"
 #include "EnginePorts/ImageSpace/ImageSpace.h"
-#include "RenderGraph/Fatal.h"
 #include "EnginePorts/Targets/DisplayFill.h"
 #include "EnginePorts/Targets/EngineTargetSet.h"
 #include "EnginePorts/TonemapAnchor.h"
+#include "Features/LinearLighting.h"
+#include "Features/PostProcessing/ColorGrading.h"
 #include "Globals.h"
-#include "RenderGraph/Frame/Variables.h"
+#include "RenderGraph/Fatal.h"
 #include "RenderGraph/Frame/Observed.h"
+#include "RenderGraph/Frame/Variables.h"
 #include "RenderGraph/FrameStaging.h"
 #include "RenderGraph/GraphResources.h"
 #include "RenderGraph/ProgramService.h"
@@ -30,8 +30,8 @@
 #include "Utils/Game.h"
 
 #include <OpenRenderGraph/Host/HostAccess.h>
-#include <Render/RenderGraph/RenderGraph.h>
 #include <Render/LatchBlock.h>
+#include <Render/RenderGraph/RenderGraph.h>
 #include <RenderPasses/Base/TypedRenderGraphPass.h>
 #include <Resources/Buffers/Buffer.h>
 #include <Resources/ExternalTextureResource.h>
@@ -85,8 +85,8 @@ namespace PostChain
 		std::vector<const GraphResources::Resource*> twins;  // declared, so alive for the session
 		std::map<std::string, Image, std::less<>> published;
 		std::map<std::string, std::pair<std::uint32_t, std::uint32_t>, std::less<>> publishedLatches;  // offset, size
-		Image main;    // kMAIN
-		Image posted;  // Builder::Posted
+		Image main;                                                                                    // kMAIN
+		Image posted;                                                                                  // Builder::Posted
 		Image current;
 		std::string failure;  // empty while the build is good
 
@@ -518,8 +518,8 @@ namespace
 	struct ChainSeen
 	{
 		std::vector<Index> order;
-		bool single = false;               // the scene is in kMAIN and only there: the world chain's build, which no other scene runs
-		bool linear = false;               // linear lighting: the scene is stored pre-exposed
+		bool single = false;  // the scene is in kMAIN and only there: the world chain's build, which no other scene runs
+		bool linear = false;  // linear lighting: the scene is stored pre-exposed
 		PostChain::Fusion fusion = PostChain::Fusion::None;
 		std::vector<std::vector<std::uint64_t>> words;  // per effect in order, what its Update appended
 
@@ -655,7 +655,7 @@ namespace
 		std::vector<std::shared_ptr<PostChain::Run>> runs;  // one per order entry
 		// Each is there only while the build has its draw.
 		std::optional<PostChain::LatchRegion<PostProcessing::CopyCB>> input, output;
-		bool single = false;                                             // ChainSeen::single
+		bool single = false;  // ChainSeen::single
 		// A chain whose result is in ImageSpace::PostedScene: its copy into kMAIN, for a frame whose tonemap reads kMAIN.
 		std::optional<PostChain::GateEntry> postedToMain;
 		std::optional<PostChain::LatchRegion<PostProcessing::CopyCB>> postedCopy;
@@ -1250,7 +1250,6 @@ void PostProcessingPasses::BeforeTonemap(const RenderGraph::Engine::TonemapTarge
 	s.ready = true;
 	s.SetRunning();
 	s.SetMembers(build->order);
-
 }
 
 bool PostProcessingPasses::Ran() const

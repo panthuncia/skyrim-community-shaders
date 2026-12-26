@@ -302,8 +302,8 @@ namespace SceneRenderer::Direct
 	struct CullView
 	{
 		ViewType type = ViewType::Main;
-		std::uint32_t viewIndex = 0;  // a shadow slot or a reflection face
-		std::array<float, 16> viewProj{};  // eye folded in, so absolute positions project directly
+		std::uint32_t viewIndex = 0;                   // a shadow slot or a reflection face
+		std::array<float, 16> viewProj{};              // eye folded in, so absolute positions project directly
 		std::array<std::array<float, 4>, 6> planes{};  // world space, inward, pushed out by planeMargin
 		std::uint32_t planeMask = 0;
 		std::uint32_t cullFlags = 0;
@@ -317,8 +317,8 @@ namespace SceneRenderer::Direct
 		std::array<std::array<float, 4>, 6> clipPlanes{};
 		// Added to a bound's radius so rounding on absolute positions cannot cull it.
 		float planeMargin = 0.0f;
-		float treeHeightBase = 0.0f;  // BSTreeNode::OnVisible's height test base, +infinity when off
-		float minCasterRadius = 0.0f;  // kCullMinTexels
+		float treeHeightBase = 0.0f;            // BSTreeNode::OnVisible's height test base, +infinity when off
+		float minCasterRadius = 0.0f;           // kCullMinTexels
 		std::uint32_t excludedFeatureBits = 0;  // BuildDrawsLatch::viewExcludedFeatureBits
 		// A view set's reach, as BuildDrawsCS's ReachRejected tests it: kCullSphere's world sphere, grown by planeMargin, and
 		// kCullMinProjected's least size against the cull eye.
@@ -326,7 +326,7 @@ namespace SceneRenderer::Direct
 		std::array<float, 3> cullEye{};
 		float minPixels = 0.0f, pixelScale = 0.0f;
 		std::uint32_t strictContext = 0;  // portal-strict point light's atlas entry + 1, 0 when not gated
-		bool sunTest = false;  // the colour pass's sun test (kSunTestOn)
+		bool sunTest = false;             // the colour pass's sun test (kSunTestOn)
 		// Main camera lists culled only for their kAccumulated verdicts. Nothing is kept.
 		bool stampOnly = false;
 		// A main-camera view that stamps nothing: the water surface's, since the mask's culls the same lanes and stamps them.
@@ -371,13 +371,13 @@ namespace SceneRenderer::Direct
 	/** @brief One draw site per draw epoch it replaces, at the same trigger. */
 	enum class Site : std::uint8_t
 	{
-		Shadow,       // shadow-maps.after: every shadow view and the occlusion maps
-		Depth,        // depth.committed: main depth, the reflection's faces, first person's depth
-		Colour,       // opaque.after: main colour and decals
-		Forward,      // blended.draw: forward and refraction
-		FirstPerson,  // fp.colour-render
-		WaterMask,    // the water mask batch: deferred range 0
-		WaterSurface, // the water batch: deferred range 1
+		Shadow,        // shadow-maps.after: every shadow view and the occlusion maps
+		Depth,         // depth.committed: main depth, the reflection's faces, first person's depth
+		Colour,        // opaque.after: main colour and decals
+		Forward,       // blended.draw: forward and refraction
+		FirstPerson,   // fp.colour-render
+		WaterMask,     // the water mask batch: deferred range 0
+		WaterSurface,  // the water batch: deferred range 1
 		kCount
 	};
 
@@ -397,7 +397,7 @@ namespace SceneRenderer::Direct
 		std::array<std::uint32_t, kViewTypes> batches{}, drawn{};
 		std::array<double, kViewTypes> cullUs{};
 		std::array<double, static_cast<std::size_t>(Site::kCount)> recordUs{};  // on the recording thread
-		std::uint32_t waits = 0;  // recordings waiting for a batch not yet published
+		std::uint32_t waits = 0;                                                // recordings waiting for a batch not yet published
 		// Slots whose pool range moved to another buffer this frame. Their draws are skipped.
 		std::uint32_t staleGeometry = 0;
 		std::uint32_t binds = 0, sameBinds = 0, pushes = 0;

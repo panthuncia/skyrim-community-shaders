@@ -21,10 +21,10 @@
 #include "SceneRenderer/Extensions/ShadingFields.h"
 #include "SceneRenderer/Extensions/TableFamilies.h"
 #include "SceneRenderer/Runtime/KeptState.h"
-#include <ORGModuleServices/Async/SlotTable.h>
+#include "SceneRenderer/Scene/Model/Records.h"
 #include "SceneRenderer/Shading/ConstantEvaluator.h"
 #include "SceneRenderer/Shading/FrameGlobals.h"
-#include "SceneRenderer/Scene/Model/Records.h"
+#include <ORGModuleServices/Async/SlotTable.h>
 
 namespace SceneRenderer::MeshDetail
 {
@@ -38,14 +38,14 @@ namespace SceneRenderer
 	/** @brief What a change-log entry changed, grouped by the columns its consumers read. */
 	enum ChangeCause : std::uint32_t
 	{
-		kChangeBindings = 1u << 0,    // flags, material, pipeline (the draw's too), the fade distance, whether it has a fade node
+		kChangeBindings = 1u << 0,       // flags, material, pipeline (the draw's too), the fade distance, whether it has a fade node
 		kChangeAncestorValue = 1u << 1,  // the ancestor value (Integrations/LightLimitFix's room index)
-		kChangeRetired2 = 1u << 2,    // retired (was the record's tree animation, never written); noted only within kChangeAll
-		kChangeSkin = 1u << 3,        // drawn ranges, palette block (offset and rows)
-		kChangeExtras = 1u << 4,      // the extras block and its rows
-		kChangeShadow = 1u << 5,      // shadow technique and reason, sky technique, shadow material and diffuse
-		kChangeGeometry = 1u << 6,    // geometry slot, the draw's geometry half, face stream, the object's geometry
-		kChangeMembership = 1u << 7,  // residency
+		kChangeRetired2 = 1u << 2,       // retired (was the record's tree animation, never written); noted only within kChangeAll
+		kChangeSkin = 1u << 3,           // drawn ranges, palette block (offset and rows)
+		kChangeExtras = 1u << 4,         // the extras block and its rows
+		kChangeShadow = 1u << 5,         // shadow technique and reason, sky technique, shadow material and diffuse
+		kChangeGeometry = 1u << 6,       // geometry slot, the draw's geometry half, face stream, the object's geometry
+		kChangeMembership = 1u << 7,     // residency
 	};
 	// Placement, palette and shading are FrameValues' rows, never a column.
 	inline constexpr std::uint32_t kChangeCauseCount = 8;
@@ -81,7 +81,7 @@ namespace SceneRenderer
 		// New whenever only the record's frame floats are written.
 		std::vector<std::uint32_t> materialFrameVersion;
 		// What MainBuild's kept bindings key on. New whenever a pipeline's PerGeometry floats or what its pairs read of it change.
-		std::vector<std::uint32_t> pipelineBindingVersion;    // parallel to pipelines
+		std::vector<std::uint32_t> pipelineBindingVersion;  // parallel to pipelines
 		// Bumped by every write of the pipeline family, so the publication copies the family only when it moved.
 		std::uint64_t pipelinesStamp = 0;
 		void NotePipelinesWrite() { ++pipelinesStamp; }
@@ -96,7 +96,7 @@ namespace SceneRenderer
 		std::uint32_t versionCounter = 0;
 		std::uint32_t NextVersion() { return ++versionCounter; }
 		// Shading values are not here. They are FrameValues' rows, sampled at frame start for the slots the walk names.
-		std::vector<ObjectAncestorValue> ancestorValue;       // parallel to objects
+		std::vector<ObjectAncestorValue> ancestorValue;  // parallel to objects
 		// The features' table families. A family is copied into a publication only when its stamp moved.
 		Extensions::TableFamilies families;
 		// Members of the published entry classes, whose shading fields belong to their owner. The values themselves are FrameValues'.
@@ -144,18 +144,18 @@ namespace SceneRenderer
 			return false;
 		}
 		// What each object draws of its geometry slot (kRangeChain, kRangeLod), 0 for the whole mesh.
-		std::vector<std::uint16_t> drawnRanges;            // parallel to objects
+		std::vector<std::uint16_t> drawnRanges;  // parallel to objects
 		// The property that supplied each pipeline's per-frame constants. The coordinator's alone, empty in a publication.
 		std::vector<RE::BSShaderProperty*> geometryTemplate;  // parallel to pipelines
 		// One row per TechniqueKey, shared by its pipelines. Never freed, there are only a few dozen.
 		std::vector<std::uint32_t> techniqueKeys;
 		ankerl::unordered_dense::map<std::uint32_t, std::uint32_t> techniqueRow;  // TechniqueKey -> row
-		std::vector<std::uint32_t> pipelineTechnique;  // parallel to pipelines: its row
+		std::vector<std::uint32_t> pipelineTechnique;                             // parallel to pipelines: its row
 		// The constants packed into pipeline rows. Without them a pipeline is not drawable.
 		struct PipelineConstantsRow
 		{
 			GeometryConstants constants{};
-			PipelineKey key{};         // what it was evaluated for, with the slot's binding version
+			PipelineKey key{};  // what it was evaluated for, with the slot's binding version
 			std::uint32_t binding = 0;
 			std::uint32_t version = 0;  // NextVersion, whenever it is written
 			bool valid = false;
@@ -165,8 +165,8 @@ namespace SceneRenderer
 		{
 			TechniqueConstants value{};
 			std::uint32_t constantsVersion = 0, bindingVersion = 0;  // the floats', the bindings' (filter modes, the shadow mask)
-			std::uint32_t passDescriptor = 0;  // a pass descriptor of the row's key (the first): what it is evaluated again for
-			TechniqueInputs inputs{};          // the frame sample its last write was made from (the parity's: late or differ)
+			std::uint32_t passDescriptor = 0;                        // a pass descriptor of the row's key (the first): what it is evaluated again for
+			TechniqueInputs inputs{};                                // the frame sample its last write was made from (the parity's: late or differ)
 			bool valid = false;
 		};
 		std::vector<TechniqueConstantsRow> techniqueConstants;  // parallel to techniqueKeys
@@ -187,8 +187,8 @@ namespace SceneRenderer
 		}
 		const TechniqueConstantsRow& TechniqueOf(std::size_t a_pipeline) const { return techniqueConstants[pipelineTechnique[a_pipeline]]; }
 		bool TechniqueShadowMask(std::size_t a_pipeline) const { return (techniqueKeys[pipelineTechnique[a_pipeline]] & 1u) != 0; }
-		std::vector<PipelinePermutation> permutations;        // parallel to pipelines
-		std::vector<DrawSequence> draws;  // one per object (templates: pipelineIndex is the table index)
+		std::vector<PipelinePermutation> permutations;  // parallel to pipelines
+		std::vector<DrawSequence> draws;                // one per object (templates: pipelineIndex is the table index)
 		// Each object's fixed slot in its main range, in the order the range's feature gives, or ~0u. The colour epoch writes a draw
 		// or a zero-count one to that slot so overlapping objects keep their order, which an atomic append would not.
 		std::vector<std::uint32_t> rangeOrdinal;  // parallel to objects (sized by the writer: Features/Decals' OrderDecals)
@@ -265,7 +265,7 @@ namespace SceneRenderer
 		std::array<std::vector<std::uint32_t>, kOcclusionViews> occlusionTechnique;
 		// The object's entry in the sun's full-frustum cull objectArray. Null when never tested, as for actors.
 		std::vector<const RE::NiAVObject*> listedRoot;  // parallel to objects
-		std::vector<std::uint8_t> hasFadeNode;  // parallel to objects
+		std::vector<std::uint8_t> hasFadeNode;          // parallel to objects
 		// Meaningless without kObjectFadeTest. Positive values scale with the camera's LOD factor, negative ones do not.
 		std::vector<float> fadeDistance;  // parallel to objects
 		// Features' own per-object bits (Api::FeatureObjectBit), written by the Lighting join beside the object flags, whose bits are
@@ -347,7 +347,7 @@ namespace SceneRenderer
 		void SetStreamRow(std::uint32_t a_slot, Api::VertexStreamRow a_row);
 		void ClearStreamRow(std::uint32_t a_slot);
 		// An alpha-tested caster's diffuse view and material. The material is the key of its texcoord records (WriterPublish::TexcoordsAt).
-		std::vector<ID3D11ShaderResourceView*> shadowDiffuse;    // parallel to objects
+		std::vector<ID3D11ShaderResourceView*> shadowDiffuse;     // parallel to objects
 		std::vector<const RE::BSShaderMaterial*> shadowMaterial;  // parallel to objects
 		// Distinct views, so lookups refresh per view rather than per caster.
 		std::vector<ID3D11ShaderResourceView*> shadowTextureSet;
@@ -385,8 +385,16 @@ namespace SceneRenderer
 					a_function(static_cast<std::uint32_t>(word * 64 + std::countr_zero(remaining)));
 		}
 		bool MaterialUsed(std::size_t a_slot) const { return BitSet(usedMaterialBits, a_slot); }
-		void UnmarkMaterial(std::uint32_t a_slot) { if (a_slot / 64 < usedMaterialBits.size()) usedMaterialBits[a_slot / 64] &= ~(1ull << (a_slot % 64)); }
-		void UnmarkPipeline(std::uint32_t a_slot) { if (a_slot / 64 < usedPipelineBits.size()) usedPipelineBits[a_slot / 64] &= ~(1ull << (a_slot % 64)); }
+		void UnmarkMaterial(std::uint32_t a_slot)
+		{
+			if (a_slot / 64 < usedMaterialBits.size())
+				usedMaterialBits[a_slot / 64] &= ~(1ull << (a_slot % 64));
+		}
+		void UnmarkPipeline(std::uint32_t a_slot)
+		{
+			if (a_slot / 64 < usedPipelineBits.size())
+				usedPipelineBits[a_slot / 64] &= ~(1ull << (a_slot % 64));
+		}
 		/** @brief The used pipeline set cut to a_slots (pipelineSlots.TrimTop): no bit past the table. */
 		void TrimPipelineUsed(std::uint32_t a_slots)
 		{
@@ -450,7 +458,7 @@ namespace SceneRenderer
 		std::vector<std::uint32_t> objectSeen;
 		// New on every tracked insertion, including detach and reattach and pointer reuse.
 		std::vector<std::uint64_t> objectIdentity;  // parallel to objects; zero for a free slot
-		std::vector<std::uint64_t> objectGroup;  // actor siblings share this ID
+		std::vector<std::uint64_t> objectGroup;     // actor siblings share this ID
 		// The flags as the scene phase wrote them. The delta walk restores each patched slot's scene half from here.
 		std::vector<std::uint32_t> sceneFlags;
 		// A multi-index shape's layer is an object of its own. layerBase maps layer to base and layerOf base to layer, else kNoObjectSlot.
@@ -466,10 +474,10 @@ namespace SceneRenderer
 		enum RetiredKind : std::uint8_t
 		{
 			kRetiredObject,
-			kRetiredFamilyRow,  // a table family's row (families); extra: the family's index
-			kRetiredExtras,     // slot: the block's row offset
-			kRetiredBones,      // slot: the block's offset, extra: its rows
-			kRetiredStreamRow,  // a vertex stream row (streamRows)
+			kRetiredFamilyRow,       // a table family's row (families); extra: the family's index
+			kRetiredExtras,          // slot: the block's row offset
+			kRetiredBones,           // slot: the block's offset, extra: its rows
+			kRetiredStreamRow,       // a vertex stream row (streamRows)
 			kRetiredMaterialLookup,  // a material slot's bindings to drop (Coordinator::RetireMaterialBinding)
 			kRetiredPipelineLookup,  // a pipeline slot's lookups to drop (its mask binding: Coordinator::RetireMaskBinding)
 			kRetiredGeometrySlot,    // a SlotTable's slot; extra: its generation when freed

@@ -48,10 +48,10 @@ namespace SceneRenderer::Api
 	/** @brief An epoch and its pass keys in order. Its index in FrameSchedule::epochs is its index everywhere in the scene revisions. */
 	struct EpochDef
 	{
-		std::string_view id;                       // "main.depth", "main.colour", "shadow", "reflection", "forward", "fp.depth", "fp.colour"
-		std::string_view label;                    // name in reports
-		std::string_view trigger;                  // TriggerDef id
-		std::uint32_t segment = 0;                 // RenderGraphRuntime::Segment value
+		std::string_view id;        // "main.depth", "main.colour", "shadow", "reflection", "forward", "fp.depth", "fp.colour"
+		std::string_view label;     // name in reports
+		std::string_view trigger;   // TriggerDef id
+		std::uint32_t segment = 0;  // RenderGraphRuntime::Segment value
 		EpochShape shape = EpochShape::Main;
 		// Main uses MainShape, Shadow uses 0. View uses viewSet instead.
 		std::uint32_t shapeIndex = 0;
@@ -59,8 +59,8 @@ namespace SceneRenderer::Api
 		std::string_view viewSet;
 		// The epoch whose shape this one records against. Empty for its own shape.
 		std::string_view sharesWith;
-		bool claims = false;    // the frame's claims need this epoch's recordings
-		bool revision = true;   // each submission carries the scene revision's recording
+		bool claims = false;   // the frame's claims need this epoch's recordings
+		bool revision = true;  // each submission carries the scene revision's recording
 		// An earlier Main epoch that runs this epoch's passes, such as the reflection's faces inside the depth epoch.
 		// The host lists them as "<id>/<key>" and commits them. A hosted epoch has no segment, recording or submission of its own.
 		std::string_view hostedBy;

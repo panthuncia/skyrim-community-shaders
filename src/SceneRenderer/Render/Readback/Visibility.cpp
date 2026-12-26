@@ -3,16 +3,16 @@
 // The main thread then writes them as kAccumulated at Main::Update's entry, on the roots DCLF lists and their geometry.
 // See dclf-architecture.md, "The visibility events".
 
-#include "SceneRenderer/Render/Internal.h"
-#include "SceneRenderer/Render/Direct/Cull.h"
-#include "Utils/Zones.h"
-#include "SceneRenderer/EngineAccess/EngineReleases.h"
-#include "SceneRenderer/Scene/Coordinator/EntrySpaceTable.h"
-#include "SceneRenderer/EngineAccess/Walkers.h"
 #include "RenderGraph/Fatal.h"
+#include "SceneRenderer/EngineAccess/EngineReleases.h"
+#include "SceneRenderer/EngineAccess/Walkers.h"
+#include "SceneRenderer/Render/Direct/Cull.h"
+#include "SceneRenderer/Render/Internal.h"
+#include "SceneRenderer/Scene/Coordinator/EntrySpaceTable.h"
 #include "Snapshot/EngineReads.h"
-#include <bit>
+#include "Utils/Zones.h"
 #include <OpenRenderGraph/Host/HostAccess.h>
+#include <bit>
 
 namespace SceneRenderer
 {
@@ -41,12 +41,12 @@ namespace SceneRenderer
 				bool operator>(const Expiry& a_other) const { return frame > a_other.frame; }
 			};
 			MarkedList roots, objects, entries;
-			std::vector<Expiry> expiries;        // a min-heap by frame
-			LogCursor changes;                   // tables.changeLog
-			std::uint64_t rootEpoch = 0;         // root states' journal epoch the root classes were judged at
+			std::vector<Expiry> expiries;  // a min-heap by frame
+			LogCursor changes;             // tables.changeLog
+			std::uint64_t rootEpoch = 0;   // root states' journal epoch the root classes were judged at
 			bool rootsHeld = false;
-			std::uint32_t cutVisited = 0;        // the cut whose pass visited everything
-			std::uint32_t resetEpoch = 0;        // the reported words' epoch the verdicts are of
+			std::uint32_t cutVisited = 0;                  // the cut whose pass visited everything
+			std::uint32_t resetEpoch = 0;                  // the reported words' epoch the verdicts are of
 			std::shared_ptr<const EntrySpace> candidates;  // the snapshot entryMembers indexes into
 			// Per root slot: class as last judged (0 not written, 1 owned, 2 wide), node, and the object slots under it.
 			std::vector<std::uint8_t> rootClass;
@@ -168,9 +168,9 @@ namespace SceneRenderer
 			const SceneTables& tables;
 			const Api::RootListView& rootList;
 			const EntrySpace* candidates;
-			std::uint32_t entries;      // the candidates' index space
+			std::uint32_t entries;  // the candidates' index space
 			std::size_t roots, objects;
-			std::uint32_t window;        // the older of the last two decoded frames
+			std::uint32_t window;  // the older of the last two decoded frames
 			bool cutPending, full;
 			Readback::Writes& list;
 		};
@@ -654,10 +654,10 @@ namespace SceneRenderer
 			return list;
 		}
 
+		using Engine::FlagsOf;
 		using Engine::kFlagAccumulated;
 		using Engine::kFlagHidden;
 		using Engine::kObjectFlags;
-		using Engine::FlagsOf;
 
 		/** @brief Main thread. Sets or clears one node's kAccumulated atomically, skipping the write when it is already right. */
 		void Store(Readback& a_readback, void* a_node, bool a_set, bool a_wide = false)
@@ -792,15 +792,15 @@ namespace SceneRenderer
 			// A find's kind. Flicker kinds count as flicker; the others describe what the track saw.
 			enum Kind : std::uint8_t
 			{
-				kLost,        // a root drawn from FadeStateCS's state fell back to its seed or row
-				kJump,        // a drawn fade moved further in a frame than its fade time allows (and a quarter at least), to between 0 and 1, not
-				              // continuing its last step's direction from the same source
-				kTurn,        // a drawn fade went down and back up, or up and back down, by a tenth or more within four frames
-				kDrop,        // an object stopped showing for at most three frames
-				kFlash,       // an object showed for at most three frames
-				kSnapIn,      // info: a drawn fade went straight to 1 from below 0.75
-				kSnapOut,     // info: a drawn fade went straight to 0 from above 0.25
-				kFadeIn,      // info: a fade from below 0.1 that reached 1 in steps
+				kLost,     // a root drawn from FadeStateCS's state fell back to its seed or row
+				kJump,     // a drawn fade moved further in a frame than its fade time allows (and a quarter at least), to between 0 and 1, not
+						   // continuing its last step's direction from the same source
+				kTurn,     // a drawn fade went down and back up, or up and back down, by a tenth or more within four frames
+				kDrop,     // an object stopped showing for at most three frames
+				kFlash,    // an object showed for at most three frames
+				kSnapIn,   // info: a drawn fade went straight to 1 from below 0.75
+				kSnapOut,  // info: a drawn fade went straight to 0 from above 0.25
+				kFadeIn,   // info: a fade from below 0.1 that reached 1 in steps
 				kKinds
 			};
 			constexpr std::array<const char*, kKinds> kKindNames{ "state lost", "fade jump", "fade turned back", "object dropped", "object flashed",
@@ -830,10 +830,10 @@ namespace SceneRenderer
 				std::uint32_t generation = 0;
 				std::uint32_t word = 0;
 				bool seen = false;
-				bool fadingIn = false;  // started below 0.1 and has not reached 1
+				bool fadingIn = false;            // started below 0.1 and has not reached 1
 				std::array<Sample, 6> history{};  // the last fades, newest last
 				std::uint32_t samples = 0;
-				std::uint32_t listedFrame = 0;  // the frame of the listing's first event
+				std::uint32_t listedFrame = 0;                // the frame of the listing's first event
 				std::uint32_t firstWord = 0, firstFrame = 0;  // the listing's first sample
 			};
 			struct ObjectTrack
@@ -1071,8 +1071,9 @@ namespace SceneRenderer
 					flicker += count;
 				kinds += fmt::format("{}{} {}", kinds.empty() ? "" : ", ", count, kKindNames[k]);
 			}
-			logger::info("[DCLF] fade track: {} flicker over {} frames ({} to {}): {}; {} drops and {} flashes at the frustum's edge; {} root listings, {} root and {} object events, "
-						 "{} scene steps with no batch (no render, or none read), {} lists overflowed, {} frames with no roots stepped; {} batches taken, {} without a frame mark, {} regions harvested, {} unread",
+			logger::info(
+				"[DCLF] fade track: {} flicker over {} frames ({} to {}): {}; {} drops and {} flashes at the frustum's edge; {} root listings, {} root and {} object events, "
+				"{} scene steps with no batch (no render, or none read), {} lists overflowed, {} frames with no roots stepped; {} batches taken, {} without a frame mark, {} regions harvested, {} unread",
 				flicker, frames.load(std::memory_order_relaxed), firstFrame.load(std::memory_order_relaxed), lastFrame.load(std::memory_order_relaxed), kinds,
 				edgeDrops.load(std::memory_order_relaxed), edgeFlashes.load(std::memory_order_relaxed), listings.load(std::memory_order_relaxed),
 				rootEvents.load(std::memory_order_relaxed), objectEvents.load(std::memory_order_relaxed), gaps.load(std::memory_order_relaxed),
@@ -1331,7 +1332,7 @@ namespace SceneRenderer
 					if (const auto* root = static_cast<const RE::NiAVObject*>(write.node); !write.wide && root->GetControllers()) {
 						(write.set ? r.animatedSet : r.animatedCleared).fetch_add(1, std::memory_order_relaxed);
 						if (const char* name = root->name.c_str(); name && r.animatedNames.size() < 8 &&
-							std::find(r.animatedNames.begin(), r.animatedNames.end(), name) == r.animatedNames.end())
+																   std::find(r.animatedNames.begin(), r.animatedNames.end(), name) == r.animatedNames.end())
 							r.animatedNames.emplace_back(name);
 					}
 				} else if (write.set) {
@@ -1425,6 +1426,5 @@ namespace SceneRenderer
 		a_visible = it->second;
 		return true;
 	}
-
 
 }

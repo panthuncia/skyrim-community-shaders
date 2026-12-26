@@ -3,8 +3,8 @@
 // Cloud Shadows' occlusion cubemap (t25) and self-shadowing input (t26) as frame textures.
 // The water reflection's faces read t25 too. t26 is always null here.
 
-#include "SceneRenderer/Api/Feature.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include "SceneRenderer/Api/Feature.h"
 
 #include <cstdint>
 

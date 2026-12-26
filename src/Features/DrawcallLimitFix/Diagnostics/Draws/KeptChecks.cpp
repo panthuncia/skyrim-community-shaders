@@ -1,9 +1,9 @@
 // Kept stores against a rebuild from the tables, each check on its store's thread, and the shading rows' sampling (set parity).
 
 #include "DrawsState.h"
-#include "SceneRenderer/Observe/DrawEvents.h"
-#include "Observers.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include "Observers.h"
+#include "SceneRenderer/Observe/DrawEvents.h"
 
 namespace DCLF::Diagnostics
 {
@@ -128,7 +128,7 @@ namespace DCLF::Diagnostics
 				modeDiffers = m;
 			}
 		DrawsState::Get().kept.drawBound.Check(same, [&] {
-			return differs < perPipeline.size()     ? fmt::format("pipeline slot {}: {} kept, {} scanned", differs, s.PipelineDraws(differs), perPipeline[differs]) :
+			return differs < perPipeline.size()   ? fmt::format("pipeline slot {}: {} kept, {} scanned", differs, s.PipelineDraws(differs), perPipeline[differs]) :
 			       modeDiffers < kShadowModeCount ? fmt::format("shadow mode {}: {} keys kept, {} scanned", modeDiffers, s.modeKeyDraws[modeDiffers].size(), modeKeys[modeDiffers].size()) :
 			                                        fmt::format("{} draws kept, {} scanned", s.Draws(), scanned);
 		});
@@ -166,11 +166,11 @@ namespace DCLF::Diagnostics
 					const std::uint32_t o = input.objectIndex;
 					const auto& mode = k.modes[m];
 					const std::uint32_t record = o < k.objectRecord.size() ? k.objectRecord[o] : ShadowKept::kNoRecord;
-					const char* why = record == ShadowKept::kNoRecord                        ? "no record" :
-					                  o < mode.waitingMark.size() && mode.waitingMark[o]      ? "waiting" :
-					                  o < mode.faceMark.size() && mode.faceMark[o]            ? "a face" :
-					                  k.Holds(m, o)                                           ? "held" :
-					                                                                            "not held";
+					const char* why = record == ShadowKept::kNoRecord                    ? "no record" :
+					                  o < mode.waitingMark.size() && mode.waitingMark[o] ? "waiting" :
+					                  o < mode.faceMark.size() && mode.faceMark[o]       ? "a face" :
+					                  k.Holds(m, o)                                      ? "held" :
+					                                                                       "not held";
 					auto& count = kept.shadowMissingBy[why];
 					if (!count++) {
 						const auto* geometry = o < a_tables.objectGeometry.size() ? a_tables.objectGeometry[o] : nullptr;

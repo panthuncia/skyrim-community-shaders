@@ -4,13 +4,13 @@
 #include "Common/DeviceRef.hlsli"
 
 #include "Common/LinearDispatch.hlsli"
-#include "SceneRenderer/CullEye.hlsli"
-#include "SceneRenderer/FoliageVisibility.hlsli"
-#include "ORGModuleServices/HzbTest.hlsli"
-#include "ORGModuleServices/RetestList.hlsli"
-#include "SceneRenderer/ParabolicPrograms.hlsli"
 #include "DrawcallLimitFix/PortalPrograms.hlsli"
 #include "DrawcallLimitFix/PortalQueries.hlsli"
+#include "ORGModuleServices/HzbTest.hlsli"
+#include "ORGModuleServices/RetestList.hlsli"
+#include "SceneRenderer/CullEye.hlsli"
+#include "SceneRenderer/FoliageVisibility.hlsli"
+#include "SceneRenderer/ParabolicPrograms.hlsli"
 
 // Push constants hold only what is fixed for a pass across executions. Per-execution values come from the latch block, written
 // just before submission, so recorded commands can be reused. Must match BuildDrawsConstants and BuildDrawsLatch in Core/GpuLayouts.h.
@@ -681,7 +681,7 @@ static const uint kClassRangeMain = 0;
 static const uint kClassRangeForward = 6;
 static const uint kClassRanges = 7;
 static const uint kClassHeaderBytes = 32;  // GpuLayouts.h, kClassHeaderWords
-static const uint kClassBytes = 64;  // kClassWords words
+static const uint kClassBytes = 64;        // kClassWords words
 
 // A set index's state class and index from the class map. False without a word for it, and the draw is then dropped and counted.
 bool SetClassOf(uint a_set, out uint a_class, out uint a_index)
@@ -743,7 +743,7 @@ bool TakeClassSlot(uint a_class, uint a_range, out uint a_slot)
 
 // Plain draw buckets in the class map's tail. Returns how many a section has, 0 when the class sub-ranges take its draws, and a set
 // index's bucket with its range, false for none, which drops and counts the draw.
-static const uint kNoPlainBucket = 0xFFFFFFFFu;  // GpuLayouts.h, kNoBucket
+static const uint kNoPlainBucket = 0xFFFFFFFFu;                                                   // GpuLayouts.h, kNoBucket
 static const uint kForwardSection = 1, kMainSection = 2, kTerrainSection = 3, kDecalSection = 4;  // their header words
 // The deferred ranges' sections follow, one per range (Resources.h, DeferredMapHeaderWord).
 static const uint kDeferredSection = 5, kDeferredRanges = 2;
@@ -769,7 +769,8 @@ bool PlainBucketOf(uint a_section, uint a_set, out uint a_bucket, out uint2 a_ra
 	// Skip the earlier sections and their buckets' count words.
 	uint section = ClassMapOffset + kClassHeaderBytes + sets * 4;
 	uint earlier = 0;
-	[loop] for (uint s = kForwardSection; s < a_section; ++s) {
+	[loop] for (uint s = kForwardSection; s < a_section; ++s)
+	{
 		const uint buckets = latch.Load(ClassMapOffset + 4 * s);
 		if (buckets != 0)
 			section += (sets + 2 * buckets) * 4;
@@ -820,12 +821,14 @@ uint ReserveFoliage(RWByteAddressBuffer a_count, ByteAddressBuffer a_geometries,
 {
 	RWByteAddressBuffer numbers = ResourceDescriptorHeap[FoliageNumbersIndex];
 	uint first = kFoliageNumbers;
-	[branch] if (a_links <= kFoliageMaxLinks) {
+	[branch] if (a_links <= kFoliageMaxLinks)
+	{
 		// The first draw of each vertex buffer poses it for the others.
 		uint groups = 0;
 		uint geometry = a_geometry;
 		uint2 previous = uint2(0, 0);
-		[loop] for (uint i = 0; i < min(a_links, kFoliageMaxLinks) && geometry != kNoNextRange; ++i) {
+		[loop] for (uint i = 0; i < min(a_links, kFoliageMaxLinks) && geometry != kNoNextRange; ++i)
+		{
 			const uint4 vertexBuffer = a_geometries.Load4(geometry * kGeometryStride);
 			if (i == 0 || any(vertexBuffer.xy != previous))
 				groups += FoliageGroups(FoliageVertices(vertexBuffer));
@@ -841,7 +844,8 @@ uint ReserveFoliage(RWByteAddressBuffer a_count, ByteAddressBuffer a_geometries,
 		geometry = a_geometry;
 		uint poser = number, posed = 0;
 		// Every number below the count gets a record, so that none is an earlier frame's.
-		[loop] for (uint j = 0; j < min(a_links, kFoliageMaxLinks) && number + j < kFoliageNumbers; ++j) {
+		[loop] for (uint j = 0; j < min(a_links, kFoliageMaxLinks) && number + j < kFoliageNumbers; ++j)
+		{
 			const bool drawn = room && geometry != kNoNextRange;
 			const uint4 vertexBuffer = a_geometries.Load4((geometry != kNoNextRange ? geometry : a_geometry) * kGeometryStride);
 			if (drawn && j != 0 && any(vertexBuffer.xy != previous)) {
@@ -1013,7 +1017,8 @@ void AppendDeferred(uint a_set, uint4 a_rows, uint a_objectWord, uint a_geometry
 	const uint4 streamBuffer = streamed ? geometries.Load4(a_streamIndex * kGeometryStride) : uint4(0, 0, 0, 0);
 	uint scratch;
 	bool any = false;
-	[loop] for (uint r = 0; r < kDeferredRanges; ++r) {
+	[loop] for (uint r = 0; r < kDeferredRanges; ++r)
+	{
 		if (PlainBuckets(kDeferredSection + r) == 0)
 			continue;
 		uint bucket, countWord;
@@ -1022,7 +1027,8 @@ void AppendDeferred(uint a_set, uint4 a_rows, uint a_objectWord, uint a_geometry
 			continue;  // the set index does not draw in this range
 		any = true;
 		uint geometry = a_geometry;
-		[loop] for (uint link = 0; link < links && geometry != kNoNextRange; ++link) {
+		[loop] for (uint link = 0; link < links && geometry != kNoNextRange; ++link)
+		{
 			const uint geometryOffset = geometry * kGeometryStride;
 			uint taken;
 			classCounts.InterlockedAdd(countWord * 4, 1, taken);
@@ -1587,7 +1593,7 @@ void BuildInput(uint draw, DrawInputWords a_words)
 		count.InterlockedAdd(kCountTested, 1, scratch);
 		const float4 bound = ObjectRow(objectIndex, kObjectBoundRow);  // world centre, radius
 		frustumRejected = phase == kPhaseOne ? MainFrustumRejected(objectIndex) :
-			(phase != kPhaseTwo && (Parabolic() ? ParabolicRejected(bound.xyz, bound.w) : (Culled(bound.xyz, bound.w) || ReachRejected(bound.xyz, bound.w))));
+		                                       (phase != kPhaseTwo && (Parabolic() ? ParabolicRejected(bound.xyz, bound.w) : (Culled(bound.xyz, bound.w) || ReachRejected(bound.xyz, bound.w))));
 		// A portal-strict point light's view, gated by the caster's rooms and room frusta.
 		if (!frustumRejected && phase == kPhaseSingle && StrictContext != 0)
 			frustumRejected = StrictGateRejects(StrictGatesIndex, LightContextsIndex, ObjectGatesIndex, StrictContext - 1, objectIndex, bound.xyz, bound.w + CullMargin);
@@ -1631,7 +1637,7 @@ void BuildInput(uint draw, DrawInputWords a_words)
 	// Phase 1 writes every candidate, so nothing stale reaches the colour segment.
 	if (phase == kPhaseOne || phase == kPhaseTwo) {
 		const uint decided = (frustumRejected || fadeHidden) ? kVisibilityRejectedFinal :
-			(occlusionRejected ? (phase == kPhaseOne ? kVisibilityOccludedRetest : kVisibilityRejectedFinal) : kVisibilityVisible);
+		                                                       (occlusionRejected ? (phase == kPhaseOne ? kVisibilityOccludedRetest : kVisibilityRejectedFinal) : kVisibilityVisible);
 		visibility.Store(objectIndex * 4, (VisibilityStamp << kVisibilityStampShift) | decided | (draws ? kVisibilityDepthDrawn : 0));
 		if (phase == kPhaseTwo && !occlusionRejected)
 			count.InterlockedAdd(kCountRescuedByPhaseTwo, 1, scratch);
@@ -1752,7 +1758,7 @@ void BuildInput(uint draw, DrawInputWords a_words)
 		const uint geometryIndex = nextGeometry;
 		const uint geometryOffset = geometryIndex * kGeometryStride;
 		if (chain)
-			nextGeometry = geometries.Load(geometryOffset + 36);  // GeometryDraw::nextRange
+			nextGeometry = geometries.Load(geometryOffset + 36);          // GeometryDraw::nextRange
 		const uint4 indexBuffer = geometries.Load4(geometryOffset + 16);  // address lo, hi, size, index count
 		uint indexCount = indexBuffer.w;
 		uint firstIndex = geometries.Load(geometryOffset + 32);
@@ -1765,7 +1771,7 @@ void BuildInput(uint draw, DrawInputWords a_words)
 		}
 		if (indexCount != 0) {
 			const uint drawWord = lodSkin && link != 0 ? (objectWord | kObjectCrossfadeCopy) : objectWord;
-			const uint4 vertexBuffer = geometries.Load4(geometryOffset);      // address lo, hi, size, stride
+			const uint4 vertexBuffer = geometries.Load4(geometryOffset);  // address lo, hi, size, stride
 
 			// Each range holds every draw it can receive. The guards keep each inside its range regardless.
 			const uint4 secondStream = streamIndex != kNoStream ? stream : vertexBuffer;
@@ -1977,7 +1983,8 @@ static const uint kViewLatchBytes = 432;
 	DrawInputWords words = (DrawInputWords)0;
 	uint viewMask = 0;
 	bool loaded = false;
-	[loop] for (uint face = 0; face < faces; ++face) {
+	[loop] for (uint face = 0; face < faces; ++face)
+	{
 		if (face != 0) {
 			LatchOffset = PushLatchOffset + face * kViewLatchBytes;
 			LoadViewLatch();
@@ -1998,9 +2005,10 @@ static const uint kViewLatchBytes = 432;
 	}
 }
 
-// A view set's second pass: a thread per entry ViewFaces put on the retest list, tested against this frame's depth pyramid and drawn
-// into its face's second count block and second bucket table. The dispatch is the one the appends grew.
-[numthreads(64, 1, 1)] void ViewFacesRetest(uint3 dispatchID : SV_DispatchThreadID) {
+	// A view set's second pass: a thread per entry ViewFaces put on the retest list, tested against this frame's depth pyramid and drawn
+	// into its face's second count block and second bucket table. The dispatch is the one the appends grew.
+	[numthreads(64, 1, 1)] void ViewFacesRetest(uint3 dispatchID : SV_DispatchThreadID)
+{
 	LoadLatch();
 	FacePhase = 2;
 	RWByteAddressBuffer count = ResourceDescriptorHeap[CountIndex];
@@ -2063,9 +2071,10 @@ void LoadShadowView(ShadowBuildView a_view)
 	BuildInput(draw, LoadInputWords(inputs, draw));
 }
 
-// Hands out the frame's caster rows before the shadow epoch's culling. Each caster gets consecutive rows, one per draw per
-// view family it has a key in. An object past the rows gets none and its views count it.
-[numthreads(64, 1, 1)] void ShadowCasterRows(uint3 dispatchID : SV_DispatchThreadID) {
+	// Hands out the frame's caster rows before the shadow epoch's culling. Each caster gets consecutive rows, one per draw per
+	// view family it has a key in. An object past the rows gets none and its views count it.
+	[numthreads(64, 1, 1)] void ShadowCasterRows(uint3 dispatchID : SV_DispatchThreadID)
+{
 	ByteAddressBuffer latch = ResourceDescriptorHeap[LatchIndex];
 	const uint2 list = latch.Load2(PushLatchOffset);
 	if (dispatchID.x >= list.y)

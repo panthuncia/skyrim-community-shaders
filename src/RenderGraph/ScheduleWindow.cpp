@@ -18,9 +18,8 @@ namespace RenderGraphSchedule
 	{
 		std::atomic<bool> g_windowWants{ false };
 		std::atomic<bool> g_devBenchWants{ false };
-		bool g_windowOpen = false;  // UI thread
+		bool g_windowOpen = false;                         // UI thread
 		org::debugui::ScheduleInspectorState g_inspector;  // UI thread
-
 
 		org::RenderGraph* Graph()
 		{
@@ -67,7 +66,6 @@ namespace RenderGraphSchedule
 		SetTracing(Requester::Window, true);
 	}
 
-
 	void DrawWindow()
 	{
 		if (!g_windowOpen)
@@ -91,4 +89,3 @@ namespace RenderGraphSchedule
 		}
 	}
 }
-

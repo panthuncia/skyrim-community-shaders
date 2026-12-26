@@ -201,7 +201,7 @@ namespace PostChain
 		std::string name;  // the pass is "cs.pp.<effect>.<name>"
 		std::shared_ptr<const RasterProgram> program;
 		std::vector<Bind> bindings;
-		Image target;                                     // or one mip of it
+		Image target;  // or one mip of it
 		// The default is the whole target, or its mip, of the version each preparation binds. kMAIN takes a new size before the chain
 		// is built for it, so a draw into it leaves this unset.
 		std::optional<RasterProgram::Viewport> viewport;

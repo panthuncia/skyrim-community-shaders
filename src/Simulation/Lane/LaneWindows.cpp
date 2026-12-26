@@ -19,7 +19,7 @@ namespace Simulation::Lane
 		namespace Tail
 		{
 			std::atomic<std::uint32_t> g_gate{ 0 };
-			std::atomic<std::uint32_t> g_openSite{ 0 };       // the open window's site (WindowSite), stored before it opens
+			std::atomic<std::uint32_t> g_openSite{ 0 };  // the open window's site (WindowSite), stored before it opens
 			thread_local std::uint32_t t_writerDepth = 0;
 			thread_local bool t_counted = false;
 			// Runs on the writer's thread once its outermost writer span ends, after the read window may open (AfterWriter).
@@ -31,7 +31,7 @@ namespace Simulation::Lane
 	{
 		namespace
 		{
-			std::uint32_t g_nextNumber = 0;                   // main thread: the last window's number
+			std::uint32_t g_nextNumber = 0;  // main thread: the last window's number
 
 			// The plugins' windows, while one is loaded. Without them CBPC's and HDT-SMP's bone writes would race the capture, and IED's and
 			// SDS's node writes would race the tail's world pass.
@@ -54,7 +54,8 @@ namespace Simulation::Lane
 					};
 					add(out.cbpc, "CBPC's at Main::Update's entry");
 					add(out.smp, "HDT-SMP's from the temp effects call to the capture");
-					add(out.epilogue, fmt::format("{}'s at Main::Update's epilogue", ied && sds ? "Immersive Equipment Displays' and Simple Dual Sheath" : ied ? "Immersive Equipment Displays" : "Simple Dual Sheath"));
+					add(out.epilogue, fmt::format("{}'s at Main::Update's epilogue", ied && sds ? "Immersive Equipment Displays' and Simple Dual Sheath" : ied ? "Immersive Equipment Displays" :
+																																								 "Simple Dual Sheath"));
 					logger::info("[Lane] read windows: {}", list.empty() ? "none" : list);
 					return out;
 				}();
@@ -76,7 +77,8 @@ namespace Simulation::Lane
 				if (!g_outstanding.load(std::memory_order_acquire) || !OnMainThread())
 					return 0;
 				const auto& plugins = Plugins();
-				if (a_site == WindowSite::Entry ? !plugins.cbpc : a_site == WindowSite::TempEffects ? !plugins.smp : !plugins.epilogue)
+				if (a_site == WindowSite::Entry ? !plugins.cbpc : a_site == WindowSite::TempEffects ? !plugins.smp :
+																									  !plugins.epilogue)
 					return 0;
 				auto s = g_gate.load(std::memory_order_acquire);
 				if (s & kOpen)

@@ -32,9 +32,9 @@ namespace SceneRenderer::SceneCoverage
 	};
 	struct Result
 	{
-		std::uint32_t world = 0;    // the geometries in the world under the categories
-		std::uint32_t missing = 0;  // of those, the ones attached before a_before that a_tracked lacks
-		std::uint32_t later = 0;    // the ones attached since that it lacks
+		std::uint32_t world = 0;     // the geometries in the world under the categories
+		std::uint32_t missing = 0;   // of those, the ones attached before a_before that a_tracked lacks
+		std::uint32_t later = 0;     // the ones attached since that it lacks
 		std::vector<Missing> first;  // of missing
 	};
 	/**

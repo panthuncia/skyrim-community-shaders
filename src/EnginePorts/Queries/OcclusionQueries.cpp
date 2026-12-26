@@ -37,9 +37,9 @@ namespace RenderGraph::Engine::OcclusionQueries
 
 		struct Slot
 		{
-			bool begun = false;   // a Bracket began it
+			bool begun = false;  // a Bracket began it
 			bool ready = false;
-			bool taken = false;   // its answer was taken (Take)
+			bool taken = false;  // its answer was taken (Take)
 			std::uint64_t tag = 0;
 			std::uint32_t value = 0;
 			std::uint32_t last = 0;
@@ -127,7 +127,7 @@ namespace RenderGraph::Engine::OcclusionQueries
 			std::uint64_t generation = 0;
 			std::uint64_t frame = 0;  // the render frame of its last commit
 			bool committed = false, submitted = false, harvested = false;
-			bool unresolved = false;         // its pass had not declared the readback, so nothing was resolved into it
+			bool unresolved = false;  // its pass had not declared the readback, so nothing was resolved into it
 			org::GpuPoint point;
 			std::uint64_t seals = 0;
 			bool sealed = false;  // point is a seal's, taken after the run was submitted (Harvest)

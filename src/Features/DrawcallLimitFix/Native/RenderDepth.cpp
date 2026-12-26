@@ -9,6 +9,7 @@
 
 #include "Features/DrawcallLimitFix/Native/RenderDepth.h"
 
+#include "EnginePorts/Skeleton/Skeleton.h"
 #include "Features/DrawcallLimitFix/Features/FirstPerson/FirstPerson.h"
 #include "Features/DrawcallLimitFix/Features/ShadowMask/ShadowMask.h"
 #include "Features/DrawcallLimitFix/Features/Sky/Sky.h"
@@ -17,7 +18,6 @@
 #include "RenderGraph/Native/RenderScene.h"
 #include "RenderGraph/Native/SceneClient.h"
 #include "RenderGraph/Native/WorldPass.h"
-#include "EnginePorts/Skeleton/Skeleton.h"
 #include "Utils/Logging.h"
 
 #include "Globals.h"

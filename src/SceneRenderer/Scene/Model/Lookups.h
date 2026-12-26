@@ -14,10 +14,10 @@
 #include <ankerl/unordered_dense.h>
 
 #include "EnginePorts/Textures/HeightBounds.h"
-#include "SceneRenderer/Shading/ConstantEvaluator.h"
-#include "SceneRenderer/Scene/Model/Records.h"
-#include "SceneRenderer/Runtime/KeptState.h"
 #include "SceneRenderer/Observe/ParityCounter.h"
+#include "SceneRenderer/Runtime/KeptState.h"
+#include "SceneRenderer/Scene/Model/Records.h"
+#include "SceneRenderer/Shading/ConstantEvaluator.h"
 
 struct ID3D11ShaderResourceView;
 
@@ -54,7 +54,7 @@ namespace SceneRenderer
 			std::uint32_t vertexConstants = 0;  // b0-b13, bit per register
 			std::uint32_t pixelConstants = 0;
 			std::array<std::uint64_t, 2> textures{};  // pixel t0-t127
-			std::uint32_t samplers = 0;                // pixel s0-s15
+			std::uint32_t samplers = 0;               // pixel s0-s15
 		};
 
 		struct Pipeline
@@ -69,7 +69,7 @@ namespace SceneRenderer
 			std::shared_ptr<const void> shadowMaskOwner;
 			ID3D11ShaderResourceView* shadowMaskView = nullptr;
 			std::uint32_t shadowMaskTextureGeneration = 0;
-			std::uint32_t version = 0;                 // new whenever any of the above changes (NextVersion)
+			std::uint32_t version = 0;  // new whenever any of the above changes (NextVersion)
 		};
 
 		/**
@@ -100,7 +100,7 @@ namespace SceneRenderer
 			std::uint32_t written = 0;
 			std::uint32_t texturesGeneration = 0;
 			std::uint64_t recordVersion = 0;  // last material record inspected for texture bindings
-			std::uint32_t version = 0;  // new whenever key, resolved, textureIndex, featureIndex or heightBounds changes (NextVersion)
+			std::uint32_t version = 0;        // new whenever key, resolved, textureIndex, featureIndex or heightBounds changes (NextVersion)
 		};
 
 		// A publication copies only the chunks written since the last one.

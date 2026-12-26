@@ -86,8 +86,8 @@ namespace SceneRenderer::Draws
 	 */
 	struct MainBody
 	{
-		std::vector<std::shared_ptr<const void>> bindingOwners;  // exact roots used by this payload, including clean kept rows
-		std::vector<DrawSequence> sequences;  // CPU templates of BuildDraws' output
+		std::vector<std::shared_ptr<const void>> bindingOwners;              // exact roots used by this payload, including clean kept rows
+		std::vector<DrawSequence> sequences;                                 // CPU templates of BuildDraws' output
 		std::array<std::vector<DrawSequence>, kDecalGroups> decalTemplates;  // by group and slot
 		std::vector<DrawInput> inputList;
 		GeometryDrawsOut geometryDraws;

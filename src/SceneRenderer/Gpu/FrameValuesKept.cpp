@@ -289,7 +289,7 @@ namespace SceneRenderer
 			keyIndex[key].movers.push_back(a_mover);
 		mover.keyed = true;
 		WriterPublish::Index(mover.keys, { mover.item.geometry.get(), mover.item.listedRoot.get(), mover.item.layerSlot != kNoObjectSlot, true, actorID,
-			mover.item.skinPartition, mover.item.boneRows });
+											 mover.item.skinPartition, mover.item.boneRows });
 	}
 
 	void FrameValues::Impl::UnkeyMover(std::uint32_t a_mover)

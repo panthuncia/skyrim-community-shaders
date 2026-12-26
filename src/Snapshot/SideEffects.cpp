@@ -13,18 +13,18 @@
 #include "Snapshot/FaceTint.h"
 #include "Snapshot/StealthLights.h"
 
+#include "EnginePorts/CodeCheck.h"
+#include "Features/DrawcallLimitFix/Features/Fades/FadeState.h"
+#include "Features/DrawcallLimitFix/Features/Fades/FadeWriters.h"
+#include "Features/DrawcallLimitFix/Features/Fades/FadesAddresses.h"
+#include "RenderGraph/Async/EventQueue.h"
+#include "RenderGraph/Fatal.h"
+#include "RenderGraph/Native/WorldPass.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/Extensions/EngineEvents.h"
 #include "SceneRenderer/Gpu/ScenePublish.h"
 #include "SceneRenderer/Gpu/WriterPublish.h"
 #include "Snapshot/ShadowCameras.h"
-#include "Features/DrawcallLimitFix/Features/Fades/FadeState.h"
-#include "Features/DrawcallLimitFix/Features/Fades/FadeWriters.h"
-#include "Features/DrawcallLimitFix/Features/Fades/FadesAddresses.h"
-#include "RenderGraph/Async/EventQueue.h"
-#include "EnginePorts/CodeCheck.h"
-#include "RenderGraph/Native/WorldPass.h"
-#include "RenderGraph/Fatal.h"
 #include "Utils/Runtime.h"
 #include "Utils/VersionedRelocation.h"
 
@@ -832,8 +832,8 @@ namespace Snapshot::SideEffects
 		struct PostRenderCounts
 		{
 			std::array<std::atomic<std::uint32_t>, kPostRenderJobs> pending{};  // reached on a job thread, not yet run
-			std::array<std::uint64_t, kPostRenderJobs> ran{};                  // main thread
-			std::uint32_t mostPending = 0;                                     // main thread: the most one tick found
+			std::array<std::uint64_t, kPostRenderJobs> ran{};                   // main thread
+			std::uint32_t mostPending = 0;                                      // main thread: the most one tick found
 		};
 		PostRenderCounts postRender;
 

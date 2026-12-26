@@ -6,8 +6,8 @@
 #include "Simulation/Lane/LaneInternal.h"
 #include "Simulation/Lane/Physics.h"
 
-#include "EnginePorts/MainTick.h"
 #include "EnginePorts/CodeCheck.h"
+#include "EnginePorts/MainTick.h"
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/FrameAnchors.h"
 #include "Scheduling/EngineTrace.h"
@@ -46,10 +46,10 @@ namespace Simulation::Lane
 		// waits for the writers in flight. The tail's reads of the frame-delta globals go to the lane step's copies.
 		namespace Tail
 		{
-			bool g_available = false;                     // the hooks are in (native), and Main::Update's TexcoordOffset flip is CS's (TexturesWritten)
-			std::atomic<bool> g_step{ false };            // the running lane step is overlapped: the job stubs defer, Cell animations starts the tail, list 4's end waits
-			std::atomic<bool> g_outstanding{ false };     // the tail runs beside the main thread
-			std::atomic<std::uint64_t> g_joins{ 0 };      // tails joined (TailJoins)
+			bool g_available = false;                    // the hooks are in (native), and Main::Update's TexcoordOffset flip is CS's (TexturesWritten)
+			std::atomic<bool> g_step{ false };           // the running lane step is overlapped: the job stubs defer, Cell animations starts the tail, list 4's end waits
+			std::atomic<bool> g_outstanding{ false };    // the tail runs beside the main thread
+			std::atomic<std::uint64_t> g_joins{ 0 };     // tails joined (TailJoins)
 			void* g_stages = nullptr;                    // BSThreadStagesManager, from the reset call
 			bool g_resetSkipped = false;                 // main thread: this pass did not reset the stage events
 			float g_laneGame = 0.0f, g_laneReal = 0.0f;  // the overlapped step's time, for the join's work and its message
@@ -60,7 +60,7 @@ namespace Simulation::Lane
 
 			// Cell animations' writer span: 1 holds a count, 2 let it go for the step proper.
 			std::atomic<int> g_cellScope{ 0 };
-			std::uint32_t g_playerHandle = 0;                   // the player's handle, for its Ragdoll post physics
+			std::uint32_t g_playerHandle = 0;  // the player's handle, for its Ragdoll post physics
 			// Work a plugin moved from the tail's Ragdoll post physics to the join, after the player's (DeferAfterRagdolls).
 			std::atomic<void (*)(void*)> g_afterRagdolls{ nullptr };
 			std::atomic<void*> g_afterRagdollsArg{ nullptr };
@@ -500,8 +500,8 @@ namespace Simulation::Lane
 				Simulation::detail::SyncPoint(g_laneGame, g_laneReal);
 				const auto end = Util::SteadyNowNs();
 				g_stats.joins.fetch_add(1, std::memory_order_relaxed);
-				(a_reason == JoinReason::LanePass ? g_stats.joinsAtLane :
-					a_reason == JoinReason::Done  ? g_stats.joinsDone :
+				(a_reason == JoinReason::LanePass   ? g_stats.joinsAtLane :
+					a_reason == JoinReason::Done    ? g_stats.joinsDone :
 					a_reason == JoinReason::Special ? g_stats.joinsSpecial :
 					a_reason == JoinReason::Idle    ? g_stats.joinsIdle :
 													  g_stats.joinsOther)

@@ -8,9 +8,9 @@
 #include "Utils/Switches.h"
 
 #include <rhi.h>
+#include <rhi_dx12_agility.h>
 #include <rhi_interop.h>
 #include <rhi_shader_abi.h>
-#include <rhi_dx12_agility.h>
 
 #if defined(CS_ORG_HAS_D3D12)
 #	include "D3D12AgilityVersion.h"
@@ -241,8 +241,9 @@ namespace RenderGraph::Engine
 			shader.header.pNext = &barriers.header;
 			if (a_device.QueryFeatureInfo(&adapter.header) != rhi::Result::Ok)
 				return false;
-			logger::info("[ORG] D3D12 device: {} (vendor {:#06x}, device {:#06x}), {} MiB video memory, Shader Model {}, binding tier 3 {}, "
-						 "enhanced barriers {}, shader-visible heaps of {} resources and {} samplers",
+			logger::info(
+				"[ORG] D3D12 device: {} (vendor {:#06x}, device {:#06x}), {} MiB video memory, Shader Model {}, binding tier 3 {}, "
+				"enhanced barriers {}, shader-visible heaps of {} resources and {} samplers",
 				adapter.name, adapter.vendorId, adapter.deviceId, adapter.dedicatedVideoMemory >> 20, ShaderModelName(shader.maxShaderModel),
 				shader.unboundedDescriptorTables ? "yes" : "no", barriers.enhancedBarriers ? "yes" : "no", shader.maxShaderVisibleResourceDescriptors,
 				shader.maxShaderVisibleSamplerDescriptors);
@@ -355,4 +356,3 @@ namespace RenderGraph::Engine
 		return ok;
 	}
 }
-

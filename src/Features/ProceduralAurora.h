@@ -175,7 +175,7 @@ private:
 	bool inOtherRealm = false;                         // disabled worldspace or a weather with its own always-visible aurora
 	bool realmListChanged = true;                      // the copy changed, so OnSkyUpdate checks it again
 	RE::TESWorldSpace* lastWorldspace = nullptr;       // worldspace OnSkyUpdate last checked
-	float curtainCount = 0.0f;                     // curtains sent to the shader, eased toward the setting so they fade
+	float curtainCount = 0.0f;                         // curtains sent to the shader, eased toward the setting so they fade
 
 	// Menu state: which rows show Custom though their values match a choice, and the preview
 	bool customColors = false;
