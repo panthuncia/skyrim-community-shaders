@@ -43,16 +43,6 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(
 	EnabledSSR,
 	EnabledCreator);
 
-std::vector<std::pair<std::string_view, std::string_view>> DynamicCubemaps::GetShaderDefineOptions()
-{
-	std::vector<std::pair<std::string_view, std::string_view>> result;
-	if (settings.EnabledSSR.Get()) {
-		result.push_back({ "ENABLESSR", "" });
-	}
-
-	return result;
-}
-
 void DynamicCubemaps::DrawSettings()
 {
 	Util::Checkbox(T(TKEY("enable_ssr"), "Enable Screen Space Reflections"), settings.EnabledSSR);

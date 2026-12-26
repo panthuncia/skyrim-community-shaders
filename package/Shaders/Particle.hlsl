@@ -659,7 +659,6 @@ void ParticleOrgPermutation()
 	Permutation::PixelShaderDescriptor = ParticleDraw.Descriptors.y;
 	Permutation::ExtraShaderDescriptor = ParticleDraw.Descriptors.z;
 	Permutation::ExtraFeatureDescriptor = ParticleDraw.Descriptors.w;
-	Permutation::EffectRadius = ParticleDraw.EffectRadius;
 }
 #	endif
 
@@ -1014,7 +1013,6 @@ PS_OUTPUT DCLFPulledPixel(PS_INPUT input, uint a_instance)
 	Permutation::PixelShaderDescriptor = DCLFPermutationPixelDescriptor();
 	Permutation::ExtraShaderDescriptor = DCLFRowUint(DCLFPipelineRowAddress, kDCLFPermutationBlock + 8);
 	Permutation::ExtraFeatureDescriptor = DCLFRowUint(DCLFPipelineRowAddress, kDCLFPermutationBlock + 12);
-	Permutation::EffectRadius = DCLFRowFloat(DCLFPipelineRowAddress, kDCLFPermutationBlock + 16);
 	if (DCLFViewBits.x & kDCLFViewReflection)
 		Permutation::ExtraShaderDescriptor |= Permutation::ExtraFlags::InReflection;
 	return ParticlePixel(input);

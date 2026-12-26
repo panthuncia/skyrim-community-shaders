@@ -12,7 +12,6 @@ namespace SharedData
 	static const uint TonemapOwnerVanilla = 0;
 	static const uint TonemapOwnerPostProcessing = 1;
 	static const uint TonemapOwnerEffects11 = 2;
-	static const uint TonemapOwnerPostProcessingFallback = 3;
 
 	ORG_SHARED_CBUFFER(SharedData, SharedData, 5)
 	{

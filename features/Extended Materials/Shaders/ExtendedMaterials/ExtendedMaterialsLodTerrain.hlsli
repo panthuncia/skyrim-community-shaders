@@ -21,13 +21,8 @@ ORG_HEADER_SRV(Texture2D<uint4>, LodTerrainData, 27)
 ORG_HEADER_SRV(StructuredBuffer<float4>, LodTerrainConstants, 33)
 #define LodTerrainWindow LodTerrainConstants[0]
 #define LodTerrainCell asint(LodTerrainConstants[1])
-#if !defined(LodBakeRect)
-#	define LodBakeRect LodTerrainConstants[2]
-#endif
-#define VTBakeRect LodTerrainConstants[3]
-#define LodTerrainEye LodTerrainConstants[4]
-#define EM_LOD_TERRAIN_SPEC_POWER_ROW 5
-#define EM_LOD_TERRAIN_PBR_ROW 37
+#define EM_LOD_TERRAIN_SPEC_POWER_ROW 2
+#define EM_LOD_TERRAIN_PBR_ROW 34
 
 /// Specular power of palette slice p.
 float LodTerrainSpecPowerOf(uint p)

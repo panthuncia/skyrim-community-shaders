@@ -117,9 +117,6 @@ namespace Permutation
 	static float EffectRadius = ORG_LATCHED_PERMUTATION.EffectRadius;
 	static uint BaseTextureIsWorking = ORG_LATCHED_PERMUTATION.BaseTextureIsWorking;
 	static uint RenderToUI = ORG_LATCHED_PERMUTATION.RenderToUI;
-	static float GrassCanopyHeight = 0;
-	// The latch carries no window glow, whose scale is 1.
-	static float MaterialEmissiveMultiplier = 1;
 #elif defined(DCLF_PULLED_ROWS)
 	// Drawcall Limit Fix's pulled Lighting stages (DCLF_PULLED_ROWS): the block is the draw's pipeline row's, which a plain draw
 	// cannot bind per draw, so the stage's main assigns these from the row (Lighting.hlsl, DCLFPermutationStatics) before
@@ -128,12 +125,6 @@ namespace Permutation
 	static uint PixelShaderDescriptor;
 	static uint ExtraShaderDescriptor;
 	static uint ExtraFeatureDescriptor;
-	static float EffectRadius;
-	// Zero for every pulled draw: a world material (not a render-target texture, LinearLighting's SetupGeometry), not the UI.
-	static uint BaseTextureIsWorking;
-	static uint RenderToUI;
-	// The pipeline row carries no window glow, whose scale is 1.
-	static float MaterialEmissiveMultiplier = 1;
 #else
 	ORG_SHARED_CBUFFER(PerShader, Permutation, 4)
 	{
@@ -141,27 +132,19 @@ namespace Permutation
 		uint NSCB(Permutation, PixelShaderDescriptor);
 		uint NSCB(Permutation, ExtraShaderDescriptor);
 		uint NSCB(Permutation, ExtraFeatureDescriptor);
-
-		float NSCB(Permutation, EffectRadius);
-		uint NSCB(Permutation, BaseTextureIsWorking);
-		uint NSCB(Permutation, RenderToUI);
-		float NSCB(Permutation, GrassCanopyHeight);  // Model-space height of the grass mesh being drawn
-
-		float NSCB(Permutation, MaterialEmissiveMultiplier);  // Interior Sun window glow scale for this lighting draw, 1 otherwise
-		float3 NSCB(Permutation, PerShaderPadding);
 	};
 	ORG_SHARED_VIEW(Permutation)
 	ORG_SHARED_ALIAS(Permutation, Permutation, uint, VertexShaderDescriptor)
 	ORG_SHARED_ALIAS(Permutation, Permutation, uint, PixelShaderDescriptor)
 	ORG_SHARED_ALIAS(Permutation, Permutation, uint, ExtraShaderDescriptor)
 	ORG_SHARED_ALIAS(Permutation, Permutation, uint, ExtraFeatureDescriptor)
-	ORG_SHARED_ALIAS(Permutation, Permutation, float, EffectRadius)
-	ORG_SHARED_ALIAS(Permutation, Permutation, uint, BaseTextureIsWorking)
-	ORG_SHARED_ALIAS(Permutation, Permutation, uint, RenderToUI)
-	ORG_SHARED_ALIAS(Permutation, Permutation, float, GrassCanopyHeight)
-	ORG_SHARED_ALIAS(Permutation, Permutation, float, MaterialEmissiveMultiplier)
 #endif  // DCLF_PULLED_ROWS
 
+#if !defined(ORG_LATCHED_PERMUTATION)
+	// Only a latched draw has these: the menus' models set them. A world draw's texture is not in working space, and it is not the UI.
+	static const uint BaseTextureIsWorking = 0;
+	static const uint RenderToUI = 0;
+#endif
 }
 
 // Scene encoding depends on the draw permutation, so it lives here.

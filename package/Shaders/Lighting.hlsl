@@ -191,7 +191,6 @@ void DCLFPermutationStatics()
 	Permutation::PixelShaderDescriptor = DCLFPermutationPixelDescriptor();
 	Permutation::ExtraShaderDescriptor = DCLFRowUint(DCLFPipelineRowAddress, kDCLFPermutationBlock + 8);
 	Permutation::ExtraFeatureDescriptor = DCLFRowUint(DCLFPipelineRowAddress, kDCLFPermutationBlock + 12);
-	Permutation::EffectRadius = DCLFRowFloat(DCLFPipelineRowAddress, kDCLFPermutationBlock + 16);
 }
 #endif  // DCLF_PULLED_ROWS
 
@@ -378,10 +377,6 @@ cbuffer PerGeometry : register(b2)
 	float4 WorldMapOverlayParameters : packoffset(c14);
 };
 
-#	if defined(EM_VT_BAKE)
-#		include "ExtendedMaterials/ExtendedMaterialsLodTerrain.hlsli"
-#	endif
-
 #		if !defined(__spirv__)
 // DXIL refuses two blocks at one register, and FrameBuffer's PerFrame is b12 too (SPIR-V lets both read the frame's VS b12). Space 1
 // keeps it apart; DCLF's D3D12 builds read both as VS b12 (DrawcallLimitFix FrameSource, DxilReflection).
@@ -541,15 +536,11 @@ VS_OUTPUT main(VS_INPUT input)
 		// LOD meshes carry simplified, rounded heights, so where they meet the loaded cells their edge steps away from
 		// the loaded land's. A vertex near the camera takes its height from the LAND data (LodTerrainSnap), so a
 		// boundary vertex on the 128-unit LAND grid lands on the loaded land's edge. The vanilla drop below still sinks
-		// the vertices inside the loaded cells. Utility.hlsl mirrors this for the depth prepass; Drawcall Limit Fix's prepass runs this.
+		// the vertices inside the loaded cells. Drawcall Limit Fix's depth prepass runs this too.
 		// shortcut: between LOD edge vertices coarser than the grid the LOD edge stays a chord of the loaded land's;
 		// add a skirt if those slivers show.
-#		if defined(DCLF_BINDLESS)
 		// World is relative to the draw's eye. The world map's variant builds without this block, in the prepass too.
 		const float4 snapEye = float4(BonesPivot.xyz, 1.0);
-#		else
-		const float4 snapEye = LodTerrainEye;
-#		endif
 		inputPosition.z += LodTerrainSnap(mul(World, inputPosition).xyz, snapEye) * rcp(World[2][2]);
 	}
 #	endif
@@ -729,14 +720,6 @@ VS_OUTPUT main(VS_INPUT input)
 	vsout.FogParam.w = fogColorParam;
 
 	vsout.ModelPosition = input.Position.xyz;
-
-#	if defined(EM_VT_BAKE)
-	// Extended Materials terrain virtual texture bake: the landscape seen from above, drawn into the
-	// scratch tile of the page being baked (VTBakeRect: xy tile minimum minus the camera, zw tile size,
-	// world units). Tile row 0 is the minimum y, as TerrainVTLodBake.ps.hlsl and TerrainVT::Sample read it.
-	const float2 tileUV = (worldPosition.xy - VTBakeRect.xy) * rcp(VTBakeRect.zw);
-	vsout.Position = float4(tileUV.x * 2.0 - 1.0, 1.0 - tileUV.y * 2.0, 0.5, 1.0);
-#	endif
 
 	return vsout;
 }
@@ -4697,7 +4680,7 @@ PS_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace)
 #	endif  // EYE
 
 	// sRGB by default, linear if LL on
-	float3 emitColor = EmitColor * Permutation::MaterialEmissiveMultiplier;
+	float3 emitColor = EmitColor;
 #	if !defined(LANDSCAPE) && !defined(LODLANDSCAPE)
 	bool hasEmissive = (0x3F & (Permutation::PixelShaderDescriptor >> 24)) == Permutation::LightingTechnique::Glowmap;
 #		if defined(TRUE_PBR)

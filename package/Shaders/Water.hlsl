@@ -231,7 +231,6 @@ void WaterOrgPermutation()
 	Permutation::PixelShaderDescriptor = WaterDraw.Descriptors.y;
 	Permutation::ExtraShaderDescriptor = WaterDraw.Descriptors.z;
 	Permutation::ExtraFeatureDescriptor = WaterDraw.Descriptors.w;
-	Permutation::EffectRadius = WaterDraw.EffectRadius;
 }
 #	else
 // Drawcall Limit Fix's water draws (Features/DrawcallLimitFix/Features/Water/Draw).
@@ -385,7 +384,6 @@ void DCLFWaterPermutation()
 	const uint atlas = DCLFWaterFrameRow(kDCLFWaterFrameFlowmap).w != 0 ? Permutation::ExtraFlags::WaterFlowmapAtlas : 0;
 	Permutation::ExtraShaderDescriptor = (DCLFRowUint(DCLFPipelineRowAddress, kDCLFPermutationBlock + 8) & ~Permutation::ExtraFlags::WaterFlowmapAtlas) | atlas;
 	Permutation::ExtraFeatureDescriptor = DCLFRowUint(DCLFPipelineRowAddress, kDCLFPermutationBlock + 12);
-	Permutation::EffectRadius = DCLFRowFloat(DCLFPipelineRowAddress, kDCLFPermutationBlock + 16);
 }
 
 // A plain draw's object word and rows, from its sequence (BuildDrawsCS: DrawSequence), before anything reads them.

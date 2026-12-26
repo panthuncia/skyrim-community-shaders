@@ -460,24 +460,16 @@ public:
 	 */
 	bool HasDirectionalShadows() const;
 
+	/** @brief Permutation.hlsli's block (Permutation, b4). */
 	struct PermutationCB
 	{
 		uint VertexShaderDescriptor;
 		uint PixelShaderDescriptor;
 		uint ExtraShaderDescriptor;
 		uint ExtraFeatureDescriptor;
-
-		float EffectRadius;
-		uint BaseTextureIsWorking;
-		uint RenderToUI;
-		// Model-space height of the grass mesh being drawn, for root-to-tip canopy occlusion.
-		float GrassCanopyHeight;
-
-		// Interior Sun window glow scale for the current lighting draw; 1 leaves emittance unchanged.
-		float MaterialEmissiveMultiplier = 1.0f;
-		float PerShaderPadding[3]{};
 	};
 	STATIC_ASSERT_ALIGNAS_16(PermutationCB);
+	static_assert(sizeof(PermutationCB) == 16);
 
 	using SharedDataCB = ::SharedDataCB;
 
