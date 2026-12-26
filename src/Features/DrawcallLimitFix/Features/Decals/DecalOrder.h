@@ -57,6 +57,8 @@ namespace DCLF::Features::Decals
 		// Object -> chain. The chain packs group, technique and sub-pass.
 		ankerl::unordered_dense::map<std::uint32_t, std::uint64_t> memberDecals;
 		std::vector<std::uint32_t> decalsChanged;
+		// Decals whose parents the mirror did not hold when they were keyed. They sort without a path until the next change keys them again.
+		std::vector<std::uint32_t> unplaced;
 		bool decalsRebuild = true;
 		// Kept in draw order, so a change re-keys only the decals it names.
 		std::vector<OrderedDecal> kept;
