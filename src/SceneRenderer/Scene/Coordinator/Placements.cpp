@@ -456,10 +456,10 @@ namespace SceneRenderer::Scene
 			logger::info(
 				"[DCLF] placement deltas: {} plans ({} resets, {} resized); per plan movers +{:.1f} ~{:.1f} -{:.1f}, roots +{:.1f} -{:.1f}, dependents +{:.1f} ~{:.1f} "
 				"-{:.1f}; touched {} movers, {} roots, {} dependents, {} planned slots in the change log; dirty roots {} ({} whole), dependents scheduled {} of {} "
-				"listed; geometry scans {} ({} whole), {} stale slots, {} object slots checked of {}, {} scheduled",
+				"listed; geometry scans {}, {} stale slots, {} object slots checked of {}, {} scheduled",
 				d.plans, d.resets, d.sized, d.moversJoined / plans, d.moversChanged / plans, d.moversLeft / plans, d.rootsListed / plans, d.rootsLeft / plans,
 				d.dependentsJoined / plans, d.dependentsChanged / plans, d.dependentsLeft / plans, d.moversTouched, d.rootsTouched, d.dependentsTouched, d.logSlots,
-				d.dirtyRoots, d.dirtyRootsWhole, d.rootDependentsScheduled, d.rootDependentsListed, d.scans, d.scansWhole, d.staleSlots, d.scanChecked, d.scanObjects,
+				d.dirtyRoots, d.dirtyRootsWhole, d.rootDependentsScheduled, d.rootDependentsListed, d.scans, d.staleSlots, d.scanChecked, d.scanObjects,
 				d.scanScheduled);
 		}
 		d = {};

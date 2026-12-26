@@ -748,7 +748,7 @@ namespace SceneRenderer
 		/** @brief Teardown must leave nothing pointing at dead slots. */
 		void ResetSlotTables();
 		/** @brief Every bound object must name live slots of this frame, or it is neutralised. */
-		void CheckObjectSlots(bool a_resolveBuffers);
+		void CheckObjectSlots();
 
 		void DrainMaterialCaptures();
 		void LetGoUnnamedMaterials(std::uint64_t a_floor);

@@ -719,7 +719,7 @@ namespace SceneRenderer::Scene
 		{
 			// Slots are freed only when unreferenced. Parity neutralises any object that dangles.
 			if (Policy::NeutraliseDanglingSlots(slotsFreedThisFrame, passSerial))
-				CheckObjectSlots(frameResolveBuffers);
+				CheckObjectSlots();
 			slotsFreedThisFrame = false;
 		}
 	}

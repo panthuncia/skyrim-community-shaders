@@ -79,15 +79,7 @@ namespace SceneRenderer::Scene
 			DCLF_SCENE_PART(Prologue, "CS.DCLF.Scene.Prologue");
 			auto& gpu = GpuResources::Scene();
 			gpu.BeginFrame();
-			const bool resolveBuffers = gpu.Enabled();
-			frameResolveBuffers = resolveBuffers;
-			if (resolveBuffers)
-				FollowMovedGeometry();
-			if (resolveBuffers != graphWasActive) {
-				logger::info("[DCLF] tables frame {}: the render graph is {} (slots alive {} geometries / {} pipelines / {} materials)", sceneFrame,
-					resolveBuffers ? "active from this frame" : "inactive from this frame", stats.geometriesAlive, stats.pipelinesAlive, stats.materialsAlive);
-				graphWasActive = resolveBuffers;
-			}
+			FollowMovedGeometry();
 			// Read once, since these are the same for every object.
 			frameInterior = globals.interior;
 			// A decal's binding is made from its group's bias mode, and no event names the change.
@@ -837,9 +829,7 @@ namespace SceneRenderer::Scene
 
 	void Coordinator::PrefetchGeometryBuffers(std::size_t a_first)
 	{
-		// Names the round's buffers to GpuResources at once, so there is one sync with DXVK's worker per round, not per new buffer.
-		if (!frameResolveBuffers)
-			return;
+		// Names the round's buffers to GpuResources at once, so the pool describes them while this lane evaluates.
 		DCLF_ZONE("CS.DCLF.Scene.PrefetchBuffers");
 		std::vector<ID3D11Buffer*> buffers;
 		auto add = [&](const void* a_shape, ID3D11Buffer* a_vertices, ID3D11Buffer* a_indices) {
@@ -885,38 +875,33 @@ namespace SceneRenderer::Scene
 	std::uint32_t Coordinator::ResolveGeometrySource(const GeometrySource& a_source, PartTimer& a_timer)
 	{
 		auto& gpu = GpuResources::Scene();
-		const bool resolveBuffers = frameResolveBuffers;
 		const GeometryKey slotKey = a_source.SlotKey();
 		auto geometryIt = geometryIndex.find(slotKey);
 		const bool newGeometry = geometryIt == geometryIndex.end();
-		// A slot resolved while the graph was off, or a palette moved to other buffers. Any other key names its buffers.
+		// A slot whose buffers had no view yet, or a palette moved to other buffers. Any other key names its buffers.
 		const bool staleGeometry = !newGeometry &&
-		                           ((resolveBuffers && tables.geometries[geometryIt->second].vertexAddress == 0) ||
+		                           (tables.geometries[geometryIt->second].vertexAddress == 0 ||
 									   tables.geometries[geometryIt->second].firstIndex != a_source.firstIndex ||
 									   tables.geometries[geometryIt->second].indexCount != a_source.DrawnIndices(tables.geometries[geometryIt->second].indexBytes) ||
-									   (resolveBuffers && (!tables.geometryImports[geometryIt->second].vertexOwner || !tables.geometryImports[geometryIt->second].indexOwner)) ||
+									   !tables.geometryImports[geometryIt->second].vertexOwner || !tables.geometryImports[geometryIt->second].indexOwner ||
 									   tables.geometries[geometryIt->second].vertexBuffer != a_source.vertexBuffer ||
 									   tables.geometries[geometryIt->second].indexBuffer != a_source.indexBuffer);
 		if (staleGeometry)
 			++stats.geometriesRefreshed;
 		if (newGeometry || staleGeometry) {
 			// The leases keep the buffers and the place they were resolved at while the slot lives, since the graph reads them in place.
-			std::optional<GpuResources::LeasedBuffer> vertexLease, indexLease;
-			if (resolveBuffers) {
-				vertexLease = gpu.Acquire(a_source.vertexBuffer);
-				if (vertexLease)
-					indexLease = gpu.Acquire(a_source.indexBuffer);
-				if (!vertexLease || !indexLease) {
-					// Nothing inserted, so the next object sharing this TriShape retries.
-					if (staleGeometry) {
-						const std::uint32_t slot = geometryIt->second;
-						FreeGeometrySlot(slot);
-						freedGeometry.push_back(slot);
-						slotsFreedThisFrame = true;
-					}
-					a_timer.Add(BuildPart::Resolve);
-					return Tables::kSlotFree;
+			auto vertexLease = gpu.Acquire(a_source.vertexBuffer);
+			auto indexLease = vertexLease ? gpu.Acquire(a_source.indexBuffer) : std::nullopt;
+			if (!vertexLease || !indexLease) {
+				// Nothing inserted, so the next object sharing this TriShape retries.
+				if (staleGeometry) {
+					const std::uint32_t slot = geometryIt->second;
+					FreeGeometrySlot(slot);
+					freedGeometry.push_back(slot);
+					slotsFreedThisFrame = true;
 				}
+				a_timer.Add(BuildPart::Resolve);
+				return Tables::kSlotFree;
 			}
 			GeometryBuffers record;
 			record.vertexBuffer = a_source.vertexBuffer;
@@ -928,13 +913,12 @@ namespace SceneRenderer::Scene
 			record.indexCount = a_source.indexCount;
 			record.firstIndex = a_source.firstIndex;
 			record.lodEnds = a_source.lodEnds;
-			if (vertexLease && indexLease && (!vertexLease->buffer.ref || !indexLease->buffer.ref)) {
+			if (!vertexLease->buffer.ref || !indexLease->buffer.ref) {
 				static std::atomic<bool> logged{ false };
 				if (!logged.exchange(true))
 					logger::warn("[DCLF] a geometry's buffers resolved without a buffer view ref (vertex slot {}, index slot {}): its objects are not drawn",
 						vertexLease->buffer.ref.viewSlot, indexLease->buffer.ref.viewSlot);
-			}
-			if (vertexLease && indexLease && vertexLease->buffer.ref && indexLease->buffer.ref) {
+			} else {
 				record.vertexAddress = vertexLease->buffer.address;
 				record.vertexRef = vertexLease->buffer.ref;
 				record.vertexBytes = vertexLease->buffer.size;
@@ -958,9 +942,7 @@ namespace SceneRenderer::Scene
 			for (auto* owner : { &tables.geometryImports[slot].vertexOwner, &tables.geometryImports[slot].indexOwner })
 				if (*owner)
 					retirement.Open().imports.push_back(std::move(*owner));
-			tables.geometryImports[slot] = vertexLease && indexLease ? Tables::GeometryImport{ vertexLease->generation, indexLease->generation,
-				vertexLease->owner, indexLease->owner, a_source.detail } :
-			                                                           Tables::GeometryImport{};
+			tables.geometryImports[slot] = { vertexLease->generation, indexLease->generation, vertexLease->owner, indexLease->owner, a_source.detail };
 			tables.NoteGeometry(slot);
 			tables.geometrySlotKey[slot] = slotKey;
 			tables.geometryLayerKey[slot] = a_source.layer ? 1 : 0;
@@ -968,7 +950,7 @@ namespace SceneRenderer::Scene
 				geometryIt = geometryIndex.emplace(slotKey, slot).first;
 			DCLF::Diagnostics::Notify(DCLF::Diagnostics::MeshSlotWritten{ a_source.shape, ~0u, slot, tables.geometries[slot], tables.geometryImports[slot].vertexOwner });
 			a_timer.Add(BuildPart::Resolve);
-		} else if (resolveBuffers && tables.geometryLastUsed[geometryIt->second] != PassStamp()) {
+		} else if (tables.geometryLastUsed[geometryIt->second] != PassStamp()) {
 			a_timer.Add(BuildPart::DedupHit);
 		}
 		tables.geometryLastUsed[geometryIt->second] = PassStamp();
@@ -1975,27 +1957,13 @@ namespace SceneRenderer::Scene
 
 	void Coordinator::ScheduleStaleGeometry()
 	{
-		const bool resolveBuffers = frameResolveBuffers;
-		staleGeometrySlots.clear();
-		if (resolveBuffers && !geometryResolvedLastWalk) {
-			for (std::uint32_t g = 0; g < tables.geometries.size(); ++g) {
-				if (!tables.geometrySlots.Alive(g) || tables.geometryLastUsed[g] == PassStamp())
-					continue;  // free, or written this frame (resolved by the write)
-				if (!tables.geometries[g].vertexAddress)
-					staleGeometrySlots.push_back(g);
-			}
-		}
-		// When the graph comes back every unresolved slot is stale, so every object is checked. Else only those the index lists.
-		const bool whole = !staleGeometrySlots.empty();
-		geometryResolvedLastWalk = resolveBuffers;
-		staleGeometrySlots.insert(staleGeometrySlots.end(), freedGeometry.begin(), freedGeometry.end());
+		staleGeometrySlots.assign(freedGeometry.begin(), freedGeometry.end());
 		freedGeometry.clear();
 		if (!staleGeometrySlots.empty()) {
 			std::sort(staleGeometrySlots.begin(), staleGeometrySlots.end());
 			staleGeometrySlots.erase(std::unique(staleGeometrySlots.begin(), staleGeometrySlots.end()), staleGeometrySlots.end());
 			auto& d = placementDeltaStats;
 			++d.scans;
-			d.scansWhole += whole ? 1u : 0u;
 			d.staleSlots += staleGeometrySlots.size();
 			d.scanObjects += tables.objects.size();
 			const auto staleObject = [&](std::uint32_t s) {
@@ -2014,13 +1982,7 @@ namespace SceneRenderer::Scene
 				return stale;
 			};
 			std::vector<std::uint32_t> candidates, hits;
-			if (whole) {
-				candidates.resize(tables.objects.size());
-				for (std::uint32_t s = 0; s < candidates.size(); ++s)
-					candidates[s] = s;
-			} else {
-				ObjectsUnder(staleGeometrySlots, true, candidates);
-			}
+			ObjectsUnder(staleGeometrySlots, true, candidates);
 			d.scanChecked += candidates.size();
 			for (const std::uint32_t s : candidates)
 				if (staleObject(s))
