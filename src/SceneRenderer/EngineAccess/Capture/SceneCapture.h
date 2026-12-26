@@ -297,8 +297,6 @@ namespace SceneRenderer::SceneCapture
 		// come only from these, never from a key. Released with the batch on the render thread.
 		bool pinning = false;
 		std::vector<RE::NiPointer<RE::NiRefObject>> pins;
-		// The subtree was captured at its load (LoadedCapture).
-		bool loaded = false;
 		bool Empty() const { return nodes.empty(); }
 	};
 

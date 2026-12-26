@@ -98,36 +98,6 @@ namespace SceneRenderer::SceneWriter
 			info.hostName ? info.hostName : "?", swf::VersionString(info.implVersion), names);
 	}
 
-	namespace
-	{
-		thread_local std::uint32_t t_event = 0;
-		HandlerTimer g_timer;
-
-		/** @brief Calls the handler that a_user names with the event open on this thread, and timed when a timer is set. */
-		void ObservedHandler(const SWF_EventHeader* a_event, std::uintptr_t* a_scratch, void* a_user)
-		{
-			const auto handler = reinterpret_cast<SWF_EventFn>(a_user);
-			const auto outer = std::exchange(t_event, a_event->id);
-			if (g_timer.begin)
-				g_timer.begin(*a_event);
-			handler(a_event, a_scratch, nullptr);
-			if (g_timer.end)
-				g_timer.end(*a_event);
-			t_event = outer;
-		}
-
-		bool observing = false;
-	}
-
-	void ObserveHandlers(HandlerTimer a_timer)
-	{
-		observing = true;
-		if (a_timer.begin)
-			g_timer = a_timer;
-	}
-
-	std::uint32_t CurrentEvent() { return t_event; }
-
 	std::string EventName(std::uint32_t a_event)
 	{
 		static constexpr std::array<const char*, 13> kEvents{ "none", "written", "hidden", "switch index", "fade reset", "child attached", "child detaching",
@@ -161,9 +131,7 @@ namespace SceneRenderer::SceneWriter
 	{
 		const auto* provider = Api();
 		SWF_Subscription subscription = 0;
-		const auto handler = observing ? &ObservedHandler : a_fn;
-		void* user = observing ? reinterpret_cast<void*>(a_fn) : nullptr;
-		const SWF_Result result = provider ? provider->Subscribe(a_event, a_phases, a_priority, handler, user, &subscription) : SWF_E_NOT_READY;
+		const SWF_Result result = provider ? provider->Subscribe(a_event, a_phases, a_priority, a_fn, nullptr, &subscription) : SWF_E_NOT_READY;
 		if (result != SWF_OK)
 			logger::warn("[DCLF] scene writer event {} not subscribed (SWF result {})", a_event, result);
 		return result == SWF_OK;

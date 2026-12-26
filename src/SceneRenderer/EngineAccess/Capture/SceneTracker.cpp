@@ -5,7 +5,6 @@
 #include "SceneRenderer/EngineAccess/Capture/AlwaysRender.h"
 #include "SceneRenderer/EngineAccess/Capture/GeometryRoots.h"
 #include "SceneRenderer/EngineAccess/Capture/LoadedCapture.h"
-#include "SceneRenderer/EngineAccess/Capture/LoadedCheck.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneWriter.h"
 #include "SceneRenderer/EngineAccess/SceneClock.h"
 #include "SceneRenderer/EngineAccess/Walkers.h"
@@ -153,7 +152,6 @@ namespace SceneRenderer
 	{
 		if (installed)
 			return;
-		LoadedCheck::Init();
 		SceneWriter::Follow(SWF_EVENT_CHILD_ATTACHED, &OnChildAttached);
 		SceneWriter::Follow(SWF_EVENT_CHILD_DETACHING, &OnChildDetaching);
 		SceneWriter::Follow(SWF_EVENT_CHILD_DETACHED, &OnChildDetached);
@@ -164,7 +162,6 @@ namespace SceneRenderer
 		// The parentless roots the portal graphs draw join and leave the world through their list, not a child edit.
 		AlwaysRender::Install();
 		LoadedCapture::Install();
-		LoadedCheck::Install();
 	}
 
 	void SceneTracker::Push(Event* a_event)
@@ -303,7 +300,7 @@ namespace SceneRenderer
 		CollectAncestors(a_child, event->ancestors);
 		// Before the capture looks whether the child is in the world: a detach above it on another thread then has the later number.
 		const std::uint64_t ticket = SceneCapture::NextSequence();
-		event->captured = ScenePublish::TreeLane::Share(LoadedCheck::CaptureAttached(*a_child, a_parent));
+		event->captured = ScenePublish::TreeLane::Share(SceneCapture::CaptureAttached(*a_child, true));
 		if (event->captured) {
 			PushWorldRoot();
 			if (const auto* parent = a_child->parent)  // lifetime-ok: in the attach's hook
@@ -348,8 +345,6 @@ namespace SceneRenderer
 		// Before the engine's store, unlike every other write. Only a capture being taken now could miss it, and no other thread reaches
 		// a subtree that is still on its loader's.
 		LoadedCapture::NoteWrite(a_parent ? a_parent : a_child->parent);  // lifetime-ok: in its hook
-		if (LoadedCheck::On())
-			LoadedCheck::NoteChildEdit(a_child, a_parent);
 		// Before the engine's detach, so the child's parent is still the node it leaves.
 		const bool inWorld = SceneCapture::InWorld(a_child);
 		if (inWorld)
@@ -421,8 +416,6 @@ namespace SceneRenderer
 		if (!installed)
 			return;
 		LoadedCapture::NoteUpdate(a_update);
-		if (LoadedCheck::On())
-			LoadedCheck::NoteUpdate(a_update);
 		if (a_update.hiddenSite != ~0u)
 			if (watchedRoot.load(std::memory_order_acquire))
 				if (const auto* record = std::get_if<SceneCapture::NodeRecord>(&a_update.record)) {

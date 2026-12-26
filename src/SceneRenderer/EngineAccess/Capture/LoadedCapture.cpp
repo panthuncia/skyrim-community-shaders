@@ -280,7 +280,6 @@ namespace SceneRenderer::LoadedCapture
 			a_out.properties = std::move(records.properties);
 			a_out.alphas = std::move(records.alphas);
 			a_out.pins = std::exchange(records.pins, {});
-			a_out.loaded = true;
 			return true;
 		}
 

@@ -65,16 +65,6 @@ makes every attach capture its subtree itself.
   Another plugin that writes below the root in its own object-loaded handler has the same effect, unless it calls a hooked function.
 - What isn't attached within 30 seconds is let go on the engine lane. So is everything when a save is loaded.
 
-`CS_DCLF_LOADED_CHECK=1` checks that each write has a hook: it captures the subtree at
-the load, compares that with the attach's capture and with what the scene index reads beside it, and names the hook behind every
-difference (`SceneRenderer/EngineAccess/Capture/LoadedCheck.h`).
-
-- The exit report's `[DCLF] loaded check:` lines count each field by hook, below the root and at the root, and end in `<- OK` or
-  `<- DIFFERS`. Differences of the root are only counted, since an attach reads its root again.
-- A difference below the root with no hook is logged as `<- UNNAMED`, and is fatal with `CS_DCLF_MIRROR_STRICT=1`.
-- It also compares each early capture that an attach used with the attach's own. An old value in it ends in `<- STALE`, and is fatal too.
-- `CS_DCLF_LOADED_CHECK=2` also edits one field of each kind with no hook told, checks that each edit is found, and puts the value back.
-
 The exit report's `[DCLF] loaded capture:` lines have the loaders' time and the totals.
 
 `CS_DCLF_PUBLISH_TIMES=1` writes what publishing costs: `publish-times.csv` has a row a step, with each write hook's

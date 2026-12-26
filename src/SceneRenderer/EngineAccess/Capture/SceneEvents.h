@@ -11,7 +11,6 @@
 
 #include "SceneRenderer/EngineAccess/Capture/ChangeOrder.h"
 #include "SceneRenderer/EngineAccess/Capture/LoadedCapture.h"
-#include "SceneRenderer/EngineAccess/Capture/LoadedCheck.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneCapture.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneTracker.h"
 #include "SceneRenderer/Extensions/EngineEvents.h"
@@ -61,8 +60,6 @@ namespace SceneRenderer::Scene
 		// In the world or not: a geometry that waits for its attach has a capture from its load.
 		LoadedCapture::NoteWrite(&a_geometry);
 		LoadedCapture::NoteWrite(a_geometry.GetGeometryRuntimeData().shaderProperty.get());
-		if (LoadedCheck::On())
-			LoadedCheck::NoteLeaf(a_geometry);
 		if (!SceneCapture::InWorld(&a_geometry))
 			return;
 		using G = SceneCapture::GeometryRecord;

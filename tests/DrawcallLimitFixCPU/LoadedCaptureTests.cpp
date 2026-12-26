@@ -1,9 +1,8 @@
-// A capture taken at the load and used at the attach, against hooked writes in every order: WriteStamps, WriteNotes and LoadedTable.
+// A capture taken at the load and used at the attach, against hooked writes in every order: WriteStamps and LoadedTable.
 // "LoadedCaptureTests bench" times a write hook's mark.
 
 #include "SceneRenderer/EngineAccess/Capture/LoadedKeys.h"
 #include "SceneRenderer/EngineAccess/Capture/LoadedTable.h"
-#include "SceneRenderer/EngineAccess/Capture/WriteNotes.h"
 #include "SceneRenderer/EngineAccess/Capture/WriteStamps.h"
 
 #include <algorithm>
@@ -466,34 +465,7 @@ namespace
 		release.join();
 	}
 
-	void Notes()
-	{
-		using SceneRenderer::NoteKind;
-		SceneRenderer::WriteNotes notes;
-		int key = 0, other = 0;
-		const auto writer = [] { return SceneRenderer::NoteWriter{ 7 }; };
-		Require(!notes.Add(&key, NoteKind::Node, 1, writer), "an unwatched key keeps nothing");
-		const auto before = notes.Now();
-		notes.Watch(&key);
-		notes.Watch(&key);
-		Require(notes.Covered(&key, NoteKind::Node, 1, before) == 0, "no write yet");
-		notes.Add(&key, NoteKind::Node, 0b0110, writer);
-		const auto between = notes.Now();
-		std::vector<SceneRenderer::WriteNotes::Note> by;
-		Require(notes.Covered(&key, NoteKind::Node, 0b1110, before, &by) == 0b0110 && by.size() == 1 && by[0].writer.event == 7,
-			"a write covers its own fields and names its hook");
-		Require(notes.Covered(&key, NoteKind::Alpha, 0b1110, before) == 0, "a write of another record covers nothing");
-		Require(notes.Covered(&key, NoteKind::Node, 0b1110, between) == 0, "a write before the load covers nothing after it");
-		notes.Add(&key, NoteKind::Node, 0b0110, writer);
-		Require(notes.Covered(&key, NoteKind::Node, 0b1110, between) == 0b0110, "the same write again counts as new");
-		Require(notes.Covered(&other, NoteKind::Node, ~0u, 0) == 0, "another object's write covers nothing");
-		notes.Unwatch(&key);
-		Require(notes.Watched() == 1, "a key shared by two loads stays watched for the second");
-		notes.Unwatch(&key);
-		Require(notes.Watched() == 0 && !notes.Add(&key, NoteKind::Node, 1, writer), "the last load's release forgets the key");
-	}
-
-	// ---- What a mark costs a write hook, and the look-up in a table of keys that it replaces.
+	// ---- What a mark costs a write hook.
 
 	template <class Work>
 	double NsEach(std::size_t a_count, Work&& a_work)
@@ -541,16 +513,6 @@ namespace
 			sink = moved;
 		});
 		std::printf("test of one key at the attach: %.1f ns\n", test);
-		for (const std::size_t held : { std::size_t{ 0 }, std::size_t{ 60'000 } }) {
-			SceneRenderer::WriteNotes notes;
-			for (std::size_t key = 0; key < held; ++key)
-				notes.Watch(reinterpret_cast<const void*>(0x20000000000ull + key * 256));
-			const auto look = NsEach(kWrites, [&] {
-				for (const void* key : writes)
-					notes.Add(key, SceneRenderer::NoteKind::Node, 1, [] { return SceneRenderer::NoteWriter{}; });
-			});
-			std::printf("look-up in a locked table of %zu keys: %.1f ns\n", held, look);
-		}
 	}
 }
 
@@ -568,7 +530,6 @@ int main(int a_count, char** a_args)
 	Table();
 	TableLoad();
 	TableRace();
-	Notes();
 	std::puts("LoadedCaptureTests: ok");
 	return 0;
 }
