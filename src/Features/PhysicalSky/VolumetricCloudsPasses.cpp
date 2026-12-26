@@ -587,19 +587,26 @@ bool CloudFrameStager::StageVoxelLightingAndSH()
 
 void CloudFrameStager::StageBounds()
 {
+	// A newly adopted registration can bind other maps or another adjustment LUT, which the bounds do not describe yet.
+	if (const auto registration = state.client.Adopted(); registration != state.boundsRegistration) {
+		state.boundsRegistration = registration;
+		f.middleBoundsDirty = f.cloudHeightBoundsDirty = true;
+	}
 	// The middle weather map is made on the graph, maybe frames after the manager's update. Its bounds are built again in the
 	// run after each committed update, so they never keep a map the update had not written yet.
 	if (const auto middleCommits = CloudMaps::Get().Committed("middle"); middleCommits != state.middleCommits) {
 		state.middleCommits = middleCommits;
 		f.middleBoundsDirty = true;
 	}
-	if (c.middleLayer.z > 0.f && f.middleBoundsDirty) {
+	if (std::exchange(f.middleBoundsDirty, false))
+		state.middleBoundsShot.Request();
+	if (c.middleLayer.z > 0.f && state.middleBoundsShot.Due()) {
+		frame.middleBounds = true;
 		state.Open(frame, kMiddleBounds, PhysicalSky::kMiddleBoundsSize, PhysicalSky::kMiddleBoundsSize);
 		for (std::uint32_t mip = 1; mip < PhysicalSky::kMiddleBoundsLevels; ++mip) {
 			const auto groups = ((PhysicalSky::kMiddleBoundsSize >> mip) + 7u) / 8u;
 			state.Open(frame, kMiddleBounds + mip, groups, groups);
 		}
-		f.middleBoundsDirty = false;
 	}
 	if (c.middleLayer.z > 0.f || a_frame.renderCirrus)
 		state.Open(frame, kUpperSunDepth, 32, 32);
@@ -608,10 +615,12 @@ void CloudFrameStager::StageBounds()
 		state.ndfCommits = maps.Committed("ndf") + maps.Committed("noise");
 		f.cloudHeightBoundsDirty = true;
 	}
-	if (!f.volMainHistoryValid || f.cloudHeightBoundsDirty) {
+	if (std::exchange(f.cloudHeightBoundsDirty, false) || !f.volMainHistoryValid)
+		state.heightBoundsShot.Request();
+	if (state.heightBoundsShot.Due()) {
+		frame.heightBounds = true;
 		state.Open(frame, kHeightBounds, 16, 16);
 		state.Open(frame, kHeightBoundsReduce, 1);
-		f.cloudHeightBoundsDirty = false;
 	}
 }
 
