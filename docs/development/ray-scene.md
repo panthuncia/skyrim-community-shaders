@@ -51,7 +51,7 @@ Each kind of surface has its own bits in the instance mask, so a ray says what i
 
 To look through a blended surface, blend what `RayScene_SurfaceAt` gives and trace on from the hit.
 
-**Left out** (`RayEligibility.cpp`; the test command `rayscene.census` counts the reasons):
+**Left out** (`RayEligibility.cpp`):
 
 - Decals. They lie on another surface at the same depth, so a ray would hit one or the other by chance.
 - Particles. Their quads turn to the camera, and would have to be made for each ray direction.

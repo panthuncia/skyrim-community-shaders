@@ -8,24 +8,9 @@
 #include "SceneRenderer/Shading/LightingDescriptors.h"
 #include "ShaderCache.h"
 
-#include <array>
 
 namespace DCLF::Features::RayScene
 {
-	std::string_view NameOf(Refusal a_refusal)
-	{
-		static constexpr std::array<std::string_view, static_cast<std::size_t>(Refusal::Count)> kNames{ "included", "in no view of its own", "draws nothing", "decal",
-			"blended in first person", "particles", "second vertex stream", "not in the geometry pool", "shadow caster with holes",
-			"too many geometries" };
-		return kNames[static_cast<std::size_t>(a_refusal)];
-	}
-	std::string_view NameOf(Surface a_surface)
-	{
-		static constexpr std::array<std::string_view, static_cast<std::size_t>(Surface::Count)> kNames{ "solid", "blended", "effects", "water", "shadow-only",
-			"first-person", "grass" };
-		return kNames[static_cast<std::size_t>(a_surface)];
-	}
-
 	bool IsLive(const SceneTables& a_tables, std::uint32_t a_slot)
 	{
 		return !(a_tables.objects[a_slot].flags & kObjectFree) && a_tables.objectIdentity[a_slot] != 0;

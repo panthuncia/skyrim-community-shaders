@@ -3,7 +3,6 @@
 #include "Features/DrawcallLimitFix/Features/RayScene/RayScene.h"
 
 #include "Features/DrawcallLimitFix/Features/RayScene/RayStructures.h"
-#include "Features/DrawcallLimitFix/Features/RayScene/RayVerify.h"
 #include "SceneRenderer/Settings/Switches.h"
 
 #include <rhi.h>
@@ -17,7 +16,7 @@ namespace DCLF::Features::RayScene
 {
 	namespace
 	{
-		Api::SwitchId wantedSwitch, verifySwitch, budgetSwitch, posedSwitch;  // install
+		Api::SwitchId wantedSwitch, budgetSwitch, posedSwitch;  // install
 
 		/** @brief Why the device has no ray scene. Empty when it can have one. */
 		std::string WhyUnavailable(rhi::Device a_device)
@@ -42,25 +41,18 @@ namespace DCLF::Features::RayScene
 			wantedSwitch = a_context.RegisterSwitch({ .name = "CS_DCLF_RAY_SCENE", .kind = Api::SwitchKind::Feature, .description = "1: keep a ray tracing acceleration structure of the scene (native Vulkan and native D3D12)", .after = "CS_DCLF_VIEW_OCCLUSION" });
 			budgetSwitch = a_context.RegisterSwitch({ .name = "CS_DCLF_RAY_SCENE_BUDGET_MB", .kind = Api::SwitchKind::Other, .description = "the most video memory the acceleration structures may take, in MiB (default 2048)", .after = "CS_DCLF_RAY_SCENE" });
 			posedSwitch = a_context.RegisterSwitch({ .name = "CS_DCLF_RAY_SCENE_POSED_TRIANGLES", .kind = Api::SwitchKind::Other, .description = "the most triangles of deformed objects the ray scene poses in a frame; the rest wait, those that look small first (default 4000000)", .after = "CS_DCLF_RAY_SCENE_BUDGET_MB" });
-			verifySwitch = a_context.RegisterSwitch({ .name = "CS_DCLF_RAY_SCENE_VERIFY", .kind = Api::SwitchKind::Diagnostic, .description = "1: with CS_DCLF_RAY_SCENE, make the ray scene's checks and test commands", .after = "CS_DCLF_RAY_SCENE_BUDGET_MB" });
 			if (Wanted()) {
 				a_context.RegisterFeatureObjectBit({ .bit = kFeatureFading, .applies = &FadesOnly });
 				a_context.RegisterFeatureObjectBit({ .bit = kFeatureObjectLod, .applies = &IsObjectLodShape });
 			}
-			RegisterSmoke(a_context);
 			RegisterGrass(a_context);
 			RegisterTreeLod(a_context);
 			RegisterStructures(a_context);
 			RegisterPasses(a_context);
-			RegisterAgreement(a_context);
-			if (!Verifying())
-				return;
-			RegisterCensus(a_context);
 		}
 	}
 
 	bool Wanted() { return SwitchEnabled(wantedSwitch); }
-	bool Verifying() { return Wanted() && SwitchEnabled(verifySwitch); }
 
 	namespace
 	{

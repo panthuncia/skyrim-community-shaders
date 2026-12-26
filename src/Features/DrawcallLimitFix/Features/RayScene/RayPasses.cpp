@@ -33,19 +33,17 @@ namespace DCLF::Features::RayScene
 			std::uint32_t rows = 0, addresses = 0, placements = 0, instances = 0;
 			float anchor[3] = {};
 			std::uint32_t frame = 0;
-			float instanceAnchor[3] = {};
 			std::uint32_t objectCount = 0;
 			std::uint32_t stampOrSeeds = 0;
 			std::uint32_t begin = 0;  // 1: write the frame row, 0: write the instances
-			std::uint32_t meshes = 0, objectsOut = 0;
+			std::uint32_t meshes = 0;
 			RenderGraph::BufferRef materialRows, animatedRows;
-			std::uint32_t animatedCount = 0;
+			std::uint32_t objectsOut = 0, animatedCount = 0;
 			std::uint32_t topOrShading = 0, objects = 0;
-			std::uint32_t testFlags = 0;
 			std::uint32_t fadeRoots = 0, fadeStates = 0, ranges = 0, parts = 0;
 			float fadeEye[4] = {};
 		};
-		static_assert(sizeof(InstanceConstants) == 128);
+		static_assert(sizeof(InstanceConstants) == 112);
 
 		const SetupPrograms::Compute kInstanceProgram{ "DCLF ray scene",
 			[] { return ComputeProgram::Desc{ .source = "DrawcallLimitFix/Features/RayScene/RayInstancesCS.hlsl", .constantWords = sizeof(InstanceConstants) / 4 }; }, &Wanted };
@@ -136,8 +134,6 @@ namespace DCLF::Features::RayScene
 					(void)a_builder.ShaderResource(*state->vertexStream, std::span<const org::SrvView>{});  // read through a ref
 				FrameValues::Get().DeclareReads(a_builder, FrameValues::kReadPlacements | FrameValues::kReadPalettes | FrameValues::kReadShading);
 				(void)a_builder.UnorderedAccess(state->resources->weights);
-				if (state->resources->poseCheck)
-					(void)a_builder.UnorderedAccess(state->resources->poseCheck);
 				return {};
 			}
 			static bool SkipsAtExecution(const DeformBindings&, const Frame& a_frame, const org::PassRecordContext& a_recording) { return !PosesOf(a_frame, a_recording); }
@@ -146,7 +142,7 @@ namespace DCLF::Features::RayScene
 			static void Record(const DeformBindings&, const Frame& a_frame, org::PassRecordContext& a_recording)
 			{
 				const auto* poses = ChosenPosesOf(a_frame, a_recording);
-				if (!poses || (poses->deforms.empty() && poses->builds.empty() && poses->checkRegion == ~0u && poses->weighings.empty()))
+				if (!poses || (poses->deforms.empty() && poses->builds.empty() && poses->weighings.empty()))
 					return;
 				// Bound once: D3D12 takes about a microsecond for each layout and pipeline that is set, which is longer than most of these jobs. This
 				// function records the whole pass, and neither push constants nor barriers change what is bound.
@@ -166,13 +162,6 @@ namespace DCLF::Features::RayScene
 					Barrier(a_recording.Commands());
 					for (const auto& job : poses->weighings)
 						dispatch(job);
-				}
-				if (poses->checkRegion != ~0u) {
-					dispatch({ .vertexCount = kPoseCheckRows, .flags = kDeformClear, .results = poses->checkIndex });
-					Barrier(a_recording.Commands());
-					for (const auto& job : poses->comparisons)
-						dispatch(job);
-					Barrier(a_recording.Commands());
 				}
 				for (const auto& job : poses->deforms)
 					dispatch(job);
@@ -360,14 +349,12 @@ namespace DCLF::Features::RayScene
 				constants.animatedCount = run->animatedCount;
 				constants.topOrShading = run->topIndex;
 				constants.objects = run->objectsIndex;
-				constants.testFlags = run->testFlags;
 				constants.fadeRoots = run->fadeRootsIndex;
 				constants.fadeStates = run->fadeStatesIndex;
 				constants.ranges = a_recording.Index(a_bindings.ranges);
 				constants.parts = a_recording.Index(a_bindings.parts);
 				std::copy_n(run->fadeEye.data(), 4, constants.fadeEye);
 				std::copy_n(run->anchor.data(), 3, constants.anchor);
-				std::copy_n(run->instanceAnchor.data(), 3, constants.instanceAnchor);
 				// Consumers of the last run declare only the frame buffer, so this also orders their traces before the writes below, and the
 				// frame's copy of the animated material rows before its reads.
 				Barrier(a_recording.Commands());
@@ -454,32 +441,27 @@ namespace DCLF::Features::RayScene
 		{
 			org::ResourceBindingToken results;
 		};
-		/** @brief Copies what a kind of the deform pass's measurements found: the buffer, its readback, its rows, and the run's region of the readback. */
-		template <std::shared_ptr<org::Buffer> Resources::* kBuffer, std::shared_ptr<org::RunReadback> Resources::* kReadback, std::uint32_t kRows, std::uint32_t PoseRun::* kRegion>
-		class ResultsPass final : public RunPass<ResultsPass<kBuffer, kReadback, kRows, kRegion>, ResultsBindings, false>
+		/** @brief Copies what the deform pass's weighings found. */
+		class WeightsPass final : public RunPass<WeightsPass, ResultsBindings, false>
 		{
-			using Base = RunPass<ResultsPass, ResultsBindings, false>;
-
 		public:
-			using Base::Base;
+			using RunPass::RunPass;
 			ResultsBindings Declare(org::PassBuilder& a_builder)
 			{
 				a_builder.PreferQueue(org::QueueKind::Graphics);
-				return { a_builder.CopySource((*this->state->resources).*kBuffer) };
+				return { a_builder.CopySource(state->resources->weights) };
 			}
 			static bool SkipsAtExecution(const ResultsBindings&, const Frame& a_frame, const org::PassRecordContext& a_recording)
 			{
 				const auto* poses = PosesOf(a_frame, a_recording);
-				return !poses || poses->*kRegion == ~0u;
+				return !poses || poses->weightsRegion == ~0u;
 			}
 			static void Record(const ResultsBindings& a_bindings, const Frame& a_frame, org::PassRecordContext& a_recording)
 			{
-				if (const auto* poses = PosesOf(a_frame, a_recording); poses && poses->*kRegion != ~0u)
-					((*a_frame.state->resources).*kReadback)->RecordCopy(a_recording.Commands(), poses->*kRegion, 0, a_recording.Resolve(a_bindings.results).GetHandle(), 0, std::uint64_t(kRows) * 4);
+				if (const auto* poses = PosesOf(a_frame, a_recording); poses && poses->weightsRegion != ~0u)
+					a_frame.state->resources->weightsReadback->RecordCopy(a_recording.Commands(), poses->weightsRegion, 0, a_recording.Resolve(a_bindings.results).GetHandle(), 0, std::uint64_t(kWeightRows) * 4);
 			}
 		};
-		using WeightsPass = ResultsPass<&Resources::weights, &Resources::weightsReadback, kWeightRows, &PoseRun::weightsRegion>;
-		using PoseCheckPass = ResultsPass<&Resources::poseCheck, &Resources::poseCheckReadback, kPoseCheckRows, &PoseRun::checkRegion>;
 
 		std::shared_ptr<const void> Setup(const Api::PassSetup& a_setup)
 		{
@@ -503,9 +485,9 @@ namespace DCLF::Features::RayScene
 		}
 
 		template <class Pass>
-		void RegisterPass(Api::InstallContext& a_context, std::string_view a_key, std::string_view a_name, Api::PassKind a_kind, bool (*a_present)() = &Wanted)
+		void RegisterPass(Api::InstallContext& a_context, std::string_view a_key, std::string_view a_name, Api::PassKind a_kind)
 		{
-			a_context.RegisterPass({ .key = a_key, .passName = a_name, .kind = a_kind, .make = &Make<Pass>, .setup = a_present() ? &Setup : nullptr, .cpuPipeline = true, .recordAtExecution = true, .gpuLate = true, .present = a_present });
+			a_context.RegisterPass({ .key = a_key, .passName = a_name, .kind = a_kind, .make = &Make<Pass>, .setup = Wanted() ? &Setup : nullptr, .cpuPipeline = true, .recordAtExecution = true, .gpuLate = true, .present = &Wanted });
 		}
 	}
 
@@ -518,6 +500,5 @@ namespace DCLF::Features::RayScene
 		Passes::RegisterPass<Passes::TopPass>(a_context, "ray-scene.top", "cs.dclf.ray-scene.top", Api::PassKind::Compute);
 		Passes::RegisterPass<Passes::ReadbackPass>(a_context, "ray-scene.readback", "cs.dclf.ray-scene.readback", Api::PassKind::Copy);
 		Passes::RegisterPass<Passes::WeightsPass>(a_context, "ray-scene.weights-readback", "cs.dclf.ray-scene.weights-readback", Api::PassKind::Copy);
-		Passes::RegisterPass<Passes::PoseCheckPass>(a_context, "ray-scene.pose-check-readback", "cs.dclf.ray-scene.pose-check-readback", Api::PassKind::Copy, &Verifying);
 	}
 }

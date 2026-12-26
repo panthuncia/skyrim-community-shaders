@@ -23,18 +23,16 @@ cbuffer InstanceConstants : register(b0)
 	uint InstancesIndex;   // RWStructuredBuffer<Instance>
 	float3 Anchor;
 	uint FrameIndex;  // RWStructuredBuffer<uint>: FrameRow in RayStructures.h
-	float3 InstanceAnchor;
 	uint ObjectCount;
 	uint StampOrSeeds;     // Begin: the run's stamp. Otherwise StructuredBuffer<FadeRootStatic>, two per root, or 0
 	uint Begin;            // 1: write the frame row, 0: write the instances
 	uint MeshesIndex;      // StructuredBuffer<Mesh>, by geometry
-	uint ObjectsOutIndex;  // RWStructuredBuffer<RaySceneObject>, by object slot
 	uint2 MaterialRows;    // refs: the installed material rows, and the frame's copy of the animated ones
 	uint2 AnimatedRows;
+	uint ObjectsOutIndex;  // RWStructuredBuffer<RaySceneObject>, by object slot
 	uint AnimatedCount;
 	uint TlasOrShading;    // Begin: the structure's descriptor, for the frame row. Otherwise StructuredBuffer<ShadingRow>, by object slot
 	uint ObjectsIndex;     // likewise: the objects' SRV
-	uint TestFlags;        // kTest*
 	uint FadeRootsIndex;   // StructuredBuffer<FadeRootStatic>, or 0
 	uint FadeStatesIndex;  // StructuredBuffer<FadeNodeState>, by root: as the last frame left them. Or 0.
 	uint RangesIndex;      // for the frame row
@@ -133,11 +131,6 @@ static const uint kMovingInstancesWord = 10;
 static const uint kSurfacesActiveWord = 16;
 static const uint kSurfacesMissingWord = 24;
 
-static const uint kTestSkipAlpha = 1u << 0;   // cutouts are solid
-static const uint kTestLateMovers = 1u << 1;  // moving objects are where they were a frame ago
-static const uint kTestSkipFades = 1u << 2;   // objects that faded out stay
-static const uint kTestSolidSurfaces = 1u << 3;  // every kind of surface has the solid ones' mask too
-
 static const uint kMaterialRowBytes = 1024;
 static const uint kMaterialRowTexcoord = 32;
 static const uint kMaterialRowHeader = 768;
@@ -232,7 +225,7 @@ bool FadedOut(Row a_row, float3 a_fadeNode, out bool a_fading)
 		fading = fading && !fadedOut;
 		// In first person the frame hides the player's body from every view (kHiddenBoundRadius), also from what decides fades.
 		const bool hidden = placement.Bound.w < 0.0f;
-		const bool shown = hidden || !fadedOut || (TestFlags & kTestSkipFades);
+		const bool shown = hidden || !fadedOut;
 		const bool cutout = (row.Geometry & kCutout) != 0, seeThrough = (row.Geometry & kSeeThrough) != 0;
 		const uint kind = (row.Geometry >> kSurfaceShift) & 7, surface = hidden ? kRaySceneSurfaceShadowOnly : kind;
 
@@ -287,22 +280,19 @@ bool FadedOut(Row a_row, float3 a_fadeNode, out bool a_fading)
 			InterlockedAdd(frame[kSurfacesMissingWord + surface], 1);
 		}
 		if (shown && !waiting && any(structure)) {
-			const bool late = moving && (TestFlags & kTestLateMovers);
 			float4 world[3];
 			[unroll] for (uint i = 0; i < 3; ++i)
 			{
-				world[i] = late ? placement.PreviousWorld[i] : placement.World[i];
-				instance.Transform[i] = float4(world[i].xyz, world[i].w - InstanceAnchor[i]);
+				world[i] = placement.World[i];
+				instance.Transform[i] = float4(world[i].xyz, world[i].w - Anchor[i]);
 			}
 			// Rays tell front from back in the mesh's own space, the rasterizer on the screen: a mirrored object differs.
 			const bool mirrored = dot(world[0].xyz, cross(world[1].xyz, world[2].xyz)) < 0.0f;
 			uint flags = ((row.Geometry & kTwoSided) ? kInstanceCullDisable : 0) | (mirrored ? kInstanceFrontCounterClockwise : 0);
 			// Structures are built opaque, because objects with and without holes share a mesh's.
-			if ((cutout || (seeThrough && object.Texture != 0)) && !(TestFlags & kTestSkipAlpha))
+			if (cutout || (seeThrough && object.Texture != 0))
 				flags |= kInstanceForceNonOpaque;
-			uint mask = surface != kRaySceneSurfaceSolid ? RayScene_MaskOf(surface) : cutout ? kRaySceneCutout : kRaySceneOpaque;
-			if (TestFlags & kTestSolidSurfaces)
-				mask |= kRaySceneOpaque;
+			const uint mask = surface != kRaySceneSurfaceSolid ? RayScene_MaskOf(surface) : cutout ? kRaySceneCutout : kRaySceneOpaque;
 			instance.IdAndMask = a_slot | (mask << 24);
 			instance.ContributionAndFlags = flags << 24;
 			instance.Structure = structure;

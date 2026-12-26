@@ -97,9 +97,7 @@ namespace DCLF::Features::RayScene
 			const auto& skin = *a_body.key.skin;
 			if (!pose.held)
 				return true;
-			if (a_poses.keepAll)
-				return false;
-			if (a_poses.poseAll || !Same(pose.key, a_body.key) || a_body.key.wind == PoseKey::kUnknown || (skin.streamCount && !a_body.key.stream))
+			if (!Same(pose.key, a_body.key) || a_body.key.wind == PoseKey::kUnknown || (skin.streamCount && !a_body.key.stream))
 				return true;
 			if (a_body.key.wind == PoseKey::kShadingRow && a_changes.ShadingSince(skin.slot, pose.values))
 				return true;
@@ -171,7 +169,6 @@ namespace DCLF::Features::RayScene
 	{
 		DCLF_ZONE("CS.DCLF.RayScene.ChoosePoses");
 		using namespace PoseChoice;
-		auto& census = a_poses.census;
 		// A refit keeps the tree of the pose it was built in, which serves another pose worse. So each run builds one anew, in turn, until
 		// none was refit since it was built.
 		const PoseCandidate* oldest = nullptr;
@@ -221,38 +218,13 @@ namespace DCLF::Features::RayScene
 		for (std::uint32_t i = 0; i < a_poses.candidates.size(); ++i) {
 			const auto& body = a_poses.candidates[i];
 			auto& pose = *body.pose;
-			const auto& skin = *body.key.skin;
-			const std::uint32_t triangles = skin.indexCount / 3;
-			const bool had = pose.held;
-			const std::uint32_t age = a_poses.stamp - pose.posed;
-			auto what = PoseVerdict::What::Still;
-			if (changed[i])
-				what = late[i] ? PoseVerdict::What::Late : had ? PoseVerdict::What::Posed :
-				                                                 PoseVerdict::What::New;
-			if (a_poses.checkRegion != ~0u && a_poses.verdicts.size() < kPoseCheckRows) {
-				const auto row = static_cast<std::uint32_t>(a_poses.verdicts.size());
-				a_poses.verdicts.push_back({ .what = what, .compared = pose.written && had, .slot = skin.slot, .triangles = triangles, .age = age, .bones = skin.boneRows, .sways = skin.sways, .lowers = skin.lowers, .face = skin.streamCount != 0, .distance = NearestOf(a_changes, a_poses, body) });
-				if (pose.written && had) {
-					const auto first = a_poses.comparisons.size();
-					AppendJobs(a_poses.comparisons, body);
-					for (auto i = first; i < a_poses.comparisons.size(); ++i) {
-						a_poses.comparisons[i].results = a_poses.checkIndex;
-						a_poses.comparisons[i].flags |= row << kDeformRowShift;
-					}
-				}
-			}
-			if (what == PoseVerdict::What::Late) {
-				++census.late;
-				census.oldest = std::max(census.oldest, age);
+			if (!changed[i]) {
+				if (&body == oldest)
+					AppendBuild(a_poses, body, false, scratch, wave);
 				continue;
 			}
-			if (what == PoseVerdict::What::Still) {
-				++census.still;
-				census.stillTriangles += triangles;
-				if (&body == oldest) {
-					AppendBuild(a_poses, body, false, scratch, wave);
-					++census.rebuilt;
-				}
+			if (late[i]) {
+				a_poses.late = true;
 				continue;
 			}
 			AppendJobs(a_poses.deforms, body);
@@ -261,11 +233,8 @@ namespace DCLF::Features::RayScene
 			pose.values = a_changes.Upload();
 			pose.eye = a_poses.eye;
 			pose.run = a_run;
-			pose.held = pose.written = true;
+			pose.held = true;
 			pose.posed = a_poses.stamp;
-			++census.posed;
-			census.vertices += skin.vertexCount;
-			census.triangles += triangles;
 		}
 		// The poses name the runs that make them, and a run must not name them in turn.
 		a_poses.candidates.clear();

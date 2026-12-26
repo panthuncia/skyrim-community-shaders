@@ -6,7 +6,6 @@
 #include "SceneRenderer/Extensions/RootStates.h"
 #include "SceneRenderer/Gpu/GpuResources.h"
 #include "SceneRenderer/Scene/Model/Tables.h"
-#include "SceneRenderer/Settings/Switches.h"
 #include "ShaderCache.h"
 #include "Utils/Zones.h"
 
@@ -21,10 +20,6 @@ namespace DCLF::Features::RayScene
 	// A name of its own, because a unity build puts other files' anonymous namespaces beside this one.
 	namespace RegistryState
 	{
-		constexpr std::uint8_t kFreeSlot = 0xFF;
-
-		Api::SwitchId keepRangesSwitch;  // install
-
 		/** @brief How a_slot's vertices are made. Its partitions of the same vertex buffer share the positions. */
 		Skin SkinOf(const SceneTables& a_tables, std::uint32_t a_slot)
 		{
@@ -140,8 +135,6 @@ namespace DCLF::Features::RayScene
 			std::uint64_t world = 0;  // the world it was started in
 			LogCursor changes, geometryChanges;
 			std::vector<SlotRow> rows;           // Scene::rows
-			std::vector<std::uint8_t> verdicts;  // by object slot, or kFreeSlot
-			std::array<std::uint32_t, static_cast<std::size_t>(Refusal::Count)> counts{};
 			std::vector<std::shared_ptr<const Geometry>> geometries;
 			std::vector<MeshRow> meshes;  // by geometry index, like the next
 			std::vector<std::shared_ptr<const Skin>> skins;
@@ -150,7 +143,6 @@ namespace DCLF::Features::RayScene
 			ankerl::unordered_dense::map<GeometryKey, std::uint32_t, GeometryKeyHash> indexOf;
 			RangeTable rangeTable{ kMaxRanges }, partTable{ kMaxParts };
 			ankerl::unordered_dense::map<std::uint32_t, std::uint32_t> standIns;  // by object slot: a geometry's index, which counts it as a user
-			std::uint32_t rangeChanges = 0;
 			std::vector<IndexRange> ranges;  // KeyOf's, reused
 			bool changed = false;            // since the last scene
 
@@ -158,12 +150,6 @@ namespace DCLF::Features::RayScene
 			std::optional<std::uint32_t> Acquire(const SceneTables& a_tables, std::uint32_t a_slot, bool a_own = false)
 			{
 				const auto key = a_own ? OwnKeyOf(a_tables, a_slot, ranges) : KeyOf(a_tables, a_slot, ranges);
-				if (!a_own && SwitchEnabled(keepRangesSwitch))
-					if (const std::uint32_t held = rows[a_slot].geometry & kRowGeometryMask; held && geometries[held - 1]->key.SameBuffers(key)) {
-						rangeChanges += geometries[held - 1]->key != key ? 1 : 0;
-						++users[held - 1];
-						return held - 1;
-					}
 				if (const auto at = indexOf.find(key); at != indexOf.end()) {
 					++users[at->second];
 					return at->second;
@@ -193,7 +179,6 @@ namespace DCLF::Features::RayScene
 				const auto& import = a_tables.geometryImports[a_tables.objects[a_slot].geometryIndex];
 				geometry->key = key;
 				geometry->ranges = ranges;
-				geometry->objectLod = IsObjectLod(a_tables, a_slot);
 				if (!geometry->deformed)
 					geometry->inputs.store(std::make_shared<const GeometryInputs>(GpuResources::RangeOf(import.vertexOwner), GpuResources::RangeOf(import.indexOwner)),
 						std::memory_order_relaxed);
@@ -234,7 +219,6 @@ namespace DCLF::Features::RayScene
 				const std::uint32_t before = a_before.geometry & kRowGeometryMask, now = a_now.geometry & kRowGeometryMask;
 				const bool otherRanges = before && now && before != now && geometries[before - 1]->key.SameBuffers(geometries[now - 1]->key);
 				if (otherRanges) {
-					++rangeChanges;
 					// One that never had a structure leaves the place to the one before it.
 					if (geometries[before - 1]->available.load(std::memory_order_acquire)) {
 						DropStandIn(a_slot);
@@ -261,19 +245,6 @@ namespace DCLF::Features::RayScene
 					DropStandIn(slot);
 			}
 
-			void SetVerdict(std::uint32_t a_slot, std::uint8_t a_verdict)
-			{
-				auto& held = verdicts[a_slot];
-				if (held == a_verdict)
-					return;
-				if (held != kFreeSlot)
-					--counts[held];
-				if (a_verdict != kFreeSlot)
-					++counts[a_verdict];
-				held = a_verdict;
-				changed = true;
-			}
-
 			/** @brief Brings a deformed object's skin to its tables: the pool moves its buffers, and its palette block and stream rows move too. */
 			void FollowSkin(const SceneTables& a_tables, std::uint32_t a_slot, std::uint32_t a_index)
 			{
@@ -287,13 +258,8 @@ namespace DCLF::Features::RayScene
 			void Evaluate(const SceneTables& a_tables, std::span<const std::uint32_t> a_objectRoots, std::uint32_t a_slot)
 			{
 				SlotRow row;
-				std::uint8_t verdict = kFreeSlot;
 				if (IsLive(a_tables, a_slot)) {
-					auto refusal = Classify(a_tables, a_slot);
-					const auto index = refusal == Refusal::None ? Acquire(a_tables, a_slot) : std::nullopt;
-					if (refusal == Refusal::None && !index)
-						refusal = Refusal::TooManyGeometries;
-					verdict = static_cast<std::uint8_t>(refusal);
+					const auto index = Classify(a_tables, a_slot) == Refusal::None ? Acquire(a_tables, a_slot) : std::nullopt;
 					if (index) {
 						const auto& object = a_tables.objects[a_slot];
 						row.geometry = *index + 1;
@@ -345,7 +311,6 @@ namespace DCLF::Features::RayScene
 							place(at->second);
 					}
 				}
-				SetVerdict(a_slot, verdict);
 				const SlotRow before = std::exchange(rows[a_slot], row);
 				Replace(a_slot, before, row);
 				if (before.swaying)
@@ -356,7 +321,6 @@ namespace DCLF::Features::RayScene
 			void Resize(std::size_t a_slots)
 			{
 				for (std::size_t slot = a_slots; slot < rows.size(); ++slot) {
-					SetVerdict(static_cast<std::uint32_t>(slot), kFreeSlot);
 					const SlotRow before = std::exchange(rows[slot], {});
 					Replace(static_cast<std::uint32_t>(slot), before, {});
 					if (before.swaying)
@@ -364,7 +328,6 @@ namespace DCLF::Features::RayScene
 				}
 				changed |= rows.size() != a_slots;
 				rows.resize(a_slots);
-				verdicts.resize(a_slots, kFreeSlot);
 			}
 
 			/** @brief Evaluates every slot whose tables changed since the last build. */
@@ -430,12 +393,10 @@ namespace DCLF::Features::RayScene
 			scene->meshes = registry->meshes;
 			scene->geometries = registry->geometries;
 			scene->skins = registry->skins;
-			scene->verdicts = registry->counts;
 			scene->geometryCount = static_cast<std::uint32_t>(registry->indexOf.size());
 			scene->standIns.reserve(registry->standIns.size());
 			for (const auto& [slot, geometry] : registry->standIns)
 				scene->standIns.push_back({ slot, geometry });
-			scene->rangeChanges = registry->rangeChanges;
 			scene->registry = std::move(registry);
 			return scene;
 		}
@@ -454,7 +415,6 @@ namespace DCLF::Features::RayScene
 
 	void RegisterRegistry(Api::InstallContext& a_context, void (*a_install)(std::shared_ptr<const void> a_scene))
 	{
-		RegistryState::keepRangesSwitch = a_context.RegisterSwitch({ .name = "CS_DCLF_RAY_SCENE_TEST_KEEP_RANGES", .kind = Api::SwitchKind::Test, .description = "1: the ray scene keeps the parts of an object LOD shape it had first, so its walk check must fail", .after = "CS_DCLF_RAY_SCENE_TEST_LATE_SKINS" });
 		if (!Wanted())
 			return;
 		a_context.RegisterPayloadProduct({ .name = "ray-scene", .build = &RegistryState::Build, .install = a_install });

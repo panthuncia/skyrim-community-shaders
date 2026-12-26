@@ -21,8 +21,6 @@
 #include <atomic>
 #include <cstdint>
 #include <memory>
-#include <optional>
-#include <string>
 #include <vector>
 
 namespace SceneRenderer::Api
@@ -114,15 +112,14 @@ namespace DCLF::Features::RayScene
 		std::uint32_t tree = 0;     // its wind's entry in the rows, and the listing that must be there
 		std::uint32_t generation = 0;
 		std::uint32_t flags = 0;  // kDeform*
-		std::uint32_t results = 0;  // the pose check's results, or those of the weighing. 0: the job writes the positions.
+		std::uint32_t results = 0;  // what the weighing found. 0: the job writes the positions.
 		float lowered[4] = {};  // LOD land: the loaded cells' centre and half extents
 	};
 	static_assert(sizeof(DeformJob) == 112);
 	inline constexpr std::uint32_t kDeformLowers = 1u << 0;
-	inline constexpr std::uint32_t kDeformOtherWind = 1u << 1;  // a test's: the wind of another moment
-	inline constexpr std::uint32_t kDeformClear = 1u << 2;      // with results: sets the rows [0, vertexCount) to 0
-	inline constexpr std::uint32_t kDeformWeigh = 1u << 3;      // likewise: finds what PoseRun::weighings are for
-	inline constexpr std::uint32_t kDeformRowShift = 8;         // the object's row in the results
+	inline constexpr std::uint32_t kDeformClear = 1u << 1;  // with results: sets the rows [0, vertexCount) to 0
+	inline constexpr std::uint32_t kDeformWeigh = 1u << 2;  // likewise: finds what PoseRun::weighings are for
+	inline constexpr std::uint32_t kDeformRowShift = 8;     // the object's row in the results
 	/** @brief The build or the refit of a deformed object's structure, or the build of a mesh set's. Those of one wave share the scratch memory. */
 	struct BodyBuild
 	{
@@ -147,7 +144,7 @@ namespace DCLF::Features::RayScene
 		std::uint32_t stamp = 0;
 		std::uint32_t objectCount = 0;
 		std::uint32_t placementsIndex = 0;
-		std::array<float, 3> anchor{}, instanceAnchor{};
+		std::array<float, 3> anchor{};
 		rhi::AccelerationStructureHandle top;
 		std::uint32_t topIndex = 0;      // its descriptor
 		std::uint32_t objectsIndex = 0;  // the ObjectRows' descriptor
@@ -155,7 +152,6 @@ namespace DCLF::Features::RayScene
 		std::uint64_t topScratchBytes = 0;
 		RenderGraph::BufferRef materialRows, animatedRows;  // the installed material rows, and the frame's copy of the animated ones
 		std::uint32_t animatedCount = 0;
-		std::uint32_t testFlags = 0;                            // kTest*, as RayInstancesCS.hlsl has them
 		std::uint32_t fadeRootsIndex = 0, fadeStatesIndex = 0, fadeSeedsIndex = 0;  // the roots' rows, their states as the last frame left them, and what decides new ones. 0: none.
 		std::array<float, 4> fadeEye{};                         // the camera fades are measured from, and its LOD factor
 
@@ -173,44 +169,6 @@ namespace DCLF::Features::RayScene
 
 		mutable std::atomic<bool> recorded{ false };  // the top level build was recorded, so the run's work is submitted whole
 		mutable std::atomic<bool> dropped{ false };   // the run was let go without it
-	};
-
-	/** @brief The deformed objects' census. */
-	struct BodyCensus
-	{
-		std::uint32_t objects = 0;
-		std::uint32_t posed = 0;                    // that the last run posed anew
-		std::uint32_t still = 0;                    // that had their pose already
-		std::uint32_t late = 0;                     // that keep an older pose, because the run's limit was reached
-		std::uint32_t oldest = 0;                   // the age of the oldest of those poses, in runs
-		std::uint32_t rebuilt = 0;                  // still ones whose structure was built anew
-		std::uint32_t noRoom = 0;                   // that have no structure
-		std::uint32_t proven = 0;                   // whose first build the GPU finished
-		std::uint32_t resting = 0;                  // trees the wind does not reach, which have no structure of their own
-		std::uint32_t swaying = 0;                  // trees that have one because of the wind
-		std::uint64_t vertices = 0, triangles = 0;  // of the posed ones
-		std::uint64_t stillTriangles = 0;
-		std::uint64_t structureBytes = 0, positionBytes = 0, pageBytes = 0;
-	};
-
-	/** @brief a_planned, as Bodies::TakeCensus has it at a_run's commit, with what the choice of the run's poses found, once it was made. */
-	BodyCensus WithPoses(const BodyCensus& a_planned, const Run& a_run);
-
-	/** @brief The agreement pass's work in one colour epoch, over the run of the same frame's depth epoch. */
-	struct Check
-	{
-		std::uint32_t stamp = 0;            // the run's
-		std::uint32_t region = 0;           // of the readback
-		Surface surface = Surface::Solid;   // the one asked for besides
-		float depthRange = 1.0f;            // the largest depth of the camera's viewport
-		std::shared_ptr<const Run> run;     // whose deformed objects the check reports
-		BodyCensus bodies;                  // likewise, but for what the choice of the poses adds (WithPoses)
-		std::uint32_t placementsIndex = 0;  // the run's
-		std::array<float, 16> clipToEye{};  // of the depth pass's camera, by rows
-		std::array<float, 3> eye{};         // relative to the run's anchor
-		std::array<float, 2> ratio{ 1.0f, 1.0f };
-		mutable std::atomic<bool> recorded{ false };  // its readback was recorded
-		mutable std::atomic<bool> ended{ false };     // the GPU is done with the epoch, or it was let go
 	};
 
 	/** @brief The GPU resources, made once with the scene's. */
@@ -236,22 +194,10 @@ namespace DCLF::Features::RayScene
 		std::shared_ptr<org::Resource> frame;        // FrameRow. The published twin's (Access)
 		std::shared_ptr<org::Buffer> addressUpload;  // host memory, a region per batch
 		std::shared_ptr<org::RunReadback> readback;  // a region per batch: FrameRow, then the sizes
-		std::shared_ptr<org::Buffer> agreement;      // the agreement pass's results. Null without the checks.
-		std::shared_ptr<org::RunReadback> agreementReadback;
 		std::shared_ptr<org::Buffer> weights;        // what the runs' weighings found (PoseRun::weighings)
 		std::shared_ptr<org::RunReadback> weightsReadback;
-		std::shared_ptr<org::Buffer> poseCheck;      // the pose check's results, a float per object. Null without the checks.
-		std::shared_ptr<org::RunReadback> poseCheckReadback;
 		org::RunSlots<Run> runs;
-		org::RunSlots<Check> checks;
 	};
-
-	/** @brief The rays through the 8x8 tiles' centres in the last agreement run, and how many hit. Render thread. */
-	struct TileHits
-	{
-		std::uint32_t rays = 0, hits = 0;
-	};
-	TileHits LastTileHits();
 
 	/** @brief Install. The buffers and the commit hook. */
 	void RegisterStructures(Api::InstallContext& a_context);
@@ -271,53 +217,4 @@ namespace DCLF::Features::RayScene
 
 	/** @brief Appends a geometry per partition of a_skin, over its positions at a_offset of a_positions. */
 	void AppendBodyParts(std::vector<rhi::RayTracingGeometryDesc>& a_out, const Skin& a_skin, rhi::ResourceHandle a_positions, std::uint64_t a_offset);
-
-	/** @brief The structures' census, as the checks and the holder rows read it. Render thread. */
-	struct Census
-	{
-		std::uint32_t geometries = 0;  // the adopted scene's
-		std::uint32_t pending = 0, building = 0, built = 0, compacting = 0, ready = 0, refused = 0;
-		bool overBudget = false;                           // something waits for room the budget does not have
-		bool settled = false;                              // nothing is out, and nothing more can start
-		std::uint64_t builtBytes = 0, compactedBytes = 0;  // of the structures that are Ready
-		std::uint64_t arenaUsed = 0, arenaBytes = 0, buildUsed = 0;
-		std::uint32_t releasing = 0;
-		std::uint32_t objectLods = 0, severalRanges = 0;  // structures of object LOD shapes, and those of several ranges
-		std::uint64_t objectLodBytes = 0;                 // compacted, of the ones that are Ready
-		std::uint32_t standIns = 0;                       // objects still drawn with the ranges they had before
-		std::uint32_t rangeChanges = 0;                   // Scene::rangeChanges
-		std::uint64_t standInFrames = 0;                  // stand-ins since the world began, by the runs they were in
-		std::uint64_t uncoveredFrames = 0;                // likewise: ranges changed, and neither mesh had a structure
-		std::array<std::uint32_t, static_cast<std::size_t>(Refusal::Count)> verdicts{};
-		BodyCensus bodies;
-		MeshSetCensus grass, treeLod;
-	};
-	Census TakeCensus();
-
-	/** @brief The words of an agreement run. */
-	struct AgreementResult
-	{
-		std::uint32_t stamp = 0;           // the depth run's
-		BodyCensus bodies;                 // as that run had them
-		std::vector<std::uint32_t> words;  // empty: the frame's colour epoch did not reach the GPU, so there is no picture to compare
-	};
-	/**
-	 * @brief Render thread. Asks the next a_frames frames for the agreement pass. False while one is out. a_surface: its rays also look for
-	 * that kind. The first person's look from the first-person camera.
-	 */
-	bool AskAgreement(std::uint32_t a_frames, Surface a_surface);
-	/**
-	 * @brief Render thread. The results of the runs asked for that the GPU is done with, in order. A frame that never drew its colour
-	 * has one without words. a_done: that was the last.
-	 */
-	std::vector<AgreementResult> TakeAgreements(const Resources& a_resources, bool& a_done);
-
-	inline constexpr std::uint32_t kAgreementRegions = 64;  // checked frames out at a time: a whole burst, however many frames the results take
-	inline constexpr std::uint32_t kAgreementCounters = 48, kAgreementSamples = 8, kAgreementSampleWords = 5;
-	inline constexpr std::uint32_t kAgreementWords = kAgreementCounters + kAgreementSamples * kAgreementSampleWords;
-	/** @brief Install. The agreement pass, in a schedule that has it only with the checks on. */
-	void RegisterAgreement(Api::InstallContext& a_context);
-	/** @brief Render thread. A test command's "static", "movers", "walk", "skins", "sway", "land", "budget" or a kind of surface, each with an optional ":<least share in percent>". */
-	bool AskVerify(const std::string& a_arg, std::string& a_error);
-	bool VerifyAnswered();
 }

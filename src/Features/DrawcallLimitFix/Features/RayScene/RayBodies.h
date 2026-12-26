@@ -31,13 +31,9 @@ namespace DCLF::Features::RayScene
 		const Api::CommitContext& commit;
 		const Scene& scene;
 		std::uint32_t completed = 0;  // the newest run the GPU is done with
-		bool latePalettes = false;    // a test's: the bones of the last frame
-		std::uint32_t dropEvery = 0;  // likewise: the address of every Nth geometry stays 0
 		std::array<float, 3> eye{};
 		TreeWind::Wind wind;
-		bool otherWind = false;                   // a test's: the wind of another moment
-		bool poseAll = false, keepPoses = false;  // tests' (PoseRun)
-		std::array<float, 4> lowered{};           // the loaded cells' centre and half extents, which LOD land is lowered in
+		std::array<float, 4> lowered{};  // the loaded cells' centre and half extents, which LOD land is lowered in
 	};
 
 	/**
@@ -77,9 +73,9 @@ namespace DCLF::Features::RayScene
 		bool MakeRoom(std::vector<Structure>& a_structures, std::vector<Arena::Range>& a_positions, std::map<std::uint32_t, std::uint64_t>& a_addresses);
 
 		/** @brief Whether the distances matter: there are rigid trees, or the last run left some in an older pose, or without a structure. */
-		bool FollowDistances() const { return rigidTrees || Late() || census.noRoom; }
+		bool FollowDistances() const { return rigidTrees || Late() || noRoom; }
 		std::uint64_t PageBytes() const { return structures.Bytes() + positions.Bytes(); }
-		BodyCensus TakeCensus() const;
+		std::uint64_t UsedBytes() const { return structures.Used() + positions.Used(); }
 
 	private:
 		struct Body
@@ -120,8 +116,8 @@ namespace DCLF::Features::RayScene
 		std::map<std::uint32_t, Body> bodies;  // by geometry index
 		bool rigidTrees = false;
 		const Body* waiting = nullptr;                    // the nearest one the last Plan found no room for
-		BodyCensus census;                                // of the last Plan
-		std::shared_ptr<const PoseRun> poses;             // likewise
+		bool noRoom = false;                              // the last Plan left some without a structure
+		std::shared_ptr<const PoseRun> poses;             // of the last Plan
 		mutable bool late = false;                        // the last answer of Late
 		std::deque<std::shared_ptr<const Run>> weighing;  // the runs that weigh skins, oldest first
 	};

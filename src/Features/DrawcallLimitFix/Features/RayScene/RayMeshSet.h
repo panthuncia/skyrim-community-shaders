@@ -30,12 +30,6 @@ namespace DCLF::Features::RayScene
 	};
 	static_assert(sizeof(MeshSetRow) == 16);
 
-	struct MeshSetCensus
-	{
-		std::uint32_t meshes = 0, proven = 0, refused = 0;
-		std::uint64_t triangles = 0, bytes = 0, pageBytes = 0;
-	};
-
 	/** @brief Built whole and left as they are: together they are a few megabytes at most. */
 	class MeshSet
 	{
@@ -62,7 +56,7 @@ namespace DCLF::Features::RayScene
 
 		/** @brief a_sources: by mesh slot, without a value for a free one. a_rows gets a MeshSetRow for each of the most meshes. */
 		void Plan(const Planning& a_planning, const std::vector<std::optional<Source>>& a_sources, const std::shared_ptr<org::Buffer>& a_rows);
-		MeshSetCensus TakeCensus() const;
+		std::uint64_t UsedBytes() const { return arena.Used(); }
 		std::uint64_t PageBytes() const { return arena.Bytes(); }
 		std::uint32_t MostMeshes() const { return mostMeshes; }
 
@@ -74,7 +68,6 @@ namespace DCLF::Features::RayScene
 			Structure structure;
 			std::shared_ptr<const Run> evidence;  // the run whose build is waited for
 			bool proven = false, refused = false;
-			std::uint32_t triangles = 0;
 		};
 		const char* name;
 		std::uint32_t mostMeshes;

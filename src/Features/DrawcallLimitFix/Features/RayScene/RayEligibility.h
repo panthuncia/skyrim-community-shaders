@@ -9,7 +9,6 @@
 #include <ankerl/unordered_dense.h>
 
 #include <cstdint>
-#include <string_view>
 #include <vector>
 
 namespace DCLF::Features::RayScene
@@ -25,11 +24,8 @@ namespace DCLF::Features::RayScene
 		Particles,          // a particle system's quads: the vertex stage makes them
 		VertexStream,       // its positions are in a second stream that does not hold all of them
 		NotPooled,          // its buffers are not in the geometry pool, or a rigid object's ranges name several
-		ShadowCutout,       // a shadow caster with holes that nothing else draws: the scene has no texture for it
-		TooManyGeometries,  // the geometry index is out of numbers (kMaxGeometries)
-		Count
+		ShadowCutout        // a shadow caster with holes that nothing else draws: the scene has no texture for it
 	};
-	std::string_view NameOf(Refusal a_refusal);
 
 	/**
 	 * @brief What kind of surface an object is. Every kind but Solid has an instance mask of its own, which a ray asks for
@@ -46,7 +42,6 @@ namespace DCLF::Features::RayScene
 		Grass,        // no object of the tables: RayGrass.h
 		Count
 	};
-	std::string_view NameOf(Surface a_surface);
 	/** @brief Of an object Classify takes. */
 	Surface SurfaceOf(const SceneTables& a_tables, std::uint32_t a_slot);
 	/** @brief Whether an object Classify takes blends what is behind it. */
