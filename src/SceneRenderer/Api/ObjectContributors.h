@@ -57,8 +57,14 @@ namespace SceneRenderer::Api
 		ObjectExtras extras = ObjectExtras::None;
 	};
 
-	/** @brief Mirrored node kind bit every node has, tested by an entry class rule. */
+	/**
+	 * @brief Bits of a mirrored node's kind, equal to the capture's. Every node has Node. Tree is a BSTreeNode. Captured is a node capture
+	 * contribution's class. LeafAnim is a BSLeafAnimNode or a BSTreeNode: a node SetupGeometry's tree animation reads.
+	 */
 	inline constexpr std::uint32_t kMirroredKindNode = 1u << 1;
+	inline constexpr std::uint32_t kMirroredKindTree = 1u << 8;
+	inline constexpr std::uint32_t kMirroredKindCaptured = 1u << 9;
+	inline constexpr std::uint32_t kMirroredKindLeafAnim = 1u << 10;
 
 	/**
 	 * @brief An engine geometry type whose objects the feature ports.
@@ -522,9 +528,8 @@ namespace SceneRenderer::Api
 	};
 
 	/**
-	 * @brief The 3 spare bits of a Lighting key, which give the object a pipeline of its own. Claimants share their eight values:
-	 * keyBits returns the object's value or 0, and the first claimant registered with one sets the key. permutation maps a key's
-	 * value, any claimant's, to the claimant's own bits of the permutation's extraFeatureDescriptor. Values must not overlap.
+	 * @brief The 3 spare bits of a Lighting key, which give the object a pipeline of its own. One claimant.
+	 * keyBits returns the object's value or 0. permutation maps a key's value to bits of the permutation's extraFeatureDescriptor.
 	 */
 	struct LightingKeyBits
 	{

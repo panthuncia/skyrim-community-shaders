@@ -502,11 +502,6 @@ namespace SceneRenderer::Family
 				for (const auto& [key, build] : entries)
 					keys.push_back(key);
 			}
-			{
-				// The engine loads its shaders again after a reload, so their stages precompile again with the new defines.
-				std::scoped_lock lock(stageMutex);
-				stages.clear();
-			}
 			for (const auto& key : keys) {
 				std::string why;
 				auto rebuild = QueueOptional(key, why);
@@ -562,7 +557,7 @@ namespace SceneRenderer::Family
 			std::mutex mutex;
 			std::vector<EngineDrawPrograms::Impl*> families;
 			bool started = false;  // the runtime had a compiler, so requests compile at once
-			std::vector<std::tuple<EngineDrawPrograms::Impl*, const RE::BSShader*, StageRequest>> pending;
+			std::vector<std::pair<EngineDrawPrograms::Impl*, StageRequest>> pending;
 		};
 
 		StageRegistry& Stages()
@@ -572,7 +567,7 @@ namespace SceneRenderer::Family
 		}
 
 		/** @brief Compiles one stage request into the shader store. Blocks, so call on a compile thread. */
-		void CompileStageRequest(EngineDrawPrograms::Impl& a_impl, const RE::BSShader&, const StageRequest& a_request)
+		void CompileStageRequest(EngineDrawPrograms::Impl& a_impl, const StageRequest& a_request)
 		{
 			try {
 				auto desc = a_impl.StageDescOf(a_request.descriptor, a_request.stage, a_request.variant);
@@ -621,7 +616,7 @@ namespace SceneRenderer::Family
 		auto& registry = Stages();
 		std::scoped_lock lock(registry.mutex);
 		std::erase(registry.families, impl.get());
-		std::erase_if(registry.pending, [&](const auto& a_request) { return std::get<0>(a_request) == impl.get(); });
+		std::erase_if(registry.pending, [&](const auto& a_request) { return a_request.first == impl.get(); });
 	}
 
 	std::size_t EngineDrawPrograms::Built() const
@@ -766,8 +761,13 @@ namespace SceneRenderer::Family
 	{
 		auto& registry = Stages();
 		std::scoped_lock lock(registry.mutex);
-		for (auto* family : registry.families)
+		for (auto* family : registry.families) {
 			family->stale.store(true, std::memory_order_release);
+			// The engine loads its shaders again after a reload, so their stages precompile again with the new defines. Cleared here,
+			// before those loads: the render thread's next Get may come after them.
+			std::scoped_lock stageLock(family->stageMutex);
+			family->stages.clear();
+		}
 	}
 
 	void PrecompileStages(const RE::BSShader& a_shader, bool a_pixel, std::uint32_t a_descriptor)
@@ -790,19 +790,19 @@ namespace SceneRenderer::Family
 					if (registry.started)
 						now.emplace_back(family, request);
 					else
-						registry.pending.emplace_back(family, &a_shader, request);
+						registry.pending.emplace_back(family, request);
 				}
 			}
 		}
 		// As CS's compile jobs, so neither the engine's shader load nor ShaderCompilationTask waits on a compile here.
 		for (const auto& [family, request] : now)
-			SIE::ShaderCache::Instance().RunCompileJob([family, shader = &a_shader, request] { CompileStageRequest(*family, *shader, request); });
+			SIE::ShaderCache::Instance().RunCompileJob([family, request] { CompileStageRequest(*family, request); });
 	}
 
 	void StartStagePrecompile()
 	{
 		auto& registry = Stages();
-		std::vector<std::tuple<EngineDrawPrograms::Impl*, const RE::BSShader*, StageRequest>> pending;
+		std::vector<std::pair<EngineDrawPrograms::Impl*, StageRequest>> pending;
 		{
 			std::scoped_lock lock(registry.mutex);
 			if (registry.started || !RenderGraphRuntime::Get().ShaderCompiler())
@@ -812,9 +812,7 @@ namespace SceneRenderer::Family
 		}
 		if (!pending.empty())
 			logger::info("[DCLF] engine draw programs: {} stage builds kept from the engine's shader load start now", pending.size());
-		for (const auto& request : pending)
-			SIE::ShaderCache::Instance().RunCompileJob([request] {
-				CompileStageRequest(*std::get<0>(request), *std::get<1>(request), std::get<2>(request));
-			});
+		for (const auto& [family, request] : pending)
+			SIE::ShaderCache::Instance().RunCompileJob([family, request] { CompileStageRequest(*family, request); });
 	}
 }

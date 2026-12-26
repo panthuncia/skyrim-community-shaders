@@ -11,8 +11,6 @@ namespace DCLF::Integrations::VolumetricShadows
 {
 	namespace
 	{
-		void* NoView() { return nullptr; }
-
 		// The shared map while the last shadow mask was drawn with directional shadows. At the faces' commit it still holds the last frame's
 		// shadows, since it precedes this frame's mask.
 		std::string_view SharedShadowMapId()
@@ -23,7 +21,7 @@ namespace DCLF::Integrations::VolumetricShadows
 
 		void Install(Api::InstallContext& a_context)
 		{
-			a_context.RegisterFrameTexture({ .name = "volumetric shadows shadow map", .textureRegister = kSharedShadowMapRegister, .view = &NoView, .graphResources = { VolumetricShadowsPasses::kShadowCopyId }, .graphId = &SharedShadowMapId });
+			a_context.RegisterFrameTexture({ .name = "volumetric shadows shadow map", .textureRegister = kSharedShadowMapRegister, .graphResources = { VolumetricShadowsPasses::kShadowCopyId }, .graphId = &SharedShadowMapId, .facesReadGraphId = true });
 		}
 	}
 

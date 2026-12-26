@@ -12,12 +12,10 @@
 #include "Snapshot/Holders.h"
 
 #include "RenderGraph/Fatal.h"
-#include "RenderGraph/FrameAnchors.h"
 #include "SceneRenderer/Gpu/ScenePublish.h"
 #include "SceneRenderer/Gpu/SceneTreeLane.h"
 #include "SceneRenderer/Scene/FrameView/FrameView.h"
 #include "SceneRenderer/Scene/SceneWake.h"
-#include "Snapshot/CopyGroup.h"
 
 #include <algorithm>
 #include <atomic>
@@ -476,18 +474,6 @@ namespace SceneRenderer
 		}
 	}
 
-	void SceneTracker::CollectGeometry(RE::NiAVObject* a_root, std::vector<RE::BSGeometry*>& a_out)
-	{
-		if (!a_root)
-			return;
-
-		// Iterative, because scene subtrees can be deep enough to risk recursion on loader threads.
-		Engine::ForEachLive(a_root, [&](RE::NiAVObject& a_object, std::uint32_t) {
-			if (auto* geometry = a_object.AsGeometry())
-				a_out.push_back(geometry);
-		});
-	}
-
 	void SceneTracker::CountCategoryEdit()
 	{
 		categoryEdits.fetch_add(1, std::memory_order_release);
@@ -517,10 +503,6 @@ namespace SceneRenderer
 						categoryEdits.fetch_add(1, std::memory_order_release);
 				}
 		}
-		// The copy group's captures assume nothing in the world is attached or detached while it runs. The simulation publication's
-		// structure census counts what breaks that: what a member's live structure read could race.
-		if (a_inWorld && Snapshot::CopyGroup::Active())
-			ScenePublish::NoteGroupEdit(::FrameAnchors::IsMainThread());
 		return unheld;
 	}
 

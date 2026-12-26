@@ -223,14 +223,19 @@ namespace SceneRenderer
 	 */
 	inline constexpr std::uint32_t kShadowKeepsCulling = 1u << 28;
 
-	struct ShadowPipelineKeyHash
+	/** @brief A map hash over a key's bytes, for keys without padding. */
+	template <class Key>
+	struct BytesHash
 	{
+		static_assert(std::has_unique_object_representations_v<Key>);
 		using is_avalanching = void;
-		std::uint64_t operator()(const ShadowPipelineKey& a_key) const noexcept
+		std::uint64_t operator()(const Key& a_key) const noexcept
 		{
 			return ankerl::unordered_dense::detail::wyhash::hash(&a_key, sizeof(a_key));
 		}
 	};
+
+	using ShadowPipelineKeyHash = BytesHash<ShadowPipelineKey>;
 
 	/**
 	 * @brief What a geometry slot is found by: the engine's TriShape and its buffers. The address alone is not enough. The scene holds the
@@ -245,23 +250,9 @@ namespace SceneRenderer
 		bool operator==(const GeometryKey&) const = default;
 	};
 
-	struct GeometryKeyHash
-	{
-		using is_avalanching = void;
-		std::uint64_t operator()(const GeometryKey& a_key) const noexcept
-		{
-			return ankerl::unordered_dense::detail::wyhash::hash(&a_key, sizeof(a_key));
-		}
-	};
+	using GeometryKeyHash = BytesHash<GeometryKey>;
 
-	struct PipelineKeyHash
-	{
-		using is_avalanching = void;
-		std::uint64_t operator()(const PipelineKey& a_key) const noexcept
-		{
-			return ankerl::unordered_dense::detail::wyhash::hash(&a_key, sizeof(a_key));
-		}
-	};
+	using PipelineKeyHash = BytesHash<PipelineKey>;
 
 	/**
 	 * @brief Fixed-function state of a pipeline, packed.
@@ -292,7 +283,7 @@ namespace SceneRenderer
 		kRasterSourceAlphaBlend = 1u << 20,
 		// On Lighting keys the same bit: hair whose normal map also holds the flow (State::ExtraShaderDescriptors::HairNormalFlow).
 		kRasterHairNormalFlow = kRasterSourceAlphaBlend,
-		// The next three bits mean different things by key family. On Lighting keys they belong to Api::LightingKeyBits' claimants.
+		// The next three bits mean different things by key family. On Lighting keys they belong to Api::LightingKeyBits' claimant.
 		kRasterLightingSpareShift = 21,
 		// Group 1 blends with depth LESS_EQUAL and writes. Group 2 does not blend and tests EQUAL. No depth bias.
 		kRasterTerrainGroupShift = 24,

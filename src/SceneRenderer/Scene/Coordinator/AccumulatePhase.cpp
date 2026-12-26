@@ -25,9 +25,6 @@ namespace SceneRenderer::Scene
 {
 	namespace
 	{
-		// Asked once each, since the pipeline lane keeps every key it built.
-		ankerl::unordered_dense::set<PipelineKey, PipelineKeyHash> accumulateSettledAsked;
-
 		// Read once, since the features install before any scene work.
 		std::uint32_t TechniqueFlags(std::uint32_t a_technique)
 		{
@@ -315,31 +312,20 @@ namespace SceneRenderer::Scene
 		auto& f = fanoutStats;
 		++f.joinRounds;
 		f.joinEntries += count;
-		const std::uint32_t mode = FanoutMode(count);
+		const bool parallel = UsePool(count);
 		joinMaterialPrepared.clear();
-		if (mode == 0) {
-			for (const auto& entry : accumulateOrder) {
-				JoinResult result;
-				{
-					ShardScope scope(*this, false);
-					EvaluateJoin(entry, false, result);
-				}
-				MergeJoin(entry, result, a_frame);
-			}
-		} else {
-			f.joinParallelRounds += mode == 2 ? 1 : 0;
-			{
-				DCLF_SCENE_PART(JoinsFanout, "CS.DCLF.Accumulate.JoinsFanout");
-				EvaluateJoins(count, mode == 2, joinResults, [&](std::size_t a_index, JoinResult& a_out) { EvaluateJoin(accumulateOrder[a_index], false, a_out); });
-			}
-			{
-				DCLF_SCENE_PART(JoinsFanout, "CS.DCLF.Accumulate.JoinMaterials");
-				PrepareJoinMaterials(count);
-			}
-			DCLF_SCENE_PART(JoinsMerge, "CS.DCLF.Accumulate.JoinsMerge");
-			for (std::size_t i = 0; i < count; ++i)
-				MergeJoin(accumulateOrder[i], joinResults[i], a_frame);
+		f.joinParallelRounds += parallel ? 1 : 0;
+		{
+			DCLF_SCENE_PART(JoinsFanout, "CS.DCLF.Accumulate.JoinsFanout");
+			EvaluateJoins(count, parallel, joinResults, [&](std::size_t a_index, JoinResult& a_out) { EvaluateJoin(accumulateOrder[a_index], false, a_out); });
 		}
+		{
+			DCLF_SCENE_PART(JoinsFanout, "CS.DCLF.Accumulate.JoinMaterials");
+			PrepareJoinMaterials(count);
+		}
+		DCLF_SCENE_PART(JoinsMerge, "CS.DCLF.Accumulate.JoinsMerge");
+		for (std::size_t i = 0; i < count; ++i)
+			MergeJoin(accumulateOrder[i], joinResults[i], a_frame);
 		assert(tables.geometries.size() == geometries && tablesGeneration == generation);
 	}
 
@@ -397,11 +383,11 @@ namespace SceneRenderer::Scene
 			binding.staticFlags = derived.staticFlags;
 			binding.featureBits = derived.featureBits;
 			binding.key = derived.key;
-			tables.MarkMaterialUsed(binding.materialSlot);
+			tables.SetMaterialUsed(binding.materialSlot, true);
 			joinMarkedMaterials.push_back(binding.materialSlot);
 			// A pipeline's template is always a member's property, so a slot never points at a freed property.
 			if (!tables.PipelineUsed(binding.pipelineSlot)) {
-				tables.MarkPipelineUsed(binding.pipelineSlot);
+				tables.SetPipelineUsed(binding.pipelineSlot, true);
 				joinMarkedPipelines.push_back(binding.pipelineSlot);
 				tables.geometryTemplate[binding.pipelineSlot] = property;
 			}
@@ -448,7 +434,7 @@ namespace SceneRenderer::Scene
 		EvaluateJoin(entry, true, result);
 		if (result.kind != JoinResult::Kind::Joined || result.key == a_result.key || pipelineIndex.contains(result.key))
 			return;
-		if (accumulateSettledAsked.insert(result.key).second)
+		if (settledAsked.insert(result.key).second)
 			DrawPipelines::Get().WarmLighting(result.key);
 	}
 
@@ -460,7 +446,7 @@ namespace SceneRenderer::Scene
 		const bool newPipeline = pipelineIt == pipelineIndex.end();
 		if (!newPipeline && !tables.PipelineUsed(pipelineIt->second)) {
 			// The slot's first member's property is the template.
-			tables.MarkPipelineUsed(pipelineIt->second);
+			tables.SetPipelineUsed(pipelineIt->second, true);
 			joinMarkedPipelines.push_back(pipelineIt->second);
 			tables.geometryTemplate[pipelineIt->second] = property;
 		}
@@ -471,7 +457,7 @@ namespace SceneRenderer::Scene
 			a_timer.Add(BuildPart::PipelineEval);
 		}
 		const std::uint32_t pipelineSlot = pipelineIt->second;
-		tables.MarkPipelineUsed(pipelineSlot);
+		tables.SetPipelineUsed(pipelineSlot, true);
 		joinMarkedPipelines.push_back(pipelineSlot);
 		return pipelineSlot;
 	}
@@ -497,17 +483,11 @@ namespace SceneRenderer::Scene
 		permutation.pixelShaderDescriptor = key.runtimePixel;
 		permutation.extraShaderDescriptor = static_cast<std::uint32_t>(State::ExtraShaderDescriptors::InWorld);
 		// AdditiveLighting sets destination blend ONE. Only blended decals and forward objects (FUN_1414b39d0's flag 4) apply their alpha property.
-		if ((descriptors.decalGroup == 2 || descriptors.forward) && alphaBlending &&
+		// A raw-permutation port reads the descriptors as the engine passed them.
+		if (!rules.rawPermutation && (descriptors.decalGroup == 2 || descriptors.forward) && alphaBlending &&
 			static_cast<RE::NiAlphaProperty::AlphaFunction>((alpha->flags >> 5) & 0xF) == RE::NiAlphaProperty::AlphaFunction::kOne)  // GetDestBlendMode
 			permutation.extraShaderDescriptor |= static_cast<std::uint32_t>(State::ExtraShaderDescriptors::AdditiveLighting);
-		permutation.extraFeatureDescriptor = RasterRefraction(key.rasterFlags) ? 0u : Extensions::LightingKeyPermutation(RasterLightingSpare(key.rasterFlags));
-		// A raw-permutation port's pass, which reads the descriptors as the engine passed them.
-		if (rules.rawPermutation) {
-			permutation.vertexShaderDescriptor = key.runtimeVertex;
-			permutation.pixelShaderDescriptor = key.runtimePixel;
-			permutation.extraShaderDescriptor = static_cast<std::uint32_t>(State::ExtraShaderDescriptors::InWorld);
-			permutation.extraFeatureDescriptor = 0u;
-		}
+		permutation.extraFeatureDescriptor = rules.rawPermutation || RasterRefraction(key.rasterFlags) ? 0u : Extensions::LightingKeyPermutation(RasterLightingSpare(key.rasterFlags));
 		// One key bit with two meanings: only ENABLE_LL's Effect and particle shaders read the first, only Lighting's hair the second.
 		if ((key.rasterFlags & kRasterSourceAlphaBlend) && !RasterRefraction(key.rasterFlags))
 			permutation.extraShaderDescriptor |= static_cast<std::uint32_t>((key.rasterFlags & (kRasterEffect | kRasterParticleShader)) ?
@@ -601,7 +581,7 @@ namespace SceneRenderer::Scene
 			a_timer.Add(BuildPart::MaterialEval);
 		}
 		a_materialSlot = materialIt->second;
-		tables.MarkMaterialUsed(a_materialSlot);
+		tables.SetMaterialUsed(a_materialSlot, true);
 		joinMarkedMaterials.push_back(a_materialSlot);
 		a_timer.Add(BuildPart::DedupHit);
 		return Placement::Drawn();
@@ -728,7 +708,7 @@ namespace SceneRenderer::Scene
 		{
 			// Slots are freed only when unreferenced. Parity neutralises any object that dangles.
 			if (Policy::NeutraliseDanglingSlots(slotsFreedThisFrame, passSerial))
-				CheckObjectSlots(frameResolveBuffers);
+				CheckObjectSlots();
 			slotsFreedThisFrame = false;
 		}
 	}
@@ -888,25 +868,14 @@ namespace SceneRenderer::Scene
 			++residentStats.membershipQueued;
 		};
 		const std::size_t count = queue.size();
-		const std::uint32_t mode = FanoutMode(count);
+		const bool parallel = UsePool(count);
 		auto& f = fanoutStats;
 		++f.joinRounds;
 		f.joinEntries += count;
-		if (mode == 0) {
-			for (const std::uint32_t slot : queue) {
-				JoinPre pre;
-				{
-					ShardScope scope(*this, false);
-					EvaluateJoinPre(slot, pre);
-				}
-				merge(slot, pre);
-			}
-			return;
-		}
-		f.joinParallelRounds += mode == 2 ? 1 : 0;
+		f.joinParallelRounds += parallel ? 1 : 0;
 		{
 			DCLF_SCENE_PART(JoinsFanout, "CS.DCLF.Accumulate.BindFanout");
-			EvaluateJoins(count, mode == 2, joinPres, [&](std::size_t a_index, JoinPre& a_out) { EvaluateJoinPre(queue[a_index], a_out); });
+			EvaluateJoins(count, parallel, joinPres, [&](std::size_t a_index, JoinPre& a_out) { EvaluateJoinPre(queue[a_index], a_out); });
 		}
 		{
 			DCLF_SCENE_PART(JoinsMerge, "CS.DCLF.Accumulate.BindMerge");

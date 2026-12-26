@@ -104,7 +104,6 @@ namespace SceneRenderer::ScenePublish
 	{
 		std::vector<Entry> entries;  // a geometry may be there twice with the same listed root: the first one stands
 		std::uint64_t version = 0;
-		std::uint64_t buildNs = 0;  // the sampling job's time to make it
 		Kept() = default;
 		Kept(const Kept&) = delete;
 		Kept& operator=(const Kept&) = delete;
@@ -248,19 +247,6 @@ namespace SceneRenderer::ScenePublish
 	/** @brief a_node's kind if the portal culls act on it. By its vtable, which tells the exact class. Any thread. */
 	std::optional<GateNode::Kind> GateKindOf(const RE::NiAVObject& a_node);
 
-	/** @brief What an in-world attach reads of one node, beside the capture's records. */
-	struct SeedNode
-	{
-		float bound[4]{};  // worldBound centre and radius
-		std::uint8_t lodType = 0;
-		bool ignoreFade = false;
-		std::uint8_t gate = 0;  // 0 for none, else 1 + GateNode::Kind
-		std::uint8_t cullingMode = 0;
-		bool shape = false;
-	};
-	/** @brief Where a_node is alive and holds still. */
-	SeedNode ReadSeedNode(const RE::NiAVObject& a_node);
-
 	/** @brief An object's chain as the portal culls see it, as its last in-world attach or edit left it: CS's copy, read with no engine access. */
 	struct GateFacts
 	{
@@ -302,8 +288,8 @@ namespace SceneRenderer::ScenePublish
 		Root      // a root's dependent
 	};
 
-	/** @brief A row's other half was composed (a_composed), or a value was missing. Any thread. */
-	void NoteRead(bool a_composed, ReadKind a_kind) noexcept;
+	/** @brief A row's other half could not be composed: a value was missing. Any thread. */
+	void NoteMissing(ReadKind a_kind) noexcept;
 
 	/**
 	* @brief Any thread, right after the write: a fade node's current fade, LOD type or kIgnoreFade may have changed. Takes those values now,
@@ -391,9 +377,6 @@ namespace SceneRenderer::ScenePublish
 	* world. A root with a parent follows its child edits.
 	*/
 	void NoteAlwaysRender(const RE::NiAVObject& a_root, bool a_listed);
-
-	/** @brief Any thread: an in-world attach or detach while an update's copy group ran (the members' live structure reads could see it). */
-	void NoteGroupEdit(bool a_mainThread) noexcept;
 
 	/** @brief The [SimPub] scene part. */
 	std::string Stats();

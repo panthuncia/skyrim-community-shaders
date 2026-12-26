@@ -58,6 +58,7 @@ namespace SceneRenderer
 	bool DrawsShadowViews();
 	// From DCLF's FrameView.cpp. False during a load hold.
 	bool EpochsRun();
+	// From DrawcallLimitFix.cpp.
 	bool InDepthPass();
 }
 

@@ -78,7 +78,7 @@ namespace SceneRenderer::Extensions
 	{
 		/**
 		 * @brief Every frame texture's graph ids once each, for the colour passes. With a_faces, the reflection faces' ids: a texture's
-		 * own faces ids when it has them (per-epoch views), else its graph ids if it has a view.
+		 * own faces ids when it has them (per-epoch views), else its graph ids if the faces read them.
 		 */
 		std::vector<std::string_view> GraphIdsOf(bool a_faces)
 		{
@@ -91,7 +91,7 @@ namespace SceneRenderer::Extensions
 			for (const auto& texture : RegisteredFrameTextures())
 				if (a_faces && texture.FacesOwnIds())
 					add(texture.facesGraphResources);
-				else if (!a_faces || texture.view)
+				else if (!a_faces || texture.FacesRead())
 					add(texture.graphResources);
 			return ids;
 		}
@@ -490,7 +490,7 @@ namespace SceneRenderer::Extensions
 			if (s_log.Note(a_reader, a_register, a_read)) {
 				const auto who = GraphTextureWho(a_reader, a_register, a_name);
 				if (a_read.empty())
-					logger::info("[DCLF] {} reads its D3D11 view", who);
+					logger::info("[DCLF] {} reads the engine's view", who);
 				else
 					logger::info("[DCLF] {} reads the graph resource '{}' (descriptor {})", who, a_read, a_index);
 			}
@@ -530,10 +530,7 @@ namespace SceneRenderer::Extensions
 
 	ID3D11ShaderResourceView* MainViewOf(const FrameTextureEntry& a_texture)
 	{
-		auto* view = a_texture.view ? a_texture.view() : nullptr;
-		if (!view && a_texture.standingView)
-			view = a_texture.standingView();
-		return static_cast<ID3D11ShaderResourceView*>(view);
+		return a_texture.view ? static_cast<ID3D11ShaderResourceView*>(a_texture.view()) : nullptr;
 	}
 
 	std::string_view MainGraphIdOf(const FrameTextureEntry& a_texture)

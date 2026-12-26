@@ -320,7 +320,7 @@ namespace SceneRenderer
 				return false;
 			const auto* built = static_cast<const DrawPipelines::Impl::FamilyBuilt*>(a_catalog->families[f].pipelines.get());
 			const auto kind = Extensions::DrawFamilyOf(a_family).contribution.program.signature;
-			const bool instanceWord = kind == Api::DrawFamilySignature::InstanceWordDrawInstanced || kind == Api::DrawFamilySignature::InstanceWordDrawIndexedInstanced;
+			const bool instanceWord = kind == Api::DrawFamilySignature::InstanceWordDrawIndexedInstanced;
 			a_out = FamilyPipelines{ built->depth->GetHandle(), built->colours[0]->GetHandle(), built->colours[1] ? built->colours[1]->GetHandle() : rhi::PipelineHandle{},
 				signature->GetHandle(), instanceWord && !impl.instanceWord ? 4u : 0u, built->frontCCW ? 1u : 0u };
 			return true;

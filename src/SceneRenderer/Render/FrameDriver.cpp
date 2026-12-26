@@ -1004,11 +1004,7 @@ namespace SceneRenderer
 
 	void FrameDriver::Prepass()
 	{
-		auto& view = Scene::FrameView::Get();
-		// The only point in the frame where `currentAccumulator` is the main camera's, so latch it for the frame.
-		view.LatchAccumulator();
-		// The main camera's shadow state is current here.
-		view.RefreshFrameConstants();
+		Scene::FrameView::Get().RefreshFrameConstants();
 	}
 
 	bool FrameDriver::OcclusionReady(std::uint32_t a_map)

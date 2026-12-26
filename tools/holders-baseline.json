@@ -23,7 +23,6 @@
   "src/SceneRenderer/EngineAccess/Capture/SceneEvents.cpp": 1,
   "src/SceneRenderer/EngineAccess/Capture/SceneEvents.h": 1,
   "src/SceneRenderer/EngineAccess/Capture/SceneTracker.h": 3,
-  "src/SceneRenderer/EngineAccess/Capture/SkinPartitionWatch.cpp": 1,
   "src/SceneRenderer/Gpu/FrameValuesImpl.h": 1,
   "src/SceneRenderer/Gpu/ScenePublish.h": 2,
   "src/SceneRenderer/Gpu/SceneTreeLane.cpp": 1,

@@ -16,11 +16,7 @@
 
 namespace SceneRenderer
 {
-	namespace
-	{
-		using namespace SceneCapture;
-
-	}
+	using namespace SceneCapture;
 
 	void SceneMirror::Use(const void* a_property, const void* a_layer, const void* a_alpha, int a_delta)
 	{

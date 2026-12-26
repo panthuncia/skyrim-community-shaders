@@ -60,8 +60,7 @@ namespace SceneRenderer::Family
 	void RunSetups();
 
 	/**
-	 * @brief Once a render frame, from the first family batch. Lets the render thread's buffer registry drop dead entries and take
-	 * DXVK's buffer moves, whether or not grass and tree LOD run.
+	 * @brief Once a render frame, from the first family batch. Lets the render thread's buffer registry drop dead entries, whether or not grass and tree LOD run.
 	 */
 	void BeginBatch();
 
@@ -100,7 +99,7 @@ namespace SceneRenderer::Family
 	GeometryResult LatchGeometry(const TriShape* a_shape, std::uint32_t a_start, std::uint32_t a_triangles, std::uint64_t a_shaderVertexDesc,
 		std::uint32_t a_topology, Geometry& a_out, Owners& a_owners, std::string* a_detail = nullptr);
 
-	/** @brief The viewport SetDirtyStates would set, and its depth range. */
+	/** @brief A draw's viewport and its depth range, the whole one by default. */
 	struct Viewport
 	{
 		std::array<std::uint32_t, 4> rect{};
@@ -108,9 +107,8 @@ namespace SceneRenderer::Family
 	};
 
 	/**
-	 * @brief The shadow state's viewport, with the depth bias mode's offset taken off its maximum depth
-	 * (CreateDepthBiasViewportOffsets' table, SE 0x141794530, AE 0x1419db270). Inside a native RenderWorld point, FrameViewport of
-	 * the point's targets instead: the live viewport takes a new window size before the frame's targets do.
+	 * @brief FrameViewport of the world point in scope (WorldPass::Current): its targets follow the adopted revision, while the engine's
+	 * own viewport takes a new window size before them. Fatal outside a world point.
 	 */
 	Viewport LatchViewport(std::uint32_t a_depthBias);
 

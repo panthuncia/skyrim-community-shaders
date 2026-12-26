@@ -43,7 +43,7 @@ namespace SceneRenderer::Scene
 						  dependentsLeft = 0;
 			std::uint64_t moversTouched = 0, rootsTouched = 0, dependentsTouched = 0, logSlots = 0;
 			std::uint64_t dirtyRoots = 0, dirtyRootsWhole = 0, rootDependentsScheduled = 0, rootDependentsListed = 0;
-			std::uint64_t scans = 0, scansWhole = 0, staleSlots = 0, scanChecked = 0, scanObjects = 0, scanScheduled = 0;
+			std::uint64_t scans = 0, staleSlots = 0, scanChecked = 0, scanObjects = 0, scanScheduled = 0;
 		} placementDeltaStats;
 		std::uint32_t placementDeltaWindow = 0;
 		// Keys only.

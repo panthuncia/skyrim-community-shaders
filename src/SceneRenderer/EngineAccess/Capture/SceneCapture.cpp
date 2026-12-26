@@ -653,7 +653,7 @@ namespace SceneRenderer::SceneCapture
 		r.rtti = property.GetRTTI();
 		r.flags = a_property.flags.underlying();
 		r.material = a_material;
-		r.fadeNode = Engine::Lifetime::FadeNodeKeyOf(&a_property).Raw();
+		r.fadeNode = Engine::Lifetime::FadeNodeKeyOf(&a_property);
 		r.controllers = property.GetControllers() != nullptr;
 		// What the captures below may read. A port that snapshots its property has the property in the material's place (MaterialPort::TakeMaterial).
 		const auto* held = a_readMaterial && static_cast<const void*>(a_material) != &a_property ? a_material : nullptr;

@@ -392,7 +392,7 @@ namespace SceneRenderer::Extensions
 		{
 			const auto r = a_texture.textureRegister;
 			const bool graphIds = std::ranges::any_of(a_texture.graphResources, [](std::string_view a_id) { return !a_id.empty(); });
-			if (a_texture.name.empty() || (!a_texture.view && !a_texture.graphId) || (a_texture.graphId && !graphIds) || (a_texture.standingGraphId && !a_texture.graphId) || (a_texture.standingView && !a_texture.view) ||
+			if (a_texture.name.empty() || (!a_texture.view && !a_texture.graphId) || (a_texture.graphId && !graphIds) || ((a_texture.standingGraphId || a_texture.facesReadGraphId || a_texture.depth) && !a_texture.graphId) ||
 				r < kPixelTextureSlots || r >= kTextureRegisters)
 				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} registered an incomplete frame texture", a_who));
 			RequireFreeRegister(a_lists, a_who, fmt::format("frame texture {}", a_texture.name), r);
@@ -400,8 +400,8 @@ namespace SceneRenderer::Extensions
 			if (a_lists.frameTextures.size() >= kFrameTextureSlots)
 				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{}'s frame texture {} is one past kFrameTextureSlots: grow it first", a_who, a_texture.name));
 			a_lists.frameTextureIndices[r] = static_cast<std::uint8_t>(a_lists.frameTextures.size());
-			a_lists.frameTextures.push_back({ std::string(a_texture.name), r, a_texture.view, a_texture.standingView, a_texture.graphResources,
-				a_texture.facesGraphResources, a_texture.graphId, a_texture.standingGraphId, a_texture.depth });
+			a_lists.frameTextures.push_back({ std::string(a_texture.name), r, a_texture.view, a_texture.graphResources,
+				a_texture.facesGraphResources, a_texture.graphId, a_texture.facesReadGraphId, a_texture.standingGraphId, a_texture.depth });
 		}
 
 		/** @brief Adds a_data. */
@@ -552,7 +552,7 @@ namespace SceneRenderer::Extensions
 			auto& rules = a_lists.lightingJoinRules;
 			auto& masks = rules.passMasks;
 			const bool empty = !a_rules.pixelKeep && !a_rules.pixelMoveFrom && !a_rules.rawWhen && !a_rules.rawSet && !a_rules.rawFlip && !a_rules.derivePass;
-			if (empty || (a_rules.pixelKeep & ~kLightingPixelSplitBits) || ((a_rules.rawSet || a_rules.rawFlip) && !a_rules.rawWhen))
+			if (empty || (a_rules.pixelKeep & ~kLightingPixelSplitBits) || (a_rules.pixelMoveTo && !a_rules.pixelMoveFrom) || ((a_rules.rawSet || a_rules.rawFlip) && !a_rules.rawWhen))
 				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} registered incomplete Lighting pass rules", a_who));
 			// SetupGeometry's raw technique takes only one rule.
 			if (a_rules.rawWhen && masks.rawWhen)
@@ -927,7 +927,7 @@ namespace SceneRenderer::Extensions
 			void RegisterEntryClass(const Api::EntryClassContribution& a_class) override
 			{
 				// ownMotion means no events, so it requires everyFrame.
-				if (a_class.entryClass == Api::EntryClass::None || a_class.entryClass >= Api::EntryClass::Count || a_class.name.empty() ||
+				if (a_class.entryClass == Api::EntryClass::None || a_class.entryClass >= Api::EntryClass::Count || a_class.name.empty() || !a_class.ownerFormType ||
 					(a_class.ownMotion && !a_class.everyFrame))
 					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} registered an incomplete entry class contribution", feature));
 				const auto index = static_cast<std::size_t>(a_class.entryClass);
@@ -1009,12 +1009,10 @@ namespace SceneRenderer::Extensions
 				                           depthOnly == (pipeline.colour == Pipeline::Colour::None) && (!depthOnly || pipeline.depth == Pipeline::Depth::Own) &&
 				                           mainDepth == (pipeline.depth == Pipeline::Depth::Main) &&
 				                           (pipeline.depth != Pipeline::Depth::Own || depthOnly) &&
-				                           (pipeline.cull != Pipeline::Cull::TwoPass || pipeline.depth != Pipeline::Depth::Main) &&
-				                           pipeline.hzbSlots <= Api::kMaxViewHzbSlots && (!pipeline.hzbSlots || pipeline.hzbSlots >= view.shape.faces);
+				                           (pipeline.cull != Pipeline::Cull::TwoPass || pipeline.depth != Pipeline::Depth::Main);
 				if (!pipelineValid)
-					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} registers view set {} with a pipeline its target cannot take (cull {}, depth {}, colour {}, {} pyramid "
-																		   "slots)",
-																   feature, view.shape.name, static_cast<int>(pipeline.cull), static_cast<int>(pipeline.depth), static_cast<int>(pipeline.colour), pipeline.hzbSlots));
+					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} registers view set {} with a pipeline its target cannot take (cull {}, depth {}, colour {})",
+																   feature, view.shape.name, static_cast<int>(pipeline.cull), static_cast<int>(pipeline.depth), static_cast<int>(pipeline.colour)));
 				for (const auto& other : lists.views)
 					if (other.shape.name == view.shape.name || other.shape.prefix == view.shape.prefix)
 						::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} registers view set {}, whose name or prefix another set has", feature, view.shape.name));
@@ -1153,7 +1151,7 @@ namespace SceneRenderer::Extensions
 			void RegisterFrameConstantRow(const Api::FrameConstantRow& a_row) override { AddFrameConstantRow(lists, feature, a_row); }
 			void RegisterFrameTexture(const Api::FrameTexture& a_texture) override { AddFrameTexture(lists, feature, a_texture); }
 
-			Api::ShadingFieldId RegisterShadingField(const Api::ShadingFieldContribution& a_field) override
+			void RegisterShadingField(const Api::ShadingFieldContribution& a_field) override
 			{
 				if (a_field.field >= Api::ShadingRowField::Count || a_field.name.empty() || !a_field.capture ||
 					(a_field.members != Api::EntryClass::None && !a_field.membership) || a_field.members >= Api::EntryClass::Count ||
@@ -1163,7 +1161,6 @@ namespace SceneRenderer::Extensions
 					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} contributes shading field {} ({}), which another registration has", feature,
 																   a_field.name, static_cast<std::uint32_t>(a_field.field)));
 				lists.shadingFields.push_back(a_field);
-				return { static_cast<std::uint32_t>(lists.shadingFields.size() - 1) };
 			}
 
 			void RegisterMainCullInput(const Api::MainCullInputContribution& a_input) override
@@ -1256,12 +1253,10 @@ namespace SceneRenderer::Extensions
 
 			void RegisterLightingKeyBits(const Api::LightingKeyBits& a_bits) override
 			{
-				if (!a_bits.keyBits || !a_bits.permutation)
-					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} registered incomplete Lighting key bits", feature));
-				auto& rules = lists.lightingJoinRules;
-				if (rules.keyBitsCount == rules.keyBits.size())
-					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} registered Lighting key bits past the {} claimants (kLightingKeyBitsSlots)", feature, rules.keyBits.size()));
-				rules.keyBits[rules.keyBitsCount++] = a_bits;
+				auto& keyBits = lists.lightingJoinRules.keyBits;
+				if (!a_bits.keyBits || !a_bits.permutation || keyBits.keyBits)
+					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} registered incomplete Lighting key bits, or a second claim to them", feature));
+				keyBits = a_bits;
 			}
 
 			void RegisterLightingPassRules(const Api::LightingPassRules& a_rules) override { AddLightingPassRules(lists, feature, a_rules); }
@@ -1308,10 +1303,10 @@ namespace SceneRenderer::Extensions
 			if (feature.install)
 				feature.install(context);
 		}
-		// Integrations install after every feature, because they may name what a feature registered. They have no early hooks.
+		// Integrations install after every feature, because they may name what a feature registered. Nothing calls hooks of theirs.
 		for (const auto& integration : a_integrations) {
-			if (integration.earlyHooks)
-				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("integration {} has early hooks", integration.name));
+			if (integration.earlyHooks || integration.preflight)
+				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("integration {} has early hooks or a preflight", integration.name));
 			context.feature = integration.name;
 			if (integration.install)
 				integration.install(context);

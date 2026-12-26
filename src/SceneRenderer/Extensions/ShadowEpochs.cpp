@@ -1,9 +1,6 @@
 // The shadow epochs' entry.
 
 #include "SceneRenderer/Extensions/ShadowEpochs.h"
-#include "RenderGraph/Fatal.h"
-
-#include <utility>
 
 namespace SceneRenderer::Extensions
 {
@@ -16,9 +13,6 @@ namespace SceneRenderer::Extensions
 
 	void ResolveShadowEpochs(const Api::ShadowEpochsContribution& a_registered)
 	{
-		static bool once = false;
-		if (std::exchange(once, true))
-			::RenderGraph::Fatal("Drawcall Limit Fix", "the shadow epochs were resolved twice");
 		if (!a_registered.afterShadowMaps)
 			return;
 		shadowEpochs = a_registered;

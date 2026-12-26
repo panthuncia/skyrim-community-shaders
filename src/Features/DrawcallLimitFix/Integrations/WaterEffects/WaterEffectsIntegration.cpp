@@ -10,14 +10,11 @@ namespace DCLF::Integrations::WaterEffects
 {
 	namespace
 	{
-		// The graph texture has no view. The callback is there so the reflection's faces read the id too.
-		void* NoView() { return nullptr; }
-
 		std::string_view CausticsId() { return globals::features::waterEffects.loaded ? ::WaterEffects::kCausticsId : std::string_view{}; }
 
 		void Install(Api::InstallContext& a_context)
 		{
-			a_context.RegisterFrameTexture({ .name = "water effects caustics", .textureRegister = kCausticsRegister, .view = &NoView, .graphResources = { ::WaterEffects::kCausticsId }, .graphId = &CausticsId });
+			a_context.RegisterFrameTexture({ .name = "water effects caustics", .textureRegister = kCausticsRegister, .graphResources = { ::WaterEffects::kCausticsId }, .graphId = &CausticsId, .facesReadGraphId = true });
 		}
 	}
 

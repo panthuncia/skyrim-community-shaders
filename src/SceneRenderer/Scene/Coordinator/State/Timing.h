@@ -35,7 +35,7 @@ namespace SceneRenderer
 	enum class ScenePart : std::uint32_t
 	{
 		CategoryNodes,     // the attach queue's drain and RefreshCategoryNodes
-		AttachDetach,      // AddSubtree per attach, EraseTracked per detach
+		AttachDetach,      // MergeSubtree per attach, EraseTracked per detach
 		Validate,          // ValidateSlice
 		StructuralEvents,  // the fade, property, node and switch queues' drains
 		Prologue,          // used sets, change log trim, LOD fade settings, GpuResources::BeginFrame

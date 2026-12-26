@@ -193,9 +193,9 @@ namespace DCLF::Reports
 				text += fmt::format(
 					"[DCLF] material records (the scene work's, from captures and the frame's sources): {:.1f} captures applied, {:.2f} records "
 					"rewritten, {} rewrites waiting on a later frame's sources, {} uncovered; {:.1f} signature samples, {:.2f} applications to "
-					"{:.1f} slots; {:.1f} watched transforms, {:.2f} written a pass{}\n",
+					"{:.1f} slots; {:.1f} watched transforms a pass{}\n",
 					r.captured / n, r.rewritten / n, r.retried, r.uncovered, r.samples / n, r.applications / n, r.slotsApplied / n, r.transformsWatched / n,
-					r.transformsWritten / n, r.uncovered ? " <- MATERIAL PORT" : "");
+					r.uncovered ? " <- MATERIAL PORT" : "");
 				r = {};
 			}
 			V::componentsReportText(s, Api::ReportPoint::SceneCoordinatorMaterials, text);
@@ -442,7 +442,7 @@ namespace DCLF::Reports
 				logger::info("{}", line);
 			if (stats.projectedUV || stats.landBlend)
 				logger::info("[DCLF] projected UV / terrain (the last pass): {} projected candidates, {} terrain candidates, projected textures {}", stats.projectedUV, stats.landBlend,
-					V::projectedTextures().valid ? "captured" : "not seen yet");
+					Scene::Channels::Get().projectedPosted.Read() ? "captured" : "not seen yet");
 			if (const auto [fading, fadingFrames] = s.TakeFadingDrawn(); fading)
 				logger::info("[DCLF] fading: {} screen-door fading objects drawn by DCLF over {} frames", fading, fadingFrames);
 			V::componentsReportLines(s, Api::ReportPoint::SceneCoordinatorLastPass, a_sceneFrame);

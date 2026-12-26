@@ -30,7 +30,6 @@ namespace DCLF::Features::ParticleShader
 			.keyName = "particle-shader",
 			.sourcePath = "Data/Shaders/Particle.hlsl",
 			.nativeNote = "particle shader glows stay with the precipitation client",
-			.stages = Api::ProgramStages::VertexPixel,
 			.build = Api::ProgramBuild::ForwardOrDecal,
 			.rowBlocks = false,
 			.rootViewsForwardOnly = true,

@@ -30,8 +30,7 @@ namespace SceneRenderer::ScenePublish
 		std::uint8_t formType = 0;
 		std::uint8_t gate = 0;  // as NodeRecord::gate
 		std::uint8_t cullingMode = 0;
-		bool shape = false;      // its gate tests its shape
-		bool mainOwned = false;  // the main thread writes what its reference owns
+		bool shape = false;  // its gate tests its shape
 	};
 
 	/** @brief One change of the graph. Its number orders it among all others. */
@@ -83,11 +82,10 @@ namespace SceneRenderer::ScenePublish
 
 	/**
 	* @brief a_nodes' objects for a message. a_nodes is a capture's node list: the root first, then its subtree depth first, with a node's
-	* children in descending slot order (Engine::ForEachLive). a_gates are in the records' order. a_mainOwned(reference, form type) is whether
-	* the main thread writes what the reference owns. False when the list is not such a walk.
+	* children in descending slot order (Engine::ForEachLive). a_gates are in the records' order. False when the list is not such a walk.
 	*/
-	template <class Nodes, class MainOwned>
-	bool TreeObjectsOf(const Nodes& a_nodes, const std::vector<TreeGate>& a_gates, MainOwned&& a_mainOwned, std::vector<TreeObject>& a_out)
+	template <class Nodes>
+	bool TreeObjectsOf(const Nodes& a_nodes, const std::vector<TreeGate>& a_gates, std::vector<TreeObject>& a_out)
 	{
 		struct Level
 		{
@@ -123,7 +121,6 @@ namespace SceneRenderer::ScenePublish
 				object.reference = record.userData;
 				object.formType = record.formType;
 				object.formID = record.formID;
-				object.mainOwned = a_mainOwned(record.userData, record.formType);
 			}
 			object.kind = record.kind;
 			object.gate = record.gate;
@@ -237,8 +234,6 @@ namespace SceneRenderer::ScenePublish
 			items.Published(a_epoch);
 			heads.Published(a_epoch);
 		}
-		std::size_t Bytes() const { return items.Uses().bytes + heads.Uses().bytes; }
-		std::size_t CurrentBytes() const { return items.Uses().current * PageItems * sizeof(Item) + Buckets * sizeof(std::uint32_t); }
 
 	private:
 		org::async::PagedArray<Item, PageItems> items;
@@ -297,7 +292,6 @@ namespace SceneRenderer::ScenePublish
 			std::uint8_t gate = 0;
 			std::uint8_t cullingMode = 0;
 			bool shape = false;
-			bool mainOwned = false;
 			bool world = false;  // a named root (AddRoot): what hangs under it is in the world
 			bool gone = false;   // it left and no message can still bring it back: the engine may have freed it and made another object there
 			Owner former;        // without a parent: the owner its last parent gave it
@@ -523,17 +517,7 @@ namespace SceneRenderer::ScenePublish
 		/** @brief What the owner's calls did. */
 		struct Counts
 		{
-			std::uint64_t objects = 0;       // brought by messages
-			std::uint64_t behind = 0;        // brought or ended by a message older than what the tree had
-			std::uint64_t leftOut = 0;       // links that ended because a newer child list didn't name them
-			std::uint64_t foundLeaving = 0;  // links that a capture made while their end was under way
-			std::uint64_t slotsMoved = 0;    // children a newer message found in another slot of the same parent
-			std::uint64_t removed = 0;
-			std::uint64_t strangers = 0;  // removed without a capture, though something was attached to it: a parent that no message brought
 			std::uint64_t versions = 0;
-			std::uint64_t memberBuilds = 0, membersBuilt = 0;
-			std::size_t longest = 0;     // the most members of one reference
-			std::uint64_t kept = 0;      // left the world and stayed known
 			std::uint64_t replaced = 0;  // kept entries a newer message named, which started again
 		};
 		Counts counts;
@@ -568,7 +552,6 @@ namespace SceneRenderer::ScenePublish
 					Link(Known(object.key), root, object.slot, a_message.number);
 				return;
 			}
-			counts.objects += a_message.objects.size();
 			// What a gate does may have changed as well.
 			gates += std::ranges::any_of(a_message.objects, [](const TreeObject& a_object) { return a_object.gate != 0; });
 			places.clear();
@@ -577,8 +560,6 @@ namespace SceneRenderer::ScenePublish
 				places.push_back(at);
 				if (entries[at].list <= a_message.number)
 					Describe(at, object);
-				else
-					++counts.behind;
 			}
 			// With the next version.
 			lastEntered = counts.versions + 1;
@@ -692,8 +673,6 @@ namespace SceneRenderer::ScenePublish
 		std::size_t Held() const { return heldNow; }
 		/** @brief The objects that only a link named so far. */
 		std::size_t Strangers() const { return strangers; }
-		std::size_t Bytes() const { return entries.Bytes() + references.Bytes(); }
-		std::size_t VersionBytes() const { return entries.CurrentBytes() + references.CurrentBytes(); }
 		/** @brief Versions that wait for a reader. */
 		std::size_t Waiting() const { return retired.Size(); }
 
@@ -763,18 +742,13 @@ namespace SceneRenderer::ScenePublish
 
 		void Link(std::uint32_t a_at, std::uint32_t a_parent, std::uint32_t a_slot, std::uint64_t a_number)
 		{
-			if (entries[a_at].link > a_number) {
-				++counts.behind;
+			if (entries[a_at].link > a_number)
 				return;
-			}
 			if (a_parent != kNoEntry && entries[a_parent].list > a_number) {
 				sides[a_at].named = (std::max)(sides[a_at].named, entries[a_parent].list);
 				a_parent = kNoEntry;
-				++counts.leftOut;
-			} else if (a_parent != kNoEntry && sides[a_at].from > a_number && sides[a_at].parent == entries[a_parent].key) {
+			} else if (a_parent != kNoEntry && sides[a_at].from > a_number && sides[a_at].parent == entries[a_parent].key)
 				a_parent = kNoEntry;
-				++counts.foundLeaving;
-			}
 			if (a_parent != kNoEntry)
 				sides[a_parent].named = (std::max)(sides[a_parent].named, a_number);
 			const bool same = a_parent != kNoEntry && entries[a_at].parent == a_parent;
@@ -797,7 +771,6 @@ namespace SceneRenderer::ScenePublish
 				}
 			}
 			auto& entry = entries.Edit(a_at);
-			counts.slotsMoved += same && entry.slot != a_slot;
 			if (a_parent != kNoEntry && (!same || entry.slot != a_slot))
 				moved.push_back(entry.key);
 			entry.link = a_number;
@@ -832,10 +805,8 @@ namespace SceneRenderer::ScenePublish
 				side.parent = a_parent;
 			}
 			const auto parent = entries[a_at].parent;
-			if (parent != kNoEntry && entries[parent].key == a_parent && entries[a_at].link < a_number) {
+			if (parent != kNoEntry && entries[parent].key == a_parent && entries[a_at].link < a_number)
 				Unlink(a_at);
-				++counts.foundLeaving;
-			}
 		}
 		/** @brief a_at's child list is the capture's numbered a_number, whose children are linked. */
 		void EndUnnamed(std::uint32_t a_at, std::uint64_t a_number)
@@ -847,7 +818,6 @@ namespace SceneRenderer::ScenePublish
 					// What ended it has a lower number, and may still come with another parent.
 					sides[child].named = (std::max)(sides[child].named, a_number);
 					Unlink(child);
-					++counts.leftOut;
 				}
 				child = next;
 			}
@@ -871,7 +841,6 @@ namespace SceneRenderer::ScenePublish
 			entry.gate = a_object.gate;
 			entry.cullingMode = a_object.cullingMode;
 			entry.shape = a_object.shape;
-			entry.mainOwned = a_object.mainOwned;
 			entry.gone = false;
 			if (held != a_object.reference) {
 				LetGoOf(a_at, held);
@@ -891,13 +860,9 @@ namespace SceneRenderer::ScenePublish
 				--heldNow;
 			}
 			keptNow -= side.kept;
-			if (!side.described) {
-				--strangers;
-				counts.strangers += side.named != 0;
-			}
+			strangers -= !side.described;
 			side = {};
 			entries.Remove(a_at);
-			++counts.removed;
 		}
 
 		/** @brief a_at left the world with nothing under it, and no older message can bring it back. */
@@ -923,7 +888,6 @@ namespace SceneRenderer::ScenePublish
 			}
 			if (!std::exchange(side.kept, true)) {
 				kept.push_back(a_at);
-				++counts.kept;
 				++keptNow;
 			}
 		}
@@ -1043,9 +1007,6 @@ namespace SceneRenderer::ScenePublish
 				std::ranges::copy(members, list.get());
 				row.members = list.release();
 			}
-			++counts.memberBuilds;
-			counts.membersBuilt += members.size();
-			counts.longest = (std::max)(counts.longest, members.size());
 		}
 
 		Entries entries;

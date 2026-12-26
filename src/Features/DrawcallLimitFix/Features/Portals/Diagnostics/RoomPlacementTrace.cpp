@@ -287,7 +287,7 @@ namespace DCLF::Features::Portals
 				logger::warn("[DCLF] room placement trace off: {}", ringOff);
 			return;
 		}
-		if (!SceneWriter::SubscribeCall(SWF_HOOK_CELL_PLACE_3D, &OnPlace3D)) {
+		if (!SceneWriter::Subscribe(SWF_EVENT_CALL(SWF_HOOK_CELL_PLACE_3D), &OnPlace3D, SWF_PHASE_PRE | SWF_PHASE_POST)) {
 			ringOff = "SceneWriterFramework refused the room placement hook's subscription";
 			return;
 		}

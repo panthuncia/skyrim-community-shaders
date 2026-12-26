@@ -55,11 +55,9 @@ namespace SceneRenderer::Api
 		// Plain non-indexed draw arguments, one draw or an array with a GPU count.
 		// SV_InstanceID counts from the first instance only on Vulkan, so stages that read it must not use a first instance.
 		DrawInstanced,
-		// The same arguments after a word holding the first instance, 20 bytes per draw.
+		// Indexed arguments after a word holding the first instance, 24 bytes per draw. The family binds its own R16 index buffer in main.record.
 		// D3D12's SV_InstanceID ignores the first instance. Below Shader Model 6.8 the word goes to kDrawPushInstance for the stage to
 		// add. With 6.8 the stage adds SV_StartInstanceLocation (DCLF_START_INSTANCE_INPUT), and the draw starts past the word, as on Vulkan.
-		InstanceWordDrawInstanced,
-		// The instance word, then indexed arguments, 24 bytes per draw. The family binds its own R16 index buffer in main.record.
 		InstanceWordDrawIndexedInstanced,
 	};
 
@@ -144,12 +142,6 @@ namespace SceneRenderer::Api
 		Count,
 	};
 
-	/** @brief The stages a family's programs are built of. */
-	enum class ProgramStages : std::uint8_t
-	{
-		VertexPixel,  // vertex and pixel stages only
-	};
-
 	/** @brief How a family's pipelines are built from its program. */
 	enum class ProgramBuild : std::uint8_t
 	{
@@ -172,7 +164,6 @@ namespace SceneRenderer::Api
 		ProgramFamily family = ProgramFamily::Count;
 		std::uint8_t shaderType = 0xFF;
 		std::string_view name, keyName, sourcePath, nativeNote;
-		ProgramStages stages = ProgramStages::VertexPixel;
 		ProgramBuild build = ProgramBuild::ForwardOrDecal;
 		bool rowBlocks = true;
 		bool rootViewsForwardOnly = false;

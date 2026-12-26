@@ -127,7 +127,6 @@ namespace SceneRenderer::Scene
 				++referenceStats.pins;
 			}
 		}
-		categorySignature = capture->signature;
 		viewRoots = capture->viewRoots;
 		const auto& current = capture->nodes;
 		const auto& currentRoots = capture->roots;
@@ -500,8 +499,6 @@ namespace SceneRenderer::Scene
 			if (const auto erased = erasedByDetach.find(a_geometry); erased != erasedByDetach.end()) {
 				// A load moves many at once, so the lines are capped.
 				constexpr std::uint32_t kSplitMoveLines = 2, kSplitMoveWindow = 600;
-				static std::uint32_t splitWindow = ~0u;
-				static ankerl::unordered_dense::map<const void*, std::uint32_t> splitLines;
 				if (sceneFrame / kSplitMoveWindow != splitWindow) {
 					splitWindow = sceneFrame / kSplitMoveWindow;
 					splitLines.clear();
@@ -580,21 +577,6 @@ namespace SceneRenderer::Scene
 		pendingEvaluation.push_back(a_geometry);
 		if (a_prep.mark)
 			ComponentsUnderMark(a_geometry, a_prep.mark);
-	}
-
-	void Coordinator::AddSubtree(RE::NiAVObject* a_root, SubtreeSource a_source)
-	{
-		SubtreePrep prep;
-		PrepareSubtree(a_root, a_source, prep);
-		fanoutStats.subtreeGeometries += prep.geometries.size();
-		MergeSubtree(prep);
-	}
-
-	void Coordinator::PrepareSubtree(RE::NiAVObject* a_root, SubtreeSource a_source, SubtreePrep& a_out) const
-	{
-		PrepareSubtreeWalk(a_root, a_source, a_out);
-		for (auto& geometry : a_out.geometries)
-			PrepareGeometry(geometry.geometry, geometry.reason, a_out.category, geometry);
 	}
 
 	void Coordinator::PrepareSubtreeWalk(RE::NiAVObject* a_root, SubtreeSource a_source, SubtreePrep& a_out) const
@@ -687,36 +669,32 @@ namespace SceneRenderer::Scene
 			AddGeometry(geometry.geometry, a_prep.category, geometry.reason, false, geometry);
 	}
 
-	void Coordinator::PrepareSubtrees(const std::vector<std::pair<RE::NiAVObject*, SubtreeSource>>& a_roots, std::uint32_t a_mode, std::vector<SubtreePrep>& a_out)
+	void Coordinator::PrepareSubtrees(const std::vector<std::pair<RE::NiAVObject*, SubtreeSource>>& a_roots, bool a_parallel, std::vector<SubtreePrep>& a_out)
 	{
 		// Mirror reads are counted per chunk and merged in chunk order.
 		const std::size_t count = a_roots.size();
-		const bool parallel = a_mode == 2;
 		const std::size_t chunks = (count + kSubtreeGrain - 1) / kSubtreeGrain;
 		auto& f = fanoutStats;
-		f.subtreeParallelRounds += parallel ? 1 : 0;
-		f.subtreeParallelRoots += parallel ? count : 0;
+		f.subtreeParallelRounds += a_parallel ? 1 : 0;
+		f.subtreeParallelRoots += a_parallel ? count : 0;
 		a_out.resize(count);
 		// Geometry prepares get their own chunks, so a few large attaches reach the pool though their roots are few.
-		auto walk = [&](std::vector<SubtreePrep>& a_into, std::vector<MirrorReadStats>& a_counters, bool a_pool) {
-			auto body = [&](std::size_t a_begin, std::size_t a_end) {
-				ShardScope scope(*this, a_pool, &a_counters[a_begin / kSubtreeGrain]);
-				for (std::size_t i = a_begin; i < a_end; ++i)
-					PrepareSubtreeWalk(a_roots[i].first, a_roots[i].second, a_into[i]);
-			};
-			if (a_pool) {
-				::RenderGraph::Frame::SharedExecutor().ParallelFor("CS.DCLF.Scene.Subtrees", count, kSubtreeGrain, body);
-			} else {
-				for (std::size_t begin = 0; begin < count; begin += kSubtreeGrain)
-					body(begin, std::min(count, begin + kSubtreeGrain));
-			}
-		};
 		std::vector<MirrorReadStats> counters(chunks);
 		std::vector<MirrorReadStats> geometryCounters;
 		{
 			DCLF_ZONE("CS.DCLF.Scene.SubtreesFanout");
 			const auto start = std::chrono::steady_clock::now();
-			walk(a_out, counters, parallel);
+			auto walk = [&](std::size_t a_begin, std::size_t a_end) {
+				ShardScope scope(*this, a_parallel, &counters[a_begin / kSubtreeGrain]);
+				for (std::size_t i = a_begin; i < a_end; ++i)
+					PrepareSubtreeWalk(a_roots[i].first, a_roots[i].second, a_out[i]);
+			};
+			if (a_parallel) {
+				::RenderGraph::Frame::SharedExecutor().ParallelFor("CS.DCLF.Scene.Subtrees", count, kSubtreeGrain, walk);
+			} else {
+				for (std::size_t begin = 0; begin < count; begin += kSubtreeGrain)
+					walk(begin, std::min(count, begin + kSubtreeGrain));
+			}
 			auto& index = subtreeGeometryIndex;
 			index.clear();
 			for (std::uint32_t p = 0; p < a_out.size(); ++p)
@@ -724,7 +702,7 @@ namespace SceneRenderer::Scene
 					for (std::uint32_t g = 0; g < a_out[p].geometries.size(); ++g)
 						index.emplace_back(p, g);
 			const std::size_t geometries = index.size();
-			const bool pool = geometries && FanoutMode(geometries, kGeometryFanoutMin) == 2;
+			const bool pool = geometries && UsePool(geometries, kGeometryFanoutMin);
 			auto& a = attachStats;
 			a.geometryRounds += geometries ? 1 : 0;
 			a.geometryPooled += pool ? 1 : 0;
@@ -765,17 +743,11 @@ namespace SceneRenderer::Scene
 		auto& f = fanoutStats;
 		++f.subtreeRounds;
 		f.subtreeRoots += a_roots.size();
-		const std::uint32_t mode = FanoutMode(a_roots.size(), kSubtreeFanoutMin);
-		if (mode == 0) {
-			for (const auto& [root, source] : a_roots)
-				AddSubtree(root, source);
-			return;
-		}
 		// Merges never write what a prepare reads.
 		[[maybe_unused]] const std::uint64_t mirrorWrites = mirror.Writes();
 		[[maybe_unused]] const std::size_t categories = categoryNodes.size();
 		[[maybe_unused]] const std::size_t portalRoots = alwaysRenderRoots.size();
-		PrepareSubtrees(a_roots, mode, subtreePreps);
+		PrepareSubtrees(a_roots, UsePool(a_roots.size(), kSubtreeFanoutMin), subtreePreps);
 		{
 			DCLF_ZONE("CS.DCLF.Scene.SubtreesMerge");
 			const auto start = std::chrono::steady_clock::now();
@@ -798,15 +770,6 @@ namespace SceneRenderer::Scene
 					a_below = Eligibility::CombineParentReasons(a_above, Eligibility::ParentReasonOf(a_record));
 			}))
 			a_unmirrored = true;
-	}
-
-	bool Coordinator::HiddenForWalk(const RE::NiAVObject* a_object) const
-	{
-		const auto& cullHidden = FrameGlobals::Current().cullHidden;
-		const auto it = std::lower_bound(cullHidden.begin(), cullHidden.end(), a_object, [](const auto& a_entry, const RE::NiAVObject* a_key) { return a_entry.first < a_key; });
-		if (it != cullHidden.end() && it->first == a_object)
-			return it->second;
-		return IsHidden(a_object);
 	}
 
 	bool Coordinator::HiddenForWalk(const void* a_object, const SceneCapture::NodeRecord& a_record) const

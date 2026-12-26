@@ -26,13 +26,13 @@ namespace SceneRenderer
 		Catalog,         // the pipeline lane's new catalog
 		LoadDrain,       // a Present or frame start under a load screen (the queues drained once a call)
 		Capture,         // the render thread's captures for the pass (the category capture, the mirror probe)
-		Channel,         // an engine channel's wake (Api::WakeSource::Pass: Extensions::WakeChannel, its SceneStack events; the LOD gates')
+		Channel,         // an engine channel's wake (Api::WakeSource::Pass: Extensions::WakeChannel, its SceneStack events)
 		Holders,         // a holder census asks the scene lane for its counts
 		Count
 	};
 	inline constexpr std::array<const char*, static_cast<std::size_t>(SceneWake::Count)> kSceneWakeNames{ "frame input", "attach", "detach",
 		"hidden", "leaf swap", "property values", "alpha values", "property event", "switch", "texture reply",
-		"catalog", "load drain", "captures", "LOD gate", "holders" };
+		"catalog", "load drain", "captures", "channel", "holders" };
 
 	/**
 	 * @brief Any thread, after the push it announces. Cheap when the source is already pending. A wake while a pass runs queues one more.

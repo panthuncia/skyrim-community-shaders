@@ -28,8 +28,6 @@ namespace SceneRenderer::Api
 	 * count only. A set fills up to its count each frame: an unfilled face culls and draws nothing, so its recordings hold.
 	 */
 	inline constexpr std::uint32_t kMaxViewFaces = 24;
-	/** @brief The most layers a two-pass view set's depth pyramid may have (ViewPipeline::hzbSlots). */
-	inline constexpr std::uint32_t kMaxViewHzbSlots = 64;
 
 	/**
 	 * @brief A view set, as InstallContext::RegisterView handed it out: an index in registration order, fixed for the process.
@@ -98,8 +96,6 @@ namespace SceneRenderer::Api
 	 *   (first person). None draws no depth stage: colour writes depth.
 	 * - colour: None draws no colour (a depth-only set). Direct draws the colour pipelines with depth writes, over the set's depth
 	 *   stage if it has one.
-	 * - hzbSlots: TwoPass only, the pyramid's layers. 0 is one per face. A face names its layer (Draws::ViewFace::slot).
-	 * - hzbMaxBase: TwoPass only, the cap on the pyramid's mip 0 longer side. A coarser base is cheaper and still conservative.
 	 */
 	struct ViewPipeline
 	{
@@ -123,8 +119,6 @@ namespace SceneRenderer::Api
 		Cull cull = Cull::Frustum;
 		Depth depth = Depth::None;
 		Colour colour = Colour::Direct;
-		std::uint32_t hzbSlots = 0;
-		std::uint32_t hzbMaxBase = 512;
 	};
 
 	/**

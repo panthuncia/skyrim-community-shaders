@@ -381,6 +381,8 @@ namespace SceneRenderer
 		};
 		SetStats TakeSetStats() { return std::exchange(setStats, {}); }
 		void NoteFadeRootUnmirrored() { ++placementStats.fadeRootsUnmirrored; }
+		/** @brief The name the mirror recorded for an object, for a log line, or "?". The object itself is not read. */
+		const char* NameOf(const void* a_key) const;
 		/** @brief The index ranges a ranged geometry draws, such as object LOD's visible segments, or null. */
 		const std::vector<Api::EntryRange>* EntryRangesOf(const RE::BSGeometry* a_shape) const
 		{
@@ -389,8 +391,6 @@ namespace SceneRenderer
 		}
 
 		using TrackSource = CoordinatorTracked::TrackSource;
-
-		Ineligible Classify(RE::BSGeometry* a_geometry) const;
 
 		using PlacementPlan = SceneRenderer::PlacementPlan;
 		using ShadingItem = SceneRenderer::ShadingItem;
@@ -582,18 +582,16 @@ namespace SceneRenderer
 		 * @brief Tracks the geometries under a_root. A root with no mirror chain is captured at the next frame start and retried once.
 		 * An attach event's root without one was out of the world, and its world attach brings its own event.
 		 */
-		void AddSubtree(RE::NiAVObject* a_root, SubtreeSource a_source = SubtreeSource::AttachEvent);
 		/** @brief Where AddGeometry's unpinned geometry was found, from the mirror's records. */
 		std::string DescribeUnpinned(const void* a_geometry, const void* a_categoryNode) const;
 		/** @brief With neither a pin nor a_live the geometry is left out and counted. */
 		void AddGeometry(RE::BSGeometry* a_geometry, RE::NiNode* a_categoryNode, Ineligible a_parentReason, bool a_live, GeometryPrep& a_prep);
 		HeldKeys HeldKeysOf(const void* a_geometry) const;
-		void PrepareSubtree(RE::NiAVObject* a_root, SubtreeSource a_source, SubtreePrep& a_out) const;
 		void PrepareSubtreeWalk(RE::NiAVObject* a_root, SubtreeSource a_source, SubtreePrep& a_out) const;
 		void PrepareGeometry(RE::BSGeometry* a_geometry, Ineligible a_reason, const RE::NiNode* a_category, GeometryPrep& a_out) const;
 		void MergeSubtree(SubtreePrep& a_prep);
 		/** @brief The caller merges the results in order. Nothing in between may write the mirror, category nodes or portal roots. */
-		void PrepareSubtrees(const std::vector<std::pair<RE::NiAVObject*, SubtreeSource>>& a_roots, std::uint32_t a_mode, std::vector<SubtreePrep>& a_out);
+		void PrepareSubtrees(const std::vector<std::pair<RE::NiAVObject*, SubtreeSource>>& a_roots, bool a_parallel, std::vector<SubtreePrep>& a_out);
 		void AddSubtrees(const std::vector<std::pair<RE::NiAVObject*, SubtreeSource>>& a_roots);
 		std::string TakeAttachLine();
 		void HoldProperties(Tracked& a_entry) { HoldProperties(a_entry, HeldKeysOf(a_entry.geometry.get())); }
@@ -716,6 +714,8 @@ namespace SceneRenderer
 		void SweepObjectSlots();
 		/** @brief Frees the slot outside the walk so entries tracked later reuse it instead of growing the arrays. */
 		void ReleaseObjectSlot(Tracked& a_entry, const char* a_why = "?");
+		/** @brief Empties the slot and retires it. The caller has checked that nothing else owns it. */
+		void FreeObjectSlot(std::uint32_t a_slot, const char* a_why);
 		std::uint32_t AcquireLayerSlot(Tracked& a_tracked, RE::BSGeometry* a_geometry, std::uint32_t a_base);
 		void ReleaseLayerSlot(Tracked& a_entry);
 		/** @brief A layer slot draws its layer's property. */
@@ -750,7 +750,7 @@ namespace SceneRenderer
 		/** @brief Teardown must leave nothing pointing at dead slots. */
 		void ResetSlotTables();
 		/** @brief Every bound object must name live slots of this frame, or it is neutralised. */
-		void CheckObjectSlots(bool a_resolveBuffers);
+		void CheckObjectSlots();
 
 		void DrainMaterialCaptures();
 		void LetGoUnnamedMaterials(std::uint64_t a_floor);
@@ -840,7 +840,6 @@ namespace SceneRenderer
 		 * @brief The engine flips kHidden around its views, so those bits come from the frame-start capture (FrameGlobals::cullHidden).
 		 * Live bits would drop the player's face on cube-map reflection update frames.
 		 */
-		bool HiddenForWalk(const RE::NiAVObject* a_object) const;
 		bool HiddenForWalk(const void* a_object, const SceneCapture::NodeRecord& a_record) const;
 		/** @brief True when changed. */
 		bool WriteObjectExtras(std::uint32_t a_object);
@@ -924,7 +923,8 @@ namespace SceneRenderer
 		/** @brief Must run in chunk order. */
 		void MergeCounters(EvalCounters& a_counters);
 		void MergeMirrorReads(MirrorReadStats& a_counts);
-		std::uint32_t FanoutMode(std::size_t a_count, std::size_t a_least = kFanoutMinEntries) const;
+		/** @brief Whether a_count items go to the pool: from the scene lane alone, and from a_least of them. */
+		bool UsePool(std::size_t a_count, std::size_t a_least = kFanoutMinEntries) const;
 		/** @brief Classifications follow the object's events, not the switches, so a live toggle the classification reads drops them all. */
 		void InvalidateVerdicts();
 

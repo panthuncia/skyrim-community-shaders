@@ -129,20 +129,14 @@ namespace SceneRenderer::Extensions
 
 	std::uint32_t LightingKeyBitsOf(const Api::LightingJoinView& a_view)
 	{
-		const auto& rules = RegisteredLightingJoinRules();
-		for (std::uint32_t i = 0; i < rules.keyBitsCount; ++i)
-			if (const auto bits = rules.keyBits[i].keyBits(a_view) & ((1u << kLightingKeySpareBits) - 1))
-				return bits;
-		return 0;
+		const auto& claim = RegisteredLightingJoinRules().keyBits;
+		return claim.keyBits ? claim.keyBits(a_view) & ((1u << kLightingKeySpareBits) - 1) : 0;
 	}
 
 	std::uint32_t LightingKeyPermutation(std::uint32_t a_keyBits)
 	{
-		const auto& rules = RegisteredLightingJoinRules();
-		std::uint32_t permutation = 0;
-		for (std::uint32_t i = 0; i < rules.keyBitsCount; ++i)
-			permutation |= rules.keyBits[i].permutation(a_keyBits);
-		return permutation;
+		const auto& claim = RegisteredLightingJoinRules().keyBits;
+		return claim.permutation ? claim.permutation(a_keyBits) : 0;
 	}
 
 	std::uint32_t DeriveLightingPass(std::uint32_t a_pass, const Api::LightingJoinView& a_view)

@@ -48,7 +48,6 @@
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/EngineAccess/HookSites.h"
 #include "SceneRenderer/EngineAccess/RenderThreadBudget.h"
-#include "SceneRenderer/EngineAccess/ShellState.h"
 #include "SceneRenderer/Extensions/Registry.h"
 #include "SceneRenderer/Extensions/ShadowViews.h"
 #include "SceneRenderer/Extensions/Views.h"
@@ -583,14 +582,27 @@ void DrawcallLimitFix::Prepass()
 		SceneRenderer::FrameDriver::Get().Prepass();
 }
 
+namespace
+{
+	bool inDepthPass = false;  // render thread
+}
+
+namespace SceneRenderer
+{
+	/** @brief The main depth is cleared elsewhere too, as in a menu's 3D scene, and only RenderDepth's clear is the Z-prepass's. Render thread. */
+	bool InDepthPass()
+	{
+		return inDepthPass;
+	}
+}
+
 void DrawcallLimitFix::Hooks::Main_RenderDepth::thunk(bool a_firstPerson, bool a_a2)
 {
 	NativeHooks::Fired<Main_RenderDepth>();
-	auto& passes = SceneRenderer::ShellState::Passes();
-	passes.inDepthPass = true;
+	inDepthPass = true;
 	// CS's frame does Main::RenderDepth's work itself; the engine's function is not entered.
 	RenderGraph::Engine::Native::RenderDepth(a_firstPerson, a_a2);
-	passes.inDepthPass = false;
+	inDepthPass = false;
 }
 
 void DrawcallLimitFix::DepthPassDrawn()
