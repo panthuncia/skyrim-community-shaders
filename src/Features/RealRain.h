@@ -363,7 +363,7 @@ private:
 	/// (zw). Entry 0 is kSlopeWindow ahead of now; from entry 1, a window before the newest sample, entries are half a
 	/// sample apart
 	std::array<float4, kDriftTableSize> driftTableUpload{};
-	std::atomic_bool layerRecompileRequested{ false };  ///< Set by ClearShaderCache, which the file watcher calls off the render thread
+	std::atomic_bool layerRecompileRequested{ false };  ///< Set by ClearShaderCache
 
 	winrt::com_ptr<ID3D11BlendState> alphaBlendState;
 

@@ -520,7 +520,7 @@ void Effects11::SetupPreset()
 	if (const auto presetId = UnifiedPresetCatalog::GetSingleton().GetActiveEffects11PresetId(); !presetId.empty())
 		presetManager.SetActivePreset(presetId);
 	EffectManager::GetSingleton().Initialize();
-	// No shader has compiled against presetActive yet, so boot skips the Reload and its wait on queued compiles.
+	// No shader has compiled against presetActive yet, so boot skips the Reload.
 	resourcesReady = true;
 	SyncPresetActive(false);
 }

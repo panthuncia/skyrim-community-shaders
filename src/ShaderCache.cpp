@@ -862,19 +862,37 @@ namespace SIE
 
 	void ShaderCache::Reload(const std::function<void()>& activate)
 	{
-		const bool watch = UseFileWatcher();
-		if (watch)
-			StopFileWatcher();
-		// Queued compile jobs are dropped and running ones finish without completing their task.
-		org::async::Scope stopped;
+		if (pendingReload)
+			return;
+		pendingReload = activate;
 		{
+			// Queued compile jobs are dropped and running ones finish without completing their task.
 			std::scoped_lock lock{ compilationSet.compilationMutex };
 			compilationStopped = true;
-			stopped = std::exchange(compileScope, {});
+			if (compileScope)
+				compileScope->Cancel();
 		}
-		if (stopped)
-			stopped->CancelAndWait();
-		activate();
+		FinishReload();
+	}
+
+	void ShaderCache::ServiceFrameEnd()
+	{
+		if (clearRequested.exchange(false, std::memory_order_acq_rel))
+			Clear();
+		if (pendingReload)
+			FinishReload();
+	}
+
+	void ShaderCache::FinishReload()
+	{
+		{
+			// A running job reads what the reload changes, and stores what it built when it ends.
+			std::scoped_lock lock{ compilationSet.compilationMutex };
+			if (compilationSet.dispatchedTasksInFlight.load(std::memory_order_relaxed) != 0)
+				return;
+			compileScope = {};
+		}
+		std::exchange(pendingReload, {})();
 		// Before the clear, whose rebuilds of the graph's programs compile with them.
 		globals::state->PublishCommonDefines();
 		Clear();
@@ -883,10 +901,6 @@ namespace SIE
 			compilationStopped = false;
 		}
 		DispatchCompilations();
-		if (watch) {
-			useFileWatcher = true;
-			StartFileWatcher();
-		}
 	}
 
 	void ShaderCache::Clear()
@@ -2081,9 +2095,8 @@ namespace SIE
 						logger::warn("Filewatcher skipped a change in {}: {}", fAction.dir, e.what());
 					}
 				}
-				if (clearCache) {
-					cache->Clear();
-				}
+				if (clearCache)
+					cache->RequestClear();
 				queue.clear();
 			}
 			lock.unlock();

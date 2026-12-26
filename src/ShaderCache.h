@@ -355,8 +355,18 @@ namespace SIE
 		 */
 		bool ShaderModifiedSince(const std::string& a_type, system_clock::time_point a_current);
 
+		/** @brief Drops every shader and tells the features, whose ClearShaderCache changes state of the render side. Render owner. */
 		void Clear();
+		/** @brief Clear at the end of the frame, for other threads. Any thread. */
+		void RequestClear() { clearRequested.store(true, std::memory_order_release); }
+		/**
+		 * @brief Changes what shaders compile with: stops the compile jobs, calls activate, then clears. Render owner. While jobs still
+		 * run, that happens at the end of a later frame, and frames keep the old shaders until then. A call before it is done is
+		 * ignored, so call it each frame until activate ran.
+		 */
 		void Reload(const std::function<void()>& activate);
+		/** @brief Render owner, after each present: a requested clear, and a reload whose compile jobs have ended. */
+		void ServiceFrameEnd();
 		void Clear(RE::BSShader::Type a_type);
 		/**
    		* @brief Clears and marks shaders for recompilation based on the given path.
@@ -709,8 +719,13 @@ namespace SIE
 
 		std::stop_source ssource;
 		CompilationSet compilationSet;
-		// The compile jobs' scope, made at the first dispatch. StopCompilation and Reload cancel it; Reload makes a new one. Under
-		// compilationSet.compilationMutex, with compilationStopped.
+		/** @brief Finishes pendingReload once no compile job is queued or running. */
+		void FinishReload();
+
+		std::function<void()> pendingReload;  // Reload's activate until it ran. Render owner
+		std::atomic<bool> clearRequested{ false };
+		// The compile jobs' scope, made at the first dispatch. StopCompilation and Reload cancel it; after a reload a new one is made.
+		// Under compilationSet.compilationMutex, with compilationStopped.
 		org::async::Scope compileScope;
 		bool compilationStopped = false;
 		ankerl::unordered_dense::map<std::string, ShaderCacheResult> shaderMap{};
