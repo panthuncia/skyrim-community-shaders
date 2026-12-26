@@ -165,8 +165,7 @@ namespace RenderGraph::Engine::Skeleton
 			Prepass,         // only light culling runs between these clears and the Prepass anchor
 			EngineDraws,
 			DeferredPasses,
-			ImageSpace,      // the water targets, cleared after the water draws. Also the TAA
-			                 // mask and kMAIN_ONLY_ALPHA, cleared after the water blend
+			ImageSpace,      // the water targets, cleared after the water draws. Also kMAIN_ONLY_ALPHA
 			PostChain,       // the TAA mask, cleared inside the post chain when TAA is turned on
 			PreDepthShadows, // shadow slices in a frame where DCLF's shadow view draws none of them, first in the pre-depth stage
 			PreDepth,        // the main depth clear when DCLF's Z-prepass does not host it
@@ -1082,6 +1081,10 @@ namespace RenderGraph::Engine::Skeleton
 			case ColourTarget::kNORMAL_TAAMASK_SSRMASK:
 			case ColourTarget::kNORMAL_TAAMASK_SSRMASK_SWAP:
 				return Host::Prepass;
+			// Native's world frame clears it with kMAIN, before the rain that writes it. The post chain clears it again when TAA is turned
+			// on, before TAA reads it.
+			case ColourTarget::kTEMPORAL_AA_MASK:
+				return RenderGraph::Frame::PostChain::InChain() ? Host::PostChain : Host::Prepass;
 			// The water blend clears its histories before it draws. The engine's (SE 100304, AE 107285) clears the three water targets together.
 			case ColourTarget::kWATER_1:
 			case ColourTarget::kWATER_2:
@@ -1091,9 +1094,7 @@ namespace RenderGraph::Engine::Skeleton
 			// masked composites read it, so the pre-depth stage's mask draws begin the next frame on an empty mask.
 			case ColourTarget::kUNDERWATER_MASK:
 				return Host::PostChain;
-			// Cleared after the water blend every frame, at the deferred+water stage's last ImageSpace step.
-			// The post chain clears them again when TAA is turned on, before TAA reads them.
-			case ColourTarget::kTEMPORAL_AA_MASK:
+			// The post chain clears it when TAA is turned on.
 			case ColourTarget::kMAIN_ONLY_ALPHA:
 				return RenderGraph::Frame::PostChain::InChain() ? Host::PostChain : Host::ImageSpace;
 			case ColourTarget::kMOTION_VECTOR:
