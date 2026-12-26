@@ -3,8 +3,7 @@
 // The CPU-driven pipeline's draw sites. While the graph is built for the CPU pipeline, each draw epoch's commits still run on
 // the render thread, but its submission is the site's. The site culls its views on DCLF's pool and records direct draws.
 //
-// Guest mode (DXVK) queues one callback into DXVK's stream that records on its CS thread into DXVK's own command buffer.
-// Native mode submits the epochs through the graph, and their late passes record the draws inline into the epoch's own list.
+// The graph submits the epochs, and their late passes record the draws inline into the epoch's own list.
 //
 // Lifetime: everything a frame's sites make belongs to its frame slot and is kept until the frame's signal on DCLF's CPU-frame
 // timeline completes. The slot's next frame waits for that signal before resetting. The ORG latch regions the commits write
@@ -55,9 +54,9 @@ namespace SceneRenderer::Direct
 	void FrameStart(std::shared_ptr<const ViewBatchSet> a_set);
 
 	/**
-	 * @brief Render thread, while frame start waits for GPU work. Submits what was queued into DXVK's stream since its last flush,
+	 * @brief Render thread, while frame start waits for GPU work. Submits what was queued since the last flush,
 	 * because anything waiting on it would otherwise wait for the waiting frame itself.
-	 * @param a_always Flush even when nothing counted is queued, for a wait that may hang on any work in DXVK's stream.
+	 * @param a_always Flush even when nothing counted is queued, for a wait that may hang on any queued work.
 	 */
 	void SubmitQueued(bool a_always = false);
 
@@ -70,19 +69,19 @@ namespace SceneRenderer::Direct
 	/** @brief Render thread. The frame's view batches, null before the first or in GPU mode. */
 	const ViewBatchSet* FrameBatches();
 
-	/** @brief Render thread, before Present. Queues the frame's signal behind its callbacks, once a frame. */
+	/** @brief Render thread, before Present. Queues the frame's signal behind its site epochs, once a frame. */
 	void QueueFrameSignal();
 	/** @brief Render thread, after Present. Queues the signal if QueueFrameSignal did not, and takes the report counters. */
 	void EndFrame();
 
 	/**
-	 * @brief Render thread, end of a native site epoch's commit. Keeps the run the commit opened, or the one handed to the epoch,
+	 * @brief Render thread, end of a site epoch's commit. Keeps the run the commit opened, or the one handed to the epoch,
 	 * for the epoch's late pass.
 	 */
 	void AdoptSiteRun();
 	/**
-	 * @brief Render thread, at a draw epoch's trigger. In CPU mode a_body runs here outside any ORG epoch and the site it opened
-	 * queues its callback after it. False when the epoch failed or no callback could be queued.
+	 * @brief Render thread, at a draw epoch's trigger. The graph submits the epoch with a_body in its commit, and the
+	 * late pass of the site a_body opened records the draws. False when the epoch failed.
 	 */
 	bool ExecuteEpoch(RenderGraphRuntime::Segment a_segment, const std::function<void()>& a_body, std::shared_ptr<const void> a_owner);
 
@@ -153,15 +152,15 @@ namespace SceneRenderer::Direct
 	{
 		FrameCounters sum;
 		std::uint32_t frames = 0;
-		std::array<std::uint32_t, static_cast<std::size_t>(Site::kCount)> siteRuns{}, siteEmpty{};  // callbacks, and those that drew nothing
+		std::array<std::uint32_t, static_cast<std::size_t>(Site::kCount)> siteRuns{}, siteEmpty{};  // recorded sites, and those that drew nothing
 		std::uint32_t slotWaits = 0;
 		std::uint32_t unsortedForward = 0;  // forward sorts without sort rows, whose upload job failed
 		std::uint32_t forwardSkipped = 0;  // GPU-driven frames whose forward draws had no cull frame
 		// Depth commits with focus targets, their mark views, and GPU-driven frames whose marks had no cull frame yet.
 		std::uint32_t focusMarkFrames = 0, focusMarkViews = 0, focusMarksSkipped = 0;
 		double slotWaitMs = 0.0;
-		// CPU time of the render thread and DXVK's CS thread from FrameStart to FrameStart, and wall time.
-		double renderBusyUs = 0.0, csBusyUs = 0.0, wallUs = 0.0;
+		// CPU time of the render thread from FrameStart to FrameStart, and wall time.
+		double renderBusyUs = 0.0, wallUs = 0.0;
 	};
 
 	/** @brief Render thread. The window's counters since the last take. */

@@ -1,6 +1,6 @@
 #pragma once
 
-// The direct sites' shared internals: frame slots, cull dispatch, the callback's recording helpers and each site file's hooks.
+// The direct sites' shared internals: frame slots, cull dispatch, the late passes' recording helpers and each site file's hooks.
 // Sites.cpp owns the frame and the main depth, colour and forward sites. ShadowSite.cpp, ViewSites.cpp and Families.cpp hold the rest.
 // Included by those files only. Include Main/Resources.h first so volk comes before any Vulkan header.
 
@@ -16,7 +16,6 @@
 namespace org
 {
 	class Buffer;
-	class ExternalEpochExecution;
 }
 
 #include <array>
@@ -30,7 +29,6 @@ namespace org
 #include <vector>
 
 #include <ORGModuleServices/RecordingPools.h>
-#include <ORGModuleServices/SecondaryListPool.h>
 #include <Render/RunRef.h>
 
 namespace org
@@ -54,23 +52,11 @@ namespace SceneRenderer::Direct::detail
 		std::atomic_ref<T>(a_counter).fetch_add(a_value, std::memory_order_relaxed);
 	}
 
-	/** @brief DXVK's CS thread's secondaries for one frame slot, from their own command pool (OMS). Reset when the slot retires. */
-	using ListPool = org::services::SecondaryListPool;
-
-	/**
-	 * @brief A frame slot's CPU recording memory: a cull arena per pool worker and DXVK's CS thread's secondaries. Retired when the
-	 * slot is released, through ListPools.
-	 */
-	using SlotRecording = org::services::RecordingSlot<ListPool>;
-
-	/** @brief List pools reset on DCLF's pool, since each reset is a driver call. Any thread hands in, the render thread takes. */
-	org::services::ResetPools<ListPool>& ListPools();
-
 	/** @brief DCLF's own views of the main targets, made once per resources. */
 	struct TargetViews
 	{
 		// Hold the images as long as the views and key on them. A Resources address can be reused, and views of a released image
-		// once drew into freed memory DXVK had reused.
+		// once drew into freed memory.
 		std::array<std::shared_ptr<org::GloballyIndexedResource>, Draws::kColorTargets> native{};
 		std::shared_ptr<org::GloballyIndexedResource> nativeDepth, taaMask, refractionNormals;
 		rhi::DescriptorHeapPtr rtvHeap, dsvHeap;
@@ -177,7 +163,7 @@ namespace SceneRenderer::Direct::detail
 		rhi::ResourceHandle resource{};
 	};
 
-	/** @brief One site's frame, with its inputs, views and what its callback records. */
+	/** @brief One site's frame, with its inputs, views and what its late pass records. */
 	struct SiteRun
 	{
 		Site site = Site::Depth;
@@ -187,8 +173,6 @@ namespace SceneRenderer::Direct::detail
 		std::shared_ptr<const Draws::PassFrame> shape;
 		std::shared_ptr<Draws::Resources> resources;
 		std::shared_ptr<const TargetViews> targets;  // null when the site attaches its own
-		// The epoch's ORG execution, run by the callback. Its waits and signals join DXVK's submission.
-		std::shared_ptr<org::ExternalEpochExecution> execution;
 		std::shared_ptr<const CullFrame> cullFrame;  // written only by the dispatch
 		RecordBindings bindings, refractionBindings;
 		std::array<FamilyTarget, Extensions::kDrawFamilies> familyTargets{};  // the depth site's
@@ -201,8 +185,6 @@ namespace SceneRenderer::Direct::detail
 		// False when the run's inputs were incomplete. Its queues are still drained.
 		bool valid = true;
 		bool recordedDraws = false;
-		// SiteCallback runs once per segment, so remember the count at the first.
-		std::uint32_t drawnBefore = 0;
 		// Per-file state for this run, released with it when the slot retires.
 		std::shared_ptr<void> shadowState, viewState, familyState;
 		// The CPU-frame timeline value after which its site stats can be read.
@@ -228,7 +210,7 @@ namespace SceneRenderer::Direct::detail
 		std::uint64_t retirePoint = 0;
 		bool retireNoted = false;
 		bool closed = false;  // a forward slot past its retire point: its continuations do nothing, and it waits only for its jobs
-		SlotRecording recording;  // the pool workers' cull arenas and DXVK's CS thread's secondaries
+		std::vector<CullArena> arenas;  // a cull arena per pool worker, emptied when the slot is released
 		std::vector<std::unique_ptr<CulledQueue>> queues;  // reused, because an EventQueue's ring is never freed
 		std::size_t queuesUsed = 0;
 		std::deque<SiteView> views;
@@ -288,7 +270,7 @@ namespace SceneRenderer::Direct::detail
 		SiteRun* pending = nullptr;  // the site the running epoch body opened
 		// A GPU-driven frame's forward run, on its way to its epoch's late pass.
 		std::atomic<SiteRun*> handedOff{ nullptr };
-		// The late pass records after its run's commit (native: at the commit's end; guest: in DXVK's stream, later), when the render
+		// The late pass records after its run's commit (at the commit's end or on a late recording worker), when the render
 		// thread may have opened the next site, so pending and handedOff may already name another run. Each commit stores its run by
 		// lease index for its late passes to take, and the last of them (SiteRun::passesLeft) clears it.
 		std::mutex siteRunsLock;
@@ -300,7 +282,7 @@ namespace SceneRenderer::Direct::detail
 		std::uint64_t targetsFrame = ~0ull;
 		WindowCounters window;
 		std::array<std::uint32_t, kViewTypes> lastDrawn{};
-		bool loggedNotAdopted = false, loggedNoLatePass = false, loggedExternal = false;
+		bool loggedNoLatePass = false, loggedExternal = false;
 		rhi::CommandSignaturePtr indirectSignature;  // one indexed draw at a draw record's stride, read past its prefix
 		rhi::CommandSignaturePtr rowsSignature;      // with bound rows, a record's rows and its draw
 		// D3D12 below Shader Model 6.8 needs one per layout: the instance word, then the indexed draw. Made once, before the first slot
@@ -319,10 +301,8 @@ namespace SceneRenderer::Direct::detail
 	SiteView& NewView(FrameSlot& a_slot, SiteRun& a_run, ViewType a_type, const CullView& a_view, bool a_depthPass);
 	/** @brief Render thread. Copies the pool's first indices once a frame, leaving out slots whose geometry is no longer the set's. */
 	void TakePoolFirsts(FrameSlot& a_slot, const Draws::IndexPool* a_pool);
-	/** @brief Marks the run its epoch body opened. A site outside Direct::ExecuteEpoch calls Emit itself. */
+	/** @brief Marks the run its epoch body opened. */
 	void SetPending(SiteRun& a_run);
-	/** @brief Render thread. Queues a_run's callback. A failure is fatal. */
-	void Emit(SiteRun& a_run);
 	/**
 	 * @brief Render thread. Hands a_run to the late pass of a GPU-driven frame's epoch, whose recording waits for the run's culls. In a
 	 * frame whose CullFrame no upload job publishes (CullFramePromised) it would wait for a later frame, while frame start waits on
@@ -382,40 +362,8 @@ namespace SceneRenderer::Direct::detail
 	/** @brief Any thread, once a forward list's culls of the frame are done: points a_bindings at the slot's sort rows, none when not filled. */
 	void TakeSortRows(FrameSlot& a_slot, RecordBindings& a_bindings);
 
-	/**
-	 * @brief Where a site's callback records on the CS thread. DXVK's buffer gets only barriers and secondary executions.
-	 * Everything that binds state goes into secondaries, which start with no state, so nothing leaks between DXVK and the RHI.
-	 * The descriptor models still cannot mix. With the RHI on heaps and DXVK on descriptor buffers, NVIDIA fetched garbage descriptors
-	 * in these secondaries too, so DXVK and the graph negotiate one model at device creation.
-	 */
-	struct SiteOut
-	{
-		rhi::CommandList& primary;
-		ListPool& pool;
-		rhi::Device& device;
-		// Bound in DXVK's buffer before each execution of the site's secondaries.
-		rhi::DescriptorHeapHandle resourceHeap{}, samplerHeap{};
-		rhi::CommandList* open = nullptr;
-		// Native. primary is the epoch's own list with nothing of DXVK's bound, so everything goes straight into it.
-		bool direct = false;
-
-		rhi::CommandList& Inline();
-		void Flush();
-		/**
-		 * @brief Binds the run's heaps in DXVK's buffer before each execution. On NVIDIA a secondary's own heap binding did not hold while
-		 * DXVK's heap was bound, causing MMU faults. Every execution leaves bindings undefined, so this runs before each one.
-		 */
-		void BindHeaps();
-	};
-
 	/** @brief Records a view's pass, each batch inline as it arrives. Returns the batches in list order. */
-	std::vector<const CulledBatch*> RecordViewPass(SiteOut& a_out, SiteRun& a_run, SiteView& a_view, rhi::PassBeginInfo a_begin, RecordBindings const& a_bindings);
-
-	/**
-	 * @brief Any thread. Whether the host records late passes inline (native mode). Site epochs are then submitted by the graph and
-	 * record into their own primary lists with no secondaries and no external commands.
-	 */
-	bool SitesInline();
+	std::vector<const CulledBatch*> RecordViewPass(rhi::CommandList& a_list, SiteRun& a_run, SiteView& a_view, rhi::PassBeginInfo a_begin, RecordBindings const& a_bindings);
 
 	/**
 	 * @brief The images a site pass's recording binds: its declared colours in order, then its depths, each with the view the
@@ -456,8 +404,8 @@ namespace SceneRenderer::Direct::detail
 	 */
 	void WhenSiteRecordable(Site a_site, const org::RunRef& a_run, std::function<void()> a_ready);
 
-	void RecordShadowSite(SiteOut& a_out, SiteRun& a_run);
-	void RecordHostedDepthViews(SiteOut& a_out, SiteRun& a_run);
+	void RecordShadowSite(rhi::CommandList& a_list, SiteRun& a_run);
+	void RecordHostedDepthViews(rhi::CommandList& a_list, SiteRun& a_run);
 	/**
 	 * @brief Begins a rendering of the refraction normals a_target against a_depth, over a_width x a_height with a_minDepth to a_maxDepth.
 	 * a_clear: clear them as the engine's RENDER_NORMAL_CLEAR does, for the frame's first.
@@ -468,7 +416,7 @@ namespace SceneRenderer::Direct::detail
 	 * @brief A part of first person's colour, into a_images (the main colours its pass declares, then for the forward part the refraction
 	 * normals, then its depth target) or, without them, the commit's.
 	 */
-	void RecordFirstPersonSite(SiteOut& a_out, SiteRun& a_run, const SiteImages* a_images, SitePart a_part);
+	void RecordFirstPersonSite(rhi::CommandList& a_list, SiteRun& a_run, const SiteImages* a_images, SitePart a_part);
 	void PrepareFamilies(FrameSlot& a_slot, SiteRun& a_run, const MainCommitInputs& a_inputs);
-	void RecordFamilies(SiteOut& a_out, SiteRun& a_run, bool a_depthPass);
+	void RecordFamilies(rhi::CommandList& a_list, SiteRun& a_run, bool a_depthPass);
 }

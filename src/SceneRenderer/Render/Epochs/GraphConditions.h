@@ -7,11 +7,6 @@
 #include <string>
 #include <string_view>
 
-namespace org
-{
-	class GraphHost;
-}
-
 namespace SceneRenderer
 {
 	struct ToggleSet;
@@ -57,13 +52,13 @@ namespace SceneRenderer::Draws
 	 * DCLF's first build point (FirstGraphConditions). A change requests a rebuild of DCLF's epochs here, and frames keep the attached
 	 * conditions until a scene recorded on those builds is adopted.
 	 */
-	void UpdateGraphConditions(org::GraphHost& a_host);
+	void UpdateGraphConditions();
 
 	/**
 	 * @brief Render thread, at DCLF's build point. The first one makes the first conditions: at once inside the adoption point,
 	 * else at the next Begin's UpdateGraphConditions. Later ones do nothing.
 	 */
-	void FirstGraphConditions(org::GraphHost& a_host);
+	void FirstGraphConditions();
 
 	/** @brief Render thread: the conditions the next builds are for. Immutable. */
 	std::shared_ptr<const GraphConditions> RequestedGraphConditions();

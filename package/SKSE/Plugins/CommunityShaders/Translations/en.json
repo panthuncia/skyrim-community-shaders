@@ -1071,7 +1071,7 @@
     "feature.dclf.draws.batch_lanes_tooltip": "The draws a culled batch holds (a multiple of 8, 8 to 65528; default 4096). More coalesce more draws into each batch; fewer spread a view's culls over more jobs. Takes effect from the next scene snapshot; CS_DCLF_CPU_BATCH seeds it.",
     "feature.dclf.draws.cpu_forced": "This GPU or driver has no counted indirect draws: every cell draws CPU-driven.",
     "feature.dclf.draws.cpu_recording": "CPU recording",
-    "feature.dclf.draws.cpu_recording_tooltip": "Indirect (default): the workers cull and write each batch's draws into a buffer, and DXVK's CS thread records one indirect draw per pipeline run. Serial: the workers cull, and DXVK's CS thread records every batch's draws. CS_DCLF_CPU_RECORD seeds it.",
+    "feature.dclf.draws.cpu_recording_tooltip": "Indirect (default): the workers cull and write each batch's draws into a buffer, and the epoch's recording has one indirect draw per pipeline run. Serial: the workers cull, and the epoch's recording has every batch's draws. CS_DCLF_CPU_RECORD seeds it.",
     "feature.dclf.draws.exterior": "exterior",
     "feature.dclf.draws.gpu_culling": "GPU culling",
     "feature.dclf.draws.interior": "interior",

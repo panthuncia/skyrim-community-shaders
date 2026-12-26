@@ -1,6 +1,5 @@
 // The CPU-driven pipeline's draws as graph passes. Each draw site's epoch ends with a late pass recorded at execution,
-// after the commit opened the site's run. In guest it records into DXVK's command buffer on DXVK's CS thread, in native
-// inline into the epoch's own list. It declares its site's targets so the graph orders, times and names the draws.
+// after the commit opened the site's run. It records inline into the epoch's own list. It declares its site's targets so the graph orders, times and names the draws.
 // Its revision is constant because what it draws comes from its run, so a kept recording records it again each execution.
 
 // Main/Resources.h goes first because volk must come before every Vulkan header.

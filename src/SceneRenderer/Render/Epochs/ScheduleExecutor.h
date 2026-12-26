@@ -64,6 +64,4 @@ namespace SceneRenderer::Draws
 	bool CpuPipelineRecords(std::uint32_t a_epoch);
 	/** @brief Any thread, after InstallFeatures: whether an epoch of a_segment has CPU pipeline passes. */
 	bool CpuPipelineSegmentRecords(RenderGraphRuntime::Segment a_segment);
-	/** @brief Any thread, after InstallFeatures: the ORG epochs that are external in the CPU pipeline. */
-	std::vector<std::uint32_t> CpuPipelineEpochs();
 }

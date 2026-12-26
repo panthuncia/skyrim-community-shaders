@@ -830,8 +830,8 @@ void DrawcallLimitFix::DrawSettings()
 				toggles.cpuRecord = static_cast<std::uint8_t>(record == 0 ? 0 : 2);
 			if (auto _tt = Util::HoverTooltipWrapper())
 				ImGui::TextUnformatted(T("feature.dclf.draws.cpu_recording_tooltip",
-					"Indirect (default): the workers cull and write each batch's draws into a buffer, and DXVK's CS thread records one indirect draw per pipeline run. "
-					"Serial: the workers cull, and DXVK's CS thread records every batch's draws. CS_DCLF_CPU_RECORD seeds it."));
+					"Indirect (default): the workers cull and write each batch's draws into a buffer, and the epoch's recording has one indirect draw per pipeline run. "
+					"Serial: the workers cull, and the epoch's recording has every batch's draws. CS_DCLF_CPU_RECORD seeds it."));
 			// Applied when changed, from the next snapshot. Each change rebuilds the view batches.
 			int lanes = static_cast<int>(SceneRenderer::Draws::BatchLanes());
 			if (ImGui::InputInt(T("feature.dclf.draws.batch_lanes", "Batch lanes"), &lanes, 256, 1024, ImGuiInputTextFlags_EnterReturnsTrue))

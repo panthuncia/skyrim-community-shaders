@@ -155,7 +155,7 @@ namespace SceneRenderer::Direct::detail
 		bool IsOcclusionView(ViewType a_type) { return a_type == ViewType::SkyOccluder || a_type == ViewType::PrecipOccluder; }
 	}
 
-	void RecordShadowSite(SiteOut& a_out, SiteRun& a_run)
+	void RecordShadowSite(rhi::CommandList& a_list, SiteRun& a_run)
 	{
 		const auto* state = static_cast<const ShadowState*>(a_run.shadowState.get());
 		if (!state)
@@ -180,7 +180,7 @@ namespace SceneRenderer::Direct::detail
 			begin.minDepth = pass.minDepth;
 			begin.maxDepth = pass.maxDepth;
 			begin.debugName = pass.occlusion ? "DCLF direct occlusion map" : "DCLF direct shadow view";
-			RecordViewPass(a_out, a_run, *pass.view, begin, *pass.view->bindings);
+			RecordViewPass(a_list, a_run, *pass.view, begin, *pass.view->bindings);
 		}
 	}
 }
@@ -215,7 +215,6 @@ namespace SceneRenderer::Direct
 		common.resourceHeap = shape.resourceHeap;
 		common.samplerHeap = shape.samplerHeap;
 		common.shadow = &shape.indirect;
-		// The callback binds the run's own heaps in DXVK's buffer.
 		run.bindings.resourceHeap = shape.resourceHeap;
 		run.bindings.samplerHeap = shape.samplerHeap;
 		if (resources.pool)

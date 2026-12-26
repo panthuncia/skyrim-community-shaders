@@ -77,7 +77,7 @@ namespace SceneRenderer::Draws
 		return a_interior || support == GpuPipelineSupport::Poor;
 	}
 
-	void FirstGraphConditions(org::GraphHost& a_host)
+	void FirstGraphConditions()
 	{
 		if (firstMade)
 			return;
@@ -85,10 +85,10 @@ namespace SceneRenderer::Draws
 		// Builds are asked for only at a boundary: outside the adoption point the first conditions wait for the next Begin's
 		// UpdateGraphConditions.
 		if (RenderGraph::Frame::Boundary::InAdoptionPoint())
-			UpdateGraphConditions(a_host);
+			UpdateGraphConditions();
 	}
 
-	void UpdateGraphConditions(org::GraphHost& a_host)
+	void UpdateGraphConditions()
 	{
 		// Before DCLF's first build point nothing of DCLF runs, so its builds are not asked for (a main menu Begin).
 		if (!firstMade) {
@@ -105,29 +105,10 @@ namespace SceneRenderer::Draws
 		// with these conditions (its build state's). Entering or leaving an interior rebuilds the graph anyway.
 		next.cpuPipeline = CpuPipelineForCell(toggles, next.interior);
 		next.objectPicture = !next.cpuPipeline && DCLF::Diagnostics::objectPicture.wanted && DCLF::Diagnostics::objectPicture.wanted();
-		// The GPU-driven graph draws the forward families on the CPU pipeline's forward sites, recorded at execution after the commit.
-		if (!next.cpuPipeline) {
-			const auto& runtime = RenderGraphRuntime::Get();
-			for (const auto segment : { RenderGraphRuntime::Segment::Forward, RenderGraphRuntime::Segment::FirstPerson })
-				if (!runtime.RecordsAtExecution(RenderGraphRuntime::EpochOf(segment)))
-					::RenderGraph::Fatal("Drawcall Limit Fix",
-						fmt::format("epoch {} does not record at execution, so its forward draws have no site", RenderGraphRuntime::EpochOf(segment)));
-		}
 		if (next == *requested)
 			return;
 		logger::info("[DCLF] graph conditions: {} cell, {}, {} pipeline{}; the graph is rebuilt", next.interior ? "interior" : "exterior",
 			next.twoPassOcclusion ? "two-pass occlusion" : "no occlusion pass (portal and frustum culling)", next.cpuPipeline ? "CPU" : "GPU", next.objectPicture ? ", with a capture's object picture" : "");
-		// Set the external epochs before the build the change requests. Running graphs keep the list they were built with.
-		// A native host submits the sites' epochs itself, so none is external there.
-		if (next.cpuPipeline != requested->cpuPipeline) {
-			auto external = RenderGraphRuntime::Get().InStreamEpochs();
-			if (next.cpuPipeline && !a_host.InlineAtExecution())
-				for (const auto epoch : CpuPipelineEpochs())
-					if (std::ranges::find(external, epoch) == external.end())
-						external.push_back(epoch);
-			std::ranges::sort(external);
-			a_host.SetExternalEpochs(std::move(external));
-		}
 		requested = std::make_shared<const GraphConditions>(std::move(next));
 		// The frame takes the new conditions with the snapshot recorded on the new graphs, at a Begin (PublishAttachedBuildState).
 		// Only DCLF's epochs are rebuilt. A hosted segment has no graph of its own.
