@@ -1,7 +1,6 @@
 // DCLF's D3D12 pulled builds: the frame rewrite their compile applies, and the DXIL facts of their stages.
 #include "SceneRenderer/Gpu/Pipelines/DxilStages.h"
 
-#include "SceneRenderer/Gpu/Pipelines/DrawPipelines.h"
 #include "SceneRenderer/Gpu/Pipelines/FrameSource.h"
 #include "SceneRenderer/Gpu/Pipelines/ShaderPrograms.h"
 
@@ -62,19 +61,12 @@ namespace SceneRenderer::DxilStages
 			return std::ranges::any_of(a_request.defines, [&](const org::services::ShaderDefine& a_define) { return a_define.name == a_name; });
 		};
 		options.pixel = a_request.target.starts_with(L"ps") || defined(kFoliageLightDefine);
-		options.vertexBlocks = kFramePushVS;
-		options.pixelBlocks = kFramePushPS;
-		options.keepFirst = kDrawPushBinding;
-		options.keepLast = kFramePushBinding;
 		options.shadow = defined(kShadowFrameDefine);
-		options.boundBlocks = true;
-		options.boundTextures = true;
 
 		auto transform = std::make_shared<org::services::ShaderSourceTransform>();
 		// This plugin holds FrameSource::Rewrite, so a new build of it rewrites each source once more.
 		static const std::string build = org::services::ModuleBuildIdentity(reinterpret_cast<const void*>(&AddFrameTransform));
-		transform->identity = std::format("dclf-frame-source|{}|{}:{}:{}:{}:{}:{}:{}:{}", build, options.pixel, options.vertexBlocks, options.pixelBlocks, options.keepFirst,
-			options.keepLast, options.shadow, options.boundBlocks, options.boundTextures);
+		transform->identity = std::format("dclf-frame-source|{}|{}:{}", build, options.pixel, options.shadow);
 		transform->prologue = "#include \"Common/DCLFFrameRecord.hlsli\"\n";
 		transform->rewrite = [options](std::string_view a_preprocessed) {
 			org::services::ShaderTransformOutput output;

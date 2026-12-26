@@ -3,10 +3,6 @@
 #pragma once
 
 // volk must precede every Vulkan header in a translation unit.
-#include <cctype>
-#include <cstdlib>
-#include <filesystem>
-#include <fstream>
 #include <memory>
 #include <mutex>
 #include <rhi_interop_vulkan.h>
@@ -64,73 +60,17 @@ namespace SceneRenderer
 	inline namespace DrawPipelinesDetail
 	{
 		/**
-		 * @brief Whether a fragment program defeats early depth testing by discarding or writing depth, sample mask or memory.
-		 * Such shadow pipelines go in the discarding class, drawn after the others.
+		 * @brief Which of FragDepth and SampleMask a fragment program writes, for its state class, and whether it defeats early depth testing by
+		 * discarding or writing depth, sample mask or memory. Such shadow pipelines go in the discarding class, drawn after the others.
 		 */
-		inline bool FragmentDefersDepth(std::span<const std::byte> a_spirv)
+		inline DxilStages::FragmentFacts FragmentFactsOf(std::span<const std::byte> a_module)
 		{
-			if (DxilStages::IsDxil(a_spirv))
-				return DxilStages::Fragment(a_spirv).defersDepth;
-			const std::size_t words = a_spirv.size() / 4;
-			if (words < 5)
-				return true;
-			auto word = [&](std::size_t i) {
-				std::uint32_t w;
-				std::memcpy(&w, a_spirv.data() + i * 4, 4);
-				return w;
-			};
-			constexpr std::uint32_t kOpDecorate = 71, kOpMemberDecorate = 72, kOpImageWrite = 99, kOpAtomicFirst = 227, kOpAtomicLast = 242,
-									kOpKill = 252, kOpTerminateInvocation = 4416, kOpDemoteToHelperInvocation = 5380, kDecorationBuiltIn = 11,
-									kBuiltInSampleMask = 20, kBuiltInFragDepth = 22;
-			auto depthOrMask = [](std::uint32_t a_builtIn) { return a_builtIn == kBuiltInFragDepth || a_builtIn == kBuiltInSampleMask; };
-			for (std::size_t i = 5; i < words;) {
-				const std::uint32_t first = word(i);
-				const std::uint32_t count = first >> 16, op = first & 0xFFFF;
-				if (count == 0 || i + count > words)
-					return true;
-				if (op == kOpKill || op == kOpTerminateInvocation || op == kOpDemoteToHelperInvocation || op == kOpImageWrite ||
-					(op >= kOpAtomicFirst && op <= kOpAtomicLast))
-					return true;
-				if (op == kOpDecorate && count >= 4 && word(i + 2) == kDecorationBuiltIn && depthOrMask(word(i + 3)))
-					return true;
-				if (op == kOpMemberDecorate && count >= 5 && word(i + 3) == kDecorationBuiltIn && depthOrMask(word(i + 4)))
-					return true;
-				i += count;
-			}
-			return false;
-		}
-
-		/** @brief Which of FragDepth and SampleMask a fragment program writes, for its state class. */
-		inline void FragmentExports(std::span<const std::byte> a_spirv, bool& a_depth, bool& a_sampleMask)
-		{
-			a_depth = a_sampleMask = false;
-			if (DxilStages::IsDxil(a_spirv)) {
-				const auto facts = DxilStages::Fragment(a_spirv);
-				a_depth = facts.exportsDepth;
-				a_sampleMask = facts.exportsSampleMask;
-				return;
-			}
-			const std::size_t words = a_spirv.size() / 4;
-			auto word = [&](std::size_t i) {
-				std::uint32_t w;
-				std::memcpy(&w, a_spirv.data() + i * 4, 4);
-				return w;
-			};
-			constexpr std::uint32_t kOpDecorate = 71, kOpMemberDecorate = 72, kDecorationBuiltIn = 11, kBuiltInSampleMask = 20, kBuiltInFragDepth = 22;
-			for (std::size_t i = 5; i < words;) {
-				const std::uint32_t first = word(i);
-				const std::uint32_t count = first >> 16, op = first & 0xFFFF;
-				if (count == 0 || i + count > words)
-					return;
-				std::uint32_t builtIn = ~0u;
-				if (op == kOpDecorate && count >= 4 && word(i + 2) == kDecorationBuiltIn)
-					builtIn = word(i + 3);
-				else if (op == kOpMemberDecorate && count >= 5 && word(i + 3) == kDecorationBuiltIn)
-					builtIn = word(i + 4);
-				a_depth = a_depth || builtIn == kBuiltInFragDepth;
-				a_sampleMask = a_sampleMask || builtIn == kBuiltInSampleMask;
-				i += count;
-			}
+			if (DxilStages::IsDxil(a_module))
+				return DxilStages::Fragment(a_module);
+			const auto facts = org::services::SpirvFragment(a_module);
+			return { .defersDepth = !facts.known || facts.discards || facts.writesMemory || facts.exportsDepth || facts.exportsSampleMask,
+				.exportsDepth = facts.exportsDepth,
+				.exportsSampleMask = facts.exportsSampleMask };
 		}
 		inline constexpr std::uint32_t kMaxLoggedFailures = 8;
 
@@ -1539,8 +1479,10 @@ namespace SceneRenderer
 				if (hasPixel) {
 					const std::span<const std::byte> module(static_cast<const std::byte*>(pixel.bytecode.data), pixel.bytecode.size);
 					state.outputLocations = a_pixel.outputLocations;
-					FragmentExports(module, state.exportsDepth, state.exportsSampleMask);
-					state.defersDepth = FragmentDefersDepth(module);
+					const auto facts = FragmentFactsOf(module);
+					state.exportsDepth = facts.exportsDepth;
+					state.exportsSampleMask = facts.exportsSampleMask;
+					state.defersDepth = facts.defersDepth;
 				}
 				return state;
 			}
@@ -1592,15 +1534,6 @@ namespace SceneRenderer
 					note.alphaToCoverage = blend.bs.alphaToCoverage;
 					note.targets = targets.rt.count;
 					PipelineCensus::Census().NotePipeline(note);
-				}
-				// DXVK_SHADER_DUMP_PATH: dump the pixel stage's SPIR-V beside DXVK's dumps.
-				if (static const char* dump = std::getenv("DXVK_SHADER_DUMP_PATH"); dump && *dump && hasPixel && pixel.bytecode.data) {
-					std::string file = label;
-					for (auto& c : file)
-						if (!std::isalnum(static_cast<unsigned char>(c)))
-							c = '_';
-					std::ofstream(std::filesystem::path(dump) / (file + ".fs.spv"), std::ios::binary)
-						.write(static_cast<const char*>(pixel.bytecode.data), static_cast<std::streamsize>(pixel.bytecode.size));
 				}
 				if (result != rhi::Result::Ok)
 					throw std::runtime_error(fmt::format("CreatePipeline ({}) failed ({})", a_what, static_cast<int>(result)));

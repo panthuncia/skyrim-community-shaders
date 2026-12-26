@@ -20,20 +20,27 @@ namespace SceneRenderer
 		return *states;
 	}
 
+	namespace
+	{
+		ID3D11BlendState* BlendStateAt(const BlendStateArray& a_table, std::uint32_t a_blendMode, std::uint32_t a_alphaToCoverage, std::uint32_t a_writeMode, std::uint32_t a_extra)
+		{
+			if (a_blendMode >= std::extent_v<BlendStateArray, 0> || a_alphaToCoverage >= std::extent_v<BlendStateArray, 1> || a_writeMode >= std::extent_v<BlendStateArray, 2> ||
+				a_extra >= std::extent_v<BlendStateArray, 3>)
+				return nullptr;
+			return a_table[a_blendMode][a_alphaToCoverage][a_writeMode][a_extra];
+		}
+	}
+
 	ID3D11BlendState* DeferredBlendState(std::uint32_t a_blendMode, std::uint32_t a_alphaToCoverage, std::uint32_t a_writeMode, std::uint32_t a_extra)
 	{
 		auto* deferred = globals::deferred;
-		if (!deferred || a_blendMode >= 7 || a_alphaToCoverage >= 2 || a_writeMode >= 13 || a_extra >= 2)
-			return nullptr;
-		return deferred->deferredBlendStates[a_blendMode][a_alphaToCoverage][a_writeMode][a_extra];
+		return deferred ? BlendStateAt(deferred->deferredBlendStates, a_blendMode, a_alphaToCoverage, a_writeMode, a_extra) : nullptr;
 	}
 
 	ID3D11BlendState* ForwardBlendState(std::uint32_t a_blendMode, std::uint32_t a_alphaToCoverage, std::uint32_t a_writeMode, std::uint32_t a_extra)
 	{
 		auto* deferred = globals::deferred;
-		if (!deferred || a_blendMode >= 7 || a_alphaToCoverage >= 2 || a_writeMode >= 13 || a_extra >= 2)
-			return nullptr;
-		return deferred->forwardBlendStates[a_blendMode][a_alphaToCoverage][a_writeMode][a_extra];
+		return deferred ? BlendStateAt(deferred->forwardBlendStates, a_blendMode, a_alphaToCoverage, a_writeMode, a_extra) : nullptr;
 	}
 
 	std::uint32_t DecalDepthBiasMode(std::uint32_t a_decalGroup)

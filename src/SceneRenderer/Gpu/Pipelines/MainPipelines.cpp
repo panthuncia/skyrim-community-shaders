@@ -1001,7 +1001,7 @@ namespace SceneRenderer
 		// Both vertex stages read the same attributes.
 		CheckVertexAttributes(a_program->vertexAttributes, a_key.vertexLayout);
 		auto built = std::make_shared<Built>();
-		const bool pulledPixel = FragmentDefersDepth(a_program->pulledDepthPixel);
+		const bool pulledPixel = FragmentFactsOf(a_program->pulledDepthPixel).defersDepth;
 		AddUsage(vertex, false, built->usage[kColorVariant]);
 		AddUsage(pixel, true, built->usage[kColorVariant]);
 		AddUsage(vertex, false, built->usage[kDepthVariant]);

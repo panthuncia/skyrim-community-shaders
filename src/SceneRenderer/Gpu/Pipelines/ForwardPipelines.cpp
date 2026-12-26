@@ -31,6 +31,7 @@
 #include <ORGModuleServices/PipelineRegistry.h>
 #include <rhi_helpers.h>
 
+#include "RenderGraph/Fatal.h"
 #include "SceneRenderer/Gpu/Pipelines/DrawPipelinesImpl.h"
 #include "SceneRenderer/Observe/Observation.h"
 #include "SceneRenderer/Observe/Policy.h"

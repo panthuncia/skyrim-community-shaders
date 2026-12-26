@@ -262,7 +262,7 @@ namespace SceneRenderer
 		desc.depth.ds.depthWrite = true;
 		desc.depth.ds.depthFunc = rhi::CompareOp::Less;
 		desc.Create(a_device, built->pipelines[kColorVariant], "shadow");
-		built->discards = FragmentDefersDepth(a_program->pixel);
+		built->discards = FragmentFactsOf(a_program->pixel).defersDepth;
 		return built;
 	}
 

@@ -123,8 +123,8 @@ namespace SceneRenderer
 		const std::uint32_t writeMode = RasterWriteMode(a_stateBits);
 		const std::uint32_t alphaToCoverage = (a_stateBits & kRasterAlphaToCoverage) ? 1u : 0u;
 		const std::uint32_t extra = (a_stateBits & kRasterBlendExtra) ? 1u : 0u;
-		if (bias >= 12 || blendMode >= 7 || writeMode >= 13) {
-			a_error = fmt::format("state indices out of range (bias {}, blend {}, write {})", bias, blendMode, writeMode);
+		if (bias >= std::extent_v<RasterStateArray, 2>) {
+			a_error = fmt::format("depth bias mode {} is out of range", bias);
 			return state;
 		}
 		// The cull mode comes from the key, and bias is the same across the table's cull modes.

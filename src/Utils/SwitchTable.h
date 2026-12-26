@@ -198,7 +198,7 @@ namespace SwitchRegistry
 		{ .name = "DXVK_LOG_LEVEL", .kind = Kind::Diagnostic, .description = "DXVK's own: its log level" },
 		{ .name = "DXVK_LOG_PATH", .kind = Kind::Diagnostic, .description = "DXVK's own: where its logs go" },
 		{ .name = "DXVK_PIPELINE_STATS", .description = "1: log each Vulkan graphics pipeline's driver statistics (registers, spills) as PipelineStats lines, under DCLF's pipeline names (pipelines.csv); the AMD GPU capture's profile modes set it" },
-		{ .name = "DXVK_SHADER_DUMP_PATH", .kind = Kind::Diagnostic, .description = "DXVK's own: where it dumps shaders; DCLF also writes each pipeline's pixel SPIR-V there, named by its label" },
+		{ .name = "DXVK_SHADER_DUMP_PATH", .kind = Kind::Diagnostic, .description = "DXVK's own: where it dumps shaders" },
 		{ .name = "ORG_ALIAS_CLASS_HEAPS", .kind = Kind::Diagnostic, .description = "1: every alias block (frame placement, frame alias arena, graph alias pool) is a heap of its own holding one memory class, also on D3D12 resource heap tier 2, where a block is otherwise a range of a heap the allocator shares with buffers" },
 		{ .name = "ORG_BLOCK_REPORT", .kind = Kind::Diagnostic, .description = "seconds between logs of what each block of ORG's video memory holds, what keeps it there, and which blocks more movable memory would free (0: none). The frame that logs takes milliseconds longer" },
 		{ .name = "ORG_FRAME_PLACEMENT", .description = "false: each graph packs its own transients, instead of ORG placing them across the whole frame" },
