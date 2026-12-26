@@ -260,7 +260,10 @@ namespace SceneRenderer
 		};
 		// A revision left DCLF's scene on old versions. DCLF stops drawing here, at the adoption point, until its next scene covers a frame.
 		source.left = [](std::uint64_t) {
-			Scene::FrameView::Get().StopDrawing();
+			auto& view = Scene::FrameView::Get();
+			if (!view.NotDrawingYet())
+				logger::info("[DCLF] frame {}: a frame revision left DCLF's scene on old versions, so nothing of it draws until DCLF's next scene", view.SceneStep());
+			view.StopDrawing();
 			FrameDriver::Get().NoteStoppedDrawing();
 		};
 		// What a Begin adopts of DCLF's scene. A routed render (the render half) adopts exactly its ticket's fragment, at the ticket's
