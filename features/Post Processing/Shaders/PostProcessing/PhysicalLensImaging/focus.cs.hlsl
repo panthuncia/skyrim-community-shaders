@@ -31,10 +31,6 @@ FOCUS_RESOURCES(ORG_RESOURCE)
 	float depth = FocusParameters.ManualKM;
 	if (FocusParameters.AutoFocus)
 		depth = max(SharedData::GetScreenDepth(Depth.SampleLevel(LinearSampler, FocusParameters.FocusUV, 0)) * GAME_UNIT_TO_M * .001, 1e-6);
-#if defined(CS_ORG_BINDLESS)
 	float previous = Focus[uint2(0, 0)];
-#else
-	float previous = Previous[uint2(0, 0)];
-#endif
 	Focus[uint2(0, 0)] = FocusParameters.ResetFocus ? depth : lerp(previous, depth, FocusParameters.Speed);
 }

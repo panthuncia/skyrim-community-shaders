@@ -3,7 +3,7 @@
 
 // The game's depth pass (Utility) and colour pass (Lighting) must give a vertex the same depth, to the bit, since the colour pass tests EQUAL
 // against it. FXC's output happens to match. DXC's matches only when it is precise, because the driver may contract each module differently.
-#if defined(__hlsl_dx_compiler) && !defined(DCLF_ORG)
+#if !defined(DCLF_ORG)
 #	define DXC_PRECISE precise
 #else
 #	define DXC_PRECISE
@@ -24,7 +24,7 @@ namespace LodLandscape
 
 	float4 AdjustLodLandscapeVertexPositionCS(float4 positionCS)
 	{
-#if defined(__hlsl_dx_compiler) && !defined(DCLF_ORG)
+#if !defined(DCLF_ORG)
 		DXC_PRECISE float depthOffset = min(1, 1e-4 * max(0, positionCS.z - 70000)) * 0.5;
 		DXC_PRECISE float depth = positionCS.z + depthOffset;
 		positionCS.z = depth;

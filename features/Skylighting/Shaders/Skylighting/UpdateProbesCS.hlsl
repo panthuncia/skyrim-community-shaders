@@ -35,13 +35,9 @@ ORG_PUSH_BLOCK(UPDATE_PROBES_RESOURCES(ORG_HANDLE))
 
 UPDATE_PROBES_RESOURCES(ORG_RESOURCE)
 
-#if !defined(CS_ORG_BINDLESS)
-StructuredBuffer<DirectionalShadowLightData> DirectionalShadowLights : register(t2);
-#endif
 
 namespace UpdateProbes
 {
-#if defined(CS_ORG_BINDLESS)
 	DirectionalShadowLightData ShadowLight()
 	{
 		DirectionalShadowLightData light = (DirectionalShadowLightData)0;
@@ -51,9 +47,6 @@ namespace UpdateProbes
 		light.StartSplitDistances = ORG_CB(Shadows).SplitDistances.zw;
 		return light;
 	}
-#else
-	DirectionalShadowLightData ShadowLight() { return DirectionalShadowLights[0]; }
-#endif
 }
 
 static const float3 noise3D[32] = {

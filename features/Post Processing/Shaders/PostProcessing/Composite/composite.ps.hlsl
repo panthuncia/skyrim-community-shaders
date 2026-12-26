@@ -136,18 +136,11 @@ ORG_PUSH_BLOCK(COMPOSITE_RESOURCES(ORG_HANDLE) COMPOSITE_FUSED_HANDLES)
 #	include "PostProcessing/ConvertColor.hlsli"
 // PostProcessing::CopyCB. D3D11: cbuffer CopyConstants at b0. ORG: the Conversion entry, read through statics of the same names.
 #	define COMPOSITE_CONVERSION_FIELDS(M, A) M(uint, InputGamut) M(uint, OutputGamut) M(float, OutputGamma) M(float, OutputScale)
-#	if defined(CS_ORG_BINDLESS)
 struct ConversionConstants
 {
 	COMPOSITE_CONVERSION_FIELDS(ORG_GLOBAL_MEMBER, ORG_GLOBAL_ARRAY)
 };
 ORG_RESOURCE(CBUFFER, ConversionConstants, Conversion, 0)
-#	else
-cbuffer CopyConstants : register(b0)
-{
-	COMPOSITE_CONVERSION_FIELDS(ORG_GLOBAL_MEMBER, ORG_GLOBAL_ARRAY)
-};
-#	endif
 #	define ORG_GLOBAL_LATCH ORG_CB(Conversion)
 COMPOSITE_CONVERSION_FIELDS(ORG_GLOBAL_STATIC, ORG_GLOBAL_STATIC_ARRAY)
 #	undef ORG_GLOBAL_LATCH

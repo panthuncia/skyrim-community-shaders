@@ -1,35 +1,26 @@
 #ifndef __NAMESPACED_CBUFFER_DEPENDENCY_HLSL__
 #define __NAMESPACED_CBUFFER_DEPENDENCY_HLSL__
 
-// FXC scopes the members of a cbuffer declared inside a namespace to that namespace. DXC puts them at
-// global scope instead: NS::member no longer resolves, and names can collide with other globals (its
-// FXC-compatibility mode, -Gec, is not available for SPIR-V). Members of such cbuffers are therefore
-// declared as NSCB(NS, name); under DXC they get the namespace as a prefix, and NSCB_ALIAS /
-// NSCB_ARRAY_ALIAS, placed in the namespace after the cbuffer, give them back their names there. FXC
-// builds are unchanged.
-#if defined(__hlsl_dx_compiler)
-#	define NSCB(ns, name) ns##_##name
-#	define NSCB_ALIAS(ns, type, name) static const type name = ns##_##name;
-#	define NSCB_ARRAY_ALIAS(ns, type, name, count) static const type name[count] = ns##_##name;
-#else
-#	define NSCB(ns, name) name
-#	define NSCB_ALIAS(ns, type, name)
-#	define NSCB_ARRAY_ALIAS(ns, type, name, count)
-#endif
+// DXC puts the members of a cbuffer declared inside a namespace at global scope: NS::member does not resolve, and names can collide
+// with other globals. Members of such cbuffers are therefore declared as NSCB(NS, name), which gives them the namespace as a prefix,
+// and NSCB_ALIAS / NSCB_ARRAY_ALIAS, placed in the namespace after the cbuffer, give them back their names there.
+#define NSCB(ns, name) ns##_##name
+#define NSCB_ALIAS(ns, type, name) static const type name = ns##_##name;
+#define NSCB_ARRAY_ALIAS(ns, type, name, count) static const type name[count] = ns##_##name;
 
 // CS's shared constant buffers (FrameBuffer b12, SharedData b5, FeatureData b6, Permutation b4) are declared with the
-// ORG_SHARED_* macros below. Under FXC, and under DXC by default, they are the cbuffers above. An ORG pass shader
+// ORG_SHARED_* macros below. By default they are the cbuffers above. An ORG pass shader
 // (CS_ORG_BINDLESS) that defines ORG_SHARED_CONSTANTS reads them from the descriptor heap instead: each becomes a
 // struct, read as a ConstantBuffer through the handle its push block holds (a SHARED entry in
 // Common/OrgResources.hlsli), and the aliases give its members back their names in the namespace. Shader bodies
-// read SharedData::BufferDim and the rest unchanged on every path.
+// read SharedData::BufferDim and the rest unchanged in both forms.
 // - ORG_SHARED_CBUFFER(cbuffer, view, register): opens the cbuffer, or the view's struct.
 // - ORG_SHARED_PACKOFFSET(c#): a member's packoffset; none in the struct, whose members are in order.
 // - ORG_SHARED_VIEW(view): after the closing "};". The ConstantBuffer the aliases read.
 // - ORG_SHARED_ALIAS(view, namespace, type, name): as NSCB_ALIAS, reading the view under ORG_SHARED_CONSTANTS.
 // - ORG_SHARED_BOOL: a bool member, a uint in the struct. DXC 1.9 emits invalid SPIR-V for a bool read from a
 //   ConstantBuffer<T>; the aliases still give it as a bool.
-#if defined(__hlsl_dx_compiler) && defined(CS_ORG_BINDLESS) && defined(ORG_SHARED_CONSTANTS)
+#if defined(CS_ORG_BINDLESS) && defined(ORG_SHARED_CONSTANTS)
 // A D3D12 program build (ORG_BOUND_PUSH_TABLES, ORGModuleServices' ComputeProgram) reads each block as a bound constant buffer in space
 // 11, at the register of the push word holding its handle (the SHARED entry is first, so words 0-3). A bound constant buffer's values
 // are free operands on NVIDIA, where a heap-indexed one's cost a register each.

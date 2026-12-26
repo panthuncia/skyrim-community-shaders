@@ -4,31 +4,17 @@
 // constant layout are vanilla's. Temporaries hold raw bits (uint4), as DXBC registers do; integer work goes
 // through asint/asuint and float work through asfloat. Checked against the vanilla shader on random inputs.
 
-#if defined(CS_ORG_BINDLESS)
 // The ORG build (EnginePorts/ImageSpace, CS_ORG_IMAGESPACE): t0 and u0 to u2 from the heap, and the constants the engine
 // uploaded for this dispatch (CS b0) from the engine-constants capture through the pass's latch. The UAVs are the first three mips
 // of one texture.
-#	define ORG_SHARED_CONSTANTS
-#	include "Common/OrgEngineConstants.hlsli"
-#	include "Common/OrgResources.hlsli"
-#	define ISSAOCAMERAZANDMIPSCS_ORG_RESOURCES(X) X(SHARED, ConstantBuffer, Shared, 0) X(SRV, Texture2D<float4>, DepthTex, 0) X(UAV, RWTexture2D<float4>, g_DepthMip0, 0) X(UAV, RWTexture2D<float4>, g_DepthMip1, 1) X(UAV, RWTexture2D<float4>, g_DepthMip2, 2) X(LATCH, OrgEngineConstantsAt, PerGeometryAt, 0)
+#define ORG_SHARED_CONSTANTS
+#include "Common/OrgEngineConstants.hlsli"
+#include "Common/OrgResources.hlsli"
+#define ISSAOCAMERAZANDMIPSCS_ORG_RESOURCES(X) X(SHARED, ConstantBuffer, Shared, 0) X(SRV, Texture2D<float4>, DepthTex, 0) X(UAV, RWTexture2D<float4>, g_DepthMip0, 0) X(UAV, RWTexture2D<float4>, g_DepthMip1, 1) X(UAV, RWTexture2D<float4>, g_DepthMip2, 2) X(LATCH, OrgEngineConstantsAt, PerGeometryAt, 0)
 ORG_PUSH_BLOCK(ISSAOCAMERAZANDMIPSCS_ORG_RESOURCES(ORG_HANDLE))
 ISSAOCAMERAZANDMIPSCS_ORG_RESOURCES(ORG_RESOURCE)
 // g_ClipInfos, as the engine uploaded it.
 static float4 cb0[1] = { OrgEngineRow(PerGeometryAt, 0) };
-#else
-Texture2D<float4> DepthTex : register(t0);
-RWTexture2D<float4> g_DepthMip0 : register(u0);
-RWTexture2D<float4> g_DepthMip1 : register(u1);
-RWTexture2D<float4> g_DepthMip2 : register(u2);
-
-// The engine uploads this block whole (SetComputeShaderConstants); its constant list is
-// g_ClipInfos.
-cbuffer PerTechnique : register(b0)
-{
-	float4 cb0[1];
-};
-#endif
 
 // The group's thread count rounds the dispatch up, so the edge groups read and write past the textures.
 #include "Common/OrgTexelBounds.hlsli"

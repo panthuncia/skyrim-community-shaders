@@ -8,7 +8,6 @@
 //   const float4 fetched = ORG_LOAD_OR_ZERO(InputTex, int3(x, y, mip));
 //   ORG_STORE_INSIDE(OutputTex, uint2(x, y), value);
 
-#if defined(CS_ORG_BINDLESS)
 
 /** The texel at a_texel (x, y, mip), or 0 when the mip or the texel is outside the texture. */
 float4 OrgLoadOrZero(Texture2D<float4> a_texture, int3 a_texel)
@@ -32,11 +31,7 @@ void OrgStoreInside(RWTexture2D<float4> a_texture, uint2 a_texel, float4 a_value
 		a_texture[a_texel] = a_value;
 }
 
-#	define ORG_LOAD_OR_ZERO(TEXTURE, TEXEL) OrgLoadOrZero(TEXTURE, TEXEL)
-#	define ORG_STORE_INSIDE(TEXTURE, TEXEL, VALUE) OrgStoreInside(TEXTURE, TEXEL, VALUE)
-#else
-#	define ORG_LOAD_OR_ZERO(TEXTURE, TEXEL) TEXTURE.Load(TEXEL)
-#	define ORG_STORE_INSIDE(TEXTURE, TEXEL, VALUE) TEXTURE[TEXEL] = VALUE
-#endif
+#define ORG_LOAD_OR_ZERO(TEXTURE, TEXEL) OrgLoadOrZero(TEXTURE, TEXEL)
+#define ORG_STORE_INSIDE(TEXTURE, TEXEL, VALUE) OrgStoreInside(TEXTURE, TEXEL, VALUE)
 
 #endif  // __ORG_TEXEL_BOUNDS_DEPENDENCY_HLSL__

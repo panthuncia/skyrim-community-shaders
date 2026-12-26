@@ -40,14 +40,12 @@ float2 FieldUv(float2 worldXY)
 BoundaryVertex vertexMain(uint vertexId : SV_VertexID, uint instanceId : SV_InstanceID)
 {
 	const uint rowLength = gridCellCount + 1u;
-#if defined(CS_ORG_BINDLESS)
 	// Cell by cell, each as v, v + 1, next, v + 1, next + 1, next with next one row up (VolumetricClouds.cpp's index buffer).
 	// The masks hold each corner's x and y step.
 	const uint cell = vertexId / 6u;
 	const uint corner = vertexId - cell * 6u;
 	const uint cellY = cell / gridCellCount;
 	vertexId = cellY * rowLength + (cell - cellY * gridCellCount) + ((0x1Au >> corner) & 1u) + ((0x34u >> corner) & 1u) * rowLength;
-#endif
 	const float2 worldXY = float2(vertexId % rowLength, vertexId / rowLength) * gridOriginSpacing.zw + gridOriginSpacing.xy;
 	const float2 heights = saturate(CloudHeight.SampleLevel(FieldSampler, FieldUv(worldXY), 0));
 	const float lower = heights.x - 0.02;
@@ -81,12 +79,10 @@ BoundaryVertex vertexMain(uint vertexId : SV_VertexID, uint instanceId : SV_Inst
 	const float2 scale = frameDimensions.xy / FrameBuffer::DynamicResolutionParams2.xy / (stride * frameDimensions.zw);
 	const float2 offset = (scale - 1.0 + (stride - 1.0 - 2.0 * phase) / (stride * frameDimensions.zw)) * float2(1, -1);
 	output.position.xy = output.position.xy * scale + output.position.w * offset;
-#if defined(CS_ORG_BINDLESS)
 	// D3D11's viewport is the active low-resolution rectangle at the target's top left. The graph's render area is the whole
 	// target, which is the full-resolution frame's quarter rounded up, so shrink the frame onto that rectangle.
 	const float2 area = frameDimensions.zw / floor((frameDimensions.xy + 3.0) / 4.0);
 	output.position.xy = (output.position.xy + output.position.w * float2(1, -1)) * area - output.position.w * float2(1, -1);
-#endif
 	// Cloud boundaries extend beyond the scene projection's far plane.
 	output.position.z = output.position.w * 0.5;
 	return output;

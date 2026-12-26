@@ -195,26 +195,16 @@ DOF_RESOURCES(ORG_RESOURCE)
 
 ORG_GLOBAL_LATCH_BEGIN(DoFConstants, DoFCB, 1)
 DOF_CB_FIELDS(ORG_GLOBAL_MEMBER)
-#if defined(CS_ORG_BINDLESS)
 uint OrgResetFocus;  // 1: the focus history holds nothing yet
 uint3 OrgPad;
-#endif
 ORG_GLOBAL_LATCH_END(DoFConstants, DoFFrame, 1)
 #define ORG_GLOBAL_LATCH DoFFrame
 DOF_CB_FIELDS(ORG_GLOBAL_STATIC)
 #undef ORG_GLOBAL_LATCH
 
-#if defined(CS_ORG_BINDLESS)
 // The sample table (see the D3D11 declaration below), 16 bytes a sample, at the latch offset the push block gives.
 static ByteAddressBuffer OrgBokehSamples = ResourceDescriptorHeap[OrgHandle_BokehSamples];
 float4 LoadBokehSample(uint a_index) { return OrgBokehSamples.Load<float4>(OrgOffset_BokehSamples + a_index * 16); }
-#else
-// xy = shaped sample position, z = radial accumulation weight, w = canonical disc distance.
-// Keeping w separate is essential for polygon corners: shaped xy may extend beyond unit radius,
-// but its intersection distance still belongs to the same canonical gather ring.
-StructuredBuffer<float4> BokehSamples : register(t19);
-float4 LoadBokehSample(uint a_index) { return BokehSamples[a_index]; }
-#endif
 
 // One CoC tile covers exactly one gather thread group: 8x8 half res pixels == 16x16 full res pixels.
 // Because of that a gather group can take a *group uniform* (scalar) early out branch from a single
@@ -401,11 +391,7 @@ float4 PerformFullFragmentGaussianBlur(Texture2D source, float2 texcoord, uint2 
 
 [numthreads(1, 1, 1)] void CS_UpdateFocus(uint2 DTid : SV_DispatchThreadID) {
 	float depth = AutoFocus ? GetDepth(FocusCoord) : ManualFocusPlane;
-#if defined(CS_ORG_BINDLESS)
 	float previousFocus = DoFFrame.OrgResetFocus ? depth : RWFocus[uint2(0, 0)];
-#else
-	float previousFocus = TexPreviousFocus[uint2(0, 0)];
-#endif
 	RWFocus[DTid] = TransitionSpeed >= 1 ? depth : lerp(previousFocus, depth, TransitionSpeed);
 }
 

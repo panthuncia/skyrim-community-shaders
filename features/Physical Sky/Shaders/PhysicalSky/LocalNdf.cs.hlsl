@@ -42,12 +42,8 @@ ORG_RESOURCE(UAV, RWTexture2DArray<float4>, MaximumOutput, 2)
 [numthreads(8, 8, 1)] void main(uint2 pixel : SV_DispatchThreadID) {
 	if (any(pixel >= dimension))
 		return;
-#if defined(CS_ORG_BINDLESS)
 	// The graph writes a whole-array view, so the push block names the layer's slice.
 	const uint3 target = uint3(pixel, OrgHandle_OutputSlice);
-#else
-	const uint3 target = uint3(pixel, 0);
-#endif
 	HeightOutput[target] = 0.0;
 	ModelingOutput[target] = 0.0;
 	MaximumOutput[target] = 0.0;

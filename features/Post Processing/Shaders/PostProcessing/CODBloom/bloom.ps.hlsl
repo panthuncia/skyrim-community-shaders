@@ -42,8 +42,8 @@ ORG_PUSH_BLOCK(BLOOM_RESOURCES(ORG_HANDLE))
 BLOOM_RESOURCES(ORG_RESOURCE)
 
 // A per-component or of bool vectors: HLSL 2021 (DXC) takes one only through or, FXC's || is per component.
-#if defined(__HLSL_VERSION) && __HLSL_VERSION >= 2021
-#	define BLOOM_OR(a, b) or(a, b)
+#if __HLSL_VERSION >= 2021
+#	define BLOOM_OR(a, b) or (a, b)
 #else
 #	define BLOOM_OR(a, b) ((a) || (b))
 #endif
@@ -114,9 +114,5 @@ float4 PS_Upsample(FullscreenTriangleVSOutput input) : SV_Target
 	float2 uv = input.TexCoord;
 
 	float3 col = UpsampleCOD(TexBloomIn, uv, px_size * Bloom.UpsampleRadius).rgb * Bloom.UpsampleMult;
-#if defined(CS_ORG_BINDLESS)
 	return float4(col, Bloom.CurrentMipMult);
-#else
-	return float4(col, 1);
-#endif
 };

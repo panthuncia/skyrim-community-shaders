@@ -47,11 +47,7 @@ SHADOW_ACCUM_RESOURCES(ORG_RESOURCE)
 // ORG only: the latch's word after the light count. Set, the pass writes no shadow (the map menu, as D3D11 clears it).
 bool ClearsShadow()
 {
-#if defined(CS_ORG_BINDLESS)
 	return AtmosphereShadow::ShadowLightLatch.Load(OrgOffset_ApShadowLight + AtmosphereShadow::kShadowLightBytes + 4) != 0u;
-#else
-	return false;
-#endif
 }
 
 float TraceShadow(float2 pixelCenter, float depth, float jitter)

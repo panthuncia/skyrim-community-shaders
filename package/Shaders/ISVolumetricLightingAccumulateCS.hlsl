@@ -1,12 +1,11 @@
-#if defined(CS_ORG_BINDLESS)
 // The ORG build (Features/VolumetricLighting/ORGVolumetricLighting): every resource from the heap through the push block. The
 // shared constant buffers and the headers' resources (Terrain and Cloud Shadows, through ShadowSampling) are heap reads too
 // (ORG_SHARED_CONSTANTS, ORG_HEADER_RESOURCES). PerTechnique is the engine's block, latched by the port, with the depth
 // repartition's exponent after it: the inverse repartition texture is computed (Common/VolumetricLightingRepartition.hlsli).
-#	define ORG_SHARED_CONSTANTS
-#	define ORG_HEADER_RESOURCES
-#	include "Common/OrgResources.hlsli"
-#	include "Common/VolumetricLightingRepartition.hlsli"
+#define ORG_SHARED_CONSTANTS
+#define ORG_HEADER_RESOURCES
+#include "Common/OrgResources.hlsli"
+#include "Common/VolumetricLightingRepartition.hlsli"
 
 // Rows 0-23: the engine's PerTechnique (SetComputeShaderConstants, 0x180 bytes). Row 24: x the inverse repartition's exponent.
 struct VolumetricLightingGenerateConstants
@@ -15,51 +14,51 @@ struct VolumetricLightingGenerateConstants
 };
 
 // Interior Sun's window entry maps, one per sun cascade (Common/WindowShadow.hlsli).
-#	if defined(INTERIOR_SUN_WINDOWS)
-#		define VL_GENERATE_WINDOW_ENTRIES(X)              \
-			X(SRV, Texture2D<float>, WindowEntriesNear, 75) \
-			X(SRV, Texture2D<float>, WindowEntriesFar, 104) \
-			X(SRV, Texture2D<float>, WindowEntriesDistant, 107)
-#	else
-#		define VL_GENERATE_WINDOW_ENTRIES(X)
-#	endif
-#	define VL_GENERATE_RESOURCES(X)                                                        \
-		X(SHARED, ConstantBuffer, Shared, 0)                                               \
-		X(SAMPLER, SamplerState, ShadowmapSampler, 0)                                      \
-		X(SAMPLER, SamplerState, ShadowmapVLSampler, 1)                                    \
-		X(SAMPLER, SamplerState, NoiseSampler, 3)                                          \
-		X(SRV, Texture2DArray<float>, ShadowmapTex, 0)                                     \
-		X(SRV, Texture2DArray<float>, ShadowmapVLTex, 1)                                   \
-		X(SRV, Texture3D<float>, NoiseTex, 3)                                              \
-		X(UAV, RWTexture3D<float>, DensityRW, 0)                                           \
-		X(LATCH, VolumetricLightingGenerateConstants, PerTechnique, 0)                     \
-		X(EXTERN, Texture2D<float2>, ShadowHeightTexture, 60)                              \
-		X(EXTERN, TextureCube<float>, CloudShadowsTexture, 25)                             \
-		X(EXTERN, Texture3D<float>, TexShadowVolume, 112)                                  \
-		X(EXTERN, Texture2D<float4>, MeanProfile, 69)                                      \
-		VL_GENERATE_WINDOW_ENTRIES(X)                                                      \
-		X(UNREAD, Texture2D<float4>, DepthTexture, 17)                                     \
-		X(UNREAD, Texture2D<float2>, SharedShadowMap, 18)                                  \
-		X(UNREAD, Texture2D<float4>, EnvIBLTexture, 76)                                    \
-		X(UNREAD, Texture2D<float4>, SkyIBLTexture, 77)                                    \
-		X(UNREAD_LATCH, DirectionalShadowLightData, DirectionalShadowLight, 98)            \
-		X(UNREAD, Texture2D<float4>, TexTrLut, 61)                                         \
-		X(UNREAD, Texture2D<float4>, TexSvLut, 62)                                         \
-		X(UNREAD, Texture3D<float4>, TexApLut, 63)                                         \
-		X(UNREAD, Texture2D<unorm float>, TexApShadow, 64)                                 \
-		X(UNREAD, Texture2D<float4>, TexSkyTail, 66)                                       \
-		X(UNREAD, Texture2D<float4>, TexDiskPhaseLut, 106)                                 \
-		X(UNREAD, Texture2D<float4>, TexLightningChannels, 113)                            \
-		X(UNREAD, TextureCube<float4>, TexLightningReflection, 109)                        \
-		X(UNREAD, Texture2D<float>, TexVolTr, 110)                                         \
-		X(UNREAD, Texture2D<float4>, TexVolLum, 111)                                       \
-		X(UNREAD, TextureCube<float>, TexVolCubeTr, 114)                                   \
-		X(UNREAD, TextureCube<float4>, TexVolCubeLum, 115)                                 \
-		X(UNREAD, TextureCube<float4>, TexVolCubeDepth, 67)                                \
-		X(UNREAD, Texture3D<float4>, ExponentialHeightFogIntegratedLightScattering, 19)    \
-		X(UNREAD, Texture3D<float4>, ExponentialHeightFogIntegratedLightScatteringFar, 22) \
-		X(UNREAD, TextureCube<float3>, EnvReflectionsTexture, 30)                          \
-		X(UNREAD, TextureCube<float3>, EnvTexture, 31)
+#if defined(INTERIOR_SUN_WINDOWS)
+#	define VL_GENERATE_WINDOW_ENTRIES(X)               \
+		X(SRV, Texture2D<float>, WindowEntriesNear, 75) \
+		X(SRV, Texture2D<float>, WindowEntriesFar, 104) \
+		X(SRV, Texture2D<float>, WindowEntriesDistant, 107)
+#else
+#	define VL_GENERATE_WINDOW_ENTRIES(X)
+#endif
+#define VL_GENERATE_RESOURCES(X)                                                       \
+	X(SHARED, ConstantBuffer, Shared, 0)                                               \
+	X(SAMPLER, SamplerState, ShadowmapSampler, 0)                                      \
+	X(SAMPLER, SamplerState, ShadowmapVLSampler, 1)                                    \
+	X(SAMPLER, SamplerState, NoiseSampler, 3)                                          \
+	X(SRV, Texture2DArray<float>, ShadowmapTex, 0)                                     \
+	X(SRV, Texture2DArray<float>, ShadowmapVLTex, 1)                                   \
+	X(SRV, Texture3D<float>, NoiseTex, 3)                                              \
+	X(UAV, RWTexture3D<float>, DensityRW, 0)                                           \
+	X(LATCH, VolumetricLightingGenerateConstants, PerTechnique, 0)                     \
+	X(EXTERN, Texture2D<float2>, ShadowHeightTexture, 60)                              \
+	X(EXTERN, TextureCube<float>, CloudShadowsTexture, 25)                             \
+	X(EXTERN, Texture3D<float>, TexShadowVolume, 112)                                  \
+	X(EXTERN, Texture2D<float4>, MeanProfile, 69)                                      \
+	VL_GENERATE_WINDOW_ENTRIES(X)                                                      \
+	X(UNREAD, Texture2D<float4>, DepthTexture, 17)                                     \
+	X(UNREAD, Texture2D<float2>, SharedShadowMap, 18)                                  \
+	X(UNREAD, Texture2D<float4>, EnvIBLTexture, 76)                                    \
+	X(UNREAD, Texture2D<float4>, SkyIBLTexture, 77)                                    \
+	X(UNREAD_LATCH, DirectionalShadowLightData, DirectionalShadowLight, 98)            \
+	X(UNREAD, Texture2D<float4>, TexTrLut, 61)                                         \
+	X(UNREAD, Texture2D<float4>, TexSvLut, 62)                                         \
+	X(UNREAD, Texture3D<float4>, TexApLut, 63)                                         \
+	X(UNREAD, Texture2D<unorm float>, TexApShadow, 64)                                 \
+	X(UNREAD, Texture2D<float4>, TexSkyTail, 66)                                       \
+	X(UNREAD, Texture2D<float4>, TexDiskPhaseLut, 106)                                 \
+	X(UNREAD, Texture2D<float4>, TexLightningChannels, 113)                            \
+	X(UNREAD, TextureCube<float4>, TexLightningReflection, 109)                        \
+	X(UNREAD, Texture2D<float>, TexVolTr, 110)                                         \
+	X(UNREAD, Texture2D<float4>, TexVolLum, 111)                                       \
+	X(UNREAD, TextureCube<float>, TexVolCubeTr, 114)                                   \
+	X(UNREAD, TextureCube<float4>, TexVolCubeLum, 115)                                 \
+	X(UNREAD, TextureCube<float4>, TexVolCubeDepth, 67)                                \
+	X(UNREAD, Texture3D<float4>, ExponentialHeightFogIntegratedLightScattering, 19)    \
+	X(UNREAD, Texture3D<float4>, ExponentialHeightFogIntegratedLightScatteringFar, 22) \
+	X(UNREAD, TextureCube<float3>, EnvReflectionsTexture, 30)                          \
+	X(UNREAD, TextureCube<float3>, EnvTexture, 31)
 ORG_PUSH_BLOCK(VL_GENERATE_RESOURCES(ORG_HANDLE))
 VL_GENERATE_RESOURCES(ORG_RESOURCE)
 
@@ -86,28 +85,12 @@ static float PhaseContribution = PerTechnique.Rows[23].x;
 static float PhaseScattering = PerTechnique.Rows[23].y;
 static float DensityContribution = PerTechnique.Rows[23].z;
 
-#	define VL_INVERSE_REPARTITION(U) VolumetricLightingRepartition::Sample(U, PerTechnique.Rows[24].x)
-#endif
+#define VL_INVERSE_REPARTITION(U) VolumetricLightingRepartition::Sample(U, PerTechnique.Rows[24].x)
 
 #include "Common/Math.hlsli"
 #include "Common/Random.hlsli"
 
 #if defined(CSHADER)
-#	if !defined(CS_ORG_BINDLESS)
-SamplerState ShadowmapSampler : register(s0);
-SamplerState ShadowmapVLSampler : register(s1);
-SamplerState InverseRepartitionSampler : register(s2);
-SamplerState NoiseSampler : register(s3);
-
-Texture2DArray<float> ShadowmapTex : register(t0);
-Texture2DArray<float> ShadowmapVLTex : register(t1);
-Texture1D<float> InverseRepartitionTex : register(t2);
-Texture3D<float> NoiseTex : register(t3);
-
-RWTexture3D<float> DensityRW : register(u0);
-
-#		define VL_INVERSE_REPARTITION(U) InverseRepartitionTex.SampleLevel(InverseRepartitionSampler, U, 0)
-#	endif
 
 #	define LinearSampler ShadowmapSampler
 
@@ -127,31 +110,6 @@ RWTexture3D<float> DensityRW : register(u0);
 #		include "ExponentialHeightFog/ExponentialHeightFog.hlsli"
 #	endif
 
-#	if !defined(CS_ORG_BINDLESS)
-cbuffer PerTechnique : register(b0)
-{
-	row_major float4x4 CameraViewProj : packoffset(c0);
-	row_major float4x4 CameraViewProjInverse : packoffset(c4);
-	float4x3 ShadowMapProj[3] : packoffset(c8);
-	float3 EndSplitDistances : packoffset(c17.x);
-	float ShadowMapCount : packoffset(c17.w);
-	float EnableShadowCasting : packoffset(c18);
-	float3 DirLightDirection : packoffset(c19);
-	float3 TextureDimensions : packoffset(c20);
-	float3 WindInput : packoffset(c21);
-	float InverseDensityScale : packoffset(c21.w);
-	float3 PosAdjust : packoffset(c22);
-	float IterationIndex : packoffset(c22.w);
-	float PhaseContribution : packoffset(c23.x);
-	float PhaseScattering : packoffset(c23.y);
-	float DensityContribution : packoffset(c23.z);
-}
-
-float4x3 ShadowMapProjAt(uint a_cascade)
-{
-	return ShadowMapProj[a_cascade];
-}
-#	endif
 
 // Mirrors the constant depth biases in ShadowmapRasterizerFix::cascadeDescriptors, in 16-bit shadow map steps
 static const float3 CascadeRasterDepthBias = float3(160, 100, 100) / 65535.0;

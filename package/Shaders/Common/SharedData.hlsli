@@ -90,7 +90,7 @@ namespace SharedData
 
 		float BasicGrassBrightness;
 		float ComplexGrassThreshold;
-		// Only read by the GRASS_OPTIMIZATIONS permutation, for grass drawn with an LOD mesh.
+		// Only read for grass drawn with an LOD mesh.
 		float MidLODBrightness;
 		float FarLODBrightness;
 		float PBRWrappedLightingAmount;

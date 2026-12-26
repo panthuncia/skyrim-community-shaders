@@ -6,12 +6,10 @@
 // resources their headers read are too many for the push block, so one handle table holds them. Include before every other
 // header, then declare the push block, then expand RAIN_ORG_HEADER_RESOURCES.
 
-#if defined(CS_ORG_BINDLESS)
-#	define RAIN_ORG
-#	define ORG_SHARED_CONSTANTS
-#	define ORG_HEADER_RESOURCES
-#	define VIEW_ATMOSPHERE_ORG_HANDLES
-#endif
+#define RAIN_ORG
+#define ORG_SHARED_CONSTANTS
+#define ORG_HEADER_RESOURCES
+#define VIEW_ATMOSPHERE_ORG_HANDLES
 #include "Common/OrgResources.hlsli"
 
 #if defined(RAIN_ORG)

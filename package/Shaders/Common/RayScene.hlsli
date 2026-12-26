@@ -23,9 +23,7 @@
 //
 // Only the native path has ray queries, so this file builds with DXC alone.
 
-#if defined(CS_ORG_BINDLESS)
-
-#	include "Common/DeviceRef.hlsli"
+#include "Common/DeviceRef.hlsli"
 
 // Instance masks.
 static const uint kRaySceneOpaque = 0x01;
@@ -382,6 +380,5 @@ RaySceneSurface RayScene_SurfaceAt(RaySceneFrame a_scene, RayDesc a_ray, RayScen
 	return surface;
 }
 
-#endif  // CS_ORG_BINDLESS
 
 #endif  // __RAY_SCENE_DEPENDENCY_HLSL__

@@ -13,24 +13,21 @@
 // Slots: t0 source, t1 history, t2 motion vectors, t3 depth, t4 the TAA mask. The water form adds t5, the normals target whose z
 // marks water, and t6, the water history. The UI form writes the image and its history, the water form also the water history.
 
-#if defined(CS_ORG_BINDLESS)
 // The ORG build of the water form's pixel stage (EnginePorts/ImageSpace, CS_ORG_IMAGESPACE): the slots and their samplers from the heap,
 // the shared constants, and PerGeometry from the engine-constants capture through the pass's latch. The vertex stage is the
 // graph's fullscreen triangle.
-#	define ORG_SHARED_CONSTANTS
+#define ORG_SHARED_CONSTANTS
 // FrameBuffer is the PerFrame the engine's draw had bound (captured with PerGeometry), not CS's shared snapshot.
-#	define ORG_SHARED_FRAMEBUFFER_AT PerGeometryAt
-#	include "Common/OrgEngineConstants.hlsli"
-#	include "Common/OrgResources.hlsli"
-#	define ISTEMPORALAA_FORM_ORG_RESOURCES(X) X(SHARED, ConstantBuffer, Shared, 0) X(SRV, Texture2D<float4>, source, 0) X(SRV, Texture2D<float4>, accumulationBuffer, 1) X(SRV, Texture2D<float4>, motionBuffer, 2) X(SRV, Texture2D<float4>, depthBuffer, 3) X(SRV, Texture2D<float4>, effectMask, 4) X(SRV, Texture2D<float4>, waterMask, 5) X(SRV, Texture2D<float4>, waterHistoryBuffer, 6) X(SAMPLER, SamplerState, sourceSampler, 0) X(SAMPLER, SamplerState, accumulationSampler, 1) X(SAMPLER, SamplerState, motionSampler, 2) X(SAMPLER, SamplerState, depthSampler, 3) X(SAMPLER, SamplerState, effectMaskSampler, 4) X(SAMPLER, SamplerState, waterMaskSampler, 5) X(SAMPLER, SamplerState, waterHistorySampler, 6) X(LATCH, OrgEngineConstantsAt, PerGeometryAt, 2)
+#define ORG_SHARED_FRAMEBUFFER_AT PerGeometryAt
+#include "Common/OrgEngineConstants.hlsli"
+#include "Common/OrgResources.hlsli"
+#define ISTEMPORALAA_FORM_ORG_RESOURCES(X) X(SHARED, ConstantBuffer, Shared, 0) X(SRV, Texture2D<float4>, source, 0) X(SRV, Texture2D<float4>, accumulationBuffer, 1) X(SRV, Texture2D<float4>, motionBuffer, 2) X(SRV, Texture2D<float4>, depthBuffer, 3) X(SRV, Texture2D<float4>, effectMask, 4) X(SRV, Texture2D<float4>, waterMask, 5) X(SRV, Texture2D<float4>, waterHistoryBuffer, 6) X(SAMPLER, SamplerState, sourceSampler, 0) X(SAMPLER, SamplerState, accumulationSampler, 1) X(SAMPLER, SamplerState, motionSampler, 2) X(SAMPLER, SamplerState, depthSampler, 3) X(SAMPLER, SamplerState, effectMaskSampler, 4) X(SAMPLER, SamplerState, waterMaskSampler, 5) X(SAMPLER, SamplerState, waterHistorySampler, 6) X(LATCH, OrgEngineConstantsAt, PerGeometryAt, 2)
 ORG_PUSH_BLOCK(ISTEMPORALAA_FORM_ORG_RESOURCES(ORG_HANDLE))
 ISTEMPORALAA_FORM_ORG_RESOURCES(ORG_RESOURCE)
-#endif
 
 #include "Common/FrameBuffer.hlsli"
 
 #if defined(PSHADER)
-#	if defined(CS_ORG_BINDLESS)
 // PerGeometry by row, as the D3D11 cbuffer below places it.
 static float4 InverseSize_MaxUV = OrgEngineRow(PerGeometryAt, 0);
 static float4 UVOffset_SampleWeight8_Zero = OrgEngineRow(PerGeometryAt, 1);
@@ -38,37 +35,6 @@ static float4 SampleWeights0123 = OrgEngineRow(PerGeometryAt, 2);
 static float4 SampleWeights4567 = OrgEngineRow(PerGeometryAt, 3);
 static float4 LowFrequency_HighFrequency_Sharpen_Overlay = OrgEngineRow(PerGeometryAt, 4);
 static float4 NearFar_Menu_EffectThreshold = OrgEngineRow(PerGeometryAt, 5);
-#	else
-Texture2D<float4> source : register(t0);
-Texture2D<float4> accumulationBuffer : register(t1);
-Texture2D<float4> motionBuffer : register(t2);
-Texture2D<float4> depthBuffer : register(t3);
-Texture2D<float4> effectMask : register(t4);
-
-SamplerState sourceSampler : register(s0);
-SamplerState accumulationSampler : register(s1);
-SamplerState motionSampler : register(s2);
-SamplerState depthSampler : register(s3);
-SamplerState effectMaskSampler : register(s4);
-
-#		if defined(TAA_BLEND_WATER)
-Texture2D<float4> waterMask : register(t5);
-Texture2D<float4> waterHistoryBuffer : register(t6);
-
-SamplerState waterMaskSampler : register(s5);
-SamplerState waterHistorySampler : register(s6);
-#		endif
-
-cbuffer PerGeometry : register(b2)
-{
-	float4 InverseSize_MaxUV : packoffset(c0);
-	float4 UVOffset_SampleWeight8_Zero : packoffset(c1);
-	float4 SampleWeights0123 : packoffset(c2);
-	float4 SampleWeights4567 : packoffset(c3);
-	float4 LowFrequency_HighFrequency_Sharpen_Overlay : packoffset(c4);
-	float4 NearFar_Menu_EffectThreshold : packoffset(c5);
-};
-#	endif
 
 #	define TAA_T0 source
 #	define TAA_T1 accumulationBuffer

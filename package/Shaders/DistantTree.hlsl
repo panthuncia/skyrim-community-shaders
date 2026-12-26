@@ -3,7 +3,7 @@
 
 // A pulled draw (DCLF_PULLED, below) has no permutation block to bind: Permutation.hlsli's values are statics, zero (the
 // main view's draws, never a reflection's).
-#if defined(DCLF_PULLED) && !defined(DCLF_PULLED_ROWS)
+#if !defined(DCLF_PULLED_ROWS)
 #	define DCLF_PULLED_ROWS
 #endif
 #include "Common/ColorManagement.hlsli"
@@ -18,7 +18,6 @@
 #	undef IBL
 #endif
 
-#if defined(DCLF_PULLED)
 // Drawcall Limit Fix's tree LOD draws (dclf-architecture.md, "Tree LOD: the draws"; Scene/TreeLod.h): one non-indexed instanced draw
 // per pass, whose instances are the culled list's records. The vertex stage fetches its record, its shape's row, its mesh's
 // index and vertex through the buffer view refs in the draw row; the pixel stages take the texture, the sampler and the
@@ -44,7 +43,7 @@ ByteAddressBuffer DCLFTreeMeshBuffer(DeviceRef a_ref)
 {
 	return ResourceDescriptorHeap[NonUniformResourceIndex(a_ref.x)];
 }
-#	define DCLFTreeMeshLoad(T, a_ref) DCLFTreeMeshBuffer(a_ref).Load<T>((a_ref).y)
+#define DCLFTreeMeshLoad(T, a_ref) DCLFTreeMeshBuffer(a_ref).Load<T>((a_ref).y)
 // TreeLod::VisibleHeader, before the visible list: phase 1's instance count, where phase 2's instances start.
 static const uint kDCLFTreeHeaderBytes = 64, kDCLFTreePhaseOneInstances = 4;
 // CS_DCLF_TREE_LOD_STAGES (TreeInstancesLayout.h, kStageSlots): the draw row's stamps buffer (0: none) and frame; a stage stores the
@@ -67,7 +66,6 @@ void DCLFTreeStamp(uint a_stage)
 	if (!DeviceRefIsNull(word))
 		DeviceStoreUniform(uint, word, DeviceLoad(uint, DCLFTreeDrawAt(kDCLFTreeFrame), 4));
 }
-#endif
 
 #if defined(VSHADER)
 struct VS_INPUT
@@ -100,10 +98,9 @@ struct VS_OUTPUT
 };
 
 #ifdef VSHADER
-#	if defined(DCLF_PULLED)
-#		if defined(TREE_WIND)
-#			define TREE_WIND_ROWS
-#			include "TreeWind/TreeWind.hlsli"
+#	if defined(TREE_WIND)
+#		define TREE_WIND_ROWS
+#		include "TreeWind/TreeWind.hlsli"
 // TreeWindCB as the depth commit copied it into the draw row, the same frame's for the Z-prepass and the colour pass.
 void DCLFTreeLoadWind()
 {
@@ -113,7 +110,7 @@ void DCLFTreeLoadWind()
 	TreeWind::Detail = asfloat(DeviceLoad(uint4, DCLFTreeDrawAt(kDCLFTreeWind + 48), 16));
 	TreeWind::Gusts = asfloat(DeviceLoad(uint4, DCLFTreeDrawAt(kDCLFTreeWind + 64), 16));
 }
-#		endif
+#	endif
 // The record's instance data (TEXCOORD4, TEXCOORD5 of the engine's draw), its mesh's vertex, and its shape's translation: the
 // engine's World is the shape's, a translation. Precise throughout: the Z-prepass and the colour pass each compute the
 // position, and the colour pass tests EQUAL against the Z-prepass's depth.
@@ -124,9 +121,9 @@ VS_OUTPUT main(uint a_vertex : SV_VertexID, uint a_instance : SV_InstanceID)
 	// The list header is before the visible list: a negative offset, in the ref's 32-bit offset.
 	const DeviceRef header = DeviceRefAdd(visible, 0u - kDCLFTreeHeaderBytes);
 	const uint first = DCLFTreePhaseTwo != 0 ? DeviceLoad(uint, DeviceRefAdd(header, kDCLFTreePhaseOneInstances), 4) : 0;
-#		if defined(RENDER_DEPTH)
+#	if defined(RENDER_DEPTH)
 	DCLFTreeStamp(DCLFTreePhaseTwo != 0 ? kDCLFStagePhaseTwoVS : kDCLFStageDepthVS);
-#		else
+#	else
 	DCLFTreeStamp(kDCLFStageColourVS);
 	if (a_instance == 0 && a_vertex == 0) {
 		const DeviceRef saw = DCLFTreeStageWord(kDCLFStageColourSaw);
@@ -135,7 +132,7 @@ VS_OUTPUT main(uint a_vertex : SV_VertexID, uint a_instance : SV_InstanceID)
 			DeviceStore(uint3, saw, uint3(DeviceLoad(uint, DeviceRefAdd(header, 4), 4), DeviceLoad(uint, DeviceRefAdd(header, 20), 4), DeviceLoad(uint, DeviceRefAdd(header, 36), 4)), 4);
 		}
 	}
-#		endif
+#	endif
 	const uint index = DeviceLoad(uint, DeviceRefAdd(visible, 4 * (first + a_instance)), 4);
 	const DeviceRef shape = DeviceRefAdd(DCLFTreeTable(kDCLFTreeShapes), 32 * (index / kDCLFTreeGroupInstances));
 	const float3 translate = asfloat(DeviceLoad(uint3, shape, 4));
@@ -168,10 +165,10 @@ VS_OUTPUT main(uint a_vertex : SV_VertexID, uint a_instance : SV_InstanceID)
 	// The translation is made eye-relative first, so the sum never rounds at world magnitude.
 	precise float4 relativePosition = float4((translate - FrameBuffer::CameraPosAdjust.xyz) + modelPosition, 1.0);
 	precise float4 previousRelativePosition = float4((translate - FrameBuffer::CameraPreviousPosAdjust.xyz) + modelPosition, 1.0);
-#		if defined(TREE_WIND)
-#			if !defined(RENDER_DEPTH)
+#	if defined(TREE_WIND)
+#		if !defined(RENDER_DEPTH)
 	vsout.RestWorldPosition = relativePosition.xyz;
-#			endif
+#		endif
 	DCLFTreeLoadWind();
 	if (TreeWind::IsEnabled()) {
 		// The engine's World is a translation, so its world position is this eye-relative one.
@@ -179,26 +176,26 @@ VS_OUTPUT main(uint a_vertex : SV_VertexID, uint a_instance : SV_InstanceID)
 		relativePosition.xy += TreeWind::GetBillboardOffset(input.InstanceData1.xyz, input.Position.z, input.InstanceData1.w, cameraDistance, TreeWind::Wind.x);
 		previousRelativePosition.xy += TreeWind::GetBillboardOffset(input.InstanceData1.xyz, input.Position.z, input.InstanceData1.w, cameraDistance, TreeWind::Wind.y);
 	}
-#		endif
+#	endif
 	precise float4 viewPosition = mul(FrameBuffer::CameraViewProj, relativePosition);
 
-#		ifdef RENDER_DEPTH
+#	ifdef RENDER_DEPTH
 	vsout.Depth.xy = viewPosition.zw;
 	vsout.Depth.zw = input.InstanceData2.zw;
-#		else
+#	else
 	vsout.WorldPosition = relativePosition;
 	vsout.PreviousWorldPosition = previousRelativePosition;
 	vsout.ViewPosition = viewPosition;
-#		endif  // RENDER_DEPTH
+#	endif  // RENDER_DEPTH
 
 	vsout.Position = viewPosition;
 	// CS_DCLF_TREE_LOD_STAGES: the clip position of the list's first instance's first vertex, depth's (phase 1) and colour's.
 	if (DCLFTreePhaseTwo == 0 && a_instance == 0 && a_vertex == 0) {
-#		ifdef RENDER_DEPTH
+#	ifdef RENDER_DEPTH
 		const DeviceRef clip = DCLFTreeStageWord(kDCLFStageDepthClip);
-#		else
+#	else
 		const DeviceRef clip = DCLFTreeStageWord(kDCLFStageColourClip);
-#		endif
+#	endif
 		if (!DeviceRefIsNull(clip))
 			DeviceStore(uint4, clip, asuint(viewPosition), 4);
 	}
@@ -206,67 +203,6 @@ VS_OUTPUT main(uint a_vertex : SV_VertexID, uint a_instance : SV_InstanceID)
 
 	return vsout;
 }
-#	else
-cbuffer PerTechnique : register(b0)
-{
-	float4 FogParam : packoffset(c0);
-};
-
-cbuffer PerGeometry : register(b2)
-{
-	row_major float4x4 WorldViewProj : packoffset(c0);
-	row_major float4x4 World : packoffset(c4);
-	row_major float4x4 PreviousWorld : packoffset(c8);
-};
-
-#	if defined(TREE_WIND)
-#		include "TreeWind/TreeWind.hlsli"
-// The depth and colour passes draw the same swaying billboards and must place them identically
-#		define TREE_WIND_PRECISE precise
-#	else
-#		define TREE_WIND_PRECISE
-#	endif
-
-VS_OUTPUT main(VS_INPUT input)
-{
-	VS_OUTPUT vsout = (VS_OUTPUT)0;
-
-	TREE_WIND_PRECISE float3 scaledModelPosition = input.InstanceData1.www * input.Position.xyz;
-	TREE_WIND_PRECISE float3 adjustedModelPosition = 0.0.xxx;
-	adjustedModelPosition.x = dot(float2(1, -1) * input.InstanceData2.xy, scaledModelPosition.xy);
-	adjustedModelPosition.y = dot(input.InstanceData2.yx, scaledModelPosition.xy);
-	adjustedModelPosition.z = scaledModelPosition.z;
-	TREE_WIND_PRECISE float4 finalModelPosition = float4(input.InstanceData1.xyz + adjustedModelPosition.xyz, 1.0);
-	TREE_WIND_PRECISE float4 previousModelPosition = finalModelPosition;
-#	if defined(TREE_WIND) && !defined(RENDER_DEPTH)
-	vsout.RestWorldPosition = mul(World, finalModelPosition).xyz;
-#	endif
-
-#	if defined(TREE_WIND)
-	if (TreeWind::IsEnabled()) {
-		precise float cameraDistance = length(mul(World, finalModelPosition).xyz);
-		finalModelPosition.xy += TreeWind::GetBillboardOffset(input.InstanceData1.xyz, input.Position.z, input.InstanceData1.w, cameraDistance, TreeWind::Wind.x);
-		previousModelPosition.xy += TreeWind::GetBillboardOffset(input.InstanceData1.xyz, input.Position.z, input.InstanceData1.w, cameraDistance, TreeWind::Wind.y);
-	}
-#	endif
-
-	TREE_WIND_PRECISE float4 viewPosition = mul(WorldViewProj, finalModelPosition);
-
-#	ifdef RENDER_DEPTH
-	vsout.Depth.xy = viewPosition.zw;
-	vsout.Depth.zw = input.InstanceData2.zw;
-#	else
-	vsout.WorldPosition = mul(World, finalModelPosition);
-	vsout.PreviousWorldPosition = mul(PreviousWorld, previousModelPosition);
-	vsout.ViewPosition = viewPosition;
-#	endif  // RENDER_DEPTH
-
-	vsout.Position = viewPosition;
-	vsout.TexCoord = float3(input.TexCoord0.xy, FogParam.z);
-
-	return vsout;
-}
-#	endif  // DCLF_PULLED
 #endif  // VSHADER
 
 typedef VS_OUTPUT PS_INPUT;
@@ -287,7 +223,6 @@ struct PS_OUTPUT
 };
 
 #ifdef PSHADER
-#	if defined(DCLF_PULLED)
 SamplerState DCLFTreeSampler()
 {
 	SamplerState s = SamplerDescriptorHeap[DeviceLoad(uint, DCLFTreeDrawAt(kDCLFTreeSampler), 4)];
@@ -298,11 +233,11 @@ Texture2D<float4> DCLFTreeTexture()
 	Texture2D<float4> t = ResourceDescriptorHeap[DeviceLoad(uint, DCLFTreeDrawAt(kDCLFTreeTexture), 4)];
 	return t;
 }
-#		define SampDiffuse DCLFTreeSampler()
+#	define SampDiffuse DCLFTreeSampler()
 // Physical Sky's sun transmittance reads the engine's s14 here; the pulled draw has the row's linear sampler.
-#		define SampShadowMaskSampler DCLFTreeSampler()
-#		define TexDiffuse DCLFTreeTexture()
-#		define AlphaTestRefRS asfloat(DeviceLoad(uint, DCLFTreeDrawAt(kDCLFTreeAlphaRef), 4))
+#	define SampShadowMaskSampler DCLFTreeSampler()
+#	define TexDiffuse DCLFTreeTexture()
+#	define AlphaTestRefRS asfloat(DeviceLoad(uint, DCLFTreeDrawAt(kDCLFTreeAlphaRef), 4))
 
 // The view's bits in the frame lighting block every DCLF pixel stage is given (Lighting.hlsl's DCLFFrameLighting c14.x; FrameSlots.h,
 // kViewBitsPixelFrameOffset). Bit 7 is the reflection's (Features/Reflection/Reflection.h, kViewReflection).
@@ -324,32 +259,7 @@ void DCLFTreeProbe(uint a_entry, uint a_probe, float2 a_texCoord)
 	DeviceStoreUniform(uint4, probe, uint4(DeviceLoad(uint, DCLFTreeDrawAt(kDCLFTreeTexture), 4), DeviceLoad(uint, DCLFTreeDrawAt(kDCLFTreeSampler), 4), width, height));
 	DeviceStoreUniform(uint3, DeviceRefAdd(probe, 16), uint3(mips, DeviceLoad(uint, DCLFTreeDrawAt(kDCLFTreeAlphaRef), 4), asuint(alpha)));
 }
-#		define AmbientColor DCLFTreeSunAmbient
-#	else
-SamplerState SampDiffuse : register(s0);
-
-SamplerState SampShadowMaskSampler : register(s14);
-
-Texture2D<float4> TexDiffuse : register(t0);
-
-cbuffer AlphaTestRefCB : register(b11)
-{
-	float AlphaTestRefRS : packoffset(c0);
-}
-
-cbuffer PerFrame : register(b12)
-{
-	float4 UnknownPerFrame1[12] : packoffset(c0);
-	row_major float4x4 ScreenProj : packoffset(c12);
-	row_major float4x4 PreviousScreenProj : packoffset(c16);
-}
-
-cbuffer PerTechnique : register(b0)
-{
-	float4 DiffuseColor : packoffset(c0);
-	float4 AmbientColor : packoffset(c1);
-};
-#	endif  // DCLF_PULLED
+#	define AmbientColor DCLFTreeSunAmbient
 
 const static float DepthOffsets[16] = {
 	0.003921568,
@@ -400,7 +310,7 @@ void ApplyReflectionExponentialHeightFog(inout float3 color, float3 positionWS, 
 }
 #	endif
 
-#	if defined(DCLF_PULLED) && defined(RENDER_DEPTH)
+#	if defined(RENDER_DEPTH)
 void main(PS_INPUT input)
 {
 	DCLFTreeProbe(kDCLFStageDepthEntry, kDCLFStageDepthProbe, input.TexCoord.xy);
@@ -422,25 +332,23 @@ void main(PS_INPUT input)
 	DCLFTreeStamp(kDCLFStageDepthPS);
 }
 #	else
-#		if defined(DCLF_PULLED) && defined(DEFERRED)
+#		if defined(DEFERRED)
 // CS_DCLF_TREE_LOD_STAGES' entry stamp counts fragments that passed EQUAL (no depth writes: early depth changes nothing drawn).
 [earlydepthstencil]
 #		endif
 PS_OUTPUT main(PS_INPUT input)
 {
 	PS_OUTPUT psout;
-#		if defined(DCLF_PULLED)
 	DCLFTreeProbe(kDCLFStageColourEntry, kDCLFStageColourProbe, input.TexCoord.xy);
 	// A reflection face's trees are reflection draws, as on D3D11 (the pulled permutation statics are zero otherwise).
 	if (DCLFTreeViewBits.x & (1u << 7))
 		Permutation::ExtraShaderDescriptor |= Permutation::ExtraFlags::InReflection;
+
+#		if defined(EXP_HEIGHT_FOG)
+	const bool inReflection = (Permutation::ExtraShaderDescriptor & Permutation::ExtraFlags::InReflection) != 0;
 #		endif
 
-#	if defined(EXP_HEIGHT_FOG)
-	const bool inReflection = (Permutation::ExtraShaderDescriptor & Permutation::ExtraFlags::InReflection) != 0;
-#	endif
-
-#	if defined(RENDER_DEPTH)
+#		if defined(RENDER_DEPTH)
 	uint2 temp = uint2(input.Position.xy);
 	uint index = ((temp.x << 2) & 12) | (temp.y & 3);
 
@@ -459,7 +367,7 @@ PS_OUTPUT main(PS_INPUT input)
 
 	psout.Diffuse.xyz = input.Depth.xxx / input.Depth.yyy;
 	psout.Diffuse.w = 0;
-#	else
+#		else
 	float4 baseColor = TexDiffuse.SampleBias(SampDiffuse, input.TexCoord.xy, SharedData::MipBias);
 	baseColor.xyz = Color::Albedo(ColorManagement::DiffuseToWorking(baseColor.xyz));
 
@@ -467,62 +375,62 @@ PS_OUTPUT main(PS_INPUT input)
 		discard;
 	}
 
-#		if defined(TREE_WIND)
+#			if defined(TREE_WIND)
 	float3 ddx = ddx_coarse(input.RestWorldPosition);
 	float3 ddy = ddy_coarse(input.RestWorldPosition);
-#		else
+#			else
 	float3 ddx = ddx_coarse(input.WorldPosition.xyz);
 	float3 ddy = ddy_coarse(input.WorldPosition.xyz);
-#		endif
+#			endif
 	float3 normal = -normalize(cross(ddx, ddy));
 
 	float3 directionalAmbientColor = max(0, Color::Ambient(SharedData::GetAmbient(normal)));
-#		if defined(IBL)
+#			if defined(IBL)
 	if (SharedData::iblSettings.EnableIBL) {
 		directionalAmbientColor = ImageBasedLighting::GetDiffuseIBL(directionalAmbientColor, -normal, input.WorldPosition.xyz);
 	}
-#		endif
+#			endif
 
-#		if defined(DEFERRED)
+#			if defined(DEFERRED)
 	float3 viewPosition = mul(FrameBuffer::CameraView, float4(input.WorldPosition.xyz, 1)).xyz;
 	float2 screenUV = FrameBuffer::ViewToUV(viewPosition);
 	float screenNoise = Random::InterleavedGradientNoise(input.Position.xy, SharedData::FrameCount);
 
 	float dirShadow = 1;
 
-#			if defined(SCREEN_SPACE_SHADOWS)
+#				if defined(SCREEN_SPACE_SHADOWS)
 	dirShadow = lerp(1.0, ScreenSpaceShadows::GetScreenSpaceShadow(input.Position.xyz, screenUV, screenNoise), 0.8);
-#			endif
+#				endif
 
-#			if defined(TREE_WIND)
+#				if defined(TREE_WIND)
 	if (dirShadow != 0.0)
 		dirShadow *= ShadowSampling::GetWorldShadow(input.RestWorldPosition, FrameBuffer::CameraPosAdjust.xyz);
-#			else
+#				else
 	if (dirShadow != 0.0)
 		dirShadow *= ShadowSampling::GetWorldShadow(input.WorldPosition.xyz, FrameBuffer::CameraPosAdjust.xyz);
-#			endif
+#				endif
 
 	float3 diffuseColor = Color::DirectionalLight(SharedData::DirLightColor.xyz) * dirShadow * 0.5 * Color::BRDFScale;
 
-#			if defined(EXP_HEIGHT_FOG)
+#				if defined(EXP_HEIGHT_FOG)
 	if (SharedData::exponentialHeightFogSettings.enabled) {
 		diffuseColor *= ExponentialHeightFog::GetSunlightFogAttenuation(input.WorldPosition.xyz, FrameBuffer::CameraPosAdjust.xyz);
 	}
-#			endif
+#				endif
 
-#			if defined(PHYSICAL_SKY)
+#				if defined(PHYSICAL_SKY)
 	if (SharedData::physSkyData.enabled) {
 		diffuseColor *= PhysSky::SampleDirLightTr(SampShadowMaskSampler);
 		diffuseColor *= PhysSky::GetDirlightTransmittance(input.WorldPosition.xyz + FrameBuffer::CameraPosAdjust.xyz, SampShadowMaskSampler, true);
 	}
-#			endif
+#				endif
 
 	diffuseColor += directionalAmbientColor;
 
 	psout.Diffuse.xyz = diffuseColor * baseColor.xyz;
 	psout.Diffuse.w = 1;
 
-#			if !defined(DEFERRED) && defined(PHYSICAL_SKY)
+#				if !defined(DEFERRED) && defined(PHYSICAL_SKY)
 	if (SharedData::physSkyData.enabled) {
 		float3 physSkyViewPosition = mul(FrameBuffer::CameraView, float4(input.WorldPosition.xyz, 1)).xyz;
 		float2 physSkyScreenUV = FrameBuffer::ViewToUV(physSkyViewPosition, true);
@@ -532,13 +440,13 @@ PS_OUTPUT main(PS_INPUT input)
 		else
 			psout.Diffuse.xyz = PhysSky::CompositeAerialPerspective(psout.Diffuse.xyz, physSkyViewDir, input.Position.xy, physSkyScreenUV, length(input.WorldPosition.xyz), SampColorSampler);
 	}
-#			endif
+#				endif
 
-#			if defined(EXP_HEIGHT_FOG)
+#				if defined(EXP_HEIGHT_FOG)
 	if (inReflection && SharedData::exponentialHeightFogSettings.enabled) {
 		ApplyReflectionExponentialHeightFog(psout.Diffuse.xyz, input.WorldPosition.xyz, input.Position);
 	}
-#			endif
+#				endif
 
 	psout.MotionVector = MotionBlur::GetSSMotionVector(input.WorldPosition, input.PreviousWorldPosition);
 
@@ -548,39 +456,38 @@ PS_OUTPUT main(PS_INPUT input)
 	psout.Albedo = float4(baseColor.xyz, 1);
 	psout.Masks = float4(0, 0, 1, 0);
 	psout.Masks2 = float4(0, 0, 0, 1);
-#		else
-#			if defined(TREE_WIND)
-	float dirShadow = ShadowSampling::GetWorldShadow(input.RestWorldPosition, FrameBuffer::CameraPosAdjust.xyz);
 #			else
+#				if defined(TREE_WIND)
+	float dirShadow = ShadowSampling::GetWorldShadow(input.RestWorldPosition, FrameBuffer::CameraPosAdjust.xyz);
+#				else
 	float dirShadow = ShadowSampling::GetWorldShadow(input.WorldPosition.xyz, FrameBuffer::CameraPosAdjust.xyz);
-#			endif
+#				endif
 
 	float3 diffuseColor = Color::DirectionalLight(SharedData::DirLightColor.xyz) * dirShadow * 0.5 * Color::BRDFScale;
 
-#			if defined(EXP_HEIGHT_FOG)
+#				if defined(EXP_HEIGHT_FOG)
 	if (SharedData::exponentialHeightFogSettings.enabled) {
 		diffuseColor *= ExponentialHeightFog::GetSunlightFogAttenuation(input.WorldPosition.xyz, FrameBuffer::CameraPosAdjust.xyz);
 	}
-#			endif
+#				endif
 
-#			if defined(PHYSICAL_SKY)
+#				if defined(PHYSICAL_SKY)
 	if (SharedData::physSkyData.enabled) {
 		diffuseColor *= PhysSky::SampleDirLightTr(SampShadowMaskSampler);
 		diffuseColor *= PhysSky::GetDirlightTransmittance(input.WorldPosition.xyz + FrameBuffer::CameraPosAdjust.xyz, SampShadowMaskSampler, true);
 	}
-#			endif
+#				endif
 
 	diffuseColor += directionalAmbientColor;
 
 	float3 color = diffuseColor * baseColor.xyz;
-#			if defined(EXP_HEIGHT_FOG)
+#				if defined(EXP_HEIGHT_FOG)
 	if (inReflection && SharedData::exponentialHeightFogSettings.enabled) {
 		ApplyReflectionExponentialHeightFog(color, input.WorldPosition.xyz, input.Position);
 	}
-#			endif
+#				endif
 	psout.Diffuse = float4(color, 1.0);
-#		endif  // DEFERRED
-#		if defined(DCLF_PULLED)
+#			endif  // DEFERRED
 	DCLFTreeStamp(kDCLFStageColourPS);
 	if (DCLFTreeDebugTint != 0) {
 		psout.Diffuse.xyz = float3(4, 0, 4);
@@ -588,12 +495,11 @@ PS_OUTPUT main(PS_INPUT input)
 		psout.Albedo = float4(1, 0, 1, 1);
 #			endif
 	}
-#		endif
-#	endif      // RENDER_DEPTH
+#		endif  // RENDER_DEPTH
 
-#	if !defined(RENDER_DEPTH)
+#		if !defined(RENDER_DEPTH)
 	psout.Diffuse.rgb = PreExposure::EncodeScene(psout.Diffuse.rgb);
-#	endif
+#		endif
 	return psout;
 }
 #	endif  // DCLF_PULLED && RENDER_DEPTH

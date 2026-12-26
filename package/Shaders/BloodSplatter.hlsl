@@ -1,8 +1,7 @@
-#if defined(CS_ORG_BINDLESS)
 // The ORG build (Drawcall Limit Fix's blood splatter family, Features/DrawcallLimitFix/Features/BloodSplatter). One push block
 // serves both stages: a draw's latch region, which holds the constants the engine's SetupGeometry wrote (VS b2 c0-c5, PS b2 c0),
 // the textures' and samplers' heap indices and the geometry.
-#	include "Common/OrgResources.hlsli"
+#include "Common/OrgResources.hlsli"
 
 struct BloodSplatterOrgDraw
 {
@@ -19,11 +18,10 @@ struct BloodSplatterOrgDraw
 	uint FirstIndex;
 };
 
-#	define BLOOD_SPLATTER_ORG_RESOURCES(X) \
-		X(LATCH, BloodSplatterOrgDraw, BloodDraw, 2)
+#define BLOOD_SPLATTER_ORG_RESOURCES(X) \
+	X(LATCH, BloodSplatterOrgDraw, BloodDraw, 2)
 ORG_PUSH_BLOCK(BLOOD_SPLATTER_ORG_RESOURCES(ORG_HANDLE))
 BLOOD_SPLATTER_ORG_RESOURCES(ORG_RESOURCE)
-#endif
 
 struct VS_INPUT
 {
@@ -42,24 +40,11 @@ struct VS_OUTPUT
 };
 
 #ifdef VSHADER
-#	if defined(CS_ORG_BINDLESS)
 static float4x4 WorldViewProj = float4x4(BloodDraw.WorldViewProjRows[0], BloodDraw.WorldViewProjRows[1], BloodDraw.WorldViewProjRows[2], BloodDraw.WorldViewProjRows[3]);
 static float4 LightLoc = BloodDraw.LightLoc;
 static float Ctrl = BloodDraw.Ctrl.x;  // fBloodSplatterFlareOffsetScale
-#	else
-cbuffer PerGeometry : register(b2)
-{
-	row_major float4x4 WorldViewProj : packoffset(c0);
-	float4 LightLoc : packoffset(c4);
-	float Ctrl : packoffset(c5);  // fBloodSplatterFlareOffsetScale
-};
-#	endif
 
-#	if defined(CS_ORG_BINDLESS)
 VS_OUTPUT BloodSplatterVertex(VS_INPUT input)
-#	else
-VS_OUTPUT main(VS_INPUT input)
-#	endif
 {
 	VS_OUTPUT vsout;
 
@@ -78,9 +63,8 @@ VS_OUTPUT main(VS_INPUT input)
 	return vsout;
 }
 
-#	if defined(CS_ORG_BINDLESS)
-#		define DCLF_PULLED_VERTICES
-#		include "Common/DCLFVertexPull.hlsli"
+#	define DCLF_PULLED_VERTICES
+#	include "Common/DCLFVertexPull.hlsli"
 
 /** @brief The draw's vertex a_vertexID, pulled as the input assembler reads it: its 16-bit index, then its attributes. */
 VS_INPUT BloodSplatterPullVertex(uint a_vertexID)
@@ -103,7 +87,6 @@ VS_OUTPUT main(uint a_vertexID: SV_VertexID)
 {
 	return BloodSplatterVertex(BloodSplatterPullVertex(a_vertexID));
 }
-#	endif
 #endif
 
 typedef VS_OUTPUT PS_INPUT;
@@ -114,7 +97,6 @@ struct PS_OUTPUT
 };
 
 #ifdef PSHADER
-#	if defined(CS_ORG_BINDLESS)
 static SamplerState SampBloodColor = SamplerDescriptorHeap[BloodDraw.Samplers.x];
 static SamplerState SampBloodAlpha = SamplerDescriptorHeap[BloodDraw.Samplers.y];
 static SamplerState SampFlareColor = SamplerDescriptorHeap[BloodDraw.Samplers.z];
@@ -126,22 +108,6 @@ static Texture2D<float4> TexFlareColor = ResourceDescriptorHeap[BloodDraw.Textur
 static Texture2D<float4> TexFlareHDR = ResourceDescriptorHeap[BloodDraw.Textures.w];
 
 static float Alpha = BloodDraw.Alpha.x;
-#	else
-SamplerState SampBloodColor : register(s0);
-SamplerState SampBloodAlpha : register(s1);
-SamplerState SampFlareColor : register(s2);
-SamplerState SampFlareHDR : register(s3);
-
-Texture2D<float4> TexBloodColor : register(t0);
-Texture2D<float4> TexBloodAlpha : register(t1);
-Texture2D<float4> TexFlareColor : register(t2);
-Texture2D<float4> TexFlareHDR : register(t3);
-
-cbuffer PerGeometry : register(b2)
-{
-	float Alpha : packoffset(c0);
-};
-#	endif
 
 PS_OUTPUT main(PS_INPUT input)
 {

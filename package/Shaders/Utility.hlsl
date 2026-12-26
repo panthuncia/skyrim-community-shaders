@@ -1,4 +1,4 @@
-#if defined(CS_ORG_BINDLESS) && !defined(DCLF_BINDLESS)
+#if defined(CS_ORG_BINDLESS)
 // The ORG builds of the engine's Utility draws, drawn by Drawcall Limit Fix's engine draw families:
 // - the shadow masks (Features/DrawcallLimitFix/Features/ShadowMask): each shadow-casting light's pass over the screen quad into
 //   kSHADOW_MASK, RENDER_SHADOWMASK* with RENDER_DEPTH;
@@ -116,7 +116,7 @@ static const uint kDCLFRefractionNoNormals = 1u << 5;
 static const uint kDCLFRefractionVertexColors = 1u << 6;
 static const uint kDCLFRefractionTwoSided = 1u << 7;
 #endif
-#if defined(PSHADER) && (defined(INTERIOR_WINDOW_PANE) || defined(INTERIOR_WINDOW_CASTER) || defined(RENDER_SHADOWMASK))
+#if defined(PSHADER) && (defined(INTERIOR_WINDOW_CASTER) || defined(RENDER_SHADOWMASK))
 #	include "Common/WindowShadow.hlsli"
 #endif
 
@@ -199,15 +199,10 @@ struct VS_OUTPUT
 	// The draw's diffuse's sampler, from its material row (DCLFMaterialSamplerIndex).
 	nointerpolation uint DCLFRefractionSampler: TEXCOORD6;
 #endif
-#if defined(INTERIOR_WINDOW_PANE)
-	float ClipDistance: SV_ClipDistance0;
-#endif
 // DCLF_PULLED holds TEXCOORD7 for DCLFDraw, so its window casters (a sun cascade's, while it has window entries) pass the clip depth on
 // TEXCOORD9, and their view's caster entry map on TEXCOORD10: its heap index and its texels per pixel of the view (DCLFDepthRange.zw, below).
-#if (defined(RENDER_SHADOWMAP) || defined(INTERIOR_WINDOW_CASTER)) && !defined(RENDER_SHADOWMAP_PB) && !defined(INTERIOR_WINDOW_PANE) && !defined(DCLF_PULLED)
+#if (defined(RENDER_SHADOWMAP) || defined(INTERIOR_WINDOW_CASTER)) && !defined(RENDER_SHADOWMAP_PB) && !defined(DCLF_PULLED)
 	float2 CasterClipZW: TEXCOORD7;
-#elif defined(INTERIOR_WINDOW_PANE)
-	nointerpolation uint TransmitOnly: TEXCOORD7;
 #elif defined(DCLF_PULLED) && defined(INTERIOR_WINDOW_CASTER) && !defined(RENDER_SHADOWMAP_PB)
 	float2 CasterClipZW: TEXCOORD9;
 	nointerpolation uint2 DCLFWindowEntries: TEXCOORD10;
@@ -300,10 +295,6 @@ float2 SmoothSaturate(float2 value)
 
 // ORG and Drawcall Limit Fix builds bind no terrain virtual texture here. Drawcall Limit Fix's depth pass draws LOD land with
 // Lighting.hlsl, and its shadow views keep the mesh's heights, as RENDER_SHADOWMAP does.
-#	if defined(EM_TERRAIN_VT) && defined(LOD_LANDSCAPE) && !defined(RENDER_SHADOWMAP) && !defined(DCLF_BINDLESS) && !defined(CS_ORG_BINDLESS)
-#		define EM_LOD_TERRAIN_VS
-#		include "ExtendedMaterials/ExtendedMaterialsLodTerrain.hlsli"
-#	endif
 
 #	if defined(DCLF_PULLED)
 VS_OUTPUT DCLFShade(VS_INPUT input)
@@ -393,7 +384,7 @@ VS_OUTPUT main(VS_INPUT input)
 	vsout.CasterClipZW = positionCS.zw;
 #		endif
 #		if defined(RENDER_SHADOWMAP) && defined(RENDER_SHADOWMAP_CLAMPED)
-#			if defined(DCLF_BINDLESS) && defined(DCLF_PULLED)
+#			if defined(DCLF_PULLED)
 	// The sun trace's shot set (SunWatch.cpp; DCLFEyeDelta.w set to 1, 2 or 3): a vertex above the near plane leaves five bits of its
 	// object's slot in its depth in place of 0: bits 0-4, 5-9 or 10-14, in 32 steps of 7/256 across 1/32 of the depth range, offset by a
 	// 32nd per mode. The mask's map thumbnails then show which object a flattened caster is.
@@ -1094,15 +1085,11 @@ void main(PS_INPUT input)
 void ClipWindowCaster(PS_INPUT input)
 {
 	// Clamping and raster bias flatten sunward meshes onto the cascade's near plane.
-#		if defined(DCLF_PULLED)
 	if (input.DCLFWindowEntries.x != 0xFFFFFFFFu) {
 		Texture2D<float> casterEntries = ResourceDescriptorHeap[NonUniformResourceIndex(input.DCLFWindowEntries.x)];
 		// The volumetric lighting's copy of a cascade is smaller than the cascade, whose entry map it reads.
 		WindowShadow::ClipSunwardCaster(casterEntries, input.PositionCS.xy * asfloat(input.DCLFWindowEntries.y), input.CasterClipZW.x / input.CasterClipZW.y);
 	}
-#		else
-	WindowShadow::ClipSunwardCaster(input.PositionCS.xy, input.CasterClipZW.x / input.CasterClipZW.y);
-#		endif
 }
 #	endif
 
@@ -1478,11 +1465,9 @@ PS_OUTPUT main(PS_INPUT input)
 #		elif defined(RENDER_NORMAL_CLEAR) && !defined(DEBUG_COLOR)
 	testAlpha = 0;
 #		endif
-#		if !defined(INTERIOR_WINDOW_PANE)
 	if (-AlphaTestRefRS + testAlpha < 0) {
 		discard;
 	}
-#		endif
 #	endif
 
 #	if defined(DCLF_SHADOW_ALPHA)
@@ -1490,11 +1475,9 @@ PS_OUTPUT main(PS_INPUT input)
 	return psout;
 #	endif
 
-#	if defined(INTERIOR_WINDOW_PANE)
-	psout.Color = WindowShadow::EncodePane(input.TexCoord1.x / input.TexCoord1.y, testAlpha, AlphaTestRefRS, input.TransmitOnly != 0).xxxx;
-#	elif defined(RENDER_SHADOWMASK_ANY)
+#		if defined(RENDER_SHADOWMASK_ANY)
 	psout.Color.xyzw = shadowColor;
-#	elif defined(DEBUG_SHADOWSPLIT)
+#		elif defined(DEBUG_SHADOWSPLIT)
 
 	float3 splitFactor = 0;
 
@@ -1513,43 +1496,43 @@ PS_OUTPUT main(PS_INPUT input)
 		splitFactor.y += 1;
 	}
 
-#		if defined(DEBUG_COLOR)
+#			if defined(DEBUG_COLOR)
 	psout.Color.xyz = (-splitFactor.xyz + DebugColor.xyz) * 0.9 + splitFactor.xyz;
-#		else
+#			else
 	psout.Color.xyz = (-splitFactor.xyz + baseColor.xyz) * 0.9 + splitFactor.xyz;
-#		endif
+#			endif
 
 	psout.Color.w = baseColor.w;
-#	elif defined(DEBUG_COLOR)
+#		elif defined(DEBUG_COLOR)
 	psout.Color = float4(DebugColor.xyz, 1);
-#	elif defined(RENDER_BASE_TEXTURE)
+#		elif defined(RENDER_BASE_TEXTURE)
 	psout.Color.xyzw = baseColor;
-#		if defined(TRUE_PBR)
+#			if defined(TRUE_PBR)
 	psout.Color.xyz = TransferFunctions::LinearToGamma22(baseColor.xyz);
-#		endif
-#	elif defined(LOCALMAP_FOGOFWAR)
+#			endif
+#		elif defined(LOCALMAP_FOGOFWAR)
 	psout.Color = float4(0, 0, 0, input.Alpha);
-#	elif defined(GRAYSCALE_MASK)
+#		elif defined(GRAYSCALE_MASK)
 	psout.Color = float4(input.TexCoord1.x / input.TexCoord1.y, baseColor.yz, alpha);
-#	elif (defined(RENDER_SHADOWMAP) && defined(ALPHA_TEST)) || defined(RENDER_SHADOWMAP_PB)
+#		elif (defined(RENDER_SHADOWMAP) && defined(ALPHA_TEST)) || defined(RENDER_SHADOWMAP_PB)
 	psout.Color = float4(input.TexCoord1.xxx / input.TexCoord1.yyy, alpha);
-#	elif defined(RENDER_DEPTH) && (defined(ALPHA_TEST) || defined(ADDITIONAL_ALPHA_MASK))
+#		elif defined(RENDER_DEPTH) && (defined(ALPHA_TEST) || defined(ADDITIONAL_ALPHA_MASK))
 	psout.Color = float4(input.TexCoord1.x / input.TexCoord1.y, 1, 1, alpha);
-#	elif defined(STENCIL_ABOVE_WATER)
+#		elif defined(STENCIL_ABOVE_WATER)
 	psout.Color = float4(1, 0, 0, 0.5);
-#	elif defined(RENDER_NORMAL_CLEAR)
+#		elif defined(RENDER_NORMAL_CLEAR)
 	psout.Color = float4(0.5, 0.5, 0, 0);
-#	elif defined(RENDER_NORMAL)
+#		elif defined(RENDER_NORMAL)
 	float2 normal = 2 * (-0.5 + TexNormalSampler.Sample(SampNormalSampler, input.TexCoord0.xy).xy);
-#		if defined(RENDER_NORMAL_CLAMP)
+#			if defined(RENDER_NORMAL_CLAMP)
 	normal = clamp(normal, -0.1, 0.1);
-#		endif
+#			endif
 	psout.Color.xy = ((normal * 0.9 + input.Normal.xy) / input.TexCoord0.z) * 0.5 + 0.5;
 	psout.Color.z = input.Normal.w * (RefractionPower * input.TexCoord0.w);
 	psout.Color.w = 1;
-#	else
+#		else
 	psout.Color = float4(1, 1, 1, 1);
-#	endif
+#		endif
 
 	return psout;
 }

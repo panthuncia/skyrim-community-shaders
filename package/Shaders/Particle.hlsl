@@ -3,7 +3,7 @@
 
 // The ORG build is the precipitation family's: the ENVCUBE techniques (rain, snow). Drawcall Limit Fix's builds (DCLF_BINDLESS,
 // Features/ParticleShader) take the Particle techniques: a shader effect's particle shader geometry.
-#if defined(CS_ORG_BINDLESS) && !defined(DCLF_BINDLESS)
+#if defined(CS_ORG_BINDLESS)
 #	define PARTICLE_ORG
 #endif
 #if defined(PARTICLE_ORG) && !defined(ENVCUBE)
@@ -221,7 +221,7 @@ static float4 Wind = PARTICLE_ORG_ROW(10);
 // Drawcall Limit Fix's draws (Features/ParticleShader). The geometry's palette block holds what SetupGeometry and SetupTechnique write
 // (ParticleShaderRows.cpp): rows 0-10 fVars0-Wind, row 11 ScaleAdjust.xy, the pixel stage's ColorScale and the quad count (asuint w), then the quads' vertices.
 // WorldViewProj is the frame's ViewProj times the placement's world made relative to the eye, as SetupGeometry builds it.
-#		if defined(__hlsl_dx_compiler) && !defined(__spirv__)
+#		if !defined(__spirv__)
 // DXIL refuses two blocks at one register, and FrameBuffer's PerFrame is b12 too (Effect.hlsl's VS_PerFrame).
 cbuffer VS_PerFrame : register(b12, space1)
 #		else

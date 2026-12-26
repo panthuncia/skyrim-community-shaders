@@ -23,24 +23,17 @@ struct GhostPath
 // Dual-target. D3D11 keeps the cbuffer. On ORG it is a constant buffer the effect copies from its latch block
 // (ORG/ORGPhysicalLens.cpp). Each value field is a static copied from it, and Surfaces reads it in place, since it is
 // indexed dynamically. So the code reads the same names on both paths.
-#	if defined(CS_ORG_BINDLESS)
 struct LensConstants
 {
 	PHYSICAL_LENS_FIELDS(ORG_GLOBAL_MEMBER, ORG_GLOBAL_ARRAY)
 };
 ORG_RESOURCE(CBUFFER, LensConstants, Lens, 0)
-#		define PHYSICAL_LENS_STATIC(T, N) static T N = ORG_CB(Lens).N;
-#		define PHYSICAL_LENS_STATIC_ARRAY(T, N, C)
+#	define PHYSICAL_LENS_STATIC(T, N) static T N = ORG_CB(Lens).N;
+#	define PHYSICAL_LENS_STATIC_ARRAY(T, N, C)
 PHYSICAL_LENS_FIELDS(PHYSICAL_LENS_STATIC, PHYSICAL_LENS_STATIC_ARRAY)
-#		undef PHYSICAL_LENS_STATIC
-#		undef PHYSICAL_LENS_STATIC_ARRAY
-#		define Surfaces ORG_CB(Lens).Surfaces
-#	else
-cbuffer LensParameters : register(b0)
-{
-	PHYSICAL_LENS_FIELDS(ORG_GLOBAL_MEMBER, ORG_GLOBAL_ARRAY)
-};
-#	endif
+#	undef PHYSICAL_LENS_STATIC
+#	undef PHYSICAL_LENS_STATIC_ARRAY
+#	define Surfaces ORG_CB(Lens).Surfaces
 static const float PI = 3.14159265359;
 PHYSICAL_LENS_OPTICS_RESOURCES(ORG_RESOURCE)
 struct Source

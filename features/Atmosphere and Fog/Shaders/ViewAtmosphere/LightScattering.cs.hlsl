@@ -16,13 +16,12 @@
 #include "Common/OrgResources.hlsli"
 #include "ViewAtmosphere/MediumTableList.hlsli"
 
-#if defined(CS_ORG_BINDLESS)
-#	define VIEW_ATMOSPHERE_TABLE_FIELD(N) uint OrgHandle_##N;
+#define VIEW_ATMOSPHERE_TABLE_FIELD(N) uint OrgHandle_##N;
 struct ViewAtmosphereInjectTable
 {
 	VIEW_ATMOSPHERE_INJECT_TABLE(VIEW_ATMOSPHERE_TABLE_FIELD)
 };
-#	undef VIEW_ATMOSPHERE_TABLE_FIELD
+#undef VIEW_ATMOSPHERE_TABLE_FIELD
 // The engine local shadows are 4 LightLimitFix::LocalShadowData (448 bytes), read by offset.
 struct ViewAtmosphereEngineShadows
 {
@@ -35,7 +34,6 @@ struct ViewAtmosphereDepthPyramid
 	uint Padding;
 	float2 Size;
 };
-#endif
 #define VIEW_ATMOSPHERE_INJECT_PUSH(X)                                 \
 	X(SHARED, ConstantBuffer, Shared, 0)                               \
 	X(LATCH, ViewAtmosphereInjectTable, MediumTable, 0)                \
@@ -45,12 +43,11 @@ struct ViewAtmosphereDepthPyramid
 	X(EXTERN, Parameters, ViewAtmosphereConstants, 0)                  \
 	X(EXTERN, DirectionalShadowLightData, MediumShadowLight, 98)
 ORG_PUSH_BLOCK(VIEW_ATMOSPHERE_INJECT_PUSH(ORG_HANDLE))
-#if defined(CS_ORG_BINDLESS)
 ORG_RESOURCE(LATCH, ViewAtmosphereInjectTable, MediumTable, 0)
 ORG_RESOURCE(LATCH, ViewAtmosphereDepthPyramid, DepthPyramid, 2)
-#	define VIEW_ATMOSPHERE_TABLE_STATIC(N) static uint OrgHandle_##N = MediumTable.OrgHandle_##N;
+#define VIEW_ATMOSPHERE_TABLE_STATIC(N) static uint OrgHandle_##N = MediumTable.OrgHandle_##N;
 VIEW_ATMOSPHERE_INJECT_TABLE(VIEW_ATMOSPHERE_TABLE_STATIC)
-#	undef VIEW_ATMOSPHERE_TABLE_STATIC
+#undef VIEW_ATMOSPHERE_TABLE_STATIC
 // Declared by the headers, never read here.
 ORG_RESOURCE(UNREAD, Texture3D<float4>, ViewAtmosphereLuminance, 125)
 ORG_RESOURCE(UNREAD, Texture3D<float4>, ViewAtmosphereTransmittance, 126)
@@ -70,7 +67,6 @@ ORG_RESOURCE(UNREAD, TextureCube<float>, CloudSelfShadowTexture, 26)
 ORG_RESOURCE(UNREAD_LATCH, StrictLightDataValues, StrictLightData, 3)
 static uint FarthestDepthMips = DepthPyramid.Mips;
 static float2 FarthestDepthSize = DepthPyramid.Size;
-#endif
 
 #include "Common/Random.hlsli"
 #include "Common/ViewAtmosphere.hlsli"
@@ -83,22 +79,9 @@ ORG_HEADER_SRV(Texture2DArray<float4>, DirectionalShadowMap, 1)
 ORG_HEADER_SRV(Texture2D<float4>, MediumMsLut, 2)
 ORG_HEADER_SRV(Texture2D<float>, FarthestDepth, 4)
 ORG_HEADER_UAV(RWTexture3D<float4>, MediumSource, 0)
-#if !defined(CS_ORG_BINDLESS)
-cbuffer MediumDispatch : register(b0)
-{
-	uint MediumLevel;
-	uint FarthestDepthMips;  // 0 updates every cell each frame
-	float2 FarthestDepthSize;
-};
-#endif
 #include "Common/DirectionalShadowLightData.hlsli"
-#if defined(CS_ORG_BINDLESS)
 ORG_RESOURCE(CBUFFER, DirectionalShadowLightData, MediumShadowLight, 98)
-#	define MEDIUM_SHADOW_LIGHT ORG_CB(MediumShadowLight)
-#else
-StructuredBuffer<DirectionalShadowLightData> DirectionalShadowLights : register(t98);
-#	define MEDIUM_SHADOW_LIGHT DirectionalShadowLights[0]
-#endif
+#define MEDIUM_SHADOW_LIGHT ORG_CB(MediumShadowLight)
 
 #if defined(TERRAIN_SHADOWS)
 #	include "TerrainShadows/TerrainShadows.hlsli"
@@ -149,7 +132,6 @@ ORG_HEADER_SRV(TextureCube<float3>, MediumEnvironment, 31)
 #	ifdef LIGHT_LIMIT_FIX
 #		include "LightLimitFix/LightLimitFix.hlsli"
 ORG_HEADER_SRV(Texture2DArray<float>, EngineLocalShadowMaps, 5)
-#		if defined(CS_ORG_BINDLESS)
 static ByteAddressBuffer OrgLatch_EngineLocalShadow = ResourceDescriptorHeap[OrgHandle_EngineLocalShadow];
 // One engine local shadow by index, read from the latch by offset, as the fog's scattering reads it. LocalShadowData is
 // 112 bytes: a float4x4 and three float4.
@@ -157,13 +139,7 @@ LightLimitFix::LocalShadowData EngineLocalShadowAt(uint a_index)
 {
 	return OrgLatch_EngineLocalShadow.Load<LightLimitFix::LocalShadowData>(OrgOffset_EngineLocalShadow + 112 * a_index);
 }
-#			define VOLUMETRIC_FOG_ENGINE_LOCAL_SHADOW(i) EngineLocalShadowAt(i)
-#		else
-cbuffer EngineLocalShadowCB : register(b1)
-{
-	LightLimitFix::LocalShadowData EngineLocalShadows[4];
-};
-#		endif
+#		define VOLUMETRIC_FOG_ENGINE_LOCAL_SHADOW(i) EngineLocalShadowAt(i)
 #	endif
 #	define VolumetricFogGridSize VIEW_ATMOSPHERE_PARAMETERS.grids[MediumLevel].size.xyz
 #	define VolumetricFogInvGridSize (1.0 / VolumetricFogGridSize)

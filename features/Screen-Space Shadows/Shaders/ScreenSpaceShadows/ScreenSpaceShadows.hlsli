@@ -15,11 +15,7 @@ namespace ScreenSpaceShadows
 	// those lights only.
 	// While the pass is off GetDimensions reports 0 (nothing bound) or, in the graph modes, one texel.
 	// DCLF_ORG: every scene draw of Drawcall Limit Fix. Its grass undefines DCLF_BINDLESS.
-#	if defined(CS_ORG_BINDLESS) || defined(DCLF_ORG)
 	Texture2D<float2> LocalContactShadowTexture : register(t21);  // t46 is the graph water's refraction
-#	else
-	Texture2D<float2> LocalContactShadowTexture : register(t46);
-#	endif
 
 	/** @brief Visibility for clustered local lights flagged ContactShadow; 1 while the pass is off. Depth-aware bilinear upsample. */
 	float GetLocalContactShadow(float2 screenPosition, float viewZ)

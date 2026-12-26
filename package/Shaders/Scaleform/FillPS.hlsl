@@ -17,8 +17,7 @@
 #	define PS_KIND 1
 #endif
 
-#if defined(CS_ORG_BINDLESS)
-#	include "Scaleform/Fill.hlsli"
+#include "Scaleform/Fill.hlsli"
 static float4 color = FillRecord.cxmul;  // the solid fill's constant
 static float4 cxmul = FillRecord.cxmul;
 static float4 cxadd = FillRecord.cxadd;
@@ -33,43 +32,6 @@ static SamplerState samp_y = SamplerDescriptorHeap[Sampler0Index];
 static SamplerState samp_u = SamplerDescriptorHeap[Sampler1Index];
 static SamplerState samp_v = SamplerDescriptorHeap[Sampler2Index];
 static SamplerState samp_a = SamplerDescriptorHeap[Sampler3Index];
-#elif PS_KIND == 1
-cbuffer PSConstants
-{
-	float4 color;
-}
-#elif PS_KIND == 2 || PS_KIND == 3 || PS_KIND >= 11
-cbuffer PSConstants
-{
-	float4 cxmul;
-	float4 cxadd;
-}
-Texture2D tex0;
-Texture2D tex1;
-sampler samp;
-#elif PS_KIND >= 4 && PS_KIND <= 6
-cbuffer PSConstants
-{
-	float4 cxmul;
-	float4 cxadd;
-}
-Texture2D tex0 : register(t0);
-sampler samp : register(s0);
-#else  // 7-10: YUV
-cbuffer PSConstants
-{
-	float4 cxmul;
-	float4 cxadd;
-}
-Texture2D tex_y : register(t0);
-Texture2D tex_u : register(t1);
-Texture2D tex_v : register(t2);
-Texture2D tex_a : register(t3);
-sampler samp_y : register(s0);
-sampler samp_u : register(s1);
-sampler samp_v : register(s2);
-sampler samp_a : register(s3);
-#endif
 
 /** @brief The variant's colour: the embedded source's statements, with its inputs as parameters. */
 float4 FillColor(float4 color0, float4 factor, float2 tc0, float2 tc1)
@@ -163,7 +125,6 @@ float4 FillColor(float4 color0, float4 factor, float2 tc0, float2 tc1)
 	return ocolor;
 }
 
-#if defined(CS_ORG_BINDLESS)
 
 float4 main(ScaleformFillVaryings input) : SV_Target
 {
@@ -171,59 +132,3 @@ float4 main(ScaleformFillVaryings input) : SV_Target
 }
 
 // The D3D11 signatures, as the embedded source declares them (their order fixes the input registers).
-#elif PS_KIND == 1
-void main(out float4 ocolor : SV_Target)
-{
-	ocolor = FillColor(0, 0, 0, 0);
-}
-#elif PS_KIND == 2 || PS_KIND == 3
-void main(float2 tc0 : TEXCOORD0,
-	out float4 ocolor : SV_Target)
-{
-	ocolor = FillColor(0, 0, tc0, 0);
-}
-#elif PS_KIND >= 4 && PS_KIND <= 6
-void main(float4 color : COLOR,
-	float2 tc0 : TEXCOORD0,
-	out float4 ocolor : SV_Target)
-{
-	ocolor = FillColor(color, 0, tc0, 0);
-}
-#elif PS_KIND >= 7 && PS_KIND <= 10
-void main(float4 unused : COLOR,
-	float2 tc0 : TEXCOORD0,
-	out float4 ocolor : SV_Target)
-{
-	ocolor = FillColor(unused, 0, tc0, 0);
-}
-#elif PS_KIND == 11 || PS_KIND == 15
-void main(float4 color : COLOR,
-	float4 factor : COLOR1,
-	out float4 ocolor : SV_Target)
-{
-	ocolor = FillColor(color, factor, 0, 0);
-}
-#elif PS_KIND == 12 || PS_KIND == 16
-void main(float4 color : COLOR,
-	out float4 ocolor : SV_Target)
-{
-	ocolor = FillColor(color, 0, 0, 0);
-}
-#elif PS_KIND == 13 || PS_KIND == 17
-void main(float4 color : COLOR,
-	float4 factor : COLOR1,
-	float2 tc0 : TEXCOORD0,
-	out float4 ocolor : SV_Target)
-{
-	ocolor = FillColor(color, factor, tc0, 0);
-}
-#else  // 14, 18
-void main(float4 color0 : COLOR,
-	float4 factor : COLOR1,
-	float2 tc0 : TEXCOORD0,
-	float2 tc1 : TEXCOORD1,
-	out float4 ocolor : SV_Target)
-{
-	ocolor = FillColor(color0, factor, tc0, tc1);
-}
-#endif

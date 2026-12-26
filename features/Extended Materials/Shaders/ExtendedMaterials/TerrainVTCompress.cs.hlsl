@@ -6,7 +6,6 @@
 
 static const uint kBlocks = 36;  // (144 / 4) blocks per side
 
-#if defined(CS_ORG_BINDLESS)
 // The graph build (C++: ORGTerrainVT) encodes a row of tiles at once: a texture per slice, tile t at x = 144 t, and
 // z = slice + 4 t. Tile t's blocks go to x = 36 t: the normals and RMAOS to Blocks' slices, albedo and height to SmallBlocks'.
 // Those textures hold the LOD land. The loaded land is layer t of Land, a slice per channel as RGBA8 (Lighting.hlsl,
@@ -15,15 +14,15 @@ struct CompressTiles
 {
 	uint4 Land;  // x: bit t is set when layer t of Land was drawn this frame
 };
-#	define COMPRESS_RESOURCES(X)                  \
-		X(SRV, Texture2D<float4>, Scratch0, 0)     \
-		X(SRV, Texture2D<float4>, Scratch1, 1)     \
-		X(SRV, Texture2D<float4>, Scratch2, 2)     \
-		X(SRV, Texture2D<float4>, Scratch3, 3)     \
-		X(UAV, RWTexture2DArray<uint4>, Blocks, 0) \
-		X(UAV, RWTexture2DArray<uint2>, SmallBlocks, 1) \
-		X(SRV, Texture2DArray<uint4>, Land, 4)     \
-		X(LATCH, CompressTiles, Tiles, 0)
+#define COMPRESS_RESOURCES(X)                       \
+	X(SRV, Texture2D<float4>, Scratch0, 0)          \
+	X(SRV, Texture2D<float4>, Scratch1, 1)          \
+	X(SRV, Texture2D<float4>, Scratch2, 2)          \
+	X(SRV, Texture2D<float4>, Scratch3, 3)          \
+	X(UAV, RWTexture2DArray<uint4>, Blocks, 0)      \
+	X(UAV, RWTexture2DArray<uint2>, SmallBlocks, 1) \
+	X(SRV, Texture2DArray<uint4>, Land, 4)          \
+	X(LATCH, CompressTiles, Tiles, 0)
 ORG_PUSH_BLOCK(COMPRESS_RESOURCES(ORG_HANDLE))
 COMPRESS_RESOURCES(ORG_RESOURCE)
 
@@ -64,14 +63,6 @@ void Store(uint3 id, uint2 alphaBlock, uint2 colourBlock)
 		break;
 	}
 }
-#else
-Texture2DArray<float4> Scratch : register(t0);
-RWTexture2DArray<uint4> Blocks : register(u0);
-
-float4 LoadScratch(uint2 texel, uint z) { return Scratch.Load(int4(texel, z, 0)); }
-
-void Store(uint3 id, uint2 alphaBlock, uint2 colourBlock) { Blocks[id] = uint4(alphaBlock, colourBlock); }
-#endif
 
 float3 Decode565(uint c)
 {
@@ -157,7 +148,6 @@ uint Quantise565(float3 c)
 	alphaBlock.x = a0 | (a1 << 8) | ((alphaBits.x & 0xFFFFu) << 16);
 	alphaBlock.y = (alphaBits.x >> 16) | (alphaBits.y << 8);
 	uint2 colourBlock = uint2(c0 | (c1 << 16), colourBits);
-#if defined(CS_ORG_BINDLESS)
 	// Albedo with texels no layer covers. BC1 has one alpha bit, in the 3-colour mode (colour0 <= colour1): index 3 is transparent black,
 	// 0 and 1 the end colours, 2 their middle. The covered texels, which the uncovered ones' black must not pull, span the line.
 	[branch] if ((id.z & 3) == 0 && lo.a < 128.0)
@@ -188,6 +178,5 @@ uint Quantise565(float3 c)
 		// Componentwise smaller, so e0 <= e1.
 		colourBlock = uint2(e0 | (e1 << 16), bits);
 	}
-#endif
 	Store(id, alphaBlock, colourBlock);
 }

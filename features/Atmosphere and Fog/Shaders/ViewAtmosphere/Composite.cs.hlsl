@@ -6,12 +6,10 @@
 #define COMPUTESHADER
 #define PS_SKY_SAMPLERS
 #define MEDIUM_COMPOSITE
-#if defined(CS_ORG_BINDLESS)
-#	define ORG_SHARED_CONSTANTS
-#	define ORG_HEADER_RESOURCES
-#	define VIEW_ATMOSPHERE_ORG_HANDLES
-#	define VIEW_ATMOSPHERE_CONSTANT_DATA
-#endif
+#define ORG_SHARED_CONSTANTS
+#define ORG_HEADER_RESOURCES
+#define VIEW_ATMOSPHERE_ORG_HANDLES
+#define VIEW_ATMOSPHERE_CONSTANT_DATA
 #include "Common/OrgResources.hlsli"
 
 #define VIEW_ATMOSPHERE_COMPOSITE_RESOURCES(X)                                         \

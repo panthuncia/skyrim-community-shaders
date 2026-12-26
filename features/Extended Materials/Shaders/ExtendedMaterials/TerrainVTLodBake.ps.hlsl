@@ -40,9 +40,7 @@ struct LodBakePage
 ORG_PUSH_BLOCK(LOD_BAKE_RESOURCES(ORG_HANDLE))
 LOD_BAKE_UNREAD(ORG_RESOURCE)
 
-#if defined(CS_ORG_BINDLESS)
-#	define LodBakeRect Page.Rect
-#endif
+#define LodBakeRect Page.Rect
 
 #include "Common/ColorManagement.hlsli"
 #include "Common/Random.hlsli"
@@ -141,11 +139,7 @@ PSOut TerrainVTLodBakePS(VSOut input)
 	o.rmaos = float4(1, 0, 1, 0.04);
 	o.height = TerrainVT::EncodeHeight(0.0);
 
-#if defined(CS_ORG_BINDLESS)
 	const float2 tilePixel = input.position.xy - Page.Origin.xy;
-#else
-	const float2 tilePixel = input.position.xy;
-#endif
 	const float2 worldXY = LodBakeRect.xy + tilePixel / EM_VT_BAKE_TILE * LodBakeRect.zw;
 	const float2 local = worldXY - LodTerrainWindow.xy;
 	// Absolute: the window corner is a whole number of UV tiles, so the wrap is the same.

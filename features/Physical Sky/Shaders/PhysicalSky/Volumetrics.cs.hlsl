@@ -62,43 +62,35 @@
 	X(EXTERN_LATCH, VoxelCloudData, VoxelClouds, 77)                           \
 	X(EXTERN_LATCH, LightningSegment, LightningSegments, 94)
 
-#if defined(CS_ORG_BINDLESS)
-#	define PHYSSKY_CLOUD_TABLE_FIELD(N) uint OrgHandle_##N;
+#define PHYSSKY_CLOUD_TABLE_FIELD(N) uint OrgHandle_##N;
 struct PhysSkyCloudTable
 {
 	PHYSSKY_CLOUD_TABLE(PHYSSKY_CLOUD_TABLE_FIELD)
 };
-#	undef PHYSSKY_CLOUD_TABLE_FIELD
+#undef PHYSSKY_CLOUD_TABLE_FIELD
 ORG_PUSH_BLOCK(PHYSSKY_CLOUD_PUSH(ORG_HANDLE))
 PHYSSKY_CLOUD_TABLE_ENTRY(ORG_RESOURCE)
-#	if defined(CLOUD_CONSTANT_TABLE)
-#		define PHYSSKY_CLOUD_TABLE_STATIC(N) static uint OrgHandle_##N = ORG_CB(CloudTable).OrgHandle_##N;
-#	else
-#		define PHYSSKY_CLOUD_TABLE_STATIC(N) static uint OrgHandle_##N = CloudTable.OrgHandle_##N;
-#	endif
+#if defined(CLOUD_CONSTANT_TABLE)
+#	define PHYSSKY_CLOUD_TABLE_STATIC(N) static uint OrgHandle_##N = ORG_CB(CloudTable).OrgHandle_##N;
+#else
+#	define PHYSSKY_CLOUD_TABLE_STATIC(N) static uint OrgHandle_##N = CloudTable.OrgHandle_##N;
+#endif
 PHYSSKY_CLOUD_TABLE(PHYSSKY_CLOUD_TABLE_STATIC)
-#	undef PHYSSKY_CLOUD_TABLE_STATIC
+#undef PHYSSKY_CLOUD_TABLE_STATIC
 
 // The latches this file reads by hand: each one's buffer.
-#	define PHYSSKY_CLOUD_LATCH(N) static ByteAddressBuffer OrgLatch_##N = ResourceDescriptorHeap[OrgHandle_##N];
+#define PHYSSKY_CLOUD_LATCH(N) static ByteAddressBuffer OrgLatch_##N = ResourceDescriptorHeap[OrgHandle_##N];
 PHYSSKY_CLOUD_LATCH(StormInstanceConstants)
 PHYSSKY_CLOUD_LATCH(CloudStorms)
 PHYSSKY_CLOUD_LATCH(LocalNdfWeights)
 PHYSSKY_CLOUD_LATCH(VoxelClouds)
 PHYSSKY_CLOUD_LATCH(LightningSegments)
-#	undef PHYSSKY_CLOUD_LATCH
-#endif
+#undef PHYSSKY_CLOUD_LATCH
 
 // HLSL 2021 (DXC) takes no vector condition in ?: and no vector && or ||. FXC has no select, and, or.
-#if defined(CS_ORG_BINDLESS)
-#	define CLOUD_SELECT(c, a, b) select(c, a, b)
-#	define CLOUD_OR(a, b) or(a, b)
-#	define CLOUD_AND(a, b) and(a, b)
-#else
-#	define CLOUD_SELECT(c, a, b) ((c) ? (a) : (b))
-#	define CLOUD_OR(a, b) ((a) || (b))
-#	define CLOUD_AND(a, b) ((a) && (b))
-#endif
+#define CLOUD_SELECT(c, a, b) select(c, a, b)
+#define CLOUD_OR(a, b) or (a, b)
+#define CLOUD_AND(a, b) and(a, b)
 
 ORG_HEADER_SRV(Texture3D<float>, TexShadowVolume, 14)
 #include "Common/FlareOcclusion.hlsli"
@@ -229,16 +221,12 @@ ORG_HEADER_SRV(TextureCube<float4>, TexCubeTraceAux, 28)
 ORG_HEADER_SRV(Texture2DArray<float4>, TexLocalNdfHeight, 32)
 ORG_HEADER_SRV(Texture2DArray<float4>, TexLocalNdfModeling, 33)
 ORG_HEADER_SRV(Texture2DArray<float4>, TexLocalNdfMaximum, 34)
-#if defined(CS_ORG_BINDLESS)
 // The weights latch: one float4 per local NDF layer, localNdfAltitude.w of them.
 struct OrgLocalNdfWeights
 {
 	float4 operator[](uint a_index) { return asfloat(OrgLatch_LocalNdfWeights.Load4(OrgOffset_LocalNdfWeights + a_index * 16u)); }
 };
 static OrgLocalNdfWeights LocalNdfWeights;
-#else
-StructuredBuffer<float4> LocalNdfWeights : register(t35);
-#endif
 uint CloudStormCount()
 {
 #ifdef NO_CLOUD_STORMS
@@ -252,7 +240,6 @@ uint CloudStormCount()
 
 ORG_HEADER_SRV(Texture2DArray<float4>, TexStormHeight, 55)
 ORG_HEADER_SRV(Texture2DArray<float4>, TexStormModeling, 56)
-#if defined(CS_ORG_BINDLESS)
 // The storms: the storm list latch, or the single storm's latch with SINGLE_CLOUD_STORM. CloudStormData's parcels and
 // calibration rows are read by a dynamic index through CloudStormParcelAt and CloudStormMsCalibration, which load one
 // element; indexing the struct a whole-struct read returns would copy all 1840 bytes into function memory.
@@ -260,13 +247,13 @@ static const uint kCloudStormStride = 1840u;
 static const uint kCloudStormMsCalibrationOffset = 112u;
 static const uint kCloudStormParcelsOffset = 896u;
 static const uint kCloudStormParcelStride = 112u;
-#	ifdef SINGLE_CLOUD_STORM
+#ifdef SINGLE_CLOUD_STORM
 static ByteAddressBuffer OrgCloudStormBytes = OrgLatch_StormInstanceConstants;
 static uint OrgCloudStormBase = OrgOffset_StormInstanceConstants;
-#	else
+#else
 static ByteAddressBuffer OrgCloudStormBytes = OrgLatch_CloudStorms;
 static uint OrgCloudStormBase = OrgOffset_CloudStorms;
-#	endif
+#endif
 uint CloudStormOffset(uint a_index) { return OrgCloudStormBase + a_index * kCloudStormStride; }
 struct OrgCloudStorms
 {
@@ -281,18 +268,8 @@ float4 CloudStormMsCalibration(uint a_index, uint a_row)
 {
 	return asfloat(OrgCloudStormBytes.Load4(CloudStormOffset(a_index) + kCloudStormMsCalibrationOffset + a_row * 16u));
 }
-#	define CLOUD_STORM_PARCEL(storm, index, parcel) CloudStormParcelAt(index, parcel)
-#	define CLOUD_STORM_MS_CALIBRATION(storm, index, row) CloudStormMsCalibration(index, row)
-#else
-#	ifdef SINGLE_CLOUD_STORM
-cbuffer StormInstanceConstants : register(b0) { CloudStormData CloudStorms[1]; };
-#	else
-StructuredBuffer<CloudStormData> CloudStorms : register(t57);
-#	endif
-// D3D11 indexes the storm in place.
-#	define CLOUD_STORM_PARCEL(storm, index, parcel) storm.parcels[parcel]
-#	define CLOUD_STORM_MS_CALIBRATION(storm, index, row) storm.msCalibration[row]
-#endif
+#define CLOUD_STORM_PARCEL(storm, index, parcel) CloudStormParcelAt(index, parcel)
+#define CLOUD_STORM_MS_CALIBRATION(storm, index, row) CloudStormMsCalibration(index, row)
 
 float2 LocalNdfUV(float2 worldXY, VolumetricCloudData info)
 {
@@ -456,13 +433,9 @@ float3 SampleCloudAmbientRadiance()
 /** @brief True when Atmosphere and Fog's post-water composite puts the air in front of the clouds, so the cloud passes leave it out. */
 bool CloudAirFromViewAtmosphere()
 {
-#if defined(CS_ORG_BINDLESS)
 	// The graph's cloud programs do not bind the view medium, so ViewAtmosphere::Enabled() is always false in them.
 	// The composite runs for the fog alone too, and then puts no air in front of the clouds. Bit 1 is the shared volume's.
 	return (SharedData::PostWaterComposite & 2u) != 0u;
-#else
-	return ViewAtmosphere::Enabled();
-#endif
 }
 
 float4 SampleCloudAerialPerspective(float3 viewDir, float distance, float shadow)
@@ -487,15 +460,10 @@ groupshared float4 gCloudAmbientPartial[8][32];
 
 float3 CloudAmbientAtmosphereSource(uint lightIndex, float3 position, float3 direction, float3 lightDirection, float3 color, float3 rayleigh, float3 mie)
 {
-#if defined(CS_ORG_BINDLESS)
 	// One relational test: an early return behind an || with a negation miscompiles on AMD RDNA2.
 	const float source = dot(lightDirection, lightDirection) >= 0.5 ? max(color.r, max(color.g, color.b)) : 0.0;
 	if (source <= 0.0)
 		return 0.0;
-#else
-	if (!any(color > 0.0) || dot(lightDirection, lightDirection) < 0.5)
-		return 0.0;
-#endif
 	const float cosine = dot(direction, lightDirection);
 	const float3 direct = SampleAtmosphereLightTr(TexTransmittance, TransmittanceSampler, position, lightDirection, SharedData::physSkyData.diskAngularRadius[lightIndex]) *
 	                      (rayleigh * DiskRayleigh(cosine, lightIndex) + mie * SampleDiskPhase(cosine, lightIndex).z);
@@ -900,15 +868,10 @@ float sampleCloudDensityFromContext(
 {
 	density_context.light_density = 0.0;
 	const NDFInfo ndf = density_context.ndf;
-#if defined(CS_ORG_BINDLESS)
 	// One relational test: an early return behind an || with a negation miscompiles on AMD RDNA2.
 	const float layerProfile = ndf.in_layer ? ndf.dimension_profile : 0.0;
 	if (layerProfile <= 1e-10)
 		return 0.0;
-#else
-	if (!ndf.in_layer || ndf.dimension_profile <= 1e-10)
-		return 0.0;
-#endif
 
 	const VolumetricCloudData info = VolumetricCloudBuffer[0];
 #ifdef NO_CLOUD_STORMS
@@ -1022,15 +985,10 @@ float sampleWeatherCloudDensity(
 	const float2 fieldMeters = CloudFieldPosition((pos.xy - info.noiseWindOffset) * GAME_UNIT_TO_M, info.cloudEvolution.xy);
 	density_context.ndf = sampleNDF(fieldMeters * GAME_UNITS_PER_METER, pos.xy, profileAltitude);
 	density_context.weather_height_fraction = density_context.ndf.height_fraction;
-#if defined(CS_ORG_BINDLESS)
 	// One relational test: an early return behind an || with a negation miscompiles on AMD RDNA2.
 	const float layerProfile = density_context.ndf.in_layer ? density_context.ndf.dimension_profile : 0.0;
 	if (layerProfile <= 0.0)
 		return 0;
-#else
-	if (!density_context.ndf.in_layer || density_context.ndf.dimension_profile <= 0.0)
-		return 0;
-#endif
 
 	density_context.noise_coordinates = WeatherCloudNoisePosition(pos.z * GAME_UNIT_TO_M, fieldMeters, density_context.ndf.height_fraction, info);
 	density_context.eye_distance = viewDistance;
@@ -1077,21 +1035,19 @@ struct VolumetricCloudResult
 #endif
 };
 
-#if defined(CS_ORG_BINDLESS)
 // Each handle's place in the cloud table, in words.
-#	define PHYSSKY_CLOUD_SLOT(N) kCloudSlot_##N,
+#define PHYSSKY_CLOUD_SLOT(N) kCloudSlot_##N,
 enum CloudTableSlot : uint
 {
 	PHYSSKY_CLOUD_TABLE(PHYSSKY_CLOUD_SLOT)
 };
-#	undef PHYSSKY_CLOUD_SLOT
-#endif
+#undef PHYSSKY_CLOUD_SLOT
 
 float CirrusDensity(float2 position, out float profile)
 {
 	const VolumetricCloudData info = VolumetricCloudBuffer[0];
 	// No program with CLOUD_CONSTANT_TABLE samples the cirrus.
-#if defined(CS_ORG_BINDLESS) && !defined(CLOUD_CONSTANT_TABLE)
+#if !defined(CLOUD_CONSTANT_TABLE)
 	// Works around a suspected NVIDIA D3D12 driver fault. With the handles loaded at the shader's start, projectCloudAmbient's cirrus
 	// sample read a wrong address and hung the GPU, though the table, descriptors and textures were right. Loading them here avoids it.
 	// The offset is always 0. The compiler can't know that, so it doesn't merge these loads with the ones at the start.
@@ -1425,15 +1381,10 @@ VolumetricCloudResult RenderVolumetricCloudRay(float3 direction, float3 eye, flo
 #endif
 			cirrusPending = false;
 		}
-#if defined(CS_ORG_BINDLESS)
 		// One relational test: a continue behind an || with a negation miscompiles on AMD RDNA2.
 		const float pieceLength = CloudIntervalContains(low, 0.5 * (begin + end)) ? end - begin : 0.0;
 		if (pieceLength <= 0.0)
 			continue;
-#else
-		if (end <= begin || !CloudIntervalContains(low, 0.5 * (begin + end)))
-			continue;
-#endif
 		float distance = begin;
 		float reflectionEnd = begin;
 		float2 stormPiece = 0.0;

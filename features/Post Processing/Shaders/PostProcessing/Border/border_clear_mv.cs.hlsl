@@ -22,14 +22,10 @@ BORDER_CLEAR_RESOURCES(ORG_RESOURCE)
 		return;
 
 	float2 uv = (DTid.xy + 0.5f) * Border.BufferDim.zw;
-#if defined(CS_ORG_BINDLESS)
 	// The chain's depth covers the upscaled image.
 	uint2 depthSize;
 	DepthTexture.GetDimensions(depthSize.x, depthSize.y);
 	float depth = DepthTexture[uint2(uv * depthSize)];
-#else
-	float depth = DepthTexture[DTid.xy];
-#endif
 	float depthThreshold = Border.BorderColor.w;
 	if (depth > depthThreshold || depthThreshold == 0.0f) {
 		if (uv.y < Border.Scale.x || uv.y > (1 - Border.Scale.y) || uv.x < Border.Scale.z || uv.x > (1 - Border.Scale.w)) {

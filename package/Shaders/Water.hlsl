@@ -234,7 +234,7 @@ void WaterOrgPermutation()
 	Permutation::ExtraFeatureDescriptor = WaterDraw.Descriptors.w;
 	Permutation::EffectRadius = WaterDraw.EffectRadius;
 }
-#	elif defined(DCLF_BINDLESS)
+#	else
 // Drawcall Limit Fix's water draws (Features/DrawcallLimitFix/Features/Water/Draw).
 // The colour segment culls water into its deferred ranges: the mask (the Stencil technique) in range 0, the surface (techniques
 // 0, 9 and 11) in range 1. Each range draws plain indexed indirect draws (DCLF_PULLED), so a stage finds its draw's sequence by its
@@ -510,7 +510,7 @@ static float4x4 PreviousWorld = float4x4(WaterDraw.VSGeometry[4], WaterDraw.VSGe
 static float4x4 WorldViewProj = float4x4(WaterDraw.VSGeometry[8], WaterDraw.VSGeometry[9], WaterDraw.VSGeometry[10], WaterDraw.VSGeometry[11]);
 static float3 ObjectUV = WaterDraw.VSGeometry[12].xyz;
 static float4 CellTexCoordOffset = WaterDraw.VSGeometry[13];
-#		elif defined(DCLF_BINDLESS)
+#		else
 // Assigned by DCLFWaterVertexStatics, which main calls once the draw's object word is known.
 static float4 QPosAdjust;
 static float4 VSFogParam;
@@ -544,30 +544,6 @@ void DCLFWaterVertexStatics()
 	WorldViewProj = mul(FrameBuffer::CameraViewProj, World);
 	DCLFWaterObjectValues(DCLFObjectIndex, Permutation::VertexShaderDescriptor, ObjectUV, CellTexCoordOffset);
 }
-#		else
-cbuffer PerTechnique : register(b0)
-{
-	float4 QPosAdjust : packoffset(c0);
-};
-
-cbuffer PerMaterial : register(b1)
-{
-	float4 VSFogParam : packoffset(c0);
-	float4 VSFogNearColor : packoffset(c1);
-	float4 VSFogFarColor : packoffset(c2);
-	float4 NormalsScroll0 : packoffset(c3);
-	float4 NormalsScroll1 : packoffset(c4);
-	float4 NormalsScale : packoffset(c5);
-};
-
-cbuffer PerGeometry : register(b2)
-{
-	row_major float4x4 World : packoffset(c0);
-	row_major float4x4 PreviousWorld : packoffset(c4);
-	row_major float4x4 WorldViewProj : packoffset(c8);
-	float3 ObjectUV : packoffset(c12);
-	float4 CellTexCoordOffset : packoffset(c13);
-};
 #		endif
 
 #		if defined(EXTENDED_HORIZON) && defined(DCLF_BINDLESS)
@@ -597,11 +573,7 @@ float4 DCLFSkirtDepth(float4 a_clip)
 }
 #		endif
 
-#		if defined(CS_ORG_BINDLESS) || defined(DCLF_BINDLESS)
 VS_OUTPUT WaterVertex(VS_INPUT input)
-#		else
-VS_OUTPUT main(VS_INPUT input)
-#		endif
 {
 	VS_OUTPUT vsout = (VS_OUTPUT)0;
 
@@ -746,11 +718,10 @@ VS_OUTPUT main(VS_INPUT input)
 	return vsout;
 }
 
-#		if defined(CS_ORG_BINDLESS) || defined(DCLF_BINDLESS)
-#			if defined(CS_ORG_BINDLESS)
-#				define DCLF_PULLED_VERTICES
-#			endif
-#			include "Common/DCLFVertexPull.hlsli"
+#		if defined(CS_ORG_BINDLESS)
+#			define DCLF_PULLED_VERTICES
+#		endif
+#		include "Common/DCLFVertexPull.hlsli"
 
 /**
  * @brief Vertex a_index's attributes, as the engine's input layout for the draw's vertex layout reads them (DCLFDrawVertexLayout).
@@ -761,15 +732,14 @@ VS_INPUT WaterPulledInput(uint a_index, DCLFStream a_first, DCLFStream a_second)
 	DCLFStreamsAt(a_index, a_first, a_second);
 	VS_INPUT input = (VS_INPUT)0;
 	input.Position = DCLFPullPosition(a_first, a_second);
-#			if (defined(SPECULAR) || defined(UNDERWATER) || defined(STENCIL) || defined(SIMPLE)) && defined(NORMAL_TEXCOORD)
+#		if (defined(SPECULAR) || defined(UNDERWATER) || defined(STENCIL) || defined(SIMPLE)) && defined(NORMAL_TEXCOORD)
 	input.TexCoord0 = DCLFPullHalf2(1, a_first, a_second);
-#			endif
-#			if defined(VC)
+#		endif
+#		if defined(VC)
 	input.Color = DCLFPullUnorm4(5, 0, a_first, a_second);
-#			endif
+#		endif
 	return input;
 }
-#		endif
 
 #		if defined(CS_ORG_BINDLESS)
 /** @brief The draw's vertex a_vertexID, pulled as the input assembler reads it: its 16-bit index, then its attributes. */
@@ -789,7 +759,7 @@ VS_OUTPUT main(uint a_vertexID: SV_VertexID)
 	WaterOrgPermutation();
 	return WaterVertex(WaterPullVertex(a_vertexID));
 }
-#		elif defined(DCLF_BINDLESS) && defined(DCLF_PULLED)
+#		elif defined(DCLF_PULLED)
 // The deferred ranges' plain draws: SV_VertexID is the geometry's vertex index (the index pool's indices, vertex offset 0), and the
 // draw's sequence holds its geometry's two vertex buffer views (ref, size, stride) at bytes 24 and 40.
 VS_OUTPUT DCLFWaterPulledVertex(uint a_index, uint a_instance)
@@ -827,7 +797,7 @@ VS_OUTPUT main(uint a_index: SV_VertexID, uint a_instance: SV_InstanceID DCLF_ST
 	}
 	return vsout;
 }
-#		elif defined(DCLF_BINDLESS)
+#		else
 // A device-generated draw's form: the geometry's buffers come in the draw's push data. The deferred ranges never draw it, since their
 // stencil reference cannot change per sequence, but a family program's stages are built in both forms.
 VS_OUTPUT main(uint a_index: SV_VertexID)
@@ -946,11 +916,10 @@ SamplerState FlowMapSampler : register(s8);
 SamplerState FlowMapNormalsSampler : register(s9);
 SamplerState SSRReflectionSampler : register(s10);
 SamplerState RawSSRReflectionSampler : register(s11);
-#		if defined(PHYSICAL_SKY)
+#			if defined(PHYSICAL_SKY)
 SamplerState ApSampler : register(s13);
-#		endif
+#			endif
 
-#			if defined(DCLF_BINDLESS)
 // The samplers and the material's textures (t0, t3-t6, t9) are the material row's. The frame's textures are frame textures, the same
 // for every water draw of a frame (Features/Water/Draw/WaterDraw.h, kFrameTextureRegisters: kMAIN's copy, the displacement, the depth
 // copy, the flow map, the SSR targets).
@@ -968,22 +937,7 @@ Texture2D<float4> SSRReflectionTex : register(t56);
 Texture2D<float4> RawSSRReflectionTex : register(t75);
 // t3 for a material that reads the global cube: the frame's kREFLECTIONS (WaterDraw.h's kGlobalCubeRegister).
 TextureCube<float4> GlobalCubeMapTex : register(t101);
-#			else
-Texture2D<float4> ReflectionTex : register(t0);
-Texture2D<float4> RefractionTex : register(t1);
-Texture2D<float4> DisplacementTex : register(t2);
-TextureCube<float4> CubeMapTex : register(t3);
-Texture2D<float4> Normals01Tex : register(t4);
-Texture2D<float4> Normals02Tex : register(t5);
-Texture2D<float4> Normals03Tex : register(t6);
-Texture2D<float4> DepthTex : register(t7);
-Texture2D<float4> FlowMapTex : register(t8);
-Texture2D<float4> FlowMapNormalsTex : register(t9);
-Texture2D<float4> SSRReflectionTex : register(t10);
-Texture2D<float4> RawSSRReflectionTex : register(t11);
-#			endif
 
-#			if defined(DCLF_BINDLESS)
 // Assigned by DCLFWaterPixelStatics, which main calls once the draw's object word is known.
 static float4 VPOSOffset;
 static float4 PosAdjust;
@@ -1055,43 +1009,6 @@ void DCLFWaterPixelStatics()
 	UsesGlobalCube = (DCLFWaterObjectOf(object).WaterFlags & kDCLFWaterFlagGlobalCube) != 0;
 	ProjData = float4(FrameBuffer::CameraProj[0][0], FrameBuffer::CameraProj[1][1], 0, 0);
 }
-#			else
-cbuffer PerTechnique : register(b0)
-{
-	float4 VPOSOffset : packoffset(c0);  // inverse main render target width and height in xy, 0 in zw
-	float4 PosAdjust : packoffset(c1);   // inverse framebuffer range in w
-	float4 CameraDataWater : packoffset(c2);
-	float4 SunDir : packoffset(c3);
-	float4 SunColor : packoffset(c4);
-}
-
-cbuffer PerMaterial : register(b1)
-{
-	float4 ShallowColor : packoffset(c0);
-	float4 DeepColor : packoffset(c1);
-	float4 ReflectionColor : packoffset(c2);
-	float4 FresnelRI : packoffset(c3);    // Fresnel amount in x, specular power in z
-	float4 BlendRadius : packoffset(c4);  // flowmap scale in y, specular radius in z
-	float4 VarAmounts : packoffset(c5);   // Sun specular power in x, reflection amount in y, alpha in z, refraction magnitude in w
-	float4 NormalsAmplitude : packoffset(c6);
-	float4 WaterParams : packoffset(c7);   // noise falloff in x, reflection magnitude in y, sun sparkle power in z, framebuffer range in w
-	float4 FogNearColor : packoffset(c8);  // above water fog amount in w
-	float4 FogFarColor : packoffset(c9);
-	float4 FogParam : packoffset(c10);      // above water fog distance far in z, above water fog range in w
-	float4 DepthControl : packoffset(c11);  // depth reflections factor in x, depth refractions factor in y, depth normals factor in z, depth specular lighting factor in w
-	float4 SSRParams : packoffset(c12);     // fWaterSSRIntensity in x, fWaterSSRBlurAmount in y, inverse main render target width and height in zw
-	float4 SSRParams2 : packoffset(c13);    // fWaterSSRNormalPerturbationScale in x
-}
-
-cbuffer PerGeometry : register(b2)
-{
-	float4x4 TextureProj : packoffset(c0);
-	float4 ReflectPlane[1] : packoffset(c4);
-	float4 ProjData : packoffset(c5);
-	float4 LightPos[8] : packoffset(c6);
-	float4 LightColor[8] : packoffset(c14);
-}
-#			endif
 #		endif
 
 #		define SampColorSampler Normals01Sampler
@@ -1911,11 +1828,7 @@ float3 GetSunColor(float3 normal, float3 viewDirection, float3 worldPosition)
 #			include "IBL/IBL.hlsli"
 #		endif
 
-#		if defined(CS_ORG_BINDLESS) || defined(DCLF_BINDLESS)
 PS_OUTPUT WaterPixel(PS_INPUT input)
-#		else
-PS_OUTPUT main(PS_INPUT input)
-#		endif
 {
 	PS_OUTPUT psout;
 
@@ -2331,7 +2244,7 @@ PS_OUTPUT main(PS_INPUT input)
 	WaterOrgPermutation();
 	return WaterPixel(input);
 }
-#		elif defined(DCLF_BINDLESS)
+#		else
 // DCLF's surface tests depth before shading. It drops no fragment and exports no depth, so the early test writes what the late one
 // would. Without the attribute, AMD's driver takes the bindless stage for one that writes memory and tests it after shading: every
 // water pixel behind the scene is shaded. The mask exports SV_Depth and keeps the late test.

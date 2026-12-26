@@ -23,16 +23,12 @@
 #define EM_VT_MAX_ANISO 8.0
 
 #include "Common/OrgResources.hlsli"
-#if defined(DCLF_BINDLESS) || defined(CS_ORG_BINDLESS)
-#	include "Common/SharedData.hlsli"
-#endif
+#include "Common/SharedData.hlsli"
 
 ORG_HEADER_SRV(Texture2DArray<uint>, TerrainVTPageTable, 23)
 ORG_HEADER_SRV(Texture2DArray<float4>, TerrainVTPool, 32)
-#if defined(DCLF_BINDLESS) || defined(CS_ORG_BINDLESS)
 ORG_HEADER_SRV(Texture2D<float4>, TerrainVTAlbedo, 57)
 ORG_HEADER_SRV(Texture2D<float>, TerrainVTHeight, 68)
-#endif
 #if defined(DCLF_BINDLESS)
 // Drawcall Limit Fix's draws take their samplers from the material, which gives no s7. Any linear sampler filters the pool
 // the same: PoolGradients caps the footprint at EM_VT_MAX_ANISO texels, inside the tile's border, so neither the sampler's
@@ -110,12 +106,8 @@ namespace TerrainVT
 		const float lx = length(dx);
 		const float ly = length(dy);
 		const float footprint = max(max(lx, ly) / EM_VT_MAX_ANISO, min(lx, ly));
-#if defined(DCLF_BINDLESS) || defined(CS_ORG_BINDLESS)
 		// Finer under a temporal upscaler, as the land's own textures are, so its accumulation gets the same detail.
 		const float bias = SharedData::MipBias;
-#else
-		const float bias = 0.0;  // the D3D11 feedback pass has no SharedData
-#endif
 		return clamp(log2(max(footprint, 1e-6) / EM_VT_TEXEL0) + bias, 0.0, EM_VT_MIPS - 1.0);
 	}
 
@@ -147,15 +139,10 @@ namespace TerrainVT
 	/// Pool texel to UV, and whether RMAOS is stored.
 	float2 PoolScale(out bool hasRmaos)
 	{
-#if defined(DCLF_BINDLESS) || defined(CS_ORG_BINDLESS)
 		float3 size;
 		TerrainVTPool.GetDimensions(size.x, size.y, size.z);
 		hasRmaos = size.z > 1.0;
 		return rcp(size.xy);
-#else
-		hasRmaos = true;
-		return 1.0 / (EM_VT_TILES * EM_VT_TILE);
-#endif
 	}
 
 	/// Pool UV of `worldXY` inside `tile` of mip `m`.
@@ -193,18 +180,12 @@ namespace TerrainVT
 			const float2 uv = PoolUV(worldXY, tile, m, poolScale);
 			float2 gx, gy;
 			PoolGradients(dx, dy, m, poolScale, gx, gy);
-#if defined(DCLF_BINDLESS) || defined(CS_ORG_BINDLESS)
 			r.albedo = TerrainVTAlbedo.SampleGrad(TerrainVTSampler, uv, gx, gy);
 			r.normalGloss = TerrainVTPool.SampleGrad(TerrainVTSampler, float3(uv, 0), gx, gy);
 			// What legacy land bakes there.
 			r.rmaos = float4(1.0, 0.0, 1.0, 0.04);
 			[branch] if (hasRmaos)
 				r.rmaos = TerrainVTPool.SampleGrad(TerrainVTSampler, float3(uv, 1), gx, gy);
-#else
-			r.albedo = TerrainVTPool.SampleGrad(TerrainVTSampler, float3(uv, 0), gx, gy);
-			r.normalGloss = TerrainVTPool.SampleGrad(TerrainVTSampler, float3(uv, 1), gx, gy);
-			r.rmaos = TerrainVTPool.SampleGrad(TerrainVTSampler, float3(uv, 2), gx, gy);
-#endif
 		}
 		return r;
 	}
@@ -291,11 +272,7 @@ namespace TerrainVT
 		{
 			bool unusedRmaos;
 			const float2 uv = PoolUV(worldXY, cached.tile, cached.mip, PoolScale(unusedRmaos));
-#if defined(DCLF_BINDLESS) || defined(CS_ORG_BINDLESS)
 			stored = TerrainVTHeight.SampleLevel(TerrainVTSampler, uv, 0);
-#else
-			stored = TerrainVTPool.SampleLevel(TerrainVTSampler, float3(uv, 3), 0).a;
-#endif
 		}
 		return DecodeHeight(stored);
 	}

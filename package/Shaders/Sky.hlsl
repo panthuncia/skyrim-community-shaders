@@ -1,15 +1,14 @@
 // SPDX-License-Identifier: MIT AND (LicenseRef-GPL-3.0-with-Modding-Exception WITH GPL-3.0-linking-source-exception)
 // Original code Copyright (c) 2022 Ilya Perapechka (MIT), modifications GPL-3.0 with Modding Exception (see EXCEPTIONS.md)
 
-#if defined(CS_ORG_BINDLESS)
 // The ORG build (Drawcall Limit Fix's sky family, Features/DrawcallLimitFix/Features/Sky). One push block serves both stages. The
 // shared constants and the headers' resources (the scene depth t17, Cloud Shadows' t25 and t26, IBL's t76 and t77 and Dynamic
 // Cubemaps' t30 and t31, which the Exponential Height Fog header includes) come from the heap. The fog's froxel volumes
 // (t19, t22), which its header declares, are never read here: UNREAD entries.
-#	define ORG_SHARED_CONSTANTS
-#	define ORG_HEADER_RESOURCES
-#	include "Common/OrgResources.hlsli"
-#	include "Common/PhysicalSkyOrgHandles.hlsli"
+#define ORG_SHARED_CONSTANTS
+#define ORG_HEADER_RESOURCES
+#include "Common/OrgResources.hlsli"
+#include "Common/PhysicalSkyOrgHandles.hlsli"
 
 // A draw's geometry: the engine's static vertex and index buffers by buffer view ref, which the vertex stage pulls (ORG draws have
 // no input assembly). VertexLayout is the engine's input layout key (the vertex shader's mask and the geometry's VertexDesc).
@@ -47,20 +46,20 @@ struct SkyOrgDraw
 	PhysSkyOrgHandles PhysSky;
 };
 
-#	define SKY_ORG_OCCLUSION 0xFFFFFFFF
+#define SKY_ORG_OCCLUSION 0xFFFFFFFF
 
-#	define SKY_ORG_RESOURCES(X)                                                           \
-		X(SHARED, ConstantBuffer, Shared, 0)                                               \
-		X(SRV, Texture2D<float>, TexDepthSampler, 17)                                      \
-		X(EXTERN, Texture2D<float4>, DepthTexture, 17)                                     \
-		X(EXTERN, TextureCube<float>, CloudShadowsTexture, 25)                             \
-		X(EXTERN, Texture2D<sh2>, EnvIBLTexture, 76)                                       \
-		X(EXTERN, Texture2D<sh2>, SkyIBLTexture, 77)                                       \
-		X(EXTERN, TextureCube<float3>, EnvReflectionsTexture, 30)                          \
-		X(EXTERN, TextureCube<float3>, EnvTexture, 31)                                     \
-		X(UNREAD, Texture3D<float4>, ExponentialHeightFogIntegratedLightScattering, 19)    \
-		X(UNREAD, Texture3D<float4>, ExponentialHeightFogIntegratedLightScatteringFar, 22) \
-		X(LATCH, SkyOrgDraw, SkyDraw, 2)
+#define SKY_ORG_RESOURCES(X)                                                           \
+	X(SHARED, ConstantBuffer, Shared, 0)                                               \
+	X(SRV, Texture2D<float>, TexDepthSampler, 17)                                      \
+	X(EXTERN, Texture2D<float4>, DepthTexture, 17)                                     \
+	X(EXTERN, TextureCube<float>, CloudShadowsTexture, 25)                             \
+	X(EXTERN, Texture2D<sh2>, EnvIBLTexture, 76)                                       \
+	X(EXTERN, Texture2D<sh2>, SkyIBLTexture, 77)                                       \
+	X(EXTERN, TextureCube<float3>, EnvReflectionsTexture, 30)                          \
+	X(EXTERN, TextureCube<float3>, EnvTexture, 31)                                     \
+	X(UNREAD, Texture3D<float4>, ExponentialHeightFogIntegratedLightScattering, 19)    \
+	X(UNREAD, Texture3D<float4>, ExponentialHeightFogIntegratedLightScatteringFar, 22) \
+	X(LATCH, SkyOrgDraw, SkyDraw, 2)
 ORG_PUSH_BLOCK(SKY_ORG_RESOURCES(ORG_HANDLE))
 SKY_ORG_RESOURCES(ORG_RESOURCE)
 static SkyOrgGeometry SkyGeometry = SkyDraw.Geometry;
@@ -74,7 +73,6 @@ static SamplerState SampNoiseGradSampler = SamplerDescriptorHeap[SkyDraw.Sampler
 static uint OrgHandle_CloudSelfShadowTexture = SkyDraw.Textures.w != SKY_ORG_OCCLUSION ? SkyDraw.Textures.w : OrgHandle_CloudShadowsTexture;
 // Physical Sky's header reads its resources and SampTr and SampSv (s3, s4) through these.
 PHYS_SKY_ORG_HANDLES(SkyDraw.PhysSky)
-#endif
 
 #include "Common/ColorManagement.hlsli"
 #include "Common/FastMath.hlsli"
@@ -86,11 +84,7 @@ PHYS_SKY_ORG_HANDLES(SkyDraw.PhysSky)
 #include "Common/SharedData.hlsli"
 
 // CS's extra descriptor of the draw (IsSun, IsMoon, InReflection): the Permutation buffer on D3D11, the draw's latch on ORG.
-#if defined(CS_ORG_BINDLESS)
-#	define SKY_EXTRA_DESCRIPTOR SkyDraw.ExtraShaderDescriptor
-#else
-#	define SKY_EXTRA_DESCRIPTOR Permutation::ExtraShaderDescriptor
-#endif
+#define SKY_EXTRA_DESCRIPTOR SkyDraw.ExtraShaderDescriptor
 
 #if defined(PROCEDURAL_AURORA)
 #	include "ProceduralAurora/ProceduralAurora.hlsli"
@@ -177,7 +171,6 @@ struct VS_OUTPUT
 };
 
 #ifdef VSHADER
-#	if defined(CS_ORG_BINDLESS)
 static float4x4 WorldViewProj = float4x4(SkyDraw.WorldViewProjRows[0], SkyDraw.WorldViewProjRows[1], SkyDraw.WorldViewProjRows[2], SkyDraw.WorldViewProjRows[3]);
 static float4x4 World = float4x4(SkyDraw.WorldRows[0], SkyDraw.WorldRows[1], SkyDraw.WorldRows[2], SkyDraw.WorldRows[3]);
 static float4x4 PreviousWorld = float4x4(SkyDraw.PreviousWorldRows[0], SkyDraw.PreviousWorldRows[1], SkyDraw.PreviousWorldRows[2], SkyDraw.PreviousWorldRows[3]);
@@ -185,18 +178,6 @@ static float3 EyePosition = SkyDraw.EyePosition;
 static float VParams = SkyDraw.VParams;
 static float4 BlendColor[3] = SkyDraw.BlendColor;
 static float2 TexCoordOff = SkyDraw.TexCoordOff;
-#	else
-cbuffer PerGeometry : register(b2)
-{
-	row_major float4x4 WorldViewProj : packoffset(c0);
-	row_major float4x4 World : packoffset(c4);
-	row_major float4x4 PreviousWorld : packoffset(c8);
-	float3 EyePosition : packoffset(c12);
-	float VParams : packoffset(c12.w);
-	float4 BlendColor[3] : packoffset(c13);
-	float2 TexCoordOff : packoffset(c16);
-};
-#	endif
 
 #	if defined(DITHER) && defined(TEX)
 /** @brief Fraction of the sun's neighbourhood showing sky, since the vanilla sun query quad sees gaps between distant ridges. */
@@ -221,11 +202,7 @@ float GetSunGlareVisibility()
 }
 #	endif
 
-#	if defined(CS_ORG_BINDLESS)
 VS_OUTPUT SkyVertex(VS_INPUT input)
-#	else
-VS_OUTPUT main(VS_INPUT input)
-#	endif
 {
 	VS_OUTPUT vsout;
 
@@ -344,9 +321,8 @@ VS_OUTPUT main(VS_INPUT input)
 	return vsout;
 }
 
-#	if defined(CS_ORG_BINDLESS)
-#		define DCLF_PULLED_VERTICES
-#		include "Common/DCLFVertexPull.hlsli"
+#	define DCLF_PULLED_VERTICES
+#	include "Common/DCLFVertexPull.hlsli"
 
 /** @brief The draw's vertex a_vertexID, pulled as the input assembler reads it: its 16-bit index, then its attributes. */
 VS_INPUT SkyPullVertex(uint a_vertexID)
@@ -361,9 +337,9 @@ VS_INPUT SkyPullVertex(uint a_vertexID)
 
 	VS_INPUT input;
 	input.Position = DCLFPullPosition(first, second);
-#		if defined(TEX) || defined(HORIZFADE)
+#	if defined(TEX) || defined(HORIZFADE)
 	input.TexCoord = DCLFPullHalf2(1, first, second);
-#		endif
+#	endif
 	input.Color = DCLFPullUnorm4(5, 0, first, second);
 	return input;
 }
@@ -372,7 +348,6 @@ VS_OUTPUT main(uint a_vertexID: SV_VertexID)
 {
 	return SkyVertex(SkyPullVertex(a_vertexID));
 }
-#	endif
 #endif
 
 typedef VS_OUTPUT PS_INPUT;
@@ -395,28 +370,8 @@ struct PS_OUTPUT
 };
 
 #ifdef PSHADER
-#	if defined(CS_ORG_BINDLESS)
 static float2 PParams = SkyDraw.PParams;
 static float AlphaTestRefRS = SkyDraw.AlphaTestRef;
-#	else
-SamplerState SampBaseSampler : register(s0);
-SamplerState SampBlendSampler : register(s1);
-SamplerState SampNoiseGradSampler : register(s2);
-
-Texture2D<float4> TexBaseSampler : register(t0);
-Texture2D<float4> TexBlendSampler : register(t1);
-Texture2D<float4> TexNoiseGradSampler : register(t2);
-
-cbuffer PerGeometry : register(b2)
-{
-	float2 PParams : packoffset(c0);
-};
-
-cbuffer AlphaTestRefCB : register(b11)
-{
-	float AlphaTestRefRS : packoffset(c0);
-}
-#	endif
 
 #	include "Common/MotionBlur.hlsli"
 #	include "Common/SharedData.hlsli"
@@ -466,9 +421,6 @@ cbuffer AlphaTestRefCB : register(b11)
 #		include "ExponentialHeightFog/ExponentialHeightFog.hlsli"
 #	endif
 
-#	if !defined(CS_ORG_BINDLESS)
-Texture2D<float> TexDepthSampler : register(t17);
-#	endif
 
 #	if defined(PHYSICAL_SKY)
 float GetPhysSkyCloudShadow(float3 viewDir, uint2 pxCoord)

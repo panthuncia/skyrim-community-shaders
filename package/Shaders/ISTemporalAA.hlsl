@@ -5,7 +5,7 @@
 #	include "ISTemporalAAForms.hlsli"
 #endif
 
-#if defined(CS_ORG_BINDLESS) && !defined(ISTEMPORALAA_VANILLA_FORM)
+#if !defined(ISTEMPORALAA_VANILLA_FORM)
 // The ORG build of the pixel stage (EnginePorts/ImageSpace, CS_ORG_IMAGESPACE): t0-t5 and s0-s5 from the heap, the shared
 // constants, and PerGeometry from the engine-constants capture through the pass's latch. The vertex stage is the graph's fullscreen
 // triangle.
@@ -34,7 +34,6 @@ struct PS_OUTPUT
 
 #if defined(PSHADER) && !defined(ISTEMPORALAA_VANILLA_FORM)
 
-#	if defined(CS_ORG_BINDLESS)
 // PerGeometry by row, in the order the D3D11 cbuffer below places it.
 static float4 TexelSizeParams = OrgEngineRow(PerGeometryAt, 0);
 static float4 JitterAndRes = OrgEngineRow(PerGeometryAt, 1);
@@ -42,31 +41,6 @@ static float4 NeighborWeights = OrgEngineRow(PerGeometryAt, 2);
 static float4 TexelOffset = OrgEngineRow(PerGeometryAt, 3);
 static float4 BlendParams = OrgEngineRow(PerGeometryAt, 4);
 static float4 ThresholdParams = OrgEngineRow(PerGeometryAt, 5);
-#	else
-Texture2D<float4> currentFrameTex : register(t0);
-Texture2D<float4> historyTex : register(t1);
-Texture2D<float4> velocityTex : register(t2);
-Texture2D<float4> depthTex : register(t3);
-Texture2D<float4> maskTex : register(t4);
-Texture2D<float4> alphaTex : register(t5);
-
-SamplerState currentFrameSampler : register(s0);
-SamplerState historySampler : register(s1);
-SamplerState velocitySampler : register(s2);
-SamplerState depthSampler : register(s3);
-SamplerState maskSampler : register(s4);
-SamplerState alphaSampler : register(s5);
-
-cbuffer PerGeometry : register(b2)
-{
-	float4 TexelSizeParams : packoffset(c0);
-	float4 JitterAndRes : packoffset(c1);
-	float4 NeighborWeights : packoffset(c2);
-	float4 TexelOffset : packoffset(c3);
-	float4 BlendParams : packoffset(c4);
-	float4 ThresholdParams : packoffset(c5);
-};
-#	endif
 
 // Decompiler comparison idiom: cmp(expr) => -(expr), used as a truthy mask in ?: selects.
 #	define cmp -

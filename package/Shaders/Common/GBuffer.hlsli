@@ -4,11 +4,7 @@
 // https://knarkowicz.wordpress.com/2014/04/16/octahedron-normal-vector-encoding/
 
 // A per-component choice: HLSL 2021 (DXC) takes no vector condition in ?:, and FXC has no select().
-#if defined(__hlsl_dx_compiler)
-#	define GBUFFER_SELECT(c, a, b) select(c, a, b)
-#else
-#	define GBUFFER_SELECT(c, a, b) ((c) ? (a) : (b))
-#endif
+#define GBUFFER_SELECT(c, a, b) select(c, a, b)
 
 namespace GBuffer
 {

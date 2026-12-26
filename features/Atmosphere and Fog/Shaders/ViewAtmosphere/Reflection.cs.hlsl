@@ -4,12 +4,10 @@
 // The two entries differ only in their outputs, which come last.
 #define COMPUTESHADER
 #define PS_LINEAR_SHADOW_SAMPLER
-#if defined(CS_ORG_BINDLESS)
-#	define ORG_SHARED_CONSTANTS
-#	define ORG_HEADER_RESOURCES
-#	define VIEW_ATMOSPHERE_ORG_HANDLES
-#	define PS_CLOUD_TRANSPORT_EXTERN
-#endif
+#define ORG_SHARED_CONSTANTS
+#define ORG_HEADER_RESOURCES
+#define VIEW_ATMOSPHERE_ORG_HANDLES
+#define PS_CLOUD_TRANSPORT_EXTERN
 #include "Common/OrgResources.hlsli"
 
 // The medium reads the sky SH (t77) as IBL's sky SH and the cloud diffuse transport (t70). The sky SH pass reads neither.

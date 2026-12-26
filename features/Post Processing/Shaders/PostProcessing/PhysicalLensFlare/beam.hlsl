@@ -8,18 +8,14 @@
 	X(SRV, StructuredBuffer<Bundle>, Bundles, 4)      \
 	X(SRV, Texture2D<float4>, ApertureField, 5)       \
 	X(SAMPLER, SamplerState, ApertureSampler, 0)
-#if defined(CS_ORG_BINDLESS)
 struct GhostChannelConstants
 {
 	uint RenderChannel, CoarsePass;
 	float2 ChannelPadding;
 };
-#	define PHYSICAL_LENS_BEAM_ORG_RESOURCES(X)    \
-		X(SRV, StructuredBuffer<uint>, BeamIndices, 7) \
-		X(PUSH, GhostChannelConstants, GhostChannel, 5)
-#else
-#	define PHYSICAL_LENS_BEAM_ORG_RESOURCES(X)
-#endif
+#define PHYSICAL_LENS_BEAM_ORG_RESOURCES(X)        \
+	X(SRV, StructuredBuffer<uint>, BeamIndices, 7) \
+	X(PUSH, GhostChannelConstants, GhostChannel, 5)
 ORG_PUSH_BLOCK(PHYSICAL_LENS_OPTICS_RESOURCES(ORG_HANDLE) PHYSICAL_LENS_BEAM_RESOURCES(ORG_HANDLE) PHYSICAL_LENS_BEAM_ORG_RESOURCES(ORG_HANDLE))
 #include "PostProcessing/PhysicalLensFlare/optics.hlsli"
 #ifdef PHYSICAL_LENS_AREA_LAYERS
@@ -27,16 +23,8 @@ ORG_PUSH_BLOCK(PHYSICAL_LENS_OPTICS_RESOURCES(ORG_HANDLE) PHYSICAL_LENS_BEAM_RES
 #endif
 PHYSICAL_LENS_BEAM_RESOURCES(ORG_RESOURCE)
 PHYSICAL_LENS_BEAM_ORG_RESOURCES(ORG_RESOURCE)
-#if defined(CS_ORG_BINDLESS)
 static uint RenderChannel = GhostChannel.RenderChannel;
 static uint CoarsePass = GhostChannel.CoarsePass;
-#else
-cbuffer GhostChannel : register(b5)
-{
-	uint RenderChannel, CoarsePass;
-	float2 ChannelPadding;
-}
-#endif
 static const uint RayPlane = PathsPerSource * 3 * Vertices;
 struct Vertex
 {
@@ -65,15 +53,9 @@ float Cross(float2 a, float2 b) { return a.x * b.y - a.y * b.x; }
 #else
 #	define RETURN_BEAM return output
 #endif
-#if defined(CS_ORG_BINDLESS)
 Vertex VSMain(uint vertexId : SV_VertexID, uint instance : SV_InstanceID)
-#else
-Vertex VSMain(uint vertex : SV_VertexID, uint instance : SV_InstanceID)
-#endif
 {
-#if defined(CS_ORG_BINDLESS)
 	uint vertex = BeamIndices[vertexId];
-#endif
 	uint band = RenderChannel;
 	uint cellStep = 1;
 	Vertex output;

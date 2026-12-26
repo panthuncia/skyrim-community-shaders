@@ -23,14 +23,10 @@ namespace Random
 	 */
 	float2 SpiralSampleOffset8(uint i)
 	{
-#if defined(__hlsl_dx_compiler)
 		float2 offset = SpiralSampleOffsets8[7];
 		[unroll] for (uint k = 0; k < 7; ++k)
 			offset = i == k ? SpiralSampleOffsets8[k] : offset;
 		return offset;
-#else
-		return SpiralSampleOffsets8[i];
-#endif
 	}
 
 	const static float2 PoissonSampleOffsets16[] = {

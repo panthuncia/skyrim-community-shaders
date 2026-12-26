@@ -34,7 +34,6 @@ struct VS_OUTPUT
 	float2 TexCoord: TEXCOORD0;
 };
 
-#if defined(CS_ORG_BINDLESS)
 VS_OUTPUT VSMain(uint vertexID : SV_VertexID)
 {
 	// Corner per vertex: the engine's index list 0, 1, 2, 0, 2, 3.
@@ -46,25 +45,9 @@ VS_OUTPUT VSMain(uint vertexID : SV_VertexID)
 	output.TexCoord = lerp(Quad.UV.xy, Quad.UV.zw, uv);
 	return output;
 }
-#else
-struct VS_INPUT
-{
-	float4 Position: POSITION0;
-	float2 TexCoord: TEXCOORD0;
-};
-
-VS_OUTPUT VSMain(VS_INPUT input)
-{
-	VS_OUTPUT output;
-	output.Position = float4(input.Position.xyz, 1.0);
-	output.TexCoord = input.TexCoord;
-	return output;
-}
-#endif
 
 float4 PSMain(VS_OUTPUT input) : SV_Target0
 {
-#if defined(CS_ORG_BINDLESS)
 	// Each engine tile is a texture of its own, sampled clamped. Here the tile is a region of the movie texture, so the coordinate
 	// is clamped to the region's edge texels: filtering at the tile's edge reads the tile alone, as the engine's does.
 	float2 size;
@@ -72,7 +55,4 @@ float4 PSMain(VS_OUTPUT input) : SV_Target0
 	const float2 inset = 0.5 / size;
 	const float2 texCoord = clamp(input.TexCoord, Quad.UV.xy + inset, Quad.UV.zw - inset);
 	return TexBase.Sample(SampBase, texCoord).zyxw;
-#else
-	return TexBase.Sample(SampBase, input.TexCoord).zyxw;
-#endif
 }

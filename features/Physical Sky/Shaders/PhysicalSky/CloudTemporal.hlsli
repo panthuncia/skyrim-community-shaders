@@ -384,9 +384,7 @@ float4 LoadCloudBoundary(uint2 pixel, float3 ray)
 ORG_GLOBAL_LATCH_BEGIN(CloudDispatchData, CloudDispatch, 3)
 uint4 StormScreenRect;
 ORG_GLOBAL_LATCH_END(CloudDispatchData, CloudDispatch, 3)
-#	if defined(CS_ORG_BINDLESS)
 static uint4 StormScreenRect = CloudDispatch.StormScreenRect;
-#	endif
 #endif
 
 #if defined(CLOUD_MAIN_DISPATCH) && defined(SINGLE_CLOUD_STORM)
@@ -408,14 +406,9 @@ static uint4 StormScreenRect = CloudDispatch.StormScreenRect;
 	}
 #	else
 	tid += StormScreenRect.xy;
-#		if defined(CS_ORG_BINDLESS)
 	// One test: an early return behind an || of equality tests miscompiles on AMD RDNA2. Tiles hold 0 or 1.
 	if (min(uint(all(tid < StormScreenRect.zw)), TexStormTiles[tid / 8u]) == 0u)
 		return;
-#		else
-	if (any(tid >= StormScreenRect.zw) || TexStormTiles[tid / 8u] == 0u)
-		return;
-#		endif
 #	endif
 #endif
 	const VolumetricCloudData info = VolumetricCloudBuffer[0];

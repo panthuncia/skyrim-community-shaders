@@ -12,21 +12,18 @@
 #include "Common/OrgResources.hlsli"
 #include "ViewAtmosphere/MediumTableList.hlsli"
 
-#if defined(CS_ORG_BINDLESS)
-#	define VIEW_ATMOSPHERE_TABLE_FIELD(N) uint OrgHandle_##N;
+#define VIEW_ATMOSPHERE_TABLE_FIELD(N) uint OrgHandle_##N;
 struct ViewAtmosphereIntegrateTable
 {
 	VIEW_ATMOSPHERE_INTEGRATE_TABLE(VIEW_ATMOSPHERE_TABLE_FIELD)
 };
-#	undef VIEW_ATMOSPHERE_TABLE_FIELD
-#endif
+#undef VIEW_ATMOSPHERE_TABLE_FIELD
 #define VIEW_ATMOSPHERE_INTEGRATE_PUSH(X) 	X(SHARED, ConstantBuffer, Shared, 0)  	X(LATCH, ViewAtmosphereIntegrateTable, MediumTable, 0) 	X(PUSH, uint, MediumLevel, 0) 	X(EXTERN, Parameters, ViewAtmosphereConstants, 0)
 ORG_PUSH_BLOCK(VIEW_ATMOSPHERE_INTEGRATE_PUSH(ORG_HANDLE))
-#if defined(CS_ORG_BINDLESS)
 ORG_RESOURCE(LATCH, ViewAtmosphereIntegrateTable, MediumTable, 0)
-#	define VIEW_ATMOSPHERE_TABLE_STATIC(N) static uint OrgHandle_##N = MediumTable.OrgHandle_##N;
+#define VIEW_ATMOSPHERE_TABLE_STATIC(N) static uint OrgHandle_##N = MediumTable.OrgHandle_##N;
 VIEW_ATMOSPHERE_INTEGRATE_TABLE(VIEW_ATMOSPHERE_TABLE_STATIC)
-#	undef VIEW_ATMOSPHERE_TABLE_STATIC
+#undef VIEW_ATMOSPHERE_TABLE_STATIC
 // Declared by the headers, never read here.
 ORG_RESOURCE(UNREAD, Texture3D<float4>, ViewAtmosphereLuminance, 125)
 ORG_RESOURCE(UNREAD, Texture3D<float4>, ViewAtmosphereTransmittance, 126)
@@ -46,7 +43,6 @@ ORG_RESOURCE(UNREAD, Texture3D<float>, TexShadowVolume, 112)
 ORG_RESOURCE(UNREAD, Texture2D<float4>, TexLightningChannels, 113)
 ORG_RESOURCE(UNREAD, TextureCube<float>, TexVolCubeTr, 114)
 ORG_RESOURCE(UNREAD, TextureCube<float4>, TexVolCubeLum, 115)
-#endif
 
 #include "Common/ViewAtmosphere.hlsli"
 #include "PhysicalSky/Common.hlsli"
@@ -57,13 +53,6 @@ ORG_RESOURCE(UNREAD, TextureCube<float4>, TexVolCubeLum, 115)
 ORG_HEADER_SRV(Texture3D<float4>, MediumSource, 0)
 ORG_HEADER_UAV(RWTexture3D<float4>, IntegratedLuminance, 0)
 ORG_HEADER_UAV(RWTexture3D<float4>, IntegratedTransmittance, 1)
-#if !defined(CS_ORG_BINDLESS)
-cbuffer MediumDispatch : register(b0)
-{
-	uint MediumLevel;
-	uint3 MediumPadding;
-};
-#endif
 
 [numthreads(8, 8, 1)] void main(uint2 coord : SV_DispatchThreadID) {
 	const ViewAtmosphere::Grid grid = VIEW_ATMOSPHERE_PARAMETERS.grids[MediumLevel];

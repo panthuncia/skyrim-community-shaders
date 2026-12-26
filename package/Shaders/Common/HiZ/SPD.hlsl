@@ -36,16 +36,12 @@ struct SpdParameters
 	uint NumWorkGroups;  // Group count for tail completion.
 };
 
-#if defined(CS_ORG_BINDLESS) && SPD_MAX_MIPS > 6
+#if SPD_MAX_MIPS > 6
 #	error "The render graph's passes bind six output mips"
 #endif
 
 // Only the extended reductions read a mip another group wrote.
-#if !defined(CS_ORG_BINDLESS)
-#	define SPD_OUTPUT globallycoherent RWTexture2D<float>
-#else
-#	define SPD_OUTPUT RWTexture2D<float>
-#endif
+#define SPD_OUTPUT RWTexture2D<float>
 
 // Mip 0 has a dedicated SRV so reads never overlap the output UAVs.
 #define SPD_RESOURCES(X)                       \

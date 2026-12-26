@@ -42,7 +42,7 @@
 
 // A per-component choice by a vector condition: HLSL 2021 (DXC) takes one only through select,
 // FXC's ternary is per component.
-#if defined(__HLSL_VERSION) && __HLSL_VERSION >= 2021
+#if __HLSL_VERSION >= 2021
 #	define BC6H_SELECT(c, a, b) select(c, a, b)
 #else
 #	define BC6H_SELECT(c, a, b) ((c) ? (a) : (b))

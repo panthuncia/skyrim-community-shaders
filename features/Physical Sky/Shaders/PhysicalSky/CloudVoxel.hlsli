@@ -39,7 +39,6 @@ uint VoxelAssetSlot(VoxelCloudData cloud)
 #	endif
 }
 
-#	if defined(CS_ORG_BINDLESS)
 // One table entry per asset slot: TexVoxelModeling0-7 and TexVoxelDistance0-7.
 ORG_HEADER_SRV(Texture2DArray<float3>, TexVoxelModeling0, 60)
 ORG_HEADER_SRV(Texture2DArray<float3>, TexVoxelModeling1, 61)
@@ -57,19 +56,13 @@ ORG_HEADER_SRV(Texture2DArray<float3>, TexVoxelDistance4, 72)
 ORG_HEADER_SRV(Texture2DArray<float3>, TexVoxelDistance5, 73)
 ORG_HEADER_SRV(Texture2DArray<float3>, TexVoxelDistance6, 74)
 ORG_HEADER_SRV(Texture2DArray<float3>, TexVoxelDistance7, 75)
-#		define VOXEL_TEXTURE(texture, slot) texture##slot
+#	define VOXEL_TEXTURE(texture, slot) texture##slot
 // The placements latch: VoxelCloudData at a 96-byte stride, voxelCount of them.
 struct OrgVoxelClouds
 {
 	VoxelCloudData operator[](uint a_index) { return OrgLatch_VoxelClouds.Load<VoxelCloudData>(OrgOffset_VoxelClouds + a_index * 96u); }
 };
 static OrgVoxelClouds VoxelClouds;
-#	else
-Texture2DArray<float3> TexVoxelModeling[8] : register(t60);
-Texture2DArray<float3> TexVoxelDistance[8] : register(t68);
-#		define VOXEL_TEXTURE(texture, slot) texture[slot]
-StructuredBuffer<VoxelCloudData> VoxelClouds : register(t77);
-#	endif
 
 // D3D11 supports BC volumes as 2D slice arrays. Interpolate Z explicitly to
 // retain compressed fields rather than expanding them 8x in GPU memory.

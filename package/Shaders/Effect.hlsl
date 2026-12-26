@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT AND (LicenseRef-GPL-3.0-with-Modding-Exception WITH GPL-3.0-linking-source-exception)
 // Original code Copyright (c) 2022 Ilya Perapechka (MIT), modifications GPL-3.0 with Modding Exception (see EXCEPTIONS.md)
 
-#if defined(CS_ORG_BINDLESS) && !defined(DCLF_BINDLESS)
+#if defined(CS_ORG_BINDLESS)
 // The ORG build of the engine's Effect draws, drawn by Drawcall Limit Fix's menu scenes family
 // (Features/DrawcallLimitFix/Features/MenuViews): a menu model's glow and the main menu's mist; and by its sky family
 // (Features/DrawcallLimitFix/Features/Sky): the sky-object effects, such as storm nebulae. A draw's engine constants (both
@@ -238,27 +238,27 @@ float4 EffectIndexedTexCoord(uint a_index)
 	return asfloat(OrgLatch_EffectDraw.Load4(OrgOffset_EffectDraw + EFFECT_ORG_INDEXED_TEXCOORDS + min(a_index, 127u) * 16));
 }
 #	else
-#	if defined(__hlsl_dx_compiler) && !defined(__spirv__)
+#		if !defined(__spirv__)
 // DXIL refuses two blocks at one register, and FrameBuffer's PerFrame is b12 too (SPIR-V lets both read the frame's VS b12). Space 1
 // keeps it apart; DCLF's D3D12 builds read both as VS b12 (DrawcallLimitFix FrameSource, DxilReflection).
 cbuffer VS_PerFrame : register(b12, space1)
-#	else
+#		else
 cbuffer VS_PerFrame : register(b12)
-#	endif
+#		endif
 {
 	row_major float4x4 ScreenProj : packoffset(c0);
 	row_major float4x4 ViewProj : packoffset(c8);
-#	if defined(SKINNED) || defined(DCLF_BINDLESS)
+#		if defined(SKINNED) || defined(DCLF_BINDLESS)
 	// posAdjust and its previous value: the skinning pivot, and under DCLF_BINDLESS also the eye the absolute placement rows are made
 	// relative to (as Lighting.hlsl's).
 	float3 BonesPivot : packoffset(c40);
-#		if defined(MOTIONVECTORS_NORMALS) || defined(DCLF_BINDLESS)
+#			if defined(MOTIONVECTORS_NORMALS) || defined(DCLF_BINDLESS)
 	float3 PreviousBonesPivot : packoffset(c41);
-#		endif  // MOTIONVECTORS_NORMALS || DCLF_BINDLESS
-#	endif      // SKINNED || DCLF_BINDLESS
+#			endif  // MOTIONVECTORS_NORMALS || DCLF_BINDLESS
+#		endif      // SKINNED || DCLF_BINDLESS
 };
 
-#	if defined(DCLF_BINDLESS)
+#		if defined(DCLF_BINDLESS)
 // Drawcall Limit Fix's draws (dclf-architecture.md, "The Effect shader in the forward epoch"): the fog is the
 // frame's, the same block every DCLF_BINDLESS draw reads (Lighting.hlsl, DCLFFrameFog: SetupTechnique writes the effect's fog exactly
 // as the Lighting technique's), so no pipeline row holds it.
@@ -270,14 +270,14 @@ cbuffer DCLFFrameFog : register(b13)
 	// The ProjectedUV projection (row vectors), the one a Lighting draw's projected textures use (Lighting.hlsl, DCLFTextureProjOf).
 	row_major float4x4 DCLFExtrasProjection : packoffset(c4);
 };
-#	else
+#		else
 cbuffer PerTechnique : register(b0)
 {
 	float4 FogParam : packoffset(c0);
 	float4 FogNearColor : packoffset(c1);
 	float4 FogFarColor : packoffset(c2);
 };
-#	endif  // DCLF_BINDLESS
+#		endif  // DCLF_BINDLESS
 
 cbuffer PerMaterial : register(b1)
 {
@@ -288,17 +288,17 @@ cbuffer PerMaterial : register(b1)
 
 cbuffer PerGeometry : register(b2)
 {
-#	if !defined(DCLF_BINDLESS)
+#		if !defined(DCLF_BINDLESS)
 	row_major float3x4 World : packoffset(c0);
 	row_major float3x4 PreviousWorld : packoffset(c3);
 	float4 MatProj[3] : packoffset(c6);
-#	endif  // !DCLF_BINDLESS
+#		endif  // !DCLF_BINDLESS
 	float4 EyePosition : packoffset(c12);
 	float4 PosAdjust : packoffset(c13);
 	float4 TexcoordOffsetMembrane : packoffset(c14);
 }
 
-#	if !defined(DCLF_PARTICLE_PULL)
+#		if !defined(DCLF_PARTICLE_PULL)
 cbuffer IndexedTexcoordBuffer : register(b11)
 {
 	float4 IndexedTexCoord[128] : packoffset(c0);
@@ -308,7 +308,7 @@ float4 EffectIndexedTexCoord(uint a_index)
 {
 	return IndexedTexCoord[a_index];
 }
-#	endif  // !DCLF_PARTICLE_PULL
+#		endif  // !DCLF_PARTICLE_PULL
 #	endif  // EFFECT_ORG
 
 #	if defined(DCLF_BINDLESS) || defined(EFFECT_ORG_OBJECT_ROWS)
@@ -950,7 +950,7 @@ struct PS_OUTPUT
 
 #ifdef PSHADER
 
-#	if defined(DCLF_BINDLESS_DRAW) && defined(DCLF_PULLED)
+#	if defined(DCLF_PULLED)
 static float AlphaTestRefRS;  // the pulled main's
 #	elif defined(DCLF_BINDLESS_DRAW)
 // Drawcall Limit Fix: the alpha test reference is the object record's (as Lighting.hlsl's), not a buffer of its own.
@@ -1884,20 +1884,14 @@ PS_OUTPUT DCLFPulledPixel(PS_INPUT input, uint a_instance)
 	DCLFPerMaterialStatics();
 	DCLFPerGeometryStatics();
 	DCLFPermutationStatics();
-#		if defined(DCLF_BINDLESS)
 	// A reflection face's draws are reflection draws, as on D3D11 (Lighting.hlsl's pulled pixel statics).
 	if (DCLFViewBits.x & kDCLFViewReflection)
 		Permutation::ExtraShaderDescriptor |= Permutation::ExtraFlags::InReflection;
-#		endif
-#		if defined(DCLF_BINDLESS_DRAW)
 	AlphaTestRefRS = DCLFObjects[DCLFObjectIndex].AlphaTestRef;
-#		endif
-#		if defined(DCLF_BINDLESS)
 	PropertyColor = float4(DCLFShading[DCLFObjectIndex].EmitColor.xyz,
 		DCLFShading[DCLFObjectIndex].MaterialData.z * DCLFAlphaFade(DCLFObjectIndex, (DCLFObjectWord & 0x40000000u) != 0));
 	DLightColor = DCLFShading[DCLFObjectIndex].MaterialData.w > 0.5 ? DCLFEffectCloudLightColor : DCLFEffectDLightColor;
 	DCLFSuppressExternalEmittance = (DCLFObjects[DCLFObjectIndex].DCLFRecordFlags & 0x8u) != 0;
-#		endif
 	return DCLFShadePS(input);
 }
 

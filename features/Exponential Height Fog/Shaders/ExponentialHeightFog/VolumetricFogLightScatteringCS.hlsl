@@ -84,12 +84,8 @@ ENGINE_LOCAL_SHADOW_RESOURCES(ORG_RESOURCE)
 // array per thread made it a private array, which AMD's compiler keeps in scratch memory.
 LightLimitFix::LocalShadowData EngineLocalShadowAt(uint a_index)
 {
-#	if defined(CS_ORG_BINDLESS)
 	// LocalShadowData is 112 bytes: a float4x4 and three float4.
 	return OrgLatch_EngineLocalShadow.Load<LightLimitFix::LocalShadowData>(OrgOffset_EngineLocalShadow + 112 * a_index);
-#	else
-	return EngineLocalShadow.Shadows[a_index];
-#	endif
 }
 #	define VOLUMETRIC_FOG_ENGINE_LOCAL_SHADOW(i) EngineLocalShadowAt(i)
 #endif

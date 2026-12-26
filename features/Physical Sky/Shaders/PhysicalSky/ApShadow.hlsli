@@ -13,7 +13,7 @@
 
 namespace AtmosphereShadow
 {
-#if defined(CS_ORG_BINDLESS) && defined(ORG_HEADER_RESOURCES)
+#if defined(ORG_HEADER_RESOURCES)
 	// ORG: the pass lists TexDirectShadows (EXTERN) and ApShadowLight (EXTERN_LATCH). The latch holds the light,
 	// then the light count (0 or 1) and a uint the pass may use.
 	static Texture2DArray<float4> TexDirectShadows = ResourceDescriptorHeap[OrgHandle_TexDirectShadows];

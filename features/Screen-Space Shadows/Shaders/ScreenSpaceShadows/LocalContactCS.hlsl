@@ -31,9 +31,6 @@ struct LocalContactConstants
 	float Strength;
 	uint LightCount;
 	uint2 pad;
-#if !defined(CS_ORG_BINDLESS)
-	ContactLight Lights[MAX_CONTACT_LIGHTS];
-#endif
 };
 
 #if defined(TERRAIN_BLENDING)
@@ -58,12 +55,8 @@ LOCAL_CONTACT_RESOURCES(ORG_RESOURCE)
 
 ContactLight ContactLightAt(uint a_index)
 {
-#if defined(CS_ORG_BINDLESS)
 	// Read by offset: a static copy of the list indexed per thread would go to scratch memory on AMD.
 	return OrgLatch_LocalContact.Load<ContactLight>(OrgOffset_LocalContact + 32 + 32 * a_index);
-#else
-	return LocalContact.Lights[a_index];
-#endif
 }
 
 static const float MAX_DISTANCE = 1024.0;  // View depth beyond which the shadows are too small to see. Mirrors ScreenSpaceShadows::CONTACT_MAX_DISTANCE
@@ -80,11 +73,7 @@ float2 TraceSize()
 
 float2 RenderSize()
 {
-#	if defined(CS_ORG_BINDLESS)
 	return LocalContact.FullSize;
-#	else
-	return LocalContact.FullSize * FrameBuffer::DynamicResolutionParams1.xy;
-#	endif
 }
 
 // Camera-relative position and normal. Neighbours differ from the centre only in NDC x/y and depth, so their
@@ -263,11 +252,7 @@ float GetWeight(uint i, float3 position, float3 normal, out float falloff)
 }
 #else
 // DXC makes a branch of a scalar ?:, which here costs a third of the pass. FXC has no select().
-#	if defined(CS_ORG_BINDLESS)
-#		define CONTACT_SELECT(c, a, b) select(c, a, b)
-#	else
-#		define CONTACT_SELECT(c, a, b) ((c) ? (a) : (b))
-#	endif
+#	define CONTACT_SELECT(c, a, b) select(c, a, b)
 
 // Smooths with a tent reaching 8 texels to each side. That is a 4x4 average of trace texels applied twice: it cancels
 // the ray pattern and, unlike a single average, leaves no visible blocks. Only texels at a similar depth count.

@@ -19,19 +19,11 @@
 #define ORG_HEADER_RESOURCES
 #include "Common/OrgResources.hlsli"
 
-#if defined(CS_ORG_BINDLESS)
-#	define FEEDBACK_RESOURCES(X)                                \
-		X(SHARED, ConstantBuffer, Shared, 0)                     \
-		X(SRV, Texture2D<float>, TexDepth, 0)                    \
-		X(UAV, RWStructuredBuffer<uint>, Requests, 0)            \
-		X(EXTERN, Texture2DArray<uint>, TerrainVTPageTable, 23)
-#else
-#	define FEEDBACK_RESOURCES(X)                                \
-		X(SHARED, ConstantBuffer, Shared, 0)                     \
-		X(SRV, Texture2D<float>, TexDepth, 0)                    \
-		X(UAV, RWByteAddressBuffer, Requests, 0)                 \
-		X(EXTERN, Texture2DArray<uint>, TerrainVTPageTable, 23)
-#endif
+#define FEEDBACK_RESOURCES(X)                     \
+	X(SHARED, ConstantBuffer, Shared, 0)          \
+	X(SRV, Texture2D<float>, TexDepth, 0)         \
+	X(UAV, RWStructuredBuffer<uint>, Requests, 0) \
+	X(EXTERN, Texture2DArray<uint>, TerrainVTPageTable, 23)
 // Header resources this shader never reads.
 #define FEEDBACK_UNREAD(X)                                 \
 	X(UNREAD, Texture2DArray<float4>, TerrainVTPool, 32)   \
@@ -56,29 +48,17 @@ FEEDBACK_RESOURCES(ORG_RESOURCE)
 // Word access by byte offset, so the layout above reads the same on both targets.
 void StoreWord(uint offset, uint value)
 {
-#if defined(CS_ORG_BINDLESS)
 	Requests[offset >> 2] = value;
-#else
-	Requests.Store(offset, value);
-#endif
 }
 
 void OrWord(uint offset, uint value)
 {
-#if defined(CS_ORG_BINDLESS)
 	InterlockedOr(Requests[offset >> 2], value);
-#else
-	Requests.InterlockedOr(offset, value);
-#endif
 }
 
 void CountBlock(uint offset)
 {
-#if defined(CS_ORG_BINDLESS)
 	InterlockedAdd(Requests[offset >> 2], 1u);
-#else
-	Requests.InterlockedAdd(offset, 1u);
-#endif
 }
 
 float3 ReconstructWorld(uint2 pixel, uint2 size, float depth)

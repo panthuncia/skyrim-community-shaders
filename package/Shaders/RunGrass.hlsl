@@ -3,7 +3,6 @@
 
 #define PHYSSKY_CACHED_DIRLIGHT_TR
 
-#if defined(DCLF_PULLED)
 // Drawcall Limit Fix's grass (Features/Grass/GrassLayout.h), a visibility buffer. The Z-prepass (the RENDER_DEPTH build, DCLF_GRASS_IDS)
 // draws grass once and writes each pixel's instance and triangle with its depth. A fullscreen draw per colour program (the colour builds,
 // DCLF_GRASS_RESOLVE) then shades the pixels from them: its pixel stage runs the vertex stage's code for the triangle's three vertices.
@@ -12,22 +11,19 @@
 // carries its draw slot. Both stages fetch the instance, its shape's origin, its bucket's row, its mesh's vertex and the cull's
 // InstanceFrame (wind, fade, flags) through the buffer view refs in the draw row, and the textures from the descriptor heap. They bind
 // nothing a draw would vary: the engine's per-pass PerGeometry, PerMaterial, alpha reference and permutation blocks become statics set from the rows
-// (DCLFGrassStatics), Grass Collision's texture and block come from the draw row (GRASS_COLLISION_EXTERNAL), and Grass
-// Optimizations' instance buffer is replaced by the cull's (its path is not taken: the instances are DCLF's).
+// (DCLFGrassStatics), and Grass Collision's texture and block come from the draw row.
 // The permutation block's values become assignable statics (Permutation.hlsli).
-#	define DCLF_PULLED_ROWS
-#	undef GRASS_OPTIMIZATIONS
-#	define GRASS_COLLISION_EXTERNAL
+#define DCLF_PULLED_ROWS
 // No object rows: a family's push data is its own (below), not DCLFObjects.hlsli's, which Light Limit Fix's header would include.
-#	undef DCLF_BINDLESS
-#	undef DCLF_BINDLESS_DRAW
-#	if defined(RENDER_DEPTH)
-#		define DCLF_GRASS_IDS
+#undef DCLF_BINDLESS
+#undef DCLF_BINDLESS_DRAW
+#if defined(RENDER_DEPTH)
+#	define DCLF_GRASS_IDS
 // This stage tests depth after its alpha test, so it would report fragments that end up hidden.
-#		undef DCLF_TEX_FEEDBACK
-#	else
-#		define DCLF_GRASS_RESOLVE
-#	endif
+#	undef DCLF_TEX_FEEDBACK
+#else
+#	define DCLF_GRASS_RESOLVE
+#endif
 // The draw's push data (DrawPipelines.h, kDrawPushBinding): the draw row's buffer view ref, the pass's phase and the colour program (0 base,
 // 1 TruePBR). The phase needs no reading: a phase-two draw's firstInstance already starts past phase one's instances.
 cbuffer DCLFGrassPush : register(b190)
@@ -35,31 +31,31 @@ cbuffer DCLFGrassPush : register(b190)
 	uint2 DCLFGrassDrawAddress : packoffset(c0.x);
 	uint DCLFGrassPhase : packoffset(c0.z);
 	uint DCLFGrassProgram : packoffset(c0.w);
-#	if defined(DCLF_GRASS_RESOLVE)
+#if defined(DCLF_GRASS_RESOLVE)
 	uint DCLFGrassIds : packoffset(c1.x);
 	uint DCLFGrassDepth : packoffset(c1.y);
 	uint2 DCLFGrassDraws : packoffset(c1.z);
 	float2 DCLFGrassViewportRcp : packoffset(c2.x);
 	float2 DCLFGrassDepthRange : packoffset(c2.z);
 	uint DCLFGrassFrontCCW : packoffset(c3.x);
-#	endif
-#	if !defined(__spirv__) && !defined(DCLF_START_INSTANCE)
+#endif
+#if !defined(__spirv__) && !defined(DCLF_START_INSTANCE)
 	// D3D12: SV_InstanceID does not count the draw's first instance. The family's signature writes it into this word per draw instead
 	// (DrawPipelines.h, kDrawPushInstance; GrassArgsCS stores it before the draw's arguments). With Shader Model 6.8 the stage adds
 	// SV_StartInstanceLocation instead (DCLF_START_INSTANCE).
 	uint DCLFGrassInstanceWord : packoffset(c5.w);
-#	endif
+#endif
 };
-#	if defined(DCLF_GRASS_RESOLVE)
+#if defined(DCLF_GRASS_RESOLVE)
 // Neighbouring pixels of the resolve read different meshes' buffers. The tables' refs stay uniform.
-#		include "Common/DeviceRef.hlsli"
+#	include "Common/DeviceRef.hlsli"
 ByteAddressBuffer DCLFGrassMeshBuffer(DeviceRef a_ref)
 {
 	return ResourceDescriptorHeap[NonUniformResourceIndex(a_ref.x)];
 }
-#		define DCLFStreamLoad(T, a_ref) DCLFGrassMeshBuffer(a_ref).Load<T>((a_ref).y)
-#	endif
-#	include "Common/DCLFVertexPull.hlsli"
+#	define DCLFStreamLoad(T, a_ref) DCLFGrassMeshBuffer(a_ref).Load<T>((a_ref).y)
+#endif
+#include "Common/DCLFVertexPull.hlsli"
 DeviceRef DCLFGrassDraw() { return DCLFGrassDrawAddress; }
 // GrassInstances::DrawRow: the tables' refs, then the frame's values.
 DeviceRef DCLFGrassTable(uint a_offset) { return DeviceLoad(uint2, DeviceRefAdd(DCLFGrassDraw(), a_offset), 8); }
@@ -93,7 +89,6 @@ static const uint kDCLFGrassFrameStride = 12, kDCLFGrassTierMask = 3u, kDCLFGras
 static const uint kDCLFGrassNone = 0xFFFFFFFFu;
 // GrassInstances::MeshRow (48 bytes): vertex ref, index ref, vertex layout, index count, vertex stride, first index.
 static const uint kDCLFGrassMeshStride = 48, kDCLFGrassTiers = 3;
-#endif
 
 #include "Common/ColorManagement.hlsli"
 #include "Common/FrameBuffer.hlsli"
@@ -107,12 +102,6 @@ static const uint kDCLFGrassMeshStride = 48, kDCLFGrassTiers = 3;
 
 #define DEFERRED
 
-#if defined(GRASS_OPTIMIZATIONS) || defined(DCLF_PULLED)
-// The instances carry a LOD tier and a far (simple shading) flag, and no WorldView: culled by Grass Optimizations' or by Drawcall
-// Limit Fix's compute.
-#	define GRASS_CULLED_INSTANCES
-#endif
-
 #ifdef GRASS_LIGHTING
 #	define GRASS
 #endif  // GRASS_LIGHTING
@@ -120,12 +109,6 @@ static const uint kDCLFGrassMeshStride = 48, kDCLFGrassTiers = 3;
 #if !defined(DYNAMIC_CUBEMAPS) && defined(IBL)
 #	undef IBL
 #endif
-
-#if defined(VSHADER) && !defined(RENDER_DEPTH) && !defined(DCLF_PULLED)
-// The engine's own draws evaluate instance lighting per vertex. Grass Optimizations' come from its cull, and DCLF's from the resolve.
-#	define GRASS_INSTANCE_LIGHTING
-#endif
-#include "Common/GrassInstance.hlsli"
 
 #if defined(VSHADER) || defined(DCLF_GRASS_RESOLVE)
 struct VS_INPUT
@@ -147,9 +130,6 @@ struct VS_OUTPUT
 	float2 TexCoord: TEXCOORD0;
 #if defined(RENDER_DEPTH)
 	float Fade: TEXCOORD2;
-#	if !defined(GRASS_OPTIMIZATIONS) && !defined(DCLF_PULLED)
-	float2 Depth: TEXCOORD4;
-#	endif
 #else
 	// Fade shares the otherwise unused color alpha component.
 	float4 Color: COLOR0;
@@ -161,10 +141,6 @@ struct VS_OUTPUT
 	float3 ClumpNormal: POSITION5;
 #	else
 	float DirLightAngle: TEXCOORD1;
-#		ifndef GRASS_CULLED_INSTANCES
-	// Preserve the engine's WorldView transform for standard-path geometric normals.
-	float3 ViewSpacePosition: TEXCOORD3;
-#		endif
 #	endif
 	float4 DirLightAndSkyVis: TEXCOORD5;
 #	if defined(SKYLIGHTING)
@@ -175,18 +151,9 @@ struct VS_OUTPUT
 	// The bucket's diffuse, the pass's sampler (15 bits) with a complex diffuse's bit and the vertex's lead (16 bits) above it, the alpha
 	// reference, and the instance slot + 1. A flat value is its triangle's leading vertex's on both APIs, so the lead names the triangle.
 	nointerpolation uint4 BucketPixel: TEXCOORD12;
-#elif defined(DCLF_PULLED)
+#else
 	// The instance's bucket, whose row the resolve reads its textures and samplers from, with the kDCLFGrassPacked* bits above it.
 	nointerpolation uint Bucket: TEXCOORD11;
-#elif defined(GRASS_OPTIMIZATIONS)
-#	if defined(RENDER_DEPTH)
-	nointerpolation float IsComplex: TEXCOORD8;
-#	elif defined(TRUE_PBR)
-	nointerpolation float2 GrassMeta: TEXCOORD8;
-#	else
-	// x = IsFar, y = LOD brightness, z = IsComplex.
-	nointerpolation float3 GrassMeta: TEXCOORD8;
-#	endif
 #endif
 };
 
@@ -200,11 +167,8 @@ static const uint kDCLFGrassPackedTierShift = 18;
 #	define GRASS_BUCKET(a_input) ((a_input).Bucket & kDCLFGrassPackedBucketMask)
 #	define GRASS_IS_COMPLEX(a_input) (((a_input).Bucket & kDCLFGrassPackedComplex) != 0)
 #	define GRASS_LOD_BRIGHTNESS(a_input) GetLODBrightness(GRASS_LOD_TIER(a_input))
-#elif defined(GRASS_OPTIMIZATIONS)
-#	define GRASS_LOD_BRIGHTNESS(a_input) (a_input).GrassMeta.y
 #endif
 
-#if defined(DCLF_PULLED)
 // PerGeometry's values that DCLF's draws read (none of its transforms: an instance's position is its shape's origin plus its own),
 // from the draw row (one for the frame: what SetupGeometry writes per pass) and ScaleMask and WindVector.xy (the shapes' rotation)
 // from the bucket's row, set by DCLFGrassStatics first in both stages' main. [UNVERIFIED] which of SetupGeometry's b2 values are per
@@ -254,38 +218,16 @@ void DCLFGrassStatics(uint a_bucket)
 	// What CS's SetupGeometry hook puts in the permutation block for a sphere-normal property (Hooks.cpp, GrassSphereNormal).
 	Permutation::ExtraShaderDescriptor = (DCLFGrassBucketFlags & kDCLFGrassBucketSphereNormal) ? Permutation::ExtraFlags::GrassSphereNormal : 0;
 }
-#else
-cbuffer PerGeometry : register(b2)
-{
-	row_major float4x4 WorldViewProj : packoffset(c0);
-	row_major float4x4 WorldView : packoffset(c4);
-	row_major float4x4 World : packoffset(c8);
-	row_major float4x4 PreviousWorld : packoffset(c12);
-	float4 FogNearColor : packoffset(c16);
-	float3 WindVector : packoffset(c17);
-	float WindTimer : packoffset(c17.w);
-	float3 DirLightDirection : packoffset(c18);
-	float PreviousWindTimer : packoffset(c18.w);
-	float3 DirLightColor : packoffset(c19);
-	float AlphaParam1 : packoffset(c19.w);
-	float3 AmbientColor : packoffset(c20);
-	float AlphaParam2 : packoffset(c20.w);
-	float3 ScaleMask : packoffset(c21);
-	float ShadowClampValue : packoffset(c21.w);
-}
-#endif  // DCLF_PULLED
 
 #if defined(VSHADER) || defined(DCLF_GRASS_RESOLVE)
 
 #	ifdef GRASS_COLLISION
-#		if defined(DCLF_PULLED)
-// Grass Collision's texture (GRASS_COLLISION_EXTERNAL): its latest published one, in the descriptor heap at the draw row's index.
+// Grass Collision's texture: its latest published one, in the descriptor heap at the draw row's index.
 Texture2D<float4> GrassCollisionTexture()
 {
 	Texture2D<float4> t = ResourceDescriptorHeap[DCLFGrassDrawUint(kDCLFGrassCollisionIndex)];
 	return t;
 }
-#		endif
 #		define GRASS_COLLISION_REGULAR_GRASS
 #		if defined(RENDER_DEPTH)
 #			define GRASS_COLLISION_CURRENT_ONLY
@@ -295,7 +237,6 @@ Texture2D<float4> GrassCollisionTexture()
 #			undef GRASS_COLLISION_CURRENT_ONLY
 #		endif
 #		undef GRASS_COLLISION_REGULAR_GRASS
-#		if defined(DCLF_PULLED)
 // Grass Collision's GrassCollisionPerFrame block (b11), copied into the draw row at kDCLFGrassCollisionPerFrame in its layout.
 void DCLFGrassCollisionStatics()
 {
@@ -309,7 +250,6 @@ void DCLFGrassCollisionStatics()
 	GrassCollision::BoundingBoxCount = second.w;
 	GrassCollision::CameraHeightDelta = asfloat(DeviceLoad(uint, DeviceRefAdd(block, 32), 4));
 }
-#		endif
 #	endif  // GRASS_COLLISION
 
 #	if !defined(RENDER_DEPTH)
@@ -335,63 +275,7 @@ float3 GetGrassSunColor()
 	return Color::DirectionalLight(sunColor);
 }
 
-#		if defined(GRASS_INSTANCE_LIGHTING)
-void ComputeGrassVSLighting(float3 eyeRel, float3 probeNormal, inout VS_OUTPUT vsout)
-{
-	vsout.DirLightAndSkyVis = float4(GetGrassSunColor() * GrassInstance::GetSunAttenuation(eyeRel, FrameBuffer::CameraPosAdjust.xyz, LinearSampler), 1.0);
-#			if defined(SKYLIGHTING)
-	float skylightingShadowVisibility;
-	vsout.SkylightingSH = GrassInstance::SampleSkylighting(eyeRel, probeNormal, skylightingShadowVisibility);
-	vsout.DirLightAndSkyVis.w = skylightingShadowVisibility;
-#			endif
-}
-#		endif
 #	endif
-
-#	ifdef GRASS_OPTIMIZATIONS
-// Culling writes one GrassInstance record for each visible instance.
-ByteAddressBuffer InstanceRecords : register(t2);
-#		if !defined(RENDER_DEPTH) && defined(SKYLIGHTING)
-ByteAddressBuffer InstanceLightingRecords : register(t6);
-#		endif
-#		if !defined(TRUE_PBR)
-// Cached normal length from the texture's complex-grass test.
-StructuredBuffer<float> GrassTextureNormalLength : register(t5);
-#		endif
-
-// Field offsets must match CullBucketCB.
-cbuffer GrassBucket : register(b13)
-{
-	uint GrassBucketGroupCount : packoffset(c0.x);
-	uint GrassOutputOffset : packoffset(c1.y);
-	float3 GrassCanopyHeights : packoffset(c4);
-	float GrassComplexThreshold : packoffset(c4.w);
-	// Reciprocal sway cap height per LOD tier, or 0 for no cap.
-	float3 GrassSwayRcpHeights : packoffset(c6);
-	uint GrassOutputReversed : packoffset(c6.w);
-};
-#	endif
-
-#	if !defined(DCLF_PULLED)
-// The engine's per-instance fade, bound by vanilla grass setup.
-cbuffer cb7 : register(b7)
-{
-	float4 cb7[1];
-}
-
-cbuffer cb8 : register(b8)
-{
-	float4 cb8[240];
-}
-#	endif  // !DCLF_PULLED
-
-float3 CalculateWindDisplacement(VS_INPUT input, float windTimer)
-{
-	float windPower = WindVector.z * (GrassInstance::WindScalar(input.InstanceData1.xy, windTimer) *
-										 (0.5 * (input.Color.w * input.Color.w)));
-
-	return float3(WindVector.xy, 0) * windPower;
-}
 
 #	ifdef GRASS_LIGHTING
 // The bounds fallback marks the canopy fully exposed.
@@ -432,104 +316,17 @@ float4 GetMSPosition(VS_INPUT input)
 	return msPosition;
 }
 
-#	if !defined(DCLF_PULLED)
-// Engine draws use the instance stream and PerGeometry transforms, including grass not yet resident in a bucket.
-VS_OUTPUT VanillaVertex(VS_INPUT input)
-{
-	VS_OUTPUT vsout = (VS_OUTPUT)0;
-
-#	ifdef GRASS_LIGHTING
-	float3x3 world3x3 = float3x3(input.InstanceData2.xyz, input.InstanceData3.xyz, float3(input.InstanceData4.x, input.InstanceData2.w, input.InstanceData3.w));
-	float4 msPosition = GetMSPosition(input, world3x3);
-#	else
-	float4 msPosition = GetMSPosition(input);
-#	endif
-
-#	if !defined(RENDER_DEPTH)
-	float4 previousMsPosition = msPosition;
-#	endif
-
-#	ifdef GRASS_COLLISION
-	float3 displacement, previousDisplacement;
-#		ifdef GRASS_OPTIMIZATIONS
-	GrassCollision::GetDisplacedPosition(input, mul(World, msPosition).xyz, mul(World, float4(input.InstanceData1.xyz, 1.0)).xyz, displacement, previousDisplacement);
-#		else
-	GrassCollision::GetDisplacedPosition(input, msPosition.xyz, displacement, previousDisplacement);
-#		endif
-	msPosition.xyz += displacement;
-#	endif  // GRASS_COLLISION
-
-	msPosition.xyz += CalculateWindDisplacement(input, WindTimer);
-
-	float4 projSpacePosition = mul(WorldViewProj, msPosition);
-	vsout.HPosition = projSpacePosition;
-	vsout.TexCoord = input.TexCoord.xy;
-
-#	ifdef GRASS_OPTIMIZATIONS
-	// Grass Optimizations skips the engine's fade-buffer upload.
-	float perInstanceFade = 1.0;
-#	else
-	float perInstanceFade = dot(cb8[(asuint(cb7[0].x) >> 2)].xyzw, Math::IdentityMatrix[(asint(cb7[0].x) & 3)].xyzw);
-#	endif
-	float distanceFade = 1 - saturate((length(projSpacePosition.xyz) - AlphaParam1) / AlphaParam2);
-
-#	if defined(RENDER_DEPTH)
-#		ifndef GRASS_OPTIMIZATIONS
-	vsout.Depth = projSpacePosition.zw;
-#		endif
-	vsout.Fade = distanceFade * perInstanceFade;
-#	else
-	vsout.Color = float4(input.Color.xyz, distanceFade * perInstanceFade);
-	vsout.WorldPosition = mul(World, msPosition).xyz;
-
-#		ifdef GRASS_COLLISION
-	previousMsPosition.xyz += previousDisplacement;
-#		endif  // GRASS_COLLISION
-	previousMsPosition.xyz += CalculateWindDisplacement(input, PreviousWindTimer);
-	vsout.PreviousWorldPosition = mul(PreviousWorld, previousMsPosition).xyz;
-
-#		ifdef GRASS_LIGHTING
-	const float3 vsProbeNormal = normalize(mul(world3x3, input.Normal.xyz * 2.0 - 1.0));
-	vsout.VertexNormal.xyz = mul(world3x3, input.Normal.xyz * 2.0 - 1.0);
-	vsout.VertexNormal.w = GetCanopyHeight(input, Permutation::GrassCanopyHeight);
-	vsout.ClumpNormal = mul(world3x3, GetClumpNormal(input, Permutation::GrassCanopyHeight));
-#		else
-	float3 instanceNormal = float3(input.InstanceData2.z, input.InstanceData3.zw);
-	const float3 vsProbeNormal = normalize(instanceNormal);
-	vsout.DirLightAngle = dot(DirLightDirection.xyz, instanceNormal);
-#			ifndef GRASS_OPTIMIZATIONS
-	vsout.ViewSpacePosition = mul(WorldView, msPosition).xyz;
-#			endif
-#		endif
-	ComputeGrassVSLighting(vsout.WorldPosition, vsProbeNormal, vsout);
-#	endif
-
-#	ifdef GRASS_OPTIMIZATIONS
-#			if defined(RENDER_DEPTH)
-	// A negative value makes the pixel shader classify the texture.
-	vsout.IsComplex = -1.0;
-#			elif defined(TRUE_PBR)
-	vsout.GrassMeta = float2(0.0, 1.0);
-#			else
-	vsout.GrassMeta = float3(0.0, 1.0, -1.0);
-#			endif
-#	endif
-	return vsout;
-}
-#	endif  // !DCLF_PULLED
-
-#	if defined(DCLF_PULLED)
 // GO's instance path (below) for one of DCLF's instances: a_origin its shape's (Grass Optimizations' e0.xyz), a_frame the cull's
 // InstanceFrame (e1: windCur, windPrev, fade, flags). Precise throughout: the Z-prepass and the resolve each compute the position, and the
 // resolve compares its depth with the Z-prepass's; precise does not reach into a called function, so the instance transform is written
-// out here and Grass Collision's functions are precise themselves (GRASS_COLLISION_EXTERNAL).
+// out here and Grass Collision's functions are precise themselves.
 VS_OUTPUT DCLFGrassVertex(VS_INPUT input, float3 a_origin, uint4 a_frame, uint a_bucket)
 {
 	VS_OUTPUT vsout = (VS_OUTPUT)0;
 	vsout.TexCoord = input.TexCoord.xy;
-#		if !defined(DCLF_GRASS_IDS)
+#	if !defined(DCLF_GRASS_IDS)
 	vsout.Bucket = a_bucket;
-#		endif
+#	endif
 	const float windCur = asfloat(a_frame.x), windPrev = asfloat(a_frame.y), fade = asfloat(a_frame.z);
 
 	// GetMSPosition's instance transform (both of its forms are these three products).
@@ -543,11 +340,11 @@ VS_OUTPUT DCLFGrassVertex(VS_INPUT input, float3 a_origin, uint4 a_frame, uint a
 	precise float3 relativeOrigin = a_origin - FrameBuffer::CameraPosAdjust.xyz;
 	precise float3 eyeRel = relativeOrigin + localPosition;
 
-#		if !defined(RENDER_DEPTH)
+#	if !defined(RENDER_DEPTH)
 	precise float3 previousEyeRel = (a_origin - FrameBuffer::CameraPreviousPosAdjust.xyz) + localPosition;
-#		endif
+#	endif
 
-#		ifdef GRASS_COLLISION
+#	ifdef GRASS_COLLISION
 	[branch] if ((a_frame.w & kDCLFGrassInCollisionRange) != 0 && DCLFGrassDrawUint(kDCLFGrassCollisionIndex) != kDCLFGrassNone)
 	{
 		DCLFGrassCollisionStatics();
@@ -555,11 +352,11 @@ VS_OUTPUT DCLFGrassVertex(VS_INPUT input, float3 a_origin, uint4 a_frame, uint a
 		precise float3 displacement, previousDisplacement;
 		GrassCollision::GetDisplacedPosition(input, eyeRel, collisionCentre, displacement, previousDisplacement);
 		eyeRel += displacement;
-#			if !defined(RENDER_DEPTH)
+#		if !defined(RENDER_DEPTH)
 		previousEyeRel += previousDisplacement;
-#			endif
-	}
 #		endif
+	}
+#	endif
 
 	// Grass Optimizations' height cap of the sway (below), for meshes whose vertex alpha is high down to the ground.
 	const uint lodTier = a_frame.w & kDCLFGrassTierMask;
@@ -574,27 +371,27 @@ VS_OUTPUT DCLFGrassVertex(VS_INPUT input, float3 a_origin, uint4 a_frame, uint a
 	precise float4 projSpacePosition = mul(FrameBuffer::CameraViewProj, float4(eyeRel, 1.0));
 	vsout.HPosition = projSpacePosition;
 
-#		if defined(RENDER_DEPTH)
+#	if defined(RENDER_DEPTH)
 	vsout.Fade = fade;
-#		else
+#	else
 	previousEyeRel += float3(WindVector.xy, 0) * (windPrev * vertexTerm);
 	vsout.Color = float4(input.Color.xyz, fade);
-#			ifndef GRASS_LIGHTING
+#		ifndef GRASS_LIGHTING
 	float3 instanceNormal = float3(input.InstanceData2.z, input.InstanceData3.zw);
 	vsout.DirLightAngle = dot(DirLightDirection.xyz, instanceNormal);
-#			endif
+#		endif
 	vsout.WorldPosition = eyeRel;
 	vsout.PreviousWorldPosition = previousEyeRel;
 	vsout.Bucket |= (a_frame.w & kDCLFGrassSimpleShading) != 0 ? kDCLFGrassPackedFar : 0u;
 	vsout.Bucket |= lodTier << kDCLFGrassPackedTierShift;
-#			ifdef GRASS_LIGHTING
+#		ifdef GRASS_LIGHTING
 	float3x3 world3x3 = float3x3(input.InstanceData2.xyz, input.InstanceData3.xyz, float3(input.InstanceData4.x, input.InstanceData2.w, input.InstanceData3.w));
 	vsout.VertexNormal.xyz = mul(world3x3, input.Normal.xyz * 2.0 - 1.0);
 	const float canopyHeight = asfloat(DeviceLoad(uint, DeviceRefAdd(DCLFGrassBucketRow, kDCLFGrassBucketCanopyHeight + 4 * lodTier), 4));
 	vsout.VertexNormal.w = GetCanopyHeight(input, canopyHeight);
 	vsout.ClumpNormal = mul(world3x3, GetClumpNormal(input, canopyHeight));
-#			endif
 #		endif
+#	endif
 
 	return vsout;
 }
@@ -605,13 +402,13 @@ VS_OUTPUT DCLFGrassVertex(VS_INPUT input, float3 a_origin, uint4 a_frame, uint a
 uint4 DCLFGrassPixelValues()
 {
 	const uint4 textures = DeviceLoad(uint4, DeviceRefAdd(DCLFGrassBucketRow, kDCLFGrassBucketTextures), 4);  // diffuse, samplers, alpha ref
-#		if defined(RENDER_DEPTH)
+#	if defined(RENDER_DEPTH)
 	const uint samplerIndex = textures.y;
-#		else
+#	else
 	const uint samplerIndex = textures.z;
-#		endif
+#	endif
 	uint complex = 0;
-#		if defined(GRASS_LIGHTING)
+#	if defined(GRASS_LIGHTING)
 	// A True PBR diffuse is never an atlas, whatever its texel holds. The depth pass draws it with the same program as other grass.
 	const uint flags = DCLFGrassBucketFlags;
 	const uint packedTexel = DeviceLoad(uint, DeviceRefAdd(DCLFGrassBucketRow, kDCLFGrassBucketLayoutTexel), 4);
@@ -629,7 +426,7 @@ uint4 DCLFGrassPixelValues()
 	// Reject diffuse texels that resemble unit normals but point below the surface.
 	complex = (complexTest.z > 0.0 && abs(length(complexTest) - 1.0) < SharedData::grassLightingSettings.ComplexGrassThreshold) ? 1u : 0u;
 	complex = (flags & kDCLFGrassBucketTruePbr) ? 0u : complex;
-#		endif
+#	endif
 	return uint4(textures.x, samplerIndex, textures.w, complex);
 }
 
@@ -702,8 +499,8 @@ uint DCLFGrassVertexOf(DCLFGrassLeads a_leads, uint a_index)
 	return a_index;
 }
 
-#		if defined(DCLF_GRASS_RESOLVE)
-#			if defined(VSHADER)
+#	if defined(DCLF_GRASS_RESOLVE)
+#		if defined(VSHADER)
 // The resolve's fullscreen triangle. It is empty when the program draws no grass this frame (DrawsHeader::colourDraws).
 float4 main(uint a_vertex : SV_VertexID) : SV_Position
 {
@@ -711,8 +508,8 @@ float4 main(uint a_vertex : SV_VertexID) : SV_Position
 		return float4(0, 0, 0, 1);
 	return float4(a_vertex == 1 ? 3.0 : -1.0, a_vertex == 2 ? 3.0 : -1.0, 0.0, 1.0);
 }
-#			endif
-#		else
+#		endif
+#	else
 // The draw's vertex offset holds its draw slot, bucket * 3 + tier, above 16 bits (GrassArgsCS), and its R16 indices come from the
 // index arena. Vulkan's SV_VertexID adds the vertex offset to the index; D3D12's does not, and Shader Model 6.8 gives the offset as
 // SV_StartVertexLocation. Below 6.8 the draw slot is the instance's own bucket and tier, a longer chain of loads.
@@ -760,113 +557,7 @@ VS_OUTPUT main(uint a_vertex : SV_VertexID, uint a_instance : SV_InstanceID DCLF
 	vsout.BucketPixel = uint4(values.x, values.y | (values.w << 15) | (lead << 16), values.z, index + 1);
 	return vsout;
 }
-#		endif  // DCLF_GRASS_RESOLVE
-#	elif defined(GRASS_OPTIMIZATIONS)
-// Captured instances retain upstream's vertex input layout.
-VS_OUTPUT main(VS_INPUT input, uint instanceID : SV_InstanceID)
-{
-	[branch] if (GrassBucketGroupCount == GrassInstance::VanillaDrawMarker) return VanillaVertex(input);
-
-	VS_OUTPUT vsout = (VS_OUTPUT)0;
-
-	const uint recordIndex = GrassOutputReversed ? GrassOutputOffset - instanceID : GrassOutputOffset + instanceID;
-	const uint byteOffset = recordIndex * GrassInstance::RecordStride;
-	const uint4 record0 = InstanceRecords.Load4(byteOffset);
-	const uint4 record1 = InstanceRecords.Load4(byteOffset + 16);
-
-	const float3 world = asfloat(record0.xyz);
-	float fade, sizeVariance;
-	uint flags;
-	GrassInstance::UnpackMeta(record0.w, fade, flags, sizeVariance);
-	const float4 rotation = GrassInstance::UnpackRotation(record1.xy);
-	const float2 wind = GrassInstance::UnpackRecordHalf2(record1.z);
-	const float3 inputPosition = input.Position.xyz * mad(sizeVariance, ScaleMask.xyz, 1.0);
-
-#		if !defined(TRUE_PBR)
-	const float normalLength = GrassTextureNormalLength[0];
-	const float isComplex = normalLength > 0.0 ? (float)(abs(normalLength - 1.0) < GrassComplexThreshold) : -1.0;
-#		endif
-	vsout.TexCoord = input.TexCoord.xy;
-
-	const float3 transformedPosition = GrassInstance::Rotate(rotation, inputPosition);
-#		if defined(RENDER_DEPTH)
-	vsout.IsComplex = isComplex;
-#		endif
-
-	const float3 eyeBase = world - FrameBuffer::CameraPosAdjust.xyz;
-	float3 eyeRel = eyeBase + transformedPosition;
-
-#		if !defined(RENDER_DEPTH)
-	float3 previousEyeRel = world - FrameBuffer::CameraPreviousPosAdjust.xyz + transformedPosition;
-#		endif
-
-#		ifdef GRASS_COLLISION
-	[branch] if (flags & GrassInstance::FlagCollision)
-	{
-		float3 displacement, previousDisplacement;
-		GrassCollision::GetDisplacedPosition(input, eyeRel, eyeBase, displacement, previousDisplacement);
-		eyeRel += displacement;
-#			if !defined(RENDER_DEPTH)
-		previousEyeRel += previousDisplacement;
-#			endif
-	}
-#		endif
-
-	// Capping sway by height keeps the base planted on meshes with vertex alpha near the ground.
-	const uint lodTier = flags >> GrassInstance::FlagTierShift;
-	const float swayRcpHeight = GrassSwayRcpHeights[lodTier];
-	const float swayCap = swayRcpHeight > 0.0 ? saturate(input.Position.z * swayRcpHeight) : 1.0;
-	const float vertexTerm = WindVector.z * (0.5 * min(input.Color.w * input.Color.w, swayCap));
-	// The color pass tests for equal depth. An explicit mad rounds the same way in both passes.
-	eyeRel.xy = mad(WindVector.xy, wind.x * vertexTerm, eyeRel.xy);
-	vsout.HPosition = mul(FrameBuffer::CameraViewProj, float4(eyeRel, 1.0));
-
-#		if defined(RENDER_DEPTH)
-	vsout.Fade = fade;
-#		else
-	previousEyeRel += float3(WindVector.xy, 0) * (wind.y * vertexTerm);
-	vsout.Color = float4(input.Color.xyz, fade);
-#			ifndef GRASS_LIGHTING
-	const float3 instanceNormal = GrassInstance::GetUpVector(rotation);
-	vsout.DirLightAngle = dot(DirLightDirection.xyz, instanceNormal);
-#			endif
-	vsout.WorldPosition = eyeRel;
-	vsout.PreviousWorldPosition = previousEyeRel;
-	const float isFar = (flags & GrassInstance::FlagSimpleShading) ? 1.0 : 0.0;
-	const float lodBrightness = GetLODBrightness((float)lodTier);
-#			if defined(TRUE_PBR)
-	vsout.GrassMeta = float2(isFar, lodBrightness);
-#			else
-	vsout.GrassMeta = float3(isFar, lodBrightness, isComplex);
-#			endif
-#			ifdef GRASS_LIGHTING
-	vsout.VertexNormal.xyz = GrassInstance::Rotate(rotation, input.Normal.xyz * 2.0 - 1.0);
-	const float canopyHeight = GrassCanopyHeights[lodTier];
-	vsout.VertexNormal.w = GetCanopyHeight(input, canopyHeight);
-	vsout.ClumpNormal = GrassInstance::Rotate(rotation, GetClumpNormal(input, canopyHeight));
-#			endif
-#			if defined(SKYLIGHTING)
-	const uint2 packedSH = InstanceLightingRecords.Load2(recordIndex * GrassInstance::LightingStride);
-#			else
-	const uint2 packedSH = uint2(0, 0);
-#			endif
-	const GrassInstance::InstanceLighting instanceLighting = GrassInstance::UnpackLighting(uint3(record1.w, packedSH));
-	vsout.DirLightAndSkyVis = float4(GetGrassSunColor() * instanceLighting.sunAttenuation, instanceLighting.skylightingShadowVisibility);
-#			if defined(SKYLIGHTING)
-	vsout.SkylightingSH = instanceLighting.skylightingSH;
-#			endif
-#		endif
-
-	return vsout;
-}
-#	else  // GRASS_OPTIMIZATIONS
-
-VS_OUTPUT main(VS_INPUT input)
-{
-	return VanillaVertex(input);
-}
-
-#	endif  // GRASS_OPTIMIZATIONS
+#	endif  // DCLF_GRASS_RESOLVE
 
 #endif  // VSHADER || DCLF_GRASS_RESOLVE
 
@@ -925,7 +616,6 @@ static float DCLFGrassMipScale;
 #		define GRASS_PIXEL_MAIN main
 #	endif
 
-#	if defined(DCLF_PULLED)
 // The pass's textures and samplers by descriptor heap index: the bucket's (set by DCLFGrassPixelStatics), the frame's
 // shadow mask (the draw row's). A multi-draw's waves may mix buckets, so the indices are non-uniform. PerFrame (b0) is not read.
 static uint DCLFGrassDiffuse, DCLFGrassSampler, DCLFGrassShadowMask;
@@ -940,14 +630,14 @@ SamplerState DCLFGrassSamplerAt(uint a_index)
 	SamplerState s = SamplerDescriptorHeap[NonUniformResourceIndex(a_index)];
 	return s;
 }
-#		define SampBaseSampler DCLFGrassSamplerAt(DCLFGrassSampler)
+#	define SampBaseSampler DCLFGrassSamplerAt(DCLFGrassSampler)
 // Physical Sky's sun transmittance reads the engine's s1 and s7 here; the pulled draw has the bucket's linear sampler for both.
 // It clamps where s7 wraps, which only differs at the LUT's edge texels.
-#		define SampShadowMaskSampler SampBaseSampler
-#		define SampPhysicalSkyWrapSampler SampBaseSampler
-#		define TexBaseSampler DCLFGrassTextureAt(DCLFGrassDiffuse)
-#		define TexShadowMaskSampler DCLFGrassTextureAt(DCLFGrassShadowMask)
-#		if defined(GRASS_LIGHTING) && defined(TRUE_PBR)
+#	define SampShadowMaskSampler SampBaseSampler
+#	define SampPhysicalSkyWrapSampler SampBaseSampler
+#	define TexBaseSampler DCLFGrassTextureAt(DCLFGrassDiffuse)
+#	define TexShadowMaskSampler DCLFGrassTextureAt(DCLFGrassShadowMask)
+#	if defined(GRASS_LIGHTING) && defined(TRUE_PBR)
 // PerMaterial (b1) from the bucket's row: TruePBR's material, which GrassShared reads at capture.
 static uint PBRFlags;
 static float3 PBRParams1;  // roughness scale, specular level, emissive scale
@@ -956,36 +646,36 @@ static float4 PBRParams3;  // fuzz color, fuzz weight
 static float4 PBRParams4;  // subsurface balance, front/back specular weights, back roughness scale
 static float4 PBRParams5;  // fuzz roughness (negative uses base roughness), displacement scale
 static uint DCLFGrassNormal, DCLFGrassRmaos, DCLFGrassFeatures, DCLFGrassFuzz, DCLFGrassEmissive, DCLFGrassDisplacement, DCLFGrassPbrSampler;
-#			define SampNormalSampler DCLFGrassSamplerAt(DCLFGrassPbrSampler)
-#			define SampRMAOSSampler DCLFGrassSamplerAt(DCLFGrassPbrSampler)
-#			define SampSubsurfaceSampler DCLFGrassSamplerAt(DCLFGrassPbrSampler)
-#			define SampFuzzSampler DCLFGrassSamplerAt(DCLFGrassPbrSampler)
-#			define SampEmissiveSampler DCLFGrassSamplerAt(DCLFGrassPbrSampler)
-#			define TexNormalSampler DCLFGrassTextureAt(DCLFGrassNormal)
-#			define TexRMAOSSampler DCLFGrassTextureAt(DCLFGrassRmaos)
-#			define TexSubsurfaceSampler DCLFGrassTextureAt(DCLFGrassFeatures)
-#			define TexFuzzSampler DCLFGrassTextureAt(DCLFGrassFuzz)
-#			define TexEmissiveSampler DCLFGrassTextureAt(DCLFGrassEmissive)
-#			define TexDisplacementSampler DCLFGrassTextureAt(DCLFGrassDisplacement)
-#		endif
+#		define SampNormalSampler DCLFGrassSamplerAt(DCLFGrassPbrSampler)
+#		define SampRMAOSSampler DCLFGrassSamplerAt(DCLFGrassPbrSampler)
+#		define SampSubsurfaceSampler DCLFGrassSamplerAt(DCLFGrassPbrSampler)
+#		define SampFuzzSampler DCLFGrassSamplerAt(DCLFGrassPbrSampler)
+#		define SampEmissiveSampler DCLFGrassSamplerAt(DCLFGrassPbrSampler)
+#		define TexNormalSampler DCLFGrassTextureAt(DCLFGrassNormal)
+#		define TexRMAOSSampler DCLFGrassTextureAt(DCLFGrassRmaos)
+#		define TexSubsurfaceSampler DCLFGrassTextureAt(DCLFGrassFeatures)
+#		define TexFuzzSampler DCLFGrassTextureAt(DCLFGrassFuzz)
+#		define TexEmissiveSampler DCLFGrassTextureAt(DCLFGrassEmissive)
+#		define TexDisplacementSampler DCLFGrassTextureAt(DCLFGrassDisplacement)
+#	endif
 
 // The pixel stage's statics, first in its main: the bucket's diffuse, sampler and alpha reference as the vertex stage passed them.
 // The colour stages then read DCLFGrassStatics and the rest of the bucket's row. The depth stage reads no row.
 void DCLFGrassPixelStatics(PS_INPUT a_input)
 {
 	// The bucket's alpha reference takes the engine's (b11) place.
-#		if defined(RENDER_DEPTH)
+#	if defined(RENDER_DEPTH)
 	DCLFGrassDiffuse = a_input.BucketPixel.x;
 	DCLFGrassSampler = a_input.BucketPixel.y & 0x7FFFu;
 	AlphaTestRefRS = asfloat(a_input.BucketPixel.z);
-#		else
+#	else
 	DCLFGrassStatics(GRASS_BUCKET(a_input));
 	const uint4 textures = DeviceLoad(uint4, DeviceRefAdd(DCLFGrassBucketRow, kDCLFGrassBucketTextures), 4);
 	DCLFGrassDiffuse = textures.x;
 	DCLFGrassSampler = textures.z;
 	AlphaTestRefRS = asfloat(textures.w);
 	DCLFGrassShadowMask = DCLFGrassDrawUint(kDCLFGrassShadowMaskIndex);
-#			if defined(GRASS_LIGHTING) && defined(TRUE_PBR)
+#		if defined(GRASS_LIGHTING) && defined(TRUE_PBR)
 	PBRFlags = DeviceLoad(uint, DeviceRefAdd(DCLFGrassBucketRow, kDCLFGrassBucketPbrFlags), 4);
 	const uint4 pbrTextures = DeviceLoad(uint4, DeviceRefAdd(DCLFGrassBucketRow, kDCLFGrassBucketPbrTextures), 4);
 	DCLFGrassNormal = pbrTextures.x;
@@ -1002,12 +692,12 @@ void DCLFGrassPixelStatics(PS_INPUT a_input)
 	DCLFGrassFuzz = fuzzEmissive.x;
 	DCLFGrassEmissive = fuzzEmissive.y;
 	DCLFGrassDisplacement = DeviceLoad(uint, DeviceRefAdd(DCLFGrassBucketRow, kDCLFGrassBucketDisplacement), 4);
-#			endif
 #		endif
+#	endif
 }
 
-#		if defined(DCLF_TEX_FEEDBACK)
-#			include "Common/DCLFTextureFeedback.hlsli"
+#	if defined(DCLF_TEX_FEEDBACK)
+#		include "Common/DCLFTextureFeedback.hlsli"
 // The bucket's word follows the material slots' (TextureFeedback::kSlots).
 void DCLFGrassFeedback(uint a_bucket, float2 a_uv, float2 a_scale, uint2 a_pixel)
 {
@@ -1015,57 +705,15 @@ void DCLFGrassFeedback(uint a_bucket, float2 a_uv, float2 a_scale, uint2 a_pixel
 	if (DCLFTextureFeedbackPixel(a_pixel))
 		DCLFReportTexture(DeviceLoad(uint2, DeviceRefAdd(DCLFGrassDraw(), kDCLFGrassFeedback), 4), 65536 + a_bucket, dx, dy);
 }
-#		endif
-#	else
-SamplerState SampBaseSampler : register(s0);
-SamplerState SampShadowMaskSampler : register(s1);
-#	if defined(GRASS_LIGHTING) && defined(TRUE_PBR)
-SamplerState SampNormalSampler : register(s2);
-SamplerState SampRMAOSSampler : register(s3);
-SamplerState SampSubsurfaceSampler : register(s4);
-SamplerState SampFuzzSampler : register(s5);
-SamplerState SampEmissiveSampler : register(s6);
 #	endif
-
-Texture2D<float4> TexBaseSampler : register(t0);
-Texture2D<float4> TexShadowMaskSampler : register(t1);
-#	if defined(GRASS_LIGHTING) && defined(TRUE_PBR)
-Texture2D<float4> TexNormalSampler : register(t2);
-Texture2D<float4> TexRMAOSSampler : register(t3);
-// Texture-set slot 8 (featuresTexture0): sRGB subsurface color in RGB, linear opacity in alpha.
-Texture2D<float4> TexSubsurfaceSampler : register(t4);
-// Texture-set slot 7 (featuresTexture1): sRGB fuzz color in RGB, linear weight in alpha.
-Texture2D<float4> TexFuzzSampler : register(t5);
-// Texture-set slot 3: linear emissive color in RGB.
-Texture2D<float4> TexEmissiveSampler : register(t6);
-// Texture-set slot 4: linear displacement height in red.
-Texture2D<float4> TexDisplacementSampler : register(t7);
-#	endif
-
-cbuffer PerFrame : register(b0)
-{
-	float4 cb0_1[2] : packoffset(c0);
-	float4 VPOSOffset : packoffset(c2);
-	float4 cb0_2[7] : packoffset(c3);
-}
-
-cbuffer AlphaTestRefCB : register(b11)
-{
-	float AlphaTestRefRS : packoffset(c0);
-}
-#	endif  // DCLF_PULLED
 
 #	if !defined(RENDER_DEPTH)
 bool IsFullShading(PS_INPUT input)
 {
 #		if defined(GRASS_SIMPLE_SHADING)
 	return false;
-#		elif defined(DCLF_GRASS_RESOLVE)
-	return !GRASS_IS_FAR(input);
-#		elif defined(GRASS_OPTIMIZATIONS)
-	return input.GrassMeta.x <= 0.5;
 #		else
-	return true;
+	return !GRASS_IS_FAR(input);
 #		endif
 }
 #	endif
@@ -1146,17 +794,6 @@ uint2 main(PS_INPUT input) : SV_Target0
 }
 #	elif defined(GRASS_LIGHTING)
 #		if defined(TRUE_PBR)
-#			if !defined(DCLF_PULLED)
-cbuffer PerMaterial : register(b1)
-{
-	uint PBRFlags : packoffset(c0.x);
-	float3 PBRParams1 : packoffset(c0.y);  // roughness scale, specular level, emissive scale
-	float4 PBRParams2 : packoffset(c1);    // subsurface color, subsurface opacity
-	float4 PBRParams3 : packoffset(c2);    // fuzz color, fuzz weight
-	float4 PBRParams4 : packoffset(c3);    // subsurface balance, front/back specular weights, back roughness scale
-	float4 PBRParams5 : packoffset(c4);    // fuzz roughness (negative uses base roughness), displacement scale
-};
-#			endif
 
 #		endif
 #		include "Common/LightingEval.hlsli"
@@ -1180,9 +817,7 @@ float GetGrassRainWetness(float3 vertexNormal)
 PS_OUTPUT GRASS_PIXEL_MAIN(PS_INPUT input, bool frontFace : SV_IsFrontFace)
 {
 	PS_OUTPUT psout = (PS_OUTPUT)0;
-#			if defined(DCLF_PULLED)
 	DCLFGrassPixelStatics(input);
-#			endif
 #			if defined(DCLF_TEX_FEEDBACK)
 	DCLFGrassFeedback(GRASS_BUCKET(input), input.TexCoord.xy, 1.0, uint2(input.HPosition.xy));
 #			endif
@@ -1198,11 +833,7 @@ PS_OUTPUT GRASS_PIXEL_MAIN(PS_INPUT input, bool frontFace : SV_IsFrontFace)
 		discard;
 #			endif
 #			if defined(RENDER_DEPTH)
-#				ifdef GRASS_OPTIMIZATIONS
-	psout.PS.xyz = input.HPosition.zzz;
-#				else
 	psout.PS.xyz = input.Depth.xxx / input.Depth.yyy;
-#				endif
 	psout.PS.w = diffuseAlpha;
 	return psout;
 #			else
@@ -1221,9 +852,7 @@ PS_OUTPUT GRASS_PIXEL_MAIN(PS_INPUT input, bool frontFace : SV_IsFrontFace)
 	float2 uv = input.TexCoord.xy;
 	float3 normal = vertexNormal;
 	float4 rawRMAOS = float4(1, 0, 1, 0);
-#				ifdef GRASS_CULLED_INSTANCES
 	[branch] if (pbrDetail)
-#				endif
 	{
 #				if defined(EXTENDED_MATERIALS) && !defined(GRASS_PBR_NO_DISPLACEMENT)
 		[branch] if (SharedData::extendedMaterialSettings.EnableParallax && PBRParams5.y > 0.0 &&
@@ -1234,16 +863,14 @@ PS_OUTPUT GRASS_PIXEL_MAIN(PS_INPUT input, bool frontFace : SV_IsFrontFace)
 			float heightOffset = GRASS_SAMPLE(TexDisplacementSampler, SampNormalSampler, uv, 1.0).r - 0.5;
 			float2 parallaxUV = uv + viewDirTS.xy * (0.02 * PBRParams5.y * heightOffset / lerp(0.3, 1.0, saturate(viewDirTS.z)));
 
-#					if defined(DO_ALPHA_TEST) || defined(DCLF_PULLED)
 			// The pulled colour stage has no alpha test of its own: it shades what the depth pass kept.
 			// Keep the original shading UVs when the offset crosses the cutout.
 			float4 parallaxColor = GRASS_SAMPLE(TexBaseSampler, SampBaseSampler, parallaxUV, 1.0);
 			bool insideCutout = input.Color.w * parallaxColor.w >= AlphaTestRefRS;
 
 			parallaxUV = insideCutout ? parallaxUV : uv;
-#						if defined(DO_ALPHA_TEST)
+#					if defined(DO_ALPHA_TEST)
 			baseColor.xyz = insideCutout ? parallaxColor.xyz : baseColor.xyz;
-#						endif
 #					endif
 
 			uv = parallaxUV;
@@ -1268,9 +895,7 @@ PS_OUTPUT GRASS_PIXEL_MAIN(PS_INPUT input, bool frontFace : SV_IsFrontFace)
 	if (SharedData::grassLightingSettings.OverrideComplexGrassSettings)
 		grassBrightness *= SharedData::grassLightingSettings.BasicGrassBrightness;
 
-#				ifdef GRASS_CULLED_INSTANCES
 	grassBrightness *= GRASS_LOD_BRIGHTNESS(input);
-#				endif
 	linearBaseColor *= Color::PBRMaterialToLinear(grassBrightness.xxx);
 
 	// Blend clump shading after constructing the normal-map basis.
@@ -1565,42 +1190,15 @@ PS_OUTPUT GRASS_PIXEL_MAIN(PS_INPUT input, bool frontFace : SV_IsFrontFace)
 PS_OUTPUT GRASS_PIXEL_MAIN(PS_INPUT input, bool frontFace : SV_IsFrontFace)
 {
 	PS_OUTPUT psout = (PS_OUTPUT)0;
-#			if defined(DCLF_PULLED)
 	DCLFGrassPixelStatics(input);
-#			endif
 
 #			if defined(SKYLIGHTING_SHADOW_VIS)
 	float skylightingShadowVisibility = 1.0;
 #			endif
 
-#			if defined(DCLF_PULLED)
 	// The vertex stage made the test, from the texel the bucket's row packs where a streamed texture has only coarser mips
 	// (DCLFGrassPixelValues). It leaves True PBR grass out.
 	bool complex = GRASS_IS_COMPLEX(input);
-#			else
-	// Exclude TruePBR textures from the atlas test to avoid false positives.
-	const bool pbr = (Permutation::ExtraShaderDescriptor & Permutation::ExtraFlags::GrassPBR) != 0;
-#				ifdef GRASS_OPTIMIZATIONS
-#					if defined(RENDER_DEPTH)
-	const float isComplexMeta = input.IsComplex;
-#					else
-	const float isComplexMeta = input.GrassMeta.z;
-#					endif
-	bool complex = !pbr && isComplexMeta > 0.5;
-	[branch] if (!pbr && isComplexMeta < 0.0)
-#				else
-	bool complex = false;
-	[branch] if (!pbr)
-#				endif
-	{
-		float x, y;
-		TexBaseSampler.GetDimensions(x, y);
-		float3 layoutTexel = TexBaseSampler.Load(int3(0, (int)y - 1, 0)).xyz;
-		const float3 complexTest = layoutTexel * 2.0 - 1.0;
-		// Reject diffuse texels that resemble unit normals but point below the surface.
-		complex = complexTest.z > 0.0 && abs(length(complexTest) - 1.0) < SharedData::grassLightingSettings.ComplexGrassThreshold;
-	}
-#			endif
 
 	const float2 diffuseScale = float2(1.0, complex ? 0.5 : 1.0);
 	const float2 diffuseUV = float2(input.TexCoord.x, input.TexCoord.y * diffuseScale.y);
@@ -1613,12 +1211,7 @@ PS_OUTPUT GRASS_PIXEL_MAIN(PS_INPUT input, bool frontFace : SV_IsFrontFace)
 	if ((diffuseAlpha - AlphaTestRefRS) < 0)
 		discard;
 
-#				ifdef GRASS_OPTIMIZATIONS
-	// SV_POSITION.z already contains rasterized depth.
-	psout.PS.xyz = input.HPosition.zzz;
-#				else
 	psout.PS.xyz = input.Depth.xxx / input.Depth.yyy;
-#				endif
 	psout.PS.w = diffuseAlpha;
 #			else
 	float4 baseColor = GRASS_SAMPLE(TexBaseSampler, SampBaseSampler, diffuseUV, diffuseScale);
@@ -1679,9 +1272,7 @@ PS_OUTPUT GRASS_PIXEL_MAIN(PS_INPUT input, bool frontFace : SV_IsFrontFace)
 	if (!complex || SharedData::grassLightingSettings.OverrideComplexGrassSettings)
 		baseColor.xyz *= SharedData::grassLightingSettings.BasicGrassBrightness;
 
-#				ifdef GRASS_CULLED_INSTANCES
 	baseColor.xyz *= GRASS_LOD_BRIGHTNESS(input);
-#				endif
 
 	float roughness = saturate(1.0 - specColor.w);
 
@@ -1948,11 +1539,9 @@ PS_OUTPUT GRASS_PIXEL_MAIN(PS_INPUT input, bool frontFace : SV_IsFrontFace)
 	psout.Masks = float4(0, 0, Color::RGBToYCoCg(directionalAmbientColor).x, 0);
 	psout.Masks2 = float4(1.0 - vertexAO, 0, 0, 0);
 #			endif
-#			if !defined(RENDER_DEPTH)
 	psout.Diffuse.rgb = PreExposure::EncodeScene(psout.Diffuse.rgb);
-#				if defined(GRASS_LIGHTING)
+#			if defined(GRASS_LIGHTING)
 	psout.Specular.rgb = PreExposure::EncodeScene(psout.Specular.rgb);
-#				endif
 #			endif
 	return psout;
 }
@@ -1961,9 +1550,7 @@ PS_OUTPUT GRASS_PIXEL_MAIN(PS_INPUT input, bool frontFace : SV_IsFrontFace)
 PS_OUTPUT GRASS_PIXEL_MAIN(PS_INPUT input)
 {
 	PS_OUTPUT psout;
-#		if defined(DCLF_PULLED)
 	DCLFGrassPixelStatics(input);
-#		endif
 #		if defined(DCLF_TEX_FEEDBACK)
 	DCLFGrassFeedback(GRASS_BUCKET(input), input.TexCoord.xy, 1.0, uint2(input.HPosition.xy));
 #		endif
@@ -1979,11 +1566,7 @@ PS_OUTPUT GRASS_PIXEL_MAIN(PS_INPUT input)
 		discard;
 	}
 
-#			ifdef GRASS_OPTIMIZATIONS
-	psout.PS.xyz = input.HPosition.zzz;
-#			else
 	psout.PS.xyz = input.Depth.xxx / input.Depth.yyy;
-#			endif
 	psout.PS.w = diffuseAlpha;
 #		else
 	float4 baseColor = GRASS_SAMPLE(TexBaseSampler, SampBaseSampler, input.TexCoord.xy, 1.0);
@@ -1995,9 +1578,7 @@ PS_OUTPUT GRASS_PIXEL_MAIN(PS_INPUT input)
 
 	baseColor.xyz = Color::Albedo(ColorManagement::DiffuseToWorking(baseColor.xyz));
 
-#			ifdef GRASS_CULLED_INSTANCES
 	baseColor.xyz *= GRASS_LOD_BRIGHTNESS(input);
-#			endif
 
 	if (SharedData::lodBlendingSettings.DisableTerrainVertexColors)
 		input.Color.xyz = 1;
@@ -2075,17 +1656,8 @@ PS_OUTPUT GRASS_PIXEL_MAIN(PS_INPUT input)
 	}
 #			endif  // LIGHT_LIMIT_FIX
 
-#			if defined(DCLF_GRASS_RESOLVE)
 	float3 ddx = mul((float3x3)FrameBuffer::CameraView, DCLFGrassPositionDdx);
 	float3 ddy = mul((float3x3)FrameBuffer::CameraView, DCLFGrassPositionDdy);
-#			elif defined(GRASS_OPTIMIZATIONS)
-	float3 viewPosition = mul(FrameBuffer::CameraView, float4(input.WorldPosition.xyz, 1.0)).xyz;
-	float3 ddx = ddx_coarse(viewPosition);
-	float3 ddy = ddy_coarse(viewPosition);
-#			else
-	float3 ddx = ddx_coarse(input.ViewSpacePosition);
-	float3 ddy = ddy_coarse(input.ViewSpacePosition);
-#			endif
 	float3 normalVS = -normalize(cross(ddx, ddy));
 	float3 normal = normalize(FrameBuffer::ViewToWorld(normalVS, false));
 
@@ -2142,11 +1714,9 @@ PS_OUTPUT GRASS_PIXEL_MAIN(PS_INPUT input)
 	psout.Masks2 = float4(0, 0, 0, 0);
 #		endif
 
-#		if !defined(RENDER_DEPTH)
 	psout.Diffuse.rgb = PreExposure::EncodeScene(psout.Diffuse.rgb);
-#			if defined(GRASS_LIGHTING)
+#		if defined(GRASS_LIGHTING)
 	psout.Specular.rgb = PreExposure::EncodeScene(psout.Specular.rgb);
-#			endif
 #		endif
 	return psout;
 }

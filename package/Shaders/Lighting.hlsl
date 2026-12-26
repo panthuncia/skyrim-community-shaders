@@ -4,7 +4,7 @@
 #define LIGHTING
 #define PHYSSKY_CACHED_DIRLIGHT_TR
 
-#if defined(CS_ORG_BINDLESS) && !defined(DCLF_BINDLESS)
+#if defined(CS_ORG_BINDLESS)
 // The ORG build of the engine's Lighting draws, drawn by Drawcall Limit Fix's menu scenes family
 // (Features/DrawcallLimitFix/Features/MenuViews): a menu model's colour pass. A draw's engine constants (both stages' PerTechnique,
 // PerMaterial and PerGeometry, the alpha test reference), CS's permutation block, its textures' and samplers' heap indices and its
@@ -217,7 +217,7 @@ void DCLFPermutationStatics()
 #endif
 // ORG builds other than Drawcall Limit Fix's bind no terrain virtual texture (t23, t27, t32, t33), so their land blends its
 // layers directly, as with the virtual texture off.
-#if defined(CS_ORG_BINDLESS) && !defined(DCLF_BINDLESS)
+#if defined(CS_ORG_BINDLESS)
 #	undef EM_TERRAIN_VT
 #endif
 
@@ -399,22 +399,22 @@ cbuffer PerGeometry : register(b2)
 #		include "ExtendedMaterials/ExtendedMaterialsLodTerrain.hlsli"
 #	endif
 
-#	if defined(__hlsl_dx_compiler) && !defined(__spirv__)
+#		if !defined(__spirv__)
 // DXIL refuses two blocks at one register, and FrameBuffer's PerFrame is b12 too (SPIR-V lets both read the frame's VS b12). Space 1
 // keeps it apart; DCLF's D3D12 builds read both as VS b12 (DrawcallLimitFix FrameSource, DxilReflection).
 cbuffer VS_PerFrame : register(b12, space1)
-#	else
+#		else
 cbuffer VS_PerFrame : register(b12)
-#	endif
+#		endif
 {
 	row_major float3x3 ScreenProj : packoffset(c0);
 	row_major float4x4 ViewProj : packoffset(c8);
-#	if defined(SKINNED) || defined(DCLF_BINDLESS)
+#		if defined(SKINNED) || defined(DCLF_BINDLESS)
 	// posAdjust and its previous value (FrameBuffer's CameraPosAdjust and CameraPreviousPosAdjust): the
 	// skinning pivot, and under DCLF_BINDLESS also the eye the absolute object records are made relative to.
 	float3 BonesPivot : packoffset(c40);
 	float3 PreviousBonesPivot : packoffset(c41);
-#	endif  // SKINNED || DCLF_BINDLESS
+#		endif  // SKINNED || DCLF_BINDLESS
 };
 #	endif  // LIGHTING_ORG
 
@@ -492,11 +492,7 @@ static row_major float3x4 TextureProj = DCLF_VS_TEXTURE_PROJ;
 // Drawcall Limit Fix draws a pipeline's depth and colour from two vertex modules when the Z-prepass is pulled (DCLF_PULLED):
 // the colour pass tests EQUAL against that depth, so the clip position is precise in every DCLF build, to the bit the same.
 // So do the game's own passes under DXC, with Utility's depth (DXC_PRECISE there): FXC's output happened to match.
-#if defined(DCLF_BINDLESS) || defined(__hlsl_dx_compiler)
 #	define DCLF_PRECISE precise
-#else
-#	define DCLF_PRECISE
-#endif
 
 #	if defined(TREE_ANIM)
 float2 GetTreeShiftVector(float4 position, float4 color)
@@ -5439,14 +5435,12 @@ void DCLFRowStatics()
 	DCLFPerMaterialStatics();
 	DCLFPerGeometryStatics();
 	DCLFPermutationStatics();
-#		if defined(DCLF_BINDLESS)
-#			if defined(EMAT) && defined(LANDSCAPE)
+#		if defined(EMAT) && defined(LANDSCAPE)
 	DCLFTerrainHelperFlags = DCLFRowUint(DCLFMaterialRowAddress, kDCLFMaterialFeatureFlags);
-#			endif
+#		endif
 	// A reflection face's draws are reflection draws, as on D3D11: the pipeline row is shared with the main view's.
 	if (DCLFViewBits.x & kDCLFViewReflection)
 		Permutation::ExtraShaderDescriptor |= Permutation::ExtraFlags::InReflection;
-#		endif
 }
 
 #		if defined(DCLF_DEPTH_ALPHA)
@@ -5502,7 +5496,6 @@ void main(DCLF_DEPTH_ALPHA_VS_OUTPUT input)
 // The object's values the DCLF_BINDLESS build's statics hold, assigned once this draw's object word is known.
 void DCLFPixelObjectStatics()
 {
-#		if defined(DCLF_BINDLESS)
 	const DCLFPixelObjectRow row = DCLF_PIXEL_ROW;
 	MaterialData = DCLFPixelMaterialData(row);
 	EmitColor = row.EmitColorSSR.xyz;
@@ -5510,10 +5503,7 @@ void DCLFPixelObjectStatics()
 	ProjectedUVParams = DCLFExtras[DCLFObjects[DCLFObjectIndex].DCLFExtraOffset + 4];
 	ProjectedUVParams2 = DCLFExtras[DCLFObjects[DCLFObjectIndex].DCLFExtraOffset + 5];
 	ProjectedUVParams3 = DCLFExtrasProjectedGlobals;
-#			if defined(DCLF_BINDLESS_DRAW)
 	AlphaTestRefRS = row.AlphaTestRef;
-#			endif
-#		endif
 }
 
 // Drawcall Limit Fix's plain draws (DCLF_PULLED): the draw's object word and rows are its sequence's, as its vertex stage read them,

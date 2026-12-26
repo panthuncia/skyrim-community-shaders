@@ -1,35 +1,15 @@
 #include "LightLimitFix/Common.hlsli"
 
 // See ClusterBuildingCS.hlsl for the LLF_ORG_BINDLESS build.
-#if defined(LLF_ORG_BINDLESS)
-#	include "LightLimitFix/OrgBindless.hlsli"
-#	define LLF_WORLD_TO_VIEW(p) LLFWorldToView(p)
-#	define LLF_DECLARE_RESOURCES \
-		LLFLoadLatch(); \
-		StructuredBuffer<ClusterAABB> clusters = ResourceDescriptorHeap[ClustersIndex]; \
-		StructuredBuffer<Light> lights = ResourceDescriptorHeap[LightsIndex]; \
-		RWStructuredBuffer<uint> lightIndexCounter = ResourceDescriptorHeap[LightIndexCounterIndex]; \
-		RWStructuredBuffer<uint> lightIndexList = ResourceDescriptorHeap[LightIndexListIndex]; \
-		RWStructuredBuffer<LightGrid> lightGrid = ResourceDescriptorHeap[LightGridIndex];
-#else
-#	include "Common/FrameBuffer.hlsli"
-#	define LLF_WORLD_TO_VIEW(p) FrameBuffer::WorldToView(p)
-#	define LLF_DECLARE_RESOURCES
-
-cbuffer PerFrame : register(b0)
-{
-	uint LightCount;
-	uint3 pad0;  // Padding for 16-byte alignment: 4 -> 16 bytes
-	uint4 ClusterSize;
-}
-
-StructuredBuffer<ClusterAABB> clusters : register(t0);
-StructuredBuffer<Light> lights : register(t1);
-
-RWStructuredBuffer<uint> lightIndexCounter : register(u0);
-RWStructuredBuffer<uint> lightIndexList : register(u1);
-RWStructuredBuffer<LightGrid> lightGrid : register(u2);
-#endif
+#include "LightLimitFix/OrgBindless.hlsli"
+#define LLF_WORLD_TO_VIEW(p) LLFWorldToView(p)
+#define LLF_DECLARE_RESOURCES                                                                    \
+	LLFLoadLatch();                                                                              \
+	StructuredBuffer<ClusterAABB> clusters = ResourceDescriptorHeap[ClustersIndex];              \
+	StructuredBuffer<Light> lights = ResourceDescriptorHeap[LightsIndex];                        \
+	RWStructuredBuffer<uint> lightIndexCounter = ResourceDescriptorHeap[LightIndexCounterIndex]; \
+	RWStructuredBuffer<uint> lightIndexList = ResourceDescriptorHeap[LightIndexListIndex];       \
+	RWStructuredBuffer<LightGrid> lightGrid = ResourceDescriptorHeap[LightGridIndex];
 
 //references
 //https://github.com/pezcode/Cluster
