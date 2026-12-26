@@ -135,7 +135,7 @@ namespace DCLF::Features::ShadowMask
 	 * @brief The world's shadow masks (Main::RenderShadowMasks' call of SE 100423 / AE 107141), driven by CS with no engine function
 	 * called. kSHADOW_MASK is cleared to a_clear through the skeleton, and the draws are built from the light set with the snapshot's main
 	 * camera and run at the anchor. The lights' maps were given back on the game side, once the set was made (Shadows::Native::CaptureSet).
-	 * Render owner, in a native world frame.
+	 * Render owner.
 	 */
 	void DrawWorldMasks(const float a_clear[4]);
 

@@ -107,7 +107,7 @@ namespace DCLF::Features::Shadows::Sun
 
 	namespace
 	{
-		/** @brief The board a reader reads: native's render side the copy its light set carries (with its own step), else the board. */
+		/** @brief The board a reader reads: the render side the copy its light set carries (with its own step), else the board. */
 		const SunFrame& ReadBoard(std::uint32_t& a_frame)
 		{
 			if (const auto* boards = Native::AdoptedBoards(); boards && boards->sun) {

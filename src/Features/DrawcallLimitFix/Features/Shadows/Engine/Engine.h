@@ -43,7 +43,7 @@ namespace DCLF::Features::Shadows::Engine
 	 */
 	bool DrawLightMaps(const Native::ShadowLight& a_light);
 	/**
-	 * @brief Render thread, in a native menu scene render: a_light's Render bookkeeping (each descriptor's target and slice, the slice's
+	 * @brief Render thread, in a menu scene render: a_light's Render bookkeeping (each descriptor's target and slice, the slice's
 	 * clear and its light transform), with no view captured and no camera state left behind. A frustum or paraboloid light only; the
 	 * caller draws the maps. a_index advances as its Render would.
 	 */

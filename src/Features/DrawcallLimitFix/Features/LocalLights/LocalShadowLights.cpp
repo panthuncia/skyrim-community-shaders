@@ -176,7 +176,7 @@ namespace DCLF
 	std::uint32_t LocalShadowLights::SamplePointLights(Api::PointLight* a_out, std::uint32_t a_capacity)
 	{
 		std::uint32_t count = 0;
-		// A shadow light's values come from the light set in native.
+		// A shadow light's values come from the light set.
 		const auto putShadow = [&](const RE::BSShadowLight* a_light, std::uint32_t a_maskIndex) {
 			const auto* values = ValuesOf(a_light);
 			if (count >= a_capacity || !values || !values->hasNiLight || values->hidden)

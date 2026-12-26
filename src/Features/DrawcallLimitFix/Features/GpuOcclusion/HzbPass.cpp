@@ -49,8 +49,8 @@ namespace DCLF::Features::GpuOcclusion
 			return state;
 		}
 
-		// Runs after DCLF's depth draws, so it holds native and DCLF occluders. On AE it runs before the first-person depth and
-		// room stencil draws, which only means fewer occluders. SPD avoids a full barrier per level.
+		// Runs after DCLF's depth draws, so it holds their occluders. The first-person depth comes later, which only means fewer occluders.
+		// SPD avoids a full barrier per level.
 		std::shared_ptr<org::RenderPass> MakePass(const Api::PassContext& a_context)
 		{
 			if (!a_context.PhaseTwo())

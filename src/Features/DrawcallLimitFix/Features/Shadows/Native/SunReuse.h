@@ -21,7 +21,7 @@ namespace DCLF::Features::Shadows::Native
 	};
 
 	/** @brief How many render frames a cascade's map may be reused before it is drawn again, nearest cascade first; 0 is never reused.
-	 * The same as D3D11's. It bounds how far a moving caster's shadow lags. */
+	 * It bounds how far a moving caster's shadow lags. A map that runs out while another is drawn waits one frame more. */
 	inline constexpr std::array<std::uint32_t, 3> kSunReuseFrames{ 0, 8, 16 };
 
 	/**

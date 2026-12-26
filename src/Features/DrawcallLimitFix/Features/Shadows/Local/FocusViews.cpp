@@ -35,7 +35,7 @@ namespace DCLF::Features::Shadows::Local
 
 	void FocusCamera(Api::ShadowSourceCamera& a_camera)
 	{
-		// Native's render side reads the copy its light set carries.
+		// The render side reads the copy its light set carries.
 		const auto* boards = Native::AdoptedBoards();
 		const auto& board = boards && boards->focus ? *boards->focus : FocusBoard();
 		const std::uint32_t frame = boards && boards->focus ? board.sceneFrame : a_camera.sceneFrame;

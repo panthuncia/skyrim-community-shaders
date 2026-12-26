@@ -5,7 +5,7 @@
 // split distances, camera, texel snapping, clip planes, viewport and accumulator. It writes the same fields the engine's function
 // writes, in place, and returns what it returns.
 //
-// Also here: the render side's refit of those cascades to the camera a native render frame is drawn with (RefitSun).
+// Also here: the render side's refit of those cascades to the camera a render frame is drawn with (RefitSun).
 
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include <array>
