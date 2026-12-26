@@ -8,6 +8,15 @@
 #include <functional>
 #include <winrt/base.h>
 
+/** @brief What the input poll's limiter takes from the render thread. */
+struct UpscalingPollPacing
+{
+	float renderedLimit = 0.0f;  // Upscaling::GetRenderedFrameRateLimit
+	// Shown frames per rendered one where the limit is on the shown frames (DLSS-G), for a limit in rendered frames. Else 1.
+	std::uint16_t externalLimitFactor = 1;
+	bool reflex = false;  // Upscaling::GetEffectiveReflex
+};
+
 /** @brief Provides temporal upscaling and frame generation. */
 struct Upscaling : Feature
 {
@@ -204,6 +213,11 @@ public:
 	static int ResolveFrameRateDivisor(int a_saved, int a_refresh);
 
 	[[nodiscard]] int GetMonitorRefreshRate() const;
+
+	/** @brief Publishes the limiter's values, and asks for the display's refresh rate again once a second. Render thread, at every present. */
+	void PublishPacing();
+	/** @brief The values the last present published. Any thread. */
+	[[nodiscard]] UpscalingPollPacing PublishedPacing() const { return pollPacing.load(std::memory_order_acquire); }
 	static constexpr float kMinReflexFps = 20.0f, kMaxReflexFps = 240.0f;
 	/** @brief The cap on shown frames, generated ones included: the tighter of the Frame Rate setting and the Reflex cap
 	 * (reflexUseFPSLimit). Zero when uncapped. */
@@ -240,8 +254,12 @@ private:
 	/** @brief Hands the frame's inputs to the selected frame generation. a_hudless: the frame's hudless colour was copied. */
 	void PrepareFrameGeneration(bool a_hudless);
 
-	// Whether the last present carried interpolation inputs. The present writes it, the input poll's limiter reads it.
+	// Whether the last present carried interpolation inputs.
 	std::atomic<bool> presentHasInputs{ false };
+	std::atomic<UpscalingPollPacing> pollPacing{};
+	static_assert(std::atomic<UpscalingPollPacing>::is_always_lock_free);
+	// The display's refresh rate as last read, 0 before the first read.
+	std::atomic<int> displayRefreshHz{ 0 };
 
 	struct Main_UpdateJitter
 	{
