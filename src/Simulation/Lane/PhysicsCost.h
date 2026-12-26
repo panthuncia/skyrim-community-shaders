@@ -5,8 +5,8 @@
 /**
 * @brief The Havok step's timing and the plugin lease.
 *
-* - The lease: with Improved Camera loaded, the main tick and HUDMenu::PostDisplay wait while a step runs, so its collision bumper
-*   never swaps the player's shape beside a step.
+* - The lease: with Improved Camera loaded, the main tick waits for a running step, and no step starts while HUDMenu::PostDisplay
+*   runs its hook, which can swap the player's shape.
 * - CS_HAVOK_TIMING=1: the ragdoll loop's timings, for baselines. They go to the log with Physics' segment tables.
 */
 namespace Simulation::PhysicsCost

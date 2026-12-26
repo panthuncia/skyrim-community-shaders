@@ -121,11 +121,11 @@ namespace Snapshot
 
 		/**
 		* @brief The render side retires the snapshot it rendered last in a_lastFrame: its UI stream goes to the render lane, the rest
-		* to the engine lane. Render side, at adoption.
+		* to the frame lane. Render side, at adoption.
 		*/
 		void RenderedSnapshot(std::shared_ptr<const FrameSnapshot>&& a_snapshot, std::uint64_t a_lastFrame);
 
-		/** @brief A producer lets go of a snapshot reference through the engine lane, at its next drain. Any thread. */
+		/** @brief A producer lets go of a snapshot reference through the frame lane, at its next drain. Any thread. */
 		void LetGo(std::shared_ptr<const FrameSnapshot>&& a_snapshot);
 
 		/** @brief Main thread, after the update's frame jobs. Lets go of the engine lane's entries whose GPU work is done. */

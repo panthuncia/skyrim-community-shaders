@@ -22,7 +22,7 @@ namespace Simulation::Lane
 			std::atomic<std::uint32_t> g_openSite{ 0 };  // the open window's site (WindowSite), stored before it opens
 			thread_local std::uint32_t t_writerDepth = 0;
 			thread_local bool t_counted = false;
-			// Runs on the writer's thread once its outermost writer span ends, after the read window may open (AfterWriter).
+			// Runs on the writer's thread once its outermost writer span ends, after the read window may open (SetAfterWriter).
 			void (*g_afterWriter)() = nullptr;
 		}
 	}

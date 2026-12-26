@@ -27,7 +27,7 @@ namespace Scheduling::EngineTimeline
 	* @brief Cuts one thread's time between the first and the last of a_cuts into pieces, each owned by the innermost span open then.
 	*
 	* a_emit(interval, span or kNone, start, end) is called in the order of time, and the pieces of an interval add up to it exactly.
-	* a_cuts must rise. A span that ends after the one around it is cut there.
+	* a_cuts must rise.
 	*/
 	template <class F>
 	void Flatten(std::span<const Span> a_spans, std::span<const Point> a_cuts, F&& a_emit)

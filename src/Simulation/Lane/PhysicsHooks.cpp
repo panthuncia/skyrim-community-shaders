@@ -323,7 +323,7 @@ namespace Simulation::Physics
 			if (loaded.empty())
 				logger::info("[Physics] no unchecked Havok plugin is loaded: an overlapped lane step runs its Havok step in the tail");
 			else
-				logger::warn("[Physics] {} use the Havok world and are not checked against a step beside the main passes: every lane step runs inside its pass, which costs frame time and is not tested", loaded);
+				logger::warn("[Physics] {} use the Havok world and are not checked against a step beside the main passes: every lane step runs inside its pass, which costs frame time", loaded);
 		}
 	}
 }

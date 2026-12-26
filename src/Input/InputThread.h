@@ -6,9 +6,9 @@
 * @brief The input thread.
 *
 * One thread reads the mouse and the gamepad at the devices' own rate and publishes running totals that any thread reads without
-* blocking. The mouse comes from Raw Input on a message-only window (RIDEV_INPUTSINK, never RIDEV_NOLEGACY). Counts and buttons
-* count only while a window of this process is in the foreground. The gamepad is polled with XInput every millisecond while one
-* is connected; XInput reads do not consume anything, so the game keeps its own read.
+* blocking. The mouse comes from Raw Input on a message-only window (RIDEV_INPUTSINK, never RIDEV_NOLEGACY). Counts are added
+* only while a window of this process is in the foreground; buttons are always tracked. The gamepad is polled with XInput every
+* millisecond while one is connected; XInput reads do not consume anything, so the game keeps its own read.
 *
 * DirectInput's mouse registers Raw Input for itself when it is acquired, and a process has one Raw Input target per device class,
 * so the two cannot both read. The game's mouse read is therefore served from these totals (InputTap), and the game never acquires
