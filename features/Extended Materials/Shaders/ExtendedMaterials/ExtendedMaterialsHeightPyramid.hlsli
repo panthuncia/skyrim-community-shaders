@@ -1,7 +1,7 @@
 #ifndef EXTENDED_MATERIALS_HEIGHT_PYRAMID_HLSLI
 #define EXTENDED_MATERIALS_HEIGHT_PYRAMID_HLSLI
 
-// The cell grid a mesh's height trace steps through (ExtendedMaterialsHeightTrace.hlsli). A trace knows no more of the height
+// The cell grid a mesh's shadow trace steps through (ExtendedMaterialsHeightTrace.hlsli). A trace knows no more of the height
 // texture than its full range, so every cell of every level has the bounds (0, 1).
 
 namespace ExtendedMaterials

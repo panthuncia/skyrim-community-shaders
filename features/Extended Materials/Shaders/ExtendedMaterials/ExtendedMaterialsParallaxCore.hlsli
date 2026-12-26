@@ -1,8 +1,8 @@
 #ifndef EXTENDED_MATERIALS_PARALLAX_CORE_HLSLI
 #define EXTENDED_MATERIALS_PARALLAX_CORE_HLSLI
 
-// Parallax occlusion mapping and parallax soft shadows for meshes and landscape, both traced
-// through a grid of cells (ExtendedMaterialsHeightTrace.hlsli).
+// Parallax occlusion mapping and parallax soft shadows for meshes and landscape. View rays take even
+// steps; a mesh's shadow ray is traced through a grid of cells (ExtendedMaterialsHeightTrace.hlsli).
 //
 // View ray: it enters the height field at normalized height 1, at UV coords + V * minHeight,
 // and leaves at height 0, maxHeight further along -V, where V is the tangent-space view
@@ -37,6 +37,64 @@ float2 MeshParallaxHeightBounds(DisplacementParams params)
 #	define EM_TRACE_HEIGHT(UV) MeshParallaxHeight(UV, mip, tex, texSampler, channel, params, applyMeshTV, meshOffset)
 #	include "ExtendedMaterials/ExtendedMaterialsHeightTrace.hlsli"
 
+/// Parameter s in [0, 1] where the view ray first meets a mesh's height field: the ray is at UV start + delta * s and height 1 - s.
+/// hit is false when it leaves the height range unmet.
+///
+/// Even steps along the ray, not a walk over grid cells: a mesh's cells hold no bounds to skip by, and samples at cell borders
+/// jump from one pixel to the next where a groove crosses the grid, which draws the groove's edge as a comb.
+float MarchMeshParallax(float2 start, float2 delta, float mip, out bool hit, Texture2D<float4> tex, SamplerState texSampler, uint channel, DisplacementParams params, bool applyMeshTV, StochasticOffsets meshOffset)
+{
+	hit = false;
+	float2 textureDims;
+	tex.GetDimensions(textureDims.x, textureDims.y);
+	const float rayTexels = length(delta * textureDims) * exp2(-max(mip, 0.0));
+	const float rayCells = (abs(delta.x) + abs(delta.y)) * (float)(PyramidBaseCells >> PyramidMinLevel(mip));
+	const float stepLimit = clamp(ceil(rayCells), ParallaxMeshSteps, (float)ParallaxTraceMaxIterations);
+	const uint steps = (uint)clamp(ceil(rayTexels * 0.5), 1.0, stepLimit);
+
+	// The ray is above every height until it reaches the highest.
+	const float top = MeshParallaxHeightBounds(params).y;
+	const float sTop = saturate(1.0 - top);
+	float sLo = sTop;
+	float fLo = top - (1.0 - sTop);
+	float sHi = 1.0;
+	float fHi = 0.0;
+	[loop] for (uint i = 1; i <= steps; i++)
+	{
+		const float si = lerp(sTop, 1.0, i / (float)steps);
+		const float fi = MeshParallaxHeight(start + delta * si, mip, tex, texSampler, channel, params, applyMeshTV, meshOffset) - (1.0 - si);
+		[branch] if (fi >= 0.0)
+		{
+			hit = true;
+			sHi = si;
+			fHi = fi;
+			break;
+		}
+		sLo = si;
+		fLo = fi;
+	}
+
+	float result = 1.0;
+	[branch] if (hit)
+	{
+		// One sample near the secant's crossing, then the secant of the half that holds it.
+		const float sMid = lerp(sLo, sHi, clamp(-fLo * rcp(max(fHi - fLo, 1e-6)), 0.1, 0.9));
+		const float fMid = MeshParallaxHeight(start + delta * sMid, mip, tex, texSampler, channel, params, applyMeshTV, meshOffset) - (1.0 - sMid);
+		[flatten] if (fMid >= 0.0)
+		{
+			sHi = sMid;
+			fHi = fMid;
+		}
+		else
+		{
+			sLo = sMid;
+			fLo = fMid;
+		}
+		result = lerp(sLo, sHi, saturate(-fLo * rcp(max(fHi - fLo, 1e-6))));
+	}
+	return result;
+}
+
 /// Parallax-displaced UV of a mesh, whose height is `channel` of tex.
 float2 GetParallaxCoords(float distance, float2 coords, float mipLevel, float3 viewDir, float3x3 tbn, float noise, Texture2D<float4> tex, SamplerState texSampler, uint channel, DisplacementParams params, bool applyMeshTV, StochasticOffsets meshOffset, out float2 surfaceHeight)
 {
@@ -52,8 +110,7 @@ float2 GetParallaxCoords(float distance, float2 coords, float mipLevel, float3 v
 		const float2 delta = -viewDirTS.xy * maxHeight;
 
 		bool hit;
-		const float s = TraceParallaxMarchMesh(start, delta, PyramidMinLevel(mipLevel), PyramidTexelsPerUV(mipLevel), hit,
-			mipLevel, tex, texSampler, channel, params, applyMeshTV, meshOffset);
+		const float s = MarchMeshParallax(start, delta, mipLevel, hit, tex, texSampler, channel, params, applyMeshTV, meshOffset);
 
 		surfaceHeight = float2(saturate(1.0 - s), hit ? smoothstep(0.0, 0.01, params.HeightScale) : 0.0);
 		result = start + delta * s;

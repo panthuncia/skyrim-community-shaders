@@ -1,111 +1,19 @@
-// Ray traces through a height field in levels of cells (ExtendedMaterialsHeightPyramid.hlsli),
+// Shadow trace through a height field in levels of cells (ExtendedMaterialsHeightPyramid.hlsli),
 // shared by every parallax source. Included once per source (no include guard), inside namespace
 // ExtendedMaterials, with:
-//   EM_TRACE_SUFFIX            appended to the function names (TraceParallaxMarch<Suffix>, ...)
+//   EM_TRACE_SUFFIX            appended to the function name (TraceParallaxShadow<Suffix>)
 //   EM_TRACE_PARAMS            the source's extra parameters, with a leading comma
 //   EM_TRACE_BOUNDS(UV, LEVEL) normalized (min, max) height over the level-LEVEL cell at UV
 //   EM_TRACE_HEIGHT(UV)        normalized height at UV
-// Heights are the march's normalized units: the view ray enters at 1 and leaves at 0.
+// Heights are the view march's normalized units: the view ray enters at 1 and leaves at 0.
 // The macros are undefined at the end.
 //
 // Traversal (maximum mipmaps, Tevs et al. 2008; quadtree displacement mapping, Drobot 2009):
 // a cell whose maximum the ray clears is skipped whole and the trace steps up a level;
-// otherwise the ray advances to the maximum's plane and steps down. A walked cell stays at its level. At the finest level the
-// sample footprint allows, the segment is walked with real heights, and a crossing is
-// refined by bisection, then a secant step.
+// otherwise it steps down. A sampled cell stays at its level.
 
 #define EM_TRACE_CAT_(A, B) A##B
 #define EM_TRACE_CAT(A, B) EM_TRACE_CAT_(A, B)
-
-/// Parameter s in [0, 1] where the view ray first meets the height field. The ray is at UV
-/// start + delta * s and height 1 - s. hit is false when it leaves the height range unmet.
-/// texelsPerUV: height texels per UV at the sampled mip, which sets the fine walk's spacing.
-float EM_TRACE_CAT(TraceParallaxMarch, EM_TRACE_SUFFIX)(float2 start, float2 delta, uint minLevel, float texelsPerUV, out bool hit EM_TRACE_PARAMS)
-{
-	hit = false;
-	const uint startLevel = PyramidStartLevelOf(delta, minLevel, PyramidBaseCells, PyramidLevels);
-	uint level = startLevel;
-	float s = 0.0;
-	float sLo = 0.0;
-	float sHi = 0.0;
-	float fLo = 0.0;
-	float fHi = 0.0;
-
-	[loop] for (uint i = 0; i < ParallaxTraceMaxIterations && s < 1.0; i++)
-	{
-		const float2 uv = start + delta * s;
-		const float n = (float)(PyramidBaseCells >> level);
-		const float2 cellsPerParam = delta * n;
-		const float sExit = min(s + PyramidCellExit(uv, n, cellsPerParam), 1.0);
-		const float2 bounds = EM_TRACE_BOUNDS(uv, level);
-		const float sTop = 1.0 - bounds.y;
-
-		[branch] if (sTop >= sExit)
-		{
-			// The ray stays above this cell's maximum.
-			s = sExit + PyramidCellNudge(cellsPerParam);
-			level = min(level + 1, startLevel);
-			continue;
-		}
-
-		s = max(s, sTop);
-		[branch] if (level > minLevel)
-		{
-			level--;
-			continue;
-		}
-
-		// Finest usable level: walk the segment with real heights, about one sample per 2 texels.
-		const float segmentTexels = (sExit - s) * length(delta) * texelsPerUV;
-		const uint samples = (uint)clamp(ceil(segmentTexels * 0.5), 1.0, 4.0);
-		float sPrev = s;
-		// The height here is at most bounds.y, so the ray is at or above the surface.
-		float fPrev = bounds.y - (1.0 - s);
-		[loop] for (uint k = 1; k <= samples; k++)
-		{
-			const float sk = lerp(s, sExit, k / (float)samples);
-			const float fk = EM_TRACE_HEIGHT(start + delta * sk) - (1.0 - sk);
-			[branch] if (fk >= 0.0)
-			{
-				hit = true;
-				sLo = sPrev;
-				fLo = fPrev;
-				sHi = sk;
-				fHi = fk;
-				break;
-			}
-			sPrev = sk;
-			fPrev = fk;
-		}
-		[branch] if (hit) break;
-
-		// Stay at the finest level: on rough relief its neighbour needs walking too, and only a skipped cell climbs.
-		s = sExit + PyramidCellNudge(cellsPerParam);
-	}
-
-	// One return: fxc reports an early return under [branch] here as an uninitialized variable (X4000).
-	float result = saturate(s);
-	[branch] if (hit)
-	{
-		[loop] for (uint j = 0; j < ParallaxTraceBisections; j++)
-		{
-			const float sMid = 0.5 * (sLo + sHi);
-			const float fMid = EM_TRACE_HEIGHT(start + delta * sMid) - (1.0 - sMid);
-			[flatten] if (fMid >= 0.0)
-			{
-				sHi = sMid;
-				fHi = fMid;
-			}
-			else
-			{
-				sLo = sMid;
-				fLo = fMid;
-			}
-		}
-		result = lerp(sLo, sHi, saturate(-fLo * rcp(max(fHi - fLo, 1e-6))));
-	}
-	return result;
-}
 
 /// Light-cone visibility (before ParallaxShadowFinish) of the shadow ray from (uv0, h0); see
 /// ParallaxShadowRay. Cells the ray clears by the whole cone are skipped, a cell whose minimum
