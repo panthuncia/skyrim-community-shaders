@@ -44,6 +44,16 @@ namespace
 		return { std::lerp(previous.density, current.density, share), std::lerp(previous.storm, current.storm, share), std::lerp(previous.wind, current.wind, share) };
 	}
 
+	/** @brief Share of a cloud layer the weather shows, 0-1, blended through the transition. Needs a current weather. */
+	float GetCloudLayerShare(const RE::Sky* a_sky, int a_layer)
+	{
+		const auto shown = [a_layer](const RE::TESWeather* a_weather) {
+			return a_weather->cloudLayerDisabledBits & (1u << a_layer) ? 0.0f : 1.0f;
+		};
+		const float current = shown(a_sky->currentWeather);
+		return a_sky->lastWeather ? std::lerp(shown(a_sky->lastWeather), current, std::clamp(a_sky->currentWeatherPct, 0.0f, 1.0f)) : current;
+	}
+
 	RealRain::SkyColors GetSkyColors(const RE::Sky* a_sky)
 	{
 		RealRain::SkyColors colors{};
@@ -55,14 +65,15 @@ namespace
 
 		// The cloud layers the vanilla sky draws: colours averaged by layer opacity, and the sky share they cover together
 		const auto* clouds = a_sky->clouds;
-		if (!clouds)
+		if (!clouds || !a_sky->currentWeather)
 			return colors;
 		RE::NiColor sum{};
 		float weight = 0.0f;
 		float clear = 1.0f;
 		const int layers = std::min<int>(clouds->numLayers, RE::Clouds::kTotalLayers);
 		for (int i = 0; i < layers; ++i) {
-			const float alpha = std::clamp(clouds->alphas[i], 0.0f, 1.0f);
+			// Layers the weather disables are only hidden: they keep their geometry, colour and alpha.
+			const float alpha = std::clamp(clouds->alphas[i], 0.0f, 1.0f) * GetCloudLayerShare(a_sky, i);
 			if (!clouds->clouds[i] || alpha <= 0.0f)
 				continue;
 			sum.red += clouds->colors[i].red * alpha;
