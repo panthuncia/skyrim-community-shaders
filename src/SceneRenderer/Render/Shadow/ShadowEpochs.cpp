@@ -5,7 +5,6 @@
 #include "SceneRenderer/Render/Shadow/ShadowEpochs.h"
 #include "Diagnostics/History/History.h"
 #include "RenderGraph/Fatal.h"
-#include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/Extensions/Commits.h"
 #include "SceneRenderer/Extensions/ObjectContributors.h"
 #include "SceneRenderer/Extensions/ShadowViews.h"
@@ -20,7 +19,6 @@
 #include "SceneRenderer/Render/Internal.h"
 #include "SceneRenderer/Render/Resources/FrameRecords.h"
 #include "SceneRenderer/Shading/FrameGlobals.h"
-#include "Snapshot/EngineReads.h"
 #include "Utils/Switches.h"
 #include "Utils/Zones.h"
 
@@ -217,7 +215,7 @@ namespace SceneRenderer
 			struct ShadowCommit
 			{
 				ShadowResources& resources;
-				ShadowPayload& payload;
+				const ShadowPayload& payload;
 				const PayloadVersions& parts;
 				const NamedVersions& adopted;
 				CommitUploads& uploads;
@@ -339,7 +337,7 @@ namespace SceneRenderer
 					// BuildDraws tests each input's entry sphere against the sun's full-frustum processes, written once per frame.
 					if (view.sunView) {
 						if (!sunEntryOffset)
-							sunEntryOffset = WriteSunEntryRegion(latchBlock, latchLayout, latchRun, payload.inputs.sunEntryProcesses);
+							sunEntryOffset = WriteSunEntryRegion(latchBlock, latchLayout, latchRun, a_commit.in.sunEntryProcesses);
 						latch.sunEntryOffset = sunEntryOffset;
 					}
 					// The shape's state, which its buckets follow. The view's may have changed since the shape was made, and its row would
@@ -384,7 +382,6 @@ namespace SceneRenderer
 				auto& held = Draws::shadowLatchRegions.Of(latchRun, target.latch, a_revisionShape, 0);
 				const std::uint32_t seedsIndex = CullBindingIndex(Api::CullBindingSlot::RootSeeds, scene, frameNumber, a_commit.adopted);
 				const std::uint32_t statesIndex = CullBindingIndex(Api::CullBindingSlot::RootStates, scene, frameNumber, a_commit.adopted);
-				static const REL::Relocation<const std::uint8_t*> fadesOn{ REL::Offset(Engine::Address::kFadesOn) };
 				const auto inputCount = static_cast<std::uint32_t>(a_commit.payload.Inputs());
 				const auto layouts = LayoutOf(target);
 				std::uint32_t latched = 0;
@@ -402,7 +399,7 @@ namespace SceneRenderer
 					// Match the engine's occlusion cull. Never draw a root the main camera faded out or has not seen yet.
 					auto latch = ShadowViewLatch(view, inputCount, frameNumber, seedsIndex);
 					const auto& map = Extensions::OcclusionMapOf(v);
-					latch.cullFlags = 1u | (map.minRadius ? kCullMinRadius : 0u) | (*fadesOn.get() ? kCullFadeOnVisible : 0u) | KeyWordOf(mode);
+					latch.cullFlags = 1u | (map.minRadius ? kCullMinRadius : 0u) | (FrameGlobals::Current().fadesOn ? kCullFadeOnVisible : 0u) | KeyWordOf(mode);
 					// Skylighting's probe grid floor, as an upward-facing cull plane at this commit's height.
 					if (map.floorHeight) {
 						latch.cullPlanes[0][0] = 0.0f;
@@ -642,7 +639,7 @@ namespace SceneRenderer
 		const std::vector<ShadowViewLayout>& layouts = engine.shadowPlacements;
 		const std::uint32_t epoch = EpochOfShape(ShapeKind::Shadow, kShadowShape);
 		const auto revision = impl->RevisionOf(epoch);
-		const std::shared_ptr<ShadowPayload> ahead = impl->installedDraws ? impl->installedDraws->shadow : nullptr;
+		const std::shared_ptr<const ShadowPayload> ahead = impl->installedDraws ? impl->installedDraws->shadow : nullptr;
 		if (!revision || !ahead || ahead->inputs.addresses.identity != in.addresses.identity) {
 			if (revision && impl->shadowUnbuilt++ == 0)
 				logger::warn("[DCLF] the shadow epoch of frame {} has no payload for its resources in the installed publication: not submitted <- UNBUILT", frameNumber);
@@ -664,9 +661,7 @@ namespace SceneRenderer
 			TracyCZoneN(shadowPrepareZone, "CS.DCLF.ShadowInputs.Prepare", true);
 			const auto prepareStart = std::chrono::steady_clock::now();
 			++stats.async[kAsyncShadow].used;
-			// The publication was built before this frame's full-frustum cull, so take the current processes.
-			ahead->inputs.sunEntryProcesses = in.sunEntryProcesses;
-			ShadowPayload& payload = *ahead;
+			const ShadowPayload& payload = *ahead;
 			// The payload's buffers are already uploaded.
 			const PayloadVersions& parts = *impl->InstalledPayload();
 			Draws::HoldShadowCommit(payload, impl->adoptedSnapshot, owners.List());
@@ -733,7 +728,7 @@ namespace SceneRenderer
 					impl->SubmitRevisionRecording(epoch, *revision.recordings,
 						Draws::ShadowVariantToSubmit(commit, latchRun, revision.shape->Value<ShadowVariants>()->shapes, active));
 				}
-				Direct::ShadowCommitted({ revisionShape, resources, &adopted, directViews, payload.inputs.sunEntryProcesses, &payload.materialRows, latchRun });
+				Direct::ShadowCommitted({ revisionShape, resources, &adopted, directViews, in.sunEntryProcesses, &payload.materialRows, latchRun });
 			} else {
 				FrameValues::Get().LatchScatter(latchRun);
 				impl->SubmitRevisionRecording(epoch, *revision.recordings, Draws::ShadowVariantToSubmit(commit, latchRun, revision.shape->Value<ShadowVariants>()->shapes, active));
@@ -753,10 +748,9 @@ namespace SceneRenderer
 		shadowStats.blocksMs += blocksMs;
 		shadowStats.executeMs += totalMs - bodyMs;  // the graph's own overhead
 		shadowStats.cpuMs += totalMs;
-		if (!ok) {
-			logger::error("[DCLF] the shadow epoch failed; the render graph is disabled");
+		// A failed epoch has stopped the game. This one ran out of published copies, which the runtime notes.
+		if (!ok)
 			return notReady(ShadowNotReady::Epoch);
-		}
 		engine.NoteShadowEpochDrawn(*ahead, modeUsed, frameNumber, epochRun, mapsDrawn, occlusionMs, shadowStats);
 		impl->revisions.occlusionSubmitted += mapsDrawn != 0;
 		return mapsNotDrawn(mapsDrawn);
@@ -836,7 +830,6 @@ namespace SceneRenderer
 		// because it is posted before this frame's UpdateCamera.
 		Api::SunEntryPlanesSink entryPlanes(in.sunEntryProcesses);
 		(void)Extensions::SampleSunEntryPlanes(entryPlanes, in.frameNumber);
-		in.addresses.constants = a_resources.constantsAddress;
 		in.addresses.placementsIndex = FrameValues::Get().PlacementsIndex();
 		in.addresses.palettesIndex = FrameValues::Get().PalettesIndex();
 		in.addresses.shadingIndex = FrameValues::Get().ShadingIndex();

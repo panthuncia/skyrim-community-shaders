@@ -22,10 +22,8 @@ namespace SceneRenderer
 			auto pool = std::make_shared<IndexPool>();
 			pool->program = kIndexPoolProgram.Get();
 			pool->dispatchSignature = CreateDispatchSignature(a_device, pool->program->layout->GetHandle());
-			if (!pool->dispatchSignature) {
-				logger::warn("[DCLF] The index pool's copy program could not be created");
-				return nullptr;
-			}
+			if (!pool->dispatchSignature)
+				::RenderGraph::Fatal("Drawcall Limit Fix", "the index pool's dispatch signature could not be created");
 			// Units are 16-bit indices. The pool is DCLF's largest table, so it grows by a quarter rather than to a power of two.
 			pool->indices = MakeVersioned(CreateWords((a_small ? 4096u : kInitialPoolIndices) / 2, true, "cs.dclf.index-pool"),
 				{ .extent = { 0, sizeof(std::uint16_t), 4 }, .policy = org::services::GrowthPolicy::Headroom(25, 2) });

@@ -313,8 +313,6 @@ namespace SceneRenderer
 		}
 
 		stats.cpuMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
-		if (!ok)
-			logger::error("[DCLF] The main-pass epoch failed; the render graph is disabled");
 	}
 
 	const Draws::SceneBuffers* IndirectDraws::Scene() const

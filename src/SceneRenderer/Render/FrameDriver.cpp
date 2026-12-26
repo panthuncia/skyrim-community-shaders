@@ -52,7 +52,6 @@
 #include "SceneRenderer/Render/Epochs/ScheduleExecutor.h"
 #include "SceneRenderer/Render/Epochs/Segments.h"
 #include "SceneRenderer/Render/IndirectDraws.h"
-#include "SceneRenderer/Render/Shadow/ShadowPoints.h"
 #include "SceneRenderer/Scene/Coordinator/Coordinator.h"
 #include "SceneRenderer/Scene/Model/Publication.h"
 #include "SceneRenderer/Scene/SceneWake.h"
@@ -962,14 +961,14 @@ namespace SceneRenderer
 
 	void FrameDriver::ShadowCastersSelected()
 	{
-		Draws::ListShadowViews();
+		ShadowViews::Get().Rebuild();
 	}
 
 	void FrameDriver::BeforeShadowMaps()
 	{
 		ScopedPerfEvent event("CS DCLF: shadow views");
 		const auto start = std::chrono::steady_clock::now();
-		Draws::NoteShadowRevisionInputs();
+		IndirectDraws::Get().NoteRevisionInputs();
 		if (const auto* epochs = Extensions::ShadowEpochs())
 			epochs->beforeShadowMaps();
 		const double ms = MillisecondsSince(start);

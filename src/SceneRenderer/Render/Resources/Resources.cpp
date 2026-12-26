@@ -709,8 +709,6 @@ namespace SceneRenderer
 		a_state.zBucketCounts[0] = MakeVersioned(CreateWords(64, true, "cs.dclf.z.bucket-counts"), bucketWords);
 		a_state.zBucketCounts[1] = MakeVersioned(CreateWords(64, true, "cs.dclf.z.bucket-counts2"), bucketWords);
 		a_state.pool = EnsureIndexPool(*scene, a_device, smallTables);
-		if (!a_state.pool)
-			return NotReady(7, "the index pool's dispatch signature could not be created");
 		// The view covers every count word. A short view would read zeros that look clean.
 		a_state.frameConstants = FrameDeviceBuffer(kFrameConstantBytes, "cs.dclf.frame-constants");
 		a_state.frameConstantsAddress = AddressOf(a_device, *a_state.frameConstants);
@@ -1030,10 +1028,6 @@ namespace SceneRenderer
 			return ShadowNotReady(1, "the BuildDraws dispatch signature could not be created");
 		}
 		state->pool = EnsureIndexPool(*state->scene, device, smallSlots);
-		if (!state->pool) {
-			shadowSetupFailed = true;
-			return ShadowNotReady(1, "the index pool's dispatch signature could not be created");
-		}
 		state->constantsAddress = AddressOf(device, *state->constants);
 		state->constantsRef = RenderGraph::DeclaredRefOf(device, *state->constants);
 		if (!state->constantsAddress || !state->constantsRef) {

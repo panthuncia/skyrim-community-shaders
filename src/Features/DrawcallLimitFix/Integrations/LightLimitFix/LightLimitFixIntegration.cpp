@@ -20,12 +20,6 @@
 #include <cstdint>
 #include <span>
 
-namespace SceneRenderer
-{
-	// SceneRenderer/Render/Shadow/ShadowPoints.cpp.
-	bool DrawsShadowViews();
-}
-
 namespace DCLF::Integrations::LightLimitFix
 {
 	namespace
@@ -102,7 +96,7 @@ namespace DCLF::Integrations::LightLimitFix
 		a_out.clear();
 		a_dropped.clear();
 		const auto& views = ShadowViews::Get();
-		if (!DrawsShadowViews() || !views.Valid())
+		if (!views.DclfDraws() || !views.Valid())
 			return;
 		for (const auto& view : views.All()) {
 			const bool local = view.kind == ShadowViews::Kind::Frustum || view.kind == ShadowViews::Kind::Parabolic;

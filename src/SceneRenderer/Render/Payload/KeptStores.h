@@ -17,7 +17,7 @@ namespace SceneRenderer::Draws
 	struct ResourceAddresses
 	{
 		// The payload's tables are not here. The epochs take them from the installed payload.
-		std::uint64_t constants = 0, frameConstants = 0;
+		std::uint64_t frameConstants = 0;
 		RenderGraph::BufferRef streamBuffer;  // the vertex stream's buffer view ref (SceneBuffers::vertexStream) while its entry class is taken
 		std::uint32_t placementsIndex = 0;    // the frame's placement rows (FrameValues::PlacementsIndex)
 		std::uint32_t palettesIndex = 0;      // the frame's palettes (FrameValues::PalettesIndex)
