@@ -309,6 +309,7 @@ Texture2D<float4> DCLFTreeTexture()
 cbuffer DCLFTreeFrameView : register(b13)
 {
 	uint4 DCLFTreeViewBits : packoffset(c14);
+	float4 DCLFTreeSunAmbient : packoffset(c21);  // TreeLod.h, kSunAmbientFrameRow
 }
 // CS_DCLF_TREE_LOD_STAGES: the stage's entry stamp and what its texture resolves to (TreeInstancesLayout.h, kStageProbeWords).
 void DCLFTreeProbe(uint a_entry, uint a_probe, float2 a_texCoord)
@@ -323,8 +324,7 @@ void DCLFTreeProbe(uint a_entry, uint a_probe, float2 a_texCoord)
 	DeviceStoreUniform(uint4, probe, uint4(DeviceLoad(uint, DCLFTreeDrawAt(kDCLFTreeTexture), 4), DeviceLoad(uint, DCLFTreeDrawAt(kDCLFTreeSampler), 4), width, height));
 	DeviceStoreUniform(uint3, DeviceRefAdd(probe, 16), uint3(mips, DeviceLoad(uint, DCLFTreeDrawAt(kDCLFTreeAlphaRef), 4), asuint(alpha)));
 }
-static const float4 DiffuseColor = 0.0;
-static const float4 AmbientColor = 0.0;
+#		define AmbientColor DCLFTreeSunAmbient
 #	else
 SamplerState SampDiffuse : register(s0);
 

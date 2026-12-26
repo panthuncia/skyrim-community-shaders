@@ -59,7 +59,7 @@ namespace SceneRenderer::Extensions
 	/** @brief Render thread. Every registered hook's commit, in order. */
 	void RunCommitHooks(const Api::CommitContext& a_commit);
 
-	/** @brief Core's feature rows of PS b13: c17 to c20, after the extras' pixel row at c16. */
+	/** @brief Core's feature rows of PS b13: c17 to c21, after the extras' pixel row at c16. */
 	inline constexpr std::uint32_t kFrameConstantRowFirst = 17;
-	inline constexpr std::uint32_t kFrameConstantRowsEnd = 21;
+	inline constexpr std::uint32_t kFrameConstantRowsEnd = 22;
 }
