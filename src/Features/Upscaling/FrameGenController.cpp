@@ -183,12 +183,9 @@ namespace FrameGen
 
 		if (sl->IsDLSSGLoaded()) {
 			const auto dims = CurrentDims();
-			if (!sl->SetDLSSGMode(false, dims.renderWidth, dims.renderHeight, dims.displayWidth, dims.displayHeight)) {
-				if (++phaseCompletionRetries <= 120)
-					return;
-				logger::error("[FrameGen] SetDLSSGMode(false) failed {} times; forcing phase completion",
-					phaseCompletionRetries);
-			}
+			// Its first options for the new swap chain. A plugin that refuses them cannot be switched on, or off before the next change.
+			if (!sl->SetDLSSGMode(false, dims.renderWidth, dims.renderHeight, dims.displayWidth, dims.displayHeight))
+				stl::report_and_fail("[FrameGen] DLSS-G refused its options for a new swap chain");
 			owner = Method::kDLSSG;
 		} else if (sl->IsFSRFGLoaded()) {
 			owner = Method::kFSR;
@@ -196,7 +193,6 @@ namespace FrameGen
 			owner = Method::kNone;
 		}
 
-		phaseCompletionRetries = 0;
 		phase = Phase::kIdle;
 		logger::info("[FrameGen] FG method switch settled - present owner: {}", Name(owner));
 	}

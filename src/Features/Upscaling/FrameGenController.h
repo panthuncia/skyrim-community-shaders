@@ -68,7 +68,6 @@ namespace FrameGen
 		bool fsrDelivered = false;
 		uint32_t fsrDebugSigDelivered = 0;
 		bool fsrHDRDelivered = false;
-		uint32_t phaseCompletionRetries = 0;
 		// The presentation request a switch waits for (PresentationRevision::Request).
 		uint32_t awaitedRequest = 0;
 	};
