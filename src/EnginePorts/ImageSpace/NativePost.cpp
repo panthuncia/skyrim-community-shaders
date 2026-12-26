@@ -35,7 +35,6 @@
 #include "RenderGraph/Native/EngineAccess.h"
 #include "RenderGraph/Native/RenderScene.h"
 #include "RenderGraph/Native/RenderThread.h"
-#include "RenderGraph/Native/WorldPass.h"
 #include "ShaderTools/LegacyGraphicsCompatibility.h"
 #include "Snapshot/EngineReads.h"
 #include "Snapshot/FrameCamera.h"
@@ -1401,8 +1400,6 @@ namespace RenderGraph::Engine::ImageSpace
 			for (const auto slot : route.ldr)
 				RunSlot(slot, true);
 			LeaveScope();
-			if (!route.direct && f.taa)
-				RenderGraph::Engine::Native::WorldPass::SetTaaForm(0);
 			if (f.screenshot)
 				globals::game::renderer->UpdateViewPort(0, 0, false);
 			KeepTargets(a_final);
