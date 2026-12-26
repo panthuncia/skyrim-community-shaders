@@ -3652,7 +3652,9 @@ PS_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace)
 	const float2 groundDX = positionDX.xy + groundFold * positionDX.z;
 	const float2 groundDY = positionDY.xy + groundFold * positionDY.z;
 #		if defined(DCLF_BINDLESS)
-	const bool keepsOutOfGround = (DCLFObjects[DCLFObjectIndex].DCLFRecordFlags & 16u) != 0;  // Drawcall Limit Fix, kRecordNoGroundBlend
+	// Drawcall Limit Fix's kRecordNoGroundBlend, and the first-person view, whose hands and weapon are held in front of the ground:
+	// CameraPosAdjust.w is its depth range, 0 in the other views.
+	const bool keepsOutOfGround = ((DCLFObjects[DCLFObjectIndex].DCLFRecordFlags & 16u) | (uint)(FrameBuffer::CameraPosAdjust.w > 0.0)) != 0;
 #		else
 	const bool keepsOutOfGround = (Permutation::ExtraFeatureDescriptor & Permutation::ExtraFeatureFlags::TerrainNoBlend) != 0;
 #		endif
