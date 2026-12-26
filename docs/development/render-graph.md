@@ -3,8 +3,7 @@
 Community Shaders draws the game through [OpenRenderGraph](https://github.com/panthuncia/OpenRenderGraph)
 (ORG). ORG owns the device and draws the whole frame ([Native mode](#native-mode)). There is no D3D11 path to fall back to.
 
-This page is the reference for how the graph runs. The sections from "Ordering against D3D11" up to "External commands"
-describe guest mode, in which DXVK's device was shared; it can no longer be chosen. To write a pass, read [org-passes.md](./org-passes.md) first, then "Frame anchors" below for the list of hooks.
+This page is the reference for how the graph runs. To write a pass, read [org-passes.md](./org-passes.md) first, then "Frame anchors" below for the list of hooks.
 
 ## Runtime shape
 
@@ -25,128 +24,6 @@ describe guest mode, in which DXVK's device was shared; it can no longer be chos
     back) and a revision-driven epoch's published copy (DCLF's epochs: `framesInFlight` copies of each recording, a
     submission waiting only for a copy whose last run a Present sealed).
 
-## Ordering against D3D11
-
-### In-stream epochs (the default)
-
-With DXVK's external commands (`dxvkEmitExternalCommands`), the async epochs are external epochs
-(`GraphHost::SetExternalEpochs`). Their graphics work runs inside DXVK's own command list, and only a
-wait on another queue splits that list:
-
-1.  At the epoch's point, `ExecuteEpoch` commits the ticket (`SubmitEpoch`) on the render thread. ORG's submission thread
-    finishes it (admission, upload lists, handoffs, ledger commits, the compute queue's batches); the graphics batches come back
-    as an `ExternalEpochExecution` of ordered segments, handed out at the commit and filled in on that thread.
-2.  `Impl::EmitEpoch` puts one deferred command in DXVK's stream (`dxvkEmitDeferredExternalCommands`) at the epoch's place.
-    DXVK's CS thread runs `RecordDeferredEpoch` there: it waits until the execution is finished
-    (`ExternalEpochExecution::WaitFinished`; the submission thread is normally done long before), then records each segment as
-    an external command whose waits and signals go on the DXVK submission it lands in. The segment's callback executes its
-    secondaries into DXVK's command buffer (`ExternalEpochExecution::Execute`).
-3.  A segment marked `split` starts a new DXVK command list (the recorder's split, on the CS thread): one of its waits is for
-    compute work that waits for an earlier segment.
-4.  After the segments, the stream waits for the epoch's compute and copy work (the epoch's exit values) as a wait-only external
-    command, in a new list when the execution's `exitSplit` says so.
-5.  DXVK's images are imported at the layout DXVK reports for them (`DxvkImageImport`), which is their home: the runtime opts in
-    to `DXVK_ORG_INTEROP_RESTING_LAYOUTS`, so DXVK no longer pins them to GENERAL, and the graph uses real layouts on them. With
-    external home states, every epoch returns them to that layout on the graphics queue, where DXVK uses them between the epochs.
-    Memory dependencies against D3D11 are the queue-boundary barriers (below).
-
-In tours through the world, DXVK's command list is split 1.3 times a frame by the epochs (the Z-prepass's compute entry),
-against 6 when every epoch enqueued its batches.
-
-### The compute and copy queues
-
-DXVK creates queues it never submits to, for ORG's off-stream kinds:
-
--   `DxvkOrgInteropDeviceInfo::computeQueue` is ORG's compute queue, the graph's alone. Its own submitter thread submits to
-    it under `dxvkLockQueueSubmissions`, not DXVK's submission lock (below, "Frame generation"), as do the copy submitter and
-    the uploader on theirs. Guest mode leaves it unused by default.
--   `DxvkOrgInteropDeviceInfo::copyQueue` (interop version 5), a spare queue of the transfer-only family, is ORG's copy queue.
-    Without one it aliases the graphics one: graph copies run in DXVK's stream (below, "Not the uploader's queue").
-
-**The queue topology is ORG's.** Features declare a pass's logical queue (DCLF's would-be async passes prefer
-`QueueKind::Compute`) and never look at the hardware. DXVK exports a compute queue only where nothing else submits to it: a
-compute-only family with a queue that neither DXVK (its transfer queue falls back to that family when there is no
-transfer-only one) nor Streamline's interposer (which appends its queues after DXVK's) takes. Otherwise, or with no compute-only
-family, it exports none and BasicRHI aliases the compute kind to the graphics queue (the same handle; native Vulkan does the
-same when its compute kind lands on the graphics queue). ORG's lowering puts a pass on the first slot of the same native queue
-(`QueueRegistry::PhysicalSlot`), so a folded pass is on the graphics slot: same timeline, no semaphore wait (`AppendWait` drops
-same-timeline waits), and in guest mode in DXVK's stream like any graphics batch. Where DXVK exports a compute queue, guest
-mode takes it; native modes take their device's compute queue.
-
-A pass that touches a resource only DXVK's families may use (an exclusive import) stays on the graphics queue.
-
--   **Entry.** Each epoch takes a `streamPoint` value when it starts (`OpenEpochStream`); its tickets carry it to the submission
-    thread (`GraphHost::SetSubmissionContext`). Each queue's first submission of the epoch waits for it. DXVK's CS thread
-    signals it at the epoch's place, and ends DXVK's command list there when either queue waited for it.
--   **Frame generation.** FSR-FG (sl.fsr_g) composes on DXVK's graphics queue and two extra graphics-family queues; it uses
-    no compute queue. Its present runs on DXVK's submission thread, which holds DXVK's submission lock through it, and waits
-    there for the frame's GPU work. A submitter that took that lock (`LockSubmissionQueue`, which also waits for DXVK's queued
-    submissions) could not submit a compute batch or upload the frame's graphics work waits for until the present returned, and
-    the frame would hang. ORG's compute, copy and upload queues are ones DXVK never submits to, so their submitters
-    take `dxvkLockQueueSubmissions` (DXVK holds it around each of its own `vkQueueSubmit` calls, never across a present)
-    instead of DXVK's submission lock (a submission beside one of DXVK's once faulted the GPU, dclf-architecture.md).
-    The compute queue's batches may wait for an entry point DXVK has not submitted yet (the CS thread recorded it, the
-    submission thread has not reached it). So nothing may wait for the whole device while it holds DXVK's submissions back:
-    that wait never ends. So DXVK's `waitForIdle` at a swapchain rebuild waits for its own queues only (not
-    `vkDeviceWaitIdle` under its queue lock), and FFX's frame generation swapchain, which ends `waitForPresents` with
-    `vkDeviceWaitIdle` inside its present on DXVK's submission thread, does not wait for the device either: sl.fsr_g
-    points FFX's `vkDeviceWaitIdle` import at a function that does nothing (FFX has waited for its own queues by then).
--   **Exit.** Every submission also signals its queue's exit timeline (`computeExit`, `copyExit`). The stream waits for both
-    after the epoch. An epoch that `ExecuteExternalEpoch` submits (DCLF's sites) ends at `EmitExternalEpoch` (the caller's
-    recording per segment) or `CloseExternalEpoch` (its segments signalled unexecuted). An epoch left open would make the next epoch add its exit wait to DXVK's command
-    list without a flush; when the compute work waited for a segment in that list, the list would wait for itself and the GPU
-    would stop.
--   **Stream-order guard.** DXVK puts an external command's waits at the start of the submission that holds it, and its signals
-    at the end. Before the stream waits for compute or copy work in an external command emitted on the render thread
-    (EmitExternalCommands; the epochs' deferred commands rely on ORG's splits and never fired the guard), the runtime checks what
-    that work waits for. When it waits for a value DXVK's current command list signals, the runtime flushes first
-    (`[ORG] stream order: flushed DXVK's command list before ...`). When it waits for a value the stream has not signalled at
-    all, nothing can order it: `[ORG] stream order: ... waits for off-stream submission #n ...` names it. Both log the stream
-    order (below), at most eight times a session.
--   **Stream-order telemetry.** `RenderGraphRuntime::DescribeStreamOrder` lists the stream's signalled values (open, closed,
-    reached), the compute and copy submissions not done with what they and the earlier ones on their queue wait for, and a
-    ring of the last events: off-stream submissions, external commands, enqueued submissions, flushes and segments signalled
-    unexecuted. Each semaphore is named (`streamPoint`, `computeExit`, `copyExit`, `frameWait`, `t<index>` for the host's
-    timelines) and marked `PENDING` while not reached. The hang watchdog logs it (`[HANG] render graph stream order:`).
--   **Submission.** Each queue's submissions go through one thread of its own (`ComputeSubmitter`), under DXVK's submission
-    lock.
--   **Not the uploader's queue.** The copy queue never shares the uploader's, because a shared queue deadlocks:
-    -   Graph copies wait for DXVK's stream, the uploader's batches wait for frames in flight, and the stream waits for both.
-    -   A batch blocked on the queue holds back whatever is behind it. A graph copy ahead of the frame values' signal
-        deadlocks the GPU.
-    -   Without a spare transfer queue, the copy kind aliases the graphics queue instead: no CPU waits, no shared queue, one
-        thread fewer. With a spare transfer queue the copy submitter submits with the batch's waits, for the GPU.
--   **Which queues can be the copy queue.** The RTX 5080's transfer family has two queues, DXVK's and the uploader's.
-    -   DXVK's cannot be shared: its relocation barrier (`setSubmissionBarrier`) blocks that queue on the graphics queue.
-    -   Never a compute family: a 256 MB upload took 144 ms during a 150 ms dispatch there, and 4.8 ms on the transfer family.
-    -   Never a video family: a driver need not support copies there correctly. Visual corruption was seen with one.
--   **Kept on graphics.** The small copies inside an epoch's graphics work (LLF's `cs.llf.latch-lights`, the cull counter
-    and foliage readbacks) prefer the graphics queue. On the copy queue they would only add a stream entry or a split.
-
-### Enqueued epochs
-
-Without DXVK's external commands, the graph's batches go into DXVK's own command stream
-(`dxvkEnqueueInteropSubmission`):
-
-1.  BasicRHI hands each queue submission to the host through `QueueSubmissionHooks::submit` instead of
-    calling `vkQueueSubmit`.
-2.  The runtime forwards it to DXVK. On the immediate context, DXVK ends its current command list and
-    queues the graph's batch right behind it, as an external entry on its submission thread.
-3.  So the batch executes after every D3D11 command issued before the epoch and before every one issued
-    after it. The render thread waits for nothing: no `FlushRenderingCommands`, no CS-thread sync.
-4.  Memory dependencies are covered by the graph's queue-boundary barriers
-    (`RenderGraph::SetExternalQueueBoundary`): a full memory barrier at the start of the epoch's first
-    command buffer and at the end of its last one.
-
-Submissions from any other thread (none in steady state) first wait until everything already in the
-stream has reached the queue, then submit directly under DXVK's queue lock, so the graph's own order
-is preserved.
-
-BasicRHI's Vulkan `q_submit` serialises a submission only on its queue's `accessMutex`; it no longer holds the device-wide
-`timelinesMutex` across the submit and the host hook, so the render thread's epoch submission (`ORG.Frame.SubmitPackets`)
-does not wait behind a copy-queue upload (`CopyQueueUploadService`, which reaches the queue through DXVK's
-`LockSubmissionQueue`). BasicRHI's own `sc_present`, which CS does not use, holds `timelinesMutex` across the present.
-
 ## Third-party GPU work
 
 Streamline's evaluates (DLSS, FSR, XeSS) are a pass of the post stage, and frame generation's inputs (FSR-FG's prepare, DLSS-G's tags)
@@ -159,43 +36,11 @@ of its own, right behind an epoch that binds descriptor heaps, was seen to compu
 alternates frame to frame between black, garbage (±65504 with alpha intact) and right, with correct inputs, and a device idle before or
 after it hides the defect. The graph binds descriptor buffers on Vulkan, where this does not show.
 
-## Hazard: bindings the driver keeps across an in-stream epoch
-
-**Rule.** After an in-stream epoch, DXVK must not rely on re-binding the same vertex or index buffer it had bound before the epoch.
-`DxvkContext::invalidateExternalCommandState` (`extern/dxvk`) binds placeholder vertex and index buffers after every client's
-commands, so DXVK's own binds before its next draw always reach the driver. Keep that step if the function is rewritten.
-
-**What happened.** On the RX 6600 (AMD's Windows driver, 2026-11-10), every frame went black when a graph client ran at the Tonemap
-anchor with FSR: Effects11's ORG runtime and Post Processing's chain both. The graph's output was correct. The engine's depth of
-field after it, `ISHDRDownSample4` and `ISDistantBlur`, drew garbage: both are indexed draws of the engine's full-screen quad, whose
-index buffer `ISRefraction` had also bound just before the epoch. The epoch's secondary command buffers bind the graph's own index
-buffer. Vulkan leaves the primary's bindings undefined after `vkCmdExecuteCommands`, and DXVK does bind its own again, but the driver
-compares against the bindings it recorded before the secondaries and drops the identical bind as redundant. The draw then reads the
-graph's index buffer.
-
-**Why it was hard to see.**
-
--   The core and synchronization validation layers report nothing: the API use is correct.
--   Barriers, layout transitions, descriptor rebinds and new descriptor ranges change nothing.
--   It goes away with anything that resets the driver's record: a new command buffer (a flush on either side of the epoch, a GPU wait
-    that moves DXVK's later flush points), or a copy, which the driver runs as an internal blit that saves and restores its state.
-    That made it look timing dependent, and recording reuse looked like the trigger because it changed where DXVK flushed.
--   TAA was unaffected: its first draw after the epoch uses another quad, so its bind always differs.
-
-**How it was found.** An RGP capture of a black frame and of a fixed one (`fx-org1` against the same with a one-texel copy after the
-anchor), compared at the level of the driver's SQTT user-data markers (command buffers, barriers with their cache flags, layout
-transitions, debug labels). The copy showed up as an internal graphics blit between the epoch and the depth of field draw, which
-pointed at driver state rather than memory. Binding a placeholder index buffer after the epoch alone fixed it; a placeholder vertex
-buffer alone did not.
-
-The descriptor-heap hazard above, with NVIDIA's driver, may be the same kind of state record surviving the graph's secondaries.
-
 ## Hazard: driver frees on a thread the GPU waits for
 
 **Rule.** ORG's graph host thread never frees driver memory. Its deferred deletions and descriptor-backed objects go to the ORG
 runtime's deleter thread (`org::Runtime::RetireDetached`, `DestroyDetached`). The render thread must not free them either: the
-frees take the device's memory locks. And anything that draws ORG objects from DXVK's stream, outside ORG's queues, must give ORG a
-value it signals after that work: `GraphHost::NoteExternalSlotUse` does it for DCLF's CPU frames.
+frees take the device's memory locks.
 
 **What happened.** On the RX 6600 (AMD's Windows driver, 2026-11-11), Community Shaders deadlocked on the first world frame after
 `coc`. That frame rebuilds DCLF's epochs about 200 times, so many old graphs' resources retire at once. A dump showed:
@@ -204,7 +49,7 @@ value it signals after that work: `GraphHost::NoteExternalSlotUse` does it for D
     thread.
 -   The host thread in `GraphHost::PrepareTicket` -> `Runtime::Retire` -> `TrackedHandle::Reset` -> `Allocation::ReleaseThis` ->
     `vkDestroyBuffer` -> `NtGdiDdDDIFreeGpuVirtualAddress`, blocked in the kernel with little CPU time.
--   DXVK's submission and finish threads idle: everything DXVK had was submitted.
+-   No other thread with work to submit.
 
 On WDDM, freeing a GPU virtual address waits for the GPU. Submitted work was waiting (wait before signal) for a timeline value that
 only later work gives: work the host thread prepares, or the render thread submits, and the render thread waits for the host
@@ -217,7 +62,7 @@ thread. So the free never returned.
     `ORG runtime: freeing a batch of ... took N ms`.
 -   The deletion frontier also covers the values external streams signal after their own uses of ORG objects
     (`Runtime::NoteExternalPoint`). Descriptor releases already waited for DCLF's CPU-frame timeline; deletions did not. A buffer
-    the CPU pipeline's direct draws read in DXVK's command buffer could be freed once ORG's own values were reached, before those
+    those draws read could be freed once ORG's own values were reached, before those
     draws ran.
 -   A deferred deletion batch is not sealed while a submission holds values it has not published yet (`Runtime::AssignmentScope`).
 
@@ -274,66 +119,16 @@ workaround: the header says what depends on it.
 **Rule.** The workaround is no cover for a stale index of ours. The ledger's handle check compares the resource that a slot names, not the
 slot's number, so it still finds a kept list that was not recorded again.
 
-## External commands in DXVK's command buffer
-
-`RenderGraphRuntime::EmitExternalCommands(record, user, waits, signals, bindsState, label, fullBarrier)` (render thread) queues
-`record(user, VkCommandBuffer)` into DXVK's command stream (`dxvkEmitExternalCommands`): DXVK's CS thread runs it once, in D3D11
-stream order, on its own command buffer, outside any render pass. DCLF's CPU-driven pipeline draws through it
-(`SceneRenderer/Render/Direct/Sites.cpp`; dclf-architecture.md, "The CPU-driven pipeline"). The contract:
-
--   **Entry.** DXVK has flushed its barriers (all earlier D3D11 work is visible) and every image is in its default layout
-    (`DxvkOrgInteropImageInfo::layout`: its resting layout, GENERAL only for storage images and unified layouts), deferred
-    clears done.
--   **Inside.** The callback begins and ends every rendering it opens. With `bindsState` DXVK forgets every binding it tracks
-    afterwards (pipelines, descriptor buffers or heaps, push data, vertex and index buffers, dynamic state, render targets) and
-    binds its own descriptors again, so the callback binds BasicRHI's heaps, layout and push data itself. BasicRHI wraps the
-    buffer for recording (`rhi::vulkan::AdoptCommandBuffer`: no submission, no tracked layouts); secondaries recorded elsewhere
-    (inside or outside a rendering, `SecondaryInheritance::insideRendering`) are executed with `ExecuteCommands`.
--   **Exit.** Every image is left in its default layout, and the callback's writes are released: its own barrier to all commands,
-    or `fullBarrier` (DXVK records one global barrier). DXVK's barrier tracker is empty after the callback, so it orders nothing
-    against what the callback wrote.
--   **Waits and signals** join the graphics submission of the command list the commands land in: a signal completes once that
-    whole submission did (the callback's retirement point; values grow in stream order per semaphore). DCLF waits for the frame
-    values' timeline and signals its CPU-frame timeline once a frame, behind the frame's callbacks.
--   **Lifetime.** DXVK tracks nothing the callback uses: every D3D11 object, view and buffer it reads or writes is held until its
-    signal completes. ORG's latch
-    regions a callback's work reads are an external run's (`GraphHost::BeginExternalRun`), whose lease retires only after its
-    frame's signal.
--   Once the path has been used, DXVK no longer reorders transfers or layout transitions on interop images, or on buffers with a
-    stable address, ahead of the command buffer.
--   **One descriptor model.** BasicRHI and DXVK always run on descriptor buffers together (Runtime shape, "Descriptor buffers,
-    negotiated"; `[ORG] Binding model:` in CS's log, `Binding model:` in DXVK's). The two models in one command buffer, BasicRHI
-    on heaps and DXVK on descriptor buffers, made NVIDIA (RTX 5080, driver 621.01) fetch garbage descriptors in the callback's
-    draws. Those were MMU faults with no owning resource, depending only on where in DXVK's stream the callback landed, even with
-    every command in secondaries.
--   **Heaps bound in DXVK's buffer too.** A secondary that binds its own heaps is not enough. On the same GPU, when the graph ran on heaps, a
-    secondary's heap binding did not hold while the buffer executing it had DXVK's heap bound, and the draws fetched DXVK's
-    descriptors at the graph's indices (MMU faults with no owning resource; a callback at the start of a command list, before DXVK
-    bound a heap, ran clean, and a separate command buffer within the list did not help). The sites bind the graph's heaps
-    (`SetDescriptorHeaps`: the descriptor buffers and their offsets) in DXVK's buffer before each execution of their
-    secondaries (`Direct::SiteOut::BindHeaps`), kept as the safe assumption on descriptor buffers. DXVK binds its own descriptor buffers again after the
-    callback, and re-sets its descriptor buffer offsets at its next pipeline bind.
-
-## Resources crossing the boundary
-
--   **Graph outputs** (LLF's `lights`, `lightIndexList`, `lightGrid`) are graph-owned buffers. D3D11 reads them
-    through wrappers from `dxvkCreateBufferFromVkBuffer`. DXVK never renames, relocates or maps a
-    wrapped buffer, and only `D3D11_USAGE_DEFAULT` without CPU access is accepted. Graph textures D3D11 still reads are
-    wrapped the same way by `dxvkCreateTextureFromVkImage` (below, "Graph-backed feature resources").
--   **Game or DXVK resources** are not pinned or otherwise changed. Inputs the graph needs are either
-    uploaded as copies (LLF's light list) or, for future passes, imported each epoch with the handle DXVK
-    currently uses.
-
 ## Static geometry
 
 The engine's static vertex and index buffers (`EnginePorts/Buffers/EngineBuffers.h`) lie in one `org::RangePool`,
 `RenderGraphRuntime::GeometryPool()`. `MakeGeometryPool` (`RenderGraphRuntime.cpp`) makes it with the graph host and is the only
 place that says how objects are packed:
 
--   **Native modes** put them one after the other into pages of 16 MB. Space in a page is used again only when the whole page is
+-   Objects lie one after the other in pages of 16 MB. Space in a page is used again only when the whole page is
     empty, so cells that go leave holes. The pool's worker moves what is left out of pages with many holes, as long as the holes are
-    more than 10 % of the geometry plus 32 MB. Objects above 2 MB have a buffer of their own and never move.
--   **Guest mode** gives each object a buffer of its own, so nothing moves: DXVK can't take new memory for a wrapped buffer.
+    more than 10 % of the geometry plus 32 MB.
+-   Objects above 2 MB have a buffer of their own and never move.
 
 `org.relocation_poison` and `org.relocation_overlap_check` find whoever keeps a place that he doesn't hold.
 
@@ -341,8 +136,7 @@ Each buffer the engine makes is one object, a `RangeItem`. The object's `Current
 and never move. A moved object gets another range, with the same bytes. The one exception is a plugin that writes into a mesh
 (`WriteGeometry`, `RangePool::Write`): the current range gets the bytes, and a move under way is dropped so that it can't miss them.
 
--   **The D3D11 buffer holds the object.** In native mode it is a handle over nothing else. In guest mode it is DXVK's buffer over the
-    range's buffer, which must start at byte 0, since DXVK's wrap takes no offset.
+-   **The D3D11 buffer holds the object.** It is a handle over nothing else.
 -   **Who reads the bytes holds the range.** `Engine::Buffers::Resolve` gives the range with its ref and address, and those are right
     exactly as long as it is held. DCLF holds it through `GpuResources` leases, which go behind the frames in flight.
 -   **The ref has an offset.** A shader gets the view slot and the byte offset together. Nothing may assume that a buffer starts at
@@ -352,7 +146,7 @@ and never move. A moved object gets another range, with the same bytes. The one 
 -   **Bytes are named by `Contents()`**, which no other object has, which a move keeps and which a write changes, once the GPU is past
     it. Whoever caches something made from the bytes (the index pool, the ray scene's structures) keys it by that. Who caches a ref
     or such a number asks the pool what moved or was written (`ReadMoves`). `GpuResources` does that for DCLF and passes it on with
-    `MovedSince`, together with the moves of DXVK's own buffers.
+    `MovedSince`.
 -   **A pass capture stops the moves** while it is armed (`RangePool::SetPaused`) and writes only the bytes the captured draws fetch.
 -   **A range given to somebody who keeps no lease stays where it is.** `Native::DescribeResource` calls the object's `HandOut` and keeps the range
     for the life of the D3D11 buffer. The log names each module that asks.
@@ -373,16 +167,15 @@ and never move. A moved object gets another range, with the same bytes. The one 
     yet: an engine draw that binds the output as a PS SRV, or another feature. They are named `Feature::Name SRV` / `UAV` / `RTV`
     (`Util::SetResourceName`), the texture or buffer `Feature::Name (D3D11)`.
     -   A buffer goes through `RenderGraphRuntime::WrapBuffer`.
-    -   A texture is a BasicRHI image wrapped by `RenderGraphRuntime::WrapTexture` (`dxvkCreateTextureFromVkImage`, interop
-        version 7). The graph sees it as a host-owned texture whose home state is the layout DXVK rests it in, so every epoch gives
-        it back in that layout, as for DXVK's own images (DxvkImageImport). DXVK zeroes it in its stream when it is wrapped.
+    -   A texture is a BasicRHI image wrapped by `RenderGraphRuntime::WrapTexture`. The graph sees it as a host-owned texture whose home state is the
+        layout it rests in, so every epoch gives it back in that layout. It is zeroed when it is wrapped.
     -   The image has no mutable format, so D3D11 views use the texture's own typed format. 3D textures take no RTV.
 -   **Rule: exported means not aliasable**, whatever the lifetime. D3D11's use is outside the graph, which would otherwise reuse
     the memory across it. A resource becomes aliasable when its last D3D11 reader is ported and the export goes.
 -   **Teardown and new versions.** `Reset`, the destructor and a new version's adoption release the D3D11 views and resource first. Then
     `RenderGraphRuntime::ReleaseAfterD3D11` holds the graph resource until an event query issued after that release completes
     (checked every frame). When D3D11 cannot make the query then, the owner is parked and a later frame issues it: nothing waits,
-    and the query still follows the release in the stream. DXVK keeps its own objects alive for in-flight work, but not the image's memory, which the graph owns.
+    and the query still follows the release.
     A twin keeps its size for life. A development build logs an error for a plain Persistent or History twin that the GPU writes and
     that is made at the display's or the render size, or a half or a quarter of it; the error fails a cs-test run. An owner that makes
     its textures again for a new size says so with `Options::remadeOnResize`. A texture whose size follows a variable is declared
@@ -613,9 +406,7 @@ a_client.registerResources = [=](org::RenderGraph& g) { g.RegisterResource(org::
     rebuild them (`RenderGraphRuntime::IsDclfSegment`).
 -   **Cost.** An anchor whose clients are all inactive (`active`) submits nothing at its hook.
 -   **Runs a frame.** An anchor may run any number of times a frame (`ReflectionsPrepass` at each cubemap render, the engine
-    skeleton's clears and depth copy, `ImageSpace`'s batches). Each run takes a run lease of its own and waits for nothing: a run's
-    work is in DXVK's stream until Present, so a wait for a run of the same frame would deadlock (the host's thread waiting for
-    work DXVK has not submitted while the render thread waits for the host's thread), and leases never make one. A run costs a
+    skeleton's clears and depth copy, `ImageSpace`'s batches). Each run takes a run lease of its own and waits for nothing. A run costs a
     pooled upload list, the arena bytes its latches take and a statistics range while it is in flight.
     -   This used to be a ring of frame slots per anchor, sized by a runs-a-frame table and a slot budget of 512 (a run past the
         ring was skipped, `RunStatus::RingFull`). Run leases replaced both.
@@ -741,7 +532,7 @@ Scaleform):
 
 #### Engine draws in graph mode
 
-In graph mode the engine's context (the guest or native handle) keeps every bind and drops every draw and dispatch
+In graph mode the engine's context (a handle) keeps every bind and drops every draw and dispatch
 (`src/EnginePorts/Flush/Flush.h`). So work no client takes is not drawn. The engine draw census names each dropped
 draw once per caller chain. With `CS_ORG_ENGINE_DRAW_TAP=1` each one is a tap error. A draw of grass or tree LOD groups
 (`DrawInstancedTriShape`) always is. A game draw outside the engine's draw
@@ -810,7 +601,7 @@ lanes; new code uses them from the start.
     one call each from `Hooks::Install` and `State::Setup` into the engine subsystems; a new subsystem is added there.
 -   **Engine draw families: `SceneRenderer::Family`** (`src/SceneRenderer/EngineAccess/Family/`). What a family that computes the
     engine's draws of a batch needs (the sky, the water, the shadow masks and the screen blood use it):
-    - `BeginBatch()` at each batch: once a game frame it runs `GpuResources::Frame().BeginFrame()` (dropped leases, DXVK's buffer
+    - `BeginBatch()` at each batch: once a game frame it runs `GpuResources::Frame().BeginFrame()` (dropped leases, buffer
       moves), which grass and tree LOD otherwise ran alone. A family leases its buffers at each batch, so it follows a move by itself;
       whoever keeps refs across frames reads the moves with its own cursor (`MovedSince`).
     - `LatchGeometry` (both buffers leased, the index range checked to its last byte and the stride against them, a triangle list only; an odd range's last index word reads 2 bytes past the buffer, inside DXVK's padded allocation; a refusal's numbers in its detail), `LatchViewport`
@@ -954,17 +745,17 @@ A native device handle answers through the native services instead of failing:
     context's own lists. Nothing waits for the GPU unless Map needs the memory. `Flush` does nothing.
 -   **Wrapped port resources**: `RenderGraphRuntime::WrapTexture` and `WrapBuffer` make native handles over the port's own
     BasicRHI image or buffer (the image moved into GENERAL, uploaded or zeroed), so `GraphResources::ExportTexture`, the
-    engine targets, textures, buffers and texture streaming work as they do on DXVK. A port's handle that wraps a native
+    engine targets, textures, buffers and texture streaming work on it. A port's handle that wraps a native
     handle reaches the same record.
 -   **Texture streaming**: the native device makes the streamer's shells (`Native::CreateStreamShell`, a texture handle
-    without storage and its SRV) and answers the `dxvkStream*` calls (`Native::StreamEnableView` and the rest).
+    without storage and its SRV) and answers the streamer's calls (`Native::StreamEnableView` and the rest).
     `DescribeResource` reads a shell through its window. The gone callback runs when the shell's SRV is released. Engine
     draws do not read shells natively, so binds stay 0 and the missing callback never runs: DCLF schedules every window.
 -   **Format swizzles**: a format BasicRHI stores as another (A8 as R8, the 16-bit packed formats) is described with the
     swizzle its views add, so graph imports read the channels the format names.
 -   **Commands outside the graph**: `RenderGraphRuntime::EmitCommands` records the client's BasicRHI commands into a command
     list of native mode's own and submits it on the graphics queue at the call, with the client's timeline waits and signals,
-    between full memory barriers, on Vulkan and D3D12. `EmitExternalCommands` (Vulkan command buffers) is refused. Work that
+    between full memory barriers, on Vulkan and D3D12. Work that
     belongs to an epoch is a pass recorded at execution, recorded inline.
 -   **Device features**: every supported core and Vulkan 1.1-1.3 feature (but robustBufferAccess, sparse binding and
     protected memory) is enabled, as DXVK enables them; DCLF's counted indirect draws need `drawIndirectCount`.
@@ -975,7 +766,7 @@ A native device handle answers through the native services instead of failing:
 -   **State descriptions** are stored as D3D11 and DXVK store them: blend targets copied from the first without independent
     blending and given the default factors when blending is off, depth and stencil defaults when those are off, valid sampler
     addresses and anisotropy. GetDesc then answers what the pipeline conversions expect.
--   **Buffers in imports**: `DescribeResource` describes a native buffer as DXVK would (its Vulkan buffer, size and device
+-   **Buffers in imports**: `DescribeResource` describes a native buffer (its Vulkan buffer, size and device
     address), and a shader resource view of a native image with its own mips, slices and depth aspect.
 -   **Private data**: a native handle keeps `SetPrivateDataInterface` objects and answers `GetPrivateData` for them, so
     `AttachGraphResource` and the pipeline descriptions' tokens work; other GUIDs answer `DXGI_ERROR_NOT_FOUND`.
@@ -999,7 +790,7 @@ Everything else on the device, and every context method, is a tripwire: logged o
 another plugin is an `[ORG native] <module> calls ...` error line. `globals::d3d::device` and `context` are the native handles,
 so CS's own remaining D3D11 calls show up the same way, with CS's module offset.
 
-The graph imports a native texture as it imports a DXVK image: `RenderGraphRuntime::DescribeResource` answers from native
+The graph imports a native texture through its record: `RenderGraphRuntime::DescribeResource` answers from native
 mode's records (`Native::DescribeResource`), and `FrameAnchors`' engine imports do not unwrap native handles.
 
 ### Present
@@ -1008,11 +799,11 @@ mode's records (`Native::DescribeResource`), and `FrameAnchors`' engine imports 
 engine's lock: wait until the slot's last copy is done, record a copy of the back buffer into the acquired swap chain image
 (Common to CopySource and back, Undefined to CopyDest to Present), submit it on the graphics queue with a timeline signal,
 and `rhi::Swapchain::Present` on that point. The graph gives the back buffer back in Common on the graphics queue, so the
-copy is ordered after the frame's last write by submission order. No DXVK queue is involved.
+copy is ordered after the frame's last write by submission order.
 
 ### The host
 
-In native mode `RenderGraphRuntime::Initialize` takes `Native::Device()` and resolves no DXVK export. The host has no queue
+In native mode `RenderGraphRuntime::Initialize` takes `Native::Device()`. The host has no queue
 boundaries, no in-stream or external epochs and no stream points. A pass recorded at execution is recorded inline into its epoch's own command
 list (`org::GraphHost::SetInlineAtExecution`). Its submissions go to BasicRHI's queues directly
 (BasicRHI's queue lock orders them against the present's). `ReleaseAfterD3D11` keeps an owner until the graph's
@@ -1020,7 +811,7 @@ submissions made before its release have retired (the host's retired callback). 
 (`Native::RuntimeDirectory`, `CommunityShaders/bin`). `WrapTexture` and `WrapBuffer` make native handles over the graph's
 image or buffer (`Native::WrapTexture`, `Native::WrapBuffer`), so the ports that export ORG resources to D3D11 readers work as
 they do on DXVK. At the window's close presents stop; the device and the graph are
-left to the process exit (no DXVK teardown callback).
+left to the process exit.
 
 ### Native mode on D3D12
 
@@ -1080,7 +871,7 @@ and, in content mode, `[MEMCHECK] self-test found: undeclared-write`; these are 
 (`native-vulkan+memcheck`) runs content checks with the self-test; `--set org.memcheck=guards` adds guards to another config.
 
 Not covered yet: textures' contents (only their copies, clears and attachments), host-visible memory, pads around committed
-allocations and sub-allocators' ranges, native D3D12 and guest mode.
+allocations and sub-allocators' ranges, and native D3D12.
 
 ### Known gaps
 
@@ -1108,28 +899,19 @@ functions. The engine queries a resource or view only for its own interface chai
     handle's interface chain. `GetDesc` returns the creation description, and debug names are kept. Every other method
     logs its caller once per call site (module+offset, with the Address Library ID for the game) and fails with E_FAIL,
     null or zeroed outputs, or zero.
--   **Guest mode.** Made with a D3D11 object (`a_wrap`), the handle forwards every call
-    (`CS_ORG_TRIPWIRE_WATCH_ALL=1` also records every forwarded call). Handle
-    arguments are unwrapped on the way, so a wrapping device or context passes DXVK its own objects. Each call site that
-    passes a handle is logged once (`<Interface> handle "<name>" passed on`): those are the readers not ported yet.
-    A handle given straight to DXVK crashes there.
--   **The guest device and context.** Guest mode puts a wrapping device handle and a wrapping
-    immediate-context handle in the engine's pointers (the device and context globals, `RendererData` +0x38/+0x40, which
-    Scaleform also reads), right after the engine creates its device (`GuestDevice.h`). Ports install handles in engine
-    fields only when `GuestContextInstalled()` is true. `globals::d3d::device`/`context` stay DXVK's own objects, so CS
-    code that passes an engine field to them goes through `Tripwire::Unwrap`.
--   **Startup order.** The engine makes its render targets (and CS runs `State::Setup`) before the blend table, where
-    the guest goes in. The other state tables and the query pools come after it. So the handles for objects made before
-    the guest go in at one later point: the hook on `Renderer::Init`'s last call (SE 75445+0x310, AE 77226+0x9C3). It
-    wraps the state tables, the query pools and the startup targets once. Objects made after the guest get their handles
-    at creation.
+-   **Wrapping handles.** A resource, view, shader, state or query handle made with another object (`a_wrap`, mostly a native
+    handle) forwards every call to it (`CS_ORG_TRIPWIRE_WATCH_ALL=1` also records every forwarded call).
+-   **The device, the context and the swap chain** wrap nothing. The native services answer them, and what they don't answer
+    trips. They go into the engine's pointers (the device and context globals, `RendererData` +0x38/+0x40, which Scaleform also
+    reads) in place of the engine's own device (`EngineDevice.h`). A handle given straight to another plugin's D3D11 device
+    crashes there.
 -   **ORG resource lookup.** `Tripwire::GraphResourceOf(pointer)` returns the ORG resource behind a handle, or behind a
-    plain DXVK object that `AttachGraphResource` tagged (private data). A guest handle tags its wrapped object, so the
+    plain D3D11 object that `AttachGraphResource` tagged (private data). A wrapping handle tags its wrapped object, so the
     lookup also works on what a forwarded getter returns.
 -   **Releases.** The last Release drops the wrapped object at once and queues the ORG resource and owner. The render
     thread hands them to `ReleaseAfterD3D11` through `Tripwire::ServiceRetired`, every frame at the frame pace point
-    (`RenderGraphRuntime::ServiceFrameEnd`, beside `ServiceD3D11Releases`). A tagged DXVK object queues them again
-    when DXVK destroys it (after its last binding is gone), so the GPU memory outlives both.
+    (`RenderGraphRuntime::ServiceFrameEnd`, beside `ServiceD3D11Releases`). A tagged object queues them again
+    when it is destroyed (after its last binding is gone), so the GPU memory outlives both.
 -   **Report.** A periodic report lists only the sites that are new or were called again since the last one (`(new)`,
     `(+n)`), so it stays short over a long tour. The exit report lists them all. It runs on a joinable thread that `Tripwire::Stop` stops and joins at the
     game window's close, before the exit report.
@@ -1160,7 +942,7 @@ commas) is read with `Switches::List`: each item trimmed, empty items left out, 
 | `BASICRHI_D3D12_RESET_TRACE=1` | BasicRHI's D3D12 backend keeps the stack of each command list's last reset, and logs it with the warning for a list reset while it records. |
 | `CS_ORG_D3D12_SDK=<0\|1\|version>` | With `CS_ORG_NATIVE_BACKEND=d3d12`, forces the D3D12 runtime: `0` the system's, `1` the Agility SDK the package ships in `SKSE/Plugins/CommunityShaders/D3D12`, a number the Agility SDK of that `D3D12SDKVersion` from `CS_ORG_D3D12_SDK_PATH` (else the shipped folder), loaded through a device factory. A forced runtime that fails stops the device creation. Unset: the system runtime when its devices have `ID3D12Device10`, else the shipped SDK; when neither works, DirectX 12 runs on native Vulkan with a warning. |
 | `CS_ORG_D3D12_SIMULATE=win10\|win10-old` | Plays an older Windows for the runtime choice above: `win10` a system runtime without `ID3D12Device10` (the shipped SDK is used), `win10-old` one without `ID3D12SDKConfiguration1` too (DirectX 12 falls back to Vulkan). |
-| `BASICRHI_VK_CRASH_MARKERS=1` | BasicRHI's native crash markers and fault reports (`VK_AMD_buffer_marker`, `VK_NV_device_diagnostic_checkpoints`, `VK_EXT_device_fault`, whichever the device has) on any BasicRHI device, also the one adopted from DXVK, where `DeviceCreateInfo::enableCrashMarkers` is not set. Read by BasicRHI (`rhi.h`). They mark BasicRHI's own lists; DXVK's markers (`DXVK_DEBUG=hang`, which also enables `VK_AMD_buffer_marker`) cover only DXVK's commands. On device loss the first timeline that reads `UINT64_MAX` dumps them. A test run sets it in its config's `[env]`. |
+| `BASICRHI_VK_CRASH_MARKERS=1` | BasicRHI's native crash markers and fault reports (`VK_AMD_buffer_marker`, `VK_NV_device_diagnostic_checkpoints`, `VK_EXT_device_fault`, whichever the device has) on any BasicRHI device, also an adopted one, where `DeviceCreateInfo::enableCrashMarkers` is not set. Read by BasicRHI (`rhi.h`). They mark BasicRHI's own lists; DXVK's markers (`DXVK_DEBUG=hang`, which also enables `VK_AMD_buffer_marker`) cover only DXVK's commands. On device loss the first timeline that reads `UINT64_MAX` dumps them. A test run sets it in its config's `[env]`. |
 | `CS_GRASS_COLLISION_STATS=1` | Every 120 frames, log the frame's collider and collision-shape counts and the path that ran them (`[GRASS COLLISION] frame N (ORG or D3D11): ...`). |
 | `CS_ORG_SSS_KEEP_APART=1` | Subsurface Scattering's `SSS::DiffuseNoAlbedo` is a history texture, born cleared, to test whether it overwrites other memory. |
 | `CS_ORG_FOG_DEBUG=<n>` | A diagnostic of Exponential Height Fog's graph path (`ORGExponentialHeightFog`). 1: the volumes ignore the scene depth (no conservative-depth culling); 2: DCLF's draws get no volume at t19 and t22, while the graph readers (post-water composite, SSAO composite) still read them by id; 7: the far volume is cleared to no fog every run instead of computed, so every reader sees only the near volume; 8: no temporal history (the volumes neither read nor copy one); 9: every run clears each volume's scattering, conservative depth and both histories to zero before its steps, so the history reads stay but read zeros (the fog looks faint, since 96% of each froxel is the zero history); 10: the same clears as one-shot passes of a second client (`cs.exp-height-fog.reset`): they run at the first run after each build, then again every 600 frames (`FrameAnchors::Rearm`, logged as `debug mode 10 clears the histories again at frame N`). Modes 9 and 10 also turn off the scattering's history check (`historyParameters.w`), so the original symptom shows. Reading them: 9 clean means the history contents are bad, not the reads or the reprojection; 10 clean from the first clear on means bad data got in once (a history read before anything was copied into it) and the blend kept it; 10 going bad again within frames of each clear means the copies keep bringing it in. The fog's textures are versioned, so ORG never aliases them. Outside these modes the scattering treats a history texel that is not finite or is above 65504 (where the half-float integrated volume overflows) as no history, on every path. The first graph frame logs its constants once (`[ORG] Exponential Height Fog: the first graph frame: ...`). |
@@ -1169,8 +951,8 @@ commas) is read with `Switches::List`: each item trimmed, empty items left out, 
 | `ORG_RELOCATION_STRESS=<n>` | ORG moves n resources marked ReadOnly at each relocation commit: a new backing, a copy, and new bindless indices, to test the follow path. ORG reads it, and `RenderGraphRuntime::Initialize` passes the switch on (`Service::SetStress`). CS marks a resource ReadOnly once its last write was submitted (`RenderGraph::Relocation::Seal`: Terrain Shadows' heightmap, Volumetric Lighting's noise volume). The VRAM JSON's `relocation` object counts moves, ignored moves by reason and retirements; the ledger shows "Relocations awaiting retirement". Screenshots should match a run without it. `ORG_RELOCATION_STRESS_FRAMES=<n>` stops it after n frames: what its moves left behind must be gone from the next block reports (`ORG_BLOCK_REPORT`). While it runs, a few old copies stay, because the resource moves again before every frame slot has recorded the last move. |
 | `CS_UPSCALE_UNFOCUSED`, `CS_SL_VERBOSE`, `CS_FORCE_FSR_FG` | Upscaling and frame generation diagnostics, read through `Switches`: frame generation and HDR while unfocused (dclf-validation.md), Streamline's verbose log, and forcing the FSR frame generation path. |
 | `CS_ORG_TRIPWIRE_LOG=1` | Log every tripwire call site with its count ("Tripwire handles"): `[ORG] tripwire report (<reason>)`, a line per interface and one per site, every `CS_ORG_TRIPWIRE_LOG_INTERVAL` seconds (default 60, 0 = only at exit) when calls changed, and at exit. Without it each site still logs its first call (`[ORG] tripwire: <Interface>::<Method> from ...`). |
-| `CS_ORG_TRIPWIRE_WATCH_ALL=1` | Guest resource, view, shader, state and query handles log the first use of every method per call site. |
-| `CS_ORG_TRIPWIRE_SELFTEST=1` | At startup, make every handle type standalone and check refcounting, `QueryInterface`, `GetDesc`, debug names, forbidden calls (fail, zeroed outputs, counted), guest forwarding and unwrapping (handle arguments recorded at their site), refusal of other D3D11 object interfaces without a trip, device and context pairing, `AttachGraphResource` lifetime, Release from several threads, and caller naming. Logs `[ORG] tripwire self-test: PASS (<n> checks, 20 interfaces)` or a `FAIL` line per check. |
+| `CS_ORG_TRIPWIRE_WATCH_ALL=1` | Wrapping resource, view, shader, state and query handles log the first use of every method per call site. |
+| `CS_ORG_TRIPWIRE_SELFTEST=1` | At startup, make every handle type standalone and check refcounting, `QueryInterface`, `GetDesc`, debug names, forbidden calls (fail, zeroed outputs, counted), forwarding and unwrapping (handle arguments recorded at their site), refusal of other D3D11 object interfaces without a trip, device and context pairing, `AttachGraphResource` lifetime, Release from several threads, and caller naming. Logs `[ORG] tripwire self-test: PASS (<n> checks, 20 interfaces)` or a `FAIL` line per check. |
 | `CS_ORG_BUFFER_CENSUS=1` | Graph modes: counts, per thread, the calls of the engine's eight vertex and index buffer creators (`src/EnginePorts/Buffers/`), the buffers served on ORG, and the engine's releases (`ReleaseTriShape`, `ReleaseDynamicTriShapeData`, `ReleaseSharedVertexBuffer`) with those that drop the last reference of a shape whose buffers ORG owns. Logs `[ORG] engine buffers census:` lines every 600 frames when something changed. |
 | `ORG_MEMCHECK=guards\|content` | Native Vulkan, builds with `CS_ORG_MEMCHECK`: memory write validation ("Memory write validation"). `guards`: allocation pads and command checks; `content`: also, while armed, one list at a time and every device-local buffer hashed after each. |
 | `ORG_MEMCHECK_FRAMES=<from>-<to>`, `ORG_MEMCHECK_STOP=collect\|first\|break`, `ORG_MEMCHECK_GUARD=<bytes>`, `ORG_MEMCHECK_STRICT=1`, `ORG_MEMCHECK_SELFTEST=1` | Memcheck's arming window (presents from the first), what an error does, the pad size (4096), writes of undeclared lists as errors, and the self-test pass. |
@@ -1201,7 +983,7 @@ see its variables too. A variable set in the real environment wins, and every va
 
 `DxvkResourceAllocationPool` is an unsynchronized free list that `DxvkMemoryAllocator` may touch only under `m_mutex`
 (`extern/dxvk/src/dxvk/dxvk_memory.cpp`). Upstream DXVK has three paths that call `m_allocationPool.create` without the lock:
--   `importBufferResource`: ORG's interop reaches it through `RenderGraphRuntime::WrapBuffer` → `dxvkCreateBufferFromVkBuffer`.
+-   `importBufferResource`: a Vulkan buffer wrapped as a D3D11 one.
 -   `importImageResource`: swapchain images and D3D11on12.
 -   `createAllocation(DxvkSparsePageTable*, ...)`: every sparse or tiled resource.
 
@@ -1222,6 +1004,3 @@ which is not recursive.
     (`BasicRHIShaderFlags.cmake`). Set `CS_ORG_ROOT` to another directory with the same side-by-side
     layout to build against local changes to those libraries. They are required: configure fails if
     any is missing.
--   `tests/OrgDxvkInterop` runs the graph on DXVK's device without the game, in both submission modes
-    (`OrgDxvkInteropTest.lock` / `.stream`). D3D11 writes a sentinel before the epoch and reads back
-    after it, so either misordering fails the test.

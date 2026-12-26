@@ -187,7 +187,6 @@ Some checkers already report errors on this branch. Run them before and after yo
 
 For the game check:
 
-- **Name a native mode.** A run without a mode switch uses DXVK Vulkan, which has one thread and hides races.
 - **Keep runs short.** One load, one place, one thing to check. Use more runs only for different scenes or code paths.
 - **A flicker lasts one frame.** A single screenshot misses it. Take a burst, or use FlickerScope. The usual cause is CS state that the game and
   render threads both touch.

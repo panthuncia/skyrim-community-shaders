@@ -236,7 +236,7 @@ endif()
 find_path(DETOURS_INCLUDE_DIRS "detours/detours.h")
 find_library(DETOURS_LIBRARY detours REQUIRED)
 
-# Vulkan headers must match across the DXVK and upscaler interop boundary.
+# Vulkan headers must match across the upscaler and plugin overlay (DXVK) interop boundary.
 find_package(Vulkan REQUIRED)
 
 # NVIDIA Nsight Aftermath. A GPU fault otherwise surfaces only as VK_ERROR_DEVICE_LOST with
@@ -449,7 +449,7 @@ if(GPA_RUNTIME_DIR)
     )
 endif()
 
-# OpenRenderGraph on DXVK's Vulkan device. Every build has it.
+# OpenRenderGraph on CS's own Vulkan or D3D12 device. Every build has it.
 include(cmake/RenderGraph.cmake)
 # The persistent shader cache.
 include("${CS_ORG_ROOT}/ORGModuleServices/cmake/ShaderStore.cmake")
@@ -890,7 +890,8 @@ install(CODE
     COMPONENT Shaders
 )
 
-# Stage prefixed DXVK DLLs without colliding with the system D3D modules.
+# Stage prefixed DXVK DLLs without colliding with the system D3D modules. They back the D3D11 device other plugins' overlays draw
+# with (src/EnginePorts/Tripwire/ForeignDraws/SideDevice.h).
 set(DXVK_BUILD_DIR "${CMAKE_SOURCE_DIR}/extern/dxvk/build/src")
 set(_DXVK_RUNTIME_DLLS
     "${DXVK_BUILD_DIR}/d3d11/dxvk_d3d11.dll"

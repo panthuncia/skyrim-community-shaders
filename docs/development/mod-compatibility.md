@@ -335,7 +335,6 @@ Reflex (2026-12-15: `1215-232416-*-reflex4`, `1215-232711-*-a-noreflex`). Native
   A frame-rate limiter another plugin runs there (SSE Display Tweaks) would hold a frame that is already recorded. The render
   thread measures the time from End's entry to CS's Present hook and sleeps that long before the next frame instead
   (`EndWaitMover`; `CS_NATIVE_MOVE_END_WAIT=0` turns it off). It does not look for the limiter or read its rate.
-- In guest, an SKSE plugin that asks DXVK's swap chain for its device gets the engine's handle (`InstallGuestSwapChain`).
 
 ## Findings
 
