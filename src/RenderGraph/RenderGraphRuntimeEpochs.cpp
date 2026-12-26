@@ -127,23 +127,8 @@ RenderGraphRuntime::EpochResult RenderGraphRuntime::TryExecuteEpoch(Segment a_se
 	std::optional<org::GraphHost::SubmissionGroup> submissionGroup;
 	if (QueuesSubmissions())
 		submissionGroup.emplace(*impl->host);
-	// An epoch submitted while another epoch's stages commit (below) counts toward that epoch's CPU time.
-	const bool joined = impl->joinOpen;
-	impl->joinOpen = true;
-	{
-		struct CloseJoin
-		{
-			bool& open;
-			bool outer;
-			~CloseJoin()
-			{
-				if (outer)
-					open = false;
-			}
-		} closeJoin{ impl->joinOpen, !joined };
-		// Stages whose commit point this epoch is commit first.
-		FrameAnchors::BeforeGpuWork("another epoch", static_cast<std::uint32_t>(a_segment));
-	}
+	// Stages whose commit point this epoch is commit first. Each is an epoch of its own, with its own CPU time.
+	FrameAnchors::BeforeGpuWork("another epoch", static_cast<std::uint32_t>(a_segment));
 	ZoneText(Impl::SegmentLabel(a_segment), std::strlen(Impl::SegmentLabel(a_segment)));
 	// Undeclared accesses made meanwhile on this thread (the commits, the inputs) name this epoch.
 	RenderGraph::UndeclaredAccess::EpochScope undeclaredScope(Impl::SegmentLabel(a_segment));
@@ -153,9 +138,9 @@ RenderGraphRuntime::EpochResult RenderGraphRuntime::TryExecuteEpoch(Segment a_se
 	impl->TakeCompletedEpochs();
 	const auto completed = std::chrono::steady_clock::now();
 	try {
-		// Until the first world frame an epoch with no graph builds at its submission on this thread. Afterwards every build is staged.
+		// Until the first present an epoch with no graph builds at its submission on this thread. Afterwards every build is staged.
 		if (RenderGraph::Builds::Steady() && !impl->host->Graph(EpochOf(a_segment)) && !impl->host->EpochFailed(EpochOf(a_segment)))
-			FaultIsFatal(fmt::format("{} has no graph at its submission after the first world frame", Impl::SegmentLabel(a_segment)));
+			FaultIsFatal(fmt::format("{} has no graph at its submission after the first present", Impl::SegmentLabel(a_segment)));
 		std::function<void(org::RenderGraph&)> beforePrepare;
 		if (a_beforePrepare) {
 			beforePrepare = [&](org::RenderGraph& a_graph) {
@@ -169,8 +154,6 @@ RenderGraphRuntime::EpochResult RenderGraphRuntime::TryExecuteEpoch(Segment a_se
 		impl->host->SubmitEpoch(EpochOf(a_segment), beforePrepare, a_resourceOwner);
 		impl->MarkEpoch(impl->host->LastHostFrame(), a_segment);
 		impl->submittedSegments |= std::uint64_t{ 1 } << static_cast<std::uint32_t>(a_segment);
-		if (joined)
-			return EpochResult::Submitted;
 		const auto elapsed = std::chrono::steady_clock::now() - start;
 		{
 			// Since ExecuteEpoch's last lap (the completions): the host's call.

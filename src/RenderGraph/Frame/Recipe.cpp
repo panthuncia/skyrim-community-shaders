@@ -70,7 +70,7 @@ namespace RenderGraph::Frame::Recipes
 			std::uint32_t sourceLater = 0;  // resources the fragment sources' stages declare and only later stages write
 			std::set<std::string> loggedFindings;
 			std::set<std::string> loggedWrittenFirst;  // the lifetime check's names, each logged once (in Get()'s state)
-			bool complete = false;                     // a check has seen every epoch's build traced
+			bool complete = false;                     // the last check had every used epoch's build
 		};
 
 		State& Get()
@@ -364,14 +364,17 @@ namespace RenderGraph::Frame::Recipes
 		// Epochs whose build changed since the last check. A build the host made itself is traced here, at most two a frame.
 		bool changed = false;
 		bool complete = true;  // the recipe is checked only whole
+		bool whole = true;     // every stage has a graph
 		std::uint32_t traced = 0;
 		ForCheckedEpochs([&](std::uint32_t, const Table::Epoch& a_entry) {
 			if (FrameAnchors::IsUnusedSegment(static_cast<std::uint32_t>(a_entry.segment)))
 				return;
 			const auto epoch = EpochOfSegment(a_entry.segment);
 			auto* graph = a_host.Graph(epoch);
-			if (!graph)
+			if (!graph) {
+				whole = false;
 				return;
+			}
 			const auto generation = a_host.BuildGeneration(epoch);
 			if (const auto seen = state.checked.find(epoch); seen != state.checked.end() && seen->second == generation)
 				return;
@@ -390,7 +393,7 @@ namespace RenderGraph::Frame::Recipes
 		});
 		if (!changed || !complete)
 			return;
-		state.complete = true;
+		state.complete = whole;
 		const auto passes = RecipePasses(state, UINT32_MAX, nullptr);
 		std::vector<std::string> findings;
 		Validate(state, passes, findings);

@@ -171,6 +171,8 @@ namespace RenderGraph::Frame::Driver
 			case Snapshot::FrameKind::Movie:
 				return Kind::Bink;
 			case Snapshot::FrameKind::Loading:
+				// The world behind a menu that is open when the load ends is another one.
+				a_state.frozen = false;
 				return Kind::Loading;
 			default:
 				break;
@@ -335,7 +337,13 @@ namespace RenderGraph::Frame::Driver
 	bool LoadStartedThisFrame()
 	{
 		auto& state = Get();
-		return state.loadStart.load(std::memory_order_acquire) == FrameClock::BeginFrame() + 1;
+		return state.loadStart.load(std::memory_order_acquire) == state.current.frame + 1;
+	}
+
+	bool LoadStartedLastFrame()
+	{
+		auto& state = Get();
+		return state.loadStart.load(std::memory_order_acquire) == state.previous.frame + 1;
 	}
 
 	namespace
@@ -416,8 +424,8 @@ namespace RenderGraph::Frame::Driver
 			ZoneScopedN("CS.Frame.Begin.CheckSettingsWriters");
 			CheckSettingsWriters();
 		}
-		// A declared segment of the last frame whose tap never fired is a tap error.
-		if (state.began)
+		// A declared segment of the last frame whose tap never fired is a tap error, unless a loading screen cut that frame short.
+		if (state.began && !LoadStartedThisFrame())
 			for (std::uint32_t s = 0; s < kSegments; ++s) {
 				const auto& fields = state.current.segments[s];
 				if (fields.declared && fields.graph && !state.tapped[s])

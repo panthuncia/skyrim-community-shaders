@@ -485,12 +485,12 @@ namespace
 		const uint frame = EnqueuedFrame();
 
 		// Mutating cache ops touch the live ShaderCache (and, for deleteDisk, the filesystem)
-		// — marshal to the main thread. Recompiles are observable via inspect(kind=shadercache)
+		// — the clear runs on the render thread at the frame's end, the deletion on the main thread. Recompiles are observable via inspect(kind=shadercache)
 		// + the communityshaders.shaderRecompiled event. NOTE clear vs deleteDisk: clear only drops
 		// the in-memory maps, so with the disk cache enabled shaders reload from the shader store
 		// rather than recompiling — only deleteDisk guarantees a cold recompile.
 		if (action == "clear") {
-			task->AddTask([cache]() { cache->Clear(); });
+			cache->RequestClear();
 			return json{ { "action", "clear" }, { "queued", true }, { "enqueued_at_frame", frame }, { "note", "in-memory cache dropped; shaders reload from the disk cache if present, else recompile (use deleteDisk to force a cold recompile)" } };
 		}
 		if (action == "deleteDisk") {
@@ -499,7 +499,7 @@ namespace
 			// PerformClearShaderCache and the ShaderCache invalidation path).
 			task->AddTask([cache]() {
 				cache->DeleteDiskCache();
-				cache->Clear();
+				cache->RequestClear();
 			});
 			return json{ { "action", "deleteDisk" }, { "queued", true }, { "enqueued_at_frame", frame }, { "note", "on-disk + in-memory shader cache cleared; a full recompile follows (cold-compile benchmark)" } };
 		}

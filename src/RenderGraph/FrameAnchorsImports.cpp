@@ -398,7 +398,8 @@ namespace FrameAnchors
 				RenderGraph::ImageRegistry::Retire(backing.get());
 				return;
 			}
-			if (const auto entry = RenderGraph::ImageRegistry::Find(a_import.image); entry && entry->resource == backing && entry->slot == a_import.Slot())
+			// Found through the D3D11 texture: a relocation may have moved it to another image since the import.
+			if (const auto entry = RenderGraph::ImageRegistry::Find(a_import.texture.get()); entry && entry->resource == backing && entry->slot == a_import.Slot())
 				RenderGraph::ImageRegistry::SetSlot(backing.get(), nullptr);
 		}
 
@@ -615,7 +616,7 @@ namespace FrameAnchors
 				// The replaced D3D11 texture lives until the new version goes, since frames bind the old one until the adoption.
 				// The entry's destructor sends the texture to the render thread.
 				auto replaced = std::make_shared<EngineImport>();
-				replaced->texture = std::move(previous->texture);
+				replaced->texture = previous->texture;
 				const auto joined = JoinSlot(previous->slot, backing, previous->info, info.image, HeldTexture(a_texture, imported, std::move(replaced)), a_id,
 					"took a new texture", a_caller);
 				if (joined == Joined::Version || joined == Joined::Resized) {

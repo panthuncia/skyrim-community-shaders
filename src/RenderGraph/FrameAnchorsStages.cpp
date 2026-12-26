@@ -242,6 +242,7 @@ namespace FrameAnchors
 			// The same when the timestamp mode was switched: the old recording stays valid and only lacks the timings asked for.
 			const bool retimed = active.recording && !host.EpochRecordingTimestampsCurrent(*active.recording);
 			// While a build is staged the attached graph's bindings are frozen, so slots keep what they have.
+			bool waits = false;
 			if (!(active.recording && active.fields == wanted && !heldRevision && !backingsMoved && !retimed) && !stillStaged) {
 				std::shared_ptr<SegmentRecording> entry;
 				for (std::uint32_t ahead = 0; ahead < RenderGraphRuntime::kGameFramesInFlight; ++ahead) {
@@ -255,8 +256,9 @@ namespace FrameAnchors
 					a_state.waitFrame[a_declared] = a_frame.frame;
 				}
 				auto ready = recordings.cache.RecordingOf(*entry);
-				if (ready && host.EpochRecordingCurrent(*ready) && host.EpochRecordingVersionsCurrent(*ready, slot) &&
-					!OutOfDate(host, *ready, slot)) {
+				waits = !(ready && host.EpochRecordingCurrent(*ready) && host.EpochRecordingVersionsCurrent(*ready, slot) &&
+						  !OutOfDate(host, *ready, slot));
+				if (!waits) {
 					const auto what = backingsMoved && active.fields == wanted ? std::string("recorded again after a relocation") :
 					                  heldRevision && active.recording && active.fields == wanted ?
 					                                                             fmt::format("recorded again off revision {}'s named versions", heldRevision) :
@@ -277,6 +279,9 @@ namespace FrameAnchors
 					}
 				}
 			}
+			// Nothing waits any more, so the next wait for the same description counts from its own frame.
+			if (!waits && std::ranges::all_of(a_state.schedule[a_declared], [&](const auto& a_slot) { return a_slot.recording && a_slot.fields == wanted; }))
+				a_state.waitHash[a_declared] = 0;
 			if (!active.recording) {
 				wanted.graph = 0;
 				return wanted;
@@ -308,7 +313,7 @@ namespace FrameAnchors
 			const auto& info = declaredInfo[a_declared];
 			const auto& clients = SegmentClients(*snapshot, a_declared);
 			std::erase_if(use.clients, [&](const KeyUse::Client& a_client) { return std::ranges::find(clients, a_client.desc) == clients.end(); });
-			const bool load = Driver::LoadStartedThisFrame();
+			const bool load = Driver::LoadStartedLastFrame();
 			if (a_inRecipe) {
 				const auto now = std::chrono::steady_clock::now();
 				if (use.last != std::chrono::steady_clock::time_point{})
@@ -383,9 +388,8 @@ namespace FrameAnchors
 			};
 			const bool covered = KeyCovers(built.get(), keep, clients);
 			const bool stale = !KeyCovers(keep, built.get(), clients);
-			// A requested build that has not arrived is in flight. One that never came, after a failure, is asked for again.
-			constexpr std::uint64_t kRequestFrames = 600;
-			const bool inFlight = use.requestedSerial && (!built || built->serial < use.requestedSerial) && a_frame.frame - use.requestedFrame < kRequestFrames;
+			// A requested build that has not arrived is in flight, however long it takes: a build that fails is fatal.
+			const bool inFlight = use.requestedSerial && (!built || built->serial < use.requestedSerial);
 			const char* why = nullptr;
 			if (!covered) {
 				if (!(inFlight && next && KeyCovers(next.get(), keep, clients)))
@@ -1106,12 +1110,13 @@ namespace FrameAnchors
 			if (const auto closed = ClosedSteps(state, d); closed && !(client->steps[d] & ~closed))
 				continue;
 			const auto& built = state.frameBuilt[d];
-			if (!built || !built->HoldsDesc(client->desc))
+			if (!built)
 				continue;
-			// The client must be on in the frame's schedule: its passes do work only then.
+			// An older registration that the schedule still holds counts, as for Place and Held.
 			const auto& clients = SegmentClients(*built, d);
-			const auto i = static_cast<std::size_t>(std::ranges::find(clients, client->desc) - clients.begin());
-			if (i >= RenderGraph::Frame::kSegmentClients || !(frame.Segment(static_cast<SegmentId>(d)).clientsOn >> i & 1u))
+			const auto i = static_cast<std::size_t>(std::ranges::find_if(clients, [&](const auto& a_client) { return SameClient(a_client, client->desc); }) - clients.begin());
+			// The client must be on in the frame's schedule: its passes do work only then.
+			if (i >= clients.size() || i >= RenderGraph::Frame::kSegmentClients || !(frame.Segment(static_cast<SegmentId>(d)).clientsOn >> i & 1u))
 				continue;
 			// The stage opens here as at a first tap. The window was open, so the earlier stages staged nothing: ending them submits
 			// nothing and runs no callback.
@@ -1239,7 +1244,7 @@ namespace FrameAnchors
 		// Drop values the last frame staged but never committed. The driver counts those.
 		for (std::uint32_t d = 0; d < kDeclared; ++d)
 			if (state.stagedFrame[d] && state.stagedFrame[d] != a_frame.frame) {
-				if (!Driver::LoadStartedThisFrame())
+				if (!Driver::LoadStartedLastFrame())
 					logger::warn("[ORG] frame segments: the {} staged values that its commit never took by the frame's end; they are dropped",
 						declaredInfo[d].names.label);
 				DropStaged(state, d);

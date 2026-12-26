@@ -184,7 +184,7 @@ public:
 	/** @brief Owner thread. Whether a requested rebuild leaves frames without the graph until built. Staged CS stages never do. */
 	bool RebuildRequestedUnstaged() const;
 
-	/** @brief Owner thread, at setup. Builds every requested graph now before the first world frame, else acts as a build point. */
+	/** @brief Owner thread, at setup. Builds every requested graph now before the first present, else acts as a build point. */
 	bool BuildSetupGraphs(std::string_view a_caller);
 
 	/** @brief The render thread's ExecuteEpoch time since startup, split three ways. A feature diffs it across its own call. */
@@ -342,6 +342,9 @@ public:
 	/** @brief Render thread. The epochs completed since the last call while capture timing is on, in completion order. */
 	std::vector<CapturedEpoch> TakeCapturedEpochs();
 
+	/** @brief The feature whose client a pass or resource name starts with ("cs.ssgi.blur"). Null for the engine's and CS's own. Any thread. */
+	static const char* FeatureOf(std::string_view a_name);
+
 	/** @brief The name an epoch of a_segment goes by in GPU traces ("CS DCLF: main opaque"). Any thread. */
 	static std::string SegmentName(Segment a_segment);
 
@@ -351,7 +354,7 @@ public:
 		std::string backend;  // "vulkan (native)", "d3d12 (native)"; empty without the graph
 		std::string name;
 		std::uint32_t vendorId = 0, deviceId = 0;
-		std::uint32_t driverVersion = 0;  // as the API reports it
+		std::uint64_t driverVersion = 0;  // as the API reports it: Vulkan's 32 bits, or the four 16-bit parts of D3D12's
 		std::string driver;               // the driver version, decoded
 		std::uint32_t apiVersion = 0;
 		float timestampPeriodNs = 0.0f;          // Vulkan's limit: nanoseconds per timestamp tick
@@ -373,7 +376,7 @@ private:
 	void ServicePipelineReload();
 	/** @brief Render owner, at Renderer::Begin. Measures how far frame a_frame runs ahead of the GPU, logged every 600 frames. */
 	void NoteFrameBegin(std::uint64_t a_frame);
-	/** @brief The host's thread, when an epoch completes: moves the frame clock's gpuCompleted forward to a_frame. */
+	/** @brief Moves the frame clock's gpuCompleted forward to a_frame. Any thread. */
 	static void NoteGpuCompleted(std::uint64_t a_frame);
 	/** @brief Every frame, drops ReleaseAfterGpu owners whose GPU work completed. Render thread. */
 	void ServiceReleases();

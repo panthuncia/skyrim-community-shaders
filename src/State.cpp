@@ -225,6 +225,7 @@ void State::Reset()
 	if (globals::features::sceneManager.loaded)
 		globals::features::sceneManager.Update();
 	Diagnostics::Sections::OnPresent();
+	globals::shaderCache->ServiceFrameEnd();
 	Feature::ForEachLoadedFeature("Reset", [](Feature* feature) { feature->Reset(); });
 
 	frameCount++;

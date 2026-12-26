@@ -246,8 +246,8 @@ namespace Vram
 		/** @brief Whether ORG made the label for one of its memory groups ("[Mapped]", "scope [PerFrame]"): a tracked buffer's. */
 		bool IsGroupLabel(std::string_view a_label)
 		{
-			for (const auto group : { org::MemoryGroup::PerFrame, org::MemoryGroup::Mapped, org::MemoryGroup::MappedLarge })
-				if (a_label.ends_with(fmt::format("[{}]", org::MemoryGroupName(group))))
+			for (std::size_t group = 0; group < org::memory::kMemoryGroups; ++group)
+				if (a_label.ends_with(fmt::format("[{}]", org::MemoryGroupName(static_cast<org::MemoryGroup>(group)))))
 					return true;
 			return false;
 		}
@@ -389,7 +389,7 @@ namespace Vram
 				if (heap.deviceLocal)
 					continue;
 				anyHeap = true;
-				atBudget = atBudget || heap.usage >= heap.budget;
+				atBudget = atBudget || (heap.hasBudget && heap.usage >= heap.budget);
 				usage += heap.usage;
 			}
 			std::uint64_t graphRows = 0;

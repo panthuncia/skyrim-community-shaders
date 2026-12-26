@@ -736,10 +736,16 @@ namespace RenderGraph::Engine::Native
 	std::string DescribePresentation()
 	{
 		auto* device = g_device;
-		if (!device || !device->presenter || !device->presenter->Swapchain() || !OnD3D12())
+		if (!device || !device->presenter || !OnD3D12())
 			return {};
 		std::string text = fmt::format("presents {} queued, {} done", device->queuedPresents.load(std::memory_order_relaxed),
 			device->donePresents.load(std::memory_order_relaxed));
+		// Not waited for: a present that hangs keeps the lock, and the watchdog has a report to write.
+		const std::unique_lock guard(device->presentLock, std::try_to_lock);
+		if (!guard)
+			return text + ", a present or a swap chain change is running";
+		if (!device->presenter->Swapchain())
+			return text;
 		rhi::D3D12SwapchainInfo info{};
 		if (!rhi::QueryNativeSwapchain(device->presenter->Swapchain().Get(), rhi::RHI_IID_D3D12_SWAPCHAIN, &info, sizeof(info)))
 			return text;
@@ -768,6 +774,15 @@ namespace RenderGraph::Engine::Native
 	uint64_t AdapterLuid()
 	{
 		return g_adapterLuid;
+	}
+
+	uint64_t AdapterDriverVersion()
+	{
+		LARGE_INTEGER version{};
+		// The one interface DXGI answers with the driver's version for.
+		if (!g_device || !g_device->adapter || FAILED(g_device->adapter->CheckInterfaceSupport(__uuidof(IDXGIDevice), &version)))
+			return 0;
+		return static_cast<uint64_t>(version.QuadPart);
 	}
 
 	HWND Window()

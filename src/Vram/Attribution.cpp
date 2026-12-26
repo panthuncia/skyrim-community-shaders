@@ -1,6 +1,7 @@
 #include "Vram/Attribution.h"
 
 #include "Feature.h"
+#include "RenderGraph/RenderGraphRuntime.h"
 
 #include <algorithm>
 #include <cctype>
@@ -84,8 +85,10 @@ namespace Vram
 		}
 		if (!a_name.starts_with("cs."))
 			return {};
+		if (const char* feature = RenderGraphRuntime::FeatureOf(a_name))
+			return std::string("CS/") + feature;
 		const auto rest = a_name.substr(3);
-		const auto end = rest.find_first_of(".-");
+		const auto end = rest.find('.');
 		const auto prefix = rest.substr(0, end);
 		return prefix.empty() ? std::string() : Resolve(prefix);
 	}

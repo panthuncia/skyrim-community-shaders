@@ -855,7 +855,7 @@ namespace FrameAnchors
 		const auto waiting = [&] { return std::ranges::count_if(state.clients, [&](Client& a_client) { return WaitsToJoin(state, a_client); }); };
 		if (waiting() == 0)
 			return true;
-		// Before the first world frame the graphs are built here. After it they build off the render thread and clients join at attach.
+		// Before the first present the graphs are built here. After it they build off the render thread and clients join at attach.
 		const bool builtNow = runtime.BuildSetupGraphs(a_caller);
 		const auto left = waiting();
 		if (left == 0)
