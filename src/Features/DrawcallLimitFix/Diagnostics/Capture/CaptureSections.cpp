@@ -589,7 +589,7 @@ namespace DCLF::CaptureSections
 			std::string Unavailable() const override
 			{
 				if (!::Diagnostics::Sections::Intel::Active())
-					return "skipped: the Intel GPU capture setting is off";
+					return "the Intel GPU capture setting is off";
 				return Installed() ? std::string{} : "DCLF is not installed";
 			}
 			void Begin(Context&) override
