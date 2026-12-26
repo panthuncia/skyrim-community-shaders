@@ -50,9 +50,6 @@ namespace SceneRenderer::Scene
 	void FrameView::BeginFrame()
 	{
 		gameStep = stepCounter.fetch_add(1, std::memory_order_acq_rel) + 1;
-		// A frame on one thread renders the step right after: its render half reads it before StepRender.
-		if (!t_gameHalf)
-			renderStep = gameStep;
 		// The frame's engine globals, before anything of the frame reads them.
 		const auto captureStart = std::chrono::steady_clock::now();
 		// The Lighting shader first, since the globals' material sources read it.
@@ -60,8 +57,6 @@ namespace SceneRenderer::Scene
 		CaptureProjectedTextures();
 		frameGlobals = FrameGlobals::Capture();
 		SceneCapture::SetMainThread(::GetCurrentThreadId());
-		if (!t_gameHalf)
-			SceneRenderer::SceneClock::Set(gameStep);
 		captureNs += static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - captureStart).count());
 		++captureFrames;
 		// Posted after the capture. The post wakes the pump.

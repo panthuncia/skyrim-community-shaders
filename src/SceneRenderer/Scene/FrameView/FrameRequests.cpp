@@ -472,9 +472,6 @@ namespace SceneRenderer::Scene
 			CaptureCategories(std::exchange(categoryCapturePending, false) || detached);
 			DCLF::Diagnostics::Notify<DCLF::Diagnostics::ScenePoint::MirrorProbePoint>();
 		}
-		// Native's game half leaves the draw families' mirrors to its renders (FrameDriver::BeginFrame): their commits read them.
-		if (!t_gameHalf)
-			Extensions::ServeDrawFamilies(SceneStep());
 	}
 
 	void FrameView::CatchUpSwitches(const SwitchCatchUp& a_request)
