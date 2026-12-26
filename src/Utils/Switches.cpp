@@ -45,7 +45,7 @@ namespace Switches
 					continue;
 				auto name = Trimmed(line.substr(0, equals));
 				if (!name.empty())
-					a_line(std::move(name), line.substr(equals + 1));
+					a_line(std::move(name), Trimmed(line.substr(equals + 1)));
 			}
 		}
 
@@ -218,7 +218,6 @@ namespace Switches
 		if (directory.empty())
 			return;
 		ReadLines(directory / "CommunityShaders.env", "#", [](std::string a_name, std::string a_value) {
-			a_value = Trimmed(std::move(a_value));
 			if (SetUnlessInEnvironment(a_name, a_value))
 				logger::info("[Switches] {}={} (from CommunityShaders.env)", a_name, a_value);
 			else
