@@ -113,16 +113,15 @@ namespace SceneRenderer::Direct::detail
 		const auto taaMask = a_resources.taaMask.Current();
 		const auto refractionNormals = a_resources.refractionNormals.Current();
 		// The same resources can have new images: frame placement places them again, and a defrag moves them.
-		const auto same = [](rhi::ResourceHandle a_left, rhi::ResourceHandle a_right) { return a_left.index == a_right.index && a_left.generation == a_right.generation; };
 		const auto sameImages = [&](const TargetViews& a_views) {
 			for (std::uint32_t i = 0; i < a_views.count; ++i)
-				if (native[i] && !same(native[i]->GetAPIResource().GetHandle(), a_views.colourResources[i]))
+				if (native[i] && !SameImage(native[i]->GetAPIResource().GetHandle(), a_views.colourResources[i]))
 					return false;
-			if (nativeDepth && !same(nativeDepth->GetAPIResource().GetHandle(), a_views.depthResource))
+			if (nativeDepth && !SameImage(nativeDepth->GetAPIResource().GetHandle(), a_views.depthResource))
 				return false;
-			if (taaMask && !same(taaMask->GetAPIResource().GetHandle(), a_views.maskResource))
+			if (taaMask && !SameImage(taaMask->GetAPIResource().GetHandle(), a_views.maskResource))
 				return false;
-			return !refractionNormals || !a_views.refractionResource.valid() || same(refractionNormals->GetAPIResource().GetHandle(), a_views.refractionResource);
+			return !refractionNormals || !a_views.refractionResource.valid() || SameImage(refractionNormals->GetAPIResource().GetHandle(), a_views.refractionResource);
 		};
 		if (s.targets && s.targets->count == a_resources.targetCount && s.targets->native == native && s.targets->nativeDepth == nativeDepth &&
 			s.targets->taaMask == taaMask && s.targets->refractionNormals == refractionNormals && sameImages(*s.targets))
@@ -163,12 +162,10 @@ namespace SceneRenderer::Direct::detail
 		if (ok && refractionNormals) {
 			views->refractionResource = refractionNormals->GetAPIResource().GetHandle();
 			views->refraction = rhi::DescriptorSlot(views->rtvHeap->GetHandle(), a_resources.targetCount);
-			if (s.device.CreateRenderTargetView(views->refraction, views->refractionResource, rhi::RtvDesc{}) != rhi::Result::Ok)
-				views->refractionResource = {};
+			ok = s.device.CreateRenderTargetView(views->refraction, views->refractionResource, rhi::RtvDesc{}) == rhi::Result::Ok;
 		}
-		views->valid = ok;
 		if (!ok)
-			logger::error("[DCLF] CPU pipeline: the main targets' views could not be made; its sites draw nothing");
+			::RenderGraph::Fatal("Drawcall Limit Fix", "the CPU pipeline's views of the main targets could not be made");
 		s.targets = views;
 		return s.targets;
 	}
@@ -245,11 +242,9 @@ namespace SceneRenderer::Direct::detail
 		// D3D12's refraction stage reads its blocks and LodFadeFrame through heap indices, so device addresses there fault on AMD.
 		if (::RenderGraph::Backend::IsD3D12()) {
 			if (!a_inputs.resources->frameConstantsRef || !a_inputs.resources->frameBlocks)
-				logger::critical("[DCLF] D3D12 refraction draws: the frame constants have no buffer view ref or block views");
-			else {
-				Draws::MainShadowLayoutViews(a_inputs.resources->frameConstantsRef, *a_inputs.resources->frameBlocks, push);
-				a_run.refractionBindings.lodFadeFrameRef = a_inputs.resources->frameConstantsRef + Draws::LodFadeFrameAddress(0);
-			}
+				::RenderGraph::Fatal("Drawcall Limit Fix", "the D3D12 refraction draws' frame constants have no buffer view ref or block views");
+			Draws::MainShadowLayoutViews(a_inputs.resources->frameConstantsRef, *a_inputs.resources->frameBlocks, push);
+			a_run.refractionBindings.lodFadeFrameRef = a_inputs.resources->frameConstantsRef + Draws::LodFadeFrameAddress(0);
 		}
 		std::copy(std::begin(push), std::end(push), a_run.refractionBindings.shadowPush.begin());
 	}
@@ -271,7 +266,6 @@ namespace SceneRenderer::Direct::detail
 		run.shape = a_inputs.shape;
 		run.resources = a_inputs.resources;
 		run.targets = TargetsOf(a_slot.holds, *a_inputs.resources);
-		run.valid = run.targets && run.targets->valid;
 		MainBindings(a_slot.holds, a_slot.poolFirsts, run, a_inputs);
 		if (a_slot.ownsEpochs && (a_site == Site::Depth || a_site == Site::Colour))
 			PrepareFamilies(a_slot, run, a_inputs);
@@ -771,11 +765,6 @@ namespace SceneRenderer::Direct::detail
 
 	namespace
 	{
-		bool SameImage(rhi::ResourceHandle a_left, rhi::ResourceHandle a_right)
-		{
-			return a_left.index == a_right.index && a_left.generation == a_right.generation;
-		}
-
 		/** @brief Points a run's views at the images its pass's recording binds, when they differ from the ones made at commit. */
 		void UseSiteImages(SiteRun& a_run, const SiteImages& a_images)
 		{
@@ -1198,18 +1187,15 @@ namespace SceneRenderer::Direct::detail
 	bool EnsureDevice()
 	{
 		auto& s = S();
-		if (s.deviceSet)
-			return s.timeline != nullptr;
+		if (s.timeline)
+			return true;
 		auto* host = RenderGraphRuntime::Get().Host();
 		if (!host)
 			return false;
-		s.deviceSet = true;
 		s.device = host->Device();
 		auto timeline = std::make_shared<rhi::TimelinePtr>();
-		if (s.device.CreateTimeline(*timeline, 0, "cs.dclf.cpu-frames") != rhi::Result::Ok || !*timeline) {
-			logger::error("[DCLF] CPU pipeline: its frame timeline could not be made; CPU frames draw nothing");
-			return false;
-		}
+		if (s.device.CreateTimeline(*timeline, 0, "cs.dclf.cpu-frames") != rhi::Result::Ok || !*timeline)
+			::RenderGraph::Fatal("Drawcall Limit Fix", "the CPU pipeline's frame timeline could not be made");
 		s.timeline = timeline;
 		::RenderGraph::Frame::Retirement::SetCpuFrameTimeline(std::move(timeline));
 		return true;

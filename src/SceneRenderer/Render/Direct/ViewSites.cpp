@@ -10,6 +10,7 @@
 
 // Main/Resources.h goes first because volk must come before every Vulkan header.
 #include "SceneRenderer/Render/Direct/ViewSites.h"
+#include "RenderGraph/Fatal.h"
 #include "RenderGraph/Validation/Memcheck.h"
 #include "SceneRenderer/Render/Direct/SiteFrame.h"
 #include "SceneRenderer/Render/Internal.h"
@@ -76,7 +77,6 @@ namespace SceneRenderer::Direct::detail
 			rhi::ResourceHandle targetResource{}, depthResource{};
 			rhi::Format depthFormat = rhi::Format::Unknown;
 			std::uint32_t faces = 0, width = 0, height = 0;
-			bool valid = false;
 		};
 
 		/** @brief One face of a hosted view: its cull's view, its push words and its view of the depth run. */
@@ -168,8 +168,7 @@ namespace SceneRenderer::Direct::detail
 			const rhi::Format depthFormat = a_view.depth ? a_view.depth->GetFormat() : rhi::Format::Unknown;
 			// A new image of the same resource (a placement or a defrag move) needs new views too.
 			if (current && current->target == a_view.target.Current() && current->width == a_view.width && current->height == a_view.height &&
-				current->depthFormat == depthFormat && current->target->GetAPIResource().GetHandle().index == current->targetResource.index &&
-				current->target->GetAPIResource().GetHandle().generation == current->targetResource.generation)
+				current->depthFormat == depthFormat && SameImage(current->target->GetAPIResource().GetHandle(), current->targetResource))
 				return current;
 			if (current)
 				a_slot.holds.push_back(std::move(current));
@@ -218,9 +217,8 @@ namespace SceneRenderer::Direct::detail
 				targets->dsv = rhi::DescriptorSlot(targets->dsvHeap->GetHandle(), 0);
 				ok = device.CreateDepthStencilView(targets->dsv, targets->depthResource, rhi::DsvDesc{}) == rhi::Result::Ok;
 			}
-			targets->valid = ok;
 			if (!ok)
-				logger::error("[DCLF] CPU pipeline: the reflection's targets could not be made; its faces draw nothing");
+				::RenderGraph::Fatal("Drawcall Limit Fix", "the CPU pipeline's targets of the reflection's faces could not be made");
 			current = std::move(targets);
 			return current;
 		}
@@ -229,7 +227,7 @@ namespace SceneRenderer::Direct::detail
 		std::shared_ptr<const ViewTargets> FirstPersonTargets(FrameSlot& a_slot, const Draws::ViewResources& a_view)
 		{
 			static std::shared_ptr<const ViewTargets> current;
-			if (current && current->target == a_view.target.Current())
+			if (current && current->target == a_view.target.Current() && SameImage(current->target->GetAPIResource().GetHandle(), current->depthResource))
 				return current;
 			if (current)
 				a_slot.holds.push_back(std::move(current));
@@ -242,9 +240,8 @@ namespace SceneRenderer::Direct::detail
 				targets->dsv = rhi::DescriptorSlot(targets->dsvHeap->GetHandle(), 0);
 				ok = device.CreateDepthStencilView(targets->dsv, targets->depthResource, rhi::DsvDesc{}) == rhi::Result::Ok;
 			}
-			targets->valid = ok;
 			if (!ok)
-				logger::error("[DCLF] CPU pipeline: first person's depth target view could not be made; its colour draws nothing");
+				::RenderGraph::Fatal("Drawcall Limit Fix", "the CPU pipeline's view of first person's depth target could not be made");
 			current = std::move(targets);
 			return current;
 		}
@@ -257,7 +254,7 @@ namespace SceneRenderer::Direct::detail
 			a_view.pipelines = ViewPipelines(shape, a_slot.set->buckets[static_cast<std::size_t>(a_view.type)]);
 			a_view.targets = faces ? FaceTargets(a_slot, a_view.type, *a_view.resources) : FirstPersonTargets(a_slot, *a_view.resources);
 			a_view.main = a_depth.targets;
-			a_view.valid = a_depth.valid && a_view.targets->valid && a_view.main && a_view.main->valid && shape.indirect.valid && shape.width && shape.height &&
+			a_view.valid = a_depth.valid && shape.indirect.valid && shape.width && shape.height &&
 			               (faces || a_view.main->count >= 2);
 			for (auto& face : a_view.faces) {
 				auto& b = face.bindings;

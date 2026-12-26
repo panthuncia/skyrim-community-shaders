@@ -53,6 +53,12 @@ namespace SceneRenderer::Direct::detail
 		std::atomic_ref<T>(a_counter).fetch_add(a_value, std::memory_order_relaxed);
 	}
 
+	/** @brief Whether two handles name one image. The same resource can have a new one: frame placement places it again, and a defrag moves it. */
+	inline bool SameImage(rhi::ResourceHandle a_left, rhi::ResourceHandle a_right)
+	{
+		return a_left.index == a_right.index && a_left.generation == a_right.generation;
+	}
+
 	/** @brief DCLF's own views of the main targets, made once per resources. */
 	struct TargetViews
 	{
@@ -70,7 +76,6 @@ namespace SceneRenderer::Direct::detail
 		rhi::ResourceHandle maskResource{};
 		rhi::DescriptorSlot refraction{};
 		rhi::ResourceHandle refractionResource{};
-		bool valid = false;
 		// Views a recording resolved instead (SiteImages) name ORG's slots and keep the views made at commit, with their heaps.
 		std::shared_ptr<const void> keep;
 
@@ -91,7 +96,6 @@ namespace SceneRenderer::Direct::detail
 			views->maskResource = a_views->maskResource;
 			views->refraction = a_views->refraction;
 			views->refractionResource = a_views->refractionResource;
-			views->valid = a_views->valid;
 			views->keep = a_views;
 			return views;
 		}
@@ -175,7 +179,7 @@ namespace SceneRenderer::Direct::detail
 		SiteView *main = nullptr, *decal = nullptr, *forward = nullptr, *refractionView = nullptr;
 		bool refraction = false;
 		SiteView* water = nullptr;  // a water site's list (the water mask's or surface's)
-		// False when the run's inputs were incomplete. Its queues are still drained.
+		// False once its epoch was not submitted: nothing records it.
 		bool valid = true;
 		// Per-file state for this run, released with it when the slot retires.
 		std::shared_ptr<void> shadowState, viewState, familyState;
@@ -253,7 +257,6 @@ namespace SceneRenderer::Direct::detail
 	struct State
 	{
 		rhi::Device device;
-		bool deviceSet = false;
 		std::shared_ptr<rhi::TimelinePtr> timeline;  // cs.dclf.cpu-frames, on the host's device
 		std::uint64_t signalled = 0;                 // the timeline's last value queued
 		std::vector<std::unique_ptr<FrameSlot>> slots;
@@ -384,7 +387,7 @@ namespace SceneRenderer::Direct::detail
 	/**
 	 * @brief From a site epoch's late pass, after a full barrier, records a_part of the site's draws into a_list. The barrier is needed
 	 * because the CPU pipeline passes write memory the graph does not track. a_run: the epoch's run, by which its commit kept the
-	 * site's. Records nothing when there is none or its inputs are incomplete.
+	 * site's. Records nothing when there is none.
 	 */
 	void RecordExecutingSite(Site a_site, rhi::CommandList& a_list, const org::RunRef& a_run, const SiteImages& a_images, SitePart a_part);
 
