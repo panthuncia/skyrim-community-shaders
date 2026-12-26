@@ -141,7 +141,7 @@ namespace RenderGraph::Engine::Native
 
 		template <class Desc, class Out>
 		HRESULT MakeTextureHandle(const TextureRequest& a_request, const Desc& a_desc, Out** a_out,
-			winrt::com_ptr<Out> (*a_factory)(const Desc&, Tripwire::Options, Out*))
+			std::type_identity_t<winrt::com_ptr<Out> (*)(const Desc&, Tripwire::Options, Out*)> a_factory)
 		{
 			*a_out = nullptr;
 			std::shared_ptr<NativeResource> record;
@@ -1367,7 +1367,7 @@ namespace RenderGraph::Engine::Native
 		HRESULT CreateTexture1D(const D3D11_TEXTURE1D_DESC& a_desc, const D3D11_SUBRESOURCE_DATA* a_data, ID3D11Texture1D** a_out)
 		{
 			const TextureRequest request{ ::RenderGraph::TextureShape::Of(a_desc), a_data, "Native::Texture1D" };
-			return MakeTextureHandle(request, a_desc, a_out, &Tripwire::CreateTexture1D);
+			return MakeTextureHandle(request, a_desc, a_out, [](const D3D11_TEXTURE1D_DESC& a_shape, Tripwire::Options a_options, ID3D11Texture1D*) { return Tripwire::CreateTexture1D(a_shape, a_options); });
 		}
 
 		HRESULT CreateTexture2D(const D3D11_TEXTURE2D_DESC& a_desc, const D3D11_SUBRESOURCE_DATA* a_data, ID3D11Texture2D** a_out)
