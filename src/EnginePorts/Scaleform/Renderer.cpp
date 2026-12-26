@@ -4,6 +4,7 @@
 
 #include "Diagnostics/History/MenuTimes.h"
 #include "EnginePorts/Scaleform/Display.h"
+#include "EnginePorts/Scaleform/DueMenu.h"
 #include "EnginePorts/Scaleform/GRendererLayout.h"
 #include "EnginePorts/Scaleform/Passes.h"
 #include "EnginePorts/Scaleform/UiResources.h"
@@ -932,6 +933,8 @@ namespace RenderGraph::Engine::Scaleform
 		*
 		* The targets have memory only while their menu is open (MemoryDemand). Both functions draw everything again in every call, and
 		* the loop calls them in every frame, so a call before the memory is there is left out and a later one draws it all.
+		*
+		* In an unpaused update the UI job handles the UI's messages between the loop and DrawInterface, and may close the menu (DueMenu).
 		*/
 		template <Frame::MemoryDemand::Use Memory>
 		struct OffscreenPreDisplay
@@ -941,7 +944,7 @@ namespace RenderGraph::Engine::Scaleform
 				if (running || (!FrameAnchors::IsRenderOwner() && !Native::RenderThread::InPreDisplay()))
 					return func(a_menu);
 				Frame::MemoryDemand::Want(Memory);
-				due = a_menu;
+				due.Set(a_menu);
 			}
 
 			/**
@@ -950,7 +953,8 @@ namespace RenderGraph::Engine::Scaleform
 			 */
 			static void RunDue(bool a_repeat = false)
 			{
-				auto* menu = std::exchange(due, nullptr);
+				// The UI job is joined and this is the thread that would handle messages, so the stack stays as it is through the call.
+				auto* menu = due.Take(CS_ENGINE_READ(UI, CapturePoint, RE::UI::GetSingleton())->menuStack);
 				if (!Frame::MemoryDemand::Held(Memory))
 					drawn.store(false, std::memory_order_relaxed);
 				// A repeat's stream has no displays of a call that was left out.
@@ -980,7 +984,7 @@ namespace RenderGraph::Engine::Scaleform
 				}
 			}
 
-			static inline void* due = nullptr;
+			static inline DueMenu due;
 			static inline bool running = false;
 			/** @brief Whether the menu drew into the memory its targets have now. */
 			static inline std::atomic<bool> drawn{ false };
@@ -1112,7 +1116,7 @@ namespace RenderGraph::Engine::Scaleform
 				{
 					const UiModeScope mode(UiMode::PerDisplay);
 					if (g_offscreenDraw)
-						g_offscreenDraw(MapPreDisplay::due || (a_snapshot && a_snapshot->menus.map));
+						g_offscreenDraw(static_cast<bool>(MapPreDisplay::due) || (a_snapshot && a_snapshot->menus.map));
 					BookPreDisplay::RunDue(repeat != nullptr);
 					MapPreDisplay::RunDue(repeat != nullptr);
 					const bool update = Snapshot::InGameUpdate();
