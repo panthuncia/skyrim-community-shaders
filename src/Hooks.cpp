@@ -1149,19 +1149,6 @@ namespace Hooks
 		static inline REL::Relocation<decltype(thunk)> func;
 	};
 
-	// kSHADOW_MASK: Community Shaders' render target modifications (ModifyRenderTarget: UAV bind).
-	struct CreateRenderTarget_ShadowMask
-	{
-		static void thunk(RE::BSGraphics::Renderer* This, RE::RENDER_TARGETS::RENDER_TARGET a_target, RE::BSGraphics::RenderTargetProperties* a_properties)
-		{
-			NativeHooks::Fired<CreateRenderTarget_ShadowMask>();
-			const auto saved = *a_properties;
-			globals::state->ModifyRenderTarget(a_target, *a_properties);
-			func(This, a_target, a_properties);
-			*a_properties = saved;
-		}
-		static inline REL::Relocation<decltype(thunk)> func;
-	};
 	struct CreateRenderTarget_UnderwaterMask
 	{
 		static void thunk(RE::BSGraphics::Renderer* This, RE::RENDER_TARGETS::RENDER_TARGET a_target, RE::BSGraphics::RenderTargetProperties* a_properties)
@@ -1315,23 +1302,13 @@ namespace Hooks
 		stl::write_thunk_call<CreateRenderTarget_MotionVectors>(REL::RelocationID(100458, 107175).address() + REL::Relocate(0x4F0, 0x4EF));
 
 		stl::write_thunk_call<CreateRenderTarget_RefractionNormals>(REL::RelocationID(100458, 107175).address() + REL::Relocate(0x503, 0x502));
-		{
-			// The call creating kSHADOW_MASK: `lea edx, [rdi + 0x12]`, `lea rcx, [the manager]`, then the call (verified on AE; SE's offset assumed one past, as the
-			// refraction normals' call is). Skipped, logged, when the bytes are not that.
-			const std::uintptr_t call = REL::RelocationID(100458, 107175).address() + REL::Relocate(0x555, 0x554);
-			const auto* bytes = reinterpret_cast<const std::uint8_t*>(call);
-			if (bytes[-10] == 0x8D && bytes[-9] == 0x57 && bytes[-8] == 0x12 && bytes[0] == 0xE8)
-				stl::write_thunk_call<CreateRenderTarget_ShadowMask>(call);
-			else
-				logger::warn("BSShaderRenderTargets::Create: the kSHADOW_MASK call is not where expected; the shadow mask stays without UAV access");
-		}
 		stl::write_thunk_call<CreateRenderTarget_UnderwaterMask>(REL::RelocationID(100458, 107175).address() + REL::Relocate(0xB19, 0xB19));
 
 		stl::write_thunk_call<CreateDepthStencil_PrecipitationMask>(REL::RelocationID(100458, 107175).address() + REL::Relocate(0x1245, 0x123B));
 		stl::write_thunk_call<CreateCubemapRenderTarget_Reflections>(REL::RelocationID(100458, 107175).address() + REL::Relocate(0xA25, 0xA25));
 		stl::write_thunk_call<CreateDepthStencil_Reflections>(REL::RelocationID(100458, 107175).address() + REL::Relocate(0xA59, 0xA59));
 		NativeHooks::Reached<CreateRenderTarget_Main, CreateRenderTarget_Snow, CreateRenderTarget_SnowSwap, CreateRenderTarget_Normals, CreateRenderTarget_NormalsSwap,
-			CreateRenderTarget_MotionVectors, CreateRenderTarget_RefractionNormals, CreateRenderTarget_ShadowMask, CreateRenderTarget_UnderwaterMask,
+			CreateRenderTarget_MotionVectors, CreateRenderTarget_RefractionNormals, CreateRenderTarget_UnderwaterMask,
 			CreateDepthStencil_PrecipitationMask, CreateCubemapRenderTarget_Reflections, CreateDepthStencil_Reflections>();
 
 		stl::write_thunk_call<Main_Update>(REL::RelocationID(35551, 36544).address() + REL::Relocate(0x11F, 0x160));
