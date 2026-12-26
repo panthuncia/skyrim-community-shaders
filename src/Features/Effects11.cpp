@@ -1166,22 +1166,10 @@ bool Effects11::ReplacedTonemapperThisFrame() const
 	return tonemapReplacedFrame == globals::state->frameCount;
 }
 
-void Effects11::ModifySky(RE::BSRenderPass* Pass)
+void Effects11::ModifySky(std::uint32_t a_skyObjectType)
 {
 	// State::UpdateSkyShaderPermutation ran first and already flagged both the sun disc and its
 	// glare; only narrow that to the disc when a preset is actually driving the procedural sun
-	if (!enableEffect)
-		return;
-
-	if (!Pass || !Pass->shaderProperty) {
-		return;
-	}
-
-	ModifySky(static_cast<const RE::BSSkyShaderProperty*>(Pass->shaderProperty)->uiSkyObjectType.underlying());
-}
-
-void Effects11::ModifySky(std::uint32_t a_skyObjectType)
-{
 	if (!enableEffect)
 		return;
 

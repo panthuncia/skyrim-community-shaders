@@ -3,13 +3,9 @@
 #include "GpuFrameTimer.h"
 #include "Snapshot/EngineReads.h"
 
-#include <DDSTextureLoader.h>
-
 #include "ShaderCache.h"
 #include "State.h"
-#include "Utils/D3D.h"
 #include "Utils/Logging.h"
-#include "VanillaBinding.h"
 
 #include "Features/CSEditor.h"
 #include "Features/DrawcallLimitFix.h"
@@ -17,25 +13,22 @@
 #include "Features/Effects11.h"
 #include "Features/ExponentialHeightFog.h"
 #include "Features/IBL.h"
-#include "Features/PhysicalSky.h"
 #include "Features/ScreenSpaceGI.h"
 #include "Features/Skylighting.h"
 #include "Features/SubsurfaceScattering.h"
 #include "Features/TerrainBlending.h"
 #include "Features/Upscaling.h"
 
-#include "Hooks.h"
 #include "ORGDeferredClears.h"
 #include "ORGDeferredComposite.h"
 #include "EnginePorts/Engine.h"
 #include "Features/DrawcallLimitFix/Native/RenderDepth.h"
 #include "Features/DrawcallLimitFix/Native/RenderWorld.h"
+#include "RenderGraph/Native/EngineAccess.h"
 #include "RenderGraph/Native/WorldPass.h"
 #include "EnginePorts/Skeleton/Skeleton.h"
 #include "EnginePorts/Targets/EngineTargets.h"
-#include "EnginePorts/Tripwire/Tripwire.h"
 #include "RenderGraph/Frame/FrameDriver.h"
-#include "RenderGraph/Frame/Transients.h"
 #include "RenderGraph/FrameAnchors.h"
 #include "Features/DrawcallLimitFix/Features/Shadows/Native/LightSet.h"
 #include "Features/DrawcallLimitFix/Features/Shadows/Native/NativeCasters.h"
@@ -48,11 +41,6 @@ namespace
 		return REX::W32::AsReal(globals::game::renderer->GetDepthStencilData().depthStencils[RE::RENDER_TARGETS_DEPTHSTENCIL::kSHADOWMAPS_ESRAM].depthSRV);
 	}
 }
-
-struct DepthStates
-{
-	ID3D11DepthStencilState* a[6][40];
-};
 
 struct BlendStates
 {
@@ -67,7 +55,7 @@ struct BlendStates
 
 namespace
 {
-	/** @brief An engine render target Deferred remakes for itself, at kMAIN's size, with an RTV and an SRV. */
+	/** @brief An engine render target that CS gives a format of its own, at kMAIN's size, with an RTV and an SRV. */
 	struct DeferredTarget
 	{
 		RE::RENDER_TARGET target;
@@ -77,7 +65,6 @@ namespace
 
 	constexpr UINT kDeferredTargetBinds = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
 
-	// One table for SetupResources and for the engine targets' plans, so both make the same shapes.
 	constexpr DeferredTarget kDeferredTargets[] = {
 		{ ALBEDO, "Deferred::Albedo", DXGI_FORMAT_R10G10B10A2_UNORM },
 		{ SPECULAR, "Deferred::Specular", DXGI_FORMAT_R11G11B10_FLOAT },
@@ -92,154 +79,9 @@ namespace
 	};
 }
 
-void SetupRenderTarget(RE::RENDER_TARGET target, const char* name, D3D11_TEXTURE2D_DESC texDesc, D3D11_SHADER_RESOURCE_VIEW_DESC srvDesc, D3D11_RENDER_TARGET_VIEW_DESC rtvDesc, D3D11_UNORDERED_ACCESS_VIEW_DESC uavDesc, DXGI_FORMAT format, uint bindFlags)
-{
-	auto renderer = CS_ENGINE_READ(Renderer, Other, globals::game::renderer);
-	auto device = globals::d3d::device;
-
-	texDesc.BindFlags = bindFlags;
-	texDesc.Format = format;
-	srvDesc.Format = format;
-	rtvDesc.Format = format;
-	uavDesc.Format = format;
-
-	// Graph modes: the engine target set declares the target with this shape from the start (PlanTargets).
-	if (RenderGraph::Engine::GraphMode())
-		return;
-
-	auto& data = renderer->GetRuntimeData().renderTargets[target];
-
-	if (data.UAV) {
-		data.UAV->Release();
-		data.UAV = nullptr;
-	}
-	if (data.RTV) {
-		data.RTV->Release();
-		data.RTV = nullptr;
-	}
-	if (data.SRVCopy) {
-		data.SRVCopy->Release();
-		data.SRVCopy = nullptr;
-	}
-	if (data.SRV) {
-		data.SRV->Release();
-		data.SRV = nullptr;
-	}
-	if (data.textureCopy) {
-		data.textureCopy->Release();
-		data.textureCopy = nullptr;
-	}
-	if (data.texture) {
-		data.texture->Release();
-		data.texture = nullptr;
-	}
-
-	DX::ThrowIfFailed(device->CreateTexture2D(&texDesc, nullptr, REX::W32::AsReal(&data.texture)));
-	Util::SetResourceName(REX::W32::AsReal(data.texture), "%s", name);
-
-	if (texDesc.BindFlags & D3D11_BIND_SHADER_RESOURCE)
-		DX::ThrowIfFailed(device->CreateShaderResourceView(REX::W32::AsReal(data.texture), &srvDesc, REX::W32::AsReal(&data.SRV)));
-
-	if (texDesc.BindFlags & D3D11_BIND_RENDER_TARGET)
-		DX::ThrowIfFailed(device->CreateRenderTargetView(REX::W32::AsReal(data.texture), &rtvDesc, REX::W32::AsReal(&data.RTV)));
-
-	if (texDesc.BindFlags & D3D11_BIND_UNORDERED_ACCESS)
-		DX::ThrowIfFailed(device->CreateUnorderedAccessView(REX::W32::AsReal(data.texture), &uavDesc, REX::W32::AsReal(&data.UAV)));
-
-	Util::SetResourceName(REX::W32::AsReal(data.texture), "%s", name);
-	Util::SetResourceName(REX::W32::AsReal(data.SRV), "%s SRV", name);
-	Util::SetResourceName(REX::W32::AsReal(data.RTV), "%s RTV", name);
-	Util::SetResourceName(REX::W32::AsReal(data.UAV), "%s UAV", name);
-}
-
 void Deferred::SetupResources()
 {
-	auto renderer = CS_ENGINE_READ(Renderer, Other, globals::game::renderer);
-
-	{
-		auto& main = renderer->GetRuntimeData().renderTargets[RE::RENDER_TARGETS::kMAIN];
-
-		D3D11_TEXTURE2D_DESC texDesc{};
-		D3D11_SHADER_RESOURCE_VIEW_DESC srvDesc = {};
-		D3D11_RENDER_TARGET_VIEW_DESC rtvDesc = {};
-		D3D11_UNORDERED_ACCESS_VIEW_DESC uavDesc = {};
-
-		REX::W32::AsReal(main.texture)->GetDesc(&texDesc);
-		REX::W32::AsReal(main.SRV)->GetDesc(&srvDesc);
-		REX::W32::AsReal(main.RTV)->GetDesc(&rtvDesc);
-		REX::W32::AsReal(main.UAV)->GetDesc(&uavDesc);
-
-		// Available targets:
-		// MAIN ONLY ALPHA
-		// WATER REFLECTIONS
-		// BLURFULL_BUFFER
-		// LENSFLAREVIS
-		// SAO DOWNSCALED
-		// SAO CAMERAZ+MIP_LEVEL_0_ESRAM
-		// SAO_RAWAO_DOWNSCALED
-		// SAO_RAWAO_PREVIOUS_DOWNSCALDE
-		// SAO_TEMP_BLUR_DOWNSCALED
-		// INDIRECT
-		// INDIRECT_DOWNSCALED
-		// RAWINDIRECT
-		// RAWINDIRECT_DOWNSCALED
-		// RAWINDIRECT_PREVIOUS
-		// RAWINDIRECT_PREVIOUS_DOWNSCALED
-		// RAWINDIRECT_SWAP
-		// VOLUMETRIC_LIGHTING_HALF_RES
-		// VOLUMETRIC_LIGHTING_BLUR_HALF_RES
-		// VOLUMETRIC_LIGHTING_QUARTER_RES
-		// VOLUMETRIC_LIGHTING_BLUR_QUARTER_RES
-		// TEMPORAL_AA_WATER_1
-		// TEMPORAL_AA_WATER_2
-
-		// The GBuffer and the water targets. With CS_ORG_ENGINE_TARGETS, ORG made them in these shapes already (PlanTargets).
-		for (const auto& target : kDeferredTargets)
-			SetupRenderTarget(target.target, target.name, texDesc, srvDesc, rtvDesc, uavDesc, target.format, kDeferredTargetBinds);
-	}
-
-	{
-		auto device = globals::d3d::device;
-
-		D3D11_SAMPLER_DESC samplerDesc = {};
-		samplerDesc.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR;
-		samplerDesc.AddressU = D3D11_TEXTURE_ADDRESS_CLAMP;
-		samplerDesc.AddressV = D3D11_TEXTURE_ADDRESS_CLAMP;
-		samplerDesc.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
-		samplerDesc.MaxAnisotropy = 1;
-		samplerDesc.MinLOD = 0;
-		samplerDesc.MaxLOD = D3D11_FLOAT32_MAX;
-		DX::ThrowIfFailed(device->CreateSamplerState(&samplerDesc, &linearSampler));
-		Util::SetResourceName(linearSampler, "Deferred::LinearSampler");
-
-		samplerDesc.Filter = D3D11_FILTER_MIN_MAG_MIP_POINT;
-		DX::ThrowIfFailed(device->CreateSamplerState(&samplerDesc, &pointSampler));
-		Util::SetResourceName(pointSampler, "Deferred::PointSampler");
-	}
-
-	// Directional shadow structured buffer (t98): CPU-written each frame, read-only on GPU.
-	// One element holds the sun cascade data uploaded from BSShadowDirectionalLight.
-	{
-		D3D11_BUFFER_DESC sbDesc{};
-		sbDesc.Usage = D3D11_USAGE_DYNAMIC;
-		sbDesc.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
-		sbDesc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
-		sbDesc.MiscFlags = D3D11_RESOURCE_MISC_BUFFER_STRUCTURED;
-		sbDesc.StructureByteStride = sizeof(DirectionalShadowLightData);
-		sbDesc.ByteWidth = sizeof(DirectionalShadowLightData);
-
-		D3D11_SHADER_RESOURCE_VIEW_DESC srvDesc{};
-		srvDesc.Format = DXGI_FORMAT_UNKNOWN;
-		srvDesc.ViewDimension = D3D11_SRV_DIMENSION_BUFFER;
-		srvDesc.Buffer.FirstElement = 0;
-		srvDesc.Buffer.NumElements = 1;
-
-		delete directionalShadowLights;
-		directionalShadowLights = new Buffer(sbDesc, nullptr, "Deferred::DirectionalShadowLights");
-		directionalShadowLights->CreateSRV(srvDesc);
-	}
-
-	// The composite on the render graph, in graph mode.
+	// The composite on the render graph.
 	ORGDeferredComposite::Get().Setup();
 	// The GBuffer clears at the Prepass anchor, once the targets exist.
 	ORGDeferredClears::Get().Setup();
@@ -259,11 +101,6 @@ void Deferred::ReflectionsPrepasses()
 
 	state->activeReflections = true;
 	state->UpdateSharedData(false);
-
-	auto context = globals::d3d::context;
-	context->OMSetRenderTargets(0, nullptr, nullptr);  // Unbind all bound render targets
-
-	CS_ENGINE_READ(Shaders, RecordTime, globals::game::stateUpdateFlags)->set(RE::BSGraphics::ShaderFlags::DIRTY_RENDERTARGET);  // Run OMSetRenderTargets again
 
 	Feature::ForEachLoadedFeature("ReflectionsPrepass", [](Feature* feature) { feature->ReflectionsPrepass(); }, true);
 	FrameAnchors::Run(FrameAnchors::Anchor::ReflectionsPrepass);
@@ -286,12 +123,7 @@ void Deferred::EarlyPrepasses()
 
 	globals::state->UpdateSharedData(false);
 
-	auto context = globals::d3d::context;
-	context->OMSetRenderTargets(0, nullptr, nullptr);  // Unbind all bound render targets
-
-	CS_ENGINE_READ(Shaders, RecordTime, globals::game::stateUpdateFlags)->set(RE::BSGraphics::ShaderFlags::DIRTY_RENDERTARGET);  // Run OMSetRenderTargets again
-
-	// Shadow maps have just been rendered — upload BSShadowDirectionalLight data to t98.
+	// The shadow maps have just been rendered.
 	CopyShadowLightData();
 
 	Feature::ForEachLoadedFeature("EarlyPrepass", [](Feature* feature) { feature->EarlyPrepass(); }, true);
@@ -303,9 +135,6 @@ void Deferred::PrepassPasses()
 	ZoneScoped;
 	const GpuFrameTimer::Section gpuSection("World: prepass");
 	CS_GPU_ZONE(globals::state->tracyCtx, "Prepass");
-
-	auto context = globals::d3d::context;
-	context->OMSetRenderTargets(0, nullptr, nullptr);  // Unbind all bound render targets
 
 	{
 		ZoneScopedN("CS.ViewAtmosphere.Prepare");
@@ -322,48 +151,11 @@ void Deferred::StartDeferred()
 		return;
 	globals::state->UpdateSharedData(true);
 
-	// Native's RenderWorld draws from CS's frame: its forward targets are fixed, and no engine state flush follows to bind the G-buffer
-	// or the per-frame buffer, so the shadow state and the bound constant buffers are left alone.
-	if (RenderGraph::Engine::Native::WorldPass::InRenderWorld()) {
-		const auto forward = RenderGraph::Engine::Native::WorldPass::ForwardTargets();
-		for (uint i = 0; i < 4; i++)
-			forwardRenderTargets[i] = forward[i];
-		deferredPass = true;
-		PrepassPasses();
-		OverrideBlendStates();
-		return;
-	}
-
-	auto shadowState = CS_ENGINE_READ(ShadowState, RecordTime, globals::game::shadowState);
-	auto& renderTargets = shadowState->GetRuntimeData().renderTargets;
-	auto& setRenderTargetMode = shadowState->GetRuntimeData().setRenderTargetMode;
-	auto& stateUpdateFlags = shadowState->GetRuntimeData().stateUpdateFlags;
-
-	// Backup original render targets.
+	const auto forward = RenderGraph::Engine::Native::WorldPass::ForwardTargets();
 	for (uint i = 0; i < 4; i++)
-		forwardRenderTargets[i] = renderTargets[i];
-
-	// Dirty from last frame: SRTM_CLEAR makes the engine's next state flush call ClearRenderTargetView once per target. On the render
-	// graph the Prepass anchor's pass clears them instead (ORGDeferredClears), so they are bound without a clear.
-	const auto mode = ORGDeferredClears::Get().TakeClears() ? RE::BSGraphics::SetRenderTargetMode::SRTM_NO_CLEAR : RE::BSGraphics::SetRenderTargetMode::SRTM_CLEAR;
-	for (uint i = 2; i < 8; i++) {
-		renderTargets[i] = kTargets[i];  // We must use unused targets to be indexable
-		setRenderTargetMode[i] = mode;
-	}
-
-	stateUpdateFlags.set(RE::BSGraphics::ShaderFlags::DIRTY_RENDERTARGET);  // Run OMSetRenderTargets again
-
+		forwardRenderTargets[i] = forward[i];
 	deferredPass = true;
-
-	{
-		auto context = globals::d3d::context;
-
-		ID3D11Buffer* buffers[1] = { *CS_ENGINE_READ(BoundState, BoundState, globals::game::perFrame).get() };
-		context->CSSetConstantBuffers(12, 1, buffers);
-	}
-
 	PrepassPasses();
-
 	OverrideBlendStates();
 }
 
@@ -373,30 +165,14 @@ void Deferred::DeferredPasses()
 	const GpuFrameTimer::Section gpuSection("World: deferred lighting");
 	CS_GPU_ZONE(globals::state->tracyCtx, "Deferred");
 
-	auto renderer = CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer);
-	auto context = globals::d3d::context;
-
-	// Native's RenderWorld binds no engine buffer: its passes take the per-frame block from the frame camera.
-	if (!RenderGraph::Engine::Native::WorldPass::InRenderWorld()) {
-		ID3D11Buffer* buffers[1] = { *CS_ENGINE_READ(BoundState, BoundState, globals::game::perFrame) };
-		context->CSSetConstantBuffers(12, 1, buffers);
-	}
-
-	auto depth = renderer->GetDepthStencilData().depthStencils[RE::RENDER_TARGETS_DEPTHSTENCIL::kMAIN];
 	// Publish the finished opaque depth before any post-geometry pass reads it. The z-prepass
 	// depth omits alpha-tested geometry (rocks, cliffs, road edges), so SSGI, SSS and the
 	// composite would otherwise see the background where those objects stand. Water also
 	// samples this copy for edge fade and refraction.
-	auto finalDepthCopy = renderer->GetDepthStencilData().depthStencils[RE::RENDER_TARGETS_DEPTHSTENCIL::kPOST_ZPREPASS_COPY];
-	// CS_ORG_ENGINE_SKELETON: the copy is a graph pass here; otherwise (or when it did not run) D3D11 copies.
-	// Engine target fields can be tripwire handles: DXVK takes the wrapped objects.
-	using RenderGraph::Engine::Tripwire::Unwrap;
-	if (!RenderGraph::Engine::Skeleton::CopyPostZPrepassDepth())
-		context->CopyResource(Unwrap(finalDepthCopy.texture), Unwrap(depth.texture));
+	RenderGraph::Engine::Native::Access::MustTake(RenderGraph::Engine::Skeleton::CopyPostZPrepassDepth(), "the finished opaque depth's copy");
 	sceneDepthFinal = true;
-	// The render graph's passes here, before the D3D11 passes below read what they write.
+	// The render graph's passes here, before the features' work below.
 	FrameAnchors::Run(FrameAnchors::Anchor::DeferredPasses);
-
 
 	bool interior = Util::IsInterior();
 
@@ -415,9 +191,6 @@ void Deferred::DeferredPasses()
 		ZoneScopedN("CS.Deferred.UpdateCubemap");
 		dynamicCubemaps.UpdateCubemap();
 	}
-
-	// Matches SKYLIGHTING_COVERAGE_REGISTER in DeferredCompositeCS.hlsl; t16-t20 are physical sky
-	constexpr UINT SKYLIGHTING_COVERAGE_SLOT = 21;
 
 	// Deferred Composite
 	{
@@ -445,24 +218,6 @@ void Deferred::DeferredPasses()
 		}
 	}
 
-	// Clear
-	{
-		ID3D11ShaderResourceView* views[21]{};
-		context->CSSetShaderResources(0, ARRAYSIZE(views), views);
-		context->CSSetShaderResources(SKYLIGHTING_COVERAGE_SLOT, 2, views);
-
-		ID3D11UnorderedAccessView* uavs[3]{ nullptr, nullptr, nullptr };
-		context->CSSetUnorderedAccessViews(0, ARRAYSIZE(uavs), uavs, nullptr);
-
-		ID3D11Buffer* buffers[1] = { nullptr };
-		context->CSSetConstantBuffers(12, 1, buffers);
-
-		ID3D11SamplerState* samplers[2]{ nullptr, nullptr };
-		context->CSSetSamplers(0, ARRAYSIZE(samplers), samplers);
-
-		context->CSSetShader(nullptr, nullptr, 0);
-	}
-
 	if (dynamicCubemaps.loaded) {
 		ZoneScopedN("CS.Deferred.CubemapPostDeferred");
 		dynamicCubemaps.PostDeferred();
@@ -483,24 +238,7 @@ void Deferred::EndDeferred()
 	if (!deferredPass)
 		return;
 
-	// Native's RenderWorld wrote no targets into the shadow state (StartDeferred), so it restores none.
-	const bool shadowState = !RenderGraph::Engine::Native::WorldPass::InRenderWorld();
-	if (shadowState) {
-		auto& runtime = CS_ENGINE_READ(ShadowState, RecordTime, globals::game::shadowState)->GetRuntimeData();
-		// Do not render to our targets past this point
-		for (uint i = 0; i < 4; i++)
-			runtime.renderTargets[i] = forwardRenderTargets[i];
-		for (uint i = 4; i < 8; i++)
-			runtime.renderTargets[i] = RE::RENDER_TARGET::kNONE;
-	}
-
-	auto context = globals::d3d::context;
-	context->OMSetRenderTargets(0, nullptr, nullptr);  // Unbind all bound render targets
-
 	DeferredPasses();  // Perform deferred passes and composite forward buffers
-
-	if (shadowState)
-		CS_ENGINE_READ(ShadowState, RecordTime, globals::game::shadowState)->GetRuntimeData().stateUpdateFlags.set(RE::BSGraphics::ShaderFlags::DIRTY_RENDERTARGET);  // Run OMSetRenderTargets again
 
 	deferredPass = false;
 
@@ -681,15 +419,6 @@ void Deferred::CopyShadowLightData()
 		directionalShadowDataFrame = globals::state->frameCount;
 	} else
 		directionalShadowDataFrame = UINT32_MAX;
-
-	auto context = globals::d3d::context;
-	D3D11_MAPPED_SUBRESOURCE mapped{};
-	DX::ThrowIfFailed(context->Map(directionalShadowLights->resource.get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped));
-	memcpy(mapped.pData, &g_lastDirectionalShadow, sizeof(DirectionalShadowLightData));
-	context->Unmap(directionalShadowLights->resource.get(), 0);
-
-	ID3D11ShaderResourceView* srv = directionalShadowLights->srv.get();
-	context->PSSetShaderResources(98, 1, &srv);
 }
 
 void Deferred::CaptureDirectionalShadowMap(ID3D11ShaderResourceView* a_shadowMap)
@@ -724,63 +453,6 @@ ID3D11ShaderResourceView* Deferred::GetDirectionalShadowMap() const
 	return Util::IsInterior() ? GetSunCascadeDepth() : nullptr;
 }
 
-void Deferred::ClearShaderCache()
-{
-	if (mainCompositeCS) {
-		mainCompositeCS->Release();
-		mainCompositeCS = nullptr;
-	}
-	if (mainCompositeInteriorCS) {
-		mainCompositeInteriorCS->Release();
-		mainCompositeInteriorCS = nullptr;
-	}
-}
-
-void Deferred::Hooks::PostWater_SetCamera::thunk(void* graphicsState, RE::NiCamera* camera, uint32_t flags)
-{
-	func(graphicsState, camera, flags);
-	globals::features::viewAtmosphere.CompositeAfterWater();
-}
-
-void Deferred::Hooks::InstallPostWaterHook()
-{
-	const auto address = REL::RelocationID(99939, 106584).address();
-	DWORD64 imageBase = 0;
-	const auto* entry = RtlLookupFunctionEntry(address, &imageBase, nullptr);
-	if (!entry) {
-		logger::error("Deferred post-water function bounds were not found; retaining existing composition.");
-		return;
-	}
-	constexpr std::array<uint8_t, 19> pattern = { 0x48, 0x8B, 0x53, 0x10, 0x48, 0x8D, 0x0D, 0, 0, 0, 0, 0x44, 0x8B, 0xC7, 0xE8, 0, 0, 0, 0 };
-	std::uintptr_t callSite = 0;
-	for (auto p = address; p + pattern.size() <= imageBase + entry->EndAddress; ++p) {
-		const auto* bytes = reinterpret_cast<const uint8_t*>(p);
-		bool match = true;
-		for (size_t i = 0; i < pattern.size(); ++i)
-			if ((i < 7 || (i >= 11 && i < 15)) && bytes[i] != pattern[i])
-				match = false;
-		if (!match)
-			continue;
-		if (callSite) {
-			logger::error("Deferred post-water boundary is ambiguous; retaining existing composition.");
-			return;
-		}
-		callSite = p + 14;
-	}
-	if (!callSite) {
-		logger::error("Deferred post-water boundary was not found; retaining existing composition.");
-		return;
-	}
-	const auto cameraTarget = callSite + 5 + *reinterpret_cast<const int32_t*>(callSite + 1);
-	if (cameraTarget != REL::RelocationID(75694, 77503).address()) {
-		logger::error("Deferred post-water camera call was modified; retaining existing composition.");
-		return;
-	}
-	stl::write_thunk_call<PostWater_SetCamera>(callSite);
-	NativeHooks::ReplacedBy<PostWater_SetCamera>("the world's passes (Native::RenderWorld)");
-	globals::deferred->postWaterHookInstalled = true;
-}
-
 std::vector<std::pair<const char*, const char*>> Deferred::CompositeDefines(bool a_interior, bool a_ssgiSpecular)
 {
 	std::vector<std::pair<const char*, const char*>> defines;
@@ -812,53 +484,11 @@ std::vector<std::pair<const char*, const char*>> Deferred::CompositeDefines(bool
 	return defines;
 }
 
-ID3D11ComputeShader* Deferred::GetComputeMainComposite()
-{
-	const bool ssgiSpecular = globals::features::screenSpaceGI.FrameSpecularGI();
-	if (ssgiSpecular != mainCompositeSsgiSpecular) {
-		mainCompositeSsgiSpecular = ssgiSpecular;
-		if (mainCompositeCS) {
-			mainCompositeCS->Release();
-			mainCompositeCS = nullptr;
-		}
-	}
-
-	if (!mainCompositeCS) {
-		logger::debug("Compiling DeferredCompositeCS");
-		auto defines = CompositeDefines(false, ssgiSpecular);
-		// Only the D3D11 composite binds the physical sky's t16-t20, so the define stays out of CompositeDefines (the ORG composite's).
-		if (globals::features::physicalSky.loaded)
-			defines.push_back({ "PHYSICAL_SKY", nullptr });
-		mainCompositeCS = static_cast<ID3D11ComputeShader*>(Util::CompileShader(L"Data\\Shaders\\DeferredCompositeCS.hlsl", defines, "cs_5_0"));
-	}
-	return mainCompositeCS;
-}
-
-ID3D11ComputeShader* Deferred::GetComputeMainCompositeInterior()
-{
-	const bool ssgiSpecular = globals::features::screenSpaceGI.FrameSpecularGI();
-	if (ssgiSpecular != mainCompositeInteriorSsgiSpecular) {
-		mainCompositeInteriorSsgiSpecular = ssgiSpecular;
-		if (mainCompositeInteriorCS) {
-			mainCompositeInteriorCS->Release();
-			mainCompositeInteriorCS = nullptr;
-		}
-	}
-
-	if (!mainCompositeInteriorCS) {
-		logger::debug("Compiling DeferredCompositeCS INTERIOR");
-		mainCompositeInteriorCS = static_cast<ID3D11ComputeShader*>(Util::CompileShader(L"Data\\Shaders\\DeferredCompositeCS.hlsl", CompositeDefines(true, ssgiSpecular), "cs_5_0"));
-	}
-	return mainCompositeInteriorCS;
-}
-
 void Deferred::Hooks::Main_RenderShadowMaps::thunk()
 {
 	if (PluginsOnly::active)
 		return;
 	NativeHooks::Fired<Main_RenderShadowMaps>();
-	globals::state->DispatchSceneTransitions();
-	Feature::ForEachLoadedFeature("PreShadowMaps", [](Feature* feature) { feature->PreShadowMaps(); }, true, &Feature::WantsPreShadowMapsHook);
 	std::optional<GpuFrameTimer::Section> gpuSection("Shadow maps");
 	// DCLF's pre-hook: the scene graph and the main culling are final here, the shadow views are drawn
 	// inside the call, and the main accumulator's passes are complete only once it returns.
@@ -867,14 +497,10 @@ void Deferred::Hooks::Main_RenderShadowMaps::thunk()
 	// setup follows): DCLF's shadow epoch below draws them with the shadow views.
 	globals::features::skylighting.RenderOcclusionAtShadowMaps();
 	globals::features::drawcallLimitFix.RenderPrecipitationAtShadowMaps();
-	// CS renders the kept lights' shadow maps itself where it drives the frame (DCLF's Features/Shadows/Native).
-	if (RenderGraph::Engine::DrivesFrame())
-		DCLF::Features::Shadows::Native::RenderShadowMaps();
-	else
-		func();
+	// CS renders the kept lights' shadow maps itself (DCLF's Features/Shadows/Native); the engine's function is not entered.
+	DCLF::Features::Shadows::Native::RenderShadowMaps();
 	globals::features::drawcallLimitFix.AfterShadowMaps();
 	gpuSection.reset();
-	Feature::ForEachLoadedFeature("PostShadowMaps", [](Feature* feature) { feature->PostShadowMaps(); }, true, &Feature::WantsPostShadowMapsHook);
 	globals::deferred->EarlyPrepasses();
 	// Main's depth pass comes next. It has a section of its own only with Terrain Blending, whose hook wraps it.
 	GpuFrameTimer::NameSection("Before the world (depth prepass)");
@@ -885,19 +511,14 @@ void Deferred::Hooks::Main_RenderWorld::thunk(bool a1)
 	NativeHooks::Fired<Main_RenderWorld>();
 	std::optional<GpuFrameTimer::Section> gpuSection("World: setup");
 	auto* const state = globals::state;
-	state->DispatchSceneTransitions();
 	state->permutationData.ExtraShaderDescriptor |= static_cast<uint32_t>(State::ExtraShaderDescriptors::InWorld);
 	state->inWorld = true;
 	// Native drives Main::RenderWorld's work itself; the engine's function is not entered.
-	if (RenderGraph::Engine::DrivesFrame())
-		RenderGraph::Engine::Native::RenderWorld(a1);
-	else
-		func(a1);
+	RenderGraph::Engine::Native::RenderWorld(a1);
 
 	state->inWorld = false;
 	state->permutationData.ExtraShaderDescriptor &= ~static_cast<uint32_t>(State::ExtraShaderDescriptors::InWorld);
 	gpuSection.reset();
-	// System D3D11 has no post-processing hook (Upscaling's), so its post-processing is in this section.
 	GpuFrameTimer::NameSection("After the world (post-processing, interface)");
 };
 
@@ -912,13 +533,7 @@ void Deferred::WorldStart()
 	}
 }
 
-void Deferred::Hooks::Main_RenderWorld_Start::thunk(RE::BSBatchRenderer* This, uint32_t StartRange, uint32_t EndRanges, uint32_t RenderFlags, int GeometryGroup)
-{
-	globals::deferred->WorldStart();
-	func(This, StartRange, EndRanges, RenderFlags, GeometryGroup);  // RenderBatches
-};
-
-void Deferred::WorldOpaqueEnd(const std::function<void()>* a_decals)
+void Deferred::WorldOpaqueEnd()
 {
 	if (globals::state->inWorld) {
 		// The opaque batches are done: DCLF draws its objects where the engine would have, before anything
@@ -931,43 +546,16 @@ void Deferred::WorldOpaqueEnd(const std::function<void()>* a_decals)
 			terrainBlending.RestoreDepthTable();
 	}
 
-	// Deferred blended decals
-	if (a_decals)
-		(*a_decals)();
-
 	EndDeferred();
 
-	// Copy depth from before water, unless DeferredPasses already did
-	if (!sceneDepthFinal) {
-		auto renderer = CS_ENGINE_READ(Renderer, CapturePoint, globals::game::renderer);
-		auto context = globals::d3d::context;
-
-		auto depth = renderer->GetDepthStencilData().depthStencils[RE::RENDER_TARGETS_DEPTHSTENCIL::kMAIN];
-		auto depthCopy = renderer->GetDepthStencilData().depthStencils[RE::RENDER_TARGETS_DEPTHSTENCIL::kPOST_ZPREPASS_COPY];
-
-		// Engine target fields can be tripwire handles: DXVK takes the wrapped objects.
-		context->CopyResource(RenderGraph::Engine::Tripwire::Unwrap(depthCopy.texture), RenderGraph::Engine::Tripwire::Unwrap(depth.texture));
-	}
-
-	// The main pass's membrane group (FUN_1414b3d50) follows the blended decals. In graph modes DCLF draws the world's membranes here.
-	if (globals::state->inWorld && globals::features::drawcallLimitFix.loaded && RenderGraph::Engine::GraphMode())
+	// The main pass's membrane group (FUN_1414b3d50) follows the blended decals. DCLF draws the world's membranes here.
+	if (globals::state->inWorld && globals::features::drawcallLimitFix.loaded)
 		globals::features::drawcallLimitFix.DrawMembranes();
 
 	// After this point, water starts rendering
 	if (globals::state->inWorld)
 		GpuFrameTimer::NameSection("World: water, effects and transparents");
 }
-
-void Deferred::Hooks::Main_RenderWorld_BlendedDecals::thunk(RE::BSShaderAccumulator* This, uint32_t RenderFlags)
-{
-	// Every scene the engine draws comes through here: first person, reflections, another plugin's. Only the main world pass ends here.
-	if (!globals::state->inWorld) {
-		func(This, RenderFlags);
-		return;
-	}
-	const std::function<void()> decals = [&] { func(This, RenderFlags); };
-	globals::deferred->WorldOpaqueEnd(&decals);
-};
 
 void Deferred::BeginReflectionFace(bool a_prepasses)
 {
@@ -981,31 +569,13 @@ void Deferred::EndReflectionFace()
 	globals::state->permutationData.ExtraShaderDescriptor &= ~static_cast<uint32_t>(State::ExtraShaderDescriptors::IsReflections);
 }
 
-void Deferred::Hooks::BSCubeMapCamera_RenderCubemap::thunk(RE::NiAVObject* camera, int a2, bool a3, bool a4, bool a5)
-{
-	const GpuFrameTimer::Section gpuSection("Reflections");
-	auto deferred = globals::deferred;
-	deferred->BeginReflectionFace();
-	func(camera, a2, a3, a4, a5);
-	deferred->EndReflectionFace();
-}
-
-void Deferred::Hooks::Main_RenderFirstPersonView::thunk(bool a1, bool a2)
+void Deferred::Hooks::Main_RenderFirstPersonView::thunk(bool, bool)
 {
 	NativeHooks::Fired<Main_RenderFirstPersonView>();
 	const GpuFrameTimer::Section gpuSection("First person");
 	auto* const state = globals::state;
 	state->permutationData.ExtraShaderDescriptor |= static_cast<uint32_t>(State::ExtraShaderDescriptors::InWorld);
 	// Native draws first person itself; the engine's function is not entered.
-	if (RenderGraph::Engine::DrivesFrame())
-		RenderGraph::Engine::Native::RenderFirstPersonView();
-	else
-		func(a1, a2);
+	RenderGraph::Engine::Native::RenderFirstPersonView();
 	state->permutationData.ExtraShaderDescriptor &= ~static_cast<uint32_t>(State::ExtraShaderDescriptors::InWorld);
-}
-
-void Deferred::Hooks::Renderer_ResetState::thunk(void* This)
-{
-	func(This);
-	VanillaBinding::BindSharedConstantBuffers();
 }

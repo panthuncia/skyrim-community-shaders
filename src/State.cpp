@@ -7,7 +7,6 @@
 #include "Snapshot/EngineReads.h"
 #include "Snapshot/PresentationClock.h"
 #include "Snapshot/Publication.h"
-#include "Snapshot/SideEffects.h"
 #include "Snapshot/FrameCamera.h"
 #include "RenderGraph/Frame/FrameDriver.h"
 #include "RenderGraph/Frame/Variables.h"
@@ -31,7 +30,6 @@
 #include "Features/Effects11.h"
 #include "Features/ExponentialHeightFog.h"
 #include "Features/HDRDisplay.h"
-#include "Features/HairSpecular.h"
 #include "Features/InteriorSun.h"
 #include "Features/LinearLighting.h"
 #include "Features/PerformanceOverlay.h"
@@ -57,7 +55,6 @@
 #include "EnginePorts/ImageSpace/ImageSpace.h"
 #include "EnginePorts/Skeleton/Skeleton.h"
 #include "EnginePorts/Targets/EngineTargets.h"
-#include "EnginePorts/Tripwire/Tripwire.h"
 #include "RenderGraph/GpuLoadPass.h"
 #include "RenderGraph/Port.h"
 #include "RenderGraph/RenderGraphRuntime.h"
@@ -114,50 +111,6 @@ namespace
 	}
 }
 
-void State::DispatchSceneTransitions()
-{
-	// Never invalidate caches between shadow and world passes in one frame.
-	if (!sceneTransitionFrame.IsNewFrame(frameCount) || isLoadingMenuOpen == dispatchedLoading)
-		return;
-
-	// The adopted snapshot's menu state, so the transition falls on the frame that draws it.
-	dispatchedLoading = isLoadingMenuOpen;
-	logger::debug("Dispatching loading menu {} on frame {}", dispatchedLoading ? "open" : "close", frameCount);
-	Feature::ForEachLoadedFeature("OnSceneTransitionReset", [this](Feature* feature) { feature->OnSceneTransitionReset(dispatchedLoading); });
-}
-
-void State::UpdateLightingShaderPermutation(RE::BSRenderPass* a_pass)
-{
-	constexpr auto additiveLighting = static_cast<uint32_t>(ExtraShaderDescriptors::AdditiveLighting);
-	constexpr auto hairNormalFlow = static_cast<uint32_t>(ExtraShaderDescriptors::HairNormalFlow);
-	permutationData.ExtraShaderDescriptor &= ~(additiveLighting | hairNormalFlow);
-
-	if (!a_pass || !a_pass->geometry)
-		return;
-
-	if (HairSpecular::HasNormalFlow(a_pass->shaderProperty))
-		permutationData.ExtraShaderDescriptor |= hairNormalFlow;
-
-	auto* alphaProperty = a_pass->geometry->GetGeometryRuntimeData().alphaProperty.get();
-	if (alphaProperty && alphaProperty->GetAlphaBlending() &&
-		alphaProperty->GetDestBlendMode() == RE::NiAlphaProperty::AlphaFunction::kOne) {
-		permutationData.ExtraShaderDescriptor |= additiveLighting;
-	}
-}
-
-void State::UpdateSkyShaderPermutation(RE::BSRenderPass* a_pass)
-{
-	permutationData.ExtraShaderDescriptor &= ~static_cast<uint32_t>(State::ExtraShaderDescriptors::IsSun);
-	permutationData.ExtraShaderDescriptor &= ~static_cast<uint32_t>(State::ExtraShaderDescriptors::IsMoon);
-	permutationData.ExtraShaderDescriptor &= ~static_cast<uint32_t>(State::ExtraShaderDescriptors::IsSecunda);
-	permutationData.ExtraShaderDescriptor &= ~static_cast<uint32_t>(State::ExtraShaderDescriptors::NoSkyScattering);
-
-	if (!a_pass || !a_pass->shaderProperty)
-		return;
-
-	UpdateSkyShaderPermutation(static_cast<const RE::BSSkyShaderProperty*>(a_pass->shaderProperty)->uiSkyObjectType.underlying(), a_pass->geometry);
-}
-
 void State::UpdateSkyShaderPermutation(std::uint32_t a_skyObjectType, const void* a_geometry)
 {
 	using SkyObject = RE::BSSkyShaderProperty::SkyObject;
@@ -184,28 +137,6 @@ void State::UpdateSkyShaderPermutation(std::uint32_t a_skyObjectType, const void
 	}
 }
 
-void State::UpdateEffectShaderPermutation(RE::BSRenderPass* a_pass)
-{
-	constexpr auto isAurora = static_cast<uint32_t>(ExtraShaderDescriptors::IsAurora);
-	permutationData.ExtraShaderDescriptor &= ~isAurora;
-
-	if (!a_pass || !a_pass->geometry)
-		return;
-	if (!(currentVertexDescriptor & static_cast<uint32_t>(SIE::ShaderCache::EffectShaderFlags::SkyObject)))
-		return;
-
-	const auto sky = CS_ENGINE_READ(Sky, RecordTime, globals::game::sky);
-	if (!sky || !sky->auroraRoot)
-		return;
-
-	for (const RE::NiAVObject* node = a_pass->geometry; node; node = node->parent) {
-		if (node == sky->auroraRoot.get()) {
-			permutationData.ExtraShaderDescriptor |= isAurora;
-			return;
-		}
-	}
-}
-
 void State::OnShadowMaskDraw(ID3D11ShaderResourceView* a_shadowMap)
 {
 	if (globals::features::volumetricShadows.loaded)
@@ -213,50 +144,6 @@ void State::OnShadowMaskDraw(ID3D11ShaderResourceView* a_shadowMap)
 	globals::deferred->CaptureDirectionalShadowMap(a_shadowMap);
 	if (globals::features::skylighting.loaded)
 		globals::features::skylighting.CaptureShadowCascadeSRV(a_shadowMap);
-}
-
-void State::Draw(bool a_isCompute)
-{
-	ZoneScoped;
-	// The draw's shader and pixel descriptor, so a capture tells the engine's draws apart.
-	if (TracyIsConnected && currentShader) {
-		[[maybe_unused]] const auto type = magic_enum::enum_name(currentShader->shaderType.get());
-		ZoneText(type.data(), type.size());
-		ZoneValue(currentPixelDescriptor);
-	}
-	if (globals::features::sceneManager.loaded && !RenderGraph::Engine::GraphMode())
-		globals::features::sceneManager.Update();
-
-	if (permutationData != permutationDataPrevious) {
-		permutationCB->Update(permutationData);
-		permutationDataPrevious = permutationData;
-	}
-
-	if (currentShader && updateShader) {
-		if (currentShader->shaderType.get() == RE::BSShader::Type::Utility) {
-			if (currentPixelDescriptor & static_cast<uint32_t>(SIE::ShaderCache::UtilityShaderFlags::RenderShadowmask)) {
-				// The sun's shadow cascades, from the engine's shadow state: the flush has just applied it (the same view as PS t4),
-				// and under the flush latch it bound nothing. DXVK's view.
-				OnShadowMaskDraw(RenderGraph::Engine::Tripwire::Unwrap(CS_ENGINE_READ(ShadowState, RecordTime, globals::game::shadowState)->GetRuntimeData().PSTexture[4]));
-			}
-		}
-	}
-
-	// SetDirtyStates also runs for dispatches, and currentShader keeps the last graphics technique
-	if (currentShader && !a_isCompute)
-		Feature::ApplyDrawHooks();
-
-	if (currentShader && updateShader && AnnotateDraws()) {
-		BeginPerfEvent(std::format("Draw: CS {}::{:x}::{}", magic_enum::enum_name(currentShader->shaderType.get()), permutationData.PixelShaderDescriptor, currentShader->fxpFilename));
-		SetPerfMarker(std::format("Defines: {}", SIE::ShaderCache::GetDefinesString(*currentShader, permutationData.PixelShaderDescriptor)));
-		EndPerfEvent();
-	}
-
-	// Active Shaders counts draws per frame whether or not the performance overlay is up
-	if (IsDeveloperMode() && shaderTrackingFrameChecker.IsNewFrame())
-		globals::shaderCache->ResetFrameShaderTracking();
-
-	updateShader = false;
 }
 
 State::TonemapOwner State::GetTonemapOwner()
@@ -295,8 +182,7 @@ void State::PublishTonemapOwner()
 		return;
 
 	sharedData.TonemapOwner = owner;
-	sharedDataCB->Update(sharedData);
-	// Drawcall Limit Fix and the render graph read the uploaded copy (lastSharedData).
+	// Drawcall Limit Fix and the render graph read lastSharedData.
 	lastSharedData.TonemapOwner = owner;
 }
 
@@ -315,11 +201,6 @@ bool State::HandlePostProcessing(RE::RENDER_TARGET a_output)
 	if (!globals::features::effects11.RenderTonemap())
 		return false;
 
-	auto renderer = CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer);
-	// Engine target fields can be tripwire handles: DXVK's context takes the wrapped view.
-	auto* outputRTV = RenderGraph::Engine::Tripwire::Unwrap(renderer->GetRuntimeData().renderTargets[a_output].RTV);
-	globals::d3d::context->OMSetRenderTargets(1, &outputRTV, nullptr);
-
 	auto shadowState = CS_ENGINE_READ(ShadowState, RecordTime, globals::game::shadowState);
 	auto& stateData = shadowState->GetRuntimeData();
 	stateData.renderTargets[0] = a_output;
@@ -333,40 +214,23 @@ bool State::HandlePostProcessing(RE::RENDER_TARGET a_output)
 	return true;
 }
 
-void State::SetGrassFlags(bool sphereNormal, bool pbr)
-{
-	constexpr auto sphereNormalFlag = static_cast<uint32_t>(ExtraShaderDescriptors::GrassSphereNormal);
-	constexpr auto pbrFlag = static_cast<uint32_t>(ExtraShaderDescriptors::GrassPBR);
-	permutationData.ExtraShaderDescriptor = (permutationData.ExtraShaderDescriptor & ~(sphereNormalFlag | pbrFlag)) |
-	                                        (sphereNormal ? sphereNormalFlag : 0) | (pbr ? pbrFlag : 0);
-}
-
 /**
  * @brief The render frame's end: resets per-frame state and publishes the render frame counter to off-thread readers.
  *
- * Ends the current profiler frame, resets all loaded features, clears shader descriptor tracking, increments and atomically publishes the frame
+ * Ends the current profiler frame, resets all loaded features, increments and atomically publishes the frame
  * count, and disables reflection and improved snow shaders.
  */
 void State::Reset()
 {
 	globals::profiler->EndFrame();
 
-	// In the graph modes scene settings resolve here, from the adopted snapshot's context (SceneSettingsManager::Capture),
-	// before the features' Reset reads them. D3D11 resolves at the frame's first engine draw (Draw).
-	if (globals::features::sceneManager.loaded && RenderGraph::Engine::GraphMode())
+	// Scene settings resolve here, from the adopted snapshot's context (SceneSettingsManager::Capture), before the features' Reset
+	// reads them.
+	if (globals::features::sceneManager.loaded)
 		globals::features::sceneManager.Update();
 	Diagnostics::Sections::OnPresent();
 	Feature::ForEachLoadedFeature("Reset", [](Feature* feature) { feature->Reset(); });
-	// The graph modes make CS's per-update engine writes on the game side, after the capture (Snapshot/SideEffects).
-	const bool gameSideWrites = Snapshot::SideEffects::Installed();
-	if (!gameSideWrites)
-		WriteCsEngineState();
 
-	lastModifiedPixelDescriptor = 0;
-	lastModifiedVertexDescriptor = 0;
-	lastPixelDescriptor = 0;
-	lastVertexDescriptor = 0;
-	std::memset(&permutationDataPrevious, 0xFF, sizeof(PermutationCB));
 	frameCount++;
 	tonemapOwner.reset();
 	// Publish for off-thread readers (e.g. the MCP listener thread).
@@ -428,10 +292,6 @@ void State::Setup()
 		globals::features::truePBR.SetupResources();
 	}
 	SetupResources();
-
-	// Probe typed UAV load support before features set up their resources, so any
-	// gating logic that wants to read the log can run during feature SetupResources.
-	CheckTypedUAVLoadSupport();
 
 	// The render graph starts before features create resources, since they make theirs through it.
 	RenderGraphRuntime::Get().Initialize();
@@ -1426,84 +1286,15 @@ void State::ModifyRenderTarget(RE::RENDER_TARGETS::RENDER_TARGET a_target, RE::B
 	logger::debug("Adding UAV access to {}", magic_enum::enum_name(a_target));
 }
 
-void State::CheckTypedUAVLoadSupport()
-{
-	auto device = globals::d3d::device;
-	if (!device) {
-		logger::warn("[TypedUAVLoad] Device unavailable; skipping format support probe.");
-		return;
-	}
-
-	// Formats this codebase does typed UAV loads on (RWTexture<T> read via subscript).
-	// Identified by static analysis; keep in sync with new typed reads.
-	// All require the optional D3D11 feature D3D11_FORMAT_SUPPORT2_UAV_TYPED_LOAD —
-	// guaranteed only for R32_FLOAT/R32_UINT/R32_SINT, otherwise gated by
-	// D3D11_FEATURE_DATA_D3D11_OPTIONS2.TypedUAVLoadAdditionalFormats (FL12+).
-	struct FormatEntry
-	{
-		DXGI_FORMAT format;
-		const char* name;
-		const char* usage;
-	};
-	static const FormatEntry kFormats[] = {
-		{ DXGI_FORMAT_R11G11B10_FLOAT, "R11G11B10_FLOAT", "Dynamic Cubemaps (envCapture/Raw/Position) — non-HDR" },
-		{ DXGI_FORMAT_R16G16B16A16_FLOAT, "R16G16B16A16_FLOAT", "Dynamic Cubemaps (HDR), Skylighting outProbeArray" },
-		{ DXGI_FORMAT_R32G32B32A32_FLOAT, "R32G32B32A32_FLOAT", "Grass Collision (collisionTexture)" },
-		{ DXGI_FORMAT_R16G16_UNORM, "R16G16_UNORM", "Terrain Shadows (RWTexShadowHeights)" },
-		{ DXGI_FORMAT_R8G8B8A8_UNORM, "R8G8B8A8_UNORM", "HDR Display UI brightness (uiTexture)" },
-		{ DXGI_FORMAT_R8_UINT, "R8_UINT", "Skylighting accumulation frames (outAccumFramesArray)" },
-		{ DXGI_FORMAT_R16_FLOAT, "R16_FLOAT", "Vanilla volumetric lighting density (DensityRW)" },
-	};
-
-	bool anyUnsupported = false;
-	logger::info("[TypedUAVLoad] Probing per-format UAV typed-load support:");
-	for (const auto& entry : kFormats) {
-		D3D11_FEATURE_DATA_FORMAT_SUPPORT2 support2{};
-		support2.InFormat = entry.format;
-		HRESULT hr = device->CheckFeatureSupport(D3D11_FEATURE_FORMAT_SUPPORT2, &support2, sizeof(support2));
-		if (FAILED(hr)) {
-			logger::warn("[TypedUAVLoad] {} ({}): CheckFeatureSupport failed (hr=0x{:08x})", entry.name, entry.usage, static_cast<uint32_t>(hr));
-			anyUnsupported = true;
-			continue;
-		}
-		const bool supported = (support2.OutFormatSupport2 & D3D11_FORMAT_SUPPORT2_UAV_TYPED_LOAD) != 0;
-		if (supported) {
-			logger::info("[TypedUAVLoad] {} — supported ({})", entry.name, entry.usage);
-		} else {
-			logger::warn("[TypedUAVLoad] {} — UNSUPPORTED ({})", entry.name, entry.usage);
-			anyUnsupported = true;
-		}
-	}
-
-	if (anyUnsupported) {
-		logger::warn(
-			"[TypedUAVLoad] One or more required formats lack typed-UAV-load support on this GPU. "
-			"Affected features will read undefined data and may produce visual artifacts. "
-			"Consider disabling: Dynamic Cubemaps, Grass Collision, Terrain Shadows, Skylighting, HDR Display.");
-	}
-}
-
 void State::SetupResources()
 {
-	auto renderer = CS_ENGINE_READ(Renderer, Other, globals::game::renderer);
-
-	permutationCB = std::make_unique<ConstantBuffer>(ConstantBufferDesc<PermutationCB>(), "State::PermutationCB");
-	sharedDataCB = std::make_unique<ConstantBuffer>(ConstantBufferDesc<SharedDataCB>(), "State::SharedDataCB");
-
 	auto [data, size] = GetFeatureBufferData(false);
 	(void)data;
-	featureDataCB = std::make_unique<ConstantBuffer>(ConstantBufferDesc((uint32_t)size), "State::FeatureDataCB");
 	featureDataBytes = static_cast<std::uint32_t>(size);
-	lastFeatureData.clear();  // the new buffer holds nothing yet
-
-	// Grab main texture to get resolution
-	D3D11_TEXTURE2D_DESC texDesc{};
-	REX::W32::AsReal(renderer->GetRuntimeData().renderTargets[RE::RENDER_TARGETS::kMAIN].texture)->GetDesc(&texDesc);
+	lastFeatureData.clear();
 
 	pPerf = nullptr;
 	globals::d3d::context->QueryInterface(__uuidof(ID3DUserDefinedAnnotation), pPerf.put_void());
-
-	featureLevel = globals::d3d::device->GetFeatureLevel();
 
 	tracyCtx = TracyD3D11Context(globals::d3d::device, globals::d3d::context);
 	gpuZones = tracyCtx && Switches::On("CS_FEATURE_GPU_ZONES");
@@ -1787,7 +1578,6 @@ void State::RefreshBufferDim()
 		return;
 	sharedData.BufferDim = dim;
 	lastSharedData.BufferDim = dim;
-	sharedDataCB->Update(sharedData);
 }
 
 void State::UpdateSharedData(bool a_inWorld)
@@ -1924,25 +1714,18 @@ void State::UpdateSharedData(bool a_inWorld)
 		data.MasserColor = lighting.masser.GetColor();
 		data.SecundaColor = lighting.secunda.GetColor();
 		data.TonemapOwner = static_cast<uint>(GetTonemapOwner());
-		lastSharedData = data;  // Drawcall Limit Fix packs these bytes itself; see State::lastSharedData
-		sharedDataCB->Update(data);
+		lastSharedData = data;
 	}
 
 	{
 		ZoneScopedN("CS.State.SharedData.FeatureData");
 		auto [data, size] = GetFeatureBufferData(a_inWorld);
 
-		// Kept for Drawcall Limit Fix, for the same reason as lastSharedData: it packs these bytes into its
-		// own per-draw constants and cannot read them back from the GPU buffer. It is also what featureDataCB holds,
-		// so an unchanged block (most calls after a frame's first) is not uploaded again.
-		if (lastFeatureData.size() != size || std::memcmp(lastFeatureData.data(), data, size) != 0) {
-			lastFeatureData.resize(size);
-			std::memcpy(lastFeatureData.data(), data, size);
-			featureDataCB->Update(data, size);
-		}
+		lastFeatureData.resize(size);
+		std::memcpy(lastFeatureData.data(), data, size);
 	}
 
-	VanillaBinding::BindSceneDepth();
+	VanillaBinding::NoteSceneDepth();
 }
 
 void State::ClearDisabledFeatures()

@@ -505,7 +505,7 @@ namespace SceneRenderer::Scene
 			static_cast<RE::NiAlphaProperty::AlphaFunction>((alpha->flags >> 5) & 0xF) == RE::NiAlphaProperty::AlphaFunction::kOne)  // GetDestBlendMode
 			permutation.extraShaderDescriptor |= static_cast<std::uint32_t>(State::ExtraShaderDescriptors::AdditiveLighting);
 		permutation.extraFeatureDescriptor = RasterRefraction(key.rasterFlags) ? 0u : Extensions::LightingKeyPermutation(RasterLightingSpare(key.rasterFlags));
-		// A raw-permutation port's pass, as BSShader_BeginTechnique sets it.
+		// A raw-permutation port's pass, which reads the descriptors as the engine passed them.
 		if (rules.rawPermutation) {
 			permutation.vertexShaderDescriptor = key.runtimeVertex;
 			permutation.pixelShaderDescriptor = key.runtimePixel;
@@ -1069,7 +1069,7 @@ namespace SceneRenderer::Scene
 		// The runtime descriptors are the permutation block's, as MakeJoinPipeline writes it.
 		r.key = PipelineKey{ descriptors.vertex, descriptors.pixel, rasterFlags, descriptors.pass,
 			VertexLayoutOf(tables.geometries[r.geometrySlot].vertexDesc), descriptors.rawVertex, descriptors.rawPixel & ~descriptors.pixel };
-		// As ExternalEmittance::ShouldSuppress decides.
+		// In an interior, external emittance needs an emittance source on the object's reference.
 		const bool suppress = a_interior && (a_property.flags & static_cast<std::uint64_t>(PropertyFlag::kExternalEmittance)) && !r.leaf.node->emittance;
 		r.staticFlags = (alphaTest ? kObjectAlphaTest : 0u) | (twoSided ? kObjectTwoSided : 0u) |
 		                (suppress ? kObjectSuppressExternalEmittance : 0u) |

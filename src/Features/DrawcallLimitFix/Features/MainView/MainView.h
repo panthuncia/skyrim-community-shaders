@@ -11,7 +11,7 @@
 
 namespace DCLF::Features::MainView
 {
-	// t17: the scene depth CS binds for the main view, which the game or Terrain Blending owns.
+	// t17: the main view's scene depth, which the game or Terrain Blending owns.
 	inline constexpr std::uint32_t kSceneDepthRegister = 17;
 
 	Api::Feature Feature();

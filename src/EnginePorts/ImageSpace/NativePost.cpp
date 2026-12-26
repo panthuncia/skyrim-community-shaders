@@ -1373,8 +1373,8 @@ namespace RenderGraph::Engine::ImageSpace
 			}
 			auto state = r.state;
 			EnterScope(ScopeKind::HDR);
-			RenderGraph::Engine::TonemapCallSite(static_cast<std::uint32_t>(a_source), static_cast<std::uint32_t>(a_final), [&](std::uint32_t a_from) {
-				for (const auto& step : MenuHdrSteps(f, state, static_cast<std::int32_t>(a_from), a_final, held->levels)) {
+			if (RenderGraph::Engine::TonemapCallSite(static_cast<std::uint32_t>(a_source), static_cast<std::uint32_t>(a_final))) {
+				for (const auto& step : MenuHdrSteps(f, state, a_source, a_final, held->levels)) {
 					StepSource::SetRows(step.rows);
 					{
 						const ArmedStep armed(step.effect, ShaderOf(step.effect));
@@ -1382,7 +1382,7 @@ namespace RenderGraph::Engine::ImageSpace
 					}
 					++r.staged;
 				}
-			});
+			}
 			LeaveScope();
 			r.state = state;
 			WriteBackHdr(state);
@@ -1447,8 +1447,8 @@ namespace RenderGraph::Engine::ImageSpace
 			LeaveScope();
 			if (f.hdr) {
 				ZoneScopedN("CS.PostNative.TonemapCallSite");
-				RenderGraph::Engine::TonemapCallSite(static_cast<std::uint32_t>(route.hdrSource), static_cast<std::uint32_t>(route.hdrOut),
-					[&](std::uint32_t) { RunHdr(route.hdrOut); });
+				if (RenderGraph::Engine::TonemapCallSite(static_cast<std::uint32_t>(route.hdrSource), static_cast<std::uint32_t>(route.hdrOut)))
+					RunHdr(route.hdrOut);
 			} else {
 				EnterScope(ScopeKind::Effect);
 				Stage(Step(WorldScope::HdrCopy, Effects::ISCopy, 0, ChainGroup::kHdrCopy));

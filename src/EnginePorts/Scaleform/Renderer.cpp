@@ -1638,11 +1638,6 @@ namespace RenderGraph::Engine::Scaleform
 		g_offscreenDraw = a_draw;
 	}
 
-	bool OwnsUiPoint()
-	{
-		return Native::Active() && DrawInterface::func.address() != 0;
-	}
-
 	bool BeginMenuScene()
 	{
 		if (t_uiMode != UiMode::None && Snapshot::InGameUpdate()) {

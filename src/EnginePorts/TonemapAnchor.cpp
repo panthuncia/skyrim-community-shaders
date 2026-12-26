@@ -73,7 +73,7 @@ namespace RenderGraph::Engine
 		}
 	}
 
-	void TonemapCallSite(std::uint32_t a_input, std::uint32_t a_output, const std::function<void(std::uint32_t)>& a_render)
+	bool TonemapCallSite(std::uint32_t a_input, std::uint32_t a_output)
 	{
 		auto* state = globals::state;
 		const auto output = static_cast<RE::RENDER_TARGET>(a_output);
@@ -81,8 +81,8 @@ namespace RenderGraph::Engine
 		RunTonemapAnchor(a_input, a_output);
 		// Effects11 replaces the pass outright. HandlePostProcessing then fixes up the render-target state the pass would have set.
 		if (state->HandlePostProcessing(output))
-			return;
+			return false;
 		state->PublishTonemapOwner();
-		a_render(a_input);
+		return true;
 	}
 }

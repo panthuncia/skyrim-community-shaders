@@ -54,12 +54,6 @@ namespace RenderGraph::Engine::Scaleform
 	 */
 	void ReplaySnapshotUi(const Snapshot::FrameSnapshot& a_snapshot, RE::RENDER_TARGET a_target = RE::RENDER_TARGET::kNONE);
 
-	/**
-	 * @brief Whether DrawInterface's render-side work runs at CS's UI point (native, DrawInterface hooked). Then the features'
-	 * DrawInterface detours only call through. Any thread.
-	 */
-	bool OwnsUiPoint();
-
 	/** @brief Render owner. Whether the map menu's PreDisplay runs now, inside the UI stage: a local map render it makes is the menu's own. */
 	bool InMapPreDisplay();
 

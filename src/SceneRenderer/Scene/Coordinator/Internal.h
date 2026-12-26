@@ -31,7 +31,6 @@
 #include "RenderGraph/Async/EventQueue.h"
 #include "Snapshot/CopyGroup.h"
 #include "State.h"
-#include "Utils/ExternalEmittance.h"
 #include "Utils/Hash.h"
 #include <bit>
 #include <cassert>

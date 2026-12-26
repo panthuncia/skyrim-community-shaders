@@ -155,7 +155,7 @@ namespace DCLF::Features::Sky
 				Refusals().Report("a main batch with a target that has no format");
 				return false;
 			}
-			// t17 is the scene depth CS binds. Any engine depth other than the prepass copy, the depth target or Terrain Blending's is refused.
+			// t17 is the current scene depth. Any engine depth other than the prepass copy, the depth target or Terrain Blending's is refused.
 			auto* sceneDepth = Util::GetCurrentSceneDepthSRV(true);
 			const auto engineDepth = DepthOfView(sceneDepth);
 			if (engineDepth == static_cast<std::int32_t>(kSceneDepth))
@@ -353,7 +353,7 @@ namespace DCLF::Features::Sky
 			auto run = std::make_shared<Run>();
 			run->view = View::Glare;
 			// The glare's pixel stage reads Physical Sky's resources and the header textures as the main batch's do. Its t17 is the
-			// Z-prepass copy, as VanillaBinding binds it while kMAIN is the depth target.
+			// Z-prepass copy, because kMAIN is the depth target.
 			PublishedInputIds published;
 			std::uint32_t sceneDepth = GpuTextures::kInvalid;
 			if (!ResolveHeaders(run->headerIndices, run->owners, published) ||

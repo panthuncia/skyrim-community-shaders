@@ -1,5 +1,4 @@
 #include "LegacyGraphicsCompatibility.h"
-#include "Snapshot/EngineReads.h"
 
 #include "Utils/VersionedRelocation.h"
 
@@ -144,44 +143,6 @@ namespace LegacyGraphicsCompatibility
 	bool IsLegacyVersion() noexcept
 	{
 		return !Util::VersionedRelocation::IsAtLeastAE1799();
-	}
-
-	void BindLegacyGrassPerGeometryToPixelShader()
-	{
-		if (!IsLegacyVersion()) {
-			return;
-		}
-
-		constexpr std::size_t grassPerGeometrySize = 22 * 4 * sizeof(float);
-		static_assert(grassPerGeometrySize == 0x160);
-
-		const auto level = RE::BSGraphics::ConstantGroupLevel::PerGeometry;
-		auto* shadowState = CS_ENGINE_READ(ShadowState, RecordTime, RE::BSGraphics::RendererShadowState::GetSingleton());
-		if (!shadowState) {
-			logger::error("Cannot bind the Skyrim 1.7 grass pixel contract without renderer shadow state");
-			return;
-		}
-
-		auto& vertexGroup = shadowState->GetVSConstantGroup(level);
-		if (!vertexGroup.buffer) {
-			return;
-		}
-		REX::W32::D3D11_BUFFER_DESC bufferDesc{};
-		vertexGroup.buffer->GetDesc(&bufferDesc);
-		if (bufferDesc.byteWidth < grassPerGeometrySize) {
-			logger::error("Grass vertex PerGeometry buffer is {} bytes; the Skyrim 1.7 contract requires {}", bufferDesc.byteWidth, grassPerGeometrySize);
-			return;
-		}
-
-		auto& pixelGroup = shadowState->GetPSConstantGroup(level);
-		struct RestoreBuffer
-		{
-			REX::W32::ID3D11Buffer*& slot;
-			REX::W32::ID3D11Buffer* value;
-			~RestoreBuffer() { slot = value; }
-		} restore{ pixelGroup.buffer, pixelGroup.buffer };
-		pixelGroup.buffer = vertexGroup.buffer;
-		RE::BSGraphics::Renderer::ApplyPSConstantGroup(level);
 	}
 
 	void detail::InstallShaderAdapters()

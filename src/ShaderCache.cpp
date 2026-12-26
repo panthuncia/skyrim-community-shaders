@@ -3,7 +3,6 @@
 #include "Globals.h"
 #include "ShaderFileWatcher.h"
 #include "ShaderTools/LegacyGraphicsCompatibility.h"
-#include "Snapshot/EngineReads.h"
 #include "Util.h"
 
 #ifdef DEVBENCH_BRIDGE_ENABLED
@@ -12,7 +11,6 @@
 
 #include <d3dcompiler.h>
 
-#include "Deferred.h"
 #include "State.h"
 #include "Utils/D3D.h"
 #include "Utils/FileRename.h"
@@ -2219,13 +2217,6 @@ namespace SIE
 	{
 		// A clear asks for shaders to be built from what is on disk now, so the store must read the files again.
 		Util::BeginShaderStoreGeneration();
-		auto* state = globals::state;
-		if (auto* currentVertexShader = CS_ENGINE_READ(Shaders, Other, globals::game::currentVertexShader); currentVertexShader && *currentVertexShader == state->customVertexShader)
-			*currentVertexShader = nullptr;
-		if (auto* currentPixelShader = CS_ENGINE_READ(Shaders, Other, globals::game::currentPixelShader); currentPixelShader && *currentPixelShader == state->customPixelShader)
-			*currentPixelShader = nullptr;
-		state->customVertexShader = nullptr;
-		state->customPixelShader = nullptr;
 		for (auto& generation : clearGenerations)
 			++generation;
 		{
@@ -2269,7 +2260,6 @@ namespace SIE
 		ResetActiveShaderTracking();
 		compilationSet.Clear();
 		Util::ClearShaderCompileFailures();
-		globals::deferred->ClearShaderCache();
 		for (auto* feature : Feature::GetFeatureList()) {
 			if (feature->loaded) {
 				feature->ClearShaderCache();
@@ -3987,11 +3977,6 @@ namespace SIE
 				fileDone = false;
 				return;
 			}
-		}
-		if (lowerExtension == ".hlsl" || lowerExtension == ".hlsli") {
-			for (auto* feature : Feature::GetFeatureList())
-				if (feature->loaded)
-					feature->OnShaderSourceChanged(filePath);
 		}
 		if (lowerExtension == ".hlsl") {
 			// Update cache with the modified shader

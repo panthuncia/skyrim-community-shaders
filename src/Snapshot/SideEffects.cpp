@@ -873,13 +873,12 @@ namespace Snapshot::SideEffects
 	namespace
 	{
 		/**
-		* @brief CS's engine writes, once per game update before the render half (plain D3D11: State::Reset at each frame's end). They
-		* read and write game state, so they belong to the game thread's publish, not the render side's frame end.
+		* @brief CS's engine writes, once per game update before the render half. They read and write game state,
+		* so they belong to the game thread's publish, not the render side's frame end.
 		*/
 		void WriteCsEngineState()
 		{
 			State::WriteCsEngineState();
-			// The subsurface character light is the graph modes' only.
 			auto& sss = globals::features::subsurfaceScattering;
 			if (sss.loaded)
 				sss.ApplyCharacterLight(sss.settings.EnableCharacterLighting.Adopted() != 0, sss.settings.CharacterLightingStrength.Adopted());

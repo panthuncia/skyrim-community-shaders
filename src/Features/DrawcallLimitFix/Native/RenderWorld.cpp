@@ -43,7 +43,7 @@ namespace RenderGraph::Engine::Native
 			DCLF::Features::Sky::MainBatch();
 			// The second window, to the end: the opaque batches end, the water mask, the reflections.
 			const WorldPass::ShiftWindow window;
-			globals::deferred->WorldOpaqueEnd(nullptr);
+			globals::deferred->WorldOpaqueEnd();
 			// The water mask block (SE +0x3C5, AE +0x3B4) runs when DCLF's mask epoch is live: the stencil clear, the mask batch, and TAA's form 1 (the engine's ImageSpaceManager +0x1f0 +0x2c, CS's
 			// WorldPass::TaaForm), which the post chain reads and the water blend's test needs.
 			if (DCLF::Features::Water::Indirect::MaskBatchWanted()) {
@@ -77,9 +77,7 @@ namespace RenderGraph::Engine::Native
 			DCLF::Features::Water::NativeSurfaceBatch(a_accumulator);
 			if (blend)
 				ImageSpace::NativeWaterBlend();
-			// Deferred's hook on the SetCameraData after the water (PostWater_SetCamera): View Atmosphere's composite.
-			if (globals::deferred->postWaterHookInstalled)
-				globals::features::viewAtmosphere.CompositeAfterWater();
+			globals::features::viewAtmosphere.CompositeAfterWater();
 			// The engine's state flush clears kMAIN_ONLY_ALPHA and the TAA mask here when ImageSpaceManager +0x168's effect
 			// (ApplyReflections) is active. CS keeps that effect off on the game side (Snapshot/SideEffects), so native clears the mask with
 			// kMAIN before the world instead (Native/RenderScene, ClearWorldTargets).

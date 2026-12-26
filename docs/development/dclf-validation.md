@@ -598,9 +598,9 @@ their write masks from the engine's state for their write mode (`kOpaqueWriteMod
 
 **Physical Sky: the deferred composite's aerial perspective has no depth without Dynamic Cubemaps.** Possible bug, not found by a parity
 check.
--   Where: `Deferred.cpp` binds the composite's t4 `DepthTexture` only when Dynamic Cubemaps is loaded (upstream does the same,
-    `a03587448`, `Deferred.cpp:386`). `DeferredCompositeCS.hlsl` applies the aerial perspective only for `depth < 1`, so with t4
-    unbound it reads 0 and adds nothing.
+-   Where: `ORGDeferredComposite.cpp` gives the shader its `DepthTexture` only when Dynamic Cubemaps is loaded (upstream does the
+    same, `a03587448`, `Deferred.cpp:386`). `DeferredCompositeCS.hlsl` applies the aerial perspective only for `depth < 1`, and
+    without the texture it adds nothing.
 -   It may be intended: only the cubemap path may need that view, with the aerial perspective covered elsewhere. Not confirmed.
 -   The ORG port keeps upstream's behaviour: its aerial perspective reads depth only when Dynamic Cubemaps is loaded.
 

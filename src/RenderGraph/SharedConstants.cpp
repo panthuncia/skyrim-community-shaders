@@ -3,7 +3,6 @@
 
 #include "EnginePorts/Engine.h"
 #include "RenderGraph/SharedConstants.h"
-#include "Snapshot/EngineReads.h"
 #include "Snapshot/FrameCamera.h"
 
 #include "Globals.h"
@@ -11,7 +10,6 @@
 #include "RenderGraph/Frame/RecipeTable.h"
 #include "RenderGraph/RenderGraphRuntime.h"
 #include "State.h"
-#include "Utils/Switches.h"
 
 #include <OpenRenderGraph/Host/HostAccess.h>
 #include <OpenRenderGraph/Host/HostOptions.h>
@@ -59,23 +57,12 @@ namespace SharedConstants
 		struct Store
 		{
 			std::shared_ptr<const Buffers> buffers;
-			// What the last Commit wrote, for CheckAfterRun.
-			std::array<std::vector<std::byte>, kBlocks> committed;
-			bool committedThisRun = false;
-			std::uint32_t checks = 0;
-			std::uint32_t mismatches = 0;
 		};
 
 		Store& Shared()
 		{
 			static Store s_state;
 			return s_state;
-		}
-
-		bool CheckRequested()
-		{
-			static const bool requested = Switches::On("CS_ORG_SHARED_CONSTANTS_CHECK");
-			return requested;
 		}
 
 		/**
@@ -172,33 +159,6 @@ namespace SharedConstants
 			std::uint32_t segment = 0;
 			std::uint64_t points = 0;
 		};
-
-		/** @brief A staging copy of a D3D11 buffer's contents now, which stalls. Empty on failure. */
-		std::vector<std::byte> ReadBack(ID3D11Buffer* a_buffer)
-		{
-			std::vector<std::byte> bytes;
-			if (!a_buffer)
-				return bytes;
-			D3D11_BUFFER_DESC desc{};
-			a_buffer->GetDesc(&desc);
-			desc.Usage = D3D11_USAGE_STAGING;
-			desc.BindFlags = 0;
-			desc.MiscFlags = 0;
-			desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
-			winrt::com_ptr<ID3D11Buffer> staging;
-			if (FAILED(globals::d3d::device->CreateBuffer(&desc, nullptr, staging.put())))
-				return bytes;
-			Util::SetResourceName(staging.get(), "SharedConstants::CheckStaging");
-			auto* context = globals::d3d::context;
-			context->CopyResource(staging.get(), a_buffer);
-			D3D11_MAPPED_SUBRESOURCE mapped{};
-			if (FAILED(context->Map(staging.get(), 0, D3D11_MAP_READ, 0, &mapped)))
-				return bytes;
-			const auto* data = static_cast<const std::byte*>(mapped.pData);
-			bytes.assign(data, data + desc.ByteWidth);
-			context->Unmap(staging.get(), 0);
-			return bytes;
-		}
 	}
 
 	Bindings Declare(org::PassBuilder& a_builder)
@@ -291,54 +251,11 @@ namespace SharedConstants
 		// This run's own region, which nothing else reads.
 		const auto run = org::host::CurrentRun(*RenderGraphRuntime::Get().Host());
 		const auto sources = Sources(a_segment);
-		// Only the check reads back what was committed.
-		const bool keep = CheckRequested();
 		for (std::uint32_t i = 0; i < kBlocks; ++i) {
 			// A block CS has not uploaded yet is left unwritten, so it reads zero: a stage's run starts zeroed. One that grew is cut to the buffer.
 			const auto bytes = sources[i].first((std::min)(sources[i].size(), std::size_t{ buffers.bytes[i] }));
 			if (!bytes.empty())
 				buffers.latches[a_point]->Write(run, buffers.offsets[i], bytes);
-			if (keep)
-				state.committed[i].assign(bytes.begin(), bytes.end());
 		}
-		state.committedThisRun = keep;
-	}
-
-
-	void CheckAfterRun()
-	{
-		auto& state = Shared();
-		if (!CheckRequested() || !std::exchange(state.committedThisRun, false))
-			return;
-		auto* cs = globals::state;
-		if (!cs)
-			return;
-		const std::array<ID3D11Buffer*, kBlocks> d3d11{ *CS_ENGINE_READ(BoundState, BoundState, globals::game::perFrame).get(), cs->sharedDataCB ? cs->sharedDataCB->CB() : nullptr,
-			cs->featureDataCB ? cs->featureDataCB->CB() : nullptr, cs->permutationCB ? cs->permutationCB->CB() : nullptr };
-		std::array<bool, kBlocks> equal{};
-		bool all = true;
-		for (std::uint32_t i = 0; i < kBlocks; ++i) {
-			const auto gpu = ReadBack(d3d11[i]);
-			const auto& ours = state.committed[i];
-			equal[i] = !ours.empty() && gpu.size() >= ours.size() && std::memcmp(gpu.data(), ours.data(), ours.size()) == 0;
-			all = all && equal[i];
-		}
-		++state.checks;
-		if (!all)
-			++state.mismatches;
-		if (state.checks > 5 && (all || state.mismatches > 20))
-			return;
-		globals::FrameBuffer frame{};
-		std::memcpy(static_cast<void*>(&frame), state.committed[kFrameBuffer].data(), (std::min)(sizeof(frame), state.committed[kFrameBuffer].size()));
-		const auto& shared = cs->lastSharedData;
-		logger::info(
-			"[ORG] Shared constants check {}: FrameBuffer {}, SharedData {}, FeatureData {} ({} B), Permutation {}; "
-			"CameraPosAdjust ({:.3f}, {:.3f}, {:.3f}), FrameParams ({:.4f}, {:.4f}, {:.4f}, {:.4f}), BufferDim ({}, {}), FrameCount {}, "
-			"InInterior {}",
-			state.checks, equal[kFrameBuffer] ? "equal" : "DIFFERS", equal[kSharedData] ? "equal" : "DIFFERS",
-			equal[kFeatureData] ? "equal" : "DIFFERS", state.committed[kFeatureData].size(), equal[kPermutation] ? "equal" : "DIFFERS",
-			frame.CameraPosAdjust.x, frame.CameraPosAdjust.y, frame.CameraPosAdjust.z, frame.FrameParams.x, frame.FrameParams.y,
-			frame.FrameParams.z, frame.FrameParams.w, shared.BufferDim.x, shared.BufferDim.y, shared.FrameCount, shared.InInterior);
 	}
 }
-

@@ -105,7 +105,7 @@ the tonemap ownership switch persisted as `ppsettings`), so another feature's `S
 2.  **Data loaded** — `SceneManager::DataLoaded()` calls `OnDataLoaded()` (weather/location data needs
     `TESDataHandler` for SPID resolution) and registers `MenuOpenCloseEventHandler`, which flags a cell
     transition when the loading menu closes.
-3.  **Per frame** — `State::Draw()` calls `SceneManager::Update()` → `SceneSettingsManager::Update()` →
+3.  **Per frame** — `State::Reset()` calls `SceneManager::Update()` → `SceneSettingsManager::Update()` →
     `ResolveAndApply()`. The resolver early-outs unless something it depends on moved: interior flag,
     location/cell FormID, game hour (`kHourUpdateThreshold`), or weather pair + lerp.
 

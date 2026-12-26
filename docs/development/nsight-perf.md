@@ -64,8 +64,7 @@ all users in the NVIDIA Control Panel ([ERR_NVGPUCTRPERM](https://developer.nvid
     600 frames, naming whether the graph rebuilt.
 - **Ranges.**
     - The ranges are the perf events whose names match the capture's filters. A trailing `*`
-        matches a prefix. No filters means every range, except `State::Draw`'s per-shader-change
-        markers, which are measured only when a filter names them.
+        matches a prefix. No filters means every range.
     - On Vulkan the render graph's passes are ranges too, by their pass names (e.g.
         `cs.dclf.main-opaque`), and so are the parts of Drawcall Limit Fix's colour pass
         (`cs.dclf.colour.*`, pushed with `GpuCounters::PushCommandBufferRange`). Engine events and

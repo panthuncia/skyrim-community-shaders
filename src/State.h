@@ -50,15 +50,8 @@ public:
 	bool enableVShaders = true;
 	bool enableCShaders = true;
 
-	bool updateShader = true;
-	bool settingCustomShader = false;
-	RE::BSGraphics::VertexShader* customVertexShader = nullptr;
-	RE::BSGraphics::PixelShader* customPixelShader = nullptr;
-	RE::BSShader* currentShader = nullptr;
 	std::string adapterDescription = "";
 
-	uint32_t currentVertexDescriptor = 0;
-	uint32_t currentPixelDescriptor = 0;
 	spdlog::level::level_enum logLevel = spdlog::level::info;
 	bool enableDeveloperMode = false;  ///< Explicit developer mode toggle; also enabled when log level is debug/trace.
 	// Guarded by shaderDefinesMutex; read it through GetDefinesString().
@@ -74,29 +67,20 @@ public:
 	float smoothPresentTimeMs = 0.0f;  ///< EMA-smoothed CPU time blocked in Present, in milliseconds.
 
 	/**
-	 * @brief Per-draw-call hook: updates feature state, constant buffers, and overlay.
-	 * @param a_isCompute True when the engine is setting up a compute dispatch rather than a draw.
-	 */
-	void Draw(bool a_isCompute);
-
-	/**
 	 * @brief The sun's shadow mask draw (a Utility RenderShadowmask pass): the features that take the shadow cascades from it
-	 * (a_shadowMap, its t4) take them now. Draw calls it for a draw that reaches D3D11, and Drawcall Limit Fix's shadow mask family
-	 * for a draw it takes onto the render graph (that draw never reaches SetDirtyStates' hook). Render thread.
+	 * (a_shadowMap, its t4) take them now. Drawcall Limit Fix's shadow mask family calls it for each. Render thread.
 	 */
 	void OnShadowMaskDraw(ID3D11ShaderResourceView* a_shadowMap);
-	/** @brief Drain transitions before the frame's first rendering pass. */
-	void DispatchSceneTransitions();
 	/**
-	 * @brief The render frame's end, after its Present: feature resets, menu state, descriptor tracking, the render frame
-	 * counter (frameCount). Game time is not here: it is the adopted snapshot's (Timer).
+	 * @brief The render frame's end, after its Present: feature resets, menu state, the render frame counter (frameCount).
+	 * Game time is not here: it is the adopted snapshot's (Timer).
 	 */
 	void Reset();
 
 	/**
 	 * @brief CS's own engine writes, once per game update: Landscape Seams Fix's geometry release, the sun's shadow mask bits,
-	 * reflections on water only and the "improved" snow shader off. Plain D3D11 makes them in Reset, the graph modes on the
-	 * game side after the capture (Snapshot/SideEffects).
+	 * reflections on water only and the "improved" snow shader off. Made on the game side, after the capture
+	 * (Snapshot/SideEffects).
 	 */
 	static void WriteCsEngineState();
 
@@ -106,8 +90,6 @@ public:
 	 */
 	float Timer() const;
 
-	/** @brief Selects sphere-normal lighting and TruePBR for the next grass draw. */
-	void SetGrassFlags(bool sphereNormal, bool pbr);
 	/** @brief One-time post-D3D setup: creates resources, probes GPU caps, initializes features. */
 	void Setup();
 
@@ -353,18 +335,9 @@ public:
 	 */
 	void ModifyRenderTarget(RE::RENDER_TARGETS::RENDER_TARGET a_targetIndex, RE::BSGraphics::RenderTargetProperties& a_properties);
 
-	/** @brief Allocates constant buffers, Tracy context, and profiler resources. */
+	/** @brief Sizes FeatureData and makes the Tracy context and the profiler's resources. */
 	void SetupResources();
 
-	/**
-	 * @brief Logs per-format support for D3D11_FORMAT_SUPPORT2_UAV_TYPED_LOAD.
-	 *
-	 * We perform typed UAV loads on a number of non-guaranteed formats; on GPUs
-	 * that lack TypedUAVLoadAdditionalFormats those reads return undefined data.
-	 * Called once at startup; emits one info line per supported format and one
-	 * warn line per unsupported format with the feature that needs it.
-	 */
-	void CheckTypedUAVLoadSupport();
 	/**
 	 * @brief Strips and rewrites shader descriptor bits for Community Shaders' pipeline.
 	 * @param a_shader The shader being compiled.
@@ -427,21 +400,6 @@ public:
 	/// Atomic: written from the UI thread, read on the game thread.
 	std::atomic<uint32_t> updateRateCap{ 60 };
 	static constexpr uint32_t kUpdateRateCapMax = 1000;
-
-	uint lastVertexDescriptor = 0;
-	uint lastPixelDescriptor = 0;
-	uint modifiedVertexDescriptor = 0;
-	uint modifiedPixelDescriptor = 0;
-	uint lastModifiedVertexDescriptor = 0;
-	uint lastModifiedPixelDescriptor = 0;
-	uint lastExtraDescriptor = 0;
-	uint lastExtraFeatureDescriptor = 0;
-
-	/**
-	 * Updates Lighting shader permutation state from the current render pass.
-	 * @param a_pass The Lighting render pass whose blend state should be inspected.
-	 */
-	void UpdateLightingShaderPermutation(RE::BSRenderPass* a_pass);
 
 	/** @brief Bitflags describing extra shader-specific properties. */
 	enum class ExtraShaderDescriptors : uint32_t
@@ -542,18 +500,8 @@ public:
 
 	/** @brief Writes SharedBufferDim into the uploaded shared data, for the passes after the upscale. Render thread. */
 	void RefreshBufferDim();
-	/**
-	 * @brief Updates sky shader permutation based on the current render pass.
-	 * @param a_pass The render pass to inspect.
-	 */
-	void UpdateSkyShaderPermutation(RE::BSRenderPass* a_pass);
-	/** @brief The same from a sky object's type and its geometry, used only as a key (DCLF's native sky reads captured values). */
+	/** @brief Sets the sky bits of the permutation from a sky object's type and its geometry, used only as a key (DCLF's native sky reads captured values). */
 	void UpdateSkyShaderPermutation(std::uint32_t a_skyObjectType, const void* a_geometry);
-	/**
-	 * @brief Flags effect shader passes that draw the aurora (sky objects under the sky's aurora root).
-	 * @param a_pass The render pass to inspect.
-	 */
-	void UpdateEffectShaderPermutation(RE::BSRenderPass* a_pass);
 	/**
 	 * @brief Checks whether directional shadows are available for the current scene.
 	 * @returns true if directional shadows are present, false otherwise.
@@ -576,46 +524,20 @@ public:
 		// Interior Sun window glow scale for the current lighting draw; 1 leaves emittance unchanged.
 		float MaterialEmissiveMultiplier = 1.0f;
 		float PerShaderPadding[3]{};
-
-		bool operator==(const PermutationCB& other) const
-		{
-			return VertexShaderDescriptor == other.VertexShaderDescriptor &&
-			       PixelShaderDescriptor == other.PixelShaderDescriptor &&
-			       ExtraShaderDescriptor == other.ExtraShaderDescriptor &&
-			       ExtraFeatureDescriptor == other.ExtraFeatureDescriptor &&
-			       EffectRadius == other.EffectRadius && BaseTextureIsWorking == other.BaseTextureIsWorking && RenderToUI == other.RenderToUI &&
-			       GrassCanopyHeight == other.GrassCanopyHeight &&
-			       MaterialEmissiveMultiplier == other.MaterialEmissiveMultiplier;
-		}
 	};
 	STATIC_ASSERT_ALIGNAS_16(PermutationCB);
 
-	std::unique_ptr<ConstantBuffer> permutationCB;
-
 	using SharedDataCB = ::SharedDataCB;
 
-	std::unique_ptr<ConstantBuffer> sharedDataCB;
-	std::unique_ptr<ConstantBuffer> featureDataCB;
-
-	/**
-	 * @brief The last SharedData uploaded to sharedDataCB.
-	 *
-	 * Drawcall Limit Fix packs this buffer's contents into its own per-draw constants, and it cannot read
-	 * them back from the GPU buffer: the constant mirror only sees writes made through the hooked device
-	 * context, which this one is not. Keeping the struct is exact and costs a copy per frame.
-	 */
+	/** @brief SharedData as UpdateSharedData last filled it. Drawcall Limit Fix and the graph's shared constants copy it into buffers of their own. */
 	SharedDataCB lastSharedData{};
 
-	/** @brief The last FeatureData uploaded to featureDataCB, for the same reason as lastSharedData. */
+	/** @brief FeatureData as UpdateSharedData last filled it, read as lastSharedData is. */
 	std::vector<std::byte> lastFeatureData;
-	/** @brief featureDataCB's size (FeatureBuffer.cpp's packed size, fixed at build time): where Drawcall Limit Fix lays the block out. */
+	/** @brief FeatureData's size (FeatureBuffer.cpp's packed size, fixed at build time): where Drawcall Limit Fix lays the block out. */
 	std::uint32_t featureDataBytes = 0;
 
 	PermutationCB permutationData{};
-	PermutationCB permutationDataPrevious{};
-
-	/// Resets the Active Shaders counts once per frame.
-	Util::FrameChecker shaderTrackingFrameChecker;
 	void RequestHistoryReset() { historyResetFrame = frameCount + 1u; }
 	/**
 	* @brief The render frame resets temporal histories: a requested reset, a snapshot event that breaks them (Snapshot::HistoryBreak),
@@ -637,9 +559,6 @@ public:
 	// Off-thread readers (MCP listener, future telemetry) must read this
 	// instead of touching frameCount directly to avoid a data race.
 	std::atomic<uint32_t> frameCountAtomic{ 0 };
-
-	// Skyrim constants
-	D3D_FEATURE_LEVEL featureLevel;
 
 	TracyD3D11Ctx tracyCtx = nullptr;  // Tracy context
 	// CS_FEATURE_GPU_ZONES=1: Tracy GPU zones (a D3D11 query pair each) on CS's own D3D11 work, see CS_GPU_ZONE.
@@ -696,9 +615,6 @@ public:
 	}
 
 private:
-	Util::FrameChecker sceneTransitionFrame;
-	bool dispatchedLoading = false;  ///< the loading menu state features were last told
-
 	/// The code's defaults, captured on the first load; the bottom settings layer.
 	nlohmann::json defaultSettings;
 	/// Per feature (keyed by GetName()): defaults with the enabled Baseline packs applied. The user's

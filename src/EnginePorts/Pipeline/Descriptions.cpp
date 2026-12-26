@@ -8,7 +8,6 @@
 #include "EnginePorts/Pipeline/StateConversion.h"
 #include "EnginePorts/Tripwire/Tripwire.h"
 #include "RenderGraph/ShaderBindings.h"
-#include "State.h"
 #include "Utils/Logging.h"
 
 #include <shared_mutex>
@@ -270,10 +269,8 @@ namespace RenderGraph::Engine::Pipeline
 	{
 		EngineDrawState out;
 		auto& shadow = CS_ENGINE_READ(ShadowState, CapturePoint, RE::BSGraphics::RendererShadowState::GetSingleton())->GetRuntimeData();
-		const auto* state = globals::state;
-		out.vertexShader = state && state->customVertexShader ? state->customVertexShader : shadow.currentVertexShader;
-		out.pixelShader = state && state->customPixelShader ? state->customPixelShader : shadow.currentPixelShader;
-		// The engine keys layouts on its own current vertex shader, even while CS's replacement is bound.
+		out.vertexShader = shadow.currentVertexShader;
+		out.pixelShader = shadow.currentPixelShader;
 		out.inputLayoutKey = shadow.currentVertexShader ? (shadow.currentVertexShader->vertexDesc & shadow.vertexDesc) : 0;
 		out.depthMode = static_cast<std::uint32_t>(shadow.depthStencilDepthMode);
 		out.stencilMode = shadow.depthStencilStencilMode;

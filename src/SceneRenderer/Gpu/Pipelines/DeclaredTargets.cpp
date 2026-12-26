@@ -19,7 +19,7 @@ namespace SceneRenderer::DeclaredTargets
 	{
 		namespace Targets = RenderGraph::Engine::Targets;
 
-		// The order Deferred::StartDeferred binds them: the engine's own two, then the G-buffer.
+		// The deferred pass's order: the engine's own two, then the G-buffer.
 		constexpr std::array<RE::RENDER_TARGET, 8> kMainPassTargets{ RE::RENDER_TARGET::kMAIN, RE::RENDER_TARGET::kMOTION_VECTOR, NORMALROUGHNESS, ALBEDO, SPECULAR,
 			REFLECTANCE, MASKS, MASKS2 };
 

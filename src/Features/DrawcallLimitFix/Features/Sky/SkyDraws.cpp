@@ -485,7 +485,7 @@ namespace DCLF::Features::Sky::SkyDraws
 				}
 				client->sceneDepth = FrameAnchors::EngineTexture(FrameAnchors::Depth(static_cast<std::uint32_t>(kSceneDepth)));
 				if (!client->sceneDepth)
-					::RenderGraph::Fatal("sky", "the Z-prepass copy CS binds at t17 cannot be imported");
+					::RenderGraph::Fatal("sky", "the Z-prepass copy (t17) cannot be imported");
 			} else {
 				client->cubemap = FrameAnchors::EngineTexture(FrameAnchors::Cubemap(static_cast<std::uint32_t>(RE::RENDER_TARGETS_CUBEMAP::kREFLECTIONS)));
 				if (!client->cubemap)

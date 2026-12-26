@@ -1028,16 +1028,6 @@ RWTexture2D<float> Out : register(u0);
 			return fmt::format("{:x}", reinterpret_cast<std::uint64_t>(a_shader) & 0xffffff);
 		}
 
-		std::string EngineShader()
-		{
-			const auto* shader = globals::state ? globals::state->currentShader : nullptr;
-			if (!shader)
-				return {};
-			if (shader->shaderType.get() == RE::BSShader::Type::ImageSpace)
-				return std::string(" is=") + static_cast<const RE::BSImagespaceShader*>(shader)->name;
-			return {};
-		}
-
 		std::string DescribeView(ID3D11View* a_view)
 		{
 			if (!a_view)
@@ -1098,7 +1088,7 @@ RWTexture2D<float> Out : register(u0);
 				dsv->Release();
 			winrt::com_ptr<ID3D11PixelShader> ps;
 			a_context->PSGetShader(ps.put(), nullptr, nullptr);
-			detail += " ps " + ShaderName(ps.get()) + EngineShader();
+			detail += " ps " + ShaderName(ps.get());
 		} else if (a_kind[0] == 'D' && a_kind[1] == 'i') {
 			winrt::com_ptr<ID3D11ComputeShader> cs;
 			a_context->CSGetShader(cs.put(), nullptr, nullptr);

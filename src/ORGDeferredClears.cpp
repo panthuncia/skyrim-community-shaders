@@ -28,10 +28,10 @@ namespace
 {
 	constexpr const char* kClientId = "cs.deferred.clears";
 
-	// StartDeferred binds these with SRTM_CLEAR at slots 2-7.
+	// CS's G-buffer: slots 2-7 of Deferred::kTargets.
 	constexpr std::array<RE::RENDER_TARGET, 6> kTargets{ NORMALROUGHNESS, ALBEDO, SPECULAR, REFLECTANCE, MASKS, MASKS2 };
 
-	// Last, since on D3D11 the clears come at the first state flush after every feature's Prepass.
+	// Last at the anchor, right before the world's opaque draws.
 	constexpr std::int32_t kOrder = std::numeric_limits<std::int32_t>::max();
 
 	// The passes read this state, so Impl only marks that setup finished.
@@ -202,9 +202,3 @@ void ORGDeferredClears::Setup()
 
 	logger::info("[ORG] Deferred clears: the GBuffer targets are cleared at the Prepass anchor");
 }
-
-bool ORGDeferredClears::TakeClears() const
-{
-	return impl && FrameAnchors::Place(kClientId, FrameAnchors::Anchor::Prepass).draws;
-}
-
