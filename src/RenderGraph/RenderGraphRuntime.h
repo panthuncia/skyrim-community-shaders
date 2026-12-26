@@ -342,6 +342,9 @@ public:
 	/** @brief Render thread. The epochs completed since the last call while capture timing is on, in completion order. */
 	std::vector<CapturedEpoch> TakeCapturedEpochs();
 
+	/** @brief The feature whose client a pass or resource name starts with ("cs.ssgi.blur"). Null for the engine's and CS's own. Any thread. */
+	static const char* FeatureOf(std::string_view a_name);
+
 	/** @brief The name an epoch of a_segment goes by in GPU traces ("CS DCLF: main opaque"). Any thread. */
 	static std::string SegmentName(Segment a_segment);
 
@@ -373,7 +376,7 @@ private:
 	void ServicePipelineReload();
 	/** @brief Render owner, at Renderer::Begin. Measures how far frame a_frame runs ahead of the GPU, logged every 600 frames. */
 	void NoteFrameBegin(std::uint64_t a_frame);
-	/** @brief The host's thread, when an epoch completes: moves the frame clock's gpuCompleted forward to a_frame. */
+	/** @brief Moves the frame clock's gpuCompleted forward to a_frame. Any thread. */
 	static void NoteGpuCompleted(std::uint64_t a_frame);
 	/** @brief Every frame, drops ReleaseAfterGpu owners whose GPU work completed. Render thread. */
 	void ServiceReleases();

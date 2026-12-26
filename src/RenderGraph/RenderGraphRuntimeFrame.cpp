@@ -38,9 +38,34 @@ void RenderGraphRuntime::ServiceFrameEnd()
 
 void RenderGraphRuntime::OnRendererBegin()
 {
+	auto& runtime = Get();
+	const bool owner = FrameAnchors::IsRenderOwner();
+	if (owner && runtime.impl && runtime.impl->host)
+		runtime.impl->NoteFrameEnded(RenderGraph::FrameClock::BeginFrame());
 	const auto frame = RenderGraph::FrameClock::clock.Begin();
-	if (FrameAnchors::IsRenderOwner())
-		Get().NoteFrameBegin(frame);
+	if (owner)
+		runtime.NoteFrameBegin(frame);
+}
+
+void RenderGraphRuntime::Impl::NoteFrameEnded(std::uint64_t a_frame)
+{
+	const std::uint64_t submissions = host->SubmissionsMade();
+	// Frames that another thread began have no entry yet.
+	for (auto frame = endedFrame.load(std::memory_order_relaxed) + 1; frame <= a_frame; ++frame)
+		endedSubmissions[frame % endedSubmissions.size()].store(submissions, std::memory_order_relaxed);
+	endedFrame.store(a_frame, std::memory_order_release);
+	// They may have retired already, and an idle host reports nothing more.
+	AdvanceGpuCompleted();
+}
+
+void RenderGraphRuntime::Impl::AdvanceGpuCompleted()
+{
+	const std::uint64_t ended = endedFrame.load(std::memory_order_acquire);
+	const std::uint64_t retired = retiredSubmissions.load(std::memory_order_acquire);
+	auto frame = RenderGraph::FrameClock::GpuCompleted();
+	while (frame < ended && endedSubmissions[(frame + 1) % endedSubmissions.size()].load(std::memory_order_relaxed) <= retired)
+		++frame;
+	RenderGraphRuntime::NoteGpuCompleted(frame);
 }
 
 void RenderGraphRuntime::NoteGpuCompleted(std::uint64_t a_frame)
@@ -125,7 +150,7 @@ void RenderGraphRuntime::NoteFrameBegin(std::uint64_t a_frame)
 		if (state.aheadCounts[i])
 			counts += fmt::format("{}{}{}: {}", counts.empty() ? "" : ", ", i, i + 1 == state.aheadCounts.size() ? "+" : "", state.aheadCounts[i]);
 	logger::info(
-		"[ORG] pacing: Begin ahead of the GPU's last completed epoch, last {} frames: peak {} frames (session {}), by distance {}; published copies "
+		"[ORG] pacing: Begin ahead of the GPU's last completed frame, last {} frames: peak {} frames (session {}), by distance {}; published copies "
 		"per frame slot {}",
 		state.aheadFrames, state.aheadPeak, state.aheadPeakSession, counts, kGameFramesInFlight);
 	state.aheadCounts.fill(0);
