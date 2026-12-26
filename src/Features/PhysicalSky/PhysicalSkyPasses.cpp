@@ -718,12 +718,12 @@ void PhysicalSkyPasses::GenerateSkyTail(const PhysicalSky& a_feature)
 	if (!IsActive() || !impl->skyTail)
 		return;
 	auto& state = *impl;
-	// The tail shares the AP shadow's client. Without an AP shadow seen yet, it registers with no shadow inputs.
-	if (!state.shadowObserved.Latest()) {
-		ShadowSeen seen;
-		seen.inputs.clouds = CloudsOnGraph(a_feature);
-		state.shadowObserved.Observe(seen);
-	}
+	// The tail shares the AP shadow's client, whose other inputs it keeps. The clouds are the tail's own input too, and no AP shadow
+	// runs to note them while ViewAtmosphere's medium replaces it.
+	const auto* last = state.shadowObserved.Latest();
+	ShadowSeen seen = last ? *last : ShadowSeen{};
+	seen.inputs.clouds = CloudsOnGraph(a_feature);
+	state.shadowObserved.Observe(seen);
 	state.tail = true;
 }
 
