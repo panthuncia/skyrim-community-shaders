@@ -10,7 +10,6 @@
 #include "I18n/I18n.h"
 #include "RenderGraph/Frame/Variables.h"
 #include "State.h"
-#include "Utils/GpuBlock.h"
 
 #define I18N_KEY_PREFIX "feature.screen_space_shadows."
 
@@ -33,24 +32,6 @@ ScreenSpaceShadows::ScreenSpaceShadows()
 	bendSettings.SampleCount.Bind(CS::SettingRegistry::Declare("ScreenSpaceShadows.SampleCount"));
 	localContact.LocalContactEnable.Bind(CS::SettingRegistry::Declare("ScreenSpaceShadows.LocalContactEnable"));
 	localContact.LocalContactStrength.Bind(CS::SettingRegistry::Declare("ScreenSpaceShadows.LocalContactStrength"));
-}
-
-namespace
-{
-	using BendCpu = ScreenSpaceShadows::BendSettings;
-	using BendGpu = ScreenSpaceShadows::GpuBendSettings;
-
-	using BendGpuBlock = CS::GpuBlock<BendGpu,
-		CS::GpuField<&BendCpu::SurfaceThickness, &BendGpu::SurfaceThickness>,
-		CS::GpuField<&BendCpu::BilinearThreshold, &BendGpu::BilinearThreshold>,
-		CS::GpuField<&BendCpu::ShadowContrast, &BendGpu::ShadowContrast>,
-		CS::GpuField<&BendCpu::Enable, &BendGpu::Enable>,
-		CS::GpuField<&BendCpu::SampleCount, &BendGpu::SampleCount>>;
-}
-
-ScreenSpaceShadows::GpuBendSettings ScreenSpaceShadows::GetGpuSettings() const
-{
-	return BendGpuBlock::Fill(bendSettings);
 }
 
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(
@@ -207,7 +188,9 @@ ScreenSpaceShadows::Dispatches ScreenSpaceShadows::BuildDispatches() const
 		data.InvDepthTextureSize[0] = 1.0f / (float)viewportSize[0];
 		data.InvDepthTextureSize[1] = 1.0f / (float)viewportSize[1];
 
-		data.settings = GetGpuSettings();
+		data.SurfaceThickness = bendSettings.SurfaceThickness;
+		data.BilinearThreshold = bendSettings.BilinearThreshold;
+		data.ShadowContrast = bendSettings.ShadowContrast;
 
 		for (int axis = 0; axis < 3; axis++)
 			dispatches.groups[i][axis] = static_cast<uint32_t>(dispatchData.WaveCount[axis]);

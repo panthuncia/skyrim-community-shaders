@@ -21,7 +21,6 @@
 #include "Utils/ColorSpace.h"
 #include <bitset>
 
-#include "EnginePorts/Tripwire/Tripwire.h"
 #include "I18n/I18n.h"
 #include "Menu.h"
 #include "Menu/ThemeManager.h"
@@ -36,10 +35,7 @@
 
 #include "DrawcallLimitFix/Integrations/LightLimitFix/LocalShadowViews.h"
 #include "SceneRenderer/Api/LightRecords.h"
-#include "Simulation/Lane/Lane.h"
 #include "Simulation/Publication.h"
-#include "Snapshot/ShadowCameras.h"
-#include "Utils/Switches.h"
 
 #define I18N_KEY_PREFIX "feature.light_limit_fix."
 
@@ -701,21 +697,6 @@ void LightLimitFix::UpdateLights()
 			strictLightData.WorldEyePosition = float4{ eyePosition.x, eyePosition.y, eyePosition.z, 0.0f };
 	}
 
-	// Under CS_DCLF_STATS: the plain lights in the drawn view whose engine dimmer is not the drawn eye's.
-	static const bool dimmerStats = ::Switches::On("CS_DCLF_STATS");
-	DCLF::ShadowCameras::Planes drawnPlanes{};
-	if (dimmerStats) {
-		const auto& drawn = Snapshot::FrameCamera::View();
-		if (drawn.valid) {
-			RE::NiTransform world;
-			world.rotate = drawn.rotation;
-			world.translate = drawn.position;
-			world.scale = 1.0f;
-			DCLF::ShadowCameras::FrustumPlanes(drawn.frustum, world, drawnPlanes);
-		}
-	}
-	std::uint32_t staleDimmers = 0;
-
 	static eastl::vector<LightData> lightsData;
 	lightsData.clear();
 	lightsData.reserve(MAX_LIGHTS);
@@ -761,10 +742,6 @@ void LightLimitFix::UpdateLights()
 			// CullAndFade's dimmer without its view test: 1, or the LOD fade by the distance from the drawn eye.
 			const float radius = a_captured.lightRadius;
 			const float dimmer = a_captured.lodFade ? GetLightLODDimmer(position.GetSquaredDistance(eyePositionCached) - radius * radius) : 1.0f;
-			if (drawnPlanes.mask && std::abs(dimmer - a_captured.lodDimmer) > 0.05f) {
-				const float centre[3] = { position.x, position.y, position.z };
-				staleDimmers += DCLF::ShadowCameras::SphereInside(centre, radius, drawnPlanes) ? 1u : 0u;
-			}
 			light.fade *= dimmer;
 		} else {
 			light.fade *= a_captured.lodDimmer;
@@ -828,16 +805,6 @@ void LightLimitFix::UpdateLights()
 
 	for (const auto& captured : prepared.pointLights->lights)
 		addLight(captured);
-	if (drawnPlanes.mask) {
-		static std::uint32_t renders = 0, stale = 0, staleLights = 0;
-		stale += staleDimmers ? 1u : 0u;
-		staleLights += staleDimmers;
-		if (++renders >= 600) {
-			logger::info("[LLF] light dimmers: {} of {} renders drew a plain light whose engine dimmer (from the game camera's cull) is not the drawn eye's, {} lights in all",
-				stale, renders, staleLights);
-			renders = stale = staleLights = 0;
-		}
-	}
 	// A room keeps its number while any light reaches it. DCLF's objects carry the number from its copy of this map, which reaches
 	// their draws a few frames late: a renumbered room would gate them as another room until then. A newly reached room takes the
 	// lowest free number. The shader's room flags hold 128 rooms: a room past them has no number, and its objects are not gated (-1).

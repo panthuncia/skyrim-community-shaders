@@ -241,13 +241,6 @@ struct LightLimitFix : OverlayFeature
 	};
 	STATIC_ASSERT_ALIGNAS_16(LocalShadowData);
 
-	/** @brief One engine shadow map slice the frame copies into a cache slot. */
-	struct LocalShadowCopy
-	{
-		uint32_t sourceSlice;
-		uint32_t targetSlot;
-	};
-
 	/** @brief Per-light bookkeeping for the local shadow cache and the caster rotation. */
 	struct LocalShadowCaster
 	{
@@ -404,13 +397,8 @@ struct LightLimitFix : OverlayFeature
 		RE::NiPoint3 position;
 		float speed = 0.0f;
 	};
-	struct LocalShadowActor
-	{
-		RE::NiPoint3 position;
-		float speed = 0.0f;
-	};
 
-	eastl::vector<LocalShadowActor> localShadowActors;
+	eastl::vector<LocalShadowActorStep> localShadowActors;
 	ankerl::unordered_dense::map<RE::FormID, LocalShadowActorStep> localShadowActorHistory;
 	ankerl::unordered_dense::map<RE::FormID, LocalShadowActorStep> localShadowActorHistoryNext;
 	Snapshot::UpdateTick localShadowActorTick;  // the snapshot the actors' history last stepped for
@@ -441,8 +429,7 @@ struct LightLimitFix : OverlayFeature
 	uint32_t localShadowEngineResolution = 0;
 	DXGI_FORMAT localShadowCacheFormat = DXGI_FORMAT_UNKNOWN;
 	uint32_t localShadowEngineSlices = 0;
-	// The frame's description: the slices to copy and every slot's data.
-	eastl::vector<LocalShadowCopy> localShadowFrameCopies;
+	// Every slot's data for the frame.
 	eastl::vector<LocalShadowData> localShadowFrameData;
 	RE::Setting* poissonRadiusScaleSetting = nullptr;
 	bool poissonRadiusScaleLookedUp = false;
@@ -552,8 +539,6 @@ struct LightLimitFix : OverlayFeature
 	 */
 	static float GetLightLODDimmer(float a_distanceSquared);
 
-	/** @brief Adjusts the saturation of an RGB color value. */
-	static inline float3 Saturation(float3 color, float saturation);
 	/**
 	 * @brief Checks whether a BSLight is valid (non-null and not hidden).
 	 * @param a_light The light to validate.

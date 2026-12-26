@@ -12,13 +12,11 @@
 #include "RenderGraph/Frame/FrameDriver.h"
 #include "RenderGraph/FrameAnchors.h"
 #include "RenderGraph/GraphResources.h"
-#include "RenderGraph/Native/Native.h"
 #include "RenderGraph/ProgramService.h"
 #include "RenderGraph/PublishedResources.h"
 #include "RenderGraph/RenderGraphRuntime.h"
 #include "RenderGraph/RunGate.h"
 #include "RenderGraph/ShaderBindings.h"
-#include "Utils/Switches.h"
 
 #include <OpenRenderGraph/Host/HostAccess.h>
 #include <Render/LatchBlock.h>
@@ -378,6 +376,8 @@ namespace
 		a_client.gates = { a_shared->gate };
 	}
 }
+
+static_assert(LocalShadowsPasses::kMaxCopies == LightLimitFix::ENGINE_SHADOW_MAP_SLICES);
 
 struct LocalShadowsPasses::Impl
 {

@@ -2,7 +2,6 @@
 #include <rhi_interop_vulkan.h>
 
 #include "RenderGraph/Fatal.h"
-#include "RenderGraph/Native/Native.h"
 #include "ScreenSpaceShadowsPasses.h"
 
 #include "Features/ScreenSpaceShadows.h"
@@ -20,7 +19,6 @@
 #include "RenderGraph/RunGate.h"
 #include "RenderGraph/ShaderBindings.h"
 #include "Utils/Game.h"
-#include "Utils/Switches.h"
 #if defined(ORG_MODULE_SERVICES_HAS_DXC)
 #	include "RenderGraph/ProgramBuild.h"
 #endif
