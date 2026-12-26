@@ -1,5 +1,5 @@
 // LightingDescriptors.h's ports: technique selection, pass and shader descriptors, shadow bits, LOD fades and particle acceptance.
-// Pure functions of the records and FrameGlobals. The Sample* functions run on the render thread.
+// Pure functions of the records and FrameGlobals. SampleLodFadeFrame runs on the render thread.
 
 #include "SceneRenderer/Shading/LightingDescriptors.h"
 #include "SceneRenderer/EngineAccess/Lifetime.h"

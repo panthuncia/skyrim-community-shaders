@@ -95,7 +95,7 @@ namespace SceneRenderer
 
 	inline constexpr std::uint32_t kShadowMaskSlot = 14;
 
-	/** @brief Render thread. What SetupTechnique reads of the engine now. */
+	/** @brief Game thread, in the game half. What SetupTechnique reads of the engine now. */
 	TechniqueInputs SampleTechniqueInputs();
 	/** @brief The fog SetupTechnique reads (FUN_1414dfad0): a_sceneNode's fog property, none without one. */
 	void SampleFog(const RE::ShadowSceneNode* a_sceneNode, TechniqueInputs& a_inputs);

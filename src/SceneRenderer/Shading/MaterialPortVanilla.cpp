@@ -1,5 +1,5 @@
 // MaterialPort's vanilla part: BSLightingShader::SetupMaterial for the vanilla material classes, and the VanillaFrame sample
-// taken on the render thread at the frame's start. Evaluation is pure.
+// taken in the game half. Evaluation is pure.
 
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/Shading/MaterialPort.h"

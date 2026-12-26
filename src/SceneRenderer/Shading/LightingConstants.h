@@ -2,7 +2,7 @@
 
 // The Lighting shader's constant layout and DCLF's per-object rows: variable groups, the frame blocks the bindless stages read
 // instead of per-pipeline constants, the object, shading and placement rows, and cbuffer packing.
-// Sample* run on the render thread. The rest are pure.
+// Sample* read the engine on the thread that captures it. The rest are pure.
 
 #include <array>
 #include <cstddef>
@@ -313,7 +313,7 @@ namespace SceneRenderer
 	};
 	constexpr PaletteRows PaletteRowsOf(std::uint32_t a_offset, std::uint32_t a_rows) { return { 2 * a_offset, 2 * a_offset + a_rows }; }
 
-	/** @brief Fills one placement from the same inputs PatchObjectGeometry uses. */
+	/** @brief Fills an object's record from its slots in the tables. */
 	void BuildObjectRecord(const SceneTables& a_tables, std::uint32_t a_objectIndex, BindlessObject& a_out);
 
 	/** @brief The packed dword offset of a block's float, or ~0 when no variable covers it. */

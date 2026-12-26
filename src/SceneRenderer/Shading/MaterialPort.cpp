@@ -167,7 +167,7 @@ namespace SceneRenderer::MaterialPort
 		held->reference = a_referenced;
 		held->sequence = a_sequence;
 		WriterPublish::NoteTexcoords(a_referenced);
-		Capture(*a_referenced, held->snapshot, &held->owners);  // uncovered, so the scene work keeps it native by its reason
+		Capture(*a_referenced, held->snapshot, &held->owners);  // uncovered, so the scene work leaves it undrawn, by its reason
 		for (std::uint32_t i = 0; i < held->snapshot.textureCount; ++i) {
 			auto& field = held->snapshot.textures[i];
 			// A texture with no renderer texture yet: its load gives the held capture its view (MaterialWrites::textureLoads).
@@ -352,7 +352,7 @@ namespace SceneRenderer::MaterialPort
 
 	namespace
 	{
-		/** @brief Render thread. References on the frame's views. Reuses the last hold while they are the same. */
+		/** @brief Game thread, in the game half. References on the frame's views. Reuses the last hold while they are the same. */
 		std::shared_ptr<const FrameViewHold> HoldFrameViews(const MaterialFrame& a_frame)
 		{
 			static std::shared_ptr<const FrameViewHold> last;

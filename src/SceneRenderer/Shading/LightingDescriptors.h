@@ -2,7 +2,7 @@
 
 // Ports of the engine's pass and shader-descriptor selection: why an object is not drawn, the Lighting descriptors DCLF draws it with,
 // LOD fades and particle acceptance. Pure functions of the capture records, run on the scene-work thread and its pool.
-// The render thread samples the frame inputs.
+// The render thread samples the LOD fade inputs.
 
 #include <array>
 #include <cstdint>
@@ -20,7 +20,7 @@ namespace SceneRenderer::SceneCapture
 
 namespace SceneRenderer
 {
-	/** @brief Why an object stays on the native render loop. */
+	/** @brief Why an object is not drawn, or not by the main pass. */
 	enum class Ineligible : std::uint8_t
 	{
 		None,
@@ -35,7 +35,7 @@ namespace SceneRenderer
 		Hidden,             // app-culled or hidden this frame (per frame)
 		Actor,              // part of an actor's 3D
 		Lod,                // object or landscape LOD
-		UnstableBuffer,     // a buffer DXVK cannot make stable (the game can map it)
+		UnstableBuffer,     // a buffer the render graph cannot make stable (the game can map it)
 		SkinShape,          // a skin the skinned path does not take: dismember instance, several partitions, too many bones
 		Billboard,          // under an NiBillboardNode (the main cull turns it to the camera)
 		Switch,             // under an NiSwitchNode not selecting it (or its leaves not admitted: Features/SwitchNodes)
@@ -119,7 +119,7 @@ namespace SceneRenderer
 	/** @brief rejectedTechnique for the refraction rejection, which has no technique. */
 	inline constexpr std::uint32_t kRefractionReject = 63;
 
-	/** @brief derivedPass when the derivation leaves the object native. */
+	/** @brief derivedPass when the derivation rejected the object. */
 	inline constexpr std::uint32_t kNotDerived = ~0u;
 
 	/** @brief Bits a registered pass supplies over the derivation: DoAlphaTest (20), which also follows an early-Z global, screen-door fade (23) and the snow bits 19 and 21. */

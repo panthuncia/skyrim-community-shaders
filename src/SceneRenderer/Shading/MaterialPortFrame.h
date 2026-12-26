@@ -26,7 +26,7 @@ namespace SceneRenderer::MaterialPort
 	};
 
 	/**
-	 * @brief References on every view the frame's sources hand an evaluation, taken where the render thread samples them.
+	 * @brief References on every view the frame's sources hand an evaluation, taken where the game half samples them.
 	 * Records name those views as bare pointers, so whatever keeps the record keeps this. Shared between frames while unchanged.
 	 */
 	struct FrameViewHold
@@ -35,7 +35,7 @@ namespace SceneRenderer::MaterialPort
 		std::vector<std::shared_ptr<const void>> contributors;  // the samples' held tables
 	};
 
-	/** @brief The per-frame sources SetupMaterial reads, sampled on the render thread at the frame's start. */
+	/** @brief The per-frame sources SetupMaterial reads, sampled in the game half. */
 	struct MaterialFrame
 	{
 		VanillaFrame vanilla;
