@@ -413,8 +413,8 @@ namespace
 		pool.capacity = SceneRenderer::Draws::PoolSlack(9 * 3000 + kLarge);
 		tables.Set(8, buffers[16], buffers[17], kLarge);
 		update = pool.Update(tables, true);
-		if (update.fragmented)
-			update = pool.Update(tables, false);
+		Require(update.fragmented, "no hole takes it though there is room enough");
+		update = pool.Update(tables, false);
 		Require(pool.ranges.waiting.empty(), "a relayout makes the hole");
 		pool.Check(tables, update);
 	}
