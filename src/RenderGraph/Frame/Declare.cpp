@@ -153,6 +153,14 @@ namespace RenderGraph::Frame
 			std::weak_ptr<const void> writtenVersion;  // for Written, as a texture's
 		};
 
+		/** @brief One registration's state, kept while a schedule or a build may still run that registration. */
+		struct RegistrationState
+		{
+			std::uint64_t generation = 0;
+			std::weak_ptr<const void> registration;  // ClientDesc::registration
+			ErasedState state;
+		};
+
 		struct ClientDeclaration
 		{
 			std::string id;
@@ -164,9 +172,8 @@ namespace RenderGraph::Frame
 			bool adoptPending = false;           // the registration's adopted call has not run yet
 			std::uint64_t registeredSerial = 0;  // the change serial of the values the registration was made for
 			std::uint64_t generation = 0;        // the newest registration's
-			// A client with a state (makeState). Its registrations' states by generation, oldest first, until the frames move past
-			// them, and the adopted registration's.
-			std::deque<std::pair<std::uint64_t, ErasedState>> states;
+			// A client with a state (makeState). Its registrations' states, oldest first, and the adopted registration's.
+			std::deque<RegistrationState> states;
 			ErasedState adoptedState;
 		};
 
@@ -453,8 +460,11 @@ namespace RenderGraph::Frame
 			// The generation names the registration: a schedule that still holds the old one keeps running it until the new build is
 			// in, and Held finds that one's state.
 			desc.generation = ++a_client.generation;
-			if (state)
-				a_client.states.emplace_back(desc.generation, std::move(state));
+			if (state) {
+				auto registration = std::make_shared<const std::uint64_t>(desc.generation);
+				a_client.states.push_back({ desc.generation, registration, std::move(state) });
+				desc.registration = std::move(registration);
+			}
 			if (!FrameAnchors::Register(std::move(desc)))
 				RenderGraph::Fatal("frame declaration", fmt::format("client {} was refused by the frame anchors", a_client.id));
 			a_client.registered = true;
@@ -779,15 +789,11 @@ namespace RenderGraph::Frame
 		// A client without a state has only its placement.
 		if (!out.placement.draws || !a_client->functions.makeState)
 			return out;
-		auto& states = a_client->states;
 		const auto generation = out.placement.generation;
-		const auto found = std::ranges::find_if(states, [&](const auto& a_state) { return a_state.first == generation; });
-		if (found == states.end())
-			RenderGraph::Fatal("frame declaration", fmt::format("the frame's schedule holds registration {} of client {}, which it never made or the frames moved past", generation,
-														a_client->id));
-		// Schedules only move forward, so the older registrations are done.
-		states.erase(states.begin(), found);
-		out.state = states.front().second;
+		const auto found = std::ranges::find(a_client->states, generation, &RegistrationState::generation);
+		if (found == a_client->states.end())
+			RenderGraph::Fatal("frame declaration", fmt::format("the frame's schedule holds registration {} of client {}, which it never made", generation, a_client->id));
+		out.state = found->state;
 		return out;
 	}
 
@@ -1046,7 +1052,7 @@ namespace RenderGraph::Frame
 					continue;
 				client->adoptPending = false;
 				if (!client->states.empty())
-					client->adoptedState = client->states.back().second;
+					client->adoptedState = client->states.back().state;
 				if (client->functions.adopted)
 					client->functions.adopted(client->key.get(), client->adoptedState);
 				++adopted;
@@ -1081,6 +1087,9 @@ namespace RenderGraph::Frame
 			const auto clients = registry.clients;
 			for (const auto& weak : clients) {
 				const auto client = weak.lock();
+				// Nothing can run a registration again once its last build and schedule are gone, so its state goes too.
+				if (client)
+					std::erase_if(client->states, [](const Detail::RegistrationState& a_state) { return a_state.registration.expired(); });
 				if (!client || !client->adoptPending || !client->registered || adopted->Serial() < client->registeredSerial)
 					continue;
 				const auto key = client->functions.key(values);
@@ -1089,7 +1098,7 @@ namespace RenderGraph::Frame
 				client->adoptPending = false;
 				// The newest registration is the registered key's.
 				if (!client->states.empty())
-					client->adoptedState = client->states.back().second;
+					client->adoptedState = client->states.back().state;
 				if (client->functions.adopted)
 					client->functions.adopted(client->key.get(), client->adoptedState);
 			}

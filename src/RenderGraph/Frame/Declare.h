@@ -486,7 +486,7 @@ namespace RenderGraph::Frame
 
 	/**
 	* @brief A declared client with a state per registration (DeclareClient<Key, State>). Declare keeps each registration's state
-	* until the frames move past it.
+	* until no build and no schedule holds the registration.
 	*/
 	template <class State>
 	class DeclaredClientOf : public DeclaredClient

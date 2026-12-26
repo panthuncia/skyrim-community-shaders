@@ -272,6 +272,8 @@ namespace FrameAnchors
 		// calls that one's commit, so an older registration works until the build with the new one is in. Whether there is work is
 		// the newest registration's to say (active). Held finds an older one's state by this number (Placement::generation).
 		std::uint64_t generation = 0;
+		// Lives as long as this registration, for the owner of its state (Declare sets it).
+		std::shared_ptr<const void> registration;
 		// The rows the passes carry, a bit each. Set when the client registers; leave it empty.
 		std::array<std::uint64_t, 4> passRows{};
 	};
