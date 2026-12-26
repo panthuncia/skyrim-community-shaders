@@ -399,8 +399,7 @@ namespace RenderGraph::Engine::ImageSpace
 					route.pre.push_back(static_cast<std::uint32_t>(slot));
 					std::swap(source, spare);
 				}
-				const bool dynamic = a_f.DynamicResolution();
-				route.direct = !a_f.taa && lastLdr < 0 && !dynamic;
+				route.direct = !a_f.taa && lastLdr < 0;
 				route.hdrSource = source;
 				route.hdrOut = route.direct ? a_final : RE::RENDER_TARGET::kIMAGESPACE_TEMP_COPY;
 				if (lastLdr >= 0)
@@ -410,7 +409,7 @@ namespace RenderGraph::Engine::ImageSpace
 				return route;
 			}
 
-			/** @brief The end-of-frame steps after the HDR effect (or its copy): TAA, the screenshot copy and the upsample. Advances a_state. */
+			/** @brief The end-of-frame steps after the HDR effect (or its copy): TAA and the screenshot copy. Advances a_state. */
 			std::vector<NativeStep> EofTailSteps(const ImageSpaceFrame& a_f, PostState& a_state, const EofRoute& route)
 			{
 				using E = Effects;
@@ -429,16 +428,6 @@ namespace RenderGraph::Engine::ImageSpace
 				// The copy reads the final target, which every route ends in.
 				if (a_f.screenshot)
 					steps.push_back(Step(WorldScope::Screenshot, E::ISCopy, 0, ChainGroup::kScreenshot));
-				if (!route.direct && a_f.upsample && a_f.DynamicResolution()) {
-					auto up = Step(WorldScope::Upsample, E::ISUpsampleDynamicResolution, 0, ChainGroup::kUpsample);
-					// The effect's constant table can be empty (its parameters are set explicitly, not by id). The shader reads one row at c0.
-					if (up.rows.count == 0)
-						up.rows = ExplicitRows(1);
-					const auto [w, h] = InputExtent(up.key, 0);
-					const auto scaled = [](float a_size, float a_ratio) { return static_cast<float>(static_cast<std::int32_t>(static_cast<std::int64_t>(a_size * a_ratio)) - 1); };
-					SetId(up.rows, 0, a_f.ratioX, a_f.ratioY, scaled(w, a_f.ratioX) / w, scaled(h, a_f.ratioY) / h);
-					steps.push_back(std::move(up));
-				}
 				return steps;
 			}
 
@@ -1188,15 +1177,10 @@ namespace RenderGraph::Engine::ImageSpace
 		void ReadEndOfFrame()
 		{
 			auto& f = R().frame;
-			// The dynamic-resolution ratios, their lock and the upsample's activity change with Upscaling's call-site hook too (the
-			// upscalers render through the engine's dynamic resolution).
 			const auto resolution = LegacyRenderScale::Addressing();
 			f.ratioX = resolution.ratios.width;
 			f.ratioY = resolution.ratios.height;
 			f.locked = resolution.locked;
-			if (const auto base = ManagerBase())
-				if (const auto upsample = Field<std::uintptr_t>(base, 0x1f8))
-					f.upsample = Field<bool>(upsample, 0x08);
 			f.taa = Util::GetTemporal();
 			f.taaMode = RenderGraph::Engine::Native::WorldPass::TaaForm();
 		}
@@ -1461,14 +1445,10 @@ namespace RenderGraph::Engine::ImageSpace
 			for (const auto& step : tail) {
 				if (step.key.scope == WorldScope::Screenshot)
 					SaveShot().Offer();
-				if (step.key.scope != WorldScope::Upsample)
-					Stage(step);
+				Stage(step);
 			}
 			for (const auto slot : route.ldr)
 				RunSlot(slot, true);
-			for (const auto& step : tail)
-				if (step.key.scope == WorldScope::Upsample)
-					Stage(step);
 			LeaveScope();
 			// TAA's helper (AE 107270): the reset is consumed, the parity and row 0 kept on the object, the form back to 0.
 			if (taa && !route.direct && f.taa) {
@@ -1481,8 +1461,6 @@ namespace RenderGraph::Engine::ImageSpace
 			if (f.screenshot)
 				globals::game::renderer->UpdateViewPort(0, 0, false);
 			KeepTargets(a_final);
-			if (!route.direct && f.upsample && f.DynamicResolution())
-				globals::game::renderer->UpdateViewPort(0, 0, true);
 			++r.native[1];
 		}
 

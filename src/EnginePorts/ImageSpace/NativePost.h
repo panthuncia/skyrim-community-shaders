@@ -109,7 +109,6 @@ namespace RenderGraph::Engine::ImageSpace
 			bool readB = false;
 			float ratioX = 1, ratioY = 1;
 			bool locked = false;
-			bool upsample = false;
 			bool volumetric = false;          // B: VL is on and its effect is active
 			std::array<float, 3> vlColour{};  // B
 			// B.
@@ -124,7 +123,6 @@ namespace RenderGraph::Engine::ImageSpace
 			std::int32_t taaMode = 0;
 
 			float D(std::uintptr_t a_offset) const { return data[(a_offset - kDataFirst) / 4]; }
-			bool DynamicResolution() const { return !locked && (ratioX != 1.0f || ratioY != 1.0f); }
 		};
 
 		/**
@@ -279,7 +277,7 @@ namespace RenderGraph::Engine::ImageSpace
 	{
 		/**
 		* @brief The native end-of-frame effects (AE 105674) from a_source into a_final. CS routes the frame and stages the HDR effect, TAA,
-		* the screenshot copy, the upsample and the slot effects from the snapshot. A slot CS has no steps for is an error, and the image
+		* the screenshot copy and the slot effects from the snapshot. A slot CS has no steps for is an error, and the image
 		* goes past it.
 		*/
 		void RunEndOfFrame(std::int32_t a_source, std::int32_t a_final);

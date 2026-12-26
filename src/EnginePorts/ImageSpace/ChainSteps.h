@@ -32,11 +32,10 @@ namespace RenderGraph::Engine::ImageSpace
 		inline constexpr std::uint8_t kTonemapFade = 26;
 		inline constexpr std::uint8_t kTaa = 27;
 		inline constexpr std::uint8_t kScreenshot = 28;
-		inline constexpr std::uint8_t kUpsample = 29;
-		inline constexpr std::uint8_t kCapture = 30;  // a frozen world's capture frame copies the final target into kMENUBG
-		inline constexpr std::uint8_t kLensFlare = 31;  // the lens flares' visibility and sprite passes
-		inline constexpr std::uint8_t kSaoCs = 32;      // the compute SAO, which Main::Draw runs before the chain
-		inline constexpr std::uint8_t kCount = 33;
+		inline constexpr std::uint8_t kCapture = 29;  // a frozen world's capture frame copies the final target into kMENUBG
+		inline constexpr std::uint8_t kLensFlare = 30;  // the lens flares' visibility and sprite passes
+		inline constexpr std::uint8_t kSaoCs = 31;      // the compute SAO, which Main::Draw runs before the chain
+		inline constexpr std::uint8_t kCount = 32;
 	}
 
 	/**

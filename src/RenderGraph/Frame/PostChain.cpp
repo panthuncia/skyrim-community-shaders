@@ -194,7 +194,6 @@ namespace RenderGraph::Frame::PostChain
 		fields.taa = Util::GetTemporal();
 		fields.taaMode = static_cast<std::uint8_t>(Engine::Native::WorldPass::TaaForm());
 		fields.taaWater = in->taaWater;
-		// The dynamic-resolution upsample (100548) is not read: a ratio is no build input. Its group is always on, gated.
 		fields.screenshot = Engine::ImageSpace::SaveScreenshotDue();
 		// Upscaling turns the engine's TAA on just before the end-of-frame effects and off after, so the flag at Begin says nothing.
 		auto& upscaling = globals::features::upscaling;
@@ -240,8 +239,8 @@ namespace RenderGraph::Frame::PostChain
 		if (!Engine::GraphMode())
 			return;
 		// A frame without the chain keeps the last one's fields. The post+UI stage's schedules are recorded ahead from them when a build
-		// attaches behind a menu, and the first world frame after the menu runs those. Recorded for a chain that is off, they hold only
-		// its gated passes: the upsample would scale the menu's finished image up once more.
+		// attaches behind a menu, and the first world frame after the menu runs those. Recorded for a chain that is off, they
+		// would hold only its gated passes.
 		auto& last = Get().lastChain;
 		if (a_frame.kind == Kind::World || (a_frame.kind == Kind::FrozenWorld && a_frame.capture)) {
 			if (const auto now = Read(); now.read)

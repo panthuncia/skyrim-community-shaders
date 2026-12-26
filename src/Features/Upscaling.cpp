@@ -875,7 +875,7 @@ namespace
 		const auto frame = RenderGraph::Frame::Driver::Current().frame;
 		if (frame != s_lastFrame + 1 && s_logged < 16) {
 			++s_logged;
-			logger::info("[Upscaling] frame {}: the schedule has no upscaler passes yet (it just resumed); the dynamic-resolution upsample draws the frame", frame);
+			logger::info("[Upscaling] frame {}: the schedule has no upscaler passes yet (it just resumed); the display pair is sampled from the world's targets", frame);
 		}
 		s_lastFrame = frame;
 	}
@@ -1055,8 +1055,7 @@ void Upscaling::AroundEndOfFrame(const std::function<void()>& a_effects)
 	// renders at its size, so without it the window would show a frame no pass finished.
 	const bool windowUsable = !Upscaling::IsWindowUnusable();
 
-	// A frame whose schedule lacks the upscaler's passes draws as a suspended one: the engine's dynamic-resolution upsample, which
-	// every post chain build holds, scales it. Upscaling without them would leave kMAIN at the render size with the ratios locked.
+	// A frame whose schedule lacks the upscaler's passes draws as a suspended one: RunDisplay samples the display pair from the world.
 	const bool sdkMethod = upscaleMethod == UpscaleMethod::kFSR || upscaleMethod == UpscaleMethod::kXeSS || upscaleMethod == UpscaleMethod::kDLSS;
 	ORGUpscaling::Trace(ORGUpscaling::kTracePostHook | (sdkMethod ? ORGUpscaling::kTraceSdkMethod : 0u) |
 						(Upscaling::IsUpscalerSuspended() ? ORGUpscaling::kTraceSuspended : 0u));

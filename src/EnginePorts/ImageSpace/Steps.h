@@ -142,16 +142,12 @@ namespace RenderGraph::Engine::ImageSpace
 		std::array<std::uint8_t, kGateEntries> route{};
 		std::array<bool, kGateEntries> copy{};
 		std::array<std::uint16_t, kGateEntries> copyBack{};
-		// A writer's copy of the image into the scratch target, opened in a frame whose draw covers only the dynamic-resolution part,
-		// so the copy back leaves the rest of the image as it was.
-		std::array<std::uint16_t, kGateEntries> preCopy{};
 		// Set on the build thread when a graph build makes the pass. A pass MakePass left out stays false.
 		std::array<std::atomic<bool>, kGateEntries> made{};
 
 		StepPart()
 		{
 			copyBack.fill(kNoCopy);
-			preCopy.fill(kNoCopy);
 		}
 
 		bool Made(std::uint32_t a_entry) const { return a_entry < count && made[a_entry].load(std::memory_order_acquire); }
