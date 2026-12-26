@@ -253,10 +253,11 @@ namespace Simulation::Physics
 		void AtTickEnd()
 		{
 			if (g_tailStep.load(std::memory_order_relaxed)) {
-				if (g_world.fetch_and(~kWorldTick, std::memory_order_acq_rel) & kWorldTick)
-					WakeWorld();
+				// Before the wake: the waiting tail reads them as soon as it wakes, and nothing wakes it again for them.
 				g_tickEndNs.store(Util::SteadyNowNs(), std::memory_order_relaxed);
 				g_tickEnds.fetch_add(1, std::memory_order_release);
+				if (g_world.fetch_and(~kWorldTick, std::memory_order_acq_rel) & kWorldTick)
+					WakeWorld();
 			}
 			if (g_segmentTimed && Counting()) {
 				g_segmentSeconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - g_segmentStart).count();

@@ -129,7 +129,8 @@ namespace SceneRenderer::Engine::Lifetime
 	bool CheckEnabled();
 	/**
 	 * @brief Remembers a_object as freed. Called from the NiRefObject::DeleteThis patch, before the destructor. Any thread. The table
-	 * is lossy: a later free in the same slot replaces it, so "not freed" means "not seen freed".
+	 * is lossy: a later free in the same slot replaces it, so "not freed" means "not seen freed". No allocation clears a slot, so "freed"
+	 * also covers an address the engine has used again for a new object.
 	 */
 	void NoteFreed(const void* a_object);
 }
