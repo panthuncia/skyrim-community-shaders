@@ -514,7 +514,7 @@ namespace DCLF::Integrations::InteriorSun::Openings
 			FrameAnchors::Texture::Size depth;  // of the depth the preparation binds
 		};
 
-		PassFrame PrepareFrame(const std::shared_ptr<const Resources>& a_resources, const org::PassPrepareContext& a_context)
+		PassFrame FrameOf(const std::shared_ptr<const Resources>& a_resources, const org::PassPrepareContext& a_context)
 		{
 			return { a_resources, FrameAnchors::Texture("InteriorSun::OpeningShell", a_resources->depth->Versioned()).PreparedSize(a_context) };
 		}
@@ -552,7 +552,7 @@ namespace DCLF::Integrations::InteriorSun::Openings
 			}
 
 			void Revision(std::vector<std::uint64_t>&) const {}
-			PassFrame Prepare(const ShellBindings&, const org::PassPrepareContext& a_context) const { return PrepareFrame(resources, a_context); }
+			PassFrame Prepare(const ShellBindings&, const org::PassPrepareContext& a_context) const { return FrameOf(resources, a_context); }
 			static bool SkipsAtExecution(const ShellBindings&, const PassFrame& a_frame, const org::PassRecordContext& a_recording)
 			{
 				return !RunOf(a_frame, a_recording);
@@ -607,7 +607,7 @@ namespace DCLF::Integrations::InteriorSun::Openings
 			}
 
 			void Revision(std::vector<std::uint64_t>&) const {}
-			PassFrame Prepare(const DetectBindings&, const org::PassPrepareContext& a_context) const { return PrepareFrame(resources, a_context); }
+			PassFrame Prepare(const DetectBindings&, const org::PassPrepareContext& a_context) const { return FrameOf(resources, a_context); }
 			static bool SkipsAtExecution(const DetectBindings&, const PassFrame& a_frame, const org::PassRecordContext& a_recording)
 			{
 				return !RunOf(a_frame, a_recording);

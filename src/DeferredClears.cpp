@@ -71,6 +71,7 @@ namespace
 
 		// The size of the versions the preparation binds: a resize is a new version of each target, and a revision may be prepared
 		// while the old ones are adopted. The extent follows the bound versions, which a kept recording checks itself.
+		void Revision(std::vector<std::uint64_t>&) const {}
 		ClearFrame Prepare(const ClearBindings&, const org::PassPrepareContext& a_context) const
 		{
 			const auto size = targets[0].PreparedSize(a_context);

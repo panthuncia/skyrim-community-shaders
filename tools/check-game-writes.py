@@ -19,6 +19,9 @@ import re
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from cpp_code import strip_code  # noqa: E402
+
 ROOT = Path(__file__).resolve().parent.parent
 SRC_DIR = ROOT / "src"
 
@@ -42,35 +45,6 @@ MUTATORS = [
 WRITE_RE = re.compile(r"\bGameThread::Write\s*\(")
 EXPECT_RE = re.compile(r"\bGameThread::ExpectWritable\s*\(")
 MARKER = "// game-write:"
-
-
-def mask(text: str) -> str:
-    """Blanks comments and string and char literals, keeping newlines and length."""
-    out = []
-    i, n = 0, len(text)
-    while i < n:
-        c = text[i]
-        if text.startswith("//", i):
-            j = text.find("\n", i)
-            j = n if j < 0 else j
-            out.append(" " * (j - i))
-            i = j
-        elif text.startswith("/*", i):
-            j = text.find("*/", i + 2)
-            j = n if j < 0 else j + 2
-            out.append("".join("\n" if ch == "\n" else " " for ch in text[i:j]))
-            i = j
-        elif c in "\"'":
-            j = i + 1
-            while j < n and text[j] != c and text[j] != "\n":
-                j += 2 if text[j] == "\\" else 1
-            j = min(j + 1, n)
-            out.append(c + " " * (j - i - 2) + (c if j - i >= 2 else ""))
-            i = j
-        else:
-            out.append(c)
-            i += 1
-    return "".join(out)
 
 
 def close_of(masked: str, start: int, open_ch: str, close_ch: str) -> int:
@@ -112,7 +86,7 @@ def allowed_spans(masked: str):
 
 def check_file(path: Path, rel: str):
     text = path.read_text(encoding="utf-8", errors="replace")
-    masked = mask(text)
+    masked = strip_code(text)
     lines = text.split("\n")
     spans = allowed_spans(masked)
     problems = []

@@ -7,7 +7,7 @@
 
 #include <array>
 #include <cstdint>
-#include <string>
+#include <filesystem>
 
 namespace RenderGraph::Engine::ImageSpace
 {
@@ -135,7 +135,7 @@ namespace RenderGraph::Engine::ImageSpace
 		// n at n % kScreenshotRing. The render side hands each new one to the Screenshot feature.
 		static constexpr std::uint32_t kScreenshotRing = 4;
 		std::uint32_t screenshots = 0;
-		std::array<std::string, kScreenshotRing> screenshotPaths{};
+		std::array<std::filesystem::path, kScreenshotRing> screenshotPaths{};
 		LensFlareInputs lensFlares{};
 		Compat::LocalMapUpgrade::Look mapLook{};  // how the map menu's local map is drawn
 

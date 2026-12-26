@@ -134,6 +134,12 @@ bool InsideInternalMip(uint2 texel, uint mip)
 	return all(texel < max(uint2(INTERNAL_TEX_DIM) >> mip, 1));
 }
 
+/** Whether a texel lies inside a mip of the working depth, which is display size. */
+bool InsideDepthMip(uint2 texel, uint mip)
+{
+	return all(texel < max(uint2(SsgiFrame.TexDim) >> mip, 1));
+}
+
 /**
 * The UV of a point sample of an internal-size mip chain, with mip rounded to the level the sampler picks. It reads the texel a
 * display-size chain read at the same UV. A mip of either size rounds down where the size is not a multiple of the mip's

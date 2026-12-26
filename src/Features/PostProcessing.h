@@ -143,8 +143,9 @@ struct PostProcessing : Feature
 
 		RE::ImageSpaceData imageSpace{};  // the ImageSpace manager's data, with the override or current base data as its base
 
-		bool cameraValid = false;                       // the Cinematic Camera published a state
-		CinematicCamera::PhysicalCameraState camera{};  // valid while cameraValid
+		bool cameraValid = false;                                                                           // the Cinematic Camera published a state
+		CinematicCamera::PhysicalCameraState camera{};                                                      // valid while cameraValid
+		CinematicCamera::Controller::FovState cameraFov = CinematicCamera::Controller::FovState::Inactive;  // for the menu
 
 		/** @brief The focus target, by the DoF console-selection preference: console pick, TDM lock, dialogue speaker. */
 		struct Target
@@ -169,7 +170,7 @@ struct PostProcessing : Feature
 		bool operator==(const Block& a_other) const
 		{
 			return std::memcmp(&imageSpace, &a_other.imageSpace, sizeof(imageSpace)) == 0 && cameraValid == a_other.cameraValid &&
-			       camera == a_other.camera && cameraTarget == a_other.cameraTarget && dofTarget == a_other.dofTarget &&
+			       camera == a_other.camera && cameraFov == a_other.cameraFov && cameraTarget == a_other.cameraTarget && dofTarget == a_other.dofTarget &&
 			       consoleRefSet == a_other.consoleRefSet && consoleRef == a_other.consoleRef && raceMenu == a_other.raceMenu &&
 			       player == a_other.player;
 		}
@@ -186,6 +187,13 @@ struct PostProcessing : Feature
 	{
 		const Block* block = Snapshot::CurrentBlock<Block>();
 		return block && block->cameraValid ? &block->camera : nullptr;
+	}
+
+	/** @brief What the adopted snapshot's camera did with the game's FOV, for the menu. */
+	[[nodiscard]] static CinematicCamera::Controller::FovState GetCameraFovState()
+	{
+		const Block* block = Snapshot::CurrentBlock<Block>();
+		return block ? block->cameraFov : CinematicCamera::Controller::FovState::Inactive;
 	}
 
 	[[nodiscard]] CinematicCamera::Controller& GetCinematicCamera() { return cinematicCamera; }
@@ -236,7 +244,7 @@ struct PostProcessing : Feature
 
 	/////////////////////////////////////////////////////////////////////////////////
 
-	bool bypass = false;
+	std::atomic<bool> bypass = false;  // the menu writes it, and the game thread's capture reads it
 
 	struct ImageSpaceManager
 	{

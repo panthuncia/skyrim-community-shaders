@@ -132,8 +132,11 @@ namespace
 		bool copyZenith = false;
 		// A run with the clear executed, so the map holds no unwritten memory and the update may read it.
 		bool mapCleared = false;
-		// A commit ran, so the frame's graph holds the client. The zenith copy and the map's clear are in it from then on.
-		bool committed = false;
+		/** @brief What the last commit opened, until its stage is submitted. */
+		struct Opened
+		{
+			bool zenith = false, clear = false, update = false;
+		} opened;
 	};
 
 	/**
@@ -287,19 +290,28 @@ struct SkylightingPasses::Impl
 		// Every run closes the gate first, so other frames dispatch and draw nothing.
 		a_client.active = [state = state] { return state->pending.has_value() || state->clearOcclusion || state->copyZenith; };
 		a_client.commit = [state = state, resources = resources](const FrameAnchors::Point&) {
-			state->committed = true;
-			if (std::exchange(state->copyZenith, false))
+			// The map holds the zenith capture this frame only. A clear stays due until it is submitted.
+			state->opened = { .zenith = std::exchange(state->copyZenith, false), .clear = state->clearOcclusion, .update = state->pending.has_value() };
+			if (state->opened.zenith)
 				resources->gate->OpenDraw(kZenithEntry);
-			if (std::exchange(state->clearOcclusion, false)) {
+			if (state->opened.clear)
 				resources->gate->OpenDraw(kClearEntry);
-				state->mapCleared = true;
-			}
 			if (!state->pending)
 				return;
 			resources->latch->WriteValue(RenderGraph::RunGate::Current(), 0, *state->pending);
 			resources->gate->OpenDispatch(kUpdateEntry, resources->groups[0], resources->groups[1], resources->groups[2]);
 			state->pending.reset();
-			globals::features::skylighting.NoteProbesUpdated();
+		};
+		a_client.executed = [state = state](const FrameAnchors::Point&) {
+			const auto done = std::exchange(state->opened, {});
+			if (done.clear) {
+				state->clearOcclusion = false;
+				state->mapCleared = true;
+			}
+			if (done.zenith)
+				globals::features::skylighting.NoteZenithCopied();
+			if (done.update)
+				globals::features::skylighting.NoteProbesUpdated();
 		};
 		logger::info("[ORG] Skylighting: a client for the next revision (occlusion {}, shadow cascades {}, ESRAM shadows {})", a_imports.occlusion.Id(),
 			a_imports.shadowCascades.Id(), a_imports.esramShadows.Id());
@@ -336,7 +348,7 @@ void SkylightingPasses::Setup(const Skylighting& a_feature, const D3D11_TEXTURE2
 	mapDesc.MiscFlags = 0;
 	resources->occlusion = std::make_unique<GraphResources::Texture2D>(mapDesc, std::string(kOcclusionId),
 		GraphResources::Options{ .lifetime = GraphResources::Lifetime::Persistent, .d3d11 = GraphResources::Export::DSV });
-	// Holds the last zenith capture. Nothing reads it before the first copy (Skylighting::zenithValid).
+	// Holds the last zenith capture. Nothing reads it before the first copy (Skylighting::zenith).
 	resources->zenith = std::make_unique<GraphResources::Texture2D>(mapDesc, std::string(kZenithId),
 		GraphResources::Options{ .lifetime = GraphResources::Lifetime::Persistent });
 	if (!resources->occlusion->D3D11() || !resources->occlusion->DSV() || !*resources->zenith)
@@ -427,9 +439,9 @@ bool SkylightingPasses::VolumesExist() const
 
 bool SkylightingPasses::ZenithReady() const
 {
-	// The map holds unwritten memory until a run with the clear has executed.
-	// The copy is in the frame's graph once a commit of the client ran: an adopted client stays in it.
-	return IsActive() && impl->state->mapCleared && impl->state->committed;
+	// The map holds unwritten memory until a run with the clear has executed. From then on the copy is in the frame's graph too: an
+	// adopted client stays in it.
+	return IsActive() && impl->state->mapCleared;
 }
 
 const GraphResources::Texture2D* SkylightingPasses::OcclusionMap() const
@@ -449,7 +461,7 @@ void SkylightingPasses::Update(const Skylighting& a_feature)
 	if (impl->ResolveInputs(a_feature.shadowCascadeSRV) && state.mapCleared && VolumesExist())
 		state.pending = MakeShadows(a_feature);
 	// ZenithReady held when this frame's capture was taken, so the map holds it.
-	state.copyZenith = a_feature.zenithFrame && a_feature.occlusionFrame == RenderGraph::FrameClock::BeginFrame();
+	state.copyZenith = a_feature.zenithFrame;
 	state.clearOcclusion = true;
 }
 

@@ -27,6 +27,9 @@ namespace LLFDetail
 	// Actors are keyed apart from lights (BSLight pointers).
 	inline constexpr std::uint64_t kActorKey = 1ull << 63;
 
+	// A light's rest position, which it jitters around, has a track of its own: blending the light's would bring its jitter along.
+	inline constexpr std::uint64_t kRestKey = 1ull << 62;
+
 	inline std::uint64_t LightKey(const RE::BSLight* a_light)
 	{
 		return reinterpret_cast<std::uintptr_t>(a_light);
@@ -53,6 +56,10 @@ namespace LLFDetail
 					continue;
 				const float position[3]{ light.position.x, light.position.y, light.position.z };
 				track.Feed(LightKey(light.light), static_cast<Clock>(light.clock), a_lights.times[light.clock], position);
+				if (light.contactPinned) {
+					const float rest[3]{ light.contactRest.x, light.contactRest.y, light.contactRest.z };
+					track.Feed(kRestKey | LightKey(light.light), static_cast<Clock>(light.clock), a_lights.times[light.clock], rest);
+				}
 			}
 			for (const auto& actor : a_lights.actors) {
 				const auto clock = actor.player ? Clock::Main : Clock::Lane;

@@ -24,6 +24,9 @@ import re
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from cpp_code import strip_code  # noqa: E402
+
 ROOT = Path(__file__).resolve().parent.parent
 SRC = ROOT / "src"
 BASELINE = ROOT / "tools" / "holders-baseline.json"
@@ -33,55 +36,25 @@ MARK = re.compile(r"//\s*holder:\s*([\w.<>:-]+)")
 ROW_NAME = re.compile(r"\.name\s*=\s*\"([^\"]+)\"")
 # A scope whose braces hold declarations that live past one call: a namespace, class, struct or union body.
 SCOPE_OPEN = re.compile(r"\b(?:namespace|class|struct|union)\b[^;{}()]*$")
+ALIGNMENT = re.compile(r"\balignas\s*\([^()]*(?:\([^()]*\))?\)")
+STATIC = re.compile(r"\s*(?:(?:thread_local|constinit)\s+)*static\b")
 # A declaration statement: type, name, optional initializer, semicolon. Excludes functions (a parameter list
-# before the end) and using/typedef aliases.
+# before the end) and using/typedef aliases, and an engine function whose signature names the type.
 DECLARATION = re.compile(r"^[^()]*;\s*$|^[^;]*\b\w+\s*(?:\{[^}]*\}|=[^;]*)\s*;\s*$")
-ALIAS = re.compile(r"^\s*(?:using|typedef|friend|return)\b")
-
-
-def mask(text: str) -> str:
-    """Blanks comments and string literals, keeping newlines, so only code is matched."""
-    out, i, n = [], 0, len(text)
-    while i < n:
-        c = text[i]
-        if c == '"' or c == "'":
-            j = i + 1
-            while j < n and text[j] != c and text[j] != "\n":
-                j += 2 if text[j] == "\\" else 1
-            if j < n and text[j] == c:
-                out.append(c + " " * (j - i - 1) + c)
-                i = j + 1
-            else:
-                j = min(j, n)
-                out.append(" " * (j - i))
-                i = j
-        elif text.startswith("//", i):
-            j = text.find("\n", i)
-            j = n if j < 0 else j
-            out.append(" " * (j - i))
-            i = j
-        elif text.startswith("/*", i):
-            j = text.find("*/", i + 2)
-            j = n if j < 0 else j + 2
-            out.append("".join("\n" if ch == "\n" else " " for ch in text[i:j]))
-            i = j
-        else:
-            out.append(c)
-            i += 1
-    return "".join(out)
+ALIAS = re.compile(r"^\s*(?:(?:using|typedef|friend|return)\b|(?:static\s+)?(?:const\s+)?REL::Relocation<)")
 
 
 def stored_lines(code: str):
-    """Yields the numbers of lines that sit directly in namespace or class scope and start there."""
+    """Yields the lines that start directly in namespace or class scope, and the statics of functions."""
     stack = []  # True for a namespace/class/struct/union body, False for any other block
     pending = ""  # code since the last brace or semicolon, to classify the next opening brace
     for number, line in enumerate(code.splitlines(), 1):
         at_scope = all(stack)
-        if at_scope:
+        if at_scope or STATIC.match(line):
             yield number, line
         for ch in line:
             if ch == "{":
-                stack.append(bool(SCOPE_OPEN.search(pending)) and all(stack))
+                stack.append(bool(SCOPE_OPEN.search(ALIGNMENT.sub("", pending))) and all(stack))
                 pending = ""
             elif ch == "}":
                 if stack:
@@ -104,7 +77,7 @@ def scan():
         raw = path.read_text(encoding="utf-8", errors="replace")
         names.update(ROW_NAME.findall(raw))
         raw_lines = raw.splitlines()
-        for number, code in stored_lines(mask(raw)):
+        for number, code in stored_lines(strip_code(raw)):
             if not HOLDING.search(code) or ALIAS.search(code) or not DECLARATION.search(code):
                 continue
             original = raw_lines[number - 1] if number <= len(raw_lines) else ""

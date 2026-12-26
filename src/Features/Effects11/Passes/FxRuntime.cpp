@@ -97,6 +97,7 @@ namespace
 		DXGI_FORMAT format;
 		Lifetime lifetime;
 		bool uav = false;
+		float birth = 0.0f;  // what a kept row holds before its first write
 	};
 
 	// Textures a later effect reads even when their chain did not run are History, since presets then read last frame's.
@@ -120,7 +121,8 @@ namespace
 		{ "SunMasked", ENBAdaptation::kSunMaskSize, DXGI_FORMAT_R11G11B10_FLOAT, Lifetime::Transient },
 		{ "AdaptationCurrent", 16, DXGI_FORMAT_R32_FLOAT, Lifetime::History },
 		{ "Adaptation", 1, DXGI_FORMAT_R32_FLOAT, Lifetime::Transient },
-		{ "AdaptationHistory", 1, DXGI_FORMAT_R32_FLOAT, Lifetime::History },
+		// Born 1, so a preset that multiplies or divides by the previous adaptation starts from a usable value.
+		{ "AdaptationHistory", 1, DXGI_FORMAT_R32_FLOAT, Lifetime::History, false, 1.0f },
 		// The history copies are made after the frame's write.
 		// All kept, since a technique the effect lacks leaves its texture as it was.
 		{ "DofAperture", 1, DXGI_FORMAT_R32_FLOAT, Lifetime::History },
@@ -257,8 +259,9 @@ namespace
 			texture = RF::DeclareTexture2D(
 				fmt::format("Effects11::{}", a_spec.name), RF::DependsOn(RF::Vars::DisplaySize()),
 				[&a_spec](const RF::Inputs& a_in) { return DescOf(a_spec, DisplayOf(a_in)); },
-				// A kept row is born zero: an effect may read it before anything wrote it.
-				GraphResources::Options{ .lifetime = a_spec.lifetime, .birth = RF::Birth::Zero() });
+				// An effect may read a kept row before anything wrote it.
+				GraphResources::Options{ .lifetime = a_spec.lifetime,
+					.birth = a_spec.birth ? RF::Birth::Value({ a_spec.birth, a_spec.birth, a_spec.birth, a_spec.birth }) : RF::Birth::Zero() });
 			if (!texture || !*texture) {
 				texture = {};
 				return nullptr;
@@ -2354,8 +2357,9 @@ std::vector<std::pair<std::string, std::string>> FxRuntime::GraphSkips() const
 	std::vector<std::pair<std::string, std::string>> skips;
 	if (!impl)
 		return skips;
-	for (const auto& effect : impl->effects)
-		if (effect && !effect->reason.empty())
+	// A file that is switched off stays loaded, and skipping it changes nothing.
+	for (std::size_t i = 0; i < kEffects; ++i)
+		if (const auto& effect = impl->effects[i]; effect && !effect->reason.empty() && Runs(static_cast<Fx>(i)))
 			skips.emplace_back(effect->name, effect->reason);
 	// The files the running plan was made without. One planned before a reload says nothing about the reloaded files.
 	if (const auto plan = RF::Revision::Adopted().Program(impl->programs); plan && plan->generation == impl->generation)

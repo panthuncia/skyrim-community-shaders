@@ -258,7 +258,7 @@ std::pair<PhysicalLensImaging::GPUParameters, PhysicalLensImaging::CameraTablePa
 									  optical.focusM > 0 ? optical.focusM * 1000.0 : PhysicalLensImaging::Infinity) };
 }
 
-PhysicalLens::DiffractionInputs PhysicalLens::DiffractionFor(unsigned width, unsigned height) const
+PhysicalLens::DiffractionInputs PhysicalLens::DiffractionFor(unsigned width, unsigned height, bool a_mapped) const
 {
 	DiffractionInputs inputs;
 	inputs.optics = OpticalParameters();
@@ -271,7 +271,7 @@ PhysicalLens::DiffractionInputs PhysicalLens::DiffractionFor(unsigned width, uns
 	if (optical.linked)
 		for (auto& band : sampling.sampling)
 			for (auto& value : band) value /= cameraApertureExtent;
-	sampling.enabled = settings.ImageEffects ? 2.f : 1.f;
+	sampling.enabled = a_mapped ? 2.f : 1.f;
 	sampling.surface = { settings.SurfaceScatter, float(settings.LensPreset + 1), float((optical.linked ? optical.focalMM : cachedImagingModel.focalLength) / (2 * optical.fNumber) * cameraApertureExtent), settings.DirtOpacity };
 	sampling.pupilDirt = { settings.DirtDensity, settings.DirtSize, settings.ScratchLength, DirectX::XMConvertToRadians(settings.ScratchSpread) };
 	return inputs;

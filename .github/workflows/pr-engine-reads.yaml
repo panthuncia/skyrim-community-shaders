@@ -8,6 +8,7 @@ on:
             - "tools/check-engine-reads.py"
             - "tools/engine-reads-baseline.json"
             - "tools/check-game-writes.py"
+            - "tools/cpp_code.py"
 
 permissions:
     contents: read

@@ -97,15 +97,20 @@ namespace DCLF::Integrations::LightLimitFix
 		}
 	}
 
-	void DrawnLocalShadowViews(std::vector<LocalShadowView>& a_out)
+	void DrawnLocalShadowViews(std::vector<LocalShadowView>& a_out, std::vector<const RE::BSShadowLight*>& a_dropped)
 	{
 		a_out.clear();
+		a_dropped.clear();
 		const auto& views = ShadowViews::Get();
 		if (!DrawsShadowViews() || !views.Valid())
 			return;
 		for (const auto& view : views.All()) {
 			const bool local = view.kind == ShadowViews::Kind::Frustum || view.kind == ShadowViews::Kind::Parabolic;
-			if (!local || view.focus || !view.drawn || view.descriptor != 0 || !view.light)
+			if (!local || view.focus || view.descriptor != 0 || !view.light)
+				continue;
+			if (view.dropped)
+				a_dropped.push_back(view.light);
+			if (!view.drawn)
 				continue;
 			// A light's views repeat per slot it takes, but it draws once.
 			if (std::ranges::any_of(a_out, [&](const LocalShadowView& a_seen) { return a_seen.light == view.light; }))

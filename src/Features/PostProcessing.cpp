@@ -173,7 +173,7 @@ void PostProcessing::DrawSettings()
 			if (Util::IconButton("##CinematicCameraSettings", Icons::TI(MenuIcons::kSettings), settingsTooltip))
 				pipelinePageNum = 2;
 
-			if (const auto* state = cam.GetState()) {
+			if (const auto* state = GetActivePhysicalCameraState()) {
 				const auto isoText = state->Exposure == CinematicCamera::ExposureMode::AutoISO ?
 				                         std::format("{} {:.0f}-{:.0f}", T("feature.post_processing.cinematic_camera.exposure_auto_iso", "Auto ISO"), state->MinISO, state->MaxISO) :
 				                         std::format("ISO {:.0f}", state->ISO);
@@ -186,10 +186,10 @@ void PostProcessing::DrawSettings()
 					cam.settings.Exposure.Get().ShutterAngleDeg,
 					isoText.c_str(),
 					state->HorizontalFOVDeg,
-					cam.GetFovStateText());
+					cam.GetFovStateText(GetCameraFovState()));
 				Util::SettingHint(summary);
 			} else if (cam.settings.Enabled) {
-				const auto summary = std::format("{} - {}", cam.GetFilmbackPresetName(), cam.GetFovStateText());
+				const auto summary = std::format("{} - {}", cam.GetFilmbackPresetName(), cam.GetFovStateText(GetCameraFovState()));
 				Util::SettingHint(summary.c_str());
 			}
 		}
@@ -681,6 +681,7 @@ void PostProcessing::Capture(Snapshot::Builder& a_builder)
 			block.cameraValid = true;
 			block.camera = *state;
 		}
+		block.cameraFov = self.cinematicCamera.fovState;
 	}
 
 	// The focus targets, by the DoF console-selection preference. The render thread may replace the DoF instance (SyncPipelineResources),
@@ -714,7 +715,7 @@ std::string PostProcessing::DescribeState() const
 	static constexpr std::array kOwners{ "vanilla", "Post Processing", "Effects11" };
 	const auto owner = static_cast<std::size_t>(globals::state->PeekTonemapOwner());
 	json j;
-	j["bypass"] = bypass;
+	j["bypass"] = bypass.load();
 	j["tonemapOwner"] = owner < kOwners.size() ? kOwners[owner] : "unknown";
 	j["mainOrLoadingMenu"] = globals::state->IsMainOrLoadingMenuOpen();
 	j["linearLighting"] = globals::features::linearLighting.IsLinearLightingActive();

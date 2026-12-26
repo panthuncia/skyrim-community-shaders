@@ -282,6 +282,7 @@ namespace RenderGraph::Engine::ImageSpace
 	{
 		auto& native = NativeSteps::Get();
 		native.sprite = {};
+		native.rowsAt = {};
 		// The explicit Render (AE 0x1414f8b00) sets no target: its caller did.
 		if (!a_explicit)
 			KeepRenderTargets(a_shader);

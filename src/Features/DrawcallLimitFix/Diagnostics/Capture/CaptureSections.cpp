@@ -478,8 +478,11 @@ namespace DCLF::CaptureSections
 			{
 				Features::ShadowMask::EndSunTrace();
 				// The slot table the shots' object slots are read against, and the frame's rows and palettes against the engine now.
-				a_context.Note("shadows/slots.txt",
-					Diagnostics::WriteSlotTable(a_context.Folder("shadows") / "slots.txt") ? "ok" : "failed: could not write the file");
+				if (auto tables = Scene::FrameView::Get().AcceptedTables())
+					a_context.RunOn(Capture::Thread::Game, "shadows/slots.txt",
+						[tables = std::move(tables)](Capture::Answer& a_answer) { a_answer.File("shadows/slots.txt", Diagnostics::SlotTableText(*tables)); });
+				else
+					a_context.Note("shadows/slots.txt", fmt::format("skipped: {}", kNoSceneWork));
 				audit = Diagnostics::AuditFrameRows() + '\n' + Diagnostics::AuditFramePalettes() + '\n';
 			}
 			// The set's last shot may still be on its way to its file.
@@ -589,7 +592,7 @@ namespace DCLF::CaptureSections
 			std::string Unavailable() const override
 			{
 				if (!::Diagnostics::Sections::Intel::Active())
-					return "skipped: the Intel GPU capture setting is off";
+					return "the Intel GPU capture setting is off";
 				return Installed() ? std::string{} : "DCLF is not installed";
 			}
 			void Begin(Context&) override

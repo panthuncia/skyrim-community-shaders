@@ -12,6 +12,7 @@
 #include "RenderGraph/AnchorPasses.h"
 #include "RenderGraph/ComputeProgram.h"
 #include "RenderGraph/Frame/Declare.h"
+#include "RenderGraph/Frame/OneShot.h"
 #include "RenderGraph/FrameAnchors.h"
 #include "RenderGraph/GraphResources.h"
 #include "RenderGraph/ProgramService.h"
@@ -373,10 +374,12 @@ struct CloudShadowsPasses::LayerOps
 	std::array<std::array<std::uint8_t, kFaces>, kLayers> value{};
 	std::array<std::uint32_t, kFaces> sources{};  // per face, a bit per layer whose face the copies read
 	std::uint32_t sourceCount = 0;
+	RenderGraph::Frame::OneShot* shot = nullptr;  // what the queued ops do once (TakeWithLayerOps)
 
 	void Reset()
 	{
 		ops.clear();
+		shot = nullptr;
 		for (auto& faces : value)
 			faces.fill(kUntouched);
 		sources.fill(0);
@@ -514,6 +517,8 @@ namespace
 			a_ops.gate->OpenDispatch(base, groupsX, groupsY, gatherCount);
 		if (scatterCount)
 			a_ops.gate->OpenDispatch(base + 1, groupsX, groupsY, scatterCount);
+		if (a_ops.shot)
+			a_ops.shot->Take();
 		a_ops.Reset();
 	}
 }
@@ -630,6 +635,13 @@ void CloudShadowsPasses::QueueLayerOp(LayerOpPoint a_point, LayerOp a_op)
 	}
 	ops->point = a_point;
 	ops->ops.push_back(a_op);
+}
+
+void CloudShadowsPasses::TakeWithLayerOps(RenderGraph::Frame::OneShot& a_shot)
+{
+	if (!layerOps)
+		Fatal("a layer operation came before setup");
+	layerOps->shot = &a_shot;
 }
 
 CloudShadowsPasses::CloudShadowsPasses() = default;

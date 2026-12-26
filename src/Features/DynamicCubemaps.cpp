@@ -163,9 +163,9 @@ void DynamicCubemaps::ClearShaderCache()
 	DynamicCubemapsPasses::Get().ClearShaderCache();
 }
 
-DynamicCubemaps::UpdateCubemapCB DynamicCubemaps::NextCaptureConstants(bool a_reflections)
+DynamicCubemaps::UpdateCubemapCB DynamicCubemaps::CaptureConstants(UpdateStep& a_step)
 {
-	const uint index = a_reflections ? 1 : 0;
+	const uint index = a_step.reflections ? 1 : 0;
 
 	UpdateCubemapCB updateData{};
 
@@ -173,13 +173,26 @@ DynamicCubemaps::UpdateCubemapCB DynamicCubemaps::NextCaptureConstants(bool a_re
 	updateData.CaptureIndex = index;
 	// Game time: a repeated snapshot adds nothing to the capture's blend, a dropped one adds all its time.
 	updateData.CaptureDeltaTime = std::max(0.0f, globals::state->Timer() - previousCaptureTime[index]);
-	updateData.ResetCapture = resetCapture[index].exchange(false);
-	previousCaptureTime[index] = globals::state->Timer();
+	resetTaken[index] |= resetCapture[index].exchange(false);
+	updateData.ResetCapture = resetTaken[index];
 
-	auto eyePosition = Util::GetEyePosition();
-
-	cameraPreviousPosAdjust[index] = float3{ eyePosition.x, eyePosition.y, eyePosition.z };
+	const auto eyePosition = Util::GetEyePosition();
+	a_step.captureTime = globals::state->Timer();
+	a_step.captureEye = float3{ eyePosition.x, eyePosition.y, eyePosition.z };
 	return updateData;
+}
+
+void DynamicCubemaps::StepDone(const UpdateStep& a_step)
+{
+	nextTask = a_step.next;
+	const uint index = a_step.reflections ? 1 : 0;
+	if (a_step.capture) {
+		resetTaken[index] = false;
+		previousCaptureTime[index] = a_step.captureTime;
+		cameraPreviousPosAdjust[index] = a_step.captureEye;
+	}
+	if (a_step.publish)
+		cubemapValid[index] = true;
 }
 
 void DynamicCubemaps::BeginUpdate()
@@ -197,7 +210,7 @@ void DynamicCubemaps::BeginUpdate()
 	}
 }
 
-DynamicCubemaps::UpdateStep DynamicCubemaps::NextUpdateStep()
+DynamicCubemaps::UpdateStep DynamicCubemaps::NextUpdateStep() const
 {
 	static constexpr uint32_t kIrradianceSplit = 2;
 	static constexpr uint32_t kIrradianceSplitB = MIPLEVELS - 1;
@@ -206,32 +219,32 @@ DynamicCubemaps::UpdateStep DynamicCubemaps::NextUpdateStep()
 	switch (nextTask) {
 	case NextTask::kCaptureInferAndIrradianceA:
 		step = { .reflections = false, .capture = true, .irradianceStart = 1, .irradianceEnd = kIrradianceSplit };
-		nextTask = NextTask::kIrradianceBA;
+		step.next = NextTask::kIrradianceBA;
 		break;
 
 	case NextTask::kIrradianceBA:
 		step = { .reflections = false, .irradianceStart = kIrradianceSplit, .irradianceEnd = kIrradianceSplitB };
-		nextTask = NextTask::kIrradianceBBAndBC6H;
+		step.next = NextTask::kIrradianceBBAndBC6H;
 		break;
 
 	case NextTask::kIrradianceBBAndBC6H:
 		step = { .reflections = false, .irradianceStart = kIrradianceSplitB, .irradianceEnd = MIPLEVELS, .publish = true };
-		nextTask = activeReflections ? NextTask::kCaptureInferAndIrradianceA2 : NextTask::kCaptureInferAndIrradianceA;
+		step.next = activeReflections ? NextTask::kCaptureInferAndIrradianceA2 : NextTask::kCaptureInferAndIrradianceA;
 		break;
 
 	case NextTask::kCaptureInferAndIrradianceA2:
 		step = { .reflections = true, .capture = true, .irradianceStart = 1, .irradianceEnd = kIrradianceSplit };
-		nextTask = NextTask::kIrradianceBA2;
+		step.next = NextTask::kIrradianceBA2;
 		break;
 
 	case NextTask::kIrradianceBA2:
 		step = { .reflections = true, .irradianceStart = kIrradianceSplit, .irradianceEnd = kIrradianceSplitB };
-		nextTask = NextTask::kIrradianceBBAndBC6H2;
+		step.next = NextTask::kIrradianceBBAndBC6H2;
 		break;
 
 	case NextTask::kIrradianceBBAndBC6H2:
 		step = { .reflections = true, .irradianceStart = kIrradianceSplitB, .irradianceEnd = MIPLEVELS, .publish = true };
-		nextTask = NextTask::kCaptureInferAndIrradianceA;
+		step.next = NextTask::kCaptureInferAndIrradianceA;
 		break;
 	}
 	return step;

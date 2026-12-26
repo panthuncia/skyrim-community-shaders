@@ -16,8 +16,6 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
-#include <cstdio>
-#include <filesystem>
 #include <functional>
 #include <unordered_map>
 #include <unordered_set>
@@ -156,13 +154,8 @@ namespace DCLF::Diagnostics
 
 	std::string AuditFrameRows()
 	{
-		if (!LiveCompare()) {
-			const auto p = FrameValues::Get().TakeCounters();
-			return fmt::format(
-				"audit: off (it reads the engine outside the write hooks: CS_MIRROR_OBSERVE_LIVE=1 runs it); producer since the last take: "
-				"{} plans ({} resets, {} items), {} sampled, {} settled, {} failures",
-				p.plans, p.planResets, p.planItems, p.sampled, p.settled, p.failures);
-		}
+		if (!LiveCompare())
+			return "audit: off (it reads the engine outside the write hooks: CS_MIRROR_OBSERVE_LIVE=1 runs it)";
 		const auto& tables = Scene::FrameView::Get().GetTables();
 		const auto* rows = FrameValues::Get().RowsIfDone();
 		AuditCounts c;
@@ -211,14 +204,11 @@ namespace DCLF::Diagnostics
 				}
 			}
 		}
-		// The producer since the last shot (the reports take these too, with CS_DCLF_STATS).
-		const auto p = FrameValues::Get().TakeCounters();
 		const std::string materials = AuditMaterialBindings(tables);
 		return fmt::format(
-			"audit: {} objects ({} land); buffers {} checked, {} differ ({} land); rows {}, {} checked, {} differ ({} land){}{}; producer since the last take: "
-			"{} plans ({} resets, {} items), {} sampled, {} settled, {} failures; {}",
+			"audit: {} objects ({} land); buffers {} checked, {} differ ({} land); rows {}, {} checked, {} differ ({} land){}{}; {}",
 			c.objects, c.land, c.bufferChecked, c.bufferMismatch, c.landBufferMismatch, rows ? "held" : "not done", c.rowChecked, c.rowMismatch, c.landRowMismatch,
-			c.firstMismatches.empty() ? "" : "; first: ", c.firstMismatches, p.plans, p.planResets, p.planItems, p.sampled, p.settled, p.failures, materials);
+			c.firstMismatches.empty() ? "" : "; first: ", c.firstMismatches, materials);
 	}
 	std::string AuditFramePalettes()
 	{
@@ -675,15 +665,11 @@ namespace DCLF::Diagnostics
 		return text;
 	}
 
-	bool WriteSlotTable(const std::filesystem::path& a_path)
+	std::string SlotTableText(const SceneTables& a_tables)
 	{
-		const auto& tables = Scene::FrameView::Get().GetTables();
-		std::FILE* file = nullptr;
-		_wfopen_s(&file, a_path.c_str(), L"w");
-		if (!file)
-			return false;
-		for (std::uint32_t slot = 0; slot < tables.objects.size() && slot < tables.objectGeometry.size(); ++slot) {
-			const auto* geometry = tables.objectGeometry[slot];
+		std::string text;
+		for (std::uint32_t slot = 0; slot < a_tables.objects.size() && slot < a_tables.objectGeometry.size(); ++slot) {
+			const auto* geometry = a_tables.objectGeometry[slot];
 			if (!geometry)
 				continue;
 			std::string chain;
@@ -691,18 +677,16 @@ namespace DCLF::Diagnostics
 			for (const RE::NiAVObject* at = geometry; at && depth < 5; at = at->parent, ++depth)
 				chain += fmt::format("{}'{}'", depth ? " < " : "", at->name.c_str() ? at->name.c_str() : "");
 			const auto& w = geometry->world;
-			const auto line = fmt::format("{}\tflags {:#x}\tgeometry {}\tparent {}\trefs {}\tbound ({:.0f} {:.0f} {:.0f}) r {:.0f}\tworld ({:.0f} {:.0f} {:.0f}) scale {:.3g}\tbones {}+{}\tskin {}\t{}\n",
-				slot, tables.objects[slot].flags, static_cast<const void*>(geometry), static_cast<const void*>(geometry->parent), geometry->GetRefCount(),
+			text += fmt::format("{}\tflags {:#x}\tgeometry {}\tparent {}\trefs {}\tbound ({:.0f} {:.0f} {:.0f}) r {:.0f}\tworld ({:.0f} {:.0f} {:.0f}) scale {:.3g}\tbones {}+{}\tskin {}\t{}\n",
+				slot, a_tables.objects[slot].flags, static_cast<const void*>(geometry), static_cast<const void*>(geometry->parent), geometry->GetRefCount(),
 				geometry->worldBound.center.x, geometry->worldBound.center.y, geometry->worldBound.center.z, geometry->worldBound.radius, w.translate.x, w.translate.y,
-				w.translate.z, w.scale, slot < tables.boneOffset.size() ? tables.boneOffset[slot] : 0u, slot < tables.boneRows.size() ? tables.boneRows[slot] : 0u,
+				w.translate.z, w.scale, slot < a_tables.boneOffset.size() ? a_tables.boneOffset[slot] : 0u, slot < a_tables.boneRows.size() ? a_tables.boneRows[slot] : 0u,
 				geometry->GetGeometryRuntimeData().skinInstance ? 1 : 0,
 				fmt::format("{} desc {:#x} engine desc {:#x} technique {:#x} type {} stream {}", chain,
-					tables.objects[slot].geometryIndex < tables.geometries.size() ? tables.geometries[tables.objects[slot].geometryIndex].vertexDesc : 0ull,
-					*reinterpret_cast<const std::uint64_t*>(&geometry->GetGeometryRuntimeData().vertexDesc), slot < tables.shadowTechnique.size() ? tables.shadowTechnique[slot] : 0u,
-					static_cast<std::uint32_t>(geometry->GetType().get()), slot < tables.streamRow.size() && tables.streamRow[slot] != kNoStreamRow && tables.streamRow[slot] < tables.streamRows.size() ? fmt::format("first {} count {} generation {}", tables.streamRows[tables.streamRow[slot]].first, tables.streamRows[tables.streamRow[slot]].count, tables.streamRows[tables.streamRow[slot]].generation) : std::string("none")));
-			std::fputs(line.c_str(), file);
+					a_tables.objects[slot].geometryIndex < a_tables.geometries.size() ? a_tables.geometries[a_tables.objects[slot].geometryIndex].vertexDesc : 0ull,
+					*reinterpret_cast<const std::uint64_t*>(&geometry->GetGeometryRuntimeData().vertexDesc), slot < a_tables.shadowTechnique.size() ? a_tables.shadowTechnique[slot] : 0u,
+					static_cast<std::uint32_t>(geometry->GetType().get()), slot < a_tables.streamRow.size() && a_tables.streamRow[slot] != kNoStreamRow && a_tables.streamRow[slot] < a_tables.streamRows.size() ? fmt::format("first {} count {} generation {}", a_tables.streamRows[a_tables.streamRow[slot]].first, a_tables.streamRows[a_tables.streamRow[slot]].count, a_tables.streamRows[a_tables.streamRow[slot]].generation) : std::string("none")));
 		}
-		std::fclose(file);
-		return true;
+		return text;
 	}
 }

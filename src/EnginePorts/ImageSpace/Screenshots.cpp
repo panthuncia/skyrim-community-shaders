@@ -20,12 +20,12 @@
 #include "Features/ScreenshotFeature.h"
 #include "Globals.h"
 #include "Snapshot/Publication.h"
+#include "Utils/FileSystem.h"
 
 #include <algorithm>
 #include <array>
 #include <cstdint>
 #include <filesystem>
-#include <string>
 #include <utility>
 #include <vector>
 
@@ -39,9 +39,9 @@ namespace RenderGraph::Engine::ImageSpace
 			struct VanillaScreenshots
 			{
 				std::mutex lock;
-				std::vector<std::string> files;
-				std::uint32_t count = 0;                                   // game thread: every file taken into a snapshot so far
-				std::array<std::string, Block::kScreenshotRing> recent{};  // game thread: file n at n % kScreenshotRing
+				std::vector<std::filesystem::path> files;
+				std::uint32_t count = 0;                                             // game thread: every file taken into a snapshot so far
+				std::array<std::filesystem::path, Block::kScreenshotRing> recent{};  // game thread: file n at n % kScreenshotRing
 			};
 
 			VanillaScreenshots& Vanilla()
@@ -67,7 +67,7 @@ namespace RenderGraph::Engine::ImageSpace
 						path = a_file ? a_file : "ScreenShot.png";
 					auto& vanilla = Vanilla();
 					const std::lock_guard guard(vanilla.lock);
-					vanilla.files.push_back(path.string());
+					vanilla.files.push_back(std::move(path));
 				}
 				static inline REL::Relocation<decltype(thunk)> func;
 			};
@@ -137,7 +137,7 @@ namespace RenderGraph::Engine::ImageSpace
 			while (s_done != block->screenshots) {
 				++s_done;
 				const auto& file = block->screenshotPaths[s_done % Block::kScreenshotRing];
-				logger::info("[ORG] ImageSpace: vanilla screenshot {} to {} (snapshot {})", s_done, file, Snapshot::CurrentId());
+				logger::info("[ORG] ImageSpace: vanilla screenshot {} to {} (snapshot {})", s_done, Util::PathHelpers::ToUtf8(file), Snapshot::CurrentId());
 				globals::features::screenshotFeature.RequestCapture(file);
 			}
 		}

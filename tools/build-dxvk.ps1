@@ -155,6 +155,9 @@ if (-not $meson) {
 
 Write-Host "[build-dxvk] building DXVK d3d11+dxgi ($short, $BuildType)..."
 
+# No stamp while the DLLs are being replaced, so a build that fails part-way is never taken for a finished one.
+if (Test-Path $Stamp) { Remove-Item $Stamp -Force }
+
 # Meson compile reconfigures existing builds and Ninja handles source changes incrementally.
 if (-not (Test-Path (Join-Path $BuildDir 'build.ninja'))) {
     & $meson setup $BuildDir $DxvkSrc --vsenv --buildtype $BuildType `

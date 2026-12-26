@@ -6,6 +6,7 @@
 #include "Utils/Setting.h"
 
 #include <numbers>
+#include <optional>
 
 struct GrassCollision : Feature
 {
@@ -129,15 +130,24 @@ public:
 	/** @brief Draws the Wind section of the settings page. */
 	void DrawWindSettings();
 
-	/** @brief The frame's per-frame values for a_eye and a_block; advances the clipmap origin and eye height kept from the last call. */
+	/** @brief The frame's per-frame values for a_eye and a_block: what changed since the last submitted update. */
 	PerFrame NextPerFrame(const RE::NiPoint3& a_eye, const Block& a_block);
+
+	/** @brief The update with NextPerFrame's last values is submitted. One whose stage is dropped leaves its changes to the next. */
+	void NoteUpdated();
 
 	/** @brief Logs the colliders of a_block every 120 frames when CS_GRASS_COLLISION_STATS=1. */
 	static void LogColliders(const Block& a_block);
 
-	float2 prevCellID = { 0, 0 };
-	RE::NiPoint3 prevEyePos{};
-	bool hasPrevEye = false;
+	/** @brief Where the collision texture lies: its centre cell, and the eye height its values count from. */
+	struct Placement
+	{
+		float2 cellID{ 0, 0 };
+		float eyeZ = 0.0f;
+	};
+	Placement staged;                      // the frame's
+	std::optional<Placement> updated;      // the last submitted update's
+	float unspentTime = 0.0f;              // the game time since that update
 	Snapshot::UpdateTick steppedSnapshot;  // the snapshot the collision decay last stepped for: a repeat does not step it
 
 	/** @brief Grass wind strength multiplier: 1 in calm weather, up to 1 + Storm Sway Boost in a full storm. */

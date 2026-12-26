@@ -100,6 +100,7 @@ public:
 
 	// Runtime state
 	bool isWindowed = false;
+	bool hardwareKnown = false;  // SetupResources ran: Streamline says what the adapter supports
 
 	/** @brief Returns whether the game window is minimized. */
 	static bool IsWindowMinimized();
@@ -175,6 +176,7 @@ public:
 	/** @brief Render thread. The quality mode this frame runs, chosen as FrameUpscaleMethod is. */
 	uint FrameQualityMode() const;
 
+	/** @brief Picks the vendor's upscaler for settings that never had the choice made. Does nothing until the adapter is known. */
 	void ApplyHardwareDefaults();
 
 	void ConfigureTAA();
@@ -202,8 +204,6 @@ public:
 	static int ResolveFrameRateDivisor(int a_saved, int a_refresh);
 
 	[[nodiscard]] int GetMonitorRefreshRate() const;
-	/** @brief Tearing preference implied by the frame-rate setting: 1 = tearing, 0 = tear-free. */
-	[[nodiscard]] uint32_t GetPresentModePreference() const;
 	static constexpr float kMinReflexFps = 20.0f, kMaxReflexFps = 240.0f;
 	/** @brief The cap on shown frames, generated ones included: the tighter of the Frame Rate setting and the Reflex cap
 	 * (reflexUseFPSLimit). Zero when uncapped. */
@@ -214,6 +214,8 @@ public:
 	[[nodiscard]] double GetRenderedFrameRateLimit() const;
 	/** @brief Returns the fixed DLSS-G multiplier clamped to the reported hardware limit. */
 	[[nodiscard]] uint32_t GetFixedDLSSGMultiplier() const;
+	/** @brief Shown frames per rendered frame, for a limiter: 1 while the presents carry no interpolation inputs (menus, load screens). */
+	[[nodiscard]] uint32_t GetFrameGenerationFactor() const;
 	HRESULT PresentWithFrameGeneration(IDXGISwapChain* a_swapChain, UINT a_syncInterval, UINT a_flags,
 		const std::function<HRESULT(IDXGISwapChain*, UINT, UINT)>& a_present);
 
@@ -244,6 +246,9 @@ private:
 	ID3D11Texture2D* HudlessResource() const;
 	bool CopyHudlessColor(ID3D11ShaderResourceView* a_source);
 	void PrepareFrameGeneration(ID3D11Resource* a_hudlessColor);
+
+	// Whether the last present carried interpolation inputs. The present writes it, the input poll's limiter reads it.
+	std::atomic<bool> presentHasInputs{ false };
 
 	struct Main_UpdateJitter
 	{

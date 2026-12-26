@@ -117,10 +117,10 @@ namespace Diagnostics::Sections::Intel
 			std::string Unavailable() const override
 			{
 				if (!g_session)
-					return "skipped: the Intel GPU capture setting is off";
+					return "the Intel GPU capture setting is off";
 				if (GpuCounters::Probe())
 					return {};
-				return "skipped: " + GpuCounters::GetDeviceInfo().error;
+				return GpuCounters::GetDeviceInfo().error;
 			}
 
 			void Begin(Capture::Context& a_context) override

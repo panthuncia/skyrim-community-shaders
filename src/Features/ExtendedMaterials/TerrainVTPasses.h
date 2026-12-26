@@ -142,11 +142,13 @@ public:
 
 	/**
 	 * @brief Called on the render thread for the work of a run: the LOD terrain's uploads at the EarlyPrepass anchor, ahead of the
-	 * depth pass, and the page table's uploads with the bakes at Prepass. Set at setup.
+	 * depth pass, and the page table's uploads with the bakes at Prepass. a_groundDone and a_workDone: that work is submitted. A
+	 * dropped stage never says so. Set at setup.
 	 */
 	using GroundSource = std::vector<std::shared_ptr<const Upload>> (*)();
 	using WorkSource = Work (*)();
-	void SetSources(GroundSource a_ground, WorkSource a_work);
+	using SourceDone = void (*)();
+	void SetSources(GroundSource a_ground, SourceDone a_groundDone, WorkSource a_work, SourceDone a_workDone);
 
 	/** @brief Whether this frame's feedback runs: false where there is no land to page. */
 	void SetFeedback(bool a_on);

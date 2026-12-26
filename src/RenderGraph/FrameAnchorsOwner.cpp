@@ -130,9 +130,4 @@ namespace FrameAnchors
 		if (changes <= 32 || changes % 1000 == 0)
 			logger::info("[ORG] render ownership: thread {} begins a frame and takes it from thread {} (change {})", self, previous, changes);
 	}
-
-	std::uint64_t RenderOwnerChanges()
-	{
-		return ownerChanges.load(std::memory_order_acquire);
-	}
 }

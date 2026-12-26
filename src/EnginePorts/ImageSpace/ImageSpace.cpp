@@ -190,11 +190,16 @@ namespace RenderGraph::Engine::ImageSpace
 		const auto& chain = Chain();
 		if (!IS().on || !chain.group.Registered() || !chain.inEndOfFrame)
 			return false;
+		// The final target of the build the frame runs, not of the newest one.
+		const auto held = chain.group.Held(1);
+		if (!held)
+			return false;
+		const auto final = held->key.Final();
 		a_out = {};
 		a_out.input = ImportOf(kDisplayMain);
-		a_out.output = ImportOf(ImportOfName(chain.final));
+		a_out.output = ImportOf(ImportOfName(final));
 		a_out.inputFormat = RtvFormatOf(kDisplayMain, a_out.input);
-		a_out.outputFormat = RtvFormatOf(chain.final, a_out.output);
+		a_out.outputFormat = RtvFormatOf(final, a_out.output);
 		a_out.chain = true;
 		return a_out.input && a_out.output;
 	}
@@ -284,12 +289,8 @@ namespace RenderGraph::Engine::ImageSpace
 	const char* BuildTintRows(const void* a_param, TintRows& a_out)
 	{
 		a_out = {};
-		// The manager's own lookup, not ShaderOf's cache, which the render thread fills.
-		auto* manager = RE::ImageSpaceManager::GetSingleton();
-		const std::uint32_t index = RE::ImageSpaceManager::GetCurrentIndex(Effects::ISAlphaBlend);
-		if (!manager || index >= manager->effects.free_idx() || index >= manager->effects.capacity())
-			return "the ImageSpace manager has no ISAlphaBlend effect yet";
-		const auto* shader = static_cast<const RE::BSImagespaceShader*>(manager->effects[static_cast<decltype(manager->effects)::size_type>(index)]);
+		// Not ShaderOf, whose cache the render thread fills.
+		const auto* shader = ManagerShader(Effects::ISAlphaBlend);
 		if (!shader)
 			return "the ImageSpace manager has no ISAlphaBlend effect yet";
 		NativeSteps::Rows rows;

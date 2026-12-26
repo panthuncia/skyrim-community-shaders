@@ -31,6 +31,7 @@
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/Frame/Declare.h"
 #include "RenderGraph/Frame/Observed.h"
+#include "RenderGraph/Frame/OneShot.h"
 #include "RenderGraph/FrameAnchors.h"
 #include "RenderGraph/GraphResources.h"
 #include "RenderGraph/ProgramService.h"
@@ -432,6 +433,7 @@ struct VolumetricCloudsPasses::Impl
 		std::vector<std::pair<std::uint32_t, std::array<std::uint32_t, 3>>> dispatches;
 		bool boundary = false;
 		bool query = false;
+		bool middleBounds = false, heightBounds = false;  // this run builds them
 		// The shadow volume march. Commit opens it every other run, or whenever the key changed or the history restarted.
 		std::optional<std::pair<std::uint32_t, std::array<std::uint32_t, 3>>> shadowMarch;
 		ShadowVolumeKey shadowKey;
@@ -450,12 +452,15 @@ struct VolumetricCloudsPasses::Impl
 	std::uint32_t writtenSlot = 0;  // the slot the last commit wrote
 	// The screen targets' versions the last commit read, in Twins().screens' order. Its run's executed callback marks them written.
 	std::vector<const void*> committedScreens;
-	std::optional<std::uint32_t> queryStamp;    // the stamp of the run that last dispatched the lightning query
-	std::uint64_t middleCommits = 0;            // the middle weather map's updates committed when the bounds were last asked for
-	std::uint64_t ndfCommits = 0;               // the same for the NDF maps and the noise LUTs the height bounds read
-	FrameAnchors::Texture voxelLightingTarget;  // the voxel lighting cache the adopted registration binds, when PlanLighting last ran
-	ShadowVolumeKey shadowKey;                  // what the raw shadow volume was last marched from
-	float3 shadowIncrement{};                   // and the step it marched with, from which the resample takes its sub-voxel offsets
+	std::optional<std::uint32_t> queryStamp;  // the stamp of the run that last dispatched the lightning query
+	std::uint64_t middleCommits = 0;          // the middle weather map's updates committed when the bounds were last asked for
+	std::uint64_t ndfCommits = 0;             // the same for the NDF maps and the noise LUTs the height bounds read
+	RenderGraph::Frame::OneShot middleBoundsShot{ "the middle cloud bounds" };
+	RenderGraph::Frame::OneShot heightBoundsShot{ "the cloud height bounds" };
+	std::shared_ptr<const CloudClientKey> boundsRegistration;  // whose maps the bounds were last asked for
+	FrameAnchors::Texture voxelLightingTarget;                 // the voxel lighting cache the adopted registration binds, when PlanLighting last ran
+	ShadowVolumeKey shadowKey;                                 // what the raw shadow volume was last marched from
+	float3 shadowIncrement{};                                  // and the step it marched with, from which the resample takes its sub-voxel offsets
 	bool shadowMarchedLastRun = false;
 
 	void Open(Pending& a_pending, std::uint32_t a_entry, std::uint32_t a_x, std::uint32_t a_y = 1, std::uint32_t a_z = 1)
@@ -514,6 +519,10 @@ struct VolumetricCloudsPasses::Impl
 			gate->OpenDraw(kBoundary, PhysicalSky::kCloudBoundaryCells * PhysicalSky::kCloudBoundaryCells * 6u, 2);
 		if (frame.query)
 			queryStamp = stamp.value;
+		if (frame.middleBounds)
+			middleBoundsShot.Take();
+		if (frame.heightBounds)
+			heightBoundsShot.Take();
 		pending.reset();
 	}
 

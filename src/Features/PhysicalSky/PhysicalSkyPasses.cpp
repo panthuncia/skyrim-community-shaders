@@ -25,6 +25,7 @@
 #include "RenderGraph/Frame/Declare.h"
 #include "RenderGraph/Frame/FrameDriver.h"
 #include "RenderGraph/Frame/Observed.h"
+#include "RenderGraph/Frame/OneShot.h"
 #include "RenderGraph/FrameAnchors.h"
 #include "RenderGraph/FrameClock.h"
 #include "RenderGraph/GraphResources.h"
@@ -97,6 +98,7 @@ namespace
 		std::string terrain;              // Terrain Shadows' published heights, empty for none
 		std::string cloud;                // Cloud Shadows' last layer, published, empty for none
 		bool clouds = false;              // the volumetric clouds' shadow volume and mean, read by their ids
+		bool transport = false;           // the reflection medium's cloud diffuse transport, with the clouds only
 
 		bool operator==(const ShadowInputs&) const = default;
 	};
@@ -249,8 +251,10 @@ struct PhysicalSkyPasses::Impl
 
 	// Render thread. Set at the feature's EarlyPrepass, taken by the next commit.
 	bool luts = false;
-	bool atmosphereLuts = false;  // transmittance and multiscatter, only when their constants changed
-	std::optional<std::array<float, 12>> diskPhase;
+	std::array<float, 12> diskPhase{};
+	// Only when their constants changed.
+	RenderGraph::Frame::OneShot atmosphereShot{ "the sky's transmittance and multiscatter" };
+	RenderGraph::Frame::OneShot diskPhaseShot{ "the sun disk's phase" };
 
 	// The AP shadow (cs.physical-sky) and the AP composite (cs.physical-sky.composite). Empty programs mean neither is on the graph.
 	RenderGraph::Programs::Fixed<ComputeProgram> shadowFull, shadowHalf, applyAp, skyTail;
@@ -282,16 +286,19 @@ struct PhysicalSkyPasses::Impl
 	{
 		if (std::exchange(luts, false)) {
 			// Transmittance and multiscatter keep their last contents while the atmosphere constants stay the same.
-			const auto first = std::exchange(atmosphereLuts, false) ? 0u : static_cast<std::uint32_t>(Lut::SkyView);
+			const bool atmosphere = atmosphereShot.Due();
+			if (atmosphere)
+				atmosphereShot.Take();
+			const auto first = atmosphere ? 0u : static_cast<std::uint32_t>(Lut::SkyView);
 			for (std::uint32_t i = first; i < kLutGenEntries; ++i) {
 				const auto groups = LutGroups(static_cast<Lut>(i));
 				gate->OpenDispatch(i, groups[0], groups[1], groups[2]);
 			}
 		}
-		if (diskPhase) {
-			latch->Write(RenderGraph::RunGate::Current(), 0, std::as_bytes(std::span(*diskPhase)));
+		if (diskPhaseShot.Due()) {
+			latch->Write(RenderGraph::RunGate::Current(), 0, std::as_bytes(std::span(diskPhase)));
 			gate->OpenDispatch(kDiskPhaseEntry, (PhysicalSky::kDiskPhaseLutSize + 63u) / 64u, 3, 1);
-			diskPhase.reset();
+			diskPhaseShot.Take();
 		}
 	}
 
@@ -372,7 +379,7 @@ struct PhysicalSkyPasses::Impl
 				TwinOf(static_cast<Lut>(i))->Register(a_graph);
 		};
 		// Every run closes the gate first, so a frame without the feature dispatches nothing.
-		a_client.active = [state = a_self] { return state->luts || state->diskPhase.has_value(); };
+		a_client.active = [state = a_self] { return state->luts || state->diskPhaseShot.Due(); };
 		a_client.commit = [state = a_self](const FrameAnchors::Point&) { state->Commit(); };
 		logger::info("[ORG] Physical Sky: the LUTs run on the render graph at the EarlyPrepass anchor ({})", kLutsClientId);
 		return true;
@@ -403,7 +410,7 @@ struct PhysicalSkyPasses::Impl
 		// The sky tail, in LutGen's list order. The LUTs are read by id, after the pre-depth stage wrote them. The cloud diffuse
 		// transport is the second row of ViewAtmosphere's reflection sky SH, by id. The shader reads it only with the clouds on. It
 		// is born zero and cleared when the reflection medium stops, which reads as no transport.
-		const bool transport = a_inputs.clouds && ViewAtmosphereReflection::Get().TransportPublished();
+		const bool transport = a_inputs.transport && ViewAtmosphereReflection::Get().TransportPublished();
 		const auto& tailOutput = *SkyTailTwin();
 		builder.Add(AnchorPasses::Dispatch{ .name = "sky-tail",
 			.program = skyTail.Get(),
@@ -484,7 +491,7 @@ struct PhysicalSkyPasses::Impl
 			return;
 		// While the sky is on, with what the last Prepass found.
 		prepassClient = DeclareClient<ShadowInputs, const ShadowInputs>(
-			kPrepassClientId, DependsOn(settings.enabled, shadowObserved.Var()),
+			kPrepassClientId, DependsOn(settings.enabled, globals::features::viewAtmosphere.settings.enabled, shadowObserved.Var()),
 			[weak](const Inputs& a_in) -> std::optional<ShadowInputs> {
 				const auto state = weak.lock();
 				if (!state || !a_in.Get(globals::features::physicalSky.settings.enabled))
@@ -492,7 +499,11 @@ struct PhysicalSkyPasses::Impl
 				const auto* seen = state->shadowObserved.Get(a_in);
 				if (!seen)
 					return std::nullopt;
-				return seen->Resolved();
+				auto inputs = seen->Resolved();
+				// The medium clears its transport only at a reflection face, and there may be none for long after it is switched off.
+				const auto& atmosphere = globals::features::viewAtmosphere;
+				inputs.transport = inputs.clouds && atmosphere.loaded && a_in.Get(atmosphere.settings.enabled) != 0;
+				return inputs;
 			},
 			[weak](const ShadowInputs& a_inputs, FrameAnchors::ClientDesc& a_client) -> std::shared_ptr<const ShadowInputs> {
 				const auto state = weak.lock();
@@ -646,11 +657,12 @@ void PhysicalSkyPasses::GenerateLuts(PhysicalSky& a_feature)
 		return;
 	impl->luts = true;
 	if (a_feature.atmosphereLutCache.Update(PhysicalSkyLut::MakeAtmosphereLutKey(a_feature.cbData)))
-		impl->atmosphereLuts = true;
-	// Only when the constants change. Kept until a run takes it.
+		impl->atmosphereShot.Request();
+	// Only when the constants change.
 	const auto parameters = a_feature.DiskPhaseParameters();
 	if (!a_feature.diskPhaseValid || parameters != a_feature.diskPhaseParameters) {
 		impl->diskPhase = parameters;
+		impl->diskPhaseShot.Request();
 		a_feature.diskPhaseParameters = parameters;
 		a_feature.diskPhaseValid = true;
 	}

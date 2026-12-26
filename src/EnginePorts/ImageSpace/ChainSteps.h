@@ -56,6 +56,9 @@ namespace RenderGraph::Engine::ImageSpace
 		// Post Processing's chain writes PostedScene in this revision (PostProcessingPasses::PostsScene), so the tonemap has the steps that read it.
 		bool posted = false;
 		friend bool operator==(const ChainKey&, const ChainKey&) = default;
+
+		/** @brief The final target of a build with this key: HDR Display's scene texture, else kFRAMEBUFFER. */
+		std::int32_t Final() const { return hdr ? kHdrSceneOutput : static_cast<std::int32_t>(RE::RENDER_TARGET::kFRAMEBUFFER); }
 	};
 
 	/** @brief The chain's build for a key. Its three parts share the post stage's rows, in order. */
@@ -70,10 +73,6 @@ namespace RenderGraph::Engine::ImageSpace
 	struct ChainSteps
 	{
 		StepGroup<ChainBuild> group;
-		// The newest build's sizes, final target and HDR scene texture (null while HDR is off). Its specs and the hooks read them.
-		std::uint32_t width = 0, height = 0, finalWidth = 0, finalHeight = 0, levels = 0;
-		std::int32_t final = RE::RENDER_TARGET::kFRAMEBUFFER;
-		bool hdr = false;  // the registration's key has HDR on
 		OwnedTarget bloom, bloomSwap, dofDown, dofSwap;
 		std::array<OwnedTarget, 2> taaHistory;
 		OwnedTarget getHitA, getHitB, getHitSwap, fullBlurDown, fullBlurSwap;

@@ -86,16 +86,16 @@ public:
 
 	/**
 	* @brief Runs frame generation's inputs pass now, after the hudless copy. a_record runs once, in the pass's Record, on whichever
-	* thread records the UI stage. Images in order: depth (kMAIN's, or kMAIN_COPY's when a_depthCopy), motion vectors, hudless.
+	* thread records the UI stage. Images in order: kMAIN's depth, motion vectors, hudless.
 	* False when the pass cannot run this frame: no graph hudless, an engine target missing, or its build not switched in yet.
 	*/
-	bool QueueFrameGenInputs(std::string a_label, EvaluateRecord a_record, bool a_depthCopy);
+	bool QueueFrameGenInputs(std::string a_label, EvaluateRecord a_record);
 
 	/** @brief After an evaluate was queued: it writes the display pair's colour, which the display client then leaves alone. */
 	bool NoteEvaluated();
 
-	/** @brief The jitter the display client's depth pass samples kMAIN's depth with. */
-	void QueueDisplayDepth(float2 a_jitter);
+	/** @brief The display client fills the display depth from kMAIN's at the next run. */
+	void QueueDisplayDepth();
 
 	/** @brief In PerformUpscaling. Runs the anchor when something was queued. */
 	void RunUpscale();

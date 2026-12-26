@@ -23,6 +23,7 @@
 #include "Features/VolumetricLighting.h"
 #include "Globals.h"
 #include "RenderGraph/AnchorPasses.h"
+#include "RenderGraph/CommonDefines.h"
 #include "RenderGraph/ComputeProgram.h"
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/Frame/Declare.h"
@@ -241,20 +242,6 @@ namespace
 	constexpr std::uint32_t kBlurGroup = 256;
 	constexpr std::uint32_t kBlurWindow = static_cast<std::uint32_t>(VolumetricLighting::BlurWindow);
 
-	/** @brief As ShaderCache's GetImagespaceShaderDefines gives an engine ImageSpace shader. */
-	std::vector<std::pair<std::string, std::string>> FeatureDefines()
-	{
-		std::vector<std::pair<std::string, std::string>> defines;
-		for (auto* feature : Feature::GetFeatureList()) {
-			if (!feature->loaded || !feature->HasShaderDefine(RE::BSShader::Type::ImageSpace))
-				continue;
-			defines.emplace_back(std::string(feature->GetShaderDefineName()), "");
-			for (const auto& [name, value] : feature->GetShaderDefineOptions())
-				defines.emplace_back(std::string(name), std::string(value));
-		}
-		return defines;
-	}
-
 	// ---- State ----
 
 	/** @brief Made once at Setup and shared by every registration. */
@@ -380,7 +367,8 @@ namespace
 	/** @brief Render-side state: the VL counter the engine kept at the descriptor's +0x88 (the targets' parity, the generate's row 22 w). */
 	struct RenderState
 	{
-		std::uint32_t counter = 0;
+		std::uint32_t counter = 0;  // the runs the graph took: a skipped one leaves the last result and its parity
+		bool drawn = false;         // the targets hold a run's result, and volumetric lighting has been on since
 		std::uint32_t noTemporalSeen = 0;
 		bool noTemporalRead = false;
 	};
@@ -895,8 +883,11 @@ struct VolumetricLightingPasses::Impl
 			skip(fmt::format("the anchor's run did not submit (status {})", static_cast<std::uint32_t>(result.status)));
 		else if (!opened)
 			skip("the frame's graph does not hold the client yet (until the revision that registered it is adopted), or a pass was left out");
-		else
+		else {
 			history.Written(historyKey);
+			++Rendered().counter;
+			Rendered().drawn = true;
+		}
 		clear();
 	}
 
@@ -955,25 +946,27 @@ struct VolumetricLightingPasses::Impl
 	{
 		pending = {};
 		const auto* block = Snapshot::CurrentBlock<Block>();
-		if (!block || !block->enabled || !block->active || !volume)
+		const auto extent = volume ? volume.AdoptedExtent() : decltype(volume.AdoptedExtent()){};
+		const VolumeSize size{ extent[0], extent[1], extent[2] };
+		auto& rendered = Rendered();
+		// The adopted revision can have volumetric lighting off, with a volume of one texel, while the snapshot still has it on.
+		if (!block || !block->enabled || !block->active || !size) {
+			rendered.drawn = false;
 			return;
+		}
 		// The render frame's camera (the snapshot's, turned by late look): the volume follows the drawn view.
 		const auto& camera = Snapshot::FrameCamera::View();
 		if (!camera.valid)
 			Fatal("a world frame's snapshot has no main camera");
-		auto& rendered = Rendered();
-		const auto extent = volume.AdoptedExtent();
-		const VolumeSize size{ extent[0], extent[1], extent[2] };
 		const auto& d = block->descriptor;
 		const auto rows = GenerateRows(*block, camera, size, rendered.counter);
-		++rendered.counter;
 		pending.size = size;
 		pending.rangeFactor = d[11];
 		std::copy(rows.begin(), rows.end(), pending.generateConstants.begin());
 		pending.generateConstants[kGenerateRows] = { pending.rangeFactor != 0.0f ? 1.0f / pending.rangeFactor : 0.0f, 0.0f, 0.0f, 0.0f };
-		// The apply writes the target the counter's parity names (RenderPostProcess: ~counter & 1 is the one it reads).
-		pending.output = rendered.counter & 1u;
-		pending.intensity = size.depth ? d[0] / static_cast<float>(size.depth) : 0.0f;
+		// The apply writes the target the counter's parity names once the run counts (RenderPostProcess: ~counter & 1 is the one it reads).
+		pending.output = (rendered.counter + 1) & 1u;
+		pending.intensity = d[0] / static_cast<float>(size.depth);
 		// A request for no temporal blend applies once, to the first render after it.
 		if (!std::exchange(rendered.noTemporalRead, true))
 			rendered.noTemporalSeen = block->noTemporal;
@@ -1023,16 +1016,18 @@ void VolumetricLightingPasses::Setup()
 		// With the feature off the engine's shaders get no feature define.
 		fixed->vanilla = !FeatureOn();
 		fixed->windows = !fixed->vanilla && globals::features::interiorSun.HasShaderDefine(RE::BSShader::Type::ImageSpace) && globals::features::interiorSun.loaded;
-		auto defines = fixed->vanilla ? std::vector<std::pair<std::string, std::string>>{} : FeatureDefines();
+		std::vector<std::pair<std::wstring, std::wstring>> defines;
+		if (!fixed->vanilla)
+			defines.emplace_back(RenderGraph::CommonDefines::kImageSpaceFeatures, L"");
 		auto computeDefines = defines;
-		computeDefines.emplace_back("CSHADER", "");
+		computeDefines.emplace_back(L"CSHADER", L"");
 		const auto compute = [&](const char* a_source, std::uint32_t a_words) {
 			return RenderGraph::Programs::Queue("VolumetricLighting",
-				ComputeProgram::Desc{ .source = a_source, .constantWords = a_words, .defines = AnchorPasses::Defines(computeDefines) });
+				ComputeProgram::Desc{ .source = a_source, .constantWords = a_words, .defines = computeDefines });
 		};
 		fixed->noise = compute("ISPerlinNoiseCS.hlsl", ShaderBindings::Words<NoiseBlock>());
 		fixed->generate = compute("ISVolumetricLightingAccumulateCS.hlsl", fixed->windows ? ShaderBindings::Words<WindowGenerateBlock>() : ShaderBindings::Words<GenerateBlock>());
-		computeDefines.emplace_back("WINDOW", std::to_string(VolumetricLighting::BlurWindow));
+		computeDefines.emplace_back(L"WINDOW", std::to_wstring(VolumetricLighting::BlurWindow));
 		fixed->blurH = compute("ISVolumetricLightingBlurHCS.hlsl", ShaderBindings::Words<BlurBlock>());
 		fixed->blurV = compute("ISVolumetricLightingBlurVCS.hlsl", ShaderBindings::Words<BlurBlock>());
 		RasterProgram::Desc apply{};
@@ -1040,7 +1035,7 @@ void VolumetricLightingPasses::Setup()
 		// An FXC-era source.
 		apply.languageVersion = L"2018";
 		apply.constantWords = ShaderBindings::Words<ApplyBlock>();
-		apply.defines = AnchorPasses::Defines(defines);
+		apply.defines = defines;
 		apply.targets = { { .format = fixed->outputFormat } };
 		fixed->apply = RenderGraph::Programs::Queue("VolumetricLighting", std::move(apply));
 
@@ -1107,6 +1102,11 @@ std::array<float, 3> VolumetricLightingPasses::NativeColour()
 	if (!block->sunWorking && block->linearLighting)
 		LinearLighting::SRGBToWorking(colour.data(), block->acescg);
 	return colour;
+}
+
+bool VolumetricLightingPasses::NativeDrawn()
+{
+	return Rendered().drawn;
 }
 
 std::uint32_t VolumetricLightingPasses::NativeParity()

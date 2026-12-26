@@ -138,17 +138,18 @@ IBL::PerFrame IBL::GetCommonBufferData() const
 	const bool sceneDisabled = IsDisabledForCurrentScene();
 	const bool managedByENB = IsManagedByENB();
 	const Settings source = managedByENB ? Settings{} : settings;
+	// Adopted: the graph projects what a mode reads from the revision that adopts the mode on.
 	PerFrame data = {
-		.EnableIBL = sceneDisabled ? 0u : source.EnableIBL.Get(),
+		.EnableIBL = sceneDisabled ? 0u : settings.EnableIBL.Adopted(),
 		.PreserveFogLuminance = source.PreserveFogLuminance,
-		.UseStaticIBL = source.UseStaticIBL.Get(),
+		.UseStaticIBL = managedByENB ? source.UseStaticIBL.Get() : settings.UseStaticIBL.Adopted(),
 		.DALCAmount = source.DALCAmount,
 		.EnvIBLScale = source.EnvIBLScale,
 		.SkyIBLScale = source.SkyIBLScale,
 		.EnvIBLSaturation = source.EnvIBLSaturation,
 		.SkyIBLSaturation = source.SkyIBLSaturation,
 		.FogAmount = source.FogAmount,
-		.DALCMode = source.DALCMode.Get(),
+		.DALCMode = settings.DALCMode.Adopted(),
 		.EnableReflectionFallback = source.EnableReflectionFallback,
 		.ReflectionFallbackDistance = source.ReflectionFallbackDistance,
 		.ENBSkyFalloff = globals::features::effects11.OwnsFeature(E11Handoff::Feature::IBL)

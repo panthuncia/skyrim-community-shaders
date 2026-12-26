@@ -3,6 +3,7 @@
 #include "Snapshot/FrameCamera.h"
 
 #include "CSEditor/SceneManager/SceneWidgetInterceptor.h"
+#include "Features/PostProcessing.h"
 #include "I18n/I18n.h"
 #include "PhysicalLens.h"
 #include "Util.h"
@@ -404,9 +405,9 @@ namespace CinematicCamera
 		}
 	}
 
-	const char* Controller::GetFovStateText() const
+	const char* Controller::GetFovStateText(FovState a_state)
 	{
-		switch (fovState) {
+		switch (a_state) {
 		case FovState::Applied:
 			return T("feature.post_processing.cinematic_camera.status_applied", "Applied");
 		case FovState::ExternallyModified:
@@ -502,7 +503,8 @@ namespace CinematicCamera
 			ImGui::TreePop();
 		}
 
-		if (const auto* state = GetState()) {
+		const auto* state = PostProcessing::GetActivePhysicalCameraState();
+		if (state) {
 			ImGui::TextDisabled(T("feature.post_processing.cinematic_camera.fov_readout", "FOV: %.2f° H / %.2f° V"),
 				state->HorizontalFOVDeg, state->VerticalFOVDeg);
 			ImGui::TextDisabled(T("feature.post_processing.cinematic_camera.entrance_pupil_readout", "Entrance Pupil: %.2f mm"),
@@ -571,7 +573,7 @@ namespace CinematicCamera
 		if (autoISO)
 			ImGui::SliderFloat(T("feature.post_processing.cinematic_camera.exposure_compensation", "Exposure Compensation"), &exp.ExposureCompensationEV, -5.0f, 5.0f, "%+.2f EV", ImGuiSliderFlags_AlwaysClamp);
 
-		if (const auto* state = GetState()) {
+		if (state) {
 			ImGui::TextDisabled(T("feature.post_processing.cinematic_camera.shutter_readout", "Shutter: 1/%.2f s"), 1.0f / std::max(state->ShutterTimeS, 1e-6f));
 		}
 		Util::SettingHint(T("feature.post_processing.cinematic_camera.exposure_note",
@@ -579,9 +581,10 @@ namespace CinematicCamera
 			false);
 
 		// FOV ownership status.
+		const auto cameraFov = PostProcessing::GetCameraFovState();
 		ImGui::Spacing();
-		ImGui::TextDisabled(T("feature.post_processing.cinematic_camera.fov_status", "Camera FOV: %s"), GetFovStateText());
-		if (fovState == FovState::ExternallyModified) {
+		ImGui::TextDisabled(T("feature.post_processing.cinematic_camera.fov_status", "Camera FOV: %s"), GetFovStateText(cameraFov));
+		if (cameraFov == FovState::ExternallyModified) {
 			Util::SettingHint(T("feature.post_processing.cinematic_camera.fov_external_note",
 								  "Another mod changed the FOV after the last write. Cinematic Camera keeps the external value; changing focal length or filmback starts a new write."),
 				false);

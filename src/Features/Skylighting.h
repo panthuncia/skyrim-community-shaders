@@ -88,12 +88,15 @@ public:
 	 */
 	SkylightingCB GetCommonBufferData(bool a_inWorld);
 
-	/** @brief The probe update runs this frame: the next one counts the grid's movement (ValidMargin) from here. Render owner. */
+	/** @brief The probe update is submitted: the next one counts the grid's movement (ValidMargin) from here. Render owner. */
 	void NoteProbesUpdated()
 	{
 		updatedGridCell = gridCell;
 		probesStale = false;
 	}
+
+	/** @brief This frame's zenith capture is in the zenith map, and its placement holds until the next one. Render owner. */
+	void NoteZenithCopied() { zenith = zenithDrawn; }
 
 	// The sun's shadow cascades as the last shadow mask draw bound them. The probe update reads them.
 	ID3D11ShaderResourceView* shadowCascadeSRV = nullptr;
@@ -115,7 +118,7 @@ public:
 	// Raised by each reset: the probe volumes are declared on it, so a reset is a new version of each.
 	// Not a saved setting.
 	CS::Setting<std::uint32_t> resets = 0;
-	/** @brief The probes hold the place before the interior: the next update takes none of them as history. */
+	/** @brief The probes hold another place, from before an interior or a reset: the next update takes none of them as history. */
 	bool probesStale = false;
 	// World height of the probe grid's bottom layer, from the snapped grid origin.
 	float probeGridBottomZ = -FLT_MAX;
@@ -125,14 +128,19 @@ public:
 	float4 OcclusionSHBasis4Pi;
 	uint frameCount = 0;
 	// Top-down occluder depth for telling which probes share a receiver's side of a roof.
-	REX::W32::XMFLOAT4X4 ZenithTransform;
-	float3 zenithEyePos;
-	bool zenithValid = false;
+	struct ZenithView
+	{
+		REX::W32::XMFLOAT4X4 transform;
+		float3 eye;  // which the transform is relative to
+		bool valid = false;
+	};
+	ZenithView zenith;       // what the zenith map holds
+	ZenithView zenithDrawn;  // the frame's zenith capture, which the graph copies there
 	// This frame's capture is the zenith one: due (zenithDue, BeginOcclusionFrame), and taken (BeginSkyMap).
 	bool zenithDue = false;
 	bool zenithFrame = false;
-	// The capture is relative to the main camera, whose eye is only current in the next in-world buffer update.
-	bool zenithEyePending = false;
+	// DCLF drew the sky map this frame (occlusionFrame). A map it did not draw is empty, which would count as open sky.
+	bool skyMapDrawn = false;
 
 	// The frame the occlusion maps' frame state was begun for (BeginOcclusionFrame: the render frame, RenderGraph::FrameClock), and the sky direction it chose.
 	std::uint64_t occlusionFrame = UINT64_MAX;
@@ -146,6 +154,8 @@ public:
 	 * the sky direction (r2 sequence over the zenith disc).
 	 */
 	void BeginOcclusionFrame();
+	/** @brief Whether the probe update takes this frame's sky map, once the occlusion point has passed. */
+	bool UpdatesThisFrame() const;
 	/** @brief A frame's sample of the sky map: the direction it looks along and its box's size. */
 	struct SkyMapSample
 	{

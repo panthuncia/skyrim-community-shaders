@@ -151,7 +151,8 @@ half3 LoadSurfaceRadiance(uint2 pixCoord, float2 texCoord)
 	}
 
 #ifdef REPROJECTION
-	if ((curr_depth <= SsgiFrame.DepthFadeRange.y) && !(any(prev_screen_pos < 0) || any(prev_screen_pos > 1))) {
+	// Without a valid history nothing accumulates, and GI takes this frame alone.
+	if (SsgiFrame.HistoryValid > 0 && (curr_depth <= SsgiFrame.DepthFadeRange.y) && !(any(prev_screen_pos < 0) || any(prev_screen_pos > 1))) {
 		// float3 curr_normal = GBuffer::DecodeNormal(srcCurrNormal[pixCoord]);
 		// curr_normal = ViewToWorldVector(curr_normal, FrameBuffer::CameraViewInverse);
 		float3 curr_pos = ScreenToViewPosition(screen_pos, curr_depth);

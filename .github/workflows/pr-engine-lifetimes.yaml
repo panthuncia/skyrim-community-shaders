@@ -6,6 +6,7 @@ on:
         paths:
             - "src/**"
             - "tools/check-engine-lifetimes.py"
+            - "tools/cpp_code.py"
             - "tools/engine-lifetimes-baseline.json"
 
 permissions:
