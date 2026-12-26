@@ -492,7 +492,7 @@ namespace RenderGraph::Engine::Native
 			const uint32_t height = a_box ? a_box->bottom - a_box->top : sourceShape.Height(sourceMip);
 			const uint32_t depth = a_box ? a_box->back - a_box->front : sourceShape.Depth(sourceMip);
 			if (a_source.kind == Kind::Image && a_destination.kind == Kind::Image) {
-				const auto [to, from] = ImageCopyRegions(a_destination, a_destinationHandle, a_destinationSub, a_x, a_y, a_z, a_source, a_sourceHandle, a_sourceSub, a_box);
+				auto [to, from] = ImageCopyRegions(a_destination, a_destinationHandle, a_destinationSub, a_x, a_y, a_z, a_source, a_sourceHandle, a_sourceSub, a_box);
 				// A region past either subresource would read or write past its image, and a write there loses the device. D3D11's
 				// runtime drops such a copy. Formats of different block sizes copy in blocks, which this check does not cover.
 				if (sourceShape.blocks == destinationShape.blocks &&
@@ -508,6 +508,9 @@ namespace RenderGraph::Engine::Native
 							from.depth, to.x, to.y, to.z);
 					return false;
 				}
+				// No extent names the whole subresource. D3D12 takes no box of a block-compressed mip smaller than a block.
+				if (!a_box)
+					from.width = from.height = from.depth = 0;
 				a_list.CopyTextureRegion(to, from);
 				return true;
 			}
@@ -768,6 +771,7 @@ namespace RenderGraph::Engine::Native
 		{
 			const auto& shape = a_record.shape;
 			const bool layered = shape.layers > 1;
+			const bool volume = shape.dimension == D3D11_RESOURCE_DIMENSION_TEXTURE3D;
 			// One mip at a time, since a view names one mip.
 			for (uint32_t mip = a_range.baseMip; mip < a_range.baseMip + a_range.mipCount; ++mip) {
 				const rhi::TextureSubresourceRange range{ mip, 1, a_range.baseLayer, a_range.layerCount, 0, PlanesOf(a_record) };
@@ -782,10 +786,13 @@ namespace RenderGraph::Engine::Native
 					a_list.ClearDepthStencilView(a_descriptors.dsv, a_clearDepth, a_clearStencil, a_depthValue, a_stencil);
 				} else {
 					rhi::RtvDesc desc{};
-					desc.dimension = shape.dimension == D3D11_RESOURCE_DIMENSION_TEXTURE3D ? rhi::RtvDim::Texture3D :
-					                 layered                                               ? rhi::RtvDim::Texture2DArray :
-					                                                                         rhi::RtvDim::Texture2D;
+					desc.dimension = volume  ? rhi::RtvDim::Texture3D :
+					                 layered ? rhi::RtvDim::Texture2DArray :
+					                           rhi::RtvDim::Texture2D;
 					desc.range = range;
+					// D3D12's view of a volume takes the layers as depth slices, 0 for all of them.
+					if (volume && OnD3D12())
+						desc.range.layerCount = 0;
 					if (g_device->Rhi().CreateRenderTargetView(a_descriptors.rtv, a_handle, desc) != rhi::Result::Ok)
 						continue;
 					rhi::ClearValue value{};
