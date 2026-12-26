@@ -18,6 +18,7 @@
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 
 #include <OpenRenderGraph/Host/HostAccess.h>
+#include <bit>
 #include <Render/RenderGraph/RenderGraphExtension.h>
 
 namespace DCLF::Diagnostics
@@ -239,6 +240,22 @@ namespace DCLF::Diagnostics
 				a_stats.cullDrawnPhaseTwo = words[17];
 				a_stats.cullRescuedByPhaseTwo = words[18];
 				a_stats.cullRetests = words[kCountRetestsWord];
+				a_stats.foliageNumbers = words[kCountFoliageNumbersWord];
+				a_stats.foliagePoseGroups = words[kCountFoliagePoseGroupsWord];
+				a_stats.foliageRaster = words[kCountFoliageRasterWord];
+				a_stats.foliagePixels = words[kCountFoliagePixelsWord];
+				a_stats.foliageBadIds = words[kCountFoliageBadIdsWord];
+				a_stats.foliageUnlit = words[kCountFoliageUnlitWord];
+				a_stats.foliageChecked = words[kCountFoliageCheckedWord];
+				a_stats.foliageOutside = words[kCountFoliageOutsideWord];
+				a_stats.foliageMissed = words[kCountFoliageMissedWord];
+				a_stats.foliageHidden = words[kCountFoliageHiddenWord];
+				const std::uint32_t compared = std::max(a_stats.foliageChecked - std::min(a_stats.foliageHidden, a_stats.foliageChecked), 1u);
+				for (std::uint32_t t = 0; t < 8; ++t) {
+					a_stats.foliageDiffers[t] = words[kCountFoliageDiffersWord + t];
+					a_stats.foliageMean[t] = static_cast<float>(words[kCountFoliageDifferenceWord + t] / 1024.0 / compared);
+					a_stats.foliageLargest[t] = std::bit_cast<float>(words[kCountFoliageLargestWord + t]);
+				}
 				a_stats.decalsCulled = words[kCountDecalsCulledWord];
 				a_stats.decalsTested = words[kCountDecalsTestedWord];
 				a_stats.sunTested = words[kCountSunTestedWord];

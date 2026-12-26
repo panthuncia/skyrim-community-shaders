@@ -56,6 +56,7 @@ namespace SceneRenderer
 			{ PlainSnowSparkle, "CS_DCLF_PLAIN_SNOW_SPARKLE", Reduced::UnlessOne },
 			// A view set's or the main view's pipeline choice, over its own, for measurement.
 			{ ViewOcclusion, "CS_DCLF_VIEW_OCCLUSION", N },
+			{ FoliageVisbuf, "CS_DCLF_FOLIAGE_VISBUF", Reduced::Zero },
 			// Parity checks: a live path against a from-scratch reference, logging each mismatch.
 			{ Parity, "CS_DCLF_PARITY", N },
 			{ PlayerParity, "CS_DCLF_PLAYER_PARITY", N },
@@ -70,6 +71,7 @@ namespace SceneRenderer
 			{ ReleaseGuard, "CS_DCLF_RELEASE_GUARD", N },
 			{ LifetimeCheck, "CS_DCLF_LIFETIME_CHECK", N },
 			{ CoverageStrict, "CS_DCLF_COVERAGE_STRICT", N },
+			{ FoliageCheck, "CS_DCLF_FOLIAGE_CHECK", N },
 		};
 		static_assert(std::size(kCore) == static_cast<std::size_t>(Switch::Count));
 		static_assert([] {

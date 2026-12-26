@@ -13,6 +13,7 @@
 #include "SceneRenderer/Observe/DrawEvents.h"
 #include "SceneRenderer/Observe/Observation.h"
 #include "SceneRenderer/Render/Internal.h"
+#include "SceneRenderer/Render/Resources/FoliageLayout.h"
 #include "SceneRenderer/Render/Resources/FrameRecords.h"
 #include "Utils/Hash.h"
 #include "Utils/Zones.h"
@@ -57,6 +58,10 @@ namespace SceneRenderer
 					if (terrain)
 						a_out.calls[bucket + 1].capacity += a_layout.zBucketCapacity[p];
 					a_out.map[p] = terrain ? (bucket | kBucketTerrainPair) : bucket;
+					if (!terrain && group < a_indirect.zFoliageIds.size() && a_indirect.zFoliageIds[group].valid()) {
+						a_out.calls[bucket].foliageIds = a_indirect.zFoliageIds[group];
+						a_out.map[p] |= FoliageLayout::kZBucketFoliage;
+					}
 				}
 			}
 			const std::uint32_t buckets = a_out.Buckets();
@@ -197,6 +202,11 @@ namespace SceneRenderer
 				std::array<std::uint32_t, 1> mainFirst{ 0u };
 				std::array<std::uint32_t, kTerrainGroups> terrainFirsts{ a_layout.sequenceDraws, a_layout.sequenceDraws + a_layout.terrainCapacity[0] };
 				plan(true, a_mainSets, {}, mainFirst, 1, a_plan.main, 2);
+				// The buckets whose foliage compute passes light. The passes' tables have room for the first of them.
+				const std::size_t mainRows = a_plan.map.size() - 2 * a_plan.main.size();
+				for (std::size_t b = 0; b < std::min<std::size_t>(a_plan.main.size(), FoliageLayout::kBuckets); ++b)
+					if (LightsFoliage(a_indirect, a_plan.main[b].set))
+						a_plan.map[mainRows + 2 * b + 1] |= FoliageLayout::kMainBucketFoliage;
 				plan(true, a_terrainSets, a_terrainGroups, terrainFirsts, 1, a_plan.terrain, 3);
 				// Decal buckets take two decal sub-ranges per set index, after the classes' ones. All or nothing again, and groups with a
 				// depth prepass also need a plain depth pipeline.

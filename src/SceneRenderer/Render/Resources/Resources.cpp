@@ -20,6 +20,7 @@
 #include "SceneRenderer/Gpu/BuildExecutor.h"
 #include "SceneRenderer/Gpu/FrameValues.h"
 #include "SceneRenderer/Shading/LightingConstants.h"
+#include "SceneRenderer/Gpu/Pipelines/FoliageVisibility.h"
 #include "SceneRenderer/Gpu/PooledBackings.h"
 #include "SceneRenderer/Gpu/SetupPrograms.h"
 #include "SceneRenderer/Render/Dropped.h"
@@ -44,7 +45,10 @@ namespace SceneRenderer::Draws
 		}
 		ComputeProgram::Desc BuildDrawsDesc(const wchar_t* a_entry = L"main")
 		{
-			return { .source = kBuildDrawsShader, .entry = a_entry, .constantWords = kBuildDrawsConstantWords, .defines = SequenceDefines() };
+			auto defines = SequenceDefines();
+			if (FoliageVisibility::Checked())
+				defines.push_back({ L"DCLF_FOLIAGE_CHECK", L"1" });
+			return { .source = kBuildDrawsShader, .entry = a_entry, .constantWords = kBuildDrawsConstantWords, .defines = std::move(defines) };
 		}
 		// The main and view setups share this one.
 		const SetupPrograms::Compute kBuildDraws{ "DCLF BuildDraws", [] { return BuildDrawsDesc(); } };
@@ -859,6 +863,8 @@ namespace SceneRenderer
 		using org::services::GrowableContents;
 		const std::uint32_t objects = InitialObjectUnits();
 		// Every table grows by doubling. The object records, extras and geometry table belong to the payload.
+		buffers->drawIds = DeclareDrawIds();
+		buffers->foliage = MakeFoliageBuffers(objects);
 		// The features' scene resources. The vertex stream comes first, since the sealed set owns its address and capacity.
 		// Without a vertex stream the tables are not made.
 		buffers->sceneResources = Extensions::SetUpSceneResources(a_device, smallStart);

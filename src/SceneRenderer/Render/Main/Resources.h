@@ -192,7 +192,7 @@ namespace SceneRenderer::Draws
 		std::array<org::ResourceBindingToken, Extensions::kDrawFamilies> familyArguments;
 		std::array<org::ResourceBindingToken, Extensions::kDrawFamilies> familyIndices;  // a family's own index buffer, if it declares one
 		std::array<RenderGraph::BufferRef, Extensions::kDrawFamilies> familyRows{};
-		std::array<org::DeclaredViewToken, Extensions::kDrawFamilies> familyTargets{};  // the ID target of a family that has one (main.target)
+		org::DeclaredViewToken ids;  // the ID target (main depth, exteriors)
 	};
 
 	// The main epochs' shape producers. A segment's shape depends only on what a scene revision names and on engine setup,
@@ -211,6 +211,13 @@ namespace SceneRenderer::Draws
 		bool operator==(const ZBucketPlan&) const = default;
 	};
 	void PlanZBuckets(const MainLayout& a_layout, const Lookups& a_lookups, const SceneTables& a_tables, const IndirectState& a_indirect, ZBucketPlan& a_out);
+
+	/** @brief Whether compute passes light a set index's foliage from its IDs (Gpu/Pipelines/FoliageVisibility.h). */
+	inline bool LightsFoliage(const IndirectState& a_indirect, std::uint32_t a_set)
+	{
+		return a_set < a_indirect.foliagePose.size() && a_set < a_indirect.foliageLight.size() && a_indirect.foliagePose[a_set].valid() &&
+		       a_indirect.foliageLight[a_set].valid();
+	}
 
 	/**
 	 * @brief The colour segment's state class sub-ranges. Each class gets a sub-range of each range, sized from the capacities of
@@ -517,6 +524,7 @@ namespace SceneRenderer::Draws
 		std::shared_ptr<FrameTextureTables> frameTextures;  // PushFrameWords
 		std::shared_ptr<const PassFrame> frame;
 		bool terrainDepth = false;
+		bool ids = false;  // the depth draws write IDs (HasIdTarget)
 		std::uint32_t targetCount = 0;
 		bool phaseTwo = false;
 		bool zPrepass = false;

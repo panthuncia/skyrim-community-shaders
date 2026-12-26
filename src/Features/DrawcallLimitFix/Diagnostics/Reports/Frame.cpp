@@ -11,6 +11,7 @@
 
 #include "SceneRenderer/Render/FrameDriver.h"
 #include "SceneRenderer/Extensions/Reports.h"
+#include "SceneRenderer/Render/Resources/FoliageLayout.h"
 #include "SceneRenderer/Extensions/ShadowViews.h"
 #include "SceneRenderer/Extensions/DrawFamilies.h"
 
@@ -85,6 +86,23 @@ void DCLF::Reports::Stats(std::uint32_t frame, SceneRenderer::FrameDriver::Count
 			if (draws.cullRescuedByPhaseTwo || draws.cullDrawnPhaseTwo || draws.cullRetests)
 				logger::info("[DCLF] two-phase culling: phase 2 ran over the {} inputs phase 1 left to retest, brought back {} objects the stale HZB had rejected, and drew depth for {} of them",
 					draws.cullRetests, draws.cullRescuedByPhaseTwo, draws.cullDrawnPhaseTwo);
+			if (draws.foliageNumbers) {
+				logger::info("[DCLF] foliage IDs: {} draws numbered, {} pose groups of {}, {} objects drawn as before for want of room; {} pixels lit from IDs, {} of draws not lit so",
+					draws.foliageNumbers, draws.foliagePoseGroups, SceneRenderer::Draws::FoliageLayout::kPoseGroups, draws.foliageRaster, draws.foliagePixels, draws.foliageUnlit);
+				if (draws.foliageBadIds)
+					logger::error("[DCLF] foliage IDs: {} pixels name no draw or vertex", draws.foliageBadIds);
+				if (draws.foliageChecked) {
+					logger::info("[DCLF] foliage ID check: {} pixels, {} outside the triangle they name, {} left out though they show, of {} left out as hidden",
+						draws.foliageChecked, draws.foliageOutside, draws.foliageMissed, draws.foliageHidden);
+					if (draws.foliageChecked != draws.foliagePixels)
+						logger::error("[DCLF] foliage lists: {} pixels counted but {} lit, so some are listed twice and others not at all", draws.foliagePixels, draws.foliageChecked);
+					// The motion's in pixels, the others' relative.
+					std::string line;
+					for (std::size_t t = 0; t < draws.foliageDiffers.size(); ++t)
+						line += fmt::format("{}{} differ, mean {:.5f}, largest {:.3f}", t ? "; " : "", draws.foliageDiffers[t], draws.foliageMean[t], draws.foliageLargest[t]);
+					logger::info("[DCLF] foliage against raster, by target: {}", line);
+				}
+			}
 			if (draws.hzbSampled)
 				logger::info("[DCLF] HZB: {} footprints sampled, {} came back all-near (~0), {} all-far (~1)",
 					draws.hzbSampled, draws.hzbNear, draws.hzbFar);

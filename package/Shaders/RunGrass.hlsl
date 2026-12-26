@@ -2197,7 +2197,8 @@ PS_OUTPUT main(float4 a_position : SV_Position)
 	const int3 pixel = int3(a_position.xy, 0);
 	Texture2D<uint2> ids = ResourceDescriptorHeap[DCLFGrassIds];
 	const uint2 id = ids.Load(pixel);
-	[branch] if (id.x == 0)
+	// Neither nothing nor foliage, whose IDs have bit 31 (SceneRenderer/FoliageVisibility.hlsli).
+	[branch] if (id.x - 1 >= 0x7FFFFFFFu)
 	{
 		discard;
 		return (PS_OUTPUT)0;

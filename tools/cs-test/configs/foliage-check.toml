@@ -1,0 +1,40 @@
+# The foliage visibility path against the raster draws of the same frames (CS_DCLF_FOLIAGE_CHECK): at Riverwood's river, with the camera
+# still and turning in the wind, in the forest beside it and in Whiterun. The log has, for every sampled frame, the IDs outside their
+# triangles and how the lighting differs from the draws', target by target. Compose it: native-vulkan+foliage-check,
+# native-d3d12+foliage-check.
+extends = ["base"]
+steps = """
+world-ready      pin
++1               console set gamehour to 13
++1               weather SkyrimClear
++20              console coc Riverwood
+world-ready+60   moveto 19300 -45300 -80 look+8 0 0
++60              [wait=elapsed wait_s=8] mark still
++1               shot river
++10              mouse sweep:1200:240:4
++960             mark turned
++1               moveto 19300 -45300 -80 look 0 200
++60              [wait=elapsed wait_s=8] mark forest
++1               shot forest
++10              mouse sweep:1200:240:4
++960             mark forest-turned
++1               console coc Whiterun
+world-ready+60   [wait=elapsed wait_s=8] mark whiterun
++1               shot whiterun
++10              exit
+"""
+
+[run]
+timeout_s = 420
+
+[dclf]
+foliage_check = true
+
+[env]
+CS_DCLF_STATS = "1"
+
+[expect]
+reach = "world-ready"
+shots = ["river", "forest", "whiterun"]
+log = ["[DCLF] foliage ID check"]
+no_log = ["name no draw or vertex", "[DCLF] foliage lists:"]

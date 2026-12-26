@@ -10,6 +10,7 @@
 #include "Features/DrawcallLimitFix/Features/Fades/Fades.h"
 #include "Features/DrawcallLimitFix/Features/Faces/Faces.h"
 #include "Features/DrawcallLimitFix/Features/FirstPerson/FirstPerson.h"
+#include "Features/DrawcallLimitFix/Features/Foliage/Foliage.h"
 #include "Features/DrawcallLimitFix/Features/Forward/Forward.h"
 #include "Features/DrawcallLimitFix/Features/GpuOcclusion/GpuOcclusion.h"
 #include "Features/DrawcallLimitFix/Features/Grass/Grass.h"
@@ -88,6 +89,7 @@ namespace DCLF::Features
 			Lod::Feature(),
 			TreeLod::Feature(),
 			Grass::Feature(),
+			Foliage::Feature(),
 			GpuOcclusion::Feature(),
 			HiddenNodes::Feature(),
 			Decals::Feature(),

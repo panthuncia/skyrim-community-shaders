@@ -5,6 +5,7 @@
 
 #include "Common/LinearDispatch.hlsli"
 #include "SceneRenderer/CullEye.hlsli"
+#include "SceneRenderer/FoliageVisibility.hlsli"
 #include "ORGModuleServices/HzbTest.hlsli"
 #include "ORGModuleServices/RetestList.hlsli"
 #include "SceneRenderer/ParabolicPrograms.hlsli"
@@ -61,9 +62,9 @@ cbuffer BuildDrawsConstants : register(b0)
 	uint RefractionCapacity;
 	// Colour segment. A count word per class and range. 0 elsewhere.
 	uint ClassCountsIndex;
-	uint MemberQueriesIndex;  // ViewFaces: each face's bucket count words, the stride of its face-major counts
+	uint MemberQueriesIndex;  // ViewFaces: each face's bucket count words, the stride of its face-major counts. Main: the foliage numbers
 	uint MemberResultsIndex;
-	uint MemberClaimsIndex;
+	uint MemberClaimsIndex;  // Main: the foliage records
 	// Depth phases. Phase 1 appends its OccludedRetest inputs here and grows phase 2's dispatch by a group per 64 entries.
 	// Phase 2 runs over the list. 0 makes phase 2 run over every input. ViewFaces: the set's retest list, entries packed with
 	// their face (RetestPack).
@@ -90,6 +91,10 @@ static uint RetestCapacity;
 // A shadow view's shared caster rows, and each object's first row in them. 0 elsewhere.
 static uint CasterRowsIndex;
 static uint CasterFirstsIndex;
+// The main view's foliage drawn as IDs (FoliageVisibility.hlsli): the draws' records, and per object the number of its first draw. 0
+// elsewhere and without the path.
+static uint FoliageRecordsIndex;
+static uint FoliageNumbersIndex;
 
 // FadeStateCS's states as the previous frame published them.
 static uint FadeStatesIndex;
@@ -325,6 +330,8 @@ float4 ObjectRow(uint a_object, uint a_row)
 
 void LoadViewLatch()
 {
+	FoliageRecordsIndex = 0;
+	FoliageNumbersIndex = 0;
 	ByteAddressBuffer latch = ResourceDescriptorHeap[LatchIndex];
 	const uint4 head = latch.Load4(LatchOffset + 12);  // after the dispatch arguments
 	DrawCount = head.x;
@@ -578,6 +585,7 @@ static const uint kViewRefraction = 1u << 10;
 // The first-person view frustum-culls a forward input and sends it to the forward range, staged with its sort key.
 static const uint kViewFirstPerson = 1u << 11;
 static const uint kBucketForward = 0x40000000u;
+static const uint kBucketFoliage = 0x20000000u;  // a Z-prepass bucket whose pixel stage writes IDs
 // A deferred range family's object (water). The colour segment culls it once and appends it to the buckets of every deferred range
 // its set index has one in. GpuLayouts.h's kViewWater.
 static const uint kViewWater = 1u << 12;
@@ -746,6 +754,8 @@ uint PlainBuckets(uint a_section)
 	ByteAddressBuffer latch = ResourceDescriptorHeap[LatchIndex];
 	return latch.Load(ClassMapOffset + 4 * a_section);
 }
+// In a main bucket's capacity: compute passes light the foliage of it that has a record.
+static const uint kPlainBucketFoliage = 0x80000000u;
 bool PlainBucketOf(uint a_section, uint a_set, out uint a_bucket, out uint2 a_range, out uint a_countWord)
 {
 	a_bucket = kNoPlainBucket;
@@ -802,6 +812,73 @@ static const uint kMaterialRowPS = 256;
 static const uint kIndexFormatR16 = 57;  // DXGI_FORMAT_R16_UINT
 static const uint kNoStream = 0xFFFFFFFFu;
 
+// Reserves the numbers and the posed vertices' room of an object's draws in the depth phases, and starts their records.
+// Returns the first draw's number, or kFoliageNumbers when the object is drawn as before.
+uint FoliageVertices(uint4 a_vertexBuffer) { return min(a_vertexBuffer.z / max(a_vertexBuffer.w, 1u), 65536u); }
+uint FoliageGroups(uint a_vertices) { return (a_vertices + kFoliagePoseGroup - 1) / kFoliagePoseGroup; }
+uint ReserveFoliage(RWByteAddressBuffer a_count, ByteAddressBuffer a_geometries, uint a_object, uint a_links, uint a_geometry, bool a_chain)
+{
+	RWByteAddressBuffer numbers = ResourceDescriptorHeap[FoliageNumbersIndex];
+	uint first = kFoliageNumbers;
+	[branch] if (a_links <= kFoliageMaxLinks) {
+		// The first draw of each vertex buffer poses it for the others.
+		uint groups = 0;
+		uint geometry = a_geometry;
+		uint2 previous = uint2(0, 0);
+		[loop] for (uint i = 0; i < min(a_links, kFoliageMaxLinks) && geometry != kNoNextRange; ++i) {
+			const uint4 vertexBuffer = a_geometries.Load4(geometry * kGeometryStride);
+			if (i == 0 || any(vertexBuffer.xy != previous))
+				groups += FoliageGroups(FoliageVertices(vertexBuffer));
+			previous = vertexBuffer.xy;
+			if (a_chain)
+				geometry = a_geometries.Load(geometry * kGeometryStride + 36);  // GeometryDraw::nextRange
+		}
+		uint number, pose;
+		a_count.InterlockedAdd(kCountFoliageNumbers, a_links, number);
+		a_count.InterlockedAdd(kCountFoliagePoseGroups, groups, pose);
+		const bool room = number + a_links <= kFoliageNumbers && pose + groups <= kFoliagePoseGroups;
+		RWByteAddressBuffer records = ResourceDescriptorHeap[FoliageRecordsIndex];
+		geometry = a_geometry;
+		uint poser = number, posed = 0;
+		// Every number below the count gets a record, so that none is an earlier frame's.
+		[loop] for (uint j = 0; j < min(a_links, kFoliageMaxLinks) && number + j < kFoliageNumbers; ++j) {
+			const bool drawn = room && geometry != kNoNextRange;
+			const uint4 vertexBuffer = a_geometries.Load4((geometry != kNoNextRange ? geometry : a_geometry) * kGeometryStride);
+			if (drawn && j != 0 && any(vertexBuffer.xy != previous)) {
+				pose += posed;
+				poser = number + j;
+			}
+			previous = vertexBuffer.xy;
+			const uint vertices = FoliageVertices(vertexBuffer);
+			posed = FoliageGroups(vertices);
+			const uint base = (number + j) * kFoliageRecordStride;
+			records.Store4(base + kFoliageRecordObject, uint4(drawn ? a_object : kFoliageNoObject, pose, vertices, poser));
+			records.Store(base + kFoliageRecordBucket, 0);
+			if (a_chain && geometry != kNoNextRange)
+				geometry = a_geometries.Load(geometry * kGeometryStride + 36);
+		}
+		if (room)
+			first = number;
+	}
+	if (first == kFoliageNumbers) {
+		uint scratch;
+		a_count.InterlockedAdd(kCountFoliageRaster, 1, scratch);
+	}
+	numbers.Store(a_object * 4, first);
+	return first;
+}
+
+// The colour segment's record of an object's draw a_link, or kFoliageNumbers when the depth phases gave it none this frame. The word of an
+// object they did not see is an old one, so the record must be one of this frame's and the object's own.
+uint FoliageNumber(RWByteAddressBuffer a_count, uint a_object, uint a_link)
+{
+	RWByteAddressBuffer numbers = ResourceDescriptorHeap[FoliageNumbersIndex];
+	RWByteAddressBuffer records = ResourceDescriptorHeap[FoliageRecordsIndex];
+	const uint number = numbers.Load(a_object * 4) + a_link;
+	if (number >= min(a_count.Load(kCountFoliageNumbers), kFoliageNumbers))
+		return kFoliageNumbers;
+	return records.Load(number * kFoliageRecordStride + kFoliageRecordObject) == a_object ? number : kFoliageNumbers;
+}
 uint2 AddressOf(uint a_lo, uint a_hi, uint a_offset)
 {
 	const uint lo = a_lo + a_offset;
@@ -1584,7 +1661,8 @@ void BuildInput(uint draw, DrawInputWords a_words)
 		return;
 	// kBucketForward entries take forward inputs only, and forward inputs only those.
 	const bool forwardBucket = BucketMapOffset != 0 && (bucketKey & kBucketForward) != 0;
-	bucketKey &= ~kBucketForward;
+	const bool foliageBucket = min(min(BucketMapOffset, FoliageRecordsIndex), bucketKey & kBucketFoliage) != 0;
+	bucketKey &= ~(kBucketForward | kBucketFoliage);
 	if (forwardBucket != firstPersonForward)
 		return;
 	// The colour ranges are split by state class, one device-generated call per class sub-range. Class and index both come from the
@@ -1665,6 +1743,10 @@ void BuildInput(uint draw, DrawInputWords a_words)
 		const uint4 keys = a_words.words[1];
 		casterFirst += casterSpan * ((keyWord >= 2 && keys.y != 0xFFFFFFFFu ? 1u : 0u) + (keyWord == 3 && keys.z != 0xFFFFFFFFu ? 1u : 0u));
 	}
+	// Taken in the depth phases, and found again by the colour segment.
+	uint foliageFirst = kFoliageNumbers;
+	if (foliageBucket)
+		foliageFirst = ReserveFoliage(count, geometries, objectIndex, links, input.z, chain);
 	[loop] for (uint link = 0; link < links && nextGeometry != kNoNextRange; ++link)
 	{
 		const uint geometryIndex = nextGeometry;
@@ -1712,7 +1794,8 @@ void BuildInput(uint draw, DrawInputWords a_words)
 					} else {
 						StoreShadowSequence(sequences, bucket.x + slot, slot, rows, drawWord, vertexBuffer, secondStream, indexBuffer, indexCount,
 							firstIndex, poolFirsts.Load(geometryIndex * 4));
-						sequences.Store((bucket.x + slot) * kSequenceStride, slotTechnique);
+						// A foliage draw's word is its number plus one, 0 for one drawn as before.
+						sequences.Store((bucket.x + slot) * kSequenceStride, foliageFirst < kFoliageNumbers ? foliageFirst + link + 1 : slotTechnique);
 					}
 				}
 			} else if (refractionInput) {
@@ -1784,6 +1867,22 @@ void BuildInput(uint draw, DrawInputWords a_words)
 					count.InterlockedAdd(kCountClassUnplanned, 1, scratch);
 					return;
 				}
+				const bool foliage = min(FoliageRecordsIndex, range.y & kPlainBucketFoliage) != 0;
+				range.y &= ~kPlainBucketFoliage;
+				if (foliage) {
+					const uint number = FoliageNumber(count, objectIndex, link);
+					if (number < kFoliageNumbers) {
+						// Lit from its IDs, by this record. Its words from kFoliageRecordObject on are the depth phases'.
+						RWByteAddressBuffer records = ResourceDescriptorHeap[FoliageRecordsIndex];
+						StoreCasterRow(records, number, 0, rows, drawWord, vertexBuffer, secondStream);
+						records.Store(number * kFoliageRecordStride + kFoliageRecordBucket, bucket + 1);
+						// The check compares the lighting with the raster draw's.
+#if !defined(DCLF_FOLIAGE_CHECK)
+						count.InterlockedAdd(kCountDrawn, 1, scratch);
+						continue;
+#endif
+					}
+				}
 				RWByteAddressBuffer classCounts = ResourceDescriptorHeap[ClassCountsIndex];
 				uint taken;
 				classCounts.InterlockedAdd(countWord * 4, 1, taken);
@@ -1833,6 +1932,8 @@ void BuildInput(uint draw, DrawInputWords a_words)
 
 [numthreads(64, 1, 1)] void main(uint3 dispatchID : SV_DispatchThreadID) {
 	LoadLatch();
+	FoliageRecordsIndex = MemberClaimsIndex;
+	FoliageNumbersIndex = MemberQueriesIndex;
 	uint draw = dispatchID.x;
 	// Phase 2 runs over phase 1's retest list, one entry per input left OccludedRetest.
 	if (CullPhase() == kPhaseTwo && RetestsIndex != 0) {

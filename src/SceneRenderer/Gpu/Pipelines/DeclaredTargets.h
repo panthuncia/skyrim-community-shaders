@@ -5,12 +5,18 @@
 
 #include <dxgiformat.h>
 
+#include <cstdint>
+#include <span>
+
 namespace SceneRenderer
 {
 	struct TargetFormats;
 
 	namespace DeclaredTargets
 	{
+		/** @brief The render targets the main pass binds, in their order. */
+		std::span<const std::uint32_t> MainPassTargets();
+
 		/** @brief The main pass's formats: the eight targets Deferred::StartDeferred binds, and kMAIN's depth view. */
 		TargetFormats MainPass();
 

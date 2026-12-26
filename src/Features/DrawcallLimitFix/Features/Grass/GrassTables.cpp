@@ -400,18 +400,6 @@ namespace DCLF::Features::Grass
 			tables->draws = Draws::CreateWords(kDrawsBytes / 4, true, "cs.dclf.grass-draws");
 			tables->light = Draws::CreateWords(kLightTableBytes / 4, true, "cs.dclf.grass-light");
 			tables->indexArena = make(smallStart ? 4u : kInitialArenaIndices / kArenaUnitIndices, 4, true, "cs.dclf.grass-indices");
-			// The Z-prepass draws into it with the main depth, so it has the main depth's size (Vars::WorldSize).
-			using namespace ::RenderGraph::Frame;
-			tables->ids = DeclareTexture2D("cs.dclf.grass-ids", DependsOn(Vars::DisplaySize(), Vars::RenderSize()),
-				[](const Inputs& a_in) {
-					const auto size = Vars::WorldSize(a_in);
-					return D3D11_TEXTURE2D_DESC{ .Width = size.width, .Height = size.height, .MipLevels = 1, .ArraySize = 1, .Format = kFamilyIdFormat, .SampleDesc = { .Count = 1 },
-						.Usage = D3D11_USAGE_DEFAULT, .BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE };
-				},
-				::GraphResources::Options{ .lifetime = ::GraphResources::Lifetime::Persistent },
-				ExistsWhen(DependsOn(Vars::Interior()), [](const Inputs& a_in) { return !a_in.Get(Vars::Interior()); }));
-			if (!tables->ids || !*tables->ids)
-				::RenderGraph::Fatal("Drawcall Limit Fix", "grass's ID target could not be made");
 			auto device = a_setup.device;
 			// The versioned tables' refs are made here only to check that refs can be made. Each frame's draw row carries the real ones.
 			auto refOf = [&](org::Buffer& a_buffer) { return RenderGraph::DeclaredRefOf(device, a_buffer); };
@@ -448,7 +436,6 @@ namespace DCLF::Features::Grass
 			Draws::Register(a_graph.graph, org::ResourceIdentifier("cs.dclf.grass-draws"), tables.draws);
 			Draws::Register(a_graph.graph, org::ResourceIdentifier("cs.dclf.grass-light"), tables.light);
 			Draws::Register(a_graph.graph, org::ResourceIdentifier("cs.dclf.grass-indices"), tables.indexArena);
-			Draws::Register(a_graph.graph, org::ResourceIdentifier("cs.dclf.grass-ids"), ::RenderGraph::AnchorPasses::TextureOf(*tables.ids));
 		}
 
 		// Never below the first capacity. Shrinking in an interior left the first exterior commits unable to fit grass, so none drew.

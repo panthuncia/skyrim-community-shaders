@@ -5,6 +5,7 @@
 #include "Utils/Zones.h"
 
 #include "SceneRenderer/Gpu/BuildExecutor.h"
+#include "SceneRenderer/Gpu/Pipelines/FoliageVisibility.h"
 #include "SceneRenderer/Gpu/Pipelines/DrawPipelines.h"
 #include "SceneRenderer/Gpu/Pipelines/DrawPipelinesRhi.h"
 #include "SceneRenderer/Gpu/Pipelines/EngineStates.h"
@@ -215,6 +216,8 @@ namespace SceneRenderer
 			logger::error("[DCLF] Indirect pipelines unavailable: could not create the Z-prepass's pipeline layout ({} push data bytes)", kPushBytes);
 			return false;
 		}
+		if (FoliageVisibility::Supported() && !CreateFoliageLayouts(d3d12Ranges))
+			return false;
 		// The shadow views' draw words name the material row. The view's words give the rest.
 		rhi::PushConstantRangeDesc shadowPush[2] = { drawPush, pushConstants[1] };
 		shadowPush[1].num32BitValues = kShadowPushWords;
@@ -227,6 +230,37 @@ namespace SceneRenderer
 			return false;
 		}
 		return CreateDrawSignatures();
+	}
+
+	bool DrawPipelines::Impl::CreateFoliageLayouts(std::span<const rhi::LayoutBindingRange> a_d3d12)
+	{
+		rhi::PushConstantRangeDesc push[2]{};
+		for (auto& range : push)
+			range.visibility = rhi::ShaderStage::Compute;
+		push[0].num32BitValues = kDrawPushWords;
+		push[0].binding = kRecordAddressBinding;
+		push[1].num32BitValues = kFramePushWords;
+		push[1].binding = kFramePushBinding;
+		for (const bool light : { false, true }) {
+			std::vector<rhi::LayoutBindingRange> ranges;
+			if (d3d12) {
+				ranges.assign(a_d3d12.begin(), a_d3d12.end());
+				// The stages read their rows raw.
+				std::erase_if(ranges, [](const rhi::LayoutBindingRange& a_range) { return a_range.set == FrameSource::kBoundRowSpace; });
+				for (auto& range : ranges)
+					range.visibility = rhi::ShaderStage::Compute;
+			} else {
+				ranges = ComputeLayoutRanges(light ? rhi::ShaderStage::Pixel : rhi::ShaderStage::Vertex);
+			}
+			const rhi::PipelineLayoutDesc desc{ .ranges = rhi::Span<rhi::LayoutBindingRange>{ ranges.data(), static_cast<std::uint32_t>(ranges.size()) },
+				.pushConstants = { push, 2u }, .staticSamplers = {}, .flags = rhi::PF_None };
+			if (device.CreatePipelineLayout(desc, light ? foliageLightLayout : foliagePoseLayout) != rhi::Result::Ok) {
+				supported = false;
+				logger::error("[DCLF] Indirect pipelines unavailable: could not create the foliage {} layout", light ? "lighting" : "pose");
+				return false;
+			}
+		}
+		return true;
 	}
 
 	bool DrawPipelines::Impl::CreateDrawSignatures()

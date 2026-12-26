@@ -99,8 +99,6 @@ namespace DCLF::Features::Grass
 		Draws::Versioned indexArena;
 		std::array<org::services::FilledVersion, 5> filled;  // instances, owners, shapes, buckets, meshes
 		std::shared_ptr<org::Buffer> draw, draws, light;
-		// The Z-prepass's IDs, which the resolve pass shades from: the instance slot + 1 (0: no grass), then the triangle. One texel in interiors.
-		RenderGraph::Frame::DeclaredTexture2D ids;
 		RenderGraph::BufferRef drawRef, lightRef;
 		org::OwnedDescriptorBinding wrapSampler;  // DrawRow::wrapSampler, made at the first draw row
 		std::shared_ptr<const ComputeProgram> cull, args, copyIndices, lighting;

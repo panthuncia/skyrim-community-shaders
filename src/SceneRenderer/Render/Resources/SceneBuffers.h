@@ -12,6 +12,7 @@
 #include "SceneRenderer/Render/Payload/ContentOwners.h"
 #include "SceneRenderer/Render/Payload/Versioned.h"
 #include "SceneRenderer/Render/Readback/Readbacks.h"
+#include "SceneRenderer/Render/Resources/DrawIds.h"
 #include "SceneRenderer/Scene/Model/Tables.h"
 
 #include "RenderGraph/ComputeProgram.h"
@@ -36,6 +37,9 @@ namespace SceneRenderer::Draws
 		Versioned vertexStream;
 		// Kept current by every commit that draws from it.
 		std::shared_ptr<IndexPool> pool;
+		// The target the Z-prepass writes IDs into, and the foliage visibility path's buffers, null without the path.
+		::RenderGraph::Frame::DeclaredTexture2D drawIds;
+		std::shared_ptr<const FoliageBuffers> foliage;
 		// The features' scene resource states, in registration order, held as long as these tables.
 		std::vector<std::shared_ptr<void>> sceneResources;
 		// The passes' setup states, in registration order. Null when a pass has no setup or is not added.

@@ -33,6 +33,15 @@ namespace SceneRenderer
 	/** @brief ShaderStageSpec::literals bits: which runtime descriptors a pulled stage takes as literals. */
 	inline constexpr std::uint8_t kLiteralVertex = 1, kLiteralPixel = 2, kLiteralBoth = kLiteralVertex | kLiteralPixel;
 
+	/** @brief A stage of the foliage visibility path (FoliageVisibility.h). */
+	enum class FoliageStage : std::uint8_t
+	{
+		None,
+		Id,     // the Z-prepass's alpha-tested pair, which also writes the pixel's ID
+		Pose,   // compute: the vertex stage for the vertices of a draw
+		Light,  // compute: the colour pixel stage for the pixels of the IDs
+	};
+
 	/** @brief One stage of a program and its depth-only and pulled builds. */
 	struct ShaderStageSpec
 	{
@@ -55,6 +64,8 @@ namespace SceneRenderer
 		bool depthAlpha = false;
 		// A pixel stage with its view set's own define (ViewKeyRule::pixelDefine): the set's index plus one, or 0.
 		std::uint8_t pixelView = 0;
+		// Pose and Light are compute stages of the vertex and the pixel source.
+		FoliageStage foliage = FoliageStage::None;
 	};
 
 	/**
@@ -145,6 +156,8 @@ namespace SceneRenderer
 			// For an alpha-tested depth pipeline: pulledVertex's build that also passes pulledDepthPixel its texture indices
 			// (DCLF_DEPTH_TEX). Empty for a program family's.
 			StageBinary pulledDepthTexVertex;
+			// The foliage visibility path's. Empty when the program has none (FoliageVisibility::ProgramHasStages).
+			StageBinary foliageIdVertex, foliageIdPixel, foliagePose, foliageLight;
 			// The vertex attributes the stages read. A key whose vertex layout lacks one fails, as the input assembler's layout did.
 			std::uint32_t vertexAttributes = 0;
 			// The sources generation is the oldest the stages were compiled for.
@@ -221,9 +234,11 @@ namespace SceneRenderer
 		std::uint64_t LightingProgramId(const PipelineKey& a_key) { return ProgramId(ProgramDescriptorsOf(a_key)); }
 		/**
 		 * @brief A Lighting key's stages: vertex, pixel, depth pixel, pulled vertex, pulled depth pixel, pulled pixel, pulled depth vertex,
-		 * pulled depth texture vertex.
+		 * pulled depth texture vertex, then the foliage visibility path's ID vertex, ID pixel, pose and light. A program without those
+		 * repeats its first stage there.
 		 */
-		static std::array<ShaderStageSpec, 8> LightingStages(const PipelineKey& a_key);
+		static constexpr std::size_t kLightingStages = 12;
+		static std::array<ShaderStageSpec, kLightingStages> LightingStages(const PipelineKey& a_key);
 
 		/**
 		 * @brief SPIR-V builds of one Utility technique, for shadow views. Per-object values come from the record table, because one
@@ -401,8 +416,8 @@ namespace SceneRenderer
 
 		template <class P, std::size_t N>
 		struct ProgramEntry;
-		// vertex, pixel, depth pixel, pulled vertex, pulled depth pixel, pulled pixel, pulled depth vertex
-		using Entry = ProgramEntry<Program, 8>;
+		// LightingStages' order
+		using Entry = ProgramEntry<Program, kLightingStages>;
 		using ShadowEntry = ProgramEntry<ShadowProgram, 2>;
 		// Vertex, pixel, depth vertex, depth pixel, then the second colour pair. With one colour program that pair repeats the first.
 		using DrawFamilyEntry = ProgramEntry<DrawProgram, 6>;

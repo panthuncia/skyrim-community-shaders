@@ -404,6 +404,17 @@ namespace RenderGraph::Engine::Targets
 		Set().plans[a_target] = a_plan;
 	}
 
+	void PlanStorage(std::span<const std::uint32_t> a_targets, StorageCheck a_check)
+	{
+		if (!Engine::GraphMode())
+			return;
+		if (g_declared.load(std::memory_order_acquire))
+			RenderGraph::Fatal("engine targets", "storage targets planned after the targets were declared");
+		auto& state = Set();
+		state.storageTargets.assign(a_targets.begin(), a_targets.end());
+		state.storageCheck = a_check;
+	}
+
 	void DeclareSet()
 	{
 		if (!Engine::GraphMode())
@@ -438,6 +449,22 @@ namespace RenderGraph::Engine::Targets
 			record.props.mipLevel = -1;
 			record.known = true;
 			logger::info("[ORG] engine target set: {} is not made by the engine; declared from {}'s plan", ColourName(i), plan->owner);
+		}
+		if (state.storageCheck && Native::Active()) {
+			std::vector<DXGI_FORMAT> formats;
+			for (const auto target : state.storageTargets) {
+				const auto& plan = state.plans[target];
+				const auto& record = state.colours[target];
+				formats.push_back(plan && plan->format != DXGI_FORMAT_UNKNOWN ? plan->format :
+								  record.known                                ? static_cast<DXGI_FORMAT>(record.props.format.underlying()) :
+								                                                DXGI_FORMAT_UNKNOWN);
+			}
+			if (state.storageCheck(formats))
+				for (const auto target : state.storageTargets) {
+					state.colours[target].props.supportUnorderedAccess = true;
+					if (auto& plan = state.plans[target]; plan && plan->bindFlags)
+						plan->bindFlags |= D3D11_BIND_UNORDERED_ACCESS;
+				}
 		}
 		AddChainTargets();
 		SortColours();

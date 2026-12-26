@@ -104,9 +104,12 @@ namespace SceneRenderer::Draws
 			// A terrain group 1 bucket's near twin. Drawn into main depth with Terrain Blending's depth offset, then into its
 			// terrain depth without.
 			bool terrainNear = false;
+			// A foliage bucket's pipeline that writes IDs beside the depth, valid with the foliage visibility path.
+			rhi::PipelineHandle foliageIds{};
 			bool operator==(const ZCall& o) const
 			{
-				return bucket == o.bucket && first == o.first && capacity == o.capacity && pipeline == o.pipeline && terrainNear == o.terrainNear;
+				return bucket == o.bucket && first == o.first && capacity == o.capacity && pipeline == o.pipeline && terrainNear == o.terrainNear &&
+				       foliageIds == o.foliageIds;
 			}
 		};
 		std::vector<ZCall> zCalls;

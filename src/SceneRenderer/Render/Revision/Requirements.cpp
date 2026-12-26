@@ -119,6 +119,8 @@ namespace SceneRenderer
 		objects.Add(s.frameValues[std::size_t(FV::Placements)]).Add(s.frameValues[std::size_t(FV::PlacementsLate)]).Add(s.frameValues[std::size_t(FV::Shading)]);
 		if (inputs.main)
 			objects.Add(inputs.main->visibility).Add(inputs.main->frustum).Add(inputs.main->retests);
+		if (s.foliage)
+			objects.Add(s.foliage->numbers);
 		if (inputs.shadow)
 			objects.Add(inputs.shadow->visibility).Add(inputs.shadow->casterFirsts);
 		objects.Require(a_build, a_tables.objects.size());

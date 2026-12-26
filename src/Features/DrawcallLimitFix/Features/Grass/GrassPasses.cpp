@@ -384,7 +384,7 @@ namespace SceneRenderer::Draws
 			GrassResolveBindings bindings{};
 			for (std::uint32_t i = 0; i < resources->targetCount; ++i)
 				bindings.targets[i] = a_builder.RenderTarget(resources->native[i]).View();
-			bindings.ids = a_builder.ShaderResource(::RenderGraph::AnchorPasses::TextureOf(*tables->ids)).View();
+			bindings.ids = a_builder.ShaderResource(::RenderGraph::AnchorPasses::TextureOf(*resources->scene->drawIds)).View();
 			bindings.depth = a_builder.ShaderResource(resources->nativeDepth).View();
 			a_builder.ShaderResource(*tables->indexArena, noViews);
 			bindings.draws = a_builder.ShaderResource(tables->draws).Resource();

@@ -1,0 +1,71 @@
+#ifndef __SCENE_RENDERER_FOLIAGE_VISIBILITY_DEPENDENCY_HLSL__
+#define __SCENE_RENDERER_FOLIAGE_VISIBILITY_DEPENDENCY_HLSL__
+
+// Drawcall Limit Fix's foliage visibility path: the main view's trees are drawn as IDs in the Z-prepass, and compute passes light the
+// pixels from them. The layouts its shaders share. Must match SceneRenderer/Render/Resources/FoliageLayout.h.
+
+// A pixel's ID. x: this bit, the draw's number and the triangle's first vertex; y: its second vertex, then its third. Grass writes the
+// same target and never sets the bit.
+static const uint kFoliageIdBit = 0x80000000u;
+static const uint kFoliageNumbers = 32768;  // fifteen bits
+uint FoliageIdWord(uint a_number, uint a_vertex) { return kFoliageIdBit | (a_number << 16) | (a_vertex & 0xFFFFu); }
+uint FoliageNumberOf(uint a_id) { return (a_id >> 16) & (kFoliageNumbers - 1); }
+
+// A draw's record is a DrawSequence, so that the stages read it as any plain draw's. The words of its draw arguments hold these instead.
+static const uint kFoliageRecordStride = 136;
+static const uint kFoliageRecordObject = 116;    // the object's index, by which the colour segment knows the record as this frame's
+static const uint kFoliageRecordPose = 120;      // the first group of its posed vertices
+static const uint kFoliageRecordVertices = 124;  // the vertices of its buffer
+static const uint kFoliageRecordPoser = 128;     // the number of the draw that poses them. An object's draws of one buffer share them
+static const uint kFoliageRecordBucket = 132;    // its main bucket plus one, 0 until the colour segment has filled the record in
+static const uint kFoliageNoObject = 0xFFFFFFFFu;
+
+// Posed vertices, in groups of 64.
+static const uint kFoliagePoseGroup = 64;
+static const uint kFoliagePoseGroups = 32768;
+static const uint kFoliagePosedStride = 48;  // world position, previous one, three axes, texture coordinates, colour
+// An object with more draws than this draws as before.
+static const uint kFoliageMaxLinks = 16;
+
+// The lists' tables, in bytes.
+static const uint kFoliageBuckets = 4096;
+static const uint kFoliageBucketStride = 48;
+static const uint kFoliageBucketPoseArgs = 0;    // the poses' dispatch, then the first group's index and the groups' count
+static const uint kFoliageBucketLightArgs = 20;  // the lighting's, the same way
+static const uint kFoliageBucketPoseCursor = 40;
+static const uint kFoliageBucketLightCursor = 44;
+static const uint kFoliageDispatchFirst = 12;
+static const uint kFoliageDispatchCount = 16;
+static const uint kFoliageTotals = kFoliageBuckets * kFoliageBucketStride;  // pixels, pose groups, light groups
+static const uint kFoliageHash = kFoliageTotals + 16;                       // a draw's number plus one a slot
+static const uint kFoliageHashSlots = 65536;
+static const uint kFoliageLists = kFoliageHash + kFoliageHashSlots * 4;
+static const uint kFoliageListStride = 24;
+static const uint kFoliageListOf = 0;       // a draw's list: the number of the first draw found with its rows and bucket
+static const uint kFoliageListSeen = 4;     // whether a pixel shows a vertex buffer this draw poses
+static const uint kFoliageListPixels = 8;   // a list's
+static const uint kFoliageListFirst = 12;   // its first pixel in the pixel list
+static const uint kFoliageListGroup = 16;   // its first lighting group
+static const uint kFoliageListCursor = 20;  // the pixels placed so far
+// A word per pose group: the draw's number, then its group's index from bit 16.
+static const uint kFoliagePoses = kFoliageLists + kFoliageNumbers * kFoliageListStride;
+// Two words per lighting group: its first pixel in the pixel list, then its list with its pixels' count from bit 16.
+static const uint kFoliageLights = kFoliagePoses + kFoliagePoseGroups * 4;
+
+// Words of the draw count buffer (BuildDrawsCS).
+static const uint kCountFoliageNumbers = 212;     // numbers asked for
+static const uint kCountFoliagePoseGroups = 216;  // pose groups asked for
+static const uint kCountFoliageRaster = 220;      // objects drawn as before for want of room
+static const uint kCountFoliagePixels = 224;      // pixels listed
+static const uint kCountFoliageBadIds = 228;      // IDs that name no draw or vertex. Must stay 0
+static const uint kCountFoliageUnlit = 232;       // IDs of draws the colour segment drew as before or not at all
+static const uint kCountFoliageChecked = 236;     // the ID check's pixels
+static const uint kCountFoliageOutside = 240;     // of those, outside their triangle
+static const uint kCountFoliageMissed = 244;      // of those the depth test left out, as hidden, which the raster draw lit the same. A hole
+static const uint kCountFoliageHidden = 248;      // of those, which the depth test left out
+// Of the others, by main target: the pixels whose value is not the raster draw's, the differences' sum in 1/1024, and the largest's bits.
+static const uint kCountFoliageDiffers = 252;
+static const uint kCountFoliageDifference = 284;
+static const uint kCountFoliageLargest = 316;
+
+#endif  // __SCENE_RENDERER_FOLIAGE_VISIBILITY_DEPENDENCY_HLSL__
