@@ -50,9 +50,9 @@ namespace RenderGraph::Engine::Targets
 		*   kPOST_ZPREPASS_COPY.
 		* - History: read in a later frame. kMAIN_COPY, kREFRACTION_NORMALS, kUNDERWATER_MASK, kWATER_DISPLACEMENT and its SWAP,
 		*   depth kMAIN_COPY (the next frame reads them); kNORMAL_TAAMASK_SSRMASK
-		*   and its SWAP (parity); the temporal accumulations (kTEMPORAL_AA_ACCUMULATION, _UI_ACCUMULATION and _WATER, 1 and 2),
-		*   kWATER_1/2, and the _PREVIOUS targets kSAO_RAWAO_PREVIOUS (and DOWNSCALED) and kIMAGESPACE_VOLUMETRIC_LIGHTING_PREVIOUS.
-		*   They are born undefined, as the Persistent ones are: the engine writes each before it reads it in a new frame.
+		*   and its SWAP (parity); kTEMPORAL_AA_WATER_1/2, kWATER_1/2, and the _PREVIOUS targets kSAO_RAWAO_PREVIOUS_DOWNSCALED
+		*   and kIMAGESPACE_VOLUMETRIC_LIGHTING_PREVIOUS. They are born undefined, as the Persistent ones are: the engine writes
+		*   each before it reads it in a new frame.
 		* - Persistent: everything else. Kept frames (kMENUBG, kSHADOWMAPS_ESRAM, kBOOK_TEXT depth), users outside the graphs
 		*   (kSAVE_GAME_SCREENSHOT, a D3D11 readback; kRAW_WATER, its clear on the native context), kMOTION_VECTOR and depth kMAIN
 		*   (an SDK upscaler's evaluate uses them through legacy interop, which the frame placement never places, and each frame's

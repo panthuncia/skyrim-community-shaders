@@ -452,8 +452,9 @@ namespace RenderGraph::Engine::Scaleform
 		}
 
 		// ---------------------------------------------------------------------------------------------------------------------
-		// The vtable slots. CS takes every slot of the D3D1x renderer but its destructor: it records every call into the UI stream, draws
-		// the stream's replay, and keeps GFx's textures, render targets, target stack and video mode itself (UiResources). The slots
+		// The vtable slots. CS takes every D3D1x slot but the destructor: it records every call into the
+		// UI stream, draws the stream's replay, and keeps GFx's textures, render targets, target stack and video mode itself
+		// (UiResources). The slots
 		// that are GFx's base class code (frame and user-data no-ops, event handlers, MakeViewAndPersp3D) stay GFx's.
 
 		void BeginDisplay(void*, const std::uint32_t* a_background, const Viewport* a_viewport, float a_x0, float a_x1, float a_y0, float a_y1)
@@ -1385,7 +1386,7 @@ namespace RenderGraph::Engine::Scaleform
 						--first;
 					for (std::uint32_t i = first; i < stack.size(); ++i)
 						if (const auto& menu = stack[i]) {
-							// A plugin's PostDisplay hook may also draw from its Present hook, which runs on the render thread here.
+							// A plugin's PostDisplay hook may also draw from its Present hook, which can run on another thread.
 							const auto* postDisplay = (*reinterpret_cast<void* const* const*>(menu.get()))[6];
 							const auto serial = Tripwire::ForeignDraws::SerializeForeignHook(postDisplay);
 							menu->PostDisplay();

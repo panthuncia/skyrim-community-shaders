@@ -1,6 +1,6 @@
 #pragma once
 
-// Shared by the static buffers and the dynamic ring. Only built with the render graph.
+// Shared by the static buffers and the dynamic ring.
 
 #include <d3d11.h>
 

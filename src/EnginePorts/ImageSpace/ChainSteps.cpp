@@ -322,15 +322,15 @@ namespace RenderGraph::Engine::ImageSpace
 			ChainStepList(const ChainSteps& a_chain, const ChainKey& a_key) :
 				chain(a_chain), key(a_key), kFinal(a_key.Final()) {}
 
-			/** @brief The compute SAO, which Main::Draw runs before the chain. Part 0. */
+			/** @brief The compute SAO, which runs before the chain. Part 0. */
 			void AddSaoCs()
 			{
 				if (!key.saoCs)
 					return;
-				// The compute SAO (100526 / 107252), which Main::Draw runs after the world render and before RenderWorldPostProcess. The
-				// camera Z pass is half the render size in groups and writes the first three mips of kSAO_CAMERAZ. With bSAO_CS_Downscaled
-				// the later passes use the half-size targets (DS, + 1). The raw AO writes kSAO_RAWAO + DS + 2 x parity and reads the other
-				// history; the parity is the helper's (+0x24), flipped at each call. The engine's t1 sampler is point clamp (seen at the dispatch); t2's is a guess.
+				// The compute SAO (100526 / 107252), which runs after the world render and before the chain. The camera Z pass is half the
+				// render size in groups and writes the first three mips of kSAO_CAMERAZ. With bSAO_CS_Downscaled the later passes use the
+				// half-size targets (DS, + 1). The raw AO writes kSAO_RAWAO + DS + 2 x parity and reads the other history; the parity is
+				// the helper's (+0x24), flipped at each call. The engine's t1 sampler is point clamp.
 				{
 					StepDesc z{ .name = "saocs.cameraz", .output = Engine(T::kSAO_CAMERAZ, 0), .output1 = Engine(T::kSAO_CAMERAZ, 1), .output2 = Engine(T::kSAO_CAMERAZ, 2) };
 					z.inputs[0] = mainDepth;
@@ -343,7 +343,7 @@ namespace RenderGraph::Engine::ImageSpace
 							a.inputs[1] = Owned(chain.saoCsHistory[ds + 2 * (1 - p)]);
 							a.inputs[2] = Engine(T::kMOTION_VECTOR);
 							a.samplers[0] = { 0, 2 };
-							a.samplers[1] = kPoint;  // the engine's, seen at the dispatch
+							a.samplers[1] = kPoint;  // the engine's
 							a.samplers[2] = kLinear;
 							Add(0, ChainGroup::kSaoCs, WorldScope::SaoCs, E::ISSAORawAOCS, variant, std::move(a));
 							StepDesc h{ .name = fmt::format("saocs.blur.h.d{}.h{}", ds, p), .output = Owned(chain.saoCsTemp[ds]) };

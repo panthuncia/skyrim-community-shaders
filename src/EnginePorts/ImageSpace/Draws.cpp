@@ -218,9 +218,9 @@ namespace RenderGraph::Engine::ImageSpace
 		if (state.scopeDepth == 0)
 			return;
 		// A lens flare scope leaves its batch for the next flush, so the frame's sprites run in one pass. The composites' scope,
-		// next in RenderWorldPostProcess, runs it. So does any engine draw or dispatch CS does not take.
-		// The compute SAO's scope leaves its batch the same way. It runs before RenderWorldPostProcess, where the sun stage may
-		// still be open, and its steps belong to the post stage.
+		// the next one, runs it. So does any engine draw or dispatch CS does not take.
+		// The compute SAO's scope leaves its batch the same way. It runs before the post chain, where the sun stage may still be
+		// open, and its steps belong to the post stage.
 		if (--state.scopeDepth == 0 && FrameAnchors::IsRenderOwner() && !state.keepOpen)
 			Flush();
 	}

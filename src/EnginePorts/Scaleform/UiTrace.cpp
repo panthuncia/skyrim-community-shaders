@@ -254,7 +254,7 @@ Files
 - streams.csv: each stream replayed: its commands, draw commands, texture names, the uploads applied before it and the
   upload sequences (an upload belongs to the stream open when GFx made it, or the next).
 - displays.csv: each display: its target, depth, viewport, the buffer size GFx laid it out for, or why it was refused.
-- draws.csv: every draw the replay turned into a graph draw ("drawn"), and every one it left out with the reason. State:
+- draws.csv: except for filters and stencil clears, every draw the replay turned into a graph draw ("drawn"), and every one it left out with the reason. State:
   vertex and pixel kind (Scaleform/FillVS.hlsl VS_KIND, FillPS.hlsl PS_KIND), blend (1 normal ... 7 no colour write: masks),
   stencil mode and reference, the display texture index per stage (scratchN: a GFx render target drawn into scratch image N).
 - textures.csv: per segment, each display texture: the GFx texture (gtexture, cs_serial: its line in resources.csv), what

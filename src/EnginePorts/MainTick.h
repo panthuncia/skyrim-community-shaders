@@ -6,7 +6,7 @@
 /**
 * @brief A main-thread point once per frame, after JobListManager's frame-job wait in Main::Update (SE 34554, AE 35409).
 * When it returns the frame's jobs are done and the engine is back to one thread.
-* SKSE's AddTask runs on job threads in this setup, so use this when code must run on the main thread.
+* SKSE's AddTask can run on job threads, so use this when code must run on the main thread.
 */
 namespace RenderGraph::Engine::MainTick
 {

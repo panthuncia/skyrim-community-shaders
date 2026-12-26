@@ -85,7 +85,7 @@ namespace RenderGraph::Engine::ImageSpace
 	*/
 	void DeclareKept(OwnedTarget& a_out, std::string_view a_name, Frame::Dependencies a_dependencies, KeptDescFn a_desc);
 
-	/** @brief Setup. A kept texture like an engine target. The engine makes its targets once a session (Q4), with the display size. */
+	/** @brief Setup. A kept texture like an engine target. */
 	void DeclareKept(OwnedTarget& a_out, RE::RENDER_TARGET a_like, std::string_view a_name);
 
 	/** @brief A kept texture like an engine target: its extent in the registration being built. */

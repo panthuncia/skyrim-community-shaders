@@ -24,15 +24,14 @@ namespace Util
 		auto renderer = CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer);
 		if (!renderer)
 			return nullptr;
-		// The field can be a tripwire handle (CS_ORG_ENGINE_TARGET_HANDLES). Callers bind it on DXVK's context, so they get the
-		// wrapped view.
+		// The field can be a tripwire handle that wraps another. Callers get the innermost.
 		auto* zPrepassCopy = RenderGraph::Engine::Tripwire::Unwrap(renderer->GetDepthStencilData().depthStencils[RE::RENDER_TARGETS_DEPTHSTENCIL::kPOST_ZPREPASS_COPY].depthSRV);
 		if (globals::deferred && globals::deferred->sceneDepthFinal)
 			return zPrepassCopy;
 
 		auto& tb = globals::features::terrainBlending;
 		if (tb.loaded && tb.BlendsDepth()) {
-			// The graph's export on Terrain Blending's ORG path, else its D3D11 texture.
+			// The graph's export.
 			if (auto* srv = tb.GetBlendedDepthSRV(prefer16bit))
 				return srv;
 		}

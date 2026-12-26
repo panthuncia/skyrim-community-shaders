@@ -16,8 +16,7 @@ namespace org
 }
 
 /**
-* @brief The engine's textures as ORG textures. The creators were checked on SE 1.5.97 and AE
-* 1.6.1170, not on VR.
+* @brief The engine's textures as ORG textures.
 *
 * Hooks the DDS loader's CreateD3DResources (SE 75724, AE 77538), which runs on loader threads with no lock, and
 * Renderer::CreateTexture2D (SE 75511, AE 77303) for DEFAULT one-mip textures. The engine gets a native handle over an ORG

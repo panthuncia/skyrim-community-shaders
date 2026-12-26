@@ -10,7 +10,7 @@ namespace RE
 
 /**
  * @brief Fields of the texture and render target objects of GFx 3.3's GRendererD3D1x, the engine's Scaleform renderer, and its styles.
- * The layout is the same on SE 1.5.97 and AE 1.6.1170, checked on the pure setters and DrawBitmaps (SE 82835 / AE 84956).
+ * The layout is the same on SE 1.5.97 and AE 1.6.1170.
  */
 namespace RenderGraph::Engine::Scaleform::Layout
 {

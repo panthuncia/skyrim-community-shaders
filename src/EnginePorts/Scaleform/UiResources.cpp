@@ -115,7 +115,7 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 		// The highest stream sequence ApplyUploads ran for.
 		std::atomic<std::uint64_t> g_appliedSequence{ 0 };
 
-		/** @brief PushTempRenderTarget's pools: the targets and the depth-stencil textures, each holding one reference. Render owner. */
+		/** @brief PushTempRenderTarget's pools: the targets and the depth-stencil textures, each holding one reference. UI producer. */
 		struct Pools
 		{
 			std::vector<RenderTarget*> targets;

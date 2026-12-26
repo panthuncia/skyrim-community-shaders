@@ -1828,7 +1828,7 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
 			return {};
 		static std::once_flag s_logged;
 		std::call_once(s_logged, [&] {
-			logger::info("[ORG] foreign draws: {} hooks menus' PostDisplay or Present, which native runs on two threads; its calls take turns",
+			logger::info("[ORG] foreign draws: {} hooks menus' PostDisplay or Present, which native can run on two threads; its calls take turns",
 				DescribeCaller(a_target));
 		});
 		return std::unique_lock(s_lock);

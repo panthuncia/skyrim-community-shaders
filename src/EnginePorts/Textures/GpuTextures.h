@@ -38,8 +38,9 @@ namespace DCLF
 	/**
 	 * @brief Shader-visible descriptors for the game's textures and samplers.
 	 *
-	 * Each D3D11 view is imported once into BasicRHI without ownership and written into ORG's shader-visible heap.
-	 * Every index handed to a draw comes with ownership of its descriptor and view until the GPU is done with it.
+	 * Each D3D11 view is imported once into BasicRHI (sharing ownership of a graph texture) and written into ORG's
+	 * shader-visible heap. Every index handed to a draw comes with ownership of its descriptor and view until the GPU is
+	 * done with it.
 	 *
 	 * An import can take milliseconds while the game streams textures, because it can build a streamed window and waits on the driver.
 	 * So Request never imports on the calling thread. The import lane answers it, and an object still waiting is not drawn.

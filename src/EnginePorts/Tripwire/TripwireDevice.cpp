@@ -658,10 +658,10 @@ namespace RenderGraph::Engine::Tripwire
 	HRESULT STDMETHODCALLTYPE DeviceHandle::CreateDeferredContext(UINT a_flags, ID3D11DeviceContext** a_out)
 	{
 		TW_DEVICE_SITE(CreateDeferredContext);
-		// Native Vulkan: another plugin's deferred context is one of its own device's, like its resources. It records there with its own
+		// On Vulkan another plugin's deferred context is one of its own device's, like its resources. It records there with its own
 		// objects, and the command list it ends with runs where it executes it: on the engine's context that is the thread's foreign
 		// list (ForeignDraws), on its own device. Magelight UI records its pages on a thread of its own this way. On D3D12 its frame
-		// faulted inside D3D11On12 with such lists, so there the call fails as before and Magelight runs its pages in its frame.
+		// faults inside D3D11On12 with such lists, so there the call fails and Magelight runs its pages in its frame.
 		if (twNative && !::RenderGraph::Backend::IsD3D12())
 			if (auto* const side = ForeignDraws::NativeDevice(twCaller)) {
 				const HRESULT result = ForeignDraws::Adopted(side->CreateDeferredContext(a_flags, a_out), a_out);

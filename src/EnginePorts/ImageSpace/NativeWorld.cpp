@@ -1,11 +1,10 @@
-// The native post chain's deferred families: the reflections pass (SE 100428 / AE 107146), RenderSSAO's two calls (100520 / 107245)
+// The native world passes: the reflections pass (SE 100428 / AE 107146), RenderSSAO's two calls (100520 / 107245)
 // and the water blend (100550 / 107285).
 //
 // Their containers are not called. CS reads the values the containers read, computes each step's rows from them and stages the steps
-// of the world steps' build (WorldSteps.cpp). Then it writes back the engine state the containers leave behind.
+// of the world steps' build (WorldSteps.cpp).
 //
-// The globals are SE/AE pairs, matched in Ghidra by the order of their references in each SE/AE function pair.
-// SE is untested at runtime.
+// The globals are SE/AE pairs.
 
 #include "Compat/LocalMapUpgrade.h"
 #include "EnginePorts/ImageSpace/ChainSteps.h"
@@ -97,7 +96,7 @@ namespace RenderGraph::Engine::ImageSpace
 				return s_sizes[a_shader] = static_cast<std::uint32_t>(std::atoi(macro[1]));
 			}
 
-			/** @brief The reflections pass's inputs, read at its hook. */
+			/** @brief The reflections pass's inputs. */
 			struct ReflectionInputs
 			{
 				std::uint16_t normals = 0;  // the normals parity (AE 0x1414d0490)
@@ -168,7 +167,7 @@ namespace RenderGraph::Engine::ImageSpace
 				return steps;
 			}
 
-			/** @brief RenderSSAO's inputs, read at its hook. The camera is the current one, as the engine reads it. */
+			/** @brief RenderSSAO's inputs. The camera is the current one, as the engine reads it. */
 			struct SsaoInputs
 			{
 				float nearZ = 0, farZ = 0, frustumX = 1, frustumY = 1;  // frustumX = 2 / (right - left), frustumY = 2 / (top - bottom)
@@ -196,7 +195,7 @@ namespace RenderGraph::Engine::ImageSpace
 				std::array<float, 3> position{};
 			};
 
-			/** @brief The current camera at RenderSSAO's calls: the the drawn camera, whose eye and frustum the depth was drawn with. */
+			/** @brief The current camera at RenderSSAO's calls: the drawn camera, whose eye and frustum the depth was drawn with. */
 			CameraValues CurrentCamera()
 			{
 				const auto& view = Snapshot::FrameCamera::View();
@@ -315,7 +314,7 @@ namespace RenderGraph::Engine::ImageSpace
 				return steps;
 			}
 
-			/** @brief RenderSSAO's second call's inputs, read at its hook. */
+			/** @brief RenderSSAO's second call's inputs. */
 			struct CompositeInputs
 			{
 				std::uint8_t form = 2;  // 0 SAO, 1 SAO and fog, 2 fog

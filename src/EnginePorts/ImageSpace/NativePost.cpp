@@ -1,11 +1,10 @@
-// The native post chain, families 0 to 4.
+// The native post chain: the HDR effect, the end-of-frame effects, the pre-tonemap composites and RenderWorldPostProcess's body.
 //
-// Family 0 is the snapshot (ImageSpaceFrame), read once at Renderer::Begin (read point A) and at RenderWorldPostProcess's entry
-// (read point B), and CS's post state (the parities and the adapted luminance). Families 1 to 4 are the HDR effect, the end-of-frame
-// effects, the pre-tonemap composites and RenderWorldPostProcess's body. Their containers are not called: CS stages the steps from the
-// snapshot and writes back what engine code after the chain reads.
+// It reads the game through its snapshot (ImageSpaceFrame), taken at Renderer::Begin (read point A) and at RenderWorldPostProcess's
+// place (read point B), and keeps CS's post state (the parities and the adapted luminance). The engine's containers are not called:
+// CS stages the steps from the snapshot and writes back what engine code after the chain reads.
 //
-// The globals are SE/AE pairs. SE's were matched statically and are untested at runtime.
+// The globals are SE/AE pairs.
 
 #include "EnginePorts/ImageSpace/NativePost.h"
 #include "EnginePorts/ImageSpace/ChainSteps.h"
@@ -413,7 +412,7 @@ namespace RenderGraph::Engine::ImageSpace
 					taa.rows = TaaRows(a_f, OutputExtent(taa.key));
 					steps.push_back(std::move(taa));
 				}
-				// The copy reads the final target, which every route ends in.
+				// The copy reads the final target, before the post-tonemap slots draw into it.
 				if (a_f.screenshot)
 					steps.push_back(Step(WorldScope::Screenshot, E::ISCopy, 0, ChainGroup::kScreenshot));
 				return steps;
@@ -627,8 +626,8 @@ namespace RenderGraph::Engine::ImageSpace
 			/**
 			* @brief The full-screen blur (ImageSpaceEffectFullScreenBlur::Render and UpdateParams, AE 108563 and 108564): the downsample into
 			* rt22, the blur of its radius between rt22 and rt26, and the upsample back, which blends over the image below an amount of 1.
-			* CS draws it in place, so the engine's copy of the input before the blend has no step. Legacy Graphics Compatibility's adapter gives
-			* the blurs the effect's flag and sets the upsample's row 0 x to 1.
+			* CS draws it in place, so the engine's copy of the input before the blend has no step. With fullBlurLegacy the blurs take the
+			* effect's flag and the upsample's row 0 x is 1.
 			*/
 			std::vector<NativeStep> FullBlurSteps(const ImageSpaceFrame& a_f, bool a_ldr)
 			{
@@ -829,7 +828,7 @@ namespace RenderGraph::Engine::ImageSpace
 				a_state.adaptTarget = -1;
 				a_state.resetPending = false;
 				// The menu render swaps the framebuffer range for 1 around its draws (AE 0x140972590: 414582 and 414583 from constants), which
-				// the bloom blur's rows read (observed: 1, 1).
+				// the bloom blur's rows read.
 				auto frame = a_frame;
 				frame.range = 1.0f;
 				return HdrSteps({ .menu = true, .source = a_source, .final = a_final }, frame, a_state, a_levels);

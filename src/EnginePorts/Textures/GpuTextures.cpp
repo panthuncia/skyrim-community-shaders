@@ -563,7 +563,7 @@ namespace DCLF
 		/** @brief After a relocation commit: the imports of the graph textures it moved are superseded. Not complete: every import is checked. */
 		static void FollowMovedTextures(Registry& a_registry, std::span<const std::uint64_t> a_ids, bool a_complete)
 		{
-			// Entries locked here may be the last references, and an Entry's end takes the registry's lock.
+			// Entries locked here may be the last references: they end after the lock.
 			std::vector<std::shared_ptr<Entry>> held;
 			std::scoped_lock lock(a_registry.mutex);
 			const auto follow = [&](const std::vector<std::weak_ptr<Entry>>& a_entries) {
@@ -1317,10 +1317,10 @@ namespace DCLF
 		}
 		if (SideTextures::Waiting(a_view))
 			return Result::Pending(Util::Wake::CopyMade, "another plugin made it, and its copy is not there yet");
-		// Imports are legal only inside an epoch. Do not cache that as a rejection, since the view may import fine at the next epoch.
+		// Without the graph's host, descriptor service and cleanup queue nothing can be imported yet. That is not cached as a rejection.
 		Impl::ImportContext context;
 		if (!Impl::MakeContext(context))
-			return Result::Pending(Util::Wake::ContextPublished, "it was asked for outside a frame's recording, where nothing can be imported");
+			return Result::Pending(Util::Wake::ContextPublished, "the render graph's host or services are not there yet");
 		{
 			DCLF_ZONE("CS.DCLF.Texture.Import");
 			impl->cleanup.store(context.cleanup, std::memory_order_release);
@@ -1678,7 +1678,7 @@ namespace DCLF
 			return;
 		auto& registry = *published->registry;
 		auto* key = const_cast<ID3D11ShaderResourceView*>(a_view);
-		// Before the lock: this may be the last reference, and an Entry's end takes the registry's lock.
+		// Before the lock: this may be the last reference, and it ends after the lock.
 		std::shared_ptr<Impl::Entry> entry;
 		std::scoped_lock lock(registry.mutex);
 		const auto found = registry.entries.find(key);

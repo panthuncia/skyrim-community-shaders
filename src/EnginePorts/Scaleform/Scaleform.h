@@ -10,11 +10,11 @@ namespace Snapshot
 /**
  * @brief Scaleform on the render graph.
  *
- * The engine's GRendererD3D1x object gets a vtable copy with every slot but the destructor taken by CS. It records every call into the
- * UI stream (UiStream.h), draws the stream's replay, and keeps GFx's textures, render targets and video mode itself (UiResources.h).
- * Each display of the replay is drawn on the render thread by the Interface anchor's epoch with transcribed game shaders. A render
- * target GFx pushes inside a display is drawn into a scratch image. Draws the graph cannot take are left out and counted. A setup
- * failure is fatal.
+ * The engine's GRendererD3D1x object gets a vtable copy with every D3D1x slot but the destructor taken by CS. It records every call
+ * into the UI stream (UiStream.h), draws the stream's replay, and keeps GFx's textures, render targets and video mode itself
+ * (UiResources.h). Each display of the replay is drawn on the render thread by the Interface anchor's epoch with transcribed game
+ * shaders. A render target GFx pushes inside a display is drawn into a scratch image. Draws the graph cannot take are left out and
+ * counted. A setup failure is fatal.
  */
 namespace RenderGraph::Engine::Scaleform
 {
@@ -22,8 +22,8 @@ namespace RenderGraph::Engine::Scaleform
 	void Install();
 
 	/**
-	 * @brief Whether CS owns every slot of the game's renderer but its destructor, which it does once the renderer exists. Then
-	 * MenuManager::DrawInterface draws nothing itself: it is a game-side producer of the UI stream. Any thread.
+	 * @brief Whether CS owns every D3D1x slot of the game's renderer but its destructor, which it does once the renderer
+	 * exists. Then MenuManager::DrawInterface draws nothing itself: it is a game-side producer of the UI stream. Any thread.
 	 */
 	bool OwnsRenderer();
 

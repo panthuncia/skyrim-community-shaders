@@ -391,7 +391,6 @@ struct DeferredComposite::Impl
 			return nullptr;
 		// Made inside the first epoch, where the descriptor service exists.
 		if (!sampler) {
-			// Deferred::linearSampler's description.
 			rhi::SamplerDesc samplerDesc{};
 			samplerDesc.minFilter = rhi::Filter::Linear;
 			samplerDesc.magFilter = rhi::Filter::Linear;

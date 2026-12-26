@@ -1,9 +1,10 @@
 // The pre-depth stage's water effects as CS passes.
 //
-// Main::RenderWaterEffects runs the displacement simulation, the flow copies and the underwater mask inside the pre-depth stage's window.
-// How many simulation steps and flow copies a frame makes is the engine's late decision. So a flow copy is a set of instances, all on,
-// and the k-th copy is instance k. The displacement simulation is a sequence in which each step reads what the one before it wrote, so
-// its passes are a row of slots (DisplacementSlotTarget) that NativeStart fills in order. Unused passes stay closed in the run gate.
+// CS plans the displacement simulation, the flow copies and the underwater mask in the game half and stages them in the pre-depth stage
+// (NativeStart.cpp). How many simulation steps and flow copies a frame makes differs from frame to frame. So a flow copy is a set of
+// instances, all on, and the k-th copy is instance k. The displacement simulation is a sequence in which each step reads what the one
+// before it wrote, so its passes are a row of slots (DisplacementSlotTarget) that NativeStart fills in order. Unused passes stay closed
+// in the run gate.
 // The slot count follows the engine's bound of heightmap steps from its timer settings (HeightmapStepBound), part of the shape.
 
 #include "EnginePorts/ImageSpace/StartSteps.h"

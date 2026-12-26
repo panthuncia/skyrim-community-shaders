@@ -7,8 +7,8 @@
 
 /**
  * @brief The render graph side of Bink. It owns the movie texture, the decoder's staging buffers and the Present anchor's client.
- * BinkHooks.cpp decides per tick whether the graph draws. Everything here runs on the render thread. A pass reads only the frame
- * its run's commit stored.
+ * BinkHooks.cpp decides per tick whether the graph draws. MakeLayout runs on the thread that makes the tiles, and a pass may
+ * record on a worker. A pass reads only the frame its run's commit stored.
  */
 namespace RenderGraph::Engine::Bink
 {

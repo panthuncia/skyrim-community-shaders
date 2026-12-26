@@ -24,7 +24,7 @@ namespace org
  * @brief Tripwire handles are COM objects that stand in the engine's ID3D11* and IDXGISwapChain fields once ORG owns the resource.
  *
  * IUnknown, GetDesc and debug names work. Every other method is a tripwire that logs its call site once and fails harmlessly.
- * A handle can wrap another object, mostly a native handle, and forwards every call to it. The device,
+ * A handle can wrap another handle, and forwards every call to it. The device,
  * the context and the swap chain wrap nothing: the native services answer them (NativeServices), and the context keeps binds and drops
  * draws (see DeviceContextHandle). Never pass a handle to the side device (ForeignDraws), which casts it to its own class and crashes.
  * The last Release frees the handle on any thread, but its ORG resource is queued for ServiceRetired so GPU memory outlives use.
@@ -162,7 +162,8 @@ namespace RenderGraph::Engine::Tripwire
 	/**
 	 * @brief Keeps the engine's device, context or swap chain handle alive until the process ends, and recognises it by its address
 	 * from then on. Overlays hook these objects by pointing them at a changed copy of their vtable, which IsHandle would otherwise
-	 * take for a foreign object. Call before the engine or another plugin can reach the handle.
+	 * take for a foreign object. ThroughPatches does not follow the patches in such a copy. Call before the engine or another
+	 * plugin can reach the handle.
 	 */
 	void KeepEngineObject(IUnknown* a_handle);
 
@@ -198,7 +199,7 @@ namespace RenderGraph::Engine::Tripwire
 	IUnknown* UnwrapObject(IUnknown* a_object);
 
 	/**
-	 * @brief The D3D11 object a handle wraps without a reference, through any handles it wraps in turn: null for a native handle.
+	 * @brief The object a handle wraps, without a reference, through any handles it wraps in turn: null for a native handle.
 	 * a_object itself when not a handle.
 	 */
 	IUnknown* WrappedObject(IUnknown* a_object);
@@ -222,7 +223,7 @@ namespace RenderGraph::Engine::Tripwire
 		return Unwrap(static_cast<std::conditional_t<std::is_const_v<T>, const Real, Real>*>(real));
 	}
 
-	/** @brief Hands resources of released handles to the runtime, which keeps them until the GPU is past the D3D11 work. Render thread. */
+	/** @brief Hands resources of released handles to the runtime, which keeps them until the GPU finished with them. Render thread. */
 	void ServiceRetired();
 
 	/** @brief Takes the released handles' resources instead of ServiceRetired. */

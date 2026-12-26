@@ -296,8 +296,8 @@ namespace RenderGraph::Engine::Scaleform::Translation
 		}
 
 		/**
-		 * @brief A two-texture gouraud fill without its second texture keeps whatever stage 1 held last. This is inferred from the
-		 * fill-off rule, not read in Ghidra. Without one in this display, stage 0's texture is used and logged once.
+		 * @brief A two-texture gouraud fill without its second texture keeps whatever stage 1 held last. Without one in this
+		 * display, stage 0's texture is used and logged once.
 		 */
 		bool BindStaleSecond(const RendererState& a_state, Command& a_command)
 		{

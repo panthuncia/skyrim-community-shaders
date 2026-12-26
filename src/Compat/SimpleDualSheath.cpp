@@ -79,7 +79,7 @@ namespace Compat::SimpleDualSheath
 				// The mod already stored the bit, so Write would see no change and fire nothing. NotifyWritten reports the store.
 				api->NotifyWritten(entry.object.get(), SWF_FIELD_HIDDEN);
 				if (++g_shows <= 5)
-					logger::info("[Compat] Simple Dual Sheath: '{}' was {} with no engine store; reported to SceneWriterFramework", entry.object->name.c_str(),
+					logger::info("[Compat] Simple Dual Sheath: '{}' was {}; reported to SceneWriterFramework", entry.object->name.c_str(),
 						entry.hidden ? "hidden" : "shown");
 			}
 		}

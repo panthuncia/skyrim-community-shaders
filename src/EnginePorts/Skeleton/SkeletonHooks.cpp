@@ -1,5 +1,5 @@
 // The engine call sites of the frame skeleton. Each patch replaces a vtable call on the immediate context. The thunk either
-// hands the clear to the skeleton or makes the same D3D11 call.
+// hands the clear to the skeleton or makes the call on the context.
 
 #include "EnginePorts/Skeleton/Skeleton.h"
 #include "EnginePorts/Skeleton/SkeletonSites.h"
