@@ -137,8 +137,8 @@ public:
 	/** @brief The sun shadow light's parameters and shadow map as of now, for passes that latch them. Empty before Deferred exists. */
 	static DirectionalShadowLatch LatchDirectionalShadow();
 
-	// The engine's blend states as the deferred pass draws with them (made at SetupResources, null until then), and the forward
-	// ones they replace for its duration.
+	// The engine's blend states as the deferred pass draws with them (OverrideBlendStates, made once on its first call; null
+	// until then), and the forward ones they replace for its duration.
 	ID3D11BlendState* deferredBlendStates[7][2][13][2]{};
 	ID3D11BlendState* forwardBlendStates[7][2][13][2]{};
 
@@ -151,9 +151,6 @@ public:
 	bool sceneDepthFinal = false;
 
 private:
-	/** @brief Keeps the engine's blend states and makes the deferred pass's from them. */
-	void MakeBlendStates();
-
 	winrt::com_ptr<ID3D11ShaderResourceView> directionalShadowMap;
 	uint32_t directionalShadowMapFrame = UINT32_MAX;
 	uint32_t directionalShadowDataFrame = UINT32_MAX;

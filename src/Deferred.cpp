@@ -26,7 +26,6 @@
 #include "Features/DrawcallLimitFix/Features/Shadows/Native/NativeCasters.h"
 #include "Features/DrawcallLimitFix/Native/RenderDepth.h"
 #include "Features/DrawcallLimitFix/Native/RenderWorld.h"
-#include "RenderGraph/Fatal.h"
 #include "RenderGraph/Frame/FrameDriver.h"
 #include "RenderGraph/FrameAnchors.h"
 #include "RenderGraph/Native/EngineAccess.h"
@@ -80,7 +79,6 @@ namespace
 
 void Deferred::SetupResources()
 {
-	MakeBlendStates();
 	// The composite on the render graph.
 	DeferredComposite::Get().Setup();
 	// The GBuffer clears at the Prepass anchor, once the targets exist.
@@ -237,52 +235,59 @@ void Deferred::EndDeferred()
 	ResetBlendStates();
 }
 
-void Deferred::MakeBlendStates()
-{
-	auto* device = globals::d3d::device;
-	auto* blendStates = BlendStates::GetSingleton();
-	// InitD3D fills the table before CS's setup. Without it no G-buffer pipeline could ever be built.
-	if (!blendStates->a[0][0][10][0])
-		RenderGraph::Fatal("deferred", "the engine's blend states are not made yet");
-
-	for (int a = 0; a < 7; a++) {
-		for (int b = 0; b < 2; b++) {
-			for (int c = 0; c < 13; c++) {
-				for (int d = 0; d < 2; d++) {
-					forwardBlendStates[a][b][c][d] = blendStates->a[a][b][c][d];
-					if (!forwardBlendStates[a][b][c][d])
-						continue;
-
-					D3D11_BLEND_DESC blendDesc;
-					forwardBlendStates[a][b][c][d]->GetDesc(&blendDesc);
-
-					blendDesc.IndependentBlendEnable = true;
-
-					// Default to original blending method
-					for (int i = 1; i < 8; i++)
-						blendDesc.RenderTarget[i] = blendDesc.RenderTarget[0];
-
-					// Normals and motion vectors must use alpha blending
-					for (int i = 1; i < 3; i++) {
-						blendDesc.RenderTarget[i].SrcBlend = D3D11_BLEND_SRC_ALPHA;
-						blendDesc.RenderTarget[i].DestBlend = D3D11_BLEND_INV_SRC_ALPHA;
-						blendDesc.RenderTarget[i].BlendOp = D3D11_BLEND_OP_ADD;
-						blendDesc.RenderTarget[i].SrcBlendAlpha = D3D11_BLEND_SRC_ALPHA;
-						blendDesc.RenderTarget[i].DestBlendAlpha = D3D11_BLEND_INV_SRC_ALPHA;
-						blendDesc.RenderTarget[i].BlendOpAlpha = D3D11_BLEND_OP_ADD;
-						blendDesc.RenderTarget[i].RenderTargetWriteMask = D3D11_COLOR_WRITE_ENABLE_ALL;
-					}
-
-					DX::ThrowIfFailed(device->CreateBlendState(&blendDesc, &deferredBlendStates[a][b][c][d]));
-				}
-			}
-		}
-	}
-}
-
 void Deferred::OverrideBlendStates()
 {
 	auto blendStates = BlendStates::GetSingleton();
+
+	static std::once_flag setup;
+	std::call_once(setup, [&]() {
+		auto device = globals::d3d::device;
+
+		for (int a = 0; a < 7; a++) {
+			for (int b = 0; b < 2; b++) {
+				for (int c = 0; c < 13; c++) {
+					for (int d = 0; d < 2; d++) {
+						forwardBlendStates[a][b][c][d] = blendStates->a[a][b][c][d];
+
+						if (forwardBlendStates[a][b][c][d]) {
+							D3D11_BLEND_DESC blendDesc;
+							forwardBlendStates[a][b][c][d]->GetDesc(&blendDesc);
+
+							blendDesc.IndependentBlendEnable = true;
+
+							// Default to original blending method
+							for (int i = 1; i < 8; i++) {
+								blendDesc.RenderTarget[i].BlendEnable = blendDesc.RenderTarget[0].BlendEnable;
+								blendDesc.RenderTarget[i].SrcBlend = blendDesc.RenderTarget[0].SrcBlend;
+								blendDesc.RenderTarget[i].DestBlend = blendDesc.RenderTarget[0].DestBlend;
+								blendDesc.RenderTarget[i].BlendOp = blendDesc.RenderTarget[0].BlendOp;
+								blendDesc.RenderTarget[i].SrcBlendAlpha = blendDesc.RenderTarget[0].SrcBlendAlpha;
+								blendDesc.RenderTarget[i].DestBlendAlpha = blendDesc.RenderTarget[0].DestBlendAlpha;
+								blendDesc.RenderTarget[i].BlendOpAlpha = blendDesc.RenderTarget[0].BlendOpAlpha;
+								blendDesc.RenderTarget[i].RenderTargetWriteMask = blendDesc.RenderTarget[0].RenderTargetWriteMask;
+							}
+
+							// Normals and motion vectors must use alpha blending
+							for (int i = 1; i < 3; i++) {
+								blendDesc.RenderTarget[i].BlendEnable = blendDesc.RenderTarget[0].BlendEnable;
+								blendDesc.RenderTarget[i].SrcBlend = D3D11_BLEND_SRC_ALPHA;
+								blendDesc.RenderTarget[i].DestBlend = D3D11_BLEND_INV_SRC_ALPHA;
+								blendDesc.RenderTarget[i].BlendOp = D3D11_BLEND_OP_ADD;
+								blendDesc.RenderTarget[i].SrcBlendAlpha = D3D11_BLEND_SRC_ALPHA;
+								blendDesc.RenderTarget[i].DestBlendAlpha = D3D11_BLEND_INV_SRC_ALPHA;
+								blendDesc.RenderTarget[i].BlendOpAlpha = D3D11_BLEND_OP_ADD;
+								blendDesc.RenderTarget[i].RenderTargetWriteMask = D3D11_COLOR_WRITE_ENABLE_ALL;
+							}
+
+							DX::ThrowIfFailed(device->CreateBlendState(&blendDesc, &deferredBlendStates[a][b][c][d]));
+						} else {
+							deferredBlendStates[a][b][c][d] = nullptr;
+						}
+					}
+				}
+			}
+		}
+	});
 
 	// Set modified blend states
 	for (int a = 0; a < 7; a++) {
