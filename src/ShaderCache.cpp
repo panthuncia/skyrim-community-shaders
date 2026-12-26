@@ -3,7 +3,6 @@
 #include "Globals.h"
 #include "ShaderFileWatcher.h"
 #include "ShaderTools/LegacyGraphicsCompatibility.h"
-#include "Snapshot/EngineReads.h"
 #include "Util.h"
 
 #ifdef DEVBENCH_BRIDGE_ENABLED
@@ -2219,13 +2218,6 @@ namespace SIE
 	{
 		// A clear asks for shaders to be built from what is on disk now, so the store must read the files again.
 		Util::BeginShaderStoreGeneration();
-		auto* state = globals::state;
-		if (auto* currentVertexShader = CS_ENGINE_READ(Shaders, Other, globals::game::currentVertexShader); currentVertexShader && *currentVertexShader == state->customVertexShader)
-			*currentVertexShader = nullptr;
-		if (auto* currentPixelShader = CS_ENGINE_READ(Shaders, Other, globals::game::currentPixelShader); currentPixelShader && *currentPixelShader == state->customPixelShader)
-			*currentPixelShader = nullptr;
-		state->customVertexShader = nullptr;
-		state->customPixelShader = nullptr;
 		for (auto& generation : clearGenerations)
 			++generation;
 		{

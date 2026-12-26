@@ -353,7 +353,7 @@ namespace DCLF::Features::Sky
 			auto run = std::make_shared<Run>();
 			run->view = View::Glare;
 			// The glare's pixel stage reads Physical Sky's resources and the header textures as the main batch's do. Its t17 is the
-			// Z-prepass copy, as VanillaBinding binds it while kMAIN is the depth target.
+			// Z-prepass copy, because kMAIN is the depth target.
 			PublishedInputIds published;
 			std::uint32_t sceneDepth = GpuTextures::kInvalid;
 			if (!ResolveHeaders(run->headerIndices, run->owners, published) ||

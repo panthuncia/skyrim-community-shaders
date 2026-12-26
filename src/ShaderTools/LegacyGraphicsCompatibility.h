@@ -40,8 +40,6 @@ namespace LegacyGraphicsCompatibility
 				  ((1u << 21) | (4u << 17)));
 	static_assert(NormalizeLegacyUtilityDescriptor(1u << 20) == (1u << 20));
 
-	void BindLegacyGrassPerGeometryToPixelShader();
-
 	[[nodiscard]] constexpr std::optional<ImageSpaceSelectorTranslation> GetLegacyImageSpaceSelectorTranslation(
 		RE::ImageSpaceManager::ImageSpaceEffectEnum a_effect) noexcept
 	{

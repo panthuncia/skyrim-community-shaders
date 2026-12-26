@@ -541,8 +541,6 @@ namespace FrameAnchors
 			}
 			if (result != RenderGraphRuntime::EpochResult::Submitted)
 				RenderGraph::Fatal("frame segments", fmt::format("the {} could not be submitted: the render graph is not active", declaredInfo[a_declared].names.label));
-			if (SegmentUsesSharedConstants(*built, a_declared))
-				SharedConstants::CheckAfterRun();
 			PruneRetired(a_state);
 			// Last, since these may register or refresh.
 			for (const auto& completed : done)

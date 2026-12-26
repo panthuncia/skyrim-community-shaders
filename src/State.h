@@ -50,15 +50,8 @@ public:
 	bool enableVShaders = true;
 	bool enableCShaders = true;
 
-	bool updateShader = true;
-	bool settingCustomShader = false;
-	RE::BSGraphics::VertexShader* customVertexShader = nullptr;
-	RE::BSGraphics::PixelShader* customPixelShader = nullptr;
-	RE::BSShader* currentShader = nullptr;
 	std::string adapterDescription = "";
 
-	uint32_t currentVertexDescriptor = 0;
-	uint32_t currentPixelDescriptor = 0;
 	spdlog::level::level_enum logLevel = spdlog::level::info;
 	bool enableDeveloperMode = false;  ///< Explicit developer mode toggle; also enabled when log level is debug/trace.
 	// Guarded by shaderDefinesMutex; read it through GetDefinesString().
@@ -74,22 +67,15 @@ public:
 	float smoothPresentTimeMs = 0.0f;  ///< EMA-smoothed CPU time blocked in Present, in milliseconds.
 
 	/**
-	 * @brief Per-draw-call hook: updates feature state, constant buffers, and overlay.
-	 * @param a_isCompute True when the engine is setting up a compute dispatch rather than a draw.
-	 */
-	void Draw(bool a_isCompute);
-
-	/**
 	 * @brief The sun's shadow mask draw (a Utility RenderShadowmask pass): the features that take the shadow cascades from it
-	 * (a_shadowMap, its t4) take them now. Draw calls it for a draw that reaches D3D11, and Drawcall Limit Fix's shadow mask family
-	 * for a draw it takes onto the render graph (that draw never reaches SetDirtyStates' hook). Render thread.
+	 * (a_shadowMap, its t4) take them now. Drawcall Limit Fix's shadow mask family calls it for each. Render thread.
 	 */
 	void OnShadowMaskDraw(ID3D11ShaderResourceView* a_shadowMap);
 	/** @brief Drain transitions before the frame's first rendering pass. */
 	void DispatchSceneTransitions();
 	/**
-	 * @brief The render frame's end, after its Present: feature resets, menu state, descriptor tracking, the render frame
-	 * counter (frameCount). Game time is not here: it is the adopted snapshot's (Timer).
+	 * @brief The render frame's end, after its Present: feature resets, menu state, the render frame counter (frameCount).
+	 * Game time is not here: it is the adopted snapshot's (Timer).
 	 */
 	void Reset();
 
@@ -106,8 +92,6 @@ public:
 	 */
 	float Timer() const;
 
-	/** @brief Selects sphere-normal lighting and TruePBR for the next grass draw. */
-	void SetGrassFlags(bool sphereNormal, bool pbr);
 	/** @brief One-time post-D3D setup: creates resources, probes GPU caps, initializes features. */
 	void Setup();
 
@@ -428,21 +412,6 @@ public:
 	std::atomic<uint32_t> updateRateCap{ 60 };
 	static constexpr uint32_t kUpdateRateCapMax = 1000;
 
-	uint lastVertexDescriptor = 0;
-	uint lastPixelDescriptor = 0;
-	uint modifiedVertexDescriptor = 0;
-	uint modifiedPixelDescriptor = 0;
-	uint lastModifiedVertexDescriptor = 0;
-	uint lastModifiedPixelDescriptor = 0;
-	uint lastExtraDescriptor = 0;
-	uint lastExtraFeatureDescriptor = 0;
-
-	/**
-	 * Updates Lighting shader permutation state from the current render pass.
-	 * @param a_pass The Lighting render pass whose blend state should be inspected.
-	 */
-	void UpdateLightingShaderPermutation(RE::BSRenderPass* a_pass);
-
 	/** @brief Bitflags describing extra shader-specific properties. */
 	enum class ExtraShaderDescriptors : uint32_t
 	{
@@ -542,18 +511,8 @@ public:
 
 	/** @brief Writes SharedBufferDim into the uploaded shared data, for the passes after the upscale. Render thread. */
 	void RefreshBufferDim();
-	/**
-	 * @brief Updates sky shader permutation based on the current render pass.
-	 * @param a_pass The render pass to inspect.
-	 */
-	void UpdateSkyShaderPermutation(RE::BSRenderPass* a_pass);
-	/** @brief The same from a sky object's type and its geometry, used only as a key (DCLF's native sky reads captured values). */
+	/** @brief Sets the sky bits of the permutation from a sky object's type and its geometry, used only as a key (DCLF's native sky reads captured values). */
 	void UpdateSkyShaderPermutation(std::uint32_t a_skyObjectType, const void* a_geometry);
-	/**
-	 * @brief Flags effect shader passes that draw the aurora (sky objects under the sky's aurora root).
-	 * @param a_pass The render pass to inspect.
-	 */
-	void UpdateEffectShaderPermutation(RE::BSRenderPass* a_pass);
 	/**
 	 * @brief Checks whether directional shadows are available for the current scene.
 	 * @returns true if directional shadows are present, false otherwise.
@@ -612,10 +571,6 @@ public:
 	std::uint32_t featureDataBytes = 0;
 
 	PermutationCB permutationData{};
-	PermutationCB permutationDataPrevious{};
-
-	/// Resets the Active Shaders counts once per frame.
-	Util::FrameChecker shaderTrackingFrameChecker;
 	void RequestHistoryReset() { historyResetFrame = frameCount + 1u; }
 	/**
 	* @brief The render frame resets temporal histories: a requested reset, a snapshot event that breaks them (Snapshot::HistoryBreak),

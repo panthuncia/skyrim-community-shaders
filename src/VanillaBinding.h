@@ -5,11 +5,6 @@
 
 struct ID3D11ShaderResourceView;
 
-namespace RE
-{
-	class BSRenderPass;
-}
-
 namespace VanillaBinding
 {
 	/** Which of the shared constant buffers BindSharedConstantBuffers binds. */
@@ -32,7 +27,4 @@ namespace VanillaBinding
 	std::string_view LastSceneDepthId();
 	/** @brief Every id LastSceneDepthId answers: Terrain Blending's two blended depths and the engine's Z-prepass copy. */
 	std::span<const std::string_view> SceneDepthIds();
-	void BindSkyResources(const RE::BSRenderPass* a_pass);
-
-	void BindDrawResources();
 }

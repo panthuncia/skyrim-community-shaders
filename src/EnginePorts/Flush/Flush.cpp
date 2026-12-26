@@ -12,7 +12,6 @@
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/Frame/FrameDriver.h"
 #include "Utils/Switches.h"
-#include "State.h"
 
 #include <algorithm>
 #include <array>
@@ -249,8 +248,6 @@ namespace RenderGraph::Engine::Flush
 		{
 			std::array<void*, 3> up{};
 			void* viaCs = nullptr;         // set when CS called the draw function
-			const char* shader = nullptr;  // the technique's file name, or the ImageSpace shader's name
-			std::int32_t shaderType = -1;  // the last technique's BSShader::Type
 			std::uint32_t vertex = 0;      // RSS.currentVertexShader->id
 			std::uint32_t pixel = 0;       // RSS.currentPixelShader->id
 			std::int32_t target = -1;      // RSS renderTargets[0]
@@ -285,12 +282,6 @@ namespace RenderGraph::Engine::Flush
 
 		void Technique(DrawKey& a_key)
 		{
-			if (const auto* state = globals::state; state && state->currentShader) {
-				const auto* shader = state->currentShader;
-				const auto type = shader->shaderType.get();
-				a_key.shaderType = static_cast<std::int32_t>(type);
-				a_key.shader = type == RE::BSShader::Type::ImageSpace ? static_cast<const RE::BSImagespaceShader*>(shader)->name : shader->fxpFilename;
-			}
 			if (auto* const* vertex = CS_ENGINE_READ(Shaders, RecordTime, globals::game::currentVertexShader); vertex && *vertex)
 				a_key.vertex = (*vertex)->id;
 			if (auto* const* pixel = CS_ENGINE_READ(Shaders, RecordTime, globals::game::currentPixelShader); pixel && *pixel)
@@ -457,8 +448,7 @@ namespace RenderGraph::Engine::Flush
 			}
 			Technique(key);
 			View(key);
-			chain += fmt::format("; technique {} (type {}, vertex {:#x}, pixel {:#x}), target {} depth {}", key.shader ? key.shader : "none", key.shaderType, key.vertex,
-				key.pixel, key.target, key.depth);
+			chain += fmt::format("; vertex shader {:#x}, pixel shader {:#x}, target {} depth {}", key.vertex, key.pixel, key.target, key.depth);
 			logger::error("[ORG] engine draws: engine {} in {} at {}{} was dropped by the engine's context (first from these callers)", SlotName(a_slot),
 				FunctionName(site), Tripwire::DescribeCaller(site), chain);
 			tapError();
@@ -559,7 +549,7 @@ namespace RenderGraph::Engine::Flush
 			config.names[i] = names[i];
 			config.slots[i] = ClassOf(names[i]);
 		}
-		// Before ImageSpace's and Hooks.cpp's DispatchCSShader detours.
+		// Before ImageSpace's DispatchCSShader detour.
 		stl::detour_thunk<DispatchCSShader>(REL::RelocationID(75532, 77329));
 		if (!DispatchCSShader::func.address())
 			logger::error("[ORG] engine draws: the DispatchCSShader detour did not attach; a dropped dispatch names its caller instead");
@@ -577,28 +567,5 @@ namespace RenderGraph::Engine::Flush
 	void SetForeignSubmit(bool (*a_take)(const void* a_caller, void* a_camera, void* a_accumulator))
 	{
 		g_foreignSubmit.store(a_take, std::memory_order_release);
-	}
-
-	void BindVertexShader(ID3D11VertexShader* a_shader)
-	{
-		if (!GraphMode()) {
-			globals::d3d::context->VSSetShader(a_shader, nullptr, 0);
-			return;
-		}
-		// The engine's context handle keeps the bind for its readers. Nothing draws with it.
-		if (!Tripwire::GuestContextInstalled())
-			RenderGraph::Fatal("engine flush", "a vertex shader bind for an engine draw came before the engine's context handle was in place");
-		Tripwire::EngineContext()->VSSetShader(a_shader, nullptr, 0);
-	}
-
-	void BindPixelShader(ID3D11PixelShader* a_shader)
-	{
-		if (!GraphMode()) {
-			globals::d3d::context->PSSetShader(a_shader, nullptr, 0);
-			return;
-		}
-		if (!Tripwire::GuestContextInstalled())
-			RenderGraph::Fatal("engine flush", "a pixel shader bind for an engine draw came before the engine's context handle was in place");
-		Tripwire::EngineContext()->PSSetShader(a_shader, nullptr, 0);
 	}
 }

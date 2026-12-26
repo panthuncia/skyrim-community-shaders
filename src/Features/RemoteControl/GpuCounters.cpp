@@ -179,8 +179,7 @@ namespace GpuCounters
 
 		bool PerfEventSelected(const std::vector<std::string>& a_filters, std::string_view a_name)
 		{
-			constexpr std::string_view kDrawMarkerPrefix = "Draw: CS ";
-			return a_filters.empty() ? !a_name.starts_with(kDrawMarkerPrefix) : MatchingFilter(a_filters, a_name) != nullptr;
+			return a_filters.empty() || MatchingFilter(a_filters, a_name) != nullptr;
 		}
 
 		void SetRangesActive(bool a_active) noexcept

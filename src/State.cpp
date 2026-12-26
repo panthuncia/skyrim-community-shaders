@@ -31,7 +31,6 @@
 #include "Features/Effects11.h"
 #include "Features/ExponentialHeightFog.h"
 #include "Features/HDRDisplay.h"
-#include "Features/HairSpecular.h"
 #include "Features/InteriorSun.h"
 #include "Features/LinearLighting.h"
 #include "Features/PerformanceOverlay.h"
@@ -126,38 +125,6 @@ void State::DispatchSceneTransitions()
 	Feature::ForEachLoadedFeature("OnSceneTransitionReset", [this](Feature* feature) { feature->OnSceneTransitionReset(dispatchedLoading); });
 }
 
-void State::UpdateLightingShaderPermutation(RE::BSRenderPass* a_pass)
-{
-	constexpr auto additiveLighting = static_cast<uint32_t>(ExtraShaderDescriptors::AdditiveLighting);
-	constexpr auto hairNormalFlow = static_cast<uint32_t>(ExtraShaderDescriptors::HairNormalFlow);
-	permutationData.ExtraShaderDescriptor &= ~(additiveLighting | hairNormalFlow);
-
-	if (!a_pass || !a_pass->geometry)
-		return;
-
-	if (HairSpecular::HasNormalFlow(a_pass->shaderProperty))
-		permutationData.ExtraShaderDescriptor |= hairNormalFlow;
-
-	auto* alphaProperty = a_pass->geometry->GetGeometryRuntimeData().alphaProperty.get();
-	if (alphaProperty && alphaProperty->GetAlphaBlending() &&
-		alphaProperty->GetDestBlendMode() == RE::NiAlphaProperty::AlphaFunction::kOne) {
-		permutationData.ExtraShaderDescriptor |= additiveLighting;
-	}
-}
-
-void State::UpdateSkyShaderPermutation(RE::BSRenderPass* a_pass)
-{
-	permutationData.ExtraShaderDescriptor &= ~static_cast<uint32_t>(State::ExtraShaderDescriptors::IsSun);
-	permutationData.ExtraShaderDescriptor &= ~static_cast<uint32_t>(State::ExtraShaderDescriptors::IsMoon);
-	permutationData.ExtraShaderDescriptor &= ~static_cast<uint32_t>(State::ExtraShaderDescriptors::IsSecunda);
-	permutationData.ExtraShaderDescriptor &= ~static_cast<uint32_t>(State::ExtraShaderDescriptors::NoSkyScattering);
-
-	if (!a_pass || !a_pass->shaderProperty)
-		return;
-
-	UpdateSkyShaderPermutation(static_cast<const RE::BSSkyShaderProperty*>(a_pass->shaderProperty)->uiSkyObjectType.underlying(), a_pass->geometry);
-}
-
 void State::UpdateSkyShaderPermutation(std::uint32_t a_skyObjectType, const void* a_geometry)
 {
 	using SkyObject = RE::BSSkyShaderProperty::SkyObject;
@@ -184,28 +151,6 @@ void State::UpdateSkyShaderPermutation(std::uint32_t a_skyObjectType, const void
 	}
 }
 
-void State::UpdateEffectShaderPermutation(RE::BSRenderPass* a_pass)
-{
-	constexpr auto isAurora = static_cast<uint32_t>(ExtraShaderDescriptors::IsAurora);
-	permutationData.ExtraShaderDescriptor &= ~isAurora;
-
-	if (!a_pass || !a_pass->geometry)
-		return;
-	if (!(currentVertexDescriptor & static_cast<uint32_t>(SIE::ShaderCache::EffectShaderFlags::SkyObject)))
-		return;
-
-	const auto sky = CS_ENGINE_READ(Sky, RecordTime, globals::game::sky);
-	if (!sky || !sky->auroraRoot)
-		return;
-
-	for (const RE::NiAVObject* node = a_pass->geometry; node; node = node->parent) {
-		if (node == sky->auroraRoot.get()) {
-			permutationData.ExtraShaderDescriptor |= isAurora;
-			return;
-		}
-	}
-}
-
 void State::OnShadowMaskDraw(ID3D11ShaderResourceView* a_shadowMap)
 {
 	if (globals::features::volumetricShadows.loaded)
@@ -213,50 +158,6 @@ void State::OnShadowMaskDraw(ID3D11ShaderResourceView* a_shadowMap)
 	globals::deferred->CaptureDirectionalShadowMap(a_shadowMap);
 	if (globals::features::skylighting.loaded)
 		globals::features::skylighting.CaptureShadowCascadeSRV(a_shadowMap);
-}
-
-void State::Draw(bool a_isCompute)
-{
-	ZoneScoped;
-	// The draw's shader and pixel descriptor, so a capture tells the engine's draws apart.
-	if (TracyIsConnected && currentShader) {
-		[[maybe_unused]] const auto type = magic_enum::enum_name(currentShader->shaderType.get());
-		ZoneText(type.data(), type.size());
-		ZoneValue(currentPixelDescriptor);
-	}
-	if (globals::features::sceneManager.loaded && !RenderGraph::Engine::GraphMode())
-		globals::features::sceneManager.Update();
-
-	if (permutationData != permutationDataPrevious) {
-		permutationCB->Update(permutationData);
-		permutationDataPrevious = permutationData;
-	}
-
-	if (currentShader && updateShader) {
-		if (currentShader->shaderType.get() == RE::BSShader::Type::Utility) {
-			if (currentPixelDescriptor & static_cast<uint32_t>(SIE::ShaderCache::UtilityShaderFlags::RenderShadowmask)) {
-				// The sun's shadow cascades, from the engine's shadow state: the flush has just applied it (the same view as PS t4),
-				// and under the flush latch it bound nothing. DXVK's view.
-				OnShadowMaskDraw(RenderGraph::Engine::Tripwire::Unwrap(CS_ENGINE_READ(ShadowState, RecordTime, globals::game::shadowState)->GetRuntimeData().PSTexture[4]));
-			}
-		}
-	}
-
-	// SetDirtyStates also runs for dispatches, and currentShader keeps the last graphics technique
-	if (currentShader && !a_isCompute)
-		Feature::ApplyDrawHooks();
-
-	if (currentShader && updateShader && AnnotateDraws()) {
-		BeginPerfEvent(std::format("Draw: CS {}::{:x}::{}", magic_enum::enum_name(currentShader->shaderType.get()), permutationData.PixelShaderDescriptor, currentShader->fxpFilename));
-		SetPerfMarker(std::format("Defines: {}", SIE::ShaderCache::GetDefinesString(*currentShader, permutationData.PixelShaderDescriptor)));
-		EndPerfEvent();
-	}
-
-	// Active Shaders counts draws per frame whether or not the performance overlay is up
-	if (IsDeveloperMode() && shaderTrackingFrameChecker.IsNewFrame())
-		globals::shaderCache->ResetFrameShaderTracking();
-
-	updateShader = false;
 }
 
 State::TonemapOwner State::GetTonemapOwner()
@@ -333,27 +234,19 @@ bool State::HandlePostProcessing(RE::RENDER_TARGET a_output)
 	return true;
 }
 
-void State::SetGrassFlags(bool sphereNormal, bool pbr)
-{
-	constexpr auto sphereNormalFlag = static_cast<uint32_t>(ExtraShaderDescriptors::GrassSphereNormal);
-	constexpr auto pbrFlag = static_cast<uint32_t>(ExtraShaderDescriptors::GrassPBR);
-	permutationData.ExtraShaderDescriptor = (permutationData.ExtraShaderDescriptor & ~(sphereNormalFlag | pbrFlag)) |
-	                                        (sphereNormal ? sphereNormalFlag : 0) | (pbr ? pbrFlag : 0);
-}
-
 /**
  * @brief The render frame's end: resets per-frame state and publishes the render frame counter to off-thread readers.
  *
- * Ends the current profiler frame, resets all loaded features, clears shader descriptor tracking, increments and atomically publishes the frame
+ * Ends the current profiler frame, resets all loaded features, increments and atomically publishes the frame
  * count, and disables reflection and improved snow shaders.
  */
 void State::Reset()
 {
 	globals::profiler->EndFrame();
 
-	// In the graph modes scene settings resolve here, from the adopted snapshot's context (SceneSettingsManager::Capture),
-	// before the features' Reset reads them. D3D11 resolves at the frame's first engine draw (Draw).
-	if (globals::features::sceneManager.loaded && RenderGraph::Engine::GraphMode())
+	// Scene settings resolve here, from the adopted snapshot's context (SceneSettingsManager::Capture), before the features' Reset
+	// reads them.
+	if (globals::features::sceneManager.loaded)
 		globals::features::sceneManager.Update();
 	Diagnostics::Sections::OnPresent();
 	Feature::ForEachLoadedFeature("Reset", [](Feature* feature) { feature->Reset(); });
@@ -362,11 +255,6 @@ void State::Reset()
 	if (!gameSideWrites)
 		WriteCsEngineState();
 
-	lastModifiedPixelDescriptor = 0;
-	lastModifiedVertexDescriptor = 0;
-	lastPixelDescriptor = 0;
-	lastVertexDescriptor = 0;
-	std::memset(&permutationDataPrevious, 0xFF, sizeof(PermutationCB));
 	frameCount++;
 	tonemapOwner.reset();
 	// Publish for off-thread readers (e.g. the MCP listener thread).

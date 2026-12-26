@@ -284,7 +284,7 @@ public:
 
 	// --- Scene Application ---
 
-	/// Called every frame: from State::Draw() in D3D11 mode, from State::Reset() in the graph modes.
+	/// Called every frame, from State::Reset().
 	void Update();
 
 	/// Called by MenuOpenCloseEventHandler once a loading screen closes.

@@ -980,7 +980,7 @@ namespace DCLF::Features::Sky::Native
 			bool blending = false, alphaTest = false;
 			std::uint32_t blendMode = 0;  // the alpha property's pair (AlphaBlendModeOf), 0 for a pair the setup leaves as it finds it
 			bool sourceAlpha = false;     // Linear Lighting decodes its source alpha (LinearLighting::DecodesSourceAlpha)
-			bool aurora = false;          // under the sky's aurora root: CS's IsAurora bit (State::UpdateEffectShaderPermutation)
+			bool aurora = false;          // under the sky's aurora root: CS's IsAurora bit
 		};
 
 		/** @brief Takes a sky-object effect from a geometry under the sky root. Reads the engine. */

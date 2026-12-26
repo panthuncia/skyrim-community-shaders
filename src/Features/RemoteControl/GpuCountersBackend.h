@@ -37,8 +37,7 @@ namespace GpuCounters::detail
 	bool IsSummed(const MetricRequest& a_metric);
 	bool NameMatches(std::string_view a_filter, std::string_view a_name);
 	const std::string* MatchingFilter(const std::vector<std::string>& a_filters, std::string_view a_name);
-	/// Whether a perf event of that name is measured by a capture with these filters. No filters: every range except
-	/// State::Draw's per-shader-change markers (hundreds per frame of ranges without GPU work), measured only when named.
+	/// Whether a perf event of that name is measured by a capture with these filters. No filters: every range.
 	bool PerfEventSelected(const std::vector<std::string>& a_filters, std::string_view a_name);
 
 	/// Sets RangesActive(): whether perf events are forwarded to the backend.

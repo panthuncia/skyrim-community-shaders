@@ -577,8 +577,7 @@ features' keys. An anchor runs after the D3D11 work CS's features do at its hook
     State's last uploads) and copies them into four CBV buffers (`cs.shared.*`, a set per step) in the stage's first pass. Such a client may
     register before CS's first upload has sized the buffers: it is held, and joins the graphs at the first run after they can
     be made. A pass declares them
-    with `SharedConstants::Declare` and pushes `SharedConstants::Index` as the shader's `SHARED` entry. `CS_ORG_SHARED_CONSTANTS_CHECK=1`
-    reads the D3D11 buffers back after each such epoch and logs whether the bytes match (a debug switch: it stalls).
+    with `SharedConstants::Declare` and pushes `SharedConstants::Index` as the shader's `SHARED` entry.
 6.  Textures D3D11 features produce (not engine targets) can be read in place, untracked, through
     `DCLF::GpuTextures::ResolveBinding(srv)` (the ORG deferred composite does, `src/ORGDeferredComposite.cpp`). Keep the binding's
     owner until no submission can read it: the recording that names it retains it (`RecordingContext::Retain` at record time),
@@ -1187,7 +1186,6 @@ commas) is read with `Switches::List`: each item trimmed, empty items left out, 
 | `CS_ORG_ENGINE_DRAW_TAP=1` | Graph modes: an engine draw no port takes (it is dropped) is a tap error instead of a log line. |
 | `CS_ORG_ENGINE_CENSUS_TAP=0` | Graph modes: a game draw outside the engine's draw functions is logged instead of being a tap error. |
 | `CS_ORG_ALIAS_LOG=1` | Log every alias plan's placements, ranks and exclusions (ORG's `autoAliasEnableLogging`), and each pair of one graph's transients that share memory (`Persistent alias overlap: ...`). Each plan line names its epoch and whether it runs in DXVK's stream (`inHostStream`); `Persistent alias epoch N: ... queue slots=...` lists the queues its batches use. The epochs share alias pools; the runtime's alias ledger orders their transients (`GraphHost::SetPrivateAliasEpochs` keeps an epoch out). |
-| `CS_ORG_SHARED_CONSTANTS_CHECK=1` | After each epoch that uploads CS's shared constants, read the D3D11 buffers back and log whether the bytes match (stalls). |
 | `CS_GPU_LOAD=<groups>` | A synthetic GPU load of that many groups each frame (`GpuEventTimers`; a graph pass at the Present anchor with `CS_GPU_TIMERS=graph`). |
 | `CS_GPU_EVENT_TIMERS=<frames>` | Log the GPU event timers every that many frames ("GPU timers from the graph"). |
 | `CS_GPU_TIMERS=graph` | GPU timers from the render graph alone ("GPU timers from the graph"): the profiler makes no D3D11 query, its D3D11 ranges keep CPU times only, `CS_GPU_EVENT_TIMERS` logs the graph's ranges (`[GpuEvents] graph ...`), and `CS_GPU_LOAD` runs as a graph pass at the Present anchor. Default `d3d11`. |
