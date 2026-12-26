@@ -10,6 +10,7 @@
 
 #include "I18n/I18n.h"
 #include "Menu.h"
+#include "RenderGraph/Fatal.h"
 #include "State.h"
 #include "Utils/D3D.h"
 #include "Utils/DebugSection.h"
@@ -293,10 +294,8 @@ void RealRain::SetupResources()
 	blendDesc.RenderTarget[0].DestBlendAlpha = D3D11_BLEND_INV_SRC_ALPHA;
 	blendDesc.RenderTarget[0].BlendOpAlpha = D3D11_BLEND_OP_ADD;
 	blendDesc.RenderTarget[0].RenderTargetWriteMask = D3D11_COLOR_WRITE_ENABLE_ALL;
-	if (FAILED(globals::d3d::device->CreateBlendState(&blendDesc, alphaBlendState.put()))) {
-		logger::error("[Real Rain] Failed to create alpha blend state, refractive rain disabled");
-		return;
-	}
+	if (FAILED(globals::d3d::device->CreateBlendState(&blendDesc, alphaBlendState.put())))
+		RenderGraph::Fatal("Real Rain", "its alpha blend state could not be made");
 	Util::SetResourceName(alphaBlendState.get(), "RealRain::AlphaBlendState");
 	RealRainPasses::Get().Setup();
 }
@@ -553,7 +552,7 @@ RealRain::PerFrame RealRain::GetCommonBufferData()
 	MeasureCameraVelocity(inputs);
 	// Effects 11 replaces the enable flag while it's active
 	const bool enabled = (IsManagedByENB() ? SettingManager::GetSingleton().GetValue<bool>(EffectManager::GetSingleton().ids.enableRain) : settings.Enable) &&
-	                     GetRaindropSRV() && alphaBlendState;
+	                     GetRaindropSRV();
 	// The motion history and the light list feed only the drawn rain. Off, they're skipped, and start afresh when it
 	// draws again
 	const bool drawn = enabled && inputs.raining;
