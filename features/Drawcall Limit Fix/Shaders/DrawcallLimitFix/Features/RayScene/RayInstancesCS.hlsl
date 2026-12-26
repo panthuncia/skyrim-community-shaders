@@ -206,6 +206,11 @@ bool FadedOut(Row a_row, float3 a_fadeNode, out bool a_fading)
 			frame[9] = ObjectsIndex;
 			frame[11] = RangesIndex;
 			frame[12] = PartsIndex;
+			// The structure has one instance at least. Without objects nothing below writes it, and it may name an ended world's.
+			if (ObjectCount == 0) {
+				RWStructuredBuffer<Instance> first = ResourceDescriptorHeap[InstancesIndex];
+				first[0] = (Instance)0;
+			}
 		}
 		return;
 	}
