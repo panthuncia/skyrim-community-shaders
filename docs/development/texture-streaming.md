@@ -98,8 +98,7 @@ commit hook.
 a race comes back on a later frame. The colour epoch's last pass, `cs.dclf.texture-feedback-readback`, copies the words (256 KiB, and 4 KiB for grass) into its
 run's region of a readback buffer. At the next colour commit of that run the copy is done, and the worker reads the newest such copy at its
 tick. A surface reports when its word is of the copy's epoch, the one before or the one after (a later copy tearing the read). Nothing waits,
-and no copy needs a fence or an order with the draws, since each word is valid alone. `dclf:tex-stats` logs how many copies the worker read
-and how many frames old they were. Feedback is compiled in only when streaming is on, so a run without streaming keeps its shaders and
+and no copy needs a fence or an order with the draws, since each word is valid alone. Feedback is compiled in only when streaming is on, so a run without streaming keeps its shaders and
 pipelines. Both toggles apply live; with Use Shader Feedback off the shaders still write and the worker ignores the words.
 
 Feedback runs in every Lighting colour build, alpha-tested ones too. Most builds declare `[earlydepthstencil]` and test EQUAL against the Z-prepass,
@@ -223,19 +222,11 @@ A leak shows as one figure that grows from report to report while the place stay
 | `CS_DCLF_TEX_STREAM_FULL` | Every window the full chain, made as the texture loads: the baseline. No policy, no feedback |
 | `CS_DCLF_TEX_DISTANCE`, `CS_DCLF_TEX_FEEDBACK` | Override the menu's setting; `0` turns one off |
 | `CS_DCLF_TEX_MESH_CHUNKS` | `1`: the estimate uses each mesh's own UV density, by chunk. Read at startup; off by default, since it copies each mesh's vertices once |
-| `CS_DCLF_TEX_STREAM_BASE`, `_BUDGET_MB`, `_RATE_MB`, `_DISTANCE_SCALE`, `_VISIBLE_OFFSET` | Override the menu's tuning. A set budget also overrides `dclf:tex-budget` |
+| `CS_DCLF_TEX_STREAM_BASE`, `_BUDGET_MB`, `_RATE_MB`, `_DISTANCE_SCALE`, `_VISIBLE_OFFSET` | Override the menu's tuning. |
 | `CS_DCLF_TEX_STREAM_DELAY_MS` | A delay before each background build. Shows what late windows look like |
-| `CS_TEX_CENSUS` | The survey, which changes nothing: `dclf:tex-census` writes `texture-census-<n>.json` |
-| `dclf:tex-stats` | Totals, in the log |
-| `dclf:tex-distance=<0\|1>`, `dclf:tex-feedback=<0\|1>` | The demand's two sources |
-| `dclf:tex-force=<top>` | Every window at this top, `-1` for the policy's choice. Still held to the allowance |
-| `dclf:tex-budget=<MiB>` | Memory Limit, `0` for none |
-| `vram-budget-limit` (a step), `CS_VRAM_BUDGET_MIB` | The budget the target is a share of, for every reader of it |
-| `dclf:tex-offset=<mips>` | How far what is on screen may step down over the target |
-| `dclf:tex-dump=<name>` | Every texture's state to `texture-<name>.tsv`, and in the log how many material views draw their shell's current window |
+| `CS_VRAM_BUDGET_MIB` | The budget the target is a share of, for every reader of it |
 
-With cs-test, pass switches with `--set` (a typed key) or a config's `[env]`, for
-example `CS_DCLF_TEX_STREAM_DELAY_MS=100`. A streaming-off baseline needs `CS_DCLF_TEX_STREAM=0`.
+A streaming-off baseline needs `CS_DCLF_TEX_STREAM=0`.
 
 ## Open questions
 

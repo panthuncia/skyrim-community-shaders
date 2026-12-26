@@ -3,7 +3,7 @@
 How an edit to a shader under `Data/Shaders` reaches the render graph's live pipelines without a restart: every compute program
 (`ComputeProgram`) and every Drawcall Limit Fix graphics pipeline. It follows BasicRenderer's PSOManager model: a pipeline registers
 once, generically, with how to build it again, and its consumers bind through the slot it gets. How DCLF builds its programs is
-[dclf-architecture.md](./dclf-architecture.md); the switches and test commands are [dclf-validation.md](./dclf-validation.md).
+[dclf-architecture.md](./dclf-architecture.md); the switches are [dclf-validation.md](./dclf-validation.md).
 
 ## The registry
 
@@ -47,8 +47,6 @@ once, generically, with how to build it again, and its consumers bind through th
 -   CS's **Clear shader cache**, and every full `ShaderCache::Clear`: `DrawcallLimitFix::ClearShaderCache`, every entry.
 -   The shader watcher (`UpdateListener::UpdateCache`): the edited file. An `.hlsl` under `Data/Shaders/DrawcallLimitFix/` leaves
     the D3D11 cache alone.
--   The `org:reload-shaders` test step reloads every entry. `=all` reloads every entry and forces each to be
-    built and swapped. `=<file>` reloads the entries of that file, as the watcher does.
 
 ## Compute programs
 
@@ -100,14 +98,14 @@ sets do) adds a listener (`AddListener`) and adopts once `Generation` moves.
 
 ## Verifying
 
-Run the `shader-reload` cs-test config (an `org:reload-shaders=all` step) and look for:
+Save a shader that is in use, and look for:
 
 -   `[ORG] shader reload asked: every live pipeline, each swapped even if unchanged`
 -   `[DCLF] SPIR-V builds of Data/Shaders/Lighting.hlsl: N shader files tracked as dependencies (sources generation 1)`, which
     shows the sources were read again.
 -   `[DCLF] shader programs: sources generation 1; ... program entries of the files before dropped`
 -   `[ORG] shader reload: N of M pipelines rebuilt (K failed, U unchanged) in S s off the render thread; N new versions at pipeline
-    generation G`. With `=all`, N is M minus K.
+    generation G`.
 -   `[ORG] shader reload R: pipeline generation G: every graph is built again off the render thread; the revision that carries it
     adopts them`
 -   `[DCLF] pipeline lane: registry generation G: X main, Y shadow and Z forward, draw family and refraction pipelines swapped in`

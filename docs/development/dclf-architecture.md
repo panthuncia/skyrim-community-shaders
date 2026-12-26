@@ -62,7 +62,7 @@ the addresses in comments and below are AE 1.6.1170's.
     no second way to get the same result: no copy made when something first asks, no switch that brings an old path back, no
     reader that tries one source and then another. What the one path can't do is fixed there.
 
-The CPU-driven pipeline, an experiment behind `dclf:pipeline=cpu`, suspends policies 1 and 2 while it runs
+The CPU-driven pipeline, an experiment behind `CS_DCLF_PIPELINE=cpu`, suspends policies 1 and 2 while it runs
 ([The CPU-driven pipeline](#the-cpu-driven-pipeline-experiment)).
 
 ### The model
@@ -351,8 +351,7 @@ objects, so nothing pops in and no frame is black.
     draw family waiting`. 10 s after a hold, one of `[DCLF] after the load hold the scene held every geometry the world had at
     the release, in N comparisons; of those attached since, ...` and `[DCLF] not in the scene yet after the load hold: at most N of the
     geometries the world had at the release, ...`, which names the first ones and their references.
--   One line a load: `[DCLF] load hold: N frames, T ms (the loading menu kept open), settled; ...`. The test harness's frame counts
-    skip the hold (`FrameView::LoadShown`), so a run and its `CS_DCLF=0` baseline stay in step.
+-   One line a load: `[DCLF] load hold: N frames, T ms (the loading menu kept open), settled; ...`.
 
 ## Threads
 
@@ -1231,7 +1230,7 @@ changed are written beside the geometry's pointers (`TakeSortPlaces`).
     child edit, so SceneWriterFramework reports it (`SWF_EVENT_CHILDREN_COMPACTED`) and the hook sends the list's slots. Without it a child
     attached later could get the slot that the tree still has for an older one.
 
-**The value check** (`dclf.value_check=n`, off by default) finds a write that no hook reported. At every n-th seal the main thread reads everything in the world,
+**The value check** (`CS_DCLF_VALUE_CHECK=n`, off by default) finds a write that no hook reported. At every n-th seal the main thread reads everything in the world,
 each read with its ticket, and the lane compares it with what it holds once the next such read has come. A value with a higher ticket has been written since. The previous world of a placement isn't compared: the engine copies it without a write that a
 hook sees. The nodes above each object are compared as well, each with its parent and its slot there.
 
@@ -1290,7 +1289,7 @@ a move key, like any reference's. Its writers publish under that reference, so n
 answered. A hook's own counter would move before the lane has applied the edit, and an old answer would be filed under the new number.
 An object whose attach isn't in the tree yet is `Pending`: it tests nothing and is drawn, and the number moves with the next cut, so it is asked for again.
 
-**The check** (`dclf.tree_check=n`, off by default, `SceneRenderer/Gpu/SceneTreeCheck.h`) compares the tree at every n-th cut with `PlainScene`, which gets the same
+**The check** (`CS_DCLF_TREE_CHECK=n`, off by default, `SceneRenderer/Gpu/SceneTreeCheck.h`) compares the tree at every n-th cut with `PlainScene`, which gets the same
 messages and applies them one after the other in the order of their numbers: what is in the world, each object's parent, slot, reference and kind,
 the members of each reference, and the places that geometries sort at. It finds a fault in the tree. A message that no hook sent is missing in both, and
 the value check finds that. The CPU tests run the same comparison on random engines.
@@ -1654,7 +1653,7 @@ costs its dispatch and barriers with or without work. `IndirectDraws::BuildPoint
 rebuilds the graph there, so a frame's passes always match its conditions.
 -   **Interior** (`PassContext::Interior`): the current cell is an interior. Grass's and tree LOD's passes are left out (their culls,
     arguments, counts and the views' face culls). Their draw families already decide nothing to draw without content.
--   **Two-pass occlusion**: the cull mode is occlusion (`dclf:cull=`, `CS_DCLF_CULL`). Without it, the HZB and the whole phase 2 block
+-   **Two-pass occlusion**: the cull mode is occlusion (`CS_DCLF_CULL`). Without it, the HZB and the whole phase 2 block
     are left out, and the depth epoch is portal and frustum culling, the prepass, then colour. Every phase 1 HZB test asks
     `Draws::OcclusionTested`, which also requires the graph built with the HZB pass, so no cull reads a stale pyramid.
 -   Both save GPU ranges more than frame time: an interior's culls and phase 2 block are short, and phase 2 rescues little there.
@@ -2076,7 +2075,7 @@ Switching an integration when its feature is ported:
     path.
 3.  The integration adds the id to its registration's `graphResources`. `view` stays as it is: on the ORG path it must answer the
     export, since the rule compares views. A texture without a D3D11 export registers a `graphId` instead.
-4.  Check one run's log for the `reads the graph resource` line and compare `dclf:shot` images with the feature's switch on and off.
+4.  Check one run's log for the `reads the graph resource` line and compare screenshots with the feature's switch on and off.
 
 A path change mid-scene does not make new main resources. Switching paths while a cell is loaded is less tested than a run that
 starts on either path: check it on AMD before a producer flips its graph path at run time.
@@ -2216,7 +2215,7 @@ root's fade (Features/Fades; `SceneRenderer/Scene/Model/Records.h`, `FadeRootSta
         sort as one group at the fade node's centre, last child first (`StoreForwardSort`). The engine writes no depth there and relies on
         its group 7 order to hide an actor's back parts. Sorted by each part's own bound with no depth, DCLF's faded NPCs drew their
         head as a dark mask over the hair and under the mouth (the "black face" seen on NPCs fading in after a cell load), and no
-        fixed order hides both. Checked with `dclf:npc-alpha` at 0.9 and 0.5 against the engine (`dclf:actors=0`) in the Bannered Mare.
+        fixed order hides both. Checked at alpha 0.9 and 0.5 against the engine in the Bannered Mare.
     -   **Not a difference: shadow lights.** A fading pass has no shadow lights (`numShadowLights` 0, measured on the engine's own
         pass), so Light Limit Fix ignores every shadow-casting light for it, the engine's draw and DCLF's alike. An NPC fading in by
         a shadowed hearth is lit by ambient and the unshadowed lights alone, in both.
@@ -3044,9 +3043,9 @@ triangles. So their pixels are lit once each, in compute, from the IDs the Z-pre
     engine sampler has a twin with it, found through a small per-frame table (`FoliageFeature.cpp`, `FoliageSamplers`). Gradients scaled by
     the bias are not the same: on AMD more than half of the pixels of near leaves then differ from the raster draws'.
 -   **A stale ID is caught by depth,** as for grass, and the lighting runs before the colour draws for the same reason.
--   **The check** (`CS_DCLF_FOLIAGE_CHECK=1`, cs-test's `foliage-check`) draws the trees as before too, and after the colour draws compares
+-   **The check** (`CS_DCLF_FOLIAGE_CHECK=1`) draws the trees as before too, and after the colour draws compares
     what the lighting would write with what they wrote. The log gives, over every 30 frames that show trees, the pixels outside the triangle their ID names, and the
-    differences per target. More than 10% of the pixels apart in a target is an error, which fails the run. Decals and
+    differences per target. More than 10% of the pixels apart in a target is an error. Decals and
     blended terrain are not drawn while the check is on: over a tree they would be in what the raster drew and not in what the lighting would write.
 
 #### LOD gates: the scene side
@@ -3103,8 +3102,6 @@ drawn and comes back before the cover detaches (`Features/Lod/LodCovers.{h,cpp}`
 -   **Visibility from a cell.** The engine drops LOD blocks that its precomputed data says cannot be seen from the player's cell
     (`BGSTerrainNode::IsVisibleFromCell`), and loads them again later. That data is for a camera near the ground, so from the air the ground
     had holes for seconds. The hook answers yes, so every block in range stays loaded and culling decides what is drawn.
--   `CS_LOD_COVERAGE=1` records what covers each cell on every terrain update (`src/Testing/LodCoverage.cpp`), in every mode:
-    a cell can be drawn twice, or by nothing.
 
 ## Views
 
@@ -3495,7 +3492,7 @@ unwalked light keeps its entry.
 
 ## The CPU-driven pipeline (experiment)
 
-A second pipeline, switched live against the GPU one (`dclf:pipeline=auto|gpu|cpu`; Auto draws exteriors GPU-driven and interiors
+A second pipeline, switched live against the GPU one (`CS_DCLF_PIPELINE=auto|gpu|cpu`, or the menu; Auto draws exteriors GPU-driven and interiors
 CPU-driven, and every cell CPU-driven on a GPU with the legacy binding model; `CpuPipelineForCell`, resolved at the Begin that adopts
 the toggles or the cell kind by `UpdateGraphConditions`), to measure how much of DCLF's GPU overhead goes
 when the CPU culls and records instead: the GPU cull (BuildDrawsCS, the HZB, the sorts), the epochs' entry and exit barriers. The GPU path does not depend on it, but for its forward family, which goes through this pipeline
@@ -3508,7 +3505,7 @@ engine boundary are the GPU path's: the same objects are DCLF's; only how they a
 **The frame.**
 -   **View batches.** The snapshot builder makes, with each snapshot made for a CPU graph, one immutable `ViewBatchSet`
     (`SceneRenderer/Render/Snapshot/ViewBatches.cpp`, `MakeViewBatches`): a list per view type (main, decal, forward, refraction, sun, spot,
-    point, the two occluder maps, reflection, first person) of fixed-size SoA batches (4096 lanes by default: `CS_DCLF_CPU_BATCH`, the menu, `dclf:cpu-batch`), ordered
+    point, the two occluder maps, reflection, first person) of fixed-size SoA batches (4096 lanes by default: `CS_DCLF_CPU_BATCH` or the menu), ordered
     by pipeline bucket then object, with resident sequences (one resolved `DrawSequence` per drawn object, partition and view
     class) in a pooled version of their own. FrameValues' producer writes the movers' spheres into the batches' live column of
     its parity.
@@ -3601,7 +3598,7 @@ engine boundary are the GPU path's: the same objects are DCLF's; only how they a
     DCLF's retirement clock counts those signals with the host's submissions (`RenderGraph/Async/Retirement.h`).
 
 **The record modes.**
--   `dclf:cpu-record=indirect` (the default on every vendor, `DefaultRecordMode` in `Toggles.cpp`; `serial`, with pushed colour, was 0.21 ms of GPU time faster on an RTX 5080 and 0.5 ms on an RX 6600): each cull job writes its batch's draws into its frame slot's draw buffer
+-   `CS_DCLF_CPU_RECORD=indirect` (the default on every vendor, `DefaultRecordMode` in `Toggles.cpp`; `serial`, with pushed colour, was 0.21 ms of GPU time faster on an RTX 5080 and 0.5 ms on an RX 6600): each cull job writes its batch's draws into its frame slot's draw buffer
     (`Direct/Recorder.h`, `IndirectDraw`), and the CS thread records one indirect draw per run of a pipeline. An indirect draw cannot
     push per draw, so a draw's instance names its record, which holds its sequence's index and its object word
     (`kDirectFlagDrawRecords`, `DCLFDrawSequence`). Colour therefore always uses the pulled pipelines; pushed draws apply only to

@@ -38,7 +38,7 @@ The reader asks `ScenePublish` (`PlacementOf`, `ShadingOf`, `BoundOf`, `PaletteO
 value, or a new row is not drawn until its record arrives, and the reader calls `Engine::LiveReads::NoteMiss` with its
 `Miss` kind. The run's exit line reports `mirror misses` by kind with examples.
 
-`--set dclf.mirror_strict=true` (`CS_DCLF_MIRROR_STRICT=1`) makes a miss fatal. Use it on every cs-test run of a change to
+`CS_DCLF_MIRROR_STRICT=1` makes a miss fatal. Use it to test every change to
 the scene path: a miss is a write hook coverage gap.
 
 ## Adding a value
@@ -47,13 +47,13 @@ the scene path: a miss is a write hook coverage gap.
    in `src/families/Calls.cpp`, `tests/abi_layout.cpp`, the CHANGELOG, an `SWF_ABI_MINOR` bump and a new version in `cmake/SWFVersion.cmake`), not a CS-local detour.
 2. Subscribe to it, compare the value before and after, and on a change write the record and name the rows that read it.
 3. Read the record downstream. Handle `OutOfWorld`, and count `Unknown` with a `Miss` kind.
-4. Run `native-vulkan+native-tour` and `native-vulkan+quick` with `dclf.mirror_strict=true`.
+4. Play a few places in native Vulkan with `CS_DCLF_MIRROR_STRICT=1`: outdoors, a town and an interior.
 
 ## Writes between a load and its attach
 
 A loader thread finishes a reference's 3D some time before the main thread attaches it. DCLF captures the subtree there, on SWF's 3D
-loaded event, and the attach uses that capture (`SceneRenderer/EngineAccess/Capture/LoadedCapture.h`). `dclf.loaded_capture=false`
-(`CS_DCLF_LOADED_CAPTURE=0`), or `dclf:loaded-capture=0` while the game runs, makes every attach capture its subtree itself.
+loaded event, and the attach uses that capture (`SceneRenderer/EngineAccess/Capture/LoadedCapture.h`). `CS_DCLF_LOADED_CAPTURE=0`
+makes every attach capture its subtree itself.
 
 - **Every write hook marks the object it names** (`LoadedCapture::NoteWrite`) after the engine's store and before it takes its sequence
   number. A mark adds one to a counter chosen by the address. Objects can share a counter, which only refuses a good capture.
@@ -66,25 +66,25 @@ loaded event, and the attach uses that capture (`SceneRenderer/EngineAccess/Capt
   Another plugin that writes below the root in its own object-loaded handler has the same effect, unless it calls a hooked function.
 - What isn't attached within 30 seconds is let go on the engine lane. So is everything when a save is loaded.
 
-`--set dclf.loaded_check=1` (`CS_DCLF_LOADED_CHECK`) checks that each write has a hook: it captures the subtree at
+`CS_DCLF_LOADED_CHECK=1` checks that each write has a hook: it captures the subtree at
 the load, compares that with the attach's capture and with what the scene index reads beside it, and names the hook behind every
 difference (`SceneRenderer/EngineAccess/Capture/LoadedCheck.h`).
 
 - The exit report's `[DCLF] loaded check:` lines count each field by hook, below the root and at the root, and end in `<- OK` or
   `<- DIFFERS`. Differences of the root are only counted, since an attach reads its root again.
-- A difference below the root with no hook is logged as `<- UNNAMED`, and is fatal with `dclf.mirror_strict=true`.
+- A difference below the root with no hook is logged as `<- UNNAMED`, and is fatal with `CS_DCLF_MIRROR_STRICT=1`.
 - It also compares each early capture that an attach used with the attach's own. An old value in it ends in `<- STALE`, and is fatal too.
-- `dclf.loaded_check=2` also edits one field of each kind with no hook told, checks that each edit is found, and puts the value back.
+- `CS_DCLF_LOADED_CHECK=2` also edits one field of each kind with no hook told, checks that each edit is found, and puts the value back.
 
 The exit report's `[DCLF] loaded capture:` lines have the loaders' time and the totals.
 
-`--set dclf.publish_times=true` writes what publishing costs: `publish-times.csv` in the run folder has a row a step, with each write hook's
+`CS_DCLF_PUBLISH_TIMES=1` writes what publishing costs: `publish-times.csv` has a row a step, with each write hook's
 time over all threads (the scene lane's reads, the writer's own reads and the rest), the parts of the seal, and the waits for the
 writers' locks. Their percentiles are in the log's `[SimPub] publish times:` line.
 
 ## Comparing with the engine
 
-`--set cs.mirror_observe_live=true` (`CS_MIRROR_OBSERVE_LIVE=1`) runs the shot audits (`AuditFrameRows`, `AuditFramePalettes`), which
+`CS_MIRROR_OBSERVE_LIVE=1` runs the shot audits (`AuditFrameRows`, `AuditFramePalettes`), which
 compare every drawn row and palette with the engine on the render thread. Those reads are exactly what this rule forbids: they
 race the writers and can crash on a freed object. Use it only to find writers that have no hook.
 

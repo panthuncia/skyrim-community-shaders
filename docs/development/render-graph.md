@@ -130,7 +130,7 @@ place that says how objects are packed:
     more than 10 % of the geometry plus 32 MB.
 -   Objects above 2 MB have a buffer of their own and never move.
 
-`org.relocation_poison` and `org.relocation_overlap_check` find whoever keeps a place that he doesn't hold.
+`ORG_RELOCATION_POISON` and `ORG_RELOCATION_OVERLAP_CHECK` find whoever keeps a place that he doesn't hold.
 
 Each buffer the engine makes is one object, a `RangeItem`. The object's `Current()` is a `Range`: bytes at a place, which never change
 and never move. A moved object gets another range, with the same bytes. The one exception is a plugin that writes into a mesh
@@ -177,7 +177,7 @@ and never move. A moved object gets another range, with the same bytes. The one 
     (checked every frame). When D3D11 cannot make the query then, the owner is parked and a later frame issues it: nothing waits,
     and the query still follows the release.
     A twin keeps its size for life. A development build logs an error for a plain Persistent or History twin that the GPU writes and
-    that is made at the display's or the render size, or a half or a quarter of it; the error fails a cs-test run. An owner that makes
+    that is made at the display's or the render size, or a half or a quarter of it. An owner that makes
     its textures again for a new size says so with `Options::remadeOnResize`. A texture whose size follows a variable is declared
     (`Frame::DeclareTexture2D`,
     `src/RenderGraph/Frame/Declare.h`): a new extent is a new version of the same slot, made on the revision lane and adopted
@@ -253,8 +253,7 @@ and the event timers read them.
     have CPU times only.
 -   `CS_GPU_EVENT_TIMERS=<frames>` (`src/RenderGraph/GpuTimingSource.{h,cpp}`) logs the graph's ranges per Present:
     `[GpuEvents] graph N frames ...` with the graphics queue's span from the first graph range to the last, each queue's
-    time inside graph ranges, then per range the inclusive and self (along its queue) time and calls. `org:gpu-window` windows work
-    the same way. `CS_GPU_LOAD` adds a compute pass at the Present anchor (`GpuLoadPass.cpp`) as a fixed load.
+    time inside graph ranges, then per range the inclusive and self (along its queue) time and calls. `CS_GPU_LOAD` adds a compute pass at the Present anchor (`GpuLoadPass.cpp`) as a fixed load.
 
 Each epoch submission (`MarkEpoch`) records its host frame, the Present it belongs to and the CPU time. The completed-frame callback
 adds that host frame's timestamp pairs (`IStatisticsService::GetCompletedTimestamps`: passes, barrier batches of kept recordings,
@@ -786,7 +785,7 @@ shaders build to DXIL. The rest of native mode is the same code, except:
     device's indirect-command features at setup, and without pipeline sets it draws colour with plain draws only. Shaders read DCLF's buffers through buffer view refs (`DeviceLoad`, `Common/DeviceRef.hlsli`: a raw view's
     heap slot and a byte offset, BasicRHI's `Device::GetBufferViewRef`), the same code on SPIR-V and DXIL.
 
-cs-test configs: `native-d3d12+native-tour`, and `native-d3d12+quick` with `--set org.validation=true` for the debug layer.
+`CS_ORG_NATIVE_VALIDATION=1` turns on the debug layer.
 
 ### Memory write validation
 
@@ -801,26 +800,23 @@ writes, and reads the pass annotations ORG attaches to each list (`Render/Valida
     damaged pad is read back and reported with the allocation it follows and the one above it. Each list's commands with an
     exact destination (copies, clears, attachments) are checked at submission against the pass they are recorded in. Execution
     is unchanged.
--   `ORG_MEMCHECK=content`: the same, and while armed (`ORG_MEMCHECK_FRAMES=<from>-<to>`, or the test command
-    `org.memcheck=<frames>`) every submission goes through a serializer thread that runs one list at a time, waits for it and
+-   `ORG_MEMCHECK=content`: the same, and while armed (`ORG_MEMCHECK_FRAMES=<from>-<to>`) every submission goes through a serializer thread that runs one list at a time, waits for it and
     hashes every device-local buffer in 4 KiB tiles. A tile that changed without a declared write of that range is a finding.
     The graph runs one pass per batch and no async compute (`onePassPerBatch`, `useAsyncCompute`), so a finding names one pass.
     Armed frames take seconds each.
 
 Findings are log lines, `[MEMCHECK] error: <kind> in pass '<pass>' ...` (the first of each kind, pass and resource, the rest
 counted), and `findings.jsonl` and `summary.json` in `CommunityShaders-Memcheck\<time>` beside the log (`ORG_MEMCHECK_DIR`).
-`findings.jsonl` gets each new finding as it is found, and `summary.json` is rewritten every 300 frames and at exit. cs-test
-copies the session folders into the run folder's `memcheck`.
+`findings.jsonl` gets each new finding as it is found, and `summary.json` is rewritten every 300 frames and at exit.
 The kinds: `command-undeclared` (a copy, clear or attachment outside the pass's declared writes, or in a skipped pass),
 `undeclared-write` (a tile changed outside them), `static-write` (a sealed resource changed), `third-party-write` (the same in
 a pass marked third-party), `guard` (a damaged pad), and `unannotated-write`, a warning unless `ORG_MEMCHECK_STRICT=1`, for lists
 that declare nothing (work outside ORG's passes). `ORG_MEMCHECK_STOP=first` ends the game at the first error with
-`fatal: memcheck: <kind> in '<pass>'`. In a test run, the status report's `memcheck` object has the counts.
+`fatal: memcheck: <kind> in '<pass>'`.
 
 `ORG_MEMCHECK_SELFTEST=1` submits one pass that declares bytes 0-4096 of the layer's own buffer and also writes bytes
 8192-12288, at the first present (the first armed one in content mode). It logs `[MEMCHECK] self-test found: command-undeclared`
-and, in content mode, `[MEMCHECK] self-test found: undeclared-write`; these are not errors. The cs-test config `memcheck`
-(`native-vulkan+memcheck`) runs content checks with the self-test; `--set org.memcheck=guards` adds guards to another config.
+and, in content mode, `[MEMCHECK] self-test found: undeclared-write`; these are not errors.
 
 Not covered yet: textures' contents (only their copies, clears and attachments), host-visible memory, pads around committed
 allocations and sub-allocators' ranges, and native D3D12.
@@ -898,7 +894,6 @@ commas) is read with `Switches::List`: each item trimmed, empty items left out, 
 | `CS_GRASS_COLLISION_STATS=1` | Every 120 frames, log the frame's collider and collision-shape counts and the path that ran them (`[GRASS COLLISION] frame N (ORG or D3D11): ...`). |
 | `CS_ORG_SSS_KEEP_APART=1` | Subsurface Scattering's `SSS::DiffuseNoAlbedo` is a history texture, born cleared, to test whether it overwrites other memory. |
 | `CS_ORG_FOG_DEBUG=<n>` | A diagnostic of Exponential Height Fog's graph path (`ORGExponentialHeightFog`). 1: the volumes ignore the scene depth (no conservative-depth culling); 2: DCLF's draws get no volume at t19 and t22, while the graph readers (post-water composite, SSAO composite) still read them by id; 7: the far volume is cleared to no fog every run instead of computed, so every reader sees only the near volume; 8: no temporal history (the volumes neither read nor copy one); 9: every run clears each volume's scattering, conservative depth and both histories to zero before its steps, so the history reads stay but read zeros (the fog looks faint, since 96% of each froxel is the zero history); 10: the same clears as one-shot passes of a second client (`cs.exp-height-fog.reset`): they run at the first run after each build, then again every 600 frames (`FrameAnchors::Rearm`, logged as `debug mode 10 clears the histories again at frame N`). Modes 9 and 10 also turn off the scattering's history check (`historyParameters.w`), so the original symptom shows. Reading them: 9 clean means the history contents are bad, not the reads or the reprojection; 10 clean from the first clear on means bad data got in once (a history read before anything was copied into it) and the blend kept it; 10 going bad again within frames of each clear means the copies keep bringing it in. The fog's textures are versioned, so ORG never aliases them. Outside these modes the scattering treats a history texel that is not finite or is above 65504 (where the half-float integrated volume overflows) as no history, on every path. The first graph frame logs its constants once (`[ORG] Exponential Height Fog: the first graph frame: ...`). |
-| `org:refresh[=<graph id>]` | A test command (`src/RenderGraph/Testing/OrgCommands.h`), not a variable: at the next adoption point, the graphs that looked that id up are built again (every graph without one), through `Builds::Ask`. For stress runs. `org:rebuild` builds every graph again. |
 | `ORG_NV_STABLE_SLOTS=0` | Turns off the workaround for NVIDIA's D3D12 driver that keeps descriptor slots over a size change, to test a later driver ("Hazard: NVIDIA's D3D12 driver keeps old descriptor indices"). |
 | `ORG_RELOCATION_STRESS=<n>` | ORG moves n resources marked ReadOnly at each relocation commit: a new backing, a copy, and new bindless indices, to test the follow path. ORG reads it, and `RenderGraphRuntime::Initialize` passes the switch on (`Service::SetStress`). CS marks a resource ReadOnly once its last write was submitted (`RenderGraph::Relocation::Seal`: Terrain Shadows' heightmap, Volumetric Lighting's noise volume). The VRAM JSON's `relocation` object counts moves, ignored moves by reason and retirements; the ledger shows "Relocations awaiting retirement". Screenshots should match a run without it. `ORG_RELOCATION_STRESS_FRAMES=<n>` stops it after n frames: what its moves left behind must be gone from the next block reports (`ORG_BLOCK_REPORT`). While it runs, a few old copies stay, because the resource moves again before every frame slot has recorded the last move. |
 | `CS_UPSCALE_UNFOCUSED`, `CS_SL_VERBOSE`, `CS_FORCE_FSR_FG` | Upscaling and frame generation diagnostics, read through `Switches`: frame generation and HDR while unfocused (dclf-validation.md), Streamline's verbose log, and forcing the FSR frame generation path. |
@@ -912,7 +907,7 @@ commas) is read with `Switches::List`: each item trimmed, empty items left out, 
 | `CS_ORG_DEFRAG` | Native: ORG's mover (`org::relocation::Mover`) compacts the allocator's shared blocks while video memory use is over the target (`src/Vram/Target.h`); `1`: always, `0`: never. Textures the engine loads from files are sealed and have blocks of their own (`org::MemoryGroup::StaticTextures`), which are compacted too. A block that holds a buffer or a written texture never empties. A worker prepares moves out of the sparsest blocks, and each frame's relocation commit copies and switches up to 32 MB and 64 of them. Only Static textures move; they take new bindless indices, and their native records follow through the relocation journal (`Native::FollowRelocations`). Logs `ORG relocation: mover batch` for the first batches and a `mover, last 10 s` line while anything happens. |
 | `CS_ORG_RAW_ACCESS_CHECK=1` | Native: logs `[ORG raw access] ...` for each raw use of an image the graph tracks (the immediate context's own path, DCLF's GENERAL views), flags races, and logs counts every 600 frames. |
 | `CS_ORG_BINK_SHOT=<n>[,<n>...]` | Saves the Present of each listed decoded Bink frame (main thread, either path) as `dclf-shots/bink-<n>.png`. |
-| `CS_DISABLE_FEATURES=<short name>,...` | Not a graph switch, but read through `Switches::List` (`State.cpp`): those features are disabled at boot for this run only. See dclf-validation.md, "Test harness". |
+| `CS_DISABLE_FEATURES=<short name>,...` | Not a graph switch, but read through `Switches::List` (`State.cpp`): those features are disabled at boot for this run only. See dclf-validation.md, "Switches for one run". |
 | `CS_ORG_RECORDING_TIMESTAMPS=1` | Kept recordings carry ORG's pass timestamps (by default they carry them only while the profiler has a reader, such as the performance overlay). |
 | `CS_ORG_PASS_STATISTICS=0` | No ORG pass timestamps and no readback, in every build. The performance overlay's pass graph then says it has no GPU times. On by default, Release too: with the profiler idle, no timestamp is written. |
 | `ORG_FRAME_PLACEMENT=0` | Each graph packs its own transients. By default the host places every epoch's transients over the whole frame (`GraphHost::SetFramePlacement`). A new layout is an input of a frame revision: its textures' versions, graphs and recordings switch in at one Begin, and nothing else waiting is held up for it. The first one is made once the world has drawn for two seconds. `ORG_FRAME_PLACEMENT_LOG=1` logs the lifetimes, and each submission that still uses a resource's old place ("Frame placement check"). |

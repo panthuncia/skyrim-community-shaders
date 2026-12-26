@@ -5,8 +5,7 @@
 1. **Build.** The [README](../../README.md) lists what to install. Then run `./BuildDev.bat` once: it makes the DLL and the full mod folder. After
    that, `./BuildDevFast.bat` builds the DLL alone and is the fastest.
 2. **Read [Engine rules](./engine-rules.md).** One page: the threads, what may wait, how data crosses threads, and which helper to use.
-3. **Set up cs-test** ([Debugging](./debugging.md#set-up-cs-test-once)) and run `native-vulkan+quick`. It starts the game in a private copy, takes
-   pictures and reports a result.
+3. **Start the game** with your build and look at a place you know. [Debugging](./debugging.md) says how to choose the mode.
 4. **Copy [the feature template](../new-feature-template/NewFeatureReadme.md)**, register it, and see it change the picture.
 5. **Read [Writing ORG passes](./org-passes.md)** while you turn the template into your own feature.
 
@@ -22,7 +21,8 @@
 | Hold a pointer to an engine object | [Lifetimes](./lifetimes.md) |
 | Change threading, snapshots or interpolation | [Native render thread](./render-thread.md) |
 | Change the scene renderer | [DCLF architecture](./dclf-architecture.md), [DCLF layout](./dclf-layout.md) |
-| Fix a flicker, crash or slow frame | [Debugging](./debugging.md), [Testing](./testing.md) |
+| Fix a flicker, crash or slow frame | [Debugging](./debugging.md) |
+| Run the game from a script | [Developer tools](./devtools.md), [Testing](./testing.md) |
 | Support another mod | [Mod compatibility](./mod-compatibility.md), [Known mod issues](./known-mod-issues.md) |
 
 ## All pages
@@ -31,7 +31,7 @@
 - **[Lifetimes](./lifetimes.md)** - Who may hold engine objects, and where they are released
 - **[Known mod issues](./known-mod-issues.md)** - Defects that come from other mods
 - **[VSCode Setup](./vscode-setup.md)** - IDE configuration, extensions, and auto-deploy
-- **[Debugging](./debugging.md)** - Start here when something looks wrong, is slow or crashes: the workflow, which tool to use, and setting up automated game runs
+- **[Debugging](./debugging.md)** - Start here when something looks wrong, is slow or crashes: the workflow, which tool to use, crashes, and the Address Library audit
 - **[Shader Workflow](./shader-workflow.md)** - Fast shader iteration and deployment
 - **[Writing ORG passes](./org-passes.md)** - How to write and schedule render-graph passes in CS: the pass contract, scheduling, recording ahead and on workers, resources, readback, synchronization rules, worked examples
 - **[Porting a feature from D3D11](./porting-features.md)** - For a feature that works in D3D11: what changes, the order of work, reaching the scene shaders, and what usually goes wrong
@@ -51,7 +51,8 @@
 - **[External mod requirements](./external-mod-requirements.md)** - Per mod, what it would change for DCLF to draw it without workarounds (RaceMenu first)
 - **[CS plugins API needs](./cs-plugins-api.md)** - What a CS plugins API needs, built on ORG's contributor ABI and SWF: the consumers per mode, the capabilities, the constraints, the `src/Compat` workarounds it would remove, open questions
 - **[Native render thread](./render-thread.md)** - Native mode's render thread: frame snapshots, the game and render halves, where each part lives, the rules that keep it correct, how to test it, and what is open
-- **[Testing](./testing.md)** - How CS is tested: cs-test, the lab slots, configs and what a run checks
+- **[Developer tools](./devtools.md)** - Automated game runs: setting up cs-test, reading a run, flicker hunts, page heap and sharing one machine
+- **[Testing](./testing.md)** - The contract between cs-test and the game: configurations, commands, the status file and what a run checks
 - **[DCLF hot reload](./dclf-hot-reload.md)** - How a shader edit reaches the render graph's live pipelines without a restart
 - **[Shader cache](./shader-cache.md)** - The V2 shader store
 - **[ORG FX runtime](./org-fx-runtime.md)** - How Effects11 loads ENB-style `.fx` presets and runs them on the render graph

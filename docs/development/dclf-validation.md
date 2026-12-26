@@ -23,8 +23,7 @@ Every engine address here is Skyrim AE 1.6.1170's, the only runtime DCLF install
 
 ### How switches are read
 
--   Every switch is read through one reader, `src/Utils/Switches.h`: the environment first, then a test configuration's `dclf_ini`,
-    then `<Documents>\My Games\Skyrim Special Edition\SKSE\CommunityShaders-DCLF.ini`, a flat `NAME=value` file beside
+-   Every switch is read through one reader, `src/Utils/Switches.h`: the environment first, then `<Documents>\My Games\Skyrim Special Edition\SKSE\CommunityShaders-DCLF.ini`, a flat `NAME=value` file beside
     `CommunityShaders.log`. The file exists because Mod Organizer 2 hands the game its own environment block, so variables a
     launcher exports may never arrive. `src/Utils/SwitchTable.h` lists every switch.
 -   DXVK's and the Vulkan loader's own variables reach them only through the environment. `CommunityShaders.env` beside the log
@@ -38,8 +37,8 @@ Every engine address here is Skyrim AE 1.6.1170's, the only runtime DCLF install
     that nothing registered is listed as `UNKNOWN (read by nothing)`, so a misspelt or removed switch does not silently do nothing.
 -   It also prints `[DCLF] featureset: full ...`, or warns `[DCLF] featureset: REDUCED by ...` naming each feature switch set to
     a narrowing value. A validation or timing run must show `full`.
--   Most feature switches are the seeds of live toggles: the DCLF menu, or a `dclf:<toggle name>=0|1` cs-test step, changes
-    them in a running game.
+-   Most feature switches are the seeds of live toggles: the DCLF menu changes them in a running
+    game.
 
 Defaults: a feature marked "on" is on when unset. "Unless 1" means any value other than `1` turns it off; "unless 0" means
 only `0` turns it off. Parity, diagnostic and test switches are off unless set.
@@ -50,9 +49,9 @@ only `0` turns it off. Parity, diagnostic and test switches are off unless set.
 | --- | --- | --- |
 | `CS_DCLF` | on (unless 0) | `0`: DCLF does not install. Graph mode cannot run without it, and outside graph mode DCLF never installs. |
 | `CS_DCLF_CULL` | `occlusion` (`frustum` on AMD) | `off`, `frustum` or `occlusion`: GPU culling. `off` and `frustum` count as a reduced featureset. AMD defaults to `frustum` while its HZB reads back empty. |
-| `CS_DCLF_PIPELINE` | `auto` | `auto`: exteriors GPU-driven, interiors CPU-driven; `gpu` or `cpu`: every cell (dclf-architecture.md, "The CPU-driven pipeline"). Live: `dclf:pipeline=auto\|gpu\|cpu`, from the next build point. |
-| `CS_DCLF_CPU_RECORD` | `indirect` on every vendor | `serial`: the CS thread records each draw. `indirect`: the cull jobs write draws (needs pulled colour, 0.21 ms of GPU time on an RTX 5080). Live: `dclf:cpu-record=indirect\|serial`. |
-| `CS_DCLF_CPU_BATCH` | 4096 | The CPU pipeline's batch lanes, rounded up to a multiple of 8. Live: `dclf:cpu-batch=`. |
+| `CS_DCLF_PIPELINE` | `auto` | `auto`: exteriors GPU-driven, interiors CPU-driven; `gpu` or `cpu`: every cell (dclf-architecture.md, "The CPU-driven pipeline"). The menu changes it live, from the next build point. |
+| `CS_DCLF_CPU_RECORD` | `indirect` on every vendor | `serial`: the CS thread records each draw. `indirect`: the cull jobs write draws (needs pulled colour, 0.21 ms of GPU time on an RTX 5080). The menu changes it live. |
+| `CS_DCLF_CPU_BATCH` | 4096 | The CPU pipeline's batch lanes, rounded up to a multiple of 8. The menu changes it live. |
 | `CS_DCLF_PLAIN_SNOW_SPARKLE` | on (unless 1) | `0`: a snow layer with a plain material (vanilla glaciers and ice) draws without sparkle instead of the Snow class's default. See [the engine bugs](#in-the-engine). |
 | `CS_DCLF_TREE_LIST_ALL` | **off** | `1`: the tree manager's list loop gets DCLF's verdict for every `BSTreeNode` DCLF lists; off: for the trees DCLF owns alone. |
 | `CS_DCLF_VIEW_OCCLUSION` | each set's own | `<set>:twopass` or `<set>:frustum`, comma-separated: the named view set culls in two passes against its own depth pyramid (needs gpu-occlusion), or by its frustum only. `0`: every set by its frustum only (view-sets.md). |
@@ -84,11 +83,10 @@ Each compares a live path with a reference built from scratch and flags every mi
 | `CS_DCLF_SHADOW_EVENTS` | On the CPU pipeline. `1`: how often each local shadow light's map could be kept, told by the objects, the caster set, the fades and the light itself that changed (`Gpu/ShadowEvents.h`), and else the first reason why not, every 600 renders (`[DCLF] shadow events`). It counts twice: with the light's own radius, and with one that is held while the light flickers. The jobs' own time is in the report. `2`: also compares each map that could be kept with the casters and rows this render draws (`Direct/ShadowEventCheck.cpp`), and logs what changed without an event (`[DCLF] shadow event check`). Not for timing. Nothing is skipped. |
 | `CS_DCLF_SHADOW_SKIN_AUDIT` | `1`: every shadow epoch checks each skinned caster input against the key slot table its latch holds, as the pulled vertex stage reads it. It logs `[DCLF] shadow skin audit` warnings for a slot whose technique lacks SKINNED (drawn unskinned), a slot past the table (decoded by the bucket's layout), a slot layout other than the geometry's, or an input geometry other than the object's, plus totals every 600 frames. |
 | `CS_DCLF_RELEASE_GUARD` | `1`: the engine objects' last releases on DCLF's threads (the scene lane, the pool), counted and named by class (`NiRefObject::DeleteThis` patched). |
-| `CS_DCLF_MESH_DAMAGE` | `index`\|`vertex` (`dclf.mesh_damage`): a capture shuffles the index pool range or the vertices of the object LOD mesh with the most pixels before it checks the meshes, to show that the [mesh check](./diagnostic-capture.md#the-captures-mesh-folder) finds it. `mesh/damage` in `manifest.json` is `ok` when it did. The damage stays until the mesh is loaded again. |
+| `CS_DCLF_MESH_DAMAGE` | `index`\|`vertex`: a capture shuffles the index pool range or the vertices of the object LOD mesh with the most pixels before it checks the meshes, to show that the [mesh check](./diagnostic-capture.md#the-captures-mesh-folder) finds it. `mesh/damage` in `manifest.json` is `ok` when it did. The damage stays until the mesh is loaded again. |
 | `CS_CAPTURE_CONTENTS` | Which passes' writes a capture [copies from its anchor frame](./diagnostic-capture.md#the-passes-contents). Empty: every epoch's. `0`: no anchor frame, so no `frame/b/`, `frame/contents.*`, `mesh/` or pictures in `screen/`. Else epoch names separated by `;`, as `frame/schedule` has them (`CS DCLF: Z-prepass;CS stage: deferred+water`). `full:<part of a name>` also copies those textures in full, `full:*` every aliased transient. |
 | `CS_CAPTURE_BUDGET_MB` | Default 512. The host memory for those copies. More than the default also takes the textures around the composite whole, not only the middle of the screen, and with `1024` nearly every later picture has room. What has no room is left out and listed in `manifest.json`. |
 | `CS_TEST_PASS_FAULT` | Test only. A wrong constant for one pass, which `capture.py trace` must reach from the screenshot: `vignette-nan` or `ssgi-constant`. |
-| `CS_TEST_CONTENTS_RENDERDOC` | Test only. `1`: RenderDoc, when it is loaded, captures the frame in which the copies are taken. |
 | `CS_CAPTURE_POSES` | Default on. `0`: captures leave out the [poses folder](./diagnostic-capture.md#the-captures-poses-folder). |
 | `CS_CAPTURE_BONE_WATCH` | `1`, or up to four bone names separated by commas: while a capture records, hardware watchpoints on the player's bones (`1`: `NPC R Finger21 [RF21]` and `NPC R Hand [RHnd]`; world translation, then local while debug registers last) log every write's thread and module offsets into the poses folder. Refused when `CS_SIM_LANE_WATCH` is on: both use the debug registers. |
 | `CS_CAPTURE_POSE_FAULT` | Test only. `bone`: 120 updates into a capture, the player's `NPC R Finger21 [RF21]` moves 10 units along x before the writer records it. `palette`: at the same point one render draws the player's hand skin with the rows it drew 30 renders before. `tools/dclf-capture-poses.py` must report both. |
@@ -101,18 +99,11 @@ Each compares a live path with a reference built from scratch and flags every mi
 | `CS_DCLF_STAGE_DUMP` | `<dir>`: every DCLF stage request's compile inputs, the Lighting programs' descriptor pairs and the pulled rewrite's options, as JSON lines in `<dir>/stages.jsonl`, to compile the same stages offline. |
 | `CS_DCLF_TABLE_START` | `small`: the growable GPU tables start with a few rows, so growth runs early and often. |
 
-### Test harness
-
-Runs are cs-test configs (`tools/cs-test/README.md`, contract in [testing.md](./testing.md)). Their steps are the
-test commands: the generic ones (`shot`, `move`, `turn`, `feature`, `pov`, `draw`, `cast`, `face-female`, `morph-female`,
-`mark`, `signal`, `exit`, ...), the render graph's `org:<name>` and DCLF's `dclf:<name>` (`Diagnostics/TestHarness.cpp`):
-`dclf:<toggle name>=0|1` (a live toggle), `dclf:cull=`, `dclf:pipeline=`, `dclf:cpu-record=`,
-`dclf:compat=0|1` and `dclf:compat-report`, `dclf:foreign-write=<n>`. `capture` and `telemetry` are generic.
-The other switches a test run sets:
+### Switches for one run
 
 | Switch | Format | Effect |
 | --- | --- | --- |
-| `CS_DISABLE_FEATURES` | `<short name>,...` | Those features are disabled at boot for this run only (the saved "Disable at Boot" settings are not changed). Read through `Switches::List` (`State.cpp`). Set it in the environment or a test configuration, not the switches file, so it does not carry over to later runs. Such a run compiles on demand: give its first shot `wait = "shaders"`. |
+| `CS_DISABLE_FEATURES` | `<short name>,...` | Those features are disabled at boot for this run only (the saved "Disable at Boot" settings are not changed). Read through `Switches::List` (`State.cpp`). Set it in the environment, not the switches file, so it does not carry over to later runs. Such a run compiles on demand: wait for the shaders before you judge a picture. |
 | `CS_DCLF_LATE_POSE` | `0\|1` | `0`: the player's parts Improved Camera hides after the shadow maps are not looked for; `1`: they are looked for in first person without the plugin too. |
 | `CS_DCLF_TEX_STREAM_FULL` | `1` | Every texture window is the full chain, made as the texture loads (the streaming baseline). |
 | `CS_DCLF_TEX_STREAM_DELAY_MS` | `<ms>` | A delay before each background window build, to see late windows. |
@@ -122,7 +113,7 @@ The other switches a test run sets:
 | Switch | Default | Meaning |
 | --- | --- | --- |
 | `CS_DCLF_SHRINK` | on | When the growable scene buffers give memory back (one policy, `PooledBackings::Shrink`): a buffer asked at most a quarter of its capacity for 5 s gets a version at the fresh size for that window's peak. `off`: grow-only; `eager`: at the first such ask, for stress and parity runs. |
-| `CS_DCLF_SUN_REUSE` | on | Native modes reuse the far sun cascades' maps for up to 8 and 16 frames (`Shadows/Native/SunReuse.h`). `0` draws every cascade every frame. `dclf:sun-reuse=0\|1` switches it in a session. |
+| `CS_DCLF_SUN_REUSE` | on | Native modes reuse the far sun cascades' maps for up to 8 and 16 frames (`Shadows/Native/SunReuse.h`). `0` draws every cascade every frame. |
 | `CS_DCLF_TEX_STREAM_BASE` | 128 | Texture streaming's base window, its largest side. |
 | `CS_DCLF_TEX_STREAM_BUDGET_MB` | none | A limit on memory use under the video memory target, in MiB, that texture streaming keeps to. |
 | `CS_DCLF_TEX_STREAM_RATE_MB` | 256 | Texture upgrades started per second, in MiB. |
@@ -150,13 +141,11 @@ switches file all set it. Those marked "lab" are compiled out of Release builds 
 | Switch | Where | Meaning |
 | --- | --- | --- |
 | `CS_TEST_CRASH` | `CrashDump.cpp`, lab | `<seconds>`: a worker thread faults that long after load, to test the crash dump path ([Crash triage](#crash-triage)). |
-| `CS_TEST_PIN_COMPOSITE_SIZE` | `ORGDeferredComposite.cpp`, lab | `1`: the deferred composite keeps the smallest size it ever had, so a change to a larger render size leaves the rest of the screen without its work. A capture's `screen/summary.txt` must name it. |
 | `CS_HANG_WATCHDOG`, `CS_TEST_HANG`, `CS_TEST_MAIN_HANG` | `HangWatchdog.cpp` (the `CS_TEST_` ones: lab) | See [Hangs](#hangs). |
-| `CS_AB_PROBE` | `Vram/MemProbe.h`, lab | `1`: a row of memory figures a second in `CS-AB-memory.csv`, which `tools/cs-test/compare.py` reads. |
 | `CS_RENDERDOC_DLL` | `Features/RenderDoc.cpp` | The RenderDoc DLL to load instead of the installed one. |
 | `CS_RENDERDOC_REF_ALL` | `Features/RenderDoc.cpp` | `0`: RenderDoc's "reference all resources" option off (on by default: DXVK resources outlive its frame tracking). |
 | `CS_STREAMLINE_DLSS` | `Upscaling/Streamline.cpp` | `0`: Streamline loads neither DLSS nor DLSS-G (DLSS-G's plugin adds `VK_NV_optical_flow` even when DXVK runs on another vendor's GPU). |
-| `CS_TEX_CENSUS` | `TextureStreaming/Census.cpp`, lab | `1`: the texture survey; `dclf:tex-census` writes `texture-census-<n>.json` ([texture-streaming.md](./texture-streaming.md)). |
+| `CS_TEX_CENSUS` | `TextureStreaming/Census.cpp`, lab | `1`: the texture survey ([texture-streaming.md](./texture-streaming.md)). |
 | `CS_GPU_COUNTERS_<suffix>` | `RemoteControl/GpuCounters.cpp`, lab | The vendor-neutral names of the range capture's `CS_NVPERF_<suffix>` (`RANGES`, `METRICS`, `START_FRAME`, `SAMPLES`, `CSV`); either works. |
 | `CS_NVPERF_MIN_SAMPLES`, `CS_NVPERF_MAX_SAMPLES`, `CS_NVPERF_MAX_REPEATS`, `CS_NVPERF_HALF_WIDTH` | `RemoteControl/GpuCountersTrace.cpp`, lab | A template trace's statistics bounds ([nsight-perf.md](./nsight-perf.md)). |
 | `DXVK_SHADER_DUMP_PATH` | DCLF's `DrawPipelinesImpl.h`, env | DXVK's own variable; DCLF also writes each pipeline's pixel SPIR-V there, named by its label. |
@@ -237,7 +226,7 @@ build with them, run `cmake --preset Release -DCS_DCLF_DIAGNOSTICS=ON`, then `cm
 (`BuildReleaseProfile.bat` configures again and turns them back off).
 
 The player-facing parity mode (`Diagnostics/PlayerParity.cpp`): the menu's "Watch for changes other plugins make",
-`CS_DCLF_PLAYER_PARITY=1` at the start, or `dclf:compat=0|1`. It runs only checks that leave the main path as it is. It uses
+or `CS_DCLF_PLAYER_PARITY=1` at the start. It runs only checks that leave the main path as it is. It uses
 mirror parity's probe and check. It also takes the leak observer's set
 members drawn natively, and the mirror's evictions (a subtree that left the world by no hooked detach). Its observers are
 switchable (`SceneRenderer/Observe/Hooks.h`, `SubscribeSwitchable`). The render thread switches them at `FrameBegin`. While the monitor is
@@ -247,9 +236,8 @@ Each missed difference, leak or eviction is an offender. A node or geometry offe
 probe tags every record with the form ID of the nearest ancestor with user data. A property or alpha offender is keyed by the
 shared object, since one write shows on every instance of the mesh, and lists the references it was found under. Each new
 offender logs one `<- OFFENDER` line. The menu lists them. The [diagnostic capture](./diagnostic-capture.md) writes the report
-as `compat.txt` while the monitor is on, and `dclf:compat-report` writes `CommunityShaders-DCLF-Compat-<time>.txt` beside the log. The report holds the build, the game version, the offenders with
+as `compat.txt` while the monitor is on. The report holds the build, the game version, the offenders with
 reference, base object and plugin, the load order and the SKSE DLLs. Turning the monitor on starts a fresh list.
-`dclf:foreign-write=<n>` makes offenders to check it with.
 
 ### Lines in every report
 
@@ -332,7 +320,7 @@ engine destructor run off the main thread can run Havok teardown and crash.
 ### The validation run
 
 One run of about 60 seconds validates a step:
--   The camera moves and turns, so cells load and LOD swaps happen: `move` and `turn` steps (units and degrees per frame). A still camera hides alpha-test holes and most culling cases; rotation alone reaches
+-   The camera moves and turns, so cells load and LOD swaps happen: walk and turn. A still camera hides alpha-test holes and most culling cases; rotation alone reaches
     few cases.
 -   `CS_DCLF_PARITY=1` with `CS_DCLF_STATS=1`.
 -   The full featureset: the log shows `[DCLF] featureset: full`, and no `UNKNOWN` switch.
@@ -363,60 +351,37 @@ Before reading parity or timing, check in each run's log:
     the game process.
 -   **No parity switches** in a timing run, and the full featureset.
 -   Compare alternating runs, never single runs: two runs of one build differed by more than a step's gain.
--   **Sequence the run in game, never from outside.** Every step goes in the cs-test config; a script that watches the log
-    to swap files or call DevBench races the frames (a reload asked 10 frames after a file swap ran before the swap landed).
-    Steps that help:
-    -   A step's `wait` holds it until a condition holds: `reload` (the last `org:reload-shaders` finished and its rebuilt
-        pipelines swapped in; one takes ~20 s), `settled` (the frames draw under the requested toggles on the pipeline they
-        choose; at once with the feature off), `nvperf` (the last NvPerf capture done), `signal:<name>` (a remote client's
-        `signal=<name>`) and `shaders` (Community Shaders' compile queue is empty: a run that compiles on demand, as
-        `CS_DISABLE_FEATURES` makes one, has every shader in view built).
-    -   `capture[=<seconds>]` takes a [diagnostic capture](./diagnostic-capture.md) at the next Present (no Explorer window, nothing on the clipboard).
-    -   `graph-trace` writes every attached epoch's schedule at the next frame (passes in order, their barriers with each
-        resource's state before and after, and cross-queue waits) to `<log directory>/graph-trace-<frame>/epoch-<n>.txt`, to see
-        which pass writes what another epoch reads. `CS_ORG_GRAPH_RESOURCES_FRAME=<n>` does the same at frame n.
-        `configs/river-trace.toml` takes one just before its first shot.
-    -   `telemetry=<label>` starts a BasicTelemetry session for a phase, and `telemetry=off` ends the last. Each writes per-Present frame times, scope totals, off-CPU stalls and DCLF's zones by thread to `<log directory>/dclf-telemetry`, and a frame time summary and each thread's DCLF zone time to the log. DCLF's zones are `DCLF_ZONE` / `DCLF_ZONE_NAMED` (`Utils/Zones.h`), which open a Tracy zone and, during a phase only, a BasicTelemetry scope and a per-thread tally, so they record in builds without Tracy too. Use them in place of `ZoneScopedN` / `ZoneNamedN` under the tree.
-    -   `mark=<label>` marks a phase's boundary in the log; `org:gpu-window=<label>` makes the GPU event timers
-        (`CS_GPU_EVENT_TIMERS`, with an interval too large to reach) log the frames from there to the next window as one block,
-        frames in flight included ("[GpuEvents] window '<label>'"; `-` is not logged).
-    -   `org:nvperf=<range>|<range>...[#<samples>]` starts an NvPerf capture at that frame.
-
-    DevBench's `communityshaders.dclf` queues one such command line (`<command>[=<arg>]`, or a console command) for the next
-    Present.
+-   **Change one thing between runs, never in the middle from outside.** A script that watches the log to swap files races the frames.
 
 ### The Vulkan validation layer
 
-In the lab, `org.validation=true` (`CS_ORG_NATIVE_VALIDATION`) loads the layer in native Vulkan, and its messages are the
+`CS_ORG_NATIVE_VALIDATION=1` loads the layer in native Vulkan, and its messages are the
 "Vulkan validation:" lines of `CommunityShaders.log`. The layer reads its settings from the environment
 (`VK_KHRONOS_VALIDATION_VALIDATE_CORE=1`, `_VALIDATE_SYNC=1`, `_GPUAV_ENABLE=1`). It stops after 10 reports an id, which hides
 how many sites an id has: `VK_KHRONOS_VALIDATION_DUPLICATE_MESSAGE_LIMIT=400`.
 
-Outside `org.validation`, `VK_INSTANCE_LAYERS`
-alone loads no layer through Mod Organizer 2; `VK_LOADER_LAYERS_ENABLE=*validation` does.
+Without that switch, `VK_INSTANCE_LAYERS` alone loads no layer through Mod Organizer 2; `VK_LOADER_LAYERS_ENABLE=*validation` does.
 
--   **`native-vulkan+core-validation`** runs core validation over the start location, the menus, the
-    upscalers, FSR frame generation, a resize, cell loads and a short flight, and fails on any validation error. A shot does not show
-    generated frames: look at the window for those.
-
+-   **What to cover** with core validation: the start location, the menus, the upscalers, FSR frame generation, a resize, cell loads
+    and a short flight. There must be no validation error.
 -   GPU-assisted validation disables itself on DCLF's indirect-bindable pipelines ("Unable to instrument shader using
     VkIndirectExecutionSetEXT"), and synchronization validation does not see descriptor-heap accesses. Neither checks DCLF's
-    passes. `CS_ORG_DEVICE_GENERATED=0` (lab: `org.device_generated=false`) turns those pipelines off and keeps GPU-AV on.
--   With `org.validation` on, BasicRHI makes every pipeline from SPIR-V: the module identifier and pipeline binary stores are off,
+    passes. `CS_ORG_DEVICE_GENERATED=0` turns those pipelines off and keeps GPU-AV on.
+-   With `CS_ORG_NATIVE_VALIDATION` on, BasicRHI makes every pipeline from SPIR-V: the module identifier and pipeline binary stores are off,
     since the layer can't check or instrument a pipeline made from either. Builds from before that change need
     `BASICRHI_VK_MODULE_IDENTIFIERS=0` on NVIDIA.
--   Messages that are not DCLF's, which earlier runs showed (none appears in the native `core-validation` run):
+-   Messages that are not DCLF's, which earlier runs showed (none appears in native mode):
     `VUID-VkDeviceCreateInfo-ppEnabledExtensionNames-03328`, `VUID-VkImageMemoryBarrier-newLayout-01198` (Streamline's copies of
     tags that are valid only at the call: it moves them to an undefined layout. CS tags FSR frame generation's inputs with longer
     lifecycles, so none is made; DLSS-G's still are), `VUID-vkQueueSubmit2-semaphore-03868` (swapchain semaphore reuse) and
-    `VUID-vkAcquireNextImageKHR-semaphore-01779`. With FSR frame generation the layer also warns, without failing the run, of FFX's
+    `VUID-vkAcquireNextImageKHR-semaphore-01779`. With FSR frame generation the layer also warns of FFX's
     own luma history format (`rw_luma_history`) and of a descriptor pool without storage buffers. In guest, DXVK's log leaves out
     `VUID-VkGraphicsPipelineCreateInfo-pDynamicStates-00749`: FFX makes its swap chain's UI pipelines with line width 0.
 
 ### The CPU-driven pipeline
 
-A/B it within one launch ([Timing runs](#timing-runs)): steps switch `dclf:pipeline=cpu` and back, then
-`dclf:cpu-record=serial`, each at its own frame. A pipeline switch rebuilds the graph at the next build point,
+A/B it within one launch ([Timing runs](#timing-runs)): switch the pipeline to CPU in the menu and back, then
+the record mode to serial. A pipeline switch rebuilds the graph at the next build point,
 so expect one frame-start wait line per switch. Frame time is the `[Perf]` line's; the `[CPU]` line gives the cull time on the pool
 and the record time on DXVK's CS thread, which the CPU pipeline moves the GPU's cost to, and the render-thread budget line its
 render-thread share. Before trusting a CPU run, check the `[CPU]` line: every site with callbacks (shadow, depth, colour,
@@ -426,13 +391,10 @@ and state); with the shadow site on it loses the device (dclf-architecture.md, "
 
 ### Other runs
 
--   **Cell-load stress:** a flight across cells (a `move` step), or `console` steps with
-    `coc` (for example `coc WhiterunDragonsreach`, then `coc Riverwood`).
--   **Graph rebuild:** an `org:rebuild` step. Expect one frame-start wait line, no withdrawal, and sequences
-    above 0 after it.
+-   **Cell-load stress:** a flight across cells, or `coc` in the console (for example `coc WhiterunDragonsreach`, then `coc Riverwood`).
 -   **Growth:** `CS_DCLF_TABLE_START=small` makes every growable table grow early and often.
--   **Weather and feature paths:** a `console` step `fw 10a241` makes it rain (the precipitation mask);
-    `player.damageav stamina 1000` exercises Advanced Skin's wetness; `pov=first` and `draw=1` steps exercise first person;
+-   **Weather and feature paths:** `fw 10a241` in the console makes it rain (the precipitation mask);
+    `player.damageav stamina 1000` exercises Advanced Skin's wetness; first person with a drawn weapon exercises the first-person passes;
     `player.sendanimevent attackStart` with spawned enemies gives blood decals.
 -   **Places** that cover the classes: Riverwood (waterfall foam, mist, the river, bridge spray), an inn with candles and a fire
     (refraction, particles, light cards), Whiterun and Dragonsreach (an interior with portals), a dungeon, and save and load.
@@ -465,7 +427,7 @@ and state); with the shadow site on it loses the device (dclf-architecture.md, "
 
 -   **The render thread watchdog** (`HangWatchdog.cpp`) writes a report when no Present has happened for 15 s
     (`CS_HANG_WATCHDOG=<seconds>`, 0 turns it off). It starts at data load and only counts while the game has the foreground,
-    or once it has seen the game present without it (`bAlwaysActive`, test runs on another monitor). It does nothing while a
+    or once it has seen the game present without it (`bAlwaysActive`). It does nothing while a
     debugger is attached. The crash dump helper writes the report from outside the game: `CommunityShaders-Hang-<time>.txt`
     beside the log, with every thread's stack and the stuck thread first (symbols from the PDBs beside the modules), and a
     minidump `CommunityShaders-Hang-<time>.dmp` for cdb or WinDbg. The log has `[HANG]` lines: the stall, the report written,
@@ -499,15 +461,15 @@ and state); with the shadow site on it loses the device (dclf-architecture.md, "
     module before `vkCreateShaderModule`, so no store artifact has the dump's shader hash. Lowering is deterministic: run the same
     build on the same GPU with `BASICRHI_VK_DUMP_LOWERED=<dir>` (a short load is enough, no crash needed; it also turns the module
     identifier cache off, so every module is lowered) and look the hash up among those modules. A module's cbuffer names, such as
-    `FrameValuesScatterConstants`, usually say which shader it is. cs-test passes `[env]` to builds without the test harness too (Release).
+    `FrameValuesScatterConstants`, usually say which shader it is.
 -   **DXVK's own output.** Community Shaders points `DXVK_LOG_PATH` at the SKSE log directory, so `SkyrimSE_d3d11.log`,
     `SkyrimSE_dxgi.log` and, on a device loss with `VK_EXT_device_fault`, `SkyrimSE_device_fault.bin` land beside
     `CommunityShaders.log`.
 
 ### Reproducing and bisecting
 
--   **Startup loops** reproduce faults in the first DCLF frames: a cs-test config with an `exit` step soon after `world-ready`,
-    the game relaunched at once.
+-   **Startup loops** reproduce faults in the first DCLF frames: leave the game soon after the world is there, and start it
+    again at once.
 -   **Bisect by arms and rates.** Run each arm until its first loss and compare counts; an intermittent fault needs many runs per
     arm before an arm is cleared. Re-run the control at the end.
 -   **Reduce the configuration** with `CS_DCLF_PIPELINE`, to tell

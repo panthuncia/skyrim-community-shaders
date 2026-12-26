@@ -99,7 +99,7 @@ A submodule exposes statistics getters only; its rows are adapters in CS (`Rende
 
 ## The checks
 
-These run in every build. Each line below fails every cs-test run (`ALWAYS_NO_LOG` in `tools/cs-test/cstest/runner.py`).
+These run in every build. Each line below is an error.
 
 - **Settle check.** After `End(World)`, once all three sides ran their ends, the table is counted every 30
   main-thread ticks. When every `World` row reads zero: `[HOLDERS] world 7 released in 36 frames`. After 600 render
@@ -114,12 +114,8 @@ These run in every build. Each line below fails every cs-test run (`ALWAYS_NO_LO
 
 ## The census
 
-The cs-test step `holders-json` writes `CommunityShaders-Holders-<n>.json`: one object per row with its
-name, bound, side, items, bytes, oldest, limit, maxItems, varies and holds, plus the scope epochs. Each side
-counts its own rows at its safe point. `[expect.holders]` in a config reads the censuses
-(`tools/cs-test/cstest/holders.py`): `world_zero`, `max_items` / `max_bytes` for rows a config allows to hold, `at`
-for the census to read, and `steady`, which fails when a `Process` row without `varies` grew between the second
-census and the last.
+The holder table can be counted at any time: per row its name, bound, side, items, bytes, oldest, limit, maxItems, varies and
+holds, plus the scope epochs. Each side counts its own rows at its safe point.
 
 ## Rows that are not bounded
 

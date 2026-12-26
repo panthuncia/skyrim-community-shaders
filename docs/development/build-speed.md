@@ -53,29 +53,6 @@ CMake may leave `cmake_pch.hxx` with an old timestamp after a pull that changes 
 with the new header until something in it changes. Builds still work (each file includes the headers itself); to get the speed,
 touch `include/PCH.h` once or delete `build/<preset>/CMakeFiles/CommunityShaders.dir/cmake_pch.*`.
 
-## One build for several worktrees
-
-A change that rebuilds everything (a new submodule pin, an edit to a header in the PCH) needs one full build, not one per
-worktree:
-
-1. Build one worktree with `tools\lab-build.cmd <worktree>`.
-2. Check out the same commit and submodules in the next worktree. It may have commits or edits of its own on top.
-3. `python tools/seed-build.py <built worktree> <next worktree> --replace` copies the build folder.
-   It refuses while a build uses either folder, and when the next worktree's submodules lack files: a file checked out after the
-   seed counts as changed, and everything that includes it is compiled again.
-4. Build the next worktree. `--configure` is not needed, and keeps the copied objects. Don't pass `--fresh`: it deletes them. It compiles only what differs from the first, and `BuildInfo.cpp`. The step count starts at several
-   hundred and drops to the real one within seconds, when the dependency checks turn out unchanged. Stop it when it goes on
-   compiling files you didn't change. A dry run (`ninja -n`) can't tell: it ends at the CMake step.
-
-The compiler writes absolute paths into the PCH, the objects and ninja's records, so a build folder normally works only where it
-was made. `lab-build.cmd --configure` therefore runs the build through `tools/build-root.py`, which shows each build its own
-worktree as `W:\`, on a drive letter that no other process sees. Build folders configured at their real path still build, but
-can't be copied.
-
-Paths in the PDB, in `__FILE__` and in compiler messages start with `W:\`. To step through sources in a debugger, map `W:\` to
-the worktree in its source settings. Don't use `subst W:` for that while you build: `build-root.py` stops when the PC already has
-a drive `W:`.
-
 ## Not done, and why
 
 - **Batches of 16.** More name clashes, and each one-file edit would recompile twice as much for a small gain on header edits.

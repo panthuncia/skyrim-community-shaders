@@ -303,8 +303,7 @@ Based on the public source (`github.com/SlavicPotato/ied-dev`, 1.7.4).
 IED shows and hides its displays and skeleton nodes with direct stores (`ObjectEntryBase::State::SetVisible`,
 `INodeOverride::ApplyNodeVisibility`, `IObjectManager`'s `SetVisible` and `SetHidden`), so these flips send no hidden event either.
 A display hidden with its "Invisible" option stays on screen until the hidden sweep comes to it. Switching a display off takes its model out through the engine's detach, which DCLF follows. **Needed:** the same
-`Write(SWF_WRITE_HIDDEN, ...)` as Simple Dual Sheath; `cs-test` config `compat-ied-toggle` shows both routes, and that a reported
-store is drawn. Its node-override transforms are written from its worker threads inside its own main-thread task, after the
+`Write(SWF_WRITE_HIDDEN, ...)` as Simple Dual Sheath. A reported store is drawn. Its node-override transforms are written from its worker threads inside its own main-thread task, after the
 engine's actor update; reporting them with `NotifyWritten(node, SWF_FIELD_TRANSFORM)` would keep the simulation publication's
 actor records exact.
 
@@ -332,9 +331,6 @@ is drawn unpushed, over the helmet.
 
 **What Community Shaders handles itself:** hair the engine shows again when the helmet comes off is seen even if the mod had already
 stored the bit (`HiddenStores.cpp`, `HairVisibility`).
-
-The `cs-test` configs are `compat-helmet-hair`, `compat-helmet-hair-ks` (SMP hair) and `compat-face-push` (reported positions, no mod
-needed).
 
 ## Debug Menu
 
@@ -375,8 +371,6 @@ void SetHidden(RE::NiAVObject* a_object, bool a_hidden)
 clone first), for the bulb's place, which the engine's `InitNonNPCAnimation` writes and SWF reports, or for the bulb's material, which goes
 through the engine's `SetMaterial` and `SetMaterialAlpha`.
 
-The `cs-test` config is `compat-ck-markers`: the command `ck-markers` makes the same stores, plainly and through SWF, with no mod needed.
-
 ## Better Facial Animations
 
 Based on the public source (`github.com/cyberquach/better-facial-animations`, 7.0.1, which matches Nexus 193598's 7.0.1).
@@ -392,8 +386,6 @@ it puts its hook back in front of any plugin that hooked the call since, so its 
 movement with this mod): in `WriteFace`, after the last `UpdateDynamicData`, call `NotifyWritten(shape, SWF_FIELD_SKIN)` once, with
 any one of the head's shapes. DCLF then copies the whole head again. One call for each shape works too, but copies the head each time.
 
-The `cs-test` config is `compat-facial-animations`.
-
 ## Responsive Foliage
 
 Based on the released DLL (Nexus 202918, 2.1); no source was found.
@@ -402,8 +394,7 @@ When an actor comes near, the mod attaches a copy of the plant's model. Each tim
 stores it into the copy's `BSGraphics::TriShape`. No engine writer runs, so in guest and native the plant stands unbent.
 
 **Needed:** after storing the buffer, and before releasing the old one, call `NotifyWritten(geometry, SWF_FIELD_MESH)` with the copy's `BSTriShape`, on the thread that
-stored it. With that report, native draws the plant bent as D3D11 does (`cs-test` configs `compat-foliage` and
-`compat-foliage-reported`).
+stored it. With that report, native draws the plant bent as D3D11 does.
 
 ## XPMF (Extended Projected Materials Framework)
 

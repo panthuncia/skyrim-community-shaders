@@ -1,162 +1,77 @@
-# Debugging and testing in game
+# Debugging
 
-Where to start when something looks wrong, is slow, or crashes, and how to prove a fix. This page picks the tool and gives the
-first command. The linked pages hold the details.
+Where to start when something looks wrong, is slow, or crashes, and how to prove a fix. This page picks the tool. The linked pages
+hold the details.
 
-Most of the work goes through **cs-test** ([tools/cs-test/README.md](../../tools/cs-test/README.md)). It starts the game from a
-private copy (a lab slot), loads a save, runs scripted steps, and reports one definite outcome. It never changes the installed
-game, Mod Organizer 2's profile or your saves. Prefer it to starting the game by hand: a run can be repeated exactly, compared
-with another, and left alone.
-
-The test steps, FlickerScope and the render graph's commands are not in Release builds. Use `Dev-Fast` or another non-Release build.
+Switches go in the environment, in `CommunityShaders.env` beside `CommunityShaders.log`, or in DCLF's ini
+([how switches are read](./dclf-validation.md#how-switches-are-read)). Those that only tests read are not in Release builds. Use
+`Dev-Fast` or another non-Release build.
 
 ## The workflow
 
 1. **Say what is wrong in one sentence**, with the place, the mode and the graphics card.
 2. **Look whether it is known:** the project's issues and [known-mod-issues.md](./known-mod-issues.md).
-3. **Reproduce it in the smallest run** that shows it: an existing config if one fits (`tools/cs-test/configs/`, each file's first
-   lines say what it is for), else a new one that loads, goes to the place, does one thing and exits.
+3. **Find the shortest way to show it:** a save near the place, as few steps as possible, the same way every time.
 4. **Find out which modes show it** (next section). That alone often names the half of the code at fault.
 5. **Measure it** with the tool for that kind of problem ([Pick the tool](#pick-the-tool)), so "better" is a number.
 6. **Change one thing at a time.** Use switches and toggles first, then code.
-7. **Show that the fix works:** the same run that failed now passes, and `quick` passes in the modes the change touches.
-   Look at the pictures yourself. "Passed" only means that nothing the run checks went wrong.
+7. **Show that the fix works:** the same steps that failed now pass, in every mode the change touches. Look at the pictures yourself.
 
-Before each run, know what its result will tell you that you don't know yet. One mode is enough when the code is the same in all
+Before each try, know what its result will tell you that you don't know yet. One mode is enough when the code is the same in all
 of them.
 
 ## The modes, and what a difference means
 
-Put a mode before any config with `+`: `native-vulkan+quick`.
+The "Graphics API" settings choose the mode for the next start. The switches override them.
 
-| Mode | What runs | Use it as |
-|---|---|---|
-| `native-vulkan` | The render graph alone, on its own render thread | The main native mode |
-| `native-d3d12` | The same on D3D12 | Tells a Vulkan or driver fault from one of ours |
-| `native-vulkan-lockstep`, `native-d3d12-lockstep` | Native with "Multithreaded engine" off: no render thread; input, update and render in order on the main thread | The compatibility mode; tells a threading fault from a port's |
+| Mode | Set by | What runs | Use it as |
+|---|---|---|---|
+| Vulkan | `CS_ORG_NATIVE_BACKEND=vulkan` | The render graph on its own render thread | The main native mode |
+| DirectX 12 | `CS_ORG_NATIVE_BACKEND=d3d12` | The same on D3D12 | Tells a Vulkan or driver fault from one of ours |
+| Lockstep, on either API | "Multithreaded engine" off, or `CS_ORG_NATIVE_LOCKSTEP=1` | No render thread: input, update and render in order on the main thread | The compatibility mode; tells a threading fault from a port's |
 
 - Right in lockstep only: the render thread, the simulation lane, presentation interpolation, or a race between the game
   and render threads.
 - Wrong on one API only: the backend (BasicRHI), a shader's compile for that API, or the driver.
-- Wrong in every mode: a port, a feature, the engine or another mod. Switch features off first, then start the game by hand without Community
-  Shaders (`--set build.cs_off=true` only checks that the game loads: it runs no steps and takes no pictures).
-
-## Set up cs-test once
-
-You need Windows, Mod Organizer 2 with a working SKSE setup, Python 3.13, Visual Studio with `VCPKG_ROOT` set (as for building
-Community Shaders), and Steam running. The slots hard-link the game's files, so the lab folder must be on the game's drive. It
-needs room for a copy of the profile's enabled mods.
-
-1. **Say where things are.** The defaults are those of one development machine. Set these as environment variables:
-
-   | Variable | Meaning | Default |
-   |---|---|---|
-   | `CS_TEST_MO2` | Mod Organizer 2's instance folder | `C:\Modding\MO2` |
-   | `CS_TEST_PROFILE` | its profile | `Default` |
-   | `CS_TEST_ROOT` | runs, stages and locks | `C:\Modding\CS-AB` |
-   | `CS_TEST_LAB` | the slots, on the game's drive | `D:\CSLab` |
-   | `CS_TEST_REFS` | your list of reference pictures | `refs\refs.json` under the root |
-
-   Reference pictures belong to one machine, so the list isn't in the repository. It starts empty, and `cs_test.py ref accept`
-   adds to it.
-
-2. **Build the lab helper:** `tools\cs-test\lab\plugin\build.cmd`. It names Visual Studio 2026 as the generator: change it
-   there if you have another version.
-3. **Build Community Shaders and stage it.** The first stage of a name needs a full AIO folder for the files a DLL build lacks.
-   A `BuildDev.bat` build has one. After that the worktree is enough:
-
-   ```
-   python tools/cs-test/cs_test.py stage <worktree>\build\ALL\aio --name mine
-   python tools/cs-test/cs_test.py stage <worktree> --name mine          # later, from build\Dev-Fast
-   ```
-
-4. **Name a save of your own.** The configs load one particular save that is not in the repository. Give the name of one of
-   yours, without `.ess`, on every run. Configs with fixed coordinates expect a save in Skyrim's main world.
-5. **Make the first run:**
-
-   ```
-   python tools/cs-test/cs_test.py run native-vulkan+quick --stage mine --set game.save=MySave
-   ```
-
-   When it passes and its picture looks right, `cs_test.py ref accept <run folder>` makes that picture your reference. Later runs
-   are checked against it.
-
-The first run copies the mods and compiles shaders, so it takes much longer than later ones. `run <config> --dry-run` prints
-what a run would do and starts nothing.
-
-## Running and reading a run
-
-```
-python tools/cs-test/cs_test.py run native-vulkan+quick --stage mine --label before
-python tools/cs-test/cs_test.py status
-python tools/cs-test/cs_test.py compare <run A> <run B>
-```
-
-`--set` changes any key or switch for one run: `--set dclf.cull=frustum`, `--set env.CS_DCLF_STATS=1`. An unknown name is an error
-before the game starts. Read a run folder in this order:
-
-1. `result.json`: the outcome, the reason, and each check's result ([what the outcomes mean](./testing.md#outcomes)).
-2. `shots/` and `bursts/`: the pictures.
-3. `CommunityShaders.log`: the first error, not the last. Later ones are often its consequences.
-4. `resolved.json`: the settings the run really had.
+- Wrong in every mode: a port, a feature, the engine or another mod. Switch features off first, then start the game without Community
+  Shaders.
 
 ## Pick the tool
 
 | You see | Start with |
 |---|---|
-| A wrong picture that stays | A `shot` step in two modes, then `shotdiff.py`; [Wrong pictures](#wrong-pictures) |
+| A wrong picture that stays | Screenshots in two modes; [Wrong pictures](#wrong-pictures) |
 | Something flashes for a frame or two | [Flicker](#flicker) |
-| Something is missing or wrongly placed in DCLF's drawing | `--set dclf.parity=true` and a [diagnostic capture](./diagnostic-capture.md) |
+| Something is missing or wrongly placed in DCLF's drawing | `CS_DCLF_PARITY=1` and a [diagnostic capture](./diagnostic-capture.md) |
 | Wrong values on the GPU | [Looking at GPU data](#looking-at-gpu-data) |
-| Wrong order, barriers or waits in the graph | The `graph-trace` step or the [schedule window](./render-graph-schedule.md) |
-| Vulkan or D3D12 misuse suspected | `native-vulkan+core-validation`; [validation](./dclf-validation.md#the-vulkan-validation-layer) |
+| Wrong order, barriers or waits in the graph | The [schedule window](./render-graph-schedule.md) |
+| Vulkan or D3D12 misuse suspected | `CS_ORG_NATIVE_VALIDATION=1`; [validation](./dclf-validation.md#the-vulkan-validation-layer) |
 | Stutter, low frame rate | [Performance](#performance) |
 | Growing or high memory | [Memory](#memory) |
 | A crash, hang or lost device | [Crashes, hangs and lost devices](#crashes-hangs-and-lost-devices) |
+| The game stops at an address lookup | [Address Library audit](#address-library-audit) |
 | A problem on a player's machine | Ask for a [diagnostic capture](../dclf-test-build.md): one zip with logs, settings, timings and the scene's state |
 
 ## Wrong pictures
 
-- Compare with a picture of a good build from the same save, place, hour and weather: stop time and AI first, as `quick` does.
-  `python tools/cs-test/shotdiff.py a.png b.png diff.png` shows where two pictures differ.
-- Two runs of one build differ too (eye adaptation, wind, NPCs). Check that a difference repeats before you call it a defect.
-- Look at an intermediate target instead of the frame: `shot normals@normal`. The targets are listed under
-  [Bursts and flicker](../../tools/cs-test/README.md#bursts-and-flicker).
-- Switch features off in the same run with `feature` and `dclf:<toggle>` steps and take a shot after each. Use
-  `cs_test.py sweep` for one run per feature.
+- Compare with a picture of a good build from the same save, place, hour and weather, with time and AI stopped.
+- Two starts of one build differ too (eye adaptation, wind, NPCs). Check that a difference repeats before you call it a defect.
+- Look at an intermediate target instead of the frame: the Texture Viewer, or a capture's pictures of what each pass wrote
+  (`tools/capture/capture.py contents <zip> <pass> --pictures <dir>`).
+- Switch features off one at a time in the menu, and DCLF's parts with its toggles.
 - Iterating on a shader needs no restart: [hot reload](./dclf-hot-reload.md). To show that a refactored shader is unchanged, see
   [shader-workflow.md](./shader-workflow.md#verifying-refactors).
 - On RDNA2, read `AGENTS.md`'s rule on `||` guards first: that compiler fault looks like bad data.
 
 ## Flicker
 
-Ordinary shots are about a dozen frames apart and miss a fault that lasts one frame. Choose by the situation:
+A fault that lasts one frame is missing from most screenshots. Look at consecutive frames: record the window at the frame rate the
+game runs at, and step through the recording.
 
-| Situation | Tool | Config |
-|---|---|---|
-| You know the place, the camera is still | `burst`: every frame for up to 600 frames, scored | a `pin` and a `burst` step |
-| The camera moves, or you don't know where it happens (graph modes) | **FlickerScope**: aligns frames to one view, so motion doesn't count | `flickerscope-cellfly` |
-| A person plays and looks for it | `flicker-watch`: scores every frame until the game closes | `flicker-watch` |
-| It only shows while turning | a `mouse` step with `sweep:`, the watch with `:record`, then `cstest.revisit` | a config of your own |
-
-The usual hunt with FlickerScope:
-
-```
-python tools/cs-test/cs_test.py run native-vulkan+flickerscope-cellfly --stage mine      # the whole flight, once
-cd tools/cs-test
-python -m cstest.flickerscope <run folder>              # the events, strongest first
-python -m cstest.flightpath <run folder> --events       # which flight segment each one is in
-```
-
-1. Look at the strips in `flickerscope/<name>/crops/`. They show the frames before, during and after each event.
-2. Replay only the segment that shows it: `--set fly.segment=2`.
-3. Run it twice and compare with `python -m cstest.flickerdiff <run A> <run B>`. Events in both runs depend on the place. The
-   others point to timing or threads.
-4. Point an instance at an earlier target (`source=normal`, `source=shadowmask`) to find the first pass that flickers.
-5. After the fix, run the same segment again.
-
-Some events are real motion: an object that passes close to the eye, fire, a fight. Judge by the strip, not by the count.
-All options are in [FlickerScope](../../tools/cs-test/README.md#flickerscope).
+- Hold the camera still first. What still flickers does not depend on motion.
+- Flicker in the multithreaded engine that is gone in lockstep is usually state that the game and render threads both touch.
+- Look at earlier targets (normals, the shadow mask) to find the first pass that flickers.
+- Some of it is real motion: an object that passes close to the eye, fire, a fight.
 
 ## Looking at GPU data
 
@@ -166,84 +81,76 @@ name. Greyed out textures share their memory within a frame: use a frame capture
 
 From the least effort to the most:
 
-1. **Existing reports.** `--set env.CS_DCLF_STATS=1` logs DCLF's counts every 300 frames, and `CS_DCLF_PARITY=1` compares what it
+1. **Existing reports.** `CS_DCLF_STATS=1` logs DCLF's counts every 300 frames, and `CS_DCLF_PARITY=1` compares what it
    draws with what it should ([switches](./dclf-validation.md#switches)).
-2. **A target as a picture:** `shot` or `burst` with `@<target>`.
-3. **The schedule.** A `graph-trace` step writes every epoch's passes, barriers and cross-queue waits at the next frame.
-4. **A diagnostic capture.** The `capture` step or the menu button. It times every pass and audits the placement rows, palettes and
-   textures the frame draws with.
-5. **A readback of your own,** for a value no report has. Write the value to a small buffer in the shader and copy it out with
+2. **The schedule.** `CS_ORG_GRAPH_RESOURCES_FRAME=<n>` writes every epoch's passes, barriers and cross-queue waits at frame n, and
+   the [schedule window](./render-graph-schedule.md) shows them in the running game.
+3. **A diagnostic capture,** from the menu button. It times every pass, has a picture of what each one wrote, and audits the
+   placement rows, palettes and textures the frame draws with.
+4. **A readback of your own,** for a value no report has. Write the value to a small buffer in the shader and copy it out with
    `org::RunReadback` (`extern/OpenRenderGraph/include/Render/RunReadback.h`).
    - The copy belongs to the graph's kept recordings, and the CPU reads it when the same slot runs again, some frames later.
      Nothing waits for the GPU. Never add a map or a flush that waits: it hides the timing faults you are looking for.
    - Every result has a stamp that says which run wrote it. Compare it before you believe a value.
    - Examples: `Diagnostics/Draws/CullCounters.cpp` (DCLF) and the wrapper in `PostProcessing/ORGPostEffect.h`.
    - Keep it in your branch only, or behind a switch.
-6. **RenderDoc** captures the next frame with a `call` step (`arg = "renderdoc.capture"`). It captures the render
-   graph's device, if your RenderDoc version supports the device's descriptor extensions.
-7. **The driver's shader code,** when the HLSL is right and the result isn't: `BASICRHI_VK_DUMP_ISA=<folder>`.
+5. **RenderDoc** captures the next frame from its panel in the menu. It captures the render graph's device, if your RenderDoc version supports the device's descriptor extensions.
+6. **The driver's shader code,** when the HLSL is right and the result isn't: `BASICRHI_VK_DUMP_ISA=<folder>`.
 
-In a running game, the DevBench tools (`communityshaders.*`) take the same commands as the steps (`communityshaders.dclf`), change
-settings, reload pipelines and read the schedule. They suit exploring. For anything you want to compare, write a config: a
-script that steers the game from outside races the frames.
+In a running game, the DevBench tools (`communityshaders.*`) change settings, reload pipelines and read the schedule. They suit
+exploring. For anything you want to compare, change one setting and start again: a script that steers the game from outside races
+the frames.
 
 ## Performance
 
 1. **Get the numbers right first** ([Timing runs](./dclf-validation.md#timing-runs)). No validation, no parity, nothing else busy on
    the machine, the same card, and alternating runs: A, B, A, B. Two runs of the same build can differ by more than your change.
-2. **Frame rate:** `<mode>+perf-taa`, then `python tools/cs-test/perfwindow.py <run folder>...`.
+2. **Frame rate:** the same save, place, hour and weather, with no frame limit, after the picture has settled.
 3. **Find the side.** A long frame with little render thread time is the GPU's or a wait. A diagnostic capture's `frames.csv` and
    `gpu-summary.txt` show both.
-4. **CPU:** Tracy or AMD uProf over a part of the run that `mark` steps name. `--set cs.stall_probe=true` writes each game update's
-   and each Present's parts to `stall-updates.csv` and `stall-renders.csv`, which show single long frames.
+4. **CPU:** Tracy or AMD uProf over a part of the session. Single long frames are in a capture's `frames.csv`.
 5. **GPU:** [Nsight Perf](./nsight-perf.md) for counters per pass on NVIDIA. On AMD take an RGP profile and read it in the
    Radeon GPU Profiler. On Intel, turn on the "Intel GPU capture" setting (or `CS_INTEL_GPU_CAPTURE=1`): a
    diagnostic capture's `intel/passes.csv` then has the driver's counters per pass, and the log each pipeline's SIMD width and
    scratch memory. On Linux the driver hides its counters until `sysctl dev.i915.perf_stream_paranoid=0` (with the xe kernel driver,
    `dev.xe.observation_paranoid=0`) is set, before the game starts.
-6. **Uneven motion at a good frame rate:** the times of each update and Present, from `--set cs.stall_probe=true`.
-   From a user, a diagnostic capture's `motion/` folder ([the bundle](./diagnostic-capture.md#the-bundle)).
+6. **Uneven motion at a good frame rate:** a diagnostic capture's `motion/` folder ([the bundle](./diagnostic-capture.md#the-bundle)).
 
 Report what your change adds or saves in its own passes, hooks or jobs. A whole frame includes the engine and hides it.
 
 ## Memory
 
-- `CS_AB_PROBE=1` writes memory use every second, and `compare.py <run>...` prints it at each mark. `flight-mem-quick` is the
-  short run for growth.
-- A `vram-json` step dumps who holds the video memory. A diagnostic capture's `memory.json` says whether it is video memory, shared
-  memory or the process's own.
+- A diagnostic capture's `memory.json` says whether it is video memory, shared memory or the process's own.
 - Video memory over budget makes passes slow without any error. The cost follows how much a resource is read and written each frame, not
   its size: small targets that a ray march or a multi-tap filter samples many times per pixel cost most, sampled textures little.
 - What CS still holds after a world's end, and which caches grow: the holder table's census and checks
-  ([lifetimes.md](./lifetimes.md)), with `holders-json` steps and `[expect.holders]`.
+  ([lifetimes.md](./lifetimes.md)).
 
 ## Crashes, hangs and lost devices
 
-**First copy the run folder.** For a crash without a finished run, also copy the logs from the slot's `home` folder
-(`cs_test.py status` names them): the next run in that slot deletes them.
+**First copy the log folder** (`Documents\My Games\Skyrim Special Edition\SKSE`): the next start writes a new log.
 
-| Outcome | Look at |
+| You have | Look at |
 |---|---|
-| `crashed` | The `[CRASH]` lines, the crash logger's file, `CommunityShaders.dmp`: [CPU crashes](./dclf-validation.md#cpu-crashes) |
-| `hang` | `CommunityShaders-Hang-<time>.txt`, the stuck thread first: [Hangs](./dclf-validation.md#hangs) |
-| `device-lost` | `fault` in `result.json` (address, markers), then [GPU crashes](./dclf-validation.md#gpu-crashes) |
-| `failed` with `fatal:` | The message names the rule that was broken. These stops are deliberate. |
+| A crash | The `[CRASH]` lines, the crash logger's file, `CommunityShaders.dmp`: [CPU crashes](./dclf-validation.md#cpu-crashes) |
+| A hang | `CommunityShaders-Hang-<time>.txt`, the stuck thread first: [Hangs](./dclf-validation.md#hangs) |
+| A lost device | The last errors in `CommunityShaders.log`, then [GPU crashes](./dclf-validation.md#gpu-crashes) |
+| A message box that ends the game | It names the rule that was broken. These stops are deliberate. |
 
-- `dxvk.debug = "hang"` is on in every run and records how far the GPU got. Don't switch it off in a run that is meant to catch a
-  lost device: without it the loss says nothing.
-- Then run the same steps with `--set org.validation=true`.
+- `DXVK_DEBUG=hang` records how far the GPU got. Set it before you try to catch a lost device: without it the loss says nothing.
+- Then do the same with `CS_ORG_NATIVE_VALIDATION=1`.
 - Leave the menu's "Crash dump (RGD)" mode off. On an RX 7800 XT, AMD's crash capture froze the game at start or crashed it at its
   first pipelines, and the PC once crashed while AMD's tool was starting. The
   RGP profile mode worked in a small test program.
-- The GPU memory ledger names memory that was reused or freed while the GPU still used it. Runs that are not timing runs have it at
-  `ORG_GPU_LEDGER=2`, and the summary line counts its findings; a device loss or a GPU stall also leaves `GpuLedger-<n>.json` beside
-  the log. It is only in builds with `CS_GPU_LEDGER` (lab, Dev-Fast and debug builds). For a fault that needs full speed, compare
-  with `--set env.ORG_GPU_LEDGER=1` and `0`. `extern/OpenRenderGraph/docs/gpu-memory-ledger.md` describes the checks and the report.
-- `ORG_GPU_LEDGER_HANDLES=1` (`--set env.ORG_GPU_LEDGER_HANDLES=1`, with `ORG_GPU_LEDGER=2`) also checks the textures and buffers that
+- The GPU memory ledger names memory that was reused or freed while the GPU still used it. `ORG_GPU_LEDGER=2`
+  turns all of it on, and its findings are `[GPULEDGER]` lines; a device loss or a GPU stall also leaves `GpuLedger-<n>.json` beside
+  the log. It is only in builds with `CS_GPU_LEDGER` (Dev-Fast and debug builds). For a fault that needs full speed, compare
+  with `ORG_GPU_LEDGER=1` and `0`. `extern/OpenRenderGraph/docs/gpu-memory-ledger.md` describes the checks and the report.
+- `ORG_GPU_LEDGER_HANDLES=1` (with `ORG_GPU_LEDGER=2`) also checks the textures and buffers that
   passes read through descriptors, on both APIs. Use it for a page fault or a device loss after textures were replaced (a resize, an
   upscaler quality change), and for garbage that looks like another texture. A line `[GPULEDGER] handle of a dead resource` names the
   pass, the binding (the view's place among the pass's declared views, from 0), the slot, and the dead and the live version of the
-  resource; it fails the run. "submitted before" means a kept list was not recorded again when its texture went; "first submission"
+  resource. "submitted before" means a kept list was not recorded again when its texture went; "first submission"
   means the list was stale when it was recorded or its texture went before it was submitted. The ledger's stats line ends with the
   number of descriptors checked: 0 means that the switch was not on. No finding, but a fault that reads a freed texture, means that the
   index did not come from a pass's declared views, or that the GPU did not read what the CPU wrote. To tell those apart on D3D12, look at
@@ -253,71 +160,47 @@ Report what your change adds or saves in its own passes, hooks or jobs. A whole 
   not use the pushed words. That is an NVIDIA driver bug with a workaround (`ORG_NV_STABLE_SLOTS`):
   [NVIDIA's D3D12 driver keeps old descriptor indices](./render-graph.md#hazard-nvidias-d3d12-driver-keeps-old-descriptor-indices).
 - `ORG_RELOCATION_POISON=1` and `BASICRHI_VK_VIEW_REF_POISON=1` turn late reads of freed memory into visible faults.
-- An intermittent fault needs many runs. At one loss in twenty, 14 clean runs are a coin toss and about 60 are 95 % sure. Run the
+- An intermittent fault needs many tries. At one loss in twenty, 14 clean tries are a coin toss and about 60 are 95 % sure. Run the
   unfixed build again at the end, to show that it still fails.
 - If the render graph itself is suspected, reproduce it in OpenRenderGraph's own tests, without the game.
+- Don't attach a debugger in native mode: the game stops with `0x80000003` when the render graph is set up.
 
-### Page heap
+## Address Library audit
 
-Windows page heap puts every heap block at the end of its own page, so a write past a block's end, or to a freed block, stops the game
-at the instruction that does it. Use it for heap corruption that shows up far from its cause.
+`tools/re/address_audit.py` checks every Address Library id the source uses against each runtime's library before a game runs.
+CommonLib stops the game at the lookup of an id the running library lacks, and a 1.7.104 id that is only missing on 1.7.104
+shows up on that runtime alone. The GOG build (1.6.1179) takes every AE branch, so it looks up every AE id; its library names a few
+functions by other ids.
 
-1. Turn it on in PowerShell as administrator. It is limited to the two lab slots' copies of the game; the installed game is not
-   affected. Change `D:\CSLab` if your lab is elsewhere.
+```bash
+python tools/re/address_audit.py --library-dir "<MO2 instance>/mods/Address Library for SKSE Plugins/SKSE/Plugins"
+python tools/re/address_audit.py --se version-1-5-97-0.bin --ae versionlib-1-6-1170-0.bin --ae17 versionlib-1-7-104-0.bin \
+    --gog versionlib-1-6-1179-0.bin
+python tools/re/address_audit.py --forms-only   # no libraries: only that every id use is in a form the tool reads
+```
 
-   ```powershell
-   $k = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\SkyrimSE.exe'
-   if (-not (Test-Path $k)) { New-Item $k | Out-Null }
-   Set-ItemProperty $k UseFilter 1 -Type DWord
-   foreach ($n in 0, 1) {
-       $s = New-Item "$k\CSLabSlot$n" -Force
-       Set-ItemProperty $s.PSPath FilterFullPath "D:\CSLab\slots\$n\game\SkyrimSE.exe" -Type String
-       Set-ItemProperty $s.PSPath GlobalFlag 0x02000000 -Type DWord
-       Set-ItemProperty $s.PSPath PageHeapFlags 3 -Type DWord
-   }
-   ```
+`CS_ADDRESS_LIBRARY` (folders separated by `;` on Windows) also names where the bins are. A runtime with no library is skipped
+with a note, `--require se,ae,ae17,gog` makes that an error, and `--list` prints every id use with its runtimes.
 
-2. Run the `page-heap` config: `cs_test.py run native-vulkan+page-heap` stays in the world for a minute and exits. For another test's
-   steps, add its config after it and raise its time limit: `native-vulkan+page-heap+<config> --set run.timeout_s=3600`.
-3. Read the result. A bad write ends the run as `crashed`, and the crash logger's file in the run folder has the stack of the code that
-   did it. `[PAGEHEAP]` lines in `CommunityShaders.log` are bad reads by the game or another mod that were let through.
-4. Turn it off again. While it is on, every run in those slots is slow and large.
-
-   ```powershell
-   $k = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\SkyrimSE.exe'
-   foreach ($n in 0, 1) { Remove-Item "$k\CSLabSlot$n" -ErrorAction SilentlyContinue }
-   Remove-ItemProperty $k UseFilter -ErrorAction SilentlyContinue
-   ```
-
-A start to the world takes about 4 minutes, and the game uses over 40 GB of memory, so run one at a time. Frame times mean nothing.
-
-The config changes four things, so a run differs from a normal one:
-
-- Engine Fixes uses the Windows heap (`data/ef-crt`). With its own allocator, page heap can't see the game's blocks. The copy of
-  `EngineFixes.toml` there has to follow the mod's when the mod is updated.
-- Bethesda.net is off: the game reads past the end of its reply at the main menu.
-- `CS_PAGE_HEAP_READS=log` lets bad reads by the game, other mods and the driver go on. Set it to nothing to stop at them too.
-- The hang watchdog waits 10 minutes.
-
-Not checked: what follows from a bad read that was let through, and later reads of the same page; overruns of under 16 bytes that stay
-in a block's alignment padding (noticed only when the block is freed); pools and arenas that the game, mods or we carve out of a
-larger block (only the whole block is guarded); and GPU memory. The game's main, scrap, Scaleform and Havok heaps are guarded, because
-Engine Fixes passes each of their blocks to the Windows heap.
-
-Don't attach a debugger in native mode: the game stops with `0x80000003` when the render graph is set up.
-
-## Sharing one machine
-
-Several people or agents can use one lab. The locks and holds are described in
-[Sharing the lab](../../tools/cs-test/README.md#sharing-the-lab-holds-instead-of-messages).
-
-- Give every stage its own name, and pass `--wait 3600` so a run waits for a free slot.
-- Build through `tools\lab-build.cmd`, which waits while somebody measures.
-- Measure with `run.timing = true` or a hold. Use `--set run.exclusive=true` when no other game may run.
-- Set `CS_TEST_BACKGROUND=1` so runs don't take the focus.
-- Stop only what you started. `status` says whose run is whose.
+- **What it reads.** `REL::RelocationID`/`RELOCATION_ID` (SE, AE; AE 1.7.104 looks up the AE id), `REL::VariantID`, DCLF's
+  `Engine::Offset { {ae}, {se}, {ae17} }` (1.7.104 falls back to the AE id when `ae17` is empty), helpers whose integer
+  parameters are named `a_se`/`a_ae`/`a_ae1799` (or template parameters `Se`/`Ae`) and reach a lookup, the struct tables in its
+  `TABLES` list, bare `REL::ID(n)` with the runtimes `BARE_IDS` gives it, and SceneWriterFramework's per-runtime hook tables.
+- **Unread uses fail.** A lookup with an id the tool cannot read (a non-literal argument outside a helper or a listed table, a
+  bare `REL::ID` not in `BARE_IDS`, an `Engine::Offset` id that is not a literal or a file constant) is reported as unread, so a
+  new form is added to the tool before it can hide a miss. Helper calls whose ids are not literals (or a literal plus a bounded
+  loop index) are not read.
+- **Where it runs.** The `address-audit` pre-commit hook and `tests/test_address_audit.py`
+  (PR Python tests) check the forms everywhere, and the ids too where `CS_ADDRESS_LIBRARY` is set. CI has no libraries: they
+  are not in the repo.
+- **A miss.** Find the function or global on that runtime (Ghidra, or a byte match against the other
+  runtime's code) and give its id: `Engine::Offset`'s third slot, or `Util::VersionedRelocation::ResolveID(se, ae, ae1799)`.
+  There is no exemption list; a bare `REL::ID` behind a runtime branch lists only the runtimes that reach it in `BARE_IDS`.
+  A miss on GOG alone: pick the GOG id in the source when `Util::Runtime::IsGog()`, and name the pair in `GOG_RENAMED`.
+- `--commonlib` also lists CommonLib's own ids that a library lacks. It is information only: most of those functions are never
+  called, and as many are missing from AE 1.6.1170's library as from 1.7.104's.
 
 ## Reporting a result
 
-Give the run folder's name, the build, the mode, the graphics card, what you saw and what you did **not** test. File an issue for a
-defect you leave open, with the command that shows it.
+Give the build, the mode, the graphics card, what you saw and what you did **not** test. File an issue for a defect you leave open,
+with the steps that show it.

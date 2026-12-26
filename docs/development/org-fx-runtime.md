@@ -177,8 +177,8 @@ There are no GPU timers or profiler zones per `.fx` pass.
 
 ### Testing
 
-The cs-test config `effects11` (the chain and the rays changed mid-session) covers the runtime. It needs a preset whose `.fx` files
-the runtime can parse, and "Post Processing Mode" set to "Effects11" in the saved settings for the run. In the log look for
+Change the chain and the rays while the game runs. This needs a preset whose `.fx` files
+the runtime can parse, and "Post Processing Mode" set to "Effects11" in the settings. In the log look for
 `[ORG] Effects11: <effect> parsed and lowered`, `[ORG] Effects11: FX chain built for the next revision`, and no skipped files or
 `[ORG] SPIR-V build` errors.
 

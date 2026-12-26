@@ -24,28 +24,24 @@ A mod that does not load without CS is "doesn't load on this setup". It is not a
 
 ## Setup
 
-- **Instance:** the AE test instance (`CS_TEST_MO2`), game 1.6.1170, profile Default. The archives are kept
+- **Instance:** an AE test instance of Mod Organizer 2, game 1.6.1170, profile Default. The archives are kept
   outside the instance, in a downloads folder.
-- **Mods:** each one has its own MO2 folder named `Compat - <mod>`. They are disabled in the Default profile, so the normal
-  tests' mod list and plugins.txt do not change. A run turns them on with `game.mods_on`. Their plugins go into the lab slot's
-  plugins.txt after the profile's own, for that run only, with masters first (tools/cs-test/README.md, "Lab").
+- **Mods:** each one has its own MO2 folder named `Compat - <mod>`. They are disabled in the Default profile and
+  turned on for the check only. Their plugins go into plugins.txt after the profile's own, with masters first.
 - **Already installed (not duplicated):**
   - Address Library (AE all-in-one, with 1.6.1170), PapyrusUtil, ConsoleUtilSSE NG, CBPC, HDT-SMP, RaceMenu, Improved
     Camera, Start On Save, Engine Fixes and SSE Display Tweaks are enabled in the profile.
   - SkyUI 6.11 is a disabled MO2 mod, "SkyUI", from the same archive. The batches use that folder.
   - SmoothCam 1.8.1 is also a disabled MO2 mod, "SmoothCam". **Trap:** that folder holds the 1.7.99+ build. On 1.6.1170 it
     stops the game at load with a message box ("Unsupported address library format: 2"). Use "Compat - SmoothCam" (the
-    FOMOD's "AE, Pre-1.7.99" build); no cs-test config turns on the old folder.
-- **Configs:** each batch's config turns its mods on and exercises them. Compose it with a mode: `native-vulkan+compat-actors`,
-  `native-d3d12+compat-render`. The D3D11 and guest results on this page are from modes that no longer exist.
+    FOMOD's "AE, Pre-1.7.99" build).
+- **Batches:** the mods are checked in groups, each in native Vulkan and native D3D12. The D3D11 and guest results on this page are
+  from modes that no longer exist.
   - `compat-render`: bandits, an iron sword swung, a bow drawn, aimed and shot, a coc into Dragonsreach.
   - `compat-actors`: a sword sheathed and drawn, a walk forward and back, bandits, faces, swings, Dragonsreach.
   - `compat-menus`: the inventory, magic, map, journal and console menus with bandits fighting, Dragonsreach, the wait menu.
-  The `attack` step (`<left|right>[,<hold seconds>]`) presses the hand's attack button for what it holds.
-- **Load check without CS:** `run compat-<batch> --stage <any stage> --set build.cs_off=true`. The slot gets no Community
-  Shaders and no DXVK. The run passes when the game is still running 60 s after data-loaded. It names any message box the
-  game shows before that. Every plugin's log goes into `<run>\skse\`. SKSE's own `skse64.log` is shared by runs that start
-  together, so run load checks one at a time.
+- **Load check without CS:** start the game with the batch's mods and without Community Shaders. It passes when the game is still
+  running 60 s after the data loaded.
 - **Not run:** Nemesis or Pandora. Precision, True Directional Movement and Animated Armoury ship behaviour files that
   need one. The plugins load and run without them, but some animations (Precision's colliders, TDM's directional sets, the
   whips) are missing. Nothing here was downloaded.
@@ -204,11 +200,9 @@ are unchanged.
 
 ## ImGui overlays of other plugins
 
-Config `compat-imgui` (Open Animation Replacer's editor on Insert, PGLite's welcome text and its menu on F8). Both draw with
-imgui_impl_dx11 on the engine's device and read their keys at the device poll's input dispatch (67315 / 68617 +0x7B), so the
-config presses them with `dikey`, which calls that dispatch. In guest, `presentshot` saves the back buffer at the present, which
-is what the window shows, and the ordinary `shot` reads the frame before the overlays. In native Vulkan, `shot` shows them (CS's
-ImGui frame draws them) and `presentshot` saves the overlay texture alone.
+Open Animation Replacer's editor (Insert), and PGLite's welcome text and its menu (F8). Both draw with imgui_impl_dx11 on the
+engine's device and read their keys at the device poll's input dispatch (67315 / 68617 +0x7B). In native modes CS's ImGui frame
+draws them.
 
 - **Where they draw.** OAR (like dMenu) draws in its hook on Renderer::End's timer call (75461 / 77246 +0x9), on the render
   thread. PGLite draws from the main thread, in its redirect of Main::DrawFrame's interface draw. OAR takes the device and
@@ -331,7 +325,6 @@ Reflex (2026-12-15: `1215-232416-*-reflex4`, `1215-232711-*-a-noreflex`). Native
 - A hook on Main::DrawFrame's call of Renderer::End (35556 +0x596 / 36555 +0x601) runs at each routed update's end
   (`RenderThread::RunEndCallHook`), with an End that returns at once. Hitch Hunter's frame count is there. Without it, its
   "Spread NPC rebuilds" puts the actors' 3D tasks back in the engine's queue forever, and each holds a reference to its actor.
-  Config `actor-refs` watches the counts.
   A frame-rate limiter another plugin runs there (SSE Display Tweaks) would hold a frame that is already recorded. The render
   thread measures the time from End's entry to CS's Present hook and sleeps that long before the next frame instead
   (`EndWaitMover`; `CS_NATIVE_MOVE_END_WAIT=0` turns it off). It does not look for the limiter or read its rate.
@@ -439,7 +432,7 @@ substantial change).
   - Detection Meter draws in `HUDMenu::PostDisplay`.
   - dMenu draws at (75461 / 77246) +0x9.
   - FLICK draws in its HUDMenu and CursorMenu PostDisplay hooks or in its Present hook, once a frame, whichever comes first.
-  - dMenu reads its keys from the device poll (67315 / 68617 +0x7B), so cs-test's `key` step cannot open it. FLICK opens with
+  - dMenu reads its keys from the device poll (67315 / 68617 +0x7B), so a key sent to the game's menus cannot open it. FLICK opens with
     its `fuck` console command.
 - **DynDOLOD DLL 2.45:** imports nothing graphical. Without DynDOLOD's output it stays idle, so its LOD and glow-window changes
   were not exercised.
@@ -593,9 +586,6 @@ created and hangs the copy on the plugin's buffer (`EngineBuffers.cpp`, `AttachP
 Responsive Foliage 2.1 does this each time a plant bends, and reports nothing, so its plants stand still in the graph modes
 ([external-mod-requirements.md](external-mod-requirements.md#responsive-foliage)).
 
-The test command `unreported-writes <frames>,<player|radius>[,report]` finds such stores: it logs each hidden bit, buffer and position
-that changed with no report, and with `report` it also reports them, which shows whether a report is all a mod needs.
-
 ### Plugins that give a material a texture of their own
 
 A plugin that recolours hair or skin can make the texture itself with `CreateTexture2D` and store its view in a `NiSourceTexture`. In
@@ -608,8 +598,6 @@ copy (`src/EnginePorts/Textures/SideTextures.h`). The object joins the scene onc
 - Another view stored in a material that is drawn already has to be reported (`NotifyWritten` with `SWF_FIELD_MATERIAL`).
 - Texture arrays and multisampled textures are not copied. The log says so once, and the material draws without the texture.
 
-The test command `plugin-texture <rrggbb>`, `again=<rrggbb>`, `every=<n>` or `check` puts such a texture on the player's hair and draws it again.
-
 ### Plugins that hide and show objects themselves
 
 A plugin that calls CommonLib's `SetAppCulled` stores the hidden bit in its own code, where no hook sees it. DCLF finds these stores with its hidden
@@ -619,9 +607,7 @@ sweep: the main thread reads some objects' bits back in every update, the player
 
 - The log names each object that was found, with its reference. "16 times by now" says that something writes the bit all the time.
 - `[DCLF] hidden sweep:` in the report has the objects read and the time per update, how long a round takes, and how many bits differed.
-- `dclf.hidden_sweep=false` (`CS_DCLF_HIDDEN_SWEEP=0`), or `dclf:hidden-sweep=0` in a test run, turns it off, which shows whether a problem is such a store.
-- The test commands `plain-hidden <player|player-first>,<object|body>,<hide|show>`, `plain-hidden static,<hide|show>` and `ck-markers show,<radius>,plain`
-  make such stores (`hidden-sweep` config).
+- `CS_DCLF_HIDDEN_SWEEP=0` turns it off, which shows whether a problem is such a store.
 
 ### Plugins that tint an object
 
@@ -632,8 +618,6 @@ effect behind it. CommonLib's `NiAVObject::TintScenegraph` stores it inline, so 
 
 A plugin has to report the property (`NotifyWritten` with `SWF_FIELD_MATERIAL`) when it stores without asking, or from another thread
 than the main one.
-
-The test command `tint <static|npc|weapon>,<asked|setter|reported>[,clear]` does each of these (`effect-data` config).
 
 ### Render hooks in the graph modes
 
@@ -660,35 +644,27 @@ not run on the render thread beside the world's step.
 ### Present-hook and Ultralight UI mods (compat2, 2026-12-20)
 
 CinematicClash 1.0.2, FLICK 1.11.1, Magelight UI 1.12.5, Media Keys Fix 1.0.2 and Prisma UI 1.5.1, on together with Open Animation
-Replacer (CinematicClash's dependency), on AE 1.6.1170. Config `compat2`: Magelight's demo views toggled on PageUp, FLICK on F7,
-bandits placed at the player and an iron sword swung at them (CinematicClash's clash and its meter), a coc to Whiterun. For runs,
+Replacer (CinematicClash's dependency), on AE 1.6.1170. The check: Magelight's demo views toggled on PageUp, FLICK on F7,
+bandits placed at the player and an iron sword swung at them (CinematicClash's clash and its meter), a coc to Whiterun. For it,
 the MO2 folders differ from the archives in two files: `Compat - CinematicClash`'s INI has `bForceClashOnHit = 1`, so each player
 hit on a humanoid starts a clash, and `Compat - MagelightUI` has `SKSE/Plugins/Magelight/Magelight.json` with `"demoViews": true`
-(its playground page and a click-through badge), since no installed mod registers a Magelight view. `compat2-menu` is `vram-menu`
-with these mods. The load check without CS is `1220-031613-compat2-compat2-csoff`: all five load.
-
-Guest and native draw a plugin's Present-time draws into an overlay that only `presentshot` captures in guest, so a guest `shot`
-misses them; native's `shot` includes the overlay. Runs are in `<root>\runs\1220-*-compat2-*`.
+(its playground page and a click-through badge), since no installed mod registers a Magelight view. Without CS all five
+load.
 
 | Mod | Category | d3d11 | Guest | Native Vulkan | Native D3D12 |
 |---|---|---|---|---|---|
-| CinematicClash | A on Vulkan; D3D12 see below | meter drawn | clash runs; meter not in `fight2-presented` taken 1.4 s into the clash (unconfirmed) | meter drawn (`e`, `final` `fight2`) | clash runs, meter not seen (UI-draw regression below) |
+| CinematicClash | A on Vulkan; D3D12 see below | meter drawn | clash runs; meter not seen 1.4 s into the clash (unconfirmed) | meter drawn | clash runs, meter not seen (UI-draw regression below) |
 | FLICK 1.11.1 | A on Vulkan and guest; D3D12 broken by a CS regression | drawn | drawn | drawn | window missing, 1.10.1 too |
-| Magelight UI | A in guest; B3 in native | views drawn | views drawn (`magelight-presented`) | no view drawn | no view drawn |
+| Magelight UI | A in guest; B3 in native | views drawn | views drawn | no view drawn | no view drawn |
 | Media Keys Fix | A | loads | loads | loads | loads |
 | Prisma UI | A as far as checkable (idle) | loads | loads | loads | loads |
-
-Runs: d3d11 `1220-040201-compat2-d3d11-compat2-b`, guest `1220-034810-*-guest-compat2-a`, `1220-040344-*-guest-compat2-b`, `1220-052020-*-guest-compat2-final`,
-native Vulkan `1220-034026-*-b`, `-c`, `-d`, `-e`, `1220-052108-*-native-vulkan-compat2-final`, native D3D12 `1220-035054-*-a`, `1220-042723-*-b`, `-c`, FLICK alone on
-D3D12 `1220-043509-*-compat-flick-f111` and `*-f110`, PGLite and OAR on D3D12 `*-native-d3d12-compat-imgui-chk`.
 
 - **CinematicClash:** a Present vtable hook (installed at its first frame, chained before SmoothCam's) draws the clash meter with
   imgui_impl_dx11 into the bound target; game work goes through its PlayerCharacter, ThirdPersonState and hit hooks. Native gets
   the draws through ForeignDraws like FLICK's. No tripwire failures.
 - **FLICK 1.11.1:** behaves as 1.10.1 (only `FUCK.dll` ships; same hooks). On native D3D12 neither version's window shows any more,
   and PGLite's menu and OAR's editor are missing there too, while their top-overlay draws (PGLite's welcome line) show. All
-  three draw inside the UI pass, which became UI layers on 2026-12-19 (15328d7c2c); they showed on D3D12 on 2026-12-07.
-  Handed to lead uid12, with cs-test's `presentshot` failing on D3D12 (0x80004003).
+  three draw inside the UI pass, which became UI layers.
 - **Media Keys Fix:** sets DirectInput's keyboard cooperative level (`SetCooperativeLevel` flags 0x16) and hooks ToUnicode. Nothing
   for CS to do.
 - **Prisma UI:** loads Ultralight at start and does nothing more until a mod calls its API; no view was made. Its D3D11 work
@@ -728,5 +704,4 @@ CS hooks. `EngineZones` lists 100414 +0x2D1 as a zone, but only `CS_ENGINE_ZONES
 
 Test setup: `D:\Skyrim installations\1.5.97-nsf` is a hard-linked copy of the SE game folder with the loader's `binkw64.dll`
 (the game's own is `binkw64_.dll`). The MO2 mod `NetScriptFramework (compat test)` in the SE Dev instance holds `DLLPlugins`
-and `NetScriptFramework`; it is off in the profile and goes on per run with `game.mods_on`. Add
-`CS_TEST_GAME='D:\Skyrim installations\1.5.97-nsf'` to the SE variables.
+and `NetScriptFramework`; it is off in the profile unless it is being checked.
