@@ -641,21 +641,30 @@ namespace SceneRenderer::WriterPublish
 				// The presentation measurement's watched actors name a moved skin each.
 				const bool probe = StallProbe::On();
 				const std::uint32_t watchedNpc = probe ? StallProbe::WatchedNpc() : 0u;
+				// The actors with a record. The index has a key for every node and reference that moves something, thousands in a large cell.
+				thread_local std::vector<std::shared_ptr<const ActorRecord>> t_records;
+				for (auto& shard : newestActors) {
+					const std::scoped_lock guard(shard.lock);
+					for (const auto& [actor, record] : shard.actors)
+						t_records.push_back(record);
+				}
 				{
 					std::shared_lock guard(indexLock);
-					for (const auto& [key, targets] : index) {
-						const auto record = Newest(key);
-						if (!record)
+					for (const auto& record : t_records) {
+						const auto it = index.find(record->actor);
+						if (it == index.end())
 							continue;
+						const auto& targets = it->second;
 						auto* actor = RE::TESForm::LookupByID<RE::Actor>(record->formID);
 						const RE::BSGeometry* moved = nullptr;
-						if (actor && static_cast<const RE::TESObjectREFR*>(actor) == key && actor->Is3DLoaded() && BonesMoved(*record, *actor, targets, probe && (record->formID == 0x14 || record->formID == watchedNpc) ? &moved : nullptr)) {
+						if (actor && static_cast<const RE::TESObjectREFR*>(actor) == record->actor && actor->Is3DLoaded() && BonesMoved(*record, *actor, targets, probe && (record->formID == 0x14 || record->formID == watchedNpc) ? &moved : nullptr)) {
 							t_moved.push_back(actor);
 							if (moved)
 								StallProbe::OnPhysicsSkin(record->formID, moved);
 						}
 					}
 				}
+				t_records.clear();
 				for (auto* actor : t_moved)
 					Publish(actor, ActorSource::Republish);
 			}
