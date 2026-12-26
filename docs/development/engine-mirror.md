@@ -67,10 +67,6 @@ makes every attach capture its subtree itself.
 
 The exit report's `[DCLF] loaded capture:` lines have the loaders' time and the totals.
 
-`CS_DCLF_PUBLISH_TIMES=1` writes what publishing costs: `publish-times.csv` has a row a step, with each write hook's
-time over all threads (the scene lane's reads, the writer's own reads and the rest), the parts of the seal, and the waits for the
-writers' locks. Their percentiles are in the log's `[SimPub] publish times:` line.
-
 ## Comparing with the engine
 
 `CS_MIRROR_OBSERVE_LIVE=1` runs the shot audits (`AuditFrameRows`, `AuditFramePalettes`), which

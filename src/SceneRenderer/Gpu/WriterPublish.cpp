@@ -21,7 +21,6 @@
 #include "Scheduling/EngineJobs.h"
 #include "Simulation/Lane/Lane.h"
 #include "Simulation/Publication.h"
-#include "Simulation/PublicationTimes.h"
 #include "Simulation/Step.h"
 #include "StallProbe.h"
 #include "Utils/Switches.h"
@@ -45,7 +44,6 @@ namespace SceneRenderer::WriterPublish
 {
 	namespace
 	{
-		namespace Times = Simulation::Publication::Times;
 
 		// Lock shards for the tables many writer threads touch at once.
 		constexpr std::size_t kShards = 64;
@@ -372,8 +370,6 @@ namespace SceneRenderer::WriterPublish
 				const Engine::LiveReads::HookScope hook;
 				if (const auto fault = Policy::poseFaults.beforeRecord)
 					fault(*a_actor);
-				static_assert(static_cast<std::size_t>(Times::Hook::Foreign) == static_cast<std::size_t>(ActorSource::Foreign));
-				Times::HookTime time(static_cast<Times::Hook>(a_source));
 				auto& c = sourceCounts[static_cast<std::size_t>(a_source)];
 				auto record = std::make_shared<ActorRecord>();
 				record->actor = a_actor;
@@ -388,13 +384,10 @@ namespace SceneRenderer::WriterPublish
 				record->laneStep = !reread ? Simulation::Publication::SealedStep() + 1 : previous ? previous->laneStep : 0;
 				const auto surface = g_surface.load(std::memory_order_acquire);
 				// The scene family's watched nodes under the actor (its root, fade and ordered nodes): their bounds, now.
-				time.Enter(Times::HookPart::Lane);
 				ScenePublish::PublishBounds(a_actor);
-				time.Enter(Times::HookPart::Rest);
 				{
 					// Held while sampling: the movers keep their geometries alive until they leave the index.
-					const auto guard = Times::Locked(Times::Lock::IndexShared, [] { return std::shared_lock(indexLock); });
-					time.Enter(Times::HookPart::Read);
+					const std::shared_lock guard(indexLock);
 					const auto it = index.find(a_actor);
 					if (it == index.end() || it->second.empty())
 						return;
@@ -472,7 +465,6 @@ namespace SceneRenderer::WriterPublish
 				if (const auto bodies = g_bodies.load(std::memory_order_acquire); bodies)
 					if (auto* actor = const_cast<RE::TESObjectREFR*>(a_actor)->As<RE::Actor>())
 						record->hasBodies = bodies(*actor, record->bodies);
-				time.Enter(Times::HookPart::Rest);
 				c.records.fetch_add(1, std::memory_order_relaxed);
 				c.geometries.fetch_add(record->geometries.size(), std::memory_order_relaxed);
 				c.paletteRows.fetch_add(record->palette.size(), std::memory_order_relaxed);
@@ -486,7 +478,7 @@ namespace SceneRenderer::WriterPublish
 						slot = published;
 				}
 				{
-					const auto guard = Times::Locked(Times::Lock::ActorsPending, [] { return std::unique_lock(g_pending.lock); });
+					const std::scoped_lock guard(g_pending.lock);
 					(main ? g_pending.main : g_pending.lane).push_back(std::move(published));
 				}
 			}
@@ -497,7 +489,6 @@ namespace SceneRenderer::WriterPublish
 			*/
 			std::shared_ptr<const void> Take(bool a_seal, std::uint64_t)
 			{
-				const Times::SealTime time(Times::SealPart::Actors, a_seal);
 				g_takes.fetch_add(1, std::memory_order_relaxed);
 				std::vector<std::shared_ptr<const ActorRecord>> merge;
 				std::vector<std::pair<const RE::BSGeometry*, std::uint64_t>> removed;
@@ -611,7 +602,6 @@ namespace SceneRenderer::WriterPublish
 			/** @brief At the sync point, before the seal: the actors other writers updated, and new ones, publish on the main thread. */
 			void BeforeSeal()
 			{
-				const Times::SealTime time(Times::SealPart::Republish);
 				ankerl::unordered_dense::map<RE::FormID, bool> marked;
 				{
 					std::scoped_lock guard(dirtyLock);
@@ -813,9 +803,6 @@ namespace SceneRenderer::WriterPublish
 					return;
 				// A write hook: its reads are on the writer's thread.
 				const Engine::LiveReads::HookScope hook;
-				constexpr auto kFirst = static_cast<std::size_t>(Times::Hook::GraphAnimation);
-				static_assert(static_cast<std::size_t>(Times::Hook::ForeignObject) == kFirst + static_cast<std::size_t>(ObjectSource::Foreign));
-				Times::HookTime time(static_cast<Times::Hook>(kFirst + static_cast<std::size_t>(a_source)));
 				auto& c = sourceCounts[static_cast<std::size_t>(a_source)];
 				c.publishes.fetch_add(1, std::memory_order_relaxed);
 				auto& batch = t_batch;
@@ -824,13 +811,10 @@ namespace SceneRenderer::WriterPublish
 				const auto clock = main && Simulation::Lane::MainOnlyPass() ? Simulation::Publication::Clock::Main : Simulation::Publication::Clock::Lane;
 				std::size_t read = 0;
 				// The scene family's watched nodes a_key moves (listed roots, fade and ordered nodes): their bounds, now.
-				time.Enter(Times::HookPart::Lane);
 				ScenePublish::PublishBounds(a_key);
-				time.Enter(Times::HookPart::Rest);
 				{
 					// Held while sampling: the movers keep their geometries alive until they leave the index.
-					const auto guard = Times::Locked(Times::Lock::IndexShared, [] { return std::shared_lock(indexLock); });
-					time.Enter(Times::HookPart::Read);
+					const std::shared_lock guard(indexLock);
 					const auto it = index.find(a_key);
 					if (it == index.end())
 						return;
@@ -852,7 +836,6 @@ namespace SceneRenderer::WriterPublish
 						g_records.Found(target.geometry, record, target.serial, main, batch);
 					}
 				}
-				time.Enter(Times::HookPart::Rest);
 				g_records.Send(batch, main);
 				c.records.fetch_add(read, std::memory_order_relaxed);
 			}
@@ -1034,7 +1017,6 @@ namespace SceneRenderer::WriterPublish
 				const auto* material = a_property->material;
 				if (!material)
 					return;
-				const Times::HookTime time(Times::Hook::Texcoords);
 				auto& shard = TexcoordShardOf(material);
 				std::scoped_lock guard(shard.lock);
 				// A material DCLF does not hold has no reader. The reference that starts its history reads what this write left.
@@ -1167,7 +1149,7 @@ namespace SceneRenderer::WriterPublish
 	{
 		std::uint64_t generation;
 		{
-			const auto guard = Times::Locked(Times::Lock::IndexChanged, [] { return std::unique_lock(indexLock); });
+			const std::unique_lock guard(indexLock);
 			Target target = a_target;
 			if (a_target.geometry && !a_keys.empty()) {
 				auto [it, added] = keyedTargets.try_emplace(a_target.geometry);
@@ -1191,7 +1173,7 @@ namespace SceneRenderer::WriterPublish
 		bool keyed = false;
 		std::uint64_t actorSeq = 0, objectSeq = 0;
 		{
-			const auto guard = Times::Locked(Times::Lock::IndexChanged, [] { return std::unique_lock(indexLock); });
+			const std::unique_lock guard(indexLock);
 			std::uint32_t erased = 0;
 			for (const void* key : a_keys)
 				if (const auto it = index.find(key); it != index.end()) {

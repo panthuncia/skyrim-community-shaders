@@ -3,7 +3,6 @@
 #include "SceneRenderer/Gpu/PlacementRows/BillboardRow.h"
 #include "SceneRenderer/Gpu/SceneWrites.h"
 #include "Simulation/Publication.h"
-#include "Simulation/PublicationTimes.h"
 
 #include <ankerl/unordered_dense.h>
 
@@ -140,9 +139,8 @@ namespace SceneRenderer::WriterPublish
 		{
 			if (a_sent.empty())
 				return;
-			namespace Times = Simulation::Publication::Times;
 			{
-				const auto guard = Times::Locked(Times::Lock::ObjectsPending, [&] { return std::unique_lock(lock); });
+				const std::scoped_lock guard(lock);
 				auto& to = a_main ? pending.main : pending.lane;
 				to.insert(to.end(), a_sent.begin(), a_sent.end());
 			}
@@ -176,8 +174,6 @@ namespace SceneRenderer::WriterPublish
 		*/
 		std::shared_ptr<const ObjectTable> Take(bool a_seal)
 		{
-			namespace Times = Simulation::Publication::Times;
-			Times::SealTime time(Times::SealPart::ObjectsTaken, a_seal);
 			counts.takes.fetch_add(1, std::memory_order_relaxed);
 			std::vector<Sent> merge;
 			std::vector<std::pair<const RE::BSGeometry*, std::uint64_t>> removed;
@@ -201,7 +197,6 @@ namespace SceneRenderer::WriterPublish
 				empty->version = ++version;
 				table = std::move(empty);
 			}
-			time.Enter(Times::SealPart::ObjectsCopied);
 			const auto old = table;
 			const bool fold = a_seal && (!old->main->empty() || !old->removed->empty());
 			if (merge.empty() && removed.empty() && !fold)
@@ -220,7 +215,6 @@ namespace SceneRenderer::WriterPublish
 				main = std::make_shared<ObjectTable::Records>();
 			} else
 				main = std::make_shared<ObjectTable::Records>(*old->main);
-			time.Enter(Times::SealPart::ObjectsMerged);
 			for (const auto& [geometry, seq] : removed)
 				if (auto& at = (*gone)[geometry]; at < seq)
 					at = seq;
@@ -240,7 +234,6 @@ namespace SceneRenderer::WriterPublish
 				else
 					changed->push_back(geometry);
 			}
-			time.Enter(Times::SealPart::ObjectsFinished);
 			if (a_seal) {
 				// A geometry FrameValues no longer draws leaves the map, unless a record published after its removal names it again.
 				for (const auto& [geometry, seq] : *gone)

@@ -14,11 +14,6 @@
 #include <random>
 #include <vector>
 
-namespace Simulation::Publication::Times::Detail
-{
-	void Waited(Lock, std::uint64_t) {}
-}
-
 namespace
 {
 	using namespace SceneRenderer::WriterPublish;
