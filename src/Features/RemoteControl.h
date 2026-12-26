@@ -61,7 +61,7 @@ public:
 	RemoteControl& operator=(RemoteControl&&) = delete;
 
 private:
-	void DrawNvPerfTraces();
+	void DrawNvPerfTraces(bool a_counters);
 
 	// The Nsight Perf section's inputs. UI state only: nothing here is saved.
 	struct NvPerfPanel

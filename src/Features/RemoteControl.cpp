@@ -336,12 +336,13 @@ void RemoteControl::DrawNvPerfPanel()
 	if (!device.gpuSupported) {
 		ImGui::TextColored(theme.Warning, T(TKEY("unavailable"), "GPU counters are unavailable: %s"), device.error.c_str());
 		ImGui::TextDisabled(T(TKEY("library_path"), "Library: %s"), Util::PathHelpers::ToUtf8(device.libraryPath).c_str());
+		DrawNvPerfTraces(false);
 		return;
 	}
 	ImGui::TextColored(theme.SuccessColor, T(TKEY("device"), "%s (chip %s)"), device.deviceName.c_str(), device.chipName.c_str());
 	ImGui::TextDisabled(T(TKEY("backend"), "Backend: %s"), device.backend.c_str());
 
-	DrawNvPerfTraces();
+	DrawNvPerfTraces(true);
 	if (!ImGui::TreeNode(T(TKEY("manual"), "Single capture")))
 		return;
 	struct TreeClose
@@ -461,9 +462,9 @@ void RemoteControl::DrawNvPerfPanel()
 
 /**
  * @brief The trace controls (GpuCountersTrace.h): a template, a label and an optional baseline report; the running trace's
- * progress; the latest report's groups, rows and warnings.
+ * progress; the latest report's groups, rows and warnings. Without a_counters only the traces that need no profiler are offered.
  */
-void RemoteControl::DrawNvPerfTraces()
+void RemoteControl::DrawNvPerfTraces(bool a_counters)
 {
 	const auto& theme = Menu::GetSingleton()->GetTheme().StatusPalette;
 	auto& panel = nvperfPanel;
@@ -474,11 +475,17 @@ void RemoteControl::DrawNvPerfTraces()
 		~TreeClose() { ImGui::TreePop(); }
 	} treeClose;
 
-	const auto templates = GpuCounters::Trace::Templates();
+	auto templates = GpuCounters::Trace::Templates();
+	if (!a_counters)
+		std::erase_if(templates, [](const auto& t) { return t.timingSource != GpuCounters::Trace::TimingSource::Timestamps; });
 	const GpuCounters::Trace::Template* selected = nullptr;
 	for (const auto& t : templates)
 		if (t.name == panel.traceTemplate)
 			selected = &t;
+	if (!selected && !templates.empty()) {
+		selected = &templates.front();
+		panel.traceTemplate = selected->name;
+	}
 	if (ImGui::BeginCombo(T(TKEY("trace_template"), "Template"), panel.traceTemplate.c_str())) {
 		for (const auto& t : templates) {
 			const std::string label = t.source.empty() ? t.name : std::format("{} ({})", t.name, t.source.filename().string());
