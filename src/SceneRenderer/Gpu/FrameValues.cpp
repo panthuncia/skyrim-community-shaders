@@ -673,7 +673,7 @@ namespace SceneRenderer
 		job.globals = a_globals;
 		job.ticketSample = a_ticketSample;
 		// The render's presentation values. The frame camera's take starts the render's presentation clocks, so make sure it ran.
-		if (Snapshot::PresentationClock::Available() && Snapshot::FrameCamera::Owned()) {
+		if (Snapshot::PresentationClock::Available()) {
 			const auto& drawnCamera = Snapshot::FrameCamera::View();
 			job.present = Snapshot::PresentationClock::Current();
 			if (drawnCamera.valid) {
@@ -685,16 +685,15 @@ namespace SceneRenderer
 			job.bodyTurn = Snapshot::FrameCamera::PlayerBodyTurn();
 		}
 		// The camera the render draws with faces the held class blocks (late look and the presentation blend move it off the game's).
-		if (Snapshot::FrameCamera::Owned())
-			if (const auto& drawnCamera = Snapshot::FrameCamera::View(); drawnCamera.valid) {
-				for (int i = 0; i < 3; ++i)
-					for (int j = 0; j < 3; ++j)
-						job.drawnCamera.rotation[i * 3 + j] = drawnCamera.rotation.entry[i][j];
-				job.drawnCamera.eye[0] = drawnCamera.position.x;
-				job.drawnCamera.eye[1] = drawnCamera.position.y;
-				job.drawnCamera.eye[2] = drawnCamera.position.z;
-				job.drawnCamera.valid = true;
-			}
+		if (const auto& drawnCamera = Snapshot::FrameCamera::View(); drawnCamera.valid) {
+			for (int i = 0; i < 3; ++i)
+				for (int j = 0; j < 3; ++j)
+					job.drawnCamera.rotation[i * 3 + j] = drawnCamera.rotation.entry[i][j];
+			job.drawnCamera.eye[0] = drawnCamera.position.x;
+			job.drawnCamera.eye[1] = drawnCamera.position.y;
+			job.drawnCamera.eye[2] = drawnCamera.position.z;
+			job.drawnCamera.valid = true;
+		}
 		job.viewBatches = viewBatches;
 		job.forwardRows = std::exchange(forwardRows, nullptr);
 		job.lastScattered = lastScattered;
@@ -730,15 +729,13 @@ namespace SceneRenderer
 		host->SetFrameWaitValue(seq);
 		s.kicked = true;
 		// A present may wait only for work whose signal is already submitted, and the job signals from the CPU. So the submission thread
-		// lets the job finish before it presents the frame that waits for it. Guest mode presents through DXVK.
-		if (::RenderGraph::Engine::Native::Active()) {
-			RenderGraphRuntime::Get().WaitBeforePresent([signal = job.timeline, seq] {
-				if ((*signal)->GetCompletedValue() >= seq)
-					return;
-				DCLF_ZONE("CS.DCLF.FrameValues.PresentWaitsSignal");
-				(void)(*signal)->HostWait(seq);
-			});
-		}
+		// lets the job finish before it presents the frame that waits for it.
+		RenderGraphRuntime::Get().WaitBeforePresent([signal = job.timeline, seq] {
+			if ((*signal)->GetCompletedValue() >= seq)
+				return;
+			DCLF_ZONE("CS.DCLF.FrameValues.PresentWaitsSignal");
+			(void)(*signal)->HostWait(seq);
+		});
 		// From here the job is certain to run, since its dispatch cannot fail quietly.
 		job.cullPromise = Direct::TakeCullPromise();
 		auto upload = std::make_shared<Impl::Job>(std::move(job));

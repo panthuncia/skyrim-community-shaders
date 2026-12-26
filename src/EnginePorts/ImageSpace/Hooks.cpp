@@ -4,7 +4,6 @@
 #include "EngineZones.h"
 #include "EnginePorts/CodeCheck.h"
 #include "Compat/LocalMapUpgrade.h"
-#include "EnginePorts/Engine.h"
 #include "EnginePorts/ImageSpace/ChainSteps.h"
 #include "EnginePorts/ImageSpace/Core.h"
 #include "EnginePorts/ImageSpace/Draws.h"
@@ -361,8 +360,6 @@ namespace RenderGraph::Engine::ImageSpace
 
 	void Install()
 	{
-		if (!Engine::GraphMode())
-			return;
 		NativePost::ResolveGlobals();
 		NativePost::ResolveWorldGlobals();
 		Snapshot::RegisterCapture(&NativePost::CaptureBlock);

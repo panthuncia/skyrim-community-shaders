@@ -6,7 +6,6 @@
 #include "SceneRenderer/Extensions/Registry.h"
 #include "RenderGraph/ImageImport.h"
 #include "RenderGraph/ImageRegistry.h"
-#include "EnginePorts/Engine.h"
 #include "EnginePorts/ImageSpace/ImageSpace.h"
 #include "EnginePorts/Targets/EngineTargetSet.h"
 #include "EnginePorts/Tripwire/Tripwire.h"

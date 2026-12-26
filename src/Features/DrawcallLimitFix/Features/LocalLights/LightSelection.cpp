@@ -6,6 +6,7 @@
 #include "Features/DrawcallLimitFix/Features/Shadows/Native/LightSet.h"
 #include "Features/DrawcallLimitFix/Features/Shadows/Native/NativeCasters.h"
 #include "Features/DrawcallLimitFix/Integrations/LightLimitFix/LocalShadowViews.h"
+#include "Features/LightLimitFix/LocalShadowCandidates.h"
 
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/Extensions/ShadowViews.h"
@@ -438,7 +439,7 @@ namespace DCLF
 		static const bool stats = ::Switches::On("CS_DCLF_STATS");
 		for (const auto& candidate : candidates) {
 			auto* shadowLight = const_cast<RE::BSShadowLight*>(candidate.light);
-			const bool underLimit = kept < kMaxCandidates;
+			const bool underLimit = kept < LocalShadowCandidates::kMax;
 			const bool shares = underLimit && SharesRoomWithCamera(candidate.light);
 			if (history)
 				noted.push_back({ candidate.light, !underLimit ? "past the candidates' limit" : !shares    ? "no room shared" :
@@ -448,7 +449,7 @@ namespace DCLF
 			if (underLimit && !shares)
 				frame.refused.push_back(candidate.light);
 			if (!shares) {
-				if (stats && kept >= kMaxCandidates && shadowLight->GetIsFrustumLight()) {
+				if (stats && kept >= LocalShadowCandidates::kMax && shadowLight->GetIsFrustumLight()) {
 					const auto& descriptors = shadowLight->GetRuntimeData().shadowmapDescriptors;
 					if (const auto* lightCamera = descriptors.empty() ? nullptr : descriptors[0].camera.get())
 						frame.missedSpots.push_back({ candidate.light, lightCamera->world, const_cast<RE::NiCamera*>(lightCamera)->GetRuntimeData2().viewFrustum });

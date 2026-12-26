@@ -18,7 +18,7 @@ namespace Testing::Providers
 		RegisterUpscaling();
 		RegisterImageSpace();
 		RegisterPhysics();
-		if (globals::features::cameraLatencyFix.loaded && RenderGraph::Engine::Native::Requested())
+		if (globals::features::cameraLatencyFix.loaded)
 			RegisterCameraLatencyFix();
 		if (globals::features::extendedMaterials.loaded)
 			RegisterExtendedMaterials();

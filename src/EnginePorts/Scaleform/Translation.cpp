@@ -8,9 +8,6 @@
 #include "Features/ScreenshotFeature.h"
 #include "Features/Upscaling.h"
 #include "Globals.h"
-#include "EnginePorts/Engine.h"
-#include "RenderGraph/Native/Native.h"
-#include "RenderGraph/Native/RenderThread.h"
 #include "EnginePorts/Scaleform/Display.h"
 #include "EnginePorts/Scaleform/GRendererLayout.h"
 #include "EnginePorts/Scaleform/Passes.h"
@@ -65,8 +62,7 @@ namespace RenderGraph::Engine::Scaleform::Translation
 				"render targets and filter passes); left out: {}; seen: {} 3D draws, {} blur filters, {} colour matrices, {} pushed targets, {} display target switches",
 				total, a_counters.graph, a_counters.mixed, a_counters.lost, a_counters.segments, a_counters.scratchSegments, reasons.empty() ? "none" : reasons,
 				a_counters.draws3D.load(), a_counters.blurs.load(), a_counters.colorMatrices.load(), a_counters.pushes.load(), a_counters.displayTargets.load());
-			if (Native::Active())
-				ReportNativeUi();
+			ReportUi();
 		}
 
 		/** @brief Counts something the graph does not draw. Each reason is logged the first time. */
@@ -79,7 +75,7 @@ namespace RenderGraph::Engine::Scaleform::Translation
 		}
 
 		/**
-		 * @brief A display without a video mode draws nothing either way, since the D3D11 renderer tests +0xC0 first (SE 82819).
+		 * @brief A display without a video mode draws nothing, as in the D3D1x renderer, which tests +0xC0 first (SE 82819).
 		 * Counted as on the graph.
 		 */
 		void CountEmpty()
@@ -259,11 +255,9 @@ namespace RenderGraph::Engine::Scaleform::Translation
 			std::memcpy(a_record.mvp, rows, sizeof(rows));
 		}
 
-		/** @brief A texture's info: read live in guest, from the UI stream's texture table in the replay. */
+		/** @brief A texture's info, from the UI stream's texture table. */
 		TextureInfo InfoOf(const RendererState& a_state, const RE::GTexture* a_texture)
 		{
-			if (!a_state.stream)
-				return ReadTextureInfo(a_texture);
 			if (!a_texture)
 				return {};
 			if (const auto found = a_state.textures->find(a_texture); found != a_state.textures->end())
@@ -468,8 +462,7 @@ namespace RenderGraph::Engine::Scaleform::Translation
 
 		/**
 		 * @brief ApplyMatrix (SE 82817, AE 84940). In 2D it uses the capture's view, since the D3D11 BeginDisplay did not run.
-		 * In 3D the replay runs CS's port of it. Guest runs the renderer's own, which writes only the CPU copy of the vertex
-		 * constants, and reads the result back.
+		 * In 3D it is CS's port of it.
 		 */
 		void DrawMatrix(RendererState& a_state, const float* a_matrix, DrawRecord& a_record)
 		{
@@ -479,14 +472,7 @@ namespace RenderGraph::Engine::Scaleform::Translation
 				return;
 			}
 			Count().draws3D.fetch_add(1, std::memory_order_relaxed);
-			if (!a_state.renderer) {
-				ApplyMatrix3D(a_state, matrix, a_record.mvp);
-				return;
-			}
-			using ApplyMatrixFn = void (*)(void*, const float*);
-			static REL::Relocation<ApplyMatrixFn> applyMatrix{ REL::RelocationID(82817, 84940) };
-			applyMatrix(a_state.renderer, a_matrix);
-			std::memcpy(a_record.mvp, &Field<float>(a_state.renderer, Layout::kVertexConstants), sizeof(a_record.mvp));
+			ApplyMatrix3D(a_state, matrix, a_record.mvp);
 		}
 
 		/** @brief Copies the array into the segment's staging bytes at its first draw, and returns its offset. */
@@ -639,15 +625,6 @@ namespace RenderGraph::Engine::Scaleform::Translation
 		return s_targets;
 	}
 
-	namespace
-	{
-		/** @brief GFx's current render target: CS's in native mode, the renderer's +0x740 in guest. */
-		void* CurrentTarget(void* a_renderer)
-		{
-			return Native::Active() ? NativeTargets().current : Field<void*>(a_renderer, Layout::kRenderTarget);
-		}
-	}
-
 	bool ReadTargetViews(void* a_target, DisplayTargets& a_out)
 	{
 		auto* target = static_cast<std::byte*>(a_target);
@@ -657,9 +634,9 @@ namespace RenderGraph::Engine::Scaleform::Translation
 			*reinterpret_cast<ID3D11DepthStencilView**>(target + Layout::kRenderTargetDsv), a_out);
 	}
 
-	bool ReadRendererTarget(void* a_renderer, DisplayTargets& a_out)
+	bool ReadCurrentTarget(DisplayTargets& a_out)
 	{
-		return ReadTargetViews(CurrentTarget(a_renderer), a_out);
+		return ReadTargetViews(NativeTargets().current, a_out);
 	}
 
 	EngineTargets ReadEngineTargets(DisplayTargets& a_out, bool a_atReplay, RE::RENDER_TARGET a_target)
@@ -692,15 +669,15 @@ namespace RenderGraph::Engine::Scaleform::Translation
 		return EngineTargets::Read;
 	}
 
-	bool ReadTargets(void* a_renderer, DisplayTargets& a_out, bool a_renderTexture)
+	bool ReadTargets(DisplayTargets& a_out, bool a_renderTexture)
 	{
 		if (a_renderTexture)
-			return ReadRendererTarget(a_renderer, a_out);
+			return ReadCurrentTarget(a_out);
 		switch (ReadEngineTargets(a_out, false)) {
 		case EngineTargets::Read:
 			return true;
 		case EngineTargets::Renderer:
-			return ReadRendererTarget(a_renderer, a_out);
+			return ReadCurrentTarget(a_out);
 		case EngineTargets::None:
 			break;
 		}
@@ -734,13 +711,11 @@ namespace RenderGraph::Engine::Scaleform::Translation
 		capture.scratchFilled = 0;
 	}
 
-	void FinishCapture(RendererState& a_state)
+	void FinishCapture()
 	{
 		auto& capture = Current();
 		Flush();
 		capture.active = false;
-		if (a_state.renderer)
-			Field<std::uint32_t>(a_state.renderer, Layout::kBlendMode) = capture.blendMode;
 		FinishDisplay();
 	}
 
@@ -809,7 +784,7 @@ namespace RenderGraph::Engine::Scaleform::Translation
 		g_foreignLayer = std::move(a_view);
 	}
 
-	Begun TranslateBeginDisplay(RendererState& a_state, std::uint32_t a_background, const Viewport& a_viewport, float a_x0, float a_x1, float a_y0, float a_y1,
+	void TranslateBeginDisplay(RendererState& a_state, std::uint32_t a_background, const Viewport& a_viewport, float a_x0, float a_x1, float a_y0, float a_y1,
 		const DisplayTargets* a_targets)
 	{
 		auto& capture = Current();
@@ -817,7 +792,7 @@ namespace RenderGraph::Engine::Scaleform::Translation
 		const auto foreignLayer = std::exchange(g_foreignLayer, nullptr);
 		if (capture.active) {
 			// A display without EndDisplay: its last segment is drawn now.
-			FinishCapture(a_state);
+			FinishCapture();
 			ClearDisplay();
 		}
 		// The D3D11 BeginDisplay resets the world matrix whenever a video mode is set.
@@ -828,14 +803,14 @@ namespace RenderGraph::Engine::Scaleform::Translation
 			NoteRefused("the graph path is not set up");
 			if (UiTrace::On())
 				UiTrace::RefusedDisplay("the graph path is not set up");
-			return Begun::Refused;
+			return;
 		}
 		if (!a_state.videoModeSet) {
-			// The D3D11 renderer draws nothing without a video mode, so this display's calls skip too.
+			// The D3D1x renderer draws nothing without a video mode, so this display's calls skip too.
 			CountEmpty();
 			if (UiTrace::On())
-				UiTrace::RefusedDisplay("no video mode set (the D3D11 renderer draws nothing either)");
-			return Begun::Empty;
+				UiTrace::RefusedDisplay("no video mode set (the engine's renderer draws nothing either)");
+			return;
 		}
 
 		ClearDisplay();
@@ -844,16 +819,14 @@ namespace RenderGraph::Engine::Scaleform::Translation
 			NoteRefused("no render target bound");
 			if (UiTrace::On())
 				UiTrace::RefusedDisplay("no render target bound");
-			return Begun::Refused;
+			return;
 		}
 		SetDisplayTargets(capture.display, *a_targets);
 		capture.active = true;
 		capture.leftOut = 0;
 		capture.graphSegments = 0;
 
-		// The D3D11 BeginDisplay clears the blend stack but keeps the mode. Guest reads the mode its renderer holds.
-		if (a_state.renderer)
-			capture.blendMode = Field<std::uint32_t>(a_state.renderer, Layout::kBlendMode);
+		// The D3D11 BeginDisplay clears the blend stack but keeps the mode.
 		capture.blendStack.clear();
 		capture.inMask = false;
 		capture.maskLevel = 0;
@@ -895,13 +868,12 @@ namespace RenderGraph::Engine::Scaleform::Translation
 			std::memcpy(capture.boundFill.cxmul, record.cxmul, sizeof(record.cxmul));
 			Emit(command, record);
 		}
-		return Begun::Captured;
 	}
 
-	void TranslateEndDisplay(RendererState& a_state)
+	void TranslateEndDisplay()
 	{
 		if (Current().active)
-			FinishCapture(a_state);
+			FinishCapture();
 		ClearDisplay();
 	}
 
@@ -919,7 +891,7 @@ namespace RenderGraph::Engine::Scaleform::Translation
 		if (a_targets) {
 			SetDisplayTargets(capture.display, *a_targets);
 		} else {
-			// No target means the D3D11 renderer has none either, so the rest of the display is left out.
+			// No target means GFx has none either, so the rest of the display is left out.
 			capture.display.scratch = Display::kLostScratch;
 			NoteLeftOut("SetDisplayRenderTarget inside a display to a target without a view (the rest of the display)");
 		}

@@ -17,7 +17,6 @@
 #include "SceneRenderer/Scene/Model/Publication.h"
 #include "RenderGraph/Async/Lanes.h"
 #include "EnginePorts/CodeCheck.h"
-#include "RenderGraph/Native/Native.h"
 #include "RenderGraph/Frame/FrameDriver.h"
 #include "Snapshot/Publication.h"
 #include "Testing/Testing.h"
@@ -179,7 +178,7 @@ namespace SceneRenderer::LoadHold
 			return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - a_start).count();
 		}
 
-		/** @brief Render side: the loading menu as the frame sees it (native: the adopted snapshot's menus; guest: the live UI). */
+		/** @brief Render side: the loading menu as the frame sees it, from the adopted snapshot's menus. */
 		bool MenuOpenInFrame()
 		{
 			return Scene::FrameView::LoadingMenuIn(Snapshot::Current().get());
@@ -538,14 +537,8 @@ namespace SceneRenderer::LoadHold
 
 	bool PresentsHeld()
 	{
-		const auto now = state.load(std::memory_order_acquire);
-		const bool menu = withMenu.load(std::memory_order_relaxed);
-		// Guest's main thread draws the world under the kept loading menu, which does not cover it: those frames would show the world
-		// half drawn. The last loading screen frame stays on screen until the menu closes. Native draws no
-		// world while its snapshot's loading menu is open.
-		if (menu && !::RenderGraph::Engine::Native::Active())
-			return now == HoldState::Holding || now == HoldState::Releasing;
-		return now == HoldState::Holding && !menu;
+		// Under a kept loading menu no world is drawn while the snapshot's loading menu is open, so those frames may be shown.
+		return state.load(std::memory_order_acquire) == HoldState::Holding && !withMenu.load(std::memory_order_relaxed);
 	}
 
 	void NoteHeld(View a_view)

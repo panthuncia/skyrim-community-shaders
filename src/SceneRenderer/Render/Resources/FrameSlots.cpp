@@ -1,7 +1,6 @@
 // The main pass's captured targets, the frame data's buffers, and the names of the frame constants buffer's parts.
 #include "SceneRenderer/Render/Internal.h"
 #include "Deferred.h"
-#include "EnginePorts/Engine.h"
 #include "RenderGraph/Native/WorldPass.h"
 #include "EnginePorts/Tripwire/Tripwire.h"
 #include "RenderGraph/Fatal.h"
@@ -145,7 +144,7 @@ namespace SceneRenderer::Draws
 
 	namespace
 	{
-		/** @brief The texture behind a target's view, as DXVK's object in guest mode. */
+		/** @brief The texture behind a target's view. */
 		template <class View>
 		winrt::com_ptr<ID3D11Texture2D> TextureOf(View* a_view)
 		{

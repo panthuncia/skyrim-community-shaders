@@ -4,7 +4,6 @@
 #include "Features/DrawcallLimitFix/Features/MenuViews/MenuScenes.h"
 #include "Features/DrawcallLimitFix/Features/MenuViews/MenuViews.h"
 #include "Features/DrawcallLimitFix/Features/MenuViews/PluginMapScenes.h"
-#include "EnginePorts/Engine.h"
 #include "EnginePorts/Scaleform/Scaleform.h"
 #include "EnginePorts/Tripwire/PluginGaps.h"
 #include "EnginePorts/Tripwire/Tripwire.h"
@@ -48,8 +47,8 @@ namespace DCLF::Features::MenuViews
 		/**
 		 * @brief LocalMapRenderer::Render (SE 16094, AE 16335): the local map's land, objects and fog of war. CS draws it from the scene
 		 * (Scenes::Native::RenderLocalMap), and the engine's function is not entered. The map menu's call comes from the UI stage, which
-		 * draws the map at once. Another plugin calls it for a minimap of its own, most from the game thread in a menu's PreDisplay. In
-		 * native mode such a call copies the scene now, and the render thread draws the copy (RequestLocalMap). A plugin that submits the scene by itself does not come here (PluginMapScenes.h).
+		 * draws the map at once. Another plugin calls it for a minimap of its own, most from the game thread in a menu's PreDisplay.
+		 * Such a call copies the scene now, and the render thread draws the copy (RequestLocalMap). A plugin that submits the scene by itself does not come here (PluginMapScenes.h).
 		 */
 		struct LocalMapRender
 		{
@@ -59,14 +58,13 @@ namespace DCLF::Features::MenuViews
 				NativeHooks::Fired<LocalMapRender>();
 				// The render owner's call in DrawInterface runs while the game thread waits, so it may read the scene too.
 				const bool owner = ::FrameAnchors::IsRenderOwner();
-				const bool native = RenderGraph::Engine::Native::Active();
-				if (native && (owner || ::FrameAnchors::IsMainThread()) && !(owner && RenderGraph::Engine::Scaleform::InMapPreDisplay())) {
+				if ((owner || ::FrameAnchors::IsMainThread()) && !(owner && RenderGraph::Engine::Scaleform::InMapPreDisplay())) {
 					Scenes::Native::RequestLocalMap(a_renderer);
 					return;
 				}
 				if (!owner) {
 					RenderGraph::Engine::Tripwire::PluginGaps::Note(caller, "LocalMapRenderer", "Render",
-						native ? "on a thread that may not read the scene, so no map is drawn" : "off the thread that draws the frame, so no map is drawn");
+						"on a thread that may not read the scene, so no map is drawn");
 					// A plugin may also reach it through an engine function, and then the caller is the game's code.
 					static std::atomic_flag s_logged;
 					if (RenderGraph::Engine::Tripwire::IsGameCode(caller) && !s_logged.test_and_set())

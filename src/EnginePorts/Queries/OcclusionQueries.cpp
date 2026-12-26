@@ -1,7 +1,6 @@
 // Occlusion queries the render graph counts. See OcclusionQueries.h.
 
 #include "EnginePorts/Queries/OcclusionQueries.h"
-#include "EnginePorts/Engine.h"
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/FrameClock.h"
 
@@ -63,7 +62,6 @@ namespace RenderGraph::Engine::OcclusionQueries
 			std::array<Slot, kSlots> slots;
 			Counters counters;
 			std::uint32_t logged = 0;
-			bool active = false;
 		};
 
 		Globals& Get()
@@ -475,19 +473,6 @@ namespace RenderGraph::Engine::OcclusionQueries
 		run.seals = host->Seals();
 	}
 
-	bool Active()
-	{
-		return Get().active;
-	}
-
-	void Install()
-	{
-		if (!Engine::GraphMode())
-			return;
-		Get().active = true;
-		logger::info("[ORG] occlusion queries: on");
-	}
-
 	Bracket::Bracket(std::int32_t a_slot, std::uint64_t a_tag) :
 		slot(a_slot)
 	{
@@ -561,8 +546,6 @@ namespace RenderGraph::Engine::OcclusionQueries
 
 	std::string Status()
 	{
-		if (!Active())
-			return "off (not graph mode)";
 		const auto& c = Get().counters;
 		return std::format("{} answers, {} not-ready polls, {} skipped", c.answers.load(), c.notReady.load(), c.skipped.load());
 	}

@@ -17,7 +17,6 @@
 #include "SceneRenderer/Observe/Hooks.h"
 #include "SceneRenderer/Observe/SceneEvents.h"
 #include "Utils/Zones.h"
-#include "RenderGraph/Native/Native.h"
 #include "RenderGraph/Native/RenderThread.h"
 #include "RenderGraph/FrameAnchors.h"
 #include "Snapshot/EngineReads.h"
@@ -58,7 +57,7 @@ namespace SceneRenderer::Scene
 	void FrameView::BeginFrame()
 	{
 		gameStep = stepCounter.fetch_add(1, std::memory_order_acq_rel) + 1;
-		// Guest and native's frames on one thread render the step right after: their render half reads it before StepRender.
+		// A frame on one thread renders the step right after: its render half reads it before StepRender.
 		if (!t_gameHalf)
 			renderStep = gameStep;
 		// The frame's engine globals, before anything of the frame reads them.
@@ -281,7 +280,7 @@ namespace SceneRenderer::Scene
 	void FrameView::StopDrawing()
 	{
 		// The render side stops now. The game half withdraws the claims at its next frame start. Asked even while this side does not
-		// draw: a ticket the game half made since may install the claims again. Off the render side (guest, or a game half) the stop
+		// draw: a ticket the game half made since may install the claims again. Off the render side (a game half, or a frame on one thread) the stop
 		// applies here.
 		const bool renderSide = RenderSide();
 		const bool drawing = renderSide && !NotDrawingYet();
@@ -385,8 +384,6 @@ namespace SceneRenderer::Scene
 
 	bool FrameView::LoadingMenuIn(const Snapshot::FrameSnapshot* a_frame)
 	{
-		if (!::RenderGraph::Engine::Native::Active())
-			return LoadingMenuOpen();
 		return a_frame && a_frame->menus.loading;
 	}
 

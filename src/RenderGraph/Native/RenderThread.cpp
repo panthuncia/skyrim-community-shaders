@@ -557,7 +557,7 @@ namespace RenderGraph::Engine::Native::RenderThread
 
 	bool Routes(const Snapshot::FrameSnapshot& a_snapshot)
 	{
-		if (!Native::Active() || !Scene::Owns())
+		if (!Scene::Owns())
 			return false;
 		const bool routed = a_snapshot.kind == Snapshot::FrameKind::World;
 		(routed ? g_stats.routed : g_stats.unrouted).fetch_add(1, std::memory_order_relaxed);
@@ -861,13 +861,13 @@ namespace RenderGraph::Engine::Native::RenderThread
 
 	void InstallFrameCamera()
 	{
-		if (Native::Requested() && !globals::features::upscaling.loaded)
+		if (!globals::features::upscaling.loaded)
 			stl::write_thunk_call<FrameJitter>(Util::VersionedRelocation::RendererBeginJitterCall());
 	}
 
 	void InstallHooks()
 	{
-		if (REL::Module::IsVR() || !Native::Requested() || !Util::Runtime::Gate("native render thread", Util::Runtime::kAll))
+		if (REL::Module::IsVR() || !Util::Runtime::Gate("native render thread", Util::Runtime::kAll))
 			return;
 		stl::detour_thunk<DrawFrame>(REL::RelocationID(35556, 36555));
 		stl::detour_thunk<SetActive>(REL::RelocationID(35598, 36606));
@@ -946,7 +946,7 @@ namespace RenderGraph::Engine::Native::RenderThread
 
 	bool IsForeignPresent()
 	{
-		if (!Native::Active() || t_renderThread || t_routedRender)
+		if (t_renderThread || t_routedRender)
 			return false;
 		// GameFrame's redirect call is never inside a frame of this thread, even while the render thread is parked. Elsewhere a producer
 		// that presents its own frame has parked the render thread and owns rendering.
@@ -984,8 +984,6 @@ namespace RenderGraph::Engine::Native::RenderThread
 
 	void NotePresented()
 	{
-		if (!Native::Active())
-			return;
 		{
 			std::lock_guard lock(g_presents.mutex);
 			++g_presents.count;
@@ -1000,8 +998,6 @@ namespace RenderGraph::Engine::Native::RenderThread
 
 	std::string TakeStatsLine()
 	{
-		if (!Native::Active())
-			return {};
 		auto& thread = Get();
 		std::uint64_t parks = 0;
 		std::array<std::uint64_t, static_cast<std::size_t>(ParkReason::Count)> parksBy{};

@@ -1,6 +1,5 @@
 #include "EnginePorts/Textures/EngineTextures.h"
 #include "Snapshot/Holders.h"
-#include "EnginePorts/Engine.h"
 #include "RenderGraph/Native/Native.h"
 
 #include "Utils/Switches.h"
@@ -135,7 +134,7 @@ namespace RenderGraph::Engine::Textures
 
 	bool Active()
 	{
-		return Engine::GraphMode() && RenderGraphRuntime::Get().IsActive();
+		return RenderGraphRuntime::Get().IsActive();
 	}
 
 	namespace
@@ -193,8 +192,6 @@ namespace RenderGraph::Engine::Textures
 	bool Create(const CreateInfo& a_info, Created& a_out)
 	{
 		a_out = {};
-		if (!Engine::GraphMode())
-			return false;
 		auto& runtime = RenderGraphRuntime::Get();
 		auto* host = runtime.Host();
 		if (!Active() || !host) {
@@ -318,7 +315,7 @@ namespace RenderGraph::Engine::Textures
 
 	std::shared_ptr<const Texture> Find(const ID3D11ShaderResourceView* a_view)
 	{
-		if (!a_view || !Engine::GraphMode())
+		if (!a_view)
 			return nullptr;
 		auto graph = Tripwire::GraphResourceOf(a_view);
 		if (!graph) {

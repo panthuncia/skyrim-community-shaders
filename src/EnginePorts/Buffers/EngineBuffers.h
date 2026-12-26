@@ -16,7 +16,7 @@ namespace org
 }
 
 /**
-* @brief The engine's vertex and index buffers as ORG buffers, in graph mode (Engine::GraphMode).
+* @brief The engine's vertex and index buffers as ORG buffers.
 *
 * Static geometry buffers, from the engine's eight VB/IB creators, are objects in the runtime's range pool
 * (RenderGraphRuntime::GeometryPool), and the engine's fields get D3D11 buffers that stand for them. The D3D11 buffer holds the

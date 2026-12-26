@@ -126,7 +126,6 @@ namespace RenderGraph::Frame::Driver
 		DrawInputs,            // a DCLF draw's inputs were incomplete (past its buffers, a frame buffer not filled, a frame texture not resolved)
 		OutsideLedgers,        // native mode: the immediate context ran work no graph pass or graph resource orders
 		UndeclaredAccess,      // development builds: CS handed a shader a raw index or ref of a resource no pass declared
-		D3D11Path,             // a ported client ran its D3D11 path in a graph mode
 		Untaken,               // one-time work was due and the frame had no pass that took it (OneShot.h)
 		Count
 	};
@@ -137,7 +136,7 @@ namespace RenderGraph::Frame::Driver
 	/** @brief What went wrong for a_error, as one sentence for its message. */
 	const char* TapErrorMeaning(TapError a_error);
 
-	/** @brief "native Vulkan mode", "native D3D12 mode", or "D3D11 mode" outside the graph modes. Any thread. */
+	/** @brief "native Vulkan mode" or "native D3D12 mode". Any thread. */
 	const char* ModeName();
 
 	/**

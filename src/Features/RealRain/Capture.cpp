@@ -5,7 +5,7 @@
 #include "Features/LightLimitFix.h"
 #include "Features/LightLimitFix/Common.h"
 #include "Features/WindFeature.h"
-#include "SceneRenderer/Gpu/ScenePublish.h"
+#include "SceneRenderer/Api/LightRecords.h"
 #include "Snapshot/EngineReads.h"
 #include "Snapshot/FrameCamera.h"
 #include "Snapshot/PrecipitationOcclusion.h"

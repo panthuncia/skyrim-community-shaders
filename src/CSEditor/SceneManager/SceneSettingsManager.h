@@ -537,7 +537,7 @@ public:
 
 	/**
 	 * @brief What the resolver reads from the game: the player's place, the sky's weather and climate. Captured on the game
-	 * thread into the frame snapshot (Capture). The graph modes resolve from the adopted snapshot's copy; D3D11 reads live.
+	 * thread into the frame snapshot (Capture); the resolver reads the adopted snapshot's copy.
 	 */
 	struct ContextBlock
 	{
@@ -562,11 +562,8 @@ public:
 	/** @brief The context block's player place and location chain, from the live player. Game thread (Capture). */
 	static void CaptureLocation(ContextBlock& a_block);
 
-	/** @brief The adopted snapshot's context block in the graph modes (null before the first), else null: D3D11 reads live. */
+	/** @brief The adopted snapshot's context block, null before the first. */
 	static const ContextBlock* CapturedContext();
-
-	/** @brief Whether the resolver reads the captured context (the graph modes). */
-	static bool UsesCapturedContext();
 
 	/** @brief A location target's entries plus the identity needed to persist and display it. */
 	struct LocationSceneConfig : PeriodicSceneConfig

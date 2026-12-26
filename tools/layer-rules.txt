@@ -74,9 +74,8 @@ except Features/LightLimitFix/LocalShadows.cpp -> Features/DrawcallLimitFix/Inte
 except Features/VolumetricLighting/ORGVolumetricLighting.cpp -> Features/DrawcallLimitFix/Features/Shadows/Native/LightSet.h: see above
 except EnginePorts/ImageSpace/LensFlares.cpp -> Features/DrawcallLimitFix/Features/Shadows/Native/LightSet.h: see above
 
-# CS features read the scene renderer's published actor and light records: needs an Api/ records contract split out of WriterPublish.h and ScenePublish.h.
+# CS features read the scene renderer's published actor records: needs an Api/ records contract split out of WriterPublish.h, as Api/LightRecords.h is for the lights.
 except Features/GrassCollision.cpp -> SceneRenderer/Gpu/WriterPublish.h: see above
-except Features/LightLimitFix.cpp -> SceneRenderer/Gpu/ScenePublish.h: see above
 except Features/Skin/Runtime/Renderer.cpp -> SceneRenderer/Gpu/WriterPublish.h: see above
 except Features/Skin/Runtime/Wetness.cpp -> SceneRenderer/Gpu/WriterPublish.h: see above
 

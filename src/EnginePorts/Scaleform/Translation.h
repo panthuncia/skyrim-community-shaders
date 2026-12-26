@@ -103,10 +103,10 @@ namespace RenderGraph::Engine::Scaleform::Translation
 	};
 	static_assert(sizeof(Viewport) == 0x38);
 
-	/** @brief Set once native mode's vtable owns every D3D1x slot but the destructor. */
+	/** @brief Set once CS's vtable owns every D3D1x slot but the destructor. */
 	inline std::atomic<bool> g_ownsRenderer{ false };
 
-	/** @brief The D3D11 renderer's own slots. Written once, before the renderer is used. */
+	/** @brief The D3D1x renderer's own slots. Written once, before the renderer is used. */
 	inline std::array<void*, kSlots + 1> g_original{};
 	/** @brief CS's vtable. Element 0 is the word before the original's, so the object points at element 1. */
 	inline std::array<void*, kSlots + 1> g_vtable{};
@@ -117,23 +117,9 @@ namespace RenderGraph::Engine::Scaleform::Translation
 		return reinterpret_cast<Fn>(g_original[a_slot + 1]);
 	}
 
-	using SetMatrixFn = void (*)(void*, const float*);
-	using SetBlendFn = void (*)(void*, std::uint32_t);
-	using VoidFn = void (*)(void*);
-	using DrawTrianglesFn = void (*)(void*, std::int32_t, std::int32_t, std::int32_t, std::int32_t, std::int32_t);
-	using DrawLinesFn = void (*)(void*, std::int32_t, std::int32_t);
-	using DrawBitmapsFn = void (*)(void*, const BitmapDesc*, std::int32_t, std::int32_t, std::int32_t, RE::GTexture*, const float*, void*);
-	using MaskFn = void (*)(void*, std::int32_t);
-	using BeginDisplayFn = void (*)(void*, const std::uint32_t*, const Viewport*, float, float, float, float);
-	using DisplayTargetFn = void (*)(void*, void*, bool);
-	using PushTargetFn = void (*)(void*, const float*, void*);
-	using PushTempTargetFn = RE::GTexture* (*)(void*, const float*, std::uint32_t, std::uint32_t, bool);
-	using BlurFn = void (*)(void*, RE::GTexture*, const float*, const float*, const void*);
-	using ColorMatrixFn = void (*)(void*, RE::GTexture*, const float*, const float*, const float*);
-
 	/**
-	 * @brief The census of what became of each display, with left-out draws and segments counted by reason. A refused display goes
-	 * to the D3D11 renderer, which draws nothing in native mode or under the flush latch. Any thread.
+	 * @brief The census of what became of each display, with left-out draws and segments counted by reason. A refused display is
+	 * not drawn. Any thread.
 	 */
 	struct Counters
 	{
@@ -150,8 +136,8 @@ namespace RenderGraph::Engine::Scaleform::Translation
 
 	Counters& Count();
 
-	/** @brief Logs native mode's DrawInterface counts and CS's UI objects with the census (Renderer.cpp). */
-	void ReportNativeUi();
+	/** @brief Logs the DrawInterface counts and CS's UI objects with the census (Renderer.cpp). */
+	void ReportUi();
 
 	void CountLost(const char* a_reason);
 
@@ -223,21 +209,21 @@ namespace RenderGraph::Engine::Scaleform::Translation
 		std::uint8_t boundVertexKind = 1;  // DrawIndexedTriList keeps it for some draws
 	};
 
-	/** @brief The display being captured: guest's field path, or native's UI stream replay. */
+	/** @brief The display the UI stream's replay is in. */
 	Capture& Current();
 
 	bool Capturing();
 
 	std::uint32_t IndexSize(std::uint32_t a_dxgiFormat);
 
-	/** @brief Whether the UI stage holds the displays. Then no D3D11 renderer draws one in the graph's place. */
+	/** @brief Whether the UI stage holds the displays. */
 	bool StageDrawsDisplays();
 
-	/** @brief Draws the segment on the graph, or counts it left out. A refusal not caused by schedule lag is a mismatch in native mode. */
+	/** @brief Draws the segment on the graph, or counts it left out. A refusal not caused by schedule lag is a mismatch. */
 	void Flush();
 
 	/**
-	 * @brief A pushed target's frame as CS keeps it in native mode: the D3D1x push saves the target and the 3D matrices (SE 82887),
+	 * @brief A pushed target's frame as CS keeps it: the D3D1x push saves the target and the 3D matrices (SE 82887),
 	 * and the pop sets them back (SE 82882).
 	 */
 	struct PushedFrame
@@ -248,7 +234,7 @@ namespace RenderGraph::Engine::Scaleform::Translation
 		const float* world = nullptr;
 	};
 
-	/** @brief GFx's render target stack in native mode, which the D3D1x renderer keeps at +0x740 and +0x748. Any thread GFx renders on. */
+	/** @brief GFx's render target stack, which the D3D1x renderer keeps at +0x740 and +0x748. Any thread GFx renders on. */
 	struct NativeTargetStack
 	{
 		void* current = nullptr;
@@ -260,8 +246,8 @@ namespace RenderGraph::Engine::Scaleform::Translation
 	/** @brief A GFx render target's views: the RTV at +0x50 and the DSV at +0x58. */
 	bool ReadTargetViews(void* a_target, DisplayTargets& a_out);
 
-	/** @brief The renderer's current render target's views. */
-	bool ReadRendererTarget(void* a_renderer, DisplayTargets& a_out);
+	/** @brief The views of GFx's current render target (NativeTargets). */
+	bool ReadCurrentTarget(DisplayTargets& a_out);
 
 	/** @brief What ReadEngineTargets found. */
 	enum class EngineTargets : std::uint8_t
@@ -280,25 +266,18 @@ namespace RenderGraph::Engine::Scaleform::Translation
 	EngineTargets ReadEngineTargets(DisplayTargets& a_out, bool a_atReplay, RE::RENDER_TARGET a_target = RE::RENDER_TARGET::kNONE);
 
 	/** @brief A display's targets at record time: the engine's, or GFx's current target for a render texture display. */
-	bool ReadTargets(void* a_renderer, DisplayTargets& a_out, bool a_renderTexture);
+	bool ReadTargets(DisplayTargets& a_out, bool a_renderTexture);
 
 	void ClearDisplay();
 
-	/** @brief Ends the display in progress. Guest writes the blend mode back, so the D3D11 renderer agrees with GFx. */
-	void FinishCapture(RendererState& a_state);
-
-	enum class Begun : std::uint8_t
-	{
-		Captured,
-		Empty,    // no video mode: the D3D11 renderer draws nothing either
-		Refused,  // counted; guest's D3D11 renderer draws it unless a stage holds displays
-	};
+	/** @brief Ends the display in progress. */
+	void FinishCapture();
 
 	/**
-	 * @brief BeginDisplay (SE 82819 / AE 84942) on the render owner. a_targets is null when no target is bound. Draws the
-	 * background, which leaves the identity matrix set.
+	 * @brief BeginDisplay (SE 82819 / AE 84942) on the render owner. a_targets is null when no target is bound, and the display
+	 * is then counted lost. Draws the background, which leaves the identity matrix set.
 	 */
-	Begun TranslateBeginDisplay(RendererState& a_state, std::uint32_t a_background, const Viewport& a_viewport, float a_x0, float a_x1, float a_y0, float a_y1,
+	void TranslateBeginDisplay(RendererState& a_state, std::uint32_t a_background, const Viewport& a_viewport, float a_x0, float a_x1, float a_y0, float a_y1,
 		const DisplayTargets* a_targets);
 
 	/**
@@ -310,7 +289,7 @@ namespace RenderGraph::Engine::Scaleform::Translation
 	void QueueForeignLayer(winrt::com_ptr<ID3D11ShaderResourceView> a_view);
 
 	/** @brief EndDisplay on the render owner: the last segment is drawn. */
-	void TranslateEndDisplay(RendererState& a_state);
+	void TranslateEndDisplay();
 
 	/** @brief Whether SetDisplayRenderTarget splits the display: inside a captured display, outside any pushed target. */
 	bool TakesDisplayTarget();
@@ -348,7 +327,7 @@ namespace RenderGraph::Engine::Scaleform::Translation
 
 	/**
 	 * @brief DrawColorMatrixRect as a graph draw with FILTER 23, or 24 for Multiply and Darken. The constants match what the
-	 * D3D11 renderer writes at SE 0x140f5e840. A source the graph cannot read is left out.
+	 * D3D1x renderer writes at SE 0x140f5e840. A source the graph cannot read is left out.
 	 */
 	void CaptureColorMatrix(RendererState& a_state, RE::GTexture* a_source, const float* a_sourceRect, const float* a_destRect, const float* a_matrix);
 

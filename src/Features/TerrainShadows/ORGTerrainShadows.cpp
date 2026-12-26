@@ -322,8 +322,7 @@ bool ORGTerrainShadows::SetHeightmap(const DirectX::Image& a_image)
 	next->texture = std::make_unique<GraphResources::Texture2D>(desc, "TerrainShadows::HeightMap",
 		GraphResources::Options{ .lifetime = GraphResources::Lifetime::Persistent });
 	const GraphResources::SubresourceData bytes{ image->pixels, static_cast<UINT>(image->rowPitch), static_cast<UINT>(image->slicePitch) };
-	if (!next->texture->Upload(std::span<const GraphResources::SubresourceData>(&bytes, 1)))
-		Fatal(fmt::format("its {}x{} heightmap could not be uploaded", next->width, next->height));
+	next->texture->Upload(std::span<const GraphResources::SubresourceData>(&bytes, 1));
 	next->pending.reserve(next->maxDispatches);
 	// The revision that carries this value makes the shadow height map's version and the client. No stripes run until then.
 	impl->staged[next->id] = next;

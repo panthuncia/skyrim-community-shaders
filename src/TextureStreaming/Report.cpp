@@ -195,15 +195,13 @@ namespace TextureStreaming::Report
 		logger::info("[TextureReport] loaded whole, largest: {}", Largest(largest));
 
 		// Made through the device, by the engine's other paths and by other plugins.
-		if (RenderGraph::Engine::Native::Active()) {
-			Sum own;
-			largest.clear();
-			for (auto& image : RenderGraph::Engine::Native::OwnImages()) {
-				own.Add(image.bytes);
-				largest.push_back({ fmt::format("{} {}", image.name.empty() ? "unnamed" : image.name, image.detail), image.bytes });
-			}
-			logger::info("[TextureReport] images with memory of their own: {} ({:.0f} MiB); largest: {}", own.count, MiB(own.bytes), Largest(largest));
+		Sum own;
+		largest.clear();
+		for (auto& image : RenderGraph::Engine::Native::OwnImages()) {
+			own.Add(image.bytes);
+			largest.push_back({ fmt::format("{} {}", image.name.empty() ? "unnamed" : image.name, image.detail), image.bytes });
 		}
+		logger::info("[TextureReport] images with memory of their own: {} ({:.0f} MiB); largest: {}", own.count, MiB(own.bytes), Largest(largest));
 
 		// The allocator's own count of each kind. Windows carry an owner label under this path; whole textures have a memory group.
 		Sums folders;

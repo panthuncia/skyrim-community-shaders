@@ -101,23 +101,12 @@ namespace FrameAnchors
 		const DWORD self = ::GetCurrentThreadId();
 		if (main == 0)
 			return true;
-		if (!RenderGraph::Engine::GraphMode()) {
-			// A loading screen presents from a job thread (SE 38085). The anchor state belongs to the main thread,
-			// so first-run work waits for the next main-thread frame.
-			if (main == self)
-				return true;
-			static std::atomic_flag logged;
-			if (!logged.test_and_set())
-				logger::info("[ORG] frame anchors: a call on thread {} (a loading screen or a movie), not the main thread {}: the graph waits for the main thread",
-					self, main);
-			return false;
-		}
 		return Owner() == self;
 	}
 
 	void ClaimRenderOwnership()
 	{
-		if (!RenderGraph::Engine::GraphMode() || mainThread.load(std::memory_order_acquire) == 0)
+		if (mainThread.load(std::memory_order_acquire) == 0)
 			return;
 		const DWORD self = ::GetCurrentThreadId();
 		// Every engine frame begins here: most claims are by the thread that already owns rendering.

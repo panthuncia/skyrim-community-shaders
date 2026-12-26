@@ -179,7 +179,7 @@ public:
 
 	void ConfigureTAA();
 	/** @brief The frame's render size and upscaler jitter. a_jitter comes in as the TAA jitter and leaves as the frame's. */
-	void ConfigureUpscaling(RE::BSGraphics::State* a_state, std::array<float, 2>& a_jitter);
+	void ConfigureUpscaling(std::array<float, 2>& a_jitter);
 	void Upscale();
 	/** @brief Frame generation is selected and its presenter's surface is ready for this frame's inputs. */
 	bool IsFrameGenerationActive() const;
@@ -216,9 +216,6 @@ public:
 	[[nodiscard]] uint32_t GetFixedDLSSGMultiplier() const;
 	HRESULT PresentWithFrameGeneration(IDXGISwapChain* a_swapChain, UINT a_syncInterval, UINT a_flags,
 		const std::function<HRESULT(IDXGISwapChain*, UINT, UINT)>& a_present);
-
-	float projectionPosScaleX = 0.0f;
-	float projectionPosScaleY = 0.0f;
 
 
 	void PostDisplay();

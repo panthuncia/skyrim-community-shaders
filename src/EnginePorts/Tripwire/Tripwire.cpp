@@ -9,7 +9,6 @@
 #include <dxgi1_6.h>
 
 #include "Globals.h"
-#include "RenderGraph/Native/Native.h"
 #include "EnginePorts/Pipeline/StateConversion.h"
 #include "RenderGraph/Fatal.h"
 #include "Utils/Switches.h"
@@ -1383,16 +1382,8 @@ namespace RenderGraph::Engine::Tripwire
 		if (!core)
 			return a_object;
 		core = Innermost(core, a_object);
-		if (!core->Wrapped()) {
-			// Native has no D3D11 below the handles, so the handle is the object.
-			if (Native::Active())
-				return a_object;
-			// D3D11 gets null rather than a native handle it would cast to its own class.
-			static std::array<std::atomic<bool>, kKinds> warned{};
-			if (!warned[static_cast<std::size_t>(core->kind)].exchange(true))
-				logger::warn("[ORG] tripwire: a native {} (\"{}\") was passed to D3D11, which gets null instead", InterfaceName(core->kind), core->Name());
-		}
-		return core->Wrapped();
+		// Native has no D3D11 below the handles, so a handle over nothing is the object itself.
+		return core->Wrapped() ? core->Wrapped() : a_object;
 	}
 
 	namespace

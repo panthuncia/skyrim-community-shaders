@@ -8,7 +8,7 @@
 #include <span>
 
 /**
-* @brief Captures the engine's constant-buffer contents for draws that ORG passes take over, in graph mode (Engine::GraphMode).
+* @brief Captures the engine's constant-buffer contents for draws that ORG passes take over.
 *
 * The engine pools its constant buffers by size and rewrites them with WRITE_DISCARD before each use. So a buffer never
 * identifies a shader, and D3D11 only holds the latest use. The hooks track every write and bind. When a consumer withholds a

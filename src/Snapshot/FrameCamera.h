@@ -17,9 +17,6 @@ namespace globals
 * (VS_PerFrame, b12) once per render frame: it adds the render-owned jitter and takes the previous camera from what this
 * render side last rendered, not from the snapshot. A repeated snapshot so renders with zero camera motion, and a dropped
 * one reprojects from the camera that was really drawn.
-*
-* The graph modes read Main(). Plain D3D11 keeps the engine's own block (globals::game::frameBufferCached): the engine's
-* draws read the engine's buffer there, and CS's passes must agree with them.
 */
 namespace Snapshot::FrameCamera
 {
@@ -56,42 +53,39 @@ namespace Snapshot::FrameCamera
 	*/
 	void BeginRender(std::array<float, 2> a_jitter);
 
-	/** @brief Whether the render side builds the frame camera itself, where CS drives the frame. Else the engine's block is read. */
-	bool Owned();
+	/** @brief Whether the render side builds the frame camera itself. It always does. */
+	constexpr bool Owned() { return true; }
 
 	/**
-	* @brief The main view's per-frame block for this render frame, jittered: what the world passes draw with. Graph modes: built from
-	* the snapshot (BeginRender, or without jitter on a frame that had none). Plain D3D11: the engine's cached block.
-	* Render owner.
+	* @brief The main view's per-frame block for this render frame, jittered: what the world passes draw with. Built from
+	* the snapshot (BeginRender, or without jitter on a frame that had none). Render owner.
 	*/
 	const globals::FrameBufferCache& Main();
 
 	/**
-	* @brief The same camera unjittered, as the engine sets it for the sun query and the post chain. Plain D3D11: the engine's cached
-	* block. Render owner.
+	* @brief The same camera unjittered, as the engine sets it for the sun query and the post chain. Render owner.
 	*/
 	const globals::FrameBufferCache& Post();
 
 	/** @brief The upscaler ran, or Upscaling::PostDisplay did: what draws after it is at the display's size. Render owner. */
 	void OnPastUpscale();
 
-	/** @brief Graph modes: whether the upscaler or PostDisplay has run this render frame. Plain D3D11: true. */
+	/** @brief Whether the upscaler or PostDisplay has run this render frame. */
 	bool PastUpscale();
 
 	/**
 	* @brief The render frame's main camera as a view: the adopted snapshot's, turned by late look in native (Camera Latency Fix). What
 	* the frame is drawn with, for render-side readers that cull or place by the camera (frustum planes, view direction). Its position
 	* is where the camera is, and native's per-frame block takes it as CameraPosAdjust (the eye), so it can differ from the snapshot's
-	* camera position by the presentation blend and a late look orbit.
-	* Plain D3D11: the adopted snapshot's camera. Render owner.
+	* camera position by the presentation blend and a late look orbit. Render owner.
 	*/
 	const CameraView& View();
 
 	/**
 	* @brief The eye the render frame draws from: the per-frame block's CameraPosAdjust, the origin of camera-relative space in every
 	* shader. Use it for anything a render makes camera-relative (positions, grids keyed by the eye's cell, heights against the eye).
-	* Graph modes: the drawn camera's position (View()), which the presentation blend and late look move off the snapshot's game camera.
-	* Plain D3D11: the engine's eye. Render owner.
+	* It is the drawn camera's position (View()), which the presentation blend and late look move off the snapshot's game camera.
+	* Render owner.
 	*/
 	RE::NiPoint3 DrawnEye();
 
@@ -99,7 +93,7 @@ namespace Snapshot::FrameCamera
 	* @brief The render frame's first-person eye, where the first-person view is drawn from and its members are placed: the drawn camera's
 	* position plus the first-person eye's offset from the game camera (CameraSample::firstPersonEye), that offset blended on the main
 	* clock like the camera. The members' place relative to it is their animation alone, so the view and the members never part.
-	* False outside first person or without the eye. Graph modes, render owner, after the frame's camera is taken.
+	* False outside first person or without the eye. Render owner, after the frame's camera is taken.
 	*/
 	bool FirstPersonEye(RE::NiPoint3& a_out);
 

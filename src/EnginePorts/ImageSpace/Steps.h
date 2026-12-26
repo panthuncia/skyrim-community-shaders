@@ -481,7 +481,6 @@ namespace RenderGraph::Engine::ImageSpace
 					return pass;
 				},
 			.atExecution = true,
-			.gpuGated = false,
 			.row = static_cast<std::int16_t>(a_table->parts[a_part].RowOf(a_entry)) };
 	}
 

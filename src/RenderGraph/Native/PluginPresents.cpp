@@ -5,7 +5,6 @@
 #include "EnginePorts/Tripwire/ForeignDraws.h"
 #include "EnginePorts/Tripwire/Tripwire.h"
 #include "RenderGraph/Mode.h"
-#include "RenderGraph/Native/Native.h"
 #include "RenderGraph/Native/RenderThread.h"
 #include "StallProbe.h"
 #include "Utils/Switches.h"
@@ -164,7 +163,7 @@ namespace RenderGraph::Engine::Native::PluginPresents
 	bool On()
 	{
 		static const bool s_on = !Switches::Off("CS_NATIVE_PRESENT_HOOKS");
-		return s_on && Native::Active() && !RenderGraph::Mode::Lockstep();
+		return s_on && !RenderGraph::Mode::Lockstep();
 	}
 
 	void NoteMade(IDXGISwapChain* a_swapChain)

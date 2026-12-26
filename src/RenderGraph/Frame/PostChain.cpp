@@ -6,7 +6,6 @@
 #include "Features/Upscaling.h"
 #include "Features/VolumetricLighting/ORGVolumetricLighting.h"
 #include "Globals.h"
-#include "EnginePorts/Engine.h"
 #include "EnginePorts/ImageSpace/ImageSpace.h"
 #include "EnginePorts/ImageSpace/ImageSpaceBlock.h"
 #include "EnginePorts/ImageSpace/WorldSteps.h"
@@ -132,16 +131,11 @@ namespace RenderGraph::Frame::PostChain
 		FrameAnchors::EndWorldSteps(SegmentId::Ui);
 	}
 
-	bool OwnsJitter()
-	{
-		// SE's State layout was matched statically; untested at runtime.
-		return Engine::GraphMode();
-	}
-
 	std::array<float, 2> UpdateJitter(RE::BSGraphics::State* a_state)
 	{
 		// BSGraphics::State (AE 411479): the table index at +0xC0, x and y tables of eight at +0xC4 and +0xE4 (SE 8 bytes lower, AE 1.7.104
-		// 16 higher), the screen size at +0x24 / +0x28. The engine's UpdateJitter (AE 77518, SE 75709) reads the same.
+		// 16 higher), the screen size at +0x24 / +0x28. The engine's UpdateJitter (AE 77518, SE 75709) reads the same. SE's layout was
+		// matched statically.
 		auto& state = Get();
 		auto* base = reinterpret_cast<std::byte*>(a_state);
 		const auto at = [&](std::uintptr_t a_offset) { return reinterpret_cast<float*>(base + a_offset); };
@@ -160,13 +154,6 @@ namespace RenderGraph::Frame::PostChain
 			jitter = { (x + x - 1.0f) / width, (y + y - 1.0f) / height };
 		}
 		return jitter;
-	}
-
-	float* JitterCopy(RE::BSGraphics::State* a_state)
-	{
-		if (!a_state || Util::Runtime::Running() != Util::Runtime::Game::Ae17104)
-			return nullptr;
-		return reinterpret_cast<float*>(reinterpret_cast<std::byte*>(a_state) + 0x4C);
 	}
 
 	PostFields Read()
@@ -236,8 +223,6 @@ namespace RenderGraph::Frame::PostChain
 
 	void OnBegin(Description& a_frame)
 	{
-		if (!Engine::GraphMode())
-			return;
 		// A frame without the chain keeps the last one's fields. The post+UI stage's schedules are recorded ahead from them when a build
 		// attaches behind a menu, and the first world frame after the menu runs those. Recorded for a chain that is off, they
 		// would hold only its gated passes.

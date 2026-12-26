@@ -25,34 +25,12 @@ namespace RenderGraph::Engine::Targets
 		}
 	}
 
-	namespace
-	{
-		DXGI_FORMAT WithoutSrgb(DXGI_FORMAT a_format)
-		{
-			switch (a_format) {
-			case DXGI_FORMAT_R8G8B8A8_UNORM_SRGB:
-				return DXGI_FORMAT_R8G8B8A8_UNORM;
-			case DXGI_FORMAT_B8G8R8A8_UNORM_SRGB:
-				return DXGI_FORMAT_B8G8R8A8_UNORM;
-			case DXGI_FORMAT_B8G8R8X8_UNORM_SRGB:
-				return DXGI_FORMAT_B8G8R8X8_UNORM;
-			default:
-				return a_format;
-			}
-		}
-	}
-
 	namespace detail
 	{
-		/** @brief The swap chain's format without sRGB. */
+		/** @brief The back buffer's format without sRGB. */
 		DXGI_FORMAT SwapChainFormat()
 		{
-			if (Native::Active())
-				return Native::DeclaredBackBufferFormat();
-			DXGI_SWAP_CHAIN_DESC desc{};
-			if (!globals::d3d::swapChain || FAILED(globals::d3d::swapChain->GetDesc(&desc)))
-				RenderGraph::Fatal("engine targets", "the swap chain's format cannot be read, so kFRAMEBUFFER cannot be declared");
-			return WithoutSrgb(desc.BufferDesc.Format);
+			return Native::DeclaredBackBufferFormat();
 		}
 
 		D3D11_TEXTURE2D_DESC Desc2D(const Shape& a_shape)
@@ -105,8 +83,8 @@ namespace RenderGraph::Engine::Targets
 			Shape shape{ props.width, props.height, 1, 1, static_cast<DXGI_FORMAT>(props.format.underlying()),
 				D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET | (props.supportUnorderedAccess ? static_cast<std::uint32_t>(D3D11_BIND_UNORDERED_ACCESS) : 0u),
 				props.copyable, false, false };
-			// Native mode declares the camera depth with a fixed mip count (kNativeCameraZLevels), and its mip views follow its extent.
-			if (Native::Active() && (a_index == kSaoCameraZ || (a_index >= kSaoMipFirst && a_index < kSaoMipFirst + kSaoMipCount))) {
+			// The camera depth is declared with a fixed mip count (kNativeCameraZLevels), and its mip views follow its extent.
+			if (a_index == kSaoCameraZ || (a_index >= kSaoMipFirst && a_index < kSaoMipFirst + kSaoMipCount)) {
 				const auto& camera = a_state.colours[kSaoCameraZ].props;
 				const auto extent = NativeCameraZExtent(camera.width, camera.height);
 				const auto level = a_index == kSaoCameraZ ? 0u : a_index - kSaoMipFirst;

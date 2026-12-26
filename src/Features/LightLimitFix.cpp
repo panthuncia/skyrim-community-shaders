@@ -35,7 +35,7 @@
 #include <numbers>
 
 #include "DrawcallLimitFix/Integrations/LightLimitFix/LocalShadowViews.h"
-#include "SceneRenderer/Gpu/ScenePublish.h"
+#include "SceneRenderer/Api/LightRecords.h"
 #include "Simulation/Lane/Lane.h"
 #include "Simulation/Publication.h"
 #include "Snapshot/ShadowCameras.h"

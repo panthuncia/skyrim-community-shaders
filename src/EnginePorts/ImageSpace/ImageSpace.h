@@ -11,7 +11,7 @@
 #include <string_view>
 
 /**
-* @brief The engine's ImageSpace draws on the render graph, in graph mode (Engine::GraphMode).
+* @brief The engine's ImageSpace draws on the render graph.
 *
 * Each engine effect step is a CS pass held by a CS stage (WorldSteps.cpp, ChainSteps.cpp, StartSteps.cpp, MenuSteps.cpp), which
 * draws through its run gate with CS's HLSL for the effect. A step's constants come from one of two places (StepSource.h): the

@@ -22,7 +22,7 @@
 * - engine-owned: mip-generating targets and the mip views of them stay the engine's own D3D11 objects. Slot is empty for them.
 * - mip views of a backed target: views of the source's version. They are named by the source (TargetRef::mip).
 *
-* Render thread unless a function says otherwise. Graph modes only (Engine::GraphMode); elsewhere every query is empty.
+* Render thread unless a function says otherwise.
 */
 namespace RenderGraph::Engine::Targets
 {

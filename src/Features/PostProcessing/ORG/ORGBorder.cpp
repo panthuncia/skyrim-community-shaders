@@ -4,7 +4,6 @@
 #include "Features/PostProcessing/ORGPostEffect.h"
 
 #include "Features/PostProcessing/Border.h"
-#include "RenderGraph/Frame/Revision.h"
 #include "RenderGraph/ShaderBindings.h"
 
 #include <Resources/ExternalTextureResource.h>
@@ -39,10 +38,8 @@ namespace ORGPostChain
 				// The shader skips pixels past this frame's dynamic size.
 				const auto& border = static_cast<Border&>(a_feature);
 				a_commit.Write(constants, border.Constants(a_commit.DisplaySize()));
-				// The part of the motion vectors the world drew.
-				const auto ratios = RenderGraph::Frame::Vars::WorldRatios(RenderGraph::Frame::Revision::Adopted());
-				const auto width = static_cast<std::uint32_t>(static_cast<float>(motion.Width()) * ratios.x);
-				const auto height = static_cast<std::uint32_t>(static_cast<float>(motion.Height()) * ratios.y);
+				const auto width = motion.Width();
+				const auto height = motion.Height();
 				if (!width || !height)
 					return;
 				a_commit.Write(clear, border.Constants({ static_cast<float>(width), static_cast<float>(height) }));

@@ -1,7 +1,7 @@
 #include "InteriorSun.h"
 #include "InteriorSunWindows.h"
 
-#include "Features/DrawcallLimitFix/Integrations/InteriorSun/WindowEntries.h"
+#include "Features/InteriorSunWindowEntries.h"
 
 #include "I18n/I18n.h"
 #include "Menu.h"

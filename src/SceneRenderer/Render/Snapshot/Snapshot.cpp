@@ -12,7 +12,6 @@
 #include "SceneRenderer/Render/Epochs/GraphConditions.h"
 #include "RenderGraph/BuildManager.h"
 #include "RenderGraph/Async/Lanes.h"
-#include "RenderGraph/Native/Native.h"
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/Frame/BoundaryCheck.h"
 #include "RenderGraph/Frame/FrameDriver.h"
@@ -711,7 +710,7 @@ namespace SceneRenderer
 		snapshot->drawsComplete = complete && snapshot->revision != nullptr;
 		if (!snapshot->drawsComplete)
 			snapshotsWithoutDraws.fetch_add(1, std::memory_order_relaxed);
-		if (!snapshot->drawsComplete && RenderGraph::Engine::Native::Active()) {
+		if (!snapshot->drawsComplete) {
 			static std::atomic_flag logged;
 			if (!logged.test_and_set()) {
 				const auto payloadState = [&](std::size_t a_index) -> std::string {
@@ -722,7 +721,7 @@ namespace SceneRenderer
 						return "none";
 					return payload->inputs.addresses.identity == inputs.main.get() ? "built" : "built for other main resources";
 				};
-				logger::warn("[DCLF] native: snapshot {} has no complete draws: draws {}, main resources {}, revision {}, Z-prepass payload {}, colour payload {}",
+				logger::warn("[DCLF] snapshot {} has no complete draws: draws {}, main resources {}, revision {}, Z-prepass payload {}, colour payload {}",
 					snapshot->serial, b.draws != nullptr, inputs.main != nullptr, snapshot->revision != nullptr, payloadState(kAsyncZPrepass), payloadState(kAsyncColour));
 			}
 		}

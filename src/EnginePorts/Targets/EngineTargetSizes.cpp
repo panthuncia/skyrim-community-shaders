@@ -368,7 +368,7 @@ namespace RenderGraph::Engine::Targets
 	bool Resize(std::uint32_t a_width, std::uint32_t a_height)
 	{
 		auto& state = Set();
-		if (!g_declared.load(std::memory_order_acquire) || !Native::Active() || (state.wanted.width == a_width && state.wanted.height == a_height))
+		if (!g_declared.load(std::memory_order_acquire) || (state.wanted.width == a_width && state.wanted.height == a_height))
 			return false;
 		const Extent2D display{ a_width, a_height };
 		const auto sizes = SizesFor(display, state.sizeSettings);
@@ -437,7 +437,7 @@ namespace RenderGraph::Engine::Targets
 
 	ShapeTable WorldShapes(const ShapeTable& a_recorded, std::array<std::uint32_t, 2> a_display, std::array<std::uint32_t, 2> a_render)
 	{
-		if (!Frame::Vars::WorldAtRender() || !a_render[0] || !a_render[1] || !a_display[0] || !a_display[1] ||
+		if (!a_render[0] || !a_render[1] || !a_display[0] || !a_display[1] ||
 			(a_render[0] == a_display[0] && a_render[1] == a_display[1]))
 			return a_recorded;
 		// The world's targets: those the world passes draw or sample before the upscale. The post chain, the menus and the UI keep

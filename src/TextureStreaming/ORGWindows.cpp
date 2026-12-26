@@ -372,7 +372,7 @@ namespace TextureStreaming::ORG
 	void FrameTick()
 	{
 		// Off the render thread, made windows wait for the main thread's next frame. In the graph modes the loading loop runs this too.
-		if (!RenderGraph::Engine::GraphMode() || !FrameAnchors::IsRenderOwner())
+		if (!FrameAnchors::IsRenderOwner())
 			return;
 		auto& state = S();
 		ServiceRetired();

@@ -1,7 +1,7 @@
 #pragma once
 
 /**
-* @brief The engine's own clears and main depth copies as graph passes, in graph mode (Engine::GraphMode).
+* @brief The engine's own clears and main depth copies as graph passes.
 *
 * Each view the engine clears is one pass of a client declared at Setup (Frame::DeclareClient). Clears are draws through a run
 * gate and colours are latched, so the recording is kept and each run does only the clears asked for. A frame start observes

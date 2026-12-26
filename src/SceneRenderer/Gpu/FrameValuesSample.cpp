@@ -403,7 +403,7 @@ namespace SceneRenderer
 		TracyCZoneN(sRoots0, "CS.DCLF.FV.S.MarkRootsAndRootView", true);
 		MarkSampledRoots();
 		const auto* simStep = a_job.sim.get();
-		const SampleOut sampleOut{ out, paletteOut, rowPrevious, rowClock, rowTurn, rowWrite, Snapshot::FrameCamera::Owned(), hiddenRoot, WriterPublish::ReadActors(simStep),
+		const SampleOut sampleOut{ out, paletteOut, rowPrevious, rowClock, rowTurn, rowWrite, hiddenRoot, WriterPublish::ReadActors(simStep),
 			WriterPublish::ReadObjects(simStep), *a_job.scene, &watchedPartitions };
 		std::uint64_t rootViewMarked = 0, rootViewPaletteMarked = 0;
 		ApplyRootViewSamples(a_job, sampleOut, rootViewMarked, rootViewPaletteMarked);
@@ -784,8 +784,8 @@ namespace SceneRenderer
 				std::memcpy(row.previousWorld, row.world, sizeof(row.world));
 				std::memcpy(layer.previousWorld, layer.world, sizeof(layer.world));
 			}
-			// As SampleListed: natively the drawn rows take the previous transform from what the last render drew.
-			const bool drawnPrevious = a_out.native && claim.continued && !(GeometryPort::kMainPassRenderFlags & 0x10);
+			// As SampleListed: the drawn rows take the previous transform from what the last render drew.
+			const bool drawnPrevious = claim.continued && !(GeometryPort::kMainPassRenderFlags & 0x10);
 			const auto mode = drawnPrevious ? kDrawnPrevious : kSampledPrevious;
 			// The first-person skeleton steps with the main passes and blends in the first-person camera's space.
 			constexpr std::uint8_t clock = kMainClock | kFirstPersonRow;
@@ -848,11 +848,11 @@ namespace SceneRenderer
 			std::memcpy(&paletteOut[at.previous], a_previous, bytes);
 		if (currentChanges)
 			std::memcpy(&paletteOut[at.current], a_current, bytes);
-		// Natively the drawn rows take a continued block's previous half from what the last render drew.
+		// The drawn rows take a continued block's previous half from what the last render drew.
 		// Pivots that don't give a bone each stay out: the blend then turns the block about the skin's origin.
 		const bool pivots = a_pivots && a_pivots->size() * 3 == a_rows;
 		// The block is staged as a whole (StageBlocks), so the array's journal does not hold it.
-		a_blocks.push_back({ .offset = a_offset, .rows = a_rows, .drawnPrevious = a_out.native && a_continued, .clock = a_clock, .pivots = pivots ? a_pivots : nullptr, .posed = currentChanges });
+		a_blocks.push_back({ .offset = a_offset, .rows = a_rows, .drawnPrevious = a_continued, .clock = a_clock, .pivots = pivots ? a_pivots : nullptr, .posed = currentChanges });
 		return true;
 	}
 
@@ -1054,15 +1054,15 @@ namespace SceneRenderer
 				std::memcpy(layer.previousWorld, layer.world, sizeof(layer.world));
 			}
 		}
-		// Native: the drawn rows take the previous transform the last render drew for the object, not the engine's previous update, so a
+		// The drawn rows take the previous transform the last render drew for the object, not the engine's previous update, so a
 		// repeated snapshot draws without motion and a render after skipped updates moves from what was really drawn. LOD keeps its current
-		// transform. The sampled row keeps the engine's, so settling works as in guest.
+		// transform. The sampled row keeps the engine's, which is what settling compares.
 		// A class item's row is placed by its class, with no previous transform, so it has neither flag to read.
 		const bool lodPrevious = published ? published->drawnIsWorld :
 		                         object    ? object->drawnIsWorld :
 		                         placement ? placement->drawnIsWorld :
 		                                     false;
-		const bool drawnPrevious = sampled && continued && a_out.native && !lodPrevious && !(GeometryPort::kMainPassRenderFlags & 0x10);
+		const bool drawnPrevious = sampled && continued && !lodPrevious && !(GeometryPort::kMainPassRenderFlags & 0x10);
 		const auto mode = drawnPrevious ? kDrawnPrevious : kSampledPrevious;
 		// The record's clock times the row for the presentation blend. A row with no actor or object record has none and draws its newest value.
 		const std::uint8_t clock = published && record ? ActorClockOf(*record) : object ? RowClockOf(object->clock) : kNoClock;
@@ -1136,12 +1136,11 @@ namespace SceneRenderer
 	{
 		auto& chunk = a_deferred;
 		chunk.rows.assign(chunk.rowCount, PaletteRow{});
-		// Natively the render half owns the camera, so a class that expands per render does it there, with the drawn camera.
-		const bool native = Snapshot::FrameCamera::Owned();
+		// The render half owns the camera, so a class that expands per render does it there, with the drawn camera.
 		std::uint32_t next = 0;
 		for (std::uint32_t c = 0; c < a_runs.size(); ++c) {
 			const std::uint32_t first = next;
-			const bool renderExpands = native && a_runs[c].entry && a_runs[c].entry->contribution.expand;
+			const bool renderExpands = a_runs[c].entry && a_runs[c].entry->contribution.expand;
 			for (std::uint32_t k = 0; k < chunk.count; ++k) {
 				auto& deferred = chunk.items[k];
 				if (deferred.paletteClass != c)

@@ -168,8 +168,7 @@ namespace Snapshot::PresentationClock
 	bool Available()
 	{
 		// Lockstep renders each update once, right after it: there is nothing to blend between.
-		static const bool native = RenderGraph::Engine::Native::Requested() && !RenderGraph::Mode::Lockstep();
-		return native;
+		return !RenderGraph::Mode::Lockstep();
 	}
 
 	bool Setting()

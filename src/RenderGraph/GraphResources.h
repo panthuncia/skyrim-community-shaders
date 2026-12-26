@@ -216,11 +216,8 @@ namespace GraphResources
 		*/
 		bool FramePlaceable() const { return options.lifetime == Lifetime::Transient && !Exported() && options.versioned; }
 
-		/** @brief Whether its versions are ORG textures with native D3D11 handles over them (Options::nativeOwned). */
-		bool NativeOwned() const { return nativeOwned; }
-
 		/**
-		* @brief Whether its versions are candidates of ORG's frame placement as native-owned exports: NativeOwned and Transient. Each
+		* @brief Whether its versions are candidates of ORG's frame placement as native-owned exports (Options::nativeOwned): Transient ones. Each
 		* version has memory of its own and is marked aliasable; with ORG_FRAME_PLACEMENT off nothing moves it. Its D3D11 handle follows
 		* the new image (Native::FollowRelocations). Unlike FramePlaceable, it is not a transient name for the read-order check, since
 		* D3D11 users outside the graphs read it.
@@ -372,13 +369,13 @@ namespace GraphResources
 		/**
 		* @brief The texture's first contents, one entry per subresource in D3D11CalcSubresource order, through the graph's upload
 		* service: the next graph submission copies them before its own work. Only for a texture no graph has used yet. a_width and
-		* a_height default to the texture's mip 0 size. Bytes are copied before return. Any thread. Fatal in graph mode when it
-		* cannot; false and logged with the graph off.
+		* a_height default to the texture's mip 0 size. Bytes are copied before return. Any thread. Fatal when it
+		* cannot.
 		*/
-		bool Upload(std::span<const SubresourceData> a_subresources, UINT a_width = 0, UINT a_height = 0) const;
+		void Upload(std::span<const SubresourceData> a_subresources, UINT a_width = 0, UINT a_height = 0) const;
 
 		/** @brief Upload with zeros in every subresource, for a texture that is read before its first write. A declared texture is born zero instead. */
-		bool UploadZeros() const;
+		void UploadZeros() const;
 
 		Extent CurrentExtent() const override;
 
@@ -401,7 +398,7 @@ namespace GraphResources
 		const D3D11_TEXTURE3D_DESC& Desc() const { return desc; }
 		ID3D11Texture3D* D3D11() const { return static_cast<ID3D11Texture3D*>(d3d11.get()); }
 		/** @brief Texture2D::Upload for mip 0 only: one entry per depth slice, in order. Mips past the first are left as they are. */
-		bool Upload(std::span<const SubresourceData> a_depthSlices) const;
+		void Upload(std::span<const SubresourceData> a_depthSlices) const;
 
 		Extent CurrentExtent() const override;
 

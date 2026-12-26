@@ -1,6 +1,5 @@
 #pragma once
 
-#include "EnginePorts/Engine.h"
 #include "RenderGraph/Fatal.h"
 
 #include <cstdint>
@@ -27,9 +26,6 @@ namespace RenderGraph
 	class Port
 	{
 	public:
-		/** @brief Whether the port runs: the frame runs on the render graph, so it always does. Any thread. */
-		static bool On() { return Engine::GraphMode(); }
-
 		/** @brief The one instance. */
 		static T& Get()
 		{
@@ -47,7 +43,7 @@ namespace RenderGraph
 		 * @brief Setup's prologue. Null once set up, so Setup returns. Otherwise the graph's host: a graph that does not run by setup
 		 * is fatal.
 		 */
-		org::GraphHost* BeginSetup() const { return On() && !IsActive() ? SetupHost() : nullptr; }
+		org::GraphHost* BeginSetup() const { return !IsActive() ? SetupHost() : nullptr; }
 
 		/** @brief The graph's host, for a setup that makes the port again. Fatal when the graph does not run. */
 		static org::GraphHost* SetupHost() { return &RequireGraphHost(T::kName); }

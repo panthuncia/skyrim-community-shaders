@@ -3,7 +3,6 @@
 
 #include "RenderGraph/PublishedResources.h"
 
-#include "EnginePorts/Engine.h"
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/Frame/FrameDriver.h"
 #include "RenderGraph/FrameAnchors.h"
@@ -40,8 +39,6 @@ namespace PublishedResources
 					if (RenderGraph::UndeclaredAccess::On())
 						RenderGraph::UndeclaredAccess::NotePublished(a_id, a_where);
 				};
-				// With the graph off the first user owns the entries, and another is logged once.
-				desc.ownerChecked = [] { return RenderGraph::Engine::GraphMode(); };
 				return desc;
 			}());
 			return s_core;

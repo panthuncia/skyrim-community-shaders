@@ -162,7 +162,7 @@ namespace FrameAnchors
 	Placement Stage(std::uint32_t a_segment)
 	{
 		Placement out;
-		if (!RenderGraph::Engine::GraphMode() || !IsRenderOwner() || a_segment >= kDeclared)
+		if (!IsRenderOwner() || a_segment >= kDeclared)
 			return out;
 		auto lock = Guard();
 		const auto& state = Anchors();

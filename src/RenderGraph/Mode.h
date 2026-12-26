@@ -2,7 +2,7 @@
 
 // The graphics mode: which API the game runs on, and whether the engine is multithreaded. It is worked out once at boot (Resolve),
 // from the switches GraphicsAPI::ApplyAtBoot leaves: CS_ORG_NATIVE_BACKEND and CS_ORG_NATIVE_LOCKSTEP.
-// Every "which mode is this" question reads it. Native::Active() asks something else: whether the device exists yet.
+// Native::Active() asks something else: whether the device exists yet.
 
 namespace RenderGraph::Mode
 {
@@ -22,9 +22,6 @@ namespace RenderGraph::Mode
 	Kind Current();
 
 	const char* Name(Kind a_kind);
-
-	/** @brief Whether CS renders on its own device. Every mode does. */
-	constexpr bool Native() { return true; }
 
 	/**
 	 * @brief Lockstep (CS_ORG_NATIVE_LOCKSTEP=1, the menu's "Multithreaded engine" off): every routed update renders on

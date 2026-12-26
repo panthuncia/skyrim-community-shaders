@@ -13,7 +13,6 @@
 #include "SceneRenderer/Render/FrameDriver.h"
 #include "SceneRenderer/Settings/Switches.h"
 #include "Features/DrawcallLimitFix/Features/Portals/PortalShapes.h"
-#include "EnginePorts/Engine.h"
 #include "Testing/Testing.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 

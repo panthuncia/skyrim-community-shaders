@@ -25,8 +25,6 @@ namespace FrameGen
 
 	bool NativePresenter::Available() const
 	{
-		if (!NativeDevice::Active())
-			return false;
 		const auto* streamline = Streamline::GetSingleton();
 		return streamline->IsFSRFGSupported() || streamline->IsDLSSGSupported();
 	}

@@ -1,6 +1,5 @@
 #include "Scheduling/TaskFramework.h"
 
-#include "EnginePorts/Engine.h"
 #include "RenderGraph/Fatal.h"
 #include "Scheduling/EngineJobs.h"
 #include "Utils/Runtime.h"
@@ -78,9 +77,8 @@ namespace Scheduling::TaskFramework
 					"the shared task scheduler is {}, which is older than CS needs (ABI {}.{}). Remove PinHost and PinVersion from [Election] in "
 					"Data/SKSE/Plugins/SSETaskSchedulingFramework.ini",
 					NameOf(*provider), TSF_ABI_MAJOR, TSF_ABI_MINOR));
-			// The threads outside the scheduler that run most of the time, beside the main thread: the render thread. GraphMode is set at
-			// plugin load.
-			made.hotThreads = RenderGraph::Engine::GraphMode() ? 1u : 0u;
+			// The threads outside the scheduler that run most of the time, beside the main thread: the render thread.
+			made.hotThreads = 1u;
 			const TSF_ClientDesc desc{
 				.size = sizeof(TSF_ClientDesc),
 				.flags = TSF_CLIENT_RENDERER,

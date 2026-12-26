@@ -2,7 +2,6 @@
 #include "Snapshot/EngineReads.h"
 
 #include "Globals.h"
-#include "EnginePorts/Engine.h"
 #include "EnginePorts/MainTick.h"
 #include "RenderGraph/Native/Native.h"
 #include "RenderGraph/Native/RenderThread.h"
@@ -536,8 +535,6 @@ namespace RenderGraph::Engine::Flush
 	void Install()
 	{
 		auto& config = GetConfig();
-		if (!GraphMode())
-			return;
 		const auto names = Tripwire::SlotNames(Tripwire::Kind::DeviceContext);
 		for (std::size_t i = 0; i < names.size() && i < kSlots; ++i) {
 			config.names[i] = names[i];

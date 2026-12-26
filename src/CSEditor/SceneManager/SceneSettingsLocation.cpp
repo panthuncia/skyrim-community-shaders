@@ -115,31 +115,9 @@ void SceneSettingsManager::CaptureLocation(ContextBlock& a_block)
 
 const std::vector<SceneSettingsManager::LocationTarget>& SceneSettingsManager::GetCurrentLocationTargetKeys() const
 {
-	if (UsesCapturedContext()) {
-		// The graph modes take the chain the capture built on the game thread.
-		const auto* context = CapturedContext();
-		if (!context || !context->hasPlayerCell) {
-			cachedTargetLocationId = 0;
-			cachedTargetCellId = 0;
-			cachedTargetRegionId = 0;
-			locationTargetsCached = false;
-			cachedLocationTargets.clear();
-			return cachedLocationTargets;
-		}
-		if (locationTargetsCached && cachedTargetLocationId == context->locationId && cachedTargetCellId == context->cellId &&
-			cachedTargetRegionId == context->regionId)
-			return cachedLocationTargets;
-		cachedLocationTargets = context->locationTargets;
-		locationTargetsDescribed = false;
-		cachedTargetRegionId = context->regionId;
-		cachedTargetLocationId = context->locationId;
-		cachedTargetCellId = context->cellId;
-		locationTargetsCached = true;
-		return cachedLocationTargets;
-	}
-	auto* player = CS_ENGINE_READ(Player, Other, RE::PlayerCharacter::GetSingleton());
-	auto* cell = player ? player->GetParentCell() : nullptr;
-	if (!player || !cell) {
+	// The chain the capture built on the game thread.
+	const auto* context = CapturedContext();
+	if (!context || !context->hasPlayerCell) {
 		cachedTargetLocationId = 0;
 		cachedTargetCellId = 0;
 		cachedTargetRegionId = 0;
@@ -147,23 +125,14 @@ const std::vector<SceneSettingsManager::LocationTarget>& SceneSettingsManager::G
 		cachedLocationTargets.clear();
 		return cachedLocationTargets;
 	}
-
-	auto* location = player->GetCurrentLocation();
-	if (!location)
-		location = cell->GetLocation();
-	const auto locationId = location ? location->GetFormID() : 0;
-	const auto cellId = cell->GetFormID();
-	// Regions overlap within a cell, so the winning one can change without the cell changing.
-	const auto regionId = GetActiveRegionId(cell);
-	if (locationTargetsCached && cachedTargetLocationId == locationId &&
-		cachedTargetCellId == cellId && cachedTargetRegionId == regionId)
+	if (locationTargetsCached && cachedTargetLocationId == context->locationId && cachedTargetCellId == context->cellId &&
+		cachedTargetRegionId == context->regionId)
 		return cachedLocationTargets;
-
-	cachedLocationTargets = BuildLocationTargetChain(location, cell, false);
+	cachedLocationTargets = context->locationTargets;
 	locationTargetsDescribed = false;
-	cachedTargetRegionId = regionId;
-	cachedTargetLocationId = locationId;
-	cachedTargetCellId = cellId;
+	cachedTargetRegionId = context->regionId;
+	cachedTargetLocationId = context->locationId;
+	cachedTargetCellId = context->cellId;
 	locationTargetsCached = true;
 	return cachedLocationTargets;
 }

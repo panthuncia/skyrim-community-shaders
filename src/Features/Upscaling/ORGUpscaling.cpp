@@ -1017,8 +1017,6 @@ ORGUpscaling::~ORGUpscaling() = default;
 void ORGUpscaling::Setup()
 {
 	impl.reset();
-	if (!On())
-		return;
 	SetupHost();
 	try {
 		auto next = std::make_shared<Impl>();

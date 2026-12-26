@@ -11,9 +11,9 @@
 * Write, which runs it on the main thread at a point where the engine itself writes game state.
 *
 * The rule: the main thread writes inline only outside Main::Update's render half. From its call of Main::DrawFrame to the
-* frame-job wait the frame's jobs run beside the main thread (in guest and D3D11 the Sky job's Sky::Update among them; in every
-* mode cell animations and Havok), so a write there races them. The snapshot's DrawFrame hook and the Present hook open a
-* BesideJobsScope over that span. The ImGui frame and the render thread (routed native) are never safe either. Where a write is
+* frame-job wait the frame's jobs run beside the main thread (cell animations and Havok
+* among them), so a write there races them. The snapshot's DrawFrame hook and the Present hook open a
+* BesideJobsScope over that span. The ImGui frame and the render thread are never safe either. Where a write is
 * not safe, Write queues it, and the main tick (RenderGraph::Engine::MainTick, after the frame-job wait) runs it: a write from a
 * render half lands at the end of the same Main::Update, before the next sky and game update; one from the render thread lands at
 * the game thread's next main tick.

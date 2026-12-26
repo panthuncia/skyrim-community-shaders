@@ -666,7 +666,7 @@ namespace SceneRenderer::Scene
 		}
 
 		/**
-		 * NiSwitchNode::OnVisible's update of a newly selected child, after it: the engine's cull (guest), or native's catch-up through
+		 * NiSwitchNode::OnVisible's update of a newly selected child, after it: the catch-up through
 		 * SWF_WRITE_SWITCH_CHILD_CURRENT (FrameView::CatchUpSwitch). The child's geometries were placed while it was unselected, before
 		 * any world update reached them, and their rows draw from the published placements. No other event says the child is current.
 		 */

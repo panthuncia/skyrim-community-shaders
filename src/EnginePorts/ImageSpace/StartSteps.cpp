@@ -9,7 +9,6 @@
 #include "EnginePorts/ImageSpace/StartSteps.h"
 #include "SceneRenderer/EngineAccess/Family/EngineDrawFamily.h"
 #include "EnginePorts/Textures/GpuTextures.h"
-#include "EnginePorts/Engine.h"
 #include "EnginePorts/ImageSpace/ChainSteps.h"
 #include "EnginePorts/ImageSpace/Core.h"
 #include "EnginePorts/ImageSpace/Draws.h"

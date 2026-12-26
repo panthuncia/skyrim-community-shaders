@@ -13,7 +13,7 @@
 * Main::DrawFrame (SE 35565 +0x5D2, AE 36564 +0xA97). A render frame outside that call publishes a frame-only snapshot with CaptureFrame() at
 * its Begin: a loading screen's (serving thread), a Bink movie's, or a main-thread frame outside Main::Update. Render side:
 * Adopt() at each render frame's start on the thread that renders it (Renderer::Begin, before the frame driver's OnBegin);
-* recording reads Current(). Both modes publish and adopt. Guest adopts at once on the same thread, so nothing it draws changes.
+* recording reads Current().
 *
 * Two producers, one consumer. The game update's publish (main thread, outside Renderer::Lock) and the frame-only publishes
 * (at Begin, inside Renderer::Lock) never overlap: the serving thread renders only while the main thread is inside the load

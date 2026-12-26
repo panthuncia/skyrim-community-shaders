@@ -259,8 +259,6 @@ namespace RenderGraph::Engine::Native::FreeSlice
 		const int on = g_on.load(std::memory_order_acquire);
 		if (on)
 			return on == 1;
-		if (!Native::Active())
-			return false;
 		const auto device = Native::Device();
 		if (!device)
 			return false;

@@ -1446,8 +1446,8 @@ void State::SetAdapterDescription(const std::wstring& description)
 float4 State::SharedBufferDim()
 {
 	auto size = Util::DisplaySize();
-	// Native mode's world draws into render-sized targets: its passes see the render size until the upscale.
-	if (RenderGraph::Frame::Vars::WorldAtRender() && !Snapshot::FrameCamera::PastUpscale()) {
+	// The world draws into render-sized targets: its passes see the render size until the upscale.
+	if (!Snapshot::FrameCamera::PastUpscale()) {
 		size = Util::RenderSize();
 	}
 	return { size.x, size.y, 1.0f / size.x, 1.0f / size.y };

@@ -4,7 +4,6 @@
 #include "Deferred.h"
 #include "SceneRenderer/Gpu/Pipelines/DrawPipelines.h"
 #include "Globals.h"
-#include "EnginePorts/Engine.h"
 #include "EnginePorts/Targets/EngineTargetSet.h"
 #include "RenderGraph/Fatal.h"
 
@@ -23,37 +22,9 @@ namespace SceneRenderer::DeclaredTargets
 		constexpr std::array<RE::RENDER_TARGET, 8> kMainPassTargets{ RE::RENDER_TARGET::kMAIN, RE::RENDER_TARGET::kMOTION_VECTOR, NORMALROUGHNESS, ALBEDO, SPECULAR,
 			REFLECTANCE, MASKS, MASKS2 };
 
-		/** @brief The target set answers in graph modes. D3D11 mode reads the engine's fields, which CS's setup has just made. */
-		bool FromSet()
-		{
-			return RenderGraph::Engine::GraphMode() && Targets::SetDeclared();
-		}
-
-		DXGI_FORMAT FieldColourFormat(RE::RENDER_TARGET a_target)
-		{
-			auto* renderer = CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer);
-			auto* view = renderer ? REX::W32::AsReal(renderer->GetRuntimeData().renderTargets[a_target].RTV) : nullptr;
-			if (!view)
-				return DXGI_FORMAT_UNKNOWN;
-			D3D11_RENDER_TARGET_VIEW_DESC desc{};
-			view->GetDesc(&desc);
-			return desc.Format;
-		}
-
-		DXGI_FORMAT FieldDepthFormat(std::uint32_t a_target)
-		{
-			auto* renderer = CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer);
-			auto* view = renderer ? REX::W32::AsReal(renderer->GetDepthStencilData().depthStencils[a_target].views[0]) : nullptr;
-			if (!view)
-				return DXGI_FORMAT_UNKNOWN;
-			D3D11_DEPTH_STENCIL_VIEW_DESC desc{};
-			view->GetDesc(&desc);
-			return desc.Format;
-		}
-
 		DXGI_FORMAT DepthFormat(std::uint32_t a_target)
 		{
-			return FromSet() ? Targets::ViewFormat(Targets::Depth(a_target, Targets::View::Dsv)) : FieldDepthFormat(a_target);
+			return Targets::ViewFormat(Targets::Depth(a_target, Targets::View::Dsv));
 		}
 	}
 
@@ -71,10 +42,8 @@ namespace SceneRenderer::DeclaredTargets
 	TargetFormats MainPass()
 	{
 		TargetFormats formats;
-		const bool fromSet = FromSet();
 		for (std::uint32_t i = 0; i < kMainPassTargets.size(); ++i) {
-			const auto target = kMainPassTargets[i];
-			formats.colors[i] = fromSet ? Targets::ViewFormat(Targets::Colour(target, Targets::View::Rtv)) : FieldColourFormat(target);
+			formats.colors[i] = Targets::ViewFormat(Targets::Colour(kMainPassTargets[i], Targets::View::Rtv));
 			if (formats.colors[i] != DXGI_FORMAT_UNKNOWN)
 				formats.colorCount = i + 1;
 		}
@@ -84,8 +53,7 @@ namespace SceneRenderer::DeclaredTargets
 
 	DXGI_FORMAT TaaMask()
 	{
-		constexpr auto kTarget = RE::RENDER_TARGET::kTEMPORAL_AA_MASK;
-		return FromSet() ? Targets::ViewFormat(Targets::Colour(kTarget, Targets::View::Rtv)) : FieldColourFormat(kTarget);
+		return Targets::ViewFormat(Targets::Colour(RE::RENDER_TARGET::kTEMPORAL_AA_MASK, Targets::View::Rtv));
 	}
 
 	DXGI_FORMAT ShadowMap()

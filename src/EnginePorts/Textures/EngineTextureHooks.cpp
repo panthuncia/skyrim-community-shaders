@@ -1,4 +1,3 @@
-#include "EnginePorts/Engine.h"
 #include "EnginePorts/Textures/EngineTextures.h"
 
 #include <DirectXTex.h>
@@ -155,8 +154,6 @@ namespace RenderGraph::Engine::Textures
 
 	void InstallHooks()
 	{
-		if (!Engine::GraphMode())
-			return;
 		stl::detour_thunk<LoadDDS>(REL::RelocationID(75721, 77533));
 		stl::detour_thunk<CreateD3DResources>(REL::RelocationID(75724, 77538));
 		stl::detour_thunk<CreateTexture2D>(REL::RelocationID(75511, 77303));

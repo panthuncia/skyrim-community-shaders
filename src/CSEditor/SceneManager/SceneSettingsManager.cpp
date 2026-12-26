@@ -326,7 +326,7 @@ namespace
 
 float SceneSettingsManager::GetCurrentGameHour()
 {
-	// The graph modes resolve the frame they render: the hour the game thread captured with the rest of the context.
+	// The settings are resolved for the frame being rendered: the hour the game thread captured with the rest of the context.
 	if (const auto* context = CapturedContext())
 		return context->gameHour;
 	// Prefer calendar (ground truth), which the Weather Editor slider writes to.
@@ -351,34 +351,20 @@ void SceneSettingsManager::SetGameHour(float hour)
 	});
 }
 
-namespace
-{
-	/** @brief The period starts a climate's sky colour timing gives, or the fallback. */
-	SceneSettingsManager::PeriodStartHours PeriodStartHoursOf(const RE::TESClimate* a_climate);
-}
-
 SceneSettingsManager::PeriodStartHours SceneSettingsManager::GetPeriodStartHours()
 {
-	if (UsesCapturedContext()) {
-		const auto* context = CapturedContext();
-		return context && context->skyReady ? context->periodStarts : kFallbackPeriodStartHours;
-	}
-	const auto sky = CS_ENGINE_READ(Sky, Other, globals::game::sky);
-	return PeriodStartHoursOf(sky ? sky->currentClimate : nullptr);
-}
-
-bool SceneSettingsManager::UsesCapturedContext()
-{
-	return RenderGraph::Engine::GraphMode();
+	const auto* context = CapturedContext();
+	return context && context->skyReady ? context->periodStarts : kFallbackPeriodStartHours;
 }
 
 const SceneSettingsManager::ContextBlock* SceneSettingsManager::CapturedContext()
 {
-	return UsesCapturedContext() ? Snapshot::CurrentBlock<ContextBlock>() : nullptr;
+	return Snapshot::CurrentBlock<ContextBlock>();
 }
 
 namespace
 {
+	/** @brief The period starts a climate's sky colour timing gives, or the fallback. */
 	SceneSettingsManager::PeriodStartHours PeriodStartHoursOf(const RE::TESClimate* a_climate)
 	{
 		using Manager = SceneSettingsManager;
@@ -396,8 +382,6 @@ namespace
 
 void SceneSettingsManager::Capture(Snapshot::Builder& a_builder)
 {
-	if (!UsesCapturedContext())
-		return;
 	ContextBlock block{};
 	block.dataReady = CS_ENGINE_READ(Data, CapturePoint, RE::TESDataHandler::GetSingleton()) != nullptr;
 	const auto* sky = CS_ENGINE_READ(Sky, CapturePoint, globals::game::sky);
@@ -1016,8 +1000,7 @@ std::optional<SceneSettingsManager::SceneContextId> SceneSettingsManager::FindSu
 	for (auto target = locationTargets.rbegin(); target != locationTargets.rend(); ++target)
 		candidates.push_back(withActiveSet(
 			{ .type = SceneContextType::Location, .locationType = target->type, .locationFormKey = target->formKey }));
-	const auto* captured = CapturedContext();
-	if (UsesCapturedContext() ? captured && captured->interior : Util::IsInterior()) {
+	if (const auto* captured = CapturedContext(); captured && captured->interior) {
 		candidates.push_back({ .type = SceneContextType::Interior });
 	} else {
 		if (weatherId != 0)
@@ -1206,11 +1189,8 @@ bool SceneSettingsManager::TryEnsureLocationDataLoaded()
 {
 	if (locationDataLoaded)
 		return true;
-	if (UsesCapturedContext()) {
-		const auto* context = CapturedContext();
-		if (!gameDataReady || !context || !context->dataReady)
-			return false;
-	} else if (!gameDataReady || !CS_ENGINE_READ(Data, Other, RE::TESDataHandler::GetSingleton()))
+	const auto* context = CapturedContext();
+	if (!gameDataReady || !context || !context->dataReady)
 		return false;
 	if (!userSettingsDocumentLoaded)
 		LoadAllUserSettings();
@@ -1234,11 +1214,8 @@ bool SceneSettingsManager::TryEnsureWeatherDataLoaded()
 {
 	if (weatherDataLoaded)
 		return true;
-	if (UsesCapturedContext()) {
-		const auto* context = CapturedContext();
-		if (!context || !context->skyReady || !context->dataReady)
-			return false;
-	} else if (!CS_ENGINE_READ(Sky, Other, globals::game::sky) || !CS_ENGINE_READ(Data, Other, RE::TESDataHandler::GetSingleton()))
+	const auto* context = CapturedContext();
+	if (!context || !context->skyReady || !context->dataReady)
 		return false;
 	if (!userSettingsDocumentLoaded)
 		LoadAllUserSettings();

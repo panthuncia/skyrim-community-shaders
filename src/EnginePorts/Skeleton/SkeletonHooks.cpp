@@ -1,7 +1,6 @@
 // The engine call sites of the frame skeleton. Each patch replaces a vtable call on the immediate context. The thunk either
 // hands the work to the skeleton or makes the same D3D11 call.
 
-#include "EnginePorts/Engine.h"
 #include "EnginePorts/Skeleton/Skeleton.h"
 #include "EnginePorts/Skeleton/SkeletonSites.h"
 #include "RenderGraph/Fatal.h"
@@ -121,8 +120,6 @@ namespace RenderGraph::Engine::Skeleton
 
 	void Install()
 	{
-		if (!Engine::GraphMode())
-			return;
 		// A function's sites are patched all together or not at all.
 		// A site another plugin patched is fatal, since graph mode has no engine path for its clears.
 		const auto& sites = PatchSites();

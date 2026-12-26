@@ -1,5 +1,4 @@
 #include "RenderGraph/UndeclaredAccess.h"
-#include "EnginePorts/Engine.h"
 
 #include <mutex>
 #include <set>
@@ -91,10 +90,10 @@ namespace RenderGraph::UndeclaredAccess
 			}
 		}
 
-		/** @brief Whether native mode's immediate context wrote a_object's resource since it was made. */
+		/** @brief Whether the immediate context wrote a_object's resource since it was made. */
 		bool WrittenSince(const void* a_object)
 		{
-			if (!a_object || !Engine::Native::Active())
+			if (!a_object)
 				return false;
 			Engine::Native::ResourceFacts facts;
 			return Engine::Native::DescribeFacts(a_object, facts) && facts.written;
@@ -127,39 +126,6 @@ namespace RenderGraph::UndeclaredAccess
 			return {};
 		}
 
-		template <class Desc, class Typed>
-		void TakeDesc(Typed* a_typed, std::uint32_t& a_bind, std::uint32_t& a_usage)
-		{
-			Desc desc{};
-			a_typed->GetDesc(&desc);
-			a_bind = desc.BindFlags;
-			a_usage = static_cast<std::uint32_t>(desc.Usage);
-		}
-
-		/** @brief False when the resource has no D3D11 description. */
-		bool DescriptionOf(ID3D11Resource* a_resource, std::uint32_t& a_bind, std::uint32_t& a_usage, std::uint32_t& a_dimension)
-		{
-			D3D11_RESOURCE_DIMENSION dimension = D3D11_RESOURCE_DIMENSION_UNKNOWN;
-			a_resource->GetType(&dimension);
-			a_dimension = static_cast<std::uint32_t>(dimension);
-			switch (dimension) {
-			case D3D11_RESOURCE_DIMENSION_BUFFER:
-				TakeDesc<D3D11_BUFFER_DESC>(static_cast<ID3D11Buffer*>(a_resource), a_bind, a_usage);
-				return true;
-			case D3D11_RESOURCE_DIMENSION_TEXTURE1D:
-				TakeDesc<D3D11_TEXTURE1D_DESC>(static_cast<ID3D11Texture1D*>(a_resource), a_bind, a_usage);
-				return true;
-			case D3D11_RESOURCE_DIMENSION_TEXTURE2D:
-				TakeDesc<D3D11_TEXTURE2D_DESC>(static_cast<ID3D11Texture2D*>(a_resource), a_bind, a_usage);
-				return true;
-			case D3D11_RESOURCE_DIMENSION_TEXTURE3D:
-				TakeDesc<D3D11_TEXTURE3D_DESC>(static_cast<ID3D11Texture3D*>(a_resource), a_bind, a_usage);
-				return true;
-			default:
-				return false;
-			}
-		}
-
 		/** @brief Whether the description looks immutable, a texture bound SRV-only or a buffer bound VB/IB-only. */
 		bool ShapeExempt(std::uint32_t a_bind, std::uint32_t a_dimension)
 		{
@@ -190,29 +156,19 @@ namespace RenderGraph::UndeclaredAccess
 					return Outcome::Report;
 				}
 			}
-			std::uint32_t bind = 0, usage = 0, dimension = 0;
-			if (Engine::Native::Active()) {
-				Engine::Native::ResourceFacts facts;
-				if (!Engine::Native::DescribeFacts(a_object, facts))
-					return Outcome::Unknown;
-				// D3D11 refuses every write to an IMMUTABLE resource, whatever its binding.
-				if (facts.usage == D3D11_USAGE_IMMUTABLE)
-					return Outcome::Exempt;
-				// A window is filled before its shell shows it. Another resolution is another window.
-				if (facts.streamed && !facts.written)
-					return Outcome::Exempt;
-				if (facts.initialData && !facts.written && ShapeExempt(facts.bindFlags, facts.dimension))
-					return Outcome::Exempt;
-				a_out.detail = fmt::format("bind {:#x}, usage {}, dimension {}, {}{}", facts.bindFlags, facts.usage, facts.dimension,
-					facts.initialData ? "made with data" : "made without data", facts.written ? ", written since" : "");
-			} else {
-				if (!a_resource || !DescriptionOf(a_resource, bind, usage, dimension))
-					return Outcome::Unknown;
-				// The initial data is not known here, so an SRV-only or VB/IB-only DEFAULT resource is taken as immutable.
-				if (usage == D3D11_USAGE_IMMUTABLE || (usage == D3D11_USAGE_DEFAULT && ShapeExempt(bind, dimension)))
-					return Outcome::Exempt;
-				a_out.detail = fmt::format("bind {:#x}, usage {}, dimension {}", bind, usage, dimension);
-			}
+			Engine::Native::ResourceFacts facts;
+			if (!Engine::Native::DescribeFacts(a_object, facts))
+				return Outcome::Unknown;
+			// D3D11 refuses every write to an IMMUTABLE resource, whatever its binding.
+			if (facts.usage == D3D11_USAGE_IMMUTABLE)
+				return Outcome::Exempt;
+			// A window is filled before its shell shows it. Another resolution is another window.
+			if (facts.streamed && !facts.written)
+				return Outcome::Exempt;
+			if (facts.initialData && !facts.written && ShapeExempt(facts.bindFlags, facts.dimension))
+				return Outcome::Exempt;
+			a_out.detail = fmt::format("bind {:#x}, usage {}, dimension {}, {}{}", facts.bindFlags, facts.usage, facts.dimension,
+				facts.initialData ? "made with data" : "made without data", facts.written ? ", written since" : "");
 			a_out.name = NameOf(a_resource);
 			if (a_out.name.empty())
 				a_out.name = "(unnamed)";
@@ -243,8 +199,7 @@ namespace RenderGraph::UndeclaredAccess
 #if defined(CS_RELEASE_PROFILE)
 		return false;
 #else
-		static const bool on = Engine::GraphMode();
-		return on;
+		return true;
 #endif
 	}
 

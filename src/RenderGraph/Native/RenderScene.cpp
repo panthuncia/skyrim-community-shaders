@@ -462,7 +462,7 @@ namespace RenderGraph::Engine::Native::Scene
 
 	void InstallHooks()
 	{
-		if (REL::Module::IsVR() || !DrivesFrame() || !Util::Runtime::Gate("native frame skeleton", Util::Runtime::kAll))
+		if (REL::Module::IsVR() || !Util::Runtime::Gate("native frame skeleton", Util::Runtime::kAll))
 			return;
 		const auto world = REL::RelocationID(35556, 36555).address() + REL::Relocate(0x2DC, 0x4C8);
 		const auto frozen = REL::RelocationID(35558, 36555).address() + REL::Relocate(0x78, 0x284);

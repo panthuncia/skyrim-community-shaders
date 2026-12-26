@@ -16,12 +16,12 @@ struct ID3D11ShaderResourceView;
 struct ID3D11Texture2D;
 
 /**
-* @brief The face tint bakes in native mode, split into a game half and a render half.
+* @brief The face tint bakes, split into a game half and a render half.
 *
 * The engine queues a job when an actor's head needs a tint texture (BSFaceGenManager::PrepareHeadPartForShaders, the race menu).
 * Its FaceGen::UpdatePending (SE 26455, AE 27041), called by Main::DrawFrame and the loading loop, draws each job's sixteen masks with
 * ISAlphaBlend into kPLAYER_FACEGEN_TINT, copies that into a new texture, hands the texture to the head's NiSourceTexture (+0x48) and
-* frees the job. In native the engine's two calls are gone:
+* frees the job. The engine's two calls are gone:
 * - Game half, in the capture: the queue is drained under its lock. Each job becomes a Bake (its masks, its rows, the head's
 *   own texture for the result) and is freed as the engine frees it. A bake stays in the block until the render side reports it
 *   done. UpdatePending gave the head a new texture; a bake fills the one the head has, because Drawcall Limit Fix keeps the
@@ -34,7 +34,7 @@ struct ID3D11Texture2D;
 *   kPLAYER_FACEGEN_TINT into the head's texture, once the step's stage has been submitted, and reports it done. No engine call.
 *
 * Bakes are identified by serial, so a repeated snapshot draws nothing new and a dropped one loses no bake (it stays in the next
-* block until reported). Guest and plain D3D11 install nothing and keep the engine's calls.
+* block until reported).
 */
 namespace Snapshot::FaceTint
 {
@@ -92,10 +92,4 @@ namespace Snapshot::FaceTint
 	* naming one target drew into one texture, the later one last.
 	*/
 	std::string Text();
-
-	/**
-	* @brief The heads (NiSourceTextures) of the engine's queued tint jobs, read under the queue's lock. Any mode. Guest's Drawcall Limit
-	* Fix reads them before UpdatePending gives those heads new textures. A job with no head, as the race menu queues, gives a null.
-	*/
-	std::vector<RE::NiPointer<RE::NiSourceTexture>> QueuedHeads();
 }

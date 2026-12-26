@@ -29,8 +29,6 @@ namespace RenderGraph::Engine::LoadingScreen
 				if (!a_active)
 					Frame::Driver::OnLoadingScreen(false);
 				g_calls.fetch_add(1, std::memory_order_release);
-				if (!GraphMode())
-					return;
 				if (a_active) {
 					logger::info("[ORG] loading screen: the serving thread renders until the load ends");
 					return;

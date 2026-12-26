@@ -1,5 +1,4 @@
 #include "EnginePorts/Bink/Bink.h"
-#include "EnginePorts/Engine.h"
 #include "RenderGraph/Native/Native.h"
 #include "Snapshot/EngineReads.h"
 
@@ -71,7 +70,7 @@ namespace RenderGraph::Engine::Bink
 		 */
 		void ClaimForBlockingTick(std::uintptr_t a_player)
 		{
-			if (!Engine::GraphMode() || !a_player || !Engine::GraphMode() || FrameAnchors::IsRenderOwner())
+			if (!a_player || FrameAnchors::IsRenderOwner())
 				return;
 			if (Read<std::uint32_t>(reinterpret_cast<const void*>(a_player), kPlayerMode) != kModeBlocking || !HoldsRendererLock())
 				return;
@@ -98,7 +97,7 @@ namespace RenderGraph::Engine::Bink
 		 */
 		void CheckFrameBoundary(std::uintptr_t a_player)
 		{
-			if (!Engine::GraphMode() || !a_player || !FrameAnchors::IsRenderOwner())
+			if (!a_player || !FrameAnchors::IsRenderOwner())
 				return;
 			if (Read<std::uint32_t>(reinterpret_cast<const void*>(a_player), kPlayerMode) != kModeBlocking || !EngineInFrame())
 				return;
@@ -189,7 +188,7 @@ namespace RenderGraph::Engine::Bink
 		/** @brief Whether this tick may draw on the graph. Every case the port does not cover is a tap error. */
 		bool Eligible(std::uintptr_t a_player, const void* a_set)
 		{
-			if (!Engine::GraphMode() || !a_player || !a_set)
+			if (!a_player || !a_set)
 				return false;
 			if (Read<std::uint32_t>(reinterpret_cast<const void*>(a_player), kPlayerMode) != kModeBlocking) {
 				RefuseBinkTick("its player is not in mode 1 (no caller ticks another mode in SE or AE)");
@@ -315,18 +314,13 @@ namespace RenderGraph::Engine::Bink
 					GraphDrew(a_set);
 					return;
 				}
-				// Graph mode: the tick lagged or was a tap error where it left the graph, so nothing draws its tiles.
-				if (Engine::GraphMode()) {
-					if (!tick)
-						RefuseBinkTick("a tile draw outside a movie tick");
-					else if (tick->movie && !tick->lags) {
-						static Util::ReasonLog s_nothing("[ORG] Bink: a tick drew nothing");
-						s_nothing.Report("no decoded frame, or HDR's UI texture is not in the registration yet");
-					}
-					return;
+				// The tick lagged or was a tap error where it left the graph, so nothing draws its tiles.
+				if (!tick)
+					RefuseBinkTick("a tile draw outside a movie tick");
+				else if (tick->movie && !tick->lags) {
+					static Util::ReasonLog s_nothing("[ORG] Bink: a tick drew nothing");
+					s_nothing.Report("no decoded frame, or HDR's UI texture is not in the registration yet");
 				}
-				// CS_ORG_BINK_SHOT outside graph mode: the engine draws.
-				func(a_set);
 			}
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
@@ -337,7 +331,7 @@ namespace RenderGraph::Engine::Bink
 			static void* thunk(std::uint32_t a_width, std::uint32_t a_height, std::int32_t a_bytesPerPixel, std::uint64_t a_tileSize, float a_scale, float a_x, float a_y)
 			{
 				void* const set = func(a_width, a_height, a_bytesPerPixel, a_tileSize, a_scale, a_x, a_y);
-				if (!set || !Engine::GraphMode())
+				if (!set)
 					return set;
 				const auto [screenWidth, screenHeight] = RE::BSGraphics::Renderer::GetScreenSize();
 				Record record;
@@ -417,10 +411,7 @@ namespace RenderGraph::Engine::Bink
 	{
 		if (REL::Module::IsVR())
 			return;
-		const bool shots = !ShotFrames().empty();
-		if (!Engine::GraphMode() && !shots)
-			return;
-		logger::info("Hooking the Bink movie player ({})", Engine::GraphMode() ? "the graph mode" : "CS_ORG_BINK_SHOT");
+		logger::info("Hooking the Bink movie player");
 		stl::detour_thunk<PlayerTick>(REL::RelocationID(87890, 90259));
 		tickHooked = true;
 		stl::detour_thunk<LockTexture>(REL::RelocationID(75514, 77306));

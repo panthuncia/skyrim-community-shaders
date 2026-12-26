@@ -58,7 +58,7 @@ namespace SceneRenderer::Scene
 		std::uint32_t SceneStep() const { return GameSide() ? gameStep : renderStep; }
 		/**
 		 * @brief Render half: the render's scene step. A ticket's first render keeps the ticket's step when no step was taken since
-		 * (always in guest and on one thread); otherwise, and for a repeated render, it takes the next.
+		 * (always on one thread); otherwise, and for a repeated render, it takes the next.
 		 */
 		void StepRender(std::uint32_t a_ticketStep, bool a_first);
 		/**
@@ -88,9 +88,10 @@ namespace SceneRenderer::Scene
 		static bool GameSide();
 		/**
 		 * @brief What the frame start installed, as the render side reads it: the publication and its tables, lookups, catalog,
-		 * entry candidates and claims. Native's game half installs into FrameView's own members; its frame start ends with
+		 * entry candidates and claims. The game half installs into FrameView's own members; its frame start ends with
 		 * a copy for its ticket (TakeInstalledFrame), which the render half adopts (AdoptInstalledFrame). The accessors below read the
-		 * game half's members inside the game half, the adopted frame anywhere else, and the members while none is adopted (guest).
+		 * game half's members inside the game half, the adopted frame anywhere else, and the members while none is adopted (frames on one
+		 * thread).
 		 */
 		struct InstalledFrame
 		{
@@ -105,9 +106,9 @@ namespace SceneRenderer::Scene
 			bool notDrawing = true;   // NotDrawingYet as the game half left it
 			std::uint64_t stops = 0;  // the render side's stops the game half had applied (StopDrawing)
 		};
-		/** @brief Native's game half, at its frame start's end: the copy its ticket carries. */
+		/** @brief Game half, at its frame start's end: the copy its ticket carries. */
 		std::shared_ptr<const InstalledFrame> TakeInstalledFrame();
-		/** @brief Render half, frame start: the ticket's installed frame. Null (guest) keeps reading the members. */
+		/** @brief Render half, frame start: the ticket's installed frame. Null (a frame on one thread) keeps reading the members. */
 		void AdoptInstalledFrame(std::shared_ptr<const InstalledFrame> a_frame);
 		/** @brief 0 before the first publication. A reader that keeps data checks it against EngineReleases::Alive. */
 		std::uint64_t InstalledSequence() const;
@@ -168,14 +169,14 @@ namespace SceneRenderer::Scene
 		 * open and close events write, never the UI's menu map, whose entries the UI's message processing replaces.
 		 */
 		static bool LoadingMenuOpen();
-		/** @brief The loading menu is open in a_frame (native) or the live UI (guest), held by a load's hold or not. */
+		/** @brief The loading menu is open in a_frame, held by a load's hold or not. */
 		static bool LoadingMenuIn(const Snapshot::FrameSnapshot* a_frame);
 		/**
-		 * @brief Render side: IsLoadingScreenUp as the frame sees it. Native reads the adopted snapshot's menus (captured by the game
-		 * side, its own for a loading screen's frame); guest reads the live UI.
+		 * @brief Render side: IsLoadingScreenUp as the frame sees it: from the adopted snapshot's menus (captured by the game
+		 * side, its own for a loading screen's frame).
 		 */
 		static bool LoadingScreenInFrame();
-		/** @brief LoadingScreenInFrame for a_frame, the snapshot of the half that asks (native; guest reads the live UI). */
+		/** @brief LoadingScreenInFrame for a_frame, the snapshot of the half that asks. */
 		static bool LoadingScreenIn(const Snapshot::FrameSnapshot* a_frame);
 		/**
 		 * @brief LoadingScreenIn, or a load's hold keeps the world off the screen. Run-comparable frame counters must not advance then.
@@ -234,8 +235,8 @@ namespace SceneRenderer::Scene
 		/**
 		 * @brief The render owner, inside a Begin's adoption point. A frame revision left DCLF's scene on old versions, so DCLF stops
 		 * drawing. Every claim is withdrawn, as at a load, until the next covered frame installs them again whole. The render side's
-		 * claims go at once. The claims state is the game half's: native's game half applies the stop at its next frame start
-		 * (HandOverAtFrameStart); guest, and a render side with no adopted frame, apply it here.
+		 * claims go at once. The claims state is the game half's: it applies the stop at its next frame start
+		 * (HandOverAtFrameStart). A game half, or a side with no adopted frame, applies it here.
 		 */
 		void StopDrawing();
 		/** @brief Game half, when the world ends (FrameDriver::LeaveWorld): returns the installed publication and drops what came with
@@ -354,7 +355,7 @@ namespace SceneRenderer::Scene
 			const auto& tables = RenderSide() ? renderFrame->tables : acceptedTables;
 			return tables ? *tables : EmptyTables();
 		}
-		/** @brief Whether the caller reads the adopted installed frame: off native's game side (GameSide) once one is adopted. */
+		/** @brief Whether the caller reads the adopted installed frame: off the game side (GameSide) once one is adopted. */
 		bool RenderSide() const { return !GameSide() && renderFrame != nullptr; }
 		static const Tables& EmptyTables()
 		{

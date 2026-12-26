@@ -1,7 +1,6 @@
 #include "Snapshot/FaceTint.h"
 
 #include "Globals.h"
-#include "RenderGraph/Native/Native.h"
 #include "EnginePorts/Tripwire/Tripwire.h"
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/Frame/FrameDriver.h"
@@ -303,7 +302,7 @@ namespace Snapshot::FaceTint
 
 	void InstallHooks()
 	{
-		if (REL::Module::IsVR() || !RenderGraph::Engine::Native::Requested() || !Util::Runtime::Gate("face tint", Util::Runtime::kAll))
+		if (REL::Module::IsVR() || !Util::Runtime::Gate("face tint", Util::Runtime::kAll))
 			return;
 		RemoveCall("Main::DrawFrame's FaceGen::UpdatePending", REL::RelocationID(35556, 36555).address() + REL::Relocate(0x15D, 0x162));
 		RemoveCall("the loading loop's FaceGen::UpdatePending",
@@ -401,19 +400,5 @@ namespace Snapshot::FaceTint
 				if (const auto actor = handle.get())
 					faces(*actor, actor->Get3D1(false), "third");
 		return text;
-	}
-
-	std::vector<RE::NiPointer<RE::NiSourceTexture>> QueuedHeads()
-	{
-		// The queue and lock CaptureBlock drains.
-		static REL::Relocation<RE::BSSpinLock*> lock{ REL::RelocationID(515577, 401752) };
-		static REL::Relocation<RE::BSTArray<std::byte*>*> queue{ REL::RelocationID(515574, 401749) };
-		std::vector<RE::NiPointer<RE::NiSourceTexture>> heads;
-		lock->Lock();
-		for (auto* job : *queue)
-			if (job)
-				heads.emplace_back(reinterpret_cast<RE::NiPointer<RE::NiSourceTexture>*>(job + kJobHead)->get());
-		lock->Unlock();
-		return heads;
 	}
 }

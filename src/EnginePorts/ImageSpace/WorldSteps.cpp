@@ -569,7 +569,7 @@ namespace RenderGraph::Engine::ImageSpace
 
 	std::uint32_t WorldSaoLevels(std::uint32_t a_engine)
 	{
-		return Native::Active() ? (std::min)(a_engine, Targets::kNativeCameraZLevels) : a_engine;
+		return (std::min)(a_engine, Targets::kNativeCameraZLevels);
 	}
 
 	void DeclareWorldSteps()

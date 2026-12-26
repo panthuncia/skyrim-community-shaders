@@ -628,8 +628,6 @@ namespace DCLF::Integrations::InteriorSun::WindowEntries
 	void Setup()
 	{
 		resources.reset();
-		if (!RenderGraph::Engine::GraphMode())
-			return;
 		Openings::Setup();
 		auto made = std::make_shared<Resources>();
 		using namespace RenderGraph::Frame;

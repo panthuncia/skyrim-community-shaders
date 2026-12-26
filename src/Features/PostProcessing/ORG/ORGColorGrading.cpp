@@ -64,8 +64,7 @@ namespace ORGPostChain
 			std::vector<GraphResources::SubresourceData> slices(a_volume.depth);
 			for (std::uint32_t z = 0; z < a_volume.depth; ++z)
 				slices[z] = { a_volume.bytes.data() + static_cast<std::size_t>(z) * a_volume.slicePitch, a_volume.rowPitch, a_volume.slicePitch };
-			if (!twin->Upload(slices))
-				return nullptr;
+			twin->Upload(slices);
 			return twin;
 		}
 
@@ -86,7 +85,7 @@ namespace ORGPostChain
 		// A texture readback reserves 16 bytes a texel in its part.
 		constexpr std::uint32_t kCurvePartBytes = ColorGrading::CurveSamples * 16;
 
-		/** @brief The curve preview's input: a row of greys from 0 to CurveMaxInput, linear. Null when it cannot be uploaded. */
+		/** @brief The curve preview's input: a row of greys from 0 to CurveMaxInput, linear. */
 		std::shared_ptr<GraphResources::Texture2D> MakeCurveRamp()
 		{
 			using DirectX::PackedVector::XMConvertFloatToHalf;
@@ -108,7 +107,8 @@ namespace ORGPostChain
 			auto twin = std::make_shared<GraphResources::Texture2D>(desc, "PostProcessing::ColorGrading::CurveRamp",
 				GraphResources::Options{ .lifetime = GraphResources::Lifetime::Persistent });
 			const GraphResources::SubresourceData row{ texels.data(), sizeof(texels), sizeof(texels) };
-			return twin->Upload({ &row, 1 }) ? twin : nullptr;
+			twin->Upload({ &row, 1 });
+			return twin;
 		}
 
 		/** @brief The preview's R, G and B from the halves of each texel. */
@@ -266,10 +266,6 @@ namespace ORGPostChain
 					curve = RunReadback::Create("PostProcessing::ColorGrading::CurveReadback", { kCurvePartBytes });
 				if (!ramp)
 					ramp = MakeCurveRamp();
-				if (!ramp) {
-					a_builder.Fail("its curve preview ramp could not be made");
-					return nullptr;
-				}
 				const auto curveStamp = curve->BuildStamp(a_builder);
 				a_builder.Register(*lut);
 				a_builder.Register(*ramp);
@@ -346,10 +342,6 @@ namespace ORGPostChain
 					if (!twin) {
 						const auto found = externalLuts.find(versions[i]);
 						twin = found != externalLuts.end() ? found->second : MakeExternalLut(*volumes[i], versions[i]);
-					}
-					if (!twin) {
-						kept.erase(versions[i]);
-						continue;
 					}
 					bound[i] = twin;
 					boundVersions[i] = versions[i];

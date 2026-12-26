@@ -159,7 +159,7 @@ void LightLimitFix::AddParticleLightsToBuffer(eastl::vector<LightData>& a_lights
 	const auto keyOf = [](const LLFSprites::Light& a_light) { return static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(a_light.geometry)); };
 	const auto& view = Snapshot::FrameCamera::View();
 	bool blend = false;
-	if (Clocks::Available() && Snapshot::FrameCamera::Owned()) {
+	if (Clocks::Available()) {
 		track.BeginRender(Clocks::Current());
 		blend = Clocks::Current().enabled;
 		if (blend && track.BeginFeed(block->id + 1)) {

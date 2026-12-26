@@ -5,9 +5,9 @@
 
 #include "Features/LightLimitFix.h"
 #include "LightLimitFixInternal.h"
+#include "LocalShadowCandidates.h"
 #include "ORGLocalShadows.h"
 
-#include "Features/DrawcallLimitFix/Features/LocalLights/LightSelection.h"
 #include "Features/DrawcallLimitFix/Features/Portals/Diagnostics/PortalHistory.h"
 #include "Features/DrawcallLimitFix/Features/Shadows/Native/LightSet.h"
 #include "Features/DrawcallLimitFix/Integrations/LightLimitFix/LocalShadowViews.h"
@@ -431,7 +431,7 @@ void LightLimitFix::PublishLocalShadowRotation()
 		// actor-lit lights would lead, and the render's pick can swap it in.
 		static eastl::vector<uint32_t> order;
 		ScoreLocalShadowCasters(order);
-		const size_t lead = PickLocalShadowCasters(order, DCLF::LightSelection::kMaxCandidates - 1);
+		const size_t lead = PickLocalShadowCasters(order, LocalShadowCandidates::kMax - 1);
 		std::stable_sort(order.begin() + lead, order.end(), [&](uint32_t a_lhs, uint32_t a_rhs) {
 			return localShadowCasters[a_lhs].score > localShadowCasters[a_rhs].score;
 		});

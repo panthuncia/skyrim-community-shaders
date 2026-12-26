@@ -1,7 +1,6 @@
 #include "Snapshot/FrameCamera.h"
 
 #include "Snapshot/CoreFrame.h"
-#include "Snapshot/EngineReads.h"
 #include "Snapshot/GameCamera.h"
 #include "Snapshot/MotionTrace.h"
 #include "Snapshot/PresentationClock.h"
@@ -184,11 +183,6 @@ namespace Snapshot::FrameCamera
 		const float c44[4] = { 1.0f, 1.0f, 1.0f - a_clampOffset, 1.0f - a_clampOffset };
 		std::memcpy(a_out + 43 * 4, c43, sizeof(c43));
 		std::memcpy(a_out + 44 * 4, c44, sizeof(c44));
-	}
-
-	bool Owned()
-	{
-		return RenderGraph::Engine::DrivesFrame();
 	}
 
 	namespace
@@ -576,49 +570,35 @@ namespace Snapshot::FrameCamera
 
 	void OnPastUpscale()
 	{
-		if (!Owned() || !FrameAnchors::IsRenderOwner())
+		if (!FrameAnchors::IsRenderOwner())
 			return;
 		Built().pastUpscale = true;
 	}
 
 	bool PastUpscale()
 	{
-		if (!Owned())
-			return true;
 		return (FrameAnchors::IsRenderOwner() ? Built() : Render()).pastUpscale;
 	}
 
 	const globals::FrameBufferCache& Main()
 	{
-		if (Owned())
-			return Built().main;
-		return CS_ENGINE_READ(BoundState, BoundState, globals::game::frameBufferCached);
+		return Built().main;
 	}
 
 	const globals::FrameBufferCache& Post()
 	{
-		if (Owned())
-			return Built().post;
-		return CS_ENGINE_READ(BoundState, BoundState, globals::game::frameBufferCached);
+		return Built().post;
 	}
 
 	const CameraView& View()
 	{
-		if (Owned())
-			return Built().drawn;
-		static const CameraView none{};
-		const auto& snapshot = Current();
-		return snapshot ? GameCameraAccess::Main(*snapshot) : none;
+		return Built().drawn;
 	}
 
 	RE::NiPoint3 DrawnEye()
 	{
-		if (Owned()) {
-			const auto& eye = Main().GetCameraPosAdjust();
-			return { eye.x, eye.y, eye.z };
-		}
-		auto* shadowState = CS_ENGINE_READ(ShadowState, RecordTime, globals::game::shadowState);
-		return shadowState->GetRuntimeData().posAdjust.getEye();
+		const auto& eye = Main().GetCameraPosAdjust();
+		return { eye.x, eye.y, eye.z };
 	}
 
 	void Pin(bool a_pinned)
@@ -628,8 +608,6 @@ namespace Snapshot::FrameCamera
 
 	bool FirstPersonEye(RE::NiPoint3& a_out)
 	{
-		if (!Owned())
-			return false;
 		const auto& render = Built();
 		if (!render.drawn.valid || !render.hasFirstPersonEye)
 			return false;
@@ -639,8 +617,7 @@ namespace Snapshot::FrameCamera
 
 	const BodyTurn& PlayerBodyTurn()
 	{
-		static const BodyTurn none{};
-		return Owned() ? Built().bodyTurn : none;
+		return Built().bodyTurn;
 	}
 
 	std::array<float, 16> RowMajor(const void* a_blockMatrix)

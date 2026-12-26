@@ -7,8 +7,6 @@
 #include "Features/ScreenshotFeature.h"
 #include "Features/Upscaling.h"
 #include "Globals.h"
-#include "EnginePorts/Engine.h"
-#include "RenderGraph/Native/Native.h"
 #include "RenderGraph/Native/RenderThread.h"
 #include "EnginePorts/Scaleform/Display.h"
 #include "EnginePorts/Scaleform/GRendererLayout.h"
@@ -107,11 +105,11 @@ namespace RenderGraph::Engine::Scaleform
 							break;
 						}
 					}
-					(void)TranslateBeginDisplay(state, args.background, viewport, args.x0, args.x1, args.y0, args.y1, targets);
+					TranslateBeginDisplay(state, args.background, viewport, args.x0, args.x1, args.y0, args.y1, targets);
 					break;
 				}
 			case UiOp::EndDisplay:
-				TranslateEndDisplay(state);
+				TranslateEndDisplay();
 				break;
 			case UiOp::SetMatrix:
 				std::memcpy(state.matrix, a_stream.At(c), sizeof(state.matrix));
@@ -239,7 +237,7 @@ namespace RenderGraph::Engine::Scaleform
 		{
 			auto& capture = Current();
 			if (capture.active) {
-				FinishCapture(a_replay.state);
+				FinishCapture();
 				ClearDisplay();
 			}
 			// The stream replayed before goes to the retire queue: the GPU may still read the views it holds.
@@ -279,9 +277,9 @@ namespace RenderGraph::Engine::Scaleform
 		}
 
 		// ---------------------------------------------------------------------------------------------------------------------
-		// The recorder (native mode): every GRenderer call on the thread that produces the UI becomes a UI stream command, with what
+		// The recorder: every GRenderer call on the thread that produces the UI becomes a UI stream command, with what
 		// it points at copied. Vertex and index arrays and the world matrix are copied at the first draw that reads them, since GFx's
-		// memory is valid while set and the D3D11 renderer reads it at the draw.
+		// memory is valid while set and GFx may write it until the draw.
 
 		struct Recorder
 		{
@@ -306,7 +304,7 @@ namespace RenderGraph::Engine::Scaleform
 			return s_recorder;
 		}
 
-		/** @brief How the DrawInterface this thread runs is drawn (native mode). */
+		/** @brief How the DrawInterface this thread runs is drawn. */
 		enum class UiMode : std::uint8_t
 		{
 			None,        // this thread produces no UI: GFx's calls are dropped
@@ -332,11 +330,9 @@ namespace RenderGraph::Engine::Scaleform
 		std::atomic<std::uint64_t> g_otherWork{ 0 };   // engine render work inside a record-only DrawInterface
 		std::atomic<std::uint64_t> g_recordOnly{ 0 }, g_perDisplay{ 0 };
 
-		/** @brief Whether GFx's setter calls update the recorder's mirror: native mode, inside a DrawInterface this thread produces. */
+		/** @brief Whether GFx's setter calls update the recorder's mirror: inside a DrawInterface this thread produces. */
 		bool Mirroring()
 		{
-			if (!Native::Active())
-				return false;
 			if (t_uiMode != UiMode::None)
 				return true;
 			// The render owner's GFx calls all come through DrawInterface. One outside it would be lost.
@@ -445,351 +441,190 @@ namespace RenderGraph::Engine::Scaleform
 		}
 
 		// ---------------------------------------------------------------------------------------------------------------------
-		// The vtable slots. Guest's field path reads the D3D11 renderer's fields at each call and forwards the calls it does not
-		// draw. Native mode takes every slot of the D3D1x renderer but its destructor: it records every call into the UI stream, draws
+		// The vtable slots. CS takes every slot of the D3D1x renderer but its destructor: it records every call into the UI stream, draws
 		// the stream's replay, and keeps GFx's textures, render targets, target stack and video mode itself (UiResources). The slots
 		// that are GFx's base class code (frame and user-data no-ops, event handlers, MakeViewAndPersp3D) stay GFx's.
 
-		bool NativeUi()
+		void BeginDisplay(void*, const std::uint32_t* a_background, const Viewport* a_viewport, float a_x0, float a_x1, float a_y0, float a_y1)
 		{
-			return Native::Active();
-		}
-
-		void NativePushRenderTarget(void* a_renderer, const float* a_frame, void* a_target, const PushedTarget& a_pushed);
-		void NativePopRenderTarget(void* a_renderer);
-
-		RendererState& FieldState(void* a_renderer)
-		{
-			static RendererState s_state;
-			RendererState::ReadFields(a_renderer, s_state);
-			return s_state;
-		}
-
-		void BeginDisplay(void* a_renderer, const std::uint32_t* a_background, const Viewport* a_viewport, float a_x0, float a_x1, float a_y0, float a_y1)
-		{
-			const auto original = Original<BeginDisplayFn>(kBeginDisplay);
 			const bool renderTexture = (a_viewport->flags & kViewportRenderTexture) != 0;
-			if (NativeUi()) {
-				if (!Mirroring())
-					return;
-				// Other plugins' draws made since the last display go under this one. A repeated render cuts them too, and its stream
-				// already places the layers.
-				const int foreignLayer = renderTexture ? -1 : Tripwire::ForeignDraws::CutUiLayer();
-				const bool videoMode = UiResources::VideoModeSet();
-				if (videoMode)
-					Rec().world = nullptr;  // BeginDisplay resets the world matrix
-				if (!Recording())
-					return;
-				auto& stream = Stream();
-				if (foreignLayer >= 0)
-					stream.Add(UiOp::ForeignLayer).a = foreignLayer;
-				DisplayTargets targets;
-				std::int32_t targetIndex = -1;
-				// A record-only producer reads no engine state: the replay reads the engine's targets, and the stream keeps GFx's
-				// current target for a shadow state that names none.
-				const bool targetsAtReplay = !renderTexture && t_uiMode == UiMode::RecordOnly;
-				if (targetsAtReplay ? ReadRendererTarget(a_renderer, targets) : ReadTargets(a_renderer, targets, renderTexture)) {
-					targetIndex = static_cast<std::int32_t>(stream.targets.size());
-					stream.targets.push_back(std::move(targets));
-				}
-				BeginDisplayArgs args{ *a_background, {}, a_x0, a_x1, a_y0, a_y1 };
-				std::memcpy(args.viewport, a_viewport, sizeof(args.viewport));
-				auto& command = stream.Add(UiOp::BeginDisplay, &args, sizeof(args));
-				command.a = targetIndex;
-				command.b = videoMode;
-				command.c = targetsAtReplay;
+			if (!Mirroring())
 				return;
-			}
-			// Only the render owner captures. Another thread's display neither reads nor ends it.
-			if (!FrameAnchors::IsRenderOwner()) {
-				CountLost("a whole display off the render owner (a loading screen)");
-				original(a_renderer, a_background, a_viewport, a_x0, a_x1, a_y0, a_y1);
+			// Other plugins' draws made since the last display go under this one. A repeated render cuts them too, and its stream
+			// already places the layers.
+			const int foreignLayer = renderTexture ? -1 : Tripwire::ForeignDraws::CutUiLayer();
+			const bool videoMode = UiResources::VideoModeSet();
+			if (videoMode)
+				Rec().world = nullptr;  // BeginDisplay resets the world matrix
+			if (!Recording())
 				return;
-			}
-			// Other plugins' draws made since the last display go under this one.
-			if (!renderTexture)
-				if (const int layer = Tripwire::ForeignDraws::CutUiLayer(); layer >= 0)
-					QueueForeignLayer(Tripwire::ForeignDraws::UiLayerView(layer));
-			auto& state = FieldState(a_renderer);
+			auto& stream = Stream();
+			if (foreignLayer >= 0)
+				stream.Add(UiOp::ForeignLayer).a = foreignLayer;
 			DisplayTargets targets;
-			const bool haveTargets = ReadTargets(a_renderer, targets, renderTexture);
-			switch (TranslateBeginDisplay(state, *a_background, *a_viewport, a_x0, a_x1, a_y0, a_y1, haveTargets ? &targets : nullptr)) {
-			case Begun::Captured:
-				Field<const float*>(a_renderer, Layout::kWorld3D) = nullptr;
-				if (reinterpret_cast<const std::uint8_t*>(a_background)[3] != 0)
-					Original<SetMatrixFn>(kSetMatrix)(a_renderer, state.matrix);
-				break;
-			case Begun::Refused:
-				if (!StageDrawsDisplays())
-					original(a_renderer, a_background, a_viewport, a_x0, a_x1, a_y0, a_y1);
-				break;
-			case Begun::Empty:
-				break;
+			std::int32_t targetIndex = -1;
+			// A record-only producer reads no engine state: the replay reads the engine's targets, and the stream keeps GFx's
+			// current target for a shadow state that names none.
+			const bool targetsAtReplay = !renderTexture && t_uiMode == UiMode::RecordOnly;
+			if (targetsAtReplay ? ReadCurrentTarget(targets) : ReadTargets(targets, renderTexture)) {
+				targetIndex = static_cast<std::int32_t>(stream.targets.size());
+				stream.targets.push_back(std::move(targets));
 			}
+			BeginDisplayArgs args{ *a_background, {}, a_x0, a_x1, a_y0, a_y1 };
+			std::memcpy(args.viewport, a_viewport, sizeof(args.viewport));
+			auto& command = stream.Add(UiOp::BeginDisplay, &args, sizeof(args));
+			command.a = targetIndex;
+			command.b = videoMode;
+			command.c = targetsAtReplay;
 		}
 
-		void EndDisplay(void* a_renderer)
+		void EndDisplay(void*)
 		{
-			if (NativeUi()) {
-				// CS's textures need no release queue: GFx's references and the streams' own keep them.
-				if (!Mirroring())
-					return;
-				auto& recorder = Rec();
-				const bool perDisplay = t_uiMode == UiMode::PerDisplay;
-				if (recorder.repeat) {
-					// A repeated render draws the snapshot's display where GFx ends its own.
-					if (perDisplay)
-						RunReplay(recorder.repeat, true);
-					return;
-				}
-				RecordPlain(UiOp::EndDisplay);
+			// CS's textures need no release queue: GFx's references and the streams' own keep them.
+			if (!Mirroring())
+				return;
+			auto& recorder = Rec();
+			const bool perDisplay = t_uiMode == UiMode::PerDisplay;
+			if (recorder.repeat) {
+				// A repeated render draws the snapshot's display where GFx ends its own.
 				if (perDisplay)
-					RunReplay(recorder.stream);
+					RunReplay(recorder.repeat, true);
 				return;
 			}
-			// Only the render owner captures. Another thread's display neither ends nor resets it.
-			if (FrameAnchors::IsRenderOwner())
-				TranslateEndDisplay(FieldState(a_renderer));
-			// Always called, since it releases the textures GFx queued and the targets a D3D11 BeginDisplay took.
-			Original<VoidFn>(kEndDisplay)(a_renderer);
+			RecordPlain(UiOp::EndDisplay);
+			if (perDisplay)
+				RunReplay(recorder.stream);
 		}
 
-		void SetDisplayRenderTarget(void* a_renderer, void* a_target, bool a_setState)
+		void SetDisplayRenderTarget(void*, void* a_target, bool)
 		{
-			if (NativeUi()) {
-				// SE 82919 sets +0x740 and binds the target's views. CS keeps the target; the replay draws onto it.
-				NativeTargets().current = a_target;
-				if (!Recording())
-					return;
-				auto& stream = Stream();
-				DisplayTargets targets;
-				std::int32_t targetIndex = -1;
-				if (ReadTargetViews(a_target, targets)) {
-					targetIndex = static_cast<std::int32_t>(stream.targets.size());
-					stream.targets.push_back(std::move(targets));
-				}
-				stream.Add(UiOp::SetDisplayRenderTarget).a = targetIndex;
+			// SE 82919 sets +0x740 and binds the target's views. CS keeps the target; the replay draws onto it.
+			NativeTargets().current = a_target;
+			if (!Recording())
 				return;
-			}
-			if (!TakesDisplayTarget())
-				return Original<DisplayTargetFn>(kSetDisplayRenderTarget)(a_renderer, a_target, a_setState);
-			Flush();
-			Original<DisplayTargetFn>(kSetDisplayRenderTarget)(a_renderer, a_target, a_setState);
+			auto& stream = Stream();
 			DisplayTargets targets;
-			TranslateSetDisplayTarget(ReadRendererTarget(a_renderer, targets) ? &targets : nullptr);
-		}
-
-		void PushRenderTarget(void* a_renderer, const float* a_frame, void* a_target)
-		{
-			const bool valid = a_frame && a_target;
-			const PushedTarget pushed = a_target ? ReadPushedTarget(a_target) : PushedTarget{};
-			if (NativeUi())
-				return NativePushRenderTarget(a_renderer, a_frame, a_target, pushed);
-			if (!Capturing() || !valid)
-				return Original<PushTargetFn>(kPushRenderTarget)(a_renderer, a_frame, a_target);
-			Flush();
-			Original<PushTargetFn>(kPushRenderTarget)(a_renderer, a_frame, a_target);
-			TranslatePushRenderTarget(FieldState(a_renderer), a_frame, pushed);
-		}
-
-		RE::GTexture* PushTempRenderTarget(void* a_renderer, const float* a_frame, std::uint32_t a_width, std::uint32_t a_height, bool a_stencil)
-		{
-			if (NativeUi()) {
-				// CS's port of the D3D1x pool, then the push.
-				auto* target = UiResources::AcquireTempTarget(a_renderer, a_width, a_height, a_stencil);
-				PushRenderTarget(a_renderer, a_frame, target);
-				return target->target;
+			std::int32_t targetIndex = -1;
+			if (ReadTargetViews(a_target, targets)) {
+				targetIndex = static_cast<std::int32_t>(stream.targets.size());
+				stream.targets.push_back(std::move(targets));
 			}
-			// The renderer's pool makes GFx's target objects and pushes its target through the vtable's PushRenderTarget above.
-			return Original<PushTempTargetFn>(kPushTempRenderTarget)(a_renderer, a_frame, a_width, a_height, a_stencil);
+			stream.Add(UiOp::SetDisplayRenderTarget).a = targetIndex;
 		}
 
-		void PopRenderTarget(void* a_renderer)
+		void DrawBlurRect(void*, RE::GTexture* a_source, const float* a_sourceRect, const float* a_destRect, const void* a_params)
 		{
-			if (NativeUi())
-				return NativePopRenderTarget(a_renderer);
-			if (!TakesPop())
-				return Original<VoidFn>(kPopRenderTarget)(a_renderer);
-			Flush();
-			Original<VoidFn>(kPopRenderTarget)(a_renderer);
-			TranslatePopRenderTarget();
-		}
-
-		void DrawBlurRect(void* a_renderer, RE::GTexture* a_source, const float* a_sourceRect, const float* a_destRect, const void* a_params)
-		{
-			if (NativeUi()) {
-				if (!Recording())
-					return;
-				auto& stream = Stream();
-				RecordWorld(stream);
-				stream.NoteTexture(a_source);
-				const bool valid = a_sourceRect && a_destRect && a_params;
-				std::array<std::byte, sizeof(float) * 8 + sizeof(BlurParams)> bytes{};
-				if (valid) {
-					std::memcpy(bytes.data(), a_sourceRect, sizeof(float) * 4);
-					std::memcpy(bytes.data() + sizeof(float) * 4, a_destRect, sizeof(float) * 4);
-					std::memcpy(bytes.data() + sizeof(float) * 8, a_params, sizeof(BlurParams));
-				}
-				stream.Add(UiOp::DrawBlurRect, bytes.data(), valid ? bytes.size() : 0).key = a_source;
+			if (!Recording())
 				return;
+			auto& stream = Stream();
+			RecordWorld(stream);
+			stream.NoteTexture(a_source);
+			const bool valid = a_sourceRect && a_destRect && a_params;
+			std::array<std::byte, sizeof(float) * 8 + sizeof(BlurParams)> bytes{};
+			if (valid) {
+				std::memcpy(bytes.data(), a_sourceRect, sizeof(float) * 4);
+				std::memcpy(bytes.data() + sizeof(float) * 4, a_destRect, sizeof(float) * 4);
+				std::memcpy(bytes.data() + sizeof(float) * 8, a_params, sizeof(BlurParams));
 			}
-			if (!Capturing())
-				return Original<BlurFn>(kDrawBlurRect)(a_renderer, a_source, a_sourceRect, a_destRect, a_params);
-			TranslateBlurRect(FieldState(a_renderer), a_source, a_sourceRect, a_destRect, a_params);
+			stream.Add(UiOp::DrawBlurRect, bytes.data(), valid ? bytes.size() : 0).key = a_source;
 		}
 
-		void DrawColorMatrixRect(void* a_renderer, RE::GTexture* a_source, const float* a_sourceRect, const float* a_destRect, const float* a_matrix)
+		void DrawColorMatrixRect(void*, RE::GTexture* a_source, const float* a_sourceRect, const float* a_destRect, const float* a_matrix)
 		{
 			const bool valid = a_source && a_sourceRect && a_destRect && a_matrix;
-			if (NativeUi()) {
-				if (!Recording())
-					return;
-				auto& stream = Stream();
-				RecordWorld(stream);
-				stream.NoteTexture(a_source);
-				std::array<float, 28> floats{};
-				if (valid) {
-					std::memcpy(floats.data(), a_sourceRect, sizeof(float) * 4);
-					std::memcpy(floats.data() + 4, a_destRect, sizeof(float) * 4);
-					std::memcpy(floats.data() + 8, a_matrix, sizeof(float) * 20);
-				}
-				stream.Add(UiOp::DrawColorMatrixRect, floats.data(), valid ? sizeof(floats) : 0).key = a_source;
+			if (!Recording())
 				return;
+			auto& stream = Stream();
+			RecordWorld(stream);
+			stream.NoteTexture(a_source);
+			std::array<float, 28> floats{};
+			if (valid) {
+				std::memcpy(floats.data(), a_sourceRect, sizeof(float) * 4);
+				std::memcpy(floats.data() + 4, a_destRect, sizeof(float) * 4);
+				std::memcpy(floats.data() + 8, a_matrix, sizeof(float) * 20);
 			}
-			if (!Capturing())
-				return Original<ColorMatrixFn>(kDrawColorMatrixRect)(a_renderer, a_source, a_sourceRect, a_destRect, a_matrix);
-			if (valid)
-				CaptureColorMatrix(FieldState(a_renderer), a_source, a_sourceRect, a_destRect, a_matrix);
+			stream.Add(UiOp::DrawColorMatrixRect, floats.data(), valid ? sizeof(floats) : 0).key = a_source;
 		}
 
-		void PushBlendMode(void* a_renderer, std::uint32_t a_mode)
+		void PushBlendMode(void*, std::uint32_t a_mode)
 		{
-			if (NativeUi()) {
-				if (Recording())
-					RecordPlain(UiOp::PushBlendMode).a = static_cast<std::int32_t>(a_mode);
-				return;
-			}
-			if (!Capturing())
-				return Original<SetBlendFn>(kPushBlendMode)(a_renderer, a_mode);
-			TranslatePushBlendMode(a_mode);
+			if (Recording())
+				RecordPlain(UiOp::PushBlendMode).a = static_cast<std::int32_t>(a_mode);
 		}
 
-		void PopBlendMode(void* a_renderer)
+		void PopBlendMode(void*)
 		{
-			if (NativeUi()) {
-				if (Recording())
-					RecordPlain(UiOp::PopBlendMode);
-				return;
-			}
-			if (!Capturing())
-				return Original<VoidFn>(kPopBlendMode)(a_renderer);
-			TranslatePopBlendMode();
+			if (Recording())
+				RecordPlain(UiOp::PopBlendMode);
 		}
 
-		void DrawIndexedTriList(void* a_renderer, std::int32_t a_base, std::int32_t a_min, std::int32_t a_count, std::int32_t a_start, std::int32_t a_triangles)
+		void DrawIndexedTriList(void*, std::int32_t a_base, std::int32_t a_min, std::int32_t a_count, std::int32_t a_start, std::int32_t a_triangles)
 		{
-			if (NativeUi()) {
-				if (!Recording())
-					return;
-				auto& stream = Stream();
-				RecordArrays(stream, true);
-				RecordWorld(stream);
-				RecordStyleTextures(stream, Rec().mirror.fill);
-				auto& command = stream.Add(UiOp::DrawIndexedTriList);
-				command.a = a_base;
-				command.b = a_min;
-				command.c = a_count;
-				command.d = a_start;
-				command.e = a_triangles;
+			if (!Recording())
 				return;
-			}
-			if (!Capturing())
-				return Original<DrawTrianglesFn>(kDrawIndexedTriList)(a_renderer, a_base, a_min, a_count, a_start, a_triangles);
-			TranslateDrawIndexedTriList(FieldState(a_renderer), a_base, a_start, a_triangles);
+			auto& stream = Stream();
+			RecordArrays(stream, true);
+			RecordWorld(stream);
+			RecordStyleTextures(stream, Rec().mirror.fill);
+			auto& command = stream.Add(UiOp::DrawIndexedTriList);
+			command.a = a_base;
+			command.b = a_min;
+			command.c = a_count;
+			command.d = a_start;
+			command.e = a_triangles;
 		}
 
-		void DrawLineStrip(void* a_renderer, std::int32_t a_base, std::int32_t a_lines)
+		void DrawLineStrip(void*, std::int32_t a_base, std::int32_t a_lines)
 		{
-			if (NativeUi()) {
-				if (!Recording())
-					return;
-				auto& stream = Stream();
-				RecordArrays(stream, false);
-				RecordWorld(stream);
-				RecordStyleTextures(stream, Rec().mirror.line);
-				auto& command = stream.Add(UiOp::DrawLineStrip);
-				command.a = a_base;
-				command.b = a_lines;
+			if (!Recording())
 				return;
-			}
-			if (!Capturing())
-				return Original<DrawLinesFn>(kDrawLineStrip)(a_renderer, a_base, a_lines);
-			TranslateDrawLineStrip(FieldState(a_renderer), a_base, a_lines);
+			auto& stream = Stream();
+			RecordArrays(stream, false);
+			RecordWorld(stream);
+			RecordStyleTextures(stream, Rec().mirror.line);
+			auto& command = stream.Add(UiOp::DrawLineStrip);
+			command.a = a_base;
+			command.b = a_lines;
 		}
 
-		void DrawBitmaps(void* a_renderer, const BitmapDesc* a_bitmaps, std::int32_t a_listSize, std::int32_t a_start, std::int32_t a_count, RE::GTexture* a_texture,
-			const float* a_matrix, void* a_cache)
+		void DrawBitmaps(void*, const BitmapDesc* a_bitmaps, std::int32_t, std::int32_t a_start, std::int32_t a_count, RE::GTexture* a_texture,
+			const float* a_matrix, void*)
 		{
-			if (NativeUi()) {
-				if (!Recording())
-					return;
-				auto& stream = Stream();
-				RecordWorld(stream);
-				stream.NoteTexture(a_texture);
-				const std::int32_t count = a_bitmaps && a_matrix ? (std::max)(a_count, 0) : 0;
-				std::vector<std::byte> bytes(sizeof(BitmapDesc) * static_cast<std::size_t>(count) + sizeof(float) * 6);
-				if (count)
-					std::memcpy(bytes.data(), a_bitmaps + a_start, sizeof(BitmapDesc) * static_cast<std::size_t>(count));
-				if (a_matrix)
-					std::memcpy(bytes.data() + sizeof(BitmapDesc) * static_cast<std::size_t>(count), a_matrix, sizeof(float) * 6);
-				auto& command = stream.Add(UiOp::DrawBitmaps, bytes.data(), bytes.size());
-				command.a = count;
-				command.key = a_texture;
+			if (!Recording())
 				return;
-			}
-			if (!Capturing())
-				return Original<DrawBitmapsFn>(kDrawBitmaps)(a_renderer, a_bitmaps, a_listSize, a_start, a_count, a_texture, a_matrix, a_cache);
-			TranslateDrawBitmaps(FieldState(a_renderer), a_bitmaps ? a_bitmaps + a_start : nullptr, a_count, a_texture, a_matrix);
+			auto& stream = Stream();
+			RecordWorld(stream);
+			stream.NoteTexture(a_texture);
+			const std::int32_t count = a_bitmaps && a_matrix ? (std::max)(a_count, 0) : 0;
+			std::vector<std::byte> bytes(sizeof(BitmapDesc) * static_cast<std::size_t>(count) + sizeof(float) * 6);
+			if (count)
+				std::memcpy(bytes.data(), a_bitmaps + a_start, sizeof(BitmapDesc) * static_cast<std::size_t>(count));
+			if (a_matrix)
+				std::memcpy(bytes.data() + sizeof(BitmapDesc) * static_cast<std::size_t>(count), a_matrix, sizeof(float) * 6);
+			auto& command = stream.Add(UiOp::DrawBitmaps, bytes.data(), bytes.size());
+			command.a = count;
+			command.key = a_texture;
 		}
 
-		void BeginSubmitMask(void* a_renderer, std::int32_t a_mode)
+		void BeginSubmitMask(void*, std::int32_t a_mode)
 		{
-			if (NativeUi()) {
-				if (Recording())
-					RecordPlain(UiOp::BeginSubmitMask).a = a_mode;
-				return;
-			}
-			if (!Capturing())
-				return Original<MaskFn>(kBeginSubmitMask)(a_renderer, a_mode);
-			TranslateBeginSubmitMask(FieldState(a_renderer), a_mode);
+			if (Recording())
+				RecordPlain(UiOp::BeginSubmitMask).a = a_mode;
 		}
 
-		void EndSubmitMask(void* a_renderer)
+		void EndSubmitMask(void*)
 		{
-			if (NativeUi()) {
-				if (Recording())
-					RecordPlain(UiOp::EndSubmitMask);
-				return;
-			}
-			if (!Capturing())
-				return Original<VoidFn>(kEndSubmitMask)(a_renderer);
-			TranslateEndSubmitMask(FieldState(a_renderer));
+			if (Recording())
+				RecordPlain(UiOp::EndSubmitMask);
 		}
 
-		void DisableMask(void* a_renderer)
+		void DisableMask(void*)
 		{
-			if (NativeUi()) {
-				if (Recording())
-					RecordPlain(UiOp::DisableMask);
-				return;
-			}
-			if (!Capturing())
-				return Original<VoidFn>(kDisableMask)(a_renderer);
-			TranslateDisableMask(FieldState(a_renderer));
+			if (Recording())
+				RecordPlain(UiOp::DisableMask);
 		}
 
-		// The pure setters, taken in native mode only: the recorder's mirror follows GFx (repeated renders too) and the calls are
-		// recorded. Nothing is forwarded.
+		// The pure setters: the recorder's mirror follows GFx (repeated renders too) and the calls are recorded. Nothing is forwarded.
 
 		template <UiOp Op, std::size_t Floats>
 		void SetFloats(void*, const float* a_values)
@@ -908,7 +743,7 @@ namespace RenderGraph::Engine::Scaleform
 			command.b = (a_texture0 ? 1 : 0) | (a_texture1 ? 2 : 0) | (a_texture2 ? 4 : 0);
 		}
 
-		// The D3D1x renderer's own slots past drawing, CS's in native mode.
+		// The D3D1x renderer's own slots past drawing, which are CS's.
 
 		/** @brief CreateTexture (SE 82832 / AE 84953). */
 		RE::GTexture* CreateTexture(void* a_renderer)
@@ -973,7 +808,7 @@ namespace RenderGraph::Engine::Scaleform
 		{
 			static std::atomic_flag logged;
 			if (!logged.test_and_set())
-				logger::info("[ORG] Scaleform: GFx asked the renderer to release its resources; CS's UI objects stay valid (no device reset in native mode)");
+				logger::info("[ORG] Scaleform: GFx asked the renderer to release its resources; CS's UI objects stay valid (the device is never reset)");
 		}
 
 		/** @brief SetDependentVideoMode (SE 82918 / AE 85033): keeps the engine's device and context, and the video mode is set. */
@@ -1013,14 +848,15 @@ namespace RenderGraph::Engine::Scaleform
 		}
 
 		/**
-		 * @brief PushRenderTarget in native mode, CS's port of SE 82887: the frame is saved and the target becomes current, then the
+		 * @brief PushRenderTarget, CS's port of SE 82887: the frame is saved and the target becomes current, then the
 		 * D3D1x push's vtable calls are made the same way (a camera for the target's frame through GFx's MakeViewAndPersp3D, then
 		 * SetView3D, SetPerspective3D and no world matrix), so the stream gets the same commands.
 		 */
-		void NativePushRenderTarget(void* a_renderer, const float* a_frame, void* a_target, const PushedTarget& a_pushed)
+		void PushRenderTarget(void* a_renderer, const float* a_frame, void* a_target)
 		{
 			if (!a_frame || !a_target)
 				RenderGraph::Fatal("Scaleform", "GFx pushed a render target without a frame or a target");
+			const PushedTarget pushed = ReadPushedTarget(a_target);
 			auto& targets = NativeTargets();
 			auto& recorder = Rec();
 			PushedFrame& frame = targets.pushed.emplace_back();
@@ -1031,11 +867,11 @@ namespace RenderGraph::Engine::Scaleform
 			targets.current = a_target;
 			if (Recording()) {
 				auto& stream = Stream();
-				stream.NoteTexture(a_pushed.texture);
+				stream.NoteTexture(pushed.texture);
 				auto& command = stream.Add(UiOp::PushRenderTarget, a_frame, sizeof(float) * 4);
-				command.key = a_pushed.texture;
-				command.a = static_cast<std::int32_t>(a_pushed.width);
-				command.b = static_cast<std::int32_t>(a_pushed.height);
+				command.key = pushed.texture;
+				command.a = static_cast<std::int32_t>(pushed.width);
+				command.b = static_cast<std::int32_t>(pushed.height);
 			}
 			// The D3D1x push's field of view and Y flip (SE 0x1417be7b4 holds 55).
 			constexpr float kPushFov = 55.0f;
@@ -1049,11 +885,19 @@ namespace RenderGraph::Engine::Scaleform
 			SetWorld3D(a_renderer, nullptr);
 		}
 
+		/** @brief PushTempRenderTarget: CS's port of the D3D1x pool, then the push. */
+		RE::GTexture* PushTempRenderTarget(void* a_renderer, const float* a_frame, std::uint32_t a_width, std::uint32_t a_height, bool a_stencil)
+		{
+			auto* target = UiResources::AcquireTempTarget(a_renderer, a_width, a_height, a_stencil);
+			PushRenderTarget(a_renderer, a_frame, target);
+			return target->target;
+		}
+
 		/**
-		 * @brief PopRenderTarget in native mode, CS's port of SE 82882: a pooled target lets its depth-stencil go (the flag
+		 * @brief PopRenderTarget, CS's port of SE 82882: a pooled target lets its depth-stencil go (the flag
 		 * PushTempRenderTarget set), the saved target becomes current again and its 3D matrices are set back through the slots.
 		 */
-		void NativePopRenderTarget(void* a_renderer)
+		void PopRenderTarget(void* a_renderer)
 		{
 			auto& targets = NativeTargets();
 			if (targets.pushed.empty())
@@ -1143,8 +987,8 @@ namespace RenderGraph::Engine::Scaleform
 		using MapPreDisplay = OffscreenPreDisplay<Frame::MemoryDemand::Use::LocalMap>;
 
 		/**
-		 * @brief The UI point's render-side work: Upscaling's PostDisplay (the jitter and dynamic resolution undone, the full resolution
-		 * camera), the clean-scene copy, then temporal off until the scope ends. Render owner.
+		 * @brief The UI point's render-side work: Upscaling's PostDisplay (the full resolution viewport and camera), the
+		 * clean-scene copy, then temporal off until the scope ends. Render owner.
 		 */
 		struct UiPoint
 		{
@@ -1200,24 +1044,15 @@ namespace RenderGraph::Engine::Scaleform
 		struct DrawInterface
 		{
 			/**
-			 * @brief MenuManager::DrawInterface (SE 79947 / AE 82084), native mode. Its UI stream goes into the snapshot being built in a
+			 * @brief MenuManager::DrawInterface (SE 79947 / AE 82084). Its UI stream goes into the snapshot being built in a
 			 * game update (Snapshot::Building), else into the frame-only snapshot the frame adopted (a loading screen's on the serving
 			 * thread, a main-thread frame outside Main::Update).
 			 */
 			static void thunk(void* a_manager)
 			{
-				// Another plugin's redirect of DrawFrame's interface call, called by native's game frame after the interface's record.
+				// Another plugin's redirect of DrawFrame's interface call, called by CS's game frame after the interface's record.
 				if (Native::RenderThread::InInterfaceRedirect())
 					return;
-				if (!NativeUi()) {
-					if (!FrameAnchors::IsRenderOwner())
-						return func(a_manager);
-					BookPreDisplay::RunDue();
-					MapPreDisplay::RunDue();
-					// Other plugins' draws in menus' PostDisplay hooks go under the movies displayed after them.
-					const Tripwire::ForeignDraws::UiLayerScope layers;
-					return func(a_manager);
-				}
 				if (!FrameAnchors::IsRenderOwner())
 					return func(a_manager);
 				const auto snapshot = Snapshot::InGameUpdate() ? Snapshot::Building() : Snapshot::Current();
@@ -1394,43 +1229,39 @@ namespace RenderGraph::Engine::Scaleform
 			set(kDisableMask, &DisableMask);
 			set(kDrawBlurRect, &DrawBlurRect);
 			set(kDrawColorMatrixRect, &DrawColorMatrixRect);
-			if (NativeUi()) {
-				// Native mode records every call into the UI stream, the pure setters too, and draws the stream's replay.
-				set(kSetMatrix, &SetFloats<UiOp::SetMatrix, 6>);
-				set(kSetUserMatrix, &SetFloats<UiOp::SetUserMatrix, 6>);
-				set(kSetCxform, &SetCxform);
-				set(kSetPerspective3D, &SetFloats<UiOp::SetPerspective3D, 16>);
-				set(kSetView3D, &SetFloats<UiOp::SetView3D, 16>);
-				set(kSetWorld3D, &SetWorld3D);
-				set(kSetVertexData, &SetVertexData);
-				set(kSetIndexData, &SetIndexData);
-				set(kLineStyleDisable, &LineStyleDisable);
-				set(kLineStyleColor, &LineStyleColor);
-				set(kFillStyleDisable, &FillStyleDisable);
-				set(kFillStyleColor, &FillStyleColor);
-				set(kFillStyleBitmap, &FillStyleBitmap);
-				set(kFillStyleGouraud, &FillStyleGouraud);
-				// And the renderer's own slots: textures, targets and the video mode are CS's.
-				UiResources::Install();
-				set(kDestructor, &Destroy);
-				set(kGetRenderCaps, &GetRenderCaps);
-				set(kCreateTexture, &CreateTexture);
-				set(kCreateTextureYUV, &CreateTextureYUV);
-				set(kCreateRenderTarget, &CreateRenderTarget);
-				set(kReleaseTempRenderTargets, &ReleaseTempRenderTargets);
-				set(kCheckFilterSupport, &CheckFilterSupport);
-				set(kGetRenderStats, &GetRenderStats);
-				set(kReleaseResources, &ReleaseResources);
-				set(kSetDependentVideoMode, &SetDependentVideoMode);
-				set(kResetVideoMode, &ResetVideoMode);
-				set(kGetDisplayStatus, &GetDisplayStatus);
-				set(kGetDevice, &GetDevice);
-				set(kGetContext, &GetContext);
-				g_ownsRenderer.store(true, std::memory_order_release);
-			}
+			set(kSetMatrix, &SetFloats<UiOp::SetMatrix, 6>);
+			set(kSetUserMatrix, &SetFloats<UiOp::SetUserMatrix, 6>);
+			set(kSetCxform, &SetCxform);
+			set(kSetPerspective3D, &SetFloats<UiOp::SetPerspective3D, 16>);
+			set(kSetView3D, &SetFloats<UiOp::SetView3D, 16>);
+			set(kSetWorld3D, &SetWorld3D);
+			set(kSetVertexData, &SetVertexData);
+			set(kSetIndexData, &SetIndexData);
+			set(kLineStyleDisable, &LineStyleDisable);
+			set(kLineStyleColor, &LineStyleColor);
+			set(kFillStyleDisable, &FillStyleDisable);
+			set(kFillStyleColor, &FillStyleColor);
+			set(kFillStyleBitmap, &FillStyleBitmap);
+			set(kFillStyleGouraud, &FillStyleGouraud);
+			// And the renderer's own slots: textures, targets and the video mode are CS's.
+			UiResources::Install();
+			set(kDestructor, &Destroy);
+			set(kGetRenderCaps, &GetRenderCaps);
+			set(kCreateTexture, &CreateTexture);
+			set(kCreateTextureYUV, &CreateTextureYUV);
+			set(kCreateRenderTarget, &CreateRenderTarget);
+			set(kReleaseTempRenderTargets, &ReleaseTempRenderTargets);
+			set(kCheckFilterSupport, &CheckFilterSupport);
+			set(kGetRenderStats, &GetRenderStats);
+			set(kReleaseResources, &ReleaseResources);
+			set(kSetDependentVideoMode, &SetDependentVideoMode);
+			set(kResetVideoMode, &ResetVideoMode);
+			set(kGetDisplayStatus, &GetDisplayStatus);
+			set(kGetDevice, &GetDevice);
+			set(kGetContext, &GetContext);
+			g_ownsRenderer.store(true, std::memory_order_release);
 			*static_cast<void***>(a_renderer) = g_vtable.data() + 1;
-			logger::info("[ORG] Scaleform: the renderer has CS's vtable; displays are drawn on the render graph once it is up{}",
-				NativeUi() ? "; native mode records the UI stream and draws its replay" : "");
+			logger::info("[ORG] Scaleform: the renderer has CS's vtable; it records the UI stream, whose replay is drawn on the render graph");
 		}
 
 		/** @brief The renderer's factory, SE 82831 / AE 84952, called by BSScaleformManager::InitRenderer (SE 80603 / AE 82730). */
@@ -1477,8 +1308,8 @@ namespace RenderGraph::Engine::Scaleform
 		return false;
 	}
 
-	/** @brief Logs, with the census, how native mode's DrawInterface calls ran and CS's UI objects. */
-	void Translation::ReportNativeUi()
+	/** @brief Logs, with the census, how the DrawInterface calls ran and CS's UI objects. */
+	void Translation::ReportUi()
 	{
 		logger::info(
 			"[ORG] Scaleform: DrawInterface {} record-only (replayed at the UI point), {} per display; {} engine render calls inside a record-only "
@@ -1491,8 +1322,6 @@ namespace RenderGraph::Engine::Scaleform
 
 	void Install()
 	{
-		if (!Engine::GraphMode())
-			return;
 		logger::info("[ORG] Scaleform: hooking the renderer's factory");
 		stl::detour_thunk<CreateRenderer>(REL::RelocationID(82831, 84952));
 		if (!REL::Module::IsVR()) {
@@ -1586,8 +1415,6 @@ namespace RenderGraph::Engine::Scaleform
 
 	void ProduceUi(RE::UI* a_ui)
 	{
-		if (!Native::Active())
-			RenderGraph::Fatal("Scaleform", "a game-side UI producer outside native mode");
 		const auto& snapshot = Snapshot::Building();
 		if (!snapshot)
 			RenderGraph::Fatal("Scaleform", "a game-side UI producer before the first game update's snapshot");

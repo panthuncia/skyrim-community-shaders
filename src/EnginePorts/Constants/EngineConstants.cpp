@@ -1,7 +1,6 @@
 // The per-use capture of the engine's constant buffers. See EngineConstants.h.
 
 #include "EnginePorts/Constants/EngineConstants.h"
-#include "EnginePorts/Engine.h"
 #include "RenderGraph/Fatal.h"
 #include "Snapshot/EngineReads.h"
 #include "Utils/Hash.h"
@@ -769,8 +768,6 @@ namespace RenderGraph::Engine::Constants
 
 	void InstallGameHooks()
 	{
-		if (!Engine::GraphMode())
-			return;
 		auto& tracker = Tracker::Get();
 		tracker.ReadSwitches();
 		tracker.Enable();
@@ -781,7 +778,7 @@ namespace RenderGraph::Engine::Constants
 
 	void InstallD3DHooks(ID3D11DeviceContext* a_context)
 	{
-		if (!Engine::GraphMode() || !a_context)
+		if (!a_context)
 			return;
 		stl::detour_vfunc<7, SetConstantBuffers<Stage::Vertex>>(a_context);
 		stl::detour_vfunc<16, SetConstantBuffers<Stage::Pixel>>(a_context);

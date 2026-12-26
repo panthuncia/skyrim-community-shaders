@@ -202,10 +202,6 @@ namespace Snapshot
 				const bool number = error == std::errc{} && end == digits.data() + digits.size() && n >= 2 && n <= 16;
 				if ((name != "repeat" && name != "drop") || !number)
 					RenderGraph::Fatal("snapshot cadence", fmt::format("CS_SNAPSHOT_CADENCE={} is not repeat:N or drop:N with N from 2 to 16", value));
-				if (!RenderGraph::Engine::Native::Requested()) {
-					logger::warn("[Snapshot] CS_SNAPSHOT_CADENCE={}: the cadence test mode runs in native mode only; this run renders once per update", value);
-					return parsed;
-				}
 				parsed.mode = name == "repeat" ? Cadence::Mode::Repeat : Cadence::Mode::Drop;
 				parsed.n = n;
 				logger::info("[Snapshot] CS_SNAPSHOT_CADENCE={}: {}", value,
@@ -693,7 +689,7 @@ namespace Snapshot
 			RenderGraph::Fatal("snapshot lifetimes", "the frame-job wait is not hooked, so engine references would never be let go");
 		SideEffects::InstallHooks();
 		// Before every other main-tick callback, where the post-render list's jobs ended before.
-		if (SideEffects::Installed() && !RenderGraph::Engine::MainTick::AddFirst("the post-render list's main-thread jobs", [] { SideEffects::AtFrameJobsJoined(); }))
+		if (!RenderGraph::Engine::MainTick::AddFirst("the post-render list's main-thread jobs", [] { SideEffects::AtFrameJobsJoined(); }))
 			RenderGraph::Fatal("snapshot side effects", "the frame-job wait is not hooked, so the sky, shared particle and grass jobs would never run");
 		FaceTint::InstallHooks();
 		RegisterCapture(&PrecipitationOcclusion::Capture);
@@ -730,10 +726,8 @@ namespace Snapshot
 			// The stall probe's latency chain: the update's camera is taken.
 			if (StallProbe::On())
 				StallProbe::OnCapture(fresh->id, GameCameraAccess::Main(*fresh).rotation);
-			// Native: the update's UI stream, set once its DrawInterface finished it (Snapshot/UiCommandStream.h).
-			static const bool native = RenderGraph::Engine::Native::Requested();
-			if (native)
-				fresh->ui = std::make_shared<const UiCommandStream>();
+			// The update's UI stream, set once its DrawInterface finished it (Snapshot/UiCommandStream.h).
+			fresh->ui = std::make_shared<const UiCommandStream>();
 			Builder builder(*fresh, previous);
 			// The core block first: feature captures may read it through Builder::Built().
 			{
@@ -807,9 +801,8 @@ namespace Snapshot
 			for (const auto capture : game.firstFrames)
 				capture(builder);
 		}
-		// Native: the frame's UI stream, set once its DrawInterface finished it. Never the copied snapshot's holder.
-		static const bool native = RenderGraph::Engine::Native::Requested();
-		fresh->ui = native ? std::make_shared<const UiCommandStream>() : nullptr;
+		// The frame's UI stream, set once its DrawInterface finished it. Never the copied snapshot's holder.
+		fresh->ui = std::make_shared<const UiCommandStream>();
 		fresh->nativeFrame = nullptr;
 		if (g_loadStartedPending.exchange(false, std::memory_order_acq_rel))
 			fresh->events.Add(Event::LoadStarted);
@@ -912,7 +905,7 @@ namespace Snapshot
 	bool HistoryBreak()
 	{
 		const auto& side = RenderSide();
-		if (!RenderGraph::Engine::DrivesFrame() || !side.current || side.render.repeat)
+		if (!side.current || side.render.repeat)
 			return false;
 		const auto& events = side.current->events;
 		return events.Has(Event::CameraCut) || events.Has(Event::Teleport) || events.Has(Event::LoadStarted) || events.Has(Event::FirstAfterLoad);

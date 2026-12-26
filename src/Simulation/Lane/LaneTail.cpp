@@ -10,7 +10,6 @@
 #include "EnginePorts/CodeCheck.h"
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/FrameAnchors.h"
-#include "RenderGraph/Native/Native.h"
 #include "Scheduling/EngineTrace.h"
 #include "Snapshot/SideEffects.h"
 #include "Testing/Testing.h"
@@ -159,7 +158,7 @@ namespace Simulation::Lane
 			*
 			* Some jobs set the calling thread's render-unsafe bit (TLS +0x688) in the engine's mask around their body, then put it back as
 			* it was: Post process and IO on every runtime, and Garbage on AE 1.7.104. On the main thread that is the main thread's bit.
-			* Only the main thread clears that bit (graph modes: SideEffects::ReleaseWriters, before the frame-job wait), so the put-back
+			* Only the main thread clears that bit (SideEffects::AfterGroup, before the frame-job wait), so the put-back
 			* never races a clear. While such a job runs, other threads queue their scene changes, as beside a job thread in vanilla.
 			*/
 			template <Job J>
@@ -783,10 +782,6 @@ namespace Simulation::Lane
 				const auto cpus = ::GetProcessAffinityMask(::GetCurrentProcess(), &processMask, &systemMask) ? std::popcount(static_cast<std::uint64_t>(processMask)) : 0;
 				if (cpus < kMinCpus) {
 					logger::info("[Lane] tail: {} CPUs (fewer than {}); the lane step is joined inside the lane pass", cpus, kMinCpus);
-					return false;
-				}
-				if (!RenderGraph::Engine::Native::Requested()) {
-					logger::info("[Lane] tail: not native; the lane step is joined inside the lane pass (the engine's render reads what lists 5-7 write)");
 					return false;
 				}
 				namespace Check = RenderGraph::Engine::CodeCheck;

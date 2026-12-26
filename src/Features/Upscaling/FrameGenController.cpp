@@ -9,7 +9,6 @@
 
 #include "../../Globals.h"
 #include "../../RenderGraph/Frame/Variables.h"
-#include "../../RenderGraph/Native/Native.h"
 #include "../../Utils/Game.h"
 
 namespace FrameGen
@@ -135,7 +134,7 @@ namespace FrameGen
 	{
 		auto& upscaling = globals::features::upscaling;
 		auto* sl = Streamline::GetSingleton();
-		if (!RenderGraph::Engine::Native::Active() || !upscaling.loaded || !sl->IsFeatureSupportResolved() ||
+		if (!upscaling.loaded || !sl->IsFeatureSupportResolved() ||
 			phase != Phase::kIdle || awaitedRequest)
 			return;
 

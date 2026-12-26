@@ -229,7 +229,6 @@ namespace SceneRenderer
 	}
 	void FrameValues::Impl::ApplyStaged(std::uint64_t a_through)
 	{
-		const bool native = Snapshot::FrameCamera::Owned();
 		while (!staged.empty() && staged.front()->seq <= a_through) {
 			auto& ticket = *staged.front();
 			staged.pop_front();
@@ -238,19 +237,19 @@ namespace SceneRenderer
 				probed.stagedRows += static_cast<std::uint32_t>(ticket.rows.Size());
 				probed.stagedPaletteRows += static_cast<std::uint32_t>(ticket.palettes.Size());
 			}
-			ApplyOne(ticket, native);
+			ApplyOne(ticket);
 			CloseTicket(ticket);
 			FoldTickets();
 		}
 	}
 
-	// A ticket's staged rows onto the drawn rows. Natively, a continued object's previous transform and palette are what the last upload
+	// A ticket's staged rows onto the drawn rows. A continued object's previous transform and palette are what the last upload
 	// drew: the drawn row's previous while no upload sent it since, else its current.
-	void FrameValues::Impl::ApplyOne(Staged& a_staged, bool a_native)
+	void FrameValues::Impl::ApplyOne(Staged& a_staged)
 	{
 		DCLF_ZONE("CS.DCLF.FrameValues.Apply");
 		// A ticket kicked from a snapshot with Motion Interpolation off carries no times, so it makes no tracks and ends those it writes.
-		Applying applying{ .ticket = a_staged, .native = a_native, .blend = a_native && Snapshot::PresentationClock::Available(), .heldRows = drawn.rows.Size() };
+		Applying applying{ .ticket = a_staged, .blend = Snapshot::PresentationClock::Available(), .heldRows = drawn.rows.Size() };
 		GrowTo(drawn.rows, a_staged.rowCount);
 		GrowTo(drawn.palettes, a_staged.paletteCount);
 		GrowTo(drawn.shading, a_staged.shadingCount);
@@ -463,7 +462,7 @@ namespace SceneRenderer
 				auto& held = out[slot];
 				const auto& row = ticket.rows[at];
 				const std::uint8_t clock = ticket.rowClocks[at];
-				const auto mode = a_applying.native && slot < a_applying.heldRows ? ticket.rowModes[at] : kSampledPrevious;
+				const auto mode = slot < a_applying.heldRows ? ticket.rowModes[at] : kSampledPrevious;
 				TrackSphere(sphereUpload, slot, row);
 				// Only a continued row whose previous is what was drawn blends: never a new object, LOD or a world particle.
 				// A row that lost its clock (its record went) or its owner draws its newest value from here.
@@ -654,12 +653,10 @@ namespace SceneRenderer
 		drawn.movingBlocks.erase(std::unique(drawn.movingBlocks.begin(), drawn.movingBlocks.end()), drawn.movingBlocks.end());
 	}
 
-	// Native, once per render: what the last render drew moving and no ticket applied since is drawn still now, so a repeated snapshot
+	// Once per render: what the last render drew moving and no ticket applied since is drawn still now, so a repeated snapshot
 	// draws without motion. What the tickets applied since wrote moving is what this render draws.
 	void FrameValues::Impl::DrawStill()
 	{
-		if (!Snapshot::FrameCamera::Owned())
-			return;
 		std::vector<BindlessPlacement>* out = nullptr;
 		for (const auto slot : drawn.drawnMoving) {
 			if (slot >= drawn.rowSerial.size() || drawn.rowSerial[slot] > drawn.uploaded || slot >= drawn.rows.Size())

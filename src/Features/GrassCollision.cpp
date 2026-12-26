@@ -1,5 +1,4 @@
 #include "GrassCollision.h"
-#include "SceneRenderer/EngineAccess/EngineReleases.h"
 #include "Snapshot/Holders.h"
 #include "SceneRenderer/Gpu/WriterPublish.h"
 #include "GrassCollision/ORGGrassCollision.h"
@@ -84,7 +83,8 @@ namespace
 		};
 		auto held = std::make_shared<Held>();
 		held->nodes.swap(a_cache.released);
-		SceneRenderer::EngineReleases::PushOwner(std::move(held));
+		// The last reference to a node runs the engine's destructors, which belong on its main thread.
+		Snapshot::Retire::AfterThisFrame(Snapshot::Retire::Lane::Engine, std::move(held));
 	}
 
 	/** @brief The rigid body and radius Util::GetShapeBound reads for a_object, without the centre. False where it returns false. */
@@ -607,7 +607,7 @@ const GrassCollision::Block& GrassCollision::FrameBlock()
 const GrassCollision::Block& GrassCollision::PresentedBlock(const Block& a_block)
 {
 	using Clock = Simulation::Publication::Clock;
-	if (!Snapshot::PresentationClock::Available() || !Snapshot::FrameCamera::Owned() || a_block.sources.size() != a_block.boxes.size())
+	if (!Snapshot::PresentationClock::Available() || a_block.sources.size() != a_block.boxes.size())
 		return a_block;
 	const auto& snapshot = Snapshot::Current();
 	if (!snapshot)

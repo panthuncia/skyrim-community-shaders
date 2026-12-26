@@ -119,8 +119,8 @@ namespace SceneRenderer
 		ToggleSet Frame() const;
 
 		/**
-		 * @brief When DCLF installs the publication of the scene it adopted: native's game half at its frame start, the render side when
-		 * it adopts the ticket's installed frame, guest at its frame start. a_set becomes that side's frame set.
+		 * @brief When DCLF installs the publication of the scene it adopted: the game half at its frame start, the render side when
+		 * it adopts the ticket's installed frame. a_set becomes that side's frame set.
 		 */
 		void InstallFrame(const ToggleSet& a_set);
 

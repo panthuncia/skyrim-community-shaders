@@ -7,7 +7,6 @@
 
 #include "RenderGraph/Async/EventQueue.h"
 #include "RenderGraph/Async/Lanes.h"
-#include "EnginePorts/Engine.h"
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/FrameAnchors.h"
 #include "RenderGraph/FrameClock.h"
@@ -131,11 +130,10 @@ namespace Snapshot
 			return true;
 		}();
 
-		/** @brief Whether the GPU finished render frame a_frame. Outside graph mode D3D11 keeps what its own work reads, so nothing waits. */
+		/** @brief Whether the GPU finished render frame a_frame. */
 		bool GpuDone(std::uint64_t a_frame)
 		{
-			static const bool graph = RenderGraph::Engine::GraphMode();
-			return a_frame == 0 || !graph || RenderGraph::FrameClock::GpuCompleted() >= a_frame;
+			return a_frame == 0 || RenderGraph::FrameClock::GpuCompleted() >= a_frame;
 		}
 
 		/**

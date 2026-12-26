@@ -3,7 +3,6 @@
 #include "RenderGraph/ShaderDebugInfo.h"
 #include "SceneRenderer/Gpu/Pipelines/ShaderPrograms.h"
 #include "RenderGraph/Fatal.h"
-#include "RenderGraph/Mode.h"
 #include "SceneRenderer/Extensions/Views.h"
 #include "SceneRenderer/Gpu/Pipelines/DxilStages.h"
 #include "SceneRenderer/Gpu/Pipelines/DrawPipelinesRhi.h"
@@ -1035,9 +1034,9 @@ namespace SceneRenderer
 			DCLF_ZONE("CS.DCLF.Shaders.PrecompileFamily");
 			// Not the pulled builds: they take their key's runtime descriptors as literals, which no precompile knows.
 			const auto stage = stages->Request(*this, a_shader, ShaderStageSpec{ a_pixel, a_descriptor });
-			// A deferred range family's stages are drawn only once a pipeline has both. In the native modes the compile task is their
-			// startup progress, so it waits for them. A guest's has CS's D3D11 shader to build and does not.
-			if (!stage || !::RenderGraph::Mode::Native())
+			// A deferred range family's stages are drawn only once a pipeline has both. The compile task is their startup progress, so it
+			// waits for them.
+			if (!stage)
 				return {};
 			stage->done.wait(false, std::memory_order_acquire);
 			const auto& artifact = *stage->artifact;
