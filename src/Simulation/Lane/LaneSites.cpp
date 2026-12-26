@@ -311,14 +311,13 @@ namespace Simulation::Lane
 			FrameTiming::OnMainPass(g_pass.lane);
 			if (g_pass.lane) {
 				++w.lanePasses;
-				// The step's controllers (list 4) are done. An overlapped step's run in the tail: its join says so.
-				if (!Tail::g_step.load(std::memory_order_acquire))
+				// The step ends here. An overlapped one ends at its join, which a rider's pass has had above already.
+				if (!g_overlapPass)
 					TexturesWritten();
 				w.laneGame += g_pass.laneGame;
 				w.laneReal += g_pass.laneReal;
 				g_totalLane.fetch_add(1, std::memory_order_relaxed);
-				// The sync point, unless the step's tail still runs: then its join is.
-				if (!Tail::g_outstanding.load(std::memory_order_acquire))
+				if (!g_overlapPass)
 					Simulation::detail::SyncPoint(g_pass.laneGame, g_pass.laneReal);
 			} else {
 				++w.mainOnly;
