@@ -73,6 +73,7 @@ enum class GameWrite : std::uint8_t
 	kLightDisableReference,
 	// Features.
 	kExtendedHorizonSettings,
+	kExtendedHorizonMenus,
 	kThunder,
 	kThunderStop,
 	kLightningGroundPick,
@@ -129,6 +130,7 @@ namespace GameThread
 		{ "Light editor: enable a rebuilt reference", kMainTick },
 		{ "Light editor: disable the reference to rebuild it", kMainTick },
 		{ "Extended Horizon's settings", kMainTick },
+		{ "Extended Horizon's menus", kMainTick },
 		{ "Physical Sky's thunder", kMainTick },
 		{ "Physical Sky's thunder stop", kMainTick },
 		{ "Physical Sky's lightning ground pick", kMainTick },

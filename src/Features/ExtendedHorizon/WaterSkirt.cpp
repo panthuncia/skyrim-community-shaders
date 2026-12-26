@@ -584,20 +584,26 @@ namespace
 
 		RE::BSEventNotifyControl ProcessEvent(const RE::MenuOpenCloseEvent* event, RE::BSTEventSource<RE::MenuOpenCloseEvent>*) override
 		{
-			// The map pauses sky updates and renders the local map with its own camera.
-			// Only show the root again after checking the fast-travel destination.
 			if (!event)
 				return RE::BSEventNotifyControl::kContinue;
-			if (event->menuName == RE::MapMenu::MENU_NAME) {
-				mapOpen = event->opening;
-				if (mapOpen && root) {
-					DrawcallLimitFix::WriteHidden(root.get(), true);
-					farWaterDistance = 0.0f;
-				}
-			} else if (event->menuName == RE::MainMenu::MENU_NAME || event->menuName == RE::LoadingMenu::MENU_NAME) {
-				(event->menuName == RE::MainMenu::MENU_NAME ? mainMenuOpen : loading) = event->opening;
-				if (event->opening)
-					Clear();
+			const bool map = event->menuName == RE::MapMenu::MENU_NAME;
+			const bool mainMenu = event->menuName == RE::MainMenu::MENU_NAME;
+			if (map || mainMenu || event->menuName == RE::LoadingMenu::MENU_NAME) {
+				// The sink runs on the UI job's thread, beside the update that uses the skirt.
+				GameThread::Write(GameWrite::kExtendedHorizonMenus, [this, map, mainMenu, opening = event->opening] {
+					// The map pauses sky updates and renders the local map with its own camera.
+					// Only show the root again after checking the fast-travel destination.
+					(map ? mapOpen : mainMenu ? mainMenuOpen :
+												loading) = opening;
+					if (!opening)
+						return;
+					if (!map) {
+						Clear();
+					} else if (root) {
+						DrawcallLimitFix::WriteHidden(root.get(), true);
+						farWaterDistance = 0.0f;
+					}
+				});
 			}
 			return RE::BSEventNotifyControl::kContinue;
 		}
