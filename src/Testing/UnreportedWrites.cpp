@@ -11,6 +11,8 @@
 #if !defined(CS_RELEASE_PROFILE)
 
 #	include "SceneRenderer/EngineAccess/Capture/SceneWriter.h"
+#	include "SceneRenderer/EngineAccess/EngineReleases.h"
+#	include "Snapshot/Holders.h"
 
 #	include <unordered_map>
 
@@ -115,8 +117,8 @@ namespace Testing
 			auto& w = g_watch;
 			++w.sample;
 			const auto* api = SceneRenderer::SceneWriter::Api();
-			auto* player = RE::PlayerCharacter::GetSingleton();
-			auto* tes = RE::TES::GetSingleton();
+			auto* player = RE::PlayerCharacter::GetSingleton();  // engine-read: a main thread task of the test runner
+			auto* tes = RE::TES::GetSingleton();                 // engine-read: a main thread task of the test runner
 			if (!player || !tes)
 				return;
 			if (w.radius > 0.0f)
@@ -172,7 +174,7 @@ namespace Testing
 		void PushFace()
 		{
 			auto& p = g_push;
-			auto* player = RE::PlayerCharacter::GetSingleton();
+			auto* player = RE::PlayerCharacter::GetSingleton();  // engine-read: a main thread task of the test runner
 			auto* head = player ? player->GetFaceNodeSkinned() : nullptr;
 			auto* object = head ? head->GetObjectByName(p.name) : nullptr;
 			auto* geometry = object ? object->AsGeometry() : nullptr;
@@ -224,11 +226,16 @@ namespace Testing
 	{
 		struct Reuse
 		{
-			RE::NiPointer<RE::BSTriShape> first, second;
+			RE::NiPointer<RE::BSTriShape> first, second;  // holder: Testing.MeshReuse
 			RE::BSGraphics::TriShape* own = nullptr;     // the first shape's
 			RE::BSGraphics::TriShape* reused = nullptr;  // drawn by the first, then by the second
 		};
 		Reuse g_reuse;  // the main thread's
+
+		namespace H = ::Snapshot::Holders;
+		[[maybe_unused]] const bool g_reuseHolders = H::Register({ .name = "Testing.MeshReuse", .bound = H::Bound::World, .side = H::Side::Game, .count = [] { return H::Count{ .items = (g_reuse.first ? 1u : 0u) + (g_reuse.second ? 1u : 0u) }; }, .holds = "a shape whose mesh the test command swaps", .end = [] {
+				if (g_reuse.first)
+					SceneRenderer::EngineReleases::PushOwner(std::make_shared<Reuse>(std::exchange(g_reuse, {}))); }, .endSide = H::Side::Game, .order = H::EndOrder::Default });
 
 		void FillReused(RE::BSGraphics::TriShape& a_to, const RE::BSGraphics::TriShape& a_from)
 		{
@@ -249,8 +256,8 @@ namespace Testing
 		/** @brief The first shape draws a copy of its TriShape at a new address, reported. */
 		void ReuseMake(float a_radius)
 		{
-			auto* player = RE::PlayerCharacter::GetSingleton();
-			auto* tes = RE::TES::GetSingleton();
+			auto* player = RE::PlayerCharacter::GetSingleton();  // engine-read: a main thread task of the test runner
+			auto* tes = RE::TES::GetSingleton();                 // engine-read: a main thread task of the test runner
 			std::vector<RE::BSTriShape*> found;
 			if (player && tes)
 				tes->ForEachReferenceInRange(player, a_radius, [&](RE::TESObjectREFR* a_reference) {
@@ -324,8 +331,8 @@ namespace Testing
 		void SetColorFlags(float a_radius, bool a_water)
 		{
 			using Flag = RE::BSShaderProperty::EShaderPropertyFlag;
-			auto* player = RE::PlayerCharacter::GetSingleton();
-			auto* tes = RE::TES::GetSingleton();
+			auto* player = RE::PlayerCharacter::GetSingleton();  // engine-read: a main thread task of the test runner
+			auto* tes = RE::TES::GetSingleton();                 // engine-read: a main thread task of the test runner
 			if (!player || !tes)
 				return;
 			std::uint32_t seen = 0, set = 0, environment = 0;
