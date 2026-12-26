@@ -12,6 +12,7 @@
 #include "RenderGraph/FileTexture.h"
 #include "RenderGraph/Frame/Declare.h"
 #include "RenderGraph/Frame/Observed.h"
+#include "RenderGraph/Frame/TemporalHistory.h"
 #include "RenderGraph/FrameAnchors.h"
 #include "RenderGraph/GraphResources.h"
 #include "RenderGraph/PublishedResources.h"
@@ -403,7 +404,7 @@ namespace
 	Bind Srv(const GraphResources::Texture2D* a_texture) { return a_texture ? Bind::Srv(*a_texture) : Bind::Unused(); }
 	Bind Uav(const GraphResources::Texture2D* a_texture) { return a_texture ? Bind::Uav(*a_texture) : Bind::Unused(); }
 
-	/** @brief The kMips prefilter outputs. Mips past a_mips write a_pad, whose writes are discarded out of bounds. */
+	/** @brief The kMips prefilter outputs. Mips past a_mips write a_pad: the shaders' size guards leave them its one texel. */
 	std::vector<Bind> UavMips(const GraphResources::Texture2D* a_texture, const GraphResources::Texture2D* a_pad, std::uint32_t a_mips)
 	{
 		std::vector<Bind> mips;
@@ -500,6 +501,9 @@ struct ScreenSpaceGIPasses::Impl
 	Frame::Observed<std::uint32_t> forwardMain{ "ScreenSpaceGI.ForwardMain" };
 	// The snapshot's map menu is open over a flat world map. SSGI is off while it is.
 	Frame::Observed<bool> flatWorldMap{ "ScreenSpaceGI.FlatWorldMap" };
+	// The last frame's result, which the next one blends with. A run with a gap, a cut or a reset before it has none.
+	Frame::TemporalHistory history;
+	std::optional<Frame::TemporalHistory::Key> committedHistory;  // the last commit's, until its stage is submitted
 	// Set by the first Prepass.
 	bool frameReady = false;
 
@@ -616,6 +620,10 @@ struct ScreenSpaceGIPasses::Impl
 		a_client.gates = { fixed->gate };
 		a_client.registerResources = Registrar(state);
 		a_client.commit = [this, state](const FrameAnchors::Point&) { Commit(*state); };
+		a_client.executed = [this](const FrameAnchors::Point&) {
+			if (const auto key = std::exchange(committedHistory, std::nullopt))
+				history.Written(*key);
+		};
 		a_client.active = [this] { return frameReady; };
 		if (on) {
 			const auto internal = InternalSize(a_shape.render, config.resolutionMode);
@@ -628,13 +636,14 @@ struct ScreenSpaceGIPasses::Impl
 	}
 
 	/**
-	* @brief Each run: this frame's constants and group counts. A history reset is a new version of the textures, born zero: the
-	* configuration and size are their dependencies, and a loading screen or shader reload raises historyResets (Prepass).
+	* @brief Each run: this frame's constants and group counts. A frame whose history does not fit (TemporalHistory) accumulates nothing.
+	* A new configuration or size is a new version of the textures, born zero, and so is a loading screen or shader reload (Prepass).
 	*/
 	void Commit(const GiState& a_state)
 	{
 		const auto& adopted = Frame::Revision::Adopted();
 		auto& feature = globals::features::screenSpaceGI;
+		committedHistory.reset();
 		if (!a_state.shape.config.enabled)
 			return;
 
@@ -645,7 +654,9 @@ struct ScreenSpaceGIPasses::Impl
 		const float2 texDim{ static_cast<float>(shape.size.width), static_cast<float>(shape.size.height) };
 		const auto extent = adopted.Extent(fixed->outputs[kY]);
 		const std::array<uint, 2> full{ extent[0], extent[1] };
-		const auto constants = feature.BuildConstants(texDim, float2{ static_cast<float>(full[0]), static_cast<float>(full[1]) });
+		const Frame::TemporalHistory::Key historyKey{ full[0], full[1] };
+		const auto constants = feature.BuildConstants(texDim, float2{ static_cast<float>(full[0]), static_cast<float>(full[1]) }, history.Valid(historyKey));
+		committedHistory = historyKey;
 		fixed->latch->WriteValue(RenderGraph::RunGate::Current(), 0, constants);
 		// The registration's resolution mode, which its programs were made for.
 		const auto shift = static_cast<uint>(a_state.shape.config.resolutionMode);
@@ -796,15 +807,17 @@ void ScreenSpaceGIPasses::Prepass()
 		return;
 	// A loading screen or shader reload asked for a history reset: the next revision makes new versions of the history, born zero.
 	auto& feature = globals::features::screenSpaceGI;
-	// A camera cut or a load in the snapshots since the last render resets the history too (native).
-	bool reset = feature.queuedResetHistory.exchange(false) || Snapshot::HistoryBreak();
+	bool reset = feature.queuedResetHistory.exchange(false);
 	// Opening a flat world map turns SSGI off, and its reset makes the outputs zero.
 	const auto& snapshot = Snapshot::Current();
 	const bool flatMap = snapshot && snapshot->menus.map && globals::state->flatWorldMapLoaded;
 	if (impl->flatWorldMap.Observe(flatMap) && flatMap)
 		reset = true;
-	if (reset)
+	if (reset) {
+		// The old versions are used until then.
+		impl->history.Clear();
 		feature.historyResets = feature.historyResets.Get() + 1u;
+	}
 	// The engine's slots and the noise texture are stable for the session.
 	// Deferred names its forward target in StartDeferred; kFRAMEBUFFER (0) means no world frame captured one yet.
 	const auto main = globals::deferred ? static_cast<std::uint32_t>(globals::deferred->forwardRenderTargets[0]) : 0u;

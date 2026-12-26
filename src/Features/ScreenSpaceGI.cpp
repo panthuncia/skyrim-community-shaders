@@ -425,7 +425,7 @@ void ScreenSpaceGI::ClearShaderCache()
 	queuedResetHistory = true;
 }
 
-ScreenSpaceGI::SSGICB ScreenSpaceGI::BuildConstants(float2 a_texDim, float2 a_frameDim)
+ScreenSpaceGI::SSGICB ScreenSpaceGI::BuildConstants(float2 a_texDim, float2 a_frameDim, bool a_historyValid)
 {
 	float2 res = a_texDim;
 	float2 dynres = a_frameDim;
@@ -448,6 +448,7 @@ ScreenSpaceGI::SSGICB ScreenSpaceGI::BuildConstants(float2 a_texDim, float2 a_fr
 		data.RcpTexDim = float2(1.0f) / res;
 		data.FrameDim = dynres;
 		data.RcpFrameDim = float2(1.0f) / dynres;
+		data.HistoryValid = a_historyValid ? 1.0f : 0.0f;
 
 		data.NumSlices = settings.NumSlices;
 		data.NumSteps = settings.NumSteps;
