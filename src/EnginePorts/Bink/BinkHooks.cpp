@@ -65,18 +65,26 @@ namespace RenderGraph::Engine::Bink
 		}
 
 		/**
-		 * @brief Claims rendering at the start of the logo's first tick, since its thread only takes rendering at Renderer::Begin, after
-		 * Eligible ran. The thread holds Renderer::Lock for the whole sequence, so no other thread renders meanwhile. Once per ownership change.
+		 * @brief Claims rendering at the start of a blocking movie's first tick, since its thread only takes rendering at Renderer::Begin,
+		 * after Eligible ran. Once per ownership change. The tick has parked the render thread (MovieTickScope), and nothing else renders
+		 * until the movie ends in both cases it claims for:
+		 * - the main thread: the main menu's intro movie, and PlayBink from the console or Papyrus. The engine takes no lock for them, but
+		 *   the game's updates, which wake the render thread, wait for the movie;
+		 * - a thread that holds Renderer::Lock: the startup logo's, which holds it for the whole sequence.
+		 * On any other thread the game would go on rendering beside the movie, so the tick stays a tap error.
 		 */
 		void ClaimForBlockingTick(std::uintptr_t a_player)
 		{
 			if (!a_player || FrameAnchors::IsRenderOwner())
 				return;
-			if (Read<std::uint32_t>(reinterpret_cast<const void*>(a_player), kPlayerMode) != kModeBlocking || !HoldsRendererLock())
+			if (Read<std::uint32_t>(reinterpret_cast<const void*>(a_player), kPlayerMode) != kModeBlocking)
+				return;
+			const bool main = FrameAnchors::IsMainThread();
+			if (!main && !HoldsRendererLock())
 				return;
 			FrameAnchors::ClaimRenderOwnership();
-			logger::info("[ORG] Bink: a blocking movie on thread {} under Renderer::Lock takes rendering at its tick's start{}", ::GetCurrentThreadId(),
-				FrameAnchors::IsRenderOwner() ? "" : " (the claim did not take: the tick is a tap error)");
+			logger::info("[ORG] Bink: a blocking movie on thread {} ({}) takes rendering at its tick's start{}", ::GetCurrentThreadId(),
+				main ? "the main thread" : "under Renderer::Lock", FrameAnchors::IsRenderOwner() ? "" : " (the claim did not take: the tick is a tap error)");
 		}
 
 		/** @brief The engine's in-frame flag (SE 0x14302c8e0, set by Renderer::Begin), from the BGSMoviePlayer's vfunc +0x58 as the tick reads it. */

@@ -55,7 +55,12 @@ namespace SceneRenderer
 		if (!main || !main->scene)
 			return false;
 		auto* lighting = EngineShaders::Lighting();
-		if (!lighting || !DrawPipelines::Get().Enabled() || !FrameIndirectStateValid())
+		if (!lighting || !DrawPipelines::Get().Enabled())
+			return true;
+		// The main epochs' first run needs an installed publication's pipelines, and gives the masks. A load inside the session ends the
+		// world with its publication, so the new world's frames have none until the first one installs, but the masks stay. The scenes
+		// made meanwhile are adopted after DCLF draws again, so they need complete draws like any other.
+		if (!FrameIndirectStateValid() && !(epochMasks[kAsyncZPrepass].known && epochMasks[kAsyncColour].known))
 			return true;
 		for (const std::size_t j : { kAsyncZPrepass, kAsyncColour }) {
 			const auto& masks = epochMasks[j];
@@ -711,8 +716,9 @@ namespace SceneRenderer
 		if (!snapshot->drawsComplete)
 			snapshotsWithoutDraws.fetch_add(1, std::memory_order_relaxed);
 		if (!snapshot->drawsComplete) {
-			static std::atomic_flag logged;
-			if (!logged.test_and_set()) {
+			// Once a world. Builder lane.
+			static std::uint64_t s_loggedWorld = ~std::uint64_t{ 0 };
+			if (std::exchange(s_loggedWorld, b.stamp) != b.stamp) {
 				const auto payloadState = [&](std::size_t a_index) -> std::string {
 					if (!b.draws)
 						return "no draws";
@@ -721,8 +727,11 @@ namespace SceneRenderer
 						return "none";
 					return payload->inputs.addresses.identity == inputs.main.get() ? "built" : "built for other main resources";
 				};
-				logger::warn("[DCLF] snapshot {} has no complete draws: draws {}, main resources {}, revision {}, Z-prepass payload {}, colour payload {}",
-					snapshot->serial, b.draws != nullptr, inputs.main != nullptr, snapshot->revision != nullptr, payloadState(kAsyncZPrepass), payloadState(kAsyncColour));
+				logger::warn("[DCLF] snapshot {} has no complete draws: draws {}, main resources {}, revision {}, Z-prepass payload {}, colour payload {}; world {}, "
+							 "publication {}, its build context: valid {}, Z-prepass {}, colour {}, shadow {}",
+					snapshot->serial, b.draws != nullptr, inputs.main != nullptr, snapshot->revision != nullptr, payloadState(kAsyncZPrepass), payloadState(kAsyncColour), b.stamp,
+					snapshot->publication ? snapshot->publication->sequence : 0, b.work->context.valid, b.work->context.build[kAsyncZPrepass],
+					b.work->context.build[kAsyncColour], b.work->context.shadow);
 			}
 		}
 		snapshot->epochBuilds = of.epochBuilds;
