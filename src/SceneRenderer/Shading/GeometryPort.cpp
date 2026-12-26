@@ -227,32 +227,14 @@ namespace SceneRenderer::GeometryPort
 		return true;
 	}
 
-	void RefreshFrameValues(std::uint32_t a_passDescriptor, const PipelineFrame& a_frame, GeometryConstants& a_inOut)
+	void WriteFrameLighting(const PipelineFrame& a_frame, std::array<float, 24>& a_out)
 	{
-		if (a_frame.sun)
-			WriteFrameValues(RawTechniqueOf(a_passDescriptor), a_frame, a_inOut);
-	}
-
-	void MergeFrameLighting(const PipelineFrame& a_frame, std::array<float, 24>& a_out, std::uint32_t& a_written)
-	{
-		if (!a_frame.sun)
-			return;
-		auto put = [&](std::uint32_t a_index, float a_value) {
-			if ((a_written >> a_index) & 1)
-				return;
-			a_out[a_index] = a_value;
-			a_written |= 1u << a_index;
-		};
 		// FrameLighting's rows: DirLightDirection (0), DirLightColor (1), DirectionalAmbient (2-4), AmbientSpecularTintAndFresnelPower (5).
-		for (std::uint32_t c = 0; c < 3; ++c) {
-			put(c, a_frame.dirLightDirection[c]);
-			put(4 + c, a_frame.dirLightColor[c]);
-		}
-		for (std::uint32_t i = 0; i < 12; ++i)
-			put(8 + i, a_frame.directionalAmbient[i]);
+		std::ranges::copy(a_frame.dirLightDirection, a_out.begin());
+		std::ranges::copy(a_frame.dirLightColor, a_out.begin() + 4);
+		std::ranges::copy(a_frame.directionalAmbient, a_out.begin() + 8);
 		if (a_frame.ambientSpecularFix)
-			for (std::uint32_t c = 0; c < 4; ++c)
-				put(20 + c, a_frame.ambientSpecular[c]);
+			std::ranges::copy(a_frame.ambientSpecular, a_out.begin() + 20);
 	}
 
 }

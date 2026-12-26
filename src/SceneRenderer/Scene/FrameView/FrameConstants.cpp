@@ -35,10 +35,9 @@ namespace SceneRenderer::Scene
 			PostPipelineFrame(portFrame);
 		}
 		// Versioned only when it differs.
-		FrameLighting frameLighting;
-		std::memcpy(frameLighting.data(), frameCapture.lighting.data(), sizeof(frameLighting));
-		std::uint32_t lightingWritten = 0;
-		GeometryPort::MergeFrameLighting(portFrame, frameLighting, lightingWritten);
+		FrameLighting frameLighting = frameCapture.lighting;
+		if (portFrame.sun)
+			GeometryPort::WriteFrameLighting(portFrame, frameLighting);
 		// The technique rows keep the fog they were made with, so the time of day versions none of them. No engine read.
 		FrameFog frameFog = frameCapture.fog;
 		std::uint32_t fogWritten = 0;
@@ -49,30 +48,25 @@ namespace SceneRenderer::Scene
 		}
 		frameTables.SyncPipelines(view.pipelines, view.pipelineBindingVersion, GetTablesGeneration(), view.pipelinesStamp);
 		TracyCZoneN(pipelinesZone, "CS.DCLF.FrameConstants.Pipelines", true);
-		[[maybe_unused]] std::int64_t pipelinesVisited = 0;  // read by Tracy alone
+		[[maybe_unused]] std::int64_t pipelinesMade = 0;  // read by Tracy alone
 		for (std::size_t word = 0; word < view.usedPipelineBits.size(); ++word) {
 			for (std::uint64_t remaining = view.usedPipelineBits[word]; remaining; remaining &= remaining - 1) {
 				const std::uint32_t i = static_cast<std::uint32_t>(word * 64 + std::countr_zero(remaining));
 				if (i >= view.pipelines.size())
 					continue;
-				++pipelinesVisited;
-				// Made whole when the slot is new, at the first refresh, or when the pipeline inputs moved. Otherwise only per-frame values are
-				// written in place. Only what a DCLF_BINDLESS draw reads versions and posts the pipeline. Without a sun the held block is kept.
-				if (!portFrame.sun)
+				// Made when the slot is new, at the first refresh, or when the pipeline inputs moved. The sun, the ambient and the eye move every
+				// frame, but no draw reads them from here. Without a sun the held block is kept.
+				if (constantsRefreshed && frameTables.geometryConstantsValid[i] && !pipelineInputsMoved)
 					continue;
-				const std::uint32_t passDescriptor = view.pipelines[i].passDescriptor;
+				GeometryConstants constants;
+				if (!GeometryPort::PipelineGeometryConstants(view.pipelines[i].passDescriptor, portFrame, constants, RasterForward(view.pipelines[i].rasterFlags)))
+					continue;
+				++pipelinesMade;
+				++geometryStats.full;
+				// Only what a DCLF_BINDLESS draw reads versions and posts the pipeline.
 				auto& held = frameTables.geometryConstants[i];
-				bool ownChanged = false;
-				if (!constantsRefreshed || !frameTables.geometryConstantsValid[i] || pipelineInputsMoved) {
-					GeometryConstants constants;
-					if (!GeometryPort::PipelineGeometryConstants(passDescriptor, portFrame, constants, RasterForward(view.pipelines[i].rasterFlags)))
-						continue;
-					++geometryStats.full;
-					ownChanged = !frameTables.geometryConstantsValid[i] || !SameBindlessGeometry(constants, held);
-					held = constants;
-				} else {
-					GeometryPort::RefreshFrameValues(passDescriptor, portFrame, held);
-				}
+				const bool ownChanged = !frameTables.geometryConstantsValid[i] || !SameBindlessGeometry(constants, held);
+				held = constants;
 				if (ownChanged) {
 					frameTables.pipelineConstantsVersion[i] = frameTables.NextVersion();
 					++geometryStats.changed;
@@ -82,7 +76,7 @@ namespace SceneRenderer::Scene
 			}
 		}
 		TracyCZoneEnd(pipelinesZone);
-		TracyPlot("CS.DCLF.FrameConstants.Pipelines", pipelinesVisited);
+		TracyPlot("CS.DCLF.FrameConstants.Pipelines", pipelinesMade);
 		// A slot not visited this frame holds an older block. It is made again at the first Prepass that visits it.
 		if (pipelineInputsMoved)
 			for (std::size_t p = 0; p < frameTables.geometryConstantsValid.size(); ++p)
@@ -90,8 +84,8 @@ namespace SceneRenderer::Scene
 					frameTables.geometryConstantsValid[p] = 0;
 		if (fogWritten)
 			frameCapture.fog = frameFog;
-		if (lightingWritten && std::memcmp(frameLighting.data(), frameCapture.lighting.data(), sizeof(frameLighting)) != 0) {
-			std::memcpy(frameCapture.lighting.data(), frameLighting.data(), sizeof(frameLighting));
+		if (std::memcmp(frameLighting.data(), frameCapture.lighting.data(), sizeof(frameLighting)) != 0) {
+			frameCapture.lighting = frameLighting;
 			++geometryStats.lightingVersions;
 		}
 		++geometryStats.frames;
