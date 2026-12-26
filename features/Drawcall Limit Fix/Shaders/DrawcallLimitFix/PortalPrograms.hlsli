@@ -4,8 +4,8 @@
 // The main camera's portal and occluder programs, and the test Process1 (AE 0x140e28390) makes with them before a node's OnVisible.
 // It ends in BSCompoundFrustum::Process (0x140e320b0). PortalViews::Visible is the same test on the CPU, on the same words.
 
-// AMD runs the uniform scan. On an RX 6600 (driver 2.0.353) the short-circuit interpreter below culled about 900 visible objects
-// a frame. The uniform scan visits every record and agrees with the CPU.
+// AMD runs the uniform scan, which visits every record: its RDNA2 compiler makes the short-circuit interpreter below cull visible
+// objects.
 #if defined(CS_GPU_AMD) && !defined(DCLF_PORTAL_UNIFORM_SCAN)
 #	define DCLF_PORTAL_UNIFORM_SCAN 1
 #endif

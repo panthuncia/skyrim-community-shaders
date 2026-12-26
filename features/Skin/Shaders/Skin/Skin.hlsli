@@ -73,7 +73,7 @@ namespace Skin
 		return DCLFSkinMaterial().Profile;
 	}
 #	else
-	// The menus' models: b7 is in the draw's latch (Lighting.hlsl, LightingOrgDraw).
+	// The menus' models: b7 is in the draw's latch (LightingOrgBindings.hlsli, LightingOrgDraw).
 	static float4 skinPerGeometry = LightingDraw.SkinPerGeometry;
 	static float4 skinMaterialFlags = LightingDraw.SkinMaterialFlags;
 

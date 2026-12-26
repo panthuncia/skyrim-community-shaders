@@ -48,7 +48,7 @@ float SampleDirectionalShadow(float3 positionWS)
 	if (!VolumetricFogHasDirectionalShadowMap)
 		return 1.0f;
 
-	// Read by index, not copied: a local copy indexed per thread became a private array, which AMD's compiler keeps in scratch memory.
+	// Read by index, not copied: a local copy indexed per thread would be a private array, which AMD's compiler keeps in scratch memory.
 	float shadowMapDepth = SharedData::GetScreenDepth(FrameBuffer::GetShadowDepth(positionWS));
 	if (shadowMapDepth >= VOLUMETRIC_FOG_SHADOW_LIGHT.EndSplitDistances.y)
 		return 1.0f;

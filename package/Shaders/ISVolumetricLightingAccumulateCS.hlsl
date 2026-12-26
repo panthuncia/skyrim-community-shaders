@@ -66,7 +66,7 @@ static float4x4 CameraViewProj = float4x4(PerTechnique.Rows[0], PerTechnique.Row
 static float4x4 CameraViewProjInverse = float4x4(PerTechnique.Rows[4], PerTechnique.Rows[5], PerTechnique.Rows[6], PerTechnique.Rows[7]);
 // Column-major in the engine's block: each cascade's three columns are three rows (rows 8 to 16).
 // The cascade is picked per thread, so its rows are read from the latch buffer by offset. A static array of the three
-// matrices indexed per thread became a private array, which AMD's compiler keeps in scratch memory.
+// matrices indexed per thread would be a private array, which AMD's compiler keeps in scratch memory.
 float4x3 ShadowMapProjAt(uint a_cascade)
 {
 	const uint offset = OrgOffset_PerTechnique + 16 * (8 + 3 * a_cascade);

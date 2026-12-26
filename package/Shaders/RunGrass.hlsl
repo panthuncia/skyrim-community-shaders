@@ -145,8 +145,7 @@ static const uint kDCLFGrassPackedTierShift = 18;
 
 // PerGeometry's values that DCLF's draws read (none of its transforms: an instance's position is its shape's origin plus its own),
 // from the draw row (one for the frame: what SetupGeometry writes per pass) and ScaleMask and WindVector.xy (the shapes' rotation)
-// from the bucket's row, set by DCLFGrassStatics first in both stages' main. [UNVERIFIED] which of SetupGeometry's b2 values are per
-// frame (GrassLayout.h, DrawRow): read as laid out.
+// from the bucket's row, set by DCLFGrassStatics first in both stages' main (GrassLayout.h, DrawRow).
 static float4 FogNearColor;  // only w: the row's dirLightColor.w
 static float3 WindVector;
 static float3 DirLightDirection;
@@ -246,7 +245,7 @@ float3 GetClumpNormal(VS_INPUT input, float canopyHeight)
 
 #	endif
 
-// GO's instance path (below) for one of DCLF's instances: a_origin its shape's (Grass Optimizations' e0.xyz), a_frame the cull's
+// GO's instance path for one of DCLF's instances: a_origin its shape's (Grass Optimizations' e0.xyz), a_frame the cull's
 // InstanceFrame (e1: windCur, windPrev, fade, flags). Precise throughout: the Z-prepass and the resolve each compute the position, and the
 // resolve compares its depth with the Z-prepass's; precise does not reach into a called function, so the instance transform is written
 // out here and Grass Collision's functions are precise themselves.
@@ -287,7 +286,7 @@ VS_OUTPUT DCLFGrassVertex(VS_INPUT input, float3 a_origin, uint4 a_frame, uint a
 	}
 #	endif
 
-	// Grass Optimizations' height cap of the sway (below), for meshes whose vertex alpha is high down to the ground.
+	// Grass Optimizations' height cap of the sway, for meshes whose vertex alpha is high down to the ground.
 	const uint lodTier = a_frame.w & kFrameTierMask;
 	precise float swayWeight = input.Color.w * input.Color.w;
 	[branch] if (DCLFGrassBucketFlags & (kBucketPinBase << lodTier))

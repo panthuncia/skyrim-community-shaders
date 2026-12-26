@@ -81,7 +81,7 @@ struct EngineLocalShadowConstants
 };
 ENGINE_LOCAL_SHADOW_RESOURCES(ORG_RESOURCE)
 // One engine local shadow by index. It is read from the latch buffer by offset: indexing the latched array per
-// thread made it a private array, which AMD's compiler keeps in scratch memory.
+// thread would make it a private array, which AMD's compiler keeps in scratch memory.
 LightLimitFix::LocalShadowData EngineLocalShadowAt(uint a_index)
 {
 	// LocalShadowData is 112 bytes: a float4x4 and three float4.
@@ -235,7 +235,7 @@ float2 FixupHistoryUV(float2 uv, float previousCellDepth, out bool validHistory)
 	{
 		float4 history = LightScatteringHistory.SampleLevel(LinearSampler, historyUV, 0);
 		// A texel that is not finite or is too large is not history. It can only be memory no pass wrote, and the blend
-		// would keep it for thousands of frames. HistoryParameters.w turns this check off for CS_ORG_FOG_DEBUG 9 and 10.
+		// would keep it for thousands of frames. HistoryParameters.w turns this check off for CS_ORG_FOG_DEBUG 9.
 		const bool usable = (all(isfinite(history)) && all(abs(history) <= kMaxHistoryValue)) || VolumetricFog.HistoryParameters.w > 0.5f;
 		// Sanitize history to prevent NaN/Inf propagation in the temporal chain. An unusable texel then has weight 0.
 		history = MakePositiveFinite(history);

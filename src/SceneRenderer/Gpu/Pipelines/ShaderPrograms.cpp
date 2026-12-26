@@ -403,7 +403,7 @@ namespace SceneRenderer
 			return a_family == Api::DrawFamily::Count ? 0ull : DrawFamilyLaneSlotOf(a_family).stageKeyBit;
 		}
 
-		// The attributes a pulled vertex stage reads, from its defines. Kept by hand to match DCLFPulledInput in Lighting.hlsl and
+		// The attributes a pulled vertex stage reads, from its defines. Kept by hand to match DCLFPulledInput in LightingVertexStages.hlsli and
 		// Effect.hlsl, and WaterPulledInput in Water.hlsl, so change both together. Lighting.hlsl defines VC itself under TREE_ANIM or
 		// LANDSCAPE. Particle.hlsl's DCLF build reads its vertices from the palette block, so it reads no stream.
 		std::uint32_t VertexAttributesOf(std::span<const org::services::ShaderDefine> a_defines, bool a_lighting, RE::BSShader::Type a_type)

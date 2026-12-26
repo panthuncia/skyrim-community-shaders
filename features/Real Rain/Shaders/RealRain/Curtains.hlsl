@@ -40,7 +40,7 @@ namespace RainCurtains
 	static const float Far = 6000.0;               // m, horizontal: trace end
 	static const uint Samples = 12;                // Readings per ray, spaced evenly in log distance
 	static const float Prefilter = 1.0;            // Spread per reading across sheets it crosses, as a share of its stretch, so sparse readings don't miss sheets
-	static const float Scale = 4.0;                // Full-res pixels per traced pixel, each way. Mirrors RealRain::kCurtainScale
+	static const float Scale = 4.0;                // Full-res pixels per traced pixel, each way
 	static const float Erosion = 1.0;              // How much a curtain's trailing edge breaks into threads
 	static const float FallbackCloudBase = 500.0;  // m above the camera, when there's no Physical Sky cloud to measure
 	static const float CloudFade = 0.5;            // Share of a curtain's top height over which it fades into the cloud
