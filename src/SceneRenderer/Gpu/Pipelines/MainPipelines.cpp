@@ -48,7 +48,6 @@
 #include <limits>
 #include <stdexcept>
 #include <string_view>
-#include <thread>
 
 namespace SceneRenderer
 {
@@ -204,31 +203,6 @@ namespace SceneRenderer
 		WakePipelineLane();
 	}
 
-	std::string DrawPipelines::Impl::NearestKey(const PipelineKey& a_key) const
-	{
-		const PipelineKey* nearest = nullptr;
-		KeyDifference best;
-		for (const auto& [key, entry] : lane.entries) {
-			if (key == a_key)
-				continue;
-			KeyDifference difference;
-			difference.Field("vertex", key.vertexDescriptor, a_key.vertexDescriptor);
-			difference.Field("pixel", key.pixelDescriptor, a_key.pixelDescriptor);
-			difference.Field("pass", key.passDescriptor, a_key.passDescriptor);
-			difference.Field("raster", key.rasterFlags, a_key.rasterFlags);
-			difference.Field("vertex layout", key.vertexLayout, a_key.vertexLayout);
-			difference.Field("runtime vertex", key.runtimeVertex, a_key.runtimeVertex);
-			difference.Field("runtime pixel", key.runtimePixel, a_key.runtimePixel);
-			if (!nearest || difference.bits < best.bits) {
-				nearest = &key;
-				best = std::move(difference);
-			}
-		}
-		if (!nearest)
-			return std::string("the first pipeline");
-		return fmt::format("nearest requested pipeline differs in {}", best.fields);
-	}
-
 	void DrawPipelines::Impl::TryRequest(const PipelineKey& a_key)
 	{
 		auto& l = lane;
@@ -254,7 +228,7 @@ namespace SceneRenderer
 		const std::uint32_t slot = asked != l.asked.end() ? asked->second : ~0u;
 		if (member && Extensions::FamilyRules(a_key.rasterFlags).deferredRanges)
 			return TryRequestDeferred(a_key, slot);
-		// A build here is one the precompile missed. Each is logged with its key, slot and nearest relative to find the gap.
+		// A build here is one the precompile missed. Each is logged with its key and slot to find the gap.
 		// The startup pipeline step's keys are not: they build before play. Nor is a key built before and released: it comes back
 		// from warm caches.
 		const bool startup = precompile.main.contains(a_key);
@@ -356,25 +330,16 @@ namespace SceneRenderer
 		std::shared_ptr<BackgroundBuild> background;
 		if (startup && !precompile.playAskedMain.contains(a_key))
 			precompile.backgroundMain.insert_or_assign(a_key, background = std::make_shared<BackgroundBuild>());
-		auto done = [completions = completions, key = a_key, generation = l.generation, live = std::move(live), manifestTag, manifestIdentity = std::move(manifestIdentity),
+		auto done = [completions = completions, key = a_key, live = std::move(live), manifestTag, manifestIdentity = std::move(manifestIdentity),
 						manifestInputs = std::move(manifestInputs), expanded = precompile.expandedMain.contains(a_key)](Artifact a_artifact) {
 			if (!a_artifact)
 				PipelineManifest::Get().Forget(manifestTag, manifestIdentity);
 			else if (!expanded)
 				PipelineManifest::Get().Record(manifestTag, manifestIdentity, manifestInputs);
-			completions->main.Push({ key, generation, a_artifact, live });
+			completions->main.Push({ key, a_artifact, live });
 			WakePipelineLane();
 		};
-		// CS_DCLF_COLD_REFRACTION_MS starts a refraction key's build late, as a cold SPIR-V compile would finish late. Its own
-		// thread waits, so the build workers stay free. Only play's builds take it, so none of these has a background handle.
-		if (const std::uint32_t coldMs = !startup && !member && RasterRefraction(a_key.rasterFlags) ? precompile.coldRefractionMs : 0u) {
-			std::thread([build, program, done = std::move(done), coldMs]() mutable {
-				std::this_thread::sleep_for(std::chrono::milliseconds(coldMs));
-				RequestBuild([build, program] { return build(*program); }, std::move(done));
-			}).detach();
-		} else {
-			RequestBuild([build, program] { return build(*program); }, std::move(done), std::move(background));
-		}
+		RequestBuild([build, program] { return build(*program); }, std::move(done), std::move(background));
 		l.counters.requested.fetch_add(1, std::memory_order_relaxed);
 		if (member)
 			l.programFamilyCounters[f].requested.fetch_add(1, std::memory_order_relaxed);
@@ -384,18 +349,15 @@ namespace SceneRenderer
 
 	void DrawPipelines::Impl::LogOnDemandBuild(const PipelineKey& a_key, Api::ProgramFamily a_family, std::uint32_t a_slot) const
 	{
-		logger::warn("[DCLF] on-demand pipeline build: {} pipeline slot {}: {}; {}",
-			a_family != Api::ProgramFamily::Count ? std::string_view(Extensions::ProgramFamilyOf(a_family).name) : std::string_view("Lighting"), a_slot, DescribeKey(a_key),
-			NearestKey(a_key));
+		logger::warn("[DCLF] on-demand pipeline build: {} pipeline slot {}: {}",
+			a_family != Api::ProgramFamily::Count ? std::string_view(Extensions::ProgramFamilyOf(a_family).name) : std::string_view("Lighting"), a_slot, DescribeKey(a_key));
 	}
 
 	void DrawPipelines::Impl::AdmitLane()
 	{
 		auto& l = lane;
-		// Admitted in completion order. One from an earlier generation is dropped.
+		// Admitted in completion order.
 		completions->main.Drain([&](MainDone&& a_done) {
-			if (a_done.generation != l.generation)
-				return;
 			const auto& key = a_done.key;
 			const auto& artifact = a_done.artifact;
 			const auto found = l.entries.find(key);
@@ -1282,14 +1244,14 @@ namespace SceneRenderer
 		auto live = MakeLive(id, ShaderPrograms::SourcePathOf(*shader), *joined, [family, keys = std::move(programKeys), shader](ShaderPrograms::Rebuilt<DeferredPrograms> a_done) { RebuildDeferredPrograms(family, keys, *shader, std::move(a_done)); }, build);
 		l.entries.try_emplace(a_key);
 		RequestBuild([build, joined] { return build(*joined); },
-			[completions = completions, key = a_key, generation = l.generation, live = std::move(live), manifestTag, manifestIdentity = std::move(manifestIdentity)](
+			[completions = completions, key = a_key, live = std::move(live), manifestTag, manifestIdentity = std::move(manifestIdentity)](
 				Artifact a_artifact) {
 				// A built key is listed for the next startup's pipeline step, and a failed one is dropped.
 				if (a_artifact)
 					PipelineManifest::Get().Record(manifestTag, manifestIdentity, {});
 				else
 					PipelineManifest::Get().Forget(manifestTag, manifestIdentity);
-				completions->main.Push({ key, generation, a_artifact, live });
+				completions->main.Push({ key, a_artifact, live });
 				WakePipelineLane();
 			});
 		l.counters.requested.fetch_add(1, std::memory_order_relaxed);

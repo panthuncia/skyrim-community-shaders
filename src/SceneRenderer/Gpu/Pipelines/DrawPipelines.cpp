@@ -364,8 +364,8 @@ namespace SceneRenderer
 		for (std::size_t f = 0; f < kDrawFamilyLanes; ++f)
 			if (device.CreateCommandSignature(familyDesc, zLayout->GetHandle(), familySignatures[f]) != rhi::Result::Ok) {
 				const auto& family = Extensions::DrawFamilies()[f];
-				logger::warn("[DCLF] Could not create {}'s draw signature; {}", family.taken ? std::string_view(family.label) : std::string_view("a draw family"),
-					family.taken ? std::string_view(family.nativeNote) : std::string_view(fmt::format("it {}", LeftOutPhrase(false))));
+				logger::warn("[DCLF] Could not create {}'s draw signature; it {}", family.taken ? std::string_view(family.label) : std::string_view("a draw family"),
+					LeftOutPhrase(false));
 			}
 		// The first instance word, then the draw. The instance word signature writes the word into kDrawPushInstance, else the draw
 		// starts past it.
@@ -525,14 +525,9 @@ namespace SceneRenderer
 		auto& l = lane;
 		auto& s = l.shadow;
 		auto& f = l.forward;
-		// The main targets and the shadow format are set once at setup. New forward targets restart the forward pipelines.
+		// The main targets, the shadow format and each view's forward targets are set once. The refraction's inputs may change.
 		bool inputsChanged = false;
 		if (auto input = inputSlot.Take()) {
-			for (std::size_t v = 0; l.input && v < Extensions::kViewSets; ++v)
-				if (l.input->viewTargets[v].colour != DXGI_FORMAT_UNKNOWN && !(l.input->viewTargets[v] == input->viewTargets[v])) {
-					RecreateForward(l.input->viewTargets[v], input->viewTargets[v]);
-					break;
-				}
 			if (l.input && (l.input->refractionFormat != input->refractionFormat || l.input->refractionWriteMask != input->refractionWriteMask))
 				l.refraction.Reset(), l.refractionLines.Reset();
 			l.input = std::shared_ptr<const FrameInput>(std::move(input));
@@ -726,7 +721,6 @@ namespace SceneRenderer
 			}
 			catalog->entries.emplace(key, out);
 		}
-		catalog->generation = l.generation;
 		catalog->revision = ++l.revision;
 		// An index is handed out only once a published version holds its pipeline, and a released key leaves the entries, so this
 		// covers every index the entries name.
@@ -739,7 +733,6 @@ namespace SceneRenderer
 			out.setIndex = entry.index != kNotReady ? entry.index : PipelineCatalog::kNone;
 			catalog->shadowEntries.emplace(key, out);
 		}
-		catalog->shadowGeneration = s.generation;
 		catalog->shadowFormat = l.input ? l.input->shadowFormat : DXGI_FORMAT_UNKNOWN;
 		catalog->shadowSetVersion = s.versions.published.Load();
 		for (std::size_t d = 0; d < kDrawFamilyLanes; ++d)

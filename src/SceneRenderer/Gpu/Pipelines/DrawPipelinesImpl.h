@@ -373,13 +373,11 @@ namespace SceneRenderer
 
 		struct KeyDifference
 		{
-			std::uint32_t bits = 0;
 			std::string fields;
 			void Field(const char* a_name, std::uint64_t a_from, std::uint64_t a_to)
 			{
 				if (a_from == a_to)
 					return;
-				bits += static_cast<std::uint32_t>(std::popcount(a_from ^ a_to));
 				fields += fmt::format("{}{} {:X} -> {:X} (bits {:X})", fields.empty() ? "" : ", ", a_name, a_from, a_to, a_from ^ a_to);
 			}
 		};
@@ -735,31 +733,26 @@ namespace SceneRenderer
 		}
 
 		// Build completions. Each callback pushes its artifact and wakes the lane, which drains them.
-		// A completion from before a target or format change is dropped by its generation.
 		struct MainDone
 		{
 			PipelineKey key;
-			std::uint32_t generation = 0;
 			Artifact artifact;
 			std::shared_ptr<const Live> live;
 		};
 		struct ShadowDone
 		{
 			ShadowPipelineKey key;
-			std::uint32_t generation = 0;
 			Artifact artifact;
 			std::shared_ptr<const Live> live;
 		};
 		struct FamilyDone
 		{
-			std::uint32_t generation = 0;
 			Artifact artifact;
 			std::shared_ptr<const Live> live;
 		};
 		struct ForwardDone
 		{
 			ForwardPipelineKey key;
-			std::uint32_t generation = 0;
 			Artifact artifact;
 			std::shared_ptr<const Live> live;
 		};
@@ -972,13 +965,8 @@ namespace SceneRenderer
 		struct FamilyCounters
 		{
 			std::atomic<std::uint32_t> requested{ 0 }, ready{ 0 }, failed{ 0 }, setPublishes{ 0 }, setWaits{ 0 }, zPipelines{ 0 }, zDepthOnly{ 0 };
-			void Zero()
-			{
-				for (auto* counter : { &requested, &ready, &failed, &zPipelines, &zDepthOnly })
-					counter->store(0, std::memory_order_relaxed);
-			}
 		};
-		/** @brief A forward pipeline: built, queued, or failed for good this generation. */
+		/** @brief A forward pipeline: built, queued, or failed for good. */
 		struct ForwardEntry
 		{
 			org::services::PipelinePayload built;
@@ -986,14 +974,10 @@ namespace SceneRenderer
 			bool requested = false;
 			bool failed = false;
 		};
-		/**
-		 * @brief One keyed family of the lane's pipelines. A change of what they are built for starts a new generation.
-		 * Queued builds still finish, and their completions are dropped.
-		 */
+		/** @brief One keyed family of the lane's pipelines. */
 		template <class Key, class Hash, class E, class Asked>
 		struct PipelineFamily
 		{
-			std::uint32_t generation = 0;
 			ankerl::unordered_dense::map<Key, E, Hash> entries;
 			std::uint32_t failedEntries = 0;
 			Asked asked;
@@ -1048,23 +1032,6 @@ namespace SceneRenderer
 					return;
 				refusedFull = false;
 				RetryBlocked(a_request);
-			}
-			void StartOver()
-			{
-				refusedFull = false;
-				entries.clear();
-				failedEntries = 0;
-				++generation;
-				counters.Zero();
-				// Every key is requested again once the new inputs are in.
-				programWaiters.clear();
-				blocked.clear();
-				for (const auto& request : asked) {
-					if constexpr (requires { request.first; })
-						blocked.push_back(request.first);
-					else
-						blocked.push_back(request);
-				}
 			}
 		};
 
@@ -1148,7 +1115,7 @@ namespace SceneRenderer
 			/** @brief A draw family's two pipelines, rebuilt with each new main set. */
 			struct FamilyLane
 			{
-				bool asked = false;  // built from here on, for every generation
+				bool asked = false;  // built from here on
 				bool requested = false;
 				bool failed = false;
 				bool programFailed = false;  // for good
@@ -1286,8 +1253,6 @@ namespace SceneRenderer
 			ankerl::unordered_dense::map<PipelineKey, std::uint32_t, PipelineKeyHash> recordedUse;
 			// Keys built from a recorded state the live one contradicted, built again once their first build finished.
 			std::vector<PipelineKey> rebuild;
-			// CS_DCLF_COLD_REFRACTION_MS: refraction Lighting keys left for play, and the delay before their builds.
-			std::uint32_t coldRefractionMs = 0;
 			// The stages finished before PrepareStages or the step, whichever came first, asked for its own (ShaderPrograms::CountStages).
 			static constexpr std::uint32_t kNoStageBase = ~0u;
 			std::atomic<std::uint32_t> stageBase{ kNoStageBase };
@@ -1439,10 +1404,8 @@ namespace SceneRenderer
 		 * pipeline. A key that a range cannot draw in fails, so its objects are not drawn.
 		 */
 		void TryRequestDeferred(const PipelineKey& a_key, std::uint32_t a_slot);
-		/** @brief Warns about an on-demand build, with its nearest requested relative. */
+		/** @brief Warns about an on-demand build. */
 		void LogOnDemandBuild(const PipelineKey& a_key, Api::ProgramFamily a_family, std::uint32_t a_slot) const;
-		/** @brief Starts the forward pipelines over, keeping the built ones for the process. */
-		void ResetForward();
 		/** @brief After a shader reload moved the sources, request every parked or failed key again. */
 		void RetryAfterSourcesMoved();
 		/**
@@ -1486,13 +1449,8 @@ namespace SceneRenderer
 		void TryRequestForward(const ForwardPipelineKey& a_key);
 		void TryRequestRefraction();
 		void TryRequestRefraction(Lane::Refraction& a_entry, bool a_lines);
-		/** @brief The forward targets changed, so every forward key is built again. */
-		void RecreateForward(const ForwardTargets& a_from, const ForwardTargets& a_to);
 		void AdmitFamiliesAndForward();
 		void PublishCatalog();
-		std::string NearestShadowKey(const ShadowPipelineKey& a_key) const;
-		/** @brief For warnings. The requested key with the fewest differing bits, and what differs. */
-		std::string NearestKey(const PipelineKey& a_key) const;
 		static std::string DescribeKey(const PipelineKey& a_key)
 		{
 			const auto family = KeyFamily(a_key.rasterFlags);

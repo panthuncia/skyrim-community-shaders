@@ -116,28 +116,6 @@ namespace SceneRenderer
 		impl->PostInput(*this);
 	}
 
-	std::string DrawPipelines::Impl::NearestShadowKey(const ShadowPipelineKey& a_key) const
-	{
-		const ShadowPipelineKey* nearest = nullptr;
-		KeyDifference best;
-		for (const auto& [key, entry] : lane.shadow.entries) {
-			if (key == a_key)
-				continue;
-			KeyDifference difference;
-			difference.Field("technique", key.technique, a_key.technique);
-			difference.Field("raster", key.rasterFlags, a_key.rasterFlags);
-			difference.Field("vertex layout", key.vertexLayout, a_key.vertexLayout);
-			difference.Field("view state", key.viewState, a_key.viewState);
-			if (!nearest || difference.bits < best.bits) {
-				nearest = &key;
-				best = std::move(difference);
-			}
-		}
-		if (!nearest)
-			return std::string("the first shadow pipeline");
-		return fmt::format("nearest requested shadow pipeline differs in {}", best.fields);
-	}
-
 	void DrawPipelines::Impl::TryRequestShadow(const ShadowPipelineKey& a_key)
 	{
 		auto& s = lane.shadow;
@@ -205,28 +183,26 @@ namespace SceneRenderer
 		if (startup && !precompile.playAskedShadow.contains(a_key))
 			precompile.backgroundShadow.insert_or_assign(a_key, background = std::make_shared<BackgroundBuild>());
 		RequestBuild([build, program] { return build(*program); },
-			[completions = completions, key = a_key, generation = s.generation, live = std::move(live), manifestIdentity = std::move(manifestIdentity),
+			[completions = completions, key = a_key, live = std::move(live), manifestIdentity = std::move(manifestIdentity),
 				expanded = precompile.expandedShadow.contains(a_key)](Artifact a_artifact) {
 				if (!a_artifact)
 					PipelineManifest::Get().Forget(std::string(kShadowPipelineTag), manifestIdentity);
 				else if (!expanded)
 					PipelineManifest::Get().Record(std::string(kShadowPipelineTag), manifestIdentity, {});
-				completions->shadow.Push({ key, generation, a_artifact, live });
+				completions->shadow.Push({ key, a_artifact, live });
 				WakePipelineLane();
 			},
 			std::move(background));
 		s.counters.requested.fetch_add(1, std::memory_order_relaxed);
 		if (!startup)
-			logger::warn("[DCLF] on-demand pipeline build: shadow technique {:08X}, raster {:X}, vertex layout {:016X}, view state {}, format {}, {}; {}", a_key.technique,
-				a_key.rasterFlags, a_key.vertexLayout, a_key.viewState, static_cast<int>(depthFormat), casters, NearestShadowKey(a_key));
+			logger::warn("[DCLF] on-demand pipeline build: shadow technique {:08X}, raster {:X}, vertex layout {:016X}, view state {}, format {}, {}", a_key.technique,
+				a_key.rasterFlags, a_key.vertexLayout, a_key.viewState, static_cast<int>(depthFormat), casters);
 	}
 
 	void DrawPipelines::Impl::AdmitShadow()
 	{
 		auto& s = lane.shadow;
 		completions->shadow.Drain([&](ShadowDone&& a_done) {
-			if (a_done.generation != s.generation)
-				return;
 			const auto& key = a_done.key;
 			const auto& artifact = a_done.artifact;
 			const auto found = s.entries.find(key);

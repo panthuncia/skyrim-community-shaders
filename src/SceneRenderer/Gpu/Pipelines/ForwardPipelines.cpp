@@ -89,6 +89,10 @@ namespace SceneRenderer
 		auto& viewTargets = input.viewTargets[a_view.index];
 		if (a_targets.colour == DXGI_FORMAT_UNKNOWN || a_targets.depth == DXGI_FORMAT_UNKNOWN || viewTargets == a_targets || !Enabled())
 			return;
+		if (viewTargets.colour != DXGI_FORMAT_UNKNOWN)
+			::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("the forward targets of view set {} changed (colour {} depth {} -> colour {} depth {}); they are fixed for the session",
+														   a_view.index, static_cast<int>(viewTargets.colour), static_cast<int>(viewTargets.depth), static_cast<int>(a_targets.colour),
+														   static_cast<int>(a_targets.depth)));
 		viewTargets = a_targets;
 		impl->PostInput(*this);
 	}
@@ -231,13 +235,13 @@ namespace SceneRenderer
 		if (expanded && precompile.forward.contains(a_key) && !precompile.playAskedForward.contains(a_key))
 			precompile.backgroundForward.insert_or_assign(a_key, background = std::make_shared<BackgroundBuild>());
 		RequestBuild([build, program] { return build(*program); },
-			[completions = completions, key = a_key, generation = f.generation, live = std::move(live), manifestIdentity = std::move(manifestIdentity),
+			[completions = completions, key = a_key, live = std::move(live), manifestIdentity = std::move(manifestIdentity),
 				expanded](Artifact a_artifact) {
 				if (!a_artifact)
 					PipelineManifest::Get().Forget(std::string(kForwardPipelineTag), manifestIdentity);
 				else if (!expanded)
 					PipelineManifest::Get().Record(std::string(kForwardPipelineTag), manifestIdentity, {});
-				completions->forward.Push({ key, generation, a_artifact, live });
+				completions->forward.Push({ key, a_artifact, live });
 				WakePipelineLane();
 			},
 			std::move(background));
@@ -247,25 +251,6 @@ namespace SceneRenderer
 			logger::warn("[DCLF] on-demand pipeline build: forward VS {:08X} PS {:08X} flags {:X} runtime VS {:08X} PS {:08X}, colour {} colour 2 {} depth {}",
 				a_key.vertexDescriptor, a_key.pixelDescriptor, a_key.flags, a_key.runtimeVertex, a_key.runtimePixel, static_cast<int>(forwardTargets.colour),
 				static_cast<int>(forwardTargets.colour2), static_cast<int>(forwardTargets.depth));
-	}
-
-	void DrawPipelines::Impl::RecreateForward(const ForwardTargets& a_from, const ForwardTargets& a_to)
-	{
-		auto& f = lane.forward;
-		// Built pipelines are kept for the process, because a recording may still draw with them.
-		logger::info("[DCLF] pipeline lane: forward targets colour {} depth {} -> colour {} depth {}; rebuilding {} forward pipelines", static_cast<int>(a_from.colour),
-			static_cast<int>(a_from.depth), static_cast<int>(a_to.colour), static_cast<int>(a_to.depth), f.entries.size());
-		ResetForward();
-	}
-
-	void DrawPipelines::Impl::ResetForward()
-	{
-		auto& f = lane.forward;
-		for (auto& entry : f.entries)
-			if (entry.second.built)
-				f.retired.push_back(std::move(entry.second.built));
-		f.StartOver();
-		lane.dirty = true;
 	}
 
 	org::services::PipelinePayload DrawPipelines::Impl::BuildRefraction(rhi::Device a_device, rhi::PipelineLayoutHandle a_layout, const ShaderPrograms::ShadowProgram* a_program,

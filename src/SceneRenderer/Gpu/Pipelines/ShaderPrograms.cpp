@@ -359,7 +359,7 @@ namespace SceneRenderer
 				continue;
 			drawFamilySources[f] = ReadShaderFile(family.sourcePath);
 			if (drawFamilySources[f].empty())
-				logger::warn("[DCLF] {} is missing; {}", family.sourcePath, family.nativeNote);
+				logger::warn("[DCLF] {} is missing; {} {}", family.sourcePath, family.name, LeftOutPhrase(false));
 		}
 		for (std::size_t f = 0; f < Extensions::kProgramFamilies; ++f) {
 			const auto& family = Extensions::ProgramFamilies()[f];
@@ -369,7 +369,7 @@ namespace SceneRenderer
 			if (!familySources[f].empty())
 				familyPulledSources[f] = PulledLightingSource(familySources[f], pulledOptions);
 			else
-				logger::warn("[DCLF] {} is missing; {}", family.sourcePath, family.nativeNote);
+				logger::warn("[DCLF] {} is missing; {} {}", family.sourcePath, family.name, LeftOutPhrase(false));
 		}
 		logger::info("[DCLF] SPIR-V builds of {}: {} shader files seen (sources generation {})", kSourcePath, dependencies.size(), generation);
 		if (ShaderDebug())
@@ -1477,7 +1477,7 @@ namespace SceneRenderer
 		auto& entry = *drawFamilyEntries[f];
 		FinishEntry(entry, nullptr, laneStats.failed, [&](std::size_t a_stage, const org::services::ShaderArtifact& a_artifact) {
 			static constexpr const char* kStages[] = { "VS", "PS", "VS (depth)", "PS (depth)", "VS (colour 2)", "PS (colour 2)" };
-			return fmt::format("SPIR-V build of {} {} failed; {}:\n{}", family.name, kStages[a_stage], family.nativeNote, a_artifact.diagnostics.substr(0, 1500));
+			return fmt::format("SPIR-V build of {} {} failed; it {}:\n{}", family.name, kStages[a_stage], LeftOutPhrase(false), a_artifact.diagnostics.substr(0, 1500));
 		});
 		if (entry.program) {
 			KeepColourPrograms(static_cast<Api::DrawFamily>(f), *entry.program);
@@ -1552,9 +1552,9 @@ namespace SceneRenderer
 					const auto& family = Extensions::ProgramFamilies()[f];
 					auto& entry = *familyEntries[f].find(id)->second;
 					FinishEntry(entry, &laneStats.ready, laneStats.failed, [&](std::size_t a_stage, const org::services::ShaderArtifact& a_artifact) {
-						return fmt::format("SPIR-V build of {} {}{} {:08X} failed; its {}:\n{}", family.name, a_stage == 0 || a_stage == 3 ? "VS" : "PS",
+						return fmt::format("SPIR-V build of {} {}{} {:08X} failed; its objects {}:\n{}", family.name, a_stage == 0 || a_stage == 3 ? "VS" : "PS",
 							a_stage >= 3 ? " (pulled)" : "", a_stage == 0 || a_stage == 3 ? vertex : pixel,
-							family.nativeNote, a_artifact.diagnostics.substr(0, 1500));
+							LeftOutPhrase(true), a_artifact.diagnostics.substr(0, 1500));
 					});
 					if (entry.program)
 						entry.program->vertexAttributes = entry.stages[0]->vertexAttributes;

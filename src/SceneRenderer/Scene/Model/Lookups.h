@@ -145,8 +145,6 @@ namespace SceneRenderer
 		// kNone means rejected. A texture still pending is absent, so its casters wait.
 		ankerl::unordered_dense::map<ID3D11ShaderResourceView*, std::uint32_t> shadowTextures;
 		ankerl::unordered_dense::map<ID3D11ShaderResourceView*, std::shared_ptr<const void>> shadowTextureOwners;
-		std::uint32_t pipelineSetGeneration = ~0u;
-		std::uint32_t shadowSetGeneration = ~0u;
 		// Moving shadowInputsSerial makes CommitSet retake members and waiting slots. It is unique across instances.
 		std::shared_ptr<const void> shadowInputs;
 		std::uint64_t shadowInputsSerial = 0;
@@ -205,7 +203,6 @@ namespace SceneRenderer
 		// A slot whose witness stands would resolve to what it holds, since a key changes only with a new binding version and a catalog is immutable.
 		const void* pipelineCatalog = nullptr;
 		std::uint64_t pipelineCatalogRevision = 0;
-		std::uint32_t pipelineCatalogGeneration = ~0u;
 		std::uint64_t pipelineInstance = 0;
 		std::vector<std::uint64_t> pipelineWitness;
 		// The used slots' keys last posted to the pipeline lane (DrawPipelines::PostUsedKeys).

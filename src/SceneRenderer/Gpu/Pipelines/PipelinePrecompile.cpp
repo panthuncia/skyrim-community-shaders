@@ -27,7 +27,6 @@
 #include <algorithm>
 #include <array>
 #include <bit>
-#include <charconv>
 #include <chrono>
 #include <optional>
 #include <string>
@@ -369,11 +368,6 @@ namespace SceneRenderer
 		if (p.started || !Enabled() || !HasTargetFormats())
 			return;
 		p.started = true;
-		if (const auto cold = ::Switches::Value("CS_DCLF_COLD_REFRACTION_MS"); !cold.empty()) {
-			std::from_chars(cold.data(), cold.data() + cold.size(), p.coldRefractionMs);
-			if (p.coldRefractionMs)
-				logger::info("[DCLF] pipeline precompile: refraction Lighting keys left for play, built {} ms after play asks (CS_DCLF_COLD_REFRACTION_MS)", p.coldRefractionMs);
-		}
 		if (::Switches::Value("CS_DCLF_PIPELINE_PRECOMPILE") == "0") {
 			logger::info("[DCLF] pipeline precompile: off (CS_DCLF_PIPELINE_PRECOMPILE=0); each pipeline builds when first drawn");
 			return;
@@ -641,16 +635,10 @@ namespace SceneRenderer
 	void DrawPipelines::Impl::AskStartupMain(const PrecompileJob& a_job, bool a_expanded)
 	{
 		auto& p = precompile;
-		std::uint32_t cold = 0;
 		for (const auto& key : a_job.main) {
 			const auto line = a_job.expandedMain.find(key);
 			if ((line != a_job.expandedMain.end()) != a_expanded)
 				continue;
-			if (p.coldRefractionMs && RasterRefraction(key.rasterFlags) && KeyFamily(key.rasterFlags) == Api::ProgramFamily::Count) {
-				++cold;
-				p.deferred.fetch_add(1, std::memory_order_relaxed);
-				continue;
-			}
 			if (!lane.asked.try_emplace(key, ~0u).second) {
 				p.deferred.fetch_add(1, std::memory_order_relaxed);
 				continue;
@@ -660,8 +648,6 @@ namespace SceneRenderer
 				p.expandedMain.insert_or_assign(key, line->second);
 			TryRequest(key);
 		}
-		if (cold)
-			logger::info("[DCLF] pipeline precompile: {} refraction Lighting keys left for play (CS_DCLF_COLD_REFRACTION_MS)", cold);
 	}
 
 	void DrawPipelines::Impl::AskStartupShadow(const PrecompileJob& a_job, bool a_expanded)

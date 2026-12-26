@@ -45,7 +45,6 @@ namespace Testing
 			{ .name = "CS_CAPTURE_BUDGET_MB", .defaultValue = "512" },
 			{ .name = "CS_CAPTURE_POSES", .type = Bool, .defaultValue = "1" },
 			{ .name = "CS_DCLF", .key = "dclf.enabled", .type = Bool, .defaultValue = "1" },
-			{ .name = "CS_DCLF_COLD_REFRACTION_MS", .key = "dclf.cold_refraction_ms", .type = Int, .defaultValue = "0" },
 			{ .name = "CS_DCLF_COVERAGE_STRICT", .key = "dclf.coverage_strict", .type = Bool, .defaultValue = "0" },
 			{ .name = "CS_DCLF_CULL", .key = "dclf.cull", .type = Enum, .defaultValue = "occlusion", .choices = "off|frustum|occlusion" },
 			{ .name = "CS_DCLF_FOLIAGE_CHECK", .key = "dclf.foliage_check", .type = Bool, .defaultValue = "0" },
