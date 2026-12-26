@@ -5,7 +5,6 @@
 #include "Utils/Setting.h"
 
 #include <array>
-#include <chrono>
 
 struct DoF : public PostProcessFeature
 {

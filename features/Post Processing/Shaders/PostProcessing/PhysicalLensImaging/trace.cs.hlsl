@@ -51,11 +51,9 @@ struct RayOutput
 
 // An includer with resources of its own defines PHYSICAL_LENS_TRACE_EXTRA_HANDLES and PHYSICAL_LENS_TRACE_EXTRA_RESOURCES
 // as its list's ORG_HANDLE and ORG_RESOURCE expansions, so one push block holds both.
-#define TRACE_RESOURCES(X)                               \
-	X(EXTERN, ImagingConstants, ImagingCB, 0)            \
-	X(EXTERN, CameraTableConstants, CameraTableCB, 1)    \
-	X(SRV, StructuredBuffer<RayInput>, InputRays, 0)     \
-	X(UAV, RWStructuredBuffer<RayOutput>, OutputRays, 0) \
+#define TRACE_RESOURCES(X)                            \
+	X(EXTERN, ImagingConstants, ImagingCB, 0)         \
+	X(EXTERN, CameraTableConstants, CameraTableCB, 1) \
 	X(UAV, RWTexture2DArray<float4>, CameraMaps, 1)
 #ifndef PHYSICAL_LENS_TRACE_EXTRA_HANDLES
 #	define PHYSICAL_LENS_TRACE_EXTRA_HANDLES
@@ -68,7 +66,6 @@ PHYSICAL_LENS_TRACE_EXTRA_RESOURCES
 ORG_RESOURCE(CBUFFER, ImagingConstants, ImagingCB, 0)
 ORG_RESOURCE(CBUFFER, CameraTableConstants, CameraTableCB, 1)
 #define SurfaceCount ORG_CB(ImagingCB).SurfaceCount
-#define RayCount ORG_CB(ImagingCB).RayCount
 #define SensorZ ORG_CB(ImagingCB).SensorZ
 #define Coating ORG_CB(ImagingCB).Coating
 #define Blades ORG_CB(ImagingCB).Blades

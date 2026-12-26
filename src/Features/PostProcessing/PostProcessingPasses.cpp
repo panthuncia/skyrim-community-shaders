@@ -313,12 +313,6 @@ namespace PostChain
 
 	RasterProgram::Viewport Builder::FullViewport() const { return { .width = shape.width, .height = shape.height }; }
 
-	RasterProgram::Viewport Builder::DynamicViewport() const
-	{
-		// After the upscale the dynamic part is the whole of kMAIN. A recording never follows the ratio.
-		return FullViewport();
-	}
-
 	void Builder::Draw(FullscreenDraw a_draw)
 	{
 		state.passes->Add(RenderGraph::AnchorPasses::Draw{ .name = Step(a_draw.name),

@@ -93,7 +93,7 @@ struct PhysicalLens : PostProcessFeature
 	DiffractionInputs DiffractionFor(unsigned width, unsigned height, bool a_mapped) const;
 	/// Whether two inputs give the same diffraction cache.
 	static bool DiffractionCacheEqual(const DiffractionInputs& a_left, const DiffractionInputs& a_right);
-	/// The ghost-wave cache's constants (stage left zero).
+	/// The ghost-wave cache's constants.
 	PhysicalLensGhostWave::Parameters GhostWaveFor() const;
 	/// The current lens model's ghost paths, MaxPaths entries. The version changes with every new model.
 	const std::vector<PhysicalLensOptics::GhostPath>& GhostPaths() const { return ghostPaths; }

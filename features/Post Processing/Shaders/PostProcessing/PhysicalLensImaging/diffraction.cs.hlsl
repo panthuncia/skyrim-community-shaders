@@ -1,12 +1,10 @@
 // trace.cs.hlsl's push block takes these lists after its own. Every name is its own handle.
 #include "Common/OrgResources.hlsli"
 #define PHYSICAL_LENS_WAVE_PUPIL_RESOURCES(X) X(EXTERN_LATCH, DiffractionConstants, Diffraction, 2) X(UAV, RWTexture2DArray<float4>, WavePupil, 2)
-#define PHYSICAL_LENS_WAVE_BOUNDARY_RESOURCES(X) X(SRV, StructuredBuffer<float4>, WaveBoundary, 3) X(UAV, RWStructuredBuffer<float4>, WaveBoundaryOutput, 0)
 #define PHYSICAL_LENS_WAVE_TRANSFORM_RESOURCES(X) X(SRV, Texture2DArray<float4>, WaveInput, 1) X(UAV, RWTexture2DArray<float4>, WaveTransform, 3) X(UAV, RWTexture2DArray<float4>, DiffractionPSF, 4)
 #define PHYSICAL_LENS_WAVE_KERNEL_RESOURCES(X) X(UAV, RWStructuredBuffer<float4>, WaveKernel, 5)
 #define PHYSICAL_LENS_WAVE_MAX_RESOURCES(X) X(UAV, RWTexture2DArray<float>, WaveMaxOutput, 3)
-#define PHYSICAL_LENS_WAVE_SURFACE_RESOURCES(X) X(SRV, StructuredBuffer<float4>, SurfaceNormalization, 2)
-#define PHYSICAL_LENS_TRACE_EXTRA_HANDLES PHYSICAL_LENS_WAVE_PUPIL_RESOURCES(ORG_HANDLE) PHYSICAL_LENS_WAVE_BOUNDARY_RESOURCES(ORG_HANDLE) PHYSICAL_LENS_WAVE_TRANSFORM_RESOURCES(ORG_HANDLE) PHYSICAL_LENS_WAVE_KERNEL_RESOURCES(ORG_HANDLE) PHYSICAL_LENS_WAVE_MAX_RESOURCES(ORG_HANDLE) PHYSICAL_LENS_WAVE_SURFACE_RESOURCES(ORG_HANDLE)
+#define PHYSICAL_LENS_TRACE_EXTRA_HANDLES PHYSICAL_LENS_WAVE_PUPIL_RESOURCES(ORG_HANDLE) PHYSICAL_LENS_WAVE_TRANSFORM_RESOURCES(ORG_HANDLE) PHYSICAL_LENS_WAVE_KERNEL_RESOURCES(ORG_HANDLE) PHYSICAL_LENS_WAVE_MAX_RESOURCES(ORG_HANDLE)
 #define PHYSICAL_LENS_TRACE_EXTRA_RESOURCES
 #include "PostProcessing/PhysicalLensImaging/trace.cs.hlsl"
 
@@ -111,5 +109,3 @@ PHYSICAL_LENS_WAVE_MAX_RESOURCES(ORG_RESOURCE)
 		peak = max(peak, WaveInput.Load(int4(id.xy * 2 + uint2(x, y), id.z, 0)).x);
 	WaveMaxOutput[id] = peak;
 }
-
-PHYSICAL_LENS_WAVE_SURFACE_RESOURCES(ORG_RESOURCE)

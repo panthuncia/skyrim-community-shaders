@@ -359,13 +359,8 @@ namespace PostChain
 		/** @brief The regions are offsets into a run's region of it. */
 		std::shared_ptr<const org::LatchBlock> LatchBlock() const;
 
-		/** @brief The whole of kMAIN. */
+		/** @brief The whole of kMAIN. The chain runs after the upscale, so dynamic resolution never makes it smaller. */
 		RasterProgram::Viewport FullViewport() const;
-		/**
-		* @brief For draws limited to the dynamic-resolution part. The whole of kMAIN: the chain runs after the
-		* upscale, where Upscaling locks dynamic resolution, so the dynamic part is the whole image.
-		*/
-		RasterProgram::Viewport DynamicViewport() const;
 
 		/** @brief Push words must match the program's, or the build fails. */
 		void Draw(FullscreenDraw a_draw);

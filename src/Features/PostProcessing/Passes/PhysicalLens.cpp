@@ -140,10 +140,10 @@ namespace PostChain
 		// The shaders' resource lists, in order. A pass binds registers, and every entry at a register
 		// takes what is bound there, so names that share a register share a binding.
 		// trace.cs.hlsl's TRACE_RESOURCES.
-		const Layout kTraceLayout{ { K::Cbv, 0 }, { K::Cbv, 1 }, { K::Srv, 0 }, { K::Uav, 0 }, { K::Uav, 1 } };
+		const Layout kTraceLayout{ { K::Cbv, 0 }, { K::Cbv, 1 }, { K::Uav, 1 } };
 		// diffraction.cs.hlsl: the trace list, then its own lists.
-		const Layout kWaveLayout{ { K::Cbv, 0 }, { K::Cbv, 1 }, { K::Srv, 0 }, { K::Uav, 0 }, { K::Uav, 1 }, { K::Latch, 2 }, { K::Uav, 2 }, { K::Srv, 3 },
-			{ K::Uav, 0 }, { K::Srv, 1 }, { K::Uav, 3 }, { K::Uav, 4 }, { K::Uav, 5 }, { K::Uav, 3 }, { K::Srv, 2 } };
+		const Layout kWaveLayout{ { K::Cbv, 0 }, { K::Cbv, 1 }, { K::Uav, 1 }, { K::Latch, 2 }, { K::Uav, 2 }, { K::Srv, 1 }, { K::Uav, 3 },
+			{ K::Uav, 4 }, { K::Uav, 5 }, { K::Uav, 3 } };
 		// flare.cs.hlsl's push block: optics, exposure, flare, pupil and planning lists.
 		const Layout kFlareLayout{ { K::Cbv, 0 }, { K::Srv, 2 }, { K::Srv, 5 }, { K::Latch, 1 }, { K::Srv, 0 }, { K::Srv, 1 }, { K::Uav, 0 }, { K::Uav, 1 },
 			{ K::Uav, 4 }, { K::Uav, 1 }, { K::Uav, 4 }, { K::Uav, 2 }, { K::Uav, 3 }, { K::Srv, 3 }, { K::Srv, 4 }, { K::Uav, 4 }, { K::Srv, 0 }, { K::Uav, 5 },
