@@ -15,7 +15,7 @@ struct EvaluateConstants
 	X(SRV, Texture2D<float4>, TAAMask, 0) \
 	X(SRV, Texture2D<float4>, NormalsWaterMask, 1) \
 	X(SRV, Texture2D<float4>, NormalsWaterMaskSwap, 2) \
-	X(UAV, RWTexture2D<unorm float>, ReactiveMask, 0) \
+	X(UAV, RWTexture2D<float>, ReactiveMask, 0) \
 	X(UAV, RWTexture2D<unorm float>, TransparencyCompositionMask, 1) \
 	X(LATCH, EvaluateConstants, Evaluate, 0)
 ORG_PUSH_BLOCK(ENCODE_TEXTURES_RESOURCES(ORG_HANDLE))
@@ -33,6 +33,6 @@ ENCODE_TEXTURES_RESOURCES(ORG_RESOURCE)
 	// z: how much the water faces the camera, zero elsewhere.
 	const float water = Evaluate.normalsSwap > 0 ? NormalsWaterMaskSwap.Load(pixel).z : NormalsWaterMask.Load(pixel).z;
 
-	ReactiveMask[dispatchID.xy] = taaMask.x * 0.1 + taaMask.y;
+	ReactiveMask[dispatchID.xy] = saturate(taaMask.x * 0.1 + taaMask.y);
 	TransparencyCompositionMask[dispatchID.xy] = water;
 }
