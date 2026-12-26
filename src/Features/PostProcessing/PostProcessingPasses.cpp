@@ -1241,11 +1241,14 @@ void PostProcessingPasses::BeforeTonemap(const RenderGraph::Engine::TonemapTarge
 		return;
 	}
 
-	const bool colorGraded = std::ranges::find(build->order, Index::ColorGrading) != build->order.end();
+	// The held build can be older than this frame's order, so the output copy goes by what the build draws. A build that grades without
+	// Composite has graded the pre-exposed scene, which is the exposure the picture should have. Dividing after its tonemap would undo that.
+	const auto draws = [&](Index a_index) { return std::ranges::find(build->order, a_index) != build->order.end(); };
+	const bool colorGraded = draws(Index::ColorGrading);
 	s.linear = linear;
 	s.readsPosted = RenderGraph::Engine::ImageSpace::TonemapReadsPosted();
 	s.colorGraded = colorGraded;
-	s.exposureResolved = exposureResolved;
+	s.exposureResolved = !linear || colorGraded || draws(Index::Composite);
 	s.readyBuild = build;
 	s.ready = true;
 	s.SetRunning();
