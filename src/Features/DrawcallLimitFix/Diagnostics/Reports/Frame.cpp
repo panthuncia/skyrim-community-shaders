@@ -94,6 +94,8 @@ void DCLF::Reports::Stats(std::uint32_t frame, SceneRenderer::FrameDriver::Count
 				if (draws.foliageChecked) {
 					logger::info("[DCLF] foliage ID check: {} pixels, {} outside the triangle they name, {} left out though they show, of {} left out as hidden",
 						draws.foliageChecked, draws.foliageOutside, draws.foliageMissed, draws.foliageHidden);
+					if (draws.foliageChecked != draws.foliagePixels)
+						logger::error("[DCLF] foliage lists: {} pixels counted but {} lit, so some are listed twice and others not at all", draws.foliagePixels, draws.foliageChecked);
 					// The motion's in pixels, the others' relative.
 					std::string line;
 					for (std::size_t t = 0; t < draws.foliageDiffers.size(); ++t)

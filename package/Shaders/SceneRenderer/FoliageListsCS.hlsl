@@ -127,7 +127,8 @@ ListedPixel ReadPixel(uint2 a_pixel, uint a_numbers)
 	return pixel;
 }
 
-// Each list's pixels, and the draws whose vertices they need.
+// Each list's pixels, and the draws whose vertices they need. A wave takes the lists its lanes hold one by one, and all its lanes stay in
+// the loop until the last is done: NVIDIA's Vulkan driver loses pixels when lanes leave it at different times.
 [numthreads(8, 8, 1)] void Count(uint2 a_pixel : SV_DispatchThreadID) {
 	RWByteAddressBuffer tables = ResourceDescriptorHeap[TablesIndex];
 	RWByteAddressBuffer count = ResourceDescriptorHeap[CountIndex];
@@ -140,18 +141,18 @@ ListedPixel ReadPixel(uint2 a_pixel, uint a_numbers)
 		if (unlit != 0)
 			count.InterlockedAdd(kCountFoliageUnlit, unlit, scratch);
 	}
-	bool pending = pixel.list != kNoList;
-	if (pending && tables.Load(ListBase(pixel.poser) + kFoliageListSeen) == 0)
+	if (pixel.list != kNoList && tables.Load(ListBase(pixel.poser) + kFoliageListSeen) == 0)
 		tables.InterlockedOr(ListBase(pixel.poser) + kFoliageListSeen, 1, scratch);
-	[loop] for (uint i = 0; i < kWaveLanes && pending; ++i)
+	uint left = pixel.list;
+	[loop] for (uint i = 0; i < kWaveLanes; ++i)
 	{
-		const uint list = WaveReadLaneFirst(pixel.list);
-		if (list == pixel.list) {
-			const uint pixels = WaveActiveCountBits(true);
-			if (WaveIsFirstLane())
-				tables.InterlockedAdd(ListBase(list) + kFoliageListPixels, pixels, scratch);
-			pending = false;
-		}
+		const uint list = WaveActiveMin(left);
+		if (list == kNoList)
+			break;
+		const uint pixels = WaveActiveCountBits(left == list);
+		if (WaveIsFirstLane())
+			tables.InterlockedAdd(ListBase(list) + kFoliageListPixels, pixels, scratch);
+		left = left == list ? kNoList : left;
 	}
 }
 
@@ -227,18 +228,22 @@ void StoreDispatch(RWByteAddressBuffer a_tables, uint a_args, uint a_total)
 	RWByteAddressBuffer tables = ResourceDescriptorHeap[TablesIndex];
 	RWByteAddressBuffer pixels = ResourceDescriptorHeap[PixelsIndex];
 	const ListedPixel pixel = ReadPixel(a_pixel, DrawNumbers());
-	bool pending = pixel.list != kNoList;
 	uint index = 0;
-	[loop] for (uint i = 0; i < kWaveLanes && pending; ++i)
+	uint left = pixel.list;
+	[loop] for (uint i = 0; i < kWaveLanes; ++i)
 	{
-		const uint list = WaveReadLaneFirst(pixel.list);
-		if (list == pixel.list) {
-			const uint taken = WaveActiveCountBits(true);
-			uint first = 0;
-			if (WaveIsFirstLane())
-				tables.InterlockedAdd(ListBase(list) + kFoliageListCursor, taken, first);
-			index = WaveReadLaneFirst(first) + WavePrefixCountBits(true);
-			pending = false;
+		const uint list = WaveActiveMin(left);
+		if (list == kNoList)
+			break;
+		const bool mine = left == list;
+		const uint taken = WaveActiveCountBits(mine), before = WavePrefixCountBits(mine);
+		uint first = 0;
+		if (WaveIsFirstLane())
+			tables.InterlockedAdd(ListBase(list) + kFoliageListCursor, taken, first);
+		first = WaveReadLaneFirst(first);
+		if (mine) {
+			index = first + before;
+			left = kNoList;
 		}
 	}
 	if (pixel.list == kNoList)

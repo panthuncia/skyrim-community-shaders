@@ -56,6 +56,10 @@ for (uint i = 0; i < n; ++i) { ... }
 A loop that waits on a wave-level exit gets the same care: give it a bound, and make its exit one compare
 (`package/Shaders/Effect.hlsl`, `DCLF_KEYED_DRAWS`' loop in `package/Shaders/Lighting.hlsl`).
 
+When the loop's body counts lanes or numbers them, keep every lane in it until the last is done: take the next value with `WaveActiveMin`
+over what each lane has left, and leave on a value all lanes share (`FoliageListsCS.hlsl`, `Count` and `Scatter`). With lanes leaving at
+different times, NVIDIA's Vulkan driver lost some of them. The same shader was right on D3D12.
+
 Where the uniform form of an algorithm is safe and the short-circuit form is not, select it for AMD with `CS_GPU_AMD`. The render
 graph's program service defines it for every ORG program on an AMD adapter (`src/RenderGraph/ProgramService.cpp`).
 `features/Drawcall Limit Fix/Shaders/DrawcallLimitFix/PortalPrograms.hlsli` uses it to run the portal programs' uniform scan.
