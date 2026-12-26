@@ -12,13 +12,10 @@ namespace RenderGraph::Engine::Targets
 		// --- Formats and descriptions ---
 
 		/** @brief 32-bit float depth, 16-bit with use16BitsDepth, D24S8 with a stencil, which wins. */
-		DepthFormats FormatsOf(const DepthStencilTargetProperties& a_props)
+		DxgiFormats::DepthFormats FormatsOf(const DepthStencilTargetProperties& a_props)
 		{
-			if (a_props.stencil)
-				return { DXGI_FORMAT_R24G8_TYPELESS, DXGI_FORMAT_D24_UNORM_S8_UINT, DXGI_FORMAT_R24_UNORM_X8_TYPELESS };
-			if (a_props.use16BitsDepth)
-				return { DXGI_FORMAT_R16_TYPELESS, DXGI_FORMAT_D16_UNORM, DXGI_FORMAT_R16_UNORM };
-			return { DXGI_FORMAT_R32_TYPELESS, DXGI_FORMAT_D32_FLOAT, DXGI_FORMAT_R32_FLOAT };
+			return DxgiFormats::DepthFormatsOf(a_props.stencil ? DXGI_FORMAT_R24G8_TYPELESS : a_props.use16BitsDepth ? DXGI_FORMAT_R16_TYPELESS :
+																													   DXGI_FORMAT_R32_TYPELESS);
 		}
 	}
 
@@ -121,7 +118,7 @@ namespace RenderGraph::Engine::Targets
 			if (!a_record.known)
 				return {};
 			const auto& props = a_record.props;
-			return { props.width, props.height, props.arraySize, 1, FormatsOf(props).texture, D3D11_BIND_DEPTH_STENCIL | D3D11_BIND_SHADER_RESOURCE, false, false, false };
+			return { props.width, props.height, props.arraySize, 1, FormatsOf(props).image, D3D11_BIND_DEPTH_STENCIL | D3D11_BIND_SHADER_RESOURCE, false, false, false };
 		}
 
 		Shape CubeShape(const CubeRecord& a_record)

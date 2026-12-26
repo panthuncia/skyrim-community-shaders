@@ -9,6 +9,7 @@
 #include "EnginePorts/Tripwire/ForeignDraws/SideObjects.h"
 #include "EnginePorts/Tripwire/Tripwire.h"
 #include "Features/TerrainBlending/TerrainBlendingPasses.h"
+#include "RenderGraph/DxgiFormats.h"
 #include "RenderGraph/ExternalWork.h"
 #include "RenderGraph/Frame/MemoryDemand.h"
 #include "RenderGraph/RenderGraphRuntime.h"
@@ -185,21 +186,6 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws::EngineMirrors
 			return resource ? resource.try_as<ID3D11Texture2D>() : nullptr;
 		}
 
-		/** @brief The format that reads the depth of a depth texture, or DXGI_FORMAT_UNKNOWN. */
-		DXGI_FORMAT DepthReadFormat(DXGI_FORMAT a_format)
-		{
-			switch (a_format) {
-			case DXGI_FORMAT_R24G8_TYPELESS:
-				return DXGI_FORMAT_R24_UNORM_X8_TYPELESS;
-			case DXGI_FORMAT_R32G8X24_TYPELESS:
-				return DXGI_FORMAT_R32_FLOAT_X8X24_TYPELESS;
-			case DXGI_FORMAT_R32_TYPELESS:
-				return DXGI_FORMAT_R32_FLOAT;
-			default:
-				return DXGI_FORMAT_UNKNOWN;
-			}
-		}
-
 		/**
 		 * @brief The engine texture whose mirror a view handle gets. While the render thread draws the world, Terrain Blending has its
 		 * blended depth in the engine's main depth view field. A plugin that takes the view on the game thread then means the main depth,
@@ -238,7 +224,7 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws::EngineMirrors
 				DescT desc{};
 				a_handle->GetDesc(&desc);
 				if constexpr (std::is_same_v<DescT, D3D11_SHADER_RESOURCE_VIEW_DESC>)
-					if (const auto depth = DepthReadFormat(mirror->shape.Format); depth != DXGI_FORMAT_UNKNOWN && desc.Format == DXGI_FORMAT_R32_FLOAT)
+					if (const auto depth = RenderGraph::DxgiFormats::DepthFormatsOf(mirror->shape.Format).srv; depth != DXGI_FORMAT_UNKNOWN && desc.Format == DXGI_FORMAT_R32_FLOAT)
 						desc.Format = depth;  // the blended depth's view, or already the depth's own format
 				winrt::com_ptr<ViewT> made;
 				if (FAILED(a_make(mirror->texture->texture.get(), &desc, made.put())) || !made) {
