@@ -609,7 +609,8 @@ namespace RenderGraph::Engine::Scaleform::Passes
 				const auto latchBuffer = region.buffer->GetAPIResource().GetHandle();
 				const std::uint64_t latchOffset = region.offset;
 				const RasterProgram* bound = nullptr;
-				std::uint32_t reference = 0;
+				// None sent yet: the list keeps the value an earlier pass set.
+				std::uint32_t reference = ~0u;
 				bool lines = false;
 				for (std::uint32_t i = 0; i < frame->commands.size(); ++i) {
 					const auto& command = frame->commands[i];
