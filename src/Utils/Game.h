@@ -267,11 +267,17 @@ namespace Util
 
 	/**
 	* @brief Whether the main view shows an interior cell, or a worldspace without sky or with fixed dimensions. The world map shows its
-	* worldspace, also when it is opened in an interior. The graph's shape follows the loaded cell instead (Frame::Vars::Interior), so
-	* opening the map builds no graph. Inside a snapshot capture it reads the game; elsewhere the adopted snapshot's core block
+	* worldspace, also when it is opened in an interior. The graph's size follows the loaded cell instead (Frame::Vars::Interior), so
+	* opening the map makes no targets again. Inside a snapshot capture it reads the game; elsewhere the adopted snapshot's core block
 	* (Snapshot::CoreFrame::noSky).
 	*/
 	bool IsInterior();
+
+	/**
+	* @brief Whether the main view shows this interior cell. False for an exterior cell, and for the player's interior while the world map
+	* opened in it draws a worldspace. Inside a snapshot capture only.
+	*/
+	bool ShowsInterior(const RE::TESObjectCELL* a_cell);
 
 	/** @brief Sun disc visibility in [0, 1] from its sky shader blend alpha; 0 when the sun is missing or hidden. */
 	float GetSunVisibility(const RE::Sun* a_sun);

@@ -546,10 +546,7 @@ namespace Util
 		if (!Snapshot::EngineReads::InCapture())
 			return Snapshot::Core().noSky;
 		auto tes = CS_ENGINE_READ(TES, CapturePoint, RE::TES::GetSingleton());
-		const auto* shaderState = CS_ENGINE_READ(ShaderManagerState, CapturePoint, globals::game::smState);
-		// The world map opened in an interior draws a worldspace while the cell stays loaded. The engine clears its flag for that time.
-		const bool showsCell = tes && tes->interiorCell && (!shaderState || shaderState->interior);
-		if (tes && !showsCell) {
+		if (tes && !ShowsInterior(tes->interiorCell)) {
 			if (auto worldSpace = tes->GetRuntimeData2().worldSpace) {
 				if (!worldSpace->flags.any(RE::TESWorldSpace::Flag::kNoSky, RE::TESWorldSpace::Flag::kFixedDimensions)) {
 					return false;
@@ -557,6 +554,13 @@ namespace Util
 			}
 		}
 		return true;
+	}
+
+	bool ShowsInterior(const RE::TESObjectCELL* a_cell)
+	{
+		// The world map opened in an interior draws a worldspace while the cell stays loaded. The engine clears its flag for that time.
+		const auto* shaderState = CS_ENGINE_READ(ShaderManagerState, CapturePoint, globals::game::smState);
+		return a_cell && a_cell->IsInteriorCell() && (!shaderState || shaderState->interior);
 	}
 
 	RE::TESWorldSpace* GetLandDataWorldspace(RE::TESWorldSpace* worldSpace)

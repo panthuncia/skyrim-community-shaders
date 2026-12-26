@@ -476,8 +476,7 @@ void PhysicalSky::Capture(Snapshot::Builder& a_builder)
 	Block block{};
 	block.worldspace = GetCurrentWorldspaceEditorID();
 	const auto* player = CS_ENGINE_READ(Player, CapturePoint, globals::game::player);
-	const auto* cell = player ? player->GetParentCell() : nullptr;
-	block.interior = cell && cell->IsInteriorCell();
+	block.interior = Util::ShowsInterior(player ? player->GetParentCell() : nullptr);
 	if (const auto* graphicsState = CS_ENGINE_READ(GraphicsState, CapturePoint, globals::game::graphicsState)) {
 		block.screenWidth = graphicsState->screenWidth;
 		block.screenHeight = graphicsState->screenHeight;
