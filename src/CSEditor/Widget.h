@@ -5,6 +5,7 @@
 #include "UndoHistory.h"
 #include "Util.h"
 #include "Utils/Form.h"
+#include "Utils/GameThread.h"
 #include <algorithm>
 #include <array>
 #include <string_view>
@@ -262,14 +263,11 @@ public:
 	/** @brief Save widget-specific settings to the internal JSON object. Must be implemented by subclasses. */
 	virtual void SaveSettings() = 0;
 
-	/** @brief Game thread. Apply the current widget settings to the live game form. Must be implemented by subclasses. Call RequestApply. */
-	virtual void ApplyChanges() = 0;
-
 	/**
-	 * @brief Applies the widget's settings to its form on the game thread: now on a game hook or task, else through the game-thread
-	 * queue. A widget is deleted only from the ImGui frame, after a confirmation popup, so the queued apply never outlives it.
+	 * @brief Applies a copy of the widget's settings to its form on the game thread: now on a game hook or task, else through the
+	 * game-thread queue. A widget is deleted only from the ImGui frame, after a confirmation popup, so the queued apply never outlives it.
 	 */
-	void RequestApply();
+	virtual void RequestApply() = 0;
 
 	/** @brief Revert widget settings to the last loaded state. Default implementation calls LoadSettings. */
 	virtual void RevertChanges() { LoadSettings(); }
@@ -560,6 +558,10 @@ public:
 		settings = vanillaSettings;
 		RequestApply();
 	}
+	void RequestApply() override
+	{
+		GameThread::Write(GameWrite::kEditorApplyWidget, [this, edits = settings] { ApplyChanges(edits); });
+	}
 	bool HasUnsavedChanges() const override { return !(settings == originalSettings); }
 	UndoHistory::SnapshotPtr CaptureEdits() const override { return UndoHistory::Capture(settings); }
 	void RestoreEdits(const UndoHistory::Snapshot& snapshot) override
@@ -569,6 +571,9 @@ public:
 	}
 
 protected:
+	/** @brief Game thread. Writes edits to the live game form. The menu may be changing settings meanwhile: read only edits. */
+	virtual void ApplyChanges(const Settings& edits) = 0;
+
 	/** @brief Records the form's current settings as both its vanilla and its saved state. Call once the
 	 *  constructor has read them from the game. */
 	void CaptureVanillaSettings() { vanillaSettings = originalSettings = settings; }
@@ -633,5 +638,5 @@ public:
 	const char* GetWidgetTypeName() const override { return ""; }
 	void LoadSettings() override {}
 	void SaveSettings() override {}
-	void ApplyChanges() override {}
+	void RequestApply() override {}
 };

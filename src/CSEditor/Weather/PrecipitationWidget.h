@@ -63,8 +63,8 @@ public:
 	/** @brief Serializes current precipitation settings to the JSON blob. */
 	void SaveSettings() override;
 
-	/** @brief Writes the current settings into the game's particle data and reloads the live texture. */
-	void ApplyChanges() override;
+	/** @brief Writes the edits into the game's particle data and reloads the live texture. */
+	void ApplyChanges(const Settings& edits) override;
 
 	/** @brief Reverts settings to vanilla values, clears texture caches, and re-applies. */
 	void RevertChanges() override;

@@ -243,28 +243,28 @@ void PrecipitationWidget::SaveSettings()
 	SaveSettingsToJson();
 }
 
-void PrecipitationWidget::ApplyChanges()
+void PrecipitationWidget::ApplyChanges(const Settings& edits)
 {
 	if (!precipitation)
 		return;
 
 	using DataID = RE::BGSShaderParticleGeometryData::DataID;
 
-	precipitation->GetSettingRef(DataID::kGravityVelocity).f = settings.gravityVelocity;
-	precipitation->GetSettingRef(DataID::kRotationVelocity).f = settings.rotationVelocity;
-	precipitation->GetSettingRef(DataID::kParticleSizeX).f = settings.particleSizeX;
-	precipitation->GetSettingRef(DataID::kParticleSizeY).f = settings.particleSizeY;
-	precipitation->GetSettingRef(DataID::kCenterOffsetMin).f = settings.centerOffsetMin;
-	precipitation->GetSettingRef(DataID::kCenterOffsetMax).f = settings.centerOffsetMax;
-	precipitation->GetSettingRef(DataID::kStartRotationRange).f = settings.startRotationRange;
-	precipitation->GetSettingRef(DataID::kNumSubtexturesX).i = settings.numSubtexturesX;
-	precipitation->GetSettingRef(DataID::kNumSubtexturesY).i = settings.numSubtexturesY;
-	precipitation->GetSettingRef(DataID::kParticleType).i = settings.particleType;
-	precipitation->GetSettingRef(DataID::kBoxSize).i = settings.boxSize;
-	precipitation->GetSettingRef(DataID::kParticleDensity).f = settings.particleDensity;
+	precipitation->GetSettingRef(DataID::kGravityVelocity).f = edits.gravityVelocity;
+	precipitation->GetSettingRef(DataID::kRotationVelocity).f = edits.rotationVelocity;
+	precipitation->GetSettingRef(DataID::kParticleSizeX).f = edits.particleSizeX;
+	precipitation->GetSettingRef(DataID::kParticleSizeY).f = edits.particleSizeY;
+	precipitation->GetSettingRef(DataID::kCenterOffsetMin).f = edits.centerOffsetMin;
+	precipitation->GetSettingRef(DataID::kCenterOffsetMax).f = edits.centerOffsetMax;
+	precipitation->GetSettingRef(DataID::kStartRotationRange).f = edits.startRotationRange;
+	precipitation->GetSettingRef(DataID::kNumSubtexturesX).i = edits.numSubtexturesX;
+	precipitation->GetSettingRef(DataID::kNumSubtexturesY).i = edits.numSubtexturesY;
+	precipitation->GetSettingRef(DataID::kParticleType).i = edits.particleType;
+	precipitation->GetSettingRef(DataID::kBoxSize).i = edits.boxSize;
+	precipitation->GetSettingRef(DataID::kParticleDensity).f = edits.particleDensity;
 	auto& particleTexture = precipitation->GetRuntimeData().particleTexture;
-	particleTexture.textureName = settings.particleTexture.c_str();
-	ApplyLiveParticleTexture(settings.particleTexture);
+	particleTexture.textureName = edits.particleTexture.c_str();
+	ApplyLiveParticleTexture(edits.particleTexture);
 	Widget::ForceCurrentWeatherReinit();
 }
 
@@ -314,9 +314,6 @@ void PrecipitationWidget::RevertChanges()
 {
 	settings = vanillaSettings;
 	strncpy_s(textureBuffer, sizeof(textureBuffer), settings.particleTexture.c_str(), _TRUNCATE);
-	lastAppliedTexture.clear();
-	lastAppliedPrecip.reset();
-	lastInvalidTexture.clear();
 	lastCheckedBuffer.clear();
 	lastCheckedExists = false;
 	RequestApply();

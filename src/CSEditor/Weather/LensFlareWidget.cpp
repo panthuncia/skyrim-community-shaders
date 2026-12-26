@@ -60,13 +60,13 @@ void LensFlareWidget::SaveSettings()
 	SaveSettingsToJson();
 }
 
-void LensFlareWidget::ApplyChanges()
+void LensFlareWidget::ApplyChanges(const Settings& edits)
 {
 	if (!lensFlare)
 		return;
 
-	lensFlare->fadeDistRadiusScale = settings.fadeDistRadiusScale;
-	lensFlare->colorInfluence = settings.colorInfluence;
+	lensFlare->fadeDistRadiusScale = edits.fadeDistRadiusScale;
+	lensFlare->colorInfluence = edits.colorInfluence;
 }
 
 std::vector<Widget::SearchResult> LensFlareWidget::CollectSearchableSettings() const

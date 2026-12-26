@@ -326,7 +326,7 @@ void CellLightingWidget::SaveSettings()
 	originalSettings = settings;
 }
 
-void CellLightingWidget::ApplyChanges()
+void CellLightingWidget::ApplyChanges(const Settings& edits)
 {
 	if (!cell || !cell->IsInteriorCell())
 		return;
@@ -336,30 +336,30 @@ void CellLightingWidget::ApplyChanges()
 		return;
 
 	// Apply basic colors
-	Float3ToColor(settings.ambient, lighting->ambient);
-	Float3ToColor(settings.directional, lighting->directional);
-	Float3ToColor(settings.fogColorNear, lighting->fogColorNear);
-	Float3ToColor(settings.fogColorFar, lighting->fogColorFar);
+	Float3ToColor(edits.ambient, lighting->ambient);
+	Float3ToColor(edits.directional, lighting->directional);
+	Float3ToColor(edits.fogColorNear, lighting->fogColorNear);
+	Float3ToColor(edits.fogColorFar, lighting->fogColorFar);
 
 	// Apply fog properties
-	lighting->fogNear = settings.fogNear;
-	lighting->fogFar = settings.fogFar;
-	lighting->fogPower = settings.fogPower;
-	lighting->fogClamp = settings.fogClamp;
+	lighting->fogNear = edits.fogNear;
+	lighting->fogFar = edits.fogFar;
+	lighting->fogPower = edits.fogPower;
+	lighting->fogClamp = edits.fogClamp;
 
 	// Apply advanced properties
-	lighting->directionalFade = settings.directionalFade;
-	lighting->clipDist = settings.clipDist;
-	lighting->lightFadeStart = settings.lightFadeStart;
-	lighting->lightFadeEnd = settings.lightFadeEnd;
-	lighting->directionalXY = settings.directionalXY;
-	lighting->directionalZ = settings.directionalZ;
+	lighting->directionalFade = edits.directionalFade;
+	lighting->clipDist = edits.clipDist;
+	lighting->lightFadeStart = edits.lightFadeStart;
+	lighting->lightFadeEnd = edits.lightFadeEnd;
+	lighting->directionalXY = edits.directionalXY;
+	lighting->directionalZ = edits.directionalZ;
 
-	settings.dalc.Write(lighting->directionalAmbientLightingColors);
+	edits.dalc.Write(lighting->directionalAmbientLightingColors);
 
 	lighting->lightingTemplateInheritanceFlags.reset();
 	for (const auto& flag : kInheritFlags) {
-		if (settings.*flag.setting)
+		if (edits.*flag.setting)
 			lighting->lightingTemplateInheritanceFlags.set(flag.bit);
 	}
 }

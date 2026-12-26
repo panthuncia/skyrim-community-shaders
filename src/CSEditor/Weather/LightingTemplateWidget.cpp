@@ -163,32 +163,27 @@ void LightingTemplateWidget::DrawDALCSettings()
 
 #undef I18N_KEY_PREFIX
 
-void LightingTemplateWidget::ApplyChanges()
-{
-	SetLightingTemplateValues();
-}
-
-void LightingTemplateWidget::SetLightingTemplateValues()
+void LightingTemplateWidget::ApplyChanges(const Settings& edits)
 {
 	auto& data = lightingTemplate->data;
 
-	Float3ToColor(settings.ambient, data.ambient);
-	Float3ToColor(settings.directional, data.directional);
-	Float3ToColor(settings.fogColorNear, data.fogColorNear);
-	Float3ToColor(settings.fogColorFar, data.fogColorFar);
+	Float3ToColor(edits.ambient, data.ambient);
+	Float3ToColor(edits.directional, data.directional);
+	Float3ToColor(edits.fogColorNear, data.fogColorNear);
+	Float3ToColor(edits.fogColorFar, data.fogColorFar);
 
-	data.fogNear = settings.fogNear;
-	data.fogFar = settings.fogFar;
-	data.directionalXY = static_cast<std::uint32_t>(settings.directionalXY);
-	data.directionalZ = static_cast<std::uint32_t>(settings.directionalZ);
-	data.directionalFade = settings.directionalFade;
-	data.clipDist = settings.clipDist;
-	data.fogPower = settings.fogPower;
-	data.fogClamp = settings.fogClamp;
-	data.lightFadeStart = settings.lightFadeStart;
-	data.lightFadeEnd = settings.lightFadeEnd;
+	data.fogNear = edits.fogNear;
+	data.fogFar = edits.fogFar;
+	data.directionalXY = static_cast<std::uint32_t>(edits.directionalXY);
+	data.directionalZ = static_cast<std::uint32_t>(edits.directionalZ);
+	data.directionalFade = edits.directionalFade;
+	data.clipDist = edits.clipDist;
+	data.fogPower = edits.fogPower;
+	data.fogClamp = edits.fogClamp;
+	data.lightFadeStart = edits.lightFadeStart;
+	data.lightFadeEnd = edits.lightFadeEnd;
 
-	settings.dalc.Write(lightingTemplate->directionalAmbientLightingColors);
+	edits.dalc.Write(lightingTemplate->directionalAmbientLightingColors);
 }
 
 void LightingTemplateWidget::LoadLightingTemplateValues()

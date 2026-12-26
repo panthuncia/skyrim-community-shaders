@@ -76,8 +76,8 @@ public:
 	/** @brief Serializes current cell lighting settings to the JSON blob. */
 	void SaveSettings() override;
 
-	/** @brief Writes the current settings into the game's cell lighting data. */
-	void ApplyChanges() override;
+	/** @brief Writes the edits into the game's cell lighting data. */
+	void ApplyChanges(const Settings& edits) override;
 
 	/** @brief Collects all searchable cell lighting settings for the search dropdown. */
 	std::vector<SearchResult> CollectSearchableSettings() const override;

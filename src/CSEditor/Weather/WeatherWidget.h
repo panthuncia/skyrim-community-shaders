@@ -118,14 +118,14 @@ public:
 	/** @brief Whether the editor lets weathers inherit and this one has a parent to inherit from. */
 	bool InheritsFromParent() const;
 
-	/** @brief Writes the current widget settings into the game's TESWeather data. */
-	void SetWeatherValues();
+	/** @brief Writes the edits into the game's TESWeather data. */
+	void ApplyChanges(const Settings& edits) override;
 
 	/** @brief Reads the game's TESWeather data into the widget settings. */
 	void LoadWeatherValues();
 
-	/** @brief Applies the current settings to the game's weather form. */
-	void ApplyChanges() override;
+	/** @brief Applies the settings to the weather form, reinitializes the weather when a form reference changed, and hands inherited values to the children. */
+	void RequestApply() override;
 
 	/** @brief Reverted form references are only read when the weather reinitializes. */
 	void RevertChanges() override
