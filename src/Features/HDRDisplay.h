@@ -7,7 +7,6 @@
 #include <dxgi.h>
 #include <functional>
 #include <mutex>
-#include <unordered_map>
 
 struct HDRDisplay : public Feature
 {
@@ -74,8 +73,6 @@ public:
 	void PreCreateRenderTargets();
 	/** @brief Creates the HDR, output and UI textures and declares the render graph's composite. */
 	virtual void SetupResources() override;
-	/** @brief Releases the patched blend states. */
-	virtual void ClearShaderCache() override;
 	/** @brief Installs HDR pipeline hooks when the Upscaling feature is not loaded. */
 	virtual void PostPostLoad() override;
 
@@ -103,19 +100,7 @@ public:
 	void ApplyHDR();
 
 	/**
-	 * @brief Returns a patched blend state with corrected alpha blending for HDR UI compositing.
-	 * @param original The original blend state to potentially patch.
-	 * @return The patched blend state, or the original if no patch is needed.
-	 */
-	ID3D11BlendState* GetPatchedAlphaBlendState(ID3D11BlendState* original);
-
-	/**
-	 * @brief Whether render target 0 is the separate UI texture, where the UI coverage alpha is accumulated.
-	 */
-	bool IsUICoverageTargetBound() const;
-
-	/**
-	 * @brief Installs swap chain Present vtable hooks and OMSetBlendState detour for HDR pipeline.
+	 * @brief Installs the hook at the bottom of the swap chain's Present chain.
 	 * @param swapChain The DXGI swap chain to hook.
 	 * @param originalPresent Present before other plugins patched its vtable slot.
 	 */
@@ -225,19 +210,4 @@ private:
 	bool pendingHDREnable = false;
 	bool hdrEnabledForFrame = false;
 	bool presentSuppressed = false;
-	struct PatchedBlendState
-	{
-		winrt::com_ptr<ID3D11BlendState> original;
-		winrt::com_ptr<ID3D11BlendState> patched;
-	};
-	std::unordered_map<ID3D11BlendState*, PatchedBlendState> patchedBlendStateCache;
-
-	HRESULT PresentToSwapChain(IDXGISwapChain* swapChain, UINT syncInterval, UINT flags);
-	void DrawImGuiForPresent();
-	HRESULT RunPresentChainWithHDR(
-		IDXGISwapChain* swapChain,
-		UINT syncInterval,
-		UINT flags,
-		const std::function<HRESULT(IDXGISwapChain*, UINT, UINT)>& presentChain,
-		const std::function<HRESULT(IDXGISwapChain*, UINT, UINT, const std::function<HRESULT(IDXGISwapChain*, UINT, UINT)>&)>& frameEnd);
 };

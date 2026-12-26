@@ -8,7 +8,6 @@
 #include "Buffer.h"
 #include "Effects11.h"
 #include "EnginePorts/Targets/EngineTargets.h"
-#include "EnginePorts/Tripwire/Tripwire.h"
 #include "Features/HDRDisplay/HDRDisplayPasses.h"
 #include "Globals.h"
 #include "I18n/I18n.h"
@@ -978,164 +977,16 @@ namespace
 		}
 		static inline REL::Relocation<decltype(thunk)> func;
 	};
-
-	// Vtable slot 35 — patches alpha blend to [One, InvSrcAlpha, Add] when UI is composited from a
-	// separate buffer. Mods using [InvSrcAlpha, Zero] (e.g. IED) write alpha*(1-alpha) instead
-	// of alpha, causing ~94% scene bleed through opaque windows in the HDROutputCS composite.
-	// Only states set while the UI target is bound are patched, so other passes keep the alpha they write.
-	struct ID3D11DeviceContext_OMSetBlendState
-	{
-		static void WINAPI thunk(ID3D11DeviceContext* This, ID3D11BlendState* pBlendState, const FLOAT BlendFactor[4], UINT SampleMask)
-		{
-			// Another plugin's bind keeps its own state and is judged as that plugin's (ForeignDraws).
-			const auto caller = _ReturnAddress();
-			const RenderGraph::Engine::Tripwire::ForeignDraws::OuterCaller outer(caller);
-			if (RenderGraph::Engine::Tripwire::ForeignDraws::IsForeign(caller))
-				return func(This, pBlendState, BlendFactor, SampleMask);
-			if (pBlendState) {
-				auto& hdr = globals::features::hdrDisplay;
-				const bool separateUICapture = hdr.loaded && hdr.uiTexture && hdr.IsHDREnabledForFrame();
-				if (separateUICapture) {
-					auto* patched = hdr.GetPatchedAlphaBlendState(pBlendState);
-					if (patched != pBlendState && hdr.IsUICoverageTargetBound())
-						pBlendState = patched;
-				}
-			}
-			func(This, pBlendState, BlendFactor, SampleMask);
-		}
-		static inline REL::Relocation<decltype(thunk)> func;
-	};
 }
 
 void HDRDisplay::InstallSwapChainPresentHooks(IDXGISwapChain* swapChain, std::uintptr_t originalPresent)
 {
 	stl::detour_vfunc<8, SwapChainPresentBottom>(swapChain, originalPresent);
-	stl::detour_vfunc<35, ID3D11DeviceContext_OMSetBlendState>(globals::d3d::context);
 }
 
 HRESULT WINAPI HDRDisplay::PresentBelowHooks(IDXGISwapChain* swapChain, UINT syncInterval, UINT flags)
 {
 	return SwapChainPresentBottom::func(swapChain, syncInterval, flags);
-}
-
-bool HDRDisplay::IsUICoverageTargetBound() const
-{
-	winrt::com_ptr<ID3D11RenderTargetView> bound;
-	globals::d3d::context->OMGetRenderTargets(1, bound.put(), nullptr);
-	return bound && uiTexture && bound.get() == uiTexture->rtv.get();
-}
-
-ID3D11BlendState* HDRDisplay::GetPatchedAlphaBlendState(ID3D11BlendState* original)
-{
-	auto it = patchedBlendStateCache.find(original);
-	if (it != patchedBlendStateCache.end())
-		return it->second.patched ? it->second.patched.get() : original;
-
-	auto& entry = patchedBlendStateCache[original];
-	entry.original.copy_from(original);
-
-	D3D11_BLEND_DESC desc{};
-	original->GetDesc(&desc);
-
-	const int slotCount = desc.IndependentBlendEnable ? 8 : 1;
-	bool needsPatch = false;
-	for (int i = 0; i < slotCount; i++) {
-		const auto& rt = desc.RenderTarget[i];
-		if (rt.BlendEnable &&
-			(rt.SrcBlendAlpha != D3D11_BLEND_ONE ||
-				rt.DestBlendAlpha != D3D11_BLEND_INV_SRC_ALPHA ||
-				rt.BlendOpAlpha != D3D11_BLEND_OP_ADD)) {
-			needsPatch = true;
-			break;
-		}
-	}
-
-	if (!needsPatch) {
-		return original;
-	}
-
-	for (int i = 0; i < slotCount; i++) {
-		auto& rt = desc.RenderTarget[i];
-		if (rt.BlendEnable) {
-			rt.SrcBlendAlpha = D3D11_BLEND_ONE;
-			rt.DestBlendAlpha = D3D11_BLEND_INV_SRC_ALPHA;
-			rt.BlendOpAlpha = D3D11_BLEND_OP_ADD;
-		}
-	}
-	if (!desc.IndependentBlendEnable) {
-		for (int i = 1; i < 8; i++)
-			desc.RenderTarget[i] = desc.RenderTarget[0];
-	}
-
-	winrt::com_ptr<ID3D11BlendState> patched;
-	if (FAILED(globals::d3d::device->CreateBlendState(&desc, patched.put()))) {
-		return original;
-	}
-
-	auto* raw = patched.get();
-	entry.patched = std::move(patched);
-	return raw;
-}
-
-HRESULT HDRDisplay::PresentToSwapChain(IDXGISwapChain* swapChain, UINT syncInterval, UINT flags)
-{
-	return SwapChainPresentBottom::TimedPresent(swapChain, syncInterval, flags);
-}
-
-void HDRDisplay::DrawImGuiForPresent()
-{
-	if (UsesDeferredPresentComposite() && uiTexture && uiTexture->rtv && uiTexture->resource) {
-		ID3D11RenderTargetView* uiRTV = uiTexture->rtv.get();
-		D3D11_TEXTURE2D_DESC texDesc{};
-		uiTexture->resource->GetDesc(&texDesc);
-
-		if (texDesc.Width > 0) {
-			globals::d3d::context->OMSetRenderTargets(1, &uiRTV, nullptr);
-
-			D3D11_VIEWPORT uiViewport{};
-			uiViewport.Width = static_cast<float>(texDesc.Width);
-			uiViewport.Height = static_cast<float>(texDesc.Height);
-			uiViewport.MinDepth = 0.0f;
-			uiViewport.MaxDepth = 1.0f;
-			globals::d3d::context->RSSetViewports(1, &uiViewport);
-		}
-	} else {
-		auto& data = CS_ENGINE_READ(Renderer, Other, globals::game::renderer)->GetRuntimeData().renderTargets[RE::RENDER_TARGET::kFRAMEBUFFER];
-		{
-			auto* rtv = RenderGraph::Engine::Tripwire::Unwrap(data.RTV);  // the field holds a handle
-			globals::d3d::context->OMSetRenderTargets(1, &rtv, nullptr);
-		}
-	}
-}
-
-HRESULT HDRDisplay::RunPresentChainWithHDR(
-	IDXGISwapChain* swapChain,
-	UINT syncInterval,
-	UINT flags,
-	const std::function<HRESULT(IDXGISwapChain*, UINT, UINT)>& presentChain,
-	const std::function<HRESULT(IDXGISwapChain*, UINT, UINT, const std::function<HRESULT(IDXGISwapChain*, UINT, UINT)>&)>& frameEnd)
-{
-	if (UsesDeferredPresentComposite()) {
-		DeferredPresentCleanupScope cleanup{ *this };
-		{
-			PresentSuppressionScope suppress;
-			const HRESULT suppressedResult = presentChain(swapChain, syncInterval, flags);
-			if (suppressedResult != S_OK) {
-				logger::warn("Suppressed presentChain returned {:08X} (expected S_OK)", static_cast<unsigned>(suppressedResult));
-				return suppressedResult;
-			}
-		}
-
-		ID3D11RenderTargetView* nullRTV = nullptr;
-		globals::d3d::context->OMSetRenderTargets(1, &nullRTV, nullptr);
-		ApplyHDR();
-		// The suppressed chain left the frame's end to this present, so HDR output is a step of the UI stage.
-		return frameEnd(swapChain, syncInterval, flags, [this](IDXGISwapChain* a_swapChain, UINT a_syncInterval, UINT a_flags) {
-			return PresentToSwapChain(a_swapChain, a_syncInterval, a_flags);
-		});
-	}
-
-	return presentChain(swapChain, syncInterval, flags);
 }
 
 HRESULT HDRDisplay::HandleSwapChainPresent(
@@ -1145,37 +996,31 @@ HRESULT HDRDisplay::HandleSwapChainPresent(
 	const std::function<HRESULT(IDXGISwapChain*, UINT, UINT)>& presentChain,
 	const std::function<HRESULT(IDXGISwapChain*, UINT, UINT, const std::function<HRESULT(IDXGISwapChain*, UINT, UINT)>&)>& frameEnd)
 {
-	D3D11_VIEWPORT savedViewport{};
-	UINT viewportCount = 1;
-	globals::d3d::context->RSGetViewports(&viewportCount, &savedViewport);
-
 	// Minimized or being resized: no HDR or UI composite this frame (upscaling is suspended too). An unfocused window still composes:
 	// it can be seen on another monitor, and with HDR on only the composite writes the back buffer.
-	if (Upscaling::IsUpscalerSuspended()) {
+	const bool suspended = Upscaling::IsUpscalerSuspended();
+	if (suspended)
 		ClearUIBuffer();
-		{
-			ZoneScopedN("CS.Present.Overlay");
-			auto& framebuffer = CS_ENGINE_READ(Renderer, Other, globals::game::renderer)->GetRuntimeData().renderTargets[RE::RENDER_TARGET::kFRAMEBUFFER];
-			auto* rtv = RenderGraph::Engine::Tripwire::Unwrap(framebuffer.RTV);
-			globals::d3d::context->OMSetRenderTargets(1, &rtv, nullptr);
-			globals::menu->DrawOverlay();
-		}
-		globals::d3d::context->RSSetViewports(1, &savedViewport);
-		return presentChain(swapChain, syncInterval, flags);
-	}
-
-	{
-		ZoneScopedN("CS.Present.ImGuiTarget");
-		DrawImGuiForPresent();
-	}
 	{
 		ZoneScopedN("CS.Present.Overlay");
 		globals::menu->DrawOverlay();
 	}
-	globals::d3d::context->RSSetViewports(1, &savedViewport);
+	if (suspended || !UsesDeferredPresentComposite())
+		return presentChain(swapChain, syncInterval, flags);
 
 	ZoneScopedN("CS.Present.HdrChain");
-	return RunPresentChainWithHDR(swapChain, syncInterval, flags, presentChain, frameEnd);
+	DeferredPresentCleanupScope cleanup{ *this };
+	{
+		PresentSuppressionScope suppress;
+		const HRESULT suppressedResult = presentChain(swapChain, syncInterval, flags);
+		if (suppressedResult != S_OK) {
+			logger::warn("Suppressed presentChain returned {:08X} (expected S_OK)", static_cast<unsigned>(suppressedResult));
+			return suppressedResult;
+		}
+	}
+	ApplyHDR();
+	// The suppressed chain left the frame's end to this present, so HDR output is a step of the UI stage.
+	return frameEnd(swapChain, syncInterval, flags, &SwapChainPresentBottom::TimedPresent);
 }
 
 void HDRDisplay::ClearUIBuffer()
@@ -1235,11 +1080,6 @@ void HDRDisplay::DestroyResources()
 
 	// The twins stay for the session.
 	HDRDisplayPasses::Get().ReleaseTextures();
-}
-
-void HDRDisplay::ClearShaderCache()
-{
-	patchedBlendStateCache.clear();
 }
 
 float HDRDisplay::GetDisplayMaxLuminance() const
