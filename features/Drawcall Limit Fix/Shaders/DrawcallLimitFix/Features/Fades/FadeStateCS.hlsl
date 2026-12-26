@@ -356,8 +356,7 @@ uint FadeMilestone(FadeNodeState a_state, uint a_rootBits)
 // are the engine's own.
 void ReportMilestone(uint a_index, FadeRootStatic a_root, FadeNodeState a_state)
 {
-	// One relational compare and no early return after an || of equalities.
-	// The RX 6600 compiler dropped every event behind such guards.
+	// One relational compare: AMD's RDNA2 compiler drops every event behind an early return after an || of equalities.
 	if (min(EventsIndex, ReportedIndex) == 0u)
 		return;
 	RWStructuredBuffer<uint2> reported = ResourceDescriptorHeap[ReportedIndex];
@@ -438,7 +437,7 @@ void ReportMilestone(uint a_index, FadeRootStatic a_root, FadeNodeState a_state)
 	const float radius = bound.w;
 	state.Verdict = 0;
 	// The animation job's update since the last cull (FUN_1402cff60 -> FUN_14147a160), for a reference its cull did not reach.
-	// The word holds the batch's scene frame in the low 28 bits and its update count.
+	// The word holds the batch's update count in its low 4 bits, then the low 28 bits of its scene frame.
 	uint updates = 0;
 	if (AnimatedIndex != 0) {
 		StructuredBuffer<uint> stamps = ResourceDescriptorHeap[AnimatedIndex];

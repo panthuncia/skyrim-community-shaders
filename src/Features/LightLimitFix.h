@@ -306,12 +306,11 @@ struct LightLimitFix : OverlayFeature
 
 	struct alignas(16) StrictLightDataCB
 	{
-		uint NumStrictLights;
+		uint pad0;
 		int RoomIndex;
 		uint ShadowBitMask;
 		uint FirstPerson;
 		float4 WorldEyePosition;
-		LightData StrictLights[15];
 	};
 	STATIC_ASSERT_ALIGNAS_16(StrictLightDataCB);
 

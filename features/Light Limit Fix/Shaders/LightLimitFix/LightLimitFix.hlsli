@@ -15,44 +15,34 @@ namespace LightLimitFix
 #include "LightLimitFix/Common.hlsli"
 
 #if defined(CS_ORG_BINDLESS) && defined(ORG_HEADER_RESOURCES)
-	// An ORG pass shader (ORG_HEADER_RESOURCES): the draw's strict lights are a latch region, an EXTERN_LATCH entry of the
+	// An ORG pass shader (ORG_HEADER_RESOURCES): the draw's room and eye are a latch region, an EXTERN_LATCH entry of the
 	// shader's resource list (Common/OrgResources.hlsli), with the cbuffer's layout. The names below read it.
 	struct StrictLightDataValues
 	{
-		uint NumStrictLights;
+		uint pad0;
 		int RoomIndex;
 		uint ShadowBitMask;
 		uint FirstPerson;
 		float4 WorldEyePosition;
-		Light StrictLights[15];
 	};
 	ORG_RESOURCE(LATCH, StrictLightDataValues, StrictLightData, 3)
-	static const uint NumStrictLights = StrictLightData.NumStrictLights;
 	static const int RoomIndex = StrictLightData.RoomIndex;
 	static const uint ShadowBitMask = StrictLightData.ShadowBitMask;
 	static const uint FirstPerson = StrictLightData.FirstPerson;
 	static const float4 WorldEyePosition = StrictLightData.WorldEyePosition;
-	static const Light StrictLights[15] = StrictLightData.StrictLights;
 	int RoomIndexOf() { return RoomIndex; }
 	uint ShadowBitMaskOf() { return ShadowBitMask; }
 #else
 	cbuffer StrictLightData : register(b3)
 	{
-		uint NSCB(LightLimitFix, NumStrictLights);
+		uint NSCB(LightLimitFix, pad0);
 		int NSCB(LightLimitFix, RoomIndex);
 		uint NSCB(LightLimitFix, ShadowBitMask);
 		uint NSCB(LightLimitFix, FirstPerson);
 		float4 NSCB(LightLimitFix, WorldEyePosition);
-		Light NSCB(LightLimitFix, StrictLights)[15];
 	};
-	NSCB_ALIAS(LightLimitFix, uint, NumStrictLights)
 #	if defined(DCLF_BINDLESS_DRAW)
-	// Drawcall Limit Fix supplies these two per object from its own record, so that the StrictLightData
-	// buffer stops being what makes a draw's binding record unique - DCLF writes nothing else into it, and
-	// with NumStrictLights at 0 the StrictLights tail is never read. The cbuffer above keeps its
-	// declaration and its layout: only the names change source, and NSCB_ALIAS is already exactly this
-	// shape of static under DXC. Every other includer of this header compiles the aliases unchanged.
-	// Read where used, not as statics: a plain draw's object word (DCLF_PULLED) is its sequence's, which its main loads after the
+	// Drawcall Limit Fix gives these two per object. Read them where used: a plain draw's object word (DCLF_PULLED) is loaded after
 	// statics are initialised.
 	int RoomIndexOf() { return DCLFObjects[DCLFObjectIndex].RoomIndex; }
 	// The shadow lights are the draw's, selected by BuildDrawsCS this frame (the object word), not the record's; as the host shader
@@ -70,7 +60,6 @@ namespace LightLimitFix
 #	endif  // DCLF_BINDLESS_DRAW
 	NSCB_ALIAS(LightLimitFix, uint, FirstPerson)
 	NSCB_ALIAS(LightLimitFix, float4, WorldEyePosition)
-	NSCB_ARRAY_ALIAS(LightLimitFix, Light, StrictLights, 15)
 #endif      // CS_ORG_BINDLESS && ORG_HEADER_RESOURCES
 
 	ORG_HEADER_SRV(StructuredBuffer<Light>, lights, 35)

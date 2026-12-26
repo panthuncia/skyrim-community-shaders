@@ -80,7 +80,7 @@ namespace DCLF::Features::Precipitation
 	};
 	static_assert(sizeof(DrawConstants) == 720, "ParticleOrgDraw's layout");
 
-	/** @brief One draw's latch region: values, strict lights, then the directional shadow record, as the water's. */
+	/** @brief One draw's latch region: values, Light Limit Fix's block, then the directional shadow record, as the water's. */
 	struct DrawLatch
 	{
 		DrawConstants constants;

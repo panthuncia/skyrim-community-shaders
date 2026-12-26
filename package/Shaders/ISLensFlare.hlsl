@@ -3,7 +3,7 @@
 // (the BSLensFlare constructor) and it fills them by name; the registers are vanilla's.
 
 // The pass (EnginePorts/ImageSpace). One pass draws every sprite of the frame, a quad each. Each sprite has a record in the
-// pass's latch block, past the pass's own region (ChainSteps.inl, StageLensFlareSprite): the PerGeometry the engine captured
+// pass's latch block, past the pass's own region (ChainSteps.cpp, StageLensFlareSprite): the PerGeometry the engine captured
 // for each stage, the heap index of its texture (t0), and its geometry's buffer view refs. The vertex stage pulls the sprite's
 // vertices and hands the sprite's number to the pixel stage. t1 and s0 come from the heap.
 #define ORG_SHARED_CONSTANTS

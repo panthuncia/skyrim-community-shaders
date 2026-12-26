@@ -1,36 +1,9 @@
 #ifndef SCENERENDERER_FADEROOTS_HLSLI
 #define SCENERENDERER_FADEROOTS_HLSLI
 
-// The fade roots' rows and the frame they are stepped in. Must match Records.h. Common/DCLFObjects.hlsli has the first two under its own names.
-struct FadeNodeState
-{
-	uint Flags;
-	float CurrentFade;
-	float SnapRadius;
-	int LastVisible;
-	float AmountFade;
-	float Metric;
-	float PreviousMetric;
-	float Blend;
-	uint Levels;
-	uint Generation;
-	uint Verdict;
-	uint Frame;
-};
+#include "SceneRenderer/FadeRows.hlsli"
 
-struct FadeRootStatic
-{
-	FadeNodeState Initial;
-	float Radius;
-	float FadeAmount;
-	float NearDistance;
-	float FarDistance;
-	uint Object;
-	uint Bits;
-	float LodScale;
-	uint Generation;
-};
-
+// The frame the fade roots are stepped in. Must match Records.h.
 struct FadeFrame
 {
 	float3 Eye;

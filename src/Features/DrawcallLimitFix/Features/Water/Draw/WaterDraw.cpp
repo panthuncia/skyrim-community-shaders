@@ -150,12 +150,10 @@ namespace DCLF::Features::Water::Indirect
 			const auto* block = Snapshot::CurrentBlock<Port::GameBlock>();
 			return block && block->inputs.cubemapFixInterior && !(globals::state && globals::state->isMapMenuOpen);
 		}
-		// The published ids of the engine's targets the surface reads. Only wading water reads the displacement swap, and it is not claimed.
-		constexpr std::string_view kRefractionId = "Engine::kMAIN Copy", kDisplacementId = "Engine::kWATER_DISPLACEMENT",
-								   kDepthId = "Engine::Depth::kPOST_ZPREPASS_COPY", kSsrId = "Engine::kSSR", kSsrRawId = "Engine::kSSR_RAW",
-								   kGlobalCubeId = "Engine::Cubemap::kREFLECTIONS";
+		// The published ids of the engine's targets the surface reads.
+		constexpr std::string_view kRefractionId = "Engine::kMAIN Copy", kDepthId = "Engine::Depth::kPOST_ZPREPASS_COPY", kSsrId = "Engine::kSSR",
+								   kSsrRawId = "Engine::kSSR_RAW", kGlobalCubeId = "Engine::Cubemap::kREFLECTIONS";
 		std::string_view RefractionId() { return kRefractionId; }
-		std::string_view DisplacementId() { return kDisplacementId; }
 		std::string_view DepthId() { return kDepthId; }
 		std::string_view SsrId() { return kSsrId; }
 		std::string_view SsrRawId() { return kSsrRawId; }
@@ -203,11 +201,6 @@ namespace DCLF::Features::Water::Indirect
 			.faces = true,
 			.graphResources = { kRefractionId },
 			.graphId = &RefractionId });
-		a_context.RegisterFrameTexture({ .name = "water displacement",
-			.textureRegister = kDisplacementRegister,
-			.faces = true,
-			.graphResources = { kDisplacementId },
-			.graphId = &DisplacementId });
 		a_context.RegisterFrameTexture(
 			{ .name = "water depth", .textureRegister = kDepthRegister, .faces = true, .graphResources = { kDepthId }, .graphId = &DepthId });
 		a_context.RegisterFrameTexture({ .name = "water flow map",

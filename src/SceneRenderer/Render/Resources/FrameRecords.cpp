@@ -132,7 +132,7 @@ namespace SceneRenderer::Draws
 	{
 		if (a_zeroed)
 			return;
-		static const std::array<std::uint32_t, kStrictLightDataBytes / 4> zeroLight{};
+		static const std::array<std::uint32_t, kZeroBlockBytes / 4> zeroLight{};
 		// The zero block, and Light Limit Fix's StrictLightData at PS b3.
 		a_uploads(a_target, zeroLight.data(), sizeof(zeroLight), std::uint64_t(kFrameSlotSharedLight) * kFrameSlotBytes);
 		if (!Extensions::PointLightsActive())

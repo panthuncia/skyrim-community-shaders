@@ -210,7 +210,7 @@ namespace DCLF::Features::Water::Native
 						return false;
 					}
 				}
-				// Light Limit Fix's strict lights for water: none, its room and the drawn eye.
+				// Light Limit Fix's block for water: its room and the drawn eye.
 				auto& lightLimitFix = globals::features::lightLimitFix;
 				llf = lightLimitFix.loaded;
 				if (llf) {
@@ -226,7 +226,6 @@ namespace DCLF::Features::Water::Native
 				if (!llf)
 					return;
 				auto data = reinterpret_cast<LightLimitFix::StrictLightDataCB*>(a_out);
-				data->NumStrictLights = 0;
 				data->ShadowBitMask = 0;
 				data->RoomIndex = globals::features::lightLimitFix.GetRoomIndexForRoom(a_room);
 			}

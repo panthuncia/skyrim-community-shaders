@@ -36,9 +36,9 @@ uint RecordTexture(uint a_register) { return DeviceLoad(uint, DeviceRefAdd(Recor
 	StructuredBuffer<DCLFObjectRecord> objects = ResourceDescriptorHeap[RecordTexture(127)];
 	StructuredBuffer<DCLFPlacement> placements = ResourceDescriptorHeap[RecordTexture(123)];
 	StructuredBuffer<DCLFShadingRow> shading = ResourceDescriptorHeap[RecordTexture(121)];
-	StructuredBuffer<DCLFFadeNodeState> states = ResourceDescriptorHeap[RecordTexture(120)];
-	StructuredBuffer<DCLFFadeRootStatic> roots = ResourceDescriptorHeap[RecordTexture(119)];
-	StructuredBuffer<DCLFFadeRootStatic> seeds = ResourceDescriptorHeap[RecordTexture(117)];
+	StructuredBuffer<FadeNodeState> states = ResourceDescriptorHeap[RecordTexture(120)];
+	StructuredBuffer<FadeRootStatic> roots = ResourceDescriptorHeap[RecordTexture(119)];
+	StructuredBuffer<FadeRootStatic> seeds = ResourceDescriptorHeap[RecordTexture(117)];
 	uint objectCount, placementCount, stride;
 	objects.GetDimensions(objectCount, stride);
 	placements.GetDimensions(placementCount, stride);

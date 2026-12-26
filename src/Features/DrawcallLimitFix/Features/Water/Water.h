@@ -121,20 +121,20 @@ namespace DCLF::Features::Water
 	};
 	static_assert(sizeof(DrawConstants) == 1232, "WaterOrgDraw's layout");
 
-	/** @brief Light Limit Fix's PS b3 (StrictLightDataValues), 1232 bytes. */
-	inline constexpr std::size_t kStrictLightBytes = 1232;
+	/** @brief Light Limit Fix's PS b3 (StrictLightDataValues), 32 bytes. */
+	inline constexpr std::size_t kStrictLightBytes = 32;
 
 	/** @brief DirectionalShadowLightData (t98), 352 bytes. */
 	inline constexpr std::size_t kDirectionalShadowBytes = 352;
 
-	/** @brief One draw's latch region: its values, its strict lights, then the directional shadow record. */
+	/** @brief One draw's latch region: its values, its Light Limit Fix block, then the directional shadow record. */
 	struct DrawLatch
 	{
 		DrawConstants constants;
 		std::byte strictLights[kStrictLightBytes];
 		std::byte directionalShadow[kDirectionalShadowBytes];
 	};
-	static_assert(sizeof(DrawLatch) == 2816 && sizeof(DrawLatch) % 16 == 0, "a draw's latch region keeps 16-byte rows");
+	static_assert(sizeof(DrawLatch) == 1616 && sizeof(DrawLatch) % 16 == 0, "a draw's latch region keeps 16-byte rows");
 
 	struct Draw
 	{

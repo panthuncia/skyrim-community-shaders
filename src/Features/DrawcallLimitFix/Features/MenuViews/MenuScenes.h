@@ -159,7 +159,7 @@ namespace DCLF::Features::MenuViews::Scenes
 	/** @brief The linear variant writing alpha 1 (LIGHTING_ORG_OPAQUE), for a menu model's unblended draws into HDR's UI texture. */
 	inline constexpr std::uint32_t kLightingOpaqueVariant = 2;
 
-	/** @brief LightingOrgDraw in Lighting.hlsl, 1376 bytes. */
+	/** @brief LightingOrgDraw in LightingOrgBindings.hlsli, 1376 bytes. */
 	struct LightingSceneConstants
 	{
 		float vsTechnique[kLightingVSTechniqueRows][4];

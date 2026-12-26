@@ -20,7 +20,7 @@ cbuffer BuildDrawsConstants : register(b0)
 	uint LatchIndex;          // ByteAddressBuffer: the latch block
 	uint PushSequencesIndex;  // RWByteAddressBuffer: DrawSequence[]. ShadowViews: the views' table (StructuredBuffer<ShadowBuildView>)
 	uint PushCountIndex;      // RWByteAddressBuffer: uint (zeroed before the dispatch). ShadowViews: the views' table's rows
-	// Row strides for an input's y. Material row in the low 20 bits, pipeline row in the high 12, stride 0 for shadow views.
+	// Row strides for an input's y. Material row in the low bits, pipeline row from kRowPipelineShift (GpuLayouts.h), stride 0 for shadow views.
 	uint MaterialRowStride;
 	// Bits 4-7: the pass's culling phase; the mode and other bits come from the latch.
 	uint PhaseBits;
@@ -940,7 +940,7 @@ void AppendDeferred(uint a_set, uint4 a_rows, uint a_objectWord, uint a_geometry
 	RWByteAddressBuffer classCounts = ResourceDescriptorHeap[ClassCountsIndex];
 	ByteAddressBuffer poolFirsts = ResourceDescriptorHeap[PoolFirstsIndex];
 	const bool chain = (a_ranges & kRangeChain) != 0;
-	// As the main draws' walk: the cap keeps a stale or cyclic chain from walking 32767 links.
+	// As the main draws' walk: the cap keeps a stale or cyclic chain from walking 16383 links.
 	const uint links = chain ? min(a_ranges & kRangeChainCount, 1024u) : 1u;
 	const bool streamed = a_streamIndex != kNoStream;
 	const uint4 streamBuffer = streamed ? geometries.Load4(a_streamIndex * kGeometryStride) : uint4(0, 0, 0, 0);

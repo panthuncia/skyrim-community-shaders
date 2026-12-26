@@ -93,21 +93,20 @@ namespace DCLF::Features::Water::WaterScene
 	};
 	static_assert(sizeof(WaterMaterialRow) == 352);
 
-	/** @brief The frame row's float4 rows, at Water.hlsl's kDCLFWaterFrame* places. It reads no other row, so the others stay zero. */
+	/** @brief The frame row's float4 rows, at Water.hlsl's kDCLFWaterFrame* places. */
 	enum class FrameRowEntry : std::uint32_t
 	{
-		QPosAdjust = 0,           // VS b0 c0 (Port::TechniqueRows)
-		VposOffset = 1,           // PS b0 c0, as with the Depth bit
-		PosAdjust = 2,            // PS b0 c1
-		CameraData = 3,           // PS b0 c2
-		SunDir = 4,               // PS b0 c3
-		SunColor = 5,             // PS b0 c4
-		Eye = 8,                  // the main accumulator's eye position, w the reflection timer at the render's game time
-		Flowmap = 9,              // the flowmap size and the mesh flow cell offset as the engine holds them, w Unified Water's rewrite on
-		UnifiedWaterFlow = 10,    // Unified Water's flowmap width, height and offsets
-		DisplacementOffset = 11,  // the displacement mesh's CellTexCoordOffset
-		Flags = 13,               // 1 or 0: camera under water, interior, kRAW_WATER target, Linear Lighting
-		Presentation = 18,        // x the game seconds from the ticket to the render's presentation time (0 or less); yzw 0
+		QPosAdjust,        // VS b0 c0 (Port::TechniqueRows)
+		VposOffset,        // PS b0 c0, as with the Depth bit
+		PosAdjust,         // PS b0 c1
+		CameraData,        // PS b0 c2
+		SunDir,            // PS b0 c3
+		SunColor,          // PS b0 c4
+		Eye,               // the main accumulator's eye position, w the reflection timer at the render's game time
+		Flowmap,           // the flowmap size and the mesh flow cell offset as the engine holds them, w Unified Water's rewrite on
+		UnifiedWaterFlow,  // Unified Water's flowmap width, height and offsets
+		Flags,             // 1 or 0: camera under water, interior, kRAW_WATER target, Linear Lighting
+		Presentation,      // x the game seconds from the ticket to the render's presentation time (0 or less); yzw 0
 		Count
 	};
 	inline constexpr std::uint32_t kFrameRows = static_cast<std::uint32_t>(FrameRowEntry::Count);

@@ -36,7 +36,7 @@ struct VS_OUTPUT
 // One draw makes every ripple of a step, the quad's six indices once each.
 static const uint RippleIndices = 6;
 
-// The ripple's geometry (ImageSpace.cpp, TakeDraw): FrameSrv and FrameOffset the vertex buffer's view ref, FrameSize and Source the
+// The ripple's geometry (StartSteps.cpp, StageGeometry): FrameSrv and FrameOffset the vertex buffer's view ref, FrameSize and Source the
 // 16-bit index buffer's, Padding the vertex stride (low 16 bits) and the first index (high 16 bits). The position is the vertex's
 // first attribute, four floats.
 VS_INPUT PullRippleVertex(uint a_vertexID)

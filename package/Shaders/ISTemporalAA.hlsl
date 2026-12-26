@@ -1,6 +1,5 @@
-// TAA_UI and TAA_BLEND_WATER are vanilla's UI and water forms (ISTemporalAAForms.hlsli). The rest of this file is CS's own TAA,
-// and those forms use only its vertex stage.
-#if defined(TAA_UI) || defined(TAA_BLEND_WATER)
+// TAA_BLEND_WATER is vanilla's water form (ISTemporalAAForms.hlsli). The rest of this file is CS's own TAA.
+#if defined(TAA_BLEND_WATER)
 #	define ISTEMPORALAA_VANILLA_FORM
 #	include "ISTemporalAAForms.hlsli"
 #endif

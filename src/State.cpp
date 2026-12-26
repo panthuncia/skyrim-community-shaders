@@ -1596,7 +1596,6 @@ void State::UpdateSharedData(bool a_inWorld)
 				}
 		}
 
-		data.WaterSystemHeight = -RE::NI_INFINITY;
 		data.PostWaterComposite = a_inWorld ? globals::features::viewAtmosphere.CompositeState() : 0u;
 
 		data.InInterior = core.noSky;

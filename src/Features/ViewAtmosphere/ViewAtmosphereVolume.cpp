@@ -521,7 +521,7 @@ void ViewAtmosphereVolume::Commit(const Inputs* a_held, ViewAtmosphere::Paramete
 	data.farthestDepth = { .mips = a_parameters.history.x > 0.0f ? kPyramidOutputs + 1 : 0u,
 		.size = { static_cast<float>(width) / kPyramidFactor, static_cast<float>(height) / kPyramidFactor } };
 	const std::uint32_t base[4]{ width, height, pyramid[0], pyramid[1] };
-	const std::uint32_t mips[4]{ pyramid[0], pyramid[1], kPyramidOutputs, tilesX * tilesY };
+	const std::uint32_t mips[4]{ pyramid[0], pyramid[1], kPyramidOutputs, 0 };
 	std::ranges::copy(base, data.pyramidBase);
 	std::ranges::copy(mips, data.pyramidMips);
 	data.parameters = a_parameters;

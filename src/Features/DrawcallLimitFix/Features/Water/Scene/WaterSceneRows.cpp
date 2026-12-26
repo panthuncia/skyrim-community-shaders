@@ -588,7 +588,6 @@ namespace DCLF::Features::Water::WaterScene
 			const auto& uw = a_frame.unifiedWater;
 			at(Flowmap) = { static_cast<float>(a_frame.flowmapSize), a_frame.meshFlowCellOffset[0], a_frame.meshFlowCellOffset[1], uw.active ? 1.0f : 0.0f };
 			at(UnifiedWaterFlow) = { static_cast<float>(uw.width), static_cast<float>(uw.height), static_cast<float>(uw.offsetX), static_cast<float>(uw.offsetY) };
-			at(DisplacementOffset) = a_frame.displacementOffset;
 			at(Flags) = Switches(a_frame.cameraUnderwater, a_frame.interior, a_frame.rawWater, a_frame.linearLighting);
 			at(Presentation) = { a_toPresent, 0.0f, 0.0f, 0.0f };
 			return out;

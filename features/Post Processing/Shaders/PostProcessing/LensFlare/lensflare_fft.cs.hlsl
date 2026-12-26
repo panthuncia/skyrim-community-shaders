@@ -37,10 +37,6 @@ static const int NUM_GHOSTS = 8;
 ORG_PUSH_BLOCK(LENS_FLARE_FFT_RESOURCES(ORG_HANDLE) ORG_HANDLE(LATCH, LensFlareConstants, LensFlareFrame, 1))
 LENS_FLARE_FFT_RESOURCES(ORG_RESOURCE)
 
-// ============================================================
-// Constant Buffer — matches LensFlareConstants in LensFlare.h
-// ============================================================
-
 #include "PostProcessing/LensFlare/lensflare_constants.hlsli"
 
 float GetGhostScale(int i)

@@ -5,137 +5,7 @@
 #define PHYSSKY_CACHED_DIRLIGHT_TR
 
 #if defined(CS_ORG_BINDLESS)
-// The ORG build of the engine's Lighting draws, drawn by Drawcall Limit Fix's menu scenes family
-// (Features/DrawcallLimitFix/Features/MenuViews): a menu model's colour pass. A draw's engine constants (both stages' PerTechnique,
-// PerMaterial and PerGeometry, the alpha test reference), CS's permutation block, its textures' and samplers' heap indices and its
-// geometry are one latch region; a skinned draw's palettes are another (Common/Skinned.hlsli, ORG_LATCHED_BONES). FrameBuffer
-// (the engine's VS_PerFrame), SharedData and FeatureData are the shared constants, written at the anchor's run right after the
-// engine's batch, so they hold the camera the engine's draw would have read.
-// The features that need the world's frame are off in this build: a menu scene has no light clusters, skylighting, world shadows, fog,
-// wetness or Physical Sky LUTs.
-// LIGHTING_ORG_LINEAR (the menu models) keeps Linear Lighting's pipeline and the features that belong to a material: dynamic cubemaps,
-// static IBL, Extended Materials, Extended Translucency, CS skin and hair, and glints. The draw's latch holds what they read
-// (LIGHTING_ORG_FEATURES). The local map's land goes without all of them: its target shows the shader's output with no exposure or
-// tonemapping after it.
-#	define LIGHTING_ORG
-#	if defined(LIGHTING_ORG_LINEAR) && !defined(LANDSCAPE)
-#		define LIGHTING_ORG_FEATURES
-#	endif
-#	undef LIGHT_LIMIT_FIX
-#	undef SKYLIGHTING
-#	undef CLOUD_SHADOWS
-#	undef TERRAIN_SHADOWS
-#	undef VOLUMETRIC_SHADOWS
-#	undef SCREEN_SPACE_SHADOWS
-#	undef SCREEN_SPACE_GI
-#	undef WETNESS_EFFECTS
-#	undef WATER_EFFECTS
-#	undef WATER_BLENDING
-#	undef TERRAIN_BLENDING
-#	undef TERRAIN_VARIATION
-#	undef EXP_HEIGHT_FOG
-#	undef PHYSICAL_SKY
-#	undef SSS
-#	undef LLFDEBUG
-#	if !defined(LIGHTING_ORG_FEATURES)
-#		undef IBL
-#		undef DYNAMIC_CUBEMAPS
-#		undef EXTENDED_MATERIALS
-#		undef EXTENDED_TRANSLUCENCY
-#		undef CS_SKIN
-#		undef CS_SKIN_SHADING
-#		undef CS_HAIR_SHADING
-#		undef CS_HAIR
-#		undef GLINT
-#	endif
-#	if !defined(LIGHTING_ORG_LINEAR)
-#		undef ENABLE_LL
-#	endif
-#	define ORG_SHARED_CONSTANTS
-#	define ORG_HEADER_RESOURCES
-#	define ORG_LATCHED_BONES
-#	define ORG_LATCHED_PERMUTATION LightingDraw
-#	include "Common/OrgResources.hlsli"
-
-// A draw's latched values (LightingSceneConstants in Features/DrawcallLimitFix/Features/MenuViews/MenuScenes.h): the rows of the
-// engine's constant buffers as SetupTechnique, SetupMaterial and SetupGeometry wrote them (row_major matrices: their rows are the
-// registers).
-struct LightingOrgDraw
-{
-	float4 VSTechnique[4];  // VS b0: HighDetailRange, FogParam, FogNearColor, FogFarColor
-	float4 VSMaterial[3];   // VS b1: LeftEyeCenter, RightEyeCenter, TexcoordOffset
-	float4 VSGeometry[15];  // VS b2: World, PreviousWorld, EyePosition, LandBlendParams, TreeParams, WindTimers, TextureProj, IndexScale, WorldMapOverlayParameters
-	float4 PSTechnique[3];  // PS b0: FogColor, ColourOutputClamp, VPOSOffset
-	float4 PSMaterial[18];  // PS b1
-	float4 PSGeometry[30];  // PS b2
-	uint4 Descriptors;      // CS's permutation block: vertex, pixel, extra and extra feature descriptors
-	float EffectRadius;
-	uint BaseTextureIsWorking;
-	uint RenderToUI;
-	float AlphaTestRefRS;  // b11
-	uint VertexStride;
-	uint FirstIndex;
-	uint NullTexture;      // a null 2D view: what a register CS binds past t15 reads in this build
-	uint PositionsOffset;  // a dynamic shape's positions (float4 a vertex), from this draw's constants, modulo 2^32
-	uint4 Textures[4];     // t0-t15 heap indices
-	uint4 Samplers[4];     // s0-s15 sampler heap indices
-	uint2 VertexAddress;
-	uint2 IndexAddress;
-	uint2 VertexLayout;
-	uint2 Padding2;
-#	if defined(LIGHTING_ORG_FEATURES)
-	// LightingFeatureConstants (MenuScenes.h). Every index is valid: a texture the draw lacks is a null view of its kind.
-	float4 SkinPerGeometry;  // CS Skin's b7, from here to SkinProfile
-	float4 SkinMaterialFlags;
-	float4 SkinProfile[7];     // SharedData::SkinData
-	float4 MaterialObject[3];  // True PBR's b8 (PBR_MATO)
-	uint4 CubemapTextures;     // t30, t31, t78, t79
-	uint4 SkinResources;       // t71, t74, t72 and the sampler s15
-	uint4 MaterialTextures;    // t20, t73, t76, t77
-#	endif
-};
-
-#	include "Common/OrgSceneDraw.hlsli"
-
-#	define LIGHTING_ORG_RESOURCES(X)                  \
-		X(SHARED, ConstantBuffer, Shared, 0)           \
-		X(LATCH, LightingOrgDraw, LightingDraw, 2)     \
-		X(EXTERN_LATCH, OrgSceneBones, Bones, 9)       \
-		X(EXTERN_LATCH, OrgSceneFrameRows, Frame, 12)  \
-		X(UNREAD, Texture2D<float4>, DepthTexture, 17) \
-		X(UNREAD_LATCH, DirectionalShadowLightData, DirectionalShadowLight, 98)
-ORG_PUSH_BLOCK(LIGHTING_ORG_RESOURCES(ORG_HANDLE))
-LIGHTING_ORG_RESOURCES(ORG_RESOURCE)
-
-#	if defined(LIGHTING_ORG_FEATURES)
-// The features' headers read these (ORG_HEADER_SRV, ORG_HEADER_SAMPLER).
-static uint OrgHandle_EnvReflectionsTexture = LightingDraw.CubemapTextures.x;
-static uint OrgHandle_EnvTexture = LightingDraw.CubemapTextures.y;
-static uint OrgHandle_StaticDiffuseIBLTexture = LightingDraw.CubemapTextures.z;
-static uint OrgHandle_StaticSpecularIBLTexture = LightingDraw.CubemapTextures.w;
-static uint OrgHandle_TexSkinDetailNormal = LightingDraw.SkinResources.z;
-static uint OrgHandle_DetailSampler = LightingDraw.SkinResources.w;
-static uint OrgHandle_Glint2023NoiseMap = LightingDraw.MaterialTextures.x;
-static uint OrgHandle_TexTangentShift = LightingDraw.MaterialTextures.y;
-static uint OrgHandle_EnvIBLTexture = LightingDraw.MaterialTextures.z;
-static uint OrgHandle_SkyIBLTexture = LightingDraw.MaterialTextures.w;
-#	endif
-
-#	include "Common/OrgSceneDrawBindings.hlsli"
-
-/** @brief The heap index of texture register a_register: the latched slot below t16, else the null view (CS's registers, read only by the features this build turns off). */
-uint LightingOrgTexture(uint a_register)
-{
-	return a_register < 16 ? LightingDraw.Textures[a_register >> 2][a_register & 3] : LightingDraw.NullTexture;
-}
-
-#	define LIGHTING_SRV(T, N, R) static T N = ResourceDescriptorHeap[LightingOrgTexture(R)];
-#	define LIGHTING_SAMPLER(T, N, R) static T N = SamplerDescriptorHeap[LightingDraw.Samplers[(R) >> 2][(R) & 3]];
-
-// The vertex pulling helpers (DCLFStream, DCLFAttribute): the ORG vertex stage reads its draw's vertex as the DCLF pulled stages do.
-#	define DCLF_PULLED_VERTICES
-#	include "Common/DCLFVertexPull.hlsli"
-#	undef DCLF_PULLED_VERTICES
+#	include "SceneRenderer/LightingOrgBindings.hlsli"
 #endif
 
 #include "Common/ColorManagement.hlsli"
@@ -315,8 +185,7 @@ struct DCLF_DEPTH_ALPHA_VS_OUTPUT
 	nointerpolation uint DCLFFoliageId: TEXCOORD2;  // FoliageIdWord, 0 for a draw without a number
 #	endif
 };
-static const uint kDCLFDepthMeshVariation = 1u << 31;  // Terrain Variation applies to the mesh
-static const uint kDCLFDepthAlphaMask = 1u << 30;      // LightingFlags::AdditionalAlphaMask
+static const uint kDCLFDepthAlphaMask = 1u << 30;  // LightingFlags::AdditionalAlphaMask
 static const uint kDCLFDepthIndexMask = kDCLFDepthAlphaMask - 1;
 #endif
 
@@ -480,24 +349,20 @@ float2 GetTreeShiftVector(float4 position, float4 color)
 }
 #	endif  // TREE_ANIM
 
-// Tree Wind binds its wind block (b3) and vertex data (t120) only for the engine's draws. Drawcall Limit Fix's draws read both from
-// the tree LOD wind buffer at t99 instead (Features/TreeWind/TreeLodWind.cpp), for the objects whose record names a block there.
+// Drawcall Limit Fix's draws read the wind block and the trees' bend data from the tree LOD wind buffer at t99
+// (Features/TreeWind/TreeLodWind.cpp), for the objects whose record names a block there.
 // ORG's own Lighting build has neither.
 #	if defined(TREE_WIND) && defined(VC) && !defined(TREE_ANIM) && !defined(LOD) && !defined(LODLANDSCAPE) && !defined(LANDSCAPE) && !defined(SKINNED) && !defined(EYE) && \
 		!defined(LIGHTING_ORG)
 #		define TREE_WIND_VS
-#		if defined(DCLF_PULLED) || defined(DCLF_PULLED_VERTICES)
-#			define TREE_WIND_ROWS
 // The tree LOD wind buffer: the frame's TreeWindCB in rows 0-4, latched by the depth commit, so the Z-prepass and the colour pass
 // read the same frame's wind. Then each object LOD tree shape's bend data (TreeShapes::BendRows).
 StructuredBuffer<uint4> DCLFTreeLodWind : register(t99);
 // The drawn shape's first row (the object record's word 6), and the vertex's index in its geometry. Set before the wind is read.
 static uint DCLFTreeLodStart;
 static uint DCLFVertexIndex;
-#			define TREE_WIND_BEND_ROW(a_row) DCLFTreeLodWind[DCLFTreeLodStart + (a_row)]
-#		endif
+#		define TREE_WIND_BEND_ROW(a_row) DCLFTreeLodWind[DCLFTreeLodStart + (a_row)]
 #		include "TreeWind/TreeWind.hlsli"
-#		if defined(TREE_WIND_ROWS)
 // Whether a_object sways: it is a tree shape with bend data, and the wind is on. Fills the wind block first.
 bool DCLFTreeLodWindOf(uint a_object)
 {
@@ -511,7 +376,6 @@ bool DCLFTreeLodWindOf(uint a_object)
 	TreeWind::Gusts = asfloat(DCLFTreeLodWind[4]);
 	return TreeWind::IsEnabled();
 }
-#		endif
 #	endif
 
 #	if defined(EXTENDED_MATERIALS) && defined(EM_TERRAIN_VT) && (defined(LODLANDSCAPE) || defined(LODLANDNOISE)) && !defined(WORLD_MAP)
@@ -519,13 +383,7 @@ bool DCLFTreeLodWindOf(uint a_object)
 #		include "ExtendedMaterials/ExtendedMaterialsLodTerrain.hlsli"
 #	endif
 
-#	if defined(DCLF_PULLED) || defined(DCLF_PULLED_VERTICES) || defined(LIGHTING_ORG)
 VS_OUTPUT DCLFShade(VS_INPUT input)
-#	elif defined(TREE_WIND_VS)
-VS_OUTPUT main(VS_INPUT input, uint vertexID : SV_VertexID)
-#	else
-VS_OUTPUT main(VS_INPUT input)
-#	endif
 {
 	VS_OUTPUT vsout;
 
@@ -565,12 +423,8 @@ VS_OUTPUT main(VS_INPUT input)
 #	endif
 
 #	if defined(TREE_WIND_VS)
-#		if defined(TREE_WIND_ROWS)
 	const uint vertexID = DCLFVertexIndex;
 	if (DCLFTreeLodWindOf(DCLFObjectIndex)) {
-#		else
-	if (TreeWind::IsEnabled()) {
-#		endif
 		precise float nearScale = TreeWind::GetNearScale(World, input.Position.xyz);
 		inputPosition.xy += TreeWind::GetOffset(input.Position.xyz, TreeWind::Wind.x, vertexID, nearScale);
 		previousInputPosition.xy += TreeWind::GetOffset(input.Position.xyz, TreeWind::Wind.y, vertexID, nearScale);
@@ -616,7 +470,7 @@ VS_OUTPUT main(VS_INPUT input)
 #	if defined(LODLANDNOISE) || defined(LODLANDSCAPE)
 	// Precise like viewPos: Drawcall Limit Fix's Z-prepass and colour pass compile this from two modules, and the colour pass tests
 	// EQUAL against the prepass's depth. Contracted differently in one of them (a fused multiply-add), the distant LOD land's depth
-	// moved by an ulp and its pixels went unshaded.
+	// would move by an ulp and its pixels go unshaded.
 	DCLF_PRECISE float lodDepthOffset = min(1, 1e-4 * max(0, viewPos.z - 70000)) * 0.5;
 	DCLF_PRECISE float lodDepth = viewPos.z + lodDepthOffset;
 	vsout.Position.z = lodDepth;
@@ -724,209 +578,8 @@ VS_OUTPUT main(VS_INPUT input)
 	return vsout;
 }
 
-#	if defined(DCLF_PULLED) || defined(DCLF_PULLED_VERTICES) || defined(LIGHTING_ORG)
-// Drawcall Limit Fix's draws have no input assembly: every vertex stage loads its vertex's attributes itself, decoded as the
-// engine's input layout for the draw's vertex layout has them (VertexInput.cpp, BuildVertexElements; DCLFDrawVertexLayout, set
-// first), then shades them as the input assembler's (DCLFShade). One function for the Z-prepass's build and the colour pass's, so
-// the two compute the same positions (the colour pass tests EQUAL against the prepass's depth). The draw is indexed from the index
-// pool (IndexPool) with no vertex offset, so a_index is the geometry's own vertex index.
-// The attributes read here must match the mask the pipelines check the geometry's layout against (ShaderPrograms.cpp,
-// VertexAttributesOf: Lighting's), or a pipeline is built for a layout that lacks one and draws its defaults.
-VS_INPUT DCLFPulledInput(uint a_index, DCLFStream a_first, DCLFStream a_second)
-{
-	DCLFStreamsAt(a_index, a_first, a_second);
-	VS_INPUT input;
-	input.Position = DCLFPullPosition(a_first, a_second);
-	input.TexCoord0 = DCLFPullHalf2(1, a_first, a_second);
-#		if !defined(MODELSPACENORMALS)
-	input.Normal = DCLFPullUnorm4(3, 0, a_first, a_second);
-	input.Bitangent = DCLFPullUnorm4(4, 0, a_first, a_second);
-#		endif
-#		if defined(VC)
-	input.Color = DCLFPullUnorm4(5, 0, a_first, a_second);
-#			if defined(LANDSCAPE)
-	input.LandBlendWeights1 = DCLFPullUnorm4(7, 0, a_first, a_second);
-	input.LandBlendWeights2 = DCLFPullUnorm4(7, 4, a_first, a_second);
-#			endif
-#		endif
-#		if defined(SKINNED)
-	input.BoneWeights = DCLFPullHalf4(6, a_first, a_second);
-	input.BoneIndices = DCLFPullUnorm4(6, 8, a_first, a_second);
-#		endif
-#		if defined(EYE)
-	input.EyeParameter = DCLFPullFloat(8, a_first, a_second);
-#		endif
-	return input;
-}
-#	endif  // DCLF_PULLED || DCLF_PULLED_VERTICES
-
-#	if defined(DCLF_PULLED)
-// Drawcall Limit Fix's Z-prepass draws with plain indirect draws (MainOpaquePass): one per pipeline, which cannot bind a vertex
-// buffer, or push data, per draw. So this stage reads its draw's sequence (BuildDrawsCS: DrawSequence, at DCLFSequencesAddress
-// plus its instance's stride), and through it the draw's object word, material row and geometry, whose attributes it pulls
-// (DCLFPulledInput).
-// The draw's rows (refs, from its sequence's: the pipeline row's, then the material row's), and the blocks the pulled source reads
-// from them (ShaderPrograms.cpp, PulledLightingSource), before anything reads them.
-void DCLFRowStatics(uint4 a_rows)
-{
-	DCLFPipelineRowAddress = a_rows.xy;
-	DCLFMaterialRowAddress.ref = a_rows.zw;
-	DCLFPerTechniqueStatics();
-	DCLFPerMaterialStatics();
-	DCLFPerGeometryStatics();
-	DCLFPermutationStatics();
-}
-
-VS_OUTPUT DCLFPulledVertex(uint index, uint a_instance)
-{
-	const DeviceRef sequence = DCLFDrawSequence(a_instance);
-	DCLFObjectWord = DCLFSequenceObjectWord(sequence);
-	DCLFRowStatics(DCLFSequenceRows(sequence));  // the pipeline row's ref, the material row's
-	DCLFDrawVertexLayout = DCLFPipelineVertexLayout();
-	const uint4 vertexBuffer = DeviceLoad(uint4, DeviceRefAdd(sequence, 24));  // ref, size, stride
-	const uint4 streamBuffer = DeviceLoad(uint4, DeviceRefAdd(sequence, 40));
-	DCLFStream first, second;
-	first.address = vertexBuffer.xy;
-	first.stride = vertexBuffer.w;
-	second.address = streamBuffer.xy;
-	second.stride = streamBuffer.w;
-	const VS_INPUT input = DCLFPulledInput(index, first, second);
-
-	DCLFVertexObjectStatics();
-#		if defined(TREE_WIND_ROWS)
-	DCLFVertexIndex = index;
-#		endif
-	VS_OUTPUT vsout = DCLFShade(input);
-	// Terrain Blending's depth offset (Utility.hlsl, OFFSET_DEPTH) for a near terrain block's draw into the main depth, pushed per
-	// call in the word a shadow view's vertex layout takes (DrawPipelines.h, kZDrawPushOffsetDepth): 0 for every other Z-prepass call.
-	if (DCLFVertexLayout.x != 0)
-		vsout.Position.z += 10.0;
-	vsout.DCLFDrawInstance = a_instance;
-#		if defined(DCLF_DEPTH_TEX)
-	vsout.DCLFDepthTex = uint2(DCLFMaterialTextureIndex(0), DCLFMaterialSamplerIndex(0));
-#		endif
-	return vsout;
-}
-
-#		if defined(DCLF_DEPTH_ONLY)
-// The Z-prepass's build for a depth pipeline without a pixel stage (DCLF_DEPTH_ONLY): the clip position alone. It is
-// DCLFPulledVertex's, the colour pass's expression to the bit (the colour pass tests EQUAL against it); everything else that
-// computes is compiled away, PreviousWorld, the previous palette, the TBN and the fog with it.
-struct DCLF_DEPTH_VS_OUTPUT
-{
-	float4 Position: SV_POSITION0;
-};
-#			define DCLF_PULLED_VS_OUTPUT DCLF_DEPTH_VS_OUTPUT
-#		elif defined(DCLF_DEPTH_ALPHA)
-#			define DCLF_PULLED_VS_OUTPUT DCLF_DEPTH_ALPHA_VS_OUTPUT
-#		else
-#			define DCLF_PULLED_VS_OUTPUT VS_OUTPUT
-#		endif
-
-// The draw's lookups (its sequence, rows, statics, object and geometry) by each lane's own instance, with no loop keying them on a
-// wave-uniform draw. A wave can hold lanes of several draws, so the material descriptors are indexed with NonUniformResourceIndex
-// (PulledSource.cpp, PulledTexture).
-#		if !defined(DCLF_FOLIAGE)
-DCLF_PULLED_VS_OUTPUT main(uint index : SV_VertexID, uint a_instance : SV_InstanceID DCLF_START_INSTANCE_INPUT)
-{
-	DCLF_ADD_START_INSTANCE(a_instance);
-	DCLF_PULLED_VS_OUTPUT vsout;
-#			if defined(DCLF_DEPTH_ONLY)
-	vsout.Position = DCLFPulledVertex(index, a_instance).Position;
-#			elif defined(DCLF_DEPTH_ALPHA)
-	const VS_OUTPUT full = DCLFPulledVertex(index, a_instance);
-	vsout.Position = full.Position;
-	vsout.Surface = float3(full.TexCoord0.xy, full.Color.w);
-	vsout.DCLFDraw = uint4(full.DCLFDepthTex, DCLFObjectWord, a_instance);
-	if (Permutation::ExtraFeatureDescriptor & Permutation::ExtraFeatureFlags::TVMeshVariation)
-		vsout.DCLFDraw.y |= kDCLFDepthMeshVariation;
-	if (Permutation::PixelShaderDescriptor & Permutation::LightingFlags::AdditionalAlphaMask)
-		vsout.DCLFDraw.y |= kDCLFDepthAlphaMask;
-#				if defined(DCLF_FOLIAGE_ID)
-	const uint number = DeviceLoad(uint, DCLFDrawSequence(a_instance));  // plus one (BuildDrawsCS)
-	vsout.DCLFFoliageId = number != 0 ? FoliageIdWord(number - 1, index) : 0;
-#				endif
-#			else
-	vsout = DCLFPulledVertex(index, a_instance);
-#			endif
-	return vsout;
-}
-#		endif  // !DCLF_FOLIAGE
-
-#		if defined(DCLF_FOLIAGE_POSE)
-// A unit vector in 32 bits (octahedral). An axis of no length stays one of no length no vertex has.
-uint FoliagePackAxis(float3 a_axis)
-{
-	const float3 n = a_axis / max(abs(a_axis.x) + abs(a_axis.y) + abs(a_axis.z), 1e-12);
-	const float2 folded = n.z >= 0.0 ? n.xy : (1.0 - abs(n.yx)) * float2(n.x >= 0.0 ? 1.0 : -1.0, n.y >= 0.0 ? 1.0 : -1.0);
-	const int2 packed = int2(round(clamp(folded, -1.0, 1.0) * 32767.0));
-	return (uint(packed.x) & 0xFFFFu) | (uint(packed.y) << 16);
-}
-
-// The vertices of the bucket's draws whose pixels show, 64 a group.
-[numthreads(64, 1, 1)] void main(uint3 a_group : SV_GroupID, uint a_lane : SV_GroupIndex) {
-	ByteAddressBuffer tables = ResourceDescriptorHeap[FoliageTablesIndex];
-	const uint2 groups = tables.Load2(FoliageBucket * kFoliageBucketStride + kFoliageBucketPoseArgs + kFoliageDispatchFirst);
-	const uint order = LinearThread(a_group.xy, 1);
-	if (order >= groups.y)
-		return;
-	const uint word = tables.Load(kFoliagePoses + (groups.x + order) * 4);
-	const uint number = word & 0xFFFFu, local = word >> 16;
-	const uint4 record = DeviceLoad(uint4, DeviceRefAdd(DCLFSequencesAddress, number * kFoliageRecordStride + kFoliageRecordObject), 4);
-	const uint vertex = local * kFoliagePoseGroup + a_lane;
-	if (vertex >= record.z)
-		return;
-	const VS_OUTPUT posed = DCLFPulledVertex(vertex, number);
-	RWByteAddressBuffer output = ResourceDescriptorHeap[FoliagePosedIndex];
-	const uint base = (record.y * kFoliagePoseGroup + vertex) * kFoliagePosedStride;
-	output.Store4(base, asuint(float4(posed.WorldPosition.xyz, posed.PreviousWorldPosition.x)));
-	output.Store2(base + 16, asuint(posed.PreviousWorldPosition.yz));
-#			if defined(SKINNED) || !defined(MODELSPACENORMALS)
-	const float3x3 axes = transpose(float3x3(posed.TBN0, posed.TBN1, posed.TBN2));
-	output.Store3(base + 24, uint3(FoliagePackAxis(axes[0]), FoliagePackAxis(axes[1]), FoliagePackAxis(axes[2])));
-#			endif
-	const uint4 colour = uint4(round(saturate(posed.Color) * 255.0));
-	output.Store3(base + 36, uint3(asuint(posed.TexCoord0.xy), colour.x | (colour.y << 8) | (colour.z << 16) | (colour.w << 24)));
-}
-#		endif  // DCLF_FOLIAGE_POSE
-#	elif defined(DCLF_PULLED_VERTICES)
-// Drawcall Limit Fix's device-generated draws (the colour pass, and the depth variants): one execution set's call switches
-// pipelines per draw, and so vertex layouts, which no input assembly can follow (an execution set's pipelines share their vertex
-// input state). The draw's push data carries its geometry's buffers (DCLFObjects.hlsli, DCLFPushData) and its pipeline row's
-// address, whose row holds the layout; the object statics above keep their initialisers (the object word is pushed too).
-VS_OUTPUT main(uint index : SV_VertexID)
-{
-	DCLFDrawVertexLayout = DCLFPushedVertexLayout();
-	DCLFStream first, second;
-	first.address = DCLFVertexBuffer.xy;
-	first.stride = DCLFVertexStride;
-	second.address = DCLFStreamBuffer.xy;
-	second.stride = DCLFStreamStride;
-#		if defined(TREE_WIND_ROWS)
-	DCLFVertexIndex = index;
-#		endif
-	return DCLFShade(DCLFPulledInput(index, first, second));
-}
-#	elif defined(LIGHTING_ORG)
-// The ORG build's vertex stage: the draw's vertex pulled as the input assembler reads it (its 16-bit index, then its attributes as
-// the engine's input layout for the draw's vertex layout decodes them), then the engine's stage (DCLFShade).
-VS_OUTPUT main(uint a_vertexID : SV_VertexID)
-{
-	DCLFDrawVertexLayout = LightingDraw.VertexLayout;
-	const uint indexNumber = LightingDraw.FirstIndex + a_vertexID;
-	const uint indexWord = DeviceLoad(uint, DeviceRefAdd(LightingDraw.IndexAddress, (indexNumber * 2) & ~3u));
-	const uint index = (indexNumber & 1) ? (indexWord >> 16) : (indexWord & 0xFFFF);
-	DCLFStream first = { LightingDraw.VertexAddress, LightingDraw.VertexStride };
-	DCLFStream second = { DeviceRef(0, 0), 0u };
-	VS_INPUT input = DCLFPulledInput(index, first, second);
-	// A dynamic shape, such as a face or hair, has no position in its vertex buffer (the layout flags it in the second stream, bit 54).
-	// Its draw latches them.
-	[branch] if (((DCLFDrawVertexLayout.y >> 12) & 1u) == 0)
-		input.Position = asfloat(OrgLatch_LightingDraw.Load4(OrgOffset_LightingDraw + LightingDraw.PositionsOffset + index * 16));
-	return DCLFShade(input);
-}
-#	endif  // DCLF_PULLED, DCLF_PULLED_VERTICES, LIGHTING_ORG
-#endif      // VSHADER
+#	include "SceneRenderer/LightingVertexStages.hlsli"
+#endif  // VSHADER
 
 typedef VS_OUTPUT PS_INPUT;
 
@@ -1003,207 +656,9 @@ static const bool PBRTextures = false;
 #	endif
 
 #	if defined(LIGHTING_ORG)
-// The ORG build reads the same slots from the heap (LIGHTING_SRV, LIGHTING_SAMPLER). The register declarations stay as they are
-// below: Drawcall Limit Fix rewrites those lines for its own builds (PulledSource.cpp).
-LIGHTING_SAMPLER(SamplerState, SampTerrainParallaxSampler, 1)
-
-#		if defined(LANDSCAPE)
-
-LIGHTING_SAMPLER(SamplerState, SampColorSampler, 0)
-
-#			define SampLandColor2Sampler SampColorSampler
-#			define SampLandColor3Sampler SampColorSampler
-#			define SampLandColor4Sampler SampColorSampler
-#			define SampLandColor5Sampler SampColorSampler
-#			define SampLandColor6Sampler SampColorSampler
-#			define SampNormalSampler SampColorSampler
-#			define SampLandNormal2Sampler SampColorSampler
-#			define SampLandNormal3Sampler SampColorSampler
-#			define SampLandNormal4Sampler SampColorSampler
-#			define SampLandNormal5Sampler SampColorSampler
-#			define SampLandNormal6Sampler SampColorSampler
-#			define SampRMAOSSampler SampColorSampler
-#			define SampLandRMAOS2Sampler SampColorSampler
-#			define SampLandRMAOS3Sampler SampColorSampler
-#			define SampLandRMAOS4Sampler SampColorSampler
-#			define SampLandRMAOS5Sampler SampColorSampler
-#			define SampLandRMAOS6Sampler SampColorSampler
-
-#		else
-
-LIGHTING_SAMPLER(SamplerState, SampColorSampler, 0)
-
-#			define SampNormalSampler SampColorSampler
-
-#			if defined(MODELSPACENORMALS) && !defined(LODLANDNOISE)
-LIGHTING_SAMPLER(SamplerState, SampSpecularSampler, 2)
-#			endif
-#			if defined(FACEGEN)
-LIGHTING_SAMPLER(SamplerState, SampTintSampler, 3)
-LIGHTING_SAMPLER(SamplerState, SampDetailSampler, 4)
-#			elif defined(PARALLAX)
-LIGHTING_SAMPLER(SamplerState, SampParallaxSampler, 3)
-#			elif defined(PROJECTED_UV) && !defined(SPARKLE)
-LIGHTING_SAMPLER(SamplerState, SampProjDiffuseSampler, 3)
-#			endif
-
-#			if (defined(ENVMAP) || defined(MULTI_LAYER_PARALLAX) || defined(SNOW_FLAG) || defined(EYE)) && !defined(FACEGEN)
-LIGHTING_SAMPLER(SamplerState, SampEnvSampler, 4)
-LIGHTING_SAMPLER(SamplerState, SampEnvMaskSampler, 5)
-#			endif
-
-#			if defined(TRUE_PBR) && !defined(FACEGEN)
-LIGHTING_SAMPLER(SamplerState, SampParallaxSampler, 4)
-#			endif
-#			if defined(TRUE_PBR)
-LIGHTING_SAMPLER(SamplerState, SampRMAOSSampler, 5)
-#			endif
-
-LIGHTING_SAMPLER(SamplerState, SampGlowSampler, 6)
-
-#			if defined(PROJECTED_MLP)
-// The inner layer shares the diffuse texture's material clamp and filtering.
-#				define SampLayerSampler SampColorSampler
-LIGHTING_SAMPLER(SamplerState, SampProjNormalSampler, 8)
-#			elif defined(MULTI_LAYER_PARALLAX)
-LIGHTING_SAMPLER(SamplerState, SampLayerSampler, 8)
-#			elif defined(PROJECTED_UV) && !defined(SPARKLE)
-LIGHTING_SAMPLER(SamplerState, SampProjNormalSampler, 8)
-#			endif
-
-LIGHTING_SAMPLER(SamplerState, SampBackLightSampler, 9)
-
-#			if defined(PROJECTED_UV)
-LIGHTING_SAMPLER(SamplerState, SampProjDetailSampler, 10)
-#			endif
-
-LIGHTING_SAMPLER(SamplerState, SampCharacterLightProjNoiseSampler, 11)
-LIGHTING_SAMPLER(SamplerState, SampRimSoftLightWorldMapOverlaySampler, 12)
-
-#			if defined(WORLD_MAP) && (defined(LODLANDSCAPE) || defined(LODLANDNOISE))
-LIGHTING_SAMPLER(SamplerState, SampWorldMapOverlaySnowSampler, 13)
-#			endif
-
-#		endif
-
-#		if defined(LOD_LAND_BLEND)
-LIGHTING_SAMPLER(SamplerState, SampLandLodBlend1Sampler, 13)
-LIGHTING_SAMPLER(SamplerState, SampLandLodBlend2Sampler, 15)
-#		elif defined(LODLANDNOISE)
-LIGHTING_SAMPLER(SamplerState, SampLandLodNoiseSampler, 15)
-#		endif
-
-LIGHTING_SAMPLER(SamplerState, SampShadowMaskSampler, 14)
-
-#		if defined(LANDSCAPE)
-
-LIGHTING_SRV(Texture2D<float4>, TexColorSampler, 0)
-LIGHTING_SRV(Texture2D<float4>, TexLandColor2Sampler, 1)
-LIGHTING_SRV(Texture2D<float4>, TexLandColor3Sampler, 2)
-LIGHTING_SRV(Texture2D<float4>, TexLandColor4Sampler, 3)
-LIGHTING_SRV(Texture2D<float4>, TexLandColor5Sampler, 4)
-LIGHTING_SRV(Texture2D<float4>, TexLandColor6Sampler, 5)
-LIGHTING_SRV(Texture2D<float4>, TexNormalSampler, 7)
-LIGHTING_SRV(Texture2D<float4>, TexLandNormal2Sampler, 8)
-LIGHTING_SRV(Texture2D<float4>, TexLandNormal3Sampler, 9)
-LIGHTING_SRV(Texture2D<float4>, TexLandNormal4Sampler, 10)
-LIGHTING_SRV(Texture2D<float4>, TexLandNormal5Sampler, 11)
-LIGHTING_SRV(Texture2D<float4>, TexLandNormal6Sampler, 12)
-
-LIGHTING_SRV(Texture2D<float4>, TexLandTHDisp0Sampler, 92)
-LIGHTING_SRV(Texture2D<float4>, TexLandTHDisp1Sampler, 93)
-LIGHTING_SRV(Texture2D<float4>, TexLandTHDisp2Sampler, 94)
-LIGHTING_SRV(Texture2D<float4>, TexLandTHDisp3Sampler, 95)
-LIGHTING_SRV(Texture2D<float4>, TexLandTHDisp4Sampler, 96)
-LIGHTING_SRV(Texture2D<float4>, TexLandTHDisp5Sampler, 97)
-
-#			if defined(TRUE_PBR)
-
-LIGHTING_SRV(Texture2D<float4>, TexLandDisplacement0Sampler, 80)
-LIGHTING_SRV(Texture2D<float4>, TexLandDisplacement1Sampler, 81)
-LIGHTING_SRV(Texture2D<float4>, TexLandDisplacement2Sampler, 82)
-LIGHTING_SRV(Texture2D<float4>, TexLandDisplacement3Sampler, 83)
-LIGHTING_SRV(Texture2D<float4>, TexLandDisplacement4Sampler, 84)
-LIGHTING_SRV(Texture2D<float4>, TexLandDisplacement5Sampler, 85)
-
-LIGHTING_SRV(Texture2D<float4>, TexRMAOSSampler, 86)
-LIGHTING_SRV(Texture2D<float4>, TexLandRMAOS2Sampler, 87)
-LIGHTING_SRV(Texture2D<float4>, TexLandRMAOS3Sampler, 88)
-LIGHTING_SRV(Texture2D<float4>, TexLandRMAOS4Sampler, 89)
-LIGHTING_SRV(Texture2D<float4>, TexLandRMAOS5Sampler, 90)
-LIGHTING_SRV(Texture2D<float4>, TexLandRMAOS6Sampler, 91)
-
-#			endif
-
-#		else
-
-LIGHTING_SRV(Texture2D<float4>, TexColorSampler, 0)
-LIGHTING_SRV(Texture2D<float4>, TexNormalSampler, 1)  // normal in xyz, glossiness in w if not modelspacenormal
-
-#			if defined(MODELSPACENORMALS) && !defined(LODLANDNOISE)
-LIGHTING_SRV(Texture2D<float4>, TexSpecularSampler, 2)
-#			endif
-#			if defined(FACEGEN)
-LIGHTING_SRV(Texture2D<float4>, TexTintSampler, 3)
-LIGHTING_SRV(Texture2D<float4>, TexDetailSampler, 4)
-#			elif defined(PARALLAX)
-LIGHTING_SRV(Texture2D<float4>, TexParallaxSampler, 3)
-#			elif defined(PROJECTED_UV) && !defined(SPARKLE)
-LIGHTING_SRV(Texture2D<float4>, TexProjDiffuseSampler, 3)
-#			endif
-
-#			if (defined(ENVMAP) || defined(MULTI_LAYER_PARALLAX) || defined(SNOW_FLAG) || defined(EYE)) && !defined(FACEGEN)
-LIGHTING_SRV(TextureCube<float4>, TexEnvSampler, 4)
-LIGHTING_SRV(Texture2D<float4>, TexEnvMaskSampler, 5)
-#			endif
-
-#			if defined(TRUE_PBR) && !defined(FACEGEN)
-LIGHTING_SRV(Texture2D<float4>, TexParallaxSampler, 4)
-#			endif
-#			if defined(TRUE_PBR)
-LIGHTING_SRV(Texture2D<float4>, TexRMAOSSampler, 5)
-#			endif
-
-LIGHTING_SRV(Texture2D<float4>, TexGlowSampler, 6)
-
-#			if defined(PROJECTED_MLP)
-LIGHTING_SRV(Texture2D<float4>, TexLayerSampler, 7)
-LIGHTING_SRV(Texture2D<float4>, TexProjNormalSampler, 8)
-#			elif defined(MULTI_LAYER_PARALLAX)
-LIGHTING_SRV(Texture2D<float4>, TexLayerSampler, 8)
-#			elif defined(PROJECTED_UV) && !defined(SPARKLE)
-LIGHTING_SRV(Texture2D<float4>, TexProjNormalSampler, 8)
-#			endif
-
-LIGHTING_SRV(Texture2D<float4>, TexBackLightSampler, 9)
-
-#			if defined(PROJECTED_UV)
-LIGHTING_SRV(Texture2D<float4>, TexProjDetail, 10)
-#			endif
-
-LIGHTING_SRV(Texture2D<float4>, TexCharacterLightProjNoiseSampler, 11)
-LIGHTING_SRV(Texture2D<float4>, TexRimSoftLightWorldMapOverlaySampler, 12)
-
-#			if defined(WORLD_MAP) && (defined(LODLANDSCAPE) || defined(LODLANDNOISE))
-LIGHTING_SRV(Texture2D<float4>, TexWorldMapOverlaySnowSampler, 13)
-#			endif
-
-#		endif
-
-#		if defined(LOD_LAND_BLEND)
-LIGHTING_SRV(Texture2D<float4>, TexLandLodBlend1Sampler, 13)
-LIGHTING_SRV(Texture2D<float4>, TexLandLodBlend2Sampler, 15)
-#		elif defined(LODLANDNOISE)
-LIGHTING_SRV(Texture2D<float4>, TexLandLodNoiseSampler, 15)
-#		endif
-
-LIGHTING_SRV(Texture2D<float4>, TexShadowMaskSampler, 14)
-
-#		if defined(SKIN) && defined(CS_SKIN)
-static Texture2D<float4> TexSkinExtraSampler = ResourceDescriptorHeap[LightingDraw.SkinResources.x];
-static Texture2D<float4> TexSkinWetnessSampler = ResourceDescriptorHeap[LightingDraw.SkinResources.y];
-#		endif
+#		include "SceneRenderer/LightingOrgTextures.hlsli"
 #	else
+// These stay in this file: Drawcall Limit Fix rewrites their lines for its own builds (PulledSource.cpp).
 SamplerState SampTerrainParallaxSampler : register(s1);
 
 #		if defined(LANDSCAPE)
@@ -1831,8 +1286,7 @@ float3 GetWorldMapBaseColor(float3 sampledBaseColor, float3 workingBaseColor, fl
 
 // Terrain Blending through the terrain virtual texture: static objects fade into the ground material they stand on.
 // Actors walk over the ground, so skinned meshes keep their own. Skinned tangent-space meshes reach the pixel shader
-// without SKINNED; TerrainBlending flags those, and loose items, TerrainNoBlend per draw,
-// and Drawcall Limit Fix in their object records.
+// without SKINNED; Drawcall Limit Fix flags those, and loose items, in their object records.
 #	if defined(TERRAIN_BLENDING_OBJECTS) && defined(EM_TERRAIN_VT) && !defined(LANDSCAPE) && !defined(LODLANDSCAPE) && !defined(LOD) && !defined(SKINNED)
 #		define EM_TERRAIN_VT_OBJECTS
 // World units above the ground over which an object fades into it.
@@ -2609,12 +2063,8 @@ PS_OUTPUT DCLFShadePS(PS_INPUT input, bool frontFace)
 #	if !defined(LANDSCAPE) && (defined(TERRAIN_VARIATION_MESH) || defined(EMAT))
 	StochasticOffsets meshOffset = (StochasticOffsets)0;
 #		if defined(TERRAIN_VARIATION_MESH)
-#			if defined(DCLF_BINDLESS)
 	// Drawcall Limit Fix: per mesh, from the object record's bit 3 (the permutation is the pipeline's), with the menu's setting beside it.
 	const bool applyMeshTV = (DCLFObjects[DCLFObjectIndex].DCLFRecordFlags & 8u) != 0 && SharedData::terrainVariationSettings.enableMeshSupport != 0;
-#			else
-	const bool applyMeshTV = (Permutation::ExtraFeatureDescriptor & Permutation::ExtraFeatureFlags::TVMeshVariation) != 0;
-#			endif
 	[branch] if (applyMeshTV)
 	{
 		meshOffset = ComputeStochasticOffsetsMesh(uvOriginal, input.Position.xy);
@@ -3038,10 +2488,7 @@ PS_OUTPUT DCLFShadePS(PS_INPUT input, bool frontFace)
 	TerrainVT::Result vt = TerrainVT::Sample(vtWorld, vtDX, vtDY);
 #			if defined(EM_TERRAIN_VT_DIRECT)
 	// Nothing resident yet: the texel a page would hold here. The whole quad takes the branch when one pixel misses, for the samples' gradients.
-	float miss = vt.hit ? 0.0 : 1.0;
-	miss += abs(ddx_fine(miss));
-	miss += abs(ddy_fine(miss));
-	[branch] if (miss > 0.0)
+	[branch] if (Math::QuadAnyTrue(!vt.hit))
 	{
 		const VTBakeOutput direct = LandscapePageTexel(input, uv, landscapeSeams);
 		if (!vt.hit) {
@@ -3567,13 +3014,9 @@ PS_OUTPUT DCLFShadePS(PS_INPUT input, bool frontFace)
 	const float3 positionDX = LIGHTING_POSITION_DDX(input), positionDY = LIGHTING_POSITION_DDY(input);
 	const float2 groundDX = positionDX.xy + groundFold * positionDX.z;
 	const float2 groundDY = positionDY.xy + groundFold * positionDY.z;
-#			if defined(DCLF_BINDLESS)
 	// Drawcall Limit Fix's kRecordNoGroundBlend, and the first-person view, whose hands and weapon are held in front of the ground:
 	// CameraPosAdjust.w is its depth range, 0 in the other views.
 	const bool keepsOutOfGround = ((DCLFObjects[DCLFObjectIndex].DCLFRecordFlags & 16u) | (uint)(FrameBuffer::CameraPosAdjust.w > 0.0)) != 0;
-#			else
-	const bool keepsOutOfGround = (Permutation::ExtraFeatureDescriptor & Permutation::ExtraFeatureFlags::TerrainNoBlend) != 0;
-#			endif
 	// Menu models are not placed in the world, so CameraPosAdjust gives them no absolute position to find the ground with.
 	[branch] if ((inWorld || inReflection) && SharedData::terrainBlendingSettings.Enabled && !keepsOutOfGround)
 	{
@@ -4080,18 +3523,12 @@ PS_OUTPUT DCLFShadePS(PS_INPUT input, bool frontFace)
 	// rasterized into the window entry map of its cascade.
 	float windowVisibility = 1.0;
 	const bool hasWindowShadows = SharedData::InInterior && SharedData::HasDirectionalShadows && WindowShadow::AnyActive();
-	// Builds without window entry maps (WindowShadow.hlsli) leave the block out. DCLF's reads the sun record's fields one at a time:
+	// Builds without window entry maps (WindowShadow.hlsli) leave the block out. It reads the sun record's fields one at a time:
 	// DXC's DXIL lowering crashes copying the whole record out of the latched DirectionalShadowLights array.
 #		if defined(WINDOW_SHADOW_RECEIVERS)
 	if (hasWindowShadows) {
-#			if defined(DCLF_BINDLESS)
-#				define WINDOW_SUN DirectionalShadowLights[0]
-#				define WINDOW_SUN_PROJ(cascade) (cascade == 0 ? WINDOW_SUN.ShadowProj[0] : WINDOW_SUN.ShadowProj[1])
-#			else
-#				define WINDOW_SUN sun
-#				define WINDOW_SUN_PROJ(cascade) sun.ShadowProj[cascade]
-		DirectionalShadowLightData sun = DirectionalShadowLights[0];
-#			endif
+#			define WINDOW_SUN DirectionalShadowLights[0]
+#			define WINDOW_SUN_PROJ(cascade) (cascade == 0 ? WINDOW_SUN.ShadowProj[0] : WINDOW_SUN.ShadowProj[1])
 		float depth = SharedData::GetScreenDepth(FrameBuffer::GetShadowDepth(input.WorldPosition.xyz));
 		float4 positionAbsWS = float4(input.WorldPosition.xyz + SharedData::GetWorldEyePosition(), 1);
 		windowVisibility = 0.0;
@@ -4497,12 +3934,10 @@ PS_OUTPUT DCLFShadePS(PS_INPUT input, bool frontFace)
 #			else
 
 	uint numClusteredLights = 0;
-	uint totalLightCount = LightLimitFix::NumStrictLights;
 	uint clusterIndex = 0;
 	uint lightOffset = 0;
 	if (inWorld && LightLimitFix::GetClusterIndex(screenUV, viewPosition.z, clusterIndex)) {
 		numClusteredLights = LightLimitFix::lightGrid[clusterIndex].lightCount;
-		totalLightCount += numClusteredLights;
 		lightOffset = LightLimitFix::lightGrid[clusterIndex].offset;
 	}
 
@@ -4522,23 +3957,19 @@ PS_OUTPUT DCLFShadePS(PS_INPUT input, bool frontFace)
 	const float3 contactFaceNormal = normalize(-cross(LIGHTING_POSITION_DDX(input), LIGHTING_POSITION_DDY(input)));
 #				endif
 
-	[loop] for (uint lightIndex = 0; lightIndex < totalLightCount; lightIndex++)
+	[loop] for (uint lightIndex = 0; lightIndex < numClusteredLights; lightIndex++)
 	{
 		LightLimitFix::Light light;
 		float localContactShadow = 1.0;
-		if (lightIndex < LightLimitFix::NumStrictLights) {
-			light = LightLimitFix::StrictLights[lightIndex];
-		} else {
-			uint clusteredLightIndex = LightLimitFix::lightList[lightOffset + (lightIndex - LightLimitFix::NumStrictLights)];
-			light = LightLimitFix::lights[clusteredLightIndex];
+		uint clusteredLightIndex = LightLimitFix::lightList[lightOffset + lightIndex];
+		light = LightLimitFix::lights[clusteredLightIndex];
 
-			if (LightLimitFix::IsLightIgnored(light))
-				continue;
+		if (LightLimitFix::IsLightIgnored(light))
+			continue;
 #				if defined(SCREEN_SPACE_SHADOWS) && defined(DEFERRED)
-			if (light.lightFlags & LightLimitFix::LightFlags::ContactShadow)
-				localContactShadow = localContactVisibility;
+		if (light.lightFlags & LightLimitFix::LightFlags::ContactShadow)
+			localContactShadow = localContactVisibility;
 #				endif
-		}
 
 		float3 lightDirection = light.positionWS.xyz - input.WorldPosition.xyz;
 		float lightDist = length(lightDirection);
@@ -4626,7 +4057,7 @@ PS_OUTPUT DCLFShadePS(PS_INPUT input, bool frontFace)
 		// Transmission and other soft light keep pointLightShadow: they are lit from behind.
 		float pointLightDetailedShadow = pointLightShadow;
 #				if defined(SCREEN_SPACE_SHADOWS) && defined(DEFERRED)
-		if (lightIndex >= LightLimitFix::NumStrictLights && (light.lightFlags & LightLimitFix::LightFlags::ContactShadow))
+		if (light.lightFlags & LightLimitFix::LightFlags::ContactShadow)
 			pointLightDetailedShadow *= ScreenSpaceShadows::GetLocalContactFaceShadow(contactFaceNormal, normalizedLightDirection);
 #				endif
 #				if defined(TRUE_PBR)
@@ -5202,10 +4633,9 @@ PS_OUTPUT DCLFShadePS(PS_INPUT input, bool frontFace)
 
 #		if defined(LIGHT_LIMIT_FIX) && defined(LLFDEBUG)
 	if (SharedData::lightLimitFixSettings.EnableLightsVisualisation) {
-		if (SharedData::lightLimitFixSettings.LightsVisualisationMode == 0) {
-			psout.Diffuse.xyz = Color::TurboColormap(LightLimitFix::NumStrictLights >= 7.0);
-		} else if (SharedData::lightLimitFixSettings.LightsVisualisationMode == 1) {
-			psout.Diffuse.xyz = Color::TurboColormap((float)LightLimitFix::NumStrictLights / 15.0);
+		// The modes of the engine's own light list, which no draw has.
+		if (SharedData::lightLimitFixSettings.LightsVisualisationMode < 2) {
+			psout.Diffuse.xyz = Color::TurboColormap(0.0);
 		} else if (SharedData::lightLimitFixSettings.LightsVisualisationMode == 2) {
 			psout.Diffuse.xyz = Color::TurboColormap((float)numClusteredLights / MAX_CLUSTER_LIGHTS);
 		} else {
@@ -5344,328 +4774,6 @@ PS_OUTPUT DCLFShadePS(PS_INPUT input, bool frontFace)
 #	endif
 }
 #	if defined(DCLF_PULLED)
-#		if !defined(DCLF_BOUND_ROWS)
-// The draw's rows as refs, from its sequence's: the pipeline row's, then the material row's.
-void DCLFSetRows(uint4 a_rows)
-{
-	DCLFPipelineRowAddress = a_rows.xy;
-	DCLFMaterialRowAddress.ref = a_rows.zw;
-}
-#		endif
-// The blocks the pulled source reads from the draw's rows (ShaderPrograms.cpp, PulledLightingSource), before anything reads them.
-void DCLFRowStatics()
-{
-	DCLFPerTechniqueStatics();
-	DCLFPerMaterialStatics();
-	DCLFPerGeometryStatics();
-	DCLFPermutationStatics();
-#		if defined(EMAT) && defined(LANDSCAPE)
-	DCLFTerrainHelperFlags = DCLFRowUint(DCLFMaterialRowAddress, kDCLFMaterialFeatureFlags);
-#		endif
-	// A reflection face's draws are reflection draws: the pipeline row is shared with the main view's.
-	if (DCLFViewBits.x & kDCLFViewReflection)
-		Permutation::ExtraShaderDescriptor |= Permutation::ExtraFlags::InReflection;
-}
-
-#		if defined(DCLF_DEPTH_ALPHA)
-// The Z-prepass's alpha test alone (DCLF_DEPTH_ALPHA): the colour stage's alpha and tests (TestedAlpha), from the draw's values its
-// vertex stage passed and the object's row. A parallax surface's alpha is the texture's at the unshifted coordinates (DCLFShadePS).
-#			if defined(DCLF_FOLIAGE_ID)
-uint2 main(DCLF_DEPTH_ALPHA_VS_OUTPUT a_input) : SV_Target0
-{
-	// Read by corner, all of them: DXC marks every flat input of a stage that reads one so.
-	const uint3 corners = uint3(GetAttributeAtVertex(a_input.DCLFFoliageId, 0), GetAttributeAtVertex(a_input.DCLFFoliageId, 1), GetAttributeAtVertex(a_input.DCLFFoliageId, 2));
-	DCLF_DEPTH_ALPHA_VS_OUTPUT input = a_input;
-	input.DCLFDraw = GetAttributeAtVertex(a_input.DCLFDraw, 0);
-#			else
-void main(DCLF_DEPTH_ALPHA_VS_OUTPUT input)
-{
-#			endif
-	DCLFDepthTexIndices = input.DCLFDraw.xy & kDCLFDepthIndexMask;
-	DCLFObjectWord = input.DCLFDraw.z;
-	Permutation::PixelShaderDescriptor = (input.DCLFDraw.y & kDCLFDepthAlphaMask) ? Permutation::LightingFlags::AdditionalAlphaMask : 0u;
-	const DCLFPixelObjectRow row = DCLF_PIXEL_ROW;
-	MaterialData = DCLFPixelMaterialData(row);
-	AlphaTestRefRS = row.AlphaTestRef;
-
-	const float2 uv = input.Surface.xy;
-#			if defined(TERRAIN_VARIATION_MESH) && !(defined(EMAT) && defined(PARALLAX))
-	bool meshVariation = (input.DCLFDraw.y & kDCLFDepthMeshVariation) != 0;
-#				if defined(EMAT) && defined(TRUE_PBR) && !defined(FACEGEN)
-	[branch] if (meshVariation)
-	{
-		DCLFSetRows(DCLFSequenceRows(DCLFDrawSequence(input.DCLFDraw.w)));
-		DCLFRowStatics();
-		meshVariation = !(SharedData::extendedMaterialSettings.EnableParallax && (PBRFlags & PBR::Flags::HasDisplacement) != 0);
-	}
-#				endif
-	float alpha;
-	[branch] if (meshVariation)
-	{
-		alpha = StochasticEffectBias(TexColorSampler, SampColorSampler, uv, ComputeStochasticOffsetsMesh(uv, input.Position.xy), SharedData::MipBias).w;
-	}
-	else
-	{
-		alpha = TexColorSampler.SampleBias(SampColorSampler, uv, SharedData::MipBias).w;
-	}
-#			else
-	const float alpha = TexColorSampler.SampleBias(SampColorSampler, uv, SharedData::MipBias).w;
-#			endif
-	TestedAlpha(alpha, input.Position.xy, input.Surface.z);
-#			if defined(DCLF_FOLIAGE_ID)
-	return corners.x != 0 ? uint2(corners.x, (corners.y << 16) | (corners.z & 0xFFFFu)) : uint2(0, 0);
-#			endif
-}
-#		else
-// The object's values the DCLF_BINDLESS build's statics hold, assigned once this draw's object word is known.
-void DCLFPixelObjectStatics()
-{
-	const DCLFPixelObjectRow row = DCLF_PIXEL_ROW;
-	MaterialData = DCLFPixelMaterialData(row);
-	EmitColor = row.EmitColorSSR.xyz;
-	DCLFSSRSpecular = row.EmitColorSSR.w;
-	ProjectedUVParams = DCLFExtras[DCLFObjects[DCLFObjectIndex].DCLFExtraOffset + 4];
-	ProjectedUVParams2 = DCLFExtras[DCLFObjects[DCLFObjectIndex].DCLFExtraOffset + 5];
-	ProjectedUVParams3 = DCLFExtrasProjectedGlobals;
-	AlphaTestRefRS = row.AlphaTestRef;
-}
-
-// Drawcall Limit Fix's plain draws (DCLF_PULLED): the draw's object word and rows are its sequence's, as its vertex stage read them,
-// by each lane's own instance. A wave can hold quads of several draws, so every texture's and sampler's descriptor index (the
-// material row's, read where used) is NonUniformResourceIndex (DCLF_ROW_INDEX). A quad's four lanes are one primitive's, so one
-// draw's, and their derivatives hold.
-// DCLF_KEYED_DRAWS shades one draw of the wave at a time, so its rows and indices are uniform and are marked so: AMD's and Intel's Vulkan
-// drivers wrap every read marked non-uniform in a loop over the wave's distinct indices, hundreds of them in a terrain stage. Each pass
-// takes at least one lane, so 64 passes are enough for any wave, and the bound keeps a miscompiled exit from losing the device.
-// One call site, and the exit is one compare (AGENTS.md).
-#			if defined(DCLF_TERRAIN_BAKE)
-#				define DCLF_PULLED_OUTPUT uint4
-#				define DCLF_PULLED_SEMANTIC : SV_Target0
-#			else
-#				define DCLF_PULLED_OUTPUT PS_OUTPUT
-#				define DCLF_PULLED_SEMANTIC
-#			endif
-DCLF_PULLED_OUTPUT DCLFPulledPixel(PS_INPUT input, bool frontFace, uint a_instance)
-{
-#			if defined(DCLF_DEPTH_TEX)
-	DCLFDepthTexIndices = input.DCLFDepthTex;
-#			endif
-	const DeviceRef sequence = DCLFDrawSequence(a_instance);
-	DCLFObjectWord = DCLFSequenceObjectWord(sequence);
-#			if !defined(DCLF_BOUND_ROWS)
-	DCLFSetRows(DCLFSequenceRows(sequence));
-#			endif
-	DCLFRowStatics();
-	DCLFPixelObjectStatics();
-#			if defined(DCLF_TERRAIN_BAKE)
-	return DCLFTerrainBakePS(input);
-#			else
-	return DCLFShadePS(input, frontFace);
-#			endif
-}
-
-#			if defined(DCLF_FOLIAGE_LIGHT)
-float3 FoliageUnpackAxis(uint a_packed)
-{
-	const float2 folded = clamp(float2(int2(a_packed << 16, a_packed) >> 16) / 32767.0, -1.0, 1.0);
-	float3 n = float3(folded, 1.0 - abs(folded.x) - abs(folded.y));
-	const float t = max(-n.z, 0.0);
-	n.xy += float2(n.x >= 0.0 ? -t : t, n.y >= 0.0 ? -t : t);
-	return normalize(n);
-}
-
-// The homogeneous edge functions of the triangle's clip vertices at a pixel position. Over their sum they are the vertices' weights,
-// perspective-correct, and a triangle that crosses the near plane needs no clipping.
-float3 FoliageEdges(float4 a_clip[3], float2 a_pixel, float2 a_size)
-{
-	const float2 ndc = float2(a_pixel.x / a_size.x * 2.0 - 1.0, 1.0 - a_pixel.y / a_size.y * 2.0);
-	// Relative to the pixel, so that a small triangle's cross products keep their precision.
-	const float2 v0 = a_clip[0].xy - ndc * a_clip[0].w, v1 = a_clip[1].xy - ndc * a_clip[1].w, v2 = a_clip[2].xy - ndc * a_clip[2].w;
-	return float3(v1.x * v2.y - v1.y * v2.x, v2.x * v0.y - v2.y * v0.x, v0.x * v1.y - v0.y * v1.x);
-}
-float3 FoliageWeights(float3 a_edges)
-{
-	const float sum = a_edges.x + a_edges.y + a_edges.z;
-	return a_edges / (sum == 0.0 ? 1.0 : sum);
-}
-
-// One pixel a thread. A group's pixels are one list's, so one pipeline row's and one material row's: the rows, textures and samplers are
-// uniform in it. Every channel is written, as the alpha-tested pipelines' write masks have it.
-[numthreads(64, 1, 1)] void main(uint3 a_group : SV_GroupID, uint a_lane : SV_GroupIndex) {
-	ByteAddressBuffer tables = ResourceDescriptorHeap[FoliageTablesIndex];
-	const uint2 groups = tables.Load2(FoliageBucket * kFoliageBucketStride + kFoliageBucketLightArgs + kFoliageDispatchFirst);
-	const uint order = LinearThread(a_group.xy, 1);
-	if (order >= groups.y)
-		return;
-	const uint2 span = tables.Load2(kFoliageLights + (groups.x + order) * 8);
-	if (a_lane >= (span.y >> 16))
-		return;
-	ByteAddressBuffer pixels = ResourceDescriptorHeap[FoliagePixelsIndex];
-	const uint packedPixel = pixels.Load((span.x + a_lane) * 4);
-	const uint2 pixel = uint2(packedPixel & 0xFFFFu, packedPixel >> 16);
-	Texture2D<uint2> ids = ResourceDescriptorHeap[FoliageIdsIndex];
-	const uint2 id = ids.Load(int3(pixel, 0));
-	const uint number = FoliageNumberOf(id.x);
-	const uint3 vertices = uint3(id.x & 0xFFFFu, id.y >> 16, id.y & 0xFFFFu);
-
-	ByteAddressBuffer posed = ResourceDescriptorHeap[FoliagePosedIndex];
-	const uint first = DeviceLoad(uint, DeviceRefAdd(DCLFSequencesAddress, number * kFoliageRecordStride + kFoliageRecordPose), 4) * kFoliagePoseGroup;
-	const uint3 bases = (first + vertices) * kFoliagePosedStride;
-	float3 world[3];
-	float4 clip[3];
-	[unroll] for (uint c = 0; c < 3; ++c)
-	{
-		world[c] = asfloat(posed.Load3(bases[c]));
-		clip[c] = mul(FrameBuffer::CameraViewProj, float4(world[c], 1.0));
-	}
-	const float2 size = float2(FoliageViewport & 0xFFFFu, FoliageViewport >> 16);
-	const float2 position = float2(pixel) + 0.5;
-	const float3 edges = FoliageEdges(clip, position, size);
-	const float3 weights = FoliageWeights(edges);
-	// The derivatives a 2x2 quad of the triangle's own draw would have: the differences from the quad's top left pixel.
-	const float2 quad = float2(pixel & ~1u) + 0.5;
-	const float3 weights00 = FoliageWeights(FoliageEdges(clip, quad, size));
-	const float3 weights10 = FoliageWeights(FoliageEdges(clip, quad + float2(1, 0), size));
-	const float3 weights01 = FoliageWeights(FoliageEdges(clip, quad + float2(0, 1), size));
-
-	// Something drawn after the IDs can own the pixel's depth: the triangle's depth is then not the pixel's. The rasterizer snaps vertices to
-	// 1/256 of a pixel, which moves the depth by that much of its slope. The test allows 1/16 of a pixel, and a few steps of the depth
-	// format. What it lets through is drawn over by the pixel's owner. A triangle nearer than the depth has no owner over it.
-	Texture2D<float> depthTexture = ResourceDescriptorHeap[FoliageDepthIndex];
-	const float depth = depthTexture.Load(int3(pixel, 0));
-	const float3 clipZ = float3(clip[0].z, clip[1].z, clip[2].z), clipW = float3(clip[0].w, clip[1].w, clip[2].w);
-	const float depth00 = dot(weights00, clipZ) / dot(weights00, clipW);
-	const float slope = abs(dot(weights10, clipZ) / dot(weights10, clipW) - depth00) + abs(dot(weights01, clipZ) / dot(weights01, clipW) - depth00);
-	const float ownDepth = lerp(FoliageDepthRange.x, FoliageDepthRange.y, dot(weights, clipZ) / dot(weights, clipW));
-	const float depthRoom = slope / 16.0 + 1e-6;
-	const bool hidden = ownDepth > depth + depthRoom;
-#				if defined(DCLF_FOLIAGE_CHECK)
-	{
-		// The pixel lies in the triangle its ID names.
-		const float3 room = abs(weights10 - weights00) + abs(weights01 - weights00);
-		RWByteAddressBuffer counts = ResourceDescriptorHeap[FoliageCountsIndex];
-		uint scratch;
-		counts.InterlockedAdd(kCountFoliageChecked, 1, scratch);
-		if (any(weights < -room / 64.0))
-			counts.InterlockedAdd(kCountFoliageOutside, 1, scratch);
-		if (hidden)
-			counts.InterlockedAdd(kCountFoliageHidden, 1, scratch);
-	}
-#				else
-	if (hidden)
-		return;
-#				endif
-
-	uint2 uvs[3];
-	float3 previous[3], axis0[3], axis1[3], axis2[3], model[3];
-	float4 colour[3];
-	// The model position is not posed: it is the vertex buffer's.
-	const DeviceRef sequence = DCLFDrawSequence(number);
-	DCLFSetRows(DCLFSequenceRows(sequence));
-	DCLFDrawVertexLayout = DCLFPipelineVertexLayout();
-	const uint4 vertexBuffer = DeviceLoad(uint4, DeviceRefAdd(sequence, 24));  // ref, size, stride
-	const uint4 streamBuffer = DeviceLoad(uint4, DeviceRefAdd(sequence, 40));
-	[unroll] for (uint v = 0; v < 3; ++v)
-	{
-		previous[v] = asfloat(posed.Load3(bases[v] + 12));
-		const uint3 axes = posed.Load3(bases[v] + 24);
-		axis0[v] = FoliageUnpackAxis(axes.x);
-		axis1[v] = FoliageUnpackAxis(axes.y);
-		axis2[v] = FoliageUnpackAxis(axes.z);
-		const uint3 surface = posed.Load3(bases[v] + 36);
-		uvs[v] = surface.xy;
-		colour[v] = float4(surface.z & 0xFFu, (surface.z >> 8) & 0xFFu, (surface.z >> 16) & 0xFFu, surface.z >> 24) / 255.0;
-		DCLFStream stream, second;
-		stream.address = vertexBuffer.xy;
-		stream.stride = vertexBuffer.w;
-		second.address = streamBuffer.xy;
-		second.stride = streamBuffer.w;
-		DCLFStreamsAt(vertices[v], stream, second);
-		model[v] = DCLFPullPosition(stream, second).xyz;
-	}
-#				define FOLIAGE_INTERPOLATE(a_values, a_weights) (a_values[0] + (a_weights).y * (a_values[1] - a_values[0]) + (a_weights).z * (a_values[2] - a_values[0]))
-#				define FOLIAGE_DIFFERENCE(a_values, a_weights) ((a_weights).y * (a_values[1] - a_values[0]) + (a_weights).z * (a_values[2] - a_values[0]))
-	const float2 uv[3] = { asfloat(uvs[0]), asfloat(uvs[1]), asfloat(uvs[2]) };
-	const float3 weightsDdx = weights10 - weights00, weightsDdy = weights01 - weights00;
-	FoliageUvDdx = FOLIAGE_DIFFERENCE(uv, weightsDdx);
-	FoliageUvDdy = FOLIAGE_DIFFERENCE(uv, weightsDdy);
-	FoliagePositionDdx = FOLIAGE_DIFFERENCE(world, weightsDdx);
-	FoliagePositionDdy = FOLIAGE_DIFFERENCE(world, weightsDdy);
-
-	PS_INPUT input = (PS_INPUT)0;
-	input.Position = float4(position, depth, dot(weights, clipW));
-	input.TexCoord0 = FOLIAGE_INTERPOLATE(uv, weights);
-	input.WorldPosition = float4(FOLIAGE_INTERPOLATE(world, weights), 1.0);
-	input.PreviousWorldPosition = float4(FOLIAGE_INTERPOLATE(previous, weights), 1.0);
-#				if defined(SKINNED) || !defined(MODELSPACENORMALS)
-	const float3 t0 = FOLIAGE_INTERPOLATE(axis0, weights), t1 = FOLIAGE_INTERPOLATE(axis1, weights), t2 = FOLIAGE_INTERPOLATE(axis2, weights);
-	input.TBN0 = float3(t0.x, t1.x, t2.x);
-	input.TBN1 = float3(t0.y, t1.y, t2.y);
-	input.TBN2 = float3(t0.z, t1.z, t2.z);
-#				endif
-	input.Color = FOLIAGE_INTERPOLATE(colour, weights);
-	input.ModelPosition = FOLIAGE_INTERPOLATE(model, weights);
-	input.DCLFDrawInstance = number;
-	// The triangle's winding on the screen, from the determinant of its clip vertices.
-	const PS_OUTPUT output = DCLFPulledPixel(input, (dot(edges, clipW) > 0.0) == (FoliageFrontCCW != 0), number);
-	const float4 values[8] = { output.Diffuse, output.MotionVectors, output.NormalGlossiness, output.Albedo, output.Specular, output.Reflectance, output.Masks, output.Masks2 };
-#				if defined(DCLF_FOLIAGE_CHECK)
-	// The raster draws shaded the pixel too, before this. The motion is compared in pixels, the rest relative to the larger value.
-	RWByteAddressBuffer differences = ResourceDescriptorHeap[FoliageCountsIndex];
-	uint apartTargets = 0;
-	[unroll] for (uint t = 0; t < 8; ++t)
-	{
-		Texture2D<float4> target = ResourceDescriptorHeap[FoliageTargetIndices[t >> 2][t & 3]];
-		const float4 drawn = target.Load(int3(pixel, 0));
-		// A half-float target holds the motion in steps of 1/1024 of its size, and none past its range.
-		const float4 value = t == 1 ? clamp(values[t], -65504.0, 65504.0) : values[t];
-		const float4 apart = t == 1 ? max(abs(drawn - value) - max(abs(drawn), abs(value)) / 1024.0, 0.0) : abs(drawn - value);
-		const float4 relative = apart / max(max(abs(drawn), abs(values[t])), 0.125);
-		// Not the alpha, which some of the formats don't hold: each target has the same.
-		const float difference = t == 1 ? max(apart.x * size.x, apart.y * size.y) : max(max(relative.x, relative.y), relative.z);
-		uint ignored;
-		if (!(difference <= 1.0 / 16.0))
-			apartTargets |= 1u << t;
-		if (hidden)
-			continue;
-		if (!(difference <= 1.0 / 16.0))
-			differences.InterlockedAdd(kCountFoliageDiffers + t * 4, 1, ignored);
-		differences.InterlockedAdd(kCountFoliageDifference + t * 4, uint(min(difference, 4.0) * 1024.0 + 0.5), ignored);
-		differences.InterlockedMax(kCountFoliageLargest + t * 4, asuint(max(difference, 0.0)), ignored);
-	}
-	uint scratch;
-	if (hidden && apartTargets == 0)
-		differences.InterlockedAdd(kCountFoliageMissed, 1, scratch);
-#				else
-	[unroll] for (uint t = 0; t < 8; ++t)
-	{
-		RWTexture2D<float4> target = ResourceDescriptorHeap[FoliageTargetIndices[t >> 2][t & 3]];
-		target[pixel] = values[t];
-	}
-#				endif
-}
-#			else
-#				if DCLF_EARLY_DEPTH
-[earlydepthstencil]
-#				endif
-	DCLF_PULLED_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace) DCLF_PULLED_SEMANTIC {
-#				if defined(DCLF_KEYED_DRAWS)
-		DCLF_PULLED_OUTPUT psout = (DCLF_PULLED_OUTPUT)0;
-		[loop] for (uint pass = 0; pass < 64; ++pass)
-		{
-			const uint drawInstance = WaveReadLaneFirst(input.DCLFDrawInstance);
-			[branch] if (drawInstance == input.DCLFDrawInstance)
-			{
-				psout = DCLFPulledPixel(input, frontFace, drawInstance);
-				break;
-			}
-		}
-		return psout;
-#				else
-	return DCLFPulledPixel(input, frontFace, input.DCLFDrawInstance);
-#				endif
-	}
-#			endif  // DCLF_FOLIAGE_LIGHT
-#		endif      // DCLF_DEPTH_ALPHA
-#	endif          // DCLF_PULLED
-#endif              // PSHADER
+#		include "SceneRenderer/LightingPixelStages.hlsli"
+#	endif  // DCLF_PULLED
+#endif      // PSHADER

@@ -57,10 +57,10 @@ namespace ViewMedium
 		// One compare: after an `||` of the two flags AMD's RDNA2 compiler takes `enabled` for false in the rest of the shader.
 		if (min(uint(SharedData::physSkyData.enabled), uint(SharedData::physSkyData.enableVolumetricClouds)) == 0u)
 			return medium;
-		// In render-rectangle pixels, clamped inside it, then over the screen: the cloud targets are the screen's size, BufferDim.
-		const float2 render = SharedData::BufferDim.xy;
-		const float2 maximum = max(floor(render) - 0.5, 0.5);
-		const float2 sampleUv = clamp(screenUV * render, 0.5, maximum) / SharedData::BufferDim.xy;
+		// Kept half a texel inside the cloud targets, which are the screen's size.
+		const float2 screenSize = SharedData::BufferDim.xy;
+		const float2 maximum = max(floor(screenSize) - 0.5, 0.5);
+		const float2 sampleUv = clamp(screenUV * screenSize, 0.5, maximum) / screenSize;
 		const float4 metadata = TexMediumCloudDepth.SampleLevel(samplerState, sampleUv, 0);
 		const float cloudDistance = metadata.x * 1000.0 / GAME_UNIT_TO_M;
 		const float distance = length(position);

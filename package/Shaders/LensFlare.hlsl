@@ -16,24 +16,10 @@ LENSFLARE_ORG_RESOURCES(ORG_RESOURCE)
 // The lens flare visibility pass: one texel per light, how much of the light the depth leaves visible. ISLensFlare.hlsl draws the
 // sprites that read it.
 
-struct VS_INPUT
-{
-	float4 Position: POSITION0;
-};
-
 struct VS_OUTPUT
 {
 	float4 Position: SV_POSITION0;
 };
-
-#if defined(VSHADER)
-VS_OUTPUT main(VS_INPUT input)
-{
-	VS_OUTPUT vsout;
-	vsout.Position = float4(input.Position.xy, 0.0, 1.0);
-	return vsout;
-}
-#endif
 
 typedef VS_OUTPUT PS_INPUT;
 

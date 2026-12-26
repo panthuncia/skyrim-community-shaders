@@ -43,7 +43,7 @@ namespace LightAttach
 		 * The walk also reads the receivers: on the main scene a dynamic light takes only those drawn last frame (kAccumulated)
 		 * or kAlwaysDraw, and only those whose bound reaches it. The signature leaves them out, so a skipped walk keeps the last
 		 * walk's receivers until the refresh. In the world that changes no shading: LLF's shaders light from its clusters and
-		 * read no pass point lights there (NumStrictLights is 0, Lighting's pass light loop is compiled out, Effect and Water
+		 * read no pass point lights there (Lighting's pass light loop is compiled out, Effect and Water
 		 * have none), and the menu scene is never skipped.
 		 */
 		LightAttachGate::Signature MakeSignature(RE::ShadowSceneNode& a_node, RE::BSLight& a_light)

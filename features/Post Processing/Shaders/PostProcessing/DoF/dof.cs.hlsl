@@ -131,7 +131,6 @@
 	X(SRV, Texture2D<float>, TexPreviousFocus, 1)                                                              \
 	X(SRV, Texture2D<float>, DepthTexture, 2)                                                                  \
 	X(SRV, Texture2D<float>, TexCoCInput, 3) /* full res CoC */                                                \
-	/* t4 was the half-resolution near-mask blur. Near reach is now carried by t11, leaving this slot free. */ \
 	X(SRV, Texture2D<float4>, TexFarBlur, 5)                                                                   \
 	X(SRV, Texture2D<float4>, TexNearBlur, 6)                                                                  \
 	X(SRV, Texture2D<float4>, TexPostSmoothInput, 7)                                                           \
