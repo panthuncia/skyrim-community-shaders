@@ -58,8 +58,7 @@ namespace SceneRenderer
 	/**
 	 * @brief The engine's frame globals the scene reads, captured by the frame start's game half once per game update, after the engine's
 	 * update and before the culls. Immutable after. The render half adopts its ticket's.
-	 * Scene work reads no engine memory, only the capture its frame carries. Reading it from any other thread without a scope is a defect,
-	 * which is counted and logged once.
+	 * Scene work reads no engine memory, only the capture its frame carries. Reading it from any other thread without a scope is fatal.
 	 */
 	struct FrameGlobals
 	{
@@ -136,10 +135,8 @@ namespace SceneRenderer
 		 * with a Scope. Null before the world's first.
 		 */
 		static std::shared_ptr<const FrameGlobals> OfUpdate();
-		/** @brief The capture this thread reads: its Scope's, the game half's on the game thread, or the latest adopted on the thread that owns rendering. */
+		/** @brief The capture this thread reads: its Scope's, the game half's on the game thread, or the latest adopted on the thread that owns rendering. Fatal on any other. */
 		static const FrameGlobals& Current();
-		/** @brief Reads since the last call from a thread with neither a scope nor render ownership. The live-read detector's FrameGlobals site holds the count. */
-		static std::uint64_t TakeUnscopedReads();
 
 		/** @brief Binds a capture to this thread for the scene work's frame. Engine reads inside it count as captures (Snapshot/EngineReads.h). */
 		class Scope
