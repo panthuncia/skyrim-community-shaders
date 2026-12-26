@@ -4,6 +4,7 @@
 // Included by the feature's sources only.
 
 #include <array>
+#include <atomic>
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -108,6 +109,8 @@ namespace DCLF::Features::TreeLod
 
 		void Drain(std::uint32_t a_frame);
 		std::size_t Size() const { return groups.size(); }
+		/** @brief Any thread. Whether the last drain left groups. */
+		bool HasGroups() const { return hasGroups.load(std::memory_order_acquire); }
 		std::size_t InstanceCount() const;
 		Stats TakeStats() { return std::exchange(stats, {}); }
 
@@ -158,6 +161,7 @@ namespace DCLF::Features::TreeLod
 		std::vector<std::shared_ptr<const void>> retired;
 		MovedBuffers::Cursor moves;  // GpuResources::Frame()'s
 		std::uint32_t maxIndices = 0;
+		std::atomic<bool> hasGroups = false;
 		Stats stats;
 	};
 

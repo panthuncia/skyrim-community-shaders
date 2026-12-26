@@ -20,6 +20,7 @@
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/Frame/FrameDriver.h"
 #include "RenderGraph/Frame/Variables.h"
+#include "RenderGraph/FrameAnchors.h"
 #include "RenderGraph/RenderGraphRuntime.h"
 #include "SceneRenderer/EngineAccess/Capture/AlwaysRender.h"
 #include "SceneRenderer/EngineAccess/Capture/LoadedCapture.h"
@@ -301,21 +302,32 @@ namespace SceneRenderer
 		s_ticketPartFolds[static_cast<std::size_t>(a_part)] = a_fold;
 	}
 
+	namespace
+	{
+		/** @brief The rendered ticket. The game half may read it only on the thread that renders, or the render replaces it meanwhile. */
+		const FrameTicket* RenderedTicket()
+		{
+			if (Scene::FrameView::InGameHalf() && !::FrameAnchors::IsRenderOwner() && RenderGraph::Frame::Driver::MismatchFatal())
+				::RenderGraph::Fatal("Drawcall Limit Fix", "the game half read the rendered ticket, which the render thread replaces meanwhile");
+			return FrameDriver::Get().Ticket();
+		}
+	}
+
 	const void* TicketPartOf(TicketPart a_part)
 	{
-		const auto* ticket = FrameDriver::Get().Ticket();
+		const auto* ticket = RenderedTicket();
 		return ticket ? ticket->parts[static_cast<std::size_t>(a_part)].get() : nullptr;
 	}
 
 	std::shared_ptr<const void> TicketPartHeld(TicketPart a_part)
 	{
-		const auto* ticket = FrameDriver::Get().Ticket();
+		const auto* ticket = RenderedTicket();
 		return ticket ? ticket->parts[static_cast<std::size_t>(a_part)] : nullptr;
 	}
 
 	bool TicketUtilityShader()
 	{
-		const auto* ticket = FrameDriver::Get().Ticket();
+		const auto* ticket = RenderedTicket();
 		return ticket && ticket->utilityShader;
 	}
 

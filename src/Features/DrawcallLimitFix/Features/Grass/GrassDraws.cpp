@@ -10,7 +10,6 @@
 #include "SceneRenderer/Gpu/Pipelines/DrawPipelines.h"
 #include "SceneRenderer/Gpu/Pipelines/DrawPipelinesRhi.h"
 #include "SceneRenderer/Render/DrawFamilies/FamilySlots.h"
-#include "SceneRenderer/Render/FrameDriver.h"
 #include "Snapshot/EngineReads.h"
 #include "Snapshot/Holders.h"
 #include <rhi_interop_vulkan.h>
@@ -24,7 +23,6 @@
 #include <rhi.h>
 
 #include <cstdint>
-#include <memory>
 #include <span>
 #include <vector>
 
@@ -44,25 +42,21 @@ namespace DCLF::Features::Grass
 		// Out of the world no grass frame runs, so the render side drains the removals the world's unload sends.
 		[[maybe_unused]] const bool g_grassOutOfWorld = Snapshot::Holders::AddOutOfWorldDrain(Snapshot::Holders::Side::Render, [] { RenderMirror().Drain(0, TakenFadeClock()); });
 
-		/**
-		 * @brief The game half (TicketPart::GrassShown): a part while the engine shows its grass. The tg console command hides
-		 * BGSGrassManager's grass node (+0xF4 bit 0).
-		 */
-		std::shared_ptr<const void> TakeGrassShown()
+		/** @brief Game half. Whether the engine shows its grass: the tg console command hides BGSGrassManager's grass node (+0xF4 bit 0). */
+		bool GrassShown()
 		{
-			static const auto shown = std::make_shared<const bool>(true);
 			CS_ENGINE_READ_MARK(Scene, CapturePoint);
 			const auto* manager = Engine::Global<const std::byte*>(Address::kGrassManager);
 			const auto* node = manager ? *reinterpret_cast<const std::byte* const*>(manager + Address::kGrassManagerNode) : nullptr;
-			return node && (*reinterpret_cast<const std::uint32_t*>(node + 0xF4) & 1u) == 0 ? shown : nullptr;
+			return node && (*reinterpret_cast<const std::uint32_t*>(node + 0xF4) & 1u) == 0;
 		}
 
+		// The game half decides beside a render. It reads the engine, not the rendered ticket, which the render thread replaces meanwhile.
 		bool Decide(const Api::DrawFamilyFrame& a_frame)
 		{
-			const auto& mirror = RenderMirror();
-			if (!a_frame.scene || !TablesOf(*a_frame.scene) || !mirror.BucketSlots())
+			if (!a_frame.scene || !TablesOf(*a_frame.scene) || !RenderMirror().HasBuckets())
 				return false;
-			return a_frame.Pipelines(TicketPartOf(TicketPart::GrassShown) != nullptr);
+			return a_frame.Pipelines(GrassShown());
 		}
 
 		// The shader's constructor sets the global, when the engine makes its shaders at start-up (BSShaderManager::InitializeResources).
@@ -159,7 +153,6 @@ namespace DCLF::Features::Grass
 
 	void RegisterFamily(Api::InstallContext& a_context)
 	{
-		RegisterTicketPart(TicketPart::GrassShown, &TakeGrassShown);
 		a_context.RegisterDrawFamily({ .family = Api::DrawFamily::Grass,
 			.objectClass = Api::ObjectClass::Grass,
 			.resources = TablesId(),

@@ -5,6 +5,7 @@
 // Shapes live in slots, their instances in ranges of one flat table.
 
 #include <array>
+#include <atomic>
 #include <cstdint>
 #include <map>
 #include <memory>
@@ -221,6 +222,8 @@ namespace DCLF::Features::Grass
 		std::uint32_t InstanceSlots() const { return instanceSlots; }
 		std::uint32_t ShapeSlots() const { return static_cast<std::uint32_t>(slotShapes.size()); }
 		std::uint32_t BucketSlots() const { return static_cast<std::uint32_t>(buckets.size()); }
+		/** @brief Any thread. Whether the last drain left bucket slots. */
+		bool HasBuckets() const { return hasBuckets.load(std::memory_order_acquire); }
 		std::uint32_t MeshSlots() const { return static_cast<std::uint32_t>(meshSlots.size()); }
 		/**
 		 * @brief The index arena's used length in indices, the length that would also hold the meshes waiting for room in it, and their
@@ -315,6 +318,7 @@ namespace DCLF::Features::Grass
 		std::uint32_t lodPending = 0;
 		std::vector<std::shared_ptr<const void>> retired;
 		MovedBuffers::Cursor moves;  // GpuResources::Frame()'s
+		std::atomic<bool> hasBuckets = false;
 		std::uint32_t drains = 0;
 		float fadeClock = 0.0f;
 		Stats stats;

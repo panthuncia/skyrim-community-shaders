@@ -215,12 +215,16 @@ namespace DCLF::Features::TreeLod
 			winrt::com_ptr<ID3D11ShaderResourceView> view;
 		};
 
+		// Game thread. Whether the last ticket made took an atlas.
+		bool atlasTaken = false;
+
 		/** @brief The game half (TicketPart::TreeLodAtlas). A worldspace change frees the texture on the game thread, so the render half cannot follow the engine's pointer. */
 		std::shared_ptr<const void> TakeAtlas()
 		{
 			CS_ENGINE_READ_MARK(Data, CapturePoint);
 			const auto* texture = Engine::Global<RE::NiSourceTexture*>(Address::kTreeLodAtlas);
 			auto* view = texture && texture->rendererTexture ? texture->rendererTexture->resourceView : nullptr;
+			atlasTaken = view != nullptr;
 			if (!view)
 				return nullptr;
 			auto out = std::make_shared<AtlasPart>();
@@ -284,7 +288,7 @@ namespace DCLF::Features::TreeLod
 
 	bool TreeLodAtlasReady()
 	{
-		return TicketAtlas() != nullptr;
+		return atlasTaken;
 	}
 
 	void RegisterTables(Api::InstallContext& a_context)
