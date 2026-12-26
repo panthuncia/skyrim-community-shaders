@@ -24,15 +24,15 @@ namespace DCLF::Features::Effects
 
 	void CaptureEffectProperty(const Api::MaterialPortCapture& a_capture)
 	{
-		// Read here while the property holds the material. GetRenderPasses tests a texture path by its string pointer, not the texture.
+		// GetRenderPasses tests a texture path by its string pointer, not the texture.
 		a_capture.emissive = static_cast<const RE::BSEffectShaderProperty&>(a_capture.property).emittanceColor;
-		if (const auto* material = a_capture.property.material) {
+		if (const auto* material = a_capture.material) {
 			const auto* bytes = reinterpret_cast<const std::byte*>(material);
 			const auto pathAt = [&](std::size_t a_offset) { return *reinterpret_cast<const char* const*>(bytes + a_offset) != nullptr; };
 			a_capture.feature = (pathAt(0x70) ? kEffectHasSourcePath : 0u) | (pathAt(0x78) ? kEffectHasGreyscalePath : 0u);
 			// An effect the engine lights itself gives none.
 			if (!a_capture.property.lightData)
-				if (const auto* config = LightConfigOf(*static_cast<const RE::BSEffectShaderMaterial*>(material)))  // lifetime-ok: the property holds it
+				if (const auto* config = LightConfigOf(*static_cast<const RE::BSEffectShaderMaterial*>(material)))  // lifetime-ok: held by the caller
 					a_capture.feature |= kEffectParticleLight | (config->cull ? kEffectParticleLightCull : 0u);
 		}
 	}

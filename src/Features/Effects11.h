@@ -306,7 +306,7 @@ public:
 	/**
 	 * @brief State::Setup, before the render graph's engine setup and every feature's SetupResources: loads the active preset and
 	 * settles presetActive. CS's common defines read it (EFFECTS11, and Linear Lighting drops ENABLE_LL while a preset is
-	 * active), and programs that resolve their defines at setup keep them until a shader cache clear, so it is settled first.
+	 * active), and a program built before it would be built again, so it is settled first.
 	 */
 	void SetupPreset();
 	virtual void SetupResources() override;

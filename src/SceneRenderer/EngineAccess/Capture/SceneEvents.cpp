@@ -209,10 +209,12 @@ namespace SceneRenderer::Scene
 		{
 			if (!a_skin)
 				return;
-			SceneCapture::GeometryRecord record;
-			record.skin = a_skin;
-			record.shown = SkinMesh::ShownOf(*a_skin);
-			SceneTracker::Get().PushUpdate(SceneCapture::Update{ SceneCapture::GeometryRecord::kDismember, std::move(record) });
+			SceneTracker::Get().PushWritten([&] {
+				SceneCapture::GeometryRecord record;
+				record.skin = a_skin;
+				record.shown = SkinMesh::ShownOf(*a_skin);
+				return SceneCapture::Update{ SceneCapture::GeometryRecord::kDismember, std::move(record) };
+			});
 		}
 
 		void OnDismemberPartition(const SWF_EventHeader* a_event, std::uintptr_t*, void*)
@@ -759,10 +761,12 @@ namespace SceneRenderer::Scene
 		const auto& event = *reinterpret_cast<const SWF_FadeResetEvent*>(a_event);
 		const auto* node = static_cast<const RE::NiAVObject*>(event.node);
 		if (node) {
-			// The event comes before the store of bit 14 (faded in), so the record takes the bit the store will leave.
-			auto record = SceneCapture::CaptureNodeFields(*node, SceneCapture::NodeRecord::kFadeCurrent);
-			record.fadeFlags = (record.fadeFlags & ~(1u << 14)) | (event.value >= 1.0f ? 1u << 14 : 0u);
-			SceneTracker::Get().PushUpdate(SceneCapture::Update{ SceneCapture::NodeRecord::kFadeCurrent, std::move(record) });
+			SceneTracker::Get().PushWritten([&] {
+				// The event comes before the store of bit 14 (faded in), so the record takes the bit the store will leave.
+				auto record = SceneCapture::CaptureNodeFields(*node, SceneCapture::NodeRecord::kFadeCurrent);
+				record.fadeFlags = (record.fadeFlags & ~(1u << 14)) | (event.value >= 1.0f ? 1u << 14 : 0u);
+				return SceneCapture::Update{ SceneCapture::NodeRecord::kFadeCurrent, std::move(record) };
+			});
 		}
 		ScenePublish::NoteFade(event.node);
 	}
@@ -776,9 +780,11 @@ namespace SceneRenderer::Scene
 	void PushHiddenUpdate(const void* a_object, std::uint32_t a_site)
 	{
 		// The mirror's bit and the hidden event in one update, so both land in the same batch.
-		SceneCapture::Update update{ SceneCapture::NodeRecord::kHidden, SceneCapture::CaptureNodeFields(*static_cast<const RE::NiAVObject*>(a_object), SceneCapture::NodeRecord::kHidden) };
-		update.hiddenSite = a_site;
-		SceneTracker::Get().PushUpdate(std::move(update));
+		SceneTracker::Get().PushWritten([&] {
+			SceneCapture::Update update{ SceneCapture::NodeRecord::kHidden, SceneCapture::CaptureNodeFields(*static_cast<const RE::NiAVObject*>(a_object), SceneCapture::NodeRecord::kHidden) };
+			update.hiddenSite = a_site;
+			return update;
+		});
 		if (a_object)
 			GeometryRoots::NoteHidden(*static_cast<const RE::NiAVObject*>(a_object), a_site);  // lifetime-ok: the hook's object
 	}

@@ -78,25 +78,6 @@ namespace Util
 			a_resource->SetPrivateData(WKPDID_D3DDebugObjectNameT, static_cast<UINT>(a_name.size()), a_name.data());
 	}
 
-	std::vector<std::pair<std::string, std::string>> GetCommonShaderDefines(std::span<const std::string_view> a_explicit)
-	{
-		std::vector<std::pair<std::string, std::string>> defines;
-		const auto shaderDefines = globals::state->GetDefines();
-		defines.assign(shaderDefines->begin(), shaderDefines->end());
-		const auto present = [&](std::string_view a_name) {
-			return std::ranges::find(a_explicit, a_name) != a_explicit.end() ||
-			       std::ranges::any_of(defines, [&](const auto& a_define) { return a_define.first == a_name; });
-		};
-		for (auto* feature : Feature::GetFeatureList()) {
-			if (!feature->loaded)
-				continue;
-			for (const auto& [name, value] : feature->GetCommonShaderDefines())
-				if (!present(name))
-					defines.emplace_back(name, value);
-		}
-		return defines;
-	}
-
 	HRESULT SaveImageToFile(const std::filesystem::path& path, const DirectX::ScratchImage& image)
 	{
 		if (path.empty()) {

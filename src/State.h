@@ -51,6 +51,9 @@ public:
 	// Guarded by shaderDefinesMutex. Moves when shaderDefines changes; each revision's list is kept (GetDefinesAt).
 	std::uint64_t shaderDefinesRevision = 1;
 	std::vector<std::shared_ptr<const std::vector<std::pair<std::string, std::string>>>> shaderDefinesHistory{ shaderDefines };  // index: revision - 1
+	// Guarded by shaderDefinesMutex: the loaded features' common defines as last published, and the whole list the graph's programs build with.
+	std::vector<std::pair<std::string, std::string>> featureCommonDefines;
+	std::shared_ptr<const std::vector<std::pair<std::string, std::string>>> commonDefines = std::make_shared<const std::vector<std::pair<std::string, std::string>>>();
 	std::mutex shaderDefinesMutex;
 
 	float smoothPresentTimeMs = 0.0f;  ///< EMA-smoothed CPU time blocked in Present, in milliseconds.
@@ -289,6 +292,13 @@ public:
 	 * built again (RenderGraphRuntime::ServicePipelineReload).
 	 */
 	std::uint64_t GetDefinesRevision();
+	/** @brief Any thread. What every graph program compiles with after its own defines: GetDefines(), then the features' common defines. */
+	std::shared_ptr<const std::vector<std::pair<std::string, std::string>>> GetCommonDefines();
+	/**
+	 * @brief Render owner. Takes the loaded features' common defines (Feature::GetCommonShaderDefines) as they are now. The builds read this
+	 * list off the thread, so whoever changes a value that they follow publishes, then reloads the shaders (ShaderCache::Reload does both).
+	 */
+	void PublishCommonDefines();
 	/** @brief Any thread. GetDefines() as it was at a revision, or null for a revision there never was. */
 	std::shared_ptr<const std::vector<std::pair<std::string, std::string>>> GetDefinesAt(std::uint64_t revision);
 	/** @brief Returns a copy of the normalized define string; safe to call from any thread. */
@@ -562,6 +572,8 @@ private:
 
 	/** @brief Rebuilds shaderDefines from the user's and the feature defines; the caller holds shaderDefinesMutex. */
 	void PublishShaderDefines();
+	/** @brief Makes commonDefines from shaderDefines and featureCommonDefines; the caller holds shaderDefinesMutex. */
+	void JoinCommonDefines();
 	/// The core sections as last saved or loaded; partial saves patch it.
 	nlohmann::json savedCore;
 

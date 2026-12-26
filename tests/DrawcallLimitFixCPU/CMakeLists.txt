@@ -23,6 +23,11 @@ add_executable(DclfSkinIndicesTests SkinIndicesTests.cpp)
 target_compile_features(DclfSkinIndicesTests PRIVATE cxx_std_20)
 target_include_directories(DclfSkinIndicesTests PRIVATE ../../src)
 add_test(NAME DclfSkinIndicesTests COMMAND DclfSkinIndicesTests)
+# A graph program's own defines and the common ones, at each of its builds.
+add_executable(DclfCommonDefinesTests CommonDefinesTests.cpp)
+target_compile_features(DclfCommonDefinesTests PRIVATE cxx_std_20)
+target_include_directories(DclfCommonDefinesTests PRIVATE ../../src)
+add_test(NAME DclfCommonDefinesTests COMMAND DclfCommonDefinesTests)
 # The tests assert in every configuration.
 foreach(
     flags

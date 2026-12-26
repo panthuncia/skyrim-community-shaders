@@ -875,6 +875,8 @@ namespace SIE
 		if (stopped)
 			stopped->CancelAndWait();
 		activate();
+		// Before the clear, whose rebuilds of the graph's programs compile with them.
+		globals::state->PublishCommonDefines();
 		Clear();
 		{
 			std::scoped_lock lock{ compilationSet.compilationMutex };

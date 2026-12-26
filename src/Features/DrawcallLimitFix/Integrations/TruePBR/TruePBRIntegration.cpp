@@ -28,14 +28,14 @@ namespace DCLF::Integrations::TruePBR
 
 		// The property capture: the PBR test, then the glint test: the material's own glint, or for a
 		// projected property its material object's (projected snow that glints on a surface that does not).
-		std::uint16_t CaptureMaterial(const RE::BSShaderProperty& a_property)
+		std::uint16_t CaptureMaterial(const RE::BSShaderProperty& a_property, const RE::BSShaderMaterial* a_material)
 		{
 			if (!a_property.flags.any(Flag::kVertexLighting))
 				return 0;
-			if (IsMaterialOfType<BSLightingShaderMaterialPBRLandscape>(a_property.material))
-				return static_cast<const BSLightingShaderMaterialPBRLandscape*>(a_property.material)->HasGlint() ? std::uint16_t(kPbrLandscape | kGlints) : kPbrLandscape;
-			if (IsMaterialOfType<BSLightingShaderMaterialPBR>(a_property.material)) {
-				const auto& material = *static_cast<const BSLightingShaderMaterialPBR*>(a_property.material);
+			if (IsMaterialOfType<BSLightingShaderMaterialPBRLandscape>(a_material))
+				return static_cast<const BSLightingShaderMaterialPBRLandscape*>(a_material)->HasGlint() ? std::uint16_t(kPbrLandscape | kGlints) : kPbrLandscape;
+			if (IsMaterialOfType<BSLightingShaderMaterialPBR>(a_material)) {
+				const auto& material = *static_cast<const BSLightingShaderMaterialPBR*>(a_material);
 				const bool glints = material.glintParameters.enabled ||
 				                    (a_property.flags.any(Flag::kProjectedUV) && material.projectedMaterialGlintParameters.enabled);
 				return glints ? std::uint16_t(kPbrObject | kGlints) : kPbrObject;

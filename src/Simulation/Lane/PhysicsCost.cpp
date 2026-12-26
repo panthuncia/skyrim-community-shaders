@@ -67,19 +67,23 @@ namespace Simulation::PhysicsCost
 		std::atomic<bool> g_leaseOn{ false };
 		HMODULE g_improvedCamera = nullptr;
 
+		void CountLease(std::uint64_t a_waitedNs)
+		{
+			g_stats.leaseChecks.fetch_add(1, std::memory_order_relaxed);
+			if (!a_waitedNs)
+				return;
+			g_stats.leaseWaits.fetch_add(1, std::memory_order_relaxed);
+			g_stats.leaseWaitNs.fetch_add(a_waitedNs, std::memory_order_relaxed);
+			Util::AtomicMax(g_stats.leaseMaxNs, a_waitedNs);
+		}
+
 		/** @brief Waits while a step runs on another thread. Main thread, at a lease point. */
 		void LeaseWait()
 		{
 			if (!g_leaseOn.load(std::memory_order_relaxed))
 				return;
-			g_stats.leaseChecks.fetch_add(1, std::memory_order_relaxed);
 			const auto start = Util::SteadyNowNs();
-			if (!Physics::WaitStepEnd())
-				return;
-			const auto ns = Util::SteadyNowNs() - start;
-			g_stats.leaseWaits.fetch_add(1, std::memory_order_relaxed);
-			g_stats.leaseWaitNs.fetch_add(ns, std::memory_order_relaxed);
-			Util::AtomicMax(g_stats.leaseMaxNs, ns);
+			CountLease(Physics::WaitStepEnd() ? Util::SteadyNowNs() - start : 0);
 		}
 
 		/** @brief HUDMenu::PostDisplay (vtable slot 6), wrapping Improved Camera's hook there: its bumper builds the player's shape. */
@@ -87,8 +91,17 @@ namespace Simulation::PhysicsCost
 		{
 			static void thunk(RE::IMenu* a_menu)
 			{
-				LeaseWait();
+				// The tail's step starts whenever the main thread leaves the world alone, so a wait for the running one would not keep the
+				// next from starting inside the hook. Without a tail there is nothing to hold off.
+				std::uint64_t waitedNs = 0;
+				const bool held = Physics::PluginBegin(waitedNs);
+				if (held)
+					CountLease(waitedNs);
+				else
+					LeaseWait();
 				func(a_menu);
+				if (held)
+					Physics::PluginEnd();
 			}
 			static inline REL::Relocation<decltype(thunk)> func;
 		};

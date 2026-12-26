@@ -396,7 +396,7 @@ void RenderGraphRuntime::ConfigureAsyncEpochs(std::unique_ptr<Impl>& state)
 		state->host->SetLateRecordingConcurrency(workers);
 		state->host->SetLateRecording(org::GraphHost::LateRecording::Worker);
 		// A batch recorded on the render thread or at its submission is a defect. It stops the game where a frame mismatch does
-		// (every build but the Release profile), unless CS_ORG_LATE_RECORD_STRICT=0.
+		// (Driver::MismatchFatal), unless CS_ORG_LATE_RECORD_STRICT=0.
 		const bool strict = RenderGraph::Frame::Driver::MismatchFatal() && !Switches::Off("CS_ORG_LATE_RECORD_STRICT");
 		org::SetLateRecordingStrict(strict ? +[](std::string_view a_what) { RenderGraph::Fatal("late recording", a_what); } : nullptr);
 		logger::info("[ORG] late batches are recorded on {} late recording worker(s){}", workers,

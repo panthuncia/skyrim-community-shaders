@@ -171,6 +171,9 @@ namespace RenderGraph::Frame::Driver
 	/** @brief A client's work the running schedule leaves out. Not drawn this frame when FrameAnchors::Place(client).MayLag(), else TapError::Untappable. Render owner. */
 	void NoteStepLag(SegmentId a_segment, std::string_view a_client, std::string_view a_what);
 
-	/** @brief Whether a mismatch stops the game. True in every build but the Release profile. CS_ORG_MISMATCH_FATAL overrides. */
+	/**
+	* @brief Whether a mismatch stops the game: only in builds with CS_STOP_ON_MISMATCH (Dev-Fast, the lab builds made from it, Debug). A build that may
+	* reach a player leaves the work out and reports it. CS_ORG_MISMATCH_FATAL overrides.
+	*/
 	bool MismatchFatal();
 }

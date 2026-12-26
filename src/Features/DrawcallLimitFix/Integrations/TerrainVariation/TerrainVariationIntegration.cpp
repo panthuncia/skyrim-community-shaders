@@ -19,10 +19,10 @@ namespace DCLF::Integrations::TerrainVariation
 		constexpr std::uint64_t kExcludedFlags = static_cast<std::uint64_t>(Flag::kMultiTextureLandscape) | static_cast<std::uint64_t>(Flag::kLODLandscape) |
 		                                         static_cast<std::uint64_t>(Flag::kDecal) | static_cast<std::uint64_t>(Flag::kDynamicDecal);
 
-		std::uint16_t CaptureTexture(const RE::BSShaderProperty& a_property)
+		std::uint16_t CaptureTexture(const RE::BSShaderProperty&, const RE::BSShaderMaterial* a_material)
 		{
 			auto& variation = globals::features::terrainVariation;
-			const auto* material = static_cast<const RE::BSLightingShaderMaterialBase*>(a_property.material);  // lifetime-ok: the property holds its material
+			const auto* material = static_cast<const RE::BSLightingShaderMaterialBase*>(a_material);  // lifetime-ok: held by the caller
 			// Offsetting a UV only makes sense under wrap addressing.
 			if (!variation.loaded || !material || !material->diffuseTexture ||
 				material->textureClampMode != static_cast<std::int32_t>(RE::BSGraphics::TextureAddressMode::kWrapSWrapT))

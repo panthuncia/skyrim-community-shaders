@@ -14,7 +14,7 @@
 * - late attaches: graph builds attached or staged graphs switched in outside the adoption point;
 * - refusals: builds ORG refused at their staging, attach or switch, by site and reason, on any thread.
 * Late versions and late attaches are tap errors (TapError::OutsideAdoption), late changes are TapError::LateChange. All are
-* fatal in development builds. In release builds (CS_RELEASE_PROFILE) the census still counts, and the first of each kind is
+* fatal in development builds (Driver::MismatchFatal). In the others the census still counts, and the first of each kind is
 * logged and raises the DCLF menu's warning (Driver::NoteTapError). There are no exceptions. A new resource's first version is
 * counted, not an error. One "[ORG] boundary:" line per statistics window and one at a test run's exit.
 * The render thread is the render owner (FrameAnchors::IsRenderOwner), the thread that began the frame. Other threads are not counted.
