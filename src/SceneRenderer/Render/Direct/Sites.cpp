@@ -1558,7 +1558,7 @@ namespace SceneRenderer::Direct
 		const std::uint64_t value = s.signalled + 1;
 		// A list of its own, after the frame's site epochs.
 		const rhi::TimelinePoint signal{ (*s.timeline)->GetHandle(), value };
-		if (!RenderGraphRuntime::Get().EmitCommands(nullptr, nullptr, nullptr, 0, &signal, 1, false, "DCLF CPU frame"))
+		if (!RenderGraphRuntime::Get().EmitCommands(nullptr, nullptr, nullptr, 0, &signal, 1, "DCLF CPU frame"))
 			::RenderGraph::Fatal("Drawcall Limit Fix", "the CPU pipeline's frame signal could not be emitted");
 		s.signalled = value;
 		slot->signal = value;
