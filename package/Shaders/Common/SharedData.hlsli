@@ -34,8 +34,8 @@ namespace SharedData
 		ORG_SHARED_BOOL NSCB(SharedData, InMapMenu);  // If the world/local map is open (note that the renderer is still deferred here)
 		ORG_SHARED_BOOL NSCB(SharedData, HideSky);    // HideSky flag in WorldSpace, e.g. Blackreach
 		float NSCB(SharedData, MipBias);              // Offset to mip level for TAA sharpness
-		float NSCB(SharedData, WaterSystemHeight);    // TES::GetWaterHeight in camera-relative Z; -FLT_MAX when no water body found
-		uint NSCB(SharedData, PostWaterComposite);    // 0 while no composite runs after water. Bit 1: the shared volume's air is part of it (ViewAtmosphere::CompositeState)
+		float NSCB(SharedData, SharedDataPad);
+		uint NSCB(SharedData, PostWaterComposite);  // 0 while no composite runs after water. Bit 1: the shared volume's air is part of it (ViewAtmosphere::CompositeState)
 		uint NSCB(SharedData, ResetHistory);
 		uint NSCB(SharedData, TonemapOwner);
 		float4 NSCB(SharedData, AmbientSHR);
@@ -67,7 +67,6 @@ namespace SharedData
 	ORG_SHARED_ALIAS(SharedData, SharedData, bool, InMapMenu)
 	ORG_SHARED_ALIAS(SharedData, SharedData, bool, HideSky)
 	ORG_SHARED_ALIAS(SharedData, SharedData, float, MipBias)
-	ORG_SHARED_ALIAS(SharedData, SharedData, float, WaterSystemHeight)
 	ORG_SHARED_ALIAS(SharedData, SharedData, uint, PostWaterComposite)
 	ORG_SHARED_ALIAS(SharedData, SharedData, uint, ResetHistory)
 	ORG_SHARED_ALIAS(SharedData, SharedData, uint, TonemapOwner)
@@ -124,8 +123,7 @@ namespace SharedData
 		float2 ZRange;
 		float2 Offset;
 		float ZBlur;
-		float2 UVMax;
-		float pad0;
+		float3 pad0;
 	};
 
 	struct LightLimitFixSettings

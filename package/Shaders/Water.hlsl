@@ -16,13 +16,6 @@ ORG_PUSH_BLOCK(UNDERWATERMASK_ORG_RESOURCES(ORG_HANDLE))
 UNDERWATERMASK_ORG_RESOURCES(ORG_RESOURCE)
 #	endif
 
-#	if defined(VSHADER)
-struct VS_INPUT
-{
-	float4 Position: POSITION0;
-};
-#	endif
-
 struct VS_OUTPUT
 {
 	float4 Position: SV_POSITION0;
@@ -30,21 +23,10 @@ struct VS_OUTPUT
 
 #	ifdef VSHADER
 
-VS_OUTPUT UnderwaterMaskVertex(VS_INPUT input)
-{
-	VS_OUTPUT vsout;
-
-	float z = min(1, 1e-4 * max(0, input.Position.z - 70000)) * 0.5 + input.Position.z;
-	vsout.Position = float4(input.Position.xy, z, 1);
-
-	return vsout;
-}
-
-#		if defined(CS_ORG_BINDLESS)
-// The draw's geometry (ImageSpace.cpp, TakeDraw): FrameSrv and FrameOffset the vertex buffer's view ref, FrameSize and Source the
-// 16-bit index buffer's, Padding the vertex stride (low 16 bits) and the first index (high 16 bits). The position is the vertex's
-// first attribute, four floats.
-VS_INPUT PullUnderwaterMaskVertex(uint a_vertexID)
+// The draw's geometry (StageGeometry in EnginePorts/ImageSpace/StartSteps.cpp): FrameSrv and FrameOffset the vertex buffer's view ref,
+// FrameSize and Source the 16-bit index buffer's, Padding the vertex stride (low 16 bits) and the first index (high 16 bits). The
+// position is the vertex's first attribute, four floats.
+VS_OUTPUT main(uint a_vertexID : SV_VertexID)
 {
 	const DeviceRef vertices = DeviceRef(PerGeometryAt.FrameSrv, PerGeometryAt.FrameOffset);
 	const DeviceRef indices = DeviceRef(PerGeometryAt.FrameSize, PerGeometryAt.Source);
@@ -52,21 +34,15 @@ VS_INPUT PullUnderwaterMaskVertex(uint a_vertexID)
 	const uint indexNumber = (PerGeometryAt.Padding >> 16) + a_vertexID;
 	const uint indexWord = DeviceLoad(uint, DeviceRefAdd(indices, (indexNumber * 2) & ~3u));
 	const uint index = (indexNumber & 1) ? (indexWord >> 16) : (indexWord & 0xFFFF);
-	VS_INPUT input;
-	input.Position = asfloat(DeviceLoad(uint4, DeviceRefAdd(vertices, index * stride)));
-	return input;
-}
+	const float4 position = asfloat(DeviceLoad(uint4, DeviceRefAdd(vertices, index * stride)));
 
-VS_OUTPUT main(uint a_vertexID : SV_VertexID)
-{
-	return UnderwaterMaskVertex(PullUnderwaterMaskVertex(a_vertexID));
+	VS_OUTPUT vsout;
+
+	float z = min(1, 1e-4 * max(0, position.z - 70000)) * 0.5 + position.z;
+	vsout.Position = float4(position.xy, z, 1);
+
+	return vsout;
 }
-#		else
-VS_OUTPUT main(VS_INPUT input)
-{
-	return UnderwaterMaskVertex(input);
-}
-#		endif
 #	endif
 
 typedef VS_OUTPUT PS_INPUT;
@@ -281,18 +257,16 @@ static const uint kDCLFWaterFramePosAdjust = 2;
 static const uint kDCLFWaterFrameCameraData = 3;
 static const uint kDCLFWaterFrameSunDir = 4;
 static const uint kDCLFWaterFrameSunColor = 5;
-static const uint kDCLFWaterFrameFlowmap = 9;
-static const uint kDCLFWaterFrameUnifiedWaterFlow = 10;
-static const uint kDCLFWaterFrameDisplacementOffset = 11;
-static const uint kDCLFWaterFrameFlags = 13;         // y 1 in an interior, else 0
-static const uint kDCLFWaterFrameEye = 8;            // w the reflection timer at the render's game time
-static const uint kDCLFWaterFramePresentation = 18;  // x the game seconds from the material rows' capture to the render's game time
+static const uint kDCLFWaterFrameEye = 6;  // w the reflection timer at the render's game time
+static const uint kDCLFWaterFrameFlowmap = 7;
+static const uint kDCLFWaterFrameUnifiedWaterFlow = 8;
+static const uint kDCLFWaterFrameFlags = 9;          // y 1 in an interior, else 0
+static const uint kDCLFWaterFramePresentation = 10;  // x the game seconds from the material rows' capture to the render's game time
 // The water flags and descriptor bits ObjectUV and CellTexCoordOffset depend on (Port::EvaluateObject).
 static const uint kDCLFWaterFlagVertexColors = 0x100;
 static const uint kDCLFWaterFlagFlowmap = 0x8000;
 // CS's bit (WaterScene::kRowGlobalCube): the material reads the global reflection cube, the frame's kREFLECTIONS at GlobalCubeMapTex.
 static const uint kDCLFWaterFlagGlobalCube = 0x80000000;
-static const uint kDCLFWaterDescriptorWading = 1u << 6;
 static const uint kDCLFWaterDescriptorFlowmap = 1u << 9;
 
 // The descriptor index the frame record holds for register a_register (DrawBindings::textures).
@@ -357,12 +331,8 @@ void DCLFWaterObjectValues(uint a_object, uint a_descriptor, out float3 a_object
 	else if (object.WaterFlags & kDCLFWaterFlagFlowmap)
 		a_objectUV = float3(flowmapSize, meshFlowCellOffset.x, 1.0 - meshFlowCellOffset.y);
 	a_cellTexCoordOffset = 0;
-	if (a_descriptor & kDCLFWaterDescriptorFlowmap) {
-		if (a_descriptor & kDCLFWaterDescriptorWading)
-			a_cellTexCoordOffset = DCLFWaterFrameRow(kDCLFWaterFrameDisplacementOffset);
-		else
-			a_cellTexCoordOffset = float4(flow.x, (flowmapSize - flow.y) - 1, cell.x, -cell.y);
-	}
+	if (a_descriptor & kDCLFWaterDescriptorFlowmap)
+		a_cellTexCoordOffset = float4(flow.x, (flowmapSize - flow.y) - 1, cell.x, -cell.y);
 }
 
 #		if defined(DCLF_PULLED)
@@ -903,7 +873,6 @@ static float4 LightColor[8] = { WaterDraw.PSGeometry[14], WaterDraw.PSGeometry[1
 #		else
 SamplerState ReflectionSampler : register(s0);
 SamplerState RefractionSampler : register(s1);
-SamplerState DisplacementSampler : register(s2);
 SamplerState CubeMapSampler : register(s3);
 SamplerState Normals01Sampler : register(s4);
 SamplerState Normals02Sampler : register(s5);
@@ -918,11 +887,10 @@ SamplerState ApSampler : register(s13);
 #			endif
 
 // The samplers and the material's textures (t0, t3-t6, t9) are the material row's. The frame's textures are frame textures, the same
-// for every water draw of a frame (Features/Water/Draw/WaterDraw.h, kFrameTextureRegisters: kMAIN's copy, the displacement, the depth
-// copy, the flow map, the SSR targets).
+// for every water draw of a frame (Features/Water/Draw/WaterDraw.h: kMAIN's copy, the depth copy, the flow map, the SSR targets).
+// Wading water, which reads the displacement, is not Drawcall Limit Fix's to draw.
 Texture2D<float4> ReflectionTex : register(t0);
 Texture2D<float4> RefractionTex : register(t46);
-Texture2D<float4> DisplacementTex : register(t47);
 TextureCube<float4> CubeMapTex : register(t3);
 Texture2D<float4> Normals01Tex : register(t4);
 Texture2D<float4> Normals02Tex : register(t5);
@@ -995,7 +963,7 @@ void DCLFWaterPixelStatics()
 	SSRParams = float4(material.PS[12].xy, VPOSOffset.xy);
 	SSRParams2 = material.PS[13];
 
-	// SetupGeometry's TextureProj: the texture space times the world-view-projection, the world relative to the eye (FUN_1412f83b0).
+	// SetupGeometry's TextureProj: the texture space times the world-view-projection, the world relative to the eye.
 	// The engine's block holds its columns, so the matrix here is the transpose of that product.
 	const float4x4 textureSpace = float4x4(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1);
 	const float3 eye = FrameBuffer::CameraPosAdjust.xyz;
@@ -1493,7 +1461,7 @@ WaterNormalData GetWaterNormal(PS_INPUT input, float distanceFactor, float norma
 		normalize(float3(0, 0, 1) + normalsAmplitude.xxx * normals1);
 #			endif
 
-#			if defined(WADING_RT) || defined(WADING)
+#			if (defined(WADING_RT) || defined(WADING)) && !defined(DCLF_BINDLESS)
 #				if defined(WADING_RT)
 	const bool isWading = Permutation::PixelShaderDescriptor & Permutation::WaterFlags::Wading;
 #				else

@@ -619,7 +619,6 @@ static Texture2D<float4> TexUnderwaterMask = ResourceDescriptorHeap[ParticleDraw
 static Texture2D<float4> TexRaindropNormals = ResourceDescriptorHeap[ParticleDraw.Rain.RaindropNormals];
 #		endif
 
-static float ColorScale = ParticleDraw.PSGeometry[0].x;
 static float3 TextureSize = ParticleDraw.PSGeometry[1].xyz;
 #	else
 SamplerState SampSourceTexture : register(s0);
@@ -631,12 +630,6 @@ Texture2D<float4> TexSourceTexture : register(t0);
 #		if defined(GRAYSCALE_TO_COLOR) || defined(GRAYSCALE_TO_ALPHA)
 Texture2D<float4> TexGrayscaleTexture : register(t1);
 #		endif
-
-cbuffer PerGeometry : register(b2)
-{
-	float ColorScale : packoffset(c0);
-	float3 TextureSize : packoffset(c1);
-};
 #	endif
 
 #	define LinearSampler SampSourceTexture

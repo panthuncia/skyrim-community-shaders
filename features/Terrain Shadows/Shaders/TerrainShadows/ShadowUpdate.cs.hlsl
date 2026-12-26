@@ -21,8 +21,7 @@ struct ShadowUpdateConstants
 ORG_PUSH_BLOCK(SHADOW_UPDATE_RESOURCES(ORG_HANDLE))
 SHADOW_UPDATE_RESOURCES(ORG_RESOURCE)
 
-// The heightmap's size. The textures can be larger (the render graph makes them once, at the largest heightmap's size),
-// so it comes from the constants, not from GetDimensions.
+// The heightmap's size, which its textures have.
 uint2 GetHeightmapSize()
 {
 	return uint2(round(1.0 / ShadowUpdate.PxSize));

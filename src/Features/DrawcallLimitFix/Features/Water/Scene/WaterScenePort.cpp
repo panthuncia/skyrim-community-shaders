@@ -249,7 +249,7 @@ namespace DCLF::Features::Water::WaterScene
 					a_port.BindTexture(a_slot, white, kWrap);
 				a_port.SetFilterMode(a_slot, kAnisotropic);
 			};
-			// The frame textures' samplers, as SetupGeometry sets them: refraction, SSR and the displacement bilinear, the flow map
+			// The frame textures' samplers, as SetupGeometry sets them: refraction and SSR bilinear, the flow map
 			// wrapped and point-sampled, the depth point-sampled and clamped (the default).
 			if (pass & Port::Flag::kReflections) {
 				a_port.SetSamplerModes(10, 0, kBilinear);
@@ -258,8 +258,6 @@ namespace DCLF::Features::Water::WaterScene
 			// Every technique but LOD refracts under water, whatever its own Refractions bit.
 			if ((pass & Port::Flag::kRefractions) || Port::TechniqueOf(pass) != Port::kTechniqueLod)
 				a_port.SetSamplerModes(1, 0, kBilinear);
-			if (pass & Port::Flag::kWading)
-				a_port.SetSamplerModes(2, kWrap, kBilinear);
 			const bool flowmap = (pass & Port::Flag::kFlowmap) != 0;
 			if (flowmap) {
 				a_port.SetSamplerModes(8, kWrap, 0);

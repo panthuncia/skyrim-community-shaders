@@ -315,8 +315,7 @@ struct DCLF_DEPTH_ALPHA_VS_OUTPUT
 	nointerpolation uint DCLFFoliageId: TEXCOORD2;  // FoliageIdWord, 0 for a draw without a number
 #	endif
 };
-static const uint kDCLFDepthMeshVariation = 1u << 31;  // Terrain Variation applies to the mesh
-static const uint kDCLFDepthAlphaMask = 1u << 30;      // LightingFlags::AdditionalAlphaMask
+static const uint kDCLFDepthAlphaMask = 1u << 30;  // LightingFlags::AdditionalAlphaMask
 static const uint kDCLFDepthIndexMask = kDCLFDepthAlphaMask - 1;
 #endif
 
@@ -480,24 +479,20 @@ float2 GetTreeShiftVector(float4 position, float4 color)
 }
 #	endif  // TREE_ANIM
 
-// Tree Wind binds its wind block (b3) and vertex data (t120) only for the engine's draws. Drawcall Limit Fix's draws read both from
-// the tree LOD wind buffer at t99 instead (Features/TreeWind/TreeLodWind.cpp), for the objects whose record names a block there.
+// Drawcall Limit Fix's draws read the wind block and the trees' bend data from the tree LOD wind buffer at t99
+// (Features/TreeWind/TreeLodWind.cpp), for the objects whose record names a block there.
 // ORG's own Lighting build has neither.
 #	if defined(TREE_WIND) && defined(VC) && !defined(TREE_ANIM) && !defined(LOD) && !defined(LODLANDSCAPE) && !defined(LANDSCAPE) && !defined(SKINNED) && !defined(EYE) && \
 		!defined(LIGHTING_ORG)
 #		define TREE_WIND_VS
-#		if defined(DCLF_PULLED) || defined(DCLF_PULLED_VERTICES)
-#			define TREE_WIND_ROWS
 // The tree LOD wind buffer: the frame's TreeWindCB in rows 0-4, latched by the depth commit, so the Z-prepass and the colour pass
 // read the same frame's wind. Then each object LOD tree shape's bend data (TreeShapes::BendRows).
 StructuredBuffer<uint4> DCLFTreeLodWind : register(t99);
 // The drawn shape's first row (the object record's word 6), and the vertex's index in its geometry. Set before the wind is read.
 static uint DCLFTreeLodStart;
 static uint DCLFVertexIndex;
-#			define TREE_WIND_BEND_ROW(a_row) DCLFTreeLodWind[DCLFTreeLodStart + (a_row)]
-#		endif
+#		define TREE_WIND_BEND_ROW(a_row) DCLFTreeLodWind[DCLFTreeLodStart + (a_row)]
 #		include "TreeWind/TreeWind.hlsli"
-#		if defined(TREE_WIND_ROWS)
 // Whether a_object sways: it is a tree shape with bend data, and the wind is on. Fills the wind block first.
 bool DCLFTreeLodWindOf(uint a_object)
 {
@@ -511,7 +506,6 @@ bool DCLFTreeLodWindOf(uint a_object)
 	TreeWind::Gusts = asfloat(DCLFTreeLodWind[4]);
 	return TreeWind::IsEnabled();
 }
-#		endif
 #	endif
 
 #	if defined(EXTENDED_MATERIALS) && defined(EM_TERRAIN_VT) && (defined(LODLANDSCAPE) || defined(LODLANDNOISE)) && !defined(WORLD_MAP)
@@ -519,13 +513,7 @@ bool DCLFTreeLodWindOf(uint a_object)
 #		include "ExtendedMaterials/ExtendedMaterialsLodTerrain.hlsli"
 #	endif
 
-#	if defined(DCLF_PULLED) || defined(DCLF_PULLED_VERTICES) || defined(LIGHTING_ORG)
 VS_OUTPUT DCLFShade(VS_INPUT input)
-#	elif defined(TREE_WIND_VS)
-VS_OUTPUT main(VS_INPUT input, uint vertexID : SV_VertexID)
-#	else
-VS_OUTPUT main(VS_INPUT input)
-#	endif
 {
 	VS_OUTPUT vsout;
 
@@ -565,12 +553,8 @@ VS_OUTPUT main(VS_INPUT input)
 #	endif
 
 #	if defined(TREE_WIND_VS)
-#		if defined(TREE_WIND_ROWS)
 	const uint vertexID = DCLFVertexIndex;
 	if (DCLFTreeLodWindOf(DCLFObjectIndex)) {
-#		else
-	if (TreeWind::IsEnabled()) {
-#		endif
 		precise float nearScale = TreeWind::GetNearScale(World, input.Position.xyz);
 		inputPosition.xy += TreeWind::GetOffset(input.Position.xyz, TreeWind::Wind.x, vertexID, nearScale);
 		previousInputPosition.xy += TreeWind::GetOffset(input.Position.xyz, TreeWind::Wind.y, vertexID, nearScale);
@@ -793,7 +777,7 @@ VS_OUTPUT DCLFPulledVertex(uint index, uint a_instance)
 	const VS_INPUT input = DCLFPulledInput(index, first, second);
 
 	DCLFVertexObjectStatics();
-#		if defined(TREE_WIND_ROWS)
+#		if defined(TREE_WIND_VS)
 	DCLFVertexIndex = index;
 #		endif
 	VS_OUTPUT vsout = DCLFShade(input);
@@ -838,8 +822,6 @@ DCLF_PULLED_VS_OUTPUT main(uint index : SV_VertexID, uint a_instance : SV_Instan
 	vsout.Position = full.Position;
 	vsout.Surface = float3(full.TexCoord0.xy, full.Color.w);
 	vsout.DCLFDraw = uint4(full.DCLFDepthTex, DCLFObjectWord, a_instance);
-	if (Permutation::ExtraFeatureDescriptor & Permutation::ExtraFeatureFlags::TVMeshVariation)
-		vsout.DCLFDraw.y |= kDCLFDepthMeshVariation;
 	if (Permutation::PixelShaderDescriptor & Permutation::LightingFlags::AdditionalAlphaMask)
 		vsout.DCLFDraw.y |= kDCLFDepthAlphaMask;
 #				if defined(DCLF_FOLIAGE_ID)
@@ -902,7 +884,7 @@ VS_OUTPUT main(uint index : SV_VertexID)
 	first.stride = DCLFVertexStride;
 	second.address = DCLFStreamBuffer.xy;
 	second.stride = DCLFStreamStride;
-#		if defined(TREE_WIND_ROWS)
+#		if defined(TREE_WIND_VS)
 	DCLFVertexIndex = index;
 #		endif
 	return DCLFShade(DCLFPulledInput(index, first, second));
@@ -1086,10 +1068,7 @@ LIGHTING_SAMPLER(SamplerState, SampWorldMapOverlaySnowSampler, 13)
 
 #		endif
 
-#		if defined(LOD_LAND_BLEND)
-LIGHTING_SAMPLER(SamplerState, SampLandLodBlend1Sampler, 13)
-LIGHTING_SAMPLER(SamplerState, SampLandLodBlend2Sampler, 15)
-#		elif defined(LODLANDNOISE)
+#		if defined(LODLANDNOISE)
 LIGHTING_SAMPLER(SamplerState, SampLandLodNoiseSampler, 15)
 #		endif
 
@@ -1190,10 +1169,7 @@ LIGHTING_SRV(Texture2D<float4>, TexWorldMapOverlaySnowSampler, 13)
 
 #		endif
 
-#		if defined(LOD_LAND_BLEND)
-LIGHTING_SRV(Texture2D<float4>, TexLandLodBlend1Sampler, 13)
-LIGHTING_SRV(Texture2D<float4>, TexLandLodBlend2Sampler, 15)
-#		elif defined(LODLANDNOISE)
+#		if defined(LODLANDNOISE)
 LIGHTING_SRV(Texture2D<float4>, TexLandLodNoiseSampler, 15)
 #		endif
 
@@ -1831,8 +1807,7 @@ float3 GetWorldMapBaseColor(float3 sampledBaseColor, float3 workingBaseColor, fl
 
 // Terrain Blending through the terrain virtual texture: static objects fade into the ground material they stand on.
 // Actors walk over the ground, so skinned meshes keep their own. Skinned tangent-space meshes reach the pixel shader
-// without SKINNED; TerrainBlending flags those, and loose items, TerrainNoBlend per draw,
-// and Drawcall Limit Fix in their object records.
+// without SKINNED; Drawcall Limit Fix flags those, and loose items, in their object records.
 #	if defined(TERRAIN_BLENDING_OBJECTS) && defined(EM_TERRAIN_VT) && !defined(LANDSCAPE) && !defined(LODLANDSCAPE) && !defined(LOD) && !defined(SKINNED)
 #		define EM_TERRAIN_VT_OBJECTS
 // World units above the ground over which an object fades into it.
@@ -2609,12 +2584,8 @@ PS_OUTPUT DCLFShadePS(PS_INPUT input, bool frontFace)
 #	if !defined(LANDSCAPE) && (defined(TERRAIN_VARIATION_MESH) || defined(EMAT))
 	StochasticOffsets meshOffset = (StochasticOffsets)0;
 #		if defined(TERRAIN_VARIATION_MESH)
-#			if defined(DCLF_BINDLESS)
 	// Drawcall Limit Fix: per mesh, from the object record's bit 3 (the permutation is the pipeline's), with the menu's setting beside it.
 	const bool applyMeshTV = (DCLFObjects[DCLFObjectIndex].DCLFRecordFlags & 8u) != 0 && SharedData::terrainVariationSettings.enableMeshSupport != 0;
-#			else
-	const bool applyMeshTV = (Permutation::ExtraFeatureDescriptor & Permutation::ExtraFeatureFlags::TVMeshVariation) != 0;
-#			endif
 	[branch] if (applyMeshTV)
 	{
 		meshOffset = ComputeStochasticOffsetsMesh(uvOriginal, input.Position.xy);
@@ -3038,10 +3009,7 @@ PS_OUTPUT DCLFShadePS(PS_INPUT input, bool frontFace)
 	TerrainVT::Result vt = TerrainVT::Sample(vtWorld, vtDX, vtDY);
 #			if defined(EM_TERRAIN_VT_DIRECT)
 	// Nothing resident yet: the texel a page would hold here. The whole quad takes the branch when one pixel misses, for the samples' gradients.
-	float miss = vt.hit ? 0.0 : 1.0;
-	miss += abs(ddx_fine(miss));
-	miss += abs(ddy_fine(miss));
-	[branch] if (miss > 0.0)
+	[branch] if (Math::QuadAnyTrue(!vt.hit))
 	{
 		const VTBakeOutput direct = LandscapePageTexel(input, uv, landscapeSeams);
 		if (!vt.hit) {
@@ -3567,13 +3535,9 @@ PS_OUTPUT DCLFShadePS(PS_INPUT input, bool frontFace)
 	const float3 positionDX = LIGHTING_POSITION_DDX(input), positionDY = LIGHTING_POSITION_DDY(input);
 	const float2 groundDX = positionDX.xy + groundFold * positionDX.z;
 	const float2 groundDY = positionDY.xy + groundFold * positionDY.z;
-#			if defined(DCLF_BINDLESS)
 	// Drawcall Limit Fix's kRecordNoGroundBlend, and the first-person view, whose hands and weapon are held in front of the ground:
 	// CameraPosAdjust.w is its depth range, 0 in the other views.
 	const bool keepsOutOfGround = ((DCLFObjects[DCLFObjectIndex].DCLFRecordFlags & 16u) | (uint)(FrameBuffer::CameraPosAdjust.w > 0.0)) != 0;
-#			else
-	const bool keepsOutOfGround = (Permutation::ExtraFeatureDescriptor & Permutation::ExtraFeatureFlags::TerrainNoBlend) != 0;
-#			endif
 	// Menu models are not placed in the world, so CameraPosAdjust gives them no absolute position to find the ground with.
 	[branch] if ((inWorld || inReflection) && SharedData::terrainBlendingSettings.Enabled && !keepsOutOfGround)
 	{
@@ -4080,18 +4044,12 @@ PS_OUTPUT DCLFShadePS(PS_INPUT input, bool frontFace)
 	// rasterized into the window entry map of its cascade.
 	float windowVisibility = 1.0;
 	const bool hasWindowShadows = SharedData::InInterior && SharedData::HasDirectionalShadows && WindowShadow::AnyActive();
-	// Builds without window entry maps (WindowShadow.hlsli) leave the block out. DCLF's reads the sun record's fields one at a time:
+	// Builds without window entry maps (WindowShadow.hlsli) leave the block out. It reads the sun record's fields one at a time:
 	// DXC's DXIL lowering crashes copying the whole record out of the latched DirectionalShadowLights array.
 #		if defined(WINDOW_SHADOW_RECEIVERS)
 	if (hasWindowShadows) {
-#			if defined(DCLF_BINDLESS)
-#				define WINDOW_SUN DirectionalShadowLights[0]
-#				define WINDOW_SUN_PROJ(cascade) (cascade == 0 ? WINDOW_SUN.ShadowProj[0] : WINDOW_SUN.ShadowProj[1])
-#			else
-#				define WINDOW_SUN sun
-#				define WINDOW_SUN_PROJ(cascade) sun.ShadowProj[cascade]
-		DirectionalShadowLightData sun = DirectionalShadowLights[0];
-#			endif
+#			define WINDOW_SUN DirectionalShadowLights[0]
+#			define WINDOW_SUN_PROJ(cascade) (cascade == 0 ? WINDOW_SUN.ShadowProj[0] : WINDOW_SUN.ShadowProj[1])
 		float depth = SharedData::GetScreenDepth(FrameBuffer::GetShadowDepth(input.WorldPosition.xyz));
 		float4 positionAbsWS = float4(input.WorldPosition.xyz + SharedData::GetWorldEyePosition(), 1);
 		windowVisibility = 0.0;
@@ -4497,12 +4455,10 @@ PS_OUTPUT DCLFShadePS(PS_INPUT input, bool frontFace)
 #			else
 
 	uint numClusteredLights = 0;
-	uint totalLightCount = LightLimitFix::NumStrictLights;
 	uint clusterIndex = 0;
 	uint lightOffset = 0;
 	if (inWorld && LightLimitFix::GetClusterIndex(screenUV, viewPosition.z, clusterIndex)) {
 		numClusteredLights = LightLimitFix::lightGrid[clusterIndex].lightCount;
-		totalLightCount += numClusteredLights;
 		lightOffset = LightLimitFix::lightGrid[clusterIndex].offset;
 	}
 
@@ -4522,23 +4478,19 @@ PS_OUTPUT DCLFShadePS(PS_INPUT input, bool frontFace)
 	const float3 contactFaceNormal = normalize(-cross(LIGHTING_POSITION_DDX(input), LIGHTING_POSITION_DDY(input)));
 #				endif
 
-	[loop] for (uint lightIndex = 0; lightIndex < totalLightCount; lightIndex++)
+	[loop] for (uint lightIndex = 0; lightIndex < numClusteredLights; lightIndex++)
 	{
 		LightLimitFix::Light light;
 		float localContactShadow = 1.0;
-		if (lightIndex < LightLimitFix::NumStrictLights) {
-			light = LightLimitFix::StrictLights[lightIndex];
-		} else {
-			uint clusteredLightIndex = LightLimitFix::lightList[lightOffset + (lightIndex - LightLimitFix::NumStrictLights)];
-			light = LightLimitFix::lights[clusteredLightIndex];
+		uint clusteredLightIndex = LightLimitFix::lightList[lightOffset + lightIndex];
+		light = LightLimitFix::lights[clusteredLightIndex];
 
-			if (LightLimitFix::IsLightIgnored(light))
-				continue;
+		if (LightLimitFix::IsLightIgnored(light))
+			continue;
 #				if defined(SCREEN_SPACE_SHADOWS) && defined(DEFERRED)
-			if (light.lightFlags & LightLimitFix::LightFlags::ContactShadow)
-				localContactShadow = localContactVisibility;
+		if (light.lightFlags & LightLimitFix::LightFlags::ContactShadow)
+			localContactShadow = localContactVisibility;
 #				endif
-		}
 
 		float3 lightDirection = light.positionWS.xyz - input.WorldPosition.xyz;
 		float lightDist = length(lightDirection);
@@ -4626,7 +4578,7 @@ PS_OUTPUT DCLFShadePS(PS_INPUT input, bool frontFace)
 		// Transmission and other soft light keep pointLightShadow: they are lit from behind.
 		float pointLightDetailedShadow = pointLightShadow;
 #				if defined(SCREEN_SPACE_SHADOWS) && defined(DEFERRED)
-		if (lightIndex >= LightLimitFix::NumStrictLights && (light.lightFlags & LightLimitFix::LightFlags::ContactShadow))
+		if (light.lightFlags & LightLimitFix::LightFlags::ContactShadow)
 			pointLightDetailedShadow *= ScreenSpaceShadows::GetLocalContactFaceShadow(contactFaceNormal, normalizedLightDirection);
 #				endif
 #				if defined(TRUE_PBR)
@@ -5202,10 +5154,9 @@ PS_OUTPUT DCLFShadePS(PS_INPUT input, bool frontFace)
 
 #		if defined(LIGHT_LIMIT_FIX) && defined(LLFDEBUG)
 	if (SharedData::lightLimitFixSettings.EnableLightsVisualisation) {
-		if (SharedData::lightLimitFixSettings.LightsVisualisationMode == 0) {
-			psout.Diffuse.xyz = Color::TurboColormap(LightLimitFix::NumStrictLights >= 7.0);
-		} else if (SharedData::lightLimitFixSettings.LightsVisualisationMode == 1) {
-			psout.Diffuse.xyz = Color::TurboColormap((float)LightLimitFix::NumStrictLights / 15.0);
+		// The modes of the engine's own light list, which no draw has.
+		if (SharedData::lightLimitFixSettings.LightsVisualisationMode < 2) {
+			psout.Diffuse.xyz = Color::TurboColormap(0.0);
 		} else if (SharedData::lightLimitFixSettings.LightsVisualisationMode == 2) {
 			psout.Diffuse.xyz = Color::TurboColormap((float)numClusteredLights / MAX_CLUSTER_LIGHTS);
 		} else {
@@ -5389,28 +5340,7 @@ void main(DCLF_DEPTH_ALPHA_VS_OUTPUT input)
 	AlphaTestRefRS = row.AlphaTestRef;
 
 	const float2 uv = input.Surface.xy;
-#			if defined(TERRAIN_VARIATION_MESH) && !(defined(EMAT) && defined(PARALLAX))
-	bool meshVariation = (input.DCLFDraw.y & kDCLFDepthMeshVariation) != 0;
-#				if defined(EMAT) && defined(TRUE_PBR) && !defined(FACEGEN)
-	[branch] if (meshVariation)
-	{
-		DCLFSetRows(DCLFSequenceRows(DCLFDrawSequence(input.DCLFDraw.w)));
-		DCLFRowStatics();
-		meshVariation = !(SharedData::extendedMaterialSettings.EnableParallax && (PBRFlags & PBR::Flags::HasDisplacement) != 0);
-	}
-#				endif
-	float alpha;
-	[branch] if (meshVariation)
-	{
-		alpha = StochasticEffectBias(TexColorSampler, SampColorSampler, uv, ComputeStochasticOffsetsMesh(uv, input.Position.xy), SharedData::MipBias).w;
-	}
-	else
-	{
-		alpha = TexColorSampler.SampleBias(SampColorSampler, uv, SharedData::MipBias).w;
-	}
-#			else
 	const float alpha = TexColorSampler.SampleBias(SampColorSampler, uv, SharedData::MipBias).w;
-#			endif
 	TestedAlpha(alpha, input.Position.xy, input.Surface.z);
 #			if defined(DCLF_FOLIAGE_ID)
 	return corners.x != 0 ? uint2(corners.x, (corners.y << 16) | (corners.z & 0xFFFFu)) : uint2(0, 0);

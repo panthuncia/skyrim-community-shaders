@@ -295,8 +295,6 @@ TerrainShadows::PerFrame TerrainShadows::GetCommonBufferData()
 		constexpr float zBlurSteps = 1.0f;
 		data.Scale = heightMap->GetScale();
 		data.Offset = heightMap->GetOffset();
-		// The shadow height map has the heightmap's size.
-		data.UVMax = float2{ 1.f, 1.f };
 		data.ZRange = heightMap->GetZRange();
 		const float stepDescent = -0.5f * (shadowUpdateCBData.LightDeltaZ.x + shadowUpdateCBData.LightDeltaZ.y) * (data.ZRange.y - data.ZRange.x);
 		data.ZBlur = stepDescent * zBlurSteps;

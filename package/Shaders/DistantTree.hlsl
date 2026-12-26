@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT AND (LicenseRef-GPL-3.0-with-Modding-Exception WITH GPL-3.0-linking-source-exception)
 // Original code Copyright (c) 2022 Ilya Perapechka (MIT), modifications GPL-3.0 with Modding Exception (see EXCEPTIONS.md)
 
-// A pulled draw (DCLF_PULLED, below) has no permutation block to bind: Permutation.hlsli's values are statics, zero (the
-// main view's draws, never a reflection's).
+// A pulled draw (DCLF_PULLED, below) has no permutation block to bind: Permutation.hlsli's values are statics. The pixel
+// stage sets InReflection from the draw's view.
 #if !defined(DCLF_PULLED_ROWS)
 #	define DCLF_PULLED_ROWS
 #endif
@@ -79,7 +79,6 @@ struct VS_OUTPUT
 
 #ifdef VSHADER
 #	if defined(TREE_WIND)
-#		define TREE_WIND_ROWS
 #		include "TreeWind/TreeWind.hlsli"
 // TreeWindCB as the depth commit copied it into the draw row, the same frame's for the Z-prepass and the colour pass.
 void DCLFTreeLoadWind()
@@ -275,40 +274,23 @@ void main(PS_INPUT input)
 	}
 }
 #	else
+// The deferred pass writes no depth: early depth changes nothing drawn.
 #		if defined(DEFERRED)
-// No depth writes: early depth changes nothing drawn.
-[earlydepthstencil]
+#			define EARLY_DEPTH [earlydepthstencil]
+#		else
+#			define EARLY_DEPTH
 #		endif
-	PS_OUTPUT main(PS_INPUT input) {
-		PS_OUTPUT psout;
-		// A reflection face's trees are reflection draws (the pulled permutation statics are zero otherwise).
-		if (DCLFTreeViewBits.x & (1u << 7))
-			Permutation::ExtraShaderDescriptor |= Permutation::ExtraFlags::InReflection;
+EARLY_DEPTH PS_OUTPUT main(PS_INPUT input)
+{
+	PS_OUTPUT psout;
+	// A reflection face's trees are reflection draws.
+	if (DCLFTreeViewBits.x & (1u << 7))
+		Permutation::ExtraShaderDescriptor |= Permutation::ExtraFlags::InReflection;
 
 #		if defined(EXP_HEIGHT_FOG)
-		const bool inReflection = (Permutation::ExtraShaderDescriptor & Permutation::ExtraFlags::InReflection) != 0;
+	const bool inReflection = (Permutation::ExtraShaderDescriptor & Permutation::ExtraFlags::InReflection) != 0;
 #		endif
 
-#		if defined(RENDER_DEPTH)
-		uint2 temp = uint2(input.Position.xy);
-		uint index = ((temp.x << 2) & 12) | (temp.y & 3);
-
-		float depthOffset = 0.5 - DepthOffsets[index];
-		float depthModifier = (input.Depth.w * depthOffset) + input.Depth.z - 0.5;
-
-		if (depthModifier < 0) {
-			discard;
-		}
-
-		float alpha = TexDiffuse.SampleBias(SampDiffuse, input.TexCoord.xy, SharedData::MipBias).w;
-
-		if ((alpha - AlphaTestRefRS) < 0) {
-			discard;
-		}
-
-		psout.Diffuse.xyz = input.Depth.xxx / input.Depth.yyy;
-		psout.Diffuse.w = 0;
-#		else
 	float4 baseColor = TexDiffuse.SampleBias(SampDiffuse, input.TexCoord.xy, SharedData::MipBias);
 	baseColor.xyz = Color::Albedo(ColorManagement::DiffuseToWorking(baseColor.xyz));
 
@@ -316,62 +298,62 @@ void main(PS_INPUT input)
 		discard;
 	}
 
-#			if defined(TREE_WIND)
+#		if defined(TREE_WIND)
 	float3 ddx = ddx_coarse(input.RestWorldPosition);
 	float3 ddy = ddy_coarse(input.RestWorldPosition);
-#			else
+#		else
 	float3 ddx = ddx_coarse(input.WorldPosition.xyz);
 	float3 ddy = ddy_coarse(input.WorldPosition.xyz);
-#			endif
+#		endif
 	float3 normal = -normalize(cross(ddx, ddy));
 
 	float3 directionalAmbientColor = max(0, Color::Ambient(SharedData::GetAmbient(normal)));
-#			if defined(IBL)
+#		if defined(IBL)
 	if (SharedData::iblSettings.EnableIBL) {
 		directionalAmbientColor = ImageBasedLighting::GetDiffuseIBL(directionalAmbientColor, -normal, input.WorldPosition.xyz);
 	}
-#			endif
+#		endif
 
-#			if defined(DEFERRED)
+#		if defined(DEFERRED)
 	float3 viewPosition = mul(FrameBuffer::CameraView, float4(input.WorldPosition.xyz, 1)).xyz;
 	float2 screenUV = FrameBuffer::ViewToUV(viewPosition);
 	float screenNoise = Random::InterleavedGradientNoise(input.Position.xy, SharedData::FrameCount);
 
 	float dirShadow = 1;
 
-#				if defined(SCREEN_SPACE_SHADOWS)
+#			if defined(SCREEN_SPACE_SHADOWS)
 	dirShadow = lerp(1.0, ScreenSpaceShadows::GetScreenSpaceShadow(input.Position.xyz, screenUV, screenNoise), 0.8);
-#				endif
+#			endif
 
-#				if defined(TREE_WIND)
+#			if defined(TREE_WIND)
 	if (dirShadow != 0.0)
 		dirShadow *= ShadowSampling::GetWorldShadow(input.RestWorldPosition, FrameBuffer::CameraPosAdjust.xyz);
-#				else
+#			else
 	if (dirShadow != 0.0)
 		dirShadow *= ShadowSampling::GetWorldShadow(input.WorldPosition.xyz, FrameBuffer::CameraPosAdjust.xyz);
-#				endif
+#			endif
 
 	float3 diffuseColor = Color::DirectionalLight(SharedData::DirLightColor.xyz) * dirShadow * 0.5 * Color::BRDFScale;
 
-#				if defined(EXP_HEIGHT_FOG)
+#			if defined(EXP_HEIGHT_FOG)
 	if (SharedData::exponentialHeightFogSettings.enabled) {
 		diffuseColor *= ExponentialHeightFog::GetSunlightFogAttenuation(input.WorldPosition.xyz, FrameBuffer::CameraPosAdjust.xyz);
 	}
-#				endif
+#			endif
 
-#				if defined(PHYSICAL_SKY)
+#			if defined(PHYSICAL_SKY)
 	if (SharedData::physSkyData.enabled) {
 		diffuseColor *= PhysSky::SampleDirLightTr(SampShadowMaskSampler);
 		diffuseColor *= PhysSky::GetDirlightTransmittance(input.WorldPosition.xyz + FrameBuffer::CameraPosAdjust.xyz, SampShadowMaskSampler, true);
 	}
-#				endif
+#			endif
 
 	diffuseColor += directionalAmbientColor;
 
 	psout.Diffuse.xyz = diffuseColor * baseColor.xyz;
 	psout.Diffuse.w = 1;
 
-#				if !defined(DEFERRED) && defined(PHYSICAL_SKY)
+#			if !defined(DEFERRED) && defined(PHYSICAL_SKY)
 	if (SharedData::physSkyData.enabled) {
 		float3 physSkyViewPosition = mul(FrameBuffer::CameraView, float4(input.WorldPosition.xyz, 1)).xyz;
 		float2 physSkyScreenUV = FrameBuffer::ViewToUV(physSkyViewPosition, true);
@@ -381,13 +363,13 @@ void main(PS_INPUT input)
 		else
 			psout.Diffuse.xyz = PhysSky::CompositeAerialPerspective(psout.Diffuse.xyz, physSkyViewDir, input.Position.xy, physSkyScreenUV, length(input.WorldPosition.xyz), SampColorSampler);
 	}
-#				endif
+#			endif
 
-#				if defined(EXP_HEIGHT_FOG)
+#			if defined(EXP_HEIGHT_FOG)
 	if (inReflection && SharedData::exponentialHeightFogSettings.enabled) {
 		ApplyReflectionExponentialHeightFog(psout.Diffuse.xyz, input.WorldPosition.xyz, input.Position);
 	}
-#				endif
+#			endif
 
 	psout.MotionVector = MotionBlur::GetSSMotionVector(input.WorldPosition, input.PreviousWorldPosition);
 
@@ -397,44 +379,41 @@ void main(PS_INPUT input)
 	psout.Albedo = float4(baseColor.xyz, 1);
 	psout.Masks = float4(0, 0, 1, 0);
 	psout.Masks2 = float4(0, 0, 0, 1);
-#			else
-#				if defined(TREE_WIND)
+#		else
+#			if defined(TREE_WIND)
 	float dirShadow = ShadowSampling::GetWorldShadow(input.RestWorldPosition, FrameBuffer::CameraPosAdjust.xyz);
-#				else
+#			else
 	float dirShadow = ShadowSampling::GetWorldShadow(input.WorldPosition.xyz, FrameBuffer::CameraPosAdjust.xyz);
-#				endif
+#			endif
 
 	float3 diffuseColor = Color::DirectionalLight(SharedData::DirLightColor.xyz) * dirShadow * 0.5 * Color::BRDFScale;
 
-#				if defined(EXP_HEIGHT_FOG)
+#			if defined(EXP_HEIGHT_FOG)
 	if (SharedData::exponentialHeightFogSettings.enabled) {
 		diffuseColor *= ExponentialHeightFog::GetSunlightFogAttenuation(input.WorldPosition.xyz, FrameBuffer::CameraPosAdjust.xyz);
 	}
-#				endif
+#			endif
 
-#				if defined(PHYSICAL_SKY)
+#			if defined(PHYSICAL_SKY)
 	if (SharedData::physSkyData.enabled) {
 		diffuseColor *= PhysSky::SampleDirLightTr(SampShadowMaskSampler);
 		diffuseColor *= PhysSky::GetDirlightTransmittance(input.WorldPosition.xyz + FrameBuffer::CameraPosAdjust.xyz, SampShadowMaskSampler, true);
 	}
-#				endif
+#			endif
 
 	diffuseColor += directionalAmbientColor;
 
 	float3 color = diffuseColor * baseColor.xyz;
-#				if defined(EXP_HEIGHT_FOG)
+#			if defined(EXP_HEIGHT_FOG)
 	if (inReflection && SharedData::exponentialHeightFogSettings.enabled) {
 		ApplyReflectionExponentialHeightFog(color, input.WorldPosition.xyz, input.Position);
 	}
-#				endif
+#			endif
 	psout.Diffuse = float4(color, 1.0);
-#			endif  // DEFERRED
-#		endif      // RENDER_DEPTH
+#		endif  // DEFERRED
 
-#		if !defined(RENDER_DEPTH)
-		psout.Diffuse.rgb = PreExposure::EncodeScene(psout.Diffuse.rgb);
-#		endif
-		return psout;
-	}
-#	endif  // DCLF_PULLED && RENDER_DEPTH
-#endif      // PSHADER
+	psout.Diffuse.rgb = PreExposure::EncodeScene(psout.Diffuse.rgb);
+	return psout;
+}
+#	endif      // RENDER_DEPTH
+#endif          // PSHADER

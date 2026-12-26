@@ -17,11 +17,6 @@ HIZ_RESOURCES(ORG_RESOURCE)
 // Must match kPyramidFactor in ViewAtmosphereVolume.cpp.
 #define HIZ_DOWNSAMPLE_FACTOR 4
 
-float LoadMinDepth(int2 pixel)
-{
-	return SrcDepth.Load(int3(pixel, 0));
-}
-
 [numthreads(8, 8, 1)] void main(uint3 tid : SV_DispatchThreadID) {
 	if (any(tid.xy >= HiZParams.DstSize))
 		return;
@@ -29,15 +24,13 @@ float LoadMinDepth(int2 pixel)
 	const int2 sourceOrigin = int2(tid.xy) * HIZ_DOWNSAMPLE_FACTOR;
 	float maxDepth = 0.0;
 
+	// Far-depth padding keeps partial tiles from occluding visible geometry.
+	[unroll] for (int y = 0; y < HIZ_DOWNSAMPLE_FACTOR; ++y)
 	{
-		// Far-depth padding keeps partial tiles from occluding visible geometry.
-		[unroll] for (int y = 0; y < HIZ_DOWNSAMPLE_FACTOR; ++y)
+		[unroll] for (int x = 0; x < HIZ_DOWNSAMPLE_FACTOR; ++x)
 		{
-			[unroll] for (int x = 0; x < HIZ_DOWNSAMPLE_FACTOR; ++x)
-			{
-				const int2 sourcePixel = sourceOrigin + int2(x, y);
-				maxDepth = max(maxDepth, all(sourcePixel < int2(HiZParams.SrcSize)) ? LoadMinDepth(sourcePixel) : 1.0);
-			}
+			const int2 sourcePixel = sourceOrigin + int2(x, y);
+			maxDepth = max(maxDepth, all(sourcePixel < int2(HiZParams.SrcSize)) ? SrcDepth.Load(int3(sourcePixel, 0)) : 1.0);
 		}
 	}
 

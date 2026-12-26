@@ -403,9 +403,7 @@ public:
 		THLand4HasDisplacement = 1 << 4,
 		THLand5HasDisplacement = 1 << 5,
 		ETMaterialModel = 0b111 << 6,
-		THLandHasDisplacement = 1 << 9,
-		TVMeshVariation = 1 << 10,
-		TerrainNoBlend = 1 << 11
+		THLandHasDisplacement = 1 << 9
 	};
 
 	/**

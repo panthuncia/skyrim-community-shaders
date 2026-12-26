@@ -41,7 +41,6 @@ static const uint kDCLFRecordVertexConstants = 0;
 static const uint kDCLFRecordPixelConstants = 112;
 static const uint kDCLFRecordTextures = 224;
 static const uint kDCLFRecordSamplers = 736;
-static const uint kDCLFRecordFrameBlocks = 800;
 static const uint kDCLFRecordBackings = 864;
 // RecordBackingIndex (DrawPipelines.h).
 static const uint kDCLFBackingFrameConstants = 0;
@@ -101,8 +100,6 @@ DeviceRef DCLFMaterialRowRef(uint2 a_address)
 
 uint DCLFFrameTextureIndex(uint a_register) { return DCLFFrameRecordWord(kDCLFRecordTextures + 4 * a_register); }
 uint DCLFFrameSamplerIndex(uint a_register) { return DCLFFrameRecordWord(kDCLFRecordSamplers + 4 * a_register); }
-// A pass-wide block's constant buffer view (FrameBlockViews), by its ordinal: VS registers ascending, then PS (kFramePushVS, kFramePushPS).
-uint DCLFFrameBlockIndex(uint a_ordinal) { return DCLFFrameRecordWord(kDCLFRecordFrameBlocks + 4 * a_ordinal); }
 
 // A block the pass gives by address only (DrawBindings' vertexConstants or pixelConstants, in the frame constants): its ref.
 DeviceRef DCLFFrameBlockSpan(bool a_pixel, uint a_register)
