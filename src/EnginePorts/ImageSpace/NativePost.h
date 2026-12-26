@@ -10,6 +10,7 @@
 #include "EnginePorts/ImageSpace/StartSteps.h"
 #include "EnginePorts/ImageSpace/Steps.h"
 #include "EnginePorts/ImageSpace/WorldSteps.h"
+#include "RenderGraph/Frame/HistoryReset.h"
 #include "RenderGraph/Frame/PostChain.h"
 #include "RenderGraph/Frame/TemporalHistory.h"
 #include "RenderGraph/Native/WaterEffects.h"
@@ -18,6 +19,7 @@
 #include <array>
 #include <atomic>
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -137,6 +139,7 @@ namespace RenderGraph::Engine::ImageSpace
 			NativeSteps::Rows rows;
 			bool compute = false;
 			std::array<std::uint32_t, 3> groups{};
+			std::shared_ptr<Frame::HistoryReset::Order> reset;  // TAA's, when this frame starts its history again
 		};
 
 		struct Runtime
@@ -150,6 +153,7 @@ namespace RenderGraph::Engine::ImageSpace
 			std::uint32_t taaResets = 0, taaResetsApplied = 0;
 			std::uint64_t taaResetFrame = UINT64_MAX;
 			bool taaResetNow = false;
+			::RenderGraph::Frame::HistoryReset taaHistory;       // TAAHistory0 and 1
 			::RenderGraph::Frame::TemporalHistory waterHistory;  // the water blend's last output, kWATER_1 or kWATER_2 by the frame's parity (native)
 			// Native: Main::RenderWorld's camera test for the full-screen blur, kept by CS per render (StepBlurCamera).
 			std::array<float, 3> blurRotation{}, blurPosition{};

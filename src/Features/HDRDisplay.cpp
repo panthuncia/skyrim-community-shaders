@@ -419,6 +419,10 @@ void HDRDisplay::DrawSettings()
 			ImGui::Spacing();
 			Util::Text::WrappedWarning(T(TKEY("enabled_without_detected_display"), "HDR is enabled but no HDR display was detected."));
 		}
+		if (settings.enableHDR && startedWithHdr == false) {
+			ImGui::Spacing();
+			Util::Text::WrappedInfo("%s", T(TKEY("restart_for_precision"), "HDR was off when the game started. Restart the game for smoother gradients."));
+		}
 	}
 
 	if (auto popup = Util::CenteredPopupModal(hdrWarningPopupTitle.c_str(), &showHDRWarningPopup, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoMove)) {
@@ -634,10 +638,9 @@ void HDRDisplay::PreCreateRenderTargets()
 			enableHDR = settings.enableHDR;
 		}
 		// The session's first value stays, so kMAIN's format never changes at a later target set (a fatal shape change).
-		static std::optional<bool> s_first;
-		if (!s_first)
-			s_first = enableHDR;
-		enableHDR = *s_first;
+		if (!startedWithHdr)
+			startedWithHdr = enableHDR;
+		enableHDR = *startedWithHdr;
 		setting->data.b = enableHDR;
 		logger::info("[HDR Display] bUse64bitsHDRRenderTarget set to {}, as HDR is", enableHDR);
 	} else {

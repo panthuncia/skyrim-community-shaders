@@ -406,6 +406,10 @@ void Upscaling::SaveSettings(json& o_json)
 void Upscaling::LoadSettings(json& o_json)
 {
 	settings = o_json;
+	// Released versions wrote these. Nothing here does what they did, so the log says that they are left out.
+	for (const char* name : { "frameLimitMode", "frameGenerationForceEnable", "frameGenerationAllowInMenus", "streamlineLogLevel" })
+		if (o_json.contains(name))
+			logger::info("[Upscaling] The saved setting {} is from an earlier version and is no longer used", name);
 
 	constexpr auto enumCount = 5;
 	if (settings.upscaleMethod >= static_cast<uint>(enumCount)) {
@@ -705,6 +709,10 @@ void Upscaling::ConfigureUpscaling(std::array<float, 2>& a_jitter)
 	const uint qualityMode = FrameQualityMode();
 
 	FrameGen::Controller::GetSingleton()->Reconcile();
+	Streamline::FreeUnusedUpscalers(upscaleMethod == UpscaleMethod::kDLSS ? std::optional(UpscalerMemory::Kind::DLSS) :
+									upscaleMethod == UpscaleMethod::kFSR  ? std::optional(UpscalerMemory::Kind::FSR) :
+									upscaleMethod == UpscaleMethod::kXeSS ? std::optional(UpscalerMemory::Kind::XeSS) :
+																			std::nullopt);
 
 	auto state = globals::state;
 	// The full display size: the adopted DisplaySize frame variable.
@@ -986,12 +994,13 @@ void Upscaling::AroundEndOfFrame(const std::function<void()>& a_effects)
 	const bool sdkMethod = upscaleMethod == UpscaleMethod::kFSR || upscaleMethod == UpscaleMethod::kXeSS || upscaleMethod == UpscaleMethod::kDLSS;
 	UpscalingPasses::Trace(UpscalingPasses::kTracePostHook | (sdkMethod ? UpscalingPasses::kTraceSdkMethod : 0u) |
 						   (Upscaling::IsUpscalerSuspended() ? UpscalingPasses::kTraceSuspended : 0u));
-	if (!Upscaling::IsUpscalerSuspended() && sdkMethod) {
-		if (UpscalingPasses::Get().EvaluateScheduled()) {
-			UpscalingPasses::Trace(UpscalingPasses::kTraceEvaluateScheduled | UpscalingPasses::kTracePerformed);
-			upscaling.PerformUpscaling();
-		} else
+	if (!Upscaling::IsUpscalerSuspended() && sdkMethod && UpscalingPasses::Get().EvaluateScheduled()) {
+		UpscalingPasses::Trace(UpscalingPasses::kTraceEvaluateScheduled | UpscalingPasses::kTracePerformed);
+		upscaling.PerformUpscaling();
+	} else {
+		if (!Upscaling::IsUpscalerSuspended() && sdkMethod)
 			NoteEvaluateLag();
+		Streamline::NoteWorldWithoutUpscaler();
 	}
 	// A world smaller than the display that the upscaler did not draw this frame: the display pair is sampled from it, and what draws after
 	// reads the display size.
