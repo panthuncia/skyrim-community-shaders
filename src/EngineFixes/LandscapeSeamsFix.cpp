@@ -1,6 +1,7 @@
 #include "LandscapeSeamsFix.h"
 #include "Snapshot/EngineReads.h"
 #include "Snapshot/Holders.h"
+#include "Snapshot/Retire.h"
 
 #include "Features/TerrainHelper.h"
 #include "Globals.h"
@@ -429,7 +430,11 @@ void LandscapeSeamsFix::Heal(const QuadKey& a_key, const Quad& a_quad, Healed& a
 
 std::shared_ptr<LandscapeSeamsFix::Resources> LandscapeSeamsFix::CreateResources(const Healed& a_healed) const
 {
-	auto resources = std::make_shared<Resources>();
+	// The land that lent a texture may be gone, so these can be its last references. The build lane and the scene lane let go of
+	// them too, but an engine texture's destructor belongs on the main thread.
+	auto resources = std::shared_ptr<Resources>(new Resources(), [](Resources* a_resources) {
+		Snapshot::Retire::AfterThisFrame(Snapshot::Retire::Lane::Engine, std::shared_ptr<Resources>(a_resources));
+	});
 	const auto& defaults = CS_ENGINE_READ(GraphicsState, Other, globals::game::graphicsState)->GetRuntimeData();
 	auto& truePBR = globals::features::truePBR;
 
@@ -648,7 +653,6 @@ void LandscapeSeamsFix::TESObjectLAND_SetupMaterial(RE::TESObjectLAND* a_land)
 		return;
 
 	std::vector<QuadKey> keys;
-	std::vector<std::shared_ptr<Resources>> staleResources;
 	{
 		const std::unique_lock lock(mutex);
 
@@ -676,7 +680,7 @@ void LandscapeSeamsFix::TESObjectLAND_SetupMaterial(RE::TESObjectLAND* a_land)
 			// A rebuild already under way read the previous data.
 			++quad.generation;
 			// Healed from the previous data, so they must not be bound until Rebuild replaces them.
-			staleResources.push_back(std::move(quad.resources));
+			quad.resources.reset();
 			quad.blendHash = 0;
 
 			keys.push_back(entry.key);
@@ -686,7 +690,7 @@ void LandscapeSeamsFix::TESObjectLAND_SetupMaterial(RE::TESObjectLAND* a_land)
 		keys = CollectRebuilds(keys);
 	}
 
-	QueueRebuild(keys, std::move(staleResources));
+	QueueRebuild(keys);
 }
 
 bool LandscapeSeamsFix::AddUnloadedCell(uint32_t a_worldSpace, int32_t a_cellX, int32_t a_cellY, const std::array<BorderQuad, 4>& a_quads)
@@ -723,11 +727,11 @@ bool LandscapeSeamsFix::AddUnloadedCell(uint32_t a_worldSpace, int32_t a_cellX, 
 	}
 
 	if (!keys.empty())
-		QueueRebuild(keys, {});
+		QueueRebuild(keys);
 	return pbr;
 }
 
-void LandscapeSeamsFix::QueueRebuild(const std::vector<QuadKey>& a_keys, std::vector<std::shared_ptr<Resources>>&& a_release)
+void LandscapeSeamsFix::QueueRebuild(const std::vector<QuadKey>& a_keys)
 {
 	// One lane pass at a time, at low priority. Each quad draws without seams until its pass binds them (rule 19).
 	static auto& lane = RenderGraph::Frame::MakeLane({ "landscape seams build", RenderGraph::Frame::Executor::Background, org::async::TaskDispatch::Cpu },
@@ -738,10 +742,6 @@ void LandscapeSeamsFix::QueueRebuild(const std::vector<QuadKey>& a_keys, std::ve
 			if (std::find_if(queuedKeys.begin(), queuedKeys.end(), [&](const QuadKey& candidate) { return candidate == key; }) == queuedKeys.end())
 				queuedKeys.push_back(key);
 		}
-		for (auto& resources : a_release) {
-			if (resources)
-				queuedReleases.push_back(std::move(resources));
-		}
 	}
 	(void)lane.Notify();
 }
@@ -749,13 +749,10 @@ void LandscapeSeamsFix::QueueRebuild(const std::vector<QuadKey>& a_keys, std::ve
 void LandscapeSeamsFix::DrainRebuilds()
 {
 	std::vector<QuadKey> keys;
-	std::vector<std::shared_ptr<Resources>> releases;
 	{
 		const std::scoped_lock lock(queueMutex);
 		keys.swap(queuedKeys);
-		releases.swap(queuedReleases);
 	}
-	releases.clear();
 	if (!keys.empty())
 		Rebuild(keys);
 }
@@ -764,7 +761,6 @@ void LandscapeSeamsFix::Reset()
 {
 	ThreadSide::ExpectGame("Landscape Seams Fix's geometry release");
 	std::vector<RE::BSGeometry*> released;
-	std::vector<std::shared_ptr<Resources>> releasedResources;
 	{
 		const std::unique_lock lock(mutex, std::try_to_lock);
 		if (!lock.owns_lock())
@@ -787,7 +783,7 @@ void LandscapeSeamsFix::Reset()
 
 			if (quad.geometry->GetRefCount() <= 1) {
 				released.push_back(quad.geometry);
-				releasedResources.push_back(std::move(quad.resources));
+				quad.resources.reset();
 				quad.geometry = nullptr;
 				quad.grid.reset();
 				quad.blendHash = 0;
@@ -805,8 +801,6 @@ void LandscapeSeamsFix::Reset()
 	for (auto* geometry : released) {
 		geometry->DecRefCount();
 	}
-	if (!releasedResources.empty())
-		QueueRebuild({}, std::move(releasedResources));
 }
 
 struct LandscapeSeamsFix::Hooks
@@ -862,18 +856,10 @@ bool LandscapeSeamsFix::RegisterHolders()
 		.holds = "a loaded land quad's geometry, held until the engine is its only other holder" });
 	Snapshot::Holders::Register({ .name = "LandscapeSeams.Retired", .bound = Snapshot::Holders::Bound::Frame, .side = Snapshot::Holders::Side::Any, .count = [] {
 									 auto& fix = GetInstance();
-									 std::size_t retired = 0, queued = 0;
-									 {
-										 std::shared_lock lock(fix.mutex);
-										 retired = fix.retiredGeometry.size();
-									 }
-									 {
-										 std::scoped_lock lock(fix.queueMutex);
-										 queued = fix.queuedReleases.size();
-									 }
-									 return Snapshot::Holders::Count{ .items = retired + queued };
+									 std::shared_lock lock(fix.mutex);
+									 return Snapshot::Holders::Count{ .items = fix.retiredGeometry.size() };
 								 },
-		.holds = "a retired geometry reference (released at the next reset) or resources queued for the build lane to let go of" });
+		.holds = "a retired geometry reference (released at the next reset)" });
 	return true;
 }
 
