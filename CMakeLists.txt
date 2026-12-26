@@ -1860,65 +1860,97 @@ set(SEVENZ_AIO_ARGS
     -y
 )
 
+# The core package: package/, the CORE features, and what the install rules add to them (the plugin and its runtimes, without which
+# no shader compiles).
+set(CORE_FEATURE_PATHS "${CMAKE_SOURCE_DIR}/package/")
+foreach(FEATURE_PATH ${FEATURE_PATHS})
+    if(EXISTS "${FEATURE_PATH}/CORE")
+        list(APPEND CORE_FEATURE_PATHS "${FEATURE_PATH}/")
+    endif()
+endforeach()
+function(core_package_commands _cmds _stage_dir _zip)
+    set(${_cmds}
+        COMMAND
+        ${CMAKE_COMMAND}
+        -E
+        remove_directory
+        "${_stage_dir}"
+        COMMAND
+        ${CMAKE_COMMAND}
+        -E
+        make_directory
+        "${_stage_dir}/${CS_ICON_FONT_DST_REL}"
+        COMMAND
+        ${CMAKE_COMMAND}
+        -E
+        copy_directory
+        ${CORE_FEATURE_PATHS}
+        "${_stage_dir}"
+        COMMAND
+        ${CMAKE_COMMAND}
+        -E
+        copy
+        ${CS_ICON_FONT_FILES}
+        "${_stage_dir}/${CS_ICON_FONT_DST_REL}/"
+    )
+    foreach(_component IN ITEMS SKSE DXVK Streamline Aftermath)
+        list(
+            APPEND ${_cmds}
+            COMMAND
+            ${CMAKE_COMMAND}
+            --install
+            "${CMAKE_BINARY_DIR}"
+            --config
+            $<CONFIG>
+            --prefix
+            "${_stage_dir}"
+            --component
+            ${_component}
+        )
+    endforeach()
+    list(
+        APPEND ${_cmds}
+        COMMAND
+        ${CMAKE_COMMAND}
+        -E
+        rm
+        -f
+        "${_stage_dir}/CORE"
+        COMMAND
+        ${CMAKE_COMMAND}
+        -E
+        remove_directory
+        "${_stage_dir}/Shaders/Tests"
+        COMMAND
+        ${CMAKE_COMMAND}
+        -E
+        chdir
+        "${_stage_dir}"
+        ${CMAKE_COMMAND}
+        -E
+        tar
+        cf
+        "${_zip}"
+        --format=zip
+        --
+        .
+    )
+    set(${_cmds} ${${_cmds}} PARENT_SCOPE)
+endfunction()
+
 # Zip base CommunityShaders and all addons as their own zip in dist folder
 if(ZIP_TO_DIST)
     set(ZIP_DIR "${CMAKE_CURRENT_BINARY_DIR}/zip")
-    message("Copying base CommunityShader into ${ZIP_DIR}.")
+    set(TARGET_ZIP "${CMAKE_SOURCE_DIR}/dist/${PROJECT_NAME}-${UTC_NOW}.zip")
+    message("Staging the core package in ${ZIP_DIR}, zipped to ${TARGET_ZIP}")
+    core_package_commands(_zip_core_cmds "${ZIP_DIR}" "${TARGET_ZIP}")
     add_custom_command(
         TARGET ${PROJECT_NAME}
         POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E remove_directory ${CMAKE_SOURCE_DIR}/dist
         COMMAND
-            ${CMAKE_COMMAND} -E remove_directory "${ZIP_DIR}"
-            ${CMAKE_SOURCE_DIR}/dist
-        COMMAND
-            ${CMAKE_COMMAND} -E make_directory "${ZIP_DIR}/SKSE/Plugins"
-            ${CMAKE_SOURCE_DIR}/dist
-        COMMAND
-            ${CMAKE_COMMAND} -E copy_directory ${CMAKE_SOURCE_DIR}/package
-            "${ZIP_DIR}"
-        COMMAND
-            ${CMAKE_COMMAND} -E copy ${ROOT_LICENSE_FILES}
-            "${ZIP_DIR}/${LICENSES_DESTINATION}/"
-        COMMAND
-            ${CMAKE_COMMAND} -E make_directory
-            "${ZIP_DIR}/${CS_ICON_FONT_DST_REL}"
-        COMMAND
-            ${CMAKE_COMMAND} -E copy ${CS_ICON_FONT_FILES}
-            "${ZIP_DIR}/${CS_ICON_FONT_DST_REL}/"
-        COMMAND
-            ${CMAKE_COMMAND} -E copy $<TARGET_FILE:${PROJECT_NAME}>
-            "${ZIP_DIR}/SKSE/Plugins/"
-        COMMAND
-            ${CMAKE_COMMAND} -E copy $<TARGET_PDB_FILE:${PROJECT_NAME}>
-            "${ZIP_DIR}/SKSE/Plugins/"
-    )
-    foreach(FEATURE_PATH ${FEATURE_PATHS})
-        if(EXISTS "${FEATURE_PATH}/CORE")
-            add_custom_command(
-                TARGET ${PROJECT_NAME}
-                POST_BUILD
-                COMMAND
-                    ${CMAKE_COMMAND} -E copy_directory ${FEATURE_PATH}
-                    "${ZIP_DIR}"
-            )
-        endif()
-    endforeach()
-    add_custom_command(
-        TARGET ${PROJECT_NAME}
-        POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E remove "${ZIP_DIR}/CORE"
-        COMMAND ${CMAKE_COMMAND} -E remove_directory "${ZIP_DIR}/Shaders/Tests"
-    )
-
-    set(TARGET_ZIP "${PROJECT_NAME}-${UTC_NOW}.zip")
-    message("Zipping ${ZIP_DIR} to ${CMAKE_SOURCE_DIR}/dist/${TARGET_ZIP}")
-    add_custom_command(
-        TARGET ${PROJECT_NAME}
-        POST_BUILD
-        COMMAND
-            ${CMAKE_COMMAND} -E tar cf ${CMAKE_SOURCE_DIR}/dist/${TARGET_ZIP}
-            --format=zip -- .
-        WORKING_DIRECTORY ${ZIP_DIR}
+            ${CMAKE_COMMAND} -E make_directory ${CMAKE_SOURCE_DIR}/dist
+            ${_zip_core_cmds}
     )
 
     foreach(FEATURE_PATH ${FEATURE_PATHS})
@@ -1943,13 +1975,6 @@ endif()
 
 # Create an AIO archive for easier testing
 if(AIO_ZIP_TO_DIST)
-    if(NOT SEVENZ_EXECUTABLE)
-        message(
-            FATAL_ERROR
-            "7-Zip is required for the maximum-compression AIO package"
-        )
-    endif()
-
     if(NOT ZIP_TO_DIST)
         add_custom_command(
             TARGET ${PROJECT_NAME}
@@ -1964,7 +1989,11 @@ if(AIO_ZIP_TO_DIST)
     # its inputs change. The timestamped archive name itself is not a stable
     # output that CMake can track across configure runs.
     # Solid LZMA2 keeps the Vulkan AIO below the distribution size limit.
-    set(TARGET_AIO_ZIP "${PROJECT_NAME}_AIO-${UTC_NOW}.7z")
+    if(SEVENZ_EXECUTABLE)
+        set(TARGET_AIO_ZIP "${PROJECT_NAME}_AIO-${UTC_NOW}.7z")
+    else()
+        set(TARGET_AIO_ZIP "${PROJECT_NAME}_AIO-${UTC_NOW}.zip")
+    endif()
     set(AIO_ARCHIVE "${CMAKE_SOURCE_DIR}/dist/${TARGET_AIO_ZIP}")
     set(AIO_ZIP_STAMP "${CMAKE_CURRENT_BINARY_DIR}/aio_package_7z.stamp")
 
@@ -1983,7 +2012,10 @@ if(AIO_ZIP_TO_DIST)
             COMMENT "Creating AIO archive ${AIO_ARCHIVE}"
         )
     else()
-        message(WARNING "7z not found; AIO archive will use uncompressed zip")
+        message(
+            WARNING
+            "7-Zip not found; the AIO archive will be a larger .zip"
+        )
         add_custom_command(
             OUTPUT ${AIO_ZIP_STAMP}
             COMMAND
@@ -2016,37 +2048,18 @@ file(GLOB_RECURSE CORE_SOURCES "${CMAKE_SOURCE_DIR}/package/*")
 # knows the actual output path of the target at build time)
 list(APPEND CORE_SOURCES "$<TARGET_FILE:${PROJECT_NAME}>" ${CS_ICON_FONT_FILES})
 
-set(CORE_FEATURE_PATHS "${CMAKE_SOURCE_DIR}/package/")
-
 foreach(FEATURE_PATH ${FEATURE_PATHS})
     if(EXISTS "${FEATURE_PATH}/CORE")
-        list(APPEND CORE_FEATURE_PATHS "${FEATURE_PATH}/")
         file(GLOB_RECURSE FEATURE_SOURCES "${FEATURE_PATH}/*")
         list(APPEND CORE_SOURCES ${FEATURE_SOURCES})
     endif()
 endforeach()
 
 # Core package
-set(FEATURE_PATH "${CMAKE_BINARY_DIR}/Core")
-file(MAKE_DIRECTORY ${FEATURE_PATH})
+core_package_commands(_core_package_cmds "${CMAKE_BINARY_DIR}/Core" "${CORE_PACKAGE}")
 add_custom_command(
-    OUTPUT ${CORE_PACKAGE}
-    DEPENDS ${PROJECT_NAME} ${CORE_SOURCES}
-    COMMAND
-        ${CMAKE_COMMAND} --install ${CMAKE_BINARY_DIR} --config $<CONFIG>
-        --prefix ${FEATURE_PATH} --component SKSE
-    COMMAND
-        ${CMAKE_COMMAND} -E copy_directory ${CORE_FEATURE_PATHS} ${FEATURE_PATH}
-    COMMAND
-        ${CMAKE_COMMAND} -E make_directory
-        "${FEATURE_PATH}/${CS_ICON_FONT_DST_REL}"
-    COMMAND
-        ${CMAKE_COMMAND} -E copy ${CS_ICON_FONT_FILES}
-        "${FEATURE_PATH}/${CS_ICON_FONT_DST_REL}/"
-    COMMAND ${CMAKE_COMMAND} -E rm -f -- ${FEATURE_PATH}/Core
-    COMMAND ${CMAKE_COMMAND} -E remove_directory "${FEATURE_PATH}/Shaders/Tests"
-    COMMAND ${CMAKE_COMMAND} -E tar cfv ${CORE_PACKAGE} --format=zip -- .
-    WORKING_DIRECTORY ${FEATURE_PATH}
+    OUTPUT ${CORE_PACKAGE} ${_core_package_cmds}
+    DEPENDS ${PROJECT_NAME} ${CORE_SOURCES} ${_AIO_RUNTIME_INPUTS}
     COMMENT "Creating Core zip package"
 )
 add_custom_target("Package-Core" DEPENDS ${CORE_PACKAGE})

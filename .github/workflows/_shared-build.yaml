@@ -199,7 +199,6 @@ jobs:
                     'dxvk.license.txt',
                     'fidelityfx.license.txt',
                     'libxess.dll',
-                    'license.txt',
                     'NvLowLatencyVk.dll',
                     'nvngx_dlss.dll',
                     'nvngx_dlss.license.txt',
@@ -214,6 +213,7 @@ jobs:
                     'sl.pcl.dll',
                     'sl.reflex.dll',
                     'sl.xess.dll',
+                    'streamline.license.txt',
                     'xess.license.txt',
                     'xess.third-party-programs.txt'
                   )
@@ -234,6 +234,22 @@ jobs:
                   })
                   if ($legacy.Count -ne 0) {
                     throw "AIO contains legacy DX12 runtimes: $($legacy.FullName -join ', ')"
+                  }
+
+                  # The core package, which players install without the AIO. The PR preset makes none.
+                  Get-ChildItem -LiteralPath dist -File -Filter 'CommunityShaders-*.zip' | ForEach-Object {
+                    $zip = [IO.Compression.ZipFile]::OpenRead($_.FullName)
+                    $entries = $zip.Entries.FullName -replace '\\', '/'
+                    $zip.Dispose()
+                    $files = @($required | ForEach-Object { "CommunityShaders/bin/$_" }) + @(
+                      'CommunityShaders.dll',
+                      'CommunityShadersCrashDump.exe',
+                      'CommunityShaders/D3D12/D3D12Core.dll'
+                    )
+                    $missing = @($files | Where-Object { "SKSE/Plugins/$_" -notin $entries })
+                    if ($missing.Count -ne 0) {
+                      throw "$($_.Name) is missing: $($missing -join ', ')"
+                    }
                   }
 
                   $archives = @(Get-ChildItem -LiteralPath dist -File | Where-Object {
