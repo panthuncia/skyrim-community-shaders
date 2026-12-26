@@ -197,8 +197,6 @@ namespace SceneRenderer
 		 * render half changes no scene graph, so the depth commit would see the same nodes.
 		 */
 		void GameHalfEnd();
-		/** @brief Main thread, game side: the end of an update's call of Main::DrawFrame, after its renders (Snapshot::RegisterUpdateEnd). */
-		void UpdateEnd();
 		/** @brief Game half, after CS's caster selection. Lists the frame's shadow views. */
 		void ShadowCastersSelected();
 		void BeforeShadowMaps();

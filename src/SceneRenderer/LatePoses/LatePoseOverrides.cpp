@@ -61,7 +61,6 @@ namespace SceneRenderer::LatePoses
 			std::uint64_t lastFrame = 0;  // the frame it was taken in
 			Search inUse;                 // the search the frame's plan came from. Its objects outlive the frame's producer.
 			bool planned = false;         // this frame has a plan
-			bool searchedEmpty = false;   // this frame's depth commit named a root and found nothing hidden
 		};
 		State& S()
 		{
@@ -72,7 +71,7 @@ namespace SceneRenderer::LatePoses
 		// Any thread.
 		struct Counters
 		{
-			std::atomic<std::uint64_t> rooted{ 0 }, hidden{ 0 }, planned{ 0 }, confirmed{ 0 }, refused{ 0 }, unplanned{ 0 }, afterDepth{ 0 };
+			std::atomic<std::uint64_t> rooted{ 0 }, hidden{ 0 }, planned{ 0 }, confirmed{ 0 }, refused{ 0 }, unplanned{ 0 };
 			std::atomic<std::uint64_t> skins{ 0 }, rigid{ 0 }, missing{ 0 }, maxNodes{ 0 };
 		};
 		Counters counters;
@@ -276,7 +275,6 @@ namespace SceneRenderer::LatePoses
 		auto& s = S();
 		const std::uint64_t previous = s.frame++;
 		s.planned = false;
-		s.searchedEmpty = false;
 		// Release the last plan's objects. Its producer is done, because the frame before presented after it. Their last references run
 		// the engine's destructors, so they go through the engine lane.
 		const auto release = [](Search& a_search) {
@@ -339,7 +337,6 @@ namespace SceneRenderer::LatePoses
 			++counters.hidden;
 			NoteMax(counters.maxNodes, search.nodes.size());
 		}
-		s.searchedEmpty = search.rooted && search.Empty();
 		// The plan holds only if each node it shrinks is still shrunk. Otherwise the plugin stopped hiding one, and the frame draws its own rows.
 		bool holds = s.planned;
 		for (std::size_t i = 0; holds && i < s.inUse.worlds.size(); ++i)
@@ -351,15 +348,6 @@ namespace SceneRenderer::LatePoses
 		s.last = std::move(search);
 		s.lastFrame = s.frame;
 		return holds;
-	}
-
-	void CheckAtUpdateEnd()
-	{
-		auto& s = S();
-		if (!std::exchange(s.searchedEmpty, false))
-			return;
-		if (!SearchRoots().Empty())
-			++counters.afterDepth;
 	}
 
 	void BuildRows(const FramePlan& a_plan, const std::function<bool(const void*, Location&)>& a_find, const std::vector<BindlessPlacement>& a_rows,
@@ -419,15 +407,15 @@ namespace SceneRenderer::LatePoses
 		auto& c = counters;
 		const auto rooted = c.rooted.exchange(0);
 		const auto hidden = c.hidden.exchange(0), planned = c.planned.exchange(0), confirmed = c.confirmed.exchange(0), refused = c.refused.exchange(0);
-		const auto unplanned = c.unplanned.exchange(0), afterDepth = c.afterDepth.exchange(0);
+		const auto unplanned = c.unplanned.exchange(0);
 		const auto skins = c.skins.exchange(0), rigid = c.rigid.exchange(0), missing = c.missing.exchange(0), maxNodes = c.maxNodes.exchange(0);
 		if (!rooted)
 			return {};
 		return fmt::format(
-			"late poses: {} frames with a root, {} with hidden nodes (at most {}), {} found only after the depth commit; {} plans, "
+			"late poses: {} frames with a root, {} with hidden nodes (at most {}); {} plans, "
 			"{} used, {} refused (a node shown again), {} frames hidden without a plan (a hide's first frame); {} skins and {} rigid "
 			"geometries shrunk, {} not among the producer's movers (so far the engine's own draws, which its hide covers)",
-			rooted, hidden, maxNodes, afterDepth, planned, confirmed, refused, unplanned, skins, rigid, missing);
+			rooted, hidden, maxNodes, planned, confirmed, refused, unplanned, skins, rigid, missing);
 	}
 
 	namespace

@@ -811,12 +811,6 @@ namespace SceneRenderer
 		FrameGlobals::EndGameHalf();
 	}
 
-	void FrameDriver::UpdateEnd()
-	{
-		const Snapshot::EngineReads::CaptureScope capture;
-		LatePoses::CheckAtUpdateEnd();
-	}
-
 	void FrameDriver::PassOver(RenderGraph::Frame::Revision::Fragment&& a_fragment)
 	{
 		const std::uint64_t serial = IndirectDraws::SerialOf(a_fragment.value);

@@ -647,11 +647,6 @@ void DrawcallLimitFix::Hooks::Install()
 		if (globals::features::drawcallLimitFix.installed && a_snapshot.kind == Snapshot::FrameKind::World)
 			SceneRenderer::FrameDriver::Get().UnrenderedUpdate(a_snapshot.id);
 	});
-	// The update's game-side end, after its renders.
-	Snapshot::RegisterUpdateEnd([](const Snapshot::FrameSnapshot&) {
-		if (globals::features::drawcallLimitFix.installed)
-			SceneRenderer::FrameDriver::Get().UpdateEnd();
-	});
 	logger::info("[DCLF] Native pass hooks installed");
 }
 
