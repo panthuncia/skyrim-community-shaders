@@ -185,12 +185,14 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 		void ReleaseData(Texture& a_texture)
 		{
 			Tripwire::ForeignDraws::UnwatchSideTexture(std::exchange(a_texture.sideWatch, 0));
-			if (a_texture.texture)
-				a_texture.texture->Release();
-			if (a_texture.view)
-				a_texture.view->Release();
-			a_texture.texture = nullptr;
-			a_texture.view = nullptr;
+			winrt::com_ptr<ID3D11Texture2D> texture;
+			winrt::com_ptr<ID3D11ShaderResourceView> view;
+			{
+				// The census takes a reference to the texture under this lock.
+				std::scoped_lock lock(Live().mutex);
+				texture.attach(std::exchange(a_texture.texture, nullptr));
+				view.attach(std::exchange(a_texture.view, nullptr));
+			}
 			// Map's copy has this data's size and contents, and the next data may be larger.
 			delete[] a_texture.mapped;
 			a_texture.mapped = nullptr;
@@ -216,11 +218,16 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 				return false;
 			}
 			Util::SetResourceName(made, "Scaleform::Texture %ux%u format %u", a_texture.desc.Width, a_texture.desc.Height, static_cast<unsigned>(a_texture.desc.Format));
-			a_texture.texture = made;
-			if (a_view && FAILED(device->CreateShaderResourceView(made, nullptr, &a_texture.view))) {
-				ReleaseData(a_texture);
+			ID3D11ShaderResourceView* view = nullptr;
+			if (a_view && FAILED(device->CreateShaderResourceView(made, nullptr, &view))) {
+				made->Release();
 				a_texture.failed = static_cast<std::uint8_t>(TextureFailure::CreateView);
 				return false;
+			}
+			{
+				std::scoped_lock lock(Live().mutex);
+				a_texture.texture = made;
+				a_texture.view = view;
 			}
 			a_texture.failed = static_cast<std::uint8_t>(TextureFailure::None);
 			return true;
@@ -666,14 +673,16 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 				return true;
 			}
 			if (a_texture) {
-				a_texture->AddRef();
-				a_self->texture = a_texture;
 				a_texture->GetDesc(&a_self->desc);
-				if (FAILED(Device()->CreateShaderResourceView(a_texture, nullptr, &a_self->view))) {
-					ReleaseData(*a_self);
+				ID3D11ShaderResourceView* view = nullptr;
+				if (FAILED(Device()->CreateShaderResourceView(a_texture, nullptr, &view))) {
 					a_self->failed = static_cast<std::uint8_t>(TextureFailure::CreateView);
 					return false;
 				}
+				a_texture->AddRef();
+				std::scoped_lock lock(Live().mutex);
+				a_self->texture = a_texture;
+				a_self->view = view;
 			}
 			DataChanged(*a_self);
 			return true;
