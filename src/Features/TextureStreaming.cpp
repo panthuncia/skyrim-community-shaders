@@ -1,6 +1,6 @@
 #include "TextureStreaming.h"
 
-#include "TextureStreaming/ORGWindows.h"
+#include "TextureStreaming/GraphWindows.h"
 #include "TextureStreaming/Policy.h"
 #include "TextureStreaming/Streamer.h"
 
@@ -98,7 +98,7 @@ void TextureStreamingFeature::SaveSettings(json& o_json)
 
 void TextureStreamingFeature::Reset()
 {
-	TextureStreaming::ORG::FrameTick();
+	TextureStreaming::GraphWindows::FrameTick();
 }
 
 void TextureStreamingFeature::RestoreDefaultSettings()

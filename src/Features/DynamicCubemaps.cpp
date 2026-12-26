@@ -6,7 +6,7 @@
 #include <DirectXTex.h>
 #include <cstring>
 
-#include "DynamicCubemaps/ORGDynamicCubemaps.h"
+#include "DynamicCubemaps/DynamicCubemapsPasses.h"
 #include "I18n/I18n.h"
 #include "LinearLighting.h"
 #include "State.h"
@@ -160,7 +160,7 @@ void DynamicCubemaps::ClearShaderCache()
 	resetCapture[0] = resetCapture[1] = true;
 	cubemapValid[0] = cubemapValid[1] = false;
 	nextTask = NextTask::kCaptureInferAndIrradianceA;
-	ORGDynamicCubemaps::Get().ClearShaderCache();
+	DynamicCubemapsPasses::Get().ClearShaderCache();
 }
 
 DynamicCubemaps::UpdateCubemapCB DynamicCubemaps::NextCaptureConstants(bool a_reflections)
@@ -239,19 +239,19 @@ DynamicCubemaps::UpdateStep DynamicCubemaps::NextUpdateStep()
 
 void DynamicCubemaps::UpdateCubemap()
 {
-	ORGDynamicCubemaps::Get().AfterUpdate();
+	DynamicCubemapsPasses::Get().AfterUpdate();
 }
 
 void DynamicCubemaps::PostDeferred()
 {
 	boundReflectionsId = !cubemapValid[activeReflections ? 1 : 0] ? std::string_view{} :
-	                     activeReflections                       ? ORGDynamicCubemaps::kEnvReflectionsBC6HId :
-	                                                               ORGDynamicCubemaps::kEnvBC6HId;
+	                     activeReflections                       ? DynamicCubemapsPasses::kEnvReflectionsBC6HId :
+	                                                               DynamicCubemapsPasses::kEnvBC6HId;
 }
 
 void DynamicCubemaps::SetupResources()
 {
-	ORGDynamicCubemaps::Get().Setup();
+	DynamicCubemapsPasses::Get().Setup();
 }
 
 void DynamicCubemaps::Reset()

@@ -13,7 +13,7 @@
 #define ORG_SHARED_CONSTANTS
 #include "PostProcessing/PhysicalGlare/glare.hlsli"
 
-// The chain (ORG/ORGPhysicalGlare.cpp) gives heap handles in the push block and the constants (PhysicalGlare::GlareCB)
+// The chain (Passes/PhysicalGlare.cpp) gives heap handles in the push block and the constants (PhysicalGlare::GlareCB)
 // from its latch. The scene pre-exposure is read from SharedData, so the push block comes before the header that
 // declares it.
 #define THRESHOLD_RESOURCES(X)                 \

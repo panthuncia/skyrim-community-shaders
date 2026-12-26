@@ -6,7 +6,7 @@
 #include "RenderGraph/Native/PluginPresents.h"
 #include "Features/RemoteControl/GpuCounters.h"
 #include "RenderGraph/DeviceFeatures.h"
-#include "RenderGraph/OrgSwitches.h"
+#include "RenderGraph/GraphSwitches.h"
 #include "RenderGraph/Validation/Memcheck.h"
 #include "Utils/SystemInfo.h"
 #include "Utils/VulkanLayers.h"
@@ -360,7 +360,7 @@ namespace RenderGraph::Engine::Native
 			ci.enableCrashMarkers = Switches::Equals("DXVK_DEBUG", "hang");
 			// With crash markers on, every debug label sets an Aftermath checkpoint, so dumps name the pass.
 			if (Aftermath::IsEnabled()) {
-				ci.vulkanRegisterCheckpoint = &Aftermath::RegisterOrgCheckpoint;
+				ci.vulkanRegisterCheckpoint = &Aftermath::RegisterGraphCheckpoint;
 				ci.vulkanDetailedCheckpoints = ci.enableCrashMarkers;
 			}
 			// The graph binds through descriptor buffers, or update-after-bind descriptor sets on devices without
@@ -388,7 +388,7 @@ namespace RenderGraph::Engine::Native
 				ci.adapterLuid = (static_cast<uint64_t>(static_cast<uint32_t>(adapter.AdapterLuid.HighPart)) << 32) | adapter.AdapterLuid.LowPart;
 				ci.requireAdapterLuid = true;
 			}
-			InstallOrgSwitches();
+			InstallGraphSwitches();
 			a_out = std::make_shared<rhi::DevicePtr>();
 			ci.streamlineHost = streamline ? &streamlineHost : nullptr;
 			if (rhi::CreateVulkanDevice(ci, *a_out, false) != rhi::Result::Ok || !*a_out) {
@@ -574,9 +574,9 @@ namespace RenderGraph::Engine::Native
 		return g_device ? g_device->device : nullptr;
 	}
 
-	std::shared_ptr<org::Runtime> TakeOrgRuntime()
+	std::shared_ptr<org::Runtime> TakeGraphRuntime()
 	{
-		return g_device ? std::move(g_device->orgRuntime) : nullptr;
+		return g_device ? std::move(g_device->graphRuntime) : nullptr;
 	}
 
 	HRESULT CreateDeviceAndSwapChain(IDXGIAdapter* a_adapter, DXGI_SWAP_CHAIN_DESC* a_desc, IDXGISwapChain** a_swapChain, ID3D11Device** a_device,
@@ -609,13 +609,13 @@ namespace RenderGraph::Engine::Native
 		}
 		// ORG's runtime and its external client, the one way to submit work outside the graphs, before the first context call.
 		try {
-			state->orgRuntime = RenderGraphRuntime::CreateOrgRuntime(*state->device);
+			state->graphRuntime = RenderGraphRuntime::CreateGraphRuntime(*state->device);
 		} catch (const std::exception& e) {
 			Fail("the native device", fmt::format("ORG's runtime could not be made on it: {}", e.what()));
 		}
-		if (!state->orgRuntime)
+		if (!state->graphRuntime)
 			Fail("the native device", "ORG's runtime could not be made on it");
-		::RenderGraph::ExternalWork::Start(state->orgRuntime, state->Rhi());
+		::RenderGraph::ExternalWork::Start(state->graphRuntime, state->Rhi());
 		if (!state->immediate.Init(state->Rhi()))
 			Fail("the native device", "the context's timeline or descriptor heaps could not be made");
 

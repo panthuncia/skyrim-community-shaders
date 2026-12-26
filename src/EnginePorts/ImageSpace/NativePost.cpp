@@ -12,7 +12,7 @@
 #include "Features/ScreenshotFeature.h"
 #include "Features/PostProcessing.h"
 #include "Features/Upscaling.h"
-#include "Features/VolumetricLighting/ORGVolumetricLighting.h"
+#include "Features/VolumetricLighting/VolumetricLightingPasses.h"
 #include "Globals.h"
 #include "EnginePorts/ImageSpace/ChainSteps.h"
 #include "EnginePorts/ImageSpace/Core.h"
@@ -1141,8 +1141,8 @@ namespace RenderGraph::Engine::ImageSpace
 			R().lastSlots = f.slots;
 			f.vlParity = Frame::PostChain::VolumetricParity();
 			// CS's VL render, from the snapshot.
-			f.volumetric = ORGVolumetricLighting::NativeActive();
-			f.vlColour = ORGVolumetricLighting::NativeColour();
+			f.volumetric = VolumetricLightingPasses::NativeActive();
+			f.vlColour = VolumetricLightingPasses::NativeColour();
 			const auto& frustum = MainCamera().frustum;
 			f.cameraNear = frustum.fNear;
 			f.cameraFar = frustum.fFar;
@@ -1475,7 +1475,7 @@ namespace RenderGraph::Engine::ImageSpace
 			ZoneScopedN("CS.PostNative.Body");
 			auto& r = R();
 			if (r.frame.volumetric)
-				ORGVolumetricLighting::Get().ApplyNative();
+				VolumetricLightingPasses::Get().ApplyNative();
 			{
 				ZoneScopedN("CS.PostNative.LensFlares");
 				RunLensFlares();

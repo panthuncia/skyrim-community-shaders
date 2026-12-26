@@ -6,8 +6,8 @@
 #include <cstring>
 
 #include "Features/PhysicalSky.h"
-#include "Features/ViewAtmosphere/ORGViewAtmosphere.h"
-#include "Features/ViewAtmosphere/ORGViewAtmosphereReflection.h"
+#include "Features/ViewAtmosphere/ViewAtmospherePasses.h"
+#include "Features/ViewAtmosphere/ViewAtmosphereReflection.h"
 #include "State.h"
 #include "Util.h"
 #include "Utils/GpuBlock.h"
@@ -163,8 +163,8 @@ void ViewAtmosphere::DrawSettings()
 
 void ViewAtmosphere::SetupResources()
 {
-	ORGViewAtmosphere::Get().Setup();
-	ORGViewAtmosphereReflection::Get().Setup();
+	ViewAtmospherePasses::Get().Setup();
+	ViewAtmosphereReflection::Get().Setup();
 }
 
 ViewAtmosphere::AtlasLayout ViewAtmosphere::LayoutFor(float2 a_screen, std::uint32_t a_nearPixels, std::uint32_t a_middlePixels, std::uint32_t a_distantPixels,
@@ -246,7 +246,7 @@ ViewAtmosphere::Parameters ViewAtmosphere::ParametersFor(const AtlasLayout& a_la
 
 void ViewAtmosphere::Prepare()
 {
-	auto& graph = ORGViewAtmosphere::Get();
+	auto& graph = ViewAtmospherePasses::Get();
 	graph.Prepass();
 	prepared = graph.SharedVolumeActive();
 }
@@ -269,22 +269,22 @@ std::array<std::uint32_t, 64> ViewAtmosphere::ReflectionParameters(const Reflect
 
 void ViewAtmosphere::RenderReflection()
 {
-	ORGViewAtmosphereReflection::Get().Observe();
+	ViewAtmosphereReflection::Get().Observe();
 }
 
 void ViewAtmosphere::ClearShaderCache()
 {
-	ORGViewAtmosphere::Get().ClearShaderCache();
+	ViewAtmospherePasses::Get().ClearShaderCache();
 }
 
 bool ViewAtmosphere::CompositeEnabled() const
 {
-	return ORGViewAtmosphere::Get().CompositeActive();
+	return ViewAtmospherePasses::Get().CompositeActive();
 }
 
 std::uint32_t ViewAtmosphere::CompositeState() const
 {
-	const auto& graph = ORGViewAtmosphere::Get();
+	const auto& graph = ViewAtmospherePasses::Get();
 	if (!graph.CompositeActive())
 		return 0u;
 	return graph.SharedVolumeActive() ? 3u : 1u;
@@ -292,5 +292,5 @@ std::uint32_t ViewAtmosphere::CompositeState() const
 
 void ViewAtmosphere::CompositeAfterWater()
 {
-	ORGViewAtmosphere::Get().CompositeAfterWater();
+	ViewAtmospherePasses::Get().CompositeAfterWater();
 }

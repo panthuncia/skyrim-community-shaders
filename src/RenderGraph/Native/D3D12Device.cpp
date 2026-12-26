@@ -1,7 +1,7 @@
 #include "RenderGraph/Native/D3D12Device.h"
 
 #include "RenderGraph/Backend.h"
-#include "RenderGraph/OrgSwitches.h"
+#include "RenderGraph/GraphSwitches.h"
 #include "RenderGraph/Native/Native.h"
 #include "RenderGraph/PassCapture.h"
 #include "RenderGraph/PipelineCache.h"
@@ -306,7 +306,7 @@ namespace RenderGraph::Engine
 		}
 
 		// With a Streamline host the device goes through Streamline's manual hooking, on CS's own slInit.
-		InstallOrgSwitches();
+		InstallGraphSwitches();
 		a_device = std::make_shared<rhi::DevicePtr>();
 		if (rhi::CreateD3D12Device(ci, *a_device, false) != rhi::Result::Ok || !*a_device)
 			return fail(factory ? "rhi::CreateD3D12Device failed with the Agility SDK device factory (see BasicRHI's log lines above)" :

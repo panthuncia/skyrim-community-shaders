@@ -66,7 +66,7 @@ namespace DCLF::Features::Sky
 		std::uint32_t firstIndex;
 		std::uint32_t textures[4];  // t0-t2, then t26 (kSelfShadowFromOcclusion: the occlusion cubemap)
 		std::uint32_t samplers[4];  // s0-s2
-		Integrations::PhysicalSky::OrgHandles physSky;  // the run's, the same for every draw
+		Integrations::PhysicalSky::LatchedHandles physSky;  // the run's, the same for every draw
 	};
 	static_assert(sizeof(DrawConstants) == 448, "SkyOrgDraw's layout");
 	static_assert(offsetof(DrawConstants, vertexRef) == 288 && offsetof(DrawConstants, textures) == 320, "SkyOrgDraw's rows");
@@ -131,7 +131,7 @@ namespace DCLF::Features::Sky
 		std::uint32_t sceneDepthIndex = GpuTextures::kInvalid;  // t17 when not kSceneDepth: its import, or a published id's index
 		bool sceneDepthNull = false;                            // t17 is the depth target itself, or nothing: a null view
 		std::array<std::uint32_t, 4> headerIndices{};           // kHeaderRegisters: imports, published ids' indices or null views
-		Integrations::PhysicalSky::OrgHandles physSky{};        // Physical Sky's resources and samplers, latched with every draw
+		Integrations::PhysicalSky::LatchedHandles physSky{};        // Physical Sky's resources and samplers, latched with every draw
 		std::uint64_t revision = 0;                             // what the recording depends on (SkyDraws.cpp, Run::Hash)
 		std::uint32_t latchBytes = 0;                           // every draw's constants, then the effects' bytes (Submit)
 		Family::Owners owners;                                  // the textures' imports and the buffers' leases
@@ -172,7 +172,7 @@ namespace DCLF::Features::Sky
 	{
 		bool readable = false;                         // false when one could not be read (logged)
 		std::array<std::uint32_t, 4> headerIndices{};  // kHeaderRegisters
-		Integrations::PhysicalSky::OrgHandles physSky{};
+		Integrations::PhysicalSky::LatchedHandles physSky{};
 		Family::Owners owners;
 	};
 	/** @brief Reads the faces' inputs, after the reflection prepasses. */

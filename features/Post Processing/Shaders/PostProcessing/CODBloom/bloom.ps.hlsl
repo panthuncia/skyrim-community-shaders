@@ -8,11 +8,11 @@
 /// UpsampleMult and the blend stage adds it to the destination mip
 /// pre-multiplied by CurrentMipMult (SrcBlend = ONE, DestBlend = BLEND_FACTOR,
 /// blend factor = CurrentMipMult).
-/// The ORG chain (ORG/ORGCODBloom.cpp) cannot set a blend factor per frame: its
+/// The ORG chain (Passes/CODBloom.cpp) cannot set a blend factor per frame: its
 /// upsample returns CurrentMipMult in alpha and blends with DestBlend =
 /// SRC_ALPHA instead, with alpha not written.
 
-// The chain (ORG/ORGCODBloom.cpp) gives heap handles in the push block and each pass's constants from its latch. The
+// The chain (Passes/CODBloom.cpp) gives heap handles in the push block and each pass's constants from its latch. The
 // thresholds read the scene pre-exposure from SharedData, so the push block comes before the headers that declare it.
 #define ORG_SHARED_CONSTANTS
 #include "Common/OrgResources.hlsli"

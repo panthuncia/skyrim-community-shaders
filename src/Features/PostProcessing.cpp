@@ -19,7 +19,7 @@
 #include "State.h"
 #include "Util.h"
 
-#include "PostProcessing/ORGPostProcessing.h"
+#include "PostProcessing/PostProcessingPasses.h"
 
 #include "Features/HDRDisplay.h"
 #include "Features/LinearLighting.h"
@@ -271,7 +271,7 @@ void PostProcessing::DrawSettings()
 					T("feature.post_processing.recompile_shaders_for_this_sub_feature_only", "Recompile shaders for this sub-feature only."))) {
 				globals::shaderCache->ReloadShaderSources();
 				feat->OnShadersRecompiled();
-				ORGPostProcessing::Get().ClearShaderCache();
+				PostProcessingPasses::Get().ClearShaderCache();
 			}
 			ImGui::SetCursorPosY(headerBottom);
 
@@ -525,7 +525,7 @@ void PostProcessing::RestoreDefaultSettings()
 
 void PostProcessing::ClearShaderCache()
 {
-	ORGPostProcessing::Get().ClearShaderCache();
+	PostProcessingPasses::Get().ClearShaderCache();
 }
 
 void PostProcessing::SetupResources()
@@ -548,7 +548,7 @@ void PostProcessing::SetupResources()
 	ProcessSettings(pendingSettings);
 	pendingSettings = {};
 
-	ORGPostProcessing::Get().Setup();
+	PostProcessingPasses::Get().Setup();
 }
 
 void PostProcessing::Reset()
@@ -579,7 +579,7 @@ bool PostProcessing::WantsTonemapOwnership(bool a_mainOrLoadingOpen) const
 	// On the render graph the chain runs only at the world's post stage. The main menu's and loading screen's models tonemap after
 	// it, so no chain runs for them. ISHDR passes the scene through untonemapped while Post Processing owns the tonemap, so there the
 	// vanilla tonemap keeps it.
-	if (a_mainOrLoadingOpen && ORGPostProcessing::Get().IsActive())
+	if (a_mainOrLoadingOpen && PostProcessingPasses::Get().IsActive())
 		return false;
 	return !bypass;
 }
@@ -719,8 +719,8 @@ std::string PostProcessing::DescribeState() const
 	j["tonemapOwner"] = owner < kOwners.size() ? kOwners[owner] : "unknown";
 	j["mainOrLoadingMenu"] = globals::state->IsMainOrLoadingMenuOpen();
 	j["linearLighting"] = globals::features::linearLighting.IsLinearLightingActive();
-	j["onGraph"] = ORGPostProcessing::Get().IsActive();
-	j["chainRan"] = ORGPostProcessing::Get().IsActive() && ORGPostProcessing::Get().Ran();
+	j["onGraph"] = PostProcessingPasses::Get().IsActive();
+	j["chainRan"] = PostProcessingPasses::Get().IsActive() && PostProcessingPasses::Get().Ran();
 	auto& effects = j["effects"] = json::array();
 	for (const auto& effect : pipeline)
 		if (effect)

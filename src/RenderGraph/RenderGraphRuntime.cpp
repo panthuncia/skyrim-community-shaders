@@ -14,7 +14,7 @@
 
 #include "RenderGraphRuntimeInternal.h"
 #include "RenderGraph/DeviceFeatures.h"
-#include "RenderGraph/OrgSwitches.h"
+#include "RenderGraph/GraphSwitches.h"
 #include "RenderGraph/PassCapture.h"
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/Async/Lanes.h"
@@ -109,9 +109,9 @@ RenderGraphRuntime& RenderGraphRuntime::Get()
 	return s_runtime;
 }
 
-std::shared_ptr<org::Runtime> RenderGraphRuntime::CreateOrgRuntime(const rhi::DevicePtr& a_device)
+std::shared_ptr<org::Runtime> RenderGraphRuntime::CreateGraphRuntime(const rhi::DevicePtr& a_device)
 {
-	RenderGraph::InstallOrgSwitches();
+	RenderGraph::InstallGraphSwitches();
 	// Diagnostic: CS_ORG_ALIAS_LOG=1 logs every alias plan's placements, ranks and exclusions.
 	if (Switches::Equals("CS_ORG_ALIAS_LOG", "1")) {
 		auto settings = org::runtime::GetOpenRenderGraphSettings();
@@ -136,7 +136,7 @@ std::shared_ptr<org::Runtime> RenderGraphRuntime::CreateOrgRuntime(const rhi::De
 	return org::Runtime::Create({ .device = a_device.Get(),
 		.backend = RenderGraph::Backend::Active(),
 		.slots = kRunCapacity,
-		.tasks = RenderGraph::Frame::OrgTaskService(),
+		.tasks = RenderGraph::Frame::GraphTaskService(),
 		.onError = RenderGraph::FatalHandler("ORG runtime") });
 }
 
@@ -286,10 +286,10 @@ void RenderGraphRuntime::MakeGraphHost(std::unique_ptr<Impl>& state)
 		if (!desc.epochOrder.empty())
 			logger::info("[ORG] epoch order: {}", fmt::format("{}", fmt::join(desc.epochOrder, ",")));
 		// The runtime was made with the device, for its external client.
-		state->orgRuntime = RenderGraph::Engine::Native::TakeOrgRuntime();
-		if (!state->orgRuntime)
+		state->graphRuntime = RenderGraph::Engine::Native::TakeGraphRuntime();
+		if (!state->graphRuntime)
 			CouldNotStart("no ORG runtime was made with the device");
-		desc.runtime = state->orgRuntime;
+		desc.runtime = state->graphRuntime;
 		state->host = std::make_unique<org::GraphHost>(std::move(desc));
 		// The build manager makes every rebuild off the render thread and attaches it at a frame boundary.
 		// An epoch with no graph is still built at its first submission.
@@ -337,8 +337,8 @@ void RenderGraphRuntime::InstallHostCallbacks(std::unique_ptr<Impl>& state)
 	state->timestampModeForced = Switches::IsSet("CS_ORG_RECORDING_TIMESTAMPS");
 	state->host->SetRecordingTimestampMode(state->startupTimestampMode);
 	// ORG's shared pass-timing pools only while some timestamp mode is on (FollowProfilerTimestamps keeps them in step).
-	if (state->orgRuntime)
-		if (const auto& statistics = state->orgRuntime->Statistics())
+	if (state->graphRuntime)
+		if (const auto& statistics = state->graphRuntime->Statistics())
 			statistics->SetSharedTimestamps(state->startupTimestampMode != org::RecordingTimestampMode::Off);
 	state->host->SetCompletedFrameCallback([self = state.get()](std::uint64_t a_frameNumber, const org::runtime::IStatisticsService& a_stats) {
 		self->OnCompletedFrame(a_frameNumber, a_stats);

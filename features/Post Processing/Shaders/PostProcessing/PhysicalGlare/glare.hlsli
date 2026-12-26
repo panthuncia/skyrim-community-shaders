@@ -4,7 +4,7 @@
 // Physical Glare — the constants every pass reads
 //
 // The layout of PhysicalGlare::GlareCB. Each shader lists this struct as the LATCH entry Glare
-// (Common/OrgResources.hlsli), which ORG/ORGPhysicalGlare.cpp fills.
+// (Common/OrgResources.hlsli), which Passes/PhysicalGlare.cpp fills.
 
 #include "Common/OrgResources.hlsli"
 

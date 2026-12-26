@@ -4,7 +4,7 @@
 #include "Common/OrgResources.hlsli"
 #include "PostProcessing/fullscreen.hlsli"
 
-// The chain (ORG/ORGVignette.cpp) gives heap handles in the push block and the constants (Vignette::VignetteCB) from
+// The chain (Passes/Vignette.cpp) gives heap handles in the push block and the constants (Vignette::VignetteCB) from
 // its latch.
 struct VignetteConstants
 {

@@ -14,7 +14,7 @@ struct LocalNdfManager
 	float4 GetAltitude() const { return altitude; }
 	NdfTextureSet GetTextures() const;
 	CloudTexture GetMaximum() const { return maximum; }
-	/** @brief The layer weights, for the cloud renderer's latch (ORGVolumetricClouds). */
+	/** @brief The layer weights, for the cloud renderer's latch (VolumetricCloudsPasses). */
 	const std::vector<float4>& LayerWeights() const { return layerWeights; }
 
 private:

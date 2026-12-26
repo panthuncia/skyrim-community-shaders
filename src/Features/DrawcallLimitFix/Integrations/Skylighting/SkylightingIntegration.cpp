@@ -8,7 +8,7 @@
 #include "State.h"
 
 #include "Features/Skylighting.h"
-#include "Features/Skylighting/ORGSkylighting.h"
+#include "Features/Skylighting/SkylightingPasses.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 
 namespace DCLF::Integrations::Skylighting
@@ -48,10 +48,10 @@ namespace DCLF::Integrations::Skylighting
 			const auto add = [&]<const std::string_view & Id>(std::string_view a_name, std::uint32_t a_register) {
 				a_context.RegisterFrameTexture({ .name = a_name, .textureRegister = a_register, .view = &NoView, .graphResources = { Id }, .graphId = &UpdatedId<Id>, .standingGraphId = &StandingId<Id> });
 			};
-			add.operator()<ORGSkylighting::kProbeArrayId>("skylighting probes", kProbeArrayRegister);
-			add.operator()<ORGSkylighting::kShadowVisibilityId>("skylighting shadow visibility", kShadowVisibilityRegister);
-			add.operator()<ORGSkylighting::kCoverageId>("skylighting coverage", kCoverageRegister);
-			add.operator()<ORGSkylighting::kZenithId>("skylighting zenith", kZenithRegister);
+			add.operator()<SkylightingPasses::kProbeArrayId>("skylighting probes", kProbeArrayRegister);
+			add.operator()<SkylightingPasses::kShadowVisibilityId>("skylighting shadow visibility", kShadowVisibilityRegister);
+			add.operator()<SkylightingPasses::kCoverageId>("skylighting coverage", kCoverageRegister);
+			add.operator()<SkylightingPasses::kZenithId>("skylighting zenith", kZenithRegister);
 		}
 	}
 

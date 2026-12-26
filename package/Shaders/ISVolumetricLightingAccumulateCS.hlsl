@@ -1,4 +1,4 @@
-// The ORG build (Features/VolumetricLighting/ORGVolumetricLighting): every resource from the heap through the push block. The
+// The ORG build (Features/VolumetricLighting/VolumetricLightingPasses): every resource from the heap through the push block. The
 // shared constant buffers and the headers' resources (Terrain and Cloud Shadows, through ShadowSampling) are heap reads too
 // (ORG_SHARED_CONSTANTS, ORG_HEADER_RESOURCES). PerTechnique is the engine's block, latched by the port, with the depth
 // repartition's exponent after it: the inverse repartition texture is computed (Common/VolumetricLightingRepartition.hlsli).

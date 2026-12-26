@@ -6,12 +6,12 @@
 #include "Effects11.h"
 #include "Effects11/SettingManager.h"
 #include "Features/DrawcallLimitFix/Features/Shadows/Native/LightSet.h"
-#include "Features/ExponentialHeightFog/ORGExponentialHeightFog.h"
+#include "Features/ExponentialHeightFog/ExponentialHeightFogPasses.h"
 #include "Features/InteriorSun.h"
 #include "Features/LightLimitFix.h"
 #include "Features/LinearLighting.h"
 #include "Features/ViewAtmosphere.h"
-#include "Features/ViewAtmosphere/ORGViewAtmosphere.h"
+#include "Features/ViewAtmosphere/ViewAtmospherePasses.h"
 #include "Globals.h"
 #include "I18n/I18n.h"
 #include "State.h"
@@ -155,8 +155,8 @@ ExponentialHeightFog::GpuSettings ExponentialHeightFog::GetCommonBufferData() co
 	// The shaders read the volumes only once a run wrote the bound versions.
 	// While Atmosphere and Fog's shared volume replaces the volumes, the switch stays: that volume scatters the fog
 	// volumetrically only with it on.
-	const auto& orgFog = ORGExponentialHeightFog::Get();
-	if (orgFog.IsActive() && !orgFog.Readable() && !ORGViewAtmosphere::Get().SharedVolumeActive())
+	const auto& fogPasses = ExponentialHeightFogPasses::Get();
+	if (fogPasses.IsActive() && !fogPasses.Readable() && !ViewAtmospherePasses::Get().SharedVolumeActive())
 		data.volumetricFogEnabled = 0;
 	return data;
 }
@@ -304,7 +304,7 @@ D3D11_SAMPLER_DESC ExponentialHeightFog::SamplerDesc(bool a_comparison)
 
 void ExponentialHeightFog::SetupResources()
 {
-	ORGExponentialHeightFog::Get().Setup();
+	ExponentialHeightFogPasses::Get().Setup();
 }
 
 bool ExponentialHeightFog::VolumesOn(uint32_t a_enabled, uint32_t a_volumetricFogEnabled, float a_extinctionScale, float a_fogDensity, float a_fogDensity2)
@@ -543,6 +543,6 @@ ExponentialHeightFog::VolumetricFogCB ExponentialHeightFog::BuildConstants(const
 void ExponentialHeightFog::Prepass()
 {
 	if (!IsSuppressed())
-		ORGExponentialHeightFog::Get().Prepass();
+		ExponentialHeightFogPasses::Get().Prepass();
 }
 #undef I18N_KEY_PREFIX

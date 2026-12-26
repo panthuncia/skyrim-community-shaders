@@ -10,10 +10,10 @@
 #include "Globals.h"
 
 #include "Features/PhysicalSky.h"
-#include "Features/PhysicalSky/ORGPhysicalSky.h"
-#include "Features/PhysicalSky/ORGVolumetricClouds.h"
-#include "Features/ViewAtmosphere/ORGViewAtmosphere.h"
-#include "Features/ViewAtmosphere/ORGViewAtmosphereReflection.h"
+#include "Features/PhysicalSky/PhysicalSkyPasses.h"
+#include "Features/PhysicalSky/VolumetricCloudsPasses.h"
+#include "Features/ViewAtmosphere/ViewAtmospherePasses.h"
+#include "Features/ViewAtmosphere/ViewAtmosphereReflection.h"
 #include "RenderGraph/PublishedResources.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 
@@ -32,23 +32,23 @@ namespace DCLF::Integrations::PhysicalSky
 			bool cloud = false;
 		};
 
-		// kOrgTextureRegisters' textures, in that order. The two cloud targets of the main view are the filtered ones.
-		constexpr std::array<PhysSkySlot, kOrgTextureRegisters.size()> kPhysSkySlots{ {
-			{ ORGPhysicalSky::kTransmittanceLutId },
-			{ ORGPhysicalSky::kSkyViewLutId },
-			{ ORGPhysicalSky::kApLutId },
-			{ ORGPhysicalSky::kApShadowId },
-			{ ORGPhysicalSky::kSkyTailId },
-			{ ORGVolumetricClouds::kVolCubeDepthId, true },
-			{ ORGVolumetricClouds::kCloudShadowMeanId, true },
-			{ ORGPhysicalSky::kDiskPhaseLutId },
-			{ ORGVolumetricClouds::kLightningReflectionId, true },
-			{ ORGVolumetricClouds::kVolTrId, true },
-			{ ORGVolumetricClouds::kVolLumId, true },
-			{ ORGVolumetricClouds::kShadowVolumeId, true },
-			{ ORGVolumetricClouds::kLightningChannelsId, true },
-			{ ORGVolumetricClouds::kVolCubeTrId, true },
-			{ ORGVolumetricClouds::kVolCubeLumId, true },
+		// kLatchedTextureRegisters' textures, in that order. The two cloud targets of the main view are the filtered ones.
+		constexpr std::array<PhysSkySlot, kLatchedTextureRegisters.size()> kPhysSkySlots{ {
+			{ PhysicalSkyPasses::kTransmittanceLutId },
+			{ PhysicalSkyPasses::kSkyViewLutId },
+			{ PhysicalSkyPasses::kApLutId },
+			{ PhysicalSkyPasses::kApShadowId },
+			{ PhysicalSkyPasses::kSkyTailId },
+			{ VolumetricCloudsPasses::kVolCubeDepthId, true },
+			{ VolumetricCloudsPasses::kCloudShadowMeanId, true },
+			{ PhysicalSkyPasses::kDiskPhaseLutId },
+			{ VolumetricCloudsPasses::kLightningReflectionId, true },
+			{ VolumetricCloudsPasses::kVolTrId, true },
+			{ VolumetricCloudsPasses::kVolLumId, true },
+			{ VolumetricCloudsPasses::kShadowVolumeId, true },
+			{ VolumetricCloudsPasses::kLightningChannelsId, true },
+			{ VolumetricCloudsPasses::kVolCubeTrId, true },
+			{ VolumetricCloudsPasses::kVolCubeLumId, true },
 		} };
 
 		// The id a draw reads for a slot now, empty for a zero view of its kind. The clouds' outputs hold nothing before the cloud
@@ -56,17 +56,17 @@ namespace DCLF::Integrations::PhysicalSky
 		std::string_view PhysSkyIdOf(const PhysSkySlot& a_slot)
 		{
 			const auto& sky = globals::features::physicalSky;
-			if (!sky.loaded || !sky.cbData.enabled || (a_slot.cloud && !ORGVolumetricClouds::OutputsWritten()))
+			if (!sky.loaded || !sky.cbData.enabled || (a_slot.cloud && !VolumetricCloudsPasses::OutputsWritten()))
 				return {};
 			return a_slot.id;
 		}
 
 		constexpr std::size_t PhysSkySlotOf(std::uint32_t a_register)
 		{
-			for (std::size_t i = 0; i < kOrgTextureRegisters.size(); ++i)
-				if (kOrgTextureRegisters[i] == a_register)
+			for (std::size_t i = 0; i < kLatchedTextureRegisters.size(); ++i)
+				if (kLatchedTextureRegisters[i] == a_register)
 					return i;
-			return kOrgTextureRegisters.size();
+			return kLatchedTextureRegisters.size();
 		}
 
 		template <std::uint32_t Register>
@@ -86,22 +86,22 @@ namespace DCLF::Integrations::PhysicalSky
 		std::string_view PhysSkyMediumCloudDepthId()
 		{
 			const auto& sky = globals::features::physicalSky;
-			return sky.IsActive() && sky.VolumetricCloudsEnabled() && ORGVolumetricClouds::OutputsWritten() ? ORGVolumetricClouds::kVolAuxId : std::string_view{};
+			return sky.IsActive() && sky.VolumetricCloudsEnabled() && VolumetricCloudsPasses::OutputsWritten() ? VolumetricCloudsPasses::kVolAuxId : std::string_view{};
 		}
 
 		std::string_view PhysSkyDirLightTransmittanceId()
 		{
 			const auto& sky = globals::features::physicalSky;
-			return sky.loaded && sky.cbData.enabled ? ORGPhysicalSky::kDirLightTransmittanceId : std::string_view{};
+			return sky.loaded && sky.cbData.enabled ? PhysicalSkyPasses::kDirLightTransmittanceId : std::string_view{};
 		}
 
 		template <std::uint32_t Register>
 		void RegisterPhysSkySlot(Api::InstallContext& a_context, std::string_view a_name)
 		{
 			constexpr std::size_t slot = PhysSkySlotOf(Register);
-			static_assert(slot < kOrgTextureRegisters.size());
+			static_assert(slot < kLatchedTextureRegisters.size());
 			a_context.RegisterFrameTexture(
-				{ .name = a_name, .textureRegister = Register, .view = &PhysSkyNullView<kOrgTextureKinds[slot]>, .graphResources = { kPhysSkySlots[slot].id }, .graphId = &PhysSkyFrameId<Register> });
+				{ .name = a_name, .textureRegister = Register, .view = &PhysSkyNullView<kLatchedTextureKinds[slot]>, .graphResources = { kPhysSkySlots[slot].id }, .graphId = &PhysSkyFrameId<Register> });
 		}
 
 		// Commits read the LUTs ordered after the LUT passes at EarlyPrepass.
@@ -125,22 +125,22 @@ namespace DCLF::Integrations::PhysicalSky
 			a_context.RegisterFrameTexture({ .name = "physical sky sun transmittance",
 				.textureRegister = kDirLightTransmittanceRegister,
 				.view = &PhysSkyNullView<PhysSkyKind::Texture2D>,
-				.graphResources = { ORGPhysicalSky::kDirLightTransmittanceId },
+				.graphResources = { PhysicalSkyPasses::kDirLightTransmittanceId },
 				.graphId = &PhysSkyDirLightTransmittanceId });
 			a_context.RegisterFrameTexture({ .name = "physical sky medium cloud depth",
 				.textureRegister = kMediumCloudDepthRegister,
 				.view = &PhysSkyNullView<PhysSkyKind::Texture2D>,
-				.graphResources = { ORGVolumetricClouds::kVolAuxId },
+				.graphResources = { VolumetricCloudsPasses::kVolAuxId },
 				.graphId = &PhysSkyMediumCloudDepthId });
 		}
 	}
 
-	std::vector<std::string> OrgMediumIds(bool a_faces)
+	std::vector<std::string> LatchedMediumIds(bool a_faces)
 	{
 		if (a_faces)
-			return { std::string(ORGViewAtmosphereReflection::kLuminanceId), std::string(ORGViewAtmosphereReflection::kTransmittanceId),
-				std::string(ORGViewAtmosphereReflection::kParametersId) };
-		return { std::string(ORGViewAtmosphere::kLuminanceId), std::string(ORGViewAtmosphere::kTransmittanceId), std::string(ORGViewAtmosphere::kParametersId) };
+			return { std::string(ViewAtmosphereReflection::kLuminanceId), std::string(ViewAtmosphereReflection::kTransmittanceId),
+				std::string(ViewAtmosphereReflection::kParametersId) };
+		return { std::string(ViewAtmospherePasses::kLuminanceId), std::string(ViewAtmospherePasses::kTransmittanceId), std::string(ViewAtmospherePasses::kParametersId) };
 	}
 
 	namespace
@@ -150,13 +150,13 @@ namespace DCLF::Integrations::PhysicalSky
 		 * the reflection medium (published at setup, its parameters saying no medium on runs it does not run) for the faces, else null
 		 * views, which read as no medium.
 		 */
-		bool ResolveMedium(OrgHandles& a_out, std::vector<std::shared_ptr<const void>>& a_owners, const ReadPublished& a_read, std::string& a_why, bool a_faces)
+		bool ResolveMedium(LatchedHandles& a_out, std::vector<std::shared_ptr<const void>>& a_owners, const ReadPublished& a_read, std::string& a_why, bool a_faces)
 		{
-			const bool published = a_faces ? PublishedResources::IsPublished(ORGViewAtmosphereReflection::kParametersId) : ORGViewAtmosphere::Get().MediumPublished();
+			const bool published = a_faces ? PublishedResources::IsPublished(ViewAtmosphereReflection::kParametersId) : ViewAtmospherePasses::Get().MediumPublished();
 			if (published) {
-				const std::array<std::string_view, 3> main{ ORGViewAtmosphere::kLuminanceId, ORGViewAtmosphere::kTransmittanceId, ORGViewAtmosphere::kParametersId };
-				const std::array<std::string_view, 3> faces{ ORGViewAtmosphereReflection::kLuminanceId, ORGViewAtmosphereReflection::kTransmittanceId,
-					ORGViewAtmosphereReflection::kParametersId };
+				const std::array<std::string_view, 3> main{ ViewAtmospherePasses::kLuminanceId, ViewAtmospherePasses::kTransmittanceId, ViewAtmospherePasses::kParametersId };
+				const std::array<std::string_view, 3> faces{ ViewAtmosphereReflection::kLuminanceId, ViewAtmosphereReflection::kTransmittanceId,
+					ViewAtmosphereReflection::kParametersId };
 				const auto& ids = a_faces ? faces : main;
 				for (std::size_t i = 0; i < ids.size(); ++i) {
 					std::string why;
@@ -204,7 +204,7 @@ namespace DCLF::Integrations::PhysicalSky
 		}
 	}
 
-	bool ResolveOrgHandles(OrgHandles& a_out, std::vector<std::shared_ptr<const void>>& a_owners, const ReadPublished& a_read, std::string& a_why, bool a_faces,
+	bool ResolveLatchedHandles(LatchedHandles& a_out, std::vector<std::shared_ptr<const void>>& a_owners, const ReadPublished& a_read, std::string& a_why, bool a_faces,
 		bool a_cloudDepth)
 	{
 		a_out = {};
@@ -216,14 +216,14 @@ namespace DCLF::Integrations::PhysicalSky
 		if (a_cloudDepth &&
 			!ResolveTexture(PhysSkyMediumCloudDepthId(), PhysSkyKind::Texture2D, kMediumCloudDepthRegister, a_out.medium[3], a_owners, a_read, a_why))
 			return false;
-		for (std::size_t i = 0; i < kOrgTextureRegisters.size(); ++i)
-			if (!ResolveTexture(PhysSkyIdOf(kPhysSkySlots[i]), kOrgTextureKinds[i], kOrgTextureRegisters[i], a_out.textures[i], a_owners, a_read, a_why))
+		for (std::size_t i = 0; i < kLatchedTextureRegisters.size(); ++i)
+			if (!ResolveTexture(PhysSkyIdOf(kPhysSkySlots[i]), kLatchedTextureKinds[i], kLatchedTextureRegisters[i], a_out.textures[i], a_owners, a_read, a_why))
 				return false;
-		const auto& graph = ORGPhysicalSky::Get();
-		for (const auto [at, which] : { std::pair{ 0, ORGPhysicalSky::Sampler::Transmittance }, std::pair{ 1, ORGPhysicalSky::Sampler::SkyView } }) {
+		const auto& graph = PhysicalSkyPasses::Get();
+		for (const auto [at, which] : { std::pair{ 0, PhysicalSkyPasses::Sampler::Transmittance }, std::pair{ 1, PhysicalSkyPasses::Sampler::SkyView } }) {
 			std::shared_ptr<const void> owner;
 			a_out.samplers[at] = graph.SamplerIndex(which, &owner);
-			if (a_out.samplers[at] == ORGPhysicalSky::kNoSampler) {
+			if (a_out.samplers[at] == PhysicalSkyPasses::kNoSampler) {
 				a_why = "Physical Sky's samplers were not made";
 				return false;
 			}

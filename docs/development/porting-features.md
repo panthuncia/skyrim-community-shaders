@@ -35,9 +35,9 @@ List every place where your feature touches the GPU, the game or a shared shader
 
 | Your feature | The port is | Copy (under `src/Features/`) |
 | --- | --- | --- |
-| Runs compute or fullscreen passes | A port class with one client | `IBL/ORGIBL.cpp`, `SubsurfaceScattering/ORGSubsurfaceScattering.cpp` |
-| Is a post-processing effect | A stage in Post Processing's chain | `PostProcessing/ORG/ORGVignette.cpp` |
-| Keeps a history or reads results back | The same, with `History` resources | `PostProcessing/ORG/ORGHistogramAutoExposure.cpp` |
+| Runs compute or fullscreen passes | A port class with one client | `IBL/IBLPasses.cpp`, `SubsurfaceScattering/SubsurfaceScatteringPasses.cpp` |
+| Is a post-processing effect | A stage in Post Processing's chain | `PostProcessing/Passes/Vignette.cpp` |
+| Keeps a history or reads results back | The same, with `History` resources | `PostProcessing/Passes/HistogramAutoExposure.cpp` |
 | Makes a texture that scene shaders read | The above, plus an integration for the scene renderer | `DrawcallLimitFix/Integrations/IBL/`, `.../TerrainShadows/` |
 | Changes how an object or material shades | Shader edits, plus an integration that supplies the value | `.../ExtendedTranslucency/`, `.../LinearLighting/` |
 | Changes the engine's rain, water or sky | A change to the family that replaces those draws | `DrawcallLimitFix/Features/Precipitation/`, `Water/`, `Sky/` |
@@ -72,7 +72,7 @@ python tools/check-dual-target-shaders.py "features/My Feature/Shaders/MyFeature
 
 ### 3. Write the port class
 
-Put the GPU work in `src/Features/MyFeature/ORGMyFeature.cpp`, shaped like the template's. For each dispatch or draw, decide:
+Put the GPU work in `src/Features/MyFeature/MyFeaturePasses.cpp`, shaped like the template's. For each dispatch or draw, decide:
 
 1. **Where it runs.** `Prepass()` becomes the `Prepass` anchor, `EarlyPrepass()` becomes `EarlyPrepass`, and so on. Add the client to that step in
    `src/RenderGraph/Frame/RecipeTable.h`.
@@ -82,7 +82,7 @@ Put the GPU work in `src/Features/MyFeature/ORGMyFeature.cpp`, shaped like the t
 
 A per-frame value in the key rebuilds the graph every frame. Look for `built` in `CommunityShaders.log` if frame times jump.
 
-`SetupResources` then only calls `ORGMyFeature::Get().Setup()`. `Prepass()` and the other callbacks still run just before their anchor, but most ports
+`SetupResources` then only calls `MyFeaturePasses::Get().Setup()`. `Prepass()` and the other callbacks still run just before their anchor, but most ports
 don't need them.
 
 **Delete the D3D11 code**: textures, buffers, samplers, states and views, draws and dispatches with their binds, `Util::CompileShader` calls, and

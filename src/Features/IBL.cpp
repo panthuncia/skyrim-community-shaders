@@ -1,5 +1,5 @@
 #include "IBL.h"
-#include "IBL/ORGIBL.h"
+#include "IBL/IBLPasses.h"
 
 #include "State.h"
 
@@ -187,7 +187,7 @@ bool IBL::IsDisabledForCurrentScene() const
 
 void IBL::SetupResources()
 {
-	ORGIBL::Get().Setup();
+	IBLPasses::Get().Setup();
 	graphStaticDiffuse = RenderGraph::PublishFileTexture("Data\\Shaders\\IBL\\DiffuseIBL.dds", kStaticDiffuseId);
 	graphStaticSpecular = RenderGraph::PublishFileTexture("Data\\Shaders\\IBL\\SpecIBL.dds", kStaticSpecularId);
 }

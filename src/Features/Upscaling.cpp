@@ -22,7 +22,7 @@
 #include "Testing/Providers/Providers.h"
 #include "Upscaling/FrameGenController.h"
 #include "Upscaling/FramePresenter.h"
-#include "Upscaling/ORGUpscaling.h"
+#include "Upscaling/UpscalingPasses.h"
 #include "Upscaling/PresentationRevision.h"
 #include "Upscaling/Streamline.h"
 #include "Utils/Game.h"
@@ -519,7 +519,7 @@ std::string Upscaling::DescribeState() const
 	const auto frame = RenderGraph::Frame::Driver::Current().frame;
 	auto& last = j["lastFrames"] = json::array();
 	for (std::uint64_t i = std::min<std::uint64_t>(frame, 8); i > 0; --i)
-		last.push_back(ORGUpscaling::DescribeFrame(frame - i));
+		last.push_back(UpscalingPasses::DescribeFrame(frame - i));
 	return j.dump(1);
 }
 
@@ -660,7 +660,7 @@ void Upscaling::BeginRenderFrame()
 
 ID3D11Texture2D* Upscaling::UpscaledResource() const
 {
-	return ORGUpscaling::Get().DisplayColour();
+	return UpscalingPasses::Get().DisplayColour();
 }
 
 int32_t GetJitterPhaseCount(int32_t renderWidth, int32_t displayWidth)
@@ -793,7 +793,7 @@ void Upscaling::PostSetupResources()
 
 void Upscaling::SetupResources()
 {
-	ORGUpscaling::Get().Setup();
+	UpscalingPasses::Get().Setup();
 
 	// Streamline came up with the native device (NativeDevice's NativeStreamline); its support is the device's adapter's.
 	NativeVulkanDeviceInfo vulkan{};
@@ -908,9 +908,9 @@ void Upscaling::Upscale()
 
 		// The evaluate's pass runs at the Upscale anchor, which comes after this point (PerformUpscaling).
 		if (result == Streamline::EvaluationResult::kReady) {
-			ORGUpscaling::Trace(ORGUpscaling::kTraceEvaluateReady);
-			if (ORGUpscaling::Get().NoteEvaluated())
-				ORGUpscaling::Trace(ORGUpscaling::kTraceEvaluated);
+			UpscalingPasses::Trace(UpscalingPasses::kTraceEvaluateReady);
+			if (UpscalingPasses::Get().NoteEvaluated())
+				UpscalingPasses::Trace(UpscalingPasses::kTraceEvaluated);
 		}
 		// Without an upscaled image the frame shows kMAIN at the render size. Logged, up to a bound.
 		if (result != Streamline::EvaluationResult::kReady) {
@@ -930,7 +930,7 @@ void Upscaling::PerformUpscaling()
 	Upscale();
 	UpscaleDepth();
 	// The evaluate queued above, and the display depth.
-	ORGUpscaling::Get().RunUpscale();
+	UpscalingPasses::Get().RunUpscale();
 
 	UpdateCameraData();
 	Snapshot::FrameCamera::OnPastUpscale();
@@ -959,7 +959,7 @@ void Upscaling::UpscaleDepth()
 	}
 
 	// The display client's depth pass at the Upscale anchor, which PerformUpscaling runs next, samples with this.
-	ORGUpscaling::Get().QueueDisplayDepth(jitter);
+	UpscalingPasses::Get().QueueDisplayDepth(jitter);
 }
 
 void Upscaling::Main_UpdateJitter::thunk(RE::BSGraphics::State* a_state)
@@ -1010,18 +1010,18 @@ void Upscaling::AroundEndOfFrame(const std::function<void()>& a_effects)
 
 	// A frame whose schedule lacks the upscaler's passes draws as a suspended one: RunDisplay samples the display pair from the world.
 	const bool sdkMethod = upscaleMethod == UpscaleMethod::kFSR || upscaleMethod == UpscaleMethod::kXeSS || upscaleMethod == UpscaleMethod::kDLSS;
-	ORGUpscaling::Trace(ORGUpscaling::kTracePostHook | (sdkMethod ? ORGUpscaling::kTraceSdkMethod : 0u) |
-						(Upscaling::IsUpscalerSuspended() ? ORGUpscaling::kTraceSuspended : 0u));
+	UpscalingPasses::Trace(UpscalingPasses::kTracePostHook | (sdkMethod ? UpscalingPasses::kTraceSdkMethod : 0u) |
+						(Upscaling::IsUpscalerSuspended() ? UpscalingPasses::kTraceSuspended : 0u));
 	if (!Upscaling::IsUpscalerSuspended() && sdkMethod) {
-		if (ORGUpscaling::Get().EvaluateScheduled()) {
-			ORGUpscaling::Trace(ORGUpscaling::kTraceEvaluateScheduled | ORGUpscaling::kTracePerformed);
+		if (UpscalingPasses::Get().EvaluateScheduled()) {
+			UpscalingPasses::Trace(UpscalingPasses::kTraceEvaluateScheduled | UpscalingPasses::kTracePerformed);
 			upscaling.PerformUpscaling();
 		} else
 			NoteEvaluateLag();
 	}
 	// A world smaller than the display that the upscaler did not draw this frame: the display pair is sampled from it, and what draws after
 	// reads the display size.
-	if (ORGUpscaling::Get().RunDisplay()) {
+	if (UpscalingPasses::Get().RunDisplay()) {
 		Snapshot::FrameCamera::OnPastUpscale();
 		globals::state->RefreshBufferDim();
 	}

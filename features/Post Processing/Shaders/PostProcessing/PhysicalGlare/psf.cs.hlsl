@@ -21,7 +21,7 @@
 
 #include "PostProcessing/PhysicalGlare/glare.hlsli"
 
-// The chain (ORG/ORGPhysicalGlare.cpp) gives heap handles in the push block and the constants (PhysicalGlare::GlareCB)
+// The chain (Passes/PhysicalGlare.cpp) gives heap handles in the push block and the constants (PhysicalGlare::GlareCB)
 // from its latch.
 #define PSF_RESOURCES(X)                         \
 	X(SRV, Texture2D<float2>, TexDiffraction, 0) \

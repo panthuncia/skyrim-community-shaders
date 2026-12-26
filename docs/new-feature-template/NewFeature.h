@@ -3,7 +3,7 @@
 #include "Utils/Setting.h"
 
 /**
-* @brief The feature's settings, menu and lifecycle. The GPU work is ORGNewFeature's.
+* @brief The feature's settings, menu and lifecycle. The GPU work is NewFeaturePasses'.
 *
 * This example scales the saturation of the finished world colour, before the water is drawn.
 */

@@ -32,7 +32,7 @@ struct Vignette : public PostProcessFeature
 
 	/**
 	 * @brief This frame's constants for a pass of a_res pixels: the settings, with the focal length from Cinematic Camera
-	 * while it drives the lens. The ORG chain latches them (ORG/ORGVignette.cpp).
+	 * while it drives the lens. The ORG chain latches them (Passes/Vignette.cpp).
 	 */
 	VignetteCB Constants(float2 a_res) const;
 };

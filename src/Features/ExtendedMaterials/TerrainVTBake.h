@@ -10,7 +10,7 @@
 struct LandscapeSeamsDrawn;
 
 /**
- * @brief Picks the RVT pages to bake: LOD land layers as background (ORGTerrainVT), then the loaded land Drawcall Limit Fix draws
+ * @brief Picks the RVT pages to bake: LOD land layers as background (TerrainVTPasses), then the loaded land Drawcall Limit Fix draws
  * from above with EM_VT_BAKE variants. Fine pages wait until every loaded quad under them draws.
  */
 class TerrainVTBake
@@ -32,7 +32,7 @@ public:
 	};
 
 	/**
-	 * @brief This frame's pages, whose LOD land ORGTerrainVT draws and whose loaded land Drawcall Limit Fix draws. A fine page waits
+	 * @brief This frame's pages, whose LOD land TerrainVTPasses draws and whose loaded land Drawcall Limit Fix draws. A fine page waits
 	 * until every loaded quad under it draws, by the quads of the last SetGraphQuads.
 	 * @param landCells The absolute cells of the TES grid that are attached and have land.
 	 * @param contentKey Anything that changes what a page holds (blend settings); a change evicts every page.

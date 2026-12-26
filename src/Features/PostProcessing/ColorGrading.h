@@ -53,7 +53,7 @@ struct ColorGrading : public PostProcessFeature
 	};
 
 	/**
-	 * @brief A loaded LUT's mip 0 texels. The ORG path makes a graph 3D texture from them (ORG/ORGColorGrading.cpp).
+	 * @brief A loaded LUT's mip 0 texels. The ORG path makes a graph 3D texture from them (Passes/ColorGrading.cpp).
 	 */
 	struct LutVolume
 	{
@@ -278,7 +278,7 @@ struct ColorGrading : public PostProcessFeature
 
 	/**
 	 * @brief This frame's constants: the settings, the game's ImageSpace values and HDR Display's, with the colour space
-	 * matrices brought up to date. The ORG chain latches them (ORG/ORGColorGrading.cpp).
+	 * matrices brought up to date. The ORG chain latches them (Passes/ColorGrading.cpp).
 	 */
 	ColorCB BuildConstants();
 

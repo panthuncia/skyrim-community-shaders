@@ -386,7 +386,7 @@ struct PhysicalSky final : public Feature
 	std::array<float, 12> DiskPhaseParameters() const;
 	PhysicalSkyLut::AtmosphereLutCache atmosphereLutCache;
 
-	// Volumetric cloud resources. ORGVolumetricClouds makes the textures and keeps them for the session.
+	// Volumetric cloud resources. VolumetricCloudsPasses makes the textures and keeps them for the session.
 	constexpr static uint16_t kShadowVolW = 256;
 	constexpr static uint16_t kShadowVolH = 256;
 	constexpr static uint16_t kShadowVolD = 64;
@@ -589,7 +589,7 @@ struct PhysicalSky final : public Feature
 	struct VolumetricCloudRenderState;
 	/// Works out the cloud light direction and the render size.
 	void ResolveVolumetricCloudFrame(VolumetricCloudRenderState& f);
-	/// Fills the cloud constants, updates storm lighting and motion, and stages the frame (ORGVolumetricClouds).
+	/// Fills the cloud constants, updates storm lighting and motion, and stages the frame (VolumetricCloudsPasses).
 	void StageVolumetricClouds(const VolumetricCloudRenderState& f);
 	/// Rebuilds the low-cloud slab preview used by DrawCloudLayerProfile().
 	void RenderCloudCrossSection();

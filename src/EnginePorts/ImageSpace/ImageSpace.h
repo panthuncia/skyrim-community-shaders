@@ -218,7 +218,7 @@ namespace RenderGraph::Engine::ImageSpace
 
 	/**
 	* @brief A display-sized transient in kMAIN's format. A Post Processing chain that ends with Composite leaves its result here
-	* (ORGPostProcessing::PostsScene) and the world chain's tonemap reads it, so no copy back is drawn. Null without Post Processing.
+	* (PostProcessingPasses::PostsScene) and the world chain's tonemap reads it, so no copy back is drawn. Null without Post Processing.
 	*/
 	const GraphResources::Resource* PostedScene();
 

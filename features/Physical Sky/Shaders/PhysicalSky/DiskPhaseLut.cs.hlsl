@@ -1,4 +1,4 @@
-// The pass reads the constants from a latch (ORGPhysicalSky).
+// The pass reads the constants from a latch (PhysicalSkyPasses).
 #ifndef COMPUTESHADER
 #	define COMPUTESHADER
 #endif

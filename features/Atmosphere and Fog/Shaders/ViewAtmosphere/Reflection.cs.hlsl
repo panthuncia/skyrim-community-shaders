@@ -1,4 +1,4 @@
-// The passes (src/Features/ViewAtmosphere/ORGViewAtmosphereReflection.cpp) pass heap handles in the push block: the shared
+// The passes (src/Features/ViewAtmosphere/ViewAtmosphereReflection.cpp) pass heap handles in the push block: the shared
 // constants, this file's own resources, then the included headers' resources. The list is the same in every permutation of an
 // entry. The two entries differ only in their outputs, which come last.
 #define COMPUTESHADER

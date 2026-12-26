@@ -25,7 +25,7 @@
 
 #define FSR_RCAS_LIMIT (0.25 - (1.0 / 16.0))
 
-// Must match EvaluateConstants (Upscaling/ORGUpscaling.cpp).
+// Must match EvaluateConstants (Upscaling/UpscalingPasses.cpp).
 struct EvaluateConstants
 {
 	uint normalsSwap;

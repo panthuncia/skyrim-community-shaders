@@ -9,7 +9,7 @@
 //   byte 64      per mip m (512 bytes each): one bit per wrapped page (p & 63), bit = y * 64 + x
 // byte 6208 per mip m: the absolute window origin int2 the bits assume, floor(camera / side_m) - 32. Each request also sets
 // the same page at mip + 2 (clamped), so a coarse fallback streams in first, and the coarser page TerrainVT::Sample shows
-// until those are baked (TerrainVTPageTable), so the LRU never evicts a page on screen. ORGTerrainVT clears the requests
+// until those are baked (TerrainVTPageTable), so the LRU never evicts a page on screen. TerrainVTPasses clears the requests
 // with ClearRequests first.
 
 #define ORG_SHARED_CONSTANTS

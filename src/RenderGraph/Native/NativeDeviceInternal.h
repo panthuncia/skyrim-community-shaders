@@ -496,8 +496,8 @@ namespace RenderGraph::Engine::Native
 			Immediate immediate;
 			// GenerateMips' compute programs for 2D and for arrays and cubes. Loaded once the graph is up.
 			std::shared_ptr<const ComputeProgram> mips2D, mipsArray;
-			// ORG's runtime, made with the device for the external client. RenderGraphRuntime::Initialize takes it (TakeOrgRuntime).
-			std::shared_ptr<org::Runtime> orgRuntime;
+			// ORG's runtime, made with the device for the external client. RenderGraphRuntime::Initialize takes it (TakeGraphRuntime).
+			std::shared_ptr<org::Runtime> graphRuntime;
 		};
 
 		/** @brief NativeState's part: the swap chain, the back buffer slot and the present's pacing. Most of it under presentLock. */

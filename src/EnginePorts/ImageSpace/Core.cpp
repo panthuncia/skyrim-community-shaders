@@ -3,11 +3,11 @@
 
 #include "EnginePorts/ImageSpace/Core.h"
 #include "EnginePorts/Textures/GpuTextures.h"
-#include "Features/DynamicCubemaps/ORGDynamicCubemaps.h"
-#include "Features/ExponentialHeightFog/ORGExponentialHeightFog.h"
+#include "Features/DynamicCubemaps/DynamicCubemapsPasses.h"
+#include "Features/ExponentialHeightFog/ExponentialHeightFogPasses.h"
 #include "Features/HDRDisplay.h"
-#include "Features/IBL/ORGIBL.h"
-#include "Features/PhysicalSky/ORGPhysicalSky.h"
+#include "Features/IBL/IBLPasses.h"
+#include "Features/PhysicalSky/PhysicalSkyPasses.h"
 #include "Globals.h"
 #include "RenderGraph/AnchorPasses.h"
 #include "RenderGraph/ComputeProgram.h"
@@ -350,13 +350,13 @@ namespace RenderGraph::Engine::ImageSpace
 			const auto read = [&](bool a_included, std::string_view a_id) {
 				a_out.push_back(a_included ? AnchorPasses::Bind::Published(a_id) : AnchorPasses::Bind::Unused());
 			};
-			read(has("IBL"), ORGIBL::kEnvId);
-			read(has("IBL"), ORGIBL::kSkyId);
-			read(fog, ORGExponentialHeightFog::kNearIntegratedId);
-			read(fog, ORGExponentialHeightFog::kFarIntegratedId);
-			read(fog && has("DYNAMIC_CUBEMAPS"), ORGDynamicCubemaps::kEnvBC6HId);
+			read(has("IBL"), IBLPasses::kEnvId);
+			read(has("IBL"), IBLPasses::kSkyId);
+			read(fog, ExponentialHeightFogPasses::kNearIntegratedId);
+			read(fog, ExponentialHeightFogPasses::kFarIntegratedId);
+			read(fog && has("DYNAMIC_CUBEMAPS"), DynamicCubemapsPasses::kEnvBC6HId);
 			// The fog header reads Physical Sky's transmittance LUT for the directional light's inscattering.
-			read(fog && has("PHYSICAL_SKY"), ORGPhysicalSky::kTransmittanceLutId);
+			read(fog && has("PHYSICAL_SKY"), PhysicalSkyPasses::kTransmittanceLutId);
 		}
 
 		/**
@@ -367,7 +367,7 @@ namespace RenderGraph::Engine::ImageSpace
 		{
 			const auto defines = LiveDefinesOf(a_effect);
 			const auto has = [&](std::string_view a_name) { return std::ranges::any_of(defines, [&](const auto& a_define) { return a_define.first == a_name; }); };
-			a_out.push_back(has("VOLUMETRIC_LIGHTING") && has("PHYSICAL_SKY") ? AnchorPasses::Bind::Published(ORGPhysicalSky::kTransmittanceLutId) : AnchorPasses::Bind::Unused());
+			a_out.push_back(has("VOLUMETRIC_LIGHTING") && has("PHYSICAL_SKY") ? AnchorPasses::Bind::Published(PhysicalSkyPasses::kTransmittanceLutId) : AnchorPasses::Bind::Unused());
 		}
 
 		/** @brief False when the engine's table has not had the entry yet. */

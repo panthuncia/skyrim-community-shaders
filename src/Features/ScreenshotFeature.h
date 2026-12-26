@@ -1,7 +1,7 @@
 #pragma once
 
 #include "Feature.h"
-#include "Features/Screenshot/ORGScreenshot.h"
+#include "Features/Screenshot/ScreenshotPasses.h"
 #include "RenderGraph/Async/Lanes.h"
 #include "Utils/Subrect.h"
 #include <DirectXTex.h>
@@ -47,7 +47,7 @@ struct ScreenshotFeature : public Feature
 	virtual void Reset() override;
 	/** @brief Called after all features are loaded: the vanilla screenshot setting, and the render graph's Capture anchor. */
 	virtual void PostPostLoad() override;
-	/** @brief Registers the render graph's capture copy (ORGScreenshot). */
+	/** @brief Registers the render graph's capture copy (ScreenshotPasses). */
 	virtual void SetupResources() override;
 
 	/** @brief Captures a screenshot from the current back buffer and enqueues it for async encoding and save. */
@@ -57,7 +57,7 @@ struct ScreenshotFeature : public Feature
 	/** @brief Copies the scene before the HUD draws when an SDR capture is pending, so screenshots exclude the HUD and menu blur. */
 	void SnapshotCleanScene();
 	/**
-	 * @brief At the end of the ImageSpace chain: a pending SDR capture's clean scene is copied on the render graph (ORGScreenshot).
+	 * @brief At the end of the ImageSpace chain: a pending SDR capture's clean scene is copied on the render graph (ScreenshotPasses).
 	 * SnapshotCleanScene then copies only for the crop preview.
 	 */
 	void SnapshotCleanSceneOnGraph();
@@ -118,8 +118,8 @@ private:
 		// Suppress the game's own PrintScreen capture by clearing bAllowScreenShot in memory.
 		bool disableVanillaScreenshot = true;
 		bool notify = true;  // the in-game "saved" message (not for RequestCapture's)
-		// A render-graph readback (ORGScreenshot) of the whole source, which the lane crops at cropX, cropY.
-		ORGScreenshot::Pixels readback;
+		// A render-graph readback (ScreenshotPasses) of the whole source, which the lane crops at cropX, cropY.
+		ScreenshotPasses::Pixels readback;
 		uint32_t cropX = 0;
 		uint32_t cropY = 0;
 		std::shared_ptr<ScreenshotBurst::Entry> burst;  // a burst's frame or its end: the lane hands it to the burst

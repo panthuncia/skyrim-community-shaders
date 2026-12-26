@@ -15,7 +15,7 @@
 #include "../../RenderGraph/Native/RenderThread.h"
 #include "../../RenderGraph/FrameClock.h"
 #include "../../RenderGraph/RenderGraphRuntime.h"
-#include "ORGUpscaling.h"
+#include "UpscalingPasses.h"
 #include "../../State.h"
 #include "../../Utils/Game.h"
 

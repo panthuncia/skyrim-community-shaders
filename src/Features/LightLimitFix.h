@@ -458,7 +458,7 @@ struct LightLimitFix : OverlayFeature
 	 * The engine's resolution over it is a power of two, since LocalShadowCopyCS tree-reduces.
 	 */
 	static uint32_t LocalShadowResolutionFor(uint32_t a_setting, uint32_t a_engineResolution);
-	/** @brief Whether the frame has the cache and its slot data, which readers name by ORGLocalShadows' published ids. Render thread. */
+	/** @brief Whether the frame has the cache and its slot data, which readers name by LocalShadowsPasses' published ids. Render thread. */
 	bool LocalShadowsOnGraph() const;
 	/** @brief Draws the experimental local shadow settings. */
 	void DrawLocalShadowSettings();

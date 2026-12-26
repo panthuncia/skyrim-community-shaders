@@ -33,7 +33,7 @@ namespace RenderGraph::Frame
 	 * OMS's org::async::CreateSchedulerTaskService: frame-critical work goes to the frame-critical jobs, everything else to Preparation,
 	 * never to the blocking lane. A task that throws is fatal. Made on first use and never destroyed.
 	 */
-	std::shared_ptr<org::runtime::ITaskService> OrgTaskService();
+	std::shared_ptr<org::runtime::ITaskService> GraphTaskService();
 
 	/** @brief The shared executor's oneTBB workers (not the host threads). */
 	unsigned SharedWorkers();

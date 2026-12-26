@@ -30,6 +30,6 @@ struct Border : public PostProcessFeature
 
 	virtual void DrawSettings() override;
 
-	/** @brief The constants for a dispatch over a_dim pixels. The ORG chain latches them (ORG/ORGBorder.cpp). */
+	/** @brief The constants for a dispatch over a_dim pixels. The ORG chain latches them (Passes/Border.cpp). */
 	BorderCB Constants(float2 a_dim) const;
 };

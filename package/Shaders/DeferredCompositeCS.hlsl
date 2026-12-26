@@ -1,4 +1,4 @@
-// The composite (src/ORGDeferredComposite.cpp) passes heap handles in the push block, those of the
+// The composite (src/DeferredComposite.cpp) passes heap handles in the push block, those of the
 // shared constant buffers too (ORG_SHARED_CONSTANTS).
 #define ORG_SHARED_CONSTANTS
 #include "Common/OrgResources.hlsli"

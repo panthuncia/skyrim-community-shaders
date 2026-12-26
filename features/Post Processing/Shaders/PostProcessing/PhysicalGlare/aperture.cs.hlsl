@@ -26,7 +26,7 @@
 
 #include "PostProcessing/PhysicalGlare/glare.hlsli"
 
-// The chain (ORG/ORGPhysicalGlare.cpp) gives heap handles in the push block and the constants (PhysicalGlare::GlareCB)
+// The chain (Passes/PhysicalGlare.cpp) gives heap handles in the push block and the constants (PhysicalGlare::GlareCB)
 // from its latch.
 #define APERTURE_RESOURCES(X)                     \
 	X(UAV, RWTexture2D<float2>, RWTexAperture, 0) \

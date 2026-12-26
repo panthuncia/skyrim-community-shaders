@@ -1,6 +1,6 @@
 #include "Common/OrgResources.hlsli"
 
-// The chain (ORG/ORGBorder.cpp) gives heap handles in the push block and the constants (Border::BorderCB) from its latch.
+// The chain (Passes/Border.cpp) gives heap handles in the push block and the constants (Border::BorderCB) from its latch.
 // border_clear_mv.cs.hlsl clears the motion vectors under the border, which have a size of their own.
 struct BorderConstants
 {

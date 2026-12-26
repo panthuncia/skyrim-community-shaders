@@ -26,7 +26,7 @@ namespace DCLF::Features::Sky::Native
 		View view = View::Main;
 		std::array<std::uint32_t, 3> colourFormats{};
 		std::uint32_t depthFormat = 0;
-		Integrations::PhysicalSky::OrgHandles physSky{};
+		Integrations::PhysicalSky::LatchedHandles physSky{};
 	};
 
 	/**

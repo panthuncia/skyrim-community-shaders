@@ -95,7 +95,7 @@ struct MotionBlur : public PostProcessFeature
 	/**
 	 * @brief This frame's constants for an output of a_targetResolution pixels (the full texture size): the velocity scale from
 	 * the preset, or from Cinematic Camera's shutter angle while it drives the lens, and the motion vectors' scale under
-	 * upscaling. The ORG chain latches them (ORG/ORGMotionBlur.cpp).
+	 * upscaling. The ORG chain latches them (Passes/MotionBlur.cpp).
 	 */
 	FrameConstants Constants(float2 a_targetResolution) const;
 };

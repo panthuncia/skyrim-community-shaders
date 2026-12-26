@@ -11,8 +11,8 @@
 #include "Features/DrawcallLimitFix/Integrations/LightLimitFix/ParticleLightSprites.h"
 
 #include "Features/LightLimitFix.h"
-#include "Features/LightLimitFix/ORGLightCulling.h"
-#include "Features/LightLimitFix/ORGLocalShadows.h"
+#include "Features/LightLimitFix/LightCulling.h"
+#include "Features/LightLimitFix/LocalShadowsPasses.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 
 #include <algorithm>
@@ -68,8 +68,8 @@ namespace DCLF::Integrations::LightLimitFix
 		bool GraphBufferIndices(std::span<std::uint32_t> a_out)
 		{
 			// Each reader declares the same ids, so the graph orders its reads after the culling.
-			static constexpr std::array<std::string_view, 3> kIds{ ORGLightCulling::kLightsId, ORGLightCulling::kLightIndexListId, ORGLightCulling::kLightGridId };
-			return ORGLightCulling::Get().IsActive() && Extensions::PublishedIndices(kIds, a_out);
+			static constexpr std::array<std::string_view, 3> kIds{ LightCulling::kLightsId, LightCulling::kLightIndexListId, LightCulling::kLightGridId };
+			return LightCulling::Get().IsActive() && Extensions::PublishedIndices(kIds, a_out);
 		}
 
 		template <const std::string_view& Id>
@@ -88,12 +88,12 @@ namespace DCLF::Integrations::LightLimitFix
 				.ancestorRtti = { &RoomRtti, &PortalRtti }, .whileOn = loaded, .generation = &RoomMapGeneration, .fill = &RoomMap });
 			// t35-t37, which the colour passes declare.
 			a_context.RegisterFrameGraphBuffers({ .name = "light limit fix", .firstRegister = kLightsRegister,
-				.resources = { ORGLightCulling::kLightsId, ORGLightCulling::kLightIndexListId, ORGLightCulling::kLightGridId }, .indices = &GraphBufferIndices });
+				.resources = { LightCulling::kLightsId, LightCulling::kLightIndexListId, LightCulling::kLightGridId }, .indices = &GraphBufferIndices });
 			// The local shadow cache. EarlyPrepass updates it after the reflection's faces, which read null.
 			a_context.RegisterFrameTexture({ .name = "light limit fix local shadow data", .textureRegister = kLocalShadowDataRegister,
-				.graphResources = { ORGLocalShadows::kDataId }, .graphId = &LocalShadowsId<ORGLocalShadows::kDataId> });
+				.graphResources = { LocalShadowsPasses::kDataId }, .graphId = &LocalShadowsId<LocalShadowsPasses::kDataId> });
 			a_context.RegisterFrameTexture({ .name = "light limit fix local shadow maps", .textureRegister = kLocalShadowMapsRegister,
-				.graphResources = { ORGLocalShadows::kCacheId }, .graphId = &LocalShadowsId<ORGLocalShadows::kCacheId> });
+				.graphResources = { LocalShadowsPasses::kCacheId }, .graphId = &LocalShadowsId<LocalShadowsPasses::kCacheId> });
 			// The effect sprites that give lights.
 			ParticleSprites::Install(a_context);
 			// StrictLightData, bound per draw, so frame blocks leave PS b3 out.

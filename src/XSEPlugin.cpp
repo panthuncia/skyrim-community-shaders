@@ -30,7 +30,7 @@
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/FrameAnchors.h"
 #include "RenderGraph/Mode.h"
-#include "RenderGraph/Testing/OrgCommands.h"
+#include "RenderGraph/Testing/GraphCommands.h"
 #include "Presets/UnifiedPresetCatalog.h"
 #include "ShaderCache.h"
 #include "State.h"

@@ -4,7 +4,7 @@
 #include "SceneRenderer/Extensions/IntegrationStatus.h"
 
 #include "Features/VolumetricShadows.h"
-#include "Features/VolumetricShadows/ORGVolumetricShadows.h"
+#include "Features/VolumetricShadows/VolumetricShadowsPasses.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 
 namespace DCLF::Integrations::VolumetricShadows
@@ -18,12 +18,12 @@ namespace DCLF::Integrations::VolumetricShadows
 		std::string_view SharedShadowMapId()
 		{
 			const auto& shadows = globals::features::volumetricShadows;
-			return shadows.loaded && shadows.sharedShadowMapWritten ? ORGVolumetricShadows::kShadowCopyId : std::string_view{};
+			return shadows.loaded && shadows.sharedShadowMapWritten ? VolumetricShadowsPasses::kShadowCopyId : std::string_view{};
 		}
 
 		void Install(Api::InstallContext& a_context)
 		{
-			a_context.RegisterFrameTexture({ .name = "volumetric shadows shadow map", .textureRegister = kSharedShadowMapRegister, .view = &NoView, .graphResources = { ORGVolumetricShadows::kShadowCopyId }, .graphId = &SharedShadowMapId });
+			a_context.RegisterFrameTexture({ .name = "volumetric shadows shadow map", .textureRegister = kSharedShadowMapRegister, .view = &NoView, .graphResources = { VolumetricShadowsPasses::kShadowCopyId }, .graphId = &SharedShadowMapId });
 		}
 	}
 

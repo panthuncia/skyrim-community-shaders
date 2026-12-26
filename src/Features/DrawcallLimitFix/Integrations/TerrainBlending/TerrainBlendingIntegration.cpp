@@ -7,7 +7,7 @@
 #include "ShaderCache.h"
 
 #include "Features/TerrainBlending.h"
-#include "Features/TerrainBlending/ORGTerrainBlending.h"
+#include "Features/TerrainBlending/TerrainBlendingPasses.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "RenderGraph/FrameAnchors.h"
 
@@ -32,13 +32,13 @@ namespace DCLF::Integrations::TerrainBlending
 		// hold the terrain, which no draw blends then.
 		std::string_view MaskId()
 		{
-			return DefersTerrain() && ::ORGTerrainBlending::Get().Holds() ? ::ORGTerrainBlending::kMaskId : std::string_view{};
+			return DefersTerrain() && ::TerrainBlendingPasses::Get().Holds() ? ::TerrainBlendingPasses::kMaskId : std::string_view{};
 		}
 
 		// Its terrain depth. The Z-prepass draws near terrain blocks into it.
 		FrameAnchors::Texture TerrainDepthGraph()
 		{
-			return globals::features::terrainBlending.loaded ? ::ORGTerrainBlending::Get().TerrainDepthGraph() : FrameAnchors::Texture();
+			return globals::features::terrainBlending.loaded ? ::TerrainBlendingPasses::Get().TerrainDepthGraph() : FrameAnchors::Texture();
 		}
 
 		// Its near test with its depth-pass eye, for the terrain group 1 twin buckets.
@@ -69,7 +69,7 @@ namespace DCLF::Integrations::TerrainBlending
 			a_context.RegisterHeldGroup({ .heldWhile = defers, .slot = kNoBlendRange, .name = "terrain-no-blend", .order = 3,
 				.propertyFlags = static_cast<std::uint64_t>(Flag::kNoTransparencyMultiSample) });
 			// Its mask, t55, each colour commit.
-			a_context.RegisterFrameTexture({ .name = "terrain blending mask", .textureRegister = kMaskRegister, .graphResources = { ::ORGTerrainBlending::kMaskId }, .graphId = &MaskId });
+			a_context.RegisterFrameTexture({ .name = "terrain blending mask", .textureRegister = kMaskRegister, .graphResources = { ::TerrainBlendingPasses::kMaskId }, .graphId = &MaskId });
 			// Its near blocks are drawn twice in the depth segment: into its terrain depth and, offset, into the main depth.
 			a_context.RegisterNearTwin({ .name = "Terrain Blending's terrain depth",
 				.resource = "cs.dclf.terrain-blending-depth",

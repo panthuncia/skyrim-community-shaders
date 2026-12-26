@@ -92,7 +92,7 @@ From the least effort to the most:
    - The copy belongs to the graph's kept recordings, and the CPU reads it when the same slot runs again, some frames later.
      Nothing waits for the GPU. Never add a map or a flush that waits: it hides the timing faults you are looking for.
    - Every result has a stamp that says which run wrote it. Compare it before you believe a value.
-   - Examples: `Diagnostics/Draws/CullCounters.cpp` (DCLF) and the wrapper in `PostProcessing/ORGPostEffect.h`.
+   - Examples: `Diagnostics/Draws/CullCounters.cpp` (DCLF) and the wrapper in `PostProcessing/PostEffect.h`.
    - Keep it in your branch only, or behind a switch.
 5. **RenderDoc** captures the next frame from its panel in the menu, if your version supports the device's descriptor extensions.
 6. **The driver's shader code,** when the HLSL is right and the result isn't: `BASICRHI_VK_DUMP_ISA=<folder>`.

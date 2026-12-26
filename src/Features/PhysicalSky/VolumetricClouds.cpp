@@ -1,10 +1,10 @@
 #include "Features/PhysicalSky.h"
-#include "Features/PhysicalSky/ORGCloudMaps.h"
+#include "Features/PhysicalSky/CloudMaps.h"
 #include "Snapshot/EngineReads.h"
 #include "Snapshot/FrameCamera.h"
 #include "Snapshot/Publication.h"
 
-#include "Features/PhysicalSky/ORGVolumetricClouds.h"
+#include "Features/PhysicalSky/VolumetricCloudsPasses.h"
 #include "Features/PhysicalSky/VolumetricCloudsInternal.h"
 #include "Globals.h"
 #include "RenderGraph/GraphResources.h"
@@ -203,7 +203,7 @@ namespace
 			.CPUAccessFlags = 0,
 			.MiscFlags = 0
 		};
-		return ORGVolumetricClouds::MakeTexture2D(tex_desc, a_name, a_id);
+		return VolumetricCloudsPasses::MakeTexture2D(tex_desc, a_name, a_id);
 	}
 }
 
@@ -293,21 +293,21 @@ static constexpr struct
 	const GraphResources::Texture2D* PhysicalSky::* texture;
 	DXGI_FORMAT format;
 	const char* name;
-	std::string_view id = {};    // the published id (ORGVolumetricClouds)
+	std::string_view id = {};    // the published id (VolumetricCloudsPasses)
 	bool transmittance = false;  // neutral is kClearTransmittance, else kClearLuminance
 	bool lightning = false;      // it has memory only around strikes (MemoryDemand::Use::Lightning)
 } kScreenTargets[] = {
 	{ &PhysicalSky::texLightningMask, DXGI_FORMAT_R16G16_FLOAT, "PhysicalSky::LightningMask", {}, false, true },
 	{ &PhysicalSky::texLightningHistory, DXGI_FORMAT_R16G16_FLOAT, "PhysicalSky::LightningHistory", {}, false, true },
-	{ &PhysicalSky::texLightningChannels, kHistoryRadianceFormat, "PhysicalSky::LightningChannels", ORGVolumetricClouds::kLightningChannelsId, false, true },
-	{ &PhysicalSky::texVolFilteredTr, DXGI_FORMAT_R16_FLOAT, "PhysicalSky::CloudFilteredTr", ORGVolumetricClouds::kVolTrId, true },
-	{ &PhysicalSky::texVolFilteredLum, kHistoryRadianceFormat, "PhysicalSky::CloudFilteredLum", ORGVolumetricClouds::kVolLumId },
-	{ &PhysicalSky::texVolFilteredAux, DXGI_FORMAT_R16G16B16A16_FLOAT, "PhysicalSky::CloudFilteredAux", ORGVolumetricClouds::kVolAuxId },
-	{ &PhysicalSky::texVolTr, DXGI_FORMAT_R16_FLOAT, "PhysicalSky::CloudTr", ORGVolumetricClouds::kVolTrCurrentId, true },
-	{ &PhysicalSky::texVolLum, kHistoryRadianceFormat, "PhysicalSky::CloudLum", ORGVolumetricClouds::kVolLumCurrentId },
+	{ &PhysicalSky::texLightningChannels, kHistoryRadianceFormat, "PhysicalSky::LightningChannels", VolumetricCloudsPasses::kLightningChannelsId, false, true },
+	{ &PhysicalSky::texVolFilteredTr, DXGI_FORMAT_R16_FLOAT, "PhysicalSky::CloudFilteredTr", VolumetricCloudsPasses::kVolTrId, true },
+	{ &PhysicalSky::texVolFilteredLum, kHistoryRadianceFormat, "PhysicalSky::CloudFilteredLum", VolumetricCloudsPasses::kVolLumId },
+	{ &PhysicalSky::texVolFilteredAux, DXGI_FORMAT_R16G16B16A16_FLOAT, "PhysicalSky::CloudFilteredAux", VolumetricCloudsPasses::kVolAuxId },
+	{ &PhysicalSky::texVolTr, DXGI_FORMAT_R16_FLOAT, "PhysicalSky::CloudTr", VolumetricCloudsPasses::kVolTrCurrentId, true },
+	{ &PhysicalSky::texVolLum, kHistoryRadianceFormat, "PhysicalSky::CloudLum", VolumetricCloudsPasses::kVolLumCurrentId },
 	{ &PhysicalSky::texVolAux, DXGI_FORMAT_R16G16B16A16_FLOAT, "PhysicalSky::CloudAux" },
-	{ &PhysicalSky::texVolHistoryTr, DXGI_FORMAT_R16_FLOAT, "PhysicalSky::CloudHistoryTr", ORGVolumetricClouds::kVolTrCurrent1Id, true },
-	{ &PhysicalSky::texVolHistoryLum, kHistoryRadianceFormat, "PhysicalSky::CloudHistoryLum", ORGVolumetricClouds::kVolLumCurrent1Id },
+	{ &PhysicalSky::texVolHistoryTr, DXGI_FORMAT_R16_FLOAT, "PhysicalSky::CloudHistoryTr", VolumetricCloudsPasses::kVolTrCurrent1Id, true },
+	{ &PhysicalSky::texVolHistoryLum, kHistoryRadianceFormat, "PhysicalSky::CloudHistoryLum", VolumetricCloudsPasses::kVolLumCurrent1Id },
 	{ &PhysicalSky::texVolHistoryAux, DXGI_FORMAT_R16G16B16A16_FLOAT, "PhysicalSky::CloudHistoryAux" },
 };
 
@@ -362,7 +362,7 @@ void PhysicalSky::SetupVolumetricResources()
 		desc.SampleDesc.Count = 1;
 		desc.Usage = D3D11_USAGE_DEFAULT;
 		desc.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
-		texCloudCrossSection = ORGCloudMaps::MakeTexture2D(desc, "PhysicalSky::CloudCrossSection");
+		texCloudCrossSection = CloudMaps::MakeTexture2D(desc, "PhysicalSky::CloudCrossSection");
 		cloudCrossSectionReady = false;
 		cloudCrossSectionDirty = true;
 	}
@@ -379,7 +379,7 @@ void PhysicalSky::SetupVolumetricResources()
 			.SampleDesc = { .Count = 1, .Quality = 0 },
 			.Usage = D3D11_USAGE_DEFAULT,
 			.BindFlags = D3D11_BIND_SHADER_RESOURCE | a_output };
-		return ORGVolumetricClouds::MakeTraceTarget(desc, a_name, a_tile, { a_neutral[0], a_neutral[1], a_neutral[2], a_neutral[3] });
+		return VolumetricCloudsPasses::MakeTraceTarget(desc, a_name, a_tile, { a_neutral[0], a_neutral[1], a_neutral[2], a_neutral[3] });
 	};
 	texVolLowTr = createTrace(DXGI_FORMAT_R16_FLOAT, "PhysicalSky::CloudTraceTr", 1, kClearTransmittance);
 	texVolLowLum = createTrace(kHistoryRadianceFormat, "PhysicalSky::CloudTraceLum");
@@ -403,7 +403,7 @@ void PhysicalSky::SetupVolumetricResources()
 		desc.ArraySize = desc.SampleDesc.Count = 1;
 		desc.Format = DXGI_FORMAT_R32G32_FLOAT;
 		desc.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
-		texMiddleBounds = ORGVolumetricClouds::MakeTexture2D(desc, "PhysicalSky::MiddleCloudBounds");
+		texMiddleBounds = VolumetricCloudsPasses::MakeTexture2D(desc, "PhysicalSky::MiddleCloudBounds");
 		middleBoundsDirty = true;
 	}
 
@@ -420,11 +420,11 @@ void PhysicalSky::SetupVolumetricResources()
 			.CPUAccessFlags = 0,
 			.MiscFlags = D3D11_RESOURCE_MISC_TEXTURECUBE
 		};
-		return ORGVolumetricClouds::MakeTexture2D(desc, name, id);
+		return VolumetricCloudsPasses::MakeTexture2D(desc, name, id);
 	};
-	texVolCubeTr = createCube(kVolCubeSize, DXGI_FORMAT_R16_FLOAT, "PhysicalSky::VolCubeTr", ORGVolumetricClouds::kVolCubeTrId);
-	texVolCubeLum = createCube(kVolCubeSize, DXGI_FORMAT_R16G16B16A16_FLOAT, "PhysicalSky::VolCubeLum", ORGVolumetricClouds::kVolCubeLumId);
-	texVolCubeAux = createCube(kVolCubeSize, DXGI_FORMAT_R16G16B16A16_FLOAT, "PhysicalSky::VolCubeAux", ORGVolumetricClouds::kVolCubeDepthId);
+	texVolCubeTr = createCube(kVolCubeSize, DXGI_FORMAT_R16_FLOAT, "PhysicalSky::VolCubeTr", VolumetricCloudsPasses::kVolCubeTrId);
+	texVolCubeLum = createCube(kVolCubeSize, DXGI_FORMAT_R16G16B16A16_FLOAT, "PhysicalSky::VolCubeLum", VolumetricCloudsPasses::kVolCubeLumId);
+	texVolCubeAux = createCube(kVolCubeSize, DXGI_FORMAT_R16G16B16A16_FLOAT, "PhysicalSky::VolCubeAux", VolumetricCloudsPasses::kVolCubeDepthId);
 	texVolCubeHistoryTr = createCube(kVolCubeSize, DXGI_FORMAT_R16_FLOAT, "PhysicalSky::VolCubeHistoryTr");
 	texVolCubeHistoryLum = createCube(kVolCubeSize, DXGI_FORMAT_R16G16B16A16_FLOAT, "PhysicalSky::VolCubeHistoryLum");
 	texVolCubeHistoryAux = createCube(kVolCubeSize, DXGI_FORMAT_R16G16B16A16_FLOAT, "PhysicalSky::VolCubeHistoryAux");
@@ -434,7 +434,7 @@ void PhysicalSky::SetupVolumetricResources()
 	texLightningCubeTrace = createCube(kVolCubeSize / 4u, DXGI_FORMAT_R16G16_FLOAT, "PhysicalSky::LightningCubeTrace");
 	texLightningCubeMask = createCube(kVolCubeSize, DXGI_FORMAT_R16G16_FLOAT, "PhysicalSky::LightningCubeMask");
 	texLightningCubeHistory = createCube(kVolCubeSize, DXGI_FORMAT_R16G16_FLOAT, "PhysicalSky::LightningCubeHistory");
-	texLightningCubeLum = createCube(kVolCubeSize, DXGI_FORMAT_R16G16B16A16_FLOAT, "PhysicalSky::LightningCubeRadiance", ORGVolumetricClouds::kLightningReflectionId);
+	texLightningCubeLum = createCube(kVolCubeSize, DXGI_FORMAT_R16G16B16A16_FLOAT, "PhysicalSky::LightningCubeRadiance", VolumetricCloudsPasses::kLightningReflectionId);
 	texVolCubeStormMotion = createCube(kVolCubeSize / 4u, DXGI_FORMAT_R16G16B16A16_FLOAT, "PhysicalSky::VolCubeStormMotion");
 	lightning.Restart();
 
@@ -448,18 +448,18 @@ void PhysicalSky::SetupVolumetricResources()
 			.Usage = D3D11_USAGE_DEFAULT,
 			.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS
 		};
-		return ORGVolumetricClouds::MakeTexture3D(desc, name.c_str(), id);
+		return VolumetricCloudsPasses::MakeTexture3D(desc, name.c_str(), id);
 	};
 	const auto createShadowVolume = [&](const char* name, std::string_view id = {}) {
 		return createVolume(kShadowVolW, kShadowVolH, kShadowVolD, DXGI_FORMAT_R16_FLOAT, name, id);
 	};
 	// The published volume is copied into the history each frame.
-	texShadowVolume = createShadowVolume("PhysicalSky::VolumetricCloudShadowVolume", ORGVolumetricClouds::kShadowVolumeId);
+	texShadowVolume = createShadowVolume("PhysicalSky::VolumetricCloudShadowVolume", VolumetricCloudsPasses::kShadowVolumeId);
 	texShadowVolumeHistory = createShadowVolume("PhysicalSky::VolumetricCloudShadowVolumeHistory");
 	texShadowVolumeRaw = createShadowVolume("PhysicalSky::CloudShadowIntegration");
 	// Metadata row plus endpoint-inclusive vertical mean transmittance profile.
 	texCloudShadowMean = CreateCloudTexture(1, kShadowMeanHeights + 1u, DXGI_FORMAT_R32G32B32A32_FLOAT, "PhysicalSky::CloudShadowMean",
-		ORGVolumetricClouds::kCloudShadowMeanId);
+		VolumetricCloudsPasses::kCloudShadowMeanId);
 
 	// Load textures and NDF
 	LoadCloudTextures();
@@ -479,7 +479,7 @@ void PhysicalSky::SetupVolumetricResources()
 			.Usage = D3D11_USAGE_DEFAULT,
 			.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS };
 		const auto& neutral = target.transmittance ? kClearTransmittance : kClearLuminance;
-		this->*target.texture = ORGVolumetricClouds::MakeScreenTarget(desc, target.name, target.id, { neutral[0], neutral[1], neutral[2], neutral[3] }, target.lightning);
+		this->*target.texture = VolumetricCloudsPasses::MakeScreenTarget(desc, target.name, target.id, { neutral[0], neutral[1], neutral[2], neutral[3] }, target.lightning);
 	}
 
 	// The ambient transport.
@@ -498,7 +498,7 @@ void PhysicalSky::SetupVolumetricResources()
 	cloudAmbientValid = false;
 	volMainHistoryValid = false;
 
-	ORGVolumetricClouds::Get().Setup(*this);
+	VolumetricCloudsPasses::Get().Setup(*this);
 }
 
 void PhysicalSky::RenderCloudCrossSection()
@@ -518,19 +518,19 @@ void PhysicalSky::RenderCloudCrossSection()
 	data.cameraSpan = float4(cameraMeters.x, cameraMeters.y, spanX, spanY);
 	data.shape = float4(low.bottomSpreadScale, low.bottomSpreadHeight, low.bottomSoftness, low.bottomSoftnessHeight);
 	data.shape2 = float4(low.topExpansionScale, low.densityScale, 0.f, 0.f);
-	using Input = ORGCloudMaps::Input;
-	ORGCloudMaps::Dispatch step{ .step = "cross-section",
-		.order = ORGCloudMaps::kCrossSectionOrder,
-		.program = ORGCloudMaps::Program::CrossSection,
+	using Input = CloudMaps::Input;
+	CloudMaps::Dispatch step{ .step = "cross-section",
+		.order = CloudMaps::kCrossSectionOrder,
+		.program = CloudMaps::Program::CrossSection,
 		.inputs = { Input::Srv(ndfManager.texHeight), Input::Srv(ndfManager.texModeling), Input::Srv(cloudProfileLutSrv.get()),
-			Input::Srv(cloudAdjustmentLut), Input::Uav(texCloudCrossSection, 0), Input::SamplerOf(ORGCloudMaps::Sampler::WrapLinear),
-			Input::SamplerOf(ORGCloudMaps::Sampler::ClampLinear), Input::Latch() },
+			Input::Srv(cloudAdjustmentLut), Input::Uav(texCloudCrossSection, 0), Input::SamplerOf(CloudMaps::Sampler::WrapLinear),
+			Input::SamplerOf(CloudMaps::Sampler::ClampLinear), Input::Latch() },
 		.groups = { (kCloudCrossSectionW + 7u) >> 3, (kCloudCrossSectionH + 7u) >> 3, 1 } };
 	step.Constants(data);
-	ORGCloudMaps::Work work;
+	CloudMaps::Work work;
 	work.dispatches.push_back(std::move(step));
 	work.owner = "cross-section";
-	ORGCloudMaps::Get().Submit(std::move(work));
+	CloudMaps::Get().Submit(std::move(work));
 	cloudCrossSectionCamera = cameraMeters;
 	cloudCrossSectionDirty = false;
 	cloudCrossSectionReady = true;

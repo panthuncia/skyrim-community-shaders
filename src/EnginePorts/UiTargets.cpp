@@ -1,6 +1,6 @@
 #include "EnginePorts/UiTargets.h"
 
-#include "Features/HDRDisplay/ORGHDRDisplay.h"
+#include "Features/HDRDisplay/HDRDisplayPasses.h"
 #include "Globals.h"
 #include "EnginePorts/Targets/EngineTargetSet.h"
 #include "RenderGraph/Frame/Declare.h"
@@ -14,10 +14,10 @@ namespace RenderGraph::Engine::UiTargets
 		// kFRAMEBUFFER is a declared slot of the engine target set, in the swap chain's format without sRGB.
 		targets.backBuffer = Engine::Targets::FramebufferSlot();
 		targets.backBufferFormat = Engine::Targets::FramebufferFormat();
-		targets.hdrUi = ORGHDRDisplay::Get().Slot(ORGHDRDisplay::Texture::Ui);
+		targets.hdrUi = HDRDisplayPasses::Get().Slot(HDRDisplayPasses::Texture::Ui);
 		targets.hdr = a_hdr && static_cast<bool>(targets.hdrUi);
 		targets.uiTarget = targets.hdr ? targets.hdrUi : targets.backBuffer;
-		targets.sceneTarget = targets.hdr ? ORGHDRDisplay::Get().Slot(ORGHDRDisplay::Texture::Scene) : targets.backBuffer;
+		targets.sceneTarget = targets.hdr ? HDRDisplayPasses::Get().Slot(HDRDisplayPasses::Texture::Scene) : targets.backBuffer;
 		// HDR Display's UI texture is R8G8B8A8_UNORM and its scene texture R16G16B16A16_FLOAT, as their RTVs (HDRDisplay::SetupResources).
 		targets.uiFormat = targets.hdr ? DXGI_FORMAT_R8G8B8A8_UNORM : targets.backBufferFormat;
 		targets.sceneFormat = targets.hdr ? DXGI_FORMAT_R16G16B16A16_FLOAT : targets.backBufferFormat;
@@ -36,7 +36,7 @@ namespace RenderGraph::Engine::UiTargets
 
 	bool DrawsIntoHdrUi()
 	{
-		return Frame::Vars::Adopted(Frame::Vars::HdrEnabled()) && static_cast<bool>(ORGHDRDisplay::Get().Slot(ORGHDRDisplay::Texture::Ui));
+		return Frame::Vars::Adopted(Frame::Vars::HdrEnabled()) && static_cast<bool>(HDRDisplayPasses::Get().Slot(HDRDisplayPasses::Texture::Ui));
 	}
 
 	ID3D11Texture2D* BackBufferTexture()

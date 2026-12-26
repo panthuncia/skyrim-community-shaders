@@ -11,7 +11,7 @@
 
 #include "Deferred.h"
 #include "Features/CloudShadows.h"
-#include "Features/CloudShadows/ORGCloudShadows.h"
+#include "Features/CloudShadows/CloudShadowsPasses.h"
 #include "Globals.h"
 #include "EnginePorts/Constants/EngineConstants.h"
 #include "RenderGraph/Native/Native.h"
@@ -197,7 +197,7 @@ namespace DCLF::Features::Sky::SkyDraws
 				// Every registered input is declared, read this frame or not, so a new Publish needs no new client.
 				client->inputs.Declare(a_builder);
 				if (c.shape.cloudShadows) {
-					bindings.cloudShadows = a_builder.ShaderResource(org::ResourceIdentifier(std::string(ORGCloudShadows::kOcclusionId))).View();
+					bindings.cloudShadows = a_builder.ShaderResource(org::ResourceIdentifier(std::string(CloudShadowsPasses::kOcclusionId))).View();
 					bindings.hasCloudShadows = true;
 				}
 				return bindings;
@@ -426,9 +426,9 @@ namespace DCLF::Features::Sky::SkyDraws
 			constexpr std::array<std::uint32_t, 1> kSceneDepthRegister{ 17 };
 			if (a_view == View::Main)
 				a_inputs.Add(Family::RegisteredIdsAt(kSceneDepthRegister));
-			a_inputs.Add(Family::RegisteredIdsAt(Integrations::PhysicalSky::kOrgTextureRegisters));
+			a_inputs.Add(Family::RegisteredIdsAt(Integrations::PhysicalSky::kLatchedTextureRegisters));
 			// The faces read the reflection medium, which their stage follows; the main view reads the main medium.
-			a_inputs.Add(Integrations::PhysicalSky::OrgMediumIds(a_view == View::Face));
+			a_inputs.Add(Integrations::PhysicalSky::LatchedMediumIds(a_view == View::Face));
 		}
 
 		DrawsState& GetState()
@@ -495,14 +495,14 @@ namespace DCLF::Features::Sky::SkyDraws
 				ListInputs(client->inputs, a_shape.view);
 			if (a_shape.view == View::Main && a_shape.cloudShadows)
 				for (std::uint32_t l = 0; l < kCloudLayers; ++l)
-					client->inputs.Add(ORGCloudShadows::PublishedLayerId(static_cast<int>(l)));
+					client->inputs.Add(CloudShadowsPasses::PublishedLayerId(static_cast<int>(l)));
 			client->depth = a_shape.depth >= 0 ? FrameAnchors::EngineTexture(FrameAnchors::Depth(static_cast<std::uint32_t>(a_shape.depth))) : nullptr;
 			if (!client->depth)
 				::RenderGraph::Fatal("sky", std::format("the depth target {} cannot be imported", a_shape.depth));
 			const bool faceClouds = a_shape.view == View::Face && a_shape.cloudShadows;
 			if (faceClouds) {
 				for (std::uint32_t l = 0; l < kCloudLayers; ++l) {
-					client->layers[l] = ORGCloudShadows::ImportLayer(static_cast<int>(l));
+					client->layers[l] = CloudShadowsPasses::ImportLayer(static_cast<int>(l));
 					if (!client->layers[l])
 						::RenderGraph::Fatal("sky", std::format("Cloud Shadows' layer {} cannot be imported", l));
 				}
@@ -605,7 +605,7 @@ namespace DCLF::Features::Sky::SkyDraws
 		state.effects.Prebuild();
 		const bool cloudShadows = globals::features::cloudShadows.loaded;
 		// The sky's pixel stages read Cloud Shadows' occlusion (t25) from the graph.
-		if (cloudShadows && !ORGCloudShadows::Get().IsActive())
+		if (cloudShadows && !CloudShadowsPasses::Get().IsActive())
 			::RenderGraph::Fatal("sky", "Cloud Shadows was not set up on the graph before the sky's clients");
 		// The shapes the views draw with. The main pass writes the deferred pass's first three targets with kMAIN's depth. A face writes
 		// the reflection cubemap with its cube depth.

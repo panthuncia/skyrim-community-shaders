@@ -1,4 +1,4 @@
-# Extended Materials' terrain virtual texture on the render graph (ORGTerrainVT; EnableTerrainVT, on by default): the land at the
+# Extended Materials' terrain virtual texture on the render graph (TerrainVTPasses; EnableTerrainVT, on by default): the land at the
 # player's feet and the LOD land to the horizon, from above and then in a sweep of four headings that each request new pages, near
 # and far. The port logs a health line every 600 frames with land: an error when no feedback came back, no page baked, none baked
 # with the loaded land Drawcall Limit Fix draws, or no draw sampled the texture fails the run (no_log).

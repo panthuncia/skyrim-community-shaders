@@ -12,7 +12,7 @@
 
 #include "Common/OrgResources.hlsli"
 
-// The chain (ORG/ORGPhysicalGlare.cpp) gives heap handles in the push block. Complex values are RG32F: R is real, G
+// The chain (Passes/PhysicalGlare.cpp) gives heap handles in the push block. Complex values are RG32F: R is real, G
 // imaginary.
 #define FFT_RESOURCES(X)                   \
 	X(SRV, Texture2D<float2>, TexInput, 0) \

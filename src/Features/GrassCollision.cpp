@@ -1,7 +1,7 @@
 #include "GrassCollision.h"
 #include "Snapshot/Holders.h"
 #include "SceneRenderer/Gpu/WriterPublish.h"
-#include "GrassCollision/ORGGrassCollision.h"
+#include "GrassCollision/GrassCollisionPasses.h"
 #include "Simulation/Publication.h"
 #include "Snapshot/EngineReads.h"
 #include "Snapshot/FrameCamera.h"
@@ -802,7 +802,7 @@ void GrassCollision::LogColliders(const Block& a_block)
 
 void GrassCollision::EarlyPrepass()
 {
-	auto& graph = ORGGrassCollision::Get();
+	auto& graph = GrassCollisionPasses::Get();
 	if (!graph.IsActive())
 		return;
 
@@ -832,7 +832,7 @@ void GrassCollision::EarlyPrepass()
 
 void GrassCollision::SetupResources()
 {
-	ORGGrassCollision::Get().Setup({ .perFrameBytes = sizeof(PerFrame),
+	GrassCollisionPasses::Get().Setup({ .perFrameBytes = sizeof(PerFrame),
 		.maxBoxes = MAX_BOUNDING_BOXES,
 		.boxStride = sizeof(BoundingBoxPacked),
 		.maxInstances = MAX_COLLISIONS,

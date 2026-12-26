@@ -1,4 +1,4 @@
-// RenderVolumetricClouds: works out the frame's cloud constants and stages them for the cloud passes (ORGVolumetricClouds).
+// RenderVolumetricClouds: works out the frame's cloud constants and stages them for the cloud passes (VolumetricCloudsPasses).
 // It is apart from VolumetricClouds.cpp, which holds the resources and settings.
 
 #include "Features/PhysicalSky.h"
@@ -6,7 +6,7 @@
 #include "Snapshot/FrameCamera.h"
 #include "Snapshot/Publication.h"
 
-#include "Features/PhysicalSky/ORGVolumetricClouds.h"
+#include "Features/PhysicalSky/VolumetricCloudsPasses.h"
 #include "Features/ViewAtmosphere.h"
 #include "Util.h"
 
@@ -264,7 +264,7 @@ void PhysicalSky::StageVolumetricClouds(const VolumetricCloudRenderState& f)
 	cloudData.msTransportExtinction = 1.f - cloudData.msAlbedo * static_cast<float>(lowCloudPhase.MeanCosine());
 	cloudData.msBoundaryWidth = std::clamp(lighting.msBoundaryWidth, 1.f, 200.f);
 	cloudData.msCalibration = CloudMsCoefficients(cloudData.msAlbedo, lowCloudPhase);
-	const ORGVolumetricClouds::Frame frame{ .cloud = &cloudData,
+	const VolumetricCloudsPasses::Frame frame{ .cloud = &cloudData,
 		.textureDim = textureDim,
 		.frameDim = frameDim,
 		.renderW = renderW,
@@ -278,5 +278,5 @@ void PhysicalSky::StageVolumetricClouds(const VolumetricCloudRenderState& f)
 		.ambientPhase = lowCloudPhase.AmbientPhase(cloudData.msAlbedo),
 		.renderCirrus = renderCirrus,
 		.voxelActive = voxelActive };
-	ORGVolumetricClouds::Get().Stage(*this, frame);
+	VolumetricCloudsPasses::Get().Stage(*this, frame);
 }

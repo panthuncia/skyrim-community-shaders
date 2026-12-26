@@ -52,7 +52,7 @@ namespace RenderGraph::Frame
 		return current && current->domain == a_class.domain;
 	}
 
-	std::shared_ptr<org::runtime::ITaskService> OrgTaskService()
+	std::shared_ptr<org::runtime::ITaskService> GraphTaskService()
 	{
 		// Never destroyed, as the scheduler it runs on.
 		// A task that throws is fatal. ORG's tasks never go to the blocking lane: its jobs may wait on the graph's locks (a texture

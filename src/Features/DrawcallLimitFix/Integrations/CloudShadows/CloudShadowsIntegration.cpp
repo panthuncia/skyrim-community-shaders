@@ -8,7 +8,7 @@
 #include "State.h"
 
 #include "Features/CloudShadows.h"
-#include "Features/CloudShadows/ORGCloudShadows.h"
+#include "Features/CloudShadows/CloudShadowsPasses.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 
 namespace DCLF::Integrations::CloudShadows
@@ -25,21 +25,21 @@ namespace DCLF::Integrations::CloudShadows
 			// The sky's mode and climate as the update's capture took them.
 			const auto& snapshot = Snapshot::Current();
 			const auto* frame = snapshot ? snapshot->Block<::CloudShadows::Block>() : nullptr;
-			return frame && Snapshot::Core().fullSky && frame->climate ? ORGCloudShadows::kOcclusionId : std::string_view{};
+			return frame && Snapshot::Core().fullSky && frame->climate ? CloudShadowsPasses::kOcclusionId : std::string_view{};
 		}
 
 		// The main view reads the last copy on any frame while the capture window is current.
 		std::string_view StandingOcclusionId()
 		{
 			auto& cloudShadows = globals::features::cloudShadows;
-			return cloudShadows.loaded && cloudShadows.OcclusionCurrent() ? ORGCloudShadows::kOcclusionId : std::string_view{};
+			return cloudShadows.loaded && cloudShadows.OcclusionCurrent() ? CloudShadowsPasses::kOcclusionId : std::string_view{};
 		}
 
 		void* NoView() { return nullptr; }
 
 		void Install(Api::InstallContext& a_context)
 		{
-			a_context.RegisterFrameTexture({ .name = "cloud shadows occlusion", .textureRegister = kCloudOcclusionRegister, .view = &NoView, .graphResources = { ORGCloudShadows::kOcclusionId }, .graphId = &OcclusionId, .standingGraphId = &StandingOcclusionId });
+			a_context.RegisterFrameTexture({ .name = "cloud shadows occlusion", .textureRegister = kCloudOcclusionRegister, .view = &NoView, .graphResources = { CloudShadowsPasses::kOcclusionId }, .graphId = &OcclusionId, .standingGraphId = &StandingOcclusionId });
 			// Only the sky's own cloud draws read a self shadow (SkyNative.cpp). The scene renderer's draws read the null cubemap.
 			a_context.RegisterFrameTexture({ .name = "cloud shadows self shadow", .textureRegister = kSelfShadowRegister, .view = &NoView });
 		}

@@ -2,7 +2,7 @@
 #include "Snapshot/EngineReads.h"
 #include "Snapshot/FrameCamera.h"
 
-#include "Features/PhysicalSky/ORGVolumetricClouds.h"
+#include "Features/PhysicalSky/VolumetricCloudsPasses.h"
 #include "RenderGraph/Frame/MemoryDemand.h"
 #include "Util.h"
 #include "Utils/GameThread.h"
@@ -182,7 +182,7 @@ void SkyLightning::QuerySource()
 	if (!OwnsWeather() || pendingPhase != Phase::Query)
 		return;
 	// The cloud client dispatches the query, and ReadSource reads it back on a later frame.
-	if (ORGVolumetricClouds::Get().QueueLightningQuery()) {
+	if (VolumetricCloudsPasses::Get().QueueLightningQuery()) {
 		pendingPhase = Phase::Readback;
 		queryStart = time;
 	}
@@ -192,7 +192,7 @@ void SkyLightning::ReadSource(PhysicalSky& sky)
 {
 	// The candidates arrive through a replayable readback. None yet means the query is still in flight.
 	std::array<float4, kCandidates> found{};
-	if (ORGVolumetricClouds::Get().TakeLightningCandidates(found))
+	if (VolumetricCloudsPasses::Get().TakeLightningCandidates(found))
 		SelectSource(sky, found.data());
 }
 

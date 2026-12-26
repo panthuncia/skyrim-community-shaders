@@ -10,7 +10,7 @@
 #include <sstream>
 
 #include "CSEditor/SceneManager/SceneWidgetInterceptor.h"
-#include "Features/PhysicalSky/ORGCloudMaps.h"
+#include "Features/PhysicalSky/CloudMaps.h"
 #include "I18n/I18n.h"
 #include "Util.h"
 #include "Utils/Form.h"
@@ -61,7 +61,7 @@ namespace
 		desc.ArraySize = count;
 		desc.Format = DXGI_FORMAT_R16G16B16A16_FLOAT;
 		desc.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
-		return ORGCloudMaps::MakeTexture2D(desc, name, true);
+		return CloudMaps::MakeTexture2D(desc, name, true);
 	}
 }
 
@@ -250,22 +250,22 @@ void CloudStormManager::Update(NdfTextureManager& textures, const CloudTexture& 
 		height = StormTexture(count, "PhysicalSky::StormHeight");
 		modeling = StormTexture(count, "PhysicalSky::StormModeling");
 	}
-	using Input = ORGCloudMaps::Input;
-	ORGCloudMaps::Work work;
+	using Input = CloudMaps::Input;
+	CloudMaps::Work work;
 	// Each instance writes its own slice through the whole-array views.
 	for (uint32_t i = 0; i < count; ++i) {
-		ORGCloudMaps::Dispatch dispatch{ .step = std::format("storm.{}", i),
-			.order = ORGCloudMaps::kStormOrder + static_cast<std::int32_t>(i),
-			.program = ORGCloudMaps::Program::StormNdf,
+		CloudMaps::Dispatch dispatch{ .step = std::format("storm.{}", i),
+			.order = CloudMaps::kStormOrder + static_cast<std::int32_t>(i),
+			.program = CloudMaps::Program::StormNdf,
 			.inputs = { Input::Srv(sources[i][0]), Input::Srv(sources[i][1]), Input::Srv(sources[i][2]), Input::Srv(sources[i][3]), Input::Srv(sources[i][4]),
-				Input::UavArray(height), Input::UavArray(modeling), Input::SamplerOf(ORGCloudMaps::Sampler::WrapLinear),
+				Input::UavArray(height), Input::UavArray(modeling), Input::SamplerOf(CloudMaps::Sampler::WrapLinear),
 				Input::Latch(), Input::Word(i) },
 			.groups = { kDimension / 8, kDimension / 8, 1 } };
 		dispatch.Constants(active[i]);
 		work.dispatches.push_back(std::move(dispatch));
 	}
 	work.owner = "storm";
-	ORGCloudMaps::Get().Submit(std::move(work));
+	CloudMaps::Get().Submit(std::move(work));
 }
 
 void CloudStormManager::UpdatePlume(CloudStormData& instance, WindState& motion, float2 lowWind, float2 highWind, float lowAltitude, float highAltitude, double time)

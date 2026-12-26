@@ -45,7 +45,7 @@ public:
 	/** @brief True when no DDS was discovered at all. */
 	bool Empty() const { return heightmaps.empty(); }
 
-	/** @brief The cached map's size, 0 before the first load. ORGTerrainShadows holds its texture. */
+	/** @brief The cached map's size, 0 before the first load. TerrainShadowsPasses holds its texture. */
 	uint32_t GetWidth() const { return width; }
 	uint32_t GetHeight() const { return height; }
 	const Metadata* GetCached() const { return cachedHeightmap; }

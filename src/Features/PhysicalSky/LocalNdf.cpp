@@ -1,7 +1,7 @@
 #include "Features/PhysicalSky.h"
 
 #include "CSEditor/SceneManager/SceneWidgetInterceptor.h"
-#include "Features/PhysicalSky/ORGCloudMaps.h"
+#include "Features/PhysicalSky/CloudMaps.h"
 #include "I18n/I18n.h"
 #include "Util.h"
 
@@ -30,7 +30,7 @@ namespace
 		desc.ArraySize = count;
 		desc.Format = DXGI_FORMAT_R16G16B16A16_FLOAT;
 		desc.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
-		return ORGCloudMaps::MakeTexture2D(desc, name, true);
+		return CloudMaps::MakeTexture2D(desc, name, true);
 	}
 }
 
@@ -192,15 +192,15 @@ bool LocalNdfManager::Update(const NdfSettings& settings, NdfTextureManager& tex
 		modeling = CreateLocalTexture(dimension, count, "PhysicalSky::LocalNdfModeling");
 		maximum = CreateLocalTexture(dimension, count, "PhysicalSky::LocalNdfMaximum");
 	}
-	using Input = ORGCloudMaps::Input;
-	ORGCloudMaps::Work work;
+	using Input = CloudMaps::Input;
+	CloudMaps::Work work;
 	// Each layer writes its own slice through the whole-array views. The shader clears every texel it covers.
 	const auto add = [&](std::string a_step, const Parameters& a_data, const std::array<CloudTexture, 3>& a_sources, uint32_t a_slice) {
-		ORGCloudMaps::Dispatch step{ .step = std::move(a_step),
-			.order = ORGCloudMaps::kLocalOrder + static_cast<std::int32_t>(a_slice),
-			.program = ORGCloudMaps::Program::LocalNdf,
+		CloudMaps::Dispatch step{ .step = std::move(a_step),
+			.order = CloudMaps::kLocalOrder + static_cast<std::int32_t>(a_slice),
+			.program = CloudMaps::Program::LocalNdf,
 			.inputs = { Input::Srv(a_sources[0]), Input::Srv(a_sources[1]), Input::Srv(a_sources[2]), Input::UavArray(height),
-				Input::UavArray(modeling), Input::UavArray(maximum), Input::SamplerOf(ORGCloudMaps::Sampler::ClampLinear),
+				Input::UavArray(modeling), Input::UavArray(maximum), Input::SamplerOf(CloudMaps::Sampler::ClampLinear),
 				Input::Latch(), Input::Word(a_slice) },
 			.groups = { (dimension + 7u) / 8u, (dimension + 7u) / 8u, 1 } };
 		step.Constants(a_data);
@@ -219,7 +219,7 @@ bool LocalNdfManager::Update(const NdfSettings& settings, NdfTextureManager& tex
 	if (layers.empty())
 		add("local.empty", Parameters{ .dimension = dimension }, {}, 0);
 	work.owner = "local";
-	ORGCloudMaps::Get().Submit(std::move(work));
+	CloudMaps::Get().Submit(std::move(work));
 	activeAssets = std::move(nextActive);
 	textureRevision = textures.revision;
 	key = std::move(nextKey);

@@ -27,7 +27,7 @@
 #include "EnginePorts/Tripwire/Tripwire.h"
 #include "RenderGraph/PublishedResources.h"
 #include "Features/CloudShadows.h"
-#include "Features/CloudShadows/ORGCloudShadows.h"
+#include "Features/CloudShadows/CloudShadowsPasses.h"
 #include "Features/Effects11.h"
 #include "Features/LinearLighting.h"
 #include "Features/PhysicalSky.h"
@@ -735,7 +735,7 @@ namespace DCLF::Features::Sky::Native
 			c.textures[3] = kSelfShadowFromOcclusion;
 			if (selfShadow) {
 				const auto layer = cloud.layer;
-				const auto id = ORGCloudShadows::PublishedLayerId(layer);
+				const auto id = CloudShadowsPasses::PublishedLayerId(layer);
 				if (id.empty()) {
 					a_why = "a cloud layer with no occlusion texture";
 					return PassResult::Failed;

@@ -13,8 +13,8 @@
 
 #include "CSEditor/EditorWindow.h"
 #include "CSEditor/SceneManager/SceneWidgetInterceptor.h"
-#include "Features/PhysicalSky/ORGCloudInputs.h"
-#include "Features/PhysicalSky/ORGVolumetricClouds.h"
+#include "Features/PhysicalSky/CloudInputs.h"
+#include "Features/PhysicalSky/VolumetricCloudsPasses.h"
 #include "I18n/I18n.h"
 #include "Menu/TextureViewer.h"
 #include "State.h"
@@ -317,7 +317,7 @@ void PhysicalSky::DrawCloudWeatherPreview(bool middle, bool standalone)
 				Util::Text::WrappedSecondary("%s", T(TKEY("cloud_preview_height_legend"), "Black: layer base; white: top of the layer's height range"));
 			const uint32_t component = middle ? std::array{ 1u, 4u, 2u, 3u }[channel] : std::array{ 1u, 2u, 1u, 2u }[channel];
 			const float width = std::max(1.f, std::min(ImGui::GetContentRegionAvail().x, ImGui::GetFontSize() * (standalone ? 32.f : 20.f)));
-			const auto* inputs = ORGVolumetricClouds::LatestInputs();
+			const auto* inputs = VolumetricCloudsPasses::LatestInputs();
 			TextureViewer::Image(!inputs ? FrameAnchors::Texture{} : middle   ? inputs->middleWeather :
 																 channel >= 2 ? inputs->ndfHeight :
 																				inputs->ndfModeling,

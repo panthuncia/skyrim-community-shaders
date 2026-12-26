@@ -9,7 +9,7 @@
 #include "Diagnostics/Capture/Helpers.h"
 #include "I18n/I18n.h"
 #include "TerrainHeightMap.h"
-#include "TerrainShadows/ORGTerrainShadows.h"
+#include "TerrainShadows/TerrainShadowsPasses.h"
 #include "Util.h"
 #include "Utils/DebugSection.h"
 #include "Utils/UI.h"
@@ -188,7 +188,7 @@ std::string TerrainShadows::DescribeState() const
 		{ "cachedFor", cached ? cached->worldspace : "" }, { "loadFailed", cached && cached->loadFailed }, { "size", { heightMap.GetWidth(), heightMap.GetHeight() } },
 		{ "loads", heightMap.GetLoadGeneration() } };
 	j["needsPrecompute"] = needRefresh;
-	j["needsFullRefresh"] = ORGTerrainShadows::Get().NeedsRefresh();
+	j["needsFullRefresh"] = TerrainShadowsPasses::Get().NeedsRefresh();
 	j["nextStripe"] = shadowUpdateIdx;
 	j["timeJump"] = { { "handled", handledTimeJumpRefreshGeneration }, { "asked", Util::GetCompletedCelestialTransitionGeneration() } };
 	return j.dump(1);
@@ -273,20 +273,20 @@ void TerrainShadows::SetupResources()
 {
 	globals::terrainHeightMap->Discover();
 	// Set up without a heightmap too: the volumetric lighting declares the shadow height map whenever this feature is loaded.
-	ORGTerrainShadows::Get().Setup();
+	TerrainShadowsPasses::Get().Setup();
 	if (globals::terrainHeightMap->Empty())
 		logger::info("[ORG] Terrain Shadows: no heightmap is installed, so the render graph has nothing to update");
 }
 
 bool TerrainShadows::IsHeightMapReady()
 {
-	return globals::terrainHeightMap->IsReady() && ORGTerrainShadows::Get().HasHeightmap();
+	return globals::terrainHeightMap->IsReady() && TerrainShadowsPasses::Get().HasHeightmap();
 }
 
 bool TerrainShadows::IsShadowMapReady()
 {
 	// The shadow height map is not the heightmap's until its first refresh ran.
-	return loaded && settings.EnableTerrainShadow && IsHeightMapReady() && !needRefresh && !ORGTerrainShadows::Get().NeedsRefresh();
+	return loaded && settings.EnableTerrainShadow && IsHeightMapReady() && !needRefresh && !TerrainShadowsPasses::Get().NeedsRefresh();
 }
 
 TerrainShadows::PerFrame TerrainShadows::GetCommonBufferData()
@@ -399,7 +399,7 @@ bool TerrainShadows::UpdateShadow(bool a_refreshImmediately)
 		dispatches.push_back(shadowUpdateCBData);
 		shadowUpdateIdx = (shadowUpdateIdx + 1) % maxUpdates;
 	}
-	return ORGTerrainShadows::Get().Submit(dispatches, groupCount, a_refreshImmediately);
+	return TerrainShadowsPasses::Get().Submit(dispatches, groupCount, a_refreshImmediately);
 }
 
 void TerrainShadows::EarlyPrepass()
@@ -418,7 +418,7 @@ void TerrainShadows::EarlyPrepass()
 		return;
 
 	// The render graph asks for refreshes until one ran with the new heightmap's client (its revision is adopted a few frames later).
-	const bool refreshImmediately = needRefresh || timeJumpRefresh || ORGTerrainShadows::Get().NeedsRefresh();
+	const bool refreshImmediately = needRefresh || timeJumpRefresh || TerrainShadowsPasses::Get().NeedsRefresh();
 	needRefresh = false;
 
 	if (UpdateShadow(refreshImmediately) && timeJumpRefresh)

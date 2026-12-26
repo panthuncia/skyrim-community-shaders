@@ -3,7 +3,7 @@
 #endif
 
 // Every handle this program reads comes from one table (ViewAtmosphere/MediumTableList.hlsli), written by
-// ORGViewAtmosphereVolume. The push block holds the shared constants, the table, the grid the dispatch works on and the medium's
+// ViewAtmosphereVolume. The push block holds the shared constants, the table, the grid the dispatch works on and the medium's
 // parameters.
 #define ORG_SHARED_CONSTANTS
 #define ORG_HEADER_RESOURCES

@@ -15,7 +15,7 @@
 #include "FeatureIssues.h"
 #include "Features/Effects11/Editor/Effects11Editor.h"
 #include "Features/Effects11/EffectManager.h"
-#include "Features/Effects11/ORG/ORGFxRuntime.h"
+#include "Features/Effects11/Passes/FxRuntime.h"
 #include "Features/RenderDoc.h"
 #include "Globals.h"
 #include "I18n/I18n.h"
@@ -200,7 +200,7 @@ namespace
 	/** @brief The files only the render graph skips: the effect manager reports its own errors for the others. */
 	std::vector<std::pair<std::string, std::string>> GetGraphOnlySkips()
 	{
-		auto skips = ORGFxRuntime::Get().GraphSkips();
+		auto skips = FxRuntime::Get().GraphSkips();
 		if (!skips.empty()) {
 			const auto errors = EffectManager::GetSingleton().GetAllErrors();
 			std::erase_if(skips, [&](const auto& skip) {

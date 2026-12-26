@@ -2,8 +2,8 @@
 
 #include "EnginePorts/Textures/EngineTextures.h"
 #include "RenderGraph/Native/Native.h"
-#include "TextureStreaming/ORGWindows.h"
-#include "Vram/OrgMemory.h"
+#include "TextureStreaming/GraphWindows.h"
+#include "Vram/GraphMemory.h"
 #include "Vram/OwnImages.h"
 
 #include <OpenRenderGraph/DeviceMemory.h>
@@ -113,7 +113,7 @@ namespace TextureStreaming::Report
 	void Write(std::string_view a_why, const Stats& a_stats, const std::vector<Streamed>& a_streamed)
 	{
 		const auto settings = GetSettings();
-		const auto heaps = Vram::Org::ReadHeaps();
+		const auto heaps = Vram::GraphMemory::ReadHeaps();
 		logger::info("[TextureReport] {}: video memory {:.0f} MiB by the driver, {:.0f} by the controller, of a {:.0f} MiB budget (target {:.0f}); windows may take {:.0f}", a_why,
 			MiB(heaps.local.usage), MiB(a_stats.usedBytes), MiB(a_stats.budgetBytes), MiB(a_stats.targetBytes), MiB(a_stats.allowanceBytes));
 		logger::info("[TextureReport] settings: smallest size {}, limit {} MiB, rate {} MiB/s, distance {} at sharpness {:.2f}, feedback {}, on-screen offset {:.2f}; pulled back {:.2f} mips by distance and {:.2f} on screen",
@@ -150,7 +150,7 @@ namespace TextureStreaming::Report
 		Sum shown, waiting, leaving, leftBehind;
 		Sums holders;
 		largest.clear();
-		for (const auto& window : ORG::LiveWindows()) {
+		for (const auto& window : GraphWindows::LiveWindows()) {
 			if (window.shown) {
 				shown.Add(window.bytes);
 			} else if (window.hiddenSeconds < 0.0) {
@@ -163,7 +163,7 @@ namespace TextureStreaming::Report
 				largest.push_back({ fmt::format("{} (for {:.0f} s, {} holders)", window.path, window.hiddenSeconds, window.holders), window.bytes });
 			}
 		}
-		const auto released = ORG::WaitingForRelease();
+		const auto released = GraphWindows::WaitingForRelease();
 		logger::info("[TextureReport] windows alive: {} shown ({:.0f} MiB), {} waiting to be shown ({:.0f} MiB), {} replaced within {:.0f} s ({:.0f} MiB), {} LEFT BEHIND for longer ({:.0f} MiB), {} let go and not yet released ({:.0f} MiB)",
 			shown.count, MiB(shown.bytes), waiting.count, MiB(waiting.bytes), leaving.count, kLeftBehindSeconds, MiB(leaving.bytes), leftBehind.count, MiB(leftBehind.bytes),
 			released.count, MiB(released.bytes));
@@ -207,7 +207,7 @@ namespace TextureStreaming::Report
 		Sums folders;
 		Sum labelled;
 		std::uint64_t spilled = 0;
-		for (const auto& owner : Vram::Org::ReadOwners()) {
+		for (const auto& owner : Vram::GraphMemory::ReadOwners()) {
 			if (!owner.label.starts_with("Game/Textures"))
 				continue;
 			auto& folder = folders[owner.label];

@@ -1,6 +1,6 @@
 #pragma once
 
-#include "Features/Screenshot/ORGScreenshot.h"
+#include "Features/Screenshot/ScreenshotPasses.h"
 
 #include <array>
 #include <cstdint>
@@ -47,7 +47,7 @@ namespace ScreenshotBurst
 	struct Frame
 	{
 		std::uint32_t index = 0;  // the capture's place in the burst
-		ORGScreenshot::Frame frame;
+		ScreenshotPasses::Frame frame;
 		double timeMs = 0.0;              // the capture's Present, from the burst's first
 		std::vector<std::uint16_t> grid;  // kCellsY rows of kCellsX cell lumas, times 256; empty when the frame was lost
 		std::uint32_t sourceChanges = 0;  // a watch: the source changes before this capture (the window starts again at a change)

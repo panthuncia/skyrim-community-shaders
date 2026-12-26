@@ -4,7 +4,7 @@
 
 #include "Deferred.h"
 #include "Features/Upscaling.h"
-#include "Features/VolumetricLighting/ORGVolumetricLighting.h"
+#include "Features/VolumetricLighting/VolumetricLightingPasses.h"
 #include "Globals.h"
 #include "EnginePorts/ImageSpace/ImageSpace.h"
 #include "EnginePorts/ImageSpace/ImageSpaceBlock.h"
@@ -165,7 +165,7 @@ namespace RenderGraph::Frame::PostChain
 		if (!in || !in->read)
 			return fields;
 		fields.read = true;
-		fields.volumetric = ORGVolumetricLighting::NativeActive();
+		fields.volumetric = VolumetricLightingPasses::NativeActive();
 		fields.sil = in->sil;
 		fields.lensFlares = in->iblf;
 		fields.eof = in->eof;
@@ -218,7 +218,7 @@ namespace RenderGraph::Frame::PostChain
 	std::uint32_t VolumetricParity()
 	{
 		// CS's VL counter: the engine's VL render does not run.
-		return ORGVolumetricLighting::NativeParity();
+		return VolumetricLightingPasses::NativeParity();
 	}
 
 	void OnBegin(Description& a_frame)

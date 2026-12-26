@@ -7,7 +7,7 @@
 
 #include "EnginePorts/Textures/GpuTextures.h"
 #include "Features/HDRDisplay.h"
-#include "Features/HDRDisplay/ORGHDRDisplay.h"
+#include "Features/HDRDisplay/HDRDisplayPasses.h"
 #include "Globals.h"
 #include "RenderGraph/AnchorPasses.h"
 #include "RenderGraph/ImageImport.h"
@@ -1250,7 +1250,7 @@ namespace RenderGraph::Engine::Scaleform::Passes
 						return backBuffer;
 				return AfterUpscale(FrameAnchors::Colour(static_cast<std::uint32_t>(target)));
 			}
-			if (auto owned = ORGHDRDisplay::Get().GraphOf(a_colour)) {
+			if (auto owned = HDRDisplayPasses::Get().GraphOf(a_colour)) {
 				// The graph-owned HDR UI twin, which the composite reads.
 				a_ownId = "cs.scaleform.hdr-ui";
 				return owned;

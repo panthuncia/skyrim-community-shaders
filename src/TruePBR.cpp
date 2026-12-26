@@ -7,7 +7,7 @@
 
 #include "TruePBR/BSLightingShaderMaterialPBR.h"
 #include "TruePBR/BSLightingShaderMaterialPBRLandscape.h"
-#include "TruePBR/ORGGlintsNoise.h"
+#include "TruePBR/GlintsNoise.h"
 
 #include "Features/LinearLighting.h"
 #include "I18n/I18n.h"
@@ -438,12 +438,12 @@ void TruePBR::Prepass()
 
 void TruePBR::PostSetupResources()
 {
-	ORGGlintsNoise::Get().Setup();
+	GlintsNoise::Get().Setup();
 }
 
 void TruePBR::ClearShaderCache()
 {
-	ORGGlintsNoise::Get().ClearShaderCache();
+	GlintsNoise::Get().ClearShaderCache();
 }
 
 void TruePBR::SetupTextureSetData()

@@ -121,7 +121,7 @@ public:
 	* @brief Makes ORG's runtime on a_device with CS's settings (pass statistics, alias logging) applied first, since the runtime
 	* reads them when it is made. The native device calls it when it is created. A failure throws.
 	*/
-	static std::shared_ptr<org::Runtime> CreateOrgRuntime(const rhi::DevicePtr& a_device);
+	static std::shared_ptr<org::Runtime> CreateGraphRuntime(const rhi::DevicePtr& a_device);
 
 	/** @brief Whether the graph is set up. A failed start or a fault is fatal, so this is false only before setup. */
 	bool IsActive() const;

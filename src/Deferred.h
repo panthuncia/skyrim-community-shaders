@@ -101,7 +101,7 @@ public:
 
 	/**
 	 * @brief The defines of the deferred composite's build (DeferredCompositeCS.hlsl) besides the common ones: INTERIOR, and the
-	 * loaded features it reads. ORGDeferredComposite builds with them.
+	 * loaded features it reads. DeferredComposite builds with them.
 	 */
 	static std::vector<std::pair<const char*, const char*>> CompositeDefines(bool a_interior, bool a_ssgiSpecular);
 

@@ -1,7 +1,7 @@
 #pragma once
 
 #include "CloudCaptureWindow.h"
-#include "Features/CloudShadows/ORGCloudShadows.h"
+#include "Features/CloudShadows/CloudShadowsPasses.h"
 #include "Snapshot/FrameSnapshot.h"
 #include "Utils/Game.h"
 
@@ -97,7 +97,7 @@ public:
 	bool occlusionChanged = true;
 
 public:
-	using LayerOpPoint = ORGCloudShadows::LayerOpPoint;
+	using LayerOpPoint = CloudShadowsPasses::LayerOpPoint;
 
 private:
 	Util::FrameChecker frameChecker;
@@ -126,7 +126,7 @@ public:
 	/**
 	 * @brief Clears the cloud occlusion render target for a given cubemap face if not yet cleared this frame.
 	 * @param side Cubemap face index (0-5).
-	 * @param a_point The anchor whose next run does its clears and copies (ORGCloudShadows::QueueLayerOp).
+	 * @param a_point The anchor whose next run does its clears and copies (CloudShadowsPasses::QueueLayerOp).
 	 */
 	void CheckResourcesSide(int side, LayerOpPoint a_point);
 	/**

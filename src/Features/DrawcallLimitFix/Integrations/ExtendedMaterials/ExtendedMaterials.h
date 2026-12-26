@@ -1,7 +1,7 @@
 #pragma once
 
 // Extended Materials' terrain virtual texture in Drawcall Limit Fix's draws. DCLF draws the loaded land of each page Extended Materials
-// asks for, as a view set of its own: a face per page, looking straight down on the page's rectangle, into ORGTerrainVT's land array.
+// asks for, as a view set of its own: a face per page, looking straight down on the page's rectangle, into TerrainVTPasses' land array.
 // Its land, LOD land and the objects that fade into the ground then sample the pages through six frame textures.
 
 #include "SceneRenderer/Api/Feature.h"

@@ -10,7 +10,7 @@
 #include "Overlays/PresetOverlays.h"
 #include "Utils/Game.h"
 
-#include "ORG/ORGFxRuntime.h"
+#include "Passes/FxRuntime.h"
 #include "PresetManager.h"
 #include "SettingManager.h"
 #include "Utils/Logging.h"
@@ -82,7 +82,7 @@ void EffectManager::Apply()
 	Overlays::Manager::GetSingleton().ClearCompiledDefines();
 
 	// The ORG FX runtime reads these effects' variables; it builds again from the reloaded effects.
-	ORGFxRuntime::Get().Invalidate();
+	FxRuntime::Get().Invalidate();
 
 	if (auto& realRain = globals::features::realRain; realRain.loaded)
 		realRain.LoadPresetRaindrops(PresetManager::GetSingleton().GetENBSeriesPath());

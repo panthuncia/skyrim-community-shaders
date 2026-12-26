@@ -32,7 +32,7 @@ namespace SceneRenderer
 	// A load screen's Present runs on another thread, which is not the frame's, so the scene frame's hook claims the thread.
 	// The epochs' submission and other ORG work inside a hook go to their buckets.
 	RenderThreadBudget::RenderThreadBudget() :
-		budget(Budget::Desc{ Site::SceneFrame, Bucket::Other, { Bucket::Submit, Bucket::OrgOverhead }, &EpochSplits })
+		budget(Budget::Desc{ Site::SceneFrame, Bucket::Other, { Bucket::Submit, Bucket::GraphOverhead }, &EpochSplits })
 	{}
 
 	std::string RenderThreadBudget::Report()

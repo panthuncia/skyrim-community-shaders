@@ -10,7 +10,7 @@
 #define EM_LOD_TERRAIN_PALETTE_TEXELS 256.0
 #define EM_VT_BAKE_TILE 144.0
 
-// The pass (C++: ORGTerrainVT) draws every page of a frame into one row of tiles: each page's draw reads its tile's world
+// The pass (C++: TerrainVTPasses) draws every page of a frame into one row of tiles: each page's draw reads its tile's world
 // rectangle and its pixel origin in the row from its own latch region.
 #define ORG_SHARED_CONSTANTS
 #define ORG_HEADER_RESOURCES

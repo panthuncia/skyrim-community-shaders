@@ -4,7 +4,7 @@
 #include "SceneRenderer/Extensions/IntegrationStatus.h"
 
 #include "Features/ExponentialHeightFog.h"
-#include "Features/ExponentialHeightFog/ORGExponentialHeightFog.h"
+#include "Features/ExponentialHeightFog/ExponentialHeightFogPasses.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 
 namespace DCLF::Integrations::ExponentialHeightFog
@@ -18,22 +18,22 @@ namespace DCLF::Integrations::ExponentialHeightFog
 		bool Reads()
 		{
 			// CS_ORG_FOG_DEBUG=2: the scene renderer's draws get no volume.
-			if (ORGExponentialHeightFog::Debug() == 2)
+			if (ExponentialHeightFogPasses::Debug() == 2)
 				return false;
 			const auto& fog = globals::features::exponentialHeightFog;
 			const auto& settings = fog.settings;
 			return fog.loaded && settings.enabled && settings.volumetricFogEnabled && settings.volumetricFogExtinctionScale > 0.0f &&
-			       ORGExponentialHeightFog::Get().Readable();
+			       ExponentialHeightFogPasses::Get().Readable();
 		}
 
-		std::string_view LightScatteringId() { return Reads() ? ORGExponentialHeightFog::kNearIntegratedId : std::string_view{}; }
+		std::string_view LightScatteringId() { return Reads() ? ExponentialHeightFogPasses::kNearIntegratedId : std::string_view{}; }
 
-		std::string_view LightScatteringFarId() { return Reads() ? ORGExponentialHeightFog::kFarIntegratedId : std::string_view{}; }
+		std::string_view LightScatteringFarId() { return Reads() ? ExponentialHeightFogPasses::kFarIntegratedId : std::string_view{}; }
 
 		void Install(Api::InstallContext& a_context)
 		{
-			a_context.RegisterFrameTexture({ .name = "exponential height fog light scattering", .textureRegister = kLightScatteringRegister, .view = &NoView, .graphResources = { ORGExponentialHeightFog::kNearIntegratedId }, .graphId = &LightScatteringId });
-			a_context.RegisterFrameTexture({ .name = "exponential height fog far light scattering", .textureRegister = kLightScatteringFarRegister, .view = &NoView, .graphResources = { ORGExponentialHeightFog::kFarIntegratedId }, .graphId = &LightScatteringFarId });
+			a_context.RegisterFrameTexture({ .name = "exponential height fog light scattering", .textureRegister = kLightScatteringRegister, .view = &NoView, .graphResources = { ExponentialHeightFogPasses::kNearIntegratedId }, .graphId = &LightScatteringId });
+			a_context.RegisterFrameTexture({ .name = "exponential height fog far light scattering", .textureRegister = kLightScatteringFarRegister, .view = &NoView, .graphResources = { ExponentialHeightFogPasses::kFarIntegratedId }, .graphId = &LightScatteringFarId });
 		}
 	}
 

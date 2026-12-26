@@ -154,7 +154,7 @@ namespace StreamlineDetail
 	 */
 	using cs_SetOptions = std::function<sl::Result()>;
 
-	/** @brief Sets the frame's constants and queues the evaluate as the post stage's pass (ORGUpscaling::QueueEvaluate). */
+	/** @brief Sets the frame's constants and queues the evaluate as the post stage's pass (UpscalingPasses::QueueEvaluate). */
 	sl::Result cs_EvaluateFeatureAsPass(sl::Feature a_feature, const sl::ViewportHandle& a_viewport,
 		ID3D11Resource* a_colorIn, ID3D11Resource* a_colorOut, ID3D11Resource* a_depth, ID3D11Resource* a_motionVectors,
 		uint32_t a_renderWidth, uint32_t a_renderHeight, uint32_t a_outputWidth, uint32_t a_outputHeight,

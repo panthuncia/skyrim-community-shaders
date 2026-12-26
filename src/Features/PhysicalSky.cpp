@@ -14,10 +14,10 @@
 #include "CSEditor/SceneManager/SceneSettingsContextRules.h"
 #include "CSEditor/SceneManager/SceneWidgetInterceptor.h"
 #include "Effects11.h"
-#include "Features/PhysicalSky/ORGCloudInputs.h"
-#include "Features/PhysicalSky/ORGCloudMaps.h"
-#include "Features/PhysicalSky/ORGPhysicalSky.h"
-#include "Features/PhysicalSky/ORGVolumetricClouds.h"
+#include "Features/PhysicalSky/CloudInputs.h"
+#include "Features/PhysicalSky/CloudMaps.h"
+#include "Features/PhysicalSky/PhysicalSkyPasses.h"
+#include "Features/PhysicalSky/VolumetricCloudsPasses.h"
 #include "Features/PhysicalSky/PhysicalSkyInternal.h"
 #include "Features/ViewAtmosphere.h"
 #include "I18n/I18n.h"
@@ -415,13 +415,13 @@ void PhysicalSky::Settings::ApplyAerosolOptics()
 
 bool PhysicalSky::VolumetricCloudsEnabled() const
 {
-	return ORGPhysicalSky::FrameValue(settings.enableVolumetricClouds);
+	return PhysicalSkyPasses::FrameValue(settings.enableVolumetricClouds);
 }
 
 bool PhysicalSky::IsActive() const
 {
 	// Needs Linear Lighting, which only Post Processing mode runs. Interiors run only when forced on.
-	if (!loaded || !ORGPhysicalSky::FrameValue(settings.enabled) || PostProcessingMode::Get() != PostProcessingMode::Mode::PostProcessing)
+	if (!loaded || !PhysicalSkyPasses::FrameValue(settings.enabled) || PostProcessingMode::Get() != PostProcessingMode::Mode::PostProcessing)
 		return false;
 	const auto& snapshot = Snapshot::Current();
 	return settings.forceEnableAllInteriorCells || !snapshot || !snapshot->interior;
@@ -433,16 +433,16 @@ void PhysicalSky::SetupResources()
 {
 	D3D11_TEXTURE2D_DESC mainDesc;
 	REX::W32::AsReal(CS_ENGINE_READ(Renderer, Other, globals::game::renderer)->GetRuntimeData().renderTargets[RE::RENDER_TARGETS::kMAIN].texture)->GetDesc(&mainDesc);
-	ORGPhysicalSky::MakeTextures(mainDesc);
+	PhysicalSkyPasses::MakeTextures(mainDesc);
 	atmosphereLutCache.Invalidate();
 	diskPhaseValid = false;
 	SetupVolumetricResources();
 
-	ORGPhysicalSky::Get().Setup();
+	PhysicalSkyPasses::Get().Setup();
 	// After the managers made their maps.
-	ORGCloudMaps::Get().Setup(*this);
+	CloudMaps::Get().Setup(*this);
 	// The cloud renderer reads the generators' outputs.
-	ORGVolumetricClouds::Get().SetInputSource(&ORGCloudInputs::Gather);
+	VolumetricCloudsPasses::Get().SetInputSource(&CloudInputs::Gather);
 }
 
 bool PhysicalSky::CloudInputsReady() const
@@ -520,7 +520,7 @@ void PhysicalSky::Reset()
 	UpdateCloudStorm(worldspaceID);
 	const bool volumetricCloudsActive = IsActive() && VolumetricCloudsEnabled();
 	if (volumetricCloudsActive)
-		ORGVolumetricClouds::WantScreenTargets();
+		VolumetricCloudsPasses::WantScreenTargets();
 	voxelCloudManager.Update(settings.voxelClouds, worldspaceID, volumetricCloudsActive);
 	if (volumetricCloudsActive)
 		localNdfManager.Update(settings.cloudMap, ndfTexManager, worldspaceID);
@@ -801,20 +801,20 @@ void PhysicalSky::PostPostLoad()
 void PhysicalSky::EarlyPrepass()
 {
 	// The adopted revision may have switched the sky or its clouds since Reset.
-	ORGPhysicalSky::Get().BeginFrame(*this);
+	PhysicalSkyPasses::Get().BeginFrame(*this);
 	if (!cbData.enabled)
 		return;
-	ORGPhysicalSky::Get().GenerateLuts(*this);
+	PhysicalSkyPasses::Get().GenerateLuts(*this);
 }
 
 void PhysicalSky::ReflectionsPrepass()
 {
-	ORGPhysicalSky::Get().BeginFrame(*this);
+	PhysicalSkyPasses::Get().BeginFrame(*this);
 }
 
 void PhysicalSky::Prepass()
 {
-	ORGPhysicalSky::Get().BeginFrame(*this);
+	PhysicalSkyPasses::Get().BeginFrame(*this);
 	// A camera cut or a load in the snapshots since the last render restarts the cloud history.
 	if (Snapshot::HistoryBreak())
 		volMainHistoryValid = false;
@@ -881,28 +881,28 @@ void PhysicalSky::Prepass()
 			}
 			if (cloudCrossSectionDirty)
 				RenderCloudCrossSection();
-			// The NDF clouds' voxel noise is a file texture the cloud renderer reads (ORGCloudInputs::Gather).
+			// The NDF clouds' voxel noise is a file texture the cloud renderer reads (CloudInputs::Gather).
 			if (settings.cloudNoise.useVoxelNoise)
 				voxelCloudManager.Noise();
 			// The managers' work this frame is queued; a new step registers the cloud maps client again.
-			ORGCloudMaps::Get().EndFrame();
+			CloudMaps::Get().EndFrame();
 			RenderVolumetricClouds();
 		} else if (VolumetricCloudsEnabled()) {
 			// The cloud noise generates before the renderer is ready, and its work waits for the cloud maps client.
-			ORGCloudMaps::Get().EndFrame();
+			CloudMaps::Get().EndFrame();
 		}
 
 		// The composite of Atmosphere and Fog reads the sky tail. Its medium replaces the aerial perspective.
 		const auto& viewAtmosphere = globals::features::viewAtmosphere;
 		if (viewAtmosphere.settings.enabled && viewAtmosphere.CompositeEnabled())
-			ORGPhysicalSky::Get().GenerateSkyTail(*this);
+			PhysicalSkyPasses::Get().GenerateSkyTail(*this);
 		if (!viewAtmosphere.IsPrepared())
-			ORGPhysicalSky::Get().AccumShadow(*this);
-		ORGPhysicalSky::Get().StageComposite(*this);
+			PhysicalSkyPasses::Get().AccumShadow(*this);
+		PhysicalSkyPasses::Get().StageComposite(*this);
 
 		if (!renderVolumetricClouds) {
 			if (!volumetricNeutralCleared)
-				ORGVolumetricClouds::Get().RequestNeutral();
+				VolumetricCloudsPasses::Get().RequestNeutral();
 			volumetricNeutralCleared = true;
 			volMainHistoryValid = false;
 			volHistoryFrameDim = float2{};

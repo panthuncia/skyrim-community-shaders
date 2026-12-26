@@ -55,7 +55,7 @@ private:
 		float warpCorrelation;
 	};
 	static_assert(sizeof(Parameters) == 208);
-	/** @brief Hands Update's work to ORGCloudMaps as steps. @return True when it finished the pending tile. */
+	/** @brief Hands Update's work to CloudMaps as steps. @return True when it finished the pending tile. */
 	bool Submit(Parameters data, ID3D11ShaderResourceView* source, uint32_t width, uint32_t height, uint32_t mipCount);
 	Parameters requested = {};
 	Parameters generated = {};

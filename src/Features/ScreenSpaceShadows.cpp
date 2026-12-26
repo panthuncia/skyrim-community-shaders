@@ -5,8 +5,8 @@
 #include "Snapshot/Publication.h"
 
 #include "Features/LightLimitFix.h"
-#include "Features/ScreenSpaceShadows/ORGLocalContactShadows.h"
-#include "Features/ScreenSpaceShadows/ORGScreenSpaceShadows.h"
+#include "Features/ScreenSpaceShadows/LocalContactShadows.h"
+#include "Features/ScreenSpaceShadows/ScreenSpaceShadowsPasses.h"
 #include "I18n/I18n.h"
 #include "RenderGraph/Frame/Variables.h"
 #include "State.h"
@@ -248,7 +248,7 @@ void ScreenSpaceShadows::SetupResources()
 	// Normal front-facing visibility and the reversed depth-offset visibility used by back-facing SSS/transmission receivers.
 	desc.Format = DXGI_FORMAT_R8G8_UNORM;
 	desc.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
-	ORGScreenSpaceShadows::Get().Setup(desc);
-	ORGLocalContactShadows::Get().Setup();
+	ScreenSpaceShadowsPasses::Get().Setup(desc);
+	LocalContactShadows::Get().Setup();
 }
 #undef I18N_KEY_PREFIX

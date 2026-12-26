@@ -1,4 +1,4 @@
-// The ORG build (Features/VolumetricLighting/ORGVolumetricLighting): the textures from the heap, SharedData from the shared
+// The ORG build (Features/VolumetricLighting/VolumetricLightingPasses): the textures from the heap, SharedData from the shared
 // constants, and VLData from the port's latch. CBSize and the samplers are never read.
 #define ORG_SHARED_CONSTANTS
 #include "Common/OrgResources.hlsli"

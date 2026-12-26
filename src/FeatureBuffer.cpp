@@ -7,7 +7,7 @@
 #include "Features/DynamicCubemaps.h"
 #include "Features/Effects11.h"
 #include "Features/ExponentialHeightFog.h"
-#include "Features/ExponentialHeightFog/ORGExponentialHeightFog.h"
+#include "Features/ExponentialHeightFog/ExponentialHeightFogPasses.h"
 #include "Features/ExtendedHorizon.h"
 #include "Features/ExtendedMaterials.h"
 #include "Features/ExtendedTranslucency.h"
@@ -56,7 +56,7 @@ namespace
 	ViewAtmosphere::GpuSettings ViewAtmosphereBufferData()
 	{
 		auto data = globals::features::viewAtmosphere.GetCommonBufferData();
-		if (const auto slices = ORGExponentialHeightFog::Get().Slices()) {
+		if (const auto slices = ExponentialHeightFogPasses::Get().Slices()) {
 			data.nearSlices = slices->first;
 			data.middleSlices = slices->second;
 		}

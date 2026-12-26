@@ -20,7 +20,7 @@ namespace Vram
 	 * graph's own ("org.staged-uploads"), "Game/Engine/<kind>" for the engine's resources on the graph ("Engine::TriShape VB" ->
 	 * "Game/Engine/TriShape"); empty otherwise.
 	 */
-	std::string OwnerFromOrgName(std::string_view a_name);
+	std::string OwnerFromResourceName(std::string_view a_name);
 
 	/** @brief The owner a game texture of a_path's folder is labelled with ("Game/Textures/landscape"). The string lives as long as the process. Any thread. */
 	const char* GameTextureOwner(std::string_view a_path);

@@ -7,11 +7,11 @@
 #include <unordered_map>
 #include <vector>
 
-#include "ORGTerrainVT.h"
+#include "TerrainVTPasses.h"
 
 /**
  * @brief Landscape runtime virtual texture (sampling: ExtendedMaterialsTerrainVT.hlsli): a toroidal page table
- * over a BC3 tile pool, filled from depth feedback under an LRU. This is the residency; ORGTerrainVT holds the GPU side.
+ * over a BC3 tile pool, filled from depth feedback under an LRU. This is the residency; TerrainVTPasses holds the GPU side.
  */
 class TerrainVT
 {
@@ -21,7 +21,7 @@ public:
 	static constexpr uint32_t kBorder = 8;                              // EM_VT_BORDER: absorbs an 8x anisotropic footprint (EM_VT_MAX_ANISO)
 	static constexpr uint32_t kTileTexels = kPageTexels + 2 * kBorder;  // 144
 	static constexpr uint32_t kTilesX = 64;  // EM_VT_TILES
-	/// The most rows the pool has (ORGTerrainVT::TileRows). A 1440p view of open terrain requests about 3000 pages.
+	/// The most rows the pool has (TerrainVTPasses::TileRows). A 1440p view of open terrain requests about 3000 pages.
 	static constexpr uint32_t kTilesY = 64;
 	static constexpr uint32_t kTableSize = 64;
 	static constexpr uint32_t kSlices = 4;  // albedo, normal + gloss, RMAOS, height
@@ -82,7 +82,7 @@ public:
 	/**
 	 * @brief Makes the residency empty, for TerrainPages' lane, which owns it from then on. The page table's changes go to a_writes.
 	 */
-	void SetupGraph(ORGTerrainVT::Writes& a_writes, uint32_t a_tileRows);
+	void SetupGraph(TerrainVTPasses::Writes& a_writes, uint32_t a_tileRows);
 
 	/** @brief True once SetupGraph ran. */
 	bool Enabled() const { return enabled; }
@@ -94,7 +94,7 @@ public:
 	std::vector<Page> TakeBakes(const std::function<bool(const Page&)>& bakeable);
 
 	/**
-	 * @brief Notes a baked page as published: the run that baked it encoded its tile and uploaded its page-table entry (ORGTerrainVT).
+	 * @brief Notes a baked page as published: the run that baked it encoded its tile and uploaded its page-table entry (TerrainVTPasses).
 	 * @param complete False when loaded land over the page was missing from the bake: the page shows, and
 	 * bakes again while it is requested.
 	 */
@@ -191,7 +191,7 @@ private:
 	void UploadPageTable();
 
 	bool enabled = false;
-	ORGTerrainVT::Writes* writes = nullptr;
+	TerrainVTPasses::Writes* writes = nullptr;
 
 	std::array<uint32_t, kTableSize * kTableSize * kMips> cpuTable{};
 	uint32_t dirtyMips = 0;

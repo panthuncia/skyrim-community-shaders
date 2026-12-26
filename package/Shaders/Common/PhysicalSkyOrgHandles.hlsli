@@ -3,7 +3,7 @@
 
 // Physical Sky's pixel-stage resources for an ORG engine draw family (Drawcall Limit Fix's sky and water). Physical Sky's
 // header declares them with ORG_HEADER_SRV and ORG_HEADER_SAMPLER. They are too many for the push block, so the draw's latch
-// holds their heap indices. The order is DCLF::Integrations::PhysicalSky's kOrgTextureRegisters (PhysicalSky.h).
+// holds their heap indices. The order is DCLF::Integrations::PhysicalSky's kLatchedTextureRegisters (PhysicalSky.h).
 // In core, not in the feature, so a build without Physical Sky installed still finds it.
 struct PhysSkyOrgHandles
 {

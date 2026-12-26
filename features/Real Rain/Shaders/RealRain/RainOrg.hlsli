@@ -2,7 +2,7 @@
 #define REAL_RAIN_ORG_HLSLI
 
 // What the sky table, the shells and the curtains (DropSkyLight.hlsl, Layers.hlsl, Curtains.hlsl) share
-// (src/Features/RealRain/ORGRealRain.cpp). The Physical Sky, fog and medium resources their headers read are too many for
+// (src/Features/RealRain/RealRainPasses.cpp). The Physical Sky, fog and medium resources their headers read are too many for
 // the push block, so one handle table holds them. Include before every other header, then declare the push block, then
 // expand RAIN_ORG_HEADER_RESOURCES.
 
@@ -11,7 +11,7 @@
 #define VIEW_ATMOSPHERE_ORG_HANDLES
 #include "Common/OrgResources.hlsli"
 
-// Mirrors SkyTable() in ORGRealRain.cpp
+// Mirrors SkyTable() in RealRainPasses.cpp
 #define RAIN_SKY_TABLE(X)                            \
 	X(TexTrLut)                                      \
 	X(TexSvLut)                                      \
@@ -35,7 +35,7 @@ struct RainSkyTable
 };
 #undef RAIN_SKY_TABLE_FIELD
 
-// Mirrors ORGRealRain.cpp's PassValues, written for each run
+// Mirrors RealRainPasses.cpp's PassValues, written for each run
 struct RainPassValues
 {
 	float4 Occlusion[4];  // Camera-relative world to the precipitation occlusion map; rows

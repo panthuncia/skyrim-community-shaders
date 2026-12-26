@@ -9,7 +9,7 @@
 #include "Common/OrgResources.hlsli"
 #include "PostProcessing/common.hlsli"
 
-// The chain (ORG/ORGMotionBlur.cpp) gives heap handles in the push block and the constants
+// The chain (Passes/MotionBlur.cpp) gives heap handles in the push block and the constants
 // (MotionBlur::ReductionPassConstantBuffer) from its latch.
 struct ReductionConstants
 {

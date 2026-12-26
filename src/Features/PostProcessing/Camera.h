@@ -40,7 +40,7 @@ struct Camera : public PostProcessFeature
 
 	/**
 	 * @brief This frame's constants for a pass of a_res pixels: the settings, with the fisheye FOV from Cinematic Camera while
-	 * it drives the lens. The ORG chain latches them (ORG/ORGCamera.cpp).
+	 * it drives the lens. The ORG chain latches them (Passes/Camera.cpp).
 	 */
 	CameraCB Constants(float2 a_res) const;
 };

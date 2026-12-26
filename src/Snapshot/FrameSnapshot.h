@@ -223,7 +223,7 @@ namespace Snapshot
 		FaceTint,     // Snapshot/FaceTint.h, Snapshot::FaceTint::Block
 		WaterPort,    // Features/DrawcallLimitFix/Features/Water/Port/WaterPort.h, DCLF::Features::Water::Port::GameBlock
 		// The post.
-		VolumetricLightingRender,  // Features/VolumetricLighting/ORGVolumetricLighting.h, ORGVolumetricLighting::Block
+		VolumetricLightingRender,  // Features/VolumetricLighting/VolumetricLightingPasses.h, VolumetricLightingPasses::Block
 		// Characters.
 		SkinWetness,  // Features/Skin.h, Skin::WetnessBlock
 		// Camera Latency Fix.

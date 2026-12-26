@@ -1,7 +1,7 @@
 #include "TerrainBlending.h"
 #include "Snapshot/EngineReads.h"
 
-#include "Features/TerrainBlending/ORGTerrainBlending.h"
+#include "Features/TerrainBlending/TerrainBlendingPasses.h"
 
 #include "Diagnostics/Capture/Helpers.h"
 #include "ExtendedMaterials.h"
@@ -88,17 +88,17 @@ void TerrainBlending::SetupResources()
 
 	D3D11_TEXTURE2D_DESC texDesc;
 	REX::W32::AsReal(mainDepth.texture)->GetDesc(&texDesc);
-	ORGTerrainBlending::Get().MakeTerrainDepth(texDesc);
+	TerrainBlendingPasses::Get().MakeTerrainDepth(texDesc);
 
 	depthSRVBackup = REX::W32::AsReal(mainDepth.depthSRV);
 	prepassSRVBackup = REX::W32::AsReal(zPrepassCopy.depthSRV);
 
-	ORGTerrainBlending::Get().Setup();
+	TerrainBlendingPasses::Get().Setup();
 }
 
 ID3D11ShaderResourceView* TerrainBlending::GetBlendedDepthSRV(bool a_16bit) const
 {
-	return ORGTerrainBlending::Get().BlendedDepthSRV(a_16bit);
+	return TerrainBlendingPasses::Get().BlendedDepthSRV(a_16bit);
 }
 
 void TerrainBlending::PostPostLoad()
@@ -109,7 +109,7 @@ void TerrainBlending::PostPostLoad()
 
 std::string TerrainBlending::DescribeState() const
 {
-	const auto& graph = ORGTerrainBlending::Get();
+	const auto& graph = TerrainBlendingPasses::Get();
 	const auto& extendedMaterials = globals::features::extendedMaterials;
 	json j;
 	j["enabledThisFrame"] = FrameEnabled();
@@ -133,13 +133,13 @@ void TerrainBlending::AroundDepthPass(void (*a_render)(bool, bool), bool a1, boo
 	auto& depthStencils = CS_ENGINE_READ(Renderer, CapturePoint, globals::game::renderer)->GetDepthStencilData().depthStencils;
 	auto& mainDepth = depthStencils[RE::RENDER_TARGETS_DEPTHSTENCIL::kMAIN];
 	auto& zPrepassCopy = depthStencils[RE::RENDER_TARGETS_DEPTHSTENCIL::kPOST_ZPREPASS_COPY];
-	auto& graph = ORGTerrainBlending::Get();
+	auto& graph = TerrainBlendingPasses::Get();
 
 	RefreshDepthBackups(*this);
 	eyePosition = Util::GetEyePosition();
 	const auto& extendedMaterials = globals::features::extendedMaterials;
 	// The blend stops in the revision whose readers take the engine's depth instead.
-	useTerrainVT = ORGTerrainBlending::AdoptPages(extendedMaterials.loaded && extendedMaterials.TerrainVTActive());
+	useTerrainVT = TerrainBlendingPasses::AdoptPages(extendedMaterials.loaded && extendedMaterials.TerrainVTActive());
 	// While off too, so the first enable's revision has the inputs for the blend's client.
 	graph.Observe();
 

@@ -64,8 +64,8 @@ namespace
 	template <class State>
 	void SetTimestampMode(State& a_state, org::RecordingTimestampMode a_mode)
 	{
-		if (a_state.orgRuntime)
-			if (const auto& statistics = a_state.orgRuntime->Statistics())
+		if (a_state.graphRuntime)
+			if (const auto& statistics = a_state.graphRuntime->Statistics())
 				statistics->SetSharedTimestamps(a_mode != org::RecordingTimestampMode::Off);
 		a_state.host->SetRecordingTimestampMode(a_mode, org::RecordingTimestampSwitch::RecordAgain);
 	}
@@ -106,8 +106,8 @@ void RenderGraphRuntime::NoteFrameBegin(std::uint64_t a_frame)
 		return;
 	auto& state = *impl;
 	// The deleter takes the frame's posts in one pass.
-	if (state.orgRuntime)
-		state.orgRuntime->WakeDeleter();
+	if (state.graphRuntime)
+		state.graphRuntime->WakeDeleter();
 	RenderGraph::PipelineCache::Tick(state.device);
 	FollowProfilerTimestamps(state);
 	const auto completed = RenderGraph::FrameClock::GpuCompleted();

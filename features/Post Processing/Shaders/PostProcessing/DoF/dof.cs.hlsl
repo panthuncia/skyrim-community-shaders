@@ -110,7 +110,7 @@
 //					http://fileadmin.cs.lth.se/cs/education/edan35/lectures/12dof.pdf
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-// The constants (DoF::DoFCB, filled by ORG/ORGDoF.cpp) are the LATCH entry DoFFrame (struct DoFConstants, with one more word
+// The constants (DoF::DoFCB, filled by Passes/DoF.cpp) are the LATCH entry DoFFrame (struct DoFConstants, with one more word
 // after them), and each field is copied into a static of the same name (ORG_GLOBAL_LATCH_BEGIN). The fields are listed once,
 // in DOF_CB_FIELDS.
 // - BokehSamples is a region of the chain's latch (a raw buffer and a byte offset), which the chain fills each frame with the
