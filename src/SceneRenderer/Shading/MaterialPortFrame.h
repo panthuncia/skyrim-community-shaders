@@ -20,8 +20,8 @@ namespace SceneRenderer::MaterialPort
 	 */
 	struct FrameComponentsWitness
 	{
-		// 13 vanilla words, the contributors' active bits and their witness words.
-		std::array<std::uint32_t, 14 + Extensions::kMaterialContributorWitnessWords> words{};
+		// 9 vanilla words, the contributors' active bits and their witness words.
+		std::array<std::uint32_t, 10 + Extensions::kMaterialContributorWitnessWords> words{};
 		bool operator==(const FrameComponentsWitness&) const = default;
 	};
 

@@ -41,10 +41,6 @@ namespace SceneRenderer::MaterialPort
 		std::uint8_t landSnowZ = 0;
 		std::int32_t landSnowDivisor = 0;
 
-		// PS 6 AmbientSpecular: 16 bytes at 0x14203315c. Not written when SSE Engine Fixes NOPs out this 0x20-byte write
-		// at SetupMaterial +0x8CF in AE or +0x713 in SE, because the fix writes PS 6 in SetupGeometry instead.
-		std::array<float, 4> ambientSpecular{};
-		bool ambientSpecularWritten = true;
 		// SnowRimLightParameters (PS 34): 0x142035590, 0x1420355a8, 0x1420355c0, with .w 1 when 0x1420355d8 is set.
 		std::array<float, 3> snowRim{};
 		std::uint8_t snowRimW = 0;

@@ -27,7 +27,6 @@ namespace SceneRenderer::MaterialPort
 		constexpr std::uint32_t kSoftLighting = 1u << 10;
 		constexpr std::uint32_t kRimLighting = 1u << 11;
 		constexpr std::uint32_t kBackLighting = 1u << 12;
-		constexpr std::uint32_t kAmbientSpecular = 1u << 17;
 		constexpr std::uint32_t kWorldMap = 1u << 18;
 		constexpr std::uint32_t kSnow = 1u << 21;
 		constexpr std::uint32_t kCharacterLight = 1u << 22;
@@ -35,7 +34,6 @@ namespace SceneRenderer::MaterialPort
 		// Lighting variable indices (kLightingVSNames, kLightingPSNames). VS through 0x14202aeb8 +0x50 +i, PS through 0x14202aec0 +0x40 +i.
 		constexpr std::uint32_t kVSLeftEyeCenter = 9;
 		constexpr std::uint32_t kVSRightEyeCenter = 10;
-		constexpr std::uint32_t kPSAmbientSpecular = 6;
 		constexpr std::uint32_t kPSEnvmapData = 21;
 		constexpr std::uint32_t kPSParallaxOccData = 22;
 		constexpr std::uint32_t kPSTintColor = 23;
@@ -61,14 +59,11 @@ namespace SceneRenderer::MaterialPort
 
 		// Module globals SampleVanillaFrame reads, for AE 1.6.1170 and SE 1.5.97. VanillaFrame's comments name each by its AE address.
 		constexpr Engine::Offset kTechniqueByte12{ { 390937 }, { 513196 } };
-		// SetupMaterial's AmbientSpecular write as Engine Fixes computes it. The same 0x20-byte write on each runtime.
-		constexpr Engine::Offset kAmbientSpecularWrite{ { 107298, 0x8cf }, { 100563, 0x713 } };
 		constexpr Engine::Offset kTechniqueByte7{ { 391632 }, { 513692 } };
 		constexpr Engine::Offset kTextureTransformBuffer{ { 391006 }, { 513265 } };  // BSShaderManager::State+0x120
 		constexpr Engine::Offset kLodTexParamsZ{ { 390936 }, { 513195 } };
 		constexpr Engine::Offset kLandSnowZ{ { 391641 }, { 513698 } };
 		constexpr Engine::Offset kLandSnowDivisor{ { 391662 }, { 513712 } };
-		constexpr Engine::Offset kAmbientSpecularGlobal{ { 390997 }, { 513256 } };  // BSShaderManager::State+0xfc
 		constexpr Engine::Offset kSnowRim0{ { 391650 }, { 513704 } };
 		constexpr Engine::Offset kSnowRim1{ { 391653 }, { 513706 } };
 		constexpr Engine::Offset kSnowRim2{ { 391656 }, { 513708 } };
@@ -400,7 +395,10 @@ namespace SceneRenderer::MaterialPort
 			return true;
 		}
 
-		/** @brief After the technique: texcoord offset, the feature flags' writes, the base textures and the IBL colour, in SetupMaterial's order. */
+		/**
+		 * @brief After the technique: texcoord offset, the feature flags' writes, the base textures and the IBL colour, in SetupMaterial's order.
+		 * Without its AmbientSpecular write: the draws read that colour from the frame's lighting, not from a material row.
+		 */
 		void EvaluateFeatures(Port& p, std::uint32_t d, const VanillaFrame& a_frame, bool a_bindBase)
 		{
 			// TexcoordOffset: offset (+0xc/+0x10) and scale (+0x1c/+0x20) of the buffer the frame reads, 8 bytes per buffer.
@@ -423,9 +421,6 @@ namespace SceneRenderer::MaterialPort
 					p.SetFilter(2, 3);
 				}
 			}
-			if ((d & kAmbientSpecular) && a_frame.ambientSpecularWritten)
-				for (std::uint32_t i = 0; i < 4; ++i)
-					p.PSFloat(kPSAmbientSpecular, i, a_frame.ambientSpecular[i]);
 			// Soft and rim lighting: the texture in t12 with textureClampMode, and LightingEffectParams.xy from +0x90 and +0x94.
 			for (const auto flag : { kSoftLighting, kRimLighting }) {
 				if (!(d & flag))
@@ -492,12 +487,6 @@ namespace SceneRenderer::MaterialPort
 		frame.lodTexParamsZ = readByte(kLodTexParamsZ);
 		frame.landSnowZ = readByte(kLandSnowZ);
 		readBytes(&frame.landSnowDivisor, kLandSnowDivisor, sizeof(std::int32_t));
-		readBytes(frame.ambientSpecular.data(), kAmbientSpecularGlobal, sizeof(float) * 4);
-		static const bool ambientSpecularRemoved = [] {
-			const auto* code = reinterpret_cast<const std::uint8_t*>(REL::Offset(kAmbientSpecularWrite).address());
-			return std::all_of(code, code + 0x20, [](std::uint8_t a_byte) { return a_byte == 0x90; });
-		}();
-		frame.ambientSpecularWritten = !ambientSpecularRemoved;
 		readBytes(&frame.snowRim[0], kSnowRim0, sizeof(float));
 		readBytes(&frame.snowRim[1], kSnowRim1, sizeof(float));
 		readBytes(&frame.snowRim[2], kSnowRim2, sizeof(float));
