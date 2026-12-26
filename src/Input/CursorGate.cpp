@@ -260,20 +260,29 @@ namespace Input::CursorGate
 		{
 			if (!Steals(a_window))
 				return g_showWindow(a_window, a_command);
+			// The same change without the focus. Windows has none for SW_SHOWMAXIMIZED, which passes; the rest take no focus.
+			int quiet = SW_SHOWNOACTIVATE;
 			switch (a_command) {
 			case SW_SHOWNORMAL:
-			case SW_SHOW:
 			case SW_SHOWDEFAULT:
+			case SW_RESTORE:
+				break;
+			case SW_SHOW:
+				quiet = SW_SHOWNA;
+				break;
+			case SW_SHOWMINIMIZED:
+				quiet = SW_SHOWMINNOACTIVE;
 				break;
 			default:
 				return g_showWindow(a_window, a_command);
 			}
 			LogHeld("ShowWindow", a_caller);
 			const BOOL visible = IsWindowVisible(a_window);
-			if (Get().background.load(std::memory_order_acquire))
+			const bool background = Get().background.load(std::memory_order_acquire);
+			if (!background || a_command == SW_SHOWMINIMIZED || a_command == SW_RESTORE)
+				g_showWindow(a_window, quiet);
+			if (background && a_command != SW_SHOWMINIMIZED)
 				g_setWindowPos(a_window, HWND_BOTTOM, 0, 0, 0, 0, SWP_SHOWWINDOW | SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
-			else
-				g_showWindow(a_window, a_command == SW_SHOW ? SW_SHOWNA : SW_SHOWNOACTIVATE);
 			return visible;
 		}
 

@@ -261,6 +261,7 @@ void MessageHandler(SKSE::MessagingInterface::Message* message)
 				// The render thread's watchdog, from the first Present after the data loaded (HangWatchdog.h).
 				HangWatchdog::Start();
 				Scheduling::EngineJobs::OnDataLoaded(*Scheduling::TaskFramework::Get().engineJobs);
+				Simulation::OnDataLoaded();
 				Simulation::Lane::OnDataLoaded();
 				Simulation::Physics::OnDataLoaded();
 				UnifiedPresetCatalog::GetSingleton().ShowStartupConflicts();

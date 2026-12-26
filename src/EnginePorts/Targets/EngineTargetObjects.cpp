@@ -525,7 +525,6 @@ namespace RenderGraph::Engine::Targets
 			if (!shapes) {
 				if (!retargeted)
 					return;
-				Tripwire::MarkEngineBindingsDirty();
 				logger::info("[ORG] engine target set: {} targets pointed at new versions of the same shape", retargeted);
 				return;
 			}
@@ -539,7 +538,6 @@ namespace RenderGraph::Engine::Targets
 			// the render side takes its sizes from the adopted variables.
 			GameThread::Write(GameWrite::kScreenSizeAfterResize, [size] { WriteGameScreenSize(size); });
 			state.adoptedSize = size;
-			Tripwire::MarkEngineBindingsDirty();
 			logger::info("[ORG] engine target set: adopted {}x{} ({} targets pointed at new versions)", display.width, display.height, retargeted);
 		}
 	}

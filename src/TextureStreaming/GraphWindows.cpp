@@ -467,27 +467,30 @@ namespace TextureStreaming::GraphWindows
 		return waiting;
 	}
 
-	std::shared_ptr<PendingWindow> Queue(Upload a_upload)
+	std::shared_ptr<PendingWindow> Queue(Upload a_upload, std::string& a_why)
 	{
 		// Gone only while the game exits.
 		if (!RenderGraphRuntime::Get().Host())
 			return nullptr;
-		const auto fail = [&](std::string_view a_why) {
-			RenderGraph::Fatal("texture streaming", std::format("{}: {} ({}x{}, {} mips, format {})", a_upload.path, a_why, a_upload.desc.Width, a_upload.desc.Height,
-														a_upload.desc.MipLevels, static_cast<std::uint32_t>(a_upload.desc.Format)));
+		const auto shape = [&] {
+			return std::format("{}x{}, {} mips, format {}", a_upload.desc.Width, a_upload.desc.Height, a_upload.desc.MipLevels, static_cast<std::uint32_t>(a_upload.desc.Format));
 		};
 		if (a_upload.mips.size() != a_upload.desc.MipLevels || a_upload.mips.empty())
-			fail(std::format("a window with {} mips read", a_upload.mips.size()));
+			RenderGraph::Fatal("texture streaming", std::format("{}: a window with {} mips read ({})", a_upload.path, a_upload.mips.size(), shape()));
 		auto image = AllocateWindow(a_upload.desc, a_upload.path, false);
-		if (!image)
-			fail("no memory for a window");
+		if (!image) {
+			a_why = std::format("no memory for a window ({})", shape());
+			return nullptr;
+		}
 
 		auto item = std::make_shared<Staged>();
 		item->path = a_upload.path;
 		// The image goes with the window.
 		item->window = MakeWindow(a_upload.path, a_upload.desc, std::move(image), &a_upload.mips, std::move(a_upload.shell));
-		if (!item->window)
-			fail("a window could not be shared with D3D11 and the render graph");
+		if (!item->window) {
+			a_why = std::format("a window could not be shared with D3D11 and the render graph ({})", shape());
+			return nullptr;
+		}
 		item->install = std::move(a_upload.install);
 		item->completion = std::make_shared<Completion>();
 		auto completion = item->completion;
