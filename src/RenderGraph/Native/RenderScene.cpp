@@ -403,9 +403,6 @@ namespace RenderGraph::Engine::Native::Scene
 			Deferred::Hooks::Main_RenderShadowMaps::thunk();
 			// +0x395, +0x39C, +0x3A1: the depth pass, the masks, the precipitation.
 			Point<void (*)(bool, bool)>(0x395, 0x395, 0x3B3, "RenderDepth")(a_frame.firstPerson, a_frame.controlDriven);
-			// Guest: the engine signals these after the world and after the first person, whose draws read the live scene. Here the last walk of
-			// it was the depth pass's (the late poses, the player's tree as a plugin left it at the shadow maps).
-			Snapshot::ReleaseWritersInRender(7);
 			Point<void (*)(bool)>(0x39C, 0x39C, 0x3BA, "RenderShadowMasks")(true);
 			Point<void (*)()>(0x3A1, 0x3A1, 0x3BF, "RenderPrecipitation")();
 			ClearWorldTargets(a_frame);
@@ -448,8 +445,6 @@ namespace RenderGraph::Engine::Native::Scene
 			if (snapshot->kind != Snapshot::FrameKind::World)
 				WaterEffects::SetupSunAndSky();
 			const auto prepared = PrepareFrame(a_main, *player, camera, *snapshot);
-			// The engine's place for stage 5 is after the caster selection, before the shadow maps.
-			Snapshot::ReleaseWritersInRender(5);
 			RecordFrame(prepared, camera, a_target);
 			globals::state->EndPerfEvent();
 		}

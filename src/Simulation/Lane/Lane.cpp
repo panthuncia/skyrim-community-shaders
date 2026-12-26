@@ -5,8 +5,6 @@
 #include "Simulation/Lane/LaneInternal.h"
 #include "Simulation/Lane/Physics.h"
 
-#include "EnginePorts/Engine.h"
-#include "RenderGraph/FrameAnchors.h"
 #include "Scheduling/EngineTrace.h"
 #include "Utils/FrameTiming.h"
 #include "Utils/Switches.h"
@@ -55,7 +53,7 @@ namespace Simulation::Lane
 		bool g_flipOwed = true;
 		Window g_window;
 		std::atomic<std::uint64_t> g_totalPasses{ 0 }, g_totalLane{ 0 }, g_totalMainOnly{ 0 };
-		std::atomic<std::uint64_t> g_skips{ 0 }, g_chainSkips{ 0 }, g_earlyStage9{ 0 };
+		std::atomic<std::uint64_t> g_skips{ 0 }, g_chainSkips{ 0 };
 
 		// The engine's timer and time globals.
 		float* g_frameAnimTime = nullptr;  // Main::QFrameAnimTime (SE 516940 / AE 403447)
@@ -262,17 +260,6 @@ namespace Simulation::Lane
 		g_rate.store(std::clamp(a_rate, kRateMin, kRateMax), std::memory_order_relaxed);
 	}
 
-	void BeforePresent()
-	{
-		if (!g_pass.active || !g_pass.lane || RenderGraph::Engine::DrivesFrame() || !::FrameAnchors::IsMainThread())
-			return;
-		// SetJobTaskEvent (SE 68165 / AE 69514) on the main thread sets its own set's event: 1:9, as Main::DrawFrame does after the present.
-		using SetJobTaskEvent = void (*)(std::uint32_t);
-		static const auto setEvent = Fn<SetJobTaskEvent>(68165, 69514);
-		setEvent(9);
-		g_earlyStage9.fetch_add(1, std::memory_order_relaxed);
-	}
-
 	bool MainOnlyPass() noexcept
 	{
 		return g_mainOnly;
@@ -374,8 +361,8 @@ namespace Simulation::Lane
 
 	std::string StatsLine()
 	{
-		return fmt::format("[Lane] totals: {} passes, {} lane steps, {} main-only; {} lane call sites skipped, {} player parts skipped in the frame jobs, {} texture transform flips undone, {} presents released stage 9 early",
-				   g_totalPasses.load(), g_totalLane.load(), g_totalMainOnly.load(), g_skips.load(), g_chainSkips.load(), g_flipsUndone.load(), g_earlyStage9.load()) +
+		return fmt::format("[Lane] totals: {} passes, {} lane steps, {} main-only; {} lane call sites skipped, {} player parts skipped in the frame jobs, {} texture transform flips undone",
+				   g_totalPasses.load(), g_totalLane.load(), g_totalMainOnly.load(), g_skips.load(), g_chainSkips.load(), g_flipsUndone.load()) +
 		       (g_probing ? fmt::format("; hits: {} on the player, {} on others, {} by the player, {} by projectiles", g_hitProbe.onPlayer.load(), g_hitProbe.onNpcs.load(),
 								g_hitProbe.byPlayer.load(), g_hitProbe.byProjectile.load()) :
 							"");

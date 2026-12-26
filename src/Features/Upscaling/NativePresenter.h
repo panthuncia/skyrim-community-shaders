@@ -31,11 +31,8 @@ namespace FrameGen
 		/** @brief Stores the torn-down step, and turns DLSS-G's mode off before every swap chain change from now on. */
 		void SetTornDown(TornDownStep a_tornDown) override;
 
-		/** @brief Nothing: the present copies kFRAMEBUFFER through the ledger. */
-		void CopyFrame(IDXGISwapChain*) override {}
 		/** @brief Sends the frame's work on and waits for the GPU as a present would, so per-frame resources outlive their reads. */
 		void HoldPresent() override;
-		void AfterPresent(bool) override {}
 		/** @brief Logs whether the adopted swap chain has the frame's colour space. The revision that changed it asked for the swap chain. */
 		void SetColorSpace(bool a_hdr) override;
 		std::optional<bool> LayerVsync() const override;

@@ -23,7 +23,6 @@
 #include "RenderGraph/Mode.h"
 #include "ShaderTools/BSShaderHooks.h"
 #include "ShaderTools/LegacyGraphicsCompatibility.h"
-#include "Simulation/Lane/Lane.h"
 #include "StallProbe.h"
 #include "Testing/Testing.h"
 #include "Utils/GameThread.h"
@@ -465,10 +464,9 @@ struct IDXGISwapChain_Present
 
 		FrameAnchors::Run(FrameAnchors::Anchor::Present);
 
-		// The frame's end in the stream, once a frame, after the UI stage's commit (in the present below; after the chain when it did not
-		// present): what DCLF puts in DXVK's stream for the frame (its CPU frame signal), before the present sends the stream on (its
-		// features' Reset, EndFrame, runs after the present); then the render graph's service point (RenderGraphRuntime::ServiceFrameEnd).
-		// After the commit, they follow the UI stage's block in stream order, and their D3D11 work (a flush) is outside the stage's window.
+		// The frame's end, once a frame, after the UI stage's commit (in the present below; after the chain when it did not present): what
+		// DCLF does before the present (its features' Reset, EndFrame, runs after it), then the render graph's service point
+		// (RenderGraphRuntime::ServiceFrameEnd).
 		auto& presenter = FrameGen::ActivePresenter();
 		bool frameEndQueued = false;
 		const auto queueFrameEnd = [&] {
@@ -493,12 +491,11 @@ struct IDXGISwapChain_Present
 			queueFrameEnd();
 			// The frame's epochs still on the submission thread reach the queue before the present. A loading screen's thread
 			// presenting without owning rendering drains too: it copies what the owner's epochs draw.
-			// Native mode: the render owner's present is an entry on the submission thread's queue,
-			// after the frame's epochs, so it does not drain (Native's QueuePresent). Guest mode: the epochs are in DXVK's stream
-			// already, and DXVK's CS thread waits there for the submission thread, so the render owner does not drain either.
+			// The render owner's present is an entry on the submission thread's queue, after the frame's epochs, so it does not drain
+			// (Native's QueuePresent).
 			const bool holdsPresent = globals::features::drawcallLimitFix.loaded && globals::features::drawcallLimitFix.LoadHoldsPresents() &&
 			                          !globals::features::upscaling.IsFrameGenerationActive();
-			// Native keeps the queued present with frame generation on: the swap chain's layer presents on the submission thread.
+			// The present stays queued with frame generation on: the swap chain's layer presents on the submission thread.
 			const bool queuedPresent = !holdsPresent && RenderGraphRuntime::Get().QueuesPresent();
 			if (!queuedPresent)
 				RenderGraphRuntime::Get().DrainSubmissions("the present", true);
@@ -515,31 +512,14 @@ struct IDXGISwapChain_Present
 				RenderGraph::Engine::Native::FreeSlice::AfterPresent(!RenderGraph::Engine::Native::RenderThread::InRoutedRender());
 				return S_OK;
 			}
-			// kFRAMEBUFFER is a CS slot: guest copies its current version into DXVK's back buffer (lane P), native's present copies it.
-			presenter.CopyFrame(sc);
-			// Other plugins' overlays (ImGui menus drawn on the engine's context). Guest mode composites them over the copied frame.
-			// Native mode composes them into a texture that CS's ImGui frame draws from the next frame on.
-			if (RenderGraph::Mode::Guest())
-				RenderGraph::Engine::Tripwire::ForeignDraws::Composite(sc);
-			else if (RenderGraph::Engine::Native::Active())
-				RenderGraph::Engine::Tripwire::ForeignDraws::ComposeNative();
+			// Other plugins' overlays (ImGui menus drawn on the engine's context), composed into a texture that CS's ImGui frame draws from
+			// the next frame on.
+			RenderGraph::Engine::Tripwire::ForeignDraws::ComposeNative();
 			RenderGraph::Engine::Tripwire::ForeignDraws::ServePresentedShot(sc);
-			// Native mode's present is queued: the submission thread stamps it (FrameTiming). Elsewhere the call is the present, and
-			// its time blocked is the wait for the GPU or the display.
-			const bool stampsHere = !RenderGraph::Engine::Native::Active();
-			// The present blocks for the GPU or the display: the engine's jobs waiting for this update's draw run meanwhile.
-			if (stampsHere) {
-				Snapshot::SealBeforePresent();
-				Simulation::Lane::BeforePresent();
-			}
 			GpuFrameTimer::EndFrame();
-			const auto presentCall = std::chrono::steady_clock::now();
+			// The present is queued: the submission thread makes and stamps it (FrameTiming).
 			const auto presented = a_present(sc, si, f);
-			if (stampsHere) {
-				FrameTiming::OnPresented();
-				FrameTiming::AddWaitMs(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - presentCall).count());
-			}
-			// Native: queued driver frees. A present the render thread did not make (a menu's, a loading screen's) frees some here.
+			// Queued driver frees. A present the render thread did not make (a menu's, a loading screen's) frees some here.
 			RenderGraph::Engine::Native::FreeSlice::AfterPresent(!RenderGraph::Engine::Native::RenderThread::InRoutedRender());
 			GpuEventTimers::BeginEvent("mark after native present");
 			GpuEventTimers::EndEvent();
@@ -573,14 +553,13 @@ struct IDXGISwapChain_Present
 			streamline->SetPCLMarker(Streamline::PclMarker::PresentEnd);
 
 		const bool presentSucceeded = SUCCEEDED(retval);
-		// A removed device (DXVK's or native D3D11's Present): the test run ends with device-lost.
+		// A removed device: the test run ends with device-lost.
 		if (retval == DXGI_ERROR_DEVICE_REMOVED || retval == DXGI_ERROR_DEVICE_RESET || retval == DXGI_ERROR_DEVICE_HUNG) {
 			const auto reason = globals::d3d::device ? static_cast<std::uint32_t>(globals::d3d::device->GetDeviceRemovedReason()) : 0u;
 			Testing::ReportDeviceLost(fmt::format("Present returned 0x{:08X}, removed reason 0x{:08X}", static_cast<std::uint32_t>(retval), reason), 0, {}, {});
 		}
 		{
 			ZoneScopedN("CS.Present.SurfaceState");
-			presenter.AfterPresent(presentSucceeded);
 			streamline->CaptureDLSSGPresentState();
 		}
 
@@ -589,7 +568,7 @@ struct IDXGISwapChain_Present
 			RenderGraphRuntime::Get().SealPresented();
 		// CS_ORG_ENGINE_CONSTANTS=1: every anchor of the frame has run, so the frame's captured constants can retire.
 		RenderGraph::Engine::Constants::EndFrame();
-		// Graph modes: the dynamic ring's full chunks of the ended frame go back, outside every stage's window, and the buffer census logs.
+		// The dynamic ring's full chunks of the ended frame go back, outside every stage's window, and the buffer census logs.
 		RenderGraph::Engine::Buffers::EndFrame();
 
 		// Collect the overlay's frame metrics here rather than from its draw path, so hiding the

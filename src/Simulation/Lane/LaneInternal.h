@@ -63,7 +63,7 @@ namespace Simulation::Lane
 		};
 		extern Window g_window;
 		extern std::atomic<std::uint64_t> g_totalPasses, g_totalLane, g_totalMainOnly;
-		extern std::atomic<std::uint64_t> g_skips, g_chainSkips, g_earlyStage9;
+		extern std::atomic<std::uint64_t> g_skips, g_chainSkips;
 
 		// The engine's timer and time globals (Lane.cpp).
 		extern float* g_frameAnimTime;

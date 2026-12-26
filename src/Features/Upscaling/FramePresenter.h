@@ -10,8 +10,6 @@
 #include <mutex>
 #include <optional>
 
-struct IDXGISwapChain;
-
 // How frame generation and the present hook drive the swap chain. FrameGen::Controller and the present hook use the interface;
 // NativePresenter implements it.
 namespace FrameGen
@@ -63,12 +61,8 @@ namespace FrameGen
 
 		/** @name The present hook's per-frame duties, in the order a frame reaches them. Render thread. */
 		/** @{ */
-		/** @brief After the UI stage's commit and before the swap chain's Present: puts the frame into what a_swapChain presents. */
-		virtual void CopyFrame(IDXGISwapChain* a_swapChain) = 0;
 		/** @brief Ends a frame whose present is held: its work is sent on and paced as a present would. */
 		virtual void HoldPresent() = 0;
-		/** @brief After the present, with whether it succeeded. */
-		virtual void AfterPresent(bool a_presented) = 0;
 		/** @brief HDR Display's colour space change for the frame: a_hdr is HDR10, else SDR. */
 		virtual void SetColorSpace(bool a_hdr) = 0;
 		/** @} */

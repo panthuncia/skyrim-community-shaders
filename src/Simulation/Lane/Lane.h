@@ -88,13 +88,6 @@ namespace Simulation::Lane
 	/** @brief Whether this thread is inside a tail writer's span (SetAfterWriter runs at its end). */
 	bool InWriter() noexcept;
 
-	/**
-	* @brief Main thread, in guest and d3d11, right before the swap chain's present, which blocks for the GPU or the display: releases
-	* the frame jobs that wait for the present (stage event 9: list 7 and list 6's end), so they run during that wait instead of after
-	* it, where the main thread would wait for them at the frame-job wait. Only in a pass whose frame jobs run.
-	*/
-	void BeforePresent();
-
 	/** @brief At plugin load, from Simulation::Install: the call-site hooks. Fatal when one can't go in. */
 	void Install();
 
