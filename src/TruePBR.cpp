@@ -16,6 +16,8 @@
 #include "Util.h"
 #include "Utils/DebugSection.h"
 #include "Utils/EditorIDCache.h"
+#include "Utils/GameThread.h"
+#include "Utils/GameWrites.h"
 
 #define I18N_KEY_PREFIX "feature.true_pbr."
 
@@ -257,21 +259,24 @@ void TruePBR::DrawSettings()
 				ImGui::TreePop();
 			}
 			if (wasEdited) {
-				std::lock_guard lock(BSLightingShaderMaterialPBR::AllMutex);
-				for (auto& [material, extensions] : BSLightingShaderMaterialPBR::All) {
-					if (extensions.textureSetData == selectedPbrTextureSet) {
-						material->ApplyTextureSetData(*extensions.textureSetData);
-					}
-				}
-				std::lock_guard landscapeLock(BSLightingShaderMaterialPBRLandscape::AllMutex);
-				for (auto& [material, textureSets] : BSLightingShaderMaterialPBRLandscape::All) {
-					for (uint32_t textureSetIndex = 0; textureSetIndex < BSLightingShaderMaterialPBRLandscape::NumTiles; ++textureSetIndex) {
-						if (textureSets[textureSetIndex] == selectedPbrTextureSet) {
-							const DrawcallLimitFix::MaterialWriteScope written{ material };
-							SetupPBRLandscapeTextureParameters(*material, *textureSets[textureSetIndex], textureSetIndex);
+				// A copy: the sliders can change the set again before the write runs.
+				GameThread::Write(GameWrite::kPBRMaterials, [selected = selectedPbrTextureSet, data = *selectedPbrTextureSet] {
+					std::lock_guard lock(BSLightingShaderMaterialPBR::AllMutex);
+					for (auto& [material, extensions] : BSLightingShaderMaterialPBR::All) {
+						if (extensions.textureSetData == selected) {
+							material->ApplyTextureSetData(data);
 						}
 					}
-				}
+					std::lock_guard landscapeLock(BSLightingShaderMaterialPBRLandscape::AllMutex);
+					for (auto& [material, textureSets] : BSLightingShaderMaterialPBRLandscape::All) {
+						for (uint32_t textureSetIndex = 0; textureSetIndex < BSLightingShaderMaterialPBRLandscape::NumTiles; ++textureSetIndex) {
+							if (textureSets[textureSetIndex] == selected) {
+								const DrawcallLimitFix::MaterialWriteScope written{ material };
+								SetupPBRLandscapeTextureParameters(*material, data, textureSetIndex);
+							}
+						}
+					}
+				});
 			}
 			if (selectedPbrTextureSet != nullptr) {
 				if (Util::Button(T(TKEY("save"), "Save"))) {
@@ -375,12 +380,14 @@ void TruePBR::DrawSettings()
 			}
 			if (wasEdited) {
 				UpdateMaterialObjectBinding(*selectedPbrMaterialObject);
-				std::lock_guard lock(BSLightingShaderMaterialPBR::AllMutex);
-				for (auto& [material, extensions] : BSLightingShaderMaterialPBR::All) {
-					if (extensions.materialObjectData == selectedPbrMaterialObject) {
-						material->ApplyMaterialObjectData(*extensions.materialObjectData);
+				GameThread::Write(GameWrite::kPBRMaterials, [selected = selectedPbrMaterialObject, data = *selectedPbrMaterialObject] {
+					std::lock_guard lock(BSLightingShaderMaterialPBR::AllMutex);
+					for (auto& [material, extensions] : BSLightingShaderMaterialPBR::All) {
+						if (extensions.materialObjectData == selected) {
+							material->ApplyMaterialObjectData(data);
+						}
 					}
-				}
+				});
 			}
 			if (selectedPbrMaterialObject != nullptr) {
 				if (Util::Button(T(TKEY("material_save"), "Save"))) {
