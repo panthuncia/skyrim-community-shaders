@@ -289,15 +289,21 @@ namespace DCLF::Features::ParticleShader
 	const Snapshots::Slot* Snapshots::Take(Record& a_record, std::uint32_t a_blockQuads)
 	{
 		a_record.blockQuads.store(a_blockQuads, std::memory_order_relaxed);
-		const std::uint32_t latest = a_record.latest.load(std::memory_order_acquire);
-		if (latest & kFresh) {
-			if ((latest >> kQuadsShift) <= a_blockQuads)
-				a_record.readSlot = a_record.latest.exchange(a_record.readSlot, std::memory_order_acq_rel) & kSlotMask;
-			else
+		// The writer can publish a bigger snapshot between the test and the exchange, so only the tested word is taken.
+		std::uint32_t latest = a_record.latest.load(std::memory_order_acquire);
+		while (latest & kFresh) {
+			if ((latest >> kQuadsShift) > a_blockQuads) {
 				unfit.fetch_add(1, std::memory_order_relaxed);
+				break;
+			}
+			if (a_record.latest.compare_exchange_weak(latest, a_record.readSlot, std::memory_order_acq_rel, std::memory_order_acquire)) {
+				a_record.readSlot = latest & kSlotMask;
+				break;
+			}
 		}
+		// The taken snapshot can be from before the object got a smaller block.
 		const auto& slot = a_record.slots[a_record.readSlot];
-		if (!slot.sequence) {
+		if (!slot.sequence || slot.quads > a_blockQuads) {
 			withoutSnapshot.fetch_add(1, std::memory_order_relaxed);
 			return nullptr;
 		}
