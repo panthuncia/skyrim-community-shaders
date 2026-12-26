@@ -45,8 +45,6 @@ namespace Simulation::Publication
 		Lane
 	};
 
-	const char* Name(Family a_family) noexcept;
-
 	/** @brief A published step: each family's table. Immutable. */
 	struct Step
 	{

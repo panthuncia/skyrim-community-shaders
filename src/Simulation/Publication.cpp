@@ -61,12 +61,6 @@ namespace Simulation::Publication
 		}
 	}
 
-	const char* Name(Family a_family) noexcept
-	{
-		const auto f = static_cast<std::size_t>(a_family);
-		return f < kFamilies ? kFamilyNames[f] : "?";
-	}
-
 	void RegisterFamily(Family a_family, const Hooks& a_hooks)
 	{
 		g_hooks[static_cast<std::size_t>(a_family)] = a_hooks;
