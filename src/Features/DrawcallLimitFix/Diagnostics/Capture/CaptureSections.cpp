@@ -68,15 +68,7 @@ namespace DCLF::CaptureSections
 		using Capture::Writer;
 		using namespace std::chrono_literals;
 
-		DrawcallLimitFix::CaptureInfo Dclf() { return globals::features::drawcallLimitFix.GetCaptureInfo(); }
-		bool Installed() { return Dclf().installed; }
-
-		/** @brief Whether DCLF does its scene work and draws this session. */
-		bool Runs()
-		{
-			const auto dclf = Dclf();
-			return dclf.installed && dclf.unavailableReason.empty();
-		}
+		bool Installed() { return globals::features::drawcallLimitFix.Installed(); }
 
 		constexpr const char* kNoSceneWork = "DCLF is not running its scene work this session";
 
@@ -105,7 +97,7 @@ namespace DCLF::CaptureSections
 
 		bool PostToSceneLane(std::string_view, LaneJob a_job)
 		{
-			if (!Runs())
+			if (!Installed())
 				return false;
 			LaneJobs().Push(std::move(a_job));
 			WakeScenePass(SceneWake::FrameInput);
@@ -213,7 +205,7 @@ namespace DCLF::CaptureSections
 				if (Installed())
 					a_context.RunOn(Capture::Thread::Game, a_label + "/game-growth.txt",
 						[a_label](Capture::Answer& a_answer) { a_answer.File(a_label + "/game-growth.txt", JoinLines(Integrations::AdvancedSkin::GrowthLines())); });
-				if (!Runs())
+				if (!Installed())
 					return a_context.Note(a_label + "/scene", fmt::format("skipped: {}", kNoSceneWork));
 				a_context.RunOn(Capture::Thread::SceneLane, a_label + "/scene", [a_label](Capture::Answer& a_answer) {
 					auto& coordinator = Scene::Coordinator::Get();
@@ -263,7 +255,7 @@ namespace DCLF::CaptureSections
 		public:
 			std::string Unavailable() const override
 			{
-				return RenderGraphRuntime::Get().IsActive() && Runs() ? std::string{} : "DCLF is not running its scene work on the render graph this session";
+				return RenderGraphRuntime::Get().IsActive() && Installed() ? std::string{} : "DCLF is not running its scene work on the render graph this session";
 			}
 			void Begin(Context& a_context) override
 			{
@@ -291,7 +283,7 @@ namespace DCLF::CaptureSections
 			{
 				sum = {};
 				samples = presents = 0;
-				on = Runs();
+				on = Installed();
 				if (on)
 					PassStatsCapture::active.store(true, std::memory_order_relaxed);
 				else
@@ -688,10 +680,9 @@ namespace DCLF::CaptureSections
 
 		void FillEnvironment(json& a_json)
 		{
-			const auto dclf = Dclf();
 			if (a_json["device"].is_object())
 				a_json["device"]["dclfDrawPath"] = DrawPath();
-			a_json["dclf"] = { { "installed", dclf.installed }, { "unavailableReason", dclf.unavailableReason } };
+			a_json["dclf"] = { { "installed", Installed() } };
 			a_json["switches"] = SwitchSummary();
 			a_json["reducedFeatures"] = ReducedFeatures();
 			a_json["reportInterval"] = Reports::Interval();
@@ -741,7 +732,7 @@ namespace DCLF::CaptureSections
 	void Install()
 	{
 		namespace Sections = ::Diagnostics::Sections;
-		Sections::SetScene({ .step = [] { return Installed() ? std::optional(Scene::FrameView::Get().SceneStep()) : std::nullopt; }, .draws = &Runs });
+		Sections::SetScene({ .step = [] { return Installed() ? std::optional(Scene::FrameView::Get().SceneStep()) : std::nullopt; }, .draws = &Installed });
 		Sections::AddToEnvironment(&FillEnvironment);
 		Sections::AddToFeatures([](json& a_json) { a_json["dclfIntegrations"] = Integrations::StatusLines(); });
 		Capture::SetThread(Capture::Thread::SceneLane, &PostToSceneLane);
@@ -760,7 +751,7 @@ namespace DCLF::CaptureSections
 		});
 
 		// The mesh check adds the object picture to the anchor frame, which frame/contents takes before these begin.
-		Diagnostics::MeshCapture::Install(&Runs);
+		Diagnostics::MeshCapture::Install(&Installed);
 		Capture::Register({ .name = "screen/", .stage = Stage::Contents, .order = 0 }, std::make_unique<ScreenBuffers>());
 		Capture::Register({ .name = "mesh/", .stage = Stage::Contents, .perturbs = Perturbs::Yes, .deadline = 60s, .order = 10 }, std::make_unique<Meshes>());
 		Capture::Register({ .name = "pass-stats.csv", .stage = Stage::Contents, .perturbs = Perturbs::Yes, .order = 20 }, std::make_unique<PassStatistics>());

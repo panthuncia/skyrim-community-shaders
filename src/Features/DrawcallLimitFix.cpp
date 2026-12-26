@@ -2,12 +2,9 @@
 // Lifecycle points forward to Draws/FrameDriver on the render thread.
 #include "DrawcallLimitFix.h"
 #include "DrawcallLimitFix/Diagnostics/Capture/CaptureSections.h"
-#include "Snapshot/EngineReads.h"
-#include "Snapshot/FrameCamera.h"
 #include "Snapshot/PrecipitationOcclusion.h"
 #include "Snapshot/Publication.h"
 
-#include "Deferred.h"
 #include "DrawcallLimitFix/Diagnostics/Install.h"
 #include "DrawcallLimitFix/Diagnostics/PlayerParity.h"
 #include "DrawcallLimitFix/Diagnostics/Reports/FrameSummary.h"
@@ -15,7 +12,6 @@
 #include "DrawcallLimitFix/Diagnostics/TelemetryProfile.h"
 #include "DrawcallLimitFix/Diagnostics/TestHarness.h"
 #include "DrawcallLimitFix/Features/Reflection/ReflectionFaces.h"
-#include "EnginePorts/Tripwire/Tripwire.h"
 #include "Features/DrawcallLimitFix/Features/FeatureList.h"
 #include "Features/DrawcallLimitFix/Features/HiddenNodes/HiddenNodes.h"
 #include "Features/DrawcallLimitFix/Features/LocalLights/LocalShadowLights.h"
@@ -34,7 +30,6 @@
 #include "Menu/CaptureControls.h"
 #include "RemoteControl/GpuCounters.h"
 #include "RenderGraph/Backend.h"
-#include "RenderGraph/BufferRefs.h"
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/Frame/FrameDriver.h"
 #include "RenderGraph/Frame/Variables.h"
@@ -60,7 +55,6 @@
 #include "SceneRenderer/Gpu/SetupPrograms.h"
 #include "SceneRenderer/Gpu/WriterPublish.h"
 #include "SceneRenderer/Handoff/EntryOwnership.h"
-#include "SceneRenderer/Observe/Hooks.h"
 #include "SceneRenderer/Render/CameraCuts.h"
 #include "SceneRenderer/Render/Epochs/GraphConditions.h"
 #include "SceneRenderer/Render/FrameTicket.h"
@@ -69,9 +63,8 @@
 #include "SceneRenderer/Shading/MaterialSources.h"
 #include "SceneRenderer/Shading/MaterialWrites.h"
 #include "ShaderCache.h"
-#include "Snapshot/CopyGroup.h"
-#include "TextureStreaming/Streamer.h"
 #include "Utils/NativeHooks.h"
+#include "Utils/VersionedRelocation.h"
 
 #include "RenderGraph/MemoryWindow.h"
 #include "RenderGraph/RenderGraphRuntime.h"
@@ -90,13 +83,10 @@
 #include "SceneRenderer/Scene/FrameView/FrameView.h"
 #include "SceneRenderer/Settings/Switches.h"
 #include "SceneRenderer/Settings/Toggles.h"
-#include "SceneRenderer/Shading/FrameGlobals.h"
 #include "SceneRenderer/Shading/LightingDescriptors.h"
-#include "Snapshot/ShadowCameras.h"
 #include "State.h"
 
 #include "SceneRenderer/EngineAccess/Capture/LoadedCapture.h"
-#include "SceneRenderer/EngineAccess/Capture/SceneWriter.h"
 
 #include <ORGModuleServices/BackingPool.h>
 
@@ -139,7 +129,7 @@ namespace
 void DrawcallLimitFix::PostLoad()
 {
 	// SceneWriterFramework's election, only when PostPostLoad will install. Without CS's, the engine's stores stay unpatched unless another plugin's SWF elects.
-	if (SupportedGame() && SceneRenderer::SwitchValue(SceneRenderer::Switch::Dclf) != "0")
+	if (SupportedGame())
 		SceneRenderer::SceneWriter::Elect();
 }
 
@@ -163,11 +153,10 @@ namespace
 
 void DrawcallLimitFix::DataLoaded()
 {
-	if (installed)
-		if (auto* ui = RE::UI::GetSingleton()) {
-			static MainMenuSink sink;
-			ui->GetEventSource<RE::MenuOpenCloseEvent>()->AddEventSink(&sink);
-		}
+	if (auto* ui = RE::UI::GetSingleton()) {
+		static MainMenuSink sink;
+		ui->GetEventSource<RE::MenuOpenCloseEvent>()->AddEventSink(&sink);
+	}
 	// Patches another plugin rewrote after SWF's install, each logged with its module, kept for the menu.
 	SceneRenderer::SceneWriter::CheckIntegrity();
 	SceneRenderer::DeclaredTargets::InitShadows();
@@ -178,8 +167,7 @@ void DrawcallLimitFix::GameReset()
 {
 	SceneRenderer::LoadedCapture::Clear();
 	// A load or a new game ends the world that was loaded. The old scene goes before the new world's cells come.
-	if (installed)
-		SceneRenderer::FrameDriver::Get().LeaveWorld();
+	SceneRenderer::FrameDriver::Get().LeaveWorld();
 }
 
 void DrawcallLimitFix::PreparePipelineStages()
@@ -190,7 +178,7 @@ void DrawcallLimitFix::PreparePipelineStages()
 
 void DrawcallLimitFix::StartPipelinePrecompile()
 {
-	if (!installed || !RenderGraphRuntime::Get().IsActive())
+	if (!RenderGraphRuntime::Get().IsActive())
 		return;
 	// The shadow keys need the shadow map format and the Utility shader, which exist once the data has loaded. DataLoaded's
 	// later call then does nothing.
@@ -216,7 +204,7 @@ DrawcallLimitFix::PlayPipelineProgress DrawcallLimitFix::GetPlayPipelineProgress
 
 SceneRenderer::Api::RaySceneAccess DrawcallLimitFix::GetRayScene()
 {
-	return globals::features::drawcallLimitFix.installed ? DCLF::Features::RayScene::Access() : SceneRenderer::Api::RaySceneAccess{};
+	return DCLF::Features::RayScene::Access();
 }
 
 DrawcallLimitFix::PluginLocalMaps DrawcallLimitFix::GetPluginLocalMaps()
@@ -227,8 +215,6 @@ DrawcallLimitFix::PluginLocalMaps DrawcallLimitFix::GetPluginLocalMaps()
 
 DrawcallLimitFix::DrawCounts DrawcallLimitFix::GetDrawCounts()
 {
-	if (!globals::features::drawcallLimitFix.installed)
-		return {};
 	using SceneRenderer::Direct::ViewType;
 	const auto& drawn = SceneRenderer::Direct::LastDrawn();
 	const auto of = [&](ViewType a_view) { return drawn[static_cast<std::size_t>(a_view)]; };
@@ -282,35 +268,18 @@ void DrawcallLimitFix::PostPostLoad()
 	SceneRenderer::SceneWriter::Connect();
 	if (!SupportedGame()) {
 		const auto game = REL::Module::get().version();
-		unavailableReason = fmt::format("DCLF supports Skyrim SE 1.5.97, AE 1.6.1170 and AE 1.7.104 only (this game is {})", game.string("."));
-		logger::info("[DCLF] {}; the game renders natively", unavailableReason);
-		RenderGraph::Engine::Native::RequireDclf(unavailableReason);
-		return;
+		RenderGraph::Engine::Native::RequireDclf(
+			fmt::format("DCLF supports Skyrim SE 1.5.97, AE 1.6.1170 and AE 1.7.104 only (this game is {})", game.string(".")));
 	}
-	// CS_DCLF=0 is the baseline, with nothing installed. Unset means on. The startup switch check fails on it before this.
-	if (SceneRenderer::SwitchValue(SceneRenderer::Switch::Dclf) == "0") {
-		logger::info("[DCLF] CS_DCLF=0; the feature stays off and the game renders natively");
-		return;
-	}
-	// The patch sites DCLF cannot run without, checked before any hook is written. Another plugin's patch at one leaves the game
-	// native rather than half hooked. Optional sites warn and skip at their own install.
-	if (const auto missing = SceneRenderer::SceneWriter::MissingReason(); !missing.empty()) {
-		unavailableReason = missing;
-		logger::warn("[DCLF] {}; the game renders natively", unavailableReason);
-		RenderGraph::Engine::Native::RequireDclf(unavailableReason);
-		return;
-	}
+	// The patch sites DCLF cannot run without, checked before any hook is written. Optional sites warn and skip at their own install.
+	if (const auto missing = SceneRenderer::SceneWriter::MissingReason(); !missing.empty())
+		RenderGraph::Engine::Native::RequireDclf(missing);
 	// Every site DCLF's hooks write. A chained hook needs a CALL there (a skipping one the engine's target or another plugin's hook), and an
 	// inline patch needs the engine's own bytes.
-	// A conflict leaves the game native rather than half hooked.
 	Hooks::Preflight();
 	SceneRenderer::Extensions::PreflightFeatures(DCLF::Features::List());
-	if (const auto conflicts = SceneRenderer::HookSites::Conflicts(); !conflicts.empty()) {
-		unavailableReason = fmt::format("its hooks conflict with another plugin's ({})", conflicts);
-		logger::error("[DCLF] {}; DCLF stays off and the game renders natively", unavailableReason);
-		RenderGraph::Engine::Native::RequireDclf(unavailableReason);
-		return;
-	}
+	if (const auto conflicts = SceneRenderer::HookSites::Conflicts(); !conflicts.empty())
+		RenderGraph::Engine::Native::RequireDclf(fmt::format("its hooks conflict with another plugin's ({})", conflicts));
 	logger::info("[DCLF] hook preflight: {} sites checked, no conflicts", SceneRenderer::HookSites::Checked());
 	// Before the engine's targets are declared, which asks for the device's support.
 	SceneRenderer::FoliageVisibility::Plan();
@@ -355,11 +324,8 @@ void DrawcallLimitFix::PostPostLoad()
 	else
 		logger::warn("[DCLF] featureset: REDUCED by {}; this run does not exercise DCLF's full featureset", reduced);
 	// A hook that passed preflight but failed to attach. The others are already written, and the frame needs DCLF, so this is fatal.
-	if (const auto failed = SceneRenderer::HookSites::Conflicts(); !failed.empty()) {
-		unavailableReason = fmt::format("its hooks did not all install ({})", failed);
-		logger::error("[DCLF] {}", unavailableReason);
-		RenderGraph::Engine::Native::RequireDclf(unavailableReason);
-	}
+	if (const auto failed = SceneRenderer::HookSites::Conflicts(); !failed.empty())
+		RenderGraph::Engine::Native::RequireDclf(fmt::format("its hooks did not all install ({})", failed));
 }
 
 void DrawcallLimitFix::SetupResources()
@@ -367,22 +333,16 @@ void DrawcallLimitFix::SetupResources()
 	// On D3D12 DCLF draws with pulled builds and plain indirect draws only. Anything without a D3D12 port is turned off
 	// by the switches native sets, each named in its log line.
 	const bool d3d12 = ::RenderGraph::Backend::IsD3D12();
-	if (installed && RenderGraphRuntime::Get().IsActive())
+	auto& graph = RenderGraphRuntime::Get();
+	if (graph.IsActive())
 		SceneRenderer::ShaderPrograms::Get().StartPrecompile();
 	// Runs right after the render graph's setup. The hooks went in before any device existed.
 	// Without indirect pipelines there is nothing to draw with, so that is fatal.
-	if (!installed)
-		return;
-	auto& graph = RenderGraphRuntime::Get();
 	if (!graph.Host())
-		unavailableReason = "the render graph has no host";
-	else if (!SceneRenderer::DrawPipelines::Get().Enabled())
-		unavailableReason = "the GPU or driver lacks the indirect pipelines DCLF draws with (see the [DCLF] Indirect pipelines line)";
-	if (!unavailableReason.empty()) {
-		logger::error("[DCLF] {}", unavailableReason);
-		RenderGraph::Engine::Native::RequireDclf(unavailableReason);
-		RenderGraph::Fatal("Drawcall Limit Fix", unavailableReason);
-	}
+		RenderGraph::Engine::Native::RequireDclf("the render graph has no host");
+	if (!SceneRenderer::DrawPipelines::Get().Enabled())
+		RenderGraph::Engine::Native::RequireDclf(
+			"the GPU or driver lacks the indirect pipelines DCLF draws with (see the [DCLF] Indirect pipelines line)");
 	// The device's indirect-command features, read once at DrawPipelines' setup, decide plain draws on D3D12. No switch is set for it.
 	if (d3d12)
 		logger::info("[DCLF] D3D12: on, the GPU pipeline; colour draws with {}",
@@ -393,17 +353,14 @@ void DrawcallLimitFix::SetupResources()
 
 void DrawcallLimitFix::BeforePresent()
 {
-	if (installed)
-		SceneRenderer::FrameDriver::Get().BeforePresent();
+	SceneRenderer::FrameDriver::Get().BeforePresent();
 }
 
 void DrawcallLimitFix::Reset()
 {
-	// The telemetry profile's frame (with DCLF on or off).
+	// The telemetry profile's frame.
 	DCLF::Diagnostics::TelemetryFrame();
 	// Every Present, menus included. The coordinator's queues hold references to attached subtrees and must not grow while the world is not rendered.
-	if (!installed)
-		return;
 	{
 		SceneRenderer::RenderThreadBudget::Hook budget(SceneRenderer::RenderThreadBudget::Site::Present);
 		SceneRenderer::FrameDriver::Get().EndFrame();
@@ -421,21 +378,16 @@ Feature::BootToggleLock DrawcallLimitFix::GetBootToggleLock() const
 
 bool DrawcallLimitFix::ToggleAtBootSetting()
 {
-	if (GetBootToggleLock().note) {
-		logger::info("[DCLF] the on/off toggle is locked; nothing changed");
-		return globals::state->IsFeatureDisabled(GetShortName());
-	}
-	return Feature::ToggleAtBootSetting();
+	logger::info("[DCLF] the on/off toggle is locked; nothing changed");
+	return globals::state->IsFeatureDisabled(GetShortName());
 }
 
 void DrawcallLimitFix::Hooks::Main_Update_Entry::thunk(void* a_stages)
 {
 	NativeHooks::Fired<Main_Update_Entry>();
 	func(a_stages);
-	if (globals::features::drawcallLimitFix.installed) {
-		SceneRenderer::EntryOwnership::Get().AtUpdateEntry();
-		SceneRenderer::Scene::FrameView::Get().DropLeftWorldDeltas();
-	}
+	SceneRenderer::EntryOwnership::Get().AtUpdateEntry();
+	SceneRenderer::Scene::FrameView::Get().DropLeftWorldDeltas();
 }
 
 std::int64_t DrawcallLimitFix::Hooks::Main_Draw_Early::thunk(void*)
@@ -447,8 +399,7 @@ std::int64_t DrawcallLimitFix::Hooks::Main_Draw_Early::thunk(void*)
 	// render's start (Native::Scene::RecordFrame).
 	namespace Water = RenderGraph::Engine::Native::WaterEffects;
 	if (RenderGraph::Engine::Native::Scene::InGameHalf()) {
-		if (globals::features::drawcallLimitFix.installed)
-			SceneRenderer::FrameDriver::Get().SceneGameStart();
+		SceneRenderer::FrameDriver::Get().SceneGameStart();
 	} else {
 		globals::features::drawcallLimitFix.BeginSceneFrame();
 		Water::Render();
@@ -495,8 +446,6 @@ void DrawcallLimitFix::WatchScenePump()
 void DrawcallLimitFix::BeforeShadowMaps()
 {
 	SceneRenderer::RenderThreadBudget::Hook budget(SceneRenderer::RenderThreadBudget::Site::BeforeShadowMaps);
-	if (!installed)
-		return;
 	// The render half covers its game half's shadow view list before anything reads it.
 	DCLF::Features::Shadows::Native::AdoptShadowViews();
 	SceneRenderer::FrameDriver::Get().BeforeShadowMaps();
@@ -505,15 +454,13 @@ void DrawcallLimitFix::BeforeShadowMaps()
 void DrawcallLimitFix::AfterShadowMaps()
 {
 	SceneRenderer::RenderThreadBudget::Hook budget(SceneRenderer::RenderThreadBudget::Site::AfterShadowMaps);
-	if (installed)
-		SceneRenderer::FrameDriver::Get().AfterShadowMaps();
+	SceneRenderer::FrameDriver::Get().AfterShadowMaps();
 }
 
 void DrawcallLimitFix::EarlyPrepass()
 {
 	SceneRenderer::RenderThreadBudget::Hook budget(SceneRenderer::RenderThreadBudget::Site::EarlyPrepass);
-	if (installed)
-		SceneRenderer::FrameDriver::Get().EarlyPrepass();
+	SceneRenderer::FrameDriver::Get().EarlyPrepass();
 }
 
 bool DrawcallLimitFix::OcclusionReady(OcclusionMap a_map)
@@ -521,18 +468,18 @@ bool DrawcallLimitFix::OcclusionReady(OcclusionMap a_map)
 	SceneRenderer::RenderThreadBudget::Hook budget(SceneRenderer::RenderThreadBudget::Site::Occlusion);
 	static_assert(kSkyOcclusion == static_cast<std::uint32_t>(SceneRenderer::Api::OcclusionMap::Sky) &&
 				  kPrecipitationOcclusion == static_cast<std::uint32_t>(SceneRenderer::Api::OcclusionMap::Precipitation));
-	return installed && SceneRenderer::FrameDriver::Get().OcclusionReady(a_map);
+	return SceneRenderer::FrameDriver::Get().OcclusionReady(a_map);
 }
 
 bool DrawcallLimitFix::OcclusionDrawn(OcclusionMap a_map)
 {
 	SceneRenderer::RenderThreadBudget::Hook budget(SceneRenderer::RenderThreadBudget::Site::Occlusion);
-	return installed && SceneRenderer::FrameDriver::Get().OcclusionDrawn(a_map);
+	return SceneRenderer::FrameDriver::Get().OcclusionDrawn(a_map);
 }
 
 bool DrawcallLimitFix::LoadHoldsPresents() const
 {
-	return installed && SceneRenderer::LoadHold::PresentsHeld();
+	return SceneRenderer::LoadHold::PresentsHeld();
 }
 
 void DrawcallLimitFix::OcclusionView(OcclusionMap a_map)
@@ -540,7 +487,7 @@ void DrawcallLimitFix::OcclusionView(OcclusionMap a_map)
 	SceneRenderer::RenderThreadBudget::Hook budget(SceneRenderer::RenderThreadBudget::Site::Occlusion);
 	// The map's camera, from its entry.
 	const auto& map = SceneRenderer::Extensions::OcclusionMapOf(a_map);
-	if (!installed || !map.camera)
+	if (!map.camera)
 		return;
 	SceneRenderer::Api::OcclusionCamera camera;
 	map.camera(camera);
@@ -579,8 +526,7 @@ void DrawcallLimitFix::Hooks::Main_Precipitation_RenderOcclusion::thunk()
 void DrawcallLimitFix::Prepass()
 {
 	SceneRenderer::RenderThreadBudget::Hook budget(SceneRenderer::RenderThreadBudget::Site::Prepass);
-	if (installed)
-		SceneRenderer::FrameDriver::Get().Prepass();
+	SceneRenderer::FrameDriver::Get().Prepass();
 }
 
 void DrawcallLimitFix::Hooks::Main_RenderDepth::thunk(bool a_firstPerson, bool a_a2)
@@ -648,33 +594,28 @@ void DrawcallLimitFix::Hooks::Install()
 	Snapshot::RegisterCapture(&DCLF::Features::Water::Port::CaptureGame);
 	// A world update the cadence renders no frame for still makes its frame-start ticket, which then retires unused.
 	Snapshot::RegisterUnrenderedUpdate([](const Snapshot::FrameSnapshot& a_snapshot) {
-		if (globals::features::drawcallLimitFix.installed && a_snapshot.kind == Snapshot::FrameKind::World)
+		if (a_snapshot.kind == Snapshot::FrameKind::World)
 			SceneRenderer::FrameDriver::Get().UnrenderedUpdate(a_snapshot.id);
 	});
 	// The update's game-side end, after its renders.
 	Snapshot::RegisterUpdateEnd([](const Snapshot::FrameSnapshot&) {
-		if (globals::features::drawcallLimitFix.installed)
-			SceneRenderer::FrameDriver::Get().UpdateEnd();
+		SceneRenderer::FrameDriver::Get().UpdateEnd();
 	});
 	logger::info("[DCLF] Native pass hooks installed");
 }
 
 void DrawcallLimitFix::OnNativeGameHalfStart()
 {
-	if (installed)
-		SceneRenderer::FrameDriver::Get().GameHalfStart();
+	SceneRenderer::FrameDriver::Get().GameHalfStart();
 }
 
 void DrawcallLimitFix::ExpectNativeTicket(std::shared_ptr<const void> a_ticket)
 {
-	if (installed)
-		SceneRenderer::FrameDriver::Get().ExpectTicket(std::static_pointer_cast<const SceneRenderer::FrameTicket>(std::move(a_ticket)));
+	SceneRenderer::FrameDriver::Get().ExpectTicket(std::static_pointer_cast<const SceneRenderer::FrameTicket>(std::move(a_ticket)));
 }
 
 void DrawcallLimitFix::BeginNativeRenderHalf()
 {
-	if (!installed)
-		return;
 	SceneRenderer::RenderThreadBudget::Hook budget(SceneRenderer::RenderThreadBudget::Site::SceneFrame);
 	WatchScenePump();
 	SceneRenderer::FrameDriver::Get().SceneRenderStart();
@@ -683,39 +624,35 @@ void DrawcallLimitFix::BeginNativeRenderHalf()
 
 std::shared_ptr<const void> DrawcallLimitFix::NativeGameTicket() const
 {
-	return installed ? SceneRenderer::FrameDriver::Get().GameTicket() : nullptr;
+	return SceneRenderer::FrameDriver::Get().GameTicket();
 }
 
 void DrawcallLimitFix::NativeTicketSuperseded(const std::shared_ptr<const void>& a_old, const std::shared_ptr<const void>& a_fresh)
 {
-	if (installed && a_old)
+	if (a_old)
 		SceneRenderer::FrameDriver::Get().TicketSuperseded(*static_cast<const SceneRenderer::FrameTicket*>(a_old.get()), static_cast<const SceneRenderer::FrameTicket*>(a_fresh.get()));
 }
 
 void DrawcallLimitFix::OnNativeGameHalfEnd()
 {
-	if (installed)
-		SceneRenderer::FrameDriver::Get().GameHalfEnd();
+	SceneRenderer::FrameDriver::Get().GameHalfEnd();
 }
 
 void DrawcallLimitFix::BeforeOpaquePass()
 {
 	SceneRenderer::RenderThreadBudget::Hook budget(SceneRenderer::RenderThreadBudget::Site::BeforeOpaque);
-	if (installed)
-		SceneRenderer::FrameDriver::Get().BeforeOpaquePass();
+	SceneRenderer::FrameDriver::Get().BeforeOpaquePass();
 }
 
 void DrawcallLimitFix::AfterOpaquePass()
 {
 	SceneRenderer::RenderThreadBudget::Hook budget(SceneRenderer::RenderThreadBudget::Site::AfterOpaque);
-	if (installed)
-		SceneRenderer::FrameDriver::Get().AfterOpaquePass();
+	SceneRenderer::FrameDriver::Get().AfterOpaquePass();
 }
 
 void DrawcallLimitFix::DrawMembranes()
 {
-	if (installed)
-		DCLF::Features::MenuViews::DrawWorldMembranes();
+	DCLF::Features::MenuViews::DrawWorldMembranes();
 }
 
 #define I18N_KEY_PREFIX "feature.drawcall_limit_fix."
@@ -752,20 +689,6 @@ namespace
 void DrawcallLimitFix::DrawSettings()
 {
 	DrawViolationWarning();
-	if (!unavailableReason.empty()) {
-		ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.55f, 0.3f, 1.0f));
-		ImGui::TextUnformatted(T("feature.dclf.not_installed_session", "Not installed this session: everything renders natively."));
-		ImGui::PopStyleColor();
-		ImGui::TextWrapped(T("feature.dclf.not_installed_reason", "Reason: %s"), unavailableReason.c_str());
-		CaptureControls::DrawLink();
-		DrawSceneWriterPanel();
-		return;
-	}
-	if (!installed) {
-		ImGui::TextUnformatted(T("feature.dclf.not_installed_switch", "Not installed (CS_DCLF=0)."));
-		CaptureControls::DrawLink();
-		return;
-	}
 	// Developer tools, under a header a player can leave closed.
 	const auto drawTools = [] {
 		if (ImGui::Button(T("feature.dclf.tools.reload_shaders", "Reload shaders")))
@@ -787,7 +710,7 @@ void DrawcallLimitFix::DrawSettings()
 			RenderGraphMemory::OpenWindow();
 		if (auto _tt = Util::HoverTooltipWrapper())
 			ImGui::TextUnformatted(T("feature.dclf.tools.vram_tooltip",
-				"Opens VRAM attribution: every D3D11 resource and render graph resource (DCLF's tables, pools and targets among them) "
+				"Opens VRAM attribution: every texture and buffer of the game and the render graph (DCLF's tables, pools and targets among them) "
 				"with its owner and the size of its allocation, reconciled against the driver's heap usage."));
 	};
 	// The capture to send back comes first, because a problem report needs it.
@@ -874,7 +797,7 @@ void DrawcallLimitFix::DrawSettings()
 
 void DrawcallLimitFix::SaveSettings(json& o_json)
 {
-	// Not installed, so nothing was seeded and what was loaded is kept as is.
+	// Not installed yet, so nothing was seeded and what was loaded is kept as is.
 	if (!installed) {
 		o_json = savedSettings;
 		return;
@@ -968,7 +891,7 @@ void DrawcallLimitFix::ApplySavedSettings()
 
 void DrawcallLimitFix::ClearShaderCache()
 {
-	// Every live render graph pipeline, whether DCLF is installed or not.
+	// Every live render graph pipeline.
 	RenderGraphRuntime::RequestShaderReload();
 	// The engine-draw families' programs compile with CS's shader defines, which the clear may follow a change of (Effects 11 on or off).
 	SceneRenderer::Family::RebuildAll();
@@ -976,9 +899,6 @@ void DrawcallLimitFix::ClearShaderCache()
 
 void DrawcallLimitFix::NoteMaterialWritten(const RE::BSShaderMaterial* a_material)
 {
-	// Not installed, so nothing drains the captures. Each holds a reference, so the materials and textures would never be freed.
-	if (!globals::features::drawcallLimitFix.installed)
-		return;
 	// CS's PBR materials reach Core through the material-write sink, like the features' write hooks.
 	SceneRenderer::Api::NoteMaterialWritten(a_material);
 }
@@ -1049,18 +969,15 @@ void DrawcallLimitFix::PrecompileDerivedStages(const RE::BSShader& a_utility)
 
 void DrawcallLimitFix::PostSetupResources()
 {
-	if (!installed)
-		return;
 	// After Deferred made its targets and the engine target set is declared: the pipelines are built for these formats from here on.
 	SceneRenderer::DeclaredTargets::Init();
 	// Their clients register before the setup's graph build, so they are in their anchors' graphs before the first world frame.
 	SceneRenderer::Family::RunSetups();
 }
 
-bool DrawcallLimitFix::SwitchedOn() { return SceneRenderer::SwitchOnUnlessZero(SceneRenderer::Switch::Dclf); }
 bool DrawcallLimitFix::DrawsExteriorsOnGpu() const
 {
-	return loaded && SwitchedOn() && !SceneRenderer::Draws::CpuPipelineForCell(SceneRenderer::ActiveToggles(), false);
+	return !SceneRenderer::Draws::CpuPipelineForCell(SceneRenderer::ActiveToggles(), false);
 }
 
 void DrawcallLimitFix::InstallPublishers()
