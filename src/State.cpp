@@ -1209,7 +1209,16 @@ void State::PublishCommonDefines()
 		if (feature->loaded)
 			for (const auto& [name, value] : feature->GetCommonShaderDefines())
 				defines.emplace_back(name, value);
+	std::vector<std::pair<std::string, std::string>> imageSpace;
+	for (auto* feature : Feature::GetFeatureList()) {
+		if (!feature->loaded || !feature->HasShaderDefine(RE::BSShader::Type::ImageSpace))
+			continue;
+		imageSpace.emplace_back(feature->GetShaderDefineName(), "");
+		for (const auto& [name, value] : feature->GetShaderDefineOptions())
+			imageSpace.emplace_back(name, value);
+	}
 	std::scoped_lock lock(shaderDefinesMutex);
+	imageSpaceDefines = std::make_shared<const std::vector<std::pair<std::string, std::string>>>(std::move(imageSpace));
 	featureCommonDefines = std::move(defines);
 	JoinCommonDefines();
 }
@@ -1245,6 +1254,12 @@ std::shared_ptr<const std::vector<std::pair<std::string, std::string>>> State::G
 {
 	std::scoped_lock lock(shaderDefinesMutex);
 	return commonDefines;
+}
+
+std::shared_ptr<const std::vector<std::pair<std::string, std::string>>> State::GetImageSpaceDefines()
+{
+	std::scoped_lock lock(shaderDefinesMutex);
+	return imageSpaceDefines;
 }
 
 std::uint64_t State::GetDefinesRevision()
