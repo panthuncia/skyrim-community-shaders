@@ -274,23 +274,16 @@ namespace SceneRenderer::Family
 		std::uint32_t index = DCLF::GpuTextures::kInvalid;  // otherwise a D3D11 view's import or the null view
 	};
 
-	enum class HeaderResult : std::uint8_t
-	{
-		Ok,
-		Buffer,   // a D3D11 buffer view the graph cannot import
-		Texture,  // could not be imported, or no null view
-	};
-
 	/**
 	 * @brief Render thread. Resolves PS t<a_register> from the frame texture or frame graph buffers registered there
-	 * (Api/FrameBindings.h), as the main view's colour draws read it. Fatal when nothing is registered. a_view gets the view it
-	 * imports, for a failure's message.
+	 * (Api/FrameBindings.h), as the main view's colour draws read it. Fatal when nothing is registered. False when a texture
+	 * could not be imported or the device has no null view. a_view gets the view it imports, for a failure's message.
 	 */
-	HeaderResult ResolveHeader(std::uint32_t a_register, DCLF::GpuTextures::ViewKind a_kind, std::uint32_t a_tag, Header& a_out, Owners& a_owners,
+	bool ResolveHeader(std::uint32_t a_register, DCLF::GpuTextures::ViewKind a_kind, std::uint32_t a_tag, Header& a_out, Owners& a_owners,
 		Util::Outcome* a_failure = nullptr, ID3D11ShaderResourceView** a_view = nullptr);
 
 	/** @brief Resolves a_view as a header would read it: a published id, an import, or the null view of a_kind when a_view is null. */
-	HeaderResult ResolveHeaderView(ID3D11ShaderResourceView* a_view, DCLF::GpuTextures::ViewKind a_kind, std::uint32_t a_tag, Header& a_out, Owners& a_owners,
+	bool ResolveHeaderView(ID3D11ShaderResourceView* a_view, DCLF::GpuTextures::ViewKind a_kind, std::uint32_t a_tag, Header& a_out, Owners& a_owners,
 		Util::Outcome* a_failure = nullptr);
 
 	/**

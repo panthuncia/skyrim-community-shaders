@@ -306,7 +306,7 @@ namespace DCLF::Features::Precipitation
 			const auto tag = GpuTextures::Tag(GpuTextures::Source::FamilyHeader, static_cast<std::uint32_t>(Water::kHeaderRegisters.size()));
 			Family::Header header;
 			Util::Outcome failure;
-			if (Family::ResolveHeaderView(view, Kind::Texture2D, tag, header, a_owners, &failure) != Family::HeaderResult::Ok || !header.publishedId.empty()) {
+			if (!Family::ResolveHeaderView(view, Kind::Texture2D, tag, header, a_owners, &failure) || !header.publishedId.empty()) {
 				NativeRefusals().Report("the raindrop texture could not be imported", GpuTextures::DescribeFailure(view, RealRain::kRaindropTextureSlot, failure));
 				return false;
 			}

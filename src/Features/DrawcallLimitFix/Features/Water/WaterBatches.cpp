@@ -64,13 +64,8 @@ namespace DCLF::Features::Water
 				Family::Header header;
 				Util::Outcome failure;
 				ID3D11ShaderResourceView* view = nullptr;
-				const auto result = Family::ResolveHeader(kHeaderRegisters[h], kHeaderKinds[h], GpuTextures::Tag(GpuTextures::Source::FamilyHeader, static_cast<std::uint32_t>(h)),
-					header, a_run.owners, &failure, &view);
-				if (result == Family::HeaderResult::Buffer) {
-					Refusals().Report(std::format("a {} batch whose t{} is a D3D11 buffer no graph pass publishes", NameOf(a_view), kHeaderRegisters[h]));
-					return false;
-				}
-				if (result != Family::HeaderResult::Ok) {
+				if (!Family::ResolveHeader(kHeaderRegisters[h], kHeaderKinds[h], GpuTextures::Tag(GpuTextures::Source::FamilyHeader, static_cast<std::uint32_t>(h)),
+						header, a_run.owners, &failure, &view)) {
 					Refusals().Report(std::format("a {} batch whose t{} could not be imported", NameOf(a_view), kHeaderRegisters[h]),
 						GpuTextures::DescribeFailure(view, kHeaderRegisters[h], failure));
 					return false;
