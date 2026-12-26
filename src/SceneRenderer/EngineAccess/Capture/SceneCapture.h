@@ -357,7 +357,7 @@ namespace SceneRenderer::SceneCapture
 		std::variant<NodeRecord, PropertyRecord, AlphaRecord, GeometryRecord> record;
 		// A property or alpha swap carries the whole leaf, applied as a capture.
 		std::shared_ptr<const Records> leaf;
-		// NextSequence after the write. An update numbered before a capture's start is in it.
+		// NextSequence after the write and before the values were read. An update numbered before a capture's start is in it.
 		std::uint64_t sequence = 0;
 		// A hidden store's site index, else ~0u.
 		std::uint32_t hiddenSite = ~0u;
@@ -387,7 +387,8 @@ namespace SceneRenderer::SceneCapture
 
 	/**
 	 * @brief Every capture or event numbered below it was pushed before this call: no SequenceHold open then held a lower number. A
-	 * reader that collects after the call has every such event. Any thread.
+	 * reader that collects after the call has every such event, but for a detach that waits for its attach (SceneTracker::PushDetached):
+	 * it only takes out records older than its number, however late it comes. Any thread.
 	 */
 	std::uint64_t SequenceFloor();
 

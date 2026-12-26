@@ -1,5 +1,6 @@
 #pragma once
 
+#include "SceneRenderer/EngineAccess/Capture/ChangeOrder.h"
 #include "SceneRenderer/EngineAccess/Capture/PushStack.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneCapture.h"
 
@@ -81,8 +82,19 @@ namespace SceneRenderer
 		void PushHeldDetaches();
 		/** @brief How many times the held detaches were pushed. */
 		static std::uint64_t HeldDetachRounds();
+		/** @brief A hook's values, after its write: a_read makes the SceneCapture::Update from the live object. Any thread. */
+		template <class Read>
+		void PushWritten(Read&& a_read)
+		{
+			ChangeOrder::PushNumbered<SceneCapture::SequenceHold>(&SceneCapture::NextSequence, std::forward<Read>(a_read),
+				[&](SceneCapture::Update&& a_update, std::uint64_t a_number) {
+					a_update.sequence = a_number;
+					PushUpdate(std::move(a_update));
+				});
+		}
 		/**
-		 * @brief A hook's values, after its write. On the same stack as attaches and detaches, so a reused address never gets an earlier object's values.
+		 * @brief An update numbered by the caller, whose SequenceHold is open. On the same stack as attaches and detaches, so a reused address
+		 * never gets an earlier object's values.
 		 */
 		void PushUpdate(SceneCapture::Update&& a_update, std::vector<RE::NiPointer<RE::NiRefObject>>&& a_pins = {});
 		/**

@@ -362,6 +362,7 @@ namespace SceneRenderer
 		event->unheldExit = unheldExit;
 		event->detachedRoot = a_child;
 		CollectAncestors(a_child, event->ancestors);
+		const SceneCapture::SequenceHold hold;
 		// Numbered at the hook, so a capture of the subtree back in the world outranks it however late a held detach is pushed. Numbered last,
 		// since another thread's capture still finds the subtree in place until the hook returns, and one numbered later than this would keep it.
 		event->sequence = SceneCapture::NextSequence();
@@ -436,8 +437,6 @@ namespace SceneRenderer
 		event->type = EventType::Updated;
 		event->update = std::move(a_update);
 		event->pins = std::move(a_pins);
-		if (!event->update.sequence)
-			event->update.sequence = SceneCapture::NextSequence();
 		Push(event);
 	}
 

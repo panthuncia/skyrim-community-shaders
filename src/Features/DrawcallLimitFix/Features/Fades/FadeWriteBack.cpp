@@ -95,7 +95,7 @@ namespace DCLF::Features::Fades
 				fields |= SceneCapture::NodeRecord::kFadeLevel;
 			}
 			// Keeps the mirror current. This is a plain update, not a fade event.
-			SceneTracker::Get().PushUpdate(SceneCapture::Update{ fields, SceneCapture::CaptureNodeFields(*static_cast<const RE::NiAVObject*>(store.node), fields) });
+			SceneTracker::Get().PushWritten([&] { return SceneCapture::Update{ fields, SceneCapture::CaptureNodeFields(*static_cast<const RE::NiAVObject*>(store.node), fields) }; });
 			// The simulation publication's scene family takes the node's geometries' fade and sort again at the next take.
 			ScenePublish::NoteFade(store.node);
 			++applied;
