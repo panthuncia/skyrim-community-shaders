@@ -1,29 +1,6 @@
 cmake_minimum_required(VERSION 3.21)
 project(DclfCpuTests LANGUAGES CXX)
 enable_testing()
-# What a water draw comes to in each frame, against GetRenderPasses.
-add_executable(DclfWaterPassesTests WaterPassesTests.cpp)
-target_compile_features(DclfWaterPassesTests PRIVATE cxx_std_20)
-target_include_directories(DclfWaterPassesTests PRIVATE ../../src)
-add_test(NAME DclfWaterPassesTests COMMAND DclfWaterPassesTests)
-add_executable(DclfPortalProgramModelTests PortalProgramModelTests.cpp)
-target_compile_features(DclfPortalProgramModelTests PRIVATE cxx_std_20)
-target_include_directories(DclfPortalProgramModelTests PRIVATE ../../src)
-add_test(NAME DclfPortalProgramModelTests COMMAND DclfPortalProgramModelTests)
-add_executable(DclfStreamingPolicyTests StreamingPolicyTests.cpp)
-target_compile_features(DclfStreamingPolicyTests PRIVATE cxx_std_20)
-target_include_directories(DclfStreamingPolicyTests PRIVATE ../../src)
-add_test(NAME DclfStreamingPolicyTests COMMAND DclfStreamingPolicyTests)
-# A skin's one index list, against the engine's rule for each of its partitions.
-add_executable(DclfSkinIndicesTests SkinIndicesTests.cpp)
-target_compile_features(DclfSkinIndicesTests PRIVATE cxx_std_20)
-target_include_directories(DclfSkinIndicesTests PRIVATE ../../src)
-add_test(NAME DclfSkinIndicesTests COMMAND DclfSkinIndicesTests)
-# A graph program's own defines and the common ones, at each of its builds.
-add_executable(DclfCommonDefinesTests CommonDefinesTests.cpp)
-target_compile_features(DclfCommonDefinesTests PRIVATE cxx_std_20)
-target_include_directories(DclfCommonDefinesTests PRIVATE ../../src)
-add_test(NAME DclfCommonDefinesTests COMMAND DclfCommonDefinesTests)
 # The tests assert in every configuration.
 foreach(
     flags
@@ -33,169 +10,73 @@ foreach(
 )
     string(REGEX REPLACE "[/-]DNDEBUG" "" ${flags} "${${flags}}")
 endforeach()
-add_executable(
-    DclfOwnerValuesTests
-    OwnerValuesTests.cpp
-    ../../src/Features/DrawcallLimitFix/Integrations/AdvancedSkin/OwnerValues.h
-)
-target_compile_features(DclfOwnerValuesTests PRIVATE cxx_std_20)
-target_include_directories(DclfOwnerValuesTests PRIVATE ../../src)
-add_test(NAME DclfOwnerValuesTests COMMAND DclfOwnerValuesTests)
-# These need headers of a build's vcpkg tree, ankerl's unordered_dense among them: configure with
+# From a build's vcpkg tree: configure with
 # -DCMAKE_PREFIX_PATH=<build>/vcpkg_installed/x64-windows-static-md-release.
-find_package(unordered_dense CONFIG)
-if(unordered_dense_FOUND)
-    add_executable(DclfPortalBytecodeTests PortalBytecodeTests.cpp)
-    target_compile_features(DclfPortalBytecodeTests PRIVATE cxx_std_20)
-    target_include_directories(DclfPortalBytecodeTests PRIVATE ../../src)
-    add_test(NAME DclfPortalBytecodeTests COMMAND DclfPortalBytecodeTests)
-    target_link_libraries(
-        DclfPortalBytecodeTests
-        PRIVATE unordered_dense::unordered_dense
-    )
-    # The scene tree: every order of a small engine's messages, against the engine and against the plain scene that checks it in the game.
-    add_executable(DclfSceneTreeTests SceneTreeTests.cpp)
-    target_compile_features(DclfSceneTreeTests PRIVATE cxx_std_20)
+find_package(unordered_dense CONFIG REQUIRED)
+find_package(fmt CONFIG REQUIRED)
+function(dclf_test name source)
+    add_executable(${name} ${source})
+    target_compile_features(${name} PRIVATE cxx_std_20)
     target_include_directories(
-        DclfSceneTreeTests
-        PRIVATE ../../src ../../extern/ORGModuleServices/include
+        ${name}
+        PRIVATE
+            ../../src
+            ../../extern/ORGModuleServices/include
+            ../../extern/OpenRenderGraph/include
     )
-    target_link_libraries(
-        DclfSceneTreeTests
-        PRIVATE unordered_dense::unordered_dense
-    )
-    add_test(NAME DclfSceneTreeTests COMMAND DclfSceneTreeTests)
-    # The write hooks' values: every order of a small engine's threads.
-    add_executable(DclfSceneWritesTests SceneWritesTests.cpp)
-    target_compile_features(DclfSceneWritesTests PRIVATE cxx_std_20)
-    target_include_directories(
-        DclfSceneWritesTests
-        PRIVATE ../../src ../../extern/ORGModuleServices/include
-    )
-    target_link_libraries(
-        DclfSceneWritesTests
-        PRIVATE unordered_dense::unordered_dense
-    )
-    add_test(NAME DclfSceneWritesTests COMMAND DclfSceneWritesTests)
-    # The object records with the repeats left out, against every one of them sent.
-    add_executable(DclfObjectRecordsTests ObjectRecordsTests.cpp)
-    target_compile_features(DclfObjectRecordsTests PRIVATE cxx_std_20)
-    target_include_directories(
-        DclfObjectRecordsTests
-        PRIVATE ../../src ../../extern/ORGModuleServices/include
-    )
-    target_link_libraries(
-        DclfObjectRecordsTests
-        PRIVATE unordered_dense::unordered_dense
-    )
-    add_test(NAME DclfObjectRecordsTests COMMAND DclfObjectRecordsTests)
-    # What the write hooks share without a lock.
-    add_executable(DclfHookStateTests HookStateTests.cpp)
-    target_compile_features(DclfHookStateTests PRIVATE cxx_std_20)
-    target_include_directories(
-        DclfHookStateTests
-        PRIVATE ../../src ../../extern/ORGModuleServices/include
-    )
-    target_link_libraries(
-        DclfHookStateTests
-        PRIVATE unordered_dense::unordered_dense
-    )
-    add_test(NAME DclfHookStateTests COMMAND DclfHookStateTests)
-    add_executable(DclfSceneStepsTests SceneStepsTests.cpp)
-    target_compile_features(DclfSceneStepsTests PRIVATE cxx_std_20)
-    target_include_directories(
-        DclfSceneStepsTests
-        PRIVATE ../../src ../../extern/ORGModuleServices/include
-    )
-    target_link_libraries(
-        DclfSceneStepsTests
-        PRIVATE unordered_dense::unordered_dense
-    )
-    add_test(NAME DclfSceneStepsTests COMMAND DclfSceneStepsTests)
-    add_executable(DclfLeasedPlaceTests LeasedPlaceTests.cpp)
-    target_compile_features(DclfLeasedPlaceTests PRIVATE cxx_std_20)
-    target_include_directories(DclfLeasedPlaceTests PRIVATE ../../src)
-    add_test(NAME DclfLeasedPlaceTests COMMAND DclfLeasedPlaceTests)
-    add_executable(DclfMovedBuffersTests MovedBuffersTests.cpp)
-    target_compile_features(DclfMovedBuffersTests PRIVATE cxx_std_20)
-    target_include_directories(
-        DclfMovedBuffersTests
-        PRIVATE ../../src ../../extern/ORGModuleServices/include
-    )
-    target_link_libraries(
-        DclfMovedBuffersTests
-        PRIVATE unordered_dense::unordered_dense
-    )
-    add_test(NAME DclfMovedBuffersTests COMMAND DclfMovedBuffersTests)
-    # The scene mirror's source itself, over stand-ins for the engine's names. It comes with fmt from the same vcpkg tree.
-    find_package(fmt CONFIG)
-    if(fmt_FOUND AND WIN32)
-        add_executable(DclfSceneMirrorTests SceneMirrorTests.cpp)
-        target_compile_features(DclfSceneMirrorTests PRIVATE cxx_std_20)
-        target_include_directories(DclfSceneMirrorTests PRIVATE Stubs ../../src)
-        target_compile_definitions(DclfSceneMirrorTests PRIVATE NOMINMAX)
-        target_link_libraries(
-            DclfSceneMirrorTests
-            PRIVATE unordered_dense::unordered_dense fmt::fmt-header-only
-        )
-        add_test(NAME DclfSceneMirrorTests COMMAND DclfSceneMirrorTests)
-    endif()
-endif()
-add_executable(DclfSharedCountTests SharedCountTests.cpp)
-target_compile_features(DclfSharedCountTests PRIVATE cxx_std_20)
-target_include_directories(DclfSharedCountTests PRIVATE ../../src)
-add_test(NAME DclfSharedCountTests COMMAND DclfSharedCountTests)
-add_executable(DclfLoadedCaptureTests LoadedCaptureTests.cpp)
-target_compile_features(DclfLoadedCaptureTests PRIVATE cxx_std_20)
-target_include_directories(DclfLoadedCaptureTests PRIVATE ../../src)
-add_test(NAME DclfLoadedCaptureTests COMMAND DclfLoadedCaptureTests)
-add_executable(DclfHiddenSweepTests HiddenSweepTests.cpp)
-target_compile_features(DclfHiddenSweepTests PRIVATE cxx_std_20)
-target_include_directories(DclfHiddenSweepTests PRIVATE ../../src)
-add_test(NAME DclfHiddenSweepTests COMMAND DclfHiddenSweepTests)
-add_executable(LightAttachGateTests LightAttachGateTests.cpp)
-target_compile_features(LightAttachGateTests PRIVATE cxx_std_20)
-target_include_directories(LightAttachGateTests PRIVATE ../../src)
-add_test(NAME LightAttachGateTests COMMAND LightAttachGateTests)
-add_executable(DclfPushStackTests PushStackTests.cpp)
-target_compile_features(DclfPushStackTests PRIVATE cxx_std_20)
-target_include_directories(
-    DclfPushStackTests
-    PRIVATE ../../src ../../extern/OpenRenderGraph/include
-)
-add_test(NAME DclfPushStackTests COMMAND DclfPushStackTests)
-add_executable(DclfIndexContentsTests IndexContentsTests.cpp)
-target_compile_features(DclfIndexContentsTests PRIVATE cxx_std_20)
-target_include_directories(DclfIndexContentsTests PRIVATE ../../src)
-add_test(NAME DclfIndexContentsTests COMMAND DclfIndexContentsTests)
-add_executable(DclfChangeOrderTests ChangeOrderTests.cpp)
-target_compile_features(DclfChangeOrderTests PRIVATE cxx_std_20)
-target_include_directories(
-    DclfChangeOrderTests
-    PRIVATE ../../src ../../extern/OpenRenderGraph/include
-)
-add_test(NAME DclfChangeOrderTests COMMAND DclfChangeOrderTests)
-add_executable(CameraAnglesTests CameraAnglesTests.cpp)
-target_compile_features(CameraAnglesTests PRIVATE cxx_std_20)
-target_include_directories(CameraAnglesTests PRIVATE ../../src)
-add_test(NAME CameraAnglesTests COMMAND CameraAnglesTests)
-# The presentation blend's kernels, each instruction set the CPU has against the scalar reference. With "time" it times them too.
+    target_link_libraries(${name} PRIVATE unordered_dense::unordered_dense)
+    add_test(NAME ${name} COMMAND ${name})
+endfunction()
+# The scheduler's tests are OMS's (extern/ORGModuleServices/tests/Async/TbbSchedulerTests.cpp) and SSETaskSchedulingFramework's.
+# What a water draw comes to in each frame, against GetRenderPasses.
+dclf_test(DclfWaterPassesTests WaterPassesTests.cpp)
+dclf_test(DclfPortalProgramModelTests PortalProgramModelTests.cpp)
+dclf_test(DclfPortalBytecodeTests PortalBytecodeTests.cpp)
+dclf_test(DclfStreamingPolicyTests StreamingPolicyTests.cpp)
+# A skin's one index list, against the engine's rule for each of its partitions.
+dclf_test(DclfSkinIndicesTests SkinIndicesTests.cpp)
+# A graph program's own defines and the common ones, at each of its builds.
+dclf_test(DclfCommonDefinesTests CommonDefinesTests.cpp)
+dclf_test(DclfOwnerValuesTests OwnerValuesTests.cpp)
+# The scene tree: every order of a small engine's messages, against the engine and against the plain scene that checks it in the game.
+dclf_test(DclfSceneTreeTests SceneTreeTests.cpp)
+# The write hooks' values: every order of a small engine's threads.
+dclf_test(DclfSceneWritesTests SceneWritesTests.cpp)
+# The object records with the repeats left out, against every one of them sent.
+dclf_test(DclfObjectRecordsTests ObjectRecordsTests.cpp)
+# What the write hooks share without a lock.
+dclf_test(DclfHookStateTests HookStateTests.cpp)
+dclf_test(DclfSceneStepsTests SceneStepsTests.cpp)
+dclf_test(DclfLeasedPlaceTests LeasedPlaceTests.cpp)
+dclf_test(DclfMovedBuffersTests MovedBuffersTests.cpp)
+dclf_test(DclfSharedCountTests SharedCountTests.cpp)
+dclf_test(DclfLoadedCaptureTests LoadedCaptureTests.cpp)
+dclf_test(DclfHiddenSweepTests HiddenSweepTests.cpp)
+dclf_test(LightAttachGateTests LightAttachGateTests.cpp)
+dclf_test(DclfPushStackTests PushStackTests.cpp)
+dclf_test(DclfIndexContentsTests IndexContentsTests.cpp)
+dclf_test(DclfChangeOrderTests ChangeOrderTests.cpp)
+dclf_test(CameraAnglesTests CameraAnglesTests.cpp)
 if(WIN32)
+    # The scene mirror's source itself, over stand-ins for the engine's names.
+    dclf_test(DclfSceneMirrorTests SceneMirrorTests.cpp)
+    target_include_directories(DclfSceneMirrorTests BEFORE PRIVATE Stubs)
+    target_compile_definitions(DclfSceneMirrorTests PRIVATE NOMINMAX)
+    target_link_libraries(DclfSceneMirrorTests PRIVATE fmt::fmt-header-only)
+    # The presentation blend's kernels, each instruction set the CPU has against the scalar reference. With "time" it times them too.
     include(../../cmake/BlendKernels.cmake)
     include(../../extern/ORGModuleServices/cmake/SphereCull.cmake)
-    add_executable(
+    dclf_test(DclfBlendKernelTests BlendKernelTests.cpp)
+    target_sources(
         DclfBlendKernelTests
-        BlendKernelTests.cpp
-        ${_cs_blend_kernels}/Reference.cpp
-        ${_cs_blend_kernels}/KernelsSse.cpp
-        ${_cs_blend_kernels}/KernelsAvx.cpp
-        ${_cs_blend_kernels}/KernelsAvx512.cpp
+        PRIVATE
+            ${_cs_blend_kernels}/Reference.cpp
+            ${_cs_blend_kernels}/KernelsSse.cpp
+            ${_cs_blend_kernels}/KernelsAvx.cpp
+            ${_cs_blend_kernels}/KernelsAvx512.cpp
     )
-    target_compile_features(DclfBlendKernelTests PRIVATE cxx_std_20)
-    target_include_directories(DclfBlendKernelTests PRIVATE ../../src)
     target_link_libraries(
         DclfBlendKernelTests
         PRIVATE ORGModuleServices::SphereCull
     )
-    add_test(NAME DclfBlendKernelTests COMMAND DclfBlendKernelTests)
 endif()
