@@ -394,7 +394,7 @@ namespace SceneRenderer
 			latch.visibilityStamp = frameNumber & 0x0FFFFFFFu;
 			LatchCullCamera(latch, a_faces[f].viewProj, a_faces[f].eye);
 			ApplyViewCullShape(a_faces[f].cull, latch);
-			auto& cull = faces.emplace_back(Direct::ViewSetCullView(type, f, latch));
+			auto& cull = faces.emplace_back(Direct::CullViewOfLatch(type, f, latch));
 			if (volumes) {
 				cull.shadowVolumes = volumes->data();
 				cull.shadowVolumeCount = static_cast<std::uint32_t>(volumes->size());

@@ -8,8 +8,6 @@
 #include "SceneRenderer/Render/Resources/GpuLayouts.h"
 #include "SceneRenderer/Runtime/KeptState.h"
 
-#include <Render/RunRef.h>
-
 #include <cstdint>
 #include <memory>
 #include <span>
@@ -48,7 +46,6 @@ namespace SceneRenderer::Direct
 		std::span<const ShadowSiteView> views;
 		std::span<const Draws::SunEntryProcess> sunEntry;  // clamped
 		const KeptView<Draws::ShadowMaterialRow>* materialRows = nullptr;
-		org::RunRef latchRun{};  // a published copy's, or the external run
 	};
 
 	/**

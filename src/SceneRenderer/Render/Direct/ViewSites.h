@@ -61,5 +61,5 @@ namespace SceneRenderer::Direct::detail
 	 * @brief Render thread, after NewRun and before the depth run's pre-work and culls: attaches the hosted views this depth
 	 * commit committed to the run, so their copies, face culls and draws ride along with it.
 	 */
-	void AttachHostedViews(FrameSlot& a_slot, SiteRun& a_depth, Draws::RevisionShapes& a_shapes);
+	void AttachHostedViews(FrameSlot& a_slot, SiteRun& a_depth);
 }

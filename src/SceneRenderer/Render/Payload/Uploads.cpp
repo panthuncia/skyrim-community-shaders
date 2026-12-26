@@ -734,8 +734,7 @@ namespace SceneRenderer
 			for (std::uint32_t e = 0, epochs = EpochCount(); e < epochs; ++e)
 				revisions.submitted[e] += (hostedDrawn >> e) & 1;
 		}
-		const Direct::MainCommitInputs site{ revisionShape, a_resources, &adopted, &latch, sunCascades, std::span(shadowVolumes.data(), shadowVolumesLatched), latchRun,
-			poolCopies };
+		const Direct::MainCommitInputs site{ revisionShape, a_resources, &adopted, &latch, sunCascades, std::span(shadowVolumes.data(), shadowVolumesLatched) };
 		if (depthOnly)
 			Direct::DepthCommitted(site);
 		else

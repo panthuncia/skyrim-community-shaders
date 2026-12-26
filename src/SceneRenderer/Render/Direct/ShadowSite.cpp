@@ -279,7 +279,7 @@ namespace SceneRenderer::Direct
 			}
 			bindings.shadowMapRow = mapRow;
 			const bool occlusion = IsOcclusionView(latched.type);
-			CullView cull = occlusion ? OcclusionCullView(latched.type, latched.slot, latched.latch) :
+			CullView cull = occlusion ? CullViewOfLatch(latched.type, latched.slot, latched.latch) :
 			                            ShadowCullView(latched.type, latched.slot, latched.latch, state->sunEntry);
 			cull.strict = state->strict.get();
 			auto& site = NewView(*slot, run, latched.type, cull, false);

@@ -424,7 +424,7 @@ namespace SceneRenderer::Direct
 			bool fadeHidden = false;
 			if (portalPassed && a_frame.reportsVisibility && !a_view.noStamp)
 				fadeHidden = StampFrustum(a_frame, a_lane.object, a_lane.root, a_lane.flags, a_lane.fadeDistance);
-			if (a_view.stampOnly || (a_lane.flags & kLaneCullOnly))
+			if (a_lane.flags & kLaneCullOnly)
 				return false;
 			if (a_view.type == ViewType::Main) {
 				if (portalPassed && (a_lane.flags & kLaneHeightTest))
@@ -886,7 +886,6 @@ namespace SceneRenderer::Direct
 			std::atomic<bool> running{ false };
 			std::vector<std::uint32_t> objectReported;                   // kReportedValid | the bits last reported
 			std::vector<std::pair<std::uint32_t, std::uint32_t>> roots;  // the generation and the bits last reported
-			std::atomic<std::uint64_t> diffs{ 0 }, skipped{ 0 };
 		};
 		VisibilityDiff visibilityDiff;
 		constexpr std::uint32_t kReportedValid = 1u << 31;
@@ -931,10 +930,8 @@ namespace SceneRenderer::Direct
 		{
 			DCLF_ZONE("CS.DCLF.Cpu.DiffVisibility");
 			auto& diff = visibilityDiff;
-			if (bool idle = false; !diff.running.compare_exchange_strong(idle, true, std::memory_order_acq_rel)) {
-				diff.skipped.fetch_add(1, std::memory_order_relaxed);
+			if (bool idle = false; !diff.running.compare_exchange_strong(idle, true, std::memory_order_acq_rel))
 				return;
-			}
 			auto* batch = new Draws::VisibilityReadback::Batch();
 			batch->frame = a_frame.sceneFrame;
 			// A frame of before the reset leaves it to a later one.
@@ -953,7 +950,6 @@ namespace SceneRenderer::Direct
 			}
 			DiffRoots(a_frame, diff, batch->events);
 			DiffObjects(a_frame, a_frame.tables ? a_frame.tables->objects.size() : 0u, diff, batch->events);
-			diff.diffs.fetch_add(1, std::memory_order_relaxed);
 			diff.running.store(false, std::memory_order_release);
 			Draws::PostCpuVisibility(batch);
 		}
@@ -995,12 +991,7 @@ namespace SceneRenderer::Direct
 			std::copy(std::begin(a_latch.cullPlanes[p]), std::end(a_latch.cullPlanes[p]), view.planes[p].begin());
 		view.planeMask = a_latch.cullPlaneMask;
 		view.cullFlags = a_latch.cullFlags;
-		view.eye = { a_latch.fadeEye[0], a_latch.fadeEye[1], a_latch.fadeEye[2] };
-		view.fadeEyeDistanceScale = a_latch.fadeEye[3];
-		view.treeHeightBase = a_latch.treeHeight[0];
-		view.treeHeight = a_latch.treeHeight[1];
 		view.focusRoot = a_latch.focusRoot;
-		view.frame = a_latch.visibilityStamp;
 		// Cull mode 0 means no view-projection this frame, so nothing is frustum-tested.
 		view.frustumCull = (a_latch.cullFlags & 0xFu) != 0;
 		float clipPlanes[6][4];
@@ -1019,11 +1010,6 @@ namespace SceneRenderer::Direct
 		view.strictContext = a_latch.lightContextsIndex && a_latch.strictGatesIndex ? a_latch.strictContext : 0u;
 		view.sunTest = (a_latch.sunState & Draws::kSunTestOn) != 0;
 		return view;
-	}
-
-	CullView MainCullView(const Draws::BuildDrawsLatch& a_depthLatch)
-	{
-		return CullViewOfLatch(ViewType::Main, 0, a_depthLatch);
 	}
 
 	CullView ColourCullView(ViewType a_type, const Draws::BuildDrawsLatch& a_colourLatch, std::span<const Draws::GpuCascade> a_cascades,
@@ -1048,16 +1034,6 @@ namespace SceneRenderer::Direct
 			view.sunEntryCount = static_cast<std::uint32_t>(a_sunEntry.size());
 		}
 		return view;
-	}
-
-	CullView OcclusionCullView(ViewType a_type, std::uint32_t a_view, const Draws::BuildDrawsLatch& a_latch)
-	{
-		return CullViewOfLatch(a_type, a_view, a_latch);
-	}
-
-	CullView ViewSetCullView(ViewType a_type, std::uint32_t a_face, const Draws::BuildDrawsLatch& a_latch)
-	{
-		return CullViewOfLatch(a_type, a_face, a_latch);
 	}
 
 	namespace

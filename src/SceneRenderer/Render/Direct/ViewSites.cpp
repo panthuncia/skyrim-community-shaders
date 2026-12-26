@@ -74,7 +74,7 @@ namespace SceneRenderer::Direct::detail
 			std::array<rhi::DescriptorSlot, Draws::kMaxViewFaces> colours{};
 			rhi::DescriptorSlot dsv{};
 			rhi::ResourceHandle targetResource{}, depthResource{};
-			rhi::Format colourFormat = rhi::Format::Unknown, depthFormat = rhi::Format::Unknown;
+			rhi::Format depthFormat = rhi::Format::Unknown;
 			std::uint32_t faces = 0, width = 0, height = 0;
 			bool valid = false;
 		};
@@ -183,10 +183,8 @@ namespace SceneRenderer::Direct::detail
 			bool ok = targets->target && depthFormat != rhi::Format::Unknown && targets->width && targets->height && targets->faces &&
 			          device.CreateDescriptorHeap({ rhi::DescriptorHeapType::RTV, targets->faces, false, "cs.dclf.direct.reflection.rtv" }, targets->rtvHeap) == rhi::Result::Ok &&
 			          device.CreateDescriptorHeap({ rhi::DescriptorHeapType::DSV, 1, false, "cs.dclf.direct.reflection.dsv" }, targets->dsvHeap) == rhi::Result::Ok;
-			if (ok) {
+			if (ok)
 				targets->targetResource = targets->target->GetAPIResource().GetHandle();
-				targets->colourFormat = a_view.target.Format();
-			}
 			for (std::uint32_t f = 0; ok && f < targets->faces; ++f) {
 				targets->colours[f] = rhi::DescriptorSlot(targets->rtvHeap->GetHandle(), f);
 				rhi::RtvDesc desc{};
@@ -241,7 +239,6 @@ namespace SceneRenderer::Direct::detail
 			bool ok = targets->target && device.CreateDescriptorHeap({ rhi::DescriptorHeapType::DSV, 1, false, "cs.dclf.direct.first-person.dsv" }, targets->dsvHeap) == rhi::Result::Ok;
 			if (ok) {
 				targets->depthResource = targets->target->GetAPIResource().GetHandle();
-				targets->depthFormat = a_view.target.Format();
 				targets->dsv = rhi::DescriptorSlot(targets->dsvHeap->GetHandle(), 0);
 				ok = device.CreateDepthStencilView(targets->dsv, targets->depthResource, rhi::DsvDesc{}) == rhi::Result::Ok;
 			}
@@ -386,7 +383,7 @@ namespace SceneRenderer::Direct::detail
 		}
 	}
 
-	void AttachHostedViews(FrameSlot& a_slot, SiteRun& a_depth, Draws::RevisionShapes& a_shapes)
+	void AttachHostedViews(FrameSlot& a_slot, SiteRun& a_depth)
 	{
 		if (!a_slot.viewState || !a_slot.set)
 			return;
@@ -398,7 +395,6 @@ namespace SceneRenderer::Direct::detail
 			const auto kind = SetOfViewType(view->type);
 			if (!Extensions::ViewInCpuPipeline(kind))
 				continue;
-			a_shapes.views[Draws::ViewIndex(kind)] = view->shape;
 			PrepareHostedView(a_slot, a_depth, *view);
 			if (view->depthPass)
 				frame.firstPerson = view;
@@ -426,14 +422,14 @@ namespace SceneRenderer::Direct::detail
 	namespace
 	{
 		/** @brief First person's refraction draws, over the world's normals or, where it drew none, over cleared ones. */
-		void RecordFirstPersonRefraction(rhi::CommandList& a_list, FrameSlot& a_slot, FirstPersonRun& a_run, const SiteImages* a_images, rhi::DescriptorSlot a_depth,
+		void RecordFirstPersonRefraction(rhi::CommandList& a_list, FrameSlot& a_slot, FirstPersonRun& a_run, const SiteImages& a_images, rhi::DescriptorSlot a_depth,
 			std::span<const CulledBatch* const> a_batches)
 		{
 			const auto& main = *a_run.view->main;
 			const auto& shape = *a_run.view->shape;
 			// The pass declares the normals after the forward targets.
-			const SiteImages::Image target = a_images && a_images->colours.size() > Draws::kForwardTargets ? a_images->colours[Draws::kForwardTargets] :
-			                                                                                                 SiteImages::Image{ main.refraction, main.refractionResource };
+			const SiteImages::Image target = a_images.colours.size() > Draws::kForwardTargets ? a_images.colours[Draws::kForwardTargets] :
+			                                                                                    SiteImages::Image{ main.refraction, main.refractionResource };
 			// In the world's depth range: the engine puts it back before these draws.
 			BeginRefractionNormals(a_list, target, a_depth, shape.width, shape.height, 0.0f, 1.0f, a_run.clearsRefraction, "DCLF direct first-person refraction normals");
 			TakeSortRows(a_slot, a_run.refraction);
@@ -444,7 +440,7 @@ namespace SceneRenderer::Direct::detail
 		}
 	}
 
-	void RecordFirstPersonSite(rhi::CommandList& a_list, SiteRun& a_run, const SiteImages* a_images, SitePart a_part)
+	void RecordFirstPersonSite(rhi::CommandList& a_list, SiteRun& a_run, const SiteImages& a_images, SitePart a_part)
 	{
 		auto* run = static_cast<FirstPersonRun*>(a_run.viewState.get());
 		if (!run || !run->view || !run->view->valid)
@@ -464,17 +460,17 @@ namespace SceneRenderer::Direct::detail
 		const std::uint32_t count = forwardPart ? Draws::kForwardTargets : 2u;
 		std::array<rhi::ColorAttachment, Draws::kColorTargets> colours{};
 		for (std::uint32_t i = 0; i < count; ++i) {
-			const bool declared = a_images && i < a_images->colours.size();
+			const bool declared = i < a_images.colours.size();
 			const bool mask = forwardPart && i == 1;
-			colours[i].rtv = declared ? a_images->colours[i].view : mask ? main.mask :
-			                                                               main.colours[i];
+			colours[i].rtv = declared ? a_images.colours[i].view : mask ? main.mask :
+			                                                              main.colours[i];
 			colours[i].loadOp = rhi::LoadOp::Load;
 			colours[i].storeOp = rhi::StoreOp::Store;
-			colours[i].resource = declared ? a_images->colours[i].resource : mask ? main.maskResource :
-			                                                                        main.colourResources[i];
+			colours[i].resource = declared ? a_images.colours[i].resource : mask ? main.maskResource :
+			                                                                       main.colourResources[i];
 		}
 		rhi::DepthAttachment depth{};
-		depth.dsv = a_images && !a_images->depths.empty() ? a_images->depths.front().view : view.targets->dsv;
+		depth.dsv = !a_images.depths.empty() ? a_images.depths.front().view : view.targets->dsv;
 		if (noForward)
 			return RecordFirstPersonRefraction(a_list, slot, *run, a_images, depth.dsv, batches);
 		depth.depthLoad = rhi::LoadOp::Load;

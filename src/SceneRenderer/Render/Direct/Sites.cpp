@@ -2,14 +2,13 @@
 // direct draws into the epoch's own command list.
 
 // Main/Resources.h first: volk must precede every Vulkan header of the translation unit.
-#include "Render/Runtime/LateRecordingThread.h"
 #include "RenderGraph/Async/Retirement.h"
 #include "RenderGraph/Backend.h"
 #include "RenderGraph/BufferRefs.h"
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/Frame/FrameDriver.h"
 #include "RenderGraph/Native/Native.h"
-#include "SceneRenderer/Extensions/DeferredRanges.h"
+#include "SceneRenderer/Api/DeferredRanges.h"
 #include "SceneRenderer/Extensions/MainRanges.h"
 #include "SceneRenderer/Extensions/RootStates.h"
 #include "SceneRenderer/Extensions/ShadowViews.h"
@@ -145,12 +144,10 @@ namespace SceneRenderer::Direct::detail
 			if (!ok)
 				break;
 			views->colourResources[i] = target->GetAPIResource().GetHandle();
-			views->formats[i] = a_resources.native[i].Format();
 			views->colours[i] = rhi::DescriptorSlot(views->rtvHeap->GetHandle(), i);
 			ok = s.device.CreateRenderTargetView(views->colours[i], views->colourResources[i], rhi::RtvDesc{}) == rhi::Result::Ok;
 		}
 		if (ok && nativeDepth) {
-			views->depthFormat = a_resources.nativeDepth.Format();
 			views->depth = rhi::DescriptorSlot(views->dsvHeap->GetHandle(), 0);
 			views->depthResource = nativeDepth->GetAPIResource().GetHandle();
 			ok = s.device.CreateDepthStencilView(views->depth, views->depthResource, rhi::DsvDesc{}) == rhi::Result::Ok;
@@ -165,7 +162,6 @@ namespace SceneRenderer::Direct::detail
 		}
 		if (ok && refractionNormals) {
 			views->refractionResource = refractionNormals->GetAPIResource().GetHandle();
-			views->refractionFormat = a_resources.refractionNormals.Format();
 			views->refraction = rhi::DescriptorSlot(views->rtvHeap->GetHandle(), a_resources.targetCount);
 			if (s.device.CreateRenderTargetView(views->refraction, views->refractionResource, rhi::RtvDesc{}) != rhi::Result::Ok)
 				views->refractionResource = {};
@@ -289,13 +285,12 @@ namespace SceneRenderer::Direct::detail
 
 	void ArriveColour(FrameSlot& a_slot);
 
-	/** @brief Marks a culled batch's list end and writes its indirect draws in Indirect mode. */
-	CulledBatch* FinishCulled(FrameSlot& a_slot, SiteRun& a_run, SiteView& a_view, CullArena& a_arena, std::size_t a_index, const CulledBatch& a_culled,
+	/** @brief A culled batch for the queue, with its indirect draws written in Indirect mode. */
+	CulledBatch* FinishCulled(FrameSlot& a_slot, SiteRun& a_run, SiteView& a_view, CullArena& a_arena, const CulledBatch& a_culled,
 		const RecordBindings& a_bindings)
 	{
 		auto* out = a_arena.Make<CulledBatch>(1);
 		*out = a_culled;
-		out->last = a_index + 1 == a_view.list->size();
 		out->hasRuns = false;
 		// A focus mark view's runs bind the mark pipelines (stencil write), as BeginList's FocusMark pass does for its direct draws.
 		const RecordPass pass = a_view.focusMark ? RecordPass::FocusMark : PassOf(a_view.type, a_view.depthPass);
@@ -329,11 +324,10 @@ namespace SceneRenderer::Direct::detail
 			} else {
 				culled = &CullBatch(batch, parity, a_view.view, a_frame, arena);
 			}
-			auto* out = FinishCulled(a_slot, a_run, a_view, arena, i, *culled, bindings);
+			auto* out = FinishCulled(a_slot, a_run, a_view, arena, *culled, bindings);
 			if (depthMain && i < a_slot.mainDepthCount)
 				a_slot.mainDepth[i].store(out, std::memory_order_release);
-			if (!a_view.view.stampOnly)
-				a_view.queue->Push(out);
+			a_view.queue->Push(out);
 		}
 		Add(a_slot.counters.cullUs[static_cast<std::size_t>(a_view.type)], MicrosecondsSince(start));
 		if (depthMain && a_slot.mainDepthPending.fetch_sub(static_cast<std::uint32_t>(a_end - a_first), std::memory_order_acq_rel) == a_end - a_first)
@@ -754,38 +748,18 @@ namespace SceneRenderer::Direct::detail
 		a_list.SetStencilRef(0);
 	}
 
-	/** @brief A water site pass's draws: a_images holds every target set's colours in set order (each set the same count), then the depth. */
-	void RecordWaterSiteImages(rhi::CommandList& a_list, SiteRun& a_run, const SiteImages* a_images)
-	{
-		const auto& entry = Extensions::DeferredRanges()[a_run.site == Site::WaterMask ? 0 : 1];
-		if (!a_images || a_images->depths.empty() || !entry.taken || !entry.contribution.variants)
-			return;
-		const auto perSet = static_cast<std::uint32_t>(a_images->colours.size() / entry.contribution.variants);
-		if (!perSet || perSet > Api::kDeferredRangeTargets || a_run.waterVariant >= entry.contribution.variants)
-			return;
-		std::array<WaterTarget, Api::kDeferredRangeTargets> colours{};
-		for (std::uint32_t i = 0; i < perSet; ++i) {
-			const auto& image = a_images->colours[a_run.waterVariant * perSet + i];
-			colours[i] = { image.view, image.resource };
-		}
-		const auto& depth = a_images->depths.front();
-		RecordWaterSite(a_list, a_run, std::span(colours.data(), perSet), { depth.view, depth.resource });
-	}
-
 	namespace
 	{
-		/** @brief Takes the run AdoptSiteRun kept, for one of its passes. a_found says whether the commit kept any entry, null or not. */
-		SiteRun* TakeSiteRun(const org::RunRef& a_run, bool& a_found)
+		/** @brief Takes the run AdoptSiteRun kept for the epoch's run a_run, for one of its passes. Null when the commit opened none of a_site. */
+		SiteRun* TakeSiteRun(Site a_site, const org::RunRef& a_run)
 		{
-			auto& s = S();
-			std::scoped_lock lock(s.siteRunsLock);
-			a_found = a_run.lease < s.siteRuns.size() && s.siteRuns[a_run.lease].first == a_run;
-			if (!a_found)
+			const auto& kept = S().siteRuns;
+			const auto adopted = kept.Find(a_run);
+			if (!adopted || adopted->run->site != a_site)
 				return nullptr;
-			auto& kept = s.siteRuns[a_run.lease].second;
-			auto* const run = kept;
-			if (run && --run->passesLeft == 0)
-				kept = nullptr;
+			auto* const run = adopted->run;
+			if (run->passesLeft.fetch_sub(1, std::memory_order_acq_rel) == 1)
+				(void)kept.Take(a_run);
 			return run;
 		}
 	}
@@ -845,44 +819,13 @@ namespace SceneRenderer::Direct::detail
 		}
 	}
 
-	namespace
+	void RecordExecutingSite(Site a_site, rhi::CommandList& a_list, const org::RunRef& a_run, const SiteImages& a_images, SitePart a_part)
 	{
-		/** @brief The run a late pass of a_site records, or null. a_run: its epoch's run, the key its commit kept its site's run by. */
-		SiteRun* RunToRecord(Site a_site, const org::RunRef* a_run)
-		{
-			auto& s = S();
-			// The run its epoch's commit opened or was handed.
-			SiteRun* run = nullptr;
-			bool adopted = false;
-			if (a_run) {
-				run = TakeSiteRun(*a_run, adopted);
-				if (run && run->site != a_site)
-					run = nullptr;
-			}
-			// The pending run is the render thread's: a late recording worker takes its run only from the table the commit filled.
-			const bool worker = org::runtime::OnLateRecordingWorker();
-			if (worker && !adopted)
-				org::runtime::NoteOnLateRecordingWorker("DCLF's site run fallback (S().pending) in RecordExecutingSite");
-			if (!worker && !adopted && s.pending && s.pending->site == a_site && s.pending->slot->ownsEpochs)
-				run = s.pending;
-			if (!run && !adopted) {
-				run = s.handedOff.load(std::memory_order_acquire);
-				if (run && run->site == a_site)
-					s.handedOff.store(nullptr, std::memory_order_release);
-			}
-			return run;
-		}
-	}
-
-	bool RecordExecutingSite(Site a_site, rhi::CommandList& a_list, const org::RunRef* a_run, const SiteImages* a_images, SitePart a_part)
-	{
-		auto* run = RunToRecord(a_site, a_run);
-		// valid and recordedDraws are shared with the render thread when a worker records the run.
-		if (!run || run->site != a_site || !std::atomic_ref<bool>(run->valid).load(std::memory_order_acquire))
-			return false;
-		const bool water = run->site == Site::WaterMask || run->site == Site::WaterSurface;
-		if (a_images && !water)
-			UseSiteImages(*run, *a_images);
+		auto* run = TakeSiteRun(a_site, a_run);
+		// valid is shared with the render thread when a worker records the run.
+		if (!run || !std::atomic_ref<bool>(run->valid).load(std::memory_order_acquire))
+			return;
+		UseSiteImages(*run, a_images);
 		const auto start = Clock::now();
 		const auto drawnNow = [&] {
 			std::uint32_t drawn = 0;
@@ -917,15 +860,10 @@ namespace SceneRenderer::Direct::detail
 		case Site::FirstPerson:
 			RecordFirstPersonSite(a_list, *run, a_images, a_part);
 			break;
-		case Site::WaterMask:
-		case Site::WaterSurface:
-			RecordWaterSiteImages(a_list, *run, a_images);
-			break;
 		default:
 			break;
 		}
 		SiteStats::End(a_list, statsSlot);
-		std::atomic_ref<bool>(run->recordedDraws).store(true, std::memory_order_release);
 		auto& slot = *run->slot;
 		// A run drawn in two parts counts once, with the first.
 		if (a_part != SitePart::Forward || !slot.ownsEpochs) {
@@ -934,7 +872,6 @@ namespace SceneRenderer::Direct::detail
 				Add(slot.siteEmpty[siteIndex], 1u);
 		}
 		Add(slot.counters.recordUs[siteIndex], MicrosecondsSince(start));
-		return true;
 	}
 
 	namespace
@@ -1061,10 +998,9 @@ namespace SceneRenderer::Direct::detail
 
 	namespace
 	{
-		std::unique_ptr<FrameSlot> NewSlot(std::uint32_t a_index)
+		std::unique_ptr<FrameSlot> NewSlot()
 		{
 			auto slot = std::make_unique<FrameSlot>();
-			slot->index = a_index;
 			slot->arenas = std::vector<CullArena>(::RenderGraph::Frame::SharedExecutor().FrameJobs());  // the frame-job arena's slots, where culls run
 			return slot;
 		}
@@ -1113,15 +1049,15 @@ namespace SceneRenderer::Direct::detail
 		}
 
 		/**
-		 * @brief Render thread. A forward slot for a GPU-driven frame, reused or new, never a wait. Their indices come after the CPU frames' slots.
+		 * @brief Render thread. A forward slot for a GPU-driven frame, reused or new, never a wait.
 		 */
-		FrameSlot& TakeForwardSlot(const org::GraphHost& a_host)
+		FrameSlot& TakeForwardSlot()
 		{
 			auto& s = S();
 			for (auto& slot : s.forwardSlots)
 				if (!slot->used)
 					return *slot;
-			auto slot = NewSlot(a_host.FramesInFlight() + static_cast<std::uint32_t>(s.forwardSlots.size()));
+			auto slot = NewSlot();
 			slot->ownsEpochs = false;
 			s.forwardSlots.push_back(std::move(slot));
 			return *s.forwardSlots.back();
@@ -1143,7 +1079,7 @@ namespace SceneRenderer::Direct::detail
 	void HandOffRunNow(SiteRun& a_run)
 	{
 		// The commit takes it for its epoch's late pass (AdoptSiteRun).
-		S().handedOff.store(&a_run, std::memory_order_release);
+		S().handedOff = &a_run;
 	}
 
 	namespace
@@ -1333,16 +1269,8 @@ namespace SceneRenderer::Direct
 
 	void detail::WhenSiteRecordable(Site a_site, const org::RunRef& a_run, std::function<void()> a_ready)
 	{
-		auto& s = S();
-		std::shared_ptr<RecordLatch> latch;
-		{
-			std::scoped_lock lock(s.siteRunsLock);
-			if (a_run.lease < s.siteRuns.size() && s.siteRuns[a_run.lease].first == a_run)
-				if (const auto* run = s.siteRuns[a_run.lease].second; run && run->site == a_site)
-					latch = run->recordable;
-		}
-		if (latch)
-			latch->Then(std::move(a_ready));
+		if (const auto adopted = S().siteRuns.Find(a_run); adopted && adopted->run->site == a_site)
+			adopted->run->recordable->Then(std::move(a_ready));
 		else
 			a_ready();
 	}
@@ -1353,15 +1281,15 @@ namespace SceneRenderer::Direct
 		auto* host = RenderGraphRuntime::Get().Host();
 		if (!host)
 			return;
-		// A commit with no run clears its lease's entry, so its late pass never finds an older run of the same lease index.
-		SiteRun* run = s.pending && s.pending->slot->ownsEpochs ? s.pending : s.handedOff.exchange(nullptr, std::memory_order_acq_rel);
-		if (run)
-			ArmRecordable(*run);
+		SiteRun* const run = s.pending && s.pending->slot->ownsEpochs ? s.pending : std::exchange(s.handedOff, nullptr);
 		const org::RunRef key = host->CurrentRun();
-		std::scoped_lock lock(s.siteRunsLock);
-		if (s.siteRuns.size() <= key.lease)
-			s.siteRuns.resize(static_cast<std::size_t>(key.lease) + 1);
-		s.siteRuns[key.lease] = { key, run };
+		// A commit with no run clears its entry, because a published copy's run is the same one at every submission.
+		if (!run) {
+			s.siteRuns.DropRun(key);
+			return;
+		}
+		ArmRecordable(*run);
+		s.siteRuns.Store(key, std::make_shared<const AdoptedRun>(AdoptedRun{ run }));
 	}
 
 	bool CpuFrame()
@@ -1379,7 +1307,7 @@ namespace SceneRenderer::Direct
 	{
 		if (auto* slot = S().current)
 			slot->refractionBegun = false;
-		S().handedOff.store(nullptr, std::memory_order_release);
+		S().handedOff = nullptr;
 	}
 
 	Mode FrameMode()
@@ -1459,10 +1387,8 @@ namespace SceneRenderer::Direct
 		}
 		if (!cpu) {
 			// After CPU frames, the retirement points and latch regions are the host's own again.
-			if (std::exchange(s.wasCpu, false)) {
+			if (std::exchange(s.wasCpu, false))
 				::RenderGraph::Frame::Retirement::NoteCpuFrameOpened(s.signalled);
-				SubmitQueued();
-			}
 			{
 				DCLF_ZONE("CS.DCLF.Cpu.FrameStart.ReleaseCompleted");
 				ReleaseCompletedSlots();
@@ -1471,7 +1397,7 @@ namespace SceneRenderer::Direct
 			std::shared_ptr<const ViewBatchSet> forward;
 			if (host && EnsureDevice() && a_set && a_set->forwardOnly) {
 				forward = std::move(a_set);
-				auto& slot = TakeForwardSlot(*host);
+				auto& slot = TakeForwardSlot();
 				slot.used = true;
 				slot.set = forward;
 				slot.sceneFrame = Scene::FrameView::Get().SceneStep();
@@ -1497,7 +1423,7 @@ namespace SceneRenderer::Direct
 		// One slot per frame in flight. Reusing a slot waits for its last frame's signal.
 		const std::uint32_t slots = host->FramesInFlight();
 		while (s.slots.size() < slots)
-			s.slots.push_back(NewSlot(static_cast<std::uint32_t>(s.slots.size())));
+			s.slots.push_back(NewSlot());
 		auto& slot = *s.slots[s.frames++ % slots];
 		Retire(slot);
 		EnsureDrawBuffer(slot);
@@ -1525,19 +1451,6 @@ namespace SceneRenderer::Direct
 		ReleaseForwardSlots();
 	}
 
-	void SubmitQueued(bool a_always)
-	{
-		auto& s = S();
-		const auto* host = RenderGraphRuntime::Get().Host();
-		const std::uint64_t made = host ? host->SubmissionsMade() : 0;
-		if (!a_always && s.submitted >= s.signalled && s.hostSubmitted >= made)
-			return;
-		DCLF_ZONE("CS.DCLF.SubmitQueued");
-		globals::d3d::context->Flush();
-		s.submitted = s.signalled;
-		s.hostSubmitted = made;
-	}
-
 	const ViewBatchSet* FrameBatches()
 	{
 		const auto* slot = S().current;
@@ -1552,7 +1465,6 @@ namespace SceneRenderer::Direct
 			return;
 		// Queue the frame signal before Present so it reaches the device with this frame's work. Queued later it would ride the next
 		// frame's list, and a wait for it would also wait for that frame's work.
-		s.submitted = s.signalled;
 		const std::uint64_t value = s.signalled + 1;
 		// A list of its own, after the frame's site epochs.
 		const rhi::TimelinePoint signal{ (*s.timeline)->GetHandle(), value };
@@ -1600,15 +1512,9 @@ namespace SceneRenderer::Direct
 			auto& s = S();
 			bool executed = true;
 			if (Draws::CpuPipelineSegmentRecords(a_segment)) {
-				try {
-					executed = RenderGraphRuntime::Get().ExecuteEpoch(a_segment, [&](org::RenderGraph&) {
-						a_body();
-						AdoptSiteRun(); }, std::move(a_owner));
-				} catch (const std::exception& e) {
-					executed = false;
-					if (!std::exchange(s.loggedExternal, true))
-						logger::error("[DCLF] CPU pipeline: the {} site's ORG epoch was not submitted ({}): its draws are left out", static_cast<std::uint32_t>(a_segment), e.what());
-				}
+				executed = RenderGraphRuntime::Get().ExecuteEpoch(a_segment, [&](org::RenderGraph&) {
+					a_body();
+					AdoptSiteRun(); }, std::move(a_owner));
 			} else {
 				// No CPU pipeline passes, so nothing to submit and no late pass.
 				auto* graph = RenderGraphRuntime::Get().Host()->Graph();
@@ -1616,18 +1522,8 @@ namespace SceneRenderer::Direct
 				a_body();
 				s.current->holds.push_back(std::move(a_owner));
 			}
-			auto* run = std::exchange(s.pending, nullptr);
-			if (!run)
-				return executed;
-			// Checked only for a host without a submission thread.
-			const auto* host = RenderGraphRuntime::Get().Host();
-			const bool recordedBySubmission = !host || !host->SubmissionThreadOn();
-			if (recordedBySubmission && executed && std::atomic_ref<bool>(run->valid).load(std::memory_order_acquire) &&
-				!std::atomic_ref<bool>(run->recordedDraws).load(std::memory_order_acquire) && !std::exchange(s.loggedNoLatePass, true))
-				logger::error("[DCLF] CPU pipeline: the {} site's epoch was submitted without recording its late pass (no draws pass in its graph): it draws nothing",
-					static_cast<std::uint32_t>(run->site));
 			// A submitted run's late pass may still read it.
-			if (!executed)
+			if (auto* run = std::exchange(s.pending, nullptr); run && !executed)
 				std::atomic_ref<bool>(run->valid).store(false, std::memory_order_release);
 			return executed;
 		}
@@ -1729,7 +1625,7 @@ namespace SceneRenderer::Direct
 			for (std::uint32_t i = 0; i < a_count; ++i) {
 				if (a_roots[i] == kNoFadeRoot)
 					continue;
-				CullView view = MainCullView(a_latch);
+				CullView view = CullViewOfLatch(ViewType::Main, 0, a_latch);
 				view.frustumCull = false;
 				view.focusRoot = a_roots[i] + 1;
 				view.focusMark = true;
@@ -1759,8 +1655,7 @@ namespace SceneRenderer::Direct
 			auto& run = NewRun(*slot, Site::Depth, a_inputs);
 			// Its late pass records only the marks (RecordExecutingSite), so it waits for nothing else of the run.
 			run.marksOnly = true;
-			Draws::RevisionShapes shapes;
-			AttachHostedViews(*slot, run, shapes);
+			AttachHostedViews(*slot, run);
 			// The marks take the newest cull frame, often the last frame's: this frame's is published on the pool, sometimes after
 			// this commit, and the late pass must not wait for it. They skip the frustum test, so an older cull frame only feeds
 			// their hidden rows and LOD levels (MarkCullFrame).
@@ -1794,11 +1689,8 @@ namespace SceneRenderer::Direct
 			return;
 		}
 		auto& run = NewRun(*slot, Site::Depth, a_inputs);
-		Draws::RevisionShapes shapes;
-		shapes.main[Draws::kDepthShape] = a_inputs.shape;
-		shapes.depthWithoutIndexPool = a_inputs.poolCopies == 0;
-		AttachHostedViews(*slot, run, shapes);
-		auto& main = NewView(*slot, run, ViewType::Main, MainCullView(*a_inputs.latch), true);
+		AttachHostedViews(*slot, run);
+		auto& main = NewView(*slot, run, ViewType::Main, CullViewOfLatch(ViewType::Main, 0, *a_inputs.latch), true);
 		run.main = &main;
 		if (const std::uint32_t marks = AddFocusMarkViews(*slot, run, *a_inputs.latch, markRoots, markTargets)) {
 			++s.window.focusMarkFrames;
@@ -1846,7 +1738,7 @@ namespace SceneRenderer::Direct
 		if (run) {
 			auto& main = NewView(*slot, *run, ViewType::Main, colourView(ViewType::Main), false);
 			main.colourWords = true;
-			main.mainView = MainCullView(latch);
+			main.mainView = CullViewOfLatch(ViewType::Main, 0, latch);
 			run->main = &main;
 			if (!slot->set->List(ViewType::Decal).empty())
 				run->decal = &NewView(*slot, *run, ViewType::Decal, colourView(ViewType::Decal), false);
@@ -1924,7 +1816,7 @@ namespace SceneRenderer::Direct
 		return slot && slot->refractionBegun;
 	}
 
-	void* TakeWaterRun(std::uint32_t a_range, std::uint32_t a_variant, bool a_alternate)
+	void* TakeWaterRun(std::uint32_t a_range, bool a_alternate)
 	{
 		auto* slot = S().current;
 		if (!slot || !slot->ownsEpochs || a_range >= slot->waterRuns.size())
@@ -1932,7 +1824,6 @@ namespace SceneRenderer::Direct
 		auto* run = std::exchange(slot->waterRuns[a_range], nullptr);
 		if (!run || !run->valid)
 			return nullptr;
-		run->waterVariant = a_variant;
 		run->bindings.alternatePrograms = a_alternate;
 		return run;
 	}
@@ -1949,7 +1840,6 @@ namespace SceneRenderer::Direct
 		a_list.Barriers(barrier);
 		const auto start = Clock::now();
 		RecordWaterSite(a_list, *run, a_colours, a_depth);
-		run->recordedDraws = true;
 		Add(run->slot->counters.recordUs[static_cast<std::size_t>(run->site)], MicrosecondsSince(start));
 		return true;
 	}

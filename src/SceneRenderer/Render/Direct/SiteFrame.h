@@ -30,6 +30,7 @@ namespace org
 
 #include <ORGModuleServices/RecordingPools.h>
 #include <Render/RunRef.h>
+#include <Render/RunSlots.h>
 
 namespace org
 {
@@ -63,15 +64,12 @@ namespace SceneRenderer::Direct::detail
 		std::uint32_t count = 0;
 		std::array<rhi::DescriptorSlot, Draws::kColorTargets> colours{};
 		std::array<rhi::ResourceHandle, Draws::kColorTargets> colourResources{};
-		std::array<rhi::Format, Draws::kColorTargets> formats{};
 		rhi::DescriptorSlot depth{};
 		rhi::ResourceHandle depthResource{};  // the image the DSV names, to notice a new image of the same resource
-		rhi::Format depthFormat = rhi::Format::Unknown;
 		rhi::DescriptorSlot mask{};
 		rhi::ResourceHandle maskResource{};
 		rhi::DescriptorSlot refraction{};
 		rhi::ResourceHandle refractionResource{};
-		rhi::Format refractionFormat = rhi::Format::Unknown;
 		bool valid = false;
 		// Views a recording resolved instead (SiteImages) name ORG's slots and keep the views made at commit, with their heaps.
 		std::shared_ptr<const void> keep;
@@ -87,15 +85,12 @@ namespace SceneRenderer::Direct::detail
 			views->count = a_views->count;
 			views->colours = a_views->colours;
 			views->colourResources = a_views->colourResources;
-			views->formats = a_views->formats;
 			views->depth = a_views->depth;
 			views->depthResource = a_views->depthResource;
-			views->depthFormat = a_views->depthFormat;
 			views->mask = a_views->mask;
 			views->maskResource = a_views->maskResource;
 			views->refraction = a_views->refraction;
 			views->refractionResource = a_views->refractionResource;
-			views->refractionFormat = a_views->refractionFormat;
 			views->valid = a_views->valid;
 			views->keep = a_views;
 			return views;
@@ -179,12 +174,9 @@ namespace SceneRenderer::Direct::detail
 		std::vector<SiteView*> views;
 		SiteView *main = nullptr, *decal = nullptr, *forward = nullptr, *refractionView = nullptr;
 		bool refraction = false;
-		// A water site's list (the water mask's or surface's), and the target set its trigger chose (DeferredRangeContribution::variant).
-		SiteView* water = nullptr;
-		std::uint32_t waterVariant = 0;
+		SiteView* water = nullptr;  // a water site's list (the water mask's or surface's)
 		// False when the run's inputs were incomplete. Its queues are still drained.
 		bool valid = true;
-		bool recordedDraws = false;
 		// Per-file state for this run, released with it when the slot retires.
 		std::shared_ptr<void> shadowState, viewState, familyState;
 		// The CPU-frame timeline value after which its site stats can be read.
@@ -193,16 +185,20 @@ namespace SceneRenderer::Direct::detail
 		// commit adopts it (AdoptSiteRun). marksOnly: the run records only its focus marks, so only they count.
 		std::shared_ptr<RecordLatch> recordable = std::make_shared<RecordLatch>();
 		bool recordableArmed = false;
-		// The late passes that record a part of the run (SitePart) and have not taken it yet. Under State::siteRunsLock.
-		std::uint32_t passesLeft = 1;
+		// The late passes that record a part of the run (SitePart) and have not taken it yet.
+		std::atomic<std::uint32_t> passesLeft{ 1 };
 		bool marksOnly = false;
+	};
+
+	/** @brief The site run a commit kept for its epoch's late passes. Its slot owns it. */
+	struct AdoptedRun
+	{
+		SiteRun* run = nullptr;
 	};
 
 	/** @brief Everything a CPU frame's sites made, kept until the frame's signal completes. */
 	struct FrameSlot
 	{
-		// Index into the sites' per-slot tables. Forward slots come after the CPU frames' slots.
-		std::uint32_t index = 0;
 		std::uint64_t signal = 0;  // last frame's CPU-frame timeline value, 0 for none
 		bool used = false;
 		// False for a GPU-driven frame's forward family alone. Such a slot has no signal and retires by its point on the retirement clock.
@@ -260,21 +256,17 @@ namespace SceneRenderer::Direct::detail
 		bool deviceSet = false;
 		std::shared_ptr<rhi::TimelinePtr> timeline;  // cs.dclf.cpu-frames, on the host's device
 		std::uint64_t signalled = 0;                 // the timeline's last value queued
-		std::uint64_t submitted = 0;                 // the last value known to be submitted
-		std::uint64_t hostSubmitted = 0;
 		std::vector<std::unique_ptr<FrameSlot>> slots;
 		std::vector<std::unique_ptr<FrameSlot>> forwardSlots;
 		std::uint64_t frames = 0;
 		FrameSlot* current = nullptr;
 		FrameSlot* signalQueuedFor = nullptr;
-		SiteRun* pending = nullptr;  // the site the running epoch body opened
-		// A GPU-driven frame's forward run, on its way to its epoch's late pass.
-		std::atomic<SiteRun*> handedOff{ nullptr };
+		SiteRun* pending = nullptr;    // the site the running epoch body opened
+		SiteRun* handedOff = nullptr;  // a GPU-driven frame's forward run, on its way to its epoch's commit
 		// The late pass records after its run's commit (at the commit's end or on a late recording worker), when the render
-		// thread may have opened the next site, so pending and handedOff may already name another run. Each commit stores its run by
-		// lease index for its late passes to take, and the last of them (SiteRun::passesLeft) clears it.
-		std::mutex siteRunsLock;
-		std::vector<std::pair<org::RunRef, SiteRun*>> siteRuns;
+		// thread may have opened the next site. Each commit stores its run by the epoch's run for its late passes to take, and the
+		// last of them (SiteRun::passesLeft) clears it.
+		org::RunSlots<AdoptedRun> siteRuns;
 		bool wasCpu = false;
 		std::shared_ptr<const TargetViews> targets;
 		// The resources and frame targets were last checked for. Images change only at a frame boundary, so later runs reuse them.
@@ -282,7 +274,6 @@ namespace SceneRenderer::Direct::detail
 		std::uint64_t targetsFrame = ~0ull;
 		WindowCounters window;
 		std::array<std::uint32_t, kViewTypes> lastDrawn{};
-		bool loggedNoLatePass = false, loggedExternal = false;
 		rhi::CommandSignaturePtr indirectSignature;  // one indexed draw at a draw record's stride, read past its prefix
 		rhi::CommandSignaturePtr rowsSignature;      // with bound rows, a record's rows and its draw
 		// D3D12 below Shader Model 6.8 needs one per layout: the instance word, then the indexed draw. Made once, before the first slot
@@ -390,10 +381,10 @@ namespace SceneRenderer::Direct::detail
 
 	/**
 	 * @brief From a site epoch's late pass, after a full barrier, records a_part of the site's draws into a_list. The barrier is needed
-	 * because the CPU pipeline passes write memory the graph does not track. False when there is no run or its inputs are incomplete.
+	 * because the CPU pipeline passes write memory the graph does not track. a_run: the epoch's run, by which its commit kept the
+	 * site's. Records nothing when there is none or its inputs are incomplete.
 	 */
-	bool RecordExecutingSite(Site a_site, rhi::CommandList& a_list, const org::RunRef* a_run = nullptr, const SiteImages* a_images = nullptr,
-		SitePart a_part = SitePart::Whole);
+	void RecordExecutingSite(Site a_site, rhi::CommandList& a_list, const org::RunRef& a_run, const SiteImages& a_images, SitePart a_part);
 
 	/**
 	 * @brief Committing thread, after the commit. Calls a_ready once the run a_run's commit kept for a_site has every view its
@@ -411,9 +402,9 @@ namespace SceneRenderer::Direct::detail
 		float a_minDepth, float a_maxDepth, bool a_clear, const char* a_name);
 	/**
 	 * @brief A part of first person's colour, into a_images (the main colours its pass declares, then for the forward part the refraction
-	 * normals, then its depth target) or, without them, the commit's.
+	 * normals, then its depth target).
 	 */
-	void RecordFirstPersonSite(rhi::CommandList& a_list, SiteRun& a_run, const SiteImages* a_images, SitePart a_part);
+	void RecordFirstPersonSite(rhi::CommandList& a_list, SiteRun& a_run, const SiteImages& a_images, SitePart a_part);
 	void PrepareFamilies(FrameSlot& a_slot, SiteRun& a_run, const MainCommitInputs& a_inputs);
 	void RecordFamilies(rhi::CommandList& a_list, SiteRun& a_run, bool a_depthPass);
 }
