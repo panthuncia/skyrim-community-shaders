@@ -343,7 +343,8 @@ namespace DCLF::Features::RayScene
 				bindings.objects = a_builder.UnorderedAccess(*resources.objects).View();
 				bindings.instances = a_builder.UnorderedAccess(*resources.instances).View();
 				bindings.frame = a_builder.UnorderedAccess(resources.frame).View();
-				FrameValues::Get().DeclareReads(a_builder, FrameValues::kReadPlacements | FrameValues::kReadShading);
+				// The row sets hold the frame's copy of the animated material rows.
+				FrameValues::Get().DeclareReads(a_builder, FrameValues::kReadPlacements | FrameValues::kReadShading | FrameValues::kReadRowSets);
 				return bindings;
 			}
 
