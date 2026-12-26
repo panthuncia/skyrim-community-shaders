@@ -1,27 +1,27 @@
 // FrameGlobals.h's capture at the frame's start, the first-person subtree's cull bits, and the scoped reads.
 
 #include "SceneRenderer/Shading/FrameGlobals.h"
-#include "Utils/Zones.h"
+#include "SceneRenderer/EngineAccess/Walkers.h"
 #include "SceneRenderer/Shading/GeometryPort.h"
 #include "SceneRenderer/Shading/LightingConstants.h"
-#include "Snapshot/Holders.h"
-#include "Snapshot/FrameCamera.h"
 #include "SceneRenderer/Shading/MaterialPort.h"
-#include "SceneRenderer/EngineAccess/Walkers.h"
 #include "Snapshot/EngineReads.h"
+#include "Snapshot/FrameCamera.h"
+#include "Snapshot/Holders.h"
 #include "Snapshot/Publication.h"
+#include "Utils/Zones.h"
 
+#include "RenderGraph/FrameAnchors.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneCapture.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneTracker.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/Extensions/Views.h"
 #include "SceneRenderer/Gpu/Pipelines/EngineStates.h"
+#include "SceneRenderer/Observe/Hooks.h"
+#include "SceneRenderer/Observe/RootViewEvents.h"
 #include "SceneRenderer/Scene/FrameView/FrameView.h"
 #include "SceneRenderer/Settings/Toggles.h"
 #include "SceneRenderer/Shading/MembershipPass.h"
-#include "SceneRenderer/Observe/Hooks.h"
-#include "SceneRenderer/Observe/RootViewEvents.h"
-#include "RenderGraph/FrameAnchors.h"
 #include "Utils/Game.h"
 
 #include <algorithm>
@@ -119,10 +119,10 @@ namespace SceneRenderer
 			std::vector<SubtreeNode> nodes;        // an entry's index is stable until the next walk
 			ankerl::unordered_dense::map<const RE::NiAVObject*, std::uint32_t> index;
 			std::shared_ptr<const std::vector<const RE::NiAVObject*>> geometry;  // sorted, a new list for each walk
-			std::vector<std::uint32_t> saved;             // entries whose culled bit was saved since the last culls
-			bool edited = false;                          // an attach or detached key since the last walk
-			bool culled = false;                          // the culls were seen for this root
-			std::uint64_t changes = 0;                    // bits or membership changed
+			std::vector<std::uint32_t> saved;                                    // entries whose culled bit was saved since the last culls
+			bool edited = false;                                                 // an attach or detached key since the last walk
+			bool culled = false;                                                 // the culls were seen for this root
+			std::uint64_t changes = 0;                                           // bits or membership changed
 			std::uint64_t walks = 0;
 			std::uint64_t capturedChanges = ~0ull;                             // changes as capturedBits was taken
 			std::vector<std::pair<const RE::NiAVObject*, bool>> capturedBits;  // the bits the last capture listed, in node order
@@ -263,9 +263,7 @@ namespace SceneRenderer
 		thread_local std::shared_ptr<const FrameGlobals> gameHalf;
 		// The newest of them, kept after its game half (OfUpdate). The game thread's.
 		std::shared_ptr<const FrameGlobals> ofUpdate;
-		[[maybe_unused]] const bool ofUpdateHolder = Snapshot::Holders::Register({ .name = "FrameGlobals.OfUpdate", .bound = Snapshot::Holders::Bound::World,
-			.side = Snapshot::Holders::Side::Game, .count = [] { return Snapshot::Holders::Count{ .items = ofUpdate ? 1u : 0u }; },
-			.holds = "the newest update's engine globals, with their views", .end = [] { ofUpdate = nullptr; } });
+		[[maybe_unused]] const bool ofUpdateHolder = Snapshot::Holders::Register({ .name = "FrameGlobals.OfUpdate", .bound = Snapshot::Holders::Bound::World, .side = Snapshot::Holders::Side::Game, .count = [] { return Snapshot::Holders::Count{ .items = ofUpdate ? 1u : 0u }; }, .holds = "the newest update's engine globals, with their views", .end = [] { ofUpdate = nullptr; } });
 
 		/** @brief The first unscoped read's thread and callers, as module+offset, for the log line. */
 		std::string UnscopedReader()

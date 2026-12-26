@@ -18,7 +18,7 @@ struct ViewAtmosphereIntegrateTable
 	VIEW_ATMOSPHERE_INTEGRATE_TABLE(VIEW_ATMOSPHERE_TABLE_FIELD)
 };
 #undef VIEW_ATMOSPHERE_TABLE_FIELD
-#define VIEW_ATMOSPHERE_INTEGRATE_PUSH(X) 	X(SHARED, ConstantBuffer, Shared, 0)  	X(LATCH, ViewAtmosphereIntegrateTable, MediumTable, 0) 	X(PUSH, uint, MediumLevel, 0) 	X(EXTERN, Parameters, ViewAtmosphereConstants, 0)
+#define VIEW_ATMOSPHERE_INTEGRATE_PUSH(X) X(SHARED, ConstantBuffer, Shared, 0) X(LATCH, ViewAtmosphereIntegrateTable, MediumTable, 0) X(PUSH, uint, MediumLevel, 0) X(EXTERN, Parameters, ViewAtmosphereConstants, 0)
 ORG_PUSH_BLOCK(VIEW_ATMOSPHERE_INTEGRATE_PUSH(ORG_HANDLE))
 ORG_RESOURCE(LATCH, ViewAtmosphereIntegrateTable, MediumTable, 0)
 #define VIEW_ATMOSPHERE_TABLE_STATIC(N) static uint OrgHandle_##N = MediumTable.OrgHandle_##N;

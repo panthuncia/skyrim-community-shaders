@@ -1,18 +1,18 @@
+#include "EnginePorts/Buffers/EngineBuffers.h"
 #include "EnginePorts/Tripwire/PluginGaps.h"
-#include "Snapshot/Holders.h"
 #include "EnginePorts/Tripwire/TripwireHandles.h"
 #include "EnginePorts/Tripwire/TripwireInternal.h"
-#include "EnginePorts/Buffers/EngineBuffers.h"
 #include "Snapshot/EngineReads.h"
+#include "Snapshot/Holders.h"
 
 #include <d3d11_4.h>
 #include <dxgi1_6.h>
 
-#include "Globals.h"
 #include "EnginePorts/Pipeline/StateConversion.h"
+#include "Globals.h"
 #include "RenderGraph/Fatal.h"
-#include "Utils/Switches.h"
 #include "Utils/D3D.h"
+#include "Utils/Switches.h"
 
 #include "RenderGraph/Frame/BoundaryCheck.h"
 #include "RenderGraph/Frame/FrameDriver.h"
@@ -415,13 +415,11 @@ namespace RenderGraph::Engine::Tripwire
 			return *retired;
 		}
 
-		[[maybe_unused]] const bool g_tripwireHolders = ::Snapshot::Holders::Register({ .name = "Tripwire.Retired", .bound = ::Snapshot::Holders::Bound::Frame,
-			.side = ::Snapshot::Holders::Side::Any,
-			.count = [] {
-				auto& retired = GetRetired();
-				std::scoped_lock lock(retired.lock);
-				return ::Snapshot::Holders::Count{ .items = retired.owners.size() };
-			},
+		[[maybe_unused]] const bool g_tripwireHolders = ::Snapshot::Holders::Register({ .name = "Tripwire.Retired", .bound = ::Snapshot::Holders::Bound::Frame, .side = ::Snapshot::Holders::Side::Any, .count = [] {
+																						   auto& retired = GetRetired();
+																						   std::scoped_lock lock(retired.lock);
+																						   return ::Snapshot::Holders::Count{ .items = retired.owners.size() };
+																					   },
 			.holds = "a tripwire handle's ORG resource, released by its last D3D11 reference and waiting for ServiceRetired" });
 
 		void Retire(std::shared_ptr<org::Resource> a_graph, std::shared_ptr<const void> a_owner, std::shared_ptr<org::RangeItem> a_geometry)

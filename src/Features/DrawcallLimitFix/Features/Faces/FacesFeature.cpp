@@ -1,7 +1,7 @@
 // The Faces feature's entry. Installs the morph hooks and registers the face component and vertex stream.
 
-#include "Features/DrawcallLimitFix/Features/Faces/Faces.h"
 #include "Features/DrawcallLimitFix/Features/Faces/FaceSnapshots.h"
+#include "Features/DrawcallLimitFix/Features/Faces/Faces.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 
 namespace DCLF::Features::Faces

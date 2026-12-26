@@ -25,8 +25,7 @@ namespace DCLF::Integrations::ScreenSpaceShadows
 		// Both are traced in the drawn view's depth, so they have no view and the faces, which are other views, read null.
 		void Install(Api::InstallContext& a_context)
 		{
-			a_context.RegisterFrameTexture({ .name = "screen space shadows", .textureRegister = kShadowTextureRegister,
-				.graphResources = { ScreenSpaceShadowsPasses::kShadowTextureId }, .graphId = &ShadowTextureId });
+			a_context.RegisterFrameTexture({ .name = "screen space shadows", .textureRegister = kShadowTextureRegister, .graphResources = { ScreenSpaceShadowsPasses::kShadowTextureId }, .graphId = &ShadowTextureId });
 			a_context.RegisterFrameTexture({ .name = "local contact shadows", .textureRegister = kLocalContactRegister, .graphResources = { LocalContactShadows::kTextureId }, .graphId = &LocalContactId });
 		}
 	}

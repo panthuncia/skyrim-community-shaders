@@ -135,7 +135,7 @@ namespace DCLF::Features::Faces
 		std::vector<std::unique_ptr<Table>> retiredTables;
 
 		std::atomic<std::uint64_t> generation{ 0 };
-		std::uint64_t nextRecordId = 1; // scene-walk thread only
+		std::uint64_t nextRecordId = 1;  // scene-walk thread only
 		std::atomic<std::uint64_t> stagesCompleted{ 0 };
 		// Retakes in progress. They run outside the morph stage, so nothing they may have looked up is freed meanwhile.
 		std::atomic<std::uint32_t> retaking{ 0 };
@@ -622,13 +622,11 @@ namespace DCLF::Features::Faces
 	bool FaceSnapshots::RegisterHolders()
 	{
 		// Both lists are the scene walk's: the scene lane's.
-		Snapshot::Holders::Register({ .name = "DCLF.Faces.Records", .bound = Snapshot::Holders::Bound::Record, .side = Snapshot::Holders::Side::SceneLane,
-			.count = [] { return Snapshot::Holders::Count{ .items = Get().impl->live.size() }; }, .holds = "a face record: its head node and shape references" });
-		Snapshot::Holders::Register({ .name = "DCLF.Faces.Retired", .bound = Snapshot::Holders::Bound::Frame, .side = Snapshot::Holders::Side::SceneLane,
-			.count = [] {
-				const auto& impl = *Get().impl;
-				return Snapshot::Holders::Count{ .items = impl.retired.size() + impl.retiredTables.size() };
-			},
+		Snapshot::Holders::Register({ .name = "DCLF.Faces.Records", .bound = Snapshot::Holders::Bound::Record, .side = Snapshot::Holders::Side::SceneLane, .count = [] { return Snapshot::Holders::Count{ .items = Get().impl->live.size() }; }, .holds = "a face record: its head node and shape references" });
+		Snapshot::Holders::Register({ .name = "DCLF.Faces.Retired", .bound = Snapshot::Holders::Bound::Frame, .side = Snapshot::Holders::Side::SceneLane, .count = [] {
+										 const auto& impl = *Get().impl;
+										 return Snapshot::Holders::Count{ .items = impl.retired.size() + impl.retiredTables.size() };
+									 },
 			.holds = "a retired face record or table, freed once the engine's face-morph stage completes after it" });
 		return true;
 	}

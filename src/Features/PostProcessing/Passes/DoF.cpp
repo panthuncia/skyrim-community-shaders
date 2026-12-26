@@ -5,10 +5,10 @@
 
 #include "Features/PostProcessing/PostEffect.h"
 
+#include "EnginePorts/Targets/EngineTargetSet.h"
 #include "Features/PostProcessing.h"
 #include "Features/PostProcessing/DoF.h"
 #include "Globals.h"
-#include "EnginePorts/Targets/EngineTargetSet.h"
 #include "RenderGraph/GraphResources.h"
 #include "RenderGraph/ShaderBindings.h"
 #include "State.h"
@@ -407,7 +407,7 @@ namespace PostChain
 			// resource (its focus readback), and it never changes size.
 			std::unique_ptr<GraphResources::Texture2D> focus;
 			org::OwnedDescriptorBinding sampler;
-			DoF::Frame frame;                       // this frame's, from Update
+			DoF::Frame frame;                                  // this frame's, from Update
 			RenderGraph::Frame::TemporalHistory focusHistory;  // the last commit's focus, for the focus snap
 		};
 

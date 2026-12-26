@@ -35,7 +35,8 @@ static const uint kWords = 4;
 	results[kSceneStamp] = RayScene_Load(FrameIndex).Stamp;
 }
 
-[numthreads(8, 8, 1)] void Trace(uint2 a_tile : SV_DispatchThreadID) {
+	[numthreads(8, 8, 1)] void Trace(uint2 a_tile : SV_DispatchThreadID)
+{
 	ByteAddressBuffer latch = ResourceDescriptorHeap[LatchIndex];
 	const ProbeValues values = latch.Load<ProbeValues>(LatchOffset);
 	const uint2 pixel = a_tile * 8 + 4;

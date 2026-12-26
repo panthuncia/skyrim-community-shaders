@@ -83,7 +83,7 @@ VS_INPUT BloodSplatterPullVertex(uint a_vertexID)
 	return input;
 }
 
-VS_OUTPUT main(uint a_vertexID: SV_VertexID)
+VS_OUTPUT main(uint a_vertexID : SV_VertexID)
 {
 	return BloodSplatterVertex(BloodSplatterPullVertex(a_vertexID));
 }

@@ -67,15 +67,15 @@ namespace SceneRenderer::Direct
 	/** @brief A root slot's verdicts as the frame's cull reads them, from the CPU fade stage. */
 	enum RootWord : std::uint32_t
 	{
-		kRootListed = 1u << 0,  // a listed root of a seeded generation
-		kRootFading = 1u << 1,  // not fully faded in, so shadow views drop its casters
+		kRootListed = 1u << 0,               // a listed root of a seeded generation
+		kRootFading = 1u << 1,               // not fully faded in, so shadow views drop its casters
 		kRootFadedOutOfOcclusion = 1u << 2,  // the occlusion maps' kCullFadeOnVisible
-		kRootServiced = 1u << 3,  // OnVisible decided on it: this frame's, or its seed's
-		kRootDrawn = 1u << 4,  // ... and went on into the children
-		kRootInView = 1u << 5,  // the root's own cull test passed
-		kRootUpdated = 1u << 6,  // a verdict exists this frame
-		kRootLodCopy = 1u << 7,  // crossing levels with int(blend * 31) > 0, so main views draw row L+1 less row L as the copy
-		kRootLodShift = 8,  // bits 8-9: the LOD level, min(+0x152 & 0xF, 3), 0 without state
+		kRootServiced = 1u << 3,             // OnVisible decided on it: this frame's, or its seed's
+		kRootDrawn = 1u << 4,                // ... and went on into the children
+		kRootInView = 1u << 5,               // the root's own cull test passed
+		kRootUpdated = 1u << 6,              // a verdict exists this frame
+		kRootLodCopy = 1u << 7,              // crossing levels with int(blend * 31) > 0, so main views draw row L+1 less row L as the copy
+		kRootLodShift = 8,                   // bits 8-9: the LOD level, min(+0x152 & 0xF, 3), 0 without state
 	};
 
 	/** @brief A previous stamp for a render with no render before it that stamped. It matches no stamp. */

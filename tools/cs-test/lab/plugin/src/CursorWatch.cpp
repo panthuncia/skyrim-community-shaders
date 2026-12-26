@@ -116,7 +116,8 @@ namespace CursorWatch
 			const BOOL done = g_clipCursor(a_rect);
 			const auto error = GetLastError();
 			const auto after = Clip();
-			Note("ClipCursor", _ReturnAddress(), focused, !a_rect ? "release" : before == after ? "confine, no change" : "confine",
+			Note("ClipCursor", _ReturnAddress(), focused, !a_rect ? "release" : before == after ? "confine, no change" :
+																								  "confine",
 				(a_rect ? "rect " + Text(*a_rect) : std::string("no rect")) + ", clip " + before + " -> " + after + (done ? "" : ", failed"));
 			SetLastError(error);
 			return done;
@@ -138,7 +139,9 @@ namespace CursorWatch
 		{
 			const bool focused = Focused();
 			const int count = g_showCursor(a_show);
-			Note("ShowCursor", _ReturnAddress(), focused, a_show ? (count < 0 ? "raise" : "show") : count < 0 ? "hide" : "lower", "display count " + std::to_string(count));
+			Note("ShowCursor", _ReturnAddress(), focused, a_show ? (count < 0 ? "raise" : "show") : count < 0 ? "hide" :
+																												"lower",
+				"display count " + std::to_string(count));
 			return count;
 		}
 
@@ -166,7 +169,9 @@ namespace CursorWatch
 			const auto result = a_call();
 			const auto error = GetLastError();
 			const bool after = Focused();
-			Note(a_api, a_caller, before, before || !after ? "no foreground change" : clicked ? "takes the foreground for the user" : "takes the foreground", Class(a_window) + (a_detail.empty() ? "" : ", " + a_detail));
+			Note(a_api, a_caller, before, before || !after ? "no foreground change" : clicked ? "takes the foreground for the user" :
+																								"takes the foreground",
+				Class(a_window) + (a_detail.empty() ? "" : ", " + a_detail));
 			SetLastError(error);
 			return result;
 		}
@@ -240,7 +245,9 @@ namespace CursorWatch
 				GetWindowThreadProcessId(a_window, &process);
 			const bool ours = process == GetCurrentProcessId();
 			if (ours != s_ours)
-				Note("foreground", nullptr, ours, !ours ? "lost" : ByUser(s_before) ? "gained by the user" : "gained", Class(a_window) + ", after " + s_before);
+				Note("foreground", nullptr, ours, !ours ? "lost" : ByUser(s_before) ? "gained by the user" :
+																					  "gained",
+					Class(a_window) + ", after " + s_before);
 			s_ours = ours;
 			s_before = Class(a_window);
 		}

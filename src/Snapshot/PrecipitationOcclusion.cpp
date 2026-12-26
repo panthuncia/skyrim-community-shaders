@@ -1,10 +1,10 @@
 #include "Snapshot/PrecipitationOcclusion.h"
 
-#include "Snapshot/ShadowCameras.h"
 #include "Globals.h"
 #include "Snapshot/EngineReads.h"
 #include "Snapshot/FrameCamera.h"
 #include "Snapshot/Publication.h"
+#include "Snapshot/ShadowCameras.h"
 
 #include <cstring>
 

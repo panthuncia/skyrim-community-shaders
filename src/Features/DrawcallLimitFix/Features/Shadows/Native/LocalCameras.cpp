@@ -6,11 +6,11 @@
 
 #include "Features/DrawcallLimitFix/Features/Shadows/Native/LocalCameras.h"
 
-#include "SceneRenderer/EngineAccess/EngineAccess.h"
-#include "Snapshot/ShadowCameras.h"
+#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "Features/LightLimitFix.h"
 #include "Globals.h"
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include "SceneRenderer/EngineAccess/EngineAccess.h"
+#include "Snapshot/ShadowCameras.h"
 
 #include <algorithm>
 #include <array>
@@ -46,25 +46,25 @@ namespace DCLF::Features::Shadows::Native
 			}
 
 			// Engine globals (AE address in the comment).
-			std::uint16_t& ShadowMapSize() { return Global<std::uint16_t, 513206, 390938>(); }              // 0x142032ff4: a spot light's shadow map size
+			std::uint16_t& ShadowMapSize() { return Global<std::uint16_t, 513206, 390938>(); }  // 0x142032ff4: a spot light's shadow map size
 			// ShadowSceneNode* per scene graph index, the main one first.
 			RE::ShadowSceneNode** SceneNodes() { return &SceneRenderer::Engine::Global<RE::ShadowSceneNode*>(SceneRenderer::Engine::Address::kShadowSceneNode); }
 			std::uint32_t& FocusCount() { return SceneRenderer::Engine::Global<std::uint32_t>(SceneRenderer::Engine::Address::kFocusTargetCount); }
 			std::byte*& FocusTargets() { return SceneRenderer::Engine::Global<std::byte*>(SceneRenderer::Engine::Address::kFocusTargets); }  // 16 bytes each, the node at +8
-			float& FocusDistance() { return Global<float, 513753, 391721>(); }                              // 0x1420357c0: the focus port's falloff distance (450)
-			std::uint32_t& FocusMapSize() { return Global<std::uint32_t, 513751, 391718>(); }               // 0x1420357a8: the focus shadow map size (2048)
-			std::uint32_t& ShadowFreeMask() { return Global<std::uint32_t, 513748, 391715>(); }             // 0x142035798: the free slices of kSHADOWMAPS
+			float& FocusDistance() { return Global<float, 513753, 391721>(); }                                                               // 0x1420357c0: the focus port's falloff distance (450)
+			std::uint32_t& FocusMapSize() { return Global<std::uint32_t, 513751, 391718>(); }                                                // 0x1420357a8: the focus shadow map size (2048)
+			std::uint32_t& ShadowFreeMask() { return Global<std::uint32_t, 513748, 391715>(); }                                              // 0x142035798: the free slices of kSHADOWMAPS
 			std::uint32_t& CameraInsideMask() { return SceneRenderer::Engine::Global<std::uint32_t>(SceneRenderer::Engine::Address::kShadowInsideMask); }
-			std::uint32_t& ScreenWidth() { return Global<std::uint32_t, 524978, 411459>(); }                // 0x14328c078
-			std::uint32_t& ScreenHeight() { return Global<std::uint32_t, 524979, 411460>(); }               // 0x14328c07c
+			std::uint32_t& ScreenWidth() { return Global<std::uint32_t, 524978, 411459>(); }   // 0x14328c078
+			std::uint32_t& ScreenHeight() { return Global<std::uint32_t, 524979, 411460>(); }  // 0x14328c07c
 
 			// Engine functions still called.
 			using AccumulatorCtor = RE::BSShaderAccumulator* (*)(void*, std::uint32_t);
 			using CameraCtor = RE::NiCamera* (*)(void*);
 			using ClearVisibility = void (*)(void*);
-			AccumulatorCtor MakeAccumulator() { return Function<AccumulatorCtor, 99920, 106564>(); }             // AE 0x1414b1cf0
-			CameraCtor MakeCamera() { return Function<CameraCtor, 69258, 70624>(); }                             // AE 0x140d2afa0
-			ClearVisibility ClearEntryVisibility() { return Function<ClearVisibility, 74395, 76119>(); }         // AE 0x140e14200
+			AccumulatorCtor MakeAccumulator() { return Function<AccumulatorCtor, 99920, 106564>(); }      // AE 0x1414b1cf0
+			CameraCtor MakeCamera() { return Function<CameraCtor, 69258, 70624>(); }                      // AE 0x140d2afa0
+			ClearVisibility ClearEntryVisibility() { return Function<ClearVisibility, 74395, 76119>(); }  // AE 0x140e14200
 
 			// Layouts the functions read and write without CommonLib members.
 			constexpr std::size_t kObjectFlags = 0xF4;       // NiAVObject::flags; bit 0 hidden

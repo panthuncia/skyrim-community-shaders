@@ -2,13 +2,13 @@
 // and seed requests, and the members whose wind TreeWindCS writes.
 
 // TreeWindScene.h first, because volk must precede every Vulkan header.
-#include "Features/DrawcallLimitFix/Features/TreeWind/TreeWindScene.h"
 #include "Features/DrawcallLimitFix/Features/TreeWind/TreeWindTables.h"
+#include "Features/DrawcallLimitFix/Features/TreeWind/TreeWindScene.h"
+#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "SceneRenderer/Extensions/CoordinatorComponents.h"
 #include "SceneRenderer/Extensions/TableFamilies.h"
 #include "SceneRenderer/Scene/Model/Publication.h"
 #include "SceneRenderer/Scene/Model/Tables.h"
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 
 #include <algorithm>
 #include <atomic>
@@ -19,7 +19,7 @@ namespace DCLF::Features::TreeWind
 {
 	namespace
 	{
-		Api::TableFamilyId treeFamily;         // install
+		Api::TableFamilyId treeFamily;          // install
 		Api::CoordinatorComponentId component;  // install
 
 		// The report's counts, stored by the scene lane at each recount that touched trees.
@@ -164,7 +164,8 @@ namespace DCLF::Features::TreeWind
 				family.objectRow.resize(std::size_t(a_slot) + 1, kNoTree);
 			}
 			auto& current = family.objectRow[a_slot];
-			const std::uint32_t wanted = !tree ? kNoTree : !node ? kNodelessTree : kNoTree;
+			const std::uint32_t wanted = !tree ? kNoTree : !node ? kNodelessTree :
+			                                                       kNoTree;
 			if (node && current < trees.treeNode.size() && trees.treeNode[current] == node)
 				return;
 			if (!node && current == wanted)
@@ -288,8 +289,7 @@ namespace DCLF::Features::TreeWind
 
 	void RegisterTables(Api::InstallContext& a_context)
 	{
-		treeFamily = a_context.RegisterTableFamily({ .name = "trees", .make = &MakeTrees, .assign = &AssignTrees, .same = &SameTrees, .clear = &ClearTrees,
-			.recycle = &RecycleTree, .rowsEnd = kNodelessTree, .recordWord = kTreeRecordWord, .rows = &TreeRows });
+		treeFamily = a_context.RegisterTableFamily({ .name = "trees", .make = &MakeTrees, .assign = &AssignTrees, .same = &SameTrees, .clear = &ClearTrees, .recycle = &RecycleTree, .rowsEnd = kNodelessTree, .recordWord = kTreeRecordWord, .rows = &TreeRows });
 		component = a_context.RegisterCoordinatorComponent(
 			{ .name = "tree-wind",
 				.make = &MakeComponent,

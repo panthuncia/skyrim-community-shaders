@@ -53,8 +53,8 @@
 // The engine's local shadow maps, with Light Limit Fix only. Last in the push block, so the block's start is the
 // same in every permutation.
 #if defined(LIGHT_LIMIT_FIX)
-#	define ENGINE_LOCAL_SHADOW_RESOURCES(X)                        \
-		X(SRV, Texture2DArray<float>, EngineLocalShadowMaps, 5)    \
+#	define ENGINE_LOCAL_SHADOW_RESOURCES(X)                    \
+		X(SRV, Texture2DArray<float>, EngineLocalShadowMaps, 5) \
 		X(LATCH, EngineLocalShadowConstants, EngineLocalShadow, 1)
 #else
 #	define ENGINE_LOCAL_SHADOW_RESOURCES(X)

@@ -1,6 +1,7 @@
 // The face positions vertex stream. A GPU buffer of face shape positions, uploaded by each commit.
 
 #include "Features/DrawcallLimitFix/Features/Faces/Faces.h"
+#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "RenderGraph/BufferRefs.h"
 #include "SceneRenderer/Extensions/PassContext.h"
 #include "SceneRenderer/Extensions/SceneResources.h"
@@ -10,7 +11,6 @@
 #include "SceneRenderer/Render/Resources/GpuLayouts.h"
 #include "SceneRenderer/Render/Resources/SceneBufferSet.h"
 #include "SceneRenderer/Scene/Model/Tables.h"
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 
 #include <Resources/Buffers/Buffer.h>
 #include <rhi.h>

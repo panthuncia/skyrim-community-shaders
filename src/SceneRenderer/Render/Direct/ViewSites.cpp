@@ -9,18 +9,19 @@
 // Lanes bind pipelines as the view's shape has them, so a lane the GPU map sends to no bucket draws nothing here either.
 
 // Main/Resources.h goes first because volk must come before every Vulkan header.
-#include "SceneRenderer/Render/Main/Resources.h"
-#include "Utils/Zones.h"
-#include "SceneRenderer/Render/Internal.h"
-#include "SceneRenderer/Render/Direct/SiteFrame.h"
 #include "SceneRenderer/Render/Direct/ViewSites.h"
-#include "SceneRenderer/Render/Revision/Shapes.h"
 #include "RenderGraph/Validation/Memcheck.h"
+#include "SceneRenderer/Render/Direct/SiteFrame.h"
+#include "SceneRenderer/Render/Internal.h"
+#include "SceneRenderer/Render/Main/Resources.h"
+#include "SceneRenderer/Render/Revision/Shapes.h"
+#include "Utils/Zones.h"
 
 #include <Resources/ExternalTextureResource.h>
 #include <Resources/PixelBuffer.h>
 #include <rhi.h>
 
+#include <Tracy/Tracy.hpp>
 #include <algorithm>
 #include <array>
 #include <deque>
@@ -28,7 +29,6 @@
 #include <memory>
 #include <utility>
 #include <vector>
-#include <Tracy/Tracy.hpp>
 
 namespace SceneRenderer::Direct::detail
 {
@@ -69,7 +69,7 @@ namespace SceneRenderer::Direct::detail
 		struct ViewTargets
 		{
 			std::shared_ptr<org::GloballyIndexedResource> target;  // held because the views are of it
-			rhi::ResourcePtr depth;  // the faces' own depth
+			rhi::ResourcePtr depth;                                // the faces' own depth
 			rhi::DescriptorHeapPtr rtvHeap, dsvHeap;
 			std::array<rhi::DescriptorSlot, Draws::kMaxViewFaces> colours{};
 			rhi::DescriptorSlot dsv{};
@@ -466,10 +466,12 @@ namespace SceneRenderer::Direct::detail
 		for (std::uint32_t i = 0; i < count; ++i) {
 			const bool declared = a_images && i < a_images->colours.size();
 			const bool mask = forwardPart && i == 1;
-			colours[i].rtv = declared ? a_images->colours[i].view : mask ? main.mask : main.colours[i];
+			colours[i].rtv = declared ? a_images->colours[i].view : mask ? main.mask :
+			                                                               main.colours[i];
 			colours[i].loadOp = rhi::LoadOp::Load;
 			colours[i].storeOp = rhi::StoreOp::Store;
-			colours[i].resource = declared ? a_images->colours[i].resource : mask ? main.maskResource : main.colourResources[i];
+			colours[i].resource = declared ? a_images->colours[i].resource : mask ? main.maskResource :
+			                                                                        main.colourResources[i];
 		}
 		rhi::DepthAttachment depth{};
 		depth.dsv = a_images && !a_images->depths.empty() ? a_images->depths.front().view : view.targets->dsv;

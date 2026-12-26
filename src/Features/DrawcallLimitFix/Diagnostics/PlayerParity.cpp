@@ -2,29 +2,29 @@
 // immutable snapshot.
 #if !defined(CS_NO_DCLF_DIAGNOSTICS)
 
-#include "PlayerParity.h"
-#include "SceneRenderer/EngineAccess/SceneClock.h"
-#include "Snapshot/EngineReads.h"
+#	include "PlayerParity.h"
+#	include "SceneRenderer/EngineAccess/SceneClock.h"
+#	include "Snapshot/EngineReads.h"
 
-#include "SceneRenderer/Observe/Hooks.h"
-#include "I18n/I18n.h"
-#include "Plugin.h"
-#include "Utils/UI.h"
-#include "SceneRenderer/EngineAccess/Capture/SceneCapture.h"
-#include "SceneRenderer/Scene/Model/SceneMirror.h"
-#include "SceneRenderer/Settings/Switches.h"
-#include "SceneRenderer/Observe/MirrorEvents.h"
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#	include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#	include "I18n/I18n.h"
+#	include "Plugin.h"
+#	include "SceneRenderer/EngineAccess/Capture/SceneCapture.h"
+#	include "SceneRenderer/Observe/Hooks.h"
+#	include "SceneRenderer/Observe/MirrorEvents.h"
+#	include "SceneRenderer/Scene/Model/SceneMirror.h"
+#	include "SceneRenderer/Settings/Switches.h"
+#	include "Utils/UI.h"
 
-#include <imgui.h>
+#	include <imgui.h>
 
-#include <atomic>
-#include <chrono>
-#include <ctime>
-#include <filesystem>
-#include <fstream>
-#include <map>
-#include <tuple>
+#	include <atomic>
+#	include <chrono>
+#	include <ctime>
+#	include <filesystem>
+#	include <fstream>
+#	include <map>
+#	include <tuple>
 
 namespace DCLF::Diagnostics::PlayerParity
 {
@@ -60,7 +60,8 @@ namespace DCLF::Diagnostics::PlayerParity
 
 		const char* TypeName(std::uint8_t a_type)
 		{
-			return a_type < SceneMirror::kTypeNames.size() ? SceneMirror::kTypeNames[a_type] : a_type == kEvicted ? "subtree" : "?";
+			return a_type < SceneMirror::kTypeNames.size() ? SceneMirror::kTypeNames[a_type] : a_type == kEvicted ? "subtree" :
+			                                                                                                        "?";
 		}
 
 		std::string FieldNames(std::uint8_t a_type, std::uint32_t a_fields)
@@ -91,7 +92,8 @@ namespace DCLF::Diagnostics::PlayerParity
 			const RE::TESFile* file = index == 0xFE ? handler->LookupLoadedLightModByIndex(static_cast<std::uint16_t>((a_form >> 12) & 0xFFF)) :
 			                          index == 0xFF ? nullptr :
 			                                          handler->LookupLoadedModByIndex(static_cast<std::uint8_t>(index));
-			return file ? std::string(file->GetFilename()) : index == 0xFF ? "created in game" : "?";
+			return file ? std::string(file->GetFilename()) : index == 0xFF ? "created in game" :
+			                                                                 "?";
 		}
 
 		/** @brief An offender's reference by plugin, base object, and the plugin that last edits it. */
@@ -256,7 +258,7 @@ namespace DCLF::Diagnostics::PlayerParity
 			for (const auto* file : handler->files)
 				if (file && file->compileIndex != 0xFF)
 					out << (file->compileIndex == 0xFE ? fmt::format("  FE:{:03X} {}\n", file->smallFileCompileIndex, file->GetFilename()) :
-					                                       fmt::format("  {:02X}     {}\n", file->compileIndex, file->GetFilename()));
+														 fmt::format("  {:02X}     {}\n", file->compileIndex, file->GetFilename()));
 		}
 		out << "\nSKSE plugins:\n";
 		std::error_code ec;
@@ -268,14 +270,14 @@ namespace DCLF::Diagnostics::PlayerParity
 		return path.string();
 	}
 
-#define I18N_KEY_PREFIX "feature.dclf.compat_monitor."
+#	define I18N_KEY_PREFIX "feature.dclf.compat_monitor."
 	void DrawPanel()
 	{
 		if (!ImGui::TreeNodeEx(T(TKEY("title"), "Compatibility monitor"), ImGuiTreeNodeFlags_DefaultOpen))
 			return;
 		ImGui::TextWrapped("%s", T(TKEY("intro"),
-			"Watches for changes other plugins make to the scene (node flags, fades, materials, alpha) that Drawcall Limit Fix has no hook for, "
-			"and names each object's reference and plugin. Costs a little CPU while on; it does not change what is drawn."));
+									 "Watches for changes other plugins make to the scene (node flags, fades, materials, alpha) that Drawcall Limit Fix has no hook for, "
+									 "and names each object's reference and plugin. Costs a little CPU while on; it does not change what is drawn."));
 		bool on = Requested();
 		if (ImGui::Checkbox(T(TKEY("watch"), "Watch for changes other plugins make"), &on))
 			Request(on);
@@ -324,6 +326,6 @@ namespace DCLF::Diagnostics::PlayerParity
 		ImGui::TreePop();
 	}
 }
-#undef I18N_KEY_PREFIX
+#	undef I18N_KEY_PREFIX
 
 #endif

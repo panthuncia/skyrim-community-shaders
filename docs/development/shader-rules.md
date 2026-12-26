@@ -504,14 +504,14 @@ chase a defect:
 
 The run's log names the adapter. What each generation finds:
 
-| GPU generation                   | Defects                                                                                          |
-| -------------------------------- | ------------------------------------------------------------------------------------------------ |
-| NVIDIA Blackwell (RTX 50)        | Barrier and heap-read defects specific to NVIDIA.                                                |
-| NVIDIA Pascal (GTX 10)           | Constant-buffer cost, the descriptor-sets model, 15 uniform buffers per stage, no fp16.          |
-| NVIDIA Maxwell (GTX 900)         | The same caps as Pascal; slow cold pipeline builds.                                              |
-| AMD RDNA2 (RX 6000)              | The equality miscompile, NonUniform loops, wave-size cliffs, heap page faults, early-depth loss. |
-| AMD RDNA3 iGPU (780M class)      | Scratch spills and bandwidth costs, which a small GPU magnifies.                                 |
-| AMD GCN (Vega and older)         | The endless helper-lane store loop. Check it by reading the code against the rule above.         |
+| GPU generation              | Defects                                                                                          |
+| --------------------------- | ------------------------------------------------------------------------------------------------ |
+| NVIDIA Blackwell (RTX 50)   | Barrier and heap-read defects specific to NVIDIA.                                                |
+| NVIDIA Pascal (GTX 10)      | Constant-buffer cost, the descriptor-sets model, 15 uniform buffers per stage, no fp16.          |
+| NVIDIA Maxwell (GTX 900)    | The same caps as Pascal; slow cold pipeline builds.                                              |
+| AMD RDNA2 (RX 6000)         | The equality miscompile, NonUniform loops, wave-size cliffs, heap page faults, early-depth loss. |
+| AMD RDNA3 iGPU (780M class) | Scratch spills and bandwidth costs, which a small GPU magnifies.                                 |
+| AMD GCN (Vega and older)    | The endless helper-lane store loop. Check it by reading the code against the rule above.         |
 
 What to run ([debugging.md](./debugging.md)):
 

@@ -227,8 +227,8 @@ namespace Testing
 		struct Reuse
 		{
 			RE::NiPointer<RE::BSTriShape> first, second;  // holder: Testing.MeshReuse
-			RE::BSGraphics::TriShape* own = nullptr;     // the first shape's
-			RE::BSGraphics::TriShape* reused = nullptr;  // drawn by the first, then by the second
+			RE::BSGraphics::TriShape* own = nullptr;      // the first shape's
+			RE::BSGraphics::TriShape* reused = nullptr;   // drawn by the first, then by the second
 		};
 		Reuse g_reuse;  // the main thread's
 

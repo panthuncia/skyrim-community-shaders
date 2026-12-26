@@ -1,14 +1,14 @@
 // volk must precede every Vulkan header in this translation unit.
 #include <rhi_interop_vulkan.h>
 
-#include "VolumetricShadowsPasses.h"
 #include "RenderGraph/Native/Native.h"
 #include "Snapshot/EngineReads.h"
+#include "VolumetricShadowsPasses.h"
 
+#include "EnginePorts/Tripwire/Tripwire.h"
 #include "Globals.h"
 #include "RenderGraph/AnchorPasses.h"
 #include "RenderGraph/ComputeProgram.h"
-#include "EnginePorts/Tripwire/Tripwire.h"
 #include "RenderGraph/Frame/Declare.h"
 #include "RenderGraph/FrameAnchors.h"
 #include "RenderGraph/GraphResources.h"
@@ -17,8 +17,8 @@
 #include "RenderGraph/RenderGraphRuntime.h"
 #include "RenderGraph/RunGate.h"
 #include "RenderGraph/ShaderBindings.h"
-#include "Utils/Switches.h"
 #include "State.h"
+#include "Utils/Switches.h"
 
 #include <Render/OwnedDescriptorBinding.h>
 #include <Resources/ExternalTextureResource.h>
@@ -97,9 +97,9 @@ namespace
 		RenderGraph::Programs::Fixed<ComputeProgram> blurHorizontal;
 		RenderGraph::Programs::Fixed<ComputeProgram> blurVertical;
 		org::OwnedDescriptorBinding sampler;
-		RenderGraph::Frame::DeclaredTexture2D shadowCopy;       // draws read it at t18
-		std::unique_ptr<GraphResources::Texture2D> blurTemp;    // transient
-		std::shared_ptr<RenderGraph::RunGate> gate;               // opened by the commit
+		RenderGraph::Frame::DeclaredTexture2D shadowCopy;     // draws read it at t18
+		std::unique_ptr<GraphResources::Texture2D> blurTemp;  // transient
+		std::shared_ptr<RenderGraph::RunGate> gate;           // opened by the commit
 	};
 
 	D3D11_TEXTURE2D_DESC CopyDesc()
@@ -283,4 +283,3 @@ void VolumetricShadowsPasses::CheckShadowMaskInput(ID3D11ShaderResourceView* a_s
 	}
 	Fatal("the shadow mask's t4 is not the cascade map the passes read");
 }
-

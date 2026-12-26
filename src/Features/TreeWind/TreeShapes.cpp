@@ -921,7 +921,8 @@ namespace TreeShapes
 				const auto extent = !card && farRing ? a_units.extents[u] : CrownUnits::Extent{};
 				const bool ownFoot = extent.top - extent.base > 8.0f;
 				sways = sways || card || ownFoot;
-				writer.Add(unit.first, card ? CardSection(*card, crownRadius) : ownFoot ? OwnFootSection(x, y, extent.base, extent.top, a_units.worldScale) : kStill);
+				writer.Add(unit.first, card ? CardSection(*card, crownRadius) : ownFoot ? OwnFootSection(x, y, extent.base, extent.top, a_units.worldScale) :
+																						  kStill);
 			}
 			if (!sways)
 				return Built::Still;

@@ -10,21 +10,21 @@
 #include "EngineFixes/AutoDynamicResolutionFix.h"
 #include "EnginePorts/Tripwire/Tripwire.h"
 #include "HDRDisplay.h"
-#include "RenderGraph/Native/NativeInterop.h"
 #include "RenderGraph/Frame/Declare.h"
 #include "RenderGraph/Frame/FrameDriver.h"
 #include "RenderGraph/Frame/Variables.h"
 #include "RenderGraph/FrameAnchors.h"
 #include "RenderGraph/Native/Native.h"
+#include "RenderGraph/Native/NativeInterop.h"
 #include "RenderGraph/RenderGraphRuntime.h"
 #include "ScreenshotFeature.h"
 #include "State.h"
 #include "Testing/Providers/Providers.h"
 #include "Upscaling/FrameGenController.h"
 #include "Upscaling/FramePresenter.h"
-#include "Upscaling/UpscalingPasses.h"
 #include "Upscaling/PresentationRevision.h"
 #include "Upscaling/Streamline.h"
+#include "Upscaling/UpscalingPasses.h"
 #include "Utils/Game.h"
 #include "Utils/ImportCallSites.h"
 #include "Utils/NativeHooks.h"
@@ -202,8 +202,8 @@ void Upscaling::DrawSettings()
 		std::vector<std::string> fpsStrings;
 		for (int d : divisorOptions)
 			fpsStrings.push_back(d == 0 ?
-			                         std::string(T(TKEY("frame_rate_unlocked"), "Unlocked (variable)")) :
-			                         std::format("{} FPS", refresh / d));
+									 std::string(T(TKEY("frame_rate_unlocked"), "Unlocked (variable)")) :
+									 std::format("{} FPS", refresh / d));
 		std::vector<const char*> fpsLabels;
 		for (auto& s : fpsStrings)
 			fpsLabels.push_back(s.c_str());
@@ -221,7 +221,7 @@ void Upscaling::DrawSettings()
 
 	ImGui::SeparatorText(T(TKEY("upscaling_header"), "Upscaling"));
 	{
-		std::vector<const char*>   techLabels = { "Off", T(TKEY("method_taa"), "TAA"), "FSR" };
+		std::vector<const char*> techLabels = { "Off", T(TKEY("method_taa"), "TAA"), "FSR" };
 		std::vector<UpscaleMethod> techMethods = { UpscaleMethod::kNONE, UpscaleMethod::kTAA, UpscaleMethod::kFSR };
 		if (xessAvailable) {
 			techLabels.push_back("XeSS");
@@ -245,7 +245,8 @@ void Upscaling::DrawSettings()
 			ImGui::TextDisabled("%s", T(TKEY("sl_unavailable_note"), "Streamline could not be loaded - upscalers and frame generation are unavailable"));
 		else if (streamline->IsOtherVendorGPU())
 			ImGui::TextWrapped("%s", I18n::GetSingleton()->Format(TKEY("nvidia_only_note"), { { "gpu", streamline->GpuName() } },
-				"DLSS, DLSS frame generation and Reflex are not available: they need an NVIDIA graphics card, and the game runs on {gpu}.").c_str());
+															 "DLSS, DLSS frame generation and Reflex are not available: they need an NVIDIA graphics card, and the game runs on {gpu}.")
+										 .c_str());
 
 		const UpscaleMethod cur = GetUpscaleMethod();
 		const bool hasPreset = (cur == UpscaleMethod::kFSR || cur == UpscaleMethod::kXeSS || cur == UpscaleMethod::kDLSS);
@@ -299,15 +300,15 @@ void Upscaling::DrawSettings()
 			// than FSR at the same preset. Users reasonably read that as the upscaler being broken.
 			if (cur == UpscaleMethod::kXeSS && !streamline->IsXeSSHardwareAccelerated()) {
 				ImGui::TextWrapped("%s", T(TKEY("xess_dp4a_note"),
-					"XeSS is running its DP4a fallback: hardware acceleration needs an Intel Arc GPU. "
-					"Expect a softer image than FSR at the same preset."));
+											 "XeSS is running its DP4a fallback: hardware acceleration needs an Intel Arc GPU. "
+											 "Expect a softer image than FSR at the same preset."));
 			}
 		}
 	}
 
 	ImGui::SeparatorText(T(TKEY("fg_header"), "Frame Generation"));
 	{
-		std::vector<const char*>    fgLabels = { T(TKEY("fg_method_none"), "None") };
+		std::vector<const char*> fgLabels = { T(TKEY("fg_method_none"), "None") };
 		std::vector<FrameGenMethod> fgMethods = { FrameGenMethod::kFSR };
 		if (fsrfgAvailable) {
 			fgLabels.push_back(T(TKEY("fg_method_fsr"), "FSR FG"));
@@ -333,15 +334,14 @@ void Upscaling::DrawSettings()
 
 		if (streamline->FSRFGLacksQueues())
 			ImGui::TextWrapped("%s", T(TKEY("fg_fsr_queues_note"),
-				"FSR frame generation is not available: this graphics driver offers too few graphics queues for it. Upscaling is not affected."));
+										 "FSR frame generation is not available: this graphics driver offers too few graphics queues for it. Upscaling is not affected."));
 
 		if (settings.frameGeneration && GetFrameGenMethod() == FrameGenMethod::kDLSSG && dlssgAvailable) {
 			const uint32_t maxFrames = streamline->GetDLSSGMaxFramesToGenerate();
-			const uint     maxMultiplier = std::clamp<uint>(maxFrames > 0u ? maxFrames + 1u : 2u, 2u, 6u);
+			const uint maxMultiplier = std::clamp<uint>(maxFrames > 0u ? maxFrames + 1u : 2u, 2u, 6u);
 			std::vector<std::string> multStrings = {
-				streamline->IsDLSSGDynamicSupported()
-					? std::string(T(TKEY("fg_dynamic"), "Dynamic"))
-					: std::string(T(TKEY("fg_auto"), "Auto")) };
+				streamline->IsDLSSGDynamicSupported() ? std::string(T(TKEY("fg_dynamic"), "Dynamic")) : std::string(T(TKEY("fg_auto"), "Auto"))
+			};
 			for (uint m = 2; m <= maxMultiplier; ++m)
 				multStrings.push_back(std::format("{}x", m));
 			std::vector<const char*> multStates;
@@ -349,7 +349,7 @@ void Upscaling::DrawSettings()
 				multStates.push_back(s.c_str());
 
 			int multIdx = settings.dlssgDynamic ? 0 :
-			              std::clamp((int)settings.frameGenMultiplier - 1, 1, (int)maxMultiplier - 1);
+			                                      std::clamp((int)settings.frameGenMultiplier - 1, 1, (int)maxMultiplier - 1);
 			if (DrawStepper(T(TKEY("fg_multiplier"), "Frame Generation Multiplier"), &multIdx, multStates)) {
 				settings.dlssgDynamic = (multIdx == 0);
 				if (multIdx >= 1)
@@ -368,8 +368,8 @@ void Upscaling::DrawSettings()
 			DrawStepper(T(TKEY("nv_reflex"), "NVIDIA Reflex Low Latency"), &idx, reflexStates, /*disabled=*/true);
 			ImGui::SameLine();
 			ImGui::TextDisabled("%s", GetFrameGenMethod() == FrameGenMethod::kDLSSG ?
-			                              T(TKEY("reflex_forced_dlssg"), "(forced on by DLSS-G)") :
-			                              T(TKEY("reflex_forced_fsrfg"), "(forced off by FSR frame gen)"));
+										  T(TKEY("reflex_forced_dlssg"), "(forced on by DLSS-G)") :
+										  T(TKEY("reflex_forced_fsrfg"), "(forced off by FSR frame gen)"));
 		} else {
 			int idx = settings.reflexEnabled ? (settings.reflexBoost ? 2 : 1) : 0;
 			if (DrawStepper(T(TKEY("nv_reflex"), "NVIDIA Reflex Low Latency"), &idx, reflexStates)) {
@@ -730,7 +730,7 @@ void Upscaling::ConfigureUpscaling(std::array<float, 2>& a_jitter)
 		// and FrameQualityMode return. Before revisions run it is derived the same way from the settings.
 		const auto derived = FollowsRevisions() ? Vars::Adopted(Vars::RenderSize()) :
 		                                          Vars::RenderSizeFor({ static_cast<std::uint32_t>(screenWidth), static_cast<std::uint32_t>(screenHeight) },
-														  { static_cast<Vars::Upscaler>(upscaleMethod), qualityMode });
+													  { static_cast<Vars::Upscaler>(upscaleMethod), qualityMode });
 		auto renderWidth = static_cast<int>((std::max)(derived.width, 1u));
 		auto renderHeight = static_cast<int>((std::max)(derived.height, 1u));
 
@@ -740,7 +740,9 @@ void Upscaling::ConfigureUpscaling(std::array<float, 2>& a_jitter)
 			static int s_lastW = 0, s_lastH = 0;
 			static uint s_lastQuality = UINT_MAX;
 			if (s_lastW != renderWidth || s_lastH != renderHeight || s_lastQuality != qualityMode) {
-				s_lastW = renderWidth; s_lastH = renderHeight; s_lastQuality = qualityMode;
+				s_lastW = renderWidth;
+				s_lastH = renderHeight;
+				s_lastQuality = qualityMode;
 				logger::info("[Upscaling] internal resolution {}x{} from {}x{} (quality {}, ratio {:.2f}x, method {})",
 					renderWidth, renderHeight, screenWidth, screenHeight, qualityMode,
 					Vars::UpscaleRatio(qualityMode), static_cast<uint>(upscaleMethod));
@@ -1011,7 +1013,7 @@ void Upscaling::AroundEndOfFrame(const std::function<void()>& a_effects)
 	// A frame whose schedule lacks the upscaler's passes draws as a suspended one: RunDisplay samples the display pair from the world.
 	const bool sdkMethod = upscaleMethod == UpscaleMethod::kFSR || upscaleMethod == UpscaleMethod::kXeSS || upscaleMethod == UpscaleMethod::kDLSS;
 	UpscalingPasses::Trace(UpscalingPasses::kTracePostHook | (sdkMethod ? UpscalingPasses::kTraceSdkMethod : 0u) |
-						(Upscaling::IsUpscalerSuspended() ? UpscalingPasses::kTraceSuspended : 0u));
+						   (Upscaling::IsUpscalerSuspended() ? UpscalingPasses::kTraceSuspended : 0u));
 	if (!Upscaling::IsUpscalerSuspended() && sdkMethod) {
 		if (UpscalingPasses::Get().EvaluateScheduled()) {
 			UpscalingPasses::Trace(UpscalingPasses::kTraceEvaluateScheduled | UpscalingPasses::kTracePerformed);

@@ -4,14 +4,14 @@
 // line, at the report schedule, counts them. Each shape is also logged once. While a capture records, each walk also samples every
 // tracked shape for its water/shapes files (Diagnostics/WaterShapes.h).
 
-#include "Features/DrawcallLimitFix/Features/Water/Scene/WaterScene.h"
-#include "SceneRenderer/Extensions/CoordinatorComponents.h"
-#include "SceneRenderer/Scene/Model/SceneMirror.h"
-#include "SceneRenderer/Shading/LightingDescriptors.h"
-#include "SceneRenderer/Observe/ReportSchedule.h"
 #include "Features/DrawcallLimitFix/Features/Lod/LodGateComponent.h"
 #include "Features/DrawcallLimitFix/Features/Water/Diagnostics/WaterShapes.h"
+#include "Features/DrawcallLimitFix/Features/Water/Scene/WaterScene.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include "SceneRenderer/Extensions/CoordinatorComponents.h"
+#include "SceneRenderer/Observe/ReportSchedule.h"
+#include "SceneRenderer/Scene/Model/SceneMirror.h"
+#include "SceneRenderer/Shading/LightingDescriptors.h"
 
 #include <array>
 #include <memory>
@@ -224,9 +224,10 @@ namespace DCLF::Features::Water::WaterScene
 				if (reasons[r])
 					verdicts += fmt::format("{}{} {}", verdicts.empty() ? "" : ", ", kIneligibleNames[r], reasons[r]);
 			const auto pools = CurrentPoolSizes();
-			logger::info("[DCLF] water scene: {} shapes tracked: {} tiles, {} LOD, {} procedural, {} cell or static; wading {}, hint 13 {}, vertex colours {}, "
-						 "flowmap {}; plain {} (claimed from phase 2), refused: wading {}, stencil bit {}, no Light Limit Fix {}, skinned {}, not captured {}; "
-						 "verdicts now: {}; camera under water {}; material pool {} rows for {} members{}",
+			logger::info(
+				"[DCLF] water scene: {} shapes tracked: {} tiles, {} LOD, {} procedural, {} cell or static; wading {}, hint 13 {}, vertex colours {}, "
+				"flowmap {}; plain {} (claimed from phase 2), refused: wading {}, stencil bit {}, no Light Limit Fix {}, skinned {}, not captured {}; "
+				"verdicts now: {}; camera under water {}; material pool {} rows for {} members{}",
 				shapes, placements[0], placements[1], placements[2], placements[3], wading, hint13, vertexColors, flowmap, refusals[0], refusals[1], refusals[2],
 				refusals[3], refusals[4], refusals[5], verdicts.empty() ? "none" : verdicts, pools.cameraUnderwater ? "yes" : "no", pools.materialRows,
 				pools.materialMembers, dropped ? fmt::format("; {} classifications dropped <- WATER CENSUS", dropped) : std::string{});

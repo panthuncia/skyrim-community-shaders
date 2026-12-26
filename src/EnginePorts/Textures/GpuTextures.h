@@ -10,8 +10,8 @@
 #include <string>
 #include <vector>
 
-#include "RenderGraph/Async/EventQueue.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include "RenderGraph/Async/EventQueue.h"
 #include "Utils/Resolved.h"
 
 struct ID3D11ShaderResourceView;
@@ -72,8 +72,8 @@ namespace DCLF
 		/** @brief CS_DCLF_STATS: the import lane's times since the last take, in ms. */
 		struct ImportTimes
 		{
-			float queuedMax = 0;  // a request's wait for the import lane
-			float answerMax = 0;  // one answer's work
+			float queuedMax = 0;               // a request's wait for the import lane
+			float answerMax = 0;               // one answer's work
 			std::vector<std::string> slowest;  // answers of 20 ms or more, with their steps
 		};
 		/** @brief Render thread, on report frames. */
@@ -111,9 +111,9 @@ namespace DCLF
 			Feature = 16,  // + its index
 			Projected = 32,
 			Mask = 48,
-			FrameSlot = 64,  // + N
+			FrameSlot = 64,     // + N
 			FamilyHeader = 96,  // + the header's index
-			FamilyNull = 120,  // + its ViewKind
+			FamilyNull = 120,   // + its ViewKind
 			ShadowDiffuse = 192,
 			ImGui = 256,
 			Scaleform = 257,

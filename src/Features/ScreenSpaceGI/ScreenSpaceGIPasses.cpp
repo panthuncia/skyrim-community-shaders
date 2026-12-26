@@ -337,7 +337,7 @@ namespace
 		Frame::DeclaredTexture2D accum, prevGeo;
 		std::array<Frame::DeclaredTexture2D, kOutputs> outputs, partners, scratch;
 		Frame::DeclaredTexture2D radianceTemp, radiance, yBlurInput, coCgBlurInput;
-		std::shared_ptr<org::LatchBlock> latch;  // SSGICB, written by the commit each run
+		std::shared_ptr<org::LatchBlock> latch;      // SSGICB, written by the commit each run
 		std::shared_ptr<RenderGraph::RunGate> gate;  // one entry per step, then the history clears
 		org::OwnedDescriptorBinding pointSampler, linearSampler;
 
@@ -356,9 +356,9 @@ namespace
 	/** @brief What the client is made for. While SSGI is off (or before its inputs are found) only the history clears. */
 	struct Shape
 	{
-		Config config;  // default (off) while off
-		Vars::Extent2D size{};    // the display size: the working depth's
-		Vars::Extent2D render{};  // the render size: the rest of the chain's
+		Config config;                                  // default (off) while off
+		Vars::Extent2D size{};                          // the display size: the working depth's
+		Vars::Extent2D render{};                        // the render size: the rest of the chain's
 		std::shared_ptr<const ChainPrograms> programs;  // null while off
 		EngineInputs inputs;
 
@@ -774,11 +774,7 @@ void ScreenSpaceGIPasses::Setup()
 		if (!next->programs)
 			Fatal("its programs could not be built");
 		auto* self = next.get();
-		next->client = Frame::DeclareClient<Shape>(kClientId,
-			DependsOn(Vars::DisplaySize(), Vars::RenderSize(), s.Enabled, s.EnableGI, s.EnableExperimentalSpecularGI, s.ResolutionMode, s.EnableTemporalDenoiser, s.EnableBlur,
-				next->forwardMain.Var(), next->flatWorldMap.Var()),
-			[self](const Frame::Inputs& a_in) { return self->KeyFor(a_in); },
-			[self](const Shape& a_shape, FrameAnchors::ClientDesc& a_client) { return self->MakeClient(a_shape, a_client); });
+		next->client = Frame::DeclareClient<Shape>(kClientId, DependsOn(Vars::DisplaySize(), Vars::RenderSize(), s.Enabled, s.EnableGI, s.EnableExperimentalSpecularGI, s.ResolutionMode, s.EnableTemporalDenoiser, s.EnableBlur, next->forwardMain.Var(), next->flatWorldMap.Var()), [self](const Frame::Inputs& a_in) { return self->KeyFor(a_in); }, [self](const Shape& a_shape, FrameAnchors::ClientDesc& a_client) { return self->MakeClient(a_shape, a_client); });
 		// The composite reads them by id, ordered after the chain. Published once: readers follow their versions.
 		for (std::uint32_t i = 0; i < kOutputs; ++i)
 			PublishedResources::Publish(kOutputInfo[i].id, *fixed->outputs[i]);

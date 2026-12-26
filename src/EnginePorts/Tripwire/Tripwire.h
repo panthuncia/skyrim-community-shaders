@@ -114,10 +114,10 @@ namespace RenderGraph::Engine::Tripwire
 	template <class Desc>
 	struct Target
 	{
-		IUnknown* wrap = nullptr;               // the native handle; null = unbacked
-		Desc desc{};                            // what GetDesc answers from now on
-		std::shared_ptr<org::Resource> graph;   // what GraphResourceOf answers
-		std::shared_ptr<const void> owner;      // kept alive with it
+		IUnknown* wrap = nullptr;              // the native handle; null = unbacked
+		Desc desc{};                           // what GetDesc answers from now on
+		std::shared_ptr<org::Resource> graph;  // what GraphResourceOf answers
+		std::shared_ptr<const void> owner;     // kept alive with it
 	};
 
 	/**

@@ -3,9 +3,9 @@
 
 #include "Vram/VramLedger.h"
 
-#include "RenderGraph/Native/Native.h"
 #include "EnginePorts/Textures/EngineTextures.h"
 #include "RenderGraph/Frame/Revision.h"
+#include "RenderGraph/Native/Native.h"
 #include "Vram/Attribution.h"
 #include "Vram/GraphMemory.h"
 #include "Vram/OwnImages.h"
@@ -335,7 +335,7 @@ namespace Vram
 				lines.push_back({ "ORG allocated", graphAllocated, Kind::Total, 1,
 					a_graph.hasLedger      ? "every device-local vkAllocateMemory BasicRHI made and has not freed (its live ledger)" :
 					a_graph.allocatorValid ? "its allocator's blocks, plus tracked resources outside them" :
-										   "tracked resources (no allocator statistics)" });
+											 "tracked resources (no allocator statistics)" });
 				lines.push_back({ "ORG resources", graphCounted - graphAliasPools, Kind::Attributed, 2, {} });
 				// Old backings of moved resources stay allocated until the GPU is done with them.
 				const auto relocation = org::relocation::GetStats();
@@ -353,7 +353,7 @@ namespace Vram
 					lines.push_back({ "Allocations not tracked", graphUntracked, Kind::Residual, 2,
 						graphOver > 0     ? fmt::format("the rows above claim {:.1f} MB more than was allocated: some memory is counted twice", MiB(Clamp(graphOver))) :
 						a_graph.hasLedger ? "device memory no resource claims (descriptor heaps, buffers made outside the graph); the list's ORG/Device memory rows give each site" :
-										  "allocator allocations without a tracked resource (descriptor heaps, scratch, ...)" });
+											"allocator allocations without a tracked resource (descriptor heaps, scratch, ...)" });
 					if (graphOutside)
 						lines.push_back({ "Tracked outside the allocator", graphOutside, Kind::Attributed, 2, "committed resources" });
 				}

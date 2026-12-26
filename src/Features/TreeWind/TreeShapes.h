@@ -137,11 +137,11 @@ namespace TreeShapes
 		};
 		static constexpr std::uint32_t kNone = UINT32_MAX;
 
-		std::vector<Unit> units;      // in vertex order
-		std::vector<Extent> extents;  // per unit: Cards only in the far rings, where a unit without a card bends from its own foot; Trees, a piece's;
-		                              // Segments, a segment's
+		std::vector<Unit> units;                          // in vertex order
+		std::vector<Extent> extents;                      // per unit: Cards only in the far rings, where a unit without a card bends from its own foot; Trees, a piece's;
+														  // Segments, a segment's
 		std::vector<std::uint32_t> refs;                  // Trees and Segments, per unit: its tree in trees, or its section in fixed; kNone for a
-		                                                  // piece too wide to be one tree, or for a segment
+														  // piece too wide to be one tree, or for a segment
 		std::vector<CrownTree> trees;                     // Trees: the shape's trees
 		std::vector<std::array<std::uint32_t, 4>> fixed;  // Segments: the rows (BendRows) of the cards, trunks and still parts
 		float cornerX = 0.0f, cornerY = 0.0f, step = 1.0f;

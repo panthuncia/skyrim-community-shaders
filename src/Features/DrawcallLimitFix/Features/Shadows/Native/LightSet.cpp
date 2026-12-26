@@ -2,13 +2,6 @@
 // NativeCasters.cpp's, next to the selection.
 
 #include "Features/DrawcallLimitFix/Features/Shadows/Native/LightSet.h"
-#include "SceneRenderer/Handoff/ShadowViews.h"
-#include "SceneRenderer/Gpu/ScenePublish.h"
-#include "SceneRenderer/Gpu/ShadowEvents.h"
-#include "SceneRenderer/Render/IndirectDraws.h"
-#include "Snapshot/FrameSnapshot.h"
-#include "Snapshot/Publication.h"
-#include "Snapshot/ShadowCameras.h"
 #include "Features/DrawcallLimitFix/Features/Actors/Actors.h"
 #include "Features/DrawcallLimitFix/Features/LocalLights/LightSelection.h"
 #include "Features/DrawcallLimitFix/Features/Portals/Diagnostics/PortalHistory.h"
@@ -18,14 +11,21 @@
 #include "Features/DrawcallLimitFix/Features/Shadows/Native/SunReuse.h"
 #include "Features/DrawcallLimitFix/Features/Shadows/Sun/SunViews.h"
 #include "Features/DrawcallLimitFix/Integrations/LightLimitFix/LocalShadowViews.h"
+#include "SceneRenderer/Gpu/ScenePublish.h"
+#include "SceneRenderer/Gpu/ShadowEvents.h"
+#include "SceneRenderer/Handoff/ShadowViews.h"
+#include "SceneRenderer/Render/IndirectDraws.h"
 #include "Snapshot/FrameCamera.h"
+#include "Snapshot/FrameSnapshot.h"
+#include "Snapshot/Publication.h"
+#include "Snapshot/ShadowCameras.h"
 #include "Utils/Switches.h"
 
+#include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include "RenderGraph/FrameAnchors.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/Scene/FrameView/FrameView.h"
-#include "RenderGraph/FrameAnchors.h"
 #include "State.h"
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 
 #include <algorithm>
 #include <bit>

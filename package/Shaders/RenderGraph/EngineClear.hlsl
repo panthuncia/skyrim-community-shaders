@@ -4,7 +4,7 @@
 
 struct ClearVSOutput
 {
-	float4 Position : SV_POSITION;
+	float4 Position: SV_POSITION;
 };
 
 ClearVSOutput VSMain(uint vertexID : SV_VertexID)

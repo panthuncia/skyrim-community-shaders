@@ -10,7 +10,6 @@
 
 #include <ankerl/unordered_dense.h>
 
-
 namespace SceneRenderer
 {
 	struct EntrySpaceChanges;
@@ -84,9 +83,9 @@ namespace SceneRenderer
 			std::uint32_t generation = 0;
 			std::vector<std::uint32_t> entries;
 		};
-		std::uint64_t log = 0;         // session-unique per table: snapshots of different tables never chain
-		std::uint32_t floor = 0;       // the runs reach a snapshot of a generation from floor on (Reset, the trim: floor moves on)
-		std::uint32_t generation = 0;  // the snapshot's
+		std::uint64_t log = 0;                         // session-unique per table: snapshots of different tables never chain
+		std::uint32_t floor = 0;                       // the runs reach a snapshot of a generation from floor on (Reset, the trim: floor moves on)
+		std::uint32_t generation = 0;                  // the snapshot's
 		std::vector<std::shared_ptr<const Run>> runs;  // oldest first, contiguous over (floor, generation]
 
 		bool Reaches(std::uint64_t a_log, std::uint32_t a_generation) const { return a_log == log && a_generation >= floor && a_generation <= generation; }

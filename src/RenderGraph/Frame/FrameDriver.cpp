@@ -6,14 +6,12 @@
 #include "StallProbe.h"
 #include "State.h"
 
-#include "RenderGraph/Async/Lanes.h"
-#include "RenderGraph/BuildManager.h"
 #include "EnginePorts/Bink/Bink.h"
 #include "EnginePorts/ImageSpace/ImageSpace.h"
 #include "EnginePorts/LoadingScreen/LoadingScreen.h"
-#include "RenderGraph/Native/Native.h"
-#include "RenderGraph/Native/RenderThread.h"
 #include "EnginePorts/Skeleton/Skeleton.h"
+#include "RenderGraph/Async/Lanes.h"
+#include "RenderGraph/BuildManager.h"
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/Frame/BoundaryCheck.h"
 #include "RenderGraph/Frame/MemoryDemand.h"
@@ -24,12 +22,14 @@
 #include "RenderGraph/Frame/Variables.h"
 #include "RenderGraph/FrameAnchors.h"
 #include "RenderGraph/FrameClock.h"
+#include "RenderGraph/Native/Native.h"
+#include "RenderGraph/Native/RenderThread.h"
 #include "RenderGraph/RenderGraphRuntime.h"
-#include "Utils/Switches.h"
 #include "Snapshot/EngineReads.h"
 #include "Snapshot/FaceTint.h"
 #include "Snapshot/Publication.h"
 #include "Utils/Setting.h"
+#include "Utils/Switches.h"
 
 #include <ORGModuleServices/ViolationPolicy.h>
 
@@ -63,10 +63,10 @@ namespace RenderGraph::Frame::Driver
 			Description previous{};
 			bool began = false;
 			std::array<bool, kSegments> tapped{};
-			bool frozen = false;  // a frozen menu's background was asked for, so no more until no menu freezes the world
+			bool frozen = false;                            // a frozen menu's background was asked for, so no more until no menu freezes the world
 			std::atomic<std::uint64_t> freezeChanges{ 0 };  // frames where the engine's own test differed from Begin's
-			std::mutex mutex;  // the log windows and kindChanges
-			std::atomic<std::uint64_t> loadStart{ 0 };     // the frame a loading screen started in plus one, 0 for none
+			std::mutex mutex;                               // the log windows and kindChanges
+			std::atomic<std::uint64_t> loadStart{ 0 };      // the frame a loading screen started in plus one, 0 for none
 			std::uint64_t kindChanges = 0;
 			struct RecordingLog
 			{

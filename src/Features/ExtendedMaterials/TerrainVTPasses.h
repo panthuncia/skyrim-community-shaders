@@ -119,7 +119,7 @@ public:
 	struct Work
 	{
 		std::vector<std::shared_ptr<const Upload>> uploads;  // the page table's
-		std::vector<Bake> bakes;  // at most kMaxBakes, each with a scratch tile of its own
+		std::vector<Bake> bakes;                             // at most kMaxBakes, each with a scratch tile of its own
 	};
 
 	/**

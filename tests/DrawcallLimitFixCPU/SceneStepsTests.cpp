@@ -120,9 +120,9 @@ namespace
 			const int turns = Turns().Run(
 				a_order,
 				[&] { table.WhenMade([&](const std::shared_ptr<const int>& a_value) {
-					++calls;
-					seen = a_value ? *a_value : -1;
-				}); },
+						  ++calls;
+						  seen = a_value ? *a_value : -1;
+					  }); },
 				[&] { table.Make(std::make_shared<const int>(7)); });
 			Require(calls == 1, "the reader is called once");
 			Require(seen == 7, "the reader sees the value");

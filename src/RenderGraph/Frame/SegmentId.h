@@ -14,9 +14,9 @@ namespace RenderGraph::Frame
 	{
 		PreDepth,
 		PreMain,
-		Deferred,        // deferred passes, composite, water mask, RenderWorld scopes, kMAIN copy, water and the post-water composite
-		Sun,             // the precipitation, under water the water, the sun's occlusion query. After DCLF's forward epoch and before the first-person one
-		Ui,              // every frame kind: in world frames volumetric lighting through the tonemap first, then the menus, movies and overlay up to just before the present
+		Deferred,  // deferred passes, composite, water mask, RenderWorld scopes, kMAIN copy, water and the post-water composite
+		Sun,       // the precipitation, under water the water, the sun's occlusion query. After DCLF's forward epoch and before the first-person one
+		Ui,        // every frame kind: in world frames volumetric lighting through the tonemap first, then the menus, movies and overlay up to just before the present
 		Count
 	};
 	inline constexpr std::uint32_t kSegments = static_cast<std::uint32_t>(SegmentId::Count);

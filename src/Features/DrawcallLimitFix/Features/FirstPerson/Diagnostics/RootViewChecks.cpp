@@ -2,11 +2,11 @@
 
 #include "Features/DrawcallLimitFix/Features/FirstPerson/FirstPerson.h"
 
+#include "Features/DrawcallLimitFix/Diagnostics/Scene/SceneView.h"
+#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/Observe/Hooks.h"
 #include "SceneRenderer/Observe/SceneEvents.h"
-#include "Features/DrawcallLimitFix/Diagnostics/Scene/SceneView.h"
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 
 #include <algorithm>
 #include <atomic>
@@ -96,8 +96,9 @@ namespace DCLF::Features::FirstPerson
 				if (!node)
 					chain += " (no record)";
 			}
-			logger::info("[DCLF] first-person hidden verdict (T7e): geometry {} filed under {} (the first-person root {}{}); hidden at chain depth {}: node {}{}, {} (the mirror's bit {}); "
-						 "{} nodes listed in the frame's capture; the mirror's chain: {}",
+			logger::info(
+				"[DCLF] first-person hidden verdict (T7e): geometry {} filed under {} (the first-person root {}{}); hidden at chain depth {}: node {}{}, {} (the mirror's bit {}); "
+				"{} nodes listed in the frame's capture; the mirror's chain: {}",
 				a_hidden.geometry, a_hidden.category, a_hidden.root, a_hidden.sameRoot ? ", the same" : ", another", a_hidden.depth, a_hidden.key,
 				a_hidden.key == a_hidden.category ? " (its category node)" : "",
 				listed ? fmt::format("listed hidden {} in the frame's capture", it->second) : std::string("not in the frame's capture"), a_hidden.recordHidden,

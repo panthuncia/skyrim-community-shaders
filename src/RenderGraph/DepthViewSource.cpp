@@ -1,9 +1,9 @@
 #include "RenderGraph/DepthViewSource.h"
 #include "Snapshot/EngineReads.h"
 
-#include "Globals.h"
 #include "EnginePorts/Targets/TargetRef.h"
 #include "EnginePorts/Tripwire/Tripwire.h"
+#include "Globals.h"
 
 namespace RenderGraph
 {

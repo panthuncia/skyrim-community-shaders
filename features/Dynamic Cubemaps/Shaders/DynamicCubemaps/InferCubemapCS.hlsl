@@ -2,11 +2,11 @@
 #define ORG_SHARED_CONSTANTS
 #include "Common/OrgResources.hlsli"
 
-#define INFER_CUBEMAP_RESOURCES(X)                           \
-	X(SHARED, ConstantBuffer, Shared, 0)                     \
-	X(SRV, TextureCube<float4>, EnvCaptureTexture, 0)        \
-	X(SRV, TextureCube<float4>, ReflectionsTexture, 1)       \
-	X(SRV, TextureCube<float4>, DefaultCubemap, 2)           \
+#define INFER_CUBEMAP_RESOURCES(X)                          \
+	X(SHARED, ConstantBuffer, Shared, 0)                    \
+	X(SRV, TextureCube<float4>, EnvCaptureTexture, 0)       \
+	X(SRV, TextureCube<float4>, ReflectionsTexture, 1)      \
+	X(SRV, TextureCube<float4>, DefaultCubemap, 2)          \
 	X(UAV, RWTexture2DArray<float4>, EnvInferredTexture, 0) \
 	X(SAMPLER, SamplerState, LinearSampler, 0)
 ORG_PUSH_BLOCK(INFER_CUBEMAP_RESOURCES(ORG_HANDLE))

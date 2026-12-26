@@ -1,7 +1,6 @@
 // The NiNode child edits and the event stack they and the hooks push onto.
 
 #include "SceneRenderer/EngineAccess/Capture/SceneTracker.h"
-#include "Snapshot/Holders.h"
 #include "SceneRenderer/EngineAccess/Capture/AlwaysRender.h"
 #include "SceneRenderer/EngineAccess/Capture/GeometryRoots.h"
 #include "SceneRenderer/EngineAccess/Capture/LoadedCapture.h"
@@ -9,14 +8,15 @@
 #include "SceneRenderer/EngineAccess/SceneClock.h"
 #include "SceneRenderer/EngineAccess/Walkers.h"
 #include "Snapshot/EngineReads.h"
+#include "Snapshot/Holders.h"
 
-#include "Snapshot/CopyGroup.h"
+#include "RenderGraph/Fatal.h"
+#include "RenderGraph/FrameAnchors.h"
 #include "SceneRenderer/Gpu/ScenePublish.h"
 #include "SceneRenderer/Gpu/SceneTreeLane.h"
 #include "SceneRenderer/Scene/FrameView/FrameView.h"
 #include "SceneRenderer/Scene/SceneWake.h"
-#include "RenderGraph/Fatal.h"
-#include "RenderGraph/FrameAnchors.h"
+#include "Snapshot/CopyGroup.h"
 
 #include <algorithm>
 #include <atomic>
@@ -88,7 +88,7 @@ namespace SceneRenderer
 				// The engine's attach of this child is in progress on this thread, so no other move can be.
 				if (t_move.child && t_move.child != child)
 					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("a move of {} began on thread {} while the move of {} was open", static_cast<const void*>(child),
-						::GetCurrentThreadId(), static_cast<const void*>(t_move.child)));
+																   ::GetCurrentThreadId(), static_cast<const void*>(t_move.child)));
 				t_move.child = child;
 			}
 			SceneTracker::Get().PushDetached(child, static_cast<const RE::NiAVObject*>(event.parent));
@@ -134,7 +134,7 @@ namespace SceneRenderer
 		std::atomic<const std::vector<const void*>*> subtreeMembers{ nullptr };
 		std::unique_ptr<const std::vector<const void*>> subtreeCurrent;
 		std::atomic<std::uint64_t> categoryEdits{ 0 };
-		std::unique_ptr<const std::vector<const void*>> categoryCurrent;  // render thread
+		std::unique_ptr<const std::vector<const void*>> categoryCurrent;                       // render thread
 		org::async::Retired<std::unique_ptr<const std::vector<const void*>>> categoryRetired;  // render thread: replaced, maybe still read
 		std::atomic<std::uint32_t> renderThread{ 0 };
 		// Compared by the hooks, never dereferenced.
@@ -578,12 +578,8 @@ namespace SceneRenderer
 		return heldDetachesBeforeCapture.exchange(0, std::memory_order_relaxed);
 	}
 
-
 	namespace
 	{
-		[[maybe_unused]] const bool g_heldDetachHolders = ::Snapshot::Holders::Register({ .name = "DCLF.SceneTracker.HeldDetaches", .bound = ::Snapshot::Holders::Bound::Frame,
-			.side = ::Snapshot::Holders::Side::Any,
-			.count = [] { return ::Snapshot::Holders::Count{ .items = heldDetachCount.load(std::memory_order_relaxed) }; },
-			.holds = "a detach event held until the render side's capture took the frame it happened in" });
+		[[maybe_unused]] const bool g_heldDetachHolders = ::Snapshot::Holders::Register({ .name = "DCLF.SceneTracker.HeldDetaches", .bound = ::Snapshot::Holders::Bound::Frame, .side = ::Snapshot::Holders::Side::Any, .count = [] { return ::Snapshot::Holders::Count{ .items = heldDetachCount.load(std::memory_order_relaxed) }; }, .holds = "a detach event held until the render side's capture took the frame it happened in" });
 	}
 }

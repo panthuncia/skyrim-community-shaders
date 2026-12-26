@@ -2,8 +2,8 @@
 
 // The features DCLF installs (Extensions::InstallFeatures, from the shell), in the order they install and run.
 
-#include "SceneRenderer/Api/Feature.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include "SceneRenderer/Api/Feature.h"
 
 #include <span>
 

@@ -13,12 +13,12 @@
 #include <ORGModuleServices/Async/PublishedValue.h>
 #include <ankerl/unordered_dense.h>
 
-#include "SceneRenderer/Observe/ReportSchedule.h"
 #include "Features/DrawcallLimitFix/Features/Portals/PortalContext.h"
 #include "Features/DrawcallLimitFix/Features/Portals/PortalGraph.h"
 #include "Features/DrawcallLimitFix/Features/Portals/PortalProgramModel.h"
 #include "Features/DrawcallLimitFix/Features/Portals/PortalShapes.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include "SceneRenderer/Observe/ReportSchedule.h"
 
 namespace RE
 {
@@ -434,7 +434,7 @@ namespace DCLF
 		std::shared_ptr<const Portals::RoomIndex> sharedPrograms;  // shared node -> program, for the walk's contexts
 		std::vector<const void*> alwaysRenderList;                 // the graph's always-render children alwaysRender was built from
 		std::shared_ptr<const ankerl::unordered_dense::set<const void*>> alwaysRender;
-		std::uint64_t graphVersion = 0;             // bumped with every new graph or room list
+		std::uint64_t graphVersion = 0;                   // bumped with every new graph or room list
 		std::atomic<std::uint64_t> graphListWrites{ 1 };  // NoteGraphLists
 		std::uint64_t graphListsRead = 0;                 // graphListWrites when Build last read the lists
 		std::atomic<std::uint64_t> graphsEnded{ 0 };      // NoteGraphEnded
@@ -446,7 +446,7 @@ namespace DCLF
 		std::atomic<bool> publishVisible{ false };
 		org::async::PublishedValue<const VisibleSet> visibleSet;
 		std::atomic<std::uint64_t> visibleGeneration{ 0 };
-		std::shared_ptr<const VisibleSet> visibleOwned;  // Build's thread: the set it published last
+		std::shared_ptr<const VisibleSet> visibleOwned;          // Build's thread: the set it published last
 		std::shared_ptr<const VisibleSet::GraphKeys> graphKeys;  // reused while graphVersion and the graph's counts hold
 		Reports::Window visibleReports;                          // RoomVisibility's line every 300 sets
 

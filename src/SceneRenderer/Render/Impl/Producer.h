@@ -48,7 +48,7 @@ namespace SceneRenderer
 		void UpdateDrawBound(const SceneTables& a_tables, std::uint32_t a_generation);
 		/** @brief The newest RevisionInputs from the render thread, latest wins. Taken at each make's start. */
 		::RenderGraph::Frame::LatestSlot<RevisionInputs, ::RenderGraph::Frame::WholeValue> revisionInputsSlot;
-		RevisionInputs postedInputs;  // what the render thread last posted
+		RevisionInputs postedInputs;        // what the render thread last posted
 		std::uint64_t postedVolatiles = 0;  // the render thread's: VolatileInputs at its last post
 		/** @brief Shadow view slot requests, served at the build point before its build. */
 		::RenderGraph::Frame::LatestSlot<ShadowSlotsRequest, ::RenderGraph::Frame::WholeValue> shadowSlotsSlot;
@@ -67,12 +67,12 @@ namespace SceneRenderer
 			// A recording belongs to the graph build it was made on, so a new build needs a new fragment and every epoch is recorded again.
 			std::shared_ptr<const org::async::RevisionFragment> versionsFragment;
 			std::shared_ptr<const NamedVersions> versionsFragmentSet;  // the sealed set versionsFragment was made for
-			SegmentBuilds graphBuilds{};  // the builds versionsFragment was made for (RevisionInputs::dclfBuilds)
+			SegmentBuilds graphBuilds{};                               // the builds versionsFragment was made for (RevisionInputs::dclfBuilds)
 			// The frame versions versionsFragment was made for (RevisionInputs::frameVersionsSerial). New ones make every epoch record
 			// again against them.
 			std::uint64_t frameVersions = ~0ull;
 			std::uint64_t growthWaits = 0;  // makes whose set was pending on a growth, since the last report
-			std::uint64_t buildWaits = 0;  // makes that sealed nothing while waiting for a graph build
+			std::uint64_t buildWaits = 0;   // makes that sealed nothing while waiting for a graph build
 			// Makes that sealed nothing because their inputs name a build the host no longer records on (StaleInputBuild), since the
 			// last report, and in all (which paces their log lines).
 			std::uint64_t staleBuildWaits = 0, staleBuildWaitsTotal = 0;

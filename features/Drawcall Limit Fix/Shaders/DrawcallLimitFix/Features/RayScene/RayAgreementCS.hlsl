@@ -34,10 +34,10 @@ cbuffer AgreementConstants : register(b0)
 	uint ResultsIndex;  // RWStructuredBuffer<uint>
 	uint Stamp;
 	float NearDistance;
-	uint Begin;       // 1: clear the results, 0: trace
-	uint FrameIndex;  // RayScene::Frame
-	uint Surface;     // kRaySceneSurface*, or 0 for no second ray. The first person's rays are from its own camera, and have no first ray.
-	float DepthRange; // the largest depth of the camera's viewport. The main one's is a little less than 1.
+	uint Begin;        // 1: clear the results, 0: trace
+	uint FrameIndex;   // RayScene::Frame
+	uint Surface;      // kRaySceneSurface*, or 0 for no second ray. The first person's rays are from its own camera, and have no first ray.
+	float DepthRange;  // the largest depth of the camera's viewport. The main one's is a little less than 1.
 	uint2 Padding;
 }
 

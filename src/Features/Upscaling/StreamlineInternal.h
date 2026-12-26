@@ -23,11 +23,11 @@
 #include <sl_dlss_g.h>
 #include <sl_fsr.h>
 #include <sl_fsr_g.h>
-#include <sl_xess.h>
 #include <sl_matrix_helpers.h>
 #include <sl_pcl.h>
 #include <sl_reflex.h>
 #include <sl_version.h>
+#include <sl_xess.h>
 #pragma warning(pop)
 
 namespace StreamlineDetail
@@ -115,7 +115,6 @@ namespace StreamlineDetail
 		std::atomic<bool> fsrfgPreparedThisFrame{ false };
 		// Why the frame prepared nothing for FSR-FG, for the log line when the inputs stop. Static strings only.
 		std::atomic<const char*> fsrfgSkipReason{ nullptr };
-
 	};
 
 	inline SLState g_sl;

@@ -27,8 +27,8 @@ namespace Simulation::Lane
 		/** @brief The current pass. Main thread, except the two atomics, which the frame jobs read. */
 		struct Pass
 		{
-			bool active = false;     // an unpaused pass (Main::Update's clear call ran)
-			bool lane = false;       // the pass runs the lane step
+			bool active = false;  // an unpaused pass (Main::Update's clear call ran)
+			bool lane = false;    // the pass runs the lane step
 			float mainGame = 0.0f, mainReal = 0.0f;
 			float laneGame = 0.0f, laneReal = 0.0f;
 			RE::Main* main = nullptr;

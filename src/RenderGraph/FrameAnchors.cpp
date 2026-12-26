@@ -2,14 +2,20 @@
 // and the graph extension that puts each stage's passes into its builds.
 
 // volk must precede every Vulkan header in this translation unit.
-#include <rhi_interop_vulkan.h>
 #include "Snapshot/Holders.h"
+#include <rhi_interop_vulkan.h>
 
 #include "RenderGraph/FrameAnchors.h"
 #include "RenderGraph/FrameAnchorsInternal.h"
 #include "RenderGraph/FrameClock.h"
 
+#include "EnginePorts/LoadingScreen/LoadingScreen.h"
+#include "EnginePorts/Targets/EngineTargetSet.h"
+#include "EnginePorts/Tripwire/Tripwire.h"
 #include "Globals.h"
+#include "RenderGraph/BuildManager.h"
+#include "RenderGraph/ExternalWork.h"
+#include "RenderGraph/Fatal.h"
 #include "RenderGraph/Frame/BoundaryCheck.h"
 #include "RenderGraph/Frame/Declare.h"
 #include "RenderGraph/Frame/DeclareRegistration.h"
@@ -20,15 +26,9 @@
 #include "RenderGraph/Frame/RecipeTable.h"
 #include "RenderGraph/Frame/Revision.h"
 #include "RenderGraph/Frame/RevisionRecordings.h"
-#include "EnginePorts/LoadingScreen/LoadingScreen.h"
-#include "EnginePorts/Targets/EngineTargetSet.h"
-#include "EnginePorts/Tripwire/Tripwire.h"
-#include "RenderGraph/BuildManager.h"
-#include "RenderGraph/ImageImport.h"
-#include "RenderGraph/ExternalWork.h"
-#include "RenderGraph/Fatal.h"
 #include "RenderGraph/FrameStaging.h"
 #include "RenderGraph/GraphResources.h"
+#include "RenderGraph/ImageImport.h"
 #include "RenderGraph/ImageRegistry.h"
 #include "RenderGraph/PublishedResources.h"
 #include "RenderGraph/RenderGraphRuntime.h"
@@ -39,10 +39,10 @@
 
 #include <DirectXTex.h>
 #include <OpenRenderGraph/Host/GraphHostClass.h>
-#include <Render/RenderGraph/RenderGraph.h>
 #include <Render/LatchBlock.h>
 #include <Render/PassExecutionContext.h>
 #include <Render/PreparedPass.h>
+#include <Render/RenderGraph/RenderGraph.h>
 #include <Render/RunReadback.h>
 #include <RenderPasses/Base/RenderGraphPass.h>
 
@@ -58,13 +58,13 @@
 #include <atomic>
 #include <bit>
 #include <chrono>
-#include <thread>
 #include <condition_variable>
 #include <map>
-#include <set>
 #include <mutex>
 #include <optional>
+#include <set>
 #include <source_location>
+#include <thread>
 #include <typeindex>
 
 namespace FrameAnchors
@@ -292,7 +292,9 @@ namespace FrameAnchors
 							return;
 						const auto found = std::ranges::find(clients, scheduled.client);
 						const auto bit = static_cast<std::uint32_t>(found - clients.begin());
-						auto made = instanced ? pass.makeInstance(instance) : pass.make ? pass.make() : pass.makeInstance ? pass.makeInstance(0) : nullptr;
+						auto made = instanced ? pass.makeInstance(instance) : pass.make     ? pass.make() :
+						                                                  pass.makeInstance ? pass.makeInstance(0) :
+						                                                                      nullptr;
 						if (!made)
 							return;
 						made->SetHostTag(SharedConstants::TagOf(segment, k));
@@ -811,11 +813,14 @@ namespace FrameAnchors
 			constexpr std::uint64_t kStreakFrames = 8;
 			const auto frame = RenderGraph::FrameClock::BeginFrame();
 			auto& streak = streaks[existing->desc->id];
-			streak.length = streak.frame + 1 == frame ? streak.length + 1 : streak.frame == frame ? streak.length : 1;
+			streak.length = streak.frame + 1 == frame ? streak.length + 1 : streak.frame == frame ? streak.length :
+			                                                                                        1;
 			streak.frame = frame;
 			if (streak.length % kStreakFrames == 0 && std::has_single_bit(streak.length / kStreakFrames))
-				logger::warn("[ORG] frame anchors: {} registered again on {} consecutive frames (frame {}, warning {}); its stages cannot switch in a "
-							 "build with it", existing->desc->id, streak.length, frame, ++streak.warnings);
+				logger::warn(
+					"[ORG] frame anchors: {} registered again on {} consecutive frames (frame {}, warning {}); its stages cannot switch in a "
+					"build with it",
+					existing->desc->id, streak.length, frame, ++streak.warnings);
 		}
 		return true;
 	}
@@ -898,20 +903,14 @@ namespace FrameAnchors
 
 	namespace
 	{
-		[[maybe_unused]] const bool g_anchorRetiredHolders = ::Snapshot::Holders::Register({ .name = "RenderGraph.FrameAnchors.RetiredGates", .bound = ::Snapshot::Holders::Bound::Frame,
-			.side = ::Snapshot::Holders::Side::Render,
-			.count = [] {
-				std::size_t gates = 0;
-				for (const auto& retired : detail::Anchors().retired)
-					gates += retired.gates.size();
-				return ::Snapshot::Holders::Count{ .items = gates };
-			},
+		[[maybe_unused]] const bool g_anchorRetiredHolders = ::Snapshot::Holders::Register({ .name = "RenderGraph.FrameAnchors.RetiredGates", .bound = ::Snapshot::Holders::Bound::Frame, .side = ::Snapshot::Holders::Side::Render, .count = [] {
+																								std::size_t gates = 0;
+																								for (const auto& retired : detail::Anchors().retired)
+																									gates += retired.gates.size();
+																								return ::Snapshot::Holders::Count{ .items = gates };
+																							},
 			.holds = "a run gate of a registration that left the graphs, kept while older graphs replay its passes" });
-		[[maybe_unused]] const bool g_anchorImportHolders = ::Snapshot::Holders::Register({ .name = "RenderGraph.FrameAnchors.Imports", .bound = ::Snapshot::Holders::Bound::Process,
-			.side = ::Snapshot::Holders::Side::Render, .count = [] { return ::Snapshot::Holders::Count{ .items = detail::Anchors().imports.size() }; },
-			.limit = "one per engine image a client imports", .holds = "an engine import shared by the stage graphs" });
-		[[maybe_unused]] const bool g_anchorClientHolders = ::Snapshot::Holders::Register({ .name = "RenderGraph.FrameAnchors.Clients", .bound = ::Snapshot::Holders::Bound::Process,
-			.side = ::Snapshot::Holders::Side::Render, .count = [] { return ::Snapshot::Holders::Count{ .items = detail::Anchors().clients.size() }; },
-			.limit = "one per registered client", .holds = "a registered graph client and its passes" });
+		[[maybe_unused]] const bool g_anchorImportHolders = ::Snapshot::Holders::Register({ .name = "RenderGraph.FrameAnchors.Imports", .bound = ::Snapshot::Holders::Bound::Process, .side = ::Snapshot::Holders::Side::Render, .count = [] { return ::Snapshot::Holders::Count{ .items = detail::Anchors().imports.size() }; }, .limit = "one per engine image a client imports", .holds = "an engine import shared by the stage graphs" });
+		[[maybe_unused]] const bool g_anchorClientHolders = ::Snapshot::Holders::Register({ .name = "RenderGraph.FrameAnchors.Clients", .bound = ::Snapshot::Holders::Bound::Process, .side = ::Snapshot::Holders::Side::Render, .count = [] { return ::Snapshot::Holders::Count{ .items = detail::Anchors().clients.size() }; }, .limit = "one per registered client", .holds = "a registered graph client and its passes" });
 	}
 }

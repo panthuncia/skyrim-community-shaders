@@ -2,10 +2,10 @@
 
 // Effect shader pass descriptors and the variants DCLF cannot draw. Pure functions of the capture records, safe on any thread.
 
+#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include <array>
 #include <cstdint>
 #include <string_view>
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 
 namespace SceneRenderer
 {
@@ -40,9 +40,9 @@ namespace DCLF::Features::Effects
 	/** @brief Effect variants DCLF does not draw. */
 	enum EffectVariantBit : std::uint32_t
 	{
-		kEffectVariantShape = 1u << 0,          // a geometry type without a vertex and index buffer of its own
-		kEffectVariantSkinned = 1u << 1,        // a skin while the Skinned class is off
-		kEffectVariantDecal = 1u << 2,          // kDecal / kDynamicDecal that registers no pass
+		kEffectVariantShape = 1u << 0,    // a geometry type without a vertex and index buffer of its own
+		kEffectVariantSkinned = 1u << 1,  // a skin while the Skinned class is off
+		kEffectVariantDecal = 1u << 2,    // kDecal / kDynamicDecal that registers no pass
 		// Particle rejection causes, see ParticleRejectionOf.
 		kEffectVariantParticle = 1u << 3,
 		kEffectVariantParticleClass = 1u << 4,

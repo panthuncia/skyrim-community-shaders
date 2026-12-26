@@ -4,10 +4,10 @@
 // The render thread arms and harvests, a task on DCLF's executor decodes, and the main thread writes to the engine at Main::Update's entry.
 // Features include this header directly, so it must stay self-contained.
 
+#include "RenderGraph/Fatal.h"
 #include "SceneRenderer/Extensions/RootStates.h"
 #include "SceneRenderer/Render/Payload/Versioned.h"
 #include "SceneRenderer/Render/Resources/GpuLayouts.h"
-#include "RenderGraph/Fatal.h"
 #include <Render/RunReadback.h>
 
 #include <OpenRenderGraph/Host/GpuPoint.h>
@@ -67,7 +67,7 @@ namespace SceneRenderer::Draws
 		struct RootVisibility
 		{
 			std::uint32_t generation = 0;
-			bool known = false;    // FadeStateCS updated the listing this frame, so it has a verdict
+			bool known = false;  // FadeStateCS updated the listing this frame, so it has a verdict
 			bool visible = false;
 			std::uint32_t lastFrame = 0;  // the last scene frame it was in view
 			std::uint32_t outFrame = 0;   // the scene frame it went out of view
@@ -98,12 +98,12 @@ namespace SceneRenderer::Draws
 				// A root the cut does not stand in for, a geometry under one, or a plain entry root.
 				bool wide = false;
 			};
-			std::uint32_t frame = 0;  // the scene frame of the batch the writes follow
-			bool full = false;        // every owned root and geometry, not only the changes
+			std::uint32_t frame = 0;        // the scene frame of the batch the writes follow
+			bool full = false;              // every owned root and geometry, not only the changes
 			std::uint64_t publication = 0;  // its nodes are alive while EngineReleases::Alive(publication)
 			std::shared_ptr<const SceneTables> tables;
 			std::shared_ptr<const EntrySpace> candidates;
-			std::shared_ptr<const void> retirement;         // keeps every named node alive until the write
+			std::shared_ptr<const void> retirement;  // keeps every named node alive until the write
 			std::vector<Write> writes;
 			Writes* next = nullptr;
 		};
@@ -120,10 +120,10 @@ namespace SceneRenderer::Draws
 			std::uint32_t frame = 0;
 			// The reported words' reset epoch its frame ran with, 0 for a CPU diff's batch. The verdicts start again at another one.
 			std::uint32_t resetEpoch = 0;
-			bool reset = false;     // a CPU diff that reported every verdict again
-			bool complete = true;   // every change fit, so no verdict arrives a frame late
+			bool reset = false;    // a CPU diff that reported every verdict again
+			bool complete = true;  // every change fit, so no verdict arrives a frame late
 			std::uint64_t publication = 0;
-			std::shared_ptr<const void> retirement;  // keeps the slots the events name theirs until decoded
+			std::shared_ptr<const void> retirement;     // keeps the slots the events name theirs until decoded
 			std::shared_ptr<const SceneTables> tables;  // released only by the render thread
 			std::shared_ptr<const EntrySpace> candidates;
 			std::vector<VisibilityEvent> events;
@@ -179,9 +179,9 @@ namespace SceneRenderer::Draws
 		Api::RootListView writtenRoots;  // valid while writtenTables is held
 		std::shared_ptr<const EntrySpace> writtenCandidates;
 		std::uint32_t cutWritten = 0;
-		std::uint32_t verdictPrunes = 0;           // passes since rootVerdicts was last pruned
-		std::vector<RE::NiAVObject*> chain;        // scratch for a geometry's nodes up to its root
-		std::string wideNoChainFirst;              // first geometries whose walk did not reach their root
+		std::uint32_t verdictPrunes = 0;     // passes since rootVerdicts was last pruned
+		std::vector<RE::NiAVObject*> chain;  // scratch for a geometry's nodes up to its root
+		std::string wideNoChainFirst;        // first geometries whose walk did not reach their root
 		// Main thread. Each listed root's verdict as last written, forgotten once the newest tables no longer list it.
 		ankerl::unordered_dense::map<const void*, bool> rootVerdicts;
 		// Report counters since the last report.
@@ -246,8 +246,8 @@ namespace SceneRenderer::Draws
 		{
 			bool armed = false;
 			std::uint32_t range = 0, source = 0, stamp = 0;
-			std::uint32_t view = 0, mode = 0;              // a shadow view's labels, for the report
-			org::GpuPoint done;                            // the execution's end, for when the range is not read in its next commit
+			std::uint32_t view = 0, mode = 0;  // a shadow view's labels, for the report
+			org::GpuPoint done;                // the execution's end, for when the range is not read in its next commit
 		} armed;
 		std::uint64_t harvested = 0, missed = 0;  // render thread
 

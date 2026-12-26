@@ -7,7 +7,13 @@
 #include "RenderGraph/FrameAnchorsInternal.h"
 #include "RenderGraph/FrameClock.h"
 
+#include "EnginePorts/LoadingScreen/LoadingScreen.h"
+#include "EnginePorts/Targets/EngineTargetSet.h"
+#include "EnginePorts/Tripwire/Tripwire.h"
 #include "Globals.h"
+#include "RenderGraph/BuildManager.h"
+#include "RenderGraph/ExternalWork.h"
+#include "RenderGraph/Fatal.h"
 #include "RenderGraph/Frame/BoundaryCheck.h"
 #include "RenderGraph/Frame/Declare.h"
 #include "RenderGraph/Frame/DeclareRegistration.h"
@@ -18,17 +24,11 @@
 #include "RenderGraph/Frame/RecipeTable.h"
 #include "RenderGraph/Frame/Revision.h"
 #include "RenderGraph/Frame/RevisionRecordings.h"
-#include "EnginePorts/LoadingScreen/LoadingScreen.h"
-#include "RenderGraph/Native/Native.h"
-#include "EnginePorts/Targets/EngineTargetSet.h"
-#include "EnginePorts/Tripwire/Tripwire.h"
-#include "RenderGraph/BuildManager.h"
-#include "RenderGraph/ImageImport.h"
-#include "RenderGraph/ExternalWork.h"
-#include "RenderGraph/Fatal.h"
 #include "RenderGraph/FrameStaging.h"
 #include "RenderGraph/GraphResources.h"
+#include "RenderGraph/ImageImport.h"
 #include "RenderGraph/ImageRegistry.h"
+#include "RenderGraph/Native/Native.h"
 #include "RenderGraph/PublishedResources.h"
 #include "RenderGraph/RenderGraphRuntime.h"
 #include "RenderGraph/RunGate.h"
@@ -56,13 +56,13 @@
 #include <atomic>
 #include <bit>
 #include <chrono>
-#include <thread>
 #include <condition_variable>
 #include <map>
-#include <set>
 #include <mutex>
 #include <optional>
+#include <set>
 #include <source_location>
+#include <thread>
 #include <typeindex>
 
 namespace FrameAnchors
@@ -131,7 +131,7 @@ namespace FrameAnchors
 			const auto& frame = Driver::Current();
 			const auto& fields = frame.Segment(static_cast<SegmentId>(a_declared));
 			a_place.stage = a_declared;
-						if (!fields.graph) {
+			if (!fields.graph) {
 				a_place.reason = Reason::Absent;
 				return;
 			}
@@ -154,7 +154,9 @@ namespace FrameAnchors
 					}
 				}
 			}
-			a_place.reason = a_place.draws ? Reason::None : inSchedule ? Reason::Off : MayLag(a_state, a_client) ? Reason::Behind : Reason::Missing;
+			a_place.reason = a_place.draws ? Reason::None : inSchedule            ? Reason::Off :
+			                                            MayLag(a_state, a_client) ? Reason::Behind :
+			                                                                        Reason::Missing;
 		}
 	}
 
@@ -299,7 +301,7 @@ namespace FrameAnchors
 			ended = ended && stageEnded;
 			if (!fields.graph && !stageEnded) {
 				place.stage = d;
-								place.reason = Reason::Absent;
+				place.reason = Reason::Absent;
 				return place;
 			}
 		}

@@ -29,12 +29,12 @@ namespace RenderGraph::Engine::Native::FreeSlice
 {
 	enum class Window : std::uint8_t
 	{
-		Pace,      // the render thread's frame latency wait (NativeState::PaceQueuedPresent)
-		Limiter,   // a frame limiter's sleep moved before the render thread's next frame (exact length)
-		Unrouted,  // after a present the render thread did not make (menus, loading screens)
-		Present,   // after a routed present when no Pace window ran since the last (a present not queued): Floor, Force or Drain only
+		Pace,         // the render thread's frame latency wait (NativeState::PaceQueuedPresent)
+		Limiter,      // a frame limiter's sleep moved before the render thread's next frame (exact length)
+		Unrouted,     // after a present the render thread did not make (menus, loading screens)
+		Present,      // after a routed present when no Pace window ran since the last (a present not queued): Floor, Force or Drain only
 		PresentWait,  // the render thread's wait for the previous present, while the submission thread is still in that present's own
-		              // waits (its frame latency on D3D12, the swap chain slot). It ends when the submission thread starts the present's copy.
+					  // waits (its frame latency on D3D12, the swap chain slot). It ends when the submission thread starts the present's copy.
 		Reflex,       // before Reflex's sleep: its wake time is absolute, so the sleep is shorter by what the slice took
 		Inactive,     // the deactivated game's 50 ms pace (exact length)
 		Count

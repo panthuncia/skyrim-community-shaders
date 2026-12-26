@@ -103,8 +103,9 @@ namespace RenderGraph::ExternalWork
 		} catch (const std::exception& e) {
 			RenderGraph::Fatal("external work", fmt::format("ORG's external client could not be made: {}", e.what()));
 		}
-		logger::info("[ORG] external work: ORG's external client is ready with the native device (open submissions: each leaves what it used "
-					 "in the state it declared, for the ledgers to carry on)");
+		logger::info(
+			"[ORG] external work: ORG's external client is ready with the native device (open submissions: each leaves what it used "
+			"in the state it declared, for the ledgers to carry on)");
 	}
 
 	bool Submit(std::string_view a_label, std::span<const Access> a_accesses, const std::function<void(rhi::CommandList&)>& a_record,
@@ -190,4 +191,3 @@ namespace RenderGraph::ExternalWork
 		logger::info("[ORG] external work: {} submissions in the session", state.submissions.load(std::memory_order_relaxed));
 	}
 }
-

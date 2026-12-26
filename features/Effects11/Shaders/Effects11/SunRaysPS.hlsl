@@ -26,12 +26,12 @@ struct SunRaysData
 	float InvScreenWidth;
 };
 
-#define SUN_RAYS_RESOURCES(X)                           \
-	X(SHARED, ConstantBuffer, Shared, 0)                   \
-	X(SAMPLER, SamplerState, LinearSampler, 0)             \
-	X(SRV, Texture2D<float>, RaysTexture, 0)               \
-	X(LATCH, SunRaysData, Rays, 1)                         \
-	X(EXTERN, Texture2D<float4>, DepthTexture, 17)         \
+#define SUN_RAYS_RESOURCES(X)                      \
+	X(SHARED, ConstantBuffer, Shared, 0)           \
+	X(SAMPLER, SamplerState, LinearSampler, 0)     \
+	X(SRV, Texture2D<float>, RaysTexture, 0)       \
+	X(LATCH, SunRaysData, Rays, 1)                 \
+	X(EXTERN, Texture2D<float4>, DepthTexture, 17) \
 	X(EXTERN, TextureCube<float>, CloudShadowsTexture, 25)
 ORG_PUSH_BLOCK(SUN_RAYS_RESOURCES(ORG_HANDLE))
 

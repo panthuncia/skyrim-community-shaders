@@ -201,7 +201,8 @@ namespace RenderGraph::Engine::Targets
 
 		std::string AxisText(const AxisRule& a_rule, const char* a_side)
 		{
-			return a_rule.fixed ? std::to_string(a_rule.value) : a_rule.value ? fmt::format("{}/{}", a_side, 1u << a_rule.value) : std::string(a_side);
+			return a_rule.fixed ? std::to_string(a_rule.value) : a_rule.value ? fmt::format("{}/{}", a_side, 1u << a_rule.value) :
+			                                                                    std::string(a_side);
 		}
 
 		/**

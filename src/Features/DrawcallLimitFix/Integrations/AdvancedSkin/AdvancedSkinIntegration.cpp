@@ -1,13 +1,13 @@
 // Advanced Skin's wetness field: its membership hook and its capture with the frame values' inputs (native's game half). Its material table is in SkinMaterials.cpp.
 
 #include "Features/DrawcallLimitFix/Integrations/AdvancedSkin/AdvancedSkin.h"
-#include "Utils/Zones.h"
+#include "Features/DrawcallLimitFix/Integrations/AdvancedSkin/OwnerValues.h"
 #include "SceneRenderer/Extensions/IntegrationStatus.h"
 #include "SceneRenderer/Extensions/ShadingFields.h"
-#include "Features/DrawcallLimitFix/Integrations/AdvancedSkin/OwnerValues.h"
+#include "Utils/Zones.h"
 
-#include "Features/Skin.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include "Features/Skin.h"
 
 #include <cstdint>
 
@@ -48,8 +48,7 @@ namespace DCLF::Integrations::AdvancedSkin
 			const auto wetnessStats = Owners().Update([&](std::uint32_t o) {
 				auto* mesh = o < geometry.size() ? geometry[o] : nullptr;
 				const float4 value = wetness && mesh ? skin.GetWetness(mesh) : float4{};
-				return OwnerValues::Value{ value.x, value.y, value.z, value.w };
-			}, [&](std::uint32_t o, const auto& row) { a_capture.Put(o, row); });
+				return OwnerValues::Value{ value.x, value.y, value.z, value.w }; }, [&](std::uint32_t o, const auto& row) { a_capture.Put(o, row); });
 			lastStats = wetnessStats;
 			TracyPlot("CS.DCLF.Wetness.Actors", static_cast<std::int64_t>(wetnessStats.actors));
 			TracyPlot("CS.DCLF.Wetness.ChangedActors", static_cast<std::int64_t>(wetnessStats.changed));
@@ -59,8 +58,7 @@ namespace DCLF::Integrations::AdvancedSkin
 		void Install(Api::InstallContext& a_context)
 		{
 			// Features/Actors' class, registered published whatever its toggle.
-			a_context.RegisterShadingField({ .name = "wetness", .field = Api::ShadingRowField::SkinPerGeometry, .members = Api::EntryClass::ActorOwned,
-				.membership = &Membership, .capture = &Capture });
+			a_context.RegisterShadingField({ .name = "wetness", .field = Api::ShadingRowField::SkinPerGeometry, .members = Api::EntryClass::ActorOwned, .membership = &Membership, .capture = &Capture });
 			InstallMaterials(a_context);
 		}
 	}

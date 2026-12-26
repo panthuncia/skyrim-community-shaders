@@ -20,7 +20,7 @@ struct BlurConstants
 
 // TexColor: the colour. TexVelocity: the motion vectors. TexNeighborMax: the neighbourhood velocities (20 x 20 grid).
 // TexDepth: the depth. RWTexOut: the output.
-#define BLUR_RESOURCES(X)                       \
+#define BLUR_RESOURCES(X)                        \
 	X(SRV, Texture2D<float4>, TexColor, 0)       \
 	X(SRV, Texture2D<float4>, TexVelocity, 1)    \
 	X(SRV, Texture2D<float4>, TexNeighborMax, 2) \

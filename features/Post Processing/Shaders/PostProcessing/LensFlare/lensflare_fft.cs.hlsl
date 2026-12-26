@@ -25,14 +25,14 @@ static const int NUM_GHOSTS = 8;
 // InputTexture: context-dependent (bokeh texture, threshold, FFT result). FlareTexture: secondary input (threshold texture
 // for compose). TexComplexA/B (RG32F: R=real, G=imaginary): FFT input A (for multiply: scene FFT) and B (bokeh FFT).
 // RWTexComplex: complex output (RG32F). RWTexColor: color output (RGBA16F, for compose).
-#define LENS_FLARE_FFT_RESOURCES(X)                \
-	X(SRV, Texture2D<float4>, InputTexture, 0)     \
-	X(SRV, Texture2D<float4>, FlareTexture, 1)     \
-	X(SAMPLER, SamplerState, BokehSampler, 0)      \
-	X(SAMPLER, SamplerState, BorderSampler, 1)     \
-	X(SRV, Texture2D<float2>, TexComplexA, 0)      \
-	X(SRV, Texture2D<float2>, TexComplexB, 1)      \
-	X(UAV, RWTexture2D<float2>, RWTexComplex, 0)   \
+#define LENS_FLARE_FFT_RESOURCES(X)              \
+	X(SRV, Texture2D<float4>, InputTexture, 0)   \
+	X(SRV, Texture2D<float4>, FlareTexture, 1)   \
+	X(SAMPLER, SamplerState, BokehSampler, 0)    \
+	X(SAMPLER, SamplerState, BorderSampler, 1)   \
+	X(SRV, Texture2D<float2>, TexComplexA, 0)    \
+	X(SRV, Texture2D<float2>, TexComplexB, 1)    \
+	X(UAV, RWTexture2D<float2>, RWTexComplex, 0) \
 	X(UAV, RWTexture2D<float4>, RWTexColor, 0)
 ORG_PUSH_BLOCK(LENS_FLARE_FFT_RESOURCES(ORG_HANDLE) ORG_HANDLE(LATCH, LensFlareConstants, LensFlareFrame, 1))
 LENS_FLARE_FFT_RESOURCES(ORG_RESOURCE)

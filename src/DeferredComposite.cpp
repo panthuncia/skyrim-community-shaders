@@ -7,6 +7,7 @@
 #include <rhi_interop_vulkan.h>
 
 #include "Deferred.h"
+#include "EnginePorts/Textures/GpuTextures.h"
 #include "Features/DynamicCubemaps.h"
 #include "Features/DynamicCubemaps/DynamicCubemapsPasses.h"
 #include "Features/IBL/IBLPasses.h"
@@ -14,7 +15,6 @@
 #include "Features/ScreenSpaceGI/ScreenSpaceGIPasses.h"
 #include "Features/Skylighting/SkylightingPasses.h"
 #include "Globals.h"
-#include "EnginePorts/Textures/GpuTextures.h"
 #include "RenderGraph/ComputeProgram.h"
 #include "RenderGraph/Frame/Declare.h"
 #include "RenderGraph/Frame/Observed.h"
@@ -361,8 +361,7 @@ struct DeferredComposite::Impl
 				if (auto* host = RenderGraphRuntime::Get().Host())
 					shared->executions.Store(org::host::CurrentRun(*host), std::move(execution));
 				if (composited)
-					gate->OpenDispatch(0, 1);
-			},
+					gate->OpenDispatch(0, 1); },
 			.active = [this] { return frameReady; },
 			.sharedConstants = true,
 			.gates = { gate },
@@ -487,4 +486,3 @@ std::optional<DeferredComposite::GraphFrame> DeferredComposite::GraphComposite()
 		return std::nullopt;
 	return GraphFrame{ impl->frame.main, impl->frame.interior };
 }
-

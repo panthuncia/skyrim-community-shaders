@@ -4,7 +4,7 @@
 #include "Features/DrawcallLimitFix/Features/TreeWind/TreeWind.h"
 #include "Features/DrawcallLimitFix/Features/TreeWind/TreeWindScene.h"
 #include "Features/DrawcallLimitFix/Features/TreeWind/TreeWindTables.h"
-#include "Utils/Zones.h"
+#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/EngineAccess/LiveReads.h"
 #include "SceneRenderer/Extensions/FrameRowSets.h"
@@ -13,7 +13,7 @@
 #include "SceneRenderer/Runtime/KeptState.h"
 #include "SceneRenderer/Scene/FrameView/FrameView.h"
 #include "SceneRenderer/Shading/FrameGlobals.h"
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include "Utils/Zones.h"
 
 #include <atomic>
 #include <cstring>
@@ -170,11 +170,9 @@ namespace DCLF::Features::TreeWind
 	void RegisterSeeds(Api::InstallContext& a_context)
 	{
 		// Two seed rows per tree: a seed's row is 2 * tree + odd.
-		pool = a_context.RegisterFrameRowSet({ .name = "tree-seeds", .stride = sizeof(TreeStatic), .frameStart = &FrameStart, .kick = &Kick, .sample = &Sample,
-			.send = &Send,
-			.require = [](const Api::FrameRowSetRequirements& a_requirements) -> std::uint64_t {
-				return 2ull * Extensions::TableFamilyRows(a_requirements.tables.families, TreeFamilyId());
-			} });
+		pool = a_context.RegisterFrameRowSet({ .name = "tree-seeds", .stride = sizeof(TreeStatic), .frameStart = &FrameStart, .kick = &Kick, .sample = &Sample, .send = &Send, .require = [](const Api::FrameRowSetRequirements& a_requirements) -> std::uint64_t {
+												  return 2ull * Extensions::TableFamilyRows(a_requirements.tables.families, TreeFamilyId());
+											  } });
 	}
 
 	std::shared_ptr<const std::vector<std::uint32_t>> StillListings() { return stillShared.load(std::memory_order_acquire); }

@@ -20,7 +20,10 @@ namespace DCLF::Diagnostics
 				first = a_describe();
 			return a_equal;
 		}
-		bool Check(bool a_equal) { return Check(a_equal, [] { return std::string(); }); }
+		bool Check(bool a_equal)
+		{
+			return Check(a_equal, [] { return std::string(); });
+		}
 		/** @brief The verdict, " <- OK" or " <- DIFFER", or nothing when unchecked. */
 		std::string Verdict(bool a_first = false) const
 		{

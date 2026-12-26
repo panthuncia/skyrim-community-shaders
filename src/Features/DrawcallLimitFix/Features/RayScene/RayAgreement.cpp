@@ -31,18 +31,18 @@ namespace DCLF::Features::RayScene
 		constexpr float kNearDistance = 1024.0f;
 		// At 1920x1080, and in proportion at other sizes.
 		constexpr double kMostFront = 200.0, kFrontPixels = 1920.0 * 1080.0;
-		constexpr double kMostAlphaEdge = 2.0;         // percent of the surface pixels
-		constexpr double kMostAlphaEdgeLod = 4.0;      // likewise, with object LOD in view: at its distance a tree's needles are smaller than a pixel
-		constexpr double kMostAlphaEdgeTrees = 5.0;    // percent of the pixels of trees and plants, on top of the others' share
-		constexpr std::size_t kFramesPerUndrawn = 10;  // at least, for each frame that never reached the GPU
-		constexpr double kLeastSkinShare = 0.002;      // of the pixels: fewer say nothing about a pose
-		constexpr double kLeastLandShare = 0.05;       // likewise
-		constexpr double kLeastTreeLodShare = 0.005;   // likewise
-		constexpr double kMostTreeLodFront = 10.0;     // percent of its pixels: far planes a few pixels wide, whose edges the raster blurs and Tree Wind bends
-		constexpr double kLeastPlaced = 99.9;          // percent of a kind of surface's pixels
+		constexpr double kMostAlphaEdge = 2.0;           // percent of the surface pixels
+		constexpr double kMostAlphaEdgeLod = 4.0;        // likewise, with object LOD in view: at its distance a tree's needles are smaller than a pixel
+		constexpr double kMostAlphaEdgeTrees = 5.0;      // percent of the pixels of trees and plants, on top of the others' share
+		constexpr std::size_t kFramesPerUndrawn = 10;    // at least, for each frame that never reached the GPU
+		constexpr double kLeastSkinShare = 0.002;        // of the pixels: fewer say nothing about a pose
+		constexpr double kLeastLandShare = 0.05;         // likewise
+		constexpr double kLeastTreeLodShare = 0.005;     // likewise
+		constexpr double kMostTreeLodFront = 10.0;       // percent of its pixels: far planes a few pixels wide, whose edges the raster blurs and Tree Wind bends
+		constexpr double kLeastPlaced = 99.9;            // percent of a kind of surface's pixels
 		constexpr double kLeastFirstPersonMatch = 99.0;  // likewise
 		constexpr double kLeastGrassMatch = 65.0;        // likewise, near it
-		constexpr double kLeastMovingMatch = 99.9;     // percent of the pixels whose ray hits a moving object that nothing hides
+		constexpr double kLeastMovingMatch = 99.9;       // percent of the pixels whose ray hits a moving object that nothing hides
 
 		/** @brief RayAgreementCS.hlsl's constants. */
 		struct AgreementConstants
@@ -116,14 +116,14 @@ namespace DCLF::Features::RayScene
 
 		enum class Kind : std::uint8_t
 		{
-			Static,  // everything the main view has is there
-			Movers,  // moving objects are where the raster has them. The structures need not be settled.
-			Walk,    // the parts of the object LOD shapes that are drawn are there, while they change. Likewise not settled.
-			Skins,   // skins and faces have the pose the raster drew, in every one of the frames. Not settled either.
-			Sway,    // likewise trees and plants, in the wind
-			Land,    // LOD land is lowered where the raster lowers it
+			Static,   // everything the main view has is there
+			Movers,   // moving objects are where the raster has them. The structures need not be settled.
+			Walk,     // the parts of the object LOD shapes that are drawn are there, while they change. Likewise not settled.
+			Skins,    // skins and faces have the pose the raster drew, in every one of the frames. Not settled either.
+			Sway,     // likewise trees and plants, in the wind
+			Land,     // LOD land is lowered where the raster lowers it
 			TreeLod,  // the crossed planes of the tree LOD are where the raster has them
-			Budget,  // the nearest objects are there, within the budget
+			Budget,   // the nearest objects are there, within the budget
 			// One kind of surface that a ray must ask for (Surface): it is in view, where its rows put it, and other rays do not find it.
 			Blended,
 			Effects,

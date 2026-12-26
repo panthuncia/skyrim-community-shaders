@@ -31,7 +31,7 @@ namespace Testing
 			float last[9]{};
 			bool any = false;
 		};
-		Watch g_watch;  // render thread arms it, main-thread tasks read and write it after
+		Watch g_watch;             // render thread arms it, main-thread tasks read and write it after
 		bool g_targetNpc = false;  // "target": create and pos act on the nearest NPC instead of the player. Main thread.
 
 		/** @brief Logs what a Papyrus call returned, once the VM ran it. */
@@ -181,8 +181,9 @@ namespace Testing
 					changed = true;
 			if (changed || w.frame % 120 == 0) {
 				// The record's row is relative to nothing: it is the world DCLF draws. world - row is the error on screen.
-				logger::info("[TEST] ied watch {}: local ({:.2f} {:.2f} {:.2f}) world ({:.2f} {:.2f} {:.2f}) row ({:.2f} {:.2f} {:.2f}) "
-							 "row-world ({:.2f} {:.2f} {:.2f}) seq {} source {} node '{}' parent '{}' actor {:08X}{}",
+				logger::info(
+					"[TEST] ied watch {}: local ({:.2f} {:.2f} {:.2f}) world ({:.2f} {:.2f} {:.2f}) row ({:.2f} {:.2f} {:.2f}) "
+					"row-world ({:.2f} {:.2f} {:.2f}) seq {} source {} node '{}' parent '{}' actor {:08X}{}",
 					w.frame, now[0], now[1], now[2], now[3], now[4], now[5], now[6], now[7], now[8], now[6] - now[3], now[7] - now[4], now[8] - now[5], seq,
 					source, node->name.c_str(), node->parent ? node->parent->name.c_str() : "", actor->GetFormID(), actor->IsDead() ? " dead" : "");
 				std::memcpy(w.last, now, sizeof(now));

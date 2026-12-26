@@ -1,5 +1,5 @@
-#include <ORGModuleServices/Async/TbbScheduler.h>
 #include <ORGModuleServices/Async/StateGraph.h>
+#include <ORGModuleServices/Async/TbbScheduler.h>
 
 #include <cassert>
 #include <future>
@@ -49,13 +49,13 @@ int main()
 		return Result::Ready(org::async::ArtifactPayload::Make(std::make_shared<const std::uint64_t>(context.revision)));
 	};
 	graph.RegisterProducer(1, complete);
-	const auto first = graph.PostRequest({{0, 0, 0}, 7}, false);
-	const auto second = graph.PostRequest({{0, 1, 0}, 7}, false);
-	const auto group = graph.PostRequest({{1, 1, 0}, 7, {org::async::Exact(first.Handle()), org::async::Exact(second.Handle())}}, false);
+	const auto first = graph.PostRequest({ { 0, 0, 0 }, 7 }, false);
+	const auto second = graph.PostRequest({ { 0, 1, 0 }, 7 }, false);
+	const auto group = graph.PostRequest({ { 1, 1, 0 }, 7, { org::async::Exact(first.Handle()), org::async::Exact(second.Handle()) } }, false);
 	assert(first && second && group);
 	for (auto& future : startedResults) assert(future.wait_for(5s) == std::future_status::ready);
 	// Both preparation lanes are occupied; the coordinator still processes work.
-	const auto unrelated = graph.PostRequest({{2, 1, 0}, 1}, false);
+	const auto unrelated = graph.PostRequest({ { 2, 1, 0 }, 1 }, false);
 	assert(unrelated);
 	Until([&] { return graph.Snapshot(unrelated.version).readiness == ArtifactReadiness::Failed; });
 	release[1].set_value();

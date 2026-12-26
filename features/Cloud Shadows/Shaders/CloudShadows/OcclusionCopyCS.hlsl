@@ -3,13 +3,13 @@
 // Cloud Shadows' occlusion copy on the render graph (src/Features/CloudShadows/CloudShadowsPasses.cpp): one mip of the last cloud
 // layer's six faces into the occlusion cubemap. A group's z is its face. A dispatch through the client's run gate, so a run
 // that does not copy dispatches no groups.
-#define OCCLUSION_COPY_RESOURCES(X)               \
-	X(SRV, Texture2DArray<float>, Face0, 0)       \
-	X(SRV, Texture2DArray<float>, Face1, 1)       \
-	X(SRV, Texture2DArray<float>, Face2, 2)       \
-	X(SRV, Texture2DArray<float>, Face3, 3)       \
-	X(SRV, Texture2DArray<float>, Face4, 4)       \
-	X(SRV, Texture2DArray<float>, Face5, 5)       \
+#define OCCLUSION_COPY_RESOURCES(X)         \
+	X(SRV, Texture2DArray<float>, Face0, 0) \
+	X(SRV, Texture2DArray<float>, Face1, 1) \
+	X(SRV, Texture2DArray<float>, Face2, 2) \
+	X(SRV, Texture2DArray<float>, Face3, 3) \
+	X(SRV, Texture2DArray<float>, Face4, 4) \
+	X(SRV, Texture2DArray<float>, Face5, 5) \
 	X(UAV, RWTexture2DArray<float>, Occlusion, 0)
 ORG_PUSH_BLOCK(OCCLUSION_COPY_RESOURCES(ORG_HANDLE))
 OCCLUSION_COPY_RESOURCES(ORG_RESOURCE)

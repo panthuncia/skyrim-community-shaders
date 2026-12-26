@@ -46,11 +46,11 @@ until 8 tries in a row have failed (`TextureStreaming::TriesAgain`). Meanwhile a
 One low-priority worker ticks four times a second. All demand is a **footprint**: log2 of the UV distance that one screen pixel covers. It doesn't
 depend on a texture's size, so one value serves all textures of a material.
 
-| Source | What it gives |
-|---|---|
-| Distance ("Use Distance") | An estimate from the distance to the near side of the object's bounding sphere, with one UV repeat across the sphere. It is not limited to the view, so most surfaces are ready when the camera turns to them |
-| Shader feedback ("Use Shader Feedback") | What Lighting's pixel shaders measured on the visible surface, one value per material |
-| Grass | What a plant 4 radii from the camera needs, and finer where its shader measured more |
+| Source                                  | What it gives                                                                                                                                                                                                 |
+| --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Distance ("Use Distance")               | An estimate from the distance to the near side of the object's bounding sphere, with one UV repeat across the sphere. It is not limited to the view, so most surfaces are ready when the camera turns to them |
+| Shader feedback ("Use Shader Feedback") | What Lighting's pixel shaders measured on the visible surface, one value per material                                                                                                                         |
+| Grass                                   | What a plant 4 radii from the camera needs, and finer where its shader measured more                                                                                                                          |
 
 A material measured in the last 8 s ignores its estimates. A wrong estimate would ask for more than any surface shows.
 
@@ -80,12 +80,12 @@ The windows are fitted to an **allowance**: the shared video memory target, less
 The target (`src/Vram/Target.h`) is the VRAM Budget feature's threshold, 80 % of the driver's budget by default and never above 92 %. "Memory Limit"
 can only lower it.
 
-| Reads the same target | What it gives back above it |
-|---|---|
-| Cell unloading (`Features/VRAMBudget`) | The oldest cells the engine keeps. Nothing on screen changes |
-| Texture streaming | Detail |
-| `Vram/BlockTrim` | The allocator's empty blocks |
-| The graph's texture mover (`CS_ORG_DEFRAG`) | Free space inside shared blocks |
+| Reads the same target                       | What it gives back above it                                  |
+| ------------------------------------------- | ------------------------------------------------------------ |
+| Cell unloading (`Features/VRAMBudget`)      | The oldest cells the engine keeps. Nothing on screen changes |
+| Texture streaming                           | Detail                                                       |
+| `Vram/BlockTrim`                            | The allocator's empty blocks                                 |
+| The graph's texture mover (`CS_ORG_DEFRAG`) | Free space inside shared blocks                              |
 
 The windows settle at the margin below the target, so that growing windows don't set the others off.
 
@@ -117,22 +117,22 @@ There is no cache of base windows on disk: loading one takes about a millisecond
 Lines marked `[TextureReport]` say where file textures' memory is: when use first passes the target, at each new high, after a change of place, and at
 a diagnostic capture's start and end.
 
-| Part | Read it as |
-|---|---|
-| `streamed` | What the windows take, and why each has its size. `pinned to full size` can't be taken back; the next line names who pinned it |
-| `windows alive` | `LEFT BEHIND` counts windows that nothing shows and that should be gone: a leak, listed with the holders |
-| Loaded whole | What the engine loaded itself, by the reason |
-| `UNEXPLAINED` | Memory beyond those lists. It is large only while many textures are being freed. If it stays, something was let go and never freed |
+| Part            | Read it as                                                                                                                         |
+| --------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `streamed`      | What the windows take, and why each has its size. `pinned to full size` can't be taken back; the next line names who pinned it     |
+| `windows alive` | `LEFT BEHIND` counts windows that nothing shows and that should be gone: a leak, listed with the holders                           |
+| Loaded whole    | What the engine loaded itself, by the reason                                                                                       |
+| `UNEXPLAINED`   | Memory beyond those lists. It is large only while many textures are being freed. If it stays, something was let go and never freed |
 
 A leak is a figure that grows from report to report while the place stays the same.
 
 ## Switches
 
-| Switch | Effect |
-|---|---|
-| `CS_DCLF_TEX_STREAM` | `0` turns streaming off, for comparisons. Over the menu's setting |
-| `CS_DCLF_TEX_STREAM_FULL=1` | Every window has the whole chain, and is made as the texture loads |
-| `CS_DCLF_TEX_STREAM_DELAY_MS` | Delays each window, to show what late ones look like |
-| `CS_DCLF_TEX_DISTANCE`, `CS_DCLF_TEX_FEEDBACK` | `0` turns one source off |
-| `CS_DCLF_TEX_STREAM_BASE`, `CS_DCLF_TEX_STREAM_BUDGET_MB`, `CS_DCLF_TEX_STREAM_RATE_MB`, `CS_DCLF_TEX_STREAM_DISTANCE_SCALE`, `CS_DCLF_TEX_STREAM_VISIBLE_OFFSET` | Over the menu's settings |
-| `CS_VRAM_BUDGET_MIB` | A smaller budget for everything that reads the target, to test a smaller card. Not in Release builds |
+| Switch                                                                                                                                                            | Effect                                                                                               |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `CS_DCLF_TEX_STREAM`                                                                                                                                              | `0` turns streaming off, for comparisons. Over the menu's setting                                    |
+| `CS_DCLF_TEX_STREAM_FULL=1`                                                                                                                                       | Every window has the whole chain, and is made as the texture loads                                   |
+| `CS_DCLF_TEX_STREAM_DELAY_MS`                                                                                                                                     | Delays each window, to show what late ones look like                                                 |
+| `CS_DCLF_TEX_DISTANCE`, `CS_DCLF_TEX_FEEDBACK`                                                                                                                    | `0` turns one source off                                                                             |
+| `CS_DCLF_TEX_STREAM_BASE`, `CS_DCLF_TEX_STREAM_BUDGET_MB`, `CS_DCLF_TEX_STREAM_RATE_MB`, `CS_DCLF_TEX_STREAM_DISTANCE_SCALE`, `CS_DCLF_TEX_STREAM_VISIBLE_OFFSET` | Over the menu's settings                                                                             |
+| `CS_VRAM_BUDGET_MIB`                                                                                                                                              | A smaller budget for everything that reads the target, to test a smaller card. Not in Release builds |

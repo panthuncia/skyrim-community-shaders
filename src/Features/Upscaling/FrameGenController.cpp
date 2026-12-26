@@ -21,9 +21,7 @@ namespace FrameGen
 			// Not IsFrameGenerationActive: its surface is not ready while a replacement the controller asked for is in flight.
 			if (!upscaling.IsFrameGenerationSelected())
 				return Method::kNone;
-			return upscaling.GetFrameGenMethod() == Upscaling::FrameGenMethod::kDLSSG
-			           ? Method::kDLSSG
-			           : Method::kFSR;
+			return upscaling.GetFrameGenMethod() == Upscaling::FrameGenMethod::kDLSSG ? Method::kDLSSG : Method::kFSR;
 		}
 
 		constexpr uint32_t kFSRDebugPacingLines = 4u;
@@ -101,7 +99,8 @@ namespace FrameGen
 			{ "fsrfg", streamline->IsFSRFGSupported() }, { "presenter", presenter.Available() } };
 		j["loaded"] = { { "dlssg", streamline->IsDLSSGLoaded() }, { "fsrfg", streamline->IsFSRFGLoaded() } };
 		j["dlssgOn"] = dlssgModeOn;
-		j["fsrDelivery"] = fsrDelivered == FSRDeliveryState::kDelivered ? "delivered" : fsrDelivered == FSRDeliveryState::kTornDown ? "torn down" : "never";
+		j["fsrDelivery"] = fsrDelivered == FSRDeliveryState::kDelivered ? "delivered" : fsrDelivered == FSRDeliveryState::kTornDown ? "torn down" :
+		                                                                                                                              "never";
 		j["fsrVsyncRebakePending"] = fsrVsyncRebakePending;
 		j["surface"] = { { "ready", surface.ready }, { "hdr10", surface.hdr10 }, { "format", static_cast<std::uint32_t>(surface.format) }, { "serial", surface.serial } };
 		j["presentation"] = { { "requested", presenter.RequestedSerial() }, { "adopted", presenter.AdoptedSerial() }, { "pending", PresentationRevision::Pending() },

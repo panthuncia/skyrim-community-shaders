@@ -39,8 +39,8 @@ namespace SceneRenderer::Api
 		const SceneTables& tables;
 		std::uint32_t frame;
 		Draws::SceneBuffers& scene;
-		Draws::CommitUploads& uploads;                // into a versioned buffer, the version adopted names
-		Draws::LatchedUploads* latched;               // null for the shadow commit
+		Draws::CommitUploads& uploads;   // into a versioned buffer, the version adopted names
+		Draws::LatchedUploads* latched;  // null for the shadow commit
 		// Held until this commit's execution retires, for what only its own GPU work reads.
 		// A descriptor a row names goes with the row instead, since later executions read the row too.
 		std::vector<std::shared_ptr<const void>>& executionOwners;

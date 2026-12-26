@@ -4,21 +4,21 @@
 #include "Snapshot/Holders.h"
 #include "Utils/Zones.h"
 
+#include <Tracy/Tracy.hpp>
 #include <chrono>
 #include <exception>
-#include <Tracy/Tracy.hpp>
 
-#include "SceneRenderer/Runtime/SceneScheduler.h"
-#include "SceneRenderer/Settings/Switches.h"
+#include "EnginePorts/Buffers/EngineBuffers.h"
 #include "RenderGraph/ImageImport.h"
 #include "RenderGraph/Native/NativeInterop.h"
-#include "EnginePorts/Buffers/EngineBuffers.h"
 #include "RenderGraph/RenderGraphRuntime.h"
 #include "RenderGraph/UndeclaredAccess.h"
+#include "SceneRenderer/Runtime/SceneScheduler.h"
+#include "SceneRenderer/Settings/Switches.h"
 
+#include "SceneRenderer/Observe/Observation.h"
 #include <OpenRenderGraph/Host/HostAccess.h>
 #include <Resources/RangePool.h>
-#include "SceneRenderer/Observe/Observation.h"
 
 namespace SceneRenderer
 {
@@ -375,13 +375,7 @@ namespace SceneRenderer
 	{
 		// An entry goes once its lease's holders let go and the buffer's release is seen, so it lasts as long as what holds the lease: a
 		// geometry the mirror still records keeps its buffers' leases across a world's end.
-		[[maybe_unused]] const bool g_sceneLeaseHolders = Snapshot::Holders::Register({ .name = "DCLF.GpuResources.SceneLeases", .bound = Snapshot::Holders::Bound::Record,
-			.side = Snapshot::Holders::Side::Any,
-			.count = [] { return Snapshot::Holders::Count{ .items = GpuResources::Scene().GetStats().cached }; },
-			.holds = "a cached lease on an engine D3D11 buffer (its com_ptr), the scene pass's" });
-		[[maybe_unused]] const bool g_frameLeaseHolders = Snapshot::Holders::Register({ .name = "DCLF.GpuResources.FrameLeases", .bound = Snapshot::Holders::Bound::Frame,
-			.side = Snapshot::Holders::Side::Any,
-			.count = [] { return Snapshot::Holders::Count{ .items = GpuResources::Frame().GetStats().cached }; },
-			.holds = "a cached lease on an engine D3D11 buffer (its com_ptr), the render thread's" });
+		[[maybe_unused]] const bool g_sceneLeaseHolders = Snapshot::Holders::Register({ .name = "DCLF.GpuResources.SceneLeases", .bound = Snapshot::Holders::Bound::Record, .side = Snapshot::Holders::Side::Any, .count = [] { return Snapshot::Holders::Count{ .items = GpuResources::Scene().GetStats().cached }; }, .holds = "a cached lease on an engine D3D11 buffer (its com_ptr), the scene pass's" });
+		[[maybe_unused]] const bool g_frameLeaseHolders = Snapshot::Holders::Register({ .name = "DCLF.GpuResources.FrameLeases", .bound = Snapshot::Holders::Bound::Frame, .side = Snapshot::Holders::Side::Any, .count = [] { return Snapshot::Holders::Count{ .items = GpuResources::Frame().GetStats().cached }; }, .holds = "a cached lease on an engine D3D11 buffer (its com_ptr), the render thread's" });
 	}
 }

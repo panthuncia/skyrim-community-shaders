@@ -68,28 +68,28 @@ contract's header documents its thread and lifetime.
 
 **Loops over every object never call a feature.** They read what it registered as data. A coordinator component's hooks are called per change, never per object per frame.
 
-| Header in `Api/` | What a feature can add |
-| --- | --- |
-| `ObjectContributors.h` | the objects DCLF takes: techniques, geometry types, object classes, roots, entry classes, and material ports for other shaders |
-| `Materials.h`, `MaterialWrites.h` | a CS feature's part of `SetupMaterial`, and notes that a material was written in place |
-| `EngineEvents.h` | event channels for its engine hooks, move writers, node captures, vetoes on show writes |
-| `CoordinatorComponents.h`, `TableFamilies.h` | state on the scene lane that follows the members, and columns of its own in the tables |
-| `EntryRanges.h` | parts of an index list that an entry draws, such as LOD segments |
-| `ClassifyInputs.h` | a fact about the world that classification reads |
-| `FrameValues.h`, `VertexStreams.h` | rows sampled in every frame, palette rows, a second vertex stream |
-| `ShadingFields.h`, `AncestorValues.h` | per-object values that belong to an owner, or to a node above the object |
-| `FrameBindings.h` | what every draw reads at a fixed register: buffers, textures, data from the CPU |
-| `Commits.h` | its part of a commit's frame data |
-| `SceneResources.h`, `Payload.h` | GPU buffers held with the scene's tables, and data built with each payload |
-| `Passes.h` | a render graph pass, placed by the schedule |
-| `DrawFamilies.h` | an instanced draw family (tree LOD, grass), or the shader programs of a material port |
-| `MainRanges.h`, `DeferredRanges.h` | an ordered range after the opaque draws (decals), or objects that a CS stage draws later (water) |
-| `Views.h`, `ViewCommon.h` | a view of the scene ([below](#the-view-contract)) |
-| `ShadowViews.h`, `ShadowEpochs.h`, `SunVolume.h`, `LightVolumes.h` | shadow views and light volumes ([below](#the-shadow-view-contract)) |
-| `CullInputs.h`, `DepthPyramid.h`, `RootStates.h` | the inputs of the main cull: portal programs, the depth pyramid, fade states. One producer each |
-| `PrimaryView.h` | the handlers at the main pass's points |
-| `LatePoses.h` | a scene graph whose parts a plugin hides between the shadow maps and the later views |
-| `Settings.h`, `Reports.h` | switches, and lines in the periodic report |
+| Header in `Api/`                                                   | What a feature can add                                                                                                         |
+| ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------ |
+| `ObjectContributors.h`                                             | the objects DCLF takes: techniques, geometry types, object classes, roots, entry classes, and material ports for other shaders |
+| `Materials.h`, `MaterialWrites.h`                                  | a CS feature's part of `SetupMaterial`, and notes that a material was written in place                                         |
+| `EngineEvents.h`                                                   | event channels for its engine hooks, move writers, node captures, vetoes on show writes                                        |
+| `CoordinatorComponents.h`, `TableFamilies.h`                       | state on the scene lane that follows the members, and columns of its own in the tables                                         |
+| `EntryRanges.h`                                                    | parts of an index list that an entry draws, such as LOD segments                                                               |
+| `ClassifyInputs.h`                                                 | a fact about the world that classification reads                                                                               |
+| `FrameValues.h`, `VertexStreams.h`                                 | rows sampled in every frame, palette rows, a second vertex stream                                                              |
+| `ShadingFields.h`, `AncestorValues.h`                              | per-object values that belong to an owner, or to a node above the object                                                       |
+| `FrameBindings.h`                                                  | what every draw reads at a fixed register: buffers, textures, data from the CPU                                                |
+| `Commits.h`                                                        | its part of a commit's frame data                                                                                              |
+| `SceneResources.h`, `Payload.h`                                    | GPU buffers held with the scene's tables, and data built with each payload                                                     |
+| `Passes.h`                                                         | a render graph pass, placed by the schedule                                                                                    |
+| `DrawFamilies.h`                                                   | an instanced draw family (tree LOD, grass), or the shader programs of a material port                                          |
+| `MainRanges.h`, `DeferredRanges.h`                                 | an ordered range after the opaque draws (decals), or objects that a CS stage draws later (water)                               |
+| `Views.h`, `ViewCommon.h`                                          | a view of the scene ([below](#the-view-contract))                                                                              |
+| `ShadowViews.h`, `ShadowEpochs.h`, `SunVolume.h`, `LightVolumes.h` | shadow views and light volumes ([below](#the-shadow-view-contract))                                                            |
+| `CullInputs.h`, `DepthPyramid.h`, `RootStates.h`                   | the inputs of the main cull: portal programs, the depth pyramid, fade states. One producer each                                |
+| `PrimaryView.h`                                                    | the handlers at the main pass's points                                                                                         |
+| `LatePoses.h`                                                      | a scene graph whose parts a plugin hides between the shadow maps and the later views                                           |
+| `Settings.h`, `Reports.h`                                          | switches, and lines in the periodic report                                                                                     |
 
 A feature that needs an engine hook in place before DCLF's own hooks names it in `Api::Feature::earlyHooks`.
 
@@ -123,9 +123,9 @@ Casters are sorted by the engine's render mode and not by source, so a source ha
 - **Triggers**: the points of the frame at which epochs are submitted, each with its owner. The owner marks the trigger active with `Extensions::TriggerScope`
   while it submits. An epoch that is submitted elsewhere is counted and logged.
 - **Epochs** (`Api::EpochDef`): an id, a trigger, a graph segment, the shape its passes draw, and its pass keys in order.
-  - `sharesWith`: the epoch draws the shape of an earlier epoch. `forward` draws `main.colour`'s.
-  - `hostedBy`: another epoch runs this one's passes. The reflection and first person's depth sit in `main.depth`, with keys such as `reflection/view.faces`.
-  - `claims`: a frame draws the scene only when this epoch has a recording.
+    - `sharesWith`: the epoch draws the shape of an earlier epoch. `forward` draws `main.colour`'s.
+    - `hostedBy`: another epoch runs this one's passes. The reflection and first person's depth sit in `main.depth`, with keys such as `reflection/view.faces`.
+    - `claims`: a frame draws the scene only when this epoch has a recording.
 - **`frameOrder`**: the order in which a frame runs the epochs.
 
 A pass is an `Api::PassDef`, registered with a key. Its key's prefix names the owner (`core.*`, `view.*`, `fades.*`). `make` returns the graph pass, or null when it

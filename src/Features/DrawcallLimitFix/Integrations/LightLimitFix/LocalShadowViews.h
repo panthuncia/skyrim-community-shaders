@@ -3,11 +3,11 @@
 // Light Limit Fix's local shadow cache follows the shadow views DCLF's shadow epoch draws. This is what it reads of them, and
 // what DCLF's light selection asks of its caster rotation. Light Limit Fix includes it without the rest of DCLF's API.
 
+#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include <cstdint>
 #include <memory>
 #include <span>
 #include <vector>
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 
 namespace RE
 {

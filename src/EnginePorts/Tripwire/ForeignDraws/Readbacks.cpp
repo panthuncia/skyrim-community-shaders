@@ -31,8 +31,8 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws::Readbacks
 		std::uint64_t recorded = 0;              // the newest copy recorded into it
 		std::uint64_t done = 0;                  // the newest whose list ran
 		std::array<Copy, 3> copies;
-		int finished = 0;  // the copy reads map
-		int flying = -1;   // the copy the GPU is writing
+		int finished = 0;                        // the copy reads map
+		int flying = -1;                         // the copy the GPU is writing
 		std::vector<std::pair<UINT, int>> maps;  // open maps: the subresource and the copy
 	};
 
@@ -60,7 +60,8 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws::Readbacks
 		}
 
 		[[maybe_unused]] const bool g_readbackHolders = ::Snapshot::Holders::Register({ .name = "ForeignDraws.Readbacks",
-			.bound = ::Snapshot::Holders::Bound::Process, .side = ::Snapshot::Holders::Side::Any,
+			.bound = ::Snapshot::Holders::Bound::Process,
+			.side = ::Snapshot::Holders::Side::Any,
 			.count = [] {
 				auto& table = GetTable();
 				std::scoped_lock lock(table.lock);

@@ -83,8 +83,7 @@ groupshared uint sharedOrdinal[kTile];
 groupshared uint sharedObject[kTile];
 groupshared uint sharedFirst[kTile];
 
-[numthreads(64, 1, 1)] void main(uint3 dispatchID : SV_DispatchThreadID, uint3 groupID : SV_GroupID, uint3 threadID : SV_GroupThreadID)
-{
+[numthreads(64, 1, 1)] void main(uint3 dispatchID : SV_DispatchThreadID, uint3 groupID : SV_GroupID, uint3 threadID : SV_GroupThreadID) {
 	ByteAddressBuffer counts = ResourceDescriptorHeap[CountIndex];
 	const uint count = min(counts.Load((Options & kSortCountOffset) != 0 ? CountOffset : kCountForward), Capacity);
 	if (groupID.x * kTile >= count)
@@ -95,7 +94,8 @@ groupshared uint sharedFirst[kTile];
 	const SortKey mine = LoadKey(sequences, staged ? index : 0);
 
 	uint rank = 0;
-	[loop] for (uint tile = 0; tile < count; tile += kTile) {
+	[loop] for (uint tile = 0; tile < count; tile += kTile)
+	{
 		const uint other = tile + threadID.x;
 		if (other < count) {
 			const SortKey key = LoadKey(sequences, other);
@@ -108,7 +108,8 @@ groupshared uint sharedFirst[kTile];
 		GroupMemoryBarrierWithGroupSync();
 		const uint keys = min(kTile, count - tile);
 		if (staged) {
-			[loop] for (uint k = 0; k < keys; ++k) {
+			[loop] for (uint k = 0; k < keys; ++k)
+			{
 				if (tile + k == index)
 					continue;
 				SortKey key;
@@ -129,12 +130,17 @@ groupshared uint sharedFirst[kTile];
 	const uint source = (StagingBase + index) * SequenceStride;
 	const uint target = (StagingBase + Capacity + rank) * SequenceStride;
 	const uint firstInstance = (Options & kSortRankInstance) != 0 ? rank : 0u;
-	[loop] for (uint word = 0; word + 4 <= SequenceStride; word += 4) {
+	[loop] for (uint word = 0; word + 4 <= SequenceStride; word += 4)
+	{
 #if defined(__spirv__) || defined(DCLF_BOUND_ROWS)
-		const uint value = word == kInstanceCountOffset ? 1u : word == kVertexOffsetOffset ? 0u : word == kFirstInstanceOffset ? firstInstance : sequences.Load(source + word);
+		const uint value = word == kInstanceCountOffset ? 1u : word == kVertexOffsetOffset ? 0u :
+		                                                   word == kFirstInstanceOffset    ? firstInstance :
+		                                                                                     sequences.Load(source + word);
 #else
 		// On D3D12 the word before the draw's arguments carries the first instance too, unless the draw's row addresses are there.
-		const uint value = word == kInstanceCountOffset ? 1u : word == kVertexOffsetOffset ? 0u : (word == kFirstInstanceOffset || word == kInstanceCountOffset - 8) ? firstInstance : sequences.Load(source + word);
+		const uint value = word == kInstanceCountOffset ? 1u : word == kVertexOffsetOffset                                    ? 0u :
+		                                                   (word == kFirstInstanceOffset || word == kInstanceCountOffset - 8) ? firstInstance :
+		                                                                                                                        sequences.Load(source + word);
 #endif
 		sequences.Store(target + word, value);
 	}

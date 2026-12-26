@@ -94,4 +94,3 @@ namespace RenderGraph::Engine::Buffers
 		return chunks.back().get();
 	}
 }
-

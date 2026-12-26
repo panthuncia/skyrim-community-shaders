@@ -2,17 +2,17 @@
 // and read three frames later. It reports members drawn by nobody, double draws, segment disagreements, claim mismatches and gaps.
 
 #include "DrawsState.h"
-#include "SceneRenderer/Extensions/CullInputs.h"
-#include "SceneRenderer/Extensions/RootStates.h"
 #include "Features/DrawcallLimitFix/Features/Portals/DrawnView.h"
 #include "Features/DrawcallLimitFix/Features/Portals/Portals.h"
+#include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include "Observers.h"
+#include "SceneRenderer/Extensions/CullInputs.h"
+#include "SceneRenderer/Extensions/RootStates.h"
+#include "SceneRenderer/Observe/DrawEvents.h"
 #include "SceneRenderer/Render/Direct/Cull.h"
 #include "SceneRenderer/Render/Epochs/GraphConditions.h"
 #include "SceneRenderer/Scene/FrameView/FrameView.h"
-#include "SceneRenderer/Observe/DrawEvents.h"
-#include "Observers.h"
 #include "Snapshot/EngineReads.h"
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 
 namespace DCLF::Diagnostics
 {
@@ -21,15 +21,15 @@ namespace DCLF::Diagnostics
 		// What happened to one object in a read-back frame, for the actor census.
 		enum CensusFate : std::uint8_t
 		{
-			kFateDrawn,          // in the set, the colour segment drew it
-			kFateNobody,         // in the set, GPU culling kept it, nothing drew it
-			kFateFrustum,        // in the set, culled by the frustum
-			kFateFade,           // in the set, culled by the fade test
-			kFateOccluded,       // in the set, culled past the frustum and fade (HZB, portals)
-			kFateOutsideDrawn,   // not in the set, drawn by DCLF anyway
-			kFateClaimedOutside, // not in the set, claimed: drawn by nobody
-			kFateOutside,        // not in the set, not claimed
-			kFateUnread,         // no word of this frame (the forward family on the CPU)
+			kFateDrawn,           // in the set, the colour segment drew it
+			kFateNobody,          // in the set, GPU culling kept it, nothing drew it
+			kFateFrustum,         // in the set, culled by the frustum
+			kFateFade,            // in the set, culled by the fade test
+			kFateOccluded,        // in the set, culled past the frustum and fade (HZB, portals)
+			kFateOutsideDrawn,    // not in the set, drawn by DCLF anyway
+			kFateClaimedOutside,  // not in the set, claimed: drawn by nobody
+			kFateOutside,         // not in the set, not claimed
+			kFateUnread,          // no word of this frame (the forward family on the CPU)
 			kFateCount
 		};
 		constexpr const char* kFateNames[kFateCount] = { "drawn", "nobody", "frustum", "fade", "occluded", "outside-drawn", "claimed-outside", "outside",
@@ -190,8 +190,9 @@ namespace DCLF::Diagnostics
 				for (std::uint32_t f = 0; f < kFateCount; ++f)
 					if (fates[f])
 						counts += fmt::format("{}{} {}", counts.empty() ? "" : ", ", kFateNames[f], fates[f]);
-				logger::info("[DCLF] actor census, frame {}{}: '{}' {:08X} dist {:.0f}{}{}, 3D '{}'{} fade {:.2f}: shapes {} (tracked {}, untracked {}, app-culled {}): {}; "
-							 "bad bones {}/{}{}{}",
+				logger::info(
+					"[DCLF] actor census, frame {}{}: '{}' {:08X} dist {:.0f}{}{}, 3D '{}'{} fade {:.2f}: shapes {} (tracked {}, untracked {}, app-culled {}): {}; "
+					"bad bones {}/{}{}{}",
 					a_frame, vanished ? " VANISHED" : "", actor->GetName() ? actor->GetName() : "", actor->GetFormID(), distance, actor->IsDead() ? ", dead" : "",
 					actor->IsDisabled() ? ", disabled" : "", root && root->name.c_str() ? root->name.c_str() : "(none)", root && root->GetAppCulled() ? " (app-culled)" : "",
 					fadeNode ? fadeNode->GetRuntimeData().currentFade : -1.0f, shapes.size(), tracked, untracked, hidden, counts.empty() ? "none" : counts, badBones,
@@ -277,13 +278,17 @@ namespace DCLF::Diagnostics
 					const bool passed = (frustumWord & 0x0FFFFFFFu) == stamp;
 					const bool claimedMain = o < snapshot.claims.size() && (snapshot.claims[o] & kSetMain);
 					if (!current)
-						fates[o] = member ? kFateUnread : claimedMain ? kFateClaimedOutside : kFateOutside;
+						fates[o] = member ? kFateUnread : claimedMain ? kFateClaimedOutside :
+						                                                kFateOutside;
 					else if (member)
-						fates[o] = colourDrawn            ? kFateDrawn :
-						           verdict == 0 || verdict == 2 ? (!frustum ? kFateOccluded : !passed ? kFateFrustum : (frustumWord & 0x80000000u) ? kFateFade : kFateOccluded) :
-						                                   kFateNobody;
+						fates[o] = colourDrawn                  ? kFateDrawn :
+						           verdict == 0 || verdict == 2 ? (!frustum ? kFateOccluded : !passed                 ? kFateFrustum :
+																						  (frustumWord & 0x80000000u) ? kFateFade :
+																														kFateOccluded) :
+						                                          kFateNobody;
 					else
-						fates[o] = depthDrawn || colourDrawn ? kFateOutsideDrawn : claimedMain ? kFateClaimedOutside : kFateOutside;
+						fates[o] = depthDrawn || colourDrawn ? kFateOutsideDrawn : claimedMain ? kFateClaimedOutside :
+						                                                                         kFateOutside;
 				}
 				counts.judged += current && verdict != 3;
 				counts.depthDrawnTotal += depthDrawn;
@@ -398,7 +403,9 @@ namespace DCLF::Diagnostics
 							if (!fadeHidden && cpuVerdict != -2) {
 								const auto* input = Extensions::MainCullInput();
 								logger::info("[DCLF] set parity, frame {}:   the CPU's program verdict: {} (program {}{}){}", snapshot.frame,
-									cpuVerdict == 1 ? "in view" : cpuVerdict == 0 ? "culled" : "no program", cpuProgram == ~0u ? -1 : static_cast<std::int64_t>(cpuProgram),
+									cpuVerdict == 1 ? "in view" : cpuVerdict == 0 ? "culled" :
+																					"no program",
+									cpuProgram == ~0u ? -1 : static_cast<std::int64_t>(cpuProgram),
 									input && cpuProgram == input->contribution.noProgram ? ", none" : "", cpuWhy.empty() ? "" : "; " + cpuWhy);
 							}
 							// The fade stage tests the root against its node's sampled bound.
@@ -423,30 +430,32 @@ namespace DCLF::Diagnostics
 					const bool claimed = (snapshot.claims[o] & kSetMain) != 0;
 					++(claimed ? counts.claimedOutside : counts.unclaimedMembers);
 					const auto* geometry = o < snapshot.geometry.size() ? snapshot.geometry[o] : nullptr;
-					if (geometry && counts.claimSamples++ < 12)
-					{
+					if (geometry && counts.claimSamples++ < 12) {
 						const auto& tables = *snapshot.tables;
-						const std::uint32_t partner = tables.IsLayer(static_cast<std::uint32_t>(o)) ? tables.layerBase[o] : o < tables.layerOf.size() ? tables.layerOf[o] : kNoObjectSlot;
+						const std::uint32_t partner = tables.IsLayer(static_cast<std::uint32_t>(o)) ? tables.layerBase[o] : o < tables.layerOf.size() ? tables.layerOf[o] :
+						                                                                                                                                kNoObjectSlot;
 						logger::info("[DCLF] set parity, frame {}: {} - object {} '{}' (claims {:#x}{}){}", snapshot.frame,
 							claimed ? "claimed, not in the set: drawn by nobody" : "in the set, not claimed", o,
 							geometry->name.c_str() ? geometry->name.c_str() : "", snapshot.claims[o],
 							partner == kNoObjectSlot ? std::string() :
-													 fmt::format(", {} {} {}", tables.IsLayer(static_cast<std::uint32_t>(o)) ? "layer of" : "base of", partner,
-														 partner < snapshot.flags.size() && (snapshot.flags[partner] & 1) ? "in the set" : "not in the set"),
+													   fmt::format(", {} {} {}", tables.IsLayer(static_cast<std::uint32_t>(o)) ? "layer of" : "base of", partner,
+														   partner < snapshot.flags.size() && (snapshot.flags[partner] & 1) ? "in the set" : "not in the set"),
 							depthDrawn || colourDrawn ? ", drawn by DCLF" : "");
 					}
 				}
 				// Gap detector by geometry, since object indices are rebuilt every frame. A gap is 1 to 8 frames in the set and GPU-culled.
 				if (const auto* geometry = o < snapshot.geometry.size() ? snapshot.geometry[o] : nullptr) {
 					const bool kept = flags & 2;
-					const std::uint8_t state = !kept ? 0 : (member && !colourDrawn) ? 2 : 1;
+					const std::uint8_t state = !kept ? 0 : (member && !colourDrawn) ? 2 :
+					                                                                  1;
 					auto& history = gapHistory[geometry];
 					const bool contiguous = history.frame + 1 == snapshot.frame;
 					if (!contiguous || !(history.last & 3))
 						history.first = kept ? snapshot.frame : 0;
 					if (state == 1 && contiguous && history.last == 2 && history.run && history.run <= 8 && history.runDrawnBy) {
 						++counts.gaps;
-						++counts.gapsByLength[history.run == 1 ? 0 : history.run == 2 ? 1 : 2];
+						++counts.gapsByLength[history.run == 1 ? 0 : history.run == 2 ? 1 :
+																						2];
 						++counts.gapsByClass[std::min<std::uint8_t>(history.runClass, 6)];
 						counts.gapsRetest += history.runVerdict == 0;
 						counts.gapsRejected += history.runVerdict == 2;
@@ -462,8 +471,9 @@ namespace DCLF::Diagnostics
 						const bool tree = base && base->GetFormType() == RE::FormType::Tree;
 						counts.gapsTree += tree;
 						if (counts.gapSamples++ < 12)
-							logger::info("[DCLF] set parity, frame {}: {}-frame gap - '{}' ({}{}), culled from frame {} by {} (verdict {}{}), {} frames after it was first resident; "
-										 "before it {}, after it {}",
+							logger::info(
+								"[DCLF] set parity, frame {}: {}-frame gap - '{}' ({}{}), culled from frame {} by {} (verdict {}{}), {} frames after it was first resident; "
+								"before it {}, after it {}",
 								snapshot.frame, history.run, geometry->name.c_str() ? geometry->name.c_str() : "?", base ? RE::FormTypeToString(base->GetFormType()) : "no ref",
 								geometry->GetGeometryRuntimeData().skinInstance ? ", skinned" : "", snapshot.frame - history.run,
 								kGapClasses[std::min<std::uint8_t>(history.runClass, 6)], history.runVerdict, history.runInView ? ", live bound in view" : "", age,
@@ -476,7 +486,9 @@ namespace DCLF::Diagnostics
 							// What rejected the run's first frame.
 							const std::uint32_t frustumWord = frustum && o < frustumWords ? frustum[o] : 0u;
 							const bool passedFrustum = (frustumWord & 0x0FFFFFFFu) == stamp;
-							std::uint8_t cls = !current ? 6 : !frustum ? 5 : !passedFrustum ? 1 : 4;
+							std::uint8_t cls = !current ? 6 : !frustum   ? 5 :
+							                              !passedFrustum ? 1 :
+							                                               4;
 							if (passedFrustum && (frustumWord & 0x80000000u)) {
 								const std::uint32_t root = roots.RootOf(static_cast<std::uint32_t>(o));
 								cls = root < roots.Size() && (roots.rows[root].bits & kFadeRootOwned) ? 2 : 3;
@@ -526,25 +538,31 @@ namespace DCLF::Diagnostics
 					counts.frames, counts.framesWithDamage, counts.skipped, counts.depthOnly, counts.alphaDepthOnly, counts.colourOnly, counts.alphaColourOnly,
 					counts.colourUnpublished, counts.memberUndrawn, counts.alphaMemberUndrawn, counts.memberCulled, counts.outsideDrawn, counts.recordDisagrees,
 					double(counts.depthDrawnTotal) / counts.frames, double(counts.colourDrawnTotal) / counts.frames,
-					!counts.judged ? kNothingJudged :
-					counts.depthOnly || counts.colourOnly || counts.memberUndrawn || counts.outsideDrawn || counts.recordDisagrees ? " <- SET PARITY" : " <- OK");
+					!counts.judged                                                                                                 ? kNothingJudged :
+					counts.depthOnly || counts.colourOnly || counts.memberUndrawn || counts.outsideDrawn || counts.recordDisagrees ? " <- SET PARITY" :
+																																	 " <- OK");
 				// Counted only are fade rejections and frustum rejections the CPU program also culls or reads from later flags.
 				// Flagged are frustum rejections the CPU has in view, and fade rejections the engine's own node contradicts.
-				logger::info("[DCLF] set parity over {} frames: members rejected with their live bound in view: {} by the frustum (the CPU's program: {} culled "
-							 "too, {} in view{}, {} in view by the preprocessed flags, {} not judged), {} by the fade test (roots faded out), {} of all of them skinned; "
-							 "{} fade rejections the engine's node contradicts (the last at frame {}){}{}",
+				logger::info(
+					"[DCLF] set parity over {} frames: members rejected with their live bound in view: {} by the frustum (the CPU's program: {} culled "
+					"too, {} in view{}, {} in view by the preprocessed flags, {} not judged), {} by the fade test (roots faded out), {} of all of them skinned; "
+					"{} fade rejections the engine's node contradicts (the last at frame {}){}{}",
 					counts.frames, counts.rejectedInView, counts.programCulled, counts.programInView, counts.programInView ? " <- WRONG CULLS" : "",
 					counts.programPreprocessed, counts.programUnjudged, counts.fadeHiddenInView, counts.skinnedInView, counts.fadeContradicted,
-					counts.fadeContradictedLast, !counts.judged ? kNothingJudged : counts.fadeContradicted ? " <- FADE" : counts.programInView ? "" : " <- OK",
+					counts.fadeContradictedLast, !counts.judged ? kNothingJudged : counts.fadeContradicted ? " <- FADE" :
+																			   counts.programInView        ? "" :
+																											 " <- OK",
 					counts.fadeContradictedFirst.empty() ? "" : "; first: " + counts.fadeContradictedFirst);
-				logger::info("[DCLF] set parity over {} frames: the main claims against the set: {} claimed outside it (drawn by nobody), {} members "
-							 "not claimed{}",
+				logger::info(
+					"[DCLF] set parity over {} frames: the main claims against the set: {} claimed outside it (drawn by nobody), {} members "
+					"not claimed{}",
 					counts.frames, counts.claimedOutside, counts.unclaimedMembers, counts.claimedOutside || counts.unclaimedMembers ? " <- CLAIMS" : " <- OK");
 				if (counts.gaps)
-					logger::info("[DCLF] set parity over {} frames: {} gaps (resident, drawn, in the set and GPU-culled for 1-8 frames, drawn again; counted, not flagged: an "
-								 "occlusion rejection is against this frame's depth): {} of one frame, {} of two, {} longer; {} occluded (retest), {} rejected; by the first gap "
-								 "frame's rejection: frustum {}, owned fade root {}, resident fade test {}, HZB or tree height {}, no frustum stamp {}, no verdict {}; {} with the live "
-								 "bound in view, {} within 60 frames of first resident, {} outside the set before, {} after; {} of them trees",
+					logger::info(
+						"[DCLF] set parity over {} frames: {} gaps (resident, drawn, in the set and GPU-culled for 1-8 frames, drawn again; counted, not flagged: an "
+						"occlusion rejection is against this frame's depth): {} of one frame, {} of two, {} longer; {} occluded (retest), {} rejected; by the first gap "
+						"frame's rejection: frustum {}, owned fade root {}, resident fade test {}, HZB or tree height {}, no frustum stamp {}, no verdict {}; {} with the live "
+						"bound in view, {} within 60 frames of first resident, {} outside the set before, {} after; {} of them trees",
 						counts.frames, counts.gaps, counts.gapsByLength[0], counts.gapsByLength[1], counts.gapsByLength[2], counts.gapsRetest, counts.gapsRejected,
 						counts.gapsByClass[1], counts.gapsByClass[2], counts.gapsByClass[3], counts.gapsByClass[4], counts.gapsByClass[5], counts.gapsByClass[6],
 						counts.gapsInView, counts.gapsNew, counts.gapsBeforeOutside, counts.gapsAfterOutside, counts.gapsTree);

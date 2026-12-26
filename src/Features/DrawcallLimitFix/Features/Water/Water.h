@@ -10,12 +10,12 @@
 // WaterNative.cpp), and an ORG pass at the EngineDraws anchor draws it with CS's Water.hlsl (WaterDraws.cpp).
 // The water displacement simulation stays the engine's.
 
+#include "Features/DrawcallLimitFix/Integrations/PhysicalSky/PhysicalSky.h"
+#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "SceneRenderer/Api/Feature.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/EngineAccess/Family/EngineDrawFamily.h"
 #include "SceneRenderer/EngineAccess/Family/EngineDrawProgram.h"
-#include "Features/DrawcallLimitFix/Integrations/PhysicalSky/PhysicalSky.h"
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 
 #include <array>
 #include <cstddef>
@@ -115,8 +115,8 @@ namespace DCLF::Features::Water
 		std::uint32_t vertexLayout[2];
 		std::uint32_t textures[kMaterialSlots];
 		std::uint32_t samplers[kMaterialSlots];
-		RenderGraph::BufferRef vertexRef;  // the vertex buffer view ref the vertex stage pulls through
-		RenderGraph::BufferRef indexRef;   // the index buffer's
+		RenderGraph::BufferRef vertexRef;                   // the vertex buffer view ref the vertex stage pulls through
+		RenderGraph::BufferRef indexRef;                    // the index buffer's
 		Integrations::PhysicalSky::LatchedHandles physSky;  // the run's, the same for every draw
 	};
 	static_assert(sizeof(DrawConstants) == 1232, "WaterOrgDraw's layout");
@@ -175,7 +175,7 @@ namespace DCLF::Features::Water
 		View view = View::Surface;
 		std::vector<Draw> draws;
 		std::array<std::uint32_t, kHeaderRegisters.size()> headerIndices{};  // every header's heap index (an import, a published id's, a null view)
-		Integrations::PhysicalSky::LatchedHandles physSky{};                     // Physical Sky's resources and samplers, latched with every draw
+		Integrations::PhysicalSky::LatchedHandles physSky{};                 // Physical Sky's resources and samplers, latched with every draw
 		Family::Owners owners;                                               // the textures' imports and the buffers' leases
 		// DCLF's water of the batch. Its owners are in owners.
 		ClaimedWater claimed;

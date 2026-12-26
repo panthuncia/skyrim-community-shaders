@@ -12,12 +12,12 @@ namespace SceneRenderer::Draws
 		// The payload's tables are not here. The epochs take them from the installed payload.
 		std::uint64_t constants = 0, frameConstants = 0;
 		RenderGraph::BufferRef streamBuffer;  // the vertex stream's buffer view ref (SceneBuffers::vertexStream) while its entry class is taken
-		std::uint32_t placementsIndex = 0;  // the frame's placement rows (FrameValues::PlacementsIndex)
-		std::uint32_t palettesIndex = 0;    // the frame's palettes (FrameValues::PalettesIndex)
-		std::uint32_t shadingIndex = 0;     // the frame's shading rows (FrameValues::ShadingIndex)
+		std::uint32_t placementsIndex = 0;    // the frame's placement rows (FrameValues::PlacementsIndex)
+		std::uint32_t palettesIndex = 0;      // the frame's palettes (FrameValues::PalettesIndex)
+		std::uint32_t shadingIndex = 0;       // the frame's shading rows (FrameValues::ShadingIndex)
 		Extensions::FrameBindingValues frameBindings{};
-		std::uint32_t sequenceDecals = 0;    // the sequences' decal range per group (MainLayout): a decal past it waits for their growth
-		SceneFit fit;                        // what the scene's buffers hold (an object past them waits)
+		std::uint32_t sequenceDecals = 0;  // the sequences' decal range per group (MainLayout): a decal past it waits for their growth
+		SceneFit fit;                      // what the scene's buffers hold (an object past them waits)
 		const void* identity = nullptr;
 
 		bool operator==(const ResourceAddresses&) const = default;
@@ -59,10 +59,10 @@ namespace SceneRenderer::Draws
 	{
 		static constexpr std::uint32_t kNoPipeline = ~0u;
 		LogCursor cursor;
-		bool ranged = false;                      // the tables had a drawn ranges column (SceneDrawBound reads it only then)
-		std::vector<std::uint32_t> produced;      // by object slot: its draws (a free slot's none)
-		std::vector<std::uint32_t> pipeline;      // by object slot: the pipeline slot they count toward (kNoPipeline: a decal's)
-		std::vector<std::uint64_t> perPipeline;   // by pipeline slot
+		bool ranged = false;                     // the tables had a drawn ranges column (SceneDrawBound reads it only then)
+		std::vector<std::uint32_t> produced;     // by object slot: its draws (a free slot's none)
+		std::vector<std::uint32_t> pipeline;     // by object slot: the pipeline slot they count toward (kNoPipeline: a decal's)
+		std::vector<std::uint64_t> perPipeline;  // by pipeline slot
 		std::uint64_t draws = 0;
 		/** @brief What an object casts with in each shadow mode, and its draws. */
 		struct ShadowShare

@@ -3,33 +3,33 @@
 // engine's casters are already in it. Bias and cull state come from each lane's pipeline.
 
 // Main/Resources.h goes first because volk must come before every Vulkan header.
-#include "SceneRenderer/Render/Main/Resources.h"
-#include "Utils/Zones.h"
-#include "SceneRenderer/Render/Internal.h"
 #include "SceneRenderer/Render/Direct/ShadowSite.h"
-#include "SceneRenderer/Render/Direct/SiteFrame.h"
-#include "SceneRenderer/Render/Direct/ShadowEventCheck.h"
-#include "SceneRenderer/Gpu/ShadowEvents.h"
-#include "SceneRenderer/Render/Epochs/GraphConditions.h"
-#include "SceneRenderer/Render/Revision/Shapes.h"
-#include "SceneRenderer/Settings/Toggles.h"
 #include "RenderGraph/Backend.h"
 #include "RenderGraph/BufferRefs.h"
+#include "SceneRenderer/Gpu/ShadowEvents.h"
+#include "SceneRenderer/Render/Direct/ShadowEventCheck.h"
+#include "SceneRenderer/Render/Direct/SiteFrame.h"
+#include "SceneRenderer/Render/Epochs/GraphConditions.h"
+#include "SceneRenderer/Render/Internal.h"
+#include "SceneRenderer/Render/Main/Resources.h"
+#include "SceneRenderer/Render/Revision/Shapes.h"
+#include "SceneRenderer/Settings/Toggles.h"
+#include "Utils/Zones.h"
 
 #include <Resources/Buffers/Buffer.h>
 #include <Resources/ExternalTextureResource.h>
 #include <rhi.h>
 
+#include <Tracy/Tracy.hpp>
+#include <Tracy/TracyC.h>
 #include <algorithm>
-#include <atomic>
 #include <array>
+#include <atomic>
 #include <deque>
 #include <memory>
 #include <optional>
 #include <source_location>
 #include <vector>
-#include <Tracy/Tracy.hpp>
-#include <Tracy/TracyC.h>
 
 namespace SceneRenderer::Direct::detail
 {
@@ -70,7 +70,7 @@ namespace SceneRenderer::Direct::detail
 			std::shared_ptr<const Draws::ShadowResources> resources;
 			std::shared_ptr<const ShadowTargets> targets;
 			std::vector<Draws::SunEntryProcess> sunEntry;  // the sun views' full-frustum processes
-			std::shared_ptr<const StrictGates> strict;  // null for none
+			std::shared_ptr<const StrictGates> strict;     // null for none
 			// Per view, never moved, because the bindings and site views point into them.
 			std::deque<std::vector<std::uint32_t>> mapRows;
 			std::deque<RecordBindings> bindings;

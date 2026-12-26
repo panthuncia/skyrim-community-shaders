@@ -45,4 +45,3 @@ namespace RenderGraph::Engine::Pipeline
 	/** @brief A D3D11 comparison function as rhi's, which starts at 0 in the same order. Fatal for a value that is not D3D11's. */
 	rhi::CompareOp CompareFromD3D11(D3D11_COMPARISON_FUNC a_func);
 }
-

@@ -9,11 +9,11 @@
 #include "Features/DrawcallLimitFix/Integrations/AdvancedSkin/AdvancedSkin.h"
 
 #include "EnginePorts/Textures/GpuTextures.h"
-#include "SceneRenderer/Shading/LightingDescriptors.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "Features/Skin.h"
 #include "Features/Skylighting.h"
 #include "Globals.h"
+#include "SceneRenderer/Shading/LightingDescriptors.h"
 #include "Snapshot/CoreFrame.h"
 #include "TruePBR.h"
 #include "Utils/Logging.h"

@@ -90,7 +90,7 @@ namespace SceneRenderer::Draws
 		std::shared_ptr<Pending> pending;
 		std::shared_ptr<const Direct::SnapshotSpheres> spheres;
 		std::uint64_t versions = 0;
-		bool failed = false;         // Ready returns true with no set until the payload changes
+		bool failed = false;  // Ready returns true with no set until the payload changes
 		// Kept across payloads.
 		std::unique_ptr<detail::SceneLists> lists;
 		std::uint64_t listSets = 0;

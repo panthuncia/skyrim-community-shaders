@@ -4,11 +4,11 @@
 #include "Common/OrgResources.hlsli"
 #include "FlickerScope/Common.hlsli"
 
-#define CROP_RESOURCES(X)                               \
-	X(SRV, Texture2DArray<float4>, CropRing, 0)          \
-	X(UAV, RWStructuredBuffer<uint>, CropBuffer, 0)      \
-	X(SAMPLER, SamplerState, LinearSampler, 0)           \
-	X(LATCH, FrameConstants, Frame, 0)                   \
+#define CROP_RESOURCES(X)                           \
+	X(SRV, Texture2DArray<float4>, CropRing, 0)     \
+	X(UAV, RWStructuredBuffer<uint>, CropBuffer, 0) \
+	X(SAMPLER, SamplerState, LinearSampler, 0)      \
+	X(LATCH, FrameConstants, Frame, 0)              \
 	X(LATCH, CropConstants, Crops, 1)
 ORG_PUSH_BLOCK(CROP_RESOURCES(ORG_HANDLE))
 CROP_RESOURCES(ORG_RESOURCE)
@@ -19,8 +19,7 @@ uint Pack(float3 a_rgb)
 	return c.r | (c.g << 8) | (c.b << 16) | (255u << 24);
 }
 
-[numthreads(8, 8, 1)] void main(uint3 tid : SV_DispatchThreadID)
-{
+[numthreads(8, 8, 1)] void main(uint3 tid : SV_DispatchThreadID) {
 	const uint request = tid.z / FS_CROP_ROLES;
 	const uint role = tid.z % FS_CROP_ROLES;
 	if (request >= Frame.Crop.y || tid.x >= FS_TILE_W || tid.y >= FS_TILE_H)

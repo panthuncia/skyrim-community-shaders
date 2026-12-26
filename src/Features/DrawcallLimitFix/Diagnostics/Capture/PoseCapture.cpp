@@ -852,7 +852,7 @@ namespace PoseCapture
 					const auto* data = skin && skin->boneWorldTransforms ? skin->skinData.get() : nullptr;
 					for (std::uint32_t b = 0; data && !world && b < data->GetBoneCount(); ++b)
 						if (reinterpret_cast<std::uintptr_t>(skin->boneWorldTransforms[b]) == address)  // lifetime-ok: VisitReadableSkins checked the skin
-							world = const_cast<RE::NiTransform*>(skin->boneWorldTransforms[b]);  // lifetime-ok: as above
+							world = const_cast<RE::NiTransform*>(skin->boneWorldTransforms[b]);         // lifetime-ok: as above
 				}
 				if (!world)
 					return;

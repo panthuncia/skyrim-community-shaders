@@ -45,13 +45,13 @@ game's DirectInput mouse instead. The keyboard stays on DirectInput.
 A **routed** update draws the world to the screen (`RenderThread::Routes`). Everything else is **unrouted** and renders on the thread that produces it, while the
 render thread is **parked**:
 
-| Frame | Who draws it |
-|---|---|
-| The world, unpaused | the render thread |
+| Frame                                                                          | Who draws it                                     |
+| ------------------------------------------------------------------------------ | ------------------------------------------------ |
+| The world, unpaused                                                            | the render thread                                |
 | The world under a menu that pauses, the map, a book, or a menu with a 3D scene | the game thread, with the interface drawn inline |
-| The main menu, or a menu that freezes its background | the game thread, inside `Main::DrawFrame` |
-| A loading screen | the thread that runs it |
-| A movie | the movie's thread |
+| The main menu, or a menu that freezes its background                           | the game thread, inside `Main::DrawFrame`        |
+| A loading screen                                                               | the thread that runs it                          |
+| A movie                                                                        | the movie's thread                               |
 
 A park happens when the route changes, and lasts at most one render. It is the only time the threads wait for each other. Code that needs "the thread that renders now" asks
 `FrameAnchors::IsRenderOwner()`.
@@ -63,26 +63,26 @@ interpolation and without the simulation lane.
 
 Paths are under `src/`.
 
-| What | Where |
-|---|---|
-| The snapshot, its blocks and events | `Snapshot/FrameSnapshot.h` |
-| Publishing and adopting: `RegisterCapture`, `Building()`, `Current()`, `GameStep()`, `StepOnce()` | `Snapshot/Publication.{h,cpp}` |
-| The drawn camera, jitter, the previous camera | `Snapshot/FrameCamera.{h,cpp}` |
-| Clocks and blends | `Snapshot/PresentationClock.{h,cpp}`, `PresentationTrack.{h,cpp}` |
-| What the engine's draw did that game code reads: stage events, visibility, fades | `Snapshot/SideEffects.{h,cpp}` |
-| Late releases of engine objects | `Snapshot/Retire.{h,cpp}` |
-| Marked engine reads and their checks | `Snapshot/EngineReads.{h,cpp}` |
-| The interface, recorded on the game thread and replayed | `Snapshot/UiCommandStream.h`, `EnginePorts/Scaleform/` |
-| The render thread, routing, parking | `RenderGraph/Native/RenderThread.{h,cpp}` |
-| The frame's order, in two halves | `RenderGraph/Native/RenderScene.{h,cpp}`: `PrepareRouted`, `RecordRouted` |
-| Device and present pacing | `RenderGraph/Native/NativeDevice.cpp`, `Native.h` |
-| Graph and settings revisions | `RenderGraph/Frame/Revision.{h,cpp}` |
-| DCLF's ticket and halves | `SceneRenderer/Render/FrameTicket.h`, `FrameDriver.{h,cpp}` |
-| Rows sampled per ticket and blended per render | `SceneRenderer/Gpu/FrameValues.{h,cpp}` |
-| The hold after a load, until the scene is ready | `SceneRenderer/Render/LoadHold.{h,cpp}` |
-| Tasks for the game thread, writes to engine state | `Utils/GameThread.{h,cpp}` |
-| Checks of which thread touches what | `Utils/ThreadSide.{h,cpp}`, `Utils/ThreadOwned.h` |
-| The simulation lane and what it publishes | `Simulation/Lane/Lane.h`, `Simulation/Publication.h` |
+| What                                                                                              | Where                                                                     |
+| ------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| The snapshot, its blocks and events                                                               | `Snapshot/FrameSnapshot.h`                                                |
+| Publishing and adopting: `RegisterCapture`, `Building()`, `Current()`, `GameStep()`, `StepOnce()` | `Snapshot/Publication.{h,cpp}`                                            |
+| The drawn camera, jitter, the previous camera                                                     | `Snapshot/FrameCamera.{h,cpp}`                                            |
+| Clocks and blends                                                                                 | `Snapshot/PresentationClock.{h,cpp}`, `PresentationTrack.{h,cpp}`         |
+| What the engine's draw did that game code reads: stage events, visibility, fades                  | `Snapshot/SideEffects.{h,cpp}`                                            |
+| Late releases of engine objects                                                                   | `Snapshot/Retire.{h,cpp}`                                                 |
+| Marked engine reads and their checks                                                              | `Snapshot/EngineReads.{h,cpp}`                                            |
+| The interface, recorded on the game thread and replayed                                           | `Snapshot/UiCommandStream.h`, `EnginePorts/Scaleform/`                    |
+| The render thread, routing, parking                                                               | `RenderGraph/Native/RenderThread.{h,cpp}`                                 |
+| The frame's order, in two halves                                                                  | `RenderGraph/Native/RenderScene.{h,cpp}`: `PrepareRouted`, `RecordRouted` |
+| Device and present pacing                                                                         | `RenderGraph/Native/NativeDevice.cpp`, `Native.h`                         |
+| Graph and settings revisions                                                                      | `RenderGraph/Frame/Revision.{h,cpp}`                                      |
+| DCLF's ticket and halves                                                                          | `SceneRenderer/Render/FrameTicket.h`, `FrameDriver.{h,cpp}`               |
+| Rows sampled per ticket and blended per render                                                    | `SceneRenderer/Gpu/FrameValues.{h,cpp}`                                   |
+| The hold after a load, until the scene is ready                                                   | `SceneRenderer/Render/LoadHold.{h,cpp}`                                   |
+| Tasks for the game thread, writes to engine state                                                 | `Utils/GameThread.{h,cpp}`                                                |
+| Checks of which thread touches what                                                               | `Utils/ThreadSide.{h,cpp}`, `Utils/ThreadOwned.h`                         |
+| The simulation lane and what it publishes                                                         | `Simulation/Lane/Lane.h`, `Simulation/Publication.h`                      |
 
 ## 3. One routed update, step by step
 
@@ -110,26 +110,26 @@ Paths are under `src/`.
 Breaking one of these shows as a one-frame glitch, a device loss or a hang, often only on repeats or after a load. [engine-rules.md](./engine-rules.md) has the rules for the
 whole engine. These are the ones about the two threads.
 
-| # | Rule | Why |
-|---|---|---|
-| 1 | Neither thread waits for the other. The render thread waits only for the GPU. Its one other wait is `Renderer::Lock`, while the console's TVL flags are on. | A wait ties the rates together, and can deadlock. |
-| 2 | Game logic stays on the game thread. | The engine's CPU code is not thread-safe. |
-| 3 | Never call the engine's render functions or read its bound GPU state. Port the work. | That code assumes the main thread and a renderer that is not there. |
-| 4 | The render side reads only the snapshot, the ticket and its own state. | The game thread already runs the next update. |
-| 5 | The game half never reads render-side state. It reads `Snapshot::Building()`. The render side may send back immutable messages, such as visibility. | The render thread replaces that state at any time. |
-| 6 | Shared state is published whole and immutable, or is an atomic. Never clear and refill. | A reader in the gap draws one frame without it. |
-| 7 | "A new game frame" is a new snapshot id. Slots and counters go by the render frame. | One update can be drawn several times, or never. |
-| 8 | World state steps once per snapshot (`GameStep()`, `StepOnce`). Visible motion on game time steps per render (`PresentationClock::StepGameTime`). Visual animation steps by render time (`VisualDelta()`). | A repeat must hold the world still, and a skipped snapshot must lose no time. |
-| 9 | "Previous frame" values come from the last render. | Otherwise TAA smears on repeats, and motion vectors jump after a skip. |
-| 10 | A render draws its own ticket's rows, never a later ticket's. | Later rows can be numbered differently. A mismatch reads past the rows and loses the device. |
-| 11 | What a repeat reads and the game half can change is copied per render or per ticket. | The newest list can name rows this render never wrote. |
-| 12 | Events of skipped snapshots are merged into the next. A camera cut resets histories even if its snapshot was never drawn. | See `HistoryBreak()` and `Events::MergeOlder`. |
-| 13 | A ticket that is not drawn gives its scene fragment back (`ReturnPostedFragment`), and its parts fold into the next. | A lost fragment stops every later scene revision. |
-| 14 | Engine objects are held through `Snapshot::EngineRef` and released on the game thread ([lifetimes.md](./lifetimes.md)). | The last release runs the engine's destructor. |
-| 15 | A resource that a snapshot can read is replaced, never changed in place. | A cache keyed by a pointer reads a released image. |
-| 16 | Code in a frame reads settings with `.Adopted()`. Writes to engine state go through `GameThread::Write`. | The menu runs on the render thread. |
-| 17 | Window calls from the render thread are asynchronous (`ShowWindowAsync`, `SWP_ASYNCWINDOWPOS`). | The game thread owns the window, and a synchronous call waits for it. |
-| 18 | A run's latches and gates are written only by the thread that holds the run's write window. | Latch writes take no lock. `ORG_LATCH_OWNER_CHECK=1` finds a second writer. |
+| #   | Rule                                                                                                                                                                                                       | Why                                                                                          |
+| --- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| 1   | Neither thread waits for the other. The render thread waits only for the GPU. Its one other wait is `Renderer::Lock`, while the console's TVL flags are on.                                                | A wait ties the rates together, and can deadlock.                                            |
+| 2   | Game logic stays on the game thread.                                                                                                                                                                       | The engine's CPU code is not thread-safe.                                                    |
+| 3   | Never call the engine's render functions or read its bound GPU state. Port the work.                                                                                                                       | That code assumes the main thread and a renderer that is not there.                          |
+| 4   | The render side reads only the snapshot, the ticket and its own state.                                                                                                                                     | The game thread already runs the next update.                                                |
+| 5   | The game half never reads render-side state. It reads `Snapshot::Building()`. The render side may send back immutable messages, such as visibility.                                                        | The render thread replaces that state at any time.                                           |
+| 6   | Shared state is published whole and immutable, or is an atomic. Never clear and refill.                                                                                                                    | A reader in the gap draws one frame without it.                                              |
+| 7   | "A new game frame" is a new snapshot id. Slots and counters go by the render frame.                                                                                                                        | One update can be drawn several times, or never.                                             |
+| 8   | World state steps once per snapshot (`GameStep()`, `StepOnce`). Visible motion on game time steps per render (`PresentationClock::StepGameTime`). Visual animation steps by render time (`VisualDelta()`). | A repeat must hold the world still, and a skipped snapshot must lose no time.                |
+| 9   | "Previous frame" values come from the last render.                                                                                                                                                         | Otherwise TAA smears on repeats, and motion vectors jump after a skip.                       |
+| 10  | A render draws its own ticket's rows, never a later ticket's.                                                                                                                                              | Later rows can be numbered differently. A mismatch reads past the rows and loses the device. |
+| 11  | What a repeat reads and the game half can change is copied per render or per ticket.                                                                                                                       | The newest list can name rows this render never wrote.                                       |
+| 12  | Events of skipped snapshots are merged into the next. A camera cut resets histories even if its snapshot was never drawn.                                                                                  | See `HistoryBreak()` and `Events::MergeOlder`.                                               |
+| 13  | A ticket that is not drawn gives its scene fragment back (`ReturnPostedFragment`), and its parts fold into the next.                                                                                       | A lost fragment stops every later scene revision.                                            |
+| 14  | Engine objects are held through `Snapshot::EngineRef` and released on the game thread ([lifetimes.md](./lifetimes.md)).                                                                                    | The last release runs the engine's destructor.                                               |
+| 15  | A resource that a snapshot can read is replaced, never changed in place.                                                                                                                                   | A cache keyed by a pointer reads a released image.                                           |
+| 16  | Code in a frame reads settings with `.Adopted()`. Writes to engine state go through `GameThread::Write`.                                                                                                   | The menu runs on the render thread.                                                          |
+| 17  | Window calls from the render thread are asynchronous (`ShowWindowAsync`, `SWP_ASYNCWINDOWPOS`).                                                                                                            | The game thread owns the window, and a synchronous call waits for it.                        |
+| 18  | A run's latches and gates are written only by the thread that holds the run's write window.                                                                                                                | Latch writes take no lock. `ORG_LATCH_OWNER_CHECK=1` finds a second writer.                  |
 
 When you add a feature:
 
@@ -145,12 +145,12 @@ When you add a feature:
 - **Look at consecutive frames.** One screenshot misses a one-frame glitch.
 - **Look at the first frames after a load**, and at the menus, which render on another thread.
 
-| Check | How to turn it on | What it says |
-|---|---|---|
-| Engine reads by thread and site | `CS_SNAPSHOT_DETECT=1` | `[Snapshot]` tables at loads and at exit. The render half's reads of game state must stay near zero |
-| Misplaced engine read | on in development builds | `[Snapshot] misplaced engine read:`, once per site. Only marked reads are seen. `tools/check-engine-reads.py` counts the raw ones |
-| Engine render calls | the same switch | `[EngineZones]` tables: calls of the engine's render functions per frame |
-| `Current()` off the render thread | always | names the call site |
-| `ThreadSide` | always | one line per site that touches state from the wrong thread |
-| A revision that is never adopted | always | what it waits for |
-| Render thread statistics | always | `[ORG native] routed updates:` lines: renders, repeats and waits by kind |
+| Check                             | How to turn it on        | What it says                                                                                                                      |
+| --------------------------------- | ------------------------ | --------------------------------------------------------------------------------------------------------------------------------- |
+| Engine reads by thread and site   | `CS_SNAPSHOT_DETECT=1`   | `[Snapshot]` tables at loads and at exit. The render half's reads of game state must stay near zero                               |
+| Misplaced engine read             | on in development builds | `[Snapshot] misplaced engine read:`, once per site. Only marked reads are seen. `tools/check-engine-reads.py` counts the raw ones |
+| Engine render calls               | the same switch          | `[EngineZones]` tables: calls of the engine's render functions per frame                                                          |
+| `Current()` off the render thread | always                   | names the call site                                                                                                               |
+| `ThreadSide`                      | always                   | one line per site that touches state from the wrong thread                                                                        |
+| A revision that is never adopted  | always                   | what it waits for                                                                                                                 |
+| Render thread statistics          | always                   | `[ORG native] routed updates:` lines: renders, repeats and waits by kind                                                          |

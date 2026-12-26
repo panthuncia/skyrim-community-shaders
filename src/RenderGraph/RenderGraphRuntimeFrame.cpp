@@ -10,12 +10,12 @@
 #include "Vram/Target.h"
 
 #include <OpenRenderGraph/Host/GraphHostClass.h>
-#include <Render/FrameArena.h>
+#include <OpenRenderGraph/Runtime.h>
 #include <Render/Capture/CommandLog.h>
+#include <Render/FrameArena.h>
 #include <Render/RenderGraph/RenderGraphTypes.h>
 #include <Render/Runtime/IStatisticsService.h>
 #include <Render/Runtime/IUploadService.h>
-#include <OpenRenderGraph/Runtime.h>
 
 std::shared_ptr<rhi::TimelinePtr> RenderGraphRuntime::FrameWaitTimeline() const
 {
@@ -123,8 +123,9 @@ void RenderGraphRuntime::NoteFrameBegin(std::uint64_t a_frame)
 	for (std::size_t i = 0; i < state.aheadCounts.size(); ++i)
 		if (state.aheadCounts[i])
 			counts += fmt::format("{}{}{}: {}", counts.empty() ? "" : ", ", i, i + 1 == state.aheadCounts.size() ? "+" : "", state.aheadCounts[i]);
-	logger::info("[ORG] pacing: Begin ahead of the GPU's last completed epoch, last {} frames: peak {} frames (session {}), by distance {}; published copies "
-				 "per frame slot {}",
+	logger::info(
+		"[ORG] pacing: Begin ahead of the GPU's last completed epoch, last {} frames: peak {} frames (session {}), by distance {}; published copies "
+		"per frame slot {}",
 		state.aheadFrames, state.aheadPeak, state.aheadPeakSession, counts, kGameFramesInFlight);
 	state.aheadCounts.fill(0);
 	state.aheadPeak = 0;
@@ -241,8 +242,9 @@ void RenderGraphRuntime::SealPresented()
 			// DCLF's payload, view batches and frame values are built on the uploader's own queue. Without one DCLF never draws, and
 			// nothing else draws the world.
 			if (!dedicated || !impl->frameWaitTimeline) {
-				logger::error("[ORG native] the uploader has no queue of its own or there is no frame-wait timeline: Drawcall Limit Fix cannot draw, "
-							  "so the world stays empty. The device's queue families are in the CreateVulkanDevice lines above");
+				logger::error(
+					"[ORG native] the uploader has no queue of its own or there is no frame-wait timeline: Drawcall Limit Fix cannot draw, "
+					"so the world stays empty. The device's queue families are in the CreateVulkanDevice lines above");
 				RenderGraph::Frame::Driver::RaiseViolationWarning("no upload queue for Drawcall Limit Fix");
 			}
 		}

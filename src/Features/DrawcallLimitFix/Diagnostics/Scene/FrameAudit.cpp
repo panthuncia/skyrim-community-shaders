@@ -3,22 +3,22 @@
 #include "FrameAudit.h"
 #include "Snapshot/EngineReads.h"
 
-#include "SceneRenderer/Gpu/FrameValues.h"
 #include "EnginePorts/Textures/GpuTextures.h"
-#include "SceneRenderer/Gpu/ScenePublish.h"
 #include "Features/DrawcallLimitFix/Features/Effects/EffectConstants.h"
+#include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include "SceneRenderer/Gpu/FrameValues.h"
+#include "SceneRenderer/Gpu/ScenePublish.h"
 #include "SceneRenderer/Scene/FrameView/FrameView.h"
 #include "SceneRenderer/Shading/LightingConstants.h"
 #include "TextureStreaming/Streamer.h"
 #include "Utils/Switches.h"
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 
 #include <algorithm>
 #include <array>
-#include <functional>
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
+#include <functional>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -158,8 +158,9 @@ namespace DCLF::Diagnostics
 	{
 		if (!LiveCompare()) {
 			const auto p = FrameValues::Get().TakeCounters();
-			return fmt::format("audit: off (it reads the engine outside the write hooks: CS_MIRROR_OBSERVE_LIVE=1 runs it); producer since the last take: "
-							   "{} plans ({} resets, {} items), {} sampled, {} settled, {} failures",
+			return fmt::format(
+				"audit: off (it reads the engine outside the write hooks: CS_MIRROR_OBSERVE_LIVE=1 runs it); producer since the last take: "
+				"{} plans ({} resets, {} items), {} sampled, {} settled, {} failures",
 				p.plans, p.planResets, p.planItems, p.sampled, p.settled, p.failures);
 		}
 		const auto& tables = Scene::FrameView::Get().GetTables();
@@ -199,7 +200,7 @@ namespace DCLF::Diagnostics
 				++c.rowChecked;
 				// A row drawn blended (presentation interpolation) compares its newest sample, which is what the engine holds.
 				const float* newestWorld = FrameValues::Get().NewestWorld(slot);
-				const auto& world = newestWorld ? *reinterpret_cast<const float(*)[12]>(newestWorld) : (*rows)[slot].world;
+				const auto& world = newestWorld ? *reinterpret_cast<const float (*)[12]>(newestWorld) : (*rows)[slot].world;
 				if (!SameWorld(world, now[slot].world)) {
 					++c.rowMismatch;
 					c.landRowMismatch += land ? 1u : 0u;
@@ -360,7 +361,7 @@ namespace DCLF::Diagnostics
 		}
 		if (entries.empty())
 			return fmt::format("palettes: no skinned objects ({} without a skin)", noSkin) + faces;
-		const auto median = [&](float Entry::*a_field) {
+		const auto median = [&](float Entry::* a_field) {
 			std::vector<float> values;
 			for (const auto& e : entries)
 				values.push_back(e.*a_field);
@@ -388,16 +389,18 @@ namespace DCLF::Diagnostics
 			std::uint32_t depth = 0;
 			for (const RE::NiAVObject* at = e.geometry; at && depth < 5; at = at->parent, ++depth)
 				chain += fmt::format("{}'{}'", depth ? " < " : "", at->name.c_str() ? at->name.c_str() : "");
-			first += fmt::format("{}slot {} {} ({}, parent {}, refs {}) block {}+{}{}: drawn mean ({:.0f} {:.0f} {:.0f}), {:.0f} from its skin's matrices, {:.0f} from its bones, {:.0f} from "
-								 "its bound ({:.0f} {:.0f} {:.0f} r {:.0f})",
+			first += fmt::format(
+				"{}slot {} {} ({}, parent {}, refs {}) block {}+{}{}: drawn mean ({:.0f} {:.0f} {:.0f}), {:.0f} from its skin's matrices, {:.0f} from its bones, {:.0f} from "
+				"its bound ({:.0f} {:.0f} {:.0f} r {:.0f})",
 				k ? " | " : "; farthest: ", e.slot, chain, static_cast<const void*>(e.geometry), static_cast<const void*>(e.geometry->parent), e.geometry->GetRefCount(), e.offset,
 				e.rows, e.junk ? " JUNK VALUES" : "", e.drawn.x, e.drawn.y, e.drawn.z, e.toSkin, e.toBones, e.toBound, e.geometry->worldBound.center.x,
 				e.geometry->worldBound.center.y, e.geometry->worldBound.center.z, e.geometry->worldBound.radius);
 		}
-		return fmt::format("palettes: {} skins ({} members without a skin), {} far from the rest, {} with junk values, {} of another size, {} past the rows, {} sharing a block{}; "
-						   "medians {:.0f} to the skin's matrices, {:.0f} to the bones, {:.0f} to the bound{}",
-			entries.size(), noSkin, farCount, junkCount, sizeDiffers, outOfRange, overlaps, firstOverlap, medianSkin, medianBones, medianBound, first) +
-			   fmt::format("; members without a skin that may cast: {}{}", noSkinCasters, noSkinNames) + faces;
+		return fmt::format(
+				   "palettes: {} skins ({} members without a skin), {} far from the rest, {} with junk values, {} of another size, {} past the rows, {} sharing a block{}; "
+				   "medians {:.0f} to the skin's matrices, {:.0f} to the bones, {:.0f} to the bound{}",
+				   entries.size(), noSkin, farCount, junkCount, sizeDiffers, outOfRange, overlaps, firstOverlap, medianSkin, medianBones, medianBound, first) +
+		       fmt::format("; members without a skin that may cast: {}{}", noSkinCasters, noSkinNames) + faces;
 	}
 	namespace
 	{
@@ -696,8 +699,7 @@ namespace DCLF::Diagnostics
 				fmt::format("{} desc {:#x} engine desc {:#x} technique {:#x} type {} stream {}", chain,
 					tables.objects[slot].geometryIndex < tables.geometries.size() ? tables.geometries[tables.objects[slot].geometryIndex].vertexDesc : 0ull,
 					*reinterpret_cast<const std::uint64_t*>(&geometry->GetGeometryRuntimeData().vertexDesc), slot < tables.shadowTechnique.size() ? tables.shadowTechnique[slot] : 0u,
-					static_cast<std::uint32_t>(geometry->GetType().get()), slot < tables.streamRow.size() && tables.streamRow[slot] != kNoStreamRow && tables.streamRow[slot] < tables.streamRows.size() ?
-					fmt::format("first {} count {} generation {}", tables.streamRows[tables.streamRow[slot]].first, tables.streamRows[tables.streamRow[slot]].count, tables.streamRows[tables.streamRow[slot]].generation) : std::string("none")));
+					static_cast<std::uint32_t>(geometry->GetType().get()), slot < tables.streamRow.size() && tables.streamRow[slot] != kNoStreamRow && tables.streamRow[slot] < tables.streamRows.size() ? fmt::format("first {} count {} generation {}", tables.streamRows[tables.streamRow[slot]].first, tables.streamRows[tables.streamRow[slot]].count, tables.streamRows[tables.streamRow[slot]].generation) : std::string("none")));
 			std::fputs(line.c_str(), file);
 		}
 		std::fclose(file);

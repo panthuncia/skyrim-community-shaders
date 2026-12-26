@@ -10,21 +10,35 @@
 
 # BasicRHI's D3D12 backend too, for CS_ORG_BACKEND=d3d12 (src/RenderGraph/Native/D3D12Device.cpp).
 # Off builds the Vulkan backend alone; CS_ORG_BACKEND=d3d12 then fails at startup with that reason.
-option(CS_ORG_D3D12 "Build BasicRHI's D3D12 backend for CS_ORG_BACKEND=d3d12" ON)
-set(CS_ORG_ROOT "${CMAKE_SOURCE_DIR}/extern" CACHE PATH
-    "Directory holding BasicRHI, BasicTelemetry, OpenRenderGraph and volk side by side")
+option(
+    CS_ORG_D3D12
+    "Build BasicRHI's D3D12 backend for CS_ORG_BACKEND=d3d12"
+    ON
+)
+set(CS_ORG_ROOT
+    "${CMAKE_SOURCE_DIR}/extern"
+    CACHE PATH
+    "Directory holding BasicRHI, BasicTelemetry, OpenRenderGraph and volk side by side"
+)
 
 set(CS_DXC_RUNTIME_DLLS)
 
 set(_cs_org_missing)
-foreach(_lib IN ITEMS OpenRenderGraph BasicRHI BasicTelemetry volk ORGModuleServices)
+foreach(
+    _lib
+    IN
+    ITEMS OpenRenderGraph BasicRHI BasicTelemetry volk ORGModuleServices
+)
     if(NOT EXISTS "${CS_ORG_ROOT}/${_lib}/CMakeLists.txt")
         list(APPEND _cs_org_missing "${_lib}")
     endif()
 endforeach()
 
 if(_cs_org_missing)
-    message(FATAL_ERROR "Render graph: ${_cs_org_missing} not found under CS_ORG_ROOT=${CS_ORG_ROOT}")
+    message(
+        FATAL_ERROR
+        "Render graph: ${_cs_org_missing} not found under CS_ORG_ROOT=${CS_ORG_ROOT}"
+    )
 endif()
 
 # The Vulkan backend always: it is the default. The D3D12 backend with CS_ORG_D3D12, for
@@ -34,7 +48,12 @@ endif()
 set(BASICRHI_ENABLE_D3D12 ${CS_ORG_D3D12} CACHE BOOL "" FORCE)
 set(BASICRHI_ENABLE_VULKAN ON CACHE BOOL "" FORCE)
 set(BASICRHI_ENABLE_STREAMLINE ON CACHE BOOL "" FORCE)
-set(BASICRHI_STREAMLINE_HEADERS_DIR "${CMAKE_SOURCE_DIR}/extern/Streamline/include" CACHE PATH "" FORCE)
+set(BASICRHI_STREAMLINE_HEADERS_DIR
+    "${CMAKE_SOURCE_DIR}/extern/Streamline/include"
+    CACHE PATH
+    ""
+    FORCE
+)
 set(BASICRHI_ENABLE_PIX OFF CACHE BOOL "" FORCE)
 set(BASICRHI_ENABLE_RESHAPE OFF CACHE BOOL "" FORCE)
 set(BASICRHI_ENABLE_TRACY_GPU_PROFILING OFF CACHE BOOL "" FORCE)
@@ -66,7 +85,11 @@ set(OPENRENDERGRAPH_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 
 # Nsight Perf for OpenRenderGraph's Telemetry/NvPerfCapture (NvPerf's Vulkan backend): ORG_ENABLE_NVPERF and the
 # NVPerf::Host target come from CMakeLists.txt's NVPERF_SUPPORT block, which also delay-loads and installs the DLL.
-add_subdirectory("${CS_ORG_ROOT}/OpenRenderGraph" "${CMAKE_BINARY_DIR}/extern/OpenRenderGraph" EXCLUDE_FROM_ALL)
+add_subdirectory(
+    "${CS_ORG_ROOT}/OpenRenderGraph"
+    "${CMAKE_BINARY_DIR}/extern/OpenRenderGraph"
+    EXCLUDE_FROM_ALL
+)
 
 # Runtime SPIR-V compilation (every render-graph shader): ORGModuleServices' content-addressed DXC service. Required.
 set(ORG_MODULE_SERVICES_ENABLE_DXC ON CACHE BOOL "" FORCE)
@@ -78,17 +101,44 @@ set(ORG_MODULE_SERVICES_SHADER_SLOTS OFF CACHE BOOL "" FORCE)
 # rewrites parse with tree-sitter: the runtime from extern/tree-sitter (cmake/TreeSitter.cmake), the grammar from
 # extern/tree-sitter-hlsl.
 set(ORG_MODULE_SERVICES_FX ON CACHE BOOL "" FORCE)
-set(ORG_MODULE_SERVICES_TREE_SITTER_HLSL_DIR "${CMAKE_SOURCE_DIR}/extern/tree-sitter-hlsl" CACHE PATH "" FORCE)
+set(ORG_MODULE_SERVICES_TREE_SITTER_HLSL_DIR
+    "${CMAKE_SOURCE_DIR}/extern/tree-sitter-hlsl"
+    CACHE PATH
+    ""
+    FORCE
+)
 include("${CMAKE_SOURCE_DIR}/cmake/TreeSitter.cmake")
 # FlickerScope's gates and output worker, for src/FlickerScope/Analyzer.cpp (development builds).
 set(ORG_MODULE_SERVICES_FLICKER_SCOPE ON CACHE BOOL "" FORCE)
-add_subdirectory("${CS_ORG_ROOT}/ORGModuleServices" "${CMAKE_BINARY_DIR}/extern/ORGModuleServices" EXCLUDE_FROM_ALL)
-target_link_libraries(${PROJECT_NAME} PRIVATE ORGModuleServices::ORGModuleServices ORGModuleServices::Host ORGModuleServices::Fx ORGModuleServices::FlickerScope)
+add_subdirectory(
+    "${CS_ORG_ROOT}/ORGModuleServices"
+    "${CMAKE_BINARY_DIR}/extern/ORGModuleServices"
+    EXCLUDE_FROM_ALL
+)
+target_link_libraries(
+    ${PROJECT_NAME}
+    PRIVATE
+        ORGModuleServices::ORGModuleServices
+        ORGModuleServices::Host
+        ORGModuleServices::Fx
+        ORGModuleServices::FlickerScope
+)
 # The shader hazard check (src/RenderGraph/ShaderHazards.cpp), in the builds with CS_SHADER_CHECK only. Its version is its
 # source's hash, so results of another version are not reused.
-add_subdirectory("${CMAKE_SOURCE_DIR}/tools/shader-check" "${CMAKE_BINARY_DIR}/tools/shader-check" EXCLUDE_FROM_ALL)
-set(_shader_check_sources "${CMAKE_SOURCE_DIR}/tools/shader-check/ShaderCheck.cpp" "${CMAKE_SOURCE_DIR}/tools/shader-check/ShaderCheck.h")
-set_property(DIRECTORY "${CMAKE_SOURCE_DIR}" APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${_shader_check_sources})
+add_subdirectory(
+    "${CMAKE_SOURCE_DIR}/tools/shader-check"
+    "${CMAKE_BINARY_DIR}/tools/shader-check"
+    EXCLUDE_FROM_ALL
+)
+set(_shader_check_sources
+    "${CMAKE_SOURCE_DIR}/tools/shader-check/ShaderCheck.cpp"
+    "${CMAKE_SOURCE_DIR}/tools/shader-check/ShaderCheck.h"
+)
+set_property(
+    DIRECTORY "${CMAKE_SOURCE_DIR}"
+    APPEND
+    PROPERTY CMAKE_CONFIGURE_DEPENDS ${_shader_check_sources}
+)
 set(_shader_check_version "")
 foreach(_source IN LISTS _shader_check_sources)
     file(SHA256 "${_source}" _source_hash)
@@ -97,11 +147,21 @@ endforeach()
 string(SHA256 _shader_check_version "${_shader_check_version}")
 string(SUBSTRING "${_shader_check_version}" 0 16 _shader_check_version)
 # A header of its own, so a changed checker rebuilds only the file that reads it.
-file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/cmake/ShaderCheckVersion.h"
-    CONTENT "#pragma once\n#define CS_SHADER_CHECK_VERSION \"${_shader_check_version}\"\n")
-set_source_files_properties("${CMAKE_SOURCE_DIR}/src/RenderGraph/ShaderHazards.cpp" PROPERTIES SKIP_UNITY_BUILD_INCLUSION ON)
+file(
+    CONFIGURE
+    OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/cmake/ShaderCheckVersion.h"
+    CONTENT
+        "#pragma once\n#define CS_SHADER_CHECK_VERSION \"${_shader_check_version}\"\n"
+)
+set_source_files_properties(
+    "${CMAKE_SOURCE_DIR}/src/RenderGraph/ShaderHazards.cpp"
+    PROPERTIES SKIP_UNITY_BUILD_INCLUSION ON
+)
 set(_shader_check_build "$<OR:$<BOOL:${CS_SHADER_CHECK}>,$<CONFIG:Debug>>")
-target_link_libraries(${PROJECT_NAME} PRIVATE "$<${_shader_check_build}:ShaderCheck>")
+target_link_libraries(
+    ${PROJECT_NAME}
+    PRIVATE "$<${_shader_check_build}:ShaderCheck>"
+)
 # Optimized in Dev-Fast too, since it runs on every shader compile.
 if(SC_DEVFAST_OPTS)
     foreach(_target IN ITEMS ShaderCheck SPIRV-Tools-opt SPIRV-Tools-static)
@@ -118,10 +178,22 @@ target_link_libraries(${PROJECT_NAME} PRIVATE ORGModuleServices::ImGui)
 # path. Copied into package/Shaders at configure time, with FidelityFX-LICENSE.txt, so every path that ships
 # package/Shaders ships them; the copies are generated (.gitignore) and follow the OMS checkout.
 if(ORG_MODULE_SERVICES_SHADER_DIR)
-    file(GLOB _oms_pass_shaders "${ORG_MODULE_SERVICES_SHADER_DIR}/*.hlsl" "${ORG_MODULE_SERVICES_SHADER_DIR}/*.hlsli"
-        "${ORG_MODULE_SERVICES_SHADER_DIR}/*.h" "${ORG_MODULE_SERVICES_SHADER_DIR}/*.txt")
-    file(COPY ${_oms_pass_shaders} DESTINATION "${CMAKE_SOURCE_DIR}/package/Shaders/ORGModuleServices")
-    set_property(DIRECTORY "${CMAKE_SOURCE_DIR}" APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${_oms_pass_shaders})
+    file(
+        GLOB _oms_pass_shaders
+        "${ORG_MODULE_SERVICES_SHADER_DIR}/*.hlsl"
+        "${ORG_MODULE_SERVICES_SHADER_DIR}/*.hlsli"
+        "${ORG_MODULE_SERVICES_SHADER_DIR}/*.h"
+        "${ORG_MODULE_SERVICES_SHADER_DIR}/*.txt"
+    )
+    file(
+        COPY ${_oms_pass_shaders}
+        DESTINATION "${CMAKE_SOURCE_DIR}/package/Shaders/ORGModuleServices"
+    )
+    set_property(
+        DIRECTORY "${CMAKE_SOURCE_DIR}"
+        APPEND
+        PROPERTY CMAKE_CONFIGURE_DEPENDS ${_oms_pass_shaders}
+    )
 endif()
 # The Vulkan SDK's DXC: it has SPIR-V code generation (the Windows SDK's does not).
 # Forward slashes: the install script would read the variable's backslashes as escapes.
@@ -132,12 +204,22 @@ foreach(_dll IN ITEMS dxcompiler.dll dxil.dll)
     endif()
 endforeach()
 if(NOT CS_DXC_RUNTIME_DLLS)
-    message(WARNING "Render graph: VULKAN_SDK has no dxcompiler.dll; runtime SPIR-V compilation will be unavailable in game")
+    message(
+        WARNING
+        "Render graph: VULKAN_SDK has no dxcompiler.dll; runtime SPIR-V compilation will be unavailable in game"
+    )
 endif()
 
 # The render-graph compute passes compile their HLSL at runtime through ORGModuleServices' programs
 # (ORGModuleServices/Programs/ComputeProgram.h), like Drawcall Limit Fix's Lighting builds; the sources ship with the other shaders.
-target_link_libraries(${PROJECT_NAME} PRIVATE OpenRenderGraph::OpenRenderGraph OpenRenderGraph::ScheduleUI OpenRenderGraph::MemoryUI BasicRHI::BasicRHI)
+target_link_libraries(
+    ${PROJECT_NAME}
+    PRIVATE
+        OpenRenderGraph::OpenRenderGraph
+        OpenRenderGraph::ScheduleUI
+        OpenRenderGraph::MemoryUI
+        BasicRHI::BasicRHI
+)
 if(CS_ORG_MEMCHECK)
     target_link_libraries(${PROJECT_NAME} PRIVATE BasicRHI::MemCheck)
 endif()
@@ -151,7 +233,9 @@ target_link_libraries(${PROJECT_NAME} PRIVATE TBB::tbb)
 # Skyrim's job lists. CS's copy is one candidate in its provider election (Scheduling::TaskFramework). It is built on OMS's
 # TbbScheduler, from the target that FrameExecutor defines.
 include(${CMAKE_CURRENT_LIST_DIR}/FrameExecutor.cmake)
-include(${CMAKE_SOURCE_DIR}/extern/SSETaskSchedulingFramework/cmake/TSFEmbed.cmake)
+include(
+    ${CMAKE_SOURCE_DIR}/extern/SSETaskSchedulingFramework/cmake/TSFEmbed.cmake
+)
 target_link_libraries(${PROJECT_NAME} PRIVATE FrameExecutor tsf::embedded)
 if(CS_ORG_D3D12)
     # d3d12.h and the DXGI headers of the DirectX-Headers package come with BasicRHI (Microsoft::DirectX-Headers).
@@ -165,16 +249,26 @@ if(CS_ORG_D3D12)
     # CS_D3D12_AGILITY_NUPKG names a local copy of the package for builds without network access.
     set(CS_D3D12_AGILITY_VERSION 621)
     set(_agility_package_version 1.621.0)
-    set(_agility_sha256 560fb6b1904812529fb505a71840674ec1f34bbe48fba47729170370cdaf0141)
-    set(CS_D3D12_AGILITY_NUPKG "" CACHE FILEPATH "A local Microsoft.Direct3D.D3D12 ${_agility_package_version} .nupkg (else it is downloaded)")
-    set(_agility_deps "${CMAKE_BINARY_DIR}/_deps/d3d12-agility-${_agility_package_version}")
+    set(_agility_sha256
+        560fb6b1904812529fb505a71840674ec1f34bbe48fba47729170370cdaf0141
+    )
+    set(CS_D3D12_AGILITY_NUPKG
+        ""
+        CACHE FILEPATH
+        "A local Microsoft.Direct3D.D3D12 ${_agility_package_version} .nupkg (else it is downloaded)"
+    )
+    set(_agility_deps
+        "${CMAKE_BINARY_DIR}/_deps/d3d12-agility-${_agility_package_version}"
+    )
     set(_agility_nupkg "${CS_D3D12_AGILITY_NUPKG}")
     if(NOT _agility_nupkg)
-        set(_agility_nupkg "${_agility_deps}/microsoft.direct3d.d3d12.${_agility_package_version}.nupkg")
+        set(_agility_nupkg
+            "${_agility_deps}/microsoft.direct3d.d3d12.${_agility_package_version}.nupkg"
+        )
         if(NOT EXISTS "${_agility_nupkg}")
             file(
                 DOWNLOAD
-                "https://api.nuget.org/v3-flatcontainer/microsoft.direct3d.d3d12/${_agility_package_version}/microsoft.direct3d.d3d12.${_agility_package_version}.nupkg"
+                    "https://api.nuget.org/v3-flatcontainer/microsoft.direct3d.d3d12/${_agility_package_version}/microsoft.direct3d.d3d12.${_agility_package_version}.nupkg"
                 "${_agility_nupkg}"
                 EXPECTED_HASH SHA256=${_agility_sha256}
                 STATUS _agility_status
@@ -182,36 +276,67 @@ if(CS_ORG_D3D12)
             list(GET _agility_status 0 _agility_code)
             if(NOT _agility_code EQUAL 0)
                 file(REMOVE "${_agility_nupkg}")
-                message(FATAL_ERROR "Could not download the D3D12 Agility SDK ${_agility_package_version} (${_agility_status}). "
-                                    "Set CS_D3D12_AGILITY_NUPKG to a local copy of the package.")
+                message(
+                    FATAL_ERROR
+                    "Could not download the D3D12 Agility SDK ${_agility_package_version} (${_agility_status}). "
+                    "Set CS_D3D12_AGILITY_NUPKG to a local copy of the package."
+                )
             endif()
         endif()
     endif()
     file(SHA256 "${_agility_nupkg}" _agility_actual)
     if(NOT _agility_actual STREQUAL _agility_sha256)
-        message(FATAL_ERROR "${_agility_nupkg} is not Microsoft.Direct3D.D3D12 ${_agility_package_version} (SHA-256 ${_agility_actual})")
+        message(
+            FATAL_ERROR
+            "${_agility_nupkg} is not Microsoft.Direct3D.D3D12 ${_agility_package_version} (SHA-256 ${_agility_actual})"
+        )
     endif()
-    if(NOT EXISTS "${_agility_deps}/extracted/build/native/bin/x64/D3D12Core.dll")
-        file(ARCHIVE_EXTRACT INPUT "${_agility_nupkg}" DESTINATION "${_agility_deps}/extracted"
-            PATTERNS build/native/bin/x64/D3D12Core.dll LICENSE.txt)
+    if(
+        NOT EXISTS "${_agility_deps}/extracted/build/native/bin/x64/D3D12Core.dll"
+    )
+        file(
+            ARCHIVE_EXTRACT
+            INPUT "${_agility_nupkg}"
+            DESTINATION "${_agility_deps}/extracted"
+            PATTERNS build/native/bin/x64/D3D12Core.dll LICENSE.txt
+        )
     endif()
     # Beside the build, where cs-test's stage picks them up (tools/cs-test/cstest/stage.py).
     set(CS_D3D12_AGILITY_DIR "${CMAKE_BINARY_DIR}/D3D12Agility")
     set(CS_D3D12_AGILITY_DLL "${CS_D3D12_AGILITY_DIR}/D3D12Core.dll")
-    set(CS_D3D12_AGILITY_LICENSE "${CS_D3D12_AGILITY_DIR}/d3d12-agility.license.txt")
+    set(CS_D3D12_AGILITY_LICENSE
+        "${CS_D3D12_AGILITY_DIR}/d3d12-agility.license.txt"
+    )
     file(MAKE_DIRECTORY "${CS_D3D12_AGILITY_DIR}")
-    file(COPY_FILE "${_agility_deps}/extracted/build/native/bin/x64/D3D12Core.dll" "${CS_D3D12_AGILITY_DLL}" ONLY_IF_DIFFERENT)
-    file(COPY_FILE "${_agility_deps}/extracted/LICENSE.txt" "${CS_D3D12_AGILITY_LICENSE}" ONLY_IF_DIFFERENT)
+    file(
+        COPY_FILE
+            "${_agility_deps}/extracted/build/native/bin/x64/D3D12Core.dll"
+        "${CS_D3D12_AGILITY_DLL}"
+        ONLY_IF_DIFFERENT
+    )
+    file(
+        COPY_FILE "${_agility_deps}/extracted/LICENSE.txt"
+        "${CS_D3D12_AGILITY_LICENSE}"
+        ONLY_IF_DIFFERENT
+    )
     # A header of its own (beside FeatureVersions.h), so a new SDK version rebuilds only the file that reads it.
-    file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/cmake/D3D12AgilityVersion.h"
-        CONTENT "#pragma once\n#define CS_D3D12_AGILITY_VERSION ${CS_D3D12_AGILITY_VERSION}\n")
+    file(
+        CONFIGURE
+        OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/cmake/D3D12AgilityVersion.h"
+        CONTENT
+            "#pragma once\n#define CS_D3D12_AGILITY_VERSION ${CS_D3D12_AGILITY_VERSION}\n"
+    )
 endif()
 # D3D11On12's header brings the Windows SDK's d3d12.h, which clashes with DirectX-Headers' in a unity batch.
-set_source_files_properties(${CMAKE_CURRENT_SOURCE_DIR}/src/EnginePorts/Tripwire/ForeignDraws/SideDeviceD3D12.cpp
-    PROPERTIES SKIP_UNITY_BUILD_INCLUSION ON)
+set_source_files_properties(
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/EnginePorts/Tripwire/ForeignDraws/SideDeviceD3D12.cpp
+    PROPERTIES SKIP_UNITY_BUILD_INCLUSION ON
+)
 # volk must come before any Vulkan header there, which a unity batch cannot promise.
-set_source_files_properties(${CMAKE_CURRENT_SOURCE_DIR}/src/EnginePorts/Tripwire/ForeignDraws/EngineMirrors.cpp
-    PROPERTIES SKIP_UNITY_BUILD_INCLUSION ON)
+set_source_files_properties(
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/EnginePorts/Tripwire/ForeignDraws/EngineMirrors.cpp
+    PROPERTIES SKIP_UNITY_BUILD_INCLUSION ON
+)
 # Debug info in the render-graph libraries, so hang and crash dumps name their frames and locals (they build without it).
 foreach(_org_target IN ITEMS OpenRenderGraph BasicRHI)
     target_compile_options(${_org_target} PRIVATE ${SC_DEBUG_INFO})
@@ -222,7 +347,10 @@ message(STATUS "Render graph: OpenRenderGraph from ${CS_ORG_ROOT}")
 # Drawcall Limit Fix (src/Features/DrawcallLimitFix/), on ORGModuleServices.
 get_target_property(_cs_dclf_plugin_sources ${PROJECT_NAME} SOURCES)
 include("${CS_ORG_ROOT}/ORGModuleServices/cmake/AsyncPrimitives.cmake")
-target_link_libraries(${PROJECT_NAME} PRIVATE ORGModuleServices::AsyncPrimitives)
+target_link_libraries(
+    ${PROJECT_NAME}
+    PRIVATE ORGModuleServices::AsyncPrimitives
+)
 # DCLF's CPU publication graph shares ORGModuleServices' scheduler/runtime; it is linked explicitly and can be exercised
 # without a live frame switch.
 include(${CMAKE_CURRENT_LIST_DIR}/DclfSceneGraph.cmake)
@@ -237,13 +365,24 @@ list(FILTER _cs_dclf_plugin_sources EXCLUDE REGEX "/SceneGraph\.cpp$")
 # The CPU cull's frustum kernels and CPU detection: ORGModuleServices' sphere cull. Its kernels get the plugin's floating-point and
 # optimisation options, so they build as they did inside the plugin.
 include("${CS_ORG_ROOT}/ORGModuleServices/cmake/SphereCull.cmake")
-target_compile_options(ORGSphereCull PRIVATE "$<$<CONFIG:DEBUG>:${SC_DEBUG_OPTS}>" "$<$<CONFIG:RELEASE>:${SC_RELEASE_OPTS}>")
+target_compile_options(
+    ORGSphereCull
+    PRIVATE
+        "$<$<CONFIG:DEBUG>:${SC_DEBUG_OPTS}>"
+        "$<$<CONFIG:RELEASE>:${SC_RELEASE_OPTS}>"
+)
 target_link_libraries(${PROJECT_NAME} PRIVATE ORGModuleServices::SphereCull)
 # The CPU cull's paraboloid and portal kernels (SceneRenderer/Render/Direct/CullSimd.h): each file built for its instruction set alone, without
 # the game's PCH (built for the baseline), and chosen at run time by what the CPU supports.
 set(_cs_dclf_simd ${CMAKE_SOURCE_DIR}/src/SceneRenderer/Render/Direct)
-set_source_files_properties(${_cs_dclf_simd}/CullAvx2.cpp PROPERTIES SKIP_PRECOMPILE_HEADERS ON COMPILE_OPTIONS /arch:AVX2)
-set_source_files_properties(${_cs_dclf_simd}/CullAvx512.cpp PROPERTIES SKIP_PRECOMPILE_HEADERS ON COMPILE_OPTIONS /arch:AVX512)
+set_source_files_properties(
+    ${_cs_dclf_simd}/CullAvx2.cpp
+    PROPERTIES SKIP_PRECOMPILE_HEADERS ON COMPILE_OPTIONS /arch:AVX2
+)
+set_source_files_properties(
+    ${_cs_dclf_simd}/CullAvx512.cpp
+    PROPERTIES SKIP_PRECOMPILE_HEADERS ON COMPILE_OPTIONS /arch:AVX512
+)
 # The presentation blend's kernels (SceneRenderer/Gpu/Blend/Kernels.h), built the same way.
 include(${CMAKE_CURRENT_LIST_DIR}/BlendKernels.cmake)
 message(STATUS "Drawcall Limit Fix: built")

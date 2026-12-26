@@ -122,8 +122,7 @@ float2 GetParallaxCoords(float distance, float2 coords, float mipLevel, float3 v
 		[branch] if (HasPyramid(pyramid))
 			s = TraceParallaxMarchMesh(start, delta, PyramidMinLevel(textureDims, mipLevel), PyramidTexelsPerUV(textureDims, mipLevel), hit,
 				pyramid, MeshParallaxIsStochastic(applyMeshTV), mipLevel, tex, texSampler, channel, params, applyMeshTV, meshOffset);
-		else
-			s = MarchMeshParallax(start, delta, mipLevel, textureDims, hit, tex, texSampler, channel, params, applyMeshTV, meshOffset);
+		else s = MarchMeshParallax(start, delta, mipLevel, textureDims, hit, tex, texSampler, channel, params, applyMeshTV, meshOffset);
 
 		surfaceHeight = float2(saturate(1.0 - s), hit ? smoothstep(0.0, 0.01, params.HeightScale) : 0.0);
 		result = start + delta * s;

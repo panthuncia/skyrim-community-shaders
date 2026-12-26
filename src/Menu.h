@@ -287,15 +287,15 @@ public:
 			return roles;
 		}();
 
-		bool UseSimplePalette = false;      // DEPRECATED: No longer affects behavior. UI now shows both Simple and Advanced controls.
-		bool ShowActionIcons = true;        // obsolete: still read from JSON so old configs load, but ignored; header icons always show
-		bool UseMonochromeIcons = false;    // whether to use monochrome (white) action icons with text color tinting
-		bool UseMonochromeLogo = false;     // whether to use monochrome CS logo
-		bool ShowFooter = true;             // whether to show the status bar (status, GPU, game version) at the bottom
-		bool CenterHeader = false;          // whether to center the header title and logo
-		float TooltipHoverDelay = 0.5f;     // tooltip hover delay in seconds
-		bool MenuFadeEnabled = true;        // fade the menu in and out when it is toggled
-		bool UseCustomCursor = true;        // use theme cursor images instead of default ImGui cursors (each bundled theme ships a set)
+		bool UseSimplePalette = false;    // DEPRECATED: No longer affects behavior. UI now shows both Simple and Advanced controls.
+		bool ShowActionIcons = true;      // obsolete: still read from JSON so old configs load, but ignored; header icons always show
+		bool UseMonochromeIcons = false;  // whether to use monochrome (white) action icons with text color tinting
+		bool UseMonochromeLogo = false;   // whether to use monochrome CS logo
+		bool ShowFooter = true;           // whether to show the status bar (status, GPU, game version) at the bottom
+		bool CenterHeader = false;        // whether to center the header title and logo
+		float TooltipHoverDelay = 0.5f;   // tooltip hover delay in seconds
+		bool MenuFadeEnabled = true;      // fade the menu in and out when it is toggled
+		bool UseCustomCursor = true;      // use theme cursor images instead of default ImGui cursors (each bundled theme ships a set)
 		struct CursorImageSettings
 		{
 			std::string File;

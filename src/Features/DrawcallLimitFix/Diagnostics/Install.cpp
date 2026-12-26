@@ -1,17 +1,17 @@
 // Runs the areas' installs once at PostPostLoad, before DCLF's threads start.
 #include "Install.h"
 
-#include "SceneRenderer/Observe/DrawEvents.h"
-#include "SceneRenderer/Observe/Hooks.h"
-#include "SceneRenderer/Observe/MirrorEvents.h"
-#include "SceneRenderer/Observe/ReportEvents.h"
-#include "SceneRenderer/Observe/SceneEvents.h"
+#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "MeshCapture/MeshHistory.h"
 #include "MeshCapture/ObjectPicture.h"
 #include "PlayerParity.h"
 #include "Reports/Draws.h"
 #include "Reports/Scene.h"
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include "SceneRenderer/Observe/DrawEvents.h"
+#include "SceneRenderer/Observe/Hooks.h"
+#include "SceneRenderer/Observe/MirrorEvents.h"
+#include "SceneRenderer/Observe/ReportEvents.h"
+#include "SceneRenderer/Observe/SceneEvents.h"
 
 namespace DCLF::Diagnostics
 {

@@ -6,35 +6,35 @@
 //
 // Each field of the LATCH entry LensFlareFrame (filled by Passes/LensFlare.cpp) is copied into a static of the same name
 // (ORG_GLOBAL_LATCH_BEGIN). The fields are listed once: M(type, name) for a value, A(type, name, count) for an array.
-#define LENS_FLARE_CB_FIELDS(M, A)    \
-	M(float, OutputWidth)             \
-	M(float, OutputHeight)            \
-	M(float, InputWidth)              \
-	M(float, InputHeight)             \
-	M(float, ThresholdLevel)          \
-	M(float, ThresholdRange)          \
-	M(float, GhostStrength)           \
-	M(float, GhostChromaShift)        \
-	M(float, HaloStrength)            \
-	M(float, HaloRadius)              \
-	M(float, HaloWidth)               \
-	M(float, HaloCompression)         \
-	M(float, HaloChromaShift)         \
-	M(float, Intensity)               \
-	M(uint, FFTResolution)            \
-	M(int, GLocalMask)                \
-	M(float3, Tint)                   \
-	M(float, KernelScale)             \
-	M(float, AspectRatio)             \
-	M(int, ApertureBlades)            \
-	M(float, ApertureRotation)        \
-	M(float, PadScale)                \
-	M(uint, ActiveGhostMask)          \
-	M(float, ApertureSize)            \
-	M(uint, DisableThreshold)         \
-	M(float, _pad0)                   \
+#define LENS_FLARE_CB_FIELDS(M, A)     \
+	M(float, OutputWidth)              \
+	M(float, OutputHeight)             \
+	M(float, InputWidth)               \
+	M(float, InputHeight)              \
+	M(float, ThresholdLevel)           \
+	M(float, ThresholdRange)           \
+	M(float, GhostStrength)            \
+	M(float, GhostChromaShift)         \
+	M(float, HaloStrength)             \
+	M(float, HaloRadius)               \
+	M(float, HaloWidth)                \
+	M(float, HaloCompression)          \
+	M(float, HaloChromaShift)          \
+	M(float, Intensity)                \
+	M(uint, FFTResolution)             \
+	M(int, GLocalMask)                 \
+	M(float3, Tint)                    \
+	M(float, KernelScale)              \
+	M(float, AspectRatio)              \
+	M(int, ApertureBlades)             \
+	M(float, ApertureRotation)         \
+	M(float, PadScale)                 \
+	M(uint, ActiveGhostMask)           \
+	M(float, ApertureSize)             \
+	M(uint, DisableThreshold)          \
+	M(float, _pad0)                    \
 	A(float4, GhostColors, NUM_GHOSTS) \
-	A(float4, GhostScalesPacked, 2)   \
+	A(float4, GhostScalesPacked, 2)    \
 	A(float4, GhostKernelScalesPacked, 2)
 
 ORG_GLOBAL_LATCH_BEGIN(LensFlareConstants, LensFlareConstants, 1)

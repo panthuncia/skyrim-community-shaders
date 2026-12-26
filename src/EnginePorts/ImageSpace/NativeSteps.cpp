@@ -2,6 +2,7 @@
 // Render returns at once. Steps NativeStepNow declines stay the capture's.
 
 #include "EnginePorts/ImageSpace/NativeSteps.h"
+#include "EnginePorts/Constants/EngineConstants.h"
 #include "EnginePorts/ImageSpace/ChainSteps.h"
 #include "EnginePorts/ImageSpace/Core.h"
 #include "EnginePorts/ImageSpace/Draws.h"
@@ -10,9 +11,8 @@
 #include "EnginePorts/ImageSpace/StartSteps.h"
 #include "EnginePorts/ImageSpace/Steps.h"
 #include "EnginePorts/ImageSpace/WorldSteps.h"
-#include "Globals.h"
-#include "EnginePorts/Constants/EngineConstants.h"
 #include "EnginePorts/Tripwire/Tripwire.h"
+#include "Globals.h"
 #include "RenderGraph/Frame/FrameDriver.h"
 #include "Snapshot/EngineReads.h"
 #include "Snapshot/FrameCamera.h"

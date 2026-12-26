@@ -4,8 +4,8 @@
 #include "TelemetryProfile.h"
 #include "Utils/Zones.h"
 
-#include "SceneRenderer/Scene/FrameView/FrameView.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include "SceneRenderer/Scene/FrameView/FrameView.h"
 
 #include <BasicTelemetry/Telemetry.h>
 
@@ -72,13 +72,13 @@ namespace DCLF::Diagnostics
 			scopes << "scope,count,inclusive_total_ns,inclusive_p50_ns,inclusive_p99_ns,inclusive_max_ns,self_total_ns,cpu_total_ns,off_cpu_total_ns\n";
 			for (const auto& scope : a_snapshot.scopes)
 				scopes << '"' << names[scope.scopeId] << "\"," << scope.inclusiveNs.count << ',' << scope.inclusiveNs.total << ','
-					   << Percentile(scope.inclusiveNs.retainedSamples, 0.5) << ',' << Percentile(scope.inclusiveNs.retainedSamples, 0.99) << ','
-					   << scope.inclusiveNs.maximum << ',' << scope.selfNs.total << ',' << scope.threadCpuNs.total << ',' << scope.nonRunningNs.total << '\n';
+				       << Percentile(scope.inclusiveNs.retainedSamples, 0.5) << ',' << Percentile(scope.inclusiveNs.retainedSamples, 0.99) << ','
+				       << scope.inclusiveNs.maximum << ',' << scope.selfNs.total << ',' << scope.threadCpuNs.total << ',' << scope.nonRunningNs.total << '\n';
 			std::ofstream stalls(a_dir / (phase + ".stalls.csv"));
 			stalls << "frame,thread,scope,start_ns,inclusive_ns,cpu_ns,off_cpu_ns\n";
 			for (const auto& event : a_snapshot.events)
 				stalls << event.frameId << ',' << event.threadId << ",\"" << names[event.scopeId] << "\"," << event.startNs << ','
-					   << event.inclusiveNs << ',' << event.threadCpuNs << ',' << event.nonRunningNs << '\n';
+				       << event.inclusiveNs << ',' << event.threadCpuNs << ',' << event.nonRunningNs << '\n';
 			if (a_snapshot.droppedEvents || a_snapshot.droppedContendedScopeSamples)
 				logger::warn("[DCLF] telemetry {}: dropped {} stall events and {} contended scope samples", phase, a_snapshot.droppedEvents, a_snapshot.droppedContendedScopeSamples);
 		}
@@ -93,7 +93,7 @@ namespace DCLF::Diagnostics
 			std::unordered_map<std::uint32_t, std::pair<std::string, std::uint64_t>> threads;
 			for (const auto& row : rows) {
 				out << row.threadId << ",\"" << row.thread << "\",\"" << row.scope << "\"," << row.count << ',' << row.totalNs << ',' << row.maxNs << ','
-					<< row.topLevelNs << '\n';
+				    << row.topLevelNs << '\n';
 				auto& thread = threads[row.threadId];
 				thread.first = row.thread;
 				thread.second += row.topLevelNs;

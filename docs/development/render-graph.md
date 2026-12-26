@@ -13,17 +13,17 @@ This page says what exists, who owns it and in what order it runs. Other pages:
 
 ## The parts
 
-| Part | Where | What it does |
-| --- | --- | --- |
-| BasicRHI | `extern/BasicRHI` | The device, queues, command lists and memory, on Vulkan and D3D12. |
-| ORG | `extern/OpenRenderGraph` | The graph: passes declare what they read and write, ORG makes the order, barriers and memory. |
-| ORGModuleServices (OMS) | `extern/ORGModuleServices` | Reusable parts over ORG: programs, the presenter, the ImGui backend, common passes. |
-| The runtime | `src/RenderGraph/RenderGraphRuntime.h` | CS's one graph host, its epochs, frame pacing and deferred releases. |
-| Frame anchors | `src/RenderGraph/FrameAnchors.h` | The points in a frame where a feature's passes run. |
-| The recipe | `src/RenderGraph/Frame/RecipeTable.h` | The whole frame as one table: stages in order, their steps, and the clients each step holds. |
-| Frame revisions | `src/RenderGraph/Frame/Revision.h` | How sizes, settings and graphs change between two frames. |
-| Native mode | `src/RenderGraph/Native/` | The device, the D3D11 stand-ins, the present, the render thread's loop. |
-| Engine ports | `src/EnginePorts/` | The engine's own rendering on the graph: targets, textures, buffers, ImageSpace, Scaleform, Bink. |
+| Part                    | Where                                  | What it does                                                                                      |
+| ----------------------- | -------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| BasicRHI                | `extern/BasicRHI`                      | The device, queues, command lists and memory, on Vulkan and D3D12.                                |
+| ORG                     | `extern/OpenRenderGraph`               | The graph: passes declare what they read and write, ORG makes the order, barriers and memory.     |
+| ORGModuleServices (OMS) | `extern/ORGModuleServices`             | Reusable parts over ORG: programs, the presenter, the ImGui backend, common passes.               |
+| The runtime             | `src/RenderGraph/RenderGraphRuntime.h` | CS's one graph host, its epochs, frame pacing and deferred releases.                              |
+| Frame anchors           | `src/RenderGraph/FrameAnchors.h`       | The points in a frame where a feature's passes run.                                               |
+| The recipe              | `src/RenderGraph/Frame/RecipeTable.h`  | The whole frame as one table: stages in order, their steps, and the clients each step holds.      |
+| Frame revisions         | `src/RenderGraph/Frame/Revision.h`     | How sizes, settings and graphs change between two frames.                                         |
+| Native mode             | `src/RenderGraph/Native/`              | The device, the D3D11 stand-ins, the present, the render thread's loop.                           |
+| Engine ports            | `src/EnginePorts/`                     | The engine's own rendering on the graph: targets, textures, buffers, ImageSpace, Scaleform, Bink. |
 
 ## How a frame runs
 
@@ -34,22 +34,22 @@ again, and a pass whose inputs did not change keeps its command list. How ORG do
 **Stages.** The recipe table names the epochs of each kind of frame. A stage is either one of DCLF's graphs or a CS stage, which holds features'
 passes. A world frame runs these, in order:
 
-| Stage | Owner | What it draws |
-| --- | --- | --- |
-| shadows | DCLF | shadow maps |
-| pre-depth | CS | reflections, early feature work, clears |
-| depth | DCLF | the depth prepass, reflection faces, first person's depth |
-| pre-main | CS | the depth copy, shadow masks, light culling and other work the opaque draws read |
-| opaque | DCLF | the G-buffer |
-| deferred+water | CS | screen-space effects, the deferred composite, water |
-| forward | DCLF | blended draws |
-| sun | CS | precipitation, glare, the sun's query, water that comes after them |
-| first person | DCLF | first person's colour |
-| post+UI | CS | the upscaler, tonemap, post processing, frame generation, the interface, the present chain |
+| Stage          | Owner | What it draws                                                                              |
+| -------------- | ----- | ------------------------------------------------------------------------------------------ |
+| shadows        | DCLF  | shadow maps                                                                                |
+| pre-depth      | CS    | reflections, early feature work, clears                                                    |
+| depth          | DCLF  | the depth prepass, reflection faces, first person's depth                                  |
+| pre-main       | CS    | the depth copy, shadow masks, light culling and other work the opaque draws read           |
+| opaque         | DCLF  | the G-buffer                                                                               |
+| deferred+water | CS    | screen-space effects, the deferred composite, water                                        |
+| forward        | DCLF  | blended draws                                                                              |
+| sun            | CS    | precipitation, glare, the sun's query, water that comes after them                         |
+| first person   | DCLF  | first person's colour                                                                      |
+| post+UI        | CS    | the upscaler, tonemap, post processing, frame generation, the interface, the present chain |
 
 A loading screen, a main menu, a Bink movie and a frame of a paused world have only the last one.
 
-**A CS stage is one submission.** It is a list of steps, each an anchor and the clients it holds. Reaching an anchor only *stages* a run: the clients'
+**A CS stage is one submission.** It is a list of steps, each an anchor and the clients it holds. Reaching an anchor only _stages_ a run: the clients'
 commits write their per-frame data. The stage's last step submits everything at once.
 
 **Runs.** Each submission takes a run lease (`org::RunRef`): its upload lists, its latch memory, its statistics range. It goes back when the GPU is
@@ -84,42 +84,41 @@ too.
 
 ## Frame anchors: attaching feature passes
 
-A feature attaches its passes to an anchor. The feature's group of passes is a *client*, declared once at setup with `Frame::DeclareClient` and named
+A feature attaches its passes to an anchor. The feature's group of passes is a _client_, declared once at setup with `Frame::DeclareClient` and named
 at a step in the recipe table. [org-passes.md](./org-passes.md) shows how. The anchors, roughly in frame order:
 
-| Anchor | Where it runs |
-| --- | --- |
-| `ReflectionsPrepass` | `Deferred::ReflectionsPrepasses`: each reflection cubemap render |
-| `SkyReflections` | a reflection face's sky, once per face (DCLF's sky) |
-| `EngineShadowClear`, `EngineFrameClear` | the engine's shadow and frame target clears |
-| `EarlyPrepass` | `Deferred::EarlyPrepasses`, after the shadow maps |
-| `EngineDepthCopy` | the engine's copies of the main depth to `kPOST_ZPREPASS_COPY` |
-| `DepthDone` | after the depth prepass, for Terrain Blending |
-| `Prepass` | `Deferred::PrepassPasses`, before the main pass's first opaque batch |
-| `Sky` | the main pass's sky, after the opaque groups |
-| `DeferredPasses` | `Deferred::DeferredPasses`, after the final depth copy |
-| `DeferredComposite` | the deferred composite |
-| `PostComposite` | the end of `Deferred::DeferredPasses`, for Effects11's rays |
-| `EngineDraws` | engine draws the graph makes: shadow masks, water, precipitation, blood, menu scenes, glare |
-| `EngineCopy` | the engine's copy of `kMAIN` that refraction reads |
-| `EngineQueries` | the sun's occlusion queries |
-| `ImageSpace` | batches of the engine's ImageSpace effects |
-| `VolumetricLighting` | the engine's volumetric lighting, once a frame |
-| `PostProcessing` | before the upscaler |
-| `Upscale` | the upscaler and the change to display size |
-| `Tonemap` | the tonemap, with the FX runtime's and Post Processing's effects |
-| `FrameGeneration` | after the end-of-frame effects: the frame without interface, frame generation's inputs |
-| `Interface` | each Scaleform display |
-| `Present` | CS's present hook, before the overlay |
-| `Overlay` | CS's ImGui frame |
-| `HDROutput` | HDR's output composite |
-| `Capture` | screenshots |
+| Anchor                                  | Where it runs                                                                               |
+| --------------------------------------- | ------------------------------------------------------------------------------------------- |
+| `ReflectionsPrepass`                    | `Deferred::ReflectionsPrepasses`: each reflection cubemap render                            |
+| `SkyReflections`                        | a reflection face's sky, once per face (DCLF's sky)                                         |
+| `EngineShadowClear`, `EngineFrameClear` | the engine's shadow and frame target clears                                                 |
+| `EarlyPrepass`                          | `Deferred::EarlyPrepasses`, after the shadow maps                                           |
+| `EngineDepthCopy`                       | the engine's copies of the main depth to `kPOST_ZPREPASS_COPY`                              |
+| `DepthDone`                             | after the depth prepass, for Terrain Blending                                               |
+| `Prepass`                               | `Deferred::PrepassPasses`, before the main pass's first opaque batch                        |
+| `Sky`                                   | the main pass's sky, after the opaque groups                                                |
+| `DeferredPasses`                        | `Deferred::DeferredPasses`, after the final depth copy                                      |
+| `DeferredComposite`                     | the deferred composite                                                                      |
+| `PostComposite`                         | the end of `Deferred::DeferredPasses`, for Effects11's rays                                 |
+| `EngineDraws`                           | engine draws the graph makes: shadow masks, water, precipitation, blood, menu scenes, glare |
+| `EngineCopy`                            | the engine's copy of `kMAIN` that refraction reads                                          |
+| `EngineQueries`                         | the sun's occlusion queries                                                                 |
+| `ImageSpace`                            | batches of the engine's ImageSpace effects                                                  |
+| `VolumetricLighting`                    | the engine's volumetric lighting, once a frame                                              |
+| `PostProcessing`                        | before the upscaler                                                                         |
+| `Upscale`                               | the upscaler and the change to display size                                                 |
+| `Tonemap`                               | the tonemap, with the FX runtime's and Post Processing's effects                            |
+| `FrameGeneration`                       | after the end-of-frame effects: the frame without interface, frame generation's inputs      |
+| `Interface`                             | each Scaleform display                                                                      |
+| `Present`                               | CS's present hook, before the overlay                                                       |
+| `Overlay`                               | CS's ImGui frame                                                                            |
+| `HDROutput`                             | HDR's output composite                                                                      |
+| `Capture`                               | screenshots                                                                                 |
 
 `EngineQueries` is apart from `EngineDraws` because a query heap is reset and resolved in the pass: a client that runs without drawing would overwrite
 counts nobody read yet.
 
-- **Order.** In an anchor, passes run by order key, lowest first. The key only matters between passes that don't depend on each other. Leave gaps of
-  100.
+- **Order.** In an anchor, passes run by order key, lowest first. The key only matters between passes that don't depend on each other. Leave gaps of 100.
 - **Idle.** An anchor whose clients are all inactive submits nothing.
 - **A client that left** still has passes in graphs built before it left. The anchors close its run gates at each run until those graphs are replaced,
   so its passes do nothing.
@@ -318,14 +317,14 @@ needs a build with `CS_ORG_MEMCHECK` (off in the `Release` and `PR` presets) and
 A finding is a log line, `[MEMCHECK] error: <kind> in pass '<pass>'`, and an entry in `findings.jsonl` in `CommunityShaders-Memcheck\<time>` beside
 the log:
 
-| Kind | Meaning |
-| --- | --- |
-| `command-undeclared` | a copy, clear or attachment outside the pass's declared writes |
-| `undeclared-write` | a buffer changed outside them |
-| `static-write` | a sealed resource changed |
-| `third-party-write` | an undeclared write in a pass marked third-party |
-| `guard` | a damaged pad; the allocations on both sides are named |
-| `unannotated-write` | a write by a list outside ORG's passes; a warning unless `ORG_MEMCHECK_STRICT=1` |
+| Kind                 | Meaning                                                                          |
+| -------------------- | -------------------------------------------------------------------------------- |
+| `command-undeclared` | a copy, clear or attachment outside the pass's declared writes                   |
+| `undeclared-write`   | a buffer changed outside them                                                    |
+| `static-write`       | a sealed resource changed                                                        |
+| `third-party-write`  | an undeclared write in a pass marked third-party                                 |
+| `guard`              | a damaged pad; the allocations on both sides are named                           |
+| `unannotated-write`  | a write by a list outside ORG's passes; a warning unless `ORG_MEMCHECK_STRICT=1` |
 
 `ORG_MEMCHECK_STOP=first` ends the game at the first error. `ORG_MEMCHECK_SELFTEST=1` makes one deliberate bad write, to check that the tool finds it.
 Texture contents, host-visible memory and D3D12 are not covered.
@@ -352,13 +351,13 @@ session. A value comes from the environment, `CommunityShaders.env` or `Communit
 
 The ones used most for the graph:
 
-| Switch | Effect |
-| --- | --- |
-| `CS_ORG_NATIVE_BACKEND=vulkan\|d3d12` | The graphics API, over the menu's choice. |
-| `CS_ORG_NATIVE_VALIDATION=1` | API validation. `SARP_D3D12_GPU_VALIDATION=1` adds GPU-based validation on D3D12. |
-| `BASICRHI_VK_CRASH_MARKERS=1` | GPU crash markers and fault reports on Vulkan. |
-| `ORG_FRAME_PLACEMENT=0` | Each graph packs its own transients, instead of one layout for the whole frame. |
-| `CS_ORG_DROP_COMMIT_TEST=<n>` | Drops a stage's work every nth commit, to test work that must happen once. |
+| Switch                                | Effect                                                                            |
+| ------------------------------------- | --------------------------------------------------------------------------------- |
+| `CS_ORG_NATIVE_BACKEND=vulkan\|d3d12` | The graphics API, over the menu's choice.                                         |
+| `CS_ORG_NATIVE_VALIDATION=1`          | API validation. `SARP_D3D12_GPU_VALIDATION=1` adds GPU-based validation on D3D12. |
+| `BASICRHI_VK_CRASH_MARKERS=1`         | GPU crash markers and fault reports on Vulkan.                                    |
+| `ORG_FRAME_PLACEMENT=0`               | Each graph packs its own transients, instead of one layout for the whole frame.   |
+| `CS_ORG_DROP_COMMIT_TEST=<n>`         | Drops a stage's work every nth commit, to test work that must happen once.        |
 
 ## Building
 

@@ -11,8 +11,8 @@
 #define DEVICE_REF_ASSUME_UNIFORM
 
 #include "Common/DCLFPlacement.hlsli"
-#include "Common/LinearDispatch.hlsli"
 #include "Common/DCLFVertexPull.hlsli"
+#include "Common/LinearDispatch.hlsli"
 
 // Must match DeformJob in RayStructures.h.
 cbuffer DeformJob : register(b0)
@@ -35,7 +35,7 @@ cbuffer DeformJob : register(b0)
 	uint Generation;
 	uint Flags;         // kDeform*, and the object's row in the results
 	uint ResultsIndex;  // RWStructuredBuffer<uint>: what is found instead of writing the pose. 0: it is written
-	float4 Lowered;  // the loaded cells' centre and half extents
+	float4 Lowered;     // the loaded cells' centre and half extents
 }
 
 static const uint kDeformLowers = 1u << 0;

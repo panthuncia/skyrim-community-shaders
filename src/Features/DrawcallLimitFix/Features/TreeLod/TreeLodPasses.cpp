@@ -1,16 +1,16 @@
 // Tree LOD's passes: the cull in the depth segment's two phases, before each phase's depth draw, and the counts' readback.
 
 // Main/Resources.h first, because volk must precede every Vulkan header.
-#include "SceneRenderer/Render/Main/Resources.h"
 #include "Features/DrawcallLimitFix/Features/TreeLod/TreeLodTables.h"
 #include "SceneRenderer/Extensions/PassContext.h"
+#include "SceneRenderer/Render/Epochs/GraphConditions.h"
+#include "SceneRenderer/Render/Main/Resources.h"
 #include "SceneRenderer/Render/Resources/Helpers.h"
 #include "SceneRenderer/Render/Revision/Shapes.h"
-#include "SceneRenderer/Render/Epochs/GraphConditions.h"
 
+#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "RenderGraph/ComputeProgram.h"
 #include "RenderGraph/RenderGraphRuntime.h"
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include <Render/LatchBlock.h>
 #include <Render/PassBuilders.h>
 #include <RenderPasses/Base/TypedRenderGraphPass.h>
@@ -255,7 +255,6 @@ namespace DCLF::Features::TreeLod
 	{
 		a_context.RegisterPass({ .key = "tree-lod.cull", .passName = "cs.dclf.z.tree-lod-cull", .make = &MakeCullPhaseOne, .setup = &CullSetup, .cpuPipeline = true });
 		a_context.RegisterPass({ .key = "tree-lod.cull-phase2", .passName = "cs.dclf.tree-lod-cull-phase2", .make = &MakeCullPhaseTwo, .setup = &CullSetup });
-		a_context.RegisterPass({ .key = "tree-lod.counts", .passName = "cs.dclf.z.tree-lod-counts", .kind = Api::PassKind::Copy,
-			.make = &MakeCounts, .setup = &CountsSetup });
+		a_context.RegisterPass({ .key = "tree-lod.counts", .passName = "cs.dclf.z.tree-lod-counts", .kind = Api::PassKind::Copy, .make = &MakeCounts, .setup = &CountsSetup });
 	}
 }

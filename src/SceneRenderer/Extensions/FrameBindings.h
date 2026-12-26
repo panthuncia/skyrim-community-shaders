@@ -44,8 +44,8 @@ namespace SceneRenderer::Api
 		std::uint32_t frame;
 		bool renderThread = false;                                      // only then may index answer
 		const std::shared_ptr<org::VersionedBuffer>* buffer = nullptr;  // null means no answer
-		std::uint32_t index = ~0u;  // a descriptor index instead, render thread only
-		const org::services::NamedVersions* adopted = nullptr;  // the versions the frame names
+		std::uint32_t index = ~0u;                                      // a descriptor index instead, render thread only
+		const org::services::NamedVersions* adopted = nullptr;          // the versions the frame names
 	};
 }
 
@@ -214,8 +214,8 @@ namespace SceneRenderer::Extensions
 	{
 		std::string name;
 		std::uint32_t firstRegister = ~0u;
-		std::uint32_t count = 0;                                            // leading non-empty resources
-		std::array<std::string, kFrameGraphBufferRegisters> resources;      // owned so c_str can feed ORG's ResourceIdentifier
+		std::uint32_t count = 0;                                        // leading non-empty resources
+		std::array<std::string, kFrameGraphBufferRegisters> resources;  // owned so c_str can feed ORG's ResourceIdentifier
 		decltype(Api::FrameGraphBuffers::indices) indices = nullptr;
 	};
 	/** @brief Any thread, after InstallFeatures. */

@@ -124,9 +124,7 @@ float4 FillColor(float4 color0, float4 factor, float2 tc0, float2 tc1)
 	return ocolor;
 }
 
-
 float4 main(ScaleformFillVaryings input) : SV_Target
 {
 	return FillColor(input.color, input.factor, input.tc0, input.tc1);
 }
-

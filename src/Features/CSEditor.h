@@ -173,7 +173,7 @@ private:
 	static inline std::vector<RE::TESWeather*> s_filteredWeathers;
 	static inline int s_selectedWeatherIdx = -1;
 	static inline std::atomic<RE::TESWeather*> s_resetToWeather{ nullptr };  // set by a reset on the game thread, taken by SyncWeatherFilter
-	static inline uint32_t s_weatherFlagFilter = ALL_WEATHER_FLAGS;  // Start with all filters enabled by default (bits 0-6)
+	static inline uint32_t s_weatherFlagFilter = ALL_WEATHER_FLAGS;          // Start with all filters enabled by default (bits 0-6)
 	static inline uint32_t s_lastWeatherFlagFilter = UNCLASSIFIED_FLAG;
 	static inline bool s_accelerateWeatherChange = true;
 	static inline float s_accelerationRate = 5.0f;

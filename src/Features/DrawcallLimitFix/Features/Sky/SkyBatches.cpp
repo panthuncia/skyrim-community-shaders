@@ -5,24 +5,24 @@
 // volk must precede every Vulkan header in this translation unit.
 #include <rhi_interop_vulkan.h>
 
+#include "EnginePorts/Textures/GpuTextures.h"
+#include "Features/DrawcallLimitFix/Features/Sky/Sky.h"
+#include "Features/DrawcallLimitFix/Features/Sky/SkyNative.h"
 #include "RenderGraph/Native/WorldPass.h"
 #include "SceneRenderer/Extensions/FrameBindings.h"
 #include "SceneRenderer/Extensions/Registry.h"
-#include "EnginePorts/Textures/GpuTextures.h"
-#include "Utils/Zones.h"
-#include "Features/DrawcallLimitFix/Features/Sky/Sky.h"
-#include "Features/DrawcallLimitFix/Features/Sky/SkyNative.h"
 #include "Snapshot/EngineReads.h"
+#include "Utils/Zones.h"
 
 #include "Deferred.h"
-#include "Features/CloudShadows.h"
-#include "Globals.h"
 #include "EnginePorts/Queries/OcclusionQueries.h"
 #include "EnginePorts/Tripwire/Tripwire.h"
+#include "Features/CloudShadows.h"
+#include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include "Globals.h"
 #include "RenderGraph/FrameAnchors.h"
 #include "RenderGraph/PublishedResources.h"
 #include "Utils/D3D.h"
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 
 #include <rhi_helpers.h>
 
@@ -35,7 +35,9 @@ namespace DCLF::Features::Sky
 	{
 		using ::RenderGraph::Engine::Tripwire::Unwrap;
 
-		const char* NameOf(View a_view) { return a_view == View::Main ? "main" : a_view == View::Face ? "face" : a_view == View::Glare ? "sun glare" : "sun occlusion"; }
+		const char* NameOf(View a_view) { return a_view == View::Main ? "main" : a_view == View::Face ? "face" :
+		                                                                     a_view == View::Glare    ? "sun glare" :
+		                                                                                                "sun occlusion"; }
 
 		namespace Queries = ::RenderGraph::Engine::OcclusionQueries;
 
@@ -76,7 +78,6 @@ namespace DCLF::Features::Sky
 			a_dsv->GetDesc(&desc);
 			return static_cast<std::uint32_t>(rhi::helpers::ToRHI(desc.Format));
 		}
-
 
 		/** @brief The engine depth target whose depth SRV is a_view, or -1. */
 		std::int32_t DepthOfView(ID3D11ShaderResourceView* a_view)

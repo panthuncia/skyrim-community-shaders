@@ -26,9 +26,9 @@
 #include <ORGModuleServices/Passes/GenerateMipsPass.h>
 
 #include <OpenRenderGraph/Host/HostOptions.h>
-#include <Render/PassBuilders.h>
 #include <Render/LatchBlock.h>
 #include <Render/OwnedDescriptorBinding.h>
+#include <Render/PassBuilders.h>
 #include <RenderPasses/Base/TypedRenderGraphPass.h>
 #include <Resources/Buffers/Buffer.h>
 #include <Resources/ExternalTextureResource.h>
@@ -896,4 +896,3 @@ void DynamicCubemapsPasses::ClearShaderCache()
 	if (impl)
 		impl->encoded = {};
 }
-

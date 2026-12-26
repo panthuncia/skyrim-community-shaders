@@ -1,8 +1,8 @@
 #include "CrashDump.h"
-#include "Utils/Switches.h"
 #include "CrashDumpShared.h"
 #include "I18n/I18n.h"
 #include "Testing/Testing.h"
+#include "Utils/Switches.h"
 
 // The dumps are written out of process, by CommunityShadersCrashDump.exe beside this DLL (tools/crash-dump-helper). MiniDumpWriteDump
 // suspends every other thread and then allocates from the process heap and takes loader locks: called in here, a thread suspended

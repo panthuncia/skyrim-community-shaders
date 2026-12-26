@@ -55,8 +55,8 @@ namespace GraphResources
 	/** @brief How long a resource's contents live. */
 	enum class Lifetime : std::uint8_t
 	{
-		Transient,   // written before any read, every frame, and read only within that frame: aliasable unless exported (a declared,
-		             // versioned one only by ORG's frame placement, which also places a native-owned export's versions)
+		Transient,  // written before any read, every frame, and read only within that frame: aliasable unless exported (a declared,
+		// versioned one only by ORG's frame placement, which also places a native-owned export's versions)
 		History,     // read in a later frame (ping-pong, temporal accumulation): never aliased
 		Persistent,  // written once or on a settings change: never aliased
 	};
@@ -163,8 +163,8 @@ namespace GraphResources
 		std::shared_ptr<org::VersionedTexture> slot;             // the slot it becomes a version of
 		std::shared_ptr<org::GloballyIndexedResource> resource;  // the version's graph resource, its memory made
 		Contents contents = Contents::Undefined;
-		TexelWriter fill;  // Contents::Fill only
-		std::array<float, 4> value{};                    // Contents::Value only
+		TexelWriter fill;                               // Contents::Fill only
+		std::array<float, 4> value{};                   // Contents::Value only
 		DXGI_FORMAT valueFormat = DXGI_FORMAT_UNKNOWN;  // Contents::Value only: the format value is encoded in
 		Extent extent{};
 		const void* twin = nullptr;                      // the Resource it was prepared for
@@ -338,10 +338,10 @@ namespace GraphResources
 		Options options;
 		std::shared_ptr<const void> alive = std::make_shared<const int>(0);
 		std::shared_ptr<org::Resource> graph;
-		std::shared_ptr<org::VersionedTexture> slot;  // a versioned texture's (Options::versioned)
+		std::shared_ptr<org::VersionedTexture> slot;       // a versioned texture's (Options::versioned)
 		std::shared_ptr<org::VersionedBuffer> bufferSlot;  // a versioned structured buffer's (Options::versioned)
-		std::uint32_t exportLayout = 0;               // an exported texture's resting VkImageLayout, the same for every version
-		bool nativeOwned = false;                     // Options::nativeOwned, decided once at Create
+		std::uint32_t exportLayout = 0;                    // an exported texture's resting VkImageLayout, the same for every version
+		bool nativeOwned = false;                          // Options::nativeOwned, decided once at Create
 		// The exported texture or buffer, as D3D11 returned it: one COM object, so the derived twins' D3D11() casts it down.
 		winrt::com_ptr<ID3D11Resource> d3d11;
 		winrt::com_ptr<ID3D11ShaderResourceView> srv;

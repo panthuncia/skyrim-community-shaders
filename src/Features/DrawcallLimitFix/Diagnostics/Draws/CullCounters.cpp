@@ -5,21 +5,21 @@
 #include "CullHistory.h"
 #include "DrawsState.h"
 #include "DrawsView.h"
-#include "SceneRenderer/Observe/DrawEvents.h"
-#include "SceneRenderer/Extensions/ObjectContributors.h"
-#include "SceneRenderer/Gpu/FrameValues.h"
-#include "Utils/Zones.h"
-#include "SceneRenderer/Scene/FrameView/FrameView.h"
 #include "Features/DrawcallLimitFix/Features/Fades/FadeScene.h"
+#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "Observers.h"
 #include "RenderGraph/Fatal.h"
+#include "SceneRenderer/Extensions/ObjectContributors.h"
+#include "SceneRenderer/Gpu/FrameValues.h"
+#include "SceneRenderer/Observe/DrawEvents.h"
+#include "SceneRenderer/Scene/FrameView/FrameView.h"
 #include "Snapshot/CopyGroup.h"
 #include "State.h"
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include "Utils/Zones.h"
 
 #include <OpenRenderGraph/Host/HostAccess.h>
-#include <bit>
 #include <Render/RenderGraph/RenderGraphExtension.h>
+#include <bit>
 
 namespace DCLF::Diagnostics
 {
@@ -32,8 +32,8 @@ namespace DCLF::Diagnostics
 		struct CpuSide
 		{
 			decltype(KeptView<Draws::DrawInput>::elements) resident;  // immutable
-			std::vector<Draws::DrawInput> inputs;                           // its input list, copied
-			org::async::KeptElements<BindlessPlacement> rows;               // the frame's, as the GPU has them
+			std::vector<Draws::DrawInput> inputs;                     // its input list, copied
+			org::async::KeptElements<BindlessPlacement> rows;         // the frame's, as the GPU has them
 			std::vector<Draws::GpuCascade> cascades;
 			bool sunOn = false, terrain = false;
 			float margin = 0.0f;

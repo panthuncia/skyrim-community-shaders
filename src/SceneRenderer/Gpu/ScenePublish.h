@@ -95,7 +95,7 @@ namespace SceneRenderer::ScenePublish
 		std::uint64_t operator()(const EntryKey& a_key) const noexcept
 		{
 			return ankerl::unordered_dense::hash<std::uint64_t>{}(reinterpret_cast<std::uintptr_t>(a_key.first) ^
-																	(reinterpret_cast<std::uintptr_t>(a_key.second) * 0x9E3779B97F4A7C15ull));
+																  (reinterpret_cast<std::uintptr_t>(a_key.second) * 0x9E3779B97F4A7C15ull));
 		}
 	};
 
@@ -104,7 +104,7 @@ namespace SceneRenderer::ScenePublish
 	{
 		std::vector<Entry> entries;  // a geometry may be there twice with the same listed root: the first one stands
 		std::uint64_t version = 0;
-		std::uint64_t buildNs = 0;     // the sampling job's time to make it
+		std::uint64_t buildNs = 0;  // the sampling job's time to make it
 		Kept() = default;
 		Kept(const Kept&) = delete;
 		Kept& operator=(const Kept&) = delete;
@@ -127,10 +127,10 @@ namespace SceneRenderer::ScenePublish
 	/** @brief An in-world geometry's transform half as its writers left it: what SampleListed reads with no actor or object record. */
 	struct Placement
 	{
-		float transform[28]{};           // BindlessPlacement's world, previousWorld and bound
-		PlacementRows::Turn turn;        // under billboards, whose unturned values transform holds then
-		bool moving = false;             // world differs from the previous world the draw uses
-		bool drawnIsWorld = false;       // the draw's previous world is the current one (LOD)
+		float transform[28]{};      // BindlessPlacement's world, previousWorld and bound
+		PlacementRows::Turn turn;   // under billboards, whose unturned values transform holds then
+		bool moving = false;        // world differs from the previous world the draw uses
+		bool drawnIsWorld = false;  // the draw's previous world is the current one (LOD)
 		// A skin's palette rows (WriterPublish::SamplePaletteRows), for one no actor record carries (a book's pages, an NPC's written
 		// skins). Null without a skin.
 		std::shared_ptr<const std::vector<std::array<float, 4>>> palette;
@@ -209,7 +209,7 @@ namespace SceneRenderer::ScenePublish
 		RE::FormType ownerType = RE::FormType::None;  // its form type
 		RE::FormID ownerID = 0;                       // its form ID
 		std::vector<const void*> keys;                // the move keys its writers publish under: itself, the references on its chain (or
-		                                              // every node above it when there is none) and its nearest ordered node
+													  // every node above it when there is none) and its nearest ordered node
 	};
 
 	/**
@@ -238,10 +238,10 @@ namespace SceneRenderer::ScenePublish
 			Shared,     // BSPortalSharedNode
 			MultiBound  // BSMultiBoundNode (the exact class)
 		};
-		const void* node = nullptr;     // a key, never followed
+		const void* node = nullptr;  // a key, never followed
 		Kind kind = Kind::Room;
-		std::uint8_t cullingMode = 0;   // a room's or multibound node's BSCPCullingType
-		bool shape = false;             // a multibound node with a multibound shape and without kAlwaysDraw
+		std::uint8_t cullingMode = 0;  // a room's or multibound node's BSCPCullingType
+		bool shape = false;            // a multibound node with a multibound shape and without kAlwaysDraw
 	};
 
 	/** @brief a_node's kind if the portal culls act on it. By its vtable, which tells the exact class. Any thread. */
@@ -277,7 +277,7 @@ namespace SceneRenderer::ScenePublish
 	struct NearestGate
 	{
 		ChainState state = ChainState::Unknown;
-		std::uint32_t hit = 0;     // the first a_test answer that isn't kNoGateHit on GateFactsOf's chain, nearest first, else kNoGateHit
+		std::uint32_t hit = 0;      // the first a_test answer that isn't kNoGateHit on GateFactsOf's chain, nearest first, else kNoGateHit
 		const void* top = nullptr;  // the chain's last node, as GateFactsOf gives it: a_object itself when out of the world
 	};
 	inline constexpr std::uint32_t kNoGateHit = ~std::uint32_t{ 0 };

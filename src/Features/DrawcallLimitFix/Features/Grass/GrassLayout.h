@@ -5,9 +5,9 @@
 // GPU layout of the grass draw family.
 // GrassCullCS.hlsl, GrassArgsCS.hlsl and RunGrass.hlsl's DCLF_PULLED path mirror these structs byte for byte. Change both together.
 
+#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/Gpu/OwnedRows.h"
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 
 #include <algorithm>
 #include <array>
@@ -34,8 +34,8 @@ namespace DCLF::GrassInstances
 		float origin[3]{};  // the shape's world translation at capture
 		std::uint32_t bucket = 0;
 		std::uint32_t firstInstance = 0;
-		std::uint32_t count = 0;          // 0 when free or not uploaded
-		float spawnStart = 0.0f;          // fade clock when the shape arrived, for the spawn fade-in
+		std::uint32_t count = 0;  // 0 when free or not uploaded
+		float spawnStart = 0.0f;  // fade clock when the shape arrived, for the spawn fade-in
 		std::uint32_t flags = 0;
 	};
 	static_assert(sizeof(ShapeRow) == 32);
@@ -72,7 +72,7 @@ namespace DCLF::GrassInstances
 	// Tier 0 is the full mesh. Tiers 1 and 2 are Grass Optimizations' _LOD0 and _LOD1 meshes.
 	inline constexpr std::uint32_t kTiers = 3;
 	inline constexpr std::uint32_t kNoMesh = ~0u;
-	inline constexpr std::uint32_t kBucketTruePbr = 1u << 0;       // drawn by the second colour program
+	inline constexpr std::uint32_t kBucketTruePbr = 1u << 0;  // drawn by the second colour program
 	inline constexpr std::uint32_t kBucketSphereNormal = 1u << 1;
 	inline constexpr std::uint32_t kBucketTierOne = 1u << 2;
 	inline constexpr std::uint32_t kBucketTierTwo = 1u << 3;
@@ -102,12 +102,12 @@ namespace DCLF::GrassInstances
 		float occlusionRadius = 0.0f;                    // the canopy sphere's radius, the largest of the drawn tiers'
 		float canopyHeight[kTiers]{ 1.0f, 1.0f, 1.0f };  // model-space height per tier
 		float fuzzRoughness = -1.0f;                     // TruePBR's PBRParams5.x: negative uses the base roughness
-		float pbrParams1[4]{};  // roughness scale, specular level, emissive scale, displacement scale (0 without a displacement map)
-		float pbrParams2[4]{};  // subsurface colour rgb, opacity
-		float windDirection[2]{ 0.0f, 1.0f };  // WindVector.xy, the shapes' model Y axis in world space
-		float lodMeshCost[2]{ 1.0f, 1.0f };    // sqrt(cost) of tiers 1 and 2
-		float pbrParams3[4]{};                 // fuzz colour rgb, weight
-		float pbrParams4[4]{};                 // subsurface balance, front and back specular weights, back roughness scale
+		float pbrParams1[4]{};                           // roughness scale, specular level, emissive scale, displacement scale (0 without a displacement map)
+		float pbrParams2[4]{};                           // subsurface colour rgb, opacity
+		float windDirection[2]{ 0.0f, 1.0f };            // WindVector.xy, the shapes' model Y axis in world space
+		float lodMeshCost[2]{ 1.0f, 1.0f };              // sqrt(cost) of tiers 1 and 2
+		float pbrParams3[4]{};                           // fuzz colour rgb, weight
+		float pbrParams4[4]{};                           // subsurface balance, front and back specular weights, back roughness scale
 	};
 	static_assert(sizeof(BucketRow) == 192);
 	static_assert(offsetof(BucketRow, flags) == 12 && offsetof(BucketRow, visibleBase) == 16 && offsetof(BucketRow, instanceCount) == 28 &&
@@ -246,10 +246,10 @@ namespace DCLF::GrassInstances
 	struct DrawsHeader
 	{
 		std::uint32_t phaseOneDraws = 0, phaseTwoDraws = 0, colourDraws[2]{};
-		std::uint32_t retests = 0;            // length of the retest list
-		std::uint32_t tested = 0;             // instances that reached the occlusion test in phase 1
+		std::uint32_t retests = 0;  // length of the retest list
+		std::uint32_t tested = 0;   // instances that reached the occlusion test in phase 1
 		std::uint32_t phaseOneInstances = 0, phaseTwoInstances = 0;
-		std::uint32_t stats[8]{};             // kStat*
+		std::uint32_t stats[8]{};  // kStat*
 	};
 	static_assert(sizeof(DrawsHeader) == 64 && offsetof(DrawsHeader, retests) == 16 && offsetof(DrawsHeader, phaseOneInstances) == 24 &&
 				  offsetof(DrawsHeader, stats) == 32);

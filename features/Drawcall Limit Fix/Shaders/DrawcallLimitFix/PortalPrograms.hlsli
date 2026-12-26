@@ -167,7 +167,7 @@ bool PortalProgramEvaluate(ByteAddressBuffer a_programs, uint a_base, uint a_pro
 static const uint kPortalTraceNoProgram = 1;
 static const uint kPortalTraceNoRadius = 2;
 static const uint kPortalTraceUnreached = 3;
-static const uint kPortalTraceCullMode = 4;      // cull mode 1 or 2, or always drawn
+static const uint kPortalTraceCullMode = 4;  // cull mode 1 or 2, or always drawn
 static const uint kPortalTracePreprocessed = 5;
 static const uint kPortalTraceViewOnly = 6;      // cull mode 3, or no operators
 static const uint kPortalTraceViewRejected = 7;  // ahead of the operators
@@ -269,7 +269,7 @@ bool StrictGateRejects(uint a_gatesIndex, uint a_atlasIndex, uint a_objectGatesI
 		return false;
 	ByteAddressBuffer gates = ResourceDescriptorHeap[a_gatesIndex];
 	ByteAddressBuffer atlas = ResourceDescriptorHeap[a_atlasIndex];
-	const uint4 head = gates.Load4(0);  // gates, contexts, atlas identity low, high
+	const uint4 head = gates.Load4(0);       // gates, contexts, atlas identity low, high
 	const uint4 atlasHead = atlas.Load4(0);  // contexts, buckets, identity low, high
 	// Another atlas's publication or no gates leaves no context to test.
 	const uint contexts = all(head.zw == atlasHead.zw) && head.x != 0u ? min(head.y, atlasHead.x) : 0u;

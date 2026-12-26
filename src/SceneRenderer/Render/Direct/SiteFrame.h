@@ -4,10 +4,10 @@
 // Sites.cpp owns the frame and the main depth, colour and forward sites. ShadowSite.cpp, ViewSites.cpp and Families.cpp hold the rest.
 // Included by those files only. Include Main/Resources.h first so volk comes before any Vulkan header.
 
+#include "SceneRenderer/Extensions/DrawFamilies.h"
 #include "SceneRenderer/Render/Direct/Cull.h"
 #include "SceneRenderer/Render/Direct/Recorder.h"
 #include "SceneRenderer/Render/Direct/Sites.h"
-#include "SceneRenderer/Extensions/DrawFamilies.h"
 #include "SceneRenderer/Render/Resources/GpuLayouts.h"
 #include "SceneRenderer/Render/Resources/IndexPool.h"
 
@@ -209,8 +209,8 @@ namespace SceneRenderer::Direct::detail
 		bool ownsEpochs = true;
 		std::uint64_t retirePoint = 0;
 		bool retireNoted = false;
-		bool closed = false;  // a forward slot past its retire point: its continuations do nothing, and it waits only for its jobs
-		std::vector<CullArena> arenas;  // a cull arena per pool worker, emptied when the slot is released
+		bool closed = false;                               // a forward slot past its retire point: its continuations do nothing, and it waits only for its jobs
+		std::vector<CullArena> arenas;                     // a cull arena per pool worker, emptied when the slot is released
 		std::vector<std::unique_ptr<CulledQueue>> queues;  // reused, because an EventQueue's ring is never freed
 		std::size_t queuesUsed = 0;
 		std::deque<SiteView> views;
@@ -259,8 +259,8 @@ namespace SceneRenderer::Direct::detail
 		rhi::Device device;
 		bool deviceSet = false;
 		std::shared_ptr<rhi::TimelinePtr> timeline;  // cs.dclf.cpu-frames, on the host's device
-		std::uint64_t signalled = 0;  // the timeline's last value queued
-		std::uint64_t submitted = 0;  // the last value known to be submitted
+		std::uint64_t signalled = 0;                 // the timeline's last value queued
+		std::uint64_t submitted = 0;                 // the last value known to be submitted
 		std::uint64_t hostSubmitted = 0;
 		std::vector<std::unique_ptr<FrameSlot>> slots;
 		std::vector<std::unique_ptr<FrameSlot>> forwardSlots;
@@ -292,7 +292,6 @@ namespace SceneRenderer::Direct::detail
 
 	State& S();
 
-
 	/** @brief A run with only the frame's parts. The site fills in what it binds. */
 	SiteRun& NewBareRun(FrameSlot& a_slot, Site a_site);
 	/** @brief A main site's run with the commit's shape, resources, main targets and bindings. */
@@ -311,7 +310,6 @@ namespace SceneRenderer::Direct::detail
 	bool HandOffRun(SiteRun& a_run);
 	/** @brief Render thread. Hands a_run to its epoch's late pass, without HandOffRun's checks. Its views' culls must already be dispatched. */
 	void HandOffRunNow(SiteRun& a_run);
-
 
 	/** @brief Any thread. Dispatches a_view's culls on DCLF's pool, never on the caller. */
 	void DispatchCulls(FrameSlot& a_slot, SiteRun& a_run, SiteView& a_view, const std::shared_ptr<const CullFrame>& a_frame);
@@ -353,7 +351,6 @@ namespace SceneRenderer::Direct::detail
 			return IsViewSetType(a_view.type) && DrawsOwnTarget(a_view.type);
 		}
 	}
-
 
 	/** @brief Waits for batch a_index. Later batches are kept as they arrive. */
 	const CulledBatch& Await(SiteRun& a_run, SiteView& a_view, std::size_t a_index);

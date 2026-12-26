@@ -196,7 +196,7 @@ namespace SceneRenderer::ScenePublish::ValueLane
 					return true;
 				const auto* const parent = a_object.parent;  // lifetime-ok: in a write hook
 				if (parent && parent == under)
-					return true;  // as the last one
+					return true;                                    // as the last one
 				for (const auto* at = parent; at; at = at->parent)  // lifetime-ok: in a write hook
 					if (is(at)) {
 						under = parent;

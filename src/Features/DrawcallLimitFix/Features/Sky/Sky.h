@@ -9,14 +9,14 @@
 // draws write the same layers.
 // The sun's occlusion query draw is the graph's too.
 
+#include "Features/DrawcallLimitFix/Integrations/PhysicalSky/PhysicalSky.h"
+#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "SceneRenderer/Api/Feature.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/EngineAccess/Family/EngineDrawFamily.h"
 #include "SceneRenderer/EngineAccess/Family/EngineDrawProgram.h"
-#include "Features/DrawcallLimitFix/Integrations/PhysicalSky/PhysicalSky.h"
 #include "Snapshot/FrameSnapshot.h"
 #include "Snapshot/Retire.h"
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 
 #include <array>
 #include <cstddef>
@@ -38,10 +38,10 @@ namespace DCLF::Features::Sky
 
 	enum class View : std::uint8_t
 	{
-		Main,  // the main pass's GBuffer (the Sky anchor)
-		Face,  // a water reflection face (the SkyReflections anchor)
-		Sun,   // the sun's occlusion query draw into kMAIN (the EngineQueries anchor)
-		Glare, // the sun glare over kMAIN at the post-resolve's end and over first person (the EngineDraws anchor)
+		Main,   // the main pass's GBuffer (the Sky anchor)
+		Face,   // a water reflection face (the SkyReflections anchor)
+		Sun,    // the sun's occlusion query draw into kMAIN (the EngineQueries anchor)
+		Glare,  // the sun glare over kMAIN at the post-resolve's end and over first person (the EngineDraws anchor)
 		Count
 	};
 
@@ -64,8 +64,8 @@ namespace DCLF::Features::Sky
 		std::uint32_t vertexLayout[2];
 		std::uint32_t vertexStride;
 		std::uint32_t firstIndex;
-		std::uint32_t textures[4];  // t0-t2, then t26 (kSelfShadowFromOcclusion: the occlusion cubemap)
-		std::uint32_t samplers[4];  // s0-s2
+		std::uint32_t textures[4];                          // t0-t2, then t26 (kSelfShadowFromOcclusion: the occlusion cubemap)
+		std::uint32_t samplers[4];                          // s0-s2
 		Integrations::PhysicalSky::LatchedHandles physSky;  // the run's, the same for every draw
 	};
 	static_assert(sizeof(DrawConstants) == 448, "SkyOrgDraw's layout");
@@ -131,7 +131,7 @@ namespace DCLF::Features::Sky
 		std::uint32_t sceneDepthIndex = GpuTextures::kInvalid;  // t17 when not kSceneDepth: its import, or a published id's index
 		bool sceneDepthNull = false;                            // t17 is the depth target itself, or nothing: a null view
 		std::array<std::uint32_t, 4> headerIndices{};           // kHeaderRegisters: imports, published ids' indices or null views
-		Integrations::PhysicalSky::LatchedHandles physSky{};        // Physical Sky's resources and samplers, latched with every draw
+		Integrations::PhysicalSky::LatchedHandles physSky{};    // Physical Sky's resources and samplers, latched with every draw
 		std::uint64_t revision = 0;                             // what the recording depends on (SkyDraws.cpp, Run::Hash)
 		std::uint32_t latchBytes = 0;                           // every draw's constants, then the effects' bytes (Submit)
 		Family::Owners owners;                                  // the textures' imports and the buffers' leases
@@ -152,12 +152,12 @@ namespace DCLF::Features::Sky
 	struct FaceView
 	{
 		std::uint32_t face = 0;
-		RE::NiTransform world;               // the face camera's world transform
-		RE::NiFrustum frustum;               // the cube camera's frustum
+		RE::NiTransform world;                 // the face camera's world transform
+		RE::NiFrustum frustum;                 // the cube camera's frustum
 		std::array<float, 16> view{}, proj{};  // SetCameraData's view and projection, row-major
-		std::array<float, 16> viewProj{};    // SetCameraData's view-projection, row-major (the shadow state's camera data)
-		RE::NiPoint3 eye;                    // the camera position, also the face's posAdjust
-		std::array<std::uint32_t, 4> rect{};  // the face's viewport
+		std::array<float, 16> viewProj{};      // SetCameraData's view-projection, row-major (the shadow state's camera data)
+		RE::NiPoint3 eye;                      // the camera position, also the face's posAdjust
+		std::array<std::uint32_t, 4> rect{};   // the face's viewport
 	};
 
 	/**
@@ -187,7 +187,7 @@ namespace DCLF::Features::Sky
 	struct SunQueryBlock
 	{
 		static constexpr Snapshot::BlockId kId = Snapshot::BlockId::SunQuery;
-		bool submit = false;            // the sun has its query geometry and the last results were read
+		bool submit = false;           // the sun has its query geometry and the last results were read
 		Snapshot::EngineRef geometry;  // the query geometry, held
 		bool operator==(const SunQueryBlock&) const = default;
 	};

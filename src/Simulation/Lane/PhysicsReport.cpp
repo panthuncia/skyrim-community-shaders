@@ -17,8 +17,9 @@ namespace Simulation::Physics::detail
 		const auto& s = g_stats;
 		const auto per = [](std::uint64_t a_ns, std::uint64_t a_n) { return a_n ? a_ns / 1e6 / a_n : 0.0; };
 		const auto steps = s.steps.load();
-		logger::info("[Physics] segment '{}' ({}; {:.1f} s counted): {} steps ({:.1f}/s), step {:.3f} ms (max {:.3f}), {:.2f} psi steps a step, {} steps with a tail beside; "
-					 "Cell animations {:.3f} ms ({} jobs), Ragdoll post physics {:.3f} ms ({} jobs); warm starts {} ({:.3f} ms); now: psi step {:.5f} s, step advance {:.5f} s",
+		logger::info(
+			"[Physics] segment '{}' ({}; {:.1f} s counted): {} steps ({:.1f}/s), step {:.3f} ms (max {:.3f}), {:.2f} psi steps a step, {} steps with a tail beside; "
+			"Cell animations {:.3f} ms ({} jobs), Ragdoll post physics {:.3f} ms ({} jobs); warm starts {} ({:.3f} ms); now: psi step {:.5f} s, step advance {:.5f} s",
 			g_segment, a_why, seconds, steps, seconds > 0 ? steps / seconds : 0.0, per(s.stepNs.load(), steps), s.stepMaxNs.load() / 1e6,
 			steps ? static_cast<double>(s.psi.load()) / steps : 0.0, s.tailBesideSteps.load(), per(s.cellNs.load(), s.cellJobs.load()), s.cellJobs.load(),
 			per(s.ragdollNs.load(), s.ragdollJobs.load()), s.ragdollJobs.load(), s.warm.load(), per(s.warmNs.load(), s.warm.load()), *g_stepSize, *g_frameDelta);

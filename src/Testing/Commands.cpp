@@ -286,7 +286,6 @@ namespace Testing
 			return position;
 		}
 
-
 		/**
 		 * @brief "cast": <spell form ID>,<left|right>[,<hold seconds>]. The player casts a spell from a hand as a player does: the spell
 		 * equipped and the hands drawn, then the hand's attack button pressed, held and released as mouse events. One cast at a time.
@@ -411,7 +410,6 @@ namespace Testing
 			}
 		};
 		Cast::State Cast::state;
-
 
 		bool ConsoleCommand(const std::string& a_line, std::string& a_error)
 		{
@@ -1107,7 +1105,9 @@ namespace Testing
 			// CS's outdoor reflection faces there, in play, with no load.
 			RegisterCommand("sky-mode", [](const std::string& a_arg, std::string& a_error) {
 				using Mode = RE::Sky::Mode;
-				const auto mode = a_arg == "interior" ? Mode::kInterior : a_arg == "dome" ? Mode::kSkyDomeOnly : a_arg == "full" ? Mode::kFull : Mode::kNone;
+				const auto mode = a_arg == "interior" ? Mode::kInterior : a_arg == "dome" ? Mode::kSkyDomeOnly :
+				                                                      a_arg == "full"     ? Mode::kFull :
+				                                                                            Mode::kNone;
 				if (mode == Mode::kNone) {
 					a_error = "sky-mode takes interior, dome or full";
 					return false;
@@ -1557,7 +1557,9 @@ namespace Testing
 						vm->DispatchStaticCall("Game", "UpdateTintMaskColors", RE::MakeFunctionArguments(), none);
 					if (!hair && !skin)
 						player->DoReset3D(true);
-					logger::info("[TEST] player-tint: {} {:08X}", hair ? "hair" : skin ? "skin" : "update", argb);
+					logger::info("[TEST] player-tint: {} {:08X}", hair ? "hair" : skin ? "skin" :
+																						 "update",
+						argb);
 				});
 				return true;
 			});
@@ -2013,7 +2015,8 @@ namespace Testing
 				AddTask([id] {
 					auto* reference = RE::TESForm::LookupByID<RE::TESObjectREFR>(id);
 					const bool done = reference && reference->ActivateRef(RE::PlayerCharacter::GetSingleton(), 0, nullptr, 0, false);  // engine-read: a main thread task of the test runner
-					logger::info("[TEST] activate: {:08X} {}", id, !reference ? "not found" : done ? "activated" : "refused");
+					logger::info("[TEST] activate: {:08X} {}", id, !reference ? "not found" : done ? "activated" :
+																									 "refused");
 				});
 				return true;
 			});

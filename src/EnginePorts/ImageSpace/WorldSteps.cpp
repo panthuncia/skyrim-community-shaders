@@ -8,18 +8,16 @@
 #include "EnginePorts/ImageSpace/Core.h"
 #include "EnginePorts/ImageSpace/Draws.h"
 #include "EnginePorts/ImageSpace/Hooks.h"
+#include "EnginePorts/ImageSpace/ImageSpace.h"
 #include "EnginePorts/ImageSpace/MenuSteps.h"
 #include "EnginePorts/ImageSpace/NativePost.h"
 #include "EnginePorts/ImageSpace/NativeSteps.h"
 #include "EnginePorts/ImageSpace/StartSteps.h"
 #include "EnginePorts/ImageSpace/Steps.h"
+#include "EnginePorts/Targets/TargetRef.h"
 #include "Features/DynamicCubemaps.h"
 #include "Globals.h"
 #include "RenderGraph/AnchorPasses.h"
-#include "EnginePorts/ImageSpace/ImageSpace.h"
-#include "RenderGraph/Native/WorldPass.h"
-#include "EnginePorts/Targets/TargetRef.h"
-#include "RenderGraph/Native/Native.h"
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/Frame/Declare.h"
 #include "RenderGraph/Frame/FrameDriver.h"
@@ -28,6 +26,8 @@
 #include "RenderGraph/Frame/Variables.h"
 #include "RenderGraph/FrameAnchors.h"
 #include "RenderGraph/GraphResources.h"
+#include "RenderGraph/Native/Native.h"
+#include "RenderGraph/Native/WorldPass.h"
 
 #include <OpenRenderGraph/Host/HostOptions.h>
 #include <rhi_helpers.h>
@@ -307,8 +307,7 @@ namespace RenderGraph::Engine::ImageSpace
 				// snapshot's frame counter, and only while SSR runs. Without SSR they stay kNORMAL_TAAMASK_SSRMASK, so the history alone cannot name them.
 				for (std::uint16_t h = 0; h < 2; ++h)
 					for (std::uint16_t n = 0; n < 2; ++n) {
-						StepDesc d{ .name = fmt::format("water.blend.h{}.n{}", h, n), .output = Engine(T::kMAIN), .output1 = Engine(h ? T::kWATER_2 : T::kWATER_1),
-							.area = StepArea::Render };
+						StepDesc d{ .name = fmt::format("water.blend.h{}.n{}", h, n), .output = Engine(T::kMAIN), .output1 = Engine(h ? T::kWATER_2 : T::kWATER_1), .area = StepArea::Render };
 						d.inputs[0] = Engine(T::kRAW_WATER);
 						d.inputs[1] = Engine(h ? T::kWATER_1 : T::kWATER_2);
 						d.inputs[2] = Engine(T::kMOTION_VECTOR);
@@ -344,7 +343,7 @@ namespace RenderGraph::Engine::ImageSpace
 			const WorldKey& key;
 			const WorldBuild& build;
 			const StepTexture mainDepth = StepTexture::Engine(kDepthInput | 0);
-			const StepTexture depthCopy = StepTexture::Engine(kDepthInput | 7);    // RenderSSAO's t0 is depth target 7
+			const StepTexture depthCopy = StepTexture::Engine(kDepthInput | 7);   // RenderSSAO's t0 is depth target 7
 			const StepTexture reflections = StepTexture::Engine(kCubeInput | 0);  // CS binds it with its own sampler
 		};
 
@@ -441,8 +440,9 @@ namespace RenderGraph::Engine::ImageSpace
 			for (const bool water : { false, true })
 				RegisterWorldPart(a_build, water, list.steps);
 			const auto& table = a_build.table;
-			logger::info("[ORG] ImageSpace: the RenderWorld scopes are CS passes: {} scope passes ({} SAO levels, contrast level {}), {} water blend passes, for {}x{} "
-						 "(render-size viewports latched per draw), built for the revision starting now",
+			logger::info(
+				"[ORG] ImageSpace: the RenderWorld scopes are CS passes: {} scope passes ({} SAO levels, contrast level {}), {} water blend passes, for {}x{} "
+				"(render-size viewports latched per draw), built for the revision starting now",
 				table->parts[0].count, a_build.saoLevels, a_build.contrastLevel, table->parts[1].count, a_build.width, a_build.height);
 		}
 	}
@@ -520,7 +520,7 @@ namespace RenderGraph::Engine::ImageSpace
 		D3D11_TEXTURE2D_DESC desc{};
 		if (!OwnedDescLike(static_cast<std::int32_t>(a_like), desc))
 			RenderGraph::Fatal("ImageSpace", fmt::format("the texture {} is made like engine target {}, which the engine has not made", a_name,
-				static_cast<std::int32_t>(a_like)));
+												 static_cast<std::int32_t>(a_like)));
 		MakeTransient(a_out, desc, a_name);
 	}
 
@@ -529,17 +529,14 @@ namespace RenderGraph::Engine::ImageSpace
 		D3D11_TEXTURE2D_DESC first{};
 		if (!a_desc(Frame::Inputs(nullptr), first))
 			RenderGraph::Fatal("ImageSpace", fmt::format("{} has no description: the engine target it is made like is missing", a_name));
-		a_out.declared = Frame::DeclareTexture2D(std::string(a_name), std::move(a_dependencies),
-			[a_desc, first](const Frame::Inputs& a_in) {
+		a_out.declared = Frame::DeclareTexture2D(std::string(a_name), std::move(a_dependencies), [a_desc, first](const Frame::Inputs& a_in) {
 				D3D11_TEXTURE2D_DESC desc = first;
 				if (!a_desc(a_in, desc)) {
 					desc = first;
 					desc.Width = desc.Height = 1;
 				}
 				desc.Format = first.Format;
-				return desc;
-			},
-			GraphResources::Options{ .lifetime = GraphResources::Lifetime::History, .birth = Frame::Birth::Zero() });
+				return desc; }, GraphResources::Options{ .lifetime = GraphResources::Lifetime::History, .birth = Frame::Birth::Zero() });
 		a_out.texture = a_out.declared.Get();
 		a_out.format = rhi::helpers::ToRHI(first.Format);
 		a_out.width = first.Width;
@@ -601,8 +598,7 @@ namespace RenderGraph::Engine::ImageSpace
 		// dependency: the render-size viewports are latched at each draw.
 		const auto dependencies = Frame::DependsOn(Frame::Vars::DisplaySize(), Frame::Vars::RenderSize(), Frame::Vars::EngineTargetShapes(),
 			Frame::Vars::EngineImageSpace(), globals::features::dynamicCubemaps.settings.EnabledSSR);
-		world.group.Declare({ PostPart::WorldScopes, PostPart::WorldWater }, dependencies, [](const Frame::Inputs& a_in) { return WorldKeyOf(a_in); },
-			[](WorldBuild& a_build) { BuildWorldSteps(a_build); });
+		world.group.Declare({ PostPart::WorldScopes, PostPart::WorldWater }, dependencies, [](const Frame::Inputs& a_in) { return WorldKeyOf(a_in); }, [](WorldBuild& a_build) { BuildWorldSteps(a_build); });
 	}
 
 	void NoteWorldBegin()

@@ -10,12 +10,12 @@
 #include <d3d11_4.h>
 #include <dxgi1_6.h>
 
-#include "Globals.h"
-#include "RenderGraph/Native/Native.h"
 #include "EnginePorts/Pipeline/StateConversion.h"
+#include "Globals.h"
 #include "RenderGraph/Fatal.h"
-#include "Utils/Switches.h"
+#include "RenderGraph/Native/Native.h"
 #include "Utils/D3D.h"
+#include "Utils/Switches.h"
 
 #include "RenderGraph/Frame/BoundaryCheck.h"
 #include "RenderGraph/Frame/FrameDriver.h"
@@ -63,48 +63,48 @@ namespace RenderGraph::Engine::Tripwire
 
 	// Another plugin's bind: forwarded to its thread's deferred context with handles unwrapped (ForeignDraws), and kept out of the
 	// engine's binds, which CS reads.
-#define TW_FOREIGN(Name, Call)                                                                     \
-	if (const void* const twBinder = Detail::ThroughPatches(_ReturnAddress());                     \
-		auto* const twForeign = ForeignDraws::For(twBinder, false)) {                              \
+#define TW_FOREIGN(Name, Call)                                                                    \
+	if (const void* const twBinder = Detail::ThroughPatches(_ReturnAddress());                    \
+		auto* const twForeign = ForeignDraws::For(twBinder, false)) {                             \
 		[[maybe_unused]] ForeignDraws::Unwrapper twUnwrap{ .caller = twBinder, .method = #Name }; \
-		return twForeign->Call;                                                                    \
+		return twForeign->Call;                                                                   \
 	}
 
 	// Another plugin's getter: answered from its thread's deferred context, where its binds are. The engine's and CS's calls read the
 	// engine's binds.
-#define TW_FOREIGN_READ(Call)                                                                        \
-	if (auto* const twReader = ForeignDraws::Reader(Detail::ThroughPatches(_ReturnAddress())))       \
-		return twReader->Call
+#define TW_FOREIGN_READ(Call)                                                                  \
+	if (auto* const twReader = ForeignDraws::Reader(Detail::ThroughPatches(_ReturnAddress()))) \
+	return twReader->Call
 
 	// Another plugin's maps and queries on its own objects go to the immediate context of its own device
 	// (ForeignDraws' side device), after the compute it recorded before it (RunCompute). An engine handle among the objects drops the
 	// call, since that device cannot reach the engine's resources.
-#define TW_FOREIGN_IMMEDIATE(Drop, Call, ...)                                  \
-	if (twNative)                                                             \
-		if (auto* const twSide = ForeignDraws::NativeImmediate(twCaller)) {   \
-			if (ForeignDraws::AnyHandle({ __VA_ARGS__ })) {                   \
-				NoteDropped(twCaller, twSite.method);                         \
-				Drop;                                                         \
-			}                                                                 \
-			ForeignDraws::RunCompute();                                       \
-			return twSide->Call;                                              \
+#define TW_FOREIGN_IMMEDIATE(Drop, Call, ...)                               \
+	if (twNative)                                                           \
+		if (auto* const twSide = ForeignDraws::NativeImmediate(twCaller)) { \
+			if (ForeignDraws::AnyHandle({ __VA_ARGS__ })) {                 \
+				NoteDropped(twCaller, twSite.method);                       \
+				Drop;                                                       \
+			}                                                               \
+			ForeignDraws::RunCompute();                                     \
+			return twSide->Call;                                            \
 		}
 
 	// Another plugin's copy, update, resolve or mip generation. It goes to the same immediate context or into the plugin's
 	// list, whichever keeps the plugin's order (ForeignDraws::OrderedWork), and is dropped when it writes an engine resource.
-#define TW_FOREIGN_ORDERED(Destination, Source, Call)                                      \
-	if (twNative && ForeignDraws::NativeImmediate(twCaller)) {                            \
-		const ForeignDraws::OrderedWork twWork(twCaller, Destination, Source);            \
-		if (!twWork.context)                                                              \
-			return NoteDropped(twCaller, twSite.method);                                  \
-		return twWork.Call;                                                               \
+#define TW_FOREIGN_ORDERED(Destination, Source, Call)                          \
+	if (twNative && ForeignDraws::NativeImmediate(twCaller)) {                 \
+		const ForeignDraws::OrderedWork twWork(twCaller, Destination, Source); \
+		if (!twWork.context)                                                   \
+			return NoteDropped(twCaller, twSite.method);                       \
+		return twWork.Call;                                                    \
 	}
 
 	// The work outside draws. The native services answer it; without one it trips.
-#define TW_CONTEXT_SITE(Name)                                                                                         \
-	void* const twCaller = const_cast<void*>(                                                                         \
-		Detail::ThroughPatches(_ReturnAddress()));                                                                    \
-	[[maybe_unused]] const Detail::CallSite twSite{ static_cast<std::uint16_t>(Slot::Name), #Name, twCaller };        \
+#define TW_CONTEXT_SITE(Name)                                                                                  \
+	void* const twCaller = const_cast<void*>(                                                                  \
+		Detail::ThroughPatches(_ReturnAddress()));                                                             \
+	[[maybe_unused]] const Detail::CallSite twSite{ static_cast<std::uint16_t>(Slot::Name), #Name, twCaller }; \
 	[[maybe_unused]] const NativeServices* const twNative = NativeOf(core)
 
 	HRESULT STDMETHODCALLTYPE DeviceContextHandle::QueryInterface(REFIID a_riid, void** a_out)
@@ -148,7 +148,7 @@ namespace RenderGraph::Engine::Tripwire
 			return E_INVALIDARG;
 		}
 		if (const auto* hooks = Detail::mapHooks.load(std::memory_order_acquire); hooks && hooks->map && twNative && a_out &&
-			hooks->map(a_resource, a_subresource, a_type, a_flags, a_out))
+																				  hooks->map(a_resource, a_subresource, a_type, a_flags, a_out))
 			return S_OK;
 		if (twNative && twNative->map)
 			return twNative->map(a_resource, a_subresource, a_type, a_flags, a_out);
@@ -169,7 +169,7 @@ namespace RenderGraph::Engine::Tripwire
 		if (DropsUnbacked("Unmap", false, { a_resource }))
 			return;
 		if (const auto* hooks = Detail::mapHooks.load(std::memory_order_acquire); hooks && hooks->unmap && twNative &&
-			hooks->unmap(a_resource, a_subresource))
+																				  hooks->unmap(a_resource, a_subresource))
 			return;
 		if (twNative && twNative->unmap)
 			return twNative->unmap(a_resource, a_subresource);
@@ -971,17 +971,17 @@ namespace RenderGraph::Engine::Tripwire
 	{
 		if (ForeignDraws::For(Detail::ThroughPatches(_ReturnAddress()), false))
 			ForeignDraws::NoteStreamOutput(a_items && std::any_of(a_items, a_items + (std::min)(a_count, static_cast<UINT>(D3D11_SO_BUFFER_SLOT_COUNT)),
-																  [](const ID3D11Buffer* a_buffer) { return a_buffer != nullptr; }));
+														  [](const ID3D11Buffer* a_buffer) { return a_buffer != nullptr; }));
 		TW_FOREIGN(SOSetTargets, SOSetTargets(a_count, twUnwrap.Array(a_items, a_count), a_offsets));
 		core.Trip(static_cast<std::uint16_t>(Slot::SOSetTargets), "SOSetTargets", const_cast<void*>(Detail::ThroughPatches(_ReturnAddress())));
 	}
 
 	// The engine binds nothing at these stages, so only another plugin's calls go anywhere.
-#define TW_PLUGIN_STAGE_BIND(Name, Type)                                                                                              \
-	void STDMETHODCALLTYPE DeviceContextHandle::Name(UINT a_start, UINT a_count, Type* const* a_items)                               \
-	{                                                                                                                                 \
-		TW_FOREIGN(Name, Name(a_start, a_count, twUnwrap.Array(a_items, a_count)));                                                   \
-		core.Trip(static_cast<std::uint16_t>(Slot::Name), #Name, const_cast<void*>(Detail::ThroughPatches(_ReturnAddress())));        \
+#define TW_PLUGIN_STAGE_BIND(Name, Type)                                                                                       \
+	void STDMETHODCALLTYPE DeviceContextHandle::Name(UINT a_start, UINT a_count, Type* const* a_items)                         \
+	{                                                                                                                          \
+		TW_FOREIGN(Name, Name(a_start, a_count, twUnwrap.Array(a_items, a_count)));                                            \
+		core.Trip(static_cast<std::uint16_t>(Slot::Name), #Name, const_cast<void*>(Detail::ThroughPatches(_ReturnAddress()))); \
 	}
 
 	TW_PLUGIN_STAGE_BIND(GSSetShaderResources, ID3D11ShaderResourceView)

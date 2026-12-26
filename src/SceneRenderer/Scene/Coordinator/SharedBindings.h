@@ -15,8 +15,8 @@
 #include <ankerl/unordered_dense.h>
 
 #include "EnginePorts/Textures/GpuTextures.h"
-#include "SceneRenderer/Scene/SceneWake.h"
 #include "SceneRenderer/Scene/Model/Lookups.h"
+#include "SceneRenderer/Scene/SceneWake.h"
 
 namespace SceneRenderer
 {
@@ -64,27 +64,27 @@ namespace SceneRenderer
 			std::array<std::uint64_t, kKinds> requested{};  // views asked of the import lane, by the first kind that asked
 			std::array<std::uint64_t, kKinds> answered{};   // their answers drained, by every kind that waited on the view
 			std::array<std::uint64_t, kKinds> rejected{};
-			std::array<std::uint64_t, kKinds> cached{};     // views served from an answer kept (this one's or the material bindings')
-			std::uint64_t stale = 0;                        // answers to a request made before a reset
+			std::array<std::uint64_t, kKinds> cached{};  // views served from an answer kept (this one's or the material bindings')
+			std::uint64_t stale = 0;                     // answers to a request made before a reset
 			std::uint64_t shadowAdded = 0, shadowRemoved = 0;
-			std::uint64_t projectedCaptures = 0;            // new captures taken by the scene work
-			std::uint64_t masksHeld = 0;                    // a resolved mask kept while its new view is asked for
-			std::uint64_t masksUnheld = 0;                  // a row's mask view not the frame's (FrameGlobals::shadowMaskHeld): asked for unheld
-			std::uint64_t fixedPublished = 0;               // new fixed bindings taken
+			std::uint64_t projectedCaptures = 0;  // new captures taken by the scene work
+			std::uint64_t masksHeld = 0;          // a resolved mask kept while its new view is asked for
+			std::uint64_t masksUnheld = 0;        // a row's mask view not the frame's (FrameGlobals::shadowMaskHeld): asked for unheld
+			std::uint64_t fixedPublished = 0;     // new fixed bindings taken
 			std::uint64_t writtenShared = 0, writtenMasks = 0, writtenShadow = 0;
 		};
 
 		std::shared_ptr<const ProjectedCapture> projectedSeen;  // the Channels::projectedPosted capture last seen
-		std::uint32_t projectedPending = 0;  // bit per texture: its view asked for
+		std::uint32_t projectedPending = 0;                     // bit per texture: its view asked for
 		std::shared_ptr<const DCLF::GpuTextures::FixedBindings> fixed;
 		bool sharedChanged = false;  // a shared entry's owner changed since the binding block was sealed
 		std::vector<Mask> masks;
 		// The masks to look up this pass, each once. Everything else stands while the witnesses below stand.
 		std::vector<std::uint32_t> dirty;
-		std::vector<std::uint64_t> usedSeen;          // the used pipelines as the last pass saw them
-		std::vector<std::uint32_t> techniqueSeen;     // each technique row's bindingVersion then
-		std::uint32_t textureGenerationSeen = ~0u;    // GpuTextures::Generation then
-		std::uint64_t relocationCursor = 0;           // GpuTextures::RelocatedViews' cursor for the frame's shadow mask
+		std::vector<std::uint64_t> usedSeen;        // the used pipelines as the last pass saw them
+		std::vector<std::uint32_t> techniqueSeen;   // each technique row's bindingVersion then
+		std::uint32_t textureGenerationSeen = ~0u;  // GpuTextures::Generation then
+		std::uint64_t relocationCursor = 0;         // GpuTextures::RelocatedViews' cursor for the frame's shadow mask
 		void MarkMask(std::uint32_t a_slot)
 		{
 			if (masks.size() <= a_slot)
@@ -106,7 +106,7 @@ namespace SceneRenderer
 		std::size_t cacheSweep = 0;
 		// Rejections included.
 		ankerl::unordered_dense::map<ID3D11ShaderResourceView*, DCLF::GpuTextures::Binding> arrived;
-		std::uint64_t cookie = 1;  // the requests' since the last reset: an answer with another is stale
+		std::uint64_t cookie = 1;                                      // the requests' since the last reset: an answer with another is stale
 		DCLF::GpuTextures::Replies replies{ &WakeSceneTextureReply };  // an answer wakes the scene pump
 		Stats stats;
 	};

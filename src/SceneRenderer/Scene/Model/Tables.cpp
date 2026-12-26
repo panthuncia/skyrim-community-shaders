@@ -2,8 +2,8 @@
 
 #include "SceneRenderer/Scene/Model/Tables.h"
 
-#include "SceneRenderer/Scene/Coordinator/Internal.h"
 #include "RenderGraph/Fatal.h"
+#include "SceneRenderer/Scene/Coordinator/Internal.h"
 
 #include <ORGModuleServices/Buffers/RangeAllocator.h>
 

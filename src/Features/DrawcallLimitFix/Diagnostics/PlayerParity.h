@@ -6,13 +6,13 @@
 // or when stay developer switches.
 // Compiled out with CS_DCLF_DIAGNOSTICS off: it can't be turned on, and the menu doesn't show it.
 
+#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include <cstdint>
 #include <filesystem>
 #include <memory>
 #include <string>
 #include <string_view>
 #include <vector>
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 
 namespace DCLF::Diagnostics::PlayerParity
 {
@@ -25,13 +25,13 @@ namespace DCLF::Diagnostics::PlayerParity
 	/** @brief One offender: a field of the objects under one reference that changed with no event, counted over the session. */
 	struct Offender
 	{
-		std::uint32_t form = 0;    // the first owning reference's form ID, 0 above any reference's root
+		std::uint32_t form = 0;        // the first owning reference's form ID, 0 above any reference's root
 		std::uint32_t references = 1;  // a property or alpha is shared by every instance of its mesh
-		std::uint8_t type = 0;     // SceneMirror::kTypeNames, or kEvicted
-		std::uint32_t fields = 0;  // the differing fields' bits
-		std::uint64_t count = 0;   // the probes that found them missed
+		std::uint8_t type = 0;         // SceneMirror::kTypeNames, or kEvicted
+		std::uint32_t fields = 0;      // the differing fields' bits
+		std::uint64_t count = 0;       // the probes that found them missed
 		std::uint32_t firstFrame = 0, lastFrame = 0;
-		std::string example;       // the first difference, as the mirror parity logs it
+		std::string example;  // the first difference, as the mirror parity logs it
 	};
 
 	/** @brief The offender kind besides the mirror's record types: a subtree gone with no detach. */
@@ -41,7 +41,7 @@ namespace DCLF::Diagnostics::PlayerParity
 	struct Offenders
 	{
 		std::vector<Offender> entries;
-		std::uint64_t probes = 0;  // checks since the session started
+		std::uint64_t probes = 0;    // checks since the session started
 		std::uint64_t overflow = 0;  // new offenders past the table's limit, counted only
 		std::uint32_t sessionFrame = 0;
 	};

@@ -12,28 +12,28 @@
 //
 // The push block must match FillBlock in src/EnginePorts/Scaleform/Passes.cpp.
 
-#	include "Common/OrgResources.hlsli"
+#include "Common/OrgResources.hlsli"
 
 ORG_PUSH_BLOCK(
-	uint GeometryIndex;   // ByteAddressBuffer: this display's vertices, indices and draw records
-	uint RecordOffset;    // bytes: this draw's ScaleformFillDraw
-	uint Texture0Index;   // Texture2D<float4>: stage 0 (t0)
-	uint Texture1Index;   // stage 1 (t1)
-	uint Texture2Index;   // stage 2 (t2, YUV only)
-	uint Texture3Index;   // stage 3 (t3, YUV only)
-	uint Sampler0Index;   // SamplerState: stage 0's (s0)
-	uint Sampler1Index;   // s1
-	uint Sampler2Index;   // s2
-	uint Sampler3Index;   // s3
+	uint GeometryIndex;  // ByteAddressBuffer: this display's vertices, indices and draw records
+	uint RecordOffset;   // bytes: this draw's ScaleformFillDraw
+	uint Texture0Index;  // Texture2D<float4>: stage 0 (t0)
+	uint Texture1Index;  // stage 1 (t1)
+	uint Texture2Index;  // stage 2 (t2, YUV only)
+	uint Texture3Index;  // stage 3 (t3, YUV only)
+	uint Sampler0Index;  // SamplerState: stage 0's (s0)
+	uint Sampler1Index;  // s1
+	uint Sampler2Index;  // s2
+	uint Sampler3Index;  // s3
 	uint2 PushPadding;)
 
 /** @brief One draw: the game renderer's VSConstants and PSConstants, then where its vertices are. Packed as a cbuffer. */
 struct ScaleformFillDraw
 {
-	float4 mvp[4];     // VSConstants.mvp: two rows for the 2D shaders, the matrix's four memory rows for the 3D ones
-	float4 texgen[4];  // VSConstants.texgen: stage 0's two rows, then stage 1's
-	float4 cxmul;      // PSConstants: the colour transform's multiply, or the solid fill's colour
-	float4 cxadd;      // PSConstants: the colour transform's add
+	float4 mvp[4];      // VSConstants.mvp: two rows for the 2D shaders, the matrix's four memory rows for the 3D ones
+	float4 texgen[4];   // VSConstants.texgen: stage 0's two rows, then stage 1's
+	float4 cxmul;       // PSConstants: the colour transform's multiply, or the solid fill's colour
+	float4 cxadd;       // PSConstants: the colour transform's add
 	uint vertexOffset;  // bytes: the draw's vertex 0 (its base vertex is added to every index)
 	uint vertexStride;  // bytes per vertex: SetVertexData's stride, or 20 for the bitmaps' glyph vertices
 	uint indexOffset;   // bytes: the draw's first index
@@ -48,11 +48,11 @@ static ScaleformFillDraw FillRecord = FillGeometry.Load<ScaleformFillDraw>(Recor
 /** @brief What every fill vertex stage passes on, at fixed locations: each pixel stage reads the ones it uses. */
 struct ScaleformFillVaryings
 {
-	[[vk::location(0)]] float4 color : COLOR0;
-	[[vk::location(1)]] float4 factor : COLOR1;
-	[[vk::location(2)]] float2 tc0 : TEXCOORD0;
-	[[vk::location(3)]] float2 tc1 : TEXCOORD1;
-	float4 position : SV_Position;
+	[[vk::location(0)]] float4 color: COLOR0;
+	[[vk::location(1)]] float4 factor: COLOR1;
+	[[vk::location(2)]] float2 tc0: TEXCOORD0;
+	[[vk::location(3)]] float2 tc1: TEXCOORD1;
+	float4 position: SV_Position;
 };
 
 /** @brief The byte address of the vertex SV_VertexID names, through the index list when the draw has one. */

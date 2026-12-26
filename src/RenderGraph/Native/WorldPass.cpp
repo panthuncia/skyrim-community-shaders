@@ -11,7 +11,6 @@
 #include "Snapshot/FrameCamera.h"
 #include "Snapshot/Publication.h"
 
-
 namespace RenderGraph::Engine::Native::WorldPass
 {
 	namespace

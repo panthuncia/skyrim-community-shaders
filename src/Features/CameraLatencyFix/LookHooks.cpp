@@ -1,8 +1,8 @@
 #include "Features/CameraLatencyFix/LookHooks.h"
 
+#include "EnginePorts/CodeCheck.h"
 #include "Features/CameraLatencyFix/InputTap.h"
 #include "Features/CameraLatencyFix/UpdateChain.h"
-#include "EnginePorts/CodeCheck.h"
 
 #include <ankerl/unordered_dense.h>
 

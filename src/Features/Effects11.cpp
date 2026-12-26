@@ -8,9 +8,9 @@
 #include "Effects11/Editor/Effects11Editor.h"
 #include "Effects11/EffectManager.h"
 #include "Effects11/Passes/FxRuntime.h"
-#include "Effects11/SunRaysPasses.h"
 #include "Effects11/PresetManager.h"
 #include "Effects11/SettingManager.h"
+#include "Effects11/SunRaysPasses.h"
 #include "Effects11/WeatherManager.h"
 
 #include "CloudShadows.h"
@@ -999,7 +999,6 @@ void Effects11::CheckCommonData()
 
 	static Util::FrameChecker checker;
 	if (checker.IsNewFrame()) {
-
 		auto& settingManager = SettingManager::GetSingleton();
 		auto& effectManager = EffectManager::GetSingleton();
 

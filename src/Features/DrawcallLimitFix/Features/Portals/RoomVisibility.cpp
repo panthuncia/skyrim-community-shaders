@@ -1,10 +1,10 @@
 // RoomVisibility: the detour of Main::IsRoomVisible's three calls (job threads), answered from PortalViews' VisibleSet while DCLF runs.
 #include "Features/DrawcallLimitFix/Features/Portals/RoomVisibility.h"
 
-#include "SceneRenderer/EngineAccess/EngineAccess.h"
-#include "SceneRenderer/EngineAccess/HookSites.h"
 #include "Features/DrawcallLimitFix/Features/Portals/PortalViews.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include "SceneRenderer/EngineAccess/EngineAccess.h"
+#include "SceneRenderer/EngineAccess/HookSites.h"
 
 #include <array>
 #include <atomic>

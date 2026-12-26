@@ -37,110 +37,111 @@ static bool cs_IsFiniteMatrix(const Matrix& a_matrix)
 
 namespace StreamlineDetail
 {
-bool cs_BuildConstants(sl::Constants& a_consts, uint32_t a_outputWidth, uint32_t a_outputHeight,
-	float a_jitterX, float a_jitterY)
-{
-	a_consts = {};
-	a_consts.cameraAspectRatio = static_cast<float>(a_outputWidth) / static_cast<float>(a_outputHeight);
-	a_consts.cameraFOV = Util::GetVerticalFOVRad();
-	a_consts.cameraNear = Snapshot::Core().cameraNear;
-	a_consts.cameraFar = Snapshot::Core().cameraFar;
+	bool cs_BuildConstants(sl::Constants& a_consts, uint32_t a_outputWidth, uint32_t a_outputHeight,
+		float a_jitterX, float a_jitterY)
+	{
+		a_consts = {};
+		a_consts.cameraAspectRatio = static_cast<float>(a_outputWidth) / static_cast<float>(a_outputHeight);
+		a_consts.cameraFOV = Util::GetVerticalFOVRad();
+		a_consts.cameraNear = Snapshot::Core().cameraNear;
+		a_consts.cameraFar = Snapshot::Core().cameraFar;
 
-	auto viewMatrix = Snapshot::FrameCamera::Main().GetCameraViewInverse().Transpose();
-	auto cameraViewToClip = Snapshot::FrameCamera::Main().GetCameraProjUnjittered().Transpose();
+		auto viewMatrix = Snapshot::FrameCamera::Main().GetCameraViewInverse().Transpose();
+		auto cameraViewToClip = Snapshot::FrameCamera::Main().GetCameraProjUnjittered().Transpose();
 
-	a_consts.cameraMotionIncluded = sl::Boolean::eTrue;
-	a_consts.cameraPinholeOffset = { 0.f, 0.f };
-	a_consts.cameraRight = { viewMatrix._11, viewMatrix._12, viewMatrix._13 };
-	a_consts.cameraUp = { viewMatrix._21, viewMatrix._22, viewMatrix._23 };
-	a_consts.cameraFwd = { viewMatrix._31, viewMatrix._32, viewMatrix._33 };
-	const auto cameraPosAdjust = Snapshot::FrameCamera::Main().GetCameraPosAdjust();
-	a_consts.cameraPos = *reinterpret_cast<const sl::float3*>(&cameraPosAdjust);
-	a_consts.cameraViewToClip = *reinterpret_cast<const sl::float4x4*>(&cameraViewToClip);
-	a_consts.depthInverted = sl::Boolean::eFalse;
+		a_consts.cameraMotionIncluded = sl::Boolean::eTrue;
+		a_consts.cameraPinholeOffset = { 0.f, 0.f };
+		a_consts.cameraRight = { viewMatrix._11, viewMatrix._12, viewMatrix._13 };
+		a_consts.cameraUp = { viewMatrix._21, viewMatrix._22, viewMatrix._23 };
+		a_consts.cameraFwd = { viewMatrix._31, viewMatrix._32, viewMatrix._33 };
+		const auto cameraPosAdjust = Snapshot::FrameCamera::Main().GetCameraPosAdjust();
+		a_consts.cameraPos = *reinterpret_cast<const sl::float3*>(&cameraPosAdjust);
+		a_consts.cameraViewToClip = *reinterpret_cast<const sl::float4x4*>(&cameraViewToClip);
+		a_consts.depthInverted = sl::Boolean::eFalse;
 
-	sl::recalculateCameraMatrices(a_consts);
+		sl::recalculateCameraMatrices(a_consts);
 
-	// Translate between the current and previous camera-relative origins before reprojection.
-	// Streamline applies jitter separately, so both matrices remain unjittered.
-	Matrix curVP = Snapshot::FrameCamera::Main().GetCameraViewProjUnjittered().Transpose();
-	Matrix prevVP = Snapshot::FrameCamera::Main().GetCameraPreviousViewProjUnjittered().Transpose();
-	const auto& posAdj = Snapshot::FrameCamera::Main().GetCameraPosAdjust();
-	const auto& prevPosAdj = Snapshot::FrameCamera::Main().GetCameraPreviousPosAdjust();
-	Matrix camDelta = Matrix::CreateTranslation(posAdj.x - prevPosAdj.x, posAdj.y - prevPosAdj.y, posAdj.z - prevPosAdj.z);
-	// A camera cut or load (State::RequestHistoryReset, upstream #2354) resets the history.
-	a_consts.reset = globals::state->ShouldResetHistory() ? sl::Boolean::eTrue : sl::Boolean::eFalse;
-	Matrix clipToPrevClip = curVP.Invert() * camDelta * prevVP;
-	Matrix prevClipToClip = clipToPrevClip.Invert();
+		// Translate between the current and previous camera-relative origins before reprojection.
+		// Streamline applies jitter separately, so both matrices remain unjittered.
+		Matrix curVP = Snapshot::FrameCamera::Main().GetCameraViewProjUnjittered().Transpose();
+		Matrix prevVP = Snapshot::FrameCamera::Main().GetCameraPreviousViewProjUnjittered().Transpose();
+		const auto& posAdj = Snapshot::FrameCamera::Main().GetCameraPosAdjust();
+		const auto& prevPosAdj = Snapshot::FrameCamera::Main().GetCameraPreviousPosAdjust();
+		Matrix camDelta = Matrix::CreateTranslation(posAdj.x - prevPosAdj.x, posAdj.y - prevPosAdj.y, posAdj.z - prevPosAdj.z);
+		// A camera cut or load (State::RequestHistoryReset, upstream #2354) resets the history.
+		a_consts.reset = globals::state->ShouldResetHistory() ? sl::Boolean::eTrue : sl::Boolean::eFalse;
+		Matrix clipToPrevClip = curVP.Invert() * camDelta * prevVP;
+		Matrix prevClipToClip = clipToPrevClip.Invert();
 
-	// Matrix::Invert() yields NaN/inf when the source is singular, which the cached view-projection
-	// is on transient frames -- a camera cut, a menu, the frame after a load. Feeding Streamline
-	// valid constants every frame matters more than describing the motion of a frame whose
-	// matrices do not exist yet, so substitute identity below rather than skipping the evaluate.
-	const bool reprojectionFinite = cs_IsFiniteMatrix(clipToPrevClip) && cs_IsFiniteMatrix(prevClipToClip);
-	if (!reprojectionFinite) {
-		// Substitute identity -- "no camera motion this frame" -- rather than feeding Streamline NaN.
-		// Deliberately NOT a temporal reset: a reset wipes the upscaler's history, and doing that on
-		// a transient frame costs far more (visible shimmer on hair and grass, which carry the most
-		// high-frequency detail) than one frame of slightly wrong reprojection.
-		clipToPrevClip = Matrix::Identity;
-		prevClipToClip = Matrix::Identity;
-		{
-			static uint32_t s_singularCount = 0u;
-			static uint32_t s_nextReport = 1u;
-			if (++s_singularCount >= s_nextReport) {
-				s_nextReport = s_singularCount * 8u;
-				logger::warn("[Streamline] singular camera reprojection matrices on {} frame(s) so far", s_singularCount);
+		// Matrix::Invert() yields NaN/inf when the source is singular, which the cached view-projection
+		// is on transient frames -- a camera cut, a menu, the frame after a load. Feeding Streamline
+		// valid constants every frame matters more than describing the motion of a frame whose
+		// matrices do not exist yet, so substitute identity below rather than skipping the evaluate.
+		const bool reprojectionFinite = cs_IsFiniteMatrix(clipToPrevClip) && cs_IsFiniteMatrix(prevClipToClip);
+		if (!reprojectionFinite) {
+			// Substitute identity -- "no camera motion this frame" -- rather than feeding Streamline NaN.
+			// Deliberately NOT a temporal reset: a reset wipes the upscaler's history, and doing that on
+			// a transient frame costs far more (visible shimmer on hair and grass, which carry the most
+			// high-frequency detail) than one frame of slightly wrong reprojection.
+			clipToPrevClip = Matrix::Identity;
+			prevClipToClip = Matrix::Identity;
+			{
+				static uint32_t s_singularCount = 0u;
+				static uint32_t s_nextReport = 1u;
+				if (++s_singularCount >= s_nextReport) {
+					s_nextReport = s_singularCount * 8u;
+					logger::warn("[Streamline] singular camera reprojection matrices on {} frame(s) so far", s_singularCount);
+				}
 			}
 		}
-	}
-	a_consts.clipToPrevClip = *reinterpret_cast<const sl::float4x4*>(&clipToPrevClip);
-	a_consts.prevClipToClip = *reinterpret_cast<const sl::float4x4*>(&prevClipToClip);
+		a_consts.clipToPrevClip = *reinterpret_cast<const sl::float4x4*>(&clipToPrevClip);
+		a_consts.prevClipToClip = *reinterpret_cast<const sl::float4x4*>(&prevClipToClip);
 
-	a_consts.jitterOffset = { -a_jitterX, -a_jitterY };
-	a_consts.mvecScale = { 1.0f, 1.0f };
-	a_consts.motionVectors3D = sl::Boolean::eFalse;
-	a_consts.motionVectorsInvalidValue = FLT_MIN;
-	a_consts.orthographicProjection = sl::Boolean::eFalse;
-	a_consts.motionVectorsDilated = sl::Boolean::eFalse;
-	a_consts.motionVectorsJittered = sl::Boolean::eFalse;
+		a_consts.jitterOffset = { -a_jitterX, -a_jitterY };
+		a_consts.mvecScale = { 1.0f, 1.0f };
+		a_consts.motionVectors3D = sl::Boolean::eFalse;
+		a_consts.motionVectorsInvalidValue = FLT_MIN;
+		a_consts.orthographicProjection = sl::Boolean::eFalse;
+		a_consts.motionVectorsDilated = sl::Boolean::eFalse;
+		a_consts.motionVectorsJittered = sl::Boolean::eFalse;
 
-	// Reject singular engine matrices before passing constants to Streamline.
-	const bool matricesFinite = cs_IsFiniteMatrix(cameraViewToClip) &&
-	                            cs_IsFiniteMatrix(clipToPrevClip) &&
-	                            cs_IsFiniteMatrix(prevClipToClip);
-	const bool basisFinite = std::isfinite(a_consts.cameraRight.x) &&
-	                         std::isfinite(a_consts.cameraRight.y) &&
-	                         std::isfinite(a_consts.cameraRight.z) &&
-	                         std::isfinite(a_consts.cameraUp.x) &&
-	                         std::isfinite(a_consts.cameraUp.y) &&
-	                         std::isfinite(a_consts.cameraUp.z) &&
-	                         std::isfinite(a_consts.cameraFwd.x) &&
-	                         std::isfinite(a_consts.cameraFwd.y) &&
-	                         std::isfinite(a_consts.cameraFwd.z);
-	const bool scalarsFinite = std::isfinite(a_consts.cameraAspectRatio) &&
-	                           std::isfinite(a_consts.cameraFOV) &&
-	                           std::isfinite(a_consts.cameraNear) &&
-	                           std::isfinite(a_consts.cameraFar);
-	static bool s_cameraDataInvalid = false;
-	if (!matricesFinite || !basisFinite || !scalarsFinite) {
-		if (!s_cameraDataInvalid) {
-			s_cameraDataInvalid = true;
-			logger::warn("[Streamline] skipping evaluate: invalid camera constants "
-				"(matrices={} basis={} scalars={} proj=[{},{},{},{},{},{}])",
-				matricesFinite, basisFinite, scalarsFinite,
-				cameraViewToClip._11, cameraViewToClip._22, cameraViewToClip._33,
-				cameraViewToClip._34, cameraViewToClip._43, cameraViewToClip._44);
+		// Reject singular engine matrices before passing constants to Streamline.
+		const bool matricesFinite = cs_IsFiniteMatrix(cameraViewToClip) &&
+		                            cs_IsFiniteMatrix(clipToPrevClip) &&
+		                            cs_IsFiniteMatrix(prevClipToClip);
+		const bool basisFinite = std::isfinite(a_consts.cameraRight.x) &&
+		                         std::isfinite(a_consts.cameraRight.y) &&
+		                         std::isfinite(a_consts.cameraRight.z) &&
+		                         std::isfinite(a_consts.cameraUp.x) &&
+		                         std::isfinite(a_consts.cameraUp.y) &&
+		                         std::isfinite(a_consts.cameraUp.z) &&
+		                         std::isfinite(a_consts.cameraFwd.x) &&
+		                         std::isfinite(a_consts.cameraFwd.y) &&
+		                         std::isfinite(a_consts.cameraFwd.z);
+		const bool scalarsFinite = std::isfinite(a_consts.cameraAspectRatio) &&
+		                           std::isfinite(a_consts.cameraFOV) &&
+		                           std::isfinite(a_consts.cameraNear) &&
+		                           std::isfinite(a_consts.cameraFar);
+		static bool s_cameraDataInvalid = false;
+		if (!matricesFinite || !basisFinite || !scalarsFinite) {
+			if (!s_cameraDataInvalid) {
+				s_cameraDataInvalid = true;
+				logger::warn(
+					"[Streamline] skipping evaluate: invalid camera constants "
+					"(matrices={} basis={} scalars={} proj=[{},{},{},{},{},{}])",
+					matricesFinite, basisFinite, scalarsFinite,
+					cameraViewToClip._11, cameraViewToClip._22, cameraViewToClip._33,
+					cameraViewToClip._34, cameraViewToClip._43, cameraViewToClip._44);
+			}
+			return false;
 		}
-		return false;
-	}
-	if (s_cameraDataInvalid) {
-		s_cameraDataInvalid = false;
-		logger::info("[Streamline] camera constants became valid; evaluations resumed");
-	}
+		if (s_cameraDataInvalid) {
+			s_cameraDataInvalid = false;
+			logger::info("[Streamline] camera constants became valid; evaluations resumed");
+		}
 
-	return true;
-}
+		return true;
+	}
 }  // namespace StreamlineDetail
 
 namespace StreamlineDetail

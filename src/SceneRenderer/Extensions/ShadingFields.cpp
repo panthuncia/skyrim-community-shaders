@@ -1,13 +1,13 @@
 // The shading fields' entries, the published entry classes, and the frame start's calls into the fields.
 
 #include "SceneRenderer/Extensions/ShadingFields.h"
-#include "StallProbe.h"
-#include "Utils/Zones.h"
 #include "SceneRenderer/Extensions/ObjectContributors.h"
 #include "SceneRenderer/Gpu/FrameValues.h"
 #include "SceneRenderer/Runtime/KeptState.h"
 #include "SceneRenderer/Scene/FrameView/FrameView.h"
 #include "SceneRenderer/Scene/Model/Tables.h"
+#include "StallProbe.h"
+#include "Utils/Zones.h"
 
 #include <array>
 #include <cstdint>

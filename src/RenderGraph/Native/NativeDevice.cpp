@@ -1,12 +1,12 @@
 // The native device and its queues: BasicRHI device creation (features DXVK enabled, Streamline), stage 3's device and
 // swap chain entry, the device handle's IDXGIDevice1, the queue lock, and the device's lifetime (g_device, Shutdown).
 
-#include "RenderGraph/Native/NativeDeviceInternal.h"
 #include "EnginePorts/Tripwire/ForeignDraws/DxvkInterop.h"
-#include "RenderGraph/Native/PluginPresents.h"
 #include "Features/RemoteControl/GpuCounters.h"
 #include "RenderGraph/DeviceFeatures.h"
 #include "RenderGraph/GraphSwitches.h"
+#include "RenderGraph/Native/NativeDeviceInternal.h"
+#include "RenderGraph/Native/PluginPresents.h"
 #include "RenderGraph/Validation/Memcheck.h"
 #include "Utils/SystemInfo.h"
 #include "Utils/VulkanLayers.h"
@@ -599,8 +599,9 @@ namespace RenderGraph::Engine::Native
 		::RenderGraph::RequireDeviceFeatures(state->Rhi());
 		state->validation = Switches::On("CS_ORG_NATIVE_VALIDATION");
 		if (state->validation)
-			logger::info("[ORG native] validation: VK_LAYER_KHRONOS_validation requested (BasicRHI warns above when the layer is missing); its warnings and "
-						 "errors are logged as \"Vulkan validation: ...\" lines, drained at every present");
+			logger::info(
+				"[ORG native] validation: VK_LAYER_KHRONOS_validation requested (BasicRHI warns above when the layer is missing); its warnings and "
+				"errors are logged as \"Vulkan validation: ...\" lines, drained at every present");
 		state->graphics = state->Rhi().GetQueue(rhi::QueueKind::Graphics);
 		if (!OnD3D12()) {
 			// BasicRHI's accesses to the graphics queue take the lock the queue's other users take.

@@ -3,9 +3,9 @@
 // volk must precede every Vulkan header in this translation unit.
 #include <rhi_interop_vulkan.h>
 
+#include "EnginePorts/Textures/GpuTextures.h"
 #include "Features/CloudShadows.h"
 #include "Features/CloudShadows/CloudShadowsPasses.h"
-#include "EnginePorts/Textures/GpuTextures.h"
 #include "Features/ExponentialHeightFog.h"
 #include "Features/IBL.h"
 #include "Features/IBL/IBLPasses.h"
@@ -20,8 +20,8 @@
 #include "Features/ViewAtmosphere/ViewAtmospherePasses.h"
 #include "Globals.h"
 #include "RenderGraph/AnchorPasses.h"
-#include "RenderGraph/Fatal.h"
 #include "RenderGraph/ComputeProgram.h"
+#include "RenderGraph/Fatal.h"
 #include "RenderGraph/Frame/Declare.h"
 #include "RenderGraph/Frame/Observed.h"
 #include "RenderGraph/Frame/TemporalHistory.h"
@@ -37,8 +37,8 @@
 #include "Utils/Logging.h"
 
 #include <OpenRenderGraph/Host/HostAccess.h>
-#include <Render/PassBuilders.h>
 #include <Render/LatchBlock.h>
+#include <Render/PassBuilders.h>
 #include <RenderPasses/Base/TypedRenderGraphPass.h>
 #include <Resources/Buffers/Buffer.h>
 
@@ -199,8 +199,8 @@ struct ViewAtmosphereReflection::Impl
 	RenderGraph::Frame::DeclaredClientOf<const ReflectionInputs> client;
 	RenderGraph::Frame::Observed<ReflectionInputs> observed{ "ViewAtmosphere.Reflection" };
 
-	bool transportWritten = false;  // the sky SH holds a run's output, so it is cleared when the medium stops
-	bool reportedRun = false;       // the first run is logged once
+	bool transportWritten = false;        // the sky SH holds a run's output, so it is cleared when the medium stops
+	bool reportedRun = false;             // the first run is logged once
 	std::uint64_t ranFrame = UINT64_MAX;  // the render frame (FrameClock) whose first cubemap render ran the client
 	// The medium runs with the reflection's faces, once a game update. Its flags are the key.
 	RenderGraph::Frame::TemporalHistory mediumHistory{ RenderGraph::Frame::HistoryClock::GameUpdate };
@@ -228,8 +228,7 @@ struct ViewAtmosphereReflection::Impl
 		transmittance = DeclareTexture3D(std::string(kTransmittanceId), Dependencies{}, [](const Inputs&) { return MediumDesc(); }, persistent(Birth::Value({ 1.0f, 1.0f, 1.0f, 1.0f })));
 		skySH = DeclareTexture2D(std::string(kSkySHId), Dependencies{}, [](const Inputs&) { return SkySHDesc(); }, persistent(Birth::Zero()));
 		luminanceHistory = DeclareTexture3D("ViewAtmosphere::ReflectionLuminanceHistory", Dependencies{}, [](const Inputs&) { return MediumDesc(); }, persistent(Birth::Zero()));
-		transmittanceHistory = DeclareTexture3D("ViewAtmosphere::ReflectionTransmittanceHistory", Dependencies{}, [](const Inputs&) { return MediumDesc(); },
-			persistent(Birth::Value({ 1.0f, 1.0f, 1.0f, 1.0f })));
+		transmittanceHistory = DeclareTexture3D("ViewAtmosphere::ReflectionTransmittanceHistory", Dependencies{}, [](const Inputs&) { return MediumDesc(); }, persistent(Birth::Value({ 1.0f, 1.0f, 1.0f, 1.0f })));
 		D3D11_BUFFER_DESC bufferDesc{};
 		bufferDesc.Usage = D3D11_USAGE_DEFAULT;
 		bufferDesc.BindFlags = D3D11_BIND_SHADER_RESOURCE;

@@ -31,14 +31,10 @@ namespace SceneRenderer::Draws
 
 	DeclaredTexture2D DeclareDrawIds()
 	{
-		auto ids = DeclareTexture2D("cs.dclf.draw-ids", DependsOn(Vars::DisplaySize(), Vars::RenderSize()),
-			[](const Inputs& a_in) {
+		auto ids = DeclareTexture2D("cs.dclf.draw-ids", DependsOn(Vars::DisplaySize(), Vars::RenderSize()), [](const Inputs& a_in) {
 				const auto size = Vars::WorldSize(a_in);
 				return D3D11_TEXTURE2D_DESC{ .Width = size.width, .Height = size.height, .MipLevels = 1, .ArraySize = 1, .Format = kFamilyIdFormat, .SampleDesc = { .Count = 1 },
-					.Usage = D3D11_USAGE_DEFAULT, .BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE };
-			},
-			::GraphResources::Options{ .lifetime = ::GraphResources::Lifetime::Persistent },
-			ExistsWhen(DependsOn(Vars::Interior()), [](const Inputs& a_in) { return !a_in.Get(Vars::Interior()); }));
+					.Usage = D3D11_USAGE_DEFAULT, .BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE }; }, ::GraphResources::Options{ .lifetime = ::GraphResources::Lifetime::Persistent }, ExistsWhen(DependsOn(Vars::Interior()), [](const Inputs& a_in) { return !a_in.Get(Vars::Interior()); }));
 		if (!ids || !*ids)
 			::RenderGraph::Fatal("Drawcall Limit Fix", "the ID target could not be made");
 		return ids;
@@ -56,8 +52,7 @@ namespace SceneRenderer::Draws
 		const auto sized = [&](const char* a_name, std::uint32_t (*a_words)(std::uint32_t, std::uint32_t)) {
 			return DeclareBuffer(a_name, ScreenAndExterior(), [a_words](const Inputs& a_in) {
 				const auto size = Vars::WorldSize(a_in);
-				return WordsDesc(a_in.Get(Vars::Interior()) ? 1u : a_words(size.width, size.height));
-			}, options);
+				return WordsDesc(a_in.Get(Vars::Interior()) ? 1u : a_words(size.width, size.height)); }, options);
 		};
 		auto made = std::make_shared<FoliageBuffers>();
 		made->records = fixed("cs.dclf.foliage-records", kNumbers * kRecordBytes / 4);

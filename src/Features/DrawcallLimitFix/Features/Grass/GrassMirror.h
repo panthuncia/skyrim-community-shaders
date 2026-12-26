@@ -26,7 +26,7 @@ namespace DCLF::Features::Grass
 	/** @brief A grass shape's renderer mesh, or a Grass Optimizations LOD mesh. */
 	struct MeshSource
 	{
-		const void* key = nullptr;  // the BSGraphics::TriShape, or the LOD mesh entry
+		const void* key = nullptr;                               // the BSGraphics::TriShape, or the LOD mesh entry
 		winrt::com_ptr<ID3D11Buffer> vertexBuffer, indexBuffer;  // held from the sink on, and leased again after a move
 		std::uint64_t vertexDesc = 0;
 		std::uint32_t indexCount = 0, vertexCount = 0;
@@ -150,7 +150,7 @@ namespace DCLF::Features::Grass
 		MeshSource source;
 		GrassInstances::MeshRow row;
 		std::shared_ptr<const void> vertexOwner, indexOwner;  // GpuResources leases
-		std::uint32_t arenaIndices = 0;  // its range of the index arena, from row.firstIndex (MeshArenaIndices)
+		std::uint32_t arenaIndices = 0;                       // its range of the index arena, from row.firstIndex (MeshArenaIndices)
 		bool resolved = false, failed = false;
 	};
 
@@ -290,7 +290,7 @@ namespace DCLF::Features::Grass
 		Buckets buckets;
 		ankerl::unordered_dense::map<BucketKey, std::uint32_t, BucketKeyHash> bucketIndex;
 		std::vector<const void*> slotShapes;  // null when free
-		std::vector<Group> groups;  // by shape slot
+		std::vector<Group> groups;            // by shape slot
 		std::vector<std::uint32_t> freeSlots, changedSlots;
 		std::vector<std::uint8_t> slotChanged;
 		std::vector<std::uint32_t> freeBuckets, changedBuckets;
@@ -303,7 +303,7 @@ namespace DCLF::Features::Grass
 		// writes every mesh's range again each frame before the draws, so a range can change owners between two commits.
 		std::map<std::uint32_t, std::uint32_t> freeIndices;  // first to count, coalesced
 		std::uint32_t indexEnd = 0;
-		std::uint32_t arenaIndices = 0;  // what the arena of the last TakeChanges held
+		std::uint32_t arenaIndices = 0;           // what the arena of the last TakeChanges held
 		std::vector<std::uint32_t> arenaWaiting;  // slots of meshes that found no room
 		std::uint32_t instanceSlots = 0;
 		std::uint64_t instanceCount = 0;

@@ -41,27 +41,28 @@
 #include "Snapshot/ShadowCameras.h"
 
 #include "EngineFixes/LandscapeSeamsFix.h"
-#include "EnginePorts/Textures/GpuTextures.h"
-#include "Features/LightLimitFix.h"
-#include "Features/HairSpecular.h"
-#include "Features/LinearLighting.h"
-#include "Globals.h"
 #include "EnginePorts/ImageSpace/ImageSpace.h"
-#include "RenderGraph/Native/Native.h"
-#include "RenderGraph/Native/WorldPass.h"
 #include "EnginePorts/Pipeline/Descriptions.h"
 #include "EnginePorts/Scaleform/Scaleform.h"
 #include "EnginePorts/Skeleton/Skeleton.h"
+#include "EnginePorts/Textures/GpuTextures.h"
 #include "EnginePorts/Tripwire/Tripwire.h"
 #include "EnginePorts/UiTargets.h"
+#include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include "Features/HairSpecular.h"
+#include "Features/LightLimitFix.h"
+#include "Features/LinearLighting.h"
+#include "Globals.h"
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/Frame/FrameDriver.h"
 #include "RenderGraph/Frame/MemoryDemand.h"
 #include "RenderGraph/Frame/Variables.h"
 #include "RenderGraph/FrameClock.h"
+#include "RenderGraph/Native/Native.h"
+#include "RenderGraph/Native/WorldPass.h"
 #include "RenderGraph/PublishedResources.h"
-#include "SceneRenderer/Settings/Switches.h"
 #include "SceneRenderer/Render/Dropped.h"
+#include "SceneRenderer/Settings/Switches.h"
 #include "ShaderCache.h"
 #include "Snapshot/CoreFrame.h"
 #include "Snapshot/EngineReads.h"
@@ -69,7 +70,6 @@
 #include "TruePBR.h"
 #include "TruePBR/BSLightingShaderMaterialPBRLandscape.h"
 #include "Utils/Logging.h"
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 
 #include <algorithm>
 #include <atomic>
@@ -518,7 +518,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			}
 			WorldRows(a_facts.world, a_in.eye, &geometry.vs.floats[vsLayout.offset[kVSWorld]]);
 			WorldRows(a_facts.previousWorld, a_in.localMap ? RE::NiPoint3{} : a_in.havePrevious ? a_in.previousEye :
-																									 a_in.eye,
+																								  a_in.eye,
 				&geometry.vs.floats[vsLayout.offset[kVSPreviousWorld]]);
 			const auto& shading = a_facts.shading;
 			for (std::uint32_t i = 0; i < 4; ++i)
@@ -1503,10 +1503,13 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			const bool test = a_property.flags.any(Flag::kZBufferTest), write = a_property.flags.any(Flag::kZBufferWrite);
 			// SetupGeometry applies the depth flags to every pass but a decal's, which keeps its group's mode.
 			const bool lightingDecal = !a_effect && a_property.flags.any(Flag::kDecal, Flag::kDynamicDecal);
-			state.depth = lightingDecal ? 3u : test ? (write ? 3u : 1u) : 0u;
+			state.depth = lightingDecal ? 3u : test ? (write ? 3u : 1u) :
+			                                          0u;
 			state.cull = a_property.flags.any(Flag::kTwoSided) ? 0u : 1u;
 			// A blended Lighting draw into kMAIN writes the first target alone (mode 11), as the engine's do (the eyes and the blended decals).
-			state.write = a_effect ? 11u : a_target == kFramebufferTarget ? 12u : state.blend ? 11u : 1u;
+			state.write = a_effect ? 11u : a_target == kFramebufferTarget ? 12u :
+			                           state.blend                        ? 11u :
+			                                                                1u;
 			return state;
 		}
 
@@ -2184,8 +2187,8 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			std::uint64_t renders = 0;
 			std::array<bool, 8> schemesLogged{};  // a scheme's first native render with passes is logged
 			std::array<std::uint64_t, 8> schemeRenders{};
-			std::uint64_t building = 0;   // draws left out while their programs build
-			std::uint64_t streaming = 0;  // draws left out while a texture streams in
+			std::uint64_t building = 0;         // draws left out while their programs build
+			std::uint64_t streaming = 0;        // draws left out while a texture streams in
 			std::uint64_t placesFrame = ~0ull;  // the frame placesUsed counts
 			std::uint32_t placesUsed = 0;       // the menu scene places this frame's renders took (kMenuScenePlaces)
 		};
@@ -2354,8 +2357,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 					hosts[0].push_back(v.geometry);
 				else
 					a_out.push_back({ v.geometry });
-			}
-			else if (v.group >= 0)
+			} else if (v.group >= 0)
 				groups[static_cast<std::size_t>(v.group)].push_back(v.geometry);
 			else
 				list.push_back(v.geometry);

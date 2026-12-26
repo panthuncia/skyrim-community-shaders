@@ -31,10 +31,10 @@
 
 #include <atomic>
 #include <bit>
-#include <mutex>
-#include <unordered_map>
 #include <chrono>
 #include <cstring>
+#include <mutex>
+#include <unordered_map>
 
 namespace SceneRenderer::SceneCapture
 {

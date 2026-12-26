@@ -7,16 +7,16 @@
 #include "Common/OrgResources.hlsli"
 #include "FlickerScope/Common.hlsli"
 
-#define INGEST_RESOURCES(X)                                \
-	X(SRV, Texture2D<float4>, SourceTexture, 0)            \
-	X(SRV, Texture2D<float>, DepthTexture, 1)              \
-	X(SRV, Texture2D<float2>, MotionTexture, 2)            \
-	X(UAV, RWTexture2DArray<unorm float4>, ColorRing, 0)   \
-	X(UAV, RWTexture2DArray<float>, DepthRing, 1)          \
-	X(UAV, RWTexture2DArray<float2>, MotionRing, 2)        \
-	X(UAV, RWStructuredBuffer<uint>, ListBuffer, 3)        \
-	X(UAV, RWTexture2DArray<unorm float4>, CropRing, 4)    \
-	X(SAMPLER, SamplerState, LinearSampler, 0)             \
+#define INGEST_RESOURCES(X)                              \
+	X(SRV, Texture2D<float4>, SourceTexture, 0)          \
+	X(SRV, Texture2D<float>, DepthTexture, 1)            \
+	X(SRV, Texture2D<float2>, MotionTexture, 2)          \
+	X(UAV, RWTexture2DArray<unorm float4>, ColorRing, 0) \
+	X(UAV, RWTexture2DArray<float>, DepthRing, 1)        \
+	X(UAV, RWTexture2DArray<float2>, MotionRing, 2)      \
+	X(UAV, RWStructuredBuffer<uint>, ListBuffer, 3)      \
+	X(UAV, RWTexture2DArray<unorm float4>, CropRing, 4)  \
+	X(SAMPLER, SamplerState, LinearSampler, 0)           \
 	X(LATCH, FrameConstants, Frame, 0)
 ORG_PUSH_BLOCK(INGEST_RESOURCES(ORG_HANDLE))
 INGEST_RESOURCES(ORG_RESOURCE)
@@ -47,8 +47,7 @@ float3 Inject(float3 ycocg, float2 uv)
 	return ycocg;
 }
 
-[numthreads(8, 8, 1)] void main(uint2 tid : SV_DispatchThreadID, uint gindex : SV_GroupIndex, uint2 gid : SV_GroupID)
-{
+[numthreads(8, 8, 1)] void main(uint2 tid : SV_DispatchThreadID, uint gindex : SV_GroupIndex, uint2 gid : SV_GroupID) {
 	if (gindex == 0) {
 		gsLuma = 0;
 		gsDark = 0;

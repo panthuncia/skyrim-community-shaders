@@ -400,11 +400,10 @@ float4 FitPupil(uint pathIndex, float2 uv)
 groupshared uint Transmitting, ExpansionDone;
 groupshared float4 ExpandedBounds;
 
-	// Compact only visible, transmitting paths. Rank by irradiance rather than
-	// raw footprint: a huge, extremely dilute ghost must not crowd out the chain.
-	// At most 24 jobs in total; no CPU readback or drawing empty sources.
-	[numthreads(256, 1, 1)] void BuildJobs(uint3 group : SV_GroupID, uint lane : SV_GroupIndex)
-{
+// Compact only visible, transmitting paths. Rank by irradiance rather than
+// raw footprint: a huge, extremely dilute ghost must not crowd out the chain.
+// At most 24 jobs in total; no CPU readback or drawing empty sources.
+[numthreads(256, 1, 1)] void BuildJobs(uint3 group : SV_GroupID, uint lane : SV_GroupIndex) {
 	Source source = Sources[group.x];
 	if (!any(source.Color.rgb > 0))
 		return;
@@ -560,8 +559,7 @@ float2 PupilQuantile(float2 q)
 	return result;
 }
 
-	[numthreads(64, 1, 1)] void ReduceGhosts(uint3 group : SV_GroupID, uint lane : SV_GroupIndex)
-{
+[numthreads(64, 1, 1)] void ReduceGhosts(uint3 group : SV_GroupID, uint lane : SV_GroupIndex) {
 	Job job = Jobs[group.y];
 	Source source = Sources[job.SourceIndex];
 	uint grid = (uint)job.Padding;

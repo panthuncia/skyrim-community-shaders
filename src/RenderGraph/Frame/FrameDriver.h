@@ -98,23 +98,23 @@ namespace RenderGraph::Frame::Driver
 	/** @brief The tap errors, by what went wrong. */
 	enum class TapError : std::uint8_t
 	{
-		NotDeclared,       // a segment's tap fired in a frame whose description does not contain the segment
-		Repeated,          // a segment's tap fired a second time in one frame
-		NotInDescription,  // a client had work at the tap, but the description turned its passes off
-		Missing,           // the description declared a segment, and its tap did not fire by the next Begin
-		SlotMismatch,      // the segment's run was not the frame slot's published copy
-		StaleRecording, // the recording bound a version a slot replaced while it was made. Its work that frame is dropped
-		HostSkipped,       // a clear or copy waiting for its host epoch saw another epoch submitted first
-		HostMissing,       // a clear or copy waiting for its host epoch was still waiting at the next Begin (dropped)
-		LostToBuild, // a build of the segment's graph took back its held ticket between two taps. What they wrote is dropped
-		InstanceNotDeclared,  // a step's hook fired more often in one segment run than the description declared instances of its client
-		NoPass,               // an engine effect step fired its data-only hook, and CS has no pass for that step at all
-		Refused,              // a client could not draw the engine's work at its hook (a Scaleform display the graph cannot draw)
-		Untappable, // a step's client is not in the build its stage runs, and no build with it is coming
-		Starved,              // a staged build's recordings were asked for again and again: it would never switch in
-		Unbacked,             // GPU work reached an engine target the engine target set keeps without memory (Engine/Targets/EngineTargetSet.h)
-		NotExecuted,          // a skeleton clear or copy run did not execute what it took (nothing draws it another way)
-		OwnEpoch,             // an anchor would run an epoch of its own
+		NotDeclared,           // a segment's tap fired in a frame whose description does not contain the segment
+		Repeated,              // a segment's tap fired a second time in one frame
+		NotInDescription,      // a client had work at the tap, but the description turned its passes off
+		Missing,               // the description declared a segment, and its tap did not fire by the next Begin
+		SlotMismatch,          // the segment's run was not the frame slot's published copy
+		StaleRecording,        // the recording bound a version a slot replaced while it was made. Its work that frame is dropped
+		HostSkipped,           // a clear or copy waiting for its host epoch saw another epoch submitted first
+		HostMissing,           // a clear or copy waiting for its host epoch was still waiting at the next Begin (dropped)
+		LostToBuild,           // a build of the segment's graph took back its held ticket between two taps. What they wrote is dropped
+		InstanceNotDeclared,   // a step's hook fired more often in one segment run than the description declared instances of its client
+		NoPass,                // an engine effect step fired its data-only hook, and CS has no pass for that step at all
+		Refused,               // a client could not draw the engine's work at its hook (a Scaleform display the graph cannot draw)
+		Untappable,            // a step's client is not in the build its stage runs, and no build with it is coming
+		Starved,               // a staged build's recordings were asked for again and again: it would never switch in
+		Unbacked,              // GPU work reached an engine target the engine target set keeps without memory (Engine/Targets/EngineTargetSet.h)
+		NotExecuted,           // a skeleton clear or copy run did not execute what it took (nothing draws it another way)
+		OwnEpoch,              // an anchor would run an epoch of its own
 		MissedSettingsWriter,  // a bound CS::Setting changed with no raise (the missed-writer check)
 		OutsideAdoption,       // a version adopted or a build attached outside the frame's adoption point (BoundaryCheck.h)
 		ClientInputChanged,    // what a client's graphs are built for (main targets, main resources, shadow format) changed after it first drew

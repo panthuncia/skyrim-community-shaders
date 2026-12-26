@@ -555,7 +555,6 @@ void PostProcessing::Reset()
 {
 	skipVanillaDoF = false;
 	skipVanillaBloom = false;
-
 }
 
 PostProcessing::CopyCB PostProcessing::OutputConversion(bool a_colorGraded, bool a_exposureResolved) const

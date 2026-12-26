@@ -120,62 +120,62 @@
 #define ORG_SHARED_CONSTANTS
 #include "Common/OrgResources.hlsli"
 
-#define DOF_RESOURCES(X)                                                                                   \
-	X(SHARED, ConstantBuffer, Shared, 0)                                                                   \
-	X(UAV, RWTexture2D<float4>, RWTexOut, 0)                                                               \
-	X(UAV, RWTexture2D<float>, RWFocus, 1)                                                                 \
-	X(UAV, RWTexture2D<float>, RWTexCoC, 2)                                                                \
-	X(UAV, RWTexture2D<float4>, RWTexCoCTile, 3)                                                           \
-	X(SAMPLER, SamplerState, LinearSampler, 0)                                                             \
-	X(SRV, Texture2D<float4>, TexColor, 0)                                                                 \
-	X(SRV, Texture2D<float>, TexPreviousFocus, 1)                                                          \
-	X(SRV, Texture2D<float>, DepthTexture, 2)                                                              \
-	X(SRV, Texture2D<float>, TexCoCInput, 3) /* full res CoC */                                            \
+#define DOF_RESOURCES(X)                                                                                       \
+	X(SHARED, ConstantBuffer, Shared, 0)                                                                       \
+	X(UAV, RWTexture2D<float4>, RWTexOut, 0)                                                                   \
+	X(UAV, RWTexture2D<float>, RWFocus, 1)                                                                     \
+	X(UAV, RWTexture2D<float>, RWTexCoC, 2)                                                                    \
+	X(UAV, RWTexture2D<float4>, RWTexCoCTile, 3)                                                               \
+	X(SAMPLER, SamplerState, LinearSampler, 0)                                                                 \
+	X(SRV, Texture2D<float4>, TexColor, 0)                                                                     \
+	X(SRV, Texture2D<float>, TexPreviousFocus, 1)                                                              \
+	X(SRV, Texture2D<float>, DepthTexture, 2)                                                                  \
+	X(SRV, Texture2D<float>, TexCoCInput, 3) /* full res CoC */                                                \
 	/* t4 was the half-resolution near-mask blur. Near reach is now carried by t11, leaving this slot free. */ \
-	X(SRV, Texture2D<float4>, TexFarBlur, 5)                                                               \
-	X(SRV, Texture2D<float4>, TexNearBlur, 6)                                                              \
-	X(SRV, Texture2D<float4>, TexPostSmoothInput, 7)                                                       \
-	X(SRV, Texture2D<float4>, TexBokehShape, 8)                                                            \
-	X(SRV, Texture2D<float>, TexCoCHalf, 9)                /* half res CoC (bilateral downsample of t3) */ \
-	X(SRV, Texture2D<float4>, TexCoCTile, 10)              /* per tile (min, max) signed CoC */            \
-	X(SRV, Texture2D<float4>, TexCoCTileDilated, 11)       /* (min, max, propagated near reach in pixels, unused) */ \
-	X(SRV, Texture2D<float4>, TexGatherColor1, 12)         /* quarter res */                               \
-	X(SRV, Texture2D<float4>, TexGatherColor2, 13)         /* eighth res */                                \
-	X(SRV, Texture2D<float4>, TexGatherColor3, 14)         /* sixteenth res */                             \
-	X(SRV, Texture2D<float>, TexGatherCoC1, 15)                                                            \
-	X(SRV, Texture2D<float>, TexGatherCoC2, 16)                                                            \
-	X(SRV, Texture2D<float>, TexGatherCoC3, 17)                                                            \
+	X(SRV, Texture2D<float4>, TexFarBlur, 5)                                                                   \
+	X(SRV, Texture2D<float4>, TexNearBlur, 6)                                                                  \
+	X(SRV, Texture2D<float4>, TexPostSmoothInput, 7)                                                           \
+	X(SRV, Texture2D<float4>, TexBokehShape, 8)                                                                \
+	X(SRV, Texture2D<float>, TexCoCHalf, 9)          /* half res CoC (bilateral downsample of t3) */           \
+	X(SRV, Texture2D<float4>, TexCoCTile, 10)        /* per tile (min, max) signed CoC */                      \
+	X(SRV, Texture2D<float4>, TexCoCTileDilated, 11) /* (min, max, propagated near reach in pixels, unused) */ \
+	X(SRV, Texture2D<float4>, TexGatherColor1, 12)   /* quarter res */                                         \
+	X(SRV, Texture2D<float4>, TexGatherColor2, 13)   /* eighth res */                                          \
+	X(SRV, Texture2D<float4>, TexGatherColor3, 14)   /* sixteenth res */                                       \
+	X(SRV, Texture2D<float>, TexGatherCoC1, 15)                                                                \
+	X(SRV, Texture2D<float>, TexGatherCoC2, 16)                                                                \
+	X(SRV, Texture2D<float>, TexGatherCoC3, 17)                                                                \
 	X(SRV, Texture2D<float>, TexReduceCoCInput, 18)
 
-#define DOF_CB_FIELDS(M)                                                                              \
-	M(float, TransitionSpeed)                                                                         \
-	M(float2, FocusCoord)                                                                             \
-	M(float, ManualFocusPlane)                                                                        \
-	M(float, FocalLength)                                                                             \
-	M(float, FNumber)                                                                                 \
-	M(float, FarPlaneMaxBlur)                                                                         \
-	M(float, NearPlaneMaxBlur)                                                                        \
-	M(float, BlurQuality)                                                                             \
-	M(float, NearFarDistanceCompensation)                                                             \
-	M(float, BokehBusyFactor)                                                                         \
-	M(float, HighlightBoost)                                                                          \
-	M(float, PostBlurSmoothing)                                                                       \
-	M(uint, HighlightShape)                                                                           \
-	M(float, HighlightShapeRotationAngle)                                                             \
-	M(float, PetzvalStrength)                                                                         \
-	M(uint, AutoFocus)                                                                                \
-	M(float, MaxNearCoCRadius)                                                                        \
-	M(float, MaxFarCoCRadius)                                                                         \
-	M(uint, TileDilateRadius) /* in tiles */                                                          \
-	M(uint2, CoCTileDim)                                                                              \
-	M(uint2, HalfResDim)                                                                              \
-	M(uint, BokehMode)               /* 0=procedural, 1=custom texture */                             \
+#define DOF_CB_FIELDS(M)                                                                               \
+	M(float, TransitionSpeed)                                                                          \
+	M(float2, FocusCoord)                                                                              \
+	M(float, ManualFocusPlane)                                                                         \
+	M(float, FocalLength)                                                                              \
+	M(float, FNumber)                                                                                  \
+	M(float, FarPlaneMaxBlur)                                                                          \
+	M(float, NearPlaneMaxBlur)                                                                         \
+	M(float, BlurQuality)                                                                              \
+	M(float, NearFarDistanceCompensation)                                                              \
+	M(float, BokehBusyFactor)                                                                          \
+	M(float, HighlightBoost)                                                                           \
+	M(float, PostBlurSmoothing)                                                                        \
+	M(uint, HighlightShape)                                                                            \
+	M(float, HighlightShapeRotationAngle)                                                              \
+	M(float, PetzvalStrength)                                                                          \
+	M(uint, AutoFocus)                                                                                 \
+	M(float, MaxNearCoCRadius)                                                                         \
+	M(float, MaxFarCoCRadius)                                                                          \
+	M(uint, TileDilateRadius) /* in tiles */                                                           \
+	M(uint2, CoCTileDim)                                                                               \
+	M(uint2, HalfResDim)                                                                               \
+	M(uint, BokehMode)               /* 0=procedural, 1=custom texture */                              \
 	M(float, CustomShapeRadiusScale) /* normalises the custom aperture to the area of a unit circle */ \
-	M(float, BokehMaxRadius)                                                                          \
-	M(float, NearMaxReachPx)                                                                          \
-	M(uint, BokehBladeCount)                                                                          \
-	M(float, BokehBladeRoundness)                                                                     \
-	M(float, ProceduralBokehAreaScale)                                                                \
+	M(float, BokehMaxRadius)                                                                           \
+	M(float, NearMaxReachPx)                                                                           \
+	M(uint, BokehBladeCount)                                                                           \
+	M(float, BokehBladeRoundness)                                                                      \
+	M(float, ProceduralBokehAreaScale)                                                                 \
 	M(float, SensorWidthMM)
 
 ORG_PUSH_BLOCK(DOF_RESOURCES(ORG_HANDLE) ORG_HANDLE(LATCH, DoFConstants, DoFFrame, 1) ORG_HANDLE(EXTERN_LATCH, float4, BokehSamples, 19))

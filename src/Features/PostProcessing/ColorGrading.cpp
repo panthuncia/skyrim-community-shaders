@@ -1063,7 +1063,6 @@ void ColorGrading::DrawSettings()
 
 		UpdateColorSpaceTransforms(hdrEnabled);
 	}
-
 }
 
 void ColorGrading::RestoreDefaultSettings()
@@ -1159,7 +1158,6 @@ void ColorGrading::LoadSettings(json& o_json)
 	} catch (const json::exception&) {
 		settings.odrtConfig = {};
 	}
-
 }
 
 void ColorGrading::SaveSettings(json& o_json)

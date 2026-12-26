@@ -45,10 +45,10 @@ namespace RenderGraph::Frame::Recipes::Table
 	/** @brief One step of a CS stage. */
 	struct Step
 	{
-		Anchor anchor = Anchor::Count;     // Count for a point step
-		Names clients{};                   // the clients the step holds at its anchor
-		bool whole = false;                // the stage holds the anchor wholly: no other stage has a step at it
-		bool point = false; // a CS point that is no anchor. It holds no passes and ends the stage
+		Anchor anchor = Anchor::Count;  // Count for a point step
+		Names clients{};                // the clients the step holds at its anchor
+		bool whole = false;             // the stage holds the anchor wholly: no other stage has a step at it
+		bool point = false;             // a CS point that is no anchor. It holds no passes and ends the stage
 		// Takes taps only until a later step of its stage has tapped this frame. Then its anchor's taps go to the next step there.
 		bool untilLater = false;
 		// Takes instanceCount taps in a frame. Its anchor's further taps go to the next step there.

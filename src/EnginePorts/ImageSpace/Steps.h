@@ -4,12 +4,11 @@
 // held by a CS stage. The engine's draw is withheld and its hook stages the constants for the pass; a native step stages rows CS
 // computed instead (StepSource.h).
 
-
 #include "EnginePorts/ImageSpace/Core.h"
 #include "EnginePorts/ImageSpace/NativeSteps.h"
 #include "EnginePorts/ImageSpace/StepKeys.h"
-#include "RenderGraph/AnchorPasses.h"
 #include "EnginePorts/Targets/TargetRef.h"
+#include "RenderGraph/AnchorPasses.h"
 #include "RenderGraph/Frame/Declare.h"
 #include "RenderGraph/Frame/FrameDriver.h"
 #include "RenderGraph/FrameAnchors.h"
@@ -53,7 +52,7 @@ namespace RenderGraph::Engine::ImageSpace
 	struct OwnedTarget
 	{
 		GraphResources::Texture2D* texture = nullptr;  // the twin passes declare
-		Frame::DeclaredTexture2D declared;              // a kept texture's
+		Frame::DeclaredTexture2D declared;             // a kept texture's
 		std::shared_ptr<GraphResources::Texture2D> transient;
 		rhi::Format format = rhi::Format::Unknown;
 		// The extent of the registration being built, which the revision that switches the registration in binds.

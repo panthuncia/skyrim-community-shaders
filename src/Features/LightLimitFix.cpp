@@ -1,19 +1,19 @@
 #include "LightLimitFix.h"
+#include "Features/DrawcallLimitFix/Features/Shadows/Native/LightSet.h"
+#include "RenderGraph/Native/RenderScene.h"
 #include "Snapshot/CoreFrame.h"
 #include "Snapshot/EngineReads.h"
 #include "Snapshot/FrameCamera.h"
 #include "Snapshot/PresentationTrack.h"
-#include "StallProbe.h"
 #include "Snapshot/Publication.h"
-#include "RenderGraph/Native/RenderScene.h"
-#include "Features/DrawcallLimitFix/Features/Shadows/Native/LightSet.h"
+#include "StallProbe.h"
 
 #include "CSEditor/EditorWindow.h"
 #include "Effects11.h"
 #include "LightLimitFix/Common.h"
 #include "LightLimitFix/LightAttach.h"
-#include "LightLimitFix/LightLimitFixInternal.h"
 #include "LightLimitFix/LightCulling.h"
+#include "LightLimitFix/LightLimitFixInternal.h"
 #include "LightLimitFix/LocalShadowsPasses.h"
 #include "LinearLighting.h"
 #include "PhysicalSky.h"
@@ -21,10 +21,10 @@
 #include "Utils/ColorSpace.h"
 #include <bitset>
 
+#include "EnginePorts/Tripwire/Tripwire.h"
 #include "I18n/I18n.h"
 #include "Menu.h"
 #include "Menu/ThemeManager.h"
-#include "EnginePorts/Tripwire/Tripwire.h"
 #include "Shadercache.h"
 #include "Simulation/Step.h"
 #include "State.h"
@@ -532,7 +532,8 @@ void LightLimitFix::ReadLights(RE::ShadowSceneNode* a_node, std::vector<Captured
 			for (const RE::NiAVObject* at = niLight; at; at = at->parent)
 				if (const auto* reference = at->GetUserData()) {
 					const auto formID = reference->GetFormID();
-					light.probe = static_cast<std::uint8_t>(formID == 0x14 ? 1 : formID && formID == StallProbe::WatchedNpc() ? 2 : 0);
+					light.probe = static_cast<std::uint8_t>(formID == 0x14 ? 1 : formID && formID == StallProbe::WatchedNpc() ? 2 :
+																																0);
 					break;
 				}
 		light.lodFade = bsLight->lodFade;

@@ -81,10 +81,10 @@ namespace SceneRenderer::Family
 	/** @brief The family's shader source and how its programs follow the engine's descriptors. */
 	struct ProgramSource
 	{
-		std::string source;  // under Data/Shaders, both stages
+		std::string source;                      // under Data/Shaders, both stages
 		std::wstring languageVersion = L"2021";  // DXC -HV
-		std::uint32_t constantWords = 0;  // the push block, in 32-bit words
-		std::uint32_t shaderType = 0;  // RE::BSShader::Type whose descriptors the family draws with
+		std::uint32_t constantWords = 0;         // the push block, in 32-bit words
+		std::uint32_t shaderType = 0;            // RE::BSShader::Type whose descriptors the family draws with
 		/** @brief The family's defines for a variant, or null for no variants. */
 		Defines (*variantDefines)(std::uint32_t a_variant) = nullptr;
 		/** @brief Appends the programs a loaded descriptor can be drawn with. None means the family never draws with it. */

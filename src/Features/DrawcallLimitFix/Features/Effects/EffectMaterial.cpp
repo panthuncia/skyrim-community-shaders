@@ -1,14 +1,14 @@
 // The Effect port's material evaluation, a pure copy of BSEffectShader::SetupMaterial without the membrane half.
 // Also registers the Effect material port.
 
-#include "Features/DrawcallLimitFix/Features/Effects/Effects.h"
-#include "SceneRenderer/Extensions/MaterialPorts.h"
-#include "SceneRenderer/Shading/MaterialPortFrame.h"
 #include "Features/DrawcallLimitFix/Features/Effects/EffectConstants.h"
 #include "Features/DrawcallLimitFix/Features/Effects/EffectDescriptors.h"
+#include "Features/DrawcallLimitFix/Features/Effects/Effects.h"
 #include "Features/DrawcallLimitFix/Integrations/LinearLighting/LinearLighting.h"
-#include "RenderGraph/Fatal.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include "RenderGraph/Fatal.h"
+#include "SceneRenderer/Extensions/MaterialPorts.h"
+#include "SceneRenderer/Shading/MaterialPortFrame.h"
 
 #include <bit>
 #include <cstring>
@@ -40,17 +40,10 @@ namespace DCLF::Features::Effects
 		// No other record value reads those bytes. Linear Lighting converts the base colour as the record does.
 		constexpr std::uint16_t kNoScale = Api::MaterialFrameComponent::kNoScale;
 		constexpr Api::MaterialFrameVariable kEffectFrameVariables[] = {
-			{ .pixel = false, .variable = kEffectVSFalloffData, .first = kFalloff, .end = kFalloff + 16,
-				.components = { { { kFalloff, kNoScale }, { kFalloff + 4, kNoScale }, { kFalloff + 8, kNoScale }, { kFalloff + 12, kNoScale } } } },
-			{ .pixel = true, .variable = kEffectPSBaseColor, .first = kBaseColor, .end = kBaseColor + 16,
-				.components = { { { kBaseColor, kBaseColorScale }, { kBaseColor + 4, kBaseColorScale }, { kBaseColor + 8, kBaseColorScale }, { kBaseColor + 12, kNoScale } } },
-				.alternateBits = EffectFlag::GrayscaleToColor,
-				.alternate = { { { kBaseColor, kNoScale }, { kBaseColor + 4, kNoScale }, { kBaseColor + 8, kNoScale }, { kBaseColor + 12, kNoScale } } },
-				.workingColour = true,
-				.workingColourExceptBits = EffectFlag::GrayscaleToColor | EffectFlag::Blood },
+			{ .pixel = false, .variable = kEffectVSFalloffData, .first = kFalloff, .end = kFalloff + 16, .components = { { { kFalloff, kNoScale }, { kFalloff + 4, kNoScale }, { kFalloff + 8, kNoScale }, { kFalloff + 12, kNoScale } } } },
+			{ .pixel = true, .variable = kEffectPSBaseColor, .first = kBaseColor, .end = kBaseColor + 16, .components = { { { kBaseColor, kBaseColorScale }, { kBaseColor + 4, kBaseColorScale }, { kBaseColor + 8, kBaseColorScale }, { kBaseColor + 12, kNoScale } } }, .alternateBits = EffectFlag::GrayscaleToColor, .alternate = { { { kBaseColor, kNoScale }, { kBaseColor + 4, kNoScale }, { kBaseColor + 8, kNoScale }, { kBaseColor + 12, kNoScale } } }, .workingColour = true, .workingColourExceptBits = EffectFlag::GrayscaleToColor | EffectFlag::Blood },
 			// The shader reads x alone, and only for a palette colour, where BaseColor leaves the scale out.
-			{ .pixel = true, .variable = kEffectPSBaseColorScale, .first = kBaseColorScale, .end = kBaseColorScale + 4,
-				.components = { { { kBaseColorScale, kNoScale }, { kBaseColorScale, kNoScale }, { kBaseColorScale, kNoScale }, { kBaseColorScale, kNoScale } } } },
+			{ .pixel = true, .variable = kEffectPSBaseColorScale, .first = kBaseColorScale, .end = kBaseColorScale + 4, .components = { { { kBaseColorScale, kNoScale }, { kBaseColorScale, kNoScale }, { kBaseColorScale, kNoScale }, { kBaseColorScale, kNoScale } } } },
 		};
 
 		const StageLayout& EffectVSLayout()

@@ -171,4 +171,3 @@ namespace RenderGraph::Frame
 		DeclaredProgram<Map> declared;
 	};
 }
-

@@ -1,8 +1,8 @@
 // The deferred ranges' table.
 
 #include "SceneRenderer/Extensions/DeferredRanges.h"
-#include "SceneRenderer/Extensions/ProgramFamilies.h"
 #include "RenderGraph/Fatal.h"
+#include "SceneRenderer/Extensions/ProgramFamilies.h"
 
 namespace SceneRenderer::Extensions
 {
@@ -22,10 +22,10 @@ namespace SceneRenderer::Extensions
 			const auto& family = ProgramFamilyOf(registered.family);
 			if (family.taken && family.contribution.build != Api::ProgramBuild::DeferredRanges)
 				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("deferred range {} draws program family {}, which is not built for the deferred ranges",
-					registered.name, family.name));
+															   registered.name, family.name));
 			if (!registered.target || registered.variants == 0 || registered.variants > Api::kDeferredRangeVariants)
 				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("deferred range {} has no targets, or {} target sets (1 to {})", registered.name,
-					registered.variants, Api::kDeferredRangeVariants));
+															   registered.variants, Api::kDeferredRangeVariants));
 			if ((registered.alternateKey == nullptr) != (registered.alternate == nullptr))
 				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("deferred range {} has only one of its alternate programs' key and choice", registered.name));
 			auto& entry = rangeTable[r];

@@ -11,20 +11,20 @@
 
 ## What to read for a task
 
-| You want to | Read |
-| --- | --- |
-| Add a feature | [Feature template](../new-feature-template/NewFeatureReadme.md), then [Writing ORG passes](./org-passes.md) |
-| Port a feature written for D3D11 | [Porting a feature](./porting-features.md) |
-| Write or change a shader | [Shader rules](./shader-rules.md), [Shader workflow](./shader-workflow.md) |
-| Draw scene objects from your own cameras | [View sets](./view-sets.md) |
-| Use game data in a pass | [Writing ORG passes](./org-passes.md#game-data-for-a-pass), [Engine mirror rule](./engine-mirror.md) |
-| Hold a pointer to an engine object | [Lifetimes](./lifetimes.md) |
-| Change threading, snapshots or interpolation | [The render thread](./render-thread.md) |
-| Change the scene renderer | [DCLF architecture](./dclf-architecture.md), [DCLF layout](./dclf-layout.md) |
-| Fix a flicker, crash or slow frame | [Debugging](./debugging.md) |
-| Read a capture that a user sent | [Diagnostic capture](./diagnostic-capture.md) |
-| Run the game from a script | [Developer tools](./devtools.md), [Testing](./testing.md) |
-| Support another mod | [Mod compatibility](./mod-compatibility.md) |
+| You want to                                  | Read                                                                                                        |
+| -------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| Add a feature                                | [Feature template](../new-feature-template/NewFeatureReadme.md), then [Writing ORG passes](./org-passes.md) |
+| Port a feature written for D3D11             | [Porting a feature](./porting-features.md)                                                                  |
+| Write or change a shader                     | [Shader rules](./shader-rules.md), [Shader workflow](./shader-workflow.md)                                  |
+| Draw scene objects from your own cameras     | [View sets](./view-sets.md)                                                                                 |
+| Use game data in a pass                      | [Writing ORG passes](./org-passes.md#game-data-for-a-pass), [Engine mirror rule](./engine-mirror.md)        |
+| Hold a pointer to an engine object           | [Lifetimes](./lifetimes.md)                                                                                 |
+| Change threading, snapshots or interpolation | [The render thread](./render-thread.md)                                                                     |
+| Change the scene renderer                    | [DCLF architecture](./dclf-architecture.md), [DCLF layout](./dclf-layout.md)                                |
+| Fix a flicker, crash or slow frame           | [Debugging](./debugging.md)                                                                                 |
+| Read a capture that a user sent              | [Diagnostic capture](./diagnostic-capture.md)                                                               |
+| Run the game from a script                   | [Developer tools](./devtools.md), [Testing](./testing.md)                                                   |
+| Support another mod                          | [Mod compatibility](./mod-compatibility.md)                                                                 |
 
 ## All pages
 

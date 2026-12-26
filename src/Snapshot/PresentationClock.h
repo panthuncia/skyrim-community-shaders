@@ -62,14 +62,14 @@ namespace Snapshot::PresentationClock
 	*/
 	struct Frame
 	{
-		bool enabled = false;                 // the adopted snapshot has interpolation on (FrameSnapshot::motionInterp)
-		bool active = false;                  // blending holds: enabled, a world frame, not paused, no history break
-		std::uint64_t epoch = 0;              // steps at every reset: samples held from an older epoch are dropped
-		std::array<double, kClocks> present{};  // the presentation time on each clock
-		std::array<double, kClocks> newest{};   // each clock's newest sample time
-		std::array<double, kClocks> previous{}; // the sample before it (equal to newest with one sample)
-		std::uint64_t snapshot = 0;             // the adopted snapshot's id
-		double gameTime = 0.0;                  // game seconds at the presentation time on the main clock (GameTime)
+		bool enabled = false;                    // the adopted snapshot has interpolation on (FrameSnapshot::motionInterp)
+		bool active = false;                     // blending holds: enabled, a world frame, not paused, no history break
+		std::uint64_t epoch = 0;                 // steps at every reset: samples held from an older epoch are dropped
+		std::array<double, kClocks> present{};   // the presentation time on each clock
+		std::array<double, kClocks> newest{};    // each clock's newest sample time
+		std::array<double, kClocks> previous{};  // the sample before it (equal to newest with one sample)
+		std::uint64_t snapshot = 0;              // the adopted snapshot's id
+		double gameTime = 0.0;                   // game seconds at the presentation time on the main clock (GameTime)
 
 		/**
 		* @brief Alpha for a sample pair on a_clock: 0 at a_from, 1 at a_to, clamped. A late a_to (the next sample has not arrived)

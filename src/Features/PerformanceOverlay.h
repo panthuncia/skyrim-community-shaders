@@ -314,22 +314,22 @@ struct PerformanceOverlay : OverlayFeature
 		/// What the frame timing rows show, from the last whole window. Zero where nothing was measured.
 		struct Readout
 		{
-			float presentMs = 0.0f;      // mean present-to-present interval
-			float maxPresentMs = 0.0f;   // longest interval in the window
+			float presentMs = 0.0f;     // mean present-to-present interval
+			float maxPresentMs = 0.0f;  // longest interval in the window
 			float presentsPerS = 0.0f;
 			float rendersPerS = 0.0f;
-			float renderCpuMs = 0.0f;    // the render thread's CPU time a frame
-			float renderBusy = 0.0f;     // its share of the wall clock
-			float waitMs = 0.0f;         // the render thread's wait for the GPU or the display, a frame
-			float submitCpuMs = 0.0f;    // the submission thread's CPU time a frame (native)
+			float renderCpuMs = 0.0f;  // the render thread's CPU time a frame
+			float renderBusy = 0.0f;   // its share of the wall clock
+			float waitMs = 0.0f;       // the render thread's wait for the GPU or the display, a frame
+			float submitCpuMs = 0.0f;  // the submission thread's CPU time a frame (native)
 			float submitBusy = 0.0f;
-			float mainCpuMs = 0.0f;      // the main thread's CPU time a pass
+			float mainCpuMs = 0.0f;  // the main thread's CPU time a pass
 			float mainBusy = 0.0f;
-			float mainPassesPerS = 0.0f; // main-loop passes (game updates) a second
-			float laneStepsPerS = 0.0f;  // simulation lane steps a second
-			float mousePerS = 0.0f;      // the input thread's mouse events a second
-			float padPerS = 0.0f;        // its gamepad polls a second, while a pad is connected
-			bool rendersOnMain = false;  // the main thread renders and presents
+			float mainPassesPerS = 0.0f;  // main-loop passes (game updates) a second
+			float laneStepsPerS = 0.0f;   // simulation lane steps a second
+			float mousePerS = 0.0f;       // the input thread's mouse events a second
+			float padPerS = 0.0f;         // its gamepad polls a second, while a pad is connected
+			bool rendersOnMain = false;   // the main thread renders and presents
 		};
 		Readout readout;
 	};

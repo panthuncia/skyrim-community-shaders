@@ -1,8 +1,8 @@
 #include "Compat/SimpleDualSheath.h"
 
 #include "Compat/Compat.h"
-#include "SceneRenderer/EngineAccess/Capture/SceneWriter.h"
 #include "EnginePorts/MainTick.h"
+#include "SceneRenderer/EngineAccess/Capture/SceneWriter.h"
 
 #include <mutex>
 #include <unordered_map>

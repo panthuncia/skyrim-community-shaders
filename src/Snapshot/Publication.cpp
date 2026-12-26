@@ -1,6 +1,7 @@
 #include "Snapshot/Publication.h"
 #include "Snapshot/Holders.h"
 
+#include "HangWatchdog.h"
 #include "Snapshot/CopyGroup.h"
 #include "Snapshot/CoreFrame.h"
 #include "Snapshot/EngineReads.h"
@@ -13,22 +14,21 @@
 #include "Snapshot/Retire.h"
 #include "Snapshot/SideEffects.h"
 #include "Snapshot/UiCommandStream.h"
-#include "HangWatchdog.h"
 #include "StallProbe.h"
 #include "State.h"
 #include "Testing/Testing.h"
 
-#include "RenderGraph/Async/LatestSlot.h"
 #include "EnginePorts/MainTick.h"
-#include "RenderGraph/Native/Native.h"
-#include "RenderGraph/Native/RenderScene.h"
-#include "RenderGraph/Native/PluginPresents.h"
-#include "RenderGraph/Native/RenderThread.h"
-#include "RenderGraph/Native/WaterEffects.h"
+#include "RenderGraph/Async/LatestSlot.h"
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/FrameAnchors.h"
 #include "RenderGraph/FrameClock.h"
 #include "RenderGraph/Mode.h"
+#include "RenderGraph/Native/Native.h"
+#include "RenderGraph/Native/PluginPresents.h"
+#include "RenderGraph/Native/RenderScene.h"
+#include "RenderGraph/Native/RenderThread.h"
+#include "RenderGraph/Native/WaterEffects.h"
 #include "Scheduling/EngineTrace.h"
 #include "Simulation/Lane/Lane.h"
 #include "Simulation/Lane/Physics.h"
@@ -104,17 +104,17 @@ namespace Snapshot
 			std::vector<CaptureFn> firstFrames;  // RegisterFirstFramesCapture
 			std::vector<UnrenderedFn> unrendered;
 			std::vector<UpdateEndFn> updateEnds;
-			std::shared_ptr<const FrameSnapshot> previous;  // the last published, adopted or not
-			std::shared_ptr<const FrameSnapshot> building;  // the newest game update's (Capture), never a frame-only one
-			std::shared_ptr<const FrameSnapshot> dropped;   // a routed update the cadence test mode dropped, not published
+			std::shared_ptr<const FrameSnapshot> previous;   // the last published, adopted or not
+			std::shared_ptr<const FrameSnapshot> building;   // the newest game update's (Capture), never a frame-only one
+			std::shared_ptr<const FrameSnapshot> dropped;    // a routed update the cadence test mode dropped, not published
 			std::shared_ptr<const FrameSnapshot> updateEnd;  // the update's snapshot for its end at the frame-job wait (UpdateEndAtTick)
-			bool stepsAtTick = false;                         // a routed update's test steps run there too
+			bool stepsAtTick = false;                        // a routed update's test steps run there too
 			std::uint64_t nextId = 1;
-			RE::FormID previousCell = 0;  // the player's cell at the previous update, by form id (an address can be reused)
+			RE::FormID previousCell = 0;   // the player's cell at the previous update, by form id (an address can be reused)
 			RE::FormID previousWorld = 0;  // its worldspace, 0 for an interior
 			RE::NiPoint3 previousPlayer{};
 			bool havePlayer = false;
-			std::uint64_t updates = 0;  // game updates seen by the cadence mode
+			std::uint64_t updates = 0;      // game updates seen by the cadence mode
 			std::uint64_t lineUpdates = 0;  // game updates since the start, for the periodic lines
 		};
 
@@ -165,7 +165,7 @@ namespace Snapshot
 		}
 
 		std::atomic<std::uint64_t> g_currentId{ 0 };
-		std::atomic<std::uint64_t> g_lastGameId{ 0 };       // the newest game update's snapshot id published
+		std::atomic<std::uint64_t> g_lastGameId{ 0 };  // the newest game update's snapshot id published
 		// The window proc's newest resize request: the size (width in the low word) and its serial, the serial stored last.
 		std::atomic<std::uint64_t> g_windowSize{ 0 };
 		std::atomic<std::uint64_t> g_windowSizeSerial{ 0 };
@@ -256,7 +256,8 @@ namespace Snapshot
 		*/
 		FrameKind MainThreadKind(const MenuStates& a_menus, bool a_has3D)
 		{
-			return a_menus.freezesBackground ? FrameKind::MenuOverWorld : a_has3D ? FrameKind::World : FrameKind::MainMenu;
+			return a_menus.freezesBackground ? FrameKind::MenuOverWorld : a_has3D ? FrameKind::World :
+			                                                                        FrameKind::MainMenu;
 		}
 
 		/** @brief Holds the publish claim for one build and publish. A second producer at the same time is fatal. */

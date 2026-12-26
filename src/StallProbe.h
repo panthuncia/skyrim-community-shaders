@@ -30,10 +30,10 @@ namespace StallProbe
 	/** @brief CS's own parts of a game update, timed on the game thread. */
 	enum class CsPart : std::uint8_t
 	{
-		Capture,   // the snapshot's build at Main::DrawFrame's call
-		GameFrame, // native: CS's game frame for a routed update (the game half)
-		PaceWait,  // native: the update-rate cap's wait
-		MainTick,  // CS's callbacks after the frame-job wait (retire queue, game-thread tasks)
+		Capture,    // the snapshot's build at Main::DrawFrame's call
+		GameFrame,  // native: CS's game frame for a routed update (the game half)
+		PaceWait,   // native: the update-rate cap's wait
+		MainTick,   // CS's callbacks after the frame-job wait (retire queue, game-thread tasks)
 		kCount
 	};
 
@@ -54,14 +54,14 @@ namespace StallProbe
 	/** @brief The parts of a native render half, timed on the thread that renders it. */
 	enum class RenderPart : std::uint8_t
 	{
-		Park,	   // the render thread parked by a producer
-		Reflex,	 // Reflex's sleep before the adoption
-		Adopt,	  // CS's frame start: claim, adoption, revision installs, OnBegin
-		Begin,	  // Renderer::Begin's body, the face tint bakes
-		Record,	 // the scene's record
-		Pace,	   // the present's pacing wait for the GPU
+		Park,       // the render thread parked by a producer
+		Reflex,     // Reflex's sleep before the adoption
+		Adopt,      // CS's frame start: claim, adoption, revision installs, OnBegin
+		Begin,      // Renderer::Begin's body, the face tint bakes
+		Record,     // the scene's record
+		Pace,       // the present's pacing wait for the GPU
 		Interface,  // the interface replay or draw
-		End,		// Renderer::End up to the Present
+		End,        // Renderer::End up to the Present
 		kCount
 	};
 
@@ -241,10 +241,10 @@ namespace StallProbe
 		double present = 0.0, fromTime = 0.0, toTime = 0.0, newestTime = 0.0;
 		float alpha = 1.0f;
 		float u = 0.0f, v = 0.0f, newestU = 0.0f, newestV = 0.0f;  // the drawn offset and the newest read's
-		bool blend = false;                                       // the render lerped a pair
-		bool jump = false;                                        // the pair's step was too large to lerp
-		std::uintptr_t key = 0;                                   // the entry's material, a key
-		std::uint32_t jumps = 0, lerps = 0;                       // the render's entries whose pair jumped, and those lerped
+		bool blend = false;                                        // the render lerped a pair
+		bool jump = false;                                         // the pair's step was too large to lerp
+		std::uintptr_t key = 0;                                    // the entry's material, a key
+		std::uint32_t jumps = 0, lerps = 0;                        // the render's entries whose pair jumped, and those lerped
 	};
 
 	/** @brief DCLF's texture transforms upload, with the stall probe on: one render's draw of the watched entry. Any thread. */
@@ -345,23 +345,23 @@ namespace StallProbe
 	/** @brief The steps of a frame values upload job, in the order they run. */
 	enum class ValuesStep : std::uint8_t
 	{
-		Turn,       // the wait for its turn on the chain
-		Open,       // the versions confirmed and the drawn builds opened
-		Apply,      // the staged tickets applied
-		Still,      // the late rows marked and the still rows drawn
-		BlendRows,  // the presentation blend: the placement rows
-		Blend,      // the palette blocks and the billboards' turns
-		Billboards, // the rows under billboards turned
-		Held,       // the held class blocks expanded, once the culls started
-		Probe,      // the diagnostics' own measurements
-		Live,       // the live sphere columns
-		Forward,    // the forward sort's rows
-		Spheres,    // the snapshot's sphere tables
-		Pools,      // the render-side row sets
-		Late,       // the late poses' rows
-		Gather,     // the runs each version lacks
-		Write,      // the runs copied into staging
-		Publish,    // the cull frame settled, the signal and the shared views
+		Turn,        // the wait for its turn on the chain
+		Open,        // the versions confirmed and the drawn builds opened
+		Apply,       // the staged tickets applied
+		Still,       // the late rows marked and the still rows drawn
+		BlendRows,   // the presentation blend: the placement rows
+		Blend,       // the palette blocks and the billboards' turns
+		Billboards,  // the rows under billboards turned
+		Held,        // the held class blocks expanded, once the culls started
+		Probe,       // the diagnostics' own measurements
+		Live,        // the live sphere columns
+		Forward,     // the forward sort's rows
+		Spheres,     // the snapshot's sphere tables
+		Pools,       // the render-side row sets
+		Late,        // the late poses' rows
+		Gather,      // the runs each version lacks
+		Write,       // the runs copied into staging
+		Publish,     // the cull frame settled, the signal and the shared views
 		kCount
 	};
 
@@ -375,7 +375,7 @@ namespace StallProbe
 		std::int64_t kickNs = 0, dispatchNs = 0, startNs = 0, endNs = 0;
 		std::int64_t cycles = 0;  // of its thread (Util::ThreadCycles)
 		std::array<std::int64_t, static_cast<std::size_t>(ValuesStep::kCount)> stepNs{};
-		std::array<std::int64_t, kValuesPools> poolNs{};  // the first render-side row sets, in the order they are sampled
+		std::array<std::int64_t, kValuesPools> poolNs{};                     // the first render-side row sets, in the order they are sampled
 		std::uint32_t tickets = 0, stagedRows = 0, stagedPaletteRows = 0;    // applied
 		std::uint32_t blendRows = 0, blendBlocks = 0, blendPaletteRows = 0;  // blended
 		std::uint32_t copiedKb = 0;                                          // arrays copied whole because a view held them

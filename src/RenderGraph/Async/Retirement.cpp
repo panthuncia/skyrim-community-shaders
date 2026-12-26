@@ -6,8 +6,8 @@
 #include <ORGModuleServices/BackingPool.h>
 #include <ORGModuleServices/GraphHostRetirement.h>
 
-#include <utility>
 #include <OpenRenderGraph/Host/GpuPoint.h>
+#include <utility>
 
 namespace RenderGraph::Frame::Retirement
 {

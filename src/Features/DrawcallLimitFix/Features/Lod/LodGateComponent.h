@@ -5,9 +5,9 @@
 // then flips it. The render thread releases the flip when it adopts that publication.
 // See dclf-architecture.md, "LOD gates: the scene side".
 
+#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "SceneRenderer/Api/CoordinatorComponents.h"
 #include "SceneRenderer/Api/Feature.h"
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 
 #include <ankerl/unordered_dense.h>
 

@@ -1,21 +1,21 @@
 #include "EnginePorts/Flush/Flush.h"
 #include "Snapshot/EngineReads.h"
 
-#include "Globals.h"
 #include "EnginePorts/MainTick.h"
-#include "RenderGraph/Native/Native.h"
-#include "RenderGraph/Native/RenderThread.h"
-#include "RenderGraph/FrameAnchors.h"
 #include "EnginePorts/Tripwire/Tripwire.h"
+#include "Globals.h"
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/Frame/FrameDriver.h"
+#include "RenderGraph/FrameAnchors.h"
+#include "RenderGraph/Native/Native.h"
+#include "RenderGraph/Native/RenderThread.h"
 #include "Utils/Switches.h"
 
 #include <algorithm>
 #include <array>
 #include <atomic>
-#include <intrin.h>
 #include <functional>
+#include <intrin.h>
 #include <map>
 #include <mutex>
 #include <string>
@@ -186,8 +186,8 @@ namespace RenderGraph::Engine::Flush
 		void CloseView(const ViewScope& a_view)
 		{
 			const ViewThread thread = Native::RenderThread::OnRenderThread() ? ViewThread::Render :
-			                          ::FrameAnchors::IsMainThread()           ? ViewThread::Main :
-			                                                                     ViewThread::Other;
+			                          ::FrameAnchors::IsMainThread()         ? ViewThread::Main :
+			                                                                   ViewThread::Other;
 			bool first = false, firstFall = false;
 			{
 				auto& views = GetViews();
@@ -245,11 +245,11 @@ namespace RenderGraph::Engine::Flush
 		struct DrawKey
 		{
 			std::array<void*, 3> up{};
-			void* viaCs = nullptr;         // set when CS called the draw function
-			std::uint32_t vertex = 0;      // RSS.currentVertexShader->id
-			std::uint32_t pixel = 0;       // RSS.currentPixelShader->id
-			std::int32_t target = -1;      // RSS renderTargets[0]
-			std::int32_t depth = -1;       // RSS depthStencil
+			void* viaCs = nullptr;     // set when CS called the draw function
+			std::uint32_t vertex = 0;  // RSS.currentVertexShader->id
+			std::uint32_t pixel = 0;   // RSS.currentPixelShader->id
+			std::int32_t target = -1;  // RSS renderTargets[0]
+			std::int32_t depth = -1;   // RSS depthStencil
 		};
 
 		/** @brief Fills the game frames above the draw's site, and the first CS frame among them. */

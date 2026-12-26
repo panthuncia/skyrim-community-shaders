@@ -3,11 +3,11 @@
 // The scene's record types and their GPU layouts. The coordinator writes them into SceneTables, and the render thread's builds and
 // the shaders read them. The HLSL layouts must match these.
 
+#include "RenderGraph/BufferRef.h"
 #include <algorithm>
 #include <bit>
 #include <cstdint>
 #include <type_traits>
-#include "RenderGraph/BufferRef.h"
 
 struct ID3D11Buffer;
 
@@ -26,8 +26,8 @@ namespace SceneRenderer
 
 	enum ObjectFlags : std::uint32_t
 	{
-		kObjectAlphaTest = 1u << 0,  // alpha test on, reference = threshold / 255 (as the native draw's AlphaTestRef)
-		kObjectTwoSided = 1u << 1,   // no culling (the native main pass culls back faces otherwise)
+		kObjectAlphaTest = 1u << 0,                  // alpha test on, reference = threshold / 255 (as the native draw's AlphaTestRef)
+		kObjectTwoSided = 1u << 1,                   // no culling (the native main pass culls back faces otherwise)
 		kObjectSuppressExternalEmittance = 1u << 2,  // ExtraShaderDescriptors::SuppressExternalEmittance in the permutation buffer
 		// 1u << 3 belongs to a feature. See kFeatureObjectFlags.
 		// Rows at BindlessObject::boneOffset / previousBoneOffset, for a skin's bone palette or a particle member's quads.
@@ -119,7 +119,8 @@ namespace SceneRenderer
 	/** @brief The most draws a view makes of it. A LOD skin that crosses levels in a main view also draws the cross-fade copy. */
 	inline constexpr std::uint32_t RangeDraws(std::uint32_t a_ranges)
 	{
-		return a_ranges & kRangeChain ? a_ranges & kRangeChainCount : a_ranges & kRangeLod ? 2u : 1u;
+		return a_ranges & kRangeChain ? a_ranges & kRangeChainCount : a_ranges & kRangeLod ? 2u :
+		                                                                                     1u;
 	}
 
 	/** @brief Shared by every object that uses the same BSGraphics::TriShape. The buffers are the game's. */
@@ -139,7 +140,7 @@ namespace SceneRenderer
 		RenderGraph::BufferRef indexRef;
 		std::uint64_t vertexBytes = 0;
 		std::uint64_t indexBytes = 0;
-		std::uint64_t indexContents = 0;  // the index lease's contents: no other buffer's, even at the same address, kept over a move and new after a write. 0 without one
+		std::uint64_t indexContents = 0;         // the index lease's contents: no other buffer's, even at the same address, kept over a move and new after a write. 0 without one
 		std::array<std::uint32_t, 2> lodEnds{};  // a skin's index counts at LOD levels 1 and 2. Level 3 draws them all
 		// For a ranged shape (object LOD), the next shown range's slot.
 		std::uint32_t nextRange = kNoNextRange;
@@ -276,7 +277,7 @@ namespace SceneRenderer
 		kRasterDecalNudge = 1u << 3,
 		// 4 bits of rasterStateDepthBiasMode. Only a kRasterDecalNudge key draws the bias.
 		kRasterDepthBiasShift = 4,
-		kRasterBlendModeShift = 8,   // 3 bits: alphaBlendMode (0-6)
+		kRasterBlendModeShift = 8,  // 3 bits: alphaBlendMode (0-6)
 		kRasterAlphaToCoverage = 1u << 11,
 		kRasterWriteModeShift = 12,  // 4 bits: alphaBlendWriteMode (0-12)
 		kRasterBlendExtra = 1u << 16,
@@ -373,7 +374,6 @@ namespace SceneRenderer
 	};
 	static_assert(sizeof(ObjectShading) == 32);
 
-
 	/**
 	 * @brief The occlusion maps DCLF draws from its tables instead of the engine's scene list cull: Skylighting's sky map and the
 	 * precipitation mask. Both are views of the precipitation accumulator (render mode 0x1C).
@@ -382,48 +382,47 @@ namespace SceneRenderer
 	inline constexpr std::uint32_t kOcclusionSky = 0;
 	inline constexpr std::uint32_t kOcclusionPrecipitation = 1;
 
-
 	/**
 	 * @brief GPU fade state for a fade root, mirroring BSFadeNode's own fields (offsets below). FadeStateCS runs the node's OnVisible
 	 * for the main camera. The C++ port is Features/Fades/FadeState.h.
 	 */
 	struct FadeNodeState
 	{
-		std::uint32_t flags = 0;          // +0xF4, only kFadeFlag* (bits 14, 15, 27)
-		float currentFade = 1.0f;         // +0x130
-		float snapRadius = 0.0f;          // +0x134: the bound radius at the placement snap (FUN_14147aa20)
-		std::int32_t lastVisible = 0;     // +0x13C: the fade frame counter it was last in view
-		float amountFade = 1.0f;          // +0x140: the last fadeAmount-driven fade
-		float metric = 0.0f;              // +0x144: the LOD metric (GetRenderPasses' LOD fades)
-		float previousMetric = 0.0f;      // +0x148
-		float blend = 0.0f;               // +0x14C: the LOD cross-fade
-		std::uint32_t levels = 0;         // +0x152 (levels: current, previous) | +0x153 (LOD type, transition) << 8
-		std::uint32_t generation = 0;     // the static row's it was seeded from
-		std::uint32_t verdict = 0;        // kFadeVerdict*: what its last update saw and decided
-		std::uint32_t frame = 0;          // the scene frame of its last update
+		std::uint32_t flags = 0;       // +0xF4, only kFadeFlag* (bits 14, 15, 27)
+		float currentFade = 1.0f;      // +0x130
+		float snapRadius = 0.0f;       // +0x134: the bound radius at the placement snap (FUN_14147aa20)
+		std::int32_t lastVisible = 0;  // +0x13C: the fade frame counter it was last in view
+		float amountFade = 1.0f;       // +0x140: the last fadeAmount-driven fade
+		float metric = 0.0f;           // +0x144: the LOD metric (GetRenderPasses' LOD fades)
+		float previousMetric = 0.0f;   // +0x148
+		float blend = 0.0f;            // +0x14C: the LOD cross-fade
+		std::uint32_t levels = 0;      // +0x152 (levels: current, previous) | +0x153 (LOD type, transition) << 8
+		std::uint32_t generation = 0;  // the static row's it was seeded from
+		std::uint32_t verdict = 0;     // kFadeVerdict*: what its last update saw and decided
+		std::uint32_t frame = 0;       // the scene frame of its last update
 	};
 	static_assert(sizeof(FadeNodeState) == 48);
-	inline constexpr std::uint32_t kFadeFlagFadedIn = 1u << 14;    // the fade's target: faded in
-	inline constexpr std::uint32_t kFadeFlagSettled = 1u << 15;    // OnVisible skips the update while fully faded in
+	inline constexpr std::uint32_t kFadeFlagFadedIn = 1u << 14;      // the fade's target: faded in
+	inline constexpr std::uint32_t kFadeFlagSettled = 1u << 15;      // OnVisible skips the update while fully faded in
 	inline constexpr std::uint32_t kFadeFlagLodInUpdate = 1u << 27;  // FUN_14147a160 runs the LOD step first
 	inline constexpr std::uint32_t kFadeFlagMask = kFadeFlagFadedIn | kFadeFlagSettled | kFadeFlagLodInUpdate;
-	inline constexpr std::uint32_t kFadeVerdictInView = 1u << 0;     // the bound was in the frustum
+	inline constexpr std::uint32_t kFadeVerdictInView = 1u << 0;      // the bound was in the frustum
 	inline constexpr std::uint32_t kFadeVerdictAboveLimit = 1u << 1;  // a tree above the height limit: no update
-	inline constexpr std::uint32_t kFadeVerdictServiced = 1u << 2;   // OnVisible ran
-	inline constexpr std::uint32_t kFadeVerdictDrawn = 1u << 3;      // OnVisible went on into the children
-	inline constexpr std::uint32_t kFadeVerdictAnimated = 1u << 4;   // the animation job's update ran first (FadeFrame anim*)
+	inline constexpr std::uint32_t kFadeVerdictServiced = 1u << 2;    // OnVisible ran
+	inline constexpr std::uint32_t kFadeVerdictDrawn = 1u << 3;       // OnVisible went on into the children
+	inline constexpr std::uint32_t kFadeVerdictAnimated = 1u << 4;    // the animation job's update ran first (FadeFrame anim*)
 
 	struct FadeRootStatic
 	{
-		FadeNodeState initial;            // the node as listed
-		float radius = 0.0f;              // +0xF0 at the seed, for lodScale. The root test reads FadeRootBound instead.
-		float fadeAmount = 1.0f;          // NiAVObject +0x100
-		float nearDistance = 0.0f;        // +0x128
-		float farDistance = 0.0f;         // +0x12C
-		std::uint32_t object = ~0u;       // one member's object slot. Marks the row listed; the census names it.
-		std::uint32_t bits = 0;           // kFadeRoot*, and +0x109 in bits 8-15
-		float lodScale = 1.0f;            // FUN_14147a430's distance scale: powf(e44, logf(+0xF0 / e40) * e54) with +0x109 bit 1
-		std::uint32_t generation = 0;     // new for every listing (and every input refresh): the state row is seeded again
+		FadeNodeState initial;         // the node as listed
+		float radius = 0.0f;           // +0xF0 at the seed, for lodScale. The root test reads FadeRootBound instead.
+		float fadeAmount = 1.0f;       // NiAVObject +0x100
+		float nearDistance = 0.0f;     // +0x128
+		float farDistance = 0.0f;      // +0x12C
+		std::uint32_t object = ~0u;    // one member's object slot. Marks the row listed; the census names it.
+		std::uint32_t bits = 0;        // kFadeRoot*, and +0x109 in bits 8-15
+		float lodScale = 1.0f;         // FUN_14147a430's distance scale: powf(e44, logf(+0xF0 / e40) * e54) with +0x109 bit 1
+		std::uint32_t generation = 0;  // new for every listing (and every input refresh): the state row is seeded again
 	};
 	static_assert(sizeof(FadeRootStatic) == 80);
 	/**
@@ -438,13 +437,13 @@ namespace SceneRenderer
 		std::uint32_t pad[3] = {};
 	};
 	static_assert(sizeof(FadeRootBound) == 32);
-	inline constexpr std::uint32_t kFadeRootPlanMask = 0x3u;  // which OnVisible the node has
-	inline constexpr std::uint32_t kFadeRootFade = 0;         // BSFadeNode's
-	inline constexpr std::uint32_t kFadeRootLeaf = 1;         // BSLeafAnimNode's: the LOD step, then BSFadeNode's
-	inline constexpr std::uint32_t kFadeRootTree = 2;         // BSTreeNode's: the height test, BSLeafAnimNode's, the LOD fix-up
-	inline constexpr std::uint32_t kFadeRootOther = 3;        // another class's: not serviced
-	inline constexpr std::uint32_t kFadeRootBitsShift = 8;    // +0x109
-	inline constexpr std::uint32_t kFadeRootTreeLod = 1u << 16;     // a tree whose LOD switch selects past child 0 (+0x180's +0x12C)
+	inline constexpr std::uint32_t kFadeRootPlanMask = 0x3u;            // which OnVisible the node has
+	inline constexpr std::uint32_t kFadeRootFade = 0;                   // BSFadeNode's
+	inline constexpr std::uint32_t kFadeRootLeaf = 1;                   // BSLeafAnimNode's: the LOD step, then BSFadeNode's
+	inline constexpr std::uint32_t kFadeRootTree = 2;                   // BSTreeNode's: the height test, BSLeafAnimNode's, the LOD fix-up
+	inline constexpr std::uint32_t kFadeRootOther = 3;                  // another class's: not serviced
+	inline constexpr std::uint32_t kFadeRootBitsShift = 8;              // +0x109
+	inline constexpr std::uint32_t kFadeRootTreeLod = 1u << 16;         // a tree whose LOD switch selects past child 0 (+0x180's +0x12C)
 	inline constexpr std::uint32_t kFadeRootTreeThresholds = 1u << 17;  // a BSTreeNode: a type-4 node takes the tree LOD thresholds
 	// Members of a listed root follow FadeStateCS. Roots DCLF does not list keep the engine's update and the distance test.
 	inline constexpr std::uint32_t kFadeRootOwned = 1u << 18;
@@ -484,39 +483,39 @@ namespace SceneRenderer
 	/** @brief The main camera and the engine's fade globals. Addresses are AE. */
 	struct FadeFrame
 	{
-		float eye[3]{};                   // the main camera's world position
-		float lodAdjust = 0.0f;           // its +0x184; 0: no camera this frame, nothing is updated
-		std::int32_t counter = 0;         // the fade frame counter (0x142032e50)
-		float deltaTime = 0.0f;           // 0x142033084
-		std::uint32_t fadesOn = 0;        // 0x142032dfd: OnVisible updates fades
-		std::uint32_t lodUpdates = 0;     // 0x142032dfc
-		float fadeInTime = 0.0f;          // 0x142032e2c
-		float fadeOutTime = 0.0f;         // 0x142032e30
-		float fadeInAbove = 0.0f;         // 0x142032e34
-		float fadeOutBelow = 0.0f;        // 0x142032e38
-		float blendTime = 0.0f;           // 0x142032e3c
-		float distanceMult = 0.0f;        // 0x142032e48
-		float stepMax = 0.0f;             // 0x142032e4c
-		float amountTime = 0.0f;          // 0x14332a214
-		float metricScale = 0.0f;         // 0x141aa6300
-		float defaultScale = 0.0f;        // 0x141ad2840
-		float metricOverride = 0.0f;      // 0x14332a254
-		std::uint32_t overridden = 0;     // 0x14332a254 != 0x141769578 (also selects OnVisible's type-6 branch when clear)
-		float lodFar = 0.0f;              // 0x14332a22c
-		float lodNear = 0.0f;             // 0x14332a25c
-		float treeLodFar = 0.0f;          // 0x14332a238
-		float treeLodNear = 0.0f;         // 0x14332a268
-		float lodMinimum = 0.0f;          // 0x1433dcfa8
-		float one = 1.0f;                 // 0x141ad2870
-		float amountSnapAbove = 0.0f;     // 0x141ad2874
-		float amountSnapOffset = 0.0f;    // 0x141ad288c
-		float snapRadiusLimit = 0.0f;     // 0x141ad29f4
-		float treeHeightBase = 0.0f;      // BSTreeNode::OnVisible's height test: 0x14332a2f0
-		float treeHeightLimit = 0.0f;     // 0x142032fa0, +infinity while the test is off
+		float eye[3]{};                 // the main camera's world position
+		float lodAdjust = 0.0f;         // its +0x184; 0: no camera this frame, nothing is updated
+		std::int32_t counter = 0;       // the fade frame counter (0x142032e50)
+		float deltaTime = 0.0f;         // 0x142033084
+		std::uint32_t fadesOn = 0;      // 0x142032dfd: OnVisible updates fades
+		std::uint32_t lodUpdates = 0;   // 0x142032dfc
+		float fadeInTime = 0.0f;        // 0x142032e2c
+		float fadeOutTime = 0.0f;       // 0x142032e30
+		float fadeInAbove = 0.0f;       // 0x142032e34
+		float fadeOutBelow = 0.0f;      // 0x142032e38
+		float blendTime = 0.0f;         // 0x142032e3c
+		float distanceMult = 0.0f;      // 0x142032e48
+		float stepMax = 0.0f;           // 0x142032e4c
+		float amountTime = 0.0f;        // 0x14332a214
+		float metricScale = 0.0f;       // 0x141aa6300
+		float defaultScale = 0.0f;      // 0x141ad2840
+		float metricOverride = 0.0f;    // 0x14332a254
+		std::uint32_t overridden = 0;   // 0x14332a254 != 0x141769578 (also selects OnVisible's type-6 branch when clear)
+		float lodFar = 0.0f;            // 0x14332a22c
+		float lodNear = 0.0f;           // 0x14332a25c
+		float treeLodFar = 0.0f;        // 0x14332a238
+		float treeLodNear = 0.0f;       // 0x14332a268
+		float lodMinimum = 0.0f;        // 0x1433dcfa8
+		float one = 1.0f;               // 0x141ad2870
+		float amountSnapAbove = 0.0f;   // 0x141ad2874
+		float amountSnapOffset = 0.0f;  // 0x141ad288c
+		float snapRadiusLimit = 0.0f;   // 0x141ad29f4
+		float treeHeightBase = 0.0f;    // BSTreeNode::OnVisible's height test: 0x14332a2f0
+		float treeHeightLimit = 0.0f;   // 0x142032fa0, +infinity while the test is off
 		// The game updates this render stands for, 1 at least. The counter rises once in each, so a root the last render drew was last
 		// visible this many counts ago.
 		std::uint32_t updates = 1;
-		float divisors[16]{};             // 0x142032e00, per LOD type
+		float divisors[16]{};  // 0x142032e00, per LOD type
 		// Per-frame values, since the invocation is prepared ahead of the commit. outSlot is the published states this render writes
 		// (FrameView::RenderSerial's parity). carryIndex is the SRV of the states FadeStateCS last published while the step states
 		// are a version it has not stepped (a growth's, undefined), so roots keep their state across it. 0 for none.
@@ -554,17 +553,17 @@ namespace SceneRenderer
 		std::uint64_t materialRowAddress;
 		std::uint32_t objectIndex;
 		RenderGraph::BufferRef vertexBufferRef;  // GeometryBuffers::vertexRef (null without the render graph)
-		std::uint32_t vertexBufferSize;  // written; no draw reads it
+		std::uint32_t vertexBufferSize;          // written; no draw reads it
 		std::uint32_t vertexStride;
 		RenderGraph::BufferRef streamBufferRef;  // slot 1: a face shape's positions, else the slot 0 view again
-		std::uint32_t streamBufferSize;  // written; no draw reads it
+		std::uint32_t streamBufferSize;          // written; no draw reads it
 		std::uint32_t streamStride;
-		std::uint32_t blockPad;  // 0: the block addresses after it start at an even push word (BasicRHI: pushed addresses 8-aligned)
+		std::uint32_t blockPad;            // 0: the block addresses after it start at an even push word (BasicRHI: pushed addresses 8-aligned)
 		std::uint64_t psTechniqueAddress;  // PS b0: pipeline row + kPipelineRowTechniquePS
-		std::uint64_t vsGeometryAddress;  // VS b2: pipeline row + kPipelineRowGeometryVS
-		std::uint64_t psGeometryAddress;  // PS b2: pipeline row + kPipelineRowGeometryPS
+		std::uint64_t vsGeometryAddress;   // VS b2: pipeline row + kPipelineRowGeometryVS
+		std::uint64_t psGeometryAddress;   // PS b2: pipeline row + kPipelineRowGeometryPS
 		std::uint64_t permutationAddress;  // b4, both stages: pipeline row + kPipelineRowPermutation
-		std::uint64_t psMaterialAddress;  // PS b1: material row + kMaterialRowPS
+		std::uint64_t psMaterialAddress;   // PS b1: material row + kMaterialRowPS
 		std::uint64_t indexBufferAddress;  // GeometryBuffers::indexAddress
 		std::uint32_t indexBufferSize;
 		std::uint32_t indexFormat;  // DXGI_FORMAT_R16_UINT

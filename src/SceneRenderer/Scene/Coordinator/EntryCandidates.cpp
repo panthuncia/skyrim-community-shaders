@@ -163,8 +163,7 @@ namespace SceneRenderer::Scene
 						signature += member.value;
 					}
 				}
-				return std::pair{ candidate, signature };
-			});
+				return std::pair{ candidate, signature }; });
 			for (std::size_t i = 0; i < entriesDirty.size(); ++i) {
 				const auto* root = entriesDirty[i];
 				const auto [candidate, signature] = verdicts[i];
@@ -185,8 +184,7 @@ namespace SceneRenderer::Scene
 				if (written) {
 					const auto dependents = candidate ? rootDependents.find(root) : rootDependents.end();
 					const bool listed = dependents != rootDependents.end();
-					entryTable.Set(root, listed ? &dependents->second : nullptr, candidateVersions, [&](RE::BSGeometry* a_geometry) { return std::pair{ FindObject(a_geometry), OwnVerdictOf(a_geometry) }; },
-						listed ? planOf(root) : nullptr);
+					entryTable.Set(root, listed ? &dependents->second : nullptr, candidateVersions, [&](RE::BSGeometry* a_geometry) { return std::pair{ FindObject(a_geometry), OwnVerdictOf(a_geometry) }; }, listed ? planOf(root) : nullptr);
 				}
 			}
 			entriesDirty.clear();
@@ -195,13 +193,11 @@ namespace SceneRenderer::Scene
 		WriteReleasedRoots(
 			entryTable, [this](const RE::BSGeometry* a_geometry) {
 				const auto it = tracked.find(const_cast<RE::BSGeometry*>(a_geometry));
-				return it != tracked.end() ? it->second.listedRoot : nullptr;
-			},
+				return it != tracked.end() ? it->second.listedRoot : nullptr; },
 			[&](const RE::NiAVObject* a_root) {
 				const auto dependents = rootDependents.find(a_root);
 				const bool listed = dependents != rootDependents.end();
-				entryTable.Set(a_root, listed ? &dependents->second : nullptr, candidateVersions, [&](RE::BSGeometry* a_geometry) { return std::pair{ FindObject(a_geometry), OwnVerdictOf(a_geometry) }; },
-					listed ? planOf(a_root) : nullptr);
+				entryTable.Set(a_root, listed ? &dependents->second : nullptr, candidateVersions, [&](RE::BSGeometry* a_geometry) { return std::pair{ FindObject(a_geometry), OwnVerdictOf(a_geometry) }; }, listed ? planOf(a_root) : nullptr);
 			});
 		if (entryTable.changed || !entryCandidates)
 			entryCandidates = entryTable.Publish(entryCandidatesGeneration, publicationSequence + 1, [this](const RE::NiAVObject* a_root) { return OwnedRoot(a_root); });

@@ -38,7 +38,8 @@ namespace Testing::Providers
 				a_upscaling.settings.frameGeneration = request != 0;
 				if (request != 0)
 					a_upscaling.settings.frameGenMethod = static_cast<uint>(request == 2 ? Upscaling::FrameGenMethod::kDLSSG : Upscaling::FrameGenMethod::kFSR);
-				logger::info("[FGTEST] switch: frame generation {}", request == 0 ? "off" : request == 2 ? "DLSS-G" : "FSR-FG");
+				logger::info("[FGTEST] switch: frame generation {}", request == 0 ? "off" : request == 2 ? "DLSS-G" :
+																										   "FSR-FG");
 			}
 		}
 
@@ -92,7 +93,7 @@ namespace Testing::Providers
 				return false;
 			}
 			s_frameGenRequest.store(a_arg == "off" ? 0 : a_arg == "fsr" ? 1 :
-																		   2,
+																		  2,
 				std::memory_order_relaxed);
 			return true;
 		});

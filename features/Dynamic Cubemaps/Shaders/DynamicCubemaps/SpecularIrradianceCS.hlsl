@@ -14,11 +14,11 @@ struct SpecularMapFilterConstants
 	float roughness;
 };
 
-#define SPECULAR_IRRADIANCE_RESOURCES(X)                   \
-	X(SHARED, ConstantBuffer, Shared, 0)                   \
-	X(SRV, TextureCube, inputTexture, 0)                   \
-	X(UAV, RWTexture2DArray<float4>, outputTexture, 0)     \
-	X(SAMPLER, SamplerState, linear_wrap_sampler, 0)       \
+#define SPECULAR_IRRADIANCE_RESOURCES(X)               \
+	X(SHARED, ConstantBuffer, Shared, 0)               \
+	X(SRV, TextureCube, inputTexture, 0)               \
+	X(UAV, RWTexture2DArray<float4>, outputTexture, 0) \
+	X(SAMPLER, SamplerState, linear_wrap_sampler, 0)   \
 	X(PUSH, SpecularMapFilterConstants, FilterSettings, 0)
 ORG_PUSH_BLOCK(SPECULAR_IRRADIANCE_RESOURCES(ORG_HANDLE))
 

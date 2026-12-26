@@ -27,8 +27,7 @@ static const uint kThreads = 64 * 64;
 // A texture register's descriptor in the frame record.
 uint RecordTexture(uint a_register) { return DeviceLoad(uint, DeviceRefAdd(RecordTextures, 4u * a_register), 4); }
 
-[numthreads(64, 1, 1)] void main(uint3 id : SV_DispatchThreadID)
-{
+[numthreads(64, 1, 1)] void main(uint3 id : SV_DispatchThreadID) {
 	ByteAddressBuffer latch = ResourceDescriptorHeap[LatchIndex];
 	const uint3 rows = latch.Load3(LatchOffset + kLatchFrameRows);
 	const DeviceRef base = rows.xy;
@@ -45,7 +44,8 @@ uint RecordTexture(uint a_register) { return DeviceLoad(uint, DeviceRefAdd(Recor
 	placements.GetDimensions(placementCount, stride);
 	const uint known = min(objectCount, placementCount);
 	const DCLFLodFadeFrameData frame = DeviceLoad(DCLFLodFadeFrameData, LodFadeFrame, 16);
-	[loop] for (uint object = id.x; object < rows.z; object += kThreads) {
+	[loop] for (uint object = id.x; object < rows.z; object += kThreads)
+	{
 		// A slot past the payload's objects or the frame's placements is no draw's, so its row is 0.
 		DCLFPixelObjectRow row = (DCLFPixelObjectRow)0;
 		if (object < known)

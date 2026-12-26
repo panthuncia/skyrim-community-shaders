@@ -6,8 +6,8 @@
 // Phase 2 retests each entry against the rebuilt HZB and appends survivors after phase 1's. The colour pass draws both phases'.
 // The depth commit zeroes the counts.
 #include "Common/LinearDispatch.hlsli"
-#include "SceneRenderer/CullEye.hlsli"
 #include "ORGModuleServices/HzbTest.hlsli"
+#include "SceneRenderer/CullEye.hlsli"
 
 // Must match TreeLodCullConstants in TreeLodTables.h.
 cbuffer TreeLodCullConstants : register(b0)
@@ -17,11 +17,11 @@ cbuffer TreeLodCullConstants : register(b0)
 	uint VisibleIndex;    // RWByteAddressBuffer, the header, the visible indices, the retest indices
 	uint LatchIndex;      // ByteAddressBuffer, the depth segment's BuildDrawsLatch
 	uint LatchOffset;
-	uint DrawIndex;       // ByteAddressBuffer, TreeLod::DrawRow: its shapeSlots bounds the slots (0 when not drawing), and its wind
-	uint Phase;           // 1 or 2
-	uint RetestOffset;    // bytes to the retest list's first index
-	uint HzbIndex;        // Texture2D<float>, 0 when there is no HZB
-	uint HzbSizePacked;   // mip 0: width in the low 16 bits, height in the high 16
+	uint DrawIndex;      // ByteAddressBuffer, TreeLod::DrawRow: its shapeSlots bounds the slots (0 when not drawing), and its wind
+	uint Phase;          // 1 or 2
+	uint RetestOffset;   // bytes to the retest list's first index
+	uint HzbIndex;       // Texture2D<float>, 0 when there is no HZB
+	uint HzbSizePacked;  // mip 0: width in the low 16 bits, height in the high 16
 	uint HzbMips;
 	uint Padding0;
 }
@@ -55,7 +55,8 @@ bool InView(float4x4 a_viewProj, float3 a_centre, float a_radius)
 	const float4 r0 = a_viewProj[0], r1 = a_viewProj[1], r2 = a_viewProj[2], r3 = a_viewProj[3];
 	const precise float3 centre = a_centre - LatchCullEye(latch, LatchOffset).xyz;
 	float4 planes[6] = { r3 + r0, r3 - r0, r3 + r1, r3 - r1, r2, r3 - r2 };
-	[unroll] for (uint p = 0; p < 6; ++p) {
+	[unroll] for (uint p = 0; p < 6; ++p)
+	{
 		if (p == 4 && (cullFlags & 0x200u) != 0)
 			continue;
 		const float length = sqrt(dot(planes[p].xyz, planes[p].xyz));
@@ -126,8 +127,7 @@ bool Bound(uint a_index, out float3 a_centre, out float a_radius)
 	return true;
 }
 
-[numthreads(64, 1, 1)] void main(uint3 a_thread : SV_DispatchThreadID)
-{
+[numthreads(64, 1, 1)] void main(uint3 a_thread : SV_DispatchThreadID) {
 	const uint id = LinearThread(a_thread.xy, 64);
 	RWByteAddressBuffer visible = ResourceDescriptorHeap[VisibleIndex];
 	uint index;

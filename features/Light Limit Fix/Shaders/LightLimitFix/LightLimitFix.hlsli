@@ -3,11 +3,11 @@
 #include "Common/Random.hlsli"
 #include "Common/SharedData.hlsli"
 
+#include "Common/DCLFObjects.hlsli"
 #include "Common/Game.hlsli"
-#include "LightLimitFix/Attenuation.hlsli"
 #include "Common/NamespacedCBuffer.hlsli"
 #include "Common/OrgResources.hlsli"
-#include "Common/DCLFObjects.hlsli"
+#include "LightLimitFix/Attenuation.hlsli"
 
 namespace LightLimitFix
 {
@@ -46,7 +46,7 @@ namespace LightLimitFix
 		Light NSCB(LightLimitFix, StrictLights)[15];
 	};
 	NSCB_ALIAS(LightLimitFix, uint, NumStrictLights)
-#if defined(DCLF_BINDLESS_DRAW)
+#	if defined(DCLF_BINDLESS_DRAW)
 	// Drawcall Limit Fix supplies these two per object from its own record, so that the StrictLightData
 	// buffer stops being what makes a draw's binding record unique - DCLF writes nothing else into it, and
 	// with NumStrictLights at 0 the StrictLights tail is never read. The cbuffer above keeps its
@@ -57,21 +57,21 @@ namespace LightLimitFix
 	int RoomIndexOf() { return DCLFObjects[DCLFObjectIndex].RoomIndex; }
 	// The shadow lights are the draw's, selected by BuildDrawsCS this frame (the object word), not the record's; as the host shader
 	// narrows them (Lighting.hlsl: none for a pass without DefShadow).
-#	if defined(DCLF_SHADOW_LIGHT_MASK)
+#		if defined(DCLF_SHADOW_LIGHT_MASK)
 	uint ShadowBitMaskOf() { return DCLF_SHADOW_LIGHT_MASK; }
-#	else
+#		else
 	uint ShadowBitMaskOf() { return DCLFLocalShadowMask; }
-#	endif
-#else
+#		endif
+#	else
 	NSCB_ALIAS(LightLimitFix, int, RoomIndex)
 	NSCB_ALIAS(LightLimitFix, uint, ShadowBitMask)
 	int RoomIndexOf() { return RoomIndex; }
 	uint ShadowBitMaskOf() { return ShadowBitMask; }
-#endif  // DCLF_BINDLESS_DRAW
+#	endif  // DCLF_BINDLESS_DRAW
 	NSCB_ALIAS(LightLimitFix, uint, FirstPerson)
 	NSCB_ALIAS(LightLimitFix, float4, WorldEyePosition)
 	NSCB_ARRAY_ALIAS(LightLimitFix, Light, StrictLights, 15)
-#endif  // CS_ORG_BINDLESS && ORG_HEADER_RESOURCES
+#endif      // CS_ORG_BINDLESS && ORG_HEADER_RESOURCES
 
 	ORG_HEADER_SRV(StructuredBuffer<Light>, lights, 35)
 	ORG_HEADER_SRV(StructuredBuffer<uint>, lightList, 36)       //MAX_CLUSTER_LIGHTS * 16^3
@@ -171,8 +171,7 @@ namespace LightLimitFix
 			// Unrolled, so that each tap's offset is a constant. Indexing the table costs more than the longer code.
 			[unroll] for (uint i = 0; i < 8; ++i)
 			{
-				[branch] if (stride == 2 && (i & 1) != 0)
-					continue;
+				[branch] if (stride == 2 && (i & 1) != 0) continue;
 				float2 tapUV = uv + mul(Random::SpiralSampleOffset8(i), rotationMatrix) * radiusUV;
 				if (paraboloid)
 					tapUV = ClampToParaboloidRim(tapUV, omni, lowerHalf, rimRadius);
@@ -189,7 +188,8 @@ namespace LightLimitFix
 		// An unsampled hemisphere position is behind the light.
 		const float unsampled = (uint)params.x == LOCAL_SHADOW_TYPE_HEMISPHERE ? backHalfShadow : lookup.unsampled;
 		return lookup.sampled ? SampleLocalShadowPCF(shadowMaps, samp, slice, lookup.uv, lookup.receiverDepth, noise, lookup.clampMin, lookup.clampMax, texel,
-									sampleCount, radiusUV, lookup.paraboloid, lookup.omni, lookup.lowerHalf) * lookup.scale :
+									sampleCount, radiusUV, lookup.paraboloid, lookup.omni, lookup.lowerHalf) *
+		                            lookup.scale :
 		                        unsampled;
 	}
 

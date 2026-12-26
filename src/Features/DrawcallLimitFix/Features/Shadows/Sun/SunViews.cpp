@@ -7,16 +7,16 @@
 
 #include "SceneRenderer/Extensions/ShadowViews.h"
 #include "SceneRenderer/Extensions/SunVolume.h"
-#include "Snapshot/ShadowCameras.h"
-#include "SceneRenderer/Settings/Switches.h"
 #include "SceneRenderer/Scene/FrameView/FrameView.h"
+#include "SceneRenderer/Settings/Switches.h"
+#include "Snapshot/ShadowCameras.h"
 
 #include <algorithm>
 #include <cstddef>
 #include <cstring>
 
-#include "State.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include "State.h"
 
 namespace DCLF::Features::Shadows::Sun
 {

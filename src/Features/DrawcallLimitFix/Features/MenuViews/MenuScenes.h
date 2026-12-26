@@ -8,6 +8,9 @@
 // left out and logged. An ORG pass at the EngineDraws anchor draws each batch in draw order (MenuScenesDraws.cpp). Programs are ORG builds of
 // Utility.hlsl, Lighting.hlsl, Effect.hlsl and Water.hlsl, with the world's CS features off.
 
+#include "Features/DrawcallLimitFix/Features/Water/Port/WaterPort.h"
+#include "Features/DrawcallLimitFix/Features/Water/Water.h"
+#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "SceneRenderer/Api/Feature.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/EngineAccess/Family/EngineDrawFamily.h"
@@ -18,10 +21,7 @@
 #include "SceneRenderer/Shading/LightingConstants.h"
 #include "SceneRenderer/Shading/MaterialPort.h"
 #include "SceneRenderer/Shading/MaterialPortFrame.h"
-#include "Features/DrawcallLimitFix/Features/Water/Port/WaterPort.h"
-#include "Features/DrawcallLimitFix/Features/Water/Water.h"
 #include "Snapshot/FrameCamera.h"
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 
 #include <algorithm>
 #include <array>
@@ -82,7 +82,7 @@ namespace DCLF::Features::MenuViews::Scenes
 	inline constexpr std::uint32_t kMenuScenePlaces = 3;
 
 	/** @brief Whether a_view draws scene objects into the game's world, not a menu's own scene. */
-	constexpr bool DrawsInWorld(View a_view) 
+	constexpr bool DrawsInWorld(View a_view)
 	{
 		return a_view == View::WorldMembrane || a_view == View::FirstPersonMembrane || a_view == View::WorldBlockOut;
 	}
@@ -292,10 +292,10 @@ namespace DCLF::Features::MenuViews::Scenes
 		std::shared_ptr<const void> program;              // the RasterProgram (MenuScenesDraws.cpp)
 		std::array<std::uint8_t, kMaxColours> colours{};  // indices into the view's imports (TargetsOf)
 		std::uint32_t colourCount = 0;
-		bool intoHdrUi = false;         // its first target is HDR's UI texture, whose alpha says how much of the scene is hidden
-		std::uint32_t latchOffset = 0;  // its constants in the run's latch
-		std::uint32_t bonesOffset = 0;  // its palettes in the run's latch (a skinned draw's; 0 otherwise, never read)
-		std::uint32_t frameOffset = 0;  // its FrameBuffer rows in the run's latch
+		bool intoHdrUi = false;           // its first target is HDR's UI texture, whose alpha says how much of the scene is hidden
+		std::uint32_t latchOffset = 0;    // its constants in the run's latch
+		std::uint32_t bonesOffset = 0;    // its palettes in the run's latch (a skinned draw's; 0 otherwise, never read)
+		std::uint32_t frameOffset = 0;    // its FrameBuffer rows in the run's latch
 		std::uint32_t positionsAt = ~0u;  // a dynamic shape's positions in the run's latch, ~0u for other shapes
 		std::uint32_t stencilRef = 0;
 		std::uint32_t indexCount = 0;
@@ -308,8 +308,8 @@ namespace DCLF::Features::MenuViews::Scenes
 	{
 		View view = View::LocalMap;
 		std::vector<Draw> draws;
-		std::vector<std::byte> latch;  // every draw's constants and palettes, written into the client's storage at the run's commit
-		Family::Owners owners;         // the textures' imports and the buffers' leases
+		std::vector<std::byte> latch;                                                                // every draw's constants and palettes, written into the client's storage at the run's commit
+		Family::Owners owners;                                                                       // the textures' imports and the buffers' leases
 		std::optional<std::array<std::uint32_t, kLightingFeatureRegisters.size()>> featureTextures;  // kLightingFeatureRegisters' indices, once a draw asked
 
 		/** @brief The offset the next Append gives. */
@@ -354,7 +354,7 @@ namespace DCLF::Features::MenuViews::Scenes
 			Snapshot::CameraView camera;
 			Snapshot::FrameCamera::Previous previous;
 			bool havePrevious = false;
-			bool shadowMaps = false;  // the render renders shadow maps (scheme 4 with a depth pass): shadow lights add their descriptor bits
+			bool shadowMaps = false;    // the render renders shadow maps (scheme 4 with a depth pass): shadow lights add their descriptor bits
 			bool closestPoint = false;  // the colour accumulator sorts by closest point (SortsByClosestPoint), which moves the blended groups' bias mode
 			// The local map's draws (SampleLocalMapInputs), lit in the engine's own units: no previous camera (FrameBuffer c16-c19 and c41 zero, PreviousWorld from a zero
 			// eye), the sun as the only light, and the land's descriptor bits as the engine's local map passes carry them.
@@ -465,10 +465,10 @@ namespace DCLF::Features::MenuViews::Scenes
 			RE::NiColor emittance{ 1.0f, 1.0f, 1.0f };
 			float alpha = 1.0f;  // the property's
 			RE::NiTransform world, previousWorld;
-			std::array<float, 12> projection{};                 // a ProjectedUv pass's MatProj
+			std::array<float, 12> projection{};                  // a ProjectedUv pass's MatProj
 			ID3D11ShaderResourceView* projectedNoise = nullptr;  // and its noise texture
-			RE::NiPoint3 modelCentre{};  // the model bound's centre
-			bool particles = false;      // a particle system's quads
+			RE::NiPoint3 modelCentre{};                          // the model bound's centre
+			bool particles = false;                              // a particle system's quads
 			// The geometry, for what is read only where the scene is written: a lit pass's lights, weapon blood's alpha property, a
 			// particle system's quads. Null in a copy, which refuses those passes.
 			const RE::BSGeometry* live = nullptr;
@@ -528,12 +528,12 @@ namespace DCLF::Features::MenuViews::Scenes
 			MaterialPort::TextureOwners materialOwners;
 			RE::NiTransform world, previousWorld;
 			BindlessShading shading{};
-			float radius = 0.0f;           // the world bound's
-			bool emptyOverlay = false;     // refused as Ineligible::EmptyOverlay: nothing to draw, and nothing missing
-			bool hairNormalFlow = false;   // Hair Specular's flow map
-			bool waterReflection = false;  // the diffuse is the water reflection target
-			std::uint32_t extraFeature = 0;  // the permutation's extra feature descriptor: Extended Translucency's material model
-			std::optional<std::uint32_t> materialObject;  // a hybrid pass's True PBR material object
+			float radius = 0.0f;                            // the world bound's
+			bool emptyOverlay = false;                      // refused as Ineligible::EmptyOverlay: nothing to draw, and nothing missing
+			bool hairNormalFlow = false;                    // Hair Specular's flow map
+			bool waterReflection = false;                   // the diffuse is the water reflection target
+			std::uint32_t extraFeature = 0;                 // the permutation's extra feature descriptor: Extended Translucency's material model
+			std::optional<std::uint32_t> materialObject;    // a hybrid pass's True PBR material object
 			ID3D11ShaderResourceView* heightMap = nullptr;  // the local map's: the graphics state's default height map
 			/** @brief What a ProjectedUV pass reads besides: its rows (kExtraRow*, LandBlend's x a kTextureProj*), the frame's part and the four textures. */
 			struct Projected
@@ -729,15 +729,15 @@ namespace DCLF::Features::MenuViews::Scenes
 			const RE::BSEffectShaderData* data = nullptr;
 			const RE::NiTransform* world = nullptr;
 			const RE::NiTransform* previousWorld = nullptr;
-			RE::NiBound bound;        // the world bound
-			std::uint64_t flags = 0;  // the Lighting property's
-			bool lighting = false;    // a Lighting property
-			bool material = false;    // with a material
-			const RE::NiBound* fadeBound = nullptr;  // the fade node's world bound, null without one
+			RE::NiBound bound;                             // the world bound
+			std::uint64_t flags = 0;                       // the Lighting property's
+			bool lighting = false;                         // a Lighting property
+			bool material = false;                         // with a material
+			const RE::NiBound* fadeBound = nullptr;        // the fade node's world bound, null without one
 			const RE::NiTexture* normalTexture = nullptr;  // the material's
 			const RE::NiTexture* diffuseTexture = nullptr;
 			std::array<float, 4> textureTransform{ 0.0f, 0.0f, 1.0f, 1.0f };  // the material's texture offset and scale
-			bool alpha = false;  // an alpha property
+			bool alpha = false;                                               // an alpha property
 			std::uint16_t alphaFlags = 0;
 			std::uint8_t alphaThreshold = 0;
 			// The scene object the pass covers, whose placement and palettes the vertex stage reads. Null: world, previousWorld and the

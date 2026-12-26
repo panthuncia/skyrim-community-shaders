@@ -4,16 +4,16 @@
 #include "Features/DrawcallLimitFix/Features/Particles/ParticleSnapshots.h"
 #include "Snapshot/Holders.h"
 
+#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "SceneRenderer/Api/Feature.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/EngineAccess/HookSites.h"
-#include "SceneRenderer/Gpu/ScenePublish.h"
-#include "SceneRenderer/Render/Dropped.h"
 #include "SceneRenderer/Extensions/EngineEvents.h"
 #include "SceneRenderer/Extensions/ObjectContributors.h"
+#include "SceneRenderer/Gpu/ScenePublish.h"
+#include "SceneRenderer/Render/Dropped.h"
 #include "SceneRenderer/Settings/Switches.h"
 #include "SceneRenderer/Settings/Toggles.h"
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 
 #include <algorithm>
 #include <bit>
@@ -127,10 +127,10 @@ namespace DCLF::Features::Particles
 		struct Particle
 		{
 			float position[3];
-			float size;       // radius * size, the draw's
-			float colour[4];  // white without a colour array
-			float angle;      // the rotation angle, with a rotation array
-			float rect[4];    // its subtexture rect (IndexedTexCoord[textureIndex]), the identity without subtextures
+			float size;         // radius * size, the draw's
+			float colour[4];    // white without a colour array
+			float angle;        // the rotation angle, with a rotation array
+			float rect[4];      // its subtexture rect (IndexedTexCoord[textureIndex]), the identity without subtextures
 			float velocity[3];  // NiPSysData's particle info (+0x90, NiParticleInfo::velocity) for aligned quads, zero otherwise
 		};
 		struct Slot
@@ -160,7 +160,7 @@ namespace DCLF::Features::Particles
 		std::uint32_t writeSlot = 0;  // the writer's
 		std::uint32_t readSlot = 2;   // the producer's
 		std::atomic<bool> writing{ false };
-		std::uint64_t written = 0;    // the writer's sequence
+		std::uint64_t written = 0;  // the writer's sequence
 		// The engine passes a system twice a frame, so an update pass with no system update and no movement copies nothing.
 		float capturedTime = -1.0f;
 		RE::NiTransform capturedWorld;
@@ -477,7 +477,7 @@ namespace DCLF::Features::Particles
 				// Another thread is writing it because the engine updated it twice at once. That capture stands.
 				contended.fetch_add(1, std::memory_order_relaxed);
 			} else if (const float time = a_system.GetParticleSystemRuntimeData().lastUpdate;
-					   record->captured && time == record->capturedTime && std::memcmp(&a_system.world, &record->capturedWorld, sizeof(RE::NiTransform)) == 0) {
+				record->captured && time == record->capturedTime && std::memcmp(&a_system.world, &record->capturedWorld, sizeof(RE::NiTransform)) == 0) {
 				record->writing.store(false, std::memory_order_release);
 				unchanged.fetch_add(1, std::memory_order_relaxed);
 			} else {
@@ -603,7 +603,8 @@ namespace DCLF::Features::Particles
 				const float lengthSq = a[0] * a[0] + a[1] * a[1] + a[2] * a[2];
 				const float length = std::sqrt(lengthSq);
 				for (int j = 0; j < 3; ++j)
-					a[j] = lengthSq == std::numeric_limits<float>::infinity() ? std::numeric_limits<float>::quiet_NaN() : length != 0.0f ? a[j] / length : 0.0f;
+					a[j] = lengthSq == std::numeric_limits<float>::infinity() ? std::numeric_limits<float>::quiet_NaN() : length != 0.0f ? a[j] / length :
+					                                                                                                                       0.0f;
 				axisA[0] = a[0];
 				axisA[1] = a[1];
 				axisA[2] = a[2];
@@ -876,20 +877,10 @@ namespace DCLF::Features::Particles
 
 	bool ParticleSnapshots::RegisterHolders()
 	{
-		Snapshot::Holders::Register({ .name = "DCLF.Particles.Records", .bound = Snapshot::Holders::Bound::Process, .side = Snapshot::Holders::Side::Any,
-			.count = [] { return Snapshot::Holders::Count{ .items = Get().followed.load(std::memory_order_relaxed) }; },
-			.limit = "the systems listed in the last 8 runs: an unlisted one is pruned after them; out of the world, at the next world's first runs", .varies = "the systems the last runs listed",
-			.holds = "a followed particle system's record (keys and values, no references), as the last run left them" });
-		Snapshot::Holders::Register({ .name = "DCLF.Particles.Retired", .bound = Snapshot::Holders::Bound::Frame, .side = Snapshot::Holders::Side::Any,
-			.count = [] { return Snapshot::Holders::Count{ .items = Get().waiting.load(std::memory_order_relaxed) }; },
-			.holds = "a retired record or replaced table waiting for no writer inside, as the last run left them" });
-		Snapshot::Holders::Register({ .name = "DCLF.Strips.Records", .bound = Snapshot::Holders::Bound::Process, .side = Snapshot::Holders::Side::Any,
-			.count = [] { return Snapshot::Holders::Count{ .items = Strips().followed.load(std::memory_order_relaxed) }; },
-			.limit = "the systems listed in the last 8 runs: an unlisted one is pruned after them; out of the world, at the next world's first runs", .varies = "the systems the last runs listed",
-			.holds = "a followed particle system's record (keys and values, no references), as the last run left them" });
-		Snapshot::Holders::Register({ .name = "DCLF.Strips.Retired", .bound = Snapshot::Holders::Bound::Frame, .side = Snapshot::Holders::Side::Any,
-			.count = [] { return Snapshot::Holders::Count{ .items = Strips().waiting.load(std::memory_order_relaxed) }; },
-			.holds = "a retired record or replaced table waiting for no writer inside, as the last run left them" });
+		Snapshot::Holders::Register({ .name = "DCLF.Particles.Records", .bound = Snapshot::Holders::Bound::Process, .side = Snapshot::Holders::Side::Any, .count = [] { return Snapshot::Holders::Count{ .items = Get().followed.load(std::memory_order_relaxed) }; }, .limit = "the systems listed in the last 8 runs: an unlisted one is pruned after them; out of the world, at the next world's first runs", .varies = "the systems the last runs listed", .holds = "a followed particle system's record (keys and values, no references), as the last run left them" });
+		Snapshot::Holders::Register({ .name = "DCLF.Particles.Retired", .bound = Snapshot::Holders::Bound::Frame, .side = Snapshot::Holders::Side::Any, .count = [] { return Snapshot::Holders::Count{ .items = Get().waiting.load(std::memory_order_relaxed) }; }, .holds = "a retired record or replaced table waiting for no writer inside, as the last run left them" });
+		Snapshot::Holders::Register({ .name = "DCLF.Strips.Records", .bound = Snapshot::Holders::Bound::Process, .side = Snapshot::Holders::Side::Any, .count = [] { return Snapshot::Holders::Count{ .items = Strips().followed.load(std::memory_order_relaxed) }; }, .limit = "the systems listed in the last 8 runs: an unlisted one is pruned after them; out of the world, at the next world's first runs", .varies = "the systems the last runs listed", .holds = "a followed particle system's record (keys and values, no references), as the last run left them" });
+		Snapshot::Holders::Register({ .name = "DCLF.Strips.Retired", .bound = Snapshot::Holders::Bound::Frame, .side = Snapshot::Holders::Side::Any, .count = [] { return Snapshot::Holders::Count{ .items = Strips().waiting.load(std::memory_order_relaxed) }; }, .holds = "a retired record or replaced table waiting for no writer inside, as the last run left them" });
 		return true;
 	}
 

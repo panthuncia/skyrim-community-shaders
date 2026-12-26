@@ -1,18 +1,18 @@
 // The main view's culling: BuildDraws (both phases) and the sort's scatter.
 
+#include "RenderGraph/LinearDispatch.h"
+#include "SceneRenderer/Gpu/FrameValues.h"
+#include "SceneRenderer/Render/Epochs/GraphConditions.h"
 #include "SceneRenderer/Render/Internal.h"
 #include "SceneRenderer/Render/Passes/PassesInternal.h"
-#include "SceneRenderer/Render/Epochs/GraphConditions.h"
-#include "SceneRenderer/Gpu/FrameValues.h"
-#include "RenderGraph/LinearDispatch.h"
 
+#include <Render/PassBuilders.h>
 #include <array>
 #include <cstddef>
 #include <cstring>
 #include <span>
 #include <type_traits>
 #include <vector>
-#include <Render/PassBuilders.h>
 
 namespace SceneRenderer::Draws
 {
@@ -22,13 +22,13 @@ namespace SceneRenderer::Draws
 		org::DeclaredViewToken memberQueries, memberResults, memberClaims;
 		org::DeclaredViewToken sortCounts, sortStaging, sortRanks;
 		org::DeclaredViewToken fadeRoots;
-		org::DeclaredViewToken bucketCounts, poolFirsts;  // the depth segment's buckets and the pool's firsts
-		org::DeclaredViewToken rootPrograms;  // each root's portal program, for the main member queries
-		org::DeclaredViewToken classCounts;  // colour segment
-		org::DeclaredViewToken objectGates;  // colour segment, the objects' strict-light gates
-		org::DeclaredViewToken retests, retestDispatch;  // phase 1 appends to the list, phase 2 reads it
+		org::DeclaredViewToken bucketCounts, poolFirsts;        // the depth segment's buckets and the pool's firsts
+		org::DeclaredViewToken rootPrograms;                    // each root's portal program, for the main member queries
+		org::DeclaredViewToken classCounts;                     // colour segment
+		org::DeclaredViewToken objectGates;                     // colour segment, the objects' strict-light gates
+		org::DeclaredViewToken retests, retestDispatch;         // phase 1 appends to the list, phase 2 reads it
 		org::DeclaredViewToken foliageRecords, foliageNumbers;  // the main view's foliage IDs
-		org::ResourceBindingToken retestArguments;  // phase 2's dispatch as ExecuteIndirect arguments
+		org::ResourceBindingToken retestArguments;              // phase 2's dispatch as ExecuteIndirect arguments
 	};
 
 	namespace

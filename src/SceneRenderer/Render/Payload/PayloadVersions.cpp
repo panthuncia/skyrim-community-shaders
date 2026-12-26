@@ -1,12 +1,12 @@
 // The payload parts' version chains and backing pools, and the frame's payload read from the installed snapshot.
-#include "SceneRenderer/Render/Internal.h"
 #include "RenderGraph/BufferRefs.h"
-#include "Utils/Zones.h"
 #include "SceneRenderer/Gpu/PooledBackings.h"
+#include "SceneRenderer/Render/Internal.h"
+#include "Utils/Zones.h"
 
-#include "SceneRenderer/Observe/DrawEvents.h"
 #include "RenderGraph/Async/Retirement.h"
 #include "RenderGraph/Fatal.h"
+#include "SceneRenderer/Observe/DrawEvents.h"
 #include <ORGModuleServices/ElasticCapacity.h>
 
 #include <ORGModuleServices/BackingPool.h>
@@ -24,7 +24,10 @@ namespace SceneRenderer::Draws
 		constexpr std::size_t Part(PayloadPart a_part) { return static_cast<std::size_t>(a_part); }
 
 		template <class T>
-		constexpr std::uint64_t Words(std::uint64_t a_elements) { return a_elements * sizeof(T) / 4; }
+		constexpr std::uint64_t Words(std::uint64_t a_elements)
+		{
+			return a_elements * sizeof(T) / 4;
+		}
 
 		// Inputs and geometries are 4-byte words because the shaders read them that way.
 		// The row parts need a device address because the latches name them by it.
@@ -74,16 +77,14 @@ namespace SceneRenderer::Draws
 			// One spare is enough. A fresh backing costs a GPU copy, not an upload, so more spares only hold VRAM.
 			// On HexRim five pipeline-row backings took 40 MB.
 			return org::services::BackingPool::Create(std::move(hooks), ::RenderGraph::Frame::Retirement::Clock(),
-				{ .name = fmt::format("cs.dclf.payload.{}", kPools[a_part].name), .maxPerClass = kBackingsPerClass,
-					.framesInFlight = RenderGraphRuntime::kGameFramesInFlight, .spareFree = 1 });
+				{ .name = fmt::format("cs.dclf.payload.{}", kPools[a_part].name), .maxPerClass = kBackingsPerClass, .framesInFlight = RenderGraphRuntime::kGameFramesInFlight, .spareFree = 1 });
 		}
 
 		org::services::BufferChainsDesc ChainsDesc()
 		{
 			org::services::BufferChainsDesc desc;
 			for (std::size_t k = 0; k < kPayloadParts; ++k)
-				desc.chains.push_back({ .name = fmt::format("cs.dclf.payload.{}", kPools[k].name), .stride = kPools[k].stride,
-					.deviceAddress = kPools[k].deviceAddress, .tailed = Tailed(static_cast<PayloadPart>(k)) });
+				desc.chains.push_back({ .name = fmt::format("cs.dclf.payload.{}", kPools[k].name), .stride = kPools[k].stride, .deviceAddress = kPools[k].deviceAddress, .tailed = Tailed(static_cast<PayloadPart>(k)) });
 			desc.makePool = MakePool;
 			// Each version is built from its predecessor on the preparation pool. Its tag's built runs on the build's thread before it is frozen.
 			desc.post = [](org::services::VersionedBufferBuildInput a_input, org::services::BufferChainBuilt a_built, org::services::BufferChainDone a_done) {
@@ -105,11 +106,11 @@ namespace SceneRenderer::Draws
 
 		struct PartsState
 		{
-			org::services::BufferChains chains{ ChainsDesc() };  // the snapshot builder's, apart from the any-thread reads
-			std::uint64_t sources = 0;                          // the snapshot builder's: MakeSource's serials
-			bool uploaderReported = false;                      // the snapshot builder's
+			org::services::BufferChains chains{ ChainsDesc() };           // the snapshot builder's, apart from the any-thread reads
+			std::uint64_t sources = 0;                                    // the snapshot builder's: MakeSource's serials
+			bool uploaderReported = false;                                // the snapshot builder's
 			std::vector<std::weak_ptr<const PayloadSource>> sourcesMade;  // the snapshot builder's, for ReleaseKeeps
-			std::shared_ptr<const ScenePayload> installed;      // render thread: the frame's (Install)
+			std::shared_ptr<const ScenePayload> installed;                // render thread: the frame's (Install)
 		};
 		/** @brief Never destroyed, because leases and build results can arrive while the process tears down. */
 		PartsState& Parts()
@@ -208,10 +209,11 @@ namespace SceneRenderer::Draws
 				return RunsOf(a_source.views->extras.changes, 16, a_source.views->extras.Rows(), a_from);
 			case PayloadPart::Geometries:
 				return RunsOf(a_source.geometries->slots.changes, sizeof(GeometryDraw), a_source.geometries->SlotCount(), a_from);
-			case PayloadPart::MaterialRows: {
-				const auto& rows = a_source.main->body->materialRows;
-				return RunsOf(rows.changes, sizeof(MaterialRow) / kMaterialRowParts, rows.Count() * kMaterialRowParts, a_from);
-			}
+			case PayloadPart::MaterialRows:
+				{
+					const auto& rows = a_source.main->body->materialRows;
+					return RunsOf(rows.changes, sizeof(MaterialRow) / kMaterialRowParts, rows.Count() * kMaterialRowParts, a_from);
+				}
 			case PayloadPart::PipelineRows:
 				return RunsOf(a_source.main->body->pipelineRows.changes, sizeof(PipelineRow), a_source.main->body->pipelineRows.Count(), a_from);
 			case PayloadPart::Inputs:
@@ -239,40 +241,45 @@ namespace SceneRenderer::Draws
 			case PayloadPart::Objects:
 				a_source.views->objects.Emit(from, sink);
 				break;
-			case PayloadPart::Extras: {
-				// CS_DCLF_PERSISTENT_PARITY checks the extras rows against the observer's mirror as each version is built.
-				std::vector<float>* mirror = nullptr;
-				DCLF::Diagnostics::Notify(DCLF::Diagnostics::ExtrasSending{ a_version, a_previous, mirror });
-				EmitExtras(a_source.views->extras, from, mirror, sink);
-				DCLF::Diagnostics::Notify(DCLF::Diagnostics::ExtrasSent{ a_version, a_source.views->extras, a_source.views->tables.get() });
-				break;
-			}
-			case PayloadPart::Geometries: {
-				const auto& geometries = *a_source.geometries;
-				geometries.slots.Emit(from, sink);
-				if (!geometries.streamRows.empty())
-					sink(geometries.streamRows.data(), geometries.streamRows.size() * sizeof(GeometryDraw), geometries.SlotCount() * sizeof(GeometryDraw));
-				break;
-			}
-			case PayloadPart::MaterialRows: {
-				const auto& rows = a_source.main->body->materialRows;
-				EmitMainRowParts(rows, kMaterialRowParts, from, rows.Count(), sink);
-				break;
-			}
-			case PayloadPart::PipelineRows: {
-				const auto& rows = a_source.main->body->pipelineRows;
-				EmitMainRows(rows, from, rows.Count(), sink);
-				break;
-			}
-			case PayloadPart::Inputs: {
-				const auto put = [&](const void* a_data, std::size_t a_bytes, std::size_t a_offset) { a_write(a_data, a_bytes, a_offset); };
-				a_source.region->Emit(from, put);
-				if (a_source.mainList && !a_source.mainList->empty())
-					put(a_source.mainList->data(), a_source.mainList->size() * sizeof(DrawInput), a_source.mainInputsAt * sizeof(DrawInput));
-				if (a_source.shadowList && !a_source.shadowList->empty())
-					put(a_source.shadowList->data(), a_source.shadowList->size() * sizeof(DrawInput), a_source.shadowInputsAt * sizeof(DrawInput));
-				break;
-			}
+			case PayloadPart::Extras:
+				{
+					// CS_DCLF_PERSISTENT_PARITY checks the extras rows against the observer's mirror as each version is built.
+					std::vector<float>* mirror = nullptr;
+					DCLF::Diagnostics::Notify(DCLF::Diagnostics::ExtrasSending{ a_version, a_previous, mirror });
+					EmitExtras(a_source.views->extras, from, mirror, sink);
+					DCLF::Diagnostics::Notify(DCLF::Diagnostics::ExtrasSent{ a_version, a_source.views->extras, a_source.views->tables.get() });
+					break;
+				}
+			case PayloadPart::Geometries:
+				{
+					const auto& geometries = *a_source.geometries;
+					geometries.slots.Emit(from, sink);
+					if (!geometries.streamRows.empty())
+						sink(geometries.streamRows.data(), geometries.streamRows.size() * sizeof(GeometryDraw), geometries.SlotCount() * sizeof(GeometryDraw));
+					break;
+				}
+			case PayloadPart::MaterialRows:
+				{
+					const auto& rows = a_source.main->body->materialRows;
+					EmitMainRowParts(rows, kMaterialRowParts, from, rows.Count(), sink);
+					break;
+				}
+			case PayloadPart::PipelineRows:
+				{
+					const auto& rows = a_source.main->body->pipelineRows;
+					EmitMainRows(rows, from, rows.Count(), sink);
+					break;
+				}
+			case PayloadPart::Inputs:
+				{
+					const auto put = [&](const void* a_data, std::size_t a_bytes, std::size_t a_offset) { a_write(a_data, a_bytes, a_offset); };
+					a_source.region->Emit(from, put);
+					if (a_source.mainList && !a_source.mainList->empty())
+						put(a_source.mainList->data(), a_source.mainList->size() * sizeof(DrawInput), a_source.mainInputsAt * sizeof(DrawInput));
+					if (a_source.shadowList && !a_source.shadowList->empty())
+						put(a_source.shadowList->data(), a_source.shadowList->size() * sizeof(DrawInput), a_source.shadowInputsAt * sizeof(DrawInput));
+					break;
+				}
 			case PayloadPart::ShadowRows:
 				a_source.shadow->materialRows.Emit(from, sink);
 				break;

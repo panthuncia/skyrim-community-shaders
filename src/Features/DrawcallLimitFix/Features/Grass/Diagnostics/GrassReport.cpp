@@ -1,14 +1,14 @@
 // Grass report lines for the draws, the two-phase cull and the mirror, plus an always-on log of depth commits that left a hole.
 
-#include "Features/DrawcallLimitFix/Features/Grass/GrassTables.h"
-#include "Features/DrawcallLimitFix/Features/Grass/GrassMirror.h"
-#include "Features/DrawcallLimitFix/Features/Grass/Diagnostics/GrassEvents.h"
-#include "SceneRenderer/Render/IndirectDraws.h"
-#include "SceneRenderer/Observe/Hooks.h"
 #include "Features/DrawcallLimitFix/Diagnostics/Draws/DrawsView.h"
+#include "Features/DrawcallLimitFix/Features/Grass/Diagnostics/GrassEvents.h"
+#include "Features/DrawcallLimitFix/Features/Grass/GrassMirror.h"
+#include "Features/DrawcallLimitFix/Features/Grass/GrassTables.h"
+#include "SceneRenderer/Observe/Hooks.h"
+#include "SceneRenderer/Render/IndirectDraws.h"
 
-#include "GrassShared/GrassFrame.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include "GrassShared/GrassFrame.h"
 
 #include <string>
 
@@ -22,8 +22,9 @@ namespace DCLF::Features::Grass
 		void LogMissed(const GrassMissed& a_missed)
 		{
 			if (missedCommits++ < 8)
-				logger::warn("[DCLF] grass: frame {}: the depth commit could not draw (tables {} of {} instance slots, {} of {} bucket "
-							 "slots, {} of {} shape slots, {} of {} mesh slots)",
+				logger::warn(
+					"[DCLF] grass: frame {}: the depth commit could not draw (tables {} of {} instance slots, {} of {} bucket "
+					"slots, {} of {} shape slots, {} of {} mesh slots)",
 					a_missed.frame, a_missed.instanceSlots, a_missed.bufferInstances, a_missed.bucketSlots, a_missed.bufferBuckets, a_missed.shapeSlots,
 					a_missed.bufferShapes, a_missed.meshSlots, a_missed.bufferMeshes);
 		}
@@ -37,9 +38,10 @@ namespace DCLF::Features::Grass
 			const double live = per(a_counts.live), beyond = per(a_counts.beyond), outside = per(a_counts.outside), thinned = per(a_counts.thinned), faded = per(a_counts.faded);
 			const double tested = per(a_counts.tested), phaseOne = per(a_counts.phaseOne), retests = per(a_counts.retests), phaseTwo = per(a_counts.phaseTwo);
 			const double drawsOne = per(a_counts.phaseOneDraws), drawsTwo = per(a_counts.phaseTwoDraws), colour = per(a_counts.colourDraws), pbr = per(a_counts.pbrDraws);
-			a_text += fmt::format("[DCLF] grass cull over {} frames: per frame {:.0f} live instances, {:.0f} beyond the distance, {:.0f} outside the frustum, {:.0f} thinned, {:.0f} faded, {:.0f} tested, "
-								  "{:.0f} drawn by phase 1, {:.0f} occluded by the last frame's HZB, {:.0f} of them brought back by phase 2; draws per frame "
-								  "{:.1f} phase 1, {:.1f} phase 2, {:.1f} colour ({:.1f} base, {:.1f} pbr); {:.0f} triangles led by a copied vertex\n",
+			a_text += fmt::format(
+				"[DCLF] grass cull over {} frames: per frame {:.0f} live instances, {:.0f} beyond the distance, {:.0f} outside the frustum, {:.0f} thinned, {:.0f} faded, {:.0f} tested, "
+				"{:.0f} drawn by phase 1, {:.0f} occluded by the last frame's HZB, {:.0f} of them brought back by phase 2; draws per frame "
+				"{:.1f} phase 1, {:.1f} phase 2, {:.1f} colour ({:.1f} base, {:.1f} pbr); {:.0f} triangles led by a copied vertex\n",
 				frames, live, beyond, outside, thinned, faded, tested, phaseOne, retests, phaseTwo, drawsOne, drawsTwo, colour + pbr, colour, pbr, per(a_counts.copies));
 		}
 
@@ -68,8 +70,9 @@ namespace DCLF::Features::Grass
 		{
 			const auto s = a_mirror.TakeStats();
 			const auto ready = a_mirror.ReadinessOf();
-			return fmt::format("[DCLF] grass mirror: {} shapes, {} instances, {} buckets ({} drawable), {} meshes ({} leased, {} failed, {} pending){}; {} adds, {} shape removes, {} group removes, {} stale-seq drops; "
-							   "index arena {} indices, {} meshes waiting for it to grow\n",
+			return fmt::format(
+				"[DCLF] grass mirror: {} shapes, {} instances, {} buckets ({} drawable), {} meshes ({} leased, {} failed, {} pending){}; {} adds, {} shape removes, {} group removes, {} stale-seq drops; "
+				"index arena {} indices, {} meshes waiting for it to grow\n",
 				a_mirror.Size(), a_mirror.InstanceCount(), a_mirror.BucketCount(), ready.bucketsDrawable, a_mirror.MeshCount(), ready.meshesResolved, ready.meshesFailed,
 				ready.meshesPending, installed ? "" : ", sink not installed", s.adds, s.removes, s.groupRemoves,
 				s.stale, a_mirror.IndexArenaEnd(), a_mirror.IndexArenaMisses());

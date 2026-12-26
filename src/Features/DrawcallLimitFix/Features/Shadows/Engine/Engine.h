@@ -6,8 +6,8 @@
 // This namespace hides SceneRenderer::Engine, so sources here must name the engine access SceneRenderer::Engine in full.
 // Included by the feature's sources and the feature list only.
 
-#include "SceneRenderer/Api/Feature.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include "SceneRenderer/Api/Feature.h"
 
 #include <cstdint>
 

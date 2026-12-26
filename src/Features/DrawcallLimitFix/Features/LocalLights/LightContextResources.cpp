@@ -2,26 +2,26 @@
 #include "SceneRenderer/Render/Resources/Helpers.h"
 
 #include "Features/DrawcallLimitFix/Features/LocalLights/LightContextResources.h"
-#include "SceneRenderer/Extensions/Commits.h"
-#include "SceneRenderer/Extensions/CullInputs.h"
-#include "SceneRenderer/Extensions/PassContext.h"
-#include "SceneRenderer/Extensions/RootStates.h"
-#include "SceneRenderer/Extensions/SceneResources.h"
-#include "SceneRenderer/Render/Direct/Cull.h"
-#include "SceneRenderer/Gpu/PooledBackings.h"
-#include "SceneRenderer/Render/Payload/Uploads.h"
-#include "SceneRenderer/Render/Payload/Versioned.h"
-#include "SceneRenderer/Render/Resources/SceneBufferSet.h"
-#include "SceneRenderer/Render/Resources/SceneBuffers.h"
-#include "RenderGraph/Async/Retirement.h"
-#include "SceneRenderer/Scene/FrameView/FrameView.h"
-#include "SceneRenderer/Scene/Model/Tables.h"
 #include "Features/DrawcallLimitFix/Features/LocalLights/LightSelection.h"
 #include "Features/DrawcallLimitFix/Features/Portals/PortalContextAtlas.h"
 #include "Features/DrawcallLimitFix/Features/Portals/PortalProgramsCpu.h"
 #include "Features/DrawcallLimitFix/Features/Portals/PortalViews.h"
 #include "Features/DrawcallLimitFix/Features/Portals/StrictGates.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include "RenderGraph/Async/Retirement.h"
+#include "SceneRenderer/Extensions/Commits.h"
+#include "SceneRenderer/Extensions/CullInputs.h"
+#include "SceneRenderer/Extensions/PassContext.h"
+#include "SceneRenderer/Extensions/RootStates.h"
+#include "SceneRenderer/Extensions/SceneResources.h"
+#include "SceneRenderer/Gpu/PooledBackings.h"
+#include "SceneRenderer/Render/Direct/Cull.h"
+#include "SceneRenderer/Render/Payload/Uploads.h"
+#include "SceneRenderer/Render/Payload/Versioned.h"
+#include "SceneRenderer/Render/Resources/SceneBufferSet.h"
+#include "SceneRenderer/Render/Resources/SceneBuffers.h"
+#include "SceneRenderer/Scene/FrameView/FrameView.h"
+#include "SceneRenderer/Scene/Model/Tables.h"
 
 #include <ORGModuleServices/BackingPool.h>
 #include <ORGModuleServices/GrowableBufferTypes.h>
@@ -90,7 +90,7 @@ namespace DCLF::Features::LocalLights
 			std::shared_ptr<org::services::BackingPool> pool;
 			std::shared_ptr<org::VersionedBuffer> atlasVersions, gateVersions;
 			std::shared_ptr<const LightContextPublication> current;
-			Draws::Versioned objectGates;  // By object slot.
+			Draws::Versioned objectGates;                       // By object slot.
 			org::services::FilledContents<> objectGatesFilled;  // Which version holds which column key.
 			Gates gates;
 		};

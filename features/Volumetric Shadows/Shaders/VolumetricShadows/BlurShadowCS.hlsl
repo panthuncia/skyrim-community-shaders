@@ -4,7 +4,7 @@
 
 #include "Common/OrgResources.hlsli"
 
-#define BLUR_SHADOW_RESOURCES(X)                	X(SRV, Texture2D<float2>, InputTexture, 0) 	X(UAV, RWTexture2D<float2>, OutputTexture, 0)
+#define BLUR_SHADOW_RESOURCES(X) X(SRV, Texture2D<float2>, InputTexture, 0) X(UAV, RWTexture2D<float2>, OutputTexture, 0)
 ORG_PUSH_BLOCK(BLUR_SHADOW_RESOURCES(ORG_HANDLE))
 BLUR_SHADOW_RESOURCES(ORG_RESOURCE)
 

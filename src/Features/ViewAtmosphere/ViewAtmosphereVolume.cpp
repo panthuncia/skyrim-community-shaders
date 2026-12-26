@@ -45,9 +45,9 @@
 #include "../../../features/Atmosphere and Fog/Shaders/ViewAtmosphere/MediumTableList.hlsli"
 
 #include <OpenRenderGraph/Host/HostAccess.h>
-#include <Resources/GloballyIndexedResource.h>
 #include <Render/ConstantViews.h>
 #include <Render/LatchBlock.h>
+#include <Resources/GloballyIndexedResource.h>
 
 #include <array>
 #include <cstddef>
@@ -102,7 +102,7 @@ namespace
 #define VIEW_ATMOSPHERE_SLOT(N) N,
 			VIEW_ATMOSPHERE_INJECT_TABLE(VIEW_ATMOSPHERE_SLOT)
 #undef VIEW_ATMOSPHERE_SLOT
-				Count
+			Count
 		};
 	}
 
@@ -113,7 +113,7 @@ namespace
 #define VIEW_ATMOSPHERE_SLOT(N) N,
 			VIEW_ATMOSPHERE_INTEGRATE_TABLE(VIEW_ATMOSPHERE_SLOT)
 #undef VIEW_ATMOSPHERE_SLOT
-				Count
+			Count
 		};
 	}
 

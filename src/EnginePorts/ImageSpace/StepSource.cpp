@@ -3,9 +3,9 @@
 #include "EnginePorts/ImageSpace/StepSource.h"
 #include "EnginePorts/ImageSpace/Core.h"
 #include "EnginePorts/ImageSpace/MenuSteps.h"
+#include "EnginePorts/Tripwire/Tripwire.h"
 #include "Features/Upscaling.h"
 #include "Globals.h"
-#include "EnginePorts/Tripwire/Tripwire.h"
 #include "RenderGraph/Fatal.h"
 
 namespace RenderGraph::Engine::ImageSpace
@@ -118,8 +118,7 @@ namespace RenderGraph::Engine::ImageSpace
 			                                                                             frameAt;
 			if (!frameAt.owner || !rowsAt.owner)
 				RenderGraph::Fatal(kEffects[a_effect].effectName, "its computed constants have no ring chunk");
-			a_pending.at = { .srv = rowsAt.srvIndex, .offset = rowsAt.offset, .frameSrv = frameAt.srvIndex, .frameOffset = frameAt.offset, .size = native.rows.size, .frameSize = frameAt.size,
-				.rowsView = rowsAt.constantView, .frameView = frameAt.constantView };
+			a_pending.at = { .srv = rowsAt.srvIndex, .offset = rowsAt.offset, .frameSrv = frameAt.srvIndex, .frameOffset = frameAt.offset, .size = native.rows.size, .frameSize = frameAt.size, .rowsView = rowsAt.constantView, .frameView = frameAt.constantView };
 			const auto jitterUv = globals::features::upscaling.RenderJitterUv();
 			a_pending.at.jitterUv = { jitterUv.x, jitterUv.y };
 			a_blocks.push_back(rowsAt.owner);

@@ -32,9 +32,9 @@ namespace Simulation::Physics
 		float* g_frameDelta = nullptr;  // SE 512261 / AE 389089
 		float* g_stepSize = nullptr;    // SE 512263 / AE 389091
 
-		thread_local bool t_inStep = false;            // this thread runs the step (its outermost call)
+		thread_local bool t_inStep = false;  // this thread runs the step (its outermost call)
 
-		std::atomic<DWORD> g_stepThread{ 0 };          // the thread running a step, or 0
+		std::atomic<DWORD> g_stepThread{ 0 };  // the thread running a step, or 0
 
 		/** @brief A step runs on another thread. */
 		bool Beside() noexcept
@@ -272,7 +272,7 @@ namespace Simulation::Physics
 			return false;
 		bool waited = false;
 		for (auto stepping = g_stepThread.load(std::memory_order_acquire); stepping != 0 && stepping != ::GetCurrentThreadId();
-			 stepping = g_stepThread.load(std::memory_order_acquire)) {
+			stepping = g_stepThread.load(std::memory_order_acquire)) {
 			const Scheduling::EngineTrace::Scope traced(Scheduling::EngineTrace::Part::HavokWait);
 			::WaitOnAddress(&g_stepThread, &stepping, sizeof(stepping), INFINITE);
 			waited = true;
@@ -371,7 +371,6 @@ namespace Simulation::Physics
 	{
 		EndStepHold();
 	}
-
 
 	bool QuietBegin() noexcept
 	{

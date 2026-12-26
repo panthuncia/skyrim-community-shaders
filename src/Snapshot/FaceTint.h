@@ -56,10 +56,10 @@ namespace Snapshot::FaceTint
 		~Bake();
 
 		std::uint64_t serial = 0;
-		std::array<EngineRef, 16> masks;                       // the masks' NiSourceTextures, kept alive with their views
-		std::array<ID3D11ShaderResourceView*, 16> views{};     // their views (unwrapped), null for an unset or depth slot
-		RenderGraph::Engine::ImageSpace::TintRows rows;        // ISAlphaBlend's pixel rows from the job's param
-		EngineRef head;                                        // the head's NiSourceTexture, which keeps its texture alive
+		std::array<EngineRef, 16> masks;                    // the masks' NiSourceTextures, kept alive with their views
+		std::array<ID3D11ShaderResourceView*, 16> views{};  // their views (unwrapped), null for an unset or depth slot
+		RenderGraph::Engine::ImageSpace::TintRows rows;     // ISAlphaBlend's pixel rows from the job's param
+		EngineRef head;                                     // the head's NiSourceTexture, which keeps its texture alive
 		// The same texture when the job had no head: the race menu's bake of the player's face, whose material is captured again when done.
 		RE::NiPointer<RE::NiSourceTexture> playerFace;
 		// The head's texture (unwrapped), the result, and kPLAYER_FACEGEN_TINT's texture (unwrapped). Each holds a reference: the

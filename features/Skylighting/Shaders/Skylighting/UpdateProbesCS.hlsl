@@ -32,7 +32,6 @@ ORG_PUSH_BLOCK(UPDATE_PROBES_RESOURCES(ORG_HANDLE))
 
 UPDATE_PROBES_RESOURCES(ORG_RESOURCE)
 
-
 namespace UpdateProbes
 {
 	DirectionalShadowLightData ShadowLight()

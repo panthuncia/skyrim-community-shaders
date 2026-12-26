@@ -1,10 +1,10 @@
 // RenderGraphRuntime's epoch execution: ExecuteEpoch and TryExecuteEpoch, the epoch hooks, epoch failures, the build points,
 // and commands outside the epochs (EmitCommands).
 // volk must precede every Vulkan header in this translation unit.
-#include <rhi_interop_vulkan.h>
 #include <OpenRenderGraph/Host/EpochBuilds.h>
 #include <OpenRenderGraph/Host/GraphHostClass.h>
 #include <OpenRenderGraph/Host/HostStatistics.h>
+#include <rhi_interop_vulkan.h>
 
 #include "RenderGraphRuntimeInternal.h"
 

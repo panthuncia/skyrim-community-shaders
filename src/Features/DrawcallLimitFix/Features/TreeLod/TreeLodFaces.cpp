@@ -2,7 +2,6 @@
 // The lists, rows and latch belong to Core's view machinery and are sized by the faces' data.
 
 // ViewEpoch.h first, because volk must precede every Vulkan header.
-#include "SceneRenderer/Render/Epochs/ViewEpoch.h"
 #include "Features/DrawcallLimitFix/Features/TreeLod/TreeLodTables.h"
 #include "SceneRenderer/Extensions/DrawFamilies.h"
 #include "SceneRenderer/Extensions/PassContext.h"
@@ -10,14 +9,15 @@
 #include "SceneRenderer/Gpu/Pipelines/DrawPipelinesRhi.h"
 #include "SceneRenderer/Render/DrawFamilies/FamilySlots.h"
 #include "SceneRenderer/Render/Epochs/GraphConditions.h"
+#include "SceneRenderer/Render/Epochs/ViewEpoch.h"
 #include "SceneRenderer/Render/Resources/GpuLayouts.h"
 #include "SceneRenderer/Render/Resources/Helpers.h"
 #include "SceneRenderer/Render/Resources/SceneBufferSet.h"
 #include "SceneRenderer/Render/Revision/Epochs.h"
 #include "SceneRenderer/Render/Revision/Shapes.h"
 
-#include "RenderGraph/ComputeProgram.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include "RenderGraph/ComputeProgram.h"
 #include <Render/LatchBlock.h>
 #include <Render/PassBuilders.h>
 #include <RenderPasses/Base/TypedRenderGraphPass.h>
@@ -243,6 +243,6 @@ namespace DCLF::Features::TreeLod
 	}
 
 	static_assert(sizeof(TreeInstances::DrawRow) == 144 && sizeof(TreeInstances::VisibleHeader) == 64 && TreeInstances::kMaxGroupInstances == 75 &&
-	                  kTreeLodCullGroup == 64,
+					  kTreeLodCullGroup == 64,
 		"tree LOD's faces' sizes are not the shaders' (TreeInstancesLayout.h, TreeLodCullCS.hlsl)");
 }

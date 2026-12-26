@@ -8,41 +8,40 @@
 #include "Testing/Testing.h"
 #include "Utils/Zones.h"
 
-#include "Vram/MemProbe.h"
-#include "SceneRenderer/Gpu/Pipelines/ShaderPrograms.h"
-#include "SceneRenderer/Gpu/ScenePublish.h"
-#include "SceneRenderer/Render/Epochs/GraphConditions.h"
-#include "SceneRenderer/Render/Readback/Readbacks.h"
-#include "SceneRenderer/Render/Resources/Helpers.h"
-#include "SceneRenderer/Render/Snapshot/ViewBatches.h"
-#include "SceneRenderer/Extensions/MaterialWrites.h"
-#include "SceneRenderer/Scene/Coordinator/Coordinator.h"
-#include "SceneRenderer/Scene/FrameView/FrameView.h"
-#include "SceneRenderer/Settings/Switches.h"
+#include "CSEditor/EditorWindow.h"
 #include "Features/DrawcallLimitFix/Diagnostics/PlayerParity.h"
 #include "Features/DrawcallLimitFix/Diagnostics/Scene/FrameAudit.h"
 #include "Features/DrawcallLimitFix/Diagnostics/TelemetryProfile.h"
-#include "CSEditor/EditorWindow.h"
 #include "Features/HDRDisplay.h"
 #include "Features/PostProcessing.h"
 #include "Features/ScreenshotFeature.h"
 #include "Features/Upscaling.h"
 #include "Globals.h"
 #include "Menu.h"
+#include "SceneRenderer/Extensions/MaterialWrites.h"
+#include "SceneRenderer/Gpu/Pipelines/ShaderPrograms.h"
+#include "SceneRenderer/Gpu/ScenePublish.h"
+#include "SceneRenderer/Render/Epochs/GraphConditions.h"
+#include "SceneRenderer/Render/Readback/Readbacks.h"
+#include "SceneRenderer/Render/Resources/Helpers.h"
+#include "SceneRenderer/Render/Snapshot/ViewBatches.h"
+#include "SceneRenderer/Scene/Coordinator/Coordinator.h"
+#include "SceneRenderer/Scene/FrameView/FrameView.h"
+#include "SceneRenderer/Settings/Switches.h"
+#include "Vram/MemProbe.h"
 
-#include <Tracy/Tracy.hpp>
+#include "EnginePorts/Textures/TextureFeedback.h"
 #include "EnginePorts/Tripwire/Tripwire.h"
-#include "RenderGraph/RenderGraphRuntime.h"
-#include "ShaderCache.h"
-#include "State.h"
-#include "Vram/VramLedger.h"
 #include "Features/DrawcallLimitFix/Features/ShadowMask/ShadowMask.h"
 #include "Features/DrawcallLimitFix/Features/Shadows/Native/SunReuse.h"
 #include "Features/DrawcallLimitFix/Features/TextureStreaming/TextureStreaming.h"
-#include "EnginePorts/Textures/TextureFeedback.h"
-#include "TextureStreaming/Streamer.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
-
+#include "RenderGraph/RenderGraphRuntime.h"
+#include "ShaderCache.h"
+#include "State.h"
+#include "TextureStreaming/Streamer.h"
+#include "Vram/VramLedger.h"
+#include <Tracy/Tracy.hpp>
 
 #include <mutex>
 #include <optional>
@@ -328,7 +327,8 @@ namespace DCLF
 			// "dclf:cull=off|frustum|occlusion" sets GPU culling's live mode.
 			if (command.rfind("dclf:cull=", 0) == 0) {
 				const std::string value = command.substr(10);
-				a_toggles.cullMode = value == "occlusion" ? 2 : value == "frustum" ? 1 : 0;
+				a_toggles.cullMode = value == "occlusion" ? 2 : value == "frustum" ? 1 :
+				                                                                     0;
 				return true;
 			}
 			// "dclf:pipeline=auto|gpu|cpu" applies with the revision that carries it. Also cpu-record=serial|indirect and cpu-batch, which

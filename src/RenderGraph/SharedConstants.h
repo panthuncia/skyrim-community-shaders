@@ -65,4 +65,3 @@ namespace SharedConstants
 	*/
 	void Commit(RenderGraph::Frame::SegmentId a_segment, std::uint32_t a_point);
 }
-

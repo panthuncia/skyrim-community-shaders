@@ -59,7 +59,7 @@ namespace SceneRenderer::Draws
 			std::uint64_t tables = 0;    // the constant tables its blocks were packed with (a hash)
 			// The pipeline slot whose tables those are.
 			std::uint32_t packedFor = ~0u;
-			bool blocksOk = false;       // both blocks fit their places
+			bool blocksOk = false;  // both blocks fit their places
 			// Where the VS block placed TexcoordOffset, which a feature patches on the GPU. ~0 means not placed.
 			std::uint32_t texcoordDword = ~0u;
 			std::uint8_t texcoordMask = 0;
@@ -194,16 +194,16 @@ namespace SceneRenderer::Draws
 		// Pair work and builder stage counters since the last report.
 		struct PairStats
 		{
-			std::uint64_t builds = 0;          // builds that updated the region's pairs
-			std::uint64_t checked = 0;         // pairs the events named (the check list)
-			std::uint64_t resolved = 0;        // of those, resolved again (their witness moved)
-			std::uint64_t everyPair = 0;       // builds that checked every pair (frame witness moved, a log lost)
-			std::uint64_t pipelinesMoved = 0;  // pipelines whose witness moved (their pairs checked)
+			std::uint64_t builds = 0;                 // builds that updated the region's pairs
+			std::uint64_t checked = 0;                // pairs the events named (the check list)
+			std::uint64_t resolved = 0;               // of those, resolved again (their witness moved)
+			std::uint64_t everyPair = 0;              // builds that checked every pair (frame witness moved, a log lost)
+			std::uint64_t pipelinesMoved = 0;         // pipelines whose witness moved (their pairs checked)
 			std::uint64_t fannedOut = 0, chunks = 0;  // builds that resolved on the pool, and their chunks
 			std::uint64_t entriesRewritten = 0;       // region entries Pairs.Inputs rewrote
 			std::uint64_t bundles = 0;                // owner bundles made again
 			std::uint64_t resyncs = 0, resyncsFannedOut = 0;
-			std::uint64_t loopListed = 0;             // the region's loop list (RunObjectLoop's slots), summed over its builds
+			std::uint64_t loopListed = 0;  // the region's loop list (RunObjectLoop's slots), summed over its builds
 			double resolveMs = 0, resolveMaxMs = 0, inputsMs = 0, bundleMs = 0;
 			std::uint64_t aheads = 0, overlapped = 0;
 			double streamsMs = 0, mainMs = 0, stagesMs = 0, shadowMs = 0;

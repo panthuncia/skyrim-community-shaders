@@ -9,13 +9,13 @@
 #include "SceneRenderer/EngineAccess/Walkers.h"
 #include "Utils/Zones.h"
 
+#include "SceneRenderer/EngineAccess/ShellState.h"
 #include "SceneRenderer/Extensions/ObjectContributors.h"
 #include "SceneRenderer/Extensions/Registry.h"
-#include "SceneRenderer/Runtime/SceneScheduler.h"
-#include "SceneRenderer/Shading/MaterialWrites.h"
-#include "SceneRenderer/EngineAccess/ShellState.h"
 #include "SceneRenderer/Render/LoadHold.h"
+#include "SceneRenderer/Runtime/SceneScheduler.h"
 #include "SceneRenderer/Scene/FrameView/FrameView.h"
+#include "SceneRenderer/Shading/MaterialWrites.h"
 
 #include "TextureStreaming/Streamer.h"
 
@@ -37,7 +37,6 @@ namespace SceneRenderer::Scene
 					engineChannels[k].drain(sink);
 				}
 		}
-
 
 		std::size_t ChannelKeyCount(const ChannelKeys& a_keys)
 		{
@@ -593,7 +592,7 @@ namespace SceneRenderer::Scene
 			} else if (a_event.node && a_mirror.Node(a_event.node.get()))
 				// Its record is stale. The event holds the object, so its name is safe to read.
 				a_mirror.Evict(a_event.node.get(), fmt::format("'{}' {}", a_event.node->name.c_str() ? a_event.node->name.c_str() : "",
-													 const_cast<RE::NiAVObject*>(a_event.node.get())->GetRTTI() ? const_cast<RE::NiAVObject*>(a_event.node.get())->GetRTTI()->name : "?"));
+													   const_cast<RE::NiAVObject*>(a_event.node.get())->GetRTTI() ? const_cast<RE::NiAVObject*>(a_event.node.get())->GetRTTI()->name : "?"));
 		}
 
 		void ApplyMirrorUpdate(SceneMirror& a_mirror, SceneTracker::Event& a_event, ankerl::unordered_dense::set<const void*>& a_mirrorMotionNodes,
@@ -681,7 +680,7 @@ namespace SceneRenderer::Scene
 				enter(static_cast<std::size_t>(event->type == SceneTracker::EventType::Attached ? (event->captured ? 0 : 1) :
 											   event->type == SceneTracker::EventType::Detached ? 2 :
 											   event->type == SceneTracker::EventType::Stacked  ? 3 :
-											                                                      4));
+																								  4));
 				if (event->type == SceneTracker::EventType::Attached) {
 					ApplyMirrorAttach(mirror, mirrorPreps, *event, nextPrep);
 					// The parent's record takes the new child after the child's own, in this same event, so no batch parts the two.
@@ -1072,7 +1071,6 @@ namespace SceneRenderer::Scene
 			++stats.validationDrops;
 		}
 	}
-
 
 	void Coordinator::ListHiddenChain(RE::BSGeometry* a_geometry, Tracked& a_tracked)
 	{

@@ -2,6 +2,7 @@
 
 #include "SceneRenderer/Gpu/SceneLightLane.h"
 
+#include "RenderGraph/FrameAnchors.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneCapture.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/EngineAccess/EngineReleases.h"
@@ -9,7 +10,6 @@
 #include "SceneRenderer/EngineAccess/LiveReads.h"
 #include "SceneRenderer/EngineAccess/Walkers.h"
 #include "SceneRenderer/Gpu/SceneLights.h"
-#include "RenderGraph/FrameAnchors.h"
 
 #include <ORGModuleServices/Async/ThreadLogs.h>
 
@@ -65,7 +65,7 @@ namespace SceneRenderer::ScenePublish::LightLane
 			a_out.clear();
 			a_out.push_back(&a_node);
 			for (const RE::NiAVObject* at = &a_node; at; at = at->parent)  // lifetime-ok: as in MainOwned
-				if (const auto* owner = at->GetUserData())  // lifetime-ok: in the event that names the node
+				if (const auto* owner = at->GetUserData())                 // lifetime-ok: in the event that names the node
 					a_out.push_back(owner);
 			if (a_out.size() == 1)
 				for (const RE::NiAVObject* at = a_node.parent; at; at = at->parent)  // lifetime-ok: as in MainOwned

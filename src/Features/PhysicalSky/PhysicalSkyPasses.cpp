@@ -6,9 +6,11 @@
 
 #include "Buffer.h"
 #include "Deferred.h"
+#include "DeferredComposite.h"
+#include "EnginePorts/Targets/TargetRef.h"
+#include "EnginePorts/Textures/GpuTextures.h"
 #include "Features/CloudShadows.h"
 #include "Features/CloudShadows/CloudShadowsPasses.h"
-#include "EnginePorts/Textures/GpuTextures.h"
 #include "Features/DynamicCubemaps.h"
 #include "Features/PhysicalSky.h"
 #include "Features/PhysicalSky/VolumetricCloudsPasses.h"
@@ -17,11 +19,9 @@
 #include "Features/ViewAtmosphere.h"
 #include "Features/ViewAtmosphere/ViewAtmosphereReflection.h"
 #include "Globals.h"
-#include "DeferredComposite.h"
 #include "RenderGraph/AnchorPasses.h"
 #include "RenderGraph/ComputeProgram.h"
 #include "RenderGraph/DepthViewSource.h"
-#include "EnginePorts/Targets/TargetRef.h"
 #include "RenderGraph/Frame/Declare.h"
 #include "RenderGraph/Frame/FrameDriver.h"
 #include "RenderGraph/Frame/Observed.h"
@@ -36,8 +36,8 @@
 #include "State.h"
 #include "Utils/Game.h"
 
-#include <Resources/GloballyIndexedResource.h>
 #include <Render/LatchBlock.h>
+#include <Resources/GloballyIndexedResource.h>
 
 #include <algorithm>
 #include <cstddef>
@@ -139,8 +139,6 @@ namespace
 	{
 		return a_feature.VolumetricCloudsEnabled() && VolumetricCloudsPasses::OutputsWritten();
 	}
-
-
 
 	using Lut = PhysicalSkyPasses::Lut;
 	constexpr auto kLutCount = static_cast<std::size_t>(Lut::Count);
@@ -270,7 +268,7 @@ struct PhysicalSkyPasses::Impl
 	RenderGraph::Frame::DeclaredClientOf<const CompositeInputs> compositeClient;
 	RenderGraph::Frame::Observed<ShadowSeen> shadowObserved{ "PhysicalSky.ApShadow" };
 	RenderGraph::Frame::Observed<CompositeInputs> compositeObserved{ "PhysicalSky.Composite" };
-	std::string inputNote;                // the last missing AP shadow input, logged when it changes
+	std::string inputNote;                  // the last missing AP shadow input, logged when it changes
 	std::uint64_t beganFrame = UINT64_MAX;  // the render frame (FrameClock) BeginFrame last ran for
 
 	// Render thread. Set at the feature's Prepass, taken by the next commit.
@@ -749,4 +747,3 @@ void PhysicalSkyPasses::StageComposite(const PhysicalSky& a_feature)
 	state.compositeObserved.Observe(inputs);
 	state.compositeFrame = RenderGraph::FrameClock::BeginFrame();
 }
-

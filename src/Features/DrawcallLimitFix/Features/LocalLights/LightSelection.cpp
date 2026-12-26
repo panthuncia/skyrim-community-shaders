@@ -8,19 +8,19 @@
 #include "Features/DrawcallLimitFix/Integrations/LightLimitFix/LocalShadowViews.h"
 #include "Features/LightLimitFix/LocalShadowCandidates.h"
 
+#include "Features/DrawcallLimitFix/Features/Portals/PortalShapes.h"
+#include "Features/DrawcallLimitFix/Features/Portals/PortalViews.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/Extensions/ShadowViews.h"
 #include "SceneRenderer/Handoff/ShadowViews.h"
-#include "Snapshot/ShadowCameras.h"
 #include "SceneRenderer/Settings/Switches.h"
-#include "Features/DrawcallLimitFix/Features/Portals/PortalShapes.h"
-#include "Features/DrawcallLimitFix/Features/Portals/PortalViews.h"
+#include "Snapshot/ShadowCameras.h"
 
 #include "SceneRenderer/Scene/FrameView/FrameView.h"
 
+#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "State.h"
 #include "Utils/Switches.h"
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 
 #include <algorithm>
 #include <cmath>
@@ -32,8 +32,8 @@ namespace DCLF
 		using Engine::At;
 		using Engine::Global;
 
-		constexpr std::size_t kPortalEntry = 0x30190;                         // A culling process's portal-graph entry.
-		constexpr std::size_t kShadowMapCount = 0x140;                        // BSShadowLight's descriptors in use.
+		constexpr std::size_t kPortalEntry = 0x30190;   // A culling process's portal-graph entry.
+		constexpr std::size_t kShadowMapCount = 0x140;  // BSShadowLight's descriptors in use.
 
 		RE::ShadowSceneNode* SceneNode() { return Global<RE::ShadowSceneNode*>(Engine::Address::kShadowSceneNode); }
 		const RE::NiCamera* WorldCamera()
@@ -389,8 +389,8 @@ namespace DCLF
 		{
 			const RE::BSShadowLight* light = nullptr;
 			std::uint32_t order = 0;
-			bool seen = false;     // the game camera sees it
-			float offView = 0.0f;  // radians between the game camera's view direction and the light's sphere
+			bool seen = false;             // the game camera sees it
+			float offView = 0.0f;          // radians between the game camera's view direction and the light's sphere
 			std::uint32_t rotation = ~0u;  // its place in Light Limit Fix's rotation, ~0u for none
 		};
 		const auto& r = camera->world.rotate.entry;

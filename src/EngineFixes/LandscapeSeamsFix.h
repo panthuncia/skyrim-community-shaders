@@ -16,7 +16,7 @@ struct LandscapeSeamsDrawn
 {
 	struct Quad
 	{
-		int32_t x;         // QuadKey::x
+		int32_t x;  // QuadKey::x
 		int32_t y;
 		uint64_t version;  // another one when anything the seams read changes
 	};
@@ -187,7 +187,7 @@ private:
 	std::unordered_map<RE::BSGeometry*, QuadKey> loadedQuads;
 	std::vector<RE::BSGeometry*> retiredGeometry;
 	uint32_t currentWorldSpace = 0;
-	std::atomic<uint64_t> changes{ 0 };  // bumped under the unique lock after each change
+	std::atomic<uint64_t> changes{ 0 };                // bumped under the unique lock after each change
 	std::shared_ptr<const LandscapeSeamsDrawn> drawn;  // game thread
 	// Quads waiting for the build lane, and resources it lets go of. Device creates and frees stay off the land attach.
 	std::mutex queueMutex;

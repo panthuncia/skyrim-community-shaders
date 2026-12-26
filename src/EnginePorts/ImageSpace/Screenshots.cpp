@@ -11,14 +11,14 @@
 // later capture completes the request as the engine's end-of-frame effects did (+0x211 cleared, +0x218 the frame counter).
 // Main::DrawFrame's handshake then marks it ready and the pump writes the save.
 
-#include "Features/ScreenshotFeature.h"
-#include "Globals.h"
 #include "EnginePorts/ImageSpace/Core.h"
 #include "EnginePorts/ImageSpace/Draws.h"
 #include "EnginePorts/ImageSpace/ImageSpaceBlock.h"
 #include "EnginePorts/ImageSpace/NativePost.h"
 #include "EnginePorts/ImageSpace/NativeSteps.h"
 #include "EnginePorts/ImageSpace/Steps.h"
+#include "Features/ScreenshotFeature.h"
+#include "Globals.h"
 #include "Snapshot/Publication.h"
 
 #include <algorithm>

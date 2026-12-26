@@ -1,8 +1,8 @@
 // trace.cs.hlsl's push block takes these lists after its own. Every name is its own handle.
 #include "Common/OrgResources.hlsli"
-#define PHYSICAL_LENS_WAVE_PUPIL_RESOURCES(X)               	X(EXTERN_LATCH, DiffractionConstants, Diffraction, 2) 	X(UAV, RWTexture2DArray<float4>, WavePupil, 2)
-#define PHYSICAL_LENS_WAVE_BOUNDARY_RESOURCES(X)         	X(SRV, StructuredBuffer<float4>, WaveBoundary, 3) 	X(UAV, RWStructuredBuffer<float4>, WaveBoundaryOutput, 0)
-#define PHYSICAL_LENS_WAVE_TRANSFORM_RESOURCES(X)          	X(SRV, Texture2DArray<float4>, WaveInput, 1)        	X(UAV, RWTexture2DArray<float4>, WaveTransform, 3)  	X(UAV, RWTexture2DArray<float4>, DiffractionPSF, 4)
+#define PHYSICAL_LENS_WAVE_PUPIL_RESOURCES(X) X(EXTERN_LATCH, DiffractionConstants, Diffraction, 2) X(UAV, RWTexture2DArray<float4>, WavePupil, 2)
+#define PHYSICAL_LENS_WAVE_BOUNDARY_RESOURCES(X) X(SRV, StructuredBuffer<float4>, WaveBoundary, 3) X(UAV, RWStructuredBuffer<float4>, WaveBoundaryOutput, 0)
+#define PHYSICAL_LENS_WAVE_TRANSFORM_RESOURCES(X) X(SRV, Texture2DArray<float4>, WaveInput, 1) X(UAV, RWTexture2DArray<float4>, WaveTransform, 3) X(UAV, RWTexture2DArray<float4>, DiffractionPSF, 4)
 #define PHYSICAL_LENS_WAVE_KERNEL_RESOURCES(X) X(UAV, RWStructuredBuffer<float4>, WaveKernel, 5)
 #define PHYSICAL_LENS_WAVE_MAX_RESOURCES(X) X(UAV, RWTexture2DArray<float>, WaveMaxOutput, 3)
 #define PHYSICAL_LENS_WAVE_SURFACE_RESOURCES(X) X(SRV, StructuredBuffer<float4>, SurfaceNormalization, 2)
@@ -19,10 +19,9 @@ PHYSICAL_LENS_WAVE_TRANSFORM_RESOURCES(ORG_RESOURCE)
 PHYSICAL_LENS_WAVE_KERNEL_RESOURCES(ORG_RESOURCE)
 groupshared float4 FourierValues[512];
 
-	// Exact box integrals of the weak PSF tail support extended emitters with four
-	// lookups per pixel, rather than replacing their area with a point star.
-	[numthreads(512, 1, 1)] void PrefixTail(uint3 group : SV_GroupID, uint lane : SV_GroupIndex)
-{
+// Exact box integrals of the weak PSF tail support extended emitters with four
+// lookups per pixel, rather than replacing their area with a point star.
+[numthreads(512, 1, 1)] void PrefixTail(uint3 group : SV_GroupID, uint lane : SV_GroupIndex) {
 	// Sum from each outer edge toward the optical axis. A single global prefix
 	// loses the faint wings when subtracting nearly equal core-sized totals.
 	uint coordinate = lane < 256 ? lane : 767 - lane;
@@ -88,7 +87,7 @@ groupshared float TailBounds[512];
 // Conservative maximum-density hierarchy for screen-tile culling. It keeps
 // narrow physical spikes even when the other pixels of a distant tile are dark.
 PHYSICAL_LENS_WAVE_MAX_RESOURCES(ORG_RESOURCE)
-groupshared float WaveMaxValues[64];
+	groupshared float WaveMaxValues[64];
 [numthreads(8, 8, 1)] void BuildWaveMax(uint3 group : SV_GroupID, uint3 thread : SV_GroupThreadID, uint lane : SV_GroupIndex) {
 	WaveMaxValues[lane] = WaveInput.Load(int4(group.xy * 8 + thread.xy, group.z, 0)).z;
 	GroupMemoryBarrierWithGroupSync();

@@ -2,13 +2,13 @@
 // by bucket. Each bucket is one plain indexed indirect draw with its own stencil reference.
 
 // Main/Resources.h first, because volk must precede every Vulkan header.
-#include "SceneRenderer/Render/Main/Resources.h"
 #include "SceneRenderer/Render/Passes/DeferredRanges.h"
 #include "SceneRenderer/Extensions/DeferredRanges.h"
 #include "SceneRenderer/Extensions/PassContext.h"
 #include "SceneRenderer/Render/Direct/Sites.h"
 #include "SceneRenderer/Render/Epochs/GraphConditions.h"
 #include "SceneRenderer/Render/IndirectDraws.h"
+#include "SceneRenderer/Render/Main/Resources.h"
 #include "SceneRenderer/Render/Passes/DrawHelpers.h"
 #include "SceneRenderer/Render/Resources/FrameSlots.h"
 #include "SceneRenderer/Render/Resources/IndexPool.h"
@@ -221,9 +221,10 @@ namespace SceneRenderer::Draws
 			auto& f = gpuRangeStats[r];
 			const auto recorded = f.recorded.exchange(0, std::memory_order_relaxed);
 			const bool failed = f.noShape || f.noOwners || f.noBuffers;
-			text += fmt::format("[DCLF] deferred range {} (drawn by its stage): reached {} batches, {} handed to the stage, {} recorded; not handed: {} without this frame's colour "
-								"commit, {} with no bucket, {} without the colour shape, {} without owners, {} without the buffers{}; {} frames claimed nothing for want of its "
-								"stage pass\n",
+			text += fmt::format(
+				"[DCLF] deferred range {} (drawn by its stage): reached {} batches, {} handed to the stage, {} recorded; not handed: {} without this frame's colour "
+				"commit, {} with no bucket, {} without the colour shape, {} without owners, {} without the buffers{}; {} frames claimed nothing for want of its "
+				"stage pass\n",
 				entry.name, f.reached, f.taken, recorded, f.noCommit, f.empty, f.noShape, f.noOwners, f.noBuffers, failed ? " <- NO COLOUR PAYLOAD" : "", f.unready);
 			f.reached = f.taken = f.noCommit = f.noShape = f.noOwners = f.noBuffers = f.empty = f.unready = 0;
 		}

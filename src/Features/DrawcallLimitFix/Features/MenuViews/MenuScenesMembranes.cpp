@@ -35,31 +35,31 @@
 #include "Snapshot/ShadowCameras.h"
 
 #include "EngineFixes/LandscapeSeamsFix.h"
-#include "EnginePorts/Textures/GpuTextures.h"
-#include "Features/LightLimitFix.h"
-#include "Features/LinearLighting.h"
-#include "Globals.h"
 #include "EnginePorts/ImageSpace/ImageSpace.h"
-#include "RenderGraph/Native/Native.h"
-#include "RenderGraph/Native/WorldPass.h"
 #include "EnginePorts/Pipeline/Descriptions.h"
 #include "EnginePorts/Scaleform/Scaleform.h"
 #include "EnginePorts/Skeleton/Skeleton.h"
+#include "EnginePorts/Textures/GpuTextures.h"
 #include "EnginePorts/Tripwire/Tripwire.h"
+#include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include "Features/LightLimitFix.h"
+#include "Features/LinearLighting.h"
+#include "Globals.h"
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/Frame/FrameDriver.h"
 #include "RenderGraph/Frame/MemoryDemand.h"
 #include "RenderGraph/FrameClock.h"
+#include "RenderGraph/Native/Native.h"
+#include "RenderGraph/Native/WorldPass.h"
 #include "RenderGraph/PublishedResources.h"
-#include "SceneRenderer/Settings/Switches.h"
 #include "SceneRenderer/Render/Dropped.h"
+#include "SceneRenderer/Settings/Switches.h"
 #include "ShaderCache.h"
 #include "Snapshot/CoreFrame.h"
 #include "Snapshot/EngineReads.h"
 #include "State.h"
 #include "TruePBR/BSLightingShaderMaterialPBRLandscape.h"
 #include "Utils/Logging.h"
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 
 #include <algorithm>
 #include <atomic>
@@ -70,7 +70,6 @@
 #include <memory>
 #include <mutex>
 #include <vector>
-
 
 namespace DCLF::Features::MenuViews::Scenes::Native
 {
@@ -197,7 +196,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		struct MembraneCopy
 		{
 			RE::NiPointer<RE::BSGeometry> geometry;
-			RE::BSTSmartPointer<RE::BSEffectShaderData> heldData;  // holds the effect data's textures
+			RE::BSTSmartPointer<RE::BSEffectShaderData> heldData;                                          // holds the effect data's textures
 			alignas(RE::BSEffectShaderData) std::array<std::byte, sizeof(RE::BSEffectShaderData)> data{};  // its values this update
 			RE::NiPointer<RE::NiSourceTexture> normalTexture, diffuseTexture;
 			std::array<float, 4> textureTransform{};

@@ -2,8 +2,8 @@
 
 // The passes Core registers, made by the sources that define them. Included only by this folder's sources, after Internal.h.
 
-#include "SceneRenderer/Render/Internal.h"
 #include "SceneRenderer/Api/Passes.h"
+#include "SceneRenderer/Render/Internal.h"
 
 namespace SceneRenderer::Draws
 {
@@ -13,7 +13,6 @@ namespace SceneRenderer::Draws
 	std::shared_ptr<org::RenderPass> MakeSortSequencesPass(std::shared_ptr<Resources> a_resources, RenderGraphRuntime::Segment a_segment);
 
 	std::shared_ptr<org::RenderPass> MakeVisibilityEventsPass(std::shared_ptr<Resources> a_resources);
-
 
 	std::vector<LatchedTarget> MainLatchedTargets(const Resources& a_resources);
 }

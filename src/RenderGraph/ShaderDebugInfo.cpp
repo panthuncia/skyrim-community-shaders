@@ -1,8 +1,8 @@
 #include "RenderGraph/ShaderDebugInfo.h"
 
 #include "Globals.h"
-#include "Utils/Switches.h"
 #include "State.h"
+#include "Utils/Switches.h"
 
 namespace RenderGraph
 {

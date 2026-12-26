@@ -13,8 +13,14 @@
 // The shapes never cast, so only the Lighting stages sway them.
 
 // TreeWindScene.h first, because volk must precede every Vulkan header.
-#include "Features/DrawcallLimitFix/Features/TreeWind/TreeWindScene.h"
 #include "Features/DrawcallLimitFix/Features/TreeWind/TreeLodWind.h"
+#include "Features/DrawcallLimitFix/Features/TreeWind/TreeWindScene.h"
+#include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include "Features/TreeWind.h"
+#include "Features/TreeWind/TreeShapes.h"
+#include "Globals.h"
+#include "RenderGraph/Async/EventQueue.h"
+#include "RenderGraph/Async/Lanes.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneCapture.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneEvents.h"
 #include "SceneRenderer/Extensions/Commits.h"
@@ -31,13 +37,7 @@
 #include "SceneRenderer/Render/Resources/SceneBuffers.h"
 #include "SceneRenderer/Scene/Model/SceneMirror.h"
 #include "SceneRenderer/Scene/Model/Tables.h"
-#include "Features/TreeWind.h"
-#include "Features/TreeWind/TreeShapes.h"
-#include "Globals.h"
-#include "RenderGraph/Async/EventQueue.h"
-#include "RenderGraph/Async/Lanes.h"
 #include "Snapshot/EngineReads.h"
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 
 #include <algorithm>
 #include <atomic>
@@ -91,8 +91,8 @@ namespace DCLF::Features::TreeWind
 			// The scene lane's.
 			std::shared_ptr<LodBlock> block;
 			std::shared_ptr<const TreeShapes::BendRows> data;  // null: still
-			std::size_t unitBytes = 0;                          // of units, as the last build left them
-			std::uint32_t blockGeneration = 0;                  // the block's at the last build
+			std::size_t unitBytes = 0;                         // of units, as the last build left them
+			std::uint32_t blockGeneration = 0;                 // the block's at the last build
 			bool posted = false, built = false, followsCards = false, waits = false;
 			std::vector<std::uint32_t> slots;  // the residents that draw it, one per drawn index range
 			std::uint32_t first = kNoRows;     // its rows in the family
@@ -117,7 +117,7 @@ namespace DCLF::Features::TreeWind
 
 		// ---- The family: a range of rows per resident tree shape with bend data. Scene lane.
 
-		Api::TableFamilyId lodFamily;           // install
+		Api::TableFamilyId lodFamily;              // install
 		Api::CoordinatorComponentId lodComponent;  // install
 		Api::SceneResourcesId lodSceneId;          // install
 
@@ -698,8 +698,7 @@ namespace DCLF::Features::TreeWind
 
 	void RegisterLodWind(Api::InstallContext& a_context)
 	{
-		lodFamily = a_context.RegisterTableFamily({ .name = "tree LOD wind", .make = &MakeColumns, .assign = &AssignColumns, .same = &SameColumns,
-			.clear = &ClearColumns, .recycle = &RecycleRange, .recordWord = kLodRecordWord, .recordTag = false, .rows = &ColumnRows });
+		lodFamily = a_context.RegisterTableFamily({ .name = "tree LOD wind", .make = &MakeColumns, .assign = &AssignColumns, .same = &SameColumns, .clear = &ClearColumns, .recycle = &RecycleRange, .recordWord = kLodRecordWord, .recordTag = false, .rows = &ColumnRows });
 		lodComponent = a_context.RegisterCoordinatorComponent({ .name = "tree-lod-wind",
 			.make = &MakeLodComponent,
 			.residency = { .resident = &ListShape, .left = &UnlistShape },

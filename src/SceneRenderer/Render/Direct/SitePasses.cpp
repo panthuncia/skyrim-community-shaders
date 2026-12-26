@@ -3,7 +3,7 @@
 // Its revision is constant because what it draws comes from its run, so a kept recording records it again each execution.
 
 // Main/Resources.h goes first because volk must come before every Vulkan header.
-#include "SceneRenderer/Render/Main/Resources.h"
+#include "RenderGraph/BufferRefs.h"
 #include "SceneRenderer/Extensions/DeferredRanges.h"
 #include "SceneRenderer/Extensions/FrameBindings.h"
 #include "SceneRenderer/Extensions/ObjectContributors.h"
@@ -15,11 +15,11 @@
 #include "SceneRenderer/Render/Epochs/BuildState.h"
 #include "SceneRenderer/Render/Epochs/GraphConditions.h"
 #include "SceneRenderer/Render/Epochs/ViewEpoch.h"
+#include "SceneRenderer/Render/Main/Resources.h"
 #include "SceneRenderer/Render/Passes/DrawHelpers.h"
 #include "SceneRenderer/Render/Resources/IndexPool.h"
 #include "SceneRenderer/Render/Shadow/ShadowFrame.h"
 #include "SceneRenderer/Render/Snapshot/ViewBatches.h"
-#include "RenderGraph/BufferRefs.h"
 
 #include <Render/PassBuilders.h>
 #include <RenderPasses/Base/TypedRenderGraphPass.h>

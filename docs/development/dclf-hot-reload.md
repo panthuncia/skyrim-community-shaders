@@ -28,7 +28,7 @@ compiler's message. In `CommunityShaders.log`, search for `shader reload`:
 
 1. **A pipeline registers once**, with the shader files it is made from and a function that builds it again. It gets a slot (`LivePipelineSlot`) that
    holds its versions.
-2. **A reload builds new versions** off the render thread. When all are in, they are published together under the next *generation*. Old versions
+2. **A reload builds new versions** off the render thread. When all are in, they are published together under the next _generation_. Old versions
    don't change.
 3. **Every graph is pinned to a generation**, and so is each command list recorded for it. A pass asks its slot for the version at its pin, so an old
    command list keeps its old pipelines and no frame mixes the two.

@@ -3,8 +3,8 @@
 // Scene diagnostics state kept between hook points and reports. Each struct names its owner thread.
 // Anything crossing between the coordinator and the render thread goes under a lock or by exchange.
 
-#include "SceneView.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include "SceneView.h"
 
 #include <atomic>
 #include <memory>

@@ -1,7 +1,7 @@
 #pragma once
 
-#include "Snapshot/ShadowCameras.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include "Snapshot/ShadowCameras.h"
 
 #include <array>
 #include <cstdint>
@@ -29,7 +29,7 @@ namespace DCLF::Features::Shadows::Local
 		{
 			const RE::BSShadowLight* light = nullptr;
 			std::vector<ShadowCameras::Camera> views;  // by descriptor
-			std::array<float, 4> sphere{};  // the light's position and radius (radius 0: none)
+			std::array<float, 4> sphere{};             // the light's position and radius (radius 0: none)
 		};
 		std::vector<Light> lights;  // this frame's, in the selection's order
 		std::uint32_t sceneFrame = ~0u;

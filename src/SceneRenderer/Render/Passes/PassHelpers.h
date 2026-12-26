@@ -78,7 +78,7 @@ namespace SceneRenderer::Draws
 		PassQueue a_queue = PassQueue::Default, bool a_recordAtExecution = false)
 	{
 		using Desc = org::ExternalPassDesc;
-		auto desc = a_kind == PassKind::Copy ? Desc::Copy(std::move(a_name), std::move(a_pass)) :
+		auto desc = a_kind == PassKind::Copy    ? Desc::Copy(std::move(a_name), std::move(a_pass)) :
 		            a_kind == PassKind::Compute ? Desc::Compute(std::move(a_name), std::move(a_pass)) :
 		                                          Desc::Render(std::move(a_name), std::move(a_pass));
 		// ORG reads an external pass's queue from its description.

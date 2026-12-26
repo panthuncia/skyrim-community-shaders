@@ -4,8 +4,8 @@
 #include <vector>
 
 #include "SceneRenderer/Runtime/KeptState.h"
-#include "SceneRenderer/Shading/ConstantEvaluator.h"
 #include "SceneRenderer/Scene/Model/Records.h"
+#include "SceneRenderer/Shading/ConstantEvaluator.h"
 
 namespace SceneRenderer
 {

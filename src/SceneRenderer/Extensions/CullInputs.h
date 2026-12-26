@@ -43,10 +43,10 @@ namespace SceneRenderer::Api
 		const void* Root(std::size_t a_index) const { return nodes[roots[asked[a_index]]]; }
 		void Put(std::size_t a_index, std::uint32_t a_program) const { programs[asked[a_index]] = a_program; }
 
-		std::span<const void* const> nodes;     // by root slot
-		std::span<const std::uint32_t> roots;   // in Core's order
-		std::span<const std::uint32_t> asked;   // per question, its place in roots
-		std::span<std::uint32_t> programs;      // per place in roots, the answers
+		std::span<const void* const> nodes;    // by root slot
+		std::span<const std::uint32_t> roots;  // in Core's order
+		std::span<const std::uint32_t> asked;  // per question, its place in roots
+		std::span<std::uint32_t> programs;     // per place in roots, the answers
 	};
 
 	/** @brief What a cull binding's select gets on the render thread. It answers with one of Versioned, Buffer or Index, or leaves it unbound. */
@@ -54,8 +54,8 @@ namespace SceneRenderer::Api
 	{
 	public:
 		const Draws::SceneBuffers& scene;
-		std::uint32_t frame = 0;                                     // a binding may alternate by frame
-		const org::services::NamedVersions* adopted = nullptr;       // null at a declaration
+		std::uint32_t frame = 0;                                // a binding may alternate by frame
+		const org::services::NamedVersions* adopted = nullptr;  // null at a declaration
 
 		/** @brief Answers with a versioned buffer from the feature's scene resources. */
 		void Versioned(const std::shared_ptr<org::VersionedBuffer>& a_buffer) { versioned = &a_buffer; }

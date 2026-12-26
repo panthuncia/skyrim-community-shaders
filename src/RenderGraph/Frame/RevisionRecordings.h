@@ -26,14 +26,14 @@ namespace FrameAnchors
 	/** @brief Where a revision's recordings stand after AdvanceRevisionRecordings. */
 	struct RevisionProgress
 	{
-		bool ready = false;              // every member slot with a schedule has a current recording of that schedule's description
-		std::uint32_t recordings = 0;    // the recordings adoption installs
-		std::uint32_t askedAgain = 0;    // dropped, or recorded on a build replaced since, and asked again by this call
-		std::uint32_t missing = 0;       // a member stage still missing a recording (a SegmentId value). Valid when !ready
-		std::uint32_t builds = 0;        // members recorded on their staged build, which adoption attaches
-		std::uint32_t newBuilds = 0;     // staged builds this call found first: new inputs of the revision
-		std::string waiting;             // what is not recorded yet
-		std::string dropReasons;         // why this call asked again
+		bool ready = false;            // every member slot with a schedule has a current recording of that schedule's description
+		std::uint32_t recordings = 0;  // the recordings adoption installs
+		std::uint32_t askedAgain = 0;  // dropped, or recorded on a build replaced since, and asked again by this call
+		std::uint32_t missing = 0;     // a member stage still missing a recording (a SegmentId value). Valid when !ready
+		std::uint32_t builds = 0;      // members recorded on their staged build, which adoption attaches
+		std::uint32_t newBuilds = 0;   // staged builds this call found first: new inputs of the revision
+		std::string waiting;           // what is not recorded yet
+		std::string dropReasons;       // why this call asked again
 	};
 
 	/**

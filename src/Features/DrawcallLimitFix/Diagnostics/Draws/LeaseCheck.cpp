@@ -2,14 +2,14 @@
 // object's bytes once the old place is used again, which no validation layer sees. Every build but a release profile checks it.
 
 #include "DrawsState.h"
-#include "SceneRenderer/Observe/LeaseEvents.h"
 #include "Observers.h"
+#include "SceneRenderer/Observe/LeaseEvents.h"
 
-#include "SceneRenderer/Render/Payload/KeptStores.h"
-#include "SceneRenderer/Scene/Model/Tables.h"
+#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/Frame/FrameDriver.h"
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include "SceneRenderer/Render/Payload/KeptStores.h"
+#include "SceneRenderer/Scene/Model/Tables.h"
 
 namespace DCLF::Diagnostics
 {
@@ -46,8 +46,9 @@ namespace DCLF::Diagnostics
 			const char* outside = GeometryOutsideLease(row, record, vertices, indices);
 			if (!outside)
 				return;
-			Report(fmt::format("geometry slot {}: {} lies outside its lease (row: vertices {}+{} for {} bytes, indices {:#x} for {} bytes, {} from {}; leased: "
-							   "vertices {}+{} at {:#x} for {} bytes, indices {}+{} at {:#x} for {} bytes)",
+			Report(fmt::format(
+				"geometry slot {}: {} lies outside its lease (row: vertices {}+{} for {} bytes, indices {:#x} for {} bytes, {} from {}; leased: "
+				"vertices {}+{} at {:#x} for {} bytes, indices {}+{} at {:#x} for {} bytes)",
 				a_slot, outside, row.vertexBufferRef.viewSlot, row.vertexBufferRef.byteOffset, row.vertexBufferSize, row.indexBufferAddress, row.indexBufferSize,
 				row.indexCount, row.firstIndex, vertices.ref.viewSlot, vertices.ref.byteOffset, vertices.address, vertices.size, indices.ref.viewSlot,
 				indices.ref.byteOffset, indices.address, indices.size));

@@ -48,8 +48,7 @@ void Pack(RWByteAddressBuffer a_draws, uint a_counter, uint a_array, uint2 a_mes
 	a_draws.Store4(record + 8, uint4(a_instances, a_mesh.y, a_slot << 16, a_first));
 }
 
-[numthreads(64, 1, 1)] void main(uint a_id : SV_DispatchThreadID)
-{
+[numthreads(64, 1, 1)] void main(uint a_id : SV_DispatchThreadID) {
 	ByteAddressBuffer draw = ResourceDescriptorHeap[DrawIndex];
 	RWByteAddressBuffer draws = ResourceDescriptorHeap[DrawsIndex];
 	if (a_id >= DrawSlots || a_id >= kMaxDrawSlots)

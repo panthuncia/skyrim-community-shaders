@@ -79,12 +79,12 @@ namespace SceneRenderer::Extensions
 
 	namespace
 	{
-		std::uint32_t frameSunCasterExclusions = 0;  // render thread
-		bool sunWindowClip = false;  // render thread
-		bool sunWindowMapsPending = false;  // render thread
+		std::uint32_t frameSunCasterExclusions = 0;                                        // render thread
+		bool sunWindowClip = false;                                                        // render thread
+		bool sunWindowMapsPending = false;                                                 // render thread
 		std::vector<std::pair<std::uint32_t, CasterClipTexture>> frameCasterClipTextures;  // render thread, by slot
-		std::vector<std::string_view> sunCasterClipIds;  // written at install
-		CasterCulling (*casterCullingRule)() = nullptr;  // written at install
+		std::vector<std::string_view> sunCasterClipIds;                                    // written at install
+		CasterCulling (*casterCullingRule)() = nullptr;                                    // written at install
 	}
 
 	void ExcludeSunCasters(std::uint32_t a_bits) { frameSunCasterExclusions |= a_bits & SunCasterExclusionBits(); }

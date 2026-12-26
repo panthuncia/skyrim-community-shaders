@@ -2,12 +2,12 @@
 
 // Tree wind's scene resources. Included by the feature's sources that use them.
 
-#include "SceneRenderer/Render/Payload/Versioned.h"
 #include "Features/DrawcallLimitFix/Features/TreeWind/TreeWind.h"
+#include "SceneRenderer/Render/Payload/Versioned.h"
 
+#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "RenderGraph/ComputeProgram.h"
 #include "Snapshot/Presented.h"
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include <ORGModuleServices/GrowableBufferTypes.h>
 #include <Resources/Buffers/Buffer.h>
 
@@ -70,12 +70,12 @@ namespace DCLF::Features::TreeWind
 		// The wind rows this render's draws read, by what the last render made them from. For Wind.
 		struct WindRead
 		{
-			std::uint64_t render = ~0ull;      // the last render whose rows were written
-			TreeWindFrame inputs{};            // what it wrote them from
-			std::uint32_t listings = 0;        // the newest listing it had. A tree of a later one has no entry in its rows yet.
-			std::uint64_t changes = 1;         // counts the renders whose rows differ from those before
-			std::uint64_t fades = 1;           // counts those whose rows would differ without the clocks
-			std::uint64_t readChanges = 1;     // of the rows that are read
+			std::uint64_t render = ~0ull;   // the last render whose rows were written
+			TreeWindFrame inputs{};         // what it wrote them from
+			std::uint32_t listings = 0;     // the newest listing it had. A tree of a later one has no entry in its rows yet.
+			std::uint64_t changes = 1;      // counts the renders whose rows differ from those before
+			std::uint64_t fades = 1;        // counts those whose rows would differ without the clocks
+			std::uint64_t readChanges = 1;  // of the rows that are read
 			std::uint64_t readFades = 1;
 			std::uint32_t readListings = 0;
 			TreeWindFrame readInputs{};

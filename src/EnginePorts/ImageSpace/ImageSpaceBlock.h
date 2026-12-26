@@ -45,7 +45,7 @@ namespace RenderGraph::Engine::ImageSpace
 		std::array<float, 4> underwaterDof{};
 		// The underwater fog TESWaterSystem::Update writes (415121..), captured after the water update; the DoF's custom range.
 		std::array<float, 7> underwaterFog{}, dofCustom{};
-		std::int32_t radialEffect = -1;  // the radial blur's shader (by quality), a kEffects index
+		std::int32_t radialEffect = -1;      // the radial blur's shader (by quality), a kEffects index
 		std::int32_t worldMapEffect = -1;    // the world map's shader (with or without the sky blur), a kEffects index
 		std::array<float, 4> worldMapDof{};  // the world map's blur row, which MapMenu writes (415301)
 		bool worldMapDynamic = false;

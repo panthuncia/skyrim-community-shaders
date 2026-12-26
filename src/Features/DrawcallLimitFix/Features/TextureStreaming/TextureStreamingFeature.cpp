@@ -3,12 +3,14 @@
 #include "Snapshot/FrameCamera.h"
 #include "Snapshot/Publication.h"
 
+#include "EnginePorts/Textures/GpuTextures.h"
+#include "EnginePorts/Textures/TextureFeedback.h"
+#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "SceneRenderer/Extensions/Commits.h"
 #include "SceneRenderer/Gpu/FrameValues.h"
-#include "EnginePorts/Textures/GpuTextures.h"
 #include "SceneRenderer/Gpu/MeshDetail.h"
 #include "SceneRenderer/Gpu/Pipelines/ProgramFamilySlots.h"
-#include "EnginePorts/Textures/TextureFeedback.h"
+#include "SceneRenderer/Observe/Observation.h"
 #include "SceneRenderer/Render/Direct/Direct.h"
 #include "SceneRenderer/Runtime/SceneGraph.h"
 #include "SceneRenderer/Runtime/SceneScheduler.h"
@@ -16,12 +18,10 @@
 #include "SceneRenderer/Scene/Model/Publication.h"
 #include "SceneRenderer/Scene/Model/Tables.h"
 #include "SceneRenderer/Settings/Switches.h"
-#include "SceneRenderer/Observe/Observation.h"
 #include "State.h"
 #include "TextureStreaming/MeshChunks.h"
 #include "TextureStreaming/Policy.h"
 #include "TextureStreaming/Streamer.h"
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 
 #include <algorithm>
 #include <array>
@@ -303,8 +303,7 @@ namespace DCLF::Features::Streaming
 
 		void Install(Api::InstallContext& a_context)
 		{
-			a_context.RegisterPass({ .key = "texture-streaming.feedback-readback", .passName = "cs.dclf.texture-feedback-readback", .kind = Api::PassKind::Copy,
-				.make = &MakeFeedbackReadback, .cpuPipeline = true });
+			a_context.RegisterPass({ .key = "texture-streaming.feedback-readback", .passName = "cs.dclf.texture-feedback-readback", .kind = Api::PassKind::Copy, .make = &MakeFeedbackReadback, .cpuPipeline = true });
 			const auto master = a_context.RegisterSwitch({ .name = "CS_DCLF_TEX_STREAM", .kind = Api::SwitchKind::Feature, .reduced = Api::SwitchReduced::Zero, .description = "0: the game's textures stay whole, not shells with streamed mip windows; read at the first texture load", .after = "CS_DCLF_PLAIN_SNOW_SPARKLE" });
 			a_context.RegisterSwitch({ .name = "CS_DCLF_TEX_STREAM_FULL", .kind = Api::SwitchKind::Test, .reduced = Api::SwitchReduced::Never, .description = "1: every window the full chain, made as the texture loads (the baseline)", .after = "CS_DCLF_TEX_STREAM" });
 			a_context.RegisterSwitch({ .name = "CS_DCLF_TEX_STREAM_BASE", .kind = Api::SwitchKind::Other, .reduced = Api::SwitchReduced::Never, .description = "the base window's largest side (default 128)", .after = "CS_DCLF_TEX_STREAM_FULL" });

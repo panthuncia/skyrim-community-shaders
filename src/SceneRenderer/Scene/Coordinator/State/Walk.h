@@ -35,21 +35,21 @@ namespace SceneRenderer::Scene
 		{
 			std::array<std::uint32_t, static_cast<std::size_t>(Ineligible::Count)> ineligible{};
 			std::array<std::uint32_t, 64> techniqueRejects{};
-			std::array<std::uint32_t, 16> notTriShapeByType{};  // NotTriShape verdicts by the geometry's type byte (+0x150)
-			std::uint32_t rootAdmitted = 0;  // records of objects Coordinator::RootAdmitted takes without their flags
-			std::uint64_t leafMissing = 0;  // leafStats.missing
+			std::array<std::uint32_t, 16> notTriShapeByType{};                        // NotTriShape verdicts by the geometry's type byte (+0x150)
+			std::uint32_t rootAdmitted = 0;                                           // records of objects Coordinator::RootAdmitted takes without their flags
+			std::uint64_t leafMissing = 0;                                            // leafStats.missing
 			std::array<double, static_cast<std::size_t>(BuildPart::Count)> partMs{};  // the chunk's PartTimer (CS_DCLF_PROFILE)
 			std::array<double, static_cast<std::size_t>(EvaluateKind::Count)> evaluateKindMs{};
-			CoordinatorMirror::MirrorReadStats mirror;  // mirrorReadSink
+			CoordinatorMirror::MirrorReadStats mirror;                             // mirrorReadSink
 			ankerl::unordered_dense::map<const RE::NiAVObject*, bool> rootMotion;  // RootMovesNow's answers
 		};
 		struct TrackedDelta
 		{
-			bool entryClassSet = false;                        // resolved once
+			bool entryClassSet = false;  // resolved once
 			Api::EntryClass entryClass = Api::EntryClass::None;
-			bool ownerSet = false;                             // resolved once
+			bool ownerSet = false;  // resolved once
 			Extensions::OwnerClassRule owner;
-			bool candidateSet = false;                         // classified, or its frame verdict changed
+			bool candidateSet = false;  // classified, or its frame verdict changed
 			std::uint32_t candidateFrame = 0;
 			Ineligible candidateReason = Ineligible::None;
 		};
@@ -73,12 +73,12 @@ namespace SceneRenderer::Scene
 			SceneCapture::LeafView leaf;
 			Ineligible reason = Ineligible::None;  // its bucket
 			bool shadowOnly = false;
-			bool focusOnly = false;  // with shadowOnly: a hidden actor part, drawn only by focus views (kObjectFocusOnly)
-			bool entryTaken = false;       // a taken entry class's: its snapshot is the merge's (ComponentsResolve)
+			bool focusOnly = false;   // with shadowOnly: a hidden actor part, drawn only by focus views (kObjectFocusOnly)
+			bool entryTaken = false;  // a taken entry class's: its snapshot is the merge's (ComponentsResolve)
 			std::uint16_t drawnRanges = 0;
 			bool lodChain = false;
-			bool skinCandidate = false;  // in this walk's skinnedObjects
-			std::uint32_t boneRows = 0;  // 0 without a palette, or with one that does not fit
+			bool skinCandidate = false;      // in this walk's skinnedObjects
+			std::uint32_t boneRows = 0;      // 0 without a palette, or with one that does not fit
 			std::uint32_t particleRows = 0;  // a particle member's block of the frame's palettes (its palette rows class's rule)
 			std::uint8_t shadowReject = 0;
 			std::uint32_t shadowTechnique = 0;

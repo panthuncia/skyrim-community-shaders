@@ -49,16 +49,16 @@ namespace RenderGraph::Engine::Native
 		}
 
 	private:
-		static constexpr double kLate = 0.2;     // under this, nothing waited
-		static constexpr int kLateRun = 3;       // frame times vary, so single late frames are normal
-		static constexpr double kTarget = 0.6;   // the wait a step aims to leave
-		static constexpr double kHigh = 1.0;     // over this, a longer sleep is tried
-		static constexpr double kLow = 0.4;      // under this, the sleep is trimmed
-		static constexpr double kAnswer = 0.4;   // the share of a step the wait must move by
+		static constexpr double kLate = 0.2;    // under this, nothing waited
+		static constexpr int kLateRun = 3;      // frame times vary, so single late frames are normal
+		static constexpr double kTarget = 0.6;  // the wait a step aims to leave
+		static constexpr double kHigh = 1.0;    // over this, a longer sleep is tried
+		static constexpr double kLow = 0.4;     // under this, the sleep is trimmed
+		static constexpr double kAnswer = 0.4;  // the share of a step the wait must move by
 		static constexpr double kMaxSleep = 40.0;
-		static constexpr int kMinHold = 10;      // windows before another try after a failed one, doubled up to kMaxHold
+		static constexpr int kMinHold = 10;  // windows before another try after a failed one, doubled up to kMaxHold
 		static constexpr int kMaxHold = 160;
-		static constexpr int kCheckEvery = 20;   // windows between checks that the sleep still replaces a wait
+		static constexpr int kCheckEvery = 20;  // windows between checks that the sleep still replaces a wait
 
 		void Restart()
 		{

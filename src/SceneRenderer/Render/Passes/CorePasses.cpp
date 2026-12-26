@@ -1,17 +1,17 @@
 // Core's passes, which the schedule names by key: the main view's culling and copies (core.*), the diagnostics' anchors (diag.*)
 // and the views' passes (view.*). Each make is both its pass's condition and its factory. Features register their own passes.
 
-#include "SceneRenderer/Render/Internal.h"
 #include "SceneRenderer/Render/Epochs/GraphConditions.h"
+#include "SceneRenderer/Render/Internal.h"
 
 #include "SceneRenderer/Extensions/PassContext.h"
 #include "SceneRenderer/Gpu/FrameValuesScatter.h"
+#include "SceneRenderer/Observe/DrawEvents.h"
+#include "SceneRenderer/Observe/ReportEvents.h"
 #include "SceneRenderer/Render/Direct/Sites.h"
 #include "SceneRenderer/Render/Epochs/ScheduleExecutor.h"
 #include "SceneRenderer/Render/Passes/IndexPoolPass.h"
 #include "SceneRenderer/Render/Passes/PassesInternal.h"
-#include "SceneRenderer/Observe/DrawEvents.h"
-#include "SceneRenderer/Observe/ReportEvents.h"
 
 namespace SceneRenderer::Draws
 {
@@ -40,16 +40,13 @@ namespace SceneRenderer::Draws
 			std::vector<ViewKind> views;
 			for (const auto& view : hosted)
 				views.push_back(view->traits->kind);
-			return MakeLatchedCopiesPass(a_context.Conditions(),
-				[resources = resources, hosted = std::move(hosted)] {
+			return MakeLatchedCopiesPass(a_context.Conditions(), [resources = resources, hosted = std::move(hosted)] {
 					auto targets = MainLatchedTargets(*resources);
 					for (const auto& view : hosted) {
 						const auto viewTargets = ViewLatchedTargets(*view, *resources->scene);
 						targets.insert(targets.end(), viewTargets.begin(), viewTargets.end());
 					}
-					return targets;
-				},
-				[segment = a_context.segment, views = std::move(views)](const org::PassPrepareContext& a_preparation) {
+					return targets; }, [segment = a_context.segment, views = std::move(views)](const org::PassPrepareContext& a_preparation) {
 					const auto frame = CurrentFrame(a_preparation, segment);
 					if (!frame)
 						return LatchedSource{};
@@ -60,9 +57,7 @@ namespace SceneRenderer::Draws
 							if (const auto& viewFrame = shapes->views[ViewIndex(view)])
 								out = { viewFrame, viewFrame->latched };
 						}
-					return source;
-				},
-				&resources->latchedTargets);
+					return source; }, &resources->latchedTargets);
 		}
 
 		std::shared_ptr<org::RenderPass> BuildDraws(const Api::PassContext& a_context)
@@ -88,8 +83,8 @@ namespace SceneRenderer::Draws
 			}));
 		}
 
-			// Phase 1 culls against last frame's HZB, which misses what just came out from behind an occluder. After the HZB is
-			// rebuilt, phase 2 retests phase 1's rejects and draws them. Only while the HZB exists.
+		// Phase 1 culls against last frame's HZB, which misses what just came out from behind an occluder. After the HZB is
+		// rebuilt, phase 2 retests phase 1's rejects and draws them. Only while the HZB exists.
 		std::shared_ptr<org::RenderPass> BuildDrawsPhaseTwo(const Api::PassContext& a_context)
 		{
 			return a_context.PhaseTwo() ? MakeBuildDrawsPass(a_context.Main(), a_context.Conditions(), a_context.segment, 2) : nullptr;

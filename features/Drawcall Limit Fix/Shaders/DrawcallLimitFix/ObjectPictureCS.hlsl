@@ -17,8 +17,7 @@ static const uint kSequenceBytes = 136;
 static const uint kSequenceArguments = 112;  // the instance word, with the draw's arguments after it
 static const uint kArgumentBytes = 24;
 
-[numthreads(64, 1, 1)] void main(uint index : SV_DispatchThreadID)
-{
+[numthreads(64, 1, 1)] void main(uint index : SV_DispatchThreadID) {
 	if (index >= Capacity)
 		return;
 	ByteAddressBuffer sequences = ResourceDescriptorHeap[SequencesIndex];

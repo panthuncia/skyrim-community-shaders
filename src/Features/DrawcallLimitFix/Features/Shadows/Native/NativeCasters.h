@@ -6,8 +6,8 @@
 // nothing from the engine's scene lists or registered passes. The selection is game-side work; what the shadow maps, masks and lens
 // flares read of it goes to the render side as the light set (LightSet.h).
 
-#include <cstdint>
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include <cstdint>
 
 namespace RE
 {

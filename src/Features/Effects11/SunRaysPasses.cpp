@@ -8,6 +8,8 @@
 // volk must precede every Vulkan header in this translation unit.
 #include <rhi_interop_vulkan.h>
 
+#include "EnginePorts/Targets/EngineTargetSet.h"
+#include "EnginePorts/Tripwire/Tripwire.h"
 #include "Features/CloudShadows.h"
 #include "Features/CloudShadows/CloudShadowsPasses.h"
 #include "Features/TerrainBlending/TerrainBlendingPasses.h"
@@ -16,8 +18,6 @@
 #include "Globals.h"
 #include "RenderGraph/AnchorPasses.h"
 #include "RenderGraph/ComputeProgram.h"
-#include "EnginePorts/Targets/EngineTargetSet.h"
-#include "EnginePorts/Tripwire/Tripwire.h"
 #include "RenderGraph/Frame/Declare.h"
 #include "RenderGraph/Frame/Observed.h"
 #include "RenderGraph/FrameAnchors.h"
@@ -37,8 +37,8 @@
 #endif
 
 #include <OpenRenderGraph/Host/HostAccess.h>
-#include <Render/PassBuilders.h>
 #include <Render/LatchBlock.h>
+#include <Render/PassBuilders.h>
 #include <RenderPasses/Base/TypedRenderGraphPass.h>
 #include <Resources/ExternalTextureResource.h>
 #include <rhi_helpers.h>
@@ -67,8 +67,8 @@ namespace
 	constexpr std::uint32_t kSunDraws = 3;  // the mask, the blurs and the composite
 	constexpr std::uint32_t kGateEntries = 4;
 
-	using ShaderBindings::Handle;
 	using RenderGraph::AnchorPasses::Bind;
+	using ShaderBindings::Handle;
 	namespace RF = RenderGraph::Frame;
 	namespace AP = RenderGraph::AnchorPasses;
 
@@ -786,8 +786,9 @@ struct SunRaysPasses::Impl
 		a_client.sharedConstants = true;
 		a_client.gates = { f.gate };
 		const auto& sizes = a_shape.sizes;
-		logger::info("[ORG] Effects11 rays: client for the next revision (volumetric {}, sun {}, half-res {}x{}, kMAIN format {}, terrain shadows {}, cloud "
-					 "shadows {})",
+		logger::info(
+			"[ORG] Effects11 rays: client for the next revision (volumetric {}, sun {}, half-res {}x{}, kMAIN format {}, terrain shadows {}, cloud "
+			"shadows {})",
 			a_shape.volumetric ? "on" : "off", a_shape.sun ? "on" : "off", sizes.halfTexWidth, sizes.halfTexHeight, static_cast<std::uint32_t>(shapePrograms.mainFormat),
 			a_shape.shadowHeights ? "on" : "off", a_shape.cloudShadows ? "on" : "off");
 		return shared;
@@ -903,10 +904,7 @@ void SunRaysPasses::Setup()
 
 	// The client follows the sizes (its areas), the toggles and the programs' inputs. Its sources are observed.
 	auto* self = state.get();
-	state->client = RF::DeclareClient<Shape, const RaysState>(kClientId,
-		RF::DependsOn(RF::Vars::DisplaySize(), RF::Vars::RenderSize(), effects11.raysToggles, effects11.shaderCacheClears, state->observed.Var()),
-		[self](const RF::Inputs& a_in) { return self->KeyFor(a_in); },
-		[self](const Shape& a_shape, FrameAnchors::ClientDesc& a_client) -> std::shared_ptr<const RaysState> { return self->MakeClient(a_shape, a_client); });
+	state->client = RF::DeclareClient<Shape, const RaysState>(kClientId, RF::DependsOn(RF::Vars::DisplaySize(), RF::Vars::RenderSize(), effects11.raysToggles, effects11.shaderCacheClears, state->observed.Var()), [self](const RF::Inputs& a_in) { return self->KeyFor(a_in); }, [self](const Shape& a_shape, FrameAnchors::ClientDesc& a_client) -> std::shared_ptr<const RaysState> { return self->MakeClient(a_shape, a_client); });
 	impl = std::move(state);
 	logger::info("[ORG] Effects11 rays run on the render graph; their textures, programs and client follow the frame revisions");
 }

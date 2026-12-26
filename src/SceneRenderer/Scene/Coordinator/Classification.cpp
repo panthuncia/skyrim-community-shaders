@@ -2,16 +2,16 @@
 // from the mirror by prepare then merge in event order, and the per-entry verdicts.
 
 #include "Internal.h"
-#include "SceneRenderer/EngineAccess/EngineReleases.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneTracker.h"
-#include "Utils/Zones.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
+#include "SceneRenderer/EngineAccess/EngineReleases.h"
 #include "SceneRenderer/EngineAccess/LiveReads.h"
 #include "SceneRenderer/Extensions/AncestorValues.h"
 #include "SceneRenderer/Extensions/MaterialPorts.h"
 #include "SceneRenderer/Extensions/ObjectContributors.h"
 #include "SceneRenderer/Extensions/Views.h"
 #include "SceneRenderer/Runtime/SceneScheduler.h"
+#include "Utils/Zones.h"
 #include <cassert>
 
 namespace SceneRenderer::Scene
@@ -437,7 +437,9 @@ namespace SceneRenderer::Scene
 			const auto* nodeRecord = mirror.Node(a_node);
 			r.fadeNodeFirst += fmt::format("{}'{}' {}: fade node '{}' {} ({}{}), {} the geometry's mirror chain, wanted at {}, the batch {} pins", r.fadeNodeFirst.empty() ? "" : "; ",
 				leafRecord && leafRecord->name ? leafRecord->name : "", static_cast<const void*>(geometry), nodeRecord && nodeRecord->name ? nodeRecord->name : "", a_node,
-				!nodeRecord ? "no record" : (nodeRecord->kind & SceneCapture::kKindTree) ? "a tree node" : (nodeRecord->kind & SceneCapture::kKindFadeNode) ? "a fade node" : "another node",
+				!nodeRecord ? "no record" : (nodeRecord->kind & SceneCapture::kKindTree) ? "a tree node" :
+										(nodeRecord->kind & SceneCapture::kKindFadeNode) ? "a fade node" :
+																						   "another node",
 				nodeRecord && nodeRecord->userData ? ", a reference's" : "", ancestor ? "on" : "off", a_path, batchPins.empty() ? "had no" : fmt::format("had {}", batchPins.size()));
 		}
 		return false;
@@ -562,7 +564,8 @@ namespace SceneRenderer::Scene
 			if (entry.entryRoot) {
 				List(rootDependents, rootDependentsAt, entry.entryRoot, a_geometry);
 				const auto* rootRecord = prepared ? nullptr : mirror.Node(entry.entryRoot);
-				if (const auto* rootRef = prepared ? a_prep.sunEntryReference : rootRecord ? static_cast<const RE::TESObjectREFR*>(rootRecord->userData) : nullptr;
+				if (const auto* rootRef = prepared ? a_prep.sunEntryReference : rootRecord ? static_cast<const RE::TESObjectREFR*>(rootRecord->userData) :
+				                                                                             nullptr;
 					rootRef && rootReference.try_emplace(entry.entryRoot, rootRef).second)
 					referenceRoot[rootRef] = entry.entryRoot;
 				entry.listedRoot = entry.entryRoot;
@@ -795,9 +798,6 @@ namespace SceneRenderer::Scene
 			a_unmirrored = true;
 	}
 
-
-
-
 	bool Coordinator::HiddenForWalk(const RE::NiAVObject* a_object) const
 	{
 		const auto& cullHidden = FrameGlobals::Current().cullHidden;
@@ -910,7 +910,7 @@ namespace SceneRenderer::Scene
 					const auto& globals = FrameGlobals::Current();
 					const bool sameRoot = ViewRootEntry(a_tracked.categoryNode);
 					if (sameRoot || (globals.firstPersonGeometry &&
-						std::ranges::binary_search(*globals.firstPersonGeometry, static_cast<const RE::NiAVObject*>(static_cast<const void*>(a_tracked.geometry.get())))))
+										std::ranges::binary_search(*globals.firstPersonGeometry, static_cast<const RE::NiAVObject*>(static_cast<const void*>(a_tracked.geometry.get())))))
 						DCLF::Diagnostics::Notify(DCLF::Diagnostics::RootViewHidden{ *this, a_tracked.geometry.get(), a_tracked.categoryNode, FirstViewRoot(), sameRoot, key, depth,
 							(record->flags & static_cast<std::uint32_t>(RE::NiAVObject::Flag::kHidden)) != 0, globals.cullHidden });
 				}
@@ -927,7 +927,6 @@ namespace SceneRenderer::Scene
 			if (!actors && record->userData && record->actor)
 				return Ineligible::Actor;
 		}
-
 
 		return Ineligible::None;
 	}

@@ -4,8 +4,8 @@
 
 #if !defined(CS_RELEASE_PROFILE)
 
-#include "Snapshot/EngineReads.h"
-#include "Snapshot/Publication.h"
+#	include "Snapshot/EngineReads.h"
+#	include "Snapshot/Publication.h"
 #	include "Testing/CaptureTest.h"
 #	include "Testing/ForeignApi.h"
 #	include "Testing/ForeignCompute.h"
@@ -45,16 +45,16 @@ namespace Testing
 		// The step runner's state, under stepsMutex.
 		std::uint32_t lastRunFrame = 0;    // the step clock when the previous step ran
 		std::uint32_t lastRunPresent = 0;  // the Present count when the previous step ran
-		double waitStart = -1.0;         // when the current step's wait started; below zero: none
-		double anchorWaitStart = -1.0;   // when the current step began to wait for its milestone in a ready world; below zero: none
-		double shotWaitStart = -1.0;     // when the current step began to wait for the previous shot's file; below zero: none
+		double waitStart = -1.0;           // when the current step's wait started; below zero: none
+		double anchorWaitStart = -1.0;     // when the current step began to wait for its milestone in a ready world; below zero: none
+		double shotWaitStart = -1.0;       // when the current step began to wait for the previous shot's file; below zero: none
 
 		// An "adopted" await. The previous step's writes, and what the main thread does with them in the frame after, are taken
 		// by the Begins of the next two frames. So the variables' serial is read two Presents after that step ran.
 		constexpr std::uint32_t kAwaitReadFrames = 2;
-		bool awaitRead = false;          // the serial below was read for the current step
-		std::uint64_t awaitSerial = 0;   // the variables' change serial the adopted revision must carry
-		bool awaitHeld = false;          // the current step's await held (its wait may still hold it)
+		bool awaitRead = false;         // the serial below was read for the current step
+		std::uint64_t awaitSerial = 0;  // the variables' change serial the adopted revision must carry
+		bool awaitHeld = false;         // the current step's await held (its wait may still hold it)
 
 		std::mutex queuedMutex;
 		std::vector<std::string> queuedLines;
@@ -245,8 +245,7 @@ namespace Testing
 				// Without the render graph no revision adopts anything: the write is in effect already.
 				if (mark.running && mark.adoptedVariables < awaitSerial) {
 					if (Now() - waitStart > limit) {
-						Finish("failed", fmt::format("step {}: await 'adopted' timed out after {:.0f} s (variables {} not adopted; the last adopted revision {} carried {})", index, limit,
-											 awaitSerial, mark.revision, mark.adoptedVariables),
+						Finish("failed", fmt::format("step {}: await 'adopted' timed out after {:.0f} s (variables {} not adopted; the last adopted revision {} carried {})", index, limit, awaitSerial, mark.revision, mark.adoptedVariables),
 							0u);
 						return;
 					}

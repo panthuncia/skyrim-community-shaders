@@ -1,10 +1,10 @@
 // The views' entries: the features' contributions and work, and what the per-object paths read of them.
 
 // Internal.h first, because volk must precede every Vulkan header in the translation unit.
-#include "SceneRenderer/Render/Internal.h"
 #include "SceneRenderer/Extensions/Views.h"
-#include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "RenderGraph/Fatal.h"
+#include "SceneRenderer/EngineAccess/EngineAccess.h"
+#include "SceneRenderer/Render/Internal.h"
 
 namespace SceneRenderer::Api
 {
@@ -175,7 +175,8 @@ namespace SceneRenderer::Extensions
 				continue;
 			if (entry.shape.pipeline.depth == Api::ViewPipeline::Depth::Main ? ++cpuDepthPasses > 1 : entry.targetImport != Api::ViewTargetImport::ColourWithOwnDepth)
 				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("view set {} asks for the CPU pipeline, which draws only one set with a depth pass and "
-					"draws faces only into a colour target the feature imports", entry.name));
+																	   "draws faces only into a colour target the feature imports",
+															   entry.name));
 		}
 		for (const auto& work : a_work) {
 			if (work.view.index >= set.count)

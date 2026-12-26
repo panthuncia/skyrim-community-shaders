@@ -3,8 +3,8 @@
 #include "Snapshot/FrameSnapshot.h"
 
 #include <array>
-#include <optional>
 #include <cstdint>
+#include <optional>
 
 /**
 * @brief The render state CS's points inside the driver's RenderWorld draw with, from CS's own frame instead of the shadow state the

@@ -21,11 +21,12 @@
 //   other readers of the mask take its other channels for their own lights.
 // tools/dclf-capture-shadows.py reads a capture's shadows folder.
 #include "Features/DrawcallLimitFix/Features/ShadowMask/ShadowMask.h"
+#include "Features/DrawcallLimitFix/Features/Shadows/Native/NativeCasters.h"
+#include "SceneRenderer/Render/IndirectDraws.h"
 #include "SceneRenderer/Shading/FrameGlobals.h"
 #include "SceneRenderer/Shading/GeometryPort.h"
-#include "SceneRenderer/Render/IndirectDraws.h"
-#include "Features/DrawcallLimitFix/Features/Shadows/Native/NativeCasters.h"
 
+#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "Features/ScreenshotFeature.h"
 #include "Globals.h"
 #include "RenderGraph/Native/RenderScene.h"
@@ -35,7 +36,6 @@
 #include "Snapshot/GameCamera.h"
 #include "Snapshot/Publication.h"
 #include "Utils/Switches.h"
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 
 #include <algorithm>
 #include <array>
@@ -220,7 +220,7 @@ namespace DCLF::Features::ShadowMask
 			return out;
 		}
 
-		SunInputs s_last;     // render thread
+		SunInputs s_last;  // render thread
 		std::uint32_t s_lines = 0;
 		constexpr std::uint32_t kMaxLines = 400;
 	}
@@ -402,7 +402,7 @@ namespace DCLF::Features::ShadowMask
 		{
 			std::FILE* file = nullptr;
 			bool headerWritten = false;
-			bool capture = false;    // a capture's session: one shot set, files in its folder
+			bool capture = false;  // a capture's session: one shot set, files in its folder
 			bool switchOpened = false;
 			std::filesystem::path directory;
 			std::shared_ptr<const void> keep;  // of directory
@@ -418,13 +418,13 @@ namespace DCLF::Features::ShadowMask
 			std::deque<std::filesystem::path> shots;
 		};
 
-		State state;                       // render thread
-		std::atomic<bool> active{ false }; // read by the game half
+		State state;                        // render thread
+		std::atomic<bool> active{ false };  // read by the game half
 
-		constexpr std::uint64_t kCleanEvery = 10;   // a row every this many clean renders
-		constexpr std::uint64_t kBadEvery = 600;    // every render for this many failing renders in a row, then as clean ones
+		constexpr std::uint64_t kCleanEvery = 10;  // a row every this many clean renders
+		constexpr std::uint64_t kBadEvery = 600;   // every render for this many failing renders in a row, then as clean ones
 		constexpr std::uint32_t kMaxLogLines = 300;
-		constexpr std::size_t kKeptShots = 60;      // the switch's trace keeps its newest 20 sets
+		constexpr std::size_t kKeptShots = 60;  // the switch's trace keeps its newest 20 sets
 		constexpr std::chrono::seconds kSetPeriod{ 5 };
 		constexpr std::uint32_t kMapWatchStage = 4;  // the shot stage while the map watch is on: whole slots, no shots
 		std::atomic<bool> mapWatch = false;
@@ -801,7 +801,8 @@ namespace DCLF::Features::ShadowMask
 		std::string viewList;
 		for (const auto& view : views)
 			viewList += std::format("{}{}:{:x}:{}:{}:{}:{}:{}:{}:{}:{:x}{}", viewList.empty() ? "" : " ", view.viewId, view.renderMode, view.targetIndex, view.slice, view.x,
-				view.y, view.width, view.height, view.casterClass, view.cullPlaneMask, view.focus ? ":focus" : view.sunView ? ":sun" : "");
+				view.y, view.width, view.height, view.casterClass, view.cullPlaneMask, view.focus ? ":focus" : view.sunView ? ":sun" :
+																															  "");
 		row.Add("views", viewList);
 		std::string drawList;
 		if (sunLight)

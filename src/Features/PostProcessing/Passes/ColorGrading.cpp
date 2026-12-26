@@ -189,8 +189,8 @@ namespace PostChain
 			GateEntry bakeGate;
 			std::shared_ptr<RunReadback> curve;  // the effect's, kept across builds
 			LatchRegion<org::RunReadback::Stamp> curveStamp;
-			ExternalTwins external;              // held while the build runs
-			ExternalVersions externalVersions;  // what external binds, 0 for an empty slot
+			ExternalTwins external;                         // held while the build runs
+			ExternalVersions externalVersions;              // what external binds, 0 for an empty slot
 			std::optional<ColorGrading::ColorCB> lastData;  // the last constants whose LUTs were the ones this build binds
 			std::array<char, sizeof(ColorGrading::ColorCB)> lutKey{};
 			bool lutValid = false;
@@ -216,8 +216,7 @@ namespace PostChain
 			{
 				using namespace RenderGraph::Frame;
 				(void)a_dependencies;
-				lut = DeclareTexture3D("PostProcessing::ColorGrading::LUT", DependsOn(),
-					[](const Inputs&) {
+				lut = DeclareTexture3D("PostProcessing::ColorGrading::LUT", DependsOn(), [](const Inputs&) {
 						const UINT size = ColorGrading::LUTDim;
 						D3D11_TEXTURE3D_DESC desc{};
 						desc.Width = desc.Height = desc.Depth = size;
@@ -225,9 +224,7 @@ namespace PostChain
 						desc.Format = kFormat;
 						desc.Usage = D3D11_USAGE_DEFAULT;
 						desc.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
-						return desc;
-					},
-					GraphResources::Options{ .lifetime = GraphResources::Lifetime::Persistent }, ExistsWhen(a_feature.enabled));
+						return desc; }, GraphResources::Options{ .lifetime = GraphResources::Lifetime::Persistent }, ExistsWhen(a_feature.enabled));
 			}
 
 			const char* Update(PostProcessFeature& a_feature, std::vector<std::uint64_t>& a_observed) override
@@ -368,10 +365,10 @@ namespace PostChain
 
 			RenderGraph::Frame::DeclaredTexture3D lut;
 			org::OwnedDescriptorBinding sampler;
-			std::shared_ptr<GraphResources::Texture2D> ramp;  // the curve preview's input: the same data for the session
-			std::shared_ptr<RunReadback> curve;  // kept across builds
+			std::shared_ptr<GraphResources::Texture2D> ramp;                                             // the curve preview's input: the same data for the session
+			std::shared_ptr<RunReadback> curve;                                                          // kept across builds
 			std::unordered_map<std::uint64_t, std::shared_ptr<GraphResources::Texture3D>> externalLuts;  // by resource version, from Update
-			ExternalTwins bound;                                                                     // in shader slot order, from Update
+			ExternalTwins bound;                                                                         // in shader slot order, from Update
 			ExternalVersions boundVersions{};
 		};
 	}

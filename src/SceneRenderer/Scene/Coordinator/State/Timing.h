@@ -17,9 +17,9 @@ namespace SceneRenderer
 		Record,          // the record's writes, and the joins' patch bookkeeping
 		CapturePatch,    // the joins' room index and tree wind
 		ApplyPatch,      // the joins' patch into the tables (ApplyAccumulatePatch)
-		DedupHit,   // the three map probes on the HIT path (Dedup measures the misses)
-		LoopTail,   // per tracked object: a rejected one's continue path, and the iteration itself
-		Skinning,   // skinned objects: their palette rows counted
+		DedupHit,        // the three map probes on the HIT path (Dedup measures the misses)
+		LoopTail,        // per tracked object: a rejected one's continue path, and the iteration itself
+		Skinning,        // skinned objects: their palette rows counted
 		Count
 	};
 
@@ -46,7 +46,7 @@ namespace SceneRenderer
 		LaterRounds,       // the rounds for stale and refreshed geometry slots
 		ShadowSets,        // RefreshShadowSets
 		ObjectSweep,       // SweepObjectSlots (a full walk only)
-		EntryCandidates,     // UpdateEntryCandidates
+		EntryCandidates,   // UpdateEntryCandidates
 		FaceWalk,          // the components' walk end (ComponentsWalkEnded: Features/Faces' regions)
 		Shading,           // NameShadingEvents: the shading events' slots named for FrameValues
 		Placements,        // PublishPlacementPlan: the roots taken, and the walk's plan for FrameValues
@@ -54,12 +54,12 @@ namespace SceneRenderer
 		Commit,            // CommitSet, after the joins
 		Publish,           // PublishScene: set applied, claims checked, tables and lookups published
 		// Nested in the parts above, the two halves of each fan-out.
-		EvaluateFanout,    // EvaluateEntry over the round (the pool from 128 entries)
-		EvaluateMerge,     // MergeEntry over the round, in order
-		JoinsFanout,       // EvaluateJoinPre and EvaluateJoin
-		JoinsMerge,        // their merges, in order
-		SubtreesFanout,    // PrepareSubtrees (the pool from 16 roots)
-		SubtreesMerge,     // MergeSubtree, in event order
+		EvaluateFanout,  // EvaluateEntry over the round (the pool from 128 entries)
+		EvaluateMerge,   // MergeEntry over the round, in order
+		JoinsFanout,     // EvaluateJoinPre and EvaluateJoin
+		JoinsMerge,      // their merges, in order
+		SubtreesFanout,  // PrepareSubtrees (the pool from 16 roots)
+		SubtreesMerge,   // MergeSubtree, in event order
 		Count
 	};
 
@@ -78,13 +78,13 @@ namespace SceneRenderer
 
 	enum class EvaluateKind : std::uint32_t
 	{
-		Light,        // the light path kept or moved it
-		LightMissed,  // the light path tried and fell through to the full write
-		Owned,        // written in full: an owner class's (kTraitOwnerClass: an actor's) whose verdict lets it have a record
+		Light,          // the light path kept or moved it
+		LightMissed,    // the light path tried and fell through to the full write
+		Owned,          // written in full: an owner class's (kTraitOwnerClass: an actor's) whose verdict lets it have a record
 		OwnedNoRecord,  // written in full: an owner class's whose verdict gives it none (hidden, fading, ...)
-		EntryClass,   // written in full: an entry class's (a face shape; the report's "face")
-		PerFrame,     // written in full: any other per-frame entry
-		Event,        // written in full: scheduled by an event, a pending evaluation or a full walk
+		EntryClass,     // written in full: an entry class's (a face shape; the report's "face")
+		PerFrame,       // written in full: any other per-frame entry
+		Event,          // written in full: scheduled by an event, a pending evaluation or a full walk
 		Count
 	};
 

@@ -2,10 +2,10 @@
 #include "Snapshot/EngineReads.h"
 
 #include "Deferred.h"
-#include "SceneRenderer/Gpu/Pipelines/DrawPipelines.h"
-#include "Globals.h"
 #include "EnginePorts/Targets/EngineTargetSet.h"
+#include "Globals.h"
 #include "RenderGraph/Fatal.h"
+#include "SceneRenderer/Gpu/Pipelines/DrawPipelines.h"
 
 #include <d3d11.h>
 
@@ -70,7 +70,7 @@ namespace SceneRenderer::DeclaredTargets
 		for (std::uint32_t i = 0; i < kMainPassTargets.size(); ++i)
 			if (formats.colors[i] == DXGI_FORMAT_UNKNOWN)
 				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("main pass target {} (render target {}) has no declared format", i,
-					static_cast<std::uint32_t>(kMainPassTargets[i])));
+															   static_cast<std::uint32_t>(kMainPassTargets[i])));
 		const auto taaMask = TaaMask();
 		if (taaMask == DXGI_FORMAT_UNKNOWN)
 			::RenderGraph::Fatal("Drawcall Limit Fix", "the TAA mask, the forward pass's second target, has no declared format");

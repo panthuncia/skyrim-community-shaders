@@ -58,7 +58,12 @@ set(_commonlib_prebuilt ON)
 if(DEFINED ENV{VCToolsVersion} AND "$ENV{VCToolsVersion}" VERSION_LESS 14.51)
     set(_commonlib_prebuilt OFF)
 endif()
-set(COMMONLIB_PREBUILT ${_commonlib_prebuilt} CACHE BOOL "Use prebuilt CommonLibSSE" FORCE)
+set(COMMONLIB_PREBUILT
+    ${_commonlib_prebuilt}
+    CACHE BOOL
+    "Use prebuilt CommonLibSSE"
+    FORCE
+)
 set(COMMONLIB_PREBUILT_MULTICONFIG
     ON
     CACHE BOOL
@@ -194,11 +199,7 @@ target_include_directories(
     PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/cmake ${CMAKE_CURRENT_SOURCE_DIR}/src
 )
 
-target_link_libraries(
-	${PROJECT_NAME}
-	PUBLIC
-	CommonLibSSE::CommonLibSSE
-)
+target_link_libraries(${PROJECT_NAME} PUBLIC CommonLibSSE::CommonLibSSE)
 target_link_libraries(${PROJECT_NAME} PRIVATE fmt::fmt)
 target_link_libraries(${PROJECT_NAME} PRIVATE wintrust.lib)
 

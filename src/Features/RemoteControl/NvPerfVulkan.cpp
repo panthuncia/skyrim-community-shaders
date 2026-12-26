@@ -356,9 +356,9 @@ namespace GpuCounters::detail
 			std::uint64_t firstPassFrame = 0;
 			std::uint64_t armFrame = 0;
 			std::uint64_t armGeneration = 0;  // the host's BuildGeneration at arming
-			std::uint64_t nextArmFrame = 0;  // a capture's next sample arms from this frame
-			bool armed = false;     // ranges record while set
-			bool draining = false;  // a capture ended while the profiler was still armed
+			std::uint64_t nextArmFrame = 0;   // a capture's next sample arms from this frame
+			bool armed = false;               // ranges record while set
+			bool draining = false;            // a capture ended while the profiler was still armed
 		};
 	}
 

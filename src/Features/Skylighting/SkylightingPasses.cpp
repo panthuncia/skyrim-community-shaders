@@ -8,11 +8,11 @@
 #include <rhi_interop_vulkan.h>
 
 #include "Deferred.h"
+#include "EnginePorts/Targets/TargetRef.h"
 #include "Features/Skylighting.h"
 #include "Globals.h"
 #include "RenderGraph/AnchorPasses.h"
 #include "RenderGraph/ComputeProgram.h"
-#include "EnginePorts/Targets/TargetRef.h"
 #include "RenderGraph/Frame/Declare.h"
 #include "RenderGraph/Frame/Observed.h"
 #include "RenderGraph/Frame/Variables.h"
@@ -28,8 +28,8 @@
 #include "State.h"
 
 #include <OpenRenderGraph/Host/HostOptions.h>
-#include <Render/PassBuilders.h>
 #include <Render/LatchBlock.h>
+#include <Render/PassBuilders.h>
 #include <RenderPasses/Base/TypedRenderGraphPass.h>
 #include <Resources/ExternalTextureResource.h>
 #include <rhi_helpers.h>
@@ -231,7 +231,7 @@ struct SkylightingPasses::Impl
 	Imports ImportsFor(const CascadesSeen& a_cascades) const
 	{
 		auto shadowCascades = a_cascades.depth != UINT32_MAX ? FrameAnchors::EngineTexture(FrameAnchors::Depth(a_cascades.depth)) :
-		                                                        FrameAnchors::ImportDepthView("cs.skylighting.shadow-cascades", a_cascades.other.get());
+		                                                       FrameAnchors::ImportDepthView("cs.skylighting.shadow-cascades", a_cascades.other.get());
 		auto esramShadows = FrameAnchors::EngineTexture(FrameAnchors::Depth(RE::RENDER_TARGETS_DEPTHSTENCIL::kVOLUMETRIC_LIGHTING_SHADOWMAPS_ESRAM));
 		return Imports{ RenderGraph::AnchorPasses::TextureOf(*resources->occlusion), std::move(shadowCascades), std::move(esramShadows) };
 	}
@@ -466,4 +466,3 @@ void SkylightingPasses::QueueReset(Skylighting& a_feature)
 	a_feature.resets = a_feature.resets.Get() + 1u;
 	logger::info("[ORG] Skylighting: the probe volumes reset on the render graph (reset {}: new versions with the next revision)", a_feature.resets.Get());
 }
-

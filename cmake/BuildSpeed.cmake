@@ -18,19 +18,32 @@ endif()
 # parsed once per batch instead of once per file. Most of a file's compile time is header parsing
 # (the scene renderer, Drawcall Limit Fix, the engine ports and the render graph pull in most of their headers in every file).
 # Off by default; the Dev-Fast preset (and presets that inherit it) turn it on.
-option(SC_UNITY_BUILD "Compile the plugin's sources in batches (unity build), for dev builds" OFF)
-set(SC_UNITY_BATCH_SIZE 8 CACHE STRING "Sources per unity batch with SC_UNITY_BUILD")
+option(
+    SC_UNITY_BUILD
+    "Compile the plugin's sources in batches (unity build), for dev builds"
+    OFF
+)
+set(SC_UNITY_BATCH_SIZE
+    8
+    CACHE STRING
+    "Sources per unity batch with SC_UNITY_BUILD"
+)
 
 # The trees batched, under src/. They are where header parsing dominates: nearly every one of
 # their files includes most of its tree's headers and OpenRenderGraph's. The rest of src/ costs
 # about a second of parsing per file, compiles one file per object, and stays close to upstream.
-set(SC_UNITY_DIRS "Features/DrawcallLimitFix;SceneRenderer;EnginePorts;RenderGraph")
+set(SC_UNITY_DIRS
+    "Features/DrawcallLimitFix;SceneRenderer;EnginePorts;RenderGraph"
+)
 
 if(SC_UNITY_BUILD)
     get_target_property(_sc_unity_sources ${PROJECT_NAME} SOURCES)
     set(_sc_unity_regex "")
     foreach(_d IN LISTS SC_UNITY_DIRS)
-        list(APPEND _sc_unity_regex "^${CMAKE_SOURCE_DIR}/src/${_d}/.*\\.(cpp|cxx)$")
+        list(
+            APPEND _sc_unity_regex
+            "^${CMAKE_SOURCE_DIR}/src/${_d}/.*\\.(cpp|cxx)$"
+        )
     endforeach()
     list(JOIN _sc_unity_regex "|" _sc_unity_regex)
     list(FILTER _sc_unity_sources INCLUDE REGEX "${_sc_unity_regex}")
@@ -41,7 +54,10 @@ if(SC_UNITY_BUILD)
     # SceneRenderer/Render, EnginePorts/Native) is cut into batches of its own. A file starts a batch when a hash of its
     # path says so, and the batch is named after it: a file added or removed changes its own batch
     # and at most the next one, where batches cut by count would all shift.
-    math(EXPR _sc_unity_max "${SC_UNITY_BATCH_SIZE} + ${SC_UNITY_BATCH_SIZE} / 2")
+    math(
+        EXPR _sc_unity_max
+        "${SC_UNITY_BATCH_SIZE} + ${SC_UNITY_BATCH_SIZE} / 2"
+    )
     set(_sc_unity_dir "")
     set(_sc_unity_count 0)
     set(_sc_unity_batch "")
@@ -66,17 +82,27 @@ if(SC_UNITY_BUILD)
         string(MD5 _hash "${_rel}")
         string(SUBSTRING "${_hash}" 0 7 _hash)
         math(EXPR _starts "0x${_hash} % ${SC_UNITY_BATCH_SIZE}")
-        if(NOT _key STREQUAL _sc_unity_dir OR _starts EQUAL 0 OR _sc_unity_count EQUAL _sc_unity_max)
+        if(
+            NOT _key STREQUAL _sc_unity_dir
+            OR _starts EQUAL 0
+            OR _sc_unity_count EQUAL _sc_unity_max
+        )
             set(_sc_unity_dir "${_key}")
             set(_sc_unity_count 0)
             set(_sc_unity_batch "${_hash}")
             math(EXPR _sc_unity_batches "${_sc_unity_batches} + 1")
         endif()
         math(EXPR _sc_unity_count "${_sc_unity_count} + 1")
-        set_source_files_properties("${_src}" PROPERTIES UNITY_GROUP "${_key}_${_sc_unity_batch}")
+        set_source_files_properties(
+            "${_src}"
+            PROPERTIES UNITY_GROUP "${_key}_${_sc_unity_batch}"
+        )
     endforeach()
 
-    set_target_properties(${PROJECT_NAME} PROPERTIES UNITY_BUILD ON UNITY_BUILD_MODE GROUP)
+    set_target_properties(
+        ${PROJECT_NAME}
+        PROPERTIES UNITY_BUILD ON UNITY_BUILD_MODE GROUP
+    )
 
     # A batch is one translation unit, so each file's file-local names are visible to the files
     # after it. Names that clash outright (two definitions in one namespace) must be renamed.
@@ -86,7 +112,13 @@ if(SC_UNITY_BUILD)
     # may have included vulkan.h on its own. Including volk at the top of each batch keeps the
     # order. It defines VK_NO_PROTOTYPES; a batched file that calls Vulkan's exported functions
     # directly would fail to compile, and would have to be marked SKIP_UNITY_BUILD_INCLUSION.
-    set_property(TARGET ${PROJECT_NAME} PROPERTY UNITY_BUILD_CODE_BEFORE_INCLUDE "#include <volk.h>")
+    set_property(
+        TARGET ${PROJECT_NAME}
+        PROPERTY UNITY_BUILD_CODE_BEFORE_INCLUDE "#include <volk.h>"
+    )
 
-    message(STATUS "Unity build: on, ${_sc_unity_batches} batches of about ${SC_UNITY_BATCH_SIZE} sources")
+    message(
+        STATUS
+        "Unity build: on, ${_sc_unity_batches} batches of about ${SC_UNITY_BATCH_SIZE} sources"
+    )
 endif()

@@ -1,9 +1,9 @@
 // The depth pyramid's entry, setup and state.
 
 #include "SceneRenderer/Extensions/DepthPyramid.h"
-#include "SceneRenderer/Render/Internal.h"
-#include "SceneRenderer/Extensions/PassContext.h"
 #include "RenderGraph/Fatal.h"
+#include "SceneRenderer/Extensions/PassContext.h"
+#include "SceneRenderer/Render/Internal.h"
 
 namespace SceneRenderer::Extensions
 {

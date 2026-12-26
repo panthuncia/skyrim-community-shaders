@@ -32,10 +32,10 @@ namespace CrashDump
 	/** @brief What a hang report request came to. */
 	enum class HangDumpResult
 	{
-		Written,     ///< the helper wrote the stacks and the minidump
-		Failed,      ///< the helper answered, but the minidump was not written (HangDumpError has the Win32 error)
-		NoHelper,    ///< the helper is not running
-		NoAnswer,    ///< the helper did not answer within the timeout
+		Written,   ///< the helper wrote the stacks and the minidump
+		Failed,    ///< the helper answered, but the minidump was not written (HangDumpError has the Win32 error)
+		NoHelper,  ///< the helper is not running
+		NoAnswer,  ///< the helper did not answer within the timeout
 	};
 
 	/**

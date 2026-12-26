@@ -53,22 +53,22 @@ Configs are `configs/*.toml`. `a+b` applies `a`, then `b`; `extends = ["base"]` 
 
 Each file's first lines say what it covers and what a failure looks like. Put a mode first: `native-vulkan+quick`.
 
-| Group | Configs |
-|---|---|
-| Modes | `native-vulkan`, `native-d3d12`; `native-vulkan-lockstep`, `native-d3d12-lockstep` (no render thread) |
-| Shared | `base`; `make-calm-save` makes the save it loads |
-| First look | `quick` (one shot at the save), `native-tour` (cells and menus), `native-interior`, `quit-cycles` (to the main menu and back, five times) |
-| Views and menus | `first-person-switch`, `fp-spells`, `menu-scenes`, `menu-main`, `menu-window-resize`, `map`, `map-local-interior`, `cs-editor` |
-| Window and output | `window-resize-stress-taa`, `tabout`, `upscale-quality`, `upscale-slots`, `fg`, `hdr` |
-| Water, sky and light | `river`, `water-pitch`, `underwater`, `sky-native`, `clouds`, `rain`, `llf-local-shadows`, `interior-sun-windows`, `emat-terrain-vt` |
-| Threads and streaming | `lane-tour`, `lane-combat`, `switchin-stress`, `vram-stream-budget` |
-| Settings | `feature-toggles`, `feature-toggles-post`, `effects11`, `effects11-arrays`, `shader-reload` |
-| Other plugins | `compat-imgui2` (needs the mods it names), `compat-foreigndepth`, `compat-presenthook` |
-| Ray scene | `ray-scene`, `ray-scene-whiterun`, `ray-scene-dragonsreach`, `ray-scene-surfaces`, `ray-scene-poses`, `ray-scene-lod`; `ray-scene-drop` over one of them must fail |
-| Field capture | `capture-engine`, `capture-cancel` |
-| Flicker hunting | `flicker-watch` (a person plays), `flickerscope-cellfly` (a flight) |
-| Validation and speed | `core-validation` (needs the Vulkan SDK), `memcheck`, `page-heap`, `perf-taa`, `flight-mem-quick` |
-| The tool | `harness-selftest`, `list-switches` |
+| Group                 | Configs                                                                                                                                                            |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Modes                 | `native-vulkan`, `native-d3d12`; `native-vulkan-lockstep`, `native-d3d12-lockstep` (no render thread)                                                              |
+| Shared                | `base`; `make-calm-save` makes the save it loads                                                                                                                   |
+| First look            | `quick` (one shot at the save), `native-tour` (cells and menus), `native-interior`, `quit-cycles` (to the main menu and back, five times)                          |
+| Views and menus       | `first-person-switch`, `fp-spells`, `menu-scenes`, `menu-main`, `menu-window-resize`, `map`, `map-local-interior`, `cs-editor`                                     |
+| Window and output     | `window-resize-stress-taa`, `tabout`, `upscale-quality`, `upscale-slots`, `fg`, `hdr`                                                                              |
+| Water, sky and light  | `river`, `water-pitch`, `underwater`, `sky-native`, `clouds`, `rain`, `llf-local-shadows`, `interior-sun-windows`, `emat-terrain-vt`                               |
+| Threads and streaming | `lane-tour`, `lane-combat`, `switchin-stress`, `vram-stream-budget`                                                                                                |
+| Settings              | `feature-toggles`, `feature-toggles-post`, `effects11`, `effects11-arrays`, `shader-reload`                                                                        |
+| Other plugins         | `compat-imgui2` (needs the mods it names), `compat-foreigndepth`, `compat-presenthook`                                                                             |
+| Ray scene             | `ray-scene`, `ray-scene-whiterun`, `ray-scene-dragonsreach`, `ray-scene-surfaces`, `ray-scene-poses`, `ray-scene-lod`; `ray-scene-drop` over one of them must fail |
+| Field capture         | `capture-engine`, `capture-cancel`                                                                                                                                 |
+| Flicker hunting       | `flicker-watch` (a person plays), `flickerscope-cellfly` (a flight)                                                                                                |
+| Validation and speed  | `core-validation` (needs the Vulkan SDK), `memcheck`, `page-heap`, `perf-taa`, `flight-mem-quick`                                                                  |
+| The tool              | `harness-selftest`, `list-switches`                                                                                                                                |
 
 ### Steps
 
@@ -108,11 +108,11 @@ shots = ["river-native", "river-quality"]
 
 Three commands stand for the console steps most configs share (`cstest/steps.py`):
 
-| Line | Steps |
-|---|---|
-| `pin [<weather> <hour>]` | `tgm`, `tai`, `tcai`, time stopped, the hour and the weather when given, full health, the Health Low tutorial closed |
-| `moveto <x> <y> <z> [look[+N] <pitch> <heading>]` | `player.setpos` for each axis, then `player.setangle` N updates later (1) |
-| `face <pitch> <heading>` | `player.setangle` for both |
+| Line                                              | Steps                                                                                                                |
+| ------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `pin [<weather> <hour>]`                          | `tgm`, `tai`, `tcai`, time stopped, the hour and the weather when given, full health, the Health Low tutorial closed |
+| `moveto <x> <y> <z> [look[+N] <pitch> <heading>]` | `player.setpos` for each axis, then `player.setangle` N updates later (1)                                            |
+| `face <pitch> <heading>`                          | `player.setangle` for both                                                                                           |
 
 `[[steps]]` tables with `at`, `frames`, `do`, `arg`, `wait`, `wait_s` and `await` mean the same and still load.
 
@@ -143,21 +143,21 @@ All of it is the slot's own, and the next run in the slot starts clean.
 
 `[expect]` is checked after a run that the game itself calls passed.
 
-| Key | Fails the run when |
-|---|---|
-| `reach` | the milestone was never reached |
-| `shots` | a shot is missing |
-| `no_log`, `log` | a text is in the logs, or is in none (Community Shaders', DXVK's; `log` reads other mods' too). Some texts fail every run: `ALWAYS_NO_LOG` in `cstest/runner.py` |
-| `graph_frames.min` | a client ran on the graph in fewer frames: `{ "cs.ssgi" = 300 }` |
-| `shot_refs` | a shot looks grossly different from its reference (below) |
-| `flicker` | a burst flickers (below) |
-| `flicker_scope` | FlickerScope found more than `max_events` (below) |
-| `shot_pairs.<name>` | shots `a` and `b` differ in `region`: more than `max_off` of its cells moved by `cell_off`, or its mean by `max_mean`. `min_off` asks for a difference; `exposure = true` evens out brightness first |
-| `capture_sections`, `capture_files` | the run's capture says something else of a section (`"frames.csv" = "ok"`), or a file does not match the expressions (`!` before one: must not match) |
-| `capture_engine` | the capture's `engine/` files are not whole, or lack the wait described |
-| `streaming` | the `dclf:tex-stats` samples passed the memory target, or textures did not come back (`cstest/streaming.py`) |
-| `holders` | the `holders-json` censuses hold more than allowed (`cstest/holders.py`, [lifetimes.md](../../docs/development/lifetimes.md)) |
-| `live_frames` | two frames that many apart are the same picture |
+| Key                                 | Fails the run when                                                                                                                                                                                   |
+| ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `reach`                             | the milestone was never reached                                                                                                                                                                      |
+| `shots`                             | a shot is missing                                                                                                                                                                                    |
+| `no_log`, `log`                     | a text is in the logs, or is in none (Community Shaders', DXVK's; `log` reads other mods' too). Some texts fail every run: `ALWAYS_NO_LOG` in `cstest/runner.py`                                     |
+| `graph_frames.min`                  | a client ran on the graph in fewer frames: `{ "cs.ssgi" = 300 }`                                                                                                                                     |
+| `shot_refs`                         | a shot looks grossly different from its reference (below)                                                                                                                                            |
+| `flicker`                           | a burst flickers (below)                                                                                                                                                                             |
+| `flicker_scope`                     | FlickerScope found more than `max_events` (below)                                                                                                                                                    |
+| `shot_pairs.<name>`                 | shots `a` and `b` differ in `region`: more than `max_off` of its cells moved by `cell_off`, or its mean by `max_mean`. `min_off` asks for a difference; `exposure = true` evens out brightness first |
+| `capture_sections`, `capture_files` | the run's capture says something else of a section (`"frames.csv" = "ok"`), or a file does not match the expressions (`!` before one: must not match)                                                |
+| `capture_engine`                    | the capture's `engine/` files are not whole, or lack the wait described                                                                                                                              |
+| `streaming`                         | the `dclf:tex-stats` samples passed the memory target, or textures did not come back (`cstest/streaming.py`)                                                                                         |
+| `holders`                           | the `holders-json` censuses hold more than allowed (`cstest/holders.py`, [lifetimes.md](../../docs/development/lifetimes.md))                                                                        |
+| `live_frames`                       | two frames that many apart are the same picture                                                                                                                                                      |
 
 Name a check's success line in `log`: a check that never ran logs no failure.
 
@@ -205,15 +205,15 @@ frames that differ from others drawn from the same camera.
 motion vectors and reports what changes and comes back. It can run through a whole flight. Graph modes only, not in Release builds.
 `flicker-scope-stop <name>` ends it, and so does `exit`.
 
-| Option | Meaning |
-|---|---|
-| `source=<target>` | `clean` (the frame before the UI, the default), `main`, `normal`, `motion`, `shadowmask`, `sao`, `indirect`, `vl`, `ssr`, or an index |
-| `motion=mv`, `camera`, `none` | aligned by motion vectors (the default), by depth and camera (exact for what doesn't move), or not at all |
-| `hold=<1-8>` | the longest change that still counts, in frames (3) |
-| `floor=<f>`, `ratio=<f>` | the smallest change that counts (0.05), and how far over the place's usual noise (4) |
-| `area`, `strong`, `minratio`, `blink`, `isolation`, `warm`, `scale`, `depth` | the finer gates; `Desc` in `src/FlickerScope/FlickerScope.h` explains each |
-| `inject[=<seed>]`, `period=<frames>`, `kinds=<bits>` | draws known artifacts into its own copy, to measure how many it finds |
-| `record` | keeps every readback in `features.bin` |
+| Option                                                                       | Meaning                                                                                                                               |
+| ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `source=<target>`                                                            | `clean` (the frame before the UI, the default), `main`, `normal`, `motion`, `shadowmask`, `sao`, `indirect`, `vl`, `ssr`, or an index |
+| `motion=mv`, `camera`, `none`                                                | aligned by motion vectors (the default), by depth and camera (exact for what doesn't move), or not at all                             |
+| `hold=<1-8>`                                                                 | the longest change that still counts, in frames (3)                                                                                   |
+| `floor=<f>`, `ratio=<f>`                                                     | the smallest change that counts (0.05), and how far over the place's usual noise (4)                                                  |
+| `area`, `strong`, `minratio`, `blink`, `isolation`, `warm`, `scale`, `depth` | the finer gates; `Desc` in `src/FlickerScope/FlickerScope.h` explains each                                                            |
+| `inject[=<seed>]`, `period=<frames>`, `kinds=<bits>`                         | draws known artifacts into its own copy, to measure how many it finds                                                                 |
+| `record`                                                                     | keeps every readback in `features.bin`                                                                                                |
 
 `<run>\flickerscope\<name>\` has `events.jsonl`, `crops/`, `summary.json` and `fingerprint.bin`. `[expect.flicker_scope]` takes `max_events`, `kinds`,
 `instance`, `min_recall`, `max_false_per_min` and `deterministic_vs`. From `tools/cs-test`:
@@ -294,11 +294,11 @@ Timing runs need quiet CPUs, and builds make them noisy. A hold settles it witho
 - **A timing run** (`run.timing = true`, such as `perf-taa`) takes the hold for its own length, under its stage's name or `--hold-owner`.
 - **For a block of timing runs,** take the hold yourself and give every run the same owner:
 
-  ```
-  python tools/cs-test/cs_test.py hold take --owner fog --minutes 40 --reason "perf-taa A/B"
-  python tools/cs-test/cs_test.py run native-vulkan+perf-taa --stage fog --hold-owner fog
-  python tools/cs-test/cs_test.py hold release --owner fog
-  ```
+    ```
+    python tools/cs-test/cs_test.py hold take --owner fog --minutes 40 --reason "perf-taa A/B"
+    python tools/cs-test/cs_test.py run native-vulkan+perf-taa --stage fog --hold-owner fog
+    python tools/cs-test/cs_test.py hold release --owner fog
+    ```
 
 A hold lasts at most 60 minutes, and ends with the process its `--pid` names. `hold status` shows it and who waits. `roster` lists the people or
 agents at work; one listed as finished takes no hold. Both are files in `<root>\lab`.

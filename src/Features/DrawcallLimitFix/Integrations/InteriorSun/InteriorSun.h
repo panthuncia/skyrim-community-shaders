@@ -5,8 +5,8 @@
 // carries the mesh's class, and the join sets two feature object bits: any pane, and a pane left out of the sun's casters while
 // window shadows draw (a pane without transmitOnly lets the sun through its open parts instead).
 
-#include "SceneRenderer/Api/Feature.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include "SceneRenderer/Api/Feature.h"
 
 #include <cstdint>
 

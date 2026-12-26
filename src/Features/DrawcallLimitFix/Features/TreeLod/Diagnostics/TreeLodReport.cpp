@@ -1,12 +1,12 @@
 // Tree LOD's report lines: its draws and two-phase cull, its mirror, and the depth commits' holes log, which is always on.
 
-#include "Features/DrawcallLimitFix/Features/TreeLod/TreeLodTables.h"
-#include "Features/DrawcallLimitFix/Features/TreeLod/TreeLodMirror.h"
-#include "Features/DrawcallLimitFix/Features/TreeLod/Diagnostics/TreeLodEvents.h"
-#include "SceneRenderer/Render/IndirectDraws.h"
-#include "SceneRenderer/Observe/Hooks.h"
 #include "Features/DrawcallLimitFix/Diagnostics/Draws/DrawsView.h"
+#include "Features/DrawcallLimitFix/Features/TreeLod/Diagnostics/TreeLodEvents.h"
+#include "Features/DrawcallLimitFix/Features/TreeLod/TreeLodMirror.h"
+#include "Features/DrawcallLimitFix/Features/TreeLod/TreeLodTables.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include "SceneRenderer/Observe/Hooks.h"
+#include "SceneRenderer/Render/IndirectDraws.h"
 
 #include <string>
 
@@ -31,8 +31,9 @@ namespace DCLF::Features::TreeLod
 				const double phaseOne = double(a_counts.phaseOne.exchange(0, std::memory_order_relaxed)) / frames;
 				const double retests = double(a_counts.retests.exchange(0, std::memory_order_relaxed)) / frames;
 				const double phaseTwo = double(a_counts.phaseTwo.exchange(0, std::memory_order_relaxed)) / frames;
-				a_text += fmt::format("[DCLF] tree LOD cull over {} frames: per frame {:.0f} instances in view, {:.0f} drawn by phase 1, {:.0f} occluded by the last "
-									  "frame's HZB, {:.0f} of them brought back by phase 2 ({:.0f} drawn, {:.1f}% occluded)\n",
+				a_text += fmt::format(
+					"[DCLF] tree LOD cull over {} frames: per frame {:.0f} instances in view, {:.0f} drawn by phase 1, {:.0f} occluded by the last "
+					"frame's HZB, {:.0f} of them brought back by phase 2 ({:.0f} drawn, {:.1f}% occluded)\n",
 					frames, phaseOne + retests, phaseOne, retests, phaseTwo, phaseOne + phaseTwo,
 					phaseOne + retests > 0.0 ? 100.0 * (retests - phaseTwo) / (phaseOne + retests) : 0.0);
 			}
@@ -47,8 +48,9 @@ namespace DCLF::Features::TreeLod
 				return;
 			const auto& adopted = impl->Adopted();
 			const auto missed = missedCommits;
-			a_text += fmt::format("[DCLF] tree LOD draws: {} ({} depth commits, {} shape slots sent; tables {} shape and {} mesh slots; {} commits that could not draw a "
-								  "withheld frame){}\n",
+			a_text += fmt::format(
+				"[DCLF] tree LOD draws: {} ({} depth commits, {} shape slots sent; tables {} shape and {} mesh slots; {} commits that could not draw a "
+				"withheld frame){}\n",
 				IndirectDraws::Get().DrawFamilyOwned(Api::DrawFamily::TreeInstances) ? "DCLF's" : "the engine's", tables->uploads, tables->slotsSent,
 				Draws::NamedUnits(adopted, tables->shapes), Draws::NamedUnits(adopted, tables->meshes), missed, missed ? " <- TREE LOD HOLES" : "");
 			tables->uploads = tables->slotsSent = 0;

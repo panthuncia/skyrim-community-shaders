@@ -28,10 +28,10 @@ namespace RenderGraph::Engine::UiTargets
 	/** @brief The interface's targets for one frame. */
 	struct Targets
 	{
-		FrameAnchors::Texture backBuffer;  // kFRAMEBUFFER's slot
-		FrameAnchors::Texture hdrUi;       // HDR Display's UI texture; empty without HDR Display
-		FrameAnchors::Texture uiTarget;    // hdrUi while HDR is on, else backBuffer
-		FrameAnchors::Texture sceneTarget;  // the finished scene under the interface: HDR Display's scene texture while HDR is on, else backBuffer
+		FrameAnchors::Texture backBuffer;                    // kFRAMEBUFFER's slot
+		FrameAnchors::Texture hdrUi;                         // HDR Display's UI texture; empty without HDR Display
+		FrameAnchors::Texture uiTarget;                      // hdrUi while HDR is on, else backBuffer
+		FrameAnchors::Texture sceneTarget;                   // the finished scene under the interface: HDR Display's scene texture while HDR is on, else backBuffer
 		DXGI_FORMAT backBufferFormat = DXGI_FORMAT_UNKNOWN;  // the format of kFRAMEBUFFER's RTV
 		DXGI_FORMAT uiFormat = DXGI_FORMAT_UNKNOWN;          // the format uiTarget is drawn in
 		DXGI_FORMAT sceneFormat = DXGI_FORMAT_UNKNOWN;       // the format sceneTarget is drawn in

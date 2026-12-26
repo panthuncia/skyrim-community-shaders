@@ -1,20 +1,20 @@
 // Submits the forward epoch at the main pass's blended draw. It shares the colour epoch's shape.
 
 // Main/Resources.h first: volk must precede every Vulkan header of the translation unit.
-#include "SceneRenderer/Render/Main/Resources.h"
-#include "Utils/Zones.h"
 #include "Features/DrawcallLimitFix/Features/Forward/Forward.h"
+#include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include "Globals.h"
 #include "SceneRenderer/Extensions/ObjectContributors.h"
 #include "SceneRenderer/Gpu/Pipelines/DrawPipelines.h"
 #include "SceneRenderer/Gpu/Pipelines/EngineStates.h"
 #include "SceneRenderer/Render/Direct/Sites.h"
 #include "SceneRenderer/Render/IndirectDraws.h"
+#include "SceneRenderer/Render/Main/Resources.h"
 #include "SceneRenderer/Render/Revision/Epochs.h"
 #include "SceneRenderer/Scene/FrameView/FrameView.h"
 #include "SceneRenderer/Settings/Toggles.h"
-#include "Globals.h"
 #include "Snapshot/EngineReads.h"
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include "Utils/Zones.h"
 
 #include <d3d11.h>
 
@@ -70,14 +70,16 @@ namespace DCLF::Features::Forward
 		void ReportLines(std::string& a_text)
 		{
 			const auto f = IndirectDraws::Get().TakeSharedEpochStats(ForwardEpoch());
-			a_text += fmt::format("[DCLF] forward epoch (T7d): reached {} frames, {} epochs; not submitted: {} without this frame's colour epoch, "
-								  "{} without a forward recording{}, {} with nothing to draw (no forward or refraction slot), {} failed{}\n",
+			a_text += fmt::format(
+				"[DCLF] forward epoch (T7d): reached {} frames, {} epochs; not submitted: {} without this frame's colour epoch, "
+				"{} without a forward recording{}, {} with nothing to draw (no forward or refraction slot), {} failed{}\n",
 				f.reached, f.epochs, f.noSharedPayload, f.noRecording,
 				f.noRecording ? " <- NO FORWARD RECORDING" : "", f.empty, f.failed,
 				f.failed ? " <- EPOCH FAILED" : "");
 			if (refraction.drawn || refraction.notReady || Extensions::ObjectClassOn(Api::ObjectClass::Refraction))
-				a_text += fmt::format("[DCLF] refraction (T7d): {} forward epochs drew the refraction normals, {} with refraction slots could not "
-									  "(no refraction pipeline yet, or no refraction normals){}\n",
+				a_text += fmt::format(
+					"[DCLF] refraction (T7d): {} forward epochs drew the refraction normals, {} with refraction slots could not "
+					"(no refraction pipeline yet, or no refraction normals){}\n",
 					refraction.drawn, refraction.notReady,
 					refraction.notReady && !refraction.drawn ? " <- NO REFRACTION DRAW" : "");
 			refraction.drawn = refraction.notReady = 0;
@@ -91,7 +93,8 @@ namespace DCLF::Features::Forward
 		if (!Extensions::ObjectClassOn(Api::ObjectClass::Forward) || epoch == Draws::kNoEpoch)
 			return false;
 		const auto result = IndirectDraws::Get().SubmitSharedEpoch(epoch, { .prepare = &PrepareRefraction,
-			.empty = [](const Draws::PassFrame& a_shape) { return !a_shape.forwardCapacity && !a_shape.refractionCapacity; }, .forwardSite = true });
+																			  .empty = [](const Draws::PassFrame& a_shape) { return !a_shape.forwardCapacity && !a_shape.refractionCapacity; },
+																			  .forwardSite = true });
 		if (!result.submitted || !result.optional)
 			return false;
 		++refraction.drawn;

@@ -170,7 +170,8 @@ void BakePlan(uint path, uint row, uint lane)
 		PlanStatus[id.x] = 0;
 }
 
-[numthreads(64, 1, 1)] void BakeRequestedPlans(uint3 group : SV_GroupID, uint lane : SV_GroupIndex) {
+	[numthreads(64, 1, 1)] void BakeRequestedPlans(uint3 group : SV_GroupID, uint lane : SV_GroupIndex)
+{
 	uint entry = RequestedPlans[group.x];
 	BakePlan(entry % PathCount, entry / PathCount, lane);
 }

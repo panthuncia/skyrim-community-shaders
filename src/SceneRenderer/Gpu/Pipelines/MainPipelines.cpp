@@ -12,10 +12,10 @@
 #include "SceneRenderer/Extensions/ProgramFamilies.h"
 #include "SceneRenderer/Extensions/Views.h"
 #include "SceneRenderer/Gpu/BuildExecutor.h"
-#include "SceneRenderer/Gpu/Pipelines/FoliageVisibility.h"
 #include "SceneRenderer/Gpu/Pipelines/DrawPipelines.h"
 #include "SceneRenderer/Gpu/Pipelines/DrawPipelinesRhi.h"
 #include "SceneRenderer/Gpu/Pipelines/EngineStates.h"
+#include "SceneRenderer/Gpu/Pipelines/FoliageVisibility.h"
 #include "SceneRenderer/Scene/SceneWake.h"
 #include "SceneRenderer/Settings/Switches.h"
 #include "Utils/SpirvPerVertex.h"
@@ -23,10 +23,10 @@
 
 #include "RenderGraph/RenderGraphRuntime.h"
 #include "SceneRenderer/Gpu/Pipelines/SpirvReflection.h"
-#include "SceneRenderer/Shading/LightingConstants.h"
-#include "SceneRenderer/Shading/EngineShaders.h"
-#include "SceneRenderer/Shading/LightingDescriptors.h"
 #include "SceneRenderer/Scene/Model/Lookups.h"
+#include "SceneRenderer/Shading/EngineShaders.h"
+#include "SceneRenderer/Shading/LightingConstants.h"
+#include "SceneRenderer/Shading/LightingDescriptors.h"
 #include "SceneRenderer/Shading/VertexInput.h"
 #include "ShaderCache.h"
 
@@ -35,6 +35,11 @@
 #include <ORGModuleServices/PipelineRegistry.h>
 #include <rhi_helpers.h>
 
+#include "SceneRenderer/Gpu/Pipelines/DrawPipelinesImpl.h"
+#include "SceneRenderer/Observe/Observation.h"
+#include "SceneRenderer/Observe/Policy.h"
+#include "SceneRenderer/Render/Dropped.h"
+#include "Utils/Switches.h"
 #include <algorithm>
 #include <atomic>
 #include <bit>
@@ -43,11 +48,6 @@
 #include <stdexcept>
 #include <string_view>
 #include <thread>
-#include "SceneRenderer/Observe/Observation.h"
-#include "SceneRenderer/Observe/Policy.h"
-#include "SceneRenderer/Gpu/Pipelines/DrawPipelinesImpl.h"
-#include "SceneRenderer/Render/Dropped.h"
-#include "Utils/Switches.h"
 
 namespace SceneRenderer
 {
@@ -344,8 +344,7 @@ namespace SceneRenderer
 			if (member)
 				ShaderPrograms::Get().RebuildFamily(family, key, *shader, std::move(a_done));
 			else
-				ShaderPrograms::Get().RebuildLighting(key, *shader, std::move(a_done));
-		}, build);
+				ShaderPrograms::Get().RebuildLighting(key, *shader, std::move(a_done)); }, build);
 		l.entries.try_emplace(a_key);
 		static const bool s_keepBuilds = ::Switches::On("CS_INTEL_GPU_CAPTURE");
 		if (s_keepBuilds)
@@ -469,8 +468,7 @@ namespace SceneRenderer
 			a_version.zGroupOf = l.zGroupOf;
 			a_version.zGroupOf.resize(l.setPipelines.size(), kNoZGroup);
 			a_version.zGroupFirst = l.zGroupFirst;
-			return true;
-		}, [&](const PipelineKey& a_key) {
+			return true; }, [&](const PipelineKey& a_key) {
 			if (const auto family = KeyFamily(a_key.rasterFlags); family != Api::ProgramFamily::Count)
 				l.programFamilyCounters[static_cast<std::size_t>(family)].ready.fetch_add(1, std::memory_order_relaxed);
 			if (const auto since = l.usedSince.find(a_key); since != l.usedSince.end()) {
@@ -484,8 +482,7 @@ namespace SceneRenderer
 				r.waitsOver4.fetch_add(micros > 66667 ? 1u : 0u, std::memory_order_relaxed);
 				if (micros > r.longestWaitMicros.load(std::memory_order_relaxed))
 					r.longestWaitMicros.store(micros, std::memory_order_relaxed);
-			}
-		});
+			} });
 		if (published == Versions<SetVersion>::PublishResult::Published && DCLF::Diagnostics::Observe().parity)
 			if (const auto version = l.versions.published.Load())
 				if (deviceGenerated)
@@ -1102,7 +1099,11 @@ namespace SceneRenderer
 				desc.Create(a_device, built->pipelines[variant], fmt::format("{} {}", keyName, depthOnly ? "depth" : "color"));
 			if (!depthOnly) {
 				BuildPulledColour(a_device, a_zLayout, a_program->pulledVertex, a_program->pulledPixel, desc,
-					fmt::format("{} {}", forward ? "Lighting forward" : terrainGroup ? "Lighting terrain" : RasterDecalGroup(a_key.rasterFlags) ? "Lighting decal" : "Lighting main", keyName), *built);
+					fmt::format("{} {}", forward ? "Lighting forward" : terrainGroup                    ? "Lighting terrain" :
+																	RasterDecalGroup(a_key.rasterFlags) ? "Lighting decal" :
+																										  "Lighting main",
+						keyName),
+					*built);
 				continue;
 			}
 			// The Z-prepass plain-draw pipeline. Without a pixel stage it uses the depth-only vertex build. An alpha-tested one uses the
@@ -1164,8 +1165,7 @@ namespace SceneRenderer
 	Api::DeferredRangeState DrawPipelines::Impl::UnpackDeferredState(std::uint64_t a_packed)
 	{
 		const auto bytes = std::bit_cast<std::array<std::uint8_t, 8>>(a_packed);
-		return { .blendMode = bytes[0], .alphaToCoverage = bytes[1], .writeMode = bytes[2], .blendExtra = bytes[3], .depthMode = bytes[4], .stencilMode = bytes[5],
-			.stencilWriteMask = bytes[6], .twoSided = bytes[7] != 0 };
+		return { .blendMode = bytes[0], .alphaToCoverage = bytes[1], .writeMode = bytes[2], .blendExtra = bytes[3], .depthMode = bytes[4], .stencilMode = bytes[5], .stencilWriteMask = bytes[6], .twoSided = bytes[7] != 0 };
 	}
 
 	void DrawPipelines::Impl::TryRequestDeferred(const PipelineKey& a_key, std::uint32_t a_slot)
@@ -1274,9 +1274,7 @@ namespace SceneRenderer
 							   keyName](const ShaderPrograms::Program& a_program) {
 			return BuildDeferred(ProgramFamilySlotOf(family), keyName, device, zLayout, key, a_program, ranges, depth, frontCCW);
 		};
-		auto live = MakeLive(id, ShaderPrograms::SourcePathOf(*shader), *own, [family, key = a_key, shader](ShaderPrograms::Rebuilt<ShaderPrograms::Program> a_done) {
-			ShaderPrograms::Get().RebuildFamily(family, key, *shader, std::move(a_done));
-		}, build);
+		auto live = MakeLive(id, ShaderPrograms::SourcePathOf(*shader), *own, [family, key = a_key, shader](ShaderPrograms::Rebuilt<ShaderPrograms::Program> a_done) { ShaderPrograms::Get().RebuildFamily(family, key, *shader, std::move(a_done)); }, build);
 		l.entries.try_emplace(a_key);
 		RequestBuild([build, own] { return build(*own); },
 			[completions = completions, key = a_key, generation = l.generation, live = std::move(live), manifestTag, manifestIdentity = std::move(manifestIdentity)](
@@ -1342,8 +1340,7 @@ namespace SceneRenderer
 						desc.blend.bs.attachments[i].enable = false;
 						desc.blend.bs.attachments[i].writeMask = static_cast<rhi::ColorWriteEnable>(0);
 					}
-				desc.Create(a_device, a_into, fmt::format("{} {}{} VS {:08X} PS {:08X} layout {:016X}", a_keyName, name, a_use, a_key.vertexDescriptor,
-					a_key.pixelDescriptor, a_key.vertexLayout));
+				desc.Create(a_device, a_into, fmt::format("{} {}{} VS {:08X} PS {:08X} layout {:016X}", a_keyName, name, a_use, a_key.vertexDescriptor, a_key.pixelDescriptor, a_key.vertexLayout));
 				if (!a_into)
 					throw std::runtime_error(fmt::format("{} key: its {}{} pipeline was not created", a_keyName, name, a_use));
 			};

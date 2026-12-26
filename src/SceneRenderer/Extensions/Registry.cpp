@@ -1,6 +1,7 @@
 // The extension registry: the install context features register with, and the lists it fills.
 
 #include "SceneRenderer/Extensions/Registry.h"
+#include "RenderGraph/Fatal.h"
 #include "SceneRenderer/Extensions/AncestorValues.h"
 #include "SceneRenderer/Extensions/ClassifyInputs.h"
 #include "SceneRenderer/Extensions/Commits.h"
@@ -14,9 +15,9 @@
 #include "SceneRenderer/Extensions/LatePoses.h"
 #include "SceneRenderer/Extensions/LightVolumes.h"
 #include "SceneRenderer/Extensions/MainRanges.h"
-#include "SceneRenderer/Extensions/Materials.h"
-#include "SceneRenderer/Extensions/MaterialWrites.h"
 #include "SceneRenderer/Extensions/MaterialPorts.h"
+#include "SceneRenderer/Extensions/MaterialWrites.h"
+#include "SceneRenderer/Extensions/Materials.h"
 #include "SceneRenderer/Extensions/NodeCaptures.h"
 #include "SceneRenderer/Extensions/ObjectContributors.h"
 #include "SceneRenderer/Extensions/PaletteRows.h"
@@ -35,7 +36,6 @@
 #include "SceneRenderer/Render/Resources/GpuLayouts.h"
 #include "SceneRenderer/Settings/Switches.h"
 #include "SceneRenderer/Settings/Toggles.h"
-#include "RenderGraph/Fatal.h"
 
 #include <algorithm>
 #include <array>
@@ -213,7 +213,7 @@ namespace SceneRenderer::Extensions
 			auto& entry = a_lists.mainRanges[static_cast<std::size_t>(a_range.slot)];
 			if (entry.slot != Api::MainRangeSlot::Count)
 				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} contributes main range slot {}, which another registration has", a_who,
-					static_cast<std::uint32_t>(a_range.slot)));
+															   static_cast<std::uint32_t>(a_range.slot)));
 			entry = a_range;
 		}
 
@@ -264,7 +264,7 @@ namespace SceneRenderer::Extensions
 			for (std::size_t kind = 1; kind < a_lists.materialPortCount; ++kind)
 				if (a_lists.materialPorts[kind].shaderType == a_port.shaderType)
 					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{}'s material port takes shader type {}, which another port has", a_who,
-						static_cast<std::uint32_t>(a_port.shaderType)));
+																   static_cast<std::uint32_t>(a_port.shaderType)));
 			if (a_lists.materialPortCount >= kMaterialKinds)
 				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{}'s material port is one past kMaterialKinds: grow it first", a_who));
 			a_lists.materialPorts[a_lists.materialPortCount] = a_port;
@@ -314,7 +314,7 @@ namespace SceneRenderer::Extensions
 				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} contributes program family {}, which {} has", a_who, a_family.name, entry.name));
 			if (ProgramShaderTaken(a_lists, a_family.shaderType))
 				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{}'s program family {} takes shader type {}, which another family has", a_who, a_family.name,
-					static_cast<std::uint32_t>(a_family.shaderType)));
+															   static_cast<std::uint32_t>(a_family.shaderType)));
 			entry = a_family;
 		}
 
@@ -418,8 +418,8 @@ namespace SceneRenderer::Extensions
 		bool MaterialContributorComplete(const Api::MaterialContributor& a_contributor)
 		{
 			const bool stageValid = a_contributor.stage == Api::MaterialStage::Replace ? a_contributor.takesPass && !a_contributor.covers :
-			                        a_contributor.stage == Api::MaterialStage::After  ? a_contributor.covers && !a_contributor.takesPass :
-			                                                                            false;
+			                        a_contributor.stage == Api::MaterialStage::After   ? a_contributor.covers && !a_contributor.takesPass :
+			                                                                             false;
 			const auto& materialClass = a_contributor.materialClass;
 			const int classCallbacks = (materialClass.owns ? 1 : 0) + (materialClass.bytes ? 1 : 0) + (materialClass.textureFields ? 1 : 0);
 			const auto registers = a_contributor.textureRegisters;
@@ -442,16 +442,16 @@ namespace SceneRenderer::Extensions
 				for (const auto& other : a_lists.materialContributors)
 					if (!other.registers.empty() && registers.front() <= other.registers.back() && other.registers.front() <= registers.back())
 						::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{}'s material contributor {} takes t{}-t{}, which overlap {}'s", a_who, a_contributor.name,
-							registers.front(), registers.back(), other.name));
+																	   registers.front(), registers.back(), other.name));
 			// The feature texture slots are frozen by the row header and the HLSL decode.
 			if (a_lists.materialTextureRegisters + registers.size() > kFeatureTextureSlots)
 				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{}'s material contributor {} takes registers past kFeatureTextureSlots", a_who, a_contributor.name));
 			if (a_lists.materialWitnessWords + a_contributor.witnessWords > kMaterialContributorWitnessWords)
 				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{}'s material contributor {} writes witness words past kMaterialContributorWitnessWords: grow it first",
-					a_who, a_contributor.name));
+															   a_who, a_contributor.name));
 			if (a_lists.materialContributors.size() >= kMaterialContributorSlots)
 				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{}'s material contributor {} is one past kMaterialContributorSlots: grow it first", a_who,
-					a_contributor.name));
+															   a_contributor.name));
 			a_lists.materialTextureRegisters += static_cast<std::uint32_t>(registers.size());
 			a_lists.materialWitnessWords += a_contributor.witnessWords;
 			auto& entry = a_lists.materialContributors.emplace_back();
@@ -513,10 +513,10 @@ namespace SceneRenderer::Extensions
 			for (std::uint32_t i = 0; i < rules.objectFlagCount; ++i)
 				if (rules.objectFlags[i].objectFlag == a_flag.objectFlag || rules.objectFlags[i].recordFlag == a_flag.recordFlag)
 					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{}'s Lighting object flag {:#x} (record flag {:#x}) is another registration's", a_who,
-						a_flag.objectFlag, a_flag.recordFlag));
+																   a_flag.objectFlag, a_flag.recordFlag));
 			if (rules.objectFlagCount >= kLightingObjectFlagSlots)
 				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{}'s Lighting object flag {:#x} is one past kLightingObjectFlagSlots: grow it first", a_who,
-					a_flag.objectFlag));
+															   a_flag.objectFlag));
 			rules.objectFlags[rules.objectFlagCount++] = a_flag;
 		}
 
@@ -583,7 +583,7 @@ namespace SceneRenderer::Extensions
 				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{}'s per-draw buffer {} takes b{}, which Core binds per draw", a_who, a_buffer.name, a_buffer.constantRegister));
 			if (a_lists.perDrawMasks[stage] & bit)
 				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{}'s per-draw buffer {} takes b{}, which another declaration has", a_who, a_buffer.name,
-					a_buffer.constantRegister));
+															   a_buffer.constantRegister));
 			a_lists.perDrawMasks[stage] |= bit;
 		}
 
@@ -735,7 +735,8 @@ namespace SceneRenderer::Extensions
 				if (component && (!a_lines.component || a_lines.component.index >= lists.coordinatorComponents.size()))
 					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{}'s report lines {} name no registered component", feature, a_lines.name));
 				if (a_lines.name.empty() || (component ? a_lines.text || a_lines.lines :
-				                                        text ? !a_lines.text || a_lines.lines || a_lines.componentText : !a_lines.lines || a_lines.text || a_lines.componentText))
+												text   ? !a_lines.text || a_lines.lines || a_lines.componentText :
+														 !a_lines.lines || a_lines.text || a_lines.componentText))
 					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} registered incomplete report lines", feature));
 				lists.reportLines.push_back({ std::string(a_lines.name), a_lines.point, a_lines.lines, a_lines.text, a_lines.component, a_lines.componentText });
 			}
@@ -826,7 +827,7 @@ namespace SceneRenderer::Extensions
 					for (const auto& component : lists.coordinatorComponents)
 						if (component.entryClass.follows == followed.follows)
 							::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{}'s component {} follows entry class {}, which {} follows", feature, a_component.name,
-								static_cast<std::uint32_t>(followed.follows), component.name));
+																		   static_cast<std::uint32_t>(followed.follows), component.name));
 				lists.coordinatorComponents.push_back({ std::string(a_component.name), a_component.make, a_component.slots, a_component.residency, a_component.accumulate, a_component.walk,
 					a_component.retirement, followed, a_component.events, a_component.commit, a_component.adoption });
 				if (followed.follows != Api::EntryClass::None)
@@ -864,11 +865,11 @@ namespace SceneRenderer::Extensions
 				if (entry.entryClass != Api::EntryClass::None) {
 					if (lists.ownerClassRegistered[static_cast<std::size_t>(entry.entryClass)])
 						::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{}'s geometry type {} names entry class {}, an owner class", feature,
-							static_cast<std::uint32_t>(a_type.geometryType), static_cast<std::uint32_t>(entry.entryClass)));
+																	   static_cast<std::uint32_t>(a_type.geometryType), static_cast<std::uint32_t>(entry.entryClass)));
 					auto& rule = lists.entryClassRules[static_cast<std::size_t>(entry.entryClass)];
 					if (rule.entryClass != Api::EntryClass::None && (rule.perFrame != entry.perFrame || rule.holdsParent != entry.holdsParent))
 						::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{}'s geometry type {} names entry class {} unlike another contribution", feature,
-							static_cast<std::uint32_t>(a_type.geometryType), static_cast<std::uint32_t>(entry.entryClass)));
+																	   static_cast<std::uint32_t>(a_type.geometryType), static_cast<std::uint32_t>(entry.entryClass)));
 					rule = entry;
 				}
 			}
@@ -880,7 +881,7 @@ namespace SceneRenderer::Extensions
 				auto& taken = lists.parents[static_cast<std::size_t>(a_parent.parent)][static_cast<std::size_t>(a_parent.leaves)];
 				if (taken)
 					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} contributes parent {} leaves {}, which another feature has", feature,
-						static_cast<std::uint32_t>(a_parent.parent), static_cast<std::uint32_t>(a_parent.leaves)));
+																   static_cast<std::uint32_t>(a_parent.parent), static_cast<std::uint32_t>(a_parent.leaves)));
 				taken = true;
 			}
 
@@ -891,7 +892,7 @@ namespace SceneRenderer::Extensions
 				auto& taken = lists.objectClasses[static_cast<std::size_t>(a_class.objectClass)];
 				if (taken)
 					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} contributes object class {}, which another feature has", feature,
-						static_cast<std::uint32_t>(a_class.objectClass)));
+																   static_cast<std::uint32_t>(a_class.objectClass)));
 				taken = true;
 				lists.categoryRoots[static_cast<std::size_t>(a_class.objectClass)] = a_class.categoryRoot;
 				lists.categoryRootGathers[static_cast<std::size_t>(a_class.objectClass)] = a_class.categoryRoots;
@@ -934,7 +935,7 @@ namespace SceneRenderer::Extensions
 				if (lists.ownerClassRegistered[index] || owner.ownerClass != Api::EntryClass::None ||
 					lists.entryClassRules[index].entryClass != Api::EntryClass::None)
 					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} contributes entry class {} (form type {}), which another contribution has", feature,
-						static_cast<std::uint32_t>(a_class.entryClass), static_cast<std::uint32_t>(a_class.ownerFormType)));
+																   static_cast<std::uint32_t>(a_class.entryClass), static_cast<std::uint32_t>(a_class.ownerFormType)));
 				const bool first = std::ranges::none_of(lists.ownerClassRegistered, std::identity{});
 				lists.ownerClassRegistered[index] = true;
 				owner = { a_class.entryClass, a_class.everyFrame, a_class.ownMotion, a_class.published };
@@ -961,7 +962,7 @@ namespace SceneRenderer::Extensions
 					for (const auto& other : lists.shadingContributions)
 						if (other.blockWords)
 							::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{}'s shading contribution {} claims the feature block, which {} has", feature,
-								a_shading.name, other.name));
+																		   a_shading.name, other.name));
 				lists.shadingContributions.push_back({ std::string(a_shading.name), a_shading.propertyFlags, a_shading.derive, a_shading.objectFlags,
 					a_shading.blockWords, a_shading.vsVariables });
 			}
@@ -995,10 +996,11 @@ namespace SceneRenderer::Extensions
 				if (!owns && ((view.shape.viewBits & ordered) || view.membership == Api::ViewMembership::CategoryRoot || view.forwardDecals ||
 								 view.cpuPipeline || view.shape.forwardPart || pipeline.depth == Pipeline::Depth::Main))
 					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} registers view set {} without a phase, but with ordered view bits or engine ownership", feature,
-						view.shape.name));
+																   view.shape.name));
 				if (view.targetImport == Api::ViewTargetImport::OwnedDepth && (owns || view.shape.trees || !view.shape.width || !view.shape.height))
 					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} registers view set {} with a depth-only target, which needs a query set "
-						"without trees and with a size", feature, view.shape.name));
+																		   "without trees and with a size",
+																   feature, view.shape.name));
 				// The pipeline config against the target: a depth-only target is depth Own with no colour, and only it; depth Main is the
 				// main depth's target; only a depth-only set has a depth stage of its own; TwoPass needs a frustum and a per-face depth.
 				const bool depthOnly = view.targetImport == Api::ViewTargetImport::OwnedDepth;
@@ -1011,7 +1013,8 @@ namespace SceneRenderer::Extensions
 				                           pipeline.hzbSlots <= Api::kMaxViewHzbSlots && (!pipeline.hzbSlots || pipeline.hzbSlots >= view.shape.faces);
 				if (!pipelineValid)
 					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} registers view set {} with a pipeline its target cannot take (cull {}, depth {}, colour {}, {} pyramid "
-						"slots)", feature, view.shape.name, static_cast<int>(pipeline.cull), static_cast<int>(pipeline.depth), static_cast<int>(pipeline.colour), pipeline.hzbSlots));
+																		   "slots)",
+																   feature, view.shape.name, static_cast<int>(pipeline.cull), static_cast<int>(pipeline.depth), static_cast<int>(pipeline.colour), pipeline.hzbSlots));
 				for (const auto& other : lists.views)
 					if (other.shape.name == view.shape.name || other.shape.prefix == view.shape.prefix)
 						::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} registers view set {}, whose name or prefix another set has", feature, view.shape.name));
@@ -1035,7 +1038,7 @@ namespace SceneRenderer::Extensions
 				// One owner per root, because a view's owned roots are its owners' answers.
 				if (ViewRootTaken(lists, a_root.root))
 					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} contributes view root {}, which another registration has", feature,
-						static_cast<std::uint32_t>(a_root.root)));
+																   static_cast<std::uint32_t>(a_root.root)));
 				lists.viewRoots[static_cast<std::size_t>(a_root.root)] = a_root;
 			}
 
@@ -1067,7 +1070,7 @@ namespace SceneRenderer::Extensions
 				auto& entry = lists.shadowSources[static_cast<std::size_t>(a_source.source)];
 				if (entry.source != Api::ShadowSource::Count)
 					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} contributes shadow source {}, which another feature has", feature,
-						static_cast<std::uint32_t>(a_source.source)));
+																   static_cast<std::uint32_t>(a_source.source)));
 				entry = a_source;
 			}
 
@@ -1089,14 +1092,14 @@ namespace SceneRenderer::Extensions
 				auto& entry = lists.drawFamilies[static_cast<std::size_t>(a_family.family)];
 				if (entry.family != Api::DrawFamily::Count)
 					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} contributes draw family {}, which another registration has", feature,
-						static_cast<std::uint32_t>(a_family.family)));
+																   static_cast<std::uint32_t>(a_family.family)));
 				// Programs are found by shader type, and the faces' root has one owner.
 				if (ProgramShaderTaken(lists, program.shaderType))
 					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{}'s draw family {} takes shader type {}, which another family has", feature, program.name,
-						static_cast<std::uint32_t>(program.shaderType)));
+																   static_cast<std::uint32_t>(program.shaderType)));
 				if (a_family.faces.root < Api::ViewRoot::Count && ViewRootTaken(lists, a_family.faces.root))
 					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{}'s draw family {} draws view root {}, which another registration has", feature, program.name,
-						static_cast<std::uint32_t>(a_family.faces.root)));
+																   static_cast<std::uint32_t>(a_family.faces.root)));
 				entry = a_family;
 			}
 
@@ -1112,7 +1115,7 @@ namespace SceneRenderer::Extensions
 				auto& entry = lists.deferredRanges[static_cast<std::size_t>(a_range.slot)];
 				if (entry.slot != Api::DeferredRangeSlot::Count)
 					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} contributes deferred range slot {}, which {} has", feature,
-						static_cast<std::uint32_t>(a_range.slot), entry.name));
+																   static_cast<std::uint32_t>(a_range.slot), entry.name));
 				entry = a_range;
 			}
 
@@ -1126,7 +1129,7 @@ namespace SceneRenderer::Extensions
 					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} registered an incomplete vertex stream", feature));
 				if (lists.vertexStream.entryClass != Api::EntryClass::Count)
 					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} contributes vertex stream {}, which {} has: Core's draws have one second stream", feature,
-						a_stream.name, lists.vertexStream.name));
+																   a_stream.name, lists.vertexStream.name));
 				lists.vertexStream = a_stream;
 			}
 
@@ -1141,7 +1144,7 @@ namespace SceneRenderer::Extensions
 				auto& entry = lists.paletteRows[static_cast<std::size_t>(a_rows.itemClass) - 1];
 				if (entry.itemClass != Api::FrameValueItemClass::Count)
 					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} contributes palette rows class {}, which {} has", feature,
-						static_cast<std::uint32_t>(a_rows.itemClass), entry.name));
+																   static_cast<std::uint32_t>(a_rows.itemClass), entry.name));
 				entry = a_rows;
 			}
 
@@ -1158,7 +1161,7 @@ namespace SceneRenderer::Extensions
 					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} registered an incomplete shading field", feature));
 				if (std::exchange(lists.shadingFieldTaken[static_cast<std::size_t>(a_field.field)], true))
 					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} contributes shading field {} ({}), which another registration has", feature,
-						a_field.name, static_cast<std::uint32_t>(a_field.field)));
+																   a_field.name, static_cast<std::uint32_t>(a_field.field)));
 				lists.shadingFields.push_back(a_field);
 				return { static_cast<std::uint32_t>(lists.shadingFields.size() - 1) };
 			}
@@ -1179,7 +1182,7 @@ namespace SceneRenderer::Extensions
 				auto& taken = lists.cullBindings[static_cast<std::size_t>(a_binding.slot)];
 				if (taken.select)
 					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{}'s cull binding {} takes slot {}, which {} has", feature, a_binding.name,
-						static_cast<std::uint32_t>(a_binding.slot), taken.name));
+																   static_cast<std::uint32_t>(a_binding.slot), taken.name));
 				taken = a_binding;
 			}
 

@@ -1,28 +1,28 @@
 // Tree LOD's scene resources, what they post and latch in the depth commit, and the depth commit's uploads into them.
 
 // Helpers.h first, because volk must precede every Vulkan header.
-#include "Utils/Zones.h"
-#include "SceneRenderer/Render/Resources/Helpers.h"
-#include "SceneRenderer/Gpu/NamedRefs.h"
-#include "Features/DrawcallLimitFix/Features/TreeLod/TreeLod.h"
 #include "Features/DrawcallLimitFix/Features/TreeLod/TreeLodTables.h"
+#include "EnginePorts/Textures/GpuTextures.h"
+#include "Features/DrawcallLimitFix/Features/TreeLod/Diagnostics/TreeLodEvents.h"
+#include "Features/DrawcallLimitFix/Features/TreeLod/TreeLod.h"
 #include "Features/DrawcallLimitFix/Features/TreeLod/TreeLodMirror.h"
+#include "Features/TreeWind.h"
 #include "SceneRenderer/Extensions/Commits.h"
 #include "SceneRenderer/Extensions/PassContext.h"
 #include "SceneRenderer/Extensions/SceneResources.h"
-#include "EnginePorts/Textures/GpuTextures.h"
+#include "SceneRenderer/Gpu/NamedRefs.h"
+#include "SceneRenderer/Observe/Hooks.h"
+#include "SceneRenderer/Observe/LeaseEvents.h"
 #include "SceneRenderer/Render/FrameDriver.h"
 #include "SceneRenderer/Render/IndirectDraws.h"
 #include "SceneRenderer/Render/Payload/Uploads.h"
 #include "SceneRenderer/Render/Payload/Versioned.h"
 #include "SceneRenderer/Render/Readback/Readbacks.h"
+#include "SceneRenderer/Render/Resources/Helpers.h"
 #include "SceneRenderer/Render/Resources/SceneBufferSet.h"
 #include "SceneRenderer/Render/Resources/SceneBuffers.h"
-#include "Features/DrawcallLimitFix/Features/TreeLod/Diagnostics/TreeLodEvents.h"
-#include "SceneRenderer/Observe/LeaseEvents.h"
-#include "SceneRenderer/Observe/Hooks.h"
 #include "Snapshot/EngineReads.h"
-#include "Features/TreeWind.h"
+#include "Utils/Zones.h"
 
 #include "RenderGraph/ComputeProgram.h"
 #include "RenderGraph/RenderGraphRuntime.h"
@@ -30,10 +30,10 @@
 #include <rhi.h>
 #include <winrt/base.h>
 
+#include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include "SceneRenderer/Gpu/SetupPrograms.h"
 #include <algorithm>
 #include <cstdint>
-#include "SceneRenderer/Gpu/SetupPrograms.h"
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 
 #include <cstring>
 #include <memory>
@@ -289,8 +289,7 @@ namespace DCLF::Features::TreeLod
 
 	void RegisterTables(Api::InstallContext& a_context)
 	{
-		tablesId = a_context.RegisterSceneResources({ .name = "tree-lod", .setup = &Setup, .registerGraph = &RegisterGraph, .require = &Require, .postInputs = &PostInputs,
-			.inputWords = kInputWords, .latched = &Latched });
+		tablesId = a_context.RegisterSceneResources({ .name = "tree-lod", .setup = &Setup, .registerGraph = &RegisterGraph, .require = &Require, .postInputs = &PostInputs, .inputWords = kInputWords, .latched = &Latched });
 		a_context.RegisterCommitHook({ .name = "tree-lod", .commit = &Commit });
 		RegisterTicketPart(TicketPart::TreeLodAtlas, &TakeAtlas);
 	}

@@ -2,7 +2,6 @@
 // main ranges' draws.
 
 // Main/Resources.h first, because volk must precede every Vulkan header.
-#include "SceneRenderer/Render/Main/Resources.h"
 #include "Features/DrawcallLimitFix/Features/MainView/MainView.h"
 #include "SceneRenderer/Api/Epochs.h"
 #include "SceneRenderer/Extensions/MainRanges.h"
@@ -10,17 +9,18 @@
 #include "SceneRenderer/Gpu/Pipelines/FoliageVisibility.h"
 #include "SceneRenderer/Gpu/Pipelines/PipelineCensus.h"
 #include "SceneRenderer/Render/DrawFamilies/FamilySlots.h"
+#include "SceneRenderer/Render/Internal.h"
+#include "SceneRenderer/Render/Main/Resources.h"
 #include "SceneRenderer/Render/Passes/DrawHelpers.h"
 #include "SceneRenderer/Render/Resources/GpuLayouts.h"
-#include "SceneRenderer/Render/Internal.h"
 #include "SceneRenderer/Render/Resources/IndexPool.h"
 #include "SceneRenderer/Render/Revision/Epochs.h"
 #include "SceneRenderer/Render/Revision/Shapes.h"
 #include "SceneRenderer/Scene/Model/Records.h"
 
+#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "Features/RemoteControl/GpuCounters.h"
 #include "RenderGraph/RenderGraphRuntime.h"
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include <Render/PassBuilders.h>
 #include <RenderPasses/Base/TypedRenderGraphPass.h>
 #include <rhi.h>
@@ -183,7 +183,7 @@ namespace SceneRenderer::Draws
 			bool plainTerrain = false;
 			// Plain bucket draws replace the decal groups' calls.
 			bool plainDecals = false;
-			bool anyDecals = false;  // any range of the second pass drawn
+			bool anyDecals = false;      // any range of the second pass drawn
 			bool anyDecalDepth = false;  // any depth-prepass range drawn
 
 			/** @brief Class a_class's call of range a_range with a_variant's signature. A decal group's classes share one count word. */
@@ -450,8 +450,7 @@ namespace SceneRenderer::Draws
 		{
 			const auto& frame = a_pass.frame;
 			void* const nvCommands = GpuCounters::CommandBufferRangesActive() ? rhi::vulkan::get_cmd_list(a_pass.commands) : nullptr;
-			ColourPasses passes{ .frame = frame, .mainBegin = a_pass.begin, .decalBegin = a_pass.begin, .decalDepthBegin = a_pass.begin, .count = a_pass.count,
-				.classCounts = a_pass.classCounts };
+			ColourPasses passes{ .frame = frame, .mainBegin = a_pass.begin, .decalBegin = a_pass.begin, .decalDepthBegin = a_pass.begin, .count = a_pass.count, .classCounts = a_pass.classCounts };
 			passes.mainBegin.colors = { a_colors.data(), a_prepared.targetCount };
 			passes.mainBegin.debugName = "DCLF main opaque";
 			passes.decalBegin.colors = { a_colors.data(), a_prepared.targetCount };
@@ -519,8 +518,7 @@ namespace SceneRenderer::Draws
 			a_builder.ShaderResource(resources->frameConstants, noViews);  // the frame record's slots, by address
 			for (std::size_t f = 0; f < Extensions::kDrawFamilies; ++f)
 				if (const auto& family = Extensions::DrawFamilies()[f]; family.taken && (depth || !Extensions::Resolves(f))) {
-					Api::DrawFamilyDeclare declare{ .builder = a_builder, .scene = *resources->scene, .view = nullptr,
-						.arguments = std::span(&bindings.familyArguments[f], 1), .indices = &bindings.familyIndices[f], .depth = depth };
+					Api::DrawFamilyDeclare declare{ .builder = a_builder, .scene = *resources->scene, .view = nullptr, .arguments = std::span(&bindings.familyArguments[f], 1), .indices = &bindings.familyIndices[f], .depth = depth };
 					family.contribution.main.declare(declare);
 					bindings.familyRows[f] = declare.row;
 				}

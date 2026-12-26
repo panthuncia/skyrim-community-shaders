@@ -14,16 +14,16 @@
 // Must match GrassSet::Constants in RayGrass.cpp.
 cbuffer GrassConstants : register(b0)
 {
-	uint2 Draw;            // ref: GrassInstances::DrawRow
-	uint MeshesIndex;      // StructuredBuffer<GrassMesh>, by grass mesh slot
-	uint InstancesIndex;   // RWStructuredBuffer<Instance>
-	uint ObjectsIndex;     // RWStructuredBuffer<RaySceneObject>
-	uint FrameIndex;       // RWStructuredBuffer<uint>: FrameRow in RayStructures.h
-	uint RingsIndex;       // RWStructuredBuffer<uint>: the clusters of each ring, then in the first word how many rings fit
-	uint Mode;             // kClear and so on
-	uint First;            // the first instance and row that are not an object slot's
-	uint Most;             // instances
-	uint Buckets;          // rows
+	uint2 Draw;           // ref: GrassInstances::DrawRow
+	uint MeshesIndex;     // StructuredBuffer<GrassMesh>, by grass mesh slot
+	uint InstancesIndex;  // RWStructuredBuffer<Instance>
+	uint ObjectsIndex;    // RWStructuredBuffer<RaySceneObject>
+	uint FrameIndex;      // RWStructuredBuffer<uint>: FrameRow in RayStructures.h
+	uint RingsIndex;      // RWStructuredBuffer<uint>: the clusters of each ring, then in the first word how many rings fit
+	uint Mode;            // kClear and so on
+	uint First;           // the first instance and row that are not an object slot's
+	uint Most;            // instances
+	uint Buckets;         // rows
 	float ComplexThreshold;
 	float3 Anchor;
 	float Radius;

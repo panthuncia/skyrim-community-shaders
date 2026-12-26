@@ -143,7 +143,7 @@ namespace SceneRenderer::Draws
 		std::vector<std::uint32_t> slotRefs;
 		std::vector<std::uint8_t> slotReady;
 		std::vector<std::shared_ptr<const void>> slotOwner;  // keeps the diffuse texture alive while the row names it
-		std::vector<std::uint32_t> freeSlots;  // min-heap, so the table stays dense
+		std::vector<std::uint32_t> freeSlots;                // min-heap, so the table stays dense
 		// Rows are rewritten only on events. A texture transform stays watched for 2 builds after its last change,
 		// so both row buffers catch up.
 		std::vector<std::uint32_t> rowDirty;
@@ -161,7 +161,7 @@ namespace SceneRenderer::Draws
 			ModeRasterStates rasterStates;
 			std::vector<std::uint32_t> waiting;  // objects waiting for a pipeline or a texture
 			std::vector<std::uint8_t> waitingMark;
-			std::vector<std::uint32_t> faces;    // objects the per-frame list writes
+			std::vector<std::uint32_t> faces;  // objects the per-frame list writes
 			std::vector<std::uint8_t> faceMark;
 			/** @brief Empty, for every object to be read again. */
 			void Reset() { *this = Mode{}; }

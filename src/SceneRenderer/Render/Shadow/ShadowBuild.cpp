@@ -1,15 +1,15 @@
 // The shadow build. It writes the shadow list, the material rows and the frame record, mostly kept across builds in ShadowKept.
 // Runs on DCLF's thread pool as part of the snapshot build. The sun and point-light exclusions are built elsewhere.
 
-#include "SceneRenderer/Render/Internal.h"
-#include "Utils/Zones.h"
-#include "SceneRenderer/Observe/DrawEvents.h"
+#include "RenderGraph/Fatal.h"
 #include "SceneRenderer/Extensions/MaterialWrites.h"
 #include "SceneRenderer/Extensions/ObjectContributors.h"
 #include "SceneRenderer/Gpu/WriterPublish.h"
+#include "SceneRenderer/Observe/DrawEvents.h"
 #include "SceneRenderer/Render/Dropped.h"
-#include "RenderGraph/Fatal.h"
+#include "SceneRenderer/Render/Internal.h"
 #include "Snapshot/EngineReads.h"
+#include "Utils/Zones.h"
 
 namespace SceneRenderer::Draws
 {

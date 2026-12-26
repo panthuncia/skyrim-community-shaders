@@ -13,35 +13,35 @@ There is no D3D11 device. A render graph draws the frame on Vulkan or D3D12, on 
 Your D3D11 code still compiles. `globals::d3d::device` and `context` are handles that answer many calls. That is the first trap: **the context keeps
 your binds and drops your draws and dispatches.** Nothing crashes. Your effect is just missing.
 
-| In your D3D11 feature | Here |
-| --- | --- |
-| `context->Dispatch` or `Draw` in `Prepass()` or a hook | A render graph pass, recorded once and replayed |
-| A constant buffer updated each frame | A latch, written by the client's `commit` |
-| `if (enabled) Dispatch(...)` | A run gate, or the client's `active` |
-| `new Texture2D(...)`, made again after a resize | `Frame::DeclareTexture2D` with `RenderSized` or `DisplaySized` |
-| Two history textures that swap | A `History` texture |
-| `register(t#)` in a shader | A resource list (`Common/OrgResources.hlsli`) |
-| A texture bound at `t##` for `Lighting.hlsl` | A published graph texture, registered with the scene renderer |
-| A hook on `SetupGeometry` or `SetupMaterial` | A value in the object's record. The hook does not run for scene objects |
-| Reading `RE::Sky`, the player or the calendar while drawing | A snapshot block, captured on the game thread |
-| `Util::CompileShader` | `RenderGraph::Programs::Queue` |
-| `Map` and wait for a result | `org::RunReadback`, which arrives some frames later |
-| A mutex or a thread of your own | One owner that publishes whole values |
-| "Skip it if setup fails" | A setup failure stops the game. Switched off by the user is not a failure |
+| In your D3D11 feature                                       | Here                                                                      |
+| ----------------------------------------------------------- | ------------------------------------------------------------------------- |
+| `context->Dispatch` or `Draw` in `Prepass()` or a hook      | A render graph pass, recorded once and replayed                           |
+| A constant buffer updated each frame                        | A latch, written by the client's `commit`                                 |
+| `if (enabled) Dispatch(...)`                                | A run gate, or the client's `active`                                      |
+| `new Texture2D(...)`, made again after a resize             | `Frame::DeclareTexture2D` with `RenderSized` or `DisplaySized`            |
+| Two history textures that swap                              | A `History` texture                                                       |
+| `register(t#)` in a shader                                  | A resource list (`Common/OrgResources.hlsli`)                             |
+| A texture bound at `t##` for `Lighting.hlsl`                | A published graph texture, registered with the scene renderer             |
+| A hook on `SetupGeometry` or `SetupMaterial`                | A value in the object's record. The hook does not run for scene objects   |
+| Reading `RE::Sky`, the player or the calendar while drawing | A snapshot block, captured on the game thread                             |
+| `Util::CompileShader`                                       | `RenderGraph::Programs::Queue`                                            |
+| `Map` and wait for a result                                 | `org::RunReadback`, which arrives some frames later                       |
+| A mutex or a thread of your own                             | One owner that publishes whole values                                     |
+| "Skip it if setup fails"                                    | A setup failure stops the game. Switched off by the user is not a failure |
 
 ## What kind of port it is
 
 List every place where your feature touches the GPU, the game or a shared shader. Most features are a mix, and each part is ported on its own.
 
-| Your feature | The port is | Copy (under `src/Features/`) |
-| --- | --- | --- |
-| Runs compute or fullscreen passes | A port class with one client | `IBL/IBLPasses.cpp`, `SubsurfaceScattering/SubsurfaceScatteringPasses.cpp` |
-| Is a post-processing effect | A stage in Post Processing's chain | `PostProcessing/Passes/Vignette.cpp` |
-| Keeps a history or reads results back | The same, with `History` resources | `PostProcessing/Passes/HistogramAutoExposure.cpp` |
-| Makes a texture that scene shaders read | The above, plus an integration for the scene renderer | `DrawcallLimitFix/Integrations/IBL/`, `.../TerrainShadows/` |
-| Changes how an object or material shades | Shader edits, plus an integration that supplies the value | `.../ExtendedTranslucency/`, `.../LinearLighting/` |
-| Changes the engine's rain, water or sky | A change to the family that replaces those draws | `DrawcallLimitFix/Features/Precipitation/`, `Water/`, `Sky/` |
-| Draws scene objects from its own camera | A view set | [view-sets.md](./view-sets.md) |
+| Your feature                             | The port is                                               | Copy (under `src/Features/`)                                               |
+| ---------------------------------------- | --------------------------------------------------------- | -------------------------------------------------------------------------- |
+| Runs compute or fullscreen passes        | A port class with one client                              | `IBL/IBLPasses.cpp`, `SubsurfaceScattering/SubsurfaceScatteringPasses.cpp` |
+| Is a post-processing effect              | A stage in Post Processing's chain                        | `PostProcessing/Passes/Vignette.cpp`                                       |
+| Keeps a history or reads results back    | The same, with `History` resources                        | `PostProcessing/Passes/HistogramAutoExposure.cpp`                          |
+| Makes a texture that scene shaders read  | The above, plus an integration for the scene renderer     | `DrawcallLimitFix/Integrations/IBL/`, `.../TerrainShadows/`                |
+| Changes how an object or material shades | Shader edits, plus an integration that supplies the value | `.../ExtendedTranslucency/`, `.../LinearLighting/`                         |
+| Changes the engine's rain, water or sky  | A change to the family that replaces those draws          | `DrawcallLimitFix/Features/Precipitation/`, `Water/`, `Sky/`               |
+| Draws scene objects from its own camera  | A view set                                                | [view-sets.md](./view-sets.md)                                             |
 
 The scene renderer is Drawcall Limit Fix. It draws the world itself, so the engine does not draw the trees, walls and actors your hooks used to see.
 Ask about each hook: **does the function I hook still run?** A hook on game logic does, on the game thread. The engine's own rendering
@@ -96,14 +96,14 @@ code, because the menu runs on the render thread.
 
 The render thread can draw one game update several times, or skip one. So look at everything that moves with time:
 
-| The value | Step it with |
-| --- | --- |
-| World state in game time (wetness, collision) | `Snapshot::GameStep()`, or `StepOnce` when the step may miss a frame |
-| Visible motion in game time (wind, clouds) | `Snapshot::PresentationClock::StepGameTime` |
-| Only visual (lens adaptation, glare) | `Snapshot::VisualDelta()` |
-| "Previous frame" for a history or motion vectors | What the last *render* used, kept by the port |
-| Blends with its own last result | `Frame::TemporalHistory`: valid only without a gap, a cut, a teleport, a load or a new size |
-| Depends on the camera | `FrameCamera::View()`, the camera that is drawn |
+| The value                                        | Step it with                                                                                |
+| ------------------------------------------------ | ------------------------------------------------------------------------------------------- |
+| World state in game time (wetness, collision)    | `Snapshot::GameStep()`, or `StepOnce` when the step may miss a frame                        |
+| Visible motion in game time (wind, clouds)       | `Snapshot::PresentationClock::StepGameTime`                                                 |
+| Only visual (lens adaptation, glare)             | `Snapshot::VisualDelta()`                                                                   |
+| "Previous frame" for a history or motion vectors | What the last _render_ used, kept by the port                                               |
+| Blends with its own last result                  | `Frame::TemporalHistory`: valid only without a gap, a cut, a teleport, a load or a new size |
+| Depends on the camera                            | `FrameCamera::View()`, the camera that is drawn                                             |
 
 ### 5. Reach the scene shaders
 
@@ -126,12 +126,12 @@ A register the scene's shaders read and nobody registered stops the game.
 
 **A value for each object or material** needs a registration (`src/SceneRenderer/Api/Feature.h`) that matches where it comes from:
 
-| The value comes from | Use |
-| --- | --- |
-| The material | `RegisterMaterialContributor` |
-| The mesh's extra data | `DeclareGeometryExtra`, read in the join rules with `LightingJoinView::Extra` |
-| A flag that picks a shader branch | `RegisterLightingKeyBits`; the key has few spare bits |
-| Something that changes per object during play | `RegisterShadingField` |
+| The value comes from                          | Use                                                                           |
+| --------------------------------------------- | ----------------------------------------------------------------------------- |
+| The material                                  | `RegisterMaterialContributor`                                                 |
+| The mesh's extra data                         | `DeclareGeometryExtra`, read in the join rules with `LightingJoinView::Extra` |
+| A flag that picks a shader branch             | `RegisterLightingKeyBits`; the key has few spare bits                         |
+| Something that changes per object during play | `RegisterShadingField`                                                        |
 
 It must be known when the object joins the scene. If something sets it later, report the write
 ([engine-mirror.md](./engine-mirror.md#adding-a-value)), or the scene renderer keeps the old value.
@@ -153,21 +153,21 @@ that says so. Keep loading its settings, so a user's preset survives.
 
 ## What goes wrong
 
-| What you see | Usual cause |
-| --- | --- |
-| Nothing is drawn, and there is no error | A D3D11 draw is left, or the work sat in a hook that no longer runs. Look for tripwire lines in the log that name your code |
-| A lookup table or first fill stays empty | It ran before its source was ready, or in a run that was never submitted. Open its gate while a `Frame::OneShot` is due |
-| Wrong only when the frame rate is above the update rate | A repeated snapshot counted as a new frame |
-| The effect resets again and again during a weather change | The history restarts on each change of a parameter. Restart it only on a real break |
-| A hitch when the weather or the place changes | That state is in the client's key. Use a gate |
-| It trails the camera when you turn | It uses the captured camera, not the drawn one |
-| A layer covers the whole screen, or highlights clip in HDR | The texture took the scene's format: one without alpha, or with 8 bits. Use the format your D3D11 texture had |
-| Noise at the edges or in the first frame | Texels never written, or a transient read before its first write |
-| Right in the world, wrong in the inventory or on the map | The menu build of the shader was not changed |
-| Objects flicker or vanish at their edges | The depth build and the colour build compute different positions |
-| The game stops at startup and names your client | It is not in the recipe table |
-| The game stops and names `OrgHandle_...` | A header's resource is missing from the shader's list |
-| Neighbouring features break after you grew a shared struct | Others copy that struct whole into their latches. Search for its name and size |
+| What you see                                               | Usual cause                                                                                                                 |
+| ---------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| Nothing is drawn, and there is no error                    | A D3D11 draw is left, or the work sat in a hook that no longer runs. Look for tripwire lines in the log that name your code |
+| A lookup table or first fill stays empty                   | It ran before its source was ready, or in a run that was never submitted. Open its gate while a `Frame::OneShot` is due     |
+| Wrong only when the frame rate is above the update rate    | A repeated snapshot counted as a new frame                                                                                  |
+| The effect resets again and again during a weather change  | The history restarts on each change of a parameter. Restart it only on a real break                                         |
+| A hitch when the weather or the place changes              | That state is in the client's key. Use a gate                                                                               |
+| It trails the camera when you turn                         | It uses the captured camera, not the drawn one                                                                              |
+| A layer covers the whole screen, or highlights clip in HDR | The texture took the scene's format: one without alpha, or with 8 bits. Use the format your D3D11 texture had               |
+| Noise at the edges or in the first frame                   | Texels never written, or a transient read before its first write                                                            |
+| Right in the world, wrong in the inventory or on the map   | The menu build of the shader was not changed                                                                                |
+| Objects flicker or vanish at their edges                   | The depth build and the colour build compute different positions                                                            |
+| The game stops at startup and names your client            | It is not in the recipe table                                                                                               |
+| The game stops and names `OrgHandle_...`                   | A header's resource is missing from the shader's list                                                                       |
+| Neighbouring features break after you grew a shared struct | Others copy that struct whole into their latches. Search for its name and size                                              |
 
 ## Before you open a pull request
 

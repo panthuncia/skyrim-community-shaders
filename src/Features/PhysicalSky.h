@@ -563,7 +563,7 @@ struct PhysicalSky final : public Feature
 	bool middleBoundsDirty = true;
 	// Volumetric cloud methods
 	void SetupVolumetricResources();
-	bool rendersWhenEnabled = false;  ///< Reset's checks but the toggle, for RendersWhenEnabled
+	bool rendersWhenEnabled = false;        ///< Reset's checks but the toggle, for RendersWhenEnabled
 	bool volumetricNeutralCleared = false;  ///< The neutral clears were asked for since the clouds last rendered.
 	void LoadCloudTextures();
 	void UpdateCloudWind();

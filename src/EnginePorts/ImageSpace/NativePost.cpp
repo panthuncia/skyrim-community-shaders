@@ -8,12 +8,6 @@
 // The globals are SE/AE pairs. SE's were matched statically and are untested at runtime.
 
 #include "EnginePorts/ImageSpace/NativePost.h"
-#include "Features/HDRDisplay.h"
-#include "Features/ScreenshotFeature.h"
-#include "Features/PostProcessing.h"
-#include "Features/Upscaling.h"
-#include "Features/VolumetricLighting/VolumetricLightingPasses.h"
-#include "Globals.h"
 #include "EnginePorts/ImageSpace/ChainSteps.h"
 #include "EnginePorts/ImageSpace/Core.h"
 #include "EnginePorts/ImageSpace/Draws.h"
@@ -26,15 +20,21 @@
 #include "EnginePorts/ImageSpace/StepSource.h"
 #include "EnginePorts/ImageSpace/Steps.h"
 #include "EnginePorts/ImageSpace/WorldSteps.h"
-#include "RenderGraph/Native/RenderScene.h"
-#include "RenderGraph/Native/RenderThread.h"
-#include "RenderGraph/Native/WorldPass.h"
 #include "EnginePorts/Skeleton/SkeletonSites.h"
 #include "EnginePorts/TonemapAnchor.h"
+#include "Features/HDRDisplay.h"
+#include "Features/PostProcessing.h"
+#include "Features/ScreenshotFeature.h"
+#include "Features/Upscaling.h"
+#include "Features/VolumetricLighting/VolumetricLightingPasses.h"
+#include "Globals.h"
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/Frame/FrameDriver.h"
 #include "RenderGraph/Frame/PostChain.h"
 #include "RenderGraph/Frame/Variables.h"
+#include "RenderGraph/Native/RenderScene.h"
+#include "RenderGraph/Native/RenderThread.h"
+#include "RenderGraph/Native/WorldPass.h"
 #include "ShaderTools/LegacyGraphicsCompatibility.h"
 #include "Snapshot/EngineReads.h"
 #include "Snapshot/FrameCamera.h"
@@ -66,22 +66,22 @@ namespace RenderGraph::Engine::ImageSpace
 		namespace
 		{
 			// Code constants of the engine's formulas (AE .rdata, read in Ghidra).
-			constexpr float kFilmicBias = 0.004f;    // 0x141ad2814
-			constexpr float kFilmicA = 6.2f;         // 0x141abb4c0
-			constexpr float kFilmicB = 0.5f;         // 0x141ad285c
-			constexpr float kFilmicC = 1.7f;         // 0x14179b0e4
-			constexpr float kFilmicD = 0.06f;        // 0x141abb4b8
-			constexpr float kFilmicPower = -2.2f;    // 0x141abb4c4
-			constexpr float kAdaptRate = 0.01f;      // 0x141ad2818
-			constexpr float kAdaptFrames = 30.0f;    // 0x141ad28e0
+			constexpr float kFilmicBias = 0.004f;         // 0x141ad2814
+			constexpr float kFilmicA = 6.2f;              // 0x141abb4c0
+			constexpr float kFilmicB = 0.5f;              // 0x141ad285c
+			constexpr float kFilmicC = 1.7f;              // 0x14179b0e4
+			constexpr float kFilmicD = 0.06f;             // 0x141abb4b8
+			constexpr float kFilmicPower = -2.2f;         // 0x141abb4c4
+			constexpr float kAdaptRate = 0.01f;           // 0x141ad2818
+			constexpr float kAdaptFrames = 30.0f;         // 0x141ad28e0
 			constexpr float kAdaptMaxStep = 1.0f / 6.0f;  // the engine's longest update (BSTimer's clamp after a load)
-			constexpr float kBlurCentre = 7.0f;      // 0x1417a6970
-			constexpr float kDofNoRange = -1.0e8f;   // 0x141abf108
+			constexpr float kBlurCentre = 7.0f;           // 0x1417a6970
+			constexpr float kDofNoRange = -1.0e8f;        // 0x141abf108
 			// The depth of field's compute blur shaders' thread groups (ISBlurCS.hlsl's GRIDSIZE_X and GRIDSIZE_Y for 112 and 113).
 			constexpr std::uint32_t kDofGridX = 480, kDofGridY = 270;
 			constexpr float kGetHitTurn = 0.0017453278f;  // 0x141ac58d0: the timer to the double vision's angle (SE: / 3600 * 2 pi)
-			constexpr float kGetHitRadius = 2.0f;          // 0x141ad288c: get hit's blurs take radius 2's weights
-			constexpr float kWorldMapTexel = 0.5f;         // 0x141ad285c: the world map's texel row scale
+			constexpr float kGetHitRadius = 2.0f;         // 0x141ad288c: get hit's blurs take radius 2's weights
+			constexpr float kWorldMapTexel = 0.5f;        // 0x141ad285c: the world map's texel row scale
 
 			static_assert(sizeof(GameInputs::data) == kDataEnd - kDataFirst);
 
@@ -416,8 +416,7 @@ namespace RenderGraph::Engine::ImageSpace
 					const auto history = static_cast<std::uint16_t>(Frame::Driver::Current().parity & 1u);
 					const auto normals = EngineNormalsParity();
 					const auto effect = a_f.taaWater ? E::ISTemporalAA_Water : E::ISTemporalAA;
-					NativeStep taa{ .key = { WorldScope::Taa, effect, Variant::Taa(history, normals) }, .group = ChainGroup::kTaa,
-						.effect = EffectIndex(effect) };
+					NativeStep taa{ .key = { WorldScope::Taa, effect, Variant::Taa(history, normals) }, .group = ChainGroup::kTaa, .effect = EffectIndex(effect) };
 					taa.rows = TaaRows(a_f, OutputExtent(taa.key));
 					steps.push_back(std::move(taa));
 				}
@@ -1458,7 +1457,7 @@ namespace RenderGraph::Engine::ImageSpace
 			if (r.frame.sil || r.frame.iblf)
 				Frame::Driver::NoteTapError(Frame::Driver::TapError::NoPass, Frame::SegmentId::Ui,
 					fmt::format("{} on, which CS does not draw", r.frame.sil ? "the engine's screen-space indirect lighting (SIL) is" :
-																				  "the engine's image-based lens flares (ToggleIBLF) are"));
+																			   "the engine's image-based lens flares (ToggleIBLF) are"));
 			StageScope(ScopeKind::Composites, CompositeSteps(r.frame));
 			// The composite (AE 107213) unbinds its target and resets the blend mode.
 			KeepTargets(-1);

@@ -61,7 +61,6 @@ namespace Util
 	/** @brief The size the world renders at before the upscale: the adopted RenderSize frame variable. Render owner. */
 	float2 RenderSize();
 
-
 	// Game unit conversions
 	namespace Units
 	{

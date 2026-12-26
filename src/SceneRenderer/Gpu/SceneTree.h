@@ -701,8 +701,8 @@ namespace SceneRenderer::ScenePublish
 			std::uint64_t named = 0;       // the newest message that made it a parent, or whose child list showed that its link is over
 			std::uint64_t out = 0;         // when it was taken apart
 			TreeEntered entered;
-			bool ended = false;            // listed
-			bool kept = false;             // listed
+			bool ended = false;  // listed
+			bool kept = false;   // listed
 			bool described = false;
 			bool held = false;  // ref is one
 		};

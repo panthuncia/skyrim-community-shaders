@@ -82,8 +82,9 @@ namespace RenderGraph::Engine::Targets
 				// A declared target keeps the first set's format and flags; only its extent follows the screen, as at a native resize.
 				// The luminance chain's targets change roles with its length (a 1x1 adaptation target becomes a 2x2 step).
 				if (!SameButExtent(record.props, *a_properties))
-					logger::info("[ORG] engine target set: the engine made {} at {}x{} with format {} (UAV {}, copyable {}) at a later set; it keeps the "
-								 "first set's format {} (UAV {}, copyable {})",
+					logger::info(
+						"[ORG] engine target set: the engine made {} at {}x{} with format {} (UAV {}, copyable {}) at a later set; it keeps the "
+						"first set's format {} (UAV {}, copyable {})",
 						ColourName(a_target), a_properties->width, a_properties->height, a_properties->format.underlying(),
 						a_properties->supportUnorderedAccess, a_properties->copyable, record.props.format.underlying(), record.props.supportUnorderedAccess,
 						record.props.copyable);
@@ -195,7 +196,7 @@ namespace RenderGraph::Engine::Targets
 				if (!record.known) {
 					if (!UnbackedVolume(a_target))
 						RenderGraph::Fatal("engine targets", fmt::format("the engine made the 3D target {} ({}x{}x{}, format {}), which the set did not declare{}", name, a_width, a_height, a_depth,
-							a_format, a_target == kNoiseVolume ? " (the noise volume's INI size iVolumetricLightingNoiseTexture*:Display was not readable at setup)" : ""));
+																 a_format, a_target == kNoiseVolume ? " (the noise volume's INI size iVolumetricLightingNoiseTexture*:Display was not readable at setup)" : ""));
 					MakeUnbackedVolume(a_target, asked);
 					logger::info("[ORG] engine target set: {} has no memory ({}x{}x{}): {}", name, a_width, a_height, a_depth, kUnbackedVolume);
 				} else if (!(record.shape == asked) && UnbackedVolume(a_target)) {
@@ -204,7 +205,7 @@ namespace RenderGraph::Engine::Targets
 					logger::info("[ORG] engine target set: {} made again at {}x{}x{}; it has no memory, so its handles stay", name, a_width, a_height, a_depth);
 				} else if (!(record.shape == asked)) {
 					RenderGraph::Fatal("engine targets", fmt::format("the engine made the 3D target {} as {}x{}x{} format {}, but it is declared as {}x{}x{} format {}", name, a_width, a_height, a_depth,
-						a_format, record.shape.width, record.shape.height, record.shape.depthOrSlices, static_cast<std::uint32_t>(record.shape.format)));
+															 a_format, record.shape.width, record.shape.height, record.shape.depthOrSlices, static_cast<std::uint32_t>(record.shape.format)));
 				}
 				FillVolume(a_target);
 			}

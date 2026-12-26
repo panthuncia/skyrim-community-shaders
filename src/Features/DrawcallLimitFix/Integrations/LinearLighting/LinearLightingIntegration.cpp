@@ -11,10 +11,10 @@
 #include <memory>
 #include <string_view>
 
+#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "Features/LinearLighting.h"
 #include "Globals.h"
 #include "ShaderCache.h"
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 
 namespace DCLF::Integrations::LinearLighting
 {

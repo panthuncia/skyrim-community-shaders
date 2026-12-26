@@ -5,9 +5,9 @@
 
 #include "SceneRenderer/EngineAccess/SkinPalettes.h"
 #include "SceneRenderer/Extensions/LatePoses.h"
+#include "SceneRenderer/Scene/FrameView/FrameView.h"
 #include "Snapshot/Holders.h"
 #include "Snapshot/Retire.h"
-#include "SceneRenderer/Scene/FrameView/FrameView.h"
 
 #include "SceneRenderer/EngineAccess/Walkers.h"
 #include "Snapshot/EngineReads.h"
@@ -56,12 +56,12 @@ namespace SceneRenderer::LatePoses
 		// Render thread.
 		struct State
 		{
-			std::uint64_t frame = 0;    // PrepareFrame's count
-			Search last;                // the newest search
+			std::uint64_t frame = 0;      // PrepareFrame's count
+			Search last;                  // the newest search
 			std::uint64_t lastFrame = 0;  // the frame it was taken in
-			Search inUse;               // the search the frame's plan came from. Its objects outlive the frame's producer.
-			bool planned = false;       // this frame has a plan
-			bool searchedEmpty = false;  // this frame's depth commit named a root and found nothing hidden
+			Search inUse;                 // the search the frame's plan came from. Its objects outlive the frame's producer.
+			bool planned = false;         // this frame has a plan
+			bool searchedEmpty = false;   // this frame's depth commit named a root and found nothing hidden
 		};
 		State& S()
 		{
@@ -100,7 +100,7 @@ namespace SceneRenderer::LatePoses
 				RE::BSFlattenedBoneTree* node = nullptr;
 				const BoneEntry* entries = nullptr;
 				std::uint32_t count = 0;
-				std::uint16_t hidden = 0;            // the tree node's own hidden ancestor
+				std::uint16_t hidden = 0;             // the tree node's own hidden ancestor
 				std::vector<std::uint16_t> hiddenOf;  // per entry
 			};
 			std::vector<Tree> trees;
@@ -423,28 +423,24 @@ namespace SceneRenderer::LatePoses
 		const auto skins = c.skins.exchange(0), rigid = c.rigid.exchange(0), missing = c.missing.exchange(0), maxNodes = c.maxNodes.exchange(0);
 		if (!rooted)
 			return {};
-		return fmt::format("late poses: {} frames with a root, {} with hidden nodes (at most {}), {} found only after the depth commit; {} plans, "
-						   "{} used, {} refused (a node shown again), {} frames hidden without a plan (a hide's first frame); {} skins and {} rigid "
-						   "geometries shrunk, {} not among the producer's movers (so far the engine's own draws, which its hide covers)",
+		return fmt::format(
+			"late poses: {} frames with a root, {} with hidden nodes (at most {}), {} found only after the depth commit; {} plans, "
+			"{} used, {} refused (a node shown again), {} frames hidden without a plan (a hide's first frame); {} skins and {} rigid "
+			"geometries shrunk, {} not among the producer's movers (so far the engine's own draws, which its hide covers)",
 			rooted, hidden, maxNodes, afterDepth, planned, confirmed, refused, unplanned, skins, rigid, missing);
 	}
 
 	namespace
 	{
-		[[maybe_unused]] const bool g_latePosesHolders = Snapshot::Holders::Register({ .name = "DCLF.LatePoses", .bound = Snapshot::Holders::Bound::World,
-			.side = Snapshot::Holders::Side::Game,
-			.count = [] {
+		[[maybe_unused]] const bool g_latePosesHolders = Snapshot::Holders::Register({ .name = "DCLF.LatePoses", .bound = Snapshot::Holders::Bound::World, .side = Snapshot::Holders::Side::Game, .count = [] {
 				const auto& s = S();
 				const auto refs = [](const Search& a_search) { return a_search.nodes.size() + a_search.skins.size() + a_search.rigid.size(); };
-				return Snapshot::Holders::Count{ .items = refs(s.last) + refs(s.inUse) };
-			},
-			.holds = "a hidden bone's node, a skin or a rigid geometry the late-pose search found",
+				return Snapshot::Holders::Count{ .items = refs(s.last) + refs(s.inUse) }; }, .holds = "a hidden bone's node, a skin or a rigid geometry the late-pose search found",
 			// The last plan's producer may still read its search, and its references go on the main thread: the engine lane after the frame.
 			.end = [] {
 				auto& s = S();
 				for (auto* search : { &s.last, &s.inUse })
-					SceneRenderer::EngineReleases::PushOwner(std::make_shared<Search>(std::exchange(*search, {})));
-			},
+					SceneRenderer::EngineReleases::PushOwner(std::make_shared<Search>(std::exchange(*search, {}))); },
 			.order = Snapshot::Holders::EndOrder::LatePoses });
 	}
 }

@@ -5,8 +5,8 @@
 // The order is rebuilt from the scene mirror, which records each decal node's array.
 // See dclf-architecture.md, "Decals and pass layers".
 
-#include "SceneRenderer/Api/Feature.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include "SceneRenderer/Api/Feature.h"
 
 #include <string>
 

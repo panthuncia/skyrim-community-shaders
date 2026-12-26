@@ -3,27 +3,27 @@
 // adopts it at a Begin, with the staged builds it was recorded on, alone or with the revision whose versions it recorded against.
 // A Begin never waits for one.
 
-#include "SceneRenderer/Render/Internal.h"
-#include "Snapshot/Holders.h"
-#include <Render/Runtime/StagedUploadBatch.h>
-#include "SceneRenderer/Render/FrameDriver.h"
-#include "SceneRenderer/Gpu/NamedRefs.h"
-#include "SceneRenderer/Gpu/FrameValues.h"
-#include "SceneRenderer/Render/Epochs/GraphConditions.h"
-#include "RenderGraph/BuildManager.h"
 #include "RenderGraph/Async/Lanes.h"
+#include "RenderGraph/BuildManager.h"
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/Frame/BoundaryCheck.h"
 #include "RenderGraph/Frame/FrameDriver.h"
 #include "RenderGraph/Frame/Revision.h"
-#include "Utils/Zones.h"
-#include "SceneRenderer/Render/Direct/Sites.h"
-#include "SceneRenderer/Render/Snapshot/ViewBatches.h"
 #include "SceneRenderer/Extensions/VertexStreams.h"
-#include "SceneRenderer/Scene/Coordinator/Coordinator.h"
-#include "SceneRenderer/Shading/EngineShaders.h"
+#include "SceneRenderer/Gpu/FrameValues.h"
+#include "SceneRenderer/Gpu/NamedRefs.h"
 #include "SceneRenderer/Observe/DrawEvents.h"
 #include "SceneRenderer/Observe/LeaseEvents.h"
+#include "SceneRenderer/Render/Direct/Sites.h"
+#include "SceneRenderer/Render/Epochs/GraphConditions.h"
+#include "SceneRenderer/Render/FrameDriver.h"
+#include "SceneRenderer/Render/Internal.h"
+#include "SceneRenderer/Render/Snapshot/ViewBatches.h"
+#include "SceneRenderer/Scene/Coordinator/Coordinator.h"
+#include "SceneRenderer/Shading/EngineShaders.h"
+#include "Snapshot/Holders.h"
+#include "Utils/Zones.h"
+#include <Render/Runtime/StagedUploadBatch.h>
 
 #include <algorithm>
 #include <thread>
@@ -547,10 +547,10 @@ namespace SceneRenderer
 						revisionReuse.valid = false;
 						b.stage = Stage::Make;
 					} else {
-						waitsFor(!lease || lease->Sequence() < b.sealedSequence ? "the sealed revision's recordings" :
+						waitsFor(!lease || lease->Sequence() < b.sealedSequence   ? "the sealed revision's recordings" :
 								 b.payload || b.payloadFailed || !PayloadWanted() ? "the view batches' upload" :
 								 PublicationGateClosed()                          ? "its publication gate, to publish a payload" :
-																				   "the payload's upload");
+																					"the payload's upload");
 						return;
 					}
 					continue;
@@ -727,8 +727,9 @@ namespace SceneRenderer
 						return "none";
 					return payload->inputs.addresses.identity == inputs.main.get() ? "built" : "built for other main resources";
 				};
-				logger::warn("[DCLF] snapshot {} has no complete draws: draws {}, main resources {}, revision {}, Z-prepass payload {}, colour payload {}; world {}, "
-							 "publication {}, its build context: valid {}, Z-prepass {}, colour {}, shadow {}",
+				logger::warn(
+					"[DCLF] snapshot {} has no complete draws: draws {}, main resources {}, revision {}, Z-prepass payload {}, colour payload {}; world {}, "
+					"publication {}, its build context: valid {}, Z-prepass {}, colour {}, shadow {}",
 					snapshot->serial, b.draws != nullptr, inputs.main != nullptr, snapshot->revision != nullptr, payloadState(kAsyncZPrepass), payloadState(kAsyncColour), b.stamp,
 					snapshot->publication ? snapshot->publication->sequence : 0, b.work->context.valid, b.work->context.build[kAsyncZPrepass],
 					b.work->context.build[kAsyncColour], b.work->context.shadow);
@@ -1131,34 +1132,23 @@ namespace SceneRenderer
 
 	bool IndirectDraws::RegisterHolders()
 	{
-		::Snapshot::Holders::Register({ .name = "DCLF.SceneSnapshots", .bound = ::Snapshot::Holders::Bound::World, .side = ::Snapshot::Holders::Side::Any,
-			.count = [] { return ::Snapshot::Holders::Count{ .items = ::Snapshot::Holders::Live<Impl::SceneSnapshot>::Alive() }; },
-			.holds = "a built scene snapshot: its publication, draws and view batches", .end = [] { Get().LeaveWorldWrites(); },
-			.order = ::Snapshot::Holders::EndOrder::IndirectDrawsWrites });
-		::Snapshot::Holders::Register({ .name = "DCLF.IndirectDraws.Adopted", .bound = ::Snapshot::Holders::Bound::World, .side = ::Snapshot::Holders::Side::Render,
-			.count = [] {
+		::Snapshot::Holders::Register({ .name = "DCLF.SceneSnapshots", .bound = ::Snapshot::Holders::Bound::World, .side = ::Snapshot::Holders::Side::Any, .count = [] { return ::Snapshot::Holders::Count{ .items = ::Snapshot::Holders::Live<Impl::SceneSnapshot>::Alive() }; }, .holds = "a built scene snapshot: its publication, draws and view batches", .end = [] { Get().LeaveWorldWrites(); }, .order = ::Snapshot::Holders::EndOrder::IndirectDrawsWrites });
+		::Snapshot::Holders::Register({ .name = "DCLF.IndirectDraws.Adopted", .bound = ::Snapshot::Holders::Bound::World, .side = ::Snapshot::Holders::Side::Render, .count = [] {
 				const auto* s = Get().impl.get();
 				if (!s)
 					return ::Snapshot::Holders::Count{};
-				return ::Snapshot::Holders::Count{ .items = (s->adoptedSnapshot ? 1u : 0u) + (s->installedPayload ? 1u : 0u) + (s->installedDraws ? 1u : 0u) };
-			},
-			.holds = "the render side's adopted scene snapshot, installed payload and draws",
-			.end =
-				[] {
+				return ::Snapshot::Holders::Count{ .items = (s->adoptedSnapshot ? 1u : 0u) + (s->installedPayload ? 1u : 0u) + (s->installedDraws ? 1u : 0u) }; }, .holds = "the render side's adopted scene snapshot, installed payload and draws", .end = [] {
 					Get().LeaveWorld();
-					Get().LeaveWorldVisibility();
-				},
-			.endSide = ::Snapshot::Holders::Side::Render, .order = ::Snapshot::Holders::EndOrder::IndirectDraws });
-		::Snapshot::Holders::Register({ .name = "DCLF.CommitStagedPool", .bound = ::Snapshot::Holders::Bound::Process, .side = ::Snapshot::Holders::Side::Render,
-			.count = [] {
-				const auto* s = Get().impl.get();
-				if (!s)
-					return ::Snapshot::Holders::Count{};
-				::Snapshot::Holders::Count count{ .items = s->commitStagedPool.size() };
-				for (const auto& batch : s->commitStagedPool)
-					count.bytes += batch ? batch->PageBytes() : 0;
-				return count;
-			},
+					Get().LeaveWorldVisibility(); }, .endSide = ::Snapshot::Holders::Side::Render, .order = ::Snapshot::Holders::EndOrder::IndirectDraws });
+		::Snapshot::Holders::Register({ .name = "DCLF.CommitStagedPool", .bound = ::Snapshot::Holders::Bound::Process, .side = ::Snapshot::Holders::Side::Render, .count = [] {
+										   const auto* s = Get().impl.get();
+										   if (!s)
+											   return ::Snapshot::Holders::Count{};
+										   ::Snapshot::Holders::Count count{ .items = s->commitStagedPool.size() };
+										   for (const auto& batch : s->commitStagedPool)
+											   count.bytes += batch ? batch->PageBytes() : 0;
+										   return count;
+									   },
 			.limit = "the batches in flight, and at most three free after the next commit's acquire (AcquireStagedBatch); free pages are trimmed once idle",
 			.varies = "the batches in flight now",
 			.holds = "a staged upload batch for the commits, and its kept mapped pages" });

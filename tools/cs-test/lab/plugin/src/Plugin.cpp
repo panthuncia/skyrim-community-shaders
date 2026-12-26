@@ -17,9 +17,9 @@
 
 #include "CursorWatch.h"
 
-#include <Windows.h>
-#include <ShlObj.h>
 #include <KnownFolders.h>
+#include <ShlObj.h>
+#include <Windows.h>
 #include <detours/detours.h>
 
 #include <intrin.h>
@@ -403,15 +403,15 @@ extern "C"
 
 	// No game addresses and no game structures: it runs on any runtime.
 	__declspec(dllexport) constinit SKSEPluginVersionData SKSEPlugin_Version = {
-		1,                // dataVersion
-		1,                // pluginVersion
-		"CSTestLab",      // name
-		"cs-test",        // author
-		"",               // supportEmail
-		1 << 0,           // versionIndependenceEx: kVersionIndependentEx_NoStructUse
-		1 << 1,           // versionIndependence: kVersionIndependent_Signatures
-		{ 0 },            // compatibleVersions
-		0,                // seVersionRequired
+		1,            // dataVersion
+		1,            // pluginVersion
+		"CSTestLab",  // name
+		"cs-test",    // author
+		"",           // supportEmail
+		1 << 0,       // versionIndependenceEx: kVersionIndependentEx_NoStructUse
+		1 << 1,       // versionIndependence: kVersionIndependent_Signatures
+		{ 0 },        // compatibleVersions
+		0,            // seVersionRequired
 	};
 
 	// skse64's PluginInfo. SKSE for SE 1.5.97 loads only plugins that export SKSEPlugin_Query; later SKSE reads SKSEPlugin_Version.

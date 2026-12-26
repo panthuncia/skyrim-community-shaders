@@ -1,11 +1,11 @@
 #include "SceneRenderer/Scene/FrameView/CoverageCheck.h"
 
+#include "Globals.h"
 #include "SceneRenderer/Extensions/ObjectContributors.h"
 #include "SceneRenderer/Render/Dropped.h"
 #include "SceneRenderer/Scene/Channels.h"
-#include "Utils/Zones.h"
-#include "Globals.h"
 #include "Snapshot/EngineReads.h"
+#include "Utils/Zones.h"
 
 #include <cstdint>
 #include <string>
@@ -52,8 +52,7 @@ namespace SceneRenderer::Scene
 				if (!property)
 					return;
 				++geometries;
-				const Api::GeometryClaimFacts facts{ .propertyRtti = property->GetRTTI(), .geometryType = static_cast<std::uint8_t>(geometry->GetType().get()),
-					.rootName = rootName };
+				const Api::GeometryClaimFacts facts{ .propertyRtti = property->GetRTTI(), .geometryType = static_cast<std::uint8_t>(geometry->GetType().get()), .rootName = rootName };
 				if (!Extensions::ClaimedBy(facts).empty())
 					return;
 				const char* name = geometry->name.c_str() ? geometry->name.c_str() : "";

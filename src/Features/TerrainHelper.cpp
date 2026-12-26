@@ -1,7 +1,7 @@
 #include "TerrainHelper.h"
 
-#include "Globals.h"
 #include "Features/DrawcallLimitFix.h"
+#include "Globals.h"
 #include "Snapshot/Retire.h"
 
 namespace

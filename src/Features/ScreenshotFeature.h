@@ -123,7 +123,7 @@ private:
 		uint32_t cropX = 0;
 		uint32_t cropY = 0;
 		std::shared_ptr<ScreenshotBurst::Entry> burst;  // a burst's frame or its end: the lane hands it to the burst
-		std::shared_ptr<const void> keep;  // RequestCapture's
+		std::shared_ptr<const void> keep;               // RequestCapture's
 		// A face of the water reflection cube (kCubeFaceTarget): the lane logs its mean colour, which the PNG clips.
 		std::int32_t cubeFace = -1;
 	};

@@ -28,11 +28,11 @@ changes. So a pass's commands must not contain per-frame values. Those reach the
 
 **Threads.**
 
-| Code | Thread | May read |
-| --- | --- | --- |
-| Setup, a client's key, make and `commit` | the render owner (`FrameAnchors::IsRenderOwner`) | CS state, snapshots, adopted settings |
-| A pass's `Declare` and `Prepare` | where the graph is built or its revision prepared, off the frame | what the pass was made with |
-| A pass's `Record` | the graph host's thread, or a recording worker | its arguments and `a_recording.Run()` |
+| Code                                     | Thread                                                           | May read                              |
+| ---------------------------------------- | ---------------------------------------------------------------- | ------------------------------------- |
+| Setup, a client's key, make and `commit` | the render owner (`FrameAnchors::IsRenderOwner`)                 | CS state, snapshots, adopted settings |
+| A pass's `Declare` and `Prepare`         | where the graph is built or its revision prepared, off the frame | what the pass was made with           |
+| A pass's `Record`                        | the graph host's thread, or a recording worker                   | its arguments and `a_recording.Run()` |
 
 ## 2. The rules
 
@@ -99,16 +99,16 @@ public:
 `org::PassBuilder` (`extern/OpenRenderGraph/include/Render/PassBuilders.h`) has a method per access. Each returns a use, whose `.View()` is the token
 for the shader's descriptor index:
 
-| Use | Method |
-| --- | --- |
-| Shader read, a mip or slice through the view | `ShaderResource(r, org::SrvView{...})` |
-| Shader write or read-write | `UnorderedAccess(r, org::UavView{...})` |
-| Clear by UAV | `UnorderedAccessClear(r)` |
-| Colour target | `RenderTarget(r, org::RtvView{...})`, `RenderTargetClear(r)` |
-| Depth | `DepthRead(r)`, `DepthReadWrite(r)` |
-| Constants | `ConstantBuffer(r)`; `SharedConstants::Declare` for CS's shared ones |
-| Copies | `CopySource(r)`, `CopyDestination(r)` |
-| Indirect arguments, vertices, indices | `IndirectArguments(r)`, `VertexBuffer(r)`, `IndexBuffer(r)` |
+| Use                                          | Method                                                               |
+| -------------------------------------------- | -------------------------------------------------------------------- |
+| Shader read, a mip or slice through the view | `ShaderResource(r, org::SrvView{...})`                               |
+| Shader write or read-write                   | `UnorderedAccess(r, org::UavView{...})`                              |
+| Clear by UAV                                 | `UnorderedAccessClear(r)`                                            |
+| Colour target                                | `RenderTarget(r, org::RtvView{...})`, `RenderTargetClear(r)`         |
+| Depth                                        | `DepthRead(r)`, `DepthReadWrite(r)`                                  |
+| Constants                                    | `ConstantBuffer(r)`; `SharedConstants::Declare` for CS's shared ones |
+| Copies                                       | `CopySource(r)`, `CopyDestination(r)`                                |
+| Indirect arguments, vertices, indices        | `IndirectArguments(r)`, `VertexBuffer(r)`, `IndexBuffer(r)`          |
 
 `r` is a graph resource, a versioned slot (`org::ResourceResolverAndRange(*slot)`), a `FrameAnchors::Texture` or a registered name. Other calls:
 
@@ -146,16 +146,16 @@ bool FooPasses::Setup()
   again and builds its graphs. Never put a per-frame value in it.
 - **The make** fills the `FrameAnchors::ClientDesc` (`src/RenderGraph/FrameAnchors.h`):
 
-| Field | What it does |
-| --- | --- |
-| `id` | `"cs.<feature>"`. It must be in a step of the recipe table, or the game stops and names it. |
-| `passes` | `PassDesc`s: `name`, `anchor`, `order`, `kind` (`Compute`, `Copy`, `Render`), `queue`, `make`, `atExecution`. |
-| `registerResources` | Registers the client's resources with the graph, at each build. |
-| `commit` | On the render owner, each run: writes the run's latches and opens gates. |
-| `gates` | The client's run gates. They are closed before each commit. |
-| `active`, `declared` | Whether the client works this run, or this frame. Off, its passes record only barriers. |
-| `executed` | Called after the stage with this commit's values was submitted. The signal that work reached the GPU. |
-| `sharedConstants` | The stage copies CS's shared constant buffers into graph buffers for the client. |
+| Field                | What it does                                                                                                  |
+| -------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `id`                 | `"cs.<feature>"`. It must be in a step of the recipe table, or the game stops and names it.                   |
+| `passes`             | `PassDesc`s: `name`, `anchor`, `order`, `kind` (`Compute`, `Copy`, `Render`), `queue`, `make`, `atExecution`. |
+| `registerResources`  | Registers the client's resources with the graph, at each build.                                               |
+| `commit`             | On the render owner, each run: writes the run's latches and opens gates.                                      |
+| `gates`              | The client's run gates. They are closed before each commit.                                                   |
+| `active`, `declared` | Whether the client works this run, or this frame. Off, its passes record only barriers.                       |
+| `executed`           | Called after the stage with this commit's values was submitted. The signal that work reached the GPU.         |
+| `sharedConstants`    | The stage copies CS's shared constant buffers into graph buffers for the client.                              |
 
 ### Where it runs and in what order
 
@@ -166,13 +166,13 @@ bool FooPasses::Setup()
 
 ### Conditions
 
-| What changes | Where it goes |
-| --- | --- |
-| A value, every frame | The latch |
+| What changes                                                                        | Where it goes                                                                                  |
+| ----------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| A value, every frame                                                                | The latch                                                                                      |
 | Whether a pass has work, with the run or the game world (weather, location, combat) | A run gate. If memory matters, the texture also exists only while needed (`Frame::ExistsWhen`) |
-| Whether the whole client takes part in a frame | `declared` |
-| Which passes or shaders there are, when the user changes a setting | The client's key |
-| Something that must happen once (a reset, a first fill, a capture) | A gate entry the commit opens while a `Frame::OneShot` is due |
+| Whether the whole client takes part in a frame                                      | `declared`                                                                                     |
+| Which passes or shaders there are, when the user changes a setting                  | The client's key                                                                               |
+| Something that must happen once (a reset, a first fill, a capture)                  | A gate entry the commit opens while a `Frame::OneShot` is due                                  |
 
 - **A closed gate** gives zero groups or vertices, so the kept recording stays valid and does nothing (`src/RenderGraph/RunGate.h`).
 - **A `OneShot`** (`src/RenderGraph/Frame/OneShot.h`) completes when the stage is submitted. After a dropped frame it is still due, and it is due
@@ -220,35 +220,35 @@ copies the values into a block once per update, and every render of that snapsho
 1. Add an id to `Snapshot::BlockId` (`src/Snapshot/FrameSnapshot.h`).
 2. Declare the block: plain values, no engine pointers.
 
-   ```cpp
-   struct Block
-   {
-   	static constexpr Snapshot::BlockId kId = Snapshot::BlockId::MyFeature;
-   	float cloudiness = 0.0f;
-   	bool operator==(const Block&) const = default;
-   };
-   ```
+    ```cpp
+    struct Block
+    {
+    	static constexpr Snapshot::BlockId kId = Snapshot::BlockId::MyFeature;
+    	float cloudiness = 0.0f;
+    	bool operator==(const Block&) const = default;
+    };
+    ```
 
 3. Register a capture in `PostPostLoad`, and read the engine in it through `CS_ENGINE_READ`. It runs on the game thread.
 
-   ```cpp
-   void MyFeature::PostPostLoad() { Snapshot::RegisterCapture(&MyFeature::Capture); }
+    ```cpp
+    void MyFeature::PostPostLoad() { Snapshot::RegisterCapture(&MyFeature::Capture); }
 
-   void MyFeature::Capture(Snapshot::Builder& a_builder)
-   {
-   	Block block{};
-   	if (const auto* sky = CS_ENGINE_READ(Sky, CapturePoint, globals::game::sky))
-   		block.cloudiness = GetCloudiness(*sky);
-   	a_builder.Set(std::move(block));
-   }
-   ```
+    void MyFeature::Capture(Snapshot::Builder& a_builder)
+    {
+    	Block block{};
+    	if (const auto* sky = CS_ENGINE_READ(Sky, CapturePoint, globals::game::sky))
+    		block.cloudiness = GetCloudiness(*sky);
+    	a_builder.Set(std::move(block));
+    }
+    ```
 
 4. Read it in the client's `commit` and write it to the latch. It is null before the first capture.
 
-   ```cpp
-   const Block* block = Snapshot::CurrentBlock<Block>();
-   latch->WriteValue(RenderGraph::RunGate::Current(), 0, Constants{ .cloudiness = block ? block->cloudiness : 0.0f });
-   ```
+    ```cpp
+    const Block* block = Snapshot::CurrentBlock<Block>();
+    latch->WriteValue(RenderGraph::RunGate::Current(), 0, Constants{ .cloudiness = block ? block->cloudiness : 0.0f });
+    ```
 
 A render can repeat a snapshot or skip one. An animation that follows game time uses `GameStep()`, not a count of renders
 ([render-thread.md](./render-thread.md), "The rules that keep it correct"). `src/Features/AtmosphericOptics.cpp` is a complete example.
@@ -262,11 +262,11 @@ size. A new size is a new version, made off the render thread, and needs no buil
 buffer). A resource of fixed size can be a plain `Texture2D`, `Texture3D` or `StructuredBuffer` (`src/RenderGraph/GraphResources.h`): register it with
 `Register(graph)` in `registerResources` and declare `Graph()`. Each states its lifetime:
 
-| `Lifetime` | Contents | Shares memory |
-| --- | --- | --- |
-| `Transient` | written before any read, every frame; read only in that frame | yes, unless exported |
-| `History` | read in a later frame | never |
-| `Persistent` | written once, or when a setting changes | never |
+| `Lifetime`   | Contents                                                      | Shares memory        |
+| ------------ | ------------------------------------------------------------- | -------------------- |
+| `Transient`  | written before any read, every frame; read only in that frame | yes, unless exported |
+| `History`    | read in a later frame                                         | never                |
+| `Persistent` | written once, or when a setting changes                       | never                |
 
 - A transient's first use in a frame must be a write. Before it, the memory holds another resource's data.
 - A history is born zeroed, so it needs no clear pass. `Options::birth` sets other first contents (`Frame::Birth`).

@@ -8,9 +8,9 @@
 // one, so nothing waits for this pass.
 
 #include "Common/LinearDispatch.hlsli"
-#include "SceneRenderer/CullEye.hlsli"
 #include "DrawcallLimitFix/PortalPrograms.hlsli"
 #include "DrawcallLimitFix/PortalQueries.hlsli"
+#include "SceneRenderer/CullEye.hlsli"
 
 // Must match FadeStateConstants (Features/Fades/FadeLayout.h).
 cbuffer FadeStateConstants : register(b0)
@@ -20,15 +20,15 @@ cbuffer FadeStateConstants : register(b0)
 	uint FrameIndex;   // StructuredBuffer<FadeFrame>, one row
 	uint LatchIndex;   // ByteAddressBuffer, the depth segment's BuildDrawsLatch
 	uint LatchOffset;
-	uint ReservedLogWord;    // unused
-	uint OutIndex0;          // RWStructuredBuffer<FadeNodeState>, published states of even frames
-	uint OutIndex1;          // and of the odd
+	uint ReservedLogWord;       // unused
+	uint OutIndex0;             // RWStructuredBuffer<FadeNodeState>, published states of even frames
+	uint OutIndex1;             // and of the odd
 	uint ReservedProgramsWord;  // the programs are the depth latch's portalProgramsIndex
-	uint RootProgramsIndex;  // StructuredBuffer<uint>, each root's program, or kPortalNoProgram for frustum only
-	uint AnimatedIndex;      // StructuredBuffer<uint>, per root the scene frame whose animation batch updated it
-	uint EventsIndex;        // RWStructuredBuffer<uint>, the write-back's events after a count word
-	uint ReportedIndex;      // RWStructuredBuffer<uint2>, per root the generation and milestone last reported
-	uint EventCapacity;      // the events the list holds
+	uint RootProgramsIndex;     // StructuredBuffer<uint>, each root's program, or kPortalNoProgram for frustum only
+	uint AnimatedIndex;         // StructuredBuffer<uint>, per root the scene frame whose animation batch updated it
+	uint EventsIndex;           // RWStructuredBuffer<uint>, the write-back's events after a count word
+	uint ReportedIndex;         // RWStructuredBuffer<uint2>, per root the generation and milestone last reported
+	uint EventCapacity;         // the events the list holds
 	uint PortalQueriesIndex;
 	uint PortalResultsIndex;
 }

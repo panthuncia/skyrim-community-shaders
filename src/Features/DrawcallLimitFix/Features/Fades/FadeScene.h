@@ -3,16 +3,16 @@
 // Fades' render side. FadeScene holds the per-scene GPU resources for fade roots.
 // FadeWriteBack carries fade events read back from the GPU to the main thread, which writes them into engine nodes.
 
+#include "Features/DrawcallLimitFix/Features/Fades/FadeLayout.h"
+#include "Features/DrawcallLimitFix/Features/Fades/FadeRecords.h"
+#include "Features/DrawcallLimitFix/Features/Portals/PortalBatch.h"
 #include "SceneRenderer/Api/Feature.h"
 #include "SceneRenderer/Render/Payload/Versioned.h"
 #include "SceneRenderer/Render/Readback/Readbacks.h"
 #include "SceneRenderer/Scene/Model/Records.h"
-#include "Features/DrawcallLimitFix/Features/Fades/FadeLayout.h"
-#include "Features/DrawcallLimitFix/Features/Fades/FadeRecords.h"
-#include "Features/DrawcallLimitFix/Features/Portals/PortalBatch.h"
 
-#include "RenderGraph/ComputeProgram.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include "RenderGraph/ComputeProgram.h"
 #include <ORGModuleServices/GrowableBufferTypes.h>
 #include <Render/Runtime/PushStack.h>
 #include <Resources/Buffers/Buffer.h>
@@ -82,7 +82,7 @@ namespace DCLF::Features::Fades
 				std::uint32_t levels = 0;
 				float blend = 0.0f;
 			};
-			std::uint64_t publication = 0;          // oldest publication among the stores' tables
+			std::uint64_t publication = 0;           // oldest publication among the stores' tables
 			std::shared_ptr<const void> retirement;  // the oldest publication's retirement node, which also holds every newer one
 			std::shared_ptr<const SceneTables> tables;
 			std::vector<Store> stores;
@@ -135,8 +135,8 @@ namespace DCLF::Features::Fades
 		const Draws::Versioned& FadeStatesRead(std::uint64_t a_render) const { return fadeStatesOut[(a_render + 1) & 1]; }
 		// Render thread. Per parity, the published version FadeStateCS last wrote, held until it writes the parity again.
 		std::array<org::services::NamedEntry, 2> fadeStatesWritten;
-		std::uint32_t fadeStatesLastSlot = 0;   // the parity it wrote last
-		std::uint64_t fadeStatesStepped = 0;    // the serial of the step-state version it last stepped roots in
+		std::uint32_t fadeStatesLastSlot = 0;  // the parity it wrote last
+		std::uint64_t fadeStatesStepped = 0;   // the serial of the step-state version it last stepped roots in
 		// Render thread. FadeFrame::carryIndex's published version, held for the render that reads it, and that render's serial.
 		org::services::NamedEntry fadeStatesCarry;
 		std::uint64_t fadeStatesCarryRender = ~0ull;

@@ -124,8 +124,8 @@ public:
 	{
 		static constexpr Snapshot::BlockId kId = Snapshot::BlockId::InteriorSun;
 
-		bool interior = false;    // the TES has an interior cell
-		bool cellHasSun = false;  // CellHasSun of that cell
+		bool interior = false;         // the TES has an interior cell
+		bool cellHasSun = false;       // CellHasSun of that cell
 		bool unculledCasters = false;  // Settings::ForceDoubleSidedRendering
 		// The settings of the same names, for the window entry maps.
 		bool windows = false;  // Settings::WindowShadows

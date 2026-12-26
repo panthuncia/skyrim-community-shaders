@@ -4,10 +4,10 @@
 #include "Features/TerrainBlending/TerrainBlendingPasses.h"
 
 #include "Diagnostics/Capture/Helpers.h"
+#include "EnginePorts/Tripwire/Tripwire.h"
 #include "ExtendedMaterials.h"
 #include "Globals.h"
 #include "I18n/I18n.h"
-#include "EnginePorts/Tripwire/Tripwire.h"
 #include "ShaderCache.h"
 #include "State.h"
 #include "Utils/GpuBlock.h"

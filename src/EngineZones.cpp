@@ -12,33 +12,33 @@ namespace EngineZones
 
 #else
 
-#include "RenderGraph/Native/WaterEffects.h"
-#include "EnginePorts/Scaleform/Scaleform.h"
-#include "RenderGraph/Frame/FrameDescription.h"
-#include "RenderGraph/Frame/FrameDriver.h"
-#include "Utils/Clocks.h"
-#include "Utils/EngineCalls.h"
-#include "Utils/Runtime.h"
-#include "Utils/Switches.h"
-#include "Scheduling/EngineJobs.h"
-#include "Snapshot/EngineReads.h"
-#include "StallProbe.h"
-#include "Testing/Testing.h"
+#	include "EnginePorts/Scaleform/Scaleform.h"
+#	include "RenderGraph/Frame/FrameDescription.h"
+#	include "RenderGraph/Frame/FrameDriver.h"
+#	include "RenderGraph/Native/WaterEffects.h"
+#	include "Scheduling/EngineJobs.h"
+#	include "Snapshot/EngineReads.h"
+#	include "StallProbe.h"
+#	include "Testing/Testing.h"
+#	include "Utils/Clocks.h"
+#	include "Utils/EngineCalls.h"
+#	include "Utils/Runtime.h"
+#	include "Utils/Switches.h"
 
-#include <algorithm>
-#include <array>
-#include <atomic>
-#include <cstdint>
-#include <cstring>
-#include <deque>
-#include <initializer_list>
-#include <string>
-#include <utility>
-#include <vector>
+#	include <algorithm>
+#	include <array>
+#	include <atomic>
+#	include <cstdint>
+#	include <cstring>
+#	include <deque>
+#	include <initializer_list>
+#	include <string>
+#	include <utility>
+#	include <vector>
 
-#ifdef TRACY_ENABLE
-#	include <Tracy/TracyC.h>
-#endif
+#	ifdef TRACY_ENABLE
+#		include <Tracy/TracyC.h>
+#	endif
 
 namespace EngineZones
 {
@@ -48,8 +48,8 @@ namespace EngineZones
 
 		enum class Role : std::uint8_t
 		{
-			Render,   // an engine render function itself: work CS must port
-			Helper,   // bookkeeping, setup and helpers around it
+			Render,         // an engine render function itself: work CS must port
+			Helper,         // bookkeeping, setup and helpers around it
 			Producer,       // game-side work the frame's data comes from; counts as render until CS owns what it draws
 			MenuScene,      // a menu's UI3DSceneManager::Render: a producer, since CS draws that menu's scene
 			WaterProducer,  // a render call inside TESWaterSystem::Update that native records on the game thread (Native/WaterEffects.h)
@@ -458,14 +458,14 @@ namespace EngineZones
 			{ 36564, 0x9BF, 0x9D1 },  // Scene cull (in Main::Update)
 			{ 36564, 0xA97, 0xAA9 },  // Main::DrawFrame (in Main::Update)
 			{ 36564, 0xAAD, 0xABF },  // WaitForFrameJobs (in Main::Update)
-			{ 39039, 0x6E, 0x74 },  // AE 52624 (in ServingThread::RunLoadingScreen)
-			{ 39039, 0x91, 0x97 },  // Renderer::ApplyState #1 (in ServingThread::RunLoadingScreen)
-			{ 39039, 0xA2, 0xA8 },  // AE 82082 (in ServingThread::RunLoadingScreen)
-			{ 39039, 0xAE, 0xB4 },  // AE 82083 (in ServingThread::RunLoadingScreen)
-			{ 39039, 0xB3, 0xB9 },  // AE 52950 (in ServingThread::RunLoadingScreen)
-			{ 39039, 0xBB, 0xC1 },  // AE 52952 (in ServingThread::RunLoadingScreen)
-			{ 39039, 0xC8, 0xCE },  // Renderer::Lock (in ServingThread::RunLoadingScreen)
-			{ 39039, 0xEB, 0xF1 },  // Renderer::Begin (in ServingThread::RunLoadingScreen)
+			{ 39039, 0x6E, 0x74 },    // AE 52624 (in ServingThread::RunLoadingScreen)
+			{ 39039, 0x91, 0x97 },    // Renderer::ApplyState #1 (in ServingThread::RunLoadingScreen)
+			{ 39039, 0xA2, 0xA8 },    // AE 82082 (in ServingThread::RunLoadingScreen)
+			{ 39039, 0xAE, 0xB4 },    // AE 82083 (in ServingThread::RunLoadingScreen)
+			{ 39039, 0xB3, 0xB9 },    // AE 52950 (in ServingThread::RunLoadingScreen)
+			{ 39039, 0xBB, 0xC1 },    // AE 52952 (in ServingThread::RunLoadingScreen)
+			{ 39039, 0xC8, 0xCE },    // Renderer::Lock (in ServingThread::RunLoadingScreen)
+			{ 39039, 0xEB, 0xF1 },    // Renderer::Begin (in ServingThread::RunLoadingScreen)
 			{ 39039, 0x144, 0x14A },  // AE 107177 (in ServingThread::RunLoadingScreen)
 			{ 39039, 0x18E, 0x194 },  // Renderer::ApplyState #2 (in ServingThread::RunLoadingScreen)
 			{ 39039, 0x19A, 0x1A0 },  // MenuManager::DrawInterface (in ServingThread::RunLoadingScreen)
@@ -622,16 +622,16 @@ namespace EngineZones
 			std::uintptr_t ret;
 			std::int64_t start;  // QPC at the call, for a timed site
 			std::size_t site;
-#ifdef TRACY_ENABLE
+#	ifdef TRACY_ENABLE
 			TracyCZoneCtx ctx;
 			bool tracy;
-#endif
+#	endif
 		};
 		thread_local std::vector<ZoneFrame> t_zones;
-#ifdef TRACY_ENABLE
+#	ifdef TRACY_ENABLE
 		std::array<___tracy_source_location_data, kCount> g_locations{};
 		bool g_tracyZones = false;
-#endif
+#	endif
 		std::uintptr_t g_exitStub = 0;
 		// Each timed site's stall probe slot, kUntimed for the others. Set at install, before the stubs are placed.
 		constexpr std::uint32_t kUntimed = UINT32_MAX;
@@ -724,18 +724,18 @@ namespace EngineZones
 		std::uintptr_t ZoneEnter(std::uintptr_t a_site, std::uintptr_t* a_return) noexcept
 		{
 			const bool timed = g_slots[a_site] != kUntimed;
-#ifdef TRACY_ENABLE
+#	ifdef TRACY_ENABLE
 			const bool tracy = g_tracyZones && TracyIsConnected;
-#else
+#	else
 			constexpr bool tracy = false;
-#endif
+#	endif
 			if (timed || tracy) {
 				ZoneFrame frame{ *a_return, timed ? Util::ClockTicks() : 0, a_site };
-#ifdef TRACY_ENABLE
+#	ifdef TRACY_ENABLE
 				frame.tracy = tracy;
 				if (tracy)
 					frame.ctx = ___tracy_emit_zone_begin(&g_locations[a_site], 1);
-#endif
+#	endif
 				t_zones.push_back(frame);
 				*a_return = g_exitStub;
 			}
@@ -746,10 +746,10 @@ namespace EngineZones
 		{
 			const auto frame = t_zones.back();
 			t_zones.pop_back();
-#ifdef TRACY_ENABLE
+#	ifdef TRACY_ENABLE
 			if (frame.tracy)
 				___tracy_emit_zone_end(frame.ctx);
-#endif
+#	endif
 			if (frame.start) {
 				const auto now = Util::ClockTicks();
 				StallProbe::SiteTime(g_slots[frame.site], now - frame.start);
@@ -924,15 +924,15 @@ namespace EngineZones
 		// A site's stub is at most 70 bytes; the zone stubs take about 300.
 		trampoline.create(kCount * 80 + 512);
 		std::uintptr_t zoneEnter = 0;
-#ifdef TRACY_ENABLE
+#	ifdef TRACY_ENABLE
 		g_tracyZones = zones;
 		if (zones)
 			for (std::size_t i = 0; i < kCount; ++i)
 				g_locations[i] = { kSites[i].name, kSites[i].name, __FILE__, static_cast<std::uint32_t>(i), 0 };
 		const bool zoneStubs = zones || probe;
-#else
+#	else
 		const bool zoneStubs = probe;
-#endif
+#	endif
 		if (zoneStubs) {
 			g_exitStub = PlaceZoneExit(trampoline);
 			zoneEnter = PlaceZoneEnter(trampoline);
@@ -988,11 +988,11 @@ namespace EngineZones
 		g_installed.store(true, std::memory_order_release);
 		// So CS's own calls through these sites are not counted as the engine's.
 		Util::g_callStubTarget.store(&StubTarget, std::memory_order_release);
-#ifdef TRACY_ENABLE
+#	ifdef TRACY_ENABLE
 		const char* withZones = zones ? ", with Tracy zones" : "";
-#else
+#	else
 		const char* withZones = "";
-#endif
+#	endif
 		if (probe)
 			logger::info("[EngineZones] {} sites timed for the stall probe", g_timedSlots);
 		logger::info("[EngineZones] {} of {} engine call sites counted{}{}", written, kCount, withZones,

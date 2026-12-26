@@ -6,8 +6,8 @@
 #include "RenderGraph/Backend.h"
 #include "RenderGraph/BufferRefs.h"
 #include "RenderGraph/ImageRegistry.h"
-#include "Utils/Switches.h"
 #include "Utils/Align.h"
+#include "Utils/Switches.h"
 
 #include <Resources/ExternalTextureResource.h>
 #include <Resources/TextureDescription.h>
@@ -194,7 +194,7 @@ namespace RenderGraph
 		struct ImportedBuffer
 		{
 			rhi::ResourcePtr resource;
-			std::uint64_t bytes = 0;  // what the import's views cover on Vulkan, D3D12 imports the whole resource
+			std::uint64_t bytes = 0;      // what the import's views cover on Vulkan, D3D12 imports the whole resource
 			std::uint64_t base = 0;       // the import's device address on Vulkan
 			std::uint64_t described = 0;  // the buffer's start as described at import, which differs for a reused handle value
 		};
@@ -235,8 +235,9 @@ namespace RenderGraph
 			const std::uint64_t base = a_address >= a_offset ? a_address - a_offset : 0;
 			if (imported && !Backend::IsD3D12() && a_address && imported->described && imported->described != base) {
 				if (LogImportMismatch())
-					logger::error("[ORG] the cached import of VkBuffer 0x{:x} was of a buffer at 0x{:x}, but the buffer described now starts at 0x{:x} "
-								  "(offset {}, address 0x{:x}) from {}:{}: a reused handle; imported again",
+					logger::error(
+						"[ORG] the cached import of VkBuffer 0x{:x} was of a buffer at 0x{:x}, but the buffer described now starts at 0x{:x} "
+						"(offset {}, address 0x{:x}) from {}:{}: a reused handle; imported again",
 						a_buffer, imported->described, base, a_offset, a_address, std::filesystem::path(a_where.file_name()).filename().string(), a_where.line());
 				imported.reset();
 			}

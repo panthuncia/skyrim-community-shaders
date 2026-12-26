@@ -1,8 +1,8 @@
 #pragma once
 
-#include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "Features/DrawcallLimitFix/Features/Portals/PortalProgramModel.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include "SceneRenderer/EngineAccess/EngineAccess.h"
 
 #include <array>
 #include <cmath>
@@ -14,14 +14,14 @@ namespace DCLF::PortalShapes
 {
 	using Engine::At;
 
-	constexpr std::size_t kSceneNodeGraph = 0x228;          // ShadowSceneNode: its BSPortalGraph
+	constexpr std::size_t kSceneNodeGraph = 0x228;  // ShadowSceneNode: its BSPortalGraph
 
 	// BSOcclusionShape (and BSOcclusionPlane, BSPortal, BSOcclusionBox).
 	constexpr std::size_t kShapeCentre = 0x10;
 	constexpr std::size_t kShapeRotation = 0x1C;  // M[r][c] at +0x1C + 4 * (3r + c)
 	constexpr std::size_t kShapeHalfX = 0x48;     // a plane's half extents; a box's extents at +0x48, +0x4C, +0x50
 	constexpr std::size_t kShapeHalfY = 0x4C;
-	constexpr std::size_t kBoxBound = 0x198;      // BSMultiBoundShape*
+	constexpr std::size_t kBoxBound = 0x198;  // BSMultiBoundShape*
 	constexpr std::array<std::size_t, 4> kPlaneLinks{ 0xF8, 0x100, 0x108, 0x110 };
 	constexpr std::size_t kPlaneTwoSided = 0xF4;  // a plane's byte: nonzero, FUN_140e242d0 passes it whichever side the eye is on
 	constexpr std::size_t kPortalRoomA = 0x118, kPortalRoomB = 0x120, kPortalShared = 0x128;
@@ -40,14 +40,14 @@ namespace DCLF::PortalShapes
 	constexpr float kLightFrustum[6]{ -0.5f, 0.5f, 0.5f, -0.5f, 1.0f, 2.0f };
 	constexpr float kLightViewport[4]{ 0.0f, 1.0f, 1.0f, 0.0f };
 
+	using PortalModel::Dist;
+	using PortalModel::IsOpen;
+	using PortalModel::IsTest;
 	using PortalModel::kAnd;
 	using PortalModel::kClose;
 	using PortalModel::kOccluderTest;
 	using PortalModel::kOr;
 	using PortalModel::kPortalTest;
-	using PortalModel::IsOpen;
-	using PortalModel::IsTest;
-	using PortalModel::Dist;
 	using PortalModel::PlaneFromPoints;
 
 	/** @brief BSOcclusionShape vfunc 0x25: a plane (or portal), else a box. */

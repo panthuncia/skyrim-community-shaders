@@ -11,11 +11,11 @@
 // volk must precede every Vulkan header in this translation unit.
 #include <rhi_interop_vulkan.h>
 
-#include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "EnginePorts/Textures/GpuTextures.h"
-#include "SceneRenderer/Render/FrameDriver.h"
 #include "Features/DrawcallLimitFix/Features/Precipitation/Precipitation.h"
+#include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/Render/Dropped.h"
+#include "SceneRenderer/Render/FrameDriver.h"
 #include "Snapshot/EngineReads.h"
 #include "Snapshot/FrameCamera.h"
 #include "Snapshot/PrecipitationOcclusion.h"
@@ -23,21 +23,21 @@
 #include "Snapshot/Publication.h"
 
 #include "Deferred.h"
+#include "EnginePorts/Pipeline/Descriptions.h"
+#include "EnginePorts/Targets/TargetRef.h"
+#include "EnginePorts/Tripwire/Tripwire.h"
+#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "Features/LightLimitFix.h"
 #include "Features/RealRain.h"
 #include "Features/RealRain/RealRainPasses.h"
 #include "Features/WindFeature.h"
 #include "Globals.h"
-#include "RenderGraph/Native/WorldPass.h"
-#include "EnginePorts/Pipeline/Descriptions.h"
-#include "EnginePorts/Targets/TargetRef.h"
-#include "EnginePorts/Tripwire/Tripwire.h"
 #include "RenderGraph/Frame/Variables.h"
 #include "RenderGraph/FrameAnchors.h"
+#include "RenderGraph/Native/WorldPass.h"
 #include "RenderGraph/PublishedResources.h"
 #include "State.h"
 #include "Utils/Logging.h"
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 
 #include <rhi_helpers.h>
 
@@ -290,9 +290,9 @@ namespace DCLF::Features::Precipitation
 			std::array<std::byte, Water::kStrictLightBytes> strictLights{};
 			Deferred::DirectionalShadowLightData directionalShadow{};
 			Integrations::PhysicalSky::LatchedHandles physSky;
-			RainConstants rain{};                    // but its index count
+			RainConstants rain{};                   // but its index count
 			ID3D11BlendState* rainBlend = nullptr;  // Real Rain's, or null for the engine's
-			double behind = 0.0;                     // game seconds the drawn frame is behind the ticket
+			double behind = 0.0;                    // game seconds the drawn frame is behind the ticket
 		};
 
 		/**

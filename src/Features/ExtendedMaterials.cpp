@@ -3,8 +3,8 @@
 #include "EngineFixes/LandscapeSeamsFix.h"
 #include "EnginePorts/Textures/HeightBounds.h"
 #include "Features/DrawcallLimitFix.h"
-#include "Features/ExtendedMaterials/TerrainVTPasses.h"
 #include "Features/ExtendedMaterials/TerrainPages.h"
+#include "Features/ExtendedMaterials/TerrainVTPasses.h"
 #include "Snapshot/EngineReads.h"
 #include "Snapshot/Publication.h"
 

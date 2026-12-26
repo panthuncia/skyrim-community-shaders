@@ -3,8 +3,8 @@
 #include "EnginePorts/Tripwire/Tripwire.h"
 #include "EnginePorts/Tripwire/TripwireHandles.h"
 #include "RenderGraph/Native/Native.h"
-#include "Utils/Switches.h"
 #include "Utils/D3D.h"
+#include "Utils/Switches.h"
 
 #include <d3d11_1.h>
 

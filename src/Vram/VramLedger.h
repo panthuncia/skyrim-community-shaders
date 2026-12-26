@@ -73,7 +73,7 @@ namespace Vram
 	{
 		std::vector<Row> rows;
 		std::vector<Heap> heaps;
-		std::vector<Line> reconciliation;  // device-local heaps, from driver usage down to resources
+		std::vector<Line> reconciliation;          // device-local heaps, from driver usage down to resources
 		std::vector<Line> nonLocalReconciliation;  // the other heaps (system memory the GPU maps), the same way
 		bool hasGraph = false;
 	};

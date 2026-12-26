@@ -2,8 +2,8 @@
 
 // The index pool's copy pass, made for the main and shadow epochs.
 
-#include "SceneRenderer/Render/Internal.h"
 #include "SceneRenderer/Extensions/PassContext.h"
+#include "SceneRenderer/Render/Internal.h"
 
 #include <Render/PassBuilders.h>
 

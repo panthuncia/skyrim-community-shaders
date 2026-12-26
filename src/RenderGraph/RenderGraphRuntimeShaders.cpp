@@ -158,8 +158,9 @@ void RenderGraphRuntime::ServicePipelineReload()
 	}
 	if (result.finished) {
 		const auto outcome = registry.LastReload();
-		logger::info("[ORG] shader reload: {} of {} pipelines rebuilt ({} failed, {} unchanged) in {:.2f} s off the render thread; {} new versions at pipeline "
-					 "generation {}",
+		logger::info(
+			"[ORG] shader reload: {} of {} pipelines rebuilt ({} failed, {} unchanged) in {:.2f} s off the render thread; {} new versions at pipeline "
+			"generation {}",
 			outcome.rebuilt, outcome.entries, outcome.failed, outcome.unchanged, outcome.seconds, result.published, outcome.generation);
 		for (const auto& error : outcome.errors)
 			logger::error("[ORG] shader reload: {} (it keeps its pipeline)", error.substr(0, 2000));

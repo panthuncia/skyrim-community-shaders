@@ -19,7 +19,7 @@ namespace SceneRenderer
 {
 	// The Effect family's slot must match Records.h's effect key bits.
 	static_assert(ProgramFamilySlotOf(Api::ProgramFamily::Effect).keyBit == kRasterEffect &&
-	                  ProgramFamilySlotOf(Api::ProgramFamily::Effect).spareShift == kRasterLightingSpareShift,
+					  ProgramFamilySlotOf(Api::ProgramFamily::Effect).spareShift == kRasterLightingSpareShift,
 		"the Effect family's slot is not Records.h's kRasterEffect and kRasterLightingSpareShift");
 	static_assert(ProgramFamilySlotOf(Api::ProgramFamily::Water).keyBit == kRasterWater, "the Water family's slot is not Records.h's kRasterWater");
 	static_assert(ProgramFamilySlotOf(Api::ProgramFamily::ParticleShader).keyBit == kRasterParticleShader,
@@ -456,7 +456,7 @@ namespace SceneRenderer
 		/** @brief The pipeline lane. Counts a new Lighting program's runtime pair against its lookup pair. */
 		void NoteRuntimePair(const ProgramDescriptors& a_descriptors);
 		ankerl::unordered_dense::map<ProgramDescriptors, std::uint32_t, ProgramDescriptorsHash> programIds;
-		std::vector<ProgramDescriptors> programDescriptors;  // by id
+		std::vector<ProgramDescriptors> programDescriptors;                       // by id
 		ankerl::unordered_dense::map<std::uint64_t, std::uint32_t> runtimePairs;  // Lighting programs per lookup pair, this sources generation
 
 		ankerl::unordered_dense::map<std::uint64_t, std::unique_ptr<Entry>> entries;

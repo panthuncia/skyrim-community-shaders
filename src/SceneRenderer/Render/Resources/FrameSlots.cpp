@@ -1,12 +1,12 @@
 // The main pass's captured targets, the frame data's buffers, and the names of the frame constants buffer's parts.
-#include "SceneRenderer/Render/Internal.h"
 #include "Deferred.h"
-#include "RenderGraph/Native/WorldPass.h"
 #include "EnginePorts/Tripwire/Tripwire.h"
 #include "RenderGraph/Fatal.h"
+#include "RenderGraph/Native/WorldPass.h"
 #include "RenderGraph/Relocation/Holders.h"
-#include "Snapshot/EngineReads.h"
 #include "SceneRenderer/Extensions/Registry.h"
+#include "SceneRenderer/Render/Internal.h"
+#include "Snapshot/EngineReads.h"
 #include "Snapshot/FrameCamera.h"
 
 #include <OpenRenderGraph/Host/HostAccess.h>
@@ -54,7 +54,8 @@ namespace SceneRenderer::Draws
 				const rhi::DescriptorSlot& slot = views->slots[f * kFrameTableSlots + a_block];
 				const bool face = a_faceBlocks && a_register == kPerFrameVertexRegister;
 				// The shared light block is half a slot.
-				const std::uint64_t bytes = face ? a_faceStride : a_pixel && a_register == 3 ? kSharedLightBlockBytes : kFrameSlotBytes;
+				const std::uint64_t bytes = face ? a_faceStride : a_pixel && a_register == 3 ? kSharedLightBlockBytes :
+				                                                                               kFrameSlotBytes;
 				const std::uint64_t offset = face ? std::uint64_t(f) * a_faceStride : FrameBlockOffset(a_pixel, a_register);
 				const rhi::CbvDesc desc{ .byteOffset = offset, .byteSize = static_cast<std::uint32_t>(bytes) };
 				if (a_device.CreateConstantBufferView(slot, face ? faceBlocks : constants, desc) != rhi::Result::Ok) {
@@ -133,10 +134,10 @@ namespace SceneRenderer::Draws
 		if (slot == kFrameSlotSharedLight)
 			return within < kSharedLightBlockBytes ? "frame constants: zero block" : "frame constants: shared light block (PS b3)";
 		if (slot == kFrameSlotLighting)
-			return within < sizeof(FrameLighting)                                   ? "frame constants: frame lighting" :
-			       within < sizeof(FrameLighting) + sizeof(LodFadeFrame)           ? "frame constants: LOD fade frame" :
-			       within < kExtrasPixelFrameOffset % kFrameSlotBytes               ? "frame constants: unused rows" :
-			                                                                         "frame constants PS b13 (extras frame)";
+			return within < sizeof(FrameLighting)                        ? "frame constants: frame lighting" :
+			       within < sizeof(FrameLighting) + sizeof(LodFadeFrame) ? "frame constants: LOD fade frame" :
+			       within < kExtrasPixelFrameOffset % kFrameSlotBytes    ? "frame constants: unused rows" :
+			                                                               "frame constants PS b13 (extras frame)";
 		if (slot == kFrameSlotRecord)
 			return "frame constants: frame record";
 		return "frame constants: ?";

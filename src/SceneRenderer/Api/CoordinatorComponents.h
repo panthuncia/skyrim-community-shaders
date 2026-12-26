@@ -63,7 +63,7 @@ namespace SceneRenderer::Api
 		bool known = false;
 		const void* parent = nullptr;  // null for a root
 		const void* rtti = nullptr;
-		std::uint32_t kind = 0;        // kMirroredKind* bits
+		std::uint32_t kind = 0;                 // kMirroredKind* bits
 		std::span<const void* const> children;  // by engine slot, null slots kept, in OnVisible order
 		std::span<const void* const> captured;  // the node capture contribution's list, only for kMirroredKindCaptured
 	};

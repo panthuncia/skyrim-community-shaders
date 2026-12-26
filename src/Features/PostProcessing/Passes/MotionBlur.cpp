@@ -83,9 +83,7 @@ namespace PostChain
 			{
 				using namespace RenderGraph::Frame;
 				// One texel while the effect is off (the existence rule), so it holds no memory then.
-				horizontal = DeclareTexture2D("PostProcessing::MotionBlur::Horizontal", DependsOn(Vars::DisplaySize()),
-					[](const Inputs& a_in) { return GridDesc((std::max)(a_in.Get(Vars::DisplaySize()).height, 1u)); },
-					GraphResources::Options{ .lifetime = GraphResources::Lifetime::History }, ExistsWhen(a_feature.enabled));
+				horizontal = DeclareTexture2D("PostProcessing::MotionBlur::Horizontal", DependsOn(Vars::DisplaySize()), [](const Inputs& a_in) { return GridDesc((std::max)(a_in.Get(Vars::DisplaySize()).height, 1u)); }, GraphResources::Options{ .lifetime = GraphResources::Lifetime::History }, ExistsWhen(a_feature.enabled));
 			}
 
 			const char* Update(PostProcessFeature&, std::vector<std::uint64_t>&) override

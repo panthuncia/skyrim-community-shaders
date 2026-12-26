@@ -11,7 +11,7 @@ namespace SceneRenderer::Scene
 		struct HeldMaterial
 		{
 			std::unique_ptr<MaterialPort::HeldSnapshot> held;
-			bool listed = false;      // on materialsCaptured since the last RewriteCapturedMaterials (each material once)
+			bool listed = false;  // on materialsCaptured since the last RewriteCapturedMaterials (each material once)
 		};
 		ankerl::unordered_dense::map<const RE::BSShaderMaterial*, HeldMaterial> materialSnapshots;
 		// Held captures of materials no mirror property names, let go once every event numbered before them is applied.
@@ -77,7 +77,7 @@ namespace SceneRenderer::Scene
 			std::uint32_t probePass = 0;
 			bool probeValid = false;
 			bool probeFailed = false;  // its last evaluation failed (an Advanced Skin key not set up): the next slot noted replaces it
-			MaterialRecord applied;  // the frame components last written into its slots
+			MaterialRecord applied;    // the frame components last written into its slots
 			bool appliedValid = false;
 		};
 		ankerl::unordered_dense::map<std::uint32_t, MaterialSignature> materialSignatures;

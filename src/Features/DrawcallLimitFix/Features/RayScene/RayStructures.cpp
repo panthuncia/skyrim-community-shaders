@@ -65,9 +65,9 @@ namespace DCLF::Features::RayScene
 		constexpr float kMeasureStep = 1024.0f;
 		constexpr auto kBottomFlags = static_cast<rhi::RayTracingAccelerationStructureBuildFlags>(rhi::RTASBuild_AllowCompaction | rhi::RTASBuild_PreferFastTrace);
 
-		Api::SceneResourcesId resourcesId;                                                                                 // install
+		Api::SceneResourcesId resourcesId;                                                                                                                                                                       // install
 		Api::SwitchId dropSwitch, shiftAnchorSwitch, skipAlphaSwitch, lateMoversSwitch, skipFadesSwitch, lateSkinsSwitch, otherWindSwitch, highLandSwitch, solidSurfacesSwitch, keepPosesSwitch, poseAllSwitch;  // install
-		constexpr std::uint32_t kTestSkipAlpha = 1u << 0, kTestLateMovers = 1u << 1, kTestSkipFades = 1u << 2, kTestSolidSurfaces = 1u << 3;                                    // as RayInstancesCS.hlsl has them
+		constexpr std::uint32_t kTestSkipAlpha = 1u << 0, kTestLateMovers = 1u << 1, kTestSkipFades = 1u << 2, kTestSolidSurfaces = 1u << 3;                                                                     // as RayInstancesCS.hlsl has them
 
 		enum class State : std::uint8_t
 		{
@@ -139,8 +139,8 @@ namespace DCLF::Features::RayScene
 			// the GPU later, so one page would tie the meshes a second to the frame time. Compacted ones never share a page with them, so these
 			// pages empty and go.
 			Arena buildArena, fullSize, arena;
-			std::vector<Entry> entries;                            // by geometry index
-			Bodies bodies;                                         // the deformed objects among them
+			std::vector<Entry> entries;  // by geometry index
+			Bodies bodies;               // the deformed objects among them
 			MeshSet grass{ "RayScene::Grass", kMaxGrassMeshes };
 			MeshSet treeLod{ "RayScene::TreeLod", kMaxTreeLodMeshes };
 			std::map<std::uint32_t, std::uint64_t> addressWrites;  // of this commit, by geometry index

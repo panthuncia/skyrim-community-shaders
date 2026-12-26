@@ -11,7 +11,11 @@
 //   material pool (WaterSceneRows.cpp), which the shader reads instead.
 // - shading: water writes no per-object shading. The pool row comes from the WaterMaterial shading field.
 
+#include "Features/DrawcallLimitFix/Features/Water/Draw/WaterDraw.h"
+#include "Features/DrawcallLimitFix/Features/Water/Port/WaterPort.h"
 #include "Features/DrawcallLimitFix/Features/Water/Scene/WaterScene.h"
+#include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include "RenderGraph/Fatal.h"
 #include "SceneRenderer/Api/MaterialWrites.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneCapture.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneEvents.h"
@@ -22,10 +26,6 @@
 #include "SceneRenderer/Shading/LightingConstants.h"
 #include "SceneRenderer/Shading/LightingDescriptors.h"
 #include "SceneRenderer/Shading/MaterialPort.h"
-#include "Features/DrawcallLimitFix/Features/Water/Draw/WaterDraw.h"
-#include "Features/DrawcallLimitFix/Features/Water/Port/WaterPort.h"
-#include "RenderGraph/Fatal.h"
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 
 #include <algorithm>
 #include <bit>

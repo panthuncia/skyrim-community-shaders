@@ -8,10 +8,10 @@
 
 #include <ankerl/unordered_dense.h>
 
-#include "SceneRenderer/Runtime/KeptState.h"
-#include "SceneRenderer/Scene/SceneWake.h"
 #include "EnginePorts/Textures/GpuTextures.h"
+#include "SceneRenderer/Runtime/KeptState.h"
 #include "SceneRenderer/Scene/Model/Lookups.h"
+#include "SceneRenderer/Scene/SceneWake.h"
 
 struct ID3D11ShaderResourceView;
 
@@ -33,15 +33,15 @@ namespace SceneRenderer
 		};
 		struct Stats
 		{
-			std::uint64_t requested = 0;  // views asked of the import lane
-			std::uint64_t answered = 0;   // their answers drained
-			std::uint64_t rejected = 0;   // of which the view was rejected
-			std::uint64_t stale = 0;      // answers to a request made before a reset
-			std::uint64_t cached = 0;     // views served from the cache
-			std::uint64_t resolved = 0;   // entries that turned resolved
-			std::uint64_t retired = 0;    // entries dropped with their slot
-			std::uint64_t versioned = 0;  // entry changes versioned into the lookups (VersionMaterialBindings)
-			std::uint64_t followed = 0;   // pinless: entries resolved again for a moved view (FollowRelocatedTextures)
+			std::uint64_t requested = 0;   // views asked of the import lane
+			std::uint64_t answered = 0;    // their answers drained
+			std::uint64_t rejected = 0;    // of which the view was rejected
+			std::uint64_t stale = 0;       // answers to a request made before a reset
+			std::uint64_t cached = 0;      // views served from the cache
+			std::uint64_t resolved = 0;    // entries that turned resolved
+			std::uint64_t retired = 0;     // entries dropped with their slot
+			std::uint64_t versioned = 0;   // entry changes versioned into the lookups (VersionMaterialBindings)
+			std::uint64_t followed = 0;    // pinless: entries resolved again for a moved view (FollowRelocatedTextures)
 			std::uint64_t superseded = 0;  // pinless: answers whose import a move superseded meanwhile (asked again)
 		};
 		struct Work
@@ -69,9 +69,9 @@ namespace SceneRenderer
 		ankerl::unordered_dense::map<ID3D11ShaderResourceView*, DCLF::GpuTextures::Binding> arrived;
 		// A slot set since then is resolved.
 		std::vector<std::uint64_t> usedSeen;
-		LogCursor cursor;  // the tables' material log
-		std::uint64_t relocationCursor = 0;  // GpuTextures::RelocatedViews
-		std::uint64_t cookie = 1;  // the requests' since the last reset: an answer with another is stale
+		LogCursor cursor;                                              // the tables' material log
+		std::uint64_t relocationCursor = 0;                            // GpuTextures::RelocatedViews
+		std::uint64_t cookie = 1;                                      // the requests' since the last reset: an answer with another is stale
 		DCLF::GpuTextures::Replies replies{ &WakeSceneTextureReply };  // an answer wakes the scene pump
 		/** @brief The slots that wait for a height map's bounds to be built. They are drawn meanwhile. */
 		struct HeightWaiter

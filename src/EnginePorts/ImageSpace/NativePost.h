@@ -3,16 +3,16 @@
 #include "EnginePorts/ImageSpace/ChainSteps.h"
 #include "EnginePorts/ImageSpace/Core.h"
 #include "EnginePorts/ImageSpace/Draws.h"
+#include "EnginePorts/ImageSpace/ImageSpace.h"
+#include "EnginePorts/ImageSpace/ImageSpaceBlock.h"
 #include "EnginePorts/ImageSpace/MenuSteps.h"
 #include "EnginePorts/ImageSpace/NativeSteps.h"
 #include "EnginePorts/ImageSpace/StartSteps.h"
 #include "EnginePorts/ImageSpace/Steps.h"
 #include "EnginePorts/ImageSpace/WorldSteps.h"
-#include "EnginePorts/ImageSpace/ImageSpace.h"
-#include "EnginePorts/ImageSpace/ImageSpaceBlock.h"
-#include "RenderGraph/Native/WaterEffects.h"
 #include "RenderGraph/Frame/PostChain.h"
 #include "RenderGraph/Frame/TemporalHistory.h"
+#include "RenderGraph/Native/WaterEffects.h"
 #include "State.h"
 
 #include <array>
@@ -41,54 +41,54 @@ namespace RenderGraph::Engine::ImageSpace
 		struct Globals
 		{
 			// HDR settings (:Display) and their world map forms.
-			const bool* filmic = nullptr;              // 391339 bUseFilmicCurve
-			const float* reinhardWhite = nullptr;      // 391342
-			const float* filmicWhite = nullptr;        // 391345
-			const float* saturationBoost = nullptr;    // 391312
-			const float* contrastBoost = nullptr;      // 391305, map 391324
+			const bool* filmic = nullptr;            // 391339 bUseFilmicCurve
+			const float* reinhardWhite = nullptr;    // 391342
+			const float* filmicWhite = nullptr;      // 391345
+			const float* saturationBoost = nullptr;  // 391312
+			const float* contrastBoost = nullptr;    // 391305, map 391324
 			const float* contrastBoostMap = nullptr;
-			const float* brightnessBoost = nullptr;    // 391309, map 391321
+			const float* brightnessBoost = nullptr;  // 391309, map 391321
 			const float* brightnessBoostMap = nullptr;
-			const float* adaptSpeed = nullptr;         // 391330 fGlobalEyeAdaptSpeedScale
-			const float* adaptStrength = nullptr;      // 391333 fGlobalEyeAdaptStrengthScale
-			const float* menuTimer = nullptr;          // 391327 fConstHDRAdaptTimerForMenu
-			const float* bloomBoost = nullptr;         // 391315 fGlobalBloomThresholdBoost, map 391318
+			const float* adaptSpeed = nullptr;     // 391330 fGlobalEyeAdaptSpeedScale
+			const float* adaptStrength = nullptr;  // 391333 fGlobalEyeAdaptStrengthScale
+			const float* menuTimer = nullptr;      // 391327 fConstHDRAdaptTimerForMenu
+			const float* bloomBoost = nullptr;     // 391315 fGlobalBloomThresholdBoost, map 391318
 			const float* bloomBoostMap = nullptr;
-			const bool* stopAt2 = nullptr;             // 391336: the luminance chain stops at 2x2
-			const bool* worldMap = nullptr;            // 415052
-			const bool* adaptOff = nullptr;            // 415051: no adaptation, and the chain goes to 1x1
-			bool* adaptReset = nullptr;                // 415053: Sky::Update sets it, the HDR effect clears it
-			const float* frameTime = nullptr;          // 390954
-			const float* range = nullptr;              // 390973, the framebuffer range
+			const bool* stopAt2 = nullptr;     // 391336: the luminance chain stops at 2x2
+			const bool* worldMap = nullptr;    // 415052
+			const bool* adaptOff = nullptr;    // 415051: no adaptation, and the chain goes to 1x1
+			bool* adaptReset = nullptr;        // 415053: Sky::Update sets it, the HDR effect clears it
+			const float* frameTime = nullptr;  // 390954
+			const float* range = nullptr;      // 390973, the framebuffer range
 			// TAA.
-			bool* taaReset = nullptr;                  // 391591: ConfigureTAA and the loading menu set it
-			const float* taaK = nullptr;               // 391592
-			const float* taaBlend = nullptr;           // 391593, four floats
-			const float* taaThreshold = nullptr;       // 391611 fTAAEffectThreshold
+			bool* taaReset = nullptr;             // 391591: ConfigureTAA and the loading menu set it
+			const float* taaK = nullptr;          // 391592
+			const float* taaBlend = nullptr;      // 391593, four floats
+			const float* taaThreshold = nullptr;  // 391611 fTAAEffectThreshold
 			// State the HDR effect keeps.
 			std::int32_t* lumParity = nullptr;         // 415054
 			RE::ImageSpaceTexture* adapted = nullptr;  // 391302, its target at +8 (391303)
 			// The bloom blur's weights by radius (0x142033cf8: 0xF0 bytes per radius, a float4 per tap, the weight in x).
-			const std::byte* blurWeights = nullptr;    // 391307 - 0xE8
-			const bool* eof = nullptr;                 // 391055 gEnableEOFImageSpace
-			const bool* hdr = nullptr;                 // 391301
+			const std::byte* blurWeights = nullptr;           // 391307 - 0xE8
+			const bool* eof = nullptr;                        // 391055 gEnableEOFImageSpace
+			const bool* hdr = nullptr;                        // 391301
 			const std::uintptr_t* worldSceneGraph = nullptr;  // 415032, its camera at +0x128
-			const std::uint32_t* frameCounter = nullptr;  // 411489
+			const std::uint32_t* frameCounter = nullptr;      // 411489
 			// The slot effects.
 			bool* refractionDrawn = nullptr;           // 415291 and 415292: refraction geometry was drawn; IsActive reads +1, Render clears both
 			const std::int32_t* underwater = nullptr;  // 391008: 1 or 2 under water, which picks the depth of field's underwater forms
 			// 415121 to 415127: the underwater fog the Fogged composites take. TESWaterSystem::Update writes them each update from the
 			// current water type: its colour times a colour multiplier the update keeps, the multiplier's w, then the fog far, near and amount.
 			std::array<const float*, 7> underwaterFog{};
-			std::array<const float*, 7> dofCustom{};   // 415136 to 415142, the depth of field's custom range (mode bit 0x80)
-			const bool* dofCompute = nullptr;          // 391684: the depth of field blurs with its compute shaders
-			bool* underwaterMaskWritten = nullptr;     // 391616: the engine drew the underwater mask; the depth of field's Render clears it (native: StartSteps::maskDrawn)
+			std::array<const float*, 7> dofCustom{};  // 415136 to 415142, the depth of field's custom range (mode bit 0x80)
+			const bool* dofCompute = nullptr;         // 391684: the depth of field blurs with its compute shaders
+			bool* underwaterMaskWritten = nullptr;    // 391616: the engine drew the underwater mask; the depth of field's Render clears it (native: StartSteps::maskDrawn)
 			// The full-screen blur and get hit.
-			const bool* blurCameraGate = nullptr;      // 414598: Main::RenderWorld tracks the camera for the blur
-			const float* getHitScale = nullptr;        // 415419
-			const float* getHitAmount = nullptr;       // 415420
-			const float* timer = nullptr;              // 390953: the timer get hit's double vision turns with
-			const float* worldMapDof = nullptr;        // 415301: the world map's blur row (four floats), which MapMenu writes
+			const bool* blurCameraGate = nullptr;  // 414598: Main::RenderWorld tracks the camera for the blur
+			const float* getHitScale = nullptr;    // 415419
+			const float* getHitAmount = nullptr;   // 415420
+			const float* timer = nullptr;          // 390953: the timer get hit's double vision turns with
+			const float* worldMapDof = nullptr;    // 415301: the world map's blur row (four floats), which MapMenu writes
 			bool ready = false;
 		};
 
@@ -110,12 +110,12 @@ namespace RenderGraph::Engine::ImageSpace
 			bool volumetric = false;          // B: VL is on and its effect is active
 			std::array<float, 3> vlColour{};  // B
 			// B.
-			std::uint8_t slots = 0;          // active end-of-frame slots: the game's, and refraction, which turns on mid-frame
-			std::uint32_t vlParity = 0;      // VL Render bumps the counter during the frame
+			std::uint8_t slots = 0;               // active end-of-frame slots: the game's, and refraction, which turns on mid-frame
+			std::uint32_t vlParity = 0;           // VL Render bumps the counter during the frame
 			float cameraNear = 0, cameraFar = 0;  // the world camera, current at the end of frame
-			std::array<float, 2> jitter{};   // CS's (PostChain::Jitter)
-			float dofNear = 0, dofFar = 0;   // the camera RenderWorldPostProcess copies into the depth of field (+0x14C, +0x150)
-			bool fullBlurAtLeast2 = false;   // the full-screen blur's camera test (Main::RenderWorld)
+			std::array<float, 2> jitter{};        // CS's (PostChain::Jitter)
+			float dofNear = 0, dofFar = 0;        // the camera RenderWorldPostProcess copies into the depth of field (+0x14C, +0x150)
+			bool fullBlurAtLeast2 = false;        // the full-screen blur's camera test (Main::RenderWorld)
 			// The end-of-frame entry: Upscaling's call-site hook turns TAA on just before it.
 			bool taa = false;
 			std::int32_t taaMode = 0;
@@ -129,10 +129,10 @@ namespace RenderGraph::Engine::ImageSpace
 		*/
 		struct PostState
 		{
-			std::int32_t lumParity = 0;      // flips on the luminance chain's last level
-			std::int32_t adaptTarget = -1;   // the adapted luminance's engine target, -1 for none
-			bool resetPending = false;       // the adaptation reset
-			std::int32_t taaParity = 0;      // TAA object +0x34
+			std::int32_t lumParity = 0;     // flips on the luminance chain's last level
+			std::int32_t adaptTarget = -1;  // the adapted luminance's engine target, -1 for none
+			bool resetPending = false;      // the adaptation reset
+			std::int32_t taaParity = 0;     // TAA object +0x34
 			bool operator==(const PostState&) const = default;
 		};
 
@@ -156,8 +156,8 @@ namespace RenderGraph::Engine::ImageSpace
 			// Counts for the log: the HDR effect, the end-of-frame effects, the composites, the post chain, then the reflections,
 			// RenderSSAO's two parts and the water blend.
 			std::array<std::uint64_t, 7> native{};
-			std::uint64_t slotNative = 0;  // slot effects staged
-			std::uint8_t lastSlots = 0;  // the last B read's, for the log
+			std::uint64_t slotNative = 0;   // slot effects staged
+			std::uint8_t lastSlots = 0;     // the last B read's, for the log
 			std::uint32_t adaptResets = 0;  // the snapshot's adaptation reset count the HDR effect last applied (native)
 			// The snapshot's TAA reset count last applied, and whether the render frame taaResetFrame applies one (TaaResetDue, native).
 			std::uint32_t taaResets = 0, taaResetsApplied = 0;
@@ -312,11 +312,11 @@ namespace RenderGraph::Engine::ImageSpace
 		/** @brief The engine globals the deferred families read and write, resolved once at Install. The comments give the AE ids. */
 		struct WorldGlobals
 		{
-			RE::NiCamera** ssrCamera = nullptr;  // 415058: the reflections pass keeps the world camera here for its ray march
-			const bool* ssrBlur = nullptr;       // 415059: the reflections are blurred (kSSR), else the composite reads kSSR_RAW
-			const bool* ssrDownsample = nullptr;  // 391448: the ray march reads a downsampled normals mask
+			RE::NiCamera** ssrCamera = nullptr;        // 415058: the reflections pass keeps the world camera here for its ray march
+			const bool* ssrBlur = nullptr;             // 415059: the reflections are blurred (kSSR), else the composite reads kSSR_RAW
+			const bool* ssrDownsample = nullptr;       // 391448: the ray march reads a downsampled normals mask
 			const std::int32_t* ssrDivider = nullptr;  // 391287: the mask's divider; 4 downsamples with the compute shader
-			std::array<const float*, 3> ssrRay{};  // 391433, 391436, 391442: the ray march's thickness, radius and alpha weight
+			std::array<const float*, 3> ssrRay{};      // 391433, 391436, 391442: the ray march's thickness, radius and alpha weight
 			// RenderSSAO's settings: 415060 to 415066 (the raw AO's power, its z row, radius, two more rows, the contrast, camera Z's w).
 			const float* saoPower = nullptr;
 			const float* saoBias = nullptr;
@@ -325,25 +325,25 @@ namespace RenderGraph::Engine::ImageSpace
 			const float* saoRow3z = nullptr;
 			const float* saoContrast = nullptr;
 			const float* saoCameraZw = nullptr;
-			const bool* saoHalf = nullptr;          // 415067: the raw AO and its blur at half size
-			const bool* saoContrastOn = nullptr;    // 415069
-			const bool* saoFog = nullptr;           // 415070: ToggleFog; the composite fogs with the portal graph's fog
-			bool* saoReflections = nullptr;         // 415072: Main::RenderWorld copies the reflections' activity here before the composite
+			const bool* saoHalf = nullptr;             // 415067: the raw AO and its blur at half size
+			const bool* saoContrastOn = nullptr;       // 415069
+			const bool* saoFog = nullptr;              // 415070: ToggleFog; the composite fogs with the portal graph's fog
+			bool* saoReflections = nullptr;            // 415072: Main::RenderWorld copies the reflections' activity here before the composite
 			const std::uint32_t* saoLevels = nullptr;  // 415050
-			const bool* saoTemporal = nullptr;      // 391450
+			const bool* saoTemporal = nullptr;         // 391450
 			// The snow sparkles (391479 to 391524) and two reflection settings of the composite's last row (391424, 391445).
-			const bool* sparkleToggle = nullptr;    // 391479
-			const bool* sparkleOnly = nullptr;      // 391482
-			std::array<const float*, 6> sparkle{};  // 391485, 391488, 391491, 391494, 391497, 391500
-			const bool* sparkleNoAo = nullptr;      // 391503
-			const float* sparkleMaxDistance = nullptr;  // 391506
-			const bool* sparkleNoise = nullptr;     // 391509 bUsePrecomputedNoise
-			const float* sparkleShadow = nullptr;   // 391512
-			const std::int32_t* sparkleColourMode = nullptr;  // 391515
-			std::array<const float*, 3> sparkleColour{};  // 391518, 391521, 391524
-			const float* ssrCompositeA = nullptr;   // 391424
-			const float* ssrCompositeB = nullptr;   // 391445
-			const std::int32_t* portalIndex = nullptr;  // 390982
+			const bool* sparkleToggle = nullptr;                  // 391479
+			const bool* sparkleOnly = nullptr;                    // 391482
+			std::array<const float*, 6> sparkle{};                // 391485, 391488, 391491, 391494, 391497, 391500
+			const bool* sparkleNoAo = nullptr;                    // 391503
+			const float* sparkleMaxDistance = nullptr;            // 391506
+			const bool* sparkleNoise = nullptr;                   // 391509 bUsePrecomputedNoise
+			const float* sparkleShadow = nullptr;                 // 391512
+			const std::int32_t* sparkleColourMode = nullptr;      // 391515
+			std::array<const float*, 3> sparkleColour{};          // 391518, 391521, 391524
+			const float* ssrCompositeA = nullptr;                 // 391424
+			const float* ssrCompositeB = nullptr;                 // 391445
+			const std::int32_t* portalIndex = nullptr;            // 390982
 			std::uintptr_t (*portalFog)(std::int32_t) = nullptr;  // 105637: the portal graph's fog property, or null
 			// BSGraphics::State's camera data for a camera and jitter flag (77507), and the State object.
 			// BSShaderManager::State (390951). Its first word is shadowSceneNode[0], whose sunShadowDirLight (+0x210) and sunLight (+0x200)

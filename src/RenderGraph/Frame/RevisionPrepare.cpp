@@ -26,8 +26,7 @@ namespace RenderGraph::Frame::Revision
 				auto buffer = input.buffer.lock();
 				if (!buffer)
 					continue;
-				RevisionBuffer entry{ .key = buffer->Key(), .buffer = buffer, .elements = input.elements, .payload = std::move(input.payload), .bytes = std::move(input.bytes),
-					.twinAlive = input.twinAlive, .twin = input.twin };
+				RevisionBuffer entry{ .key = buffer->Key(), .buffer = buffer, .elements = input.elements, .payload = std::move(input.payload), .bytes = std::move(input.bytes), .twinAlive = input.twinAlive, .twin = input.twin };
 				entry.version = buffer->MakeStructured(input.elements, a_job.keepsSlots);
 				entry.name = entry.version->buffer ? entry.version->buffer->GetName() : std::string("a buffer");
 				if (!entry.bytes) {
@@ -373,7 +372,7 @@ namespace RenderGraph::Frame::Revision
 					auto plan = twin->PlanPrepare(input.extent, host->AdoptedFramePlacement(), job->keepsSlots);
 					if (!plan)
 						RenderGraph::Fatal("frame revision", fmt::format("{} has no version at {}: {}", twin->Name(), ExtentText(input.extent),
-							twin->WhyNotPreparable(input.extent).value_or("the plan could not be made")));
+																 twin->WhyNotPreparable(input.extent).value_or("the plan could not be made")));
 					job->plans.push_back(std::move(plan));
 					job->twins.push_back(twin);
 					job->alive.push_back(input.alive);

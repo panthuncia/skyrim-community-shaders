@@ -22,7 +22,7 @@ namespace Testing
 		struct Shown
 		{
 			RE::NiPointer<RE::TESObjectREFR> reference;  // holder: Testing.CkMarkers
-			bool cullNode = false;  // the reference's own 3D was shown, not only a model attached to it
+			bool cullNode = false;                       // the reference's own 3D was shown, not only a model attached to it
 		};
 
 		// The main thread's.

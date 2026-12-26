@@ -1,5 +1,5 @@
-#include "SceneRenderer/Observe/Spread.h"
 #include "Features/DrawcallLimitFix/Diagnostics/Draws/DrawsState.h"
+#include "SceneRenderer/Observe/Spread.h"
 
 // Report lines for scene revisions and snapshots. The frame's lines, and the snapshot builder's, composed in its pass and posted
 // for the frame's report.
@@ -21,14 +21,16 @@ namespace SceneRenderer
 		const auto percentile = [this](std::size_t a_percent) {
 			return adoptionLatency.empty() ? 0u : adoptionLatency[(std::min)(adoptionLatency.size() - 1, adoptionLatency.size() * a_percent / 100)];
 		};
-		std::string text = fmt::format("[DCLF] scene snapshots (T6b3b): {} built, {} publications coalesced by the builder, {} adopted ({} on new builds), "
-									   "{} Begins taking nothing new; not adopted by the frame revision: stale frame versions {}, "
-									   "replaced build {}, refused {}, superseded {}; built without draws for the main resources {}\n",
+		std::string text = fmt::format(
+			"[DCLF] scene snapshots (T6b3b): {} built, {} publications coalesced by the builder, {} adopted ({} on new builds), "
+			"{} Begins taking nothing new; not adopted by the frame revision: stale frame versions {}, "
+			"replaced build {}, refused {}, superseded {}; built without draws for the main resources {}\n",
 			snapshotsBuilt.exchange(0, std::memory_order_relaxed), snapshotsCoalesced.exchange(0, std::memory_order_relaxed), snapshotsAdopted,
 			std::exchange(stagedAdoptions, 0), snapshotFramesKept, scenesDropped[0], scenesDropped[1], scenesDropped[2],
 			scenesDropped[3], snapshotsWithoutDraws.exchange(0, std::memory_order_relaxed));
-		text += fmt::format("[DCLF] snapshot builds (ms, avg/p95/max): draws ahead {} ({} built), shapes {}, recordings wait {}; commit to adoption (frames): p50 {}, p95 {}, "
-							"max {}\n",
+		text += fmt::format(
+			"[DCLF] snapshot builds (ms, avg/p95/max): draws ahead {} ({} built), shapes {}, recordings wait {}; commit to adoption (frames): p50 {}, p95 {}, "
+			"max {}\n",
 			DCLF::Reports::Spread(ahead, 2), aheadBuilt, DCLF::Reports::Spread(shapes, 2), DCLF::Reports::Spread(recordings, 2), percentile(50), percentile(95), adoptionLatency.empty() ? 0u : adoptionLatency.back());
 		// From the oldest event a publication carried to the frame that installed it, skipped publications included.
 		if (!eventAdoptionMs.empty()) {
@@ -39,8 +41,9 @@ namespace SceneRenderer
 			std::vector<double> sorted = eventAdoptionMs;
 			std::sort(sorted.begin(), sorted.end());
 			const auto msAt = [&sorted](std::size_t a_percent) { return sorted[(std::min)(sorted.size() - 1, sorted.size() * a_percent / 100)]; };
-			text += fmt::format("[DCLF] event to adoption (T6b3d: the oldest event a publication carried, to the frame installing it): {} adoptions; ms p50 {:.2f}, "
-								"p95 {:.2f}, max {:.2f}; frames p50 {}, p95 {}, max {}\n",
+			text += fmt::format(
+				"[DCLF] event to adoption (T6b3d: the oldest event a publication carried, to the frame installing it): {} adoptions; ms p50 {:.2f}, "
+				"p95 {:.2f}, max {:.2f}; frames p50 {}, p95 {}, max {}\n",
 				eventAdoptionMs.size(), msAt(50), msAt(95), sorted.back(), framesAt(50), framesAt(95), eventAdoptionFrames.back());
 			eventAdoptionMs.clear();
 			eventAdoptionFrames.clear();
@@ -100,8 +103,9 @@ namespace SceneRenderer
 		// One build per adoption. Draws built, draws replaced before posting, and builds ahead run on the builder or on the pool.
 		{
 			auto& b = snapshotBuilder;
-			text += fmt::format("[DCLF] snapshot builder pacing: {} builds started, {} discarded unposted; {} passes held work for the frame's take; build stages on "
-								"the builder {} (a small change), on the pool {}; {} work contexts replaced by the frame's for new main resources\n",
+			text += fmt::format(
+				"[DCLF] snapshot builder pacing: {} builds started, {} discarded unposted; {} passes held work for the frame's take; build stages on "
+				"the builder {} (a small change), on the pool {}; {} work contexts replaced by the frame's for new main resources\n",
 				std::exchange(b.buildsStarted, 0), std::exchange(b.buildsDiscarded, 0), std::exchange(b.heldPasses, 0), std::exchange(b.stagesInline, 0),
 				std::exchange(b.stagesPooled, 0), std::exchange(b.contextsReplaced, 0));
 		}
@@ -116,14 +120,16 @@ namespace SceneRenderer
 			reuse.kept = reuse.ran = reuse.ranUnkept = 0;
 			reuse.movedBy = {};
 		}
-		text += fmt::format("[DCLF] scene revisions (R3c, the snapshot builder's): {} sealed ({} version sets), {} pending; assembler {} published, {} failed, {} superseded, "
-							"{} abandoned; {}{}\n",
+		text += fmt::format(
+			"[DCLF] scene revisions (R3c, the snapshot builder's): {} sealed ({} version sets), {} pending; assembler {} published, {} failed, {} superseded, "
+			"{} abandoned; {}{}\n",
 			rv.seals, rv.versionSets, rv.assembler.Pending(), assembled.published, assembled.failed, assembled.superseded, assembled.abandoned, epochs,
 			rv.sealFailures ? fmt::format(" <- {} NOT SEALED", rv.sealFailures) : std::string());
 		rv.seals = rv.versionSets = 0;
 		if (!growths.empty() || rv.growthWaits || rv.buildWaits || rv.staleBuildWaits)
-			text += fmt::format("[DCLF] scene buffers: {}; {} makes sealed no revision for a pending growth, {} for a graph build asked of the frame, {} for "
-								"inputs that name a build older than a staged one\n",
+			text += fmt::format(
+				"[DCLF] scene buffers: {}; {} makes sealed no revision for a pending growth, {} for a graph build asked of the frame, {} for "
+				"inputs that name a build older than a staged one\n",
 				growths.empty() ? std::string("no seal") : growths, std::exchange(rv.growthWaits, 0), std::exchange(rv.buildWaits, 0),
 				std::exchange(rv.staleBuildWaits, 0));
 		if (auto& bound = producer.drawBound; bound.updates) {
@@ -188,9 +194,10 @@ namespace SceneRenderer
 		// The stores RunAhead writes, read and reset only here in the builder's pass. The render thread's report never touches them.
 		std::string text;
 		if (auto& rows = mainRows; rows.builds) {
-			text += fmt::format("[DCLF] main rows: {} builds; a build: {:.1f} material and {:.1f} pipeline rows written; {} material and {} pipeline rows held, "
-								"{} resyncs; material rows written again by what moved: record {}, frame values {}, lookup {}, shared {}, "
-								"technique bindings {}, projected {}, constant tables {}\n",
+			text += fmt::format(
+				"[DCLF] main rows: {} builds; a build: {:.1f} material and {:.1f} pipeline rows written; {} material and {} pipeline rows held, "
+				"{} resyncs; material rows written again by what moved: record {}, frame values {}, lookup {}, shared {}, "
+				"technique bindings {}, projected {}, constant tables {}\n",
 				rows.builds, double(rows.materialsWritten) / rows.builds, double(rows.pipelinesWritten) / rows.builds, rows.material.Size(), rows.pipeline.Size(), rows.resyncs,
 				rows.keyMoved[0], rows.keyMoved[1], rows.keyMoved[2], rows.keyMoved[3], rows.keyMoved[4], rows.keyMoved[5], rows.keyMoved[6] + rows.keyMoved[7]);
 			rows.builds = rows.materialsWritten = rows.pipelinesWritten = rows.resyncs = 0;
@@ -213,8 +220,9 @@ namespace SceneRenderer
 			const auto parts = Draws::PayloadPools::TakeReport();
 			for (std::size_t p = 0; p < Draws::kPayloadParts; ++p) {
 				const auto& r = parts[p];
-				text += fmt::format("[DCLF] payload {} versions: {} built, {:.1f} KB uploaded, {:.1f} KB copied ({} whole), {} suspensions, {} failed{}; {} backings "
-									"{:.2f} MB; floor {}\n",
+				text += fmt::format(
+					"[DCLF] payload {} versions: {} built, {:.1f} KB uploaded, {:.1f} KB copied ({} whole), {} suspensions, {} failed{}; {} backings "
+					"{:.2f} MB; floor {}\n",
 					Draws::PayloadPools::kPartNames[p], r.built, double(r.uploadedBytes) / 1024.0, double(r.copiedBytes) / 1024.0, r.wholeCopies, r.suspensions,
 					r.failures, r.failures ? " <- PAYLOAD VERSIONS FAILED" : "", r.liveBackings, double(r.liveBytes) / (1024.0 * 1024.0),
 					r.floor ? fmt::format("{}", *r.floor) : std::string("none"));
@@ -258,8 +266,9 @@ namespace SceneRenderer
 		}
 		if (auto* store = &extrasStore; store->updates || kept.extras.checks) {
 			// Each extras version against its own mirror.
-			text += fmt::format("[DCLF] persistent extras rows: {} updates, {} resyncs; payload versions parity {} versions checked ({} mirrored), {} differ "
-								"({} rows of freed blocks not compared){}\n",
+			text += fmt::format(
+				"[DCLF] persistent extras rows: {} updates, {} resyncs; payload versions parity {} versions checked ({} mirrored), {} differ "
+				"({} rows of freed blocks not compared){}\n",
 				store->updates, store->resyncs, kept.extras.checks, kept.extrasMirrors.size(), kept.extras.mismatches,
 				std::exchange(kept.extrasFreedRows, 0), kept.extras.Verdict(true));
 			store->updates = store->resyncs = 0;

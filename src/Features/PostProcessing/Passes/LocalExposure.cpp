@@ -107,12 +107,9 @@ namespace PostChain
 					const auto display = a_in.Get(Vars::DisplaySize());
 					return Sizes(display.width, display.height);
 				};
-				grid = DeclareTexture3D("PostProcessing::LocalExposure::LuminanceGrid", dependencies,
-					[sizesOf](const Inputs& a_in) {
+				grid = DeclareTexture3D("PostProcessing::LocalExposure::LuminanceGrid", dependencies, [sizesOf](const Inputs& a_in) {
 						const auto sizes = sizesOf(a_in);
-						return GridDesc(sizes.gridWidth, sizes.gridHeight, LocalExposure::s_GridDepth);
-					},
-					options, exists());
+						return GridDesc(sizes.gridWidth, sizes.gridHeight, LocalExposure::s_GridDepth); }, options, exists());
 			}
 
 			void Programs(ProgramSource& a_programs, const EffectInputs&) override

@@ -6,13 +6,14 @@
 // volk must precede every Vulkan header in this translation unit.
 #include <rhi_interop_vulkan.h>
 
+#include "EnginePorts/Pipeline/Descriptions.h"
+#include "EnginePorts/Textures/GpuTextures.h"
 #include "Feature.h"
-#include "Features/InteriorSunWindowEntries.h"
 #include "Features/CloudShadows.h"
 #include "Features/CloudShadows/CloudShadowsPasses.h"
-#include "EnginePorts/Textures/GpuTextures.h"
 #include "Features/DrawcallLimitFix/Features/Shadows/Native/LightSet.h"
 #include "Features/InteriorSun.h"
+#include "Features/InteriorSunWindowEntries.h"
 #include "Features/LinearLighting.h"
 #include "Features/PhysicalSky.h"
 #include "Features/PhysicalSky/VolumetricCloudsPasses.h"
@@ -23,7 +24,6 @@
 #include "Globals.h"
 #include "RenderGraph/AnchorPasses.h"
 #include "RenderGraph/ComputeProgram.h"
-#include "EnginePorts/Pipeline/Descriptions.h"
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/Frame/Declare.h"
 #include "RenderGraph/Frame/Observed.h"
@@ -98,7 +98,7 @@ namespace
 	// One run's values in the latch, one per shader's LATCH entry.
 	struct LatchData
 	{
-		Float4 noise;                                    // the noise volume's size
+		Float4 noise;  // the noise volume's size
 		std::array<std::int32_t, 4> blur;
 		Float4 applyIntensityTemporal;                   // g_IntensityX_TemporalY
 		Float4 applyRepartition;                         // x is the repartition exponent

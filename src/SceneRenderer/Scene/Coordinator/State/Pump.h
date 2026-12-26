@@ -20,15 +20,15 @@ namespace SceneRenderer::Scene
 		std::uint64_t publishedTrackedLayout = 0;
 		// A pass publishes only once the snapshot builder took the last publication, unless it is the frame's own pass or the first.
 		// Otherwise it defers and its changes ride the next one.
-		std::uint32_t passSources = 0;      // the SceneWake bits the running pass took
-		bool passTookFrameInputs = false;   // the running pass took new frame inputs (TakeFrameInputs)
-		bool passDeferred = false;          // the running pass needed a publication and deferred it
-		std::uint32_t passesDeferred = 0;   // passes deferred since the last publication (folded into the next)
+		std::uint32_t passSources = 0;     // the SceneWake bits the running pass took
+		bool passTookFrameInputs = false;  // the running pass took new frame inputs (TakeFrameInputs)
+		bool passDeferred = false;         // the running pass needed a publication and deferred it
+		std::uint32_t passesDeferred = 0;  // passes deferred since the last publication (folded into the next)
 		enum class PublishReason : std::uint8_t
 		{
-			First,   // nothing published yet
-			Frame,   // the frame's own pass
-			Taken,   // the builder took the last publication
+			First,  // nothing published yet
+			Frame,  // the frame's own pass
+			Taken,  // the builder took the last publication
 			Count
 		};
 		struct PaceStats

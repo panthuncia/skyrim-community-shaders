@@ -18,8 +18,8 @@
 
 #include <algorithm>
 #include <array>
-#include <deque>
 #include <atomic>
+#include <deque>
 #include <unordered_map>
 #include <vector>
 
@@ -116,18 +116,11 @@ namespace Snapshot
 		// The engine and frame lanes are counted where the main thread drains them, the render lane where the render side does.
 		[[maybe_unused]] const bool g_laneHolders = [] {
 			namespace H = ::Snapshot::Holders;
-			H::Register({ .name = "Retire.EngineLane", .bound = H::Bound::Frame, .side = H::Side::Game, .count = [] { return LaneCount(Retire::Lane::Engine); },
-				.watch = true, .holds = "an engine reference or owner waiting for its frame's GPU work and the main thread" });
-			H::Register({ .name = "Retire.FrameLane", .bound = H::Bound::Frame, .side = H::Side::Game, .count = [] { return LaneCount(Retire::Lane::Frame); },
-				.watch = true, .holds = "a frame's holder (snapshot, ticket, publication) waiting for its frame's GPU work" });
-			H::Register({ .name = "Retire.RenderLane", .bound = H::Bound::Frame, .side = H::Side::Render, .count = [] { return LaneCount(Retire::Lane::Render); },
-				.watch = true, .holds = "render-side state (UI streams, upload textures) waiting for its frame's GPU work" });
-			H::Register({ .name = "Retire.Snapshots", .bound = H::Bound::Frame, .side = H::Side::Any,
-				.count = [] { return H::Count{ .items = static_cast<std::uint64_t>(std::max<std::int64_t>(0, g_snapshots.load(std::memory_order_relaxed))) }; },
-				.holds = "a live frame snapshot" });
-			H::Register({ .name = "Retire.EngineRefs", .bound = H::Bound::Frame, .side = H::Side::Any,
-				.count = [] { return H::Count{ .items = static_cast<std::uint64_t>(std::max<std::int64_t>(0, g_engineRefs.load(std::memory_order_relaxed))) }; },
-				.holds = "an engine reference a snapshot block holds (EngineRef)" });
+			H::Register({ .name = "Retire.EngineLane", .bound = H::Bound::Frame, .side = H::Side::Game, .count = [] { return LaneCount(Retire::Lane::Engine); }, .watch = true, .holds = "an engine reference or owner waiting for its frame's GPU work and the main thread" });
+			H::Register({ .name = "Retire.FrameLane", .bound = H::Bound::Frame, .side = H::Side::Game, .count = [] { return LaneCount(Retire::Lane::Frame); }, .watch = true, .holds = "a frame's holder (snapshot, ticket, publication) waiting for its frame's GPU work" });
+			H::Register({ .name = "Retire.RenderLane", .bound = H::Bound::Frame, .side = H::Side::Render, .count = [] { return LaneCount(Retire::Lane::Render); }, .watch = true, .holds = "render-side state (UI streams, upload textures) waiting for its frame's GPU work" });
+			H::Register({ .name = "Retire.Snapshots", .bound = H::Bound::Frame, .side = H::Side::Any, .count = [] { return H::Count{ .items = static_cast<std::uint64_t>(std::max<std::int64_t>(0, g_snapshots.load(std::memory_order_relaxed))) }; }, .holds = "a live frame snapshot" });
+			H::Register({ .name = "Retire.EngineRefs", .bound = H::Bound::Frame, .side = H::Side::Any, .count = [] { return H::Count{ .items = static_cast<std::uint64_t>(std::max<std::int64_t>(0, g_engineRefs.load(std::memory_order_relaxed))) }; }, .holds = "an engine reference a snapshot block holds (EngineRef)" });
 			return true;
 		}();
 

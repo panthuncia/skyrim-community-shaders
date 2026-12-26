@@ -1,8 +1,8 @@
 // The program families' entries and rules.
 
 #include "SceneRenderer/Extensions/ProgramFamilies.h"
-#include "SceneRenderer/Extensions/MaterialPorts.h"
 #include "RenderGraph/Fatal.h"
+#include "SceneRenderer/Extensions/MaterialPorts.h"
 
 namespace SceneRenderer::Extensions
 {
@@ -47,7 +47,7 @@ namespace SceneRenderer::Extensions
 					kind = k;
 			if (!kind)
 				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("program family {} takes shader type {}, which no material port has", registered.name,
-					static_cast<std::uint32_t>(registered.shaderType)));
+															   static_cast<std::uint32_t>(registered.shaderType)));
 			auto& entry = table.families[f];
 			entry.taken = true;
 			entry.name = registered.name;

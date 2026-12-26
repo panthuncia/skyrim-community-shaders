@@ -107,10 +107,10 @@ namespace GpuCounters::Trace
 		double relativeHalfWidth = 0.02;
 		double absoluteHalfWidthUs = 1.0;
 		std::uint32_t minSamples = 30;
-		std::uint32_t maxSamples = 3000;      // timestamps: frames sampled at most
-		std::uint32_t maxRepeats = 0;         // NvPerf: rounds captured at most (0: repeats, fixed)
-		std::uint32_t settlingFrames = 120;   // timestamps: frames discarded once ready
-		std::uint32_t timeoutFrames = 6000;   // timestamps: presents sampled before giving up on convergence
+		std::uint32_t maxSamples = 3000;     // timestamps: frames sampled at most
+		std::uint32_t maxRepeats = 0;        // NvPerf: rounds captured at most (0: repeats, fixed)
+		std::uint32_t settlingFrames = 120;  // timestamps: frames discarded once ready
+		std::uint32_t timeoutFrames = 6000;  // timestamps: presents sampled before giving up on convergence
 	};
 
 	/// A series' statistics (TraceStatistics.h), in microseconds.
@@ -150,12 +150,12 @@ namespace GpuCounters::Trace
 		std::string templateName, label, chipName;
 		TimingSource timingSource = TimingSource::NvPerf;
 		bool success = false;
-		bool converged = false;  // every row and group (false when convergence was not asked for)
+		bool converged = false;                            // every row and group (false when convergence was not asked for)
 		double confidence = 0.0, relativeHalfWidth = 0.0;  // the target
 		std::string error;
 		std::uint64_t startFrame = 0, endFrame = 0;
 		std::uint32_t captures = 0, failedCaptures = 0, samples = 0, outlierSamples = 0;
-		std::uint32_t droppedFrames = 0;  // timestamps: frames whose epochs did not all come back
+		std::uint32_t droppedFrames = 0;        // timestamps: frames whose epochs did not all come back
 		std::vector<std::string> metricLabels;  // every metric of every row, in the template's order
 		std::vector<Row> rows;                  // by time, descending
 		std::vector<GroupRow> groups;           // in the template's order, then "other"

@@ -23,12 +23,12 @@ struct ShellShape
 	uint2 VertexLayout;   // BSGraphics::VertexDesc
 	uint VertexStride;
 	uint FirstIndex;
-	uint Placements;      // the frame's placement rows' heap index (DCLFPlacement)
+	uint Placements;  // the frame's placement rows' heap index (DCLFPlacement)
 	uint ObjectIndex;
-	uint Diffuse;         // the diffuse texture's heap index
+	uint Diffuse;  // the diffuse texture's heap index
 	uint Sampler;
-	float4 UVTransform;   // scale in xy, offset in zw
-	float AlphaThreshold; // below zero: no alpha test
+	float4 UVTransform;    // scale in xy, offset in zw
+	float AlphaThreshold;  // below zero: no alpha test
 };
 
 #	define OPENINGS_ORG_RESOURCES(X) X(PUSH, ShellShape, Shape, 0)
@@ -51,7 +51,7 @@ struct ShellVertex
 	float2 UV: TEXCOORD0;
 };
 
-ShellVertex ShellVS(uint a_vertexID: SV_VertexID)
+ShellVertex ShellVS(uint a_vertexID : SV_VertexID)
 {
 	DCLFDrawVertexLayout = Shape.VertexLayout;
 	const uint indexNumber = Shape.FirstIndex + a_vertexID;
@@ -91,26 +91,26 @@ struct OpeningStep
 	uint2 SourceSize;  // of the finer (ReduceDepth) or coarser (FindRims) map it reads. Zero: none
 	uint Depth;        // word offsets: the step's level
 	uint Rim;
-	uint Source;       // the finer level's depth, or the coarser level's rim
+	uint Source;  // the finer level's depth, or the coarser level's rim
 	uint Candidates;
 	uint Regions;
 	uint Passes;
 	uint Pass;
 	uint PassCount;
-	float DepthDrop;   // in the grid's depth range
-	uint RimCoverage;  // percent
+	float DepthDrop;    // in the grid's depth range
+	uint RimCoverage;   // percent
 	float MinimumSpan;  // in cells
 	float MaximumSpan;  // in cells. Zero: no limit
 	uint TraceRims;
-	uint Cells;        // word offsets in Openings
+	uint Cells;  // word offsets in Openings
 	uint Tiles;
-	uint Arguments;    // word offset of the axis's draw arguments
+	uint Arguments;  // word offset of the axis's draw arguments
 };
 
-#	define OPENINGS_ORG_RESOURCES(X)                    \
-		X(SRV, Texture2D<float>, ShellDepth, 0)         \
-		X(UAV, RWStructuredBuffer<uint>, Work, 0)       \
-		X(UAV, RWStructuredBuffer<uint>, Openings, 1)   \
+#	define OPENINGS_ORG_RESOURCES(X)                      \
+		X(SRV, Texture2D<float>, ShellDepth, 0)            \
+		X(UAV, RWStructuredBuffer<uint>, Work, 0)          \
+		X(UAV, RWStructuredBuffer<uint>, Openings, 1)      \
 		X(UAV, RWStructuredBuffer<uint>, DrawArguments, 2) \
 		X(PUSH, OpeningStep, Step, 0)
 ORG_PUSH_BLOCK(OPENINGS_ORG_RESOURCES(ORG_HANDLE))
@@ -153,7 +153,7 @@ bool FitsOpeningWidth(int2 a_cell, uint a_entry)
 }
 
 /// The work buffer's first level from the raster, and the axis's draw with no tiles.
-[numthreads(8, 8, 1)] void LoadShell(uint2 a_cell: SV_DispatchThreadID) {
+[numthreads(8, 8, 1)] void LoadShell(uint2 a_cell : SV_DispatchThreadID) {
 	if (any(a_cell >= Step.Size))
 		return;
 	Work[Step.Depth + Index(a_cell)] = asuint(ShellDepth.Load(int3(a_cell, 0)));
@@ -165,8 +165,9 @@ bool FitsOpeningWidth(int2 a_cell, uint a_entry)
 	}
 }
 
-/// The refinement's group counts: the first pass runs, each later one only when the pass before it changed a rim.
-[numthreads(64, 1, 1)] void ResetPasses(uint a_pass: SV_DispatchThreadID) {
+	/// The refinement's group counts: the first pass runs, each later one only when the pass before it changed a rim.
+	[numthreads(64, 1, 1)] void ResetPasses(uint a_pass : SV_DispatchThreadID)
+{
 	if (a_pass > Step.PassCount)
 		return;
 	const uint at = Step.Passes + a_pass * 4;
@@ -176,7 +177,7 @@ bool FitsOpeningWidth(int2 a_cell, uint a_entry)
 	Work[at + 3] = 0;
 }
 
-[numthreads(8, 8, 1)] void ReduceDepth(uint2 a_cell: SV_DispatchThreadID) {
+[numthreads(8, 8, 1)] void ReduceDepth(uint2 a_cell : SV_DispatchThreadID) {
 	if (any(a_cell >= Step.Size))
 		return;
 	float shallowest = 1;
@@ -239,18 +240,19 @@ void PropagateRims(uint2 a_group, uint2 a_local, uint a_index, bool a_refine)
 	}
 }
 
-[numthreads(Tile, Tile, 1)] void FindRims(uint2 a_group: SV_GroupID, uint2 a_local: SV_GroupThreadID, uint a_index: SV_GroupIndex) {
+[numthreads(Tile, Tile, 1)] void FindRims(uint2 a_group : SV_GroupID, uint2 a_local : SV_GroupThreadID, uint a_index : SV_GroupIndex) {
 	PropagateRims(a_group, a_local, a_index, false);
 }
 
-[numthreads(Tile, Tile, 1)] void RefineRims(uint2 a_group: SV_GroupID, uint2 a_local: SV_GroupThreadID, uint a_index: SV_GroupIndex) {
+	[numthreads(Tile, Tile, 1)] void RefineRims(uint2 a_group : SV_GroupID, uint2 a_local : SV_GroupThreadID, uint a_index : SV_GroupIndex)
+{
 	PropagateRims(a_group, a_local, a_index, true);
 }
 
 bool InBasin(int2 a_cell, float a_rim) { return Depth(a_cell) > a_rim && Rim(a_cell) == a_rim; }
 uint RegionAt(uint a_node) { return Step.Regions + a_node * RegionWords; }
 
-[numthreads(8, 8, 1)] void SeedRegions(uint2 a_cell: SV_DispatchThreadID) {
+[numthreads(8, 8, 1)] void SeedRegions(uint2 a_cell : SV_DispatchThreadID) {
 	if (any(a_cell >= Step.Size))
 		return;
 	const float rim = Rim(a_cell);
@@ -290,7 +292,7 @@ uint FindRoot(uint a_node)
 	return node;
 }
 
-[numthreads(8, 8, 1)] void JoinRegions(uint2 a_cell: SV_DispatchThreadID) {
+[numthreads(8, 8, 1)] void JoinRegions(uint2 a_cell : SV_DispatchThreadID) {
 	if (any(a_cell >= Step.Size))
 		return;
 	const float rim = Rim(a_cell);
@@ -313,7 +315,8 @@ uint FindRoot(uint a_node)
 	}
 }
 
-[numthreads(8, 8, 1)] void MeasureRims(uint2 a_cell: SV_DispatchThreadID) {
+	[numthreads(8, 8, 1)] void MeasureRims(uint2 a_cell : SV_DispatchThreadID)
+{
 	if (any(a_cell >= Step.Size))
 		return;
 	const float rim = Rim(a_cell);
@@ -387,7 +390,7 @@ bool FindLocalRim(int2 a_cell, float a_depth, inout float a_rim, out bool a_meet
 	return !limitWidth || a_meetsMinWidth;
 }
 
-[numthreads(8, 8, 1)] void ClassifyOpenings(uint2 a_cell: SV_DispatchThreadID) {
+[numthreads(8, 8, 1)] void ClassifyOpenings(uint2 a_cell : SV_DispatchThreadID) {
 	if (any(a_cell >= Step.Size))
 		return;
 	const float depth = Depth(a_cell);
@@ -405,8 +408,9 @@ bool FindLocalRim(int2 a_cell, float a_depth, inout float a_rim, out bool a_meet
 	Work[Step.Candidates + Index(a_cell)] = open ? EncodeEntry(rim, complete && meetsMinWidth) : 0;
 }
 
-/// Marks the entries whose eight neighbours are entries too. Only entries are written, so none becomes or stops being one.
-[numthreads(8, 8, 1)] void FindWideCenters(uint2 a_cell: SV_DispatchThreadID) {
+	/// Marks the entries whose eight neighbours are entries too. Only entries are written, so none becomes or stops being one.
+	[numthreads(8, 8, 1)] void FindWideCenters(uint2 a_cell : SV_DispatchThreadID)
+{
 	if (any(a_cell >= Step.Size))
 		return;
 	bool wide = true;
@@ -418,7 +422,7 @@ bool FindLocalRim(int2 a_cell, float a_depth, inout float a_rim, out bool a_meet
 }
 
 /// Into the rims, which nothing reads after the classification.
-[numthreads(8, 8, 1)] void ExtendOpeningRims(uint2 a_cell: SV_DispatchThreadID) {
+[numthreads(8, 8, 1)] void ExtendOpeningRims(uint2 a_cell : SV_DispatchThreadID) {
 	if (any(a_cell >= Step.Size))
 		return;
 	const uint at = Step.Rim + Index(a_cell);
@@ -446,11 +450,12 @@ groupshared uint TileCells[Interior * Interior];
 groupshared uint TileOpen;
 
 /// One group a tile of the kept result. Cell in OPENING_DRAW reads it.
-[numthreads(Interior, Interior, 1)] void StoreOpenings(uint2 a_group: SV_GroupID, uint2 a_local: SV_GroupThreadID, uint2 a_cell: SV_DispatchThreadID, uint a_index: SV_GroupIndex) {
+[numthreads(Interior, Interior, 1)] void StoreOpenings(uint2 a_group : SV_GroupID, uint2 a_local : SV_GroupThreadID, uint2 a_cell : SV_DispatchThreadID, uint a_index : SV_GroupIndex) {
 	if (a_index == 0)
 		TileOpen = 0;
 	GroupMemoryBarrierWithGroupSync();
-	const uint entry = !Inside(a_cell) ? 0 : Step.TraceRims ? Work[Step.Rim + Index(a_cell)] : Candidate(a_cell);
+	const uint entry = !Inside(a_cell) ? 0 : Step.TraceRims ? Work[Step.Rim + Index(a_cell)] :
+	                                                          Candidate(a_cell);
 	const bool open = entry != 0 && (Step.TraceRims || FitsOpeningWidth(a_cell, entry));
 	TileCells[a_index] = entry == 0 ? 0 : ((uint)round(EntryRim(entry) * 32766.0) + 1u) | (open ? 0x8000u : 0u);
 	if (open)
@@ -474,9 +479,9 @@ struct OpeningDraw
 	uint Openings;      // the openings buffer's heap index
 	uint Cells;         // word offsets in it
 	uint Tiles;
-	uint Width;         // the grid's
+	uint Width;  // the grid's
 	uint Height;
-	float Clearance;    // how far behind a traced rim its sunlight starts, in world units
+	float Clearance;  // how far behind a traced rim its sunlight starts, in world units
 };
 
 #	define OPENINGS_ORG_RESOURCES(X) X(PUSH, OpeningDraw, Opening, 0)
@@ -527,7 +532,7 @@ float CornerRim(int2 a_corner)
 }
 
 /// An instance is a tile, six vertices a cell.
-OpeningVertex OpeningVS(uint a_vertexID: SV_VertexID, uint a_instance: SV_InstanceID)
+OpeningVertex OpeningVS(uint a_vertexID : SV_VertexID, uint a_instance : SV_InstanceID)
 {
 	static const uint2 corners[6] = { uint2(0, 0), uint2(1, 0), uint2(0, 1), uint2(0, 1), uint2(1, 0), uint2(1, 1) };
 	StructuredBuffer<uint> openings = ResourceDescriptorHeap[Opening.Openings];

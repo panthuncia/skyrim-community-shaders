@@ -66,7 +66,7 @@ namespace SceneRenderer::Scene
 			InvalidateObjectIndices();
 			accumulatedPasses.clear();
 			stats.objects = 0;
-				stats.geometries = 0;
+			stats.geometries = 0;
 			stats.pipelines = 0;
 			stats.materials = 0;
 			return;
@@ -429,7 +429,8 @@ namespace SceneRenderer::Scene
 		if (wasMember && !keepMember && a_bucket == Ineligible::Hidden)
 			HoldHiddenPipeline(geometry, slotBefore);
 		if (wasMember && !keepMember)
-			DropResidentSlot(slotBefore, false, a_bucket != Ineligible::None && a_bucket < Ineligible::Count ? kIneligibleNames[static_cast<std::size_t>(a_bucket)].data() : shadowOnly ? "write shadow only" : "write rebind");
+			DropResidentSlot(slotBefore, false, a_bucket != Ineligible::None && a_bucket < Ineligible::Count ? kIneligibleNames[static_cast<std::size_t>(a_bucket)].data() : shadowOnly ? "write shadow only" :
+																																														  "write rebind");
 		const bool keepHalf = keepMember;
 		tables.objectSeen[objectId] = walkSerial;
 		if (objectBoneRows)
@@ -719,7 +720,7 @@ namespace SceneRenderer::Scene
 		// A palette geometry draws its class's geometry slot, vertices pulled from its palette block: a particle system the renderer's
 		// own quads (FUN_1414f2ad0 type 1). One slot per capacity bucket, keyed by a DCLF address.
 		const auto itemClass = !a_geometry.mesh && a_geometry.particles.palette ? Extensions::GeometryTypeContributionOf(a_geometry.type).itemClass :
-		                                                                         Api::FrameValueItemClass::None;
+		                                                                          Api::FrameValueItemClass::None;
 		if (itemClass != Api::FrameValueItemClass::None) {
 			Api::PaletteGeometrySource palette;
 			if (!Extensions::PaletteGeometryOf(itemClass, a_geometry.particles.capacity, palette))
@@ -881,11 +882,11 @@ namespace SceneRenderer::Scene
 		// A slot resolved while the graph was off, or a palette moved to other buffers. Any other key names its buffers.
 		const bool staleGeometry = !newGeometry &&
 		                           ((resolveBuffers && tables.geometries[geometryIt->second].vertexAddress == 0) ||
-		                               tables.geometries[geometryIt->second].firstIndex != a_source.firstIndex ||
-		                               tables.geometries[geometryIt->second].indexCount != a_source.DrawnIndices(tables.geometries[geometryIt->second].indexBytes) ||
-		                               (resolveBuffers && (!tables.geometryImports[geometryIt->second].vertexOwner || !tables.geometryImports[geometryIt->second].indexOwner)) ||
-		                               tables.geometries[geometryIt->second].vertexBuffer != a_source.vertexBuffer ||
-		                               tables.geometries[geometryIt->second].indexBuffer != a_source.indexBuffer);
+									   tables.geometries[geometryIt->second].firstIndex != a_source.firstIndex ||
+									   tables.geometries[geometryIt->second].indexCount != a_source.DrawnIndices(tables.geometries[geometryIt->second].indexBytes) ||
+									   (resolveBuffers && (!tables.geometryImports[geometryIt->second].vertexOwner || !tables.geometryImports[geometryIt->second].indexOwner)) ||
+									   tables.geometries[geometryIt->second].vertexBuffer != a_source.vertexBuffer ||
+									   tables.geometries[geometryIt->second].indexBuffer != a_source.indexBuffer);
 		if (staleGeometry)
 			++stats.geometriesRefreshed;
 		if (newGeometry || staleGeometry) {
@@ -948,7 +949,8 @@ namespace SceneRenderer::Scene
 				if (*owner)
 					retirement.Open().imports.push_back(std::move(*owner));
 			tables.geometryImports[slot] = vertexLease && indexLease ? Tables::GeometryImport{ vertexLease->generation, indexLease->generation,
-				vertexLease->owner, indexLease->owner, a_source.detail } : Tables::GeometryImport{};
+				vertexLease->owner, indexLease->owner, a_source.detail } :
+			                                                           Tables::GeometryImport{};
 			tables.NoteGeometry(slot);
 			tables.geometrySlotKey[slot] = slotKey;
 			tables.geometryLayerKey[slot] = a_source.layer ? 1 : 0;
@@ -1394,8 +1396,8 @@ namespace SceneRenderer::Scene
 		const auto& d = a_out.delta;
 		// A missing leaf resets the classification.
 		const std::uint32_t candidateFrame = a_out.write == EvalResult::Write::NoLeaf ? 0u :
-		                                     d.candidateSet                            ? d.candidateFrame :
-		                                                                                 entry.candidateFrame;
+		                                     d.candidateSet                           ? d.candidateFrame :
+		                                                                                entry.candidateFrame;
 		const Ineligible reason = d.candidateSet ? d.candidateReason : entry.candidateReason;
 		a_out.classified = candidateFrame == PassStamp();
 		if (a_out.classified) {
@@ -2045,11 +2047,9 @@ namespace SceneRenderer::Scene
 					movedSlots.push_back(g);
 		}
 		auto& retired = retirement.Open().imports;
-		FollowMovedSlots(gpu, movedSlots, tables.geometries, tables.geometryImports, [&](auto&& a_owner) { retired.push_back(std::move(a_owner)); },
-			[&](std::uint32_t a_slot) {
+		FollowMovedSlots(gpu, movedSlots, tables.geometries, tables.geometryImports, [&](auto&& a_owner) { retired.push_back(std::move(a_owner)); }, [&](std::uint32_t a_slot) {
 				tables.NoteGeometryMoved(a_slot);
-				++stats.geometriesRelocated;
-			});
+				++stats.geometriesRelocated; });
 	}
 
 	void Coordinator::ScheduleRefreshedGeometry(PartTimer& a_timer)

@@ -2,8 +2,8 @@
 
 // Particle snapshots for Features/Particles. Included by the feature's sources only.
 
-#include "SceneRenderer/Api/FrameValues.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include "SceneRenderer/Api/FrameValues.h"
 
 #include <array>
 #include <atomic>
@@ -58,8 +58,7 @@ namespace DCLF::Features::Particles
 		static constexpr std::uint32_t kMinQuads = 8;
 		// Round capacity up to a quarter octave, not a power of two. With powers of two, large lists held three times their capacity.
 		static constexpr std::uint32_t kOctaveSteps = 4;
-		static constexpr Api::PaletteRowsContribution::BlockRule kBlockRule{ .rowsPerUnit = kRowsPerParticle, .minUnits = kMinQuads, .maxUnits = kMaxQuads,
-			.pow2 = true, .octaveSteps = kOctaveSteps };
+		static constexpr Api::PaletteRowsContribution::BlockRule kBlockRule{ .rowsPerUnit = kRowsPerParticle, .minUnits = kMinQuads, .maxUnits = kMaxQuads, .pow2 = true, .octaveSteps = kOctaveSteps };
 		/**
 		 * @brief The particle quads' vertex description: only the static texcoord stream at stream 0.
 		 * NiParticles' own description puts position and colour on stream 1, which DCLF reserves for face streams.
@@ -73,8 +72,7 @@ namespace DCLF::Features::Particles
 		static constexpr std::uint32_t kRowsPerStripPoint = 5;
 		// Each point starts a quad in both ribbons, and 16-bit indices name 0x4000 quads.
 		static constexpr std::uint32_t kMaxStripPoints = 0x2000;
-		static constexpr Api::PaletteRowsContribution::BlockRule kStripBlockRule{ .rowsPerUnit = kRowsPerStripPoint, .minUnits = kMinQuads,
-			.maxUnits = kMaxStripPoints, .pow2 = true, .octaveSteps = kOctaveSteps };
+		static constexpr Api::PaletteRowsContribution::BlockRule kStripBlockRule{ .rowsPerUnit = kRowsPerStripPoint, .minUnits = kMinQuads, .maxUnits = kMaxStripPoints, .pow2 = true, .octaveSteps = kOctaveSteps };
 		/** @brief The quads a system of a_capacity particles is drawn with. */
 		static std::uint32_t QuadsOf(std::uint32_t a_capacity);
 		/** @brief The geometry slot key for a_quads quads: an address of DCLF's own, never an engine object's. */
@@ -109,7 +107,7 @@ namespace DCLF::Features::Particles
 			float bound[4]{};
 			std::uint32_t particles = 0;
 			bool worldSpace = false;  // its particles lie in world space: the snapshot's world does not carry them
-			bool snapshot = false;  // false: no snapshot yet (the block is all degenerate quads, the placement the engine's)
+			bool snapshot = false;    // false: no snapshot yet (the block is all degenerate quads, the placement the engine's)
 		};
 		/** @brief Expands a record's newest snapshot faced to a_camera into a_rows, back to front. One thread per record. */
 		void Expand(Record& a_record, const Camera& a_camera, std::uint32_t a_quads, float* a_rows, Expanded& a_out);
@@ -180,7 +178,7 @@ namespace DCLF::Features::Particles
 		std::atomic<std::uint64_t> captures{ 0 }, contended{ 0 }, aligned{ 0 }, expansions{ 0 }, expandedParticles{ 0 }, withoutSnapshot{ 0 };
 		std::atomic<std::uint64_t> published{ 0 }, pruned{ 0 }, unchanged{ 0 }, frozen{ 0 };
 		std::atomic<std::uint64_t> holds{ 0 }, copies{ 0 };
-		std::atomic<std::uint32_t> waiting{ 0 };  // retired records and replaced tables at the last run's end (the holder table's)
+		std::atomic<std::uint32_t> waiting{ 0 };   // retired records and replaced tables at the last run's end (the holder table's)
 		std::atomic<std::uint32_t> followed{ 0 };  // records.size() at the last run's end (the report's)
 	};
 }

@@ -1,9 +1,9 @@
 #include "WaterReflectionCubemapFix.h"
 #include "Snapshot/EngineReads.h"
 
+#include "EnginePorts/Tripwire/Tripwire.h"
 #include "Features/DrawcallLimitFix.h"
 #include "Globals.h"
-#include "EnginePorts/Tripwire/Tripwire.h"
 
 namespace
 {

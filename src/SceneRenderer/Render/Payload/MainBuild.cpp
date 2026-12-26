@@ -1,17 +1,17 @@
 // Builds both main segments' payloads from a publication's tables and lookups. Pure.
 // The snapshot builder runs it on DCLF's pool, one build at a time.
 
-#include "SceneRenderer/Render/Internal.h"
+#include "EnginePorts/Textures/TextureFeedback.h"
 #include "RenderGraph/Fatal.h"
-#include "Utils/Hash.h"
-#include "Utils/Zones.h"
 #include "SceneRenderer/Extensions/FrameBindings.h"
 #include "SceneRenderer/Extensions/MaterialPorts.h"
 #include "SceneRenderer/Extensions/Materials.h"
 #include "SceneRenderer/Extensions/ProgramFamilies.h"
 #include "SceneRenderer/Observe/DrawEvents.h"
-#include "EnginePorts/Textures/TextureFeedback.h"
 #include "SceneRenderer/Render/Dropped.h"
+#include "SceneRenderer/Render/Internal.h"
+#include "Utils/Hash.h"
+#include "Utils/Zones.h"
 
 namespace SceneRenderer::Draws
 {
@@ -154,7 +154,7 @@ namespace SceneRenderer::Draws
 		 */
 		struct PairWork
 		{
-			bool deferred = false;  // a pool chunk's: rows written unmarked into prepared storage, marked by MergeWork
+			bool deferred = false;                                          // a pool chunk's: rows written unmarked into prepared storage, marked by MergeWork
 			std::vector<std::pair<std::uint32_t, std::uint64_t>> rowMarks;  // (material, its parts written): every row it wrote, its bytes moved or not
 			std::array<std::uint64_t, 8> keyMoved{};
 			std::uint64_t materialsWritten = 0, materialRowsWritten = 0;
@@ -709,8 +709,9 @@ namespace SceneRenderer::Draws
 			// Colour alone would test EQUAL against depth nobody wrote, so neither segment draws it.
 			static std::atomic<std::uint32_t> logged{ 0 };
 			if (colourBuilt && logged.fetch_add(1, std::memory_order_relaxed) < 8)
-				logger::info("[DCLF] main pair (material {}, pipeline {}): its colour variant is given what it reads, its depth variant not ({}): neither segment "
-							 "draws it <- SEGMENT SPLIT",
+				logger::info(
+					"[DCLF] main pair (material {}, pipeline {}): its colour variant is given what it reads, its depth variant not ({}): neither segment "
+					"draws it <- SEGMENT SPLIT",
 					m, p, kSkipNames[resolved.skipReason]);
 			return;
 		}
@@ -1043,7 +1044,7 @@ namespace SceneRenderer::Draws
 				ReleaseOwner(pair.bindingSeen);
 				ReleaseOwner(pair.maskSeen);
 				// Remove by place. The last one takes its spot.
-				auto unlist = [&](auto& a_lists, std::uint32_t a_list, std::uint32_t a_at, std::uint32_t ResidentRegion::Pair::*a_place) {
+				auto unlist = [&](auto& a_lists, std::uint32_t a_list, std::uint32_t a_at, std::uint32_t ResidentRegion::Pair::* a_place) {
 					const auto list = a_lists.find(a_list);
 					if (list == a_lists.end())
 						return;
@@ -1684,11 +1685,11 @@ namespace SceneRenderer::Draws
 		if (!body.objectState.empty()) {
 			for (std::uint32_t i = 0; i < inputs.size(); ++i)
 				if ((r.sideOf[i] & kSideMain) && inputs[i].objectIndex < body.objectState.size())
-					body.objectState[inputs[i].objectIndex] = r.drawsOf[i] == kRegionDecal ? kObjectStateDecal :
-					                                         r.drawsOf[i]                  ? kObjectStateDrawable :
-					                                         r.pairOf[i] == kNoPair        ? static_cast<std::uint8_t>(Skip::CandidateOnly) :
-					                                         !InSet(inputs[i].objectIndex) ? static_cast<std::uint8_t>(Skip::NotInSet) :
-					                                                                         static_cast<std::uint8_t>(Skip::Pipeline);
+					body.objectState[inputs[i].objectIndex] = r.drawsOf[i] == kRegionDecal  ? kObjectStateDecal :
+					                                          r.drawsOf[i]                  ? kObjectStateDrawable :
+					                                          r.pairOf[i] == kNoPair        ? static_cast<std::uint8_t>(Skip::CandidateOnly) :
+					                                          !InSet(inputs[i].objectIndex) ? static_cast<std::uint8_t>(Skip::NotInSet) :
+					                                                                          static_cast<std::uint8_t>(Skip::Pipeline);
 			for (std::uint32_t o = 0; o < r.candidate.size() && o < body.objectState.size(); ++o)
 				if (r.candidate[o] && body.objectState[o] == kObjectStateAbsent)
 					body.objectState[o] = static_cast<std::uint8_t>(Skip::CandidateOnly);

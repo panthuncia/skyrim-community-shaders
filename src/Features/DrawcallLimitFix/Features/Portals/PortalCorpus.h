@@ -3,13 +3,13 @@
 // A portal corpus (.dclfportal): one frame's program encoding and the queries a batch evaluated against it, for offline comparison of evaluators.
 // Layout {magic, version, name, metadata, word count, words, query count, queries}, little-endian, strings as {length, bytes}.
 
+#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include <array>
 #include <cstdint>
 #include <fstream>
 #include <stdexcept>
 #include <string>
 #include <vector>
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 
 namespace DCLF::Portals::Corpus
 {

@@ -15,11 +15,11 @@ TerrainBlendingPasses::~TerrainBlendingPasses() = default;
 #include "RenderGraph/Frame/Observed.h"
 #include "RenderGraph/Frame/Revision.h"
 #include "RenderGraph/FrameAnchors.h"
-#include "RenderGraph/ProgramService.h"
-#include "RenderGraph/RunGate.h"
 #include "RenderGraph/GraphResources.h"
+#include "RenderGraph/ProgramService.h"
 #include "RenderGraph/PublishedResources.h"
 #include "RenderGraph/RenderGraphRuntime.h"
+#include "RenderGraph/RunGate.h"
 #include "RenderGraph/ShaderBindings.h"
 #include "Utils/Logging.h"
 
@@ -421,4 +421,3 @@ void TerrainBlendingPasses::Blend()
 		Fatal(fmt::format("the DepthDone anchor did not run (status {})", static_cast<int>(ran.status)));
 	frame = ran ? FrameBlend::Written : FrameBlend::Missed;
 }
-

@@ -60,7 +60,7 @@ struct TAA_FORM_OUTPUT
 #	endif
 };
 
-TAA_FORM_OUTPUT main(float4 position: SV_POSITION0, float2 texCoord: TEXCOORD0)
+TAA_FORM_OUTPUT main(float4 position : SV_POSITION0, float2 texCoord : TEXCOORD0)
 {
 	float4 v1 = float4(texCoord, 0, 0);
 	uint4 o0 = 0, o1 = 0, o2 = 0;

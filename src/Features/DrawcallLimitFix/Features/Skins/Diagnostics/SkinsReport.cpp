@@ -1,7 +1,7 @@
 // Skins' report line (CS_DCLF_STATS, among the coordinator's last-pass lines): the last pass's skinned candidates and their palette rows.
 
-#include "Features/DrawcallLimitFix/Features/Skins/Skins.h"
 #include "Features/DrawcallLimitFix/Diagnostics/Scene/SceneView.h"
+#include "Features/DrawcallLimitFix/Features/Skins/Skins.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 
 namespace DCLF::Features::Skins

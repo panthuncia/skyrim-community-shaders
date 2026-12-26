@@ -1,22 +1,22 @@
 // The tripwire's device and swap chain handles: the methods CS and the engine call on them.
 
+#include "EnginePorts/Buffers/EngineBuffers.h"
 #include "EnginePorts/Tripwire/EngineDevice.h"
 #include "EnginePorts/Tripwire/PluginGaps.h"
 #include "EnginePorts/Tripwire/TripwireHandles.h"
 #include "EnginePorts/Tripwire/TripwireInternal.h"
-#include "EnginePorts/Buffers/EngineBuffers.h"
 #include "Snapshot/EngineReads.h"
 
 #include <d3d11_4.h>
 #include <dxgi1_6.h>
 
+#include "EnginePorts/Pipeline/StateConversion.h"
 #include "Globals.h"
 #include "RenderGraph/Backend.h"
-#include "RenderGraph/Native/Native.h"
-#include "EnginePorts/Pipeline/StateConversion.h"
 #include "RenderGraph/Fatal.h"
-#include "Utils/Switches.h"
+#include "RenderGraph/Native/Native.h"
 #include "Utils/D3D.h"
+#include "Utils/Switches.h"
 
 #include "RenderGraph/Frame/BoundaryCheck.h"
 #include "RenderGraph/Frame/FrameDriver.h"
@@ -371,25 +371,25 @@ namespace RenderGraph::Engine::Tripwire
 
 	// TW_DEVICE_SITE starts a device creation method and TW_FAIL ends it. A handle without a service for it
 	// fails like every tripwire.
-#define TW_DEVICE_SITE(Name)                                                                                          \
-	void* const twCaller = const_cast<void*>(                                                                         \
-		Detail::ThroughPatches(_ReturnAddress()));                                                                    \
-	[[maybe_unused]] const Detail::CallSite twSite{ static_cast<std::uint16_t>(Slot::Name), #Name, twCaller };        \
+#define TW_DEVICE_SITE(Name)                                                                                   \
+	void* const twCaller = const_cast<void*>(                                                                  \
+		Detail::ThroughPatches(_ReturnAddress()));                                                             \
+	[[maybe_unused]] const Detail::CallSite twSite{ static_cast<std::uint16_t>(Slot::Name), #Name, twCaller }; \
 	const NativeServices* const twNative = NativeOf(core)
 // Another plugin's creates go to its own D3D11 device (ForeignDraws' side device, DXVK on the native device), with
 // handle arguments unwrapped; the engine's resources unwrap to null there.
-#define TW_FOREIGN_DEVICE(Call)                                         \
+#define TW_FOREIGN_DEVICE(Call)                                        \
 	if (twNative)                                                      \
 		if (auto* const twSide = ForeignDraws::NativeDevice(twCaller)) \
-			return twSide->Call
+	return twSide->Call
 // The same for a method that makes an object, which then answers GetDevice as every other one does.
-#define TW_FOREIGN_CREATE(Call)                                         \
+#define TW_FOREIGN_CREATE(Call)                                        \
 	if (twNative)                                                      \
 		if (auto* const twSide = ForeignDraws::NativeDevice(twCaller)) \
-			return ForeignDraws::Adopted(twSide->Call, a_out)
-#define TW_FAIL(Out)                                               \
+	return ForeignDraws::Adopted(twSide->Call, a_out)
+#define TW_FAIL(Out)                                              \
 	core.Record(twSite.slot, twSite.method, twCaller, false, {}); \
-	Detail::Zero(Out);                                             \
+	Detail::Zero(Out);                                            \
 	return E_FAIL
 
 	HRESULT STDMETHODCALLTYPE DeviceHandle::QueryInterface(REFIID a_riid, void** a_out)
@@ -826,8 +826,8 @@ namespace RenderGraph::Engine::Tripwire
 
 #undef TW_DEVICE_SITE
 
-#define TW_SWAP_CHAIN_SITE(Name)                       \
-	void* const twCaller = _ReturnAddress();           \
+#define TW_SWAP_CHAIN_SITE(Name)                           \
+	void* const twCaller = _ReturnAddress();               \
 	const NativeServices* const twNative = NativeOf(core); \
 	constexpr auto twSlot = static_cast<std::uint16_t>(Slot::Name)
 

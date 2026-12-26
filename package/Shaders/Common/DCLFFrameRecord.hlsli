@@ -16,7 +16,6 @@
 
 #include "Common/DeviceRef.hlsli"
 
-
 // The pass's push data after the draw's (DrawPipelines.h, kFramePushBinding): the frame record's device address in words 0 and 1
 // (kFramePushRecord, kShadowPushFrameRecord: the layout's), its ref in words 2 and 3 (kFramePushRecordRef, kShadowPushFrameRecordRef).
 // Only the first row is declared: the shadow views' push words are fewer than the main layout's. A D3D12 shadow view's build

@@ -19,14 +19,14 @@
 #include "Common/OrgResources.hlsli"
 #include "FlickerScope/Common.hlsli"
 
-#define DETECT_RESOURCES(X)                           \
-	X(SRV, Texture2DArray<float4>, ColorRing, 0)      \
-	X(SRV, Texture2DArray<float>, DepthRing, 1)       \
-	X(SRV, Texture2DArray<float2>, MotionRing, 2)     \
-	X(UAV, RWTexture2D<float2>, CellState, 0)         \
-	X(UAV, RWStructuredBuffer<uint>, ListBuffer, 1)   \
-	X(SAMPLER, SamplerState, LinearSampler, 0)        \
-	X(LATCH, FrameConstants, Frame, 0)                \
+#define DETECT_RESOURCES(X)                         \
+	X(SRV, Texture2DArray<float4>, ColorRing, 0)    \
+	X(SRV, Texture2DArray<float>, DepthRing, 1)     \
+	X(SRV, Texture2DArray<float2>, MotionRing, 2)   \
+	X(UAV, RWTexture2D<float2>, CellState, 0)       \
+	X(UAV, RWStructuredBuffer<uint>, ListBuffer, 1) \
+	X(SAMPLER, SamplerState, LinearSampler, 0)      \
+	X(LATCH, FrameConstants, Frame, 0)              \
 	X(LATCH, CameraConstants, Cameras, 1)
 ORG_PUSH_BLOCK(DETECT_RESOURCES(ORG_HANDLE))
 DETECT_RESOURCES(ORG_RESOURCE)
@@ -86,8 +86,7 @@ groupshared int gsLumaDelta;
 groupshared uint gsDelta;
 groupshared uint gsNear;
 
-[numthreads(FS_CELL, FS_CELL, 1)] void main(uint2 gtid : SV_GroupThreadID, uint2 gid : SV_GroupID, uint gindex : SV_GroupIndex)
-{
+[numthreads(FS_CELL, FS_CELL, 1)] void main(uint2 gtid : SV_GroupThreadID, uint2 gid : SV_GroupID, uint gindex : SV_GroupIndex) {
 	const uint maxHold = min(Frame.Ring.z, FS_MAX_HOLD);
 	const uint roles = maxHold + 4;
 	if (gindex < FS_MAX_HOLD * 4) {
@@ -124,7 +123,8 @@ groupshared uint gsNear;
 		bool consistent[FS_MAX_ROLES];
 		float heldDistance = 1e9;
 		uv[1] = uvB;
-		[unroll] for (uint r = 0; r < FS_MAX_ROLES; ++r) {
+		[unroll] for (uint r = 0; r < FS_MAX_ROLES; ++r)
+		{
 			if (r >= roles || r == 1)
 				continue;
 			float2 at = uvB;
@@ -145,7 +145,8 @@ groupshared uint gsNear;
 			}
 			uv[r] = at;
 		}
-		[unroll] for (uint r2 = 0; r2 < FS_MAX_ROLES; ++r2) {
+		[unroll] for (uint r2 = 0; r2 < FS_MAX_ROLES; ++r2)
+		{
 			if (r2 >= roles)
 				continue;
 			on[r2] = OnScreen(uv[r2]);
@@ -161,7 +162,8 @@ groupshared uint gsNear;
 			}
 		}
 
-		[loop] for (uint h = 1; h <= maxHold; ++h) {
+		[loop] for (uint h = 1; h <= maxHold; ++h)
+		{
 			const uint a = 2 + h;
 			bool valid = consistent[0] && consistent[1] && consistent[a] && consistent[a + 1];
 			float held = 1e9;

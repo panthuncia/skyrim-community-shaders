@@ -1,7 +1,7 @@
 // The step groups' shared machinery (Steps.h).
 
 #include "EnginePorts/ImageSpace/Steps.h"
-#include "EnginePorts/ImageSpace/StepSource.h"
+#include "EnginePorts/Constants/EngineConstants.h"
 #include "EnginePorts/ImageSpace/ChainSteps.h"
 #include "EnginePorts/ImageSpace/Core.h"
 #include "EnginePorts/ImageSpace/Draws.h"
@@ -9,12 +9,12 @@
 #include "EnginePorts/ImageSpace/NativePost.h"
 #include "EnginePorts/ImageSpace/NativeSteps.h"
 #include "EnginePorts/ImageSpace/StartSteps.h"
+#include "EnginePorts/ImageSpace/StepSource.h"
 #include "EnginePorts/ImageSpace/WorldSteps.h"
-#include "Globals.h"
-#include "RenderGraph/AnchorPasses.h"
-#include "EnginePorts/Constants/EngineConstants.h"
 #include "EnginePorts/Targets/TargetRef.h"
 #include "EnginePorts/Tripwire/Tripwire.h"
+#include "Globals.h"
+#include "RenderGraph/AnchorPasses.h"
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/Frame/Declare.h"
 #include "RenderGraph/Frame/FrameDriver.h"
@@ -116,7 +116,7 @@ namespace RenderGraph::Engine::ImageSpace
 		/** @brief Which of a step's textures a row of sizes describes. */
 		enum class SizeOf : std::uint8_t
 		{
-			Input,   // t0
+			Input,  // t0
 			Output,
 			Either,  // t0 or the output, by the draw
 		};

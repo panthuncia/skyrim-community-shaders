@@ -1,13 +1,12 @@
 // volk must precede every Vulkan header in this translation unit.
-#include <rhi_interop_vulkan.h>
 #include "RenderGraph/Frame/Variables.h"
 #include <OpenRenderGraph/Host/HostAccess.h>
 #include <OpenRenderGraph/Host/HostOptions.h>
+#include <rhi_interop_vulkan.h>
 
 #include "FlickerScope/FlickerScope.h"
 
 #if !defined(CS_RELEASE_PROFILE)
-
 
 #	include "Globals.h"
 #	include "RenderGraph/AnchorPasses.h"
@@ -971,19 +970,16 @@ namespace FlickerScope::Graph
 			.writeImage = [](const std::filesystem::path& a_path, std::uint32_t a_width, std::uint32_t a_height, const std::uint32_t* a_pixels) {
 				DirectX::Image out{ a_width, a_height, DXGI_FORMAT_R8G8B8A8_UNORM, std::size_t(a_width) * 4, std::size_t(a_width) * 4 * a_height,
 					reinterpret_cast<std::uint8_t*>(const_cast<std::uint32_t*>(a_pixels)) };
-				return SUCCEEDED(DirectX::SaveToWICFile(out, DirectX::WIC_FLAGS_NONE, DirectX::GetWICCodec(DirectX::WIC_CODEC_PNG), a_path.c_str()));
-			},
+				return SUCCEEDED(DirectX::SaveToWICFile(out, DirectX::WIC_FLAGS_NONE, DirectX::GetWICCodec(DirectX::WIC_CODEC_PNG), a_path.c_str())); },
 			// WIC writes the crop strips.
 			.workerScope = []() -> std::shared_ptr<void> {
 				if (FAILED(CoInitializeEx(nullptr, COINIT_MULTITHREADED)))
 					return nullptr;
 				return std::shared_ptr<void>(nullptr, [](void*) { CoUninitialize(); });
 			},
-			.onEvent = [name = a_desc.name](const Core::Event& event) {
-				logger::info("[FlickerScope] {}: {} event at frame {} (present {}), hold {}, {} cells, rect {}x{} at {},{}, spike {:.3f} ({:.2f}x floor){}", name,
-					event.kind, event.testSerial, event.frames.size() > 2 ? event.frames[2].ids.present : 0u, event.hold, event.cellCount, event.rectPx[2], event.rectPx[3],
-					event.rectPx[0], event.rectPx[1], event.spike, event.ratioOverFloor, event.suspect ? ", reprojection suspect" : "");
-			} });
+			.onEvent = [name = a_desc.name](const Core::Event& event) { logger::info("[FlickerScope] {}: {} event at frame {} (present {}), hold {}, {} cells, rect {}x{} at {},{}, spike {:.3f} ({:.2f}x floor){}", name,
+																			event.kind, event.testSerial, event.frames.size() > 2 ? event.frames[2].ids.present : 0u, event.hold, event.cellCount, event.rectPx[2], event.rectPx[3],
+																			event.rectPx[0], event.rectPx[1], event.spike, event.ratioOverFloor, event.suspect ? ", reprojection suspect" : ""); } });
 		(void)QueuedPrograms();
 		inst->serial = ++NextSerial();
 		free->instance = inst;

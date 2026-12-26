@@ -18,7 +18,7 @@ namespace SceneRenderer
 	{
 		Api::DrawFamily family;
 		std::uint32_t forwardFlags;  // 0 for no faces
-		std::uint64_t stageKeyBit;  // free of the other fields of a stage key (StageKeyOf checks)
+		std::uint64_t stageKeyBit;   // free of the other fields of a stage key (StageKeyOf checks)
 		bool pulled;
 		std::uint64_t forwardProgramId;  // ~0 - family
 	};
@@ -27,7 +27,7 @@ namespace SceneRenderer
 		{ Api::DrawFamily::Grass, 0u, 1ull << 38, true, ~0ull - 1 },
 	} };
 	static_assert(kDrawFamilyLaneSlots[static_cast<std::size_t>(Api::DrawFamily::TreeInstances)].family == Api::DrawFamily::TreeInstances &&
-	                  kDrawFamilyLaneSlots[static_cast<std::size_t>(Api::DrawFamily::Grass)].family == Api::DrawFamily::Grass,
+					  kDrawFamilyLaneSlots[static_cast<std::size_t>(Api::DrawFamily::Grass)].family == Api::DrawFamily::Grass,
 		"kDrawFamilyLaneSlots is by family");
 
 	constexpr const DrawFamilyLaneSlot& DrawFamilyLaneSlotOf(Api::DrawFamily a_family) { return kDrawFamilyLaneSlots[static_cast<std::size_t>(a_family)]; }

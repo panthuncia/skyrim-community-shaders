@@ -8,7 +8,13 @@
 #include "RenderGraph/FrameAnchorsInternal.h"
 #include "RenderGraph/FrameClock.h"
 
+#include "EnginePorts/LoadingScreen/LoadingScreen.h"
+#include "EnginePorts/Targets/EngineTargetSet.h"
+#include "EnginePorts/Tripwire/Tripwire.h"
 #include "Globals.h"
+#include "RenderGraph/BuildManager.h"
+#include "RenderGraph/ExternalWork.h"
+#include "RenderGraph/Fatal.h"
 #include "RenderGraph/Frame/BoundaryCheck.h"
 #include "RenderGraph/Frame/Declare.h"
 #include "RenderGraph/Frame/DeclareRegistration.h"
@@ -19,17 +25,11 @@
 #include "RenderGraph/Frame/RecipeTable.h"
 #include "RenderGraph/Frame/Revision.h"
 #include "RenderGraph/Frame/RevisionRecordings.h"
-#include "EnginePorts/LoadingScreen/LoadingScreen.h"
-#include "RenderGraph/Native/Native.h"
-#include "EnginePorts/Targets/EngineTargetSet.h"
-#include "EnginePorts/Tripwire/Tripwire.h"
-#include "RenderGraph/BuildManager.h"
-#include "RenderGraph/ImageImport.h"
-#include "RenderGraph/ExternalWork.h"
-#include "RenderGraph/Fatal.h"
 #include "RenderGraph/FrameStaging.h"
 #include "RenderGraph/GraphResources.h"
+#include "RenderGraph/ImageImport.h"
 #include "RenderGraph/ImageRegistry.h"
+#include "RenderGraph/Native/Native.h"
 #include "RenderGraph/PublishedResources.h"
 #include "RenderGraph/RenderGraphRuntime.h"
 #include "RenderGraph/RunGate.h"
@@ -59,13 +59,13 @@
 #include <atomic>
 #include <bit>
 #include <chrono>
-#include <thread>
 #include <condition_variable>
 #include <map>
-#include <set>
 #include <mutex>
 #include <optional>
+#include <set>
 #include <source_location>
+#include <thread>
 #include <typeindex>
 
 namespace FrameAnchors
@@ -281,8 +281,8 @@ namespace FrameAnchors
 			if (made->views && !Covers(*made->views, a_desc)) {
 				// Importing the image again would make a second live graph resource of it, which ImageRegistry refuses.
 				RenderGraph::Fatal("frame anchors", fmt::format("{} asks for a view '{}' ({}) lacks. An image has one graph resource, so '{}' must be made "
-														  "with every view its importers use.",
-														  a_by, made->name, made->owner, made->name));
+																"with every view its importers use.",
+														a_by, made->name, made->owner, made->name));
 			}
 			static std::atomic<std::uint32_t> loggedFound{ 0 };
 			if (LogImportLine(loggedFound))
@@ -296,10 +296,10 @@ namespace FrameAnchors
 		/** @brief How a new backing joined an import's slot. */
 		enum class Joined : std::uint8_t
 		{
-			Version, // the slot's next version, same size, pending in the revision being prepared. Nothing is rebuilt
-			Resized, // the slot's next version, new size, pending. Passes that read the size at build are made again
-			NewShape, // new format, mip or slice count. A new slot, and graphs using the old one rebuild
-			Refused, // asked for outside the adoption point: a tap error, and the slot keeps its version
+			Version,   // the slot's next version, same size, pending in the revision being prepared. Nothing is rebuilt
+			Resized,   // the slot's next version, new size, pending. Passes that read the size at build are made again
+			NewShape,  // new format, mip or slice count. A new slot, and graphs using the old one rebuild
+			Refused,   // asked for outside the adoption point: a tap error, and the slot keeps its version
 		};
 
 		/** @brief Where an import call came from, for its errors: "Features/Foo.cpp:12 (Bar)". */
@@ -476,7 +476,7 @@ namespace FrameAnchors
 					RenderGraph::ImageRegistry::Retire(next.get());
 				if (current)
 					RenderGraph::ImageRegistry::Register(a_import->image, { current, slot, std::make_shared<const org::TextureDescription>(a_import->views),
-																		  "frame anchors", a_import->id, RenderGraph::ImageRegistry::Kind::Import });
+																			  "frame anchors", a_import->id, RenderGraph::ImageRegistry::Kind::Import });
 				logger::warn("[ORG] frame anchors: {}'s image could not be imported again with the views {} asks for; it keeps the slot's views", a_import->id, a_by);
 				return;
 			}
@@ -737,8 +737,7 @@ namespace FrameAnchors
 		if (!renderer)
 			return {};
 		const auto target = renderer->GetRuntimeData().renderTargets[index];
-		return Import(REX::W32::AsReal(target.texture), fmt::format("cs.engine.target.{}", index),
-			[&](const D3D11_TEXTURE2D_DESC& a_desc) { return DescribeColour(a_desc, REX::W32::AsReal(target.SRV), REX::W32::AsReal(target.RTV), REX::W32::AsReal(target.UAV)); }, a_caller);
+		return Import(REX::W32::AsReal(target.texture), fmt::format("cs.engine.target.{}", index), [&](const D3D11_TEXTURE2D_DESC& a_desc) { return DescribeColour(a_desc, REX::W32::AsReal(target.SRV), REX::W32::AsReal(target.RTV), REX::W32::AsReal(target.UAV)); }, a_caller);
 	}
 
 	std::uint32_t EngineDepthOf(ID3D11ShaderResourceView* a_view)
@@ -795,8 +794,7 @@ namespace FrameAnchors
 			if (auto exempt = RenderGraph::Engine::Native::ImmutableTextureOf(a_source.texture, a_source.srv ? view.Format : DXGI_FORMAT_UNKNOWN))
 				return Texture(std::move(exempt));
 		}
-		return Import(a_source.texture, std::string(a_id),
-			[&](const D3D11_TEXTURE2D_DESC& a_desc) { return DescribeColour(a_desc, a_source.srv, a_source.rtv, a_source.uav); }, a_caller);
+		return Import(a_source.texture, std::string(a_id), [&](const D3D11_TEXTURE2D_DESC& a_desc) { return DescribeColour(a_desc, a_source.srv, a_source.rtv, a_source.uav); }, a_caller);
 	}
 
 	Texture ShareImage(ID3D11Texture2D* a_texture, const NativeImageInfo& a_image, const org::TextureDescription& a_desc, std::string_view a_name,

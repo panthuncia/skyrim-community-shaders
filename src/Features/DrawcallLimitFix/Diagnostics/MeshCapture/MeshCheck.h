@@ -3,9 +3,9 @@
 // The checks behind the capture's mesh/ folder: which meshes the anchor frame drew, their bytes read back from the GPU, and what is wrong
 // with them. MeshCapture.cpp says when, MeshFiles.cpp writes the result. A worker checks the bytes, and reads nothing of the engine.
 
+#include "Features/DrawcallLimitFix/Diagnostics/MeshCapture/ObjectPicture.h"
 #include "SceneRenderer/Render/Resources/IndexPool.h"
 #include "SceneRenderer/Scene/Model/Tables.h"
-#include "Features/DrawcallLimitFix/Diagnostics/MeshCapture/ObjectPicture.h"
 
 #include "EnginePorts/Buffers/GeometryHistory.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"

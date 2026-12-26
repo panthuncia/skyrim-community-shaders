@@ -5,9 +5,9 @@
 #include "Simulation/Lane/LaneInternal.h"
 #include "Simulation/Lane/Physics.h"
 
-#include "Features/CameraLatencyFix/UpdateChain.h"
 #include "EnginePorts/CodeCheck.h"
 #include "EnginePorts/MainTick.h"
+#include "Features/CameraLatencyFix/UpdateChain.h"
 #include "RenderGraph/Fatal.h"
 #include "Scheduling/EngineTrace.h"
 #include "Testing/ChainHookTest.h"

@@ -6,35 +6,35 @@
 // volk must precede every Vulkan header in this translation unit.
 #include <rhi_interop_vulkan.h>
 
-#include "SceneRenderer/Extensions/ObjectContributors.h"
-#include "SceneRenderer/Gpu/Pipelines/ShaderPrograms.h"
-#include "SceneRenderer/Render/FrameDriver.h"
-#include "Snapshot/ShadowCameras.h"
-#include "SceneRenderer/Scene/FrameView/FrameView.h"
-#include "SceneRenderer/Scene/Model/SceneSet.h"
-#include "SceneRenderer/Shading/LightingDescriptors.h"
-#include "Utils/Zones.h"
 #include "Features/DrawcallLimitFix/Features/Water/Port/WaterPort.h"
 #include "Features/DrawcallLimitFix/Features/Water/Scene/WaterScene.h"
 #include "Features/DrawcallLimitFix/Features/Water/WaterNative.h"
 #include "RenderGraph/Native/WaterEffects.h"
 #include "RenderGraph/Native/WorldPass.h"
+#include "SceneRenderer/Extensions/ObjectContributors.h"
+#include "SceneRenderer/Gpu/Pipelines/ShaderPrograms.h"
+#include "SceneRenderer/Render/FrameDriver.h"
+#include "SceneRenderer/Scene/FrameView/FrameView.h"
+#include "SceneRenderer/Scene/Model/SceneSet.h"
+#include "SceneRenderer/Shading/LightingDescriptors.h"
 #include "Snapshot/EngineReads.h"
 #include "Snapshot/FrameCamera.h"
 #include "Snapshot/Publication.h"
 #include "Snapshot/Retire.h"
+#include "Snapshot/ShadowCameras.h"
+#include "Utils/Zones.h"
 
+#include "EnginePorts/Pipeline/Descriptions.h"
+#include "EnginePorts/Tripwire/Tripwire.h"
+#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "Features/LightLimitFix.h"
 #include "Features/LinearLighting.h"
 #include "Globals.h"
-#include "EnginePorts/Pipeline/Descriptions.h"
-#include "EnginePorts/Tripwire/Tripwire.h"
 #include "RenderGraph/PublishedResources.h"
 #include "ShaderCache.h"
 #include "State.h"
 #include "Utils/Logging.h"
 #include "Utils/ShaderDescriptor.h"
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 
 #include <rhi_helpers.h>
 
@@ -122,7 +122,7 @@ namespace DCLF::Features::Water::Native
 			std::shared_ptr<const void> program;
 		};
 		std::vector<CachedProgram> s_programs;  // render thread
-		std::uint64_t s_programsEpoch = 0;  // WaterDraws::ProgramEpoch when s_programs was filled
+		std::uint64_t s_programsEpoch = 0;      // WaterDraws::ProgramEpoch when s_programs was filled
 
 		/** @brief The render state modes a water draw depends on, as the engine leaves them pass by pass. */
 		struct Modes
@@ -419,8 +419,7 @@ namespace DCLF::Features::Water::Native
 				a_why = "a depth-stencil state with no description";
 				return false;
 			}
-			const ProgramInputs inputs{ .blend = blend, .depthStencil = depthStencil, .raster = raster, .shader = &shader, .descriptor = vertexDescriptor,
-				.colourFormats = a_frame.colourFormats, .depthFormat = a_frame.inputs.depthFormat };
+			const ProgramInputs inputs{ .blend = blend, .depthStencil = depthStencil, .raster = raster, .shader = &shader, .descriptor = vertexDescriptor, .colourFormats = a_frame.colourFormats, .depthFormat = a_frame.inputs.depthFormat };
 			if (const auto epoch = WaterDraws::ProgramEpoch(); epoch != s_programsEpoch) {
 				s_programs.clear();
 				s_programsEpoch = epoch;

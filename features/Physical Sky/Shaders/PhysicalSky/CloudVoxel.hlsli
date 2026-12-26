@@ -77,7 +77,7 @@ float3 SampleVoxelField(Texture2DArray<float3> field, float3 uv, float mip)
 }
 
 // SM5 resource indices must be literal. Placements sharing an asset reuse its slot.
-#	define VOXEL_SAMPLE_CASES(texture, function, uv, mip)      \
+#	define VOXEL_SAMPLE_CASES(texture, function, uv, mip)     \
 	case 0:                                                    \
 		result = function(VOXEL_TEXTURE(texture, 0), uv, mip); \
 		break;                                                 \
@@ -258,13 +258,13 @@ float sampleCloudDensity(float3 pos, CloudLayer layer, float mipBias, float view
 ORG_HEADER_SRV(Texture2DArray<float>, TexVoxelLighting, 85)
 ORG_HEADER_UAV(RWTexture2DArray<float>, RWVoxelLighting, 0)
 // ORG: the VoxelLightingUpdate latch (Volumetrics.cs.hlsl's push block).
-#define VOXEL_LIGHTING_FIELDS(M, A)  	M(uint, VoxelLightingFirstSlice) 	M(uint, VoxelLightingSliceCount) 	M(uint2, VoxelLightingPadding)
+#	define VOXEL_LIGHTING_FIELDS(M, A) M(uint, VoxelLightingFirstSlice) M(uint, VoxelLightingSliceCount) M(uint2, VoxelLightingPadding)
 ORG_GLOBAL_LATCH_BEGIN(VoxelLightingData, VoxelLightingUpdate, 4)
 VOXEL_LIGHTING_FIELDS(ORG_GLOBAL_MEMBER, ORG_GLOBAL_ARRAY)
 ORG_GLOBAL_LATCH_END(VoxelLightingData, VoxelLightingUpdate, 4)
-#define ORG_GLOBAL_LATCH VoxelLightingUpdate
+#	define ORG_GLOBAL_LATCH VoxelLightingUpdate
 VOXEL_LIGHTING_FIELDS(ORG_GLOBAL_STATIC, ORG_GLOBAL_STATIC_ARRAY)
-#undef ORG_GLOBAL_LATCH
+#	undef ORG_GLOBAL_LATCH
 static const uint VOXEL_LIGHTING_DEPTH = 32u;
 
 float VoxelCoarseDensity(float3 uv, VoxelCloudData cloud)

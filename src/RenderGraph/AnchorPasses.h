@@ -73,9 +73,9 @@ namespace RenderGraph::AnchorPasses
 
 		Kind kind = Kind::Handle;
 		std::shared_ptr<org::Resource> resource;
-		std::uint32_t value = 0;             // Handle: the descriptor index; Latch and Constants: the region's offset
-		std::uint32_t mip = kAllMips;        // Srv and Uav: the one mip the view covers, or the default view
-		std::string id;                      // Published: the id
+		std::uint32_t value = 0;       // Handle: the descriptor index; Latch and Constants: the region's offset
+		std::uint32_t mip = kAllMips;  // Srv and Uav: the one mip the view covers, or the default view
+		std::string id;                // Published: the id
 		// Srv and Published: the view variant (org::SRVViewType); Uav: org::UAVViewType. UINT32_MAX for the default view.
 		std::uint32_t variant = UINT32_MAX;
 		// A versioned twin's slot, declared in place of resource, so a resize is a new version.
@@ -140,7 +140,7 @@ namespace RenderGraph::AnchorPasses
 		// preparation binds, so a resize needs no new pass.
 		RasterProgram::Viewport viewport;
 		rhi::LoadOp load = rhi::LoadOp::Load;
-		std::array<float, 4> clear{};  // with LoadOp::Clear
+		std::array<float, 4> clear{};       // with LoadOp::Clear
 		std::optional<std::uint32_t> gate;  // the builder's run gate entry: the draw happens only on runs whose commit opened it
 		// Gated apart from the passes that read what it writes, such as an engine draw the graph makes only when the engine makes
 		// it. Its writes are then not guaranteed in a run (org MayNotWrite), so the alias planners keep a resource it writes first
@@ -173,7 +173,7 @@ namespace RenderGraph::AnchorPasses
 		// How many dispatches the pass makes, with consecutive gate entries from gate and their number in Bind::Step. There is no barrier
 		// between them, so the GPU runs them side by side: they must not read or write what another of them writes.
 		std::uint32_t steps = 1;
-		bool mayNotWrite = false;                // as Draw::mayNotWrite
+		bool mayNotWrite = false;  // as Draw::mayNotWrite
 		// The handle table, for a shader that reads more resources than the push block holds: one uint per entry, in the order
 		// of the shader's table struct. Srv, Uav and Published entries are declared as bindings are and hold their views'
 		// indices; Handle entries hold their value. The pass writes the indices into a buffer of its own when it is recorded,
@@ -188,12 +188,12 @@ namespace RenderGraph::AnchorPasses
 		std::string name;
 		FrameAnchors::Texture source, target;
 		std::uint32_t width = 0, height = 0;  // both 0: the smaller of the two versions each preparation binds, which a copy of a resizable texture needs
-		std::optional<std::uint32_t> gate;  // the builder's run gate entry
+		std::optional<std::uint32_t> gate;    // the builder's run gate entry
 		// The builder's run gate entry that leaves the copy out, for a copy that runs unless its run says otherwise. Recorded at execution.
 		std::optional<std::uint32_t> skipGate;
-		bool mayNotWrite = false;           // as Draw::mayNotWrite
-		std::uint32_t depth = 1;            // a 3D texture's depth slices
-		std::uint32_t slices = 1;           // an array's or cube's slices (six for a cube), each copied in turn
+		bool mayNotWrite = false;  // as Draw::mayNotWrite
+		std::uint32_t depth = 1;   // a 3D texture's depth slices
+		std::uint32_t slices = 1;  // an array's or cube's slices (six for a cube), each copied in turn
 	};
 
 	/**
@@ -284,4 +284,3 @@ namespace RenderGraph::AnchorPasses
 	/** @brief Render thread, at CS's setup, before any client adds a copy. Queues the depth copy programs on the program service. */
 	void QueuePrograms();
 }
-

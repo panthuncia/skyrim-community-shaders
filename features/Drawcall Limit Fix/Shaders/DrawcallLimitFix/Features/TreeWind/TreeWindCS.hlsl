@@ -9,9 +9,9 @@
 // Must match TreeWindConstants in TreeWind.h.
 cbuffer TreeWindConstants : register(b0)
 {
-	uint TreesIndex;    // StructuredBuffer<TreeStatic>
-	uint ClocksIndex;   // RWStructuredBuffer<TreeClock>
-	uint FrameIndex;    // StructuredBuffer<TreeWindFrameRow>, one row (every commit's)
+	uint TreesIndex;   // StructuredBuffer<TreeStatic>
+	uint ClocksIndex;  // RWStructuredBuffer<TreeClock>
+	uint FrameIndex;   // StructuredBuffer<TreeWindFrameRow>, one row (every commit's)
 	uint Padding0;
 	uint2 WindIndices;  // RWStructuredBuffer<float4>, the two wind buffers, by render parity (WindSlot)
 	uint2 Padding1;
@@ -20,8 +20,8 @@ cbuffer TreeWindConstants : register(b0)
 // A buffer, not constants, because the pass is prepared before the commit that knows them. The counts end the dispatch.
 struct TreeWindFrameRow
 {
-	uint TreeCount;    // tree slots
-	uint WindSlot;     // the wind buffer this render writes
+	uint TreeCount;  // tree slots
+	uint WindSlot;   // the wind buffer this render writes
 	uint Frame;
 	uint TreeSeedsIndex;  // StructuredBuffer<TreeStatic>, the seeds' pool, two rows a slot
 	float DeltaTime;
@@ -96,8 +96,7 @@ float Distance2(float3 a_position)
 	return d.x * d.x + d.y * d.y + d.z * d.z;
 }
 
-[numthreads(64, 1, 1)] void main(uint3 dispatchID : SV_DispatchThreadID)
-{
+[numthreads(64, 1, 1)] void main(uint3 dispatchID : SV_DispatchThreadID) {
 	const uint entry = LinearThread(dispatchID.xy, 64);
 	StructuredBuffer<TreeWindFrameRow> frames = ResourceDescriptorHeap[FrameIndex];
 	W = frames[0];

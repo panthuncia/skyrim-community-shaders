@@ -2,8 +2,8 @@
 // by shrinking those nodes, so shadows keep the whole body. DCLF samples rows once at the frame's start,
 // so it names the player's third-person root as a late pose, and views drawn after the shadows leave the hidden parts out too.
 
-#include "Features/DrawcallLimitFix/Integrations/ImprovedCamera/ImprovedCamera.h"
 #include "Compat/Compat.h"
+#include "Features/DrawcallLimitFix/Integrations/ImprovedCamera/ImprovedCamera.h"
 #include "Snapshot/EngineReads.h"
 
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"

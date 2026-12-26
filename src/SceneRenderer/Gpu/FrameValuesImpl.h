@@ -2,24 +2,24 @@
 
 #pragma once
 
-#include "SceneRenderer/Gpu/DrawnChanges.h"
-#include "SceneRenderer/Gpu/FrameValues.h"
-#include "SceneRenderer/Gpu/ShadowEvents.h"
-#include "SceneRenderer/Runtime/OnceGate.h"
-#include "SceneRenderer/Gpu/MeshDetail.h"
+#include "RenderGraph/BufferRefs.h"
+#include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/EngineAccess/Lifetime.h"
 #include "SceneRenderer/EngineAccess/LiveReads.h"
-#include "RenderGraph/BufferRefs.h"
-#include "Utils/Zones.h"
-#include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/EngineAccess/Walkers.h"
 #include "SceneRenderer/Extensions/FrameRowSets.h"
 #include "SceneRenderer/Extensions/ObjectContributors.h"
 #include "SceneRenderer/Extensions/PaletteRows.h"
-#include "SceneRenderer/Extensions/ShadingFields.h"
 #include "SceneRenderer/Extensions/Registry.h"
+#include "SceneRenderer/Extensions/ShadingFields.h"
 #include "SceneRenderer/Extensions/Views.h"
+#include "SceneRenderer/Gpu/DrawnChanges.h"
+#include "SceneRenderer/Gpu/FrameValues.h"
+#include "SceneRenderer/Gpu/MeshDetail.h"
+#include "SceneRenderer/Gpu/ShadowEvents.h"
 #include "SceneRenderer/LatePoses/LatePoseOverrides.h"
+#include "SceneRenderer/Runtime/OnceGate.h"
+#include "Utils/Zones.h"
 #include <Render/PassBuilders.h>
 #include <Resources/Buffers/VersionedBuffer.h>
 #include <Tracy/TracyC.h>
@@ -48,18 +48,22 @@
 #include "StallProbe.h"
 
 #include <bit>
-#include <deque>
 #include <cmath>
-#include <optional>
 #include <cstring>
+#include <deque>
 #include <limits>
 #include <map>
 #include <mutex>
+#include <optional>
 #include <unordered_map>
 
+#include "RenderGraph/Async/Retirement.h"
+#include "RenderGraph/Fatal.h"
+#include "RenderGraph/FrameStaging.h"
+#include "RenderGraph/Native/Native.h"
+#include "RenderGraph/RenderGraphRuntime.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneEvents.h"
 #include "SceneRenderer/EngineAccess/Capture/SkinPartitionWatch.h"
-#include "SceneRenderer/Shading/MaterialWrites.h"
 #include "SceneRenderer/Gpu/FrameValuesScatter.h"
 #include "SceneRenderer/Gpu/ScenePublish.h"
 #include "SceneRenderer/Gpu/SceneValues.h"
@@ -68,16 +72,12 @@
 #include "SceneRenderer/Render/LoadHold.h"
 #include "SceneRenderer/Runtime/SceneScheduler.h"
 #include "SceneRenderer/Settings/Switches.h"
-#include "RenderGraph/Async/Retirement.h"
-#include "RenderGraph/Native/Native.h"
-#include "RenderGraph/Fatal.h"
-#include "RenderGraph/FrameStaging.h"
-#include "Utils/Clocks.h"
-#include "Utils/Switches.h"
-#include "RenderGraph/RenderGraphRuntime.h"
+#include "SceneRenderer/Shading/MaterialWrites.h"
 #include "Simulation/Lane/Lane.h"
 #include "Simulation/Step.h"
 #include "Snapshot/CopyGroup.h"
+#include "Utils/Clocks.h"
+#include "Utils/Switches.h"
 #include <ORGModuleServices/ElasticCapacity.h>
 #include <ORGModuleServices/GrowthPolicy.h>
 #include <OpenRenderGraph/Host/GpuPoint.h>
@@ -460,9 +460,9 @@ namespace SceneRenderer
 			std::uint32_t first = 0, rows = 0;
 			bool block = false;
 		};
-		std::vector<Retired> sampledRetired;     // the running job's
-		std::vector<StagedBlock> sampledBlocks;  // the running job's
-		std::vector<HeldBlock> sampledHeld;      // the running job's
+		std::vector<Retired> sampledRetired;                                                    // the running job's
+		std::vector<StagedBlock> sampledBlocks;                                                 // the running job's
+		std::vector<HeldBlock> sampledHeld;                                                     // the running job's
 		std::vector<std::pair<std::uint64_t, std::shared_ptr<const void>>> sampledFieldOwners;  // the running job's, null erases
 		/**
 		 * @brief What one sampling job changed in the sampled rows, kept until an upload of its ticket or a later one applies it to the
@@ -686,10 +686,10 @@ namespace SceneRenderer
 		// The drawn rows under billboards. Each upload turns them to its render's camera (TurnDrawn), with or without a new sample.
 		struct Turned
 		{
-			PlacementRows::Turn turn;  // the newest applied ticket's
+			PlacementRows::Turn turn;             // the newest applied ticket's
 			std::uint32_t block = kNoObjectSlot;  // RowTurn's
-			bool changed = true;       // it is another one than the last upload turned
-			bool drawn = false;        // an upload sent world
+			bool changed = true;                  // it is another one than the last upload turned
+			bool drawn = false;                   // an upload sent world
 			float world[12]{}, bound[4]{};
 			std::vector<PaletteRow> palette;  // the block's, as world
 		};
@@ -705,8 +705,8 @@ namespace SceneRenderer
 		// FrameAudit). Made by uploads only while asked.
 		struct Newest
 		{
-			ankerl::unordered_dense::map<std::uint32_t, std::array<float, 12>> worlds;               // by slot
-			ankerl::unordered_dense::map<std::uint32_t, std::vector<PaletteRow>> blocks;             // by block offset: the current half
+			ankerl::unordered_dense::map<std::uint32_t, std::array<float, 12>> worlds;    // by slot
+			ankerl::unordered_dense::map<std::uint32_t, std::vector<PaletteRow>> blocks;  // by block offset: the current half
 		};
 		std::atomic<bool> newestWanted{ false };
 		std::shared_ptr<const Newest> newest, renderNewest;
@@ -853,10 +853,10 @@ namespace SceneRenderer
 
 		struct Job
 		{
-			bool upload = false;      // the render's upload job, else a ticket's sampling job
-			std::uint64_t chain = 0;  // its place on the chain
-			std::uint64_t seq = 0;    // the upload's frame wait value, or the sampling job's own sequence
-			std::uint64_t ticketSample = 0;  // an upload's: its ticket's sampling job, the newest staged ticket it may apply
+			bool upload = false;                      // the render's upload job, else a ticket's sampling job
+			std::uint64_t chain = 0;                  // its place on the chain
+			std::uint64_t seq = 0;                    // the upload's frame wait value, or the sampling job's own sequence
+			std::uint64_t ticketSample = 0;           // an upload's: its ticket's sampling job, the newest staged ticket it may apply
 			std::int64_t kickNs = 0, dispatchNs = 0;  // an upload's, for the stall probe
 			const Plan* plan = nullptr;
 			std::uint64_t planSerial = 0;
@@ -915,7 +915,7 @@ namespace SceneRenderer
 		};
 		// Which drawn rows the uploads changed. The upload jobs write it. The render thread may read it from the gate's opening to its next Kick.
 		DrawnChanges drawnChanges;
-		bool changesWanted = false;               // render thread
+		bool changesWanted = false;              // render thread
 		std::shared_ptr<OnceGate> changesReady;  // likewise, the last kick's
 		void FollowChanges(const Job& a_job);
 		/** @brief After a failed upload. */
@@ -931,7 +931,7 @@ namespace SceneRenderer
 			const Plan::Item* item;
 			bool palette;
 			bool settles = false;
-			bool mover = false;  // due again next frame when its sample changed something
+			bool mover = false;             // due again next frame when its sample changed something
 			bool continued = false;         // the slot's row continues its owner's last good sample
 			bool paletteContinued = false;  // the palette block too
 			bool own = false;               // the slot's row holds its owner's samples (it may have left and returned since)
@@ -982,11 +982,11 @@ namespace SceneRenderer
 		{
 			std::vector<BindlessPlacement>& out;
 			std::vector<PaletteRow>& paletteOut;
-			std::vector<std::uint8_t>& rowPrevious;  // Impl::rowPrevious
-			std::vector<std::uint8_t>& rowClock;     // Impl::rowClock
-			std::vector<RowTurn>& rowTurn;           // Impl::rowTurn
-			std::vector<ScenePublish::SampledWrite>& rowWrite;  // Impl::rowWrite
-			const void* hiddenRoot = nullptr;  // the ticket hides the rows under this node (kHiddenBoundRadius)
+			std::vector<std::uint8_t>& rowPrevious;               // Impl::rowPrevious
+			std::vector<std::uint8_t>& rowClock;                  // Impl::rowClock
+			std::vector<RowTurn>& rowTurn;                        // Impl::rowTurn
+			std::vector<ScenePublish::SampledWrite>& rowWrite;    // Impl::rowWrite
+			const void* hiddenRoot = nullptr;                     // the ticket hides the rows under this node (kHiddenBoundRadius)
 			const WriterPublish::ActorTable* actors = nullptr;    // the actors' rows and palettes, of the job's step
 			const WriterPublish::ObjectTable* objects = nullptr;  // other movers' rows, of the job's step
 			const ScenePublish::SceneTable& scene;                // the job's table, for what no actor or object record has
@@ -1098,7 +1098,7 @@ namespace SceneRenderer
 		{
 			Job job;
 			std::uint64_t snapshotId = 0;
-			std::int64_t dispatchNs = 0;  // the stall probe's parts: when the chain dispatched it
+			std::int64_t dispatchNs = 0;         // the stall probe's parts: when the chain dispatched it
 			Snapshot::CopyGroup::Member member;  // the job's place in its copy group, released once it read the engine
 		};
 		void RunPendingSample(PendingSample& a_pending);

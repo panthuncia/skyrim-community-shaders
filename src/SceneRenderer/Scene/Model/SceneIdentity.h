@@ -53,9 +53,18 @@ namespace SceneRenderer
 			members.clear();
 			groups.clear();
 		}
+
 	private:
-		struct Member { std::uint64_t identity, group; const void* actor; };
-		struct Group { std::uint64_t identity = 0; std::uint32_t members = 0; };
+		struct Member
+		{
+			std::uint64_t identity, group;
+			const void* actor;
+		};
+		struct Group
+		{
+			std::uint64_t identity = 0;
+			std::uint32_t members = 0;
+		};
 		std::uint64_t next = 1;
 		std::unordered_map<const void*, Member> members;
 		std::unordered_map<const void*, Group> groups;

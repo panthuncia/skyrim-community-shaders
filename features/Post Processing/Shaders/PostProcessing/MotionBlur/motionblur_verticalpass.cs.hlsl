@@ -11,7 +11,7 @@
 
 // The chain (Passes/MotionBlur.cpp) gives heap handles in the push block. The pass reads no constants.
 // TexHorizontal: the [20 x height] input. RWTexVertical: the [20 x 20] output.
-#define VERTICAL_RESOURCES(X)                    \
+#define VERTICAL_RESOURCES(X)                   \
 	X(SRV, Texture2D<float4>, TexHorizontal, 0) \
 	X(UAV, RWTexture2D<float4>, RWTexVertical, 0)
 ORG_PUSH_BLOCK(VERTICAL_RESOURCES(ORG_HANDLE))

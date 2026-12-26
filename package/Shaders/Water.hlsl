@@ -57,7 +57,7 @@ VS_INPUT PullUnderwaterMaskVertex(uint a_vertexID)
 	return input;
 }
 
-VS_OUTPUT main(uint a_vertexID: SV_VertexID)
+VS_OUTPUT main(uint a_vertexID : SV_VertexID)
 {
 	return UnderwaterMaskVertex(PullUnderwaterMaskVertex(a_vertexID));
 }
@@ -151,39 +151,39 @@ struct WaterOrgDraw
 #		if defined(WATER_ORG_SCENE)
 // The rows are the local map camera's. The menu scenes' push block has a palettes entry; water draws are never skinned.
 #			include "Common/OrgSceneDraw.hlsli"
-#			define WATER_ORG_RESOURCES(X)                    \
-				X(SHARED, ConstantBuffer, Shared, 0)            \
-				X(LATCH, WaterOrgDraw, WaterDraw, 2)            \
-				X(EXTERN_LATCH, OrgSceneBones, Bones, 9)        \
-				X(EXTERN_LATCH, OrgSceneFrameRows, Frame, 12)   \
-				X(UNREAD, Texture2D<float4>, DepthTexture, 17)  \
+#			define WATER_ORG_RESOURCES(X)                     \
+				X(SHARED, ConstantBuffer, Shared, 0)           \
+				X(LATCH, WaterOrgDraw, WaterDraw, 2)           \
+				X(EXTERN_LATCH, OrgSceneBones, Bones, 9)       \
+				X(EXTERN_LATCH, OrgSceneFrameRows, Frame, 12)  \
+				X(UNREAD, Texture2D<float4>, DepthTexture, 17) \
 				X(UNREAD_LATCH, DirectionalShadowLightData, DirectionalShadowLight, 98)
 #		else
-#		define WATER_ORG_RESOURCES(X)                                                         \
-			X(SHARED, ConstantBuffer, Shared, 0)                                                 \
-			X(LATCH, WaterOrgDraw, WaterDraw, 2)                                                 \
-			X(EXTERN_LATCH, StrictLightDataValues, StrictLightData, 3)                           \
-			X(EXTERN, Texture2D<float4>, DepthTexture, 17)                                       \
-			X(EXTERN, Texture2D<float2>, SharedShadowMap, 18)                                    \
-			X(EXTERN, Texture3D<float4>, ExponentialHeightFogIntegratedLightScattering, 19)      \
-			X(EXTERN, Texture3D<float4>, ExponentialHeightFogIntegratedLightScatteringFar, 22)   \
-			X(EXTERN, TextureCube<float>, CloudShadowsTexture, 25)                               \
-			X(EXTERN, TextureCube<float>, CloudSelfShadowTexture, 26)                            \
-			X(EXTERN, TextureCube<float3>, EnvReflectionsTexture, 30)                            \
-			X(EXTERN, TextureCube<float3>, EnvTexture, 31)                                       \
-			X(EXTERN, StructuredBuffer<Light>, lights, 35)                                       \
-			X(EXTERN, StructuredBuffer<uint>, lightList, 36)                                     \
-			X(EXTERN, StructuredBuffer<LightGrid>, lightGrid, 37)                                \
-			X(EXTERN, Texture3D<sh2>, SkylightingProbeArray, 50)                                 \
-			X(EXTERN, Texture3D<uint>, SkylightingProbeCoverage, 51)                             \
-			X(EXTERN, Texture2D<float>, SkylightingZenithDepth, 52)                              \
-			X(EXTERN, Texture2D<float2>, ShadowHeightTexture, 60)                                \
-			X(EXTERN, Texture2D<float4>, TexPrecipOcclusion, 70)                                 \
-			X(EXTERN, Texture2D<sh2>, EnvIBLTexture, 76)                                         \
-			X(EXTERN, Texture2D<sh2>, SkyIBLTexture, 77)                                         \
-			X(EXTERN_LATCH, DirectionalShadowLightData, DirectionalShadowLight, 98)              \
-			X(EXTERN, StructuredBuffer<LocalShadowData>, LocalShadows, 102)                      \
-			X(EXTERN, Texture2DArray<float>, LocalShadowMaps, 103)
+#			define WATER_ORG_RESOURCES(X)                                                         \
+				X(SHARED, ConstantBuffer, Shared, 0)                                               \
+				X(LATCH, WaterOrgDraw, WaterDraw, 2)                                               \
+				X(EXTERN_LATCH, StrictLightDataValues, StrictLightData, 3)                         \
+				X(EXTERN, Texture2D<float4>, DepthTexture, 17)                                     \
+				X(EXTERN, Texture2D<float2>, SharedShadowMap, 18)                                  \
+				X(EXTERN, Texture3D<float4>, ExponentialHeightFogIntegratedLightScattering, 19)    \
+				X(EXTERN, Texture3D<float4>, ExponentialHeightFogIntegratedLightScatteringFar, 22) \
+				X(EXTERN, TextureCube<float>, CloudShadowsTexture, 25)                             \
+				X(EXTERN, TextureCube<float>, CloudSelfShadowTexture, 26)                          \
+				X(EXTERN, TextureCube<float3>, EnvReflectionsTexture, 30)                          \
+				X(EXTERN, TextureCube<float3>, EnvTexture, 31)                                     \
+				X(EXTERN, StructuredBuffer<Light>, lights, 35)                                     \
+				X(EXTERN, StructuredBuffer<uint>, lightList, 36)                                   \
+				X(EXTERN, StructuredBuffer<LightGrid>, lightGrid, 37)                              \
+				X(EXTERN, Texture3D<sh2>, SkylightingProbeArray, 50)                               \
+				X(EXTERN, Texture3D<uint>, SkylightingProbeCoverage, 51)                           \
+				X(EXTERN, Texture2D<float>, SkylightingZenithDepth, 52)                            \
+				X(EXTERN, Texture2D<float2>, ShadowHeightTexture, 60)                              \
+				X(EXTERN, Texture2D<float4>, TexPrecipOcclusion, 70)                               \
+				X(EXTERN, Texture2D<sh2>, EnvIBLTexture, 76)                                       \
+				X(EXTERN, Texture2D<sh2>, SkyIBLTexture, 77)                                       \
+				X(EXTERN_LATCH, DirectionalShadowLightData, DirectionalShadowLight, 98)            \
+				X(EXTERN, StructuredBuffer<LocalShadowData>, LocalShadows, 102)                    \
+				X(EXTERN, Texture2DArray<float>, LocalShadowMaps, 103)
 #		endif
 ORG_PUSH_BLOCK(WATER_ORG_RESOURCES(ORG_HANDLE))
 WATER_ORG_RESOURCES(ORG_RESOURCE)
@@ -748,7 +748,7 @@ VS_INPUT WaterPullVertex(uint a_vertexID)
 	return WaterPulledInput(index, first, second);
 }
 
-VS_OUTPUT main(uint a_vertexID: SV_VertexID)
+VS_OUTPUT main(uint a_vertexID : SV_VertexID)
 {
 	WaterOrgPermutation();
 	return WaterVertex(WaterPullVertex(a_vertexID));
@@ -774,16 +774,18 @@ VS_OUTPUT DCLFWaterPulledVertex(uint a_index, uint a_instance)
 }
 
 // The draw's lookups keyed on a wave-uniform instance (Effect.hlsl's pulled main): its rows and statics are the draw's, not each lane's.
-VS_OUTPUT main(uint a_index: SV_VertexID, uint a_instance: SV_InstanceID DCLF_START_INSTANCE_INPUT)
+VS_OUTPUT main(uint a_index : SV_VertexID, uint a_instance : SV_InstanceID DCLF_START_INSTANCE_INPUT)
 {
 	DCLF_ADD_START_INSTANCE(a_instance);
 	VS_OUTPUT vsout = (VS_OUTPUT)0;
 	// At most a wave's lanes of passes: on the last, every lane still waiting takes its own draw, unkeyed, rather than loop until
 	// the device is lost (a miscompiled exit). One call site: a second inlined copy of the stage makes the pass many times slower
 	// on NVIDIA D3D12. The exit is one unsigned compare: an `||` of equalities around it miscompiles on AMD RDNA2 (AGENTS.md).
-	[loop] for (uint pass = 0; pass < 64; ++pass) {
+	[loop] for (uint pass = 0; pass < 64; ++pass)
+	{
 		const uint drawInstance = WaveReadLaneFirst(a_instance);
-		[branch] if (min(drawInstance ^ a_instance, 63u - pass) == 0u) {
+		[branch] if (min(drawInstance ^ a_instance, 63u - pass) == 0u)
+		{
 			const bool last = pass == 63u;
 			vsout = DCLFWaterPulledVertex(a_index, last ? a_instance : drawInstance);
 			break;
@@ -794,7 +796,7 @@ VS_OUTPUT main(uint a_index: SV_VertexID, uint a_instance: SV_InstanceID DCLF_ST
 #		else
 // A device-generated draw's form: the geometry's buffers come in the draw's push data. The deferred ranges never draw it, since their
 // stencil reference cannot change per sequence, but a family program's stages are built in both forms.
-VS_OUTPUT main(uint a_index: SV_VertexID)
+VS_OUTPUT main(uint a_index : SV_VertexID)
 {
 	DCLFWaterVertexStatics();
 	DCLFDrawVertexLayout = DCLFPushedVertexLayout();
@@ -2269,35 +2271,35 @@ PS_OUTPUT DCLFWaterPulledPixel(PS_INPUT input, uint a_instance)
 #				if DCLF_WATER_EARLY_DEPTH
 [earlydepthstencil]
 #				endif
-PS_OUTPUT main(PS_INPUT input)
-{
+	PS_OUTPUT main(PS_INPUT input) {
 #				if !defined(DCLF_UNKEYED_DRAWS)
-	PS_OUTPUT psout = (PS_OUTPUT)0;
-	// At most a wave's lanes of passes: on the last, every lane still waiting takes its own draw, unkeyed, rather than loop until
-	// the device is lost (a miscompiled exit). One call site: a second inlined copy of the stage makes the pass many times slower
-	// on NVIDIA D3D12. The exit is one unsigned compare: an `||` of equalities around it miscompiles on AMD RDNA2 (AGENTS.md).
-	[loop] for (uint pass = 0; pass < 64; ++pass) {
-		const uint drawInstance = WaveReadLaneFirst(input.DCLFDrawInstance);
-		[branch] if (min(drawInstance ^ input.DCLFDrawInstance, 63u - pass) == 0u) {
-			const bool last = pass == 63u;
-			psout = DCLFWaterPulledPixel(input, last ? input.DCLFDrawInstance : drawInstance);
-			break;
+		PS_OUTPUT psout = (PS_OUTPUT)0;
+		// At most a wave's lanes of passes: on the last, every lane still waiting takes its own draw, unkeyed, rather than loop until
+		// the device is lost (a miscompiled exit). One call site: a second inlined copy of the stage makes the pass many times slower
+		// on NVIDIA D3D12. The exit is one unsigned compare: an `||` of equalities around it miscompiles on AMD RDNA2 (AGENTS.md).
+		[loop] for (uint pass = 0; pass < 64; ++pass)
+		{
+			const uint drawInstance = WaveReadLaneFirst(input.DCLFDrawInstance);
+			[branch] if (min(drawInstance ^ input.DCLFDrawInstance, 63u - pass) == 0u)
+			{
+				const bool last = pass == 63u;
+				psout = DCLFWaterPulledPixel(input, last ? input.DCLFDrawInstance : drawInstance);
+				break;
+			}
 		}
-	}
-	return psout;
+		return psout;
 #				else
 	return DCLFWaterPulledPixel(input, input.DCLFDrawInstance);
 #				endif
-}
+	}
 #			else
 #				if DCLF_WATER_EARLY_DEPTH
 [earlydepthstencil]
 #				endif
-PS_OUTPUT main(PS_INPUT input)
-{
-	DCLFWaterPixelInputs();
-	return WaterPixel(input);
-}
+	PS_OUTPUT main(PS_INPUT input) {
+		DCLFWaterPixelInputs();
+		return WaterPixel(input);
+	}
 #			endif
 #		endif
 

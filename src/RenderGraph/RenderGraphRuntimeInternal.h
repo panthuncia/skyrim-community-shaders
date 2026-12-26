@@ -10,50 +10,50 @@
 #include "RenderGraphRuntime.h"
 
 #include "Aftermath.h"
-#include "RenderGraph/PipelineCache.h"
+#include "EnginePorts/Targets/EngineTargets.h"
+#include "EnginePorts/Tripwire/Tripwire.h"
+#include "Features/RemoteControl/GpuCounters.h"
+#include "Features/RemoteControl/GpuTimestamps.h"
 #include "Globals.h"
 #include "Profiler.h"
 #include "RenderGraph/Backend.h"
 #include "RenderGraph/BufferRefs.h"
 #include "RenderGraph/BuildManager.h"
-#include "RenderGraph/Native/NativeInterop.h"
 #include "RenderGraph/ExternalWork.h"
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/Frame/FrameDriver.h"
-#include "RenderGraph/Frame/Variables.h"
 #include "RenderGraph/Frame/PostChain.h"
 #include "RenderGraph/Frame/Recipe.h"
 #include "RenderGraph/Frame/Revision.h"
 #include "RenderGraph/Frame/Transients.h"
+#include "RenderGraph/Frame/Variables.h"
 #include "RenderGraph/FrameAnchors.h"
+#include "RenderGraph/GpuTimingSource.h"
 #include "RenderGraph/GraphResources.h"
 #include "RenderGraph/ImageImport.h"
 #include "RenderGraph/Mode.h"
 #include "RenderGraph/Native/Native.h"
-#include "EnginePorts/Targets/EngineTargets.h"
-#include "EnginePorts/Tripwire/Tripwire.h"
-#include "RenderGraph/GpuTimingSource.h"
+#include "RenderGraph/Native/NativeInterop.h"
+#include "RenderGraph/PipelineCache.h"
 #include "RenderGraph/ProgramService.h"
 #include "RenderGraph/Relocation/Holders.h"
 #include "RenderGraph/UndeclaredAccess.h"
-#include "Utils/Switches.h"
-#include "Features/RemoteControl/GpuTimestamps.h"
-#include "Features/RemoteControl/GpuCounters.h"
 #include "State.h"
 #include "Utils/SharedShaderStore.h"
+#include "Utils/Switches.h"
 
-#include <OpenRenderGraph/Host/GraphHostClass.h>
-#include <OpenRenderGraph/Runtime.h>
-#include <Render/Runtime/IUploadService.h>
-#include <Render/Runtime/OpenRenderGraphSettings.h>
 #include "RenderGraph/Async/Lanes.h"
 #include "RenderGraph/Async/Retirement.h"
 #include "RenderGraph/PipelineVersions.h"
 #include "Utils/Align.h"
 #include <ORGModuleServices/BackingPool.h>
 #include <ORGModuleServices/PipelineRegistry.h>
+#include <OpenRenderGraph/Host/GraphHostClass.h>
+#include <OpenRenderGraph/Runtime.h>
+#include <Render/Runtime/IUploadService.h>
+#include <Render/Runtime/OpenRenderGraphSettings.h>
 #if defined(ORG_MODULE_SERVICES_HAS_DXC)
-#include <ORGModuleServices/ShaderCompiler.h>
+#	include <ORGModuleServices/ShaderCompiler.h>
 #endif
 #include <Render/RenderGraph/RenderGraphTypes.h>
 #include <Render/RenderGraph/RhiExecution.h>
@@ -63,19 +63,19 @@
 #include <Resources/Resource.h>
 
 #include <algorithm>
-#include <cctype>
-#include <fstream>
-#include <iterator>
 #include <array>
 #include <atomic>
+#include <cctype>
 #include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <unordered_map>
 
-#include <map>
-#include <mutex>
 #include <chrono>
 #include <cstring>
 #include <deque>
+#include <map>
+#include <mutex>
 #include <vector>
 
 #include <fmt/ranges.h>
@@ -129,7 +129,7 @@ struct RenderGraphRuntime::Impl
 	// The host's structural builds, off the render thread. Destroyed before the host, so its thread stops and its graphs drop first.
 	std::unique_ptr<RenderGraph::BuildManager> builds;
 	std::shared_ptr<rhi::TimelinePtr> frameWaitTimeline;  // FrameWaitTimeline
-	std::uint64_t copiesBusyLogged = 0; // segments whose published copies were all busy, logged once each
+	std::uint64_t copiesBusyLogged = 0;                   // segments whose published copies were all busy, logged once each
 
 	std::uint64_t submittedSegments = 0;  // since TakeSubmittedSegments
 
@@ -167,13 +167,13 @@ struct RenderGraphRuntime::Impl
 	static constexpr std::uint32_t kForgottenEpochs = 256;
 	std::array<std::unordered_map<std::string, std::uint32_t>, kSegments> profiledPasses{};
 	std::uint32_t timedEpochs = 0;
-	std::uint32_t completedFrames = 0;  // callbacks, timed or not: tells "no readback" from "no timestamps"
+	std::uint32_t completedFrames = 0;     // callbacks, timed or not: tells "no readback" from "no timestamps"
 	std::atomic<double> msPerTick{ 0.0 };  // the last completed epoch's
 
 	// The diagnostic capture's timing (BeginCaptureTiming). captureTiming is read on the host's thread, the rest is the render thread's.
 	std::atomic<bool> captureTiming{ false };
 	std::uint64_t captureFromRenderFrame = 0;  // epochs submitted after this render frame count toward readiness
-	std::vector<bool> captureReadySegments;   // by segment: a timed epoch submitted after the switch has completed
+	std::vector<bool> captureReadySegments;    // by segment: a timed epoch submitted after the switch has completed
 	std::vector<RenderGraphRuntime::CapturedEpoch> capturedEpochs;
 	static constexpr std::size_t kMaxCapturedEpochs = 1u << 16;  // between two takes; the rest are dropped
 

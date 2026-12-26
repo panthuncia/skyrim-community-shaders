@@ -989,7 +989,8 @@ namespace SceneRenderer
 		const bool drawnPrevious = sampled && continued && !lodPrevious && !(GeometryPort::kMainPassRenderFlags & 0x10);
 		const auto mode = drawnPrevious ? kDrawnPrevious : kSampledPrevious;
 		// The record's clock times the row for the presentation blend. A row with no actor or object record has none and draws its newest value.
-		const std::uint8_t clock = published && record ? ActorClockOf(*record) : object ? RowClockOf(object->clock) : kNoClock;
+		const std::uint8_t clock = published && record ? ActorClockOf(*record) : object ? RowClockOf(object->clock) :
+		                                                                                  kNoClock;
 		const bool moving = published ? published->moving :
 		                    object    ? object->moving :
 		                    placement ? placementMoving :

@@ -37,4 +37,3 @@ namespace RenderGraph::Frame::Resources
 		return texture;
 	}
 }
-

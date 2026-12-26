@@ -82,7 +82,7 @@ namespace RenderGraph::Engine::Buffers
 			std::uint32_t bytes = 0;
 			std::uint32_t frame = 0;  // when it was made
 			std::uint32_t moves = 0;
-			bool rewritten = false;  // a plugin has written into it since, so the checksum no longer describes it
+			bool rewritten = false;    // a plugin has written into it since, so the checksum no longer describes it
 			std::uintptr_t maker = 0;  // the code that asked for it: the caller of the engine's creator, or of the device
 		};
 

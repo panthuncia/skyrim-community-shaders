@@ -9,21 +9,21 @@
 #include <memory>
 #include <vector>
 
+#include "RenderGraph/Async/EventQueue.h"
+#include "RenderGraph/Async/LatestSlot.h"
 #include "SceneRenderer/Api/CoordinatorComponents.h"
 #include "SceneRenderer/Extensions/AncestorValues.h"
 #include "SceneRenderer/Extensions/Views.h"
-#include "RenderGraph/Async/EventQueue.h"
-#include "RenderGraph/Async/LatestSlot.h"
 
-#include <ORGModuleServices/Async/PublishedValue.h>
-#include <ORGModuleServices/Async/PublicationLog.h>
-#include <ORGModuleServices/RetirementChain.h>
-#include "SceneRenderer/Scene/SceneWake.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneEvents.h"
+#include "SceneRenderer/Scene/Coordinator/SharedBindings.h"
+#include "SceneRenderer/Scene/Model/Publication.h"
+#include "SceneRenderer/Scene/SceneWake.h"
 #include "SceneRenderer/Shading/ConstantEvaluator.h"
 #include "SceneRenderer/Shading/GeometryPort.h"
-#include "SceneRenderer/Scene/Model/Publication.h"
-#include "SceneRenderer/Scene/Coordinator/SharedBindings.h"
+#include <ORGModuleServices/Async/PublicationLog.h>
+#include <ORGModuleServices/Async/PublishedValue.h>
+#include <ORGModuleServices/RetirementChain.h>
 
 namespace SceneRenderer
 {

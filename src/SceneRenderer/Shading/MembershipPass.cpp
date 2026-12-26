@@ -133,7 +133,7 @@ namespace SceneRenderer
 		if (!layer)
 			return answer;
 		if (a_cached.property != layer->key || a_cached.material != layer->material || a_cached.flags != layer->flags ||
-				a_cached.vertexColors != a_leaf.VertexColors()) {
+			a_cached.vertexColors != a_leaf.VertexColors()) {
 			LightingDescriptors descriptors;
 			const auto reason = DeriveLightingDescriptors(*layer, a_leaf, nullptr, descriptors, true);
 			answer.derived = { layer->key, layer->material, layer->flags, a_leaf.VertexColors(), reason == Ineligible::None ? descriptors.derivedPass : kNotDerived };

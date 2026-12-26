@@ -261,10 +261,10 @@ private:
 	RE::TESObjectCELL* currentCell = nullptr;
 	bool currentCellInterior = false;
 	RE::TESWorldSpace* currentCellWorldspace = nullptr;
-	bool worldspaceDisabled = false;  // currentCellWorldspace is in DisabledWorldspaces
+	bool worldspaceDisabled = false;                         // currentCellWorldspace is in DisabledWorldspaces
 	std::atomic<bool> interiorCelestialsRequested{ false };  // Physical Sky renders this interior, so Update prepares sun and moon directions without steering the light
-	bool active = false;              // the last Update steered the light, so the colour hooks may apply its state
-	std::vector<std::string> gameDisabledWorldspaces;  // the game thread's copy of settings.DisabledWorldspaces
+	bool active = false;                                     // the last Update steered the light, so the colour hooks may apply its state
+	std::vector<std::string> gameDisabledWorldspaces;        // the game thread's copy of settings.DisabledWorldspaces
 	float currentSkyRotation = D3D11_FLOAT32_MAX;
 	float cellNorthRotation = 0.0f;
 	bool skyRotationApplied = false;  // survives the game-load cache reset until the root is restored

@@ -4,23 +4,23 @@
 // Their buffers grow to what the revision producer requires. Self-contained so features can include it.
 
 // volk must come before every Vulkan header, so FrameLayout.h goes first in its own include block.
+#include "RenderGraph/BufferRef.h"
 #include "SceneRenderer/Render/Main/FrameLayout.h"
 #include "SceneRenderer/Render/Resources/FrameTextureTables.h"
-#include "RenderGraph/BufferRef.h"
 
 #include "SceneRenderer/Api/Views.h"
 #include "SceneRenderer/Extensions/DrawFamilies.h"
 #include "SceneRenderer/Gpu/Pipelines/DrawPipelines.h"
 #include "SceneRenderer/Gpu/Pipelines/DrawPipelinesRhi.h"
-#include "SceneRenderer/Render/Payload/Latched.h"
+#include "SceneRenderer/Observe/Hooks.h"
+#include "SceneRenderer/Observe/Observation.h"
+#include "SceneRenderer/Observe/ReportEvents.h"
+#include "SceneRenderer/Observe/ReportSchedule.h"
 #include "SceneRenderer/Render/Main/PassStatsCapture.h"
+#include "SceneRenderer/Render/Payload/Latched.h"
 #include "SceneRenderer/Render/Payload/Versioned.h"
 #include "SceneRenderer/Render/Resources/GpuLayouts.h"
 #include "SceneRenderer/Render/Resources/SceneBuffers.h"
-#include "SceneRenderer/Observe/Observation.h"
-#include "SceneRenderer/Observe/Hooks.h"
-#include "SceneRenderer/Observe/ReportEvents.h"
-#include "SceneRenderer/Observe/ReportSchedule.h"
 
 #include "RenderGraph/ComputeProgram.h"
 #include "RenderGraph/FrameAnchors.h"

@@ -6,35 +6,35 @@
 // volk must precede every Vulkan header in this translation unit.
 #include <rhi_interop_vulkan.h>
 
-#include "SceneRenderer/Gpu/PlacementRows/BillboardRow.h"
-#include "SceneRenderer/Render/FrameDriver.h"
-#include "Snapshot/ShadowCameras.h"
-#include "SceneRenderer/Shading/FrameGlobals.h"
-#include "SceneRenderer/Shading/LightingDescriptors.h"
+#include "EnginePorts/ImageSpace/ImageSpaceBlock.h"
 #include "Features/DrawcallLimitFix/Features/Effects/EffectConstants.h"
 #include "Features/DrawcallLimitFix/Features/MenuViews/MenuScenes.h"
-#include "Utils/Zones.h"
 #include "Features/DrawcallLimitFix/Features/Sky/SkyNative.h"
-#include "EnginePorts/ImageSpace/ImageSpaceBlock.h"
 #include "RenderGraph/Native/WorldPass.h"
+#include "SceneRenderer/Gpu/PlacementRows/BillboardRow.h"
+#include "SceneRenderer/Render/FrameDriver.h"
+#include "SceneRenderer/Shading/FrameGlobals.h"
+#include "SceneRenderer/Shading/LightingDescriptors.h"
 #include "Snapshot/EngineReads.h"
 #include "Snapshot/FrameCamera.h"
 #include "Snapshot/GameCamera.h"
 #include "Snapshot/PresentationClock.h"
 #include "Snapshot/Publication.h"
+#include "Snapshot/ShadowCameras.h"
+#include "Utils/Zones.h"
 
 #include "EnginePorts/Pipeline/Descriptions.h"
 #include "EnginePorts/Tripwire/Tripwire.h"
-#include "RenderGraph/PublishedResources.h"
 #include "Features/CloudShadows.h"
 #include "Features/CloudShadows/CloudShadowsPasses.h"
+#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "Features/Effects11.h"
 #include "Features/LinearLighting.h"
 #include "Features/PhysicalSky.h"
 #include "Globals.h"
+#include "RenderGraph/PublishedResources.h"
 #include "State.h"
 #include "Utils/Logging.h"
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 
 #include <rhi_helpers.h>
 
@@ -96,12 +96,12 @@ namespace DCLF::Features::Sky::Native
 		}
 
 		// BSSkyShaderProperty fields (SetupGeometry, GetRenderPasses).
-		constexpr std::size_t kBlendColor = 0x88;      // NiColorA
-		constexpr std::size_t kBaseTexture = 0x98;     // NiSourceTexture*
-		constexpr std::size_t kBlendTexture = 0xA0;    // NiSourceTexture*
-		constexpr std::size_t kBlendValue = 0xB8;      // float fBlendValue
-		constexpr std::size_t kCloudLayer = 0xBC;      // std::uint16_t usCloudLayer
-		constexpr std::size_t kSkyObjectType = 0xC0;   // std::uint32_t
+		constexpr std::size_t kBlendColor = 0x88;     // NiColorA
+		constexpr std::size_t kBaseTexture = 0x98;    // NiSourceTexture*
+		constexpr std::size_t kBlendTexture = 0xA0;   // NiSourceTexture*
+		constexpr std::size_t kBlendValue = 0xB8;     // float fBlendValue
+		constexpr std::size_t kCloudLayer = 0xBC;     // std::uint16_t usCloudLayer
+		constexpr std::size_t kSkyObjectType = 0xC0;  // std::uint32_t
 		// BSGeometry: the world and previous world transforms (NiTransform, 13 floats).
 		constexpr std::size_t kWorld = 0x7C;
 		constexpr std::size_t kPreviousWorld = 0xB0;
@@ -357,7 +357,7 @@ namespace DCLF::Features::Sky::Native
 			Family::Viewport viewport;
 			std::uint32_t reflection = 0;
 			std::uint32_t stencilRef = 0;
-			RE::NiFrustum frustum;              // the view camera's: a soft effect's depth range
+			RE::NiFrustum frustum;           // the view camera's: a soft effect's depth range
 			const FaceView* face = nullptr;  // a face's camera, for an effect's FrameBuffer rows
 
 			/** @brief What a main view, sun or glare draw reads, at its RenderWorld point (WorldPass). */
@@ -457,7 +457,7 @@ namespace DCLF::Features::Sky::Native
 		};
 
 		std::vector<CachedProgram> s_programs;  // render thread
-		std::uint64_t s_programsEpoch = 0;  // SkyDraws::ProgramEpoch when s_programs was filled
+		std::uint64_t s_programsEpoch = 0;      // SkyDraws::ProgramEpoch when s_programs was filled
 
 		/** @brief A cloud layer's Cloud Shadows part (TryLatchDraw's): its face occlusion draw, or its own layer's self shadow. */
 		struct CloudPart
@@ -760,7 +760,9 @@ namespace DCLF::Features::Sky::Native
 		{
 			if (a_result == PassResult::LeftOut) {
 				a_draws.pop_back();
-				const char* view = a_view == View::Main ? "main" : a_view == View::Face ? "face" : a_view == View::Glare ? "glare" : "sun";
+				const char* view = a_view == View::Main ? "main" : a_view == View::Face ? "face" :
+				                                               a_view == View::Glare    ? "glare" :
+				                                                                          "sun";
 				LeftOut().Report(std::format("a {} draw of technique {}", view, a_technique), a_why);
 			}
 			return a_result != PassResult::Failed;
@@ -855,8 +857,8 @@ namespace DCLF::Features::Sky::Native
 		{
 			const PassObject* object = nullptr;  // what the game half took
 			std::uint32_t passId = 0;
-			std::uint32_t sub = 0;  // the batch sub-group (FindTechniqueGroup), or the cloud list
-			std::int32_t billboard = -1;              // the billboard node above it (RootObjects::billboards), or -1
+			std::uint32_t sub = 0;                      // the batch sub-group (FindTechniqueGroup), or the cloud list
+			std::int32_t billboard = -1;                // the billboard node above it (RootObjects::billboards), or -1
 			const RE::NiTransform* relative = nullptr;  // its transform relative to that node
 		};
 
@@ -1030,7 +1032,7 @@ namespace DCLF::Features::Sky::Native
 				None     // a geometry with no property or no pass
 			};
 			Kind kind = Kind::None;
-			bool always = false;  // kAlwaysDraw: skips its own bound test
+			bool always = false;    // kAlwaysDraw: skips its own bound test
 			std::uint32_t end = 0;  // the index past its subtree
 			RE::NiBound bound;
 			// Pass: held, since the draw is built after the capture.
@@ -1039,7 +1041,7 @@ namespace DCLF::Features::Sky::Native
 			PassObject pass;  // Pass: what the draw reads
 			std::uint32_t passId = 0;
 			std::uint32_t sub = 0;
-			std::string name;  // Effect: the geometry's name, for the refusal
+			std::string name;                         // Effect: the geometry's name, for the refusal
 			std::shared_ptr<const SkyEffect> effect;  // Effect: what its draw reads
 			// Pass: the billboard node above it (RootObjects::billboards), or -1, and its transform relative to that node.
 			std::int32_t billboard = -1;
@@ -1054,7 +1056,7 @@ namespace DCLF::Features::Sky::Native
 			std::vector<Billboard> billboards;
 			SkyGlobals globals;
 			const RE::BSShader* effectShader = nullptr;  // the engine's BSEffectShader, the effects' pass shader
-			PassObject sun;  // the sun's query geometry, not drawable without one
+			PassObject sun;                              // the sun's query geometry, not drawable without one
 			// The billboard node above the sun's query geometry, or -1, and the geometry's transform relative to it.
 			std::int32_t sunBillboard = -1;
 			RE::NiTransform sunRelative;

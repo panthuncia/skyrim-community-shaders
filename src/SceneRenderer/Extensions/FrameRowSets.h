@@ -44,9 +44,9 @@ namespace SceneRenderer::Api
 	class FrameRowSetKick
 	{
 	public:
-		std::uint64_t seq = 0;                     // the job's: a ticket's sampling job, or a perRender row set's upload
-		const FrameGlobals* globals = nullptr;     // null when none were captured
-		std::uint64_t objectSlots = 0;             // object slots the frame's shading rows hold
+		std::uint64_t seq = 0;                  // the job's: a ticket's sampling job, or a perRender row set's upload
+		const FrameGlobals* globals = nullptr;  // null when none were captured
+		std::uint64_t objectSlots = 0;          // object slots the frame's shading rows hold
 	};
 
 	/** @brief What a row set's producer gets during sample and send, and the way its rows reach the frame's backing. */
@@ -69,8 +69,8 @@ namespace SceneRenderer::Api
 		using EmitRowsFn = void (*)(const void* a_view, std::uint64_t a_contentEpoch, const SendTarget& a_target, const RowSink& a_sink);
 		using SendRowsFn = void (*)(void* a_owner, std::size_t a_pool, std::size_t a_count, std::uint64_t a_contentEpoch, const void* a_view, EmitRowsFn a_emit);
 
-		std::uint64_t seq = 0;                       // the job's: a ticket's sampling job, or a perRender row set's upload
-		const FrameGlobals* globals = nullptr;       // null when none were captured
+		std::uint64_t seq = 0;                  // the job's: a ticket's sampling job, or a perRender row set's upload
+		const FrameGlobals* globals = nullptr;  // null when none were captured
 		// A game-side sample: the job's scene table, the one its placement rows come from. Null when the rows are read live.
 		const ScenePublish::SceneTable* scene = nullptr;
 		const std::shared_ptr<const void>* input = nullptr;  // what the row set's kick handed over this frame
