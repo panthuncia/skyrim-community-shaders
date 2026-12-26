@@ -178,7 +178,7 @@ namespace SceneRenderer::Direct
 	bool CullFramePromised(std::uint32_t a_sceneFrame);
 	/**
 	 * @brief Producer thread, on every way out of the upload job. When the CPU stage did not publish the promised CullFrame,
-	 * publishes a plain one, so nothing waits for it forever. The plain frame only leaves things in.
+	 * publishes a plain one, so nothing waits for it forever. The plain frame leaves things in, except movers with an unknown radius.
 	 */
 	void SettleCullFrame(const CullPromise& a_promise);
 	/**

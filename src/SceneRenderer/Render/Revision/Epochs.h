@@ -32,8 +32,8 @@ namespace SceneRenderer::Draws
 
 	/**
 	 * @brief Why an epoch draws nothing in a frame. Each is decided from what the frame's Begin
-	 * adopted: the drawing state, the toggles and the scene. An uncovered epoch the recipe has DCLF cover, with no state, is a tap
-	 * error (TapError::Uncovered).
+	 * adopted: the drawing state, the toggles and the scene. An epoch DCLF must draw that is
+	 * neither covered nor given a reason is an error (TapError::Uncovered).
 	 */
 	enum class EngineState : std::uint8_t
 	{

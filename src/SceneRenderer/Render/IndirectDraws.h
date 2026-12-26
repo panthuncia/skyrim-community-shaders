@@ -225,7 +225,7 @@ namespace SceneRenderer
 		/** @brief Records the age of the oldest event an installed publication carried, for the snapshot report. */
 		void NoteEventAdoption(double a_ms, std::uint32_t a_frames);
 		/**
-		 * @brief Render thread, main thread, at Begin. The frame revision took a_scene, a snapshot the builder posted,
+		 * @brief Render thread, at Begin. The frame revision took a_scene, a snapshot the builder posted,
 		 * whether it adopts it or not. Opens the builder's publication gate.
 		 */
 		void SceneTaken(const std::shared_ptr<const void>& a_scene);
@@ -243,7 +243,7 @@ namespace SceneRenderer
 		 */
 		std::uint64_t SceneRecordedFrames() const;
 		/**
-		 * @brief Render thread, after the frame revision's scene step at every main-thread Begin. Updates the graph conditions and counts a
+		 * @brief Render thread, after the frame revision's scene step at every Begin. Updates the graph conditions and counts a
 		 * Begin that took no scene. It never waits: a shader reload's rebuilt graphs come with a frame revision (RenderGraph/PipelineVersions.h).
 		 */
 		void AfterSceneStep();
@@ -292,20 +292,20 @@ namespace SceneRenderer
 		bool AccumulatedVerdict(const void* a_root) const;
 		/** @brief Main thread. DCLF's verdict for any root it lists, false when it has none. Reads no engine memory. */
 		bool AccumulatedVerdictOf(const void* a_root, bool& a_visible) const;
-		/** @brief Render thread. After a camera cut every owned root counts as visible until a batch from a_frame or later. */
+		/** @brief The half whose camera cut. After a camera cut every owned root counts as visible until a batch from a_frame or later. */
 		void NoteCameraCut(std::uint32_t a_frame);
 		/** @brief The visibility readback's report line. */
 		std::string VisibilityReport();
 		/**
-		 * @brief Render thread, game half. Decides which draw families DCLF draws this frame. One waiting for its pipelines is not drawn.
+		 * @brief Game thread, in the game half. Decides which draw families DCLF draws this frame. One waiting for its pipelines is not drawn.
 		 */
 		void DecideDrawFamilies(std::uint32_t a_frame);
-		/** @brief Render thread. Whether a_family's draws are DCLF's this frame. */
+		/** @brief Any thread. Whether a_family's draws are DCLF's, as the game half last decided. */
 		bool DrawFamilyOwned(Api::DrawFamily a_family) const;
-		/** @brief Render thread. The draw families whose decision this frame waited for their pipelines. */
+		/** @brief Any thread. The draw families whose last decision waited for their pipelines. */
 		std::uint32_t DrawFamiliesWaiting() const;
 		/**
-		 * @brief Render thread. The draw families that wait, or whose pipelines (the main view's or a view's faces') are still to come
+		 * @brief Any thread. The draw families that wait, or whose pipelines (the main view's or a view's faces') are still to come
 		 * though they have nothing to draw yet. A load's hold waits for them: what they draw can come only once it ended.
 		 */
 		std::uint32_t DrawFamiliesNotReady() const;

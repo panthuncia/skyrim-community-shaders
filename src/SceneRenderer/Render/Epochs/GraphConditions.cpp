@@ -25,16 +25,16 @@ namespace SceneRenderer::Draws
 {
 	namespace
 	{
-		// Main thread: the defaults until the first UpdateGraphConditions.
+		// The adoption point's thread: the defaults until the first UpdateGraphConditions.
 		std::shared_ptr<const GraphConditions> requested = std::make_shared<const GraphConditions>();
 		// Every attached value is kept, so a reference AttachedGraphConditions handed out stays valid while another thread swaps it.
 		std::mutex attachedMutex;
 		std::vector<std::shared_ptr<const GraphConditions>> attachedKept;  // attachedMutex
 		std::atomic<const GraphConditions*> attachedConditions{ nullptr };
 		std::atomic<bool> builtForCpu{ false };
-		// Main thread: whether the first conditions were made. Until DCLF's first build point a Begin leaves them alone.
+		// The adoption point's thread: whether the first conditions were made. Until DCLF's first build point a Begin leaves them alone.
 		bool firstMade = false;
-		// Main thread: DCLF's first build point ran, so the next adoption point makes the first conditions.
+		// The adoption point's thread: DCLF's first build point ran, so the next adoption point makes the first conditions.
 		bool firstWanted = false;
 
 	}

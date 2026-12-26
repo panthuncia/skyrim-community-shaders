@@ -93,7 +93,7 @@ namespace SceneRenderer::Direct
 	 */
 	bool DrawsOwnTarget(ViewType a_type);
 
-	/** @brief How per-frame views are recorded (dclf:cpu-record). The values are the toggle word's. 1 was Parallel and reads as Indirect. */
+	/** @brief How per-frame views are recorded (dclf:cpu-record). The values are the toggle word's. Any other value reads as Indirect. */
 	enum class RecordMode : std::uint8_t
 	{
 		// Culled in parallel. The site's late pass drains the batches and records them in list order.
@@ -331,12 +331,12 @@ namespace SceneRenderer::Direct
 		const StrictGates* strict = nullptr;
 	};
 
+	using IndirectRun = org::services::IndirectRun;  // ORGModuleServices/Passes/IndirectRuns.h
+
 	/**
 	 * @brief A batch's culled draws for one view. Lives in an arena owned by the job that culled it and reset when the frame slot retires.
 	 * Consumers get a pointer, never a copy.
 	 */
-	using IndirectRun = org::services::IndirectRun;  // ORGModuleServices/Passes/IndirectRuns.h
-
 	struct CulledBatch
 	{
 		const ViewBatch* batch = nullptr;
@@ -378,7 +378,6 @@ namespace SceneRenderer::Direct
 	};
 
 	/** @brief One frame's counters for the [CPU] report line. */
-
 	struct FrameCounters
 	{
 		std::array<std::uint32_t, kViewTypes> batches{}, drawn{};

@@ -1,4 +1,4 @@
-// FrameDriver: the render thread's DCLF work at each engine point of the frame.
+// FrameDriver: both halves' DCLF work at each engine point of the frame.
 
 #include "SceneRenderer/Render/FrameDriver.h"
 #include "EnginePorts/Targets/EngineTargetSet.h"
@@ -84,7 +84,7 @@ namespace SceneRenderer
 		// The frame whose build point already ran at Renderer::Begin.
 		std::uint64_t s_buildPointFrame = 0;
 		// DCLF's scene source (RegisterSceneSource).
-		// Main thread: IndirectDraws::SceneRecordedFrames at the last Begin.
+		// Render owner: IndirectDraws::SceneRecordedFrames at the last Begin.
 		std::uint64_t s_sceneRecordedSeen = 0;
 
 		// Set while a LatePost posts again, so its scene's second stale pass is let go rather than held back again.

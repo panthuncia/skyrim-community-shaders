@@ -1,6 +1,6 @@
 #pragma once
 
-// Recording helpers for the draw passes: attachments, frame buffer declarations, preprocessed indirect draws, a bucket's
+// Recording helpers for the draw passes: attachments, frame buffer declarations, a bucket's
 // plain draws and the frame slot addresses a draw pass pushes. Also the common passes a feature's epoch is made of: latched
 // copies, the latched BuildDraws dispatch and the shadow index pool copies. Self-contained so feature passes can include it.
 

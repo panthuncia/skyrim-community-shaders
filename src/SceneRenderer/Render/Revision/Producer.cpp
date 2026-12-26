@@ -216,7 +216,7 @@ namespace SceneRenderer
 		namespace
 		{
 			/**
-			 * @brief The deferred ranges' buckets, one per set index a deferred family's key resolves to, and their map sections after the
+			 * @brief The deferred ranges' buckets, one for each pipeline set the deferred families use, and their map sections after the
 			 * decals'. A range's sequences follow the refraction range, Range0 first. A set index without a deferred pipeline gets no bucket,
 			 * and BuildDraws drops and counts its draws.
 			 */

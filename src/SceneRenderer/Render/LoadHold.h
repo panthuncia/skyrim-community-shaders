@@ -5,7 +5,7 @@
 // message, so the menu stays open, keeps presenting and pauses the game while the world's frames run under it.
 // A load with no loading menu, or a re-entry when the map menu opens or closes, holds the presents instead.
 // A menu that freezes the background does so only once the hold ended (FreezeTest).
-// It ends after two settled frames in a row, or after a stall.
+// It ends after two settled frames in a row, or after a stall. The main thread standing still behind the kept menu is not one.
 //
 // Install, the hooks and OnFrameStart run on the game side, which starts holds. The frame end on the render side judges and ends them.
 // Neither waits for the other: a hold starts as one published value, and its state is one word.
@@ -16,7 +16,7 @@
 
 namespace SceneRenderer::LoadHold
 {
-	/** @brief Main thread, PostPostLoad. Installs the load coordinator hooks. A site another plugin changed is left alone and logged. */
+	/** @brief Main thread, PostPostLoad. Installs the load coordinator hooks. They chain through another plugin's hook; any other change at a site is fatal. */
 	void Install();
 
 	/** @brief Any thread. Whether a hold is in effect. */

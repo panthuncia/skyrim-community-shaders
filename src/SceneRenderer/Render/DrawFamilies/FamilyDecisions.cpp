@@ -1,4 +1,4 @@
-// The draw families' frame decisions on the render thread. Each taken family decides, the result is published as the
+// The draw families' frame decisions, in the game half. Each taken family decides, the result is published as the
 // frame's ownership, and the pipeline lane is asked for the slot's pipelines.
 
 #include "SceneRenderer/Render/Direct/Sites.h"

@@ -1,6 +1,6 @@
 #pragma once
 
-// FrameDriver runs DCLF's render-thread work at each engine point of the frame, from the scene frame's start to Present.
+// FrameDriver runs DCLF's work at each engine point of the frame: the game half on the game thread, the rest on the render thread.
 // The feature's hooks call it. It reads the scene through Scene::FrameView and drives IndirectDraws.
 
 #include "RenderGraph/Frame/Revision.h"
@@ -75,7 +75,7 @@ namespace SceneRenderer
 		/** @brief Start-up: the frame driver's rows in the holder table (Snapshot/Holders.h). */
 		static bool RegisterHolders();
 
-		/** @brief Render-thread time in DCLF's frame points since the last report. */
+		/** @brief The render half's time in DCLF's frame points since the last report. */
 		struct Counters
 		{
 			struct Timing

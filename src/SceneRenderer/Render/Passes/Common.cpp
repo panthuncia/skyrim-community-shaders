@@ -1,5 +1,5 @@
-// Shared pass helpers: the eye fold, image import, scene buffer registration, the latched copies pass (ORG's), frame
-// buffer declaration and the preprocessed indirect draw.
+// Shared pass helpers: the eye fold, image import, scene buffer registration, the latched copies pass (ORG's) and
+// frame buffer declaration.
 
 #include "RenderGraph/BufferRefs.h"
 #include "SceneRenderer/Extensions/PassContext.h"

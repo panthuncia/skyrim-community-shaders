@@ -102,7 +102,7 @@ namespace SceneRenderer
 				} else if (index == 2) {
 					add(kSunShadowMode, index, slice, 0, desc.Width, desc.Height, plainState);
 				} else {
-					// A spot light gets a clamped and a plain placement. Plain is for lights whose near clip leaves casters in front, as in Window Shadows Ultimate.
+					// Spot lights draw with the plain mode (0xD), focus shadows with the clamped one (0xE).
 					// A point light's paraboloid pair takes the two halves.
 					add(kSunShadowMode, index, slice, 0, desc.Width, desc.Height, plainState);
 					add(kPlainShadowMode, index, slice, 0, desc.Width, desc.Height, unclampedState);
@@ -246,7 +246,7 @@ namespace SceneRenderer
 							REX::W32::AsReal(view)->GetDesc(&desc);
 							i.shadowTargetFormat = desc.Format;
 						}
-					// The sun and clamped spot lights, points (paraboloid), and spot lights whose casters clip at the near plane.
+					// The sun and focus shadows (clamped), points (paraboloid), and spot lights (plain).
 					i.readyModes[kSunShadowMode] = i.readyModes[kParabolicShadowMode] = i.readyModes[kPlainShadowMode] = true;
 					i.NoteCapability(false, "the casters' modes and the catalog set up");
 				}

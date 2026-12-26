@@ -139,7 +139,6 @@ namespace SceneRenderer
 				return true;
 			return scenePassDoneFrame.load(std::memory_order_seq_cst) < snapshotTakenFrame.load(std::memory_order_acquire);
 		}
-		// Whether the newest snapshot found was stale. No claims until a current one arrives.
 		std::shared_ptr<const SceneSnapshot> adoptedSnapshot;
 		// The snapshot also holds the installed payload, so the builder releases it. Epochs read the frame payload's parts by value.
 		std::shared_ptr<const ScenePayload> installedPayload;
@@ -155,6 +154,7 @@ namespace SceneRenderer
 			static const std::shared_ptr<const Direct::ViewBatchSet> kNone;
 			return adoptedSnapshot ? adoptedSnapshot->viewBatches : kNone;
 		}
+		// Whether the newest snapshot found was stale. No claims until a current one arrives.
 		bool snapshotStale = false;
 		// Render thread. Whether this Begin took a scene; Begins that took none are counted (snapshotFramesKept).
 		bool sceneTakenThisBegin = false;
