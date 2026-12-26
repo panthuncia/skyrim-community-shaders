@@ -6,16 +6,12 @@
 
 #include "RenderGraph/Frame/Variables.h"
 #include "SceneRenderer/EngineAccess/RenderThreadBudget.h"
-#include "SceneRenderer/Settings/Switches.h"
 #include "SceneRenderer/Shading/LightingConstants.h"
 #include "SceneRenderer/Shading/LightingDescriptors.h"
 #include "SceneRenderer/Shading/MaterialPort.h"
 
 #include <array>
 #include <cstring>
-#include <string>
-
-#include <ankerl/unordered_dense.h>
 
 #include "FrameAnnotations.h"
 #include "State.h"

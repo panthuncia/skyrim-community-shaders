@@ -4,6 +4,7 @@
 // MaterialRecord for SetupMaterial, TechniqueConstants for SetupTechnique and GeometryConstants for SetupGeometry.
 
 #include <array>
+#include <bit>
 #include <cstdint>
 #include <cstring>
 

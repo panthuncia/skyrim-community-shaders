@@ -7,7 +7,6 @@
 #include "SceneRenderer/EngineAccess/Capture/SceneWriter.h"
 
 #include "RenderGraph/Async/EventQueue.h"
-#include "RenderGraph/Fatal.h"
 #include "RenderGraph/FrameAnchors.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/EngineAccess/EngineReleases.h"

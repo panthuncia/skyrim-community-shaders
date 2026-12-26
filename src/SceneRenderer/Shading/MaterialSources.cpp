@@ -8,24 +8,16 @@
 #include "SceneRenderer/Shading/LightingConstants.h"
 #include "SceneRenderer/Shading/MaterialPort.h"
 
-#include "RenderGraph/Async/EventQueue.h"
-#include "SceneRenderer/Scene/SceneWake.h"
-#include "SceneRenderer/Settings/Switches.h"
-#include "SceneRenderer/Settings/Toggles.h"
-
 #include <bit>
 
 #include "SceneRenderer/Shading/ConstantEvaluator.h"
 #include "SceneRenderer/Shading/LightingDescriptors.h"
 
 #include <array>
-#include <atomic>
 #include <cstddef>
 #include <cstring>
-#include <memory>
 
 #include "Globals.h"
-#include "SceneRenderer/Observe/Observation.h"
 
 namespace SceneRenderer::MaterialSources
 {
