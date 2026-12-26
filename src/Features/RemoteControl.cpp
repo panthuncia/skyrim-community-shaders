@@ -489,7 +489,7 @@ void RemoteControl::DrawNvPerfTraces(bool a_counters)
 	if (ImGui::BeginCombo(T(TKEY("trace_template"), "Template"), panel.traceTemplate.c_str())) {
 		for (const auto& t : templates) {
 			const std::string label = t.source.empty() ? t.name : std::format("{} ({})", t.name, t.source.filename().string());
-			if (ImGui::Selectable(label.c_str(), t.name == panel.traceTemplate))
+			if (Util::Selectable(label.c_str(), t.name == panel.traceTemplate))
 				panel.traceTemplate = t.name;
 			if (!t.description.empty())
 				if (auto _tt = Util::HoverTooltipWrapper())
@@ -523,17 +523,17 @@ void RemoteControl::DrawNvPerfTraces(bool a_counters)
 	const auto saved = GpuCounters::Trace::SavedReports();
 	const char* none = T(TKEY("trace_no_baseline"), "(none)");
 	if (ImGui::BeginCombo(T(TKEY("trace_baseline"), "Compare with"), panel.traceBaseline.empty() ? none : panel.traceBaseline.c_str())) {
-		if (ImGui::Selectable(none, panel.traceBaseline.empty()))
+		if (Util::Selectable(none, panel.traceBaseline.empty()))
 			panel.traceBaseline.clear();
 		for (const auto& label : saved)
-			if (ImGui::Selectable(label.c_str(), label == panel.traceBaseline))
+			if (Util::Selectable(label.c_str(), label == panel.traceBaseline))
 				panel.traceBaseline = label;
 		ImGui::EndCombo();
 	}
 
 	const auto status = GpuCounters::Trace::GetStatus();
 	if (status.state == GpuCounters::Trace::State::Running) {
-		if (ImGui::Button(T(TKEY("trace_cancel"), "Cancel trace")))
+		if (Util::Button(T(TKEY("trace_cancel"), "Cancel trace")))
 			GpuCounters::Trace::Cancel();
 		ImGui::SameLine();
 		if (status.captures)
@@ -555,7 +555,7 @@ void RemoteControl::DrawNvPerfTraces(bool a_counters)
 				ImGui::TextDisabled(T(TKEY("trace_convergence_worst"), "Furthest: %s at +/-%.1f%% (target %.1f%%)"), status.worst.c_str(),
 					100.0 * status.worstRelativeHalfWidth, 100.0 * status.targetRelativeHalfWidth);
 		}
-	} else if (ImGui::Button(T(TKEY("trace_run"), "Run trace"))) {
+	} else if (Util::Button(T(TKEY("trace_run"), "Run trace"))) {
 		panel.traceError.clear();
 		GpuCounters::Trace::Start(panel.traceTemplate, panel.traceLabel, panel.traceBaseline, panel.traceError);
 	}

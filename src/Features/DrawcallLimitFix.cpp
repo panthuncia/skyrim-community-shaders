@@ -780,7 +780,7 @@ void DrawcallLimitFix::DrawSettings()
 	}
 	// Developer tools, under a header a player can leave closed.
 	const auto drawTools = [] {
-		if (ImGui::Button(T("feature.dclf.tools.reload_shaders", "Reload shaders")))
+		if (Util::Button(T("feature.dclf.tools.reload_shaders", "Reload shaders")))
 			RenderGraphRuntime::RequestShaderReload();
 		if (auto _tt = Util::HoverTooltipWrapper())
 			ImGui::TextUnformatted(T("feature.dclf.tools.reload_shaders_tooltip",
@@ -788,14 +788,14 @@ void DrawcallLimitFix::DrawSettings()
 				"current pipelines draw until every graph is built again with the new ones; one that fails to compile keeps its previous "
 				"pipeline (the log names the error)."));
 		ImGui::SameLine();
-		if (ImGui::Button(T("feature.dclf.tools.schedule", "Render graph schedule")))
+		if (Util::Button(T("feature.dclf.tools.schedule", "Render graph schedule")))
 			RenderGraphSchedule::OpenWindow();
 		if (auto _tt = Util::HoverTooltipWrapper())
 			ImGui::TextUnformatted(T("feature.dclf.tools.schedule_tooltip",
 				"Opens the persistent schedule inspector: each executable's batches per queue, their passes, the barriers before each pass and "
 				"every cross-queue wait with its cause. The graph traces its schedule while the window is open."));
 		ImGui::SameLine();
-		if (ImGui::Button(T("feature.dclf.tools.vram", "VRAM attribution")))
+		if (Util::Button(T("feature.dclf.tools.vram", "VRAM attribution")))
 			RenderGraphMemory::OpenWindow();
 		if (auto _tt = Util::HoverTooltipWrapper())
 			ImGui::TextUnformatted(T("feature.dclf.tools.vram_tooltip",
