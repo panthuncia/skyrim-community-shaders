@@ -313,8 +313,7 @@ namespace RenderGraph::AnchorPasses
 				std::size_t colourCount = 0;
 				colours[colourCount++] = { .view = &a_bindings.target, .load = draw.load, .clear = draw.clear };
 				for (const auto& extra : a_bindings.extraTargets)
-					if (colourCount < colours.size())
-						colours[colourCount++] = { .view = &extra, .load = draw.load, .clear = draw.clear };
+					colours[colourCount++] = { .view = &extra, .load = draw.load, .clear = draw.clear };
 				RasterProgram::Depth depth{};
 				if (a_bindings.depth)
 					depth = { .view = &*a_bindings.depth, .readOnly = draw.depthReadOnly, .load = rhi::LoadOp::Load };
@@ -740,6 +739,10 @@ namespace RenderGraph::AnchorPasses
 				Fail(std::format("{}: a latch entry without the client's latch", a_name));
 				return false;
 			}
+			if (bind.kind == Bind::Kind::Latch && bind.value >= latch->Stride()) {
+				Fail(std::format("{}: byte {} is past the latch's end", a_name, bind.value));
+				return false;
+			}
 			if (bind.kind == Bind::Kind::Constants && (bind.value % org::ConstantViews::kAlignment || bind.value >= latch->Stride())) {
 				Fail(std::format("{}: a constant buffer cannot start at byte {} of the latch", a_name, bind.value));
 				return false;
@@ -775,6 +778,10 @@ namespace RenderGraph::AnchorPasses
 		}
 		if (static_cast<bool>(a_draw.depth) != a_draw.program->hasDepth) {
 			Fail(std::format("{}: {}", a_draw.name, a_draw.program->hasDepth ? "the program has a depth format and no depth target is given" : "a depth target is given and the program has no depth format"));
+			return;
+		}
+		if (1 + a_draw.extraTargets.size() != a_draw.program->targetCount) {
+			Fail(std::format("{}: {} targets, the program has {}", a_draw.name, 1 + a_draw.extraTargets.size(), a_draw.program->targetCount));
 			return;
 		}
 		if (!Check(a_draw.name, a_draw.bindings, a_draw.program->constantWords, a_draw.gate, a_draw.table))
