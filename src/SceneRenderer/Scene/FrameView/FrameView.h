@@ -373,8 +373,8 @@ namespace SceneRenderer::Scene
 		/** @brief The coordinator drops it. */
 		void ReturnPublication(std::shared_ptr<const ScenePublication>&& a_publication);
 		std::shared_ptr<const ScenePublication> Newest() const { return RenderSide() ? renderFrame->publication : installed; }
-		FrameCapture frameCapture;                               // GetFrameCapture
-		FrameTables frameTables;                                 // the frame's values, out of the tables (render thread)
+		FrameCapture frameCapture;  // GetFrameCapture
+		FrameTables frameTables;    // the frame's values, out of the tables (render thread)
 		// The category captures and their counters are the game half's alone.
 		std::shared_ptr<const CategoryCapture> categoryCapture;  // the newest made
 		std::deque<std::shared_ptr<const CategoryCapture>> categoryCapturesHeld;
