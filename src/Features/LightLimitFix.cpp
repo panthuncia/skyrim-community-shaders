@@ -684,6 +684,7 @@ bool LightLimitFix::GetShadowRestPosition(RE::NiLight& a_niLight, RE::NiPoint3& 
 }
 
 using LLFDetail::BlendedPosition;
+using LLFDetail::kRestKey;
 using LLFDetail::LightKey;
 using LLFDetail::SyncLightTrack;
 
@@ -818,7 +819,10 @@ void LightLimitFix::UpdateLights()
 				lightRooms.push_back({ static_cast<uint32_t>(lightsData.size()), room });
 			if (a_captured.contactRadius > 0.0f && lightsData.size() < MAX_LIGHTS) {
 				light.lightFlags.set(LightFlags::ContactShadow);
-				const RE::NiPoint3 contact = (a_captured.contactPinned ? a_captured.contactRest : position) - eyePositionCached;
+				RE::NiPoint3 contact = position;
+				if (a_captured.contactPinned)
+					contact = blendLights ? BlendedPosition(kRestKey | LightKey(a_captured.light), a_captured.contactRest) : a_captured.contactRest;
+				contact -= eyePositionCached;
 				contactLights.push_back({ { contact.x, contact.y, contact.z }, a_captured.contactRadius,
 					light.color.Dot({ 0.2126f, 0.7152f, 0.0722f }) * light.fade * a_captured.contactRestScale });
 			}
