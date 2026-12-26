@@ -114,21 +114,23 @@ namespace CrashDump
 			return driver && dxgi;
 		}
 
-		// This thread is in the walk below: a fault in it is the walk's own, and OnFirstChance leaves it alone.
+		// This thread is in GuardedWalk: a fault in it is the walk's own, and OnFirstChance leaves it alone.
 		thread_local bool t_walking = false;
 
 		/** @brief Whether the fault is in a present that NVIDIA's Vulkan driver makes through DXGI. A broken stack counts as no. */
 		bool InDriverPresent(const CONTEXT& a_context)
 		{
-			bool found = false;
-			t_walking = true;
-			__try {
-				found = WalkPresentStack(a_context);
-			} __except (EXCEPTION_EXECUTE_HANDLER) {
-				found = false;
-			}
-			t_walking = false;
-			return found;
+			struct Walk
+			{
+				const CONTEXT& context;
+				bool found;
+			} walk{ a_context, false };
+			const bool whole = GuardedWalk([](void* a_data) {
+				auto& data = *static_cast<Walk*>(a_data);
+				data.found = WalkPresentStack(data.context);
+			},
+				&walk);
+			return whole && walk.found;
 		}
 
 		/**
@@ -388,6 +390,19 @@ namespace CrashDump
 		laterFilter.store(current, std::memory_order_release);
 		logger::info("[CRASH] {} had replaced the crash handler; it is installed again and runs first",
 			current ? ModuleOf(reinterpret_cast<const void*>(current)) : "something");
+	}
+
+	__declspec(noinline) bool GuardedWalk(void (*a_walk)(void*), void* a_data)
+	{
+		bool whole = true;
+		t_walking = true;
+		__try {
+			a_walk(a_data);
+		} __except (EXCEPTION_EXECUTE_HANDLER) {
+			whole = false;
+		}
+		t_walking = false;
+		return whole;
 	}
 
 	bool Available() { return helper.shared != nullptr; }

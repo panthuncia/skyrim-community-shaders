@@ -12,6 +12,7 @@
 #include <rhi_interop.h>
 #include <rhi_interop_vulkan.h>
 
+#include <array>
 #include <cstring>
 #include <ctime>
 #include <thread>
@@ -225,6 +226,44 @@ namespace HangWatchdog
 			logger::warn("[HANG] presentation: {}", RenderGraph::Engine::Native::DescribePresentation());
 		}
 
+		/** @brief A copy of the main thread's stack, and the return addresses found in it. */
+		struct StackCopy
+		{
+			CONTEXT context;
+			std::uintptr_t low;
+			std::size_t size;
+			std::array<std::uintptr_t, 64> frames{};
+			std::size_t count = 0;
+		};
+
+		/** @brief Unwinds a StackCopy. Nothing here has a destructor: a fault ends it. */
+		__declspec(noinline) void WalkCopy(void* a_copy)
+		{
+			auto& walk = *static_cast<StackCopy*>(a_copy);
+			auto& context = walk.context;
+			// Stack addresses the thread saved point into its own stack, so each is moved into the copy before it is followed.
+			const auto rebase = [&](DWORD64& a_register) {
+				if (a_register >= mainStackLow && a_register < mainStackHigh)
+					a_register = a_register - mainStackLow + walk.low;
+			};
+			while (walk.count < walk.frames.size() && context.Rip) {
+				for (auto* saved : { &context.Rsp, &context.Rbp, &context.Rbx, &context.Rsi, &context.Rdi, &context.R12, &context.R13, &context.R14, &context.R15 })
+					rebase(*saved);
+				if (context.Rsp % 8 || context.Rsp < walk.low || context.Rsp + 8 > walk.low + walk.size)
+					break;
+				walk.frames[walk.count++] = context.Rip;
+				DWORD64 imageBase = 0;
+				if (auto* function = RtlLookupFunctionEntry(context.Rip, &imageBase, nullptr)) {
+					void* handlerData = nullptr;
+					DWORD64 establisher = 0;
+					RtlVirtualUnwind(UNW_FLAG_NHANDLER, imageBase, context.Rip, function, &context, &handlerData, &establisher, nullptr);
+				} else {
+					context.Rip = *reinterpret_cast<const DWORD64*>(context.Rsp);
+					context.Rsp += 8;
+				}
+			}
+		}
+
 		/**
 		 * @brief The main thread's return addresses, innermost first. The thread is suspended only while its registers are read and the
 		 * used part of its stack is copied. The walk runs on the copy after it was resumed: a walk takes loader locks, which the
@@ -232,13 +271,11 @@ namespace HangWatchdog
 		 */
 		std::vector<std::uintptr_t> SampleMainThread(std::string& a_error)
 		{
-			constexpr std::size_t kMaxFrames = 64;
 			constexpr std::size_t kTail = 256 * 1024;  // zeros after the copy, for a frame that claims to reach past the stack's end
 			const std::size_t size = mainStackHigh - mainStackLow;
 			const HANDLE thread = OpenThread(THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT, FALSE, mainThread);
 			auto* const copy = static_cast<std::byte*>(VirtualAlloc(nullptr, size + kTail, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE));
 			std::vector<std::uintptr_t> frames;
-			frames.reserve(kMaxFrames);
 			if (thread && copy) {
 				// Touched before the suspension, so the copy takes no page faults.
 				std::memset(copy, 0, size + kTail);
@@ -254,27 +291,11 @@ namespace HangWatchdog
 				}
 				if (!read)
 					a_error = "its registers could not be read";
-				const auto copyLow = reinterpret_cast<std::uintptr_t>(copy);
-				// Stack addresses the thread saved point into its own stack, so each is moved into the copy before it is followed.
-				const auto rebase = [&](DWORD64& a_register) {
-					if (a_register >= mainStackLow && a_register < mainStackHigh)
-						a_register = a_register - mainStackLow + copyLow;
-				};
-				while (read && frames.size() < kMaxFrames && context.Rip) {
-					for (auto* saved : { &context.Rsp, &context.Rbp, &context.Rbx, &context.Rsi, &context.Rdi, &context.R12, &context.R13, &context.R14, &context.R15 })
-						rebase(*saved);
-					if (context.Rsp % 8 || context.Rsp < copyLow || context.Rsp + 8 > copyLow + size)
-						break;
-					frames.push_back(context.Rip);
-					DWORD64 imageBase = 0;
-					if (auto* function = RtlLookupFunctionEntry(context.Rip, &imageBase, nullptr)) {
-						void* handlerData = nullptr;
-						DWORD64 establisher = 0;
-						RtlVirtualUnwind(UNW_FLAG_NHANDLER, imageBase, context.Rip, function, &context, &handlerData, &establisher, nullptr);
-					} else {
-						context.Rip = *reinterpret_cast<const DWORD64*>(context.Rsp);
-						context.Rsp += 8;
-					}
+				if (read) {
+					StackCopy walk{ .context = context, .low = reinterpret_cast<std::uintptr_t>(copy), .size = size };
+					// A frame without unwind data makes the walk guess, and a wrong guess can fault. The frames before it are kept.
+					(void)CrashDump::GuardedWalk(&WalkCopy, &walk);
+					frames.assign(walk.frames.begin(), walk.frames.begin() + walk.count);
 				}
 			} else {
 				a_error = thread ? "no memory for the copy of its stack" : fmt::format("it could not be opened (Win32 error {})", GetLastError());
