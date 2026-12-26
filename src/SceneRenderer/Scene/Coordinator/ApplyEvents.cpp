@@ -329,17 +329,16 @@ namespace SceneRenderer::Scene
 			for (const auto* event : a_index.structural)
 				if (event->type == SceneTracker::EventType::Attached)
 					attached.emplace_back(event->node.get(), SubtreeSource::AttachEvent);
-		const std::uint32_t subtreeMode = attached.empty() ? 0 : FanoutMode(attached.size(), kSubtreeFanoutMin);
 		if (!attached.empty()) {
 			++fanoutStats.subtreeRounds;
 			fanoutStats.subtreeRoots += attached.size();
 		}
 		[[maybe_unused]] const std::uint64_t mirrorWrites = mirror.Writes();
-		if (subtreeMode != 0)
-			PrepareSubtrees(attached, subtreeMode, subtreePreps);
+		if (!attached.empty())
+			PrepareSubtrees(attached, UsePool(attached.size(), kSubtreeFanoutMin), subtreePreps);
 		std::size_t nextPrep = 0;
 		double mergeMs = 0.0;
-		double ancestorMs = 0.0, serialMs = 0.0;
+		double ancestorMs = 0.0;
 		for (auto* event : a_index.structural) {
 			// Its subtree changed, which its plan reads.
 			if (!event->ancestors.empty() && !entryTable.index.empty()) {
@@ -356,27 +355,20 @@ namespace SceneRenderer::Scene
 				if (!categoryNodes.empty()) {
 					DCLF_ZONE("CS.DCLF.Scene.SubtreesMerge");
 					const auto mergeStart = std::chrono::steady_clock::now();
-					if (subtreeMode == 0)
-						AddSubtree(event->node.get());
-					else
-						MergeSubtree(subtreePreps[nextPrep++]);
-					const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - mergeStart).count();
-					if (subtreeMode == 0)
-						serialMs += ms;
-					else
-						mergeMs += ms;
+					MergeSubtree(subtreePreps[nextPrep++]);
+					mergeMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - mergeStart).count();
 				}
 			} else if (event->type == SceneTracker::EventType::Detached) {
 				++stats.detachedEvents;
 			}
 		}
-		if (subtreeMode != 0) {
+		if (!attached.empty()) {
 			assert(nextPrep == subtreePreps.size() && mirror.Writes() == mirrorWrites);
 			AddScenePartMs(ScenePart::SubtreesMerge, mergeMs);
 			fanoutStats.subtreeMergeMs += mergeMs;
 		}
 		a.ancestorMs += ancestorMs;
-		a.mergeMs += mergeMs + serialMs;
+		a.mergeMs += mergeMs;
 		ApplyDetaches(mirror.TakeDetachedGeometries());
 	}
 
@@ -574,7 +566,7 @@ namespace SceneRenderer::Scene
 		};
 		DCLF_ZONE("CS.DCLF.Scene.Mirror.Prepare");
 		const auto start = std::chrono::steady_clock::now();
-		if (FanoutMode(records, kMirrorFanoutRecords) == 2) {
+		if (UsePool(records, kMirrorFanoutRecords)) {
 			++a.mirrorPooled;
 			::RenderGraph::Frame::SharedExecutor().ParallelFor("CS.DCLF.Scene.Mirror.Prepare", jobs, 2, body);
 		} else {

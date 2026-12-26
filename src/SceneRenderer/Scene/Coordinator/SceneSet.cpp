@@ -1690,7 +1690,7 @@ namespace SceneRenderer::Scene
 		};
 		const auto replayStart = std::chrono::steady_clock::now();
 		const bool worth = slots.size() >= kReplayMinSlots || materialSlots.size() >= kReplayMinMaterials;
-		if (jobs && worth && FanoutMode(jobs, 2) == 2) {
+		if (jobs && worth && UsePool(jobs, 2)) {
 			::RenderGraph::Frame::SharedExecutor().ParallelFor("CS.DCLF.Scene.PublishTables.Replay", jobs, 1, run);
 			++pace.replayPooled;
 		} else if (jobs) {

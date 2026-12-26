@@ -580,18 +580,16 @@ namespace SceneRenderer
 		 * @brief Tracks the geometries under a_root. A root with no mirror chain is captured at the next frame start and retried once.
 		 * An attach event's root without one was out of the world, and its world attach brings its own event.
 		 */
-		void AddSubtree(RE::NiAVObject* a_root, SubtreeSource a_source = SubtreeSource::AttachEvent);
 		/** @brief Where AddGeometry's unpinned geometry was found, from the mirror's records. */
 		std::string DescribeUnpinned(const void* a_geometry, const void* a_categoryNode) const;
 		/** @brief With neither a pin nor a_live the geometry is left out and counted. */
 		void AddGeometry(RE::BSGeometry* a_geometry, RE::NiNode* a_categoryNode, Ineligible a_parentReason, bool a_live, GeometryPrep& a_prep);
 		HeldKeys HeldKeysOf(const void* a_geometry) const;
-		void PrepareSubtree(RE::NiAVObject* a_root, SubtreeSource a_source, SubtreePrep& a_out) const;
 		void PrepareSubtreeWalk(RE::NiAVObject* a_root, SubtreeSource a_source, SubtreePrep& a_out) const;
 		void PrepareGeometry(RE::BSGeometry* a_geometry, Ineligible a_reason, const RE::NiNode* a_category, GeometryPrep& a_out) const;
 		void MergeSubtree(SubtreePrep& a_prep);
 		/** @brief The caller merges the results in order. Nothing in between may write the mirror, category nodes or portal roots. */
-		void PrepareSubtrees(const std::vector<std::pair<RE::NiAVObject*, SubtreeSource>>& a_roots, std::uint32_t a_mode, std::vector<SubtreePrep>& a_out);
+		void PrepareSubtrees(const std::vector<std::pair<RE::NiAVObject*, SubtreeSource>>& a_roots, bool a_parallel, std::vector<SubtreePrep>& a_out);
 		void AddSubtrees(const std::vector<std::pair<RE::NiAVObject*, SubtreeSource>>& a_roots);
 		std::string TakeAttachLine();
 		void HoldProperties(Tracked& a_entry) { HoldProperties(a_entry, HeldKeysOf(a_entry.geometry.get())); }
@@ -921,7 +919,8 @@ namespace SceneRenderer
 		/** @brief Must run in chunk order. */
 		void MergeCounters(EvalCounters& a_counters);
 		void MergeMirrorReads(MirrorReadStats& a_counts);
-		std::uint32_t FanoutMode(std::size_t a_count, std::size_t a_least = kFanoutMinEntries) const;
+		/** @brief Whether a_count items go to the pool: from the scene lane alone, and from a_least of them. */
+		bool UsePool(std::size_t a_count, std::size_t a_least = kFanoutMinEntries) const;
 		/** @brief Classifications follow the object's events, not the switches, so a live toggle the classification reads drops them all. */
 		void InvalidateVerdicts();
 

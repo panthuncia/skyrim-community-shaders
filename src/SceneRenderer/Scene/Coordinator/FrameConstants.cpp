@@ -28,7 +28,7 @@ namespace SceneRenderer::Scene
 	bool Coordinator::PrepareMaterials(std::string_view a_zone, std::size_t a_count, const std::function<void(std::size_t, std::size_t)>& a_body)
 	{
 		// Pure chunks over frozen inputs. The lane applies their results after, in order.
-		const bool pool = FanoutMode(a_count) == 2;
+		const bool pool = UsePool(a_count);
 		auto chunk = [&](std::size_t a_begin, std::size_t a_end, bool a_worker) {
 			ShardScope scope(*this, a_worker);
 			a_body(a_begin, a_end);
@@ -404,7 +404,7 @@ namespace SceneRenderer::Scene
 				}
 			}
 		};
-		if (FanoutMode(a_keys.size()) == 2) {
+		if (UsePool(a_keys.size())) {
 			::RenderGraph::Frame::SharedExecutor().ParallelFor("CS.DCLF.Scene.ShadingShards", a_keys.size(), kGrain, [&](std::size_t a_begin, std::size_t a_end) {
 				DCLF_ZONE("CS.DCLF.Scene.ShadingShards");
 				const auto scope = ShardScope(*this, true);

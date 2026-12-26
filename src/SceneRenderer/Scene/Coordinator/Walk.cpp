@@ -1327,12 +1327,10 @@ namespace SceneRenderer::Scene
 		return PerFrameFrom(traits, a_result.mayRecord);
 	}
 
-	std::uint32_t Coordinator::FanoutMode(std::size_t a_count, std::size_t a_least) const
+	bool Coordinator::UsePool(std::size_t a_count, std::size_t a_least) const
 	{
 		// The pool only from the scene lane, never the render thread, since ParallelFor waits.
-		if (!inSceneTask || a_count < a_least)
-			return 1;
-		return 2;
+		return inSceneTask && a_count >= a_least;
 	}
 
 	void Coordinator::EvaluateEntry(std::size_t a_index, bool a_light, EvalCounters& a_counters, EvalResult& a_out, PartTimer& a_timer) const
@@ -1551,26 +1549,12 @@ namespace SceneRenderer::Scene
 		const std::size_t count = order.size() - a_first;
 		const bool light = a_first == 0;
 		const bool profileKinds = light && DCLF::Diagnostics::Observe().profile;
-		const std::uint32_t mode = FanoutMode(count);
+		const bool parallel = UsePool(count);
 		auto& f = fanoutStats;
 		++f.rounds;
 		f.entries += count;
 		ShardScope passScope(*this, false);
-		if (mode == 0) {
-			EvalCounters counters;
-			for (std::size_t i = a_first; i < order.size(); ++i) {
-				EvalResult result;
-				{
-					ShardScope scope(*this, false, &counters.mirror);
-					EvaluateEntry(i, light, counters, result, a_timer);
-				}
-				MergeEntry(i, profileKinds, result, a_timer);
-			}
-			MergeCounters(counters);
-			return;
-		}
 		// Evaluations are pure, merges run in index order. Counters are per chunk so they do not depend on which thread ran it.
-		const bool parallel = mode == 2;
 		const std::size_t chunks = (count + kFanoutGrain - 1) / kFanoutGrain;
 		evalResults.clear();
 		evalResults.resize(count);
@@ -1579,21 +1563,6 @@ namespace SceneRenderer::Scene
 		f.parallelRounds += parallel ? 1 : 0;
 		f.parallelEntries += parallel ? count : 0;
 		f.chunks += chunks;
-		auto evaluate = [&](std::vector<EvalResult>& a_results, std::vector<EvalCounters>& a_counters, bool a_pool) {
-			auto body = [&](std::size_t a_begin, std::size_t a_end) {
-				auto& counters = a_counters[a_begin / kFanoutGrain];
-				ShardScope scope(*this, a_pool, &counters.mirror);
-				PartTimer timer(counters.partMs);
-				for (std::size_t i = a_begin; i < a_end; ++i)
-					EvaluateEntry(a_first + i, light, counters, a_results[i], timer);
-			};
-			if (a_pool) {
-				::RenderGraph::Frame::SharedExecutor().ParallelFor("CS.DCLF.Scene.Evaluate", count, kFanoutGrain, body);
-			} else {
-				for (std::size_t begin = 0; begin < count; begin += kFanoutGrain)
-					body(begin, std::min(count, begin + kFanoutGrain));
-			}
-		};
 		// Witnesses that nothing writes the mirror or the tracked set while evaluations read them.
 		[[maybe_unused]] const std::uint64_t mirrorWrites = mirror.Writes();
 		[[maybe_unused]] const std::uint64_t layout = trackedLayout;
@@ -1603,7 +1572,13 @@ namespace SceneRenderer::Scene
 		}
 		{
 			DCLF_SCENE_PART(EvaluateFanout, "CS.DCLF.Scene.EvaluateFanout");
-			evaluate(evalResults, evalCounters, parallel);
+			for (std::size_t begin = 0; begin < count; begin += kFanoutGrain) {
+				auto& counters = evalCounters[begin / kFanoutGrain];
+				ShardScope scope(*this, false, &counters.mirror);
+				PartTimer timer(counters.partMs);
+				for (std::size_t i = begin; i < std::min(count, begin + kFanoutGrain); ++i)
+					EvaluateEntry(a_first + i, light, counters, evalResults[i], timer);
+			}
 		}
 		assert(mirror.Writes() == mirrorWrites && trackedLayout == layout);
 		{

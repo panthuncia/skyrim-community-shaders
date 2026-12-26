@@ -312,31 +312,20 @@ namespace SceneRenderer::Scene
 		auto& f = fanoutStats;
 		++f.joinRounds;
 		f.joinEntries += count;
-		const std::uint32_t mode = FanoutMode(count);
+		const bool parallel = UsePool(count);
 		joinMaterialPrepared.clear();
-		if (mode == 0) {
-			for (const auto& entry : accumulateOrder) {
-				JoinResult result;
-				{
-					ShardScope scope(*this, false);
-					EvaluateJoin(entry, false, result);
-				}
-				MergeJoin(entry, result, a_frame);
-			}
-		} else {
-			f.joinParallelRounds += mode == 2 ? 1 : 0;
-			{
-				DCLF_SCENE_PART(JoinsFanout, "CS.DCLF.Accumulate.JoinsFanout");
-				EvaluateJoins(count, mode == 2, joinResults, [&](std::size_t a_index, JoinResult& a_out) { EvaluateJoin(accumulateOrder[a_index], false, a_out); });
-			}
-			{
-				DCLF_SCENE_PART(JoinsFanout, "CS.DCLF.Accumulate.JoinMaterials");
-				PrepareJoinMaterials(count);
-			}
-			DCLF_SCENE_PART(JoinsMerge, "CS.DCLF.Accumulate.JoinsMerge");
-			for (std::size_t i = 0; i < count; ++i)
-				MergeJoin(accumulateOrder[i], joinResults[i], a_frame);
+		f.joinParallelRounds += parallel ? 1 : 0;
+		{
+			DCLF_SCENE_PART(JoinsFanout, "CS.DCLF.Accumulate.JoinsFanout");
+			EvaluateJoins(count, parallel, joinResults, [&](std::size_t a_index, JoinResult& a_out) { EvaluateJoin(accumulateOrder[a_index], false, a_out); });
 		}
+		{
+			DCLF_SCENE_PART(JoinsFanout, "CS.DCLF.Accumulate.JoinMaterials");
+			PrepareJoinMaterials(count);
+		}
+		DCLF_SCENE_PART(JoinsMerge, "CS.DCLF.Accumulate.JoinsMerge");
+		for (std::size_t i = 0; i < count; ++i)
+			MergeJoin(accumulateOrder[i], joinResults[i], a_frame);
 		assert(tables.geometries.size() == geometries && tablesGeneration == generation);
 	}
 
@@ -879,25 +868,14 @@ namespace SceneRenderer::Scene
 			++residentStats.membershipQueued;
 		};
 		const std::size_t count = queue.size();
-		const std::uint32_t mode = FanoutMode(count);
+		const bool parallel = UsePool(count);
 		auto& f = fanoutStats;
 		++f.joinRounds;
 		f.joinEntries += count;
-		if (mode == 0) {
-			for (const std::uint32_t slot : queue) {
-				JoinPre pre;
-				{
-					ShardScope scope(*this, false);
-					EvaluateJoinPre(slot, pre);
-				}
-				merge(slot, pre);
-			}
-			return;
-		}
-		f.joinParallelRounds += mode == 2 ? 1 : 0;
+		f.joinParallelRounds += parallel ? 1 : 0;
 		{
 			DCLF_SCENE_PART(JoinsFanout, "CS.DCLF.Accumulate.BindFanout");
-			EvaluateJoins(count, mode == 2, joinPres, [&](std::size_t a_index, JoinPre& a_out) { EvaluateJoinPre(queue[a_index], a_out); });
+			EvaluateJoins(count, parallel, joinPres, [&](std::size_t a_index, JoinPre& a_out) { EvaluateJoinPre(queue[a_index], a_out); });
 		}
 		{
 			DCLF_SCENE_PART(JoinsMerge, "CS.DCLF.Accumulate.BindMerge");
