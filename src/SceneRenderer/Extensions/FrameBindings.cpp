@@ -566,32 +566,21 @@ namespace SceneRenderer::Extensions
 
 	std::span<const std::string_view> CharacterLightGraphTextureIds()
 	{
-		using Target = RE::RENDER_TARGET;
-		static const auto s_ids = [] {
-			auto ids = EngineTargetIds({ Target::kHDR_DOWNSAMPLE0, Target::kHDR_DOWNSAMPLE1, Target::kHDR_DOWNSAMPLE2, Target::kHDR_DOWNSAMPLE3,
-				Target::kHDR_DOWNSAMPLE4, Target::kHDR_DOWNSAMPLE5, Target::kHDR_DOWNSAMPLE6, Target::kHDR_DOWNSAMPLE7, Target::kHDR_DOWNSAMPLE8,
-				Target::kHDR_DOWNSAMPLE9, Target::kHDR_DOWNSAMPLE10, Target::kHDR_DOWNSAMPLE11, Target::kHDR_DOWNSAMPLE12, Target::kHDR_DOWNSAMPLE13 });
-			// CS's adapted luminance pair, which the post chain draws instead of the engine's last luminance level.
-			for (const auto id : RenderGraph::Engine::ImageSpace::AdaptedLuminanceIds())
-				ids.push_back(id);
-			return ids;
-		}();
-		return s_ids;
+		return RenderGraph::Engine::ImageSpace::AdaptedLuminanceIds();
 	}
 
-	bool AdaptedLuminanceTextureIndex(GraphTextureReader a_reader, std::uint32_t a_register, ID3D11ShaderResourceView* a_view, std::uint32_t& a_index)
+	bool AdaptedLuminanceTextureIndex(GraphTextureReader a_reader, std::uint32_t a_register, std::uint32_t& a_index)
 	{
-		// The faces and colour commits ask about the same view each frame. The chain's pair and the engine's targets change only
-		// at a frame boundary, so the first answer of the frame holds for the rest of it. Render thread.
+		// The passes that read it run before the frame's HDR effect, which writes the pair's other one. So the frame's first answer
+		// holds for the rest of it, also for a commit after the effect was staged. Render thread.
 		static struct
 		{
 			std::uint64_t frame = ~0ull;
-			const ID3D11ShaderResourceView* view = nullptr;
 			std::string_view id;
 		} s_adapted;
 		const auto frame = RenderGraph::Frame::Driver::Current().frame;
-		if (s_adapted.frame != frame || s_adapted.view != a_view)
-			s_adapted = { frame, a_view, RenderGraph::Engine::ImageSpace::AdaptedLuminanceOf(a_view) };
+		if (s_adapted.frame != frame)
+			s_adapted = { frame, RenderGraph::Engine::ImageSpace::AdaptedLuminanceId() };
 		const auto id = s_adapted.id;
 		if (id.empty())
 			return false;
@@ -602,7 +591,7 @@ namespace SceneRenderer::Extensions
 		a_index = *index;
 		static std::array<bool, static_cast<std::size_t>(GraphTextureReader::Count)> s_logged{};
 		if (!std::exchange(s_logged[static_cast<std::size_t>(a_reader)], true))
-			logger::info("[DCLF] {} reads CS's adapted luminance '{}' in place of the engine's target", GraphTextureWho(a_reader, a_register, "character light"), id);
+			logger::info("[DCLF] {} reads the adapted luminance '{}'", GraphTextureWho(a_reader, a_register, "character light"), id);
 		return true;
 	}
 

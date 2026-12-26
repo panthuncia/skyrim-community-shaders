@@ -118,7 +118,8 @@ namespace RenderGraph::Engine::ImageSpace
 
 		GameInputs inputs{};
 		WorldSettings world{};
-		// Adaptation resets the game asked for so far (Sky::Update sets the engine's flag; the capture takes it). The render side
+		// Adaptation resets the game asked for so far (Sky::Update sets the engine's flag, some menus clear its adapted
+		// target; the capture takes both). The render side
 		// resets once when the count moves, so a repeated snapshot does not reset again and a dropped one is not lost.
 		std::uint32_t adaptResets = 0;
 		// TAA history resets the game asked for so far (the loading menu sets the engine's flag as it opens and closes; the capture

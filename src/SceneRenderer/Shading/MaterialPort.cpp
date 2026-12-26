@@ -327,17 +327,14 @@ namespace SceneRenderer::MaterialPort
 	FrameComponentsWitness WitnessOf(const VanillaFrame& a_vanilla, const Extensions::MaterialContributorSamples& a_contributors)
 	{
 		// Each value as the port reads it: a byte as a bit, a float by its bits, and values written only under a flag as zero while it is off.
-		// The character light's target counts by class (unbound, bound or failed), not by index, which alternates frame to frame.
 		FrameComponentsWitness w;
 		std::size_t at = 0;
 		auto put = [&](std::uint32_t a_word) { w.words[at++] = a_word; };
 		auto bits = [](float a_value) { return std::bit_cast<std::uint32_t>(a_value); };
-		auto targetClass = [](std::int32_t a_target, std::uint32_t a_count) { return a_target < 0 ? 0u : static_cast<std::uint32_t>(a_target) < a_count ? 1u :
-			                                                                                                                                              2u; };
 		const auto& v = a_vanilla;
 		put(std::uint32_t(v.sampled) | std::uint32_t(v.shaderKnown) << 1 | std::uint32_t(v.lodTexParamsZ != 0) << 2 | std::uint32_t(v.landSnowZ != 0) << 3 |
 			std::uint32_t(v.snowRimW != 0) << 5 | std::uint32_t(v.fullBright != 0) << 6 | std::uint32_t(v.plainSnowSparkle) << 7 |
-			targetClass(v.characterLightTarget, VanillaRenderTargets()) << 8 | std::uint32_t(v.techniqueByte12) << 16 | std::uint32_t(v.techniqueByte7) << 24);
+			std::uint32_t(v.techniqueByte12) << 16 | std::uint32_t(v.techniqueByte7) << 24);
 		put(static_cast<std::uint32_t>(v.landSnowDivisor));
 		for (const float c : v.snowRim)
 			put(bits(c));

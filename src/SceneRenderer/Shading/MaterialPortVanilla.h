@@ -53,10 +53,6 @@ namespace SceneRenderer::MaterialPort
 		bool shaderKnown = false;
 		std::array<float, 4> ibl{};
 
-		// The character light's t11: the render target index at 0x142033db0, bound only while not negative, -1 while a cell loads.
-		// It alternates frame to frame.
-		std::int32_t characterLightTarget = -1;
-
 		// The view t5 takes when an envmap material has no mask: the default texture global at 0x14328ccb8.
 		ID3D11ShaderResourceView* envMaskDefaultView = nullptr;
 
@@ -71,7 +67,7 @@ namespace SceneRenderer::MaterialPort
 		// The world map's rock and snow normals, t12 and t13 of WorldMap passes: BSShaderManager::State +0x70 and +0x78.
 		std::array<ID3D11ShaderResourceView*, 2> worldMapOverlayViews{};
 
-		// Every render target's SRV, for t0 and t11.
+		// Every render target's SRV, for t0.
 		std::array<ID3D11ShaderResourceView*, kVanillaRenderTargetCapacity> renderTargetViews{};
 	};
 

@@ -373,9 +373,9 @@ namespace DCLF::Integrations::TruePBR
 		write.VS(kVSTexcoordOffset, texcoord, 4);
 
 		if (lightingFlags & ShaderFlagBit(ShaderFlag::CharacterLight)) {
-			// t11 only while the character light has a render target, leaving its filter mode alone. The params are zero while disabled.
-			if (frame.characterLightTarget >= 0)
-				write.Texture(kCharacterLightSlot, MaterialPort::RenderTargetView(frame, frame.characterLightTarget), kClamp);
+			// t11 is the adapted luminance, which the draws read from the frame's register, so the record has no view. Its filter mode is
+			// left alone. The params are zero while disabled.
+			write.Texture(kCharacterLightSlot, nullptr, kClamp);
 			std::array<float, 4> params{};
 			if (frame.fullBright)
 				params = frame.characterLight;

@@ -164,9 +164,15 @@ namespace RenderGraph::Engine::ImageSpace
 		return block ? block->mapLook : Compat::LocalMapUpgrade::Look{};
 	}
 
-	std::string_view AdaptedLuminanceOf(const ID3D11ShaderResourceView* a_view)
+	std::string_view AdaptedLuminanceId()
 	{
-		return AdaptedLuminanceIdOf(a_view);
+		const auto& state = NativePost::R().state;
+		return state.adapted ? kAdaptedIds[static_cast<std::size_t>(state.lumParity)] : std::string_view{};
+	}
+
+	void NoteAdaptedLuminanceWritten()
+	{
+		NativePost::R().state.adapted = true;
 	}
 
 	std::span<const std::string_view> AdaptedLuminanceIds()
@@ -179,7 +185,7 @@ namespace RenderGraph::Engine::ImageSpace
 		const auto twins = AdaptedPairOf();
 		if (!twins[0] || !twins[1])
 			return {};
-		return { .twins = twins, .format = Chain().adapt[0].format, .engineTarget = AdaptedEngineTargetOf(static_cast<std::uint32_t>(NativePost::R().state.lumParity) & 1u) };
+		return { .twins = twins, .format = Chain().adapt[0].format };
 	}
 
 	bool ChainTonemapTargets(TonemapTargets& a_out)

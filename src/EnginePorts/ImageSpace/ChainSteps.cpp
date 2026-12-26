@@ -1490,33 +1490,4 @@ namespace RenderGraph::Engine::ImageSpace
 			return {};
 		return { chain.adapt[0].texture, chain.adapt[1].texture };
 	}
-
-	std::int32_t AdaptedEngineTargetOf(std::uint32_t a_parity)
-	{
-		const auto held = Chain().group.Held(1);
-		return held && HdrLevelsFit(held->levels) ? HdrLastTarget(held->levels, a_parity) : -1;
-	}
-
-	std::string_view AdaptedLuminanceIdOf(const ID3D11ShaderResourceView* a_view)
-	{
-		const auto& chain = Chain();
-		// The levels of the build the frame holds for the HDR part, as the draws count them.
-		const auto held = chain.group.Held(1);
-		const auto levels = held ? held->levels : 0u;
-		if (!IS().on || !chain.group.Registered() || !chain.adapt[0] || !chain.adapt[1] || !a_view || !HdrLevelsFit(levels))
-			return {};
-		auto* view = Tripwire::Unwrap(const_cast<ID3D11ShaderResourceView*>(a_view));
-		if (!view)
-			view = const_cast<ID3D11ShaderResourceView*>(a_view);
-		const auto& targets = globals::game::renderer->GetRuntimeData().renderTargets;
-		for (std::uint32_t p = 0; p < 2; ++p) {
-			auto* engine = REX::W32::AsReal(targets[HdrLastTarget(levels, p)].SRV);
-			auto* engineView = Tripwire::Unwrap(engine);
-			if (!engineView)
-				engineView = engine;
-			if (engineView && engineView == view)
-				return kAdaptedIds[p];
-		}
-		return {};
-	}
 }
