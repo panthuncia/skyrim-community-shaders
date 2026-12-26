@@ -309,13 +309,13 @@ namespace SceneRenderer::Scene
 			logger::info(
 				"[DCLF] publication replay (W6: the logs collected once, the columns and records by jobs, the nearest pooled snapshot): per publication {:.1f} "
 				"log entries for {:.1f} object slots, {:.1f} material-log entries for {:.1f} records; slot columns {:.1f} copied in {:.1f} runs, {:.1f}% skipped (no "
-				"cause covers them); {} of {} replays on the pool, {} snapshots nearer than the first free; replay {:.3f} ms a publication; pass fixed cost: forward "
-				"pipelines counted {} times ({} kept), waiting slots compacted {} times ({} kept)",
+				"cause covers them); {} of {} replays on the pool, {} snapshots nearer than the first free; replay {:.3f} ms a publication; pass fixed cost: "
+				"waiting slots compacted {} times ({} kept)",
 				static_cast<double>(p.replayLogEntries) / publications, static_cast<double>(p.replaySlots) / publications,
 				static_cast<double>(p.replayMaterialEntries) / publications, static_cast<double>(p.replayMaterials) / publications,
 				static_cast<double>(p.replayColumns) / publications, static_cast<double>(p.replayRuns) / publications,
 				columns > 0.0 ? 100.0 * static_cast<double>(p.replaySkipped) / columns : 0.0, p.replayPooled, p.published, p.replayNearer, p.replayMs / publications,
-				p.forwardCounted, p.forwardKept, p.waitingCompacted, p.waitingKept);
+				p.waitingCompacted, p.waitingKept);
 		}
 		const std::uint32_t lastFrame = p.lastFrame;
 		p = {};

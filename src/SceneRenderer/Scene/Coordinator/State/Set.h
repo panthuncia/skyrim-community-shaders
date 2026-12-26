@@ -43,11 +43,8 @@ namespace SceneRenderer::Scene
 		static constexpr std::uint8_t kWaitLookups = 1, kWaitShadow = 2, kWaitConstants = 4, kWaitFit = 8;
 		static constexpr std::uint8_t kWaitOther = 16;  // any source moving retakes it (geometry, decal slot, reflection, layer partner)
 		std::array<std::uint64_t, kWaitSources> setReadiness{ ~0ull, ~0ull, ~0ull, ~0ull };
-		// No readiness source moves with the forward views' pipelines, so a count change retakes the kWaitOther slots.
-		std::uint64_t setForwardReadiness = ~0ull;
-		// Held so no other catalog can take its address.
-		std::shared_ptr<const PipelineCatalog> setForwardCatalog;
-		std::uint64_t setForwardCount = 0;
+		// The catalog the waiting slots were last asked with. Held so no other catalog can take its address.
+		std::shared_ptr<const PipelineCatalog> setReadinessCatalog;
 		std::vector<std::uint8_t> setWaitCause;    // per slot: what it waits on
 		std::vector<std::uint8_t> setWaitWhy;      // per slot: the first reason of its last wait
 		std::uint64_t setShadowModes = ~0ull;      // the shadow modes and states caster readiness was last taken under
