@@ -1699,12 +1699,24 @@ namespace SceneRenderer
 		static org::services::PipelinePayload Build(rhi::Device a_device, rhi::PipelineLayoutHandle a_layout, rhi::PipelineLayoutHandle a_zLayout, PipelineKey a_key,
 			const ShaderPrograms::Program* a_program, TargetFormats a_targets, EngineState a_state, bool a_frontCCW);
 
-		/** @brief What one deferred range's pipeline of a key is built from. A null program draws the key's own. */
+		/** @brief Every program a DeferredRanges key draws with: its own first, then those of its ranges. A reload builds all of them again. */
+		struct DeferredPrograms
+		{
+			std::vector<std::shared_ptr<const ShaderPrograms::Program>> programs;
+			// The sources generation is the oldest of them.
+			std::uint64_t fingerprint = 0, sourcesGeneration = 0;
+		};
+		static std::shared_ptr<const DeferredPrograms> JoinDeferredPrograms(std::vector<std::shared_ptr<const ShaderPrograms::Program>> a_programs);
+		/** @brief Compiles the programs of a_keys again. a_done gets them all, or the first error, on the thread that finished the last one. */
+		static void RebuildDeferredPrograms(Api::ProgramFamily a_family, const std::vector<PipelineKey>& a_keys, const RE::BSShader& a_shader,
+			ShaderPrograms::Rebuilt<DeferredPrograms> a_done);
+		/** @brief What one deferred range's pipeline of a key is built from. */
 		struct DeferredRangeBuild
 		{
 			bool drawn = false;
-			std::shared_ptr<const ShaderPrograms::Program> program;
-			std::shared_ptr<const ShaderPrograms::Program> alternate;  // null when every frame draws the program above
+			// Places in DeferredPrograms. 0 is the key's own program.
+			std::uint32_t program = 0;
+			std::uint32_t alternate = 0;  // 0 when every frame draws the program above
 			DeferredEngineState state;
 			DeferredTargets targets;
 			bool twoSided = true;
@@ -1715,7 +1727,7 @@ namespace SceneRenderer
 		 * be built, so the key draws nothing.
 		 */
 		static org::services::PipelinePayload BuildDeferred(const ProgramFamilySlot& a_slot, std::string_view a_keyName, rhi::Device a_device,
-			rhi::PipelineLayoutHandle a_zLayout, PipelineKey a_key, const ShaderPrograms::Program& a_program,
+			rhi::PipelineLayoutHandle a_zLayout, PipelineKey a_key, const DeferredPrograms& a_programs,
 			const std::array<DeferredRangeBuild, Api::kDeferredRanges>& a_ranges, DXGI_FORMAT a_depthFormat, bool a_frontCCW);
 
 		/** @brief One shadow pipeline, depth only with LESS and writes. A two-sided caster draws without culling, as the engine's Utility pass does. */
