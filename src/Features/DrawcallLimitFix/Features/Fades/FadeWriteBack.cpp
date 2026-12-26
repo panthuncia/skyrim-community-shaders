@@ -91,8 +91,11 @@ namespace DCLF::Features::Fades
 			std::uint32_t fields = SceneCapture::NodeRecord::kFadeCurrent;
 			if (store.lod) {
 				std::atomic_ref<float>(*reinterpret_cast<float*>(node + 0x14C)).store(store.blend, std::memory_order_relaxed);
-				// The two level bytes (+0x152, +0x153) in one store, so no reader sees one level new and the other old.
-				std::atomic_ref<std::uint16_t>(*reinterpret_cast<std::uint16_t*>(node + 0x152)).store(static_cast<std::uint16_t>(store.levels), std::memory_order_relaxed);
+				// The two level bytes (+0x152, +0x153) in one store, so no reader sees one level new and the other old. The LOD type
+				// between them is the engine's, and may be newer than this state.
+				std::atomic_ref<std::uint16_t> levels(*reinterpret_cast<std::uint16_t*>(node + 0x152));
+				for (std::uint16_t seen = levels.load(std::memory_order_relaxed);
+					!levels.compare_exchange_weak(seen, static_cast<std::uint16_t>((store.levels & ~0xF00u) | (seen & 0xF00u)), std::memory_order_relaxed);) {}
 				fields |= SceneCapture::NodeRecord::kFadeLevel;
 			}
 			// Keeps the mirror current. This is a plain update, not a fade event.

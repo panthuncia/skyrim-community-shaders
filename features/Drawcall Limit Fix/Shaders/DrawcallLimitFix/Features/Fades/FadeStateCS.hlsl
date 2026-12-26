@@ -282,6 +282,9 @@ static const uint kFadeRootPreprocessed = 1u << 21;
 static const uint kFadeRootPreprocessHidden = 1u << 22;
 // Picks which of the slot's two seed rows is this generation's.
 static const uint kFadeRootSeedOdd = 1u << 23;
+// A LOD type stored after the seed was read. It replaces the state's.
+static const uint kFadeRootTypeShift = 24;
+static const uint kFadeRootTyped = 1u << 28;
 static const uint kFadeRootNodeBits = kFadeRootPlanMask | (0xFFu << kFadeRootBitsShift) | kFadeRootTreeThresholds | kFadeRootAlwaysDraw | kFadeRootPreprocessed |
                                       kFadeRootPreprocessHidden;
 
@@ -422,6 +425,8 @@ void ReportMilestone(uint a_index, FadeRootStatic a_root, FadeNodeState a_state)
 		state.Verdict = 0;
 		state.Frame = 0;
 	}
+	if ((root.Bits & kFadeRootTyped) != 0u)
+		state.Levels = (state.Levels & ~0xF00u) | (((root.Bits >> kFadeRootTypeShift) & 0xFu) << 8);
 	// Once a frame, and only with a camera.
 	// One compare for both tests (AGENTS.md shader rule). abs clears the sign so -0 counts as no camera.
 	if (min(state.Frame ^ F.SceneFrame, asuint(abs(F.LodAdjust))) == 0u) {

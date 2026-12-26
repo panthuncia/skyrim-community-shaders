@@ -372,8 +372,8 @@ namespace SceneRenderer::Scene
 			NoteRootWrite(state, it->second, FadeRootWriter::Reseed);
 		}
 
-		/** @brief A fadeAmount event from Actor::SetAlpha. Updates the row's input and keeps the GPU state. */
-		void RefreshFadeAmount(const Api::CoordinatorComponentContext& a_context, const void* a_node)
+		/** @brief The node's fadeAmount or LOD type was stored. Updates the row's inputs and keeps the GPU state. */
+		void RefreshFadeInputs(const Api::CoordinatorComponentContext& a_context, const void* a_node)
 		{
 			auto [family, roots] = LiveRootsOf(a_context);
 			auto& state = a_context.State<FadeRootState>();
@@ -391,12 +391,15 @@ namespace SceneRenderer::Scene
 				return;
 			}
 			const float amount = record->fadeAmount;
-			if (std::memcmp(&amount, &row.fadeAmount, sizeof(amount)) == 0) {
+			const std::uint32_t bits = (row.bits & ~kFadeRootTypeMask) | kFadeRootTyped | (std::uint32_t(record->fadeType) << kFadeRootTypeShift);
+			if (bits == row.bits && std::memcmp(&amount, &row.fadeAmount, sizeof(amount)) == 0) {
 				++state.amountUnchanged;
 				return;
 			}
-			// An input, not state. FadeStateCS steps amountFade toward it as the engine does.
+			// Inputs, not state. FadeStateCS steps amountFade toward the amount as the engine does, and a new type starts its fade from
+			// the current one.
 			row.fadeAmount = amount;
+			row.bits = bits;
 			family.Mark(it->second);
 			++state.amountChanged;
 			NoteRootWrite(state, it->second, FadeRootWriter::EngineEvent);
@@ -409,7 +412,7 @@ namespace SceneRenderer::Scene
 					ReseedFadeRoot(a_context, node);
 			} else if (a_channel == FadeAmountsChannelId()) {
 				for (const void* node : a_keys)
-					RefreshFadeAmount(a_context, node);
+					RefreshFadeInputs(a_context, node);
 			}
 		}
 

@@ -446,10 +446,14 @@ namespace SceneRenderer
 	inline constexpr std::uint32_t kNoFadeRoot = ~0u;
 	// Which of the slot's two seed rows holds the current generation. Toggling it keeps a new seed off the row the installed tables still read.
 	inline constexpr std::uint32_t kFadeRootSeedOdd = 1u << 23;
+	// A LOD type (+0x153 & 0xF) stored after the seed was read, such as the one a disable with a fade sets. It replaces the state's.
+	inline constexpr std::uint32_t kFadeRootTypeShift = 24;
+	inline constexpr std::uint32_t kFadeRootTypeMask = 0xFu << kFadeRootTypeShift;
+	inline constexpr std::uint32_t kFadeRootTyped = 1u << 28;
 	// Bits from the node's seed, and bits from the coordinator's row.
 	inline constexpr std::uint32_t kFadeRootNodeBits = kFadeRootPlanMask | (0xFFu << kFadeRootBitsShift) | kFadeRootTreeThresholds | kFadeRootAlwaysDraw |
 	                                                   kFadeRootPreprocessed | kFadeRootPreprocessHidden;
-	inline constexpr std::uint32_t kFadeRootCoordinatorBits = kFadeRootTreeLod | kFadeRootEntryOwned | kFadeRootSeedOdd;
+	inline constexpr std::uint32_t kFadeRootCoordinatorBits = kFadeRootTreeLod | kFadeRootEntryOwned | kFadeRootSeedOdd | kFadeRootTypeMask | kFadeRootTyped;
 	inline constexpr std::size_t FadeSeedRow(std::uint32_t a_slot, std::uint32_t a_bits) { return 2ull * a_slot + ((a_bits & kFadeRootSeedOdd) ? 1u : 0u); }
 	/** @brief False while no seed of the row's generation is there. Must match FadeStateCS.hlsl's MergeSeed. */
 	inline bool MergeFadeSeed(const FadeRootStatic& a_root, const FadeRootStatic* a_seeds, std::size_t a_seedCount, std::uint32_t a_slot, FadeRootStatic& a_out)

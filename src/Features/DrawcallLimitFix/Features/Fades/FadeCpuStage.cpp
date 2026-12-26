@@ -419,6 +419,8 @@ namespace DCLF::Features::Fades
 					state.verdict = 0;
 					state.frame = 0;
 				}
+				if (root.bits & kFadeRootTyped)
+					state.levels = (state.levels & ~0xF00u) | (((root.bits & kFadeRootTypeMask) >> kFadeRootTypeShift) << 8);
 				// The root node's own bound this frame, as OnVisible tests it. A root waits for its first sampled bound like its seed.
 				const FadeRootBound* bound = a_slot < a_context.bounds.size() && a_context.bounds[a_slot].generation == root.generation ? &a_context.bounds[a_slot] : nullptr;
 				if (state.frame != input.sceneFrame && input.frame.lodAdjust != 0.0f && bound) {
