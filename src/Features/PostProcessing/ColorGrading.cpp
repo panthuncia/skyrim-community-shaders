@@ -486,7 +486,7 @@ bool exposureSlider(float* val)
 void drawHDRStatus()
 {
 	auto& hdr = globals::features::hdrDisplay;
-	if (hdr.loaded && hdr.settings.enableHDR) {
+	if (hdr.loaded && hdr.IsHDREnabledForFrame()) {
 		Icons::Text(Icons::TI(ICON_TI_CHECK));
 		ImGui::SameLine(0.0f, ImGui::GetStyle().ItemInnerSpacing.x);
 		ImGui::TextColored(Util::Colors::GetSuccess(), "%s",
@@ -830,7 +830,7 @@ void ColorGrading::DrawSettings()
 		ImGui::Checkbox(T(TKEY("enable_tonemapping"), "Enable Tonemapping"), &settings.enableTonemap);
 		if (settings.enableTonemap) {
 			auto& hdrRef = globals::features::hdrDisplay;
-			const bool hdrActive = hdrRef.loaded && hdrRef.settings.enableHDR;
+			const bool hdrActive = hdrRef.loaded && hdrRef.IsHDREnabledForFrame();
 
 			ImGui::Checkbox(T(TKEY("use_open_drt"), "Use OpenDRT"), &settings.useOpenDrt);
 
@@ -1047,7 +1047,7 @@ void ColorGrading::DrawSettings()
 	{
 		auto& spaces = getAvailableColorSpaces();
 		auto& hdr = globals::features::hdrDisplay;
-		const bool hdrEnabled = hdr.loaded && hdr.settings.enableHDR;
+		const bool hdrEnabled = hdr.loaded && hdr.IsHDREnabledForFrame();
 
 		constexpr int kHDRColorSpace = 2;  // BT2020
 		constexpr int kSDRColorSpace = 0;  // sRGB / BT709 gamut
@@ -1081,7 +1081,7 @@ void ColorGrading::ApplyContextualDefaults(json& a_settings) const
 bool ColorGrading::WantsAutoHDR() const
 {
 	auto& hdr = globals::features::hdrDisplay;
-	if (!hdr.loaded || !hdr.settings.enableHDR)
+	if (!hdr.loaded || !hdr.IsHDREnabledForFrame())
 		return false;
 	if (!settings.enableAutoHDR)
 		return false;
@@ -1224,7 +1224,7 @@ ColorGrading::ColorCB ColorGrading::BuildConstants()
 
 	RE::ImageSpaceData imageSpaceData = pp.imageSpaceManager->gameISData;
 	auto& hdr = globals::features::hdrDisplay;
-	const bool hdrEnabled = hdr.loaded && hdr.settings.enableHDR;
+	const bool hdrEnabled = hdr.loaded && hdr.IsHDREnabledForFrame();
 	UpdateColorSpaceTransforms(hdrEnabled);
 	ResolveActiveExternalLuts();
 
@@ -1882,7 +1882,7 @@ void ColorGrading::DrawDisplayTransformLutSection()
 		Util::HoverTip(T(TKEY("display_lut_supports_hdr_tooltip"), "Enable if this LUT natively outputs HDR range. When disabled and HDR Display is active, AutoHDR can expand highlights."));
 
 		auto& hdrRef = globals::features::hdrDisplay;
-		const bool hdrActive = hdrRef.loaded && hdrRef.settings.enableHDR;
+		const bool hdrActive = hdrRef.loaded && hdrRef.IsHDREnabledForFrame();
 		if (hdrActive && !state.supportsHDR) {
 			ImGui::Checkbox(T(TKEY("enable_auto_hdr"), "Enable AutoHDR"), &settings.enableAutoHDR);
 			Util::HoverTip(T(TKEY("display_lut_auto_hdr_tooltip"), "This LUT outputs SDR (0-1). AutoHDR expands highlights toward your HDR peak brightness."));

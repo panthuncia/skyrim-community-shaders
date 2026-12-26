@@ -562,7 +562,7 @@ PostProcessing::CopyCB PostProcessing::OutputConversion(bool a_colorGraded, bool
 	auto& ll = globals::features::linearLighting;
 	const bool sceneOutput = globals::state->GetTonemapOwner() != State::TonemapOwner::kPostProcessing;
 	const auto sceneGamut = ll.IsACEScgActive() ? Gamut::ACEScg : Gamut::Rec709;
-	const auto displayGamut = globals::features::hdrDisplay.loaded && globals::features::hdrDisplay.settings.enableHDR ? Gamut::Rec2020 : Gamut::Rec709;
+	const auto displayGamut = globals::features::hdrDisplay.loaded && globals::features::hdrDisplay.IsHDREnabledForFrame() ? Gamut::Rec2020 : Gamut::Rec709;
 	return {
 		.inputGamut = a_colorGraded ? displayGamut : sceneGamut,
 		.outputGamut = sceneOutput ? sceneGamut : displayGamut,
