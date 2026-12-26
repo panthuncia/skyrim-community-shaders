@@ -246,7 +246,7 @@ namespace RenderGraph::Engine::Targets
 		auto& state = Set();
 		state.inSet = false;
 		if (!g_declared.load(std::memory_order_acquire)) {
-			// The first set, or D3D11 mode: the variables from the engine's own fields. DeclareSet writes the table.
+			// The first set: the variables from the engine's own fields. DeclareSet writes the table.
 			RaiseFromFields();
 			return;
 		}

@@ -78,7 +78,7 @@ namespace DCLF::Features::Water
 				const auto result = Family::ResolveHeader(kHeaderRegisters[h], kHeaderKinds[h], GpuTextures::Tag(GpuTextures::Source::FamilyHeader, static_cast<std::uint32_t>(h)),
 					header, a_run.owners, &failure, &view);
 				if (result == Family::HeaderResult::Buffer) {
-					// A D3D11 buffer, as on Light Limit Fix's D3D11 path, cannot be imported.
+					// A D3D11 buffer cannot be imported.
 					Refusals().Report(std::format("the water: t{} is a D3D11 buffer the graph cannot read", kHeaderRegisters[h]), "turn on its feature's ORG path");
 					return false;
 				}

@@ -599,8 +599,7 @@ namespace DCLF::Integrations::AdvancedSkin
 				.require = [](const Api::FrameRowSetRequirements& a_requirements) -> std::uint64_t { return a_requirements.posted; },
 				.postRows = [] { return materialRows.load(std::memory_order_acquire); } });
 		a_context.RegisterFrameBinding({ .name = "skin materials SRV", .textureRegister = kMaterialTableRegister, .select = &SelectMaterialTable });
-		// Actor-owned surfaces only, by decision. A skin surface no actor owns keeps row 0 (skin off), unlike Skin's D3D11 path, which
-		// gives it a material by its texture.
+		// Actor-owned surfaces only, by decision. A skin surface no actor owns keeps row 0 (skin off).
 		a_context.RegisterShadingField({ .name = "skin material", .field = Api::ShadingRowField::SkinMaterial, .members = Api::EntryClass::ActorOwned,
 			.membership = &MaterialMembership, .capture = &CaptureMaterials, .rowsOf = materialPool, .rowWord = 0 });
 		// SkinPerGeometry (b7), bound per draw. DCLF's draws take it from the shading row and the material table instead.

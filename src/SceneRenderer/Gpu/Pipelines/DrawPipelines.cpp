@@ -394,7 +394,7 @@ namespace SceneRenderer
 		};
 		if (a_formats.colorCount == 0 || a_formats.depth == DXGI_FORMAT_UNKNOWN)
 			::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("the main pass's declared target formats are incomplete ({})", describe(a_formats)));
-		// D3D11 mode runs CS's setup again after a resize. The formats are the same then, so that call does nothing.
+		// A second call with the same formats does nothing.
 		if (HasTargetFormats()) {
 			if (!(a_formats == targets) || a_taaMask != impl->taaMaskFormat)
 				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("the main pass's target formats changed ({} -> {}); they are fixed for the session",

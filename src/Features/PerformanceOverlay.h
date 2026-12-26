@@ -329,7 +329,7 @@ struct PerformanceOverlay : OverlayFeature
 			float laneStepsPerS = 0.0f;  // simulation lane steps a second
 			float mousePerS = 0.0f;      // the input thread's mouse events a second
 			float padPerS = 0.0f;        // its gamepad polls a second, while a pad is connected
-			bool rendersOnMain = false;  // d3d11 and guest: the main thread renders and presents
+			bool rendersOnMain = false;  // the main thread renders and presents
 		};
 		Readout readout;
 	};

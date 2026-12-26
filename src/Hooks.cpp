@@ -97,7 +97,7 @@ namespace
 				count.bytes += bytecode ? bytecode->size() : 0;
 			return count;
 		},
-		.limit = "unbounded, on the D3D11 path only: one per engine shader ever created, keyed by its raw pointer", .holds = "a copy of an engine shader's bytecode" });
+		.limit = "unbounded, with shader dumping on only: one per engine shader ever created, keyed by its raw pointer", .holds = "a copy of an engine shader's bytecode" });
 	std::mutex ShaderDumpMutex;
 
 	void NormalizeLegacyUtilityDescriptors(const RE::BSShader& a_shader, uint& a_vertexDescriptor, uint& a_pixelDescriptor)
@@ -867,22 +867,13 @@ struct BSInputDeviceManager_PollInputDevices
 			if (externalFpsLimit > 0.0 && upscaling.IsFrameGenerationActive() && upscaling.GetFrameGenMethod() == Upscaling::FrameGenMethod::kDLSSG)
 				externalFpsLimit *= static_cast<double>(std::max(1u, Streamline::GetSingleton()->GetFrameGenerationMultiplier()));
 			const double renderedFpsLimit = ExternalLimits::Tighter(upscaling.GetRenderedFrameRateLimit(), externalFpsLimit);
-			// Hand the cap to Reflex even when Reflex's low-latency mode is off. The frame limiter is
-			// independent of the mode -- sl_reflex.h: "This setting is independent of
-			// ReflexOptions::mode; it can even be used with mode == ReflexMode::eOff" -- and the driver
-			// paces it far better than DXVK's limiter can. DXVK applies its cap from
-			// Presenter::signalFrame, i.e. on the submission thread after the present has already
-			// gone out, whereas Reflex sleeps in the render loop before simulation. That difference is
-			// visible as frame-time spikes on the FSR-FG path, which is the only path that was left on
-			// DXVK's limiter, and which does not show them under DLSS-G's Reflex cap at the same rate.
+			// Reflex takes the cap even when its low-latency mode is off. The frame limiter is independent of the mode
+			// (sl_reflex.h: "it can even be used with mode == ReflexMode::eOff"), and it sleeps in the render loop before
+			// simulation. A limiter that waits after the present paces nothing, and a second one beside it causes spikes.
 			const uint32_t reflexLimitUs = renderedFpsLimit > 0.0 ?
 				static_cast<uint32_t>(std::lround(1000000.0 / renderedFpsLimit)) : 0u;
 			Streamline::GetSingleton()->UpdateReflex(wantReflex, wantReflex && upscaling.settings.reflexBoost, upscaling.settings.reflexUseMarkersToOptimize,
 				reflexLimitUs);
-			// Reflex owns the cap outright. DXVK's limiter is gone -- it applied the cap from
-			// Presenter::signalFrame, on the submission thread after the present had already gone
-			// out, which is too late to pace anything, and having a second limiter that could
-			// engage at all was a source of frame-time spikes rather than a safety net.
 			Streamline::GetSingleton()->SetPCLMarker(Streamline::PclMarker::SimulationStart);
 		}
 

@@ -36,7 +36,7 @@ namespace DCLF::Features::Precipitation
 			const auto result = Family::ResolveHeader(reg, kind, GpuTextures::Tag(GpuTextures::Source::FamilyHeader, static_cast<std::uint32_t>(h)), header, a_run.owners,
 				&failure, &view);
 			if (result == Family::HeaderResult::Buffer) {
-				// A D3D11 buffer, as on Light Limit Fix's D3D11 path, cannot be imported, so nothing is drawn.
+				// A D3D11 buffer cannot be imported, so nothing is drawn.
 				Refusals().Report(std::format("t{} is a D3D11 buffer the graph cannot read", reg), "turn on its feature's ORG path");
 				return false;
 			}
