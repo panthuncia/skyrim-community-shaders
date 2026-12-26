@@ -60,9 +60,9 @@ namespace RenderGraph::Engine::Targets
 
 		// Every target not listed is backed.
 		inline constexpr std::array kUnbackedColours{
-			UnbackedColour{ RT::kSAO, "none: the image-space port draws SAO into ImageSpace::SAO (Frame::Resources)" },
-			UnbackedColour{ RT::kSAO_RAWAO, "none: the raw AO history is ImageSpace::SAORawAO0/1 (Frame::Resources)" },
-			UnbackedColour{ RT::kSAO_RAWAO_PREVIOUS, "none: the raw AO history is ImageSpace::SAORawAO0/1 (Frame::Resources)" },
+			UnbackedColour{ RT::kSAO, "none: the image-space port draws SAO into ImageSpace::SAO" },
+			UnbackedColour{ RT::kSAO_RAWAO, "none: the raw AO history is ImageSpace::SAORawAO0/1" },
+			UnbackedColour{ RT::kSAO_RAWAO_PREVIOUS, "none: the raw AO history is ImageSpace::SAORawAO0/1" },
 			UnbackedColour{ RT::kSAO_TEMP_BLUR, "none: the SAO blur draws into ImageSpace::SAOBlurTemp" },
 			UnbackedColour{ RT::kTEMPORAL_AA_ACCUMULATION_1, "the engine's clear at a TAA reset only (dropped); TAA's history is ImageSpace::TAAHistory0/1" },
 			UnbackedColour{ RT::kTEMPORAL_AA_ACCUMULATION_2, "the engine's clear at a TAA reset only (dropped); TAA's history is ImageSpace::TAAHistory0/1" },

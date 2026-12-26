@@ -21,7 +21,6 @@
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/Frame/Declare.h"
 #include "RenderGraph/Frame/FrameDriver.h"
-#include "RenderGraph/Frame/FrameResources.h"
 #include "RenderGraph/Frame/PostChain.h"
 #include "RenderGraph/Frame/Variables.h"
 #include "RenderGraph/FrameAnchors.h"
@@ -34,6 +33,8 @@
 
 #include <array>
 #include <cstdint>
+#include <cstring>
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -479,9 +480,14 @@ namespace RenderGraph::Engine::ImageSpace
 
 	void MakeTransient(OwnedTarget& a_out, const D3D11_TEXTURE2D_DESC& a_desc, std::string_view a_name)
 	{
-		a_out.transient = Frame::Resources::Texture2D(a_name, a_desc);
-		if (!a_out.transient)
-			RenderGraph::Fatal("ImageSpace", fmt::format("the texture {} could not be made", a_name));
+		// One per name, kept while its description holds, so a registration does not leave a copy alive in older builds.
+		static std::map<std::string, std::shared_ptr<GraphResources::Texture2D>, std::less<>> textures;
+		auto& texture = textures[std::string(a_name)];
+		if (!texture || std::memcmp(&texture->Desc(), &a_desc, sizeof(a_desc)) != 0)
+			texture = std::make_shared<GraphResources::Texture2D>(a_desc, std::string(a_name), GraphResources::Options{ .lifetime = GraphResources::Lifetime::Transient });
+		if (!*texture)
+			RenderGraph::Fatal("ImageSpace", fmt::format("the texture {} could not be made ({}x{}, format {})", a_name, a_desc.Width, a_desc.Height, static_cast<int>(a_desc.Format)));
+		a_out.transient = texture;
 		a_out.texture = a_out.transient.get();
 		// The engine target may have no memory, so the format comes from its description, not an import.
 		a_out.format = rhi::helpers::ToRHI(a_desc.Format);
