@@ -805,10 +805,11 @@ namespace SceneRenderer
 					else if (state.valid)
 						logger::info("[DCLF] opaque write mode {}: rt0 mask {:X}, rt1 mask {:X}", writeMode, static_cast<unsigned>(state.blend.attachments[0].writeMask),
 							static_cast<unsigned>(state.blend.attachments[1].writeMask));
-				} else if (!state.valid && impl->loggedStateFailures++ < kMaxLoggedFailures) {
-					logger::warn("[DCLF] pipeline state {:05X} cannot be built: {}; its objects {}", a_bits, error, LeftOutPhrase(true));
+				} else if (!state.valid) {
+					if (impl->loggedStateFailures++ < kMaxLoggedFailures)
+						logger::warn("[DCLF] pipeline state {:05X} cannot be built: {}; its objects {}", a_bits, error, LeftOutPhrase(true));
 					NoteDropped("pipelines", "a pipeline state cannot be built", fmt::format("pipeline state {:05X}", a_bits));
-				} else if (state.valid) {
+				} else {
 					logger::info("[DCLF] pipeline state {:05X}: depth bias {} (clamp {}, slope {}), blend rt0 {} mask {:X}, rt1 {} mask {:X}",
 						a_bits, state.depthBias, state.depthBiasClamp, state.slopeScaledDepthBias, state.blend.attachments[0].enable ? "on" : "off",
 						static_cast<unsigned>(state.blend.attachments[0].writeMask), state.blend.attachments[1].enable ? "on" : "off",
