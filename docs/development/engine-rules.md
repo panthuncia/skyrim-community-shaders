@@ -62,9 +62,10 @@ Notes:
    last holder. See [lifetimes.md](./lifetimes.md).
 10. **An engine patch checks the bytes it replaces**, and a mismatch is fatal. Detours of the engine's handle methods must keep
     `OuterCaller` working ([mod-compatibility.md](./mod-compatibility.md)).
-    A hook on the engine's rendering also says beside its install what becomes of it in native: `NativeHooks::Reached`, `ReplacedBy` or
-    `NotNeeded` (`src/Utils/NativeHooks.h`). Most of those functions are never entered there, and a hook on one is silent. A test run
-    reports each `Reached` hook that never ran, as a `[Native hooks]` warning at exit.
+    CS drives the frame, so most of the engine's render functions are never entered, and a hook on one is silent. Port its work instead. A
+    hook that does run is declared beside its install with `NativeHooks::Reached` (`src/Utils/NativeHooks.h`), and its thunk calls `Fired`.
+    `tools/check-native-hooks.py` fails without that, and a test run reports each declared hook that never ran, as a `[Native hooks]`
+    warning at exit.
 11. **Only the game's own poll acquires or releases DirectInput devices.** Two threads doing it can hang on refocus.
 
 #### The one exception to rule 6
