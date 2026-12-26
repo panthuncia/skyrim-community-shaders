@@ -211,26 +211,49 @@ namespace
 		EndOverlaySurface();
 	}
 
-	/** @brief The files only the render graph skips: the effect manager reports its own errors for the others. */
-	std::vector<std::pair<std::string, std::string>> GetGraphOnlySkips()
+	/** @brief The Effects 11 errors on screen, a line each, and the number of files they are about. */
+	struct EffectErrors
 	{
-		auto skips = FxRuntime::Get().GraphSkips();
-		if (!skips.empty()) {
-			const auto errors = EffectManager::GetSingleton().GetAllErrors();
-			std::erase_if(skips, [&](const auto& skip) {
-				return std::ranges::any_of(errors, [&](const std::string& error) { return error.starts_with(skip.first + ":"); });
-			});
-		}
-		return skips;
-	}
+		std::uint32_t files = 0;
+		std::vector<std::string> lines;
 
-	/** @brief Effects 11 effects that failed to load or that the render graph cannot run, or 0 while the effect manager is not up. */
-	uint32_t GetFailedEffectCount()
+		bool operator==(const EffectErrors&) const = default;
+	};
+
+	/** @brief The effects that failed to load, and those the render graph cannot run. */
+	EffectErrors FindEffectErrors()
 	{
 		auto& effectManager = EffectManager::GetSingleton();
 		if (!effectManager.IsInitialized())
-			return 0;
-		return effectManager.GetFailedEffectCount() + static_cast<uint32_t>(GetGraphOnlySkips().size());
+			return {};
+		EffectErrors errors{ effectManager.GetFailedEffectCount(), effectManager.GetAllErrors() };
+		const auto own = errors.lines.size();
+		for (const auto& [file, reason] : FxRuntime::Get().GraphSkips()) {
+			// The effect manager reports its own errors for the others.
+			if (std::ranges::any_of(errors.lines | std::views::take(own), [&](const std::string& line) { return line.starts_with(file + ":"); }))
+				continue;
+			++errors.files;
+			errors.lines.push_back(fmt::format("{}: {}", file, reason));
+		}
+		return errors;
+	}
+
+	/**
+	 * @brief The Effects 11 errors the card shows now. They leave the screen after a few seconds, since a player mostly cannot repair a
+	 * preset's file, and come back when they change. The Effects 11 editor keeps listing them.
+	 */
+	const EffectErrors& ShownEffectErrors()
+	{
+		static constexpr auto kShownFor = std::chrono::seconds(5);
+		static const EffectErrors kNone{};
+		static EffectErrors errors;
+		static std::chrono::steady_clock::time_point since;
+		const auto now = std::chrono::steady_clock::now();
+		if (auto found = FindEffectErrors(); found != errors) {
+			errors = std::move(found);
+			since = now;
+		}
+		return globals::shaderCache->IsHideErrors() || now - since >= kShownFor ? kNone : errors;
 	}
 
 	void DrawShaderCompilationFailures(uint64_t failed, const Menu::ThemeSettings& themeSettings)
@@ -249,17 +272,15 @@ namespace
 
 	void DrawEffects11Errors(const Menu::ThemeSettings& themeSettings)
 	{
-		const uint32_t effectFailed = GetFailedEffectCount();
-		if (effectFailed) {
-			ImGui::TextColored(themeSettings.StatusPalette.Error, "%s",
-				I18n::GetSingleton()->Format("overlay.effects_failed", { { "count", std::to_string(effectFailed) } },
-										"ERROR: {count} effect(s) failed to compile")
-					.c_str());
-			for (const auto& err : EffectManager::GetSingleton().GetAllErrors())
-				ImGui::TextColored(themeSettings.StatusPalette.Error, "  %s", err.c_str());
-			for (const auto& [file, reason] : GetGraphOnlySkips())
-				ImGui::TextColored(themeSettings.StatusPalette.Error, "  %s: %s", file.c_str(), reason.c_str());
-		}
+		const auto& errors = ShownEffectErrors();
+		if (!errors.files)
+			return;
+		ImGui::TextColored(themeSettings.StatusPalette.Error, "%s",
+			I18n::GetSingleton()->Format("overlay.effects_failed", { { "count", std::to_string(errors.files) } },
+									"ERROR: {count} effect(s) failed to compile")
+				.c_str());
+		for (const auto& line : errors.lines)
+			ImGui::TextColored(themeSettings.StatusPalette.Error, "  %s", line.c_str());
 	}
 
 	bool IsVisibleRootWindow(ImGuiWindow* win)
@@ -453,7 +474,7 @@ bool OverlayRenderer::ShouldSkipRendering()
 	auto* abTestingManager = ABTestingManager::GetSingleton();
 	auto* renderDoc = RenderDoc::GetSingleton();
 
-	const uint32_t effectFailed = GetFailedEffectCount();
+	const bool effectFailed = ShownEffectErrors().files != 0;
 
 	return !(shaderCache->IsCompiling() ||
 			 globals::features::drawcallLimitFix.GetPipelinePrecompileProgress().pending ||
@@ -539,7 +560,7 @@ void OverlayRenderer::RenderShaderCompilationStatus(const std::function<const ch
 	auto state = globals::state;
 	auto& themeSettings = Menu::GetSingleton()->GetTheme();
 
-	const uint32_t effectFailed = GetFailedEffectCount();
+	const bool effectFailed = ShownEffectErrors().files != 0;
 	const bool showFailures = (failed && !hide) || effectFailed;
 	// The pool can hold tasks the compilation set does not count (ORG requests). With nothing counted the card would show
 	// "0/0" for a frame or two after a load, so it shows only counted work.
