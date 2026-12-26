@@ -2,6 +2,8 @@
 // and table snapshots it carries. Scene lane.
 
 #include "Internal.h"
+#include <ORGModuleServices/Async/PublishedValue.h>
+
 #include "SceneRenderer/EngineAccess/SceneClock.h"
 #include "Snapshot/Holders.h"
 #include "Utils/Zones.h"
@@ -813,14 +815,10 @@ namespace SceneRenderer::Scene
 
 	namespace
 	{
-		std::mutex& LatestSceneMutex()
+		/** @brief The newest publication's tables and lookups, for texture streaming. */
+		org::async::PublishedValue<const PublishedScene>& LatestScene()
 		{
-			static std::mutex mutex;
-			return mutex;
-		}
-		PublishedScene& LatestScene()
-		{
-			static PublishedScene scene;
+			static org::async::PublishedValue<const PublishedScene> scene;
 			return scene;
 		}
 	}
@@ -881,10 +879,7 @@ namespace SceneRenderer::Scene
 		}
 		publication->tracked = publishedTracked;
 		publication->lookups = publishedLookups;
-		{
-			std::scoped_lock lock(LatestSceneMutex());
-			LatestScene() = { publication->tables, publication->lookups };
-		}
+		LatestScene().Publish(std::make_shared<const PublishedScene>(publication->tables, publication->lookups));
 		publication->catalog = publishedCatalog;
 		// The frame reads candidates only from the publication, never the coordinator.
 		publication->entryCandidates = entryCandidates;
@@ -1912,11 +1907,8 @@ namespace SceneRenderer::Scene
 		// Its material owners hold the world's textures.
 		publishedLookups.reset();
 		publishedLookupsKey = {};
-		{
-			// Texture streaming reads the latest scene's tables and lookups, which would keep the world's leases and textures wanted.
-			std::scoped_lock lock(LatestSceneMutex());
-			LatestScene() = {};
-		}
+		// Texture streaming reads the latest scene's tables and lookups, which would keep the world's leases and textures wanted.
+		LatestScene().Publish(nullptr);
 		tablesPool.clear();
 		tablesPoolReplayable.clear();
 		retiredImports.clear();
@@ -2018,7 +2010,7 @@ namespace SceneRenderer
 {
 	PublishedScene LatestPublishedScene()
 	{
-		std::scoped_lock lock(Scene::LatestSceneMutex());
-		return Scene::LatestScene();
+		const auto latest = Scene::LatestScene().Read();
+		return latest ? *latest : PublishedScene{};
 	}
 }
