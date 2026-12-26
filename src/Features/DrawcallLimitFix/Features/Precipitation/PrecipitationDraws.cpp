@@ -9,7 +9,6 @@
 #include "Features/DrawcallLimitFix/Features/Precipitation/Precipitation.h"
 #include "Features/PhysicalSky/VolumetricCloudsPasses.h"
 #include "SceneRenderer/EngineAccess/Family/FamilyClient.h"
-#include "SceneRenderer/Render/Dropped.h"
 
 #include "EnginePorts/Constants/EngineConstants.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
@@ -60,7 +59,6 @@ namespace DCLF::Features::Precipitation::PrecipitationDraws
 
 		struct Client : Family::ClientState<Run>
 		{
-			// Null where a second target could not be imported.
 			std::array<FrameAnchors::Texture, kTargets.size()> colours;
 			FrameAnchors::Texture depth;
 			// Fixed at setup, so a new Publish needs no new client.
@@ -74,7 +72,6 @@ namespace DCLF::Features::Precipitation::PrecipitationDraws
 			SharedConstants::Bindings shared;
 			Extensions::DeclaredReads inputs;  // the published inputs (Client::inputs)
 			std::array<org::DeclaredViewToken, kTargets.size()> colours{};
-			std::array<bool, kTargets.size()> hasColours{};
 			org::DeclaredViewToken depth{};
 		};
 
@@ -99,12 +96,8 @@ namespace DCLF::Features::Precipitation::PrecipitationDraws
 				Bindings bindings{};
 				bindings.shared = SharedConstants::Declare(a_builder);
 				const auto& c = *client;
-				for (std::size_t i = 0; i < c.colours.size(); ++i) {
-					if (!c.colours[i])
-						continue;
+				for (std::size_t i = 0; i < c.colours.size(); ++i)
 					bindings.colours[i] = a_builder.RenderTarget(c.colours[i]).View();
-					bindings.hasColours[i] = true;
-				}
 				bindings.depth = a_builder.DepthReadWrite(c.depth).View();
 				bindings.inputs = client->inputs.Declare(a_builder);
 				return bindings;
@@ -151,20 +144,9 @@ namespace DCLF::Features::Precipitation::PrecipitationDraws
 					std::copy_n(headers.begin(), Water::kHeadersBeforeShadow, block.headers.begin());
 					std::copy(headers.begin() + Water::kHeadersBeforeShadow, headers.end(), block.lateHeaders.begin());
 
-					std::array<RasterProgram::Colour, kMaxColours> colours{};
-					bool targetsOk = draw.colourCount > 0 && draw.colourCount <= kMaxColours;
-					for (std::uint32_t k = 0; targetsOk && k < draw.colourCount; ++k) {
-						const auto target = draw.colours[k];
-						targetsOk = target < a_bindings.colours.size() && a_bindings.hasColours[target];
-						if (targetsOk)
-							colours[k] = { .view = &a_bindings.colours[target] };
-					}
-					if (!targetsOk) {
-						NoteDropped("precipitation", "a draw names a colour target the pass does not bind", "precipitation");
-						continue;
-					}
+					const std::array<RasterProgram::Colour, kTargets.size()> colours{ { { .view = &a_bindings.colours[0] }, { .view = &a_bindings.colours[1] } } };
 					const RasterProgram::Depth depth{ .view = &a_bindings.depth, .readOnly = false };
-					program.Draw(a_recording, { .colours = std::span<const RasterProgram::Colour>(colours.data(), draw.colourCount),
+					program.Draw(a_recording, { .colours = colours,
 												  .depth = &depth,
 												  .viewport = { .x = draw.viewport.rect[0], .y = draw.viewport.rect[1], .width = draw.viewport.rect[2], .height = draw.viewport.rect[3], .minDepth = draw.viewport.depthRange[0], .maxDepth = draw.viewport.depthRange[1] },
 												  .constants = ShaderBindings::Data(block),
@@ -260,9 +242,9 @@ namespace DCLF::Features::Precipitation::PrecipitationDraws
 		auto client = std::make_shared<Client>();
 		client->id = kClientId;
 		for (std::size_t i = 0; i < kTargets.size(); ++i) {
-			client->colours[i] = FrameAnchors::EngineTexture(FrameAnchors::Colour(static_cast<std::uint32_t>(kTargets[i])));
-			if (!client->colours[i] && i == 0)
-				::RenderGraph::Fatal("precipitation", "kMAIN cannot be imported");
+			client->colours[i] = FrameAnchors::EngineTexture(FrameAnchors::Colour(kTargets[i]));
+			if (!client->colours[i])
+				::RenderGraph::Fatal("precipitation", std::format("colour target {} cannot be imported", kTargets[i]));
 		}
 		client->depth = FrameAnchors::EngineTexture(FrameAnchors::Depth(static_cast<std::uint32_t>(RE::RENDER_TARGETS_DEPTHSTENCIL::kMAIN)));
 		if (!client->depth)
