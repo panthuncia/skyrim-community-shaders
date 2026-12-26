@@ -1098,8 +1098,7 @@ namespace SceneRenderer::WriterPublish
 					{ SWF_HOOK_UPDATE_CELL_NODE, &OnUpdateCellNode, SWF_PHASE_PRE | SWF_PHASE_POST },
 				};
 				for (const auto& call : calls)
-					if (!SceneWriter::SubscribeCall(call.hook, call.handler, call.phases))
-						::RenderGraph::Fatal("simulation snapshot", fmt::format("SceneWriterFramework refused the objects family's call hook {}", call.hook));
+					SceneWriter::FollowCall(call.hook, call.handler, call.phases);
 			}
 
 			void Cleared(std::uint64_t a_seq) { g_records.Clear(a_seq); }
@@ -1422,8 +1421,7 @@ namespace SceneRenderer::WriterPublish
 	void SubscribeObjectWriters()
 	{
 		Objects::SubscribeWriters();
-		if (!SceneWriter::SubscribeCall(SWF_HOOK_OBJECT_UPDATE, &OnObjectUpdate, SWF_PHASE_POST))
-			::RenderGraph::Fatal("simulation snapshot", "the actor and scene families need SceneWriterFramework's object update (SWF_HOOK_OBJECT_UPDATE)");
+		SceneWriter::FollowCall(SWF_HOOK_OBJECT_UPDATE, &OnObjectUpdate, SWF_PHASE_POST);
 	}
 
 	const ObjectTable* ReadObjects(const Simulation::Publication::Step* a_step)

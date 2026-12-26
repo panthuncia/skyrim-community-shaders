@@ -1562,25 +1562,6 @@ namespace SceneRenderer::ScenePublish
 		/** @brief SWF_HOOK_CELL_LIGHT_COLORS' POST, on the cell job's thread. */
 		void OnCellLightColors(const SWF_EventHeader* a_event, std::uintptr_t*, void*) { LightLane::CellColours(SceneWriter::Arg<void*>(a_event, 0)); }
 
-		/**
-		* @brief SWF_HOOK_REFERENCE_DISABLE and SWF_HOOK_REFERENCE_ENABLE's POST: a scripted fade out or in stored its 3D's LOD type (+0x153)
-		* inline. The fade node's values are read now, on the calling thread.
-		*/
-		void NoteReferenceFade(RE::TESObjectREFR* reference)
-		{
-			auto* root = reference ? reference->Get3D() : nullptr;
-			if (auto* fade = root ? root->AsFadeNode() : nullptr)
-				NoteFade(fade);
-		}
-		void OnReferenceFade(const SWF_EventHeader* a_event, std::uintptr_t*, void*)
-		{
-			NoteReferenceFade(SceneWriter::Arg<RE::TESObjectREFR*>(a_event, 0));
-		}
-		void OnFadeCommand(const SWF_EventHeader* a_event, std::uintptr_t*, void*)
-		{
-			NoteReferenceFade(SceneWriter::Arg<RE::TESObjectREFR*>(a_event, 2));
-		}
-
 		/** @brief ShadowSceneNode::AddLight (NiLight, params) returned the light it queued. */
 		void OnAddLight(const SWF_EventHeader* a_event, std::uintptr_t*, void*)
 		{
@@ -1612,19 +1593,15 @@ namespace SceneRenderer::ScenePublish
 
 	void SubscribeWriters()
 	{
-		if (!SceneWriter::SubscribeCall(SWF_HOOK_PARTICLES_JOB, &OnParticlesJob, SWF_PHASE_PRE | SWF_PHASE_POST) ||
-			!SceneWriter::SubscribeCall(SWF_HOOK_UPDATE_CELL_NODE, &OnUpdateCellNode, SWF_PHASE_PRE | SWF_PHASE_POST) ||
-			!SceneWriter::SubscribeCall(SWF_HOOK_ADD_LIGHT, &OnAddLight, SWF_PHASE_POST) || !SceneWriter::SubscribeCall(SWF_HOOK_ADD_BSLIGHT, &OnAddBSLight, SWF_PHASE_POST) ||
-			!SceneWriter::SubscribeCall(SWF_HOOK_REMOVE_LIGHT, &OnRemoveLight, SWF_PHASE_PRE | SWF_PHASE_POST) ||
-			!SceneWriter::SubscribeCall(SWF_HOOK_PROPERTIES_SET_FADE_NODE, &OnPropertiesSetFadeNode, SWF_PHASE_POST) ||
-			!SceneWriter::SubscribeCall(SWF_HOOK_PROCESS_QUEUED_LIGHTS, &OnProcessQueuedLights, SWF_PHASE_POST) ||
-			!SceneWriter::SubscribeCall(SWF_HOOK_CELL_LIGHT_COLORS, &OnCellLightColors, SWF_PHASE_POST) ||
-			!SceneWriter::SubscribeCall(SWF_HOOK_REFERENCE_DISABLE, &OnReferenceFade, SWF_PHASE_POST) ||
-			!SceneWriter::SubscribeCall(SWF_HOOK_REFERENCE_ENABLE, &OnReferenceFade, SWF_PHASE_POST) ||
-			!SceneWriter::SubscribeCall(SWF_HOOK_ENABLE_COMMAND, &OnFadeCommand, SWF_PHASE_POST) ||
-			!SceneWriter::SubscribeCall(SWF_HOOK_DISABLE_COMMAND, &OnFadeCommand, SWF_PHASE_POST))
-			::RenderGraph::Fatal("simulation snapshot",
-				"the scene family needs SceneWriterFramework's particles job, root update and light queue calls");
+		constexpr std::uint32_t kBoth = SWF_PHASE_PRE | SWF_PHASE_POST;
+		SceneWriter::FollowCall(SWF_HOOK_PARTICLES_JOB, &OnParticlesJob, kBoth);
+		SceneWriter::FollowCall(SWF_HOOK_UPDATE_CELL_NODE, &OnUpdateCellNode, kBoth);
+		SceneWriter::FollowCall(SWF_HOOK_ADD_LIGHT, &OnAddLight, SWF_PHASE_POST);
+		SceneWriter::FollowCall(SWF_HOOK_ADD_BSLIGHT, &OnAddBSLight, SWF_PHASE_POST);
+		SceneWriter::FollowCall(SWF_HOOK_REMOVE_LIGHT, &OnRemoveLight, kBoth);
+		SceneWriter::FollowCall(SWF_HOOK_PROPERTIES_SET_FADE_NODE, &OnPropertiesSetFadeNode, SWF_PHASE_POST);
+		SceneWriter::FollowCall(SWF_HOOK_PROCESS_QUEUED_LIGHTS, &OnProcessQueuedLights, SWF_PHASE_POST);
+		SceneWriter::FollowCall(SWF_HOOK_CELL_LIGHT_COLORS, &OnCellLightColors, SWF_PHASE_POST);
 	}
 
 	void NoteLightWritten(const void* a_niLight)

@@ -35,7 +35,7 @@ namespace SceneRenderer::SceneWriter
 	std::string MissingReason();
 
 	/** @brief Subscribes a_fn to a_event. False, logged, when the provider refuses. */
-	bool Subscribe(std::uint32_t a_event, SWF_EventFn a_fn, std::uint32_t a_phases = SWF_PHASE_POST, std::int32_t a_priority = 0);
+	bool Subscribe(std::uint32_t a_event, SWF_EventFn a_fn, std::uint32_t a_phases = SWF_PHASE_POST);
 
 	/** @brief Subscribes a_fn to a_event of a family in kRequiredCaps. Fatal when the provider refuses. */
 	void Follow(std::uint32_t a_event, SWF_EventFn a_fn, std::uint32_t a_phases = SWF_PHASE_POST);
@@ -44,9 +44,6 @@ namespace SceneRenderer::SceneWriter
 	{
 		Follow(SWF_EVENT_CALL(a_hook), a_fn, a_phases);
 	}
-
-	/** @brief An event's name, for a log. */
-	std::string EventName(std::uint32_t a_event);
 
 	/** @brief One of SWF's patches another plugin rewrote after SWF installed it. */
 	struct IntegrityChange
@@ -75,12 +72,6 @@ namespace SceneRenderer::SceneWriter
 
 	/** @brief Whether the provider installed every family in a_caps. */
 	inline bool Has(SWF_Caps a_caps) { return (Caps() & a_caps) == a_caps; }
-
-	/** @brief Subscribes to an engine call hook's event, PRE and POST by default. */
-	inline bool SubscribeCall(std::uint32_t a_hook, SWF_EventFn a_fn, std::uint32_t a_phases = SWF_PHASE_PRE | SWF_PHASE_POST)
-	{
-		return Subscribe(SWF_EVENT_CALL(a_hook), a_fn, a_phases);
-	}
 
 	/** @brief An engine call's arguments and result. */
 	inline const SWF_CallEvent& CallOf(const SWF_EventHeader* a_event) { return *reinterpret_cast<const SWF_CallEvent*>(a_event); }

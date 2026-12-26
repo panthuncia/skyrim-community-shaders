@@ -387,10 +387,13 @@ namespace SceneRenderer::Scene
 		void PushReferenceFadeType(RE::TESObjectREFR* a_reference)
 		{
 			auto* root = a_reference ? a_reference->Get3D() : nullptr;
-			if (auto* fade = root ? root->AsFadeNode() : nullptr)
+			if (auto* fade = root ? root->AsFadeNode() : nullptr) {
 				PushNodeUpdate(fade, SceneCapture::NodeRecord::kFadeType);
+				ScenePublish::NoteFade(fade);
+			}
 		}
-		void OnReferenceDisable(const SWF_EventHeader* a_event, std::uintptr_t*, void*)
+		// Papyrus Disable, and Enable (AE 56492), which resets a LOD type of 9 inline on the VM thread, as Disable set it.
+		void OnReferenceFade(const SWF_EventHeader* a_event, std::uintptr_t*, void*)
 		{
 			PushReferenceFadeType(Arg<RE::TESObjectREFR*>(a_event, 0));
 		}
@@ -398,11 +401,6 @@ namespace SceneRenderer::Scene
 		void OnFadeCommand(const SWF_EventHeader* a_event, std::uintptr_t*, void*)
 		{
 			PushReferenceFadeType(Arg<RE::TESObjectREFR*>(a_event, 2));
-		}
-		// Papyrus Enable (AE 56492) resets a LOD type of 9 inline on the VM thread, as Disable set it.
-		void OnReferenceEnable(const SWF_EventHeader* a_event, std::uintptr_t*, void*)
-		{
-			PushReferenceFadeType(Arg<RE::TESObjectREFR*>(a_event, 0));
 		}
 
 		// FUN_140e8bd40, NiAVObject::SetCollisionObject (+0x40). A loader's clutter gets its body after the capture.
@@ -689,10 +687,10 @@ namespace SceneRenderer::Scene
 			{ SWF_HOOK_RELEASE_COLLISION_OBJECT, &OnReleaseCollisionObject, kBoth },
 			{ SWF_HOOK_SET_COLLISION_OBJECT, &OnSetCollisionObject, kPost },
 			{ SWF_HOOK_HAVOK_INIT, &OnHavokInit, kPost },
-			{ SWF_HOOK_REFERENCE_DISABLE, &OnReferenceDisable, kPost },
+			{ SWF_HOOK_REFERENCE_DISABLE, &OnReferenceFade, kPost },
 			{ SWF_HOOK_ENABLE_COMMAND, &OnFadeCommand, kPost },
 			{ SWF_HOOK_DISABLE_COMMAND, &OnFadeCommand, kPost },
-			{ SWF_HOOK_REFERENCE_ENABLE, &OnReferenceEnable, kPost },
+			{ SWF_HOOK_REFERENCE_ENABLE, &OnReferenceFade, kPost },
 			{ SWF_HOOK_PREPEND_CONTROLLER, &OnPrependController, kPost },
 			{ SWF_HOOK_REMOVE_CONTROLLER, &OnRemoveController, kPost },
 			{ SWF_HOOK_HAVOK_NODE_TRANSFORM, &OnHavokNodeTransform, kPost },
