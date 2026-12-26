@@ -3,7 +3,6 @@
 
 #include "RenderGraph/GpuTimingSource.h"
 
-#include "RenderGraph/Native/Native.h"
 #include "Utils/Switches.h"
 
 #include <Render/Runtime/IStatisticsService.h>
@@ -225,20 +224,6 @@ namespace GpuTimingSource
 					LogEvents(events);
 			}
 		}
-	}
-
-	Timers SelectedTimers()
-	{
-		// Native mode's D3D11 queries answer 0, so the graph is the only source there.
-		static const Timers timers = [] {
-			if (!RenderGraph::Engine::Native::Requested())
-				return Switches::EqualsNoCase("CS_GPU_TIMERS", "graph") ? Timers::Graph : Timers::D3D11;
-			if (Switches::IsSet("CS_GPU_TIMERS") && !Switches::EqualsNoCase("CS_GPU_TIMERS", "graph"))
-				logger::info("[GpuEvents] native mode: GPU timers come from the render graph (CS_GPU_TIMERS={} has no D3D11 queries to read here)",
-					Switches::Value("CS_GPU_TIMERS"));
-			return Timers::Graph;
-		}();
-		return timers;
 	}
 
 	bool Collecting()

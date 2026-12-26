@@ -124,7 +124,6 @@ namespace Testing::SwitchRegistry
 			{ .name = "CS_GPU_COUNTERS_START_FRAME", .key = "cs.gpu_counters_start_frame", .type = Int, .description = "the frame that capture starts at" },
 			{ .name = "CS_GPU_EVENT_TIMERS", .key = "cs.gpu_event_timers", .type = Int, .description = "<frames>: the GPU event timers on, their counts logged every that many frames" },
 			{ .name = "CS_GPU_LOAD", .kind = Test, .description = "<groups>: a synthetic GPU load of that many groups each frame, a graph pass at the Present anchor (GpuLoadPass)" },
-			{ .name = "CS_GPU_TIMERS", .kind = Diagnostic, .description = "graph: the profiler, CS_PROFILER_LOG and CS_GPU_EVENT_TIMERS read GPU time from the render graph only, with no D3D11 query (always so in native mode)" },
 			{ .name = "CS_GRASS_COLLISION_STATS", .type = Bool, .kind = Diagnostic, .description = "1: every 120 frames, the frame's collider and collision-shape counts and the path that ran them ([GRASS COLLISION])" },
 			{ .name = "CS_HANG_FENCE_KICK", .key = "cs.hang_fence_kick", .type = Bool, .kind = Test, .description = "1: 3 s into a D3D12 stall, the fences the stuck queues wait for, already reached, are signalled again from the CPU and the queues described again a second later" },
 			{ .name = "CS_HANG_WATCHDOG", .key = "cs.hang_watchdog", .type = Int, .description = "seconds without progress before the hang watchdog writes its report (default 15)" },

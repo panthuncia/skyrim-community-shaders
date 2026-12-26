@@ -1298,7 +1298,7 @@ void State::SetupResources()
 	Feature::SetTracyCtx(tracyCtx, gpuZones);
 #endif
 
-	globals::profiler->Initialize(globals::d3d::device, globals::d3d::context);
+	globals::profiler->Initialize();
 
 	// Debugger events (Nsight, RenderDoc, PIX) around CS's own GPU work: the profiler's passes and each
 	// feature's frame callbacks. With Frame Annotations on, or whenever a capture tool is attached, which

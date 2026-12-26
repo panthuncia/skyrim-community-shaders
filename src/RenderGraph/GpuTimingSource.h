@@ -8,25 +8,14 @@
 #include <vector>
 
 /**
- * @brief GPU timings from the render graph's own timestamp queries, with no D3D11 query and no DXVK export.
+ * @brief GPU timings from the render graph's own timestamp queries, for the event timers (CS_GPU_EVENT_TIMERS).
  *
- * CS_GPU_TIMERS=graph makes the profiler and event timers read GPU time from the graph only. D3D11 ranges then have no GPU time.
- * Native mode always reads the graph. Kept recordings are timed per list by default, or per pass with
+ * Kept recordings are timed per list by default, or per pass with
  * CS_ORG_RECORDING_TIMESTAMPS=1. A Present's ranges are handed on once every epoch submitted in it has completed.
  * This header stays free of Vulkan includes.
  */
 namespace GpuTimingSource
 {
-	/** @brief Where the profiler's ranges and the event timers take GPU time from. */
-	enum class Timers : std::uint8_t
-	{
-		D3D11,  // D3D11 queries for D3D11 work, the graph's statistics for graph passes
-		Graph,
-	};
-
-	/** @brief CS_GPU_TIMERS, d3d11 by default and always graph in native mode. Read once. */
-	Timers SelectedTimers();
-
 	/** @brief The queue, kind, range and Present frame types are OMS's (ORGModuleServices/Host/PresentTimings.h), which
 	*  collects them. Range::submitQpc is QueryPerformanceCounter's. */
 	using org::services::host::Frame;

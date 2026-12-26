@@ -1809,10 +1809,7 @@ namespace RenderGraph::Engine::Native
 
 		// ---- Queries ---------------------------------------------------------------------------------------------------------
 
-		/**
-		 * @brief The engine's occlusion queries are detoured and measure nothing here. CS's own D3D11 timers still end queries at setup
-		 * and in menus; they get the answers below.
-		 */
+		/** @brief The engine's occlusion queries are detoured, and another plugin's queries measure nothing here: they get the answers below. */
 		void ContextEnd(ID3D11Asynchronous*) {}
 
 		/** @brief Answers at once with zeros, so a reader that polls never waits: occlusion says hidden, timestamps are disjoint. */
