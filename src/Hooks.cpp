@@ -719,6 +719,8 @@ struct ID3D11Device_CreateVertexShader
 {
 	static HRESULT thunk(ID3D11Device* This, const void* pShaderBytecode, SIZE_T BytecodeLength, ID3D11ClassLinkage* pClassLinkage, ID3D11VertexShader** ppVertexShader)
 	{
+		// The handle judges the plugin that called, not this detour (ForeignDraws).
+		const RenderGraph::Engine::Tripwire::ForeignDraws::OuterCaller outer(_ReturnAddress());
 		HRESULT hr = func(This, pShaderBytecode, BytecodeLength, pClassLinkage, ppVertexShader);
 
 		if (SUCCEEDED(hr))
@@ -733,6 +735,8 @@ struct ID3D11Device_CreatePixelShader
 {
 	static HRESULT STDMETHODCALLTYPE thunk(ID3D11Device* This, const void* pShaderBytecode, SIZE_T BytecodeLength, ID3D11ClassLinkage* pClassLinkage, ID3D11PixelShader** ppPixelShader)
 	{
+		// The handle judges the plugin that called, not this detour (ForeignDraws).
+		const RenderGraph::Engine::Tripwire::ForeignDraws::OuterCaller outer(_ReturnAddress());
 		HRESULT hr = func(This, pShaderBytecode, BytecodeLength, pClassLinkage, ppPixelShader);
 
 		if (SUCCEEDED(hr))
