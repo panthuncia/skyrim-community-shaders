@@ -30,22 +30,6 @@ namespace DCLF::Features::TreeWind
 			return *reinterpret_cast<const float*>(static_cast<const std::byte*>(a_node) + a_offset);
 		}
 
-		// FUN_14147d640(node): the node's object (+0x118, via vfunc 0x30). FUN_140437e50 takes a tree into the near list when
-		// object+0x128 -> +0x18 -> int at +0x10 == 1.
-		REL::Relocation<std::uintptr_t (*)(const void*)> treeObjectOf{ REL::Offset(Address::kTreeFirstMultiBound) };
-
-		bool NearListSelectable(const void* a_node)
-		{
-			const std::uintptr_t object = treeObjectOf(a_node);
-			if (!object)
-				return false;
-			const auto first = *reinterpret_cast<const std::uintptr_t*>(object + 0x128);
-			if (!first)
-				return false;
-			const auto second = *reinterpret_cast<const std::uintptr_t*>(first + 0x18);
-			return second && *reinterpret_cast<const std::int32_t*>(second + 0x10) == 1;
-		}
-
 		/** @brief A BSLeafAnimNode's or BSTreeNode's static row into a_out. */
 		void TreeStaticOfNode(const void* a_node, TreeStatic& a_out)
 		{
@@ -64,15 +48,15 @@ namespace DCLF::Features::TreeWind
 			// there would return another allocation's bytes as the sway's size.
 			// The manager picks the list by exact class. A BSTreeNode goes on the tree list and is advanced only in the near loop, when
 			// its form has bones (+0xB8); the near list's count cap is not replicated. A BSLeafAnimNode goes on the animation list. The
-			// engine also wants it accumulated by the last main cull, which nothing sets on a tree, so its clock runs while hidden
-			// too: that only shifts its phase. A node not advanced keeps its clock and amplitude.
+			// engine also wants either one seen by the last main cull, whose results nothing sets on a tree, so its clock runs while
+			// hidden too: that only shifts its phase. A node not advanced keeps its clock and amplitude.
 			const auto* holder = *reinterpret_cast<const std::byte* const*>(bytes + 0xF8);
 			const auto* form = holder ? *reinterpret_cast<const RE::TESForm* const*>(holder + 0x40) : nullptr;
 			if (!form || form->GetFormType() != RE::FormType::Tree)
 				return;
 			const auto* tree = reinterpret_cast<const std::byte*>(form);
 			if (Engine::RttiIs(node, "BSTreeNode"))
-				a_out.animated = *reinterpret_cast<const void* const*>(tree + 0xB8) && NearListSelectable(node) ? 1u : 0u;
+				a_out.animated = *reinterpret_cast<const void* const*>(tree + 0xB8) ? 1u : 0u;
 			else
 				a_out.animated = Engine::RttiIs(node, "BSLeafAnimNode") ? 1u : 0u;
 			if (a_out.animated)
@@ -107,7 +91,6 @@ namespace DCLF::Features::TreeWind
 		{
 			const Engine::LiveReads::HookScope hook;
 			FrameGlobals::Scope scope(a_start.globals);
-			// Read here, not by the producer, because the near-list test reads a cull result that this frame's culls write.
 			for (const auto& seed : Scene::FrameView::Get().TakeComponentSeeds(ComponentId())) {
 				if (!seed.node)
 					continue;
