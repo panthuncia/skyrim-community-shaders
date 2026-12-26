@@ -1068,6 +1068,20 @@ namespace RenderGraph::Engine::Tripwire
 			return a_call(static_cast<ID3D11DeviceChild*>(a_core.Wrapped()));
 		}
 
+		/** @brief Puts a_entry in place of whatever its GUID held, as D3D11 does. An empty one only removes it. */
+		void KeepPrivateData(HandleCore& a_core, HandleCore::PrivateData&& a_entry)
+		{
+			HandleCore::PrivateData old;  // released after the lock
+			std::lock_guard guard(a_core.privateLock);
+			auto& entries = a_core.privateData;
+			if (const auto found = std::ranges::find_if(entries, [&](const auto& a_old) { return a_old.guid == a_entry.guid; }); found != entries.end()) {
+				old = std::move(*found);
+				entries.erase(found);
+			}
+			if (a_entry.held || !a_entry.bytes.empty())
+				entries.push_back(std::move(a_entry));
+		}
+
 		HRESULT SetPrivateData(HandleCore& a_core, std::uint16_t a_slot, REFGUID a_guid, UINT a_size, const void* a_data, void* a_caller)
 		{
 			const auto forward = [&](auto* a_object) { return a_object->SetPrivateData(a_guid, a_size, a_data); };
@@ -1088,11 +1102,10 @@ namespace RenderGraph::Engine::Tripwire
 			}
 			// A native handle keeps the bytes as D3D11 does, since the icon loader and Landscape Seams Fix use tags.
 			if (!a_core.Wrapped() && NativeServicesInstalled()) {
-				std::lock_guard guard(a_core.privateLock);
-				auto& entries = a_core.privateData;
-				std::erase_if(entries, [&](const auto& a_entry) { return a_entry.first == a_guid; });
-				if (a_data && a_size)
-					entries.emplace_back(a_guid, std::vector<std::uint8_t>(static_cast<const std::uint8_t*>(a_data), static_cast<const std::uint8_t*>(a_data) + a_size));
+				HandleCore::PrivateData entry{ .guid = a_guid };
+				if (a_data)
+					entry.bytes.assign(static_cast<const std::uint8_t*>(a_data), static_cast<const std::uint8_t*>(a_data) + a_size);
+				KeepPrivateData(a_core, std::move(entry));
 				return S_OK;
 			}
 			if (a_core.Enter(a_slot, "SetPrivateData", a_caller))
@@ -1108,19 +1121,9 @@ namespace RenderGraph::Engine::Tripwire
 				return E_FAIL;
 			}
 			// A native handle keeps it as D3D11 does, released with the handle.
-			winrt::com_ptr<IUnknown> held;
-			held.copy_from(const_cast<IUnknown*>(a_data));
-			std::lock_guard guard(a_core.privateLock);
-			auto& entries = a_core.privateInterfaces;
-			const auto found = std::find_if(entries.begin(), entries.end(), [&](const auto& a_entry) { return a_entry.first == a_guid; });
-			if (found != entries.end()) {
-				if (held)
-					found->second = std::move(held);
-				else
-					entries.erase(found);
-			} else if (held) {
-				entries.emplace_back(a_guid, std::move(held));
-			}
+			HandleCore::PrivateData entry{ .guid = a_guid };
+			entry.held.copy_from(const_cast<IUnknown*>(a_data));
+			KeepPrivateData(a_core, std::move(entry));
 			return S_OK;
 		}
 
@@ -1128,24 +1131,9 @@ namespace RenderGraph::Engine::Tripwire
 		{
 			if (!a_core.Wrapped() && a_size && NativeServicesInstalled()) {
 				std::lock_guard guard(a_core.privateLock);
-				const auto& entries = a_core.privateInterfaces;
-				const auto found = std::find_if(entries.begin(), entries.end(), [&](const auto& a_entry) { return a_entry.first == a_guid; });
-				if (found != entries.end()) {
-					if (!a_data) {
-						*a_size = sizeof(IUnknown*);
-						return S_OK;
-					}
-					if (*a_size < sizeof(IUnknown*)) {
-						*a_size = sizeof(IUnknown*);
-						return DXGI_ERROR_MORE_DATA;
-					}
-					found->second.copy_to(static_cast<IUnknown**>(a_data));
-					*a_size = sizeof(IUnknown*);
-					return S_OK;
-				}
-				const auto& data = a_core.privateData;
-				if (const auto bytes = std::find_if(data.begin(), data.end(), [&](const auto& a_entry) { return a_entry.first == a_guid; }); bytes != data.end()) {
-					const auto size = static_cast<UINT>(bytes->second.size());
+				const auto& entries = a_core.privateData;
+				if (const auto found = std::ranges::find_if(entries, [&](const auto& a_entry) { return a_entry.guid == a_guid; }); found != entries.end()) {
+					const auto size = found->held ? static_cast<UINT>(sizeof(IUnknown*)) : static_cast<UINT>(found->bytes.size());
 					if (!a_data) {
 						*a_size = size;
 						return S_OK;
@@ -1154,7 +1142,10 @@ namespace RenderGraph::Engine::Tripwire
 						*a_size = size;
 						return DXGI_ERROR_MORE_DATA;
 					}
-					std::memcpy(a_data, bytes->second.data(), size);
+					if (found->held)
+						found->held.copy_to(static_cast<IUnknown**>(a_data));
+					else
+						std::memcpy(a_data, found->bytes.data(), size);
 					*a_size = size;
 					return S_OK;
 				}

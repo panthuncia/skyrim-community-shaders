@@ -104,9 +104,14 @@ namespace RenderGraph::Engine::Tripwire
 		/** @brief Nothing is behind the handle (CreateUnbacked*, or Retarget to null). */
 		std::atomic<bool> unbacked{ false };
 
-		/** @brief A native handle's private-data interfaces, held as D3D11 holds them until the handle goes or the GUID is set again. */
-		std::vector<std::pair<GUID, winrt::com_ptr<IUnknown>>> privateInterfaces;
-		std::vector<std::pair<GUID, std::vector<std::uint8_t>>> privateData;
+		/** @brief One entry of a native handle's private data: an interface, held until the handle goes or the GUID is set again, or bytes. */
+		struct PrivateData
+		{
+			GUID guid{};
+			winrt::com_ptr<IUnknown> held;
+			std::vector<std::uint8_t> bytes;
+		};
+		std::vector<PrivateData> privateData;
 		std::mutex privateLock;
 
 	private:
