@@ -1,10 +1,13 @@
 #pragma once
 
+#include <memory>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
 
 #include "TerrainVT.h"
+
+struct LandscapeSeamsDrawn;
 
 /**
  * @brief Picks the RVT pages to bake: LOD land layers as background (ORGTerrainVT), then the loaded land Drawcall Limit Fix draws
@@ -42,6 +45,9 @@ public:
 	 */
 	void SetGraphQuads(TerrainVT& terrainVT, const std::vector<GraphQuad>& a_quads);
 
+	/** @brief The seams the land draws have. A quad whose seams came, changed or went marks the pages over it stale. An older list than the last is ignored. */
+	void SetSeams(TerrainVT& terrainVT, const std::shared_ptr<const LandscapeSeamsDrawn>& a_seams);
+
 	/** @brief Whether a drawn quad reaches into the page's tile, border included. */
 	bool GraphQuadsUnder(const TerrainVT::Page& page) const;
 	std::size_t GraphQuadCount() const { return graphQuadKeys.size(); }
@@ -64,6 +70,11 @@ private:
 	/** @brief Evicts the pages over land cells that were loaded or unloaded since the last call; a_cells are the loaded ones now. */
 	void TrackLoadedCells(TerrainVT& terrainVT, const std::vector<std::pair<int32_t, int32_t>>& a_cells);
 
+	/** @brief Quads (CellKey of quad indices) and their versions. */
+	using QuadVersions = std::unordered_map<uint32_t, uint64_t>;
+	/** @brief Marks the pages over each quad stale that a_now and a_before do not hold at the same version. */
+	static void MarkChanged(TerrainVT& terrainVT, const QuadVersions& a_before, const QuadVersions& a_now);
+
 	/** @brief False when a loaded quad over the page's interior has no draw (`drawnQuads`, CellKey of quad indices). */
 	bool PassesCoverPage(const TerrainVT::Page& page, const std::unordered_set<uint32_t>& drawnQuads) const;
 
@@ -73,7 +84,10 @@ private:
 	std::unordered_set<uint32_t> loadedCells;
 	uint64_t bakedContentKey = 0;
 
-	/// The drawn quads (CellKey of quad indices) and their versions.
-	std::unordered_map<uint32_t, uint64_t> graphQuads;
+	/// The drawn quads.
+	QuadVersions graphQuads;
 	std::unordered_set<uint32_t> graphQuadKeys;
+	/// The quads with seams, and their list's serial.
+	QuadVersions seamQuads;
+	uint64_t seamSerial = 0;
 };

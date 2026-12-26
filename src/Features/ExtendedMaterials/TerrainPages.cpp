@@ -52,8 +52,9 @@ void TerrainPages::Setup()
 	port.SetSources([] { return g_pages->TakeGround(); }, [] { return g_pages->TakeWork(); });
 }
 
-void TerrainPages::BeginFrame(const std::vector<std::pair<std::int32_t, std::int32_t>>& a_landCells, std::uint64_t a_contentKey, bool a_land)
+void TerrainPages::BeginFrame(const std::vector<std::pair<std::int32_t, std::int32_t>>& a_landCells, const std::shared_ptr<const LandscapeSeamsDrawn>& a_seams, std::uint64_t a_contentKey, bool a_land)
 {
+	seams = a_seams;
 	auto& port = ORGTerrainVT::Get();
 	landDrawn = false;
 	auto view = LodTerrain::CurrentView(world);
@@ -81,7 +82,7 @@ void TerrainPages::BeginFrame(const std::vector<std::pair<std::int32_t, std::int
 	// Without land there is nothing to page, and the lane has cleared its state once it saw the change.
 	if (!worldSpace && !changed)
 		return;
-	states.Post(std::make_unique<State>(view, a_landCells, a_contentKey * 31 + resets.load(std::memory_order_relaxed), tileRows, mode != TestMode::Direct, mode == TestMode::Broken));
+	states.Post(std::make_unique<State>(view, a_landCells, seams, a_contentKey * 31 + resets.load(std::memory_order_relaxed), tileRows, mode != TestMode::Direct, mode == TestMode::Broken));
 	(void)lane->Notify();
 }
 
@@ -130,7 +131,7 @@ ORGTerrainVT::Work TerrainPages::TakeWork()
 	tableStale = false;
 	if (!plan)
 		return work;
-	Done done;
+	Done done{ .seams = seams };
 	if (current) {
 		for (std::uint32_t i = 0; i < plan->pages.size(); ++i) {
 			const auto& [page, rect, land] = plan->pages[i];
@@ -147,7 +148,7 @@ ORGTerrainVT::Work TerrainPages::TakeWork()
 			work.uploads.push_back(plan->table);
 	}
 	plan.reset();
-	events.Push(done);
+	events.Push(std::move(done));
 	(void)lane->Notify();
 	return work;
 }
@@ -162,6 +163,8 @@ void TerrainPages::ScanLand(const LandQuads& a_land)
 void TerrainPages::Finish(const Done& a_done)
 {
 	outstanding = false;
+	// Seams that came since the frame drew the land mark its pages stale after this.
+	bake.SetSeams(residency, a_done.seams);
 	for (std::uint32_t i = 0; i < planned.size(); ++i) {
 		const auto& [page, rect, land] = planned[i];
 		if (!((a_done.baked >> i) & 1))
@@ -194,6 +197,7 @@ void TerrainPages::Run()
 		}
 	});
 	scan();
+	bake.SetSeams(residency, state.seams);
 	lod.Pump();
 	if (!seen)
 		return;

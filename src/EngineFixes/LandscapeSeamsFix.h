@@ -11,6 +11,19 @@
 #include <unordered_set>
 #include <vector>
 
+/** @brief The quads whose seams the scene renderer draws. */
+struct LandscapeSeamsDrawn
+{
+	struct Quad
+	{
+		int32_t x;         // QuadKey::x
+		int32_t y;
+		uint64_t version;  // another one when anything the seams read changes
+	};
+	uint64_t serial = 0;  // rises with each list
+	std::vector<Quad> quads;
+};
+
 /** @brief Blends landscape textures across quad borders and lifts the six textures per quad limit. */
 struct LandscapeSeamsFix : EngineFix
 {
@@ -124,6 +137,10 @@ struct LandscapeSeamsFix : EngineFix
 	std::shared_ptr<const Resources> CaptureResources(RE::BSGeometry* a_geometry);
 	/** @brief Any thread: a count that changes after any quad's resources or loaded geometry change. Read it before CaptureResources. */
 	uint64_t ResourceChanges() const { return changes.load(std::memory_order_acquire); }
+	/** @brief Game thread: the scene renderer's seams, for what keeps a drawn copy of the land. */
+	void SetDrawn(std::shared_ptr<const LandscapeSeamsDrawn> a_drawn) { drawn = std::move(a_drawn); }
+	/** @brief Game thread: the last SetDrawn's, or null. */
+	const std::shared_ptr<const LandscapeSeamsDrawn>& GetDrawn() const { return drawn; }
 	/** @brief Binds the quad's weights, quad data and borrowed textures to t104-t111. Render thread only, before the draw. */
 	void Bind(RE::BSGeometry* a_geometry);
 	/** @brief Reads a newly set up land record's quads and rebuilds them and the neighbours they change. */
@@ -176,6 +193,7 @@ private:
 	std::vector<RE::BSGeometry*> retiredGeometry;
 	uint32_t currentWorldSpace = 0;
 	std::atomic<uint64_t> changes{ 0 };  // bumped under the unique lock after each change
+	std::shared_ptr<const LandscapeSeamsDrawn> drawn;  // game thread
 	// Quads waiting for the build lane, and resources it lets go of. Device creates and frees stay off the land attach.
 	std::mutex queueMutex;
 	std::vector<QuadKey> queuedKeys;

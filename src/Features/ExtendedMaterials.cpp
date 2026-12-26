@@ -1,5 +1,6 @@
 #include "ExtendedMaterials.h"
 #include "../I18n/I18n.h"
+#include "EngineFixes/LandscapeSeamsFix.h"
 #include "EnginePorts/Textures/HeightBounds.h"
 #include "Features/DrawcallLimitFix.h"
 #include "Features/ExtendedMaterials/ORGTerrainVT.h"
@@ -203,6 +204,7 @@ void ExtendedMaterials::Capture(Snapshot::Builder& a_builder)
 	block.landWorldSpace = LandWorldSpace();
 	if (block.landWorldSpace)
 		block.landCells = TerrainVTBake::LoadedLandCells();
+	block.seams = LandscapeSeamsFix::GetInstance().GetDrawn();
 	a_builder.Set(std::move(block));
 }
 
@@ -251,7 +253,7 @@ void ExtendedMaterials::EarlyPrepass()
 		static const std::vector<std::pair<int32_t, int32_t>> kNoCells;
 		const auto* block = Snapshot::CurrentBlock<Block>();
 		// No land to page in an interior or outside the world, nor behind a loading screen, where no land is drawn.
-		terrainPages->BeginFrame(block ? block->landCells : kNoCells, TerrainVTContentKey(), block && block->landWorldSpace && !globals::state->IsMainOrLoadingMenuOpen());
+		terrainPages->BeginFrame(block ? block->landCells : kNoCells, block ? block->seams : nullptr, TerrainVTContentKey(), block && block->landWorldSpace && !globals::state->IsMainOrLoadingMenuOpen());
 	}
 	// The draw-time shader caches key on the descriptor alone, so a gate change must drop the variants compiled
 	// with the other EM_TERRAIN_VT state.

@@ -18,6 +18,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <fmt/ranges.h>
 #include <cstring>
 #include <span>
@@ -46,6 +47,7 @@ namespace DCLF::Features::Landscape
 			// the new resources' textures are bound, so the quad keeps its seams meanwhile.
 			std::array<float, Api::kShadingFieldValueFloats> value{};
 			std::shared_ptr<const void> sealed;
+			std::uint64_t version = 0;  // value's (LandscapeSeamsDrawn)
 			bool complete = false;
 			bool waiting = false;  // a new source's textures are asked for and the last complete value is drawn
 		};
@@ -101,6 +103,8 @@ namespace DCLF::Features::Landscape
 		using Views = std::array<ID3D11ShaderResourceView*, kViews>;
 		std::unordered_set<std::uint32_t> candidates;
 		std::unordered_map<std::uint32_t, Captured> captured;
+		std::uint64_t valueVersions = 0;  // the last one given
+		bool drawnMoved = false;          // a complete value came, changed or went since the last ReportDrawn
 		std::uint32_t generation = ~0u;
 		// While neither moves, a captured quad can only change through its slot's object, or a texture view that moved, loaded or was answered.
 		std::uint64_t seamsChanges = ~0ull;
@@ -250,6 +254,7 @@ namespace DCLF::Features::Landscape
 			if (!source) {
 				if (const auto it = captured.find(a_slot); it != captured.end()) {
 					ReleaseRow(it->second.row);
+					drawnMoved |= it->second.complete;
 					captured.erase(it);
 					a_capture.Put(a_slot, {});
 				}
@@ -331,6 +336,11 @@ namespace DCLF::Features::Landscape
 			if (valid)
 				std::memcpy(value.data(), indices.data(), sizeof(indices));
 			auto sealed = textures.Seal(owners);
+			// Compared as bytes: the words are descriptors, not numbers.
+			if (valid != previous.complete || (valid && std::memcmp(value.data(), previous.value.data(), sizeof(value)) != 0)) {
+				previous.version = ++valueVersions;
+				drawnMoved = true;
+			}
 			previous.complete = valid;
 			previous.waiting = false;
 			if (valid) {
@@ -340,6 +350,25 @@ namespace DCLF::Features::Landscape
 				previous.sealed.reset();
 			a_capture.Put(a_slot, value, std::move(sealed));
 			return true;
+		}
+
+		/** @brief Tells the terrain pages, which hold a drawn copy of the land, which quads' seams they drew are out of date. */
+		void ReportDrawn()
+		{
+			if (!std::exchange(drawnMoved, false))
+				return;
+			static std::uint64_t serial = 0;
+			auto drawn = std::make_shared<LandscapeSeamsDrawn>();
+			drawn->serial = ++serial;
+			drawn->quads.reserve(captured.size());
+			for (const auto& [slot, quad] : captured) {
+				if (!quad.complete || !quad.source)
+					continue;
+				constexpr float kQuadUnits = 2048.0f;
+				const auto& origin = quad.source->quad.Origin;
+				drawn->quads.push_back({ static_cast<std::int32_t>(std::lround(origin.x / kQuadUnits)), static_cast<std::int32_t>(std::lround(origin.y / kQuadUnits)), quad.version });
+			}
+			LandscapeSeamsFix::GetInstance().SetDrawn(std::move(drawn));
 		}
 
 		void CaptureSeams(Api::ShadingFieldCapture& a_capture)
@@ -404,6 +433,7 @@ namespace DCLF::Features::Landscape
 					else
 						it = candidates.erase(it);
 				}
+				ReportDrawn();
 				report();
 				return;
 			}
@@ -419,6 +449,7 @@ namespace DCLF::Features::Landscape
 			for (const auto slot : dirty)
 				if (!CaptureSlot(a_capture, slot, false, reset.contains(slot)))
 					candidates.erase(slot);
+			ReportDrawn();
 			report();
 		}
 	}

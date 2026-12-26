@@ -55,8 +55,8 @@ public:
 		std::vector<PlannedPage> pages;
 	};
 
-	/** @brief Render thread, at the frame's start, with the frame's land cells. a_land: an exterior behind no loading screen. */
-	void BeginFrame(const std::vector<std::pair<std::int32_t, std::int32_t>>& a_landCells, std::uint64_t a_contentKey, bool a_land);
+	/** @brief Render thread, at the frame's start, with the frame's land cells and seams. a_land: an exterior behind no loading screen. */
+	void BeginFrame(const std::vector<std::pair<std::int32_t, std::int32_t>>& a_landCells, const std::shared_ptr<const LandscapeSeamsDrawn>& a_seams, std::uint64_t a_contentKey, bool a_land);
 
 	/** @brief Render thread: the pages whose loaded land this frame should draw, or null. The land of all of them, or of none (LandDrawn). */
 	const Plan* LandToDraw() const;
@@ -92,6 +92,7 @@ private:
 	{
 		LodTerrain::View view;
 		std::vector<std::pair<std::int32_t, std::int32_t>> landCells;
+		std::shared_ptr<const LandscapeSeamsDrawn> seams;
 		std::uint64_t contentKey = 0;
 		std::uint32_t tileRows = 0;  // the pool's, which change only with view.world
 		bool pages = true;
@@ -102,10 +103,11 @@ private:
 		std::uint64_t world = 0;
 		std::vector<std::uint32_t> words;
 	};
-	/** @brief The commit's report: bit i is set when page i of the plan baked. */
+	/** @brief The commit's report. */
 	struct Done
 	{
-		std::uint32_t baked = 0;
+		std::uint32_t baked = 0;                           // bit i is set when page i of the plan baked
+		std::shared_ptr<const LandscapeSeamsDrawn> seams;  // the frame's: the land it drew has these seams or newer ones
 	};
 	using Event = std::variant<std::monostate, Done, LandQuads>;
 
@@ -139,6 +141,7 @@ private:
 	std::shared_ptr<const ORGTerrainVT::Upload> emptyTable, emptyWindow;  // no page, and a window without data
 	std::uint64_t world = 0;
 	RE::TESWorldSpace* worldSpace = nullptr;
+	std::shared_ptr<const LandscapeSeamsDrawn> seams;  // this frame's
 	TestMode mode = TestMode::Pages;
 	std::uint32_t tileRows = 0;  // the pool's this frame
 	bool tableStale = false;   // the GPU's page table is another worldspace's or another pool's

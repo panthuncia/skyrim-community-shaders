@@ -91,6 +91,7 @@ struct ExtendedMaterials : Feature
 
 		RE::TESWorldSpace* landWorldSpace = nullptr;              // LandWorldSpace()
 		std::vector<std::pair<int32_t, int32_t>> landCells;       // TerrainVTBake::LoadedLandCells()
+		std::shared_ptr<const LandscapeSeamsDrawn> seams;         // LandscapeSeamsFix::GetDrawn(), as of the update before
 		bool operator==(const Block&) const = default;
 	};
 
