@@ -3039,7 +3039,8 @@ triangles. So their pixels are lit once each, in compute, from the IDs the Z-pre
     with the features is an error of the key, never a reason to draw it the old way.
 -   **The IDs.** Four variants of the Lighting program are the path's (`ShaderPrograms::FoliageStage`). The ID stages are the pulled
     depth stages with an output more: a word of the draw's number and the vertex index, flat, which the pixel stage reads at each corner
-    (`GetAttributeAtVertex`). x holds bit 31, the number and the first vertex, y the other two. A program joins the scene only with all four.
+    (`GetAttributeAtVertex`). On Vulkan the pixel stage's module loses the `Flat` decoration DXC writes on those inputs
+    (`Util::Spirv::PerVertexWithoutFlat`): with it AMD's driver gives garbage for the second and third corner. x holds bit 31, the number and the first vertex, y the other two. A program joins the scene only with all four.
 -   **Leaf faces at one place.** The ID stages test LESS_EQUAL where the depth stages test LESS: of two faces at the same depth the colour
     draw's EQUAL shows the last, so the ID kept is that one's.
 -   **The numbers.** BuildDraws numbers an object's draws in the depth phases and starts a record for each, 32,768 in all, with room for
@@ -3053,12 +3054,13 @@ triangles. So their pixels are lit once each, in compute, from the IDs the Z-pre
     visible pixel: now, in the frame before, and the axes. `foliage.light` runs the pixel stage's code. Both are one indirect dispatch per
     main bucket.
 -   **Derivatives** are analytic: the differences a 2x2 quad of the triangle's own draw would have. The alpha isn't tested again. With a
-    temporal upscaler the raster draws bias their mip level and the compute passes scale the derivatives by it. The hardware does not
-    filter the two quite alike, so a few percent of the pixels of near leaves then differ a little. Without the bias they agree.
+    temporal upscaler the raster draws bias their mip level (`SampleBias`). The lighting samples with the same bias in the sampler: each
+    engine sampler has a twin with it, found through a small per-frame table (`FoliageFeature.cpp`, `FoliageSamplers`). Gradients scaled by
+    the bias are not the same: on AMD more than half of the pixels of near leaves then differ from the raster draws'.
 -   **A stale ID is caught by depth,** as for grass, and the lighting runs before the colour draws for the same reason.
 -   **The check** (`CS_DCLF_FOLIAGE_CHECK=1`, cs-test's `foliage-check`) draws the trees as before too, and after the colour draws compares
-    what the lighting would write with what they wrote. The log gives the pixels outside the triangle their ID names, and the differences
-    per target. Terrain that blends over a tree's foot is in what the raster drew and not in what the lighting would write, so those pixels
+    what the lighting would write with what they wrote. The log gives, over every 30 frames that show trees, the pixels outside the triangle their ID names, and the
+    differences per target. More than 10% of the pixels apart in a target is an error, which fails the run. Terrain that blends over a tree's foot is in what the raster drew and not in what the lighting would write, so those pixels
     differ in every target.
 
 #### LOD gates: the scene side

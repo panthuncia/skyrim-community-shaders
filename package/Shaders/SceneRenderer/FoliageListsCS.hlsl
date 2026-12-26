@@ -92,6 +92,12 @@ struct ListedPixel
 	bool unlit;  // of a draw the colour segment did not record: drawn as before, or not at all
 };
 
+void NoteBadId(uint2 a_id, uint a_numbers, uint a_vertices)
+{
+	RWByteAddressBuffer count = ResourceDescriptorHeap[CountIndex];
+	count.Store4(kCountFoliageBadId, uint4(a_id, a_numbers, a_vertices));
+}
+
 ListedPixel ReadPixel(uint2 a_pixel, uint a_numbers)
 {
 	RWByteAddressBuffer tables = ResourceDescriptorHeap[TablesIndex];
@@ -109,11 +115,13 @@ ListedPixel ReadPixel(uint2 a_pixel, uint a_numbers)
 		return pixel;
 	const uint number = FoliageNumberOf(id.x);
 	if (number >= a_numbers) {
+		NoteBadId(id, a_numbers, 0);
 		pixel.bad = true;
 		return pixel;
 	}
 	const uint vertices = records.Load(RecordBase(number) + kFoliageRecordVertices);
 	if (max(id.x & 0xFFFFu, max(id.y >> 16, id.y & 0xFFFFu)) >= vertices) {
+		NoteBadId(id, a_numbers, vertices);
 		pixel.bad = true;
 		return pixel;
 	}

@@ -216,6 +216,11 @@ namespace DCLF
 		std::uint32_t Sampler(std::uint32_t a_addressMode, std::uint32_t a_filterMode);
 		/** @brief The sampler index with ownership of its descriptor. */
 		Binding SamplerBinding(std::uint32_t a_addressMode, std::uint32_t a_filterMode);
+		/**
+		 * @brief The engine's samplers, by address * 5 + filter, with a_bias added to their mip bias. Render thread. They are kept until
+		 * Clear, as frames in flight sample with them, so the biases asked for must be few.
+		 */
+		const std::array<std::uint32_t, kEngineSamplerCount>& BiasedSamplers(float a_bias);
 		/** @brief kShadowAlphaSampler with ownership of its descriptor. */
 		Binding ShadowAlphaSamplerBinding();
 

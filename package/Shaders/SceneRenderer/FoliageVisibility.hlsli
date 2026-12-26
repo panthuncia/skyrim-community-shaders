@@ -67,5 +67,6 @@ static const uint kCountFoliageHidden = 248;      // of those, which the depth t
 static const uint kCountFoliageDiffers = 252;
 static const uint kCountFoliageDifference = 284;
 static const uint kCountFoliageLargest = 316;
+static const uint kCountFoliageBadId = 348;  // one of the IDs that name nothing: its words, the draws numbered, its draw's vertices
 
 #endif  // __SCENE_RENDERER_FOLIAGE_VISIBILITY_DEPENDENCY_HLSL__

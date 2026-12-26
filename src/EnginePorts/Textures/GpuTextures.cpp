@@ -51,9 +51,9 @@
 #include <chrono>
 #include <cstdlib>
 #include <deque>
-#include <mutex>
 #include <format>
 #include <map>
+#include <mutex>
 #include <set>
 #include <span>
 #include <vector>
@@ -422,6 +422,14 @@ namespace DCLF
 		std::array<std::uint32_t, kSamplerCount> samplers{};
 		std::array<org::OwnedDescriptorBinding, kSamplerCount> samplerBindings{};
 		std::array<bool, kSamplerCount> samplerFailed{};
+		struct BiasedSamplerSet
+		{
+			std::array<std::uint32_t, kEngineSamplerCount> indices{};
+			std::array<org::OwnedDescriptorBinding, kEngineSamplerCount> bindings{};
+		};
+		std::map<float, BiasedSamplerSet> biasedSamplers;
+		/** @brief The engine's state at a_tableKey, or false while it has none. */
+		static bool EngineSamplerDesc(std::size_t a_tableKey, D3D11_SAMPLER_DESC& a_out);
 		/** @brief Makes the sampler at a key once, from the engine's state at a_tableKey with its anisotropy capped. */
 		std::uint32_t SamplerAt(std::size_t a_key, std::size_t a_tableKey, UINT a_maxAnisotropy, Stats& a_stats);
 		org::OwnedDescriptorBinding nullBinding;
@@ -1702,6 +1710,15 @@ namespace DCLF
 		return { NullIndex(), impl->nullBinding.Owner() };
 	}
 
+	bool GpuTextures::Impl::EngineSamplerDesc(std::size_t a_tableKey, D3D11_SAMPLER_DESC& a_out)
+	{
+		auto* state = reinterpret_cast<ID3D11SamplerState* const*>(kSamplerTable.address())[a_tableKey];
+		if (!state)
+			return false;
+		state->GetDesc(&a_out);
+		return true;
+	}
+
 	std::uint32_t GpuTextures::Impl::SamplerAt(std::size_t a_key, std::size_t a_tableKey, UINT a_maxAnisotropy, Stats& a_stats)
 	{
 		auto& index = samplers[a_key];
@@ -1709,15 +1726,12 @@ namespace DCLF
 			return index;
 		std::shared_ptr<org::runtime::IDescriptorService> retained;
 		auto* service = ServiceNow(retained);
-		const auto* table = reinterpret_cast<ID3D11SamplerState* const*>(kSamplerTable.address());
-		auto* state = table[a_tableKey];
-		if (!service || !state)
+		D3D11_SAMPLER_DESC desc{};
+		if (!service || !EngineSamplerDesc(a_tableKey, desc))
 			return kInvalid;
 		// A sampler the backend cannot create is never handed out, so its draws are skipped. Not retried, since the engine's table is fixed.
 		if (samplerFailed[a_key])
 			return kInvalid;
-		D3D11_SAMPLER_DESC desc{};
-		state->GetDesc(&desc);
 		desc.MaxAnisotropy = (std::min)(desc.MaxAnisotropy, a_maxAnisotropy);
 		try {
 			samplerBindings[a_key] = service->CreateOwnedSampler(RenderGraphRuntime::Get().DeviceOwner(), ShaderBindings::SamplerFromD3D11(desc));
@@ -1746,6 +1760,23 @@ namespace DCLF
 	{
 		const auto index = Sampler(a_addressMode, a_filterMode);
 		return { index, index == kInvalid ? std::shared_ptr<const void>{} : impl->samplerBindings[a_addressMode * kFilterModes + a_filterMode].Owner() };
+	}
+
+	const std::array<std::uint32_t, GpuTextures::kEngineSamplerCount>& GpuTextures::BiasedSamplers(float a_bias)
+	{
+		const auto [entry, made] = impl->biasedSamplers.try_emplace(a_bias);
+		auto& set = entry->second;
+		if (made)
+			set.indices.fill(kInvalid);
+		for (std::size_t key = 0; key < kEngineSamplerCount; ++key) {
+			D3D11_SAMPLER_DESC desc{};
+			if (set.indices[key] != kInvalid || !Impl::EngineSamplerDesc(key, desc))
+				continue;
+			desc.MipLODBias += a_bias;
+			set.bindings[key] = ShaderBindings::CreateSamplerFromD3D11(desc);
+			set.indices[key] = set.bindings[key].Index();
+		}
+		return set.indices;
 	}
 
 	GpuTextures::Binding GpuTextures::ShadowAlphaSamplerBinding()
@@ -1929,6 +1960,7 @@ namespace DCLF
 		impl->counters = std::make_shared<Impl::Counters>();
 		impl->samplers.fill(kInvalid);
 		impl->samplerBindings = {};
+		impl->biasedSamplers.clear();
 		impl->samplerFailed.fill(false);
 		impl->nullIndex = kInvalid;
 		impl->nullBinding = {};

@@ -86,6 +86,14 @@ Rewrite any guard of the rule's shape you find when you edit a shader, also wher
 `BASICRHI_VK_DUMP_ISA=<folder>`. Each pipeline's ISA is written there, named after the pipeline. Look for a constant where a loaded
 value should be, for example a descriptor load from heap offset `null` (slot 0).
 
+### Reading a flat input by vertex on Vulkan
+
+**Rule.** A pixel stage that uses `GetAttributeAtVertex` must reach Vulkan without the `Flat` decoration on the inputs it reads so
+(`Util::Spirv::PerVertexWithoutFlat`).
+
+**Why.** DXC decorates such an input `PerVertexKHR` and `Flat`, which is valid. AMD's Vulkan driver then loads the first vertex's value alone,
+and the other two read as garbage. D3D12 on the same GPU is right.
+
 ## Helper lanes and derivatives
 
 ### Take derivatives before branching
@@ -93,6 +101,9 @@ value should be, for example a descriptor load from heap offset `null` (slot 0).
 **Rule.** Compute `ddx`/`ddy`, and any sample with an implicit level of detail, in uniform control flow, before a branch or a loop
 whose condition can differ between the four lanes of a quad. Inside such a branch, sample with `SampleGrad` or `SampleLevel` from
 derivatives taken outside it.
+
+`SampleGrad` with derivatives scaled by `exp2(bias)` is not `SampleBias`: with an anisotropic sampler AMD's result differs strongly.
+Put the bias in the sampler to get the same result in a stage without derivatives.
 
 **Why.** Derivatives come from the quad's four lanes. In divergent control flow some of those lanes are not running, and the
 result is undefined on every API and every vendor.

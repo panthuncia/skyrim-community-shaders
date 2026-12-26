@@ -9,6 +9,9 @@
 
 namespace DCLF::Features::Foliage
 {
+	/** @brief The lighting's samplers with the frame's mip bias (Common/DCLFObjects.hlsli, FoliageSamplers). */
+	inline constexpr std::uint32_t kSamplersRegister = 44;
+
 	Api::Feature Feature();
 
 	void RegisterPasses(Api::InstallContext& a_context);

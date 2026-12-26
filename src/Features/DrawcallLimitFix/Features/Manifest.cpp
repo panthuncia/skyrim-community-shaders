@@ -21,6 +21,7 @@
 #include "Features/DrawcallLimitFix/Features/Decals/Decals.h"
 #include "Features/DrawcallLimitFix/Features/Effects/EffectConstants.h"
 #include "Features/DrawcallLimitFix/Features/FirstPerson/FirstPerson.h"
+#include "Features/DrawcallLimitFix/Features/Foliage/Foliage.h"
 #include "Features/DrawcallLimitFix/Features/Landscape/Landscape.h"
 #include "Features/DrawcallLimitFix/Features/Lod/Lod.h"
 #include "Features/DrawcallLimitFix/Features/MainView/MainView.h"
@@ -183,6 +184,7 @@ namespace DCLF::Features
 		// Every frame data register (Api::FrameData). None may be Core's, a frame binding's, a frame texture's, a graph buffer's or another's.
 		constexpr std::uint32_t kFrameDataRegisters[] = {
 			Shadows::Sun::kShadowLightRegister,
+			Foliage::kSamplersRegister,
 		};
 
 		// Every graph buffer register range (Api::FrameGraphBuffers). None may be Core's, a frame binding's, a frame texture's or another's.

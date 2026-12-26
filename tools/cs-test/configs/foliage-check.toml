@@ -37,4 +37,4 @@ CS_DCLF_STATS = "1"
 reach = "world-ready"
 shots = ["river", "forest", "whiterun"]
 log = ["[DCLF] foliage ID check"]
-no_log = ["name no draw or vertex", "[DCLF] foliage lists:"]
+no_log = ["name no draw or vertex", "[DCLF] foliage lists:", "[DCLF] foliage light:"]
