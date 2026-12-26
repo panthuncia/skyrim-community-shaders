@@ -62,6 +62,22 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws::EngineMirrors
 			return *cache;
 		}
 
+		/** @brief Under the lock: takes out the views plugins made that only the cache still holds, for the caller to release after the lock. */
+		std::vector<View> TakeUnheld(Cache& a_cache)
+		{
+			std::vector<View> unheld;
+			for (auto it = a_cache.made.begin(); it != a_cache.made.end();) {
+				it->second.key->AddRef();
+				if (it->second.key->Release() == 1) {
+					unheld.push_back(std::move(it->second));
+					it = a_cache.made.erase(it);
+				} else {
+					++it;
+				}
+			}
+			return unheld;
+		}
+
 		/**
 		 * @brief The world's end: lets go of every engine texture and view handle and their mirrors, which lists still using them hold,
 		 * and of the views plugins made that only the cache still holds. A plugin's next bind mirrors its texture again.
@@ -78,15 +94,7 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws::EngineMirrors
 				textures.swap(cache.byTexture);
 				handles.swap(cache.byHandle);
 				refused.swap(cache.refused);
-				for (auto it = cache.made.begin(); it != cache.made.end();) {
-					it->second.key->AddRef();
-					if (it->second.key->Release() == 1) {
-						unheld.push_back(std::move(it->second));
-						it = cache.made.erase(it);
-					} else {
-						++it;
-					}
-				}
+				unheld = TakeUnheld(cache);
 			}
 		}
 
@@ -104,7 +112,7 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws::EngineMirrors
 							 std::scoped_lock lock(cache.lock);
 							 return H::Count{ .items = cache.made.size() };
 						 },
-				.limit = "the views plugins still hold: one only the cache holds goes at the world's end",
+				.limit = "the views plugins still hold: one only the cache holds goes at the next present",
 				.holds = "a view a plugin made on an engine texture's mirror, and the mirror" });
 			return true;
 		}();
@@ -441,6 +449,16 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws::EngineMirrors
 		g_copies.fetch_add(copies->size(), std::memory_order_relaxed);
 		// The copy is an entry on the submission thread's queue: the side device submits straight to the queue, so it waits for it.
 		RenderGraphRuntime::Get().DrainSubmissions("foreign draws' engine texture mirrors", true);
+	}
+
+	void DropUnheldViews()
+	{
+		if (!g_anyMade.load(std::memory_order_acquire))
+			return;
+		std::vector<View> unheld;  // released after the lock
+		auto& cache = GetCache();
+		std::scoped_lock lock(cache.lock);
+		unheld = TakeUnheld(cache);
 	}
 
 	void BeginUse(SideDevice::Backend& a_side, std::span<const MirrorPtr> a_mirrors)

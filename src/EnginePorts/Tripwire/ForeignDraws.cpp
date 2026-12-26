@@ -1886,11 +1886,12 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
 				}
 			}
 
-			/** @brief After the last run: collects the staging resources plugins read, and sends the work on. */
+			/** @brief After the last run: collects the staging resources plugins read, drops the views they released, and sends the work on. */
 			void Finish()
 			{
 				BeginFreshWatches();
 				ran |= Readbacks::Collect(side);
+				EngineMirrors::DropUnheldViews();
 				if (ran) {
 					side.EnsureWork();
 					side.immediate->Flush();

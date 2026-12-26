@@ -77,6 +77,9 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws::EngineMirrors
 	 */
 	void Refresh(std::span<const MirrorPtr> a_mirrors);
 
+	/** @brief The present: lets go of the views plugins made on mirrors and released since. */
+	void DropUnheldViews();
+
 	/** @brief Brackets the side device's use of a_mirrors on its immediate context (D3D11On12 acquires and releases them). */
 	void BeginUse(SideDevice::Backend& a_side, std::span<const MirrorPtr> a_mirrors);
 	void EndUse(SideDevice::Backend& a_side, std::span<const MirrorPtr> a_mirrors);
