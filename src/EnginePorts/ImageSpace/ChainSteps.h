@@ -47,7 +47,7 @@ namespace RenderGraph::Engine::ImageSpace
 		Frame::Vars::Extent2D display{};
 		// kMAIN's size (Frame::Vars::WorldSize): the lens flare sprites and the VL composite draw into it before the upscale.
 		Frame::Vars::Extent2D world{};
-		Frame::Vars::TargetIdentity hdr{};  // HDR Display's scene texture, the final target while HDR is on
+		bool hdr = false;  // HDR Display's scene texture is the final target
 		std::uint32_t levels = 0, effects = 0, states = 0;
 		// The steps whose histories the revision makes at full size (TemporalOf).
 		bool taa = false, taaWater = false, saoCs = false;
@@ -73,8 +73,7 @@ namespace RenderGraph::Engine::ImageSpace
 		// The newest build's sizes, final target and HDR scene texture (null while HDR is off). Its specs and the hooks read them.
 		std::uint32_t width = 0, height = 0, finalWidth = 0, finalHeight = 0, levels = 0;
 		std::int32_t final = RE::RENDER_TARGET::kFRAMEBUFFER;
-		ID3D11Texture2D* hdrTarget = nullptr;
-		DXGI_FORMAT hdrFormat = DXGI_FORMAT_UNKNOWN;
+		bool hdr = false;  // the registration's key has HDR on
 		OwnedTarget bloom, bloomSwap, dofDown, dofSwap;
 		std::array<OwnedTarget, 2> taaHistory;
 		OwnedTarget getHitA, getHitB, getHitSwap, fullBlurDown, fullBlurSwap;
@@ -109,8 +108,6 @@ namespace RenderGraph::Engine::ImageSpace
 	};
 
 	ChainSteps& Chain();
-
-	ID3D11Texture2D* ChainHdrTarget();
 
 	std::uint8_t SlotGroup(std::uint32_t a_slot, bool a_ldr);
 

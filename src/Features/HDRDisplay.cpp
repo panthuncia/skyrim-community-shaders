@@ -710,21 +710,13 @@ namespace
 	};
 
 	/**
-	* @brief The HDR setting and the frame's HDR target as frame variables. Written every frame, so only a change
-	* is an event. The setting is also the swap chain's colour space, so a revision that changes it waits for the swap chain.
+	* @brief The HDR setting as a frame variable. Written every frame, so only a change is an event. The setting is also the swap chain's colour space, so a revision that changes it waits for the swap chain.
 	*/
-	void RaiseHdrVariables(const HDRDisplay& a_hdr, bool a_enableHDR, std::string_view a_writer)
+	void RaiseHdrVariable(bool a_enableHDR, std::string_view a_writer)
 	{
 		namespace Vars = RenderGraph::Frame::Vars;
 		Vars::Set(Vars::HdrEnabled(), a_enableHDR, a_writer);
 		FrameGen::PresentationRevision::SetHdr(a_enableHDR, a_writer);
-		Vars::TargetIdentity target;
-		if (auto* texture = a_hdr.PostChainTarget()) {
-			D3D11_TEXTURE2D_DESC desc{};
-			texture->GetDesc(&desc);
-			target = { reinterpret_cast<std::uint64_t>(texture), { desc.Width, desc.Height }, static_cast<std::uint32_t>(desc.Format) };
-		}
-		Vars::Set(Vars::HdrOutputTarget(), target, a_writer);
 	}
 }
 
@@ -768,7 +760,7 @@ void HDRDisplay::SetupResources()
 	}
 	// The frame renders for the HDR state of the revision it adopted. A change of the setting reaches it with a later revision.
 	hdrEnabledForFrame = RenderGraph::Frame::Vars::Adopted(RenderGraph::Frame::Vars::HdrEnabled());
-	RaiseHdrVariables(*this, enableHDR, "HDRDisplay::SetupResources");
+	RaiseHdrVariable(enableHDR, "HDRDisplay::SetupResources");
 
 	cachedDisplayMaxLuminance = GetDisplayMaxLuminance();
 
@@ -868,7 +860,7 @@ void HDRDisplay::BeginRenderFrame()
 		UpdateSwapChainColorSpace();
 	}
 	FollowGraphTextures();
-	RaiseHdrVariables(*this, requestedHDR, "HDRDisplay::BeginRenderFrame");
+	RaiseHdrVariable(requestedHDR, "HDRDisplay::BeginRenderFrame");
 }
 
 namespace
@@ -916,13 +908,6 @@ void HDRDisplay::FollowGraphTextures()
 			continue;
 		wrapper = Rewrap(wrapper, next, kNames[i]);
 	}
-}
-
-ID3D11Texture2D* HDRDisplay::PostChainTarget() const
-{
-	if (!loaded || !IsHDREnabledForFrame() || !hdrTexture || !hdrTexture->rtv)
-		return nullptr;
-	return reinterpret_cast<ID3D11Texture2D*>(hdrTexture->resource.get());
 }
 
 void HDRDisplay::PrepareMovieDraw()

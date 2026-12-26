@@ -481,7 +481,6 @@ namespace RenderGraph::Frame
 	template Vars::Extent3D Inputs::Get(Vars::Var<Vars::Extent3D>) const;
 	template Vars::Upscaler Inputs::Get(Vars::Var<Vars::Upscaler>) const;
 	template bool Inputs::Get(Vars::Var<bool>) const;
-	template Vars::TargetIdentity Inputs::Get(Vars::Var<Vars::TargetIdentity>) const;
 	template Vars::ShadowMapShape Inputs::Get(Vars::Var<Vars::ShadowMapShape>) const;
 	template Vars::CubemapShape Inputs::Get(Vars::Var<Vars::CubemapShape>) const;
 	template Vars::HeightMapIdentity Inputs::Get(Vars::Var<Vars::HeightMapIdentity>) const;

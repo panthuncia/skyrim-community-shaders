@@ -61,15 +61,6 @@ namespace RenderGraph::Frame::Vars
 		XeSS,
 	};
 
-	/** @brief Which texture a target is, and its shape. A new texture is a new id even at the same shape. */
-	struct TargetIdentity
-	{
-		std::uint64_t id = 0;  // the texture's address, 0 for none
-		Extent2D size{};
-		std::uint32_t format = 0;  // DXGI_FORMAT
-		friend bool operator==(const TargetIdentity&, const TargetIdentity&) = default;
-	};
-
 	/** @brief An engine shadow map array: kSHADOWMAPS (EngineShadowMap) or kSHADOWMAPS_ESRAM (ShadowCascades). */
 	struct ShadowMapShape
 	{
@@ -175,7 +166,6 @@ namespace RenderGraph::Frame::Vars
 		Detail::Row<Upscaler>{ "UpscaleMethod", true, true },
 		Detail::Row<Extent2D>{ "RenderSize", true, true },
 		Detail::Row<bool>{ "HdrEnabled" },
-		Detail::Row<TargetIdentity>{ "HdrOutputTarget" },
 		Detail::Row<ShadowMapShape>{ "EngineShadowMap" },
 		Detail::Row<ShadowMapShape>{ "ShadowCascades" },
 		Detail::Row<CubemapShape>{ "ReflectionCubemap" },
@@ -253,8 +243,6 @@ namespace RenderGraph::Frame::Vars
 	constexpr Var<Upscaler> UpscaleMethod() { return Detail::TableVar<Upscaler>("UpscaleMethod"); }
 	/** @brief Whether the frame is rendered for an HDR display. */
 	constexpr Var<bool> HdrEnabled() { return Detail::TableVar<bool>("HdrEnabled"); }
-	/** @brief The texture the post chain writes in HDR, or none. */
-	constexpr Var<TargetIdentity> HdrOutputTarget() { return Detail::TableVar<TargetIdentity>("HdrOutputTarget"); }
 	/** @brief The engine's shadow map array. */
 	constexpr Var<ShadowMapShape> EngineShadowMap() { return Detail::TableVar<ShadowMapShape>("EngineShadowMap"); }
 	/** @brief The engine's cascade shadow maps (kSHADOWMAPS_ESRAM), which Volumetric Shadows reads. */
@@ -442,17 +430,6 @@ struct std::formatter<RenderGraph::Frame::Vars::Upscaler> : std::formatter<std::
 			break;
 		}
 		return std::format_to(a_context.out(), "{}", name);
-	}
-};
-
-template <>
-struct std::formatter<RenderGraph::Frame::Vars::TargetIdentity> : std::formatter<std::string_view>
-{
-	auto format(const RenderGraph::Frame::Vars::TargetIdentity& a_value, std::format_context& a_context) const
-	{
-		if (!a_value.id)
-			return std::format_to(a_context.out(), "none");
-		return std::format_to(a_context.out(), "{:#x} {} format {}", a_value.id, a_value.size, a_value.format);
 	}
 };
 
