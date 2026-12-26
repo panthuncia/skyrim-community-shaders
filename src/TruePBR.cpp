@@ -267,6 +267,7 @@ void TruePBR::DrawSettings()
 				for (auto& [material, textureSets] : BSLightingShaderMaterialPBRLandscape::All) {
 					for (uint32_t textureSetIndex = 0; textureSetIndex < BSLightingShaderMaterialPBRLandscape::NumTiles; ++textureSetIndex) {
 						if (textureSets[textureSetIndex] == selectedPbrTextureSet) {
+							const DrawcallLimitFix::MaterialWriteScope written{ material };
 							SetupPBRLandscapeTextureParameters(*material, *textureSets[textureSetIndex], textureSetIndex);
 						}
 					}
@@ -491,6 +492,7 @@ void TruePBR::ReloadTextureSetData()
 	for (const auto& [material, textureSets] : BSLightingShaderMaterialPBRLandscape::All) {
 		for (uint32_t textureSetIndex = 0; textureSetIndex < BSLightingShaderMaterialPBRLandscape::NumTiles; ++textureSetIndex) {
 			if (textureSets[textureSetIndex] != nullptr) {
+				const DrawcallLimitFix::MaterialWriteScope written{ material };
 				SetupPBRLandscapeTextureParameters(*material, *textureSets[textureSetIndex], textureSetIndex);
 			}
 		}
