@@ -221,7 +221,7 @@ namespace DCLF::Features::Shadows::Native
 		LastFocusHost() = &a_light;
 	}
 
-	void KeepLocal(RE::BSShadowLight& a_light, const RE::NiCamera& a_worldCamera, std::uint32_t a_kept)
+	void KeepLocal(RE::BSShadowLight& a_light, const RE::NiCamera& a_worldCamera)
 	{
 		auto* node = SceneNode();
 		const std::uint32_t first = LightCount();

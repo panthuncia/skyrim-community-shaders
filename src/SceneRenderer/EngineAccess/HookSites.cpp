@@ -248,7 +248,7 @@ namespace SceneRenderer::HookSites
 			}
 			wchar_t system[MAX_PATH]{};
 			const auto systemLength = GetWindowsDirectoryW(system, MAX_PATH);
-			const auto self = ModuleAt(reinterpret_cast<std::uintptr_t>(&ModuleAt));
+			const auto self = ModuleAt(&scans);
 			const auto game = reinterpret_cast<HMODULE>(REL::Module::get().base());
 			struct Lead
 			{

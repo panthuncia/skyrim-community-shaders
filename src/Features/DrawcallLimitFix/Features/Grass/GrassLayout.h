@@ -286,6 +286,4 @@ namespace DCLF::GrassInstances
 	// The retest list of phase 1's occluded instances starts at kRetestOffsetPerUnit * units bytes.
 	inline constexpr std::uint32_t kVisibleUnitBytes = 12;
 	inline constexpr std::uint32_t kRetestOffsetPerUnit = 8;
-
-}
 }

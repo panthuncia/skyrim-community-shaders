@@ -694,7 +694,7 @@ namespace DCLF::CaptureSections
 			if (AnyObserverSwitch())
 				a_json["warning"] = "developer switches are set; several make the normal path slower";
 			a_json["compatibilityMonitor"] = Diagnostics::PlayerParity::Active();
-			if (!dclf.installed)
+			if (!Installed())
 				return;
 			a_json["toggles"] = { { "requested", ToggleText(Toggles::Get().Requested()) }, { "active", ToggleText(ActiveToggles()) } };
 			const auto& conditions = Draws::AttachedGraphConditions();

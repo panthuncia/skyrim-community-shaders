@@ -116,7 +116,6 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			const auto& previous = frame.GetCameraPreviousPosAdjust();
 			in.eye = { eye.x, eye.y, eye.z };
 			in.previousEye = { previous.x, previous.y, previous.z };
-			in.havePrevious = true;
 			in.technique = FrameGlobals::Current().technique;
 			in.camera = Snapshot::FrameCamera::View();
 			// The driver's RenderWorld writes no shadow state, so the world pass's viewport, the render size and the depth window it draws

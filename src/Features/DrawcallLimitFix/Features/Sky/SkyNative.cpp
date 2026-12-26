@@ -1304,7 +1304,6 @@ namespace DCLF::Features::Sky::Native
 			Scenes::Native::Inputs in;
 			in.eye = a_frame.posAdjust;
 			in.previousEye = a_frame.previousPosAdjust;
-			in.havePrevious = true;
 			const auto& frameGlobals = FrameGlobals::Current();
 			in.technique = frameGlobals.technique;
 			in.material = frameGlobals.material;

@@ -55,7 +55,7 @@ namespace DCLF::Features::Shadows::Native
 	void FocusHost(RE::BSShadowLight& a_light, const RE::NiCamera& a_worldCamera);
 
 	/** @brief A kept local light: its shadowLightsAccum slot, mask index, scissor rectangle, Accumulate bookkeeping and lens flare. */
-	void KeepLocal(RE::BSShadowLight& a_light, const RE::NiCamera& a_worldCamera, std::uint32_t a_kept);
+	void KeepLocal(RE::BSShadowLight& a_light, const RE::NiCamera& a_worldCamera);
 
 	/**
 	 * @brief After the selection, the engine's UpdateLight on each light KeepLocal kept, as CalculateActiveShadowCasterLights does:
