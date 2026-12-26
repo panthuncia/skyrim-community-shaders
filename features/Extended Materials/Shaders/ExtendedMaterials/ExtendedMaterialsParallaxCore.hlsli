@@ -1,8 +1,8 @@
 #ifndef EXTENDED_MATERIALS_PARALLAX_CORE_HLSLI
 #define EXTENDED_MATERIALS_PARALLAX_CORE_HLSLI
 
-// Parallax occlusion mapping and parallax soft shadows for meshes and landscape. View rays take even
-// steps; a mesh's shadow ray is traced through a grid of cells (ExtendedMaterialsHeightTrace.hlsli).
+// Parallax occlusion mapping and parallax soft shadows for meshes and landscape. A mesh's view and
+// shadow rays are traced through the height texture's pyramid (ExtendedMaterialsHeightTrace.hlsli).
 //
 // View ray: it enters the height field at normalized height 1, at UV coords + V * minHeight,
 // and leaves at height 0, maxHeight further along -V, where V is the tangent-space view
@@ -23,37 +23,44 @@ float MeshParallaxHeight(float2 uv, float mip, Texture2D<float4> tex, SamplerSta
 	return AdjustDisplacementNormalized(h, params);
 }
 
-/// Normalized (min, max) of a mesh height source: its full range after the displacement parameters.
-float2 MeshParallaxHeightBounds(DisplacementParams params)
+/// Normalized (min, max) of the mesh height source over the level-`level` cell at uv.
+float2 MeshParallaxHeightBounds(float2 uv, uint level, uint2 pyramid, bool stochastic, DisplacementParams params, StochasticOffsets meshOffset)
 {
-	const float a = AdjustDisplacementNormalized(0.0, params);
-	const float b = AdjustDisplacementNormalized(1.0, params);
+	const float2 raw = stochastic ? PyramidBoundsStochastic(pyramid, level, uv, meshOffset) : PyramidBounds(pyramid, level, uv);
+	const float a = AdjustDisplacementNormalized(raw.x, params);
+	const float b = AdjustDisplacementNormalized(raw.y, params);
 	return float2(min(a, b), max(a, b));
 }
 
 #	define EM_TRACE_SUFFIX Mesh
-#	define EM_TRACE_PARAMS , float mip, Texture2D<float4> tex, SamplerState texSampler, uint channel, DisplacementParams params, bool applyMeshTV, StochasticOffsets meshOffset
-#	define EM_TRACE_BOUNDS(UV, LEVEL) MeshParallaxHeightBounds(params)
+#	define EM_TRACE_PARAMS , uint2 pyramid, bool stochastic, float mip, Texture2D<float4> tex, SamplerState texSampler, uint channel, DisplacementParams params, bool applyMeshTV, StochasticOffsets meshOffset
+#	define EM_TRACE_BOUNDS(UV, LEVEL) MeshParallaxHeightBounds(UV, LEVEL, pyramid, stochastic, params, meshOffset)
 #	define EM_TRACE_HEIGHT(UV) MeshParallaxHeight(UV, mip, tex, texSampler, channel, params, applyMeshTV, meshOffset)
 #	include "ExtendedMaterials/ExtendedMaterialsHeightTrace.hlsli"
 
-/// Parameter s in [0, 1] where the view ray first meets a mesh's height field: the ray is at UV start + delta * s and height 1 - s.
-/// hit is false when it leaves the height range unmet.
+inline bool MeshParallaxIsStochastic(bool applyMeshTV)
+{
+#	if defined(TERRAIN_VARIATION)
+	return applyMeshTV;
+#	else
+	return false;
+#	endif
+}
+
+/// TraceParallaxMarchMesh for a mesh without a pyramid (HasPyramid).
 ///
-/// Even steps along the ray, not a walk over grid cells: a mesh's cells hold no bounds to skip by, and samples at cell borders
+/// Even steps along the ray, not a walk over grid cells: without bounds to skip by, samples at cell borders
 /// jump from one pixel to the next where a groove crosses the grid, which draws the groove's edge as a comb.
-float MarchMeshParallax(float2 start, float2 delta, float mip, out bool hit, Texture2D<float4> tex, SamplerState texSampler, uint channel, DisplacementParams params, bool applyMeshTV, StochasticOffsets meshOffset)
+float MarchMeshParallax(float2 start, float2 delta, float mip, float2 textureDims, out bool hit, Texture2D<float4> tex, SamplerState texSampler, uint channel, DisplacementParams params, bool applyMeshTV, StochasticOffsets meshOffset)
 {
 	hit = false;
-	float2 textureDims;
-	tex.GetDimensions(textureDims.x, textureDims.y);
 	const float rayTexels = length(delta * textureDims) * exp2(-max(mip, 0.0));
-	const float rayCells = (abs(delta.x) + abs(delta.y)) * (float)(PyramidBaseCells >> PyramidMinLevel(mip));
+	const float rayCells = (abs(delta.x) + abs(delta.y)) * (float)(PyramidBaseCells >> PyramidMinLevel(textureDims, mip));
 	const float stepLimit = clamp(ceil(rayCells), ParallaxMeshSteps, (float)ParallaxTraceMaxIterations);
 	const uint steps = (uint)clamp(ceil(rayTexels * 0.5), 1.0, stepLimit);
 
 	// The ray is above every height until it reaches the highest.
-	const float top = MeshParallaxHeightBounds(params).y;
+	const float top = MeshParallaxHeightBounds(start, PyramidLevels - 1, uint2(0, 0), false, params, meshOffset).y;
 	const float sTop = saturate(1.0 - top);
 	float sLo = sTop;
 	float fLo = top - (1.0 - sTop);
@@ -95,8 +102,8 @@ float MarchMeshParallax(float2 start, float2 delta, float mip, out bool hit, Tex
 	return result;
 }
 
-/// Parallax-displaced UV of a mesh, whose height is `channel` of tex.
-float2 GetParallaxCoords(float distance, float2 coords, float mipLevel, float3 viewDir, float3x3 tbn, float noise, Texture2D<float4> tex, SamplerState texSampler, uint channel, DisplacementParams params, bool applyMeshTV, StochasticOffsets meshOffset, out float2 surfaceHeight)
+/// Parallax-displaced UV of a mesh, whose height is `channel` of tex. pyramid is tex and channel's (EM_MESH_HEIGHT_BOUNDS), or null.
+float2 GetParallaxCoords(float distance, float2 coords, float mipLevel, float3 viewDir, float3x3 tbn, float noise, Texture2D<float4> tex, SamplerState texSampler, uint channel, uint2 pyramid, DisplacementParams params, bool applyMeshTV, StochasticOffsets meshOffset, out float2 surfaceHeight)
 {
 	surfaceHeight = float2(0.5, 0.0);
 	const float maxHeight = 0.1 * params.HeightScale;
@@ -109,8 +116,15 @@ float2 GetParallaxCoords(float distance, float2 coords, float mipLevel, float3 v
 		const float2 start = coords + viewDirTS.xy * (0.5 * maxHeight);
 		const float2 delta = -viewDirTS.xy * maxHeight;
 
+		float2 textureDims;
+		tex.GetDimensions(textureDims.x, textureDims.y);
 		bool hit;
-		const float s = MarchMeshParallax(start, delta, mipLevel, hit, tex, texSampler, channel, params, applyMeshTV, meshOffset);
+		float s;
+		[branch] if (HasPyramid(pyramid))
+			s = TraceParallaxMarchMesh(start, delta, PyramidMinLevel(textureDims, mipLevel), PyramidTexelsPerUV(textureDims, mipLevel), hit,
+				pyramid, MeshParallaxIsStochastic(applyMeshTV), mipLevel, tex, texSampler, channel, params, applyMeshTV, meshOffset);
+		else
+			s = MarchMeshParallax(start, delta, mipLevel, textureDims, hit, tex, texSampler, channel, params, applyMeshTV, meshOffset);
 
 		surfaceHeight = float2(saturate(1.0 - s), hit ? smoothstep(0.0, 0.01, params.HeightScale) : 0.0);
 		result = start + delta * s;
@@ -121,19 +135,27 @@ float2 GetParallaxCoords(float distance, float2 coords, float mipLevel, float3 v
 // https://advances.realtimerendering.com/s2006/Tatarchuk-POM.pdf
 /// Parallax soft shadow of a mesh toward tangent-space light L, from raw height sh0 at coords
 /// (read from the same source as the march).
-float GetParallaxSoftShadowMultiplier(float2 coords, float mipLevel, float3 L, float sh0, Texture2D<float4> tex, SamplerState texSampler, uint channel, float quality, float noise, DisplacementParams params, bool applyMeshTV, StochasticOffsets meshOffset)
+float GetParallaxSoftShadowMultiplier(float2 coords, float mipLevel, float3 L, float sh0, Texture2D<float4> tex, SamplerState texSampler, uint channel, uint2 pyramid, float quality, float noise, DisplacementParams params, bool applyMeshTV, StochasticOffsets meshOffset)
 {
 	// One return: fxc reports an early return under [branch] here as an uninitialized variable (X4000).
 	float shadow = 1.0;
 	[branch] if (quality > 0.0 && params.HeightScale > 1e-4)
 	{
 		const float h0 = AdjustDisplacementNormalized(sh0, params);
-		const float hMax = MeshParallaxHeightBounds(params).y;
-		const ParallaxShadowRay ray = MakeParallaxShadowRay(L, 0.1 * params.HeightScale, h0, hMax, rcp(PyramidTexelsPerUV(mipLevel)));
+		float2 textureDims;
+		tex.GetDimensions(textureDims.x, textureDims.y);
+		const bool stochastic = MeshParallaxIsStochastic(applyMeshTV);
+		const float hMax = MeshParallaxHeightBounds(coords, PyramidLevels - 1, pyramid, stochastic, params, meshOffset).y;
+		const ParallaxShadowRay ray = MakeParallaxShadowRay(L, 0.1 * params.HeightScale, h0, hMax, rcp(PyramidTexelsPerUV(textureDims, mipLevel)));
 		[branch] if (ray.riseMax > 1e-4)
 		{
-			const float visibility = TraceParallaxShadowMesh(coords, h0, ray, PyramidMinLevel(mipLevel), ParallaxShadowIterations(quality), noise,
-				mipLevel, tex, texSampler, channel, params, applyMeshTV, meshOffset);
+			uint minLevel = PyramidMinLevel(textureDims, mipLevel);
+			// Without bounds no cell is skipped, so cells this fine would use the budget up near the ray's start. Two levels under the
+			// start level span the ray in a few.
+			[flatten] if (!HasPyramid(pyramid))
+				minLevel = max(minLevel, max(PyramidStartLevelOf(ray.uvPerRise * ray.riseMax, minLevel, PyramidBaseCells, PyramidLevels), 2u) - 2u);
+			const float visibility = TraceParallaxShadowMesh(coords, h0, ray, minLevel, ParallaxShadowIterations(quality), noise,
+				pyramid, stochastic, mipLevel, tex, texSampler, channel, params, applyMeshTV, meshOffset);
 			shadow = ParallaxShadowFinish(visibility);
 		}
 	}

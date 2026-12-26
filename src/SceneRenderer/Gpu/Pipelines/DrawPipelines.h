@@ -146,12 +146,16 @@ namespace SceneRenderer
 		std::uint32_t samplers[16]{};
 		std::uint32_t features[Extensions::kFeatureTextureSlots]{};
 		std::uint32_t featureFlags = 0;  // MaterialRecord::featureFlags
+		std::uint32_t reserved = 0;
+		RenderGraph::BufferRef heightBounds;  // DCLF::HeightBounds of MaterialRecord::heightSlot's texture, or null
 	};
 	static_assert(kMaterialRowHeader + sizeof(MaterialRowHeader) <= kMaterialRowBytes);
 	// DCLFMaterialTextureIndex in DCLFObjects.hlsli reads textures from byte 16 and features 32 words after them.
 	static_assert(offsetof(MaterialRowHeader, features) == 16 + 4 * 32);
 	// Lighting.hlsl's kDCLFMaterialFeatureFlags.
 	static_assert(kMaterialRowHeader + offsetof(MaterialRowHeader, featureFlags) == 984);
+	// Lighting.hlsl's kDCLFMaterialHeightBounds.
+	static_assert(kMaterialRowHeader + offsetof(MaterialRowHeader, heightBounds) == 992);
 	inline constexpr std::uint32_t kPipelineRowBytes = 2048;
 	inline constexpr std::uint32_t kPipelineRowTechniqueVS = 0, kPipelineRowTechniquePS = 256, kPipelineRowGeometryVS = 512, kPipelineRowGeometryPS = 768,
 								   kPipelineRowPermutation = 1280, kPipelineRowHeader = 1536;

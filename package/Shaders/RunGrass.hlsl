@@ -78,12 +78,13 @@ static const uint kDCLFGrassAlphaParams = 256 + 36;
 static const uint kDCLFGrassEngineWindStrength = 384 + 316;
 // GrassInstances::BucketRow (224 bytes): mesh[3] by tier, flags, ..., diffuse, depth sampler, colour sampler, alpha reference at 32;
 // wavePeriod at 64, pbrFlags at 76, scaleMask at 80, layoutTexel at 92, normal, RMAOS, features textures and the PBR sampler at 96, pbrParams1 and 2,
-// windDirection at 144, pbrParams3 and 4 at 160, fuzz and emissive textures at 192, canopyHeight[3] by tier at 200.
+// windDirection at 144, pbrParams3 and 4 at 160, fuzz and emissive textures at 192, canopyHeight[3] by tier at 200,
+// fuzz roughness at 212, displacement texture at 220. The displacement scale is pbrParams1's w.
 static const uint kDCLFGrassBucketStride = 224, kDCLFGrassBucketFlags = 12, kDCLFGrassBucketTextures = 32, kDCLFGrassBucketWavePeriod = 64,
 				  kDCLFGrassBucketPbrFlags = 76, kDCLFGrassBucketScaleMask = 80, kDCLFGrassBucketLayoutTexel = 92, kDCLFGrassBucketPbrTextures = 96, kDCLFGrassBucketPbrParams1 = 112,
 				  kDCLFGrassBucketPbrParams2 = 128, kDCLFGrassBucketWindDirection = 144, kDCLFGrassBucketPbrParams3 = 160,
 				  kDCLFGrassBucketPbrParams4 = 176, kDCLFGrassBucketFuzzEmissive = 192, kDCLFGrassBucketCanopyHeight = 200,
-				  kDCLFGrassBucketFuzzRoughness = 212;
+				  kDCLFGrassBucketFuzzRoughness = 212, kDCLFGrassBucketDisplacement = 220;
 static const uint kDCLFGrassBucketTruePbr = 1u << 0, kDCLFGrassBucketSphereNormal = 1u << 1, kDCLFGrassBucketUnderwater = 1u << 5,
 				  kDCLFGrassBucketPinBase = 1u << 6;  // shifted by the tier
 // GrassInstances::InstanceFrame (12 bytes): windCur and windPrev as halfs; the fade (unorm16) and, in the high 16 bits, the flags (bits 0-1 the
@@ -953,8 +954,8 @@ static float3 PBRParams1;  // roughness scale, specular level, emissive scale
 static float4 PBRParams2;  // subsurface color, subsurface opacity
 static float4 PBRParams3;  // fuzz color, fuzz weight
 static float4 PBRParams4;  // subsurface balance, front/back specular weights, back roughness scale
-static float4 PBRParams5;  // fuzz roughness in x (negative uses base roughness); y, the displacement scale, stays 0
-static uint DCLFGrassNormal, DCLFGrassRmaos, DCLFGrassFeatures, DCLFGrassFuzz, DCLFGrassEmissive, DCLFGrassPbrSampler;
+static float4 PBRParams5;  // fuzz roughness (negative uses base roughness), displacement scale
+static uint DCLFGrassNormal, DCLFGrassRmaos, DCLFGrassFeatures, DCLFGrassFuzz, DCLFGrassEmissive, DCLFGrassDisplacement, DCLFGrassPbrSampler;
 #			define SampNormalSampler DCLFGrassSamplerAt(DCLFGrassPbrSampler)
 #			define SampRMAOSSampler DCLFGrassSamplerAt(DCLFGrassPbrSampler)
 #			define SampSubsurfaceSampler DCLFGrassSamplerAt(DCLFGrassPbrSampler)
@@ -965,8 +966,7 @@ static uint DCLFGrassNormal, DCLFGrassRmaos, DCLFGrassFeatures, DCLFGrassFuzz, D
 #			define TexSubsurfaceSampler DCLFGrassTextureAt(DCLFGrassFeatures)
 #			define TexFuzzSampler DCLFGrassTextureAt(DCLFGrassFuzz)
 #			define TexEmissiveSampler DCLFGrassTextureAt(DCLFGrassEmissive)
-// The bucket row carries no displacement texture or scale, so PBRParams5.y is 0 and the parallax branch never samples this.
-#			define TexDisplacementSampler DCLFGrassTextureAt(DCLFGrassNormal)
+#			define TexDisplacementSampler DCLFGrassTextureAt(DCLFGrassDisplacement)
 #		endif
 
 // The pixel stage's statics, first in its main: the bucket's diffuse, sampler and alpha reference as the vertex stage passed them.
@@ -992,14 +992,16 @@ void DCLFGrassPixelStatics(PS_INPUT a_input)
 	DCLFGrassRmaos = pbrTextures.y;
 	DCLFGrassFeatures = pbrTextures.z;
 	DCLFGrassPbrSampler = pbrTextures.w;
-	PBRParams1 = asfloat(DeviceLoad(uint3, DeviceRefAdd(DCLFGrassBucketRow, kDCLFGrassBucketPbrParams1), 4));
+	const float4 params1 = asfloat(DeviceLoad(uint4, DeviceRefAdd(DCLFGrassBucketRow, kDCLFGrassBucketPbrParams1), 4));
+	PBRParams1 = params1.xyz;
 	PBRParams2 = asfloat(DeviceLoad(uint4, DeviceRefAdd(DCLFGrassBucketRow, kDCLFGrassBucketPbrParams2), 4));
 	PBRParams3 = asfloat(DeviceLoad(uint4, DeviceRefAdd(DCLFGrassBucketRow, kDCLFGrassBucketPbrParams3), 4));
 	PBRParams4 = asfloat(DeviceLoad(uint4, DeviceRefAdd(DCLFGrassBucketRow, kDCLFGrassBucketPbrParams4), 4));
-	PBRParams5 = float4(asfloat(DeviceLoad(uint, DeviceRefAdd(DCLFGrassBucketRow, kDCLFGrassBucketFuzzRoughness), 4)), 0, 0, 0);
+	PBRParams5 = float4(asfloat(DeviceLoad(uint, DeviceRefAdd(DCLFGrassBucketRow, kDCLFGrassBucketFuzzRoughness), 4)), params1.w, 0, 0);
 	const uint2 fuzzEmissive = DeviceLoad(uint2, DeviceRefAdd(DCLFGrassBucketRow, kDCLFGrassBucketFuzzEmissive), 4);
 	DCLFGrassFuzz = fuzzEmissive.x;
 	DCLFGrassEmissive = fuzzEmissive.y;
+	DCLFGrassDisplacement = DeviceLoad(uint, DeviceRefAdd(DCLFGrassBucketRow, kDCLFGrassBucketDisplacement), 4);
 #			endif
 #		endif
 }
@@ -1232,13 +1234,16 @@ PS_OUTPUT GRASS_PIXEL_MAIN(PS_INPUT input, bool frontFace : SV_IsFrontFace)
 			float heightOffset = GRASS_SAMPLE(TexDisplacementSampler, SampNormalSampler, uv, 1.0).r - 0.5;
 			float2 parallaxUV = uv + viewDirTS.xy * (0.02 * PBRParams5.y * heightOffset / lerp(0.3, 1.0, saturate(viewDirTS.z)));
 
-#					if defined(DO_ALPHA_TEST)
+#					if defined(DO_ALPHA_TEST) || defined(DCLF_PULLED)
+			// The pulled colour stage has no alpha test of its own: it shades what the depth pass kept.
 			// Keep the original shading UVs when the offset crosses the cutout.
 			float4 parallaxColor = GRASS_SAMPLE(TexBaseSampler, SampBaseSampler, parallaxUV, 1.0);
 			bool insideCutout = input.Color.w * parallaxColor.w >= AlphaTestRefRS;
 
 			parallaxUV = insideCutout ? parallaxUV : uv;
+#						if defined(DO_ALPHA_TEST)
 			baseColor.xyz = insideCutout ? parallaxColor.xyz : baseColor.xyz;
+#						endif
 #					endif
 
 			uv = parallaxUV;

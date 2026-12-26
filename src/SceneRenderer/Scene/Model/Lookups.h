@@ -13,6 +13,7 @@
 
 #include <ankerl/unordered_dense.h>
 
+#include "EnginePorts/Textures/HeightBounds.h"
 #include "SceneRenderer/Shading/ConstantEvaluator.h"
 #include "SceneRenderer/Scene/Model/Records.h"
 #include "SceneRenderer/Runtime/KeptState.h"
@@ -81,6 +82,8 @@ namespace SceneRenderer
 		{
 			std::array<std::shared_ptr<const void>, kTextureSlots> textures{};
 			std::array<std::shared_ptr<const void>, Extensions::kFeatureTextureSlots> features{};
+			// The height map's bounds (MaterialRecord::heightSlot), built. Null while they are built, and without a height map.
+			std::shared_ptr<const DCLF::HeightBounds::Pyramid> height;
 			std::shared_ptr<const void> lease;
 		};
 
@@ -95,10 +98,11 @@ namespace SceneRenderer
 			std::array<ID3D11ShaderResourceView*, kTextureSlots> views{};
 			std::array<std::uint32_t, Extensions::kFeatureTextureSlots> featureIndex{};
 			std::array<ID3D11ShaderResourceView*, Extensions::kFeatureTextureSlots> featureViews{};
+			RenderGraph::BufferRef heightBounds;  // MaterialOwners::height's
 			std::uint32_t written = 0;
 			std::uint32_t texturesGeneration = 0;
 			std::uint64_t recordVersion = 0;  // last material record inspected for texture bindings
-			std::uint32_t version = 0;  // new whenever key, resolved, textureIndex or featureIndex changes (NextVersion)
+			std::uint32_t version = 0;  // new whenever key, resolved, textureIndex, featureIndex or heightBounds changes (NextVersion)
 		};
 
 		// A publication copies only the chunks written since the last one.

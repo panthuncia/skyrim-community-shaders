@@ -99,7 +99,7 @@ namespace DCLF::GrassInstances
 		float scaleMask[3]{};
 		std::uint32_t layoutTexel = 0;  // PackLayoutTexel's, or 0: the shader reads the texel itself
 		DescriptorIndex normalIndex, rmaosIndex, featuresIndex, pbrSampler;
-		float pbrParams1[4]{};  // roughness scale, specular level, emissive scale, 0
+		float pbrParams1[4]{};  // roughness scale, specular level, emissive scale, displacement scale (0 without a displacement map)
 		float pbrParams2[4]{};  // subsurface colour rgb, opacity
 		float windDirection[2]{ 0.0f, 1.0f };  // WindVector.xy, the shapes' model Y axis in world space
 		float lodMeshCost[2]{ 1.0f, 1.0f };    // sqrt(cost) of tiers 1 and 2
@@ -109,7 +109,7 @@ namespace DCLF::GrassInstances
 		float canopyHeight[kTiers]{ 1.0f, 1.0f, 1.0f };  // model-space height per tier
 		float fuzzRoughness = -1.0f;                      // TruePBR's PBRParams5.x: negative uses the base roughness
 		float occlusionRadius = 0.0f;                    // the canopy sphere's radius, the largest of the drawn tiers'
-		std::uint32_t pad2 = 0;
+		DescriptorIndex displacementIndex;
 	};
 	static_assert(sizeof(BucketRow) == 224);
 	static_assert(offsetof(BucketRow, flags) == 12 && offsetof(BucketRow, visibleBase) == 16 && offsetof(BucketRow, instanceCount) == 28 &&
@@ -120,7 +120,7 @@ namespace DCLF::GrassInstances
 				  offsetof(BucketRow, pbrParams2) == 128 && offsetof(BucketRow, windDirection) == 144 &&
 				  offsetof(BucketRow, lodMeshCost) == 152 && offsetof(BucketRow, pbrParams3) == 160 && offsetof(BucketRow, pbrParams4) == 176 &&
 				  offsetof(BucketRow, fuzzIndex) == 192 && offsetof(BucketRow, emissiveIndex) == 196 && offsetof(BucketRow, canopyHeight) == 200 &&
-				  offsetof(BucketRow, fuzzRoughness) == 212 && offsetof(BucketRow, occlusionRadius) == 216);
+				  offsetof(BucketRow, fuzzRoughness) == 212 && offsetof(BucketRow, occlusionRadius) == 216 && offsetof(BucketRow, displacementIndex) == 220);
 
 	/**
 	 * @brief The diffuse's texel that tells complex grass (a normal map in the lower half) from plain, as RunGrass.hlsl unpacks it: 10 bits

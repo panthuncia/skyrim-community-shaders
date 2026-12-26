@@ -73,6 +73,15 @@ namespace SceneRenderer
 		std::uint64_t relocationCursor = 0;  // GpuTextures::RelocatedViews
 		std::uint64_t cookie = 1;  // the requests' since the last reset: an answer with another is stale
 		DCLF::GpuTextures::Replies replies{ &WakeSceneTextureReply };  // an answer wakes the scene pump
+		/** @brief The slots that wait for a height map's bounds to be built. They are drawn meanwhile. */
+		struct HeightWaiter
+		{
+			std::shared_ptr<const DCLF::HeightBounds::Pyramid> pyramid;
+			ankerl::unordered_dense::set<std::uint32_t> slots;
+		};
+		ankerl::unordered_dense::map<const DCLF::HeightBounds::Pyramid*, HeightWaiter> heightWaiters;
+		DCLF::HeightBounds::Replies heightReplies{ &WakeSceneTextureReply };
+		std::uint32_t heightSerial = 0;  // HeightBounds::WantedSerial of the last pass
 		Stats stats;
 		Work work;
 

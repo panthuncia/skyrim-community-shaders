@@ -64,6 +64,10 @@ namespace SceneRenderer
 		std::array<ID3D11ShaderResourceView*, Extensions::kFeatureTextureSlots> featureTextures{};
 		// The contributors' own bits, which the shaders read from the material row (MaterialRowHeader::featureFlags).
 		std::uint32_t featureFlags = 0;
+		// The texture slot, plus 1, whose texture is the draw's height map, and the channel of the height. The material's row then
+		// names its bounds (MaterialRowHeader::heightBounds). 0 for a material without parallax.
+		std::uint8_t heightSlot = 0;
+		std::uint8_t heightChannel = 0;
 		// Which shader's SetupMaterial made it, which sets the variable space of vs and ps.
 		std::uint8_t kind = kMaterialKindLighting;
 
@@ -73,7 +77,8 @@ namespace SceneRenderer
 			return vs.SameBits(a_other.vs) && ps.SameBits(a_other.ps) &&
 			       textures == a_other.textures && addressModes == a_other.addressModes &&
 			       filterModes == a_other.filterModes && textureWritten == a_other.textureWritten && featureTextures == a_other.featureTextures &&
-			       featureFlags == a_other.featureFlags && kind == a_other.kind;
+			       featureFlags == a_other.featureFlags && heightSlot == a_other.heightSlot &&
+			       heightChannel == a_other.heightChannel && kind == a_other.kind;
 		}
 	};
 

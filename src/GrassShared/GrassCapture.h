@@ -68,6 +68,7 @@ namespace GrassShared
 			RE::NiSourceTexture* features0 = nullptr;  // null when absent or the default white
 			RE::NiSourceTexture* features1 = nullptr;  // null when absent or the default white
 			RE::NiSourceTexture* emissive = nullptr;   // null when absent or the default black
+			RE::NiSourceTexture* displacement = nullptr;  // null when absent or the default black
 			// TruePBR::GrassPBRConstants, as BSGrassShader_SetupMaterial uploads them.
 			uint32_t flags = 0;
 			float params1[3]{};  // roughness scale, specular level, emissive scale
@@ -75,6 +76,7 @@ namespace GrassShared
 			float params3[4]{};  // fuzz colour rgb, weight
 			float params4[4]{};  // subsurface balance, front and back specular weights, back roughness scale
 			float fuzzRoughness = -1.0f;  // params5.x: negative uses the base roughness
+			float displacementScale = 0.0f;  // params5.y
 		} pbrData;
 
 		enum class Source : uint8_t

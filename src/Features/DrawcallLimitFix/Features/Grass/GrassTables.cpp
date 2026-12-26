@@ -302,7 +302,10 @@ namespace DCLF::Features::Grass
 					{ &BucketRow::featuresIndex, viewOr(source.features0, false) },
 					{ &BucketRow::fuzzIndex, viewOr(source.features1, false) },
 					{ &BucketRow::emissiveIndex, viewOr(source.emissive, false) },
+					{ &BucketRow::displacementIndex, viewOr(source.displacement, false) },
 				};
+				// Without its map the scale is 0 and nothing is displaced.
+				row.Plain().pbrParams1[3] = ViewOf(source.displacement.get()) ? source.displacementScale : 0.0f;
 				for (const auto& [field, view] : maps)
 					if (bound.Ready())
 						bound = BindFollowing(row, field, view);
@@ -337,7 +340,8 @@ namespace DCLF::Features::Grass
 						auto* view = ViewOf(a_texture.get());
 						return views.contains(view ? view : DefaultView(a_normal));
 					};
-					names = names || uses(source.normal, true) || uses(source.rmaos, false) || uses(source.features0, false) || uses(source.features1, false) || uses(source.emissive, false);
+					names = names || uses(source.normal, true) || uses(source.rmaos, false) || uses(source.features0, false) || uses(source.features1, false) || uses(source.emissive, false) ||
+					        uses(source.displacement, false);
 				}
 				if (names) {
 					bucket->bound = false;
@@ -496,7 +500,7 @@ namespace DCLF::Features::Grass
 					(*views)[slot] = { ViewOf(source.diffuse.get()) };
 					if (bucket->key.pbr)
 						(*views)[slot] = { ViewOf(source.diffuse.get()), ViewOf(source.normal.get()), ViewOf(source.rmaos.get()), ViewOf(source.features0.get()),
-							ViewOf(source.features1.get()), ViewOf(source.emissive.get()) };
+							ViewOf(source.features1.get()), ViewOf(source.emissive.get()), ViewOf(source.displacement.get()) };
 				}
 			TextureFeedback::PublishGrassViews(std::move(views));
 		}
