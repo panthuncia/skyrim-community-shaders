@@ -64,8 +64,10 @@ namespace DCLF::Features::Water
 			for (std::size_t h = 0; h < kHeaderRegisters.size(); ++h) {
 				if (!HeadersRead(a_view)) {
 					auto binding = GpuTextures::Get().NullOf(kHeaderKinds[h]);
-					if (binding.index == GpuTextures::kInvalid)
+					if (binding.index == GpuTextures::kInvalid) {
+						Refusals().Report(std::format("a {} batch without a null view for t{}", NameOf(a_view), kHeaderRegisters[h]));
 						return false;
+					}
 					a_run.headerIndices[h] = binding.index;
 					if (binding.owner)
 						a_run.owners.push_back(std::move(binding.owner));
@@ -162,22 +164,25 @@ namespace DCLF::Features::Water
 			Run run;
 			run.view = view;
 			run.owners = std::move(claimedOwners);
-			if (!ReadInputs(view, run, inputs.depthFormat) || !WaterDraws::CanTake(view)) {
+			if (!WaterDraws::CanTake(view)) {
 				WaterDraws::Keep(std::move(run.owners));
 				return;
 			}
-			// The sun's shadow record is the frame's, so it is read once per batch rather than per draw.
-			static Deferred::DirectionalShadowLightData directionalShadow{};
-			if (globals::deferred)
-				globals::deferred->GetDirectionalShadowLightData(directionalShadow);
-			inputs.directionalShadow = &directionalShadow;
-			inputs.physSky = run.physSky;
 			std::vector<Draw> draws;
 			Family::Owners owners;
-			std::string why;
-			if (!Native::BuildScene(inputs, draws, owners, why)) {
-				Refusals().Report(std::format("a {} batch's water", NameOf(view)), why);
-				draws.clear();
+			// Claimed water reads none of these inputs, so a missing one only costs the draws computed here.
+			if (Native::SceneHasPasses(inputs) && ReadInputs(view, run, inputs.depthFormat)) {
+				// The sun's shadow record is the frame's, so it is read once per batch rather than per draw.
+				static Deferred::DirectionalShadowLightData directionalShadow{};
+				if (globals::deferred)
+					globals::deferred->GetDirectionalShadowLightData(directionalShadow);
+				inputs.directionalShadow = &directionalShadow;
+				inputs.physSky = run.physSky;
+				std::string why;
+				if (!Native::BuildScene(inputs, draws, owners, why)) {
+					Refusals().Report(std::format("a {} batch's water", NameOf(view)), why);
+					draws.clear();
+				}
 			}
 			SubmitDraws(run, std::move(draws), std::move(owners), std::move(claimed));
 		}
