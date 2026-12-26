@@ -25,7 +25,7 @@ namespace RenderGraph
 	std::string GeneralFatalAdvice();
 
 	/**
-	 * @brief The one fatal call of the render graph and its ports. Graph mode has no D3D11 fallback, so a failure stops the game here.
+	 * @brief The one fatal call of the render graph and its ports. There is no other renderer to fall back to, so a failure stops the game here.
 	 *
 	 * Logs "[ORG] fatal: <area>: <why>" as critical (tests match "fatal: <area>"), flushes the log, shows a message box and ends the
 	 * process. The box says what happened and what to try, then where the log is, and "<area>: <why>" last, as the technical details.
@@ -60,8 +60,8 @@ namespace RenderGraph
 	org::GraphHost& RequireGraphHost(std::string_view a_area);
 
 	/**
-	 * @brief A latch block named a_name with a_bytes a run (org::LatchBlock::Create). Fatal when it cannot be made: graph mode has no
-	 * path without it.
+	 * @brief A latch block named a_name with a_bytes a run (org::LatchBlock::Create). Fatal when it cannot be made: no pass can
+	 * run without it.
 	 */
 	std::shared_ptr<org::LatchBlock> MakeLatch(std::string a_name, std::uint32_t a_bytes);
 }

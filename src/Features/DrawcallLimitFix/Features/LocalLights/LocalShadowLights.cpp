@@ -203,7 +203,7 @@ namespace DCLF
 					putShadow(selected.light, selected.maskIndex);
 		auto plain = AdoptedPlainLights();
 		const bool blends = plain && SyncPlainLightTrack(*plain);
-		// Without a world driver of CS's (D3D11 mode) one thread runs both sides, and the lights are read where they are used.
+		// Off the render thread, with none adopted yet, the lights are read where they are used.
 		if (!plain && !::RenderGraph::Engine::Native::RenderThread::OnRenderThread())
 			plain = CapturePlainLights(nullptr);
 		if (!plain)

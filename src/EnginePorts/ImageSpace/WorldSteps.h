@@ -105,7 +105,7 @@ namespace RenderGraph::Engine::ImageSpace
 	std::uint32_t EngineSaoLevels();
 
 	/**
-	* @brief The levels the world's SAO draws for the engine's count a_engine: at most kSAO_CAMERAZ's mips. Native mode declares it with
+	* @brief The levels the world's SAO draws for the engine's count a_engine: at most kSAO_CAMERAZ's mips. CS declares it with
 	* Targets::kNativeCameraZLevels, since its size follows the render size.
 	*/
 	std::uint32_t WorldSaoLevels(std::uint32_t a_engine);

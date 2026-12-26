@@ -1,6 +1,6 @@
 #pragma once
 
-// Memory write validation in native mode (BasicRHI::MemCheck, docs/development/render-graph.md "Memory write validation").
+// Memory write validation (BasicRHI::MemCheck, docs/development/render-graph.md "Memory write validation").
 // ORG_MEMCHECK turns it on; builds without CS_ORG_MEMCHECK only log that the switch does nothing.
 
 #include <cstdint>

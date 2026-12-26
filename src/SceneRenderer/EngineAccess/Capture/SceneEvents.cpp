@@ -11,7 +11,6 @@
 #include "SceneRenderer/Extensions/EngineEvents.h"
 #include "SceneRenderer/Extensions/MaterialPorts.h"
 #include "SceneRenderer/Extensions/Registry.h"
-#include "SceneRenderer/Gpu/FrameValueMoves.h"
 #include "SceneRenderer/Gpu/ScenePublish.h"
 #include "SceneRenderer/Gpu/WriterPublish.h"
 #include "SceneRenderer/Observe/Hooks.h"
@@ -191,7 +190,6 @@ namespace SceneRenderer::Scene
 				return;
 			if (auto* object = netimmerse_cast<RE::NiAVObject*>(target)) {
 				ChangeOrder::Push([&] { PushNodeUpdate(object, SceneCapture::NodeRecord::kControllers); }, [&] { PushNode(object); });
-				FrameValueMoves::PushNode(object);
 			} else {
 				// An alpha property has no controllers in its record, and its entries are classified again all the same.
 				ChangeOrder::Push([&] { PushPropertyUpdate(netimmerse_cast<RE::BSShaderProperty*>(target), SceneCapture::PropertyRecord::kControllers); },
@@ -204,7 +202,6 @@ namespace SceneRenderer::Scene
 		{
 			auto* collision = Arg<RE::NiCollisionObject*>(a_event, 0);
 			PushNode(collision->sceneObject);
-			FrameValueMoves::PushNode(collision->sceneObject);
 			WriterPublish::OnHavokNode(collision->sceneObject);
 		}
 
@@ -543,19 +540,12 @@ namespace SceneRenderer::Scene
 				EffectDataShapes::NoteAsked(*property);
 		}
 
-		// Each move key goes to both the scene pass and FrameValues' producer.
-		void PushMoved(const void* a_key)
-		{
-			PushMove(a_key);
-			FrameValueMoves::PushKey(a_key);
-		}
-
 		// SceneWriterFramework's movers, counted by writer slot. Slots 2-4 are reserved for Features/Actors.
 		void OnMoved(const SWF_EventHeader* a_event, std::uintptr_t*, void*)
 		{
 			const auto& event = *reinterpret_cast<const SWF_MovedEvent*>(a_event);
 			static constexpr std::size_t kSlots[] = { 0, 1, 5, 6, 9 };
-			PushMoved(event.key);
+			PushMove(event.key);
 			WriterPublish::OnMoved(event.key, event.writer, event.keyKind);
 			if (event.writer < std::size(kSlots))
 				CountMove(kSlots[event.writer]);
@@ -639,10 +629,8 @@ namespace SceneRenderer::Scene
 												 SceneCapture::GeometryRecord::kDismember);
 			else if (geometry && (fields & SWF_FIELD_MESH))
 				PushGeometryUpdate(geometry, SceneCapture::GeometryRecord::kRenderer);
-			if (fields & SWF_FIELD_TRANSFORM) {
+			if (fields & SWF_FIELD_TRANSFORM)
 				PushNode(node);
-				FrameValueMoves::PushNode(node);
-			}
 			if ((fields & SWF_FIELD_SWITCH_INDEX) && netimmerse_cast<RE::NiSwitchNode*>(node))
 				PushSwitchIndex(node);
 			// A fade node's current fade stored straight, as the engine's fade state machine stores it.
@@ -885,11 +873,9 @@ namespace SceneRenderer::Extensions
 	{
 		if (a_reach != Api::MoveReach::Placements)
 			Scene::PushMove(a_key);
-		if (a_reach != Api::MoveReach::ScenePass) {
-			FrameValueMoves::PushKey(a_key);
-			// A feature's writer reports its move after the write: the object family publishes the movers it names.
+		// A feature's writer reports its move after the write: the object family publishes the movers it names.
+		if (a_reach != Api::MoveReach::ScenePass)
 			WriterPublish::OnReservedMove(a_key);
-		}
 		Scene::CountMove(a_writer.index);
 	}
 }

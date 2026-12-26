@@ -246,8 +246,7 @@ namespace Diagnostics::Sections
 		constexpr std::pair<Segment, const char*> kSegments[] = { { Segment::ZPrepass, "z_prepass" },
 			{ Segment::MainOpaque, "main_opaque" }, { Segment::ShadowView, "shadow_view" }, { Segment::SkyOcclusion, "sky_occlusion" },
 			{ Segment::Reflection, "reflection" }, { Segment::Forward, "forward" }, { Segment::FirstPersonDepth, "first_person_depth" },
-			{ Segment::FirstPerson, "first_person" }, { Segment::WaterMask, "water_mask" }, { Segment::WaterSurface, "water_surface" },
-			{ Segment::TerrainBake, "terrain_bake" } };
+			{ Segment::FirstPerson, "first_person" }, { Segment::TerrainBake, "terrain_bake" } };
 		constexpr std::size_t kSegmentCount = std::size(kSegments);
 		// frames.csv's main opaque pass and sub-range columns: the largest by time over the window.
 		constexpr std::size_t kTopPasses = 8;

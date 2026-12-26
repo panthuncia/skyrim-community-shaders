@@ -79,7 +79,7 @@ namespace RenderGraph::Engine::Skeleton
 		constexpr std::array<std::uint32_t, 9> kColourTargets{ ColourTarget::kMAIN, ColourTarget::kMAIN_COPY, ColourTarget::kMAIN_ONLY_ALPHA,
 			ColourTarget::kNORMAL_TAAMASK_SSRMASK, ColourTarget::kNORMAL_TAAMASK_SSRMASK_SWAP, ColourTarget::kNORMAL_TAAMASK_SSRMASK_DOWNSAMPLED,
 			ColourTarget::kMOTION_VECTOR, ColourTarget::kSHADOW_MASK, ColourTarget::kLOCAL_MAP_SWAP };
-		// Cleared views missing from the RE list. Native mode hands their clears over through Sites::TakeContextColourClear.
+		// Cleared views missing from the RE list. CS hands their clears over through Sites::TakeContextColourClear.
 		constexpr std::array<std::uint32_t, 7> kMoreColourTargets{ ColourTarget::kTEMPORAL_AA_MASK, ColourTarget::kWATER_1, ColourTarget::kWATER_2,
 			ColourTarget::kRAW_WATER, ColourTarget::kUNDERWATER_MASK, ColourTarget::kTEMPORAL_AA_UI_ACCUMULATION_1, ColourTarget::kTEMPORAL_AA_UI_ACCUMULATION_2 };
 		constexpr std::array<std::uint32_t, 6> kDepthTargets{ DepthTarget::kMAIN, DepthTarget::kSHADOWMAPS_ESRAM, DepthTarget::kVOLUMETRIC_LIGHTING_SHADOWMAPS_ESRAM,
@@ -573,7 +573,7 @@ namespace RenderGraph::Engine::Skeleton
 			bool wanted = false;
 			bool tapped = false;  // the copy's run reached its commit
 			bool announced = false;
-			std::uint64_t dropped = 0;  // native mode: copies with no reader
+			std::uint64_t dropped = 0;  // copies with no reader
 		};
 
 		struct SkeletonState
@@ -583,7 +583,7 @@ namespace RenderGraph::Engine::Skeleton
 			bool flushing = false;
 			std::array<GroupState, kGroups> groups;
 			std::array<CopyState, kCopies> copies;
-			RF::DeclaredClient displayFill;  // native mode without Upscaling
+			RF::DeclaredClient displayFill;  // without Upscaling
 			std::map<Target, std::string> noClearPass;  // why a known view has no clear pass, logged once each
 			std::uint64_t shadowMapsFrame = 0;          // the frame whose Main::RenderShadowMaps returned (ShadowMapsReturned)
 		};
@@ -686,7 +686,7 @@ namespace RenderGraph::Engine::Skeleton
 			return found == a_list.end() ? nullptr : &*found;
 		}
 
-		/** @brief The display pair's texture for kMAIN or the main depth in native mode, else empty. */
+		/** @brief The display pair's texture for kMAIN or the main depth, else empty. */
 		FrameAnchors::Texture DisplayTwin(const Target& a_target)
 		{
 			if (a_target.kind == Kind::Colour)
@@ -774,7 +774,7 @@ namespace RenderGraph::Engine::Skeleton
 				logger::info("[ORG] engine skeleton: {} has no clear pass ({}); an engine clear of it is a tap error", TargetName(a_target), a_reason);
 		}
 
-		/** @brief An engine clear graph mode has no pass for. A tap error, and the clear is dropped. */
+		/** @brief An engine clear CS has no pass for. A tap error, and the clear is dropped. */
 		void RefuseEngineClear(const Target& a_target, std::uint32_t a_flags, std::string_view a_why,
 			const std::source_location& a_where = std::source_location::current())
 		{
@@ -1260,7 +1260,7 @@ namespace RenderGraph::Engine::Skeleton
 						continue;
 					auto placed = std::make_shared<ClearSpec>(*spec);
 					placed->name = fmt::format("{}@{}", spec->name, kPlaceNames[place]);
-					// Every place is after the upscale, where native mode's menu scenes draw into the display pair.
+					// Every place is after the upscale, where the menu scenes draw into the display pair.
 					if (auto display = DisplayTwin(target)) {
 						placed->width = display.Width();
 						placed->height = display.Height();
@@ -1497,7 +1497,7 @@ namespace RenderGraph::Engine::Skeleton
 			return refuse("its clear flags have no pass");
 		}
 
-		/** @brief Native mode: a clear with no place is a mismatch and draws nothing. Returns true, the engine's call is taken. */
+		/** @brief A clear with no place is a mismatch and draws nothing. Returns true, the engine's call is taken. */
 		bool NoPlace(const Target& a_target, std::uint32_t a_flags, std::string_view a_why)
 		{
 			const auto& frame = RenderGraph::Frame::Driver::Current();
@@ -1659,7 +1659,7 @@ namespace RenderGraph::Engine::Skeleton
 			const auto index = static_cast<std::size_t>(a_kind);
 			auto& copy = CopyOf(a_kind);
 			auto [source, target] = GraphTexturesOf(a_kind);
-			// In the UI stage a menu scene has drawn into the display pair, in native mode.
+			// In the UI stage a menu scene has drawn into the display pair.
 			if (a_at == CopyAt::Ui)
 				if (auto display = DisplayTwin({ .kind = a_kind == CopyKind::Depth ? Kind::Depth : Kind::Colour,
 						.index = a_kind == CopyKind::Depth ? static_cast<std::uint32_t>(DepthTarget::kMAIN) : static_cast<std::uint32_t>(ColourTarget::kMAIN) }))
@@ -1935,7 +1935,7 @@ namespace RenderGraph::Engine::Skeleton
 		}
 
 		/**
-		* @brief Native mode without Upscaling: kMAIN and main depth copied into the display pair (Targets::DisplayColour, DisplayDepth),
+		* @brief Without Upscaling: kMAIN and main depth copied into the display pair (Targets::DisplayColour, DisplayDepth),
 		* which everything after the upscale reads. The world is the display's size then. With Upscaling loaded its display client fills
 		* the pair, since the upscaler may write it instead.
 		*/

@@ -73,7 +73,6 @@
 #include "RenderGraph/RenderGraphRuntime.h"
 #include "Utils/ImportCallSites.h"
 #include "Vram/BlockTrim.h"
-#include "TextureStreaming/Census.h"
 #include "TextureStreaming/Streamer.h"
 #include "Snapshot/Publication.h"
 #include "Utils/FrameTiming.h"
@@ -389,7 +388,7 @@ struct IDXGISwapChain_Present
 		RenderGraph::Engine::Native::RenderThread::NotePresentEntered();
 		// Nsight Perf passes span one frame's rendering: ended before the overlay and Present, begun after.
 		GpuCounters::OnPresentBegin();
-		// A feature or the engine writing a target field is fatal in graph modes.
+		// A feature or the engine writing a target field is fatal.
 		RenderGraph::Engine::Targets::CheckFields("at the present");
 
 		ZoneScopedN("CS.Present");
@@ -463,7 +462,7 @@ struct IDXGISwapChain_Present
 		// The frame's end, then a_present. HDR Display's deferred composite runs it at its own present, after HDR output.
 		const auto frameEnd = [&](IDXGISwapChain* sc, UINT si, UINT f, const PresentFn& a_present) -> HRESULT {
 			ZoneScopedN("CS.Present.NativeWait");
-			// The UI stage's commit point: just before the present. The capture point comes first in native mode with the UI stage, so
+			// The UI stage's commit point: just before the present. With the UI stage the capture point comes first, so
 			// a screenshot is a pass of the stage (its Capture step, after the overlay).
 			if (FrameAnchors::HeldByStage(FrameAnchors::Anchor::Capture))
 				globals::features::screenshotFeature.ProcessCaptureRequest();
@@ -773,7 +772,7 @@ struct BSShaderRenderTargets_Create
 		if (RenderGraph::Engine::Targets::Probing())
 			return func();
 		static int calls = 0;
-		// Graph modes: after the first set CS owns the targets. A later set only records shapes, and the set's declarations follow.
+		// After the first set CS owns the targets. A later set only records shapes, and the set's declarations follow.
 		const bool laterSet = RenderGraph::Engine::Targets::OwnsSets();
 		if (++calls > 1 && !laterSet)
 			logger::warn("[Hooks] the engine is creating its render targets again (call {}); CS's resources are not made for that", calls);
@@ -782,7 +781,7 @@ struct BSShaderRenderTargets_Create
 		RenderGraph::Engine::Targets::BeginSet();
 		func();
 		RenderGraph::Engine::Targets::EndSet();
-		// State::Setup and ReInit run once a session in graph modes. Features follow their declarations.
+		// State::Setup and ReInit run once a session. Features follow their declarations.
 		if (laterSet)
 			return;
 		globals::ReInit();
@@ -1283,7 +1282,6 @@ namespace Hooks
 		stl::detour_thunk<BSShader_LoadShaders>(REL::RelocationID(101339, 108326));
 		NativeHooks::Reached<BSShader_LoadShaders>();
 
-		TextureStreaming::Census::InstallGameHooks();
 		TextureStreaming::InstallGameHooks();
 		// The engine-on-graph subsystems' game hooks.
 		RenderGraph::Engine::InstallGameHooks();

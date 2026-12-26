@@ -1,6 +1,5 @@
 #pragma once
 
-#include "SceneRenderer/Api/PoseAudit.h"
 #include "SceneRenderer/Gpu/ObjectRecords.h"
 #include "SceneRenderer/Shading/LightingConstants.h"
 #include "Simulation/Publication.h"
@@ -22,6 +21,7 @@ namespace RE
 	class BSShaderMaterial;
 	class BSShaderProperty;
 	class NiAVObject;
+	class TESObjectREFR;
 }
 
 /**

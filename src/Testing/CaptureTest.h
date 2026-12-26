@@ -5,7 +5,7 @@
 /**
  * @brief The test side of the diagnostic capture (src/Diagnostics/Capture/): captures started and cancelled by steps, and sections that fail.
  *
- * Steps run on the game thread in the native modes, and a capture belongs to the render thread. So a step only sends an order, and the
+ * Steps run on the game thread, and a capture belongs to the render thread. So a step only sends an order, and the
  * render thread takes it after its Present. Not in Release builds (CS_RELEASE_PROFILE).
  */
 namespace Testing::CaptureTest

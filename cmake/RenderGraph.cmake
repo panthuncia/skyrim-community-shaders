@@ -2,13 +2,13 @@
 #
 # BasicRHI creates the device, and OpenRenderGraph runs its passes on it in
 # persistent execution. The libraries are built from source with the
-# Vulkan backend, and the D3D12 one with CS_ORG_D3D12 (the native mode's
+# Vulkan backend, and the D3D12 one with CS_ORG_D3D12 (for
 # CS_ORG_BACKEND=d3d12), from the extern/ submodules (BasicRHI, BasicTelemetry,
 # OpenRenderGraph, volk). To build against local changes to those libraries, point
 # CS_ORG_ROOT at another directory with the same side-by-side layout.
 # They are required: every build has the render graph.
 
-# BasicRHI's D3D12 backend too, for the native mode's CS_ORG_BACKEND=d3d12 (src/RenderGraph/Native/D3D12Device.cpp).
+# BasicRHI's D3D12 backend too, for CS_ORG_BACKEND=d3d12 (src/RenderGraph/Native/D3D12Device.cpp).
 # Off builds the Vulkan backend alone; CS_ORG_BACKEND=d3d12 then fails at startup with that reason.
 option(CS_ORG_D3D12 "Build BasicRHI's D3D12 backend for CS_ORG_BACKEND=d3d12" ON)
 set(CS_ORG_ROOT "${CMAKE_SOURCE_DIR}/extern" CACHE PATH
@@ -27,9 +27,9 @@ if(_cs_org_missing)
     message(FATAL_ERROR "Render graph: ${_cs_org_missing} not found under CS_ORG_ROOT=${CS_ORG_ROOT}")
 endif()
 
-# The Vulkan backend always: it is the default. The D3D12 backend with CS_ORG_D3D12, for the
-# native mode's CS_ORG_BACKEND=d3d12. PIX and Tracy GPU zones belong to the host. Streamline: CS owns slInit and the
-# evaluates; native mode's device comes up through BasicRHI's Streamline support (DeviceCreateInfo::streamlineHost), on the
+# The Vulkan backend always: it is the default. The D3D12 backend with CS_ORG_D3D12, for
+# CS_ORG_BACKEND=d3d12. PIX and Tracy GPU zones belong to the host. Streamline: CS owns slInit and the
+# evaluates; the device comes up through BasicRHI's Streamline support (DeviceCreateInfo::streamlineHost), on the
 # fork's headers. BasicRHI's direct Streamline calls resolve to CS's forwarders (Features/Upscaling/StreamlineImports.cpp).
 set(BASICRHI_ENABLE_D3D12 ${CS_ORG_D3D12} CACHE BOOL "" FORCE)
 set(BASICRHI_ENABLE_VULKAN ON CACHE BOOL "" FORCE)

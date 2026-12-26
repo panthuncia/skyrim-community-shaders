@@ -1039,7 +1039,7 @@ namespace FlickerScope
 	bool Start(const Desc& a_desc, std::string& a_error)
 	{
 		if (!RenderGraphRuntime::Get().Host() || !RenderGraph::Engine::Targets::SetDeclared()) {
-			a_error = "FlickerScope runs in the graph modes only";
+			a_error = "FlickerScope needs the engine targets the render graph declares";
 			return false;
 		}
 		auto& pending = Pending();

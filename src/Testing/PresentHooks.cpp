@@ -129,7 +129,7 @@ namespace Testing::PresentHooks
 		auto& s = g_state;
 		const auto& lab = Lab();
 		if (!RenderGraph::Engine::Native::Active() || !globals::d3d::swapChain) {
-			a_error = "presenthook needs a native mode";
+			a_error = "presenthook needs the native swap chain";
 			return false;
 		}
 		if (!lab.Found()) {

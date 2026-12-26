@@ -160,7 +160,7 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws::SideDevice
 		const auto resourceInfo = module ? reinterpret_cast<PFN_dxvkGetInteropResourceInfo>(::GetProcAddress(module, "dxvkGetInteropResourceInfo")) : nullptr;
 		const auto enqueue = module ? reinterpret_cast<PFN_dxvkEnqueueQueueCallback>(::GetProcAddress(module, "dxvkEnqueueQueueCallback")) : nullptr;
 		if (!create || !resourceInfo || !enqueue) {
-			logger::warn("[ORG] foreign draws: the DXVK build has no dxvkCreateDeviceOnVkDevice; other plugins' overlays are not shown in native mode");
+			logger::warn("[ORG] foreign draws: the DXVK build has no dxvkCreateDeviceOnVkDevice; other plugins' overlays are not shown");
 			return nullptr;
 		}
 		DxvkOrgImportDeviceInfo info{};

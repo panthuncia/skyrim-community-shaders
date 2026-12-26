@@ -24,8 +24,7 @@ namespace Snapshot
 		static constexpr BlockId kId = BlockId::CoreFrame;
 
 		/**
-		* @brief The main camera's near and far planes. Graph modes: the world camera's frustum. Plain D3D11: the high actor culler's copy of it,
-		* which the render half makes (one update late).
+		* @brief The main camera's near and far planes: the world camera's frustum, or the engine's own copy while there is none.
 		*/
 		float cameraNear = 0.0f;
 		float cameraFar = 0.0f;

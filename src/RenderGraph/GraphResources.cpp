@@ -485,7 +485,7 @@ namespace GraphResources
 					texture = MakeExportGraph(image.image, wrapped.image, image.graphDesc, a_name);
 					if (!texture) {
 						// The wrap's GPU work may still initialize the image, so it goes once that is done.
-						RenderGraphRuntime::Get().ReleaseAfterD3D11(std::make_shared<rhi::ResourcePtr>(std::move(image.image)));
+						RenderGraphRuntime::Get().ReleaseAfterGpu(std::make_shared<rhi::ResourcePtr>(std::move(image.image)));
 						throw std::runtime_error(fmt::format("it rests in layout {}, which the graph has no equivalent of, or the graph could not import it",
 							static_cast<int>(wrapped.image.layout)));
 					}
@@ -728,7 +728,7 @@ namespace GraphResources
 		d3d11 = nullptr;
 		RenderGraph::ImageRegistry::Retire(graph.get());
 		if (exported && graph)
-			RenderGraphRuntime::Get().ReleaseAfterD3D11(std::move(graph));
+			RenderGraphRuntime::Get().ReleaseAfterGpu(std::move(graph));
 		graph.reset();
 		// The slot's versions keep their textures while a frame or a recording holds them.
 		if (slot)
@@ -1036,7 +1036,7 @@ namespace GraphResources
 		d3d11 = nullptr;
 		RenderGraph::ImageRegistry::Retire(graph.get());
 		if (a_prepared.exported && graph)
-			RenderGraphRuntime::Get().ReleaseAfterD3D11(std::move(graph));
+			RenderGraphRuntime::Get().ReleaseAfterGpu(std::move(graph));
 		graph = a_prepared.resource;
 		d3d11 = std::move(nextD3D11);
 		srv = std::move(nextSrv);
@@ -1336,7 +1336,7 @@ namespace GraphResources
 		uav = nullptr;
 		d3d11 = nullptr;
 		if (Exported() && graph)
-			RenderGraphRuntime::Get().ReleaseAfterD3D11(std::move(graph));
+			RenderGraphRuntime::Get().ReleaseAfterGpu(std::move(graph));
 		graph = a_version->buffer;
 		d3d11 = std::move(nextD3D11);
 		srv = std::move(nextSrv);

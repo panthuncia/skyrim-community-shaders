@@ -493,7 +493,7 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 			return Noted(a_object, ForeignDraws::Plain(a_object));
 		}
 
-		/** @brief Shader resource views go through ShaderResource: native mode reads an engine texture through its mirror. */
+		/** @brief Shader resource views go through ShaderResource: native reads an engine texture through its mirror. */
 		ID3D11ShaderResourceView* Plain(ID3D11ShaderResourceView* a_view) const { return Noted(a_view, ShaderResource(a_view)); }
 
 		template <class T>

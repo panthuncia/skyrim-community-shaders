@@ -3,7 +3,7 @@
 #include <cstdint>
 
 /**
-* @brief The loading screen and the startup logo on the render graph, in the graph modes.
+* @brief The loading screen and the startup logo on the render graph.
 *
 * The engine renders each frame inside Renderer::Lock on one thread at a time: the main thread, the loading loop's serving
 * thread, or the MoviePlayer thread during the startup logo. Whichever thread renders owns the graph's frame work. The one

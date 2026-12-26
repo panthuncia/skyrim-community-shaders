@@ -1,4 +1,4 @@
-// The pre-depth stage's water effects as CS passes, in graph mode.
+// The pre-depth stage's water effects as CS passes.
 //
 // Main::RenderWaterEffects runs the displacement simulation, the flow copies and the underwater mask inside the pre-depth stage's window.
 // How many simulation steps and flow copies a frame makes is the engine's late decision. So a flow copy is a set of instances, all on,

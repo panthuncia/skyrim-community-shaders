@@ -34,7 +34,7 @@ namespace RenderGraph
 	/** @brief Wraps an image for BasicRHI in its resting layout. Null when the layout has no equivalent or the import fails. */
 	rhi::ResourcePtr ImportRawImage(rhi::Device a_device, const NativeImageInfo& a_image, const char* a_name);
 
-	/** @brief D3D12 native mode. A BasicRHI resource over the ID3D12Resource a description carries. Null on failure. */
+	/** @brief D3D12 only. A BasicRHI resource over the ID3D12Resource a description carries. Null on failure. */
 	rhi::ResourcePtr ImportD3D12Resource(rhi::Device a_device, void* a_resource, const char* a_name);
 
 	/** @brief Imports an image as a graph texture whose home state is its resting layout. Sets a_desc.initialLayout. Registers it in

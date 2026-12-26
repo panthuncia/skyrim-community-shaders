@@ -26,7 +26,7 @@ namespace Testing::MenuUnderlay
 		{
 			PostDisplayFn original = nullptr;
 			bool made = false, failed = false;
-			ID3D11VertexShader* vs = nullptr;  // made through the engine's device from outside CS: the side device's in native mode
+			ID3D11VertexShader* vs = nullptr;  // made through the engine's device from outside CS: the side device's
 			ID3D11PixelShader* ps = nullptr;
 			std::atomic<std::uint64_t> draws{ 0 };
 		} g_underlay;
@@ -43,7 +43,7 @@ float4 PSMain() : SV_Target
 }
 )";
 
-		/** @brief The engine's device and context, as other plugins take them: handles in both graph modes. */
+		/** @brief The engine's device and context, as other plugins take them: tripwire handles. */
 		ID3D11Device* EngineDevice()
 		{
 			auto* renderer = RE::BSGraphics::Renderer::GetSingleton();

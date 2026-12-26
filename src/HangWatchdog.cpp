@@ -211,9 +211,7 @@ namespace HangWatchdog
 		/**
 		 * @brief Early in a stall, before the report: each D3D12 queue's first unfinished submission and the fences it waits for. A
 		 * queue held although every fence it waits for has passed its value is held by something outside these fences, or lost its
-		 * wake-up. With CS_HANG_FENCE_KICK=1 those fences are signalled again from the CPU at the value they hold, and the queues are
-		 * described again a second later: a queue that moved had lost its wake-up. The swap chain's present counts are logged
-		 * beside them: counts that stay frozen while presents are queued mean presentation holds the frames.
+		 * wake-up. The swap chain's present counts are logged beside them: counts that stay frozen while presents are queued mean presentation holds the frames.
 		 */
 		void ProbeQueues()
 		{
@@ -225,13 +223,6 @@ namespace HangWatchdog
 				return;
 			logger::warn("[HANG] presents stopped {} s ago; D3D12 queues: {}", kProbeMs / 1000, before);
 			logger::warn("[HANG] presentation: {}", RenderGraph::Engine::Native::DescribePresentation());
-			if (!Switches::On("CS_HANG_FENCE_KICK"))
-				return;
-			logger::warn("[HANG] fence kick: {}", rhi::dx12::DescribeStalledQueues(host->Device(), true));
-			std::this_thread::sleep_for(std::chrono::seconds(1));
-			logger::warn("[HANG] fence kick, a second later: {}", rhi::dx12::DescribeStalledQueues(host->Device(), false));
-			logger::warn("[HANG] presentation, a second later: {}", RenderGraph::Engine::Native::DescribePresentation());
-			spdlog::default_logger()->flush();
 		}
 
 		/**

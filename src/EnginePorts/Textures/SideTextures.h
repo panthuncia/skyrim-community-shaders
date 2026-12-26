@@ -8,7 +8,7 @@
 #include "EnginePorts/Textures/EngineTextures.h"
 
 /**
- * @brief Native mode: other plugins' textures on the engine's materials. A plugin's CreateTexture2D goes to the side device
+ * @brief Other plugins' textures on the engine's materials. A plugin's CreateTexture2D goes to the side device
  * (Tripwire::ForeignDraws), whose textures native cannot read, so a material that names one reads a native copy.
  *
  * It is a copy rather than a native texture from the start, because nothing at CreateTexture2D tells a texture for a material from an

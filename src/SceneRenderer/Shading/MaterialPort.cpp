@@ -7,7 +7,6 @@
 #include "SceneRenderer/Shading/MaterialWrites.h"
 
 #include "SceneRenderer/EngineAccess/Capture/LoadedCapture.h"
-#include "SceneRenderer/EngineAccess/Capture/LoadedCheck.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneCapture.h"
 #include "Snapshot/CopyGroup.h"
 
@@ -184,8 +183,6 @@ namespace SceneRenderer::MaterialPort
 		if (!a_material)
 			return;
 		LoadedCapture::NoteWrite(a_material);
-		if (LoadedCheck::On())
-			LoadedCheck::NoteMaterial(a_material);
 		// Take a count only on an owned material. One still being built has count 0 and is captured later by its attach or a request.
 		auto* material = const_cast<RE::BSShaderMaterial*>(a_material);
 		if (Freed(material)) {

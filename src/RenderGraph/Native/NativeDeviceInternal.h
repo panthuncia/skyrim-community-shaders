@@ -230,7 +230,7 @@ namespace RenderGraph::Engine::Native
 		void EndLabel(rhi::CommandList& a_list);
 
 		/**
-		 * @brief Native mode's one way to submit work outside the graphs: the immediate context's operations, DCLF's commands outside
+		 * @brief Native's one way to submit work outside the graphs: the immediate context's operations, DCLF's commands outside
 		 * its epochs and the present's copy, one at a time in call order, all through ORG's external client (made with the device).
 		 * Each slot has its own descriptors and keeps what its work reads, reused once the context's timeline passes the slot's work.
 		 */
@@ -334,7 +334,7 @@ namespace RenderGraph::Engine::Native
 			bool Done(uint64_t a_value) { return !a_value || timeline->GetCompletedValue() >= a_value; }
 
 			/**
-			 * @brief Releases what finished work kept. A slot is reused only after kSlots more operations, and native mode runs few
+			 * @brief Releases what finished work kept. A slot is reused only after kSlots more operations, and native runs few
 			 * once a scene settles, so without this a slot would keep a replaced version alive until the next load or longer.
 			 */
 			void ReleaseDone()

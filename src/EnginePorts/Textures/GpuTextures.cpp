@@ -26,7 +26,6 @@
 #include "RenderGraph/RenderGraphRuntime.h"
 #include "RenderGraph/ShaderBindings.h"
 #include "RenderGraph/UndeclaredAccess.h"
-#include "TextureStreaming/Census.h"
 #include "EnginePorts/Textures/TextureFeedback.h"
 #include "TextureStreaming/Policy.h"
 #include "TextureStreaming/Streamer.h"
@@ -660,9 +659,8 @@ namespace DCLF
 			return true;
 		}
 
-		static void NoteImported(ID3D11ShaderResourceView* a_view, [[maybe_unused]] std::uint32_t a_sourceTag, [[maybe_unused]] const void* a_image)
+		static void NoteImported([[maybe_unused]] std::uint32_t a_sourceTag)
 		{
-			TextureStreaming::Census::NoteRendererUse(a_view);
 			TracyPlot("CS.DCLF.Texture.ImportSource", static_cast<std::int64_t>(a_sourceTag));
 		}
 
@@ -808,7 +806,7 @@ namespace DCLF
 			if (!a_entry.binding)
 				return Refused(a_entry, Reject::View, std::format("the descriptor of its render graph texture could not be created: {}", DescriptorError(a_context, image, srv)));
 			a_entry.index = a_entry.binding.Index();
-			NoteImported(a_entry.view.get(), a_sourceTag, nullptr);
+			NoteImported(a_sourceTag);
 			return Reject::None;
 		}
 
@@ -839,7 +837,7 @@ namespace DCLF
 			if (graph.owner) {
 				a_entry.graphWindow = std::move(graph.owner);
 				a_entry.index = graph.index;
-				NoteImported(window.get(), a_sourceTag, nullptr);
+				NoteImported(a_sourceTag);
 				return Reject::None;
 			}
 			// The device's own view, behind a tripwire handle.
@@ -879,7 +877,7 @@ namespace DCLF
 				IUnknown* object = structured ? static_cast<IUnknown*>(bufferResource.get()) : view;
 				if (!RenderGraphRuntime::Get().DescribeResource(object, info))
 					return Refused(a_entry, Reject::NotImage,
-						std::format("native mode could not describe its {}: {}", window ? "window" : "view", RenderGraph::Engine::Native::WhyNotDescribed(object)));
+						std::format("native could not describe its {}: {}", window ? "window" : "view", RenderGraph::Engine::Native::WhyNotDescribed(object)));
 				if (info.kind != (structured ? NativeResourceKind::Buffer : NativeResourceKind::Image))
 					return Refused(a_entry, Reject::NotImage, std::format("its view is {} but its GPU resource is kind {}", structured ? "a buffer's" : "an image's", static_cast<int>(info.kind)));
 			}
@@ -960,7 +958,7 @@ namespace DCLF
 					DescriptorError(a_context, viewed, srv),
 					structured ? std::string("a structured buffer") : Describe(info.image)));
 			a_entry.index = a_entry.binding.Index();
-			NoteImported(view, a_sourceTag, structured ? nullptr : reinterpret_cast<const void*>(info.image.image));
+			NoteImported(a_sourceTag);
 			return Reject::None;
 		}
 

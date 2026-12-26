@@ -96,11 +96,10 @@ An **epoch** is a part of the frame that is submitted at once. Epochs, their pas
 | `reflection`, `fp.depth` | hosted by `main.depth` | The water reflection's faces, first person's depth |
 | `terrain-vt` | `depth.committed` | Extended Materials' terrain bake |
 | `main.colour` | `opaque.after` | Cull, sort by pipeline, grass and foliage lighting, colour draws |
-| `water.mask`, `water.surface` | water batches | Water that the colour epoch culled |
 | `forward` | `blended.draw` | Blended objects and refraction |
 | `fp.colour` | `fp.colour-render` | First person's colour |
 
-- **Claims epochs.** The main, forward and water epochs decide the frame's claims (`EpochDef::claims`): a frame that claims an object must run the epoch
+- **Claims epochs.** The main and forward epochs decide the frame's claims (`EpochDef::claims`): a frame that claims an object must run the epoch
   that draws it.
 - **A hosted epoch** has no submission of its own. Its passes sit in its host's, and the host has a recording for each combination of hosted
   epochs. Why: an epoch of its own costs entry and exit barriers and copies in every frame it draws.
@@ -830,14 +829,13 @@ then reads a finished placement row.
 
 ### Deferred ranges
 
-Objects that the colour epoch culls once and a later epoch draws (`SceneRenderer/Api/DeferredRanges.h`). Water uses both ranges: range 0 is its mask (epoch
-`water.mask`) and range 1 its surface (`water.surface`).
+Objects that the colour epoch culls once and the passes of a CS stage draw later (`SceneRenderer/Api/DeferredRanges.h`). Water uses both ranges: range 0 is its mask
+and range 1 its surface. The deferred+water stage draws them, and under water the sun stage draws the surface.
 
 - A water object is in no depth pass, so it is not in the depth pyramid either.
 - The draws are plain indirect draws, one per pipeline and stencil reference, because the reference cannot change inside one indirect draw.
 - A registration can name several target sets and a second program (water's surface seen from below). All pipelines are built before the object joins, and the
-  submission chooses.
-- With nobody registering the ranges, both epochs are dormant.
+  water batch chooses.
 
 ### Decals and pass layers
 

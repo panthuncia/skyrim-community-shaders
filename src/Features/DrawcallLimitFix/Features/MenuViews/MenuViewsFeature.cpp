@@ -1,4 +1,4 @@
-// MenuViews: the detours that put CS's menu scenes in place of the engine's renders (graph mode).
+// MenuViews: the detours that put CS's menu scenes in place of the engine's renders.
 
 #include "Features/DrawcallLimitFix/Features/FirstPerson/FirstPerson.h"
 #include "Features/DrawcallLimitFix/Features/MenuViews/MenuScenes.h"

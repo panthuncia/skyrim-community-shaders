@@ -5,7 +5,7 @@
 // An instance watches one per-frame texture on the render graph. It keeps a short ring of analysis frames on the GPU, aligns them
 // to one view, tests every pixel for change that leaves and comes back within maxHold frames, gates the result per 8x8 cell against
 // a noise floor learnt per cell, and reads back only a header and the flagged cells. A CPU worker groups the cells into events and
-// writes <run>/flickerscope/<name>/events.jsonl. Graph modes only; not in Release builds. It depends on no feature: the test steps
+// writes <run>/flickerscope/<name>/events.jsonl. Not in Release builds. It depends on no feature: the test steps
 // (flicker-scope, flicker-scope-stop) and the scene-ready tap are its only ways in.
 
 #if !defined(CS_RELEASE_PROFILE)

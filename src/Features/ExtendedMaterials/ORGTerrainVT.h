@@ -14,7 +14,7 @@
 #include <vector>
 
 /**
- * @brief Extended Materials' terrain virtual texture and LOD terrain data on the render graph, in graph modes.
+ * @brief Extended Materials' terrain virtual texture and LOD terrain data on the render graph.
  *
  * TerrainPages decides on a lane what to show and bake; this port owns the GPU side.
  * The loaded land of a page comes from Drawcall Limit Fix, which draws it into a layer of LandTarget after its depth pass
@@ -26,7 +26,7 @@
  * - cs.emat.terrain-vt.feedback, at DeferredPasses: marks the pages the scene depth needs and reads them back
  *   (TakeFeedback), some frames later.
  * The pool, page table, LOD data and constants are persistent and published, so Drawcall Limit Fix's epochs read them by id.
- * Render thread. In graph mode any failure is fatal.
+ * Render thread. Any failure is fatal.
  */
 class ORGTerrainVT : public RenderGraph::Port<ORGTerrainVT>
 {
@@ -130,7 +130,7 @@ public:
 	/** @brief Render thread, once TileRows changed: notes the new textures' bytes. */
 	void PoolChanged();
 
-	/** @brief At SetupResources in graph mode, while Extended Materials' EnableTerrainVT is on: makes the resources, programs and clients. */
+	/** @brief At SetupResources while Extended Materials' EnableTerrainVT is on: makes the resources, programs and clients. */
 	void Setup();
 
 	/**

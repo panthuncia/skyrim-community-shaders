@@ -699,9 +699,8 @@ namespace RenderGraph::Engine::Native::RenderThread
 		// A deactivated game (Main::SetActive(false), which bAlwaysActive prevents) draws nothing: the engine's message loop skips
 		// Main::Update and sleeps 50 ms a pass. The render thread renders the last snapshot at that pace instead of at full rate.
 		if (t_renderThread) {
-			static const bool s_pace = !Switches::Off("CS_NATIVE_INACTIVE_PACE");
 			static bool s_inactive = false;
-			const bool inactive = s_pace && g_deactivated.load(std::memory_order_acquire);
+			const bool inactive = g_deactivated.load(std::memory_order_acquire);
 			if (inactive != std::exchange(s_inactive, inactive))
 				logger::info("[ORG native] render thread: the game is {}", inactive ? "deactivated; rendering every 50 ms, as the engine's loop passes" : "active again");
 			if (inactive) {

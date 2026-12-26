@@ -58,7 +58,7 @@ namespace RenderGraph
 
 namespace ORGPostChain
 {
-	/** @brief The scene the chain works on: kMAIN, which after the upscale is the display pair's colour in native mode. */
+	/** @brief The scene the chain works on: kMAIN, which after the upscale is the display pair's colour. */
 	FrameAnchors::Texture SceneMain();
 
 	/** @brief For every effect together, per run. */

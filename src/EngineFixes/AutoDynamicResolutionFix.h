@@ -23,7 +23,7 @@ struct AutoDynamicResolutionFix : EngineFix
 /**
  * @brief Clears bEnableAutoDynamicResolution:Display once the INIs are read, and reports the engine's dynamic resolution state.
  *
- * Native mode never writes the engine's ratios or lock, so they keep the values the engine started with. They are expected to
+ * CS never writes the engine's ratios or lock, so they keep the values the engine started with. They are expected to
  * be 1: if they are not, they are set to 1 here, so engine code native still runs (FaceGen texture updates, engine viewports)
  * draws at full size.
  */

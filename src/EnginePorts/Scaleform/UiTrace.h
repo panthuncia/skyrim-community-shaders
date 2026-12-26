@@ -17,7 +17,7 @@ namespace RenderGraph::Engine::Scaleform
 }
 
 /**
- * @brief The UI trace for the DCLF capture's ui/ folder (native mode): what became of every UI draw of a few presents.
+ * @brief The UI trace for the DCLF capture's ui/ folder: what became of every UI draw of a few presents.
  *
  * While it records, the replay (Renderer.cpp) and the graph path (Passes.cpp) report each stream, display, draw, left-out draw,
  * texture and segment, and the commit reports what each texture resolved to. Write() turns that into CSV tables, a summary,
@@ -34,7 +34,7 @@ namespace RenderGraph::Engine::Scaleform::UiTrace
 	/** @brief Whether the trace records now. Any thread. */
 	inline bool On() { return Detail::on.load(std::memory_order_relaxed); }
 
-	/** @brief Records the UI replays of the next a_presents presents. Native mode only; does nothing elsewhere. */
+	/** @brief Records the UI replays of the next a_presents presents. */
 	void Begin(std::uint32_t a_presents);
 
 	/** @brief Counts a present while recording. Returns true at the present that ends the recording. */

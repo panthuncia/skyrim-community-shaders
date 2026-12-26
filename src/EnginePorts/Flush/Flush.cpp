@@ -550,7 +550,7 @@ namespace RenderGraph::Engine::Flush
 		Tripwire::SetContextObserver(&Observe);
 		MainTick::Add("Engine draw census", [] { Tick(); });
 		config.installed = true;
-		logger::info("[ORG] engine draws: the engine's context keeps binds and drops draws (graph mode), reports every {} frames", kReportFrames);
+		logger::info("[ORG] engine draws: the engine's context keeps binds and drops draws, reports every {} frames", kReportFrames);
 		logger::info("[ORG] engine draws: a dropped engine draw is {}, and a game draw outside the draw functions is {} (CS_ORG_ENGINE_DRAW_TAP=1, CS_ORG_ENGINE_CENSUS_TAP=0)",
 			EngineDrawTap() ? "an EngineDraw tap error" : "logged (of grass or tree LOD groups: an EngineDraw tap error)", EngineCensusTap() ? "an EngineDraw tap error" : "logged");
 	}

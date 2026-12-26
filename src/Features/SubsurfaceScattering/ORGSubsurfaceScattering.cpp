@@ -1,7 +1,6 @@
 #include "ORGSubsurfaceScattering.h"
 
 #include "RenderGraph/Fatal.h"
-#include "Utils/Switches.h"
 
 // volk must precede every Vulkan header in this translation unit.
 #include <rhi_interop_vulkan.h>
@@ -294,11 +293,9 @@ void ORGSubsurfaceScattering::Setup(const D3D11_TEXTURE2D_DESC& a_desc)
 			desc.Height = render.height;
 			return desc;
 		};
-		// Both are Transient, so they may share memory with others. CS_ORG_SSS_KEEP_APART=1 gives the albedo-free copy its own.
-		const bool keepApart = Switches::On("CS_ORG_SSS_KEEP_APART");
+		// Both are Transient, so they may share memory with others.
 		fixed->diffuseNoAlbedo = DeclareTexture2D("SSS::DiffuseNoAlbedo", SizedDesc2D{ DependsOn(Vars::RenderSize()), onRender },
-			keepApart ? GraphResources::Options{ .lifetime = GraphResources::Lifetime::History, .birth = Birth::Zero() } :
-						GraphResources::Options{ .lifetime = GraphResources::Lifetime::Transient });
+			GraphResources::Options{ .lifetime = GraphResources::Lifetime::Transient });
 		fixed->blurTemp = DeclareTexture2D("SSS::BlurHorizontalTemp", SizedDesc2D{ DependsOn(Vars::RenderSize()), onRender },
 			GraphResources::Options{ .lifetime = GraphResources::Lifetime::Transient },
 			ExistsWhen(DependsOn(settings.SSMode), [](const Inputs& a_in) { return ModeOf(a_in.Get(globals::features::subsurfaceScattering.settings.SSMode)) != kBurley; }));

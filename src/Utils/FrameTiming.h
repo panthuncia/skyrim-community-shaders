@@ -7,8 +7,8 @@
 /**
  * @brief Frame timing at the points that define it, for the performance overlay.
  *
- * The present interval is stamped where a frame is handed to the swap chain: native mode's present on the submission thread, the
- * Present hook's call elsewhere. The game update interval is stamped at each main-loop pass. The CPU time of the main, render and submission threads comes from their cycle counters. Main-loop
+ * The present interval is stamped where a frame is handed to the swap chain: the present on the submission thread, or the
+ * Present hook's call without one. The game update interval is stamped at each main-loop pass. The CPU time of the main, render and submission threads comes from their cycle counters. Main-loop
  * passes and lane steps are counted where the lane runs them, so the overlay can set them beside the rendered frames.
  */
 namespace FrameTiming
@@ -18,7 +18,7 @@ namespace FrameTiming
 	{
 		Main,
 		Render,  // the thread that runs the Present hook: the native render thread, else the main thread
-		Submit,  // native mode's submission thread
+		Submit,  // the submission thread
 		Count
 	};
 

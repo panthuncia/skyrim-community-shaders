@@ -54,7 +54,7 @@ namespace RenderGraph::Engine::ImageSpace
 	const GameInputs* SnapshotInputs();
 
 	/**
-	* @brief Native mode: the adopted snapshot's world settings (the RenderWorld scopes' INI values, switches and portal fog), which
+	* @brief The adopted snapshot's world settings (the RenderWorld scopes' INI values, switches and portal fog), which
 	* the native scopes draw from, so the frame's description at Begin reads the same values. Null as SnapshotInputs. Render owner.
 	*/
 	const WorldSettings* SnapshotWorld();
@@ -207,7 +207,7 @@ namespace RenderGraph::Engine::ImageSpace
 	/** @brief Effects11's graph chain writes its adaptation into both parities. Render owner. */
 	AdaptedLuminancePair AdaptedLuminanceTargets();
 
-	/** @brief Native mode, world chain HDR effect only: kMAIN before the tonemap and the final target after. False elsewhere. Render owner. */
+	/** @brief World chain HDR effect only: kMAIN before the tonemap and the final target after. False elsewhere. Render owner. */
 	bool ChainTonemapTargets(TonemapTargets& a_out);
 
 	/**

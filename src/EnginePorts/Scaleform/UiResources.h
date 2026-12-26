@@ -13,9 +13,9 @@ namespace RE
 }
 
 /**
- * @brief CS's own GTexture and GRenderTarget objects for native mode, and the renderer state behind them (video mode, uploads).
+ * @brief CS's own GTexture and GRenderTarget objects, and the renderer state behind them (video mode, uploads).
  *
- * The D3D1x renderer's texture and target slots are CS's in native mode. GFx gets CS objects with GTextureD3D1x's and
+ * The D3D1x renderer's texture and target slots are CS's. GFx gets CS objects with GTextureD3D1x's and
  * GRenderTargetD3D1x's field layout (so code that reads those fields keeps working) and a CS vtable built from the D3D1x one:
  * the D3D1x functions are CS ports, the GFx base functions (user data, change handlers) stay GFx's. Objects are refcounted the
  * GFx way (+0x08, slot 0 deletes) and live as long as GFx holds them.
@@ -29,7 +29,7 @@ namespace RE
  */
 namespace RenderGraph::Engine::Scaleform::UiResources
 {
-	/** @brief Builds the vtables from the D3D1x ones. Native mode, before the renderer makes its first texture. */
+	/** @brief Builds the vtables from the D3D1x ones. Call it before the renderer makes its first texture. */
 	void Install();
 
 	/** @brief GTextureD3D1x's layout, which CS's texture keeps. */
@@ -170,7 +170,7 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 
 	/**
 	 * @brief Diagnostic: every live CS texture as a CSV table (ui/resources.csv): its creation, data, size, references, uploads
-	 * and what native mode knows of its D3D11 texture. Any thread; takes the registry's and the upload queue's locks.
+	 * and what native knows of its D3D11 texture. Any thread; takes the registry's and the upload queue's locks.
 	 */
 	std::string CensusCsv();
 

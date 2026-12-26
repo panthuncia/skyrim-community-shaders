@@ -42,7 +42,7 @@ namespace RenderGraph::Engine
 		Skeleton::Install();
 		ImageSpace::Install();
 		Scaleform::Install();
-		// Native mode installs it with the feature off too.
+		// CS installs it with the feature off too.
 		ORGVolumetricLighting::Install();
 	}
 

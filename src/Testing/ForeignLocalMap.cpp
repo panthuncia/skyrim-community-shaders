@@ -319,7 +319,7 @@ float4 PSShow(V i) : SV_Target
 	{
 		auto& s = S();
 		if (!RenderGraph::Engine::Native::Active() || !Tripwire::EngineDevice() || !Tripwire::EngineContext())
-			return Fail("it needs a native mode");
+			return Fail("the native device or context is missing");
 		const auto costs = DrawcallLimitFix::GetPluginLocalMaps();
 		s.askedAtStart = costs.asked;
 		s.drawnAtStart = costs.drawn;

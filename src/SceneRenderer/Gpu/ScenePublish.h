@@ -244,7 +244,7 @@ namespace SceneRenderer::ScenePublish
 	/** @brief a_node's kind if the portal culls act on it. By its vtable, which tells the exact class. Any thread. */
 	std::optional<GateNode::Kind> GateKindOf(const RE::NiAVObject& a_node);
 
-	/** @brief What an in-world attach reads of one node, beside the capture's records (LoadedCheck). */
+	/** @brief What an in-world attach reads of one node, beside the capture's records. */
 	struct SeedNode
 	{
 		float bound[4]{};  // worldBound centre and radius

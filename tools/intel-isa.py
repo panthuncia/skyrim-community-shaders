@@ -3,7 +3,7 @@
 
     python tools/intel-isa.py CS-Capture-....zip [--out DIR] [--platform xehpg|xe2|xelp]
 
-An Intel GPU capture (docs/dclf-test-build.md) holds, for a few pipelines, the data of a Vulkan pipeline cache with only that pipeline in
+An Intel GPU capture (docs/development/diagnostic-capture.md) holds, for a few pipelines, the data of a Vulkan pipeline cache with only that pipeline in
 it (intel/isa/*.bin). Intel's driver stores the machine code there as is, in a layout it does not document. Each stage's code is found by
 its length: the capture's log has the driver's instruction count of every stage (the PipelineStats lines), and only a run of that many
 valid instructions with the marks of a whole stage is taken.

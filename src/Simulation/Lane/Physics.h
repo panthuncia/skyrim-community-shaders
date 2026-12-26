@@ -19,9 +19,7 @@
 *   Contact results written on the step's thread (the player's water state and underwater camera, collision damage and trap
 *   hits on the player, telekinesis contacts) reach game code at the join, up to one lane period (16.7 ms at 60 Hz) later than
 *   without the lane.
-* CS_HAVOK_PROBES=1 adds diagnostics: the step's length and its parts, the world lock's users by thread and caller, contact
-* callbacks by thread, keyframed-body and body-setter calls, and with CS_HAVOK_WATCH=1 data breakpoints on a few bodies and the
-* step time. Tables go to the log at each test mark and at exit.
+* Its counters (the step's length and parts, the input set, the waits) go to the log at each test mark and at exit.
 */
 namespace Simulation::Physics
 {
@@ -92,7 +90,7 @@ namespace Simulation::Physics
 	*/
 	void Install();
 
-	/** @brief At kDataLoaded: the listener hooks and the test command. */
+	/** @brief At kDataLoaded: decides TailStepAllowed from the loaded plugins, and sets up the plugin lease. */
 	void OnDataLoaded();
 
 	/**
@@ -102,6 +100,6 @@ namespace Simulation::Physics
 	 */
 	void OnLaneStepTime() noexcept;
 
-	/** @brief Main thread, a test mark: logs the segment's tables and starts a new segment named a_label. */
+	/** @brief Main thread, a test mark: logs the segment's counters and starts a new segment named a_label. */
 	void Mark(std::string_view a_label);
 }

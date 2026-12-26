@@ -326,15 +326,14 @@ namespace SceneRenderer
 						inputs.push_back(hostedFragment);
 						hosted |= 1u << h;
 					}
-			// With the CPU pipeline, epochs without CPU pipeline passes have nothing to record. Nor has a dormant epoch.
+			// With the CPU pipeline, epochs without CPU pipeline passes have nothing to record.
 			// Nor has an epoch without a graph: the host drops a request for it until its first build, which posts new inputs.
 			const bool hasGraph = producer.inputs.epochBuilds[static_cast<std::size_t>(traits.segment)] != 0;
-			if (!recordable || !shapeFragment || traits.hostedBy != kNoEpoch || traits.dormant || !hasGraph ||
+			if (!recordable || !shapeFragment || traits.hostedBy != kNoEpoch || !hasGraph ||
 				(producer.inputs.cpuPipeline && !CpuPipelineRecords(e))) {
 				whyEmpty[e] = !recordable              ? "nothing records: no host, or no async epochs" :
 				              !shapeFragment           ? "it has no shape" :
 				              traits.hostedBy != kNoEpoch ? "it is recorded in its host's" :
-				              traits.dormant           ? "it is dormant" :
 				              !hasGraph                ? "it has no graph yet" :
 				                                         "it has no CPU pipeline passes to record";
 				draft.Set(slot, nullptr);

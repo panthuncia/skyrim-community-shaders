@@ -1,4 +1,4 @@
-// Frame anchors: which thread is the main thread, and which thread owns rendering in the graph modes.
+// Frame anchors: which thread is the main thread, and which thread owns rendering.
 
 // volk must precede every Vulkan header in this translation unit.
 #include <rhi_interop_vulkan.h>
@@ -8,7 +8,6 @@
 #include "RenderGraph/FrameClock.h"
 
 #include "Diagnostics/History/MenuTimes.h"
-#include "EngineZones.h"
 #include "Globals.h"
 #include "RenderGraph/Frame/BoundaryCheck.h"
 #include "RenderGraph/Frame/Declare.h"
@@ -73,7 +72,7 @@ namespace FrameAnchors
 	namespace
 	{
 		std::atomic<DWORD> mainThread{ 0 };
-		// In the graph modes, the thread that owns rendering. 0 means the main thread, before the first claim.
+		// The thread that owns rendering. 0 means the main thread, before the first claim.
 		std::atomic<DWORD> renderOwner{ 0 };
 		std::atomic<std::uint64_t> ownerChanges{ 0 };
 

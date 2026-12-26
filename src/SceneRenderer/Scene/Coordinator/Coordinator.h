@@ -899,7 +899,7 @@ namespace SceneRenderer
 		Placement MergeWrite(RE::BSGeometry* a_geometry, Tracked& a_tracked, EvalResult& a_result, PartTimer& a_timer, Ineligible& a_bucket);
 		/**
 		 * @brief Names an object the main passes do not take for a lasting reason, or another shader's object no family claims, since
-		 * nothing else draws it. In graph modes a visible one is also noted as dropped (NoteDropped). a_shadowOnly: its shadow has a record.
+		 * nothing else draws it. A visible one is also noted as dropped (NoteDropped). a_shadowOnly: its shadow has a record.
 		 */
 		Placement Refuse(RE::BSGeometry* a_geometry, Ineligible a_reason, bool a_shadowOnly);
 		/** @brief Reports a geometry left out for a_reason, a fixed phrase, unless it is hidden. */

@@ -5,7 +5,7 @@
 // the engine's stores, so DCLF's mirror keeps the weapon hidden: the left-hand weapon is missing from its
 // sheath. This file reports such shows to SWF on the mod's behalf: each child attached hidden is compared with its live bit at each
 // idle main tick until it changes or a few seconds pass. The mod could instead show the weapon with SWF's
-// Write(SWF_WRITE_HIDDEN) (external-mod-requirements.md), and this file would go.
+// Write(SWF_WRITE_HIDDEN) (docs/development/mod-compatibility.md), and this file would go.
 
 namespace Compat::SimpleDualSheath
 {

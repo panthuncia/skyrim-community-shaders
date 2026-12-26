@@ -96,7 +96,7 @@ struct RenderGraphRuntime::Impl
 	// ReleaseAtFrameEnd's owners, from any thread.
 	std::mutex frameEndLock;
 	std::vector<std::shared_ptr<const void>> frameEndReleases;
-	// ReleaseAfterD3D11: an owner is freed once every graph submission made before its release completes.
+	// ReleaseAfterGpu: an owner is freed once every graph submission made before its release completes.
 	// Work on the graphics queue that the host does not number must also finish before the owner goes.
 	struct NativeRelease
 	{

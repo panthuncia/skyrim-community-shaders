@@ -541,7 +541,7 @@ namespace RenderGraph::Engine::Constants
 		};
 
 		/**
-		* @brief The engine's pool buffers, answered from CS memory in graph mode. Each has two copies: a discard map takes the other
+		* @brief The engine's pool buffers, answered from CS memory. Each has two copies: a discard map takes the other
 		* one, so the last mapping stays readable until the map after next, as BufferContents and DCLF's mirror expect.
 		* Runs on whichever thread drives the immediate context, under Renderer::Lock.
 		*/
@@ -570,14 +570,14 @@ namespace RenderGraph::Engine::Constants
 				if (a_type == D3D11_MAP_WRITE_DISCARD)
 					pool->current ^= 1u;
 				else if (a_type != D3D11_MAP_WRITE_NO_OVERWRITE)
-					RenderGraph::Fatal("engine constants", fmt::format("the engine mapped a pool constant buffer with map type {}, which graph mode has no D3D11 buffer for", static_cast<int>(a_type)));
+					RenderGraph::Fatal("engine constants", fmt::format("the engine mapped a pool constant buffer with map type {}, which CS does not answer", static_cast<int>(a_type)));
 				pool->mapped = true;
 				a_out->pData = pool->copies[pool->current].get();
 				a_out->RowPitch = a_out->DepthPitch = pool->byteWidth;
 				return true;
 			}
 
-			/** @brief Only for a map this answered, so a map made before graph mode took over goes on to D3D11. */
+			/** @brief Only for a map this answered, so a map made before the pools were taken over goes on to the context. */
 			bool Unmap(ID3D11Resource* a_resource, UINT a_subresource)
 			{
 				if (a_subresource != 0)
@@ -650,7 +650,7 @@ namespace RenderGraph::Engine::Constants
 				std::ranges::sort(made, {}, &Pool::key);
 				pools = std::move(made);
 				built.store(true, std::memory_order_release);
-				logger::info("[ORG] engine constants: the engine's {} pool constant buffers are answered from CS memory in graph mode", pools.size());
+				logger::info("[ORG] engine constants: the engine's {} pool constant buffers are answered from CS memory", pools.size());
 				return true;
 			}
 

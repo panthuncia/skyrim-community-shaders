@@ -114,7 +114,6 @@ namespace FrameAnchors
 			bool switchesEverySlot = false;
 			std::uint32_t worldSteps = 0;
 			Table::SegmentList commitBefore{};
-			Table::SegmentList commitBeforeIfStaged{};
 		};
 
 		constexpr std::array<DeclaredInfo, kDeclared> DeclaredFromTable()
@@ -123,7 +122,7 @@ namespace FrameAnchors
 			for (std::uint32_t d = 0; d < kDeclared; ++d) {
 				const auto& stage = Table::CsStage(d);
 				out[d] = { RenderGraphRuntime::StageSegment(d), stage.steps.data(), Table::StepCount(stage), stage.names, stage.opensLast, stage.switchesEverySlot,
-					stage.worldSteps, stage.commitBefore, stage.commitBeforeIfStaged };
+					stage.worldSteps, stage.commitBefore };
 			}
 			return out;
 		}

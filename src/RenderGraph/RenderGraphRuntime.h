@@ -54,8 +54,8 @@ namespace org
 /**
 * @brief OpenRenderGraph on BasicRHI's own device.
 *
-* Graph outputs reach D3D11 as wrappers over graph objects (WrapBuffer, WrapTexture). Game resources the graph reads are
-* described through DescribeResource.
+* The engine and other plugins see graph outputs as D3D11 handles over graph objects (WrapBuffer, WrapTexture). Game
+* resources the graph reads are described through DescribeResource.
 * The header stays free of ORG, BasicRHI and Vulkan includes, since those need volk ahead of any Vulkan header.
 */
 class RenderGraphRuntime
@@ -73,8 +73,6 @@ public:
 		Forward, // Drawcall Limit Fix's forward epoch: blended Lighting, at the engine's blended draw after the composite
 		FirstPersonDepth, // Drawcall Limit Fix's first-person depth, at RenderDepth's first-person draw, before kPOST_ZPREPASS_COPY
 		FirstPerson, // Drawcall Limit Fix's first-person colour, at Main::RenderFirstPersonView's accumulator render
-		WaterMask,     // Drawcall Limit Fix's water mask, at the engine's water mask batch in FinishAccumulating
-		WaterSurface,  // Drawcall Limit Fix's water surface, at the engine's water batch in FinishAccumulatingPostResolveDepth
 		TerrainBake,   // Drawcall Limit Fix's land for Extended Materials' terrain virtual texture, after its depth, in frames that bake pages
 		// The CS stages' epochs, one per RenderGraph::Frame::SegmentId in that order.
 		Declared,
@@ -140,7 +138,7 @@ public:
 	 */
 	void JoinLateRecording();
 
-	/** @brief Where the engine's static vertex and index buffers lie (Engine/Buffers/EngineBuffers.h). Null while inactive. Any thread. */
+	/** @brief Where the engine's static vertex and index buffers lie (EnginePorts/Buffers/EngineBuffers.h). Null while inactive. Any thread. */
 	org::RangePool* GeometryPool();
 
 	/** @brief The host's build manager. Null before the host exists. Request rebuilds through RenderGraph::Builds instead. */
@@ -286,9 +284,9 @@ public:
 	* and until ORG's frontier taken now is reached (org::FrameArena::ReleaseAfterGpu): every queue ORG knows, the compute and copy
 	* queues and the uploader's included.
 	*/
-	void ReleaseAfterD3D11(std::shared_ptr<const void> a_owner);
+	void ReleaseAfterGpu(std::shared_ptr<const void> a_owner);
 
-	/** @brief Any thread. Holds a_owner until the frame ends, then until the GPU finishes the work made by then (ReleaseAfterD3D11).
+	/** @brief Any thread. Holds a_owner until the frame ends, then until the GPU finishes the work made by then (ReleaseAfterGpu).
 	* Freed at once when inactive. */
 	void ReleaseAtFrameEnd(std::shared_ptr<const void> a_owner);
 
@@ -377,9 +375,9 @@ private:
 	void NoteFrameBegin(std::uint64_t a_frame);
 	/** @brief The host's thread, when an epoch completes: moves the frame clock's gpuCompleted forward to a_frame. */
 	static void NoteGpuCompleted(std::uint64_t a_frame);
-	/** @brief Every frame, drops ReleaseAfterD3D11 owners whose GPU work completed. Render thread. */
-	void ServiceD3D11Releases();
-	/** @brief An epoch failed to build or prepare. Graph mode has no other path for its work. */
+	/** @brief Every frame, drops ReleaseAfterGpu owners whose GPU work completed. Render thread. */
+	void ServiceReleases();
+	/** @brief An epoch failed to build or prepare. Its work has no other path. */
 	[[noreturn]] void OnEpochFailed(std::uint32_t a_epoch, const std::string& a_error);
 	/** @brief Runs a host build call. A throw is fatal. */
 	bool GuardedBuild(const std::function<bool()>& a_build);

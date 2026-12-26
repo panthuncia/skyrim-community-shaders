@@ -7,7 +7,7 @@
 #include "RenderGraph/Native/RenderScene.h"
 
 #include "Deferred.h"
-#include "EngineZones.h"
+#include "Utils/EngineCalls.h"
 #include "Features/DrawcallLimitFix/Features/FirstPerson/FirstPerson.h"
 #include "Features/DrawcallLimitFix/Features/Shadows/Native/LightSet.h"
 #include "Features/LightLimitFix.h"
@@ -65,7 +65,7 @@ namespace RenderGraph::Engine::Native::Scene
 		};
 
 		/**
-		* @brief A call of Main::RenderPlayerView (SE, AE and AE 1.7.104 offsets): the function its CALL leads to, past the engine-render detector's
+		* @brief A call of Main::RenderPlayerView (SE, AE and AE 1.7.104 offsets): the function its CALL leads to, past a diagnostic's counting
 		* stub. Each is CS's hook chain in native, which enters no engine function. A point still leading to the engine's own function (a
 		* feature that did not hook it) is logged once: the engine's function then runs, as it did inside RenderPlayerView. A point marked
 		* PointTarget::Engine is meant to call the engine's function and is not logged.
@@ -73,7 +73,7 @@ namespace RenderGraph::Engine::Native::Scene
 		template <class F>
 		F Point(std::uint32_t a_se, std::uint32_t a_ae, std::uint32_t a_ae17, const char* a_what, PointTarget a_expected = PointTarget::Hook)
 		{
-			const auto target = EngineZones::CallTarget(PlayerView() + Util::VersionedRelocation::Select(a_se, a_ae, a_ae17));
+			const auto target = Util::EngineCallTarget(PlayerView() + Util::VersionedRelocation::Select(a_se, a_ae, a_ae17));
 			const auto text = REL::Module::get().segment(REL::Segment::textx);
 			if (a_expected == PointTarget::Hook && target >= text.address() && target < text.address() + text.size()) {
 				static Util::ReasonLog log("[ORG native] skeleton: a point of Main::RenderPlayerView is not hooked, so the engine's function runs");

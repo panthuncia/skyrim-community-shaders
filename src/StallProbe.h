@@ -1,7 +1,6 @@
 #pragma once
 
 #include <array>
-#include <chrono>
 #include <cstdint>
 #include <string>
 #include <string_view>
@@ -21,7 +20,7 @@
 * Main::UpdatePlayer consumed), that call, its camera capture and angles, the render's adoption, camera and record marks and the
 * newest published snapshot at its camera and Present. The "look" test command's steps go to stall-looks.csv.
 *
-* Release builds (CS_RELEASE_PROFILE) compile the probe out: the definitions at the end of this file do nothing, and the clocks stay.
+* Release builds (CS_RELEASE_PROFILE) compile the probe out: the definitions at the end of this file do nothing.
 */
 namespace StallProbe
 {
@@ -251,8 +250,6 @@ namespace StallProbe
 	/** @brief DCLF's texture transforms upload, with the stall probe on: one render's draw of the watched entry. Any thread. */
 	void OnTextureWatch(const TextureWatch& a_watch) noexcept;
 
-	/** @brief Every palette block (bone offset, rows) of the player's skins sampled in the last second. Any thread. */
-	std::vector<std::pair<std::uint32_t, std::uint32_t>> PlayerBlocks() noexcept;
 	/** @brief The palette block (bone offset, rows) OnActorPalette named for a_row; rows 0 for none. Any thread. */
 	std::pair<std::uint32_t, std::uint32_t> WatchedBlock(WatchedRow a_row) noexcept;
 
@@ -339,8 +336,8 @@ namespace StallProbe
 	};
 
 	/**
-	* @brief Records one copy-group part for stall-group.csv: steady-clock times (ClockNs), a snapshot id, two values, a name for
-	* members and the part's CPU cycles on its thread (ThreadCycles at both ends; -1 for none). Any thread. Only with the stall probe on.
+	* @brief Records one copy-group part for stall-group.csv: steady-clock times (Util::ClockNs), a snapshot id, two values, a name for
+	* members and the part's CPU cycles on its thread (Util::ThreadCycles at both ends; -1 for none). Any thread. Only with the stall probe on.
 	*/
 	void OnGroupPart(GroupPart a_part, std::int64_t a_beginNs, std::int64_t a_endNs, std::uint64_t a_id, std::uint32_t a_value = 0, std::uint32_t a_value2 = 0,
 		const char* a_name = nullptr, std::int64_t a_cycles = -1) noexcept;
@@ -371,12 +368,12 @@ namespace StallProbe
 	/** @brief The render-side row sets whose samples a job times one by one. */
 	inline constexpr std::size_t kValuesPools = 4;
 
-	/** @brief One frame values upload job: its times (ClockNs), its steps and what it handled. */
+	/** @brief One frame values upload job: its times (Util::ClockNs), its steps and what it handled. */
 	struct ValuesJob
 	{
 		std::uint64_t seq = 0;
 		std::int64_t kickNs = 0, dispatchNs = 0, startNs = 0, endNs = 0;
-		std::int64_t cycles = 0;  // of its thread (ThreadCycles)
+		std::int64_t cycles = 0;  // of its thread (Util::ThreadCycles)
 		std::array<std::int64_t, static_cast<std::size_t>(ValuesStep::kCount)> stepNs{};
 		std::array<std::int64_t, kValuesPools> poolNs{};  // the first render-side row sets, in the order they are sampled
 		std::uint32_t tickets = 0, stagedRows = 0, stagedPaletteRows = 0;    // applied
@@ -393,12 +390,6 @@ namespace StallProbe
 
 	/** @brief The render's wait for the previous present to be submitted (CS.Native.PresentPace). The thread that renders. */
 	void OnQueuedPresentWait(std::int64_t a_ns) noexcept;
-
-	/** @brief steady_clock in nanoseconds. */
-	std::int64_t ClockNs() noexcept;
-
-	/** @brief The calling thread's CPU cycles (QueryThreadCycleTime). The report turns them into time. */
-	std::int64_t ThreadCycles() noexcept;
 
 	/** @brief Times one part on this thread when the stall probe is on and a_id is not 0. */
 	class GroupPartScope
@@ -420,9 +411,6 @@ namespace StallProbe
 		std::int64_t begin = 0, cycles = 0;
 		std::uint32_t value = 0, value2 = 0;
 	};
-
-	/** @brief QueryPerformanceCounter. */
-	std::int64_t Now() noexcept;
 
 	/** @brief The most timed sites and jobs EngineZones may number. */
 	inline constexpr std::uint32_t kMaxSlots = 160;
@@ -460,7 +448,6 @@ namespace StallProbe
 	inline void OnPhysicsSkin(std::uint32_t, const void*) noexcept {}
 	inline void OnTextureWatch(const TextureWatch&) noexcept {}
 	inline std::pair<std::uint32_t, std::uint32_t> WatchedBlock(WatchedRow) noexcept { return {}; }
-	inline std::vector<std::pair<std::uint32_t, std::uint32_t>> PlayerBlocks() noexcept { return {}; }
 	inline void OnValuesKick(std::uint64_t) noexcept {}
 	inline void OnDrawnRows(std::uint64_t, const std::array<RE::NiPoint3, static_cast<std::size_t>(WatchedRow::kCount)>&,
 		const std::array<float, static_cast<std::size_t>(WatchedRow::kCount)>&, const std::array<float, static_cast<std::size_t>(WatchedRow::kCount)>&,
@@ -472,23 +459,7 @@ namespace StallProbe
 	inline void InstallLookHops() {}
 	inline void OnLookHop(LookHop, float, float, std::uint64_t) noexcept {}
 	inline void OnGroupPart(GroupPart, std::int64_t, std::int64_t, std::uint64_t, std::uint32_t, std::uint32_t, const char*, std::int64_t) noexcept {}
-	inline std::int64_t ClockNs() noexcept
-	{
-		return std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
-	}
-	inline std::int64_t ThreadCycles() noexcept
-	{
-		ULONG64 cycles = 0;
-		::QueryThreadCycleTime(::GetCurrentThread(), &cycles);
-		return static_cast<std::int64_t>(cycles);
-	}
 	inline GroupPartScope::GroupPartScope(GroupPart a_part, std::uint64_t) noexcept : part(a_part), id(0) {}
 	inline GroupPartScope::~GroupPartScope() = default;
-	inline std::int64_t Now() noexcept
-	{
-		LARGE_INTEGER t{};
-		::QueryPerformanceCounter(&t);
-		return t.QuadPart;
-	}
 }
 #endif

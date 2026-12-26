@@ -44,7 +44,7 @@ namespace SharedConstants
 
 	/**
 	* @brief Setup, once (Engine::Setup), after the runtime started and CS sized FeatureData (State::SetupResources). Makes the
-	* buffers and the latch blocks. Fatal when they cannot be made: graph passes read them, and graph mode has no path without them.
+	* buffers and the latch blocks. Fatal when they cannot be made: graph passes read them, and nothing draws without them.
 	*/
 	void Make();
 

@@ -14,7 +14,7 @@ namespace RenderGraph::Engine::Scaleform
  */
 namespace RenderGraph::Engine::Scaleform::Passes
 {
-	/** @brief Makes the samplers, run gate, surfaces and pipelines, and declares the client. Graph mode only. A failure is fatal. */
+	/** @brief Makes the samplers, run gate, surfaces and pipelines, and declares the client. A failure is fatal. */
 	void Setup();
 
 	/** @brief Whether displays are captured for the graph. */

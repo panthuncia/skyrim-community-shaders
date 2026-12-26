@@ -49,7 +49,7 @@ namespace SceneRenderer
 			{ Dclf, "CS_DCLF", Reduced::Zero },
 			{ Shrink, "CS_DCLF_SHRINK", N },
 			{ Cull, "CS_DCLF_CULL", Reduced::Cull },
-			// The CPU-driven pipeline, an experiment, seeds the live toggles. See dclf-architecture.md, "The CPU-driven pipeline".
+			// The pipeline choice and how the CPU-driven one records: they seed the live toggles. See dclf-architecture.md, "The CPU-driven pipeline".
 			{ CpuPipeline, "CS_DCLF_PIPELINE", N },
 			{ CpuRecord, "CS_DCLF_CPU_RECORD", N },
 			{ CpuBatch, "CS_DCLF_CPU_BATCH", N },

@@ -88,7 +88,7 @@ float4 PSMain(V i) : SV_Target
 			}
 		}
 
-		/** @brief The shaders and the blend, made on the engine's device from outside CS: the side device's in native mode. */
+		/** @brief The shaders and the blend, made on the engine's device from outside CS, so they are the side device's. */
 		bool Make()
 		{
 			auto* device = globals::d3d::device;

@@ -14,7 +14,7 @@
 * - Depth: the passes after the upscale read the main depth itself (SceneDepth), and the menus clear DisplayDepth before they use it.
 *   Each version of DisplayDepth takes one copy, so the menus' stencil-only clears find a texture that was written.
 *
-* Render owner, native mode.
+* Render owner.
 */
 namespace RenderGraph::Engine::Targets::DisplayFill
 {

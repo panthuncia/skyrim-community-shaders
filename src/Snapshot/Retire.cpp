@@ -12,6 +12,7 @@
 #include "RenderGraph/FrameClock.h"
 #include "StallProbe.h"
 #include "Utils/AtomicStats.h"
+#include "Utils/Clocks.h"
 
 #include <ORGModuleServices/Async/SingleConsumerInbox.h>
 
@@ -147,7 +148,7 @@ namespace Snapshot
 			auto& waiting = a_lane.waiting;
 			a_lane.queue.Drain([&](Entry&& a_entry) { waiting.push_back(std::move(a_entry)); });
 			const std::uint64_t drain = ++a_lane.drains;
-			const auto start = StallProbe::Now();
+			const auto start = Util::ClockTicks();
 			const std::size_t least = std::max<std::size_t>(1, waiting.size() / kLeastShare);
 			auto& times = Times();
 			std::vector<Entry> gpuBusy;  // in order, put back in front
@@ -162,7 +163,7 @@ namespace Snapshot
 				if (!entry.doneSince)
 					entry.doneSince = drain;
 				const bool overdue = drain - entry.doneSince >= kMostCarries;
-				if (a_budget && released >= least && !overdue && StallProbe::Now() - start >= a_budget)
+				if (a_budget && released >= least && !overdue && Util::ClockTicks() - start >= a_budget)
 					break;
 				auto object = std::move(entry.object);
 				const auto* kind = entry.kind;
@@ -172,11 +173,11 @@ namespace Snapshot
 					object.reset();
 					continue;
 				}
-				const auto at = StallProbe::Now();
+				const auto at = Util::ClockTicks();
 				object.reset();
 				auto& row = times.entries[kind];
 				++row.count;
-				row.ticks += StallProbe::Now() - at;
+				row.ticks += Util::ClockTicks() - at;
 			}
 			const std::size_t left = waiting.size();
 			for (auto it = gpuBusy.rbegin(); it != gpuBusy.rend(); ++it)
@@ -394,11 +395,11 @@ namespace Snapshot
 				return;
 			}
 			const auto* kind = &typeid(*a_object);
-			const auto start = StallProbe::Now();
+			const auto start = Util::ClockTicks();
 			a_object->DecRefCount();
 			auto& row = Times().engine[kind];
 			++row.count;
-			row.ticks += StallProbe::Now() - start;
+			row.ticks += Util::ClockTicks() - start;
 		}
 
 		void ReleaseEngine(RE::NiPointer<RE::NiRefObject>& a_reference)

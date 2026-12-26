@@ -1,7 +1,6 @@
 // The frame values' upload job: brings the drawn rows to the render's ticket and presentation time (FrameValuesDrawn.cpp,
 // FrameValuesBlend.cpp), gathers what each version lacks and writes it to the scatter's staging.
 
-#include "PoseWatch.h"
 #include "SceneRenderer/Gpu/FrameValuesImpl.h"
 
 namespace SceneRenderer
@@ -44,8 +43,8 @@ namespace SceneRenderer
 		probed.seq = a_job.seq;
 		probed.kickNs = a_job.kickNs;
 		probed.dispatchNs = a_job.dispatchNs;
-		probed.startNs = probedAt = StallProbe::ClockNs();
-		probed.cycles = StallProbe::ThreadCycles();
+		probed.startNs = probedAt = Util::ClockNs();
+		probed.cycles = Util::ThreadCycles();
 	}
 
 	void FrameValues::Impl::EndProbe()
@@ -54,7 +53,7 @@ namespace SceneRenderer
 			return;
 		EndStep(StallProbe::ValuesStep::Publish);
 		probed.endNs = probedAt;
-		probed.cycles = StallProbe::ThreadCycles() - probed.cycles;
+		probed.cycles = Util::ThreadCycles() - probed.cycles;
 		probed.cpu = ::GetCurrentProcessorNumber();
 		StallProbe::OnValuesJob(probed);
 		probedAt = 0;
@@ -68,11 +67,11 @@ namespace SceneRenderer
 			const auto p = probedPools++;
 			if (a_entry.startsCulls != a_startsCulls)
 				return;
-			const auto began = probedAt ? StallProbe::ClockNs() : 0;
+			const auto began = probedAt ? Util::ClockNs() : 0;
 			a_entry.sample(a_producer);
 			if (began && p < StallProbe::kValuesPools) {
 				StallProbe::NameValuesPool(p, a_entry.name.c_str());
-				probed.poolNs[p] = StallProbe::ClockNs() - began;
+				probed.poolNs[p] = Util::ClockNs() - began;
 			}
 		});
 	}
@@ -137,11 +136,8 @@ namespace SceneRenderer
 			EndStep(Step::Billboards);
 			NotifyPalettesDrawn(a_job);
 			const auto& out = drawn.rows.Get();
-			if (StallProbe::On()) {
+			if (StallProbe::On())
 				MeasureDrawnBodies(a_job.seq, drawn.palettes.Get());
-				if (PoseWatch::On())
-					MeasureSkinSeams(drawn.palettes.Get());
-			}
 			EndStep(Step::Probe);
 			StoreLiveSpheres(a_job, out);
 			EndStep(Step::Live);

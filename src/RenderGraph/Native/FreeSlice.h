@@ -40,7 +40,7 @@ namespace RenderGraph::Engine::Native::FreeSlice
 		Count
 	};
 
-	/** @brief Whether frees are deferred to the slices: native mode. The first true turns BasicRHI's queue on. Any thread. */
+	/** @brief Whether frees are deferred to the slices: while native renders. The first true turns BasicRHI's queue on. Any thread. */
 	bool On();
 
 	/**

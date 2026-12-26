@@ -18,10 +18,10 @@ namespace RenderGraph::Engine::Buffers
 	*
 	* The engine's dynamic ring (vertices and indices) and the engine constants' capture both write through one. A chunk is
 	* retired when the next request does not fit, or by Retire. A retired chunk is parked with the frame it was filled in.
-	* ReleaseParked hands the parked chunks of ended frames to ReleaseAfterD3D11, so a chunk comes back for reuse once the work
+	* ReleaseParked hands the parked chunks of ended frames to ReleaseAfterGpu, so a chunk comes back for reuse once the work
 	* issued by then is done. Nothing waits for the GPU. Chunks are kept for the process.
 	* Allocate and Retire may run on any thread; the ring locks. ReleaseParked runs after Present. A ring must never be destroyed,
-	* since released chunks come back to it from ReleaseAfterD3D11's service, also during shutdown.
+	* since released chunks come back to it from ReleaseAfterGpu's service, also during shutdown.
 	*/
 	class UploadRing
 	{
@@ -84,7 +84,7 @@ namespace RenderGraph::Engine::Buffers
 
 		Desc desc;
 		mutable std::mutex mutex;  // the current chunk, the parked ones and the made ones
-		std::mutex freeMutex;      // the free list, also taken by ReleaseAfterD3D11's service
+		std::mutex freeMutex;      // the free list, also taken by ReleaseAfterGpu's service
 		std::vector<std::unique_ptr<Chunk>> chunks;
 		std::vector<Chunk*> freeChunks;
 		std::vector<Parked> parked;

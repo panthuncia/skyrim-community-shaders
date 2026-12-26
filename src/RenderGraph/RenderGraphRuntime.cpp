@@ -198,7 +198,7 @@ void RenderGraphRuntime::DescribeDevice(std::unique_ptr<Impl>& state)
 			description.deviceId = adapter.deviceId;
 			description.dedicatedVideoMemory = adapter.dedicatedVideoMemory;
 			SetDescribedDevice(std::move(description));
-			logger::info("[RenderGraph] D3D12 device (native mode): {} (vendor {:#06x}, device {:#06x})", adapter.name, adapter.vendorId, adapter.deviceId);
+			logger::info("[RenderGraph] D3D12 device: {} (vendor {:#06x}, device {:#06x})", adapter.name, adapter.vendorId, adapter.deviceId);
 		}
 	} else if (const auto getProperties = reinterpret_cast<PFN_vkGetPhysicalDeviceProperties>(
 				   LoaderProcAddr()(rhi::vulkan::get_instance(state->device->Get()), "vkGetPhysicalDeviceProperties"))) {
@@ -206,7 +206,7 @@ void RenderGraphRuntime::DescribeDevice(std::unique_ptr<Impl>& state)
 		getProperties(rhi::vulkan::get_physical_device(state->device->Get()), &properties);
 		adoptedVendorId.store(properties.vendorID, std::memory_order_relaxed);
 		DescribeVulkanDevice(properties, "vulkan (native)");
-		logger::info("[RenderGraph] Vulkan device (native mode): {} (vendor {:#06x}, device {:#06x}), Vulkan {}.{}.{}", properties.deviceName, properties.vendorID,
+		logger::info("[RenderGraph] Vulkan device: {} (vendor {:#06x}, device {:#06x}), Vulkan {}.{}.{}", properties.deviceName, properties.vendorID,
 			properties.deviceID, VK_API_VERSION_MAJOR(properties.apiVersion), VK_API_VERSION_MINOR(properties.apiVersion), VK_API_VERSION_PATCH(properties.apiVersion));
 	}
 	RenderGraph::Engine::Native::Stage("render graph", "the graph host runs natively on BasicRHI's device (epochs submit directly)");

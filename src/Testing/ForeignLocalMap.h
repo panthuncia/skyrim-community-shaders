@@ -10,7 +10,7 @@
  * It asks for one map and waits for it, so a request that gets lost fails the run. Then it asks in each HUD display. In every game
  * update it draws samples of the engine's main depth, and of the map once there is one, into a texture of its own. The depth must stay
  * the one it read before the first map: the map must not be drawn into the scene's depth. The camera must stand still.
- * Native modes only. Not in Release builds (CS_RELEASE_PROFILE).
+ * Not in Release builds (CS_RELEASE_PROFILE).
  */
 namespace Testing::ForeignLocalMap
 {

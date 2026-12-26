@@ -1,9 +1,7 @@
 // The frame values' sampling job: the rows, palettes and shading values it reads from the engine on the preparation pool.
 
-#include "PoseWatch.h"
 #include "SceneRenderer/Gpu/FrameValuesImpl.h"
 #include "SceneRenderer/Observe/PoseEvents.h"
-#include "Utils/Hash.h"
 
 namespace SceneRenderer
 {
@@ -179,22 +177,8 @@ namespace SceneRenderer
 			for (const auto r : it->second.roots)
 				MarkRoot(r);
 		};
-		// This frame's keys. For each node Havok wrote, key both the reference above it and the node itself.
-		drainedKeys.clear();
-		const void* last = nullptr;
-		moveKeys += FrameValueMoves::keys.Drain([&](const void* a_key) {
-			if (a_key != std::exchange(last, a_key))
-				drainedKeys.push_back(a_key);
-		});
-		// The nodes Havok or a controller wrote pushed themselves and their owner as keys, named in the hook.
-		moveNodes += FrameValueMoves::nodePushes.exchange(0, std::memory_order_relaxed);
-		for (const void* key : drainedKeys) {
-			PoseWatch::OnMoveKey(key, PoseWatch::KeyStep::Drained);
-			if (const auto it = keyIndex.find(key); it != keyIndex.end() && !it->second.movers.empty())
-				PoseWatch::OnMoveKey(key, PoseWatch::KeyStep::Mapped);
-		}
-		// The job's records and table say what changed in them (below). The keys name writes that may have come after both: a row sampled
-		// for one would take the old value, and nothing would make it due again.
+		// The job's records and table say what moved, not the write hooks: a write may come after both, and a row sampled for it would take
+		// the old value, with nothing to make it due again.
 		drainedKeys.clear();
 		// The rows follow the records, which a step seals after the writers' keys were drained, so a record the job has not
 		// seen makes its actor's movers due (and they settle as keyed movers do).
@@ -604,59 +588,6 @@ namespace SceneRenderer
 		StallProbe::OnDrawnRows(a_seq, at, heading, newestHeading, have);
 	}
 
-	void FrameValues::Impl::MeasureSkinSeams(const std::vector<PaletteRow>& a_palettes) const
-	{
-		// The player's skins share bones (the body's forearms with the hands, for one). A shared bone with the same bind has the same rows
-		// in every skin, so its rows match in the newest samples, and the drawn rows must match too unless the skins draw different poses.
-		const auto blocks = StallProbe::PlayerBlocks();
-		PoseWatch::SkinSeams seams;
-		struct Seen
-		{
-			std::size_t block;
-			std::uint32_t bone;
-		};
-		ankerl::unordered_dense::map<std::uint64_t, Seen> first;
-		std::vector<const float*> newest(blocks.size(), nullptr);
-		std::vector<bool> blending(blocks.size(), false);
-		for (std::size_t k = 0; k < blocks.size(); ++k) {
-			const auto [offset, rows] = blocks[k];
-			const auto current = PaletteRowsOf(offset, rows).current;
-			if (rows < 3 || std::size_t(current) + rows > a_palettes.size())
-				continue;
-			newest[k] = a_palettes[current].v;
-			if (const auto* track = BlockTrackOf(offset, rows)) {
-				newest[k] = track->Newest().Palette();
-				blending[k] = true;
-			}
-			++seams.blocks;
-			seams.blending += blending[k] ? 1 : 0;
-			for (std::uint32_t b = 0; b + 3 <= rows; b += 3) {
-				const float* value = newest[k] + std::size_t(b) * 4;
-				if (value[0] == 0.0f && value[1] == 0.0f && value[2] == 0.0f)
-					continue;
-				const auto hash = Util::Fnv1a{}.Bytes(value, 12 * sizeof(float)).Value();
-				const auto [it, added] = first.try_emplace(hash, Seen{ k, b });
-				if (added || it->second.block == k)
-					continue;
-				const auto& other = it->second;
-				const float* drawnA = a_palettes[PaletteRowsOf(blocks[other.block].first, blocks[other.block].second).current + other.bone].v;
-				const float* drawnB = a_palettes[current + b].v;
-				float gap = 0.0f;
-				for (int r = 0; r < 3; ++r)
-					gap = (std::max)(gap, std::abs(drawnA[r * 4 + 3] - drawnB[r * 4 + 3]));
-				++seams.shared;
-				if (gap > seams.maxGap) {
-					seams.maxGap = gap;
-					seams.rowsA = blocks[other.block].second;
-					seams.rowsB = rows;
-					seams.blendingA = blending[other.block];
-					seams.blendingB = blending[k];
-				}
-			}
-		}
-		PoseWatch::OnSkinSeams(seams);
-	}
-
 	void FrameValues::Impl::StoreLiveSpheres(const Job& a_job, const std::vector<BindlessPlacement>& a_out)
 	{
 		const auto* set = a_job.viewBatches.get();
@@ -713,11 +644,6 @@ namespace SceneRenderer
 	// First-person items are sampled by the render thread, except palette rows class items.
 	void FrameValues::Impl::ListItem(const Plan::Item& a_item, bool a_settles, bool a_mover, std::size_t a_rows, std::size_t a_blocks, std::vector<Listed>& a_items)
 	{
-		if (a_item.boneRows && a_item.geometry && PoseWatch::On()) {
-			PoseWatch::OnItem(a_item.geometry.get(), a_mover ? PoseWatch::ItemStep::DueMover : PoseWatch::ItemStep::Written);
-			if (a_item.slot < a_rows && listed[a_item.slot])
-				PoseWatch::OnItem(a_item.geometry.get(), PoseWatch::ItemStep::SlotTaken);
-		}
 		if ((a_item.firstPerson && a_item.itemClass == Api::FrameValueItemClass::None) || a_item.slot >= a_rows || !a_item.geometry || listed[a_item.slot])
 			return;
 		// An item of an older plan, or a carried settling item, may name a slot or palette block a later plan released. Its owner left,
@@ -745,8 +671,6 @@ namespace SceneRenderer
 			listedBlocks.push_back(a_item.boneOffset);
 			block = ClaimOwner(blockOwners, a_item.boneOffset, a_item.geometry.get(), a_item.blockGeneration);
 		}
-		if (!palette && a_item.boneRows)
-			PoseWatch::OnItem(a_item.geometry.get(), PoseWatch::ItemStep::NoPalette);
 		a_items.push_back({ &a_item, palette, a_settles, a_mover, row.continued, block.continued, row.own, block.own });
 	}
 
@@ -865,7 +789,7 @@ namespace SceneRenderer
 		// The stall probe's parts: the loop's wall time against its chunks' summed time and CPU.
 		const auto partId = t_partSnapshot;
 		const auto loopThread = ::GetCurrentThreadId();
-		const auto loopBegin = partId ? StallProbe::ClockNs() : 0;
+		const auto loopBegin = partId ? Util::ClockNs() : 0;
 		std::atomic<std::int64_t> chunkNs{ 0 }, chunkCycles{ 0 };
 		std::atomic<std::uint32_t> helperChunks{ 0 };
 		if (partId) {
@@ -875,22 +799,22 @@ namespace SceneRenderer
 			g_paletteParts.store(true, std::memory_order_relaxed);
 		}
 		executor.ParallelFor("CS.DCLF.FrameValues.Items", a_changed.size(), 1, [&](std::size_t a_begin, std::size_t a_end) {
-			const auto begin = partId ? StallProbe::ClockNs() : 0;
-			const auto cycles = partId ? StallProbe::ThreadCycles() : 0;
+			const auto begin = partId ? Util::ClockNs() : 0;
+			const auto cycles = partId ? Util::ThreadCycles() : 0;
 			for (std::size_t c = a_begin; c < a_end; ++c) {
 				DCLF_ZONE("CS.DCLF.FrameValues.Items");
 				SampleChunk(a_job, a_items, paletteRuns, sampleBounds[c], sampleBounds[c + 1], a_out, a_changed[c]);
 			}
 			if (partId) {
-				chunkNs.fetch_add(StallProbe::ClockNs() - begin, std::memory_order_relaxed);
-				chunkCycles.fetch_add(StallProbe::ThreadCycles() - cycles, std::memory_order_relaxed);
+				chunkNs.fetch_add(Util::ClockNs() - begin, std::memory_order_relaxed);
+				chunkCycles.fetch_add(Util::ThreadCycles() - cycles, std::memory_order_relaxed);
 				if (::GetCurrentThreadId() != loopThread)
 					helperChunks.fetch_add(1, std::memory_order_relaxed);
 			}
 		});
 		if (partId) {
 			const auto chunks = static_cast<std::uint32_t>(a_changed.size());
-			StallProbe::OnGroupPart(StallProbe::GroupPart::SampleItems, loopBegin, StallProbe::ClockNs(), partId, chunks, helperChunks.load());
+			StallProbe::OnGroupPart(StallProbe::GroupPart::SampleItems, loopBegin, Util::ClockNs(), partId, chunks, helperChunks.load());
 			StallProbe::OnGroupPart(StallProbe::GroupPart::SampleItemsWork, 0, chunkNs.load(), partId, chunks, 0, nullptr, chunkCycles.load());
 			g_paletteParts.store(false, std::memory_order_relaxed);
 			StallProbe::OnGroupPart(StallProbe::GroupPart::SamplePalettes, g_paletteUpdateNs.load(), g_paletteUpdateNs.load() + g_paletteWriteNs.load(), partId,
@@ -1234,7 +1158,7 @@ namespace SceneRenderer
 		const float* current = nullptr;
 		const float* previous = nullptr;
 		const bool parts = g_paletteParts.load(std::memory_order_relaxed);
-		const auto begin = parts ? StallProbe::ClockNs() : 0;
+		const auto begin = parts ? Util::ClockNs() : 0;
 		// The block's last written current, which the engine's update would copy to previous: a continued block's current half.
 		const auto at = PaletteRowsOf(item.boneOffset, item.boneRows);
 		const bool lastKnown = a_continued && std::size_t(at.current) + item.boneRows <= a_out.paletteOut.size();
@@ -1286,17 +1210,15 @@ namespace SceneRenderer
 		// A new owner's first palette has no motion: its previous half is its current one.
 		if (!a_continued)
 			previous = current;
-		const auto updated = parts ? StallProbe::ClockNs() : 0;
+		const auto updated = parts ? Util::ClockNs() : 0;
 		++a_mine.skins;
 		::DCLF::Diagnostics::Notify(::DCLF::Diagnostics::PaletteBlockSampled{ clock != kNoClock && a_record ? a_record->actor : nullptr, &geometry,
 			a_published ? a_published->skinPartition : item.skinPartition, item.boneOffset, item.boneRows });
-		PoseWatch::OnPaletteSampled(geometry, current, item.boneRows);
-		PoseWatch::OnItem(&geometry, PoseWatch::ItemStep::Sampled);
 		const bool written = WritePalette(a_out, item.boneOffset, item.boneRows, a_own, a_continued, clock, current, previous, a_mine.blocks,
 			pivots ? *pivots : std::shared_ptr<const WriterPublish::BonePivots>{});
 		if (parts) {
 			g_paletteUpdateNs.fetch_add(updated - begin, std::memory_order_relaxed);
-			g_paletteWriteNs.fetch_add(StallProbe::ClockNs() - updated, std::memory_order_relaxed);
+			g_paletteWriteNs.fetch_add(Util::ClockNs() - updated, std::memory_order_relaxed);
 			g_paletteRows.fetch_add(item.boneRows, std::memory_order_relaxed);
 		}
 		return written;
@@ -1473,15 +1395,15 @@ namespace SceneRenderer
 		const auto snapshotId = a_pending.snapshotId;
 		if (snapshotId)
 			StallProbe::OnLookHop(StallProbe::LookHop::SampleIn, 0.0f, 0.0f, snapshotId);
-		const auto startNs = snapshotId ? StallProbe::ClockNs() : 0;
-		const auto cycles = snapshotId ? StallProbe::ThreadCycles() : 0;
+		const auto startNs = snapshotId ? Util::ClockNs() : 0;
+		const auto cycles = snapshotId ? Util::ThreadCycles() : 0;
 		t_partSnapshot = snapshotId;
 		RunSample(job, a_pending.member);
 		t_partSnapshot = 0;
 		if (snapshotId) {
 			StallProbe::OnLookHop(StallProbe::LookHop::SampleOut, 0.0f, 0.0f, snapshotId);
-			StallProbe::OnGroupPart(StallProbe::GroupPart::SampleJob, a_pending.dispatchNs, StallProbe::ClockNs(), snapshotId,
-				static_cast<std::uint32_t>((startNs - a_pending.dispatchNs) / 1000), 0, nullptr, StallProbe::ThreadCycles() - cycles);
+			StallProbe::OnGroupPart(StallProbe::GroupPart::SampleJob, a_pending.dispatchNs, Util::ClockNs(), snapshotId,
+				static_cast<std::uint32_t>((startNs - a_pending.dispatchNs) / 1000), 0, nullptr, Util::ThreadCycles() - cycles);
 		}
 		// Never dropped on a worker: once the world is gone, these can be the last references, which run the engine's destructors.
 		for (auto& item : job.shadingItems) {

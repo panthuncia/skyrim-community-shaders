@@ -141,7 +141,7 @@ namespace RenderGraph::Engine::Scaleform::Passes
 			FillBlock block{};
 		};
 
-		/** @brief A tracked texture the displays read, which the passes declare. Native mode only. */
+		/** @brief A tracked texture the displays read, which the passes declare. */
 		struct Read
 		{
 			winrt::com_ptr<ID3D11ShaderResourceView> view;  // keeps the view's identity while it is declared
@@ -791,7 +791,7 @@ namespace RenderGraph::Engine::Scaleform::Passes
 			const bool tracing = UiTrace::On();
 			for (std::size_t i = 0; i < display.textures.size(); ++i) {
 				auto* view = display.textures[i];
-				// Native mode's UI layer of other plugins' draws: a ring texture both devices share, read as it rests, by its own descriptor.
+				// The UI layer of other plugins' draws: a ring texture both devices share, read as it rests, by its own descriptor.
 				std::uint32_t layerIndex = 0;
 				if (std::shared_ptr<const void> layerOwner; Tripwire::ForeignDraws::ResolveNativeUiLayer(view, layerIndex, layerOwner)) {
 					if (tracing)
@@ -1116,7 +1116,7 @@ namespace RenderGraph::Engine::Scaleform::Passes
 			return -1;
 		}
 
-		/** @brief kFRAMEBUFFER's RTV. HDR Display leaves it alone in graph mode: the interface's redirect is Engine::UiTargets. */
+		/** @brief kFRAMEBUFFER's RTV. HDR Display leaves it alone: the interface's redirect is Engine::UiTargets. */
 		ID3D11RenderTargetView* FramebufferRtv()
 		{
 			auto* renderer = CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer);
@@ -1343,7 +1343,7 @@ namespace RenderGraph::Engine::Scaleform::Passes
 					return false;
 				// An older build's pass that still holds it draws nothing more.
 				a_old->Clear();
-				RenderGraphRuntime::Get().ReleaseAfterD3D11(a_old);
+				RenderGraphRuntime::Get().ReleaseAfterGpu(a_old);
 				return true;
 			});
 			a_state.surfaces.push_back(std::move(surface));

@@ -583,7 +583,7 @@ namespace SceneRenderer::Extensions
 			auto ids = EngineTargetIds({ Target::kHDR_DOWNSAMPLE0, Target::kHDR_DOWNSAMPLE1, Target::kHDR_DOWNSAMPLE2, Target::kHDR_DOWNSAMPLE3,
 				Target::kHDR_DOWNSAMPLE4, Target::kHDR_DOWNSAMPLE5, Target::kHDR_DOWNSAMPLE6, Target::kHDR_DOWNSAMPLE7, Target::kHDR_DOWNSAMPLE8,
 				Target::kHDR_DOWNSAMPLE9, Target::kHDR_DOWNSAMPLE10, Target::kHDR_DOWNSAMPLE11, Target::kHDR_DOWNSAMPLE12, Target::kHDR_DOWNSAMPLE13 });
-			// CS's adapted luminance pair, which the post chain draws instead of the engine's last luminance level in native mode.
+			// CS's adapted luminance pair, which the post chain draws instead of the engine's last luminance level.
 			for (const auto id : RenderGraph::Engine::ImageSpace::AdaptedLuminanceIds())
 				ids.push_back(id);
 			return ids;

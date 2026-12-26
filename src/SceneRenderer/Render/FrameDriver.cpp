@@ -228,10 +228,6 @@ namespace SceneRenderer
 				return { "CS DCLF: first-person depth", "CS DCLF: first-person depth inputs" };
 			case S::FirstPerson:
 				return { "CS DCLF: first person", "CS DCLF: first-person inputs" };
-			case S::WaterMask:
-				return { "CS DCLF: water mask", "CS DCLF: water mask inputs" };
-			case S::WaterSurface:
-				return { "CS DCLF: water surface", "CS DCLF: water surface inputs" };
 			case S::TerrainBake:
 				return { "CS DCLF: terrain bake", "CS DCLF: terrain bake inputs" };
 			default:
@@ -644,7 +640,7 @@ namespace SceneRenderer
 			ticketsUnpaired.fetch_add(1, std::memory_order_relaxed);
 		occlusionWanted = occlusionDrawn = occlusionTaken = occlusionAsked = 0;
 		// An extension added or removed last frame is built here, before anything decides what the frame's recordings cover.
-		// In native mode with segments this already ran at Renderer::Begin, and no build may attach after that.
+		// With segments this already ran at Renderer::Begin, and no build may attach after that.
 		if (s_buildPointFrame != RenderGraph::Frame::Driver::Current().frame)
 			IndirectDraws::Get().BuildPoint();
 		auto& view = Scene::FrameView::Get();

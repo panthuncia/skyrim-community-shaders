@@ -46,7 +46,7 @@ namespace RenderGraph::Engine::Native::RenderThread
 	};
 
 	/**
-	* @brief Game thread, after the update's capture: whether native routes this update (design 3.1). False outside native mode.
+	* @brief Game thread, after the update's capture: whether native routes this update (design 3.1).
 	*/
 	bool Routes(const Snapshot::FrameSnapshot& a_snapshot);
 

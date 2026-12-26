@@ -11,6 +11,7 @@
 #include "StallProbe.h"
 #include "Testing/Testing.h"
 #include "Utils/AtomicStats.h"
+#include "Utils/Clocks.h"
 
 #include <array>
 #include <atomic>
@@ -190,7 +191,7 @@ namespace Snapshot::CopyGroup
 		{
 			auto& s = Get();
 			if (StallProbe::On()) {
-				const auto now = StallProbe::ClockNs();
+				const auto now = Util::ClockNs();
 				StallProbe::OnGroupPart(StallProbe::GroupPart::Barrier, now, now, 0, static_cast<std::uint32_t>(a_round));
 			}
 			std::shared_ptr<Group> group;
@@ -311,16 +312,16 @@ namespace Snapshot::CopyGroup
 		Join([a_name, job = std::move(a_job)](Member a_member) mutable {
 			auto held = std::make_shared<Member>(std::move(a_member));
 			const auto snapshot = StallProbe::On() ? held->Snapshot() : 0;
-			const auto dispatchNs = snapshot ? StallProbe::ClockNs() : 0;
+			const auto dispatchNs = snapshot ? Util::ClockNs() : 0;
 			if (!::RenderGraph::Frame::Detach(::RenderGraph::Frame::Executor::Preparation, a_name, [a_name, held, snapshot, dispatchNs, job = std::move(job)]() mutable {
 					{
 						const MemberScope scope;
-						const auto begin = snapshot ? StallProbe::ClockNs() : 0;
-						const auto cycles = snapshot ? StallProbe::ThreadCycles() : 0;
+						const auto begin = snapshot ? Util::ClockNs() : 0;
+						const auto cycles = snapshot ? Util::ThreadCycles() : 0;
 						job();
 						if (snapshot)
-							StallProbe::OnGroupPart(StallProbe::GroupPart::Member, begin, StallProbe::ClockNs(), snapshot,
-								static_cast<std::uint32_t>((begin - dispatchNs) / 1000), 0, a_name, StallProbe::ThreadCycles() - cycles);
+							StallProbe::OnGroupPart(StallProbe::GroupPart::Member, begin, Util::ClockNs(), snapshot,
+								static_cast<std::uint32_t>((begin - dispatchNs) / 1000), 0, a_name, Util::ThreadCycles() - cycles);
 					}
 					held->Release();
 				}))

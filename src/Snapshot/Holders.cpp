@@ -14,7 +14,7 @@ namespace Snapshot::Holders
 {
 	namespace
 	{
-		// A side that has not answered a census this long after it was asked is written as unanswered: the render side of plain D3D11,
+		// A side that has not answered a census this long after it was asked is written as unanswered: a render side that draws no frame,
 		// or a scene lane that never started.
 		constexpr std::uint64_t kAnswerTimeoutMs = 2000;
 		// The settle check counts every this many main-thread ticks, and gives up after this many render frames. Without render frames

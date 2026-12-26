@@ -1,6 +1,6 @@
 #pragma once
 
-// Native mode's D3D11 device for other plugins (ForeignDraws), one implementation per native backend:
+// The D3D11 device for other plugins (ForeignDraws), one implementation per native backend:
 // - Vulkan: DXVK on the native VkDevice and graphics queue (SideDeviceVulkan.cpp).
 // - D3D12: D3D11On12 on the native ID3D12Device and graphics queue (SideDeviceD3D12.cpp).
 // Each makes the device, the overlay ring's textures (the side device writes them, native reads them) and the engine mirrors

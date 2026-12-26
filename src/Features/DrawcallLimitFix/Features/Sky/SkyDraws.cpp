@@ -1,5 +1,5 @@
 // The sky family's render graph side. One client per view, made once at setup, draws a batch's latched draws in engine order.
-// In graph mode a third client draws the sun's occlusion draw with an ORG query, and a fourth draws the sun glare.
+// A third client draws the sun's occlusion draw with an ORG query, and a fourth draws the sun glare.
 // The clients are declared at setup and registered by the first frame revision.
 
 // volk must precede every Vulkan header in this translation unit.

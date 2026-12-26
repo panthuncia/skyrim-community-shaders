@@ -2,9 +2,9 @@
 
 #if !defined(CS_RELEASE_PROFILE)
 
-#include "PoseWatch.h"
 #include "RenderGraph/Native/Native.h"
 #include "Utils/CameraAngles.h"
+#include "Utils/Clocks.h"
 #include "Utils/Switches.h"
 #include "Simulation/Lane/Physics.h"
 #include "Snapshot/Publication.h"
@@ -18,7 +18,6 @@
 #include <filesystem>
 #include <fstream>
 #include <limits>
-#include <map>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -200,8 +199,6 @@ namespace StallProbe
 			std::array<std::uint32_t, kWatched> watchedRows{};
 			std::array<std::atomic<std::uint64_t>, kWatched> watchedBlock{};
 			std::array<std::int64_t, kWatched> watchedSeenNs{};  // the watched geometry's last sample, steady ns
-			// Every palette block of the player's skins, by offset: rows and the last sample, steady ns. Under watchMutex.
-			std::map<std::uint32_t, std::pair<std::uint32_t, std::int64_t>> playerBlocks;
 			// The player's and the watched NPC's skin HDT-SMP moved (OnPhysicsSkin), keys; under watchMutex.
 			std::array<const void*, 2> physicsSkin{};
 			// The watched texture transform's draws (OnTextureWatch), in upload order.
@@ -238,11 +235,6 @@ namespace StallProbe
 				return 0;
 			const auto last = std::exchange(a_last, cycles);
 			return last ? static_cast<std::int64_t>(cycles - last) : 0;
-		}
-
-		std::int64_t SteadyNs() noexcept
-		{
-			return std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
 		}
 
 		std::int64_t Frequency() noexcept
@@ -355,7 +347,7 @@ namespace StallProbe
 					out << ",miss." << name;
 				out << ",rec.reprepares,rec.reprepare_us,rec.ticket_waits,rec.ticket_wait_us,rec.record_late_us,rec.revision,rec.stage_switches,rec.heaviest,queued_present_ns";
 				out << '\n';
-				const double usPerCycle = static_cast<double>(SteadyNs() - s.startNs) / 1e3 / static_cast<double>(std::max<std::uint64_t>(1, __rdtsc() - s.startTsc));
+				const double usPerCycle = static_cast<double>(Util::ClockNs() - s.startNs) / 1e3 / static_cast<double>(std::max<std::uint64_t>(1, __rdtsc() - s.startTsc));
 				const auto point = [&out](bool a_have, const RE::NiPoint3& a_at) {
 					if (a_have)
 						out << ',' << a_at.x << ',' << a_at.y << ',' << a_at.z;
@@ -430,7 +422,7 @@ namespace StallProbe
 			}
 			{
 				// QueryThreadCycleTime counts at the invariant TSC's rate on current CPUs.
-				const double nsPerCycle = static_cast<double>(SteadyNs() - s.startNs) / static_cast<double>(std::max<std::uint64_t>(1, __rdtsc() - s.startTsc));
+				const double nsPerCycle = static_cast<double>(Util::ClockNs() - s.startNs) / static_cast<double>(std::max<std::uint64_t>(1, __rdtsc() - s.startTsc));
 				std::ofstream out(directory / "stall-group.csv");
 				out << "begin_ns,end_ns,cpu_ns,thread,part,id,value,value2,name\n";
 				const auto parts = std::min(s.groupPartCount.load(std::memory_order_acquire), kGroupParts);
@@ -442,7 +434,7 @@ namespace StallProbe
 				}
 			}
 			{
-				const double nsPerCycle = static_cast<double>(SteadyNs() - s.startNs) / static_cast<double>(std::max<std::uint64_t>(1, __rdtsc() - s.startTsc));
+				const double nsPerCycle = static_cast<double>(Util::ClockNs() - s.startNs) / static_cast<double>(std::max<std::uint64_t>(1, __rdtsc() - s.startTsc));
 				std::ofstream out(directory / "stall-values.csv");
 				out << "seq,kick_ns,dispatch_ns,start_ns,end_ns,cpu_ns";
 				for (const auto* name : kValuesStepNames)
@@ -526,7 +518,7 @@ namespace StallProbe
 			if (!Switches::On("CS_STALL_PROBE"))
 				return false;
 			g_state = new State();
-			g_state->startNs = SteadyNs();
+			g_state->startNs = Util::ClockNs();
 			g_state->startTsc = __rdtsc();
 			Testing::RegisterExitReport(&Report);
 			org::diagnostics::RecordFrameStats::Enable(true);
@@ -536,29 +528,22 @@ namespace StallProbe
 		return on;
 	}
 
-	std::int64_t Now() noexcept
-	{
-		LARGE_INTEGER t{};
-		::QueryPerformanceCounter(&t);
-		return t.QuadPart;
-	}
-
 	Scope::Scope(CsPart a_part) noexcept :
-		start(On() ? Now() : 0), part(a_part)
+		start(On() ? Util::ClockTicks() : 0), part(a_part)
 	{
 	}
 
 	Scope::~Scope()
 	{
 		if (start)
-			g_state->partTicks[static_cast<std::size_t>(part)] += Now() - start;
+			g_state->partTicks[static_cast<std::size_t>(part)] += Util::ClockTicks() - start;
 	}
 
 	RenderScope::RenderScope(RenderPart a_part) noexcept :
 		on(On()), part(a_part)
 	{
 		if (on)
-			t_renderOpen[static_cast<std::size_t>(part)] = Now();
+			t_renderOpen[static_cast<std::size_t>(part)] = Util::ClockTicks();
 	}
 
 	RenderScope::~RenderScope()
@@ -566,12 +551,12 @@ namespace StallProbe
 		if (!on)
 			return;
 		auto& open = t_renderOpen[static_cast<std::size_t>(part)];
-		t_renderTicks[static_cast<std::size_t>(part)] += Now() - open;
+		t_renderTicks[static_cast<std::size_t>(part)] += Util::ClockTicks() - open;
 		open = 0;
 	}
 
 	SlowScope::SlowScope(const char* a_what, const void* a_fn, std::uint32_t a_minUs) noexcept :
-		start(On() ? Now() : 0), what(a_what), fn(a_fn), minUs(a_minUs)
+		start(On() ? Util::ClockTicks() : 0), what(a_what), fn(a_fn), minUs(a_minUs)
 	{
 	}
 
@@ -589,7 +574,7 @@ namespace StallProbe
 	{
 		if (!start)
 			return;
-		const auto us = ToUs(Now() - start);
+		const auto us = ToUs(Util::ClockTicks() - start);
 		if (us < minUs)
 			return;
 		// Quotes and commas would break the table's cell.
@@ -624,7 +609,7 @@ namespace StallProbe
 		s.siteCalls[a_slot].fetch_add(1, std::memory_order_relaxed);
 		// Main::UpdatePlayer (main thread): the poll it consumed is the newest one before it started.
 		if (a_slot == s.updatePlayerSlot) {
-			s.updatePlayerEndNs = SteadyNs();
+			s.updatePlayerEndNs = Util::ClockNs();
 			s.updatePlayerStartNs = s.updatePlayerEndNs - ToNs(a_ticks);
 			s.updatePlayerPollNs = s.lastPollNs.load(std::memory_order_acquire);
 		}
@@ -679,7 +664,6 @@ namespace StallProbe
 		if (s.updateCount < kUpdateRecords)
 			s.updates[s.updateCount++] = std::move(record);
 		OnLookHop(LookHop::UpdateEnd, 0.0f);
-		PoseWatch::Sample(PoseWatch::Point::UpdateEnd);
 	}
 
 	void Mark(const std::string& a_name)
@@ -701,7 +685,7 @@ namespace StallProbe
 		RenderRecord record;
 		record.presentNs = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
 		// This render's parts, with the open ones (End's) up to now.
-		const auto now = Now();
+		const auto now = Util::ClockTicks();
 		for (std::size_t p = 0; p < kRenderParts; ++p) {
 			if (t_renderOpen[p]) {
 				t_renderTicks[p] += now - t_renderOpen[p];
@@ -764,7 +748,7 @@ namespace StallProbe
 	void OnInputPoll() noexcept
 	{
 		if (On())
-			g_state->lastPollNs.store(SteadyNs(), std::memory_order_release);
+			g_state->lastPollNs.store(Util::ClockNs(), std::memory_order_release);
 	}
 
 	void OnCapture(std::uint64_t a_snapshot, const RE::NiMatrix3& a_rotation) noexcept
@@ -778,11 +762,10 @@ namespace StallProbe
 		chain.pollNs = s.updatePlayerPollNs;
 		chain.updatePlayerStartNs = s.updatePlayerStartNs;
 		chain.updatePlayerEndNs = s.updatePlayerEndNs;
-		chain.captureNs = SteadyNs();
+		chain.captureNs = Util::ClockNs();
 		chain.rotation = a_rotation;
 		chain.id.store(a_snapshot, std::memory_order_release);
 		OnLookHop(LookHop::Capture, Heading(a_rotation.entry), 0.0f, a_snapshot);
-		PoseWatch::Sample(PoseWatch::Point::Capture);
 	}
 
 	void OnPublish(std::int64_t a_publishedNs) noexcept
@@ -795,7 +778,7 @@ namespace StallProbe
 	{
 		if (!On())
 			return;
-		t_renderMarks[static_cast<std::size_t>(a_mark)] = SteadyNs();
+		t_renderMarks[static_cast<std::size_t>(a_mark)] = Util::ClockNs();
 		if (a_mark == RenderMark::Camera)
 			t_newestAtCamera = g_state->newestNs.load(std::memory_order_acquire);
 	}
@@ -852,8 +835,6 @@ namespace StallProbe
 			return;
 		{
 			std::scoped_lock lock(s.watchMutex);
-			if (row == WatchedRow::Player)
-				s.playerBlocks[a_boneOffset] = { a_boneRows, SteadyNs() };
 			const std::size_t who = row == WatchedRow::Player ? 0 : 1;
 			if (a_geometry && a_geometry == s.physicsSkin[who]) {
 				const auto physics = static_cast<std::size_t>(who ? WatchedRow::NpcPhysics : WatchedRow::PlayerPhysics);
@@ -866,7 +847,7 @@ namespace StallProbe
 		// The geometry with the most bones (the body) keeps the watch while it is sampled; a later sample of it updates its block. One
 		// not sampled for a second (unequipped, or the 3D rebuilt) gives the watch up.
 		const auto k = static_cast<std::size_t>(row);
-		const auto now = SteadyNs();
+		const auto now = Util::ClockNs();
 		std::scoped_lock lock(s.watchMutex);
 		if (s.watchedGeometry[k] != a_geometry && a_boneRows <= s.watchedRows[k] && now - s.watchedSeenNs[k] < 1'000'000'000)
 			return;
@@ -898,25 +879,6 @@ namespace StallProbe
 		// About half an hour at 144 renders a second.
 		if (s.textures.size() < (1u << 18))
 			s.textures.push_back(a_watch);
-	}
-
-	std::vector<std::pair<std::uint32_t, std::uint32_t>> PlayerBlocks() noexcept
-	{
-		std::vector<std::pair<std::uint32_t, std::uint32_t>> out;
-		if (!On())
-			return out;
-		auto& s = *g_state;
-		const auto now = SteadyNs();
-		std::scoped_lock lock(s.watchMutex);
-		for (auto it = s.playerBlocks.begin(); it != s.playerBlocks.end();) {
-			if (now - it->second.second > 1'000'000'000) {
-				it = s.playerBlocks.erase(it);
-				continue;
-			}
-			out.emplace_back(it->first, it->second.first);
-			++it;
-		}
-		return out;
 	}
 
 	std::pair<std::uint32_t, std::uint32_t> WatchedBlock(WatchedRow a_row) noexcept
@@ -971,7 +933,7 @@ namespace StallProbe
 		if (!On())
 			return;
 		std::scoped_lock lock(g_state->lookMutex);
-		g_state->looks.push_back({ SteadyNs(), a_counts, a_countsY });
+		g_state->looks.push_back({ Util::ClockNs(), a_counts, a_countsY });
 	}
 
 	void OnGroupPart(GroupPart a_part, std::int64_t a_beginNs, std::int64_t a_endNs, std::uint64_t a_id, std::uint32_t a_value, std::uint32_t a_value2,
@@ -986,31 +948,19 @@ namespace StallProbe
 		s.groupParts[at] = { a_beginNs, a_endNs, a_cycles, a_id, a_name, ::GetCurrentThreadId(), a_value, a_value2, a_part };
 	}
 
-	std::int64_t ClockNs() noexcept
-	{
-		return SteadyNs();
-	}
-
-	std::int64_t ThreadCycles() noexcept
-	{
-		ULONG64 cycles = 0;
-		::QueryThreadCycleTime(::GetCurrentThread(), &cycles);
-		return static_cast<std::int64_t>(cycles);
-	}
-
 	GroupPartScope::GroupPartScope(GroupPart a_part, std::uint64_t a_id) noexcept :
 		part(a_part), id(On() ? a_id : 0)
 	{
 		if (id) {
-			begin = SteadyNs();
-			cycles = ThreadCycles();
+			begin = Util::ClockNs();
+			cycles = Util::ThreadCycles();
 		}
 	}
 
 	GroupPartScope::~GroupPartScope()
 	{
 		if (id)
-			OnGroupPart(part, begin, SteadyNs(), id, value, value2, nullptr, ThreadCycles() - cycles);
+			OnGroupPart(part, begin, Util::ClockNs(), id, value, value2, nullptr, Util::ThreadCycles() - cycles);
 	}
 
 	void OnLookHop(LookHop a_hop, float a_value, float a_value2, std::uint64_t a_id) noexcept
@@ -1041,7 +991,7 @@ namespace StallProbe
 					node = std::atan2(rotation.entry[0][0], rotation.entry[1][0]);
 				}
 		}
-		Hop hop{ SteadyNs(), ::GetCurrentThreadId(), a_hop, player ? player->data.angle.z : 0.0f, a_value, a_value2, camera, target, node, a_id };
+		Hop hop{ Util::ClockNs(), ::GetCurrentThreadId(), a_hop, player ? player->data.angle.z : 0.0f, a_value, a_value2, camera, target, node, a_id };
 		hop.pitch = player ? player->data.angle.x : 0.0f;
 		hop.cameraPitch = cameraPitch;
 		if (const auto* worldCamera = RE::Main::WorldRootCamera())

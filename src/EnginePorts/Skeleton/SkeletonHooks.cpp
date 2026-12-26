@@ -121,7 +121,7 @@ namespace RenderGraph::Engine::Skeleton
 	void Install()
 	{
 		// A function's sites are patched all together or not at all.
-		// A site another plugin patched is fatal, since graph mode has no engine path for its clears.
+		// A site another plugin patched is fatal, since there is no engine path for its clears.
 		const auto& sites = PatchSites();
 		std::array<bool, std::tuple_size_v<std::remove_cvref_t<decltype(sites)>>> matches{};
 		for (std::size_t i = 0; i < sites.size(); ++i)

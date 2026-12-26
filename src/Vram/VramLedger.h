@@ -87,7 +87,7 @@ namespace Vram
 	 * @brief Writes the snapshot as JSON under a_directory, named a_fileName, or a stamped CommunityShaders-VRAM-<ms>.json when
 	 * a_fileName is empty. Returns the file, empty on failure. Render thread.
 	 *
-	 * Beside the rows, heaps and reconciliation it lists what keeps memory alive: every engine texture in graph mode with its age
+	 * Beside the rows, heaps and reconciliation it lists what keeps memory alive: every engine texture with its age
 	 * and holder counts (joined to its ORG rows by uid, so a texture with retired backings shows more than one), a histogram of
 	 * those counts (the usual count is the mode's; the rest are held by something more), and the replaced graph versions that
 	 * something still holds.

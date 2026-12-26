@@ -238,8 +238,7 @@ namespace Snapshot::PrecipitationOcclusion
 				// The next update's call starts from this camera's forward, as the engine's camera kept it.
 				const auto& m = block.mask.world.rotate.entry;
 				game.previousForward = { m[0][0], m[1][0], m[2][0] };
-				// The rain emitter's projection, which the engine's particle setup reads. RenderMask, which writes it on D3D11, does not run
-				// in graph mode.
+				// The rain emitter's projection, which the engine's particle setup reads. RenderMask, which would write it, does not run.
 				if (rain)
 					std::memcpy(&rain->occlusionProjection, block.maskProjection.data(), sizeof(rain->occlusionProjection));
 			}

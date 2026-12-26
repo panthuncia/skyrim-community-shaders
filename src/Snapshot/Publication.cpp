@@ -530,7 +530,7 @@ namespace Snapshot
 				}();
 				// The test steps count game frames: one per update.
 				Testing::OnGameUpdate();
-				// Graph modes: the render half's game-visible side effects come from the game side (Snapshot/SideEffects.h).
+				// The render half's game-visible side effects come from the game side (Snapshot/SideEffects.h).
 				SideEffects::AfterCapture(*fresh);
 				const bool outer = std::exchange(t_inGameUpdate, true);
 				const auto renders = RendersThisUpdate();

@@ -102,7 +102,7 @@ namespace RenderGraph::Engine::ImageSpace
 				return manager && a_slot < manager->effects.free_idx() ? reinterpret_cast<std::uintptr_t>(manager->effects[static_cast<std::uint16_t>(a_slot)]) : 0;
 			}
 
-			/** @brief The render frame's drawn camera, in native mode. A world frame without one is fatal. */
+			/** @brief The render frame's drawn camera. A world frame without one is fatal. */
 			const Snapshot::CameraView& MainCamera()
 			{
 				const auto& drawn = Snapshot::FrameCamera::View();
@@ -762,8 +762,6 @@ namespace RenderGraph::Engine::ImageSpace
 					return {};
 				}
 			}
-
-			// Native mode.
 
 			/** @brief Whether a step is one of the RenderWorld scopes' (WorldSteps.cpp), not the post chain's. */
 			bool WorldStepKey(const StepKey& a_key)
@@ -1459,7 +1457,7 @@ namespace RenderGraph::Engine::ImageSpace
 				return;
 			if (r.frame.sil || r.frame.iblf)
 				Frame::Driver::NoteTapError(Frame::Driver::TapError::NoPass, Frame::SegmentId::Ui,
-					fmt::format("{} on, which no graph mode draws", r.frame.sil ? "the engine's screen-space indirect lighting (SIL) is" :
+					fmt::format("{} on, which CS does not draw", r.frame.sil ? "the engine's screen-space indirect lighting (SIL) is" :
 																				  "the engine's image-based lens flares (ToggleIBLF) are"));
 			StageScope(ScopeKind::Composites, CompositeSteps(r.frame));
 			// The composite (AE 107213) unbinds its target and resets the blend mode.

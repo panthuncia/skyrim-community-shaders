@@ -248,7 +248,7 @@ namespace RenderGraph::Engine::Scaleform::UiTrace
 			return {};
 		}
 
-		constexpr std::string_view kReadme = R"(The UI trace: what became of every menu and HUD draw over a few presents (native modes only)
+		constexpr std::string_view kReadme = R"(The UI trace: what became of every menu and HUD draw over a few presents
 
 The capture recorded the UI replays of its first presents. Each table names the present (0, 1, ...), the UI stream
 (stream sequence), the display (one more per BeginDisplay), the segment (a run of draws onto one target; the display
@@ -268,12 +268,12 @@ Files
   the stream named (format, size, view), its uploads (updates: glyph cache rectangles; last_upload_stream against the
   stream: 1 in upload_after_stream means its last write belongs to a later stream; pending_uploads: queued, not applied),
   how the commit read it (read: tracked, promoted, engine target, untracked) with its descriptor index or the resolve
-  failure (untracked is normal for a texture made with its data and never written since: it is read by its own index), and what native mode knows of the D3D11 texture behind it (native=0: native mode did not make it, a texture of
+  failure (untracked is normal for a texture made with its data and never written since: it is read by its own index), and what native knows of the D3D11 texture behind it (native=0: native did not make it, a texture of
   another device; ownership 0 host-made, 1 tracked, 2 exempt; stored/view format and swizzle as the backend sees them).
 - segments.csv: each segment: draws, textures, the surface it drew onto, whether the graph drew it or why not (lagged=1
   is schedule lag, drawn a later frame), and draws whose pipeline had no draw signature.
-- resources.csv: every live CS UI texture (GFx's textures are CS objects in native mode): how it was made, why its last
-  init failed, size, format, usage, references, uploads, and native mode's facts.
+- resources.csv: every live CS UI texture (GFx's textures are CS objects): how it was made, why its last
+  init failed, size, format, usage, references, uploads, and native's facts.
 - textures/: PNGs of the textures the traced draws read, top level only (A8 written as grey from its alpha). Named
   <cs_serial>-<width>x<height>-f<format>.png; dumps.csv lists every candidate and why one was not written.
 
@@ -282,7 +282,7 @@ Tracing a missing element or a white box
 2. A "left out" row gives the reason: the draw never reached the GPU.
 3. A drawn row: look up its texture index in textures.csv for the same present, stream, display and segment.
    - resolve_failure or no binding: the segment was refused (segments.csv) and nothing of it drew.
-   - native=0 or tripwire_wraps=1: the texture is not native mode's (a plain object, or a handle wrapping another device's
+   - native=0 or tripwire_wraps=1: the texture is not native's (a plain object, or a handle wrapping another device's
      texture), so the graph reads nothing.
    - pending_uploads > 0 or upload_after_stream=1 on a glyph cache (format 65, A8_UNORM, updates > 0): its glyphs were
      not written when the draw read it. Open its PNG: missing glyphs are empty or the 0x40 fill (dark grey).

@@ -9,7 +9,7 @@
 #include <string_view>
 
 /**
-* @brief Light Limit Fix's clustered light culling as OpenRenderGraph passes, in graph mode.
+* @brief Light Limit Fix's clustered light culling as OpenRenderGraph passes.
 *
 * Writes the light lists that Lighting, Effect and Water draws read at t35-t37, as Persistent buffers published by id.
 * The cluster buffers are declared on the display size (Frame::DeclareBuffer), so a new display size is a new version of each.

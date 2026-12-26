@@ -105,7 +105,7 @@ namespace DCLF::Features::ShadowMask
 
 	void PreflightHooks()
 	{
-		HookSites::RequireSkippingCall("Main::RenderPlayerView's shadow masks call", RenderShadowMasksSite(), "in graph mode");
+		HookSites::RequireSkippingCall("Main::RenderPlayerView's shadow masks call", RenderShadowMasksSite(), "while CS draws the game");
 	}
 
 	void InstallHooks()

@@ -31,7 +31,6 @@ namespace DCLF::Features::TreeWind::TreeAnimation
 		// AE 1.6.1170. The list's writers are SWF_HOOK_TREE_ANIM_*: add FUN_1404376f0, remove FUN_140437840, clear FUN_140437ae0.
 		constexpr std::size_t kAnimationList = 0x50;  // BSTArray<NiAVObject*> (a reference each, taken by hand)
 		constexpr std::size_t kLock = 0x18;           // BSSpinLock (owner, count), the animation list's
-		constexpr std::size_t kTreeList = 0x20;         // BSTArray<BSTreeNode*>
 		constexpr std::size_t kTreeLock = 0x10;         // BSSpinLock of the tree list
 		constexpr std::size_t kMultiBound = 0x128;      // BSMultiBoundNode's BSMultiBound
 		constexpr std::size_t kMultiBoundShape = 0x18;  // BSMultiBound's BSMultiBoundShape
@@ -75,9 +74,6 @@ namespace DCLF::Features::TreeWind::TreeAnimation
 			std::uint64_t syncs = 0, takenOff = 0, putBack = 0, takenOffAgain = 0;
 			std::uint64_t treeLoops = 0, treesIn = 0, treesOut = 0, noMultiBound = 0;
 			std::array<std::uint64_t, 3> replaced{};
-			std::uint64_t wideIn = 0, wideOut = 0, wideNoVerdict = 0, wideNoMultiBound = 0;
-			std::array<std::uint64_t, 3> wideReplaced{};
-			std::uint64_t drySame = 0, dryInOut = 0, dryOutIn = 0, dryStale = 0;
 		};
 		Stats stats;
 
@@ -235,56 +231,32 @@ namespace DCLF::Features::TreeWind::TreeAnimation
 
 	void BeforeListLoop(std::byte* a_manager)
 	{
-		static const bool all = ListAll();
-		if (!installed || !running || !a_manager || !written.empty() || (ownedTrees.empty() && !all))
+		if (!installed || !running || !a_manager || !written.empty() || ownedTrees.empty())
 			return;
 		using FirstMultiBound = std::byte* (*)(const void*);
 		static const auto firstMultiBound = reinterpret_cast<FirstMultiBound>(REL::Module::get().base() + TreeWind::Address::kTreeFirstMultiBound);
 		// An owned tree on the list is alive while the lock is held. The reference taken keeps it alive until AfterListLoop.
 		auto& lock = Lock(a_manager, kTreeLock);
 		lock.Lock();
-		const auto write = [&](RE::NiAVObject* a_tree, bool a_owned) {
-			bool visible = true;
-			if (a_owned) {
-				visible = Extensions::OwnedRootVerdict(a_tree);
-			} else if (!Extensions::ListedVerdictOf(a_tree, visible)) {
-				++stats.wideNoVerdict;
-				return;
-			}
+		const auto write = [&](RE::NiAVObject* a_tree) {
+			const bool visible = Extensions::OwnedRootVerdict(a_tree);
 			auto* multiBound = firstMultiBound(a_tree);
 			auto* bound = multiBound ? At<std::byte*>(multiBound, kMultiBound) : nullptr;
 			auto* shape = bound ? At<std::byte*>(bound, kMultiBoundShape) : nullptr;
 			if (!shape) {
-				++(a_owned ? stats.noMultiBound : stats.wideNoMultiBound);
+				++stats.noMultiBound;
 				return;
 			}
 			auto* result = &At<std::int32_t>(shape, kShapeResult);
-			if (!a_owned) {
-				// The engine's result is the last scene frame's cull. DCLF's is the conservative rule's, a frame or more behind.
-				const std::int32_t engine = *result;
-				++(engine == 0 ? stats.dryStale : (engine == 1) == visible ? stats.drySame :
-											  visible                      ? stats.dryInOut :
-																			 stats.dryOutIn);
-			}
 			written.push_back({ RE::NiPointer<RE::NiAVObject>(a_tree), result, *result });
-			++(a_owned ? stats.replaced : stats.wideReplaced)[std::clamp<std::int32_t>(*result, 0, 2)];
-			if (a_owned)
-				++(visible ? stats.treesIn : stats.treesOut);
-			else
-				++(visible ? stats.wideIn : stats.wideOut);
+			++stats.replaced[std::clamp<std::int32_t>(*result, 0, 2)];
+			++(visible ? stats.treesIn : stats.treesOut);
 			*result = visible ? 1 : 2;
 		};
-		if (!all) {
-			// A tree the engine took off the list meanwhile is not visited, so its write is put back unread.
-			for (const auto& [tree, reference] : ownedTrees)
-				if (reference)
-					write(reference.get(), true);
-		} else {
-			const auto& list = *reinterpret_cast<const List*>(a_manager + kTreeList);
-			for (std::uint32_t i = 0; i < list.size(); ++i)
-				if (auto* tree = list[i])
-					write(tree, ownedTrees.contains(tree));
-		}
+		// A tree the engine took off the list meanwhile is not visited, so its write is put back unread.
+		for (const auto& [tree, reference] : ownedTrees)
+			if (reference)
+				write(reference.get());
 		lock.Unlock();
 		stats.treeLoops += written.empty() ? 0 : 1;
 	}
@@ -315,10 +287,6 @@ namespace DCLF::Features::TreeWind::TreeAnimation
 		c.engineAdds = s.engineAdds.exchange(0), c.engineRemoves = s.engineRemoves.exchange(0), c.clears = s.clears.exchange(0);
 		c.syncs = s.syncs, c.takenOff = s.takenOff, c.putBack = s.putBack, c.takenOffAgain = s.takenOffAgain;
 		c.treeLoops = s.treeLoops, c.treesIn = s.treesIn, c.treesOut = s.treesOut, c.noMultiBound = s.noMultiBound, c.replaced = s.replaced;
-		c.wideIn = s.wideIn, c.wideOut = s.wideOut, c.wideNoVerdict = s.wideNoVerdict, c.wideNoMultiBound = s.wideNoMultiBound, c.wideReplaced = s.wideReplaced;
-		c.drySame = s.drySame, c.dryInOut = s.dryInOut, c.dryOutIn = s.dryOutIn, c.dryStale = s.dryStale;
-		s.wideIn = s.wideOut = s.wideNoVerdict = s.wideNoMultiBound = s.drySame = s.dryInOut = s.dryOutIn = s.dryStale = 0;
-		s.wideReplaced = {};
 		s.syncs = s.takenOff = s.putBack = s.takenOffAgain = 0;
 		s.treeLoops = s.treesIn = s.treesOut = s.noMultiBound = 0;
 		s.replaced = {};

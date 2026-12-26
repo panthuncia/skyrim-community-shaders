@@ -371,8 +371,8 @@ public:
 	/** @brief Inverse of GetPeriodName; Count when the name matches no period. */
 	static TimeOfDayPeriod GetPeriodFromName(const std::string& name);
 	/**
-	 * @brief Game hour in [0, 24), read from the calendar first since the sky lags while time is paused. The graph modes read the
-	 * adopted snapshot's context block (the frame's hour), D3D11 the main tick's published view.
+	 * @brief Game hour in [0, 24), read from the calendar first since the sky lags while time is paused. A render frame reads the
+	 * adopted snapshot's context block (the frame's hour), and before one is adopted the main tick's published view.
 	 */
 	static float GetCurrentGameHour();
 

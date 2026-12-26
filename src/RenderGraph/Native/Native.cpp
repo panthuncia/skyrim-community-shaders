@@ -134,13 +134,13 @@ namespace RenderGraph::Engine::Native
 
 	void Fail(std::string_view a_dependency, std::string_view a_why)
 	{
-		RenderGraph::Fatal("native mode", fmt::format("{}: {}", a_dependency, a_why),
+		RenderGraph::Fatal("native rendering", fmt::format("{}: {}", a_dependency, a_why),
 			{ .what = T("ui.fatal.native_start", "Community Shaders could not start drawing the game on this setup."), .advice = RenderGraph::GeneralFatalAdvice() });
 	}
 
 	void RequireDclf(std::string_view a_cause)
 	{
-		RenderGraph::Fatal("native mode",
+		RenderGraph::Fatal("native rendering",
 			fmt::format("it cannot run without Drawcall Limit Fix: {}. CS withholds the engine's draws and DCLF draws the world, so the "
 						"world would be empty. Turn DCLF on.",
 				a_cause),
@@ -198,7 +198,7 @@ namespace RenderGraph::Engine::Native
 				if (owner.empty())
 					owner = Tripwire::ReplacingModule(object);
 			}
-			::RenderGraph::Fatal("native mode",
+			::RenderGraph::Fatal("native rendering",
 				fmt::format("the engine does not hold the objects CS gave it; replaced {} InitD3D: {}", g_replacedBefore ? "before" : "during", problems),
 				{ .what = owner.empty() ? std::string(T("ui.fatal.replaced", "Another mod or overlay changed how Skyrim draws to the screen, which the native graphics mode cannot work with.")) :
 				                          I18n::GetSingleton()->Format("ui.fatal.replaced_by", { { "file", owner } },

@@ -60,7 +60,6 @@
 #include "SceneRenderer/EngineAccess/Capture/SceneEvents.h"
 #include "SceneRenderer/EngineAccess/Capture/SkinPartitionWatch.h"
 #include "SceneRenderer/Shading/MaterialWrites.h"
-#include "SceneRenderer/Gpu/FrameValueMoves.h"
 #include "SceneRenderer/Gpu/FrameValuesScatter.h"
 #include "SceneRenderer/Gpu/ScenePublish.h"
 #include "SceneRenderer/Gpu/SceneValues.h"
@@ -69,11 +68,11 @@
 #include "SceneRenderer/Render/LoadHold.h"
 #include "SceneRenderer/Runtime/SceneScheduler.h"
 #include "SceneRenderer/Settings/Switches.h"
-#include "PoseWatch.h"
 #include "RenderGraph/Async/Retirement.h"
 #include "RenderGraph/Native/Native.h"
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/FrameStaging.h"
+#include "Utils/Clocks.h"
 #include "Utils/Switches.h"
 #include "RenderGraph/RenderGraphRuntime.h"
 #include "Simulation/Lane/Lane.h"
@@ -802,7 +801,7 @@ namespace SceneRenderer
 		// Since the last report.
 		std::atomic<std::uint64_t> frames{ 0 }, sampled{ 0 }, rowsChanged{ 0 }, skins{ 0 }, paletteRowsChanged{ 0 }, shadingSampled{ 0 }, shadingChanged{ 0 },
 			wetnessChanged{ 0 }, unplannedSkins{ 0 }, waitingSkins{ 0 }, runs{ 0 }, bytes{ 0 }, failures{ 0 }, settled{ 0 }, seeded{ 0 };
-		std::atomic<std::uint64_t> movers{ 0 }, moversDue{ 0 }, roots{ 0 }, rootsDue{ 0 }, moveKeys{ 0 }, moveNodes{ 0 }, npcSettlesSkipped{ 0 };
+		std::atomic<std::uint64_t> movers{ 0 }, moversDue{ 0 }, roots{ 0 }, rootsDue{ 0 }, npcSettlesSkipped{ 0 };
 		std::atomic<std::uint64_t> sampleUs{ 0 }, uploadUs{ 0 }, maxTotalUs{ 0 };
 		std::atomic<std::uint64_t> stagingReserved{ 0 }, stagingWriteUs{ 0 }, wholeResends{ 0 }, overflowUploads{ 0 }, fullReservations{ 0 };
 		// The scatter's staging. Each upload has a region of its own, sized for the recent uploads, and Kick lends it an overflow
@@ -1076,7 +1075,7 @@ namespace SceneRenderer
 		void EndStep(StallProbe::ValuesStep a_step)
 		{
 			if (probedAt) {
-				const auto now = StallProbe::ClockNs();
+				const auto now = Util::ClockNs();
 				probed.stepNs[static_cast<std::size_t>(a_step)] += now - std::exchange(probedAt, now);
 			}
 		}
@@ -1110,8 +1109,6 @@ namespace SceneRenderer
 		static void StoreLiveSpheres(const Job& a_job, const std::vector<BindlessPlacement>& a_out);
 		/** @brief The stall probe's presentation measurement: the watched bodies' positions and headings as upload a_seq draws them. */
 		void MeasureDrawnBodies(std::uint64_t a_seq, const std::vector<PaletteRow>& a_palettes) const;
-		/** @brief The pose watch: how far apart the player's skins draw the bones they share (PoseWatch::OnSkinSeams). */
-		void MeasureSkinSeams(const std::vector<PaletteRow>& a_palettes) const;
 		/** @brief Announces the palettes this upload draws (Observe/PoseEvents.h), each read on demand with its blend's samples. */
 		void NotifyPalettesDrawn(const Job& a_job);
 		bool ReadDrawnPalette(const Job& a_job, std::uint32_t a_offset, std::uint32_t a_rows, ::DCLF::Diagnostics::DrawnPalette& a_out, std::vector<float>& a_scratch);

@@ -142,7 +142,7 @@
         },
         {
             "name": "Release",
-            "description": "The release profile: ALL's build with DCLF's extra diagnostics, DevBench, NvPerf and SPIR-V debug info off, Tracy on demand, and the test builds' crash diagnostics (Aftermath, DXVK_DEBUG=hang by default)",
+            "description": "The release profile: ALL's build with DCLF's extra diagnostics, DevBench, NvPerf and SPIR-V debug info off, Tracy on demand, and the test builds' crash diagnostics (Aftermath)",
             "inherits": "ALL",
             "cacheVariables": {
                 "CS_RELEASE_PROFILE": "ON",

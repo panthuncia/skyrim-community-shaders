@@ -122,7 +122,6 @@ renderer's (DCLF's) `dclf:<name>`, from `Diagnostics/TestHarness.cpp`:
 | `dclf:tex-distance=0\|1`, `dclf:tex-feedback=0\|1` | The demand's two sources |
 | `dclf:tex-force=<top>` | Every window at this top, `-1` for the policy's choice. Still held to the allowance |
 | `dclf:tex-budget=<MiB>`, `dclf:tex-offset=<mips>` | Memory Limit (`0` for none; `CS_DCLF_TEX_STREAM_BUDGET_MB` overrides it), and how far what is on screen may step down over the target |
-| `dclf:tex-census` | With `CS_TEX_CENSUS=1`, writes `texture-census-<n>.json` |
 | `org:reload-shaders[=all\|=<file>]` | Reloads every entry, forces each to be swapped, or reloads one file's entries |
 | `org:refresh[=<graph id>]` | At the next adoption point, the graphs that looked that id up are built again (every graph without one), through `Builds::Ask`. For stress runs |
 | `org:rebuild` | Builds every graph again. Expect one frame-start wait line, no withdrawal, and sequences above 0 after it |
@@ -183,7 +182,7 @@ load without Community Shaders: it names any message box shown before the load e
 | Diagnostic capture | `capture-cancel` cancels it in every phase. `--set env.CS_TEST_PASS_FAULT=vignette-nan` gives it a wrong pass to find |
 | Captured pass contents | `CS_TEST_CONTENTS_RENDERDOC=1` takes a RenderDoc capture of the same frame. Run `tools/capture/renderdoc_contents.py <zip> <rdc>` on a pair from native D3D12: it replays the capture on a desktop of its own and compares the texels after each pass. On Vulkan RenderDoc replays other texels than the game had, so there the script can only show that the copies hold what the replay's textures do (exit code 3) |
 | Capture's screen section | `CS_TEST_PIN_COMPOSITE_SIZE=1` keeps the deferred composite at the smallest size it ever had. The capture's `screen/summary.txt` must name it |
-| Engine reads and the mirror | `--set dclf.mirror_strict=true` on every run of a change to it. Also `dclf.loaded_capture=false`, `dclf.loaded_check=1` or `2`, `dclf.publish_times=true` and `cs.mirror_observe_live=true` ([engine-mirror.md](./engine-mirror.md)) |
+| Engine reads and the mirror | `--set dclf.mirror_strict=true` on every run of a change to it. Also `dclf.loaded_capture=false` and `cs.mirror_observe_live=true` ([engine-mirror.md](./engine-mirror.md)) |
 | Held objects | A `holders-json` step writes `CommunityShaders-Holders-<n>.json`: one object per row, and the scope epochs. `[expect.holders]` reads them (`tools/cs-test/cstest/holders.py`): `world_zero`, `max_items` / `max_bytes` for rows a config allows to hold, `at` for the census to read, and `steady`, which fails when a `Process` row without `varies` grew between the second census and the last. The [lifetime checks'](./lifetimes.md) log lines fail every run (`ALWAYS_NO_LOG` in `cstest/runner.py`) |
 | Repeated and skipped snapshots | `--set snapshot.cadence=repeat:3` or `drop:3` |
 | Memory over time | `CS_AB_PROBE=1` writes a row of figures a second to `CS-AB-memory.csv`, which `tools/cs-test/compare.py` reads |

@@ -493,7 +493,7 @@ void OverlayRenderer::InitializeImGuiFrame(Menu& menu)
 	Util::UpdateImGuiInput(desc.OutputWindow, displayW, displayH);
 
 	ImGui::NewFrame();
-	// Native mode: other plugins' overlays, under CS's windows.
+	// Other plugins' overlays, under CS's windows.
 	RenderGraph::Engine::Tripwire::ForeignDraws::DrawNativeOverlay();
 
 	// Detect display size change (cross-session via ini handler, mid-session via member)

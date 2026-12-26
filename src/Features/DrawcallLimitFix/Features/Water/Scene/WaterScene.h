@@ -1,8 +1,8 @@
 #pragma once
 
 // Water as DCLF scene objects. Water shapes are tracked under the water roots,
-// classified by the water port and counted by a census. Plain water is claimed while the water epochs draw it; the rest stays
-// the batch hooks'.
+// classified by the water port and counted by a census. Plain water is claimed; the rest is the water
+// batches' (WaterBatches.cpp).
 // The port's pure functions are Features/Water/Port. This folder registers them with Core:
 // - WaterSceneFeature.cpp: ObjectClass::Water and its category roots.
 // - WaterScenePort.cpp: the material port for BSWaterShaderProperty and BSWaterShaderMaterial.
@@ -177,7 +177,7 @@ namespace DCLF::Features::Water::WaterScene
 	/** @brief Pure. The port's classification of a water leaf whose property record has the water capture. */
 	Classification ClassifyLeaf(const SceneCapture::PropertyRecord& a_property, const SceneCapture::LeafView& a_leaf);
 	/**
-	 * @brief The water shapes Core tracks, as of the last walk: native draws those its epochs do not claim from these. Fills a_out only
+	 * @brief The water shapes Core tracks, as of the last walk: the water batches draw those DCLF does not claim from these. Fills a_out only
 	 * when they changed since a_version, which it updates.
 	 */
 	void TrackedShapes(std::vector<const void*>& a_out, std::uint64_t& a_version);

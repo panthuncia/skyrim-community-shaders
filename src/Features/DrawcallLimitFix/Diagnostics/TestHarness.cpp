@@ -39,7 +39,6 @@
 #include "Features/DrawcallLimitFix/Features/ShadowMask/ShadowMask.h"
 #include "Features/DrawcallLimitFix/Features/Shadows/Native/SunReuse.h"
 #include "Features/DrawcallLimitFix/Features/TextureStreaming/TextureStreaming.h"
-#include "TextureStreaming/Census.h"
 #include "EnginePorts/Textures/TextureFeedback.h"
 #include "TextureStreaming/Streamer.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
@@ -57,7 +56,7 @@ namespace DCLF
 	namespace
 	{
 		// Texture streaming commands. tex-stats, tex-force=<top or -1>, tex-distance and tex-feedback=<0|1>, tex-budget=<MiB, 0 for driver>,
-		// tex-offset=<mips>, tex-dump=<name> to texture-<name>.tsv, and tex-census, which needs CS_TEX_CENSUS=1.
+		// tex-offset=<mips> and tex-dump=<name> to texture-<name>.tsv.
 		bool RunTextureStreamingCommand(const std::string& a_command)
 		{
 			if (a_command == "dclf:tex-stats") {
@@ -103,11 +102,6 @@ namespace DCLF
 				auto settings = TextureStreaming::GetSettings();
 				(a_command[9] == 'd' ? settings.distance : settings.feedback) = a_command.back() != '0';
 				TextureStreaming::SetSettings(settings);
-				return true;
-			}
-			if (a_command == "dclf:tex-census") {
-				const auto path = TextureStreaming::Census::WriteJson(logger::log_directory().value_or(std::filesystem::path{}));
-				logger::info("[DCLF] Texture census written to {}", path.string());
 				return true;
 			}
 			return false;

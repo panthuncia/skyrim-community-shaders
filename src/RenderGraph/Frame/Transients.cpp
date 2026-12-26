@@ -29,7 +29,7 @@ namespace RenderGraph::Frame::Transients
 
 		Span FromAlias(org::AliasSpan a_span) { return { a_span.first, a_span.last }; }
 
-		/** @brief Native mode with CS stages. Set by Install. */
+		/** @brief Set by Install. */
 		bool On() { return Get().on.load(std::memory_order_acquire); }
 	}
 

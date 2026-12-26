@@ -3,7 +3,7 @@
 // diagnostic capture takes one in its window and keeps the same lines for portals.txt (PortalCapture.h).
 // The walk's lines come first, in the order the walk ran. Then the occluders, every program against the engine's visibility
 // map, and the stream, records and plane sets of every reached program.
-// The engine's map and the shapes' engine state are this update's only while the engine's walk runs (d3d11).
+// The engine's map and the shapes' engine state are this update's only while the engine's walk runs.
 // Then the engine's scene list entries by the room above each. The first full judge after the dump writes a sample of the roots
 // ("root ..."): each root's program and why, its chain to the top, and how the engine's list culls would reach it. With
 // CS_DCLF_PORTAL_DUMP=2, and always for a capture, it also writes one line per root ("every root: ...").
@@ -486,7 +486,7 @@ namespace DCLF
 
 	void PortalViews::DumpSceneLists(RootDumpInput& a_input)
 	{
-		// The lists hold NiPointers, so each entry is alive. The graph modes build none.
+		// The lists hold NiPointers, so each entry is alive. CS builds none itself.
 		using SceneList = RE::BSTArray<RE::NiPointer<RE::NiAVObject>>;
 		const auto* lists = Engine::Global<SceneList*>(Engine::Address::kSceneLists);
 		const std::uint32_t count = lists ? Engine::Global<std::uint32_t>(Engine::Address::kSceneListCount) : 0;

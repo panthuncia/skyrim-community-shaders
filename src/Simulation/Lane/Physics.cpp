@@ -1,5 +1,5 @@
 // The Havok world split: its state, the input set, the world word that orders the tail's step against the main thread, and the public
-// API. See Physics.h. The hooks are in PhysicsHooks.cpp, the probes and reports in PhysicsProbes.cpp.
+// API. See Physics.h. The hooks are in PhysicsHooks.cpp, the report in PhysicsReport.cpp.
 
 #include "Simulation/Lane/Physics.h"
 #include "Simulation/Lane/PhysicsInternal.h"
@@ -26,7 +26,6 @@ namespace Simulation::Physics
 	namespace detail
 	{
 		bool g_installed = false;
-		bool g_probes = false;                 // CS_HAVOK_PROBES=1
 		std::atomic<bool> g_tailStep{ false };  // the split is installed and no unchecked Havok plugin is loaded (kDataLoaded)
 
 		// The Havok step's time globals: bhkWorld::SetFrameDelta's frame delta (the time the next step advances) and step size.
@@ -34,10 +33,8 @@ namespace Simulation::Physics
 		float* g_stepSize = nullptr;    // SE 512263 / AE 389091
 
 		thread_local bool t_inStep = false;            // this thread runs the step (its outermost call)
-		thread_local std::uint32_t t_lockDepth = 0;    // world lock uses held by this thread (probes only)
 
 		std::atomic<DWORD> g_stepThread{ 0 };          // the thread running a step, or 0
-		bool g_mainTick = false;                        // main thread: after the frame-job wait
 
 		/** @brief A step runs on another thread. */
 		bool Beside() noexcept
@@ -133,15 +130,11 @@ namespace Simulation::Physics
 		{
 			auto& s = g_stats;
 			for (auto* a : { &s.steps, &s.stepNs, &s.stepMaxNs, &s.warm, &s.warmNs, &s.psi, &s.cellJobs, &s.cellNs, &s.ragdollJobs, &s.ragdollNs, &s.tailBesideSteps, &s.passes, &s.mainOnly,
-					 &s.firstAfterStep, &s.firstWithLock, &s.gapNs, &s.waits, &s.waitNs, &s.waitMaxNs, &s.queued, &s.replaced, &s.direct, &s.applied, &s.dropped, &s.setMax, &s.applyNs,
+					 &s.queued, &s.replaced, &s.direct, &s.applied, &s.dropped, &s.setMax, &s.applyNs,
 					 &s.timeKept, &s.timeRestored, &s.driveTimeDiffers, &s.settersBeside, &s.drainEntries, &s.laneUs, &s.advanceUs, &s.capRaised, &s.tailSteps,
 					 &s.gateWaits, &s.gateNs, &s.gateMaxNs, &s.gateAtJoin, &s.gateIdle, &s.fronts, &s.frontWaits, &s.frontWaitNs, &s.frontWaitMaxNs, &s.ticks, &s.tickWaits, &s.stepStartWaits, &s.stepStartNs, &s.stepStartMaxNs,
-					 &s.tickWaitNs, &s.tickWaitMaxNs, &s.quietMisses, &s.mainLocksBeside, &s.mainLockBesideNs })
+					 &s.tickWaitNs, &s.tickWaitMaxNs, &s.quietMisses })
 				a->store(0, std::memory_order_relaxed);
-			for (auto& h : s.waitHist)
-				h.store(0, std::memory_order_relaxed);
-			g_sites.Reset();
-			g_watchHits.Reset();
 		}
 
 		// ---- the tail's step and the main thread ----
@@ -236,7 +229,6 @@ namespace Simulation::Physics
 		/** @brief After the frame-job wait, before the lane's sync point (main thread). */
 		void AtTickFront()
 		{
-			g_mainTick = true;
 			// The tick's Player3D reads the player's controller and bodies, and its equip queue adds bodies: not beside the step.
 			if (g_tailStep.load(std::memory_order_relaxed)) {
 				std::uint64_t ns = 0;
@@ -260,30 +252,17 @@ namespace Simulation::Physics
 		/** @brief After the frame-job wait, after the lane's and CS's callbacks (main thread): the next pass's front begins. */
 		void AtTickEnd()
 		{
-			g_mainTick = false;
 			if (g_tailStep.load(std::memory_order_relaxed)) {
 				if (g_world.fetch_and(~kWorldTick, std::memory_order_acq_rel) & kWorldTick)
 					WakeWorld();
 				g_tickEndNs.store(Util::SteadyNowNs(), std::memory_order_relaxed);
 				g_tickEnds.fetch_add(1, std::memory_order_release);
 			}
-			MaybeArmWatch();
 			if (g_segmentTimed && Counting()) {
 				g_segmentSeconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - g_segmentStart).count();
 				if (g_segmentSeconds >= kSegmentSeconds)
 					g_counting.store(false, std::memory_order_relaxed);
 			}
-		}
-
-		/** @brief Main thread, right after a lane pass's frame-job wait: list 4 (the step and its consumers) is done. */
-		void AtLaneRelease()
-		{
-			if (Lane::MainOnlyPass())
-				return;
-			g_releaseNs = Util::SteadyNowNs();
-			g_firstPending = true;
-			if (Counting())
-				g_stats.firstAfterStep.fetch_add(1, std::memory_order_relaxed);
 		}
 	}
 

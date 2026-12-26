@@ -30,7 +30,7 @@ std::shared_ptr<const void> RenderGraphRuntime::DeviceOwner() const
 void RenderGraphRuntime::ServiceFrameEnd()
 {
 	ServicePipelineReload();
-	ServiceD3D11Releases();
+	ServiceReleases();
 	RenderGraph::Engine::Tripwire::ServiceRetired();
 	// Epoch failures go to their owners at the next adoption point (Frame::Driver::OnBegin), not here.
 }
@@ -228,7 +228,7 @@ void RenderGraphRuntime::SealPresented()
 			released->swap(impl->frameEndReleases);
 		}
 		if (!released->empty())
-			ReleaseAfterD3D11(std::move(released));
+			ReleaseAfterGpu(std::move(released));
 	}
 	// Logs the host's runs in flight every 600 presents, so a run that never retires shows early.
 	if (impl && impl->host) {
@@ -324,7 +324,7 @@ void RenderGraphRuntime::ReleaseAtFrameEnd(std::shared_ptr<const void> a_owner)
 	impl->frameEndReleases.push_back(std::move(a_owner));
 }
 
-void RenderGraphRuntime::ReleaseAfterD3D11(std::shared_ptr<const void> a_owner)
+void RenderGraphRuntime::ReleaseAfterGpu(std::shared_ptr<const void> a_owner)
 {
 	if (!a_owner)
 		return;
@@ -336,10 +336,10 @@ void RenderGraphRuntime::ReleaseAfterD3D11(std::shared_ptr<const void> a_owner)
 	if (auto* runtime = org::Runtime::Current(); runtime && runtime->Arena())
 		runtime->Arena()->ReleaseAfterGpu(a_owner);
 	impl->nativeReleases.push_back({ impl->host ? impl->host->SubmissionsMade() : 0, RenderGraph::Engine::Native::GraphicsProgress(), std::move(a_owner) });
-	ServiceD3D11Releases();
+	ServiceReleases();
 }
 
-void RenderGraphRuntime::ServiceD3D11Releases()
+void RenderGraphRuntime::ServiceReleases()
 {
 	if (!impl)
 		return;

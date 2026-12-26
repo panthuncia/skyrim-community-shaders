@@ -10,7 +10,7 @@
 #include <string_view>
 
 /**
- * @brief CS's one ORG ExternalClient: native mode's one way to submit GPU work outside the graphs, made with the native device.
+ * @brief CS's one ORG ExternalClient: the one way to submit GPU work outside the graphs, made with the native device.
  *
  * The native immediate context's operations, DCLF's commands outside its epochs (RenderGraphRuntime::EmitCommands) and the
  * present's copy go through it. Each submission lists the graph resources it uses, and its barriers come from the same ledgers
@@ -23,8 +23,8 @@ namespace RenderGraph::ExternalWork
 	using Access = org::ExternalClient::Access;
 
 	/**
-	 * @brief Makes the client on a_runtime, with a_device's graphics, compute and copy queues in the graphs' slot order. Native
-	 * mode's device creation, once. Open submissions: native mode has no home states, so the ledgers carry what each leaves.
+	 * @brief Makes the client on a_runtime, with a_device's graphics, compute and copy queues in the graphs' slot order. Called
+	 * once, when the device is made. Open submissions: CS has no home states, so the ledgers carry what each leaves.
 	 * A failure is fatal.
 	 */
 	void Start(std::shared_ptr<org::Runtime> a_runtime, rhi::Device a_device);

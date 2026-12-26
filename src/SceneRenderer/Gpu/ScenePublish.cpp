@@ -12,7 +12,6 @@
 
 #include "SceneRenderer/EngineAccess/Capture/AlwaysRender.h"
 #include "SceneRenderer/EngineAccess/Capture/GeometryRoots.h"
-#include "SceneRenderer/EngineAccess/Capture/LoadedCheck.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneCapture.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneWriter.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
@@ -26,7 +25,6 @@
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/FrameAnchors.h"
 #include "Simulation/Publication.h"
-#include "Simulation/PublicationTimes.h"
 #include "Snapshot/EngineReads.h"
 #include "Utils/Switches.h"
 
@@ -933,7 +931,6 @@ namespace SceneRenderer::ScenePublish
 		*/
 		std::shared_ptr<const void> Take(bool a_seal, [[maybe_unused]] std::uint64_t a_step)
 		{
-			const Simulation::Publication::Times::SealTime time(Simulation::Publication::Times::SealPart::Scene, a_seal);
 			const auto start = NowNs();
 			if (a_seal) {
 				g_sealedSinceCut = true;
@@ -1170,8 +1167,6 @@ namespace SceneRenderer::ScenePublish
 	void PublishPlacementsUnder(const void* a_node)
 	{
 		const MainTime time(g_writeTimes);
-		if (LoadedCheck::On())
-			LoadedCheck::NoteBounds(a_node);
 		if (!a_node)
 			return;
 		// A write hook: its reads are on the writer's thread. So are those of the hooks below.
@@ -1612,8 +1607,6 @@ namespace SceneRenderer::ScenePublish
 	void PublishShading(const RE::BSShaderProperty* a_property)
 	{
 		const MainTime time(g_writeTimes);
-		if (LoadedCheck::On())
-			LoadedCheck::NoteShading(a_property);
 		if (!a_property)
 			return;
 		const Engine::LiveReads::HookScope hook;
@@ -1648,8 +1641,6 @@ namespace SceneRenderer::ScenePublish
 
 	void PublishEmittance(const RE::NiColor* a_colour)
 	{
-		if (LoadedCheck::On())
-			LoadedCheck::NoteColour(a_colour);
 		if (!a_colour)
 			return;
 		ColourWrite write{ a_colour, g_colourOrder.fetch_add(1, std::memory_order_seq_cst) + 1 };
@@ -1667,8 +1658,6 @@ namespace SceneRenderer::ScenePublish
 	void PublishBounds(const void* a_key)
 	{
 		const MainTime time(g_writeTimes);
-		if (LoadedCheck::On())
-			LoadedCheck::NoteBounds(a_key);
 		if (!a_key)
 			return;
 		const Engine::LiveReads::HookScope hook;
@@ -1731,8 +1720,6 @@ namespace SceneRenderer::ScenePublish
 	void NoteBound(const RE::NiAVObject& a_node)
 	{
 		const MainTime time(g_writeTimes);
-		if (LoadedCheck::On())
-			LoadedCheck::NoteBounds(&a_node);
 		const Engine::LiveReads::HookScope hook;
 		ValueLane::PublishNode(a_node);
 	}

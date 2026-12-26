@@ -1,6 +1,6 @@
 #pragma once
 
-// Other plugins' hooks on the swap chain's Present, in native mode.
+// Other plugins' hooks on the swap chain's Present.
 //
 // The engine presents on the thread that updates the game, once per frame. Plugins rely on that: they draw from a Present hook and
 // from menu hooks and expect one thread and one order. Native's render thread presents, beside the game's next update and as often

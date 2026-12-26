@@ -1,7 +1,6 @@
 // The actor and object families of the simulation publication. See WriterPublish.h.
 
 #include "SceneRenderer/Gpu/WriterPublish.h"
-#include "PoseWatch.h"
 #include "SceneRenderer/Observe/Policy.h"
 #include "SceneRenderer/Observe/PoseEvents.h"
 
@@ -22,7 +21,6 @@
 #include "Scheduling/EngineJobs.h"
 #include "Simulation/Lane/Lane.h"
 #include "Simulation/Publication.h"
-#include "Simulation/PublicationTimes.h"
 #include "Simulation/Step.h"
 #include "StallProbe.h"
 #include "Utils/Switches.h"
@@ -46,7 +44,6 @@ namespace SceneRenderer::WriterPublish
 {
 	namespace
 	{
-		namespace Times = Simulation::Publication::Times;
 
 		// Lock shards for the tables many writer threads touch at once.
 		constexpr std::size_t kShards = 64;
@@ -266,53 +263,6 @@ namespace SceneRenderer::WriterPublish
 				return true;
 			}
 
-			// The pose watch's mixed-record count (NoteMixed), per source.
-			struct MixedCounts
-			{
-				std::atomic<std::uint64_t> moving{ 0 }, mixed{ 0 }, staleBones{ 0 };
-			};
-			std::array<MixedCounts, kSources> g_mixed;
-			std::mutex g_mixedLock;
-			std::string g_mixedExample;
-
-			/**
-			* @brief The pose watch: a record of an actor that moved since its previous record should hold no bone at the previous
-			* record's value, since every bone's world moves with the actor. A record with some bones moved and some not mixes two poses.
-			*/
-			void NoteMixed(const ActorRecord& a_record, const ActorRecord& a_previous)
-			{
-				if (a_record.vitals.position.GetDistance(a_previous.vitals.position) < 1.0f)
-					return;
-				auto& counts = g_mixed[static_cast<std::size_t>(a_record.source)];
-				counts.moving.fetch_add(1, std::memory_order_relaxed);
-				std::uint32_t stale = 0, moved = 0;
-				const RE::BSGeometry* staleGeometry = nullptr;
-				std::uint32_t staleBone = 0;
-				for (const auto& geometry : a_record.geometries) {
-					const auto* before = a_previous.Find(geometry.geometry);
-					if (!geometry.paletteRows || !before || before->paletteRows != geometry.paletteRows || before->bonesStale || geometry.bonesStale)
-						continue;
-					for (std::uint32_t b = 0; b < geometry.paletteRows; b += kRowsPerBone) {
-						const bool same = std::memcmp(&a_record.palette[geometry.paletteAt + b], &a_previous.palette[before->paletteAt + b],
-											  kRowsPerBone * sizeof(std::array<float, 4>)) == 0;
-						if (same && !staleGeometry) {
-							staleGeometry = geometry.geometry;
-							staleBone = b / kRowsPerBone;
-						}
-						(same ? stale : moved) += 1;
-					}
-				}
-				if (!stale || !moved)
-					return;
-				counts.mixed.fetch_add(1, std::memory_order_relaxed);
-				counts.staleBones.fetch_add(stale, std::memory_order_relaxed);
-				std::scoped_lock guard(g_mixedLock);
-				const auto* skin = staleGeometry->GetGeometryRuntimeData().skinInstance.get();
-				const auto* bone = skin && skin->bones ? skin->bones[staleBone] : nullptr;
-				g_mixedExample = fmt::format("{:08X} {}: {} of {} bones unmoved, first '{}' of '{}'", a_record.formID, kSourceNames[static_cast<std::size_t>(a_record.source)],
-					stale, stale + moved, bone ? bone->name.c_str() : "?", staleGeometry->name.c_str());
-			}
-
 			// The mount the player's body runs (its per-actor job on the main thread): it steps with the player. Null when none.
 			std::atomic<const void*> g_mainMount{ nullptr };
 
@@ -420,8 +370,6 @@ namespace SceneRenderer::WriterPublish
 				const Engine::LiveReads::HookScope hook;
 				if (const auto fault = Policy::poseFaults.beforeRecord)
 					fault(*a_actor);
-				static_assert(static_cast<std::size_t>(Times::Hook::Foreign) == static_cast<std::size_t>(ActorSource::Foreign));
-				Times::HookTime time(static_cast<Times::Hook>(a_source));
 				auto& c = sourceCounts[static_cast<std::size_t>(a_source)];
 				auto record = std::make_shared<ActorRecord>();
 				record->actor = a_actor;
@@ -436,13 +384,10 @@ namespace SceneRenderer::WriterPublish
 				record->laneStep = !reread ? Simulation::Publication::SealedStep() + 1 : previous ? previous->laneStep : 0;
 				const auto surface = g_surface.load(std::memory_order_acquire);
 				// The scene family's watched nodes under the actor (its root, fade and ordered nodes): their bounds, now.
-				time.Enter(Times::HookPart::Lane);
 				ScenePublish::PublishBounds(a_actor);
-				time.Enter(Times::HookPart::Rest);
 				{
 					// Held while sampling: the movers keep their geometries alive until they leave the index.
-					const auto guard = Times::Locked(Times::Lock::IndexShared, [] { return std::shared_lock(indexLock); });
-					time.Enter(Times::HookPart::Read);
+					const std::shared_lock guard(indexLock);
 					const auto it = index.find(a_actor);
 					if (it == index.end() || it->second.empty())
 						return;
@@ -520,12 +465,9 @@ namespace SceneRenderer::WriterPublish
 				if (const auto bodies = g_bodies.load(std::memory_order_acquire); bodies)
 					if (auto* actor = const_cast<RE::TESObjectREFR*>(a_actor)->As<RE::Actor>())
 						record->hasBodies = bodies(*actor, record->bodies);
-				time.Enter(Times::HookPart::Rest);
 				c.records.fetch_add(1, std::memory_order_relaxed);
 				c.geometries.fetch_add(record->geometries.size(), std::memory_order_relaxed);
 				c.paletteRows.fetch_add(record->palette.size(), std::memory_order_relaxed);
-				if (PoseWatch::On() && previous)
-					NoteMixed(*record, *previous);
 				std::shared_ptr<const ActorRecord> published = std::move(record);
 				const bool main = FrameAnchors::IsMainThread() && !OfUnsealedStep(*published);
 				{
@@ -536,7 +478,7 @@ namespace SceneRenderer::WriterPublish
 						slot = published;
 				}
 				{
-					const auto guard = Times::Locked(Times::Lock::ActorsPending, [] { return std::unique_lock(g_pending.lock); });
+					const std::scoped_lock guard(g_pending.lock);
 					(main ? g_pending.main : g_pending.lane).push_back(std::move(published));
 				}
 			}
@@ -547,7 +489,6 @@ namespace SceneRenderer::WriterPublish
 			*/
 			std::shared_ptr<const void> Take(bool a_seal, std::uint64_t)
 			{
-				const Times::SealTime time(Times::SealPart::Actors, a_seal);
 				g_takes.fetch_add(1, std::memory_order_relaxed);
 				std::vector<std::shared_ptr<const ActorRecord>> merge;
 				std::vector<std::pair<const RE::BSGeometry*, std::uint64_t>> removed;
@@ -661,7 +602,6 @@ namespace SceneRenderer::WriterPublish
 			/** @brief At the sync point, before the seal: the actors other writers updated, and new ones, publish on the main thread. */
 			void BeforeSeal()
 			{
-				const Times::SealTime time(Times::SealPart::Republish);
 				ankerl::unordered_dense::map<RE::FormID, bool> marked;
 				{
 					std::scoped_lock guard(dirtyLock);
@@ -863,9 +803,6 @@ namespace SceneRenderer::WriterPublish
 					return;
 				// A write hook: its reads are on the writer's thread.
 				const Engine::LiveReads::HookScope hook;
-				constexpr auto kFirst = static_cast<std::size_t>(Times::Hook::GraphAnimation);
-				static_assert(static_cast<std::size_t>(Times::Hook::ForeignObject) == kFirst + static_cast<std::size_t>(ObjectSource::Foreign));
-				Times::HookTime time(static_cast<Times::Hook>(kFirst + static_cast<std::size_t>(a_source)));
 				auto& c = sourceCounts[static_cast<std::size_t>(a_source)];
 				c.publishes.fetch_add(1, std::memory_order_relaxed);
 				auto& batch = t_batch;
@@ -874,13 +811,10 @@ namespace SceneRenderer::WriterPublish
 				const auto clock = main && Simulation::Lane::MainOnlyPass() ? Simulation::Publication::Clock::Main : Simulation::Publication::Clock::Lane;
 				std::size_t read = 0;
 				// The scene family's watched nodes a_key moves (listed roots, fade and ordered nodes): their bounds, now.
-				time.Enter(Times::HookPart::Lane);
 				ScenePublish::PublishBounds(a_key);
-				time.Enter(Times::HookPart::Rest);
 				{
 					// Held while sampling: the movers keep their geometries alive until they leave the index.
-					const auto guard = Times::Locked(Times::Lock::IndexShared, [] { return std::shared_lock(indexLock); });
-					time.Enter(Times::HookPart::Read);
+					const std::shared_lock guard(indexLock);
 					const auto it = index.find(a_key);
 					if (it == index.end())
 						return;
@@ -902,7 +836,6 @@ namespace SceneRenderer::WriterPublish
 						g_records.Found(target.geometry, record, target.serial, main, batch);
 					}
 				}
-				time.Enter(Times::HookPart::Rest);
 				g_records.Send(batch, main);
 				c.records.fetch_add(read, std::memory_order_relaxed);
 			}
@@ -1084,7 +1017,6 @@ namespace SceneRenderer::WriterPublish
 				const auto* material = a_property->material;
 				if (!material)
 					return;
-				const Times::HookTime time(Times::Hook::Texcoords);
 				auto& shard = TexcoordShardOf(material);
 				std::scoped_lock guard(shard.lock);
 				// A material DCLF does not hold has no reader. The reference that starts its history reads what this write left.
@@ -1217,7 +1149,7 @@ namespace SceneRenderer::WriterPublish
 	{
 		std::uint64_t generation;
 		{
-			const auto guard = Times::Locked(Times::Lock::IndexChanged, [] { return std::unique_lock(indexLock); });
+			const std::unique_lock guard(indexLock);
 			Target target = a_target;
 			if (a_target.geometry && !a_keys.empty()) {
 				auto [it, added] = keyedTargets.try_emplace(a_target.geometry);
@@ -1241,7 +1173,7 @@ namespace SceneRenderer::WriterPublish
 		bool keyed = false;
 		std::uint64_t actorSeq = 0, objectSeq = 0;
 		{
-			const auto guard = Times::Locked(Times::Lock::IndexChanged, [] { return std::unique_lock(indexLock); });
+			const std::unique_lock guard(indexLock);
 			std::uint32_t erased = 0;
 			for (const void* key : a_keys)
 				if (const auto it = index.find(key); it != index.end()) {
@@ -1419,44 +1351,6 @@ namespace SceneRenderer::WriterPublish
 		return true;
 	}
 
-	RecordLag AuditRecordLag(const RE::TESObjectREFR& a_actor)
-	{
-		RecordLag out;
-		const auto record = Actors::Newest(&a_actor);
-		if (!record)
-			return out;
-		out.seq = record->seq;
-		thread_local std::vector<std::array<float, 4>> t_rows;
-		for (const auto& geometry : record->geometries) {
-			if (!geometry.paletteRows || geometry.bonesStale || !geometry.geometry)
-				continue;
-			if (!SamplePaletteRows(*geometry.geometry, t_rows) || t_rows.size() != geometry.paletteRows ||
-				std::size_t(geometry.paletteAt) + geometry.paletteRows > record->palette.size())
-				continue;
-			const auto* skin = geometry.geometry->GetGeometryRuntimeData().skinInstance.get();
-			++out.geometries;
-			const std::uint32_t bones = geometry.paletteRows / Actors::kRowsPerBone;
-			out.bones += bones;
-			for (std::uint32_t b = 0; b < bones; ++b) {
-				float delta = 0.0f;
-				for (std::uint32_t r = 0; r < Actors::kRowsPerBone; ++r) {
-					const auto& was = record->palette[geometry.paletteAt + b * Actors::kRowsPerBone + r];
-					const auto& now = t_rows[b * Actors::kRowsPerBone + r];
-					delta = (std::max)(delta, std::abs(was[3] - now[3]));
-				}
-				if (delta <= 1e-4f)
-					continue;
-				++out.differing;
-				if (delta > out.maxDelta) {
-					out.maxDelta = delta;
-					const auto* bone = skin && skin->bones ? skin->bones[b] : nullptr;
-					out.worstBone = bone ? bone->name.c_str() : "?";
-				}
-			}
-		}
-		return out;
-	}
-
 	void VisitReadableSkins(const RE::TESObjectREFR& a_actor, const std::function<void(std::span<const RE::BSGeometry* const>)>& a_visit)
 	{
 		const Engine::LiveReads::HookScope hook;
@@ -1474,19 +1368,6 @@ namespace SceneRenderer::WriterPublish
 				t_skins.push_back(geometry);
 		}
 		a_visit(t_skins);
-	}
-
-	std::string TakeMixedRecordLine()
-	{
-		std::string line = "mixed records (moved actors, some bones unmoved):";
-		for (std::size_t k = 0; k < Actors::kSources; ++k) {
-			auto& counts = Actors::g_mixed[k];
-			line += fmt::format(" {} {} of {} ({} bones)", Actors::kSourceNames[k], counts.mixed.exchange(0, std::memory_order_relaxed),
-				counts.moving.exchange(0, std::memory_order_relaxed), counts.staleBones.exchange(0, std::memory_order_relaxed));
-		}
-		std::scoped_lock guard(Actors::g_mixedLock);
-		line += "; last: " + std::exchange(Actors::g_mixedExample, std::string{});
-		return line;
 	}
 
 	void SetBodiesSampler(BodiesFn a_sample)

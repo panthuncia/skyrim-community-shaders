@@ -9,7 +9,6 @@
 #include "RenderGraph/FrameAnchorsInternal.h"
 #include "RenderGraph/FrameClock.h"
 
-#include "EngineZones.h"
 #include "Globals.h"
 #include "RenderGraph/Frame/BoundaryCheck.h"
 #include "RenderGraph/Frame/Declare.h"
@@ -547,7 +546,7 @@ namespace FrameAnchors
 				textures->swap(retired.textures);
 				retired.any.store(false, std::memory_order_release);
 			}
-			RenderGraphRuntime::Get().ReleaseAfterD3D11(std::move(textures));
+			RenderGraphRuntime::Get().ReleaseAfterGpu(std::move(textures));
 		}
 
 		State& Anchors()
@@ -868,10 +867,7 @@ namespace FrameAnchors
 		auto& state = Anchors();
 		state.frozen = true;
 		// Every CS stage gets an epoch, before the first epoch that runs after it in the frame. Every anchor is a stage's.
-		// While the deferred+water stage draws DCLF's water, the stages DCLF's water epochs would split off are not in the frame.
 		for (std::uint32_t d = 0; d < kDeclared; ++d) {
-			if (RenderGraph::Frame::Recipes::WaterInDeferredStage() && RenderGraph::Frame::Recipes::SplitByWaterEpochs(static_cast<RenderGraph::Frame::SegmentId>(d)))
-				continue;
 			state.declaredEpochs[d] = true;
 			const auto segment = static_cast<std::uint32_t>(declaredInfo[d].segment);
 			const std::uint32_t epoch = RenderGraphRuntime::EpochOf(declaredInfo[d].segment);

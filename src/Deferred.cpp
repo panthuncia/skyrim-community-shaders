@@ -219,7 +219,7 @@ void Deferred::DeferredPasses()
 		globals::features::effects11.DrawSunRays();
 	}
 
-	// The render graph's passes here, after the composite: Effects11's rays in graph mode.
+	// The render graph's passes here, after the composite: Effects11's rays.
 	FrameAnchors::Run(FrameAnchors::Anchor::PostComposite);
 }
 

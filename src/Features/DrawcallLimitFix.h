@@ -100,7 +100,7 @@ struct DrawcallLimitFix : Feature
 	virtual void SetupResources() override;
 	/** @brief After every feature's SetupResources. Sets up the engine draw families. */
 	virtual void PostSetupResources() override;
-	/** @brief Locked in graph mode, which draws the world through DCLF. A saved change applies at the next launch. */
+	/** @brief Locked while DCLF draws the world. A saved change applies at the next launch. */
 	virtual BootToggleLock GetBootToggleLock() const override;
 	/** @brief Refuses the change while the toggle is locked. */
 	virtual bool ToggleAtBootSetting() override;
@@ -130,7 +130,7 @@ struct DrawcallLimitFix : Feature
 	void AfterOpaquePass();
 	/**
 	 * @brief The main pass's membrane group (FUN_1414b3d50): after the opaque pass, the blended decals and the deferred composite, before
-	 * the water. In graph modes DCLF draws the world's membrane passes here. Render thread, inside Main::RenderWorld.
+	 * the water. DCLF draws the world's membrane passes here. Render thread, inside Main::RenderWorld.
 	 */
 	void DrawMembranes();
 
@@ -160,7 +160,7 @@ struct DrawcallLimitFix : Feature
 	/**
 	 * @brief The occlusion maps, Skylighting's sky map and the precipitation mask, which DCLF draws in its shadow epoch.
 	 * OcclusionReady, before the shadow maps, asks for a map this frame. OcclusionDrawn, at the engine's occlusion point, tells whether it
-	 * was drawn; one that was not holds no occluders. The engine renders both maps only on D3D11.
+	 * was drawn; one that was not holds no occluders. The engine renders neither.
 	 */
 	enum OcclusionMap : std::uint32_t
 	{
@@ -287,7 +287,7 @@ private:
 		static void Install();
 	};
 
-	// DCLF installs only in graph mode, and once installed it stays on for the session.
+	// Once installed, DCLF stays on for the session.
 	bool installed = false;
 
 	// The frame's start, from Main::Draw's early hook.

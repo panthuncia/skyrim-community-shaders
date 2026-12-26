@@ -291,7 +291,7 @@ void DrawcallLimitFix::PostPostLoad()
 		RenderGraph::Engine::Native::RequireDclf(unavailableReason);
 		return;
 	}
-	// CS_DCLF=0 is the baseline, with nothing installed. Unset means on. Graph mode fails at its switch check before this.
+	// CS_DCLF=0 is the baseline, with nothing installed. Unset means on. The startup switch check fails on it before this.
 	if (SceneRenderer::SwitchValue(SceneRenderer::Switch::Dclf) == "0") {
 		logger::info("[DCLF] CS_DCLF=0; the feature stays off and the game renders natively");
 		return;
@@ -358,7 +358,7 @@ void DrawcallLimitFix::PostPostLoad()
 		logger::info("[DCLF] featureset: full (every feature on)");
 	else
 		logger::warn("[DCLF] featureset: REDUCED by {}; this run does not exercise DCLF's full featureset", reduced);
-	// A hook that passed preflight but failed to attach. The others are already written, and graph mode needs DCLF, so this is fatal.
+	// A hook that passed preflight but failed to attach. The others are already written, and the frame needs DCLF, so this is fatal.
 	if (const auto failed = SceneRenderer::HookSites::Conflicts(); !failed.empty()) {
 		unavailableReason = fmt::format("its hooks did not all install ({})", failed);
 		logger::error("[DCLF] {}", unavailableReason);
@@ -368,8 +368,8 @@ void DrawcallLimitFix::PostPostLoad()
 
 void DrawcallLimitFix::SetupResources()
 {
-	// On D3D12 native mode DCLF draws with pulled builds and plain indirect draws only. Anything without a D3D12 port is turned off
-	// by the switches native mode sets, each named in its log line.
+	// On D3D12 DCLF draws with pulled builds and plain indirect draws only. Anything without a D3D12 port is turned off
+	// by the switches native sets, each named in its log line.
 	const bool d3d12 = ::RenderGraph::Backend::IsD3D12();
 	if (installed && RenderGraphRuntime::Get().IsActive())
 		SceneRenderer::ShaderPrograms::Get().StartPrecompile();
@@ -426,7 +426,7 @@ Feature::BootToggleLock DrawcallLimitFix::GetBootToggleLock() const
 bool DrawcallLimitFix::ToggleAtBootSetting()
 {
 	if (GetBootToggleLock().note) {
-		logger::info("[DCLF] the on/off toggle is locked in graph mode; nothing changed");
+		logger::info("[DCLF] the on/off toggle is locked; nothing changed");
 		return globals::state->IsFeatureDisabled(GetShortName());
 	}
 	return Feature::ToggleAtBootSetting();
@@ -487,13 +487,13 @@ void DrawcallLimitFix::WatchScenePump()
 		pumpLagging = false;
 	if (reason.empty())
 		return;
-	// Graph mode draws the world through DCLF, so it cannot hand drawing back. Before failing, a hang report: every thread's stack,
+	// The world is drawn through DCLF alone, so there is nothing to hand drawing back to. Before failing, a hang report: every thread's stack,
 	// the running pass's first, and a minidump, so a stopped pump shows whether a pass is stuck, the lane lost its wake or no worker ran it.
 	logger::error("[DCLF] {}", reason);
 	const auto pump = SceneRenderer::Scene::Coordinator::Get().DescribeScenePump();
 	logger::error("[DCLF] {}", pump.text);
 	HangWatchdog::WriteReport(fmt::format("DCLF: {}", reason), pump.passThread);
-	RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{}. Graph mode draws the world through DCLF, so it cannot switch off", reason));
+	RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{}. The world is drawn through DCLF alone, so it cannot switch off", reason));
 }
 
 void DrawcallLimitFix::BeforeShadowMaps()
@@ -618,8 +618,8 @@ void DrawcallLimitFix::Hooks::Preflight()
 	// Chained, so another plugin's target, such as Terrain Blending's or ShadowBoost's, runs before or around DCLF's thunk. The depth
 	// pass and the first call are skipped on native paths, and a hook there with them.
 	// DCLF cannot run without any of these: the depth pass, the frame's start, and Main::Update's entry.
-	SceneRenderer::HookSites::RequireSkippingCall("Main::Draw's depth pass call", DepthPassSite(), "in graph mode");
-	SceneRenderer::HookSites::RequireSkippingCall("Main::Draw's first call", ScenePhaseSite(), "in graph mode");
+	SceneRenderer::HookSites::RequireSkippingCall("Main::Draw's depth pass call", DepthPassSite(), "while CS draws the game");
+	SceneRenderer::HookSites::RequireSkippingCall("Main::Draw's first call", ScenePhaseSite(), "while CS draws the game");
 	// On frames DCLF drew the mask the engine's call is skipped, and any hook another plugin put there with it. Skylighting, which
 	// drives the mask itself, takes the call instead.
 	if (!globals::features::skylighting.loaded)

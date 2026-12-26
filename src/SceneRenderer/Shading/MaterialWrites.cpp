@@ -3,7 +3,6 @@
 
 #include "SceneRenderer/Shading/MaterialWrites.h"
 
-#include "SceneRenderer/EngineAccess/Capture/LoadedCheck.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneEvents.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneWriter.h"
 
@@ -312,8 +311,6 @@ namespace SceneRenderer::MaterialWrites
 			static std::uintptr_t thunk(void* a_manager, void* a_texture, std::uintptr_t a_r8, std::uintptr_t a_r9)
 			{
 				const auto result = func(a_manager, a_texture, a_r8, a_r9);
-				if (LoadedCheck::On())
-					LoadedCheck::NoteTexture(a_texture);
 				auto& watch = Watched();
 				if (!a_texture || !watch.count.load(std::memory_order_acquire))
 					return result;

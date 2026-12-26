@@ -3,7 +3,7 @@
 #include <d3d11.h>
 
 /**
- * @brief Native mode: what other plugins' own objects answer to GetDevice.
+ * @brief What other plugins' own objects answer to GetDevice.
  *
  * A plugin's objects live on the side device (SideDevice.h), so their GetDevice gives that device. A plugin that takes its device
  * from its own texture would then bind on the side device's immediate context, past its thread's list, and hand engine handles to

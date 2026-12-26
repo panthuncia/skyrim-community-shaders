@@ -27,7 +27,7 @@ struct LightLimitFixLights;
 *   them, the first-person root shift and its camera (AE 107123 / 107124, which DCLF's first-person camera reads), the sky colours the
 *   lighting shader and the SAO and snow helpers keep, and Main::Draw's tail (AE 107143: the sun's query flag and the engine's per-frame
 *   releases);
-* - CS's points, through the call sites' hook chains (EngineZones::CallTarget): DCLF's frame start, the shadow casters,
+* - CS's points, through the call sites' hook chains (Util::EngineCallTarget): DCLF's frame start, the shadow casters,
 *   the shadow maps, the depth pass, the masks, the precipitation, RenderWorld, the first-person view, the post chain and the screen
 *   splatter. None of them enters the engine's function;
 * - the skeleton's clears before RenderWorld (the normals target and kMAIN), through CS's skeleton.

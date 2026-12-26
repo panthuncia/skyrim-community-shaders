@@ -218,8 +218,8 @@ namespace RenderGraph::Frame::Driver
 	{
 		/**
 		* @brief Renderer::Begin (SE 75460, AE 77245), on whichever thread renders the frame, inside Renderer::Lock. Native's render
-		* thread runs StartRendererFrame without it and the engine's body only when it needs it (RenderThread). In the graph modes
-		* that thread owns rendering until another one begins a frame (Engine::LoadingScreen). Then the frame clock moves, so OnBegin
+		* thread runs StartRendererFrame without it and the engine's body only when it needs it (RenderThread).
+		* That thread owns rendering until another one begins a frame (Engine::LoadingScreen). Then the frame clock moves, so OnBegin
 		* reads the frame it starts. The thread that owns rendering adopts revisions (OnBegin).
 		* Every frame adopts a snapshot: its game update's, or a frame-only one published here (Snapshot::CaptureFrame).
 		*/
@@ -423,14 +423,8 @@ namespace RenderGraph::Frame::Driver
 				if (fields.declared && fields.graph && !state.tapped[s])
 					NoteTapError(TapError::Missing, static_cast<SegmentId>(s), "the segment's end tap");
 			}
-		// CS_ORG_TAP_ERROR_TEST=<frame>: one tap error at the first Begin from that frame on, to test the error policy and the
-		// menu's warning. Fatal unless CS_ORG_MISMATCH_FATAL=0 or a release build.
-		static const std::uint64_t s_testErrorFrame = Switches::Number("CS_ORG_TAP_ERROR_TEST", 0);
-		static bool s_testErrorDone = false;
 		// The frame clock already moved, so this reads the frame Begin starts.
 		const auto clock = FrameClock::Read();
-		if (s_testErrorFrame && clock.beginFrame >= s_testErrorFrame && !std::exchange(s_testErrorDone, true))
-			NoteTapError(TapError::Refused, SegmentId::Count, "CS_ORG_TAP_ERROR_TEST asked for one");
 		Description next{};
 		next.frame = clock.beginFrame;
 		next.slot = clock.slot;
@@ -610,9 +604,9 @@ namespace RenderGraph::Frame::Driver
 		case TapError::LateChange:
 			return "a registration or structural build request came inside the frame, outside its adoption point";
 		case TapError::EngineDraw:
-			return "an engine draw reached the D3D11 context, which graph mode has no path for";
+			return "an engine draw reached the D3D11 context, which has no path for it";
 		case TapError::EngineWork:
-			return "engine work (a clear, copy, map or query) reached the D3D11 context, and graph mode has no place for it";
+			return "engine work (a clear, copy, map or query) reached the D3D11 context, which has no place for it";
 		case TapError::Uncovered:
 			return "work DCLF must draw was not drawn while DCLF draws";
 		case TapError::SceneMismatch:

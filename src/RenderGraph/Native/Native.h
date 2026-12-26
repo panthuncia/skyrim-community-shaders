@@ -45,7 +45,7 @@ namespace org
 }
 
 /**
- * @brief Native mode, the only way the game renders. CS makes a BasicRHI device itself, and the engine's device,
+ * @brief The native renderer, the only way the game renders. CS makes a BasicRHI device itself, and the engine's device,
  * context and swap chain are tripwire handles over it. The render graph submits straight to the device's queues and ORG presents.
  *
  * Startup runs in numbered stages, and each logs one "[ORG native] stage" line so a failed start shows how far it got.
@@ -61,7 +61,7 @@ namespace RenderGraph::Engine::Native
 	/** @brief Logs a startup error naming what failed, then ends the process with a message box. */
 	[[noreturn]] void Fail(std::string_view a_dependency, std::string_view a_why);
 
-	/** @brief Stage 1. Fails on a switch that turns off what native mode needs. Must run before any other switch is read. */
+	/** @brief Stage 1. Fails on a switch that turns off what rendering needs. Must run before any other switch is read. */
 	void ApplySwitches();
 
 	/**
@@ -106,14 +106,14 @@ namespace RenderGraph::Engine::Native
 
 	/**
 	 * @brief ORG's runtime, made with the device at stage 3 for the external client. RenderGraphRuntime::Initialize takes it once;
-	 * null after that and off native mode.
+	 * null after that and before the device.
 	 */
 	std::shared_ptr<org::Runtime> TakeOrgRuntime();
 
 	/**
 	 * @brief kFRAMEBUFFER's slot, made with the swap chain at stage 3. Every present copies its current version through the ledger.
-	 * Native makes its versions (InitD3D's GetBuffer, a resize before Engine::Setup) until the engine target set adopts it. Null off
-	 * native mode. Render thread.
+	 * Native makes its versions (InitD3D's GetBuffer, a resize before Engine::Setup) until the engine target set adopts it. Null
+	 * before that. Render thread.
 	 */
 	std::shared_ptr<org::VersionedTexture> BackBufferSlot();
 
@@ -124,7 +124,7 @@ namespace RenderGraph::Engine::Native
 	 */
 	void AdoptBackBufferSlot(const std::shared_ptr<org::VersionedTexture>& a_slot, winrt::com_ptr<ID3D11Texture2D> a_field);
 
-	/** @brief The format the set declares kFRAMEBUFFER in: the swap chain's format without sRGB. UNKNOWN off native mode. Any thread after stage 3. */
+	/** @brief The format the set declares kFRAMEBUFFER in: the swap chain's format without sRGB. UNKNOWN without the native device. Any thread after stage 3. */
 	DXGI_FORMAT DeclaredBackBufferFormat();
 
 	/**
@@ -191,7 +191,7 @@ namespace RenderGraph::Engine::Native
 		std::uint32_t components = 0;    // its views' swizzle, a byte per channel (r, g, b, a: VkComponentSwizzle), 0 for identity
 	};
 
-	/** @brief The facts of the native resource behind a_object. False when native mode did not make it. Any thread. */
+	/** @brief The facts of the native resource behind a_object. False when native did not make it. Any thread. */
 	bool DescribeFacts(const void* a_object, ResourceFacts& a_out);
 
 	/** @brief The engine's Present. Copies the back buffer into the swap chain image after the frame's graph work. */
@@ -203,7 +203,7 @@ namespace RenderGraph::Engine::Native
 	 */
 	void PacePresent();
 
-	/** @brief The native graphics queue's progress. Empty off native mode. */
+	/** @brief The native graphics queue's progress. Empty without the native device. */
 	rhi::QueueProgress GraphicsProgress();
 
 	/** @brief For a stall report, on D3D12: the native presents queued and done, the swap chain's present counts and frame statistics,
@@ -276,7 +276,7 @@ namespace RenderGraph::Engine::Native
 
 	/**
 	 * @brief Whether WrapGraphTexture can make a handle over an ORG texture of a_format with a_bindFlags (D3D11_BIND_*). False, with
-	 * a_why, off native mode or for a format BasicRHI reads through a swizzle. Any thread.
+	 * a_why, without the native device or for a format BasicRHI reads through a swizzle. Any thread.
 	 */
 	bool CanWrapGraphTexture(DXGI_FORMAT a_format, UINT a_bindFlags, std::string& a_why);
 
@@ -315,14 +315,14 @@ namespace RenderGraph::Engine::Native
 		const rhi::TimelinePoint* a_signals, std::uint32_t a_signalCount, const char* a_label);
 
 	/**
-	 * @brief The live images native mode made outside ORG's tracked resources, each with a memory allocation of its own, for the memory
+	 * @brief The live images native made outside ORG's tracked resources, each with a memory allocation of its own, for the memory
 	 * reports. One without a debug name has an empty name. Any thread.
 	 */
 	std::vector<Vram::OwnImage> OwnImages();
 
 	/**
 	 * @name Texture streaming shells. A shell is a storage-less texture whose window the streamer sets.
-	 * Engine draws do not read shells in native mode, so the streamer decides every window.
+	 * Engine draws do not read shells, so the streamer decides every window.
 	 */
 	/** @{ */
 	bool CreateStreamShell(const D3D11_TEXTURE2D_DESC& a_desc, ID3D11Texture2D** a_texture, ID3D11ShaderResourceView** a_view);

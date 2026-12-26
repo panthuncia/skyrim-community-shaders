@@ -1,4 +1,4 @@
-// The world's and first person's membranes in both graph modes: the passes of effect data on Lighting shapes, computed as the menu scenes' are
+// The world's and first person's membranes: the passes of effect data on Lighting shapes, computed as the menu scenes' are
 // (MenuScenesNative.cpp). The world's are drawn into kMAIN at the end of the opaque pass, first person's by its colour epoch between its
 // opaque and its blended draws. The game half copies what they read into the frame ticket.
 

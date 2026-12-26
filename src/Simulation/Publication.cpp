@@ -2,7 +2,6 @@
 
 #include "Simulation/Publication.h"
 
-#include "Simulation/PublicationTimes.h"
 #include "Testing/Testing.h"
 
 #include <ORGModuleServices/Async/PublishedValue.h>
@@ -87,7 +86,6 @@ namespace Simulation::Publication
 		g_seals.fetch_add(1, std::memory_order_relaxed);
 		const auto ns = static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - start).count());
 		g_sealNs.fetch_add(ns, std::memory_order_relaxed);
-		Times::Sealed(ns);
 		if (start - g_lastLine >= std::chrono::seconds(10)) {
 			g_lastLine = start;
 			logger::info("{}", StatsLine());
@@ -127,7 +125,6 @@ namespace Simulation::Publication
 
 	void Install()
 	{
-		Times::Install();
 		::Testing::RegisterExitReport([] { logger::info("{}", StatsLine()); });
 	}
 

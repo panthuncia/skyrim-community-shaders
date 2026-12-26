@@ -95,7 +95,7 @@ namespace SceneRenderer
 		SharedEpochResult result{};
 		if (a_submit.prepare) {
 			DCLF_ZONE("CS.DCLF.Shared.Prepare");
-			result.optional = a_submit.prepare(a_submit.context, impl->resources.get(), shape.get());
+			result.optional = a_submit.prepare(impl->resources.get(), shape.get());
 		}
 		bool drawn = true;
 		// In the GPU-driven graph, the CPU draws the forward family. Its run is handed to the epoch's late pass ahead of its execution.
@@ -108,8 +108,6 @@ namespace SceneRenderer
 			return {};
 		}
 		const bool ok = Direct::ExecuteEpoch(traits.segment, [&] {
-			if (a_submit.commit)
-				a_submit.commit(a_submit.context);
 			if (revision.direct && a_submit.forwardSite)
 				drawn = Direct::ForwardReached(result.optional);
 			if (revision.recordings && !revision.recordings->recordings.empty())
@@ -207,7 +205,7 @@ namespace SceneRenderer
 			// New main resources are made only before DCLF draws, so their graphs build like any other DCLF build.
 			ready = impl->Setup(capture, depthOnly);
 		} catch (const std::exception& e) {
-			// Graph mode has no engine fallback, so this stops the game.
+			// There is no engine fallback, so this stops the game.
 			::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("the main pass's graph resources could not be created: {}", e.what()));
 		}
 		if (!ready) {

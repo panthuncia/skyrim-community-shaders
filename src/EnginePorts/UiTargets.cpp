@@ -41,7 +41,7 @@ namespace RenderGraph::Engine::UiTargets
 
 	ID3D11Texture2D* BackBufferTexture()
 	{
-		// Null before DeclareSet, and outside graph mode.
+		// Null before DeclareSet.
 		return Engine::Targets::FramebufferTexture();
 	}
 }

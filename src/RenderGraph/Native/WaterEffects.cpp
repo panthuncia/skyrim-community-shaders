@@ -43,7 +43,7 @@ namespace RenderGraph::Engine::Native::WaterEffects
 		*/
 		void RequireReplacedCall(const char* a_what, std::uintptr_t a_site, std::uintptr_t a_target)
 		{
-			CodeCheck::RequireSkippingCall(kArea, a_what, a_site, a_target, "in native mode");
+			CodeCheck::RequireSkippingCall(kArea, a_what, a_site, a_target, "while CS draws the game");
 		}
 
 		/** @brief Fatal unless a_site holds a_bytes: the patches below assume the engine's own code. */
@@ -615,7 +615,7 @@ namespace RenderGraph::Engine::Native::WaterEffects
 			const auto mask = REL::RelocationID(31417, 32225).address() + REL::Relocate(0x5CB, 0x56E);
 			RequireReplacedCall("TESWaterSystem::RenderUnderwaterMask's mask render", mask, render);
 			// The render does not run, so neither does another plugin's hook on its own CreateTriShape call (SE +0x22B, AE +0x22C).
-			CodeCheck::NoteSkippedHook(kArea, "the underwater mask render's CreateTriShape call", render + REL::Relocate(0x22B, 0x22C), "in native mode", "does not run then");
+			CodeCheck::NoteSkippedHook(kArea, "the underwater mask render's CreateTriShape call", render + REL::Relocate(0x22B, 0x22C), "while CS draws the game", "does not run then");
 			stl::write_thunk_call<UnderwaterMaskRender>(mask);
 		}
 		PatchReflectionUpdate();

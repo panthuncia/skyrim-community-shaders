@@ -29,7 +29,7 @@ namespace RenderGraph
 
 	const char* HostCopy::Unavailable()
 	{
-		return ExternalWork::Available() ? nullptr : "GPU buffers are read back only in native mode";
+		return ExternalWork::Available() ? nullptr : "there is no native device to read GPU buffers back with";
 	}
 
 	void HostCopy::Make(std::uint64_t a_bytes, bool a_upload)

@@ -37,7 +37,7 @@ namespace RenderGraph::Engine::Bink
 	{
 		class Movie;
 
-		/** @brief Makes the movie texture and sampler and declares the Present anchor's client for the session. Nothing outside graph mode. A failure is fatal. */
+		/** @brief Makes the movie texture and sampler and declares the Present anchor's client for the session. A failure is fatal. */
 		void Setup();
 
 		/**

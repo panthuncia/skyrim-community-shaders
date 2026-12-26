@@ -44,7 +44,6 @@
 #include "State.h"
 #include "Utils/Game.h"
 #include "Utils/Logging.h"
-#include "Utils/Switches.h"
 
 #include <Render/LatchBlock.h>
 #include <Resources/ExternalTextureResource.h>
@@ -60,7 +59,6 @@
 #include <map>
 #include <optional>
 #include <random>
-#include <ranges>
 #include <span>
 #include <string>
 #include <vector>
@@ -554,8 +552,6 @@ struct ORGVolumetricLighting::Impl
 	bool announced = false;
 	static constexpr std::uint32_t kLateSkipsLogged = 16;
 	std::uint32_t lateSkips = 0;
-	// The colour CheckColourLimit logged last.
-	std::optional<std::array<float, 3>> checkedColour;
 	Util::ReasonLog skipped{ fmt::format("{}: a frame has no volumetric lighting", kLogPrefix) };
 
 	/** @brief Made at a graph build. UINT32_MAX when the engine's table has none. */
@@ -984,35 +980,6 @@ struct ORGVolumetricLighting::Impl
 		const bool noTemporal = block->noTemporal != rendered.noTemporalSeen;
 		rendered.noTemporalSeen = block->noTemporal;
 		pending.temporal = noTemporal ? 0.0f : block->temporal;
-		CheckColourLimit();
-	}
-
-	/**
-	* @brief CS_VL_COLOUR_LIMIT (a test): logs the composite's VL colour at the first render and whenever a channel moves by a tenth,
-	* and an error each time a channel passes the limit.
-	*/
-	void CheckColourLimit()
-	{
-		static const auto limit = Switches::Find("CS_VL_COLOUR_LIMIT");
-		if (!limit)
-			return;
-		const auto colour = NativeColour();
-		const auto* block = Snapshot::CurrentBlock<Block>();
-		if (!block)
-			return;
-		const bool moved = !checkedColour || std::ranges::any_of(std::views::iota(0, 3), [&](int i) {
-			return std::abs(colour[i] - (*checkedColour)[i]) > 0.1f * (std::max)(std::abs((*checkedColour)[i]), 1.0e-3f);
-		});
-		if (!moved)
-			return;
-		checkedColour = colour;
-		const float largest = (std::max)({ colour[0], colour[1], colour[2] });
-		const float bound = std::strtof(limit->c_str(), nullptr);
-		logger::info("[TEST] volumetric lighting colour {:.4g} {:.4g} {:.4g} (sun {:.4g} {:.4g} {:.4g}{}, custom colour share {:.3g}, intensity {:.4g})", colour[0],
-			colour[1], colour[2], block->sunDiffuse[0], block->sunDiffuse[1], block->sunDiffuse[2], block->sunWorking ? " from Physical Sky" : "",
-			block->descriptor[1], pending.intensity);
-		if (!(largest <= bound))
-			logger::error("[TEST] volumetric lighting colour above the limit: {:.4g} > {:.4g}", largest, bound);
 	}
 
 	/** @brief The apply and the blur (ApplyNative): the frame's run on the graph. */
