@@ -337,8 +337,6 @@ struct LightLimitFix : OverlayFeature
 	eastl::hash_map<const RE::NiLight*, AverageFade> contactLightFades;  ///< Owned by ReadLights' thread.
 	std::vector<ContactLight> contactLights;                             ///< This frame's lights flagged LightFlags::ContactShadow. Render owner.
 	std::uint32_t particleLightCount = 0;
-	float lightsNear = 1;
-	float lightsFar = 16384;
 
 	RE::NiPoint3 eyePositionCached{};
 	/** @brief Sets up the light culling and the local shadow cache on the render graph. */
@@ -568,11 +566,6 @@ struct LightLimitFix : OverlayFeature
 		// Light attach gate: skips the engine's per-frame attach walk for unchanged dynamic lights.
 		bool SkipRedundantLightAttach = true;
 	};
-
-	uint clusterSize[3] = { 16 };
-
-	/** @brief Updates near/far and the render size's cluster grid for this frame. */
-	void UpdateClusterParameters();
 
 	/** @brief Hands the frame's lights to the render graph, which culls them at the Prepass anchor. */
 	void CullOnRenderGraph(const eastl::vector<LightData>& a_lightsData);

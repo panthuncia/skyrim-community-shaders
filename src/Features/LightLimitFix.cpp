@@ -235,11 +235,8 @@ LightLimitFix::PerFrame LightLimitFix::GetCommonBufferData()
 	PerFrame perFrame{};
 	perFrame.EnableLightsVisualisation = settings.EnableLightsVisualisation;
 	perFrame.LightsVisualisationMode = settings.LightsVisualisationMode;
-	// The readers take the adopted revision's grid, as the culling does. The frame packs this block before Prepass
-	// refreshes clusterSize, so on a revision's first frame the member still holds the old grid. Its readers would then index a new
-	// grid version by the old layout, and read entries the culling never wrote.
-	std::array<uint32_t, 3> grid{ clusterSize[0], clusterSize[1], clusterSize[2] };
-	(void)LightCulling::Get().AdoptedClusterGrid(grid);
+	// The grid of the buffers the frame binds, as the culling takes it.
+	const auto grid = LightCulling::Get().ClusterGrid();
 	std::copy(grid.begin(), grid.end(), perFrame.ClusterSize);
 	if (!IsLocalShadowCacheActive())
 		return perFrame;
@@ -270,13 +267,7 @@ LightLimitFix::PerFrame LightLimitFix::GetCommonBufferData()
 void LightLimitFix::SetupResources()
 {
 	const auto* graphicsState = CS_ENGINE_READ(GraphicsState, Other, globals::game::graphicsState);
-	float2 screenSize{ (float)graphicsState->screenWidth, (float)graphicsState->screenHeight };
-	clusterSize[0] = ((uint)screenSize.x + 63) / 64;
-	clusterSize[1] = ((uint)screenSize.y + 63) / 64;
-	clusterSize[2] = 32;
-
-	// The buffers hold the display size's grid. Under an upscaler the render size culls a smaller grid in them.
-	LightCulling::Get().Setup({ clusterSize[0], clusterSize[1], clusterSize[2] }, MAX_LIGHTS, sizeof(LightData), CLUSTER_MAX_LIGHTS);
+	LightCulling::Get().Setup({ ((uint)graphicsState->screenWidth + 63) / 64, ((uint)graphicsState->screenHeight + 63) / 64, 32 }, MAX_LIGHTS, sizeof(LightData), CLUSTER_MAX_LIGHTS);
 
 	// The local shadow cache is declared once and follows its settings through the frame revisions.
 	if (localShadowsAtStartup)
@@ -876,26 +867,7 @@ void LightLimitFix::UpdateLights()
 
 	lightCount = std::min((uint)lightsData.size(), MAX_LIGHTS);
 
-	UpdateClusterParameters();
 	CullOnRenderGraph(lightsData);
-}
-
-void LightLimitFix::UpdateClusterParameters()
-{
-	lightsNear = Snapshot::Core().cameraNear;
-	lightsFar = Snapshot::Core().cameraFar;
-
-	// The grid is the adopted revision's, so the culling and this frame's readers agree on it.
-	std::array<uint32_t, 3> adoptedGrid{};
-	if (LightCulling::Get().AdoptedClusterGrid(adoptedGrid)) {
-		std::copy(adoptedGrid.begin(), adoptedGrid.end(), clusterSize);
-		return;
-	}
-
-	auto renderSize = Util::RenderSize();
-	clusterSize[0] = ((uint)renderSize.x + 63) / 64;
-	clusterSize[1] = ((uint)renderSize.y + 63) / 64;
-	clusterSize[2] = 32;
 }
 
 void LightLimitFix::CullOnRenderGraph(const eastl::vector<LightData>& a_lightsData)
@@ -903,9 +875,8 @@ void LightLimitFix::CullOnRenderGraph(const eastl::vector<LightData>& a_lightsDa
 	LightCulling::FrameInputs inputs{};
 	inputs.lights = a_lightsData.data();
 	inputs.lightCount = lightCount;
-	std::copy(clusterSize, clusterSize + 3, inputs.clusterSize);
-	inputs.lightsNear = lightsNear;
-	inputs.lightsFar = lightsFar;
+	inputs.lightsNear = Snapshot::Core().cameraNear;
+	inputs.lightsFar = Snapshot::Core().cameraFar;
 	// The same matrices the shaders read from the FrameBuffer block (row-major).
 	std::memcpy(inputs.cameraProjInverse.data(), &Snapshot::FrameCamera::Main().GetCameraProjInverse(), sizeof(float) * 16);
 	std::memcpy(inputs.cameraView.data(), &Snapshot::FrameCamera::Main().GetCameraView(), sizeof(float) * 16);

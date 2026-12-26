@@ -12,9 +12,9 @@
 * @brief Light Limit Fix's clustered light culling as OpenRenderGraph passes.
 *
 * Writes the light lists that Lighting, Effect and Water draws read at t35-t37, as Persistent buffers published by id.
-* The cluster buffers are declared on the display size (Frame::DeclareBuffer), so a new display size is a new version of each.
+* The cluster buffers are declared on the render size (Frame::DeclareBuffer), so a new render size is a new version of each.
 * The culling is a declared client at the Prepass anchor (the pre-main stage's Prepass step), so it is a member of the frame
-* revisions: the first frame of a revision with a new display size binds the new versions. A failed setup or tap is fatal.
+* revisions: the first frame of a revision with a new render size binds the new versions. A failed setup or tap is fatal.
 * Free of ORG/Vulkan includes.
 */
 class LightCulling : public RenderGraph::Port<LightCulling>
@@ -32,7 +32,6 @@ public:
 	{
 		const void* lights = nullptr;
 		uint32_t lightCount = 0;
-		uint32_t clusterSize[3]{};  // the adopted revision's grid, at most the bound buffers' grid
 		float lightsNear = 0.0f;
 		float lightsFar = 0.0f;
 		std::array<float, 16> cameraProjInverse{};  // row-major, as in FrameBuffer
@@ -40,9 +39,8 @@ public:
 	};
 
 	/**
-	* @brief a_clusterCapacity is the display size's grid at setup, used while the display size variable is zero. The buffers hold
-	* the adopted display size's grid. The passes dispatch for it, and each run culls the grid its FrameInputs carry.
-	* A failure is fatal.
+	* @brief a_clusterCapacity is the screen's grid at setup, used while the render size variable is zero. The buffers hold the
+	* adopted render size's grid, and each run culls it. A failure is fatal.
 	*/
 	void Setup(const std::array<uint32_t, 3>& a_clusterCapacity, uint32_t a_maxLights, uint32_t a_lightStride, uint32_t a_maxLightsPerCluster);
 
@@ -53,10 +51,10 @@ public:
 	void SetFrame(const FrameInputs& a_inputs);
 
 	/**
-	* @brief Render thread. The cluster grid of the adopted revision: its display size times its dynamic ratios, 64 pixels a
-	* cluster, at most the bound buffers' grid. The culling and every reader of the frame use it. @return False when inactive.
+	* @brief Render thread. The adopted revision's cluster grid, which its buffers hold: 64 pixels of the render size a cluster.
+	* The culling and every reader of the frame use it. Zeros when inactive.
 	*/
-	bool AdoptedClusterGrid(std::array<uint32_t, 3>& a_grid) const;
+	std::array<uint32_t, 3> ClusterGrid() const;
 
 	~LightCulling();
 
