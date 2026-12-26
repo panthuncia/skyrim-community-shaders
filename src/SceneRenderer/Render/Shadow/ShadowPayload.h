@@ -1,5 +1,9 @@
 #pragma once
 
+#include "SceneRenderer/Render/Payload/KeptStores.h"
+#include "SceneRenderer/Render/Resources/FrameSlots.h"
+#include "SceneRenderer/Render/Shadow/ShadowFrame.h"
+
 // The shadow payload. The shadow build makes it on DCLF's thread pool and the shadow epoch commits it on the render thread.
 // Also the inputs the shadow shapes are made from. Internal.h includes this file in a fixed order.
 

@@ -9,6 +9,8 @@ namespace SceneRenderer
 	using namespace Draws;
 }
 
+// Later headers use names from earlier ones, so the order is kept by hand.
+// clang-format off
 #include <ORGModuleServices/Async/PublishedValue.h>
 
 #include "SceneRenderer/Api/LightVolumes.h"
@@ -20,8 +22,9 @@ namespace SceneRenderer
 #include "SceneRenderer/Render/Revision/Participant.h"
 #include "SceneRenderer/Render/Shadow/ShadowEngine.h"
 
-#include <Render/RunRef.h>
 #include <atomic>
+#include <Render/RunRef.h>
+// clang-format on
 
 namespace SceneRenderer
 {

@@ -1,5 +1,11 @@
 #pragma once
 
+#include "EnginePorts/Tripwire/ForeignDraws.h"
+#include "SceneRenderer/Render/Resources/SceneBuffers.h"
+#include "SceneRenderer/Render/Shadow/ShadowBuild.h"
+#include "SceneRenderer/Render/Shadow/ShadowFrame.h"
+#include "SceneRenderer/Render/Shadow/ShadowPayload.h"
+
 // The shadow engine holds all state for the shadow and occlusion views: resources, capability and catalog, placements,
 // captured views, and the kept build state. It is the shadow revision participant, implemented in ShadowRevision.cpp.
 // It reaches the rest of the implementation only through ShadowHost or parameters, never the whole Impl.

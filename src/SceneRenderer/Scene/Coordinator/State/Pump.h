@@ -1,5 +1,9 @@
 #pragma once
 
+#include "SceneRenderer/Scene/Model/Publication.h"
+#include "SceneRenderer/Scene/SceneWake.h"
+#include "Snapshot/Holders.h"
+
 // The scene pump: the pass mode, the publication key and its pacing, and what a pass holds for the render thread.
 // A private base of Scene::Coordinator. Its functions are declared in Coordinator.h.
 

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "SceneRenderer/Scene/Model/SceneMirror.h"
+
 // The scene mirror and its reads: the mirror, the read counters, and the batch's pins.
 // A private base of Scene::Coordinator. Its functions are declared in Coordinator.h.
 

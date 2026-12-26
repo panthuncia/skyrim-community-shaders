@@ -2,9 +2,16 @@
 
 // IndirectDraws::Impl's builds ahead and snapshot builder state. Included by Impl.h, before the struct.
 
+#include "RenderGraph/Async/LatestSlot.h"
 #include "RenderGraph/Frame/Starvation.h"
+#include "SceneRenderer/Api/DrawFamilies.h"
+#include "SceneRenderer/Extensions/SceneResources.h"
+#include "SceneRenderer/Render/Main/Resources.h"
 #include "SceneRenderer/Render/Payload/KeptStores.h"
 #include "SceneRenderer/Render/Payload/MainPayload.h"
+#include "SceneRenderer/Render/Payload/PayloadVersions.h"
+#include "SceneRenderer/Render/Shadow/ShadowBuild.h"
+#include "SceneRenderer/Render/Shadow/ShadowFrame.h"
 #include "SceneRenderer/Render/Shadow/ShadowPayload.h"
 #include "Snapshot/Holders.h"
 

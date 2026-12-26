@@ -1,5 +1,11 @@
 #pragma once
 
+#include "SceneRenderer/Extensions/SceneResources.h"
+#include "SceneRenderer/Render/Payload/KeptStores.h"
+#include "SceneRenderer/Render/Payload/Versioned.h"
+#include "SceneRenderer/Render/Resources/SceneBuffers.h"
+#include "SceneRenderer/Scene/Model/Tables.h"
+
 // Per-object helpers shared by the builds on DCLF's pool and the commits on the render thread.
 
 namespace SceneRenderer::Draws

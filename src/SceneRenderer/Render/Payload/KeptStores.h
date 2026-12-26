@@ -1,5 +1,12 @@
 #pragma once
 
+#include "RenderGraph/BufferRef.h"
+#include "SceneRenderer/Extensions/FrameBindings.h"
+#include "SceneRenderer/Extensions/SceneResources.h"
+#include "SceneRenderer/Render/Main/FrameLayout.h"
+#include "SceneRenderer/Render/Resources/GpuLayouts.h"
+#include "SceneRenderer/Shading/LightingConstants.h"
+
 // Stores kept across frames and journalled, so a buffer is sent only what changed since its content epoch.
 // Also the per-frame stream views made from them.
 

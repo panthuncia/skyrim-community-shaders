@@ -1,5 +1,8 @@
 #pragma once
 
+#include "SceneRenderer/Scene/Model/Publication.h"
+#include "SceneRenderer/Scene/Model/Tables.h"
+
 // The publication: the pooled table snapshots and their replay, and the publication's sequence, commit and claims.
 // A private base of Scene::Coordinator. Its functions are declared in Coordinator.h.
 

@@ -1,5 +1,13 @@
 #pragma once
 
+#include "SceneRenderer/Extensions/SceneResources.h"
+#include "SceneRenderer/Extensions/Views.h"
+#include "SceneRenderer/Handoff/ShadowViews.h"
+#include "SceneRenderer/Render/Payload/MainPayload.h"
+#include "SceneRenderer/Render/Resources/GpuLayouts.h"
+#include "SceneRenderer/Shading/LightingConstants.h"
+#include "Snapshot/Holders.h"
+
 // The main build's types, the scene list and the build cache.
 // The builds run on DCLF's pool, one at a time, driven by the snapshot builder.
 

@@ -9,6 +9,8 @@
 #include "SceneRenderer/Extensions/PassContext.h"
 #include "SceneRenderer/Render/Epochs/ScheduleExecutor.h"
 #include "SceneRenderer/Render/Passes/DrawHelpers.h"
+#include "SceneRenderer/Render/Payload/PayloadVersions.h"
+#include "SceneRenderer/Render/Payload/Uploads.h"
 
 #include <Render/RunRef.h>
 

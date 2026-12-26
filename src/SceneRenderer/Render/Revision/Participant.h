@@ -1,6 +1,7 @@
 #pragma once
 
 #include "SceneRenderer/Gpu/ShapeFields.h"
+#include "SceneRenderer/Render/Payload/MainBuild.h"
 #include "Utils/Hash.h"
 
 // The scene revision participants, one per ShapeKind. Each owns its kind's part of making a revision, posting inputs and building

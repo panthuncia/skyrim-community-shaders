@@ -5,6 +5,7 @@
 #include "SceneRenderer/Gpu/GpuResources.h"
 #include "SceneRenderer/Gpu/LeasedPlace.h"
 #include "SceneRenderer/Observe/Hooks.h"
+#include "SceneRenderer/Render/Payload/KeptStores.h"
 
 #include <cstdint>
 

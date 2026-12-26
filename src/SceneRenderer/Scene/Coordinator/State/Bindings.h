@@ -1,5 +1,9 @@
 #pragma once
 
+#include "SceneRenderer/Gpu/Pipelines/DrawPipelines.h"
+#include "SceneRenderer/Scene/Coordinator/MaterialBindings.h"
+#include "SceneRenderer/Scene/Coordinator/SharedBindings.h"
+
 // The material and shared texture bindings, and the lookups they write with their resolve state and published copy.
 // A private base of Scene::Coordinator. Its functions are declared in Coordinator.h.
 

@@ -3,7 +3,8 @@
 // The coordinator's implementation, shared by this folder's files only. Coordinator.h is the interface.
 // Runs on the scene lane and the pass's pool workers.
 
-#include "RenderGraph/Async/EventQueue.h"
+// Later headers use names from earlier ones, so the order is kept by hand.
+// clang-format off
 #include "SceneRenderer/EngineAccess/Capture/SceneEvents.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneTracker.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
@@ -14,11 +15,6 @@
 #include "SceneRenderer/Gpu/Pipelines/EngineStates.h"
 #include "SceneRenderer/Handoff/EntryOwnership.h"
 #include "SceneRenderer/Handoff/ShadowViews.h"
-#include "SceneRenderer/Observe/Hooks.h"
-#include "SceneRenderer/Observe/Observation.h"
-#include "SceneRenderer/Observe/Policy.h"
-#include "SceneRenderer/Observe/ReleaseGuard.h"
-#include "SceneRenderer/Observe/SceneEvents.h"
 #include "SceneRenderer/Scene/Coordinator/Coordinator.h"
 #include "SceneRenderer/Scene/EntrySpace.h"
 #include "SceneRenderer/Settings/Switches.h"
@@ -28,16 +24,23 @@
 #include "SceneRenderer/Shading/MaterialSources.h"
 #include "SceneRenderer/Shading/MaterialWrites.h"
 #include "SceneRenderer/Shading/VertexInput.h"
+#include "SceneRenderer/Observe/ReleaseGuard.h"
+#include "SceneRenderer/Observe/Hooks.h"
+#include "SceneRenderer/Observe/Observation.h"
+#include "SceneRenderer/Observe/Policy.h"
+#include "SceneRenderer/Observe/SceneEvents.h"
+#include "Utils/Zones.h"
+#include "RenderGraph/Async/EventQueue.h"
 #include "Snapshot/CopyGroup.h"
 #include "State.h"
 #include "Utils/Hash.h"
-#include "Utils/Zones.h"
 #include <bit>
 #include <cassert>
 #include <chrono>
 #include <exception>
 #include <optional>
 #include <xbyak/xbyak.h>
+// clang-format on
 
 namespace SceneRenderer
 {

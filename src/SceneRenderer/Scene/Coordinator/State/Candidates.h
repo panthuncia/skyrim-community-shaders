@@ -1,5 +1,8 @@
 #pragma once
 
+#include "SceneRenderer/Scene/Coordinator/EntrySpaceTable.h"
+#include "SceneRenderer/Scene/EntrySpace.h"
+
 // The entry candidates: the entries whose every geometry DCLF draws, and their index space.
 // A private base of Scene::Coordinator. Its functions are declared in Coordinator.h.
 

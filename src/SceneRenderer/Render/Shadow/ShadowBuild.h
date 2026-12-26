@@ -1,5 +1,11 @@
 #pragma once
 
+#include "SceneRenderer/Extensions/ShadowViews.h"
+#include "SceneRenderer/Handoff/ShadowViews.h"
+#include "SceneRenderer/Render/Payload/MainBuild.h"
+#include "SceneRenderer/Render/Resources/GpuLayouts.h"
+#include "SceneRenderer/Render/Shadow/ShadowPayload.h"
+
 // Types and helpers for the shadow build. It covers caster classes, view bits and keys, and the shadow state kept
 // across frames. The build runs on DCLF's thread pool. Internal.h includes this file in a fixed order.
 

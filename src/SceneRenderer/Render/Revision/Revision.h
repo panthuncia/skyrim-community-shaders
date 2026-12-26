@@ -1,6 +1,11 @@
 #pragma once
 
 #include "SceneRenderer/Gpu/ShapeFields.h"
+#include "SceneRenderer/Render/Epochs/BuildState.h"
+#include "SceneRenderer/Render/Epochs/ViewEpoch.h"
+#include "SceneRenderer/Render/Resources/SceneBufferSet.h"
+#include "SceneRenderer/Render/Shadow/ShadowPayload.h"
+#include "Snapshot/Holders.h"
 #include "Utils/Hash.h"
 
 #include <Render/RenderGraph/RenderGraphTypes.h>

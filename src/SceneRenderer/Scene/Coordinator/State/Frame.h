@@ -1,5 +1,8 @@
 #pragma once
 
+#include "SceneRenderer/Scene/Channels.h"
+#include "SceneRenderer/Shading/GeometryPort.h"
+
 // The frame inputs: the newest inputs taken, the coordinator's frame and pass count, and the technique rows' witness.
 // A private base of Scene::Coordinator. Its functions are declared in Coordinator.h.
 

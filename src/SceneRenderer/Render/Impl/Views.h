@@ -1,5 +1,10 @@
 #pragma once
 
+#include "SceneRenderer/Extensions/Views.h"
+#include "SceneRenderer/Render/Epochs/ViewEpoch.h"
+#include "SceneRenderer/Render/Payload/MainPayload.h"
+#include "SceneRenderer/Render/Revision/Epochs.h"
+
 // IndirectDraws::Impl's per-view frame state. Included by Impl.h, before the struct.
 
 namespace SceneRenderer

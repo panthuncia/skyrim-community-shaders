@@ -1,7 +1,9 @@
 #pragma once
 #include "RenderGraph/BufferRef.h"
 #include "RenderGraph/BufferRefs.h"
+#include "SceneRenderer/Render/Main/FrameLayout.h"
 #include "SceneRenderer/Render/Resources/FrameTextureTables.h"
+#include "SceneRenderer/Render/Resources/GpuLayouts.h"
 #include "SceneRenderer/Shading/LightingConstants.h"
 #include "SceneRenderer/Shading/LightingDescriptors.h"
 

@@ -8,6 +8,9 @@
 // so the frame that installs it has nothing to catch up.
 
 #include "SceneRenderer/Extensions/PayloadProducts.h"
+#include "SceneRenderer/Render/Payload/KeptStores.h"
+#include "SceneRenderer/Render/Payload/MainPayload.h"
+#include "SceneRenderer/Render/Shadow/ShadowPayload.h"
 
 #include <ORGModuleServices/BufferChains.h>
 

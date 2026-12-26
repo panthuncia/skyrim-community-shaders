@@ -3,7 +3,11 @@
 // The main payload a build makes for a main epoch. DCLF's pool writes it and the render thread's commit reads it.
 
 #include "SceneRenderer/Extensions/PayloadProducts.h"
+#include "SceneRenderer/Render/Main/FrameLayout.h"
+#include "SceneRenderer/Render/Payload/KeptStores.h"
 #include "SceneRenderer/Render/Payload/MainRows.h"
+#include "SceneRenderer/Render/Resources/GpuLayouts.h"
+#include "Snapshot/Holders.h"
 
 #include <span>
 

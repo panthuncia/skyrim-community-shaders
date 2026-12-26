@@ -4,6 +4,12 @@
 // A private base of Scene::Coordinator. Its functions are declared in Coordinator.h.
 
 #include "SceneRenderer/Extensions/ClassifyInputs.h"
+#include "SceneRenderer/Scene/Coordinator/State/Mirror.h"
+#include "SceneRenderer/Scene/Coordinator/State/Timing.h"
+#include "SceneRenderer/Scene/Coordinator/State/Tracked.h"
+#include "SceneRenderer/Shading/FrameGlobals.h"
+#include "SceneRenderer/Shading/LightingDescriptors.h"
+#include "Snapshot/Holders.h"
 
 namespace SceneRenderer::Scene
 {

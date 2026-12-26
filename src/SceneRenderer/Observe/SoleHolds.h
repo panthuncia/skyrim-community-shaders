@@ -1,5 +1,6 @@
 #pragma once
 
+#include "EnginePorts/ImageSpace/Steps.h"
 #include "SceneRenderer/EngineAccess/Walkers.h"
 
 #include <cstdint>

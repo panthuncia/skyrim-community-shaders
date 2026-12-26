@@ -1,5 +1,9 @@
 #pragma once
 
+#include "SceneRenderer/Gpu/Pipelines/DrawPipelines.h"
+#include "SceneRenderer/Scene/Model/SceneSet.h"
+#include "SceneRenderer/Settings/Toggles.h"
+
 // The DCLF set and the claims: the waiting slots and the commit queue, the commit's decision and application, readiness stamps
 // and the claims pool.
 // A private base of Scene::Coordinator. Its functions are declared in Coordinator.h.

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "SceneRenderer/Scene/Channels.h"
 #include "SceneRenderer/Scene/Coordinator/State/Tracked.h"
 
 // The category nodes the tracked content hangs under, the portal graphs' roots and the CategoryRoot views' roots.

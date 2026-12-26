@@ -1,5 +1,12 @@
 #pragma once
 
+#include "SceneRenderer/Api/ObjectContributors.h"
+#include "SceneRenderer/Extensions/ObjectContributors.h"
+#include "SceneRenderer/Scene/Coordinator/State/DependentIndex.h"
+#include "SceneRenderer/Scene/Model/SceneIdentity.h"
+#include "SceneRenderer/Scene/Model/Tables.h"
+#include "SceneRenderer/Shading/LightingDescriptors.h"
+
 // The coordinator's tracked set: each tracked geometry's entry with its caches and list keys, the tracked map, the scene identity
 // and the walk's and joins' orders. Every phase reads it.
 // A private base of Scene::Coordinator. Its functions are declared in Coordinator.h.

@@ -1,5 +1,8 @@
 #pragma once
 
+#include "RenderGraph/Async/EventQueue.h"
+#include "SceneRenderer/Render/Impl/SnapshotBuilder.h"
+
 // IndirectDraws::Impl's report counters. Included by Impl.h after Impl/SnapshotBuilder.h, which defines SnapshotTiming.
 
 namespace SceneRenderer

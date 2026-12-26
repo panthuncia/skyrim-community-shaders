@@ -1,5 +1,9 @@
 #pragma once
 
+#include "SceneRenderer/Gpu/MovedBuffers.h"
+#include "SceneRenderer/Scene/Coordinator/State/BufferSlots.h"
+#include "SceneRenderer/Scene/Model/Tables.h"
+
 // The slot tables, their indices by key, object indices, slot references and the geometry scan's index.
 // A private base of Scene::Coordinator. Its functions are declared in Coordinator.h.
 

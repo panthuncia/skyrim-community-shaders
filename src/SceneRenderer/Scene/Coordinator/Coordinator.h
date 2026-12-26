@@ -5,6 +5,8 @@
 // The render thread reaches it only through Scene::Channels and the publications.
 // Its state is split into private bases, one per header in State/.
 
+// Later headers use names from earlier ones, so the order is kept by hand.
+// clang-format off
 #include <array>
 #include <atomic>
 #include <bit>
@@ -18,43 +20,44 @@
 #include <utility>
 #include <vector>
 
-#include "RenderGraph/Async/EventQueue.h"
-#include "RenderGraph/Async/LatestSlot.h"
-#include "SceneRenderer/Api/EntryRanges.h"
 #include "SceneRenderer/Api/Reports.h"
 #include "SceneRenderer/EngineAccess/Capture/ChangeOrder.h"
-#include "SceneRenderer/EngineAccess/EngineReleases.h"
 #include "SceneRenderer/Extensions/CoordinatorComponents.h"
 #include "SceneRenderer/Extensions/ObjectContributors.h"
 #include "SceneRenderer/Gpu/MovedBuffers.h"
-#include "SceneRenderer/Render/Dropped.h"
-#include "SceneRenderer/Runtime/KeptState.h"
-#include "SceneRenderer/Scene/Channels.h"
-#include "SceneRenderer/Scene/Coordinator/EntrySpaceTable.h"
 #include "SceneRenderer/Scene/Coordinator/MaterialBindings.h"
 #include "SceneRenderer/Scene/Coordinator/RefusedNames.h"
 #include "SceneRenderer/Scene/Coordinator/SharedBindings.h"
 #include "SceneRenderer/Scene/Coordinator/State/BufferSlots.h"
-#include "SceneRenderer/Scene/Model/Eligibility.h"
-#include "SceneRenderer/Scene/Model/FrameTables.h"
-#include "SceneRenderer/Scene/Model/Lookups.h"
-#include "SceneRenderer/Scene/Model/Publication.h"
-#include "SceneRenderer/Scene/Model/Records.h"
-#include "SceneRenderer/Scene/Model/SceneIdentity.h"
-#include "SceneRenderer/Scene/Model/SceneMirror.h"
-#include "SceneRenderer/Scene/Model/SceneSet.h"
-#include "SceneRenderer/Scene/SceneWake.h"
-#include "SceneRenderer/Settings/Toggles.h"
-#include "SceneRenderer/Shading/ConstantEvaluator.h"
-#include "SceneRenderer/Shading/GeometryPort.h"
-#include "SceneRenderer/Shading/LightingDescriptors.h"
 #include "SceneRenderer/Shading/MaterialPort.h"
 #include "SceneRenderer/Shading/MaterialSources.h"
 #include "SceneRenderer/Shading/MaterialWrites.h"
-#include <ORGModuleServices/Async/PublicationLog.h>
+#include "SceneRenderer/Shading/GeometryPort.h"
+#include "SceneRenderer/Scene/Model/SceneMirror.h"
+#include "SceneRenderer/Api/EntryRanges.h"
+#include "SceneRenderer/Render/Dropped.h"
+#include "SceneRenderer/Runtime/KeptState.h"
+#include "SceneRenderer/Scene/Model/SceneIdentity.h"
 #include <ORGModuleServices/Async/ReplayPool.h>
 #include <ORGModuleServices/Async/SlotTable.h>
 #include <ORGModuleServices/RetirementChain.h>
+#include "SceneRenderer/EngineAccess/EngineReleases.h"
+#include "RenderGraph/Async/EventQueue.h"
+#include "RenderGraph/Async/LatestSlot.h"
+#include "SceneRenderer/Scene/SceneWake.h"
+#include <ORGModuleServices/Async/PublicationLog.h>
+#include "SceneRenderer/Settings/Toggles.h"
+#include "SceneRenderer/Shading/LightingDescriptors.h"
+#include "SceneRenderer/Shading/ConstantEvaluator.h"
+#include "SceneRenderer/Scene/Model/FrameTables.h"
+#include "SceneRenderer/Scene/Model/Lookups.h"
+#include "SceneRenderer/Scene/Model/Records.h"
+#include "SceneRenderer/Scene/Model/Eligibility.h"
+#include "SceneRenderer/Scene/Model/Publication.h"
+#include "SceneRenderer/Scene/Model/SceneSet.h"
+#include "SceneRenderer/Scene/Channels.h"
+#include "SceneRenderer/Scene/Coordinator/EntrySpaceTable.h"
+// clang-format on
 
 namespace DCLF
 {
@@ -72,30 +75,32 @@ namespace SceneRenderer
 	struct PipelineCatalog;
 }
 
-#include "SceneRenderer/Scene/Coordinator/State/Attach.h"
-#include "SceneRenderer/Scene/Coordinator/State/Bindings.h"
-#include "SceneRenderer/Scene/Coordinator/State/Candidates.h"
-#include "SceneRenderer/Scene/Coordinator/State/Categories.h"
-#include "SceneRenderer/Scene/Coordinator/State/Components.h"
+// clang-format off
+#include "SceneRenderer/Scene/Coordinator/State/Timing.h"
 #include "SceneRenderer/Scene/Coordinator/State/DependentIndex.h"
-#include "SceneRenderer/Scene/Coordinator/State/Dependents.h"
-#include "SceneRenderer/Scene/Coordinator/State/Events.h"
-#include "SceneRenderer/Scene/Coordinator/State/Frame.h"
-#include "SceneRenderer/Scene/Coordinator/State/Hidden.h"
-#include "SceneRenderer/Scene/Coordinator/State/Joins.h"
-#include "SceneRenderer/Scene/Coordinator/State/Materials.h"
+#include "SceneRenderer/Scene/Coordinator/State/Tracked.h"
 #include "SceneRenderer/Scene/Coordinator/State/Mirror.h"
+#include "SceneRenderer/Scene/Coordinator/State/Dependents.h"
+#include "SceneRenderer/Scene/Coordinator/State/Categories.h"
+#include "SceneRenderer/Scene/Coordinator/State/Attach.h"
+#include "SceneRenderer/Scene/Coordinator/State/Candidates.h"
 #include "SceneRenderer/Scene/Coordinator/State/Placements.h"
+#include "SceneRenderer/Scene/Coordinator/State/Hidden.h"
+#include "SceneRenderer/Scene/Coordinator/State/Events.h"
+#include "SceneRenderer/Scene/Coordinator/State/Shading.h"
+#include "SceneRenderer/Scene/Coordinator/State/Frame.h"
+#include "SceneRenderer/Scene/Coordinator/State/Slots.h"
+#include "SceneRenderer/Scene/Coordinator/State/Materials.h"
+#include "SceneRenderer/Scene/Coordinator/State/Bindings.h"
+#include "SceneRenderer/Scene/Coordinator/State/Walk.h"
+#include "SceneRenderer/Scene/Coordinator/State/Joins.h"
+#include "SceneRenderer/Scene/Coordinator/State/Residents.h"
+#include "SceneRenderer/Scene/Coordinator/State/Components.h"
+#include "SceneRenderer/Scene/Coordinator/State/ShadowSets.h"
+#include "SceneRenderer/Scene/Coordinator/State/Set.h"
 #include "SceneRenderer/Scene/Coordinator/State/Publication.h"
 #include "SceneRenderer/Scene/Coordinator/State/Pump.h"
-#include "SceneRenderer/Scene/Coordinator/State/Residents.h"
-#include "SceneRenderer/Scene/Coordinator/State/Set.h"
-#include "SceneRenderer/Scene/Coordinator/State/Shading.h"
-#include "SceneRenderer/Scene/Coordinator/State/ShadowSets.h"
-#include "SceneRenderer/Scene/Coordinator/State/Slots.h"
-#include "SceneRenderer/Scene/Coordinator/State/Timing.h"
-#include "SceneRenderer/Scene/Coordinator/State/Tracked.h"
-#include "SceneRenderer/Scene/Coordinator/State/Walk.h"
+// clang-format on
 
 namespace SceneRenderer
 {

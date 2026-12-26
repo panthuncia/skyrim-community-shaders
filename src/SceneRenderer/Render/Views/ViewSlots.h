@@ -1,5 +1,8 @@
 #pragma once
 
+#include "SceneRenderer/Extensions/Views.h"
+#include "SceneRenderer/Render/Revision/Epochs.h"
+
 // Core's slot per registered view set: the shapes key group its inputs mix into, and its graph extension's id. Every per-view
 // loop runs over these in set order. Adding a set takes its registration (InstallContext::RegisterView) and its epochs in the
 // schedule, which name it by its shape's name.

@@ -1,5 +1,9 @@
 #pragma once
 
+#include "SceneRenderer/EngineAccess/Capture/ChangeOrder.h"
+#include "SceneRenderer/Shading/MaterialPort.h"
+#include "SceneRenderer/Shading/MaterialWrites.h"
+
 // The material records: the held material captures, the rewrites' and joins' evaluations, and the signatures' applications.
 // A private base of Scene::Coordinator. Its functions are declared in Coordinator.h.
 
