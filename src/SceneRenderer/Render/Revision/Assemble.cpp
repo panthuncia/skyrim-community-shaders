@@ -218,8 +218,8 @@ namespace SceneRenderer
 			auto& stats = a_rv.epochs[e];
 			a_outstanding.fetch_add(1, std::memory_order_acq_rel);
 			// Once every request settled, on ORG's host thread. A drop, or a recording on another graph build, is not an error. The
-			// fragment still fails so nothing waits on it, and the cache keeps the drop until the inputs change. A real error already
-			// stopped the game in the service.
+			// fragment still fails so nothing waits on it, and the next make asks again. A real error already stopped the game in the
+			// service.
 			auto what = fmt::format("DCLF's {} epoch", traits.name);
 			auto settled = [fragment, hosted, &stats, &a_outstanding, what, buildGeneration, a_use, recordedFor = std::move(recordedFor)](const RecordingCache::Status& a_status) {
 				for (const auto& data : recordedFor)
@@ -234,7 +234,7 @@ namespace SceneRenderer
 				} else {
 					if (a_status.dropped) {
 						++stats.dropped;
-						// The revision naming it fails, and a remake with the same inputs finds the drop kept (AssembleRevision).
+						// The revision naming it fails, which wakes the builder to make it again (AssembleRevision).
 						if (const auto count = stats.droppedTotal.fetch_add(1, std::memory_order_relaxed) + 1; LoggedAtPace(count))
 							logger::info("[DCLF] {}: the recording asked on graph build {} for the revision of frame {} was dropped: {} ({} drops in all)", what,
 								buildGeneration, a_use, a_status.error, count);
@@ -264,9 +264,8 @@ namespace SceneRenderer
 			return;
 		}
 		// Wait while the inputs name a build the host no longer records on. A staging since they were posted froze the attached graph,
-		// so the host drops a request for it, and the cache keeps the drop until the inputs change (KeepUntilNewKey): a remake from the
-		// same inputs would seal a revision without that epoch's recording, which the frame could adopt with the old builds and leave
-		// the epoch uncovered. The render thread posts inputs naming the staged builds right after staging them, which wakes the builder.
+		// so the host would drop a request for it, and each remake would ask only to be dropped again. The frame keeps its last scene
+		// meanwhile. The render thread posts inputs naming the staged builds right after staging them, which wakes the builder.
 		if (const auto* host = RenderGraphRuntime::Get().Host())
 			if (const auto stale = StaleInputBuild(*host, producer.inputs)) {
 				++rv.staleBuildWaits;
@@ -306,7 +305,9 @@ namespace SceneRenderer
 		AssembleShapes(rv, draft, producer.made);
 
 		// Keep a recording while its inputs are exactly the draft's, otherwise request a new one (the epoch's recording cache).
-		// A dropped recording is not asked for again until its inputs change.
+		// A dropped recording is asked for again: the check above found that the host records on the builds these inputs name. The host
+		// can record on a build again after dropping requests for it, when the graph staged over it is given up. The inputs then name
+		// the same build as before the drop, so nothing in the key tells the two apart.
 		auto* host = RenderGraphRuntime::Get().Host();
 		const bool recordable = host && producer.inputs.asyncEpochs;
 		std::vector<std::shared_ptr<const RevisionFragment>> inputs;
@@ -326,11 +327,15 @@ namespace SceneRenderer
 						hosted |= 1u << h;
 					}
 			// With the CPU pipeline, epochs without CPU pipeline passes have nothing to record. Nor has a dormant epoch.
-			if (!recordable || !shapeFragment || traits.hostedBy != kNoEpoch || traits.dormant || (producer.inputs.cpuPipeline && !CpuPipelineRecords(e))) {
+			// Nor has an epoch without a graph: the host drops a request for it until its first build, which posts new inputs.
+			const bool hasGraph = producer.inputs.epochBuilds[static_cast<std::size_t>(traits.segment)] != 0;
+			if (!recordable || !shapeFragment || traits.hostedBy != kNoEpoch || traits.dormant || !hasGraph ||
+				(producer.inputs.cpuPipeline && !CpuPipelineRecords(e))) {
 				whyEmpty[e] = !recordable              ? "nothing records: no host, or no async epochs" :
 				              !shapeFragment           ? "it has no shape" :
 				              traits.hostedBy != kNoEpoch ? "it is recorded in its host's" :
 				              traits.dormant           ? "it is dormant" :
+				              !hasGraph                ? "it has no graph yet" :
 				                                         "it has no CPU pipeline passes to record";
 				draft.Set(slot, nullptr);
 				continue;
@@ -340,15 +345,7 @@ namespace SceneRenderer
 			const auto kept = cache.Find(
 				key, a_frame, [](const RecordingCache::Status&) { return false; }, [&] { return fmt::format("DCLF's {} epoch", traits.name); });
 			if (kept) {
-				if (const auto status = cache.Read(*kept); status.dropped) {
-					// The drop is kept until the inputs change, so this revision names no recording for the epoch. A frame that adopts it
-					// while DCLF draws leaves the epoch uncovered: a tap error when the epoch needs a recording.
-					whyEmpty[e] = fmt::format("its recording for these inputs was dropped ({}) and is not asked again until they change", status.error);
-					if (LoggedAtPace(++rv.epochs[e].keptDrops))
-						logger::warn("[DCLF] the revision of frame {} is sealed without the {} epoch's recording: {} ({} such seals in all)", a_frame,
-							traits.name, whyEmpty[e], rv.epochs[e].keptDrops);
-					draft.Set(slot, nullptr);
-				} else if (current != kept->payload)
+				if (current != kept->payload)
 					draft.Set(slot, kept->payload);
 				continue;
 			}

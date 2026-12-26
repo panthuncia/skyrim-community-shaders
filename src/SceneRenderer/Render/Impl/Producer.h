@@ -87,8 +87,6 @@ namespace SceneRenderer
 				std::atomic<std::uint64_t> recorded = 0, failed = 0, dropped = 0, shapes = 0;
 				// Drops in all, which paces their log lines. Written by completions on ORG's host thread.
 				std::atomic<std::uint64_t> droppedTotal = 0;
-				// Seals left without a recording by a kept drop, in all. The builder's.
-				std::uint64_t keptDrops = 0;
 			};
 			std::array<EpochStats, kMaxEpochs> epochs;
 			/** @brief Why a sealed revision names no recording for an epoch: the revision's sequence and the reason. */
@@ -137,11 +135,11 @@ namespace SceneRenderer
 					return hash;
 				}
 			};
-			// The current inputs and the last ones. A drop is not asked for again until the inputs change.
+			// The current inputs and the last ones. The make after a drop asks again (AssembleRevision).
 			static constexpr std::size_t kRecordingsKept = 2;
 			// Per epoch. An entry's payload is the fragment its recordings resolve. The builder looks up and adds.
 			using RecordingCache = ::RenderGraph::Frame::EpochRecordings::Cache<RecordingInputs, kRecordingsKept,
-				::RenderGraph::Frame::EpochRecordings::AfterDrop::KeepUntilNewKey, RecordingInputsHash, std::shared_ptr<org::async::RevisionFragment>>;
+				::RenderGraph::Frame::EpochRecordings::AfterDrop::AskAgain, RecordingInputsHash, std::shared_ptr<org::async::RevisionFragment>>;
 			std::array<RecordingCache, kMaxEpochs> recordingCaches;
 		} revisions;
 		/** @brief Recording requests not yet completed. The build point releases unsubmitted tickets for them. */
