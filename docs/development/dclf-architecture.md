@@ -58,7 +58,7 @@ The [hidden sweep](./engine-rules.md#the-one-exception-to-rule-6) is the excepti
 Community Shaders' features take part through an **integration** each (`Integrations/IntegrationList.cpp`). It supplies the feature's textures and per-object
 values as data. No feature's code is called per draw.
 
-DCLF supports SE 1.5.97, AE 1.6.1170, AE 1.7.104 and the GOG build 1.6.1179, and does not install on another runtime.
+DCLF supports SE 1.5.97, AE 1.6.1170, AE 1.7.104 and the GOG build 1.6.1179. On any other build Community Shaders stops the game when it loads, with a message that names these.
 
 ## The frame
 
