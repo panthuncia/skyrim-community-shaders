@@ -40,11 +40,9 @@ timeout_s = 420
 CS_AB_PROBE = "1"
 
 [cs]
-vram_debug = true
 vram_budget_mib = 5376
 
 [org]
-vram_source = "org"
 local_budget_mib = 5376
 
 [expect]

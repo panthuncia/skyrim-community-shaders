@@ -19,7 +19,7 @@
 #include "RenderGraph/UndeclaredAccess.h"
 #include "Utils/D3D.h"
 #include "Utils/Logging.h"
-#include "Vram/Debug.h"
+#include "Vram/Attribution.h"
 #include "Vram/OwnImages.h"
 
 #include <OpenRenderGraph/Host/HostAccess.h>
@@ -125,7 +125,7 @@ namespace RenderGraph::Engine::Textures
 			// Textures without a file ("Engine::Texture2D 256x256") are the engine's own.
 			if (path.starts_with("Texture"))
 				return "Game/Engine textures";
-			return Vram::Debug::GameTextureOwner(path);
+			return Vram::GameTextureOwner(path);
 		}
 
 		/** @brief Null when it can. */

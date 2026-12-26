@@ -139,8 +139,8 @@ namespace TextureStreaming::Report
 			largest.push_back({ fmt::format("{} ({})", texture.path, texture.cause), texture.bytes });
 		}
 		const auto streamedCopies = Copies(streamedFiles);
-		logger::info("[TextureReport] streamed: {} textures, {:.0f} MiB loaded, {:.0f} wanted, {:.0f} in full; {} are further copies of a file ({:.0f} MiB); {} loads failed, {} waited for by a bind, {} needed their own storage",
-			streamed.count, MiB(streamed.bytes), MiB(wanted), MiB(full), streamedCopies.count, MiB(streamedCopies.bytes), a_stats.loadFailures, a_stats.safetyNetLoads, a_stats.storageFills);
+		logger::info("[TextureReport] streamed: {} textures, {:.0f} MiB loaded, {:.0f} wanted, {:.0f} in full; {} are further copies of a file ({:.0f} MiB); {} loads failed",
+			streamed.count, MiB(streamed.bytes), MiB(wanted), MiB(full), streamedCopies.count, MiB(streamedCopies.bytes), a_stats.loadFailures);
 		logger::info("[TextureReport] streamed, why at this size: {}", Text(causes));
 		if (!pins.empty())
 			logger::info("[TextureReport] streamed, pinned to full size by: {}", Text(pins));

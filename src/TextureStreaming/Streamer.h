@@ -56,7 +56,7 @@ namespace TextureStreaming
 	/** @brief The shell's current window with a reference, or null. The caller releases it. Any thread; a_shell must be alive. */
 	ID3D11ShaderResourceView* CurrentWindow(ID3D11ShaderResourceView* a_shell);
 
-	/** @brief A window the render graph owns (CS_ORG_TEXTURE_STREAMING=1): read by index, kept alive by owner. */
+	/** @brief A window the render graph owns: read by index, kept alive by owner. */
 	struct GraphWindow
 	{
 		std::uint32_t index = 0;            // its descriptor in ORG's resource heap: the whole chain
@@ -120,7 +120,7 @@ namespace TextureStreaming
 	void BuildWindow(TextureId a_id, std::uint32_t a_top);
 
 	/**
-	 * @brief A window build that ends after its call: with graph windows (CS_ORG_TEXTURE_STREAMING=1, TextureStreaming/ORGWindows.h)
+	 * @brief A window build that ends after its call: with graph windows (TextureStreaming/ORGWindows.h)
 	 * the window is in place only once the render thread installed it (after the next Present). Whoever waits for the window gates on this
 	 * rather than on the call, so no frame waits for it.
 	 */
@@ -205,13 +205,10 @@ namespace TextureStreaming
 		std::uint64_t upgrades = 0, downgrades = 0, pressureDowngrades = 0;  // what the worker asked for
 		std::uint64_t bytesRead = 0;
 		std::uint64_t loadFailures = 0;
-		std::uint64_t safetyNetLoads = 0;  // base windows a bind had to wait for
-		std::uint64_t storageFills = 0;    // shells something needed the storage of
 		std::uint64_t passedThrough = 0;   // loads left to the engine
 		std::uint64_t engineFailures = 0;  // of which the engine's load failed
 		std::uint64_t noted = 0;           // demand notes the last tick took
 		std::uint64_t pinned = 0;
-		std::uint64_t nativeFull = 0;                                                           // textures full because native draws read them
 		std::uint64_t feedbackReported = 0, feedbackFiner = 0;                                  // since the start
 		std::uint64_t baseBuilds = 0, baseReadMicroseconds = 0, baseCreateMicroseconds = 0;     // the first window of each texture
 		std::uint64_t otherBuilds = 0, otherReadMicroseconds = 0, otherCreateMicroseconds = 0;  // later ones
@@ -222,10 +219,10 @@ namespace TextureStreaming
 		std::uint64_t driverBudgetBytes = 0;  // what the driver offers this process of it
 		std::uint64_t budgetBytes = 0;        // the budget the target is a share of: the driver's, or a test's
 		std::uint64_t targetBytes = 0;        // the shared target (Vram/Target.h), or the setting's own limit where that is lower
-		std::uint64_t usedBytes = 0;          // DXVK's memory wherever it lies, and the rest of the process's VRAM, free space in memory blocks included
+		std::uint64_t usedBytes = 0;          // ORG's allocator's memory wherever it lies, and the rest of the process's VRAM, free space in memory blocks included
 		std::uint64_t overflowBytes = 0;      // of which in system memory
 		std::uint64_t otherBytes = 0;         // of which not windows, smoothed
-		std::uint64_t outsideBytes = 0;       // of the rest, what is not DXVK's: ORG, the swap chain, the driver
+		std::uint64_t outsideBytes = 0;       // of the rest, what is not ORG's allocator's: the swap chain, the driver
 		std::uint64_t allowanceBytes = 0;     // what the windows are fitted to
 		std::uint64_t visibleBytes = 0;       // of the wanted bytes, what is on screen asked for
 		float distancePullback = 0.0f;        // in mips

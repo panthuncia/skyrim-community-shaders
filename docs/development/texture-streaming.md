@@ -13,13 +13,11 @@ The engine needs its texture objects: it and CS keep the SRV pointer, read its d
 is also loaded before anything knows which objects will use it, and a file can be shared by DCLF objects and native ones. So each
 streamed file has two textures:
 
--   **Shell:** the texture and SRV the engine holds, with the file's real description and no storage. It uses DXVK's deferred storage.
+-   **Shell:** the texture and SRV the engine holds, with the file's real description and no storage.
 -   **Window:** an ordinary texture holding mips `[top, last]`. It is created on a background thread with initial data, which is the
     call the engine's loader makes. So uploads, spill placement, defrag, attribution and DCLF's imports work as they do for any texture.
 
-`D3D11ShaderResourceView::GetImageView` returns a shell's current window, so every native bind reads it. DCLF imports the window, keyed
-by the shell. If something needs the shell's own storage (a `Map` or a copy), DXVK asks for the whole chain and uploads it. The census
-found no such use, and the `needed their storage` count shows any that appear.
+The scene renderer imports the window, keyed by the shell. No engine draw reads a shell.
 
 The hook is on the DDS loader (SE 75721, AE 77533), which vanilla and EngineFixes' replacement both call. It reads the header through a
 stream of its own, because the engine's load needs its stream untouched. These stay the engine's:
@@ -42,12 +40,9 @@ Until then the material stays unresolved, so `MainReady` holds its objects out (
 Nothing else draws such an object, so it is a short hole until its base arrives, in every view: drawing its depth alone would show as a
 flat silhouette of the empty G-buffer.
 
-Anything else that binds a shell with no window (a direct CS bind, rarer texture slots) loads the base right there on its own thread.
-That is the safety net, counted as `bound before their base`.
-
 ### Swaps
 
-A new window supersedes the import as a DXVK relocation does: `NoteWindowChanged` → `RelocatedViews` → `FollowRelocatedTextures`. The old
+A new window supersedes the import as a move of a graph texture does: `NoteWindowChanged` → `RelocatedViews` → `FollowRelocatedTextures`. The old
 window stays alive, held by the import's backing, until its last owner lets go. Objects never leave the set.
 
 Grass follows swaps too: a bucket's row binds each texture's current window (`GrassTables.cpp`) and draws the old one until the new one binds.
@@ -74,11 +69,10 @@ needs no texture's size, so one value serves every texture of a material: `top =
 | Distance (the estimate) | The distance to the object's bounding sphere, or with the opt-in chunks to its parts (below). Walks the published tables with transforms a `FrameValues` producer posts for the worker. Not limited to the frustum, so most surfaces are ready when the camera turns to them | Use Distance |
 | Feedback (the measurement) | One value per material from Lighting's colour pixel shaders, from `ddx`/`ddy` of the base UV, with `MipBias` and the anisotropy ratio | Use Shader Feedback |
 | Grass | Every texture of live grass asks, on screen, for what a plant 4 bounding radii from the camera needs (1 radius with feedback off). Its colour shader's measurement asks for more when a plant is nearer | Measurement: Use Shader Feedback |
-| Native binds | A shell bound on 4 ticks in a row (about 1 s) asks for full resolution, so engine-drawn objects look as they did | Always on |
 
 Each texture keeps two demands, because they give up detail in different orders:
 
--   **On screen:** what feedback reported in the last 8 s, native binds, and the estimate for an object in view whose shader cannot report
+-   **On screen:** what feedback reported in the last 8 s, and the estimate for an object in view whose shader cannot report
     (Effect, water and particle shaders), which would otherwise blur on screen when estimates are pulled back.
 -   **Distance only:** the estimates of everything else: surfaces out of view, or not measured yet.
 
@@ -137,7 +131,6 @@ that gives memory back reads the same one:
 | Texture streaming | Detail, as below |
 | `Vram/BlockTrim` | The allocator's empty blocks |
 | ORG's mover on the shared blocks (native; `CS_ORG_DEFRAG`) | Free space inside blocks, where a block holds only read-only textures |
-| DXVK's defragmentation (guest) | Free space in its chunks |
 
 The windows are fitted to the 2% under the target at all times. The others start above the target and work until use is at that same point, so growing
 windows do not set them off. System Direct3D 11 has no shells and so no streaming: there only the cells follow the target.
@@ -161,27 +154,27 @@ So a load's spike, or a target lowered in the menu, takes distance first, and tu
 On-screen demand is not capped by the allowance because everything else in the game can fill the driver's budget on a small card. Walking on the RX 6600 took what is not a window to about
 5,380 MiB of a 5,700 MiB budget, so the allowance was 0, and every surface stayed at its base however long it was looked at.
 
-**Measuring what is not a window.** It counts DXVK's own memory (used, in both heaps), the windows subtracted, plus what is outside DXVK (the driver's use
-less DXVK's allocations), and the free space in the allocators' blocks. The free space in the blocks the windows live in counts only up to an eighth of
+**Measuring what is not a window.** It counts ORG's allocator (used, in both heaps), the windows subtracted, plus what is outside it (the driver's use
+less the allocator's blocks), and the free space in the allocators' blocks. The free space in the blocks the windows live in counts only up to an eighth of
 the windows' size: it grows as windows are given up, so counting all of it would take more from them each time. The driver's figures alone do not work:
 
 -   AMD reports the device-local heap's use as the budget at most. Measured on an RX 6600, 580 MiB of new windows moved Vulkan's use by 58 MiB and
     Windows' adapter counter by 498 MiB.
--   While the use reads at the budget, what is outside DXVK cannot be read, so it keeps its last value. Taking the peak instead is wrong: each chunk DXVK
+-   While the use reads at the budget, what is outside the allocator cannot be read, so it keeps its last value. Taking the peak instead is wrong: each block it
     frees looks like growth outside it. That collapsed the windows to their base 15 s after they fitted.
 -   A rise in what is not a window counts within a second or so, and a fall takes tens of seconds, because a replaced window stays held for a while.
 
 **Why the target does not go above the driver's budget.** The driver's budget is the heap less what other processes hold (2.1 GB of the RX 6600's 8 GB on a desktop with
 DWM, an editor and a browser open), and Windows did not take that back from them. Dedicated memory stayed near 5.9 GB with 4 GB of windows wanted, so the
-rest was in system memory whichever way it got there. Letting DXVK treat the heap's size as its budget gives the same frame rate and hides the overflow from
-DXVK's figures, so there is no such override.
+rest was in system memory whichever way it got there. Treating the heap's size as the budget gives the same frame rate and hides the overflow from
+the figures, so there is no such override.
 
 ### On the render graph
 
-With `CS_ORG_TEXTURE_STREAMING=1` a scheduled window is an ORG texture instead of a D3D11 one: ORG's allocator holds its memory,
-DXVK wraps it with its mips as initial data so the shell still names it for native binds (no graph pass fills it), and Drawcall
+A scheduled window is an ORG texture instead of a D3D11 one: ORG's allocator holds its memory,
+it is wrapped as a native texture with its mips as initial data so the shell can name it (no graph pass fills it), and Drawcall
 Limit Fix reads it by its own descriptor index. The window artifact is GPU ready once the render thread installed it at its
-next Present, and the texture gate waits for that. The policy, the controller and the switches above are unchanged. Synchronous builds (the safety net) stay
+next Present, and the texture gate waits for that. The policy, the controller and the switches above are unchanged. Synchronous builds stay
 D3D11 windows, and the two kinds mix freely.
 
 ## What carries over from BasicRenderer
@@ -248,7 +241,7 @@ example `CS_DCLF_TEX_STREAM_DELAY_MS=100`. A streaming-off baseline needs `CS_DC
 
 -   **Runtimes.** Checked on AE 1.6.1170 and SE 1.5.97. AE 1.7.104 has not been run, and DCLF supports it, so streaming is on there too.
     VR stays off.
--   **Other plugins.** Anything reading game textures directly lands on the storage fill, which is correct but stalls.
+-   **Other plugins.** Anything reading game textures directly finds a shell with no storage of its own.
 -   **Superseded holders.** `SharedBindings` keeps a superseded import, as it does after a relocation, so it holds that window's memory until it
     lets go. Most of its textures are held at base size.
 -   **Swap cost.** Each swap costs a publication, and `FollowRelocatedTextures` scans the material slots. A view-to-slots index would

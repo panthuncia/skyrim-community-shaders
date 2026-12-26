@@ -32,7 +32,6 @@
 #include "Utils/MenuState.h"
 #include "Utils/Switches.h"
 #include "Utils/UI.h"
-#include "Vram/Debug.h"
 #include "Vram/VramLedger.h"
 
 #include "RenderGraph/Async/Lanes.h"
@@ -577,11 +576,6 @@ void AdvancedSettingsRenderer::RenderTestingSection()
 		if (auto _tt = Util::HoverTooltipWrapper())
 			ImGui::TextUnformatted(T("menu.advanced.vram_dump_tooltip",
 				"Writes every resource, heap and reconciliation line as JSON next to the Community Shaders log, for comparing runs."));
-		ImGui::SameLine();
-		if (Vram::Debug::Enabled())
-			ImGui::TextUnformatted(T("menu.advanced.vram_debug_on", "VRAM debug mode is on"));
-		else
-			ImGui::TextDisabled("%s", T("menu.advanced.vram_debug_off", "Set CS_VRAM_DEBUG=1 and restart to list the render graph's device memory by call site"));
 
 		ImGui::Spacing();
 		if (Util::LabeledButton("##TestConditions", Icons::TI(MenuIcons::kTestScene), T("menu.advanced.test_conditions", "Test Conditions")))

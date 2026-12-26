@@ -98,7 +98,6 @@ namespace RenderGraphMemory
 					.owner = row.owner,
 					.source = row.source,
 					.heap = row.deviceLocal ? "Device" : "Host",
-					.callsite = row.callsite,
 					.flags = row.flags });
 			}
 			for (auto& [label, bytes] : categories)
@@ -206,18 +205,16 @@ namespace RenderGraphMemory
 			for (std::size_t i = 0; i < std::min<std::size_t>(lines.size(), 3); ++i)
 				line += (i ? ", " : "; ") + lines[i].substr(lines[i].find_first_not_of(' '));
 		}
-		// CS_ORG_VRAM_SOURCE=org adds the allocator's owner labels, which cover memory outside tracked resources.
-		if (Vram::Org::Selected()) {
-			std::unordered_map<std::string, Sum> owners;
-			std::uint64_t spilled = 0;
-			for (const auto& owner : Vram::Org::ReadOwners()) {
-				auto& sum = owners[Vram::Org::OwnerPath(owner.label)];
-				sum.bytes += owner.videoBytes;
-				sum.count += owner.count;
-				spilled += owner.spilledBytes;
-			}
-			line += fmt::format("; allocator video memory by owner: {}; spilled to system memory {:.1f} MB", Largest(owners, a_families), MiB(spilled));
+		// The allocator's owner labels cover memory outside tracked resources.
+		std::unordered_map<std::string, Sum> owners;
+		std::uint64_t spilled = 0;
+		for (const auto& owner : Vram::Org::ReadOwners()) {
+			auto& sum = owners[Vram::Org::OwnerPath(owner.label)];
+			sum.bytes += owner.videoBytes;
+			sum.count += owner.count;
+			spilled += owner.spilledBytes;
 		}
+		line += fmt::format("; allocator video memory by owner: {}; spilled to system memory {:.1f} MB", Largest(owners, a_families), MiB(spilled));
 		return line;
 	}
 }

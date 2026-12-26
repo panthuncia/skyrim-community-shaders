@@ -18,6 +18,7 @@
 #	include "Testing/ForeignDepth.h"
 #	include "Testing/ForeignLocalMap.h"
 #	include "Testing/ForeignScene.h"
+#	include "Testing/FrameWindow.h"
 #	include "Testing/Internal.h"
 #	include "Testing/PresentHooks.h"
 
@@ -53,7 +54,6 @@
 #	include "TextureStreaming/Streamer.h"
 #	include "Vram/BlockTrim.h"
 #	include "Vram/MemProbe.h"
-#	include "Vram/SpillLab.h"
 #	include "Vram/VramLedger.h"
 
 #	include "Menu/FeatureListRenderer.h"
@@ -2415,14 +2415,11 @@ namespace Testing
 				return true;
 			});
 
-			// The VRAM spill lab's commands (Vram/SpillLab.h), which take their old "dclf:" lines.
-			for (const char* name : { "spill", "demote", "frame-window" })
-				RegisterCommand(name, [name = std::string(name)](const std::string& a_arg, std::string& a_error) {
-					if (Vram::SpillLab::Command(fmt::format("dclf:{}={}", name, a_arg)))
-						return true;
-					a_error = "the spill lab did not take it";
-					return false;
-				});
+			// "frame-window=<label>": logs the frame times since the last window, under its label, and starts a new one. "-" logs nothing.
+			RegisterCommand("frame-window", [](const std::string& a_arg, std::string&) {
+				FrameWindow::Start(a_arg);
+				return true;
+			});
 
 			// Waits: "shaders" (the compile queue is empty); "capture-done" (the last "capture" is packaged); "signal:<name>" is built in (WaitHolds).
 			RegisterWait("shaders", [] { return !SIE::ShaderCache::Instance().IsCompiling(); });

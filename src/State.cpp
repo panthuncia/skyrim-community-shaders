@@ -66,7 +66,6 @@
 #include "Utils/SphericalHarmonics.h"
 #include "Utils/Switches.h"
 #include "VanillaBinding.h"
-#include "Vram/DxvkMemory.h"
 #include "Wind.h"
 
 #ifdef TRACY_ENABLE
@@ -285,29 +284,19 @@ float State::Timer() const
 
 void State::Setup()
 {
-	// VRAM attribution: what DXVK creates here is CS's core memory, unless a narrower scope (a feature's callbacks) says otherwise.
-	Vram::OwnerScope vramScope("CS/Core");
-	{
-		Vram::OwnerScope truePbrScope("CS/TruePBR");
-		globals::features::truePBR.SetupResources();
-	}
+	globals::features::truePBR.SetupResources();
 	SetupResources();
 
 	// The render graph starts before features create resources, since they make theirs through it.
 	RenderGraphRuntime::Get().Initialize();
 	// Effects11's preset decides CS's common defines (Effects11::SetupPreset), which the programs set up from here on resolve.
-	if (auto& effects11 = globals::features::effects11; effects11.loaded) {
-		Vram::OwnerScope effects11Scope(effects11.GetVramOwner());
+	if (auto& effects11 = globals::features::effects11; effects11.loaded)
 		effects11.SetupPreset();
-	}
 	// The engine's targets move to ORG, then the engine subsystems that use them set up, before any feature reads them.
 	RenderGraph::Engine::Setup();
 
 	Feature::ForEachLoadedFeature("SetupResources", [](Feature* feature) { feature->SetupResources(); });
-	{
-		Vram::OwnerScope deferredScope("CS/Deferred");
-		globals::deferred->SetupResources();
-	}
+	globals::deferred->SetupResources();
 	Feature::ForEachLoadedFeature("PostSetupResources", [](Feature* feature) { feature->PostSetupResources(); });
 	Testing::RayProbe::Setup();
 	// The engine subsystems that read features' resources, then the setup's graph build: the primary-path clients join here.

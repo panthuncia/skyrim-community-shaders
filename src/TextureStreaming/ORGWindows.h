@@ -12,14 +12,14 @@
 #include <vector>
 
 /**
-* @brief Texture streaming's windows as ORG textures, with CS_ORG_TEXTURE_STREAMING=1.
+* @brief Texture streaming's windows as ORG textures.
 *
 * A window is an image from ORG's allocator, wrapped for D3D11 so the shell can name it, and imported so DCLF binds it by index.
-* Its mips are the wrap's initial data, which DXVK writes in its own stream (native mode uploads them in the wrap and waits). So
+* Its mips are the wrap's initial data, uploaded in the wrap, which waits for them on the build's thread. So
 * frames never wait and the graph has no pass for them. A worker builds and wraps the window, and the render thread installs it after
 * the next Present; from then on it is Static. The relocation mover moves a shown window by a re-version (Window::PrepareReversion):
 * a copy in new memory that the shell shows in its place at the frame boundary's commit.
-* In the graph modes a window that cannot be made stops the game. Windows built before the graph is up are D3D11's.
+* A window that cannot be made stops the game. Windows built before the graph is up are D3D11's.
 */
 namespace TextureStreaming::ORG
 {
@@ -64,7 +64,7 @@ namespace TextureStreaming::ORG
 	};
 	Waiting WaitingForRelease();
 
-	/** @brief The shell redirects the engine's binds here. Lives as long as a_window. */
+	/** @brief The shell shows this view. Lives as long as a_window. */
 	ID3D11ShaderResourceView* ViewOf(const Window& a_window);
 
 	/** @brief For a bindless read. Lives as long as a_window. */
@@ -75,7 +75,7 @@ namespace TextureStreaming::ORG
 		D3D11_TEXTURE2D_DESC desc{};               // its top mip's size and mip count
 		std::string path;                          // for names and the owner label
 		std::vector<D3D11_SUBRESOURCE_DATA> mips;  // each mip's bytes, only read during the call
-		/** @brief Render thread. The mips are in DXVK's stream, so the window may be shown from here on. */
+		/** @brief Render thread. The mips are uploaded, so the window may be shown from here on. */
 		std::function<void(const std::shared_ptr<Window>& a_window)> install;
 		/** @brief The shell that will show the window, so the mover can show a copy in its place. */
 		Shell shell;

@@ -330,16 +330,16 @@ namespace RenderGraph::Engine::Native
 	std::vector<Vram::OwnImage> OwnImages();
 
 	/**
-	 * @name Texture streaming shells, as DXVK's dxvkStream* exports. A shell is a storage-less texture whose window the streamer sets.
+	 * @name Texture streaming shells. A shell is a storage-less texture whose window the streamer sets.
 	 * Engine draws do not read shells in native mode, so the streamer decides every window.
 	 */
 	/** @{ */
 	bool CreateStreamShell(const D3D11_TEXTURE2D_DESC& a_desc, ID3D11Texture2D** a_texture, ID3D11ShaderResourceView** a_view);
-	HRESULT __stdcall StreamEnableView(ID3D11ShaderResourceView* a_shell, void(__stdcall* a_missing)(std::uint64_t), void(__stdcall* a_gone)(std::uint64_t),
-		const D3D11_SUBRESOURCE_DATA*(__stdcall* a_fill)(std::uint64_t, BOOL), std::uint64_t a_user);
-	void __stdcall StreamSetWindow(ID3D11ShaderResourceView* a_shell, ID3D11ShaderResourceView* a_window);
-	ID3D11ShaderResourceView* __stdcall StreamGetWindow(ID3D11ShaderResourceView* a_shell);
-	std::uint64_t __stdcall StreamGetBinds(ID3D11ShaderResourceView* a_shell);
+	/** @brief a_gone runs with a_user when the shell view's last reference goes. Fails on a view that is no shell, or enabled already. */
+	HRESULT StreamEnableView(ID3D11ShaderResourceView* a_shell, void (*a_gone)(std::uint64_t), std::uint64_t a_user);
+	void StreamSetWindow(ID3D11ShaderResourceView* a_shell, ID3D11ShaderResourceView* a_window);
+	/** @brief The window, with a reference. */
+	ID3D11ShaderResourceView* StreamGetWindow(ID3D11ShaderResourceView* a_shell);
 	/** @} */
 
 	/** @brief Waits for the last present and destroys the swap chain and back buffer. Runs at window close. */

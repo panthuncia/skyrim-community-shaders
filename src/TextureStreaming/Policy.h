@@ -46,7 +46,6 @@ namespace TextureStreaming::Policy
 	inline constexpr std::uint32_t kUrgentMips = 3;          // this far short of what is wanted: at once
 	inline constexpr std::uint32_t kDowngradeSlackMips = 2;  // this much finer than wanted before a downgrade is considered
 	inline constexpr std::uint32_t kDowngradeTicks = 20;     // and for this long (about 5 s at 4 Hz)
-	inline constexpr std::uint32_t kNativeTicks = 4;         // native binds on this many ticks in a row (about 1 s): the engine's draws want full resolution. First person is one, and cannot report
 
 	// The controller. Everything else in the process comes off the shared target (Vram/Target.h) first, and what is left is the windows' allowance.
 	inline constexpr float kQualityFloor = 0.10f;       // share of the budget the windows keep when the rest alone is at the target

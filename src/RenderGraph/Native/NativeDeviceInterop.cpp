@@ -120,7 +120,7 @@ namespace RenderGraph::Engine::Native
 		class StreamGoneTag final : public IUnknown
 		{
 		public:
-			StreamGoneTag(void(__stdcall* a_gone)(std::uint64_t), std::uint64_t a_user) :
+			StreamGoneTag(void (*a_gone)(std::uint64_t), std::uint64_t a_user) :
 				gone(a_gone), user(a_user) {}
 			~StreamGoneTag()
 			{
@@ -150,7 +150,7 @@ namespace RenderGraph::Engine::Native
 
 		private:
 			std::atomic<ULONG> refs{ 1 };
-			void(__stdcall* gone)(std::uint64_t) = nullptr;
+			void (*gone)(std::uint64_t) = nullptr;
 			std::uint64_t user = 0;
 		};
 
@@ -656,8 +656,7 @@ namespace RenderGraph::Engine::Native
 		return true;
 	}
 
-	HRESULT __stdcall StreamEnableView(ID3D11ShaderResourceView* a_shell, void(__stdcall*)(std::uint64_t), void(__stdcall* a_gone)(std::uint64_t),
-		const D3D11_SUBRESOURCE_DATA*(__stdcall*)(std::uint64_t, BOOL), std::uint64_t a_user)
+	HRESULT StreamEnableView(ID3D11ShaderResourceView* a_shell, void (*a_gone)(std::uint64_t), std::uint64_t a_user)
 	{
 		const auto record = Resolve(a_shell);
 		if (!record || record->kind != NativeResource::Kind::Shell)
@@ -665,7 +664,7 @@ namespace RenderGraph::Engine::Native
 		{
 			std::lock_guard guard(record->windowLock);
 			if (std::exchange(record->streamEnabled, true))
-				return E_FAIL;  // already a shell, and DXVK refuses a second enable
+				return E_FAIL;  // already enabled
 		}
 		// The gone callback runs with the view's last reference, before anything could name it again.
 		winrt::com_ptr<IUnknown> tag;
@@ -673,7 +672,7 @@ namespace RenderGraph::Engine::Native
 		return a_shell->SetPrivateDataInterface(kStreamGoneGuid, tag.get());
 	}
 
-	void __stdcall StreamSetWindow(ID3D11ShaderResourceView* a_shell, ID3D11ShaderResourceView* a_window)
+	void StreamSetWindow(ID3D11ShaderResourceView* a_shell, ID3D11ShaderResourceView* a_window)
 	{
 		if (const auto record = Resolve(a_shell); record && record->kind == NativeResource::Kind::Shell) {
 			std::lock_guard guard(record->windowLock);
@@ -681,7 +680,7 @@ namespace RenderGraph::Engine::Native
 		}
 	}
 
-	ID3D11ShaderResourceView* __stdcall StreamGetWindow(ID3D11ShaderResourceView* a_shell)
+	ID3D11ShaderResourceView* StreamGetWindow(ID3D11ShaderResourceView* a_shell)
 	{
 		const auto record = Resolve(a_shell);
 		if (!record || record->kind != NativeResource::Kind::Shell)
@@ -691,12 +690,6 @@ namespace RenderGraph::Engine::Native
 		if (record->window)
 			record->window.copy_to(&window);
 		return window;
-	}
-
-	std::uint64_t __stdcall StreamGetBinds(ID3D11ShaderResourceView*)
-	{
-		// Engine draws never read shells in native mode, so none counts as a native bind.
-		return 0;
 	}
 
 	bool DescribeForCommands(rhi::CommandList& a_list, const std::string& a_work, std::span<const rhi::Resource> a_images, void*& a_nativeList, std::vector<ExternalImageInfo>& a_infos,

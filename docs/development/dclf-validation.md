@@ -164,7 +164,6 @@ switches file all set it. Those marked "lab" are compiled out of Release builds 
 | `CS_RENDERDOC_REF_ALL` | `Features/RenderDoc.cpp` | `0`: RenderDoc's "reference all resources" option off (on by default: DXVK resources outlive its frame tracking). |
 | `CS_STREAMLINE_DLSS` | `Upscaling/Streamline.cpp` | `0`: Streamline loads neither DLSS nor DLSS-G (DLSS-G's plugin adds `VK_NV_optical_flow` even when DXVK runs on another vendor's GPU). |
 | `CS_TEX_CENSUS` | `TextureStreaming/Census.cpp`, lab | `1`: the texture survey; `dclf:tex-census` writes `texture-census-<n>.json` ([texture-streaming.md](./texture-streaming.md)). |
-| `CS_VRAM_DEBUG` | `Vram/Debug.cpp` | `1`: VRAM attribution's debug hooks. |
 | `CS_GPA`, `CS_GPA_DIR` | `RemoteControl/Gpa.cpp`, lab | `1` (or a GPU counter request): AMD's GPUPerfAPI counters; `0` never. `CS_GPA_DIR` is where its DLLs are (default the DXVK runtime folder). |
 | `CS_GPU_COUNTERS_<suffix>` | `RemoteControl/GpuCounters.cpp`, lab | The vendor-neutral names of the range capture's `CS_NVPERF_<suffix>` (`RANGES`, `METRICS`, `START_FRAME`, `SAMPLES`, `CSV`); either works. |
 | `CS_NVPERF_MIN_SAMPLES`, `CS_NVPERF_MAX_SAMPLES`, `CS_NVPERF_MAX_REPEATS`, `CS_NVPERF_HALF_WIDTH` | `RemoteControl/GpuCountersTrace.cpp`, lab | A template trace's statistics bounds ([nsight-perf.md](./nsight-perf.md)). |

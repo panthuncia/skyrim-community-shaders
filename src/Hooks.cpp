@@ -77,8 +77,6 @@
 #include "RenderGraph/RenderGraphRuntime.h"
 #include "Utils/ImportCallSites.h"
 #include "Vram/BlockTrim.h"
-#include "Vram/Debug.h"
-#include "Vram/VramLedger.h"
 #include "TextureStreaming/Census.h"
 #include "TextureStreaming/Streamer.h"
 #include "Snapshot/Publication.h"
@@ -834,18 +832,13 @@ struct BSShaderRenderTargets_Create
 			logger::warn("[Hooks] the engine is creating its render targets again (call {}); CS's resources are not made for that", calls);
 		if (globals::features::hdrDisplay.loaded)
 			globals::features::hdrDisplay.PreCreateRenderTargets();
-		{
-			// Everything the game creates here is its render targets (VRAM attribution); each is then labeled by name.
-			Vram::OwnerScope vramScope("Game/RenderTarget");
-			RenderGraph::Engine::Targets::BeginSet();
-			func();
-			RenderGraph::Engine::Targets::EndSet();
-		}
+		RenderGraph::Engine::Targets::BeginSet();
+		func();
+		RenderGraph::Engine::Targets::EndSet();
 		// State::Setup and ReInit run once a session in graph modes. Features follow their declarations.
 		if (laterSet)
 			return;
 		globals::ReInit();
-		Vram::TagGameRenderTargets(true);
 		globals::state->Setup();
 	}
 	static inline REL::Relocation<decltype(thunk)> func;
@@ -1043,7 +1036,6 @@ namespace Hooks
 
 			globals::InstallD3DHooks(globals::d3d::context);
 
-			Vram::OwnerScope vramScope("CS/Menu");
 			globals::menu->Init();
 		}
 		static inline REL::Relocation<decltype(thunk)> func;
@@ -1394,7 +1386,6 @@ namespace Hooks
 		stl::detour_thunk<BSShader_LoadShaders>(REL::RelocationID(101339, 108326));
 		NativeHooks::Reached<BSShader_LoadShaders>();
 
-		Vram::Debug::InstallGameHooks();
 		TextureStreaming::Census::InstallGameHooks();
 		TextureStreaming::InstallGameHooks();
 		// The engine-on-graph subsystems' game hooks.

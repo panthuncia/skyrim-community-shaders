@@ -2,21 +2,19 @@
 // from every allocator that reports), address-space.csv (a walk of the process's virtual memory), vram.json, the streamed textures, the
 // holder table, the driver files (BasicRHI's driver objects, the driver's memory report and the live memory CSVs) and environment.json's
 // device section.
-// volk must precede every Vulkan header in this translation unit (DxvkOrgInterop.h includes vulkan.h).
+// volk must precede every Vulkan header in this translation unit.
 #include <rhi_interop_vulkan.h>
 
 #include "SectionsInternal.h"
 
 #include "Globals.h"
 #include "RenderGraph/Backend.h"
-#include "RenderGraph/DxvkOrgInterop.h"
 #include "RenderGraph/Native/Native.h"
 #include "RenderGraph/RenderGraphRuntime.h"
 #include "Snapshot/Holders.h"
 #include "TextureStreaming/Streamer.h"
 #include "Utils/FileSystem.h"
 #include "Utils/SystemInfo.h"
-#include "Vram/DxvkMemory.h"
 #include "Vram/OrgMemory.h"
 #include "Vram/Target.h"
 #include "Vram/VramLedger.h"
@@ -180,15 +178,6 @@ namespace Diagnostics::Sections
 					{ "nonLocalAvailable", gpu.nonLocalAvailable } };
 			else
 				j["kernelGpu"] = "unavailable: D3DKMTQueryVideoMemoryInfo did not answer";
-			// DXVK's Vulkan heaps: the driver's view per heap (VK_EXT_memory_budget) and DXVK's share.
-			json heaps = json::array();
-			for (const auto& report : Vram::DxvkHeapReports())
-				heaps.push_back({ { "index", report.heapIndex }, { "deviceLocal", (report.heapFlags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT) != 0 }, { "size", report.heapSize },
-					{ "hasBudget", report.hasVkBudget != 0 }, { "usage", report.vkUsage }, { "budget", report.vkBudget }, { "dxvkBudget", report.dxvkBudget },
-					{ "dxvkAllocated", report.dxvkAllocated }, { "dxvkUsed", report.dxvkUsed }, { "cache", report.cacheBytes }, { "orgRetired", report.orgRetiredBytes },
-					{ "usageAtBudget", report.hasVkBudget && report.vkBudget && report.vkUsage >= report.vkBudget } });
-			if (!heaps.empty())
-				j["dxvkHeaps"] = std::move(heaps);
 			// BasicRHI's segment groups (the graph device's budget query) and its live ledger.
 			const auto org = Vram::Org::ReadHeaps();
 			const auto segment = [](const Vram::Org::Segment& a_segment) {
@@ -309,7 +298,7 @@ namespace Diagnostics::Sections
 				{ "other", stats.otherBytes }, { "outsideAllocators", stats.outsideBytes }, { "cellsReleasing", Vram::Target().Releasing() } };
 			j["windows"] = { { "allowance", stats.allowanceBytes }, { "resident", stats.residentBytes }, { "wanted", stats.wantedBytes }, { "wantedOnScreen", stats.visibleBytes },
 				{ "full", stats.fullBytes }, { "distancePullback", stats.distancePullback }, { "onScreenPullback", stats.visiblePullback } };
-			j["textures"] = { { "streamed", stats.textures }, { "withWindow", stats.withWindow }, { "pinned", stats.pinned }, { "fullForNativeDraws", stats.nativeFull },
+			j["textures"] = { { "streamed", stats.textures }, { "withWindow", stats.withWindow }, { "pinned", stats.pinned },
 				{ "upgrades", stats.upgrades }, { "downgrades", stats.downgrades }, { "pressureDowngrades", stats.pressureDowngrades }, { "failed", stats.loadFailures },
 				{ "leftToTheEngine", stats.passedThrough } };
 			j["settings"] = { { "distance", settings.distance }, { "feedback", settings.feedback }, { "budgetMB", settings.budgetMB }, { "rateMB", settings.rateMB },
@@ -326,10 +315,8 @@ namespace Diagnostics::Sections
 				a_context.Note("end/live-memory.csv", "skipped: no render graph device (plain D3D11)");
 				return;
 			}
-			const bool adopted = !RenderGraph::Engine::Native::Active();
 			json j;
 			j["backend"] = RenderGraph::Backend::Name(RenderGraph::Backend::Active());
-			j["adoptedDevice"] = adopted;
 			const auto objects = device->DriverObjectStats();
 			if (objects.counted)
 				j["objects"] = { { "pipelines", objects.pipelines }, { "commandPools", objects.commandPools }, { "commandBuffers", objects.commandBuffers },
@@ -347,9 +334,7 @@ namespace Diagnostics::Sections
 				if (objects.reportEntriesLeftOut)
 					j["deviceMemoryReportLeftOut"] = objects.reportEntriesLeftOut;
 				reportNote = "ok";
-			} else if (adopted)
-				reportNote = "skipped: adopted device (DXVK created it without VK_EXT_device_memory_report)";
-			else if (RenderGraph::Backend::IsD3D12())
+			} else if (RenderGraph::Backend::IsD3D12())
 				reportNote = "skipped: D3D12 has no device memory report";
 			else
 				reportNote = "skipped: the device has no VK_EXT_device_memory_report, or BASICRHI_DEVICE_MEMORY_REPORT=0 turned it off";
@@ -415,66 +400,23 @@ namespace Diagnostics::Sections
 			}
 		};
 
-		/**
-		 * @brief vram.json at the window's start and end. With DXVK each waits for a new DXVK snapshot, since the last one may be from long
-		 * before, or never taken. Without DXVK every part is read at once.
-		 */
+		/** @brief vram.json at the window's start and end. */
 		class VideoMemory final : public Capture::Contributor
 		{
 		public:
-			void Begin(Capture::Context& a_context) override
-			{
-				label = nullptr;
-				Ask(a_context, "start");
-			}
-			void Sample(Capture::Context& a_context) override
-			{
-				if (label && Current())
-					Take(a_context, true);
-			}
-			void End(Capture::Context& a_context) override
-			{
-				if (label)
-					Take(a_context, Current());
-				Ask(a_context, "end");
-			}
-			bool Poll(Capture::Context& a_context) override
-			{
-				if (label && (Current() || a_context.LastPoll()))
-					Take(a_context, Current());
-				return !label;
-			}
-			void Cancel() override { label = nullptr; }
-			bool Armed() const override { return label != nullptr; }
+			void Begin(Capture::Context& a_context) override { Take(a_context, "start"); }
+			void End(Capture::Context& a_context) override { Take(a_context, "end"); }
 
 		private:
-			bool Current() const { return Vram::DxvkSnapshotSerial() != serial; }
-
-			void Ask(Capture::Context& a_context, const char* a_label)
+			static void Take(Capture::Context& a_context, const std::string& a_label)
 			{
-				label = a_label;
-				if (!Vram::DxvkAvailable())
-					return Take(a_context, true);
-				serial = Vram::DxvkSnapshotSerial();
-				Vram::RequestDxvkSnapshot();
-			}
-
-			void Take(Capture::Context& a_context, bool a_current)
-			{
-				const std::string from = std::exchange(label, nullptr);
-				const auto name = from + "/vram";
+				const auto name = a_label + "/vram";
 				try {
-					if (Vram::WriteJson(a_context.Folder(from), "vram.json").empty())
-						a_context.Note(name, "failed: not written");
-					else
-						a_context.Note(name, a_current ? "ok" : "ok, but its D3D11 rows are from an older DXVK snapshot: the requested one did not complete in time");
+					a_context.Note(name, Vram::WriteJson(a_context.Folder(a_label), "vram.json").empty() ? "failed: not written" : "ok");
 				} catch (const std::exception& e) {
 					a_context.Note(name, fmt::format("failed: {}", e.what()));
 				}
 			}
-
-			const char* label = nullptr;  // the one that waits for DXVK's snapshot
-			std::uint64_t serial = 0;
 		};
 
 		/** @brief holders.json: the holder table, counted on each side over the frames after the window's start and end. */
@@ -516,11 +458,9 @@ namespace Diagnostics::Sections
 
 	void RegisterMemory()
 	{
-		using namespace std::chrono_literals;
 		Capture::Register({ .name = "memory" }, std::make_unique<ProcessMemory>());
 		Capture::Register({ .name = "texture-streaming" }, std::make_unique<StreamedTextures>());
-		// DXVK's snapshot normally comes a frame or two after the request.
-		Capture::Register({ .name = "vram", .deadline = 2s }, std::make_unique<VideoMemory>());
+		Capture::Register({ .name = "vram" }, std::make_unique<VideoMemory>());
 		Capture::Register({ .name = "holders" }, std::make_unique<HolderTable>());
 		Capture::Register({ .name = "driver files", .stage = Capture::Stage::Finish }, std::make_unique<DriverFiles>());
 	}

@@ -2,10 +2,10 @@
 
 #include "Feature.h"
 
+#include <algorithm>
 #include <cctype>
 #include <mutex>
 #include <unordered_map>
-#include <unordered_set>
 
 namespace Vram
 {
@@ -90,12 +90,23 @@ namespace Vram
 		return prefix.empty() ? std::string() : Resolve(prefix);
 	}
 
-	const char* FeatureOwner(std::string_view a_shortName)
+	const char* GameTextureOwner(std::string_view a_path)
 	{
+		// "textures\landscape\dirt02.dds" (or "data\textures\...") -> "Game/Textures/landscape"
+		std::string path = Lower(a_path);
+		std::ranges::replace(path, '/', '\\');
+		for (std::string_view prefix : { "data\\", "textures\\" })
+			if (path.starts_with(prefix))
+				path.erase(0, prefix.size());
+		const auto slash = path.find('\\');
+		const std::string folder = slash == std::string::npos ? "(root)" : path.substr(0, slash);
+
 		static std::mutex mutex;
-		static std::unordered_set<std::string> owners;
-		std::string owner = "CS/" + std::string(a_shortName);
+		static std::unordered_map<std::string, std::string> owners;
 		std::lock_guard lock(mutex);
-		return owners.insert(std::move(owner)).first->c_str();
+		auto& owner = owners[folder];
+		if (owner.empty())
+			owner = "Game/Textures/" + folder;
+		return owner.c_str();
 	}
 }
