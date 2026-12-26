@@ -173,17 +173,23 @@ namespace SceneRenderer
 			ChangedEntriesByLog(cut.candidates.get(), *candidates, changedEntries);
 			SyncCut(candidates, changedEntries);
 		}
+		const auto readAgain = [&](std::uint32_t a_e) {
+			RefreshLive(a_e);
+			// The member it waited for may be the one that is off now.
+			if (!cut.admitted[a_e])
+				cut.pendingAdmission.push_back(a_e);
+		};
 		// Switch events name the entries to read again. A resync or skipped frame reads all.
 		if (liveStale) {
 			std::fill(cut.memberLive.begin(), cut.memberLive.end(), std::uint8_t(1));
 			for (std::uint32_t e = 0; e < cut.switchBegin.size(); ++e)
 				if (cut.switchBegin[e] != cut.switchEnd[e])
-					RefreshLive(e);
+					readAgain(e);
 			++counters.switchesReadWhole;
 		} else {
 			for (const auto* node : switchChanges)
 				if (const auto it = cut.switchEntry.find(node); it != cut.switchEntry.end()) {
-					RefreshLive(it->second);
+					readAgain(it->second);
 					++counters.switchEntriesRead;
 				}
 		}
@@ -319,6 +325,8 @@ namespace SceneRenderer
 	{
 		const auto& candidates = *cut.candidates;
 		std::vector<std::uint32_t> retry;
+		std::ranges::sort(cut.pendingAdmission);
+		cut.pendingAdmission.erase(std::ranges::unique(cut.pendingAdmission).begin(), cut.pendingAdmission.end());
 		for (const std::uint32_t e : cut.pendingAdmission) {
 			if (e >= cut.admitted.size() || cut.admitted[e] || cut.plans[e] == EntryPlan::Rejected)
 				continue;

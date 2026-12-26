@@ -56,7 +56,6 @@ namespace DCLF::Features::Sky
 			const bool main = accumulator == Engine::Global<std::byte*>(Engine::Address::kMainAccumulator);
 			const float weight = Engine::Global<float>(kSampleWeight);
 			const auto visibilityOf = [weight](std::uint32_t a_count) { return a_count ? 1.0f - static_cast<float>((std::min)(a_count, kMaxCount)) * weight : 1.0f; };
-			bool settled = true;
 			float best = 0.0f;
 			std::uint32_t lowest = 0x7fffffff;
 			for (std::uint32_t i = 0; i < 3; ++i) {
@@ -77,10 +76,14 @@ namespace DCLF::Features::Sky
 						if (stats.answers % 1000 == 0)
 							logger::info("[DCLF] sky: {} sun occlusion answers, {:.2f} snapshots late on average", stats.answers,
 								static_cast<double>(stats.lagSum) / static_cast<double>(stats.answers));
-					} else if (Queries::Pending(Queries::kSunSlot)) {
-						++Engine::At<std::uint32_t>(entry, 0x10);
-						settled = false;
-						Engine::At<bool>(accumulator, kAnyPending) = true;
+					} else {
+						// No new answer, so the last result stays. The engine sends a query every update, but several updates can pass
+						// between two renders here: then none is on its way, and the emptied entries would read as a sun in full view.
+						if (Queries::Pending(Queries::kSunSlot)) {
+							++Engine::At<std::uint32_t>(entry, 0x10);
+							Engine::At<bool>(accumulator, kAnyPending) = true;
+						}
+						return;
 					}
 				}
 				if (visibility > 0.0f || count != 0) {
@@ -88,8 +91,6 @@ namespace DCLF::Features::Sky
 					lowest = (std::min)(lowest, count);
 				}
 			}
-			if (!settled)
-				return;
 			Engine::At<float>(accumulator, kVisibility) = lowest < 10 ? 1.0f : best;
 			Engine::At<bool>(accumulator, kAnyPending) = false;
 			Engine::At<std::uint32_t>(accumulator, kLowestCount) = lowest;

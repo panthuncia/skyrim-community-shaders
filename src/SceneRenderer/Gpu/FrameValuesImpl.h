@@ -324,7 +324,7 @@ namespace SceneRenderer
 		// How the drawn rows take a staged row's previous transform. Natively a written row's previous is what the last render drew.
 		enum RowPrevious : std::uint8_t
 		{
-			kKeepPrevious,     // no sample wrote the transform (a root's sun entry or fade node): keep the drawn row's previous
+			kKeepPrevious,     // no sample wrote the transform (a root's sun entry or fade node): the drawn row's motion goes on as it was
 			kDrawnPrevious,    // a continued object: what the last upload drew
 			kSampledPrevious,  // the sampled one: a new object, or LOD
 		};
@@ -1131,7 +1131,9 @@ namespace SceneRenderer
 		void GatherAll(const Job& a_job);
 		// Chain. Set while an upload sends every version whole: its runs did not fit the table Kick sized.
 		bool sendWhole = false;
-		/** @brief The shading overrides of the held fields whose rows the job's versions lack. Releases the others. Drawn builds open. */
+		/** @brief The shading overrides of the held fields whose rows the job's versions lack. Drawn builds open. */
+		/** @brief Lets the held fields go whose pool rows this upload's versions hold. Before FollowChanges, which reports the rows it marks. */
+		void ReleaseFields(const Job& a_job);
 		void HoldFields(const Job& a_job, std::vector<org::StreamingUploadRange>& a_overrides);
 		/** @brief A registered row set's send: Gather for a_pool's version, through the row set's emit. */
 		void GatherPool(const Job& a_job, std::size_t a_pool, std::uint64_t a_contentEpoch, const void* a_view, Api::FrameRowSetProducer::EmitRowsFn a_emit);

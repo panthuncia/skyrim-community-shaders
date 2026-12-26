@@ -700,14 +700,16 @@ namespace SceneRenderer
 			live->desc.id = std::move(a_id);
 			live->desc.sources = { std::move(a_source) };
 			live->desc.rebuild = [a_rebuildProgram, a_build](const org::services::LiveRebuildRequest& a_request, org::services::LiveRebuildDone a_done) {
-				a_rebuildProgram([a_request, a_build, a_done = std::move(a_done)](std::shared_ptr<const P> a_rebuilt, std::string a_error) {
+				auto rebuilt = [a_request, a_build, a_done = std::move(a_done)](std::shared_ptr<const P> a_rebuilt, std::string a_error) {
 					if (!a_rebuilt)
 						return a_done({ .error = std::move(a_error) });
 					const std::uint64_t fingerprint = a_rebuilt->fingerprint;
 					if (fingerprint == a_request.fingerprint && !a_request.force)
 						return a_done({ .fingerprint = fingerprint });
 					// The program's last compile may have completed on any thread.
-					auto task = [a_rebuilt, a_build, a_done, fingerprint] {
+					auto task = [a_request, a_rebuilt, a_build, a_done, fingerprint] {
+						if (a_request.Superseded())
+							return a_done({ .error = "superseded by a newer reload" });
 						try {
 							a_done({ .payload = a_build(*a_rebuilt), .fingerprint = fingerprint });
 						} catch (const std::exception& e) {
@@ -716,7 +718,8 @@ namespace SceneRenderer
 					};
 					if (!BuildSubmitter()(task))
 						task();
-				});
+				};
+				a_rebuildProgram(ShaderPrograms::Rebuilt<P>{ std::move(rebuilt), a_request.superseded });
 			};
 			live->fingerprint = a_program.fingerprint;
 			live->builtFor = a_program.sourcesGeneration;

@@ -48,6 +48,8 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 		 * updates without rendering for a long time gets there.
 		 */
 		constexpr std::size_t kMaxWaitingBytes = 256u << 20;
+		/** @brief The most work one open list may hold on a thread that has no frame boundary (EndOpenList). */
+		constexpr std::size_t kMaxOpenBytes = 32u << 20;
 		constexpr std::size_t kListBytes = 64u << 10;  // what a finished list itself is counted as
 		constexpr std::size_t kCallBytes = 256;        // and a call recorded in one
 
@@ -65,9 +67,10 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 			bool overlay = false;     // draws on the overlay, which runs again whenever the overlay is made anew
 			bool keep = false;        // writes data its plugin may not write again (maps, depth clears): run even when it was replaced
 			bool ran = false;
-			std::size_t bytes = 0;                    // what it is counted as (kMaxWaitingBytes)
-			std::vector<Readbacks::Write> readbacks;  // staging resources it copies into
-			std::shared_ptr<void> waiting;            // counts it in its thread's onceWaiting until it ran or is dropped
+			std::size_t bytes = 0;                                       // what it is counted as (kMaxWaitingBytes)
+			std::vector<Readbacks::Write> readbacks;                     // staging resources it copies into
+			std::shared_ptr<const std::vector<ID3D11Resource*>> mapped;  // what its maps write, held until it ran or is dropped
+			std::shared_ptr<void> waiting;                               // counts it in its thread's onceWaiting until it ran or is dropped
 		};
 
 		std::uint64_t NextOrder()
@@ -84,6 +87,8 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 			bool touched = false;                                // a call went into the open list
 			bool drew = false;                                   // a draw went into the open list
 			bool dispatched = false;                             // a dispatch went into the open list (RunCompute)
+			bool carried = false;                                // the open list started with the binds of the one cut before it
+			bool framed = false;                                 // the thread reaches frame boundaries (EndThreadFrame)
 			bool ranCompute = false;                             // RunCompute ran a list since the thread's last boundary
 			bool poisoned = false;                               // the open list binds a null shader, input layout or geometry buffer (PoisonList)
 			std::vector<std::pair<ID3D11Resource*, UINT>> maps;  // maps open on the deferred context
@@ -103,8 +108,10 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 			std::size_t bytes = 0;
 			std::vector<Readbacks::Write> readbacks;
 			std::shared_ptr<std::atomic<std::uint32_t>> onceWaiting = std::make_shared<std::atomic<std::uint32_t>>(0);  // once pieces that did not run yet
+			std::vector<ID3D11Resource*> mapped;                                                                        // what maps closed in the open list write
+			std::vector<std::weak_ptr<const std::vector<ID3D11Resource*>>> waitingMaps;                                 // Piece::mapped of the lists cut
 			std::vector<EngineMirrors::MirrorPtr> mirrors;                                                              // engine textures the open list reads through their mirrors
-			std::vector<ID3D11Resource*> writes;                                                                        // watched side textures the open list writes (WatchSideTexture)
+			std::vector<ID3D11Resource*> writes;                                                                        // what the open list and those cut since the boundary write (WatchSideTexture)
 			std::vector<Piece> pieces;                                                                                  // the top overlay's pieces cut since the last boundary
 
 			// Under lock: the owner sets them at its boundary, the presenting thread reads them.
@@ -189,6 +196,7 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 				if (piece.order > a_order)
 					continue;
 				piece.ran = true;
+				piece.mapped.reset();
 				if (piece.once) {
 					piece.list = nullptr;
 					piece.mirrors.clear();
@@ -221,15 +229,14 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 				logger::warn("[ORG] foreign draws: no frame was rendered for so long that {}'s waiting D3D11 work is over {} MB; its oldest is dropped, so textures it drew may stay empty",
 					a_plugin, kMaxWaitingBytes >> 20);
 			const auto drop = [&](std::vector<Piece>& a_pieces) {
-				std::size_t gone = 0;
-				for (; gone < a_pieces.size() && bytes > kMaxWaitingBytes; ++gone) {
-					if (a_pieces[gone].ran)
-						continue;
-					bytes -= a_pieces[gone].bytes;
-					Readbacks::Done(a_pieces[gone].readbacks);
+				std::erase_if(a_pieces, [&](const Piece& a_piece) {
+					if (a_piece.ran || bytes <= kMaxWaitingBytes)
+						return false;
+					bytes -= a_piece.bytes;
+					Readbacks::Done(a_piece.readbacks);
 					++a_dropped;
-				}
-				a_pieces.erase(a_pieces.begin(), a_pieces.begin() + static_cast<std::ptrdiff_t>(gone));
+					return true;
+				});
 			};
 			drop(a_owed);
 			if (a_latest)
@@ -335,7 +342,7 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 			return on;
 		}
 
-		/** @brief A staging copy of a side texture with every level, for ReadSideTexture and the watches. Null on failure (logged). */
+		/** @brief A staging copy of a side texture with every level, for the watches. Null on failure (logged). */
 		winrt::com_ptr<ID3D11Texture2D> MakeStaging(SideDevice::Backend& a_side, const D3D11_TEXTURE2D_DESC& a_desc)
 		{
 			D3D11_TEXTURE2D_DESC desc = a_desc;
@@ -359,56 +366,16 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 			return a_desc.ArraySize == 1 && a_desc.SampleDesc.Count == 1 && a_desc.MipLevels != 0;
 		}
 
-		/**
-		 * @brief Reads every level of a staging texture a copy was recorded into. a_wait false gives up, with a_stillDrawing set, while
-		 * the GPU has not finished the copy. False on failure.
-		 */
-		bool ReadStaging(ID3D11DeviceContext* a_immediate, ID3D11Texture2D* a_staging, const D3D11_TEXTURE2D_DESC& a_desc, bool a_wait,
-			SideTextureContents& a_out, bool& a_stillDrawing)
-		{
-			a_stillDrawing = false;
-			a_out = {};
-			a_out.desc = a_desc;
-			for (UINT level = 0; level < a_desc.MipLevels; ++level) {
-				const UINT width = (std::max)(a_desc.Width >> level, 1u);
-				const UINT height = (std::max)(a_desc.Height >> level, 1u);
-				std::size_t rowPitch = 0, slicePitch = 0;
-				if (FAILED(DirectX::ComputePitch(a_desc.Format, width, height, rowPitch, slicePitch)) || rowPitch == 0)
-					return false;
-				const std::size_t rows = slicePitch / rowPitch;
-				D3D11_MAPPED_SUBRESOURCE mapped{};
-				const HRESULT hr = a_immediate->Map(a_staging, level, D3D11_MAP_READ, a_wait ? 0 : D3D11_MAP_FLAG_DO_NOT_WAIT, &mapped);
-				if (hr == DXGI_ERROR_WAS_STILL_DRAWING) {
-					a_stillDrawing = true;
-					return false;
-				}
-				if (FAILED(hr) || !mapped.pData) {
-					logger::warn("[ORG] foreign draws: a side texture ({}x{}, format {}) could not be read: map failed", a_desc.Width, a_desc.Height,
-						static_cast<int>(a_desc.Format));
-					return false;
-				}
-				auto& bytes = a_out.levels.emplace_back(slicePitch);
-				for (std::size_t row = 0; row < rows; ++row)
-					std::memcpy(bytes.data() + row * rowPitch, static_cast<const std::byte*>(mapped.pData) + row * mapped.RowPitch, rowPitch);
-				a_immediate->Unmap(a_staging, level);
-				a_out.rowPitches.push_back(static_cast<UINT>(rowPitch));
-			}
-			return true;
-		}
-
 		/** @brief One watched side texture (WatchSideTexture). */
 		struct SideWatch
 		{
 			std::uint64_t token = 0;
 			winrt::com_ptr<ID3D11Texture2D> texture;
 			D3D11_TEXTURE2D_DESC desc{};
-			SideContentsCallback onContents;
-			winrt::com_ptr<ID3D11Texture2D> staging;
-			bool dirty = false;    // written since its last copy into staging
-			bool reading = false;  // a copy into staging waits to be read
-
-			// WatchSideTextureMapped's watches.
 			SideMappedCallback onMapped;
+			winrt::com_ptr<ID3D11Texture2D> staging;
+			bool dirty = false;                           // written since its last copy into staging
+			bool reading = false;                         // a copy into staging waits to be read
 			std::shared_ptr<SideTextureMapping> mapping;  // staging is mapped until its reader is done
 			bool fresh = false;                           // its first contents wait for the lists recorded before the watch
 			bool making = false, unmade = false;          // staging is being made on a worker; it could not be made
@@ -507,16 +474,16 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 		}
 
 		/**
-		 * @brief RefreshSideWatches for a mapped watch: one step of copy, map, read and unmap. One copy is in flight at a time. A write
+		 * @brief RefreshSideWatches for one watch: one step of copy, map, read and unmap. One copy is in flight at a time. A write
 		 * that comes meanwhile is copied after the unmap, with whatever the texture holds then. True when a copy was recorded.
 		 */
-		bool RefreshMapped(ID3D11DeviceContext* a_immediate, SideWatch& a_watch)
+		bool RefreshWatch(ID3D11DeviceContext* a_immediate, SideWatch& a_watch)
 		{
 			const auto start = std::chrono::steady_clock::now();
 			if (a_watch.mapping) {
 				if (a_watch.dirty && !std::exchange(a_watch.loggedBusy, true))
 					logger::info(
-						"[ORG] foreign draws: a plugin writes a material's texture ({}x{}, {:.1f} MB) again before its last contents were read; "
+						"[ORG] foreign draws: a plugin writes a texture CS copies ({}x{}, {:.1f} MB) again before its last contents were read; "
 						"the newest contents follow after that (logged once per texture)",
 						a_watch.desc.Width, a_watch.desc.Height, a_watch.mapping->Bytes() / (1024.0 * 1024.0));
 				if (!a_watch.mapping->read.load(std::memory_order_acquire))
@@ -568,8 +535,7 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 
 		/**
 		 * @brief Native's present, render thread: hands the contents of finished copies to their callbacks, then copies each texture
-		 * written since into its staging texture. A texture written again while its copy waits is copied again into the same
-		 * staging texture, so the read gets the newest contents.
+		 * written since into its staging texture.
 		 */
 		void RefreshSideWatches()
 		{
@@ -580,6 +546,7 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 			if (!side)
 				return;
 			auto* immediate = side->immediate.get();
+			const SideDevice::ContextLock context(*side);
 			std::scoped_lock lock(watches.lock);
 			bool copied = false;
 			if (std::erase_if(watches.ended, [&](const EndedMapping& a_ended) {
@@ -589,33 +556,8 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 					return true;
 				}))
 				watches.Count();
-			for (auto& watch : watches.watches) {
-				if (watch.onMapped) {
-					copied |= RefreshMapped(immediate, watch);
-					continue;
-				}
-				if (watch.reading && !watch.dirty) {
-					SideTextureContents contents;
-					bool stillDrawing = false;
-					if (ReadStaging(immediate, watch.staging.get(), watch.desc, false, contents, stillDrawing)) {
-						watch.reading = false;
-						watch.onContents(contents);
-					} else if (!stillDrawing)
-						watch.reading = false;
-				}
-				if (watch.dirty) {
-					if (!watch.staging)
-						watch.staging = MakeStaging(*side, watch.desc);
-					if (!watch.staging) {
-						watch.dirty = false;
-						continue;
-					}
-					immediate->CopyResource(watch.staging.get(), watch.texture.get());
-					watch.dirty = false;
-					watch.reading = true;
-					copied = true;
-				}
-			}
+			for (auto& watch : watches.watches)
+				copied |= RefreshWatch(immediate, watch);
 			if (copied) {
 				const auto start = std::chrono::steady_clock::now();
 				immediate->Flush();
@@ -766,8 +708,14 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 		/** @brief Moves what a_record's open list holds into a_out, which has its finished list, and starts the next one's. */
 		void TakeOpen(ThreadRecord& a_record, Piece& a_out)
 		{
-			a_out.writes = std::exchange(a_record.writes, {});
+			// A target or view bound before the cut is still written by the draws after it, so the open list keeps the names.
+			a_out.writes = a_record.writes;
 			a_out.readbacks = std::exchange(a_record.readbacks, {});
+			std::erase_if(a_record.waitingMaps, [](const auto& a_maps) { return a_maps.expired(); });
+			if (!a_record.mapped.empty()) {
+				a_out.mapped = std::make_shared<const std::vector<ID3D11Resource*>>(std::exchange(a_record.mapped, {}));
+				a_record.waitingMaps.push_back(a_out.mapped);
+			}
 			a_out.order = NextOrder();
 			a_out.bytes = kListBytes + std::exchange(a_record.bytes, 0);
 			a_out.once = std::exchange(a_record.once, false);
@@ -780,6 +728,16 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 			a_record.touched = false;
 			a_record.drew = false;
 			a_record.dispatched = false;
+		}
+
+		/** @brief Whether a map of the thread's wrote a_resource in a list that did not run yet. The address is only compared. */
+		bool MapWaits(const ThreadRecord& a_record, const ID3D11Resource* a_resource)
+		{
+			const auto holds = [&](const std::vector<ID3D11Resource*>& a_mapped) { return std::ranges::find(a_mapped, a_resource) != a_mapped.end(); };
+			return a_resource && (holds(a_record.mapped) || std::ranges::any_of(a_record.waitingMaps, [&](const auto& a_maps) {
+				const auto mapped = a_maps.lock();
+				return mapped && holds(*mapped);
+			}));
 		}
 
 		/**
@@ -795,6 +753,7 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 			winrt::com_ptr<ID3D11CommandList> list;
 			if (FAILED(a_record.context->FinishCommandList(TRUE, list.put())))
 				return false;
+			a_record.carried = true;
 			a_out.list = std::move(list);
 			a_out.mirrors = a_record.mirrors;
 			TakeOpen(a_record, a_out);
@@ -806,6 +765,58 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 		{
 			if (Piece piece; CutDrawnList(a_record, piece))
 				(t_uiScope.depth > 0 ? t_uiScope.open : a_record.pieces).push_back(std::move(piece));
+		}
+
+		/**
+		 * @brief Ends the open list of a thread without frame boundaries (a plugin's worker that decodes a video or fills textures), or of
+		 * one that exited, and leaves its work for the next present, which runs it once. The binds stay, as after a plugin's Flush. The
+		 * owning thread, or the presenting thread once the owner exited.
+		 */
+		void EndOpenList(ThreadRecord& a_record)
+		{
+			if (!a_record.context || !a_record.maps.empty())
+				return;
+			auto pieces = std::exchange(a_record.pieces, {});
+			if (a_record.touched) {
+				// A null object it bound must not reach the next list.
+				const bool dropped = std::exchange(a_record.poisoned, false);
+				Piece piece;
+				if (FAILED(a_record.context->FinishCommandList(dropped ? FALSE : TRUE, piece.list.put())))
+					piece.list = nullptr;
+				a_record.carried = !dropped;
+				piece.mirrors = a_record.mirrors;
+				TakeOpen(a_record, piece);
+				if (dropped) {
+					a_record.mirrors.clear();
+					a_record.writes.clear();
+					BindOverlay(a_record.context.get());
+					ResetBlend(a_record);
+				}
+				if (piece.list && !dropped)
+					pieces.push_back(std::move(piece));
+				else
+					Readbacks::Done(piece.readbacks);
+			}
+			if (pieces.empty())
+				return;
+			static std::once_flag s_logged;
+			std::call_once(s_logged, [&] {
+				logger::info("[ORG] foreign draws: {} works on a thread that ends no frame; its D3D11 work runs at the present after a Flush, {} MB or the thread's end",
+					a_record.firstCaller, kMaxOpenBytes >> 20);
+			});
+			std::lock_guard guard(a_record.lock);
+			for (auto& piece : pieces) {
+				piece.keep = true;
+				a_record.owed.push_back(std::move(piece));
+			}
+			LimitWaiting(a_record.owed, nullptr, a_record.dropped, a_record.firstCaller);
+		}
+
+		/** @brief Ends a_record's open list once it holds a lot and no frame boundary will end it. */
+		void LimitOpen(ThreadRecord& a_record)
+		{
+			if (!a_record.framed && a_record.bytes > kMaxOpenBytes)
+				EndOpenList(a_record);
 		}
 
 		/**
@@ -1031,6 +1042,7 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
 		auto* const record = RecordFor(a_caller);
 		if (!record)
 			return nullptr;
+		LimitOpen(*record);
 		record->touched = true;
 		if (a_draws) {
 			const bool own = record->ownTarget || record->ownViews || record->streamOutput;
@@ -1062,15 +1074,24 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
 			return;
 		const bool poisoned = std::exchange(record->poisoned, false);
 		record->touched = false;
+		record->carried = true;
 		record->dispatched = false;
 		record->once = record->keep = false;
+		record->mapped.clear();
 		record->bytes = 0;
 		if (poisoned)
 			return;
 		side->immediate->ExecuteCommandList(list.get(), TRUE);
-		for (auto* written : std::exchange(record->writes, {}))
+		for (auto* written : record->writes)
 			NoteSideWrite(written);
 		record->ranCompute = true;
+	}
+
+	void EndWorkerList()
+	{
+		RunCompute();
+		if (auto* const record = t_record.get(); record && !record->framed)
+			EndOpenList(*record);
 	}
 
 	OrderedWork::OrderedWork(const void* a_caller, ID3D11Resource* a_destination, ID3D11Resource* a_source) :
@@ -1089,8 +1110,9 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
 			mirror = EngineMirrors::OfTexture(a_source);
 		RunCompute();
 		auto* record = t_record.get();
-		// A list with a null object bound is dropped, so work the plugin did on its own objects doesn't go into it.
-		const bool waits = record && !record->poisoned && (record->once || record->onceWaiting->load(std::memory_order_acquire) != 0);
+		// A list with a null object bound is dropped, so work the plugin did on its own objects doesn't go into it. The data a plugin
+		// mapped into a_source is in the thread's list, so the copy follows it there.
+		const bool waits = record && !record->poisoned && (record->once || record->onceWaiting->load(std::memory_order_acquire) != 0 || MapWaits(*record, a_source));
 		if (!mirror && !waits) {
 			context = side->immediate.get();
 			return;
@@ -1098,6 +1120,7 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
 		record = RecordFor(a_caller);
 		if (!record)
 			return;
+		LimitOpen(*record);
 		NoteOwnWrite(*record);
 		UseMirror(record, mirror);
 		record->bytes += kCallBytes;
@@ -1379,6 +1402,9 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
 		record->maps.erase(open);
 		record->context->Unmap(a_resource, a_subresource);
 		NoteListWriteOf(a_resource);
+		if (std::ranges::find(record->mapped, a_resource) == record->mapped.end())
+			record->mapped.push_back(a_resource);
+		LimitOpen(*record);
 		return true;
 	}
 
@@ -1447,6 +1473,7 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
 		auto* record = t_record.get();
 		if (!record || !record->context)
 			return;
+		record->framed = true;
 		// The thread's compute runs at its boundary at the latest, once, and goes to the GPU with the copies that read its results, as
 		// the game's present would have sent it. Its next readback then finds the step done a frame later, at every frame.
 		RunCompute();
@@ -1460,9 +1487,13 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
 		if (record->touched) {
 			if (FAILED(record->context->FinishCommandList(FALSE, list.put())))
 				list = nullptr;
+		} else if (record->carried)
+			record->context->ClearState();
+		if (record->touched || record->carried) {
 			BindOverlay(record->context.get());
 			ResetBlend(*record);
 		}
+		record->carried = false;
 		// Compute RunCompute could not run (a map or mirror open) runs at the present as a draw list does.
 		bool drew = (record->drew || record->dispatched) && list;
 		const bool update = list && !drew && !record->poisoned;
@@ -1481,6 +1512,7 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
 		last.list = std::move(list);
 		last.mirrors = std::move(mirrors);
 		TakeOpen(*record, last);
+		record->writes.clear();
 		// The pieces cut before run first, in the order the plugin made them.
 		auto pieces = std::exchange(record->pieces, {});
 		if (drew)
@@ -1537,19 +1569,22 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
 			};
 			const auto now = Clock::now();
 			std::vector<std::shared_ptr<ThreadRecord>> ended;  // released after the lock
+			auto& state = GetState();
 			{
-				auto& state = GetState();
+				std::lock_guard guard(state.lock);
+				std::ranges::copy_if(state.threads, std::back_inserter(ended), [](const auto& a_thread) { return a_thread->ended.load(std::memory_order_acquire); });
+			}
+			// Their open lists are nobody else's now, and hold what the threads did last.
+			for (const auto& thread : ended)
+				EndOpenList(*thread);
+			{
 				std::lock_guard guard(state.lock);
 				std::erase_if(state.threads, [&](const std::shared_ptr<ThreadRecord>& a_thread) {
-					if (!a_thread->ended.load(std::memory_order_acquire))
+					// One that exited since then goes at the next present.
+					if (std::ranges::find(ended, a_thread) == ended.end())
 						return false;
-					{
-						std::lock_guard threadGuard(a_thread->lock);
-						if (!a_thread->owed.empty() || !a_thread->latest.empty())
-							return false;
-					}
-					ended.push_back(a_thread);
-					return true;
+					std::lock_guard threadGuard(a_thread->lock);
+					return a_thread->owed.empty() && a_thread->latest.empty();
 				});
 				for (auto& thread : state.threads) {
 					std::lock_guard threadGuard(thread->lock);
@@ -1837,60 +1872,25 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
 		return side ? EngineMirrors::CreateDepthStencilView(*side, a_resource, a_desc, a_out) : E_FAIL;
 	}
 
-	namespace
+	bool DescribeSideTexture(ID3D11Texture2D* a_texture, D3D11_TEXTURE2D_DESC& a_desc)
 	{
-		/** @brief Whether a_texture is one of the side device's that CS can read. a_desc gets its description. */
-		bool IsReadableSideTexture(ID3D11Texture2D* a_texture, D3D11_TEXTURE2D_DESC& a_desc)
-		{
-			if (!a_texture || IsHandle(a_texture))
-				return false;
-			auto* side = Side();
-			if (!side)
-				return false;
-			winrt::com_ptr<ID3D11Device> owner;
-			a_texture->GetDevice(owner.put());
-			if (owner.get() != side->device.get())
-				return false;
-			a_texture->GetDesc(&a_desc);
-			return Readable(a_desc);
-		}
-	}
-
-	bool ReadSideTexture(ID3D11Texture2D* a_texture, SideTextureContents& a_out)
-	{
-		D3D11_TEXTURE2D_DESC desc{};
-		if (!IsReadableSideTexture(a_texture, desc))
+		if (!a_texture || IsHandle(a_texture))
 			return false;
 		auto* side = Side();
-		const auto staging = MakeStaging(*side, desc);
-		if (!staging)
+		if (!side)
 			return false;
-		// The immediate context is multithread protected, and the waiting Map follows the copy.
-		side->immediate->CopyResource(staging.get(), a_texture);
-		bool stillDrawing = false;
-		return ReadStaging(side->immediate.get(), staging.get(), desc, true, a_out, stillDrawing);
+		winrt::com_ptr<ID3D11Device> owner;
+		a_texture->GetDevice(owner.put());
+		if (owner.get() != side->device.get())
+			return false;
+		a_texture->GetDesc(&a_desc);
+		return Readable(a_desc);
 	}
 
-	std::uint64_t WatchSideTexture(ID3D11Texture2D* a_texture, SideContentsCallback a_onContents)
+	std::uint64_t WatchSideTexture(ID3D11Texture2D* a_texture, SideMappedCallback a_onMapped)
 	{
 		SideWatch watch;
-		if (!a_onContents || !IsReadableSideTexture(a_texture, watch.desc))
-			return 0;
-		watch.texture.copy_from(a_texture);
-		watch.onContents = std::move(a_onContents);
-		auto& watches = Watches();
-		std::scoped_lock lock(watches.lock);
-		watch.token = watches.next++;
-		const auto token = watch.token;
-		watches.watches.push_back(std::move(watch));
-		watches.Count();
-		return token;
-	}
-
-	std::uint64_t WatchSideTextureMapped(ID3D11Texture2D* a_texture, SideMappedCallback a_onMapped)
-	{
-		SideWatch watch;
-		if (!a_onMapped || !IsReadableSideTexture(a_texture, watch.desc))
+		if (!a_onMapped || !DescribeSideTexture(a_texture, watch.desc))
 			return 0;
 		watch.texture.copy_from(a_texture);
 		watch.onMapped = std::move(a_onMapped);
@@ -1987,11 +1987,12 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
 				}
 			}
 
-			/** @brief After the last run: collects the staging resources plugins read, and sends the work on. */
+			/** @brief After the last run: collects the staging resources plugins read, drops the views they released, and sends the work on. */
 			void Finish()
 			{
 				BeginFreshWatches();
 				ran |= Readbacks::Collect(side);
+				EngineMirrors::DropUnheldViews();
 				if (ran) {
 					side.EnsureWork();
 					side.immediate->Flush();

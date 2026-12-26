@@ -458,6 +458,13 @@ namespace SceneRenderer
 
 	void FrameValues::Impl::PostSnapshotSpheres(const Job& a_job, const std::vector<BindlessPlacement>& a_out)
 	{
+		// rowOwners is of the newest sample. A slot a ticket still waits to write may name its next object beside the last one's bound.
+		const auto forStaged = [&](auto&& a_visit) {
+			for (const auto* ticket : staged)
+				for (const auto& [first, count] : ticket->rowRuns)
+					for (std::uint32_t slot = first; slot < first + count; ++slot)
+						a_visit(slot);
+		};
 		if (streamSpheresWanted.exchange(false, std::memory_order_acq_rel)) {
 			DCLF_ZONE("CS.DCLF.FrameValues.StreamingSpheres");
 			auto table = std::make_unique<Direct::SnapshotSpheres>();
@@ -473,6 +480,10 @@ namespace SceneRenderer
 			table->owner.resize(a_out.size(), nullptr);
 			for (std::size_t i = 0; i < std::min(rowOwners.size(), a_out.size()); ++i)
 				table->owner[i] = rowOwners[i].geometry;
+			forStaged([&](std::uint32_t a_slot) {
+				if (a_slot < table->owner.size())
+					table->owner[a_slot] = nullptr;
+			});
 			streamSpheresSlot.Post(std::move(table));
 		}
 		if (raySpheresWanted.exchange(false, std::memory_order_acq_rel)) {
@@ -514,6 +525,7 @@ namespace SceneRenderer
 		// Under a billboard the bound follows the camera.
 		for (const auto& [slot, entry] : turnedRows)
 			mark(slot);
+		forStaged(mark);
 		spheresSlot.Post(std::move(table));
 	}
 

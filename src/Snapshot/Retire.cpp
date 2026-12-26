@@ -338,6 +338,12 @@ namespace Snapshot
 			return true;
 		}
 
+		void Release(RE::NiPointer<RE::NiRefObject>&& a_reference)
+		{
+			if (a_reference && !ReleaseUnlessLast(a_reference))
+				Gather(std::move(a_reference));
+		}
+
 		void ReleaseOnWorker(std::vector<RE::NiPointer<RE::NiRefObject>>&& a_references, std::vector<std::shared_ptr<void>>&& a_plain)
 		{
 			if (a_references.empty() && a_plain.empty())

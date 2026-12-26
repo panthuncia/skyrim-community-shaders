@@ -1513,7 +1513,10 @@ namespace SceneRenderer::ScenePublish
 		if (g_inParticlesJob.load(std::memory_order_acquire)) {
 			for (const auto& key : t_keys)
 				(void)ParticleLogs::Append(key);
-			return;
+			// The job may have taken its keys before these were in: then they are published here too. A read-modify-write, so that the job's
+			// end either comes later and sees the keys, or is seen here.
+			if (g_inParticlesJob.fetch_add(0, std::memory_order_acq_rel))
+				return;
 		}
 		for (const auto& key : t_keys)
 			key.Publish();
@@ -1563,12 +1566,19 @@ namespace SceneRenderer::ScenePublish
 		* @brief SWF_HOOK_REFERENCE_DISABLE and SWF_HOOK_REFERENCE_ENABLE's POST: a scripted fade out or in stored its 3D's LOD type (+0x153)
 		* inline. The fade node's values are read now, on the calling thread.
 		*/
-		void OnReferenceFade(const SWF_EventHeader* a_event, std::uintptr_t*, void*)
+		void NoteReferenceFade(RE::TESObjectREFR* reference)
 		{
-			auto* reference = SceneWriter::Arg<RE::TESObjectREFR*>(a_event, 0);
 			auto* root = reference ? reference->Get3D() : nullptr;
 			if (auto* fade = root ? root->AsFadeNode() : nullptr)
 				NoteFade(fade);
+		}
+		void OnReferenceFade(const SWF_EventHeader* a_event, std::uintptr_t*, void*)
+		{
+			NoteReferenceFade(SceneWriter::Arg<RE::TESObjectREFR*>(a_event, 0));
+		}
+		void OnFadeCommand(const SWF_EventHeader* a_event, std::uintptr_t*, void*)
+		{
+			NoteReferenceFade(SceneWriter::Arg<RE::TESObjectREFR*>(a_event, 2));
 		}
 
 		/** @brief ShadowSceneNode::AddLight (NiLight, params) returned the light it queued. */
@@ -1610,7 +1620,9 @@ namespace SceneRenderer::ScenePublish
 			!SceneWriter::SubscribeCall(SWF_HOOK_PROCESS_QUEUED_LIGHTS, &OnProcessQueuedLights, SWF_PHASE_POST) ||
 			!SceneWriter::SubscribeCall(SWF_HOOK_CELL_LIGHT_COLORS, &OnCellLightColors, SWF_PHASE_POST) ||
 			!SceneWriter::SubscribeCall(SWF_HOOK_REFERENCE_DISABLE, &OnReferenceFade, SWF_PHASE_POST) ||
-			!SceneWriter::SubscribeCall(SWF_HOOK_REFERENCE_ENABLE, &OnReferenceFade, SWF_PHASE_POST))
+			!SceneWriter::SubscribeCall(SWF_HOOK_REFERENCE_ENABLE, &OnReferenceFade, SWF_PHASE_POST) ||
+			!SceneWriter::SubscribeCall(SWF_HOOK_ENABLE_COMMAND, &OnFadeCommand, SWF_PHASE_POST) ||
+			!SceneWriter::SubscribeCall(SWF_HOOK_DISABLE_COMMAND, &OnFadeCommand, SWF_PHASE_POST))
 			::RenderGraph::Fatal("simulation snapshot",
 				"the scene family needs SceneWriterFramework's particles job, root update and light queue calls");
 	}

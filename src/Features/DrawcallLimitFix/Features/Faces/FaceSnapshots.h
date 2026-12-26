@@ -56,8 +56,8 @@ namespace DCLF::Features::Faces
 		/** @brief float4 per vertex. */
 		struct ShapeView
 		{
-			// Without positions: whether a capture will publish them (a morph job holds the head, or the shape's data is not set yet and
-			// the walk captures it once it is), or none can (no head, no dynamic shape).
+			// Without positions: whether the next capture will publish them, or none can (no head, no dynamic shape, no data in the shape
+			// yet). A capture that finds data in such a shape has the head's shapes written again.
 			bool waiting = false;
 			const float* positions = nullptr;
 			std::uint32_t vertexCount = 0;
@@ -87,7 +87,7 @@ namespace DCLF::Features::Faces
 		struct ShapeInput
 		{
 			RE::BSGeometry* shape = nullptr;  // of a dynamic type (DynamicGeometryType). The caller holds a reference
-			std::uint32_t vertexCount = 0;    // 0: the shape's data tells (DataVertices)
+			std::uint32_t vertexCount = 0;    // 0: the shape's data tells
 		};
 		/**
 		 * @brief Registers the head or rebuilds its record, and returns the shape's positions. Empty while the head has no snapshot.

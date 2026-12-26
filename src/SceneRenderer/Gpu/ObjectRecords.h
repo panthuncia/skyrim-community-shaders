@@ -142,7 +142,7 @@ namespace SceneRenderer::WriterPublish
 			{
 				const std::scoped_lock guard(lock);
 				auto& to = a_main ? pending.main : pending.lane;
-				to.insert(to.end(), a_sent.begin(), a_sent.end());
+				std::ranges::copy_if(a_sent, std::back_inserter(to), [&](const Sent& a_record) { return a_record.record.seq > clearedAt; });
 			}
 			// Not before the list has them: whoever finds the same from here on sends nothing.
 			for (const auto& sent : a_sent)
@@ -157,11 +157,13 @@ namespace SceneRenderer::WriterPublish
 			pending.removed.emplace_back(a_geometry, a_seq);
 		}
 
-		void Clear()
+		/** @brief The index was cleared when a_seq was the newest publish: a hook that looked its geometries up before may still send, and is too late. */
+		void Clear(std::uint64_t a_seq)
 		{
 			const std::scoped_lock guard(lock);
 			pending = {};
 			pending.cleared = true;
+			clearedAt = a_seq;
 		}
 
 		// ---- Main thread ----
@@ -290,6 +292,7 @@ namespace SceneRenderer::WriterPublish
 		};
 		std::mutex lock;
 		Pending pending;
+		std::uint64_t clearedAt = 0;  // the newest publish at the last Clear
 		std::atomic<std::uint64_t> published{ 0 };
 		// Far more slots than there are movers: one that another geometry shares sends every record.
 		ScenePublish::ReadOrders<1u << 16, 1> orders;

@@ -748,7 +748,7 @@ namespace SceneRenderer::Scene
 				outranked += verdict == HiddenSweep::Verdict::Outranked;
 				if (verdict != HiddenSweep::Verdict::Differs)
 					continue;
-				HiddenSweep::NoteMismatch({ .key = sample.Key(), .hidden = sample.Hidden(), .name = record->name ? record->name : "", .form = formOf(record) });
+				HiddenSweep::NoteMismatch({ .key = sample.Key(), .hidden = sample.Hidden(), .name = record->name.c_str(), .form = formOf(record) });
 				Node bit;
 				bit.key = sample.Key();
 				bit.flags = sample.Hidden() ? 1u : 0u;
@@ -947,7 +947,10 @@ namespace SceneRenderer::Scene
 	{
 		if (!a_node || !FindCategoryNode(a_node, nullptr))
 			return;
+		// A view root is its own category, so it passes above also when its record already went with its detach.
 		const auto* record = mirror.Node(a_node);
+		if (!record)
+			return;
 		// An actor's entries are placed every frame and its sun entry is never tested.
 		if (Extensions::OwnerClassOf(*record).ownMotion)
 			return;

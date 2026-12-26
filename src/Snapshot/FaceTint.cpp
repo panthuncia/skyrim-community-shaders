@@ -42,7 +42,8 @@ namespace Snapshot::FaceTint
 		constexpr std::size_t kHistory = 32;
 		Game& GameSide()
 		{
-			static Game game;
+			// Never destroyed: a pending bake holds engine textures, which must not be released while the process ends.
+			static auto& game = *new Game;
 			return game;
 		}
 
@@ -117,7 +118,7 @@ namespace Snapshot::FaceTint
 		*/
 		RE::NiSourceTexture* PlayerFaceTint(std::uint32_t a_width, std::uint32_t a_height)
 		{
-			static RE::NiPointer<RE::NiSourceTexture> kept;
+			static auto& kept = *new RE::NiPointer<RE::NiSourceTexture>;  // never destroyed, as GameSide's
 			auto* player = CS_ENGINE_READ(Player, CapturePoint, RE::PlayerCharacter::GetSingleton());
 			auto* root = player ? player->Get3D1(false) : nullptr;
 			if (!root)

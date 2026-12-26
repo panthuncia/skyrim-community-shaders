@@ -1,6 +1,7 @@
 // The quad patterns, one for each size asked for.
 
 #include "SceneRenderer/Extensions/QuadPattern.h"
+#include "RenderGraph/Fatal.h"
 #include "SceneRenderer/Extensions/PaletteRows.h"
 #include "Utils/D3D.h"
 
@@ -52,11 +53,8 @@ namespace SceneRenderer::Extensions
 			vertexDesc.BindFlags = D3D11_BIND_VERTEX_BUFFER;
 			D3D11_SUBRESOURCE_DATA vertexInitial{ zero.data(), vertexDesc.ByteWidth, 0 };
 			if (!globals::d3d::device || FAILED(globals::d3d::device->CreateBuffer(&desc, &initial, pattern->indices.put())) ||
-				FAILED(globals::d3d::device->CreateBuffer(&vertexDesc, &vertexInitial, pattern->vertices.put()))) {
-				pattern->indices = nullptr;
-				logger::error("[DCLF] quad pattern: the buffers for {} quads could not be made", a_quads);
-				return nullptr;
-			}
+				FAILED(globals::d3d::device->CreateBuffer(&vertexDesc, &vertexInitial, pattern->vertices.put())))
+				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("quad pattern: the buffers for {} quads could not be made", a_quads));
 			Util::SetResourceName(pattern->indices.get(), "DCLF::QuadPatternIndices");
 			Util::SetResourceName(pattern->vertices.get(), "DCLF::QuadPatternVertices");
 			return pattern.get();

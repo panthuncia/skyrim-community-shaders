@@ -90,7 +90,7 @@ namespace DCLF::Features::Portals
 				Draws::SetLatchWords(c, *a_prepared.latch, a_recording.Run());
 				const auto& program = *a_prepared.batch->program;
 				auto& commands = a_recording.Commands();
-				commands.BindLayout(program.layout->GetHandle());
+				commands.BindLayout(program.Layout(a_recording));
 				commands.BindPipeline(program.Pipeline(a_recording));
 				commands.PushConstants(rhi::ShaderStage::Compute, 0, 0, 0, kConstantWords, reinterpret_cast<const std::uint32_t*>(&c));
 				commands.Dispatch(shape.x, shape.y, 1);

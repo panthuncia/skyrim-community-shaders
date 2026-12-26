@@ -1227,6 +1227,8 @@ void State::JoinCommonDefines()
 	for (const auto& [name, value] : defines)
 		names += (names.empty() ? "" : ";") + name + (value.empty() ? "" : "=" + value);
 	logger::info("Graph programs' common defines: {}", names);
+	// First, so a pipeline reload that has a pipeline built with the new list also sees that the list moved.
+	commonDefinesRevision.fetch_add(1, std::memory_order_acq_rel);
 	commonDefines = std::make_shared<const std::vector<std::pair<std::string, std::string>>>(std::move(defines));
 }
 

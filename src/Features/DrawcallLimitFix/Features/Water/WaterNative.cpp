@@ -216,7 +216,6 @@ namespace DCLF::Features::Water::Native
 			std::array<std::uint32_t, 4> colourFormats{};
 			std::array<std::byte, kStrictLightBytes> strictLights{};
 			bool llf = false;
-			int (*roomIndex)(const RE::NiAVObject*) = nullptr;
 
 			bool Read(const BatchInputs& a_inputs, std::string& a_why)
 			{
@@ -262,7 +261,7 @@ namespace DCLF::Features::Water::Native
 				return true;
 			}
 
-			void StrictLights(int a_roomIndex, std::byte* a_out) const
+			void StrictLights(const RE::NiNode* a_room, std::byte* a_out) const
 			{
 				std::memcpy(a_out, strictLights.data(), kStrictLightBytes);
 				if (!llf)
@@ -270,7 +269,7 @@ namespace DCLF::Features::Water::Native
 				auto data = reinterpret_cast<LightLimitFix::StrictLightDataCB*>(a_out);
 				data->NumStrictLights = 0;
 				data->ShadowBitMask = 0;
-				data->RoomIndex = a_roomIndex;
+				data->RoomIndex = globals::features::lightLimitFix.GetRoomIndexForRoom(a_room);
 			}
 		};
 
@@ -360,7 +359,8 @@ namespace DCLF::Features::Water::Native
 			std::array<std::byte, Port::kMaterialBytes> bytes{};
 			const Family::TriShape* shape = nullptr;  // the geometry's renderer data
 			std::uint32_t triangles = 0;
-			int roomIndex = 0;  // Light Limit Fix's room of the geometry
+			// The room the geometry is under. Light Limit Fix numbers the rooms on the render thread, so the number is looked up there.
+			const RE::NiNode* room = nullptr;  // lifetime-ok: a key, only looked up
 		};
 
 		/** @brief Takes a_out from a geometry and its property. Reads the engine, in the game half's capture. */
@@ -382,7 +382,7 @@ namespace DCLF::Features::Water::Native
 			a_out.shape = reinterpret_cast<const Family::TriShape*>(a_geometry->GetGeometryRuntimeData().rendererData);
 			a_out.triangles = static_cast<const RE::BSTriShape*>(a_geometry)->GetTrishapeRuntimeData().triangleCount;
 			if (globals::features::lightLimitFix.loaded)
-				a_out.roomIndex = globals::features::lightLimitFix.GetRoomIndex(const_cast<RE::BSGeometry*>(a_geometry));
+				a_out.room = globals::features::lightLimitFix.GetRoomNode(const_cast<RE::BSGeometry*>(a_geometry));
 		}
 
 		/**
@@ -465,7 +465,7 @@ namespace DCLF::Features::Water::Native
 			PutRows(rows.psTechnique, c.psTechnique);
 			PutRows(rows.psMaterial, c.psMaterial);
 			PutRows(rows.psGeometry, c.psGeometry);
-			a_frame.StrictLights(a_object.roomIndex, a_draw.latch.strictLights);
+			a_frame.StrictLights(a_object.room, a_draw.latch.strictLights);
 			std::memcpy(a_draw.latch.directionalShadow, a_frame.inputs.directionalShadow, kDirectionalShadowBytes);
 			// CS's permutation block, as its BeginTechnique hook sets it for the engine's draws. The water shaders read the
 			// extra descriptor's InWorld and WaterFlowmapAtlas bits.

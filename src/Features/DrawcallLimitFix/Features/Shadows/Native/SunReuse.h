@@ -30,17 +30,19 @@ namespace DCLF::Features::Shadows::Native
 	 * and light transform its map was drawn with, so every reader of the board and the transforms samples the map correctly.
 	 *
 	 * Each frame tests the slice of the camera it draws with against the map's box. A slice that is not wholly inside redraws the
-	 * cascade in that same frame, as does a sun that turned by about a texel, a map whose draw was not submitted, a new sun light, a
-	 * load and a teleport. Interiors reuse nothing: Interior Sun's window entry maps are drawn with a cascade's casters and belong to
-	 * that frame's draw (WindowEntries.cpp), so a kept map would lose its windows. Render side, once a frame.
+	 * cascade in that same frame, as does a sun that turned by about a texel, a map whose draw was not submitted, a new sun light, the
+	 * start of the volumetric lighting copies, a load and a teleport. Interiors reuse nothing: Interior Sun's window entry maps are
+	 * drawn with a cascade's casters and belong to that frame's draw (WindowEntries.cpp), so a kept map would lose its windows.
+	 * Render side, once a frame.
 	 * @param a_light The sun's light, a key.
 	 * @param a_drawn The render frame's camera.
 	 * @param a_board The frame's board, refitted to a_drawn. The cascades named by the result are rewritten.
 	 * @param a_transforms Written with the light transform of each cascade the result names.
 	 * @param a_transformCount How many cascades have a light transform.
+	 * @param a_copies The sun also draws its cascades' volumetric lighting copies, which are reused with the maps.
 	 */
 	SunReuse ReuseSun(const RE::BSShadowLight* a_light, const Snapshot::CameraView& a_drawn, Sun::SunFrame& a_board, CascadeTransforms& a_transforms,
-		std::uint32_t a_transformCount);
+		std::uint32_t a_transformCount, bool a_copies);
 
 	/** @brief Render side: a frame without a sun fit. Every cascade is drawn again when the sun returns. */
 	void ForgetSunMaps();

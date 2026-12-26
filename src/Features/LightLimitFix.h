@@ -602,9 +602,9 @@ struct LightLimitFix : OverlayFeature
 	eastl::hash_map<RE::NiNode*, uint8_t> nextRoomNodes;  // reused scratch; never invalidates the published mapping
 	std::uint64_t roomMapGeneration = 0;
 
-	/** @brief StrictLightData::RoomIndex for a geometry: its room's index this frame, or -1 outside rooms. */
-	int GetRoomIndex(RE::NiAVObject* a_object) const;
+	/** @brief The room a_object is under, or null. Reads the engine, on the game thread. */
 	RE::NiNode* GetRoomNode(RE::NiAVObject* a_object) const;
+	/** @brief StrictLightData::RoomIndex for a room: its number this frame, or -1 for null and for a room no light reaches. Render thread. */
 	int GetRoomIndexForRoom(const RE::NiNode* a_room) const;
 	std::uint64_t GetRoomMapGeneration() const { return roomMapGeneration; }
 

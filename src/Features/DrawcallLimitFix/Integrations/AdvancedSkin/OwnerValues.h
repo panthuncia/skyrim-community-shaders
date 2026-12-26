@@ -1,12 +1,13 @@
 #pragma once
 
-// Advanced Skin's owner index: one wetness value per actor, copied to its meshes. Render thread.
+// Advanced Skin's owner index: one wetness value per actor, copied to its meshes. Game half.
 
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include <algorithm>
 #include <array>
 #include <cstdint>
 #include <cstring>
+#include <optional>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -80,6 +81,7 @@ namespace DCLF::Integrations::AdvancedSkin
 				entry.pending.push_back(slot);
 			}
 		}
+		/** @brief sample gives a slot's value, or nothing when its mesh has no owner to ask. */
 		template <class Sample, class Apply>
 		Stats Update(Sample&& sample, Apply&& apply)
 		{
@@ -87,7 +89,13 @@ namespace DCLF::Integrations::AdvancedSkin
 			for (auto& entry : groups) {
 				++stats.actors;
 				stats.members += static_cast<std::uint32_t>(entry.members.size());
-				const Value next = sample(*entry.members.begin());
+				// A mesh the engine just detached stays a member until the next publication and no longer reaches its actor, so another
+				// one answers. When none does, the actor keeps its last value.
+				std::optional<Value> sampled;
+				for (const auto slot : entry.members)
+					if ((sampled = sample(slot)))
+						break;
+				const Value next = sampled.value_or(entry.value);
 				const bool changed = !entry.valid || std::memcmp(next.data(), entry.value.data(), sizeof(Value)) != 0;
 				stats.changed += changed;
 				// Only changed actors copy to all meshes. Joining or reinitialized meshes still need the current value even if it did not change.
@@ -96,7 +104,7 @@ namespace DCLF::Integrations::AdvancedSkin
 					++stats.visited;
 				}
 				entry.value = next;
-				entry.valid = true;
+				entry.valid |= sampled.has_value();
 				for (const auto slot : entry.pending) slots[slot].pending = false;
 				entry.pending.clear();
 			}

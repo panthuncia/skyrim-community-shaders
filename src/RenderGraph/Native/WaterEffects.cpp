@@ -11,6 +11,7 @@
 #include "RenderGraph/Native/EngineAccess.h"
 #include "RenderGraph/Native/Native.h"
 #include "Snapshot/GameCamera.h"
+#include "Snapshot/Holders.h"
 #include "Snapshot/Publication.h"
 #include "Snapshot/Retire.h"
 #include "Utils/Runtime.h"
@@ -446,6 +447,29 @@ namespace RenderGraph::Engine::Native::WaterEffects
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
 
+		std::atomic<std::size_t> g_heldQuads{ 0 };
+
+		/** @brief Game thread. A reference to the mask's quad that any thread may let go of: it goes through the engine release lane. */
+		std::shared_ptr<RE::NiAVObject> HoldQuad(const RE::NiPointer<RE::NiAVObject>& a_quad)
+		{
+			g_heldQuads.fetch_add(1, std::memory_order_relaxed);
+			a_quad->IncRefCount();
+			return { a_quad.get(), [](RE::NiAVObject* a_held) {
+						RE::NiPointer<RE::NiRefObject> reference(a_held);
+						a_held->DecRefCount();
+						Snapshot::Retire::Gather(std::move(reference));
+						g_heldQuads.fetch_sub(1, std::memory_order_relaxed);
+					} };
+		}
+
+		[[maybe_unused]] const bool g_quadHolders = Snapshot::Holders::Register({ .name = "WaterEffects.MaskQuads",
+			.bound = Snapshot::Holders::Bound::Process,
+			.side = Snapshot::Holders::Side::Any,
+			.count = [] { return Snapshot::Holders::Count{ .items = g_heldQuads.load(std::memory_order_relaxed) }; },
+			.limit = "one per update waiting for a render (kMaxPending), one per frame on the GPU and the newest drawn",
+			.varies = "the camera's height over the water",
+			.holds = "the underwater mask's quad, for the render side to draw" });
+
 		/**
 		* @brief The mask render's call in TESWaterSystem::RenderUnderwaterMask (SE 100555 at 31417 +0x5CB, AE 107290 at 32225 +0x56E), in
 		* place of the render: the effect (ImageSpace +0x208) makes its quad from the waterline rows RenderUnderwaterMask just wrote, as the
@@ -476,7 +500,7 @@ namespace RenderGraph::Engine::Native::WaterEffects
 				auto& held = *reinterpret_cast<RE::NiPointer<RE::NiAVObject>*>(a_effect + 2);
 				held.reset(quad);
 				quad->name = "Underwater Screen Splitter";
-				building->mask = UnderwaterMask{ held };
+				building->mask = UnderwaterMask{ HoldQuad(held) };
 				Counts().masks.fetch_add(1, std::memory_order_relaxed);
 				return a_drawn;
 			}
@@ -746,9 +770,11 @@ namespace RenderGraph::Engine::Native::WaterEffects
 			displacementTarget.store(s_simulation.newest, std::memory_order_release);
 		};
 		if (ready.empty()) {
-			// A repeat draws the mask again, since the post chain cleared it after the last render, and steps that still wait.
+			// A repeat draws the mask again, since the post chain cleared it after the last render, and steps that still wait. So does a
+			// menu's frozen background: it runs no water update and shows the last update's world.
 			static const Work s_nothing{};
-			stage(s_mask && Snapshot::Render().repeat ? *s_mask : s_nothing);
+			const bool again = Snapshot::Render().repeat || snapshot->kind == Snapshot::FrameKind::MenuOverWorld;
+			stage(s_mask && again ? *s_mask : s_nothing);
 			return;
 		}
 		Counts().rendered.fetch_add(1, std::memory_order_relaxed);
@@ -779,8 +805,7 @@ namespace RenderGraph::Engine::Native::WaterEffects
 		auto mask = merged->mask ? std::make_shared<Work>() : nullptr;
 		if (mask)
 			mask->mask = merged->mask;
-		if (auto drawn = std::exchange(s_mask, std::move(mask)))
-			Snapshot::Retire::AfterThisFrame(Snapshot::Retire::Lane::Render, std::move(drawn));
+		s_mask = std::move(mask);
 		// The flow copies' sources stay alive until the GPU finished this frame.
 		Snapshot::Retire::AfterThisFrame(Snapshot::Retire::Lane::Render, std::move(merged));
 	}

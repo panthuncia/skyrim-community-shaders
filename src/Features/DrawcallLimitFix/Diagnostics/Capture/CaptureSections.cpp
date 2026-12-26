@@ -182,9 +182,7 @@ namespace DCLF::CaptureSections
 				executor.push_back(fmt::format("parallel for {}: {} calls, {} chunks ({} by helpers), {} blocked for {:.3f} ms in all (longest {:.3f} ms)", loop.name, loop.calls,
 					loop.chunks, loop.helperChunks, loop.blocked, loop.blockedNanoseconds / 1e6, loop.maxBlockedNanoseconds / 1e6));
 			section("scene executor (cumulative since start)", executor);
-			auto growth = Fades::RenderGrowthLines();
-			std::ranges::move(Integrations::AdvancedSkin::GrowthLines(), std::back_inserter(growth));
-			section("render-thread growth", growth);
+			section("render-thread growth", Fades::RenderGrowthLines());
 			const auto skins = SkinPartitionWatch::GetCounts();
 			section("skin partition watch (RaceMenu's morph copies)",
 				{ fmt::format("copies since start {} (watches ended by a capture of the copy {}, by its free {}), watched now {}", skins.copies, skins.captured, skins.freed,
@@ -192,7 +190,7 @@ namespace DCLF::CaptureSections
 			return text;
 		}
 
-		/** @brief snapshot.txt, drawn-audit.txt and the scene lane's fades.json and scene-growth.txt, at the window's start and end. */
+		/** @brief snapshot.txt, drawn-audit.txt, game-growth.txt and the scene lane's fades.json and scene-growth.txt, at the window's start and end. */
 		class SceneState final : public Contributor
 		{
 		public:
@@ -212,6 +210,9 @@ namespace DCLF::CaptureSections
 				if (Installed())
 					a_context.RunOn(Capture::Thread::Render, a_label + "/drawn-audit.txt",
 						[&](Capture::Answer& a_answer) { a_answer.File(a_label + "/drawn-audit.txt", Diagnostics::AuditDrawnValues()); });
+				if (Installed())
+					a_context.RunOn(Capture::Thread::Game, a_label + "/game-growth.txt",
+						[a_label](Capture::Answer& a_answer) { a_answer.File(a_label + "/game-growth.txt", JoinLines(Integrations::AdvancedSkin::GrowthLines())); });
 				if (!Runs())
 					return a_context.Note(a_label + "/scene", fmt::format("skipped: {}", kNoSceneWork));
 				a_context.RunOn(Capture::Thread::SceneLane, a_label + "/scene", [a_label](Capture::Answer& a_answer) {

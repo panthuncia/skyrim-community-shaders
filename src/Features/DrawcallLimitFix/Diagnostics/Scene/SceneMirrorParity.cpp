@@ -47,7 +47,7 @@ namespace DCLF::Diagnostics
 								for (const auto& [geometryKey, geometry] : geometries)
 									if (p.type == 2 ? (geometry.property == key || geometry.layerProperty == key) : geometry.alpha == key) {
 										const auto* node = a_mirror.Node(geometryKey);
-										t.firstMissedBy[p.type][f] += fmt::format(" (geometry {} '{}')", geometryKey, node && node->name ? node->name : "");
+										t.firstMissedBy[p.type][f] += fmt::format(" (geometry {} '{}')", geometryKey, node ? node->name.c_str() : "");
 										break;
 									}
 						}
@@ -146,11 +146,11 @@ namespace DCLF::Diagnostics
 			};
 			for (const auto& n : a_probe.records.nodes) {
 				const auto* mirrored = a_mirror.Node(n.key);
-				compare(0, n, mirrored, SceneMirror::Fields<SceneCapture::NodeRecord>, n.name, mirrored ? (mirrored->flags ^ n.flags) : 0u);
+				compare(0, n, mirrored, SceneMirror::Fields<SceneCapture::NodeRecord>, n.name.c_str(), mirrored ? (mirrored->flags ^ n.flags) : 0u);
 			}
 			for (const auto& g : a_probe.records.geometries) {
 				const auto* node = a_mirror.Node(g.key);
-				compare(1, g, a_mirror.Geometry(g.key), SceneMirror::Fields<SceneCapture::GeometryRecord>, node ? node->name : nullptr, 0u);
+				compare(1, g, a_mirror.Geometry(g.key), SceneMirror::Fields<SceneCapture::GeometryRecord>, node ? node->name.c_str() : nullptr, 0u);
 			}
 			for (const auto& p : a_probe.records.properties)
 				compare(2, p, a_mirror.Property(p.key), SceneMirror::Fields<SceneCapture::PropertyRecord>, nullptr, 0u);

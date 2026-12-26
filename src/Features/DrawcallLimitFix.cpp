@@ -688,8 +688,8 @@ std::shared_ptr<const void> DrawcallLimitFix::NativeGameTicket() const
 
 void DrawcallLimitFix::NativeTicketSuperseded(const std::shared_ptr<const void>& a_old, const std::shared_ptr<const void>& a_fresh)
 {
-	if (installed && a_old && a_fresh)
-		SceneRenderer::FrameDriver::Get().TicketSuperseded(*static_cast<const SceneRenderer::FrameTicket*>(a_old.get()), *static_cast<const SceneRenderer::FrameTicket*>(a_fresh.get()));
+	if (installed && a_old)
+		SceneRenderer::FrameDriver::Get().TicketSuperseded(*static_cast<const SceneRenderer::FrameTicket*>(a_old.get()), static_cast<const SceneRenderer::FrameTicket*>(a_fresh.get()));
 }
 
 void DrawcallLimitFix::OnNativeGameHalfEnd()
@@ -825,7 +825,7 @@ void DrawcallLimitFix::DrawSettings()
 			if (auto _tt = Util::HoverTooltipWrapper())
 				ImGui::TextUnformatted(T("feature.dclf.draws.cpu_recording_tooltip",
 					"Indirect (default): the workers cull and write each batch's draws into a buffer, and the epoch's recording has one indirect draw per pipeline run. "
-					"Serial: the workers cull, and the epoch's recording has every batch's draws. CS_DCLF_CPU_RECORD seeds it."));
+					"Serial: the workers cull, and the epoch's recording has every batch's draws. CS_DCLF_CPU_RECORD seeds it. A change lasts for this session and isn't saved."));
 			// Applied when changed, from the next snapshot. Each change rebuilds the view batches.
 			int lanes = static_cast<int>(SceneRenderer::Draws::BatchLanes());
 			if (ImGui::InputInt(T("feature.dclf.draws.batch_lanes", "Batch lanes"), &lanes, 256, 1024, ImGuiInputTextFlags_EnterReturnsTrue))
@@ -834,7 +834,7 @@ void DrawcallLimitFix::DrawSettings()
 				ImGui::TextUnformatted(T("feature.dclf.draws.batch_lanes_tooltip",
 					"The draws a culled batch holds (a multiple of 8, 8 to 65528; default 4096). More coalesce more draws into each batch; "
 					"fewer spread a view's culls over more jobs. Takes effect from the next "
-					"scene snapshot; CS_DCLF_CPU_BATCH seeds it."));
+					"scene snapshot; CS_DCLF_CPU_BATCH seeds it. A change lasts for this session and isn't saved."));
 			ImGui::Unindent();
 		}
 		for (const auto& toggle : SceneRenderer::ToggleTable()) {
@@ -879,21 +879,36 @@ void DrawcallLimitFix::SaveSettings(json& o_json)
 		o_json = savedSettings;
 		return;
 	}
-	const auto& requested = SceneRenderer::Toggles::Get().Requested();
+	const auto requested = SceneRenderer::Toggles::Get().Requested();
+	const auto& seeded = SceneRenderer::Toggles::Get().Seeded();
+	const json saved = savedSettings.is_object() ? savedSettings : json::object();
+	// A value that only a set switch gave isn't the user's choice, so what they saved before stays.
+	const auto write = [](json& o_to, const json& a_saved, const std::string& a_key, SceneRenderer::Switch a_switch, bool a_seeded, json a_value) {
+		if (!a_seeded || SceneRenderer::SwitchValue(a_switch).empty())
+			o_to[a_key] = std::move(a_value);
+		else if (const auto kept = a_saved.find(a_key); kept != a_saved.end())
+			o_to[a_key] = *kept;
+		else
+			o_to.erase(a_key);
+	};
 	json toggles = json::object();
-	for (const auto& toggle : SceneRenderer::ToggleTable())
-		toggles[std::string(toggle.name)] = SceneRenderer::ToggleValue(requested, toggle);
+	const json savedToggles = saved.value("Toggles", json::object());
+	for (const auto& toggle : SceneRenderer::ToggleTable()) {
+		const bool value = SceneRenderer::ToggleValue(requested, toggle);
+		write(toggles, savedToggles, std::string(toggle.name), toggle.seed, value == SceneRenderer::ToggleValue(seeded, toggle), value);
+	}
 	o_json["Toggles"] = std::move(toggles);
+	write(o_json, saved, "CullMode", SceneRenderer::Switch::Cull, requested.cullMode == seeded.cullMode, requested.cullMode);
 	// Save the cull mode only when not the default, so a later default reaches settings saved before it.
-	if (requested.cullMode != SceneRenderer::DefaultCullMode())
-		o_json["CullMode"] = requested.cullMode;
-	else
-		o_json.erase("CullMode");
-	o_json["Pipeline"] = std::string(SceneRenderer::PipelineName(requested.pipeline));
+	if (const auto cull = o_json.find("CullMode"); cull != o_json.end() && *cull == json(SceneRenderer::DefaultCullMode()))
+		o_json.erase(cull);
+	write(o_json, saved, "Pipeline", SceneRenderer::Switch::CpuPipeline, requested.pipeline == seeded.pipeline, std::string(SceneRenderer::PipelineName(requested.pipeline)));
 	o_json.erase("InteriorPipeline");
 	o_json.erase("ExteriorPipeline");
-	if constexpr (DCLF::Diagnostics::PlayerParity::kBuilt)
-		o_json["CompatibilityMonitor"] = DCLF::Diagnostics::PlayerParity::Requested();
+	if constexpr (DCLF::Diagnostics::PlayerParity::kBuilt) {
+		const bool monitor = DCLF::Diagnostics::PlayerParity::Requested();
+		write(o_json, saved, "CompatibilityMonitor", SceneRenderer::Switch::PlayerParity, monitor == SceneRenderer::SwitchEnabled(SceneRenderer::Switch::PlayerParity), monitor);
+	}
 	savedSettings = o_json;
 }
 
@@ -904,11 +919,19 @@ void DrawcallLimitFix::LoadSettings(json& o_json)
 		ApplySavedSettings();
 }
 
+void DrawcallLimitFix::RestoreDefaultSettings()
+{
+	savedSettings = json::object();
+	if (installed)
+		ApplySavedSettings();
+}
+
 void DrawcallLimitFix::ApplySavedSettings()
 {
 	if (!savedSettings.is_object())
 		return;
-	auto requested = SceneRenderer::Toggles::Get().Requested();
+	// A setting the saved ones leave out goes back to its default.
+	auto requested = SceneRenderer::Toggles::Get().Seeded();
 	std::string applied;
 	if (const auto toggles = savedSettings.find("Toggles"); toggles != savedSettings.end() && toggles->is_object())
 		for (const auto& toggle : SceneRenderer::ToggleTable()) {
@@ -930,10 +953,13 @@ void DrawcallLimitFix::ApplySavedSettings()
 			requested.pipeline = *pipeline;
 			applied += fmt::format("{}pipeline {}", applied.empty() ? "" : ", ", SceneRenderer::PipelineName(*pipeline));
 		}
-	if (const auto monitor = savedSettings.find("CompatibilityMonitor"); DCLF::Diagnostics::PlayerParity::kBuilt && monitor != savedSettings.end() && monitor->is_boolean() &&
-																		 SceneRenderer::SwitchValue(SceneRenderer::Switch::PlayerParity).empty() && monitor->get<bool>() != DCLF::Diagnostics::PlayerParity::Requested()) {
-		DCLF::Diagnostics::PlayerParity::Request(monitor->get<bool>());
-		applied += fmt::format("{}compatibility monitor {}", applied.empty() ? "" : ", ", monitor->get<bool>() ? 1 : 0);
+	if constexpr (DCLF::Diagnostics::PlayerParity::kBuilt) {
+		bool on = SceneRenderer::SwitchEnabled(SceneRenderer::Switch::PlayerParity);
+		if (const auto saved = savedSettings.find("CompatibilityMonitor"); saved != savedSettings.end() && saved->is_boolean() && SceneRenderer::SwitchValue(SceneRenderer::Switch::PlayerParity).empty())
+			on = saved->get<bool>();
+		if (on != DCLF::Diagnostics::PlayerParity::Requested())
+			applied += fmt::format("{}compatibility monitor {}", applied.empty() ? "" : ", ", on ? 1 : 0);
+		DCLF::Diagnostics::PlayerParity::Request(on);
 	}
 	if (!applied.empty())
 		logger::info("[DCLF] from the saved settings (where no switch is set): {}", applied);

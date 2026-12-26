@@ -50,9 +50,12 @@ namespace SceneRenderer
 		{
 			ToggleSet set;
 			const auto& cull = SwitchValue(Switch::Cull);
-			set.cullMode = cull.empty() ? DefaultCullMode() : cull == "occlusion" ? 2 :
-			                                              cull == "frustum"       ? 1 :
-			                                                                        0;
+			set.cullMode = cull == "occlusion" ? 2 :
+			               cull == "frustum"   ? 1 :
+			               cull == "off"       ? 0 :
+			                                     DefaultCullMode();
+			if (!cull.empty() && cull != "occlusion" && cull != "frustum" && cull != "off")
+				logger::warn("[DCLF] CS_DCLF_CULL={}: not a cull mode (occlusion, frustum, off); the default", cull);
 			if (const auto& name = SwitchValue(Switch::CpuPipeline); !name.empty()) {
 				const auto pipeline = PipelineOf(name);
 				if (!pipeline)
@@ -63,6 +66,8 @@ namespace SceneRenderer
 			set.cpuRecord = static_cast<std::uint8_t>(record == "serial"   ? Direct::RecordMode::Serial :
 													  record == "indirect" ? Direct::RecordMode::Indirect :
 																			 DefaultRecordMode());
+			if (!record.empty() && record != "serial" && record != "indirect")
+				logger::warn("[DCLF] CS_DCLF_CPU_RECORD={}: not a record mode (serial, indirect); the default", record);
 			for (const auto& toggle : kToggles) {
 				const auto& value = SwitchValue(toggle.seed);
 				SetToggleValue(set, toggle, value.empty() || value == toggle.onValue);
@@ -123,9 +128,9 @@ namespace SceneRenderer
 		return toggles;
 	}
 
-	Toggles::Toggles()
+	Toggles::Toggles() :
+		seeded(FromSwitches())
 	{
-		const auto seeded = FromSwitches();
 		requested = Pack(seeded);
 		requested.Bind(CS::SettingRegistry::Declare("DCLF.Toggles"));
 		active.store(Pack(Normalised(seeded)), std::memory_order_relaxed);

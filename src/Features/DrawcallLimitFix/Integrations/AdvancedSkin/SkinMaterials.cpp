@@ -606,10 +606,10 @@ namespace DCLF::Integrations::AdvancedSkin
 
 	namespace
 	{
-		// Read where MaterialGrowthLines reads them, on the render side.
+		// The slots are the game half's: the capture joins and drops them.
 		[[maybe_unused]] const bool g_skinMaterialHolders = Snapshot::Holders::Register({ .name = "DCLF.AdvancedSkin.KeyedSlots",
 			.bound = Snapshot::Holders::Bound::Record,
-			.side = Snapshot::Holders::Side::Render,
+			.side = Snapshot::Holders::Side::Game,
 			.count = [] {
 				const auto& state = SkinMaterialState();
 				std::size_t keyed = 0;

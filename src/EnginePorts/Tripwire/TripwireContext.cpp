@@ -59,6 +59,18 @@ namespace RenderGraph::Engine::Tripwire
 		{
 			PluginGaps::Note(a_caller, "ID3D11DeviceContext", a_method, "on an engine resource, dropped");
 		}
+
+		/** @brief A plugin's query runs at once, and its draws at the present, so one that measures draws finds none. An event is right. */
+		void NoteMeasured(const void* a_caller, ID3D11Asynchronous* a_query)
+		{
+			winrt::com_ptr<ID3D11Query> query;
+			if (!a_query || FAILED(a_query->QueryInterface(IID_PPV_ARGS(query.put()))))
+				return;
+			D3D11_QUERY_DESC desc{};
+			query->GetDesc(&desc);
+			if (desc.Query != D3D11_QUERY_EVENT)
+				PluginGaps::Note(a_caller, "ID3D11DeviceContext", "End", "of a query around draws, which run later, so it measures nothing");
+		}
 	}
 
 	// Another plugin's bind: forwarded to its thread's deferred context with handles unwrapped (ForeignDraws), and kept out of the
@@ -390,6 +402,8 @@ namespace RenderGraph::Engine::Tripwire
 	void STDMETHODCALLTYPE DeviceContextHandle::End(ID3D11Asynchronous* a_query)
 	{
 		TW_CONTEXT_SITE(End);
+		if (twNative && a_query && !IsHandle(a_query) && ForeignDraws::NativeImmediate(twCaller))
+			NoteMeasured(twCaller, a_query);
 		TW_FOREIGN_IMMEDIATE(return, End(a_query), a_query);
 		if (twNative && twNative->end)
 			return twNative->end(a_query);
@@ -934,6 +948,8 @@ namespace RenderGraph::Engine::Tripwire
 	void STDMETHODCALLTYPE DeviceContextHandle::Flush()
 	{
 		TW_CONTEXT_SITE(Flush);
+		if (twNative && ForeignDraws::NativeImmediate(twCaller))
+			ForeignDraws::EndWorkerList();
 		TW_FOREIGN_IMMEDIATE(return, Flush());
 		if (twNative)
 			return;

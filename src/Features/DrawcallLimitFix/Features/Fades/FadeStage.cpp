@@ -130,7 +130,7 @@ namespace SceneRenderer::Draws
 			}
 			SetLatchWords(constants, *a_frame.latch, a_recording.Run());
 			auto& commands = a_recording.Commands();
-			commands.BindLayout(a_frame.program->layout->GetHandle());
+			commands.BindLayout(a_frame.program->Layout(a_recording));
 			commands.BindPipeline(a_frame.program->Pipeline(a_recording));
 			commands.PushConstants(rhi::ShaderStage::Compute, 0, 0, 0, kFadeStateConstantWords, reinterpret_cast<const std::uint32_t*>(&constants));
 			const auto grid = ::RenderGraph::LinearGroups(a_frame.groups);

@@ -161,7 +161,7 @@ namespace SceneRenderer::Draws
 	void RecordDispatch(org::RecordingContext& a_recording, const ComputeProgram& a_program, const Constants& a_constants, std::uint32_t a_groups)
 	{
 		auto& commands = a_recording.Commands();
-		commands.BindLayout(a_program.layout->GetHandle());
+		commands.BindLayout(a_program.Layout(a_recording));
 		commands.BindPipeline(a_program.Pipeline(a_recording));
 		commands.PushConstants(rhi::ShaderStage::Compute, 0, 0, 0, static_cast<std::uint32_t>(sizeof(Constants) / 4), reinterpret_cast<const std::uint32_t*>(&a_constants));
 		const auto grid = ::RenderGraph::LinearGroups(a_groups);

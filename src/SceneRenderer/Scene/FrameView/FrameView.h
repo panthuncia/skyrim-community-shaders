@@ -292,10 +292,15 @@ namespace SceneRenderer::Scene
 		std::uint32_t SetLacking(std::uint8_t a_phase) const
 		{
 			const auto& lacking = Extensions::ResolvedViewBits().lackingPhases;
-			const bool lod = a_phase && (a_phase & lacking[2]) == a_phase;
-			return a_phase && a_phase == lacking[0] ? frameLackingCount[0] : a_phase && a_phase == lacking[1] ? frameLackingCount[1] :
-			                                                             lod                                  ? frameLackingCount[2] :
-			                                                                                                    0u;
+			const auto* publication = InstalledPublication();
+			if (!publication || !a_phase)
+				return 0;
+			const auto& counts = publication->lackingCount;
+			if (a_phase == lacking[0])
+				return counts[0];
+			if (a_phase == lacking[1])
+				return counts[1];
+			return (a_phase & lacking[2]) == a_phase ? counts[2] : 0u;
 		}
 		/** @brief Render thread. Posted latest-wins for the next scene pass. */
 		void PostOwnedRoots(const std::vector<const void*>& a_roots)
@@ -344,7 +349,7 @@ namespace SceneRenderer::Scene
 	private:
 		Channels& channels = Channels::Get();
 		void CaptureCategories(bool a_force);
-		/** @brief Render thread, when the world ended. Posts an empty category set and lets go of the captures held. */
+		/** @brief Game half, when the world ended. Posts an empty category set and lets go of the captures held. */
 		void LeaveWorldCategories();
 		void CaptureLightingShader();
 		/** @brief Posts only when the map's generation moves. */
@@ -368,12 +373,12 @@ namespace SceneRenderer::Scene
 		/** @brief The coordinator drops it. */
 		void ReturnPublication(std::shared_ptr<const ScenePublication>&& a_publication);
 		std::shared_ptr<const ScenePublication> Newest() const { return RenderSide() ? renderFrame->publication : installed; }
-		FrameCapture frameCapture;                               // GetFrameCapture
-		FrameTables frameTables;                                 // the frame's values, out of the tables (render thread)
-		std::shared_ptr<const CategoryCapture> categoryCapture;  // render thread: the newest made
-		// Their engine references are dropped here on the render thread.
+		FrameCapture frameCapture;  // GetFrameCapture
+		FrameTables frameTables;    // the frame's values, out of the tables (render thread)
+		// The category captures and their counters are the game half's alone.
+		std::shared_ptr<const CategoryCapture> categoryCapture;  // the newest made
 		std::deque<std::shared_ptr<const CategoryCapture>> categoryCapturesHeld;
-		std::uint64_t categoryCaptures = 0;  // render thread: the last capture's generation
+		std::uint64_t categoryCaptures = 0;  // the last capture's generation
 		std::uint64_t captureNs = 0, categoryCaptureNs = 0, categoryCapturesMade = 0, captureFrames = 0;
 		std::uint64_t categoryMirrorCaptures = 0, categoryMirrorRecords = 0;  // CaptureCategories' captures for the mirror
 		std::shared_ptr<const FrameGlobals> frameGlobals;
@@ -410,7 +415,6 @@ namespace SceneRenderer::Scene
 		bool installPending = false;
 		// Written by the render thread through PublishFrameClaims, read from any thread.
 		std::shared_ptr<const SetSnapshot> frameClaims;
-		std::array<std::uint32_t, 3> frameLackingCount{};
 		PublicationStats publicationStats;
 		std::atomic<bool> drawingStarted{ false };  // the first claims installed (InstallClaims; NotDrawingYet until then), never cleared
 		bool stopped = false;                       // game half: an adoption stopped DCLF and no covered frame installed the claims since

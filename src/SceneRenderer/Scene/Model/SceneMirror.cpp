@@ -374,7 +374,7 @@ namespace SceneRenderer
 			return;
 		const Subtree subtree = Below(a_key, 0);
 		const std::size_t records = subtree.geometries.size() + subtree.nodes.size();
-		// The RTTI is static data so its name is safe to read. The record's own name may not be.
+		// The RTTI is static data, so its name is safe to read.
 		const auto* rtti = static_cast<const RE::NiRTTI*>(root->rtti);
 		// Lights leave by ShadowSceneNode's queued removal and cameras likewise, through no hooked function. DCLF draws neither.
 		if (rtti && rtti->name && std::string_view(rtti->name).starts_with("Ni") &&

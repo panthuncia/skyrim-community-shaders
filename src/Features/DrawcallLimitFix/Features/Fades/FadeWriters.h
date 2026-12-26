@@ -23,8 +23,8 @@ namespace DCLF::Features::Fades
 	/** @brief Main thread, at Main::Update's entry. Publishes the writer tables, then writes the fade stores back. */
 	void WriteFadeWriters();
 	/**
-	 * @brief Whether DCLF is the node's only fade writer this frame. Any thread.
-	 * The engine's fade update and OnVisible skip their stores on such nodes.
+	 * @brief Whether DCLF is the node's only fade writer this frame. The main thread and the engine's own jobs, which the published
+	 * tables are kept for. The engine's fade update and OnVisible skip their stores on such nodes.
 	 */
 	bool FadeWrittenByDclf(const void* a_node);
 	/** @brief Any thread. The tables are immutable. */

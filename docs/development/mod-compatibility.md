@@ -53,6 +53,8 @@ What a plugin sees:
 - **Writing the scene does not work.** A plugin's copy, update or clear into an engine texture is dropped: outside the render graph it would run at
   the wrong point of the frame. An effect that writes its result into the engine's main target therefore does not show.
 - **Reading a draw back in the same frame does not work** when the draw goes through the engine. It runs later in the frame.
+- **Queries around draws measure nothing.** An occlusion, statistics or timestamp query is answered at once, and the draws between its begin and end
+  run at the present, so an occlusion query finds no samples.
 - `CreateDeferredContext` fails on D3D12, where D3D11On12 faulted with such lists. It works on Vulkan.
 - The swap chain is always borderless, and `ResizeBuffers` to another size from a Present hook is refused.
 

@@ -47,12 +47,17 @@ namespace DCLF::Features::Portals
 			constexpr std::uintptr_t kKept = 1;
 
 			// Each 3D is recorded for its first placements only, since the managed-nodes update places some again every update.
-			// The count is cleared past the cap; the log's cap is larger, so a long session logs few repeats.
+			// The count is cleared past the cap; the log's cap is larger, so a long session logs few repeats. A 3D that is freed stays, so
+			// the reference tells a new one at its address.
 			constexpr std::uint32_t kPlacementsPerObject = 2;
 			constexpr std::size_t kMaxTracked = 1 << 15;
 			constexpr std::size_t kMaxTrackedLogged = 1 << 18;
 			std::mutex trackedMutex;
-			std::unordered_map<const void*, std::uint32_t> tracked;
+			struct Tracked
+			{
+				std::uint32_t ref = 0, placements = 0;
+			};
+			std::unordered_map<const void*, Tracked> tracked;
 
 			// The ring: the last kRing placements, about 1.8 MB once full. It is reserved at its first record. Dragonsreach alone
 			// places about 2,400.
@@ -119,13 +124,16 @@ namespace DCLF::Features::Portals
 				return loaded;
 			}
 
-			/** @brief Whether this placement of a_object is among its first kPlacementsPerObject. */
-			bool FirstPlacements(const RE::NiAVObject* a_object)
+			/** @brief Whether this placement of a_object, a_ref's 3D, is among its first kPlacementsPerObject. */
+			bool FirstPlacements(const RE::NiAVObject* a_object, std::uint32_t a_ref)
 			{
 				std::lock_guard lock(trackedMutex);
 				if (tracked.size() >= (logging ? kMaxTrackedLogged : kMaxTracked))
 					tracked.clear();
-				return ++tracked[a_object] <= kPlacementsPerObject;
+				auto& entry = tracked[a_object];
+				if (entry.ref != a_ref)
+					entry = { .ref = a_ref };
+				return ++entry.placements <= kPlacementsPerObject;
 			}
 
 			/** @brief The first game-code return addresses on this thread's stack, as offsets from the image base: the engine's callers. */
@@ -216,7 +224,7 @@ namespace DCLF::Features::Portals
 					if (!ref || ref->GetFormType() == RE::FormType::ActorCharacter || !RoomedInterior(cell))
 						return;
 					const RE::NiAVObject* object = ref->GetCurrent3D();  // lifetime-ok: the engine's own first read in this call
-					if (!object || !FirstPlacements(object))
+					if (!object || !FirstPlacements(object, ref->GetFormID()))
 						return;
 					const RE::NiNode* parent = object->parent;  // lifetime-ok: in the placement hook, before the engine moves it
 					a_scratch[kFlags] = kKept;

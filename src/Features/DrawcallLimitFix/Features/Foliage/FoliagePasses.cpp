@@ -208,7 +208,7 @@ namespace SceneRenderer::Draws
 				if (i)
 					commands.Barriers({ {}, {}, { &barrier, 1 } });
 				const auto& program = *a_prepared.programs[i];
-				commands.BindLayout(program.layout->GetHandle());
+				commands.BindLayout(program.Layout(a_recording));
 				commands.BindPipeline(program.Pipeline(a_recording));
 				commands.PushConstants(rhi::ShaderStage::Compute, 0, 0, 0, sizeof(constants) / 4, reinterpret_cast<const std::uint32_t*>(&constants));
 				commands.Dispatch(groups[0], groups[1], 1);

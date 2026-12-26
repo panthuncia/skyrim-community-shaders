@@ -2,6 +2,7 @@
 
 #include "EnginePorts/CodeCheck.h"
 #include "RenderGraph/Fatal.h"
+#include "Snapshot/Retire.h"
 #include "Utils/Runtime.h"
 
 #include <atomic>
@@ -103,14 +104,20 @@ namespace Snapshot::StealthLights
 		thread_local Membership t_membership;
 		thread_local RE::Actor* t_actor = nullptr;
 
-		/** @brief Releases the membership's references as soon as a sum is done. */
+		/**
+		* @brief Releases the membership's references as soon as a sum is done. The main thread may have removed a light meanwhile: its last
+		* reference goes to the engine lane, as an AI job must not run its destructor.
+		*/
 		struct MembershipScope
 		{
 			Membership& m = t_membership;
 			~MembershipScope()
 			{
-				m.active.clear();
-				m.shadow.clear();
+				for (auto* lights : { &m.active, &m.shadow }) {
+					for (auto& light : *lights)
+						Retire::Release(std::move(light));
+					lights->clear();
+				}
 			}
 		};
 
@@ -153,9 +160,9 @@ namespace Snapshot::StealthLights
 				BuildMembership(a_node, m);
 				auto* player = RE::PlayerCharacter::GetSingleton();
 				std::uint32_t reaches = ~0u;
-				for (std::uint32_t i = 0; i < m.shadow.size(); ++i)
+				for (std::uint32_t i = 0; i < m.shadow.size() && i < kMaskBits; ++i)
 					if (!LightReaches(m.shadow[i].get(), player, a_point))
-						reaches &= ~(1u << (i % kMaskBits));
+						reaches &= ~(1u << i);
 				float sum = 0.0f;
 				for (const auto& light : m.active) {
 					sum += Luminance(light.get(), a_point, a_exclude);

@@ -19,7 +19,8 @@
 * frames never wait and the graph has no pass for them. A worker builds and wraps the window, and the render thread installs it after
 * the next Present; from then on it is Static. The relocation mover moves a shown window by a re-version (Window::PrepareReversion):
 * a copy in new memory that the shell shows in its place at the frame boundary's commit.
-* A window that cannot be made stops the game. Windows built before the graph is up are D3D11's.
+* A window that cannot be made (no memory) leaves what was there, as a file that cannot be read does.
+* Windows built before the graph is up are D3D11's.
 */
 namespace TextureStreaming::GraphWindows
 {
@@ -83,9 +84,9 @@ namespace TextureStreaming::GraphWindows
 
 	/**
 	* @brief On a window build's thread, while Available. Makes the window and queues it for the next FrameTick.
-	* @return Done once installed. Null only while the game exits.
+	* @return Done once installed. Null when no window could be made, with why in a_why; a_why stays empty while the game exits.
 	*/
-	std::shared_ptr<PendingWindow> Queue(Upload a_upload);
+	std::shared_ptr<PendingWindow> Queue(Upload a_upload, std::string& a_why);
 
 	/** @brief For the reports. */
 	struct Counters

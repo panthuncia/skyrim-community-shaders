@@ -49,7 +49,7 @@ namespace SceneRenderer::Scene
 			EvaluateTechnique(0, fog);
 			MergeFrameFog(fog, frameFog, fogWritten);
 		}
-		frameTables.SyncPipelines(view.pipelines, view.pipelineBindingVersion, frameTablesGeneration, view.pipelinesStamp);
+		frameTables.SyncPipelines(view.pipelines, view.pipelineBindingVersion, GetTablesGeneration(), view.pipelinesStamp);
 		TracyCZoneN(pipelinesZone, "CS.DCLF.FrameConstants.Pipelines", true);
 		[[maybe_unused]] std::int64_t pipelinesVisited = 0;  // read by Tracy alone
 		for (std::size_t word = 0; word < view.usedPipelineBits.size(); ++word) {

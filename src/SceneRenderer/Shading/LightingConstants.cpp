@@ -11,6 +11,7 @@
 #include "SceneRenderer/Shading/FrameGlobals.h"
 #include "SceneRenderer/Shading/GeometryPort.h"
 #include "SceneRenderer/Shading/LightingDescriptors.h"
+#include "SceneRenderer/Shading/MaterialPort.h"
 #include "ShaderCache.h"
 #include "Snapshot/EngineReads.h"
 
@@ -298,12 +299,13 @@ namespace SceneRenderer
 	{
 		void ReadEffectInputs(const RE::BSEffectShaderProperty& a_property, LightingShadingInputs& a_in)
 		{
-			if (const auto* material = static_cast<const RE::BSEffectShaderMaterial*>(a_property.material)) {  // lifetime-ok: the property holds it
+			const MaterialPort::ScopedMaterial held(a_property);
+			if (const auto* material = static_cast<const RE::BSEffectShaderMaterial*>(held.Get())) {  // lifetime-ok: held
 				a_in.hasMaterial = true;
 				a_in.materialAlpha = material->baseColor.alpha;
 				if (const std::uint8_t port = Extensions::PortOfRtti(a_property.GetRTTI()))
 					if (const auto colourOf = Extensions::MaterialPorts()[port].colourOf)
-						colourOf(a_property, a_in.portColour);
+						colourOf(a_property, *material, a_in.portColour);
 			}
 			// FUN_141480fc0 re-points emittanceColor as it does a Lighting property's emissiveColor.
 			if (const auto* colour = a_property.emittanceColor) {
@@ -324,7 +326,8 @@ namespace SceneRenderer
 			in.envmapLODFade = fadeNode ? a_property.envmapLODFade : 1.0f;
 			in.specularLODFade = fadeNode ? a_property.specularLODFade : 1.0f;
 			in.emissiveMult = a_property.emissiveMult;
-			if (const auto* material = static_cast<const RE::BSLightingShaderMaterialBase*>(a_property.material)) {
+			const MaterialPort::ScopedMaterial held(a_property);
+			if (const auto* material = static_cast<const RE::BSLightingShaderMaterialBase*>(held.Get())) {  // lifetime-ok: held
 				in.hasMaterial = true;
 				in.materialAlpha = material->materialAlpha;
 				in.refractionPower = material->refractionPower;

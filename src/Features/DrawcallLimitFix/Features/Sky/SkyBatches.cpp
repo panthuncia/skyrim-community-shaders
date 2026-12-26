@@ -26,6 +26,7 @@
 
 #include <rhi_helpers.h>
 
+#include <algorithm>
 #include <format>
 #include <utility>
 
@@ -438,8 +439,9 @@ namespace DCLF::Features::Sky
 			SkyDraws::Keep(std::move(run->owners));
 			return nullptr;
 		}
-		// Nothing drawn for a reason, as a program that still builds, is not a sky that shows nothing.
-		if (run->draws.empty() && !a_why.empty()) {
+		// Nothing drawn for a reason, as a program that still builds, is not a sky that shows nothing. The face is cleared by its first
+		// draw that isn't a cloud layer's occlusion, so without one the clouds would blend over what it held before.
+		if (!a_why.empty() && std::ranges::all_of(run->draws, &Draw::occlusion)) {
 			SkyDraws::Keep(std::move(run->owners));
 			return nullptr;
 		}

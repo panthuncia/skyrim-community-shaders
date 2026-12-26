@@ -99,7 +99,7 @@ namespace SceneRenderer::Draws
 			if (!a_prepared.program || !a_prepared.latch)
 				return;
 			auto& commands = a_recording.Commands();
-			commands.BindLayout(a_prepared.program->layout->GetHandle());
+			commands.BindLayout(a_prepared.program->Layout(a_recording));
 			commands.BindPipeline(a_prepared.program->Pipeline(a_recording));
 			const auto at = a_prepared.latch->At(a_recording.Run());
 			const std::uint64_t region = at.offset;
@@ -221,7 +221,7 @@ namespace SceneRenderer::Draws
 			if (!a_prepared.program || !a_prepared.latch || !a_prepared.views)
 				return;
 			auto& commands = a_recording.Commands();
-			commands.BindLayout(a_prepared.program->layout->GetHandle());
+			commands.BindLayout(a_prepared.program->Layout(a_recording));
 			commands.BindPipeline(a_prepared.program->Pipeline(a_recording));
 			const auto at = a_prepared.latch->At(a_recording.Run());
 			const std::uint64_t region = at.offset;

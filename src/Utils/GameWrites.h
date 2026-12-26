@@ -83,6 +83,8 @@ enum class GameWrite : std::uint8_t
 	kSkySyncWorldspaces,
 	// The render graph.
 	kScreenSizeAfterResize,
+	// The scene renderer.
+	kMistMenuEnd,
 	// The menu's and the test runner's commands.
 	kTestConditions,
 	kDevelopmentConditions,
@@ -136,6 +138,7 @@ namespace GameThread
 		{ "Procedural Aurora's disabled worldspaces", kMainTick },
 		{ "Sky Sync's disabled worldspaces", kMainTick },
 		{ "the engine's screen size after a resize", kMainTick },
+		{ "Drawcall Limit Fix: the Mist Menu's end after a load", kMainTick },
 		{ "Run test conditions", kMainTick },
 		{ "Run development conditions", kMainTick },
 		{ "test: a command's game work", kMainTick },

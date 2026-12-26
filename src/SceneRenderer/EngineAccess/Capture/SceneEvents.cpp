@@ -394,7 +394,8 @@ namespace SceneRenderer::Scene
 		{
 			PushReferenceFadeType(Arg<RE::TESObjectREFR*>(a_event, 0));
 		}
-		void OnEnableCommand(const SWF_EventHeader* a_event, std::uintptr_t*, void*)
+		// The script commands Enable and Disable.
+		void OnFadeCommand(const SWF_EventHeader* a_event, std::uintptr_t*, void*)
 		{
 			PushReferenceFadeType(Arg<RE::TESObjectREFR*>(a_event, 2));
 		}
@@ -689,7 +690,8 @@ namespace SceneRenderer::Scene
 			{ SWF_HOOK_SET_COLLISION_OBJECT, &OnSetCollisionObject, kPost },
 			{ SWF_HOOK_HAVOK_INIT, &OnHavokInit, kPost },
 			{ SWF_HOOK_REFERENCE_DISABLE, &OnReferenceDisable, kPost },
-			{ SWF_HOOK_ENABLE_COMMAND, &OnEnableCommand, kPost },
+			{ SWF_HOOK_ENABLE_COMMAND, &OnFadeCommand, kPost },
+			{ SWF_HOOK_DISABLE_COMMAND, &OnFadeCommand, kPost },
 			{ SWF_HOOK_REFERENCE_ENABLE, &OnReferenceEnable, kPost },
 			{ SWF_HOOK_PREPEND_CONTROLLER, &OnPrependController, kPost },
 			{ SWF_HOOK_REMOVE_CONTROLLER, &OnRemoveController, kPost },

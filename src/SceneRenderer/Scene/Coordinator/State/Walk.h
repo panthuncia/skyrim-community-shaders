@@ -23,6 +23,10 @@ namespace SceneRenderer::Scene
 		bool frameResolveBuffers = false;
 		bool frameInterior = false;
 		std::array<std::uint32_t, 4> frameDecalBias{};
+		/** @brief The objects whose binding may hold a decal bias mode. A view's forward decals carry only the forward flag. */
+		static constexpr std::uint32_t kDecalBindings = kObjectDecal | kObjectForward;
+		/** @brief frameDecalBias in one value, for a binding to compare with. */
+		std::uint32_t DecalBiasWitness() const { return frameDecalBias[1] | (frameDecalBias[2] << 8) | (frameDecalBias[3] << 16); }
 		bool graphWasActive = false;  // the previous BuildFrame's resolveBuffers, to log the flip
 		enum PerFrameTrait : std::uint32_t
 		{

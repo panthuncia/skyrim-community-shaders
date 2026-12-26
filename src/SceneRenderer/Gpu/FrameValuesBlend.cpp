@@ -399,6 +399,8 @@ namespace SceneRenderer
 	{
 		Snapshot::PresentationClock::NoteHeld(Snapshot::PresentationClock::Held::Rows, rowBlends.Size());
 		Snapshot::PresentationClock::NoteHeld(Snapshot::PresentationClock::Held::Palettes, blockBlends.Size());
+		// Also with nothing to blend: a track that starts later has no sample from before the reset.
+		const bool reset = a_job.present.epoch != std::exchange(blendEpoch, a_job.present.epoch);
 		if (rowBlends.Empty() && blockBlends.Empty() && turnBlends.empty())
 			return;
 		DCLF_ZONE("CS.DCLF.FrameValues.Blend");
@@ -415,7 +417,7 @@ namespace SceneRenderer
 			.kernels = Blend::Active(),
 			// First-person members are placed at the render's first-person anchor, which its first-person view draws from.
 			.place = a_job.havePlace ? a_job.place : appliedCamera,
-			.reset = a_job.present.epoch != std::exchange(blendEpoch, a_job.present.epoch),
+			.reset = reset,
 			.bodyTurns = bodyTurns,
 			.bodyTurn = Blend::HeadingOf(bodyTurns ? a_job.bodyTurn.yaw : 0.0f, a_job.bodyTurn.pivot.x, a_job.bodyTurn.pivot.y),
 			.newest = made.get() };

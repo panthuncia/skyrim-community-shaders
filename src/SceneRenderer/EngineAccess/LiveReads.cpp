@@ -1,6 +1,7 @@
 #include "SceneRenderer/EngineAccess/LiveReads.h"
 
 #include "RenderGraph/Fatal.h"
+#include "SceneRenderer/EngineAccess/Lifetime.h"
 #include "Utils/Switches.h"
 
 #include <array>
@@ -84,7 +85,7 @@ namespace SceneRenderer::Engine::LiveReads
 		RE::FormID owner = 0;
 		for (const RE::NiAVObject* at = a_object; at && depth < 64; at = at->parent, ++depth) {
 			if (!owner)
-				if (const auto* reference = at->GetUserData())  // lifetime-ok: a diagnostic at a logged miss
+				if (const auto* reference = Engine::Lifetime::ReferenceOf(*at))
 					owner = reference->GetFormID();
 			root = at;
 		}

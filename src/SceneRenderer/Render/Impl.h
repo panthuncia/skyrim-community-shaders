@@ -179,8 +179,8 @@ namespace SceneRenderer
 		std::array<std::atomic<bool>, Extensions::kDrawFamilies> familyBuilding{};
 		// The same families when their pipelines cannot be built: they never come.
 		std::array<std::atomic<bool>, Extensions::kDrawFamilies> familyFailed{};
-		// Families the last decision asked the pipelines of for an exterior. Game half only.
-		std::array<bool, Extensions::kDrawFamilies> familyExpected{};
+		// Families the last decision asked the pipelines of for an exterior.
+		std::array<std::atomic<bool>, Extensions::kDrawFamilies> familyExpected{};
 		// The render side's last published family state, and the game half's copy while it decides (one value per decision).
 		org::async::PublishedValue<const FamilyRenderState> familyRenderState;
 		std::shared_ptr<const FamilyRenderState> familyInputs;

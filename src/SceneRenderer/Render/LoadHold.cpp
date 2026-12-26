@@ -21,6 +21,7 @@
 #include "Snapshot/Publication.h"
 #include "Testing/Testing.h"
 #include "TextureStreaming/Streamer.h"
+#include "Utils/GameThread.h"
 
 #include <algorithm>
 #include <array>
@@ -108,6 +109,8 @@ namespace SceneRenderer::LoadHold
 			std::uint64_t builds = 0;       // any finished build counts as progress
 			std::uint32_t startupKeys = 0;  // so does a listed key the startup step finished
 			std::uint64_t baseWindows = 0;  // so does any finished base window
+			std::uint64_t installed = 0;    // so does a newly installed publication, while none is the load's
+			bool closingLogged = false;
 			// Nearby actors the engine has not given 3D yet, at the hold's first world frame and at its release (~0u: not counted).
 			std::uint32_t actorsWithout3DFirst = ~0u, actorsWithout3DLast = ~0u;
 			// Frames that did not count, by the first reason, and the last status line's time (LogHoldStatus).
@@ -302,11 +305,11 @@ namespace SceneRenderer::LoadHold
 				StoreState(HoldState::Releasing);
 				if (auto* queue = RE::UIMessageQueue::GetSingleton())
 					queue->AddMessage(RE::BSFixedString(RE::LoadingMenu::MENU_NAME), RE::UI_MESSAGE_TYPE::kHide, nullptr);
-				PostMistEnd();
-			} else {
+			} else
 				StoreState(HoldState::Idle);
-				PostMistEnd();
-			}
+			// Read when it runs: a load that begins before it drops the kept end (OnLoadBegin).
+			if (mistEndKept.load(std::memory_order_acquire) != MistEnd::None)
+				GameThread::Write(GameWrite::kMistMenuEnd, [] { PostMistEnd(); });
 			hold.actorsWithout3DLast = ActorsWithout3DInFrame();
 			if (!hold.coverage.first.empty()) {
 				std::vector<std::string> texts;
@@ -382,9 +385,12 @@ namespace SceneRenderer::LoadHold
 						hold.peakWaiting[why] = (std::max)(hold.peakWaiting[why], publication->waiting[why]);
 						hold.waitedReasons[why] += publication->waiting[why] ? 1u : 0u;
 					}
-			// The load's objects are not in the tables yet, so nothing counts as progress or stall.
-			if (!fresh)
+			// The load's objects are not in the tables yet, so the waits say nothing. A newer publication on the way to them is progress.
+			if (!fresh) {
 				a_waits = ~0u;
+				if (const auto sequence = publication ? publication->sequence : 0u; sequence != std::exchange(hold.installed, sequence))
+					hold.progress = std::chrono::steady_clock::now();
+			}
 			return compared && !missing;
 		}
 	}
@@ -682,8 +688,8 @@ namespace SceneRenderer::LoadHold
 		/** @brief Render thread, for a frame that counts. Notes fewer waits than before as the hold's progress. */
 		void NoteWaits(std::uint32_t a_waits)
 		{
-			if (a_waits == ~0u || a_waits < hold.best) {
-				hold.best = a_waits == ~0u ? hold.best : a_waits;
+			if (a_waits < hold.best) {
+				hold.best = a_waits;
 				hold.progress = std::chrono::steady_clock::now();
 			}
 		}
@@ -721,6 +727,8 @@ namespace SceneRenderer::LoadHold
 		if (!reentry)
 			reentryBlocked = false;
 		if (now != HoldState::Holding) {
+			if (now == HoldState::Closing && MillisecondsSince(hold.start) >= kBuildStallMs && !std::exchange(hold.closingLogged, true))
+				logger::warn("[DCLF] load hold: the loading menu's close is kept for {:.0f} ms and no world frame came", MillisecondsSince(hold.start));
 			// Outside a load, what is not ready is not drawn.
 			if (now == HoldState::Idle && !Scene::FrameView::LoadShownIn(Snapshot::Current().get())) {
 				WatchAfterHold();
@@ -781,9 +789,9 @@ namespace SceneRenderer::LoadHold
 		hold.settled = Settled(waits, familyPrograms.requested > familyPrograms.done) ? hold.settled + 1 : 0;
 		const bool compiling = NoteBuilds(familyPrograms.requested, familyPrograms.done);
 		NoteWaits(waits);
-		// The shadow epoch cannot record without its pipelines, so builds in flight get longer before they count as a stall.
-		// A build that never finishes still ends the hold.
-		const double stallMs = compiling ? kBuildStallMs : kStallMs;
+		// The shadow epoch cannot record without its pipelines, so builds in flight get longer before they count as a stall, and so does
+		// the load's first publication. A build that never finishes still ends the hold.
+		const double stallMs = compiling || waits == ~0u ? kBuildStallMs : kStallMs;
 		if (hold.settled >= kSettledFrames)
 			Release("settled", false);
 		else if (MillisecondsSince(hold.progress) >= stallMs)
@@ -856,14 +864,20 @@ namespace SceneRenderer::LoadHold
 		}
 
 		/**
-		* @brief Main thread, in the coordinator. Whether the load put the player in a cell. The close at startup (to the main menu) has
-		* no world behind it: no world frame would ever end its hold, and the main menu's next step can need the loading menu gone (a
-		* save with missing plugins asks first in a message box, which waits for that close).
+		* @brief Main thread, in the coordinator. Whether the load put the player in a cell, with the 3D that the engine draws a world
+		* for. The close at startup (to the main menu) has no world behind it: no world frame would ever end its hold, and the main
+		* menu's next step can need the loading menu gone (a save with missing plugins asks first in a message box, which waits for
+		* that close).
 		*/
 		bool LoadedWorld()
 		{
-			const auto* player = CS_ENGINE_READ(Player, CapturePoint, RE::PlayerCharacter::GetSingleton());
-			return player && player->GetParentCell();
+			auto* player = CS_ENGINE_READ(Player, CapturePoint, RE::PlayerCharacter::GetSingleton());
+			if (!player || !player->GetParentCell())
+				return false;
+			if (player->Get3D2())
+				return true;
+			logger::info("[DCLF] load hold: none for this load, which ended without the player's 3D");
+			return false;
 		}
 
 		/** @brief The coordinator's close of the loading menu (+0x211, AddMessage("Loading Menu", kHide)), kept for a hold. */

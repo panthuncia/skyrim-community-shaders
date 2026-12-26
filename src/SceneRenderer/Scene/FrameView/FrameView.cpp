@@ -263,7 +263,6 @@ namespace SceneRenderer::Scene
 		installPending = false;
 		auto& ownership = EntryOwnership::Get();
 		PublishFrameClaims(installed->claims);
-		frameLackingCount = installed->lackingCount;
 		if (whole) {
 			std::vector<const RE::BSGeometry*> joined;
 			for (const auto& [geometry, phases] : installed->claims->phases)
@@ -283,15 +282,10 @@ namespace SceneRenderer::Scene
 		// draw: a ticket the game half made since may install the claims again. Off the render side (a game half, or a frame on one thread) the stop
 		// applies here.
 		const bool renderSide = RenderSide();
-		const bool drawing = renderSide && !NotDrawingYet();
 		std::atomic_store(&renderClaims, std::shared_ptr<const SetSnapshot>{});
 		stopsAsked.fetch_add(1, std::memory_order_acq_rel);
-		if (!renderSide) {
+		if (!renderSide)
 			ApplyAskedStops();
-			return;
-		}
-		if (drawing)
-			logger::info("[DCLF] frame {}: a frame revision left DCLF's scene on old versions, so nothing of it draws until DCLF's next scene", SceneStep());
 	}
 
 	void FrameView::LeaveWorldGameSide()
@@ -305,6 +299,15 @@ namespace SceneRenderer::Scene
 		// The plans no frame took name the world's geometries and roots. The engine lane lets go of them on the main thread.
 		for (auto& plan : std::exchange(framePlans, {}))
 			SceneRenderer::EngineReleases::PushOwner(std::move(plan));
+		// Frames in flight may still read the retired imports.
+		if (auto imports = TakeRetiredImports(); !imports.empty())
+			Snapshot::Retire::AfterThisFrame(Snapshot::Retire::Lane::Frame, std::make_shared<const std::vector<std::shared_ptr<const void>>>(std::move(imports)));
+		frameShading.clear();
+		frameComponentSeeds.clear();
+		frameComponentDeltas.clear();
+		frameSwitchChanges.clear();
+		installNotes.clear();
+		LeaveWorldCategories();
 		frameTablesGeneration = 0;
 		PublishFrameClaims(nullptr);
 		// The coordinator's clear of the class members would reach the extensions only at the next world's first handover, and until
@@ -337,7 +340,6 @@ namespace SceneRenderer::Scene
 	void FrameView::LeaveWorldRenderSide()
 	{
 		std::atomic_store(&renderClaims, std::shared_ptr<const SetSnapshot>{});
-		LeaveWorldCategories();
 		if (renderFrame)
 			Snapshot::Retire::AfterThisFrame(Snapshot::Retire::Lane::Frame, std::move(renderFrame));
 	}
@@ -350,8 +352,6 @@ namespace SceneRenderer::Scene
 		stopped = true;
 		PublishFrameClaims(nullptr);
 		installNotes.clear();
-		if (!t_gameHalf)
-			logger::info("[DCLF] frame {}: a frame revision left DCLF's scene on old versions, so nothing of it draws until DCLF's next scene", SceneStep());
 	}
 
 	void FrameView::PublishFrameClaims(std::shared_ptr<const SetSnapshot> a_claims)
@@ -432,8 +432,10 @@ namespace SceneRenderer::Scene
 			channels.worldCatchUpWanted.store(true, std::memory_order_release);
 			switchResyncNext = true;
 		}
-		// The set does not survive a load. It names geometry from the cell being torn down.
+		// The set does not survive a load. It names geometry from the cell being torn down. The first frame after the load installs the
+		// claims again, also when no newer publication came.
 		PublishFrameClaims(nullptr);
+		installPending = true;
 		// A load pushes thousands of events a frame, so they wake no pass. One pass applies them once a Present and frame start.
 		SetScenePassLoading(true);
 		WakeScenePass(SceneWake::LoadDrain);
@@ -506,7 +508,7 @@ namespace SceneRenderer::Scene
 			.end = endRender,
 			.endSide = H::Side::Render,
 			.order = H::EndOrder::FrameViewRender });
-		H::Register({ .name = "DCLF.FrameView.CategoryCaptures", .bound = H::Bound::World, .side = H::Side::Render, .count = [] {
+		H::Register({ .name = "DCLF.FrameView.CategoryCaptures", .bound = H::Bound::World, .side = H::Side::Game, .count = [] {
 						 // Out of the world one empty capture stays as the current one: it holds nothing.
 						 const auto& v = Get();
 						 const auto named = [](const CategoryCapture& a_capture) { return a_capture.nodes.size() + a_capture.roots.size() + a_capture.pins.size(); };
@@ -518,9 +520,8 @@ namespace SceneRenderer::Scene
 						 return H::Count{ .items = items };
 					 },
 			.holds = "a category node, root or pin a category capture names",
-			.end = endRender,
-			.endSide = H::Side::Render,
-			.order = H::EndOrder::FrameViewRender });
+			.end = endGame,
+			.order = H::EndOrder::FrameViewGame });
 		return true;
 	}
 

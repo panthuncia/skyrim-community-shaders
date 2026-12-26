@@ -1,8 +1,10 @@
 // The engine side of the LOD covers: finds the references that replace a cell's object LOD, and updates the LOD's segments when they are
-// drawn or about to detach. Everything here runs under the terrain manager's lock except NoteDrawn.
+// drawn or about to detach. The covers change on the main thread, at a cell's attach and detach and at the main tick's idle point. The
+// terrain manager's update runs on a job too, which reads them under the terrain manager's lock.
 
 #include "Features/DrawcallLimitFix/Features/Lod/LodCovers.h"
 
+#include "EnginePorts/MainTick.h"
 #include "Features/DrawcallLimitFix/Features/Lod/LodCoverComponent.h"
 #include "Features/DrawcallLimitFix/Features/Lod/LodGateComponent.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
@@ -16,6 +18,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <bit>
 #include <mutex>
 #include <span>
 #include <vector>
@@ -47,18 +50,22 @@ namespace DCLF::Features::Lod::Covers
 			std::uint64_t openedNs = 0;
 			RE::TESObjectCELL* cell = nullptr;  // Kind::Cell and Land. Detach removes the cover before the cell goes.
 			bool named = false;                 // its references were handed to the scene
-			bool whole = false;                 // its references' fade-in was ended
+			bool whole = false;                 // drawn, and its references' fade-in was ended: its LOD hides
 			bool holds = false;                 // its references wait, unseen, while its LOD shows
 			std::int32_t scannedAt = -1;        // the cell's count of references still loading when they were last held
 			std::vector<Held> held;
 			std::vector<const void*> seen;    // references held once, or whole before the cover opened
-			const void* appliedTo = nullptr;  // the LOD block whose segments were last updated with this cover drawn
+			const void* appliedTo = nullptr;  // the loaded LOD block whose segments were last updated with this cover shown
+			bool applied = false;             // a block's segments were updated for it, for the statistics
 		};
 
 		constexpr std::uint32_t kFadedIn = 1u << 14;  // the fade node flag
+		// The fade amount of a held reference. It compares equal to 0, and its sign tells it from the 0 a script writes.
+		constexpr float kHeldAmount = -0.0f;
 
 		// A token's low bits are its slot. NoteDrawn writes the slot, so the engine side never waits for the scene lane.
-		constexpr std::uint32_t kSlots = 1024;
+		// Two covers for an attached cell and one for a cell of the large reference grid, whose sizes are ini settings.
+		constexpr std::uint32_t kSlots = 4096;
 		std::array<std::atomic<std::uint64_t>, kSlots> drawnTokens{};
 
 		// Under the terrain manager's lock.
@@ -182,7 +189,7 @@ namespace DCLF::Features::Lod::Covers
 
 		void AddRoot(const RE::TESObjectREFR& a_reference, std::vector<RE::NiPointer<RE::NiAVObject>>& a_roots)
 		{
-			if (auto* object = a_reference.Get3D(); object && object->parent && !object->GetFlags().any(RE::NiAVObject::Flag::kHidden))  // lifetime-ok: the game thread, on a reference of a loaded cell
+			if (auto* object = a_reference.Get3D(); object && object->parent && !object->GetFlags().any(RE::NiAVObject::Flag::kHidden))  // lifetime-ok: the main thread, which detaches references
 				a_roots.emplace_back(object);
 		}
 
@@ -264,7 +271,7 @@ namespace DCLF::Features::Lod::Covers
 					continue;  // no fade root, or a cover of the other kind holds it
 				a_cover.held.push_back({ root, fade->GetFadeAmount() });
 				heldCount.fetch_add(1, std::memory_order_relaxed);
-				fade->GetFadeAmount() = 0.0f;
+				fade->GetFadeAmount() = kHeldAmount;
 				SceneWriter::Api()->NotifyWritten(fade, SWF_FIELD_FADE);
 			}
 		}
@@ -273,7 +280,7 @@ namespace DCLF::Features::Lod::Covers
 		{
 			for (const auto& held : a_cover.held) {
 				auto* fade = held.root->AsFadeNode();
-				if (fade->GetFadeAmount() != 0.0f)
+				if (std::bit_cast<std::uint32_t>(fade->GetFadeAmount()) != std::bit_cast<std::uint32_t>(kHeldAmount))
 					continue;  // a script gave it another alpha meanwhile
 				// The fade went on unseen. It starts over, or EndFadeIn ends it.
 				fade->GetFadeAmount() = held.fadeAmount;
@@ -465,7 +472,7 @@ namespace DCLF::Features::Lod::Covers
 					return;
 				keptCellsUnfollowed = false;
 			}
-			const auto* tes = RE::TES::GetSingleton();  // engine-read: the terrain update runs on the game thread, which moves the grid
+			const auto* tes = RE::TES::GetSingleton();  // engine-read: the main tick, on the thread that moves the grid
 			const auto* grid = tes && !tes->interiorCell ? tes->gridCells : nullptr;
 			if (!grid)
 				return;
@@ -496,7 +503,7 @@ namespace DCLF::Features::Lod::Covers
 				const auto* at = a_cell->GetCoordinates();
 				TerrainLock lock;
 				const auto* cover = at ? Find(Kind::Cell, at->cellX, at->cellY) : nullptr;
-				return cover && Drawn(*cover);
+				return cover && cover->whole;
 			}
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
@@ -508,33 +515,51 @@ namespace DCLF::Features::Lod::Covers
 			{
 				TerrainLock lock;
 				const auto* cover = Find(Kind::LargeReferences, a_x, a_y);
-				return cover && Drawn(*cover);
+				return cover && cover->whole;
 			}
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
 
+		// The worldspace of the large reference covers, null in an interior. Under the terrain lock.
+		const RE::TESWorldSpace* largeWorld = nullptr;
+
+		/**
+		 * @brief Closes the large reference covers when the player left their worldspace, also for an interior. The engine unloads those
+		 * references, and the next worldspace, or the same one on the way back, loads its own at the same coordinates.
+		 */
+		void LeaveLargeWorld(const RE::BGSTerrainManager* a_manager, const RE::TESWorldSpace* a_world)
+		{
+			TerrainLock lock;
+			if (largeWorld == a_world)
+				return;
+			const bool sameManager = a_manager && a_manager->worldSpace == largeWorld;
+			largeWorld = a_world;
+			for (std::size_t i = covers.size(); i-- > 0;) {
+				if (covers[i].kind != Kind::LargeReferences)
+					continue;
+				const auto x = covers[i].x, y = covers[i].y;
+				Close(covers[i]);
+				if (auto* node = sameManager ? SegmentedNode(a_manager, x, y) : nullptr; SegmentedBlock(node))
+					UpdateSegments(node);
+			}
+		}
+
 		/** @brief Opens and closes the large reference covers by the engine's own record of the cells it loaded. */
 		void FollowLargeReferences(RE::BGSTerrainManager& a_manager)
 		{
-			const auto* tes = RE::TES::GetSingleton();
-			auto* world = a_manager.worldSpace;
-			if (!tes || !world)
-				return;
-			auto& data = *world;
+			auto& data = *a_manager.worldSpace;
 			struct LargeCell
 			{
 				std::int32_t x, y;
 				bool engineLoaded;
 			};
-			static std::vector<LargeCell> loaded;
-			loaded.clear();
+			std::vector<LargeCell> loaded;
 			{
 				RE::BSSpinLockGuard guard(*reinterpret_cast<RE::BSSpinLock*>(&data.unk2E0));  // lifetime-ok: a member of the live worldspace
 				for (const auto& [id, state] : reinterpret_cast<const RE::BSTHashMap<RE::CellID, LargeCellState>&>(data.unk318))
 					loaded.push_back({ id.x, id.y, state.hideTime != ~0u });
 			}
-			static std::vector<std::pair<std::int32_t, std::int32_t>> left;
-			left.clear();
+			std::vector<std::pair<std::int32_t, std::int32_t>> left;
 			for (const auto& cover : covers)
 				if (cover.kind == Kind::LargeReferences && std::ranges::none_of(loaded, [&](const LargeCell& a_cell) { return a_cell.x == cover.x && a_cell.y == cover.y; }))
 					left.emplace_back(cover.x, cover.y);
@@ -545,6 +570,9 @@ namespace DCLF::Features::Lod::Covers
 			}
 			for (const auto& [x, y, engineLoaded] : loaded)
 				if (auto* cover = Open(Kind::LargeReferences, x, y, nullptr); !cover->named) {
+					// The attached cell hid its LOD already.
+					if (const auto* cell = Find(Kind::Cell, x, y); cell && cell->whole)
+						cover->holds = false;
 					// Its LOD stays, so its references must not wait for the LOD to go.
 					if (HasUnresolvedLarge(data, x, y)) {
 						cover->holds = false;
@@ -559,11 +587,10 @@ namespace DCLF::Features::Lod::Covers
 				}
 		}
 
-		/** @brief Ends the fade-in of the covers drawn since the last update. The update that follows hides their LOD. */
-		void ShowDrawnCovers(RE::BGSTerrainManager* a_manager)
+		/** @brief Ends the fade-in of the covers drawn since the last update. Their LOD hides after it, in the same update. */
+		void ShowDrawnCovers(RE::BGSTerrainManager& a_manager)
 		{
-			static std::vector<RE::TESObjectCELL*> cells;
-			cells.clear();
+			std::vector<RE::TESObjectCELL*> cells;
 			{
 				TerrainLock lock;
 				for (auto& cover : covers) {
@@ -579,9 +606,12 @@ namespace DCLF::Features::Lod::Covers
 					ReleaseHeld(cover);
 					if (cover.kind == Kind::Cell) {
 						cells.push_back(cover.cell);
+						// The cell's LOD hides now, so its large references can't wait any longer for the ones that are not there.
+						if (auto* large = Find(Kind::LargeReferences, cover.x, cover.y))
+							ReleaseHeld(*large);
 					} else {
 						std::vector<RE::NiPointer<RE::NiAVObject>> roots;
-						CollectLarge(*a_manager->worldSpace, cover.x, cover.y, true, roots);
+						CollectLarge(*a_manager.worldSpace, cover.x, cover.y, true, roots);
 						EndFadeIn(roots);
 					}
 				}
@@ -591,7 +621,7 @@ namespace DCLF::Features::Lod::Covers
 				std::vector<RE::NiPointer<RE::NiAVObject>> roots;
 				CollectCell(*cell, roots);
 				EndFadeIn(roots);
-				UpdateTreeBillboards(a_manager, cell);
+				UpdateTreeBillboards(&a_manager, cell);
 			}
 		}
 
@@ -618,68 +648,92 @@ namespace DCLF::Features::Lod::Covers
 			return a_eye;
 		}
 
-		/** @brief The terrain manager's update, each game update and on every grid move. */
+		/** @brief The terrain manager's update: on a job each game update, and on the main thread for a grid move. */
 		struct TerrainUpdate
 		{
 			static void thunk(RE::BGSTerrainManager* a_manager, const RE::NiPoint3* a_eye, const std::uint32_t* a_type)
 			{
-				if (RE::BGSTerrainManager::GetActiveManager() == a_manager && a_manager->rootNode && a_manager->worldSpace)
-					ShowDrawnCovers(a_manager);
 				const auto eye = LodEye(*a_eye, *a_type);
 				func(a_manager, &eye, a_type);
-				if (RE::BGSTerrainManager::GetActiveManager() != a_manager || !a_manager->rootNode)
-					return;
-				FollowKeptCells();
-				// References that were still loading when their cell attached. Collected outside the lock, since the walk takes the cell's.
-				static std::vector<RE::TESObjectCELL*> late;
-				late.clear();
-				{
-					TerrainLock lock;
-					for (auto& cover : covers) {
-						const auto* loaded = cover.kind == Kind::Cell && !cover.named ? cover.cell->GetRuntimeData().loadedData : nullptr;
-						if (!loaded || (!Loaded(*cover.cell) && (!cover.holds || cover.scannedAt == loaded->queuedRefCount)))
-							continue;
-						cover.scannedAt = loaded->queuedRefCount;
-						late.push_back(cover.cell);
-					}
-				}
-				for (auto* cell : late) {
-					std::vector<RE::NiPointer<RE::NiAVObject>> roots;
-					CollectCell(*cell, roots);
-					TerrainLock lock;
-					if (const auto it = std::ranges::find_if(covers, [&](const Cover& a_cover) { return a_cover.kind == Kind::Cell && a_cover.cell == cell && !a_cover.named; }); it != covers.end()) {
-						if (it->holds)
-							Hold(*it, roots);
-						if (Loaded(*cell))
-							Name(*it, roots);
-					}
-				}
-				TerrainLock lock;
-				FollowLargeReferences(*a_manager);
-				// A block can attach over a cover that was drawn before it: it gets its segments here too.
-				static std::vector<RE::BGSTerrainNode*> nodes;
-				nodes.clear();
-				for (auto& cover : covers) {
-					if (cover.kind == Kind::Land || !Drawn(cover))
-						continue;
-					auto* node = SegmentedNode(a_manager, cover.x, cover.y);
-					const void* block = SegmentedBlock(node);
-					if (block && !cover.appliedTo) {
-						const auto us = static_cast<std::uint64_t>(Gates::GateMs(cover.openedNs, Gates::GateNowNs()) * 1000.0);
-						sumUs.fetch_add(us, std::memory_order_relaxed);
-						if (us > maxUs.load(std::memory_order_relaxed))
-							maxUs.store(us, std::memory_order_relaxed);
-						drawn.fetch_add(1, std::memory_order_relaxed);
-					}
-					if (block && block != cover.appliedTo && std::ranges::find(nodes, node) == nodes.end())
-						nodes.push_back(node);
-					cover.appliedTo = block ? block : cover.appliedTo;
-				}
-				for (auto* node : nodes)
-					UpdateSegments(node);
 			}
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
+
+		/** @brief Names the covers whose references were still loading when their cell attached. */
+		void FollowLateCells()
+		{
+			// Collected outside the lock, since the walk takes the cell's.
+			std::vector<RE::TESObjectCELL*> late;
+			{
+				TerrainLock lock;
+				for (auto& cover : covers) {
+					const auto* loaded = cover.kind == Kind::Cell && !cover.named ? cover.cell->GetRuntimeData().loadedData : nullptr;
+					if (!loaded || (!Loaded(*cover.cell) && (!cover.holds || cover.scannedAt == loaded->queuedRefCount)))
+						continue;
+					cover.scannedAt = loaded->queuedRefCount;
+					late.push_back(cover.cell);
+				}
+			}
+			for (auto* cell : late) {
+				std::vector<RE::NiPointer<RE::NiAVObject>> roots;
+				CollectCell(*cell, roots);
+				TerrainLock lock;
+				if (const auto it = std::ranges::find_if(covers, [&](const Cover& a_cover) { return a_cover.kind == Kind::Cell && a_cover.cell == cell && !a_cover.named; }); it != covers.end()) {
+					if (it->holds)
+						Hold(*it, roots);
+					if (Loaded(*cell))
+						Name(*it, roots);
+				}
+			}
+		}
+
+		/** @brief Updates the segments of the LOD blocks under the shown covers. A block can also attach over a cover that was shown before it. */
+		void HideCoveredLod(const RE::BGSTerrainManager& a_manager)
+		{
+			std::vector<RE::BGSTerrainNode*> nodes;
+			for (auto& cover : covers) {
+				if (!cover.whole)
+					continue;
+				auto* node = SegmentedNode(&a_manager, cover.x, cover.y);
+				const void* block = SegmentedBlock(node);
+				if (block && !cover.applied) {
+					cover.applied = true;
+					const auto us = static_cast<std::uint64_t>(Gates::GateMs(cover.openedNs, Gates::GateNowNs()) * 1000.0);
+					sumUs.fetch_add(us, std::memory_order_relaxed);
+					if (us > maxUs.load(std::memory_order_relaxed))
+						maxUs.store(us, std::memory_order_relaxed);
+					drawn.fetch_add(1, std::memory_order_relaxed);
+				}
+				if (block && block != cover.appliedTo && std::ranges::find(nodes, node) == nodes.end())
+					nodes.push_back(node);
+				// Null while no block is loaded, since the next one can get the same address.
+				cover.appliedTo = block;
+			}
+			for (auto* node : nodes)
+				UpdateSegments(node);
+		}
+
+		/**
+		 * @brief The main tick's idle point, each update. The walks read references' 3D and change their fades, which only the thread that
+		 * attaches and detaches cells may do, and not beside the terrain manager's job.
+		 */
+		void FollowCovers()
+		{
+			auto* manager = RE::BGSTerrainManager::GetActiveManager();
+			if (manager && !manager->rootNode)
+				manager = nullptr;
+			const auto* tes = RE::TES::GetSingleton();  // engine-read: the main tick, on the thread that moves the grid
+			auto* world = manager && tes && !tes->interiorCell ? manager->worldSpace : nullptr;
+			LeaveLargeWorld(manager, world);
+			if (!world)
+				return;
+			ShowDrawnCovers(*manager);
+			FollowKeptCells();
+			FollowLateCells();
+			TerrainLock lock;
+			FollowLargeReferences(*manager);
+			HideCoveredLod(*manager);
+		}
 
 		/**
 		 * @brief The rectangle in which terrain LOD is lowered under the loaded cells' land, in world units. The engine takes the loaded
@@ -796,6 +850,8 @@ namespace DCLF::Features::Lod::Covers
 		Detour<CellHideTimeReached>(REL::RelocationID(18643, 19117), "TESObjectCELL::IsLODHideTimeReached");
 		Detour<LargeCellLoaded>(REL::RelocationID(17816, 18231), "BGSLargeRefData::IsCellLoaded");
 		Detour<TerrainUpdate>(REL::RelocationID(31017, 31802), "BGSTerrainManager::Update");
+		if (!::RenderGraph::Engine::MainTick::AddIdle("DCLF's LOD covers", &FollowCovers))
+			::RenderGraph::Fatal("Drawcall Limit Fix", "the main tick is not hooked, so LOD would be drawn over loaded cells");
 		Detour<TerrainVisibleFromCell>(REL::RelocationID(31073, 31865), "BGSTerrainNode::IsVisibleFromCell");
 		Detour<HighDetailRect>(REL::RelocationID(13167, 13312), "TES's loaded land rectangle");
 	}

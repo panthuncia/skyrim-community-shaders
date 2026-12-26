@@ -11,6 +11,7 @@
 #include "SceneRenderer/Render/Internal.h"
 #include "SceneRenderer/Scene/Coordinator/EntrySpaceTable.h"
 #include "Snapshot/EngineReads.h"
+#include "Utils/AtomicStats.h"
 #include "Utils/Zones.h"
 #include <OpenRenderGraph/Host/HostAccess.h>
 #include <bit>
@@ -136,7 +137,8 @@ namespace SceneRenderer
 						root.lastFrame = frame;
 					a_decode.roots.Add(event.slot);
 				} else {
-					if (event.slot >= tables.objects.size() || !tables.objectGeometry[event.slot] || frame < a_readback.objectApplied[event.slot]) {
+					// Also for a slot whose object is gone: the event that says so comes once, and the slot's next object starts from it.
+					if (event.slot >= tables.objects.size() || frame < a_readback.objectApplied[event.slot]) {
 						++stale;
 						continue;
 					}
@@ -688,13 +690,6 @@ namespace SceneRenderer
 				chain.push_back(node);
 			if (!node) {
 				a_readback.wideNoChain.fetch_add(1, std::memory_order_relaxed);
-				if (a_readback.wideNoChainFirst.size() < 300) {
-					const auto* root = static_cast<const RE::NiAVObject*>(a_root);
-					const auto* top = chain.empty() ? a_geometry : chain.back();
-					a_readback.wideNoChainFirst += fmt::format("{}'{}' under '{}' (top '{}')", a_readback.wideNoChainFirst.empty() ? "" : ", ",
-						a_geometry->name.c_str() ? a_geometry->name.c_str() : "?", root && root->name.c_str() ? root->name.c_str() : "?",
-						top->name.c_str() ? top->name.c_str() : "?");
-				}
 				return;
 			}
 			for (auto* between : chain) {
@@ -1292,7 +1287,8 @@ namespace SceneRenderer
 	{
 		if (!impl->scene || !impl->scene->visibilityReadback)
 			return;
-		impl->scene->visibilityReadback->cutFrame.store(a_frame, std::memory_order_release);
+		// The two halves note cuts, and the render half may be an update behind.
+		Util::AtomicMax(impl->scene->visibilityReadback->cutFrame, a_frame);
 		impl->scene->visibilityReadback->cuts.fetch_add(1, std::memory_order_relaxed);
 	}
 
@@ -1334,12 +1330,8 @@ namespace SceneRenderer
 				if (write.kind != Readback::kWriteGeometry) {
 					r.rootVerdicts.insert_or_assign(write.node, write.set);
 					// An owned root with controllers, such as a water wheel or windmill: the animation gate reads this bit.
-					if (const auto* root = static_cast<const RE::NiAVObject*>(write.node); !write.wide && root->GetControllers()) {
+					if (const auto* root = static_cast<const RE::NiAVObject*>(write.node); !write.wide && root->GetControllers())
 						(write.set ? r.animatedSet : r.animatedCleared).fetch_add(1, std::memory_order_relaxed);
-						if (const char* name = root->name.c_str(); name && r.animatedNames.size() < 8 &&
-																   std::find(r.animatedNames.begin(), r.animatedNames.end(), name) == r.animatedNames.end())
-							r.animatedNames.emplace_back(name);
-					}
 				} else if (write.set) {
 					SetChain(r, static_cast<RE::NiAVObject*>(write.node), write.root);
 				}

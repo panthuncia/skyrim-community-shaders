@@ -148,6 +148,22 @@ namespace SceneRenderer
 		std::unique_ptr<HeldSnapshot> HoldSnapshot(RE::BSShaderMaterial* a_referenced, std::uint64_t a_sequence);
 		/** @brief Any thread. Gives back a reference that TakeMaterial took, without a capture. */
 		void ReleaseTaken(RE::BSShaderMaterial* a_referenced);
+		/**
+		 * @brief Any thread where the property is alive: its material, held for a short read in a scope. Null for a property with none, and
+		 * where another thread is freeing or still building it: the hook of that swap brings the material that stays.
+		 */
+		class ScopedMaterial
+		{
+		public:
+			explicit ScopedMaterial(const RE::BSShaderProperty& a_property);
+			~ScopedMaterial();
+			ScopedMaterial(const ScopedMaterial&) = delete;
+			ScopedMaterial& operator=(const ScopedMaterial&) = delete;
+			const RE::BSShaderMaterial* Get() const { return material; }
+
+		private:
+			RE::BSShaderMaterial* material = nullptr;
+		};
 		/** @brief TakeMaterial, then PushHeldCapture. Returns whether it pushed. */
 		bool PushCaptureOf(const RE::BSShaderProperty& a_property, const RE::BSShaderMaterial* a_expected = nullptr);
 

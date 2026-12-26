@@ -24,7 +24,7 @@ namespace SceneRenderer::Scene
 			for (std::uint32_t depth = 0; record && depth < 4; ++depth, record = a_mirror.Node(record->parent)) {  // lifetime-ok: the mirror's records, keys
 				if (depth)
 					name += " < ";
-				name += record->name ? record->name : "?";
+				name += record->name.empty() ? "?" : record->name.c_str();
 			}
 			return name;
 		}

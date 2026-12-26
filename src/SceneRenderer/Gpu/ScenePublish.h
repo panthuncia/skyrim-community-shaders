@@ -224,8 +224,9 @@ namespace SceneRenderer::ScenePublish
 	ChainState OnChainOf(const void* a_geometry, const void* a_node, bool& a_under);
 
 	/**
-	* @brief Any thread: one more for every edit that can change GateFactsOf's answers. Read it before them: answers that are kept under it are
-	* then never older than it.
+	* @brief Any thread: one more for every edit of a gate, and every link made or ended with a gate at one of its two ends. A subtree that moves
+	* between two plain nodes under different gates doesn't step it. Read it before GateFactsOf: answers that are kept under it are then never
+	* older than it.
 	*/
 	std::uint64_t GatesVersion();
 

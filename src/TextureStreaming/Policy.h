@@ -8,6 +8,31 @@
 namespace TextureStreaming::Policy
 {
 	inline constexpr std::uint32_t kNoWindow = ~0u;
+	inline constexpr std::uint32_t kAbsentSide = 32;  // Lighting takes a texture with a side of this or less as absent (skin extras, hair flow)
+
+	/** @brief Whether a window may start at a mip: a block-compressed texture's top level has sides of whole blocks. */
+	inline bool TopAllowed(std::uint32_t a_width, std::uint32_t a_height, std::uint32_t a_mip)
+	{
+		return std::max(a_width >> a_mip, 1u) % 4 == 0 && std::max(a_height >> a_mip, 1u) % 4 == 0;
+	}
+
+	/**
+	 * @brief The base window's top: the first mip whose largest side is within a_baseSize, or the coarsest the texture allows. No side
+	 * may shrink to kAbsentSide.
+	 */
+	inline std::uint32_t BaseTop(std::uint32_t a_width, std::uint32_t a_height, std::uint32_t a_mips, std::uint32_t a_baseSize)
+	{
+		std::uint32_t top = 0;
+		for (std::uint32_t mip = 0; mip < a_mips; ++mip) {
+			const std::uint32_t width = std::max(a_width >> mip, 1u), height = std::max(a_height >> mip, 1u);
+			if (!TopAllowed(a_width, a_height, mip) || (std::min(width, height) <= kAbsentSide && std::min(a_width, a_height) > kAbsentSide))
+				break;
+			top = mip;
+			if (std::max(width, height) <= a_baseSize)
+				break;
+		}
+		return top;
+	}
 
 	/**
 	 * @brief The window top a footprint asks for. A footprint is log2 of the UV one screen pixel covers, so it needs no texture's size: the

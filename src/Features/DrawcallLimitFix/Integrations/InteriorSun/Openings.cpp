@@ -511,7 +511,23 @@ namespace DCLF::Integrations::InteriorSun::Openings
 		struct PassFrame
 		{
 			std::shared_ptr<const Resources> resources;
+			FrameAnchors::Texture::Size depth;  // of the depth the preparation binds
 		};
+
+		PassFrame PrepareFrame(const std::shared_ptr<const Resources>& a_resources, const org::PassPrepareContext& a_context)
+		{
+			return { a_resources, FrameAnchors::Texture("InteriorSun::OpeningShell", a_resources->depth->Versioned()).PreparedSize(a_context) };
+		}
+
+		/**
+		 * @brief The detection a recording's run holds, or null. A kept copy's run can still hold an earlier frame's after the grids'
+		 * memory went (Vars::InteriorSunOpeningsWork). That detection ran already.
+		 */
+		std::shared_ptr<const RunData> RunOf(const PassFrame& a_frame, const org::PassRecordContext& a_recording)
+		{
+			auto run = a_frame.resources->runs.Find(a_recording.Run());
+			return run && run->width <= a_frame.depth.width && run->height <= a_frame.depth.height ? run : nullptr;
+		}
 
 		struct ShellBindings
 		{
@@ -536,15 +552,15 @@ namespace DCLF::Integrations::InteriorSun::Openings
 			}
 
 			void Revision(std::vector<std::uint64_t>&) const {}
-			PassFrame Prepare(const ShellBindings&, const org::PassPrepareContext&) const { return { resources }; }
+			PassFrame Prepare(const ShellBindings&, const org::PassPrepareContext& a_context) const { return PrepareFrame(resources, a_context); }
 			static bool SkipsAtExecution(const ShellBindings&, const PassFrame& a_frame, const org::PassRecordContext& a_recording)
 			{
-				return !a_frame.resources->runs.Find(a_recording.Run());
+				return !RunOf(a_frame, a_recording);
 			}
 
 			static void Record(const ShellBindings& a_bindings, const PassFrame& a_frame, org::PassRecordContext& a_recording)
 			{
-				const auto run = a_frame.resources->runs.Find(a_recording.Run());
+				const auto run = RunOf(a_frame, a_recording);
 				const auto program = a_frame.resources->shell.Get(), twoSided = a_frame.resources->shellTwoSided.Get();
 				if (!run || !program || !twoSided)
 					return;
@@ -591,15 +607,15 @@ namespace DCLF::Integrations::InteriorSun::Openings
 			}
 
 			void Revision(std::vector<std::uint64_t>&) const {}
-			PassFrame Prepare(const DetectBindings&, const org::PassPrepareContext&) const { return { resources }; }
+			PassFrame Prepare(const DetectBindings&, const org::PassPrepareContext& a_context) const { return PrepareFrame(resources, a_context); }
 			static bool SkipsAtExecution(const DetectBindings&, const PassFrame& a_frame, const org::PassRecordContext& a_recording)
 			{
-				return !a_frame.resources->runs.Find(a_recording.Run());
+				return !RunOf(a_frame, a_recording);
 			}
 
 			static void Record(const DetectBindings& a_bindings, const PassFrame& a_frame, org::PassRecordContext& a_recording)
 			{
-				const auto run = a_frame.resources->runs.Find(a_recording.Run());
+				const auto run = RunOf(a_frame, a_recording);
 				if (!run)
 					return;
 				const auto work = a_recording.Resolve(a_bindings.workBuffer).GetHandle();

@@ -3,6 +3,7 @@
 #include "EnginePorts/Scaleform/UiStream.h"
 #include "EnginePorts/Tripwire/ForeignDraws.h"
 #include "EnginePorts/Tripwire/Tripwire.h"
+#include "RenderGraph/Async/Lanes.h"
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/Native/Native.h"
 #include "Snapshot/Retire.h"
@@ -16,8 +17,8 @@
 #include <atomic>
 #include <cstring>
 #include <deque>
+#include <memory>
 #include <mutex>
-#include <optional>
 #include <unordered_set>
 #include <vector>
 
@@ -605,26 +606,20 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 			return true;
 		}
 
-		/** @brief The native copy a watched side texture's writes go to. */
-		struct SideCopy
-		{
-			std::mutex lock;
-			winrt::com_ptr<ID3D11Texture2D> texture;                           // null until it is made
-			std::optional<Tripwire::ForeignDraws::SideTextureContents> early;  // written before that
-		};
-
-		/** @brief Queues a_contents for a_copy as uploads of the stream open now, as GFx's own Map and Update do. */
-		void QueueSideContents(const winrt::com_ptr<ID3D11Texture2D>& a_copy, const Tripwire::ForeignDraws::SideTextureContents& a_contents)
+		/** @brief A worker: queues a_contents for a_copy as uploads of the stream open now, as GFx's own Map and Update do. */
+		void QueueSideContents(const winrt::com_ptr<ID3D11Texture2D>& a_copy, const Tripwire::ForeignDraws::SideTextureMapping& a_contents)
 		{
 			const auto sequence = g_uploadSequence.load(std::memory_order_acquire);
 			for (std::size_t level = 0; level < a_contents.levels.size(); ++level) {
+				const auto& from = a_contents.levels[level];
+				const auto* const bytes = static_cast<const std::byte*>(from.pSysMem);
 				Upload upload;
 				upload.sequence = sequence;
 				upload.texture = a_copy;
 				upload.subresource = static_cast<UINT>(level);
 				upload.whole = true;
-				upload.rowPitch = a_contents.rowPitches[level];
-				upload.bytes = a_contents.levels[level];
+				upload.rowPitch = from.SysMemPitch;
+				upload.bytes.assign(bytes, bytes + from.SysMemSlicePitch);
 				UiResources::Queue(std::move(upload));
 			}
 			g_sideCopyUpdates.fetch_add(1, std::memory_order_relaxed);
@@ -644,41 +639,32 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 			}
 			ReleaseData(*a_self);
 			a_self->failed = static_cast<std::uint8_t>(TextureFailure::None);
-			// A plugin may keep writing its texture (a live map, an icon it redraws): each write reaches the copy. The watch starts before
-			// the first read, so a write that comes between them is not lost.
-			const auto side = std::make_shared<SideCopy>();
-			a_self->sideWatch = Tripwire::ForeignDraws::WatchSideTexture(a_texture, [side](const Tripwire::ForeignDraws::SideTextureContents& a_contents) {
-				std::lock_guard guard(side->lock);
-				if (side->texture)
-					QueueSideContents(side->texture, a_contents);
-				else
-					side->early = a_contents;
-			});
-			if (Tripwire::ForeignDraws::SideTextureContents contents; a_self->sideWatch && Tripwire::ForeignDraws::ReadSideTexture(a_texture, contents)) {
+			if (D3D11_TEXTURE2D_DESC desc{}; Tripwire::ForeignDraws::DescribeSideTexture(a_texture, desc)) {
 				a_self->made = static_cast<std::uint8_t>(TextureMade::SideCopy);
-				std::vector<D3D11_SUBRESOURCE_DATA> data;
-				for (std::size_t level = 0; level < contents.levels.size(); ++level)
-					data.push_back({ contents.levels[level].data(), contents.rowPitches[level], 0 });
-				a_self->desc = contents.desc;
+				a_self->desc = desc;
 				a_self->desc.Usage = D3D11_USAGE_DEFAULT;
 				a_self->desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
 				a_self->desc.CPUAccessFlags = 0;
 				a_self->desc.MiscFlags = 0;
-				if (!Make(*a_self, data.data(), true)) {
+				// Empty until the watch hands over the first contents: the plugin's draws into its texture may still wait for a present.
+				if (!Make(*a_self, nullptr, true)) {
 					ReleaseData(*a_self);
 					return false;
 				}
-				{
-					std::lock_guard guard(side->lock);
-					side->texture.copy_from(a_self->texture);
-					if (side->early)
-						QueueSideContents(side->texture, *side->early);
-					side->early.reset();
-				}
+				// A plugin may keep writing its texture (a live map, an icon it redraws): each write reaches the copy.
+				winrt::com_ptr<ID3D11Texture2D> copy;
+				copy.copy_from(a_self->texture);
+				a_self->sideWatch = Tripwire::ForeignDraws::WatchSideTexture(a_texture, [copy](std::shared_ptr<Tripwire::ForeignDraws::SideTextureMapping> a_contents) {
+					if (!a_contents)
+						return;
+					(void)RenderGraph::Frame::Detach(RenderGraph::Frame::Executor::Preparation, "UI side texture contents", [copy, contents = std::move(a_contents)] {
+						QueueSideContents(copy, *contents);
+						contents->read.store(true, std::memory_order_release);
+					});
+				});
 				DataChanged(*a_self);
 				return true;
 			}
-			Tripwire::ForeignDraws::UnwatchSideTexture(std::exchange(a_self->sideWatch, 0));
 			if (a_texture) {
 				a_texture->AddRef();
 				a_self->texture = a_texture;
