@@ -406,6 +406,10 @@ void Upscaling::SaveSettings(json& o_json)
 void Upscaling::LoadSettings(json& o_json)
 {
 	settings = o_json;
+	// Released versions wrote these. Nothing here does what they did, so the log says that they are left out.
+	for (const char* name : { "frameLimitMode", "frameGenerationForceEnable", "frameGenerationAllowInMenus", "streamlineLogLevel" })
+		if (o_json.contains(name))
+			logger::info("[Upscaling] The saved setting {} is from an earlier version and is no longer used", name);
 
 	constexpr auto enumCount = 5;
 	if (settings.upscaleMethod >= static_cast<uint>(enumCount)) {
