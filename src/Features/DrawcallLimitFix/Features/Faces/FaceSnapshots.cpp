@@ -45,18 +45,25 @@ namespace DCLF::Features::Faces
 		{
 			const void* data = nullptr;
 			std::uint32_t size = 0;
-			RE::BSSpinLock* lock = nullptr;
 		};
+
+		/** @brief The lock a writer holds while it changes a shape's dynamic data or puts other data in its place. */
+		RE::BSSpinLock& LockOf(RE::BSGeometry& a_shape)
+		{
+			if (a_shape.GetType() == RE::BSGeometry::Type::kDynamicLines)
+				return *reinterpret_cast<RE::BSSpinLock*>(reinterpret_cast<std::byte*>(&a_shape) + 0x164);  // lifetime-ok: in a_shape
+			return static_cast<RE::BSDynamicTriShape&>(a_shape).GetDynamicTrishapeRuntimeData().lock;
+		}
 
 		DynamicData DynamicDataOf(RE::BSGeometry& a_shape)
 		{
 			if (a_shape.GetType() == RE::BSGeometry::Type::kDynamicLines) {
-				constexpr std::size_t kSize = 0x160, kLock = 0x164, kData = 0x170;
+				constexpr std::size_t kSize = 0x160, kData = 0x170;
 				auto* const bytes = reinterpret_cast<std::byte*>(&a_shape);
-				return { *reinterpret_cast<void**>(bytes + kData), *reinterpret_cast<std::uint32_t*>(bytes + kSize), reinterpret_cast<RE::BSSpinLock*>(bytes + kLock) };  // lifetime-ok: in a_shape
+				return { *reinterpret_cast<void**>(bytes + kData), *reinterpret_cast<std::uint32_t*>(bytes + kSize) };  // lifetime-ok: in a_shape
 			}
 			auto& dynamic = static_cast<RE::BSDynamicTriShape&>(a_shape).GetDynamicTrishapeRuntimeData();
-			return { dynamic.dynamicData, dynamic.dataSize, &dynamic.lock };
+			return { dynamic.dynamicData, dynamic.dataSize };
 		}
 
 		/** @brief The vertices in a shape's dynamic data. RaceMenu's overlays have the data of the shape they cover but leave vertexCount at 0. */
@@ -65,6 +72,14 @@ namespace DCLF::Features::Faces
 			// A line list keeps its vertex count where a triangle shape does.
 			const std::uint32_t count = static_cast<RE::BSTriShape&>(a_shape).GetTrishapeRuntimeData().vertexCount;
 			return count ? count : DynamicDataOf(a_shape).size / 16u;
+		}
+
+		/** @brief DataVertices, or 0 while the shape has no data for all of them. */
+		std::uint32_t FilledVertices(RE::BSGeometry& a_shape)
+		{
+			const auto dynamic = DynamicDataOf(a_shape);
+			const std::uint32_t count = DataVertices(a_shape);
+			return dynamic.data && dynamic.size >= count * 16u ? count : 0u;
 		}
 
 		std::size_t HashOf(const void* a_pointer)
@@ -84,8 +99,8 @@ namespace DCLF::Features::Faces
 			struct Shape
 			{
 				RE::NiPointer<RE::BSGeometry> shape;
-				std::uint32_t offset = 0;  // in floats
-				std::uint32_t vertexCount = 0;
+				std::uint32_t offset = 0;       // in floats
+				std::uint32_t vertexCount = 0;  // 0: it had no data when the record was made
 			};
 
 			RE::NiPointer<RE::NiNode> head;
@@ -228,17 +243,21 @@ namespace DCLF::Features::Faces
 			const auto held = a_record.storage.Acquire(a_record.publishedSlot);
 			for (std::size_t i = 0; i < a_record.shapes.size(); ++i) {
 				const auto& shape = a_record.shapes[i];
-				const auto dynamic = DynamicDataOf(*shape.shape);
 				std::optional<RE::BSSpinLockGuard> guard;
 				if (a_locked)
-					guard.emplace(*dynamic.lock);
-				if (dynamic.data != a_record.publishedData[i] || DataVertices(*shape.shape) != shape.vertexCount)
+					guard.emplace(LockOf(*shape.shape));
+				if (FilledVertices(*shape.shape) != shape.vertexCount)
+					return true;
+				if (!shape.vertexCount)
+					continue;
+				const auto dynamic = DynamicDataOf(*shape.shape);
+				if (dynamic.data != a_record.publishedData[i])
 					return true;
 				// Overlays of one head share its data: compared once.
 				const auto first = a_record.publishedData.begin();
 				if (std::find(first, first + static_cast<std::ptrdiff_t>(i), dynamic.data) != first + static_cast<std::ptrdiff_t>(i))
 					continue;
-				if (dynamic.data && std::memcmp(held->data() + shape.offset, dynamic.data, std::size_t(shape.vertexCount) * 16) != 0)
+				if (std::memcmp(held->data() + shape.offset, dynamic.data, std::size_t(shape.vertexCount) * 16) != 0)
 					return true;
 			}
 			return false;
@@ -251,18 +270,19 @@ namespace DCLF::Features::Faces
 			data.clear();
 			for (const auto& shape : a_record.shapes) {
 				auto* geometry = shape.shape.get();
-				const auto dynamic = DynamicDataOf(*geometry);
 				std::optional<RE::BSSpinLockGuard> guard;
 				if (a_locked)
-					guard.emplace(*dynamic.lock);
-				const std::uint32_t count = DataVertices(*geometry);
-				if (!dynamic.data || count != shape.vertexCount || dynamic.size < count * 16u) {
+					guard.emplace(LockOf(*geometry));
+				const std::uint32_t count = FilledVertices(*geometry);
+				if (count != shape.vertexCount) {
 					mismatches.fetch_add(1, std::memory_order_relaxed);
 					a_record.stale.store(true, std::memory_order_relaxed);
 					return false;
 				}
-				std::memcpy(out + shape.offset, dynamic.data, std::size_t(count) * 16);
-				data.push_back(dynamic.data);
+				const void* const source = count ? DynamicDataOf(*geometry).data : nullptr;
+				if (count)
+					std::memcpy(out + shape.offset, source, std::size_t(count) * 16);
+				data.push_back(source);
 			}
 			a_record.publishedSlot = a_record.writeSlot;
 			a_record.slotGeneration[a_record.writeSlot] = generation.fetch_add(1, std::memory_order_relaxed) + 1;
@@ -456,7 +476,7 @@ namespace DCLF::Features::Faces
 		if (generation == 0)
 			return {};
 		for (const auto& shape : record->shapes) {
-			if (shape.shape.get() != a_shape)
+			if (shape.shape.get() != a_shape || !shape.vertexCount)
 				continue;
 			auto owner = record->storage.Acquire(record->readSlot);
 			const float* positions = owner->data() + shape.offset;
@@ -487,9 +507,15 @@ namespace DCLF::Features::Faces
 			d.scratch.clear();
 			std::uint32_t offset = 0;
 			for (const auto& input : d.inputs) {
-				const std::uint32_t vertices = input.vertexCount ? input.vertexCount : DataVertices(*input.shape);
-				if (!vertices)
-					continue;
+				// A shape without data stays in the record, so a capture sees its data come and has the record made again. It is not
+				// drawn meanwhile, and the head's other shapes are.
+				std::uint32_t vertices = 0;
+				{
+					const RE::BSSpinLockGuard guard(LockOf(*input.shape));
+					vertices = FilledVertices(*input.shape);
+				}
+				if (vertices && input.vertexCount)
+					vertices = input.vertexCount;
 				d.scratch.push_back({ RE::NiPointer<RE::BSGeometry>(input.shape), offset, vertices });
 				offset += vertices * 4;
 			}
@@ -541,6 +567,8 @@ namespace DCLF::Features::Faces
 		for (const auto& shape : record->shapes) {
 			if (shape.shape.get() != a_shape)
 				continue;
+			if (!shape.vertexCount)
+				return {};
 			// The record holds the shape, so a capture will come: the morph job holding the head publishes, and a failed capture marks
 			// the record stale, which the walk rebuilds and captures again.
 			if (generation == 0)
@@ -584,7 +612,8 @@ namespace DCLF::Features::Faces
 		captured.shapes.reserve(record->shapes.size());
 		for (std::uint32_t i = 0; i < record->shapes.size(); ++i) {
 			const auto& shape = record->shapes[i];
-			captured.shapes.push_back({ i, shape.offset, shape.vertexCount });
+			if (shape.vertexCount)
+				captured.shapes.push_back({ i, shape.offset, shape.vertexCount });
 		}
 		return captured;
 	}

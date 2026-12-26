@@ -17,6 +17,8 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <iterator>
+#include <map>
 #include <memory>
 
 namespace DCLF::Features::Faces
@@ -26,12 +28,36 @@ namespace DCLF::Features::Faces
 		// In vertices.
 		constexpr std::uint32_t kInitialFaceVertices = 1u << 18;
 
-		/** @brief Maps region to the snapshot generation uploaded into this version. */
+		/** @brief What a region holds. A head's shapes share a snapshot generation, so the place in the snapshot tells them apart. */
+		struct FaceRegionUpload
+		{
+			std::uint32_t count = 0;
+			std::uint64_t generation = 0;
+			const float* vertices = nullptr;  // compared only
+			bool operator==(const FaceRegionUpload&) const = default;
+		};
+
+		/** @brief The regions uploaded into this version by their first vertex. No two of them overlap. */
 		struct FaceUploads
 		{
 			org::services::FilledVersion version;
-			ankerl::unordered_dense::map<std::uint32_t, std::uint64_t> regions;
+			std::map<std::uint32_t, FaceRegionUpload> regions;
 		};
+
+		/** @brief Notes a region's upload and forgets the regions it wrote over. False when the region holds a_upload already. */
+		bool NoteUpload(std::map<std::uint32_t, FaceRegionUpload>& a_regions, std::uint32_t a_first, const FaceRegionUpload& a_upload)
+		{
+			auto at = a_regions.lower_bound(a_first);
+			if (at != a_regions.end() && at->first == a_first && at->second == a_upload)
+				return false;
+			if (at != a_regions.begin())
+				if (const auto before = std::prev(at); std::uint64_t(before->first) + before->second.count > a_first)
+					a_regions.erase(before);
+			while (at != a_regions.end() && at->first < std::uint64_t(a_first) + a_upload.count)
+				at = a_regions.erase(at);
+			a_regions.emplace_hint(at, a_first, a_upload);
+			return true;
+		}
 
 		/** @brief One float4 per vertex of each drawn face shape. Render thread, except for the handle. */
 		struct FacePositions
@@ -98,11 +124,9 @@ namespace DCLF::Features::Faces
 			for (const auto& stream : a_upload.rows) {
 				if (stream.object == Api::VertexStreamRow::kNoObject || std::uint64_t(stream.first) + stream.count > version.units)
 					continue;
-				auto& region = uploaded.regions[stream.first];
-				if (region == stream.generation)
+				if (!NoteUpload(uploaded.regions, stream.first, { stream.count, stream.generation, stream.vertices }))
 					continue;
 				a_upload.uploads(a_upload.buffer, stream.vertices, std::size_t(stream.count) * Draws::kStreamVertexBytes, std::uint64_t(stream.first) * Draws::kStreamVertexBytes);
-				region = stream.generation;
 				++count;
 			}
 			return count;

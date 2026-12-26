@@ -226,10 +226,10 @@ namespace DCLF::Features::Water::WaterScene
 			const auto pools = CurrentPoolSizes();
 			logger::info(
 				"[DCLF] water scene: {} shapes tracked: {} tiles, {} LOD, {} procedural, {} cell or static; wading {}, hint 13 {}, vertex colours {}, "
-				"flowmap {}; plain {} (claimed from phase 2), refused: wading {}, stencil bit {}, no Light Limit Fix {}, skinned {}, not captured {}; "
+				"flowmap {}; plain {}, refused: wading {}, no Light Limit Fix {}, skinned {}, not captured {}; "
 				"verdicts now: {}; camera under water {}; material pool {} rows for {} members{}",
 				shapes, placements[0], placements[1], placements[2], placements[3], wading, hint13, vertexColors, flowmap, refusals[0], refusals[1], refusals[2],
-				refusals[3], refusals[4], refusals[5], verdicts.empty() ? "none" : verdicts, pools.cameraUnderwater ? "yes" : "no", pools.materialRows,
+				refusals[3], refusals[4], verdicts.empty() ? "none" : verdicts, pools.cameraUnderwater ? "yes" : "no", pools.materialRows,
 				pools.materialMembers, dropped ? fmt::format("; {} classifications dropped <- WATER CENSUS", dropped) : std::string{});
 		}
 	}

@@ -498,6 +498,9 @@ namespace DCLF::Features::Water::WaterScene
 		 */
 		// Game half: the material rows made so far, posted to the revisions on the render thread. The rows only grow.
 		std::atomic<std::uint32_t> materialRows{ 0 };
+		// The kick's PoolSizes for the census, which runs on the render thread.
+		std::atomic<std::uint32_t> usedRows{ 0 }, poolMembers{ 0 };
+		std::atomic<bool> cameraUnderwater{ false };
 
 		Api::FrameValueInput KickMaterials(const Api::FrameRowSetKick&)
 		{
@@ -505,6 +508,9 @@ namespace DCLF::Features::Water::WaterScene
 			auto& state = Pool();
 			const auto count = static_cast<std::uint32_t>(state.rows.size());
 			materialRows.store(count, std::memory_order_release);
+			usedRows.store(static_cast<std::uint32_t>(state.rowOf.size()), std::memory_order_relaxed);
+			poolMembers.store(static_cast<std::uint32_t>(state.members.size()), std::memory_order_relaxed);
+			cameraUnderwater.store(state.haveFrame && state.frame.cameraUnderwater, std::memory_order_relaxed);
 			auto input = std::make_shared<MaterialTableInput>();
 			input->count = count;
 			if (state.haveFrame)
@@ -617,8 +623,7 @@ namespace DCLF::Features::Water::WaterScene
 
 	PoolSizes CurrentPoolSizes()
 	{
-		const auto& state = Pool();
-		return { static_cast<std::uint32_t>(state.rowOf.size()), static_cast<std::uint32_t>(state.members.size()), state.haveFrame && state.frame.cameraUnderwater };
+		return { usedRows.load(std::memory_order_relaxed), poolMembers.load(std::memory_order_relaxed), cameraUnderwater.load(std::memory_order_relaxed) };
 	}
 
 	void RegisterRows(Api::InstallContext& a_context)

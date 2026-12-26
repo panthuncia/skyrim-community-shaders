@@ -40,6 +40,14 @@ namespace
 		index.Set(1, 0, 0);
 		index.Set(3, 0, 0);
 		assert(index.Update(sample, apply).actors == 1);  // Last member retires the group immediately.
+		index.Set(1, 200, 6);                             // Two meshes of one actor. The first was just detached, so it can't be asked.
+		(void)index.Update(sample, apply);
+		current[0] = 0.25f;
+		stats = index.Update([&](auto slot) { return slot == 2 ? std::nullopt : std::optional(current); }, apply);
+		assert(stats.changed == 1 && rows[1] == current && rows[2] == current);
+		stats = index.Update([](auto) { return std::optional<Value>(); }, apply);  // No mesh can be asked: the value stays.
+		assert(stats.changed == 0 && rows[1] == current);
+		index.Set(1, 0, 0);
 		auto snapshot = index;
 		index.Clear();
 		assert(index.Update(sample, apply).actors == 0);

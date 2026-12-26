@@ -52,7 +52,7 @@ namespace DCLF::Features::Reflection
 		}
 	}
 
-	void FaceOriented(const ShadowCameras::Camera& a_camera, std::uint32_t a_face)
+	void FaceOriented(const ShadowCameras::Camera& a_camera, std::uint32_t a_face, bool a_drawn)
 	{
 		auto& draws = IndirectDraws::Get();
 		const auto* state = draws.ViewState(gView);
@@ -71,6 +71,13 @@ namespace DCLF::Features::Reflection
 			logger::info("[DCLF] reflection faces' targets changed: colour {} -> {}, depth {} -> {}", static_cast<int>(state->targets.colour),
 				static_cast<int>(targets.colour), static_cast<int>(state->targets.depth), static_cast<int>(targets.depth));
 		draws.SetViewTargets(gView, targets);
+		reflection.lodRoots = ReflectionFaces::FaceLodRoots();
+		reflection.cube = std::move(target.texture);
+		reflection.width = target.width;
+		reflection.height = target.height;
+		// Drawing the LOD would put new land over the old sky.
+		if (!a_drawn)
+			return;
 		++reflection.facesCaptured;
 		if (reflection.executedFrame == Scene::FrameView::Get().SceneStep())
 			++reflection.lateFaces;
@@ -83,10 +90,6 @@ namespace DCLF::Features::Reflection
 		std::memcpy(face.viewProj.data(), floats + 32, sizeof(float) * 16);
 		face.eye = { floats[160], floats[161], floats[162] };
 		face.captured = true;
-		reflection.lodRoots = ReflectionFaces::FaceLodRoots();
-		reflection.cube = std::move(target.texture);
-		reflection.width = target.width;
-		reflection.height = target.height;
 	}
 
 	void Prepare(const Api::ViewPointContext& a_context)
@@ -154,10 +157,12 @@ namespace DCLF::Features::Reflection
 		if (auto* player = CS_ENGINE_READ(Player, CapturePoint, RE::PlayerCharacter::GetSingleton()))
 			a_nodes.Add(player->Get3D(false));
 		// It hides the water objects' shapes around the faces too.
-		if (auto* water = CS_ENGINE_READ(Water, CapturePoint, RE::TESWaterSystem::GetSingleton()))
+		if (auto* water = CS_ENGINE_READ(Water, CapturePoint, RE::TESWaterSystem::GetSingleton())) {
+			const RE::BSSpinLockGuard guard(water->lock);  // a cell's attach can add water from another thread
 			for (const auto& object : water->waterObjects)
 				if (object && object->shape)
 					a_nodes.Add(object->shape.get());
+		}
 	}
 
 	bool Covered(const Api::ViewCoverage& a_coverage)

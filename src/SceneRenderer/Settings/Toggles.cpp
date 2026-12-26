@@ -128,9 +128,9 @@ namespace SceneRenderer
 		return toggles;
 	}
 
-	Toggles::Toggles()
+	Toggles::Toggles() :
+		seeded(FromSwitches())
 	{
-		const auto seeded = FromSwitches();
 		requested = Pack(seeded);
 		requested.Bind(CS::SettingRegistry::Declare("DCLF.Toggles"));
 		active.store(Pack(Normalised(seeded)), std::memory_order_relaxed);

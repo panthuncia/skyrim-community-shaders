@@ -194,7 +194,7 @@ namespace DCLF::Features::Reflection::ReflectionFaces
 				ClearFace(a_face, a_clear);
 			else if (!Sky::SubmitFace(std::move(run), inputs))
 				++faceStats.submitFailed;
-			faceOriented(camera, a_face);
+			faceOriented(camera, a_face, true);
 			globals::deferred->EndReflectionFace();
 			++faceStats.drawn;
 			faceStats.noSky += cleared ? 1u : 0u;
@@ -296,10 +296,10 @@ namespace DCLF::Features::Reflection::ReflectionFaces
 				const std::uint32_t missing = (kLodRoots | kTreeRoot) & ~owned;
 				if (missing & ~(LoadHold::Active() ? failed : waiting))
 					LoadHold::NoteUndrawable(LoadHold::View::Reflection, fmt::format("reflection face {}: {}", face.face, faceStats.leftWhy));
-				// The face is still the view's: the view's coverage starts from its camera.
+				// The view still learns its targets from the face: its coverage starts from them.
 				ShadowCameras::Camera camera;
 				(void)FaceViewOf(view, face.face, CubeSize(), camera);
-				faceOriented(camera, face.face);
+				faceOriented(camera, face.face, false);
 				continue;
 			}
 			if (DrawFace(view, face.face, face.clear, face.noSky))
