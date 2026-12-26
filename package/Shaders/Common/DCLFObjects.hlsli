@@ -453,7 +453,9 @@ uint DCLFLodFadeFlagsFrom(StructuredBuffer<DCLFObjectRecord> a_objects, Structur
 {
 	const uint fades = a_objects[a_object].DCLFLodFades;
 	const float node = a_placements[a_object].LodFadeNode.w;
-	return fades != 0 && node >= 0.0f && node < 16.0f ? fades | (uint(node) & 0xFu) : 0u;
+	const uint word = uint(max(node, 0.0f));
+	const uint apply = uint(node >= 0.0f) * uint((word & (kLodFadeHeld | kLodFadeNodeless)) == 0u);
+	return fades != 0 && apply != 0 ? fades | (word & 0xFu) : 0u;
 }
 uint DCLFLodFadeFlagsOf(uint a_object) { return DCLFLodFadeFlagsFrom(DCLFObjects, DCLFPlacements, a_object); }
 
@@ -549,6 +551,8 @@ struct DCLFLodFadeFrameData
 	float4 Metric;       // metric scale, default scale, the override metric, 1 when overridden
 	float4 Divisors[4];  // per LOD type
 	float4 State;        // x: 1 when the engine updates the metric at all (else the property's fades stand)
+	uint4 ViewBits;      // unread: the view's bits (FrameSlots.h, kViewBitsPixelFrameOffset)
+	float4 Decals;       // the decals' start and end (LodFade.h, DecalFadeFrame)
 };
 // The fade node's LOD metric under the frame's camera (FUN_14147b110's +0x144): the distance to its bound centre, scaled by
 // lodAdjust over its LOD type's divisor (the default scale when that is not positive), times the metric scale.
@@ -568,6 +572,24 @@ float DCLFLodFadeAt(float a_metric, float a_start, float a_end)
 	if (a_metric <= a_start)
 		return 1;
 	return saturate((a_metric - a_end) / (a_start - a_end));
+}
+
+// What GetRenderPasses multiplies a decal's alpha by (LodFade.h, DecalLodFade): the fade at its fade node's metric, or without a fade
+// node at a metric of the distance to its own bound (AE 0x141ab5b94: 1 / 30000 a unit). 1 for what does not fade as a decal.
+static const float kDCLFDecalBoundMetric = 1.0 / 30000.0;
+float DCLFDecalLodFade(DCLFLodFadeFrameData a_frame, float4 a_node, float4 a_bound)
+{
+	const uint word = uint(max(a_node.w, 0.0f));
+	if ((word & kLodFadeDecal) == 0u)
+		return 1;
+	float metric = 0;
+	if ((word & kLodFadeNodeless) != 0u)
+		metric = saturate((length(a_bound.xyz - a_frame.Eye.xyz) - a_bound.w) * kDCLFDecalBoundMetric);
+	else if (a_frame.State.x != 0)
+		metric = DCLFLodMetric(a_frame, a_node.xyz, word & 0xFu);
+	else
+		return 1;
+	return DCLFLodFadeAt(metric, a_frame.Decals.x, a_frame.Decals.y);
 }
 
 // An object's pixel-stage values for the frame (Features/Fades' PixelRowsCS, once a frame first in the depth segment; the pixel stages'
@@ -593,7 +615,8 @@ DCLFPixelObjectRow DCLFPixelObjectRowOf(StructuredBuffer<DCLFObjectRecord> a_obj
 	DCLFPixelObjectRow row;
 	row.MaterialData.x = (fades & (1u << 5)) ? DCLFLodFadeAt(metric, a_frame.Thresholds.z, a_frame.Thresholds.w) : shading.MaterialData.x;
 	row.MaterialData.y = (fades & (1u << 4)) ? specular : shading.MaterialData.y;
-	row.MaterialData.z = shading.MaterialData.z * DCLFAlphaFadeFrom(a_objects, a_roots, a_states, a_seeds, a_object, false);
+	row.MaterialData.z = shading.MaterialData.z * DCLFAlphaFadeFrom(a_objects, a_roots, a_states, a_seeds, a_object, false) *
+	                     DCLFDecalLodFade(a_frame, a_placements[a_object].LodFadeNode, a_placements[a_object].Bound);
 	row.MaterialData.w = shading.MaterialData.w;
 	row.EmitColorSSR = float4(shading.EmitColor.xyz, (fades & (1u << 4)) ? ((fades & (1u << 6)) ? specular : 0) : shading.EmitColor.w);
 	row.CopyAlpha = shading.MaterialData.z * DCLFAlphaFadeFrom(a_objects, a_roots, a_states, a_seeds, a_object, true);

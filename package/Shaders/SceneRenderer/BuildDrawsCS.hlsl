@@ -1,6 +1,7 @@
 // Drawcall Limit Fix: culls this frame's draw inputs and writes their indirect draw sequences (DrawSequence, Records.h) from the
 // inputs and the geometry table. Compiled to SPIR-V at runtime (ComputeProgram) with BasicRHI's descriptor-heap ABI.
 
+#include "Common/DCLFPlacement.hlsli"
 #include "Common/DeviceRef.hlsli"
 
 #include "Common/LinearDispatch.hlsli"
@@ -277,6 +278,9 @@ struct PlacementRows
 static const uint kObjectBoundRow = 6;
 static const uint kObjectSunEntryRow = 7;
 static const uint kObjectFadeNodeRow = 8;
+// BuildDrawsLatch's frameRowsRef, two words, and frameRowsCount: the frame's DCLFPixelObjectRow per object.
+static const uint kLatchFrameRows = 356;
+static const uint kPixelObjectRowBytes = 48;
 // The frame's 160-byte placement rows. A move rewrites the row, never the inputs.
 static uint PlacementsIndex;
 // The installed publication's payload buffers.
@@ -292,6 +296,20 @@ float4 ObjectRow(uint a_object, uint a_row)
 {
 	StructuredBuffer<PlacementRows> placements = ResourceDescriptorHeap[PlacementsIndex];
 	return placements[a_object].rows[a_row];
+}
+
+// Whether a decal's distance fade is over, where GetRenderPasses registers no pass: the alpha of the frame's row, which the depth
+// segment wrote first (DCLFObjects.hlsli, DCLFPixelObjectRow: MaterialData.z). Only a decal that fades by distance is asked.
+bool DecalFadedOut(uint a_object)
+{
+	ByteAddressBuffer latch = ResourceDescriptorHeap[LatchIndex];
+	const uint3 rows = latch.Load3(LatchOffset + kLatchFrameRows);
+	// Without a row to read (a null ref counts no rows) nothing is faded out.
+	if (a_object >= rows.z)
+		return false;
+	if ((uint(max(ObjectRow(a_object, kObjectFadeNodeRow).w, 0.0)) & kLodFadeDecal) == 0u)
+		return false;
+	return DeviceLoadUniform(float, DeviceRefAdd(rows.xy, a_object * kPixelObjectRowBytes + 8)) <= 0.0;
 }
 
 void LoadViewLatch()
@@ -1357,7 +1375,7 @@ void BuildInput(uint draw, DrawInputWords a_words)
 			// OnVisible stops at a faded-out root, so its decals go with it.
 			bool fadeHidden = false;
 			RootDecides(a_words.words[3].x, fadeHidden);
-			culled = fadeHidden || Culled(bound.xyz, bound.w) || (CullMode() >= 2 && Occluded(bound.xyz, bound.w));
+			culled = fadeHidden || DecalFadedOut(objectIndex) || Culled(bound.xyz, bound.w) || (CullMode() >= 2 && Occluded(bound.xyz, bound.w));
 			if (culled)
 				count.InterlockedAdd(kCountDecalsCulled, 1, scratch);
 		}

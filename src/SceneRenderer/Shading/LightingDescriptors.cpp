@@ -154,23 +154,37 @@ namespace SceneRenderer
 		return frame;
 	}
 
-	std::array<float, 4> LodFadeNodeRow(std::uint64_t a_propertyFlags, const float* a_centre, std::uint8_t a_lodTypeByte, bool a_ignoreFade)
+	DecalFadeFrame SampleDecalFadeFrame()
 	{
+		const auto& g = FrameGlobals::Current();
+		return { .start = g.decalStart, .end = g.decalEnd };
+	}
+
+	std::array<float, 4> LodFadeNodeRow(std::uint64_t a_propertyFlags, const float* a_centre, std::uint8_t a_lodTypeByte, bool a_ignoreFade,
+		bool a_lighting)
+	{
+		// Only BSLightingShaderProperty's GetRenderPasses fades decals. A refracting one is drawn as refraction alone.
+		const bool decal = a_lighting && DecalLodFades(a_propertyFlags) && !(a_propertyFlags & (Bit(Flag::kRefraction) | Bit(Flag::kTempRefraction)));
+		// A shape without a fade node has the engine's default one, whose decals fade by their own bound.
+		if (!a_centre)
+			return { 0.0f, 0.0f, 0.0f, decal ? kLodFadeDecal + kLodFadeNodeless : -1.0f };
 		// A refraction property's own fade is fade-sensitive too, unless kNoFade.
 		const std::uint64_t flags = a_propertyFlags;
 		const bool refractionFades = (flags & (Bit(Flag::kRefraction) | Bit(Flag::kTempRefraction))) && !(flags & Bit(Flag::kNoFade));
 		const bool held = (!(flags & (Bit(Flag::kSpecular) | Bit(Flag::kMultiIndexSnow) | Bit(Flag::kEnvMap))) && !refractionFades) || a_ignoreFade;
-		return { a_centre[0], a_centre[1], a_centre[2], static_cast<float>(a_lodTypeByte & 0xF) + (held ? kLodFadeHeld : 0.0f) };
+		return { a_centre[0], a_centre[1], a_centre[2], static_cast<float>(a_lodTypeByte & 0xF) + (held ? kLodFadeHeld : 0.0f) + (decal && !a_ignoreFade ? kLodFadeDecal : 0.0f) };
 	}
 
 	std::array<float, 4> LodFadeNodeOf(const RE::NiAVObject& a_geometry, const RE::BSShaderProperty* a_property)
 	{
 		const auto* node = Engine::Lifetime::FadeNodeOf(a_geometry, a_property);
-		if (!node)
-			return { 0.0f, 0.0f, 0.0f, -1.0f };
+		const std::uint64_t flags = a_property ? a_property->flags.underlying() : 0u;
+		const bool lighting = DecalLodFades(flags) && netimmerse_cast<const RE::BSLightingShaderProperty*>(a_property);
+		if (!node || node == Engine::EmptyFadeNode())
+			return LodFadeNodeRow(flags, nullptr, 0, false, lighting);
 		const auto& center = node->worldBound.center;
 		const float centre[3]{ center.x, center.y, center.z };
-		return LodFadeNodeRow(a_property->flags.underlying(), centre, Engine::At<std::uint8_t>(node, 0x153), node->GetFlags().any(RE::NiAVObject::Flag::kIgnoreFade));
+		return LodFadeNodeRow(flags, centre, Engine::At<std::uint8_t>(node, 0x153), node->GetFlags().any(RE::NiAVObject::Flag::kIgnoreFade), lighting);
 	}
 
 	static_assert(kLightingPixelDeferred == static_cast<std::uint32_t>(SIE::ShaderCache::LightingShaderFlags::Deferred));

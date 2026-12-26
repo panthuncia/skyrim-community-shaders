@@ -31,6 +31,7 @@
 #include "SceneRenderer/Scene/FrameView/FrameView.h"
 #include "SceneRenderer/Scene/Model/Tables.h"
 #include "SceneRenderer/Shading/LightingConstants.h"
+#include "SceneRenderer/Shading/LightingDescriptors.h"
 #include "Snapshot/ShadowCameras.h"
 
 #include <Tracy/Tracy.hpp>
@@ -66,6 +67,8 @@ namespace DCLF::Features::Fades
 			ShadowCameras::Planes camera;  // no active planes when there is no camera
 			std::array<float, 4> fadeEye{};
 			std::array<float, 2> treeHeight{};
+			LodFadeFrame lodFade{};
+			DecalFadeFrame decalFade{};
 			std::shared_ptr<const AnimatedBatch> animated;                   // the animation job's fade updates to step, or null
 			std::shared_ptr<const std::vector<std::uint32_t>> rootPrograms;  // by root slot
 			std::vector<std::uint32_t> programs;
@@ -241,6 +244,8 @@ namespace DCLF::Features::Fades
 			TracyCZoneEnd(fadeSample);
 			input->fadeEye = FadeState::FadeEye();
 			input->treeHeight = FadeState::TreeHeightTest();
+			input->lodFade = SampleLodFadeFrame();
+			input->decalFade = SampleDecalFadeFrame();
 			(void)::DCLF::Portals::DrawnPlanes(input->camera);
 			TakeAnimated(*input);
 			input->rootPrograms = RootPrograms(*tables);
@@ -493,6 +498,8 @@ namespace DCLF::Features::Fades
 			}
 			frame->fadeEye = a_input.fadeEye;
 			frame->treeHeight = a_input.treeHeight;
+			frame->lodFade = a_input.lodFade;
+			frame->decalFade = a_input.decalFade;
 			frame->tables = a_input.tables;
 			frame->publication = a_input.publication;
 			frame->retirement = a_input.retirement;

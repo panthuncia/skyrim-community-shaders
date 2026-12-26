@@ -475,7 +475,7 @@ occlusion maps, reflection, first person, decal, forward, refraction, water. A v
 1. the view's bits, then flags such as "casts no shadow";
 2. the frustum. Corners behind the eye count, because the test is made before the divide;
 3. the portals of the room it is in ([Portals](#portals));
-4. fades: an object whose root is faded out is dropped;
+4. fades: an object whose root is faded out is dropped, and so are its decals. A decal past its distance fade is dropped too;
 5. occlusion, in the main view.
 
 The cull uses the camera without its subpixel offset, so that verdicts do not flicker with it. `CS_DCLF_CULL` picks `off`, `frustum` or `occlusion`.
@@ -688,6 +688,9 @@ steps the fades (`Features/Fades`, `FadeStateCS.hlsl`).
   colour pass read the same value.
 - **Alpha.** Every draw multiplies its alpha by its root's fade (`DCLFAlphaFade`). The alpha test's reference is scaled too, so a fading cut-out keeps its
   shape.
+- **Decals** also fade by distance, at the engine's `fDecalLODFadeStart` and `fDecalLODFadeEnd`: by their fade node's LOD metric, or by their own bound when
+  they have no fade node (`Shading/LodFade.h`, `DecalLodFade`). The pixel rows multiply the fade into the alpha. A blended decal fades smoothly. An opaque one
+  stays whole between the two distances, where the engine blends it, and is dropped at the second.
 - **Animated references** get fade updates outside the cull in the engine. A hook records them (`Features/Fades/FadeWriters.cpp`), and the frame ticket carries
   them to the pass.
 - **`Features/Fades/FadeState.cpp`** is the same state machine in C++. The CPU-driven pipeline and the forward family use it.

@@ -10,6 +10,7 @@
 
 #include "SceneRenderer/Api/FrameValues.h"
 #include "SceneRenderer/Scene/Model/Records.h"
+#include "SceneRenderer/Shading/LodFade.h"
 
 namespace SceneRenderer::SceneCapture
 {
@@ -135,43 +136,26 @@ namespace SceneRenderer
 	RE::BSShaderProperty* LayerPropertyOf(const RE::BSGeometry& a_geometry);
 	inline constexpr std::uint32_t kShadowBits = 0x61c0u;  // ShadowDir, DefShadow and the shadow light count
 
-	/**
-	 * @brief Inputs for the draw's specular and envmap LOD fades, as BSFadeNode::OnVisible (FUN_14147b110) and GetRenderPasses (FUN_14147c470) give them.
-	 * DCLF keeps both features at any distance and fades to 0 past the end, which matches a dropped feature. Uploaded to PS b13, c6-c12.
-	 */
-	struct LodFadeFrame
-	{
-		float eye[3]{};          // main camera world position
-		float lodAdjust = 1.0f;  // NiCamera::lodAdjust
-		float specularStart = 0.0f, specularEnd = 0.0f, envmapStart = 0.0f, envmapEnd = 0.0f;
-		float metricScale = 0.0f;     // metric per scaled distance (0x141aa6300)
-		float defaultScale = 0.0f;    // scale when the LOD type's divisor is not positive (0x141ad2840)
-		float metricOverride = 0.0f;  // metric every node takes when overridden (0x14332a254 against 0x141769578)
-		float overridden = 0.0f;      // 1 when metricOverride applies
-		float divisors[16]{};         // per LOD type (+0x153 & 0xF), lodAdjust / divisor (0x142032e00)
-		// 1 when BSFadeNode::OnVisible updates the metric (0x142032dfd). Otherwise nodes keep their fades.
-		float fadesOn = 0.0f;
-		// GetRenderPasses' refraction LOD fade thresholds.
-		float refractionStart = 0.0f, refractionEnd = 0.0f;
-		float pad = 0.0f;
-	};
-	static_assert(sizeof(LodFadeFrame) == 128);
 	/** @brief Render thread. This frame's inputs, from the main camera and the engine's settings. */
 	LodFadeFrame SampleLodFadeFrame();
+	/** @brief Render thread. This frame's decal fade thresholds, from the engine's settings. */
+	DecalFadeFrame SampleDecalFadeFrame();
 	/** @brief The draw's LOD fade word: LOD type and which fades apply. */
 	inline constexpr std::uint32_t kLodFadeTypeMask = 0xFu;
 	inline constexpr std::uint32_t kLodFadeSpecular = 1u << 4;  // MaterialData.y, and SSRParams.w with kLodFadeSsr
 	inline constexpr std::uint32_t kLodFadeEnvmap = 1u << 5;    // MaterialData.x
 	inline constexpr std::uint32_t kLodFadeSsr = 1u << 6;       // the pass writes SSRParams.w, render flag 2 clear
 	/**
-	 * @brief The fade node's world bound centre, with the LOD type in w plus kLodFadeHeld when fades do not apply.
-	 * w < 0 means no fade node. kIgnoreFade nodes are skipped by BSFadeNode::OnVisible. a_property is a_geometry's shader property or
+	 * @brief The fade node's world bound centre, with the LOD type in w, plus kLodFadeHeld when fades do not apply and kLodFadeDecal for a
+	 * decal that fades. w < 0 means no fade node, and kLodFadeNodeless is a decal without one. kIgnoreFade nodes are skipped by BSFadeNode::OnVisible. a_property is a_geometry's shader property or
 	 * its layer's. The node is read only through Lifetime::FadeNodeOf: one off a_geometry's chain counts as none.
 	 */
 	std::array<float, 4> LodFadeNodeOf(const RE::NiAVObject& a_geometry, const RE::BSShaderProperty* a_property);
-	/** @brief LodFadeNodeOf from values: the property's flags, the fade node's centre, its LOD type byte (+0x153) and kIgnoreFade. */
-	std::array<float, 4> LodFadeNodeRow(std::uint64_t a_propertyFlags, const float* a_centre, std::uint8_t a_lodTypeByte, bool a_ignoreFade);
-	inline constexpr float kLodFadeHeld = 16.0f;
+	/**
+	 * @brief LodFadeNodeOf from values: the property's flags, the fade node's centre (null without a node), its LOD type byte (+0x153),
+	 * kIgnoreFade, and whether the property is a Lighting one.
+	 */
+	std::array<float, 4> LodFadeNodeRow(std::uint64_t a_propertyFlags, const float* a_centre, std::uint8_t a_lodTypeByte, bool a_ignoreFade, bool a_lighting);
 
 	/** @brief The technique GetRenderPasses selects from the property flags. */
 	std::uint32_t SelectLightingTechnique(std::uint64_t a_flags);

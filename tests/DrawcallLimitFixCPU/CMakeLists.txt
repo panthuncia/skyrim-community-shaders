@@ -56,6 +56,8 @@ dclf_test(LightAttachGateTests LightAttachGateTests.cpp)
 dclf_test(DclfPushStackTests PushStackTests.cpp)
 dclf_test(DclfIndexContentsTests IndexContentsTests.cpp)
 dclf_test(DclfChangeOrderTests ChangeOrderTests.cpp)
+# The distance fade of decals.
+dclf_test(DclfLodFadeTests LodFadeTests.cpp)
 dclf_test(CameraAnglesTests CameraAnglesTests.cpp)
 if(WIN32)
     # The scene mirror's source itself, over stand-ins for the engine's names.

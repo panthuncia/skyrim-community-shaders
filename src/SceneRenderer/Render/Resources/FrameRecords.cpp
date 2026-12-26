@@ -151,6 +151,8 @@ namespace SceneRenderer::Draws
 		// The view's bits: a reflection face's draws are reflection draws (the shaders' InReflection).
 		const std::uint32_t viewBits[4]{ a_viewBits, 0, 0, 0 };
 		a_latched(a_target, viewBits, sizeof(viewBits), kViewBitsPixelFrameOffset);
+		const DecalFadeFrame decalFade = SampleDecalFadeFrame();
+		a_latched(a_target, &decalFade, sizeof(decalFade), kDecalFadePixelFrameOffset);
 		// The frame's fog goes to VS b13. The technique rows keep theirs.
 		a_latched(a_target, frameCapture.fog.data(), sizeof(FrameFog), FrameSlotOffset(false, kFrameFogRegister));
 		const ExtrasFrame extrasFrame = SampleExtrasFrame();
@@ -174,6 +176,7 @@ namespace SceneRenderer::Draws
 		a_add(a_context, sizeof(Scene::FrameView::FrameCapture::lighting), std::uint64_t(kFrameSlotLighting) * kFrameSlotBytes);
 		a_add(a_context, sizeof(LodFadeFrame), std::uint64_t(kFrameSlotLighting) * kFrameSlotBytes + sizeof(FrameLighting));
 		a_add(a_context, sizeof(std::uint32_t[4]), kViewBitsPixelFrameOffset);
+		a_add(a_context, sizeof(DecalFadeFrame), kDecalFadePixelFrameOffset);
 		a_add(a_context, sizeof(FrameFog), FrameSlotOffset(false, kFrameFogRegister));
 		a_add(a_context, kExtrasFrameVertexBytes, FrameSlotOffset(false, kFrameFogRegister) + sizeof(FrameFog));
 		a_add(a_context, sizeof(ExtrasFrame::projectedGlobals), kExtrasPixelFrameOffset);

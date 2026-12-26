@@ -437,7 +437,9 @@ namespace SceneRenderer::Direct
 				if ((rootWord & kRootServiced) && !(rootWord & kRootDrawn))
 					return false;
 			}
-			return true;
+			const auto& fadeRows = a_frame.fadeNode;  // lifetime-ok: the frame's copied rows, no engine pointer
+			return a_view.type != ViewType::Decal || a_lane.object >= fadeRows.size() ||
+			       DecalLodFade(a_frame.lodFade, a_frame.decalFade, fadeRows[a_lane.object].data(), a_lane.bound) > 0.0f;
 		}
 
 		/** @brief Whether a view set's reach drops a bound: outside its sphere, or projected smaller than its least size. Mirrors BuildDrawsCS. */

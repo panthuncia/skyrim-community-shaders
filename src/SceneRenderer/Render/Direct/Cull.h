@@ -11,6 +11,7 @@
 
 #include "SceneRenderer/Render/Direct/Direct.h"
 #include "SceneRenderer/Scene/Model/Records.h"
+#include "SceneRenderer/Shading/LodFade.h"
 
 #include <ORGModuleServices/RecordingPools.h>
 
@@ -115,6 +116,9 @@ namespace SceneRenderer::Direct
 		// The main camera's fade eye and tree height limits. Main camera stamps read these whichever view culls them.
 		std::array<float, 4> fadeEye{};
 		std::array<float, 2> treeHeight{};
+		// What the decals' distance fade reads (DecalLodFade).
+		LodFadeFrame lodFade{};
+		DecalFadeFrame decalFade{};
 		// The tables and plain entries the frame's visibility batch is judged against.
 		std::uint64_t publication = 0;
 		std::shared_ptr<const void> retirement;
