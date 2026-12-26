@@ -66,10 +66,10 @@ public:
 	static void GenerateTamrielPrecache();
 	/** @brief Loads caches from disk, or generates them if not found. */
 	bool LoadOrGenerateCaches();
-	/** @brief Deletes existing caches, regenerates, and reloads them. */
-	bool RegenerateCaches();
+	/** @brief Deletes existing caches, regenerates, and reloads them. a_atStart: the game's start waits for the build, so it takes every worker. */
+	bool RegenerateCaches(bool a_atStart);
 	/** @brief Generates disk caches for all valid worldspaces asynchronously. */
-	bool GenerateCaches();
+	bool GenerateCaches(bool a_atStart);
 
 	/** @brief Returns whether an asynchronous cache build is currently running. */
 	bool IsBuildRunning() const { return async.running.load(); }
