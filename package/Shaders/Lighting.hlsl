@@ -2499,13 +2499,13 @@ PS_OUTPUT DCLFShadePS(PS_INPUT input, bool frontFace)
 	float3 rainNormal = float3(input.TBN0.z, input.TBN1.z, input.TBN2.z);
 	const float rainNearFactor = smoothstep(4096.0 * 2.5, 0.0, mul(FrameBuffer::CameraView, float4(input.WorldPosition.xyz, 1)).z);
 #		if !defined(TREE_ANIM) && !defined(LOD)
-	// As the tangent frame's flip below
-#			if defined(TRUE_PBR)
-	if (!frontFace && !PBR::IsThinSurfaceMaterial(PBRFlags))
-#			else
+	// As the tangent frame's flips below
 	if (!frontFace)
-#			endif
+#			if defined(TRUE_PBR)
+		rainNormal = PBR::IsThinSurfaceMaterial(PBRFlags) ? -rainNormal : lerp(rainNormal, -rainNormal, rainNearFactor);
+#			else
 		rainNormal = lerp(rainNormal, -rainNormal, rainNearFactor);
+#			endif
 #		endif
 	WetnessEffects::WallRainState wetnessRainFlow = EvaluateWallRain(input, normalize(rainNormal), inWorld, rainNearFactor, 0.0);
 #	endif
@@ -3729,7 +3729,12 @@ PS_OUTPUT DCLFShadePS(PS_INPUT input, bool frontFace)
 
 	material.BaseColor = baseColor.xyz;
 
+#			if defined(MODELSPACENORMALS)
+	// A filtered model space normal is not a unit vector.
+	float3 coatWorldNormal = normalize(worldNormal);
+#			else
 	float3 coatWorldNormal = worldNormal;
+#			endif
 
 #			if !defined(LANDSCAPE) && !defined(LODLANDSCAPE)
 	[branch] if ((PBRFlags & PBR::Flags::Subsurface) != 0)
