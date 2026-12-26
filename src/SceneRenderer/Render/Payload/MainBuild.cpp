@@ -309,6 +309,8 @@ namespace SceneRenderer::Draws
 			void RegionAcquire(std::uint64_t a_key, std::uint32_t o);
 			void RegionRelease(std::uint64_t a_key, std::uint32_t o);
 			// A pair's share of the bundle, kept by count.
+			/** @brief The material's pairs that were refused its row are resolved again. */
+			void RetryRefused(std::uint32_t a_material);
 			void SetPairRegisters(ResidentRegion::Pair& a_pair, const std::array<std::uint64_t, 2>& a_registers);
 			void SetPairOwners(ResidentRegion::Pair& a_pair, std::uint32_t m, std::uint32_t p, const void* a_binding, const void* a_mask);
 			void AcquireOwner(const void* a_owner, const std::shared_ptr<const void>& a_held);
@@ -763,8 +765,10 @@ namespace SceneRenderer::Draws
 			return ~0u;
 		for (const std::uint64_t key : pairs->second) {
 			const auto q = static_cast<std::uint32_t>(key);
-			if (q != p && q < pipelineBlocks.size() && pipelineBlocks[q].setIndex != Lookups::kNone && pipelineBlocks[q].tables == a_material.tables && !RowServes(p, q))
-				return q;
+			if (q == p || q >= pipelineBlocks.size() || pipelineBlocks[q].setIndex == Lookups::kNone || !RowReadable(q, pipelineBlocks[q], a_material) || RowServes(p, q))
+				continue;
+			// A reader with other tables needs the layout of the pipeline the row is packed for, which may have no pair left.
+			return pipelineBlocks[q].tables == a_material.tables ? q : a_material.packedFor;
 		}
 		return ~0u;
 	}
@@ -777,7 +781,7 @@ namespace SceneRenderer::Draws
 			return;
 		if (state.written && state.tables != blocks.tables)
 			if (const std::uint32_t holder = RowHolder(m, p, state); holder != ~0u)
-				return WriteMaterialRow(m, holder, pipelineBlocks[holder], a_work);  // its own tables, so it has no other holder
+				return WriteMaterialRow(m, holder, pipelineBlocks[holder], a_work);  // the row's own tables, so it has no other holder
 		if (state.written)
 			for (std::size_t k = 0; k < key.size(); ++k)
 				a_work.keyMoved[k] += state.key[k] != key[k] ? 1u : 0u;
@@ -1069,16 +1073,22 @@ namespace SceneRenderer::Draws
 				unlist(r.pipelinePairs, static_cast<std::uint32_t>(a_key), pair.pipelineAt, &ResidentRegion::Pair::pipelineAt);
 				r.pairs.erase(found);
 				// Its pipeline may have held the material's row from these (RowHolder).
-				if (const auto left = r.materialPairs.find(static_cast<std::uint32_t>(a_key >> 32)); left != r.materialPairs.end())
-					for (const std::uint64_t other : left->second)
-						if (const auto waiting = r.pairs.find(other); waiting != r.pairs.end() && waiting->second.skip == static_cast<std::uint32_t>(Skip::Constants)) {
-							waiting->second.witness = 0;  // resolved again whatever the row looks like
-							r.freshPairs.push_back(other);
-						}
+				RetryRefused(static_cast<std::uint32_t>(a_key >> 32));
 			}
 		}
 		if (const auto state = r.pipelines.find(static_cast<std::uint32_t>(a_key)); state != r.pipelines.end() && --state->second.second == 0)
 			r.pipelines.erase(state);
+	}
+
+	void MainBuild::RetryRefused(std::uint32_t a_material)
+	{
+		auto& r = *region;
+		if (const auto left = r.materialPairs.find(a_material); left != r.materialPairs.end())
+			for (const std::uint64_t other : left->second)
+				if (const auto waiting = r.pairs.find(other); waiting != r.pairs.end() && waiting->second.skip == static_cast<std::uint32_t>(Skip::Constants)) {
+					waiting->second.witness = 0;  // resolved again whatever the row looks like
+					r.freshPairs.push_back(other);
+				}
 	}
 
 	void MainBuild::SetPairRegisters(ResidentRegion::Pair& a_pair, const std::array<std::uint64_t, 2>& a_registers)
@@ -1630,6 +1640,12 @@ namespace SceneRenderer::Draws
 		std::vector<std::uint32_t> movedPipelines;
 		MovedPipelines(movedPipelines);
 		const auto resolveStart = std::chrono::steady_clock::now();
+		// A pipeline without a set index holds no row (RowHolder), so the pairs it kept out may have one now.
+		for (const std::uint32_t p : movedPipelines)
+			if (pipelineBlocks[p].setIndex == Lookups::kNone)
+				if (const auto pairs = region->pipelinePairs.find(p); pairs != region->pipelinePairs.end())
+					for (const std::uint64_t key : pairs->second)
+						RetryRefused(static_cast<std::uint32_t>(key >> 32));
 		TracyCZoneN(pairsResolveZone, "CS.DCLF.BuildMain.Pairs.Resolve", true);
 		std::vector<std::uint64_t> check;
 		PairsToCheck(everyPair, movedPipelines, check);
