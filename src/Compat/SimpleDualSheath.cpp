@@ -26,7 +26,8 @@ namespace Compat::SimpleDualSheath
 			std::uint32_t ticks = 0;
 		};
 		std::mutex g_lock;
-		std::unordered_map<const RE::NiAVObject*, Reported> g_reported;
+		// Never destroyed: nothing may release engine objects while the process is torn down.
+		auto& g_reported = *new std::unordered_map<const RE::NiAVObject*, Reported>;
 		std::uint64_t g_shows = 0;
 
 		void Note(RE::NiAVObject* a_object, bool a_hidden)
