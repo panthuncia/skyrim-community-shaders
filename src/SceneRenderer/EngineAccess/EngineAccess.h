@@ -168,7 +168,6 @@ namespace SceneRenderer::Engine
 		inline constexpr Offset kShadowInsideMask{ { 415038 }, { 528093 } };        // std::uint32_t, 0x14338c90c: the shadow lights whose sphere holds the camera
 		inline constexpr Offset kLodFadeCutoff{ { 415264 }, { 528316 } };           // float, 0x1433dcfac: the shadow lights' UpdateCamera lodFade cutoff
 		inline constexpr Offset kTlsIndex{ { 415542 }, { 528600 } };                // std::uint32_t, 0x1435f0878: the executable's TLS index
-		inline constexpr Offset kTransformToMatrix{ { 106462 }, { 99814 } };        // FUN_1414aaf10: an NiTransform as the shaders' row-major matrix
 		inline constexpr Offset kLightingShader{ { 415094 }, { 528150 } };          // BSLightingShader*: the instance its constructor writes
 		inline constexpr Offset kImageSpaceManager{ { 414660 }, { 527731 } };       // ImageSpaceManager*; the HDR multiplier at +0xe0
 		inline constexpr Offset kHighDetailRange{ { 390958 }, { 513218 } };         // float[4]: the loaded grid's centre and half extents (FUN_141480ab0)
