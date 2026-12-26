@@ -23,6 +23,15 @@ runs:
           run: git config --system core.longpaths true
           shell: bash
 
+        # CMake compares Streamline's runtimes with the packaged ones when it configures.
+        - name: Fetch Streamline LFS assets
+          shell: pwsh
+          run: |
+              git -C extern/Streamline lfs pull
+              if ($LASTEXITCODE -ne 0) {
+                throw "Fetching Streamline's LFS assets failed with exit code $LASTEXITCODE"
+              }
+
         - name: Install CMake 4.x
           uses: lukka/get-cmake@v4.3.3
           with:
@@ -60,24 +69,30 @@ runs:
           with:
               arch: x64
 
-        # Export the installed SDK because the runner does not reload machine environment changes.
+        # The SDK's DXC ships with the mod and compiles its shaders on the player's machine, so its version is pinned: shader
+        # validation and every release use the same compiler.
         - name: Install and export Vulkan SDK
           shell: pwsh
           run: |
-              choco install vulkan-sdk -y --no-progress
-              if ($LASTEXITCODE -ne 0) {
-                throw "Vulkan SDK installation failed with exit code $LASTEXITCODE"
+              $version = '1.4.357.0'
+              $sha256 = '81f474711e9042f4cd22b31b2f7a8870db2e428b21586fb43dd80150be97310d'
+              $file = "vulkansdk-windows-X64-$version.exe"
+              $installer = Join-Path $env:RUNNER_TEMP $file
+              Invoke-WebRequest -Uri "https://sdk.lunarg.com/sdk/download/$version/windows/$file" -OutFile $installer
+              if ((Get-FileHash $installer -Algorithm SHA256).Hash -ne $sha256) {
+                throw "$file does not have the pinned SHA-256"
               }
 
-              $vulkanSdk = [Environment]::GetEnvironmentVariable('VULKAN_SDK', 'Machine')
-              if (-not $vulkanSdk -or -not (Test-Path $vulkanSdk)) {
-                $vulkanSdk = Get-ChildItem 'C:\VulkanSDK' -Directory -ErrorAction SilentlyContinue |
-                  Sort-Object Name -Descending |
-                  Select-Object -First 1 -ExpandProperty FullName
+              $vulkanSdk = "C:\VulkanSDK\$version"
+              $proc = Start-Process -FilePath $installer -Wait -PassThru -ArgumentList `
+                  '--root', $vulkanSdk, '--accept-licenses', '--default-answer', '--confirm-command', 'install'
+              if ($proc.ExitCode -ne 0) {
+                throw "Vulkan SDK installation failed with exit code $($proc.ExitCode)"
               }
               if (-not $vulkanSdk -or
                   -not (Test-Path (Join-Path $vulkanSdk 'Include\vulkan\vulkan.h')) -or
-                  -not (Test-Path (Join-Path $vulkanSdk 'Lib\vulkan-1.lib'))) {
+                  -not (Test-Path (Join-Path $vulkanSdk 'Lib\vulkan-1.lib')) -or
+                  -not (Test-Path (Join-Path $vulkanSdk 'Bin\dxcompiler.dll'))) {
                 throw "A complete Vulkan SDK installation could not be located"
               }
 

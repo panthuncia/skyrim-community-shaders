@@ -74,10 +74,6 @@ jobs:
                   persist-credentials: false
                   allow-unsafe-pr-checkout: ${{ github.event_name == 'pull_request_target' }}
 
-            - name: Fetch Streamline LFS assets
-              shell: pwsh
-              run: git -C extern/Streamline lfs pull
-
             - name: Setup Build Environment
               id: setup
               uses: ./.github/actions/setup-build-environment
@@ -357,10 +353,6 @@ jobs:
                   persist-credentials: false
                   allow-unsafe-pr-checkout: ${{ github.event_name == 'pull_request_target' }}
 
-            - name: Fetch Streamline LFS assets
-              shell: pwsh
-              run: git -C extern/Streamline lfs pull
-
             - name: Check for HLSL Changes
               id: check-hlsl
               uses: ./.github/actions/check-hlsl-changes
@@ -375,16 +367,7 @@ jobs:
             - name: Prepare shaders
               if: steps.check-hlsl.outputs.skip != 'true'
               uses: ./.github/actions/prepare-shaders
-            # DXC with SPIR-V codegen comes from Microsoft's release.
-            - name: Fetch DXC
-              if: steps.check-hlsl.outputs.skip != 'true'
-              shell: pwsh
-              run: |
-                  $zip = Join-Path $env:RUNNER_TEMP 'dxc.zip'
-                  Invoke-WebRequest -Uri 'https://github.com/microsoft/DirectXShaderCompiler/releases/download/v1.9.2609/dxc_2026_09_29.zip' -OutFile $zip
-                  Expand-Archive -Path $zip -DestinationPath (Join-Path $env:RUNNER_TEMP 'dxc')
-
-            # Every shader and variant, to SPIR-V and to DXIL.
+            # Every shader and variant, to SPIR-V and to DXIL, with the Vulkan SDK's DXC, which is the one that ships.
             # --shader-dir stays on build/ALL: prepare-shaders always populates
             # the ALL preset; inputs.cmake-preset only selects the C++ tier.
             - name: Validate shader compilation
@@ -392,14 +375,14 @@ jobs:
               shell: bash
               run: |
                   set -o pipefail
-                  python tools/validate-shaders.py --shader-dir build/ALL/aio/Shaders --dxc "$RUNNER_TEMP/dxc/bin/x64/dxc.exe" | tee build/shader-validation.log
+                  python tools/validate-shaders.py --shader-dir build/ALL/aio/Shaders | tee build/shader-validation.log
 
             # The binding macros' samples (Common/OrgResources.hlsli) and the push block's size. prepare-shaders made the
             # package/Shaders/ORGModuleServices copy the shaders include.
             - name: Check dual-target shaders
               if: steps.check-hlsl.outputs.skip != 'true'
               shell: bash
-              run: python tools/check-dual-target-shaders.py --dxc "$RUNNER_TEMP/dxc/bin/x64/dxc.exe"
+              run: python tools/check-dual-target-shaders.py
 
             - name: Upload shader validation logs
               if: failure() && steps.check-hlsl.outputs.skip != 'true'

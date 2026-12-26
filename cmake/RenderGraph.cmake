@@ -205,8 +205,8 @@ foreach(_dll IN ITEMS dxcompiler.dll dxil.dll)
 endforeach()
 if(NOT CS_DXC_RUNTIME_DLLS)
     message(
-        WARNING
-        "Render graph: VULKAN_SDK has no dxcompiler.dll; runtime SPIR-V compilation will be unavailable in game"
+        FATAL_ERROR
+        "VULKAN_SDK (${_vulkan_sdk}) has no dxcompiler.dll, without which no shader compiles in game"
     )
 endif()
 
