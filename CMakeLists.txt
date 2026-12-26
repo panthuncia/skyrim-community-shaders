@@ -102,7 +102,7 @@ option(
     "Compile out every Tracy zone, the render graph's too, so the plugin links no Tracy client and opens no socket. Needs TRACY_SUPPORT=OFF."
     OFF
 )
-# Nsight Perf (Developer Tools' GPU counters; both NvPerf backends). On by default with the SDK BasicRenderer ships, when
+# Nsight Perf (Developer Tools' GPU counters). On by default with the SDK BasicRenderer ships, when
 # this checkout sits in SARP; otherwise opt in with NVPERF_SDK_ROOT.
 set(_NVPERF_DEFAULT_ROOT "${CMAKE_SOURCE_DIR}/../../BasicRenderer/ThirdParty/NVPerf")
 if(EXISTS "${_NVPERF_DEFAULT_ROOT}/include/nvperf_host.h")
@@ -363,16 +363,15 @@ if(DEVBENCH_BRIDGE)
 endif()
 
 # Nsight Perf: NVPERF_SUPPORT with NVPERF_SDK_ROOT (by default the SDK BasicRenderer ships, when present). The SDK is a
-# login-gated NVIDIA download, so it is never fetched. One SDK drives both NvPerf backends: the D3D11 one builds with
-# NVPERF_ENABLED; the Vulkan one also needs the render graph (cmake/RenderGraph.cmake), whose OpenRenderGraph
-# Telemetry/NvPerfCapture links the same SDK (NVPerf::Host, ORG_ENABLE_NVPERF). nvperf_grfx_host.dll is delay-loaded
+# login-gated NVIDIA download, so it is never fetched. The backend builds with NVPERF_ENABLED, on OpenRenderGraph's
+# Telemetry/NvPerfCapture, which links the same SDK (NVPerf::Host, ORG_ENABLE_NVPERF). nvperf_grfx_host.dll is delay-loaded
 # and installed once, in CommunityShaders/bin beside the DXVK DLLs; NvPerf loads it by path before the first call, so
 # the plugin still loads where the file is absent.
 set(CS_NVPERF_DLL)
 if(NVPERF_SUPPORT)
     find_path(
         NVPERF_INCLUDE_DIR
-        nvperf_d3d11_target.h
+        nvperf_host.h
         PATHS "${NVPERF_SDK_ROOT}/include"
         NO_DEFAULT_PATH
     )
@@ -392,7 +391,7 @@ if(NVPERF_SUPPORT)
         message(
             FATAL_ERROR
             "NVPERF_SUPPORT is ON but NVPERF_SDK_ROOT ('${NVPERF_SDK_ROOT}') lacks the Nsight Perf SDK: "
-            "need include/nvperf_d3d11_target.h (${NVPERF_INCLUDE_DIR}), "
+            "need include/nvperf_host.h (${NVPERF_INCLUDE_DIR}), "
             "nvperf_grfx_host.lib (${NVPERF_LIBRARY}) and bin/x64/nvperf_grfx_host.dll (${NVPERF_DLL})"
         )
     endif()
@@ -425,28 +424,6 @@ if(NVPERF_SUPPORT)
     set(ORG_NVPERF_ROOT "${NVPERF_SDK_ROOT}" CACHE PATH "" FORCE)
 else()
     set(ORG_ENABLE_NVPERF OFF CACHE BOOL "" FORCE)
-endif()
-
-# GPUPerfAPI (AMD's counters: the GPU counter profiler's GPA backends, src/Features/RemoteControl/Gpa*.cpp). Its MIT
-# headers are fetched at configure time, so the backends always build; its DLLs load at run time from
-# CommunityShaders/bin (or CS_GPA_DIR), and a missing DLL only leaves AMD counters unavailable. GPA_RUNTIME_DIR: a release's
-# bin folder (https://github.com/GPUOpen-Tools/gpu_performance_api/releases, 4.4.x) whose DLLs are staged and installed there.
-include(cmake/GPUPerfAPI.cmake)
-target_include_directories(${PROJECT_NAME} PRIVATE "${GPA_INCLUDE_DIR}")
-set(GPA_RUNTIME_DIR "" CACHE PATH "GPUPerfAPI release bin folder whose DLLs are installed beside DXVK's (optional)")
-set(CS_GPA_DLLS)
-if(GPA_RUNTIME_DIR)
-    foreach(_gpa_dll IN ITEMS GPUPerfAPIDX11-x64.dll GPUPerfAPIVK-x64.dll)
-        if(NOT EXISTS "${GPA_RUNTIME_DIR}/${_gpa_dll}")
-            message(FATAL_ERROR "GPA_RUNTIME_DIR ('${GPA_RUNTIME_DIR}') lacks ${_gpa_dll}")
-        endif()
-        list(APPEND CS_GPA_DLLS "${GPA_RUNTIME_DIR}/${_gpa_dll}")
-    endforeach()
-    install(
-        FILES ${CS_GPA_DLLS}
-        DESTINATION SKSE/Plugins/CommunityShaders/bin
-        COMPONENT DXVK
-    )
 endif()
 
 # OpenRenderGraph on CS's own Vulkan or D3D12 device. Every build has it.
@@ -1127,7 +1104,7 @@ if(AUTO_PLUGIN_DEPLOYMENT OR AIO_ZIP_TO_DIST)
     # Every runtime PREPARE_AIO stages into bin (DXC and NvPerf too): the cleanup removes what is not listed, and the staging
     # then copies it again with a fresh timestamp each build, which changes the render graph's compiler fingerprint (the
     # DLL's write time) and so every ORG shader cache key.
-    foreach(_runtime_file IN LISTS _DXVK_RUNTIME_DLLS _SL_FORK_DLLS CS_DXC_RUNTIME_DLLS CS_NVPERF_DLL CS_GPA_DLLS AFTERMATH_RUNTIME_DLL)
+    foreach(_runtime_file IN LISTS _DXVK_RUNTIME_DLLS _SL_FORK_DLLS CS_DXC_RUNTIME_DLLS CS_NVPERF_DLL AFTERMATH_RUNTIME_DLL)
         get_filename_component(_runtime_name "${_runtime_file}" NAME)
         file(APPEND "${_runtime_paths_file}" "SKSE/Plugins/CommunityShaders/bin/${_runtime_name}\n")
     endforeach()
@@ -1240,7 +1217,7 @@ if(AUTO_PLUGIN_DEPLOYMENT OR AIO_ZIP_TO_DIST)
             -Src "${DXVK_BUILD_DIR}"
             -Dst "${_aio_runtime_dir}"
     )
-    foreach(_dxc IN LISTS CS_DXC_RUNTIME_DLLS CS_NVPERF_DLL CS_GPA_DLLS AFTERMATH_RUNTIME_DLL)
+    foreach(_dxc IN LISTS CS_DXC_RUNTIME_DLLS CS_NVPERF_DLL AFTERMATH_RUNTIME_DLL)
         list(APPEND _prepare_aio_cmds COMMAND ${CMAKE_COMMAND} -E copy_if_different "${_dxc}" "${_aio_runtime_dir}/")
     endforeach()
 
@@ -1293,7 +1270,6 @@ if(AUTO_PLUGIN_DEPLOYMENT OR AIO_ZIP_TO_DIST)
             ${_AIO_PACKAGE_FILES}
             ${CS_DXC_RUNTIME_DLLS}
             ${CS_NVPERF_DLL}
-            ${CS_GPA_DLLS}
             ${CMAKE_SOURCE_DIR}/cmake/CleanupStaleEntries.cmake
     )
 

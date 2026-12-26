@@ -43,8 +43,8 @@ public:
 	void TriggerCapture();
 	/** @brief Captures with the configured frame count after checking disk space, as the panel's button does. @return False when it could not start. */
 	bool CaptureNow() { return TriggerConfiguredCapture(); }
-	/** @brief Turns capture on or off for the next start, forcing frame annotations on while it is on and restoring them after. */
-	void SetCaptureEnabled(bool a_enabled);
+	/** @brief Turns capture on or off for the next start. */
+	void SetCaptureEnabled(bool a_enabled) { enableRenderDocCapture = a_enabled; }
 	void TriggerMultiFrameCapture(uint32_t a_frameCount);
 	/** @brief Starts a capture of everything until EndSpan. Call it on the thread that submits. */
 	void BeginSpan();

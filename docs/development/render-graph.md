@@ -243,74 +243,30 @@ report (`ORG_BLOCK_REPORT`) after several loads, it would let go of one more 64 
 What follows from it: a block with one such resource in it is never given back. Allocate large, long-lived written resources early
 and together, and don't count on compaction to free what lies next to them.
 
-## GPU timing in the profiling window
-
-The profiling window's D3D11 timers are timestamp query pairs, which DXVK writes at
-`VK_PIPELINE_STAGE_ALL_COMMANDS_BIT`: each one is written once everything submitted before it has finished.
-Inside one DXVK command list, a pair therefore measures exactly the GPU work between them. A pair whose
-two halves land in **different submissions** also counts the time the queue sat idle between them,
-waiting for the CPU to submit the second one. How long that is depends on how far the CPU is behind the
-GPU, not on the pass.
-
-Measured on the auto-loaded save (FSR at 2560x1440 to 3840x2160). The old `Upscaling::Upscale` timer
-bracketed the Streamline evaluation, which is submitted as its own command buffer after DXVK flushes:
-
-| | D3D11 pair around the evaluation | Timestamps inside the evaluation buffer |
-| --- | --- | --- |
-| DCLF off | 4.77 ms | 1.87 ms |
-| DCLF on | 2.09 ms | 1.91 ms |
-
-With DCLF off the render thread is further behind the GPU, so the queue waits longer for the next command
-list. `LightLimitFix::RenderGraphCull`, a D3D11 timer around the graph's epoch, had the same problem
-(0.21 ms and 0.58 ms against 0.02 ms of graph work).
-
-Where the timings come from now:
-
--   Work submitted outside DXVK's command lists is timed inside its own command buffers, never by a D3D11
-    pair around it. Render-graph passes report through the graph's statistics
-    (`<Feature>::<segment> / <pass>`), the upscaler's evaluate among them.
--   The DXVK fork exports `dxvkGetSubmissionCounter`, the immediate context's count of command lists it has
-    submitted. The profiler reads it at each timer's begin and end, and flags a timer whose halves landed
-    in different submissions. Implicit flushes cause this too: `Skylighting::OcclusionMask` renders the
-    engine's precipitation mask, thousands of draws, and DXVK flushes partway through it in about 90% of
-    frames. The window marks a timer with `*` when most of its recent samples were split (GPU mode only).
-    `CS_PROFILER_LOG` prints `[split N%]`.
--   The reverse also happens. DXVK moves a copy or clear into the current command list's init buffer when
-    none of its resources has been used in that list yet (`prepareOutOfOrderTransfer`), so it runs before
-    every timestamp in the list. A D3D11 timer around such an operation reads about zero, and the
-    operation's time appears in no timer. The copy of the upscaler's output into `kMAIN`, the first
-    operation after the interop flush, is one (estimated from bandwidth at about 0.1 ms at 4K, not measured), so it has no timer.
-
 ## GPU timers from the graph
 
-The end state has no D3D11 and no DXVK, so every GPU timer must come from the graph's own timestamp queries (ORG's statistics
-service on BasicRHI query pools). `src/RenderGraph/GpuTimingSource.{h,cpp}` is that source. One switch picks it; the
-D3D11/DXVK path stays the default in guest mode.
+Every GPU timer comes from the graph's own timestamp queries (ORG's statistics service on BasicRHI query pools). The profiler
+and the event timers read them.
 
--   `CS_GPU_TIMERS=graph`. The profiler (`Profiler.cpp`) makes no D3D11 query and needs no D3D11 device. Its `BeginPass` /
-    `EndPass` ranges keep their CPU times. The graph's passes report exactly as before, through `AddExternalSample`, and are
-    averaged over the frames since the last collection. While D3D11 work remains, its ranges show no GPU time here: the
-    window's GPU total is the graph's work only. `CS_GPU_EVENT_TIMERS` logs the graph's ranges per Present instead of the engine's
-    events: `[GpuEvents] graph N frames ...` with the graphics queue's span from the first graph range to the last, each queue's
-    time inside graph ranges, then per range the inclusive and self (along its queue) time and calls. `dclf:gpu-window` windows work
-    the same way. `CS_GPU_LOAD` becomes a compute pass at the Present anchor (`GpuLoadPass.cpp`, same shader arithmetic).
+-   The profiler (`Profiler.cpp`, behind the profiling window and the performance overlay): the graph's passes report through
+    `AddExternalSample` as `<Feature>::<segment> / <pass>`, the upscaler's evaluate among them. Its `BeginPass` / `EndPass` ranges
+    have CPU times only.
+-   `CS_GPU_EVENT_TIMERS=<frames>` (`src/RenderGraph/GpuTimingSource.{h,cpp}`) logs the graph's ranges per Present:
+    `[GpuEvents] graph N frames ...` with the graphics queue's span from the first graph range to the last, each queue's
+    time inside graph ranges, then per range the inclusive and self (along its queue) time and calls. `org:gpu-window` windows work
+    the same way. `CS_GPU_LOAD` adds a compute pass at the Present anchor (`GpuLoadPass.cpp`) as a fixed load.
 
 Each epoch submission (`MarkEpoch`) records its host frame, the Present it belongs to and the CPU time. The completed-frame callback
 adds that host frame's timestamp pairs (`IStatisticsService::GetCompletedTimestamps`: passes, barrier batches of kept recordings,
 sub-ranges) to the Present. A Present is handed on once every epoch submitted in it has completed (given up after 32 Presents).
 
-What the graph source cannot see, compared with the DXVK trace:
+What the graph source cannot see:
 
--   DXVK's own command lists. While the engine still draws through D3D11, the time between graph ranges is D3D11 work, not idle.
 -   Work the graph does not time: barrier batches (timed only in recordings kept across frames), the kept recordings
     themselves unless `CS_ORG_RECORDING_TIMESTAMPS=1`, upload lists, the present and the presenter's blit.
 -   The exact queue submission time. The graph knows when the render thread submitted the epoch, which is no later than the
     queue submission, so it still bounds the GPU-to-CPU clock offset but less tightly. BasicRHI enables
-    `VK_EXT_calibrated_timestamps` only for Tracy and does not expose it, so there is no exact calibration yet.
--   The flush type and the app, CS thread and queue times of each DXVK submission.
-
-Remaining DXVK dependency of the timers and diagnostics: `dxvkGetSubmissionCounter` (the profiler's split flag).
-`CS_PASS_SKIP`, `CS_GPU_OP_PROBE` and `CS_GPU_EVENT_STATS` hook or query the D3D11 context and have no graph equivalent.
+    `VK_EXT_calibrated_timestamps` only for Tracy and does not expose it, so there is no exact calibration.
 
 ## Frame anchors: attaching feature passes
 
@@ -652,16 +608,13 @@ passes on ORG render passes.
 
 ## ImGui on the graph
 
-In graph mode, CS's ImGui frames are drawn by a render-graph pass instead of `imgui_impl_dx11`
-(OMS's `ORGModuleServices/ImGui/ImGuiBackend.h`, behind CS's adapter `src/RenderGraph/ImGuiBasicRHI.{h,cpp}`, chosen in
-`src/Menu/ImGuiRenderer.{h,cpp}`).
+CS's ImGui frames are drawn by a render-graph pass (OMS's `ORGModuleServices/ImGui/ImGuiBackend.h`, behind CS's adapter
+`src/RenderGraph/ImGuiBasicRHI.{h,cpp}`, run by `src/Menu/ImGuiRenderer.{h,cpp}`).
 
--   **When.** `imgui_impl_dx11` draws the first frames: the graph starts after the menu. Once the runtime is active with the
-    `Overlay` anchor's epoch (reserved in `Menu::Init`), the next `NewFrame` shuts the D3D11 backend down and installs the
-    graph's. ImGui then creates its textures again for it. If the graph fails or a frame cannot be drawn, the D3D11 backend is
-    installed again for the rest of the session.
--   **Target.** The render target bound when the overlay draws. That is the engine's framebuffer (`EngineTarget(kFRAMEBUFFER)`),
-    or HDR's UI texture, which is imported as `cs.imgui.target`. A new target refreshes the client.
+-   **When.** `Menu::Init` installs the backend. The first `NewFrame` with the render graph running declares its pipeline and its
+    client. A failure is fatal.
+-   **Target.** The interface's target (`Engine::UiTargets`): the engine's framebuffer, or HDR's UI texture. HDR's switch makes a
+    new registration, and no overlay is drawn until a revision adopts it.
 -   **Textures.** ImGui's own textures use 1.92's protocol (`RendererHasTextures`):
     - The font atlas pages are BasicRHI textures that the backend creates, updates by rectangle and destroys. The graph does
       not track them: the pass records their copies and barriers itself, and the shaders read them by descriptor index.
@@ -967,10 +920,9 @@ commas) is read with `Switches::List`: each item trimmed, empty items left out, 
 | `CS_ORG_ENGINE_DRAW_TAP=1` | Graph modes: an engine draw no port takes (it is dropped) is a tap error instead of a log line. |
 | `CS_ORG_ENGINE_CENSUS_TAP=0` | Graph modes: a game draw outside the engine's draw functions is logged instead of being a tap error. |
 | `CS_ORG_ALIAS_LOG=1` | Log every alias plan's placements, ranks and exclusions (ORG's `autoAliasEnableLogging`), and each pair of one graph's transients that share memory (`Persistent alias overlap: ...`). Each plan line names its epoch and whether it runs in DXVK's stream (`inHostStream`); `Persistent alias epoch N: ... queue slots=...` lists the queues its batches use. The epochs share alias pools; the runtime's alias ledger orders their transients (`GraphHost::SetPrivateAliasEpochs` keeps an epoch out). |
-| `CS_GPU_LOAD=<groups>` | A synthetic GPU load of that many groups each frame (`GpuEventTimers`; a graph pass at the Present anchor with `CS_GPU_TIMERS=graph`). |
+| `CS_GPU_LOAD=<groups>` | A synthetic GPU load of that many groups each frame, a graph pass at the Present anchor (`GpuLoadPass`). |
 | `CS_GPU_EVENT_TIMERS=<frames>` | Log the GPU event timers every that many frames ("GPU timers from the graph"). |
-| `CS_GPU_TIMERS=graph` | GPU timers from the render graph alone ("GPU timers from the graph"): the profiler makes no D3D11 query, its D3D11 ranges keep CPU times only, `CS_GPU_EVENT_TIMERS` logs the graph's ranges (`[GpuEvents] graph ...`), and `CS_GPU_LOAD` runs as a graph pass at the Present anchor. Default `d3d11`. |
-| `CS_PROFILER_LOG=<frames>` | Log the profiling window's rolling averages every that many collected frames, sorted by cost, with `[split N%]` on timers that straddle DXVK submissions. For comparing two configurations from their logs. |
+| `CS_PROFILER_LOG=<frames>` | Log the profiling window's rolling averages every that many collected frames, sorted by cost. For comparing two configurations from their logs. |
 
 Every `CS_*` switch can also be set in the switches file `CommunityShaders-DCLF.ini`, or in `CommunityShaders.env`, both beside
 `CommunityShaders.log` (`Documents\My Games\Skyrim Special Edition\SKSE`): one `NAME=value` per line, `#` for comments, read

@@ -4,20 +4,16 @@
 
 #include "Globals.h"
 #include "Menu.h"
-#include "Menu/ImGuiRenderer.h"
 #include "Menu/ThemeManager.h"
-#include "EnginePorts/Engine.h"
 #include "Utils/D3D.h"
 #include "Utils/FileSystem.h"
 
 #include <algorithm>
 #include <array>
 #include <atomic>
-#include <chrono>
 #include <cmath>
 #include <filesystem>
 #include <stb_image.h>
-#include <thread>
 #include <vector>
 
 namespace Util
@@ -39,8 +35,8 @@ namespace Util
 		};
 
 		/**
-		 * @brief One single-level view per mip of an icon, owned by the icon's full view through D3D private data. With the render
-		 * graph's ImGui (CS_ORG_IMGUI=1) it also keeps the icon's pixels until its ORG copy is made (OrgBinding).
+		 * @brief One single-level view per mip of an icon, owned by the icon's full view through D3D private data. It also keeps the
+		 * icon's pixels until its ORG copy is made (OrgBinding).
 		 */
 		class IconMipViews final : public IUnknown
 		{
@@ -217,8 +213,7 @@ namespace Util
 			if (holder->views[i])
 				holder->views[i]->SetPrivateData(kIconLevelGuid, sizeof(tag), &tag);
 		}
-		if (::RenderGraph::Engine::GraphMode())
-			holder->levels = std::move(levels);
+		holder->levels = std::move(levels);
 		(*out_srv)->SetPrivateDataInterface(kIconMipViewsGuid, holder);
 		holder->Release();  // The view keeps its own reference
 
@@ -385,10 +380,6 @@ namespace Util::IconLoader
 
 			logger::info("LoadThemeSpecificIcons: Checking for custom icons in theme '{}' at path: {}", selectedTheme, themeIconsPath.string());
 
-			ID3D11DeviceContext* context = globals::d3d::context;
-			if (context)
-				context->Flush();
-
 			int iconsOverridden = 0;
 
 			for (const auto& iconDef : iconDefs) {
@@ -427,22 +418,9 @@ namespace Util::IconLoader
 		}
 
 		ID3D11Device* device = globals::d3d::device;
-		ID3D11DeviceContext* context = globals::d3d::context;
-		if (!device || !context) {
-			logger::warn("InitializeMenuIcons: D3D device or context is null");
+		if (!device) {
+			logger::warn("InitializeMenuIcons: D3D device is null");
 			return false;
-		}
-
-		// Flush and wait for GPU idle before releasing textures
-		context->Flush();
-		winrt::com_ptr<ID3D11Query> eventQuery;
-		D3D11_QUERY_DESC queryDesc = { D3D11_QUERY_EVENT, 0 };
-		if (SUCCEEDED(device->CreateQuery(&queryDesc, eventQuery.put()))) {
-			context->End(eventQuery.get());
-			BOOL queryData = FALSE;
-			for (int i = 0; i < 1000 && context->GetData(eventQuery.get(), &queryData, sizeof(BOOL), 0) != S_OK; i++) {
-				std::this_thread::sleep_for(std::chrono::milliseconds(1));
-			}
 		}
 
 		std::string basePath = Util::PathHelpers::GetIconsPath().string() + "\\";

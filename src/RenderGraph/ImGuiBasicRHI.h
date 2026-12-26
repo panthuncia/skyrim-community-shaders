@@ -54,9 +54,6 @@ namespace ImGuiBasicRHI
 	/** @brief Stops being the backend. Every texture is destroyed, and ImGui recreates them for the next backend. */
 	void Shutdown();
 
-	/** @brief Whether Init ran and Shutdown did not. */
-	bool Installed();
-
 	/** @brief Destroys every ImGui texture, so ImGui recreates them next frame, such as after a font reload. */
 	void InvalidateTextures();
 

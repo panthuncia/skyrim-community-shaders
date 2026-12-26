@@ -383,7 +383,7 @@ stage.
 position does not come from a conditional load. A guarded position load made every pulled stage send all its triangles to the
 rasteriser (`package/Shaders/Common/DCLFVertexPull.hlsli`).
 
-**Check.** Pipeline statistics: primitives in against primitives culled. AMD's GPU counters (`CS_GPA=1`) show it per pass.
+**Check.** Pipeline statistics: primitives in against primitives culled.
 
 ## Precision
 

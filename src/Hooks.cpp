@@ -2,11 +2,9 @@
 #include "Snapshot/Holders.h"
 #include "Features/CameraLatencyFix/LateLook.h"
 #include "Features/Upscaling/ExternalLimits.h"
-#include "GpuFrameTimer.h"
 #include "Snapshot/EngineReads.h"
 
 #include "CSEditor/EditorWindow.h"
-#include "GpuEventTimers.h"
 #include "HangWatchdog.h"
 #include "EnginePorts/Constants/EngineConstants.h"
 #include "EnginePorts/Engine.h"
@@ -18,6 +16,7 @@
 #include "EnginePorts/Tripwire/ForeignDraws.h"
 #include "EnginePorts/Tripwire/Tripwire.h"
 #include "RenderGraph/Fatal.h"
+#include "RenderGraph/GpuLoadPass.h"
 #include "RenderGraph/GpuTimingSource.h"
 #include "ShaderTools/BSShaderHooks.h"
 #include "ShaderTools/LegacyGraphicsCompatibility.h"
@@ -421,7 +420,7 @@ struct IDXGISwapChain_Present
 			ZoneScopedN("CS.Present.Begin");
 			GpuTimingSource::OnPresent();
 			HangWatchdog::OnPresent();
-			GpuEventTimers::OnPresent();
+			GpuLoadPass::OnPresent();
 		}
 
 		// DLSS-G on Vulkan requires SyncInterval 0.
@@ -484,8 +483,6 @@ struct IDXGISwapChain_Present
 			const bool queuedPresent = !holdsPresent && RenderGraphRuntime::Get().QueuesPresent();
 			if (!queuedPresent)
 				RenderGraphRuntime::Get().DrainSubmissions("the present", true);
-			GpuEventTimers::BeginEvent("mark before native present");
-			GpuEventTimers::EndEvent();
 			// A load without a loading menu (or a re-entry), held until Drawcall Limit Fix draws its objects: the previous frame
 			// stays on screen. The frame's work is sent on as a present would send it. Not with frame generation, which presents
 			// itself.
@@ -501,13 +498,10 @@ struct IDXGISwapChain_Present
 			// the next frame on.
 			RenderGraph::Engine::Tripwire::ForeignDraws::ComposeNative();
 			RenderGraph::Engine::Tripwire::ForeignDraws::ServePresentedShot();
-			GpuFrameTimer::EndFrame();
 			// The present is queued: the submission thread makes and stamps it (FrameTiming).
 			const auto presented = a_present(sc, si, f);
 			// Queued driver frees. A present the render thread did not make (a menu's, a loading screen's) frees some here.
 			RenderGraph::Engine::Native::FreeSlice::AfterPresent(!RenderGraph::Engine::Native::RenderThread::InRoutedRender());
-			GpuEventTimers::BeginEvent("mark after native present");
-			GpuEventTimers::EndEvent();
 			return presented;
 		};
 
@@ -533,7 +527,6 @@ struct IDXGISwapChain_Present
 
 		// A chain that returned without presenting (occluded, a failed frame generation present).
 		queueFrameEnd();
-		GpuFrameTimer::BeginFrame();
 		if (!Streamline::PresentMarkersOnSubmit())
 			streamline->SetPCLMarker(Streamline::PclMarker::PresentEnd);
 
@@ -601,7 +594,6 @@ struct IDXGISwapChain_Present
 		{
 			ZoneScopedN("CS.Present.Reset");
 			FrameTiming::RegisterThread(FrameTiming::Thread::Render);
-			GpuEventTimers::PassSkipAfterPresent();
 			globals::state->Reset();
 		}
 		// The test runner's render side: the render frame count, the live-image shots, the exit. Not a feature's: it runs with every
@@ -612,8 +604,6 @@ struct IDXGISwapChain_Present
 		FrameRecorder::OnPresentEnd();
 
 		GpuCounters::OnPresentEnd();
-
-		TracyD3D11Collect(globals::state->tracyCtx);
 
 		return retval;
 	}
@@ -1422,8 +1412,6 @@ namespace Hooks
 		Aftermath::Enable();
 
 		RenderGraph::Engine::Native::CheckStartup();
-		// AMD's counter library must exist before the device's queues (only when a capture is asked for at startup).
-		GpuCounters::BeforeDeviceCreation();
 		if (!globals::features::upscaling.loaded) {
 			logger::info("Hooking D3D11CreateDeviceAndSwapChain");
 			SKSE::PatchIAT(hk_D3D11CreateDeviceAndSwapChain, "d3d11.dll", "D3D11CreateDeviceAndSwapChain");

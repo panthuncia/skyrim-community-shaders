@@ -12,7 +12,6 @@
 #include <string_view>
 #ifdef TRACY_ENABLE
 #	include <Tracy/Tracy.hpp>
-#	include <Tracy/TracyD3D11.hpp>
 #endif
 
 struct SharedLighting;
@@ -383,21 +382,6 @@ public:
 	 */
 	static bool IsFeatureKnown(const std::string& shortName, REL::Version* outVersion = nullptr);
 
-	// Injected once from State after TracyD3D11Context is created so ForEachLoadedFeature
-	// can emit GPU timer zones without pulling in State headers here.
-#ifdef TRACY_ENABLE
-	inline static TracyD3D11Ctx s_tracyCtx = nullptr;
-	// Per-feature GPU zones are a D3D11 query pair each, so they are opt-in (CS_FEATURE_GPU_ZONES=1).
-	inline static bool s_tracyGpuZones = false;
-
-	/** @brief Sets the Tracy GPU context and whether ForEachLoadedFeature puts a GPU zone on each feature. */
-	static void SetTracyCtx(TracyD3D11Ctx ctx, bool a_gpuZones) noexcept
-	{
-		s_tracyCtx = ctx;
-		s_tracyGpuZones = a_gpuZones;
-	}
-#endif
-
 	/** @brief Writes "<a_shortName>::<a_method>" into a_buffer without allocating, truncating to fit; returns a_buffer. */
 	static const char* FormatZoneName(std::span<char> a_buffer, std::string_view a_shortName, std::string_view a_method) noexcept
 	{
@@ -414,65 +398,38 @@ public:
 		return a_buffer.data();
 	}
 
-	// Debugger events (D3D11 BeginEvent/EndEvent) around the GPU-emitting callbacks below. Injected by
-	// State, like the Tracy context. Begin returns whether it began an event, which it does only while
-	// events are wanted (a capture tool is attached, or Frame Annotations is on). A begun event also
-	// opens a Tracy zone of the same name while Tracy records.
-	using GpuEventBegin = bool (*)(std::string_view);
-	using GpuEventEnd = void (*)();
-	inline static GpuEventBegin s_beginGpuEvent = nullptr;
-	inline static GpuEventEnd s_endGpuEvent = nullptr;
-
 	inline static thread_local bool t_defaultCallbackRan = false;
-
-	/** @brief Sets (or with nulls, clears) the debugger event callbacks used by ForEachLoadedFeature. */
-	static void SetGpuEventCallbacks(GpuEventBegin a_begin, GpuEventEnd a_end) noexcept
-	{
-		s_beginGpuEvent = a_begin;
-		s_endGpuEvent = a_end;
-	}
 
 	/**
 	 * @brief Invokes a callback on every loaded feature with optional Tracy profiling.
 	 * @param methodName Label for the Tracy zone (e.g. "Reset", "Prepass").
 	 * @param callback Callable receiving a Feature* for each loaded feature.
-	 * @param emitGpuZone When true, also emits a debugger event (Nsight, RenderDoc, PIX) named
-	 * "<feature>::<method>", and a Tracy GPU zone when CS_FEATURE_GPU_ZONES=1. Only for the frame callbacks, on the render thread:
-	 * a feature whose callback is the empty default is skipped after its first call, with no event or zone.
+	 * @param skipDefault Only for the frame callbacks, on the render thread: a feature whose callback is the empty default is
+	 * skipped after its first call, with no zone.
 	 */
 	template <typename Func>
-	static inline void ForEachLoadedFeature(std::string_view methodName, Func&& callback, bool emitGpuZone = false)
+	static inline void ForEachLoadedFeature([[maybe_unused]] std::string_view methodName, Func&& callback, bool skipDefault = false)
 	{
 		const auto& features = GetFeatureList();
 		// One per call site, since each passes its own lambda type.
 		static std::vector<std::uint8_t> s_defaultOnly;
-		if (emitGpuZone && s_defaultOnly.size() != features.size())
+		if (skipDefault && s_defaultOnly.size() != features.size())
 			s_defaultOnly.assign(features.size(), 0);
 		for (std::size_t i = 0; i < features.size(); ++i) {
 			auto* feature = features[i];
-			if (!feature->loaded || (emitGpuZone && s_defaultOnly[i]))
+			if (!feature->loaded || (skipDefault && s_defaultOnly[i]))
 				continue;
 #ifdef TRACY_ENABLE
 			const bool tracy = TracyIsConnected;
-#else
-			constexpr bool tracy = false;
-#endif
-			const bool wantEvent = emitGpuZone && s_beginGpuEvent && s_endGpuEvent;
 			char name[128];
-			if (wantEvent || tracy)
+			if (tracy)
 				FormatZoneName(name, feature->GetShortName(), methodName);
-			const bool gpuEvent = wantEvent && s_beginGpuEvent(name);
-#ifdef TRACY_ENABLE
-			// The debugger event already opened a zone of this name.
-			ZoneTransientN(___tracy_feature_zone, name, tracy && !gpuEvent);
-			TracyD3D11ZoneTransientS(s_tracyCtx, ___tracy_d3d11_feature_zone, name, 0, tracy && emitGpuZone && s_tracyGpuZones && s_tracyCtx != nullptr);
+			ZoneTransientN(___tracy_feature_zone, name, tracy);
 #endif
 			t_defaultCallbackRan = false;
 			callback(feature);
-			if (emitGpuZone && t_defaultCallbackRan)
+			if (skipDefault && t_defaultCallbackRan)
 				s_defaultOnly[i] = 1;
-			if (gpuEvent)
-				s_endGpuEvent();
 		}
 	}
 };

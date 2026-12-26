@@ -9,6 +9,7 @@
 
 #include "DxvkLoader.h"
 #include "Features/RemoteControl/GpuCountersHost.h"
+#include "RenderGraph/Backend.h"
 
 #include <algorithm>
 #include <array>
@@ -141,11 +142,6 @@ namespace GpuCounters
 		return label;
 	}
 
-	namespace
-	{
-		std::atomic<bool> g_rangesActive{ false };
-	}
-
 	namespace detail
 	{
 		std::string ToUtf8(const std::filesystem::path& a_path)
@@ -161,7 +157,7 @@ namespace GpuCounters
 
 		bool IsTimeMetric(const MetricRequest& a_metric)
 		{
-			return a_metric.name == "gpu__time_duration" || a_metric.name == "GPUTime" || a_metric.name == "GpuTime";
+			return a_metric.name == "gpu__time_duration" || a_metric.name == "GpuTime";
 		}
 
 		bool NameMatches(std::string_view a_filter, std::string_view a_name)
@@ -177,14 +173,9 @@ namespace GpuCounters
 			return found == a_filters.end() ? nullptr : &*found;
 		}
 
-		bool PerfEventSelected(const std::vector<std::string>& a_filters, std::string_view a_name)
+		bool RangeSelected(const std::vector<std::string>& a_filters, std::string_view a_name)
 		{
 			return a_filters.empty() || MatchingFilter(a_filters, a_name) != nullptr;
-		}
-
-		void SetRangesActive(bool a_active) noexcept
-		{
-			g_rangesActive.store(a_active, std::memory_order_relaxed);
 		}
 
 		bool LoadHostLibrary(DeviceInfo& a_device)
@@ -240,9 +231,6 @@ namespace GpuCounters
 			};
 			for (const auto& range : a_result.rangeResults) {
 				const std::string& key = keyOf(range.name);
-				// With nesting levels, a selected range inside one with the same key is part of that range's counters.
-				if (std::ranges::any_of(range.enclosing, [&](const std::string& a_parent) { return keyOf(a_parent) == key; }))
-					continue;
 				auto [entry, inserted] = byName.try_emplace(key);
 				auto& totals = entry->second;
 				if (inserted) {
@@ -348,22 +336,18 @@ namespace GpuCounters
 			// Metric columns change between captures, so each capture repeats its header when it differs from a new file's.
 			if (!header)
 				csv << '\n';
-			csv << "capture,sample,start_frame,range,path,occurrence";
+			csv << "capture,sample,start_frame,range,occurrence";
 			for (const auto& metric : a_result.metrics)
 				csv << ',' << CsvEscape(MetricLabel(metric));
 			csv << '\n';
 			for (const auto& range : a_result.rangeResults) {
-				csv << a_result.id << ',' << range.sample << ',' << a_result.startFrame << ',' << CsvEscape(range.name) << ',' << CsvEscape(range.path) << ','
+				csv << a_result.id << ',' << range.sample << ',' << a_result.startFrame << ',' << CsvEscape(range.name) << ','
 					<< range.occurrence;
 				for (double value : range.values)
 					csv << ',' << value;
 				csv << '\n';
 			}
 		}
-
-		// GPUPerfAPI needs no SDK at build time (its headers are fetched at configure time, its DLLs load at run time), so a backend always
-		// exists; only Nsight Perf's are optional (NVPERF_ENABLED).
-		constexpr bool kBuilt = true;
 
 		// A switch by its suffix: CS_GPU_COUNTERS_<suffix>, else the older CS_NVPERF_<suffix>.
 		std::string Switch(std::string_view a_suffix)
@@ -374,21 +358,7 @@ namespace GpuCounters
 			return Switches::Value(("CS_NVPERF_" + suffix).c_str());
 		}
 
-		constexpr std::uint32_t kVendorAmd = 0x1002, kVendorNvidia = 0x10DE, kVendorIntel = 0x8086;
-
-		// The D3D11 device's adapter vendor (0: unknown).
-		std::uint32_t D3D11Vendor()
-		{
-			auto* device = Host::Device();
-			if (!device)
-				return 0;
-			winrt::com_ptr<IDXGIDevice> dxgi;
-			winrt::com_ptr<IDXGIAdapter> adapter;
-			DXGI_ADAPTER_DESC desc{};
-			if (FAILED(device->QueryInterface(IID_PPV_ARGS(dxgi.put()))) || FAILED(dxgi->GetAdapter(adapter.put())) || FAILED(adapter->GetDesc(&desc)))
-				return 0;
-			return desc.VendorId;
-		}
+		constexpr std::uint32_t kVendorNvidia = 0x10DE, kVendorIntel = 0x8086;
 
 		std::vector<std::string> Split(const std::string& a_text)
 		{
@@ -409,7 +379,6 @@ namespace GpuCounters
 		{
 			std::mutex mutex;  // everything below up to `capture`
 			DeviceInfo device;
-			Backend* vulkan = nullptr;  // registered once the render graph adopted DXVK's device
 			std::uint64_t nextCaptureId = 1;
 			std::optional<std::pair<std::uint64_t, CaptureConfiguration>> pending;
 			bool cancelRequested = false;
@@ -429,57 +398,31 @@ namespace GpuCounters
 			return profiler;
 		}
 
-		// The chosen backend. Never destroyed: the Vulkan backend's callbacks stay installed in DXVK and the graph host.
+		// The backend of the device's GPU, from RegisterVulkanDevice. Never destroyed: its callbacks stay installed in the graph host.
 		std::atomic<Backend*> g_backend{ nullptr };
 
-		// Chooses the backend, once: Vulkan when the render graph registered DXVK's device; never D3D11 under DXVK, whose
-		// D3D11 runtime the D3D11 profiler's driver cannot see (until the registration, nothing is chosen). Caller holds the
-		// mutex.
-		Backend* SelectLocked(Profiler& a_profiler)
-		{
-			if (auto* backend = g_backend.load(std::memory_order_acquire))
-				return backend;
-			Backend* backend = a_profiler.vulkan;
-			if (!backend && DxvkLoader::IsLoaded()) {
-				a_profiler.device.error = "DXVK is in use and the render graph has not adopted its Vulkan device (the D3D11 profiler cannot run under DXVK)";
-				return nullptr;
-			}
-			if (!backend) {
-				// The system D3D11 runtime: Nsight Perf on NVIDIA, GPUPerfAPI on AMD.
-				const std::uint32_t vendor = D3D11Vendor();
-				if (vendor == kVendorAmd)
-					backend = MakeGpaD3D11Backend().release();
-				else if (vendor == kVendorNvidia)
-					backend = MakeNvPerfD3D11Backend().release();
-				if (!backend) {
-					a_profiler.device.error = vendor == kVendorNvidia ? std::format("built without Nsight Perf ({})", Host::BuildHint()) :
-					                                                    std::format("no counter profiler for this GPU (vendor {:#06x})", vendor);
-					return nullptr;
-				}
-			}
-			a_profiler.device.backend = std::format("{} {}", backend->Profiler(), backend->Name());
-			g_backend.store(backend, std::memory_order_release);
-			return backend;
-		}
-
-		// Chooses the backend, loads and initializes the library and identifies the device. Caller holds the mutex.
+		// Loads and initializes the backend's library and identifies the device. Caller holds the mutex.
 		bool ProbeLocked(Profiler& a_profiler)
 		{
 			auto& device = a_profiler.device;
 			if (device.probed)
 				return device.gpuSupported;
-			auto* backend = SelectLocked(a_profiler);
-			return backend && backend->Probe(device);
+			auto* backend = g_backend.load(std::memory_order_acquire);
+			if (!backend) {
+				if (RenderGraph::Backend::IsD3D12()) {
+					device.probed = true;
+					device.error = "the counters are read from Vulkan command buffers, and the game draws with D3D12";
+				} else
+					device.error = "the render graph has not started yet";
+				return false;
+			}
+			return backend->Probe(device);
 		}
 
 		bool Validate(const CaptureConfiguration& a_configuration, bool a_limitDelay, std::string& a_error)
 		{
 			if (a_configuration.samples < 1 || a_configuration.samples > 64) {
 				a_error = "samples must be between 1 and 64";
-				return false;
-			}
-			if (a_configuration.nestingLevels < 1 || a_configuration.nestingLevels > 8) {
-				a_error = "nestingLevels must be between 1 and 8";
 				return false;
 			}
 			if (a_limitDelay && a_configuration.delayFrames > 10000) {
@@ -492,9 +435,7 @@ namespace GpuCounters
 					return false;
 				}
 			}
-			if (const auto* backend = g_backend.load(std::memory_order_acquire))
-				a_error = backend->Validate(a_configuration);
-			return a_error.empty();
+			return true;
 		}
 
 		bool Queue(Profiler& a_profiler, const CaptureConfiguration& a_configuration, std::uint64_t& a_captureId, std::string& a_error)
@@ -528,18 +469,16 @@ namespace GpuCounters
 			a_profiler.status.error.clear();
 		}
 
-		// Ends the capture: the backend closes what it opened, then its result is published and the annotations it forced
-		// on are restored.
+		// Ends the capture: the backend closes what it opened, then its result is published.
 		void Finish(Profiler& a_profiler, std::string a_error)
 		{
 			auto& capture = *a_profiler.capture;
 			if (auto* backend = g_backend.load(std::memory_order_acquire)) {
 				backend->End(capture);
 				for (auto& name : backend->TakeOtherQueueRanges())
-					if (PerfEventSelected(capture.configuration.ranges, name))
+					if (RangeSelected(capture.configuration.ranges, name))
 						capture.result.otherQueueRanges.push_back(std::move(name));
 			}
-			Host::SetFrameAnnotations(capture.previousFrameAnnotations);
 
 			auto& result = capture.result;
 			result.endFrame = Host::FrameCount();
@@ -562,7 +501,7 @@ namespace GpuCounters
 				a_profiler.status.state = published->success ? CaptureState::Done : CaptureState::Failed;
 				a_profiler.status.error = published->error;
 				a_profiler.result = published;
-				// The Vulkan backend names the chip at its first capture.
+				// Nsight Perf names the chip at its first capture.
 				if (a_profiler.device.chipName.empty())
 					a_profiler.device.chipName = published->chipName;
 				onComplete = a_profiler.onComplete;
@@ -572,7 +511,7 @@ namespace GpuCounters
 				onComplete(*published);
 		}
 
-		// A pending request becomes the capture in flight: the device, the backend's configuration, the annotations it needs.
+		// A pending request becomes the capture in flight: the device and the backend's configuration.
 		void Start(Profiler& a_profiler, std::uint64_t a_id, CaptureConfiguration a_configuration)
 		{
 			auto& capture = a_profiler.capture.emplace();
@@ -581,9 +520,6 @@ namespace GpuCounters
 			if (capture.configuration.metrics.empty())
 				capture.configuration.metrics = DefaultMetrics();
 			capture.delayFrames = capture.configuration.delayFrames;
-			capture.previousFrameAnnotations = Host::FrameAnnotations();
-			// Perf events are the ranges, and most are only emitted with annotations on.
-			Host::SetFrameAnnotations(true);
 
 			auto& result = capture.result;
 			result.id = a_id;
@@ -633,15 +569,14 @@ namespace GpuCounters
 		// CS_NVPERF_ name.
 		void QueueEnvironmentCapture(Profiler& a_profiler)
 		{
-			// CS_GPU_COUNTERS_RANGES alone: EnvironmentRequested also answers for CS_NVPERF_TEMPLATE, whose trace queues its own captures.
 			static const bool requested = !Split(Switch("RANGES")).empty();
 			if (a_profiler.environmentHandled || !requested)
 				return;
 			{
 				std::lock_guard lock(a_profiler.mutex);
 				if (!ProbeLocked(a_profiler)) {
-					// Under DXVK the render graph may not have registered yet: try again next frame.
-					if (a_profiler.device.probed || !kBuilt) {
+					// The render graph may not have registered its device yet: try again next frame.
+					if (a_profiler.device.probed) {
 						a_profiler.environmentHandled = true;
 						logger::warn("[GpuCounters] CS_GPU_COUNTERS_RANGES: no capture: {}", a_profiler.device.error);
 					}
@@ -692,11 +627,6 @@ namespace GpuCounters
 		return backend ? backend->Counters() : std::vector<CounterInfo>{};
 	}
 
-	void BeforeDeviceCreation()
-	{
-		GpaBeforeDeviceCreation(DxvkLoader::IsLoaded() ? ::GetModuleHandleW(L"dxvk_d3d11.dll") : nullptr);
-	}
-
 	std::filesystem::path CsvPath()
 	{
 		if (const auto csv = Switch("CSV"); !csv.empty())
@@ -716,39 +646,36 @@ namespace GpuCounters
 		auto& profiler = Get();
 		std::lock_guard lock(profiler.mutex);
 		DeviceInfo info = profiler.device;
-		info.built = kBuilt;
+		info.built = true;
 		return info;
 	}
 
-	void RegisterVulkanDevice(const DxvkOrgInteropDeviceInfo& a_info, void* a_dxvkModule, org::GraphHost& a_host)
+	void RegisterVulkanDevice(const NativeVulkanDeviceInfo& a_info, org::GraphHost& a_host)
 	{
-		// Nsight Perf on NVIDIA, GPUPerfAPI on AMD, the driver's counters on Intel, by the physical device.
+		// Nsight Perf on NVIDIA, the driver's counters on Intel, by the physical device.
 		const std::uint32_t vendor = VulkanVendor(a_info);
-		auto backend = vendor == kVendorAmd   ? MakeGpaVulkanBackend(a_info, a_dxvkModule, a_host) :
-		               vendor == kVendorIntel ? MakeIntelVulkanBackend(a_info, a_dxvkModule, a_host) :
-		                                        MakeNvPerfVulkanBackend(a_info, a_dxvkModule, a_host);
-		if (!backend)
-			return;
+		auto backend = vendor == kVendorIntel  ? MakeIntelVulkanBackend(a_info, a_host) :
+		               vendor == kVendorNvidia ? MakeNvPerfVulkanBackend(a_info, a_host) :
+		                                         nullptr;
 		auto& profiler = Get();
 		std::lock_guard lock(profiler.mutex);
-		// Its callbacks are installed: it lives on whether or not it is chosen.
-		Backend* registered = backend.release();
-		if (const auto* chosen = g_backend.load(std::memory_order_acquire)) {
-			logger::warn("[GpuCounters] the {} backend was chosen before the render graph adopted DXVK's device; the Vulkan backend is not used", chosen->Name());
+		if (!backend) {
+			// Final: this device gets no other backend.
+			profiler.device.probed = true;
+			profiler.device.error = vendor == kVendorNvidia ? std::format("built without Nsight Perf ({})", Host::BuildHint()) :
+			                                                  std::format("no counter profiler for this GPU (vendor {:#06x})", vendor);
 			return;
 		}
-		profiler.vulkan = registered;
-	}
-
-	bool EnvironmentRequested()
-	{
-		static const bool requested = !Split(Switch("RANGES")).empty() || Trace::EnvironmentRequested();
-		return requested;
+		profiler.device.backend = std::format("{} Vulkan", backend->Profiler());
+		profiler.device.error.clear();
+		// Its callbacks are installed in the graph host: it lives until the process ends.
+		g_backend.store(backend.release(), std::memory_order_release);
 	}
 
 	bool DriverCountersRequested()
 	{
-		return Switches::On("CS_INTEL_GPU_CAPTURE") || EnvironmentRequested();
+		static const bool headless = !Split(Switch("RANGES")).empty() || Trace::EnvironmentRequested();
+		return headless || Switches::On("CS_INTEL_GPU_CAPTURE");
 	}
 
 	bool RequestCapture(const CaptureConfiguration& a_configuration, std::uint64_t& a_captureId, std::string& a_error)
@@ -796,12 +723,8 @@ namespace GpuCounters
 		auto& profiler = Get();
 		++profiler.presents;
 		Timestamps::OnPresentEnd(profiler.presents);
-		if (kBuilt)
-			QueueEnvironmentCapture(profiler);
-		// Timestamp traces need no SDK: the trace runner runs either way, and its captures fail without one.
+		QueueEnvironmentCapture(profiler);
 		Trace::OnPresentEnd(profiler.presents);
-		if (!kBuilt)
-			return;
 		std::optional<std::pair<std::uint64_t, CaptureConfiguration>> pending;
 		bool cancel = false;
 		{
@@ -818,26 +741,6 @@ namespace GpuCounters
 			return;
 		}
 		Advance(profiler);
-	}
-
-	bool RangesActive() noexcept
-	{
-		return g_rangesActive.load(std::memory_order_relaxed);
-	}
-
-	void PushRange(std::string_view a_name)
-	{
-		auto& profiler = Get();
-		if (!RangesActive() || !profiler.capture)
-			return;
-		g_backend.load(std::memory_order_relaxed)->PushRange(*profiler.capture, a_name);
-	}
-
-	void PopRange()
-	{
-		if (!RangesActive())
-			return;
-		g_backend.load(std::memory_order_relaxed)->PopRange();
 	}
 
 	namespace

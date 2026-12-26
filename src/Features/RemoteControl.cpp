@@ -86,7 +86,7 @@ namespace
 
 	bool IsTimeMetric(const GpuCounters::MetricRequest& a_metric)
 	{
-		return a_metric.name == "gpu__time_duration" || a_metric.name == "GPUTime";
+		return a_metric.name == "gpu__time_duration";
 	}
 }
 
@@ -245,7 +245,6 @@ bool RemoteControl::RequestNvPerfCapture()
 	configuration.ranges = SplitList(panel.ranges);
 	configuration.samples = static_cast<std::uint32_t>(panel.samples);
 	configuration.delayFrames = static_cast<std::uint32_t>(panel.delayFrames);
-	configuration.nestingLevels = static_cast<std::uint16_t>(panel.nestingLevels);
 	std::uint64_t id = 0;
 	if (panel.requestError.empty())
 		GpuCounters::RequestCapture(configuration, id, panel.requestError);
@@ -325,7 +324,7 @@ void RemoteControl::DrawNvPerfPanel()
 	const auto& theme = Menu::GetSingleton()->GetTheme().StatusPalette;
 	auto& panel = nvperfPanel;
 
-	ImGui::TextWrapped("%s", T(TKEY("description"), "Measures GPU hardware counters over the frame's perf events: with the Nsight Perf SDK on NVIDIA (time, unit throughput, warp stalls), with GPUPerfAPI on AMD (time, stage and unit busy, cache hits, stalls; start the game with CS_GPA=1). Each frame is one profiler pass; a sample takes as many frames as its metrics need passes. Also drivable through the devbench tool communityshaders.nvperf."));
+	ImGui::TextWrapped("%s", T(TKEY("description"), "Measures GPU hardware counters over the render graph's passes, with native Vulkan: with the Nsight Perf SDK on NVIDIA (time, unit throughput, warp stalls), with the driver's own counters on Intel. Each frame is one profiler pass; a sample takes as many frames as its metrics need passes. Also drivable through the devbench tool communityshaders.nvperf."));
 	ImGui::Spacing();
 
 	GpuCounters::Probe();
@@ -356,9 +355,8 @@ void RemoteControl::DrawNvPerfPanel()
 
 	ImGui::InputTextWithHint(T(TKEY("ranges"), "Ranges"), T(TKEY("ranges_hint"), "every outermost range"), &panel.ranges);
 	if (auto _tt = Util::HoverTooltipWrapper()) {
-		ImGui::Text("%s", T(TKEY("ranges_tooltip"), "Comma-separated perf event names; a trailing * matches every name with that prefix."));
-		ImGui::Text("%s", T(TKEY("ranges_tooltip2"), "Ranges are measured to the nesting depth below; empty measures every outermost range."));
-		ImGui::Text("%s", T(TKEY("ranges_tooltip3"), "Engine passes (shadow maps, BSShaderAccumulator batches) only exist when Frame Annotations was enabled at startup."));
+		ImGui::Text("%s", T(TKEY("ranges_pass_names"), "Comma-separated render graph pass names; a trailing * matches every name with that prefix."));
+		ImGui::Text("%s", T(TKEY("ranges_empty"), "Empty measures every outermost range."));
 	}
 	if (ImGui::TreeNode(T(TKEY("metrics"), "Metrics"))) {
 		for (std::size_t i = 0; i < defaults.size(); ++i) {
@@ -372,11 +370,6 @@ void RemoteControl::DrawNvPerfPanel()
 		ImGui::TreePop();
 	}
 	ImGui::SliderInt(T(TKEY("samples"), "Samples"), &panel.samples, 1, 16);
-	ImGui::SliderInt(T(TKEY("nesting"), "Nesting levels"), &panel.nestingLevels, 1, 4);
-	if (auto _tt = Util::HoverTooltipWrapper()) {
-		ImGui::Text("%s", T(TKEY("nesting_tooltip"), "Selected ranges nested this deep are measured too. Each level multiplies the passes."));
-		ImGui::Text("%s", T(TKEY("nesting_tooltip2"), "The Vulkan backend measures one level."));
-	}
 	ImGui::SliderInt(T(TKEY("delay"), "Delay (frames)"), &panel.delayFrames, 0, 600);
 
 	const auto status = GpuCounters::GetStatus();

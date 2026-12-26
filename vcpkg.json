@@ -34,7 +34,7 @@
         "flecs",
         {
             "name": "imgui",
-            "features": ["dx11-binding", "win32-binding", "docking-experimental"]
+            "features": ["win32-binding", "docking-experimental"]
         },
         "implot",
         {

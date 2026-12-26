@@ -899,7 +899,6 @@ void Upscaling::Upscale()
 
 	{
 		state->BeginPerfEvent("Upscaling");
-		CS_GPU_ZONE(globals::state->tracyCtx, "Upscaling Dispatch");
 
 		// Engine target fields can be tripwire handles: Streamline takes the wrapped objects.
 		using RenderGraph::Engine::Tripwire::Unwrap;
@@ -961,7 +960,6 @@ void Upscaling::Upscale()
 void Upscaling::PerformUpscaling()
 {
 	ZoneScoped;
-	CS_GPU_ZONE(globals::state->tracyCtx, "Upscaling");
 	Upscale();
 	UpscaleDepth();
 	// The evaluate queued above, and the display depth.
@@ -986,7 +984,6 @@ float2 Upscaling::RenderJitterUv() const
 void Upscaling::UpscaleDepth()
 {
 	ZoneScoped;
-	CS_GPU_ZONE(globals::state->tracyCtx, "Upscaling - Depth");
 
 	if (!IsUpscalingActive()) {
 		return;

@@ -2,7 +2,6 @@
 
 #include <Tracy/Tracy.hpp>
 #include <Tracy/TracyC.h>
-#include <Tracy/TracyD3D11.hpp>
 
 #include <Buffer.h>
 #include <array>
@@ -330,25 +329,17 @@ public:
 	 */
 	[[nodiscard]] static uint32_t GetRuntimePixelBits(const RE::BSShader& a_shader);
 
-	/** @brief Whether perf events reach a consumer: an attached capture tool, a connected Tracy client, or an Nsight Perf pass. */
-	[[nodiscard]] bool PerfEventsConsumed() const;
-	/** @brief Whether Frame Annotations' per-draw events are worth building: the setting is on and consumed. */
-	[[nodiscard]] bool AnnotateDraws() const { return frameAnnotations && PerfEventsConsumed(); }
-	/** @brief Opens a named GPU performance event (D3D annotation + Tracy zone). */
+	/** @brief Whether Frame Annotations' per-draw events are worth building: the setting is on and a Tracy client is connected. */
+	[[nodiscard]] bool AnnotateDraws() const;
+	/** @brief Opens a named perf event: a Tracy CPU zone on this thread, while a Tracy client is connected. */
 	void BeginPerfEvent(std::string_view title);
-	/** @brief Closes the most recent GPU performance event. */
+	/** @brief Closes the most recent perf event of this thread. */
 	void EndPerfEvent();
-	/** @brief Inserts a single-point GPU performance marker. */
-	void SetPerfMarker(std::string_view title);
 
 	/** @brief Converts and stores the GPU adapter description from wide string. */
 	void SetAdapterDescription(const std::wstring& description);
 
 	bool frameAnnotations = false;
-	// The saved "Frame Annotations" value while the GPU event timers or counters force annotations on.
-	std::optional<bool> frameAnnotationsSetting;
-	/** @brief Debugger events are being emitted (Frame Annotations, or a capture tool is attached). */
-	bool debuggerEvents = false;
 
 	// Pass D3DCOMPILE_PARTIAL_PRECISION to fxc. With explicit min16float types this is
 	// mostly belt-and-braces in SM5, but it lets the compiler downgrade unmarked float
@@ -536,10 +527,6 @@ public:
 	// instead of touching frameCount directly to avoid a data race.
 	std::atomic<uint32_t> frameCountAtomic{ 0 };
 
-	TracyD3D11Ctx tracyCtx = nullptr;  // Tracy context
-	// CS_FEATURE_GPU_ZONES=1: Tracy GPU zones (a D3D11 query pair each) on CS's own D3D11 work, see CS_GPU_ZONE.
-	bool gpuZones = false;
-
 	void ClearDisabledFeatures();
 	bool SetFeatureDisabled(const std::string& featureName, bool isDisabled);
 	bool IsFeatureDisabled(const std::string& featureName);
@@ -547,19 +534,10 @@ public:
 	void SetFeatureFavorite(const std::string& featureName, bool isFavorite);
 	bool IsFeatureFavorite(const std::string& featureName);
 
-	bool useFrameAnnotations = false;
 
 	std::unordered_map<std::string, bool> disabledFeatures;
 	std::unordered_map<std::string, bool> favoriteFeatures;
 	std::mutex m_mutex;
-
-	inline ~State()
-	{
-#ifdef TRACY_ENABLE
-		if (tracyCtx)
-			TracyD3D11Destroy(tracyCtx);
-#endif
-	}
 
 private:
 	/// The code's defaults, captured on the first load; the bottom settings layer.
@@ -617,13 +595,11 @@ private:
 	uint historyResetFrame = UINT_MAX;
 	uint historyBreakFrame = UINT_MAX;  // the frame historyBreaks last counted
 	std::uint32_t historyBreaks = 0;
-	winrt::com_ptr<ID3DUserDefinedAnnotation> pPerf;
 };
 #pragma warning(pop)
 
 /**
- * @brief A debugger event (Nsight, RenderDoc, PIX) around one scope of GPU work, emitted only while
- * State::debuggerEvents is on, so the name costs nothing otherwise.
+ * @brief A perf event (State::BeginPerfEvent) around one scope, opened only while Frame Annotations is on.
  */
 class ScopedPerfEvent
 {
@@ -636,7 +612,3 @@ public:
 private:
 	bool active = false;
 };
-
-// A Tracy GPU zone on CS's D3D11 work. A D3D11 query pair each, so opt-in (CS_FEATURE_GPU_ZONES=1). In the graph modes the
-// work these time runs on the render graph, so the queries time nothing there.
-#define CS_GPU_ZONE(ctx, name) TracyD3D11NamedZone(ctx, ___cs_gpu_zone, name, globals::state->gpuZones)

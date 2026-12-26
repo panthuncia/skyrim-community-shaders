@@ -49,25 +49,22 @@ namespace GpuCounters::Trace
 			"l1tex__t_sectors_pipe_lsu_mem_local_op_ld:counter", "l1tex__t_sectors_pipe_lsu_mem_local_op_st:counter", "smsp__inst_executed_pipe_lsu:counter",
 			"smsp__inst_executed_pipe_tex:counter", "prop__earlyz_output_samples:counter", "pda__input_prims:counter" };
 
-		// The engine's outermost events beside DCLF's and Light Limit Fix's graph passes: with DCLF off, the engine ranges hold
-		// the same work, so one template compares both runs.
-		const std::vector<std::string> kDclfRanges{ "Depth", "World", "Directional Light Shadowmaps", "First Person View", "cs.dclf.*", "cs.llf.*" };
+		// DCLF's and Light Limit Fix's graph passes.
+		const std::vector<std::string> kDclfRanges{ "cs.dclf.*", "cs.llf.*" };
 
-		// DCLF's epochs (Schedule/Frame.cpp), and the engine events that hold the same work with DCLF off.
+		// DCLF's epochs (Schedule/Frame.cpp).
 		std::vector<ReportGroup> DclfGroups()
 		{
 			return {
 				{ "ORG barriers", { "cs.org.barrier.*" } },
 				{ "Z-prepass", { "cs.dclf.z.*", "cs.dclf.hzb", "cs.dclf.depth-phase2", "cs.dclf.build-draws-phase2", "cs.dclf.tree-lod-cull-phase2" } },
 				{ "main colour", { "cs.dclf.latched-copies", "cs.dclf.build-draws", "cs.dclf.sort-*", "cs.dclf.forward-sort", "cs.dclf.main-opaque", "cs.dclf.colour*" } },
-				{ "shadows", { "cs.dclf.shadow.*", "Directional Light Shadowmaps" } },
-				{ "first person", { "cs.dclf.first-person.*", "First Person View" } },
+				{ "shadows", { "cs.dclf.shadow.*" } },
+				{ "first person", { "cs.dclf.first-person.*" } },
 				{ "reflections", { "cs.dclf.reflection.*" } },
 				{ "sky occlusion", { "cs.dclf.sky.*" } },
 				{ "forward", { "cs.dclf.forward", "cs.dclf.refraction" } },
 				{ "light culling", { "cs.llf.*" } },
-				{ "engine depth", { "Depth" } },
-				{ "engine world", { "World" } },
 			};
 		}
 
@@ -87,12 +84,12 @@ namespace GpuCounters::Trace
 			{
 				Template frame;
 				frame.name = "frame";
-				frame.description = "Every outermost range's GPU time. The engine's Player View holds most native work, so compare runs, not rows within one.";
+				frame.description = "Every outermost range's GPU time.";
 				frame.metricGroups = { { "time", kTimeMetrics } };
 				frame.repeats = 3;
 				templates.push_back(std::move(frame));
 			}
-			templates.push_back(dclf("dclf-passes", "DCLF's graph passes and the engine events holding the same work, by epoch: GPU time. Run it with DCLF on and off (CS_DCLF=0) and compare.",
+			templates.push_back(dclf("dclf-passes", "DCLF's graph passes, by epoch: GPU time.",
 				{ { "time", kTimeMetrics } }, 3));
 			{
 				auto barriers = dclf("dclf-barriers", "dclf-passes plus ORG's barrier batches around every graph pass (cs.org.barrier.*): what an epoch costs between its passes.",
@@ -118,11 +115,11 @@ namespace GpuCounters::Trace
 				frame.metricGroups = { { "time", kTimeMetrics } };
 				templates.push_back(timing(std::move(frame), "frame-timing",
 					"Every render graph range's GPU time from ORG's pass timestamps (passes and barrier batches, every queue), each frame a sample, "
-					"until every mean is within 2% at 95% confidence. Engine work is not timestamped."));
+					"until every mean is within 2% at 95% confidence."));
 			}
 			templates.push_back(timing(dclf("", "", { { "time", kTimeMetrics } }, 1), "dclf-timing",
 				"dclf-passes from ORG's pass timestamps: every frame a sample until every row's and group's mean is within 2%, compute-queue passes "
-				"included as their own rows. The engine events are not timestamped: with DCLF off only the graph's passes are measured."));
+				"included as their own rows."));
 			{
 				auto barriers = timing(dclf("", "", { { "time", kTimeMetrics } }, 1), "dclf-barrier-timing",
 					"dclf-timing plus ORG's barrier batches around every graph pass (cs.org.barrier.*).");
@@ -1290,14 +1287,14 @@ namespace GpuCounters::Trace
 			return std::nullopt;
 		}
 
-		// CS_NVPERF_TEMPLATE: once the profiler can run (under DXVK, after the render graph registered its device).
+		// CS_NVPERF_TEMPLATE: once the profiler can run (after the render graph registered its device).
 		void HandleEnvironment(Runner& a_runner)
 		{
 			if (a_runner.environmentHandled || !EnvironmentRequested())
 				return;
 			const auto name = Switches::Value("CS_NVPERF_TEMPLATE");
 			auto t = FindTemplate(name);
-			// A timestamp trace needs no profiler: only an NvPerf one waits for Probe (under DXVK, the graph's registration).
+			// A timestamp trace needs no profiler: only an NvPerf one waits for Probe (the graph's registration).
 			if (t && t->timingSource == TimingSource::NvPerf && !Probe()) {
 				const auto device = GetDeviceInfo();
 				if (device.probed || !device.built) {

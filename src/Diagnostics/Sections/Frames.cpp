@@ -1,9 +1,8 @@
 // frames.csv, a row for each Present of the window, and the GPU's times: gpu-passes.csv and gpu-summary.txt. The render graph times every
-// pass of every epoch. Without a graph, D3D11 timestamps time the frame and its sections.
+// pass of every epoch.
 
 #include "SectionsInternal.h"
 
-#include "GpuFrameTimer.h"
 #include "RenderGraph/Async/Lanes.h"
 #include "RenderGraph/RenderGraphRuntime.h"
 #include "Utils/FrameTiming.h"
@@ -33,11 +32,9 @@ namespace Diagnostics::Sections
 		/** @brief The GPU's times. The timing section fills them, and the worker writes them with frames.csv. */
 		struct GpuTimes
 		{
-			bool graph = false, d3d11 = false;                      // which of the two timed the window
+			bool timed = false;                                     // whether the capture asked for them
 			std::vector<RenderGraphRuntime::CapturedEpoch> epochs;  // nothing past kMaxEpochs
 			std::uint64_t epochsDropped = 0;
-			std::vector<GpuFrameTimer::Frame> d3d11Frames;
-			std::uint64_t d3d11Missed = 0;  // frames not timed, those before the window too
 		};
 		GpuTimes g_times;
 
@@ -48,41 +45,32 @@ namespace Diagnostics::Sections
 		class GpuTiming final : public Capture::Contributor
 		{
 		public:
-			void Begin(Capture::Context& a_context) override
+			void Begin(Capture::Context&) override
 			{
 				g_times = {};
 				lastFrame = 0;
 				lastDeadline.reset();
-				if (RenderGraphRuntime::Get().IsActive()) {
-					RenderGraphRuntime::Get().BeginCaptureTiming();
-					g_times.graph = graphOn = true;
-				} else if (const auto refused = GpuFrameTimer::Start(); refused.empty())
-					g_times.d3d11 = true;
-				else
-					a_context.Note("gpu timing", "skipped: " + refused);
+				RenderGraphRuntime::Get().BeginCaptureTiming();
+				g_times.timed = on = true;
 			}
 
 			bool Poll(Capture::Context& a_context) override
 			{
-				if (!On())
+				if (!on)
 					return true;
 				if (a_context.Ended())
 					return Finish(a_context);
 				// Frames from before the window are not the capture's.
-				bool ready = false;
-				if (g_times.d3d11)
-					ready = !GpuFrameTimer::Take().empty();
-				else {
-					auto& runtime = RenderGraphRuntime::Get();
-					(void)runtime.TakeCapturedEpochs();
-					// The main opaque epoch when the scene renderer draws: its kept recording is the one the switch must have rebuilt.
-					ready = TheScene().draws && TheScene().draws() ? runtime.CaptureTimingReady(RenderGraphRuntime::Segment::MainOpaque) : runtime.CaptureTimingReady();
-				}
+				auto& runtime = RenderGraphRuntime::Get();
+				(void)runtime.TakeCapturedEpochs();
+				// The main opaque epoch when the scene renderer draws: its kept recording is the one the switch must have rebuilt.
+				const bool ready =
+					TheScene().draws && TheScene().draws() ? runtime.CaptureTimingReady(RenderGraphRuntime::Segment::MainOpaque) : runtime.CaptureTimingReady();
 				if (ready)
-					a_context.Note("gpu timing", g_times.d3d11 ? "ok: D3D11 timestamps" : "ok");
+					a_context.Note("gpu timing", "ok");
 				else if (a_context.LastPoll())
-					a_context.Note("gpu timing", fmt::format("failed: the GPU finished no {} within {} s of the request; the window started without one",
-													 g_times.d3d11 ? "timed frame" : "epoch timed per pass", kReadyPatience.count()));
+					a_context.Note("gpu timing", fmt::format("failed: the GPU finished no epoch timed per pass within {} s of the request; the window started without one",
+													 kReadyPatience.count()));
 				return ready || a_context.LastPoll();
 			}
 
@@ -97,17 +85,13 @@ namespace Diagnostics::Sections
 				TurnOff();
 				g_times = {};
 			}
-			bool Armed() const override { return graphOn || GpuFrameTimer::Running(); }
+			bool Armed() const override { return on; }
 
 		private:
-			bool On() const { return graphOn || GpuFrameTimer::Running(); }
-
 			void TurnOff()
 			{
-				if (std::exchange(graphOn, false))
+				if (std::exchange(on, false))
 					RenderGraphRuntime::Get().EndCaptureTiming();
-				if (GpuFrameTimer::Running())
-					GpuFrameTimer::Stop();
 			}
 
 			/** @brief Takes what the GPU finished since the last call, of the window's frames. */
@@ -117,7 +101,7 @@ namespace Diagnostics::Sections
 					lastFrame = std::max(lastFrame, a_frame);
 					return a_frame >= a_context.Start().renderFrame && (!a_context.Ended() || a_frame <= a_context.End().renderFrame);
 				};
-				if (graphOn)
+				if (on)
 					for (auto& epoch : RenderGraphRuntime::Get().TakeCapturedEpochs()) {
 						if (!inWindow(epoch.renderFrame))
 							continue;
@@ -126,10 +110,6 @@ namespace Diagnostics::Sections
 						else
 							++g_times.epochsDropped;
 					}
-				else if (GpuFrameTimer::Running())
-					for (auto& frame : GpuFrameTimer::Take())
-						if (inWindow(frame.renderFrame) && g_times.d3d11Frames.size() < kMaxFrames)
-							g_times.d3d11Frames.push_back(std::move(frame));
 			}
 
 			/** @brief The window's last frames complete a few frames after it. */
@@ -141,13 +121,11 @@ namespace Diagnostics::Sections
 					return false;
 				if (lastFrame < last)
 					a_context.Note("gpu timing/last frames", fmt::format("timed out: the GPU times of frames {} to {} had not arrived", lastFrame + 1, last));
-				if (g_times.d3d11)
-					g_times.d3d11Missed = GpuFrameTimer::Missed();
 				TurnOff();
 				return true;
 			}
 
-			bool graphOn = false;
+			bool on = false;
 			std::uint64_t lastFrame = 0;  // the latest one the GPU's times came for
 			std::optional<std::chrono::steady_clock::time_point> lastDeadline;
 		};
@@ -331,16 +309,6 @@ namespace Diagnostics::Sections
 			return names;
 		}
 
-		/** @brief The D3D11 sections' names, the largest by time over the window first. */
-		std::vector<std::string> D3D11Sections(const GpuTimes& a_times)
-		{
-			std::unordered_map<std::string, double> totals;
-			for (const auto& frame : a_times.d3d11Frames)
-				for (const auto& section : frame.sections)
-					totals[section.name] += section.ms;
-			return Largest(totals, totals.size());
-		}
-
 		GpuTables BuildGpuTables(const GpuTimes& a_times)
 		{
 			GpuTables tables;
@@ -381,7 +349,7 @@ namespace Diagnostics::Sections
 
 		/**
 		 * @brief The table with the GPU's columns. They are the epochs submitted under the row's render frame, empty where none was timed
-		 * (plain D3D11, or before the GPU caught up). Plain D3D11's frame and section times are the last columns, only in its captures.
+		 * (before the GPU caught up).
 		 */
 		std::string FramesCsv(const Capture::FrameTable& a_table, const GpuTimes& a_times)
 		{
@@ -394,47 +362,24 @@ namespace Diagnostics::Sections
 				names += ",gpu_mo_" + ColumnName(name) + "_ms";
 			for (const auto& name : gpu.subRanges)
 				names += ",gpu_mo_sub_" + ColumnName(name) + "_ms";
-			const auto sections = D3D11Sections(a_times);
-			std::unordered_map<std::uint64_t, const GpuFrameTimer::Frame*> d3d11Frames;
-			if (a_times.d3d11) {
-				names += ",gpu_d3d11_frame_ms";
-				for (const auto& name : sections)
-					names += ",gpu_d3d11_" + ColumnName(name) + "_ms";
-				for (const auto& frame : a_times.d3d11Frames)
-					d3d11Frames[frame.renderFrame] = &frame;
-			}
 			const auto renderFrame = a_table.Column("render_frame").value();
 			return a_table.Csv(names, [&](std::string& a_out, std::size_t a_row) {
 				auto inserter = std::back_inserter(a_out);
 				const auto frame = static_cast<std::uint64_t>(a_table.Value(a_row, renderFrame));
-				if (const auto found = gpu.byFrame.find(frame); found == gpu.byFrame.end())
+				const auto found = gpu.byFrame.find(frame);
+				if (found == gpu.byFrame.end()) {
 					a_out.append(2 + kSegmentCount + gpu.topPasses.size() + gpu.subRanges.size(), ',');
-				else {
-					const auto& g = found->second;
-					fmt::format_to(inserter, ",{:.4f}", g.allSpans);
-					for (const double span : g.spans)
-						fmt::format_to(inserter, ",{:.4f}", span);
-					fmt::format_to(inserter, ",{:.4f}", g.mainOpaqueBusy);
-					for (std::size_t i = 0; i < gpu.topPasses.size(); ++i)
-						fmt::format_to(inserter, ",{:.4f}", g.topPasses[i]);
-					for (std::size_t i = 0; i < gpu.subRanges.size(); ++i)
-						fmt::format_to(inserter, ",{:.4f}", g.subRanges[i]);
-				}
-				if (!a_times.d3d11)
-					return;
-				const auto found = d3d11Frames.find(frame);
-				if (found == d3d11Frames.end()) {
-					a_out.append(1 + sections.size(), ',');
 					return;
 				}
-				fmt::format_to(inserter, ",{:.4f}", found->second->ms);
-				for (const auto& name : sections) {
-					double ms = 0.0;
-					for (const auto& section : found->second->sections)
-						if (name == section.name)
-							ms = section.ms;
-					fmt::format_to(inserter, ",{:.4f}", ms);
-				}
+				const auto& g = found->second;
+				fmt::format_to(inserter, ",{:.4f}", g.allSpans);
+				for (const double span : g.spans)
+					fmt::format_to(inserter, ",{:.4f}", span);
+				fmt::format_to(inserter, ",{:.4f}", g.mainOpaqueBusy);
+				for (std::size_t i = 0; i < gpu.topPasses.size(); ++i)
+					fmt::format_to(inserter, ",{:.4f}", g.topPasses[i]);
+				for (std::size_t i = 0; i < gpu.subRanges.size(); ++i)
+					fmt::format_to(inserter, ",{:.4f}", g.subRanges[i]);
 			});
 		}
 
@@ -457,23 +402,6 @@ namespace Diagnostics::Sections
 			return out;
 		}
 
-		/** @brief gpu-passes.csv from D3D11 timestamps: each frame's span, its sections' spans, and the CS passes in them. */
-		std::string D3D11PassesCsv(const GpuTimes& a_times)
-		{
-			std::string out = "render_frame,segment,epoch,kind,pass,inclusive_ms,exclusive_ms\n";
-			auto inserter = std::back_inserter(out);
-			for (const auto& frame : a_times.d3d11Frames) {
-				fmt::format_to(inserter, "{},Frame,0,span,,{:.4f},{:.4f}\n", frame.renderFrame, frame.ms, frame.ms);
-				for (const auto& section : frame.sections)
-					fmt::format_to(inserter, "{},{},0,span,,{:.4f},{:.4f}\n", frame.renderFrame, CsvText(section.name), section.ms, section.ms);
-				for (const auto& range : frame.ranges)
-					if (range.inclusiveMs >= 0.001)
-						fmt::format_to(inserter, "{},{},0,pass,{},{:.4f},{:.4f}\n", frame.renderFrame, CsvText(range.section), CsvText(range.name),
-							range.inclusiveMs, range.exclusiveMs);
-			}
-			return out;
-		}
-
 		/** @brief The p-th percentile of a_values (sorted here). */
 		double Percentile(std::vector<double>& a_values, std::size_t a_percent)
 		{
@@ -483,7 +411,7 @@ namespace Diagnostics::Sections
 			return a_values[(std::min)(a_values.size() - 1, a_values.size() * a_percent / 100)];
 		}
 
-		/** @brief Where the window's frame time went, the same for every graphics API: whether the render thread waited, and the GPU's clocks. */
+		/** @brief Where the window's frame time went: whether the render thread waited, and the GPU's clocks. */
 		std::string FrameTimeSummary(const Capture::FrameTable& a_table)
 		{
 			const auto rows = a_table.Rows();
@@ -506,8 +434,8 @@ namespace Diagnostics::Sections
 			std::string out = fmt::format(
 				"Frame time over {} frames: mean {:.3f} ms ({:.1f} fps), p50 {:.3f}, p95 {:.3f} ms.\n"
 				"The render thread waited {:.3f} ms per frame for the GPU or the display; near zero means the CPU set the frame rate.\n"
-				"CPU time per frame: main thread {:.3f} ms, render thread {:.3f} ms, submission thread {:.3f} ms (zero without one; in D3D11 the main\n"
-				"thread can be the render thread, and both then show the same time).\n",
+				"CPU time per frame: main thread {:.3f} ms, render thread {:.3f} ms, submission thread {:.3f} ms (zero without one; in lockstep the main\n"
+				"thread is the render thread, and both then show the same time).\n",
 				rows, present / n, present > 0.0 ? 1000.0 * n / present : 0.0, Percentile(presents, 50), Percentile(presents, 95), sum("render_wait_ms") / n,
 				sum("main_thread_cpu_ms") / n, sum("render_thread_cpu_ms") / n, sum("submit_thread_cpu_ms") / n);
 			const double clocked = double(std::ranges::count_if(column("gpu_clock_mhz"), [](double a_value) { return a_value > 0.0; }));
@@ -516,46 +444,6 @@ namespace Diagnostics::Sections
 			const double power = sum("gpu_power_percent");
 			return out + fmt::format("GPU: {:.0f} MHz, memory {:.0f} MHz, power {}, {:.0f} C.\n\n", sum("gpu_clock_mhz") / clocked, sum("gpu_memory_clock_mhz") / clocked,
 							 power > 0.0 ? fmt::format("{:.1f}% of its limit", power / clocked) : std::string("not reported"), sum("gpu_temperature_c") / clocked);
-		}
-
-		/** @brief gpu-summary.txt from D3D11 timestamps: per section and CS pass, the mean over the timed frames. */
-		std::string D3D11Summary(const GpuTimes& a_times, std::uint64_t a_start, std::uint64_t a_end)
-		{
-			const auto& frames = a_times.d3d11Frames;
-			std::string out = fmt::format(
-				"Capture GPU summary: render frames {} to {}, {} timed with D3D11 timestamps, {} missed since the request.\n"
-				"Times are ms per timed frame. The frame runs from after one Present to before the next. Sections split it without gaps. Passes are\n"
-				"Community Shaders' own work inside a section, exclusive of passes inside them; the rest of a section is the engine's.\n"
-				"A GPU waiting for the CPU inside a section counts as that section's time, so compare these only where the render thread waited.\n",
-				a_start, a_end, frames.size(), a_times.d3d11Missed);
-			if (frames.empty())
-				return out + "\nNo timed frame completed in the window.\n";
-			const double perFrame = 1.0 / double(frames.size());
-			std::vector<double> totals;
-			double total = 0.0;
-			std::unordered_map<std::string, double> sectionMs;
-			std::map<std::string, std::map<std::string, std::pair<double, double>>> passes;  // by section, then name: exclusive, inclusive
-			for (const auto& frame : frames) {
-				totals.push_back(frame.ms);
-				total += frame.ms;
-				for (const auto& section : frame.sections)
-					sectionMs[section.name] += section.ms;
-				for (const auto& range : frame.ranges) {
-					auto& pass = passes[range.section][range.name];
-					pass.first += range.exclusiveMs;
-					pass.second += range.inclusiveMs;
-				}
-			}
-			out += fmt::format("\nFrame: {:.3f} ms; p50 {:.3f}, p95 {:.3f} ms\n", total * perFrame, Percentile(totals, 50), Percentile(totals, 95));
-			for (const auto& name : D3D11Sections(a_times)) {
-				out += fmt::format("\n{}: {:.3f} ms\n", name, sectionMs[name] * perFrame);
-				std::vector<std::pair<std::string, std::pair<double, double>>> sorted(passes[name].begin(), passes[name].end());
-				std::ranges::sort(sorted, [](const auto& a, const auto& b) { return a.second.first > b.second.first; });
-				for (const auto& [pass, ms] : sorted)
-					if (ms.first * perFrame >= 0.001)
-						out += fmt::format("  pass        {:8.3f} excl {:8.3f} incl  {}\n", ms.first * perFrame, ms.second * perFrame, pass);
-			}
-			return out;
 		}
 
 		/** @brief The window's GPU time per epoch kind and per pass: per frame means over the window's render frames. */
@@ -659,17 +547,13 @@ namespace Diagnostics::Sections
 				a_writer.Manifest("framesDropped", table.Dropped());
 				a_writer.Manifest("gpuEpochs", g_times.epochs.size());
 				a_writer.Manifest("gpuEpochsDropped", g_times.epochsDropped);
-				a_writer.Manifest("gpuD3D11Frames", g_times.d3d11Frames.size());
 				a_writer.Text("frames.csv", FramesCsv(table, g_times));
-				if (g_times.graph)
+				if (g_times.timed)
 					a_writer.Text("gpu-passes.csv", GpuPassesCsv(g_times));
-				else if (g_times.d3d11)
-					a_writer.Text("gpu-passes.csv", D3D11PassesCsv(g_times));
 				else
-					a_writer.Note("gpu-passes.csv", "skipped: no GPU timings this session");
-				a_writer.Text("gpu-summary.txt", FrameTimeSummary(table) + (g_times.graph    ? GpuSummary(g_times, start, end) :
-																			   g_times.d3d11 ? D3D11Summary(g_times, start, end) :
-																							   std::string("No GPU timings this session.\n")));
+					a_writer.Note("gpu-passes.csv", "skipped: no GPU timings in this capture");
+				a_writer.Text("gpu-summary.txt",
+					FrameTimeSummary(table) + (g_times.timed ? GpuSummary(g_times, start, end) : std::string("No GPU timings in this capture.\n")));
 				g_times = {};
 			}
 

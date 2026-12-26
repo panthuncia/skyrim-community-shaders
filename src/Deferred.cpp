@@ -1,6 +1,5 @@
 #include "Deferred.h"
 #include "Features/ViewAtmosphere.h"
-#include "GpuFrameTimer.h"
 #include "Snapshot/EngineReads.h"
 
 #include "ShaderCache.h"
@@ -113,8 +112,6 @@ void Deferred::ReflectionsPrepasses()
 void Deferred::EarlyPrepasses()
 {
 	ZoneScoped;
-	const GpuFrameTimer::Section gpuSection("Early prepass");
-	CS_GPU_ZONE(globals::state->tracyCtx, "Early Prepass");
 
 	// Main::RenderShadowMaps returned: a main depth copy from here on is RenderDepth's, not the reflection cubemap's.
 	RenderGraph::Engine::Skeleton::ShadowMapsReturned();
@@ -133,8 +130,6 @@ void Deferred::EarlyPrepasses()
 void Deferred::PrepassPasses()
 {
 	ZoneScoped;
-	const GpuFrameTimer::Section gpuSection("World: prepass");
-	CS_GPU_ZONE(globals::state->tracyCtx, "Prepass");
 
 	{
 		ZoneScopedN("CS.ViewAtmosphere.Prepare");
@@ -162,8 +157,6 @@ void Deferred::StartDeferred()
 void Deferred::DeferredPasses()
 {
 	ZoneScoped;
-	const GpuFrameTimer::Section gpuSection("World: deferred lighting");
-	CS_GPU_ZONE(globals::state->tracyCtx, "Deferred");
 
 	// Publish the finished opaque depth before any post-geometry pass reads it. The z-prepass
 	// depth omits alpha-tested geometry (rocks, cliffs, road edges), so SSGI, SSS and the
@@ -194,8 +187,6 @@ void Deferred::DeferredPasses()
 
 	// Deferred Composite
 	{
-		CS_GPU_ZONE(globals::state->tracyCtx, "Deferred Composite");
-
 		ZoneScopedN("CS.Deferred.CompositeInputs");
 		// The render graph's passes here; the ORG composite among them.
 		auto& orgComposite = ORGDeferredComposite::Get();
@@ -413,7 +404,6 @@ const Deferred::DirectionalShadowLightData& Deferred::LastDirectionalShadowLight
 void Deferred::CopyShadowLightData()
 {
 	ZoneScoped;
-	CS_GPU_ZONE(globals::state->tracyCtx, "CopyShadowLightData");
 	if (DirectionalShadowLightData dd{}; GetDirectionalShadowLightData(dd)) {
 		g_lastDirectionalShadow = dd;
 		directionalShadowDataFrame = globals::state->frameCount;
@@ -489,7 +479,6 @@ void Deferred::Hooks::Main_RenderShadowMaps::thunk()
 	if (PluginsOnly::active)
 		return;
 	NativeHooks::Fired<Main_RenderShadowMaps>();
-	std::optional<GpuFrameTimer::Section> gpuSection("Shadow maps");
 	// DCLF's pre-hook: the scene graph and the main culling are final here, the shadow views are drawn
 	// inside the call, and the main accumulator's passes are complete only once it returns.
 	globals::features::drawcallLimitFix.BeforeShadowMaps();
@@ -500,16 +489,12 @@ void Deferred::Hooks::Main_RenderShadowMaps::thunk()
 	// CS renders the kept lights' shadow maps itself (DCLF's Features/Shadows/Native); the engine's function is not entered.
 	DCLF::Features::Shadows::Native::RenderShadowMaps();
 	globals::features::drawcallLimitFix.AfterShadowMaps();
-	gpuSection.reset();
 	globals::deferred->EarlyPrepasses();
-	// Main's depth pass comes next. It has a section of its own only with Terrain Blending, whose hook wraps it.
-	GpuFrameTimer::NameSection("Before the world (depth prepass)");
 };
 
 void Deferred::Hooks::Main_RenderWorld::thunk(bool a1)
 {
 	NativeHooks::Fired<Main_RenderWorld>();
-	std::optional<GpuFrameTimer::Section> gpuSection("World: setup");
 	auto* const state = globals::state;
 	state->permutationData.ExtraShaderDescriptor |= static_cast<uint32_t>(State::ExtraShaderDescriptors::InWorld);
 	state->inWorld = true;
@@ -518,15 +503,12 @@ void Deferred::Hooks::Main_RenderWorld::thunk(bool a1)
 
 	state->inWorld = false;
 	state->permutationData.ExtraShaderDescriptor &= ~static_cast<uint32_t>(State::ExtraShaderDescriptors::InWorld);
-	gpuSection.reset();
-	GpuFrameTimer::NameSection("After the world (post-processing, interface)");
 };
 
 void Deferred::WorldStart()
 {
 	if (globals::state->inWorld) {
 		// Here is where the first opaque objects start rendering
-		GpuFrameTimer::NameSection("World: opaque, sky and decals");
 		StartDeferred();
 		if (globals::features::drawcallLimitFix.loaded)
 			globals::features::drawcallLimitFix.BeforeOpaquePass();
@@ -551,10 +533,6 @@ void Deferred::WorldOpaqueEnd()
 	// The main pass's membrane group (FUN_1414b3d50) follows the blended decals. DCLF draws the world's membranes here.
 	if (globals::state->inWorld && globals::features::drawcallLimitFix.loaded)
 		globals::features::drawcallLimitFix.DrawMembranes();
-
-	// After this point, water starts rendering
-	if (globals::state->inWorld)
-		GpuFrameTimer::NameSection("World: water, effects and transparents");
 }
 
 void Deferred::BeginReflectionFace(bool a_prepasses)
@@ -572,7 +550,6 @@ void Deferred::EndReflectionFace()
 void Deferred::Hooks::Main_RenderFirstPersonView::thunk(bool, bool)
 {
 	NativeHooks::Fired<Main_RenderFirstPersonView>();
-	const GpuFrameTimer::Section gpuSection("First person");
 	auto* const state = globals::state;
 	state->permutationData.ExtraShaderDescriptor |= static_cast<uint32_t>(State::ExtraShaderDescriptors::InWorld);
 	// Native draws first person itself; the engine's function is not entered.

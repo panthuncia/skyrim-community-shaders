@@ -1,5 +1,4 @@
 #include "State.h"
-#include "GpuFrameTimer.h"
 #include "EnginePorts/ImageSpace/ImageSpace.h"
 #include "Simulation/Lane/Lane.h"
 #include "Simulation/Step.h"
@@ -43,10 +42,8 @@
 #include "Features/Upscaling.h"
 #include "Features/ViewAtmosphere.h"
 #include "Features/VolumetricShadows.h"
-#include "GpuEventTimers.h"
 #include "I18n/I18n.h"
 #include "Menu.h"
-#include "Menu/ImGuiRenderer.h"
 #include "ORGDeferredClears.h"
 #include "ORGDeferredComposite.h"
 #include "PostProcessingMode.h"
@@ -55,7 +52,6 @@
 #include "EnginePorts/ImageSpace/ImageSpace.h"
 #include "EnginePorts/Skeleton/Skeleton.h"
 #include "EnginePorts/Targets/EngineTargets.h"
-#include "RenderGraph/GpuLoadPass.h"
 #include "RenderGraph/Port.h"
 #include "RenderGraph/RenderGraphRuntime.h"
 #include "ShaderCache.h"
@@ -69,9 +65,10 @@
 #include "Wind.h"
 
 #ifdef TRACY_ENABLE
-static thread_local std::vector<TracyCZoneCtx> s_tracyPerfZones;
+// The thread's open perf events. Empty for one that began with no Tracy client connected, so that its end stays paired if a client
+// connects or leaves in between.
+static thread_local std::vector<std::optional<TracyCZoneCtx>> s_perfEventZones;
 #endif
-static thread_local std::vector<bool> s_perfEventEmitted;
 
 namespace
 {
@@ -651,7 +648,7 @@ void State::SaveCoreToJson(json& settings)
 	advanced["Developer Mode"] = enableDeveloperMode;
 	advanced["Shader Defines"] = GetDefinesString();
 	advanced["Use FileWatcher"] = shaderCache->UseFileWatcher();
-	advanced["Frame Annotations"] = frameAnnotationsSetting.value_or(frameAnnotations);
+	advanced["Frame Annotations"] = frameAnnotations;
 	advanced["Partial Precision"] = enablePartialPrecision.load(std::memory_order_relaxed);
 	advanced["Shader Store Max MB"] = shaderStoreMaxMB.load(std::memory_order_relaxed);
 	advanced["Update Rate Cap"] = updateRateCap.load(std::memory_order_relaxed);
@@ -798,11 +795,6 @@ void State::LoadFromJson(nlohmann::json& settings)
 			shaderCache->SetFileWatcher(advanced["Use FileWatcher"]);
 		if (advanced.contains("Frame Annotations") && advanced["Frame Annotations"].is_boolean())
 			frameAnnotations = advanced["Frame Annotations"];
-		// The GPU event timers and counters attribute work to the engine's render phases, which only the annotations mark.
-		if ((GpuEventTimers::Requested() || GpuCounters::EnvironmentRequested()) && !frameAnnotations) {
-			frameAnnotationsSetting = frameAnnotations;
-			frameAnnotations = true;
-		}
 		if (advanced.contains("Partial Precision") && advanced["Partial Precision"].is_boolean())
 			enablePartialPrecision.store(advanced["Partial Precision"].get<bool>(), std::memory_order_relaxed);
 		if (advanced.contains("Shader Store Max MB") && advanced["Shader Store Max MB"].is_number_unsigned())
@@ -1250,49 +1242,17 @@ void State::SetupResources()
 	featureDataBytes = static_cast<std::uint32_t>(size);
 	lastFeatureData.clear();
 
-	pPerf = nullptr;
-	globals::d3d::context->QueryInterface(__uuidof(ID3DUserDefinedAnnotation), pPerf.put_void());
+	globals::profiler->Initialize();
 
-	tracyCtx = TracyD3D11Context(globals::d3d::device, globals::d3d::context);
-	gpuZones = tracyCtx && Switches::On("CS_FEATURE_GPU_ZONES");
-#ifdef TRACY_ENABLE
-	Feature::SetTracyCtx(tracyCtx, gpuZones);
-#endif
-
-	globals::profiler->Initialize(globals::d3d::device, globals::d3d::context);
-
-	// Debugger events (Nsight, RenderDoc, PIX) around CS's own GPU work: the profiler's passes and each
-	// feature's frame callbacks. With Frame Annotations on, or whenever a capture tool is attached, which
-	// DXVK reports through GetStatus (it forwards D3D11 events only then). Checked per pass rather than
-	// bound once, so annotations forced on at runtime (RenderDoc capture, Nsight Perf) also cover them.
-	// Toggles happen between frames, so a pass's begin and end agree.
-	const bool captureAttached = pPerf && pPerf->GetStatus();
-	debuggerEvents = pPerf && (frameAnnotations || captureAttached);
-	if (debuggerEvents)
-		logger::info("Debugger events on ({})", frameAnnotations ? "Frame Annotations" : "capture tool attached");
+	// Checked per pass: the setting changes between frames, so a pass's begin and end agree.
 	globals::profiler->SetPerfEventCallbacks(
 		[this](std::string_view name) {
-			if (debuggerEvents || frameAnnotations)
+			if (frameAnnotations)
 				BeginPerfEvent(name);
-			GpuFrameTimer::BeginRange(name);
 		},
 		[this](std::string_view) {
-			GpuFrameTimer::EndRange();
-			if (debuggerEvents || frameAnnotations)
+			if (frameAnnotations)
 				EndPerfEvent();
-		});
-	Feature::SetGpuEventCallbacks(
-		[](std::string_view name) {
-			const bool debuggerEvent = globals::state->debuggerEvents || globals::state->frameAnnotations;
-			if (debuggerEvent)
-				globals::state->BeginPerfEvent(name);
-			GpuFrameTimer::BeginRange(name);
-			return debuggerEvent || GpuFrameTimer::Running();
-		},
-		[] {
-			GpuFrameTimer::EndRange();
-			if (globals::state->debuggerEvents || globals::state->frameAnnotations)
-				globals::state->EndPerfEvent();
 		});
 }
 
@@ -1426,26 +1386,21 @@ uint32_t State::GetRuntimePixelBits(const RE::BSShader& a_shader)
 	return a_shader.shaderType.get() == RE::BSShader::Type::Water ? static_cast<uint32_t>(SIE::ShaderCache::WaterShaderFlags::Wading) : 0u;
 }
 
-bool State::PerfEventsConsumed() const
+bool State::AnnotateDraws() const
 {
-	// The GPU event timers read the events too. Native D3D11's GetStatus is false unless a capture tool is attached.
-	if ((pPerf && pPerf->GetStatus()) || GpuCounters::RangesActive() || GpuEventTimers::Requested())
-		return true;
 #ifdef TRACY_ENABLE
-	return TracyIsConnected;
+	return frameAnnotations && TracyIsConnected;
 #else
 	return false;
 #endif
 }
 
-void State::BeginPerfEvent(std::string_view title)
+void State::BeginPerfEvent([[maybe_unused]] std::string_view title)
 {
-	// Record whether this event was emitted, so EndPerfEvent stays balanced if a consumer attaches or leaves in between.
-	const bool emit = PerfEventsConsumed();
-	s_perfEventEmitted.push_back(emit);
-	if (!emit)
-		return;
 #ifdef TRACY_ENABLE
+	auto& zone = s_perfEventZones.emplace_back();
+	if (!TracyIsConnected)
+		return;
 	// Use dynamic source location so Tracy displays the title as the zone name
 	// rather than the static function name "BeginPerfEvent".
 	const auto srcloc = ___tracy_alloc_srcloc_name(
@@ -1454,46 +1409,26 @@ void State::BeginPerfEvent(std::string_view title)
 		__func__, sizeof(__func__) - 1,
 		title.data(), title.size(),
 		0);
-	const TracyCZoneCtx ctx = ___tracy_emit_zone_begin_alloc(srcloc, true);
-	s_tracyPerfZones.push_back(ctx);
+	zone = ___tracy_emit_zone_begin_alloc(srcloc, true);
 #endif
-	// Widened on the stack: this runs per feature callback while debugger events are on.
-	std::array<wchar_t, 256> wide;
-	const auto length = std::min(title.size(), wide.size() - 1);
-	std::copy_n(title.begin(), length, wide.begin());
-	wide[length] = L'\0';
-	pPerf->BeginEvent(wide.data());
-	if (GpuCounters::RangesActive())
-		GpuCounters::PushRange(title);
-	GpuEventTimers::BeginEvent(title);
 }
 
 void State::EndPerfEvent()
 {
-	if (s_perfEventEmitted.empty()) {
-		logger::warn("EndPerfEvent called without a matching BeginPerfEvent");
-		return;
-	}
-	const bool emitted = s_perfEventEmitted.back();
-	s_perfEventEmitted.pop_back();
-	if (!emitted)
-		return;
 #ifdef TRACY_ENABLE
-	if (!s_tracyPerfZones.empty()) {
-		TracyCZoneEnd(s_tracyPerfZones.back());
-		s_tracyPerfZones.pop_back();
-	} else {
+	if (s_perfEventZones.empty()) {
 		logger::warn("EndPerfEvent called without a matching BeginPerfEvent");
+		return;
 	}
+	const auto zone = s_perfEventZones.back();
+	s_perfEventZones.pop_back();
+	if (zone)
+		TracyCZoneEnd(*zone);
 #endif
-	if (GpuCounters::RangesActive())
-		GpuCounters::PopRange();
-	pPerf->EndEvent();
-	GpuEventTimers::EndEvent();
 }
 
 ScopedPerfEvent::ScopedPerfEvent(std::string_view a_name) :
-	active(globals::state && globals::state->debuggerEvents)
+	active(globals::state && globals::state->frameAnnotations)
 {
 	if (active)
 		globals::state->BeginPerfEvent(a_name);
@@ -1503,13 +1438,6 @@ ScopedPerfEvent::~ScopedPerfEvent()
 {
 	if (active)
 		globals::state->EndPerfEvent();
-}
-
-void State::SetPerfMarker(std::string_view title)
-{
-	if (!PerfEventsConsumed())
-		return;
-	pPerf->SetMarker(std::wstring(title.begin(), title.end()).c_str());
 }
 
 void State::SetAdapterDescription(const std::wstring& description)

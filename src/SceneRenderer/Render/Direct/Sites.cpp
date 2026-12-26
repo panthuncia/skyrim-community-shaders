@@ -42,7 +42,6 @@
 #include <Resources/Buffers/Buffer.h>
 #include <rhi.h>
 #include <Tracy/Tracy.hpp>
-#include <Tracy/TracyD3D11.hpp>
 
 #include <intrin.h>
 
@@ -1672,8 +1671,6 @@ namespace SceneRenderer::Direct
 		auto* host = RenderGraphRuntime::Get().Host();
 		if (!host || !host->Graph())
 			return false;
-		const auto siteZoneName = fmt::format("DCLF site {}", static_cast<std::uint32_t>(a_segment));
-		TracyD3D11ZoneTransientS(globals::state->tracyCtx, siteZone, siteZoneName.c_str(), 0, globals::state->tracyCtx != nullptr);
 		// The colour commit writes the main latch in its own external run. The depth commit's run is kept for the depth site's readers.
 		if (a_segment == RenderGraphRuntime::Segment::MainOpaque)
 			(void)host->BeginExternalRun(S().timeline, S().signalled + 1);

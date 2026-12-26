@@ -443,7 +443,7 @@ and pick their material through the pipeline rule.
 - **Intermediate targets.** A cs-test `shot` with `@<target>` captures a target mid-frame. A diagnostic
   capture has pictures of what every pass of one frame wrote, transients too (`tools/capture/capture.py contents <zip> <pass> --pictures <dir>`).
 - **RenderDoc.** A `call` step with `arg = "renderdoc.capture"`. Resource and pass names come from rule 5.
-- **Timing.** `CS_GPU_TIMERS=graph` times every pass from the graph's own queries. Tracy zones (`ZoneScopedN("CS.<area>.<step>")`)
+- **Timing.** `CS_GPU_EVENT_TIMERS=<frames>` logs every pass's GPU time from the graph's own queries. Tracy zones (`ZoneScopedN("CS.<area>.<step>")`)
   mark CPU work on the render thread; the stage code uses them.
 - **Latches.** `ORG_LATCH_OWNER_CHECK=1` or higher reports latch writes from the wrong thread.
 

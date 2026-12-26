@@ -6,7 +6,7 @@
 #	include "Features/RemoteControl/GpuCountersBackend.h"
 
 #	include "RenderGraph/BuildManager.h"
-#	include "RenderGraph/DxvkOrgInterop.h"
+#	include "RenderGraph/Native/NativeInterop.h"
 
 #	include <OpenRenderGraph/Host/GraphHostClass.h>
 
@@ -199,7 +199,6 @@ namespace GpuCounters::detail
 		class IntelVulkanBackend final : public Backend
 		{
 		public:
-			const char* Name() const noexcept override { return "Vulkan"; }
 			const char* Profiler() const noexcept override { return "Intel driver counters"; }
 
 			std::vector<MetricRequest> DefaultMetrics() const override
@@ -210,7 +209,7 @@ namespace GpuCounters::detail
 				return metrics;
 			}
 
-			void Register(const DxvkOrgInteropDeviceInfo& a_info, void* a_dxvkModule, org::GraphHost& a_host)
+			void Register(const NativeVulkanDeviceInfo& a_info, org::GraphHost& a_host)
 			{
 				const auto instanceProc = [&]<class T>(T& a_out, const char* a_name) { a_out = reinterpret_cast<T>(a_info.getInstanceProcAddr(a_info.instance, a_name)); };
 				PFN_vkGetPhysicalDeviceProperties getProperties = nullptr;
@@ -222,8 +221,8 @@ namespace GpuCounters::detail
 					getProperties(a_info.physicalDevice, &properties);
 					deviceName = properties.deviceName;
 				}
-				if (a_dxvkModule || !getDeviceProc) {
-					unavailable = "Intel's counters are measured in the native Vulkan mode only";
+				if (!getDeviceProc) {
+					unavailable = "the Vulkan loader has no vkGetDeviceProcAddr";
 					return;
 				}
 				physicalDevice = a_info.physicalDevice;
@@ -257,7 +256,7 @@ namespace GpuCounters::detail
 				a_host.SetGpuPassRangeCallbacks(
 					[](rhi::CommandList a_commandList, rhi::Queue, const char* a_queueName, const char* a_passName) {
 						OpenRange range{};
-						if (auto* group = g_recording.load(std::memory_order_acquire); group && a_passName && PerfEventSelected(g_filters, a_passName)) {
+						if (auto* group = g_recording.load(std::memory_order_acquire); group && a_passName && RangeSelected(g_filters, a_passName)) {
 							if (a_queueName && std::strcmp(a_queueName, kQueueName) != 0) {
 								std::lock_guard lock(g_otherQueueMutex);
 								g_otherQueueRanges.emplace(a_passName);
@@ -299,13 +298,6 @@ namespace GpuCounters::detail
 				return true;
 			}
 
-			std::string Validate(const CaptureConfiguration& a_configuration) const override
-			{
-				if (a_configuration.nestingLevels != 1)
-					return "Intel's counters measure one nesting level; set nestingLevels to 1";
-				return {};
-			}
-
 			std::vector<CounterInfo> Counters() const override
 			{
 				std::vector<CounterInfo> list;
@@ -320,8 +312,6 @@ namespace GpuCounters::detail
 					a_error = "the previous capture is still finishing on the GPU; retry in a few frames";
 					return false;
 				}
-				if (a_error = Validate(a_capture.configuration); !a_error.empty())
-					return false;
 				if (!BuildSchedule(a_capture, a_error))
 					return false;
 				// Another program that profiles this GPU holds the lock: the capture fails rather than wait on the render thread.
@@ -405,16 +395,12 @@ namespace GpuCounters::detail
 				return taken;
 			}
 
-			// Engine perf events record no GPU commands in native mode.
-			void PushRange(Capture&, std::string_view) override {}
-			void PopRange() override {}
-
 			bool CommandBufferRangesActive() const noexcept override { return g_recording.load(std::memory_order_relaxed) != nullptr; }
 
 			bool PushCommandBufferRange(void* a_commandBuffer, const char* a_name) override
 			{
 				auto* recording = g_recording.load(std::memory_order_acquire);
-				if (!recording || !a_name || !PerfEventSelected(g_filters, a_name))
+				if (!recording || !a_name || !RangeSelected(g_filters, a_name))
 					return false;
 				const auto range = Open(*recording, a_commandBuffer, a_name);
 				if (range.query == kNotMeasured)
@@ -682,7 +668,7 @@ namespace GpuCounters::detail
 				for (auto& [name, row] : rows) {
 					RangeResult range;
 					range.sample = a_capture.sample;
-					range.name = range.path = name;
+					range.name = name;
 					for (std::size_t m = 0; m < metrics.size(); ++m)
 						range.values.push_back(row.weights[m] > 0.0 ? row.sums[m] / row.weights[m] : std::nan(""));
 					range.values.push_back(row.runs);
@@ -736,10 +722,20 @@ namespace GpuCounters::detail
 		};
 	}
 
-	std::unique_ptr<Backend> MakeIntelVulkanBackend(const DxvkOrgInteropDeviceInfo& a_info, void* a_dxvkModule, org::GraphHost& a_host)
+	std::uint32_t VulkanVendor(const NativeVulkanDeviceInfo& a_info)
+	{
+		const auto getProperties = reinterpret_cast<PFN_vkGetPhysicalDeviceProperties>(a_info.getInstanceProcAddr(a_info.instance, "vkGetPhysicalDeviceProperties"));
+		if (!getProperties)
+			return 0;
+		VkPhysicalDeviceProperties properties{};
+		getProperties(a_info.physicalDevice, &properties);
+		return properties.vendorID;
+	}
+
+	std::unique_ptr<Backend> MakeIntelVulkanBackend(const NativeVulkanDeviceInfo& a_info, org::GraphHost& a_host)
 	{
 		auto backend = std::make_unique<IntelVulkanBackend>();
-		backend->Register(a_info, a_dxvkModule, a_host);
+		backend->Register(a_info, a_host);
 		return backend;
 	}
 }

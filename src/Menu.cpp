@@ -774,7 +774,7 @@ void Menu::Init()
 
 	// Setup Platform/Renderer backends
 	ImGui_ImplWin32_Init(desc.OutputWindow);
-	ImGuiRenderer::Init(globals::d3d::device, globals::d3d::context);
+	ImGuiRenderer::Init();
 
 	ThemeManager::ReloadFont(*this, MenuFonts::GetAtlasState().cachedFontSize);
 

@@ -19,7 +19,6 @@
 #include <ctime>
 #include <filesystem>
 #include <format>
-#include <thread>
 #include <unordered_map>
 #include <vector>
 
@@ -362,14 +361,6 @@ bool ThemeManager::ReloadFont(const Menu& menu, float& cachedFontSize)
 		return false;
 	}
 
-	// Verify D3D11 device is valid
-	auto device = globals::d3d::device;
-	auto context = globals::d3d::context;
-	if (!device || !context) {
-		logger::error("ReloadFont: D3D11 device or context is null");
-		return false;
-	}
-
 	// Clear existing fonts from the atlas
 	io.Fonts->Clear();
 	MenuFonts::InvalidatePreviewFonts();
@@ -655,51 +646,8 @@ bool ThemeManager::ReloadFont(const Menu& menu, float& cachedFontSize)
 		}
 	}
 
-	// Recreate device objects - this is where crashes can occur
-	// Must be done between frames with no active rendering state
-
-	// Flush and wait for GPU idle before invalidating resources
-	context->Flush();
-
-	winrt::com_ptr<ID3D11Query> eventQuery;
-	D3D11_QUERY_DESC queryDesc = { D3D11_QUERY_EVENT, 0 };
-	if (SUCCEEDED(device->CreateQuery(&queryDesc, eventQuery.put()))) {
-		context->End(eventQuery.get());
-		BOOL queryData = FALSE;
-		for (int i = 0; i < 1000 && context->GetData(eventQuery.get(), &queryData, sizeof(BOOL), 0) != S_OK; i++) {
-			std::this_thread::sleep_for(std::chrono::milliseconds(1));
-		}
-	}
-
-	ImGuiRenderer::InvalidateDeviceObjects();
-
-	if (!ImGuiRenderer::CreateDeviceObjects()) {
-		logger::error("ReloadFont: Failed to create device objects");
-
-		// Emergency fallback: restore with default font and retry device objects
-		io.Fonts->Clear();
-		MenuFonts::InvalidatePreviewFonts();
-		ClearStandaloneIconFonts(atlas);
-		ImFont* fallbackFont = io.Fonts->AddFontDefault();
-		LoadStandaloneIconFonts(io.Fonts, atlas, fontSize);
-
-		bool recoverySucceeded = false;
-		if (fallbackFont && io.Fonts->Build()) {
-			ImGuiRenderer::InvalidateDeviceObjects();
-			if (ImGuiRenderer::CreateDeviceObjects()) {
-				atlas.loadedFontRoles.fill(fallbackFont);
-				io.FontDefault = fallbackFont;
-				atlas.cachedFontName = "ImGui Default";
-				recoverySucceeded = true;
-			}
-		}
-
-		if (!recoverySucceeded) {
-			logger::error("ReloadFont: Critical failure - unable to recover device objects");
-		}
-
-		return false;
-	}
+	// ImGui creates its textures again with the next frame, from the new atlas
+	ImGuiRenderer::InvalidateTextures();
 
 	// Verify font texture was created successfully
 	if (!io.Fonts->TexIsBuilt) {
