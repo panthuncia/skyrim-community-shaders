@@ -495,7 +495,7 @@ namespace RenderGraph::Engine::ImageSpace
 			}
 
 			/** @brief A compute blur pass of the depth of field. */
-			NativeStep DofBlurStep(const ImageSpaceFrame& a_f, bool a_ldr, bool a_vertical)
+			NativeStep DofBlurStep(bool a_ldr, bool a_vertical)
 			{
 				using E = Effects;
 				const auto effect = a_vertical ? E::ISDepthOfFieldBlurVCS : E::ISDepthOfFieldBlurHCS;
@@ -562,8 +562,8 @@ namespace RenderGraph::Engine::ImageSpace
 					steps.push_back(std::move(down));
 				}
 				if (flags[1]) {
-					steps.push_back(DofBlurStep(a_f, a_ldr, false));
-					steps.push_back(DofBlurStep(a_f, a_ldr, true));
+					steps.push_back(DofBlurStep(a_ldr, false));
+					steps.push_back(DofBlurStep(a_ldr, true));
 				}
 				for (std::uint32_t k = 2; k < 5; ++k) {
 					if (!flags[k])

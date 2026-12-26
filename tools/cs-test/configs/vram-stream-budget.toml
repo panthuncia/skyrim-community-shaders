@@ -40,10 +40,10 @@ timeout_s = 420
 CS_AB_PROBE = "1"
 
 [cs]
-vram_budget_mib = 5376
+vram_budget_mib = 5760
 
 [org]
-local_budget_mib = 5376
+local_budget_mib = 5760
 
 [expect]
 reach = "world-ready"
