@@ -203,6 +203,7 @@ namespace DCLF::Integrations::AdvancedSkin
 			std::uint64_t walkedRevision = ~0ull;
 			std::uint32_t walkedAt = 0;  // the capture of the last walk
 			bool pending = true;
+			bool rebound = false;  // a reply gave a view already bound another binding, or the reply is stale: every slot resolves again
 		};
 
 		MaterialState& SkinMaterialState()
@@ -333,7 +334,9 @@ namespace DCLF::Integrations::AdvancedSkin
 						static_cast<const void*>(a_reply.view));
 					return;
 				}
-				// Moved meanwhile: the next capture asks again, and the old binding stays in use until then.
+				// A slot that has the old binding counts as complete, so it resolves again only when told.
+				a_state.rebound |= it->second.binding.index != GpuTextures::kInvalid;
+				// Moved meanwhile: the resolve asks again, and the old binding stays in use until then.
 				if (GpuTextures::Superseded(a_reply.binding.owner.get()))
 					return;
 				it->second.binding = std::move(a_reply.binding);
@@ -469,6 +472,7 @@ namespace DCLF::Integrations::AdvancedSkin
 			// A moved texture's binding is superseded, so every slot resolves again and asks for the new one.
 			state.relocated.clear();
 			bool resolveAll = !GpuTextures::Get().RelocatedViews(state.relocationCursor, state.relocated);
+			resolveAll |= std::exchange(state.rebound, false);
 			for (auto* view : state.relocated)
 				resolveAll |= state.views.contains(view);
 			const auto npcGeneration = Simulation::NpcGeneration();
