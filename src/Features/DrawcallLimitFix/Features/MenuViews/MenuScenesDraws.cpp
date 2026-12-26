@@ -651,11 +651,9 @@ namespace DCLF::Features::MenuViews::Scenes
 	namespace
 	{
 		constexpr std::array<std::int32_t, 1> kLocalMapTargets{ kLocalMapSwapTarget };
-		constexpr std::array<std::int32_t, 4> kMenuTargets{ kMainTarget, kMotionVectorTarget, kNormalTaaMaskTarget, kNormalTaaMaskSwapTarget };
 		// An item menu's model (scene types 0-2 and 7) draws straight into the target its menu's movie drew into, the interface's.
 		// UI3DSceneManager::Render (AE 0x140972590) binds no colour target for it.
-		constexpr std::array<std::int32_t, 6> kMenuColourTargets{ kMainTarget, kMotionVectorTarget, kNormalTaaMaskTarget, kNormalTaaMaskSwapTarget,
-			kFramebufferTarget, kHdrUiTarget };
+		constexpr std::array<std::int32_t, 3> kMenuColourTargets{ kMainTarget, kFramebufferTarget, kHdrUiTarget };
 		// First person's opaque draws' targets. A membrane writes only the first.
 		constexpr std::array<std::int32_t, 2> kFirstPersonTargets{ kMainTarget, kMotionVectorTarget };
 		// The world pass's forward targets after the deferred composite (Deferred::EndDeferred restores them): kMAIN, the motion vectors and
@@ -691,15 +689,14 @@ namespace DCLF::Features::MenuViews::Scenes
 	{
 		if (a_view == View::LocalMap || a_view == View::LocalMapFog)
 			return kLocalMapTargets;
-		if (a_view == View::MenuShadow)
-			return {};
 		if (a_view == View::MenuColour)
 			return kMenuColourTargets;
 		if (a_view == View::WorldMembrane || a_view == View::WorldBlockOut)
 			return kWorldTargets;
 		if (a_view == View::FirstPersonMembrane)
 			return kFirstPersonTargets;
-		return kMenuTargets;
+		// MenuDepth and MenuShadow bind no colour target.
+		return {};
 	}
 
 	bool ReadsObjectRows(View a_view)
