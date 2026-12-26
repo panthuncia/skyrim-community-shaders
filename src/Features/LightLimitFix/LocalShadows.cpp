@@ -122,8 +122,10 @@ bool LightLimitFix::TrackLocalShadowCasters()
 	const bool blendInputs = SyncLightTrack(*prepared.pointLights);
 	// A repeated snapshot keeps the actors' last steps.
 	const bool stepped = Snapshot::Advanced(localShadowActorTick);
-	if (stepped)
+	if (stepped) {
+		localShadowStep++;
 		localShadowStepSeconds = std::clamp(Snapshot::GameStep(), 0.0f, LOCAL_SHADOW_MAX_FRAME_TIME);
+	}
 	const auto& view = Snapshot::FrameCamera::View();
 	const bool hasCamera = view.valid;
 	RE::NiTransform cameraWorld;
@@ -680,10 +682,11 @@ void LightLimitFix::CopyLocalShadowMaps()
 		caster->shadowParams = float4{ static_cast<float>(type), info.radius, info.biasScale * LOCAL_SHADOW_DEPTH_BIAS * biasTexelScale, 1.0f };
 		caster->shadowParams2 = float4{ spotFalloff, 0.0f, 0.0f, 0.0f };
 		if (caster->lastRenderedFrame != 0)
-			caster->intervalEma += LOCAL_SHADOW_INTERVAL_EMA_WEIGHT * (std::min(static_cast<float>(frame - caster->lastRenderedFrame), LOCAL_SHADOW_INTERVAL_EMA_MAX) - caster->intervalEma);
+			caster->intervalEma += LOCAL_SHADOW_INTERVAL_EMA_WEIGHT * (std::min(static_cast<float>(localShadowStep - caster->lastRenderedStep), LOCAL_SHADOW_INTERVAL_EMA_MAX) - caster->intervalEma);
 		else
 			caster->shadowReadyFrame = frame;
 		caster->lastRenderedFrame = frame;
+		caster->lastRenderedStep = localShadowStep;
 		caster->renderedPosition = caster->position;
 		caster->renderedRotation = caster->rotation;
 		caster->rejectStreak = 0;
@@ -701,7 +704,8 @@ void LightLimitFix::CopyLocalShadowMaps()
 	if (localShadowStatRendered < localShadowDrawBudget) {
 		for (auto* allowed : localShadowAllowed) {
 			auto* caster = FindLocalShadowCaster(allowed);
-			if (!caster || caster->lastRenderedFrame == frame || caster->slotDeniedFrame == frame)
+			// A view that is only late, after a graph rebuild for one, says nothing about its light.
+			if (!caster || caster->viewDecidedFrame != frame || caster->lastRenderedFrame == frame || caster->slotDeniedFrame == frame)
 				continue;
 			caster->rejectStreak = std::min(caster->rejectStreak + 1, LOCAL_SHADOW_REJECT_MAX_STREAK);
 			caster->rejectUntilFrame = frame + std::min(LOCAL_SHADOW_REJECT_BASE_FRAMES << caster->rejectStreak, LOCAL_SHADOW_REJECT_MAX_FRAMES);
@@ -723,7 +727,7 @@ void LightLimitFix::CopyLocalShadowMaps()
 			data.Params.w = GetLocalShadowFadeIn(caster, frame);
 		data.Params2 = caster.shadowParams2;
 		if (caster.dynamic) {
-			const float expectedInterval = std::max(caster.intervalEma, static_cast<float>(frame - caster.lastRenderedFrame) + 1.0f);
+			const float expectedInterval = std::max(caster.intervalEma, static_cast<float>(localShadowStep - caster.lastRenderedStep) + 1.0f);
 			data.Params2.y = std::min((expectedInterval - 1.0f) * (caster.actorSpeed + LOCAL_SHADOW_ANIMATION_SPEED * localShadowStepSeconds), LOCAL_SHADOW_MAX_SLACK);
 		}
 		data.Origin = float4{ eye.x, eye.y, eye.z, 0.0f };
@@ -768,8 +772,13 @@ void LightLimitFix::FollowDCLFShadowViews()
 		return;
 	namespace Integration = DCLF::Integrations::LightLimitFix;
 	static std::vector<Integration::LocalShadowView> views;
-	Integration::DrawnLocalShadowViews(views);
+	static std::vector<const RE::BSShadowLight*> dropped;
+	Integration::DrawnLocalShadowViews(views, dropped);
 	const uint32_t frame = localShadowFrame;
+	for (const auto* light : dropped) {
+		if (auto* caster = FindLocalShadowCaster(const_cast<RE::BSShadowLight*>(light)))
+			caster->viewDecidedFrame = frame;
+	}
 	for (const auto& view : views) {
 		auto* light = const_cast<RE::BSShadowLight*>(view.light);
 		auto* caster = FindLocalShadowCaster(light);
@@ -777,6 +786,7 @@ void LightLimitFix::FollowDCLFShadowViews()
 		if (!caster)
 			continue;
 		caster->lastEligibleFrame = frame;
+		caster->viewDecidedFrame = frame;
 		localShadowDrawnViews.push_back({ light, view.target, view.slice });
 	}
 	if (picked)

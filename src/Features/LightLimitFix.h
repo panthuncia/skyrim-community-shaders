@@ -262,6 +262,8 @@ struct LightLimitFix : OverlayFeature
 		uint32_t shadowReadyFrame = 0;
 		/** @brief Frame the engine rendered this caster but no cache slice was available, which is not an engine rejection. */
 		uint32_t slotDeniedFrame = 0;
+		/** @brief Frame the light's shadow view was drawn, or left out for want of a slice. A view that is only late sets nothing. */
+		uint32_t viewDecidedFrame = 0;
 		uint32_t rejectUntilFrame = 0;
 		uint32_t rejectStreak = 0;
 		/** @brief Frame Drawcall Limit Fix's game half refused the light (its own tests or no room shared with the camera). */
@@ -278,8 +280,9 @@ struct LightLimitFix : OverlayFeature
 		float score = -1.0f;
 		float actorImportance = 0.0f;
 		float actorSpeed = 0.0f;
-		float intervalEma = 1.0f;
-		bool pinned = false;  // a flickering light: position is the rest position it jitters around, which the shadow renders from
+		uint32_t lastRenderedStep = 0;  // localShadowStep at the last copy
+		float intervalEma = 1.0f;       // the snapshots from one copy to the next, averaged
+		bool pinned = false;            // a flickering light: position is the rest position it jitters around, which the shadow renders from
 		bool hidden = false;
 		bool dynamic = false;
 		float4x4 shadowProj{};
@@ -412,6 +415,7 @@ struct LightLimitFix : OverlayFeature
 	ankerl::unordered_dense::map<RE::FormID, LocalShadowActorStep> localShadowActorHistoryNext;
 	Snapshot::UpdateTick localShadowActorTick;  // the snapshot the actors' history last stepped for
 	float localShadowStepSeconds = 0.0f;        // the game seconds of that step, kept while the snapshot repeats
+	uint32_t localShadowStep = 0;               // counts those steps: a copy's age in the unit the actors' speeds are in
 	/** @brief Whether local shadows were on at start-up, when their cache is set up. A cache then follows the adopted frame revision. */
 	bool localShadowsAtStartup = false;
 	/** @brief A local light's first view that Drawcall Limit Fix drew this frame, with the depth target and slice it drew into. */
