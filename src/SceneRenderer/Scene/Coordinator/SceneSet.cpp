@@ -2,8 +2,6 @@
 // and table snapshots it carries. Scene lane.
 
 #include "Internal.h"
-#include <ORGModuleServices/Async/PublishedValue.h>
-
 #include "SceneRenderer/EngineAccess/SceneClock.h"
 #include "Snapshot/Holders.h"
 #include "Utils/Zones.h"
@@ -879,7 +877,7 @@ namespace SceneRenderer::Scene
 		}
 		publication->tracked = publishedTracked;
 		publication->lookups = publishedLookups;
-		LatestScene().Publish(std::make_shared<const PublishedScene>(publication->tables, publication->lookups));
+		LatestScene().Publish(std::make_shared<const PublishedScene>(PublishedScene{ publication->tables, publication->lookups }));
 		publication->catalog = publishedCatalog;
 		// The frame reads candidates only from the publication, never the coordinator.
 		publication->entryCandidates = entryCandidates;
