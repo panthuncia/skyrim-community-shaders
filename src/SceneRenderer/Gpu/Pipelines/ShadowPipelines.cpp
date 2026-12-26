@@ -230,6 +230,9 @@ namespace SceneRenderer
 			return;
 		PublishAdmitted(s, s.versions, admitted, [&](ShadowSetVersion& a_version) {
 			a_version.pipelines.assign(s.setPipelines.begin(), s.setPipelines.begin() + admitted);
+			a_version.handles.clear();
+			for (const auto& payload : a_version.pipelines)
+				a_version.handles.push_back(static_cast<const Built*>(payload.get())->pipelines[kColorVariant]->GetHandle());
 			a_version.layouts.assign(s.layouts.begin(), s.layouts.begin() + admitted);
 			a_version.discards.assign(s.discards.begin(), s.discards.begin() + admitted); }, [](const ShadowPipelineKey&) {});
 	}
@@ -349,9 +352,7 @@ namespace SceneRenderer
 			return state;
 		auto version = std::static_pointer_cast<const DrawPipelines::Impl::ShadowSetVersion>(a_catalog.shadowSetVersion);
 		state.layout = impl.ShadowLayout();
-		state.pipelines.reserve(version->pipelines.size());
-		for (const auto& payload : version->pipelines)
-			state.pipelines.push_back(static_cast<const DrawPipelines::Impl::Built*>(payload.get())->pipelines[kColorVariant]->GetHandle());
+		state.pipelines = version->handles;
 		state.vertexLayouts = version->layouts;
 		state.discards = version->discards;
 		state.drawSignature = impl.shadowViewDrawSignature->GetHandle();

@@ -481,6 +481,7 @@ namespace SceneRenderer
 		struct ShadowSetVersion
 		{
 			std::vector<org::services::PipelinePayload> pipelines;
+			std::vector<rhi::PipelineHandle> handles;  // pipelines'
 			std::vector<std::uint64_t> layouts;
 			std::vector<std::uint8_t> discards;
 			std::uint32_t applied = 0;

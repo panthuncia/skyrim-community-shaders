@@ -152,10 +152,10 @@ namespace SceneRenderer
 	struct ShadowIndirectState
 	{
 		rhi::PipelineLayoutHandle layout{};
-		// By index. Discarding pipelines draw after the other class.
-		std::vector<rhi::PipelineHandle> pipelines;
-		std::vector<std::uint64_t> vertexLayouts;
-		std::vector<std::uint8_t> discards;
+		// By index, in the set version held below. Discarding pipelines draw after the other class.
+		std::span<const rhi::PipelineHandle> pipelines;
+		std::span<const std::uint64_t> vertexLayouts;
+		std::span<const std::uint8_t> discards;
 		rhi::CommandSignatureHandle drawSignature{};
 		std::shared_ptr<const void> version;
 		bool valid = false;
