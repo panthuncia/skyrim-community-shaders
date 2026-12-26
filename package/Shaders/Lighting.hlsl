@@ -982,6 +982,8 @@ static float3 FoliagePositionDdx, FoliagePositionDdy;
 #		define LIGHTING_POSITION_DDY(a_input) FoliagePositionDdy
 #		define LIGHTING_SAMPLE(TEX, SAMP, UV) TEX.SampleGrad(SAMP, UV, FoliageUvDdx, FoliageUvDdy)
 #		define LIGHTING_SAMPLE_BIAS(TEX, SAMP, UV, BIAS) TEX.SampleGrad(SAMP, UV, FoliageUvDdx * exp2(BIAS), FoliageUvDdy * exp2(BIAS))
+// SAMP comes expanded, through MESH_TV_SAMPLE_BIAS: the name of the function that gives the material row's sampler.
+#		define LIGHTING_SAMPLE_MIP(TEX, SAMP, UV) TEX.SampleGrad(DCLFBiased_##SAMP, UV, FoliageUvDdx * FoliageGradientScale(), FoliageUvDdy * FoliageGradientScale())
 #		define LIGHTING_SAMPLE_SCREEN(TEX, SAMP, UV) TEX.SampleLevel(SAMP, UV, 0)
 // The Z-prepass tested the pixel's alpha.
 #		define LIGHTING_DISCARD
@@ -994,6 +996,7 @@ static float3 FoliagePositionDdx, FoliagePositionDdy;
 #		define LIGHTING_POSITION_DDY(a_input) ddy(a_input.WorldPosition.xyz)
 #		define LIGHTING_SAMPLE(TEX, SAMP, UV) TEX.Sample(SAMP, UV)
 #		define LIGHTING_SAMPLE_BIAS(TEX, SAMP, UV, BIAS) TEX.SampleBias(SAMP, UV, BIAS)
+#		define LIGHTING_SAMPLE_MIP(TEX, SAMP, UV) TEX.SampleBias(SAMP, UV, SharedData::MipBias)
 #		define LIGHTING_SAMPLE_SCREEN(TEX, SAMP, UV) TEX.Sample(SAMP, UV)
 #		define LIGHTING_DISCARD discard
 #	endif
@@ -2608,7 +2611,7 @@ PS_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace)
 				}                                                                                \
 				else                                                                             \
 				{                                                                                \
-					DEST = LIGHTING_SAMPLE_BIAS(TEX, SAMP, UV, SharedData::MipBias);             \
+					DEST = LIGHTING_SAMPLE_MIP(TEX, SAMP, UV);                                   \
 				}                                                                                \
 			}
 #		define MESH_TV_HEIGHT(DEST, TEX, SAMP, UV, MIP, CHANNEL)                            \
@@ -2624,7 +2627,7 @@ PS_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace)
 			}
 #	else
 #		define MESH_TV_SAMPLE(DEST, TEX, SAMP, UV) DEST = LIGHTING_SAMPLE(TEX, SAMP, UV)
-#		define MESH_TV_SAMPLE_BIAS(DEST, TEX, SAMP, UV) DEST = LIGHTING_SAMPLE_BIAS(TEX, SAMP, UV, SharedData::MipBias)
+#		define MESH_TV_SAMPLE_BIAS(DEST, TEX, SAMP, UV) DEST = LIGHTING_SAMPLE_MIP(TEX, SAMP, UV)
 #		define MESH_TV_HEIGHT(DEST, TEX, SAMP, UV, MIP, CHANNEL) DEST = TEX.SampleLevel(SAMP, UV, MIP)[CHANNEL]
 #	endif
 

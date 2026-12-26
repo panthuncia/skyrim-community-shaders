@@ -143,6 +143,10 @@ namespace SceneRenderer::PulledSource
 			const std::string index = std::stoul(slot) == a_rewrite.options->shadowMaskSlot ? std::string("DCLFPipelineSamplerIndex()") : "DCLFMaterialSamplerIndex(" + slot + ")";
 			a_rewrite.out << a_match[1].str() << type << " DCLFRow_" << name << "() { " << type << " r = SamplerDescriptorHeap[DCLF_ROW_INDEX(" << index << ")]; return r; }\n#define " << name
 			              << " DCLFRow_" << name << "()" << a_match[5].str() << "\n";
+			// The foliage's lighting samples some textures with the mip bias in the sampler (Lighting.hlsl, LIGHTING_SAMPLE_MIP).
+			if (type == "SamplerState")
+				a_rewrite.out << "#if defined(DCLF_FOLIAGE_LIGHT)\nSamplerState DCLFBiased_DCLFRow_" << name << "() { SamplerState r = SamplerDescriptorHeap[DCLF_ROW_INDEX(FoliageBiasedSampler("
+							  << index << "))]; return r; }\n#endif\n";
 			++a_rewrite.samplers;
 		}
 

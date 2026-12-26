@@ -375,6 +375,23 @@ uint DCLFMaterialSamplerIndex(uint a_register)
 #		endif
 	return DCLFRowUint(DCLFMaterialRowAddress, kDCLFMaterialRowHeader + 80 + 4 * a_register);
 }
+#		if defined(DCLF_FOLIAGE_LIGHT)
+// FoliageFeature.cpp's SamplerTable: five rows of an engine sampler's index and, from bit 16, that of its twin with the frame's mip bias;
+// then the bias the twins leave out, as a scale of the gradients.
+StructuredBuffer<uint4> FoliageSamplers : register(t44);
+uint FoliageBiasedSampler(uint a_index)
+{
+	uint biased = 0;
+	[unroll] for (uint row = 0; row < 5; ++row)
+	{
+		const uint4 twins = FoliageSamplers[row];
+		const uint4 found = (twins >> 16) * uint4((twins & 0xFFFFu) == a_index);
+		biased |= found.x | found.y | found.z | found.w;
+	}
+	return biased;
+}
+float FoliageGradientScale() { return asfloat(FoliageSamplers[5].x); }
+#		endif
 // PipelineRowHeader: six reserved addresses, the shadow mask's texture and sampler, the vertex layout.
 uint DCLFPipelineTextureIndex() { return DCLFRowUint(DCLFPipelineRowAddress, kDCLFPipelineRowHeader + 48); }
 uint DCLFPipelineSamplerIndex() { return DCLFRowUint(DCLFPipelineRowAddress, kDCLFPipelineRowHeader + 52); }
