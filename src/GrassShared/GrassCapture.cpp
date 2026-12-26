@@ -84,6 +84,7 @@ namespace GrassShared
 			out.features0 = (pbr->featuresTexture0 && pbr->featuresTexture0.get() != white) ? pbr->featuresTexture0.get() : nullptr;
 			out.features1 = (pbr->featuresTexture1 && pbr->featuresTexture1.get() != white) ? pbr->featuresTexture1.get() : nullptr;
 			out.emissive = (pbr->emissiveTexture && pbr->emissiveTexture.get() != black) ? pbr->emissiveTexture.get() : nullptr;
+			out.displacement = (pbr->displacementTexture && pbr->displacementTexture.get() != black) ? pbr->displacementTexture.get() : nullptr;
 
 			const auto constants = TruePBR::GetGrassPBRConstants(pbr);
 			out.flags = constants.flags;
@@ -92,6 +93,7 @@ namespace GrassShared
 			std::copy_n(constants.params3, 4, out.params3);
 			std::copy_n(constants.params4, 4, out.params4);
 			out.fuzzRoughness = constants.params5[0];
+			out.displacementScale = constants.params5[1];
 		}
 
 		/** @brief Chooses a grass type's wind class from its GRAS record and model bounds. */

@@ -28,7 +28,7 @@ namespace DCLF::TextureFeedback
 	inline constexpr std::uint32_t kGrassSlots = 1024, kWords = kSlots + kGrassSlots;
 
 	/** @brief The textures of each live grass bucket, by slot: identities, never dereferenced. Null for an empty place. */
-	using GrassViews = std::vector<std::array<const ID3D11ShaderResourceView*, 6>>;
+	using GrassViews = std::vector<std::array<const ID3D11ShaderResourceView*, 7>>;
 	/** @brief Any thread. What the streaming worker asks resolution for, until the next call. */
 	void PublishGrassViews(std::shared_ptr<const GrassViews> a_views);
 	/** @brief Any thread. Null before the first grass. */

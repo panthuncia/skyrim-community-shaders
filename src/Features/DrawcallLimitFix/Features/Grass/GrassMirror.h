@@ -60,7 +60,7 @@ namespace DCLF::Features::Grass
 	/** @brief A bucket's material. The textures stay referenced while the bucket lives. */
 	struct BucketSource
 	{
-		RE::NiPointer<RE::NiSourceTexture> diffuse, normal, rmaos, features0, features1, emissive;
+		RE::NiPointer<RE::NiSourceTexture> diffuse, normal, rmaos, features0, features1, emissive, displacement;
 		float boundCenter[3]{};
 		float modelRadius = 0.0f;
 		float wavePeriod = 1.0f;
@@ -68,6 +68,7 @@ namespace DCLF::Features::Grass
 		std::uint32_t pbrFlags = 0;
 		float pbrParams1[3]{}, pbrParams2[4]{}, pbrParams3[4]{}, pbrParams4[4]{};
 		float fuzzRoughness = -1.0f;
+		float displacementScale = 0.0f;
 	};
 
 	/**
