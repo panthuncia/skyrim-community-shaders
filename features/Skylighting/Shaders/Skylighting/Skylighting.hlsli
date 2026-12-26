@@ -33,9 +33,6 @@ namespace Skylighting
 	ORG_HEADER_SRV(Texture3D<float>, ShadowVisibilityProbeArray, 53)
 #endif
 
-// FeatureData only holds skylighting data during the world pass, so earlier passes bind their own copy.
-#define SKYLIGHTING_SETTINGS SharedData::skylightingSettings
-
 	const static sh2 UNIT_SH = float4(sqrt(4.0 * Math::PI), 0, 0, 0);
 
 	const static uint3 ARRAY_DIM = uint3(256, 256, 128);
@@ -54,7 +51,7 @@ namespace Skylighting
 	/** @brief Projects positionMS into the top-down zenith capture; z is depth, larger is lower. */
 	float3 ZenithProject(float3 positionMS)
 	{
-		return mul(SKYLIGHTING_SETTINGS.ZenithViewProj, float4(positionMS + SKYLIGHTING_SETTINGS.ZenithOffset, 1)).xyz;
+		return mul(SharedData::skylightingSettings.ZenithViewProj, float4(positionMS + SharedData::skylightingSettings.ZenithOffset, 1)).xyz;
 	}
 
 	/** @brief Returns the depth gap to the topmost occluder, positive below it. */
@@ -64,7 +61,7 @@ namespace Skylighting
 		float2 uv = float2(positionOS.x, -positionOS.y) * 0.5 + 0.5;
 		gap = 0;
 		dims = 0;
-		if (!SKYLIGHTING_SETTINGS.ZenithValid || any(uv <= 0) || any(uv >= 1) || positionOS.z <= 0 || positionOS.z >= 1)
+		if (!SharedData::skylightingSettings.ZenithValid || any(uv <= 0) || any(uv >= 1) || positionOS.z <= 0 || positionOS.z >= 1)
 			return false;
 
 		zenithDepth.GetDimensions(dims.x, dims.y);
@@ -90,7 +87,7 @@ namespace Skylighting
 		if (!SampleZenith(SkylightingZenithDepth, positionMS, gap, dims))
 			return false;
 
-		const float4x4 zenith = SKYLIGHTING_SETTINGS.ZenithViewProj;
+		const float4x4 zenith = SharedData::skylightingSettings.ZenithViewProj;
 		const float depthScale = abs(zenith[2][2]);
 		if (gap <= 0 || gap >= upperProbeHeight * depthScale)
 			return false;
@@ -106,7 +103,7 @@ namespace Skylighting
 
 	float GetFadeOutFactor(float3 positionMS)
 	{
-		float3 uvw = saturate((positionMS - SKYLIGHTING_SETTINGS.PosOffset.xyz) / ARRAY_SIZE + .5);
+		float3 uvw = saturate((positionMS - SharedData::skylightingSettings.PosOffset.xyz) / ARRAY_SIZE + .5);
 		float3 dists = min(uvw, 1 - uvw);
 		float edgeDist = min(dists.x, min(dists.y, dists.z));
 		return saturate(edgeDist / FADE_MARGIN);
@@ -115,26 +112,26 @@ namespace Skylighting
 	/** @brief Fade-out over the probe volume's horizontal edges only, for samples whose height is clamped by ClampToArrayHeight. */
 	float GetHorizontalFadeOutFactor(float3 positionMS)
 	{
-		return GetFadeOutFactor(float3(positionMS.xy, SKYLIGHTING_SETTINGS.PosOffset.z));
+		return GetFadeOutFactor(float3(positionMS.xy, SharedData::skylightingSettings.PosOffset.z));
 	}
 
 	/** @brief Clamps the height inside the fade margin, so geometry above or below the probe volume reuses converged layers instead of reading as unoccluded. */
 	float3 ClampToArrayHeight(float3 positionMS)
 	{
 		const float halfHeight = ARRAY_SIZE.z * (0.5 - FADE_MARGIN);
-		const float centreZ = SKYLIGHTING_SETTINGS.PosOffset.z;
+		const float centreZ = SharedData::skylightingSettings.PosOffset.z;
 		positionMS.z = clamp(positionMS.z, centreZ - halfHeight, centreZ + halfHeight);
 		return positionMS;
 	}
 
 	float MixDiffuse(float visibility)
 	{
-		return lerp(SKYLIGHTING_SETTINGS.MinDiffuseVisibility, 1.0, visibility);
+		return lerp(SharedData::skylightingSettings.MinDiffuseVisibility, 1.0, visibility);
 	}
 
 	float MixSpecular(float visibility)
 	{
-		return lerp(SKYLIGHTING_SETTINGS.MinSpecularVisibility, 1.0, visibility);
+		return lerp(SharedData::skylightingSettings.MinSpecularVisibility, 1.0, visibility);
 	}
 
 	float CosineLobeVisibility(sh2 skylightingSH, float3 normal, float fadeOutFactor)
@@ -303,7 +300,7 @@ namespace Skylighting
 #	endif
 	)
 	{
-		return SampleWithOrigin(positionMS, normalWS, SKYLIGHTING_SETTINGS.PosOffset.xyz, SKYLIGHTING_SETTINGS.ArrayOrigin.xyz
+		return SampleWithOrigin(positionMS, normalWS, SharedData::skylightingSettings.PosOffset.xyz, SharedData::skylightingSettings.ArrayOrigin.xyz
 #	if defined(SKYLIGHTING_SHADOW_VIS)
 			,
 			shadowVisibility, sampleShadowVisibility
@@ -331,14 +328,14 @@ namespace Skylighting
 		if (SharedData::InInterior)
 			return scaledUnitSH;
 
-		float3 positionMSAdjusted = positionMS - SKYLIGHTING_SETTINGS.PosOffset.xyz;
+		float3 positionMSAdjusted = positionMS - SharedData::skylightingSettings.PosOffset.xyz;
 		float3 uvw = positionMSAdjusted / ARRAY_SIZE + .5;
 
 		if (any(uvw < 0) || any(uvw > 1))
 			return scaledUnitSH;
 
 #	if defined(SKYLIGHTING_LINEAR_WRAP_SAMPLER)
-		return SkylightingProbeArray.SampleLevel(SKYLIGHTING_LINEAR_WRAP_SAMPLER, GetWrappedProbeUVW(uvw, SKYLIGHTING_SETTINGS.ArrayOrigin.xyz), 0);
+		return SkylightingProbeArray.SampleLevel(SKYLIGHTING_LINEAR_WRAP_SAMPLER, GetWrappedProbeUVW(uvw, SharedData::skylightingSettings.ArrayOrigin.xyz), 0);
 #	else
 		float3 cellVxCoord = uvw * ARRAY_DIM;
 		int3 cell000 = floor(cellVxCoord - 0.5);
@@ -359,7 +356,7 @@ namespace Skylighting
 			float3 trilinearWeights = 1 - abs(offset - trilinearPos);
 			float w = trilinearWeights.x * trilinearWeights.y * trilinearWeights.z;
 
-			uint3 cellTexID = (cellID + SKYLIGHTING_SETTINGS.ArrayOrigin.xyz) % ARRAY_DIM;
+			uint3 cellTexID = (cellID + SharedData::skylightingSettings.ArrayOrigin.xyz) % ARRAY_DIM;
 			sum = SphericalHarmonics::Add(sum, SphericalHarmonics::Scale(SkylightingProbeArray[cellTexID], w));
 			wsum += w;
 		}
@@ -382,13 +379,13 @@ namespace Skylighting
 		if (SharedData::InInterior)
 			return scaledUnitSH;
 
-		float3 positionMSAdjusted = positionMS - SKYLIGHTING_SETTINGS.PosOffset.xyz;
+		float3 positionMSAdjusted = positionMS - SharedData::skylightingSettings.PosOffset.xyz;
 		float3 uvw = positionMSAdjusted / ARRAY_SIZE + .5;
 		if (any(uvw < 0) || any(uvw > 1))
 			return scaledUnitSH;
 
 #	if defined(SKYLIGHTING_LINEAR_WRAP_SAMPLER)
-		float3 wrappedUVW = GetWrappedProbeUVW(uvw, SKYLIGHTING_SETTINGS.ArrayOrigin.xyz);
+		float3 wrappedUVW = GetWrappedProbeUVW(uvw, SharedData::skylightingSettings.ArrayOrigin.xyz);
 #		if defined(SKYLIGHTING_SHADOW_VIS)
 		[branch] if (sampleShadowVisibility)
 		{

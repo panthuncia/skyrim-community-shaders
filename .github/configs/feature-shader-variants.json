@@ -254,10 +254,6 @@
             { "entry": "PSMain", "stage": "ps", "defines": [] },
             { "entry": "PSMain", "stage": "ps", "defines": ["DEPTH_COPY_STENCIL"] }
         ],
-        "RenderGraph/EngineClear.hlsl": [
-            { "entry": "VSMain", "stage": "vs", "defines": [] },
-            { "entry": "PSDepth", "stage": "ps", "defines": [] }
-        ],
         "TerrainBlending/DepthBlend.hlsl": [{ "defines": [] }]
     },
     "hlsl2018": [
