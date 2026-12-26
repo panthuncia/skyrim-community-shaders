@@ -5166,8 +5166,6 @@
     "menu.settings.effective_size_hint": "正文以 {size} px 绘制；其他角色均以此为基准缩放。",
     "menu.settings.effects11_editor_key": "Effects 11 编辑器按键：",
     "menu.settings.effects11_toggle_key": "Effects 11 切换键：",
-    "menu.settings.enable_async": "启用异步",
-    "menu.settings.enable_async_hint": "在替换着色器编译完成之前，先绘制游戏自带的着色器，因此启动速度会大幅提升。",
     "menu.settings.enable_disk_cache": "启用磁盘缓存",
     "menu.settings.enable_disk_cache_hint": "将已编译的着色器保存到磁盘，之后启动时直接加载，无需再次编译。",
     "menu.settings.feature_header_scale": "功能标题缩放",

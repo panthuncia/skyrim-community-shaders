@@ -34,21 +34,11 @@ struct Feature;
 class State
 {
 public:
-	State()
-	{
-		for (auto& v : enabledClasses) v = true;
-	}
-
 	static State* GetSingleton()
 	{
 		static State singleton;
 		return &singleton;
 	}
-
-	bool enabledClasses[RE::BSShader::Type::Total - 1];
-	bool enablePShaders = true;
-	bool enableVShaders = true;
-	bool enableCShaders = true;
 
 	std::string adapterDescription = "";
 
@@ -306,20 +296,6 @@ public:
 	std::string GetDefinesString();
 
 	/**
-	 * @brief Checks whether the given shader type is enabled.
-	 * @param a_type The type of shader to check.
-	 * @return True if the shader type is enabled.
-	 */
-	bool ShaderEnabled(const RE::BSShader::Type a_type);
-
-	/**
-	 * @brief Checks whether the given shader is enabled.
-	 * @param a_shader The shader to check.
-	 * @return True if the shader is enabled.
-	 */
-	bool IsShaderEnabled(const RE::BSShader& a_shader);
-
-	/**
 	 * @brief Checks whether developer mode is active.
 	 *
 	 * Active when Enable Developer Mode is on, or when log level is debug/trace.
@@ -572,35 +548,6 @@ public:
 	bool IsFeatureFavorite(const std::string& featureName);
 
 	bool useFrameAnnotations = false;
-
-	// --- Utility Methods ---
-	/**
-	 * @brief Base helper that iterates through valid shader types (excluding None and Total)
-	 * @param callback Function to call for each valid shader type with parameters: (type, typeIndex, classIndex)
-	 */
-	template <typename Callback>
-	static void ForEachValidShaderType(Callback callback)
-	{
-		for (auto type : magic_enum::enum_values<RE::BSShader::Type>()) {
-			if (type == RE::BSShader::Type::None || type == RE::BSShader::Type::Total)
-				continue;
-			int typeIndex = magic_enum::enum_integer(type);
-			int classIndex = typeIndex - 1;
-			callback(type, typeIndex, classIndex);
-		}
-	}
-
-	/**
-	 * @brief Iterates through valid shader types with class indices for UI operations
-	 * @param callback Function to call for each shader type with parameters: (type, classIndex)
-	 */
-	template <typename Callback>
-	static void ForEachShaderTypeWithIndex(Callback callback)
-	{
-		ForEachValidShaderType([&](auto type, [[maybe_unused]] int typeIndex, int classIndex) {
-			callback(type, classIndex);
-		});
-	}
 
 	std::unordered_map<std::string, bool> disabledFeatures;
 	std::unordered_map<std::string, bool> favoriteFeatures;

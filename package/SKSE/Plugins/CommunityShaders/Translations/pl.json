@@ -5146,8 +5146,6 @@
     "menu.settings.effective_size_hint": "Tekst podstawowy rysowany jest w {size} px; pozostałe role skalują się od niego.",
     "menu.settings.effects11_editor_key": "Klawisz edytora Effects 11:",
     "menu.settings.effects11_toggle_key": "Klawisz przełączania Effects 11:",
-    "menu.settings.enable_async": "Włącz asynchroniczne przesyłanie danych",
-    "menu.settings.enable_async_hint": "Rysuje shader gry, dopóki jego zamiennik się nie skompiluje, dzięki czemu start jest znacznie szybszy.",
     "menu.settings.enable_disk_cache": "Włącz pamięć podręczną na dysku",
     "menu.settings.enable_disk_cache_hint": "Zapisuje skompilowane shadery na dysku, dzięki czemu kolejne starty je wczytują zamiast kompilować.",
     "menu.settings.feature_header_scale": "Skala nagłówka funkcji",

@@ -415,10 +415,6 @@ namespace SIE
 		 * before the matrix's tasks, within the same width. It counts toward IsCompiling until it returns. Any thread.
 		 */
 		void RunCompileJob(std::function<void()> a_job);
-		/** Gets whether shader compilation is asynchronous. */
-		bool IsAsync() const;
-		/** Sets whether shader compilation is asynchronous. */
-		void SetAsync(bool value);
 		/** Gets whether compiled shaders are dumped to disk as raw blobs. */
 		bool IsDump() const;
 		/** Sets whether compiled shaders are dumped to disk as raw blobs. */
@@ -881,7 +877,6 @@ namespace SIE
 		bool IsStaleCompile(ShaderClass shaderClass, const RE::BSShader& shader, uint32_t descriptor, uint32_t generation, const std::string& compiledKey) const;
 
 		bool isDiskCache = true;
-		bool isAsync = true;
 		bool isDump = false;
 		bool hideError = false;
 		bool useFileWatcher = false;

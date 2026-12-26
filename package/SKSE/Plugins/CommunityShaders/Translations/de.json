@@ -5146,8 +5146,6 @@
     "menu.settings.effective_size_hint": "Fließtext wird mit {size} px dargestellt; die anderen Rollen skalieren davon ausgehend.",
     "menu.settings.effects11_editor_key": "Taste für den Effects-11-Editor:",
     "menu.settings.effects11_toggle_key": "Taste zum Umschalten von Effects 11:",
-    "menu.settings.enable_async": "Asynchron aktivieren",
-    "menu.settings.enable_async_hint": "Zeichnet den eigenen Shader des Spiels, bis dessen Ersatz kompiliert ist, daher ist der Start deutlich schneller.",
     "menu.settings.enable_disk_cache": "Festplatten-Cache aktivieren",
     "menu.settings.enable_disk_cache_hint": "Speichert kompilierte Shader auf der Festplatte, damit spätere Starts sie laden, statt sie zu kompilieren.",
     "menu.settings.feature_header_scale": "Skalierung der Feature-Überschriften",

@@ -2022,12 +2022,7 @@ namespace SIE
 			}
 		}
 
-		if (IsAsync()) {
-			compilationSet.Add({ ShaderClass::Vertex, shader, descriptor, a_precompile });
-		} else {
-			return MakeAndAddVertexShader(shader, descriptor);
-		}
-
+		compilationSet.Add({ ShaderClass::Vertex, shader, descriptor, a_precompile });
 		return nullptr;
 	}
 
@@ -2067,12 +2062,7 @@ namespace SIE
 			}
 		}
 
-		if (IsAsync()) {
-			compilationSet.Add({ ShaderClass::Pixel, shader, descriptor, a_precompile });
-		} else {
-			return MakeAndAddPixelShader(shader, descriptor);
-		}
-
+		compilationSet.Add({ ShaderClass::Pixel, shader, descriptor, a_precompile });
 		return nullptr;
 	}
 
@@ -2110,12 +2100,7 @@ namespace SIE
 			}
 		}
 
-		if (IsAsync()) {
-			compilationSet.Add({ ShaderClass::Compute, shader, descriptor });
-		} else {
-			return MakeAndAddComputeShader(shader, descriptor);
-		}
-
+		compilationSet.Add({ ShaderClass::Compute, shader, descriptor });
 		return nullptr;
 	}
 
@@ -2516,16 +2501,6 @@ namespace SIE
 				compileScope->Cancel();
 		}
 		compilationSet.Clear();
-	}
-
-	bool ShaderCache::IsAsync() const
-	{
-		return isAsync;
-	}
-
-	void ShaderCache::SetAsync(bool value)
-	{
-		isAsync = value;
 	}
 
 	bool ShaderCache::IsDump() const

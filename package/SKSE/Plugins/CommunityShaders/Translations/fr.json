@@ -5146,8 +5146,6 @@
     "menu.settings.effective_size_hint": "Le texte principal est affiché à {size} px ; les autres rôles s'y adaptent.",
     "menu.settings.effects11_editor_key": "Touche de l'éditeur Effects 11 :",
     "menu.settings.effects11_toggle_key": "Touche d'affichage d'Effects 11 :",
-    "menu.settings.enable_async": "Activer l'asynchrone",
-    "menu.settings.enable_async_hint": "Dessine le shader d'origine du jeu jusqu'à ce que son remplacement soit compilé, ce qui accélère beaucoup le démarrage.",
     "menu.settings.enable_disk_cache": "Activer le cache disque",
     "menu.settings.enable_disk_cache_hint": "Enregistre les shaders compilés sur le disque, pour que les démarrages suivants les chargent au lieu de les compiler.",
     "menu.settings.feature_header_scale": "Échelle des titres de fonctionnalités",

@@ -5857,8 +5857,6 @@
     "menu.settings.effective_size_hint": "Body text is drawn at {size} px; the other roles scale from it.",
     "menu.settings.effects11_editor_key": "Effects 11 Editor Key:",
     "menu.settings.effects11_toggle_key": "Effects 11 Toggle Key:",
-    "menu.settings.enable_async": "Enable Async",
-    "menu.settings.enable_async_hint": "Draws the game's own shader until its replacement is compiled, so startup is much faster.",
     "menu.settings.enable_disk_cache": "Enable Disk Cache",
     "menu.settings.enable_disk_cache_hint": "Saves compiled shaders to disk, so later starts load them instead of compiling.",
     "menu.settings.feature_header_scale": "Feature Header Scale",
