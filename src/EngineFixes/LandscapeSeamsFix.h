@@ -85,9 +85,8 @@ struct LandscapeSeamsFix : EngineFix
 	struct Resources
 	{
 		winrt::com_ptr<ID3D11ShaderResourceView> weights;
-		winrt::com_ptr<ID3D11ShaderResourceView> data;
 		std::array<std::array<RE::NiSourceTexturePtr, TexturesPerExtra>, MaxExtraLayers> extras;
-		QuadData quad{};  // data's contents, for renderers that keep their own table of quads
+		QuadData quad{};
 		/// Height maps of the borrowed layers, null where a layer has none.
 		std::array<RE::NiSourceTexturePtr, MaxExtraLayers> displacements;
 	};
@@ -127,12 +126,10 @@ struct LandscapeSeamsFix : EngineFix
 	};
 
 	/**
-	 * @brief Releases land geometry the engine has dropped. Game side, once per update (State::WriteCsEngineState, after
-	 * the capture), also outside the world or with the shader cache off.
+	 * @brief Releases land geometry the engine has dropped. Game side, once per update after the capture
+	 * (State::WriteCsEngineState), also outside the world.
 	 */
 	void Reset();
-	/** @brief True when this land quad geometry has blend resources and its passes should carry the seams bit. */
-	bool IsBlended(RE::BSGeometry* a_geometry);
 	/** @brief Holds a quad's immutable seam resources for a batched renderer's frame capture. */
 	std::shared_ptr<const Resources> CaptureResources(RE::BSGeometry* a_geometry);
 	/** @brief Any thread: a count that changes after any quad's resources or loaded geometry change. Read it before CaptureResources. */
@@ -141,8 +138,6 @@ struct LandscapeSeamsFix : EngineFix
 	void SetDrawn(std::shared_ptr<const LandscapeSeamsDrawn> a_drawn) { drawn = std::move(a_drawn); }
 	/** @brief Game thread: the last SetDrawn's, or null. */
 	const std::shared_ptr<const LandscapeSeamsDrawn>& GetDrawn() const { return drawn; }
-	/** @brief Binds the quad's weights, quad data and borrowed textures to t104-t111. Render thread only, before the draw. */
-	void Bind(RE::BSGeometry* a_geometry);
 	/** @brief Reads a newly set up land record's quads and rebuilds them and the neighbours they change. */
 	void TESObjectLAND_SetupMaterial(RE::TESObjectLAND* a_land);
 	/**

@@ -19,7 +19,6 @@
 #include "EngineFixes/ShaderTypeFlagFix.h"
 #include "EngineFixes/ShadowLightRoomListFix.h"
 #include "EngineFixes/StreamReleaseFix.h"
-#include "EngineFixes/SunOcclusionPollFix.h"
 #include "EngineFixes/TextureDoubleReleaseFix.h"
 #include "EngineFixes/WaterCurrentLifetimeFix.h"
 
@@ -43,7 +42,6 @@ const std::vector<EngineFix*>& EngineFix::GetOnPostPostLoadFixesList()
 	static ShaderTypeFlagFix shaderTypeFlagFix;
 	static ShadowLightRoomListFix shadowLightRoomListFix;
 	static StreamReleaseFix streamReleaseFix;
-	static SunOcclusionPollFix sunOcclusionPollFix;
 	static TextureDoubleReleaseFix textureDoubleReleaseFix;
 	static WaterCurrentLifetimeFix waterCurrentLifetimeFix;
 
@@ -67,7 +65,6 @@ const std::vector<EngineFix*>& EngineFix::GetOnPostPostLoadFixesList()
 		&shaderTypeFlagFix,
 		&shadowLightRoomListFix,
 		&streamReleaseFix,
-		&sunOcclusionPollFix,
 		&textureDoubleReleaseFix,
 		&waterCurrentLifetimeFix
 	};

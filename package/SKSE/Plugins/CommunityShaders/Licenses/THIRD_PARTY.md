@@ -20,5 +20,4 @@ Community Shaders is GPL-3.0 (see COPYING.txt) WITH the Modding Exception and GP
 
 | Community Shaders code                                                | Mod                                                                                         | Author |
 | --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- | ------ |
-| `src/EngineFixes/SunOcclusionPollFix.cpp`                             | [Hitch Hunter and Fixes - SKSE](https://www.nexusmods.com/skyrimspecialedition/mods/194231) | Zzyxzz |
 | `src/Features/DrawcallLimitFix/Features/Shadows/Native/SunCamera.cpp` | [Shadow Fixes - SKSE](https://www.nexusmods.com/skyrimspecialedition/mods/195345)           | Zzyxzz |

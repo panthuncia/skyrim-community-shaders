@@ -117,11 +117,4 @@ namespace GrassShared
 	std::array<CallSite, 4> CaptureCallSites();
 	/** @brief Whether the capture's detour (the engine's attach queue drain) went in: false before InstallCapture, or when it failed. */
 	bool CaptureDetourAttached();
-
-	/**
-	 * @brief The engine's grass shader, from the first grass render pass seen by
-	 * BSGrassShaderProperty::GetRenderPasses (vfunc 0x2A, chained with TruePBR's hook of the same slot).
-	 * Null until a grass shape has been accumulated once.
-	 */
-	RE::BSShader* GrassShader();
 }
