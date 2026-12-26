@@ -11,6 +11,7 @@
 #include "SceneRenderer/Scene/Model/Tables.h"
 #include "SceneRenderer/Shading/LightingDescriptors.h"
 
+#include <ORGModuleServices/Buffers/RangeAllocator.h>
 #include <ankerl/unordered_dense.h>
 
 #include <algorithm>
@@ -34,9 +35,8 @@ namespace DCLF::Features::Faces
 				std::uint32_t first = 0, count = 0;
 			};
 			using FaceRegions = ankerl::unordered_dense::map<const RE::BSGeometry*, FaceRegion>;
-			using FaceRegionFree = std::vector<std::pair<std::uint32_t, std::uint32_t>>;
 			FaceRegions faceRegions;
-			FaceRegionFree faceRegionFree;  // (first, count), sorted, coalesced
+			org::buffers::FreeRuns faceRegionFree;
 			std::uint32_t faceRegionTop = 0;
 			ankerl::unordered_dense::map<const RE::NiNode*, std::vector<RE::BSGeometry*>> faceHeads;
 			std::vector<const RE::NiNode*> facePublished, faceStale;
@@ -57,23 +57,7 @@ namespace DCLF::Features::Faces
 				// Retire rather than free, since an installed publication's streams may still name it.
 				if (region.count)
 					a_context.RetireRange(region.first, region.count);
-				region = {};
-				for (auto it = a_state.faceRegionFree.begin(); it != a_state.faceRegionFree.end(); ++it) {
-					if (it->second < a_vertexCount)
-						continue;
-					region.first = it->first;
-					region.count = a_vertexCount;
-					it->first += a_vertexCount;
-					it->second -= a_vertexCount;
-					if (it->second == 0)
-						a_state.faceRegionFree.erase(it);
-					break;
-				}
-				if (!region.count) {
-					region.first = a_state.faceRegionTop;
-					region.count = a_vertexCount;
-					a_state.faceRegionTop += a_vertexCount;
-				}
+				region = { org::buffers::AllocateRange(a_state.faceRegionFree, a_state.faceRegionTop, a_vertexCount), a_vertexCount };
 			}
 			return region.first;
 		}
@@ -219,20 +203,6 @@ namespace DCLF::Features::Faces
 				state.faceRegions.erase(it);
 			}
 			tables.streamRowsReleased.clear();
-			auto& faceRegionFree = state.faceRegionFree;
-			std::sort(faceRegionFree.begin(), faceRegionFree.end());
-			std::size_t out = 0;
-			for (std::size_t i = 0; i < faceRegionFree.size(); ++i) {
-				if (out && faceRegionFree[out - 1].first + faceRegionFree[out - 1].second == faceRegionFree[i].first)
-					faceRegionFree[out - 1].second += faceRegionFree[i].second;
-				else
-					faceRegionFree[out++] = faceRegionFree[i];
-			}
-			faceRegionFree.resize(out);
-			if (!faceRegionFree.empty() && faceRegionFree.back().first + faceRegionFree.back().second == state.faceRegionTop) {
-				state.faceRegionTop = faceRegionFree.back().first;
-				faceRegionFree.pop_back();
-			}
 			if (FaceSnapshots::Enabled())
 				FaceSnapshots::Get().EndWalk();
 		}
@@ -253,7 +223,8 @@ namespace DCLF::Features::Faces
 
 		void Recycled(const Api::CoordinatorComponentContext& a_context, std::uint32_t a_first, std::uint32_t a_count)
 		{
-			a_context.State<FaceShapes>().faceRegionFree.push_back({ a_first, a_count });
+			auto& state = a_context.State<FaceShapes>();
+			org::buffers::ReturnRange(state.faceRegionFree, state.faceRegionTop, a_first, a_count);
 		}
 
 		void Listed(const Api::CoordinatorComponentContext& a_context, const Api::EntryWrite& a_write)
