@@ -246,7 +246,7 @@ namespace
 		std::shared_ptr<Shared> shared;
 	};
 
-	/** @brief ComputeProgram adds the common defines, as Util::CompileShader does. */
+	/** @brief The composite's own defines. ComputeProgram adds the common ones. */
 	std::vector<std::pair<std::wstring, std::wstring>> CompositeDefines(bool a_interior, bool a_ssgiSpecular)
 	{
 		const auto wide = [](const char* a_text) { return a_text ? std::wstring(a_text, a_text + std::strlen(a_text)) : std::wstring(); };

@@ -331,54 +331,7 @@ jobs:
             - name: Prepare shaders
               if: steps.check-hlsl.outputs.skip != 'true'
               uses: ./.github/actions/prepare-shaders
-            - name: Locate fxc.exe
-              if: steps.check-hlsl.outputs.skip != 'true'
-              id: find_fxc
-              shell: pwsh
-              run: |
-                  $fxcCmd = Get-Command -Name fxc.exe -ErrorAction SilentlyContinue
-                  if ($fxcCmd) {
-                    $fxcPath = $fxcCmd.Source
-                    Write-Host "Found fxc.exe at $fxcPath"
-                    Add-Content -Path $env:GITHUB_OUTPUT -Value "fxc_path=$fxcPath"
-                  } else {
-                    $fxcPath = ''
-                    $sdkRoot = 'C:\Program Files (x86)\Windows Kits\10\bin'
-                    if (Test-Path $sdkRoot) {
-                      $versions = Get-ChildItem -Path $sdkRoot -Directory | Sort-Object -Descending
-                      foreach ($v in $versions) {
-                        $candidate = Join-Path $v.FullName 'x64\fxc.exe'
-                        if (Test-Path $candidate) { $fxcPath = $candidate; break }
-                      }
-                    }
-                    if ($fxcPath -ne '') {
-                      Write-Host "Found fxc.exe at $fxcPath"
-                      Add-Content -Path $env:GITHUB_OUTPUT -Value "fxc_path=$fxcPath"
-                    } else {
-                      Write-Warning "fxc.exe not found in PATH or common SDK locations"
-                      Add-Content -Path $env:GITHUB_OUTPUT -Value "fxc_path="
-                    }
-                  }
-
-            # --shader-dir stays on build/ALL: prepare-shaders always populates
-            # the ALL preset; inputs.cmake-preset only selects the C++ tier.
-            - name: Validate shader compilation
-              if: steps.check-hlsl.outputs.skip != 'true'
-              shell: bash
-              run: |
-                  if [ -z "${{ steps.find_fxc.outputs.fxc_path }}" ]; then
-                    echo "fxc.exe not found - shader validation requires fxc.exe. Set --fxc to a valid path or ensure fxc.exe is in PATH." >&2
-                    exit 1
-                  fi
-                  hlslkit-compile --fxc "${{ steps.find_fxc.outputs.fxc_path }}" --shader-dir build/ALL/aio/Shaders --output-dir build/ShaderCache --config .github/configs/shader-validation.yaml --max-warnings 0 --suppress-warnings X1519
-                  # Runtime-compiled shaders (Util::CompileShader) are outside the hlslkit config. Report-only
-                  # until the sweep has passed on dev; then drop the fallback so a failure fails the job.
-                  python tools/validate-runtime-shaders.py --fxc "${{ steps.find_fxc.outputs.fxc_path }}" --shader-dir build/ALL/aio/Shaders ||
-                    echo "::warning title=Runtime shader validation::tools/validate-runtime-shaders.py reported failures (report-only)"
-
-            # Dual-target shaders (Common/OrgResources.hlsli) built for FXC, DXC SPIR-V and DXC DXIL, with the push block's
-            # size checked. DXC with SPIR-V codegen comes from Microsoft's release; prepare-shaders made the
-            # package/Shaders/ORGModuleServices copy the shaders include.
+            # DXC with SPIR-V codegen comes from Microsoft's release.
             - name: Fetch DXC
               if: steps.check-hlsl.outputs.skip != 'true'
               shell: pwsh
@@ -387,18 +340,28 @@ jobs:
                   Invoke-WebRequest -Uri 'https://github.com/microsoft/DirectXShaderCompiler/releases/download/v1.9.2609/dxc_2026_09_29.zip' -OutFile $zip
                   Expand-Archive -Path $zip -DestinationPath (Join-Path $env:RUNNER_TEMP 'dxc')
 
+            # Every shader and variant, to SPIR-V and to DXIL.
+            # --shader-dir stays on build/ALL: prepare-shaders always populates
+            # the ALL preset; inputs.cmake-preset only selects the C++ tier.
+            - name: Validate shader compilation
+              if: steps.check-hlsl.outputs.skip != 'true'
+              shell: bash
+              run: |
+                  set -o pipefail
+                  python tools/validate-shaders.py --shader-dir build/ALL/aio/Shaders --dxc "$RUNNER_TEMP/dxc/bin/x64/dxc.exe" | tee build/shader-validation.log
+
+            # The binding macros' samples (Common/OrgResources.hlsli) and the push block's size. prepare-shaders made the
+            # package/Shaders/ORGModuleServices copy the shaders include.
             - name: Check dual-target shaders
               if: steps.check-hlsl.outputs.skip != 'true'
               shell: bash
-              run: python tools/check-dual-target-shaders.py --fxc "${{ steps.find_fxc.outputs.fxc_path }}" --dxc "$RUNNER_TEMP/dxc/bin/x64/dxc.exe"
+              run: python tools/check-dual-target-shaders.py --dxc "$RUNNER_TEMP/dxc/bin/x64/dxc.exe"
 
             - name: Upload shader validation logs
               if: failure() && steps.check-hlsl.outputs.skip != 'true'
               uses: actions/upload-artifact@v7
               with:
                   name: shader-validation-logs
-                  path: |
-                      build/ShaderCache/new_issues.log
-                      build/ShaderCache/*.log
+                  path: build/shader-validation.log
                   retention-days: 7
                   if-no-files-found: ignore

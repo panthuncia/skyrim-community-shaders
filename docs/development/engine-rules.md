@@ -162,7 +162,7 @@ Look here before you write a queue, a cache or a thread.
 
 The rules are in [shader-rules.md](./shader-rules.md). These cause the most trouble:
 
-- A new shader must build for FXC, SPIR-V and DXIL while D3D11 exists. Check it with `python tools/check-dual-target-shaders.py <file>`.
+- Every shader must build to SPIR-V and to DXIL. Check it with `python tools/check-dual-target-shaders.py <file>`.
 - Every texel a pass declares as written must be written, or cleared first. Memory is aliased, so an unwritten texel holds another texture's data.
 - Mark an index that differs between pixels or threads with `NonUniformResourceIndex`.
 - On AMD's RDNA2, an early return on `a == X || b == Y` can be miscompiled. [AGENTS.md](../../AGENTS.md) gives the form to use.
@@ -172,8 +172,8 @@ The rules are in [shader-rules.md](./shader-rules.md). These cause the most trou
 | Check | Command |
 |---|---|
 | It compiles | `./BuildDevFast.bat` |
-| Shaders build for every backend | `python tools/check-dual-target-shaders.py <file>` |
-| Runtime D3D11 shaders build | `python tools/validate-runtime-shaders.py --from-source` |
+| Shaders build for both backends | `python tools/check-dual-target-shaders.py <file>` |
+| All variants of a shader build | `python tools/validate-shaders.py --from-source --filter <file>` |
 | Include layers | `python tools/layer-check.py` |
 | Hooks on the engine's rendering | `python tools/check-native-hooks.py` |
 | DCLF's layout rules | `python tools/dclf-layout-check.py` |

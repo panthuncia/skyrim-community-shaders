@@ -18,7 +18,6 @@
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/GpuLoadPass.h"
 #include "RenderGraph/GpuTimingSource.h"
-#include "ShaderTools/BSShaderHooks.h"
 #include "ShaderTools/LegacyGraphicsCompatibility.h"
 #include "StallProbe.h"
 #include "Testing/Testing.h"
@@ -238,7 +237,6 @@ struct BSShader_LoadShaders
 				shaderCache->QueueStages(*shader, SIE::ShaderClass::Pixel, pixelShaderDescriptor);
 			}
 		}
-		BSShaderHooks::hk_LoadShaders(shader, stream);
 	};
 	static inline REL::Relocation<decltype(thunk)> func;
 };

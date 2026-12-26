@@ -26,7 +26,7 @@ SKSE64 plugin providing modular graphics enhancements for Skyrim SE/AE. It draws
 
 ### Linux/WSL Limitations
 
-- **Cannot build or validate shaders** - requires Windows fxc.exe compiler
+- **Cannot build the DLL**; shaders can be validated where DXC is installed (`tools/validate-shaders.py --dxc`)
 - **Limited to**: Code review, documentation, Python tooling only
 
 ### Primary Build Command (Windows)
@@ -105,8 +105,7 @@ globals::d3d::*       // The D3D11 device and context. Not for new code: native 
 cmake --build ./build/ALL --target COPY_SHADERS
 
 # Shader validation (targeted testing recommended during development)
-cmake --build ./build/ALL --target prepare_shaders
-hlslkit-compile --shader-dir build/ALL/aio/Shaders/[specific-feature] --output-dir build/ShaderCache --config .github/configs/shader-validation.yaml
+python tools/validate-shaders.py --from-source --filter [shader-or-folder]
 
 # Pre-commit validation
 pre-commit run --all-files
@@ -116,7 +115,7 @@ pre-commit run --all-files
 
 This file focuses on Copilot-specific guidance while `.claude/CLAUDE.md` provides:
 
-- Build wrappers and shader refactor verification (`tools/verify-shader-refactor.ps1`)
+- Build wrappers and shader refactor verification (`tools/verify-shader-refactor.py`)
 - Feature release stages (Alpha / Beta / Unreleased) and versioning rules
 - Resource naming, UI constant, and i18n conventions
 - Commit types and release branch rules

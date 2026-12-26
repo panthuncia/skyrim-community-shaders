@@ -12,8 +12,6 @@
 #include <utility>
 #include <vector>
 
-#include "Utils/ShaderReflection.h"
-
 #include <rhi.h>
 
 namespace RE::BSGraphics

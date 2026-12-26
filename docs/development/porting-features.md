@@ -5,7 +5,7 @@ changes for your code, in what order to do the work, and which mistakes are easy
 [the feature template](../new-feature-template/NewFeatureReadme.md) instead.
 
 Read [engine-rules.md](./engine-rules.md) first. It is one page, and this guide uses its terms. Two pages stay open while you work:
-[org-passes.md](./org-passes.md) for passes and resources, and [shader-workflow.md](./shader-workflow.md#dual-target-shaders-d3d11-and-org) for shaders.
+[org-passes.md](./org-passes.md) for passes and resources, and [shader-workflow.md](./shader-workflow.md#dual-target-shaders-vulkan-and-d3d12) for shaders.
 
 ## What changes for your code
 
@@ -80,8 +80,6 @@ Replace the `register(...)` declarations with one resource list from `Common/Org
 python tools/check-dual-target-shaders.py "features/My Feature/Shaders/MyFeature/MyCS.hlsl"
 ```
 
-The check also builds the shader with FXC. That rule holds for every shader until the D3D11 mode is gone, and it is not a reason to keep D3D11 code in C++.
-
 Points that come up in nearly every port:
 
 - **The push block holds 32 words**, one per resource handle. Per-frame values don't belong in it: they go in a latch.
@@ -131,7 +129,7 @@ still has a D3D11 version in upstream `dev`. In the same pull request, remove:
 
 - the D3D11 textures, buffers, samplers, states and views;
 - the `Dispatch` and `Draw` calls, and the binds around them;
-- the `Util::CompileShader` calls, and the feature's entries in `.github/configs/runtime-shader-variants.json`;
+- the `Util::CompileShader` calls;
 - hooks that only served that path, and every `if (GraphMode())` whose other branch is now empty.
 
 In the `d3d11` mode the feature then does nothing, which is intended. Keep the old code in your branch while you read from it, and delete it before you ask for a
@@ -161,8 +159,8 @@ Writing to the engine goes through `GameThread::Write`. This includes your menu 
 Skip this step if nothing in `Lighting.hlsl`, `Effect.hlsl`, `Water.hlsl`, `RunGrass.hlsl` or `Particle.hlsl` uses your feature.
 
 **These shaders have several builds.** `Lighting.hlsl` is compiled for the scene renderer (`DCLF_BINDLESS`) and for models drawn in menus
-(`CS_ORG_BINDLESS` without `DCLF_BINDLESS`), where the world's features are off. The engine's shaders also still have an FXC build for the D3D11 mode, which must
-keep compiling. Check your code in each one. An edit to one of these files, or to a header
+(`CS_ORG_BINDLESS` without `DCLF_BINDLESS`), where the world's features are off. Check your code in
+each one. An edit to one of these files, or to a header
 they share, recompiles every shader that includes it, which can take minutes. Collect such edits and test them together.
 
 **A texture for every pixel** is a frame texture:

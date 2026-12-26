@@ -125,7 +125,7 @@ before the game starts. Read a run folder in this order:
 - Switch features off in the same run with `feature` and `dclf:<toggle>` steps and take a shot after each. Use
   `cs_test.py sweep` for one run per feature.
 - Iterating on a shader needs no restart: [hot reload](./dclf-hot-reload.md). To show that a refactored shader is unchanged, see
-  [shader-workflow.md](./shader-workflow.md#verifying-refactors) and [shader-runtime-ab.md](./shader-runtime-ab.md).
+  [shader-workflow.md](./shader-workflow.md#verifying-refactors).
 - On RDNA2, read `AGENTS.md`'s rule on `||` guards first: that compiler fault looks like bad data.
 
 ## Flicker

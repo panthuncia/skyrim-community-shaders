@@ -74,20 +74,5 @@ namespace LegacyGraphicsCompatibility
 		return 0.0F;
 	}
 
-	[[nodiscard]] constexpr bool TranslateLegacyImageSpaceConstants(
-		RE::ImageSpaceManager::ImageSpaceEffectEnum a_effect,
-		bool a_imageSpaceEffectUnk88,
-		std::span<float> a_constants) noexcept
-	{
-		const auto translation = GetLegacyImageSpaceSelectorTranslation(a_effect);
-		if (!translation || translation->floatIndex >= a_constants.size()) {
-			return false;
-		}
-
-		a_constants[translation->floatIndex] =
-			ResolveLegacyImageSpaceSelector(*translation, a_imageSpaceEffectUnk88);
-		return true;
-	}
-
 	void Install();
 }

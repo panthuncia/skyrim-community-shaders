@@ -1,70 +1,19 @@
-# Build Configuration Files
+# Shader Validation Variants
 
-This directory contains configuration files used by the CI/CD pipeline for build validation and testing.
+`tools/validate-shaders.py` compiles every shader with DXC, to SPIR-V and to DXIL. The files here say which variants. CI runs it on
+each pull request that changes shaders (`.github/workflows/_shared-build.yaml`).
 
-## Files
+- `shader-validation.yaml`: the shaders the engine's draws use (Lighting, Effect, Water, ...). For each file and stage it lists the
+  variants by the descriptor the engine draws with, and each variant's defines.
+- `feature-shader-variants.json`: the features' shaders. The script finds most entry points by itself, from the file's name and its
+  `[numthreads]` functions. An entry is only needed for a variant whose defines C++ makes, for a file whose name gives no stage, or
+  for HLSL 2018 sources.
 
-- `shader-validation.yaml`: Configuration for shader compilation validation using hlslkit (Skyrim SE)
+Both are edited by hand:
 
-## Generating Configuration Files
+- **A new variant of an engine shader**: add its entry under the file's stage. Run the game with `CS_DCLF_STAGE_DUMP=<folder>`: its
+  `stages.jsonl` lists each stage built, with its descriptor and defines.
+- **A new define in a feature shader**: add a variant with it to `variants` in the JSON file.
+- **A new define in every engine shader**: add it to the `common_defines` of the file's stage.
 
-These configuration files can be regenerated using the `generate-shader-configs.ps1` script in this directory. This script requires:
-
-1. A valid Skyrim Special Edition installation
-2. The [hlslkit](https://github.com/alandtse/hlslkit) package installed (`pip install hlslkit`)
-3. Community Shaders to be run once with specific settings to generate the required log data
-
-### Prerequisites
-
-Before running the generation script, you must run Skyrim SE **once** with the following Community Shaders settings:
-
-1. **Set Debug Log Level**: In the Community Shaders menu, set the log level to "Debug" or "Trace"
-2. **Clear Disk Cache**: Clear the shader disk cache before running
-3. **Enable Disk Cache**: Ensure disk cache is enabled and will be saved
-4. **Run the Game**: Launch and wait for compilation to complete to generate shader compilation logs
-
-The required log file will be created at:
-
-- **Skyrim SE**: `%USERPROFILE%\Documents\My Games\Skyrim Special Edition\SKSE\CommunityShaders.log`
-
-### Running the Script
-
-```powershell
-# From the repository root
-.\.github\configs\generate-shader-configs.ps1
-
-# Or from the configs directory
-cd .github\configs
-.\generate-shader-configs.ps1
-```
-
-The script will:
-
-1. Detect available Skyrim installations
-2. Check for required log files
-3. Generate configuration files using hlslkit
-4. Update the files in `.github\configs\`
-
-### Manual Generation
-
-You can also generate the files manually using hlslkit:
-
-```bash
-hlslkit-generate --log "%USERPROFILE%\Documents\My Games\Skyrim Special Edition\SKSE\CommunityShaders.log" --output .\.github\configs\shader-validation.yaml
-```
-
-## Usage in CI/CD
-
-These files are automatically used by the GitHub Actions workflows during shader validation. They define:
-
-- Common shader compilation defines
-- Expected warnings (with suppression)
-- Shader file configurations
-- Compilation parameters
-
-The files should be regenerated when:
-
-- New shaders are added to the project
-- Shader compilation behavior changes
-- New warnings need to be suppressed
-- Build configurations are modified
+Check with `python tools/validate-shaders.py --from-source --filter MyShader`.

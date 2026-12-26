@@ -22,42 +22,6 @@ namespace Util
 		return std::format("[{}][{}]", Plugin::BUILD_BRANCH, Plugin::BUILD_DESCRIBE);
 	}
 
-	std::string DefinesToString(const std::vector<std::pair<const char*, const char*>>& defines)
-	{
-		std::string result;
-		for (const auto& def : defines) {
-			if (def.first != nullptr) {
-				result += def.first;
-				if (def.second != nullptr && !std::string(def.second).empty()) {
-					result += "=";
-					result += def.second;
-				}
-				result += ' ';
-			} else {
-				break;
-			}
-		}
-		return result;
-	}
-
-	std::string DefinesToString(const std::vector<D3D_SHADER_MACRO>& defines)
-	{
-		std::string result;
-		for (const auto& def : defines) {
-			if (def.Name != nullptr) {
-				result += def.Name;
-				if (def.Definition != nullptr && !std::string(def.Definition).empty()) {
-					result += "=";
-					result += def.Definition;
-				}
-				result += ' ';
-			} else {
-				break;
-			}
-		}
-		return result;
-	}
-
 	std::string FixFilePath(const std::string& a_path)
 	{
 		std::string lowerFilePath = a_path;

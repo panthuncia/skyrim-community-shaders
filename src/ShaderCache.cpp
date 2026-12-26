@@ -14,14 +14,12 @@
 #include "Utils/FileRename.h"
 #include "Utils/Logging.h"
 #include "Utils/SharedShaderStore.h"
-#include "Utils/Switches.h"
 
 #include <ORGModuleServices/ShaderStore.h>
 
 #include "Features/DynamicCubemaps.h"
 #include "Features/ExtendedMaterials.h"
 #include "Features/InteriorSun.h"
-#include "Features/RenderDoc.h"
 #include "Features/TreeWind.h"
 #include "Features/DrawcallLimitFix.h"
 #include "RenderGraph/Async/Lanes.h"
@@ -903,7 +901,6 @@ namespace SIE
 			hlslToShaderMap.clear();
 		}
 		compilationSet.Clear();
-		Util::ClearShaderCompileFailures();
 		for (auto* feature : Feature::GetFeatureList()) {
 			if (feature->loaded) {
 				feature->ClearShaderCache();
@@ -1077,13 +1074,6 @@ namespace SIE
 	void ShaderCache::SetDiskCache(bool value)
 	{
 		isDiskCache = value;
-	}
-
-	bool ShaderCache::IsDebugCompile()
-	{
-		// A RenderDoc check of the shipping shaders keeps them, and their cache.
-		static const bool shipping = Switches::On("CS_TEST_CONTENTS_RENDERDOC");
-		return globals::state->IsDeveloperMode() || (RenderDoc::IsLoaded() && !shipping);
 	}
 
 	void ShaderCache::SetBackgroundCompilation(bool value)
@@ -2052,8 +2042,6 @@ namespace SIE
 		while (cache->UseFileWatcher()) {
 			lock.lock();
 			if (!queue.empty()) {
-				// A feature may retry on the render thread as soon as we notify it.
-				Util::ClearShaderCompileFailures();
 				bool clearCache = false;
 				for (fileAction fAction : queue) {
 					// This thread has no outer handler, so a path the filesystem or a narrow conversion
