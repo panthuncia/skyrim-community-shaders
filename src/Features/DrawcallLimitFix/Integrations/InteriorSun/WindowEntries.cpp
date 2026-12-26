@@ -601,8 +601,6 @@ namespace DCLF::Integrations::InteriorSun::WindowEntries
 			return std::make_shared<DepthPass>(resources, a_context.Build().shadowSlots);
 		}
 
-		void* NoView() { return nullptr; }
-
 		template <std::uint32_t Cascade>
 		std::string_view EntriesId()
 		{
@@ -699,8 +697,8 @@ namespace DCLF::Integrations::InteriorSun::WindowEntries
 	{
 		a_context.RegisterCommitHook({ .name = "interior sun window entries", .commit = &Commit });
 		Extensions::SetSunCasterClipIds(kEntryIds);
-		a_context.RegisterFrameTexture({ .name = "window entries near", .textureRegister = kEntryRegisters[0], .view = &NoView, .graphResources = { kEntryIds[0] }, .graphId = &EntriesId<0> });
-		a_context.RegisterFrameTexture({ .name = "window entries far", .textureRegister = kEntryRegisters[1], .view = &NoView, .graphResources = { kEntryIds[1] }, .graphId = &EntriesId<1> });
-		a_context.RegisterFrameTexture({ .name = "window entries distant", .textureRegister = kEntryRegisters[2], .view = &NoView, .graphResources = { kEntryIds[2] }, .graphId = &EntriesId<2> });
+		a_context.RegisterFrameTexture({ .name = "window entries near", .textureRegister = kEntryRegisters[0], .graphResources = { kEntryIds[0] }, .graphId = &EntriesId<0>, .facesReadGraphId = true });
+		a_context.RegisterFrameTexture({ .name = "window entries far", .textureRegister = kEntryRegisters[1], .graphResources = { kEntryIds[1] }, .graphId = &EntriesId<1>, .facesReadGraphId = true });
+		a_context.RegisterFrameTexture({ .name = "window entries distant", .textureRegister = kEntryRegisters[2], .graphResources = { kEntryIds[2] }, .graphId = &EntriesId<2>, .facesReadGraphId = true });
 	}
 }

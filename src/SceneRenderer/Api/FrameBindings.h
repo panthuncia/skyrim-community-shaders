@@ -39,7 +39,7 @@ namespace SceneRenderer::Api
 	 * ("Engine::...").
 	 *
 	 * - view: render thread, per colour commit and per epoch of a view with its own frame constants. Null means the null texture.
-	 *   Without this callback only graphId names the texture, and the reflection faces read null.
+	 *   Without this callback only graphId names the texture.
 	 * - graphResources: ids a producer ported to ORG publishes the texture under. See dclf-architecture.md, "Frame graph textures".
 	 *   A commit reads the graph resource when the resolved view is that id's export, and imports the view otherwise.
 	 * - facesGraphResources: per-epoch views. Ids the reflection faces' epochs read at this register in place of the main view's
@@ -48,9 +48,10 @@ namespace SceneRenderer::Api
 	 *   the null texture. Empty: the faces read what the main view reads.
 	 * - graphId: render thread, per colour commit. The id of graphResources the producer reads this commit, or empty for none.
 	 *   With it the commit reads that published id and does not match the view against the id's export, so the producer needs
-	 *   no D3D11 export for DCLF. The reflection faces read it too when view is set, and view's texture (a null view of the
-	 *   register's kind) when it is empty. Dynamic Cubemaps lists two ids at one register and picks one per commit. Without it, the
+	 *   no D3D11 export for DCLF. When it is empty the commit reads view's texture (a null view of the register's kind). Dynamic Cubemaps lists two ids at one register and picks one per commit. Without it, the
 	 *   commit matches the view as above.
+	 * - facesReadGraphId: the reflection faces read what graphId and view name too. Else a texture with a graphId is null in them, unless
+	 *   it has facesGraphResources.
 	 * - standingGraphId: what the main view reads when graphId is empty: what the feature left from an earlier frame. The faces do not read it.
 	 * - depth: the main layouts' vertex stages map it, and the Z-prepass draws read it too, by graphId, for vertices placed from it. The producer writes
 	 *   it before the depth pass and not again before the colour pass, or the two passes place the same vertex differently.
@@ -63,6 +64,7 @@ namespace SceneRenderer::Api
 		std::array<std::string_view, kFrameTextureGraphIds> graphResources{};
 		std::array<std::string_view, kFrameTextureGraphIds> facesGraphResources{};
 		std::string_view (*graphId)() = nullptr;
+		bool facesReadGraphId = false;
 		std::string_view (*standingGraphId)() = nullptr;
 		bool depth = false;
 	};

@@ -78,7 +78,7 @@ namespace SceneRenderer::Extensions
 	{
 		/**
 		 * @brief Every frame texture's graph ids once each, for the colour passes. With a_faces, the reflection faces' ids: a texture's
-		 * own faces ids when it has them (per-epoch views), else its graph ids if it has a view.
+		 * own faces ids when it has them (per-epoch views), else its graph ids if the faces read them.
 		 */
 		std::vector<std::string_view> GraphIdsOf(bool a_faces)
 		{
@@ -91,7 +91,7 @@ namespace SceneRenderer::Extensions
 			for (const auto& texture : RegisteredFrameTextures())
 				if (a_faces && texture.FacesOwnIds())
 					add(texture.facesGraphResources);
-				else if (!a_faces || texture.view)
+				else if (!a_faces || texture.FacesRead())
 					add(texture.graphResources);
 			return ids;
 		}

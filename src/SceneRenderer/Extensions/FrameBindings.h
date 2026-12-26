@@ -103,7 +103,7 @@ namespace SceneRenderer::Extensions
 	bool VertexFrameTexture(std::uint32_t a_register);
 	/**
 	 * @brief Any thread, after InstallFeatures. The reflection faces' graph ids: each frame texture's own faces ids when it has them
-	 * (per-epoch views), else its graph ids if it has a view. The faces read no others.
+	 * (per-epoch views), else its graph ids if they read them (Api::FrameTexture::facesReadGraphId). The faces read no others.
 	 */
 	std::span<const std::string_view> FacesGraphTextureIds();
 
