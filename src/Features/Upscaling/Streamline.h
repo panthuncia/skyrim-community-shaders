@@ -87,6 +87,9 @@ public:
 		uint32_t a_qualityMode, float a_sharpness,
 		float a_jitterX, float a_jitterY);
 
+	/** @brief Render thread. The frame drew the world without its upscaler, so the next evaluate starts the upscaler's history again. */
+	static void NoteWorldWithoutUpscaler();
+
 	/** @brief Prepares FSR frame generation independently of the active upscaler. a_hudless: the frame's hudless colour was copied. */
 	[[nodiscard]] bool EvaluateFSRFrameGen(bool a_hudless,
 		uint32_t a_renderWidth, uint32_t a_renderHeight,

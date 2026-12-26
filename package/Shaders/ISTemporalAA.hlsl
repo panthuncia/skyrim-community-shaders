@@ -34,7 +34,7 @@ struct PS_OUTPUT
 
 // PerGeometry by row, in the engine's constant buffer order.
 static float4 TexelSizeParams = OrgEngineRow(PerGeometryAt, 0);
-static float4 JitterAndRes = OrgEngineRow(PerGeometryAt, 1);
+static float4 JitterAndReset = OrgEngineRow(PerGeometryAt, 1);  // w: the history holds nothing to blend with
 static float4 NeighborWeights = OrgEngineRow(PerGeometryAt, 2);
 static float4 TexelOffset = OrgEngineRow(PerGeometryAt, 3);
 static float4 BlendParams = OrgEngineRow(PerGeometryAt, 4);
@@ -217,7 +217,7 @@ PS_OUTPUT main(PS_INPUT input)
 	PS_OUTPUT psout;
 	float2 texCoord = input.TexCoord;
 	float4 colorOut, feedbackOut;
-	if (SharedData::ResetHistory) {
+	if (SharedData::ResetHistory || JitterAndReset.w != 0.0) {
 		float2 uv = ClampScreenUV(texCoord, GetDynamicResolutionMax());
 		float luma = dot(SampleCenterRGB(uv).yzx, kLumaWeights);
 #	ifdef HDR_OUTPUT

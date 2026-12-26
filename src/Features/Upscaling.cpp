@@ -986,12 +986,13 @@ void Upscaling::AroundEndOfFrame(const std::function<void()>& a_effects)
 	const bool sdkMethod = upscaleMethod == UpscaleMethod::kFSR || upscaleMethod == UpscaleMethod::kXeSS || upscaleMethod == UpscaleMethod::kDLSS;
 	UpscalingPasses::Trace(UpscalingPasses::kTracePostHook | (sdkMethod ? UpscalingPasses::kTraceSdkMethod : 0u) |
 						   (Upscaling::IsUpscalerSuspended() ? UpscalingPasses::kTraceSuspended : 0u));
-	if (!Upscaling::IsUpscalerSuspended() && sdkMethod) {
-		if (UpscalingPasses::Get().EvaluateScheduled()) {
-			UpscalingPasses::Trace(UpscalingPasses::kTraceEvaluateScheduled | UpscalingPasses::kTracePerformed);
-			upscaling.PerformUpscaling();
-		} else
+	if (!Upscaling::IsUpscalerSuspended() && sdkMethod && UpscalingPasses::Get().EvaluateScheduled()) {
+		UpscalingPasses::Trace(UpscalingPasses::kTraceEvaluateScheduled | UpscalingPasses::kTracePerformed);
+		upscaling.PerformUpscaling();
+	} else {
+		if (!Upscaling::IsUpscalerSuspended() && sdkMethod)
 			NoteEvaluateLag();
+		Streamline::NoteWorldWithoutUpscaler();
 	}
 	// A world smaller than the display that the upscaler did not draw this frame: the display pair is sampled from it, and what draws after
 	// reads the display size.

@@ -9,6 +9,7 @@
 
 #include "../../Globals.h"
 #include "../../RenderGraph/Backend.h"
+#include "../../RenderGraph/Frame/HistoryReset.h"
 #include "../../RenderGraph/Native/Native.h"
 #include "../../State.h"
 #include "../../Utils/Game.h"
@@ -21,6 +22,12 @@
 #include <span>
 
 using namespace StreamlineDetail;
+
+namespace
+{
+	// The history the upscalers keep between their evaluates. Render thread.
+	RenderGraph::Frame::HistoryReset g_upscalerHistory;
+}
 
 // Returns false until the engine camera matrices are finite and invertible.
 static bool cs_IsFiniteMatrix(const Matrix& a_matrix)
@@ -38,7 +45,7 @@ static bool cs_IsFiniteMatrix(const Matrix& a_matrix)
 namespace StreamlineDetail
 {
 	bool cs_BuildConstants(sl::Constants& a_consts, uint32_t a_outputWidth, uint32_t a_outputHeight,
-		float a_jitterX, float a_jitterY)
+		float a_jitterX, float a_jitterY, bool a_reset)
 	{
 		a_consts = {};
 		a_consts.cameraAspectRatio = static_cast<float>(a_outputWidth) / static_cast<float>(a_outputHeight);
@@ -68,8 +75,7 @@ namespace StreamlineDetail
 		const auto& posAdj = Snapshot::FrameCamera::Main().GetCameraPosAdjust();
 		const auto& prevPosAdj = Snapshot::FrameCamera::Main().GetCameraPreviousPosAdjust();
 		Matrix camDelta = Matrix::CreateTranslation(posAdj.x - prevPosAdj.x, posAdj.y - prevPosAdj.y, posAdj.z - prevPosAdj.z);
-		// A camera cut or load (State::RequestHistoryReset) resets the history.
-		a_consts.reset = globals::state->ShouldResetHistory() ? sl::Boolean::eTrue : sl::Boolean::eFalse;
+		a_consts.reset = a_reset ? sl::Boolean::eTrue : sl::Boolean::eFalse;
 		Matrix clipToPrevClip = curVP.Invert() * camDelta * prevVP;
 		Matrix prevClipToClip = clipToPrevClip.Invert();
 
@@ -169,7 +175,7 @@ namespace StreamlineDetail
  * output is the previous one.
  */
 	sl::Result cs_EvaluateFeatureAsPass(sl::Feature a_feature, const sl::ViewportHandle& a_viewport,
-		uint32_t a_renderWidth, uint32_t a_renderHeight, uint32_t a_outputWidth, uint32_t a_outputHeight,
+		uint32_t a_renderWidth, uint32_t a_renderHeight, uint32_t a_outputWidth, uint32_t a_outputHeight, uint32_t a_qualityMode,
 		float a_jitterX, float a_jitterY, bool& a_outputReady, bool& a_skipped, cs_SetOptions a_options)
 	{
 		using RenderGraph::Engine::Native::ExternalImageInfo;
@@ -190,8 +196,10 @@ namespace StreamlineDetail
 		const uint32_t frame = g_sl.renderFrameId.load(std::memory_order_acquire);
 		if (vpId < 2 && s_evalFrameByVp[vpId] == frame)
 			return skip("the viewport already evaluated this frame id");
+		// Every way out below without a recorded evaluate lets the order go unserved, so the next evaluate resets instead.
+		const auto reset = g_upscalerHistory.Next({ static_cast<uint32_t>(a_feature), a_qualityMode, a_outputWidth, a_outputHeight }, globals::state->HistoryBreaks());
 		sl::Constants consts;
-		if (!cs_BuildConstants(consts, a_outputWidth, a_outputHeight, a_jitterX, a_jitterY))
+		if (!cs_BuildConstants(consts, a_outputWidth, a_outputHeight, a_jitterX, a_jitterY, reset != nullptr))
 			return skip("the constants could not be built");
 		if (const sl::Result constantsRes = g_sl.slSetConstants(consts, *token, a_viewport); constantsRes != sl::Result::eOk) {
 			logger::error("[Streamline] slSetConstants failed for viewport {} (result {})", vpId, static_cast<int>(constantsRes));
@@ -262,6 +270,8 @@ namespace StreamlineDetail
 					static_cast<int>(evalRes));
 				return false;
 			}
+			if (reset)
+				reset->Served();
 			return true;
 		};
 		if (!UpscalingPasses::Get().QueueEvaluate(label, std::move(record))) {
@@ -284,6 +294,11 @@ static Streamline::EvaluationResult cs_ClassifyEvaluation(
 	if (a_outputReady)
 		return Streamline::EvaluationResult::kReady;
 	return a_skipped ? Streamline::EvaluationResult::kSkipped : Streamline::EvaluationResult::kFailed;
+}
+
+void Streamline::NoteWorldWithoutUpscaler()
+{
+	g_upscalerHistory.Stale();
 }
 
 Streamline::EvaluationResult Streamline::EvaluateDLSS(uint32_t a_renderWidth, uint32_t a_renderHeight,
@@ -371,7 +386,7 @@ Streamline::EvaluationResult Streamline::EvaluateDLSS(uint32_t a_renderWidth, ui
 	const cs_SetOptions setOptions = [viewport, options] { return g_sl.slDLSSSetOptions(viewport, options); };
 
 	const sl::Result evalRes = cs_EvaluateFeatureAsPass(sl::kFeatureDLSS, g_sl.viewport,
-		a_renderWidth, a_renderHeight, a_outputWidth, a_outputHeight, a_jitterX, a_jitterY,
+		a_renderWidth, a_renderHeight, a_outputWidth, a_outputHeight, a_qualityMode, a_jitterX, a_jitterY,
 		outputReady, evaluationSkipped, setOptions);
 	result = cs_ClassifyEvaluation(evalRes, outputReady, evaluationSkipped);
 
@@ -429,7 +444,7 @@ Streamline::EvaluationResult Streamline::EvaluateXeSS(uint32_t a_renderWidth, ui
 	const cs_SetOptions setOptions = [viewport, xessOpts] { return g_sl.slXeSSSetOptions(viewport, xessOpts); };
 
 	const sl::Result evalRes = cs_EvaluateFeatureAsPass(sl::kFeatureXeSS, g_sl.viewport,
-		a_renderWidth, a_renderHeight, a_outputWidth, a_outputHeight, a_jitterX, a_jitterY,
+		a_renderWidth, a_renderHeight, a_outputWidth, a_outputHeight, a_qualityMode, a_jitterX, a_jitterY,
 		outputReady, evaluationSkipped, setOptions);
 	result = cs_ClassifyEvaluation(evalRes, outputReady, evaluationSkipped);
 
@@ -487,7 +502,7 @@ Streamline::EvaluationResult Streamline::EvaluateFSR(uint32_t a_renderWidth, uin
 	const cs_SetOptions setOptions = [viewport, fsrOpts] { return g_sl.slFSRSetOptions(viewport, fsrOpts); };
 
 	const sl::Result evalRes = cs_EvaluateFeatureAsPass(sl::kFeatureFSR, g_sl.viewport,
-		a_renderWidth, a_renderHeight, a_outputWidth, a_outputHeight, a_jitterX, a_jitterY,
+		a_renderWidth, a_renderHeight, a_outputWidth, a_outputHeight, a_qualityMode, a_jitterX, a_jitterY,
 		outputReady, evaluationSkipped, setOptions);
 	result = cs_ClassifyEvaluation(evalRes, outputReady, evaluationSkipped);
 

@@ -335,8 +335,11 @@ namespace RenderGraph::Engine::ImageSpace
 				return steps;
 			}
 
-			/** @brief ISTemporalAA's six rows (AE 107276) for an output of a_output's size. */
-			NativeSteps::Rows TaaRows(const ImageSpaceFrame& a_f, const Extent& a_output)
+			/**
+			* @brief ISTemporalAA's six rows (AE 107276) for an output of a_output's size. a_reset goes in the one value the engine always leaves
+			* zero: CS's shader then writes the frame as it is and starts the history from it.
+			*/
+			NativeSteps::Rows TaaRows(const ImageSpaceFrame& a_f, const Extent& a_output, bool a_reset)
 			{
 				auto rows = ExplicitRows(6);
 				const auto [w, h] = a_output;
@@ -349,7 +352,7 @@ namespace RenderGraph::Engine::ImageSpace
 				const float ta = tent(x0 * k * 0.5f), tb = tent(k * y0 * 0.5f), tc = tent(k * (y0 + sy) * 0.5f), td = tent((x0 + sx) * k * 0.5f);
 				const float sum = tb * ta + tc * ta + tb * td + tc * td;
 				SetId(rows, 0, 1.0f / w, 1.0f / h, w * (1.0f / w), h * (1.0f / h));
-				SetId(rows, 1, jx * 0.5f, jy * 0.5f);
+				SetId(rows, 1, jx * 0.5f, jy * 0.5f, 0.0f, a_reset ? 1.0f : 0.0f);
 				SetId(rows, 2, tb * ta / sum, tc * ta / sum, tb * td / sum, tc * td / sum);
 				SetId(rows, 3, sx * (1.0f / w), sy * (1.0f / h));
 				SetId(rows, 4, a_f.taaBlend[0], a_f.taaBlend[1], a_f.taaBlend[2], a_f.taaBlend[3]);
@@ -403,9 +406,12 @@ namespace RenderGraph::Engine::ImageSpace
 					const auto normals = EngineNormalsParity();
 					const auto effect = a_f.taaWater ? E::ISTemporalAA_Water : E::ISTemporalAA;
 					NativeStep taa{ .key = { WorldScope::Taa, effect, Variant::Taa(history, normals) }, .group = ChainGroup::kTaa, .effect = EffectIndex(effect) };
-					taa.rows = TaaRows(a_f, OutputExtent(taa.key));
+					const auto output = OutputExtent(taa.key);
+					taa.reset = R().taaHistory.Next({ static_cast<std::uint32_t>(output.first), static_cast<std::uint32_t>(output.second) }, globals::state->HistoryBreaks());
+					taa.rows = TaaRows(a_f, output, taa.reset != nullptr);
 					steps.push_back(std::move(taa));
-				}
+				} else
+					R().taaHistory.Stale();
 				// The copy reads the final target, before the post-tonemap slots draw into it.
 				if (a_f.screenshot)
 					steps.push_back(Step(WorldScope::Screenshot, E::ISCopy, 0, ChainGroup::kScreenshot));
@@ -1371,7 +1377,13 @@ namespace RenderGraph::Engine::ImageSpace
 			for (const auto& step : tail) {
 				if (step.key.scope == WorldScope::Screenshot)
 					SaveShot().Offer();
-				Stage(step);
+				const bool staged = Stage(step);
+				if (step.key.scope != WorldScope::Taa)
+					continue;
+				if (!staged)
+					r.taaHistory.Stale();
+				else if (step.reset)
+					step.reset->Served();
 			}
 			for (const auto slot : route.ldr)
 				RunSlot(slot, true);

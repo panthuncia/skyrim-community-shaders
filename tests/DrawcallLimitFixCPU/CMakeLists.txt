@@ -57,6 +57,7 @@ dclf_test(DclfPushStackTests PushStackTests.cpp)
 dclf_test(DclfIndexContentsTests IndexContentsTests.cpp)
 dclf_test(DclfChangeOrderTests ChangeOrderTests.cpp)
 dclf_test(CameraAnglesTests CameraAnglesTests.cpp)
+dclf_test(HistoryResetTests HistoryResetTests.cpp)
 if(WIN32)
     # The scene mirror's source itself, over stand-ins for the engine's names.
     dclf_test(DclfSceneMirrorTests SceneMirrorTests.cpp)
