@@ -250,7 +250,7 @@ namespace TextureStreaming
 		std::uint32_t LimitTop(const Texture& a_texture, std::uint32_t a_top)
 		{
 			std::uint32_t top = std::min(a_top == kBaseTop ? a_texture.baseTop : a_top, a_texture.baseTop);
-			while (top > 0 && !TopAllowed(a_texture.desc, top))
+			while (top > 0 && !Policy::TopAllowed(a_texture.desc.Width, a_texture.desc.Height, top))
 				--top;
 			return top;
 		}
