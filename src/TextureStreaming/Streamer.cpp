@@ -655,7 +655,7 @@ namespace TextureStreaming
 		// What stays the engine's: what only native draws read, by folder.
 		bool DeniedPath(std::string_view a_path)
 		{
-			for (const auto prefix : { "textures\\interface", "textures\\sky", "textures\\water", "textures\\effects", "textures\\cubemaps" }) {
+			for (const auto prefix : { "textures\\interface\\", "textures\\sky\\", "textures\\water\\", "textures\\effects\\", "textures\\cubemaps\\" }) {
 				if (StartsWith(a_path, prefix))
 					return true;
 			}
