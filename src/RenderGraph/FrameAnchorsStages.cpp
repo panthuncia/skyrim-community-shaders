@@ -1106,12 +1106,13 @@ namespace FrameAnchors
 			if (const auto closed = ClosedSteps(state, d); closed && !(client->steps[d] & ~closed))
 				continue;
 			const auto& built = state.frameBuilt[d];
-			if (!built || !built->HoldsDesc(client->desc))
+			if (!built)
 				continue;
-			// The client must be on in the frame's schedule: its passes do work only then.
+			// An older registration that the schedule still holds counts, as for Place and Held.
 			const auto& clients = SegmentClients(*built, d);
-			const auto i = static_cast<std::size_t>(std::ranges::find(clients, client->desc) - clients.begin());
-			if (i >= RenderGraph::Frame::kSegmentClients || !(frame.Segment(static_cast<SegmentId>(d)).clientsOn >> i & 1u))
+			const auto i = static_cast<std::size_t>(std::ranges::find_if(clients, [&](const auto& a_client) { return SameClient(a_client, client->desc); }) - clients.begin());
+			// The client must be on in the frame's schedule: its passes do work only then.
+			if (i >= clients.size() || i >= RenderGraph::Frame::kSegmentClients || !(frame.Segment(static_cast<SegmentId>(d)).clientsOn >> i & 1u))
 				continue;
 			// The stage opens here as at a first tap. The window was open, so the earlier stages staged nothing: ending them submits
 			// nothing and runs no callback.

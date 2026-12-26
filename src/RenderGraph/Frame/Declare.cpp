@@ -162,9 +162,9 @@ namespace RenderGraph::Frame
 			bool invalid = true;                 // evaluated at the next revision: a new declaration
 			bool adoptPending = false;           // the registration's adopted call has not run yet
 			std::uint64_t registeredSerial = 0;  // the change serial of the values the registration was made for
+			std::uint64_t generation = 0;        // the newest registration's
 			// A client with a state (makeState). Its registrations' states by generation, oldest first, until the frames move past
 			// them, and the adopted registration's.
-			std::uint64_t generation = 0;
 			std::deque<std::pair<std::uint64_t, ErasedState>> states;
 			ErasedState adoptedState;
 		};
@@ -449,12 +449,11 @@ namespace RenderGraph::Frame
 			if (!made)
 				RenderGraph::Fatal("frame declaration", fmt::format("client {} could not be made for its new key", a_client.id));
 			desc.id = a_client.id;
-			// The generation names the registration, so Held finds the state of the one a schedule holds.
-			desc.generation = 0;
-			if (state) {
-				desc.generation = ++a_client.generation;
+			// The generation names the registration: a schedule that still holds the old one keeps running it until the new build is
+			// in, and Held finds that one's state.
+			desc.generation = ++a_client.generation;
+			if (state)
 				a_client.states.emplace_back(desc.generation, std::move(state));
-			}
 			if (!FrameAnchors::Register(std::move(desc)))
 				RenderGraph::Fatal("frame declaration", fmt::format("client {} was refused by the frame anchors", a_client.id));
 			a_client.registered = true;

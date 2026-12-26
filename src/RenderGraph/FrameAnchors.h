@@ -268,9 +268,9 @@ namespace FrameAnchors
 		bool segmentOnly = false;
 		// Make passes instance by instance, so the taps' order holds across targets. Scaleform displays draw over earlier ones.
 		bool instanceMajor = false;
-		// Which registration this is. DeclareClient with a state sets it; leave it 0 elsewhere. A client with a generation taps by id:
-		// a run commits the newest registration's callbacks for the one the schedule holds, and the commit finds that one's state
-		// with DeclaredClientOf::Held (Placement::generation).
+		// Which registration this is. DeclareClient sets it; leave it empty. A run finds the registration its schedule holds by id, and
+		// calls that one's commit, so an older registration works until the build with the new one is in. Whether there is work is
+		// the newest registration's to say (active). Held finds an older one's state by this number (Placement::generation).
 		std::uint64_t generation = 0;
 		// The rows the passes carry, a bit each. Set when the client registers; leave it empty.
 		std::array<std::uint64_t, 4> passRows{};
@@ -297,7 +297,7 @@ namespace FrameAnchors
 	* - At an anchor a stage holds wholly, that stage. At a shared anchor, the open stage whose step takes the anchor's taps now and holds
 	*   the client.
 	* - With a_anchor Count, any open stage that holds the client, for work handed over outside a tap.
-	* A registration matches as the run's commit does: by id for a client with a generation (DeclareClient with a state), else exactly.
+	* A registration matches as the run's commit does: by id, so an older one the schedule still holds counts.
 	* Run can still fail after a scheduled answer. The executed callback confirms submission.
 	*/
 	Placement Place(std::string_view a_id, Anchor a_anchor = Anchor::Count);

@@ -541,8 +541,11 @@ namespace RenderGraph::Frame
 	* - State void: a_make returns false for a failed make, which is fatal.
 	* - Otherwise a_make also returns the registration's state (null is fatal), such as its passes' shapes or its build. Declare
 	*   keeps the states and sets the generation, so the frame finds the registration its schedule holds with Held(anchor) and
-	*   the adopted one with Adopted(). The newest registration's commit runs for an older one the schedule still holds, so the
-	*   commit reads Held's state, never the newest.
+	*   the adopted one with Adopted().
+	*
+	* Until its build is in, the frame runs the older registration, with that one's own passes and commit. A commit therefore
+	* captures what its registration was made with, and reads shared state only for the frame's values. Whether there is work
+	* (active) is asked of the newest registration.
 	*
 	* a_adopted, if given, is called inside the adoption point of the first Begin whose adopted values give the registered key,
 	* once per registration, with the key (and the state). The frame runs that registration from then on. Use it to switch in
