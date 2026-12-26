@@ -823,21 +823,21 @@ namespace
 	void DeclareMasks(Impl& a_impl)
 	{
 		using namespace RenderGraph::Frame;
-		const auto mask = [](const char* a_name, DXGI_FORMAT a_format) {
+		// NVIDIA's sl.common has no R8_UNORM in its Vulkan formats and logs an error for it several times a frame.
+		const auto mask = [](const char* a_name) {
 			const D3D11_TEXTURE2D_DESC desc{ .Width = 1,
 				.Height = 1,
 				.MipLevels = 1,
 				.ArraySize = 1,
-				.Format = a_format,
+				.Format = DXGI_FORMAT_R16_FLOAT,
 				.SampleDesc = { .Count = 1 },
 				.Usage = D3D11_USAGE_DEFAULT,
 				.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS };
 			return DeclareTexture2D(a_name, RenderSized(desc), GraphResources::Options{ .lifetime = GraphResources::Lifetime::Persistent },
 				ExistsWhen(DependsOn(Vars::UpscaleMethod()), [](const Inputs& a_in) { return SdkMethod(a_in.Get(Vars::UpscaleMethod())); }));
 		};
-		// DLSS gets this one. NVIDIA's sl.common has no R8_UNORM in its Vulkan formats and logs an error for it several times a frame.
-		a_impl.reactiveMask = mask("Upscaling::ReactiveMask", DXGI_FORMAT_R16_FLOAT);
-		a_impl.transparencyMask = mask("Upscaling::TransparencyCompositionMask", DXGI_FORMAT_R8_UNORM);
+		a_impl.reactiveMask = mask("Upscaling::ReactiveMask");
+		a_impl.transparencyMask = mask("Upscaling::TransparencyCompositionMask");
 		a_impl.inputs.reactive = SlotOf(a_impl.reactiveMask);
 		a_impl.inputs.transparency = SlotOf(a_impl.transparencyMask);
 	}
