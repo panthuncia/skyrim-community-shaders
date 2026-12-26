@@ -198,35 +198,13 @@ namespace DCLF::Features::Sky
 			SkyDraws::Submit(std::move(a_run));
 		}
 
-		/** @brief The sun occlusion draw's targets, the driver's at its RenderWorld point. Returns null when taken, else why not. */
-		const char* SunShape(Native::BatchInputs& a_inputs, Run& a_run)
+		/** @brief The formats of kMAIN and its depth, which the sun and the glare draw into. False when one has none. */
+		bool ReadMainFormats(View a_view, Native::BatchInputs& a_inputs)
 		{
-			constexpr auto kMain = static_cast<std::int32_t>(RE::RENDER_TARGETS::kMAIN);
-			const auto& world = *::RenderGraph::Engine::Native::WorldPass::Current();
-			if (world.colours[0] != kMain)
-				return "its first target is not kMAIN";
-			const auto depth = world.depth;
-			if (depth == static_cast<std::int32_t>(RE::RENDER_TARGETS_DEPTHSTENCIL::kMAIN))
-				a_run.sunCopyDepth = false;
-			else if (depth == static_cast<std::int32_t>(kSceneDepth))
-				a_run.sunCopyDepth = true;
-			else
-				return "its depth target is neither kMAIN's nor the Z-prepass copy";
-			a_inputs.view = View::Sun;
-			a_inputs.colourFormats = { Family::ColourFormat(kMain), 0, 0 };
-			a_inputs.depthFormat = Family::DepthFormat(static_cast<std::uint32_t>(depth));
-			return a_inputs.colourFormats[0] && a_inputs.depthFormat ? nullptr : "a target format cannot be read";
-		}
-
-		/** @brief The sun query's targets, or why the graph cannot take its draw now (reported). */
-		const char* SunRefusal(Native::BatchInputs& a_inputs, Run& a_run)
-		{
-			if (!SkyDraws::CanTake(View::Sun))
-				return "its client is not ready";
-			const char* refusal = SunShape(a_inputs, a_run);
-			if (refusal)
-				SunSkips().Report(refusal);
-			return refusal;
+			a_inputs.view = a_view;
+			a_inputs.colourFormats = { Family::ColourFormat(RE::RENDER_TARGETS::kMAIN), 0u, 0u };
+			a_inputs.depthFormat = Family::DepthFormat(RE::RENDER_TARGETS_DEPTHSTENCIL::kMAIN);
+			return a_inputs.colourFormats[0] && a_inputs.depthFormat;
 		}
 
 		/** @brief The sun's occlusion draw into the query a_bracket began, as FUN_1414b4c00 draws it. A draw that cannot run skips the bracket. */
@@ -237,8 +215,13 @@ namespace DCLF::Features::Sky
 			run->view = View::Sun;
 			Native::BatchInputs inputs;
 			std::string why;
-			const char* skip = SunRefusal(inputs, *run);
-			if (!skip) {
+			const char* skip = nullptr;
+			if (!SkyDraws::CanTake(View::Sun)) {
+				skip = "its client is not ready";
+			} else if (!ReadMainFormats(View::Sun, inputs)) {
+				skip = "a target format cannot be read";
+				SunSkips().Report(skip);
+			} else {
 				inputs.physSky = run->physSky;
 				const auto built = Native::BuildSun(a_object, inputs, run->draws.emplace_back(), run->owners, why);
 				if (built != Native::PassResult::Drawn) {
@@ -287,7 +270,7 @@ namespace DCLF::Features::Sky
 	{
 		// The ticket's sun while it is still the block's query geometry. As the engine does, nothing is drawn while the game has not read
 		// the last answer.
-		const auto* sun = a_block.submit ? Native::TicketSunPass(a_block.geometry) : nullptr;
+		const auto* sun = Native::TicketSunPass(a_block.geometry);
 		if (!sun || Queries::Pending(Queries::kSunSlot))
 			return;
 		const ::RenderGraph::Engine::Native::WorldPass::Scope world(::RenderGraph::Engine::Native::WorldPass::Point::SunQuery);
@@ -323,9 +306,7 @@ namespace DCLF::Features::Sky
 				SkyDraws::Keep(std::move(run->owners));
 				return nullptr;
 			}
-			a_inputs.view = View::Glare;
-			a_inputs.colourFormats = { Family::ColourFormat(RE::RENDER_TARGETS::kMAIN), 0u, 0u };
-			a_inputs.depthFormat = Family::DepthFormat(RE::RENDER_TARGETS_DEPTHSTENCIL::kMAIN);
+			ReadMainFormats(View::Glare, a_inputs);
 			a_inputs.physSky = run->physSky;
 			return run;
 		}
