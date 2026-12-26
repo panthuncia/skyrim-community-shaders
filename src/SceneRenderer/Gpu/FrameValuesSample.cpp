@@ -133,14 +133,13 @@ namespace SceneRenderer
 			try {
 				Sample(a_job);
 			} catch (const std::exception& e) {
-				if (failures++ == 0)
-					logger::error("[DCLF] frame values' sampling {} failed: {}; the next upload sends the rows as they are", a_job.seq, e.what());
+				// Half a sample is not a state to go on from: slots stay listed, and movers that were due are not asked for again.
+				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("frame values' sampling {} failed: {}", a_job.seq, e.what()));
 			}
 		}
 		// The engine reads are done: the copy group may end and release the engine's later lists. What follows reads only DCLF's rows.
 		a_member.Release();
 		NoteSampleDone(a_job.seq);
-		// Staged even after a failure: what the job wrote is in the sampled rows, and the next job's build forgets it.
 		StageSampled(a_job.seq, a_job.times);
 		if (staged.size() > kMaxStaged) {
 			OpenDrawnBuilds(drawnFloors);

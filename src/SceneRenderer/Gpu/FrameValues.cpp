@@ -641,6 +641,9 @@ namespace SceneRenderer
 		auto* host = RenderGraphRuntime::Get().Host();
 		auto timeline = RenderGraphRuntime::Get().FrameWaitTimeline();
 		if (!host || !timeline) {
+			// Only before the first graph. Later it would take every object off the screen.
+			if (s.seq)
+				::RenderGraph::Fatal("Drawcall Limit Fix", !host ? "the frame values lost the render graph" : "the frame values lost the frame wait timeline");
 			if (host)
 				host->SetFrameWaitValue(0);
 			// With no backing leased, no index can name a backing the pool may release. The versions are the set's.
@@ -648,10 +651,6 @@ namespace SceneRenderer
 			frameIndex = paletteIndex = shadingIndex = 0;
 			std::fill(s.registeredIndex.begin(), s.registeredIndex.end(), 0u);
 			s.targets.clear();
-			if (!s.unavailableLogged && s.seq) {
-				s.unavailableLogged = true;
-				logger::error("[DCLF] frame values unavailable ({}): DCLF's draws have no placements", !host ? "no render graph" : "no frame wait timeline");
-			}
 			return false;
 		}
 		TracyCZoneN(kJob, "CS.DCLF.FV.K.Job", true);

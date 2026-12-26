@@ -168,13 +168,11 @@ namespace SceneRenderer
 			EndStep(Step::Write);
 			uploadUs += static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - start).count());
 		} catch (const std::exception& e) {
-			if (failures++ == 0)
-				logger::error("[DCLF] frame values {} failed: {}; the frame draws the rows its buffers held", a_job.seq, e.what());
-			LoseChanges(a_job);
+			::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("frame values {} failed: {}", a_job.seq, e.what()));
 		}
-		// A failed job may not have published the frame's CullFrame. Recorders of its forward draws wait for the culls it starts.
+		// The CPU stage may not have published the frame's CullFrame. Recorders of its forward draws wait for the culls it starts.
 		Direct::SettleCullFrame(a_job.cullPromise);
-		// Always signal, from the CPU: the frame's scatters wait for it. A failed job's header still says nothing to copy.
+		// Always signal, from the CPU: the frame's scatters wait for it.
 		if (!a_job.timeline || !*a_job.timeline || (*a_job.timeline)->HostSignal(a_job.seq) != rhi::Result::Ok)
 			::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("frame values {} could not signal the frame's wait; the GPU would wait for it forever", a_job.seq));
 		const auto total = std::exchange(pendingSampleUs, 0) +

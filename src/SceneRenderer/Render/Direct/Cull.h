@@ -177,8 +177,8 @@ namespace SceneRenderer::Direct
 	/** @brief Render thread: whether a queued upload job publishes a_sceneFrame's CullFrame, or did already. */
 	bool CullFramePromised(std::uint32_t a_sceneFrame);
 	/**
-	 * @brief Producer thread, on every way out of the upload job. When the CPU stage did not publish the promised CullFrame, because
-	 * the job failed before it, publishes a plain one, so nothing waits for it forever. The plain frame only leaves things in.
+	 * @brief Producer thread, on every way out of the upload job. When the CPU stage did not publish the promised CullFrame,
+	 * publishes a plain one, so nothing waits for it forever. The plain frame only leaves things in.
 	 */
 	void SettleCullFrame(const CullPromise& a_promise);
 	/**

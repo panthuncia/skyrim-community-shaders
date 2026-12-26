@@ -269,7 +269,6 @@ namespace SceneRenderer
 		// only rise, so an older one trims less and stays safe.
 		std::array<std::optional<std::uint64_t>, kBuiltInPools> drawnFloors;
 		std::uint64_t pendingSampleUs = 0;  // chain: the sampling time since the last upload
-		bool unavailableLogged = false;
 
 		// The sampled rows: what the newest sampling job read. Only the sampling jobs read and write them. Each job stages what it
 		// changed for the uploads (Staged), so a render never sends a later ticket's rows than its own.
@@ -704,7 +703,6 @@ namespace SceneRenderer
 		std::shared_ptr<const Newest> newest, renderNewest;
 		std::vector<std::array<float, 4>> lastSphere;
 		std::vector<std::uint64_t> sphereSeq;
-		std::atomic<std::uint64_t> failures{ 0 };
 		struct SphereRequest
 		{
 			std::atomic<bool> wanted{ false };
@@ -904,7 +902,6 @@ namespace SceneRenderer
 		std::shared_ptr<OnceGate> changesReady;  // likewise, the last kick's
 		void FollowChanges(const Job& a_job);
 		/** @brief After a failed upload. */
-		void LoseChanges(const Job& a_job);
 		// The late copies' rows and the ranges they overrode in the last send. The next build marks those ranges changed.
 		LatePoses::Rows lateRows;
 		std::vector<std::pair<std::uint32_t, std::uint32_t>> lateDirtyPlacements, lateDirtyPalettes;
