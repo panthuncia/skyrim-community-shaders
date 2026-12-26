@@ -12,6 +12,7 @@
 #include "SceneRenderer/Extensions/MaterialPorts.h"
 #include "SceneRenderer/Shading/LightingDescriptors.h"
 #include "SceneRenderer/Shading/MaterialPort.h"
+#include "Utils/AtomicStats.h"
 #include "Utils/Switches.h"
 
 #include <algorithm>
