@@ -455,6 +455,14 @@ namespace SceneRenderer
 	{
 		std::uint64_t f = a_property.flags;
 
+		// Blending on, SrcAlpha, InvSrcAlpha. Alpha 0 then leaves the target as it is. An alpha test alone proves nothing, since a
+		// threshold of 0 passes alpha 0.
+		constexpr std::uint16_t kBlendMask = 0x1FF, kBlendsByAlpha = 1 | (6 << 1) | (7 << 5);
+		if (!a_layer && a_property.emptyOverlay && (f & Bit(Flag::kSkinned)) && a_leaf.alpha && (a_leaf.alpha->flags & kBlendMask) == kBlendsByAlpha) {
+			a_out.derivedPass = kNotDerived;
+			return Ineligible::EmptyOverlay;
+		}
+
 		const bool blending = a_leaf.AlphaBlending();
 		if (const Ineligible reason = DeriveDecalGroup(a_property, a_leaf, a_out, a_layer, f, blending); reason != Ineligible::None)
 			return reason;

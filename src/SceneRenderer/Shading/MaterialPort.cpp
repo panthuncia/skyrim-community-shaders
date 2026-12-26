@@ -66,9 +66,12 @@ namespace SceneRenderer::MaterialPort
 		a_out.size = a_out.materialClass ? Extensions::MaterialClassBytes(a_out.materialClass, a_material) : a_out.port ? port.materialBytes : VanillaClassSize(a_material);
 		a_out.textureCount = 0;
 		a_out.ownTextures = {};
+		a_out.emptyOverlay = false;
 		if (!a_out.size || a_out.size > kMaxMaterialBytes)
 			return false;
 		std::memcpy(a_out.bytes.data(), static_cast<const void*>(&a_material), a_out.size);
+		if (!a_out.port)
+			a_out.emptyOverlay = SceneCapture::ShowsEmptyOverlay(static_cast<const RE::BSLightingShaderMaterialBase&>(a_material));
 		std::array<std::uint16_t, kMaxTextureFields> fields{};
 		std::uint32_t count = 0;
 		if (a_out.materialClass)

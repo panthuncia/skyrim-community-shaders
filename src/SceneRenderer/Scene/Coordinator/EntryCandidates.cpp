@@ -90,6 +90,8 @@ namespace SceneRenderer::Scene
 
 	Placement Coordinator::Refuse(RE::BSGeometry* a_geometry, Ineligible a_reason, bool a_shadowOnly)
 	{
+		if (a_reason == Ineligible::EmptyOverlay)
+			return Placement::NotMissed("it shows nothing");
 		// Another shader's object is its family's to draw. One with a property that no family claims is missing from the picture.
 		const bool otherShader = a_reason == Ineligible::NotLightingShader || a_reason == Ineligible::WaterVariant;
 		if (!Eligibility::LastingReason(a_reason) && !otherShader)

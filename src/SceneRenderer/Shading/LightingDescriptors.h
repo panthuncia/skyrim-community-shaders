@@ -43,6 +43,7 @@ namespace SceneRenderer
 		EffectOpaque,        // an effect without a blending alpha property
 		EffectVariant,       // an effect permutation not ported
 		WaterVariant,        // water the port does not draw: wading, a bad stencil bit, lights without Light Limit Fix
+		EmptyOverlay,        // a RaceMenu overlay layer with nothing on it, whose draw changes no pixel
 		Count
 	};
 
@@ -67,6 +68,7 @@ namespace SceneRenderer
 		"effect-opaque",
 		"effect-variant",
 		"water-variant",
+		"empty-overlay",
 	};
 
 	/** @brief The engine's alphaBlendWriteMode for the blended group. FUN_1414b3390 sets 11 before FUN_1414b39d0's draws. */

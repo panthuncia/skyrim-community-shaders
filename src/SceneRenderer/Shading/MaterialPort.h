@@ -54,6 +54,7 @@ namespace SceneRenderer
 			std::uint32_t feature = 0;     // BSShaderMaterial::GetFeature()
 			std::uint8_t materialClass = Extensions::kNoMaterialClass;  // a material contributor's class (Extensions::MaterialClassOf)
 			std::uint8_t port = 0;         // its material port's kind, 0 for Lighting
+			bool emptyOverlay = false;     // a Lighting material's SceneCapture::ShowsEmptyOverlay
 			std::uint32_t size = 0;        // bytes taken
 			std::array<std::byte, kMaxMaterialBytes> bytes{};
 			std::uint32_t textureCount = 0;

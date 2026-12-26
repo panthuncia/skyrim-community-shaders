@@ -510,6 +510,7 @@ namespace DCLF::Features::MenuViews::Scenes
 			RE::NiTransform world, previousWorld;
 			BindlessShading shading{};
 			float radius = 0.0f;           // the world bound's
+			bool emptyOverlay = false;     // refused as Ineligible::EmptyOverlay: nothing to draw, and nothing missing
 			bool hairNormalFlow = false;   // Hair Specular's flow map
 			bool waterReflection = false;  // the diffuse is the water reflection target
 			ID3D11ShaderResourceView* heightMap = nullptr;  // the local map's: the graphics state's default height map

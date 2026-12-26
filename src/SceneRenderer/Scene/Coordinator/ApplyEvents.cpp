@@ -109,13 +109,14 @@ namespace SceneRenderer::Scene
 	void Coordinator::DrainMaterialCaptures()
 	{
 		auto& s = materialSnapshotStats;
-		struct AlphaWritten
+		struct Written
 		{
 			const RE::BSShaderMaterial* material;
 			float alpha;
+			bool emptyOverlay;
 			std::uint64_t sequence;
 		};
-		std::vector<AlphaWritten> alphaWritten;
+		std::vector<Written> writtenInPlace;
 		constexpr std::size_t kMaterialAlpha = offsetof(RE::BSLightingShaderMaterialBase, materialAlpha);
 		MaterialPort::captures.Drain([&](std::unique_ptr<MaterialPort::HeldSnapshot>&& a_held) {
 			++s.captured;
@@ -130,9 +131,9 @@ namespace SceneRenderer::Scene
 				return;
 			}
 			if (a_held->snapshot.port == 0 && a_held->snapshot.size >= kMaterialAlpha + sizeof(float))
-				alphaWritten.push_back({ material, a_held->snapshot.At<float>(kMaterialAlpha), a_held->sequence });
+				writtenInPlace.push_back({ material, a_held->snapshot.At<float>(kMaterialAlpha), a_held->snapshot.emptyOverlay, a_held->sequence });
 			else if (const auto port = a_held->snapshot.port; port && Extensions::PortRules(port).materialAlpha != ~0u)
-				alphaWritten.push_back({ material, Extensions::PortMaterialAlpha(port, reinterpret_cast<const std::byte*>(a_held->snapshot.bytes.data())), a_held->sequence });
+				writtenInPlace.push_back({ material, Extensions::PortMaterialAlpha(port, reinterpret_cast<const std::byte*>(a_held->snapshot.bytes.data())), false, a_held->sequence });
 			// A capture equal to the held one changes no record. One whose frame-owned bytes alone moved is only counted while a feature
 			// patches them every frame. Unpatched, those bytes belong to the record, so it is rewritten.
 			auto change = MaterialPort::SnapshotChange::Fields;
@@ -181,21 +182,26 @@ namespace SceneRenderer::Scene
 			entry.listed = true;
 			materialsCaptured.push_back(material);
 		});
-		// RaceMenu stores an overlay's alpha straight into its material with no engine setter. Its properties cache the alpha and
-		// have no event of their own, so the record takes the capture's alpha and the row is sampled again.
-		for (const auto& written : alphaWritten)
+		// RaceMenu stores an overlay's alpha straight into its material with no engine setter, and gives the same material another
+		// texture set. The material's properties cache both and have no event of their own, so their records take the capture's
+		// values. For the alpha the row is sampled again.
+		for (const auto& written : writtenInPlace)
 			for (const void* key : mirror.PropertiesOfMaterial(written.material)) {
 				const auto* record = mirror.Property(key);
 				// A newer record read the alpha itself.
-				if (!record || record->sequence > written.sequence ||
-					std::bit_cast<std::uint32_t>(record->materialAlpha) == std::bit_cast<std::uint32_t>(written.alpha))
+				if (!record || record->sequence > written.sequence)
 					continue;
 				SceneCapture::PropertyRecord update = *record;
 				update.materialAlpha = written.alpha;
-				SceneCapture::Update apply{ SceneCapture::PropertyRecord::kMaterialAlpha, std::move(update) };
+				update.emptyOverlay = written.emptyOverlay;
+				const std::uint32_t fields = update.Differ(*record);
+				if (!fields)
+					continue;
+				SceneCapture::Update apply{ fields, std::move(update) };
 				apply.sequence = written.sequence;
 				mirror.Update(apply);
-				MaterialWrites::NoteShading(static_cast<const RE::BSShaderProperty*>(key));
+				if (fields & SceneCapture::PropertyRecord::kMaterialAlpha)
+					MaterialWrites::NoteShading(static_cast<const RE::BSShaderProperty*>(key));
 			}
 	}
 

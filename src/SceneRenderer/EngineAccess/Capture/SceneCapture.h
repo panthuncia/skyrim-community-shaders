@@ -235,6 +235,7 @@ namespace SceneRenderer::SceneCapture
 		float materialAlpha = 1.0f;  // a material port's is 0 or 1 (Extensions::PortMaterialAlpha)
 		std::uint32_t feature = 0;
 		std::uint16_t contributorBits = 0;
+		bool emptyOverlay = false;  // ShowsEmptyOverlay. Compared as material other
 		const void* diffuseView = nullptr;
 		// Held because a texture swap may free the view before the scene work binds it. Not compared.
 		winrt::com_ptr<ID3D11ShaderResourceView> diffuseHeld;
@@ -396,6 +397,11 @@ namespace SceneRenderer::SceneCapture
 	/** @brief Only a_fields of a node, for a hook's update. A fade field needs a BSFadeNode. */
 	NodeRecord CaptureNodeFields(const RE::NiAVObject& a_object, std::uint32_t a_fields);
 	GeometryRecord CaptureGeometry(const RE::BSGeometry& a_geometry, bool a_copy = true);
+	/**
+	 * @brief Whether a Lighting material's diffuse is the transparent texture RaceMenu gives an unused overlay layer. It compares the texture
+	 * set's path, since a loaded texture may have no name. A capture point.
+	 */
+	bool ShowsEmptyOverlay(const RE::BSLightingShaderMaterialBase& a_material);
 	PropertyRecord CaptureProperty(const RE::BSShaderProperty& a_property);
 	/**
 	 * @brief The property's record with a_material as its material, which the caller keeps alive (MaterialPort::TakeMaterial). With

@@ -26,6 +26,8 @@
 #include "SceneRenderer/Shading/MaterialPort.h"
 #include "Snapshot/CopyGroup.h"
 #include "Utils/D3D.h"
+#include "Utils/FileSystem.h"
+#include "Utils/Format.h"
 
 #include <atomic>
 #include <bit>
@@ -200,7 +202,7 @@ namespace SceneRenderer::SceneCapture
 		d |= flags != a_o.flags ? kFlags : 0u;
 		d |= material != a_o.material ? kMaterial : 0u;
 		d |= std::bit_cast<std::uint32_t>(materialAlpha) != std::bit_cast<std::uint32_t>(a_o.materialAlpha) ? kMaterialAlpha : 0u;
-		d |= (feature != a_o.feature || contributorBits != a_o.contributorBits || diffuseView != a_o.diffuseView) ? kMaterialOther : 0u;
+		d |= (feature != a_o.feature || contributorBits != a_o.contributorBits || emptyOverlay != a_o.emptyOverlay || diffuseView != a_o.diffuseView) ? kMaterialOther : 0u;
 		d |= fadeNode != a_o.fadeNode ? kFadeNode : 0u;
 		d |= emissive != a_o.emissive ? kEmissive : 0u;
 		d |= controllers != a_o.controllers ? kControllers : 0u;
@@ -351,6 +353,7 @@ namespace SceneRenderer::SceneCapture
 		if (a_f & kMaterialOther) {
 			feature = a_o.feature;
 			contributorBits = a_o.contributorBits;
+			emptyOverlay = a_o.emptyOverlay;
 			diffuseView = a_o.diffuseView;
 			diffuseHeld = a_o.diffuseHeld;
 		}
@@ -619,6 +622,23 @@ namespace SceneRenderer::SceneCapture
 		return r;
 	}
 
+	bool ShowsEmptyOverlay(const RE::BSLightingShaderMaterialBase& a_material)
+	{
+		static const std::string emptyTexture = [] {
+			// RaceMenu reads this setting through SKSE's GetConfigOption, so from skse.ini. The copy in skee64.ini is never read.
+			const auto ini = Util::PathHelpers::GetDataPath() / "SKSE" / "skse.ini";
+			std::array<wchar_t, MAX_PATH> value{};
+			GetPrivateProfileStringW(L"Overlays/Data", L"sDefaultTexture", L"", value.data(), static_cast<DWORD>(value.size()), ini.c_str());
+			// RaceMenu's own default when the setting is unset.
+			std::string path = value[0] != L'\0' ? Util::WStringToString(value.data()) : std::string("textures\\actors\\character\\overlays\\default.dds");
+			logger::info("[DCLF] empty overlays: skinned layers blended by their alpha are not drawn while their diffuse is {}", path);
+			return path;
+		}();
+		const char* path = a_material.textureSet ? a_material.textureSet->GetTexturePath(RE::BSTextureSet::Texture::kDiffuse) : nullptr;
+		// RaceMenu's overlay meshes and its setting spell the path in different cases.
+		return path && Util::IEquals(path, emptyTexture);
+	}
+
 	PropertyRecord CaptureProperty(const RE::BSShaderProperty& a_property)
 	{
 		return CaptureProperty(a_property, a_property.material);
@@ -656,6 +676,7 @@ namespace SceneRenderer::SceneCapture
 				const auto feature = const_cast<RE::BSLightingShaderMaterialBase*>(material)->GetFeature();
 				r.feature = static_cast<std::uint32_t>(feature);
 				r.contributorBits = Extensions::CapturePropertyBits(a_property, false);
+				r.emptyOverlay = ShowsEmptyOverlay(*material);
 				// Techniques 8 and 19, the landscape materials.
 				if (feature == RE::BSShaderMaterial::Feature::kMultiTexLand || feature == RE::BSShaderMaterial::Feature::kMultiTexLandLODBlend) {
 					const auto& blend = static_cast<const RE::BSLightingShaderMaterialLandscape*>(material)->landBlendParams;
