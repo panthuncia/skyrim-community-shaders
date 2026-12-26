@@ -62,7 +62,7 @@ namespace DCLF::Features::BloodSplatter::BloodSplatterDraws
 
 		/**
 		* @brief What a registration is made for: the scene target's graph slot. A new swap chain image of the same format is the
-		* slot's next version and keeps the key. Another format, or a native back buffer made again, is a new slot.
+		* slot's next version and keeps the key. Another format, or a back buffer made again, is a new slot.
 		*/
 		struct TargetKey
 		{
