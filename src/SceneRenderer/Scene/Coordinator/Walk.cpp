@@ -1915,6 +1915,7 @@ namespace SceneRenderer::Scene
 		TracyCZoneEnd(roundsZone);
 		roundsScope.reset();
 		DCLF_SCENE_PART(ShadowSets, "CS.DCLF.Scene.ShadowSets");
+		// Consumers binary-search these lists.
 		for (auto& members : tables.classMembers)
 			std::sort(members.objects.begin(), members.objects.end());
 		tables.liveObjects = tables.CountLive();
@@ -1968,11 +1969,7 @@ namespace SceneRenderer::Scene
 				if (const auto it = tracked.find(tables.objectGeometry[s]); it != tracked.end()) {
 					Schedule(it->first, it->second);
 				} else {
-					ComponentsSlotReleased(s);
-					tables.ResetObject(s);
-					tables.RetireObject(s);
-					shadowSetsDirty = true;
-					shadowDirtySlots.push_back(s);
+					FreeObjectSlot(s, "its geometry is stale and nothing tracks it");
 				}
 			}
 		}

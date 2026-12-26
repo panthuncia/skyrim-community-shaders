@@ -348,39 +348,35 @@ namespace SceneRenderer::Scene
 		const auto slot = std::exchange(a_entry.layerSlot, kNoObjectSlot);
 		if (slot == kNoObjectSlot || slot >= tables.objects.size() || tables.objectGeometry[slot] != a_entry.geometry.get() || !tables.IsLayer(slot))
 			return;
+		FreeObjectSlot(slot, "layer slot released");
+	}
+
+	void Coordinator::FreeObjectSlot(std::uint32_t a_slot, const char* a_why)
+	{
 		shadowSetsDirty = true;
-		shadowDirtySlots.push_back(slot);
-		if (IsResidentSlot(slot)) {
-			DropResidentSlot(slot, false, "layer slot released");
+		shadowDirtySlots.push_back(a_slot);
+		if (IsResidentSlot(a_slot)) {
+			DropResidentSlot(a_slot, false, a_why);
 			++residentStats.released;
 		}
-		ComponentsSlotReleased(slot);
-		tables.ResetObject(slot);
-		tables.RetireObject(slot);
-		if (tables.liveObjects)
-			--tables.liveObjects;
+		ComponentsSlotReleased(a_slot);
+		tables.ResetObject(a_slot);
+		tables.RetireObject(a_slot);
 	}
 
 	void Coordinator::ReleaseObjectSlot(Tracked& a_entry, const char* a_why)
 	{
 		ReleaseLayerSlot(a_entry);
-		const auto slot = a_entry.slot;
-		a_entry.slot = kNoObjectSlot;
+		const auto slot = std::exchange(a_entry.slot, kNoObjectSlot);
 		a_entry.objectStamp = 0;
 		shadowSetsDirty = true;
-		if (slot != kNoObjectSlot)
-			shadowDirtySlots.push_back(slot);
-		if (slot == kNoObjectSlot || slot >= tables.objects.size() || tables.objectGeometry[slot] != a_entry.geometry.get())
+		if (slot == kNoObjectSlot)
 			return;
-		if (IsResidentSlot(slot)) {
-			DropResidentSlot(slot, false, a_why);
-			++residentStats.released;
+		if (slot >= tables.objects.size() || tables.objectGeometry[slot] != a_entry.geometry.get()) {
+			shadowDirtySlots.push_back(slot);
+			return;
 		}
-		ComponentsSlotReleased(slot);
-		tables.ResetObject(slot);
-		tables.RetireObject(slot);
-		if (tables.liveObjects)
-			--tables.liveObjects;
+		FreeObjectSlot(slot, a_why);
 	}
 
 	void Coordinator::EraseTracked(RE::BSGeometry* a_geometry, const char* a_why)
@@ -409,9 +405,6 @@ namespace SceneRenderer::Scene
 
 	void Coordinator::SweepObjectSlots()
 	{
-		// Consumers binary-search these lists.
-		for (auto& members : tables.classMembers)
-			std::sort(members.objects.begin(), members.objects.end());
 		// A slot this walk did not write has no record this frame, so it is freed. The pointer is only a key and may already be gone.
 		for (std::uint32_t slot = 0; slot < tables.objects.size(); ++slot) {
 			auto* geometry = tables.objectGeometry[slot];
@@ -423,9 +416,7 @@ namespace SceneRenderer::Scene
 				if (it->second.layerSlot == slot)
 					it->second.layerSlot = kNoObjectSlot;
 			}
-			ComponentsSlotReleased(slot);
-			tables.ResetObject(slot);
-			tables.RetireObject(slot);
+			FreeObjectSlot(slot, "not written by a full walk");
 		}
 		tables.liveObjects = tables.CountLive();
 	}

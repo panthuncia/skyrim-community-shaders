@@ -712,6 +712,8 @@ namespace SceneRenderer
 		void SweepObjectSlots();
 		/** @brief Frees the slot outside the walk so entries tracked later reuse it instead of growing the arrays. */
 		void ReleaseObjectSlot(Tracked& a_entry, const char* a_why = "?");
+		/** @brief Empties the slot and retires it. The caller has checked that nothing else owns it. */
+		void FreeObjectSlot(std::uint32_t a_slot, const char* a_why);
 		std::uint32_t AcquireLayerSlot(Tracked& a_tracked, RE::BSGeometry* a_geometry, std::uint32_t a_base);
 		void ReleaseLayerSlot(Tracked& a_entry);
 		/** @brief A layer slot draws its layer's property. */
