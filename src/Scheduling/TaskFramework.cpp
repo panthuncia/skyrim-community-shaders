@@ -2,6 +2,7 @@
 
 #include "RenderGraph/Fatal.h"
 #include "Scheduling/EngineJobs.h"
+#include "Simulation/Step.h"
 #include "Utils/Runtime.h"
 #include "Utils/Switches.h"
 
@@ -47,10 +48,11 @@ namespace Scheduling::TaskFramework
 				return;
 			if (state.state == TSF_ENGINE_JOBS_DISABLED) {
 				// The lane's hooks expect the lists on the host threads.
-				if (Switches::Value("CS_SIM_LANE") != "off")
+				if (Simulation::Running() == Simulation::Variant::Lane)
 					Fail(fmt::format(
 						"Skyrim's job lists do not run on the shared task scheduler: {}. CS needs them there. Remove the line \"Enable = 0\" under [EngineJobs] in "
-						"Data/SKSE/Plugins/SSETaskSchedulingFramework.ini (or the switch CS_ENGINE_JOBS=0), or set CS_SIM_LANE=off as well",
+						"Data/SKSE/Plugins/SSETaskSchedulingFramework.ini (or the switch CS_ENGINE_JOBS=0), or turn the simulation lane off as well: \"Mode\" of "
+						"\"Simulation Lane\" set to \"Off\" under \"Advanced\" in Community Shaders' settings file",
 						state.reason));
 				logger::info("[EngineJobs] Skyrim's JobThreads run its job lists: {}", state.reason);
 				return;
