@@ -71,8 +71,8 @@ public:
 	/** @brief Whether a_in's revision writes the blended depth. A reader takes the engine's depth otherwise, since the blended one keeps an old frame. */
 	static bool BlendsDepthIn(const RenderGraph::Frame::Inputs& a_in);
 
-	/** @brief Call before the depth table names the blended depth, in frames that blend. A frame whose stage lags blends nothing. */
-	void BeforeDepth();
+	/** @brief Call every frame before the depth table names a depth. a_blends: the frame blends, though one whose stage lags blends nothing. */
+	void BeforeDepth(bool a_blends);
 
 	/** @brief After the z-prepass. A failed run is fatal. */
 	void Blend();

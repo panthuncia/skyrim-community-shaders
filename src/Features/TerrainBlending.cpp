@@ -144,8 +144,7 @@ void TerrainBlending::AroundDepthPass(void (*a_render)(bool, bool), bool a1, boo
 	graph.Observe();
 
 	const bool blends = BlendsDepth();
-	if (blends)
-		graph.BeforeDepth();
+	graph.BeforeDepth(blends);
 	auto* const blendedDepth = blends ? GetBlendedDepthSRV() : nullptr;
 	mainDepth.depthSRV = REX::W32::AsW32(blends ? blendedDepth : depthSRVBackup);
 	zPrepassCopy.depthSRV = REX::W32::AsW32(blends ? blendedDepth : prepassSRVBackup);

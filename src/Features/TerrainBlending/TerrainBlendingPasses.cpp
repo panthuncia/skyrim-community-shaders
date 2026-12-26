@@ -396,10 +396,10 @@ bool TerrainBlendingPasses::BlendsDepthIn(const RenderGraph::Frame::Inputs& a_in
 	return terrainBlending.loaded && a_in.Get(terrainBlending.settings.Enabled) && !(pages && *pages);
 }
 
-void TerrainBlendingPasses::BeforeDepth()
+void TerrainBlendingPasses::BeforeDepth(bool a_blends)
 {
 	frame = FrameBlend::None;
-	if (!IsActive())
+	if (!a_blends || !IsActive())
 		return;
 	frame = FrameBlend::Planned;
 	const auto place = FrameAnchors::Place(kClientId, FrameAnchors::Anchor::DepthDone);
