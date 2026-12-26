@@ -960,8 +960,8 @@ void Upscaling::UpscaleDepth()
 		return;
 	}
 
-	// The display client's depth pass at the Upscale anchor, which PerformUpscaling runs next, samples with this.
-	UpscalingPasses::Get().QueueDisplayDepth(jitter);
+	// The display client's depth pass is at the Upscale anchor, which PerformUpscaling runs next.
+	UpscalingPasses::Get().QueueDisplayDepth();
 }
 
 void Upscaling::Main_UpdateJitter::thunk(RE::BSGraphics::State* a_state)

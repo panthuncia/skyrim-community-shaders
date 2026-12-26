@@ -257,7 +257,6 @@ struct UpscalingPasses::Impl
 	// Render thread.
 	std::uint32_t queued = 0;
 	std::uint64_t ranFrame = ~0ull;  // the render frame whose Upscale anchor ran
-	Upscaling::JitterCB jitter{};
 	// Each run's evaluate, stored by the commit.
 	std::shared_ptr<const EvaluateShared> evaluateShared;
 	std::shared_ptr<const EvaluateWork> evaluate;
@@ -768,7 +767,7 @@ namespace
 			const auto impl = weak.lock();
 			if (!impl)
 				return;
-			impl->latch->WriteValue(RenderGraph::RunGate::Current(), 0, impl->jitter);
+			impl->latch->WriteValue(RenderGraph::RunGate::Current(), 0, Upscaling::JitterCB{ .jitter = globals::features::upscaling.jitter, .pad0 = {} });
 			// The evaluate wrote DisplayColour itself.
 			if (!Upscales(*impl))
 				impl->displayGate->OpenDraw(kDisplayColourEntry);
@@ -1111,11 +1110,10 @@ bool UpscalingPasses::NoteEvaluated()
 	return true;
 }
 
-void UpscalingPasses::QueueDisplayDepth(float2 a_jitter)
+void UpscalingPasses::QueueDisplayDepth()
 {
 	if (!IsActive())
 		return;
-	impl->jitter.jitter = a_jitter;
 	impl->queued |= kDisplayDepth;
 }
 

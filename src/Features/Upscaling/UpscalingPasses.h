@@ -94,8 +94,8 @@ public:
 	/** @brief After an evaluate was queued: it writes the display pair's colour, which the display client then leaves alone. */
 	bool NoteEvaluated();
 
-	/** @brief The jitter the display client's depth pass samples kMAIN's depth with. */
-	void QueueDisplayDepth(float2 a_jitter);
+	/** @brief The display client fills the display depth from kMAIN's at the next run. */
+	void QueueDisplayDepth();
 
 	/** @brief In PerformUpscaling. Runs the anchor when something was queued. */
 	void RunUpscale();
