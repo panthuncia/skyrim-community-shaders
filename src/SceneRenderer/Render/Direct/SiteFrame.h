@@ -7,7 +7,9 @@
 #include "SceneRenderer/Render/Direct/Cull.h"
 #include "SceneRenderer/Render/Direct/Recorder.h"
 #include "SceneRenderer/Render/Direct/Sites.h"
+#include "SceneRenderer/Extensions/DrawFamilies.h"
 #include "SceneRenderer/Render/Resources/GpuLayouts.h"
+#include "SceneRenderer/Render/Resources/IndexPool.h"
 
 #include <rhi.h>
 

@@ -29,6 +29,12 @@ namespace SceneRenderer::Draws
 	{
 		return (a_layout & kPositionInSecondStream) && !(a_layout & kPositionInFirstStream);
 	}
+	/** @brief An input's rows. The pipeline slot is in the high 16 bits and the material slot in the low 16.
+	 * A large list passes 4096 pipeline slots, so 16 bits are needed. */
+	constexpr std::uint32_t kRowPipelineShift = 16;
+	constexpr std::uint32_t kRowMaterialMask = (1u << kRowPipelineShift) - 1;
+	constexpr std::uint32_t RowsOf(std::uint32_t a_pipeline, std::uint32_t a_material) { return (a_pipeline << kRowPipelineShift) | a_material; }
+
 	// Size of the point light table. Shaders get it as DCLF_POINT_LIGHT_TABLE_LIGHTS.
 	constexpr std::uint32_t kPointLightTableLights = 128;
 	// Shadow render modes 0xD plain, 0xE clamped, 0xF paraboloid, then one per occlusion view (render mode 0x1C).

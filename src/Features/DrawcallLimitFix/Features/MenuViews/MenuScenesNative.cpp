@@ -813,7 +813,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		 */
 		void EffectObjectLightRows(const Inputs& a_in, const RE::NiBound& a_bound, bool a_linear, ConstantBlock& a_block, const StageLayout& a_layout)
 		{
-			std::array<Api::PointLight, kPointLightTableLights> lights;
+			std::array<Api::PointLight, Draws::kPointLightTableLights> lights;
 			const auto count = Extensions::SamplePointLights(lights.data(), static_cast<std::uint32_t>(lights.size()));
 			struct Reach
 			{

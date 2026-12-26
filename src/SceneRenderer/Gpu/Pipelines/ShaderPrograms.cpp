@@ -6,6 +6,7 @@
 #include "RenderGraph/Mode.h"
 #include "SceneRenderer/Extensions/Views.h"
 #include "SceneRenderer/Gpu/Pipelines/DxilStages.h"
+#include "SceneRenderer/Gpu/Pipelines/DrawPipelinesRhi.h"
 #include "SceneRenderer/Gpu/Pipelines/FoliageVisibility.h"
 #include "SceneRenderer/Gpu/Pipelines/PipelineCensus.h"
 #include "Utils/Zones.h"
@@ -35,6 +36,7 @@
 #include "SceneRenderer/Gpu/BuildExecutor.h"
 #include <ORGModuleServices/PipelineRegistry.h>
 #include "Utils/SharedShaderStore.h"
+#include "Utils/Switches.h"
 #include "SceneRenderer/Extensions/DrawFamilies.h"
 #include "SceneRenderer/Extensions/Materials.h"
 #include "RenderGraph/RenderGraphRuntime.h"

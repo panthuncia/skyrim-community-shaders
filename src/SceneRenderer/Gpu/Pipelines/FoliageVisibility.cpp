@@ -13,6 +13,7 @@
 #include "ShaderCache.h"
 
 #include <rhi_helpers.h>
+#include <OpenRenderGraph/Host/HostAccess.h>
 
 #include <atomic>
 

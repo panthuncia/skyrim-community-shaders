@@ -66,12 +66,6 @@ namespace SceneRenderer::Draws
 		flush();
 		return sent;
 	}
-	/** @brief An input's rows. The pipeline slot is in the high 16 bits and the material slot in the low 16.
-	 * A large list passes 4096 pipeline slots, so 16 bits are needed. */
-	constexpr std::uint32_t kRowPipelineShift = 16;
-	constexpr std::uint32_t kRowMaterialMask = (1u << kRowPipelineShift) - 1;
-	constexpr std::uint32_t RowsOf(std::uint32_t a_pipeline, std::uint32_t a_material) { return (a_pipeline << kRowPipelineShift) | a_material; }
-
 	struct MainInputs
 	{
 		std::uint32_t frameNumber = 0;

@@ -6,6 +6,7 @@
 #include "SceneRenderer/Render/Main/Resources.h"
 #include "Features/DrawcallLimitFix/Features/Grass/GrassTables.h"
 #include "SceneRenderer/Extensions/PassContext.h"
+#include "SceneRenderer/Render/Resources/FrameSlots.h"
 #include "SceneRenderer/Render/Resources/Helpers.h"
 #include "SceneRenderer/Render/Revision/Shapes.h"
 #include "SceneRenderer/Render/Epochs/GraphConditions.h"
