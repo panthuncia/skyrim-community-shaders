@@ -184,7 +184,7 @@ void ExtendedMaterials::Capture(Snapshot::Builder& a_builder)
 	Block block{};
 	block.landWorldSpace = LandWorldSpace();
 	if (block.landWorldSpace)
-		block.landCells = TerrainVTBake::LoadedLandCells();
+		block.landCells = TerrainVTBake::LandCells();
 	block.seams = LandscapeSeamsFix::GetInstance().GetDrawn();
 	a_builder.Set(std::move(block));
 }
@@ -231,7 +231,7 @@ void ExtendedMaterials::EarlyPrepass()
 	DCLF::HeightBounds::Get().SetWanted(settings.EnableParallax != 0, settings.EnableComplexMaterial != 0);
 	if (terrainPages) {
 		DCLF_ZONE("CS.TerrainVT.EarlyPrepass");
-		static const std::vector<std::pair<int32_t, int32_t>> kNoCells;
+		static const std::vector<LandCell> kNoCells;
 		const auto* block = Snapshot::CurrentBlock<Block>();
 		// No land to page in an interior or outside the world, nor behind a loading screen, where no land is drawn.
 		terrainPages->BeginFrame(block ? block->landCells : kNoCells, block ? block->seams : nullptr, TerrainVTContentKey(), block && block->landWorldSpace && !globals::state->IsMainOrLoadingMenuOpen());

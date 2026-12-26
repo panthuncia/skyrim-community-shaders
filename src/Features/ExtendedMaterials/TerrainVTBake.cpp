@@ -5,9 +5,9 @@
 #include <algorithm>
 #include <cmath>
 
-std::vector<std::pair<int32_t, int32_t>> TerrainVTBake::LoadedLandCells()
+std::vector<LandCell> TerrainVTBake::LandCells()
 {
-	std::vector<std::pair<int32_t, int32_t>> cells;
+	std::vector<LandCell> cells;
 	const auto tes = globals::game::tes;
 	if (tes && tes->gridCells) {
 		const auto& gridCells = tes->gridCells;
@@ -25,20 +25,28 @@ std::vector<std::pair<int32_t, int32_t>> TerrainVTBake::LoadedLandCells()
 				} else {
 					cell = gridCells->GetCell(x, y);
 				}
-				if (cell && cell->IsAttached() && cell->GetRuntimeData().cellLand)
-					cells.emplace_back(x + offsetX, y + offsetY);
+				if (!cell)
+					continue;
+				// From the cell, not the plugin files: a child worldspace that shares its parent's land still hides quads of its own.
+				const auto* exterior = cell->GetCoordinates();
+				const LandCell land{ .x = x + offsetX,
+					.y = y + offsetY,
+					.hiddenQuads = static_cast<std::uint8_t>(exterior ? exterior->landHideFlags.underlying() & 0xF : 0),
+					.loaded = cell->IsAttached() && cell->GetRuntimeData().cellLand };
+				if (land.loaded || land.hiddenQuads)
+					cells.push_back(land);
 			}
 		}
 	}
 	return cells;
 }
 
-void TerrainVTBake::TrackLoadedCells(TerrainVT& terrainVT, const std::vector<std::pair<int32_t, int32_t>>& a_cells)
+void TerrainVTBake::TrackLoadedCells(TerrainVT& terrainVT, const std::vector<LandCell>& a_cells)
 {
-	std::unordered_set<uint32_t> current;
-	for (const auto& [x, y] : a_cells)
-		current.insert(CellKey(x, y));
-	const auto& cells = a_cells;
+	std::unordered_map<uint32_t, uint8_t> current;
+	for (const auto& cell : a_cells)
+		if (cell.loaded)
+			current.emplace(CellKey(cell.x, cell.y), cell.hiddenQuads);
 
 	const auto evict = [&](uint32_t key) {
 		++terrainVT.counters.cellChanges;
@@ -47,11 +55,13 @@ void TerrainVTBake::TrackLoadedCells(TerrainVT& terrainVT, const std::vector<std
 		terrainVT.InvalidateWorldRect(static_cast<float>(x * kCellUnits), static_cast<float>(y * kCellUnits),
 			static_cast<float>((x + 1) * kCellUnits), static_cast<float>((y + 1) * kCellUnits));
 	};
-	for (const auto& [x, y] : cells) {
-		if (!loadedCells.contains(CellKey(x, y)))
-			evict(CellKey(x, y));
+	// Worldspaces that share land, such as Tamriel and Whiterun, can hide different quads of the same cell.
+	for (const auto& [key, hiddenQuads] : current) {
+		const auto previous = loadedCells.find(key);
+		if (previous == loadedCells.end() || previous->second != hiddenQuads)
+			evict(key);
 	}
-	for (const auto key : loadedCells) {
+	for (const auto& [key, hiddenQuads] : loadedCells) {
 		if (!current.contains(key))
 			evict(key);
 	}
@@ -62,10 +72,13 @@ bool TerrainVTBake::PassesCoverPage(const TerrainVT::Page& page, const std::unor
 {
 	// The border too: filter taps at the page edge read it, and the bake draws into it.
 	const auto rect = page.RectWithBorder();
-	for (const uint32_t cell : loadedCells) {
+	for (const auto& [cell, hiddenQuads] : loadedCells) {
 		const int32_t cx = static_cast<int16_t>(cell & 0xFFFF);
 		const int32_t cy = static_cast<int16_t>(cell >> 16);
 		for (int32_t q = 0; q < 4; ++q) {
+			// Hidden land never draws, so nothing would end the wait for it.
+			if ((hiddenQuads >> q) & 1)
+				continue;
 			const int32_t qx = cx * 2 + (q & 1), qy = cy * 2 + (q >> 1);
 			const double minX = qx * kQuadUnits, minY = qy * kQuadUnits;
 			if (minX < rect.maxX && minX + kQuadUnits > rect.minX && minY < rect.maxY && minY + kQuadUnits > rect.minY && !drawnQuads.contains(CellKey(qx, qy)))
@@ -75,7 +88,7 @@ bool TerrainVTBake::PassesCoverPage(const TerrainVT::Page& page, const std::unor
 	return true;
 }
 
-std::vector<TerrainVT::Page> TerrainVTBake::TakeGraphPages(TerrainVT& terrainVT, const std::vector<std::pair<int32_t, int32_t>>& landCells,
+std::vector<TerrainVT::Page> TerrainVTBake::TakeGraphPages(TerrainVT& terrainVT, const std::vector<LandCell>& landCells,
 	uint64_t contentKey)
 {
 	if (!terrainVT.Enabled())

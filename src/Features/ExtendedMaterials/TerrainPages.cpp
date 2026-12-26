@@ -52,7 +52,7 @@ void TerrainPages::Setup()
 	port.SetSources([] { return g_pages->TakeGround(); }, [] { return g_pages->TakeWork(); });
 }
 
-void TerrainPages::BeginFrame(const std::vector<std::pair<std::int32_t, std::int32_t>>& a_landCells, const std::shared_ptr<const LandscapeSeamsDrawn>& a_seams, std::uint64_t a_contentKey, bool a_land)
+void TerrainPages::BeginFrame(const std::vector<LandCell>& a_landCells, const std::shared_ptr<const LandscapeSeamsDrawn>& a_seams, std::uint64_t a_contentKey, bool a_land)
 {
 	seams = a_seams;
 	auto& port = TerrainVTPasses::Get();
@@ -219,7 +219,7 @@ void TerrainPages::Run()
 		return;
 	}
 
-	lod.Update(state.view);
+	lod.Update(state.view, state.landCells);
 	// A LOD cell that finished loading changes the LOD background of the pages over it.
 	for (const auto& [x, y] : lod.TakeUploadedCells()) {
 		constexpr float kCell = 4096.0f;

@@ -23,6 +23,8 @@ ORG_HEADER_SRV(StructuredBuffer<float4>, LodTerrainConstants, 33)
 #define LodTerrainCell asint(LodTerrainConstants[1])
 #define EM_LOD_TERRAIN_SPEC_POWER_ROW 2
 #define EM_LOD_TERRAIN_PBR_ROW 34
+// A row for each cell slot y; 4 bits for each slot x, bit q set where the game hides quad q of a loaded cell.
+#define EM_LOD_TERRAIN_HIDDEN_ROW 162
 
 /// Specular power of palette slice p.
 float LodTerrainSpecPowerOf(uint p)
@@ -34,6 +36,17 @@ float LodTerrainSpecPowerOf(uint p)
 float4 LodTerrainPbrOf(uint p)
 {
 	return LodTerrainConstants[EM_LOD_TERRAIN_PBR_ROW + p];
+}
+
+/// True where the game hides the loaded land at absolute `world`: a mesh such as a road stands in for it, often below the
+/// LAND heights.
+bool LodTerrainHidden(float2 world)
+{
+	const int2 quad = (int2)floor(world / EM_LOD_TERRAIN_QUAD_UNITS);
+	const uint2 slot = (uint2)((quad >> 1) & (EM_LOD_TERRAIN_CELLS - 1));
+	const uint2 q = (uint2)(quad & 1);
+	const uint4 hiddenQuads = asuint(LodTerrainConstants[EM_LOD_TERRAIN_HIDDEN_ROW + slot.y]);
+	return ((hiddenQuads[slot.x >> 3] >> ((slot.x & 7) * 4 + q.y * 2 + q.x)) & 1) != 0;
 }
 
 /// Data texel of vertex `v` (0-16) of absolute quad `quad`, and the quad's layer slices; false when its cell is not loaded.
