@@ -845,8 +845,9 @@ namespace SceneRenderer::WriterPublish
 
 			/**
 			* @brief One animated reference root's world update (SWF_HOOK_UPDATE_CELL_NODE), a job Animated cell object update queues: it
-			* writes the root's subtree (the windmill's wheel, snow drifts, skinned fish and banners' bounds) after the
-			* cells' world pass. The job lets go of its reference at its end, so PRE holds one for POST.
+			* writes the root's subtree (the windmill's wheel, snow drifts, skinned fish, banners' bounds and particle effects' roots) after the
+			* cells' world pass. The job lets go of its reference at its end, so PRE holds one for POST. Whether anything asks for the root is a
+			* question for after the write: its attach may still be on the way.
 			*/
 			void OnUpdateCellNode(const SWF_EventHeader* a_event, std::uintptr_t* a_scratch, void*)
 			{
@@ -858,9 +859,12 @@ namespace SceneRenderer::WriterPublish
 				auto* held = reinterpret_cast<RE::NiPointer<RE::NiAVObject>*>(a_scratch[0]);
 				if (!held)
 					return;
-				PublishKey(held->get());
+				// All that is under the root answers to its reference.
 				if (const void* owner = (*held)->GetUserData())
 					PublishKey(owner);
+				else
+					ScenePublish::PublishPlacementsUnder(held->get());
+				PublishRecords(held->get());
 				EngineReleases::Release(RE::NiPointer<RE::NiRefObject>(std::move(*held)));
 				delete held;
 			}

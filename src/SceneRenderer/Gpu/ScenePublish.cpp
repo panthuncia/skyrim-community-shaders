@@ -1290,32 +1290,6 @@ namespace SceneRenderer::ScenePublish
 		}
 	}
 
-	namespace
-	{
-		/**
-		* @brief One animated reference root's world update (SWF_HOOK_UPDATE_CELL_NODE), queued by Animated cell object update: it writes the
-		* subtree's bounds, particle effects' roots among them. The job lets go of its reference at its end, so PRE holds one for POST.
-		*/
-		void OnUpdateCellNode(const SWF_EventHeader* a_event, std::uintptr_t* a_scratch, void*)
-		{
-			auto* node = SceneWriter::Arg<RE::NiAVObject*>(a_event, 0);
-			if (SceneWriter::IsPre(a_event)) {
-				// Whether anything asks for it is a question for after the write: its attach may still be on the way.
-				a_scratch[0] = node ? reinterpret_cast<std::uintptr_t>(new RE::NiPointer<RE::NiAVObject>(node)) : 0;
-				return;
-			}
-			auto* held = reinterpret_cast<RE::NiPointer<RE::NiAVObject>*>(a_scratch[0]);
-			if (!held)
-				return;
-			if (const void* owner = (*held)->GetUserData())
-				PublishBounds(owner);
-			else
-				PublishPlacementsUnder(held->get());
-			EngineReleases::Release(RE::NiPointer<RE::NiRefObject>(std::move(*held)));
-			delete held;
-		}
-	}
-
 	void NoteParticleSystem(const RE::NiAVObject* a_system)
 	{
 		if (!a_system)
@@ -1408,7 +1382,6 @@ namespace SceneRenderer::ScenePublish
 	{
 		constexpr std::uint32_t kBoth = SWF_PHASE_PRE | SWF_PHASE_POST;
 		SceneWriter::FollowCall(SWF_HOOK_PARTICLES_JOB, &OnParticlesJob, kBoth);
-		SceneWriter::FollowCall(SWF_HOOK_UPDATE_CELL_NODE, &OnUpdateCellNode, kBoth);
 		SceneWriter::FollowCall(SWF_HOOK_ADD_LIGHT, &OnAddLight, SWF_PHASE_POST);
 		SceneWriter::FollowCall(SWF_HOOK_ADD_BSLIGHT, &OnAddBSLight, SWF_PHASE_POST);
 		SceneWriter::FollowCall(SWF_HOOK_REMOVE_LIGHT, &OnRemoveLight, kBoth);
