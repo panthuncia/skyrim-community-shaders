@@ -193,9 +193,9 @@ namespace DCLF::Reports
 				text += fmt::format(
 					"[DCLF] material records (the scene work's, from captures and the frame's sources): {:.1f} captures applied, {:.2f} records "
 					"rewritten, {} rewrites waiting on a later frame's sources, {} uncovered; {:.1f} signature samples, {:.2f} applications to "
-					"{:.1f} slots; {:.1f} watched transforms, {:.2f} written a pass{}\n",
+					"{:.1f} slots; {:.1f} watched transforms a pass{}\n",
 					r.captured / n, r.rewritten / n, r.retried, r.uncovered, r.samples / n, r.applications / n, r.slotsApplied / n, r.transformsWatched / n,
-					r.transformsWritten / n, r.uncovered ? " <- MATERIAL PORT" : "");
+					r.uncovered ? " <- MATERIAL PORT" : "");
 				r = {};
 			}
 			V::componentsReportText(s, Api::ReportPoint::SceneCoordinatorMaterials, text);

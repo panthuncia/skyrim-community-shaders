@@ -497,17 +497,11 @@ namespace SceneRenderer::Scene
 		permutation.pixelShaderDescriptor = key.runtimePixel;
 		permutation.extraShaderDescriptor = static_cast<std::uint32_t>(State::ExtraShaderDescriptors::InWorld);
 		// AdditiveLighting sets destination blend ONE. Only blended decals and forward objects (FUN_1414b39d0's flag 4) apply their alpha property.
-		if ((descriptors.decalGroup == 2 || descriptors.forward) && alphaBlending &&
+		// A raw-permutation port reads the descriptors as the engine passed them.
+		if (!rules.rawPermutation && (descriptors.decalGroup == 2 || descriptors.forward) && alphaBlending &&
 			static_cast<RE::NiAlphaProperty::AlphaFunction>((alpha->flags >> 5) & 0xF) == RE::NiAlphaProperty::AlphaFunction::kOne)  // GetDestBlendMode
 			permutation.extraShaderDescriptor |= static_cast<std::uint32_t>(State::ExtraShaderDescriptors::AdditiveLighting);
-		permutation.extraFeatureDescriptor = RasterRefraction(key.rasterFlags) ? 0u : Extensions::LightingKeyPermutation(RasterLightingSpare(key.rasterFlags));
-		// A raw-permutation port's pass, which reads the descriptors as the engine passed them.
-		if (rules.rawPermutation) {
-			permutation.vertexShaderDescriptor = key.runtimeVertex;
-			permutation.pixelShaderDescriptor = key.runtimePixel;
-			permutation.extraShaderDescriptor = static_cast<std::uint32_t>(State::ExtraShaderDescriptors::InWorld);
-			permutation.extraFeatureDescriptor = 0u;
-		}
+		permutation.extraFeatureDescriptor = rules.rawPermutation || RasterRefraction(key.rasterFlags) ? 0u : Extensions::LightingKeyPermutation(RasterLightingSpare(key.rasterFlags));
 		// One key bit with two meanings: only ENABLE_LL's Effect and particle shaders read the first, only Lighting's hair the second.
 		if ((key.rasterFlags & kRasterSourceAlphaBlend) && !RasterRefraction(key.rasterFlags))
 			permutation.extraShaderDescriptor |= static_cast<std::uint32_t>((key.rasterFlags & (kRasterEffect | kRasterParticleShader)) ?

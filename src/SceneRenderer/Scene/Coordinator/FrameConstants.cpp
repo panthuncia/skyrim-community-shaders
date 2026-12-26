@@ -101,7 +101,7 @@ namespace SceneRenderer::Scene
 				mw.sealed, mw.sealShared, mw.waitersDeduped, sw.masksResolved, sw.masksChecked, sw.maskSweeps, lr.pipelinesResolved, lr.pipelinesChecked,
 				lr.pipelineSweeps, lr.shadowResolved, lr.shadowSkipped);
 			s.deduped = s.transformsOnly = s.relisted = 0;
-			r.evaluationsPooled = r.poolRounds = r.joinPrepared = r.joinInline = r.watchesSkipped = r.watchesDropped = r.appliedPooled = 0;
+			r.evaluationsPooled = r.poolRounds = r.joinPrepared = r.joinInline = r.appliedPooled = 0;
 			mw = {};
 			sw.masksChecked = sw.masksResolved = sw.maskSweeps = 0;
 			lr.pipelinesChecked = lr.pipelinesResolved = lr.pipelineSweeps = lr.shadowResolved = lr.shadowSkipped = 0;

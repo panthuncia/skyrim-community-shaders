@@ -390,8 +390,6 @@ namespace SceneRenderer
 
 		using TrackSource = CoordinatorTracked::TrackSource;
 
-		Ineligible Classify(RE::BSGeometry* a_geometry) const;
-
 		using PlacementPlan = SceneRenderer::PlacementPlan;
 		using ShadingItem = SceneRenderer::ShadingItem;
 		using FadeSeedItem = SceneRenderer::FadeSeedItem;
@@ -840,7 +838,6 @@ namespace SceneRenderer
 		 * @brief The engine flips kHidden around its views, so those bits come from the frame-start capture (FrameGlobals::cullHidden).
 		 * Live bits would drop the player's face on cube-map reflection update frames.
 		 */
-		bool HiddenForWalk(const RE::NiAVObject* a_object) const;
 		bool HiddenForWalk(const void* a_object, const SceneCapture::NodeRecord& a_record) const;
 		/** @brief True when changed. */
 		bool WriteObjectExtras(std::uint32_t a_object);

@@ -127,7 +127,6 @@ namespace SceneRenderer::Scene
 				++referenceStats.pins;
 			}
 		}
-		categorySignature = capture->signature;
 		viewRoots = capture->viewRoots;
 		const auto& current = capture->nodes;
 		const auto& currentRoots = capture->roots;
@@ -798,15 +797,6 @@ namespace SceneRenderer::Scene
 					a_below = Eligibility::CombineParentReasons(a_above, Eligibility::ParentReasonOf(a_record));
 			}))
 			a_unmirrored = true;
-	}
-
-	bool Coordinator::HiddenForWalk(const RE::NiAVObject* a_object) const
-	{
-		const auto& cullHidden = FrameGlobals::Current().cullHidden;
-		const auto it = std::lower_bound(cullHidden.begin(), cullHidden.end(), a_object, [](const auto& a_entry, const RE::NiAVObject* a_key) { return a_entry.first < a_key; });
-		if (it != cullHidden.end() && it->first == a_object)
-			return it->second;
-		return IsHidden(a_object);
 	}
 
 	bool Coordinator::HiddenForWalk(const void* a_object, const SceneCapture::NodeRecord& a_record) const
