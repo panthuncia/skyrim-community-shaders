@@ -321,22 +321,25 @@ void Deferred::ResetBlendStates()
 	CS_ENGINE_READ(Shaders, Other, globals::game::stateUpdateFlags)->set(RE::BSGraphics::ShaderFlags::DIRTY_ALPHA_BLEND);
 }
 
-template <typename T>
-void Deferred::SetShadowCascadeParameters(T& lightData, DirectionalShadowLightData& dd, const RE::BSShadowDirectionalLight& sun)
+namespace
 {
-	const auto count = std::min(lightData.shadowmapDescriptors.size(), static_cast<uint32_t>(std::size(dd.ShadowProj)));
-	for (uint32_t i = 0; i < count; i++) {
-		auto proj = DirectX::XMLoadFloat4x4(reinterpret_cast<const DirectX::XMFLOAT4X4*>(&lightData.shadowmapDescriptors[i].lightTransform));
-		DirectX::XMStoreFloat4x4(&dd.ShadowProj[i], proj);
-
-		DirectX::XMMATRIX invProj = DirectX::XMMatrixInverse(nullptr, proj);
-		DirectX::XMStoreFloat4x4(&dd.InvShadowProj[i], invProj);
-	}
-
-	constexpr auto distant = static_cast<uint32_t>(std::extent_v<decltype(dd.ShadowProj)>);
-	if (sun.shadowMapCount > distant && lightData.shadowmapDescriptors.size() > distant) {
-		dd.DistantEndSplit = sun.GetShadowDirectionalLightRuntimeData().endSplitDistances[distant];
-		dd.DistantShadowProj = *reinterpret_cast<const DirectX::XMFLOAT4X4*>(&lightData.shadowmapDescriptors[distant].lightTransform);
+	/** @brief The sun's cascade record. a_transform gives a descriptor's light transform. */
+	Deferred::DirectionalShadowLightData CascadeRecord(const float* a_start, const float* a_end, std::size_t a_descriptors, std::size_t a_maps, auto&& a_transform)
+	{
+		Deferred::DirectionalShadowLightData dd{};
+		dd.EndSplitDistances = float2{ a_end[0], a_end[1] };
+		dd.StartSplitDistances = float2{ a_start[0], a_start[1] };
+		constexpr std::size_t distant = std::extent_v<decltype(dd.ShadowProj)>;
+		for (std::size_t i = 0; i < std::min(a_descriptors, distant); i++) {
+			const auto proj = DirectX::XMLoadFloat4x4(a_transform(i));
+			DirectX::XMStoreFloat4x4(&dd.ShadowProj[i], proj);
+			DirectX::XMStoreFloat4x4(&dd.InvShadowProj[i], DirectX::XMMatrixInverse(nullptr, proj));
+		}
+		if (a_maps > distant && a_descriptors > distant) {
+			dd.DistantEndSplit = a_end[distant];
+			dd.DistantShadowProj = *a_transform(distant);
+		}
+		return dd;
 	}
 }
 
@@ -347,21 +350,9 @@ bool Deferred::GetDirectionalShadowLightData(DirectionalShadowLightData& a_out)
 	if (const auto* set = DCLF::Features::Shadows::Native::RenderSet(); set && !Snapshot::EngineReads::InCapture()) {
 		if (!set->sun.light)
 			return false;
-		DirectionalShadowLightData dd{};
-		dd.EndSplitDistances = float2{ set->sun.end[0], set->sun.end[1] };
-		dd.StartSplitDistances = float2{ set->sun.start[0], set->sun.start[1] };
-		const auto count = std::min(set->sun.descriptors.size(), std::size(dd.ShadowProj));
-		for (std::size_t i = 0; i < count; i++) {
-			const auto proj = DirectX::XMLoadFloat4x4(reinterpret_cast<const DirectX::XMFLOAT4X4*>(set->sun.descriptors[i].lightTransform.data()));
-			DirectX::XMStoreFloat4x4(&dd.ShadowProj[i], proj);
-			DirectX::XMStoreFloat4x4(&dd.InvShadowProj[i], DirectX::XMMatrixInverse(nullptr, proj));
-		}
-		constexpr auto distant = std::size(dd.ShadowProj);
-		if (set->sun.maps > distant && set->sun.descriptors.size() > distant) {
-			dd.DistantEndSplit = set->sun.end[distant];
-			std::memcpy(&dd.DistantShadowProj, set->sun.descriptors[distant].lightTransform.data(), sizeof(dd.DistantShadowProj));
-		}
-		a_out = dd;
+		const auto& sun = set->sun;
+		a_out = CascadeRecord(sun.start.data(), sun.end.data(), sun.descriptors.size(), sun.maps,
+			[&](std::size_t i) { return reinterpret_cast<const DirectX::XMFLOAT4X4*>(sun.descriptors[i].lightTransform.data()); });
 		return true;
 	}
 	auto* shadowSceneNode = CS_ENGINE_READ(ShaderManagerState, RecordTime, globals::game::smState)->shadowSceneNode[0];
@@ -372,13 +363,10 @@ bool Deferred::GetDirectionalShadowLightData(DirectionalShadowLightData& a_out)
 	if (!sunShadowLight)
 		return false;
 
-	DirectionalShadowLightData dd{};
-	auto& dirData = sunShadowLight->GetShadowDirectionalLightRuntimeData();
-	dd.EndSplitDistances = float2{ dirData.endSplitDistances[0], dirData.endSplitDistances[1] };
-	dd.StartSplitDistances = float2{ dirData.startSplitDistances[0], dirData.startSplitDistances[1] };
-
-	SetShadowCascadeParameters(sunShadowLight->GetRuntimeData(), dd, *sunShadowLight);
-	a_out = dd;
+	const auto& splits = sunShadowLight->GetShadowDirectionalLightRuntimeData();
+	const auto& descriptors = sunShadowLight->GetRuntimeData().shadowmapDescriptors;
+	a_out = CascadeRecord(splits.startSplitDistances, splits.endSplitDistances, descriptors.size(), sunShadowLight->shadowMapCount,
+		[&](std::size_t i) { return reinterpret_cast<const DirectX::XMFLOAT4X4*>(&descriptors[static_cast<std::uint32_t>(i)].lightTransform); });
 	return true;
 }
 

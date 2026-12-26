@@ -155,9 +155,6 @@ private:
 	uint32_t directionalShadowMapFrame = UINT32_MAX;
 	uint32_t directionalShadowDataFrame = UINT32_MAX;
 
-	template <typename T>
-	void SetShadowCascadeParameters(T& lightData, DirectionalShadowLightData& dd, const RE::BSShadowDirectionalLight& sun);
-
 public:
 	struct Hooks
 	{
