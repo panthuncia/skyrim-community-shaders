@@ -1,5 +1,7 @@
 #pragma once
 
+#include <optional>
+
 #include "SceneRenderer/EngineAccess/Capture/ChangeOrder.h"
 #include "SceneRenderer/Shading/MaterialPort.h"
 #include "SceneRenderer/Shading/MaterialWrites.h"
@@ -85,6 +87,12 @@ namespace SceneRenderer::Scene
 			bool appliedValid = false;
 		};
 		ankerl::unordered_dense::map<std::uint32_t, MaterialSignature> materialSignatures;
+		/** @brief The frame sources every applied signature was last evaluated against. */
+		struct SignatureWitness
+		{
+			std::optional<MaterialPort::FrameComponentsWitness> applied;
+			std::uint64_t passes = 0, moved = 0, held = 0;
+		} signatureWitness;
 		std::vector<std::uint32_t> materialSignatureListed;  // per material slot: its signature + 1, 0 when unlisted
 		struct MaterialRecordStats
 		{

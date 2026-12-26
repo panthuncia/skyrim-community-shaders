@@ -436,7 +436,7 @@ namespace SceneRenderer::Scene
 			kBinding = 1u << 1,         // its descriptors and slots, for a field the kept binding is not compared by (MemberBindingStands)
 			kShadingRow = 1u << 2,      // the property's row and the objects' extras (MaterialWrites::NoteShading)
 		};
-		// By field bit, as the records number them. Every field has a line, so a new one is answered here.
+		// By field bit, as the records number them. Every field has a line, and a new one needs its own.
 		constexpr std::array<std::uint8_t, SceneCapture::GeometryRecord::kFieldCount> kGeometryFieldDependents{
 			kClassification | kBinding,  // type
 			kClassification,             // renderer
@@ -464,7 +464,8 @@ namespace SceneRenderer::Scene
 			kClassification | kBinding,                // shadow passes
 			kClassification | kBinding,                // effect data: the evaluation lists the shape (ListDependents), and a block-out texture moves its host to the forward draws
 		};
-		static_assert(SceneCapture::GeometryRecord::kRanges == 1u << 9 && SceneCapture::PropertyRecord::kEffectData == 1u << 12);
+		static_assert(SceneCapture::GeometryRecord::kRanges == 1u << 9 && SceneCapture::GeometryRecord::kFieldCount == 10 && SceneCapture::PropertyRecord::kEffectData == 1u << 12 &&
+					  SceneCapture::PropertyRecord::kFieldCount == 13);
 	}
 
 	void Coordinator::FollowRecordChanges()

@@ -17,18 +17,11 @@
 #include "SceneRenderer/Shading/LightingDescriptors.h"
 
 #include <cmath>
-#include <optional>
 
 namespace SceneRenderer::Scene
 {
 	namespace
 	{
-		/** @brief The frame sources every applied signature was last evaluated against. Scene lane only. */
-		struct SignatureWitness
-		{
-			std::optional<MaterialPort::FrameComponentsWitness> applied;
-			std::uint64_t passes = 0, moved = 0, held = 0;
-		} signatureWitness;
 		constexpr std::uint64_t kSignatureReportPasses = 600;
 	}
 

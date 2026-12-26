@@ -25,9 +25,6 @@ namespace SceneRenderer::Scene
 {
 	namespace
 	{
-		// Asked once each, since the pipeline lane keeps every key it built.
-		ankerl::unordered_dense::set<PipelineKey, PipelineKeyHash> accumulateSettledAsked;
-
 		// Read once, since the features install before any scene work.
 		std::uint32_t TechniqueFlags(std::uint32_t a_technique)
 		{
@@ -448,7 +445,7 @@ namespace SceneRenderer::Scene
 		EvaluateJoin(entry, true, result);
 		if (result.kind != JoinResult::Kind::Joined || result.key == a_result.key || pipelineIndex.contains(result.key))
 			return;
-		if (accumulateSettledAsked.insert(result.key).second)
+		if (settledAsked.insert(result.key).second)
 			DrawPipelines::Get().WarmLighting(result.key);
 	}
 

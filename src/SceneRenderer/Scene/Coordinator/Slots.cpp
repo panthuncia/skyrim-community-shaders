@@ -52,6 +52,7 @@ namespace SceneRenderer::Scene
 		residentPatches.clear();
 		residentPos.clear();
 		stagedBindings.clear();
+		settledAsked.clear();
 		rebindingMembers.clear();
 		fadeCompanions.clear();
 		fadeCompanionMembers.Clear();

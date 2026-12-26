@@ -499,8 +499,6 @@ namespace SceneRenderer::Scene
 			if (const auto erased = erasedByDetach.find(a_geometry); erased != erasedByDetach.end()) {
 				// A load moves many at once, so the lines are capped.
 				constexpr std::uint32_t kSplitMoveLines = 2, kSplitMoveWindow = 600;
-				static std::uint32_t splitWindow = ~0u;
-				static ankerl::unordered_dense::map<const void*, std::uint32_t> splitLines;
 				if (sceneFrame / kSplitMoveWindow != splitWindow) {
 					splitWindow = sceneFrame / kSplitMoveWindow;
 					splitLines.clear();
