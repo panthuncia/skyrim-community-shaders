@@ -716,7 +716,7 @@ namespace SceneRenderer
 							a_done({ .error = e.what() });
 						}
 					};
-					if (!BuildSubmitter()(task))
+					if (!BuildSubmitter(BuildKind::Reload)(task))
 						task();
 				};
 				a_rebuildProgram(ShaderPrograms::Rebuilt<P>{ std::move(rebuilt), a_request.superseded });

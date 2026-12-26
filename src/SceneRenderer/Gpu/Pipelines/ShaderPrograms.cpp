@@ -899,7 +899,7 @@ namespace SceneRenderer
 				return {};
 			if (configured != compiler) {
 				// Every DCLF request takes requestMutex, so none is submitted before this.
-				compiler->Configure(BuildSubmitter(BuildKind::Stage));
+				compiler->Configure(BuildSubmitter(BuildKind::Stage), BuildSubmitter(BuildKind::Reload));
 				configured = compiler;
 			}
 			auto stage = std::make_shared<Stage>();
@@ -1616,6 +1616,7 @@ namespace SceneRenderer
 			const auto& stage = a_stages[i];
 			requests[i] = MakeStageRequest(resolved[i].source, a_shader, stage, resolved[i].pulled, resolved[i].family, resolved[i].name, compiles->attributes[i]);
 			requests[i].abandoned = compiles->done.superseded;
+			requests[i].background = true;
 		}
 		for (std::size_t i = 0; i < N; ++i) {
 			// A memory-cache hit completes on this thread.

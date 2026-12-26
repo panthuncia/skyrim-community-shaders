@@ -19,7 +19,7 @@ namespace SceneRenderer
 	using BackgroundBuild = org::async::BackgroundBuild;
 
 	/**
-	 * @brief The executor shader compiles and pipeline builds run on. Tasks queue without bound. Stages and pipeline builds run
+	 * @brief The executor shader compiles and pipeline builds run on. Tasks queue without bound. Stages, pipeline builds and a reload's work run
 	 * on the preparation pool, at most BuildWidth() at once, because a compile can block in DXC for seconds and the frame's jobs
 	 * need the other workers. Every kind also runs on the scheduler's Background jobs, as many at once as it allows, less the
 	 * frame-critical jobs' workers and the preparation pool's builds: every worker while no world frame renders, while a load
