@@ -384,22 +384,29 @@ namespace RenderGraph::Engine::Tripwire
 						made->hooks.push_back({ function, hook, kind, static_cast<std::uint16_t>(slot) });
 				}
 			}
-			std::lock_guard guard(maps.lock);
 			const PatchMap* map = nullptr;
-			for (const auto& old : maps.seen) {
-				if (old->SameState(*made)) {
-					map = old.get();
-					break;
+			std::size_t added = 0;  // the new map's number
+			{
+				std::lock_guard guard(maps.lock);
+				for (const auto& old : maps.seen) {
+					if (old->SameState(*made)) {
+						map = old.get();
+						break;
+					}
 				}
+				if (!map) {
+					map = maps.seen.emplace_back(std::move(made)).get();
+					added = maps.seen.size();
+				}
+				maps.current.store(map, std::memory_order_release);
 			}
-			if (!map) {
-				map = maps.seen.emplace_back(std::move(made)).get();
+			if (added) {
+				// Outside the lock: naming a module takes the loader's, and a DLL's entry point may call a handle.
 				std::string hooks;
 				for (const auto& hook : map->hooks)
 					hooks += fmt::format("; {} slot {} leads to {}", InterfaceName(hook.kind), hook.slot, DescribeCaller(hook.address));
-				logger::info("[ORG] tripwire: handle slot state {}: {} patched by other plugins{}", maps.seen.size(), map->hooks.size(), hooks);
+				logger::info("[ORG] tripwire: handle slot state {}: {} patched by other plugins{}", added, map->hooks.size(), hooks);
 			}
-			maps.current.store(map, std::memory_order_release);
 			return map;
 		}
 
@@ -904,18 +911,31 @@ namespace RenderGraph::Engine::Tripwire
 			// Nothing is behind the native handles. What fails there is a call some plugin needed.
 			if (!a_forwarded && !sites.selfTest && (NativeServicesInstalled() || a_core.kind == Kind::DeviceContext) && !IsGameCode(a_caller))
 				PluginGaps::Note(a_caller, InterfaceName(a_core.kind), a_method, "not supported, so it fails or returns null", a_detail());
-			std::lock_guard guard(sites.lock);
-			++sites.calls;
-			auto [entry, added] = sites.sites.try_emplace(SiteKey{ a_caller, a_slot, a_core.kind });
-			++entry->second.calls;
-			if (!added)
-				return;
-			entry->second.method = a_method;
-			entry->second.forwarded = a_forwarded;
-			entry->second.where = DescribeCaller(a_caller);
+			const SiteKey key{ a_caller, a_slot, a_core.kind };
+			{
+				std::lock_guard guard(sites.lock);
+				if (const auto known = sites.sites.find(key); known != sites.sites.end()) {
+					++sites.calls;
+					++known->second.calls;
+					return;
+				}
+			}
+			// Naming a module takes the loader's lock, so it is done outside this one: a DLL's entry point may call a handle.
+			const std::string where = DescribeCaller(a_caller);
+			{
+				std::lock_guard guard(sites.lock);
+				++sites.calls;
+				auto [entry, added] = sites.sites.try_emplace(key);
+				++entry->second.calls;
+				if (!added)
+					return;
+				entry->second.method = a_method;
+				entry->second.forwarded = a_forwarded;
+				entry->second.where = where;
+			}
 			const std::string detail = a_detail();
 			const auto message = fmt::format("[ORG] tripwire: {}::{}{} from {}, {} (handle \"{}\"){}", InterfaceName(a_core.kind), a_method,
-				detail.empty() ? std::string() : fmt::format("({})", detail), entry->second.where, a_forwarded ? "forwarded to D3D11" : "failed",
+				detail.empty() ? std::string() : fmt::format("({})", detail), where, a_forwarded ? "forwarded to D3D11" : "failed",
 				a_core.Name(), sites.selfTest ? " [self-test]" : "");
 			if (sites.selfTest)
 				logger::info("{}", message);
