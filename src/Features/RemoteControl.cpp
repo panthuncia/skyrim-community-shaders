@@ -86,7 +86,7 @@ namespace
 
 	bool IsTimeMetric(const GpuCounters::MetricRequest& a_metric)
 	{
-		return a_metric.name == "gpu__time_duration" || a_metric.name == "GPUTime";
+		return a_metric.name == "gpu__time_duration";
 	}
 }
 
@@ -325,7 +325,7 @@ void RemoteControl::DrawNvPerfPanel()
 	const auto& theme = Menu::GetSingleton()->GetTheme().StatusPalette;
 	auto& panel = nvperfPanel;
 
-	ImGui::TextWrapped("%s", T(TKEY("description"), "Measures GPU hardware counters over the frame's perf events: with the Nsight Perf SDK on NVIDIA (time, unit throughput, warp stalls), with GPUPerfAPI on AMD (time, stage and unit busy, cache hits, stalls; start the game with CS_GPA=1). Each frame is one profiler pass; a sample takes as many frames as its metrics need passes. Also drivable through the devbench tool communityshaders.nvperf."));
+	ImGui::TextWrapped("%s", T(TKEY("description"), "Measures GPU hardware counters over the frame's perf events: with the Nsight Perf SDK on NVIDIA (time, unit throughput, warp stalls), with the driver's own counters on Intel. Each frame is one profiler pass; a sample takes as many frames as its metrics need passes. Also drivable through the devbench tool communityshaders.nvperf."));
 	ImGui::Spacing();
 
 	GpuCounters::Probe();

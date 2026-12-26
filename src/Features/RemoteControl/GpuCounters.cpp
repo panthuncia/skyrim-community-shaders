@@ -161,7 +161,7 @@ namespace GpuCounters
 
 		bool IsTimeMetric(const MetricRequest& a_metric)
 		{
-			return a_metric.name == "gpu__time_duration" || a_metric.name == "GPUTime" || a_metric.name == "GpuTime";
+			return a_metric.name == "gpu__time_duration" || a_metric.name == "GpuTime";
 		}
 
 		bool NameMatches(std::string_view a_filter, std::string_view a_name)
@@ -361,8 +361,7 @@ namespace GpuCounters
 			}
 		}
 
-		// GPUPerfAPI needs no SDK at build time (its headers are fetched at configure time, its DLLs load at run time), so a backend always
-		// exists; only Nsight Perf's are optional (NVPERF_ENABLED).
+		// Intel's backend needs no library, so a backend always exists; only Nsight Perf's are optional (NVPERF_ENABLED).
 		constexpr bool kBuilt = true;
 
 		// A switch by its suffix: CS_GPU_COUNTERS_<suffix>, else the older CS_NVPERF_<suffix>.
@@ -374,7 +373,7 @@ namespace GpuCounters
 			return Switches::Value(("CS_NVPERF_" + suffix).c_str());
 		}
 
-		constexpr std::uint32_t kVendorAmd = 0x1002, kVendorNvidia = 0x10DE, kVendorIntel = 0x8086;
+		constexpr std::uint32_t kVendorNvidia = 0x10DE, kVendorIntel = 0x8086;
 
 		// The D3D11 device's adapter vendor (0: unknown).
 		std::uint32_t D3D11Vendor()
@@ -445,11 +444,9 @@ namespace GpuCounters
 				return nullptr;
 			}
 			if (!backend) {
-				// The system D3D11 runtime: Nsight Perf on NVIDIA, GPUPerfAPI on AMD.
+				// The system D3D11 runtime: Nsight Perf on NVIDIA.
 				const std::uint32_t vendor = D3D11Vendor();
-				if (vendor == kVendorAmd)
-					backend = MakeGpaD3D11Backend().release();
-				else if (vendor == kVendorNvidia)
+				if (vendor == kVendorNvidia)
 					backend = MakeNvPerfD3D11Backend().release();
 				if (!backend) {
 					a_profiler.device.error = vendor == kVendorNvidia ? std::format("built without Nsight Perf ({})", Host::BuildHint()) :
@@ -692,11 +689,6 @@ namespace GpuCounters
 		return backend ? backend->Counters() : std::vector<CounterInfo>{};
 	}
 
-	void BeforeDeviceCreation()
-	{
-		GpaBeforeDeviceCreation(DxvkLoader::IsLoaded() ? ::GetModuleHandleW(L"dxvk_d3d11.dll") : nullptr);
-	}
-
 	std::filesystem::path CsvPath()
 	{
 		if (const auto csv = Switch("CSV"); !csv.empty())
@@ -722,15 +714,20 @@ namespace GpuCounters
 
 	void RegisterVulkanDevice(const DxvkOrgInteropDeviceInfo& a_info, void* a_dxvkModule, org::GraphHost& a_host)
 	{
-		// Nsight Perf on NVIDIA, GPUPerfAPI on AMD, the driver's counters on Intel, by the physical device.
+		// Nsight Perf on NVIDIA, the driver's counters on Intel, by the physical device.
 		const std::uint32_t vendor = VulkanVendor(a_info);
-		auto backend = vendor == kVendorAmd   ? MakeGpaVulkanBackend(a_info, a_dxvkModule, a_host) :
-		               vendor == kVendorIntel ? MakeIntelVulkanBackend(a_info, a_dxvkModule, a_host) :
-		                                        MakeNvPerfVulkanBackend(a_info, a_dxvkModule, a_host);
-		if (!backend)
-			return;
+		auto backend = vendor == kVendorIntel  ? MakeIntelVulkanBackend(a_info, a_dxvkModule, a_host) :
+		               vendor == kVendorNvidia ? MakeNvPerfVulkanBackend(a_info, a_dxvkModule, a_host) :
+		                                         nullptr;
 		auto& profiler = Get();
 		std::lock_guard lock(profiler.mutex);
+		if (!backend) {
+			// Final: this device gets no other backend.
+			profiler.device.probed = true;
+			profiler.device.error = vendor == kVendorNvidia ? std::format("built without Nsight Perf ({})", Host::BuildHint()) :
+			                                                  std::format("no counter profiler for this GPU (vendor {:#06x})", vendor);
+			return;
+		}
 		// Its callbacks are installed: it lives on whether or not it is chosen.
 		Backend* registered = backend.release();
 		if (const auto* chosen = g_backend.load(std::memory_order_acquire)) {

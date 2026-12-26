@@ -25,15 +25,11 @@ namespace org
  * many passes as the chip's counters allow per pass, so a sample takes several frames. A capture collects one or more
  * samples, then publishes a CaptureResult (and appends it to a CSV next to the log).
  *
- * One front end, five backends, chosen once by the API (system D3D11, or DXVK's Vulkan device once the render graph
+ * One front end, three backends, chosen once by the API (system D3D11, or DXVK's Vulkan device once the render graph
  * adopted it: RegisterVulkanDevice) and the GPU's vendor:
  * - NVIDIA, Nsight Perf (NVPERF_ENABLED, CMake NVPERF_SUPPORT): NVPW's D3D11 range profiler on the game's immediate
  *   context; OpenRenderGraph's Telemetry/NvPerfCapture on DXVK's graphics queue. nvperf_grfx_host.dll is delay-loaded from
  *   Data/SKSE/Plugins/CommunityShaders/bin.
- * - AMD, GPUPerfAPI (always built; cmake/GPUPerfAPI.cmake fetches its headers): its D3D11 library on the immediate context; its Vulkan
- *   library on DXVK's device, samples recorded in DXVK's and the graph's command buffers. GPUPerfAPI<API>-x64.dll loads
- *   from CommunityShaders/bin (or CS_GPA_DIR). It must be initialized before the device exists (BeforeDeviceCreation),
- *   so it is only available when asked for at startup: CS_GPA=1, or a headless capture or trace switch.
  * - Intel, the driver's own counters (always built; no library): VK_KHR_performance_query on the native Vulkan device, enabled
  *   when the device is created, so it is only available when asked for at startup: CS_INTEL_GPU_CAPTURE=1 (the Intel GPU capture
  *   setting), or a headless capture or trace switch.
@@ -167,11 +163,8 @@ namespace GpuCounters
 	/// Every counter the GPU has, when the backend can list them (Intel). Empty before Probe.
 	std::vector<CounterInfo> Counters();
 	/// The chosen backend's defaults. Nsight Perf: time, throughput of the main units, the instruction mix and the warp stall
-	/// reasons. GPUPerfAPI: time, the stages' and units' busy shares, instruction counts, cache hit rates and stalls.
+	/// reasons. Intel: every counter of its list the GPU has.
 	std::vector<MetricRequest> DefaultMetrics();
-	/// Before the game creates its D3D11 device (after DXVK loaded): prepares a profiler that must exist before the device
-	/// (GPUPerfAPI, when requested at startup).
-	void BeforeDeviceCreation();
 	/// Parses "name[:counter|ratio|throughput|active|elapsed|percycle]" (default counter).
 	bool ParseMetric(std::string_view text, MetricRequest& metric, std::string& error);
 	/// The inverse of ParseMetric.
@@ -185,7 +178,7 @@ namespace GpuCounters
 	 * ranges and frame slots). Installs the callbacks, which only test a flag until a capture arms; the library loads at
 	 * Probe. Native mode passes a null module and the native device (Native::DescribeVulkanDevice): Nsight Perf's frame boundaries
 	 * then run under the native queue lock (Native::RunOnGraphicsQueue), the graph's passes are the ranges, and engine perf events
-	 * (which record no GPU work there) are not measured. GPUPerfAPI refuses it.
+	 * (which record no GPU work there) are not measured.
 	 */
 	void RegisterVulkanDevice(const DxvkOrgInteropDeviceInfo& a_info, void* a_dxvkModule, org::GraphHost& a_host);
 	/// Whether CS_NVPERF_RANGES (a capture) or CS_NVPERF_TEMPLATE (a trace, GpuCountersTrace.h) requests a headless run: read at
@@ -240,7 +233,6 @@ namespace GpuCounters
 	inline DeviceInfo GetDeviceInfo() { return {}; }
 	inline std::vector<CounterInfo> Counters() { return {}; }
 	inline std::vector<MetricRequest> DefaultMetrics() { return {}; }
-	inline void BeforeDeviceCreation() {}
 	inline bool ParseMetric(std::string_view, MetricRequest&, std::string& error)
 	{
 		error = "GPU counters are not in Release builds";

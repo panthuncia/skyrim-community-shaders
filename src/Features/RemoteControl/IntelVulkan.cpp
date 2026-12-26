@@ -736,6 +736,16 @@ namespace GpuCounters::detail
 		};
 	}
 
+	std::uint32_t VulkanVendor(const DxvkOrgInteropDeviceInfo& a_info)
+	{
+		const auto getProperties = reinterpret_cast<PFN_vkGetPhysicalDeviceProperties>(a_info.getInstanceProcAddr(a_info.instance, "vkGetPhysicalDeviceProperties"));
+		if (!getProperties)
+			return 0;
+		VkPhysicalDeviceProperties properties{};
+		getProperties(a_info.physicalDevice, &properties);
+		return properties.vendorID;
+	}
+
 	std::unique_ptr<Backend> MakeIntelVulkanBackend(const DxvkOrgInteropDeviceInfo& a_info, void* a_dxvkModule, org::GraphHost& a_host)
 	{
 		auto backend = std::make_unique<IntelVulkanBackend>();

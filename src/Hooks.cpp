@@ -1479,8 +1479,6 @@ namespace Hooks
 		Aftermath::Enable();
 
 		RenderGraph::Engine::Native::CheckStartup();
-		// AMD's counter library must exist before the device's queues (only when a capture is asked for at startup).
-		GpuCounters::BeforeDeviceCreation();
 		if (!globals::features::upscaling.loaded) {
 			logger::info("Hooking D3D11CreateDeviceAndSwapChain");
 			SKSE::PatchIAT(hk_D3D11CreateDeviceAndSwapChain, "d3d11.dll", "D3D11CreateDeviceAndSwapChain");

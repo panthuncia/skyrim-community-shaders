@@ -116,8 +116,6 @@ namespace Testing::SwitchRegistry
 			{ .name = "CS_FORCE_FSR_FG", .kind = Test, .description = "1: Streamline's hardware probe reports no DLSS-G, so the FSR frame generation path is taken" },
 			{ .name = "CS_FOREIGN_DRAWS", .key = "cs.foreign_draws", .type = Bool, .defaultValue = "1", .kind = Feature, .description = "0: other plugins' draws on the engine's context (ImGui menus) are dropped in guest mode instead of composited over the frame at the present (EnginePorts/Tripwire/ForeignDraws.h)" },
 			{ .name = "CS_FXC_REQUEST_DUMP", .key = "cs.fxc_request_dump", .description = "<folder>: one line per FXC request in fxc-requests.jsonl there, to repeat the build outside the game" },
-			{ .name = "CS_GPA", .key = "cs.gpa", .type = Bool, .description = "1: GPUPerfAPI loads at startup (it must exist before the device)" },
-			{ .name = "CS_GPA_DIR", .kind = Diagnostic, .description = "where GPUPerfAPI's DLLs are (default the DXVK runtime folder)" },
 			{ .name = "CS_GPU_COUNTERS_RANGES", .key = "cs.gpu_counters_ranges", .description = "a headless run's hardware counter capture, queued once the counter backend is ready" },
 			{ .name = "CS_GPU_COUNTERS_SAMPLES", .key = "cs.gpu_counters_samples", .type = Int, .description = "that capture's samples (default 3)" },
 			{ .name = "CS_GPU_COUNTERS_START_FRAME", .key = "cs.gpu_counters_start_frame", .type = Int, .description = "the frame that capture starts at" },

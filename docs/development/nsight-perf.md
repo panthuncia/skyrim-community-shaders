@@ -7,8 +7,7 @@ ranges: the frame's perf events (`State::BeginPerfEvent` / `EndPerfEvent`, the s
 RenderDoc and Tracy show) and, on DXVK, the render graph's passes.
 
 The integration is `GpuCounters` (`src/Features/RemoteControl/GpuCounters.h`): one API, one panel, one devbench tool, one
-CSV and one set of switches, with a backend per API and GPU vendor. On AMD GPUs the same front end measures through GPUPerfAPI
-(`Gpa.h`, `GpaD3D11.cpp`, `GpaVulkan.cpp`; `GpuCounters.h` says how it is loaded), and on Intel GPUs, in native Vulkan, through the
+CSV and one set of switches, with a backend per API and GPU vendor. On Intel GPUs, in native Vulkan, the same front end measures through the
 driver's own counters (`IntelVulkan.cpp`); this page covers the Nsight Perf backends,
 which follow the device in use:
 
@@ -347,7 +346,6 @@ For example, DCLF's graph passes beside the engine's batches:
     `Telemetry/NvPerfCapture` under `QueueControl::Boundaries`: DXVK's queue and command buffer
     callbacks, the graph host's pass-range hooks, and the mapping of `GpuCounters::CaptureConfiguration`
     / `basic_telemetry::gpu_capture::CaptureResult`.
-- `src/Features/RemoteControl/Gpa.h`, `GpaD3D11.cpp`, `GpaVulkan.cpp`: the GPUPerfAPI backends (AMD).
 - `src/Features/RemoteControl/IntelVulkan.cpp`: Intel's backend, on `VK_KHR_performance_query`.
 - `src/RenderGraph/RenderGraphRuntime.cpp`: `GpuCounters::RegisterVulkanDevice` where the render graph
     adopts DXVK's device.
