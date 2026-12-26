@@ -59,7 +59,6 @@ namespace DCLF::Diagnostics
 		static const auto& alwaysRenderRoots(const Store& s) { return s.alwaysRenderRoots; }
 		static auto& entryTable(Store& s) { return s.entryTable; }
 		static auto& rootMotion(Store& s) { return s.rootMotion; }
-		using SlotDecision = Scene::Coordinator::SlotDecision;
 		using MirrorRead = Scene::Coordinator::MirrorRead;
 		static const auto& stats(const Store& s) { return s.stats; }
 		static const auto& entryTable(const Store& s) { return s.entryTable; }

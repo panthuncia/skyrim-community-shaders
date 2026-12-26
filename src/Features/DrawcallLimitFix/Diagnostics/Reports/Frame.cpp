@@ -318,7 +318,6 @@ void DCLF::Reports::Stats(std::uint32_t frame, SceneRenderer::FrameDriver::Count
 		// The graph's tracked memory, DCLF's included.
 		if (const auto memory = RenderGraphMemory::ReportLine(12, 16); !memory.empty())
 			logger::info("[DCLF] {}", memory);
-		// All VRAM is not on this line: its snapshot walks every DXVK resource and stalled Present. The VRAM window and dumps show it.
 		SceneRenderer::Extensions::ReportLinesAt(SceneRenderer::Api::ReportPoint::Statistics, frame);
 		timing = {};
 	}
