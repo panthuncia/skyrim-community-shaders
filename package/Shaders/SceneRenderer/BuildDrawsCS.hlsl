@@ -1354,7 +1354,10 @@ void BuildInput(uint draw, DrawInputWords a_words)
 		if (decalDrawable && CullMode() != 0) {
 			count.InterlockedAdd(kCountDecalsTested, 1, scratch);
 			const float4 bound = ObjectRow(objectIndex, kObjectBoundRow);
-			culled = Culled(bound.xyz, bound.w) || (CullMode() >= 2 && Occluded(bound.xyz, bound.w));
+			// OnVisible stops at a faded-out root, so its decals go with it.
+			bool fadeHidden = false;
+			RootDecides(a_words.words[3].x, fadeHidden);
+			culled = fadeHidden || Culled(bound.xyz, bound.w) || (CullMode() >= 2 && Occluded(bound.xyz, bound.w));
 			if (culled)
 				count.InterlockedAdd(kCountDecalsCulled, 1, scratch);
 		}

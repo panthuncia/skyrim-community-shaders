@@ -414,7 +414,7 @@ namespace SceneRenderer::Direct
 
 		/**
 		 * @brief A main-camera lane. Writes the stamp for kAccumulated, then decides the draw. Main uses the stamp and the
-		 * height test, the other lists the frustum alone, and refraction also drops a root whose OnVisible stopped.
+		 * height test, water the frustum alone, and the other lists also drop a root whose OnVisible stopped.
 		 */
 		bool MainCameraKept(const CullView& a_view, const CullFrame& a_frame, const Lane& a_lane, bool a_inFrustum, const std::uint8_t* a_portalRejected)
 		{
@@ -431,7 +431,8 @@ namespace SceneRenderer::Direct
 			}
 			if (!a_inFrustum)
 				return false;
-			if ((a_view.type == ViewType::Forward || a_view.type == ViewType::Refraction) && a_lane.root != kNoRoot) {
+			const bool rooted = a_view.type == ViewType::Decal || a_view.type == ViewType::Forward || a_view.type == ViewType::Refraction;
+			if (rooted && a_lane.root != kNoRoot) {
 				const std::uint32_t rootWord = RootWordOf(a_frame, a_lane.root);
 				if ((rootWord & kRootServiced) && !(rootWord & kRootDrawn))
 					return false;
