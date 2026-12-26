@@ -122,7 +122,6 @@ renderer's (DCLF's) `dclf:<name>`, from `Diagnostics/TestHarness.cpp`:
 | `dclf:tex-distance=0\|1`, `dclf:tex-feedback=0\|1` | The demand's two sources |
 | `dclf:tex-force=<top>` | Every window at this top, `-1` for the policy's choice. Still held to the allowance |
 | `dclf:tex-budget=<MiB>`, `dclf:tex-offset=<mips>` | Memory Limit (`0` for none; `CS_DCLF_TEX_STREAM_BUDGET_MB` overrides it), and how far what is on screen may step down over the target |
-| `dclf:tex-census` | With `CS_TEX_CENSUS=1`, writes `texture-census-<n>.json` |
 | `org:reload-shaders[=all\|=<file>]` | Reloads every entry, forces each to be swapped, or reloads one file's entries |
 | `org:refresh[=<graph id>]` | At the next adoption point, the graphs that looked that id up are built again (every graph without one), through `Builds::Ask`. For stress runs |
 | `org:rebuild` | Builds every graph again. Expect one frame-start wait line, no withdrawal, and sequences above 0 after it |

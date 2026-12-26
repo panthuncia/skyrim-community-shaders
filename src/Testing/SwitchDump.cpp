@@ -150,7 +150,6 @@ namespace Testing
 			{ .name = "CS_TEST_RAY_PROBE_SKIP_ANCHOR", .type = Bool },
 			{ .name = "CS_TEST_UNFOCUSED", .type = Bool },
 			{ .name = "CS_TEST_UPDATE_JITTER", .key = "cs.test_update_jitter", .type = String },
-			{ .name = "CS_TEX_CENSUS", .type = Bool },
 			{ .name = "CS_UPSCALE_UNFOCUSED", .type = Bool },
 			{ .name = "CS_VRAM_BUDGET_MIB", .key = "cs.vram_budget_mib", .type = Int, .defaultValue = "0" },
 			{ .name = "CS_WINDOW_BACKGROUND", .type = Bool },

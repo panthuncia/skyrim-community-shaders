@@ -68,7 +68,6 @@
 #include "TerrainHeightMap.h"
 #include "TruePBR.h"
 #include "Utils/Game.h"
-#include "TextureStreaming/Census.h"
 
 #include <array>
 #include <atomic>
@@ -393,9 +392,6 @@ namespace globals
 
 	void InstallD3DHooks(ID3D11DeviceContext* a_context)
 	{
-#if !defined(CS_RELEASE_PROFILE)
-		TextureStreaming::Census::InstallD3DHooks(a_context);
-#endif
 		stl::detour_vfunc<14, ID3D11DeviceContext_Map>(a_context);
 		stl::detour_vfunc<15, ID3D11DeviceContext_Unmap>(a_context);
 		stl::detour_vfunc<48, ID3D11DeviceContext_UpdateSubresource>(a_context);

@@ -201,7 +201,6 @@ namespace SwitchRegistry
 		{ .name = "CS_TEST_RAY_PROBE_SKIP_ANCHOR", .kind = Kind::Test, .description = "1: the ray scene's probe gives rays in the world's coordinates, so its check must fail" },
 		{ .name = "CS_TEST_UNFOCUSED", .kind = Kind::Test, .description = "1: the game window counts as unfocused whatever has the foreground, as when the player tabbed out (the tabout config)" },
 		{ .name = "CS_TEST_UPDATE_JITTER", .kind = Kind::Test, .description = "<min ms>,<max ms>[,<spike %>,<spike ms>]: each game update waits a random time in [min, max] after the update-rate cap's wait, or with the given chance the spike's time: uneven update intervals for presentation blend tests" },
-		{ .name = "CS_TEX_CENSUS", .kind = Kind::Diagnostic, .description = "1: the texture survey, which changes nothing; dclf:tex-census writes texture-census-<n>.json" },
 		{ .name = "CS_UPROF_WINDOW", .kind = Kind::Diagnostic, .description = "<zone>[,<zone>...]: AMD uProf samples only while one of these zones is open (BasicTelemetry scopes, UProfWindow::Scope); the collection must start paused. Not in Release" },
 		{ .name = "CS_UPSCALE_UNFOCUSED", .kind = Kind::Test, .description = "1: frame generation and HDR stay on while the game window is unfocused" },
 		{ .name = "CS_VL_COLOUR_LIMIT", .kind = Kind::Test, .description = "a number: native logs the volumetric lighting composite's colour at its first render and whenever a channel moves by a tenth, and an error when a channel passes the number" },
