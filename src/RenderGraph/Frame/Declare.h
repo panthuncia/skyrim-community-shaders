@@ -740,8 +740,10 @@ namespace RenderGraph::Frame
 		/** @brief Whether the buffer is declared and live. */
 		bool Has(const DeclaredBuffer& a_buffer) const { return static_cast<bool>(a_buffer); }
 
-	private:
+		/** @brief The adopted revision's variables, for a function that also reads a revision being made. The newest written ones before the first adoption. */
 		Inputs Values() const;
+
+	private:
 		std::array<std::uint32_t, 3> ExtentOf(const Detail::TextureDeclaration* a_texture) const;
 		const void* VersionOf(const Detail::TextureDeclaration* a_texture) const;
 		bool WrittenOf(const Detail::TextureDeclaration* a_texture) const;

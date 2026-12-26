@@ -282,13 +282,18 @@ namespace RenderGraph::Engine::ImageSpace
 		std::shared_ptr<const Build> Newest() const { return builds.empty() ? nullptr : builds.back().build; }
 
 		/**
-		* @brief Whether the newest written variables give another key than a_key (null: any key). The engine then draws for values
-		* the build the frame runs was not made for, and a draw it has no pass for is lag.
+		* @brief Whether the newest written variables, or the adopted revision's, give another key than a_key (null: any key). The
+		* frame then draws for values the build it runs was not made for, and a draw it has no pass for is lag. The adopted revision
+		* can be ahead of its build: a revision whose programs are not built yet keeps the earlier registration. The newest variables
+		* may have gone back to the build's own values by then.
 		*/
 		bool Ahead(const Key* a_key) const
 		{
-			const auto key = keyOf(Frame::Inputs(nullptr));
-			return key && (!a_key || !(*key == *a_key));
+			const auto differs = [&](const Frame::Inputs& a_values) {
+				const auto key = keyOf(a_values);
+				return key && (!a_key || !(*key == *a_key));
+			};
+			return differs(Frame::Inputs(nullptr)) || differs(Frame::Revision::Adopted().Values());
 		}
 
 		/** @brief Ahead of the newest build: a draw no build has a pass for is lag while the newest variables give a newer key. */
