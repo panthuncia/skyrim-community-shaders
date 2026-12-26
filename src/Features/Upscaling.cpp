@@ -705,6 +705,10 @@ void Upscaling::ConfigureUpscaling(std::array<float, 2>& a_jitter)
 	const uint qualityMode = FrameQualityMode();
 
 	FrameGen::Controller::GetSingleton()->Reconcile();
+	Streamline::FreeUnusedUpscalers(upscaleMethod == UpscaleMethod::kDLSS ? std::optional(UpscalerMemory::Kind::DLSS) :
+									upscaleMethod == UpscaleMethod::kFSR  ? std::optional(UpscalerMemory::Kind::FSR) :
+									upscaleMethod == UpscaleMethod::kXeSS ? std::optional(UpscalerMemory::Kind::XeSS) :
+																			std::nullopt);
 
 	auto state = globals::state;
 	// The full display size: the adopted DisplaySize frame variable.

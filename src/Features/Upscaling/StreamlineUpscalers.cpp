@@ -11,14 +11,17 @@
 #include "../../RenderGraph/Backend.h"
 #include "../../RenderGraph/Frame/HistoryReset.h"
 #include "../../RenderGraph/Native/Native.h"
+#include "../../RenderGraph/RenderGraphRuntime.h"
 #include "../../State.h"
 #include "../../Utils/Game.h"
+#include "UpscalerMemory.h"
 #include "UpscalingPasses.h"
 
 #include <array>
 #include <atomic>
 #include <cmath>
 #include <mutex>
+#include <optional>
 #include <span>
 
 using namespace StreamlineDetail;
@@ -27,6 +30,39 @@ namespace
 {
 	// The history the upscalers keep between their evaluates. Render thread.
 	RenderGraph::Frame::HistoryReset g_upscalerHistory;
+
+	/** @brief Never destroyed: a command list may let go of its evaluate while the process tears down. */
+	UpscalerMemory& Memory()
+	{
+		static auto* memory = new UpscalerMemory;
+		return *memory;
+	}
+
+	sl::Feature FeatureOf(UpscalerMemory::Kind a_kind)
+	{
+		return a_kind == UpscalerMemory::Kind::DLSS ? sl::kFeatureDLSS : a_kind == UpscalerMemory::Kind::XeSS ? sl::kFeatureXeSS :
+		                                                                                                        sl::kFeatureFSR;
+	}
+
+	UpscalerMemory::Kind KindOf(sl::Feature a_feature)
+	{
+		return a_feature == sl::kFeatureDLSS ? UpscalerMemory::Kind::DLSS : a_feature == sl::kFeatureXeSS ? UpscalerMemory::Kind::XeSS :
+		                                                                                                    UpscalerMemory::Kind::FSR;
+	}
+
+	/** @brief Frees what an upscaler made for its viewport. Frame generation's plugins have features of their own, which this leaves alone. */
+	void FreeUpscaler(UpscalerMemory::Kind a_kind)
+	{
+		const char* name = a_kind == UpscalerMemory::Kind::DLSS ? "DLSS" : a_kind == UpscalerMemory::Kind::XeSS ? "XeSS" :
+		                                                                                                          "FSR";
+		const sl::Result result = g_sl.slFreeResources(FeatureOf(a_kind), g_sl.viewport);
+		if (result == sl::Result::eOk)
+			logger::info("[Streamline] {} was switched off and the GPU is done with it: its memory is freed", name);
+		else if (result == sl::Result::eErrorMissingOrInvalidAPI)
+			logger::info("[Streamline] {} was switched off, but its plugin cannot free its memory before the game closes", name);
+		else
+			logger::warn("[Streamline] {} was switched off, but its memory could not be freed (result {})", name, static_cast<int>(result));
+	}
 }
 
 // Returns false until the engine camera matrices are finite and invertible.
@@ -214,7 +250,7 @@ namespace StreamlineDetail
 		                                                                                                        "Streamline FSR";
 		// Runs later, in the evaluate pass's Record: everything it uses is captured by value. The token stays valid: Streamline keeps a
 		// ring of them, and the pass records within the frames in flight. The options too are this frame's, set where it records.
-		auto record = [=](void* a_list, std::span<const ExternalImageInfo> a_infos) {
+		const auto evaluate = [=](void* a_list, std::span<const ExternalImageInfo> a_infos) {
 			if (a_options) {
 				if (const sl::Result optionsRes = a_options(); optionsRes != sl::Result::eOk) {
 					logger::error("[Streamline] the options of feature {} viewport {} failed (result {})", static_cast<uint32_t>(a_feature), static_cast<uint32_t>(viewport),
@@ -274,6 +310,10 @@ namespace StreamlineDetail
 				reset->Served();
 			return true;
 		};
+		// The pass keeps its work until the GPU is done with the list, and with it the upscaler's use.
+		auto record = [evaluate, use = Memory().Hold(KindOf(a_feature))](void* a_list, std::span<const ExternalImageInfo> a_infos) {
+			return use->Record([&] { return evaluate(a_list, a_infos); });
+		};
 		if (!UpscalingPasses::Get().QueueEvaluate(label, std::move(record))) {
 			static std::once_flag logged;
 			std::call_once(logged, [label] { logger::error("[Streamline] {}: the evaluate pass cannot run (Upscaling's graph path or its inputs are missing); skipped (logged once)", label); });
@@ -299,6 +339,21 @@ static Streamline::EvaluationResult cs_ClassifyEvaluation(
 void Streamline::NoteWorldWithoutUpscaler()
 {
 	g_upscalerHistory.Stale();
+}
+
+void Streamline::FreeUnusedUpscalers(std::optional<UpscalerMemory::Kind> a_running)
+{
+	if (!g_sl.slFreeResources)
+		return;
+	auto& memory = Memory();
+	memory.KeepOnly(a_running);
+	// On the submission thread, which also makes the presents: DLSS-G runs in those, and Streamline frees an upscaler's old size there too.
+	memory.TakeEnded([](UpscalerMemory::Kind a_kind, std::uint64_t a_use) {
+		RenderGraphRuntime::Get().QueueOnSubmitThread([a_kind, a_use] {
+			ZoneScopedN("CS.Upscaling.FreeUpscaler");
+			Memory().Free(a_kind, a_use, [a_kind] { FreeUpscaler(a_kind); });
+		});
+	});
 }
 
 Streamline::EvaluationResult Streamline::EvaluateDLSS(uint32_t a_renderWidth, uint32_t a_renderHeight,

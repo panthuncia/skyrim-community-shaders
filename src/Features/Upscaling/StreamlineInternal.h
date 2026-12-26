@@ -44,6 +44,7 @@ namespace StreamlineDetail
 		PFun_slEvaluateFeature* slEvaluateFeature = nullptr;
 		PFun_slGetFeatureFunction* slGetFeatureFunction = nullptr;
 		PFun_slSetFeatureLoaded* slSetFeatureLoaded = nullptr;
+		PFun_slFreeResources* slFreeResources = nullptr;
 
 		PFun_slDLSSSetOptions* slDLSSSetOptions = nullptr;
 		PFun_slReflexSetOptions* slReflexSetOptions = nullptr;

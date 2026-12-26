@@ -244,8 +244,7 @@ struct UpscalingPasses::Impl
 	// Render thread.
 	std::uint32_t queued = 0;
 	std::uint64_t ranFrame = ~0ull;  // the render frame whose Upscale anchor ran
-	// Each run's evaluate, stored by the commit.
-	std::shared_ptr<const EvaluateShared> evaluateShared;
+	// The frame's evaluate, which the commit stores for its run.
 	std::shared_ptr<const EvaluateWork> evaluate;
 	// Frame generation's inputs: each run's prepare, stored by the commit, and the engine targets the pass imports.
 	std::shared_ptr<const EvaluateShared> inputsShared;
@@ -403,6 +402,8 @@ namespace
 			const auto work = a_frame.shared ? a_frame.shared->runs.Take(a_recording.Run()) : nullptr;
 			if (!work || !work->record)
 				return;
+			// Until the GPU is done with the list: the upscaler's memory is freed only after that (UpscalerMemory).
+			a_recording.Retain(work);
 			// In the order cs_EvaluateFeatureAsPass tags them.
 			const std::array<rhi::Resource, UpscalingPasses::kEvaluateImages> images{ a_recording.Resolve(a_bindings.colorIn), a_recording.Resolve(a_bindings.colorOut),
 				a_recording.Resolve(a_bindings.depth), a_recording.Resolve(a_bindings.motion), a_recording.Resolve(a_bindings.reactive),
@@ -615,7 +616,8 @@ namespace
 	{
 		auto& impl = *a_impl;
 		const std::weak_ptr<Impl> weak = a_impl;
-		auto shared = impl.evaluateShared;
+		// The registration's own, so an evaluate stored for a run that never recorded goes with it, and with that the upscaler's memory.
+		const auto shared = std::make_shared<const EvaluateShared>();
 		auto inputs = impl.inputs;
 		const auto output = a_sharpen ? SlotOf(impl.sharpenSource) : impl.output;
 		RenderGraph::AnchorPasses::Builder builder(FrameAnchors::Anchor::Upscale, kPassPrefix, kEvaluateOrder, impl.evaluateLatch, impl.evaluateGate);
@@ -644,12 +646,12 @@ namespace
 			const auto current = weak.lock();
 			return current && (current->queued & kEvaluate) != 0;
 		};
-		a_evaluate.commit = [weak, a_sharpen](const FrameAnchors::Point&) {
+		a_evaluate.commit = [weak, shared, a_sharpen](const FrameAnchors::Point&) {
 			const auto impl = weak.lock();
 			if (!impl)
 				return;
 			const auto run = RenderGraph::RunGate::Current();
-			impl->evaluateShared->runs.Store(run, impl->evaluate);
+			shared->runs.Store(run, impl->evaluate);
 			EvaluateConstants constants;
 			constants.normalsSwap = RenderGraph::Engine::ImageSpace::EngineNormalsParity();
 			constants.sharpness = SharpenStrength(globals::features::upscaling.settings.sharpnessDLSS);
@@ -988,8 +990,6 @@ void UpscalingPasses::Setup()
 		next->displayGate = RenderGraph::RunGate::Create("cs.upscaling.display.gate", kDisplayEntries);
 		next->evaluateLatch = RenderGraph::MakeLatch("cs.upscaling.evaluate.latch", static_cast<std::uint32_t>(sizeof(EvaluateConstants)));
 		next->evaluateGate = RenderGraph::RunGate::Create("cs.upscaling.evaluate.gate", kEvaluateEntries);
-		// The post stage holds the upscaler's evaluate, and the UI stage frame generation's inputs.
-		next->evaluateShared = std::make_shared<const EvaluateShared>();
 		next->inputsShared = std::make_shared<const EvaluateShared>();
 		next->inputs = CurrentInputs();
 		next->encodeInputs = CurrentEncodeInputs();
