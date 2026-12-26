@@ -52,7 +52,7 @@ namespace DCLF::Features::Water::Indirect
 
 	/**
 	 * @brief Install time, main thread. Registers the program family, the two deferred ranges, their frame textures and the drawn
-	 * input. Only while the water port is registered (WaterScene::On), since a program family needs its material port.
+	 * input. Only while the water port is registered , since a program family needs its material port.
 	 */
 	void Register(Api::InstallContext& a_context);
 

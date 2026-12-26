@@ -337,8 +337,7 @@ namespace DCLF::Features::Sky::SkyDraws
 						draw(program, i, { colours.data(), count });
 						continue;
 					}
-					// Draw the occlusion into each later layer too, with the face target masked. That matches Cloud Shadows' D3D11 copy from the layer
-					// below, so a layer holds the occlusion of every layer up to it.
+					// Draw the occlusion into each later layer too, with the face target masked, so a layer holds the occlusion of every layer up to it.
 					colours[count++] = { .view = &a_bindings.layers[latched.layer][face] };
 					draw(program, i, { colours.data(), count });
 					if (!latched.occlusionProgram)

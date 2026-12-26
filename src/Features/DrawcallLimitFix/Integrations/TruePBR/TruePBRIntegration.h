@@ -2,7 +2,7 @@
 
 // TruePBR: while loaded, its Lighting shader hooks replace SetupMaterial for PBR passes and change the passes themselves.
 // The integration registers a Replace material contributor that hands passes back to vanilla on CHECK_PBR_TEXTURE,
-// its own material classes, its landscape layers at t80-t91, glints property bits, Lighting pass rules, the glints noise at t20 and a parity.
+// its own material classes, its landscape layers at t80-t91, glints property bits, Lighting pass rules and the glints noise at t20.
 // The pass rules apply whether or not TruePBR is loaded. The contributor is only active while it is loaded.
 
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
@@ -36,7 +36,7 @@ namespace DCLF::Integrations::TruePBR
 	std::uint32_t PBRMaterialBytes(const RE::BSShaderMaterial& a_material);
 	/** @brief The PBR classes' texture fields: landscape has 4 per tile plus overlay and noise, PBR the base four plus five maps. */
 	void PBRTextureFields(const RE::BSShaderMaterial& a_material, std::uint16_t* a_out, std::uint32_t& a_count);
-	/** @brief Render thread, at the frame's start. Active while TruePBR is loaded. */
+	/** @brief Active while TruePBR is loaded. */
 	void SampleFrame(Api::MaterialContributorFrame& a_frame);
 	/** @brief Whether TruePBR takes the pass: TruePbr set, and the technique is not LODLand or LODLandNoise. */
 	bool PBRTakesPass(const Api::MaterialContributorEvaluation& a_evaluation);

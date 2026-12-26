@@ -1,9 +1,9 @@
-// The sun's inputs at native's world masks, logged when they change between world renders. A rare fresh render drew the world
-// with no sunlight; in a still scene nothing here changes, so a logged line names the input that did.
+// The sun's inputs at the world masks, logged when they change between world renders. In a still scene nothing here changes, so
+// a logged line names the input that did.
 //
 // The sun trace is the second half of this file. A DCLF capture runs it for its window (BeginSunTrace, EndSunTrace: the
 // capture's shadows folder), and CS_DCLF_SHADOW_TRACE=1 runs it for the whole session (CommunityShaders-ShadowTrace.csv and
-// ShadowTrace\ beside the log). Native only: it is driven from native's world masks. It writes:
+// ShadowTrace\ beside the log). It is driven from the world masks. It writes:
 // - sun.csv, a row every few world renders and every render while a check fails:
 //   - the camera the cascades were fitted to (the game half's, Shadows::Native::SunFit), the snapshot's and the drawn one (the
 //     presentation blend and late look move the drawn camera away from the fitted one);

@@ -32,7 +32,7 @@ namespace DCLF::Features::FirstPerson
 
 		// Builds VS_PerFrame (b12) for the first-person camera: the world camera's rotation at the first-person eye (DrawWorld +0x00, the
 		// first-person node's position, in world space), with the first-person camera's frustum and port. The first-person eye is not the
-		// world camera's position: while the player runs it trails it by about one update's step. Natively the view is the render's
+		// world camera's position: while the player runs it trails it by about one update's step. The view is the render's
 		// drawn main camera (Snapshot::FrameCamera::View: the presentation blend and late look) and the eye is its drawn first-person eye
 		// (Snapshot::FrameCamera::FirstPersonEye). FrameValues places the first-person members relative to the same eye, so they keep
 		// their place on screen.
@@ -191,13 +191,13 @@ namespace DCLF::Features::FirstPerson
 			return {};
 		const auto& s = f.skipped;
 		std::string text = fmt::format(
-			"[DCLF] first person (T7e): {} frames, {} with first person latched; epochs: {} depth (in the Z-prepass epoch), {} colour; not drawn: "
+			"[DCLF] first person: {} frames, {} with first person latched; epochs: {} depth (in the Z-prepass epoch), {} colour; not drawn: "
 			"{} not the view's frame, {} not covered, {} without the camera, {} stale inputs, {} without resources, {} failed{}, {} colour without the "
 			"frame's depth epoch{}; targets colour {} motion {} depth {}, {} first-person pipeline slots, {} pipelines ready, depth range {:.4f}\n",
 			f.frames, f.latched, f.depthEpochs, f.colourEpochs, s[0], s[1], s[2], s[3], s[4], s[5], s[5] ? " <- EPOCH FAILED" : "", s[6],
 			s[6] ? " <- NO DEPTH EPOCH" : "", static_cast<int>(state->targets.colour), static_cast<int>(state->targets.colour2), static_cast<int>(state->targets.depth), f.slots,
 			f.pipelinesReady, draws.ViewDepthRange(gView));
-		text += fmt::format("[DCLF] first person's forward part (T7e): {:.1f} forward members a frame (blended Lighting, effects, particles)\n",
+		text += fmt::format("[DCLF] first person's forward part: {:.1f} forward members a frame (blended Lighting, effects, particles)\n",
 			f.frames ? static_cast<double>(f.forwardMembers) / static_cast<double>(f.frames) : 0.0);
 		f.frames = f.latched = f.depthEpochs = f.colourEpochs = f.forwardMembers = 0;
 		f.skipped = {};

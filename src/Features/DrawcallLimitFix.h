@@ -7,7 +7,7 @@
  * @brief Drawcall Limit Fix: draws what the engine would draw per object with GPU-driven indirect draws, run by the render graph.
  * See docs/development/dclf-architecture.md.
  *
- * This is the feature's shell: install, engine hook thunks, render-thread lifecycle points, the menu toggle and settings UI.
+ * This is the feature's shell: install, engine hook thunks, lifecycle points, the menu toggle and settings UI.
  * Render thread unless noted. It is DCLF's one integration point with the rest of CS, and other CS code calls DCLF only through this header.
  */
 struct DrawcallLimitFix : Feature
@@ -133,26 +133,25 @@ struct DrawcallLimitFix : Feature
 	void DrawMembranes();
 
 	/**
-	 * @brief Before the engine draws the shadow maps. The scene graph and main camera cull are final, but the main accumulator's passes are not,
-	 * because their registration jobs run alongside the shadow draws.
+	 * @brief Before the shadow maps are drawn. The scene graph and main camera cull are final.
 	 */
 	void BeforeShadowMaps();
 	/** @brief After Main_RenderShadowMaps returns. Runs the shadow epoch with the occlusion maps OcclusionReady took. */
 	void AfterShadowMaps();
 
-	/** @brief Native, game thread: the start of the skeleton driver's game half (PrepareFrame), once per routed update. */
+	/** @brief Game thread: the start of the skeleton driver's game half (PrepareFrame), once per routed update. */
 	void OnNativeGameHalfStart();
 	/**
-	* @brief Native, render owner: a routed render's DCLF frame start, before the render's Renderer::Begin (ExpectTicket: the Begin's
+	* @brief Render owner: a routed render's DCLF frame start, before the render's Renderer::Begin (ExpectTicket: the Begin's
 	* revision adopts the ticket's scene) and after it (the render half of a_ticket, a SceneRenderer::FrameTicket made by the game half).
 	*/
 	void ExpectNativeTicket(std::shared_ptr<const void> a_ticket);
 	void BeginNativeRenderHalf();
-	/** @brief Native, game thread: the ticket the last game half made (a SceneRenderer::FrameTicket), null without DCLF. */
+	/** @brief Game thread: the ticket the last game half made (a SceneRenderer::FrameTicket), null without DCLF. */
 	std::shared_ptr<const void> NativeGameTicket() const;
-	/** @brief Native, game thread, at a publish: a_old's routed snapshot was never rendered; a_fresh's ticket takes its scene if it has none. */
+	/** @brief Game thread, at a publish: a_old's routed snapshot was never rendered; a_fresh's ticket takes its scene if it has none. */
 	void NativeTicketSuperseded(const std::shared_ptr<const void>& a_old, const std::shared_ptr<const void>& a_fresh);
-	/** @brief Native, main thread: the end of the skeleton driver's game half (before Main::Draw's tail), every render. */
+	/** @brief Main thread: the end of the skeleton driver's game half (before Main::Draw's tail), every render. */
 	void OnNativeGameHalfEnd();
 
 	/**
@@ -176,7 +175,7 @@ struct DrawcallLimitFix : Feature
 	/** @brief Before the shadow maps. Without Skylighting, sets up the precipitation mask DCLF draws this frame. */
 	void RenderPrecipitationAtShadowMaps();
 
-	// ---- Calls from the rest of CS. Each is inert in a build without DCLF.
+	// ---- Calls from the rest of CS.
 
 	/** @brief Any thread, lock-free. A material was written in place by code that bypasses the hooked writers, such as CS's PBR materials. */
 	static void NoteMaterialWritten(const RE::BSShaderMaterial* a_material);
@@ -249,7 +248,7 @@ private:
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
 
-		/** @brief Main::Draw's first call at AE +0xD3, before the main cull jobs are queued. The frame's scene phase starts here, about 1 ms before the shadow maps. */
+		/** @brief Main::Draw's first call at AE +0xD3, before the main cull jobs are queued. The frame's scene phase starts here. */
 		struct Main_Draw_Early
 		{
 			static std::int64_t thunk(void* a_main);
@@ -267,7 +266,7 @@ private:
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
 
-		/** @brief Without Skylighting, Main::Draw's call of Precipitation::RenderOcclusion (AE FUN_1404076c0, SE FUN_1403ae920). Skipped when DCLF drew the mask. */
+		/** @brief Without Skylighting, Main::Draw's call of Precipitation::RenderOcclusion (AE FUN_1404076c0, SE FUN_1403ae920). Never called: DCLF draws the mask. */
 		struct Main_Precipitation_RenderOcclusion
 		{
 			static void thunk();

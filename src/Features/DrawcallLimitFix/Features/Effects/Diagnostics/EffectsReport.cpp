@@ -49,7 +49,7 @@ namespace DCLF::Features::Effects
 				const auto pipelineStats = DrawPipelines::Get().GetStats();
 				const auto& pipelines = pipelineStats.families[static_cast<std::size_t>(Api::ProgramFamily::Effect)];
 				text += fmt::format(
-					"[DCLF] effects (T7d's Effect port): {} members bound ({} the Lighting variant, {} decals, {} skinned; {} forward "
+					"[DCLF] effects: {} members bound ({} the Lighting variant, {} decals, {} skinned; {} forward "
 					"members in all; {} opaque, hint 0, in decal group 1), {} effect materials in use; pipelines {} requested, {} ready, {} failed{}{}\n",
 					members, lit, decals, skinned, forwardMembers, opaque, materials, pipelines.requested, pipelines.ready, pipelines.failed,
 					pipelines.failed ? " <- EFFECT PIPELINE FAILED" : "", firstOpaque);

@@ -2,6 +2,7 @@
 
 #include "RenderGraph/BufferRef.h"
 
+// Function addresses are AE 1.6.1170's.
 // Menu scenes: the local map (LocalMapRenderer::Render, SE 16094, AE 16335) with its fog of war, and
 // a menu model's shadow, depth and colour passes (UI3DSceneManager::Render, SE 51855, AE 52727). CS computes every draw
 // from the scene graph, its lights and camera (MenuScenesNative.cpp). No engine render function runs, and a draw CS cannot compute is
@@ -152,8 +153,8 @@ namespace DCLF::Features::MenuViews::Scenes
 	inline constexpr std::uint32_t kLightingSlots = 16;
 
 	/**
-	 * @brief The Lighting program variant that keeps Linear Lighting's pipeline (LIGHTING_ORG_LINEAR), for the menu models, as plain D3D11
-	 * draws them. The local map's land takes the plain one, in the engine's own units: its target stores the shader's output.
+	 * @brief The Lighting program variant that keeps Linear Lighting's pipeline (LIGHTING_ORG_LINEAR), for the menu models.
+	 * The local map's land takes the plain one, in the engine's own units: its target stores the shader's output.
 	 */
 	inline constexpr std::uint32_t kLightingLinearVariant = 1;
 	/** @brief The linear variant writing alpha 1 (LIGHTING_ORG_OPAQUE), for a menu model's unblended draws into HDR's UI texture. */
@@ -331,7 +332,7 @@ namespace DCLF::Features::MenuViews::Scenes
 	bool ReadsObjectRows(View a_view);
 
 	/**
-	 * @brief The native menu scenes (MenuScenesNative.cpp): a menu scene's draws computed by CS from the menu's scene graph, lights and
+	 * @brief The menu scenes (MenuScenesNative.cpp): a menu scene's draws computed by CS from the menu's scene graph, lights and
 	 * camera, with DCLF's ports. No engine setup function runs.
 	 */
 	namespace Native
@@ -366,7 +367,7 @@ namespace DCLF::Features::MenuViews::Scenes
 		/**
 		 * @brief A root of the local map's culls. A cell's node children (FUN_140243ea0) are culled by the frustum (cull mode 3) from their
 		 * children down, shown whatever their hidden flag and their stale bound. The other roots take the local map process's own mode,
-		 * which keeps every object outside hidden subtrees (observed: ObjectLODRoot's whole contents and every fog of war tile draw).
+		 * which keeps every object outside hidden subtrees.
 		 */
 		struct LocalMapRoot
 		{
@@ -379,7 +380,7 @@ namespace DCLF::Features::MenuViews::Scenes
 		{
 			RE::NiCamera* camera = nullptr;
 			RE::NiAVObject* fogRoot = nullptr;  // renderer +0x30358, culled into the fog of war batch
-			bool fogOfWar = false;              // the global AE 0x141fd6f46: the fog of war batch runs
+			bool fogOfWar = false;              // the fog of war batch runs
 			bool water = false;                 // water draws: an exterior that is not a small world (the render's 0x142033510)
 			std::vector<LocalMapRoot> roots;    // the land and objects batch's
 		};
@@ -674,11 +675,11 @@ namespace DCLF::Features::MenuViews::Scenes
 		void UtilityFrameRows(const ShadowCameras::Camera& a_matrices, float (*a_out)[4]);
 
 		/**
-		 * @brief A loading model's shadow lights, depth pass and shadow masks for a native render of scheme 4 with its depth pass, in
+		 * @brief A loading model's shadow lights, depth pass and shadow masks for a render of scheme 4 with its depth pass, in
 		 * UI3DSceneManager::Render's order (MenuScenesShadows.cpp): FUN_140973210's light loop by CS's ports (camera update, keep, mask
 		 * index, scissor, Accumulate's bookkeeping, Render's targets, slices and light transforms) with each map drawn from the menu
-		 * geometry, then the depth pass of a_passes (the colour pass's SceneGeometry) into kMAIN's depth, then the menu masks. Fatal when a
-		 * draw CS cannot compute is met.
+		 * geometry, then the depth pass of a_passes (the colour pass's SceneGeometry) into kMAIN's depth, then the menu masks. A draw CS
+		 * cannot compute is left out and logged.
 		 */
 		void RenderShadowsAndDepth(const RE::UI3DSceneManager& a_manager, const RE::NiCamera& a_camera, RE::NiAVObject* a_root, const Inputs& a_in,
 			std::span<const ScenePass> a_passes);
@@ -713,7 +714,7 @@ namespace DCLF::Features::MenuViews::Scenes
 		// Shared by the menu scenes' draws (MenuScenesNative.cpp) and the world membranes (MenuScenesMembranes.cpp).
 		/**
 		 * @brief What a membrane pass reads of its geometry: the geometry for its buffers, and the values the game changes, either read
-		 * now (FactsOf) or copied by the game half (native, WorldMembraneCopy).
+		 * now (FactsOf) or copied by the game half (MembraneCopy).
 		 */
 		struct MembraneFacts
 		{
@@ -778,8 +779,8 @@ namespace DCLF::Features::MenuViews::Scenes
 			const MembraneFacts* a_facts = nullptr, bool a_layer = false);
 
 		/**
-		 * @brief A Lighting property's membrane pass, in the membrane group (accumulation hint 3). The engine gave every observed menu
-		 * membrane hint 3, its fade node's fade (0 for a menu model) notwithstanding. a_copied: the facts are the game half's copy, which
+		 * @brief A Lighting property's membrane pass, in the membrane group (accumulation hint 3), whatever its fade node's
+		 * fade (0 for a menu model). a_copied: the facts are the game half's copy, which
 		 * the draw reads instead of the geometry's values.
 		 */
 		const char* AddMembrane(const Inputs& a_in, const MembraneFacts& a_facts, bool a_copied, bool a_closestPoint, const std::array<std::int32_t, kMaxColours>& a_targets,

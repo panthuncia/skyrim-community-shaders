@@ -40,7 +40,7 @@ namespace DCLF
 	 * @brief A port of the engine's portal and occluder walk for the main camera (FUN_1401a43c0, Traverse FUN_1414a41e0).
 	 * Builds one compound-frustum program per visible room and one for unbound space, using DCLF's own copy of the shape scratch.
 	 * The main walk also builds each portal shared node's (BuildShared) and numbers them after the rooms'.
-	 * It writes no engine object and reads nothing the engine's culls wrote. Render thread, right after Main::Update's walk.
+	 * It writes no engine object and reads nothing the engine's culls wrote. Game thread, right after Main::Update's walk.
 	 */
 	class PortalViews
 	{
@@ -77,11 +77,11 @@ namespace DCLF
 			NoteGraphLists();
 		}
 
-		/** @brief Builds this frame's programs. Render thread, after Main::Update's walk. */
+		/** @brief Builds this frame's programs. Game thread, after Main::Update's walk. */
 		void Build();
 		/**
 		 * @brief The room the last Build's camera is in, as the engine's walk picks it: a_previous while it still holds the near-plane
-		 * centre, else the graph's first room holding it, else null. Render thread, after Build.
+		 * centre, else the graph's first room holding it, else null. Game thread, after Build.
 		 */
 		const void* CameraRoom(const void* a_previous) const;
 		/** @brief A walker of graph copies (WalkCopy), with its own walk state. */
@@ -93,7 +93,7 @@ namespace DCLF
 		 */
 		bool WalkCopy(const Portals::Context& a_context, const std::byte* a_camera, std::vector<std::uint32_t>& a_words);
 		/**
-		 * @brief Native's game half, when it takes its scene step: the main walk and its context carry that step. Build ran in
+		 * @brief The game half, when it takes its scene step: the main walk and its context carry that step. Build ran in
 		 * Main::Update before the step existed, and the light walks and the light context atlas compare against it.
 		 */
 		void StampMainStep(std::uint32_t a_step);
@@ -105,7 +105,7 @@ namespace DCLF
 		 * shared node programs and the always-render program after the rooms'. a_header is the view planes the words carry.
 		 */
 		void Encode(std::vector<std::uint32_t>& a_words, bool a_main, const PlaneSet& a_header) const;
-		/** @brief Owned main-view context, independent of mutable walk scratch. Render thread. */
+		/** @brief Owned main-view context, independent of mutable walk scratch. Game thread. */
 		Portals::ContextHold MainContext() const
 		{
 			NoteWalkRead();
@@ -118,7 +118,7 @@ namespace DCLF
 		static int Visible(std::span<const std::uint32_t> a_words, std::uint32_t a_program, const float a_centre[3], float a_radius, std::uint32_t a_nodeFlags,
 			std::string& a_why);
 		/**
-		 * @brief The main walk the caller's frame reads. Native's render side: its ticket's (the game thread's next walk rewrites this
+		 * @brief The main walk the caller's frame reads. The render side: its ticket's (the game thread's next walk rewrites this
 		 * object meanwhile). Otherwise the last walk's, for the game half on the walk's own thread. Null before the first.
 		 */
 		const Portals::Context* FrameContext() const;
@@ -207,7 +207,7 @@ namespace DCLF
 			kLightWalked,
 			kLightNoGraph,  // no portal graph with rooms: nothing for a strict light's walk to reach, nor to gate
 		};
-		/** @brief Walks a_light's entry as FUN_1414a2530 would this frame. Render thread, after Build. */
+		/** @brief Walks a_light's entry as FUN_1414a2530 would this frame. Game thread, after Build. */
 		void WalkLight(const void* a_light, LightRooms& a_rooms);
 		/** @brief Keeps the last walked light, so its edge flags become the shapes'. The engine walks only kept lights. */
 		void CommitLightWalk();
@@ -250,7 +250,7 @@ namespace DCLF
 		/**
 		 * @brief Brings the shared node and always-render indexes up to the graph's portals and always-render list. A change bumps
 		 * graphVersion, since the programs' numbers or ProgramsOf's answers move. a_roomsChanged: the room index was just rebuilt (and
-		 * graphVersion bumped). Render thread, in Build.
+		 * graphVersion bumped). Game thread, in Build.
 		 */
 		void IndexGraph(const void* a_graph, bool a_roomsChanged, bool a_listsWritten);
 		/** @brief The shared nodes' frustums, as DrawWorld_BuildSceneLists builds them for the popped rooms' portals. After the walks. */

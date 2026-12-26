@@ -1,5 +1,5 @@
 // The grass draw family. Decides each frame whether DCLF draws grass, and records the
-// indexed indirect draws, one per bucket and LOD tier, in the two depth phases and the colour pass.
+// indexed indirect draws, one per bucket and LOD tier, in the two depth phases. The colour is a full-screen resolve.
 
 // volk must precede every Vulkan header in the translation unit.
 #include "Features/DrawcallLimitFix/Features/Grass/GrassMirror.h"

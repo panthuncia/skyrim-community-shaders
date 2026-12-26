@@ -1,5 +1,5 @@
 // Tree wind's seeds: a frame row set of the listed trees' nodes as the frame's start had them, two rows per tree slot.
-// Read on the render thread at frame start, sent by FrameValues' producer, and read by TreeWindCS through the depth commit's frame row.
+// Read on the game thread, in the game half, sent by FrameValues' producer, and read by TreeWindCS through the depth commit's frame row.
 
 #include "Features/DrawcallLimitFix/Features/TreeWind/TreeWind.h"
 #include "Features/DrawcallLimitFix/Features/TreeWind/TreeWindScene.h"
@@ -35,8 +35,7 @@ namespace DCLF::Features::TreeWind
 			std::memcpy(a_out.position, bytes + 0xA0, sizeof(a_out.position));
 			a_out.leafFrequency = Engine::At<const float>(node, 0x160);
 			a_out.timer = Engine::At<const float>(node, 0x164);
-			// The engine's SetupGeometry writes +0x168 on the render thread when it draws the tree itself. An aligned float under a held
-			// node: a read racing it gets the old value or the new.
+			// SetupGeometry writes it when the engine draws the tree itself.
 			a_out.previousTimer = Engine::At<const float>(node, 0x168);
 			a_out.amplitude = Engine::At<const float>(node, 0x15c);
 			// Only a tree form's reference (+0xF8, base form +0x40) loads through QueuedTree, which alone puts nodes on the tree manager's

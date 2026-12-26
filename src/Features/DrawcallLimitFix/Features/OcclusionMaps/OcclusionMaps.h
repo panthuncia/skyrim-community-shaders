@@ -3,7 +3,7 @@
 // OcclusionMaps: Skylighting's sky occlusion map and the precipitation occlusion mask
 // (render mode 0x1C), drawn in the shadow epoch in the engine's place.
 // With Skylighting loaded it drives both maps. Without it the shell drives the mask (RenderPrecipitationAtShadowMaps).
-// The feature supplies each map's contribution: occluder rules, size test, target, camera and parity.
+// The feature supplies each map's contribution: occluder rules, size test, target and camera.
 // Core keeps the maps' part of the shadow commit, their slots, targets and the walk that hands objects to the rules.
 // Included by the feature's sources only.
 

@@ -1,7 +1,7 @@
 #pragma once
 
 // The diagnostic capture's portal history: the capture's portals/ folder. While a capture's window records, the portal walk,
-// the shadow light selection, native's shadow maps and the frame's programs upload each add a row per frame here. A portal
+// the shadow light selection, the shadow maps and the frame's programs upload each add a row per frame here. A portal
 // problem that depends on the view angle (a missing wall at a pan's leading edge, a light that drops at one angle) then reads
 // from the frames it happened in, not from one dump.
 // - walks.csv: every main walk: the game camera, the rooms its walk reached, its context's generation.
@@ -12,7 +12,7 @@
 //   DCLF's indexes against the graph's lists, rooms whose bound left a child out, and bound changes in the window. Then the
 //   session's graph timeline (always kept, a ring): when the graph, its rooms and portals and each shadow light first came.
 // - lights.csv: every shadow light candidate of every selection: its verdict and why, its rooms as the engine holds them before
-//   and after native placed it again, DCLF's walk, the rooms holding its position, its mask index and slot.
+//   and after CS placed it again, DCLF's walk, the rooms holding its position, its mask index and slot.
 // - strict-lights.txt: every portal-strict light (Light Limit Fix's strict flag) whose engine rooms changed in the window, with
 //   the rooms holding its position.
 // - shadow-picks.csv: the render side's shadow lights per render frame (NoteShadowPicks): candidates, picks, mask, slices, drawn.
@@ -139,8 +139,8 @@ namespace DCLF::Features::Portals::History
 
 	/**
 	 * @brief One render-side shadow light: a candidate, whether the render side picked it and why, and whether its maps drew.
-	 * Native's render pick ("render pick") reports every candidate of the game half against the drawn camera, picked or not, with
-	 * its reason. A set the game half picked itself (the engine-skeleton frames) reports its lights, all picked ("game half").
+	 * The render side's pick ("render pick") reports every candidate of the game half against the drawn camera, picked or not, with
+	 * its reason. A set the game half picked itself reports its lights, all picked ("game half").
 	 */
 	struct ShadowPick
 	{
@@ -179,7 +179,7 @@ namespace DCLF::Features::Portals::History
 	/** @brief The cache's lights of one frame. a_inputs is the snapshot id of the caster tracking's inputs, 0 when read live. */
 	void NoteLocalShadows(std::uint64_t a_renderFrame, std::uint32_t a_cacheFrame, std::uint64_t a_inputs, std::span<const LocalShadowRow> a_rows);
 
-	// --- The shadow light selection (its game half in native) ---
+	// --- The shadow light selection (game half) ---
 
 	/** @brief One candidate of one selection. Room lists are graph room indices; -1 a room not in the graph's list. */
 	struct LightRow
@@ -191,17 +191,17 @@ namespace DCLF::Features::Portals::History
 		bool strict = false, thisGraph = false;
 		std::array<float, 3> position{};
 		float radius = 0.0f, fade = 0.0f;
-		const char* verdict = "";  // "kept", "not visible", "no room shared", "past the limit"; native: "kept as a candidate (seen)" and the like
+		const char* verdict = "";  // "kept", "not visible", "no room shared", "past the limit", "kept as a candidate (seen)" and the like
 		std::uint32_t walk = 0;    // PortalViews::LightWalk
 		bool walkUnbound = false;
 		std::vector<std::int32_t> walked, engine, placed, holding;
 		std::uint32_t portals = 0;  // the engine's portal list (+0xF0)
-		bool placedSet = false;     // native placed it again after the selection
+		bool placedSet = false;     // CS placed it again after the selection
 		std::uint32_t slot = 0, maskIndex = 0xFF;
 	};
 	/** @brief The selection's candidates. */
 	void NoteSelection(std::vector<LightRow> a_rows);
-	/** @brief Native placed a kept light again: its engine rooms after the placement, for this selection's row. */
+	/** @brief CS placed a kept light again: its engine rooms after the placement, for this selection's row. */
 	void NotePlaced(const void* a_light, std::vector<std::int32_t> a_rooms);
 
 	/** @brief Whether a_engine differs from the strict light's last noted rooms (or the light is new to the window). */

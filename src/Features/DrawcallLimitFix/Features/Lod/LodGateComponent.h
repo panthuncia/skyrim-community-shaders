@@ -2,7 +2,7 @@
 
 // The scene side of the LOD gates, as a coordinator component. LodGates.h has the engine side.
 // A gate opens when its swap event arrives. The commit holds back its incoming geometries until all of them are ready,
-// then flips it. The render thread releases the flip when it adopts that publication.
+// then flips it. The game half releases the flip when it adopts that publication.
 // See dclf-architecture.md, "LOD gates: the scene side".
 
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
@@ -38,7 +38,7 @@ namespace DCLF::Features::Lod::Gates
 	{
 		std::uint64_t token = 0;
 		std::uint64_t requestNs = 0, flipNs = 0;
-		std::uint32_t requestFrame = 0, flipFrame = 0;  // render thread frames
+		std::uint32_t requestFrame = 0, flipFrame = 0;  // scene steps
 	};
 
 	inline constexpr std::uint8_t kGateIncoming = 1, kGateOutgoing = 2;
@@ -129,12 +129,12 @@ namespace DCLF::Features::Lod::Gates
 	void Forgot(const Api::CoordinatorComponentContext& a_context, const void* a_entry);
 
 	/**
-	 * @brief Render thread, at the frame's start before the culls. Calls LodGates::Flip for each flip the installed
+	 * @brief Game thread, in the game half. Calls LodGates::Flip for each flip the installed
 	 * publications carry, so the swap shows in the first frame whose claims cover it.
 	 */
 	void Adopt(const Api::AdoptionContext& a_context);
 
-	/** @brief Render thread. Taken by ReleaseLines. */
+	/** @brief Game thread, in the game half. Taken by ReleaseLines. */
 	struct ReleaseStats
 	{
 		std::uint64_t released = 0, refused = 0, beforeDrawing = 0;  // beforeDrawing: before DCLF's first covered frame
@@ -146,6 +146,6 @@ namespace DCLF::Features::Lod::Gates
 
 	/** @brief Empty while nothing happened. */
 	void GateLines(const Api::CoordinatorComponentContext& a_context, std::string& a_text);
-	/** @brief Render thread, once a report window. */
+	/** @brief Game thread, in the game half, once a report window. */
 	void ReleaseLines(std::uint32_t a_frame);
 }

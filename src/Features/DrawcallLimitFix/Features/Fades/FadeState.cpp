@@ -1,5 +1,5 @@
 // The CPU port of the fade OnVisible. The port itself is pure and runs on any thread.
-// Node reads and writes, frame sampling and the parity check are render thread only.
+// Node reads are the game thread's, in the game half.
 
 #include "Features/DrawcallLimitFix/Features/Fades/FadeState.h"
 #include "Features/DrawcallLimitFix/Features/Fades/FadesAddresses.h"

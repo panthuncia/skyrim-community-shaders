@@ -23,7 +23,7 @@ namespace DCLF::Portals
 
 	/**
 	 * @brief PortalTestCpu over a_count bounds of one program, four at a time.
-	 * A program not in forward topological order, or too long, falls back to testing per bound.
+	 * The encoder writes every program in forward topological order (PortalBytecode::Lower), which this relies on.
 	 */
 	void PortalTestCpuBatch(std::span<const std::uint32_t> a_programs, std::uint32_t a_program, const float* a_x, const float* a_y, const float* a_z, const float* a_r,
 		const std::uint16_t* a_lanes, std::uint32_t a_count, std::uint8_t* a_rejected);

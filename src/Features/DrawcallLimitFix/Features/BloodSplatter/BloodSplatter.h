@@ -104,7 +104,7 @@ namespace DCLF::Features::BloodSplatter
 		float ctrl = 0.0f;                // VS Ctrl: fBloodSplatterFlareOffsetScale
 		float alphaScale = 0.0f;          // every draw's alpha factor
 		float flareAlphaScale = 0.0f;     // the flare's further alpha factor
-		// The world point the flare setup aimed at, when it found one. Native's render side projects it with the drawn camera.
+		// The world point the flare setup aimed at, when it found one. The render side projects it with the drawn camera.
 		std::array<float, 3> flarePoint{};
 		bool hasFlarePoint = false;
 		std::vector<DrawInputs> draws;                // RenderBatches' order: the flares, then the splatters
@@ -118,7 +118,7 @@ namespace DCLF::Features::BloodSplatter
 
 	/**
 	 * @brief Render thread. The draws Main::RenderScreenSplatter would make this frame, from the adopted snapshot's block, in
-	 * RenderBatches' order: the flares, then the splatters. False, with a_why, when the capture could not take them. Native: the
+	 * RenderBatches' order: the flares, then the splatters. False, with a_why, when the capture could not take them. The
 	 * flare's screen position and scale come from the drawn camera (Snapshot::FrameCamera::View) and the block's flare point.
 	 */
 	bool CollectDraws(std::vector<DrawInputs>& a_out, std::string& a_why);

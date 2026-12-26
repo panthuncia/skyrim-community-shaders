@@ -32,7 +32,7 @@ namespace DCLF::Diagnostics::PlayerParity
 	namespace
 	{
 		std::atomic<bool> requested{ false };  // the menu's
-		std::atomic<bool> active{ false };     // the render thread's, applied at frame start
+		std::atomic<bool> active{ false };     // the game half's
 		std::atomic<bool> resetPending{ false };
 		std::atomic<bool> clearPending{ false };
 

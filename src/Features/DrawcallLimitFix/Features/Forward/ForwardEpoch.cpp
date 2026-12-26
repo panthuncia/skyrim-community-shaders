@@ -1,6 +1,6 @@
 // Submits the forward epoch at the main pass's blended draw. It shares the colour epoch's shape.
 
-// Main/Resources.h first: volk must precede every Vulkan header of the translation unit.
+// volk must precede every Vulkan header of the translation unit.
 #include "EnginePorts/Pipeline/Descriptions.h"
 #include "Features/DrawcallLimitFix/Features/Forward/Forward.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
@@ -70,14 +70,14 @@ namespace DCLF::Features::Forward
 		{
 			const auto f = IndirectDraws::Get().TakeSharedEpochStats(ForwardEpoch());
 			a_text += fmt::format(
-				"[DCLF] forward epoch (T7d): reached {} frames, {} epochs; not submitted: {} without this frame's colour epoch, "
+				"[DCLF] forward epoch: reached {} frames, {} epochs; not submitted: {} without this frame's colour epoch, "
 				"{} without a forward recording{}, {} with nothing to draw (no forward or refraction slot), {} failed{}\n",
 				f.reached, f.epochs, f.noSharedPayload, f.noRecording,
 				f.noRecording ? " <- NO FORWARD RECORDING" : "", f.empty, f.failed,
 				f.failed ? " <- EPOCH FAILED" : "");
 			if (refraction.drawn || refraction.notReady || Extensions::ObjectClassOn(Api::ObjectClass::Refraction))
 				a_text += fmt::format(
-					"[DCLF] refraction (T7d): {} forward epochs drew the refraction normals, {} with refraction slots could not "
+					"[DCLF] refraction: {} forward epochs drew the refraction normals, {} with refraction slots could not "
 					"(no refraction pipeline yet, or no refraction normals){}\n",
 					refraction.drawn, refraction.notReady,
 					refraction.notReady && !refraction.drawn ? " <- NO REFRACTION DRAW" : "");

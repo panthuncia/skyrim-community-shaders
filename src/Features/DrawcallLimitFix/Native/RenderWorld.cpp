@@ -1,7 +1,4 @@
-// Main::RenderWorld in native, driven by CS. See RenderWorld.h. The engine's order (AE 1.6.1170 0x1414cdaa0, SE 1.5.97
-// 0x1412e3ec0): the accumulator started (its pre-resolve runs inside), the colour targets unbound, the ImageSpace calls, the
-// post-resolve (the sun glare last), then the sun's query draw. CS makes each CS point inside the resolve functions (SE 99938 / 99939, AE 106583 / 106584)
-// in their order, with their clears and their copy, and calls no engine function.
+// Main::RenderWorld (AE 1.6.1170 0x1414cdaa0, SE 1.5.97 0x1412e3ec0), driven by CS. See RenderWorld.h.
 
 #include "Features/DrawcallLimitFix/Native/RenderWorld.h"
 
@@ -81,15 +78,14 @@ namespace RenderGraph::Engine::Native
 				ImageSpace::NativeWaterBlend();
 			globals::features::viewAtmosphere.CompositeAfterWater();
 			// The engine's state flush clears kMAIN_ONLY_ALPHA and the TAA mask here when ImageSpaceManager +0x168's effect
-			// (ApplyReflections) is active. CS keeps that effect off on the game side (Snapshot/SideEffects), so native clears the mask with
+			// (ApplyReflections) is active. CS keeps that effect off on the game side (Snapshot/SideEffects), so the mask is cleared with
 			// kMAIN before the world instead (Native/RenderScene, ClearWorldTargets).
 			if (!underwater) {
 				DCLF::Features::Forward::NativeBlendedDraw();
 				DCLF::Features::Precipitation::NativePrecipitation();
 			}
-			// The post-resolve's last batch, RenderBatches(0x5C006072): the sun glare over everything drawn so far (AE 0x1414b3390). In
-			// first person D3D11 draws the glare once, measured against native drawing it here and again over the first-person view
-			// (sun-glare's sun-fp shot), so first person leaves it to RenderFirstPersonView.
+			// The post-resolve's last batch, RenderBatches(0x5C006072): the sun glare over everything drawn so far (AE 0x1414b3390).
+			// First person draws it in RenderFirstPersonView instead.
 			if (!a_firstPerson) {
 				const WorldPass::Scope glare(WorldPass::Point::SunGlare);
 				DCLF::Features::Sky::SubmitGlare();
@@ -105,16 +101,15 @@ namespace RenderGraph::Engine::Native
 		const WorldPass::RenderWorldScope worldPass;
 		auto* const accumulator = Global<RE::BSShaderAccumulator*>(528064, 415009);
 		// Not written: the render mode (411475, 7 for the world), read only by the engine's RenderSSAO and effect shader setup, which
-		// native does not run; and the reflections' camera (415299), which Main::RenderScene already set to this camera.
+		// do not run; and the reflections' camera (415299), which Main::RenderScene already set to this camera.
 		// Sun::UpdateOcclusionQueries is not called: the game side takes the sun query's answer in its capture (Sky's SunQuery.cpp).
 		// StartAccumulating's render flags (p0 << 4 | 0x41), RenderWorld's ImageSpace calls, then the post-resolve's flags.
 		PreResolve((a_firstPerson ? 0x10u : 0u) | 0x41u);
 		ImageSpace::RenderWorldImageSpace();
 		PostResolve(accumulator, (Scene::Current().postResolveFlag ? 1u : 0u) | 0x40u, Scene::Current().firstPerson);
 		// The shadow state the resolve functions leave (RT1 and RT2 unbound, slots 3 and 4 in restore mode, the full depth range, the alpha
-		// reference 128/255) is not written: no engine code that reads it runs after in native (the native post chain sets every target).
-		// ClearItemsList and RenderFirstPersonView_End are not called: in native nothing registers into the main accumulator, so its
-		// lists are empty at both ends of the world render (observed over every world render of the test configs).
+		// reference 128/255) is not written: no engine code that reads it runs after (the post chain sets every target).
+		// ClearItemsList and RenderFirstPersonView_End are not called: nothing registers into the main accumulator, so its lists are empty.
 		// Sun::SubmitOcclusionQuery(1, ...): the sun's occlusion draw into CS's query slot, tagged with the snapshot it is drawn for.
 		if (const auto& snapshot = Snapshot::Current()) {
 			if (const auto* block = snapshot->Block<DCLF::Features::Sky::SunQueryBlock>())

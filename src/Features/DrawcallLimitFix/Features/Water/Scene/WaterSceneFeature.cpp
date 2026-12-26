@@ -22,7 +22,7 @@ namespace DCLF::Features::Water::WaterScene
 {
 	namespace
 	{
-		// The render thread's last listing. Keys only: the census compares them, never dereferences them.
+		// The game thread's last listing. Keys only: the census compares them, never dereferences them.
 		std::atomic<const void*> listedWaterLod{ nullptr };
 		std::atomic<const void*> listedWaterSystem{ nullptr };
 

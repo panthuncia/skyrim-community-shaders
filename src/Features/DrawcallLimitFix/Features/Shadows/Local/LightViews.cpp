@@ -1,5 +1,5 @@
-// LightViews: the kept local lights' views (LightsBoard), computed on the render thread from LightSelection's detour (the Spot and Point
-// sources' lightKept), and the sources' camera over them.
+// LightViews: the kept local lights' views (LightsBoard), computed in the game half as the selection keeps each light (the Spot and
+// Point sources' lightKept), and the sources' camera over them.
 
 #include "Features/DrawcallLimitFix/Features/Shadows/Local/LightViews.h"
 
@@ -23,7 +23,7 @@ namespace DCLF::Features::Shadows::Local
 
 	void LightCamera(Api::ShadowSourceCamera& a_camera)
 	{
-		// Native's render side reads the copy its light set carries.
+		// The render side reads the copy its light set carries.
 		if (const auto* boards = Native::AdoptedBoards(); boards && boards->lights)
 			a_camera.camera = boards->lights->CascadeOf(a_camera.light, a_camera.descriptor, boards->lights->sceneFrame);
 		else

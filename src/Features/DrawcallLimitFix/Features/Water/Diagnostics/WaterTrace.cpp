@@ -467,7 +467,7 @@ namespace DCLF::Features::Water::Trace
 			general += "- Game time stood: the game was paused, so nothing here says why the water is still.\n";
 		else {
 			if (clock.rows > 1 && !clock.moved)
-				general += "- The water clock stood, so no normal map scrolls. In native, updates.csv says what each water update did.\n";
+				general += "- The water clock stood, so no normal map scrolls. updates.csv says what each water update did.\n";
 			if (timer.rows > 1 && !timer.moved)
 				general += "- The engine's reflection timer stood, so flowing water does not move.\n";
 			else if (shown.rows > 1 && !shown.moved)
@@ -485,7 +485,7 @@ namespace DCLF::Features::Water::Trace
 		           RunText("Reflection timer, moves flowing water", timer) + RunText("Reflection timer as drawn", shown);
 		summary += fmt::format("{} materials, {} flowing objects. {}\n", state.materials.size(), flowObjects, state.flow);
 		if (state.updates.empty())
-			summary += "Water updates: none recorded. Only native records them; in the other modes the engine runs them itself.\n";
+			summary += "Water updates: none recorded.\n";
 		else {
 			summary += "Water updates:";
 			for (std::size_t i = 0; i < outcomes.size(); ++i)

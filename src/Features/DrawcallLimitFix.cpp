@@ -1,5 +1,5 @@
 // The feature shell: install, the engine hook thunks and their installation, the menu toggle and the settings UI.
-// Lifecycle points forward to Draws/FrameDriver on the render thread.
+// Lifecycle points forward to SceneRenderer/Render/FrameDriver, whose game half runs on the game thread and render half on the render thread.
 #include "DrawcallLimitFix.h"
 #include "DrawcallLimitFix/Diagnostics/Capture/CaptureSections.h"
 #include "Snapshot/PrecipitationOcclusion.h"
@@ -99,7 +99,7 @@ namespace
 		return SceneRenderer::Engine::Supported();
 	}
 
-	// The render graph's frame and native frame call DCLF through these, set before any frame runs.
+	// The render graph's frame and CS's frame call DCLF through these, set before any frame runs.
 	[[maybe_unused]] const bool clientHooksSet = [] {
 		RenderGraph::Frame::Driver::wantsWideBackground = [] {
 			return globals::features::drawcallLimitFix.loaded && globals::features::drawcallLimitFix.WantsWideBackground();
@@ -326,7 +326,7 @@ void DrawcallLimitFix::PostPostLoad()
 void DrawcallLimitFix::SetupResources()
 {
 	// On D3D12 DCLF draws with pulled builds and plain indirect draws only. Anything without a D3D12 port is turned off
-	// by the switches native sets, each named in its log line.
+	// by the switches CS sets, each named in its log line.
 	const bool d3d12 = ::RenderGraph::Backend::IsD3D12();
 	auto& graph = RenderGraphRuntime::Get();
 	if (graph.IsActive())
@@ -413,7 +413,7 @@ void DrawcallLimitFix::WatchScenePump()
 {
 	// Every game frame posts its inputs to the scene pump, and a pass for them ends a frame or two behind. Inputs left with no pass ending
 	// for long means the pump stopped, so the builder would never publish again. That is fatal. The lag is measured from the newest
-	// posted step, not the render's: a repeated render (native while the game is paused or unfocused) takes a scene step of its own but
+	// posted step, not the render's: a repeated render (while the game is paused or unfocused) takes a scene step of its own but
 	// posts nothing, so it owes no pass. The bound is time, not frames, and leaves room for a slow pass at a load.
 	constexpr auto kLagTime = std::chrono::seconds(30);
 	const auto frame = SceneRenderer::Scene::FrameView::Get().PostedStep();
@@ -551,7 +551,7 @@ void DrawcallLimitFix::DepthPassDrawn()
 {
 	SceneRenderer::RenderThreadBudget::Hook budget(SceneRenderer::RenderThreadBudget::Site::ZPrepass);
 	// The world's depth draws are done and its camera is still current. The kPOST_ZPREPASS_COPY at the end of the pass will include
-	// DCLF's objects, and first-person depth goes in after the world's as it does natively, so nothing needs refreshing.
+	// DCLF's objects, and first-person depth goes in after the world's, so nothing needs refreshing.
 	SceneRenderer::FrameDriver::Get().DepthCommitted();
 }
 
@@ -566,14 +566,14 @@ namespace
 void DrawcallLimitFix::Hooks::Preflight()
 {
 	// Chained, so another plugin's target, such as Terrain Blending's or ShadowBoost's, runs before or around DCLF's thunk. The depth
-	// pass and the first call are skipped on native paths, and a hook there with them.
+	// pass and the first call are never called, and a hook there with them.
 	// DCLF cannot run without any of these: the depth pass, the frame's start, and Main::Update's entry.
 	SceneRenderer::HookSites::RequireSkippingCall("Main::Draw's depth pass call", DepthPassSite(), "while CS draws the game");
 	SceneRenderer::HookSites::RequireSkippingCall("Main::Draw's first call", ScenePhaseSite(), "while CS draws the game");
-	// On frames DCLF drew the mask the engine's call is skipped, and any hook another plugin put there with it. Skylighting, which
+	// DCLF draws the mask, so the engine's call is skipped, and any hook another plugin put there with it. Skylighting, which
 	// drives the mask itself, takes the call instead.
 	if (!globals::features::skylighting.loaded)
-		SceneRenderer::HookSites::RequireSkippingCall("Main::Draw's precipitation mask call", PrecipitationMaskSite(), "on frames DCLF drew the mask");
+		SceneRenderer::HookSites::RequireSkippingCall("Main::Draw's precipitation mask call", PrecipitationMaskSite(), "while CS draws the game");
 }
 
 void DrawcallLimitFix::Hooks::Install()
@@ -598,7 +598,7 @@ void DrawcallLimitFix::Hooks::Install()
 	}
 	// The game update is over at its capture, so a detach still waiting for a re-attach is a removal. Pushed on the game thread.
 	Snapshot::RegisterCapture([](Snapshot::Builder&) { SceneRenderer::SceneTracker::Get().PushHeldDetaches(); });
-	// Native: the water port's game values, after the water update the capture ran.
+	// The water port's game values, after the water update the capture ran.
 	Snapshot::RegisterCapture(&DCLF::Features::Water::Port::CaptureGame);
 	logger::info("[DCLF] Native pass hooks installed");
 }

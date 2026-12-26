@@ -20,7 +20,7 @@ namespace DCLF::Features::Lod::LodGates
 {
 	// LOD gates hold the engine's LOD swaps until DCLF has the new blocks ready, so no frame shows a hole.
 	// A swap hides the incoming blocks and steals the outgoing ones so the engine does not release them.
-	// When the scene publishes claims that cover the incoming blocks, the render thread calls Flip to show them
+	// When the scene publishes claims that cover the incoming blocks, the game half calls Flip to show them
 	// and hide the outgoing. The next LOD drain then releases the outgoing through the engine's own functions.
 	// Each gate's state is one atomic. Flip and forced releases race by compare-exchange, and DCLF adds no lock.
 
@@ -48,7 +48,7 @@ namespace DCLF::Features::Lod::LodGates
 	bool Vetoes(const void* a_object);
 
 	/**
-	 * @brief Render thread. Shows the incoming blocks, hides the outgoing and queues their release for the next LOD drain.
+	 * @brief Game thread, in the game half. Shows the incoming blocks, hides the outgoing and queues their release for the next LOD drain.
 	 * Returns false for a gate that was already force-released or is unknown.
 	 */
 	bool Flip(std::uint64_t a_token);

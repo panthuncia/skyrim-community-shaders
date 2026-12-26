@@ -1,7 +1,6 @@
 // The water port's pure functions: BSWaterShader's SetupTechnique, SetupMaterial and SetupGeometry, and GetRenderPasses.
 // SE 1.5.97 and AE 1.6.1170 compute the same.
 // Each value is computed in the engine's operation order, so the results match the engine's bit for bit.
-// CS compiles with /fp:fast, which may reorder float math, so this file asks for precise semantics.
 
 #include "Features/DrawcallLimitFix/Features/Water/Port/WaterPort.h"
 

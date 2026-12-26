@@ -25,7 +25,7 @@ namespace DCLF::Features::Shadows::Sun
 		static constexpr std::uint32_t kMaxCascades = 4;
 
 		/**
-		 * @brief The view camera the cascades were fitted to, and the fit's own values. Native's render side reads them to fit the
+		 * @brief The view camera the cascades were fitted to, and the fit's own values. The render side reads them to fit the
 		 * cascades again to the camera it draws with (Native::RefitSun).
 		 */
 		struct Fit

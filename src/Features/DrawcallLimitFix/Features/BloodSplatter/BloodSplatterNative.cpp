@@ -214,7 +214,7 @@ namespace DCLF::Features::BloodSplatter
 		namespace Pipeline = ::RenderGraph::Engine::Pipeline;
 
 		// SetupTechnique's blend modes: the splatter multiplies the frame (DEST_COLOR, ZERO), the flare adds (ONE, ONE). Depth and
-		// stencil are off. The write mask, fill, cull, bias and scissor are what the frame left set (observed: 1, 0, 1, 0, 0).
+		// stencil are off. The write mask, fill, cull, bias and scissor are what the frame left set.
 		constexpr std::uint32_t kSplatterBlend = 4, kFlareBlend = 5;
 		constexpr std::uint32_t kWriteMode = 1, kFill = 0, kCull = 1;
 		// SetupGeometry's and SetupTechnique's samplers: CLAMP, LINEAR.

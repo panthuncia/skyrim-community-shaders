@@ -1,4 +1,4 @@
-// Publishing flips on the scene lane, and releasing them on the render thread when a frame installs them.
+// Publishing flips on the scene lane, and releasing them on the game thread, in the game half, when a frame installs them.
 
 #include "Features/DrawcallLimitFix/Features/Lod/LodGateComponent.h"
 #include "Features/DrawcallLimitFix/Features/Lod/LodGates.h"
@@ -11,7 +11,7 @@ namespace DCLF::Features::Lod::Gates
 {
 	namespace
 	{
-		ReleaseStats releaseStats;  // render thread
+		ReleaseStats releaseStats;  // game thread, in the game half
 	}
 
 	ReleaseStats& Releases() { return releaseStats; }

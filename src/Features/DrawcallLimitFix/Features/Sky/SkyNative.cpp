@@ -635,7 +635,7 @@ namespace DCLF::Features::Sky::Native
 				c.pParams[0] = a_technique == 6 && !a_object.fadeSecond ? 1.0f - a_object.blendValue : a_object.blendValue;
 				std::memcpy(c.texCoordOff, a_frame.sky.cloudOffsets.data() + 2u * a_object.cloudLayer, sizeof(c.texCoordOff));
 			}
-			// The MoonAndStarsMask and SunOcclude pixel shaders declare no PParams (the capture reads it as zero, and Sky.hlsl does not read it).
+			// The MoonAndStarsMask and SunOcclude pixel shaders declare no PParams, and Sky.hlsl does not read it there.
 			c.pParams[1] = type == 6 || type == 1 || a_technique == 2 || a_technique == 0 ? 0.0f : a_frame.skyScale;
 			c.vertexRef = latched.vertexRef;
 			c.indexRef = latched.indexRef;
@@ -740,7 +740,7 @@ namespace DCLF::Features::Sky::Native
 		const void* base = Engine::At<const void*>(a_property, kBaseTexture);
 		const void* blend = Engine::At<const void*>(a_property, kBlendTexture);
 		// A layer only the new weather has holds the null texture as its base and fades in with its second one. The property's own flag for
-		// that (+0xBE) is set by GetRenderPasses, which does not run for a sky drawn natively.
+		// that (+0xBE) is set by GetRenderPasses, which does not run for a sky CS draws.
 		out.fadeSecond = base == Engine::Global<const void*>(Address::kNullTexture);
 		out.hasBase = base != nullptr;
 		out.hasBlend = blend != nullptr;
@@ -864,7 +864,7 @@ namespace DCLF::Features::Sky::Native
 		/**
 		 * @brief An NiBillboardNode above sky objects, as the game half took it: its world before the turn (0x140d3e650 rebuilds it from
 		 * the parent's world and its local) and its face mode. The engine turns it to the camera in the cull (NiBillboardNode::OnVisible),
-		 * which native does not run, so native's draws turn its leaves to their view's camera (Turn).
+		 * which does not run, so the draws turn its leaves to their view's camera (Turn).
 		 */
 		struct Billboard
 		{
@@ -1161,8 +1161,7 @@ namespace DCLF::Features::Sky::Native
 			std::vector<FacePass> passes;
 			// The sky-object effects in view, in registration order.
 			std::vector<const RootObject*> effects;
-			// The main camera's cull registers every sky object that is not hidden, whatever its bound (parity: the engine's main
-			// accumulator held exactly these). A face tests each object's bound.
+			// The main camera's cull registers every sky object that is not hidden, whatever its bound. A face tests each object's bound.
 			bool noBounds = false;
 
 			/** @brief An always-drawn object skips its own bound test; its children test theirs (as the engine's cull does). */

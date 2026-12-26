@@ -19,7 +19,7 @@ namespace DCLF::Screen
 		float Texel(const Picture& a_picture, std::size_t a_index, std::size_t a_channel)
 		{
 			const auto half = a_picture.texels[a_index * 4 + a_channel];
-			// Infinite and not-a-number, by the bits: the build's fast float model folds isfinite away.
+			// Infinite and not-a-number, by the bits.
 			return (half & 0x7C00) == 0x7C00 ? 0.0f : DirectX::PackedVector::XMConvertHalfToFloat(half);
 		}
 

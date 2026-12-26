@@ -11,8 +11,8 @@
 
 namespace DCLF::Integrations::DynamicCubemaps
 {
-	// t31: the environment cubemap.
 	inline constexpr std::uint32_t kReflectionsRegister = 30;
+	// t31: the environment cubemap.
 	inline constexpr std::uint32_t kEnvironmentRegister = 31;
 
 	Api::Feature Integration();

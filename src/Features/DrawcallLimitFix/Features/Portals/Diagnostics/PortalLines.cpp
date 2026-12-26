@@ -11,6 +11,6 @@ namespace DCLF::Features::Portals
 		if (!RoomVisibility::Installed())
 			return;
 		const auto a = RoomVisibility::Take();
-		logger::info("[DCLF] room visibility (T7f checklist item 3): {} calls answered by DCLF's VisibleSet, {} by the engine (DCLF off, or no set yet)", a.dclf, a.engine);
+		logger::info("[DCLF] room visibility: {} calls answered by DCLF's VisibleSet, {} by the engine (DCLF off, or no set yet)", a.dclf, a.engine);
 	}
 }

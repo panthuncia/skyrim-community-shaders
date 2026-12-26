@@ -37,7 +37,7 @@ namespace DCLF::Features::FirstPerson
 	namespace
 	{
 		// Recomputes Main::Draw's first-person flag (cVar23, AE 0x1406444b0). The root's bit is the update's snapshot's, taken before
-		// the water update hides the root (native runs that update in the capture). The camera check reads the current state at
+		// the water update hides the root (which runs in the capture). The camera check reads the current state at
 		// PlayerCamera +0x28, not the free camera at +0xD0. Game half.
 		bool FirstPersonLatch()
 		{

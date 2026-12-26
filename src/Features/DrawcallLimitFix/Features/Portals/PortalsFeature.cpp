@@ -32,10 +32,10 @@ namespace DCLF::Features::Portals
 		constexpr std::uintptr_t kSetupBeforeWalk = 0x6E;
 
 		/**
-		 * The engine's main camera walk in native. Its products are covered: CS answers Main::IsRoomVisible from PortalViews, native
-		 * builds no scene lists from the walk's map, the list processes take the camera in the game half, and WriteCameraRoom keeps the
-		 * camera's room for the sky. So native skips the walk, and the world bound refreshes of the rooms (in the setup) and of the cells' multibound nodes (in the walk's function)
-		 * that race the overlapped tail's writers. The rest runs as before: the occluder resets, the planes' judgement (AE 106380),
+		 * The engine's main camera walk. Its products are covered: CS answers Main::IsRoomVisible from PortalViews and builds no scene
+		 * lists from the walk's map, the list processes take the camera in the game half, and WriteCameraRoom keeps the camera's room for the
+		 * sky. So the walk is skipped, and the world bound refreshes of the rooms (in the setup) and of the cells' multibound nodes (in the walk's function)
+		 * that race the overlapped tail's writers. The rest runs: the occluder resets, the planes' judgement (AE 106380),
 		 * the frustums, the multibound results the tree loop reads, the land fade ramp and the distant objects' cull.
 		 */
 		namespace EngineWalk

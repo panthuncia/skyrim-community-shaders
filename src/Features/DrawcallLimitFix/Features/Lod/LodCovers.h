@@ -25,7 +25,7 @@ namespace DCLF::Features::Lod::Covers
 	/** @brief Main thread, at install: the engine hooks. */
 	void Install();
 
-	/** @brief Render thread. The installed publications draw a_token's cover, so its LOD can go from the next game update on. */
+	/** @brief Game thread, in the game half. The installed publications draw a_token's cover, so its LOD can go from the next game update on. */
 	void NoteDrawn(std::uint64_t a_token);
 
 	/** @brief A report window's counts. */

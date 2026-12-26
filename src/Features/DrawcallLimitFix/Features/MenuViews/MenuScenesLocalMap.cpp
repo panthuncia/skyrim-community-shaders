@@ -1,4 +1,4 @@
-// The local map's scene for CS (LocalMapRenderer::Render, AE 16335 at 0x140242e00, SE 16094): its camera and roots as the render reads
+// The local map's scene for CS (LocalMapRenderer::Render, AE 16335, in 1.6.1170 at 0x140242e00, SE 16094): its camera and roots as the render reads
 // them, CS's visibility for its ortho camera (DCLF's SIMD sphere cull, no engine cull), and the pass each visible geometry makes.
 
 // volk must precede every Vulkan header in this translation unit.
@@ -91,7 +91,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			if (auto* sky = worldSpace ? worldSpace->GetSkyCell() : nullptr; sky && sky->cellState == RE::TESObjectCELL::CellState::kAttached)
 				AddCell(sky, land, scene.roots);
 		}
-		// The main camera's portal graph list. Native skips the walk that binds the graph to the first list process's entry, so it is
+		// The main camera's portal graph list. CS skips the walk that binds the graph to the first list process's entry, so it is
 		// read from the scene node.
 		if (auto* sceneNode = Global<std::byte*>(Engine::Address::kShadowSceneNode))
 			if (auto* graph = At<std::byte*>(sceneNode, kSceneNodeGraph)) {
@@ -343,7 +343,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			return false;
 		}
 		const auto& object = a_facts.object;
-		// The local map's pass: LOD with normal texture coordinates, +1 with vertex colours. Observed: the engine's local map passes carry
+		// The local map's pass: LOD with normal texture coordinates, +1 with vertex colours. The engine's local map passes carry
 		// no Reflections or Cubemap bit, whatever the property's flags 0x40 and 0x4000.
 		const std::uint32_t descriptor = 0x4802u + (((object.vertexDescLow >> 0x16) & 0x3Cu) ? 1u : 0u);
 		a_out.descriptor = descriptor;
@@ -359,7 +359,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		PutRows(rows.psTechnique, c.psTechnique);
 		PutRows(rows.psMaterial, c.psMaterial);
 		PutRows(rows.psGeometry, c.psGeometry);
-		// Observed: the local map's water draws find TextureProj (PS b2 c0-c3) zero; LOD's pixel stage reads none of it.
+		// The local map's water draws find TextureProj (PS b2 c0-c3) zero; LOD's pixel stage reads none of it.
 		for (std::uint32_t r = 0; r < 4; ++r)
 			for (std::uint32_t i = 0; i < 4; ++i)
 				c.psGeometry[r][i] = 0.0f;

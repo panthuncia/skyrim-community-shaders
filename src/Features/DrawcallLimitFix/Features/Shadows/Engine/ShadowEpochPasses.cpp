@@ -269,7 +269,7 @@ namespace SceneRenderer::Draws
 
 	/**
 	 * @brief Draws each view's culled sequences into its slice and viewport.
-	 * The engine cleared the shadow map slices before this pass. The engine's occlusion mask target is cleared here.
+	 * The shadow map slices are cleared before this pass (ClearSlice). The engine's occlusion mask target is cleared here.
 	 */
 	class ShadowViewPass final : public org::TypedRenderGraphPass<ShadowViewPass, ShadowPrepared, ShadowPassBindings>
 	{
@@ -355,8 +355,8 @@ namespace SceneRenderer::Draws
 				begin.height = view.height;
 				begin.minDepth = view.minDepth;
 				begin.maxDepth = view.maxDepth;
-				// The engine's casters are already in the slice, so load, add and store. The engine's mask target has no clear
-				// before this pass, so it starts cleared to the far plane.
+				// The slice is already cleared, so load and store. The engine's mask target has no clear before this pass, so it starts
+				// cleared to the far plane.
 				auto& depth = depths[i];
 				depth.dsv = a_recording.View(a_bindings.depthViews[view.target][view.slice]);
 				const bool clear = IsOcclusionTarget(view.target) && Extensions::ClearsOcclusionMap(view.target - kFirstOcclusionTarget);

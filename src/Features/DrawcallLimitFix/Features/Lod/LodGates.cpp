@@ -1,5 +1,5 @@
 // LOD gates. The swap thunks and detours run on the engine's LOD threads under the terrain manager's lock.
-// The show veto table is read lock-free from any thread. Flip runs on the render thread.
+// The show veto table is read lock-free from any thread. Flip runs on the game thread, in the game half.
 #include "Features/DrawcallLimitFix/Features/Lod/LodGates.h"
 #include "Features/DrawcallLimitFix/Features/Lod/LodEngine.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
@@ -30,7 +30,7 @@ namespace DCLF::Features::Lod::LodGates
 {
 	namespace
 	{
-		// Engine layouts, the same on AE 1.6.1170 and SE 1.5.97.
+		// Engine layouts, the same on AE 1.6.1170 and SE 1.5.97. The addresses below are AE 1.6.1170's.
 		// Quadtree node (0x50 bytes): +0x08 terrain handle, +0x10 object handle, +0x18 tree handle,
 		// +0x20/+0x28 the map's fixed-level terrain/object handles, +0x30 four children, +0x40 flags.
 		// Handle: +0x0C state (bits 0x70000000) and references, +0x28 the block.
@@ -183,7 +183,7 @@ namespace DCLF::Features::Lod::LodGates
 		{
 			kFree = 0,
 			kOpen = 1,
-			kFlipping = 2,  // the render thread is writing the flip's app-cull bits
+			kFlipping = 2,  // Flip is writing the flip's app-cull bits
 			kFlipped = 3,
 			kForced = 4,
 			kReleased = 5,
@@ -226,7 +226,7 @@ namespace DCLF::Features::Lod::LodGates
 			}
 		};
 
-		// Gates are reused, never freed, so a stale pointer still reads a valid word. The render thread reads the
+		// Gates are reused, never freed, so a stale pointer still reads a valid word. Flip reads the
 		// vectors only while it holds the gate in Flipping. The engine side writes them only outside that window.
 		struct Gate
 		{
@@ -334,7 +334,7 @@ namespace DCLF::Features::Lod::LodGates
 		};
 		org::runtime::PushStack<Opened, org::runtime::QueueTeardown::Leak> opened;
 
-		// Render thread only.
+		// Game thread, in the game half.
 		ankerl::unordered_dense::map<std::uint64_t, Gate*> renderGates;
 		std::size_t renderPruneMark = 256;
 
@@ -1084,7 +1084,7 @@ namespace DCLF::Features::Lod::LodGates
 		HookSites::NoteDetour("the LOD gates' map exit detour", MapExit::func.address());
 		HookSites::NoteDetour("the LOD gates' terrain cache flush detour", TerrainCacheFlush::func.address());
 		HookSites::NoteDetour("the LOD gates' object cache flush detour", ObjectCacheFlush::func.address());
-		logger::info("[DCLF] LOD gates (T6b5): {} call sites (the swaps', the initial loads', the early return's, the full rebuild's), the drain, the retirement and 6 forced paths' functions hooked", kCallSites.size());
+		logger::info("[DCLF] LOD gates: {} call sites (the swaps', the initial loads', the early return's, the full rebuild's), the drain, the retirement and 6 forced paths' functions hooked", kCallSites.size());
 	}
 
 	void CaptureGate(std::uint64_t a_token, std::span<RE::NiAVObject* const> a_incoming, std::span<RE::NiAVObject* const> a_outgoing)

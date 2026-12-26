@@ -1,6 +1,6 @@
 // The engine side of the LOD covers: finds the references that replace a cell's object LOD, and updates the LOD's segments when they are
 // drawn or about to detach. The covers change on the main thread, at a cell's attach and detach and at the main tick's idle point. The
-// terrain manager's update runs on a job too, which reads them under the terrain manager's lock.
+// terrain manager's update runs on a job too, which reads them under the terrain manager's lock. Addresses are AE 1.6.1170's.
 
 #include "Features/DrawcallLimitFix/Features/Lod/LodCovers.h"
 
@@ -82,7 +82,7 @@ namespace DCLF::Features::Lod::Covers
 		// The references the covers hold, for the holder census. Changed under the lock.
 		std::atomic<std::uint64_t> heldCount{ 0 };
 
-		// Counted under the lock, taken by the report on the render thread.
+		// Counted under the lock, taken by the report on the scene lane.
 		std::atomic<std::uint64_t> opened{ 0 }, drawn{ 0 }, detached{ 0 }, segmentUpdates{ 0 }, sumUs{ 0 }, maxUs{ 0 };
 
 		// BGSLargeRefData keeps, after its three maps and under its lock, each cell it loaded: when its LOD may hide, ~0 while references are loading.

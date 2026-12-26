@@ -25,7 +25,7 @@ namespace DCLF::Features::Shadows::Native
 	void SelectCasters();
 
 	/**
-	 * @brief Render side, in place of Main::RenderShadowMaps: each kept light's native shadow maps, from the adopted light set. A light
+	 * @brief Render side, in place of Main::RenderShadowMaps: each kept light's shadow maps, from the adopted light set. A light
 	 * whose views DCLF cannot draw casts no shadow; nothing reaches the engine's Render.
 	 */
 	void RenderShadowMaps();

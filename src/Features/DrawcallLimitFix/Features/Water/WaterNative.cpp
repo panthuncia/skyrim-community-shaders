@@ -1,7 +1,7 @@
 // The draws of the water DCLF does not claim (WaterNative.h). Render thread.
 // The engine functions this follows (AE 1.6.1170): RenderBatches 0x1414b4fe0, its technique walk 0x1414f37c0 and group step
 // 0x1414f39c0, the pass draw 0x1414f3dc0, BSWaterShader::SetupTechnique 0x1414e0df0 and SetupGeometry 0x1414e1890 (which also
-// binds the textures). The constants are the water port's (Port/WaterPort.h), which the parity observer matched bit for bit.
+// binds the textures). The constants are the water port's (Port/WaterPort.h).
 
 // volk must precede every Vulkan header in this translation unit.
 #include <rhi_interop_vulkan.h>

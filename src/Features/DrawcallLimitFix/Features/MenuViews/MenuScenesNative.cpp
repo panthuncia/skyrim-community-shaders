@@ -1,6 +1,6 @@
-// The native menu scenes' draws: what a menu scene's Lighting draws bind,
+// The menu scenes' draws: what a menu scene's Lighting draws bind,
 // computed by CS from the menu's scene graph, its scene node's lights and camera, through DCLF's ports (EvaluateTechnique,
-// MaterialPort, GeometryPort) and Light Limit Fix's light rows. No engine setup function runs.
+// MaterialPort, GeometryPort) and Light Limit Fix's light rows. No engine setup function runs. Addresses are AE 1.6.1170's.
 
 // volk must precede every Vulkan header in this translation unit.
 #include <DirectXTex.h>
@@ -247,8 +247,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 	 * @brief The scene node's shadow lights' dimmers as MistMenu's shadow render leaves them (scheme 4 with iLoadingMenuShadowLightFlags set,
 	 * FUN_140973210): for each active shadow light in order, until four were visible, the camera update (vtable +0x80, AE 0x14151b620) sets
 	 * it to 1 when the light's bound sphere is in the camera's frustum and, for a light that fades by distance, (d^2 - r^2) times the
-	 * camera's LOD adjust is below the shadow fade distance (SE 528316, AE 415264); else to 0. CS draws no shadow map for an owned render;
-	 * only the dimmer, which the light rows read, is the render's.
+	 * camera's LOD adjust is below the shadow fade distance (SE 528316, AE 415264); else to 0.
 	 */
 	std::vector<std::pair<const RE::BSLight*, float>> ShadowLightDimmers(const RE::UI3DSceneManager& a_manager, const RE::NiCamera& a_camera)
 	{
@@ -572,8 +571,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 						if (written[r][i] != 0.0f)
 							c.psGeometry[r][i] = rows[r][i];
 			}
-			// The local map's land draws find the graphics state's default height map in t6 and t14 (observed in every one; the ORG build reads
-			// neither: no parallax layer, no shadows).
+			// The local map's land draws find the graphics state's default height map in t6 and t14. The ORG build reads neither.
 			if (a_in.localMap) {
 				for (const std::uint32_t slot : { 6u, 14u })
 					if (!((a_out.record.textureWritten >> slot) & 1)) {
@@ -1173,7 +1171,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 				float* texcoord = Variable(vs2, vsLayout, Effects::kEffectVSTexcoordOffsetMembrane);
 				const std::array<float, 4> transform = a_holes ? a_facts.textureTransform : std::array<float, 4>{ data.uOffset, data.vOffset, data.uScale, data.vScale };
 				std::ranges::copy(transform, texcoord);
-				// PosAdjust: the camera offset's z, then the fade node's bound bottom and height.
+				// PosAdjust: the fade node's bound bottom and height, then the camera offset's z.
 				const auto& bound = *a_facts.fadeBound;
 				float* posAdjust = Variable(vs2, vsLayout, Effects::kEffectVSPosAdjust);
 				posAdjust[0] = bound.center.z - bound.radius;
@@ -1905,7 +1903,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			if (group == 2)
 				state.depthBias = DecalDepthBiasMode(1, a_in.closestPoint);
 			// A blended decal (hint 3) draws in the membrane group's state (FUN_1414b3d50): depth tested, not written, bias mode 10, one
-			// more with the closest point sort. Checked against the engine's draws of a loading model's face paint, brows and hairline.
+			// more with the closest point sort.
 			// A block-out host is in the hosts' group instead, with depth written and no bias.
 			if (group == 3 && !CutsHoles(Native::FactsOf(a_geometry))) {
 				state.depth = 1;
@@ -2163,7 +2161,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		struct NativeState
 		{
 			std::uint64_t renders = 0;
-			std::array<bool, 8> schemesLogged{};  // a scheme's first native render with passes is logged
+			std::array<bool, 8> schemesLogged{};  // a scheme's first render with passes is logged
 			std::array<std::uint64_t, 8> schemeRenders{};
 			std::uint64_t building = 0;         // draws left out while their programs build
 			std::uint64_t streaming = 0;        // draws left out while a texture streams in
@@ -2450,7 +2448,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 	void QueueLocalMapPrograms()
 	{
 		// The engine's shader objects pass through EngineDrawPrograms::Get, which reads only the key. Before the engine has made them (CS's
-		// setup can come first), the queue waits for the first native menu scene render, which comes before any local map.
+		// setup can come first), the queue waits for the first menu scene render, which comes before any local map.
 		const RE::BSShader* utility = RE::BSUtilityShader::GetSingleton();
 		const RE::BSShader* lighting = LightingShader();
 		const RE::BSShader* waterShaderObject = WaterShader();
@@ -2494,7 +2492,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		// The fog of war's overlay (model space normals and vertex colours).
 		queue(View::LocalMapFog, Shader::Utility, ShadowMask::Native::VertexDescriptorOf(UtilityShaderDecl(0x1000ull | 0x20'0000'0000ull) | static_cast<std::uint32_t>(UF::LocalMapFogOfWar)),
 			Family::DefineStage::Vertex, 0, DrawState{ .write = 8, .depth = 0, .cull = 0, .stencil = 0 });
-		// The land: MTLand and MTLandLODBlend with vertex colours, True PBR and glint, in the Linear Lighting variant. Landscape Seams is a
+		// The land: MTLand and MTLandLODBlend with vertex colours, True PBR and glint, in the plain variant. Landscape Seams is a
 		// runtime branch, so it names no program of its own.
 		using LF = SIE::ShaderCache::LightingShaderFlags;
 		for (const std::uint32_t technique : { 8u, 19u })

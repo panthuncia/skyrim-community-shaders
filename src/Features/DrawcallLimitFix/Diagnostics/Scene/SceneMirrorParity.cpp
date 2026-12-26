@@ -1,4 +1,4 @@
-// Mirror record parity. The render thread captures a slice of tracked objects live at frame start, and the next pass compares
+// Mirror record parity. The game half captures a slice of tracked objects live, and the next pass compares
 // it with the mirror after its events. A differing field is "evented" when a value-less event named the object since its last
 // capture, "late" when the next batch names it, and "missed" when nothing does, meaning a writer no hook sees.
 
@@ -213,8 +213,8 @@ namespace DCLF::Diagnostics
 
 		void PostProbeRequest(const Scene::Coordinator& a_store)
 		{
-			// The next slice of tracked objects, asked of the render thread once a frame, one at a time. The request holds each geometry,
-			// since its entry may let go before the capture. The render thread drops the references.
+			// The next slice of tracked objects, asked of the game half once a frame, one at a time. The request holds each geometry,
+			// since its entry may let go before the capture. The game half drops the references.
 			auto& m = SceneDiagnostics().mirror;
 			const auto& tracked = V::tracked(a_store);
 			const std::uint32_t sceneFrame = V::sceneFrame(a_store);
@@ -283,7 +283,6 @@ namespace DCLF::Diagnostics
 
 		void OnProbePoint(const On<ScenePoint::MirrorProbePoint>&)
 		{
-			// Render thread, frame start.
 			PlayerParity::NameOffenders();
 			auto& m = SceneDiagnostics().mirror;
 			// Take the newest slice and drop older ones with their references.
