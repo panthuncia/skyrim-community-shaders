@@ -14,8 +14,8 @@
 * Rows count on request only. No holder keeps a counter for the census: a count reads container sizes at the side's safe
 * point, so it never races the holder and costs nothing in between.
 *
-* Load and World are scopes with epochs. A row bound to a scope names its end: the function that lets go of its holds, the side it runs
-* on and its place in EndOrder. End runs the Game side's ends; the render side and the scene lane run theirs at their next safe point
+* Load and World are scopes with epochs. A row bound to the world names its end: the function that lets go of its holds, the side it runs
+* on and its place in EndOrder. No row is bound to a load, whose epochs only count the loads. End runs the Game side's ends; the render side and the scene lane run theirs at their next safe point
 * (RunEnds). After a world's end every side records that it ran its ends, then the settle check counts
 * the World rows every 30 main-thread ticks until all read zero ("[HOLDERS] world N released in F frames") or 600 render frames
 * passed ("[HOLDERS] held past world end: <row> ..."). The test runs fail on the second line.
@@ -28,7 +28,6 @@ namespace Snapshot::Holders
 	enum class Bound : std::uint8_t
 	{
 		Frame,    // until a render frame's GPU work is done; the retire lanes let go of them
-		Load,     // from a load's start to its settle
 		World,    // from the first world frame to the world's end
 		Record,   // as long as the scene mirror (or the engine object it keys) records the object
 		Process,  // caches, pools, persistent targets: never ended, so the row states its limit
@@ -95,8 +94,8 @@ namespace Snapshot::Holders
 		// The census writes it, and a steady check skips the row.
 		const char* varies = nullptr;
 		const char* holds = nullptr;  // what one item holds, for the reader of holders.json
-		// A World or Load row's end: what lets go of its holds when the scope ends, run on endSide in order. Rows that one end empties
-		// name the same function. A row bound to a scope with no end is logged as an error at the scope's end.
+		// A World row's end: what lets go of its holds when the world ends, run on endSide in order. Rows that one end empties
+		// name the same function. A World row with no end is logged as an error at the world's end.
 		void (*end)() = nullptr;
 		Side endSide = Side::Game;
 		EndOrder order = EndOrder::Default;
@@ -126,7 +125,7 @@ namespace Snapshot::Holders
 
 	/**
 	* @brief Any thread: counts every row and writes the table to a_file once every side has answered. A side that does not answer
-	* within two seconds is written as unanswered. A request while one is pending replaces its file. a_keep is let go once the file is
+	* within two seconds is written as unanswered. The main thread or the scene lane writes the file. A request while one is pending replaces it. a_keep is let go once the file is
 	* written or replaced.
 	*/
 	void RequestCensus(std::filesystem::path a_file, std::shared_ptr<const void> a_keep = {});

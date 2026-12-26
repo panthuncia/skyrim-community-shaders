@@ -10,7 +10,6 @@ rules apply to every holder, and what the checks below read.
 | Bound     | Lives                                          | Let go by                                |
 | --------- | ---------------------------------------------- | ---------------------------------------- |
 | `Frame`   | until a render frame's GPU work is done        | the release lanes                        |
-| `Load`    | from a load's start to its settle              | the row's end, at `End(Load)`            |
 | `World`   | from the first world frame to the world's end  | the row's end, at `End(World)`           |
 | `Record`  | as long as the scene mirror records the object | the mirror's let-go of that record       |
 | `Process` | caches, pools, persistent targets              | never ended, so the row states its limit |
@@ -44,7 +43,7 @@ holds, the end queues the release behind that job, and the row keeps counting th
    (`PushOwner`, `PushReferences`), from any thread: the last release of an engine object runs on the main thread.
 3. A scope's end comes from `Holders` only. Ask `Holders::Open(Scope::World)`, `Left`, or compare a stamp
    (`WorldStamp()` / `Current(stamp)`). Keep no "world ended" flag of your own.
-4. A `World` or `Load` row has an end. After the end, and whatever it queued, has run, the row counts zero.
+4. A `World` row has an end. After the end, and whatever it queued, has run, the row counts zero.
 5. A value handed between threads that belongs to a world carries the world stamp it was made in. The reader drops
    a value whose stamp is not current (`Fragment::stamp` on the scene post, `PublicationDeltas::stamp` on the
    publication log).
@@ -81,8 +80,8 @@ holds, the end queues the release behind that job, and the row keeps counting th
     ```
 
     - `count` runs on `side` and must be cheap: a container's size, no walk of the engine.
-    - A `World` or `Load` row names `end`, run on `endSide` in `order`. A row with no end is logged as an error at
-      the scope's end.
+    - A `World` row names `end`, run on `endSide` in `order`. A row with no end is logged as an error at
+      the world's end.
     - A `Process` row names `limit` (and `maxItems` when it is a count). If the row's count legitimately differs
       between two equal rounds (an allocator's layout, a time window, what is loaded now), say why in `varies`.
     - A release queue whose oldest entry can be identified sets `watch = true` and reports the entry in
