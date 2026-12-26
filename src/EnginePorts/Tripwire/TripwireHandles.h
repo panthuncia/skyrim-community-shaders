@@ -190,8 +190,7 @@ namespace RenderGraph::Engine::Tripwire
 		 * When a_caller is inside the function such a patch leads to, this is the patch's own caller, the next frame up the stack;
 		 * otherwise a_caller. A plugin's own call through its patch stays its own. Handle methods and OuterCaller judge by it. Where
 		 * the patches lead is worked out once per state of the two vtables and CS's methods there, and a call site's verdict once
-		 * per thread and state, so a repeat call from another plugin costs a check of the slots and a lookup. Any
-		 * thread.
+		 * per thread, so a repeat call from another plugin costs a lookup. Any thread.
 		 */
 		const void* ThroughPatches(const void* a_caller);
 

@@ -397,7 +397,7 @@ namespace RenderGraph::Engine::Tripwire
 			return map;
 		}
 
-		/** @brief One return address's verdict under one patch map: the hook its function is, and where it sat on the stack. */
+		/** @brief One return address's verdict: the hook its function is in the map of its first call, and where it sat on the stack. */
 		struct CallerVerdict
 		{
 			const void* caller = nullptr;
@@ -954,13 +954,12 @@ namespace RenderGraph::Engine::Tripwire
 		{
 			if (!a_caller || IsGameCode(a_caller) || IsOwnCode(a_caller))
 				return a_caller;
-			const PatchMap* const map = CurrentPatchMap();
-			if (map->hooks.empty())
-				return a_caller;
-			// A call site's verdict is worked out once per patch map, in this thread's cache.
+			// A call site's verdict is worked out once, in this thread's cache. A patch's code only runs once the patch is in place, so
+			// the first call from it finds the patch in the slots, and later calls need no check of them.
 			const auto address = reinterpret_cast<std::uintptr_t>(a_caller);
 			auto& verdict = t_verdicts[(address ^ (address >> 7)) % t_verdicts.size()];
-			if (verdict.caller != a_caller || verdict.map != map) {
+			if (verdict.caller != a_caller) {
+				const PatchMap* const map = CurrentPatchMap();
 				verdict = { a_caller, map, -1, 0 };
 				if (const auto function = FunctionStart(a_caller)) {
 					for (std::size_t i = 0; i < map->hooks.size(); ++i) {
@@ -991,7 +990,7 @@ namespace RenderGraph::Engine::Tripwire
 				patchCaller = above(static_cast<ULONG>(std::size(frames)));
 			if (!patchCaller)
 				return a_caller;
-			const auto& hook = map->hooks[verdict.hook];
+			const auto& hook = verdict.map->hooks[verdict.hook];
 			if (!GetPristine().logged[static_cast<std::size_t>(hook.kind)][hook.slot].exchange(true, std::memory_order_relaxed))
 				logger::info(
 					"[ORG] tripwire: {} vtable slot {} leads to {}, a patch by another plugin; a call through it is judged by the patch's "
