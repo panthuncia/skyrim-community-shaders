@@ -17,7 +17,6 @@
   "src/Features/DrawcallLimitFix/Integrations/AdvancedSkin/SkinMaterials.cpp": 1,
   "src/Features/ExtendedHorizon/WaterSkirt.cpp": 2,
   "src/Features/GrassCollision.cpp": 2,
-  "src/Features/GrassOptimizations/GrassMeshLibrary.h": 1,
   "src/Features/Skin.h": 3,
   "src/Features/UnifiedWater.h": 2,
   "src/Features/UnifiedWater/Flowmap.h": 1,

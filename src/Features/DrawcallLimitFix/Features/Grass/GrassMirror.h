@@ -57,7 +57,7 @@ namespace DCLF::Features::Grass
 		std::uint64_t operator()(const BucketKey& a_key) const noexcept;
 	};
 
-	/** @brief A bucket's material. The textures stay referenced while the bucket lives. */
+	/** @brief A bucket's material, of its full mesh. The textures stay referenced while the bucket lives. */
 	struct BucketSource
 	{
 		RE::NiPointer<RE::NiSourceTexture> diffuse, normal, rmaos, features0, features1, emissive, displacement;
@@ -69,6 +69,13 @@ namespace DCLF::Features::Grass
 		float pbrParams1[3]{}, pbrParams2[4]{}, pbrParams3[4]{}, pbrParams4[4]{};
 		float fuzzRoughness = -1.0f;
 		float displacementScale = 0.0f;
+	};
+
+	/** @brief The textures a tier's mesh is drawn with. The bucket's source holds them, or its LOD record (Bucket::lodMesh). Null for a map there is none of. */
+	struct TierTextures
+	{
+		const RE::NiSourceTexture *diffuse = nullptr, *normal = nullptr, *rmaos = nullptr, *features0 = nullptr, *features1 = nullptr, *emissive = nullptr,
+								  *displacement = nullptr;
 	};
 
 	/**
@@ -147,7 +154,7 @@ namespace DCLF::Features::Grass
 		bool resolved = false, failed = false;
 	};
 
-	/** @brief A bucket of shapes drawn alike. The depth commit resolves its texture bindings into the row. */
+	/** @brief A bucket of shapes drawn alike. The depth commit resolves its texture and sampler bindings into the rows. */
 	struct Bucket
 	{
 		BucketKey key;
@@ -156,14 +163,21 @@ namespace DCLF::Features::Grass
 		std::uint32_t shapes = 0;  // shape groups drawn in it
 		std::uint32_t total = 0;
 		std::array<const void*, GrassInstances::kTiers> meshes{};
+		struct Tier
+		{
+			TierTextures textures;
+			OwnedRow<GrassInstances::TextureRow> row;
+			std::uint32_t generation = ~0u;  // GpuTextures::Generation the row was bound in. The tier is drawn only in that one
+			bool bound = false;              // the row names the textures' current windows
+			bool reported = false;           // a texture it cannot have was reported
+		};
+		std::array<Tier, GrassInstances::kTiers> tiers;
 		// Shared with Grass Optimizations. The bucket holds the record's activeBuckets while it lives.
 		void* lodMesh = nullptr;
 		bool lodPending = false;
 		OwnedRow<GrassInstances::BucketRow> row;
-		std::uint32_t bindingGeneration = ~0u;           // GpuTextures::Generation the bindings were resolved in
-		bool bound = false;  // the bindings name the textures' current windows
+		std::uint32_t samplerGeneration = ~0u;  // GpuTextures::Generation the row's samplers were bound in
 		bool live = false;
-		bool reported = false;  // a texture it cannot have was reported
 	};
 
 	struct Stats

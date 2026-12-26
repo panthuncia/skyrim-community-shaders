@@ -61,6 +61,42 @@ namespace DCLF::Features::Grass
 			const float canopy = GrassLighting::GetCanopyHeight(a_source.boundCenter[2], a_source.modelRadius);
 			std::fill_n(a_row.canopyHeight, kTiers, canopy);
 		}
+
+		TierTextures SourceTextures(const BucketSource& a_source)
+		{
+			return { .diffuse = a_source.diffuse.get(),
+				.normal = a_source.normal.get(),
+				.rmaos = a_source.rmaos.get(),
+				.features0 = a_source.features0.get(),
+				.features1 = a_source.features1.get(),
+				.emissive = a_source.emissive.get(),
+				.displacement = a_source.displacement.get() };
+		}
+
+		// The textures of a tier with a LOD mesh: the mesh's own when it has a diffuse, since its UVs are made for that, else the full mesh's.
+		void SetLodTextures(Bucket& a_bucket, std::uint32_t a_tier, const ::GrassMeshLibrary::LODMaterial& a_material)
+		{
+			auto& tier = a_bucket.tiers[a_tier];
+			tier = {};
+			tier.textures = a_bucket.tiers[0].textures;
+			const auto* diffuse = a_material.diffuse.get();
+			if (!diffuse || diffuse == tier.textures.diffuse || !diffuse->rendererTexture || !diffuse->rendererTexture->resourceView)
+				return;
+			tier.textures = { .diffuse = diffuse };
+			if (!a_bucket.key.pbr)
+				return;
+			// The constants stay the full mesh's, so its flags say which maps are read.
+			if (!a_material.HasMaps(a_bucket.source.pbrFlags)) {
+				a_bucket.row.Plain().flags |= GrassInstances::kBucketNoMaps << a_tier;
+				return;
+			}
+			tier.textures.normal = a_material.normal.get();
+			tier.textures.rmaos = a_material.rmaos.get();
+			tier.textures.features0 = a_material.features0.get();
+			tier.textures.features1 = a_material.features1.get();
+			tier.textures.emissive = a_material.emissive.get();
+			tier.textures.displacement = a_material.displacement.get();
+		}
 	}
 
 	std::uint64_t BucketKeyHash::operator()(const BucketKey& a_key) const noexcept
@@ -263,6 +299,7 @@ namespace DCLF::Features::Grass
 			auto& bucket = buckets[slot];
 			bucket = Bucket{ .key = a_event.key, .source = std::move(a_event.source), .slot = slot, .live = true };
 			FillBucketRow(bucket.row.Plain(), bucket.key, bucket.source);
+			bucket.tiers[0].textures = SourceTextures(bucket.source);
 			bucket.meshes[0] = AddMeshUser(std::move(a_event.mesh));
 		}
 		auto& bucket = buckets[slot];
@@ -338,6 +375,7 @@ namespace DCLF::Features::Grass
 				source.vertexBuffer.copy_from(lod->vertexBuffer);
 				source.indexBuffer.copy_from(lod->indexBuffer);
 				bucket.meshes[tier] = AddMeshUser(std::move(source));
+				SetLodTextures(bucket, tier, lod->material);
 			}
 			bucket.lodPending = false;
 			--lodPending;

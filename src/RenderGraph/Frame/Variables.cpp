@@ -11,7 +11,6 @@
 	X(Extent3D)                     \
 	X(Upscaler)                     \
 	X(bool)                         \
-	X(TargetIdentity)               \
 	X(ShadowMapShape)               \
 	X(CubemapShape)                 \
 	X(HeightMapIdentity)            \

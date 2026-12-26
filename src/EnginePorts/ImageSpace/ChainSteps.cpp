@@ -21,6 +21,7 @@
 #include "SceneRenderer/EngineAccess/Family/EngineDrawFamily.h"
 #include "EnginePorts/Targets/DisplayFill.h"
 #include "EnginePorts/Textures/GpuTextures.h"
+#include "EnginePorts/UiTargets.h"
 #include "Features/PostProcessing.h"
 #include "Features/PostProcessing/ORGPostProcessing.h"
 #include "Features/Upscaling.h"
@@ -151,10 +152,10 @@ namespace RenderGraph::Engine::ImageSpace
 			}
 		}
 
-		/** @brief The registration's HDR scene texture while HDR is on, else kFRAMEBUFFER. */
+		/** @brief HDR Display's scene texture in a registration with HDR on, else kFRAMEBUFFER. */
 		std::int32_t FinalName()
 		{
-			return Chain().hdrTarget ? kHdrSceneOutput : static_cast<std::int32_t>(RE::RENDER_TARGET::kFRAMEBUFFER);
+			return Chain().hdr ? kHdrSceneOutput : static_cast<std::int32_t>(RE::RENDER_TARGET::kFRAMEBUFFER);
 		}
 
 		/** @brief The engine target the adapted luminance of a_parity replaces for a_levels luminance levels, or -1 for none. */
@@ -194,7 +195,7 @@ namespace RenderGraph::Engine::ImageSpace
 			if (!shape || !IS().on)
 				return std::nullopt;
 			const auto temporal = TemporalOf(a_values);
-			return ChainKey{ a_values.Get(Frame::Vars::DisplaySize()), Frame::Vars::WorldSize(a_values), a_values.Get(Frame::Vars::HdrOutputTarget()),
+			return ChainKey{ a_values.Get(Frame::Vars::DisplaySize()), Frame::Vars::WorldSize(a_values), Engine::UiTargets::With(a_values.Get(Frame::Vars::HdrEnabled())).hdr,
 				shape->luminanceLevels, shape->effects, shape->states, temporal.taa, temporal.taaWater, temporal.saoCs,
 				Engine::Targets::DisplayFill::WorldAtDisplaySize(a_values) && a_values.Get(Frame::Vars::UpscaleMethod()) <= Frame::Vars::Upscaler::TAA,
 				ORGPostProcessing::PostsScene(a_values) };
@@ -314,7 +315,7 @@ namespace RenderGraph::Engine::ImageSpace
 				RenderGraph::Fatal("ImageSpace", fmt::format("the texture {} is made like target {}, which has no import", a_name, index));
 			D3D11_RENDER_TARGET_VIEW_DESC view{};
 			if (index & kHdrSceneOutput)
-				view.Format = Chain().hdrFormat;
+				view.Format = Engine::UiTargets::With(true).sceneFormat;
 			else if (auto* rtv = REX::W32::AsReal(globals::game::renderer->GetRuntimeData().renderTargets[IndexOfName(index)].RTV))
 				rtv->GetDesc(&view);
 			else
@@ -808,9 +809,8 @@ namespace RenderGraph::Engine::ImageSpace
 			const auto display = ProgramInputs()->Get(Frame::Vars::DisplaySize());
 			chain.width = display.width;
 			chain.height = display.height;
-			// The key's HDR target, not the live one, so the registration matches the revision that switches it in.
-			chain.hdrTarget = a_key.hdr.id ? reinterpret_cast<ID3D11Texture2D*>(a_key.hdr.id) : nullptr;
-			chain.hdrFormat = static_cast<DXGI_FORMAT>(a_key.hdr.format);
+			// The key's, not the adopted value: the scene texture is one texel in a revision without HDR, so both have to switch in the same one.
+			chain.hdr = a_key.hdr;
 			chain.final = FinalName();
 			std::tie(chain.finalWidth, chain.finalHeight) = StepOutputExtent(StepTexture::Engine(chain.final), ImportOf(ImportOfName(chain.final)));
 			chain.levels = a_key.levels;
@@ -1276,11 +1276,6 @@ namespace RenderGraph::Engine::ImageSpace
 		return chain;
 	}
 
-	ID3D11Texture2D* ChainHdrTarget()
-	{
-		return Chain().hdrTarget;
-	}
-
 	std::uint8_t SlotGroup(std::uint32_t a_slot, bool a_ldr)
 	{
 		return static_cast<std::uint8_t>(a_ldr ? ChainGroup::kLdrSlot + (a_slot - 3) : ChainGroup::kPreSlot + a_slot);
@@ -1389,7 +1384,7 @@ namespace RenderGraph::Engine::ImageSpace
 			PublishedResources::Publish(*target.texture);
 		// Most steps follow the display size, but those that write kMAIN before the upscale have the world's size, so the render size is a
 		// dependency too. The ratios are none: the VL composite's render-size viewport is latched at each draw.
-		auto dependencies = Frame::DependsOn(Frame::Vars::DisplaySize(), Frame::Vars::RenderSize(), Frame::Vars::EngineTargetShapes(), Frame::Vars::HdrOutputTarget(), Frame::Vars::EngineImageSpace(), Frame::Vars::UpscaleMethod());
+		auto dependencies = Frame::DependsOn(Frame::Vars::DisplaySize(), Frame::Vars::RenderSize(), Frame::Vars::EngineTargetShapes(), Frame::Vars::HdrEnabled(), Frame::Vars::EngineImageSpace(), Frame::Vars::UpscaleMethod());
 		dependencies.push_back(ORGPostProcessing::PostsSceneDependency());
 		chain.group.Declare(kChainParts, dependencies, [](const Frame::Inputs& a_in) { return ChainKeyOf(a_in); },
 			[](ChainBuild& a_build) { BuildChainSteps(a_build); });

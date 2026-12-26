@@ -40,7 +40,7 @@ cbuffer GrassCullConstants : register(b0)
 // GrassLayout.h.
 static const uint kInstanceBytes = 32;
 static const uint kShapeRowBytes = 32;
-static const uint kBucketRowBytes = 224;
+static const uint kBucketRowBytes = 288;
 static const uint kFrameBytes = 12;  // GrassInstances::InstanceFrame, the wind halfs, then fade unorm16 and flags in the high 16, then the light number
 static const uint kLitInstances = 65536;
 static const uint kTiers = 3;
@@ -48,6 +48,7 @@ static const uint kBucketTierOne = 4;
 static const uint kBucketTierTwo = 8;
 static const uint kBucketWindStill = 16;
 static const uint kBucketUnderwater = 32;
+static const uint kBucketNoMaps = 512;  // shifted by the tier
 static const uint kFrameCollision = 4;
 static const uint kFrameSimpleShading = 8;
 static const uint kCullMidLod = 1;
@@ -290,9 +291,9 @@ void OcclusionSphere(uint4 a_raw0, uint4 a_raw1, float3 a_world, uint a_bucketBa
 	// The rotation's z column: rows (h4, h5, h6), (h8, h9, h10) and (h12, h7, h11).
 	const float3 up = float3(f16tof32(a_raw0.w & 0xFFFF), f16tof32(a_raw1.y & 0xFFFF), f16tof32(a_raw1.y >> 16));
 	// A negative canopy height marks a flat mesh, so the magnitude places the sphere.
-	const float canopyMid = 0.5 * abs(asfloat(buckets.Load(a_bucketBase + 200 + a_tier * 4)));
+	const float canopyMid = 0.5 * abs(asfloat(buckets.Load(a_bucketBase + 96 + a_tier * 4)));
 	a_centre = a_world + canopyMid * (1.0 + sizeVariance) * up;
-	a_radius = asfloat(buckets.Load(a_bucketBase + 216)) * max(1.0, abs(1.0 + sizeVariance)) * a_tightness;
+	a_radius = asfloat(buckets.Load(a_bucketBase + 92)) * max(1.0, abs(1.0 + sizeVariance)) * a_tightness;
 }
 
 // Counts the draw and writes the visible entry. Tiers 0 and 1 grow up from their base, tier 2 down from the end it shares with tier 1.
@@ -501,16 +502,16 @@ bool InActiveCollisionTile(ByteAddressBuffer a_draw, float2 a_viewXY, float a_re
 	// Frame values for the vertex stage, whatever occlusion says, since phase 2 reads the tier.
 	const float wavePeriod = asfloat(buckets.Load(bucketBase + 64));
 	const float basis = (localXY.x + localXY.y) * -0.0078125;
+	const uint bucketFlags = buckets.Load(bucketBase + 12);
 	uint flags = tier;
 	if (distSq < cull.CollisionDistSq) {
 		const float reach = (length(asfloat(buckets.Load3(bucketBase + 48))) + asfloat(buckets.Load(bucketBase + 60))) * max(1.0, abs(1.0 + sizeVariance));
 		flags |= InActiveCollisionTile(draw, dv.xy, reach) ? kFrameCollision : 0u;
 	}
-	flags |= cull.SimpleShadingPx > 0.0 && projPx < cull.SimpleShadingPx ? kFrameSimpleShading : 0u;
+	flags |= (cull.SimpleShadingPx > 0.0 && projPx < cull.SimpleShadingPx) || (bucketFlags & (kBucketNoMaps << tier)) != 0 ? kFrameSimpleShading : 0u;
 	RWByteAddressBuffer frames = ResourceDescriptorHeap[FrameIndex];
 	float2 wave = float2(WindScalar(basis, times.x * wavePeriod), WindScalar(basis, times.y * wavePeriod));
 	// Only normal grass takes the grass wind. Still ground cover gets none, with or without it; underwater grass keeps the engine's wave.
-	const uint bucketFlags = buckets.Load(bucketBase + 12);
 	if (bucketFlags & kBucketWindStill)
 		wave = 0.0;
 #ifdef GRASS_WIND

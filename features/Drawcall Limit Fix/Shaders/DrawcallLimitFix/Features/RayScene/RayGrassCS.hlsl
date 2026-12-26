@@ -61,7 +61,8 @@ static const uint kSurfacesActiveWord = 16, kSurfacesMissingWord = 24;
 // GrassLayout.h: DrawRow, then the strides and fields of the rows it names.
 static const uint kInstances = 0, kShapes = 8, kBuckets = 16, kMeshes = 24, kOwners = 32;
 static const uint kInstanceSlots = 56, kMaxDistSq = 256 + 28;
-static const uint kBucketBytes = 224, kMeshBytes = 48, kShapeBytes = 32, kInstanceBytes = 32;
+static const uint kBucketBytes = 288, kMeshBytes = 48, kShapeBytes = 32, kInstanceBytes = 32;
+static const uint kBucketTextures = 192;  // the full mesh's diffuse, then its layoutTexel
 static const uint kNone = 0xFFFFFFFFu;
 static const uint kBucketTruePbr = 1u << 0;
 
@@ -98,10 +99,10 @@ void WriteBucket(uint a_bucket)
 		object.Indices = DeviceLoad(uint2, DeviceRefAdd(mesh, 8), 8);
 		object.Layout = meshes[slot].Layout;
 		object.Flags = kRaySceneObjectCutout | kRaySceneObjectSways | (kRaySceneSurfaceGrass << kRaySceneObjectSurfaceShift);
-		object.Texture = Word(bucket, 32);
+		object.Texture = Word(bucket, kBucketTextures);
 		object.Sampler = Word(bucket, 36);
 		object.AlphaRef = asfloat(Word(bucket, 44));
-		const bool complex = !(Word(bucket, 12) & kBucketTruePbr) && object.Texture != 0 && Complex(object.Texture, Word(bucket, 92));
+		const bool complex = !(Word(bucket, 12) & kBucketTruePbr) && object.Texture != 0 && Complex(object.Texture, Word(bucket, kBucketTextures + 4));
 		object.Texcoord = float4(0.0f, 0.0f, 1.0f, complex ? 0.5f : 1.0f);
 		object.Geometry = kRaySceneGrassGeometry + slot;
 		object.Opacity = 1.0f;
@@ -137,7 +138,7 @@ void Place(uint a_slot, DeviceRef a_shape)
 	const DeviceRef bucket = DeviceRefAdd(Table(kBuckets), bucketIndex * kBucketBytes);
 	const uint slot = Word(bucket, 0);
 	RWStructuredBuffer<uint> frame = ResourceDescriptorHeap[FrameIndex];
-	if (slot == kNone || Word(bucket, 28) == 0 || Word(bucket, 32) == 0) {
+	if (slot == kNone || Word(bucket, 28) == 0 || Word(bucket, kBucketTextures) == 0) {
 		InterlockedAdd(frame[kWaitingInstancesWord], 1);
 		return;
 	}

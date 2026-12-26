@@ -6,7 +6,6 @@
 #include "Features/DynamicCubemaps/ORGDynamicCubemaps.h"
 #include "Features/ExponentialHeightFog/ORGExponentialHeightFog.h"
 #include "Features/HDRDisplay.h"
-#include "Features/HDRDisplay/ORGHDRDisplay.h"
 #include "Features/IBL/ORGIBL.h"
 #include "Features/PhysicalSky/ORGPhysicalSky.h"
 #include "Globals.h"
@@ -682,7 +681,7 @@ namespace RenderGraph::Engine::ImageSpace
 		if (a_name & kFlowMapOutput)
 			return FlowMapImport();
 		if (a_name & kHdrSceneOutput)
-			return ORGHDRDisplay::Get().GraphOf(ChainHdrTarget());
+			return Engine::UiTargets::With(true).sceneTarget;
 		if (a_name & kHdrUiOutput)
 			return Engine::UiTargets::With(true).hdrUi;
 		if (a_name & kDisplayTarget)

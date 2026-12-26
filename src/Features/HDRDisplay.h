@@ -88,9 +88,6 @@ public:
 	/** @brief Returns the HDR mode latched for the current rendered frame. */
 	bool IsHDREnabledForFrame() const { return hdrEnabledForFrame; }
 
-	/** @brief The texture the render graph's post chain ends in with HDR output on (the float16 HDR texture), or null without it. */
-	ID3D11Texture2D* PostChainTarget() const;
-
 	/**
 	 * @brief Before a Bink movie's tiles draw (BSMovie::DrawTiles) with HDR output on: asks the composite to clear the scene first, since
 	 * the movie draws into the UI texture. Nothing with HDR output off. The tile draw's detour calls it, and so does Bink's render-graph
