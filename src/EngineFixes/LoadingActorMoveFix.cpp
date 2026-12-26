@@ -38,9 +38,5 @@ namespace
 
 void LoadingActorMoveFix::Install()
 {
-	if (REL::Module::IsVR()) {
-		logger::info("[Engine Fixes] {} not applied: no verified VR addresses", GetName());
-		return;
-	}
 	stl::detour_thunk<OnBodyMoved>(REL::RelocationID(19399, 19826));
 }

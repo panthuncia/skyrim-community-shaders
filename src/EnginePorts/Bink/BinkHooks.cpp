@@ -22,7 +22,6 @@ namespace RenderGraph::Engine::Bink
 {
 	namespace
 	{
-		bool tickHooked = false;
 
 		// BSMoviePlayer is 0x30 bytes.
 		constexpr std::size_t kPlayerTiles = 0x08;
@@ -366,18 +365,10 @@ namespace RenderGraph::Engine::Bink
 		};
 	}
 
-	bool TickHooked()
-	{
-		return tickHooked;
-	}
-
 	void InstallHooks()
 	{
-		if (REL::Module::IsVR())
-			return;
 		logger::info("Hooking the Bink movie player");
 		stl::detour_thunk<PlayerTick>(REL::RelocationID(87890, 90259));
-		tickHooked = true;
 		stl::detour_thunk<LockTexture>(REL::RelocationID(75514, 77306));
 		stl::detour_thunk<UnlockTexture>(REL::RelocationID(75515, 77307));
 		stl::detour_thunk<DrawTiles>(REL::RelocationID(87907, 90279));

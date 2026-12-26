@@ -1,12 +1,15 @@
 #include "Snapshot/Holders.h"
 
+#include "RenderGraph/Async/LatestSlot.h"
 #include "Utils/Switches.h"
 
 #include <algorithm>
 #include <array>
 #include <atomic>
 #include <fstream>
+#include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -24,12 +27,6 @@ namespace Snapshot::Holders
 		constexpr std::uint64_t kSettleDeadlineTicks = 3600;
 		constexpr std::size_t kScopes = 2;
 
-		struct Answer
-		{
-			Count count;
-			bool answered = false;
-		};
-
 		// Rows are only ever appended: a registration fills its place, then publishes the count, so a count reads the rows it sees
 		// without a lock. Start-up registers them all, but a feature's Install may come after a request began.
 		constexpr std::size_t kMaxRows = 512;
@@ -45,37 +42,55 @@ namespace Snapshot::Holders
 			return *table;
 		}
 
-		/** @brief One count of the table in progress: each side fills its rows at its safe point. */
+		/**
+		* @brief One count of the table. Each side counts its rows at its safe point, once, into its own places, and then marks itself
+		* answered. Who reads the counts reads only those of answered sides, so nobody waits for a lock.
+		*/
 		struct Request
 		{
-			std::mutex lock;
-			std::atomic<std::uint64_t> pending{ 0 };  // the serial being answered; 0 while none is
 			std::uint64_t serial = 0;
-			std::vector<Answer> answers;
-			std::array<bool, kSides> sideAnswered{};
 			std::uint64_t startTick = 0;
-			// The census's file; the settle check's bound and the record check's result.
+			bool settle = false;  // only the World rows, and the record check
 			std::filesystem::path file;
 			std::shared_ptr<const void> keep;  // RequestCensus's, until the file is written
-			Bound bound = Bound::World;
-			RecordCheck records;
-			bool recordsAnswered = false;
+			std::vector<Count> counts;         // by row
+			std::array<std::optional<RecordCheck>, kSides> records;
+			std::array<std::atomic<bool>, kSides> answered{};
+			std::atomic<bool> finished{ false };  // one thread evaluates it
+
+			bool Answered(Side a_side) const { return answered[static_cast<std::size_t>(a_side)].load(std::memory_order_acquire); }
+			bool AllAnswered() const
+			{
+				return std::ranges::all_of(answered, [](const auto& a_side) { return a_side.load(std::memory_order_acquire); });
+			}
 		};
 
+		using RequestSlot = RenderGraph::Frame::LatestSlot<std::shared_ptr<Request>, RenderGraph::Frame::WholeValue>;
+		/** @brief What a side has still to count: its newest census request and its newest settle request. */
+		struct Inbox
+		{
+			RequestSlot census, settle;
+		};
 		// Never destroyed: a side may service after the process's static destructors began.
-		Request& Census()
+		std::array<Inbox, kSides>& Inboxes()
 		{
-			static auto* request = new Request();
-			return *request;
-		}
-		Request& Settle()
-		{
-			static auto* request = new Request();
-			return *request;
+			static auto* inboxes = new std::array<Inbox, kSides>();
+			return *inboxes;
 		}
 
-		std::atomic<std::uint64_t> g_serials{ 0 };
-		std::atomic<bool> g_written{ true };
+		/** @brief The census in progress, for the sides that write files. A side counts without this lock, so the render side never waits for it. */
+		struct CensusState
+		{
+			std::mutex lock;
+			std::shared_ptr<Request> current;
+			std::atomic<std::uint64_t> requested{ 0 }, written{ 0 };  // the newest request's serial, and the newest one written
+		};
+		CensusState& Census()
+		{
+			static auto* census = new CensusState();
+			return *census;
+		}
+
 		std::array<std::atomic<void (*)()>, kSides> g_wakers{};
 		std::array<std::atomic<RecordCheck (*)()>, kSides> g_recordChecks{};
 		constexpr std::size_t kDrains = 8;
@@ -89,10 +104,10 @@ namespace Snapshot::Holders
 		struct SettleState
 		{
 			bool active = false;
-			Scope scope = Scope::World;
 			std::uint64_t epoch = 0;
 			std::uint64_t ticks = 0;
 			std::uint64_t startFrame = 0;
+			std::shared_ptr<Request> count;  // the count in flight, or null
 		};
 		SettleState g_settle;
 		std::atomic<std::uint64_t> g_renderFrames{ 0 };
@@ -119,39 +134,36 @@ namespace Snapshot::Holders
 			return static_cast<std::size_t>(a_scope);
 		}
 
-		Bound BoundOf(Scope a_scope)
+		/** @brief Counts a_side's rows; a settle request only those bound to the world. */
+		void CountSide(Request& a_request, Side a_side)
 		{
-			return a_scope == Scope::World ? Bound::World : Bound::Load;
+			const auto& rows = Rows().rows;
+			for (std::size_t i = 0; i < a_request.counts.size(); ++i)
+				if (rows[i].side == a_side && rows[i].count && (!a_request.settle || rows[i].bound == Bound::World))
+					a_request.counts[i] = rows[i].count();
+			if (a_request.settle)
+				if (auto* check = g_recordChecks[Index(a_side)].load(std::memory_order_acquire))
+					a_request.records[Index(a_side)] = check();
+			a_request.answered[Index(a_side)].store(true, std::memory_order_release);
 		}
 
-		/** @brief Counts a_side's rows into a_answers; a settle request only those bound to its scope. */
-		void CountSide(const Request& a_request, Side a_side, std::vector<Answer>& a_answers, bool a_settle)
+		void Write(const Request& a_request)
 		{
-			const auto& table = Rows();
-			const auto& rows = table.rows;
-			const std::size_t size = table.size.load(std::memory_order_acquire);
-			for (std::size_t i = 0; i < size && i < a_answers.size(); ++i) {
-				if (rows[i].side != a_side || (a_settle && rows[i].bound != a_request.bound))
-					continue;
-				a_answers[i].count = rows[i].count ? rows[i].count() : Count{};
-				a_answers[i].answered = true;
-			}
-		}
-
-		void Write(const std::filesystem::path& a_file, const std::vector<Answer>& a_answers, const std::array<bool, kSides>& a_sideAnswered)
-		{
+			// Read once: a late side may still answer.
+			std::array<bool, kSides> answered{};
+			for (std::size_t s = 0; s < kSides; ++s)
+				answered[s] = a_request.Answered(static_cast<Side>(s));
 			nlohmann::json rows = nlohmann::json::array();
-			const auto& table = Rows();
-			const std::size_t size = table.size.load(std::memory_order_acquire);
-			for (std::size_t i = 0; i < size && i < a_answers.size(); ++i) {
-				const auto& row = table.rows[i];
+			for (std::size_t i = 0; i < a_request.counts.size(); ++i) {
+				const auto& row = Rows().rows[i];
+				const auto count = answered[Index(row.side)] ? a_request.counts[i] : Count{};
 				nlohmann::json entry{
 					{ "name", row.name },
 					{ "bound", Name(row.bound) },
 					{ "side", Name(row.side) },
-					{ "items", a_answers[i].count.items },
-					{ "bytes", a_answers[i].count.bytes },
-					{ "oldest", a_answers[i].count.oldest },
+					{ "items", count.items },
+					{ "bytes", count.bytes },
+					{ "oldest", count.oldest },
 				};
 				if (row.limit)
 					entry["limit"] = row.limit;
@@ -161,118 +173,89 @@ namespace Snapshot::Holders
 					entry["varies"] = row.varies;
 				if (row.holds)
 					entry["holds"] = row.holds;
-				if (!a_answers[i].answered)
+				if (!answered[Index(row.side)])
 					entry["answered"] = false;
 				rows.push_back(std::move(entry));
 			}
 			nlohmann::json unanswered = nlohmann::json::array();
 			for (std::size_t s = 0; s < kSides; ++s)
-				if (!a_sideAnswered[s])
+				if (!answered[s])
 					unanswered.push_back(Name(static_cast<Side>(s)));
 			const nlohmann::json epochs{ { "load", Epoch(Scope::Load) }, { "world", Epoch(Scope::World) } };
 			const nlohmann::json root{ { "rows", std::move(rows) }, { "unanswered", std::move(unanswered) }, { "epochs", epochs } };
 			std::error_code error;
-			std::filesystem::create_directories(a_file.parent_path(), error);
-			std::ofstream out(a_file, std::ios::binary | std::ios::trunc);
+			std::filesystem::create_directories(a_request.file.parent_path(), error);
+			std::ofstream out(a_request.file, std::ios::binary | std::ios::trunc);
 			out << root.dump(1, '\t');
 			if (out)
-				logger::info("[HOLDERS] census written to {}", a_file.string());
+				logger::info("[HOLDERS] census written to {}", a_request.file.string());
 			else
-				logger::warn("[HOLDERS] census could not be written to {}", a_file.string());
+				logger::warn("[HOLDERS] census could not be written to {}", a_request.file.string());
 		}
 
-		bool AllAnswered(const Request& a_request)
+		/** @brief Writes the census in progress once every side answered or the timeout passed. Not on the render side. */
+		void FinishCensus()
 		{
-			for (std::size_t s = 0; s < kSides; ++s)
-				if (!a_request.sideAnswered[s])
-					return false;
-			return true;
-		}
-
-		/** @brief Writes the pending census once every side answered or the timeout passed. Called with its lock held. */
-		void FinishCensusIfDone(Request& a_request, std::unique_lock<std::mutex>& a_held)
-		{
-			if (!AllAnswered(a_request) && GetTickCount64() - a_request.startTick < kAnswerTimeoutMs)
+			auto& census = Census();
+			if (census.requested.load(std::memory_order_acquire) == census.written.load(std::memory_order_acquire))
 				return;
-			auto file = std::move(a_request.file);
-			const auto keep = std::move(a_request.keep);
-			auto answers = std::move(a_request.answers);
-			const auto sides = a_request.sideAnswered;
-			a_request.pending.store(0, std::memory_order_release);
-			a_held.unlock();
-			Write(file, answers, sides);
-			g_written.store(true, std::memory_order_release);
+			std::shared_ptr<Request> request;
+			{
+				const std::scoped_lock held(census.lock);
+				request = census.current;
+			}
+			if (!request || (!request->AllAnswered() && GetTickCount64() - request->startTick < kAnswerTimeoutMs) || request->finished.exchange(true))
+				return;
+			Write(*request);
+			const std::scoped_lock held(census.lock);
+			request->keep.reset();
+			// A newer request stays pending: only its own file completes it.
+			census.written.store((std::max)(census.written.load(std::memory_order_relaxed), request->serial), std::memory_order_release);
+			if (census.current == request)
+				census.current.reset();
 		}
 
-		/** @brief Starts a count: Any rows now, the other sides at their safe points. Returns false while one is pending. */
-		bool Start(Request& a_request, bool a_settle, Bound a_bound, std::filesystem::path a_file, std::shared_ptr<const void> a_keep = {})
+		/** @brief A request with the Any rows counted, for the other sides to answer at their safe points (Post). */
+		std::shared_ptr<Request> MakeRequest(bool a_settle)
 		{
-			{
-				std::unique_lock held(a_request.lock);
-				if (a_settle && a_request.pending.load(std::memory_order_relaxed))
-					return false;
-				a_request.serial = g_serials.fetch_add(1, std::memory_order_relaxed) + 1;
-				a_request.file = std::move(a_file);
-				a_request.keep = std::move(a_keep);
-				a_request.bound = a_bound;
-				a_request.records = {};
-				a_request.recordsAnswered = false;
-				a_request.answers.assign(Rows().size.load(std::memory_order_acquire), Answer{});
-				a_request.sideAnswered = {};
-				a_request.startTick = GetTickCount64();
-				CountSide(a_request, Side::Any, a_request.answers, a_settle);
-				a_request.sideAnswered[Index(Side::Any)] = true;
-				a_request.pending.store(a_request.serial, std::memory_order_release);
+			auto request = std::make_shared<Request>();
+			request->settle = a_settle;
+			request->startTick = GetTickCount64();
+			request->counts.resize(Rows().size.load(std::memory_order_acquire));
+			CountSide(*request, Side::Any);
+			return request;
+		}
+
+		/** @brief Hands a_request to the sides. The ones that wait to be woken need WakeSides after. */
+		void Post(const std::shared_ptr<Request>& a_request)
+		{
+			for (const auto side : { Side::Game, Side::Render, Side::SceneLane }) {
+				auto& inbox = Inboxes()[Index(side)];
+				(a_request->settle ? inbox.settle : inbox.census).Post(std::make_unique<std::shared_ptr<Request>>(a_request));
 			}
+		}
+
+		void WakeSides()
+		{
 			for (auto& wake : g_wakers)
 				if (auto* fn = wake.load(std::memory_order_acquire))
 					fn();
-			return true;
 		}
 
-		/** @brief Answers a_request with a_side's rows, if it is pending and the side has not answered. */
-		void AnswerRequest(Request& a_request, Side a_side, bool a_settle)
+		/** @brief Runs a_side's ends for the World rows in their order, each function once. */
+		void RunSideEnds(Side a_side)
 		{
-			const auto serial = a_request.pending.load(std::memory_order_acquire);
-			if (!serial)
-				return;
-			std::unique_lock held(a_request.lock);
-			if (a_request.serial != serial || a_request.pending.load(std::memory_order_relaxed) != serial)
-				return;
-			if (!a_request.sideAnswered[Index(a_side)]) {
-				// The counts take the holders' own locks, never this one's, so counting under it cannot invert an order.
-				CountSide(a_request, a_side, a_request.answers, a_settle);
-				a_request.sideAnswered[Index(a_side)] = true;
-				if (a_settle)
-					if (auto* check = g_recordChecks[Index(a_side)].load(std::memory_order_acquire)) {
-						a_request.records = check();
-						a_request.recordsAnswered = true;
-					}
-			}
-			if (!a_settle)
-				FinishCensusIfDone(a_request, held);
-		}
-
-		const char* ScopeName(Scope a_scope)
-		{
-			return a_scope == Scope::World ? "world" : "load";
-		}
-
-		/** @brief Runs a_side's ends for a_scope's rows in their order, each function once. */
-		void RunSideEnds(Scope a_scope, Side a_side)
-		{
-			const auto bound = BoundOf(a_scope);
 			const auto& table = Rows();
 			const std::size_t size = table.size.load(std::memory_order_acquire);
 			std::vector<std::pair<EndOrder, void (*)()>> ends;
 			for (std::size_t i = 0; i < size; ++i) {
 				const auto& row = table.rows[i];
-				if (row.bound != bound)
+				if (row.bound != Bound::World)
 					continue;
 				if (!row.end) {
 					// Logged at each end: the row's holds have nothing that lets go of them.
 					if (a_side == Side::Game)
-						logger::error("[HOLDERS] {} is bound to the {} with no end", row.name, ScopeName(a_scope));
+						logger::error("[HOLDERS] {} is bound to the world with no end", row.name);
 					continue;
 				}
 				if (row.endSide == a_side)
@@ -287,13 +270,12 @@ namespace Snapshot::Holders
 				}
 		}
 
-		bool HasEnds(Scope a_scope, Side a_side)
+		bool HasEnds(Side a_side)
 		{
-			const auto bound = BoundOf(a_scope);
 			const auto& table = Rows();
 			const std::size_t size = table.size.load(std::memory_order_acquire);
 			for (std::size_t i = 0; i < size; ++i)
-				if (table.rows[i].bound == bound && table.rows[i].end && table.rows[i].endSide == a_side)
+				if (table.rows[i].bound == Bound::World && table.rows[i].end && table.rows[i].endSide == a_side)
 					return true;
 			return false;
 		}
@@ -305,20 +287,24 @@ namespace Snapshot::Holders
 			return epoch & 1 ? epoch - 1 : epoch;
 		}
 
-		bool HasRows(Bound a_bound)
-		{
-			const auto& table = Rows();
-			const std::size_t size = table.size.load(std::memory_order_acquire);
-			for (std::size_t i = 0; i < size; ++i)
-				if (table.rows[i].bound == a_bound)
-					return true;
-			return false;
-		}
-
 		void FinishSettle()
 		{
-			g_settled[Index(g_settle.scope)].store(g_settle.epoch, std::memory_order_release);
-			g_settle.active = false;
+			g_settled[Index(Scope::World)].store(g_settle.epoch, std::memory_order_release);
+			g_settle = {};
+		}
+
+		/** @brief The end of a settle check whose rows did not all read zero in time: a line per row that still holds. */
+		void LogHeld(const Request& a_request)
+		{
+			for (std::size_t i = 0; i < a_request.counts.size(); ++i) {
+				const auto& row = Rows().rows[i];
+				if (row.bound != Bound::World)
+					continue;
+				if (!a_request.Answered(row.side))
+					logger::error("[HOLDERS] held past world end: {} was not counted (side {} did not answer)", row.name, Name(row.side));
+				else if (const auto& count = a_request.counts[i]; count.items)
+					logger::error("[HOLDERS] held past world end: {} {} items, {} bytes (oldest {})", row.name, count.items, count.bytes, count.oldest);
+			}
 		}
 
 		/** @brief Main thread, at the engine lane's drain: the settle check's step. */
@@ -327,69 +313,54 @@ namespace Snapshot::Holders
 			if (!g_settle.active)
 				return;
 			auto& state = g_settle;
-			const auto scope = state.scope;
-			// A newer begin or end replaced the scope this check watches.
-			if (Epoch(scope) != state.epoch) {
+			// A newer begin replaced the world this check watches.
+			if (Epoch(Scope::World) != state.epoch) {
 				FinishSettle();
 				return;
 			}
 			++state.ticks;
 			const std::uint64_t frames = g_renderFrames.load(std::memory_order_relaxed) - state.startFrame;
 			const bool late = frames >= kSettleDeadlineFrames || state.ticks >= kSettleDeadlineTicks;
-			auto& request = Settle();
 			// The count in flight: evaluate it once every side answered.
-			if (request.pending.load(std::memory_order_acquire)) {
-				std::unique_lock held(request.lock);
-				if (!AllAnswered(request) && !late)
+			if (state.count) {
+				const auto& request = *state.count;
+				const bool all = request.AllAnswered();
+				if (!all && !late)
 					return;
-				request.pending.store(0, std::memory_order_release);
-				const auto& table = Rows();
-				const std::size_t size = std::min(table.size.load(std::memory_order_acquire), request.answers.size());
-				bool zero = AllAnswered(request);
-				for (std::size_t i = 0; i < size; ++i)
-					if (table.rows[i].bound == request.bound && request.answers[i].count.items)
-						zero = false;
-				const auto records = request.records;
-				const bool recordsAnswered = request.recordsAnswered;
-				const auto world = state.epoch / 2;
-				if (zero) {
-					logger::info("[HOLDERS] {} {} released in {} frames", ScopeName(scope), world, frames);
-				} else if (late) {
-					for (std::size_t i = 0; i < size; ++i) {
-						const auto& row = table.rows[i];
-						const auto& answer = request.answers[i];
-						if (row.bound != request.bound)
-							continue;
-						if (!answer.answered)
-							logger::error("[HOLDERS] held past {} end: {} was not counted (side {} did not answer)", ScopeName(scope), row.name, Name(row.side));
-						else if (answer.count.items)
-							logger::error("[HOLDERS] held past {} end: {} {} items, {} bytes (oldest {})", ScopeName(scope), row.name, answer.count.items, answer.count.bytes,
-								answer.count.oldest);
-					}
-				} else {
+				const bool zero = all && std::ranges::all_of(request.counts, [](const Count& a_count) { return !a_count.items; });
+				if (!zero && !late) {
+					state.count.reset();
 					return;
 				}
-				if (recordsAnswered && (records.pinsWithoutRecord || records.recordsWithoutPin))
-					logger::error("[HOLDERS] record mismatch: {} pins without a record, {} records without a pin", records.pinsWithoutRecord, records.recordsWithoutPin);
-				held.unlock();
+				if (zero)
+					logger::info("[HOLDERS] world {} released in {} frames", state.epoch / 2, frames);
+				else
+					LogHeld(request);
+				for (std::size_t s = 0; s < kSides; ++s)
+					if (request.Answered(static_cast<Side>(s)))
+						if (const auto& records = request.records[s]; records && (records->pinsWithoutRecord || records->recordsWithoutPin))
+							logger::error("[HOLDERS] record mismatch: {} pins without a record, {} records without a pin", records->pinsWithoutRecord, records->recordsWithoutPin);
 				FinishSettle();
 				return;
 			}
 			// Every side must have run its ends first.
 			bool ended = true;
 			for (const auto side : { Side::Game, Side::Render, Side::SceneLane })
-				ended = ended && Ended(scope, side) == state.epoch;
+				ended = ended && Ended(Scope::World, side) == state.epoch;
 			if (!ended) {
 				if (late) {
 					for (const auto side : { Side::Game, Side::Render, Side::SceneLane })
-						if (Ended(scope, side) != state.epoch)
-							logger::error("[HOLDERS] held past {} end: side {} did not run its ends for {} {}", ScopeName(scope), Name(side), ScopeName(scope), state.epoch / 2);
+						if (Ended(Scope::World, side) != state.epoch)
+							logger::error("[HOLDERS] held past world end: side {} did not run its ends for world {}", Name(side), state.epoch / 2);
 					FinishSettle();
 				}
 				return;
 			}
-			if (state.ticks % kSettleEveryTicks == 0 || late)
-				Start(request, true, BoundOf(scope), {});
+			if (state.ticks % kSettleEveryTicks == 0 || late) {
+				state.count = MakeRequest(true);
+				Post(state.count);
+				WakeSides();
+			}
 		}
 	}
 
@@ -452,8 +423,12 @@ namespace Snapshot::Holders
 			for (auto& drain : g_outOfWorldDrains[Index(a_side)])
 				if (auto* run = drain.load(std::memory_order_acquire))
 					run();
-		AnswerRequest(Census(), a_side, false);
-		AnswerRequest(Settle(), a_side, true);
+		auto& inbox = Inboxes()[Index(a_side)];
+		for (auto* slot : { &inbox.census, &inbox.settle })
+			if (const auto request = slot->Take())
+				CountSide(**request, a_side);
+		if (a_side != Side::Render)
+			FinishCensus();
 		if (a_side == Side::Game)
 			StepSettle();
 	}
@@ -480,13 +455,24 @@ namespace Snapshot::Holders
 
 	void RequestCensus(std::filesystem::path a_file, std::shared_ptr<const void> a_keep)
 	{
-		g_written.store(false, std::memory_order_release);
-		Start(Census(), false, Bound::World, std::move(a_file), std::move(a_keep));
+		auto request = MakeRequest(false);
+		request->file = std::move(a_file);
+		request->keep = std::move(a_keep);
+		auto& census = Census();
+		{
+			const std::scoped_lock held(census.lock);
+			request->serial = census.requested.load(std::memory_order_relaxed) + 1;
+			census.requested.store(request->serial, std::memory_order_release);
+			census.current = request;
+			Post(request);
+		}
+		WakeSides();
 	}
 
 	bool CensusWritten()
 	{
-		return g_written.load(std::memory_order_acquire);
+		const auto& census = Census();
+		return census.written.load(std::memory_order_acquire) == census.requested.load(std::memory_order_acquire);
 	}
 
 	std::uint64_t Epoch(Scope a_scope)
@@ -538,19 +524,16 @@ namespace Snapshot::Holders
 				return false;
 		} while (!epoch.compare_exchange_weak(now, now + 1, std::memory_order_acq_rel));
 		const std::uint64_t ended = now + 1;
-		RunSideEnds(a_scope, Side::Game);
+		// No row is bound to a load: its epochs only count.
+		if (a_scope != Scope::World)
+			return true;
+		RunSideEnds(Side::Game);
 		g_ended[Index(a_scope)][Index(Side::Game)].store(ended, std::memory_order_release);
 		// The scene lane runs only when woken; the render side runs every frame.
-		if (HasEnds(a_scope, Side::SceneLane))
+		if (HasEnds(Side::SceneLane))
 			if (auto* wake = g_wakers[Index(Side::SceneLane)].load(std::memory_order_acquire))
 				wake();
-		// A scope with no rows has nothing to settle.
-		if (!HasRows(BoundOf(a_scope))) {
-			g_settled[Index(a_scope)].store(ended, std::memory_order_release);
-			return true;
-		}
-		g_settle = { .active = true, .scope = a_scope, .epoch = ended, .ticks = 0, .startFrame = g_renderFrames.load(std::memory_order_relaxed) };
-		Settle().pending.store(0, std::memory_order_release);
+		g_settle = { .active = true, .epoch = ended, .startFrame = g_renderFrames.load(std::memory_order_relaxed) };
 		return true;
 	}
 
@@ -563,7 +546,7 @@ namespace Snapshot::Holders
 		// The other sides' ends follow the Game side's, which End runs after raising the epoch.
 		if (a_side != Side::Game && Ended(a_scope, Side::Game) < newest)
 			return false;
-		RunSideEnds(a_scope, a_side);
+		RunSideEnds(a_side);
 		ended.store(newest, std::memory_order_release);
 		return true;
 	}
@@ -602,8 +585,6 @@ namespace Snapshot::Holders
 		switch (a_bound) {
 		case Bound::Frame:
 			return "Frame";
-		case Bound::Load:
-			return "Load";
 		case Bound::World:
 			return "World";
 		case Bound::Record:

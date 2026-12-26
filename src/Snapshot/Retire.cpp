@@ -217,14 +217,14 @@ namespace Snapshot
 			struct Gathered
 			{
 				std::vector<std::shared_ptr<const void>> objects;
-				std::vector<RE::NiPointer<RE::NiRefObject>> references;
+				std::vector<RE::NiPointer<RE::NiRefObject>> references;  // holder: Retire.EngineLane
 				~Gathered() { ReleaseOnWorker(std::move(references)); }
 			};
 
 			/** @brief References a worker found to be the last, let go by the engine lane's drain. */
 			struct LastReferences
 			{
-				std::vector<RE::NiPointer<RE::NiRefObject>> objects;
+				std::vector<RE::NiPointer<RE::NiRefObject>> objects;  // holder: Retire.EngineLane
 				~LastReferences()
 				{
 					for (auto& object : objects)
@@ -238,7 +238,7 @@ namespace Snapshot
 			*/
 			struct Handover
 			{
-				std::vector<std::vector<RE::NiPointer<RE::NiRefObject>>> references;
+				std::vector<std::vector<RE::NiPointer<RE::NiRefObject>>> references;  // holder: Retire.EngineLane
 				std::vector<std::vector<std::shared_ptr<void>>> plain;
 			};
 			Handover* g_handover = nullptr;  // the drain's, main thread
@@ -286,7 +286,7 @@ namespace Snapshot
 			struct Loose
 			{
 				std::shared_ptr<const void> object;
-				RE::NiPointer<RE::NiRefObject> reference;
+				RE::NiPointer<RE::NiRefObject> reference;  // holder: Retire.EngineLane
 			};
 
 			org::async::SingleConsumerInbox<Loose>& TheLoose()

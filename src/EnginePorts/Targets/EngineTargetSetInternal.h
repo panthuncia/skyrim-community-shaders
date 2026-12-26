@@ -1,8 +1,5 @@
 #pragma once
 
-// volk must precede every Vulkan header in this translation unit.
-#include <rhi_interop_vulkan.h>
-
 #include "EnginePorts/Targets/EngineTargetSet.h"
 #include "Snapshot/EngineReads.h"
 
@@ -271,12 +268,7 @@ namespace RenderGraph::Engine::Targets
 
 		// --- Formats, descriptions, shapes and the engine's size (EngineTargetShapes.cpp) ---
 
-		struct DepthFormats
-		{
-			DXGI_FORMAT texture, dsv, srv;
-		};
-
-		DepthFormats FormatsOf(const DepthStencilTargetProperties& a_props);
+		DxgiFormats::DepthFormats FormatsOf(const DepthStencilTargetProperties& a_props);
 		DXGI_FORMAT SwapChainFormat();
 		D3D11_TEXTURE2D_DESC Desc2D(const Shape& a_shape);
 		D3D11_TEXTURE3D_DESC Desc3D(const Shape& a_shape);

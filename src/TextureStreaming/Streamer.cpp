@@ -50,6 +50,9 @@ namespace TextureStreaming
 		// Two ticks of builds keep the workers busy. One still pending after kInFlightTicks stops counting, so a lost build cannot stall the rest.
 		constexpr std::uint32_t kMaxUpgradesInFlight = 8;
 		constexpr std::uint32_t kInFlightTicks = 8;
+		// The same for windows that give memory back. A change of worldspace wants hundreds at once, and the new place's base windows would
+		// queue behind them. They are short jobs: this many hold a base window up for well under a tick.
+		constexpr std::uint32_t kMaxDowngradesInFlight = 32;
 		// A window asked for and not there after this many ticks is asked for again: its job failed, or a later one replaced it.
 		constexpr std::uint32_t kAskAgainTicks = 40;
 		// The same for a base window whose load failed, which its objects are drawn without: about a second.
@@ -606,17 +609,6 @@ namespace TextureStreaming
 			g_retired.push_back(a_id);
 		}
 
-		std::string StreamName(RE::NiBinaryStream* a_stream)
-		{
-			if (!a_stream || *reinterpret_cast<std::uintptr_t*>(a_stream) != RE::VTABLE_BSResourceNiBinaryStream[0].address())
-				return {};
-			auto* stream = static_cast<RE::BSResourceNiBinaryStream*>(a_stream)->stream.get();
-			RE::BSFixedString name;
-			if (!stream || !stream->DoGetName(name) || !name.c_str())
-				return {};
-			return name.c_str();
-		}
-
 		bool StartsWith(std::string_view a_path, std::string_view a_prefix)
 		{
 			return a_path.size() >= a_prefix.size() && std::equal(a_prefix.begin(), a_prefix.end(), a_path.begin(), [](char a_a, char a_b) {
@@ -697,7 +689,7 @@ namespace TextureStreaming
 		}
 
 		// The block the engine's loader allocates (BSGraphics::Texture), holding the shell. Null: the engine's load goes ahead, for a_left.
-		RE::BSGraphics::Texture* MakeShell(ID3D11Device* a_device, RE::NiBinaryStream* a_stream, void* a_header, const char*& a_left)
+		RE::BSGraphics::Texture* MakeShell(ID3D11Device* a_device, RE::NiBinaryStream* a_stream, void* a_header, const std::string& a_name, const char*& a_left)
 		{
 			// Only for a file that should have streamed. Most that stay the engine's are of a kind never streamed.
 			const auto refuse = [&](const char* a_why, const std::string& a_path) -> RE::BSGraphics::Texture* {
@@ -706,7 +698,7 @@ namespace TextureStreaming
 				s_refused.Report(std::format("{}: {}", a_path, a_why));
 				return nullptr;
 			};
-			auto path = OpenablePath(StreamName(a_stream));
+			auto path = OpenablePath(a_name);
 			if (path.empty() || DeniedPath(path)) {
 				a_left = path.empty() ? "its stream has no file name" : "a folder that is never streamed";
 				return nullptr;
@@ -1134,7 +1126,8 @@ namespace TextureStreaming
 			std::uint64_t committed = g_residentBytes.load(std::memory_order_relaxed);  // with what is on its way
 			std::vector<Candidate> upgrades;
 			std::vector<Candidate> downgrades;
-			std::uint32_t inFlight = 0;  // upgrades asked for and not there yet (kMaxUpgradesInFlight)
+			std::uint32_t inFlight = 0;          // upgrades asked for and not there yet (kMaxUpgradesInFlight)
+			std::uint32_t releasesInFlight = 0;  // the same for downgrades (kMaxDowngradesInFlight)
 			for (auto& texture : textures) {
 				auto& t = *texture;
 				if (!hasWindow(t)) {
@@ -1165,9 +1158,12 @@ namespace TextureStreaming
 				// What was asked for and not there yet stays asked for, unless it takes too long (the job failed or was replaced).
 				if (t.pendingTop != Policy::kNoWindow) {
 					if (t.pendingTop != resident && ++t.pendingTicks < kAskAgainTicks) {
+						const std::uint32_t counts = t.pendingTicks < kInFlightTicks ? 1u : 0u;
 						if (t.pendingTop < resident) {
 							committed += t.bytesFrom[t.pendingTop] - t.bytesFrom[resident];
-							inFlight += t.pendingTicks < kInFlightTicks ? 1u : 0u;
+							inFlight += counts;
+						} else {
+							releasesInFlight += counts;
 						}
 						continue;
 					}
@@ -1193,7 +1189,14 @@ namespace TextureStreaming
 				a_candidate.texture->pendingTicks = 0;
 				PostBuild(*a_candidate.texture, a_candidate.texture->nextRevision.fetch_add(1, std::memory_order_relaxed), a_candidate.top);
 			};
+			// The largest first. What does not fit has done its wait, so the next tick takes it.
+			std::sort(downgrades.begin(), downgrades.end(), [](const Candidate& a_a, const Candidate& a_b) { return a_a.bytes > a_b.bytes; });
 			for (auto& candidate : downgrades) {
+				if (releasesInFlight >= kMaxDowngradesInFlight) {
+					candidate.texture->pace.downgradeTicks = Policy::kDowngradeTicks;
+					continue;
+				}
+				++releasesInFlight;
 				g_downgrades.fetch_add(1, std::memory_order_relaxed);
 				post(candidate);
 			}
@@ -1277,40 +1280,6 @@ namespace TextureStreaming
 			std::shared_lock lock(g_hooksMutex);
 			return static_cast<bool>(g_scheduler.post);
 		}
-
-		// BSGraphics::Renderer's DDS loader: the renderer's load and EngineFixes' replacement of it both end here.
-		struct LoadTextureFromStream
-		{
-			static HRESULT thunk(ID3D11Device* a_device, RE::NiBinaryStream* a_stream, RE::BSGraphics::Texture** a_out, void* a_header, std::uint32_t a_arg5, std::uint32_t a_arg6)
-			{
-				const char* left = "a load the engine asked for in another way";
-				if (a_device && a_out && a_arg5 == 0 && a_arg6 == 0) {
-					if (HasRenderer()) {
-						// Also when this one is left to the engine: the tick writes the report that says how many were.
-						StartTicks();
-						if (auto* block = MakeShell(a_device, a_stream, a_header, left)) {
-							*a_out = block;
-							return S_OK;
-						}
-					} else {
-						left = "loaded before the renderer could stream";
-					}
-				}
-				g_passedThrough.fetch_add(1, std::memory_order_relaxed);
-				const auto name = StreamName(a_stream);
-				Report::NoteLeft(name, left);
-				const auto result = func(a_device, a_stream, a_out, a_header, a_arg5, a_arg6);
-				if (FAILED(result)) {
-					g_engineFailures.fetch_add(1, std::memory_order_relaxed);
-					logger::warn("[TextureStreaming] the engine's load of {} failed: {:#x}", name, static_cast<std::uint32_t>(result));
-				} else if (a_out && *a_out && (*a_out)->texture) {
-					// A report names a texture by this. No other thread has the texture yet.
-					Util::SetResourceName(reinterpret_cast<ID3D11Resource*>((*a_out)->texture), "%s", name.c_str());
-				}
-				return result;
-			}
-			static inline REL::Relocation<decltype(thunk)> func;
-		};
 	}
 
 	bool Enabled()
@@ -1349,12 +1318,37 @@ namespace TextureStreaming
 		return full;
 	}
 
-	void InstallGameHooks()
+	RE::BSGraphics::Texture* LoadShell(ID3D11Device* a_device, RE::NiBinaryStream* a_stream, void* a_header, const std::string& a_name, bool a_plain)
+	{
+		if (!Enabled())
+			return nullptr;
+		const char* left = "a load the engine asked for in another way";
+		if (a_plain) {
+			if (HasRenderer()) {
+				// Also when this one is left to the engine: the tick writes the report that says how many were.
+				StartTicks();
+				if (auto* block = MakeShell(a_device, a_stream, a_header, a_name, left))
+					return block;
+			} else {
+				left = "loaded before the renderer could stream";
+			}
+		}
+		g_passedThrough.fetch_add(1, std::memory_order_relaxed);
+		Report::NoteLeft(a_name, left);
+		return nullptr;
+	}
+
+	void EngineLoaded(const std::string& a_name, HRESULT a_result, RE::BSGraphics::Texture* a_texture)
 	{
 		if (!Enabled())
 			return;
-		stl::detour_thunk<LoadTextureFromStream>(REL::RelocationID(75721, 77533));
-		logger::info("[TextureStreaming] On{}", FullMode() ? ", every window the full chain" : "");
+		if (FAILED(a_result)) {
+			g_engineFailures.fetch_add(1, std::memory_order_relaxed);
+			logger::warn("[TextureStreaming] the engine's load of {} failed: {:#x}", a_name, static_cast<std::uint32_t>(a_result));
+		} else if (a_texture && a_texture->texture) {
+			// A report names a texture by this. No other thread has the texture yet.
+			Util::SetResourceName(reinterpret_cast<ID3D11Resource*>(a_texture->texture), "%s", a_name.c_str());
+		}
 	}
 
 	TextureId IdOf(const ID3D11ShaderResourceView* a_view)

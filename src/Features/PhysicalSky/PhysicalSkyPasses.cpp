@@ -542,8 +542,6 @@ PhysicalSkyPasses::~PhysicalSkyPasses() = default;
 
 bool PhysicalSkyPasses::FrameValue(const CS::Setting<bool>& a_setting)
 {
-	if (!RenderGraph::Frame::Driver::Installed())
-		return a_setting.Get();
 	return a_setting.Adopted();
 }
 

@@ -1056,7 +1056,6 @@ namespace SIE
 		if (IsCompiling()) {
 			logger::info("Stopping {} remaining shader compilation tasks", compilationSet.totalTasks - compilationSet.completedTasks - compilationSet.failedTasks);
 		}
-		ssource.request_stop();  // signals any legacy stop_token users
 		{
 			// No more compile jobs start; running ones finish without completing their task.
 			std::scoped_lock lock{ compilationSet.compilationMutex };
@@ -1232,14 +1231,6 @@ namespace SIE
 		return !modifiedShaderMap.empty() && modifiedShaderMap.contains(a_type) && modifiedShaderMap.at(a_type) > a_current;
 	}
 
-	std::string ShaderCache::GetDefinesString(const RE::BSShader& shader, uint32_t descriptor)
-	{
-		std::array<D3D_SHADER_MACRO, kMaxShaderDefines> defines{};
-		SIE::SShaderCache::GetShaderDefines(shader, descriptor, std::span{ defines });
-
-		return SIE::SShaderCache::MergeDefinesString(defines, true);
-	}
-
 	/** @brief The shader-class define, the global feature defines, then the permutation's. */
 	static std::vector<std::pair<std::string, std::string>> ComposeCompileDefines(ShaderClass shaderClass, std::span<const D3D_SHADER_MACRO> permutation)
 	{
@@ -1274,20 +1265,6 @@ namespace SIE
 		std::array<D3D_SHADER_MACRO, kMaxShaderDefines> defines{};
 		SIE::SShaderCache::GetShaderDefines(type, descriptor, std::span{ defines });
 		return ComposeCompileDefines(shaderClass, defines);
-	}
-
-	std::vector<std::pair<const char*, const char*>> ShaderCache::GetTechniqueDefines(const RE::BSShader& shader, uint32_t descriptor)
-	{
-		// The macro strings live in static storage owned by SShaderCache, so the pointers outlive this array.
-		std::array<D3D_SHADER_MACRO, kMaxShaderDefines> macros{};
-		SIE::SShaderCache::GetShaderDefines(shader, descriptor, std::span{ macros });
-		std::vector<std::pair<const char*, const char*>> defines;
-		for (const auto& macro : macros) {
-			if (!macro.Name)
-				break;
-			defines.emplace_back(macro.Name, macro.Definition);
-		}
-		return defines;
 	}
 
 	uint64_t ShaderCache::GetCompletedTasks()
@@ -1985,9 +1962,8 @@ namespace SIE
 			GetHumanTime(totalMs));
 	}
 
-	void UpdateListener::UpdateCache(const std::filesystem::path& filePath, SIE::ShaderCache* cache, bool& clearCache, bool& fileDone)
+	void UpdateListener::UpdateCache(const std::filesystem::path& filePath, SIE::ShaderCache* cache, bool& clearCache)
 	{
-		fileDone = true;
 		// Skip directories
 		std::error_code fsError;
 		if (std::filesystem::is_directory(filePath, fsError) || fsError) {
@@ -2020,7 +1996,6 @@ namespace SIE
 			std::transform(lowerPath.begin(), lowerPath.end(), lowerPath.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
 			if (lowerExtension == ".hlsl" && (lowerPath.find("/drawcalllimitfix/") != std::string::npos || lowerPath.find("/scenerenderer/") != std::string::npos)) {
 				logger::info("Shader watcher: {} is Drawcall Limit Fix's; its pipelines are rebuilt, the shader cache kept", filePath.string());
-				fileDone = false;
 				return;
 			}
 		}
@@ -2046,8 +2021,6 @@ namespace SIE
 				}
 			}
 		}
-		// Indicate that file processing is not yet complete
-		fileDone = false;
 	}
 
 	void UpdateListener::processQueue()
@@ -2067,11 +2040,10 @@ namespace SIE
 					try {
 						const std::filesystem::path filePath = std::filesystem::path(std::format("{}\\{}", fAction.dir, fAction.filename));
 						const std::string pathText = Util::PathHelpers::ToUtf8(filePath);
-						bool fileDone = false;
 						switch (fAction.action) {
 						case efsw::Actions::Add:
 							logger::debug("Detected Added path {}", pathText);
-							UpdateCache(filePath, cache, clearCache, fileDone);
+							UpdateCache(filePath, cache, clearCache);
 							break;
 						case efsw::Actions::Delete:
 							logger::debug("Detected Deleted path {}", pathText);
@@ -2083,7 +2055,7 @@ namespace SIE
 									logger::debug("Detected Changed path {}", pathText);
 								}
 							}
-							UpdateCache(filePath, cache, clearCache, fileDone);
+							UpdateCache(filePath, cache, clearCache);
 							break;
 						case efsw::Actions::Moved:
 							logger::debug("Detected Moved path {}", pathText);

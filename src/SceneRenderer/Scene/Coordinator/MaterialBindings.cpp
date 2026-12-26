@@ -94,7 +94,6 @@ namespace SceneRenderer::Scene
 
 		Coordinator& self;
 		std::uint32_t slot;
-		bool sameGeneration;
 		bool wasResolved;
 		const Lookups::MaterialOwners* owners;  // the owners held now (the entry's block, immutable)
 		// Gathered first and applied together, so a material never draws a mix of its previous and new textures.
@@ -113,7 +112,7 @@ namespace SceneRenderer::Scene
 		{
 			const void* owner = OwnerOf(a_feature, a_at);
 			// Asked anew if a move superseded its import, holding the old one meanwhile.
-			if (sameGeneration && a_seen == a_view && owner && a_index != Lookups::kNone && !(a_view && DCLF::GpuTextures::Superseded(owner)))
+			if (a_seen == a_view && owner && a_index != Lookups::kNone && !(a_view && DCLF::GpuTextures::Superseded(owner)))
 				return;
 			auto binding = self.MaterialViewBinding(a_view, a_sourceTag, slot);
 			if (binding.pending) {
@@ -207,11 +206,9 @@ namespace SceneRenderer::Scene
 		if (mb.held.size() < tables.materials.size())
 			mb.held.resize(tables.materials.size(), 0);
 		const auto& material = tables.materials[a_slot];
-		const std::uint32_t textureGeneration = DCLF::GpuTextures::Get().Generation();
 		// Read before the entry is written, since a write copies its chunk when a publication shares it.
 		if (const auto& current = lookups.materials[a_slot]; !a_force && current.key == key && current.resolved && !mb.held[a_slot] &&
-															 current.recordVersion == tables.materialVersion[a_slot] && current.written == material.textureWritten &&
-															 current.texturesGeneration == textureGeneration)
+															 current.recordVersion == tables.materialVersion[a_slot] && current.written == material.textureWritten)
 			return;
 		auto& entry = lookups.materials.Mutable(a_slot);
 		bool changed = false;
@@ -223,10 +220,9 @@ namespace SceneRenderer::Scene
 			mb.held[a_slot] = 0;
 			changed = true;
 		}
-		const bool sameGeneration = entry.texturesGeneration == textureGeneration;
 		// A member joined because its material resolved. It keeps its previous views until the new ones are answered, since nothing else draws it.
-		const bool wasResolved = entry.resolved && sameGeneration;
-		MaterialTextureBinder binder{ *this, a_slot, sameGeneration, wasResolved, entry.bindingBlock.get() };
+		const bool wasResolved = entry.resolved;
+		MaterialTextureBinder binder{ *this, a_slot, wasResolved, entry.bindingBlock.get() };
 		const std::uint32_t textureWritten = material.textureWritten & ~(MaterialSources::FrameCharacterLight(key.second) ? 1u << kCharacterLightTexture : 0u);
 		for (std::uint32_t t = 0; t < kPixelTextureSlots; ++t) {
 			if ((textureWritten >> t) & 1)
@@ -265,7 +261,6 @@ namespace SceneRenderer::Scene
 		}
 		entry.resolved = !pending;
 		entry.written = material.textureWritten;  // the record's, so a character-light pass's is not resolved again every pass
-		entry.texturesGeneration = textureGeneration;
 		entry.recordVersion = tables.materialVersion[a_slot];
 		mb.held[a_slot] = 0;
 		next.height = MaterialHeightBounds(a_slot, material, entry, binder.owners, next, texturesMoved);

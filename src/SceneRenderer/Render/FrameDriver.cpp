@@ -83,7 +83,6 @@ namespace SceneRenderer
 		// The frame whose build point already ran at Renderer::Begin.
 		std::uint64_t s_buildPointFrame = 0;
 		// DCLF's scene source (RegisterSceneSource).
-		RenderGraph::Frame::Revision::FragmentSourceId s_sceneSource = RenderGraph::Frame::Revision::kMaxFragmentSources;
 		// Main thread: IndirectDraws::SceneRecordedFrames at the last Begin.
 		std::uint64_t s_sceneRecordedSeen = 0;
 
@@ -102,7 +101,7 @@ namespace SceneRenderer
 				if (!fragment)
 					return;
 				t_reposting = true;
-				RenderGraph::Frame::Revision::PublishFragment(s_sceneSource, std::move(*fragment));
+				RenderGraph::Frame::Revision::PublishFragment(std::move(*fragment));
 				t_reposting = false;
 			}
 		};
@@ -145,7 +144,7 @@ namespace SceneRenderer
 			return;
 		auto& returns = Returns();
 		const bool returned = scene->serial > returns.taken.load(std::memory_order_acquire) &&
-		                      RenderGraph::Frame::Revision::ReturnPostedFragment(s_sceneSource, std::move(*scene));
+		                      RenderGraph::Frame::Revision::ReturnPostedFragment(std::move(*scene));
 		(returned ? returns.returned : returns.released).fetch_add(1, std::memory_order_relaxed);
 	}
 
@@ -288,7 +287,7 @@ namespace SceneRenderer
 			s_buildPointFrame = a_frame;
 		};
 		source.drawsWorld = [] { return DrawsWorld(); };
-		s_sceneSource = Revision::RegisterFragmentSource(std::move(source));
+		Revision::RegisterFragmentSource(std::move(source));
 		Revision::OnVersionsAdopted([] { FollowEngineTargetVersions(); });
 	}
 
@@ -331,11 +330,6 @@ namespace SceneRenderer
 	{
 		const auto* ticket = RenderedTicket();
 		return ticket && ticket->utilityShader;
-	}
-
-	RenderGraph::Frame::Revision::FragmentSourceId SceneSource()
-	{
-		return s_sceneSource;
 	}
 
 	void IndirectDraws::NoteInputChanged(std::string_view a_what)
@@ -562,7 +556,7 @@ namespace SceneRenderer
 			RenderThreadBudget::Part exchange(RenderThreadBudget::Bucket::Exchange);
 			std::shared_ptr<const void> publication;
 			if (a_takeScene) {
-				t->scene = RenderGraph::Frame::Revision::TakePostedFragment(s_sceneSource);
+				t->scene = RenderGraph::Frame::Revision::TakePostedFragment();
 				publication = t->scene ? draws.PublicationOf(t->scene->value) : renderAdopted.Load();
 			} else
 				publication = draws.AdoptedPublication();
@@ -866,7 +860,7 @@ namespace SceneRenderer
 	void FrameDriver::EndSceneFragment()
 	{
 		// The world's stamp ended, so the take hands the posted scene to the stale path.
-		(void)RenderGraph::Frame::Revision::TakePostedFragment(s_sceneSource);
+		(void)RenderGraph::Frame::Revision::TakePostedFragment();
 	}
 
 	namespace
@@ -1074,7 +1068,7 @@ namespace SceneRenderer
 		H::Register({ .name = "DCLF.FrameTickets", .bound = H::Bound::World, .side = H::Side::Any, .count = [] { return H::Count{ .items = H::Live<FrameTicket>::Alive() }; }, .holds = "a frame ticket: its installed frame, scene and late-pose plan", .end = &EndRenderTickets, .endSide = H::Side::Render, .order = H::EndOrder::RenderTickets });
 		H::Register({ .name = "DCLF.FrameDriver.GameTicket", .bound = H::Bound::World, .side = H::Side::Game, .count = [] { return H::Count{ .items = Get().gameTicket ? 1u : 0u }; }, .holds = "the game side's newest ticket", .end = &EndGameTickets, .order = H::EndOrder::GameTickets });
 		H::Register({ .name = "DCLF.FrameDriver.RenderTickets", .bound = H::Bound::World, .side = H::Side::Render, .count = [] { return H::Count{ .items = (Get().ticket ? 1u : 0u) + (Get().expected ? 1u : 0u) }; }, .holds = "the render side's ticket and the routed render's expected one", .end = &EndRenderTickets, .endSide = H::Side::Render, .order = H::EndOrder::RenderTickets });
-		H::Register({ .name = "DCLF.SceneFragment", .bound = H::Bound::World, .side = H::Side::Any, .count = [] { return H::Count{ .items = RenderGraph::Frame::Revision::FragmentPosted(s_sceneSource) ? 1u : 0u }; }, .holds = "a posted scene snapshot and its publication, not taken", .end = &EndSceneFragment, .order = H::EndOrder::SceneFragment });
+		H::Register({ .name = "DCLF.SceneFragment", .bound = H::Bound::World, .side = H::Side::Any, .count = [] { return H::Count{ .items = RenderGraph::Frame::Revision::FragmentPosted() ? 1u : 0u }; }, .holds = "a posted scene snapshot and its publication, not taken", .end = &EndSceneFragment, .order = H::EndOrder::SceneFragment });
 		H::Register({ .name = "DCLF.ScenePublication", .bound = H::Bound::World, .side = H::Side::Any, .count = [] { return H::Count{ .items = H::Live<ScenePublication>::Alive() }; }, .holds = "a scene publication: tables, lookups, claims, catalog and its retirement hold", .end = &EndWakeScene, .endSide = H::Side::Render, .order = H::EndOrder::WakeScene });
 		return true;
 	}

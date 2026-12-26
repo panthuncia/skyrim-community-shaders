@@ -4,9 +4,6 @@
 * The set's other parts are in EngineTargetShapes.cpp, EngineTargetObjects.cpp, EngineTargetSizes.cpp, EngineTargetDetours.cpp and
 * EngineTargetDeclare.cpp.
 */
-// volk must precede every Vulkan header in this translation unit.
-#include <rhi_interop_vulkan.h>
-
 #include "EnginePorts/Targets/EngineTargetSetInternal.h"
 
 namespace RenderGraph::Engine::Targets

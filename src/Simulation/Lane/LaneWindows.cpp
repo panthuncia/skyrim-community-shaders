@@ -94,10 +94,8 @@ namespace Simulation::Lane
 				s = (s & kCountMask) | id;
 				g_stats.windows.fetch_add(1, std::memory_order_relaxed);
 				g_stats.siteWindows[site].fetch_add(1, std::memory_order_relaxed);
-				if (!(s & kCountMask)) {
-					g_reading.store(true, std::memory_order_release);
+				if (!(s & kCountMask))
 					return id;
-				}
 				static_assert(Scheduling::EngineTrace::kReadWindows.size() == static_cast<std::size_t>(WindowSite::Epilogue) + 1);
 				const Scheduling::EngineTrace::Scope traced(Scheduling::EngineTrace::Part::ReadWindowWait, nullptr, static_cast<std::uint8_t>(site));
 				const auto start = Util::SteadyNowNs();
@@ -114,7 +112,6 @@ namespace Simulation::Lane
 				Util::AtomicMax(g_stats.windowWaitMaxNs, waited);
 				if ((s & kIdMask) != id)
 					return 0;
-				g_reading.store(true, std::memory_order_release);
 				return id;
 			}
 
@@ -129,7 +126,6 @@ namespace Simulation::Lane
 					if (!(s & kOpen) || (a_id && (s & kIdMask) != a_id))
 						return;
 				} while (!g_gate.compare_exchange_weak(s, s & kCountMask, std::memory_order_acq_rel, std::memory_order_acquire));
-				g_reading.store(false, std::memory_order_release);
 				if (s & kCountMask)
 					g_stats.windowBreaches.fetch_add(1, std::memory_order_relaxed);
 				g_gate.notify_all();

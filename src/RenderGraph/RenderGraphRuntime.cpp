@@ -365,8 +365,7 @@ void RenderGraphRuntime::ConfigureAsyncEpochs(std::unique_ptr<Impl>& state)
 			state->host->SetStagedEpochs(segments);
 			// Stage transients go in the frame arena, each stage in its own reserved range, so alias plans repeat every frame.
 			// In a shared arena another epoch took their memory between frames, and every admission replanned at about twice the cost.
-			if (!RenderGraph::Frame::Transients::Install(*state->host))
-				state->host->SetPrivateAliasEpochs(segments);
+			RenderGraph::Frame::Transients::Install(*state->host);
 			logger::info("[ORG] frame segments: epochs {} are revision-driven and open", fmt::format("{}", fmt::join(segments, ",")));
 		}
 		logger::info("[ORG] async epochs: {}; revision-driven: {}", fmt::format("{}", fmt::join(epochs, ",")), fmt::format("{}", fmt::join(revisionEpochs, ",")));

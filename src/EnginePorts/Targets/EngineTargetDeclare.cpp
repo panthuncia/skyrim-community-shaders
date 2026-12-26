@@ -2,9 +2,6 @@
 * @brief The engine targets' declaration: the plans, DeclareSet (every target declared, version 0's objects in the engine's fields),
 * InstallHandles (the tripwire handles in the fields) and CheckFields.
 */
-// volk must precede every Vulkan header in this translation unit.
-#include <rhi_interop_vulkan.h>
-
 #include "EnginePorts/Targets/EngineTargetSetInternal.h"
 #include "RenderGraph/Frame/MemoryDemand.h"
 
@@ -96,13 +93,8 @@ namespace RenderGraph::Engine::Targets
 			case RT::kWATER_DISPLACEMENT_SWAP:
 			case RT::kUNDERWATER_MASK:
 			case RT::kREFRACTION_NORMALS:
-			case RT::kSAO_RAWAO_PREVIOUS:
 			case RT::kSAO_RAWAO_PREVIOUS_DOWNSCALED:
 			case RT::kIMAGESPACE_VOLUMETRIC_LIGHTING_PREVIOUS:
-			case RT::kTEMPORAL_AA_ACCUMULATION_1:
-			case RT::kTEMPORAL_AA_ACCUMULATION_2:
-			case RT::kTEMPORAL_AA_UI_ACCUMULATION_1:
-			case RT::kTEMPORAL_AA_UI_ACCUMULATION_2:
 			case RT::kTEMPORAL_AA_WATER_1:
 			case RT::kTEMPORAL_AA_WATER_2:
 			case RT::kWATER_1:
@@ -348,6 +340,8 @@ namespace RenderGraph::Engine::Targets
 					RenderGraph::Fatal("engine targets", fmt::format("{} views mip {} of {}, which the set declares with one mip", ColourName(i), record.props.mipLevel, ColourName(source)));
 				mipViews += fmt::format("{}{} (of {})", mipViews.empty() ? "" : ", ", ColourName(i), ColourName(source));
 			}
+			if (!engineOwned.empty())
+				RenderGraph::Fatal("engine targets", fmt::format("{} would stay the engine's own, which no known set asks for", engineOwned));
 			logger::info("[ORG] engine target set: the engine's own (mip-generating and their mip views): {}; mip views of declared targets: {}",
 				engineOwned.empty() ? "none" : engineOwned, mipViews.empty() ? "none" : mipViews);
 		}

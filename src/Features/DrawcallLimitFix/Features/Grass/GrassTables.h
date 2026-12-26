@@ -111,8 +111,7 @@ namespace DCLF::Features::Grass
 		GrassShared::WindFrame wind;  // stepped with them
 		bool windy = false;           // wind is in use
 		bool owned = false;
-		bool smallStart = false;  // CS_DCLF_TABLE_START=small: the tables start and stay small (no floors in Require)
-		std::uint32_t bindingGeneration = ~0u;
+		bool smallStart = false;             // CS_DCLF_TABLE_START=small: the tables start and stay small (no floors in Require)
 		std::uint64_t relocationCursor = 0;  // GpuTextures::RelocatedViews
 		std::vector<std::uint32_t> unbound;
 		// Slot counts as of the last commit that fit. An outgrown commit draws these until growth is adopted.

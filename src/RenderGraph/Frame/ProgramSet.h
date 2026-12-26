@@ -37,7 +37,7 @@ namespace RenderGraph::Frame
 		using Describe = std::function<Desc(const Key&)>;
 		using Map = std::map<Key, std::shared_ptr<const P>>;
 
-		/** @brief Render owner, at setup. a_describe makes a key's description on the render thread. Empty without the graph. */
+		/** @brief Render owner, at setup. a_describe makes a key's description on the render thread. */
 		ProgramSet(std::string_view a_name, Describe a_describe) :
 			name(a_name), describe(std::move(a_describe)), wanted(a_name)
 		{

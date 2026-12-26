@@ -92,8 +92,6 @@ namespace FrameAnchors
 		// Earlier steps only stage values. The last step commits them and submits the stage's one ticket.
 		constexpr std::uint32_t kDeclared = RenderGraph::Frame::kSegments;
 		constexpr std::uint32_t kMaxSteps = static_cast<std::uint32_t>(Table::kMaxSteps);
-		// Each step that reads CS's shared constants uploads them at its own point.
-		static_assert(kMaxSteps <= SharedConstants::kUploadPoints, "a stage's steps need an upload point each");
 		using Step = Table::Step;
 		/** @brief A stage's steps, a bit each. */
 		using StepMask = std::uint64_t;

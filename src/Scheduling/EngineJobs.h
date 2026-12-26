@@ -36,6 +36,9 @@ namespace Scheduling::EngineJobs
 	/** @brief The engine's function behind a stall probe's frame-job thunk (WatchFrameJob); any other address is returned as it is. Any thread. */
 	std::uintptr_t EngineFunction(std::uintptr_t a_function) noexcept;
 
+	/** @brief The most frame jobs WatchFrameJob takes. */
+	inline constexpr std::size_t kMaxWatchedJobs = 64;
+
 	/**
 	* @brief The stall probe's frame-job thunk a_thunk (EngineZones), named a_name for as long as the process runs: a_calls
 	* counts the calls it made. The dispatch hook counts the jobs it sees run through that thunk; OnUpdateEnd compares the

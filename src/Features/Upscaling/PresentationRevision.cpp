@@ -24,7 +24,6 @@ namespace FrameGen::PresentationRevision
 		struct PresentationRequests
 		{
 			std::once_flag registered;
-			bool revisions = false;  // revisions adopt the variable. Without them a request goes to the presenter at once
 			// Writers change one field each, so a write is a read, a change and a write under this lock.
 			std::mutex writeMutex;
 			std::uint32_t requests = 0;
@@ -91,7 +90,7 @@ namespace FrameGen::PresentationRevision
 		{
 			auto& requests = Requests();
 			std::call_once(requests.registered, [&] {
-				requests.revisions = Revision::RegisterInputProducer("PresentationConfig", &ProducePresentation);
+				Revision::RegisterInputProducer("PresentationConfig", &ProducePresentation);
 				// The switch the producer left for the adoption.
 				Vars::OnAdopted(Vars::PresentationConfig(),
 					std::function<void(const PresentationConfig&, const PresentationConfig&)>([](const PresentationConfig&, const PresentationConfig& a_now) {

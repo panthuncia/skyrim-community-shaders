@@ -50,6 +50,16 @@ namespace
 		return children.empty() ? nullptr : static_cast<RE::BSGeometry*>(children[0].get());
 	}
 
+	/** @brief Calls a_function(x, y) for each border vertex of a quad. */
+	template <class Function>
+	void ForEachBorderVertex(Function&& a_function)
+	{
+		for (int y = 0; y <= GridMax; ++y) {
+			for (int x = 0; x <= GridMax; x += (y == 0 || y == GridMax) ? 1 : GridMax)
+				a_function(x, y);
+		}
+	}
+
 	void ReadQuad(RE::TESObjectLAND* a_land, uint32_t a_quad, LandscapeSeamsFix::Quad& a_out)
 	{
 		const auto& data = *a_land->loadedData;
@@ -73,25 +83,10 @@ namespace
 			}
 		}
 
-		for (int y = 0; y <= GridMax; ++y) {
-			for (int x = 0; x <= GridMax; ++x) {
-				if (x != 0 && x != GridMax && y != 0 && y != GridMax)
-					continue;
-				for (uint32_t layer = 0; layer < LandscapeSeamsFix::EngineLayers; ++layer) {
-					a_out.border[layer][PerimeterIndex(x, y)] = grid[layer][VertexIndex(x, y)];
-				}
-			}
-		}
-	}
-
-	/** @brief Calls a_function(x, y) for each border vertex of a quad. */
-	template <class Function>
-	void ForEachBorderVertex(Function&& a_function)
-	{
-		for (int y = 0; y <= GridMax; ++y) {
-			for (int x = 0; x <= GridMax; x += (y == 0 || y == GridMax) ? 1 : GridMax)
-				a_function(x, y);
-		}
+		ForEachBorderVertex([&](int x, int y) {
+			for (uint32_t layer = 0; layer < LandscapeSeamsFix::EngineLayers; ++layer)
+				a_out.border[layer][PerimeterIndex(x, y)] = grid[layer][VertexIndex(x, y)];
+		});
 	}
 
 	/** @brief Sum of a quad's layer weights at a border vertex. */
@@ -528,8 +523,10 @@ std::shared_ptr<LandscapeSeamsFix::Resources> LandscapeSeamsFix::CreateResources
 	}
 
 	winrt::com_ptr<ID3D11Texture2D> texture;
-	if (FAILED(device->CreateTexture2D(&textureDesc, textureData.data(), texture.put())))
+	if (const auto result = device->CreateTexture2D(&textureDesc, textureData.data(), texture.put()); FAILED(result)) {
+		logger::error("[Landscape Seams] a quad's weight texture was not made ({:#010x}); its seams stay visible", static_cast<std::uint32_t>(result));
 		return nullptr;
+	}
 	Util::SetResourceName(texture.get(), "LandscapeSeamsFix::Weights");
 
 	D3D11_SHADER_RESOURCE_VIEW_DESC textureViewDesc{};
@@ -537,8 +534,10 @@ std::shared_ptr<LandscapeSeamsFix::Resources> LandscapeSeamsFix::CreateResources
 	textureViewDesc.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2DARRAY;
 	textureViewDesc.Texture2DArray.MipLevels = 1;
 	textureViewDesc.Texture2DArray.ArraySize = sliceCount;
-	if (FAILED(device->CreateShaderResourceView(texture.get(), &textureViewDesc, resources->weights.put())))
+	if (const auto result = device->CreateShaderResourceView(texture.get(), &textureViewDesc, resources->weights.put()); FAILED(result)) {
+		logger::error("[Landscape Seams] a quad's weight view was not made ({:#010x}); its seams stay visible", static_cast<std::uint32_t>(result));
 		return nullptr;
+	}
 	Util::SetResourceName(resources->weights.get(), "LandscapeSeamsFix::Weights SRV");
 
 	resources->quad = data;
@@ -738,10 +737,7 @@ void LandscapeSeamsFix::QueueRebuild(const std::vector<QuadKey>& a_keys)
 		[] { GetInstance().DrainRebuilds(); });
 	{
 		const std::scoped_lock lock(queueMutex);
-		for (const auto& key : a_keys) {
-			if (std::find_if(queuedKeys.begin(), queuedKeys.end(), [&](const QuadKey& candidate) { return candidate == key; }) == queuedKeys.end())
-				queuedKeys.push_back(key);
-		}
+		queuedKeys.insert(a_keys.begin(), a_keys.end());
 	}
 	(void)lane.Notify();
 }
@@ -751,7 +747,8 @@ void LandscapeSeamsFix::DrainRebuilds()
 	std::vector<QuadKey> keys;
 	{
 		const std::scoped_lock lock(queueMutex);
-		keys.swap(queuedKeys);
+		keys.assign(queuedKeys.begin(), queuedKeys.end());
+		queuedKeys.clear();
 	}
 	if (!keys.empty())
 		Rebuild(keys);

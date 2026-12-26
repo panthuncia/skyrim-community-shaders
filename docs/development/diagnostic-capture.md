@@ -225,7 +225,7 @@ from the end of the frame-job wait's callbacks to the next one's.
 
 | File                                | A row                                                                                                                                                                                      |
 | ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `updates.csv`                       | An update: `kind` (`lane`, `main-only`, `paused`), `interval_ms`, `cpu_ms`, `pass_ms` (what the log's "lane pass" times), `outside_pass_ms`, then the parts, which add up to `interval_ms` |
+| `updates.csv`                       | An update: `kind` (`lane`, `main-only`, `paused`), `interval_ms`, `cpu_ms`, `pass_ms` (its first call to the wait's end), `outside_pass_ms`, then the parts, which add up to `interval_ms` |
 | `spans.csv`                         | One part of the main thread's time; `self_ms` is what no part inside it covers                                                                                                             |
 | `list-rounds.csv`, `list-waits.csv` | A round of a job list; a thread's wait for one, with the job that ended last                                                                                                               |
 | `entries.csv`                       | A job. Short jobs of one function that a thread ran in a row share one: `jobs` is how many                                                                                                 |

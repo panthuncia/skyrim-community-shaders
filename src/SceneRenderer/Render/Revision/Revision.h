@@ -81,7 +81,7 @@ namespace SceneRenderer::Draws
 		bool cpuPipeline = false;
 		// A revision is made only once every build of this state is staged or attached. Before that, a recording would be of the old graphs.
 		std::shared_ptr<const BuildState> build;
-		// The frame's versions the recordings name besides DCLF's buffers (Frame::Revision::FrameVersionsFor): a frame revision's
+		// The frame's versions the recordings name besides DCLF's buffers (Frame::Revision::NextFragmentVersions): a frame revision's
 		// pending ones while it has DCLF epochs in its closure, else null for the adopted ones. The serial tags the snapshot.
 		std::shared_ptr<const org::IResourceVersions> frameVersions;
 		std::uint64_t frameVersionsSerial = 0;

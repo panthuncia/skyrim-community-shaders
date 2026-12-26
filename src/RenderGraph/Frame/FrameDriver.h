@@ -32,9 +32,6 @@ namespace RenderGraph::Frame::Driver
 	/** @brief Installs the driver's hooks (Engine::InstallGameHooks, after the Bink hooks). Logs the switch's state. */
 	void Install();
 
-	/** @brief Whether the driver runs. Always with the render graph's game hooks, so the kind is known in both modes. */
-	bool Installed();
-
 	/** @brief Renderer::Begin's detour, before the engine's Begin, after the render owner was claimed and the frame clock moved. */
 	void OnBegin();
 
@@ -101,46 +98,38 @@ namespace RenderGraph::Frame::Driver
 	/** @brief The current frame's description (render owner). Before the first Begin, a main-menu frame with nothing declared. */
 	const Description& Current();
 
-	/** @brief The tap errors, by what went wrong. */
+	/** @brief The tap errors. What each one means is in kTapErrors (FrameDriver.cpp), in this order. */
 	enum class TapError : std::uint8_t
 	{
-		NotDeclared,           // a segment's tap fired in a frame whose description does not contain the segment
-		Repeated,              // a segment's tap fired a second time in one frame
-		NotInDescription,      // a client had work at the tap, but the description turned its passes off
-		Missing,               // the description declared a segment, and its tap did not fire by the next Begin
-		SlotMismatch,          // the segment's run was not the frame slot's published copy
-		StaleRecording,        // the recording bound a version a slot replaced while it was made. Its work that frame is dropped
-		HostSkipped,           // a clear or copy waiting for its host epoch saw another epoch submitted first
-		HostMissing,           // a clear or copy waiting for its host epoch was still waiting at the next Begin (dropped)
-		LostToBuild,           // a build of the segment's graph took back its held ticket between two taps. What they wrote is dropped
-		InstanceNotDeclared,   // a step's hook fired more often in one segment run than the description declared instances of its client
-		NoPass,                // an engine effect step fired its data-only hook, and CS has no pass for that step at all
-		Refused,               // a client could not draw the engine's work at its hook (a Scaleform display the graph cannot draw)
-		Untappable,            // a step's client is not in the build its stage runs, and no build with it is coming
-		Starved,               // a staged build's recordings were asked for again and again: it would never switch in
-		Unbacked,              // GPU work reached an engine target the engine target set keeps without memory (Engine/Targets/EngineTargetSet.h)
-		NotExecuted,           // a skeleton clear or copy run did not execute what it took (nothing draws it another way)
-		OwnEpoch,              // an anchor would run an epoch of its own
-		MissedSettingsWriter,  // a bound CS::Setting changed with no raise (the missed-writer check)
-		OutsideAdoption,       // a version adopted or a build attached outside the frame's adoption point (BoundaryCheck.h)
-		ClientInputChanged,    // what a client's graphs are built for (main targets, main resources, shadow format) changed after it first drew
-		LateChange,            // a registration or structural build request made inside the frame, outside its adoption point (BoundaryCheck.h)
-		EngineDraw,            // an engine draw or dispatch reached the D3D11 context (the flush latch withheld its state)
-		EngineWork,            // an engine clear, copy, map or query with no place in the graph reached the D3D11 context
-		Uncovered,             // an epoch the recipe has a fragment source cover was not covered while the source draws
-		SceneMismatch,         // a DCLF scene check found tracked state the scene does not match (a missed detach, a record naming a freed slot)
-		DrawInputs,            // a DCLF draw's inputs were incomplete (past its buffers, a frame buffer not filled, a frame texture not resolved)
-		OutsideLedgers,        // the immediate context ran work no graph pass or graph resource orders
-		UndeclaredAccess,      // development builds: CS handed a shader a raw index or ref of a resource no pass declared
-		Untaken,               // one-time work was due and the frame had no pass that took it (OneShot.h)
+		NotDeclared,
+		Repeated,
+		NotInDescription,
+		Missing,
+		SlotMismatch,
+		StaleRecording,
+		HostSkipped,
+		HostMissing,
+		LostToBuild,
+		InstanceNotDeclared,
+		NoPass,
+		Refused,
+		Untappable,
+		Starved,
+		Unbacked,
+		NotExecuted,
+		OwnEpoch,
+		MissedSettingsWriter,
+		OutsideAdoption,
+		ClientInputChanged,
+		LateChange,
+		EngineDraw,
+		EngineWork,
+		Uncovered,
+		SceneMismatch,
+		DrawInputs,
+		Untaken,
 		Count
 	};
-
-	/** @brief "not declared", "repeated", ... */
-	const char* TapErrorName(TapError a_error);
-
-	/** @brief What went wrong for a_error, as one sentence for its message. */
-	const char* TapErrorMeaning(TapError a_error);
 
 	/** @brief "native Vulkan mode" or "native D3D12 mode". Any thread. */
 	const char* ModeName();

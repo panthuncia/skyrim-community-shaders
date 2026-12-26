@@ -191,5 +191,5 @@ private:
 	std::shared_ptr<const LandscapeSeamsDrawn> drawn;  // game thread
 	// Quads waiting for the build lane. Device creates stay off the land attach.
 	std::mutex queueMutex;
-	std::vector<QuadKey> queuedKeys;
+	std::unordered_set<QuadKey, QuadKeyHash> queuedKeys;
 };

@@ -19,7 +19,6 @@
 
 #include <array>
 #include <atomic>
-#include <chrono>
 
 namespace Simulation::Lane
 {
@@ -61,6 +60,17 @@ namespace Simulation::Lane
 				RenderGraph::Engine::CodeCheck::RequireOpcode("simulation lane", a_name, a_site, a_op);
 		}
 
+		/** @brief Polls the input, for a pass that runs no Poll controls job. Camera Latency Fix's early poll does it instead when it is on. Main thread. */
+		void PollInput()
+		{
+			if (CameraLatency::UpdateChain::Installed())
+				return;
+			using Poll = void (*)(RE::BSInputDeviceManager*, float);
+			static const auto poll = Fn<Poll>(67315, 68617);
+			if (auto* manager = RE::BSInputDeviceManager::GetSingleton())
+				poll(manager, *g_realDelta);
+		}
+
 		// ---- Main::Update's call sites ----
 
 		/** @brief SE 35565 +0x281 / AE 36564 +0x29A: the dynamic lists' clear, the first call of an unpaused pass. */
@@ -76,29 +86,20 @@ namespace Simulation::Lane
 				// Nothing runs beside the main thread until the frame jobs start: the idle callbacks run here, so the tick does
 				// not wait for this pass's fresh tail to run them.
 				RenderGraph::Engine::MainTick::RunIdle();
-				// An overlapped step runs no Poll controls job: the input is polled here, unless Camera Latency Fix's early poll does it.
-				if (g_overlapPass && !CameraLatency::UpdateChain::Installed()) {
-					using Poll = void (*)(RE::BSInputDeviceManager*, float);
-					static const auto poll = Fn<Poll>(67315, 68617);
-					if (auto* manager = RE::BSInputDeviceManager::GetSingleton())
-						poll(manager, *g_realDelta);
-				}
+				if (g_overlapPass)
+					PollInput();
 				// The player's main iteration first, with the main iteration's delta, before any frame job reads it.
-				const auto playerBegin = std::chrono::steady_clock::now();
 				Physics::FrontBegin();
 				{
 					const Trace::Scope traced(Trace::Part::Player, "Main::UpdatePlayer");
 					UpdatePlayerOriginal(g_pass.main);
 					CameraLatency::UpdateChain::PollIfPlayerDidNot(*g_realDelta);
 				}
-				const auto moveBegin = std::chrono::steady_clock::now();
 				{
 					const Trace::Scope traced(Trace::Part::Player, "player movement and animation");
 					PlayerMovementAndAnimation();
 				}
 				Physics::FrontEnd();
-				g_pass.playerMs = std::chrono::duration<double, std::milli>(moveBegin - playerBegin).count();
-				g_pass.moveAnimMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - moveBegin).count();
 				EnterLaneTime();
 				func();
 			}
@@ -123,13 +124,7 @@ namespace Simulation::Lane
 				}
 				if (g_pass.lane)
 					return;  // it ran before the frame jobs
-				// A main-only pass: no Poll controls job runs, so the input is polled here unless the early poll does it.
-				if (!CameraLatency::UpdateChain::Installed()) {
-					using Poll = void (*)(RE::BSInputDeviceManager*, float);
-					static const auto poll = Fn<Poll>(67315, 68617);
-					if (auto* manager = RE::BSInputDeviceManager::GetSingleton())
-						poll(manager, *g_realDelta);
-				}
+				PollInput();
 				// The player phase does not run beside the tail's Havok step, and the step waits for it.
 				Physics::FrontBegin();
 				{
@@ -161,11 +156,9 @@ namespace Simulation::Lane
 					g_watch.windows.fetch_add(1, std::memory_order_relaxed);
 					g_watch.window.store(true, std::memory_order_release);
 				}
-				g_pass.jobWaitBegin = std::chrono::steady_clock::now();
 				if (g_pass.active)
 					return;
 				func(a_main);
-				g_pass.jobWaitBegin = std::chrono::steady_clock::now();
 			}
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
@@ -291,36 +284,17 @@ namespace Simulation::Lane
 			*smoothing = 0;
 			TimeManager::func(g_pass.main);
 			*smoothing = userSmoothing;
-			auto& w = g_window;
-			const auto now = std::chrono::steady_clock::now();
 			Trace::PassEnds();
-			const double passMs = std::chrono::duration<double, std::milli>(now - g_pass.begin).count();
-			(g_pass.lane ? w.lanePassMs : w.mainPassMs) += passMs;
-			(g_pass.lane ? w.laneCpuMs : w.mainCpuMs) += FrameTiming::ThreadCpuMs(FrameTiming::Thread::Main) - g_pass.cpuAtBegin;
-			// The present's wait is the main thread's only where it presents (a frame on one thread).
-			if (FrameTiming::SameThread(FrameTiming::Thread::Main, FrameTiming::Thread::Render))
-				(g_pass.lane ? w.lanePresentMs : w.mainPresentMs) += FrameTiming::TotalWaitMs() - g_pass.waitAtBegin;
-			if (g_pass.jobWaitBegin.time_since_epoch().count() != 0)
-				(g_pass.lane ? w.laneJobWaitMs : w.mainJobWaitMs) += std::chrono::duration<double, std::milli>(now - g_pass.jobWaitBegin).count();
-			w.lanePlayerMs += g_pass.playerMs;
-			w.laneMoveAnimMs += g_pass.moveAnimMs;
-			w.longestMs = (std::max)(w.longestMs, passMs);
-			++w.passes;
-			w.mainReal += g_pass.mainReal;
 			g_totalPasses.fetch_add(1, std::memory_order_relaxed);
 			FrameTiming::OnMainPass(g_pass.lane);
 			if (g_pass.lane) {
-				++w.lanePasses;
 				// The step ends here. An overlapped one ends at its join, which a rider's pass has had above already.
 				if (!g_overlapPass)
 					TexturesWritten();
-				w.laneGame += g_pass.laneGame;
-				w.laneReal += g_pass.laneReal;
 				g_totalLane.fetch_add(1, std::memory_order_relaxed);
 				if (!g_overlapPass)
 					Simulation::detail::SyncPoint(g_pass.laneGame, g_pass.laneReal);
 			} else {
-				++w.mainOnly;
 				g_totalMainOnly.fetch_add(1, std::memory_order_relaxed);
 				if (Tail::g_outstanding.load(std::memory_order_acquire))
 					Tail::g_stats.passesBeside.fetch_add(1, std::memory_order_relaxed);
@@ -330,7 +304,6 @@ namespace Simulation::Lane
 			// The tail's jobs skip the player's parts until the join.
 			if (!Tail::g_outstanding.load(std::memory_order_acquire))
 				g_chainDecoupled.store(false, std::memory_order_release);
-			LogWindow();
 		}
 	}
 
@@ -362,7 +335,6 @@ namespace Simulation::Lane
 	{
 		g_frameAnimTime = reinterpret_cast<float*>(REL::RelocationID(516940, 403447).address());
 		g_complex = reinterpret_cast<std::uint32_t*>(REL::RelocationID(516932, 403438).address());
-		SetRate(GetRate());
 		// The sites, struct offsets and job lists were compared on every runtime.
 		if (!Util::Runtime::In(Util::Runtime::kAll))
 			RenderGraph::Fatal("simulation lane", fmt::format("it was checked on {}, and this game is {}", Util::Runtime::Names(Util::Runtime::kAll), REL::Module::get().version().string()));

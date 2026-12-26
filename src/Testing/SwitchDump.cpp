@@ -123,7 +123,6 @@ namespace Testing
 			{ .name = "CS_SIMD_LEVEL", .key = "cs.simd_level", .type = Enum, .choices = "scalar|sse|avx|avx2|avx512" },
 			{ .name = "CS_SIM_LANE", .key = "cs.sim_lane", .type = Enum, .choices = "off|decoupled" },
 			{ .name = "CS_SIM_LANE_PROBE", .key = "cs.sim_lane_probe", .type = Bool, .defaultValue = "0" },
-			{ .name = "CS_SIM_LANE_RATE", .key = "cs.sim_lane_rate", .type = Int },
 			{ .name = "CS_SIM_LANE_WATCH", .key = "cs.sim_lane_watch", .type = Bool, .defaultValue = "0" },
 			{ .name = "CS_SNAPSHOT_CADENCE", .key = "snapshot.cadence" },
 			{ .name = "CS_SNAPSHOT_DETECT", .key = "cs.snapshot_detect", .type = Bool, .defaultValue = "0" },

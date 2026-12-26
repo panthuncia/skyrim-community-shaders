@@ -102,7 +102,6 @@ namespace SceneRenderer
 			DCLF::GpuTextures::Binding binding;
 		};
 		std::array<FrameTextureBinding, kTextureRegisters> frameTextureBindings{};
-		std::uint32_t frameTextureGeneration = ~0u;
 		std::vector<std::shared_ptr<org::runtime::StagedUploadBatch>> commitStagedPool;
 		BuildCache mainCache;
 		void PostFit();

@@ -26,7 +26,7 @@ namespace Scheduling::EngineJobs
 			const char* name = nullptr;
 			std::atomic<std::uint64_t> seen{ 0 };
 		};
-		std::array<Watched, 64> g_watched;
+		std::array<Watched, kMaxWatchedJobs> g_watched;
 		std::atomic<std::uint32_t> g_watchedCount{ 0 };
 		std::uint64_t g_frameChecks = 0;
 		std::uint64_t g_frameChecksSkipped = 0;
@@ -66,6 +66,16 @@ namespace Scheduling::EngineJobs
 			if (a_list->engineList == g_sceneList.load(std::memory_order_relaxed) && g_barrierOpen.exchange(false, std::memory_order_acq_rel))
 				Fail(fmt::format("list '{}' (round {}) ended and its render-safe barrier did not fire ({} of its {} entries ran)", ListName(a_list->list), a_list->round,
 					g_barrierRan.load(), g_barrierEntries));
+		}
+
+		/** @brief The serving thread has joined its lists, so the counts of the update's jobs are final. Main thread. */
+		bool ServingIdle()
+		{
+			const auto* serving = RE::JobListManager::ServingThread::GetSingleton();
+			if (!serving)
+				return false;
+			const auto& data = serving->GetServingThreadRuntimeData();
+			return data.states[1] == RE::JobListManager::kNone && !data.bProcessing;
 		}
 
 		static_assert(sizeof(EngineTrace::RunScope) <= sizeof(std::uintptr_t) * TSF_ENGINE_SCRATCH_WORDS && alignof(EngineTrace::RunScope) <= alignof(std::uintptr_t));
@@ -250,8 +260,10 @@ namespace Scheduling::EngineJobs
 	void WatchFrameJob(std::uintptr_t a_thunk, std::uintptr_t a_original, const std::atomic<std::uint64_t>* a_calls, const char* a_name)
 	{
 		const auto count = g_watchedCount.load(std::memory_order_relaxed);
-		if (!Installed() || count == g_watched.size())
+		if (!Installed())
 			return;
+		if (count == g_watched.size())
+			Fail(fmt::format("the stall probe watches more than {} frame jobs", kMaxWatchedJobs));
 		auto& watched = g_watched[count];
 		watched.thunk = a_thunk;
 		watched.original = a_original;
@@ -265,9 +277,7 @@ namespace Scheduling::EngineJobs
 		const auto count = g_watchedCount.load(std::memory_order_acquire);
 		if (!count)
 			return;
-		// The serving thread has joined this update's lists when it is idle; only then are both counts final.
-		const auto* serving = RE::JobListManager::ServingThread::GetSingleton();
-		if (!serving || serving->GetServingThreadRuntimeData().states[1] != RE::JobListManager::kNone || serving->GetServingThreadRuntimeData().bProcessing) {
+		if (!ServingIdle()) {
 			++g_frameChecksSkipped;
 			return;
 		}
@@ -289,11 +299,7 @@ namespace Scheduling::EngineJobs
 
 	void CheckBarriers()
 	{
-		if (!Installed())
-			return;
-		// Final only once the serving thread is idle: its lists are joined.
-		const auto* serving = RE::JobListManager::ServingThread::GetSingleton();
-		if (!serving || serving->GetServingThreadRuntimeData().states[1] != RE::JobListManager::kNone || serving->GetServingThreadRuntimeData().bProcessing)
+		if (!Installed() || !ServingIdle())
 			return;
 		const auto frames = g_frameRounds.load(std::memory_order_acquire), barriers = g_renderSafeRounds.load(std::memory_order_acquire);
 		if (frames != barriers)

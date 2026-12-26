@@ -1,9 +1,6 @@
 /**
 * @brief The engine's side of the set (EngineTargets.h): the four create detours and their install, and the set's begin and end.
 */
-// volk must precede every Vulkan header in this translation unit.
-#include <rhi_interop_vulkan.h>
-
 #include "EnginePorts/Targets/EngineTargetSetInternal.h"
 
 #include "EnginePorts/ImageSpace/ImageSpace.h"
@@ -39,6 +36,12 @@ namespace RenderGraph::Engine::Targets
 
 	namespace
 	{
+		/** @brief Nothing is known to make a target after the set was declared: a resize goes through Resize. */
+		[[noreturn]] void MadeAgain(const std::string& a_name)
+		{
+			RenderGraph::Fatal("engine targets", fmt::format("{} was made again after the set was declared", a_name));
+		}
+
 		/** @brief A create outside a set after DeclareSet raises the shapes at once. */
 		void RaiseOutsideSet()
 		{
@@ -71,8 +74,8 @@ namespace RenderGraph::Engine::Targets
 					func(a_renderer, a_target, a_name, a_properties);
 					return;
 				}
-				if (record.mode == Mode::Unknown)
-					RenderGraph::Fatal("engine targets", LaterSetTarget(ColourName(a_target)));
+				if (record.mode != Mode::EngineOwned)
+					MadeAgain(ColourName(a_target));
 				record.made = true;
 				if (record.mode == Mode::EngineOwned) {
 					record.props = *a_properties;
@@ -127,8 +130,7 @@ namespace RenderGraph::Engine::Targets
 					func(a_renderer, a_target, a_name, a_properties);
 					return;
 				}
-				if (!record.main)
-					RenderGraph::Fatal("engine targets", LaterSetTarget(DepthName(a_target)));
+				MadeAgain(DepthName(a_target));
 				CheckDepthSlices(a_target, a_properties->arraySize);
 				record.props = *a_properties;
 				auto& data = DepthData(a_target);
@@ -163,8 +165,7 @@ namespace RenderGraph::Engine::Targets
 					func(a_renderer, a_target, a_name, a_properties);
 					return;
 				}
-				if (!record.main)
-					RenderGraph::Fatal("engine targets", LaterSetTarget(CubeName(a_target)));
+				MadeAgain(CubeName(a_target));
 				record.props = *a_properties;
 				auto& data = CubeData(a_target);
 				const auto name = CubeName(a_target);

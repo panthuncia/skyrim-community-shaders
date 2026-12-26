@@ -144,15 +144,6 @@ namespace SIE
 	};
 }
 
-template <>
-struct std::hash<SIE::ShaderCompilationTask>
-{
-	std::size_t operator()(const SIE::ShaderCompilationTask& task) const noexcept
-	{
-		return task.GetId();
-	}
-};
-
 struct TaskPriorityLess
 {
 	bool operator()(const SIE::ShaderCompilationTask& a, const SIE::ShaderCompilationTask& b) const
@@ -410,10 +401,6 @@ namespace SIE
 		///        A feature calls this before it recompiles its own shaders.
 		void ReloadShaderSources();
 
-		static std::string GetDefinesString(const RE::BSShader& shader, uint32_t descriptor);
-		/** @brief Returns the engine and feature defines for compiling a matching shader technique. */
-		static std::vector<std::pair<const char*, const char*>> GetTechniqueDefines(const RE::BSShader& shader, uint32_t descriptor);
-
 		/**
 		 * @brief The preprocessor defines a permutation is compiled with (without the developer-mode
 		 * debug defines): the shader-class define, the global feature defines and the permutation's own.
@@ -509,19 +496,10 @@ namespace SIE
 			MTLandLODBlend = 19,
 		};
 
-		/** @brief Lighting pass enum of the first technique (None, no flags). */
-		static constexpr uint32_t LightingTechniqueStart = 0x4800002D;
-
 		/** @brief Decodes the lighting technique from a Lighting shader descriptor. */
 		static constexpr LightingShaderTechniques GetLightingTechnique(uint32_t a_descriptor)
 		{
 			return static_cast<LightingShaderTechniques>(SShaderCache::GetTechnique(a_descriptor));
-		}
-
-		/** @brief Decodes the lighting technique from a Lighting shader pass enum. */
-		static constexpr LightingShaderTechniques GetLightingPassTechnique(uint32_t a_passEnum)
-		{
-			return GetLightingTechnique(a_passEnum - LightingTechniqueStart);
 		}
 
 		enum class LightingShaderFlags
@@ -590,12 +568,6 @@ namespace SIE
 			RenderDepth = 8,
 			TruePbr = 9,
 		};
-
-		/** @brief Decodes the grass technique from a Grass shader descriptor. */
-		static constexpr GrassShaderTechniques GetGrassTechnique(uint32_t a_descriptor)
-		{
-			return static_cast<GrassShaderTechniques>(a_descriptor & 0b1111);
-		}
 
 		enum class GrassShaderFlags
 		{
@@ -717,7 +689,6 @@ namespace SIE
 		bool useFileWatcher = false;
 		bool recachePending = false;
 
-		std::stop_source ssource;
 		CompilationSet compilationSet;
 		/** @brief Finishes pendingReload once no compile job is queued or running. */
 		void FinishReload();
@@ -760,14 +731,11 @@ namespace SIE
 		 * @param filePath The path of the shader file to update.
 		 * @param cache Reference to the shader cache to update.
 		 * @param clearCache A boolean flag indicating whether the entire cache should be cleared.
-		 * @param fileDone A boolean flag that signals whether the update process is done for the current file.
 		 *
 		 * @note The function only processes files with an ".hlsl" extension and ignores directories.
 		 * It assumes case-insensitive handling for shader types and extensions.
-		 *
-		 * @return Void. Updates internal state and modifies `clearCache` and `fileDone` by reference.
 		 */
-		void UpdateCache(const std::filesystem::path& filePath, SIE::ShaderCache* cache, bool& clearCache, bool& retFlag);
+		void UpdateCache(const std::filesystem::path& filePath, SIE::ShaderCache* cache, bool& clearCache);
 		void processQueue();
 		void handleFileAction(efsw::WatchID, const std::string& dir, const std::string& filename, efsw::Action action, std::string) override;
 

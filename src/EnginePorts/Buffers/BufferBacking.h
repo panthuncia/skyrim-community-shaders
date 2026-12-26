@@ -94,7 +94,7 @@ namespace RenderGraph::Engine::Buffers::detail
 	/** @brief A creator's call, on its thread. */
 	void CensusCreate(Creator a_creator);
 	/** @brief A buffer a creator asked for: served on ORG or not. On the creator's thread. */
-	void CensusBuffer(Creator a_creator, bool a_served);
+	void CensusBuffer(bool a_served);
 	/** @brief Presenting thread. Logs the census every 600 frames when it changed. */
 	void CensusFrame();
 }

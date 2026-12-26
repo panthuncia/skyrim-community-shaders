@@ -60,8 +60,6 @@ namespace RenderGraph::CommonDefines
 			add(L"VSHADER", L"");
 		else if (target.starts_with(L"ps_"))
 			add(L"PSHADER", L"");
-		add(L"WINPC", L"");
-		add(L"DX11", L"");
 		return a_defines;
 	}
 }

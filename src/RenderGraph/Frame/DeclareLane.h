@@ -68,8 +68,7 @@ namespace RenderGraph::Frame::Declarations
 	std::size_t AdoptAtSetup();
 
 	/**
-	* @brief At the end of every Begin, frame a_frame. Notes the textures and buffers that bind a new version from this frame on, and the
-	* programs of the adopted values.
+	* @brief At the end of every Begin. The programs of the adopted values become the ones the frame reads.
 	*/
-	void NoteBegin(std::uint64_t a_frame);
+	void NoteBegin();
 }

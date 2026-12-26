@@ -55,7 +55,6 @@ namespace Simulation::Lane
 			float g_laneGame = 0.0f, g_laneReal = 0.0f;  // the overlapped step's time, for the join's work and its message
 			std::uint32_t g_entryWindow = 0;             // main thread: the window open after Main::Update's entry (its id), closed at the stage reset
 			std::uint32_t g_epilogueWindow = 0;          // main thread: the window open before Main::Update's epilogue (its id), closed at its return
-			std::atomic<bool> g_reading{ false };        // the window is open and its writers in flight have ended: nothing may write
 			std::array<std::atomic<std::uint64_t>, kJobs> g_skipped{};
 
 			// Cell animations' writer span: 1 holds a count, 2 let it go for the step proper.
@@ -86,21 +85,6 @@ namespace Simulation::Lane
 			std::atomic<std::uint64_t> g_list4DoneNs{ 0 };
 			std::atomic<bool> g_playerRagdollPending{ false };  // the player's Ragdoll post physics waits for the join
 
-			/** @brief The calling thread's slot in Skyrim's TLS, or null before it has one. */
-			std::byte* EngineTls()
-			{
-				static const DWORD index = [] {
-					const auto base = REL::Module::get().base();
-					const auto* dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(base);
-					const auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS64*>(base + dos->e_lfanew);
-					const auto& dir = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_TLS];
-					const auto* tls = reinterpret_cast<const IMAGE_TLS_DIRECTORY64*>(base + dir.VirtualAddress);
-					return *reinterpret_cast<const DWORD*>(tls->AddressOfIndex);
-				}();
-				auto** slots = reinterpret_cast<std::byte**>(__readgsqword(0x58));
-				return slots ? slots[index] : nullptr;
-			}
-
 			/**
 			* @brief The main thread runs a job's body as a job thread would: its stage events go to set 0. TLS +0x880 is the thread's set
 			* (1 on the main thread), so the jobs' own SetJobTaskEvent calls signal what the job threads would have.
@@ -110,7 +94,7 @@ namespace Simulation::Lane
 			public:
 				AsJobThread()
 				{
-					if (auto* tls = EngineTls()) {
+					if (auto* tls = Snapshot::SideEffects::EngineTls()) {
 						set = reinterpret_cast<std::uint32_t*>(tls + 0x880);
 						saved = std::exchange(*set, 0u);
 					}
@@ -649,7 +633,7 @@ namespace Simulation::Lane
 			{
 				static void thunk(RE::Main* a_main)
 				{
-					if (g_housekeepingCase && *g_housekeepingCase == kFaceGenCase && g_outstanding.load(std::memory_order_acquire) && OnMainThread()) {
+					if (*g_housekeepingCase == kFaceGenCase && g_outstanding.load(std::memory_order_acquire) && OnMainThread()) {
 						g_faceGenOwed = true;
 						*g_housekeepingCase = kFaceGenCase + 1;
 						g_stats.faceGenDeferred.fetch_add(1, std::memory_order_relaxed);
@@ -663,7 +647,7 @@ namespace Simulation::Lane
 			/** @brief Main thread, at the join: the FaceGen case a pass beside the tail put off, with the round robin's counter kept. */
 			void RunOwedFaceGen()
 			{
-				if (!std::exchange(g_faceGenOwed, false) || !g_housekeepingCase)
+				if (!std::exchange(g_faceGenOwed, false))
 					return;
 				const auto next = *g_housekeepingCase;
 				*g_housekeepingCase = kFaceGenCase;
@@ -828,8 +812,9 @@ namespace Simulation::Lane
 				stl::write_thunk_call<NrsPostAi>(nrsPostAi);
 				// The engine's round robin, which a plugin's hook at the call site calls on to.
 				g_housekeepingCase = FindHousekeepingCase(REL::RelocationID(35568, 36567).address());
+				// Without the counter the FaceGen case would free what the tail's jobs read.
 				if (!g_housekeepingCase)
-					logger::warn("[Lane] tail: the housekeeping round robin's case counter was not found; its FaceGen case runs beside the tail");
+					RenderGraph::Fatal("simulation lane", "the housekeeping round robin's case counter was not found");
 				stl::write_thunk_call<Housekeeping>(housekeeping);
 				stl::write_thunk_call<EntryBatchEnd>(entryBatchEnd);
 				// Installed before the plugins are known; the window opens only while IED or SDS is loaded.

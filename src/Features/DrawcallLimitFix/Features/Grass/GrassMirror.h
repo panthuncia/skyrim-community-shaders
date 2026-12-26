@@ -168,16 +168,16 @@ namespace DCLF::Features::Grass
 		{
 			TierTextures textures;
 			OwnedRow<GrassInstances::TextureRow> row;
-			std::uint32_t generation = ~0u;  // GpuTextures::Generation the row was bound in. The tier is drawn only in that one
-			bool bound = false;              // the row names the textures' current windows
-			bool reported = false;           // a texture it cannot have was reported
+			bool drawable = false;  // the row was bound once, and names textures it holds
+			bool bound = false;     // the row names the textures' current windows
+			bool reported = false;  // a texture it cannot have was reported
 		};
 		std::array<Tier, GrassInstances::kTiers> tiers;
 		// Shared with Grass Optimizations. The bucket holds the record's activeBuckets while it lives.
 		void* lodMesh = nullptr;
 		bool lodPending = false;
 		OwnedRow<GrassInstances::BucketRow> row;
-		std::uint32_t samplerGeneration = ~0u;  // GpuTextures::Generation the row's samplers were bound in
+		bool samplersBound = false;
 		bool live = false;
 	};
 

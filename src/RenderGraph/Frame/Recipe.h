@@ -66,8 +66,6 @@ namespace RenderGraph::Frame::Recipes
 
 	/** @brief Whether kind a_kind's recipe has CS stage a_segment. a_capture means a frozen world's capture frame. */
 	bool KindHas(Kind a_kind, bool a_capture, SegmentId a_segment);
-	/** @brief The kind's recipe as one line: "menu scene (tickets) | UI". */
-	std::string DescribeKind(Kind a_kind, bool a_capture);
 	/** @brief What changes between two kinds' recipes (empty when it is the same recipe), for the frame-kind switch's log line. */
 	std::string DiffKinds(Kind a_from, bool a_fromCapture, Kind a_to, bool a_toCapture);
 
@@ -95,7 +93,7 @@ namespace RenderGraph::Frame::Recipes
 	/** @brief Every epoch of the world recipe in frame order, with the schedule its graph runs. Any thread, after init. */
 	std::vector<StageTrace> StageTraces();
 
-	/** @brief At Renderer::Begin, rechecks and prints the recipe when an epoch runs a build not seen yet.
+	/** @brief At Renderer::Begin, has the recipe rechecked and printed on the shared executor when an epoch runs a build not seen yet.
 	*  A read whose only producers come later in the frame is a mismatch. */
 	void Check(org::GraphHost& a_host);
 

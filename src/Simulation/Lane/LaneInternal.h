@@ -10,7 +10,6 @@
 
 #include <array>
 #include <atomic>
-#include <chrono>
 #include <cstdint>
 #include <mutex>
 #include <string>
@@ -32,11 +31,6 @@ namespace Simulation::Lane
 			float mainGame = 0.0f, mainReal = 0.0f;
 			float laneGame = 0.0f, laneReal = 0.0f;
 			RE::Main* main = nullptr;
-			std::chrono::steady_clock::time_point begin{};
-			// The window's split of the pass: main-thread CPU and the present's wait at its start, the player's part before the frame
-			// jobs, and the frame-job wait's start.
-			double cpuAtBegin = 0.0, waitAtBegin = 0.0, playerMs = 0.0, moveAnimMs = 0.0;
-			std::chrono::steady_clock::time_point jobWaitBegin{};
 		};
 		extern Pass g_pass;
 		extern std::atomic<bool> g_chainDecoupled;
@@ -51,17 +45,6 @@ namespace Simulation::Lane
 		*/
 		void TexturesWritten();
 
-		struct Window
-		{
-			std::uint64_t passes = 0, lanePasses = 0, mainOnly = 0;
-			double laneGame = 0.0, laneReal = 0.0, mainReal = 0.0;
-			double lanePassMs = 0.0, mainPassMs = 0.0, longestMs = 0.0;  // the pass's main-thread time from its first unpaused call to the sync point
-			// Per lane / main-only pass: main-thread CPU, the present's wait (when the main thread presents), the frame-job wait.
-			double laneCpuMs = 0.0, mainCpuMs = 0.0, lanePresentMs = 0.0, mainPresentMs = 0.0, laneJobWaitMs = 0.0, mainJobWaitMs = 0.0;
-			double lanePlayerMs = 0.0, laneMoveAnimMs = 0.0;  // the player's update, and its movement and animation, before a lane pass's frame jobs
-			std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now();
-		};
-		extern Window g_window;
 		extern std::atomic<std::uint64_t> g_totalPasses, g_totalLane, g_totalMainOnly;
 		extern std::atomic<std::uint64_t> g_skips, g_chainSkips;
 
@@ -78,8 +61,6 @@ namespace Simulation::Lane
 
 		std::uintptr_t At(int a_seFn, std::ptrdiff_t a_seOff, int a_aeFn, std::ptrdiff_t a_aeOff);
 		std::uintptr_t InMainUpdate(std::ptrdiff_t a_se, std::ptrdiff_t a_ae, std::ptrdiff_t a_ae17);
-
-		void LogWindow();
 
 		/**
 		* @brief CS_SIM_LANE_WATCH=1: which threads read the engine's frame-delta globals while a lane pass waits for its frame jobs
@@ -113,7 +94,6 @@ namespace Simulation::Lane
 			extern bool g_resetSkipped;
 			extern float g_laneGame, g_laneReal;
 			extern std::uint32_t g_entryWindow;
-			extern std::atomic<bool> g_reading;
 
 			enum Job : std::uint32_t
 			{

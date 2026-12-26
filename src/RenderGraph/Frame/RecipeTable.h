@@ -103,8 +103,7 @@ namespace RenderGraph::Frame::Recipes::Table
 		std::uint8_t worldSteps = 0;
 		// A point-ended stage commits just before any of these epochs is submitted (FrameAnchors::BeforeGpuWork), if it has not ended yet.
 		SegmentList commitBefore = Segments({});
-		std::string_view commit;      // where it commits, for the recipe print
-		std::string_view commitSite;  // the engine call that commits it
+		std::string_view commit;  // where it commits, for the recipe print
 		std::array<Epoch, kMaxEpochs> epochs{};
 	};
 
@@ -150,7 +149,6 @@ namespace RenderGraph::Frame::Recipes::Table
 			.commitBefore = Segments({ Segment::ZPrepass, Segment::FirstPersonDepth, Segment::Reflection, Segment::TerrainBake, Segment::MainOpaque, StageSegment(SegmentId::PreMain),
 				StageSegment(SegmentId::Deferred), kEndsWorld[0], kEndsWorld[1], kEndsWorld[2] }),
 			.commit = "just before DCLF's Z-prepass, or Main::RenderDepth's depth copy",
-			.commitSite = "BeforeGpuWork, before DCLF's Z-prepass or later GPU work; at the latest Main::RenderDepth's depth copy (Engine/Skeleton, RunCopy)",
 			.epochs = { Own(StageSegment(SegmentId::PreDepth)) } },
 		// Drawcall Limit Fix's water reflection faces come after the Z-prepass (TESWaterReflections::Update).
 		{ .id = StageId::Depth,
@@ -180,7 +178,6 @@ namespace RenderGraph::Frame::Recipes::Table
 			} },
 			.commitBefore = Segments({ Segment::MainOpaque, StageSegment(SegmentId::Deferred), kEndsWorld[0], kEndsWorld[1], kEndsWorld[2] }),
 			.commit = "just before DCLF's main opaque epoch (the main pass's sky)",
-			.commitSite = "BeforeGpuWork, before DCLF's main opaque epoch or later GPU work; at the latest CS's depth copy in Deferred::DeferredPasses (Engine/Skeleton, RunCopy)",
 			.epochs = { Own(StageSegment(SegmentId::PreMain)) } },
 		{ .id = StageId::Opaque, .owner = Owner::Fragment, .name = "opaque", .commit = "the main pass's opaque batches", .epochs = { Covered(Segment::MainOpaque) } },
 		// Deferred+water: the deferred passes, composite, membranes, water mask, reflections, SSAO, kMAIN copy and water, after DCLF's main opaque.
@@ -213,7 +210,6 @@ namespace RenderGraph::Frame::Recipes::Table
 			} },
 			.commitBefore = Segments({ kEndsWorld[0], kEndsWorld[1], kEndsWorld[2] }),
 			.commit = "the main pass's blended draw (just before DCLF's forward epoch)",
-			.commitSite = "the main pass's blended draw (Features/Forward's NativeBlendedDraw), else BeforeGpuWork",
 			.epochs = { Own(StageSegment(SegmentId::Deferred)) } },
 		{ .id = StageId::Forward, .owner = Owner::Fragment, .name = "forward", .commit = "the main pass's blended draw", .epochs = { Covered(Segment::Forward) } },
 		// Sun: precipitation draws, then the sun occlusion query, which must reach the GPU before first-person geometry occludes the sun.
@@ -239,7 +235,6 @@ namespace RenderGraph::Frame::Recipes::Table
 			} },
 			.commitBefore = Segments({ Segment::FirstPerson, StageSegment(SegmentId::Ui) }),
 			.commit = "just before DCLF's first-person epoch, or RenderWorldPostProcess' entry",
-			.commitSite = "BeforeGpuWork, before DCLF's first-person epoch or later GPU work; at the latest RenderWorldPostProcess' entry (Frame/PostChain.cpp)",
 			.epochs = { Own(StageSegment(SegmentId::Sun)) } },
 		{ .id = StageId::FirstPerson, .owner = Owner::Fragment, .name = "first person", .commit = "Main::RenderFirstPersonView", .epochs = { Covered(Segment::FirstPerson) } },
 		// Post and UI, one stage. In world frames it starts with RenderWorldPostProcess (SE 100430, AE 107148): first person's sun glare
@@ -312,7 +307,6 @@ namespace RenderGraph::Frame::Recipes::Table
 			.switchesEverySlot = true,
 			.worldSteps = 10,
 			.commit = "just before the present",
-			.commitSite = "the present hook, after the capture and before the present (Hooks.cpp)",
 			.epochs = { Own(StageSegment(SegmentId::Ui)) } },
 	} };
 
@@ -442,8 +436,8 @@ namespace RenderGraph::Frame::Recipes::Table
 				if (static_cast<std::uint32_t>(stage.segment) != cs++)
 					return false;
 				const auto steps = StepCount(stage);
-				// Every anchor step names its clients, and the last step ends the stage.
-				if (steps == 0 || (!stage.steps[steps - 1].point && stage.steps[steps - 1].anchor == Anchor::Count))
+				// The last step ends the stage.
+				if (steps == 0 || !stage.steps[steps - 1].point)
 					return false;
 				for (std::uint32_t k = steps; k < kMaxSteps; ++k)
 					if (!stage.steps[k].Empty())

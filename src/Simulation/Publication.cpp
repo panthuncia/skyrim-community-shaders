@@ -2,6 +2,7 @@
 
 #include "Simulation/Publication.h"
 
+#include "Diagnostics/Capture/Helpers.h"
 #include "Testing/Testing.h"
 
 #include <ORGModuleServices/Async/PublishedValue.h>
@@ -27,7 +28,6 @@ namespace Simulation::Publication
 		std::shared_ptr<const Step> g_current;
 		org::async::PublishedValue<const Step> g_newest;
 		std::atomic<std::uint64_t> g_seals{ 0 }, g_takes{ 0 }, g_made{ 0 }, g_sealNs{ 0 }, g_takeNs{ 0 };
-		std::chrono::steady_clock::time_point g_lastLine{};
 
 		/** @brief The families' tables for a new step; a_current's pointers when none changed. */
 		std::shared_ptr<const Step> Make(bool a_seal)
@@ -59,12 +59,20 @@ namespace Simulation::Publication
 			g_current = a_step;
 			g_newest.Publish(std::move(a_step));
 		}
-	}
 
-	const char* Name(Family a_family) noexcept
-	{
-		const auto f = static_cast<std::size_t>(a_family);
-		return f < kFamilies ? kFamilyNames[f] : "?";
+		/** @brief The seals, the takes and each family's counts. Main thread. */
+		std::string StatsLine()
+		{
+			const auto seals = g_seals.load(std::memory_order_relaxed);
+			const auto takes = g_takes.load(std::memory_order_relaxed);
+			std::string out = fmt::format("[SimPub] {} steps sealed (seal {:.1f} us mean), {} takes ({:.1f} us mean), {} steps made", seals,
+				seals ? g_sealNs.load(std::memory_order_relaxed) / 1000.0 / seals : 0.0, takes, takes ? g_takeNs.load(std::memory_order_relaxed) / 1000.0 / takes : 0.0,
+				g_made.load(std::memory_order_relaxed));
+			for (std::size_t f = 0; f < kFamilies; ++f)
+				if (g_hooks[f].stats)
+					out += fmt::format("; {}: {}", kFamilyNames[f], g_hooks[f].stats());
+			return out;
+		}
 	}
 
 	void RegisterFamily(Family a_family, const Hooks& a_hooks)
@@ -86,10 +94,6 @@ namespace Simulation::Publication
 		g_seals.fetch_add(1, std::memory_order_relaxed);
 		const auto ns = static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - start).count());
 		g_sealNs.fetch_add(ns, std::memory_order_relaxed);
-		if (start - g_lastLine >= std::chrono::seconds(10)) {
-			g_lastLine = start;
-			logger::info("{}", StatsLine());
-		}
 	}
 
 	std::shared_ptr<const Step> Take()
@@ -125,19 +129,8 @@ namespace Simulation::Publication
 
 	void Install()
 	{
+		Diagnostics::Capture::RegisterSnapshot("simulation-publication.txt", Diagnostics::Capture::Thread::Game, Diagnostics::Capture::Moment::StartAndEnd,
+			[](std::string_view) { return StatsLine(); });
 		::Testing::RegisterExitReport([] { logger::info("{}", StatsLine()); });
-	}
-
-	std::string StatsLine()
-	{
-		const auto seals = g_seals.load(std::memory_order_relaxed);
-		const auto takes = g_takes.load(std::memory_order_relaxed);
-		std::string out = fmt::format("[SimPub] {} steps sealed (seal {:.1f} us mean), {} takes ({:.1f} us mean), {} steps made", seals,
-			seals ? g_sealNs.load(std::memory_order_relaxed) / 1000.0 / seals : 0.0, takes, takes ? g_takeNs.load(std::memory_order_relaxed) / 1000.0 / takes : 0.0,
-			g_made.load(std::memory_order_relaxed));
-		for (std::size_t f = 0; f < kFamilies; ++f)
-			if (g_hooks[f].stats)
-				out += fmt::format("; {}: {}", kFamilyNames[f], g_hooks[f].stats());
-		return out;
 	}
 }

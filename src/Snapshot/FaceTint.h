@@ -61,7 +61,7 @@ namespace Snapshot::FaceTint
 		RenderGraph::Engine::ImageSpace::TintRows rows;     // ISAlphaBlend's pixel rows from the job's param
 		EngineRef head;                                     // the head's NiSourceTexture, which keeps its texture alive
 		// The same texture when the job had no head: the race menu's bake of the player's face, whose material is captured again when done.
-		RE::NiPointer<RE::NiSourceTexture> playerFace;
+		RE::NiPointer<RE::NiSourceTexture> playerFace;  // holder: FaceTint.PlayerTexture
 		// The head's texture (unwrapped), the result, and kPLAYER_FACEGEN_TINT's texture (unwrapped). Each holds a reference: the
 		// render side copies between them a frame or more after the capture, and a released handle can name another texture by then.
 		winrt::com_ptr<ID3D11Texture2D> destination;

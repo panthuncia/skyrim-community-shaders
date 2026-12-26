@@ -651,7 +651,7 @@ namespace EngineZones
 		{
 			const REL::RelocationID kServingLists{ 516843, 403104 };  // BSTArray<JobList*>: data, capacity, size at +0x10
 			const REL::RelocationID kTable{ 508691, 380450 };
-			constexpr std::size_t kMax = 64;
+			constexpr std::size_t kMax = Scheduling::EngineJobs::kMaxWatchedJobs;
 			using Fn = void (*)(void*, void*, void*, void*);
 			std::array<Fn, kMax> g_original{};
 			std::array<std::uint32_t, kMax> g_slot{};

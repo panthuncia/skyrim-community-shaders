@@ -69,15 +69,6 @@ namespace RenderGraph::Engine::ImageSpace
 				shape->saoLevels > kFocusLevel };
 		}
 
-		/** @brief The scopes' state now, as a frame's description reads it at Begin. Render owner. */
-		Frame::WorldFields WorldFieldsNow()
-		{
-			Frame::WorldFields fields{};
-			for (const auto scope : { Frame::PostChain::Scope::Reflections, Frame::PostChain::Scope::Ssao, Frame::PostChain::Scope::SsaoComposite })
-				fields = Frame::PostChain::ReadWorld(scope, fields);
-			return fields;
-		}
-
 		/**
 		* @brief Whether a scope step is on in a frame whose description read a_fields at Begin. For a build key (a_buildKey), every
 		* variant the engine picks late is on, as are the history parities. The water blend is always on.
@@ -133,7 +124,7 @@ namespace RenderGraph::Engine::ImageSpace
 		*/
 		void WorldScopeRows(const StepPart& a_part, std::array<std::uint64_t, 4>& a_rows)
 		{
-			const auto fields = WorldFieldsNow();
+			const auto fields = Frame::PostChain::ReadWorld();
 			const auto parity = static_cast<std::uint16_t>(Frame::Driver::Current().parity);
 			const bool key = FrameAnchors::DescribingKey();
 			for (std::uint32_t entry = 0; entry < a_part.count; ++entry)
@@ -586,7 +577,7 @@ namespace RenderGraph::Engine::ImageSpace
 
 	void NoteWorldBegin()
 	{
-		World().described = WorldFieldsNow();
+		World().described = Frame::PostChain::ReadWorld();
 	}
 
 	bool StageWorldKey(const StepKey& a_key, std::size_t a_effect, bool a_compute, std::array<std::uint32_t, 3> a_groups)
@@ -608,7 +599,7 @@ namespace RenderGraph::Engine::ImageSpace
 		if (!RowOn(segment, part.RowOf(entry))) {
 			// The description at Begin has it on, so the build the frame runs was made for a key without it: lag. So is a step the
 			// engine turned on after Begin (the first world frame sets the composite's state late); the next Begin reads it. Else a mismatch.
-			if (water || WorldStepOn(a_key, world.described, parity, false) || WorldStepOn(a_key, WorldFieldsNow(), parity, false))
+			if (water || WorldStepOn(a_key, world.described, parity, false) || WorldStepOn(a_key, Frame::PostChain::ReadWorld(), parity, false))
 				Frame::Driver::NoteStepLag(segment, client.id, what());
 			else
 				Frame::Driver::NoteTapError(Frame::Driver::TapError::NotInDescription, segment,

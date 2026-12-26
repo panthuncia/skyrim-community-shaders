@@ -1,6 +1,7 @@
 #include "CellFreeDeferFix.h"
 
 #include "Testing/Testing.h"
+#include "Utils/VersionedRelocation.h"
 
 #include <array>
 #include <atomic>
@@ -241,22 +242,10 @@ namespace
 		}
 		static inline REL::Relocation<decltype(thunk)> func;
 	};
-
-	bool VerifyCall(std::uintptr_t a_address, std::uintptr_t a_target)
-	{
-		if (*reinterpret_cast<const std::uint8_t*>(a_address) != 0xE8)
-			return false;
-		const auto rel = *reinterpret_cast<const std::int32_t*>(a_address + 1);
-		return a_address + 5 + rel == a_target;
-	}
 }
 
 void CellFreeDeferFix::Install()
 {
-	if (REL::Module::IsVR()) {
-		logger::info("[Engine Fixes] {} not applied: no verified VR addresses", GetName());
-		return;
-	}
 	const bool ae = REL::Module::IsAE();
 	g_cellSize = ae ? 0x148 : 0x140;
 	g_cellDataOffset = ae ? 0x68 : 0x60;
@@ -271,7 +260,7 @@ void CellFreeDeferFix::Install()
 	const auto dataSite = REL::RelocationID(18446, 18877).address() + REL::Relocate(0x180, 0x1B6);
 	const auto dataTarget = REL::RelocationID(18447, 19300).address();
 
-	if (!REL::verify_code(dropSite, dropBytes) || !REL::verify_code(runSite, runBytes) || !VerifyCall(dataSite, dataTarget)) {
+	if (!REL::verify_code(dropSite, dropBytes) || !REL::verify_code(runSite, runBytes) || !Util::VersionedRelocation::IsCallTo(dataSite, dataTarget)) {
 		logger::warn("[Engine Fixes] {} not applied: unexpected code at the cell drop, the loader's task run or the cell destructor (another mod or an unverified runtime)", GetName());
 		return;
 	}
