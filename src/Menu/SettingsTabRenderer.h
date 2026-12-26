@@ -65,7 +65,7 @@ public:
 	/** @brief Menu behaviour options and the Reset Window Layout button. */
 	/** @brief General interface options (animations, window and layout, tooltips); drawn on the Styling page's General tab. */
 	static void RenderInterfaceOptions();
-	/** @brief Header title and icon options, background blur, menu fade and the theme cursor. */
+	/** @brief Header title and icon options, menu fade and the theme cursor. */
 	static void RenderHeaderEffectsSection();
 	/** @brief Theme preset picker with save, save-as and delete. */
 	static void RenderThemesSection();
