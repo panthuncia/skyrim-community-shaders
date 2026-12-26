@@ -334,8 +334,7 @@ namespace SceneRenderer
 		}
 	}
 
-	void IndirectDraws::Impl::RequireView(GrowthBuild& a_build, ViewResources& a_view, std::uint32_t a_slots, std::uint32_t a_buckets, std::uint32_t a_draws,
-		std::uint32_t a_classMapWords)
+	void IndirectDraws::Impl::RequireView(GrowthBuild& a_build, ViewResources& a_view, std::uint32_t a_slots, std::uint32_t a_buckets, std::uint32_t a_draws)
 	{
 		const auto& traits = *a_view.traits;
 		const std::size_t v = ViewIndex(traits.kind);
@@ -347,15 +346,13 @@ namespace SceneRenderer
 			layout.slots = org::services::GrowthPolicy::Doubling().NextAs(layout.slots, a_slots);
 		if (a_buckets > layout.buckets)
 			layout.buckets = org::services::GrowthPolicy::Doubling().NextAs(layout.buckets, a_buckets);
-		if (a_classMapWords > layout.classMapWords)
-			layout.classMapWords = org::services::GrowthPolicy::Doubling(256).NextAs(layout.classMapWords, a_classMapWords);
 		// The same lights as the main latch holds.
 		if (TakesShadowVolumes(traits))
 			layout.shadowVolumes = std::max(layout.shadowVolumes, producer.latches.main.shadowVolumes);
 		if (!(layout == producer.latches.views[v])) {
 			// A new layout gets a new block at the next seal. Frames in flight keep the old one.
 			producer.latches.views[v] = layout;
-			logger::info("[DCLF] {} latch: {} pipeline slots, {} buckets, {} class map words", traits.name, layout.slots, layout.buckets, layout.classMapWords);
+			logger::info("[DCLF] {} latch: {} pipeline slots, {} buckets", traits.name, layout.slots, layout.buckets);
 		}
 		// A two-pass set's second pass counts into a second block per face.
 		buffers.Require(a_build, a_view.bucketCounts, layout.phases * traits.faces * layout.buckets);
