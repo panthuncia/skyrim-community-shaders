@@ -8,7 +8,6 @@
 #include "Utils/VersionedRelocation.h"
 
 #include <array>
-#include <functional>
 
 #define ALBEDO RE::RENDER_TARGETS::kINDIRECT
 #define SPECULAR RE::RENDER_TARGETS::kINDIRECT_DOWNSCALED
@@ -61,10 +60,9 @@ public:
 
 	/**
 	 * @brief What CS does around one reflection face render: the reflection prepasses and the IsReflections bit before it.
-	 * The cube camera's face render hook calls it, and so does Drawcall Limit Fix for the faces it draws without the engine. Those
-	 * read what the prepasses bind once a frame, so it passes a_prepasses false after the frame's first.
+	 * Drawcall Limit Fix's reflection faces read the prepasses once a frame, so a_prepasses is false after the frame's first.
 	 */
-	void BeginReflectionFace(bool a_prepasses = true);
+	void BeginReflectionFace(bool a_prepasses);
 	/** @brief Ends what BeginReflectionFace began. */
 	void EndReflectionFace();
 
@@ -90,17 +88,16 @@ public:
 	void PrepassPasses();
 
 	/**
-	* @brief Where the main pass's first opaque batch starts (the pre-resolve's first RenderBatches, SE 99938 +0x8E, AE 106583 +0x84):
-	* StartDeferred and Drawcall Limit Fix's BeforeOpaquePass. The engine's hook and native's RenderWorld driver call it.
+	* @brief Where the main pass's first opaque batch starts (the engine's pre-resolve: its first RenderBatches, SE 99938 +0x8E,
+	* AE 106583 +0x84): StartDeferred and Drawcall Limit Fix's BeforeOpaquePass. Native's RenderWorld calls it.
 	*/
 	void WorldStart();
 
 	/**
 	* @brief Where the opaque batches end (the pre-resolve's RenderOpaqueDecals, SE 99938 +0x319, AE 106583 +0x308): Drawcall Limit
-	* Fix's AfterOpaquePass, terrain blending, a_decals (the engine's decal call, null for native's driver), EndDeferred and the depth
-	* copy from before the water.
+	* Fix's AfterOpaquePass, terrain blending, EndDeferred and the depth copy from before the water. Native's RenderWorld calls it.
 	*/
-	void WorldOpaqueEnd(const std::function<void()>* a_decals);
+	void WorldOpaqueEnd();
 
 	/** @brief Releases cached composite compute shaders, forcing recompilation on next use. */
 	void ClearShaderCache();
@@ -168,7 +165,6 @@ public:
 	ID3D11ComputeShader* mainCompositeInteriorCS = nullptr;
 	bool mainCompositeSsgiSpecular = false;
 	bool mainCompositeInteriorSsgiSpecular = false;
-	bool postWaterHookInstalled = false;
 
 	// Directional shadow structured buffer (t98): cascade splits and projections.
 	Buffer* directionalShadowLights = nullptr;
@@ -193,12 +189,6 @@ private:
 public:
 	struct Hooks
 	{
-		struct PostWater_SetCamera
-		{
-			static void thunk(void* graphicsState, RE::NiCamera* camera, uint32_t flags);
-			static inline REL::Relocation<decltype(thunk)> func;
-		};
-		static void InstallPostWaterHook();
 		struct Main_RenderShadowMaps
 		{
 			static void thunk();
@@ -223,56 +213,22 @@ public:
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
 
-		struct Main_RenderWorld_Start
-		{
-			static void thunk(RE::BSBatchRenderer* This, uint32_t StartRange, uint32_t EndRanges, uint32_t RenderFlags, int GeometryGroup);
-			static inline REL::Relocation<decltype(thunk)> func;
-		};
-
-		struct Main_RenderWorld_BlendedDecals
-		{
-			static void thunk(RE::BSShaderAccumulator* This, uint32_t RenderFlags);
-			static inline REL::Relocation<decltype(thunk)> func;
-		};
-
-		struct BSCubeMapCamera_RenderCubemap
-		{
-			static void thunk(RE::NiAVObject* camera, int a2, bool a3, bool a4, bool a5);
-			static inline REL::Relocation<decltype(thunk)> func;
-		};
-
 		struct Main_RenderFirstPersonView
 		{
 			static void thunk(bool a1, bool a2);
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
 
-		struct Renderer_ResetState
-		{
-			static void thunk(void* This);
-			static inline REL::Relocation<decltype(thunk)> func;
-		};
-
-		/** @brief Installs all deferred rendering hooks into the game's vtables and call sites. */
+		/** @brief Installs all deferred rendering hooks into the game's call sites. */
 		static void Install()
 		{
-			InstallPostWaterHook();
-			stl::write_vfunc<0x35, BSCubeMapCamera_RenderCubemap>(RE::VTABLE_BSCubeMapCamera[0]);
-			NativeHooks::ReplacedBy<BSCubeMapCamera_RenderCubemap>("the reflection faces (Features/Reflection/ReflectionFaces.cpp)");
-
 			stl::write_thunk_call<Main_RenderShadowMaps>(REL::RelocationID(35560, 36559).address() + Util::VersionedRelocation::Select(0x2EC, 0x2EC, 0x30A));
 
 			stl::write_thunk_call<Main_RenderWorld>(REL::RelocationID(35560, 36559).address() + Util::VersionedRelocation::Select(0x831, 0x841, 0x85E));
-			stl::write_thunk_call<Main_RenderWorld_Start>(REL::RelocationID(99938, 106583).address() + REL::Relocate(0x8E, 0x84));
-			stl::write_thunk_call<Main_RenderWorld_BlendedDecals>(REL::RelocationID(99938, 106583).address() + REL::Relocate(0x319, 0x308));
 			NativeHooks::Reached<Main_RenderShadowMaps, Main_RenderWorld>();
-			NativeHooks::ReplacedBy<Main_RenderWorld_Start, Main_RenderWorld_BlendedDecals>("the world's passes (Native::RenderWorld)");
 
 			stl::write_thunk_call<Main_RenderFirstPersonView>(REL::RelocationID(35560, 36559).address() + Util::VersionedRelocation::Select(0x944, 0x954, 0x971));
 			NativeHooks::Reached<Main_RenderFirstPersonView>("first person");
-
-			stl::detour_thunk<Renderer_ResetState>(REL::RelocationID(75570, 77371));
-			NativeHooks::NotNeeded<Renderer_ResetState>("it binds shared constants on the engine's context, which native draws do not use");
 
 			PlanTargets();
 

@@ -832,7 +832,6 @@ struct ORGSunRays::Impl
 		auto& now = result.seen;
 		if (!FrameAnchors::EngineTexture(FrameAnchors::Colour(RE::RENDER_TARGETS::kMAIN)))
 			return missing("kMAIN has no slot");
-		// What CS bound at t17, resolved here rather than read back from the context.
 		now.depth = SceneDepth(VanillaBinding::LastSceneDepth());
 		if (!now.depth)
 			return missing("the scene depth at t17 is missing or cannot be imported");

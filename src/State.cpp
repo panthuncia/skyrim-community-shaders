@@ -184,8 +184,7 @@ void State::PublishTonemapOwner()
 		return;
 
 	sharedData.TonemapOwner = owner;
-	sharedDataCB->Update(sharedData);
-	// Drawcall Limit Fix and the render graph read the uploaded copy (lastSharedData).
+	// Drawcall Limit Fix and the render graph read lastSharedData.
 	lastSharedData.TonemapOwner = owner;
 }
 
@@ -1363,14 +1362,10 @@ void State::SetupResources()
 {
 	auto renderer = CS_ENGINE_READ(Renderer, Other, globals::game::renderer);
 
-	permutationCB = std::make_unique<ConstantBuffer>(ConstantBufferDesc<PermutationCB>(), "State::PermutationCB");
-	sharedDataCB = std::make_unique<ConstantBuffer>(ConstantBufferDesc<SharedDataCB>(), "State::SharedDataCB");
-
 	auto [data, size] = GetFeatureBufferData(false);
 	(void)data;
-	featureDataCB = std::make_unique<ConstantBuffer>(ConstantBufferDesc((uint32_t)size), "State::FeatureDataCB");
 	featureDataBytes = static_cast<std::uint32_t>(size);
-	lastFeatureData.clear();  // the new buffer holds nothing yet
+	lastFeatureData.clear();
 
 	// Grab main texture to get resolution
 	D3D11_TEXTURE2D_DESC texDesc{};
@@ -1663,7 +1658,6 @@ void State::RefreshBufferDim()
 		return;
 	sharedData.BufferDim = dim;
 	lastSharedData.BufferDim = dim;
-	sharedDataCB->Update(sharedData);
 }
 
 void State::UpdateSharedData(bool a_inWorld)
@@ -1800,25 +1794,18 @@ void State::UpdateSharedData(bool a_inWorld)
 		data.MasserColor = lighting.masser.GetColor();
 		data.SecundaColor = lighting.secunda.GetColor();
 		data.TonemapOwner = static_cast<uint>(GetTonemapOwner());
-		lastSharedData = data;  // Drawcall Limit Fix packs these bytes itself; see State::lastSharedData
-		sharedDataCB->Update(data);
+		lastSharedData = data;
 	}
 
 	{
 		ZoneScopedN("CS.State.SharedData.FeatureData");
 		auto [data, size] = GetFeatureBufferData(a_inWorld);
 
-		// Kept for Drawcall Limit Fix, for the same reason as lastSharedData: it packs these bytes into its
-		// own per-draw constants and cannot read them back from the GPU buffer. It is also what featureDataCB holds,
-		// so an unchanged block (most calls after a frame's first) is not uploaded again.
-		if (lastFeatureData.size() != size || std::memcmp(lastFeatureData.data(), data, size) != 0) {
-			lastFeatureData.resize(size);
-			std::memcpy(lastFeatureData.data(), data, size);
-			featureDataCB->Update(data, size);
-		}
+		lastFeatureData.resize(size);
+		std::memcpy(lastFeatureData.data(), data, size);
 	}
 
-	VanillaBinding::BindSceneDepth();
+	VanillaBinding::NoteSceneDepth();
 }
 
 void State::ClearDisabledFeatures()

@@ -47,7 +47,7 @@ public:
 	*/
 	bool CompositeActive() const;
 
-	/** @brief The post-water hook (Deferred::Hooks::PostWater_SetCamera). Runs the composite once a main-view frame. */
+	/** @brief After the water (Native::RenderWorld). Runs the composite once a main-view frame. */
 	void CompositeAfterWater();
 
 	/**

@@ -9,7 +9,6 @@
 #include "State.h"
 #include "Utils/D3D.h"
 #include "Utils/Logging.h"
-#include "VanillaBinding.h"
 
 #include "Features/CSEditor.h"
 #include "Features/DrawcallLimitFix.h"
@@ -736,51 +735,6 @@ void Deferred::ClearShaderCache()
 	}
 }
 
-void Deferred::Hooks::PostWater_SetCamera::thunk(void* graphicsState, RE::NiCamera* camera, uint32_t flags)
-{
-	func(graphicsState, camera, flags);
-	globals::features::viewAtmosphere.CompositeAfterWater();
-}
-
-void Deferred::Hooks::InstallPostWaterHook()
-{
-	const auto address = REL::RelocationID(99939, 106584).address();
-	DWORD64 imageBase = 0;
-	const auto* entry = RtlLookupFunctionEntry(address, &imageBase, nullptr);
-	if (!entry) {
-		logger::error("Deferred post-water function bounds were not found; retaining existing composition.");
-		return;
-	}
-	constexpr std::array<uint8_t, 19> pattern = { 0x48, 0x8B, 0x53, 0x10, 0x48, 0x8D, 0x0D, 0, 0, 0, 0, 0x44, 0x8B, 0xC7, 0xE8, 0, 0, 0, 0 };
-	std::uintptr_t callSite = 0;
-	for (auto p = address; p + pattern.size() <= imageBase + entry->EndAddress; ++p) {
-		const auto* bytes = reinterpret_cast<const uint8_t*>(p);
-		bool match = true;
-		for (size_t i = 0; i < pattern.size(); ++i)
-			if ((i < 7 || (i >= 11 && i < 15)) && bytes[i] != pattern[i])
-				match = false;
-		if (!match)
-			continue;
-		if (callSite) {
-			logger::error("Deferred post-water boundary is ambiguous; retaining existing composition.");
-			return;
-		}
-		callSite = p + 14;
-	}
-	if (!callSite) {
-		logger::error("Deferred post-water boundary was not found; retaining existing composition.");
-		return;
-	}
-	const auto cameraTarget = callSite + 5 + *reinterpret_cast<const int32_t*>(callSite + 1);
-	if (cameraTarget != REL::RelocationID(75694, 77503).address()) {
-		logger::error("Deferred post-water camera call was modified; retaining existing composition.");
-		return;
-	}
-	stl::write_thunk_call<PostWater_SetCamera>(callSite);
-	NativeHooks::ReplacedBy<PostWater_SetCamera>("the world's passes (Native::RenderWorld)");
-	globals::deferred->postWaterHookInstalled = true;
-}
-
 std::vector<std::pair<const char*, const char*>> Deferred::CompositeDefines(bool a_interior, bool a_ssgiSpecular)
 {
 	std::vector<std::pair<const char*, const char*>> defines;
@@ -910,13 +864,7 @@ void Deferred::WorldStart()
 	}
 }
 
-void Deferred::Hooks::Main_RenderWorld_Start::thunk(RE::BSBatchRenderer* This, uint32_t StartRange, uint32_t EndRanges, uint32_t RenderFlags, int GeometryGroup)
-{
-	globals::deferred->WorldStart();
-	func(This, StartRange, EndRanges, RenderFlags, GeometryGroup);  // RenderBatches
-};
-
-void Deferred::WorldOpaqueEnd(const std::function<void()>* a_decals)
+void Deferred::WorldOpaqueEnd()
 {
 	if (globals::state->inWorld) {
 		// The opaque batches are done: DCLF draws its objects where the engine would have, before anything
@@ -928,10 +876,6 @@ void Deferred::WorldOpaqueEnd(const std::function<void()>* a_decals)
 		if (terrainBlending.loaded && (terrainBlending.FrameEnabled() || terrainBlending.useTerrainVT))
 			terrainBlending.RestoreDepthTable();
 	}
-
-	// Deferred blended decals
-	if (a_decals)
-		(*a_decals)();
 
 	EndDeferred();
 
@@ -956,17 +900,6 @@ void Deferred::WorldOpaqueEnd(const std::function<void()>* a_decals)
 		GpuFrameTimer::NameSection("World: water, effects and transparents");
 }
 
-void Deferred::Hooks::Main_RenderWorld_BlendedDecals::thunk(RE::BSShaderAccumulator* This, uint32_t RenderFlags)
-{
-	// Every scene the engine draws comes through here: first person, reflections, another plugin's. Only the main world pass ends here.
-	if (!globals::state->inWorld) {
-		func(This, RenderFlags);
-		return;
-	}
-	const std::function<void()> decals = [&] { func(This, RenderFlags); };
-	globals::deferred->WorldOpaqueEnd(&decals);
-};
-
 void Deferred::BeginReflectionFace(bool a_prepasses)
 {
 	if (a_prepasses)
@@ -977,15 +910,6 @@ void Deferred::BeginReflectionFace(bool a_prepasses)
 void Deferred::EndReflectionFace()
 {
 	globals::state->permutationData.ExtraShaderDescriptor &= ~static_cast<uint32_t>(State::ExtraShaderDescriptors::IsReflections);
-}
-
-void Deferred::Hooks::BSCubeMapCamera_RenderCubemap::thunk(RE::NiAVObject* camera, int a2, bool a3, bool a4, bool a5)
-{
-	const GpuFrameTimer::Section gpuSection("Reflections");
-	auto deferred = globals::deferred;
-	deferred->BeginReflectionFace();
-	func(camera, a2, a3, a4, a5);
-	deferred->EndReflectionFace();
 }
 
 void Deferred::Hooks::Main_RenderFirstPersonView::thunk(bool a1, bool a2)
@@ -1000,10 +924,4 @@ void Deferred::Hooks::Main_RenderFirstPersonView::thunk(bool a1, bool a2)
 	else
 		func(a1, a2);
 	state->permutationData.ExtraShaderDescriptor &= ~static_cast<uint32_t>(State::ExtraShaderDescriptors::InWorld);
-}
-
-void Deferred::Hooks::Renderer_ResetState::thunk(void* This)
-{
-	func(This);
-	VanillaBinding::BindSharedConstantBuffers();
 }

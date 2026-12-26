@@ -155,7 +155,7 @@ namespace DCLF::Features::Sky
 				Refusals().Report("a main batch with a target that has no format");
 				return false;
 			}
-			// t17 is the scene depth CS binds. Any engine depth other than the prepass copy, the depth target or Terrain Blending's is refused.
+			// t17 is the current scene depth. Any engine depth other than the prepass copy, the depth target or Terrain Blending's is refused.
 			auto* sceneDepth = Util::GetCurrentSceneDepthSRV(true);
 			const auto engineDepth = DepthOfView(sceneDepth);
 			if (engineDepth == static_cast<std::int32_t>(kSceneDepth))

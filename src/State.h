@@ -335,7 +335,7 @@ public:
 	 */
 	void ModifyRenderTarget(RE::RENDER_TARGETS::RENDER_TARGET a_targetIndex, RE::BSGraphics::RenderTargetProperties& a_properties);
 
-	/** @brief Allocates constant buffers, Tracy context, and profiler resources. */
+	/** @brief Sizes FeatureData and makes the Tracy context and the profiler's resources. */
 	void SetupResources();
 
 	/**
@@ -533,39 +533,17 @@ public:
 		// Interior Sun window glow scale for the current lighting draw; 1 leaves emittance unchanged.
 		float MaterialEmissiveMultiplier = 1.0f;
 		float PerShaderPadding[3]{};
-
-		bool operator==(const PermutationCB& other) const
-		{
-			return VertexShaderDescriptor == other.VertexShaderDescriptor &&
-			       PixelShaderDescriptor == other.PixelShaderDescriptor &&
-			       ExtraShaderDescriptor == other.ExtraShaderDescriptor &&
-			       ExtraFeatureDescriptor == other.ExtraFeatureDescriptor &&
-			       EffectRadius == other.EffectRadius && BaseTextureIsWorking == other.BaseTextureIsWorking && RenderToUI == other.RenderToUI &&
-			       GrassCanopyHeight == other.GrassCanopyHeight &&
-			       MaterialEmissiveMultiplier == other.MaterialEmissiveMultiplier;
-		}
 	};
 	STATIC_ASSERT_ALIGNAS_16(PermutationCB);
 
-	std::unique_ptr<ConstantBuffer> permutationCB;
-
 	using SharedDataCB = ::SharedDataCB;
 
-	std::unique_ptr<ConstantBuffer> sharedDataCB;
-	std::unique_ptr<ConstantBuffer> featureDataCB;
-
-	/**
-	 * @brief The last SharedData uploaded to sharedDataCB.
-	 *
-	 * Drawcall Limit Fix packs this buffer's contents into its own per-draw constants, and it cannot read
-	 * them back from the GPU buffer: the constant mirror only sees writes made through the hooked device
-	 * context, which this one is not. Keeping the struct is exact and costs a copy per frame.
-	 */
+	/** @brief SharedData as UpdateSharedData last filled it. Drawcall Limit Fix and the graph's shared constants copy it into buffers of their own. */
 	SharedDataCB lastSharedData{};
 
-	/** @brief The last FeatureData uploaded to featureDataCB, for the same reason as lastSharedData. */
+	/** @brief FeatureData as UpdateSharedData last filled it, read as lastSharedData is. */
 	std::vector<std::byte> lastFeatureData;
-	/** @brief featureDataCB's size (FeatureBuffer.cpp's packed size, fixed at build time): where Drawcall Limit Fix lays the block out. */
+	/** @brief FeatureData's size (FeatureBuffer.cpp's packed size, fixed at build time): where Drawcall Limit Fix lays the block out. */
 	std::uint32_t featureDataBytes = 0;
 
 	PermutationCB permutationData{};
