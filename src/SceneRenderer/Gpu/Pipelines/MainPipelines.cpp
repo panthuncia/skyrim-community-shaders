@@ -18,6 +18,7 @@
 #include "SceneRenderer/Gpu/Pipelines/EngineStates.h"
 #include "SceneRenderer/Scene/SceneWake.h"
 #include "SceneRenderer/Settings/Switches.h"
+#include "Utils/SpirvPlacement.h"
 #include "Utils/Zones.h"
 
 #include "RenderGraph/RenderGraphRuntime.h"
@@ -986,7 +987,13 @@ namespace SceneRenderer
 		CheckPulledBindings(idPixel, true);
 		CheckPulledBindings(pose, false);
 		CheckPulledBindings(light, true);
-		PipelineDesc ids(impl.zLayout->GetHandle(), a_program.foliageIdVertex, a_program.foliageIdPixel, DXGI_FORMAT_UNKNOWN);
+		std::span<const std::byte> idPixelStage = a_program.foliageIdPixel;
+		std::vector<std::uint32_t> perVertex;
+		if (!::RenderGraph::Backend::IsD3D12()) {
+			perVertex = Util::Spirv::PerVertexWithoutFlat({ reinterpret_cast<const std::uint32_t*>(idPixelStage.data()), idPixelStage.size() / sizeof(std::uint32_t) });
+			idPixelStage = std::as_bytes(std::span<const std::uint32_t>(perVertex));
+		}
+		PipelineDesc ids(impl.zLayout->GetHandle(), a_program.foliageIdVertex, idPixelStage, DXGI_FORMAT_UNKNOWN);
 		ids.depthFormat = a_depth.depthFormat;
 		ids.raster = a_depth.raster;
 		ids.depth = a_depth.depth;
