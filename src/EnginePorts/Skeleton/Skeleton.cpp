@@ -1089,13 +1089,18 @@ namespace RenderGraph::Engine::Skeleton
 			host->AddExtension(kHostedExtensionId, [published]() -> std::unique_ptr<org::IRenderGraphExtension> { return std::make_unique<HostedExtension>(published); }, epochs);
 		}
 
-		/** @brief The build of a_facts, if the group still keeps it. */
-		std::shared_ptr<GroupBuild> FindBuild(const GroupState& a_group, const GroupFacts& a_facts)
+		/** @brief The build of a_facts, if the group still keeps it. It becomes the newest: the DCLF hosts take that one's passes. */
+		std::shared_ptr<GroupBuild> TakeBuild(GroupState& a_group, const GroupFacts& a_facts)
 		{
-			for (auto it = a_group.builds.rbegin(); it != a_group.builds.rend(); ++it)
-				if ((*it)->facts == a_facts)
-					return *it;
-			return nullptr;
+			auto& builds = a_group.builds;
+			const auto found = std::ranges::find_if(builds, [&](const auto& a_build) { return a_build->facts == a_facts; });
+			if (found == builds.end())
+				return nullptr;
+			if (std::next(found) != builds.end()) {
+				std::rotate(found, std::next(found), builds.end());
+				PublishHosted();
+			}
+			return builds.back();
 		}
 
 		/**
@@ -1344,7 +1349,7 @@ namespace RenderGraph::Engine::Skeleton
 			const auto* facts = group.facts ? group.facts->Get(a_in) : nullptr;
 			if (!facts)
 				return nullptr;
-			if (auto found = FindBuild(group, *facts))
+			if (auto found = TakeBuild(group, *facts))
 				return found;
 			auto build = MakeBuild(a_group, *facts);
 			group.builds.push_back(build);
