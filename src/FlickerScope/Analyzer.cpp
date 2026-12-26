@@ -1,6 +1,5 @@
 // volk must precede every Vulkan header in this translation unit.
 #include <rhi_interop_vulkan.h>
-#include "Features/Upscaling/LegacyRenderScale.h"
 #include "RenderGraph/Frame/Variables.h"
 #include <OpenRenderGraph/Host/HostAccess.h>
 #include <OpenRenderGraph/Host/HostOptions.h>
@@ -608,8 +607,6 @@ namespace FlickerScope::Graph
 		while (inst.stamps.size() > 64)
 			inst.stamps.erase(inst.stamps.begin());
 
-		// Guest and D3D11 draw the world into the top-left part of display-sized targets.
-		const auto resolution = LegacyRenderScale::Current();
 		if (!std::exchange(inst.loggedSizes, true)) {
 			namespace Vars = RenderGraph::Frame::Vars;
 			const auto render = Vars::Adopted(Vars::RenderSize());
@@ -634,8 +631,8 @@ namespace FlickerScope::Graph
 		frame.ring[3] = static_cast<std::uint32_t>(inst.desc.motion);
 		frame.scale[0] = 1.0f / static_cast<float>(l.analysisWidth);
 		frame.scale[1] = 1.0f / static_cast<float>(l.analysisHeight);
-		frame.scale[2] = resolution.ratios.width;
-		frame.scale[3] = resolution.ratios.height;
+		frame.scale[2] = 1.0f;
+		frame.scale[3] = 1.0f;
 		frame.gate[0] = inst.desc.absFloor;
 		frame.gate[1] = inst.desc.ratio;
 		frame.gate[2] = inst.desc.blinkCap;

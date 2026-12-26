@@ -10,7 +10,6 @@
 
 // volk must precede every Vulkan header in this translation unit.
 #include <rhi_interop_vulkan.h>
-#include "Features/Upscaling/LegacyRenderScale.h"
 
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "EnginePorts/Textures/GpuTextures.h"
@@ -331,10 +330,9 @@ namespace DCLF::Features::Precipitation
 			const auto& camera = Snapshot::FrameCamera::Main().data;
 			rain.projectionScale[0] = camera.CameraProj.m[0][0];
 			rain.projectionScale[1] = camera.CameraProj.m[1][1];
-			const auto ratios = LegacyRenderScale::Addressing().ratios;
 			const auto& bufferDim = globals::state->lastSharedData.BufferDim;
-			rain.renderSize[0] = bufferDim.x * ratios.width;
-			rain.renderSize[1] = bufferDim.y * ratios.height;
+			rain.renderSize[0] = bufferDim.x;
+			rain.renderSize[1] = bufferDim.y;
 			rain.fallPhase = values.FallPhase;
 			rain.motionStretch = values.MotionStretch;
 			rain.rainVisibility = values.RainVisibility;

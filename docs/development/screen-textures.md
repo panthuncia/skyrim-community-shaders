@@ -66,7 +66,7 @@ In native mode every screen target before the upscale is the render size, and th
   water and snow targets and the reflections. A target at the engine's own size for the display takes its size for the render
   size, so half, quarter and reflection targets keep their proportions; one CS or another plugin sized otherwise scales with the
   screen.
-- The world's addressing ratios are 1 (`LegacyRenderScale::Addressing`): `DynamicResolutionParams` of 1, viewports from
+- The world's addressing ratios are 1 (`FrameCamera::WriteFullSizeRatios`): `DynamicResolutionParams` of 1, viewports from
   the target, and `SharedData::BufferDim` the render size until the frame reaches full resolution, where it becomes the
   display size.
 - Feature targets sized by `Vars::WorldSize`: SSGI, Light Limit Fix's cluster grid, Screen-Space Shadows, Subsurface
@@ -76,10 +76,7 @@ In native mode every screen target before the upscale is the render size, and th
   depth: the post chain, menu scenes, Scaleform's masks. In world frames the upscaler skips, a sampled copy and a depth-only
   pass fill them. With the render size equal to the display, the pair is copied from the world's targets.
 
-Guest mode keeps the engine's targets display-sized, since DXVK owns their images: its world addresses their top-left part with
-the upscaler's ratios, and `Vars::WorldSize` is the display size there. Guest and D3D11 express that part through the engine's
-dynamic resolution ratios and lock, and `LegacyRenderScale` (`src/Features/Upscaling/LegacyRenderScale.h`) is the only code that
-writes them or reads the frame's ratios. Native never writes them. The engine's automatic dynamic resolution is off in every mode
+CS never writes the engine's dynamic resolution ratios. The engine's automatic dynamic resolution is off
 (`EngineFixes/AutoDynamicResolutionFix.h`): the render size is a fixed fraction of the display size.
 
 Code that needs a size asks for it by name: `Util::RenderSize()` before the upscale, `Util::DisplaySize()` after it, and

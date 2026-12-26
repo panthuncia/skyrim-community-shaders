@@ -3,7 +3,6 @@
 
 #include "SceneRenderer/Render/Internal.h"
 #include "SceneRenderer/Extensions/LightVolumes.h"
-#include "Features/Upscaling/LegacyRenderScale.h"
 #include "SceneRenderer/Gpu/NamedRefs.h"
 #include "SceneRenderer/Render/Resources/DepthPyramids.h"
 #include "SceneRenderer/Render/Resources/FrameRecords.h"
@@ -318,7 +317,7 @@ namespace SceneRenderer
 			Snapshot::FrameCamera::WriteCamera(a_camera.view, a_camera.proj, a_camera.viewProj, eye, jitter, a_previous ? &previous : nullptr, out);
 			if (a_previous)
 				return;
-			Snapshot::FrameCamera::WriteRatios(LegacyRenderScale::Addressing().ratios, Snapshot::Core().drClampOffset, out);
+			Snapshot::FrameCamera::WriteFullSizeRatios(Snapshot::Core().drClampOffset, out);
 		}
 	}
 

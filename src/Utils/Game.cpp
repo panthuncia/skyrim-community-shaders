@@ -1,5 +1,4 @@
 #include "Game.h"
-#include "Features/Upscaling/LegacyRenderScale.h"
 #include "Snapshot/CoreFrame.h"
 #include "Snapshot/EngineReads.h"
 #include "Snapshot/FrameCamera.h"
@@ -302,11 +301,6 @@ namespace Util
 
 	float2 RenderSize()
 	{
-		// D3D11 takes upscaler settings changes on the frame ConfigureUpscaling reads them, not with a revision.
-		if (!RenderGraph::Engine::GraphMode()) {
-			if (const auto configured = LegacyRenderScale::ConfiguredRenderSize(); configured.x > 0.0f && configured.y > 0.0f)
-				return configured;
-		}
 		const auto render = RenderGraph::Frame::Vars::Adopted(RenderGraph::Frame::Vars::RenderSize());
 		return { static_cast<float>(render.width), static_cast<float>(render.height) };
 	}

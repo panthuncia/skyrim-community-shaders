@@ -8,7 +8,6 @@
 // SE is untested at runtime.
 
 #include "Globals.h"
-#include "Features/Upscaling/LegacyRenderScale.h"
 #include "Compat/LocalMapUpgrade.h"
 #include "EnginePorts/Engine.h"
 #include "EnginePorts/ImageSpace/ChainSteps.h"
@@ -83,13 +82,6 @@ namespace RenderGraph::Engine::ImageSpace
 				return step;
 			}
 
-			/** @brief The dynamic-resolution ratios the engine's compute blur reads (1 when locked). */
-			std::pair<float, float> BlurRatios()
-			{
-				const auto resolution = LegacyRenderScale::Addressing();
-				return { resolution.Width(), resolution.Height() };
-			}
-
 			/**
 			* @brief A compute shader's grid size, from its first macro as the engine's blur reads it (AE 0x1414d40b0: the shader's vfunc 0x68,
 			* GRIDSIZE_X or GRIDSIZE_Y). Read once per shader.
@@ -115,7 +107,6 @@ namespace RenderGraph::Engine::ImageSpace
 				bool blur = false;
 				std::array<float, 4> ray{};
 				std::array<float, 3> point{};  // kSsrPoint in the world camera's view space
-				std::pair<float, float> ratios{ 1.0f, 1.0f };
 				std::uint32_t gridX = 0, gridY = 0;
 			};
 
@@ -138,7 +129,6 @@ namespace RenderGraph::Engine::ImageSpace
 				for (std::uint32_t c = 0; c < 3; ++c)
 					in.point[c] = kSsrPoint[1] * view[4 + c] + kSsrPoint[0] * view[c] + kSsrPoint[2] * view[8 + c] + view[12 + c];
 				if (in.blur) {
-					in.ratios = BlurRatios();
 					const auto blur = Field<std::uintptr_t>(ManagerBase(), 0x188);
 					in.gridX = GridSize(Field<std::uintptr_t>(blur, 0x10), "GRIDSIZE_X");
 					in.gridY = GridSize(Field<std::uintptr_t>(blur, 0x18), "GRIDSIZE_Y");
@@ -182,10 +172,10 @@ namespace RenderGraph::Engine::ImageSpace
 				steps.push_back(std::move(ray));
 				if (a_in.blur) {
 					auto h = WorldStep(WorldScope::Reflections, E::ISReflectionBlurHCS, 0, 2);
-					SetBlurCs(h, a_in.ratios.first, a_in.ratios.second, false, a_in.gridX);
+					SetBlurCs(h, false, a_in.gridX);
 					steps.push_back(std::move(h));
 					auto v = WorldStep(WorldScope::Reflections, E::ISReflectionBlurVCS, 0, 2);
-					SetBlurCs(v, a_in.ratios.first, a_in.ratios.second, true, a_in.gridY);
+					SetBlurCs(v, true, a_in.gridY);
 					steps.push_back(std::move(v));
 				}
 				return steps;

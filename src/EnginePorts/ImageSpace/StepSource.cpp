@@ -18,20 +18,18 @@ namespace RenderGraph::Engine::ImageSpace
 		}
 	}
 
-	ArmedStep::ArmedStep(std::size_t a_effect, const RE::BSImagespaceShader* a_shader, bool a_computeRows, bool a_fullViewport)
+	ArmedStep::ArmedStep(std::size_t a_effect, const RE::BSImagespaceShader* a_shader, bool a_computeRows)
 	{
 		auto& native = NativeSteps::Get();
 		native.effect = a_effect;
 		native.shader = a_shader;
 		native.computeRows = a_computeRows;
-		native.fullViewport = a_fullViewport;
 	}
 
 	ArmedStep::~ArmedStep()
 	{
 		auto& native = NativeSteps::Get();
 		native.computeRows = false;
-		native.fullViewport = false;
 		native.flowSource = nullptr;
 		native.masks = nullptr;
 	}
@@ -81,11 +79,6 @@ namespace RenderGraph::Engine::ImageSpace
 			return nullptr;
 		}
 
-		bool WholeOutput()
-		{
-			return NativeSteps::Get().fullViewport;
-		}
-
 		ID3D11ShaderResourceView* FlowSource()
 		{
 			const auto& native = NativeSteps::Get();
@@ -131,10 +124,8 @@ namespace RenderGraph::Engine::ImageSpace
 			a_pending.at.jitterUv = { jitterUv.x, jitterUv.y };
 			a_blocks.push_back(rowsAt.owner);
 			a_blocks.push_back(frameAt.owner);
-			if (a_spec && a_spec->latchViewport) {
-				a_pending.at.viewport = RenderViewportOf(*a_spec);
+			if (a_spec && a_spec->latchViewport)
 				a_pending.vertices = 6;
-			}
 		}
 	}
 }

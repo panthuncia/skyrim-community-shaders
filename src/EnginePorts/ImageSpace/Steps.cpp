@@ -278,10 +278,7 @@ namespace RenderGraph::Engine::ImageSpace
 			const auto shift = a_desc.output.mip == AnchorPasses::kAllMips ? 0u : a_desc.output.mip;
 			const float width = static_cast<float>((std::max)(spec->width >> shift, 1u));
 			const float height = static_cast<float>((std::max)(spec->height >> shift, 1u));
-			// A render-size step records the whole output. Its quad is drawn in the viewport the hook latches at each draw, so a new
-			// ratio needs no registration.
 			spec->latchViewport = a_desc.area != StepArea::Full && !info.geometry && !info.vertexStage;
-			spec->followsLock = a_desc.area == StepArea::Dynamic;
 			key.viewport = OriginViewport(width, height);
 		}
 		WantSpecProgram(*spec);

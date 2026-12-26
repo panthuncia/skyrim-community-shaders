@@ -22,7 +22,6 @@
 #include "Testing/Testing.h"
 #include "Upscaling/FrameGenController.h"
 #include "Upscaling/FramePresenter.h"
-#include "Upscaling/LegacyRenderScale.h"
 #include "Upscaling/ORGUpscaling.h"
 #include "Upscaling/PresentationRevision.h"
 #include "Upscaling/Streamline.h"
@@ -460,7 +459,15 @@ void Upscaling::DataLoaded()
 {
 	Util::DisableVanillaTAA();
 
-	LegacyRenderScale::DataLoaded();
+	// VS_PerFrame's c44.zw subtract it from the ratios for the edge clamp.
+	static auto fDRClampOffset = CS_ENGINE_READ(Ini, Other, RE::GetINISetting("fDRClampOffset:Display"));
+	fDRClampOffset->data.f = 0.0f;
+
+	// unk88 keeps the dynamic-resolution viewport, which rounds the 16x1 lens flare visibility target to nothing.
+	const auto& effects = CS_ENGINE_READ(ImageSpace, Other, RE::ImageSpaceManager::GetSingleton())->effects;
+	const auto visibilityIndex = RE::ImageSpaceManager::GetCurrentIndex(RE::ImageSpaceManager::ISLensFlareVisibility);
+	if (visibilityIndex < effects.size() && effects[visibilityIndex])
+		effects[visibilityIndex]->unk88 = false;
 }
 
 void Upscaling::Load()
@@ -526,9 +533,6 @@ void Upscaling::PostPostLoad()
 	// Calculates render resolution and temporal jitter.
 	stl::write_thunk_call<Main_UpdateJitter>(Util::VersionedRelocation::RendererBeginJitterCall());
 	NativeHooks::Reached<Main_UpdateJitter>();
-
-	// The world's start (precipitation) and full-size face textures, for the render area guest and D3D11 draw the world into.
-	LegacyRenderScale::Install();
 
 	// Forces FXAA off.
 	stl::detour_thunk<BSImageSpace_Init_FXAA>(REL::RelocationID(98974, 105626));
@@ -729,7 +733,6 @@ void Upscaling::ConfigureUpscaling(RE::BSGraphics::State* a_viewport, std::array
 
 	auto screenWidth = static_cast<int>(screenSize.x);
 	auto screenHeight = static_cast<int>(screenSize.y);
-	RenderGraph::Frame::Vars::Extent2D renderSize{ static_cast<std::uint32_t>(screenWidth), static_cast<std::uint32_t>(screenHeight) };
 
 	// With no display size there is no render size or jitter to derive, so such a frame takes the unscaled branch.
 	const bool displayKnown = screenWidth > 0 && screenHeight > 0;
@@ -757,7 +760,6 @@ void Upscaling::ConfigureUpscaling(RE::BSGraphics::State* a_viewport, std::array
 		}
 		resolutionScale.x = static_cast<float>(renderWidth) / static_cast<float>(screenWidth);
 		resolutionScale.y = static_cast<float>(renderHeight) / static_cast<float>(screenHeight);
-		renderSize = { static_cast<std::uint32_t>(renderWidth), static_cast<std::uint32_t>(renderHeight) };
 
 		auto phaseCount = GetJitterPhaseCount(renderWidth, screenWidth);
 
@@ -781,8 +783,6 @@ void Upscaling::ConfigureUpscaling(RE::BSGraphics::State* a_viewport, std::array
 			copy[1] = a_jitter[1];
 		}
 	}
-
-	LegacyRenderScale::Configure(a_viewport, resolutionScale, { static_cast<float>(renderSize.width), static_cast<float>(renderSize.height) });
 
 	// Written every frame. Only a changed value is an event. The options are the ones the settings choose now, which the next
 	// revision carries; that revision derives its method, render size and ratios from them (Vars::RenderSize).
@@ -835,7 +835,7 @@ void UpdateCameraData()
 
 void Upscaling::PostDisplay()
 {
-	// Writes engine state: undoes the jitter and dynamic resolution ConfigureUpscaling wrote.
+	// Writes engine state: undoes the jitter ConfigureUpscaling wrote.
 	auto viewport = CS_ENGINE_READ(GraphicsState, Other, globals::game::graphicsState);
 
 	viewport->projectionPosScaleX = projectionPosScaleX;
@@ -845,12 +845,9 @@ void Upscaling::PostDisplay()
 		copy[1] = g_jitterCopy[1];
 	}
 
-	LegacyRenderScale::ResetEngine(viewport);
-
 	CS_ENGINE_READ(Renderer, Other, globals::game::renderer)->UpdateViewPort(0, 0, 1);
 	UpdateCameraData();
 	Snapshot::FrameCamera::OnPastUpscale();
-	LegacyRenderScale::PastUpscale(true);
 	globals::state->RefreshBufferDim();
 }
 
@@ -945,7 +942,7 @@ void Upscaling::Upscale()
 			if (ORGUpscaling::Get().NoteEvaluated())
 				ORGUpscaling::Trace(ORGUpscaling::kTraceEvaluated);
 		}
-		// Without an upscaled image the frame shows kMAIN at the render size, its ratios locked after the upscale. Logged, up to a bound.
+		// Without an upscaled image the frame shows kMAIN at the render size. Logged, up to a bound.
 		if (result != Streamline::EvaluationResult::kReady) {
 			static std::atomic<std::uint32_t> s_logged{ 0 };
 			if (s_logged.fetch_add(1, std::memory_order_relaxed) < 64)
@@ -965,11 +962,8 @@ void Upscaling::PerformUpscaling()
 	// The evaluate queued above, and the display depth.
 	ORGUpscaling::Get().RunUpscale();
 
-	LegacyRenderScale::LockEngine();
-
 	UpdateCameraData();
 	Snapshot::FrameCamera::OnPastUpscale();
-	LegacyRenderScale::PastUpscale(false);
 	globals::state->RefreshBufferDim();
 }
 
@@ -1032,16 +1026,11 @@ void Upscaling::Main_UpdateJitter::thunk(RE::BSGraphics::State* a_state)
 		jitter = { a_state->projectionPosScaleX, a_state->projectionPosScaleY };
 	}
 	upscaling.ConfigureUpscaling(a_state, jitter);
-	// A frame that does not draw the world is at full size from its start: the frozen background's composite runs before PostDisplay, and
-	// with the world's ratios it would sample only the top-left part of the image.
-	const bool world = FrameRendersWorld();
-	if (static bool s_loggedWorld = false; world && !s_loggedWorld) {
+	if (static bool s_loggedWorld = false; !s_loggedWorld && FrameRendersWorld()) {
 		s_loggedWorld = true;
 		AutoDynamicResolutionIniFix::LogEngineState("the first world frame");
 	}
-	const auto ratios = world ? LegacyRenderScale::ConfiguredRatios() : LegacyRenderScale::Ratios{};
-	Snapshot::FrameCamera::BeginRender(jitter, ratios);
-	LegacyRenderScale::BeginFrame(ratios);
+	Snapshot::FrameCamera::BeginRender(jitter);
 }
 
 void Upscaling::AroundEndOfFrame(const std::function<void()>& a_effects)
@@ -1070,7 +1059,6 @@ void Upscaling::AroundEndOfFrame(const std::function<void()>& a_effects)
 	// reads the display size.
 	if (ORGUpscaling::Get().RunDisplay()) {
 		Snapshot::FrameCamera::OnPastUpscale();
-		LegacyRenderScale::PastUpscale(false);
 		globals::state->RefreshBufferDim();
 	}
 

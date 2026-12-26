@@ -444,14 +444,14 @@ namespace RenderGraph::Engine::ImageSpace
 			void AddPreTonemapSlots()
 			{
 				// Slot 4 has no effect.
-				Single(1, 0, false, E::ISWorldMap, "worldmap", kLinear, displayDepth, kPoint, StepArea::Dynamic);
-				Single(1, 0, false, E::ISWorldMapNoSkyBlur, "worldmap.nosky", kLinear, displayDepth, kPoint, StepArea::Dynamic);
+				Single(1, 0, false, E::ISWorldMap, "worldmap", kLinear, displayDepth, kPoint, StepArea::Render);
+				Single(1, 0, false, E::ISWorldMapNoSkyBlur, "worldmap.nosky", kLinear, displayDepth, kPoint, StepArea::Render);
 				SlotCopy(1, 0, false, "worldmap");
-				Single(1, 1, false, E::ISRefraction, "refraction", kLinear, Engine(T::kREFRACTION_NORMALS), kPoint, StepArea::Dynamic);
+				Single(1, 1, false, E::ISRefraction, "refraction", kLinear, Engine(T::kREFRACTION_NORMALS), kPoint, StepArea::Render);
 				SlotCopy(1, 1, false, "refraction");
 				if (key.refractionDirect) {
 					// Refraction writes every texel of its image and reads the scene around it. From kMAIN it needs no scratch target.
-					StepDesc d{ .name = "refraction.direct", .output = displayMain, .area = StepArea::Dynamic };
+					StepDesc d{ .name = "refraction.direct", .output = displayMain, .area = StepArea::Render };
 					d.inputs[0] = Engine(T::kMAIN);
 					d.samplers[0] = kLinear;
 					d.inputs[1] = Engine(T::kREFRACTION_NORMALS);
@@ -471,7 +471,7 @@ namespace RenderGraph::Engine::ImageSpace
 			{
 				// Used when the HDR switch 513463 / 391301 is off.
 				{
-					StepDesc d{ .name = "hdr.copy", .output = Engine(kFinal), .area = StepArea::Dynamic };
+					StepDesc d{ .name = "hdr.copy", .output = Engine(kFinal), .area = StepArea::Render };
 					d.inputs[0] = displayMain;
 					Add(1, ChainGroup::kHdrCopy, WorldScope::HdrCopy, E::ISCopy, 0, std::move(d));
 				}
@@ -504,7 +504,7 @@ namespace RenderGraph::Engine::ImageSpace
 						for (const bool fade : { false, true })
 							for (std::uint16_t p = 0; p < 2; ++p) {
 								StepDesc d{ .name = fmt::format("tonemap{}.p{}{}{}", fade ? ".fade" : "", p, routed ? ".taa" : "", posted ? ".posted" : ""),
-									.output = routed ? Scratch(true) : Engine(kFinal), .area = StepArea::Dynamic };
+									.output = routed ? Scratch(true) : Engine(kFinal), .area = StepArea::Render };
 								d.inputs[0] = Owned(chain.bloom);
 								d.inputs[1] = posted ? Owned(chain.posted) : displayMain;
 								d.inputs[2] = Owned(chain.adapt[p]);
@@ -674,8 +674,7 @@ namespace RenderGraph::Engine::ImageSpace
 						steps.back().route = ChainRoute::kDofRouted;
 				};
 				for (const bool routed : forms) {
-					// The depth of field's Render sets the dynamic-viewport flag (+0x88) on this child, and its compute blur covers the render-size part.
-					StepDesc d{ .name = routed ? "dof.downsample.routed" : "dof.downsample", .output = Owned(chain.dofDown), .area = StepArea::Dynamic };
+					StepDesc d{ .name = routed ? "dof.downsample.routed" : "dof.downsample", .output = Owned(chain.dofDown), .area = StepArea::Render };
 					d.inputs[0] = routed ? Scratch(true) : Image(a_ldr);
 					d.samplers[0] = kLinear;
 					addForm(E::ISHDRDownSample4, routed, std::move(d), false);
@@ -698,7 +697,7 @@ namespace RenderGraph::Engine::ImageSpace
 				constexpr std::array<E::ImageSpaceEffectEnum, 2> kMaskedComposites{ E::ISDepthOfFieldMaskedFogged, E::ISDistantBlurMaskedFogged };
 				const auto composite = [&](E::ImageSpaceEffectEnum a_effect, bool a_masked, bool a_routed) {
 					StepDesc d{ .name = fmt::format("dof.composite{}{}", static_cast<std::uint32_t>(a_effect), a_routed ? ".routed" : ""),
-						.output = a_routed ? Image(a_ldr) : Scratch(a_ldr), .area = StepArea::Dynamic };
+						.output = a_routed ? Image(a_ldr) : Scratch(a_ldr), .area = StepArea::Render };
 					d.inputs[0] = a_routed ? Scratch(a_ldr) : Image(a_ldr);
 					d.inputs[1] = Owned(chain.dofDown);
 					d.inputs[2] = displayDepth;
@@ -720,9 +719,9 @@ namespace RenderGraph::Engine::ImageSpace
 			}
 			void Radial(std::uint8_t a_part, bool a_ldr)
 			{
-				Single(a_part, 5, a_ldr, E::ISRadialBlur, "radialblur", kPoint, {}, {}, StepArea::Dynamic);
-				Single(a_part, 5, a_ldr, E::ISRadialBlurMedium, "radialblur.medium", kPoint, {}, {}, StepArea::Dynamic);
-				Single(a_part, 5, a_ldr, E::ISRadialBlurHigh, "radialblur.high", kPoint, {}, {}, StepArea::Dynamic);
+				Single(a_part, 5, a_ldr, E::ISRadialBlur, "radialblur", kPoint, {}, {}, StepArea::Render);
+				Single(a_part, 5, a_ldr, E::ISRadialBlurMedium, "radialblur.medium", kPoint, {}, {}, StepArea::Render);
+				Single(a_part, 5, a_ldr, E::ISRadialBlurHigh, "radialblur.high", kPoint, {}, {}, StepArea::Render);
 				SlotCopy(a_part, 5, a_ldr, "radialblur");
 			}
 			static constexpr std::array<E::ImageSpaceEffectEnum, 7> kBlurHdr{ E::ISBlur3, E::ISBlur5, E::ISBlur7, E::ISBlur9, E::ISBlur11, E::ISBlur13, E::ISBlur15 };
@@ -752,7 +751,7 @@ namespace RenderGraph::Engine::ImageSpace
 					Inner(a_part, 7, a_ldr, blur, k, false, std::move(d));
 				}
 				{
-					StepDesc d{ .name = "gethit.doublevision", .output = Scratch(a_ldr), .area = StepArea::Dynamic };
+					StepDesc d{ .name = "gethit.doublevision", .output = Scratch(a_ldr), .area = StepArea::Render };
 					d.inputs[0] = Image(a_ldr);
 					d.inputs[1] = Owned(chain.getHitA);
 					Inner(a_part, 7, a_ldr, E::ISDoubleVision, 0, false, std::move(d), true);
@@ -1072,7 +1071,7 @@ namespace RenderGraph::Engine::ImageSpace
 		* @brief Stages one lens flare sprite: its record in the next record entry, and the sprite pass opened for every sprite so far.
 		* The batch stays open across the sprites' scopes (LeaveScope), so the pass opens once a run with all of them.
 		*/
-		void StageLensFlareSprite(PostClient& a_client, std::uint32_t a_entry, const Spec& a_spec, std::uint32_t a_passes)
+		void StageLensFlareSprite(PostClient& a_client, std::uint32_t a_entry, std::uint32_t a_passes)
 		{
 			auto& state = IS();
 			auto& chain = Chain();
@@ -1153,13 +1152,10 @@ namespace RenderGraph::Engine::ImageSpace
 				Pending{ .entry = kLensFlareRecordFirst + sprite, .source = std::move(owners), .record = std::bit_cast<LatchWords>(record), .open = false });
 			chain.lensSprites = sprite + 1;
 			chain.lensVerticesPerSprite = geometry.indexCount;
-			// The engine's draw keeps the dynamic-resolution viewport while the effect's flag is set (ImageSpaceEffect +0x88).
-			const auto* shader = state.current ? state.current->shader : nullptr;
-			const bool dynamic = shader && static_cast<const RE::ImageSpaceEffect*>(shader)->unk88;
 			const LensFlareSpritesAt at{ .recordOffset = (kLensFlareRecordFirst - a_entry) * kLatchStride,
 				.sprites = chain.lensSprites,
 				.verticesPerSprite = chain.lensVerticesPerSprite,
-				.viewport = dynamic ? RenderViewportOf(a_spec) : std::array<float, 4>{ 1.0f, 1.0f, 0.0f, 0.0f } };
+				.viewport = { 1.0f, 1.0f, 0.0f, 0.0f } };
 			Pending pass{ .entry = a_entry, .vertices = chain.lensSprites * chain.lensVerticesPerSprite, .record = std::bit_cast<LatchWords>(at) };
 			if (const auto staged = std::ranges::find_if(a_client.batch, isPass); staged != a_client.batch.end())
 				*staged = std::move(pass);
@@ -1586,7 +1582,7 @@ namespace RenderGraph::Engine::ImageSpace
 		}
 		if (id == Effects::ISLensFlareVisibility)
 			return StageStep(client, entry, part.SpecOf(entry), a_effect, false, {});
-		StageLensFlareSprite(client, entry, *part.SpecOf(entry), part.count);
+		StageLensFlareSprite(client, entry, part.count);
 		return true;
 	}
 
