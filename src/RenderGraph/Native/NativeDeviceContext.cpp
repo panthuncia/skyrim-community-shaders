@@ -65,23 +65,30 @@ namespace RenderGraph::Engine::Native
 
 		// ---- The device's queries --------------------------------------------------------------------------------------------
 
-		/** @brief D3D11_FORMAT_SUPPORT bits from what BasicRHI can do with a format. */
-		UINT FormatSupportOf(DXGI_FORMAT a_format)
+		/** @brief What BasicRHI can use a format for (rhi::FormatUsage), or nothing for a format it does not know. */
+		std::uint32_t UsageOf(DXGI_FORMAT a_format)
 		{
 			const rhi::Format format = rhi::helpers::ToRHI(ResolveTypeless(a_format, 0));
 			rhi::FormatSupport support{};
 			if (format == rhi::Format::Unknown || g_device->Rhi().QueryFormatSupport(format, support) != rhi::Result::Ok)
-				return 0;
+				return rhi::FU_None;
+			return support.usage;
+		}
+
+		/** @brief D3D11_FORMAT_SUPPORT bits from what BasicRHI can do with a format. */
+		UINT FormatSupportOf(DXGI_FORMAT a_format)
+		{
+			const auto usage = UsageOf(a_format);
 			UINT bits = 0;
-			if (support.usage & rhi::FU_ShaderResource)
+			if (usage & rhi::FU_ShaderResource)
 				bits |= D3D11_FORMAT_SUPPORT_BUFFER | D3D11_FORMAT_SUPPORT_TEXTURE1D | D3D11_FORMAT_SUPPORT_TEXTURE2D | D3D11_FORMAT_SUPPORT_TEXTURE3D |
 				        D3D11_FORMAT_SUPPORT_TEXTURECUBE | D3D11_FORMAT_SUPPORT_SHADER_LOAD | D3D11_FORMAT_SUPPORT_SHADER_SAMPLE | D3D11_FORMAT_SUPPORT_MIP |
 				        D3D11_FORMAT_SUPPORT_CPU_LOCKABLE | D3D11_FORMAT_SUPPORT_SHADER_GATHER | D3D11_FORMAT_SUPPORT_CAST_WITHIN_BIT_LAYOUT;
-			if (support.usage & rhi::FU_RenderTarget)
+			if (usage & rhi::FU_RenderTarget)
 				bits |= D3D11_FORMAT_SUPPORT_RENDER_TARGET | D3D11_FORMAT_SUPPORT_BLENDABLE | D3D11_FORMAT_SUPPORT_MIP_AUTOGEN | D3D11_FORMAT_SUPPORT_DISPLAY;
-			if (support.usage & rhi::FU_DepthStencil)
+			if (usage & rhi::FU_DepthStencil)
 				bits |= D3D11_FORMAT_SUPPORT_DEPTH_STENCIL | D3D11_FORMAT_SUPPORT_SHADER_SAMPLE_COMPARISON;
-			if (support.usage & rhi::FU_UnorderedAccess)
+			if (usage & rhi::FU_UnorderedAccess)
 				bits |= D3D11_FORMAT_SUPPORT_TYPED_UNORDERED_ACCESS_VIEW;
 			return bits;
 		}
@@ -1008,9 +1015,9 @@ namespace RenderGraph::Engine::Native
 			const rhi::Format format = LinearTwin(shape.format);
 			if (!a_record->mipScratch) {
 				rhi::FormatSupport support{};
-				if (g_device->Rhi().QueryFormatSupport(format, support) != rhi::Result::Ok || !(support.usage & rhi::FU_UnorderedAccess) || support.srvSwizzle) {
+				if (g_device->Rhi().QueryFormatSupport(format, support) != rhi::Result::Ok || !(support.usage & rhi::FU_UnorderedLoad) || support.srvSwizzle) {
 					static std::atomic_flag logged;
-					return refuse(logged, "its format takes no unordered access view, which the compute shader writes");
+					return refuse(logged, "the compute shader cannot read and write its format through an unordered access view");
 				}
 				a_record->mipScratch = g_device->MakeMipScratch(*a_record, format);
 				if (!a_record->mipScratch) {
@@ -1293,9 +1300,9 @@ namespace RenderGraph::Engine::Native
 					if (a_size != sizeof(D3D11_FEATURE_DATA_FORMAT_SUPPORT2))
 						return E_INVALIDARG;
 					auto* data = static_cast<D3D11_FEATURE_DATA_FORMAT_SUPPORT2*>(a_data);
-					data->OutFormatSupport2 = (FormatSupportOf(data->InFormat) & D3D11_FORMAT_SUPPORT_TYPED_UNORDERED_ACCESS_VIEW) ?
-					                              D3D11_FORMAT_SUPPORT2_UAV_TYPED_LOAD | D3D11_FORMAT_SUPPORT2_UAV_TYPED_STORE :
-					                              0;
+					const auto usage = UsageOf(data->InFormat);
+					data->OutFormatSupport2 = ((usage & rhi::FU_UnorderedAccess) ? D3D11_FORMAT_SUPPORT2_UAV_TYPED_STORE : 0) |
+					                          ((usage & rhi::FU_UnorderedLoad) ? D3D11_FORMAT_SUPPORT2_UAV_TYPED_LOAD : 0);
 					return S_OK;
 				}
 			case D3D11_FEATURE_D3D10_X_HARDWARE_OPTIONS:
