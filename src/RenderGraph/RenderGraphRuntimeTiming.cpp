@@ -134,7 +134,6 @@ void RenderGraphRuntime::Impl::ReadCompletedEpoch(std::uint64_t a_frameNumber, c
 			range.queue = timestamp.queueKind == rhi::QueueKind::Graphics ? GpuCounters::Timestamps::Queue::Graphics :
 			              timestamp.queueKind == rhi::QueueKind::Compute  ? GpuCounters::Timestamps::Queue::Compute :
 			                                                                GpuCounters::Timestamps::Queue::Copy;
-			range.barrier = timestamp.kind == org::runtime::TimestampRangeKind::Barrier;
 			range.nested = timestamp.kind == org::runtime::TimestampRangeKind::Sub;
 			range.replayed = timestamp.replayed;
 			range.us = timestamp.milliseconds * 1000.0;

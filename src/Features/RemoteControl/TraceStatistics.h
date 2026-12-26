@@ -31,9 +31,7 @@ namespace GpuCounters::Trace::Statistics
 		std::uint32_t samples = 0;
 		double effectiveSamples = 0.0;
 		double mean = 0.0, median = 0.0, p05 = 0.0, p95 = 0.0;
-		double halfWidth = 0.0;          // of the mean's confidence interval
-		double relativeHalfWidth = 0.0;  // halfWidth / |mean|
-		double lag1Autocorrelation = 0.0;
+		double halfWidth = 0.0;  // of the mean's confidence interval
 		std::uint32_t madOutliers = 0;
 		bool converged = false;
 	};

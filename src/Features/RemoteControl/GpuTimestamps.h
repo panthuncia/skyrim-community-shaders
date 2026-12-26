@@ -31,7 +31,6 @@ namespace GpuCounters::Timestamps
 	{
 		std::string name;
 		Queue queue = Queue::Graphics;
-		bool barrier = false;   // a barrier batch around a pass (cs.org.barrier.<where>.<pass>)
 		bool nested = false;    // a part of a pass, inside its range (GpuCounters::PushCommandBufferRange: a shadow view, a draw group)
 		bool replayed = false;  // from a recording kept across frames (its own queries)
 		double us = 0.0;        // end - begin
@@ -43,7 +42,6 @@ namespace GpuCounters::Timestamps
 	struct Frame
 	{
 		std::uint64_t frame = 0;  // CurrentFrame() + 1 when its epochs were submitted
-		std::uint32_t epochs = 0;
 		std::uint32_t timedEpochs = 0;  // epochs that came back with timestamps
 		std::vector<Range> ranges;      // every epoch's, in completion order
 	};
