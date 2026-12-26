@@ -45,19 +45,6 @@ namespace Diagnostics::Sections
 			return org::host::Device(*host);
 		}
 
-		/** @brief The game's D3D11 device's DXGI adapter. */
-		winrt::com_ptr<IDXGIAdapter1> GameDxgiAdapter()
-		{
-			winrt::com_ptr<IDXGIAdapter1> adapter;
-			if (!globals::d3d::device)
-				return adapter;
-			winrt::com_ptr<IDXGIDevice> dxgiDevice;
-			winrt::com_ptr<IDXGIAdapter> base;
-			if (FAILED(globals::d3d::device->QueryInterface(IID_PPV_ARGS(dxgiDevice.put()))) || FAILED(dxgiDevice->GetAdapter(base.put())))
-				return adapter;
-			return base.try_as<IDXGIAdapter1>();
-		}
-
 		json LedgerJson(const LiveMemoryFeatureInfo& a_live)
 		{
 			static constexpr const char* kSites[] = { "root-constant pages", "preprocess pages", "descriptor heaps", "buffers", "textures", "heaps", "imports", "other" };
@@ -154,10 +141,7 @@ namespace Diagnostics::Sections
 			json j;
 			const auto process = ReadProcess();
 			const auto system = ReadSystem();
-			auto gpu = ReadGpu(a_adapter.low, a_adapter.high);
-			// The game's adapter may not be one the kernel lists by that LUID (a translation layer's own): the one used most then.
-			if (!gpu.valid && (a_adapter.low || a_adapter.high))
-				gpu = ReadGpu();
+			const auto gpu = ReadGpu(a_adapter.low, a_adapter.high);
 			j["summary"] = { { "note",
 								 "MB. vram: this process's video memory as the kernel counts it; sharedGpu: system memory the GPU maps for it; private: "
 								 "the process's commit charge (RAM and page file, sharedGpu included); workingSet: its pages in RAM now" },
@@ -449,11 +433,8 @@ namespace Diagnostics::Sections
 
 	Luid GameAdapter()
 	{
-		const auto adapter = GameDxgiAdapter();
-		DXGI_ADAPTER_DESC1 desc{};
-		if (!adapter || FAILED(adapter->GetDesc1(&desc)))
-			return {};
-		return { desc.AdapterLuid.LowPart, desc.AdapterLuid.HighPart };
+		const auto luid = RenderGraph::Engine::Native::AdapterLuid();
+		return { static_cast<std::uint32_t>(luid), static_cast<std::int32_t>(luid >> 32) };
 	}
 
 	void RegisterMemory()
@@ -468,7 +449,10 @@ namespace Diagnostics::Sections
 	json DeviceJson()
 	{
 		json j;
-		if (const auto adapter = GameDxgiAdapter()) {
+		const auto [low, high] = GameAdapter();
+		winrt::com_ptr<IDXGIFactory4> factory;
+		winrt::com_ptr<IDXGIAdapter1> adapter;
+		if (SUCCEEDED(CreateDXGIFactory1(IID_PPV_ARGS(factory.put()))) && SUCCEEDED(factory->EnumAdapterByLuid({ low, high }, IID_PPV_ARGS(adapter.put())))) {
 			DXGI_ADAPTER_DESC1 desc{};
 			if (SUCCEEDED(adapter->GetDesc1(&desc))) {
 				LARGE_INTEGER umd{};

@@ -270,21 +270,11 @@ void Aftermath::WaitForDump()
 		std::this_thread::sleep_for(std::chrono::milliseconds(50));
 }
 
-void Aftermath::Disable()
-{
-	if (!g_enabled.exchange(false, std::memory_order_acq_rel))
-		return;
-	if (const auto lost = g_lostGraphMarkers.load(std::memory_order_relaxed))
-		logger::warn("[Aftermath] {} ORG checkpoints omitted: the table of their names was full", lost);
-	GFSDK_Aftermath_DisableGpuCrashDumps();
-}
-
 #else
 
 bool Aftermath::Enable() { return false; }
 bool Aftermath::IsEnabled() { return false; }
 const void* Aftermath::RegisterGraphCheckpoint(void*, const char*) noexcept { return nullptr; }
 void Aftermath::WaitForDump() {}
-void Aftermath::Disable() {}
 
 #endif

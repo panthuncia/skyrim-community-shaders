@@ -107,7 +107,7 @@ namespace Diagnostics::Sections::Recovery
 		/** @brief The fault a file in the log folder tells of. None: it is no fault's. */
 		std::optional<End> FaultOf(const std::string& a_name)
 		{
-			if (a_name.starts_with("gpu-crash-") || a_name.ends_with("_device_fault.bin"))
+			if (a_name.starts_with("gpu-crash-"))
 				return End::DeviceLost;
 			// The ledger reports a lost device, a stall and a wrong use alike.
 			if (a_name.starts_with("gpuledger-") && a_name.ends_with(".json"))
