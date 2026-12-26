@@ -7,6 +7,9 @@
 // (t19, t22), which its header declares, are never read here: UNREAD entries.
 #define ORG_SHARED_CONSTANTS
 #define ORG_HEADER_RESOURCES
+// The shared permutation block holds one value for the whole batch, but the sun, moon and cloud bits belong to a draw. Each main sets
+// them from the draw's latch (Permutation.hlsli).
+#define DCLF_PULLED_ROWS
 #include "Common/OrgResources.hlsli"
 #include "Common/PhysicalSkyOrgHandles.hlsli"
 
@@ -83,9 +86,6 @@ PHYS_SKY_ORG_HANDLES(SkyDraw.PhysSky)
 #include "Common/Random.hlsli"
 #include "Common/SharedData.hlsli"
 
-// CS's extra descriptor of the draw (IsSun, IsMoon, InReflection), from its latch.
-#define SKY_EXTRA_DESCRIPTOR SkyDraw.ExtraShaderDescriptor
-
 #if defined(PROCEDURAL_AURORA)
 #	include "ProceduralAurora/ProceduralAurora.hlsli"
 #endif
@@ -109,9 +109,9 @@ bool IsProceduralSunActive()
 	effects11OwnsSun = SharedData::enbSettings.EnableProceduralSun != 0;
 #	endif
 	return SharedData::proceduralSunSettings.enabled && !effects11OwnsSun &&
-	       (SKY_EXTRA_DESCRIPTOR & Permutation::ExtraFlags::IsSun) &&
-	       (SKY_EXTRA_DESCRIPTOR & Permutation::ExtraFlags::InWorld) &&
-	       !(SKY_EXTRA_DESCRIPTOR & Permutation::ExtraFlags::InReflection);
+	       (Permutation::ExtraShaderDescriptor & Permutation::ExtraFlags::IsSun) &&
+	       (Permutation::ExtraShaderDescriptor & Permutation::ExtraFlags::InWorld) &&
+	       !(Permutation::ExtraShaderDescriptor & Permutation::ExtraFlags::InReflection);
 }
 #endif
 
@@ -184,7 +184,7 @@ static float2 TexCoordOff = SkyDraw.TexCoordOff;
 float GetSunGlareVisibility()
 {
 	// Scene depth belongs to the main view, not the reflection camera
-	if (SKY_EXTRA_DESCRIPTOR & Permutation::ExtraFlags::InReflection)
+	if (Permutation::ExtraShaderDescriptor & Permutation::ExtraFlags::InReflection)
 		return 1.0;
 
 	float4 sunPositionCS = mul(FrameBuffer::CameraViewProj, float4(SharedData::SunDirection.xyz, 0.0));
@@ -213,11 +213,11 @@ VS_OUTPUT SkyVertex(VS_INPUT input)
 	if (SharedData::physSkyData.enabled) {
 		float scale = 1.0;
 #		if !defined(MOONMASK)
-		if (SKY_EXTRA_DESCRIPTOR & Permutation::ExtraFlags::IsMoon)
+		if (Permutation::ExtraShaderDescriptor & Permutation::ExtraFlags::IsMoon)
 #		endif
-			scale = (SKY_EXTRA_DESCRIPTOR & Permutation::ExtraFlags::IsSecunda) ? SharedData::physSkyData.diskBillboardScale.z : SharedData::physSkyData.diskBillboardScale.y;
+			scale = (Permutation::ExtraShaderDescriptor & Permutation::ExtraFlags::IsSecunda) ? SharedData::physSkyData.diskBillboardScale.z : SharedData::physSkyData.diskBillboardScale.y;
 #		if !defined(DITHER) && !defined(MOONMASK)
-		else if (SharedData::physSkyData.sunDiskCos > 0.0 && (SKY_EXTRA_DESCRIPTOR & Permutation::ExtraFlags::IsSun))
+		else if (SharedData::physSkyData.sunDiskCos > 0.0 && (Permutation::ExtraShaderDescriptor & Permutation::ExtraFlags::IsSun))
 			scale = SharedData::physSkyData.diskBillboardScale.x;
 #		endif
 		inputPosition.xyz *= scale;
@@ -346,6 +346,7 @@ VS_INPUT SkyPullVertex(uint a_vertexID)
 
 VS_OUTPUT main(uint a_vertexID : SV_VertexID)
 {
+	Permutation::ExtraShaderDescriptor = SkyDraw.ExtraShaderDescriptor;
 	return SkyVertex(SkyPullVertex(a_vertexID));
 }
 #endif
@@ -424,7 +425,7 @@ static float AlphaTestRefRS = SkyDraw.AlphaTestRef;
 #	if defined(PHYSICAL_SKY)
 float GetPhysSkyCloudShadow(float3 viewDir, uint2 pxCoord)
 {
-	if ((SKY_EXTRA_DESCRIPTOR & Permutation::ExtraFlags::InReflection) != 0) {
+	if ((Permutation::ExtraShaderDescriptor & Permutation::ExtraFlags::InReflection) != 0) {
 #		if defined(CLOUD_SHADOWS)
 		float cloudCubeSample = CloudShadows::CloudShadowsTexture.SampleLevel(SampBaseSampler, viewDir, 0).x;
 		return saturate(cloudCubeSample * SharedData::cloudShadowsSettings.Opacity);
@@ -498,6 +499,8 @@ void EvaluateProceduralSun(float3 viewDirection, float3 sunTint, float haloInten
 
 PS_OUTPUT main(PS_INPUT input)
 {
+	Permutation::ExtraShaderDescriptor = SkyDraw.ExtraShaderDescriptor;
+
 	PS_OUTPUT psout;
 #	if defined(EFFECTS11)
 	float3 skyScale = ColorManagement::SRGBToWorking(PParams.yyy * SharedData::enbSettings.SkyScaleMultiplier);
@@ -525,7 +528,7 @@ PS_OUTPUT main(PS_INPUT input)
 	[branch] if (SharedData::enbSettings.Enable)
 		baseColor.xyz = ShadeStars(baseColor, input.TexCoord0.xy);
 #			elif defined(EFFECTS11) && defined(TEX) && !defined(DITHER) && !defined(CLOUDS) && !defined(MOONMASK)
-	[branch] if (SharedData::enbSettings.Enable && (SKY_EXTRA_DESCRIPTOR & Permutation::ExtraFlags::IsMoon))
+	[branch] if (SharedData::enbSettings.Enable && (Permutation::ExtraShaderDescriptor & Permutation::ExtraFlags::IsMoon))
 	{
 		float2 edge = abs(input.TexCoord0.xy * 2.0 - 1.0);
 		baseColor.xyz = pow(max(baseColor.xyz, 0.0), SharedData::enbSettings.MoonCurve);
@@ -548,7 +551,7 @@ PS_OUTPUT main(PS_INPUT input)
 	baseColor = PParams.xxxx * (-baseColor + blendColor) + baseColor;
 #		endif
 #		if defined(PHYSICAL_SKY)
-	bool enableProceduralSun = SharedData::physSkyData.sunDiskCos > 0.0 && SharedData::physSkyData.enabled && (SKY_EXTRA_DESCRIPTOR & Permutation::ExtraFlags::IsSun);
+	bool enableProceduralSun = SharedData::physSkyData.sunDiskCos > 0.0 && SharedData::physSkyData.enabled && (Permutation::ExtraShaderDescriptor & Permutation::ExtraFlags::IsSun);
 	baseColor.xyz *= enableProceduralSun ? 0.f : 1.f;
 #		else
 	bool enableProceduralSun = false;
@@ -590,7 +593,7 @@ PS_OUTPUT main(PS_INPUT input)
 #		endif
 
 #		if defined(EFFECTS11_PROCEDURAL_SUN)
-	bool proceduralSunActive = !enableProceduralSun && SharedData::enbSettings.EnableProceduralSun && (SKY_EXTRA_DESCRIPTOR & Permutation::ExtraFlags::IsSun);
+	bool proceduralSunActive = !enableProceduralSun && SharedData::enbSettings.EnableProceduralSun && (Permutation::ExtraShaderDescriptor & Permutation::ExtraFlags::IsSun);
 	[branch] if (proceduralSunActive)
 	{
 		float3 viewDirection = normalize(input.WorldPosition.xyz);
@@ -758,8 +761,8 @@ PS_OUTPUT main(PS_INPUT input)
 
 	float3 vertexColor = input.Color.xyz;
 #			if defined(PHYSICAL_SKY) && defined(TEX) && !defined(DITHER) && !defined(CLOUDS) && !defined(MOONMASK)
-	if (SharedData::physSkyData.enabled && (SKY_EXTRA_DESCRIPTOR & Permutation::ExtraFlags::IsMoon)) {
-		const float4 discRadiance = SharedData::physSkyData.moonDiscRadiance[(SKY_EXTRA_DESCRIPTOR & Permutation::ExtraFlags::IsSecunda) ? 1 : 0];
+	if (SharedData::physSkyData.enabled && (Permutation::ExtraShaderDescriptor & Permutation::ExtraFlags::IsMoon)) {
+		const float4 discRadiance = SharedData::physSkyData.moonDiscRadiance[(Permutation::ExtraShaderDescriptor & Permutation::ExtraFlags::IsSecunda) ? 1 : 0];
 		// Glare mode scales the glare-tinted texture so its mean integrates to the light's illuminance; a negative mode keeps the vanilla disc
 		if (discRadiance.w == 0.0)
 			vertexColor = discRadiance.rgb;
@@ -796,7 +799,7 @@ PS_OUTPUT main(PS_INPUT input)
 			float3 cloudColor = pow(max(input.Color.xyz * baseColor.xyz, 0.0), SharedData::enbSettings.CloudsCurve);
 			cloudColor = lerp(cloudColor, dot(cloudColor, 1.0 / 3.0), SharedData::enbSettings.CloudsDesaturation) * SharedData::enbSettings.CloudsIntensity * SharedData::enbSettings.CloudsColorFilter;
 
-			bool cloudScattering = SharedData::enbSettings.EnableCloudsScattering && !(SKY_EXTRA_DESCRIPTOR & Permutation::ExtraFlags::NoSkyScattering);
+			bool cloudScattering = SharedData::enbSettings.EnableCloudsScattering && !(Permutation::ExtraShaderDescriptor & Permutation::ExtraFlags::NoSkyScattering);
 			psout.Color.xyz = SkyScattering::ShadeCloud(cloudColor, cloudTextureAlpha, cloudTextureGray, cloudTextureBrightness, viewDirection, cloudScattering) + skyScale * min(SharedData::enbSettings.CloudsIntensity, 1.0);
 
 #				if defined(EFFECTS11_CLOUD_SUN)
@@ -850,7 +853,7 @@ PS_OUTPUT main(PS_INPUT input)
 #		endif
 
 #		if defined(EFFECTS11_CELESTIAL_EXTINCTION)
-	[branch] if (SharedData::enbSettings.EnableCloudsScattering && !(SKY_EXTRA_DESCRIPTOR & Permutation::ExtraFlags::IsSun))
+	[branch] if (SharedData::enbSettings.EnableCloudsScattering && !(Permutation::ExtraShaderDescriptor & Permutation::ExtraFlags::IsSun))
 		psout.Color *= SkyScattering::GetCelestialExtinction(normalize(input.WorldPosition.xyz));
 #		endif
 
@@ -858,7 +861,7 @@ PS_OUTPUT main(PS_INPUT input)
 	psout.Color = float4(0, 0, 0, 1.0);
 #	endif  // OCCLUSION
 
-	const bool inReflection = (SKY_EXTRA_DESCRIPTOR & Permutation::ExtraFlags::InReflection) != 0;
+	const bool inReflection = (Permutation::ExtraShaderDescriptor & Permutation::ExtraFlags::InReflection) != 0;
 #	if defined(PHYSICAL_SKY)
 	if (SharedData::physSkyData.enabled) {
 #		if defined(DITHER) && !defined(TEX)
@@ -896,7 +899,7 @@ PS_OUTPUT main(PS_INPUT input)
 #		elif defined(TEX) && defined(DEFERRED)
 		float3 sunDir = normalize(SharedData::physSkyData.sunDir);
 		float cosTheta = saturate(dot(normalize(input.WorldPosition.xyz), sunDir));
-		if (enableProceduralSun && cosTheta > SharedData::physSkyData.sunDiskCos && (SKY_EXTRA_DESCRIPTOR & Permutation::ExtraFlags::InWorld)) {
+		if (enableProceduralSun && cosTheta > SharedData::physSkyData.sunDiskCos && (Permutation::ExtraShaderDescriptor & Permutation::ExtraFlags::InWorld)) {
 			float sunDiskSin = sqrt(1.0 - SharedData::physSkyData.sunDiskCos * SharedData::physSkyData.sunDiskCos);
 			float tanTheta = sqrt(1.0 - cosTheta * cosTheta) / cosTheta;
 			float normDist = tanTheta * SharedData::physSkyData.sunDiskCos * rcp(sunDiskSin);
@@ -973,7 +976,7 @@ PS_OUTPUT main(PS_INPUT input)
 	// Even without cloud shadows enabled, sun disc should be occluded by scene depth (clouds, terrain, etc.)
 	// The sun glare pass (DITHER + TEX) is skipped: it fades by depth coverage in the VS instead,
 	// and the per-pixel reject made the glare disappear. Reflections skip it: t17 does not hold the reflection face's depth.
-	[branch] if ((SKY_EXTRA_DESCRIPTOR & Permutation::ExtraFlags::IsSun) && !(SKY_EXTRA_DESCRIPTOR & Permutation::ExtraFlags::InReflection) && psout.Color.w > 0.0)
+	[branch] if ((Permutation::ExtraShaderDescriptor & Permutation::ExtraFlags::IsSun) && !(Permutation::ExtraShaderDescriptor & Permutation::ExtraFlags::InReflection) && psout.Color.w > 0.0)
 	{
 		float depth = TexDepthSampler.Load(int3(input.Position.xy, 0));
 		if (depth < input.Position.z)
