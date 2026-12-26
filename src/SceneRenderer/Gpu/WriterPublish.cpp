@@ -25,7 +25,6 @@
 #include "Simulation/PublicationTimes.h"
 #include "Simulation/Step.h"
 #include "StallProbe.h"
-#include "Testing/Testing.h"
 #include "Utils/Switches.h"
 
 #include <swf/swf.h>
