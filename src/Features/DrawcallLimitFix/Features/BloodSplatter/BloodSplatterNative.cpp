@@ -125,6 +125,11 @@ namespace DCLF::Features::BloodSplatter
 	{
 		if (!ShowsBlood(a_builder.Built().kind))
 			return;
+		// Without blood on the screen, which is nearly always, the search for the flare's light is not made.
+		if (const auto* splatter = RE::ScreenSplatter::GetSingleton(); splatter && splatter->root && !splatter->root->GetChildren().size()) {
+			a_builder.Set(Block{});
+			return;
+		}
 		auto* camera = CS_ENGINE_READ(Camera, CapturePoint, RE::Main::WorldRootCamera());
 		if (!camera)
 			return;
@@ -155,7 +160,7 @@ namespace DCLF::Features::BloodSplatter
 			block.draws.clear();
 			block.geometries.clear();
 		}
-		a_builder.Set(block);
+		a_builder.Set(std::move(block));
 	}
 
 	bool CollectDraws(std::vector<DrawInputs>& a_out, std::string& a_why)
