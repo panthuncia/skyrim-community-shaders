@@ -8,8 +8,8 @@ namespace SceneRenderer::Draws::FoliageLayout
 	inline constexpr std::uint32_t kNumbers = 32768;  // draws with a record
 	inline constexpr std::uint32_t kRecordBytes = 136;
 	inline constexpr std::uint32_t kPoseGroupVertices = 64;
-	inline constexpr std::uint32_t kPoseGroups = 18432;
-	inline constexpr std::uint32_t kPosedBytes = 60;
+	inline constexpr std::uint32_t kPoseGroups = 32768;
+	inline constexpr std::uint32_t kPosedBytes = 48;
 	inline constexpr std::uint32_t kGroupPixels = 64;
 
 	// The tables: the main buckets' dispatches, their totals, a hash, the draws' lists, the pose groups and the lighting groups.

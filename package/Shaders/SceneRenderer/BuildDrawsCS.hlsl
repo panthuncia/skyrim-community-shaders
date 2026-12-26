@@ -1876,8 +1876,11 @@ void BuildInput(uint draw, DrawInputWords a_words)
 						RWByteAddressBuffer records = ResourceDescriptorHeap[FoliageRecordsIndex];
 						StoreCasterRow(records, number, 0, rows, drawWord, vertexBuffer, secondStream);
 						records.Store(number * kFoliageRecordStride + kFoliageRecordBucket, bucket + 1);
+						// The check compares the lighting with the raster draw's.
+#if !defined(DCLF_FOLIAGE_CHECK)
 						count.InterlockedAdd(kCountDrawn, 1, scratch);
 						continue;
+#endif
 					}
 				}
 				RWByteAddressBuffer classCounts = ResourceDescriptorHeap[ClassCountsIndex];

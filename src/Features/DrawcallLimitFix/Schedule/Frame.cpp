@@ -121,6 +121,7 @@ namespace DCLF::Schedule
 			"foliage.pose",
 			"foliage.light",
 			"main-view.colour",
+			"foliage.check",
 			"diag.after-colour",
 			"core.direct",
 			"texture-streaming.feedback-readback",

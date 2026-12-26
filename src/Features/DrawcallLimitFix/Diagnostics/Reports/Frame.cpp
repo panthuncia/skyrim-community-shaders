@@ -91,9 +91,15 @@ void DCLF::Reports::Stats(std::uint32_t frame, SceneRenderer::FrameDriver::Count
 					draws.foliageNumbers, draws.foliagePoseGroups, SceneRenderer::Draws::FoliageLayout::kPoseGroups, draws.foliageRaster, draws.foliagePixels, draws.foliageUnlit);
 				if (draws.foliageBadIds)
 					logger::error("[DCLF] foliage IDs: {} pixels name no draw or vertex", draws.foliageBadIds);
-				if (draws.foliageChecked)
-					logger::info("[DCLF] foliage ID check: {} pixels, {} outside the triangle they name, {} whose triangle is nearer than their depth", draws.foliageChecked,
-						draws.foliageOutside, draws.foliageOffDepth);
+				if (draws.foliageChecked) {
+					logger::info("[DCLF] foliage ID check: {} pixels, {} outside the triangle they name, {} whose triangle is nearer than their depth, {} hidden since",
+						draws.foliageChecked, draws.foliageOutside, draws.foliageOffDepth, draws.foliageHidden);
+					// The motion's in pixels, the others' relative.
+					std::string line;
+					for (std::size_t t = 0; t < draws.foliageDiffers.size(); ++t)
+						line += fmt::format("{}{} differ, mean {:.5f}, largest {:.3f}", t ? "; " : "", draws.foliageDiffers[t], draws.foliageMean[t], draws.foliageLargest[t]);
+					logger::info("[DCLF] foliage against raster, by target: {}", line);
+				}
 			}
 			if (draws.hzbSampled)
 				logger::info("[DCLF] HZB: {} footprints sampled, {} came back all-near (~0), {} all-far (~1)",

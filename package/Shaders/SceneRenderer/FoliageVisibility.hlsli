@@ -22,8 +22,8 @@ static const uint kFoliageNoObject = 0xFFFFFFFFu;
 
 // Posed vertices, in groups of 64.
 static const uint kFoliagePoseGroup = 64;
-static const uint kFoliagePoseGroups = 18432;
-static const uint kFoliagePosedStride = 60;  // world position, previous one, three axes, texture coordinates, colour, model position
+static const uint kFoliagePoseGroups = 32768;
+static const uint kFoliagePosedStride = 48;  // world position, previous one, three axes, texture coordinates, colour
 // An object with more draws than this draws as before.
 static const uint kFoliageMaxLinks = 16;
 
@@ -62,5 +62,10 @@ static const uint kCountFoliageUnlit = 232;       // IDs of draws the colour seg
 static const uint kCountFoliageChecked = 236;     // the ID check's pixels
 static const uint kCountFoliageOutside = 240;     // of those, outside their triangle
 static const uint kCountFoliageOffDepth = 244;    // of those, whose triangle is nearer than the depth buffer
+static const uint kCountFoliageHidden = 248;      // of those, which something drawn later owns
+// Of the others, by main target: the pixels whose value is not the raster draw's, the differences' sum in 1/1024, and the largest's bits.
+static const uint kCountFoliageDiffers = 252;
+static const uint kCountFoliageDifference = 284;
+static const uint kCountFoliageLargest = 316;
 
 #endif  // __SCENE_RENDERER_FOLIAGE_VISIBILITY_DEPENDENCY_HLSL__

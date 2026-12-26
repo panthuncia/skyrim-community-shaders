@@ -990,6 +990,8 @@ namespace SceneRenderer
 		ids.depthFormat = a_depth.depthFormat;
 		ids.raster = a_depth.raster;
 		ids.depth = a_depth.depth;
+		// Of leaf faces at the same place, the colour draw (EQUAL) shows the last. The ID kept must be that one's.
+		ids.depth.ds.depthFunc = rhi::CompareOp::LessEqual;
 		ids.topology = a_depth.topology;
 		ids.Colour(kFamilyIdFormat);
 		ids.Create(a_device, a_built.foliageIds, fmt::format("{} foliage IDs", a_keyName));

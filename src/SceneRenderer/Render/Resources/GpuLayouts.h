@@ -80,7 +80,7 @@ namespace SceneRenderer::Draws
 	constexpr std::uint32_t kNoRecord = ~0u;
 	constexpr std::uint32_t kNoSkip = ~0u;
 	// BuildDrawsCS counter words. [0] is drawn, [1] culled, [2] tested. The rest are named below.
-	constexpr std::uint32_t kCountWords = 62;
+	constexpr std::uint32_t kCountWords = 87;
 	// Casters a shadow view dropped because it ran out of caster rows.
 	constexpr std::uint32_t kCountCasterRowsLostWord = 52;
 	// The foliage visibility path's counters (FoliageVisibility.hlsli): numbers and pose groups asked for, objects drawn as before for want of
@@ -95,6 +95,11 @@ namespace SceneRenderer::Draws
 	constexpr std::uint32_t kCountFoliageCheckedWord = 59;
 	constexpr std::uint32_t kCountFoliageOutsideWord = 60;
 	constexpr std::uint32_t kCountFoliageOffDepthWord = 61;
+	// The check's pixels that something drawn later owns, and by main target how the others differ from the raster draws.
+	constexpr std::uint32_t kCountFoliageHiddenWord = 62;
+	constexpr std::uint32_t kCountFoliageDiffersWord = 63;
+	constexpr std::uint32_t kCountFoliageDifferenceWord = 71;
+	constexpr std::uint32_t kCountFoliageLargestWord = 79;
 	/** @brief Zeros uploaded to reset the counters. */
 	inline constexpr std::uint32_t kZeroCounts[kCountWords] = {};
 	// Sun test counters. Inputs tested, and those that missed every cascade.

@@ -291,7 +291,8 @@ namespace SceneRenderer::Draws
 
 	/**
 	 * @brief Lights the listed pixels into the main targets. It runs before the colour draws: a pixel whose ID is not its depth's owner any
-	 * more, but is as near as the ID test can tell, is then drawn over by the owner's EQUAL draw.
+	 * more, but is as near as the ID test can tell, is then drawn over by the owner's EQUAL draw. The check instead compares what it would
+	 * write with what the raster draws wrote, after them (CS_DCLF_FOLIAGE_CHECK).
 	 */
 	class FoliageLightPass final : public org::TypedRenderGraphPass<FoliageLightPass, FoliageStages, LightBindings>
 	{
@@ -315,7 +316,7 @@ namespace SceneRenderer::Draws
 			if (FoliageVisibility::Checked())
 				bindings.count = a_builder.UnorderedAccess(resources->count).View();
 			for (std::uint32_t i = 0; i < resources->targetCount; ++i)
-				bindings.targets[i] = a_builder.UnorderedAccess(resources->native[i]).View();
+				bindings.targets[i] = FoliageVisibility::Checked() ? a_builder.ShaderResource(resources->native[i]).View() : a_builder.UnorderedAccess(resources->native[i]).View();
 			if (resources->shadowMask)
 				a_builder.ShaderResource(resources->shadowMask, noViews);
 			if (resources->scene->vertexStream)
@@ -376,12 +377,16 @@ namespace DCLF::Features::Foliage
 				return nullptr;
 			return std::make_shared<Pass>(a_context.Main(), a_context.segment);
 		}
+
+		std::shared_ptr<org::RenderPass> MakeLight(const Api::PassContext& a_context) { return FoliageVisibility::Checked() ? nullptr : Make<Draws::FoliageLightPass>(a_context); }
+		std::shared_ptr<org::RenderPass> MakeCheck(const Api::PassContext& a_context) { return FoliageVisibility::Checked() ? Make<Draws::FoliageLightPass>(a_context) : nullptr; }
 	}
 
 	void RegisterPasses(Api::InstallContext& a_context)
 	{
 		a_context.RegisterPass({ .key = "foliage.lists", .passName = "cs.dclf.foliage-lists", .make = &Make<Draws::FoliageListsPass> });
 		a_context.RegisterPass({ .key = "foliage.pose", .passName = "cs.dclf.foliage-pose", .make = &Make<Draws::FoliagePosePass> });
-		a_context.RegisterPass({ .key = "foliage.light", .passName = "cs.dclf.foliage-light", .make = &Make<Draws::FoliageLightPass> });
+		a_context.RegisterPass({ .key = "foliage.light", .passName = "cs.dclf.foliage-light", .make = &MakeLight });
+		a_context.RegisterPass({ .key = "foliage.check", .passName = "cs.dclf.foliage-check", .make = &MakeCheck });
 	}
 }

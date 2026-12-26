@@ -897,7 +897,6 @@ uint FoliagePackAxis(float3 a_axis)
 #			endif
 	const uint4 colour = uint4(round(saturate(posed.Color) * 255.0));
 	output.Store3(base + 36, uint3(asuint(posed.TexCoord0.xy), colour.x | (colour.y << 8) | (colour.z << 16) | (colour.w << 24)));
-	output.Store3(base + 48, asuint(posed.ModelPosition));
 }
 #		endif  // DCLF_FOLIAGE_POSE
 #	elif defined(DCLF_PULLED_VERTICES)
@@ -5488,6 +5487,8 @@ float3 FoliageWeights(float3 a_edges)
 			counts.InterlockedAdd(kCountFoliageOutside, 1, scratch);
 		if (ownDepth < depth - depthRoom)
 			counts.InterlockedAdd(kCountFoliageOffDepth, 1, scratch);
+		if (abs(ownDepth - depth) > depthRoom)
+			counts.InterlockedAdd(kCountFoliageHidden, 1, scratch);
 	}
 #			endif
 	if (abs(ownDepth - depth) > depthRoom)
@@ -5496,6 +5497,12 @@ float3 FoliageWeights(float3 a_edges)
 	uint2 uvs[3];
 	float3 previous[3], axis0[3], axis1[3], axis2[3], model[3];
 	float4 colour[3];
+	// The model position is not posed: it is the vertex buffer's.
+	const DeviceRef sequence = DCLFDrawSequence(number);
+	DCLFSetRows(DCLFSequenceRows(sequence));
+	DCLFDrawVertexLayout = DCLFPipelineVertexLayout();
+	const uint4 vertexBuffer = DeviceLoad(uint4, DeviceRefAdd(sequence, 24));  // ref, size, stride
+	const uint4 streamBuffer = DeviceLoad(uint4, DeviceRefAdd(sequence, 40));
 	[unroll] for (uint v = 0; v < 3; ++v)
 	{
 		previous[v] = asfloat(posed.Load3(bases[v] + 12));
@@ -5506,7 +5513,13 @@ float3 FoliageWeights(float3 a_edges)
 		const uint3 surface = posed.Load3(bases[v] + 36);
 		uvs[v] = surface.xy;
 		colour[v] = float4(surface.z & 0xFFu, (surface.z >> 8) & 0xFFu, (surface.z >> 16) & 0xFFu, surface.z >> 24) / 255.0;
-		model[v] = asfloat(posed.Load3(bases[v] + 48));
+		DCLFStream stream, second;
+		stream.address = vertexBuffer.xy;
+		stream.stride = vertexBuffer.w;
+		second.address = streamBuffer.xy;
+		second.stride = streamBuffer.w;
+		DCLFStreamsAt(vertices[v], stream, second);
+		model[v] = DCLFPullPosition(stream, second).xyz;
 	}
 #			define FOLIAGE_INTERPOLATE(a_values, a_weights) (a_values[0] + (a_weights).y * (a_values[1] - a_values[0]) + (a_weights).z * (a_values[2] - a_values[0]))
 #			define FOLIAGE_DIFFERENCE(a_values, a_weights) ((a_weights).y * (a_values[1] - a_values[0]) + (a_weights).z * (a_values[2] - a_values[0]))
@@ -5534,11 +5547,32 @@ float3 FoliageWeights(float3 a_edges)
 	// The triangle's winding on the screen, from the determinant of its clip vertices.
 	const PS_OUTPUT output = DCLFPulledPixel(input, (dot(edges, clipW) > 0.0) == (FoliageFrontCCW != 0), number);
 	const float4 values[8] = { output.Diffuse, output.MotionVectors, output.NormalGlossiness, output.Albedo, output.Specular, output.Reflectance, output.Masks, output.Masks2 };
+#			if defined(DCLF_FOLIAGE_CHECK)
+	// The raster draws shaded the pixel too, before this. The motion is compared in pixels, the rest relative to the larger value.
+	RWByteAddressBuffer differences = ResourceDescriptorHeap[FoliageCountsIndex];
+	[unroll] for (uint t = 0; t < 8; ++t)
+	{
+		Texture2D<float4> target = ResourceDescriptorHeap[FoliageTargetIndices[t >> 2][t & 3]];
+		const float4 drawn = target.Load(int3(pixel, 0));
+		// A half-float target holds the motion in steps of 1/1024 of its size, and none past its range.
+		const float4 value = t == 1 ? clamp(values[t], -65504.0, 65504.0) : values[t];
+		const float4 apart = t == 1 ? max(abs(drawn - value) - max(abs(drawn), abs(value)) / 1024.0, 0.0) : abs(drawn - value);
+		const float4 relative = apart / max(max(abs(drawn), abs(values[t])), 0.125);
+		// Not the alpha, which some of the formats don't hold: each target has the same.
+		const float difference = t == 1 ? max(apart.x * size.x, apart.y * size.y) : max(max(relative.x, relative.y), relative.z);
+		uint ignored;
+		if (!(difference <= 1.0 / 16.0))
+			differences.InterlockedAdd(kCountFoliageDiffers + t * 4, 1, ignored);
+		differences.InterlockedAdd(kCountFoliageDifference + t * 4, uint(min(difference, 4.0) * 1024.0 + 0.5), ignored);
+		differences.InterlockedMax(kCountFoliageLargest + t * 4, asuint(max(difference, 0.0)), ignored);
+	}
+#			else
 	[unroll] for (uint t = 0; t < 8; ++t)
 	{
 		RWTexture2D<float4> target = ResourceDescriptorHeap[FoliageTargetIndices[t >> 2][t & 3]];
 		target[pixel] = values[t];
 	}
+#			endif
 }
 #		else
 #		if DCLF_EARLY_DEPTH
