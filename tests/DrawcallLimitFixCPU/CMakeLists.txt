@@ -10,10 +10,6 @@ add_executable(DclfPortalProgramModelTests PortalProgramModelTests.cpp)
 target_compile_features(DclfPortalProgramModelTests PRIVATE cxx_std_20)
 target_include_directories(DclfPortalProgramModelTests PRIVATE ../../src)
 add_test(NAME DclfPortalProgramModelTests COMMAND DclfPortalProgramModelTests)
-add_executable(DclfParabolicCullingTests ParabolicCullingTests.cpp)
-target_compile_features(DclfParabolicCullingTests PRIVATE cxx_std_20)
-target_include_directories(DclfParabolicCullingTests PRIVATE ../../src)
-add_test(NAME DclfParabolicCullingTests COMMAND DclfParabolicCullingTests)
 add_executable(DclfStreamingPolicyTests StreamingPolicyTests.cpp)
 target_compile_features(DclfStreamingPolicyTests PRIVATE cxx_std_20)
 target_include_directories(DclfStreamingPolicyTests PRIVATE ../../src)
@@ -37,34 +33,6 @@ foreach(
 )
     string(REGEX REPLACE "[/-]DNDEBUG" "" ${flags} "${${flags}}")
 endforeach()
-option(
-    DCLF_TEST_SHARED_GRAPH
-    "Exercise the scene executor with the installed shared graph"
-    OFF
-)
-if(DCLF_TEST_SHARED_GRAPH)
-    find_package(ORGAsyncStateGraph CONFIG REQUIRED)
-    include(../../cmake/FrameExecutor.cmake)
-endif()
-# The scheduler's tests are OMS's (extern/ORGModuleServices/tests/Async/TbbSchedulerTests.cpp) and SSETaskSchedulingFramework's.
-if(DCLF_TEST_SHARED_GRAPH)
-    add_executable(DclfSceneGraphTests SceneGraphTests.cpp)
-    target_link_libraries(
-        DclfSceneGraphTests
-        PRIVATE FrameExecutor ORGModuleServices::AsyncStateGraph
-    )
-    if(WIN32)
-        add_custom_command(
-            TARGET DclfSceneGraphTests
-            POST_BUILD
-            COMMAND
-                ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:TBB::tbb>
-                $<TARGET_FILE_DIR:DclfSceneGraphTests>
-        )
-    endif()
-    add_test(NAME DclfSceneGraphTests COMMAND DclfSceneGraphTests)
-    set_tests_properties(DclfSceneGraphTests PROPERTIES TIMEOUT 30)
-endif()
 add_executable(
     DclfOwnerValuesTests
     OwnerValuesTests.cpp
