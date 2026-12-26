@@ -224,7 +224,7 @@ namespace SceneRenderer::Scene
 			changed = true;
 		}
 		const bool sameGeneration = entry.texturesGeneration == textureGeneration;
-		// A member joined because its material resolved, so the engine no longer draws it. Keep drawing with the previous views until the new ones are answered.
+		// A member joined because its material resolved. It keeps its previous views until the new ones are answered, since nothing else draws it.
 		const bool wasResolved = entry.resolved && sameGeneration;
 		MaterialTextureBinder binder{ *this, a_slot, sameGeneration, wasResolved, entry.bindingBlock.get() };
 		const std::uint32_t textureWritten = material.textureWritten & ~(MaterialSources::FrameCharacterLight(key.second) ? 1u << kCharacterLightTexture : 0u);

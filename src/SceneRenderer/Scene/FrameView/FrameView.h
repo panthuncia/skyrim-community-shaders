@@ -319,7 +319,7 @@ namespace SceneRenderer::Scene
 		}
 		/**
 		 * @brief Import leases of cleared geometry slots, held until the GPU retires the execution. In-flight frames read those
-		 * buffers by device address, which DXVK cannot see, so it would otherwise reuse the memory.
+		 * buffers by device address, which holds no reference, so the memory would otherwise be reused.
 		 */
 		std::vector<std::shared_ptr<const void>> TakeRetiredImports()
 		{

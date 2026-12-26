@@ -34,8 +34,7 @@ namespace SceneRenderer::Api
 	/**
 	 * @brief A view every DCLF colour draw reads at a texture register, such as a render target or a CS feature's per-frame texture.
 	 *
-	 * A draw reads only what is registered here. What CS or the game binds on the D3D11 context reaches no draw, and a register that a
-	 * program reads and nobody registers is fatal. A resource the game owns is registered like any other, by its engine target's id
+	 * A draw reads only what is registered here. A register that a program reads and nobody registers is fatal. A resource the game owns is registered like any other, by its engine target's id
 	 * ("Engine::...").
 	 *
 	 * - view: render thread, per colour commit and per epoch of a view with its own frame constants. Null means the null texture.

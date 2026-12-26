@@ -476,7 +476,7 @@ namespace SceneRenderer::Scene
 						a_visit(buffer);
 			}
 		};
-		// The game can map a DYNAMIC or CPU-access buffer, which DXVK renames on every discard map, so it cannot be imported (cause 0).
+		// The game can write a DYNAMIC or CPU-access buffer at any time, so a draw cannot keep a place in it (cause 0).
 		// A palette geometry (a particle system) has no buffers of its own (cause 2).
 		const void* key = nullptr;
 		forEachBuffer([&](ID3D11Buffer* a_buffer) { key = key ? key : a_buffer; });

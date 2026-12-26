@@ -490,7 +490,7 @@ namespace SceneRenderer::Extensions
 			if (s_log.Note(a_reader, a_register, a_read)) {
 				const auto who = GraphTextureWho(a_reader, a_register, a_name);
 				if (a_read.empty())
-					logger::info("[DCLF] {} reads its D3D11 view", who);
+					logger::info("[DCLF] {} reads the engine's view", who);
 				else
 					logger::info("[DCLF] {} reads the graph resource '{}' (descriptor {})", who, a_read, a_index);
 			}

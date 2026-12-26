@@ -100,7 +100,7 @@ namespace SceneRenderer::Scene
 		const std::uint32_t p = a_pipeline, m = a_material;
 		if ((object.flags & kObjectNoBindings) || !PipelineDrawableIn(tables, lookups, p))
 			return a_why = 0, false;
-		// The engine keeps a refraction object until the catalog has the refraction pipeline.
+		// A refraction object is not drawn until the catalog has the refraction pipeline.
 		if (const std::uint32_t raster = tables.pipelines[p].rasterFlags; RasterRefraction(raster) && !(lookupsCatalog && lookupsCatalog->RefractionOf(raster).pipeline))
 			return a_why = 11, false;
 		if (m >= lookups.materials.size() || m >= tables.materialSlotKey.size() || !lookups.materials[m].resolved || lookups.materials[m].key != tables.materialSlotKey[m])
@@ -144,7 +144,7 @@ namespace SceneRenderer::Scene
 			a_lost = setPhasesNext[a_slot];
 		if (a_slot < setPhasesNext.size() && (setPhasesNext[a_slot] & a_lost)) {
 			setPhasesNext[a_slot] &= static_cast<std::uint8_t>(~a_lost);
-			// The engine's copy is keyed by base geometry, and is this slot's only while it owns that geometry.
+			// The set's phases are keyed by base geometry, and are this slot's only while it owns that geometry.
 			if (const auto* geometry = a_slot < setGeometry.size() ? setGeometry[a_slot] : nullptr; geometry && setBuilding) {
 				const auto owner = setMemberSlot.find(geometry);
 				const bool owns = owner != setMemberSlot.end() && owner->second == a_slot;
@@ -555,7 +555,7 @@ namespace SceneRenderer::Scene
 			if (cause == 3 && a_slot < setWaitWhy.size())
 				++setStats.leftWaiting[(std::min<std::size_t>)(setWaitWhy[a_slot], setStats.leftWaiting.size() - 1)];
 		}
-		// The engine's copy is keyed by base geometry, so a layer is a member with its base.
+		// The set's phases are keyed by base geometry, so a layer is a member with its base.
 		if (tables.IsLayer(a_slot))
 			return;
 		if (const auto* old = setGeometry[a_slot]; old && !a_phases) {
@@ -585,7 +585,7 @@ namespace SceneRenderer::Scene
 			const std::uint32_t slot = setQueue[q];
 			if (slot >= objects)
 				continue;
-			// The engine's main passes of both are the base geometry's, so they are members together.
+			// A layer drawn without its base, or a base without its layer, looks wrong, so they are members together.
 			const std::uint32_t partner = tables.IsLayer(slot) ? tables.layerBase[slot] : slot < tables.layerOf.size() ? tables.layerOf[slot] :
 			                                                                                                             kNoObjectSlot;
 			bool wait = false, partial = false;
