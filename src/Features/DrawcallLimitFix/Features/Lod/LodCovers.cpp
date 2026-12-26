@@ -520,14 +520,34 @@ namespace DCLF::Features::Lod::Covers
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
 
+		// The worldspace of the large reference covers, null in an interior. Under the terrain lock.
+		const RE::TESWorldSpace* largeWorld = nullptr;
+
+		/**
+		 * @brief Closes the large reference covers when the player left their worldspace, also for an interior. The engine unloads those
+		 * references, and the next worldspace, or the same one on the way back, loads its own at the same coordinates.
+		 */
+		void LeaveLargeWorld(const RE::BGSTerrainManager* a_manager, const RE::TESWorldSpace* a_world)
+		{
+			TerrainLock lock;
+			if (largeWorld == a_world)
+				return;
+			const bool sameManager = a_manager && a_manager->worldSpace == largeWorld;
+			largeWorld = a_world;
+			for (std::size_t i = covers.size(); i-- > 0;) {
+				if (covers[i].kind != Kind::LargeReferences)
+					continue;
+				const auto x = covers[i].x, y = covers[i].y;
+				Close(covers[i]);
+				if (auto* node = sameManager ? SegmentedNode(a_manager, x, y) : nullptr; SegmentedBlock(node))
+					UpdateSegments(node);
+			}
+		}
+
 		/** @brief Opens and closes the large reference covers by the engine's own record of the cells it loaded. */
 		void FollowLargeReferences(RE::BGSTerrainManager& a_manager)
 		{
-			const auto* tes = RE::TES::GetSingleton();
-			auto* world = a_manager.worldSpace;
-			if (!tes || !world)
-				return;
-			auto& data = *world;
+			auto& data = *a_manager.worldSpace;
 			struct LargeCell
 			{
 				std::int32_t x, y;
@@ -550,6 +570,9 @@ namespace DCLF::Features::Lod::Covers
 			}
 			for (const auto& [x, y, engineLoaded] : loaded)
 				if (auto* cover = Open(Kind::LargeReferences, x, y, nullptr); !cover->named) {
+					// The attached cell hid its LOD already.
+					if (const auto* cell = Find(Kind::Cell, x, y); cell && cell->whole)
+						cover->holds = false;
 					// Its LOD stays, so its references must not wait for the LOD to go.
 					if (HasUnresolvedLarge(data, x, y)) {
 						cover->holds = false;
@@ -570,9 +593,6 @@ namespace DCLF::Features::Lod::Covers
 			std::vector<RE::TESObjectCELL*> cells;
 			{
 				TerrainLock lock;
-					// The attached cell hid its LOD already.
-					if (const auto* cell = Find(Kind::Cell, x, y); cell && cell->whole)
-						cover->holds = false;
 				for (auto& cover : covers) {
 					if (cover.kind == Kind::Land || cover.whole)
 						continue;
@@ -586,6 +606,9 @@ namespace DCLF::Features::Lod::Covers
 					ReleaseHeld(cover);
 					if (cover.kind == Kind::Cell) {
 						cells.push_back(cover.cell);
+						// The cell's LOD hides now, so its large references can't wait any longer for the ones that are not there.
+						if (auto* large = Find(Kind::LargeReferences, cover.x, cover.y))
+							ReleaseHeld(*large);
 					} else {
 						std::vector<RE::NiPointer<RE::NiAVObject>> roots;
 						CollectLarge(*a_manager.worldSpace, cover.x, cover.y, true, roots);
@@ -606,9 +629,6 @@ namespace DCLF::Features::Lod::Covers
 		 * @brief The position to choose LOD levels from. Any thread that runs the terrain manager's update.
 		 *
 		 * In the free camera (tfc) the engine updates the terrain manager from two places: PlayerCharacter's free camera update passes
-						// The cell's LOD hides now, so its large references can't wait any longer for the ones that are not there.
-						if (auto* large = Find(Kind::LargeReferences, cover.x, cover.y))
-							ReleaseHeld(*large);
 		 * the camera's position, and the "Partial Terrain Manager Update" job passes PlayerCamera's cached one, which stays where the
 		 * camera was when tfc began. Far from there the two want different levels, so each update undoes the other's block swaps, for
 		 * as long as the camera is away. The job gets the free camera's position instead.
@@ -700,14 +720,19 @@ namespace DCLF::Features::Lod::Covers
 		void FollowCovers()
 		{
 			auto* manager = RE::BGSTerrainManager::GetActiveManager();
-			if (manager && manager->rootNode && manager->worldSpace) {
-				ShowDrawnCovers(*manager);
-				FollowKeptCells();
-				FollowLateCells();
-				TerrainLock lock;
-				FollowLargeReferences(*manager);
-				HideCoveredLod(*manager);
-			}
+			if (manager && !manager->rootNode)
+				manager = nullptr;
+			const auto* tes = RE::TES::GetSingleton();  // engine-read: the main tick, on the thread that moves the grid
+			auto* world = manager && tes && !tes->interiorCell ? manager->worldSpace : nullptr;
+			LeaveLargeWorld(manager, world);
+			if (!world)
+				return;
+			ShowDrawnCovers(*manager);
+			FollowKeptCells();
+			FollowLateCells();
+			TerrainLock lock;
+			FollowLargeReferences(*manager);
+			HideCoveredLod(*manager);
 		}
 
 		/**
