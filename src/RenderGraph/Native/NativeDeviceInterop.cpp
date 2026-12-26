@@ -362,7 +362,7 @@ namespace RenderGraph::Engine::Native
 
 	bool DescribeResource(const IUnknown* a_object, NativeResourceInfo& a_info)
 	{
-		// An engine target the set keeps without memory is a tripwire unbacked handle, as in guest mode. No graph may import one.
+		// An engine target the set keeps without memory is a tripwire unbacked handle, which no graph may import.
 		if (Tripwire::IsUnbacked(a_object)) {
 			const auto name = Tripwire::Describe(a_object).name;
 			::RenderGraph::Frame::Driver::NoteUnbackedUse(name,
@@ -488,7 +488,7 @@ namespace RenderGraph::Engine::Native
 			LogOnce(loggedDescribe, request.name, "BasicRHI did not describe the image to wrap");
 			return nullptr;
 		}
-		// Zeroed when there is no data, as DXVK's wrap does. A deferred wrap leaves both to the graph (WrapFlags::DeferInitialize).
+		// Zeroed when there is no data, as D3D11 zeroes a new texture. A deferred wrap leaves both to the graph (WrapFlags::DeferInitialize).
 		if (!deferred && !g_device->Initialize(*record, a_image, request, format, request.mips, layers, depth)) {
 			LogOnce(loggedInitialize, request.name, "the image to wrap could not be moved into GENERAL or given its contents");
 			return nullptr;

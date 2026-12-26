@@ -76,6 +76,6 @@ namespace RenderGraph
 	*/
 	rhi::ResourceDesc ImageDescOf(rhi::ContentLifetime a_lifetime, const TextureShape& a_shape, rhi::Format a_format, const char* a_name);
 
-	/** @brief What a D3D11 wrap of an image of a_shape describes (DXVK's or native's). */
+	/** @brief What a D3D11 wrap of an image of a_shape describes. */
 	NativeTextureWrap WrapOf(const TextureShape& a_shape);
 }

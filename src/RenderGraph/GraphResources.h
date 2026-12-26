@@ -105,9 +105,9 @@ namespace GraphResources
 		// A versioned 2D texture's first version joins this slot instead of a new one, as kFRAMEBUFFER joins the slot native made
 		// with the swap chain. Its shape class must be the slot's, or it is fatal. The constructor takes it, so the twin keeps none.
 		std::shared_ptr<org::VersionedTexture> joinSlot;
-		// Native mode, a versioned texture with a D3D11 export: each version is an ORG texture, and its D3D11 texture a native handle
+		// A versioned texture with a D3D11 export: each version is an ORG texture, and its D3D11 texture a native handle
 		// over it (Native::WrapGraphTexture) that follows ORG's moves. A Transient one is then a candidate of ORG's frame placement.
-		// Guest mode ignores it (DXVK owns the image), and so does a 2D texture that joins a slot (native's swap chain owns that one).
+		// Ignored by a 2D texture that joins a slot, whose image native's swap chain owns.
 		bool nativeOwned = false;
 		// A versioned Transient texture whose contents must last between runs of a repeated epoch (Scaleform's scratch). Each
 		// version is marked (org::Resource::SetContentAcrossRuns), so frame placement gives it one lifetime over every run.
@@ -216,7 +216,7 @@ namespace GraphResources
 		*/
 		bool FramePlaceable() const { return options.lifetime == Lifetime::Transient && !Exported() && options.versioned; }
 
-		/** @brief Whether its versions are ORG textures with native D3D11 handles over them (Options::nativeOwned, native mode). */
+		/** @brief Whether its versions are ORG textures with native D3D11 handles over them (Options::nativeOwned). */
 		bool NativeOwned() const { return nativeOwned; }
 
 		/**
@@ -251,8 +251,8 @@ namespace GraphResources
 
 		/**
 		* @brief Why the lane cannot make Options::birth, or nothing when it can. A birth that writes needs a versioned, single-sampled
-		* colour texture; Value and Fill need a format with a texel encoding (org::services::EncodeTexel), and a guest export needs DXVK's
-		* wrap with data. Render thread.
+		* colour texture; Value and Fill need a format with a texel encoding (org::services::EncodeTexel).
+		* Render thread.
 		*/
 		std::optional<std::string> WhyUnborn() const;
 
@@ -261,11 +261,11 @@ namespace GraphResources
 
 		/**
 		* @brief Makes the next version at a_next without changing the twin: its graph resource with memory, and what adoption needs.
-		* Any thread. An exported twin's D3D11 wrap and views are made here too (native: WrapFlags::DeferInitialize, no GPU work), so
+		* Any thread. An exported twin's D3D11 wrap and views are made here too (WrapFlags::DeferInitialize, no GPU work), so
 		* adoption only moves pointers. Empty when WhyNotPreparable names a cause. Throws, naming the twin, when memory or a resource
-		* cannot be made. First contents follow the birth (BirthOf): graph-only versions and native colour exports are filled by the
-		* uploader (Contents::Zero, Value or Fill; a native colour export is zeroed even when Undefined), guest exports by DXVK's wrap (zeros,
-		* or the birth's data), and depth or multisampled versions are born Undefined.
+		* cannot be made. First contents follow the birth (BirthOf): graph-only versions and colour exports are filled by the
+		* uploader (Contents::Zero, Value or Fill; a colour export is zeroed even when Undefined), and depth or multisampled versions are
+		* born Undefined.
 		*/
 		PreparedVersion Prepare(const Extent& a_next) const;
 
@@ -344,8 +344,8 @@ namespace GraphResources
 		std::shared_ptr<org::VersionedTexture> slot;  // a versioned texture's (Options::versioned)
 		std::shared_ptr<org::VersionedBuffer> bufferSlot;  // a versioned structured buffer's (Options::versioned)
 		std::uint32_t exportLayout = 0;               // an exported texture's resting VkImageLayout, the same for every version
-		bool nativeOwned = false;                     // Options::nativeOwned held in native mode, decided once at Create
-		// The exported texture or buffer, as DXVK returned it: one COM object, so the derived twins' D3D11() casts it down.
+		bool nativeOwned = false;                     // Options::nativeOwned, decided once at Create
+		// The exported texture or buffer, as D3D11 returned it: one COM object, so the derived twins' D3D11() casts it down.
 		winrt::com_ptr<ID3D11Resource> d3d11;
 		winrt::com_ptr<ID3D11ShaderResourceView> srv;
 		winrt::com_ptr<ID3D11UnorderedAccessView> uav;
