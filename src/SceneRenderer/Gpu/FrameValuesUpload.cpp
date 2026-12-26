@@ -186,7 +186,6 @@ namespace SceneRenderer
 		renderShading = drawn.shading.Shared();
 		renderNewest = std::exchange(newest, nullptr);
 		done.store(a_job.seq, std::memory_order_release);
-		done.notify_all();
 		if (probedAt) {
 			probed.copiedKb = static_cast<std::uint32_t>((CopiedBytes(drawn.rows, drawn.palettes, drawn.shading) - copiedBefore) / 1024);
 			probed.runs = static_cast<std::uint32_t>(runs.load(std::memory_order_relaxed) - runsBefore);
@@ -228,7 +227,7 @@ namespace SceneRenderer
 	{
 		const auto& held = confirmed[a_buffer];
 		if (!held.valid || !a_job.targets[a_buffer].serial || held.serial != a_job.targets[a_buffer].serial)
-			return std::nullopt;
+			return std::nullopt;  // written whole next, so it needs no history
 		return held.epoch;
 	}
 
@@ -273,8 +272,7 @@ namespace SceneRenderer
 		if (!target.ref || !target.units || !a_job.header)
 			return;
 		// A version the confirmed upload did not fill, a new one after a growth or shrink, is written whole.
-		const auto& held = confirmed[b];
-		const std::uint64_t from = !sendWhole && held.valid && held.serial == target.serial ? held.epoch : 0;
+		const std::uint64_t from = sendWhole ? 0 : HeldEpoch(a_job, b).value_or(0);
 		if (a_rows.Size() > target.units)
 			rowsPastVersion += a_rows.Size() - target.units;
 		auto& ranges = gatherRanges;
@@ -296,13 +294,7 @@ namespace SceneRenderer
 
 	std::array<std::optional<std::uint64_t>, FrameValues::kBuiltInPools> FrameValues::Impl::DrawnFloors(const Job& a_job, bool a_lateCounted) const
 	{
-		const auto holds = [&](FrameValueBuffer a_buffer) -> std::optional<std::uint64_t> {
-			const auto b = static_cast<std::size_t>(a_buffer);
-			const auto& held = confirmed[b];
-			if (!held.valid || !a_job.targets[b].serial || held.serial != a_job.targets[b].serial)
-				return std::nullopt;  // written whole next, so it needs no history
-			return held.epoch;
-		};
+		const auto holds = [&](FrameValueBuffer a_buffer) { return HeldEpoch(a_job, static_cast<std::size_t>(a_buffer)); };
 		const auto lower = [](std::optional<std::uint64_t> a_a, std::optional<std::uint64_t> a_b) {
 			return a_a && a_b ? std::optional(std::min(*a_a, *a_b)) : (a_a ? a_a : a_b);
 		};

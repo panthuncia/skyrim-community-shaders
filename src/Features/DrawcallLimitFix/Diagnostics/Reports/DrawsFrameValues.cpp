@@ -19,11 +19,9 @@ namespace DCLF::Reports
 		auto line = fmt::format(
 			"[DCLF] frame values: {} frames; a frame {:.0f} items sampled ({:.1f} written slots kept for their transforms to settle), {:.1f} fade roots seeded, {:.1f} rows changed, {:.0f} skins ({:.1f} palette rows changed), "
 			"{:.1f} shading items sampled ({:.1f} rows changed, {:.1f} wetness changed), "
-			"{:.1f} runs ({:.1f} KB) sent; {:.0f} us sampling, {:.0f} us sending, at most {} us; "
-			"{} failures",
+			"{:.1f} runs ({:.1f} KB) sent; {:.0f} us sampling, {:.0f} us sending, at most {} us",
 			c.frames, c.sampled / n, c.settled / n, c.seeded / n, c.rowsChanged / n, c.skins / n, c.paletteRowsChanged / n, c.shadingSampled / n, c.shadingChanged / n,
-			c.wetnessChanged / n, c.runs / n, c.bytes / n / 1024.0, c.sampleUs / n, c.uploadUs / n, c.maxTotalUs,
-			c.failures);
+			c.wetnessChanged / n, c.runs / n, c.bytes / n / 1024.0, c.sampleUs / n, c.uploadUs / n, c.maxTotalUs);
 		// The scatter's staging: what Kick reserved for each upload, and the job's time writing the rows into it.
 		line += fmt::format("; staging: {:.1f} MB reserved and {:.0f} us writing a frame", c.stagingReserved / n / (1024.0 * 1024.0),
 			c.stagingWriteUs / n);
@@ -54,13 +52,13 @@ namespace DCLF::Reports
 			line += fmt::format(
 				"; class blocks expanded per render: {:.1f} blocks ({:.0f} rows) a frame, {:.1f} kept unchanged a frame, {} expanded by repeat "
 				"renders, {:.0f} us a frame",
-				c.heldExpanded / n, c.heldRows / n, c.heldSkipped / n, c.heldRepeats, c.heldUs / n);
+				c.heldExpanded / n, c.heldExpandedRows / n, c.heldSkipped / n, c.heldRepeats, c.heldUs / n);
 		// Late poses. Hidden nodes found, and the plans and rows they shrank.
 		if (const auto late = LatePoses::TakeReport(); !late.empty())
 			line += "; " + late;
 		// The placement deltas the producers applied onto their kept set.
-		if (c.plans)
-			line += fmt::format("; {} placement plans applied ({} resets, {:.1f} items a plan)", c.plans, c.planResets, static_cast<double>(c.planItems) / static_cast<double>(c.plans));
+		if (c.plansApplied)
+			line += fmt::format("; {} placement plans applied ({} resets, {:.1f} items a plan)", c.plansApplied, c.planResets, static_cast<double>(c.planItems) / static_cast<double>(c.plansApplied));
 		if (auto& s = Diagnostics::DrawsState::Get().frameValues; s.shadingChecks) {
 			line += fmt::format("; {} resident shading rows checked, {} never sampled{}{}", s.shadingChecks, s.shadingUnsampled,
 				s.shadingUnsampled ? " <- UNSAMPLED; first: " : " <- OK", s.shadingUnsampled ? s.shadingFirst : std::string());

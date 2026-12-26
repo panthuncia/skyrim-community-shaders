@@ -261,9 +261,9 @@ namespace SceneRenderer::Draws
 			// A forward-only set asks for no spheres, because its few lanes are all treated as movers.
 			auto& values = FrameValues::Get();
 			if (!a_in.forwardOnly) {
-				if (auto taken = values.TakeSnapshotSpheres())
+				if (auto taken = values.TakeSpheres(FrameValues::SphereReader::ViewLists))
 					spheres = std::move(taken);
-				values.RequestSnapshotSpheres();
+				values.RequestSpheres(FrameValues::SphereReader::ViewLists);
 			}
 			// The incremental lists make the set. A forward-only set is a full build.
 			SequencesUpload upload;

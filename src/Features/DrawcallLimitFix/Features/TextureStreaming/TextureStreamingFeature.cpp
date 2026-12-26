@@ -149,9 +149,9 @@ namespace DCLF::Features::Streaming
 			if (MeshDetail::Enabled())
 				MeshDetail::BuildWaiting(kMeshTime);
 			auto& values = FrameValues::Get();
-			if (auto taken = values.TakeStreamingSpheres())
+			if (auto taken = values.TakeSpheres(FrameValues::SphereReader::Streaming))
 				spheres = std::move(taken);
-			values.RequestStreamingSpheres();
+			values.RequestSpheres(FrameValues::SphereReader::Streaming);
 
 			const auto settings = TextureStreaming::GetSettings();
 			const bool useDistance = settings.distance, useFeedback = settings.feedback;

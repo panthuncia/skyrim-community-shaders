@@ -284,7 +284,6 @@ namespace SceneRenderer
 			if (queued) {
 				unsampled.push_back(queued);
 				plan = std::move(queued);
-				++planSerial;
 			}
 	}
 
@@ -465,7 +464,6 @@ namespace SceneRenderer
 		Impl::Job job;
 		job.seq = seq;
 		job.plan = s.plan ? s.plan.get() : &kEmpty;
-		job.planSerial = s.plan ? s.planSerial : 0;
 		// Held until the job is done.
 		for (auto& unsampled : s.unsampled) {
 			job.written.push_back(unsampled.get());
@@ -618,7 +616,7 @@ namespace SceneRenderer
 					s.ClearWrittenSlots();
 					s.HandKeptSet();
 					EngineReleases::PushOwner(std::move(unfinished));
-					s.MarkSampled(seq);
+					s.NoteSampleDone(seq);
 					s.EndTurn(a_chain);
 				}))
 				::RenderGraph::Fatal("Drawcall Limit Fix", "the frame values' world end was refused by DCLF's executor");
@@ -766,14 +764,13 @@ namespace SceneRenderer
 
 	void FrameValues::SetBuffers(FrameValueBuffers a_buffers)
 	{
-		const std::lock_guard lock(impl->setBuffersLock);
-		impl->setBuffers = std::move(a_buffers);
+		impl->setBuffers.store(std::make_shared<const FrameValueBuffers>(std::move(a_buffers)), std::memory_order_release);
 	}
 
 	FrameValueBuffers FrameValues::Buffers() const
 	{
-		const std::lock_guard lock(impl->setBuffersLock);
-		return impl->setBuffers;
+		const auto buffers = impl->setBuffers.load(std::memory_order_acquire);
+		return buffers ? *buffers : FrameValueBuffers{};
 	}
 
 	std::shared_ptr<const org::LatchBlock> FrameValues::ScatterLatch()
@@ -936,61 +933,16 @@ namespace SceneRenderer
 	{
 		auto& s = *impl;
 		Counters c;
-		c.frames = s.frames.exchange(0);
-		if (!c.frames)
+		if (!s.frames.load(std::memory_order_relaxed))
 			return c;
-		c.sampled = s.sampled.exchange(0);
-		c.settled = s.settled.exchange(0);
-		c.seeded = s.seeded.exchange(0);
-		c.rowsChanged = s.rowsChanged.exchange(0);
-		c.skins = s.skins.exchange(0);
-		c.paletteRowsChanged = s.paletteRowsChanged.exchange(0);
-		c.shadingSampled = s.shadingSampled.exchange(0);
-		c.shadingChanged = s.shadingChanged.exchange(0);
-		c.wetnessChanged = s.wetnessChanged.exchange(0);
-		c.runs = s.runs.exchange(0);
-		c.bytes = s.bytes.exchange(0);
-		c.sampleUs = s.sampleUs.exchange(0);
-		c.uploadUs = s.uploadUs.exchange(0);
-		c.maxTotalUs = s.maxTotalUs.exchange(0);
-		c.unplannedSkins = s.unplannedSkins.exchange(0);
-		c.waitingSkins = s.waitingSkins.exchange(0);
-		c.failures = s.failures.exchange(0);
-		c.plans = s.plansApplied.exchange(0);
-		c.planResets = s.planResets.exchange(0);
-		c.planItems = s.planItems.exchange(0);
-		c.movers = s.movers.exchange(0);
-		c.moversDue = s.moversDue.exchange(0);
-		c.roots = s.roots.exchange(0);
-		c.rootsDue = s.rootsDue.exchange(0);
-		c.npcSettlesSkipped = s.npcSettlesSkipped.exchange(0);
+		// Both are the same list of 64-bit counts.
+		using Live = Counts<std::atomic<std::uint64_t>>;
+		static_assert(sizeof(Live) == sizeof(Counts<std::uint64_t>));
+		auto* from = reinterpret_cast<std::atomic<std::uint64_t>*>(static_cast<Live*>(&s));
+		auto* to = reinterpret_cast<std::uint64_t*>(static_cast<Counts<std::uint64_t>*>(&c));
+		for (std::size_t i = 0; i < sizeof(Live) / sizeof(std::uint64_t); ++i)
+			to[i] = from[i].exchange(0);
 		c.tableWaits = s.chain.TakeTableWaits();
-		c.stillRows = s.stillRows.exchange(0);
-		c.stillBlocks = s.stillBlocks.exchange(0);
-		c.staleBlocks = s.staleBlocks.exchange(0);
-		c.aheadUploads = s.aheadUploads.exchange(0);
-		c.heldBack = s.heldBack.exchange(0);
-		c.fieldsHeld = s.fieldsHeld.exchange(0);
-		c.rowsPastVersion = s.rowsPastVersion.exchange(0);
-		c.blendRows = s.blendRows.exchange(0);
-		c.blendBlocks = s.blendBlocks.exchange(0);
-		c.blendMade = s.blendMade.exchange(0);
-		c.blendBreaks = s.blendBreaks.exchange(0);
-		c.blendUs = s.blendUs.exchange(0);
-		c.turnRows = s.turnRows.exchange(0);
-		c.turnComputed = s.turnComputed.exchange(0);
-		c.turnUs = s.turnUs.exchange(0);
-		c.turnMaxUs = s.turnMaxUs.exchange(0);
-		c.heldExpanded = s.heldExpanded.exchange(0);
-		c.heldRows = s.heldExpandedRows.exchange(0);
-		c.heldSkipped = s.heldSkipped.exchange(0);
-		c.heldRepeats = s.heldRepeats.exchange(0);
-		c.heldUs = s.heldUs.exchange(0);
-		c.stagingReserved = s.stagingReserved.exchange(0);
-		c.stagingWriteUs = s.stagingWriteUs.exchange(0);
-		c.wholeResends = s.wholeResends.exchange(0);
-		c.overflowUploads = s.overflowUploads.exchange(0);
-		c.fullReservations = s.fullReservations.exchange(0);
 		c.overflowBytes = s.overflowSize.load(std::memory_order_relaxed);
 		return c;
 	}

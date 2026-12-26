@@ -394,8 +394,8 @@ namespace DCLF::Features::RayScene
 		void AskMeasure(World& a_world)
 		{
 			++a_world.measureAsked;
-			(void)FrameValues::Get().TakeRaySceneSpheres();  // an answer to an older question
-			FrameValues::Get().RequestRaySceneSpheres();
+			(void)FrameValues::Get().TakeSpheres(FrameValues::SphereReader::RayScene);  // an answer to an older question
+			FrameValues::Get().RequestSpheres(FrameValues::SphereReader::RayScene);
 		}
 
 		/** @brief Sends the addresses this commit cleared, and those of the deformed objects. Each once: the order of two copies is open. */
@@ -583,7 +583,7 @@ namespace DCLF::Features::RayScene
 					AskMeasure(a_world);
 				return;
 			}
-			const auto spheres = FrameValues::Get().TakeRaySceneSpheres();
+			const auto spheres = FrameValues::Get().TakeSpheres(FrameValues::SphereReader::RayScene);
 			if (!spheres)
 				return;
 			a_world.measured = a_world.measureAsked;
