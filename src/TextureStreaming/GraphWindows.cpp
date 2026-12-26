@@ -110,10 +110,6 @@ namespace TextureStreaming::GraphWindows
 			std::size_t livePruneAt = 1024;
 			std::atomic<bool> ready{ false };
 			std::atomic<std::uint64_t> serial{ 0 };
-			std::atomic<std::uint64_t> made{ 0 }, installFrames{ 0 }, installMicros{ 0 }, installMaxMicros{ 0 };
-			// Re-versions (Window::PrepareReversion, the relocation mover): prepared, shown in place of their window, refused for a
-			// window no texture shows, and the bytes shown.
-			std::atomic<std::uint64_t> movesPrepared{ 0 }, movesShown{ 0 }, movesUnshown{ 0 }, movedBytes{ 0 };
 		};
 
 		// Never destroyed, since a window let go during process exit still finds it.
@@ -330,7 +326,6 @@ namespace TextureStreaming::GraphWindows
 		}
 		// Only a window a shell shows can be shown again elsewhere. One the streamer replaced waits for its imports to let it go.
 		if (!shell.shows || !shell.replace || !shell.shows(*this)) {
-			state.movesUnshown.fetch_add(1, std::memory_order_relaxed);
 			a_why = IgnoreReason::Stale;
 			return nullptr;
 		}
@@ -360,12 +355,8 @@ namespace TextureStreaming::GraphWindows
 			to->Seal();
 			if (auto* record = self->image->Record())
 				record->MarkMovedAway();
-			auto& moved = S();
-			moved.movesShown.fetch_add(1, std::memory_order_relaxed);
-			moved.movedBytes.fetch_add(self->image->Size(), std::memory_order_relaxed);
 			return true;
 		};
-		state.movesPrepared.fetch_add(1, std::memory_order_relaxed);
 		return relocation;
 	}
 
@@ -390,7 +381,6 @@ namespace TextureStreaming::GraphWindows
 		}
 		if (staged.empty())
 			return;
-		const auto start = std::chrono::steady_clock::now();
 		// Their mips were uploaded as they were made, so the shells may name them now.
 		for (const auto& item : staged) {
 			if (item->install)
@@ -400,12 +390,6 @@ namespace TextureStreaming::GraphWindows
 				item->window->Seal();
 			item->completion->Finish();
 		}
-		state.made.fetch_add(staged.size(), std::memory_order_relaxed);
-		state.installFrames.fetch_add(1, std::memory_order_relaxed);
-		const auto micros = static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - start).count());
-		state.installMicros.fetch_add(micros, std::memory_order_relaxed);
-		if (micros > state.installMaxMicros.load(std::memory_order_relaxed))
-			state.installMaxMicros.store(micros, std::memory_order_relaxed);
 	}
 
 	bool Available()
@@ -501,14 +485,5 @@ namespace TextureStreaming::GraphWindows
 			state.staged.push_back(std::move(item));
 		}
 		return completion;
-	}
-
-	Counters GetCounters()
-	{
-		const auto& state = S();
-		return { state.made.load(std::memory_order_relaxed), state.installFrames.load(std::memory_order_relaxed),
-			state.installMicros.load(std::memory_order_relaxed), state.installMaxMicros.load(std::memory_order_relaxed),
-			state.movesPrepared.load(std::memory_order_relaxed), state.movesShown.load(std::memory_order_relaxed),
-			state.movesUnshown.load(std::memory_order_relaxed), state.movedBytes.load(std::memory_order_relaxed) };
 	}
 }

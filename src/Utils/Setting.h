@@ -37,7 +37,7 @@ namespace CS
 	/**
 	 * @brief Setting ids, the address of each bound setting, and the hook that raises their events.
 	 *
-	 * Writes come from the render thread and the menu and cs-test threads, so every call takes one lock.
+	 * Writes come from the render thread and the menu thread, so every call takes one lock.
 	 * None of it runs on a frame path.
 	 */
 	class SettingRegistry

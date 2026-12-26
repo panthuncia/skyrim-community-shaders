@@ -193,14 +193,6 @@ namespace CameraLatency::InputTap
 		return counts;
 	}
 
-	void ConsumeVirtual(TapCounts a_counts)
-	{
-		auto& tap = Get();
-		tap.writer.virtualX += a_counts.x;
-		tap.writer.virtualY += a_counts.y;
-		tap.published.Store(tap.writer);
-	}
-
 	void ConsumePad(TapCounts a_counts, double a_seconds)
 	{
 		auto& tap = Get();

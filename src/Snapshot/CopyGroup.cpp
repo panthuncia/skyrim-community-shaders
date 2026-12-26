@@ -9,7 +9,6 @@
 #include "Snapshot/Publication.h"
 #include "Snapshot/SideEffects.h"
 #include "StallProbe.h"
-#include "Testing/Testing.h"
 #include "Utils/AtomicStats.h"
 #include "Utils/Clocks.h"
 
@@ -241,11 +240,6 @@ namespace Snapshot::CopyGroup
 		auto& s = Get();
 		s.stagesManager = FindStagesManager();
 		Scheduling::EngineJobs::SetRenderSafeCallback(&OnRenderSafe);
-		// The census of the last lines' updates, at the run's end.
-		::Testing::RegisterExitReport([] {
-			if (const auto line = TakeStatsLine(); !line.empty())
-				logger::info("{}", line);
-		});
 	}
 
 	void SignalMainStage(std::uint32_t a_stage)

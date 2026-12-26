@@ -23,12 +23,4 @@ namespace SceneRenderer::Extensions
 	 * Returns true when moves were dropped, because hooks stop queueing while nothing drains. The caller then treats every material as moved.
 	 */
 	bool DrainTransformMoves(std::vector<const RE::BSShaderMaterial*>& a_out);
-
-	/** @brief Transform move counts since startup: moves the full queue allocated for, and moves dropped while nothing drained. */
-	struct TransformMoveCounts
-	{
-		std::uint64_t spilled = 0;
-		std::uint64_t dropped = 0;
-	};
-	TransformMoveCounts TransformMoveStats();
 }

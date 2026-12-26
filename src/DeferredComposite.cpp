@@ -25,7 +25,6 @@
 #include "RenderGraph/RunGate.h"
 #include "RenderGraph/ShaderBindings.h"
 #include "RenderGraph/SharedConstants.h"
-#include "Testing/Testing.h"
 
 #include <OpenRenderGraph/Host/HostAccess.h>
 #include <Render/PassBuilders.h>
@@ -406,7 +405,6 @@ struct DeferredComposite::Impl
 				Fatal("the null descriptor could not be made");
 		}
 		const auto program = programs[frame.interior][frame.ssgiSpecular].Get();
-		Testing::PinCompositeSize(frame.groupsX, frame.groupsY);
 		auto& cached = byNormals[normals];
 		if (cached && cached->program == program && cached->groupsX == frame.groupsX && cached->groupsY == frame.groupsY)
 			return cached;

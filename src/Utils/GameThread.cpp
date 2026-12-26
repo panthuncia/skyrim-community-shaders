@@ -7,7 +7,6 @@
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/FrameAnchors.h"
 #include "Snapshot/EngineReads.h"
-#include "Testing/Testing.h"
 
 #include <array>
 #include <atomic>
@@ -42,8 +41,6 @@ namespace GameThread
 
 		std::atomic<bool> g_installed{ false };
 		std::atomic<bool> g_inline{ false };  // VR: no main tick, so tasks run where queued
-		std::atomic<std::uint64_t> g_unsafe{ 0 };
-		std::atomic<std::uint64_t> g_besideJobsQueued{ 0 };  // writes a BesideJobsScope queued, for the test report
 		thread_local std::uint32_t t_taskDepth = 0;
 		thread_local std::uint32_t t_besideJobsDepth = 0;
 
@@ -94,10 +91,6 @@ namespace GameThread
 		}
 		if (!RenderGraph::Engine::MainTick::AddIdle("the game-thread command queue", RunTasks))
 			RenderGraph::Fatal("game-thread queue", "the frame-job wait is not hooked, so the UI's engine writes would never run");
-		::Testing::RegisterExitReport([] {
-			::Testing::SetReport("unsafe_engine_writes", g_unsafe.load(std::memory_order_relaxed));
-			::Testing::SetReport("beside_jobs_writes", g_besideJobsQueued.load(std::memory_order_relaxed));
-		});
 	}
 
 	bool InTask() noexcept
@@ -128,7 +121,6 @@ namespace GameThread
 			return;
 		}
 		if (t_besideJobsDepth != 0 && ::FrameAnchors::IsMainThread() && !InUiFrame() && !InTask()) {
-			g_besideJobsQueued.fetch_add(1, std::memory_order_relaxed);
 			bool first = false;
 			{
 				auto& queue = Get();
@@ -163,7 +155,6 @@ namespace GameThread
 		const bool mainUnsafe = ::FrameAnchors::IsMainThread() && (InUiFrame() || t_besideJobsDepth != 0);
 		if (!mainUnsafe && !RenderGraph::Engine::Native::RenderThread::OnRenderThread())
 			return;
-		g_unsafe.fetch_add(1, std::memory_order_relaxed);
 		{
 			auto& queue = Get();
 			std::scoped_lock lock(queue.mutex);
@@ -173,11 +164,5 @@ namespace GameThread
 		const char* where = InUiFrame() ? "the ImGui frame" : mainUnsafe ? "the render half beside the frame's jobs" :
 		                                                                   "the render thread";
 		logger::error("[GameThread] an engine write from {} outside GameThread::Write: {}", where, a_what);
-		::Testing::ReportUnsafeWrite(where, a_what);
-	}
-
-	std::uint64_t UnsafeWrites() noexcept
-	{
-		return g_unsafe.load(std::memory_order_relaxed);
 	}
 }

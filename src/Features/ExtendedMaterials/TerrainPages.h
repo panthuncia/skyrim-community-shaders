@@ -78,15 +78,6 @@ public:
 	/** @brief Render thread. The lane's counters over its last window. */
 	const TerrainVT::Counters& Shown();
 
-	/** @brief What a test run shows. Any thread. */
-	enum class TestMode : std::uint8_t
-	{
-		Pages,
-		Direct,  // no pages: all land blends its layers itself
-		Broken,  // some pages hold other ground
-	};
-	void SetTestMode(TestMode a_mode) { testMode.store(a_mode, std::memory_order_relaxed); }
-
 private:
 	struct State
 	{
@@ -95,8 +86,6 @@ private:
 		std::shared_ptr<const LandscapeSeamsDrawn> seams;
 		std::uint64_t contentKey = 0;
 		std::uint32_t tileRows = 0;  // the pool's, which change only with view.world
-		bool pages = true;
-		bool broken = false;  // TestMode::Broken
 	};
 	struct Feedback
 	{
@@ -131,7 +120,6 @@ private:
 	RenderGraph::Frame::EventQueue<Event, 64> events;
 	std::atomic<std::uint32_t> resets{ 0 };
 	std::atomic<bool> reread{ false };
-	std::atomic<TestMode> testMode{ TestMode::Pages };
 	// Lane to render thread.
 	RenderGraph::Frame::LatestSlot<Plan, RenderGraph::Frame::WholeValue> plans;
 	RenderGraph::Frame::LatestSlot<TerrainVT::Counters, RenderGraph::Frame::WholeValue> windows;
@@ -142,7 +130,6 @@ private:
 	std::uint64_t world = 0;
 	RE::TESWorldSpace* worldSpace = nullptr;
 	std::shared_ptr<const LandscapeSeamsDrawn> seams;  // this frame's
-	TestMode mode = TestMode::Pages;
 	std::uint32_t tileRows = 0;  // the pool's this frame
 	bool tableStale = false;   // the GPU's page table is another worldspace's or another pool's
 	bool windowStale = false;  // and so are its window's constants

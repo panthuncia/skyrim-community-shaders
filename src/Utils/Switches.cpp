@@ -96,7 +96,6 @@ namespace Switches
 		{
 			std::mutex mutex;
 			std::map<std::string, std::optional<std::string>, std::less<>> values;  // every switch read or set, as first read
-			std::map<std::string, std::string, std::less<>> overrides;  // SetFileValue's
 		};
 
 		State& Get()
@@ -115,16 +114,13 @@ namespace Switches
 		std::string name(a_name);
 		SwitchRegistry::NoteRead(name);
 		auto value = ReadEnvironment(name);
-		if (!value) {
-			if (const auto found = state.overrides.find(name); found != state.overrides.end())
+		if (!value)
+			if (const auto found = File().find(name); found != File().end())
 				value = found->second;
-			else if (const auto inFile = File().find(name); inFile != File().end())
-				value = inFile->second;
-		}
 #if defined(CS_RELEASE_PROFILE)
-		// Release builds take no lab test hooks: a switch the table marks as a test reads as unset.
+		// A switch the table marks as a test reads as unset in Release builds.
 		if (const auto* row = SwitchRegistry::Find(name); value && row && row->kind == SwitchRegistry::Kind::Test) {
-			logger::warn("[Switches] {} is a lab test switch, which Release builds ignore", name);
+			logger::warn("[Switches] {} is a test switch, which Release builds ignore", name);
 			value = std::nullopt;
 		}
 #endif
@@ -226,23 +222,11 @@ namespace Switches
 		});
 	}
 
-	void SetFileValue(std::string_view a_name, std::string_view a_value)
-	{
-		auto& state = Get();
-		std::scoped_lock lock(state.mutex);
-		state.overrides.insert_or_assign(std::string(a_name), std::string(a_value));
-	}
-
 	std::vector<std::string> FileNames()
 	{
-		auto& state = Get();
-		std::scoped_lock lock(state.mutex);
 		std::vector<std::string> names;
 		for (const auto& [name, value] : File())
 			names.push_back(name);
-		for (const auto& [name, value] : state.overrides)
-			if (!File().contains(name))
-				names.push_back(name);
 		return names;
 	}
 }

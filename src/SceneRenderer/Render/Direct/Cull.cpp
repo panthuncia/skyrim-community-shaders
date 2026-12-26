@@ -382,7 +382,7 @@ namespace SceneRenderer::Direct
 			float bound[4]{};
 		};
 
-		/** @brief A shadow view's drops before culling: caster class, sun entry, size tests and fading roots. */
+		/** @brief A shadow view's drops before culling: caster class, sun entry, size and fading roots. */
 		bool ShadowDropped(const CullView& a_view, const CullFrame& a_frame, const Lane& a_lane)
 		{
 			const bool volumetric = (a_lane.flags & kLaneVolumetricOnly) != 0;
@@ -397,10 +397,8 @@ namespace SceneRenderer::Direct
 				if (Draws::OutsideSunEntryProcesses(std::span(a_view.sunEntry, a_view.sunEntryCount), grown))
 					return true;
 			}
-			const bool radiusKnown = a_lane.bound[3] >= 0.0f;
-			if ((a_view.cullFlags & Draws::kCullMinRadius) && radiusKnown && a_lane.bound[3] <= kOcclusionMinRadius)
-				return true;
-			if ((a_view.cullFlags & Draws::kCullMinTexels) && radiusKnown && a_lane.bound[3] < a_view.minCasterRadius)
+			// A negative radius is unknown.
+			if ((a_view.cullFlags & Draws::kCullMinRadius) && a_lane.bound[3] >= 0.0f && a_lane.bound[3] <= kOcclusionMinRadius)
 				return true;
 			if (a_lane.root == kNoRoot)
 				return false;
@@ -1000,7 +998,6 @@ namespace SceneRenderer::Direct
 			std::copy(std::begin(clipPlanes[p]), std::end(clipPlanes[p]), view.clipPlanes[p].begin());
 		view.planeMargin = a_latch.cullEye[3];
 		ApplyPlaneMargin(view);
-		view.minCasterRadius = a_latch.minCasterRadius;
 		view.excludedFeatureBits = a_latch.viewExcludedFeatureBits;
 		if (a_latch.cullFlags & Draws::kCullSphere)
 			view.reachSphere = { a_latch.cullPlanes[5][0], a_latch.cullPlanes[5][1], a_latch.cullPlanes[5][2], a_latch.cullPlanes[5][3] + view.planeMargin };

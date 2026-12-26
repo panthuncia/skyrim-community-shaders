@@ -6,7 +6,6 @@
 
 #include <array>
 #include <cstdint>
-#include <string>
 
 /**
 * @brief The presentation clocks.
@@ -136,7 +135,7 @@ namespace Snapshot::PresentationClock
 	void NoteCameraAlpha(float a_alpha);
 	float CameraAlpha();
 
-	/** @brief The clocks' state, for the log and the Debug section. Any thread. */
+	/** @brief The clocks' state, for the motion trace and the Debug section. Any thread. */
 	struct Stats
 	{
 		double periodMs = 0.0, marginMs = 0.0, delayMs = 0.0;
@@ -147,7 +146,6 @@ namespace Snapshot::PresentationClock
 	std::uint64_t Resets();
 	/** @brief The last render's frame was active (blending). Any thread. */
 	bool Active();
-	std::string StatsLine();
 
 	/** @brief What each blend holds entries for, for the Debug section. */
 	enum class Held : std::uint8_t

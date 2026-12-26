@@ -18,8 +18,8 @@
 * render half lands at the end of the same Main::Update, before the next sky and game update; one from the render thread lands at
 * the game thread's next main tick.
 *
-* Setters of engine state call ExpectWritable, which catches a write made from an unsafe place outside Write (fatal in test
-* runs). tools/check-game-writes.py flags engine mutators called outside a Write task or a marked setter.
+* Setters of engine state call ExpectWritable, which logs a write made from an unsafe place outside Write.
+* tools/check-game-writes.py flags engine mutators called outside a Write task or a marked setter.
 */
 namespace GameThread
 {
@@ -44,13 +44,9 @@ namespace GameThread
 
 	/**
 	* @brief Called first by setters of engine or game state. A write from the ImGui frame, the render half or the render thread
-	* outside a queued task bypassed Write: it is logged once per a_what, counted in the test report (unsafe_engine_writes), and
-	* fatal in test runs. Job threads are not checked: the engine's own calls reach setters there through CS's hooks.
+	* outside a queued task bypassed Write: it is logged once per a_what. Job threads are not checked: the engine's own calls reach setters there through CS's hooks.
 	*/
 	void ExpectWritable(std::string_view a_what);
-
-	/** @brief How many writes ExpectWritable caught so far. */
-	std::uint64_t UnsafeWrites() noexcept;
 
 	/**
 	* @brief Marks the ImGui frame on this thread. While one is open, engine reads count as UI-frame reads in the live-read detector,
@@ -67,8 +63,7 @@ namespace GameThread
 
 	/**
 	* @brief Marks main-thread code that runs while the frame's jobs may run beside it: Main::Update's render half (the snapshot's
-	* DrawFrame hook), every Present, and the test runner's steps, which also run at the main tick while the simulation lane's tail can
-	* still run. Writes queue there. Nests.
+	* DrawFrame hook) and every Present. Writes queue there. Nests.
 	*/
 	class BesideJobsScope
 	{

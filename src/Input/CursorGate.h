@@ -36,7 +36,4 @@ namespace Input::CursorGate
 
 	/** @brief Whether Windows is moving or sizing the window, or shows its system menu: the user needs the cursor outside. Any thread. */
 	bool InWindowLoop();
-
-	/** @brief Asks Windows for the focus on purpose (a click, or a test's step). False when Windows refuses. Any thread. */
-	bool TakeForeground();
 }

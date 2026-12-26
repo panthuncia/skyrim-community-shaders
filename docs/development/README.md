@@ -23,7 +23,6 @@
 | Change the scene renderer | [DCLF architecture](./dclf-architecture.md), [DCLF layout](./dclf-layout.md) |
 | Fix a flicker, crash or slow frame | [Debugging](./debugging.md) |
 | Read a capture that a user sent | [Diagnostic capture](./diagnostic-capture.md) |
-| Run the game from a script | [Developer tools](./devtools.md), [Testing](./testing.md) |
 | Support another mod | [Mod compatibility](./mod-compatibility.md) |
 
 ## All pages
@@ -63,8 +62,6 @@
 
 - **[Debugging](./debugging.md)** - Start here when something looks wrong, is slow or crashes
 - **[Diagnostic capture](./diagnostic-capture.md)** - What a user's capture holds, and how to read it
-- **[Developer tools](./devtools.md)** - Automated game runs with cs-test
-- **[Testing](./testing.md)** - The contract between cs-test and the game
 - **[Nsight Perf](./nsight-perf.md)** - GPU hardware counters per render pass
 - **[Build speed](./build-speed.md)** - Why incremental builds are fast, and the rules that keep them so
 - **[Mod compatibility](./mod-compatibility.md)** - What other plugins do to the renderer, how to report writes, known issues

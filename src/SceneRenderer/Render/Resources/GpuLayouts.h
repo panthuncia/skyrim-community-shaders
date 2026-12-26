@@ -141,9 +141,8 @@ namespace SceneRenderer::Draws
 	constexpr std::uint32_t kCountClassOverflowWord = 41;
 	// Length of depth phase 1's retest list. Phase 2's threads stop there.
 	constexpr std::uint32_t kCountRetestsWord = 42;
-	constexpr std::uint32_t kCountBelowTexelsWord = 43;
 	// Deferred range counters: inputs tested, in the frustum, rejected by the HZB, and draws dropped for want of a bucket or room.
-	// Must match BuildDrawsCS.hlsl.
+	// Word 43 is unused. Must match BuildDrawsCS.hlsl.
 	constexpr std::uint32_t kCountDeferredTestedWord = 44;
 	constexpr std::uint32_t kCountDeferredInViewWord = 45;
 	constexpr std::uint32_t kCountDeferredOccludedWord = 46;
@@ -175,9 +174,8 @@ namespace SceneRenderer::Draws
 		std::uint32_t rootsIndex = 0, statesIndex = 0, frameIndex = 0, frustumIndex = 0;
 		std::uint32_t rootReportedIndex = 0, objectReportedIndex = 0, eventsIndex = 0, eventCapacity = 0;
 		std::uint32_t rootSlots = 0, objectSlots = 0;
-		std::uint32_t trackLatchIndex = 0, trackLatchOffset = 0;  // the depth latch while the fade track runs, else 0
 	};
-	static_assert(sizeof(VisibilityEventsConstants) == 48);
+	static_assert(sizeof(VisibilityEventsConstants) == 40);
 	constexpr std::uint32_t kVisibilityEventsConstantWords = sizeof(VisibilityEventsConstants) / 4;
 	constexpr std::uint32_t kVisibilityEventsGroup = 64;
 	/** @brief A slot whose visibility changed since it was last reported. A root's generation is its listing's, an object's is 0. */
@@ -190,11 +188,6 @@ namespace SceneRenderer::Draws
 	};
 	static_assert(sizeof(VisibilityEvent) == 16);
 	constexpr std::uint32_t kVisibilityKindRoot = 0, kVisibilityKindObject = 1;
-	// The fade track's kinds. A root's drawn fade: bits 0-15 the fade in 1/65535ths, 16-17 its source (1 FadeStateCS's state, 2 the
-	// seed, 3 the listed row), then kTrackInView, kTrackServiced and kTrackDrawn. A frame mark: slot and generation the fade eye's x
-	// and y as floats, bits the roots FadeStateCS stepped.
-	constexpr std::uint32_t kVisibilityKindRootFade = 2, kVisibilityKindFrame = 3;
-	constexpr std::uint32_t kTrackSourceShift = 16, kTrackInView = 1u << 18, kTrackServiced = 1u << 19, kTrackDrawn = 1u << 20;
 	constexpr std::uint32_t kVisibilityBitVisible = 1u << 0;     // root: InView. object: stamped and not fade-hidden
 	constexpr std::uint32_t kVisibilityBitInMargin = 1u << 1;    // reserved, not implemented
 	constexpr std::uint32_t kVisibilityBitVerdict = 1u << 2;     // root: FadeStateCS updated it this frame
@@ -445,8 +438,7 @@ namespace SceneRenderer::Draws
 		std::uint32_t strictContext;
 		// Each shadow key slot's vertex layout. BuildDraws stores it into the sequence, so one bucket can draw every layout.
 		std::uint32_t slotLayoutsOffset;
-		// Under kCullMinTexels, the least bound radius in world units a sun caster keeps.
-		float minCasterRadius;
+		std::uint32_t unused = 0;  // byte 340: the shaders read what follows by byte offset
 		// The fade root bounds pool's backing, which FadeStateCS reads from the depth latch. 0 for none.
 		std::uint32_t fadeRootBoundsIndex;
 		// Address of the frame's copy of the animated material rows. A row whose header names one reads it. 0 for none.
@@ -497,7 +489,7 @@ namespace SceneRenderer::Draws
 	static_assert(offsetof(BuildDrawsLatch, faceRecordOffset) == 416, "BuildDrawsCS reads the face words at byte 416");
 	static_assert(offsetof(BuildDrawsLatch, viewExcludedFeatureBits) == 428, "BuildDrawsCS reads viewExcludedFeatureBits at byte 428");
 	static_assert(sizeof(BuildDrawsLatch) == 432 && offsetof(BuildDrawsLatch, previousVisibilityStamp) == 400 && offsetof(BuildDrawsLatch, animatedRowsCount) == 404 && offsetof(BuildDrawsLatch, materialRowsRef) == 384 && offsetof(BuildDrawsLatch, animatedRowsRef) == 392 &&
-				  offsetof(BuildDrawsLatch, cullEye) == kLatchCullEyeOffset && offsetof(BuildDrawsLatch, animatedRowsLo) == 348 && offsetof(BuildDrawsLatch, frameRowsRef) == 356 && offsetof(BuildDrawsLatch, fadeRootBoundsIndex) == kLatchFadeRootBoundsOffset && offsetof(BuildDrawsLatch, slotLayoutsOffset) == 336 && offsetof(BuildDrawsLatch, minCasterRadius) == 340 && offsetof(BuildDrawsLatch, portalProgramsIndex) == kLatchPortalProgramsOffset &&
+				  offsetof(BuildDrawsLatch, cullEye) == kLatchCullEyeOffset && offsetof(BuildDrawsLatch, animatedRowsLo) == 348 && offsetof(BuildDrawsLatch, frameRowsRef) == 356 && offsetof(BuildDrawsLatch, fadeRootBoundsIndex) == kLatchFadeRootBoundsOffset && offsetof(BuildDrawsLatch, slotLayoutsOffset) == 336 && offsetof(BuildDrawsLatch, portalProgramsIndex) == kLatchPortalProgramsOffset &&
 				  offsetof(BuildDrawsLatch, lightContextsIndex) == 324 && offsetof(BuildDrawsLatch, strictContext) == 332 && offsetof(BuildDrawsLatch, terrainNear) == 304 && offsetof(BuildDrawsLatch, classTableOffset) == 292 &&
 				  offsetof(BuildDrawsLatch, classMapOffset) == 296 && offsetof(BuildDrawsLatch, focusRoot) == 268 && offsetof(BuildDrawsLatch, fadeSeedsIndex) == 288 && offsetof(BuildDrawsLatch, inputsIndex) == 256 &&
 				  offsetof(BuildDrawsLatch, viewBits) == 264 && offsetof(BuildDrawsLatch, materialRowsLo) == 272 &&
@@ -743,9 +735,6 @@ namespace SceneRenderer::Draws
 	// Occlusion maps drop occluders under a fade root that OnVisible stops at, matching Precipitation::SetupMask's cull.
 	// Set while the engine's fades are on (0x142032dfd).
 	constexpr std::uint32_t kCullFadeOnVisible = 0x4000;
-	// A sun caster whose bound projects to fewer texels than the threshold draws nothing.
-	// DCLF is the only source of those casters, so a culled one casts no shadow at all.
-	constexpr std::uint32_t kCullMinTexels = 0x8000;
 	// A point light hemisphere (BSParabolicCullingProcess), tested against the light's sphere and plane instead of frustum corners.
 	// Follows FUN_14151a1e0's codes (ParabolicSphereMask).
 	constexpr std::uint32_t kCullParabolic = 0x80000;

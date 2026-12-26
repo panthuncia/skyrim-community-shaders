@@ -83,8 +83,6 @@ namespace Snapshot::Holders
 
 		std::array<std::atomic<std::uint64_t>, kScopes> g_epochs{};
 		std::array<std::array<std::atomic<std::uint64_t>, kSides>, kScopes> g_ended{};
-		std::array<std::atomic<std::uint64_t>, kScopes> g_settled{};  // the newest epoch whose settle check finished
-
 		// The settle check's state. Main thread, except renderFrames.
 		struct SettleState
 		{
@@ -315,12 +313,6 @@ namespace Snapshot::Holders
 			return false;
 		}
 
-		void FinishSettle()
-		{
-			g_settled[Index(g_settle.scope)].store(g_settle.epoch, std::memory_order_release);
-			g_settle.active = false;
-		}
-
 		/** @brief Main thread, at the engine lane's drain: the settle check's step. */
 		void StepSettle()
 		{
@@ -330,7 +322,7 @@ namespace Snapshot::Holders
 			const auto scope = state.scope;
 			// A newer begin or end replaced the scope this check watches.
 			if (Epoch(scope) != state.epoch) {
-				FinishSettle();
+				g_settle.active = false;
 				return;
 			}
 			++state.ticks;
@@ -372,7 +364,7 @@ namespace Snapshot::Holders
 				if (recordsAnswered && (records.pinsWithoutRecord || records.recordsWithoutPin))
 					logger::error("[HOLDERS] record mismatch: {} pins without a record, {} records without a pin", records.pinsWithoutRecord, records.recordsWithoutPin);
 				held.unlock();
-				FinishSettle();
+				g_settle.active = false;
 				return;
 			}
 			// Every side must have run its ends first.
@@ -384,7 +376,7 @@ namespace Snapshot::Holders
 					for (const auto side : { Side::Game, Side::Render, Side::SceneLane })
 						if (Ended(scope, side) != state.epoch)
 							logger::error("[HOLDERS] held past {} end: side {} did not run its ends for {} {}", ScopeName(scope), Name(side), ScopeName(scope), state.epoch / 2);
-					FinishSettle();
+					g_settle.active = false;
 				}
 				return;
 			}
@@ -545,10 +537,8 @@ namespace Snapshot::Holders
 			if (auto* wake = g_wakers[Index(Side::SceneLane)].load(std::memory_order_acquire))
 				wake();
 		// A scope with no rows has nothing to settle.
-		if (!HasRows(BoundOf(a_scope))) {
-			g_settled[Index(a_scope)].store(ended, std::memory_order_release);
+		if (!HasRows(BoundOf(a_scope)))
 			return true;
-		}
 		g_settle = { .active = true, .scope = a_scope, .epoch = ended, .ticks = 0, .startFrame = g_renderFrames.load(std::memory_order_relaxed) };
 		Settle().pending.store(0, std::memory_order_release);
 		return true;
@@ -577,12 +567,6 @@ namespace Snapshot::Holders
 	std::uint64_t Ended(Scope a_scope, Side a_side)
 	{
 		return g_ended[Index(a_scope)][Index(a_side)].load(std::memory_order_acquire);
-	}
-
-	bool Settled(Scope a_scope)
-	{
-		const auto epoch = Epoch(a_scope);
-		return epoch && !(epoch & 1) && g_settled[Index(a_scope)].load(std::memory_order_acquire) == epoch;
 	}
 
 	std::uint64_t StressFrames()

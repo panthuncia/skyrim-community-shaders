@@ -116,7 +116,7 @@ Without a parity or diagnostic switch the reports come every 18,000 frames, so a
 
 ### The validation run
 
-About a minute, with `CS_DCLF_PARITY=1` and `CS_DCLF_STATS=1`, set up with `tools/cs-test` ([testing.md](./testing.md)). Walk and turn, so that cells
+About a minute, with `CS_DCLF_PARITY=1` and `CS_DCLF_STATS=1`. Walk and turn, so that cells
 load and LOD swaps: a still camera hides most culling faults and holes in alpha-tested surfaces, and turning alone reaches few cases. It is clean when
 every flag is `<- OK` or also in the unchanged build, and nothing is reported as not drawn that should be there.
 

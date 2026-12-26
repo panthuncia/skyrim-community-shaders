@@ -29,7 +29,7 @@ namespace Diagnostics::Sections
 			void Begin(Capture::Context& a_context) override
 			{
 				file = a_context.Folder() / "screenshot.png";
-				globals::features::screenshotFeature.RequestCapture(file, 0, -1, a_context.Hold());
+				globals::features::screenshotFeature.RequestCapture(file, -1, a_context.Hold());
 			}
 			bool Poll(Capture::Context& a_context) override { return a_context.LastPoll() || !globals::features::screenshotFeature.ScriptedCapturesPending(); }
 			void Write(Capture::Writer& a_writer) override

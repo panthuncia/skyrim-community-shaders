@@ -46,8 +46,6 @@ set(BASICRHI_ENABLE_MEMCHECK ${CS_ORG_MEMCHECK} CACHE BOOL "" FORCE)
 set(OPENRENDERGRAPH_ENABLE_MEMCHECK ${CS_ORG_MEMCHECK} CACHE BOOL "" FORCE)
 # The GPU memory ledger (CS_GPU_LEDGER): ORG's ledger, and BasicRHI's memory tap that feeds it.
 set(BASICRHI_ENABLE_MEMORY_TAP ${CS_GPU_LEDGER} CACHE BOOL "" FORCE)
-# Pass captures for offline replay (src/RenderGraph/PassCapture.h), in the same development builds.
-set(BASICRHI_ENABLE_PASS_CAPTURE ${CS_GPU_LEDGER} CACHE BOOL "" FORCE)
 set(OPENRENDERGRAPH_ENABLE_GPU_LEDGER ${CS_GPU_LEDGER} CACHE BOOL "" FORCE)
 # CS links the compiled spdlog library (SPDLOG_COMPILED_LIB); header-only copies would collide.
 set(BASICRHI_SPDLOG_TARGET spdlog::spdlog CACHE STRING "" FORCE)
@@ -80,10 +78,10 @@ set(ORG_MODULE_SERVICES_SHADER_SLOTS OFF CACHE BOOL "" FORCE)
 set(ORG_MODULE_SERVICES_FX ON CACHE BOOL "" FORCE)
 set(ORG_MODULE_SERVICES_TREE_SITTER_HLSL_DIR "${CMAKE_SOURCE_DIR}/extern/tree-sitter-hlsl" CACHE PATH "" FORCE)
 include("${CMAKE_SOURCE_DIR}/cmake/TreeSitter.cmake")
-# FlickerScope's gates and output worker, for src/FlickerScope/Analyzer.cpp (development builds).
-set(ORG_MODULE_SERVICES_FLICKER_SCOPE ON CACHE BOOL "" FORCE)
+# CS does not use the frame analysis library this builds.
+set(ORG_MODULE_SERVICES_FLICKER_SCOPE OFF CACHE BOOL "" FORCE)
 add_subdirectory("${CS_ORG_ROOT}/ORGModuleServices" "${CMAKE_BINARY_DIR}/extern/ORGModuleServices" EXCLUDE_FROM_ALL)
-target_link_libraries(${PROJECT_NAME} PRIVATE ORGModuleServices::ORGModuleServices ORGModuleServices::Host ORGModuleServices::Fx ORGModuleServices::FlickerScope)
+target_link_libraries(${PROJECT_NAME} PRIVATE ORGModuleServices::ORGModuleServices ORGModuleServices::Host ORGModuleServices::Fx)
 # The shader hazard check (src/RenderGraph/ShaderHazards.cpp), in the builds with CS_SHADER_CHECK only. Its version is its
 # source's hash, so results of another version are not reused.
 add_subdirectory("${CMAKE_SOURCE_DIR}/tools/shader-check" "${CMAKE_BINARY_DIR}/tools/shader-check" EXCLUDE_FROM_ALL)
@@ -195,7 +193,6 @@ if(CS_ORG_D3D12)
         file(ARCHIVE_EXTRACT INPUT "${_agility_nupkg}" DESTINATION "${_agility_deps}/extracted"
             PATTERNS build/native/bin/x64/D3D12Core.dll LICENSE.txt)
     endif()
-    # Beside the build, where cs-test's stage picks them up (tools/cs-test/cstest/stage.py).
     set(CS_D3D12_AGILITY_DIR "${CMAKE_BINARY_DIR}/D3D12Agility")
     set(CS_D3D12_AGILITY_DLL "${CS_D3D12_AGILITY_DIR}/D3D12Core.dll")
     set(CS_D3D12_AGILITY_LICENSE "${CS_D3D12_AGILITY_DIR}/d3d12-agility.license.txt")

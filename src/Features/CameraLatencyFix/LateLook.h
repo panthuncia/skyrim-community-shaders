@@ -135,18 +135,12 @@ namespace CameraLatency::LateLook
 	* look input: the camera when the game took the poll's mouse counts or right stick as look (PlayerControls set a look vector), a menu
 	* when it left mouse counts or CS's UI took them. A poll without either leaves the camera the owner only while the open menus and
 	* input contexts are the ones it last had look input under. Counts a menu owned are dropped from the input tap, so neither Apply nor a render turns by them. Game
-	* poll, before the "look" test command's counts.
+	* poll.
 	*/
 	void OnPollLookOwner(bool a_uiTook);
 
 	/** @brief Whether a menu or CS's UI owns look input: the last poll's owner, or CS's UI taking input now. Any thread. */
 	bool MenuOwnsLook();
-
-	/**
-	* @brief The "look" test command's counts at a poll: added to the look vector as LookHandler and PlayerControls would set it for
-	* that mouse motion, and consumed through the tap, so Apply and the render side see them as a mouse's. Game poll, after the dispatch.
-	*/
-	void ApplyTestLook(std::int32_t a_x, std::int32_t a_y);
 
 	/**
 	* @brief a_rotation turned by a_elevation radians about its own right axis, then by a_yaw radians about world up (positive turns

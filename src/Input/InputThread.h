@@ -83,15 +83,6 @@ namespace Input::Thread
 	/** @brief CS's menu shows the Windows cursor: it stays confined to the window as the game's hidden cursor is. Any thread. */
 	void SetMenuCursor(bool a_shown);
 
-	/** @brief Test counts added to the totals at the thread's next wake, whether or not the game is in the foreground. Any thread. */
-	void Inject(std::int32_t a_x, std::int32_t a_y);
-
-	/** @brief Test counts added continuously, in counts a second, until set to 0. Any thread. */
-	void SetInjectRate(double a_x, double a_y);
-
-	/** @brief A test's right stick, -1 to 1 (x right, y up), read in place of any gamepad from the first call on. Any thread. */
-	void SetTestStick(double a_x, double a_y);
-
 	/** @brief Counters for the Debug section. Any thread. */
 	struct Stats
 	{

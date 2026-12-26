@@ -1,7 +1,6 @@
 #include "RenderGraph/Validation/Memcheck.h"
 
 #include "RenderGraph/Fatal.h"
-#include "Testing/Testing.h"
 #include "Utils/Switches.h"
 
 #include <rhi_memcheck.h>
@@ -11,6 +10,7 @@
 #	include <rhi_memcheck_layer.h>
 
 #	include <chrono>
+#	include <cstdlib>
 #	include <ctime>
 #endif
 
@@ -22,7 +22,7 @@ namespace RenderGraph::Memcheck
 		bool g_installed = false;
 		bool g_content = false;
 
-		// Stop::First and Stop::Break end the game here; a test run ends with "fatal: memcheck: <kind> in '<pass>'".
+		// Stop::First and Stop::Break end the game here.
 		void OnFatal(const char* a_message) noexcept { RenderGraph::Fatal("memcheck", a_message); }
 
 		/** @brief Where findings go without ORG_MEMCHECK_DIR: a folder per session beside the log. */
@@ -34,25 +34,6 @@ namespace RenderGraph::Memcheck
 			char stamp[32];
 			std::strftime(stamp, sizeof(stamp), "%Y%m%d-%H%M%S", &local);
 			return (Switches::Directory() / "CommunityShaders-Memcheck" / stamp).string();
-		}
-
-		void Report()
-		{
-			rhi::memcheck::WriteSummary();
-			const auto counters = rhi::memcheck::GetCounters();
-			::Testing::SetReport("memcheck", nlohmann::json{
-												 { "errors", counters.errors },
-												 { "warnings", counters.warnings },
-												 { "self_test_findings", counters.selfTestFindings },
-												 { "boundaries", counters.boundaries },
-												 { "guard_checks", counters.guardChecks },
-												 { "guards_live", counters.guardsLive },
-												 { "guards_unchecked", counters.guardsUnchecked },
-												 { "items_checked", counters.itemsChecked },
-												 { "bytes_checked", counters.bytesChecked },
-												 { "lists_checked", counters.listsChecked },
-												 { "unannotated_lists", counters.unannotatedLists },
-											 });
 		}
 	}
 
@@ -80,7 +61,7 @@ namespace RenderGraph::Memcheck
 		g_installed = true;
 		g_content = config.mode == rhi::memcheck::Mode::Content;
 		logger::info("[MEMCHECK] {} mode; findings go to {}", mode, config.dumpDir);
-		::Testing::RegisterExitReport(&Report);
+		std::atexit([] { rhi::memcheck::WriteSummary(); });
 	}
 
 	bool Arm(std::uint32_t a_frames, std::string& a_error)

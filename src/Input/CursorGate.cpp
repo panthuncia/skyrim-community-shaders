@@ -354,6 +354,13 @@ namespace Input::CursorGate
 				SetWindowLongPtrW(a_window, GWL_EXSTYLE, GetWindowLongPtrW(a_window, GWL_EXSTYLE) & ~WindowCursor().addedStyle);
 		}
 
+		/** @brief Asks Windows for the focus: the user clicked the window. Windows may refuse. Window thread. */
+		void TakeForeground()
+		{
+			if (const HWND window = Get().window.load(std::memory_order_acquire))
+				(g_setForegroundWindow ? g_setForegroundWindow : &::SetForegroundWindow)(window);
+		}
+
 		/** @brief The window has the focus: the callers' cursor state applies. Window thread. */
 		void Gained(HWND a_window)
 		{
@@ -502,11 +509,5 @@ namespace Input::CursorGate
 	bool InWindowLoop()
 	{
 		return Get().sizing.load(std::memory_order_acquire) || Get().menu.load(std::memory_order_acquire);
-	}
-
-	bool TakeForeground()
-	{
-		const HWND window = Get().window.load(std::memory_order_acquire);
-		return window && (g_setForegroundWindow ? g_setForegroundWindow : &::SetForegroundWindow)(window);
 	}
 }

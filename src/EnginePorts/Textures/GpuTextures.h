@@ -143,9 +143,6 @@ namespace DCLF
 		/** @brief The scene renderer's hooks (GpuTextureSceneHooks). */
 		static inline GpuTextureSceneHooks sceneHooks;
 
-		/** @brief Who asked for the superseded imports still alive, each holding old memory. */
-		std::string DescribeSuperseded() const;
-
 		/**
 		 * @brief Resolve with ownership of this exact import and descriptor slot, importing inline if needed. a_sourceTag is diagnostic only.
 		 * No view is Empty. A texture whose import or full window is on its way is Pending, one whose load is tried again Failed, and a

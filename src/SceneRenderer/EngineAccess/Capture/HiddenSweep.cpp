@@ -11,7 +11,6 @@
 #include "SceneRenderer/Gpu/SceneLightLane.h"
 #include "SceneRenderer/Scene/FrameView/FrameView.h"
 #include "SceneRenderer/Shading/FrameGlobals.h"
-#include "Testing/Testing.h"
 #include "Utils/Switches.h"
 #include "Utils/Zones.h"
 
@@ -43,7 +42,7 @@ namespace SceneRenderer::HiddenSweep
 		};
 		using Cursor = TreeCursor<LiveTree, Engine::kMaxParentDepth>;
 
-		std::atomic<bool> g_on{ false };
+		bool g_on = false;  // the main thread's
 		std::atomic<std::uint32_t> g_site{ ~0u };
 
 		// Leaked with the process: the scene lane may still hold one at its end.
@@ -245,7 +244,7 @@ namespace SceneRenderer::HiddenSweep
 			auto* player = RE::PlayerCharacter::GetSingleton();  // engine-read: the sweep, on the main thread
 			const auto* tes = RE::TES::GetSingleton();           // engine-read: the sweep, on the main thread
 			// A load replaces the world and captures all of it.
-			if (!g_on.load(std::memory_order_relaxed) || !player || !tes || !player->GetParentCell() || Scene::FrameView::LoadingMenuOpen()) {
+			if (!g_on || !player || !tes || !player->GetParentCell() || Scene::FrameView::LoadingMenuOpen()) {
 				g_last = {};
 				for (auto* round : { &g_player, &g_actors, &g_world })
 					round->Pause();
@@ -287,21 +286,8 @@ namespace SceneRenderer::HiddenSweep
 		g_site.store(a_site, std::memory_order_release);
 		if (!::RenderGraph::Engine::MainTick::AddIdle("DCLF's hidden bit reads", &Sweep))
 			return;
-		Enable(!Switches::Off("CS_DCLF_HIDDEN_SWEEP"));
-		::Testing::RegisterExitReport([] {
-			const auto now = Totals();
-			logger::info("{}", Describe(now, {}));
-			const auto updates = static_cast<double>(std::max<std::uint64_t>(now.updates, 1));
-			::Testing::SetReport("hidden_sweep", { { "updates", now.updates }, { "slots", static_cast<double>(now.slots) / updates }, { "us", now.microseconds / updates },
-													 { "median_us", now.medianMicroseconds }, { "longest_us", now.longestMicroseconds }, { "mismatches", now.mismatches }, { "outranked", now.outranked },
-													 { "no_batch", now.noBatch }, { "longest_gap_ms", now.longestGapMilliseconds } });
-		});
-	}
-
-	void Enable(bool a_on)
-	{
-		g_on.store(a_on, std::memory_order_relaxed);
-		logger::info("[DCLF] hidden sweep: {}", a_on ? "the main thread reads some hidden bits every update, for stores that no hook sees" : "off; a hidden bit that a mod stores itself is not seen");
+		g_on = !Switches::Off("CS_DCLF_HIDDEN_SWEEP");
+		logger::info("[DCLF] hidden sweep: {}", g_on ? "the main thread reads some hidden bits every update, for stores that no hook sees" : "off; a hidden bit that a mod stores itself is not seen");
 	}
 
 	std::uint32_t Site() { return g_site.load(std::memory_order_acquire); }

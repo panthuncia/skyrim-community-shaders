@@ -7,18 +7,17 @@
 #include <utility>
 
 /**
-* @brief The stall probe (CS_STALL_PROBE=1): times each game update and its parts, and each Present, so a test run can tell what
+* @brief The stall probe (CS_STALL_PROBE=1): times each game update and its parts, and each Present, to tell what
 * stalls the game thread and how stale the drawn frame is. Off by default; with the switch off every call returns at once.
 *
 * The engine's parts are timed call sites in Main::Update, TES's grid update and the serving thread's frame jobs (EngineZones'
 * stubs, AE 1.6.1170 only). CS's parts are scopes in its game half. Each update's times go to one record when Main::Update returns
 * (serving-thread jobs joined at WaitForFrameJobs land in the update that joined them). Each Present adds a render record. At exit
-* the records go to stall-updates.csv and stall-renders.csv in the run folder (the log folder outside a test run), with a summary
-* in the log and the status report ("stall").
+* the records go to stall-updates.csv and stall-renders.csv in the log folder, with a summary in the log.
 *
 * The latency chain: each render record also carries the drawn snapshot's input poll (the one its
 * Main::UpdatePlayer consumed), that call, its camera capture and angles, the render's adoption, camera and record marks and the
-* newest published snapshot at its camera and Present. The "look" test command's steps go to stall-looks.csv.
+* newest published snapshot at its camera and Present.
 *
 * Release builds (CS_RELEASE_PROFILE) compile the probe out: the definitions at the end of this file do nothing.
 */
@@ -117,9 +116,6 @@ namespace StallProbe
 	/** @brief Main thread: Main::Update returned at a_end after a_ticks. Closes the update's record. */
 	void UpdateEnd(std::int64_t a_end, std::int64_t a_ticks) noexcept;
 
-	/** @brief A test step's mark (the "mark" command): the next update's record carries a_name (its mark column). Any thread. */
-	void Mark(const std::string& a_name);
-
 	/** @brief The thread that presented, right after each Present: a render record. */
 	void OnPresent() noexcept;
 
@@ -177,37 +173,25 @@ namespace StallProbe
 	*/
 	void OnPresentationAlpha(float a_main, float a_lane) noexcept;
 
-	/** @brief The rows the measurement watches in each render's drawn rows (stall-renders.csv's player_* and npc_* columns). */
+	/** @brief The rows the measurement watches in each render's drawn rows (stall-renders.csv's player_* and phys_* columns). */
 	enum class WatchedRow : std::uint8_t
 	{
 		Player,
-		Npc,
 		PlayerPhysics,  // the player's skin whose bones HDT-SMP moved (OnPhysicsSkin)
-		NpcPhysics,     // the watched NPC's
 		kCount
 	};
 
-	/** @brief The "watch" test command: the NPC whose drawn row the renders record, by form id (0 for none). Any thread. */
-	void SetWatchedNpc(std::uint32_t a_formID) noexcept;
-
-	/** @brief The watched NPC's form id (0 for none). Any thread. */
-	std::uint32_t WatchedNpc() noexcept;
-
 	/**
-	* @brief Points on the watched actors each render records beside their bodies: a light the
-	* actor carries and the centre of its grass collision bodies, each as drawn and as its newest sample. Then third person's
+	* @brief Points on the player each render records beside the body: a light the player
+	* carries and the centre of the player's grass collision bodies, each as drawn and as its newest sample. Then third person's
 	* camera: the pivot the drawn camera orbits, and the newest snapshot's pivot and eye.
 	*/
 	enum class WatchedPoint : std::uint8_t
 	{
 		PlayerLight,
 		PlayerLightNewest,
-		NpcLight,
-		NpcLightNewest,
 		PlayerGrass,
 		PlayerGrassNewest,
-		NpcGrass,
-		NpcGrassNewest,
 		CameraPivot,
 		CameraPivotNewest,
 		CameraEyeNewest,
@@ -219,17 +203,16 @@ namespace StallProbe
 
 	/**
 	* @brief DCLF's sampling job, with the stall probe on: a skinned geometry of actor a_formID sampled with its palette block at
-	* a_boneOffset (a_boneRows rows). The player's (0x14) and the watched NPC's geometry with the most bones names the block each render's
-	* drawn body is read from. Any thread.
+	* a_boneOffset (a_boneRows rows). The player's (0x14) geometry with the most bones names the block each render's drawn body is
+	* read from. Any thread.
 	*/
 	void OnActorPalette(std::uint32_t a_formID, const void* a_geometry, std::uint32_t a_boneOffset, std::uint32_t a_boneRows) noexcept;
 
 	/**
-	* @brief Main thread, at the capture's HDT-SMP republish, with the stall probe on: a_geometry is a skin of actor a_formID whose bones
-	* HDT-SMP moved after the actor's own publish. For the player and the watched NPC, OnActorPalette then names its block for
-	* WatchedRow::PlayerPhysics or NpcPhysics.
+	* @brief Main thread, at the capture's HDT-SMP republish, with the stall probe on: a_geometry is a skin of the player whose bones
+	* HDT-SMP moved after the player's own publish. OnActorPalette then names its block for WatchedRow::PlayerPhysics.
 	*/
-	void OnPhysicsSkin(std::uint32_t a_formID, const void* a_geometry) noexcept;
+	void OnPhysicsSkin(const void* a_geometry) noexcept;
 
 	/**
 	* @brief One render's draw of the watched texture transform (stall-texture.csv): the first animated entry DCLF's texture transforms
@@ -265,9 +248,6 @@ namespace StallProbe
 		const std::array<float, static_cast<std::size_t>(WatchedRow::kCount)>& a_heading,
 		const std::array<float, static_cast<std::size_t>(WatchedRow::kCount)>& a_newestHeading,
 		const std::array<bool, static_cast<std::size_t>(WatchedRow::kCount)>& a_have) noexcept;
-
-	/** @brief The "look" test command's step: a_counts mouse counts went into the poll now. Any thread. */
-	void OnLookStep(std::int32_t a_counts, std::int32_t a_countsY = 0) noexcept;
 
 	/** @brief The engine points the look hops mark. */
 	enum class LookHop : std::uint8_t
@@ -430,7 +410,6 @@ namespace StallProbe
 	inline void NameSlot(std::uint32_t, const char*, bool) noexcept {}
 	inline void SiteTime(std::uint32_t, std::int64_t) noexcept {}
 	inline void UpdateEnd(std::int64_t, std::int64_t) noexcept {}
-	inline void Mark(const std::string&) {}
 	inline void OnPresent() noexcept {}
 	inline void OnStageSwitch() noexcept {}
 	inline void OnRelocations(const RelocationCommit&) noexcept {}
@@ -441,11 +420,9 @@ namespace StallProbe
 	inline void MarkRender(RenderMark) noexcept {}
 	inline void OnDrawnCamera(const RE::NiMatrix3&, const RE::NiPoint3&) noexcept {}
 	inline void OnPresentationAlpha(float, float) noexcept {}
-	inline void SetWatchedNpc(std::uint32_t) noexcept {}
-	inline std::uint32_t WatchedNpc() noexcept { return 0; }
 	inline void OnDrawnPoint(WatchedPoint, const RE::NiPoint3&) noexcept {}
 	inline void OnActorPalette(std::uint32_t, const void*, std::uint32_t, std::uint32_t) noexcept {}
-	inline void OnPhysicsSkin(std::uint32_t, const void*) noexcept {}
+	inline void OnPhysicsSkin(const void*) noexcept {}
 	inline void OnTextureWatch(const TextureWatch&) noexcept {}
 	inline std::pair<std::uint32_t, std::uint32_t> WatchedBlock(WatchedRow) noexcept { return {}; }
 	inline void OnValuesKick(std::uint64_t) noexcept {}
@@ -455,7 +432,6 @@ namespace StallProbe
 	inline void OnValuesJob(const ValuesJob&) noexcept {}
 	inline void NameValuesPool(std::size_t, const char*) noexcept {}
 	inline void OnQueuedPresentWait(std::int64_t) noexcept {}
-	inline void OnLookStep(std::int32_t, std::int32_t) noexcept {}
 	inline void InstallLookHops() {}
 	inline void OnLookHop(LookHop, float, float, std::uint64_t) noexcept {}
 	inline void OnGroupPart(GroupPart, std::int64_t, std::int64_t, std::uint64_t, std::uint32_t, std::uint32_t, const char*, std::int64_t) noexcept {}

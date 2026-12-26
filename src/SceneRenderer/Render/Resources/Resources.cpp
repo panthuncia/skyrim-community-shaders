@@ -883,9 +883,9 @@ namespace SceneRenderer
 				const std::uint32_t events = smallStart ? 4u : kInitialVisibilityEvents;
 				buffers->visibilityEvents = MakeVersioned(CreateWords(VisibilityEventBytes(events) / 4, true, "cs.dclf.visibility-events"),
 					{ .extent = { kVisibilityEventHeaderWords * 4, 16, 4 } });
-				// Per root its listing's generation, the visibility bits, the fade track's word and the reset epoch last reported.
-				buffers->visibilityRootReported = MakeVersioned(StructuredBuffer(roots, 4 * sizeof(std::uint32_t), "cs.dclf.visibility-root-reported", true),
-					{ .extent = { 0, 16, 16 }, .contents = GrowableContents::Zero });
+				// Per root its listing's generation, and the reset epoch and bits last reported.
+				buffers->visibilityRootReported = MakeVersioned(StructuredBuffer(roots, 2 * sizeof(std::uint32_t), "cs.dclf.visibility-root-reported", true),
+					{ .extent = { 0, 8, 8 }, .contents = GrowableContents::Zero });
 				buffers->visibilityObjectReported = MakeVersioned(StructuredBuffer(objects, sizeof(std::uint32_t), "cs.dclf.visibility-object-reported", true),
 					{ .extent = { 0, 4, 4 }, .contents = GrowableContents::Zero });
 				auto readback = std::make_shared<VisibilityReadback>();

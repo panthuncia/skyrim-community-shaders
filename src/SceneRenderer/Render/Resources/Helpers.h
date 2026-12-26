@@ -24,8 +24,6 @@
 
 namespace SceneRenderer::Draws
 {
-	// The least a sun caster's bound may project to, in texels, or 0 for off. It is data only, so it can change live for A/B tests.
-	inline std::atomic<float> shadowMinTexels{ 0.0f };
 	// The queue of the passes that may run beside the frame's graphics work. ORG maps it to a queue of the device: its own
 	// compute queue, or the graphics queue where the device has none for it.
 	inline constexpr org::QueueKind AsyncComputeQueue() { return org::QueueKind::Compute; }

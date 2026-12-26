@@ -8,7 +8,6 @@
 #include "Utils/Switches.h"
 
 #include <algorithm>
-#include <atomic>
 #include <cfloat>
 #include <cmath>
 #include <utility>
@@ -67,9 +66,9 @@ namespace DCLF::Features::Shadows::Native
 			return state;
 		}
 
-		std::atomic<bool>& On()
+		bool On()
 		{
-			static std::atomic<bool> on{ !::Switches::Off("CS_DCLF_SUN_REUSE") };
+			static const bool on = !::Switches::Off("CS_DCLF_SUN_REUSE");
 			return on;
 		}
 
@@ -187,8 +186,6 @@ namespace DCLF::Features::Shadows::Native
 		}
 	}
 
-	void SetSunReuse(bool a_on) { On().store(a_on, std::memory_order_relaxed); }
-
 	void ForgetSunMaps()
 	{
 		for (auto& map : Maps().maps)
@@ -203,7 +200,7 @@ namespace DCLF::Features::Shadows::Native
 		const auto& fit = a_board.fit;
 		const auto& snapshot = Snapshot::Current();
 		// A shot set of the sun trace marks the maps' casters with bits that change every frame.
-		if (!On().load(std::memory_order_relaxed) || !snapshot || snapshot->interior || !a_drawn.valid || a_drawn.frustum.bOrtho || !fit.valid || !fit.resolution ||
+		if (!On() || !snapshot || snapshot->interior || !a_drawn.valid || a_drawn.frustum.bOrtho || !fit.valid || !fit.resolution ||
 			SceneRenderer::IndirectDraws::ShadowTraceBits() != 0) {
 			ForgetSunMaps();
 			return result;

@@ -8,7 +8,6 @@
 #include "RenderGraph/Native/Native.h"
 #include "RenderGraph/Mode.h"
 #include "Simulation/Step.h"
-#include "Testing/Testing.h"
 #include "Utils/Switches.h"
 
 #include <algorithm>
@@ -239,11 +238,6 @@ namespace Snapshot::PresentationClock
 
 	void BeginRender(const FrameSnapshot& a_snapshot, bool a_historyBreak)
 	{
-		static const bool registered = [] {
-			::Testing::RegisterExitReport([] { logger::info("{}", StatsLine()); });
-			return true;
-		}();
-		(void)registered;
 		auto& state = Get();
 		auto& frame = state.frame;
 		auto& main = state.sources[static_cast<std::size_t>(Clock::Main)];
@@ -376,17 +370,5 @@ namespace Snapshot::PresentationClock
 	bool Active()
 	{
 		return Get().active.load(std::memory_order_relaxed);
-	}
-
-	std::string StatsLine()
-	{
-		std::string out = fmt::format("[PresClock] {}; {} resets", Enabled() ? "on" : "off", Resets());
-		constexpr std::array<const char*, kClocks> kNames{ "main", "lane" };
-		for (std::size_t c = 0; c < kClocks; ++c) {
-			const auto s = GetStats(static_cast<Clock>(c));
-			out += fmt::format("; {}: period {:.2f} ms, margin {:.2f} ms, delay {:.2f} ms, {} samples, {} anchors, {} late renders", kNames[c], s.periodMs, s.marginMs,
-				s.delayMs, s.samples, s.anchors, s.lateRenders);
-		}
-		return out;
 	}
 }

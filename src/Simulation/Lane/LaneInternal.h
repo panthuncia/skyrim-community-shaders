@@ -1,6 +1,6 @@
 // Declarations shared by the simulation lane's files: Lane.cpp (state, pass rule, public API), LaneSites.cpp (Main::Update's
 // call sites and the install), LaneTail.cpp (the overlapped tail), LaneTailReads.cpp (the tail's frame-delta read caves),
-// LaneWindows.cpp (the plugins' read windows) and LaneDiagnostics.cpp (reports, watch and probe). Internal to src/Simulation.
+// LaneWindows.cpp (the plugins' read windows) and LaneDiagnostics.cpp (the 10 s window line). Internal to src/Simulation.
 
 #pragma once
 
@@ -8,13 +8,9 @@
 #include "Simulation/Step.h"
 #include "Utils/AtomicStats.h"
 
-#include <array>
 #include <atomic>
 #include <chrono>
 #include <cstdint>
-#include <mutex>
-#include <string>
-#include <unordered_map>
 
 namespace Simulation::Lane
 {
@@ -63,7 +59,6 @@ namespace Simulation::Lane
 		};
 		extern Window g_window;
 		extern std::atomic<std::uint64_t> g_totalPasses, g_totalLane, g_totalMainOnly;
-		extern std::atomic<std::uint64_t> g_skips, g_chainSkips;
 
 		// The engine's timer and time globals (Lane.cpp).
 		extern float* g_frameAnimTime;
@@ -80,27 +75,6 @@ namespace Simulation::Lane
 		std::uintptr_t InMainUpdate(std::ptrdiff_t a_se, std::ptrdiff_t a_ae, std::ptrdiff_t a_ae17);
 
 		void LogWindow();
-
-		/**
-		* @brief CS_SIM_LANE_WATCH=1: which threads read the engine's frame-delta globals while a lane pass waits for its frame jobs
-		* (race 5 of the overlapped lane). Hardware data breakpoints (DR0-DR2, read or write, 4 bytes) on BSTimer.delta,
-		* realTimeDelta and QFrameAnimTime are set on every thread but the main one once the game runs; a vectored handler counts each
-		* hit by the instruction after the access, and only while the main thread waits at the frame-job wait of a lane pass. Those are
-		* the lane's readers that an overlapped lane step would race with the main iteration's own delta. Diagnostic only.
-		*/
-		struct DeltaWatch
-		{
-			bool on = false;
-			bool armed = false;
-			DWORD mainThread = 0;
-			std::atomic<bool> window{ false };
-			std::mutex mutex;
-			std::unordered_map<std::uintptr_t, std::array<std::uint64_t, 4>> hits;  // the instruction after the access, per global
-			std::atomic<std::uint64_t> outside{ 0 }, threads{ 0 }, windows{ 0 };
-		};
-		extern DeltaWatch g_watch;
-		void ArmDeltaWatch();
-		std::string DeltaWatchLines();
 
 		// The overlapped tail (LaneTail.cpp, LaneTailReads.cpp, LaneWindows.cpp).
 		namespace Tail
@@ -128,7 +102,6 @@ namespace Simulation::Lane
 				kIo,
 				kJobs
 			};
-			extern std::array<std::atomic<std::uint64_t>, kJobs> g_skipped;
 
 			// The read window and the writers in one word: bit 31 is the open window, bits 16-30 the open window's number, bits 0-15 the
 			// writers in flight. A window's id is its open bit and number. A close names the window it ends, so a copy group that ends on a
@@ -137,7 +110,6 @@ namespace Simulation::Lane
 			constexpr std::uint32_t kNumberMask = 0x7FFF0000u, kNumberOne = 0x00010000u, kCountMask = 0x0000FFFFu;
 			constexpr std::uint32_t kIdMask = kOpen | kNumberMask;
 			extern std::atomic<std::uint32_t> g_gate;
-			extern std::atomic<std::uint32_t> g_openSite;
 			extern thread_local std::uint32_t t_writerDepth;
 			extern thread_local bool t_counted;
 			extern void (*g_afterWriter)();
@@ -147,29 +119,15 @@ namespace Simulation::Lane
 			extern std::atomic<void (*)(void*)> g_afterRagdolls;
 			extern std::atomic<void*> g_afterRagdollsArg;
 
+			/** @brief The tail's counters, for DescribeState. */
 			struct Stats
 			{
-				std::atomic<std::uint64_t> steps{ 0 }, joins{ 0 }, joinsAtLane{ 0 }, joinsDone{ 0 }, joinsSpecial{ 0 }, joinsIdle{ 0 }, joinsOther{ 0 }, joinsWaited{ 0 };
-				std::atomic<std::uint64_t> joinWaitNs{ 0 }, joinWorkNs{ 0 }, list4WaitNs{ 0 }, headNs{ 0 };
-				std::atomic<std::uint64_t> resetsSkipped{ 0 }, passesBeside{ 0 }, windows{ 0 }, windowWaits{ 0 }, windowWaitNs{ 0 }, windowWaitMaxNs{ 0 };
-				std::atomic<std::uint64_t> writers{ 0 }, writerWaits{ 0 }, writerWaitNs{ 0 }, uiPumps{ 0 }, mountedJoins{ 0 };
+				std::atomic<std::uint64_t> steps{ 0 }, joins{ 0 }, joinsWaited{ 0 }, joinWaitNs{ 0 };
+				// The longest a tail ran after the lane pass released it, to its last writer's end.
+				std::atomic<std::uint64_t> tailMaxNs{ 0 };
+				std::atomic<std::uint64_t> windows{ 0 }, windowWaits{ 0 };
 				// Writers that entered while a window was open: must stay 0.
 				std::atomic<std::uint64_t> windowBreaches{ 0 };
-				// By window site (WindowSite): windows opened, the main thread's waits for the writers in flight, writers that waited for a window.
-				std::array<std::atomic<std::uint64_t>, 3> siteWindows{}, siteWaits{}, siteWaitNs{}, siteWriterWaits{}, siteWriterWaitNs{};
-				// The tail's last writer's end, after the lane pass released it, summed over steps (how long the tail ran beside main passes).
-				std::atomic<std::uint64_t> tailNs{ 0 }, tailMaxNs{ 0 };
-				// Head jobs at a tick or a join and their delay after list 4's end, the step proper's writer span taken back.
-				std::atomic<std::uint64_t> headsAtTick{ 0 }, headsAtJoin{ 0 }, headDelayNs{ 0 }, headDelayMaxNs{ 0 }, joinList4Waits{ 0 }, joinList4Ns{ 0 };
-				std::atomic<std::uint64_t> stepPauses{ 0 }, stepResumeWaits{ 0 }, stepResumeNs{ 0 }, playerRagdolls{ 0 }, flipsAtJoin{ 0 };
-				// The housekeeping round robin's FaceGen case put off to the join beside a tail.
-				std::atomic<std::uint64_t> faceGenDeferred{ 0 }, faceGenAtJoin{ 0 };
-				// Main::Update's entry batch end put off beside a tail, and the joins that ended the batches.
-				std::atomic<std::uint64_t> batchEndsDeferred{ 0 }, batchEndsAtJoin{ 0 };
-				// Constraints and actions waiting to be added that a remove flush left queued, and those removed before they were added.
-				std::atomic<std::uint64_t> queuedAddsKept{ 0 }, queuedAddsCancelled{ 0 };
-				// The water collision update the tail left to the join, and the joins that ran it.
-				std::atomic<std::uint64_t> waterDeferred{ 0 }, waterAtJoin{ 0 };
 			};
 			extern Stats g_stats;
 			extern std::atomic<std::uint64_t> g_releaseNs, g_lastWriterEndNs;
@@ -187,16 +145,8 @@ namespace Simulation::Lane
 				{
 					if (t_writerDepth++ != 0 || !g_outstanding.load(std::memory_order_acquire) || OnMainThread())
 						return;
-					std::uint64_t start = 0;
-					std::uint32_t site = 0;
 					for (auto s = g_gate.load(std::memory_order_acquire);;) {
 						if (s & kOpen) {
-							if (!start) {
-								start = Util::SteadyNowNs();
-								site = g_openSite.load(std::memory_order_relaxed);
-								g_stats.writerWaits.fetch_add(1, std::memory_order_relaxed);
-								g_stats.siteWriterWaits[site].fetch_add(1, std::memory_order_relaxed);
-							}
 							g_gate.wait(s, std::memory_order_acquire);
 							s = g_gate.load(std::memory_order_acquire);
 							continue;
@@ -204,12 +154,6 @@ namespace Simulation::Lane
 						if (g_gate.compare_exchange_weak(s, s + 1, std::memory_order_acq_rel, std::memory_order_acquire))
 							break;
 					}
-					if (start) {
-						const auto waited = Util::SteadyNowNs() - start;
-						g_stats.writerWaitNs.fetch_add(waited, std::memory_order_relaxed);
-						g_stats.siteWriterWaitNs[site].fetch_add(waited, std::memory_order_relaxed);
-					}
-					g_stats.writers.fetch_add(1, std::memory_order_relaxed);
 					t_counted = true;
 				}
 				~WriterScope()
@@ -272,7 +216,7 @@ namespace Simulation::Lane
 				Done,      // a pass's start found the tail done
 				Special,   // work that needs the engine to itself: a save, a load, a queued move, a pause, the game's reset or end
 				Idle,      // a tick whose idle callbacks were skipped too long, or that found the tail done
-				Other      // a test command, a mounted player
+				Other      // a mounted player
 			};
 
 			void Join(JoinReason a_reason);
@@ -298,7 +242,6 @@ namespace Simulation::Lane
 							Join(JoinReason::Special);
 						else {
 							g_resetSkipped = true;
-							g_stats.resetsSkipped.fetch_add(1, std::memory_order_relaxed);
 							return;
 						}
 					}
@@ -317,7 +260,6 @@ namespace Simulation::Lane
 				}
 			}
 
-			std::string StatsLine();
 			bool Install(std::uintptr_t a_mainUpdate);
 		}
 
@@ -331,27 +273,5 @@ namespace Simulation::Lane
 		void EnterLaneTime();
 		void LeaveLaneTime();
 		void BeginPass();
-
-		/** @brief CS_SIM_LANE_PROBE=1: hit events counted for the correctness tour (hits on the player, by projectiles, on NPCs). */
-		struct HitProbe : RE::BSTEventSink<RE::TESHitEvent>
-		{
-			std::atomic<std::uint64_t> onPlayer{ 0 }, byProjectile{ 0 }, onNpcs{ 0 }, byPlayer{ 0 };
-			RE::BSEventNotifyControl ProcessEvent(const RE::TESHitEvent* a_event, RE::BSTEventSource<RE::TESHitEvent>*) override
-			{
-				if (!a_event)
-					return RE::BSEventNotifyControl::kContinue;
-				auto* player = RE::PlayerCharacter::GetSingleton();
-				const auto* target = a_event->target.get();
-				const auto* cause = a_event->cause.get();
-				(target && target == player ? onPlayer : onNpcs).fetch_add(1, std::memory_order_relaxed);
-				if (cause && cause == player)
-					byPlayer.fetch_add(1, std::memory_order_relaxed);
-				if (a_event->projectile)
-					byProjectile.fetch_add(1, std::memory_order_relaxed);
-				return RE::BSEventNotifyControl::kContinue;
-			}
-		};
-		extern HitProbe g_hitProbe;
-		extern bool g_probing;
 	}
 }

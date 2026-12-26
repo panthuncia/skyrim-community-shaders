@@ -77,12 +77,7 @@ namespace Snapshot::FrameCamera
 			// The render frame's first-person eye (FirstPersonEye). Taken with the drawn camera.
 			bool hasFirstPersonEye = false;
 			RE::NiPoint3 firstPersonEye{};
-			// Pin(): the camera every render frame draws from while pinned, taken from the first pinned frame.
-			bool pinned = false;
-			CameraView pin{};
 		};
-
-		std::atomic<bool> g_pinRequested{ false };
 
 		RenderCamera& Render()
 		{
@@ -448,15 +443,6 @@ namespace Snapshot::FrameCamera
 			CameraView turned;
 			if (CameraLatency::LateLook::Correct(*snapshot, historyBreak, a_drawn, turned, hasPivot ? &pivot : nullptr))
 				a_drawn = turned;
-			// Pin(): the first pinned frame's camera stays, so nothing the game camera does reaches the drawn one.
-			if (g_pinRequested.load(std::memory_order_relaxed)) {
-				if (!a_render.pinned) {
-					a_render.pin = a_drawn;
-					a_render.pinned = true;
-				}
-				a_drawn = a_render.pin;
-			} else
-				a_render.pinned = false;
 			// Late look turns the first-person camera in place, so the eye keeps its offset from the drawn position.
 			if (sample.mode == CameraMode::FirstPerson && sample.hasFirstPersonEye) {
 				a_render.hasFirstPersonEye = true;
@@ -467,7 +453,7 @@ namespace Snapshot::FrameCamera
 			// Look input turns the third-person player with the camera. The drawn camera holds that turn stepped (the newest snapshot's
 			// and late look's), while the body's records blend: the body turns by the difference about the pivot the camera orbits.
 			if (const auto* look = snapshot->Block<CameraLatency::LateLook::LookCamera>();
-				!a_render.pinned && look && look->follows && look->thirdPerson && !look->freeRotation && !look->mounted && !historyBreak &&
+				look && look->follows && look->thirdPerson && !look->freeRotation && !look->mounted && !historyBreak &&
 				GameCameraAccess::Sample(*snapshot).mode == CameraMode::ThirdPerson && (hasPivot || look->orbit)) {
 				a_render.bodyTurn.valid = true;
 				a_render.bodyTurn.yaw = WrapAngle(Util::CameraAngles::Heading(a_drawn.rotation.entry) - blendedHeading);
@@ -599,11 +585,6 @@ namespace Snapshot::FrameCamera
 	{
 		const auto& eye = Main().GetCameraPosAdjust();
 		return { eye.x, eye.y, eye.z };
-	}
-
-	void Pin(bool a_pinned)
-	{
-		g_pinRequested.store(a_pinned, std::memory_order_relaxed);
 	}
 
 	bool FirstPersonEye(RE::NiPoint3& a_out)

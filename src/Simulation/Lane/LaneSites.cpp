@@ -10,11 +10,8 @@
 #include "EnginePorts/MainTick.h"
 #include "RenderGraph/Fatal.h"
 #include "Scheduling/EngineTrace.h"
-#include "Testing/ChainHookTest.h"
-#include "Testing/Testing.h"
 #include "Utils/FrameTiming.h"
 #include "Utils/Runtime.h"
-#include "Utils/Switches.h"
 #include "Utils/VersionedRelocation.h"
 
 #include <array>
@@ -156,11 +153,6 @@ namespace Simulation::Lane
 		{
 			static void thunk(RE::Main* a_main)
 			{
-				// The watch: the frame-job wait follows at once. Only a lane pass's wait has the lane's jobs beside it.
-				if (g_watch.armed && g_pass.active && g_pass.lane && !g_overlapPass) {
-					g_watch.windows.fetch_add(1, std::memory_order_relaxed);
-					g_watch.window.store(true, std::memory_order_release);
-				}
 				g_pass.jobWaitBegin = std::chrono::steady_clock::now();
 				if (g_pass.active)
 					return;
@@ -176,10 +168,8 @@ namespace Simulation::Lane
 		{
 			static std::uintptr_t thunk(std::uintptr_t a, std::uintptr_t b, std::uintptr_t c, std::uintptr_t d)
 			{
-				if (g_mainOnly) {
-					g_skips.fetch_add(1, std::memory_order_relaxed);
+				if (g_mainOnly)
 					return 0;
-				}
 				static_assert(N < kCallNames.size());
 				const Trace::Scope traced(Trace::Part::EngineCall, kCallNames[N]);
 				return func(a, b, c, d);
@@ -196,10 +186,8 @@ namespace Simulation::Lane
 				// The temp effects' call (SE +0x53C / AE +0x8E6): HDT-SMP's read window opens here, for its bone writes at +0x9DC, until the capture.
 				if constexpr (N == 1)
 					Tail::OpenWindow(Tail::WindowSite::TempEffects);
-				if (g_mainOnly) {
-					g_skips.fetch_add(1, std::memory_order_relaxed);
+				if (g_mainOnly)
 					return;
-				}
 				const Trace::Scope traced(Trace::Part::EngineCall, kDeltaCallNames[N]);
 				func(a_this, a_delta);
 			}
@@ -224,10 +212,8 @@ namespace Simulation::Lane
 		{
 			static std::uintptr_t thunk(std::uintptr_t a, std::uintptr_t b, std::uintptr_t c, std::uintptr_t d)
 			{
-				if (g_chainDecoupled.load(std::memory_order_acquire)) {
-					g_chainSkips.fetch_add(1, std::memory_order_relaxed);
+				if (g_chainDecoupled.load(std::memory_order_acquire))
 					return 0;
-				}
 				return func(a, b, c, d);
 			}
 			static inline REL::Relocation<decltype(thunk)> func;
@@ -264,21 +250,14 @@ namespace Simulation::Lane
 		/** @brief After the frame-job wait, first: the player's 3D, the time manager, and the sync point. Main thread. */
 		void AtFrameJobsJoined()
 		{
-			if (!Tail::g_outstanding.load(std::memory_order_acquire))
-				g_watch.window.store(false, std::memory_order_release);
 			if (!g_pass.active)
 				return;
-			// The watch arms once the game has run a while: every engine and host thread exists by then.
-			if (g_watch.on && !g_watch.armed && g_totalPasses.load(std::memory_order_relaxed) >= 2000)
-				ArmDeltaWatch();
 			if (g_pass.lane)
 				LeaveLaneTime();
 			// A rider's 3D follows its mount's, which the tail's world pass updates: join first.
 			if (Tail::g_outstanding.load(std::memory_order_acquire)) {
-				if (auto* player = RE::PlayerCharacter::GetSingleton(); player && player->IsOnMount()) {
-					Tail::g_stats.mountedJoins.fetch_add(1, std::memory_order_relaxed);
+				if (auto* player = RE::PlayerCharacter::GetSingleton(); player && player->IsOnMount())
 					Tail::Join(Tail::JoinReason::Other);
-				}
 			}
 			{
 				const Trace::Scope traced(Trace::Part::Player, "player 3D");
@@ -323,8 +302,6 @@ namespace Simulation::Lane
 			} else {
 				++w.mainOnly;
 				g_totalMainOnly.fetch_add(1, std::memory_order_relaxed);
-				if (Tail::g_outstanding.load(std::memory_order_acquire))
-					Tail::g_stats.passesBeside.fetch_add(1, std::memory_order_relaxed);
 			}
 			g_pass.active = false;
 			g_mainOnly = false;
@@ -367,7 +344,6 @@ namespace Simulation::Lane
 		// The sites, struct offsets and job lists were compared on every runtime.
 		if (!Util::Runtime::In(Util::Runtime::kAll))
 			RenderGraph::Fatal("simulation lane", fmt::format("it was checked on {}, and this game is {}", Util::Runtime::Names(Util::Runtime::kAll), REL::Module::get().version().string()));
-		::Testing::ChainHookTest::InstallLane();
 
 		struct Site
 		{
@@ -466,7 +442,6 @@ namespace Simulation::Lane
 		if (!RenderGraph::Engine::MainTick::AddFirst("the simulation lane's sync point", AtFrameJobsJoined))
 			RenderGraph::Fatal("simulation lane", "the frame-job wait could not be hooked");
 		g_installed = true;
-		::Testing::RegisterExitReport([] { logger::info("{}", StatsLine()); });
 		Tail::g_available = Tail::Install(REL::RelocationID(35565, 36564).address());
 		logger::info("[Lane] installed at {} Hz: Main::Update split into the main iteration and the lane step, on a fixed grid", GetRate());
 	}
@@ -475,15 +450,6 @@ namespace Simulation::Lane
 	{
 		if (!g_installed)
 			return;
-		g_watch.on = Switches::On("CS_SIM_LANE_WATCH");
-		if (g_watch.on)
-			::Testing::RegisterExitReport([] { logger::info("{}", DeltaWatchLines()); });
-		if (Switches::On("CS_SIM_LANE_PROBE")) {
-			if (auto* events = RE::ScriptEventSourceHolder::GetSingleton()) {
-				events->AddEventSink<RE::TESHitEvent>(&g_hitProbe);
-				g_probing = true;
-			}
-		}
 		auto* slot = reinterpret_cast<ShaderTimerFn*>(REL::RelocationID(527658, 414570).address());
 		if (!*slot || *slot == &ShaderTimer) {
 			logger::warn("[Lane] the shader timers' callback is not set; its deltas follow the lane step on lane passes");

@@ -20,7 +20,6 @@
 #include "RenderGraph/GpuTimingSource.h"
 #include "ShaderTools/LegacyGraphicsCompatibility.h"
 #include "StallProbe.h"
-#include "Testing/Testing.h"
 #include "Utils/GameThread.h"
 #include "Utils/NativeHooks.h"
 #include "Utils/Runtime.h"
@@ -367,16 +366,12 @@ struct IDXGISwapChain_Present
 		const HRESULT retval = RenderFrameEnd(This, SyncInterval, Flags);
 		PluginPresents::NoteResult(retval);
 		RenderGraph::Engine::Native::RenderThread::NotePresented();
-		// The game side of the Present point: the test runner's milestones and steps read and queue game work. A routed update runs it at
-		// its publish, so a routed render's Present has none.
-		if (!RenderGraph::Engine::Native::RenderThread::InRoutedRender())
-			Testing::OnGamePresent();
 		return retval;
 	}
 
 	/**
-	* @brief The render side's frame end: the UI stage, DCLF's frame end, the present, the seal, pacing, metrics, the features' Reset,
-	* the test runner's shots and exit. It reads only the adopted snapshot, CS's frame and render-owned state (the live-read
+	* @brief The render side's frame end: the UI stage, DCLF's frame end, the present, the seal, pacing, metrics, the features' Reset.
+	* It reads only the adopted snapshot, CS's frame and render-owned state (the live-read
 	* detector's Half::FrameEnd scope), so the render thread can call it. Today on the thread that presents.
 	*/
 	static HRESULT RenderFrameEnd(IDXGISwapChain* This, UINT SyncInterval, UINT Flags)
@@ -494,7 +489,6 @@ struct IDXGISwapChain_Present
 			// Other plugins' overlays (ImGui menus drawn on the engine's context), composed into a texture that CS's ImGui frame draws from
 			// the next frame on.
 			RenderGraph::Engine::Tripwire::ForeignDraws::ComposeNative();
-			RenderGraph::Engine::Tripwire::ForeignDraws::ServePresentedShot();
 			// The present is queued: the submission thread makes and stamps it (FrameTiming).
 			const auto presented = a_present(sc, si, f);
 			// Queued driver frees. A present the render thread did not make (a menu's, a loading screen's) frees some here.
@@ -528,7 +522,6 @@ struct IDXGISwapChain_Present
 			streamline->SetPCLMarker(Streamline::PclMarker::PresentEnd);
 
 		const bool presentSucceeded = SUCCEEDED(retval);
-		Testing::NotePresentResult(retval);
 		{
 			ZoneScopedN("CS.Present.SurfaceState");
 			streamline->CaptureDLSSGPresentState();
@@ -589,9 +582,6 @@ struct IDXGISwapChain_Present
 			FrameTiming::RegisterThread(FrameTiming::Thread::Render);
 			globals::state->Reset();
 		}
-		// The test runner's render side: the render frame count, the live-image shots, the exit. Not a feature's: it runs with every
-		// feature off.
-		Testing::OnFrameEnd();
 		StallProbe::OnPresent();
 
 		FrameRecorder::OnPresentEnd();
@@ -671,7 +661,6 @@ HRESULT WINAPI hk_CreateDXGIFactory(REFIID, void** ppFactory)
 	if (SUCCEEDED(hr) && ppFactory && *ppFactory) {
 		auto* factory = static_cast<IDXGIFactory4*>(*ppFactory);
 		LogAdapters(factory);
-		Testing::TakeAdapter(factory);
 		LeaveFullscreenWithoutOutput(factory);
 	}
 	return hr;
@@ -850,7 +839,6 @@ struct BSInputDeviceManager_PollInputDevices
 
 		// The stall probe's latency chain: the devices were just read.
 		StallProbe::OnInputPoll();
-		Testing::PollInput testInput;
 
 		bool blockedDevice = true;
 
@@ -883,11 +871,9 @@ struct BSInputDeviceManager_PollInputDevices
 			return;
 		}
 
-		a_events = testInput.WithStick(a_events);
 		func(a_dispatcher, a_events);
 		CameraLatency::LateLook::OnPollLookOwner(false);
 		CameraLatency::LateLook::OnPollDispatched(a_events);
-		testInput.AfterDispatch(func.address(), a_dispatcher);
 		if (StallProbe::On())
 			if (const auto* controls = RE::PlayerControls::GetSingleton())
 				StallProbe::OnLookHop(StallProbe::LookHop::Poll, controls->data.lookInputVec.x);

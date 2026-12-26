@@ -439,11 +439,6 @@ void SkyLightning::Update(PhysicalSky& physicalSky, const std::string& currentWo
 	data.lightningControl = float4{ static_cast<float>(generation), 0.f, 0.f, overrideWeather ? 1.f : 0.f };
 	if (!available)
 		return;
-	// A seeded trigger draws the same source kind and channel in every run.
-	if (const uint32_t seed = requestedSeed.exchange(0, std::memory_order_relaxed)) {
-		Trigger();
-		triggerSeed = seed;
-	}
 	previousTime = time;
 	// The game time the render moved by (PhysicalSky::Reset): 0 while paused.
 	if (const double elapsed = physicalSky.frameGameDelta; std::isfinite(elapsed))
@@ -481,13 +476,6 @@ void SkyLightning::Update(PhysicalSky& physicalSky, const std::string& currentWo
 	if (time > previousTime && pendingPhase == Phase::Idle && time >= nextEvent &&
 		(phase == Phase::Idle || phase == Phase::Flashing) && remaining <= leadTime &&
 		(replay || (automatic && eventHazard + rate * leadTime >= targetHazard))) {
-		// A seeded trigger starts its event from the seed, whatever the frames and discharges before it drew. The generation seeds
-		// the GPU source query, so the event is generation 1, and an older ground pick must not match it.
-		if (triggerSeed) {
-			generation = 0;
-			groundPick.Publish(nullptr);
-			randomState = std::exchange(triggerSeed, 0u);
-		}
 		const float kind = Random() * 100.f;
 		pendingGrounded = kind < settings.lightning.groundChance;
 		pendingCloudBase = kind < settings.lightning.groundChance + settings.lightning.cloudBaseChance;

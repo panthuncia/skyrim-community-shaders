@@ -240,14 +240,11 @@ namespace DCLF::Features::Streaming
 					previous = epoch == 1 ? TextureFeedback::kLastEpoch : epoch - 1;
 					next = epoch == TextureFeedback::kLastEpoch ? 1 : epoch + 1;
 				});
-				std::uint64_t reported = 0, finer = 0;
 				for (std::uint32_t material = 0; material < materials; ++material) {
 					if (float footprint = 0.0f; reportedBy(material, footprint)) {
 						feedbackFootprint[material] = footprint;
 						feedbackAge[material] = 0;
 						reporter[material] = lookups.materials[material].key.first;
-						++reported;
-						finer += feedbackFootprint[material] < materialFootprint[material] ? 1 : 0;
 					} else if (feedbackAge[material] < kFeedbackTicks) {
 						++feedbackAge[material];
 					}
@@ -256,7 +253,6 @@ namespace DCLF::Features::Streaming
 					if (feedbackAge[material] < kFeedbackTicks)
 						touch(visibleFootprint, material, feedbackFootprint[material]);
 				}
-				TextureStreaming::NoteFeedback(reported, finer);
 			}
 			GrassDemand(a_sink, measuring, k, distanceScale, reportedBy);
 			for (const auto material : touched) {
@@ -371,47 +367,5 @@ namespace DCLF::Features::Streaming
 		};
 		const auto kind = [&](std::size_t a_kind) { return fmt::format("{} built, queued {}, built in {}", runs[a_kind].size(), spread(waits[a_kind]), spread(runs[a_kind])); };
 		return fmt::format("[DCLF] texture windows (the streaming workers): base windows {}; the others {}", kind(0), kind(1));
-	}
-
-	void ReportBindings()
-	{
-		const auto scene = LatestPublishedScene();
-		if (!scene.lookups)
-			return;
-		std::uint64_t views = 0, current = 0, supersededWaiting = 0, missed = 0, unresolved = 0;
-		std::vector<std::string> samples;
-		const auto& materials = scene.lookups->materials;
-		for (std::size_t slot = 0; slot < materials.size(); ++slot) {
-			const auto& entry = materials[slot];
-			if (!entry.key.first)
-				continue;
-			for (std::size_t t = 0; t < entry.views.size(); ++t) {
-				const auto* view = entry.views[t];
-				std::string path;
-				std::uint32_t resident = 0, wanted = 0;
-				if (!view || !TextureStreaming::Describe(view, path, resident, wanted))
-					continue;
-				++views;
-				const void* owner = entry.bindingBlock ? entry.bindingBlock->textures[t].get() : nullptr;
-				if (!entry.resolved || !owner) {
-					++unresolved;
-					continue;
-				}
-				winrt::com_ptr<ID3D11ShaderResourceView> window;
-				window.attach(TextureStreaming::CurrentWindow(const_cast<ID3D11ShaderResourceView*>(view)));
-				if (GpuTextures::ImportedWindow(owner) == window.get()) {
-					++current;
-					continue;
-				}
-				const bool superseded = GpuTextures::Superseded(owner);
-				++(superseded ? supersededWaiting : missed);
-				if (samples.size() < 24)
-					samples.push_back(std::format("{} slot {} tex {} resident {} wanted {} {}", path, slot, t, resident, wanted, superseded ? "superseded" : "MISSED"));
-			}
-		}
-		logger::info("[TextureStreaming] materials' views of shells: {}: {} draw the current window, {} a window a swap replaced and not re-resolved yet, {} a replaced window with no swap seen, {} unresolved",
-			views, current, supersededWaiting, missed, unresolved);
-		for (const auto& sample : samples)
-			logger::info("[TextureStreaming]   stale: {}", sample);
 	}
 }

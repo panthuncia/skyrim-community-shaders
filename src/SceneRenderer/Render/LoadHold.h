@@ -62,9 +62,4 @@ namespace SceneRenderer::LoadHold
 	void OnFrameStart();
 	/** @brief Render thread, frame end. Judges the hold and ends it once settled. */
 	void OnFrameEnd();
-	/**
-	 * @brief Render thread. The installed publication's sequence and commit frame and its objects still waiting, by reason, as the
-	 * hold's release line names them. cs-test's shots log it.
-	 */
-	std::string DescribeWaiting();
 }

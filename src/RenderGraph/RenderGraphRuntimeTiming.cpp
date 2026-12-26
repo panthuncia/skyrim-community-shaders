@@ -1,16 +1,10 @@
 // RenderGraphRuntime's GPU timings: ORG's pass timestamps read back per completed epoch, aggregated per segment for the
-// profiler and the menu, and the timestamp dump.
+// profiler and the menu.
 // volk must precede every Vulkan header in this translation unit.
 #include <rhi_interop_vulkan.h>
 
 #include "RenderGraphRuntimeInternal.h"
 #include "State.h"
-
-namespace
-{
-	// RequestTimestampDump's: the completed epochs still to dump.
-	std::atomic<int> timestampDumps{ 0 };
-}
 
 void RenderGraphRuntime::Impl::Aggregate(CompletedEpoch& a_epoch)
 {
@@ -108,21 +102,6 @@ void RenderGraphRuntime::Impl::ReadCompletedEpoch(std::uint64_t a_frameNumber, c
 		}
 		logger::info("[ORG] completed frame {}: {} timestamp pairs read back ({} from kept recordings, {} on other queues, {} barrier batches), {:.6f} ms per tick",
 			a_frameNumber, timestamps.size(), replayed, otherQueue, barriers, toMs);
-	}
-	// RequestTimestampDump logs each graphics range of every epoch in GPU order.
-	if (timestampDumps.load(std::memory_order_relaxed) > 0 && timestampDumps.fetch_sub(1, std::memory_order_relaxed) > 0) {
-		std::vector<const org::runtime::CompletedTimestamp*> sorted;
-		for (const auto& timestamp : timestamps)
-			if (timestamp.queueKind == rhi::QueueKind::Graphics && timestamp.beginTick)
-				sorted.push_back(&timestamp);
-		std::ranges::sort(sorted, [](auto* a, auto* b) { return a->beginTick < b->beginTick || (a->beginTick == b->beginTick && a->endTick < b->endTick); });
-		const std::uint64_t origin = sorted.empty() ? 0 : sorted.front()->beginTick;
-		logger::info("[TSDUMP] frame {} ({}): {} graphics ranges of {} timestamp pairs", a_frameNumber,
-			segmentIndex < kSegments ? SegmentLabel(static_cast<Segment>(segmentIndex)) : "no fragment source's", sorted.size(), timestamps.size());
-		for (const auto* t : sorted)
-			logger::info("[TSDUMP] {:10.2f} {:10.2f} {:8.2f} k{} r{} o{} {}", double(t->beginTick - origin) * toMs * 1000.0,
-				double(t->endTick - origin) * toMs * 1000.0, double(t->endTick - t->beginTick) * toMs * 1000.0, static_cast<int>(t->kind),
-				t->replayed ? 1 : 0, t->occurrence, t->name);
 	}
 	if (segmentIndex >= kSegments)
 		return;
@@ -379,9 +358,4 @@ std::string RenderGraphRuntime::SegmentName(Segment a_segment)
 double RenderGraphRuntime::GpuMillisecondsPerTick() const
 {
 	return impl ? impl->msPerTick.load(std::memory_order_relaxed) : 0.0;
-}
-
-void RenderGraphRuntime::RequestTimestampDump(std::uint32_t a_epochs)
-{
-	timestampDumps.store(static_cast<int>(a_epochs), std::memory_order_relaxed);
 }

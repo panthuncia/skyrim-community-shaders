@@ -47,7 +47,6 @@ bool ScreenshotPasses::Crop(const Pixels& a_pixels, std::uint32_t a_x, std::uint
 #include "RenderGraph/GraphResources.h"
 #include "RenderGraph/RenderGraphRuntime.h"
 #include "RenderGraph/RunGate.h"
-#include "Snapshot/Publication.h"
 #include "State.h"
 
 #include <OpenRenderGraph/Host/GpuPoint.h>
@@ -76,7 +75,7 @@ namespace
 	// the copy's registration can take while programs still compile on a cold shader store.
 	constexpr std::uint64_t kPatience = 600;
 	constexpr std::chrono::seconds kPatienceTime{ 30 };
-	// Readback buffers for single captures. A burst asks for more (SetRing), since a readback takes about eight capture points.
+	// Readback buffers, so that a second capture can begin while the first is read back.
 	constexpr std::size_t kBuffers = 2;
 	constexpr std::size_t kNoBuffer = ~std::size_t(0);
 
@@ -89,8 +88,6 @@ namespace
 		ScreenshotPasses::OnPixels onPixels;
 		std::size_t buffer = kNoBuffer;
 		std::uint32_t width = 0, height = 0, rowPitch = 0;
-		std::uint32_t arraySlice = 0;  // the source's array slice: a cube face's
-		ScreenshotPasses::Frame frame;  // the render frame whose run copied it, set by the commit
 		bool taken = false;          // a run committed it, so the copy is in that run's recording
 		std::uint64_t takenAt = 0;
 		bool submitted = false;      // that run was submitted, so point is set
@@ -201,7 +198,7 @@ namespace
 			copy.texture = a_recording.Resolve(a_bindings.source).GetHandle();
 			copy.buffer = a_frame.shared->buffers[request->buffer]->GetAPIResource().GetHandle();
 			copy.mip = 0;
-			copy.arraySlice = request->arraySlice;
+			copy.arraySlice = 0;
 			copy.footprint = { 0, request->rowPitch, request->width, request->height, 1 };
 			a_recording.Commands().CopyTextureToBuffer(copy);
 		}
@@ -239,10 +236,6 @@ namespace
 			if (renderer && REX::W32::AsReal(renderer->GetRuntimeData().renderTargets[static_cast<std::size_t>(a_source.engineTarget)].texture) == a_source.texture)
 				return FrameAnchors::EngineTexture(FrameAnchors::Colour(static_cast<std::uint32_t>(a_source.engineTarget)));
 		}
-		// The water reflection cube is a declared engine target, which its faces' passes write.
-		if (a_source.cubeFace >= 0 && !a_source.cleanScene && RenderGraph::Engine::Targets::SetDeclared())
-			if (auto cube = FrameAnchors::EngineTexture(FrameAnchors::Cubemap(RE::RENDER_TARGETS_CUBEMAP::kREFLECTIONS)))
-				return cube;
 		// HDR Display's ORG passes write these, so use their import to order the copy after those writes.
 		if (auto hdr = HDRDisplayPasses::Get().ImportOf(a_source.texture))
 			return hdr;
@@ -258,7 +251,6 @@ struct ScreenshotPasses::Impl
 	std::uint64_t points = 0;
 	std::vector<std::shared_ptr<Request>> outstanding;  // taken, not read back yet
 	std::uint64_t built = 0;                            // the registration the client's passes were made for
-	std::size_t ring = kBuffers;                        // readback buffers SetSource makes (SetRing)
 
 	// The pre-UI clean scene: kFRAMEBUFFER's copy at the FrameGeneration anchor. Null when kFRAMEBUFFER had no texture at setup.
 	std::shared_ptr<CleanScene> clean;
@@ -322,12 +314,6 @@ namespace
 			}
 			request->taken = true;
 			request->takenAt = owner->points;
-			const auto& render = Snapshot::Render();
-			request->frame = { .present = globals::state->frameCount,
-				.renderFrame = render.frame,
-				.snapshot = Snapshot::CurrentId(),
-				.rendersOfSnapshot = render.rendersOfSnapshot,
-				.repeat = render.repeat };
 			owner->runs.Store(RenderGraph::RunGate::Current(), request);
 		};
 		// No executed callback: the next capture point takes the GPU point, which covers the run.
@@ -402,8 +388,7 @@ bool ScreenshotPasses::SetSource(const Source& a_source)
 	if (!bytes)
 		return false;
 	const auto rowPitch = (desc.Width * bytes + 255u) & ~255u;
-	if (source == shared.source && shared.width == desc.Width && shared.height == desc.Height && shared.texelBytes == bytes &&
-		shared.buffers.size() == state.ring)
+	if (source == shared.source && shared.width == desc.Width && shared.height == desc.Height && shared.texelBytes == bytes)
 		return true;
 	// The copy pass of the running build may still write the old buffers.
 	if (!state.outstanding.empty() || shared.armed)
@@ -415,8 +400,8 @@ bool ScreenshotPasses::SetSource(const Source& a_source)
 	shared.engineTarget = clean ? -1 : a_source.engineTarget;
 	shared.texelBytes = bytes;
 	shared.rowPitch = rowPitch;
-	shared.buffers.assign(state.ring, nullptr);
-	for (std::size_t i = 0; i < state.ring; ++i) {
+	shared.buffers.assign(kBuffers, nullptr);
+	for (std::size_t i = 0; i < kBuffers; ++i) {
 		shared.buffers[i] = org::Buffer::CreateShared(rhi::ContentLifetime::Transient, rhi::HeapType::Readback, std::uint64_t(rowPitch) * desc.Height);
 		if (!shared.buffers[i])
 			return false;
@@ -425,7 +410,7 @@ bool ScreenshotPasses::SetSource(const Source& a_source)
 	// A capture waits for the registration the next revision makes, and for its build.
 	shared.wantedSeen.Observe(++shared.wanted);
 	logger::info("[ORG] Screenshot: the copy now reads {} ({}x{}, {} bytes a texel) into {} buffers; its registration and build switch in before the next capture copies",
-		clean ? "the clean scene" : (a_source.importName ? a_source.importName : "the source"), desc.Width, desc.Height, bytes, state.ring);
+		clean ? "the clean scene" : (a_source.importName ? a_source.importName : "the source"), desc.Width, desc.Height, bytes, kBuffers);
 	return true;
 }
 
@@ -457,22 +442,7 @@ namespace
 	}
 }
 
-void ScreenshotPasses::SetRing(std::size_t a_buffers)
-{
-	if (impl)
-		impl->ring = std::max(impl->ring, a_buffers);
-}
-
-bool ScreenshotPasses::Ready(const Source& a_source)
-{
-	if (!impl || !IsActive() || !(a_source.cleanScene ? HasFreshCleanScene() : a_source.texture != nullptr))
-		return false;
-	auto& state = *impl;
-	return SetSource(a_source) && CopyBuilt(*state.shared) && !state.shared->armed && state.outstanding.empty() &&
-	       FrameAnchors::Place(kClientId).built;
-}
-
-ScreenshotPasses::Taken ScreenshotPasses::Capture(const Source& a_source, OnPixels a_onPixels, bool a_burst)
+ScreenshotPasses::Taken ScreenshotPasses::Capture(const Source& a_source, OnPixels a_onPixels)
 {
 	if (!(a_source.cleanScene ? HasFreshCleanScene() : a_source.texture != nullptr) || !a_onPixels || !IsActive())
 		return Taken::Unsupported;
@@ -480,11 +450,10 @@ ScreenshotPasses::Taken ScreenshotPasses::Capture(const Source& a_source, OnPixe
 	auto& shared = *state.shared;
 	// Every capture in flight ends, read back or lost, so a busy graph takes this one later.
 	const bool inFlight = shared.armed || !state.outstanding.empty();
-	// A burst logs the frames it skips itself.
 	if (!SetSource(a_source)) {
 		if (inFlight)
 			return Taken::Busy;
-		if (!a_burst && !std::exchange(state.importWarned, true))
+		if (!std::exchange(state.importWarned, true))
 			logger::warn("[ORG] Screenshot: the capture source cannot be imported into the graph");
 		return Taken::Unsupported;
 	}
@@ -502,13 +471,11 @@ ScreenshotPasses::Taken ScreenshotPasses::Capture(const Source& a_source, OnPixe
 	request->width = shared.width;
 	request->height = shared.height;
 	request->rowPitch = shared.rowPitch;
-	request->arraySlice = a_source.cubeFace >= 0 ? static_cast<std::uint32_t>(a_source.cubeFace) : 0u;
 	shared.armed = request;
 	state.outstanding.push_back(request);
 	// Otherwise taken at a later capture point.
 	TryTake(shared);
-	if (!a_burst)
-		logger::info("[ORG] Screenshot: capture {} {}", request->id, request->taken ? "copied on the render graph" : "waits for a run that holds its copy");
+	logger::info("[ORG] Screenshot: capture {} {}", request->id, request->taken ? "copied on the render graph" : "waits for a run that holds its copy");
 	return Taken::Yes;
 }
 
@@ -554,7 +521,6 @@ void ScreenshotPasses::Poll()
 		pixels.rowPitch = request->rowPitch;
 		pixels.width = request->width;
 		pixels.height = request->height;
-		pixels.frame = request->frame;
 		const auto size = std::size_t(request->rowPitch) * request->height;
 		pixels.data.resize(size);
 		std::memcpy(pixels.data.data(), mapped, size);

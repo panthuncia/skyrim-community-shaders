@@ -382,9 +382,6 @@ namespace RenderGraph::Frame::Vars
 	* one name get two variables. Matches CS::SettingRegistry::RaiseHook.
 	*/
 	void RaiseSetting(std::uint32_t a_settingId, std::string_view a_name, const void* a_bytes, std::size_t a_size);
-
-	/** @brief Logs the "[ORG] variables:" line, events per variable in the window and the session, and resets the window. */
-	void LogStats();
 }
 
 template <>

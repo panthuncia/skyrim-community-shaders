@@ -71,9 +71,6 @@ namespace RenderGraph::Frame::Revision
 					if (const auto texture = input.texture.lock(); texture && !a_coordinator.textureRequests.contains(texture->Key()))
 						a_coordinator.textureRequests[texture->Key()] = std::move(input);
 			}
-			const std::lock_guard lock(a_coordinator.statsMutex);
-			++a_coordinator.window.superseded;
-			++a_coordinator.session.superseded;
 		}
 
 		/** @brief How many shader-visible views of two versions have the same slot, and how many don't. */
@@ -214,8 +211,7 @@ namespace RenderGraph::Frame::Revision
 				const Boundary::Caller caller("revision");
 				// The frame reads the variables of the revision it runs, and takes what their changes made outside the frame.
 				Vars::Lane::Adopt(adoptedInputs->variables);
-				a_coordinator.markAdoptedVariables.store(adoptedInputs->variables->Serial(), std::memory_order_release);
-				a_coordinator.markRevision.store(revision->serial, std::memory_order_release);
+				a_coordinator.adoptedSerial.store(revision->serial, std::memory_order_release);
 				if (inputWaits)
 					for (const auto& adopt : inputWaits->adopt)
 						adopt();
@@ -288,23 +284,7 @@ namespace RenderGraph::Frame::Revision
 				if (const auto it = a_coordinator.extents.find(revision->twins[i]);
 					it != a_coordinator.extents.end() && it->second.extent == revision->to[i] && it->second.renew == revision->renews[i])
 					a_coordinator.extents.erase(it);
-			const auto members = revision->recordings ? FrameAnchors::RevisionMembers(*revision->recordings) : std::vector<std::string>{};
 			const std::uint64_t inputFrames = a_frame > revision->firstInput ? a_frame - revision->firstInput : 0;
-			const std::uint32_t bufferCount = buffers ? static_cast<std::uint32_t>(buffers->buffers.size()) : 0;
-			{
-				const std::lock_guard lock(a_coordinator.statsMutex);
-				for (auto* stats : { &a_coordinator.window, &a_coordinator.session }) {
-					++stats->adopted;
-					stats->builds += stagedEpochs.size();
-					stats->buffers += bufferCount;
-					stats->variableRevisions += revision->changedVariables.empty() ? 0 : 1;
-					stats->maxMembers = (std::max)(stats->maxMembers, static_cast<std::uint32_t>(members.size()));
-					stats->maxRecordings = (std::max)(stats->maxRecordings, revision->recordingCount);
-					stats->maxBuilds = (std::max)(stats->maxBuilds, static_cast<std::uint32_t>(stagedEpochs.size()));
-					stats->inputFrames.Note(inputFrames);
-					stats->fragmentsWithRevision += fragmentCount;
-				}
-			}
 			if (++a_coordinator.adoptedLines <= 64 || a_coordinator.adoptedLines % 100 == 0) {
 				std::string twins;
 				for (std::size_t i = 0; i < revision->twins.size(); ++i)
@@ -318,7 +298,7 @@ namespace RenderGraph::Frame::Revision
 					for (const auto& entry : buffers->buffers)
 						bufferNames += fmt::format("{}{}", bufferNames.empty() ? "" : ", ", entry.name);
 				std::string stages;
-				for (const auto& member : members)
+				for (const auto& member : revision->recordings ? FrameAnchors::RevisionMembers(*revision->recordings) : std::vector<std::string>{})
 					stages += fmt::format("{}{}", stages.empty() ? "" : ", ", member);
 				std::string others;
 				for (const auto epoch : revision->others)
@@ -542,9 +522,6 @@ namespace RenderGraph::Frame::Revision
 						revision.sourceMembers |= 1u << s;
 				if (!revision.needs.empty())
 					FrameAnchors::RequireBuilds(*revision.recordings, revision.needs);
-				const std::lock_guard lock(a_coordinator.statsMutex);
-				++a_coordinator.window.prepared;
-				++a_coordinator.session.prepared;
 			} else if (const auto slots = ChangedSlots(revision, held); !slots.empty()) {
 				// Builds may change which graphs declare the slots, so the closure is taken again until adoption.
 				FrameAnchors::AddRevisionMembers(*revision.recordings, revision.host->EpochsDeclaring(slots), revision.others);
@@ -554,11 +531,6 @@ namespace RenderGraph::Frame::Revision
 			// A staged build found first is a new input: drops before it are not starvation.
 			if (progress.newBuilds)
 				a_coordinator.revisionWatch.NoteInput();
-			if (progress.askedAgain) {
-				const std::lock_guard lock(a_coordinator.statsMutex);
-				a_coordinator.window.askedAgain += progress.askedAgain;
-				a_coordinator.session.askedAgain += progress.askedAgain;
-			}
 			// Recordings dropped and asked again with no new input since are the revision's misses.
 			if (!progress.ready)
 				for (std::uint32_t i = 0; i < progress.askedAgain; ++i)

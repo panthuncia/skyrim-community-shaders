@@ -35,7 +35,6 @@
 #include "RenderGraph/RasterProgram.h"
 #include "RenderGraph/RenderGraphRuntime.h"
 #include "RenderGraph/ShaderBindings.h"
-#include "RenderGraph/Testing/GraphFrames.h"
 #include "Snapshot/Holders.h"
 #include "Snapshot/Publication.h"
 
@@ -44,7 +43,6 @@
 #include <Render/RunSlots.h>
 #include <RenderPasses/Base/TypedRenderGraphPass.h>
 
-#include <atomic>
 #include <cstring>
 #include <memory>
 #include <vector>
@@ -117,7 +115,6 @@ namespace DCLF::Integrations::InteriorSun::WindowEntries
 			std::uint32_t width = 0;
 			std::uint32_t height = 0;
 			std::uint32_t maps = 0;
-			std::uint64_t frame = 0;
 		};
 
 		/** @brief Made at setup, read by the passes and the commit. */
@@ -130,8 +127,6 @@ namespace DCLF::Integrations::InteriorSun::WindowEntries
 			RenderGraph::Programs::Fixed<RasterProgram> initD24;
 			RenderGraph::Programs::Fixed<RasterProgram> initD32;
 			org::RunSlots<RunData> runs;
-			// The last frame whose entries were recorded. Written where the pass records, read by the next commit.
-			mutable std::atomic<std::uint64_t> drawnFrame{ 0 };
 		};
 		std::shared_ptr<Resources> resources;
 
@@ -308,7 +303,6 @@ namespace DCLF::Integrations::InteriorSun::WindowEntries
 			// Until the revision that makes the maps is adopted they are one texel, so nothing can draw and the sun is not shut in.
 			const bool made = Vars::Adopted(Vars::InteriorSunWindows());
 			Extensions::SetSunWindowMapsPending((panes != 0 && !made) || (openings.wanted && !openings.ready));
-			RenderGraph::TestSupport::GraphFrames::Note("cs.interior-sun.window-entries", resources->drawnFrame.load(std::memory_order_relaxed));
 			if (panes != panesSeen) {
 				panesSeen = panes;
 				logger::info("[DCLF] interior sun: {} window panes in the scene", panes);
@@ -337,7 +331,6 @@ namespace DCLF::Integrations::InteriorSun::WindowEntries
 			data->openings = std::move(openings.draws);
 			data->width = EntrySize(shape.size.width);
 			data->height = EntrySize(shape.size.height);
-			data->frame = a_commit.frame;
 			const std::uint32_t placements = FrameValues::Get().PlacementsIndex();
 			data->panes.reserve(panes);
 			const char* skipped = nullptr;
@@ -454,8 +447,6 @@ namespace DCLF::Integrations::InteriorSun::WindowEntries
 				if (!program || !erase || !opening)
 					return;
 				const RenderGraph::BufferRef viewBlocks = SceneRenderer::Draws::RecordingBufferRef(a_recording, a_bindings.viewBlocks);
-				if (viewBlocks)
-					a_frame.resources->drawnFrame.store(run->frame, std::memory_order_relaxed);
 				RasterProgram::PassRun passes(a_recording);
 				for (std::uint32_t c = 0; c < run->maps; ++c) {
 					const auto& cascade = run->cascades[c];

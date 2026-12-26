@@ -12,9 +12,9 @@
 */
 namespace EngineZones
 {
-	/** @brief Installs the counted call sites when asked for, and registers the detectors' exit report. Call after every other hook is installed. */
+	/** @brief Installs the counted call sites when asked for, and the detectors' report at exit. Call after every other hook is installed. */
 	void Install();
 
-	/** @brief Logs the call-site table (under CS_SNAPSHOT_DETECT=1) and writes its summary to the test status. a_when names the moment. */
+	/** @brief Logs the call-site table (under CS_SNAPSHOT_DETECT=1). a_when names the moment. */
 	void Report(const char* a_when);
 }

@@ -6,7 +6,6 @@
 #include "RenderGraph/Native/RenderThread.h"
 #include "Render/Runtime/LateRecordingThread.h"
 #include "Utils/Switches.h"
-#include "Testing/Testing.h"
 
 #include <algorithm>
 #include <array>
@@ -140,7 +139,7 @@ namespace Snapshot::EngineReads
 			if (t_frameStartDepth)
 				frameStart.fetch_add(1, std::memory_order_relaxed);
 #ifndef CS_RELEASE_PROFILE
-			if (!t_uiDepth && Misplaced() && !misplaced.fetch_add(1, std::memory_order_relaxed)) [[unlikely]]
+			if (!t_uiDepth && Misplaced() && !misplaced.exchange(true, std::memory_order_relaxed)) [[unlikely]]
 				WarnMisplaced(*this);
 #endif
 		}
@@ -246,6 +245,8 @@ namespace Snapshot::EngineReads
 
 	void Report(const char* a_when)
 	{
+		if (!Logging())
+			return;
 		std::array<std::uint64_t, kKinds> frames{};
 		for (std::uint32_t k = 0; k < kKinds; ++k)
 			frames[k] = g_frames[k].load(std::memory_order_relaxed);
@@ -298,47 +299,6 @@ namespace Snapshot::EngineReads
 		};
 		const auto categories = [&](const Totals& a_t) { return byCategories(a_t.worldBy); };
 
-		nlohmann::json features = nlohmann::json::object();
-		for (const auto& [name, t] : byFeature)
-			if (t.live)
-				features[name] = { { "live", t.live }, { "world_per_frame", t.world / worldFrames } };
-		nlohmann::json byCategory = nlohmann::json::object();
-		for (std::size_t c = 0; c < all.worldBy.size(); ++c)
-			byCategory[kCategoryNames[c]] = all.worldBy[c] / worldFrames;
-		// The render halves count only native world frames (RecordFrame and the Present hook run in world frames there).
-		nlohmann::json halves = nlohmann::json::object();
-		constexpr std::array<const char*, kHalves> kHalfKeys{ "record", "frame_end" };
-		for (std::uint32_t h = 0; h < kHalves; ++h) {
-			nlohmann::json half = nlohmann::json::object();
-			nlohmann::json game = nlohmann::json::object();
-			for (std::size_t c = 0; c < all.halfBy[h].size(); ++c) {
-				half[kCategoryNames[c]] = all.halfBy[h][c] / worldFrames;
-				game[kCategoryNames[c]] = all.halfGameBy[h][c] / worldFrames;
-			}
-			half["game_mutated"] = game;
-			halves[kHalfKeys[h]] = half;
-		}
-		// Live reads of the game's camera in native's record half: each one is a render-side reader of the wrong camera.
-		nlohmann::json cameraReads = nlohmann::json::array();
-		for (const auto& row : rows)
-			if (row.site->object == Object::Camera)
-				if (const auto n = row.site->half[static_cast<std::size_t>(Half::Record)].load(std::memory_order_relaxed))
-					cameraReads.push_back({ { "site", fmt::format("{}:{}", row.path, row.site->where.line()) }, { "per_world_frame", n / worldFrames } });
-		nlohmann::json misplacedReads = nlohmann::json::array();
-		for (const auto& row : rows)
-			if (const auto n = row.site->misplaced.load(std::memory_order_relaxed))
-				misplacedReads.push_back({ { "site", fmt::format("{}:{}", row.path, row.site->where.line()) },
-					{ "object", kObjectNames[static_cast<std::size_t>(row.site->object)] }, { "tag", kCategoryNames[static_cast<std::size_t>(row.site->category)] },
-					{ "reads", n } });
-		nlohmann::json kinds = nlohmann::json::object();
-		for (std::uint32_t k = 0; k < kKinds; ++k)
-			kinds[kKindKeys[k]] = frames[k];
-		::Testing::SetReport("engine_reads", { { "mode", RenderGraph::Frame::Driver::ModeName() }, { "frames", kinds }, { "sites", rows.size() }, { "live", all.live },
-												 { "captured", all.captured }, { "ui_frame", all.ui }, { "frame_start", all.frameStart }, { "world_per_frame", all.world / worldFrames }, { "world_per_frame_by_category", byCategory },
-												 { "render_half_per_world_frame", halves }, { "camera_record_reads", cameraReads }, { "misplaced_reads", misplacedReads }, { "features", features } });
-
-		if (!Logging())
-			return;
 		logger::info(
 			"[Snapshot] live engine reads {} ({}; frames: world {}, frozen world {}, main menu {}, loading {}, bink {}): {} live reads at {} sites, {} on the render "
 			"thread; {} captured; per world frame {:.1f} ({})",

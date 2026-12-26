@@ -5,7 +5,6 @@
 #include "CrashDump.h"
 #include "Globals.h"
 #include "ShaderCache.h"
-#include "Testing/Testing.h"
 #include "RenderGraph/RenderGraphRuntime.h"
 #include "RenderGraph/Native/Native.h"
 #include <OpenRenderGraph/Host/GraphHostClass.h>
@@ -391,8 +390,6 @@ namespace HangWatchdog
 				}
 				++reports;
 				Report(stalledMs);
-				// A test run ends here with the outcome hang.
-				Testing::ReportHang(stalledMs / 1000.0);
 			}
 		}
 	}

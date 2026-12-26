@@ -213,9 +213,6 @@ namespace DCLF
 			std::uint64_t nextSerial = 0;
 			// Imports that read a graph texture's own image, by its ID. ORG's moves reach them through FollowMovedTextures.
 			ankerl::unordered_dense::map<std::uint64_t, std::vector<std::weak_ptr<Entry>>> byTexture;
-			// Superseded imports of streamed windows, for DescribeSuperseded. Expired ones go when it doubles.
-			std::vector<std::weak_ptr<Entry>> oldWindows;
-			std::size_t oldWindowsPruneAt = 256;
 			// Superseded views, oldest first, covering [logEnd - log.size(), logEnd).
 			std::deque<ID3D11ShaderResourceView*> log;
 			std::uint64_t logEnd = 0;
@@ -246,7 +243,7 @@ namespace DCLF
 			std::uint64_t serial = 0;  // its entry in Importer::waiting
 			std::chrono::steady_clock::time_point queued = std::chrono::steady_clock::now();
 		};
-		struct Entry : std::enable_shared_from_this<Entry>
+		struct Entry
 		{
 			winrt::com_ptr<ID3D11ShaderResourceView> view;
 			rhi::ResourcePtr image;
@@ -528,13 +525,6 @@ namespace DCLF
 				return;
 			if (const auto found = a_registry.entries.find(a_entry.key); found != a_registry.entries.end() && found->second.serial == a_entry.serial)
 				a_registry.entries.erase(found);
-			if (a_entry.graphWindow) {
-				if (a_registry.oldWindows.size() >= a_registry.oldWindowsPruneAt) {
-					std::erase_if(a_registry.oldWindows, [](const auto& a_old) { return a_old.expired(); });
-					a_registry.oldWindowsPruneAt = std::max<std::size_t>(256, a_registry.oldWindows.size() * 2);
-				}
-				a_registry.oldWindows.push_back(a_entry.weak_from_this());
-			}
 			LogChanged(a_registry, a_entry.key);
 		}
 
@@ -1742,49 +1732,6 @@ namespace DCLF
 	std::uint32_t GpuTextures::ImportedIndex(const void* a_owner)
 	{
 		return a_owner ? static_cast<const Impl::Entry*>(a_owner)->index : kInvalid;
-	}
-
-	std::string GpuTextures::DescribeSuperseded() const
-	{
-		const auto registry = impl->registry.Load();
-		if (!registry)
-			return {};
-		std::map<std::uint32_t, std::uint32_t> counts;
-		std::uint32_t total = 0;
-		std::map<std::string, std::uint32_t> windows;
-		std::vector<winrt::com_ptr<ID3D11ShaderResourceView>> shells;  // of the replaced windows, a few to name
-		{
-			std::scoped_lock lock(registry->mutex);
-			for (const auto& weak : registry->oldWindows)
-				if (const auto entry = weak.lock()) {
-					++windows[SourceName(entry->sourceTag)];
-					if (shells.size() < 8)
-						shells.push_back(entry->view);
-				}
-		}
-		std::string names;
-		for (const auto& shell : shells) {
-			std::string path;
-			std::uint32_t resident = 0, wanted = 0;
-			TextureStreaming::Describe(shell.get(), path, resident, wanted);
-			names += std::format("\n    {}: {}", path, TextureStreaming::DescribeState(shell.get()));
-		}
-		std::scoped_lock lock(registry->mutex);
-		for (const auto& [id, entries] : registry->byTexture) {
-			for (const auto& weak : entries) {
-				if (const auto entry = weak.lock(); entry && entry->superseded.load(std::memory_order_acquire)) {
-					++counts[entry->sourceTag];
-					++total;
-				}
-			}
-		}
-		std::string text = std::format("{} alive, by first requester's tag:", total);
-		for (const auto& [tag, count] : counts)
-			text += std::format(" {}={}", tag, count);
-		text += "; streamed windows replaced and still held:";
-		for (const auto& [name, count] : windows)
-			text += std::format(" {} first asked for by {},", count, name);
-		return text + names;
 	}
 
 	GpuTextures::ImportTimes GpuTextures::TakeImportTimes()

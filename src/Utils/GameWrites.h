@@ -17,7 +17,7 @@ namespace GameThread
 	{
 		/**
 		* Always queued: it runs on the main thread at the next main tick (after Main::Update's frame-job wait, before the next
-		* update's game logic and sky update). For writes made from the ImGui frame, the render side and the test runner.
+		* update's game logic and sky update). For writes made from the ImGui frame and the render side.
 		*/
 		kMainTick,
 		/**
@@ -83,10 +83,9 @@ enum class GameWrite : std::uint8_t
 	kSkySyncWorldspaces,
 	// The render graph.
 	kScreenSizeAfterResize,
-	// The menu's and the test runner's commands.
+	// The menu's commands.
 	kTestConditions,
 	kDevelopmentConditions,
-	kTestCommand,
 
 	kCount
 };

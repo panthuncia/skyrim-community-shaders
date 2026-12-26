@@ -19,7 +19,6 @@
 #include "EnginePorts/CodeCheck.h"
 #include "RenderGraph/Frame/FrameDriver.h"
 #include "Snapshot/Publication.h"
-#include "Testing/Testing.h"
 #include "TextureStreaming/Streamer.h"
 
 #include <algorithm>
@@ -68,18 +67,6 @@ namespace SceneRenderer::LoadHold
 		bool mistHideArg = false;
 		void PostMistEnd();
 
-		void StoreState(HoldState a_state)
-		{
-			state.store(a_state, std::memory_order_release);
-			Testing::Holds::SetLoad(a_state != HoldState::Idle);
-		}
-
-		HoldState ExchangeState(HoldState a_state)
-		{
-			const auto previous = state.exchange(a_state, std::memory_order_acq_rel);
-			Testing::Holds::SetLoad(a_state != HoldState::Idle);
-			return previous;
-		}
 		// A re-entry that ended at a stall does not start again until a frame without its condition.
 		bool reentryBlocked = false;
 		bool reentryThisFrame = false;
@@ -220,7 +207,7 @@ namespace SceneRenderer::LoadHold
 			SceneCoverage::Want(true);
 			withMenu.store(menu, std::memory_order_relaxed);
 			// Without a menu the main thread renders next, so hold the presents now.
-			StoreState(menu ? HoldState::Closing : HoldState::Holding);
+			state.store(menu ? HoldState::Closing : HoldState::Holding, std::memory_order_release);
 			logger::info("[DCLF] load hold: started ({})", menu ? "the loading menu kept open" : "no loading menu: the presents held, the last frame stays on screen");
 			return menu;
 		}
@@ -230,7 +217,7 @@ namespace SceneRenderer::LoadHold
 		{
 			// The new load shows the Mist Menu again, so drop the last one's kept end.
 			mistEndKept.store(MistEnd::None, std::memory_order_relaxed);
-			if (ExchangeState(HoldState::Idle) != HoldState::Idle)
+			if (state.exchange(HoldState::Idle, std::memory_order_acq_rel) != HoldState::Idle)
 				logger::info("[DCLF] load hold: a load began during the hold, which ends ({} frames, {:.0f} ms)", hold.frames, MillisecondsSince(hold.start));
 		}
 
@@ -298,12 +285,12 @@ namespace SceneRenderer::LoadHold
 				reentryBlocked = true;
 			if (menu && MenuOpenInFrame()) {
 				// The menu closes at the UI's next pass over its messages.
-				StoreState(HoldState::Releasing);
+				state.store(HoldState::Releasing, std::memory_order_release);
 				if (auto* queue = RE::UIMessageQueue::GetSingleton())
 					queue->AddMessage(RE::BSFixedString(RE::LoadingMenu::MENU_NAME), RE::UI_MESSAGE_TYPE::kHide, nullptr);
 				PostMistEnd();
 			} else {
-				StoreState(HoldState::Idle);
+				state.store(HoldState::Idle, std::memory_order_release);
 				PostMistEnd();
 			}
 			hold.actorsWithout3DLast = ActorsWithout3DInFrame();
@@ -515,20 +502,6 @@ namespace SceneRenderer::LoadHold
 
 	bool Active() { return state.load(std::memory_order_acquire) == HoldState::Holding; }
 
-	std::string DescribeWaiting()
-	{
-		const auto* publication = Scene::FrameView::Get().InstalledPublication();
-		if (!publication)
-			return "no installed publication";
-		const auto imports = DCLF::GpuTextures::Get().GetStats();
-		const auto streaming = TextureStreaming::GetStats();
-		return fmt::format(
-			"publication {} (committed at scene frame {}, settled {}), objects waiting: {}; imports pending {}, answered {}; streamed textures {}, with a "
-			"window {}, graph windows {}, load failures {}",
-			publication->sequence, publication->commitFrame, publication->settled, WaitingText(publication), imports.requestsPending, imports.requestsAnswered,
-			streaming.textures, streaming.withWindow, streaming.graphWindows, streaming.loadFailures);
-	}
-
 	bool MenuHeld()
 	{
 		const auto now = state.load(std::memory_order_acquire);
@@ -574,7 +547,7 @@ namespace SceneRenderer::LoadHold
 			SceneCoverage::Want(true);
 			hold.loadEpoch = a_frame ? a_frame->loadEpoch : Snapshot::LoadEpoch();
 			withMenu.store(false, std::memory_order_relaxed);
-			StoreState(HoldState::Holding);
+			state.store(HoldState::Holding, std::memory_order_release);
 			logger::info("[DCLF] load hold: started (a re-entry: {}): the presents held, the last frame stays on screen", a_why);
 		}
 		NoteHeld(View::Shadow);
@@ -640,8 +613,7 @@ namespace SceneRenderer::LoadHold
 		if (now == HoldState::Closing) {
 			CommitSharedPieces();
 			hold.firstSequence = SceneCapture::NextSequence();
-			StoreState(HoldState::Holding);
-			Testing::Holds::Set("dclf:load-hold-world", true);
+			state.store(HoldState::Holding, std::memory_order_release);
 			logger::info("[DCLF] load hold: the world's first frame under the kept loading menu, {:.0f} ms after the load's end", MillisecondsSince(hold.start));
 		}
 	}
@@ -713,7 +685,7 @@ namespace SceneRenderer::LoadHold
 		const auto now = state.load(std::memory_order_acquire);
 		if (now == HoldState::Releasing) {
 			if (!MenuOpenInFrame())
-				StoreState(HoldState::Idle);
+				state.store(HoldState::Idle, std::memory_order_release);
 			return;
 		}
 		const bool reentry = std::exchange(reentryThisFrame, false);

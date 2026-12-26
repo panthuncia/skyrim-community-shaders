@@ -668,10 +668,9 @@ const GrassCollision::Block& GrassCollision::PresentedBlock(const Block& a_block
 		track.EndFeed();
 		Snapshot::PresentationClock::NoteHeld(Snapshot::PresentationClock::Held::Grass, track.Size());
 	}
-	// The presentation measurement: the centre of the player's and the watched NPC's bodies, drawn and newest.
-	const std::uint32_t watched = StallProbe::On() ? StallProbe::WatchedNpc() : 0u;
+	// The presentation measurement: the centre of the player's bodies, drawn and newest.
 	const auto probe = [&](const RE::FormID a_formID, std::size_t a_first, std::size_t a_end, const float* a_drawn) {
-		if (!StallProbe::On() || a_end <= a_first || (a_formID != 0x14 && (!watched || a_formID != watched)))
+		if (!StallProbe::On() || a_end <= a_first || a_formID != 0x14)
 			return;
 		RE::NiPoint3 drawn{}, newest{};
 		for (std::size_t k = a_first; k < a_end; ++k) {
@@ -681,9 +680,8 @@ const GrassCollision::Block& GrassCollision::PresentedBlock(const Block& a_block
 			drawn += v ? RE::NiPoint3(v[0] - eye.x, v[1] - eye.y, v[2] - eye.z) : RE::NiPoint3(shape.x, shape.y, shape.z);
 		}
 		const float n = static_cast<float>(a_end - a_first);
-		const bool player = a_formID == 0x14;
-		StallProbe::OnDrawnPoint(player ? StallProbe::WatchedPoint::PlayerGrass : StallProbe::WatchedPoint::NpcGrass, drawn / n + eye);
-		StallProbe::OnDrawnPoint(player ? StallProbe::WatchedPoint::PlayerGrassNewest : StallProbe::WatchedPoint::NpcGrassNewest, newest / n + eye);
+		StallProbe::OnDrawnPoint(StallProbe::WatchedPoint::PlayerGrass, drawn / n + eye);
+		StallProbe::OnDrawnPoint(StallProbe::WatchedPoint::PlayerGrassNewest, newest / n + eye);
 	};
 	bool any = false;
 	for (std::size_t b = 0; b < a_block.boxes.size(); ++b) {

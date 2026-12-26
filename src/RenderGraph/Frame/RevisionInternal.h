@@ -267,31 +267,6 @@ namespace RenderGraph::Frame::Revision
 			bool stuckLogged = false;
 		};
 
-		/** @brief Counts of small values: exact up to the last bucket, which holds the rest. */
-		struct ValueCounts
-		{
-			std::array<std::uint32_t, 256> counts{};
-			std::uint64_t total = 0;
-			std::uint64_t highest = 0;
-
-			void Note(std::uint64_t a_value)
-			{
-				++counts[(std::min)(a_value, static_cast<std::uint64_t>(counts.size() - 1))];
-				++total;
-				highest = (std::max)(highest, a_value);
-			}
-		};
-
-		struct RevisionStats
-		{
-			std::uint64_t prepared = 0, adopted = 0, superseded = 0, askedAgain = 0, builds = 0, buffers = 0, variableRevisions = 0;
-			std::uint32_t maxMembers = 0, maxRecordings = 0, maxBuilds = 0;
-			ValueCounts inputFrames;
-			// Fragments: adopted alone, adopted with a revision, and dropped by FragmentDrop.
-			std::uint64_t fragmentsAlone = 0, fragmentsWithRevision = 0;
-			std::array<std::uint64_t, 4> fragmentsDropped{};
-		};
-
 		/** @brief A registered fragment source and where its fragments stand. */
 		struct SourceState
 		{
@@ -378,15 +353,10 @@ namespace RenderGraph::Frame::Revision
 			std::uint64_t adoptedLines = 0;
 			// Which frame placements follow from a size change. Only where the driver needs its slots kept.
 			org::runtime::SizeChangeMoves sizeMoves;
-			// Mark's values, any thread.
-			std::atomic<std::uint64_t> markRevision{ 0 }, markAdoptedVariables{ 0 }, markTakenVariables{ 0 };
+			std::atomic<std::uint64_t> adoptedSerial{ 0 };  // AdoptedSerial's
 			// The input producers by variable name (RegisterInputProducer).
 			std::mutex producerMutex;
 			std::map<std::string, InputProducer, std::less<>> producers;
-			// The census, read by LogStats on any thread.
-			std::mutex statsMutex;
-			RevisionStats window;
-			RevisionStats session;
 		};
 
 		/** @brief The coordinator. Never destroyed. */
@@ -403,7 +373,7 @@ namespace RenderGraph::Frame::Revision
 		std::vector<std::uint32_t> ReshapeClosure(const PreparedRevision& a_revision);
 		bool FragmentOnReshapeBuilds(const PreparedRevision& a_revision, const Fragment& a_fragment);
 		bool AttachLayoutBuilds(Coordinator& a_coordinator, PreparedRevision& a_revision, std::string& a_why);
-		bool AttachFragmentBuilds(Coordinator& a_coordinator, SourceState& a_state, Fragment& a_fragment);
+		bool AttachFragmentBuilds(SourceState& a_state, Fragment& a_fragment);
 		void SetFragment(org::async::RevisionAssembler::Draft& a_draft, FragmentSourceId a_source, const Fragment& a_fragment);
 		void InstallFragment(SourceState& a_state, const Fragment& a_fragment);
 		bool AdoptAlone(Coordinator& a_coordinator, FragmentSourceId a_source, std::optional<Fragment>& a_fragment);

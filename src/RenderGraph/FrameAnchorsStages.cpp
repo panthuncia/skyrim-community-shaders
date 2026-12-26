@@ -38,7 +38,6 @@
 #include "RenderGraph/RunGate.h"
 #include "RenderGraph/SharedConstants.h"
 #include "Snapshot/EngineReads.h"
-#include "RenderGraph/Testing/GraphFrames.h"
 #include "Utils/Hash.h"
 #include "Utils/Switches.h"
 
@@ -150,7 +149,7 @@ namespace FrameAnchors
 			const auto* data = a_recording && a_recording->revision ? a_recording->revision->Get<SegmentHostData>() : nullptr;
 			if (!data || !data->versions)
 				return 0;
-			return data->versionsSerial != RenderGraph::Frame::Revision::Mark().revision ? data->versionsSerial : 0;
+			return data->versionsSerial != RenderGraph::Frame::Revision::AdoptedSerial() ? data->versionsSerial : 0;
 		}
 
 		/**
@@ -689,7 +688,6 @@ namespace FrameAnchors
 					ZoneText(client.id.data(), client.id.size());
 					if (client.commit)
 						client.commit(a_point);
-					RenderGraph::TestSupport::GraphFrames::Note(client.id, frame.frame);
 				}
 				a_state.tapInstance = 0;
 				a_state.commitStage = kDeclared;

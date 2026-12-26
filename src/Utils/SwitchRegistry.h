@@ -2,7 +2,7 @@
 
 // Every switch the game knows: one table (SwitchTable.h), plus the switches DCLF's features register. Every read through
 // Switches is checked against it, so a switch no one listed shows up in the log, and Release builds ignore the rows that are
-// lab tests.
+// tests.
 
 #include <cstdint>
 #include <string_view>

@@ -263,11 +263,6 @@ public:
 	* new ShaderGeneration adopts the rebuilt graphs (RenderGraph/PipelineVersions.h).
 	*/
 	static void RequestShaderReload(std::string_view a_changedFile = {}, bool a_force = false);
-	/** @brief Any thread. No defines reload is being asked for, no reload runs, and the frames bind the newest pipeline versions. */
-	static bool DefinesReloadSettled();
-	/** @brief Any thread: the next a_epochs completed epochs log each graphics timestamp range in GPU order ("[TSDUMP]"). */
-	static void RequestTimestampDump(std::uint32_t a_epochs);
-
 	/** @brief Wraps a materialized graph-owned buffer as a D3D11 buffer (DEFAULT usage, no CPU access). */
 	winrt::com_ptr<ID3D11Buffer> WrapBuffer(org::Resource& a_buffer, const D3D11_BUFFER_DESC& a_desc);
 

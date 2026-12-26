@@ -2,8 +2,7 @@
 
 #if !defined(CS_RELEASE_PROFILE)
 
-#	include "Testing/Testing.h"
-
+#	include <cstdlib>
 #	include <string>
 #	include <string_view>
 
@@ -33,8 +32,8 @@ namespace NativeHooks
 			}
 			std::size_t declared = 0;
 			std::size_t ran = 0;
-			auto missed = nlohmann::json::array();
-			auto notSeen = nlohmann::json::object();
+			std::size_t missed = 0;
+			std::size_t notSeen = 0;
 			for (const auto* entry = declaredHooks.load(std::memory_order_acquire); entry; entry = entry->next) {
 				++declared;
 				if (entry->fired.load(std::memory_order_relaxed)) {
@@ -43,15 +42,14 @@ namespace NativeHooks
 				}
 				const auto name = HookName(*entry->hook);
 				if (entry->when) {
-					notSeen[name] = entry->when;
+					++notSeen;
 					logger::info("[Native hooks] {} did not run; it runs with: {}", name, entry->when);
 				} else {
-					missed.push_back(name);
+					++missed;
 					logger::warn("[Native hooks] {} is declared as reached in native, but never ran while the world was drawn", name);
 				}
 			}
-			logger::info("[Native hooks] {} declared, {} ran, {} missed, {} without their condition", declared, ran, missed.size(), notSeen.size());
-			::Testing::SetReport("native_hooks", { { "declared", declared }, { "ran", ran }, { "missed", std::move(missed) }, { "not_seen", std::move(notSeen) } });
+			logger::info("[Native hooks] {} declared, {} ran, {} missed, {} without their condition", declared, ran, missed, notSeen);
 		}
 	}
 
@@ -64,7 +62,7 @@ namespace NativeHooks
 		a_entry.next = declaredHooks.load(std::memory_order_relaxed);
 		while (!declaredHooks.compare_exchange_weak(a_entry.next, &a_entry, std::memory_order_release, std::memory_order_relaxed)) {}
 		static const bool registered = [] {
-			::Testing::RegisterExitReport(&ReportHooks);
+			std::atexit(&ReportHooks);
 			return true;
 		}();
 		(void)registered;

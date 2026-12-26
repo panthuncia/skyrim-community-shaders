@@ -49,13 +49,6 @@ namespace RenderGraph::Frame::Vars
 		constexpr std::uint64_t kVariableLoggedFirst = 64;
 		constexpr std::uint64_t kVariableLogEvery = 100;
 
-		/** @brief One variable's events, for the census and the rate limit. */
-		struct VariableEventCounts
-		{
-			std::uint64_t window = 0;
-			std::uint64_t session = 0;
-		};
-
 		/** @brief A CS::Setting's variable and the name it was declared with. */
 		struct SettingVariable
 		{
@@ -129,7 +122,7 @@ namespace RenderGraph::Frame::Vars
 			org::services::VariableSet set;
 
 			std::mutex eventsMutex;
-			std::map<std::string, VariableEventCounts, std::less<>> events;
+			std::map<std::string, std::uint64_t, std::less<>> events;  // by variable name, for the log limit
 
 			// Serial bumps and the settings' variables, declared on first use.
 			std::mutex serialMutex;
@@ -217,30 +210,16 @@ namespace RenderGraph::Frame::Vars
 		void NoteVariableEvent(std::string_view a_name, Describe&& a_describe, std::string_view a_writer)
 		{
 			auto& variables = FrameVariableSet();
-			std::uint64_t session = 0;
+			std::uint64_t event = 0;
 			{
 				const std::lock_guard lock(variables.eventsMutex);
 				auto it = variables.events.find(a_name);
 				if (it == variables.events.end())
-					it = variables.events.emplace(std::string(a_name), VariableEventCounts{}).first;
-				++it->second.window;
-				session = ++it->second.session;
+					it = variables.events.emplace(std::string(a_name), 0).first;
+				event = ++it->second;
 			}
-			if (session <= kVariableLoggedFirst || session % kVariableLogEvery == 0)
-				logger::info("[ORG] variable {}: {} ({}){}", a_name, a_describe(), a_writer, session > kVariableLoggedFirst ? fmt::format(" [event {}]", session) : "");
-		}
-
-		std::string VariableCountsText(const std::map<std::string, VariableEventCounts, std::less<>>& a_events, bool a_session, std::uint64_t& a_total)
-		{
-			std::string text;
-			for (const auto& [name, counts] : a_events) {
-				const auto count = a_session ? counts.session : counts.window;
-				if (!count)
-					continue;
-				a_total += count;
-				text += fmt::format("{}{} {}", text.empty() ? "" : ", ", name, count);
-			}
-			return text.empty() ? std::string("none") : text;
+			if (event <= kVariableLoggedFirst || event % kVariableLogEvery == 0)
+				logger::info("[ORG] variable {}: {} ({}){}", a_name, a_describe(), a_writer, event > kVariableLoggedFirst ? fmt::format(" [event {}]", event) : "");
 		}
 	}
 
@@ -411,18 +390,6 @@ namespace RenderGraph::Frame::Vars
 		}
 		if (changed)
 			NoteVariableEvent(name, [] { return std::string("new value"); }, "setting write");
-	}
-
-	void LogStats()
-	{
-		auto& variables = FrameVariableSet();
-		const std::lock_guard lock(variables.eventsMutex);
-		std::uint64_t window = 0, session = 0;
-		const auto windowText = VariableCountsText(variables.events, false, window);
-		const auto sessionText = VariableCountsText(variables.events, true, session);
-		logger::info("[ORG] variables: events {} [{}]; session {} [{}]", window, windowText, session, sessionText);
-		for (auto& [name, counts] : variables.events)
-			counts.window = 0;
 	}
 
 	namespace Lane

@@ -110,7 +110,6 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws::EngineMirrors
 			return true;
 		}();
 
-		std::atomic<std::uint64_t> g_copies{ 0 };
 		std::atomic<bool> g_anyMade{ false };
 
 		/** @brief Whether a mirror still has its engine texture's shape. A new image of the same shape (a new version, a move) keeps the mirror. */
@@ -436,7 +435,6 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws::EngineMirrors
 			a_list.Barriers(barriers); }, copies);
 		if (!submitted)
 			return;
-		g_copies.fetch_add(copies->size(), std::memory_order_relaxed);
 		// The copy is an entry on the submission thread's queue: the side device submits straight to the queue, so it waits for it.
 		RenderGraphRuntime::Get().DrainSubmissions("foreign draws' engine texture mirrors", true);
 	}
@@ -451,11 +449,6 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws::EngineMirrors
 	{
 		for (const auto& mirror : a_mirrors)
 			a_side.EndUse(*mirror->texture);
-	}
-
-	std::uint64_t Copies()
-	{
-		return g_copies.load(std::memory_order_relaxed);
 	}
 
 	void AddUnique(std::vector<MirrorPtr>& a_list, const MirrorPtr& a_mirror)

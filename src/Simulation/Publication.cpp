@@ -2,8 +2,6 @@
 
 #include "Simulation/Publication.h"
 
-#include "Testing/Testing.h"
-
 #include <ORGModuleServices/Async/PublishedValue.h>
 
 #include <atomic>
@@ -121,11 +119,6 @@ namespace Simulation::Publication
 	{
 		if (g_beforeCapture)
 			g_beforeCapture();
-	}
-
-	void Install()
-	{
-		::Testing::RegisterExitReport([] { logger::info("{}", StatsLine()); });
 	}
 
 	std::string StatsLine()

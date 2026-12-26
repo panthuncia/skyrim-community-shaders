@@ -185,7 +185,7 @@ namespace SceneRenderer::WriterPublish
 		}
 	};
 
-	/** @brief At plugin load, after Simulation::Publication::Install: the actor family's hooks. */
+	/** @brief At plugin load, after Simulation::Install: the actor family's hooks. */
 	void InstallActors();
 
 	/**
@@ -273,7 +273,7 @@ namespace SceneRenderer::WriterPublish
 		kCount
 	};
 
-	/** @brief At plugin load, after Simulation::Publication::Install: the object family's hooks. */
+	/** @brief At plugin load, after Simulation::Install: the object family's hooks. */
 	void InstallObjects();
 	/** @brief With the scene events (SceneWriterFramework elected): the object family's SWF call events. */
 	void SubscribeObjectWriters();

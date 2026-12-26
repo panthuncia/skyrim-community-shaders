@@ -27,7 +27,7 @@ namespace RenderGraph
 
 	/**
 	* @brief Makes the build manager from a_desc's host, epochs, labels and failure handler. Adds what CS gives every build: the
-	* shared executor's preparation lane, the frame boundary census, the recipe trace, the world window as the steady state, and the log.
+	* shared executor's preparation lane, the frame boundary check, the recipe trace, the world window as the steady state, and the log.
 	*/
 	std::unique_ptr<BuildManager> MakeBuildManager(BuildManager::Desc a_desc);
 

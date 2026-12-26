@@ -8,7 +8,6 @@
 #include "Menu/ThemeManager.h"
 #include "RenderGraph/Native/D3D12Device.h"
 #include "State.h"
-#include "Testing/Testing.h"
 #include "Utils/FileSystem.h"
 #include "Utils/Notifications.h"
 #include "Utils/Switches.h"
@@ -152,8 +151,6 @@ namespace
 			return "the menu";
 		case GraphicsAPI::Source::Ini:
 			return "GraphicsAPI.ini";
-		case GraphicsAPI::Source::TestRun:
-			return "the test run";
 		case GraphicsAPI::Source::Environment:
 			return "the switches";
 		default:
@@ -266,17 +263,16 @@ namespace
 void GraphicsAPI::ApplyAtBoot()
 {
 	Boot boot{ DefaultMode(), Source::Default };
-	const bool testRun = Testing::Configured();
-	const Saved saved = testRun ? Saved{} : FromSettings();
+	const Saved saved = FromSettings();
 	std::string removed;
-	const auto ini = testRun ? Mode::Count : FromIni(removed);
+	const auto ini = FromIni(removed);
 	// The settings file's name goes with the next save. The ini's line stays, so its notice is remembered.
 	if (!saved.removed.empty())
 		g_removedMode = saved.removed;
 	else if (!saved.removedModeNoticeShown)
 		g_removedMode = removed;
 	if (const auto mode = FromSwitches(); mode != Mode::Count) {
-		// Set by the user or a test configuration: left as it is, but for DirectX 12 where it cannot run.
+		// Set by the user: left as it is, but for DirectX 12 where it cannot run.
 		boot.mode = mode;
 		boot.source = Source::Environment;
 		if (FallBackFromD3D12(boot.mode, boot.source))
@@ -286,9 +282,7 @@ void GraphicsAPI::ApplyAtBoot()
 		logger::info("[Graphics API] {} (set by the switches: CS_ORG_NATIVE_BACKEND={})", ModeName(boot.mode), Switches::Value("CS_ORG_NATIVE_BACKEND"));
 		return;
 	}
-	if (testRun) {
-		boot.source = Source::TestRun;
-	} else if (ini != Mode::Count) {
+	if (ini != Mode::Count) {
 		boot.mode = ini;
 		boot.source = Source::Ini;
 	} else if (saved.mode != Mode::Count) {
@@ -374,7 +368,7 @@ void GraphicsAPI::DrawSettings()
 	else
 		ImGui::Text("%s %s", T(TKEY("running_on"), "Running on:"), ModeLabel(boot));
 
-	const bool overridden = source == Source::Environment || source == Source::Ini || source == Source::TestRun;
+	const bool overridden = source == Source::Environment || source == Source::Ini;
 	if (!g_d3d12Fallback.empty()) {
 		ImGui::PushTextWrapPos(0.0f);
 		ImGui::TextColored(theme.StatusPalette.Warning, "%s",
@@ -416,8 +410,6 @@ void GraphicsAPI::DrawSettings()
 	if (overridden) {
 		const char* why = source == Source::Ini ?
 		                      T(TKEY("override_ini"), "GraphicsAPI.ini ([Override] Mode) sets the mode, so this choice applies only once that line is removed.") :
-		                  source == Source::TestRun ?
-		                      T(TKEY("override_test"), "This is a test run: its configuration sets the mode, and this choice applies to normal starts.") :
 		                      T(TKEY("override_env"), "The switch CS_ORG_NATIVE_BACKEND sets the mode, so this choice applies only once that switch is unset.");
 		ImGui::PushTextWrapPos(0.0f);
 		ImGui::TextColored(theme.StatusPalette.Warning, "%s", why);

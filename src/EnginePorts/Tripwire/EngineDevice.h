@@ -15,10 +15,4 @@ namespace RenderGraph::Engine::Tripwire
 
 	/** @brief The engine's device: its native handle, or null before it is installed. Any thread. */
 	ID3D11Device* EngineDevice();
-
-	/**
-	 * @brief The engine's immediate context: its native handle once installed, else globals::d3d::context.
-	 * The handle keeps what the engine binds, so CS code that reads the engine's state asks it. Any thread.
-	 */
-	ID3D11DeviceContext* EngineContext();
 }

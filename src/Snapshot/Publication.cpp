@@ -16,7 +16,6 @@
 #include "HangWatchdog.h"
 #include "StallProbe.h"
 #include "State.h"
-#include "Testing/Testing.h"
 
 #include "RenderGraph/Async/LatestSlot.h"
 #include "EnginePorts/MainTick.h"
@@ -108,7 +107,6 @@ namespace Snapshot
 			std::shared_ptr<const FrameSnapshot> building;  // the newest game update's (Capture), never a frame-only one
 			std::shared_ptr<const FrameSnapshot> dropped;   // a routed update the cadence test mode dropped, not published
 			std::shared_ptr<const FrameSnapshot> updateEnd;  // the update's snapshot for its end at the frame-job wait (UpdateEndAtTick)
-			bool stepsAtTick = false;                         // a routed update's test steps run there too
 			std::uint64_t nextId = 1;
 			RE::FormID previousCell = 0;  // the player's cell at the previous update, by form id (an address can be reused)
 			RE::FormID previousWorld = 0;  // its worldspace, 0 for an interior
@@ -442,7 +440,7 @@ namespace Snapshot
 
 		/**
 		* @brief Main thread, after Main::Update's frame-job wait and the copy group's join (the tick's first callback): the update's
-		* game-side end and a routed update's test steps, inside the update.
+		* game-side end, inside the update.
 		*/
 		void UpdateEndAtTick()
 		{
@@ -453,8 +451,6 @@ namespace Snapshot
 			const bool outer = std::exchange(t_inGameUpdate, true);
 			for (const auto fn : game.updateEnds)
 				fn(*snapshot);
-			if (std::exchange(game.stepsAtTick, false))
-				Testing::OnGamePresent();
 			t_inGameUpdate = outer;
 			Retire::LetGo(std::move(snapshot));
 		}
@@ -528,8 +524,6 @@ namespace Snapshot
 					const StallProbe::Scope probe(StallProbe::CsPart::Capture);
 					return Build();
 				}();
-				// The test steps count game frames: one per update.
-				Testing::OnGameUpdate();
 				// The render half's game-visible side effects come from the game side (Snapshot/SideEffects.h).
 				SideEffects::AfterCapture(*fresh);
 				const bool outer = std::exchange(t_inGameUpdate, true);
@@ -596,7 +590,6 @@ namespace Snapshot
 				SideEffects::AtSeal(a_renders);
 				CopyGroup::Seal(a_renders);
 				Game().updateEnd = a_fresh;
-				Game().stepsAtTick = true;
 				const bool interfaceInline = static_cast<const Routed::FramePayload*>(a_fresh->nativeFrame.get())->interfaceInline;
 				// The cadence test mode's dropped update is never published: its events go to the next one's.
 				if (!a_renders) {
@@ -938,7 +931,6 @@ namespace Snapshot
 
 	void PaceGameUpdate()
 	{
-		Testing::UpdateJitter jitterAfter;
 		using clock = std::chrono::steady_clock;
 		static clock::time_point next{};
 		const auto cap = globals::state->updateRateCap.load(std::memory_order_relaxed);

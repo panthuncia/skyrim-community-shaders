@@ -4,7 +4,6 @@
 #include "RenderGraph/Fatal.h"
 #include "Scheduling/EngineTrace.h"
 #include "StallProbe.h"
-#include "Testing/Testing.h"
 
 // Addresses and layouts are from Ghidra (AE 1.6.1170 and SE 1.5.97).
 
@@ -28,8 +27,6 @@ namespace Scheduling::EngineJobs
 		};
 		std::array<Watched, 64> g_watched;
 		std::atomic<std::uint32_t> g_watchedCount{ 0 };
-		std::uint64_t g_frameChecks = 0;
-		std::uint64_t g_frameChecksSkipped = 0;
 
 		// The render-safe barrier. The serving lists are resolved once at kDataLoaded: list 1 counts the frame-job updates, list 4's
 		// entries before "Wait For Shadow Culling" make the barrier. Only the serving thread begins them.
@@ -41,7 +38,6 @@ namespace Scheduling::EngineJobs
 		std::atomic<std::uint64_t> g_frameRounds{ 0 };
 		std::atomic<std::uint64_t> g_renderSafeRounds{ 0 };
 		std::atomic<RenderSafeFn> g_renderSafeFn{ nullptr };
-		std::uint64_t g_barrierChecks = 0;
 
 		// The runs of a list's entries that this thread is in.
 		thread_local std::uint32_t t_depth = 0;
@@ -106,58 +102,6 @@ namespace Scheduling::EngineJobs
 				}
 		}
 
-		void Report()
-		{
-			if (!Installed())
-				return;
-			TSF_EngineJobsState state{ .size = sizeof(TSF_EngineJobsState) };
-			g_api->GetState(&state);
-			std::vector<TSF_EngineListStatistics> lists;
-			g_api->EnumerateLists([](const TSF_EngineListStatistics* a_list, void* a_user) { static_cast<decltype(lists)*>(a_user)->push_back(*a_list); }, &lists);
-			std::ranges::sort(lists, std::ranges::greater{}, &TSF_EngineListStatistics::ran);
-			TSF_EngineListStatistics sum{};
-			nlohmann::json json = nlohmann::json::array();
-			for (const auto& list : lists) {
-				sum.ran += list.ran;
-				sum.markers += list.markers;
-				sum.signOffs += list.signOffs;
-				sum.rounds += list.rounds;
-				sum.stale += list.stale;
-				sum.tasks += list.tasks;
-				sum.requeues += list.requeues;
-				sum.late += list.late;
-				sum.waits += list.waits;
-				sum.blocks += list.blocks;
-				sum.blockedNs += list.blockedNs;
-				logger::info(
-					"[EngineJobs] list '{}': {} rounds ({} dispatched as {} tasks for {} asked workers, {} inline), {} jobs and {} markers, {} sign-offs, {} stalls, {} stall "
-					"wakes, {} re-enqueued (at most {} a round), {} late tasks, {} stale; {} waits ({} on host threads), {} blocked for {:.1f} ms; up to {} entries, "
-					"priority {}",
-					list.name, list.rounds, list.dispatched, list.tasks, list.wakes, list.inlined, list.ran - list.markers, list.markers, list.signOffs, list.stalls,
-					list.stallWakes, list.requeues, list.maxRoundRequeues, list.late, list.stale, list.waits, list.hostWaits, list.blocks, list.blockedNs / 1e6,
-					list.maxEntries, list.priority);
-				json.push_back({ { "name", list.name }, { "rounds", list.rounds }, { "dispatched", list.dispatched }, { "tasks", list.tasks }, { "wakes", list.wakes },
-					{ "inline", list.inlined }, { "jobs", list.ran - list.markers }, { "markers", list.markers }, { "sign_offs", list.signOffs }, { "stalls", list.stalls },
-					{ "stall_wakes", list.stallWakes }, { "requeues", list.requeues }, { "max_round_requeues", list.maxRoundRequeues }, { "late", list.late },
-					{ "stale", list.stale }, { "waits", list.waits }, { "host_waits", list.hostWaits }, { "blocks", list.blocks }, { "blocked_ms", list.blockedNs / 1e6 } });
-			}
-			// The line cs-test reads.
-			logger::info(
-				"[EngineJobs] {} lists, {} rounds, {} jobs and {} markers, {} sign-offs, {} stale; every round matched the engine's bookkeeping; frame-job checks {} ({} skipped while "
-				"the serving thread ran)",
-				lists.size(), sum.rounds, sum.ran - sum.markers, sum.markers, sum.signOffs, sum.stale, g_frameChecks, g_frameChecksSkipped);
-			logger::info(
-				"[EngineJobs] {} tasks on {} workers, {} re-enqueued at sync points, {} late; {} waits, {} blocked for {:.1f} ms; RunJobsInternal calls: Submit inline {}, tasks {}, "
-				"waiters {}",
-				sum.tasks, state.threads, sum.requeues, sum.late, sum.waits, sum.blocks, sum.blockedNs / 1e6, state.inlineRuns, state.taskRuns, state.waiterRuns);
-			logger::info("[EngineJobs] render-safe barrier: {} of {} frame rounds, after {} entries of list 4; checked at {} update ends", g_renderSafeRounds.load(),
-				g_frameRounds.load(), g_barrierEntries, g_barrierChecks);
-			::Testing::SetReport("engine_jobs", { { "lists", std::move(json) }, { "rounds", sum.rounds }, { "jobs", sum.ran - sum.markers }, { "markers", sum.markers }, { "sign_offs", sum.signOffs },
-													{ "stale", sum.stale }, { "frame_checks", g_frameChecks }, { "tasks", sum.tasks }, { "workers", state.threads }, { "requeues", sum.requeues },
-													{ "late", sum.late }, { "waits", sum.waits }, { "blocks", sum.blocks }, { "blocked_ms", sum.blockedNs / 1e6 },
-													{ "frame_rounds", g_frameRounds.load() }, { "render_safe_rounds", g_renderSafeRounds.load() } });
-		}
-
 		/** @brief "Wait For Shadow Culling" (AE 0x1406d2800, SE 0x140640130): mov edx,5; lea ecx,[rdx-4]; jmp WaitForJobTask. */
 		bool IsShadowCullingWait(std::uintptr_t a_fn)
 		{
@@ -220,7 +164,6 @@ namespace Scheduling::EngineJobs
 		g_api = &a_api;
 		if (a_api.AddObserver(&observer, nullptr) != TSF_OK)
 			Fail("the shared task scheduler has no room for CS's observer of the job lists");
-		::Testing::RegisterExitReport(Report);
 	}
 
 	void OnDataLoaded(const TSF_EngineJobsApi& a_api)
@@ -267,10 +210,8 @@ namespace Scheduling::EngineJobs
 			return;
 		// The serving thread has joined this update's lists when it is idle; only then are both counts final.
 		const auto* serving = RE::JobListManager::ServingThread::GetSingleton();
-		if (!serving || serving->GetServingThreadRuntimeData().states[1] != RE::JobListManager::kNone || serving->GetServingThreadRuntimeData().bProcessing) {
-			++g_frameChecksSkipped;
+		if (!serving || serving->GetServingThreadRuntimeData().states[1] != RE::JobListManager::kNone || serving->GetServingThreadRuntimeData().bProcessing)
 			return;
-		}
 		for (std::uint32_t i = 0; i < count; ++i) {
 			const auto& watched = g_watched[i];
 			const auto calls = watched.calls->load();
@@ -278,7 +219,6 @@ namespace Scheduling::EngineJobs
 			if (calls != seen)
 				Fail(fmt::format("the stall probe's {} ran {} times, the dispatch hook saw {}", watched.name, calls, seen));
 		}
-		++g_frameChecks;
 	}
 
 	void SetRenderSafeCallback(RenderSafeFn a_fn) noexcept { g_renderSafeFn.store(a_fn, std::memory_order_release); }
@@ -298,6 +238,5 @@ namespace Scheduling::EngineJobs
 		const auto frames = g_frameRounds.load(std::memory_order_acquire), barriers = g_renderSafeRounds.load(std::memory_order_acquire);
 		if (frames != barriers)
 			Fail(fmt::format("{} frame-job rounds began and {} render-safe barriers fired: an update's list 4 ran without its barrier", frames, barriers));
-		++g_barrierChecks;
 	}
 }
