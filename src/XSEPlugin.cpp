@@ -50,8 +50,10 @@
 #include "Testing/PageHeapReads.h"
 #include "Testing/Testing.h"
 #include "Utils/EditorIDCache.h"
+#include "Utils/Format.h"
 #include "Utils/LogTee.h"
 #include "Utils/MenuState.h"
+#include "Utils/Runtime.h"
 #include "Utils/SwitchRegistry.h"
 #include "Utils/Switches.h"
 #include "Utils/UProfWindow.h"
@@ -105,6 +107,15 @@ SKSE_PLUGIN_LOAD(const SKSE::LoadInterface* a_skse)
 		RenderGraph::Fatal("Skyrim VR", "Community Shaders has no renderer for this game",
 			{ .what = T("ui.fatal.vr", "This version of Community Shaders does not support Skyrim VR."),
 				.advice = T("ui.fatal.vr_advice", "Turn Community Shaders off in your mod manager, or install an older version that supports Skyrim VR.") });
+	// The hooks go to places inside functions, which another build of the game may have moved.
+	if (Util::Runtime::Running() == Util::Runtime::Game::Unsupported) {
+		const auto game = Util::GetFormattedVersion(REL::Module::get().version());
+		const auto supported = Util::Runtime::Names(Util::Runtime::kAll);
+		RenderGraph::Fatal("game version", fmt::format("this game is {}, and the supported ones are {}", game, supported),
+			{ .what = I18n::GetSingleton()->Format("ui.fatal.game_version", { { "game", game }, { "supported", supported } },
+				  "This version of Community Shaders does not support Skyrim {game}. It supports Skyrim {supported}."),
+				.advice = T("ui.fatal.game_version_advice", "Change the game to one of these versions, or turn Community Shaders off in your mod manager.") });
+	}
 	// CommunityShaders.env, then the test configuration, before anything reads a switch.
 	Switches::ApplyEnvironmentFile();
 	Testing::LoadConfig();

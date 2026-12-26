@@ -21,8 +21,6 @@ namespace SceneRenderer::Engine
 
 	inline Runtime Running() { return Util::Runtime::Running(); }
 
-	inline bool Supported() { return Running() != Runtime::Unsupported; }
-
 	/**
 	 * @brief An Address Library id, plus a place `at` bytes into the function it names. Built at compile time only. It rejects ids at or
 	 * above 2^20 and places 0x4000 or more in, which catches a module offset pair written where an id belongs.

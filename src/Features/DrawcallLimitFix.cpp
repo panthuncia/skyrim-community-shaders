@@ -92,13 +92,6 @@
 
 namespace
 {
-	// Every engine hook and offset is an Engine::Offset. Site positions inside functions are only checked against SE 1.5.97, AE 1.6.1170
-	// and AE 1.7.104, and another build may move them. SceneWriterFramework has tables for the same three.
-	bool SupportedGame()
-	{
-		return SceneRenderer::Engine::Supported();
-	}
-
 	// The render graph's frame and CS's frame call DCLF through these, set before any frame runs.
 	[[maybe_unused]] const bool clientHooksSet = [] {
 		RenderGraph::Frame::Driver::wantsWideBackground = [] {
@@ -123,9 +116,8 @@ namespace
 
 void DrawcallLimitFix::PostLoad()
 {
-	// SceneWriterFramework's election, only when PostPostLoad will install. Without CS's, the engine's stores stay unpatched unless another plugin's SWF elects.
-	if (SupportedGame())
-		SceneRenderer::SceneWriter::Elect();
+	// SceneWriterFramework's election. Without CS's, the engine's stores stay unpatched unless another plugin's SWF elects.
+	SceneRenderer::SceneWriter::Elect();
 }
 
 namespace
@@ -261,11 +253,6 @@ namespace
 void DrawcallLimitFix::PostPostLoad()
 {
 	SceneRenderer::SceneWriter::Connect();
-	if (!SupportedGame()) {
-		const auto game = REL::Module::get().version();
-		RenderGraph::Engine::Native::RequireDclf(
-			fmt::format("DCLF supports Skyrim SE 1.5.97, AE 1.6.1170 and AE 1.7.104 only (this game is {})", game.string(".")));
-	}
 	// The patch sites DCLF cannot run without, checked before any hook is written. Optional sites warn and skip at their own install.
 	if (const auto missing = SceneRenderer::SceneWriter::MissingReason(); !missing.empty())
 		RenderGraph::Engine::Native::RequireDclf(missing);
