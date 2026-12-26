@@ -15,6 +15,7 @@
 #if defined(CS_ORG_HAS_D3D12)
 #	include "D3D12AgilityVersion.h"
 #	include <d3d12.h>
+#	include <dxgi.h>
 #	include <winrt/base.h>
 #endif
 
@@ -53,7 +54,34 @@ namespace RenderGraph::Engine
 			return runtime.empty() ? std::filesystem::path("Data/SKSE/Plugins/CommunityShaders/D3D12") : runtime.parent_path() / "D3D12";
 		}
 
-		/** @brief Whether the system runtime gives the default adapter's device ID3D12Device10. True when no device can be made to tell. */
+		/**
+		 * @brief A device to check a runtime with: a_make's on the default adapter, else on the first adapter it makes one on. The runtime
+		 * is the same on each, and the game may have picked another adapter than the default. a_result is the default adapter's.
+		 */
+		template <class Make>
+		winrt::com_ptr<ID3D12Device> DeviceToCheck(Make&& a_make, HRESULT& a_result)
+		{
+			winrt::com_ptr<ID3D12Device> device;
+			a_result = a_make(nullptr, device.put_void());
+			if (SUCCEEDED(a_result) && device)
+				return device;
+			winrt::com_ptr<IDXGIFactory1> adapters;
+			// An existing device is the runtime's own refusal, which another adapter would only hide.
+			if (a_result == DXGI_ERROR_ALREADY_EXISTS || FAILED(::CreateDXGIFactory1(__uuidof(IDXGIFactory1), adapters.put_void())))
+				return nullptr;
+			winrt::com_ptr<IDXGIAdapter1> adapter;
+			for (UINT index = 0; adapters->EnumAdapters1(index, adapter.put()) == S_OK; ++index) {
+				DXGI_ADAPTER_DESC1 desc{};
+				const bool software = SUCCEEDED(adapter->GetDesc1(&desc)) && (desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE);
+				device = nullptr;
+				if (!software && SUCCEEDED(a_make(adapter.get(), device.put_void())) && device)
+					return device;
+				adapter = nullptr;
+			}
+			return nullptr;
+		}
+
+		/** @brief Whether the system runtime's devices have ID3D12Device10. True when no device can be made to tell. */
 		bool SystemHasDevice10(std::string& a_reason)
 		{
 			if (SimulatesOldSystemRuntime()) {
@@ -67,9 +95,10 @@ namespace RenderGraph::Engine
 				return false;
 			}
 			const auto create = reinterpret_cast<CreateDevice>(::GetProcAddress(d3d12, "D3D12CreateDevice"));
-			winrt::com_ptr<ID3D12Device> device;
-			if (!create || FAILED(create(nullptr, D3D_FEATURE_LEVEL_12_0, __uuidof(ID3D12Device), device.put_void())) || !device) {
-				logger::info("[ORG] D3D12: no feature level 12_0 device on the default adapter to check the system runtime with; the device creation decides");
+			HRESULT result = S_OK;
+			const auto device = create ? DeviceToCheck([&](IDXGIAdapter1* a_adapter, void** a_out) { return create(a_adapter, D3D_FEATURE_LEVEL_12_0, __uuidof(ID3D12Device), a_out); }, result) : nullptr;
+			if (!device) {
+				logger::info("[ORG] D3D12: no feature level 12_0 device on any adapter to check the system runtime with; the device creation decides");
 				return true;
 			}
 			if (!device.try_as<ID3D12Device10>()) {
@@ -95,7 +124,7 @@ namespace RenderGraph::Engine
 		}
 
 		/**
-		 * @brief Makes a device on the default adapter through a_factory and checks it has ID3D12Device10, so a factory that loads
+		 * @brief Makes a device through a_factory and checks it has ID3D12Device10, so a factory that loads
 		 * but cannot make the device DirectX 12 needs is found before the game commits to DirectX 12.
 		 */
 		bool FactoryMakesDevice10(::IUnknown* a_factory, std::string& a_reason)
@@ -105,10 +134,11 @@ namespace RenderGraph::Engine
 				a_reason = fmt::format("the Agility SDK's factory is not an ID3D12DeviceFactory (hr {:#010x})", static_cast<std::uint32_t>(hr));
 				return false;
 			}
-			winrt::com_ptr<ID3D12Device> device;
-			if (const HRESULT hr = factory->CreateDevice(nullptr, D3D_FEATURE_LEVEL_12_0, __uuidof(ID3D12Device), device.put_void()); FAILED(hr) || !device) {
+			HRESULT hr = S_OK;
+			const auto device = DeviceToCheck([&](IDXGIAdapter1* a_adapter, void** a_out) { return factory->CreateDevice(a_adapter, D3D_FEATURE_LEVEL_12_0, __uuidof(ID3D12Device), a_out); }, hr);
+			if (!device) {
 				// DXGI_ERROR_ALREADY_EXISTS: another D3D12 device lives on the adapter and the driver cannot run a second, independent one.
-				a_reason = fmt::format("the Agility SDK could not make a device on the default adapter (CreateDevice hr {:#010x}{})", static_cast<std::uint32_t>(hr),
+				a_reason = fmt::format("the Agility SDK could not make a device (CreateDevice hr {:#010x}{})", static_cast<std::uint32_t>(hr),
 					hr == DXGI_ERROR_ALREADY_EXISTS ? ": another D3D12 device exists and the driver has no independent devices" : "");
 				return false;
 			}
