@@ -216,6 +216,11 @@ namespace SceneRenderer::Draws
 			void ResolvePair(std::uint32_t m, std::uint32_t p, const PipelineBlocks& blocks, const MainRows::MaterialState& a_material, ResolvedBindings& resolved,
 				std::array<std::uint64_t, 2>& a_registers, PairWork& a_work) const;
 			void WritePipelineRow(std::uint32_t p, const PipelineBlocks& blocks);
+			/** @brief Whether a pipeline's pass is ProjectedUV. Bit 15 is that on a Lighting key and Membrane on an effect key, so the family names it. */
+			bool Projected(std::uint32_t p) const
+			{
+				return (tables.pipelines[p].passDescriptor & Extensions::FamilyRules(tables.pipelines[p].rasterFlags).projectedPassBit) != 0;
+			}
 			std::array<std::uint32_t, 8> MaterialRowKey(std::uint32_t m, std::uint32_t p, const PipelineBlocks& blocks) const;
 			/** @brief Packs the material's row for pipeline p from scratch. Pure. */
 			void PackMaterialRow(std::uint32_t m, std::uint32_t p, const PipelineBlocks& blocks, const std::array<std::uint32_t, 8>& a_key, MainRows::MaterialState& a_state,
@@ -442,7 +447,7 @@ namespace SceneRenderer::Draws
 		// The permutation is per pipeline. Its one per-object bit is read only by Effect.hlsl, never by Lighting.hlsl.
 		const auto& permutation = tables.permutations[p];
 		// A ProjectedUV pass samples the shared projected textures, so the diffuse's sRGB bit follows lookups.sharedVersion.
-		const bool projected = (tables.pipelines[p].passDescriptor & Extensions::FamilyRules(tables.pipelines[p].rasterFlags).projectedPassBit) != 0;
+		const bool projected = Projected(p);
 		const std::uint32_t extra = permutation.extraShaderDescriptor |
 		                            (projected && lookups.projectedDiffuseSRGB ? static_cast<std::uint32_t>(State::ExtraShaderDescriptors::ProjectedTextureIsSRGB) : 0u);
 		// Permutation.hlsli's block.
@@ -610,10 +615,8 @@ namespace SceneRenderer::Draws
 	{
 		// The technique's bindings matter for filter modes a material leaves unwritten.
 		const Lookups::Material* lookup = m < lookups.materials.size() ? &lookups.materials[m] : nullptr;
-		// Bit 15 is ProjectedUV on a Lighting key and Membrane on an effect key, so the family names its bit.
-		const bool projected = (tables.pipelines[p].passDescriptor & Extensions::FamilyRules(tables.pipelines[p].rasterFlags).projectedPassBit) != 0;
 		return { m < tables.materialVersion.size() ? tables.materialVersion[m] : 0u, m < tables.materialFrameVersion.size() ? tables.materialFrameVersion[m] : 0u,
-			lookup ? lookup->version : ~0u, lookups.sharedVersion, tables.TechniqueOf(p).bindingVersion, projected ? 1u : 0u, static_cast<std::uint32_t>(blocks.tables),
+			lookup ? lookup->version : ~0u, lookups.sharedVersion, tables.TechniqueOf(p).bindingVersion, Projected(p) ? 1u : 0u, static_cast<std::uint32_t>(blocks.tables),
 			static_cast<std::uint32_t>(blocks.tables >> 32) };
 	}
 
@@ -1234,7 +1237,7 @@ namespace SceneRenderer::Draws
 		const auto& blocks = pipelineBlocks[p];
 		value = Mix(value, lookups.sharedVersion);
 		value = Mix(value, tables.TechniqueOf(p).bindingVersion);
-		value = Mix(value, (tables.pipelines[p].passDescriptor & 0x8000u) != 0 ? 1u : 0u);
+		value = Mix(value, Projected(p) ? 1u : 0u);
 		value = Mix(value, blocks.tables);
 		value = Mix(value, blocks.setIndex);
 		value = Mix(value, tables.pipelines[p].rasterFlags);
