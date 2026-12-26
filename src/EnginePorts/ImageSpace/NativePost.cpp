@@ -443,10 +443,9 @@ namespace RenderGraph::Engine::ImageSpace
 			}
 
 			/**
-			* @brief Before AE 1.7.99 the shaders' selector float is set at the draw by Legacy Graphics Compatibility's Render hooks, from the
-			* parent effect's +0x88 (LegacyGraphicsCompatibilityShaders.cpp). The native steps set it in their rows the same way. A step with the
-			* selector on scales its UVs by the dynamic-resolution ratios, so it draws in the dynamic-resolution part, as on D3D11; otherwise in
-			* the whole output. Either way the image stays in the top-left part for the upsample.
+			* @brief Before AE 1.7.99 the engine leaves the shaders' selector float unset, so the steps set it in their rows, from the parent
+			* effect's +0x88. A step with the selector on scales its UVs by the dynamic-resolution ratios, so it draws in the dynamic-resolution
+			* part; otherwise in the whole output. Either way the image stays in the top-left part for the upsample.
 			*/
 			void SetLegacySelector(NativeStep& a_step, bool a_dynamic)
 			{
@@ -456,7 +455,7 @@ namespace RenderGraph::Engine::ImageSpace
 				const auto translation = LegacyGraphicsCompatibility::GetLegacyImageSpaceSelectorTranslation(a_step.key.effect);
 				if (!translation)
 					return;
-				// As the hook: it compares the float index with the param's size in rows, so the radial blur's (index 7, two rows) is never set.
+				// The float index is compared with the size in rows, so the radial blur's (index 7, two rows) is never set.
 				if (translation->floatIndex >= a_step.rows.count)
 					return;
 				const auto id = static_cast<std::uint32_t>(translation->floatIndex / 4);

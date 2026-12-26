@@ -11,11 +11,6 @@
 
 namespace LegacyGraphicsCompatibility
 {
-	namespace detail
-	{
-		void InstallShaderAdapters();
-	}
-
 	namespace
 	{
 		constexpr std::size_t fullScreenBlurSlotCount = 11;
@@ -661,13 +656,17 @@ namespace LegacyGraphicsCompatibility
 		}
 	}
 
+	bool IsLegacyVersion() noexcept
+	{
+		return !Util::VersionedRelocation::IsAtLeastAE1799();
+	}
+
 	void Install()
 	{
 		if (!IsLegacyVersion()) {
 			return;
 		}
 
-		detail::InstallShaderAdapters();
 		InstallAlphaBlendExtentsAdapter();
 		InstallShadowBoundsExtentsAdapter();
 		InstallStateCameraProjectionAdapter();
