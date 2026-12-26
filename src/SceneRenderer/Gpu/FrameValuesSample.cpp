@@ -7,8 +7,6 @@ namespace SceneRenderer
 {
 	namespace
 	{
-		Api::PaletteRowsFirstPerson firstPersonPalette;
-
 		/**
 		 * @brief The other half a row keeps when the scene family has no record of it: its last values (a_last, a_lastLayer), or for a new
 		 * row neutral ones: an unbounded sun entry, no fade node and no forward sort.
@@ -77,15 +75,6 @@ namespace SceneRenderer
 			a_row = a_last ? *a_last : BindlessPlacement{};
 			ApplyOtherHalf(a_scene, a_item.layerSlot != kNoObjectSlot, a_row, a_layer);
 		}
-	}
-
-	FrameValues::FirstPersonPaletteStats FrameValues::TakeFirstPersonPaletteStats()
-	{
-		FirstPersonPaletteStats out;
-		out.writes = firstPersonPalette.writes.exchange(0, std::memory_order_relaxed);
-		out.units = firstPersonPalette.units.exchange(0, std::memory_order_relaxed);
-		out.farthest = std::bit_cast<float>(firstPersonPalette.farthest.exchange(0, std::memory_order_relaxed));
-		return out;
 	}
 
 	namespace
@@ -1089,7 +1078,7 @@ namespace SceneRenderer
 			}
 			if (next != first)
 				a_runs[c].entry->contribution.sampleChunk(
-					{ a_job.paletteInputs[c], std::span(chunk.writes).subspan(first, next - first), firstPersonPalette, renderExpands });
+					{ a_job.paletteInputs[c], std::span(chunk.writes).subspan(first, next - first) });
 		}
 	}
 

@@ -1,4 +1,4 @@
-// Particle snapshots: update-slot thunks capture each followed system, and the producer expands the snapshots into the frame's
+// Particle snapshots: update-slot thunks capture each followed system, and the renders expand the snapshots into their
 // palettes on DCLF's pool. The expansion ports FUN_140e51320.
 
 #include "Features/DrawcallLimitFix/Features/Particles/ParticleSnapshots.h"
@@ -26,14 +26,9 @@
 namespace DCLF::Features::Particles
 {
 	using Engine::At;
-	using Engine::Global;
 
 	namespace
 	{
-		constexpr std::size_t kSceneGraphCamera = 0x128;
-		// The renderer's particle quads (FUN_140e4d280): an R16 index list and a half2 texcoord stream. Immutable once initialised.
-		constexpr Engine::Offset kQuadIndices{ { 411353 }, { 524734 } };
-		constexpr Engine::Offset kQuadTexcoords{ { 411354 }, { 524735 } };
 		// NiParticleSystem's vtable slots UpdateDownwardPass and UpdateSelectedDownwardPass, and what they hold (AE 0x140dd48a0, 0x140dd4910).
 		constexpr std::size_t kUpdateDownwardSlot = 0x2C;
 		constexpr std::size_t kUpdateSelectedSlot = 0x2D;
@@ -51,11 +46,6 @@ namespace DCLF::Features::Particles
 		// latest: the slot index in bits 0-1, and whether it holds a snapshot the reader has not taken.
 		constexpr std::uint32_t kSlotMask = 3;
 		constexpr std::uint32_t kFresh = 4;
-
-		// DCLF's own address per quad bucket, so no engine TriShape can share a geometry slot key with them.
-		constexpr std::uint32_t kOctaves = std::countr_zero(ParticleSnapshots::kMaxQuads) + 1;
-		constexpr std::uint32_t kBuckets = kOctaves * ParticleSnapshots::kOctaveSteps;
-		alignas(8) std::byte quadSlotKeys[kBuckets]{};
 
 		Api::MoveWriterId moveWriter;
 
@@ -143,7 +133,6 @@ namespace DCLF::Features::Particles
 			float fadeDistances[4]{};
 			bool worldSpace = false;
 			bool rotations = false;
-			bool aligned = false;
 			// The data's aspect flags (FUN_140e51320, without rotations). +0x88 aligns the long axis with the projected velocity, and +0x89
 			// scales the aspect by that speed using +0x6c to +0x78.
 			bool alignVelocity = false, speedAspect = false;
@@ -166,9 +155,7 @@ namespace DCLF::Features::Particles
 		RE::NiTransform capturedWorld;
 		bool captured = false;
 		std::uint32_t listedRun = 0;
-		std::vector<std::uint16_t> order;
-		std::vector<float> depth;
-		// How many runs in a row the same snapshot was expanded or held. A system the engine stopped updating draws from its last state.
+		// How many runs in a row the same snapshot was held. A system the engine stopped updating draws from its last state.
 		std::uint64_t expandedSequence = 0;
 		std::uint32_t sameRuns = 0;
 		// Hold's copy of the snapshot with this sequence, handed out again while the snapshot is unchanged.
@@ -299,7 +286,7 @@ namespace DCLF::Features::Particles
 			const bool strips = a_system.GetType().get() == RE::BSGeometry::Type::kStripParticles;
 			a_slot.particles.clear();
 			a_slot.strips.clear();
-			a_slot.rotations = a_slot.aligned = a_slot.alignVelocity = a_slot.speedAspect = false;
+			a_slot.rotations = a_slot.alignVelocity = a_slot.speedAspect = false;
 			if (data && strips) {
 				if (!FillStrips(*data, a_slot.strips))
 					NoteCut(a_system, "its strips have more points than a snapshot holds (kMaxStripPoints)");
@@ -311,7 +298,6 @@ namespace DCLF::Features::Particles
 				if (p.positions && p.radii && p.sizes) {
 					a_slot.particles.resize(count);
 					a_slot.rotations = p.rotationAngles != nullptr;
-					a_slot.aligned = p.unk88 || p.unk89;
 					a_slot.alignVelocity = p.unk88 != 0;
 					a_slot.speedAspect = p.unk89 != 0;
 					a_slot.aspect[0] = p.aspectRatio;
@@ -319,7 +305,7 @@ namespace DCLF::Features::Particles
 					a_slot.aspect[2] = p.speedToAspectAspect1;
 					a_slot.aspect[3] = p.speedToAspectSpeed2;
 					const RE::NiParticleInfo* info = nullptr;
-					if (a_slot.aligned)
+					if (a_slot.alignVelocity || a_slot.speedAspect)
 						if (const auto* psys = netimmerse_cast<RE::NiPSysData*>(const_cast<RE::NiObject*>(static_cast<const RE::NiObject*>(data))))
 							info = psys->GetPSysRuntimeData().particleInfo;
 					for (std::uint32_t i = 0; i < count; ++i) {
@@ -389,20 +375,6 @@ namespace DCLF::Features::Particles
 		return snapshots;
 	}
 
-	std::uint32_t ParticleSnapshots::QuadsOf(std::uint32_t a_capacity)
-	{
-		return kBlockRule.Units(a_capacity);
-	}
-
-	const void* ParticleSnapshots::QuadSlotKey(std::uint32_t a_quads)
-	{
-		const std::uint32_t quads = QuadsOf(a_quads);
-		const std::uint32_t octave = std::bit_floor(quads);
-		const std::uint32_t step = std::max(octave / kOctaveSteps, 1u);
-		const std::uint32_t bucket = std::countr_zero(octave) * kOctaveSteps + (quads - octave) / step;
-		return &quadSlotKeys[std::min(bucket, kBuckets - 1)];
-	}
-
 	void ParticleSnapshots::Install(Api::InstallContext& a_context)
 	{
 		static bool installed = false;
@@ -425,40 +397,6 @@ namespace DCLF::Features::Particles
 		stl::write_vfunc<kUpdateDownwardSlot, UpdateHook<kUpdateDownwardSlot, true>>(RE::VTABLE_BSStripParticleSystem[0]);
 		stl::write_vfunc<kUpdateSelectedSlot, UpdateHook<kUpdateSelectedSlot, true>>(RE::VTABLE_BSStripParticleSystem[0]);
 		logger::info("[DCLF] particle snapshots installed on NiParticleSystem's and BSStripParticleSystem's updates");
-	}
-
-	ParticleSnapshots::QuadBuffers ParticleSnapshots::EngineQuads() const
-	{
-		return { quadVertices.load(std::memory_order_acquire), quadIndices.load(std::memory_order_acquire) };
-	}
-
-	void ParticleSnapshots::BeginFrame()
-	{
-		// The renderer's own globals, written only at its initialisation.
-		if (!quadVertices.load(std::memory_order_relaxed) || !quadIndices.load(std::memory_order_relaxed)) {
-			auto* vertices = Global<ID3D11Buffer*>(kQuadTexcoords);
-			auto* indices = Global<ID3D11Buffer*>(kQuadIndices);
-			if (vertices && indices) {
-				quadVertices.store(vertices, std::memory_order_release);
-				quadIndices.store(indices, std::memory_order_release);
-			}
-		}
-		// SetCameraData gives the view data the world rotation's columns: forward first, up second, right third.
-		frameCamera = {};
-		const auto* sceneGraph = Global<const std::byte*>(Engine::Address::kWorldSceneGraph);
-		const auto* camera = sceneGraph ? At<const RE::NiCamera*>(sceneGraph, kSceneGraphCamera) : nullptr;
-		if (!camera)
-			return;
-		const auto& r = camera->world.rotate.entry;
-		for (int i = 0; i < 3; ++i) {
-			frameCamera.forward[i] = r[i][0];
-			frameCamera.up[i] = r[i][1];
-			frameCamera.right[i] = r[i][2];
-		}
-		frameCamera.eye[0] = camera->world.translate.x;
-		frameCamera.eye[1] = camera->world.translate.y;
-		frameCamera.eye[2] = camera->world.translate.z;
-		frameCamera.valid = true;
 	}
 
 	const ParticleSnapshots::Table* ParticleSnapshots::PinTable() const
@@ -701,29 +639,6 @@ namespace DCLF::Features::Particles
 		}
 	}
 
-	void ParticleSnapshots::Expand(Record& a_record, const Camera& a_camera, std::uint32_t a_quads, float* a_rows, Expanded& a_out)
-	{
-		a_out = {};
-		const std::size_t rows = std::size_t(a_quads) * kRowsPerParticle;
-		if (a_record.latest.load(std::memory_order_acquire) & kFresh)
-			a_record.readSlot = a_record.latest.exchange(a_record.readSlot, std::memory_order_acq_rel) & kSlotMask;
-		const auto& slot = a_record.slots[a_record.readSlot];
-		if (!slot.sequence || !a_camera.valid) {
-			std::fill_n(a_rows, rows * 4, 0.0f);
-			withoutSnapshot.fetch_add(1, std::memory_order_relaxed);
-			return;
-		}
-		const bool alignedQuads = ExpandSlot(slot, a_record.order, a_record.depth, a_camera, a_quads, a_rows, a_out);
-		a_record.sameRuns = slot.sequence == a_record.expandedSequence ? a_record.sameRuns + 1 : 0;
-		a_record.expandedSequence = slot.sequence;
-		if (a_record.sameRuns == kFrozenRuns)
-			frozen.fetch_add(1, std::memory_order_relaxed);
-		expansions.fetch_add(1, std::memory_order_relaxed);
-		expandedParticles.fetch_add(a_out.particles, std::memory_order_relaxed);
-		if (alignedQuads)
-			aligned.fetch_add(1, std::memory_order_relaxed);
-	}
-
 	void ParticleSnapshots::CopyStrips(Record& a_record, std::uint32_t a_points, float* a_rows, Expanded& a_out)
 	{
 		a_out = {};
@@ -813,11 +728,6 @@ namespace DCLF::Features::Particles
 		Record::Slot slot;
 		FillSlot(a_system, slot);
 		return std::move(slot.strips);
-	}
-
-	ID3D11Buffer* ParticleSnapshots::QuadIndexBuffer()
-	{
-		return Global<ID3D11Buffer*>(kQuadIndices);
 	}
 
 	void ParticleSnapshots::EndRun()

@@ -9,11 +9,8 @@
 #include <atomic>
 #include <cstdint>
 #include <memory>
-#include <string>
 #include <unordered_map>
 #include <vector>
-
-struct ID3D11Buffer;
 
 namespace RE
 {
@@ -32,9 +29,9 @@ namespace DCLF::Features::Particles
 	 * @brief The particle systems DCLF draws, so DCLF never reads a system's particle data after the update.
 	 *
 	 * The writer: a thunk after each update slot copies the state DCLF needs into the system's record, a triple buffer. This runs
-	 * on whatever thread updates the system. The reader: FrameValues' producer takes the newest snapshot and expands it as
-	 * FUN_140e51320 does, into five palette rows per particle that Effect.hlsl pulls by vertex index. Natively the producer holds an
-	 * immutable copy of it instead (Hold), and every render's upload expands the copy faced to the camera it draws with (ExpandHeld).
+	 * on whatever thread updates the system. The reader: FrameValues' producer holds an immutable copy of the newest snapshot (Hold),
+	 * and every render's upload expands the copy faced to the camera it draws with (ExpandHeld), as FUN_140e51320 does, into five
+	 * palette rows per particle that Effect.hlsl pulls by vertex index.
 	 * The followed-record table is immutable and republished on change. Writers count themselves in (writersInside), so a replaced
 	 * table is freed only after the count is seen at zero. Neither side waits, and no engine reference is held.
 	 */
@@ -60,11 +57,6 @@ namespace DCLF::Features::Particles
 		static constexpr std::uint32_t kOctaveSteps = 4;
 		static constexpr Api::PaletteRowsContribution::BlockRule kBlockRule{ .rowsPerUnit = kRowsPerParticle, .minUnits = kMinQuads, .maxUnits = kMaxQuads, .pow2 = true, .octaveSteps = kOctaveSteps };
 		/**
-		 * @brief The particle quads' vertex description: only the static texcoord stream at stream 0.
-		 * NiParticles' own description puts position and colour on stream 1, which DCLF reserves for face streams.
-		 */
-		static constexpr std::uint64_t kSlotVertexDesc = 0x0000200000000001ull;
-		/**
 		 * @brief A strip point's rows. The engine builds two ribbons from a point's four vertices (FUN_140e51f00): the first two, then the last two.
 		 * Rows 0 to 3 hold the vertices' positions, with the packed colour, the texture's u, and each ribbon's packed normal in w. Row 4 holds
 		 * the texture's v at each ribbon's first and second vertex, then (as uints) the strip's first point in the block and its count.
@@ -73,34 +65,16 @@ namespace DCLF::Features::Particles
 		// Each point starts a quad in both ribbons, and 16-bit indices name 0x4000 quads.
 		static constexpr std::uint32_t kMaxStripPoints = 0x2000;
 		static constexpr Api::PaletteRowsContribution::BlockRule kStripBlockRule{ .rowsPerUnit = kRowsPerStripPoint, .minUnits = kMinQuads, .maxUnits = kMaxStripPoints, .pow2 = true, .octaveSteps = kOctaveSteps };
-		/** @brief The quads a system of a_capacity particles is drawn with. */
-		static std::uint32_t QuadsOf(std::uint32_t a_capacity);
-		/** @brief The geometry slot key for a_quads quads: an address of DCLF's own, never an engine object's. */
-		static const void* QuadSlotKey(std::uint32_t a_quads);
-
-		/** @brief The renderer's quad buffers (FUN_140e4d280). Null before BeginFrame. */
-		struct QuadBuffers
-		{
-			ID3D11Buffer* vertices = nullptr;
-			ID3D11Buffer* indices = nullptr;
-		};
-		QuadBuffers EngineQuads() const;
-
-		/** @brief The main camera a frame's quads face. */
+		/** @brief The camera a system's quads face. */
 		struct Camera
 		{
 			float up[3]{}, right[3]{}, forward[3]{}, eye[3]{};
 			bool valid = false;
 		};
-		/** @brief Reads the frame's main camera, and the renderer's quads once. Render thread, at FrameDriver::BeginFrame. */
-		void BeginFrame();
-		/** @brief BeginFrame's camera. Render thread. */
-		Camera FrameCamera() const { return frameCamera; }
-
 		class Record;
 		/** @brief a_geometry's record, followed from now on. Producer only. */
 		Record* Follow(const void* a_geometry);
-		/** @brief What Expand made of a record's newest snapshot. */
+		/** @brief What was made of a record's newest snapshot. */
 		struct Expanded
 		{
 			float world[12]{};
@@ -109,8 +83,6 @@ namespace DCLF::Features::Particles
 			bool worldSpace = false;  // its particles lie in world space: the snapshot's world does not carry them
 			bool snapshot = false;    // false: no snapshot yet (the block is all degenerate quads, the placement the engine's)
 		};
-		/** @brief Expands a record's newest snapshot faced to a_camera into a_rows, back to front. One thread per record. */
-		void Expand(Record& a_record, const Camera& a_camera, std::uint32_t a_quads, float* a_rows, Expanded& a_out);
 		/** @brief Copies a strip record's newest snapshot into a_rows, a block of a_points points, and zeroes the rest. One thread per record. */
 		void CopyStrips(Record& a_record, std::uint32_t a_points, float* a_rows, Expanded& a_out);
 		/**
@@ -122,20 +94,18 @@ namespace DCLF::Features::Particles
 		 */
 		std::shared_ptr<const void> Hold(Record& a_record, std::uint32_t a_quads, bool a_blends, Expanded& a_out);
 		/**
-		 * @brief Expands a copy Hold made, faced to a_camera, into a_rows (a block of a_quads quads) as Expand does, and returns the quads
+		 * @brief Expands a copy Hold made, faced to a_camera, into a_rows (a block of a_quads quads), back to front, and returns the quads
 		 * it wrote. a_rows' quads from a_liveQuads on are zero already: past the quads it writes, it zeroes only those before
 		 * a_liveQuads. No quads without a valid camera. Any thread: the copy is only read.
 		 */
 		std::uint32_t ExpandHeld(const void* a_held, const Camera& a_camera, std::uint32_t a_quads, std::uint32_t a_liveQuads, float* a_rows);
 		/**
-		 * @brief Expands a system's state read now, faced to a_camera, into a_rows as Expand does. For a menu scene, whose draws are
+		 * @brief Expands a system's state read now, faced to a_camera, into a_rows as ExpandHeld does. For a menu scene, whose draws are
 		 * made right after its update half. Main thread.
 		 */
 		static void ExpandNow(const RE::NiParticleSystem& a_system, const Camera& a_camera, std::uint32_t a_quads, float* a_rows, Expanded& a_out);
 		/** @brief A strip system's points read now, kRowsPerStripPoint rows each as CopyStrips hands them out, for a menu scene. Main thread. */
 		static std::vector<float> StripsNow(const RE::NiParticleSystem& a_system);
-		/** @brief The renderer's particle quad index list (FUN_140e4d280), read now. Null before the renderer made it. */
-		static ID3D11Buffer* QuadIndexBuffer();
 		/** @brief Prunes records, publishes a changed table and frees what no writer can hold. Producer, after its items. */
 		void EndRun();
 
@@ -166,8 +136,6 @@ namespace DCLF::Features::Particles
 
 		std::atomic<const Table*> current{ nullptr };
 		mutable std::atomic<std::uint32_t> writersInside{ 0 };
-		std::atomic<ID3D11Buffer*> quadVertices{ nullptr }, quadIndices{ nullptr };
-		Camera frameCamera;  // render thread
 
 		std::unordered_map<const void*, std::unique_ptr<Record>> records;
 		std::vector<std::unique_ptr<const Table>> tables;  // the published one last; the older ones until no writer can hold them

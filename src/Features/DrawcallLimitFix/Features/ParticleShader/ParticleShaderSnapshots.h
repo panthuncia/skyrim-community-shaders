@@ -52,7 +52,6 @@ namespace DCLF::Features::ParticleShader
 
 		/** @brief Installs the writer's thunk after checking the slot. Main thread, at install. */
 		void Install(Api::InstallContext& a_context);
-		bool Installed() const { return installed; }
 
 		/** @brief A geometry's state as the writer took it. */
 		struct Slot

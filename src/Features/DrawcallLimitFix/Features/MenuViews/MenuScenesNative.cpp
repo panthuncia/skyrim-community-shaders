@@ -1942,8 +1942,8 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 
 		/**
 		 * @brief A particle system's quads as the engine draws them (FUN_140e51320): CS expands the system's state, read right after the
-		 * update half, faced to the menu camera, and the draw pulls them by the renderer's quad index list. A strip system's ribbons
-		 * (FUN_140e51f00) take a list of their own, two quads a point. a_block gets the latch region: room for the constants, the indexed
+		 * update half, faced to the menu camera, and the draw pulls them by a quad index list. A strip system's ribbons
+		 * (FUN_140e51f00) take two quads a point. a_block gets the latch region: room for the constants, the indexed
 		 * texture coordinates (row 0 the identity rect, the rects being resolved per particle), then five rows a particle or strip point.
 		 * No particles leaves the draw's index count 0.
 		 */
@@ -1959,13 +1959,9 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 				count = (std::min)(static_cast<std::uint32_t>(data->GetParticlesRuntimeData().numVertices), Snapshots::kMaxQuads);
 			if (!count)
 				return nullptr;
-			auto* indices = Snapshots::QuadIndexBuffer();
-			if (isStrips) {
-				// One list a power of two, since a list stays once made.
-				Api::PaletteGeometrySource pattern{};
-				indices = Extensions::QuadPatternSource(std::bit_ceil(count * 2), pattern) ? pattern.indexBuffer : nullptr;
-			}
-			auto leased = indices ? GpuResources::Frame().Acquire(indices) : std::nullopt;
+			// One list a power of two, since a list stays once made.
+			Api::PaletteGeometrySource pattern{};
+			auto leased = Extensions::QuadPatternSource(std::bit_ceil(isStrips ? count * 2 : count), pattern) ? GpuResources::Frame().Acquire(pattern.indexBuffer) : std::nullopt;
 			if (!leased || !leased->buffer.ref)
 				return "the particles' quad index list could not be leased";
 			constexpr std::size_t kRowsAt = sizeof(EffectSceneConstants) + kEffectIndexedTexCoordBytes;
