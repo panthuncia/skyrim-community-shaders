@@ -1,6 +1,7 @@
-// Extended Translucency: the AnisotropicAlphaMaterial geometry extra and the Lighting key's spare bits. Both read the feature live on the join pool.
+// Extended Translucency: the AnisotropicAlphaMaterial geometry extra and the Lighting key's spare bits, read on the join pool.
 
 #include "Features/DrawcallLimitFix/Integrations/ExtendedTranslucency/ExtendedTranslucency.h"
+#include "SceneRenderer/Extensions/ClassifyInputs.h"
 #include "SceneRenderer/Extensions/IntegrationStatus.h"
 #include "SceneRenderer/Extensions/ObjectContributors.h"
 
@@ -17,6 +18,8 @@ namespace DCLF::Integrations::ExtendedTranslucency
 
 		// Set at install, before any join.
 		Api::GeometryExtraId materialExtra;
+		// "Skinned Mesh Only". A key keeps the answer of its join, so a change has to make every object join again.
+		Api::ClassifyInputId skinnedOnly;
 
 		/** @brief The material model of a draw: its AnisotropicAlphaMaterial extra data, or the default. Disabled for unblended geometry. */
 		std::uint32_t TranslucencyModelOf(const Api::LightingJoinView& a_view)
@@ -28,10 +31,8 @@ namespace DCLF::Integrations::ExtendedTranslucency
 			if (!(light && light->alpha < 0.999f) && (!alpha || !(alpha->flags & 1u)))
 				return Model::DescriptorDisabled;
 			const auto value = a_view.Extra(materialExtra);
-			if (value == SceneCapture::GeometryRecord::kNoExtra) {
-				const auto& feature = globals::features::extendedTranslucency;
-				return !feature.settings.SkinnedOnly || a_view.Skinned() ? Model::DescriptorUseDefault : Model::DescriptorDisabled;
-			}
+			if (value == SceneCapture::GeometryRecord::kNoExtra)
+				return !Extensions::ClassifyInputOn(skinnedOnly) || a_view.Skinned() ? Model::DescriptorUseDefault : Model::DescriptorDisabled;
 			if (value == SceneCapture::GeometryRecord::kWrongExtra)
 				return Model::DescriptorDisabled;
 			const auto material = static_cast<std::uint32_t>(value) & ::ExtendedTranslucency::ExtraFeatureDescriptorMask;
@@ -57,6 +58,7 @@ namespace DCLF::Integrations::ExtendedTranslucency
 		void Install(Api::InstallContext& a_context)
 		{
 			materialExtra = a_context.DeclareGeometryExtra("AnisotropicAlphaMaterial");
+			skinnedOnly = a_context.RegisterClassifyInput({ .name = "extended translucency skinned only", .sample = [] { return globals::features::extendedTranslucency.settings.SkinnedOnly; } });
 			a_context.RegisterLightingKeyBits({ .keyBits = &KeyBits, .permutation = &Permutation });
 		}
 	}
