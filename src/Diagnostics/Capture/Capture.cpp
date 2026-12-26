@@ -216,7 +216,7 @@ namespace Diagnostics::Capture
 		void StartPackaging()
 		{
 			auto& s = *session;
-			Log(std::format("[Capture] {}: packaging {}", s.id, s.Dir().string()));
+			Log(std::format("[Capture] {}: packaging {}", s.id, Utf8(s.Dir())));
 			if (s.stopLog)
 				std::exchange(s.stopLog, {})();
 			phase.store(Phase::Packaging, std::memory_order_release);
@@ -254,7 +254,7 @@ namespace Diagnostics::Capture
 				return;
 			lastResult = done->result;
 			lastError = done->error;
-			Log(std::format("[Capture] {}: written to {}{}", done->id, lastResult.string(), lastError.empty() ? "" : " (" + lastError + ")"));
+			Log(std::format("[Capture] {}: written to {}{}", done->id, Utf8(lastResult), lastError.empty() ? "" : " (" + lastError + ")"));
 			host.written(lastResult, lastError);
 		}
 
@@ -281,7 +281,7 @@ namespace Diagnostics::Capture
 			std::error_code error;
 			std::filesystem::create_directories(s->Dir(), error);
 			if (error) {
-				Refuse(std::format("could not create {}: {}", s->Dir().string(), error.message()));
+				Refuse(std::format("could not create {}: {}", Utf8(s->Dir()), error.message()));
 				return nullptr;
 			}
 			return s;
@@ -377,6 +377,8 @@ namespace Diagnostics::Capture
 		(void)PostTo(Thread::Worker, "capture cancel", [folder = path] {
 			std::error_code error;
 			std::filesystem::remove_all(folder, error);
+			// The packaging may have been done when the cancel came.
+			std::filesystem::remove(std::filesystem::path(folder).concat(".zip"), error);
 		});
 	}
 

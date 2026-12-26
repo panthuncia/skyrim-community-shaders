@@ -4,7 +4,6 @@
 
 #include <algorithm>
 #include <array>
-#include <cctype>
 #include <exception>
 #include <format>
 #include <fstream>
@@ -19,52 +18,6 @@ namespace Diagnostics::Capture
 	{
 		// The files the redaction reads: what a section writes itself, without the Writer.
 		constexpr std::array<std::string_view, 9> kTextFiles{ ".txt", ".csv", ".tsv", ".json", ".jsonl", ".log", ".ini", ".env", ".md" };
-
-		std::string Lower(std::string a_text)
-		{
-			std::ranges::transform(a_text, a_text.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-			return a_text;
-		}
-
-		void ReplaceAll(std::string& a_text, const std::string& a_lowerNeedle, std::string_view a_with)
-		{
-			const auto lower = Lower(a_text);
-			auto at = lower.find(a_lowerNeedle);
-			if (at == std::string::npos)
-				return;
-			std::string out;
-			out.reserve(a_text.size());
-			std::size_t from = 0;
-			for (; at != std::string::npos; at = lower.find(a_lowerNeedle, from)) {
-				out.append(a_text, from, at - from).append(a_with);
-				from = at + a_lowerNeedle.size();
-			}
-			out.append(a_text, from);
-			a_text = std::move(out);
-		}
-
-		std::string ToUtf8(const std::wstring& a_text)
-		{
-			const int size = WideCharToMultiByte(CP_UTF8, 0, a_text.data(), static_cast<int>(a_text.size()), nullptr, 0, nullptr, nullptr);
-			std::string out(static_cast<std::size_t>(size), '\0');
-			WideCharToMultiByte(CP_UTF8, 0, a_text.data(), static_cast<int>(a_text.size()), out.data(), size, nullptr, nullptr);
-			return out;
-		}
-
-		/** @brief The profile path as text files spell it: as Windows does, inside a JSON string, and with forward slashes. */
-		std::vector<std::string> ProfileSpellings()
-		{
-			wchar_t value[MAX_PATH]{};
-			const auto length = GetEnvironmentVariableW(L"USERPROFILE", value, MAX_PATH);
-			if (!length || length >= MAX_PATH)
-				return {};
-			const auto profile = Lower(ToUtf8(std::wstring(value, length)));
-			std::string escaped, forward = profile;
-			for (const char c : profile)
-				escaped.append(c == '\\' ? 2 : 1, c);
-			std::ranges::replace(forward, '\\', '/');
-			return { escaped, profile, forward };
-		}
 
 		/**
 		 * @brief Zips a_dir with Windows' tar.exe, from Windows 10 1803. Returns empty on success, or why not.
@@ -156,22 +109,36 @@ namespace Diagnostics::Capture
 			}
 		}
 
-		/** @brief Redacts the text files that were not written through Text. */
-		void RedactTheRest()
+		/** @brief Redacts the text files that were not written through Text. False when a file that may name the user is still in the folder. */
+		bool RedactTheRest()
 		{
 			std::error_code error;
-			for (auto at = std::filesystem::recursive_directory_iterator(session.Dir(), error); !error && at != std::filesystem::recursive_directory_iterator(); at.increment(error)) {
-				const auto name = at->path().lexically_relative(session.Dir()).generic_string();
-				if (!at->is_regular_file() || redacted.contains(name) || !std::ranges::contains(kTextFiles, Lower(at->path().extension().string())))
+			std::vector<std::filesystem::path> files;
+			for (auto at = std::filesystem::recursive_directory_iterator(session.Dir(), error); !error && at != std::filesystem::recursive_directory_iterator(); at.increment(error))
+				files.push_back(at->path());
+			if (error)
+				return false;
+			bool all = true;
+			for (const auto& path : files) {
+				const auto name = Utf8(path.lexically_relative(session.Dir()).generic_wstring());
+				if (!std::ranges::contains(kTextFiles, Lower(Utf8(path.extension()))) || redacted.contains(name) || std::filesystem::is_directory(path, error))
 					continue;
 				std::string text;
+				bool ok = false;
 				{
-					std::ifstream in(at->path(), std::ios::binary);
+					std::ifstream in(path, std::ios::binary);
 					text.assign(std::istreambuf_iterator<char>(in), {});
+					ok = in.is_open() && text.size() == std::filesystem::file_size(path, error);
 				}
-				if (auto clean = Redact(text); clean != text && !WriteFile(at->path(), clean))
-					Note(name, "failed: could not redact the file, so it is left out");
+				if (auto clean = ok ? Redact(text) : std::string{}; ok && clean != text)
+					ok = WriteFile(path, clean);
+				if (ok)
+					continue;
+				Note(name, "failed: could not redact the file, so it is left out");
+				std::filesystem::remove(path, error);
+				all = all && !std::filesystem::exists(path, error) && !error;
 			}
+			return all;
 		}
 
 		void WriteManifest(std::string_view a_zipError)
@@ -194,7 +161,7 @@ namespace Diagnostics::Capture
 			if (!a_zipError.empty())
 				j["zip"] = a_zipError;
 			// A section's text may hold bytes that are no UTF-8 (a mod's file name): they are replaced.
-			WriteFile(s.Dir() / "manifest.json", j.dump(1, ' ', false, nlohmann::json::error_handler_t::replace));
+			WriteFile(s.Dir() / "manifest.json", Redact(j.dump(1, ' ', false, nlohmann::json::error_handler_t::replace)));
 		}
 
 	private:
@@ -232,17 +199,9 @@ namespace Diagnostics::Capture
 		std::uint64_t limit = 0, written = 0;      // the section's
 	};
 
-	std::string Redact(std::string a_text)
-	{
-		static const auto spellings = ProfileSpellings();
-		for (const auto& spelling : spellings)
-			ReplaceAll(a_text, spelling, "%USERPROFILE%");
-		return a_text;
-	}
-
 	std::filesystem::path UnfinishedZip(const std::filesystem::path& a_folder)
 	{
-		return a_folder.parent_path() / ("unfinished-" + a_folder.filename().string() + ".zip");
+		return a_folder.parent_path() / (L"unfinished-" + a_folder.filename().wstring() + L".zip");
 	}
 
 	void Package(Session& a_session)
@@ -257,12 +216,12 @@ namespace Diagnostics::Capture
 		}
 		if (std::filesystem::exists(s.Dir() / "capture.log"))
 			packager.Note("capture.log", "ok");
-		packager.RedactTheRest();
+		const bool redacted = packager.RedactTheRest();
 		packager.WriteManifest({});
 		const auto zip = std::filesystem::path(s.Dir()).concat(".zip");
 		// It gets its name once it is whole: a game that ends meanwhile leaves the folder and no zip that looks finished.
 		const auto unfinished = UnfinishedZip(s.Dir());
-		auto zipError = Zip(s.Dir(), unfinished);
+		auto zipError = redacted ? Zip(s.Dir(), unfinished) : std::string("a file that may hold your user name could not be cleaned");
 		std::error_code error;
 		if (s.Cancelled()) {
 			std::filesystem::remove(unfinished, error);
@@ -282,7 +241,8 @@ namespace Diagnostics::Capture
 		}
 		std::filesystem::remove_all(s.Dir(), error);
 		s.result = zip;
-		if (s.fromMenu)
+		// A cancel this late removes the zip with the folder.
+		if (s.fromMenu && !s.Cancelled())
 			TheHost().deliver(zip);
 	}
 }

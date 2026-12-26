@@ -61,7 +61,7 @@ covers the capture.
 
 ## The bundle
 
-Text files have the profile path replaced with `%USERPROFILE%`. A folder that explains itself has a `README.txt`. Sections that need DCLF's scene say
+Text files have the profile path replaced with `%USERPROFILE%`, and a Documents folder outside it with `%DOCUMENTS%`. A folder that explains itself has a `README.txt`. Sections that need DCLF's scene say
 "skipped" without it.
 
 | File                                                  | What it answers                                                                                                                                                                                                                                                                            |
