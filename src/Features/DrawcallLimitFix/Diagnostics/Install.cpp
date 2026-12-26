@@ -21,7 +21,7 @@ namespace DCLF::Diagnostics
 		Subscribe<GateReleasesReport>([](const GateReleasesReport& a_event) { DCLF::Reports::GateReleases(a_event.frame); });
 		Subscribe<ScenePassReport>([](const ScenePassReport& a_event) { DCLF::Reports::ScenePassEnd(a_event.store, a_event.sceneFrame); });
 		Subscribe<PassStatsReport>([](const PassStatsReport& a_event) { DCLF::Reports::PassStatsLine(a_event.totals, a_event.samples); });
-		Subscribe<ColourSunTestReport>([](const ColourSunTestReport& a_event) { DCLF::Reports::ColourSunTestLine(a_event.empty); });
+		Subscribe<ColourSunTestReport>([](const ColourSunTestReport& a_event) { DCLF::Reports::ColourSunTestLine(a_event.empty, a_event.frames); });
 		Subscribe<EntryRangesChanged>([](const EntryRangesChanged& a_event) { MeshHistory::NoteEntryRanges(a_event.shape, a_event.ranges); });
 		Subscribe<MirrorCaptureApplied>([](const MirrorCaptureApplied& a_event) { MeshHistory::NoteCapture(a_event.records); });
 		Subscribe<MirrorUpdateApplied>([](const MirrorUpdateApplied& a_event) {

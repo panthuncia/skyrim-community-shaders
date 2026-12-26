@@ -54,6 +54,7 @@ namespace DCLF::Diagnostics
 	struct ColourSunTestReport
 	{
 		std::uint32_t empty;
+		std::uint32_t frames;  // the commits the report covers
 	};
 
 	/** @brief A shape's entry ranges changed, for the mesh history. */
