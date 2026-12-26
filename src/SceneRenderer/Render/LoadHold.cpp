@@ -7,6 +7,8 @@
 #include "EnginePorts/Textures/GpuTextures.h"
 #include "RenderGraph/Async/Lanes.h"
 #include "RenderGraph/Frame/FrameDriver.h"
+#include "RenderGraph/Frame/OneShot.h"
+#include "RenderGraph/Frame/PostChain.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneCapture.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/EngineAccess/Family/EngineDrawProgram.h"
@@ -523,13 +525,10 @@ namespace SceneRenderer::LoadHold
 
 		bool mapOpen = false;
 
-		bool mapWorld = false;  // the open map draws the world map (an exterior), not only the local map
-
 		/**
 		 * @brief The world map opening is a camera cut. The map's LOD under TES::lodLandRoot is attached only in its first
 		 * frames, and DCLF's set does not hold it yet, so the frame is held as a re-entry until the map camera's set settles. Closing
-		 * the world map is held the same way. In an interior the map shows only the local map, which draws through its own path and
-		 * not through the world's set, so it starts no hold.
+		 * the world map is held the same way. In an interior the map opens on the local map, and the world map is the picture behind it.
 		 */
 		void WatchMapStart()
 		{
@@ -538,16 +537,9 @@ namespace SceneRenderer::LoadHold
 			if (now == mapOpen)
 				return;
 			mapOpen = now;
-			if (!now) {
-				// The world's objects are not in the set culled with the map camera.
-				if (std::exchange(mapWorld, false))
-					StartReentry("the map menu closed (a camera cut back: the world is not in the set culled with the map camera)", Snapshot::Building().get());
-				return;
-			}
-			const auto* tes = CS_ENGINE_READ(TES, CapturePoint, RE::TES::GetSingleton());
-			mapWorld = tes && !tes->interiorCell;
-			if (mapWorld)
-				StartReentry("the map menu opened (a camera cut: the map's LOD is not in the set culled with the world camera)", Snapshot::Building().get());
+			StartReentry(now ? "the map menu opened (a camera cut: the map's LOD is not in the set culled with the world camera)" :
+							   "the map menu closed (a camera cut back: the world is not in the set culled with the map camera)",
+				Snapshot::Building().get());
 		}
 	}
 
@@ -749,6 +741,10 @@ namespace SceneRenderer::LoadHold
 			Release(now, "the loading menu closed by itself", true);
 			return;
 		}
+		// A menu that freezes the world keeps one picture of it. Under a hold that picture still misses what the hold waits for, so the
+		// next frame draws the world again, and the last one drawn, the settled one, stays.
+		if (::RenderGraph::Frame::Driver::Current().kind == ::RenderGraph::Frame::Kind::FrozenWorld)
+			::RenderGraph::Frame::PostChain::MenuBackground().Request();
 		// Only frames that drew the world count, and of those only the first render of a game update's snapshot from the hold's
 		// load epoch: the hold counts snapshots, not render frames, so it lasts the same game updates at any cadence.
 		const std::uint32_t scene = Scene::FrameView::Get().SceneStep();

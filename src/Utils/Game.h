@@ -266,8 +266,10 @@ namespace Util
 	float GetBillboardHalfTan(const RE::NiAVObject* a_billboard, const RE::NiPoint3& a_viewer, float a_fallback);
 
 	/**
-	* @brief An interior cell, or a worldspace without sky or with fixed dimensions. Inside a snapshot capture it reads the
-	* game; elsewhere the adopted snapshot's core block (Snapshot::CoreFrame::noSky).
+	* @brief Whether the main view shows an interior cell, or a worldspace without sky or with fixed dimensions. The world map shows its
+	* worldspace, also when it is opened in an interior. The graph's shape follows the loaded cell instead (Frame::Vars::Interior), so
+	* opening the map builds no graph. Inside a snapshot capture it reads the game; elsewhere the adopted snapshot's core block
+	* (Snapshot::CoreFrame::noSky).
 	*/
 	bool IsInterior();
 

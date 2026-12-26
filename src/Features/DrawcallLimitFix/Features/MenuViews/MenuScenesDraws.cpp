@@ -22,8 +22,6 @@
 #include "SceneRenderer/Render/Epochs/BuildState.h"
 #include "SceneRenderer/Render/Resources/FrameSlots.h"
 
-#include "EnginePorts/Buffers/EngineBuffers.h"
-#include "EnginePorts/Constants/EngineConstants.h"
 #include "EnginePorts/Tripwire/Tripwire.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "Globals.h"
@@ -188,8 +186,6 @@ namespace DCLF::Features::MenuViews::Scenes::SceneDraws
 				for (std::uint32_t slice = 0; slice < targets.depthSlices; ++slice)
 					bindings.depth[slice] = declared.View(slice);
 				bindings.inputs = client->inputs.Declare(a_builder);
-				// A geometry's buffer may be a chunk of the engine's dynamic ring.
-				::RenderGraph::Engine::Buffers::DeclareRingRead(a_builder);
 				// A DCLF epoch's graph is recorded again when the frame values' buffers change, so its passes declare them.
 				if (client->objectRows && scene)
 					FrameValues::Get().DeclareReads(a_builder);

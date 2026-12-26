@@ -1,9 +1,7 @@
 /**
-* @brief The engine's side of the set (EngineTargets.h): the four create detours and their install, and the set's begin and end.
+* @brief The engine's side of the set (EngineTargets.h): the four create detours and their install, and the end of the engine's set.
 */
 #include "EnginePorts/Targets/EngineTargetSetInternal.h"
-
-#include "EnginePorts/ImageSpace/ImageSpace.h"
 
 namespace RenderGraph::Engine::Targets
 {
@@ -11,45 +9,10 @@ namespace RenderGraph::Engine::Targets
 	{
 		// --- The create detours ---
 
-		/** @brief Whether two properties differ in their extent at most. */
-		bool SameButExtent(const RenderTargetProperties& a_left, const RenderTargetProperties& a_right)
-		{
-			return a_left.format == a_right.format && a_left.copyable == a_right.copyable && a_left.supportUnorderedAccess == a_right.supportUnorderedAccess &&
-			       a_left.allowMipGeneration == a_right.allowMipGeneration && a_left.mipLevel == a_right.mipLevel && a_left.textureTarget == a_right.textureTarget;
-		}
-	}
-
-	namespace detail
-	{
-		/** @brief Why a later set's target the first set never made cannot be declared now. */
-		std::string LaterSetTarget(const std::string& a_name)
-		{
-			return fmt::format("the engine made {} at a later set, which its first set did not make, so it has no declaration", a_name);
-		}
-
-		void CheckDepthSlices(std::uint32_t a_index, std::uint32_t a_slices)
-		{
-			if (a_slices == 0 || a_slices > kMaxDepthSlices)
-				RenderGraph::Fatal("engine targets", fmt::format("{} has {} slices; the set takes 1 to {}", DepthName(a_index), a_slices, kMaxDepthSlices));
-		}
-	}
-
-	namespace
-	{
-		/** @brief Nothing is known to make a target after the set was declared: a resize goes through Resize. */
+		/** @brief The engine's fields hold the set's handles for the session, and a window resize goes through Resize, so nothing makes a target again. */
 		[[noreturn]] void MadeAgain(const std::string& a_name)
 		{
 			RenderGraph::Fatal("engine targets", fmt::format("{} was made again after the set was declared", a_name));
-		}
-
-		/** @brief A create outside a set after DeclareSet raises the shapes at once. */
-		void RaiseOutsideSet()
-		{
-			auto& state = Set();
-			if (state.inSet)
-				return;
-			const auto display = Frame::Vars::Written(Frame::Vars::DisplaySize());
-			RaiseShapeVariables(BuildTable(display), display);
 		}
 
 		struct CreateRenderTarget
@@ -74,38 +37,7 @@ namespace RenderGraph::Engine::Targets
 					func(a_renderer, a_target, a_name, a_properties);
 					return;
 				}
-				if (record.mode != Mode::EngineOwned)
-					MadeAgain(ColourName(a_target));
-				record.made = true;
-				if (record.mode == Mode::EngineOwned) {
-					record.props = *a_properties;
-					func(a_renderer, a_target, a_name, a_properties);
-					return;
-				}
-				// A declared target keeps the first set's format and flags; only its extent follows the screen, as at a native resize.
-				// The luminance chain's targets change roles with its length (a 1x1 adaptation target becomes a 2x2 step).
-				if (!SameButExtent(record.props, *a_properties))
-					logger::info(
-						"[ORG] engine target set: the engine made {} at {}x{} with format {} (UAV {}, copyable {}) at a later set; it keeps the "
-						"first set's format {} (UAV {}, copyable {})",
-						ColourName(a_target), a_properties->width, a_properties->height, a_properties->format.underlying(),
-						a_properties->supportUnorderedAccess, a_properties->copyable, record.props.format.underlying(), record.props.supportUnorderedAccess,
-						record.props.copyable);
-				// A side the engine divided to 0 (a client a few pixels tall) is 1: a declared target is made with CS's resources, which
-				// need a size. Native resizes size it the same way (SizesFor).
-				record.props.width = (std::max)(a_properties->width, 1u);
-				record.props.height = (std::max)(a_properties->height, 1u);
-				auto& data = ColourData(a_target);
-				const auto name = ColourName(a_target);
-				if (record.mode != Mode::MipView) {
-					RefillField(data.texture, record.texture, name);
-					RefillField(data.textureCopy, record.textureCopy, name);
-					RefillField(data.SRVCopy, record.srvCopy, name);
-				}
-				RefillField(data.RTV, record.rtv, name);
-				RefillField(data.SRV, record.srv, name);
-				RefillField(data.UAV, record.uav, name);
-				RaiseOutsideSet();
+				MadeAgain(ColourName(a_target));
 			}
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
@@ -131,18 +63,6 @@ namespace RenderGraph::Engine::Targets
 					return;
 				}
 				MadeAgain(DepthName(a_target));
-				CheckDepthSlices(a_target, a_properties->arraySize);
-				record.props = *a_properties;
-				auto& data = DepthData(a_target);
-				const auto name = DepthName(a_target);
-				RefillField(data.texture, record.texture, name);
-				for (std::uint32_t slice = 0; slice < kMaxDepthSlices; ++slice) {
-					RefillField(data.views[slice], record.views[slice], name);
-					RefillField(data.readOnlyViews[slice], record.readOnlyViews[slice], name);
-				}
-				RefillField(data.depthSRV, record.depthSrv, name);
-				RefillField(data.stencilSRV, record.stencilSrv, name);
-				RaiseOutsideSet();
 			}
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
@@ -166,14 +86,6 @@ namespace RenderGraph::Engine::Targets
 					return;
 				}
 				MadeAgain(CubeName(a_target));
-				record.props = *a_properties;
-				auto& data = CubeData(a_target);
-				const auto name = CubeName(a_target);
-				RefillField(data.texture, record.texture, name);
-				for (std::uint32_t face = 0; face < 6; ++face)
-					RefillField(data.cubeSideRTV[face], record.faces[face], name);
-				RefillField(data.SRV, record.srv, name);
-				RaiseOutsideSet();
 			}
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
@@ -223,70 +135,9 @@ namespace RenderGraph::Engine::Targets
 		stl::detour_thunk<CreateCubeMapRenderTarget>(REL::RelocationID(75471, 77257));
 	}
 
-	void BeginSet()
+	void OnEngineSet()
 	{
-		Set().inSet = true;
-		// A later set: the engine took its size from GetBuffer's description (CreateSwapChainViews), which is
-		// kFRAMEBUFFER's adopted one. The swap chain's new size goes in its place, so the engine asks for its targets at that size.
-		if (!g_declared.load(std::memory_order_acquire))
-			return;
-		std::uint32_t width = 0, height = 0;
-		if (!Native::EngineSwapChainExtent(width, height))
-			return;
-		EngineSize size;
-		size.width = width;
-		size.height = height;
-		size.viewport[0] = width;
-		size.viewport[1] = height;
-		WriteEngineSize(size);
-	}
-
-	void EndSet()
-	{
-		auto& state = Set();
-		state.inSet = false;
-		if (!g_declared.load(std::memory_order_acquire)) {
-			// The first set: the variables from the engine's own fields. DeclareSet writes the table.
-			RaiseFromFields();
-			return;
-		}
-		// The engine released the fields of targets it never makes again (Deferred's planned ones), and made kFRAMEBUFFER's from
-		// the swap chain. They get the set's handles back.
-		auto& framebuffer = ColourData(kFramebuffer);
-		const auto& framebufferRecord = state.colours[kFramebuffer];
-		if (REX::W32::AsReal(framebuffer.texture) != framebufferRecord.texture.handle.get())
-			ReleaseField(framebuffer.texture);
-		if (REX::W32::AsReal(framebuffer.RTV) != framebufferRecord.rtv.handle.get())
-			ReleaseField(framebuffer.RTV);
-		if (REX::W32::AsReal(framebuffer.SRV) != framebufferRecord.srv.handle.get())
-			ReleaseField(framebuffer.SRV);
-		for (std::uint32_t i = 0; i < kColourSlots; ++i) {
-			const auto& record = state.colours[i];
-			if (record.mode != Mode::Backed && record.mode != Mode::Unbacked && record.mode != Mode::MipView)
-				continue;
-			auto& data = ColourData(i);
-			const auto name = ColourName(i);
-			if (record.mode != Mode::MipView) {
-				RefillField(data.texture, record.texture, name);
-				RefillField(data.textureCopy, record.textureCopy, name);
-				RefillField(data.SRVCopy, record.srvCopy, name);
-			}
-			RefillField(data.RTV, record.rtv, name);
-			RefillField(data.SRV, record.srv, name);
-			RefillField(data.UAV, record.uav, name);
-		}
-		AliasWindowViews();
-		// The engine wrote its new size. It keeps drawing at the size of the targets it has until the revision is adopted.
-		state.wanted = ReadEngineSize();
-		WriteEngineSize(state.adoptedSize);
-		const Extent2D display{ state.wanted.width, state.wanted.height };
-		RaiseShapeVariables(BuildTable(display), display);
-		ImageSpace::OnTargetsResized();
-		logger::info("[ORG] engine target set: the engine made its targets again at {}x{}; the next revision brings them", display.width, display.height);
-	}
-
-	bool OwnsSets()
-	{
-		return g_declared.load(std::memory_order_acquire);
+		// The variables from the engine's own fields. DeclareSet writes the table.
+		RaiseFromFields();
 	}
 }

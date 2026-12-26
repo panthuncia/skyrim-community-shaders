@@ -158,7 +158,7 @@ namespace FrameAnchors
 		EarlyPrepass,        // Main::RenderShadowMaps returned, after the features' EarlyPrepass (Deferred::EarlyPrepasses)
 		DepthDone,           // Main::RenderDepth returned (Terrain Blending's depth hook), before the features' Prepass
 		Prepass,             // the main pass's first opaque batch, after the features' Prepass (Deferred::PrepassPasses)
-		Sky,                 // the main pass's sky batch (Drawcall Limit Fix's sky family), after the opaque groups, before the decals
+		Sky,                 // the main pass's sky batch (Drawcall Limit Fix's sky family), just before its opaque draws
 		DeferredPasses,      // the opaque pass done, after the final depth copy, before SSGI, SSS and the composite
 		DeferredComposite,   // after SSGI, SSS and the cubemap update, where the deferred composite runs
 		PostComposite,       // the end of the deferred passes, after the composite, where Effects11's rays run
@@ -361,7 +361,7 @@ namespace FrameAnchors
 
 	/**
 	* @brief An engine target as a graph slot: the engine target set's declared slot, stable for the session. Render thread.
-	* A colour target the engine keeps (a mip-generating one), or any colour target before the set is declared, is imported as
+	* Before the set is declared a colour target is imported as
 	* "cs.engine.target.<index>"; each image has one graph resource, so that may return an existing slot. Other kinds are null
 	* before the set is declared. Null for an index past the engine's table. The view and slice of a_target are ignored.
 	* kFRAMEBUFFER comes from Engine::UiTargets, which knows whether HDR moves the interface and the scene off it. Asking for it here

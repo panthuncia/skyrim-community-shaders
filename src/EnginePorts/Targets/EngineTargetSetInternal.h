@@ -107,11 +107,10 @@ namespace RenderGraph::Engine::Targets
 
 		enum class Mode : std::uint8_t
 		{
-			Unknown,      // the engine never made it
-			Backed,       // a declared texture
-			Unbacked,     // a handle over nothing (kUnbackedColours)
-			EngineOwned,  // the engine's own D3D11 objects
-			MipView,      // views of a backed source's mip
+			Unknown,   // the engine never made it
+			Backed,    // a declared texture
+			Unbacked,  // a handle over nothing (kUnbackedColours)
+			MipView,   // views of a backed source's mip
 		};
 
 		struct ColourRecord
@@ -200,10 +199,9 @@ namespace RenderGraph::Engine::Targets
 			std::array<std::optional<Plan>, kColourSlots> plans;
 			std::vector<std::uint32_t> storageTargets;  // PlanStorage's
 			StorageCheck storageCheck = nullptr;
-			bool inSet = false;
 			ShapeTable adopted{};  // what the field handles point at
 			EngineSize adoptedSize{};
-			EngineSize wanted{};  // what the engine asked for at the last set
+			EngineSize wanted{};  // the last resize's
 			std::unordered_map<const void*, TargetRef> identify;
 			// The INI values BSShaderRenderTargets::Create sizes targets with (SizesFor). Read at DeclareSet.
 			struct SizeSettings
@@ -283,7 +281,6 @@ namespace RenderGraph::Engine::Targets
 
 		// --- Objects and handles (EngineTargetObjects.cpp) ---
 
-		ID3D11Device* Device();
 		HRESULT DeviceView(ID3D11Resource* a_resource, const D3D11_RENDER_TARGET_VIEW_DESC& a_desc, winrt::com_ptr<ID3D11RenderTargetView>& a_out);
 		HRESULT DeviceView(ID3D11Resource* a_resource, const D3D11_SHADER_RESOURCE_VIEW_DESC& a_desc, winrt::com_ptr<ID3D11ShaderResourceView>& a_out);
 		HRESULT DeviceView(ID3D11Resource* a_resource, const D3D11_UNORDERED_ACCESS_VIEW_DESC& a_desc, winrt::com_ptr<ID3D11UnorderedAccessView>& a_out);
@@ -358,14 +355,14 @@ namespace RenderGraph::Engine::Targets
 			PutField(a_field, a_object.object.get());
 		}
 
-		/** @brief At a later set: a field the engine released gets its handle back. Anything else in it is fatal. */
+		/** @brief A field the engine released gets its handle back. Anything else in it is fatal. */
 		template <class T, class D>
 		void RefillField(T*& a_field, const FieldObject<T, D>& a_object, std::string_view a_name)
 		{
 			if (!a_object.handle || a_field == a_object.handle.get())
 				return;
 			if (a_field)
-				RenderGraph::Fatal("engine targets", fmt::format("{}'s field holds another object at the engine's new set (a feature changed it)", a_name));
+				RenderGraph::Fatal("engine targets", fmt::format("{}'s field holds another object than the set's (a feature or another plugin changed it)", a_name));
 			PutField(a_field, a_object.handle.get());
 		}
 
@@ -375,13 +372,6 @@ namespace RenderGraph::Engine::Targets
 		void PutObject(W*& a_field, FieldObject<T, D>& a_object, const std::string& a_name, const std::shared_ptr<org::Resource>& a_graph)
 		{
 			PutObject(reinterpret_cast<T*&>(a_field), a_object, a_name, a_graph);
-		}
-
-		template <class W, class T, class D>
-			requires(!std::is_base_of_v<IUnknown, W>)
-		void RefillField(W*& a_field, const FieldObject<T, D>& a_object, std::string_view a_name)
-		{
-			RefillField(reinterpret_cast<T*&>(a_field), a_object, a_name);
 		}
 
 		void Note(const void* a_handle, TargetRef a_ref);
@@ -419,13 +409,8 @@ namespace RenderGraph::Engine::Targets
 
 		// --- The create detours (EngineTargetDetours.cpp) and the declaration (EngineTargetDeclare.cpp) ---
 
-		std::string LaterSetTarget(const std::string& a_name);
-		/**
-		* @brief Fatal unless a depth target's slice count fits the record's view arrays (1 to kMaxDepthSlices). Every set checks it, the
-		* first one and each later one, since a later set can ask for another count.
-		*/
+		/** @brief Fatal unless a depth target's slice count fits the record's view arrays (1 to kMaxDepthSlices). */
 		void CheckDepthSlices(std::uint32_t a_index, std::uint32_t a_slices);
-		void ReleaseEngineColour(RE::BSGraphics::RenderTargetData& a_data, bool a_viewsOnly);
 	}
 
 	// The files' shared helpers are found from the set's namespace, as the file-local ones are.

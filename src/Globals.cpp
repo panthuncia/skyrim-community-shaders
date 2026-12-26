@@ -1,5 +1,4 @@
 #include "Globals.h"
-#include "EnginePorts/Constants/EngineConstants.h"
 #include "EnginePorts/Tripwire/ForeignDraws.h"
 #include "EnginePorts/Tripwire/Tripwire.h"
 #include "RenderGraph/Native/Native.h"
@@ -324,18 +323,16 @@ namespace globals
 		mappedFrameBuffer = nullptr;
 	}
 
-	void OnContextMap(ID3D11Resource* a_resource, D3D11_MAP a_type, D3D11_MAPPED_SUBRESOURCE* a_mapped)
+	void OnContextMap(ID3D11Resource* a_resource, D3D11_MAPPED_SUBRESOURCE* a_mapped)
 	{
 		if (*globals::game::perFrame.get() == a_resource)
 			globals::game::mappedFrameBuffer = a_mapped;
-		RenderGraph::Engine::Constants::OnMap(a_resource, a_type, a_mapped->pData);
 	}
 
 	void OnContextUnmap(ID3D11Resource* a_resource)
 	{
 		if (*globals::game::perFrame.get() == a_resource && globals::game::mappedFrameBuffer)
 			CacheFramebuffer();
-		RenderGraph::Engine::Constants::OnUnmap(a_resource);
 	}
 
 	/**
@@ -352,7 +349,7 @@ namespace globals
 			const RenderGraph::Engine::Tripwire::ForeignDraws::OuterCaller outer(_ReturnAddress());  // another plugin's call is judged as its own
 			HRESULT hr = func(This, pResource, Subresource, MapType, MapFlags, pMappedResource);
 			if (hr == S_OK && !RenderGraph::Engine::Tripwire::ForeignDraws::OuterIsForeign())
-				OnContextMap(pResource, MapType, pMappedResource);
+				OnContextMap(pResource, pMappedResource);
 			return hr;
 		}
 		static inline REL::Relocation<decltype(thunk)> func;
@@ -375,27 +372,9 @@ namespace globals
 		static inline REL::Relocation<decltype(thunk)> func;
 	};
 
-	/** @brief Feeds the engine constants' capture (buffers updated without Map). */
-	struct ID3D11DeviceContext_UpdateSubresource
-	{
-		static void thunk(ID3D11DeviceContext* This, ID3D11Resource* pDstResource, UINT DstSubresource, const D3D11_BOX* pDstBox, const void* pSrcData, UINT SrcRowPitch,
-			UINT SrcDepthPitch)
-		{
-			const RenderGraph::Engine::Tripwire::ForeignDraws::OuterCaller outer(_ReturnAddress());  // another plugin's call is judged as its own
-			if (!RenderGraph::Engine::Tripwire::ForeignDraws::OuterIsForeign()) {
-				RenderGraph::Engine::Constants::OnUpdateSubresource(pDstResource, pDstBox, pSrcData);
-			}
-			func(This, pDstResource, DstSubresource, pDstBox, pSrcData, SrcRowPitch, SrcDepthPitch);
-		}
-		static inline REL::Relocation<decltype(thunk)> func;
-	};
-
 	void InstallD3DHooks(ID3D11DeviceContext* a_context)
 	{
 		stl::detour_vfunc<14, ID3D11DeviceContext_Map>(a_context);
 		stl::detour_vfunc<15, ID3D11DeviceContext_Unmap>(a_context);
-		stl::detour_vfunc<48, ID3D11DeviceContext_UpdateSubresource>(a_context);
-		// The constant-buffer binds behind the per-use capture.
-		RenderGraph::Engine::Constants::InstallD3DHooks(a_context);
 	}
 }

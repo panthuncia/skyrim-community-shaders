@@ -90,7 +90,7 @@ public:
 	static constexpr float kKernelRange = SSSS_N_SAMPLES > 20 ? 3.0f : 2.0f;
 
 	bool updateKernels = true;
-	/** @brief The frame drew skin: set by Drawcall Limit Fix's commit, cleared after the passes' anchor (DrawSSS). Render thread. */
+	/** @brief The frame drew skin: set by Drawcall Limit Fix's commit, cleared after the passes' anchor (AfterDeferredPasses). Render thread. */
 	bool validMaterials = false;
 	/**
 	 * @brief The render size pixels that hold the frame's skin, in at most a_limit rects, with a_reach world units around each object. The
@@ -174,7 +174,7 @@ public:
 	SkinRects FrameSkinRects(int a_mode) const;
 
 	/** @brief After the DeferredPasses anchor, which ran the passes: ends the frame's skin (validMaterials). Render thread. */
-	void DrawSSS();
+	void AfterDeferredPasses();
 
 	virtual void LoadSettings(json& o_json) override;
 	virtual void SaveSettings(json& o_json) override;

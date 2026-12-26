@@ -64,7 +64,7 @@
 namespace RenderGraph::Engine::Tripwire::ForeignDraws
 {
 	/**
-	 * @brief CS code that calls a context handle's method on another caller's behalf (EngineConstants' detours on the handle's
+	 * @brief CS code that calls a context handle's method on another caller's behalf (Globals.cpp's detours on the handle's
 	 * methods, the device detours of EngineHooks, EngineBuffers and Hooks.cpp) names that caller for the call's duration, so For,
 	 * Map and the side device judge the real caller. A detour called by another CS detour keeps the caller that one named. The
 	 * calling thread only.

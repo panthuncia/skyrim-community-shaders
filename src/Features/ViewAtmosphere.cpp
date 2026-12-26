@@ -256,7 +256,7 @@ std::array<std::uint32_t, 64> ViewAtmosphere::ReflectionParameters(const Reflect
 	return words;
 }
 
-void ViewAtmosphere::RenderReflection()
+void ViewAtmosphere::ObserveReflection()
 {
 	ViewAtmosphereReflection::Get().Observe();
 }

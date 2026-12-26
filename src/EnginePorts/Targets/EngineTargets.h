@@ -14,30 +14,19 @@ namespace RenderGraph::Frame::MemoryDemand
 }
 
 /**
-* @brief The engine's side of the engine target set (EngineTargetSet.h): the four create detours and the set's begin and end.
+* @brief The engine's side of the engine target set (EngineTargetSet.h): the four create detours and native resizes.
 *
-* The engine's first set is made with D3D11 before the graph exists. Engine::Setup then declares every target (DeclareSet), and
-* the fields get tripwire handles over the declared textures. After that the create detours only record the engine's properties
-* and put the same handles back into the fields. They never make or release anything, and they never call the engine's function,
-* except for the targets that stay the engine's own (mip-generating targets and mip views of them). EndSet raises the shapes,
-* and the revision that carries them points the handles at the new versions at its adoption.
+* The engine makes its set once, with D3D11 before the graph exists. Engine::Setup then declares every target (DeclareSet), and
+* the fields get tripwire handles over the declared textures for the session. The engine making a colour, depth or cube target
+* after that is fatal: its own resize never runs, and Resize does its work. Resize raises the shapes, and the revision that carries
+* them points the handles at the new versions at its adoption.
 */
 namespace RenderGraph::Engine::Targets
 {
 	void Install();
 
-	/** @brief Call before BSShaderRenderTargets::Create. Opens a set. */
-	void BeginSet();
-
-	/**
-	* @brief Call after BSShaderRenderTargets::Create. Before DeclareSet it only records. After it, it saves the size the engine
-	* wrote into BSGraphics::State, writes back the size of the targets the frame has until adoption, and raises
-	* Vars::EngineTargetShapes() and Vars::DisplaySize().
-	*/
-	void EndSet();
-
-	/** @brief Whether DeclareSet ran, so a set now is a later set that only records. Hooks.cpp skips State::Setup then. Any thread. */
-	bool OwnsSets();
+	/** @brief Call after BSShaderRenderTargets::Create, before DeclareSet: raises Vars::DisplaySize() and the shape variables features read. */
+	void OnEngineSet();
 
 	/**
 	* @brief Whether DeclareSet is running the engine's set to check native resize sizes (Resize). The create detours then only note
@@ -48,9 +37,8 @@ namespace RenderGraph::Engine::Targets
 	/**
 	* @brief Native, a window resize to a_width x a_height: the set's part of the engine's resize, without the engine's set. Every
 	* target takes the size BSShaderRenderTargets::Create gives it at that screen (checked against the engine at DeclareSet), the
-	* shape variables are raised so the next revision makes the new versions, and the engine's own mip-generating targets and their
-	* level count are made again now. False, doing nothing, outside native or at the size the set already has. Render owner. Fatal on
-	* any failure.
+	* shape variables are raised so the next revision makes the new versions, and the engine gets the level count of its camera depth
+	* now. False, doing nothing, outside native or at the size the set already has. Render owner. Fatal on any failure.
 	*/
 	bool Resize(std::uint32_t a_width, std::uint32_t a_height);
 

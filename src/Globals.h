@@ -295,11 +295,8 @@ namespace globals
 	 * @param a_context The D3D11 device context to hook.
 	 */
 	void InstallD3DHooks(ID3D11DeviceContext* a_context);
-	/**
-	 * @brief What the Map hook does after a successful Map (a_mapped: the caller's output): the per-frame buffer's pointer and the
-	 * engine-constants capture.
-	 */
-	void OnContextMap(ID3D11Resource* a_resource, D3D11_MAP a_type, D3D11_MAPPED_SUBRESOURCE* a_mapped);
-	/** @brief What the Unmap hook does before the Unmap: the per-frame cache and the capture. */
+	/** @brief What the Map hook does after a successful Map (a_mapped: the caller's output): keeps the per-frame buffer's pointer. */
+	void OnContextMap(ID3D11Resource* a_resource, D3D11_MAPPED_SUBRESOURCE* a_mapped);
+	/** @brief What the Unmap hook does before the Unmap: fills the per-frame cache. */
 	void OnContextUnmap(ID3D11Resource* a_resource);
 }

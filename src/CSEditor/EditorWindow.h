@@ -48,9 +48,6 @@ public:
 	PreviewMode previewMode = PreviewMode::None;
 	const static int maxRecordMarkers = 10;
 
-	// Owned by EditorWindow, created in Draw(), released in destructor
-	Texture2D* tempTexture = nullptr;
-
 	// Widget collections owned by EditorWindow, created in SetupResources(), released in destructor
 	using WidgetVec = std::vector<std::unique_ptr<Widget>>;
 	WidgetVec weatherWidgets;
@@ -121,9 +118,6 @@ public:
 
 	/** @brief Editor dockspace ID from the last frame, read by the action bar to find nodes docked against it. */
 	ImGuiID dockSpaceId = 0;
-
-	/** @brief Last frame's viewport collapse state, so Draw() can skip the framebuffer copy. */
-	bool viewportCollapsed = false;
 
 	// Time control constants
 	static constexpr float kVanillaTimeScale = 20.0f;

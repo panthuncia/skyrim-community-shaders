@@ -6,7 +6,6 @@
 #include "Utils/Switches.h"
 
 #include "RenderGraph/BufferRefs.h"
-#include <Render/FrameArena.h>
 
 #include "EnginePorts/Buffers/BufferBacking.h"
 #include "EnginePorts/Buffers/GeometryHistory.h"
@@ -23,7 +22,6 @@
 #include <Render/ResourceUseDeclaration.h>
 #include <Render/Runtime/IUploadService.h>
 #include <Resources/Buffers/Buffer.h>
-#include <Resources/Buffers/VersionedBuffer.h>
 #include <Resources/RangePool.h>
 #include <rhi.h>
 #include <rhi_feature_info.h>
@@ -40,65 +38,12 @@ namespace RenderGraph::Engine::Buffers
 		{
 			/** @brief Raw views load whole words, so a buffer is a whole number of them. */
 			std::uint64_t WholeWords(std::uint64_t a_bytes) { return Util::AlignUp<std::uint64_t>(a_bytes, 4); }
-
-			/** @brief The D3D11 buffer over a graph buffer. A failure is fatal. */
-			winrt::com_ptr<ID3D11Buffer> Wrap(RenderGraphRuntime& a_runtime, org::Buffer& a_buffer, const D3D11_BUFFER_DESC& a_desc)
-			{
-				D3D11_BUFFER_DESC wrap{};
-				wrap.ByteWidth = a_desc.ByteWidth;
-				wrap.Usage = D3D11_USAGE_DEFAULT;
-				wrap.BindFlags = a_desc.BindFlags;
-				auto wrapped = a_runtime.WrapBuffer(a_buffer, wrap);
-				if (!wrapped)
-					RenderGraph::Fatal("engine buffers", fmt::format("'{}' could not be wrapped for D3D11", a_buffer.GetName()));
-				return wrapped;
-			}
-
-			/**
-			* @brief The ring's memory: ORG's choice for buffers the host writes every frame (video memory with resizable BAR, else
-			* upload memory, where D3D11 drivers keep dynamic buffers too).
-			*/
-			rhi::HeapType RingHeap()
-			{
-				return org::FrameArena::DeviceUploadHeap();
-			}
-		}
-
-		std::optional<Backing> MakeBacking(const D3D11_BUFFER_DESC& a_desc, const char* a_name)
-		{
-			auto& runtime = RenderGraphRuntime::Get();
-			if (!runtime.IsActive() || !runtime.Host() || !a_desc.ByteWidth)
-				return std::nullopt;
-			try {
-				org::Resource::ScopedECSRegistrationSuppression suppressECS;
-				const std::uint64_t bytes = WholeWords(a_desc.ByteWidth);
-				auto buffer = org::Buffer::CreateShared(rhi::ContentLifetime::Transient, RingHeap(), bytes);
-				buffer->SetName(a_name);
-				void* data = nullptr;
-				auto api = buffer->GetAPIResource();
-				api.Map(&data);  // kept mapped for the buffer's life
-				if (!data)
-					RenderGraph::Fatal("engine buffers", "a ring chunk has no mapping");
-				std::memset(static_cast<std::uint8_t*>(data) + a_desc.ByteWidth, 0, bytes - a_desc.ByteWidth);
-				auto wrapped = Wrap(runtime, *buffer, a_desc);
-				return Backing{ std::move(buffer), std::move(wrapped), static_cast<std::uint8_t*>(data) };
-			} catch (const std::exception& e) {
-				RenderGraph::Fatal("engine buffers", fmt::format("a ring chunk could not be made ({})", e.what()));
-			}
 		}
 
 		winrt::com_ptr<ID3D11Buffer> GeometryView(const D3D11_BUFFER_DESC& a_desc, std::shared_ptr<org::RangeItem> a_item)
 		{
 			const std::string name = a_item->Current()->Resource()->GetName();
 			return Native::WrapGeometry(std::move(a_item), a_desc, name.c_str());
-		}
-
-		winrt::com_ptr<ID3D11Buffer> EngineView(const D3D11_BUFFER_DESC& a_desc, const Backing& a_backing, const char* a_name)
-		{
-			Tripwire::Options options;
-			options.name = a_name;
-			options.graph = a_backing.buffer;
-			return Tripwire::CreateBuffer(a_desc, std::move(options), a_backing.wrapped.get());
 		}
 
 		Counters& GetCounters()
@@ -289,7 +234,7 @@ namespace RenderGraph::Engine::Buffers
 
 	void InstallGameHooks()
 	{
-		logger::info("[ORG] engine buffers: hooking the geometry creators and the dynamic ring");
+		logger::info("[ORG] engine buffers: hooking the geometry creators");
 		using enum detail::Creator;
 		// Every engine function that calls the device's CreateBuffer for a vertex or index buffer. Utility::CreateTriShape and
 		// CreateDynamicTriShape (SE 75659/75660, AE 77465/77466) build their arrays and call the two FromMemory creators, so
@@ -302,7 +247,6 @@ namespace RenderGraph::Engine::Buffers
 		stl::detour_thunk<CreateGeometry<DynamicFromMemory, void*(Arg, Arg, Arg, Arg, Arg, Arg, Arg)>>(REL::RelocationID(75482, 77269));
 		stl::detour_thunk<CreateGeometry<SharedVertexBuffer, void*(Arg, Arg, Arg, Arg, Arg, Arg)>>(REL::RelocationID(75502, 77293));
 		stl::detour_thunk<CreateGeometry<IndexBuffer, void*(Arg, Arg, Arg)>>(REL::RelocationID(75503, 77294));
-		detail::InstallRingHooks();
 		detail::InstallCensusHooks();
 	}
 
@@ -315,25 +259,13 @@ namespace RenderGraph::Engine::Buffers
 
 	void EndFrame()
 	{
-		detail::ReleaseEndedFrames();
 		detail::CensusFrame();
 		GeometryHistory::EndFrame();
 	}
 
 	bool Owns(ID3D11Buffer* a_buffer)
 	{
-		return a_buffer &&
-		       (Tripwire::GeometryOf(a_buffer) || std::dynamic_pointer_cast<org::Buffer>(Tripwire::GraphResourceOf(a_buffer)));
-	}
-
-	void DeclareRingRead(org::RenderPassBuilder& a_builder)
-	{
-		const auto& ring = detail::RingVersions();
-		if (!ring)
-			return;
-		// No latch, since a frame reads several chunks.
-		DeclaredRefs unchecked;
-		(void)DeclareLateRef(a_builder, ring, RefAccess::Read, "Engine::DynamicRing", nullptr, unchecked);
+		return a_buffer && Tripwire::GeometryOf(a_buffer);
 	}
 
 	bool WriteGeometry(ID3D11Buffer* a_buffer, std::uint64_t a_offset, const void* a_data, std::uint64_t a_size)
@@ -364,31 +296,16 @@ namespace RenderGraph::Engine::Buffers
 		auto item = Tripwire::GeometryOf(a_buffer);
 		if (!item)
 			item = PluginGeometry::Want(a_buffer);
-		if (item) {
-			auto range = item->Current();
-			Direct direct;
-			// The object's own bytes. The range's can be more.
-			direct.size = detail::WholeWords(item->Bytes());
-			direct.address = range->Address();
-			direct.ref = ToBufferRef(range->Ref());
-			direct.contents = item->Contents();
-			direct.range = std::move(range);
-			return direct;
-		}
-		// The engine's other graph buffers are the dynamic ring's chunks.
-		const auto buffer = std::dynamic_pointer_cast<org::Buffer>(Tripwire::GraphResourceOf(a_buffer));
-		if (!buffer)
+		if (!item)
 			return std::nullopt;
-		const auto api = buffer->GetAPIResource();
-		if (!api)
-			return std::nullopt;
+		auto range = item->Current();
 		Direct direct;
-		direct.size = buffer->GetBufferSize();
-		if (auto* host = RenderGraphRuntime::Get().Host()) {
-			direct.address = org::host::Device(*host).GetBufferDeviceAddress({ api.GetHandle(), 0 });
-			// Every pass that reads a ring ref must declare the ring with DeclareRingRead.
-			direct.ref = DeclaredRefOf(*buffer);
-		}
+		// The object's own bytes. The range's can be more.
+		direct.size = detail::WholeWords(item->Bytes());
+		direct.address = range->Address();
+		direct.ref = ToBufferRef(range->Ref());
+		direct.contents = item->Contents();
+		direct.range = std::move(range);
 		return direct;
 	}
 
@@ -399,8 +316,6 @@ namespace RenderGraph::Engine::Buffers
 		stats.created = counters.created.load(std::memory_order_relaxed);
 		stats.createdBytes = counters.createdBytes.load(std::memory_order_relaxed);
 		stats.fallbacks = counters.fallbacks.load(std::memory_order_relaxed);
-		stats.ringChunks = counters.ringChunks.load(std::memory_order_relaxed);
-		stats.ringActive = counters.ringActive.load(std::memory_order_relaxed);
 		return stats;
 	}
 }

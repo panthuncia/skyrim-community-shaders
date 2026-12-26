@@ -27,7 +27,7 @@ public:
 	void Setup(const D3D11_TEXTURE2D_DESC& a_desc);
 
 	/**
-	* @brief At DrawSSS, after the anchor ran. Logs the first frame that ran no passes.
+	* @brief After the DeferredPasses anchor. Logs the first frame that ran no passes.
 	*/
 	void AfterDeferredPasses();
 

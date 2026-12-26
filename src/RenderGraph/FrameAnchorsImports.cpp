@@ -693,11 +693,11 @@ namespace FrameAnchors
 			s_named.Report(fmt::format("{}:{}", a_caller.file_name(), a_caller.line()));
 		}
 #endif
-		// The engine target set's declared slot, stable for the session. Only the engine's own colour targets (mip-generating ones)
-		// import, and so does any colour target before the set is declared.
-		const bool imported = a_target.kind == Kind::Colour && (!Targets::SetDeclared() || Targets::EngineOwned(Targets::Colour(index)));
-		if (!imported)
-			return Targets::SetDeclared() ? Targets::Slot(a_target) : Texture{};
+		// The engine target set's declared slot, stable for the session. Before the set is declared only a colour target imports.
+		if (Targets::SetDeclared())
+			return Targets::Slot(a_target);
+		if (a_target.kind != Kind::Colour)
+			return {};
 		auto* renderer = CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer);
 		if (!renderer)
 			return {};

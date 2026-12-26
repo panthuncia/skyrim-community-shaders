@@ -3,7 +3,7 @@
     "src/Features/DrawcallLimitFix/Features/Fades/FadeCpuStage.cpp": 4,
     "src/Features/DrawcallLimitFix/Features/Fades/FadeRoots.cpp": 1,
     "src/Features/DrawcallLimitFix/Features/TreeWind/TreeWindObjects.cpp": 1,
-    "src/SceneRenderer/EngineAccess/Capture/SceneCapture.cpp": 3,
+    "src/SceneRenderer/EngineAccess/Capture/SceneCapture.cpp": 2,
     "src/SceneRenderer/Gpu/FrameValues.cpp": 2,
     "src/SceneRenderer/Gpu/ScenePublish.cpp": 3,
     "src/SceneRenderer/Render/Direct/Cull.cpp": 3,
@@ -15,11 +15,10 @@
   "userData": {
     "src/Features/DrawcallLimitFix/Diagnostics/Draws/SetParity.cpp": 2,
     "src/Features/DrawcallLimitFix/Diagnostics/Scene/SceneMirrorParity.cpp": 1,
-    "src/Features/DrawcallLimitFix/Features/Fades/FadeRoots.cpp": 1,
     "src/Features/DrawcallLimitFix/Features/TreeWind/TreeWalk.cpp": 1,
     "src/SceneRenderer/EngineAccess/Capture/SceneCapture.cpp": 2,
-    "src/SceneRenderer/Gpu/ScenePublish.cpp": 2,
-    "src/SceneRenderer/Gpu/WriterPublish.cpp": 5,
+    "src/SceneRenderer/Gpu/ScenePublish.cpp": 1,
+    "src/SceneRenderer/Gpu/WriterPublish.cpp": 4,
     "src/SceneRenderer/Scene/Coordinator/ApplyEvents.cpp": 2,
     "src/SceneRenderer/Shading/FrameGlobals.cpp": 1
   },
@@ -59,7 +58,7 @@
     "src/SceneRenderer/Scene/Model/SceneMirror.h": 1
   },
   "keyCast": {
-    "src/Features/DrawcallLimitFix/Diagnostics/Draws/SetParity.cpp": 4,
+    "src/Features/DrawcallLimitFix/Diagnostics/Draws/SetParity.cpp": 3,
     "src/Features/DrawcallLimitFix/Diagnostics/Scene/SceneMirrorParity.cpp": 1,
     "src/Features/DrawcallLimitFix/Features/Actors/ActorEvents.cpp": 1,
     "src/Features/DrawcallLimitFix/Features/BloodSplatter/BloodSplatterNative.cpp": 1,
@@ -71,12 +70,10 @@
     "src/Features/DrawcallLimitFix/Features/Fades/FadeEvents.cpp": 1,
     "src/Features/DrawcallLimitFix/Features/Fades/FadeRootBounds.cpp": 1,
     "src/Features/DrawcallLimitFix/Features/Fades/FadeRoots.cpp": 4,
-    "src/Features/DrawcallLimitFix/Features/Fades/FadeSeeds.cpp": 1,
     "src/Features/DrawcallLimitFix/Features/Fades/FadeWriteBack.cpp": 1,
     "src/Features/DrawcallLimitFix/Features/FirstPerson/Diagnostics/RootViewChecks.cpp": 1,
     "src/Features/DrawcallLimitFix/Features/Grass/GrassTables.cpp": 1,
     "src/Features/DrawcallLimitFix/Features/Lod/LodGateComponent.cpp": 4,
-    "src/Features/DrawcallLimitFix/Features/Lod/LodGates.cpp": 1,
     "src/Features/DrawcallLimitFix/Features/MenuViews/MenuScenesLocalMap.cpp": 1,
     "src/Features/DrawcallLimitFix/Features/MenuViews/MenuScenesNative.cpp": 6,
     "src/Features/DrawcallLimitFix/Features/Particles/MasterParticles.cpp": 2,
@@ -104,16 +101,14 @@
     "src/SceneRenderer/Observe/ReleaseGuard.cpp": 1,
     "src/SceneRenderer/Observe/SoleHolds.h": 2,
     "src/SceneRenderer/Render/DrawFamilies/FamilyDecisions.cpp": 1,
-    "src/SceneRenderer/Render/Readback/Visibility.cpp": 3,
+    "src/SceneRenderer/Render/Readback/Visibility.cpp": 2,
     "src/SceneRenderer/Scene/Coordinator/ApplyEvents.cpp": 6,
     "src/SceneRenderer/Scene/Coordinator/Classification.cpp": 16,
     "src/SceneRenderer/Scene/Coordinator/Components.cpp": 3,
-    "src/SceneRenderer/Scene/Coordinator/Internal.h": 1,
     "src/SceneRenderer/Scene/Coordinator/Placements.cpp": 1,
-    "src/SceneRenderer/Scene/Coordinator/Walk.cpp": 4,
+    "src/SceneRenderer/Scene/Coordinator/Walk.cpp": 3,
     "src/SceneRenderer/Scene/Model/SceneMirror.cpp": 2,
     "src/SceneRenderer/Shading/GeometryPort.cpp": 1,
-    "src/SceneRenderer/Shading/LightingConstants.cpp": 1,
     "src/SceneRenderer/Shading/MaterialWrites.cpp": 9
   }
 }

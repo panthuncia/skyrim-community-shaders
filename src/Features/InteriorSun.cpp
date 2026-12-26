@@ -169,7 +169,8 @@ void InteriorSun::Capture(Snapshot::Builder& a_builder)
 	block.minimumDepthDrop = std::clamp(settings.MinimumDepthDrop, 8.0f, 512.0f);
 	block.minimumRimCoverage = static_cast<std::uint32_t>(std::clamp(settings.MinimumRimCoverage, 1, 100));
 	a_builder.Set(block);
-	globals::features::interiorSun.UpdateInteriorShadowDistance(block.cellHasSun);
+	// Under the world map the engine uses the exterior's distance, though the cell stays loaded.
+	globals::features::interiorSun.UpdateInteriorShadowDistance(block.cellHasSun && Util::IsInterior());
 }
 
 void InteriorSun::EarlyPrepass()
@@ -223,9 +224,9 @@ void InteriorSun::UpdateInteriorShadowDistance(bool a_sunlitInterior)
 		return;
 	GameThread::Write(GameWrite::kInteriorShadowDistance, [this, distance] {
 		*gInteriorShadowDistance = distance;
-		// The cell of the update the write lands in, whose shadows the distance is for.
-		const auto tes = CS_ENGINE_READ(TES, Other, RE::TES::GetSingleton());
-		RE::BSShaderManager::UpdateShadowDistanceAndInteriorFlag(tes && tes->interiorCell);
+		// What the update that the write lands in shows, whose shadows the distance is for.
+		const auto* shaderState = CS_ENGINE_READ(ShaderManagerState, Other, globals::game::smState);
+		RE::BSShaderManager::UpdateShadowDistanceAndInteriorFlag(shaderState && shaderState->interior);
 	});
 }
 #undef I18N_KEY_PREFIX
