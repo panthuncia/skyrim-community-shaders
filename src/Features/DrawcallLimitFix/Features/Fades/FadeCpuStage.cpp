@@ -444,8 +444,8 @@ namespace DCLF::Features::Fades
 					}
 				}
 			}
-			// Same rule as BuildDrawsCS's SeedState. Prefer the root's own state, then its seed's, then its row's.
-			const FadeNodeState& effective = state.generation == row.generation ? state : (merged ? root.initial : row.initial);
+			// Same rule as BuildDrawsCS's RootState. Prefer the root's own state, then its seed's, then its row's.
+			const FadeNodeState effective = state.generation == row.generation ? state : (merged ? root.initial : UnseededFadeState(row));
 			if (listed && a_slot < a_context.casters.size() && a_context.casters[a_slot]) {
 				// A root that waits for its seed or its bound changes once it has them.
 				const bool known = merged && a_slot < a_context.bounds.size() && a_context.bounds[a_slot].generation == root.generation;

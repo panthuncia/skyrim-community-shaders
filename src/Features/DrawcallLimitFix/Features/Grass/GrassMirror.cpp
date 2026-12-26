@@ -549,6 +549,11 @@ namespace DCLF::Features::Grass
 		}
 		changedBuckets.clear();
 		a_changes.freedRanges = std::exchange(freedRanges, {});
+		// The slots end can have dropped below a range since it was freed. Rows past the end are not read, are written again before they are,
+		// and may lie outside a buffer that has not grown to them.
+		std::erase_if(a_changes.freedRanges, [&](const auto& a_range) { return a_range.first >= instanceSlots; });
+		for (auto& [first, count] : a_changes.freedRanges)
+			count = std::min(count, instanceSlots - first);
 	}
 
 	const GrassInstances::ShapeRow& Mirror::SlotRow(std::uint32_t a_slot) const

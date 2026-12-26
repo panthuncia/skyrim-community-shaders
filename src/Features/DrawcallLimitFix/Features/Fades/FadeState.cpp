@@ -398,6 +398,18 @@ namespace DCLF::FadeState
 				frame.divisors[type] = Global<float>(Engine::Address::kFadeTypeDivisors + type * 4);
 			return frame;
 		}
+
+		/** @brief The base and limit of BSTreeNode::OnVisible's height test, read now. The limit is infinite while the test is off. */
+		std::array<float, 2> TreeHeightNow()
+		{
+			// Match the list processes' height test. Their +0x121 byte is only written by constructors, so it is 0.
+			const std::uint32_t count = Global<std::uint32_t>(Engine::Address::kSceneListCount);
+			auto** processes = Global<RE::NiCullingProcess**>(Engine::Address::kListProcesses);
+			const bool heightTest = processes && count && processes[0] && At<std::uint8_t>(processes[0], Features::Fades::Address::kProcessTreeHeightTest) &&
+			                        Global<std::uint8_t>(Features::Fades::Address::kTreeHeightTestOn);
+			return { Global<float>(Features::Fades::Address::kTreeHeightBase),
+				heightTest ? Global<float>(Features::Fades::Address::kTreeHeightLimit) : std::numeric_limits<float>::infinity() };
+		}
 	}
 
 	FadeFrame SampleFrame(const RE::NiCamera* a_camera)
@@ -436,6 +448,9 @@ namespace DCLF::FadeState
 			frame.eye[2] = camera->world.translate.z;
 			frame.lodAdjust = At<float>(camera, kCameraLodAdjust);
 		}
+		const auto treeHeight = TreeHeightNow();
+		frame.treeHeightBase = treeHeight[0];
+		frame.treeHeightLimit = treeHeight[1];
 		return frame;
 	}
 
@@ -461,13 +476,7 @@ namespace DCLF::FadeState
 			for (std::size_t i = 0; i < gameEye.size(); ++i)
 				gameEye[i].store(t->eye[i], std::memory_order_relaxed);
 		}
-		// Match the list processes' height test. Their +0x121 byte is only written by constructors, so it is 0.
-		const std::uint32_t count = Global<std::uint32_t>(Engine::Address::kSceneListCount);
-		auto** processes = Global<RE::NiCullingProcess**>(Engine::Address::kListProcesses);
-		const bool heightTest = processes && count && processes[0] && At<std::uint8_t>(processes[0], Features::Fades::Address::kProcessTreeHeightTest) &&
-		                        Global<std::uint8_t>(Features::Fades::Address::kTreeHeightTestOn);
-		t->treeHeight = { Global<float>(Features::Fades::Address::kTreeHeightBase),
-			heightTest ? Global<float>(Features::Fades::Address::kTreeHeightLimit) : std::numeric_limits<float>::infinity() };
+		t->treeHeight = TreeHeightNow();
 		t->frame = EngineFrame();
 		return t;
 	}
