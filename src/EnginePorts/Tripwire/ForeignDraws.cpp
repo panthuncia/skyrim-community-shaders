@@ -335,7 +335,7 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 			return on;
 		}
 
-		/** @brief A staging copy of a side texture with every level, for ReadSideTexture and the watches. Null on failure (logged). */
+		/** @brief A staging copy of a side texture with every level, for the watches. Null on failure (logged). */
 		winrt::com_ptr<ID3D11Texture2D> MakeStaging(SideDevice::Backend& a_side, const D3D11_TEXTURE2D_DESC& a_desc)
 		{
 			D3D11_TEXTURE2D_DESC desc = a_desc;
@@ -359,56 +359,16 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 			return a_desc.ArraySize == 1 && a_desc.SampleDesc.Count == 1 && a_desc.MipLevels != 0;
 		}
 
-		/**
-		 * @brief Reads every level of a staging texture a copy was recorded into. a_wait false gives up, with a_stillDrawing set, while
-		 * the GPU has not finished the copy. False on failure.
-		 */
-		bool ReadStaging(ID3D11DeviceContext* a_immediate, ID3D11Texture2D* a_staging, const D3D11_TEXTURE2D_DESC& a_desc, bool a_wait,
-			SideTextureContents& a_out, bool& a_stillDrawing)
-		{
-			a_stillDrawing = false;
-			a_out = {};
-			a_out.desc = a_desc;
-			for (UINT level = 0; level < a_desc.MipLevels; ++level) {
-				const UINT width = (std::max)(a_desc.Width >> level, 1u);
-				const UINT height = (std::max)(a_desc.Height >> level, 1u);
-				std::size_t rowPitch = 0, slicePitch = 0;
-				if (FAILED(DirectX::ComputePitch(a_desc.Format, width, height, rowPitch, slicePitch)) || rowPitch == 0)
-					return false;
-				const std::size_t rows = slicePitch / rowPitch;
-				D3D11_MAPPED_SUBRESOURCE mapped{};
-				const HRESULT hr = a_immediate->Map(a_staging, level, D3D11_MAP_READ, a_wait ? 0 : D3D11_MAP_FLAG_DO_NOT_WAIT, &mapped);
-				if (hr == DXGI_ERROR_WAS_STILL_DRAWING) {
-					a_stillDrawing = true;
-					return false;
-				}
-				if (FAILED(hr) || !mapped.pData) {
-					logger::warn("[ORG] foreign draws: a side texture ({}x{}, format {}) could not be read: map failed", a_desc.Width, a_desc.Height,
-						static_cast<int>(a_desc.Format));
-					return false;
-				}
-				auto& bytes = a_out.levels.emplace_back(slicePitch);
-				for (std::size_t row = 0; row < rows; ++row)
-					std::memcpy(bytes.data() + row * rowPitch, static_cast<const std::byte*>(mapped.pData) + row * mapped.RowPitch, rowPitch);
-				a_immediate->Unmap(a_staging, level);
-				a_out.rowPitches.push_back(static_cast<UINT>(rowPitch));
-			}
-			return true;
-		}
-
 		/** @brief One watched side texture (WatchSideTexture). */
 		struct SideWatch
 		{
 			std::uint64_t token = 0;
 			winrt::com_ptr<ID3D11Texture2D> texture;
 			D3D11_TEXTURE2D_DESC desc{};
-			SideContentsCallback onContents;
-			winrt::com_ptr<ID3D11Texture2D> staging;
-			bool dirty = false;    // written since its last copy into staging
-			bool reading = false;  // a copy into staging waits to be read
-
-			// WatchSideTextureMapped's watches.
 			SideMappedCallback onMapped;
+			winrt::com_ptr<ID3D11Texture2D> staging;
+			bool dirty = false;                           // written since its last copy into staging
+			bool reading = false;                         // a copy into staging waits to be read
 			std::shared_ptr<SideTextureMapping> mapping;  // staging is mapped until its reader is done
 			bool fresh = false;                           // its first contents wait for the lists recorded before the watch
 			bool making = false, unmade = false;          // staging is being made on a worker; it could not be made
@@ -507,16 +467,16 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 		}
 
 		/**
-		 * @brief RefreshSideWatches for a mapped watch: one step of copy, map, read and unmap. One copy is in flight at a time. A write
+		 * @brief RefreshSideWatches for one watch: one step of copy, map, read and unmap. One copy is in flight at a time. A write
 		 * that comes meanwhile is copied after the unmap, with whatever the texture holds then. True when a copy was recorded.
 		 */
-		bool RefreshMapped(ID3D11DeviceContext* a_immediate, SideWatch& a_watch)
+		bool RefreshWatch(ID3D11DeviceContext* a_immediate, SideWatch& a_watch)
 		{
 			const auto start = std::chrono::steady_clock::now();
 			if (a_watch.mapping) {
 				if (a_watch.dirty && !std::exchange(a_watch.loggedBusy, true))
 					logger::info(
-						"[ORG] foreign draws: a plugin writes a material's texture ({}x{}, {:.1f} MB) again before its last contents were read; "
+						"[ORG] foreign draws: a plugin writes a texture CS copies ({}x{}, {:.1f} MB) again before its last contents were read; "
 						"the newest contents follow after that (logged once per texture)",
 						a_watch.desc.Width, a_watch.desc.Height, a_watch.mapping->Bytes() / (1024.0 * 1024.0));
 				if (!a_watch.mapping->read.load(std::memory_order_acquire))
@@ -568,8 +528,7 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 
 		/**
 		 * @brief Native's present, render thread: hands the contents of finished copies to their callbacks, then copies each texture
-		 * written since into its staging texture. A texture written again while its copy waits is copied again into the same
-		 * staging texture, so the read gets the newest contents.
+		 * written since into its staging texture.
 		 */
 		void RefreshSideWatches()
 		{
@@ -589,33 +548,8 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 					return true;
 				}))
 				watches.Count();
-			for (auto& watch : watches.watches) {
-				if (watch.onMapped) {
-					copied |= RefreshMapped(immediate, watch);
-					continue;
-				}
-				if (watch.reading && !watch.dirty) {
-					SideTextureContents contents;
-					bool stillDrawing = false;
-					if (ReadStaging(immediate, watch.staging.get(), watch.desc, false, contents, stillDrawing)) {
-						watch.reading = false;
-						watch.onContents(contents);
-					} else if (!stillDrawing)
-						watch.reading = false;
-				}
-				if (watch.dirty) {
-					if (!watch.staging)
-						watch.staging = MakeStaging(*side, watch.desc);
-					if (!watch.staging) {
-						watch.dirty = false;
-						continue;
-					}
-					immediate->CopyResource(watch.staging.get(), watch.texture.get());
-					watch.dirty = false;
-					watch.reading = true;
-					copied = true;
-				}
-			}
+			for (auto& watch : watches.watches)
+				copied |= RefreshWatch(immediate, watch);
 			if (copied) {
 				const auto start = std::chrono::steady_clock::now();
 				immediate->Flush();
@@ -1837,60 +1771,25 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
 		return side ? EngineMirrors::CreateDepthStencilView(*side, a_resource, a_desc, a_out) : E_FAIL;
 	}
 
-	namespace
+	bool DescribeSideTexture(ID3D11Texture2D* a_texture, D3D11_TEXTURE2D_DESC& a_desc)
 	{
-		/** @brief Whether a_texture is one of the side device's that CS can read. a_desc gets its description. */
-		bool IsReadableSideTexture(ID3D11Texture2D* a_texture, D3D11_TEXTURE2D_DESC& a_desc)
-		{
-			if (!a_texture || IsHandle(a_texture))
-				return false;
-			auto* side = Side();
-			if (!side)
-				return false;
-			winrt::com_ptr<ID3D11Device> owner;
-			a_texture->GetDevice(owner.put());
-			if (owner.get() != side->device.get())
-				return false;
-			a_texture->GetDesc(&a_desc);
-			return Readable(a_desc);
-		}
-	}
-
-	bool ReadSideTexture(ID3D11Texture2D* a_texture, SideTextureContents& a_out)
-	{
-		D3D11_TEXTURE2D_DESC desc{};
-		if (!IsReadableSideTexture(a_texture, desc))
+		if (!a_texture || IsHandle(a_texture))
 			return false;
 		auto* side = Side();
-		const auto staging = MakeStaging(*side, desc);
-		if (!staging)
+		if (!side)
 			return false;
-		// The immediate context is multithread protected, and the waiting Map follows the copy.
-		side->immediate->CopyResource(staging.get(), a_texture);
-		bool stillDrawing = false;
-		return ReadStaging(side->immediate.get(), staging.get(), desc, true, a_out, stillDrawing);
+		winrt::com_ptr<ID3D11Device> owner;
+		a_texture->GetDevice(owner.put());
+		if (owner.get() != side->device.get())
+			return false;
+		a_texture->GetDesc(&a_desc);
+		return Readable(a_desc);
 	}
 
-	std::uint64_t WatchSideTexture(ID3D11Texture2D* a_texture, SideContentsCallback a_onContents)
+	std::uint64_t WatchSideTexture(ID3D11Texture2D* a_texture, SideMappedCallback a_onMapped)
 	{
 		SideWatch watch;
-		if (!a_onContents || !IsReadableSideTexture(a_texture, watch.desc))
-			return 0;
-		watch.texture.copy_from(a_texture);
-		watch.onContents = std::move(a_onContents);
-		auto& watches = Watches();
-		std::scoped_lock lock(watches.lock);
-		watch.token = watches.next++;
-		const auto token = watch.token;
-		watches.watches.push_back(std::move(watch));
-		watches.Count();
-		return token;
-	}
-
-	std::uint64_t WatchSideTextureMapped(ID3D11Texture2D* a_texture, SideMappedCallback a_onMapped)
-	{
-		SideWatch watch;
-		if (!a_onMapped || !IsReadableSideTexture(a_texture, watch.desc))
+		if (!a_onMapped || !DescribeSideTexture(a_texture, watch.desc))
 			return 0;
 		watch.texture.copy_from(a_texture);
 		watch.onMapped = std::move(a_onMapped);

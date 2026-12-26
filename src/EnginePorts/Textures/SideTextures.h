@@ -17,7 +17,7 @@
  * - The copy is made once something imports the view, and lives as long as the view, whose private data holds it. It takes as much
  *   video memory as the plugin's texture. The staging texture it is read through goes after each read.
  * - The first contents are read once the lists recorded so far ran, so a texture the plugin draws is not copied empty. Each later write
- *   through the engine's context makes the copy again (ForeignDraws::WatchSideTextureMapped), and the import follows (GpuTextures::NoteViewChanged).
+ *   through the engine's context makes the copy again (ForeignDraws::WatchSideTexture), and the import follows (GpuTextures::NoteViewChanged).
  *   One copy is made at a time, from the newest contents, and materials draw with the last complete one meanwhile.
  * - The render thread only records the copy into the staging texture, maps and unmaps it. A lane reads the mapped bytes.
  * - A request for the view is answered once the copy is there, so its object joins the scene with the texture. Nothing waits on a thread.
