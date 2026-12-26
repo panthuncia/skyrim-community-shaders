@@ -26,14 +26,9 @@ namespace
 
 	void __stdcall SetHDREnabled(float v)
 	{
-		const bool enable = v != 0.0f;
-		{
-			std::lock_guard<std::mutex> lock(HDR().settingsMutex);
-			if (HDR().settings.enableHDR == enable)
-				return;
-			HDR().settings.enableHDR = enable;
-			HDR().UpdateSwapChainColorSpace();
-		}
+		// The swap chain follows when a frame revision adopts the setting (HDRDisplay::BeginRenderFrame).
+		std::lock_guard<std::mutex> lock(HDR().settingsMutex);
+		HDR().settings.enableHDR = v != 0.0f;
 	}
 }
 
