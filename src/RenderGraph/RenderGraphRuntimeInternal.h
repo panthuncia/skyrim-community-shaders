@@ -111,8 +111,6 @@ struct RenderGraphRuntime::Impl
 #if defined(ORG_MODULE_SERVICES_HAS_DXC)
 	std::unique_ptr<org::services::ShaderCompiler> shaderCompiler;
 #endif
-	// Open while an epoch's BeforeGpuWork commits the stages due before it (TryExecuteEpoch), which that epoch's CPU time includes.
-	bool joinOpen = false;
 	std::vector<std::function<void()>> presentWaits;  // WaitBeforePresent: the next present's, render owner only
 	std::shared_ptr<rhi::DevicePtr> device = std::make_shared<rhi::DevicePtr>();
 	// The kept recordings' timestamp mode chosen at startup, and whether the profiler's consumers have it per pass now
