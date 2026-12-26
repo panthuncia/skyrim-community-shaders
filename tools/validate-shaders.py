@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Compile the game's and the features' shaders with DXC, to SPIR-V (Vulkan) and to DXIL (D3D12), as Community Shaders does at runtime.
 
-- game: the shaders the engine's draws use (Lighting, Effect, Water, ...), in every variant of .github/configs/shader-validation.yaml.
+- game: the shaders the engine's draws use (Lighting, Effect, Water, ...), in every variant of .github/configs/shader-validation.yaml and
+  shader-validation-terrain-vt.yaml.
 - features: every other shader below a folder, for each entry point it declares, with the variants of
   .github/configs/feature-shader-variants.json. Each is built with no global defines, with Linear Lighting, and with Linear Lighting plus
   ACEScg (LinearLighting::GetCommonShaderDefines).
@@ -30,7 +31,7 @@ from typing import NamedTuple
 dual_target = import_module("check-dual-target-shaders")
 
 ROOT = Path(__file__).resolve().parents[1]
-GAME_CONFIG = ROOT / ".github/configs/shader-validation.yaml"
+GAME_CONFIGS = [ROOT / ".github/configs" / name for name in ("shader-validation.yaml", "shader-validation-terrain-vt.yaml")]
 FEATURE_CONFIG = ROOT / ".github/configs/feature-shader-variants.json"
 FORMATS = ("spirv", "dxil")
 
@@ -78,7 +79,7 @@ def game_form(shader, stage, defines):
     if shader in PASS_SHADERS or (shader == "Particle.hlsl" and "ENVCUBE" in defines):
         return PASS, False
     if shader not in SCENE_SHADERS:
-        sys.exit(f"{shader} is in {GAME_CONFIG.name}, but this tool does not know how the renderer builds it")
+        sys.exit(f"{shader} is in {" or ".join(path.name for path in GAME_CONFIGS)}, but this tool does not know how the renderer builds it")
     if shader in PULLED_SHADERS:
         return [*SCENE, "DCLF_PULLED=1"], True
     return (SCENE + ["DCLF_PULLED_VERTICES=1"] if stage == "vs" and shader != "Utility.hlsl" else SCENE), True
@@ -221,7 +222,8 @@ def main():
         if "game" in sets:
             import yaml  # the features need no package
 
-            builds += game_builds(yaml.load(GAME_CONFIG.read_text(encoding="utf-8"), Loader=getattr(yaml, "CSafeLoader", yaml.SafeLoader)))
+            for path in GAME_CONFIGS:
+                builds += game_builds(yaml.load(path.read_text(encoding="utf-8"), Loader=getattr(yaml, "CSafeLoader", yaml.SafeLoader)))
         if "features" in sets:
             config = json.loads(FEATURE_CONFIG.read_text(encoding="utf-8"))
             features = list(feature_builds(shader_dir, config))

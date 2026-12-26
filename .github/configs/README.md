@@ -5,11 +5,13 @@ each pull request that changes shaders (`.github/workflows/_shared-build.yaml`).
 
 - `shader-validation.yaml`: the shaders the engine's draws use (Lighting, Effect, Water, ...). For each file and stage it lists the
   variants by the descriptor the engine draws with, and each variant's defines.
+- `shader-validation-terrain-vt.yaml`: the same for Lighting and Utility with `EM_TERRAIN_VT`, with every feature on that shares Lighting.
+  Add an entry when a new technique uses the terrain virtual texture.
 - `feature-shader-variants.json`: the features' shaders. The script finds most entry points by itself, from the file's name and its
   `[numthreads]` functions. An entry is only needed for a variant whose defines C++ makes, for a file whose name gives no stage, or
   for HLSL 2018 sources.
 
-Both are edited by hand:
+All are edited by hand:
 
 - **A new variant of an engine shader**: add its entry under the file's stage. Run the game with `CS_DCLF_STAGE_DUMP=<folder>`: its
   `stages.jsonl` lists each stage built, with its descriptor and defines.
