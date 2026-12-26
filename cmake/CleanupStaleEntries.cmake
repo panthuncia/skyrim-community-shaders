@@ -27,7 +27,11 @@ if(MODE STREQUAL "AIO")
     read_paths_file(RUNTIME_PATHS RUNTIME_PATHS_FILE)
 
     set(_current_aio_rels)
-    file(GLOB_RECURSE _package_files LIST_DIRECTORIES FALSE "${SOURCE_DIR}/package/*")
+    file(
+        GLOB_RECURSE _package_files
+        LIST_DIRECTORIES FALSE
+        "${SOURCE_DIR}/package/*"
+    )
     list(FILTER _package_files EXCLUDE REGEX "/Tests/")
     list(FILTER _package_files EXCLUDE REGEX "/Shaders/")
     foreach(_src IN LISTS _package_files)
@@ -37,7 +41,11 @@ if(MODE STREQUAL "AIO")
 
     foreach(_fpath IN LISTS FEATURE_PATHS)
         if(EXISTS "${_fpath}")
-            file(GLOB_RECURSE _feature_files LIST_DIRECTORIES FALSE "${_fpath}/*")
+            file(
+                GLOB_RECURSE _feature_files
+                LIST_DIRECTORIES FALSE
+                "${_fpath}/*"
+            )
             list(FILTER _feature_files EXCLUDE REGEX "/Tests/")
             list(FILTER _feature_files EXCLUDE REGEX "/Shaders/")
             foreach(_src IN LISTS _feature_files)
@@ -119,7 +127,11 @@ elseif(MODE STREQUAL "SHADERS")
     endforeach()
 
     # Remove empty shader directories retained by incremental staging.
-    file(GLOB_RECURSE _aio_shader_entries LIST_DIRECTORIES TRUE "${AIO_DIR}/Shaders/*")
+    file(
+        GLOB_RECURSE _aio_shader_entries
+        LIST_DIRECTORIES TRUE
+        "${AIO_DIR}/Shaders/*"
+    )
     set(_aio_shader_dirs)
     foreach(_entry IN LISTS _aio_shader_entries)
         if(IS_DIRECTORY "${_entry}")

@@ -2,8 +2,8 @@
 
 // Fades' diagnostics: the report lines.
 
-#include "SceneRenderer/Api/Feature.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include "SceneRenderer/Api/Feature.h"
 
 namespace DCLF::Features::Fades
 {

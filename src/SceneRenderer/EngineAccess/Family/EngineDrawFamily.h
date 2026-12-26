@@ -4,16 +4,17 @@
 // the reads of a draw's geometry, textures and headers, its viewport, its client's published inputs, and the families' setups.
 // Render thread unless a function says otherwise.
 
-#include "SceneRenderer/EngineAccess/EngineAccess.h"
-#include "SceneRenderer/Extensions/FrameBindings.h"
 #include "EnginePorts/Textures/GpuTextures.h"
 #include "RenderGraph/BufferRef.h"
+#include "SceneRenderer/EngineAccess/EngineAccess.h"
+#include "SceneRenderer/Extensions/FrameBindings.h"
 
 #include "RenderGraph/FrameAnchors.h"
 #include "Utils/Logging.h"
 
 #include <ankerl/unordered_dense.h>
 
+#include <ORGModuleServices/Async/PublishedValue.h>
 #include <array>
 #include <atomic>
 #include <cstddef>
@@ -27,7 +28,6 @@
 #include <string_view>
 #include <utility>
 #include <vector>
-#include <ORGModuleServices/Async/PublishedValue.h>
 
 struct ID3D11Buffer;
 struct ID3D11ShaderResourceView;
@@ -167,10 +167,10 @@ namespace SceneRenderer::Family
 	/** @brief How a client reads a published export bound at a slot or a header. */
 	enum class InputResult : std::uint8_t
 	{
-		Graph,  // by the id's bindless index, the client's graph declares the id
-		NotListed,  // not among the client's inputs, so the family's list should name it
+		Graph,         // by the id's bindless index, the client's graph declares the id
+		NotListed,     // not among the client's inputs, so the family's list should name it
 		NotPublished,  // no loaded feature publishes it, an error
-		NoView,  // no whole-resource view
+		NoView,        // no whole-resource view
 	};
 
 	/** @brief InputResult in words, for a log. */
@@ -270,14 +270,14 @@ namespace SceneRenderer::Family
 	/** @brief What a header register holds for a batch. */
 	struct Header
 	{
-		std::string publishedId;  // read by its index
+		std::string publishedId;                            // read by its index
 		std::uint32_t index = DCLF::GpuTextures::kInvalid;  // otherwise a D3D11 view's import or the null view
 	};
 
 	enum class HeaderResult : std::uint8_t
 	{
 		Ok,
-		Buffer,  // a D3D11 buffer view the graph cannot import
+		Buffer,   // a D3D11 buffer view the graph cannot import
 		Texture,  // could not be imported, or no null view
 	};
 

@@ -1,20 +1,20 @@
 // Fade seeds, the "fade-seeds" frame row set. A seed is a root's node as it was at the start of the frame.
 // The render thread copies the node's bytes, and the producer turns the copy into a row. FadeStateCS and the builds read the rows.
 
+#include "Features/DrawcallLimitFix/Features/Fades/FadeRoots.h"
 #include "Features/DrawcallLimitFix/Features/Fades/FadeScene.h"
+#include "Features/DrawcallLimitFix/Features/Fades/FadeState.h"
+#include "Features/DrawcallLimitFix/Features/Fades/FadesInternal.h"
+#include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include "SceneRenderer/EngineAccess/EngineReleases.h"
 #include "SceneRenderer/EngineAccess/Lifetime.h"
 #include "SceneRenderer/EngineAccess/LiveReads.h"
-#include "Utils/Zones.h"
-#include "Features/DrawcallLimitFix/Features/Fades/FadesInternal.h"
-#include "Features/DrawcallLimitFix/Features/Fades/FadeRoots.h"
-#include "Features/DrawcallLimitFix/Features/Fades/FadeState.h"
-#include "SceneRenderer/EngineAccess/EngineReleases.h"
 #include "SceneRenderer/Extensions/FrameRowSets.h"
 #include "SceneRenderer/Gpu/FrameValues.h"
 #include "SceneRenderer/Runtime/KeptState.h"
 #include "SceneRenderer/Scene/FrameView/FrameView.h"
 #include "SceneRenderer/Shading/FrameGlobals.h"
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include "Utils/Zones.h"
 
 #include <cstring>
 #include <utility>
@@ -162,9 +162,7 @@ namespace DCLF::Features::Fades
 	void RegisterSeeds(Api::InstallContext& a_context)
 	{
 		// Two seed rows per listed root: a seed's row is 2 * root + odd.
-		fadeSeedsPool = a_context.RegisterFrameRowSet({ .name = "fade-seeds", .stride = sizeof(FadeRootStatic), .frameStart = &FadeSeedsFrameStart,
-			.kick = &FadeSeedsKick, .sample = &FadeSeedsSample, .send = &FadeSeedsSend,
-			.require = [](const Api::FrameRowSetRequirements& a_requirements) -> std::uint64_t { return 2ull * Extensions::RootListOf(a_requirements.tables).Size(); } });
+		fadeSeedsPool = a_context.RegisterFrameRowSet({ .name = "fade-seeds", .stride = sizeof(FadeRootStatic), .frameStart = &FadeSeedsFrameStart, .kick = &FadeSeedsKick, .sample = &FadeSeedsSample, .send = &FadeSeedsSend, .require = [](const Api::FrameRowSetRequirements& a_requirements) -> std::uint64_t { return 2ull * Extensions::RootListOf(a_requirements.tables).Size(); } });
 	}
 
 	std::uint32_t SeedsIndex()

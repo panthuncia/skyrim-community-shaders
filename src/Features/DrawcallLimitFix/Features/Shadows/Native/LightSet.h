@@ -15,10 +15,10 @@
 #include <span>
 #include <vector>
 
+#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "RE/N/NiFrustum.h"
 #include "RE/N/NiPoint3.h"
 #include "RE/N/NiTransform.h"
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 
 namespace RE
 {

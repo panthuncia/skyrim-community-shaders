@@ -18,6 +18,6 @@ Community Shaders is GPL-3.0 (see COPYING.txt) WITH the Modding Exception and GP
 
 ## Inspired by
 
-| Community Shaders code                                                | Mod                                                                                         | Author |
-| --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- | ------ |
-| `src/Features/DrawcallLimitFix/Features/Shadows/Native/SunCamera.cpp` | [Shadow Fixes - SKSE](https://www.nexusmods.com/skyrimspecialedition/mods/195345)           | Zzyxzz |
+| Community Shaders code                                                | Mod                                                                               | Author |
+| --------------------------------------------------------------------- | --------------------------------------------------------------------------------- | ------ |
+| `src/Features/DrawcallLimitFix/Features/Shadows/Native/SunCamera.cpp` | [Shadow Fixes - SKSE](https://www.nexusmods.com/skyrimspecialedition/mods/195345) | Zzyxzz |

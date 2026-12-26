@@ -12,7 +12,7 @@
 	X(SRV, Texture2D<float4>, AlbedoTexture, 3) \
 	X(SRV, Texture2D<float4>, NormalTexture, 4) \
 	X(SAMPLER, SamplerState, PointSampler, 0)   \
-	X(CBUFFER, SSSConstants, PerFrameSSS, 1)     \
+	X(CBUFFER, SSSConstants, PerFrameSSS, 1)    \
 	X(PUSH, uint, SkinRectIndex, 2)
 ORG_PUSH_BLOCK(SEPARABLE_SSS_RESOURCES(ORG_HANDLE))
 

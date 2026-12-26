@@ -13,8 +13,8 @@
 #include <atomic>
 #include <chrono>
 #include <cstdlib>
-#include <string>
 #include <mutex>
+#include <string>
 
 namespace Simulation::Lane
 {
@@ -54,7 +54,7 @@ namespace Simulation::Lane
 		std::atomic<std::uint64_t> g_totalPasses{ 0 }, g_totalLane{ 0 }, g_totalMainOnly{ 0 };
 
 		// The engine's timer and time globals.
-		float* g_frameAnimTime = nullptr;  // Main::QFrameAnimTime (SE 516940 / AE 403447)
+		float* g_frameAnimTime = nullptr;    // Main::QFrameAnimTime (SE 516940 / AE 403447)
 		std::uint32_t* g_complex = nullptr;  // gSceneComplexCounter (SE 516932 / AE 403438)
 		float* g_havokFrameDelta = nullptr;  // the Havok world's frame delta: bhkWorld::SetFrameDelta's first store
 

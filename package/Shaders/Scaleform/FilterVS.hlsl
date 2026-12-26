@@ -16,4 +16,3 @@ ScaleformFilterVaryings main(uint vertexID : SV_VertexID)
 	output.vpos = float4(dot(pos, FilterVertex.mvp[0]), dot(pos, FilterVertex.mvp[1]), dot(pos, FilterVertex.mvp[2]), dot(pos, FilterVertex.mvp[3]));
 	return output;
 }
-

@@ -135,8 +135,8 @@ namespace DCLF::Features::RayScene
 			// the GPU later, so one page would tie the meshes a second to the frame time. Compacted ones never share a page with them, so these
 			// pages empty and go.
 			Arena buildArena, fullSize, arena;
-			std::vector<Entry> entries;                            // by geometry index
-			Bodies bodies;                                         // the deformed objects among them
+			std::vector<Entry> entries;  // by geometry index
+			Bodies bodies;               // the deformed objects among them
 			MeshSet grass{ "RayScene::Grass", kMaxGrassMeshes };
 			MeshSet treeLod{ "RayScene::TreeLod", kMaxTreeLodMeshes };
 			std::map<std::uint32_t, std::uint64_t> addressWrites;  // of this commit, by geometry index
@@ -1009,8 +1009,8 @@ namespace DCLF::Features::RayScene
 			.order = H::EndOrder::IndirectDraws });
 		[[maybe_unused]] const bool g_geometryHolders = H::Register({ .name = "DCLF.RayScene.Geometries", .bound = H::Bound::World, .side = H::Side::Any, .count = [] { return H::Count{ .items = H::Live<Geometry>::Alive() }; }, .holds = "a distinct geometry of the ray scene, with its vertex and index ranges until it is built", .end = &EndWorld, .endSide = H::Side::Render, .order = H::EndOrder::IndirectDraws });
 		[[maybe_unused]] const bool g_pageHolders = H::Register({ .name = "DCLF.RayScene.Pages", .bound = H::Bound::World, .side = H::Side::Render, .count = [] {
-																	const std::uint64_t bytes = g.world ? g.world->PageBytes() - g.world->buildArena.Bytes() : 0;
-																	return H::Count{ .items = (bytes + kPageBytes - 1) / kPageBytes, .bytes = bytes };
+																	 const std::uint64_t bytes = g.world ? g.world->PageBytes() - g.world->buildArena.Bytes() : 0;
+																	 return H::Count{ .items = (bytes + kPageBytes - 1) / kPageBytes, .bytes = bytes };
 																 },
 			.holds = "a page of acceleration structures",
 			.end = &EndWorld,

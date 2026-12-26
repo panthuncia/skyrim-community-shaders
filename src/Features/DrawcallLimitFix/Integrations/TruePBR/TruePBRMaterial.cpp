@@ -11,12 +11,12 @@
 #include <cstring>
 #include <utility>
 
+#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "Globals.h"
 #include "ShaderCache.h"
 #include "TruePBR.h"
 #include "TruePBR/BSLightingShaderMaterialPBR.h"
 #include "TruePBR/BSLightingShaderMaterialPBRLandscape.h"
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 
 extern "C" IMAGE_DOS_HEADER __ImageBase;
 
@@ -428,7 +428,7 @@ namespace DCLF::Integrations::TruePBR
 	std::uint32_t PBRMaterialBytes(const RE::BSShaderMaterial& a_material)
 	{
 		return static_cast<std::uint32_t>(a_material.GetFeature()) == kLandscapeFeature ? static_cast<std::uint32_t>(sizeof(PBRLandscape)) :
-		                                                                                   static_cast<std::uint32_t>(sizeof(PBR));
+		                                                                                  static_cast<std::uint32_t>(sizeof(PBR));
 	}
 
 	// Landscape has 4 per tile plus the overlay and noise. PBR has the base four plus five maps.

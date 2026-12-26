@@ -40,15 +40,17 @@ uint DrawNumbers()
 		tables.Store4(a_thread * 16, uint4(0, 0, 0, 0));
 }
 
-// Finds each draw's list. Draws whose rows and bucket are the same share the one of the first draw to take the slot.
-[numthreads(64, 1, 1)] void Setup(uint a_number : SV_DispatchThreadID) {
+	// Finds each draw's list. Draws whose rows and bucket are the same share the one of the first draw to take the slot.
+	[numthreads(64, 1, 1)] void Setup(uint a_number : SV_DispatchThreadID)
+{
 	if (a_number >= DrawNumbers())
 		return;
 	RWByteAddressBuffer tables = ResourceDescriptorHeap[TablesIndex];
 	ByteAddressBuffer records = ResourceDescriptorHeap[RecordsIndex];
 	const uint bucket = records.Load(RecordBase(a_number) + kFoliageRecordBucket);
 	uint list = kNoList;
-	[branch] if (bucket != 0) {
+	[branch] if (bucket != 0)
+	{
 		const uint4 rows = records.Load4(RecordBase(a_number) + 4);
 		uint hash = bucket * 0x9E3779B1u;
 		hash = (hash ^ rows.x) * 0x85EBCA77u;
@@ -76,8 +78,7 @@ uint DrawNumbers()
 		}
 		// Of the object's draws that share these posed vertices, the first the colour segment filled in poses them.
 		uint poser = min(records.Load(RecordBase(a_number) + kFoliageRecordPoser), a_number);
-		[loop] for (uint i = 0; i < kFoliageMaxLinks && poser < a_number && records.Load(RecordBase(poser) + kFoliageRecordBucket) == 0; ++i)
-			++poser;
+		[loop] for (uint i = 0; i < kFoliageMaxLinks && poser < a_number && records.Load(RecordBase(poser) + kFoliageRecordBucket) == 0; ++i)++ poser;
 		list = found | (poser << 16);
 	}
 	tables.Store4(ListBase(a_number), uint4(list, 0, 0, 0));
@@ -164,8 +165,9 @@ ListedPixel ReadPixel(uint2 a_pixel, uint a_numbers)
 	}
 }
 
-// Each list's range of the pixel list, and the buckets' group counts.
-[numthreads(64, 1, 1)] void Ranges(uint a_number : SV_DispatchThreadID) {
+	// Each list's range of the pixel list, and the buckets' group counts.
+	[numthreads(64, 1, 1)] void Ranges(uint a_number : SV_DispatchThreadID)
+{
 	if (a_number >= DrawNumbers())
 		return;
 	RWByteAddressBuffer tables = ResourceDescriptorHeap[TablesIndex];
@@ -206,8 +208,9 @@ void StoreDispatch(RWByteAddressBuffer a_tables, uint a_args, uint a_total)
 	StoreDispatch(tables, BucketBase(a_bucket) + kFoliageBucketLightArgs, kFoliageTotals + 8);
 }
 
-// The pose groups, and each list's first lighting group.
-[numthreads(64, 1, 1)] void Groups(uint a_number : SV_DispatchThreadID) {
+	// The pose groups, and each list's first lighting group.
+	[numthreads(64, 1, 1)] void Groups(uint a_number : SV_DispatchThreadID)
+{
 	if (a_number >= DrawNumbers())
 		return;
 	RWByteAddressBuffer tables = ResourceDescriptorHeap[TablesIndex];

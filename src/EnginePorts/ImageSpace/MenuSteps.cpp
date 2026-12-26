@@ -203,7 +203,10 @@ namespace RenderGraph::Engine::ImageSpace
 				// The frozen composite, the face tint and the local map's effect are entry 0 of their own clients, the book pages entries of
 				// theirs. Other steps take the menu client's next entry.
 				const bool book = step.key.scope == WorldScope::MenuCopy && step.key.effect == Effects::ISCopy && Variant::InOf(step.key.variant) == kLoadedSource;
-				const auto p = static_cast<std::uint8_t>(step.key == FrozenKey() ? 1 : step.key == TintKey() ? 2 : book ? kBookPart : step.key.effect == Effects::ISLocalMap ? kLocalMapPart : 0);
+				const auto p = static_cast<std::uint8_t>(step.key == FrozenKey() ? 1 : step.key == TintKey()              ? 2 :
+																				   book                                   ? kBookPart :
+																				   step.key.effect == Effects::ISLocalMap ? kLocalMapPart :
+																															0);
 				auto& owner = state.post[static_cast<std::size_t>(kMenuParts[p])];
 				const auto entry = table->parts[p].count;
 				if (entry >= kGateEntries || (p != 0 && p != kBookPart && entry != 0))
@@ -235,8 +238,9 @@ namespace RenderGraph::Engine::ImageSpace
 					a_build.descs[part] = makeDesc(kMenuParts[part], std::move(partPasses[part]));
 			if (!a_build.descs[1] && !a_build.key.hdr)
 				logger::info("[ORG] ImageSpace: the frozen composite has no pass; a menu over a frozen world draws no frozen frame");
-			logger::info("[ORG] ImageSpace: the menus' and the loading screen's composites are CS passes: {} passes ({} luminance levels), {}x{} into {}x{}, built "
-						 "for the revision starting now",
+			logger::info(
+				"[ORG] ImageSpace: the menus' and the loading screen's composites are CS passes: {} passes ({} luminance levels), {}x{} into {}x{}, built "
+				"for the revision starting now",
 				table->parts[0].count, a_build.levels, a_build.width, a_build.height, a_build.finalWidth, a_build.finalHeight);
 		}
 
@@ -305,8 +309,7 @@ namespace RenderGraph::Engine::ImageSpace
 	void DeclareMenuSteps()
 	{
 		const auto dependencies = Frame::DependsOn(Frame::Vars::DisplaySize(), Frame::Vars::EngineTargetShapes(), Frame::Vars::EngineImageSpace(), Frame::Vars::HdrEnabled());
-		Menu().group.Declare(kMenuParts, dependencies, [](const Frame::Inputs& a_in) { return MenuKeyOf(a_in); },
-			[](MenuBuild& a_build) { BuildMenuSteps(a_build); });
+		Menu().group.Declare(kMenuParts, dependencies, [](const Frame::Inputs& a_in) { return MenuKeyOf(a_in); }, [](MenuBuild& a_build) { BuildMenuSteps(a_build); });
 	}
 
 	void WantMenuPrograms(const Frame::Vars::ImageSpaceShape& a_shape)

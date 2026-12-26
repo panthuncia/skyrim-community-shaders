@@ -12,8 +12,8 @@
 
 #include <OpenRenderGraph/Host/HostAccess.h>
 #include <OpenRenderGraph/Host/HostOptions.h>
-#include <Render/PassBuilders.h>
 #include <Render/LatchBlock.h>
+#include <Render/PassBuilders.h>
 #include <RenderPasses/Base/TypedRenderGraphPass.h>
 #include <Resources/Buffers/Buffer.h>
 

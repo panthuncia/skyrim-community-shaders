@@ -7,7 +7,7 @@
 #include "Common/OrgResources.hlsli"
 #include "Effects11/VolumetricRaysData.hlsli"
 
-#define BLUR_VOLUMETRIC_RAYS_RESOURCES(X)          \
+#define BLUR_VOLUMETRIC_RAYS_RESOURCES(X)           \
 	X(SRV, Texture2D<float>, InputTexture, 0)       \
 	X(SRV, Texture2D<float>, LinearDepthTexture, 1) \
 	X(UAV, RWTexture2D<float>, OutputTexture, 0)    \

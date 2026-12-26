@@ -10,12 +10,12 @@
 
 #include "Compat/Compat.h"
 
+#include "RenderGraph/Fatal.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneEvents.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneWriter.h"
 #include "SceneRenderer/EngineAccess/EngineReleases.h"
 #include "SceneRenderer/Gpu/ScenePublish.h"
 #include "SceneRenderer/Shading/MaterialWrites.h"
-#include "RenderGraph/Fatal.h"
 
 #include "RenderGraph/FrameAnchors.h"
 #include "Scheduling/EngineJobs.h"
@@ -31,10 +31,10 @@
 
 #include <algorithm>
 #include <array>
-#include <intrin.h>
 #include <atomic>
 #include <cmath>
 #include <cstring>
+#include <intrin.h>
 #include <mutex>
 #include <shared_mutex>
 #include <thread>
@@ -381,7 +381,8 @@ namespace SceneRenderer::WriterPublish
 				if (previous && previous->formID != record->formID)
 					previous.reset();
 				const bool reread = FrameAnchors::IsMainThread() && (a_source == ActorSource::Republish || a_source == ActorSource::Foreign);
-				record->laneStep = !reread ? Simulation::Publication::SealedStep() + 1 : previous ? previous->laneStep : 0;
+				record->laneStep = !reread ? Simulation::Publication::SealedStep() + 1 : previous ? previous->laneStep :
+				                                                                                    0;
 				const auto surface = g_surface.load(std::memory_order_acquire);
 				// The scene family's watched nodes under the actor (its root, fade and ordered nodes): their bounds, now.
 				ScenePublish::PublishBounds(a_actor);
@@ -700,8 +701,9 @@ namespace SceneRenderer::WriterPublish
 			std::string Stats()
 			{
 				const auto get = [](const std::atomic<std::uint64_t>& a_value) { return a_value.load(std::memory_order_relaxed); };
-				std::string out = fmt::format("{} takes, {} records merged, {} index rebuilds; dirty marks {} (other writers {}), republished {}; skins replaced outside the engine's writers {}; "
-											  "removals skipped while another source keys the geometry {}",
+				std::string out = fmt::format(
+					"{} takes, {} records merged, {} index rebuilds; dirty marks {} (other writers {}), republished {}; skins replaced outside the engine's writers {}; "
+					"removals skipped while another source keys the geometry {}",
 					get(g_takes), get(g_merged), get(g_indexRebuilds), get(g_dirtyMarks), get(g_dirtyForeign), get(g_republished), get(g_skinsReplaced), get(g_unindexKept));
 				if (SmpLoaded())
 					out += fmt::format("; HDT-SMP: {} actors republished at the capture for its bones", get(g_physicsPublished));
@@ -1303,8 +1305,9 @@ namespace SceneRenderer::WriterPublish
 		// Root updates by other callers publish through SWF_HOOK_OBJECT_UPDATE (SubscribeObjectWriters).
 		if (!Actors::ActorBody::func.address() || !Actors::PlayerUpdate3D::func.address())
 			SKSE::stl::report_and_fail("simulation snapshot: the actor family's writers could not be detoured");
-		logger::info("[SimPub] actors: publishing at the per-actor world pass job (SE 40367 / AE 41381), the player's 3D update (SE 39446 / AE 40522), "
-					 "the sync point's republish, and with HDT-SMP the capture's republish of the actors whose bones it moved");
+		logger::info(
+			"[SimPub] actors: publishing at the per-actor world pass job (SE 40367 / AE 41381), the player's 3D update (SE 39446 / AE 40522), "
+			"the sync point's republish, and with HDT-SMP the capture's republish of the actors whose bones it moved");
 	}
 
 	const ActorTable* ReadActors(const Simulation::Publication::Step* a_step)

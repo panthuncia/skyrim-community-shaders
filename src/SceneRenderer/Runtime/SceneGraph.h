@@ -22,19 +22,19 @@ namespace SceneRenderer::Runtime
 	 */
 	enum class SceneArtifact : std::uint32_t
 	{
-		SceneState,         // the scene tables after a frame's events
-		Lookups,            // material, pipeline and texture lookups
-		FrameValues,        // a frame's placements, palettes, shading samples and visibility
-		ShadowPayload,      // the per-segment payloads
+		SceneState,     // the scene tables after a frame's events
+		Lookups,        // material, pipeline and texture lookups
+		FrameValues,    // a frame's placements, palettes, shading samples and visibility
+		ShadowPayload,  // the per-segment payloads
 		ZPrepassPayload,
 		ColourPayload,
 		ReflectionPayload,
 		OcclusionPayload,
-		Publication,        // what the render thread accepts: claims, filters and every segment's payload
-		BufferVersion,      // a versioned buffer's next version, made and filled as graph work (growth: PostGrowth)
-		PayloadPart,        // a scene payload part's next version, built from its predecessor (PostPayloadPart)
-		TextureWindow,      // a streamed texture's window: read and made on the streaming domain, a newer one replacing an unstarted one
-		TextureGate,        // a request waiting on a texture's base window (ReadyGateAtLeast), which then runs
+		Publication,    // what the render thread accepts: claims, filters and every segment's payload
+		BufferVersion,  // a versioned buffer's next version, made and filled as graph work (growth: PostGrowth)
+		PayloadPart,    // a scene payload part's next version, built from its predecessor (PostPayloadPart)
+		TextureWindow,  // a streamed texture's window: read and made on the streaming domain, a newer one replacing an unstarted one
+		TextureGate,    // a request waiting on a texture's base window (ReadyGateAtLeast), which then runs
 		Count
 	};
 
@@ -87,8 +87,8 @@ namespace SceneRenderer::Runtime
 
 	private:
 		std::unique_ptr<Graph> graph;
-		std::unique_ptr<org::async::VersionGrowthPosts<org::async::DefaultStateGraphTypes>> growths;       // the posting thread's
+		std::unique_ptr<org::async::VersionGrowthPosts<org::async::DefaultStateGraphTypes>> growths;            // the posting thread's
 		std::unique_ptr<org::services::VersionedBufferPosts<org::async::DefaultStateGraphTypes>> payloadParts;  // the snapshot builder's
-		std::unique_ptr<org::async::WindowGates<org::async::DefaultStateGraphTypes>> textureGates;          // texture windows and their gates
+		std::unique_ptr<org::async::WindowGates<org::async::DefaultStateGraphTypes>> textureGates;              // texture windows and their gates
 	};
 }

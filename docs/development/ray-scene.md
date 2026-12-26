@@ -20,14 +20,14 @@ A pass outside DCLF needs three things:
 
 In the shader (`Common/RayScene.hlsli`, `CS_ORG_BINDLESS`):
 
-| Function | Use |
-|---|---|
-| `RayScene_Load(index)` | The frame's anchor and indices |
-| `RayScene_ToAnchor(scene, world)` | A world position as rays need it: relative to the frame's anchor |
-| `RayScene_Trace` | The nearest hit, with the alpha test |
-| `RayScene_Occluded` | Whether anything is in the way, with the alpha test. Stops at the first hit |
-| `RayScene_TraceOpaque` | The nearest hit without texture lookups. The mask leaves cutouts out, or takes them as solid |
-| `RayScene_SurfaceAt` | What was hit: kind, colour, opacity, normal, texture coordinates, material |
+| Function                          | Use                                                                                          |
+| --------------------------------- | -------------------------------------------------------------------------------------------- |
+| `RayScene_Load(index)`            | The frame's anchor and indices                                                               |
+| `RayScene_ToAnchor(scene, world)` | A world position as rays need it: relative to the frame's anchor                             |
+| `RayScene_Trace`                  | The nearest hit, with the alpha test                                                         |
+| `RayScene_Occluded`               | Whether anything is in the way, with the alpha test. Stops at the first hit                  |
+| `RayScene_TraceOpaque`            | The nearest hit without texture lookups. The mask leaves cutouts out, or takes them as solid |
+| `RayScene_SurfaceAt`              | What was hit: kind, colour, opacity, normal, texture coordinates, material                   |
 
 `spread` is the ray's width per unit of distance. The alpha test picks its mip by it. Rays ask [texture streaming](./texture-streaming.md) for
 nothing, so a surface that only rays see stays at a coarse mip.
@@ -39,15 +39,15 @@ normal. An effect's opacity lacks what its own shader adds.
 
 Each kind of surface has its own bits in the instance mask, so a ray says what it looks for:
 
-| Constant | Mask | What it is |
-|---|---|---|
-| `kRaySceneAll` | `0x01`, with holes `0x02` | What the opaque depth pass draws, and tree LOD. The default |
-| `kRaySceneEffects` | `0x04` | Effects that are blended or have holes: glows, light beams, webs, mist |
-| `kRaySceneBlended` | `0x08` | Lighting surfaces that blend or refract: glass, ice, ghosts, hair |
-| `kRaySceneWater` | `0x10` | Water planes, flat |
-| `kRaySceneShadowOnly` | `0x20` | What only shadow maps draw, such as the player's body in first person |
-| `kRaySceneFirstPerson` | `0x40` | The arms and what they hold. They are placed for the first-person camera, which has another field of view |
-| `kRaySceneGrass` | `0x80` | Grass, only with `CS_DCLF_RAY_SCENE_GRASS=<radius>` |
+| Constant               | Mask                      | What it is                                                                                                |
+| ---------------------- | ------------------------- | --------------------------------------------------------------------------------------------------------- |
+| `kRaySceneAll`         | `0x01`, with holes `0x02` | What the opaque depth pass draws, and tree LOD. The default                                               |
+| `kRaySceneEffects`     | `0x04`                    | Effects that are blended or have holes: glows, light beams, webs, mist                                    |
+| `kRaySceneBlended`     | `0x08`                    | Lighting surfaces that blend or refract: glass, ice, ghosts, hair                                         |
+| `kRaySceneWater`       | `0x10`                    | Water planes, flat                                                                                        |
+| `kRaySceneShadowOnly`  | `0x20`                    | What only shadow maps draw, such as the player's body in first person                                     |
+| `kRaySceneFirstPerson` | `0x40`                    | The arms and what they hold. They are placed for the first-person camera, which has another field of view |
+| `kRaySceneGrass`       | `0x80`                    | Grass, only with `CS_DCLF_RAY_SCENE_GRASS=<radius>`                                                       |
 
 To look through a blended surface, blend what `RayScene_SurfaceAt` gives and trace on from the hit.
 
@@ -66,10 +66,10 @@ To look through a blended surface, blend what `RayScene_SurfaceAt` gives and tra
 
 ## How it is built
 
-| Step | Where |
-|---|---|
-| Classify the changed slots and number the distinct meshes | The scene's build, `RayRegistry.cpp` |
-| Choose this frame's builds | The depth commit, `RayStructures.cpp` |
+| Step                                                                  | Where                                                                                 |
+| --------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| Classify the changed slots and number the distinct meshes             | The scene's build, `RayRegistry.cpp`                                                  |
+| Choose this frame's builds                                            | The depth commit, `RayStructures.cpp`                                                 |
 | Pose the deformed objects, build, write the instances, build the TLAS | GPU, in the depth epoch before the first draw: `RayPasses.cpp`, `RayInstancesCS.hlsl` |
 
 **Meshes.** A mesh is known by its contents, so objects that share it share a structure, also when the pool moves it. A structure is built at full

@@ -3,26 +3,26 @@
 // volk must precede every Vulkan header in this translation unit.
 #include <rhi_interop_vulkan.h>
 
-#include "SceneRenderer/Gpu/BuildExecutor.h"
-#include "SceneRenderer/Gpu/Pipelines/DrawPipelines.h"
-#include "SceneRenderer/Gpu/Pipelines/DrawPipelinesRhi.h"
-#include "SceneRenderer/Gpu/Pipelines/EngineStates.h"
+#include "RenderGraph/Async/EventQueue.h"
+#include "RenderGraph/Async/LatestSlot.h"
 #include "SceneRenderer/Extensions/DrawFamilies.h"
 #include "SceneRenderer/Extensions/MaterialPorts.h"
 #include "SceneRenderer/Extensions/Materials.h"
 #include "SceneRenderer/Extensions/ProgramFamilies.h"
 #include "SceneRenderer/Extensions/Views.h"
-#include "RenderGraph/Async/EventQueue.h"
-#include "RenderGraph/Async/LatestSlot.h"
+#include "SceneRenderer/Gpu/BuildExecutor.h"
+#include "SceneRenderer/Gpu/Pipelines/DrawPipelines.h"
+#include "SceneRenderer/Gpu/Pipelines/DrawPipelinesRhi.h"
+#include "SceneRenderer/Gpu/Pipelines/EngineStates.h"
 #include "SceneRenderer/Scene/SceneWake.h"
 #include "SceneRenderer/Settings/Switches.h"
 
 #include "RenderGraph/RenderGraphRuntime.h"
 #include "SceneRenderer/Gpu/Pipelines/SpirvReflection.h"
-#include "SceneRenderer/Shading/LightingConstants.h"
-#include "SceneRenderer/Shading/EngineShaders.h"
-#include "SceneRenderer/Shading/LightingDescriptors.h"
 #include "SceneRenderer/Scene/Model/Lookups.h"
+#include "SceneRenderer/Shading/EngineShaders.h"
+#include "SceneRenderer/Shading/LightingConstants.h"
+#include "SceneRenderer/Shading/LightingDescriptors.h"
 #include "SceneRenderer/Shading/VertexInput.h"
 #include "ShaderCache.h"
 
@@ -31,15 +31,15 @@
 #include <ORGModuleServices/PipelineRegistry.h>
 #include <rhi_helpers.h>
 
+#include "SceneRenderer/Gpu/Pipelines/DrawPipelinesImpl.h"
+#include "SceneRenderer/Observe/Observation.h"
+#include "SceneRenderer/Observe/Policy.h"
+#include "SceneRenderer/Render/Dropped.h"
 #include <algorithm>
 #include <atomic>
 #include <limits>
 #include <stdexcept>
 #include <string_view>
-#include "SceneRenderer/Observe/Observation.h"
-#include "SceneRenderer/Render/Dropped.h"
-#include "SceneRenderer/Observe/Policy.h"
-#include "SceneRenderer/Gpu/Pipelines/DrawPipelinesImpl.h"
 
 namespace SceneRenderer
 {
@@ -146,11 +146,7 @@ namespace SceneRenderer
 		const auto build = [device = device, layout = ShadowLayout(), format, depthFormat, writeMask, frontCCW, a_lines](const ShaderPrograms::ShadowProgram& a_program) {
 			return BuildRefraction(device, layout, &a_program, format, depthFormat, writeMask, frontCCW, a_lines);
 		};
-		auto live = MakeLive(id, ShaderPrograms::SourcePathOf(*input->refractionUtility), *program,
-			[utility = input->refractionUtility](ShaderPrograms::Rebuilt<ShaderPrograms::ShadowProgram> a_done) {
-				ShaderPrograms::Get().RebuildShadow(kRefractionTechnique, *utility, std::move(a_done));
-			},
-			build);
+		auto live = MakeLive(id, ShaderPrograms::SourcePathOf(*input->refractionUtility), *program, [utility = input->refractionUtility](ShaderPrograms::Rebuilt<ShaderPrograms::ShadowProgram> a_done) { ShaderPrograms::Get().RebuildShadow(kRefractionTechnique, *utility, std::move(a_done)); }, build);
 		r.requested = true;
 		r.format = format;
 		// A built pipeline is listed in the pipeline manifest for the next startup, and a failed one is dropped from it.
@@ -182,7 +178,8 @@ namespace SceneRenderer
 		const auto view = Extensions::ForwardKeyView(a_key.flags);
 		const bool cullBack = view != Api::kNoViewSet && Extensions::ViewEntryOf(view).keys.cullBackFaces;
 		const auto* input = lane.input.get();
-		auto* const source = familyKey ? lane.drawFamilySource[d] : input ? input->lighting : nullptr;
+		auto* const source = familyKey ? lane.drawFamilySource[d] : input ? input->lighting :
+		                                                                    nullptr;
 		const ForwardTargets* keyTargets = input && view != Api::kNoViewSet ? &input->viewTargets[view.index] : nullptr;
 		if (!input || !keyTargets || keyTargets->colour == DXGI_FORMAT_UNKNOWN || keyTargets->depth == DXGI_FORMAT_UNKNOWN || !input->frontCCW ||
 			!source || !zLayout) {
@@ -211,23 +208,21 @@ namespace SceneRenderer
 			return;
 		}
 		const ForwardTargets forwardTargets = *keyTargets;
-		const auto cull = (a_key.flags & ForwardPipelineKey::kForwardTwoSided) ? rhi::CullMode::None : cullBack ? rhi::CullMode::Back : rhi::CullMode::Front;
+		const auto cull = (a_key.flags & ForwardPipelineKey::kForwardTwoSided) ? rhi::CullMode::None : cullBack ? rhi::CullMode::Back :
+		                                                                                                          rhi::CullMode::Front;
 		const std::string id = familyKey ? fmt::format("dclf.forward.{}", Extensions::DrawFamilyOf(family).keyName) :
-		                        fmt::format("dclf.forward.{:08X}.{:08X}.{:X}.{:08X}.{:08X}", a_key.vertexDescriptor, a_key.pixelDescriptor, a_key.flags, a_key.runtimeVertex,
-									a_key.runtimePixel);
+		                                   fmt::format("dclf.forward.{:08X}.{:08X}.{:X}.{:08X}.{:08X}", a_key.vertexDescriptor, a_key.pixelDescriptor, a_key.flags, a_key.runtimeVertex,
+											   a_key.runtimePixel);
 		const auto build = [device = device, zLayout = zLayout->GetHandle(), forwardTargets, cull, frontCCW = *input->frontCCW,
 							   lines = (a_key.flags & ForwardPipelineKey::kForwardLines) != 0](const ShaderPrograms::ForwardProgram& a_program) {
 			return BuildForward(device, zLayout, &a_program, forwardTargets, cull, frontCCW, lines);
 		};
 		const RE::BSShader* shader = source;
-		auto live = MakeLive(id, ShaderPrograms::SourcePathOf(*shader), *program,
-			[family, familyKey, shader, descriptors](ShaderPrograms::Rebuilt<ShaderPrograms::ForwardProgram> a_done) {
+		auto live = MakeLive(id, ShaderPrograms::SourcePathOf(*shader), *program, [family, familyKey, shader, descriptors](ShaderPrograms::Rebuilt<ShaderPrograms::ForwardProgram> a_done) {
 				if (familyKey)
 					ShaderPrograms::Get().RebuildDrawFamilyForward(family, *shader, std::move(a_done));
 				else
-					ShaderPrograms::Get().RebuildForward(descriptors, *shader, std::move(a_done));
-			},
-			build);
+					ShaderPrograms::Get().RebuildForward(descriptors, *shader, std::move(a_done)); }, build);
 		f.entries.try_emplace(a_key).first->second.requested = true;
 		// A built key is listed in the pipeline manifest for the next startup, and a failed one is dropped from it. An expanded key
 		// is listed only once it is built and play asked for it (PromoteExpandedForward), and until then its build queues behind play's.

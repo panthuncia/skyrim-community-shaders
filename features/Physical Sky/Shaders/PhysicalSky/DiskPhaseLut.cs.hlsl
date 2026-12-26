@@ -2,8 +2,8 @@
 #ifndef COMPUTESHADER
 #	define COMPUTESHADER
 #endif
-#include "Common/OrgResources.hlsli"
 #include "Common/Math.hlsli"
+#include "Common/OrgResources.hlsli"
 
 // DropletPhase; DiskRadii xyz are Sun, Masser, Secunda; PhaseParameters are cirrus forward/backward g, aerosol g, vanilla cloud forward g.
 #define DISK_PHASE_FIELDS(M, A) M(float4, DropletPhase) M(float4, DiskRadii) M(float4, PhaseParameters)

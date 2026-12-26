@@ -9,12 +9,12 @@
 // (ShadowMaskNative.cpp), and an ORG pass at the EngineDraws anchor draws them in engine order with CS's Utility.hlsl
 // (ShadowMaskDraws.cpp).
 
+#include "Features/DrawcallLimitFix/Features/Shadows/Native/LightSet.h"
+#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "SceneRenderer/Api/Feature.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/EngineAccess/Family/EngineDrawFamily.h"
 #include "SceneRenderer/EngineAccess/Family/EngineDrawProgram.h"
-#include "Features/DrawcallLimitFix/Features/Shadows/Native/LightSet.h"
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 
 #include <array>
 #include <cstddef>
@@ -91,7 +91,7 @@ namespace DCLF::Features::ShadowMask
 	{
 		View view = View::World;
 		std::vector<Draw> draws;
-		Family::Owners owners;       // the textures' imports and the buffers' leases
+		Family::Owners owners;  // the textures' imports and the buffers' leases
 	};
 
 	/** @brief One light's draw: built, left out while its program builds (logged once), or not computable. */

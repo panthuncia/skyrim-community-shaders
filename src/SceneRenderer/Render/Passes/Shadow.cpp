@@ -1,9 +1,9 @@
 // The shadow views' and occlusion maps' graph extension: their resources, the shadow epoch's scheduled passes and its index pool copies.
 
+#include "SceneRenderer/Extensions/PassContext.h"
+#include "SceneRenderer/Render/Epochs/ScheduleExecutor.h"
 #include "SceneRenderer/Render/Internal.h"
 #include "SceneRenderer/Render/Passes/IndexPoolPass.h"
-#include "SceneRenderer/Render/Epochs/ScheduleExecutor.h"
-#include "SceneRenderer/Extensions/PassContext.h"
 
 #include <Render/RenderGraph/RenderGraph.h>
 

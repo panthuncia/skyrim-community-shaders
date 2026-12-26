@@ -3,13 +3,13 @@
 // fVars, alpha) come from the geometry's snapshot through its palette block header, so the record holds only the textures.
 
 #include "Features/DrawcallLimitFix/Features/ParticleShader/ParticleShader.h"
+#include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include "RenderGraph/Fatal.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneCapture.h"
 #include "SceneRenderer/Extensions/MaterialPorts.h"
 #include "SceneRenderer/Extensions/ObjectContributors.h"
 #include "SceneRenderer/Shading/LightingConstants.h"
 #include "SceneRenderer/Shading/LightingDescriptors.h"
-#include "RenderGraph/Fatal.h"
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 
 #include <algorithm>
 #include <iterator>

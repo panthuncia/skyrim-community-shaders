@@ -3,9 +3,9 @@
 #include "Features/DrawcallLimitFix/Integrations/IBL/IBL.h"
 #include "SceneRenderer/Extensions/IntegrationStatus.h"
 
+#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "Features/IBL.h"
 #include "Features/IBL/IBLPasses.h"
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 
 namespace DCLF::Integrations::IBL
 {
@@ -37,10 +37,8 @@ namespace DCLF::Integrations::IBL
 		{
 			a_context.RegisterFrameTexture({ .name = "ibl environment", .textureRegister = kEnvironmentRegister, .view = &NoView, .graphResources = { IBLPasses::kEnvId }, .graphId = &ShId<IBLPasses::kEnvId> });
 			a_context.RegisterFrameTexture({ .name = "ibl sky", .textureRegister = kSkyRegister, .view = &NoView, .graphResources = { IBLPasses::kSkyId }, .graphId = &ShId<IBLPasses::kSkyId> });
-			a_context.RegisterFrameTexture({ .name = "ibl static diffuse", .textureRegister = kStaticDiffuseRegister,
-				.view = &NoView, .graphResources = { ::IBL::kStaticDiffuseId }, .graphId = &StaticId<::IBL::kStaticDiffuseId> });
-			a_context.RegisterFrameTexture({ .name = "ibl static specular", .textureRegister = kStaticSpecularRegister,
-				.view = &NoView, .graphResources = { ::IBL::kStaticSpecularId }, .graphId = &StaticId<::IBL::kStaticSpecularId> });
+			a_context.RegisterFrameTexture({ .name = "ibl static diffuse", .textureRegister = kStaticDiffuseRegister, .view = &NoView, .graphResources = { ::IBL::kStaticDiffuseId }, .graphId = &StaticId<::IBL::kStaticDiffuseId> });
+			a_context.RegisterFrameTexture({ .name = "ibl static specular", .textureRegister = kStaticSpecularRegister, .view = &NoView, .graphResources = { ::IBL::kStaticSpecularId }, .graphId = &StaticId<::IBL::kStaticSpecularId> });
 		}
 	}
 

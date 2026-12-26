@@ -154,15 +154,15 @@ public:
 	XM_ALIGNED_STRUCT(16)
 	HDRDataCB
 	{
-		float enableHDR;                 ///< 1.0 = HDR output with PQ, 0.0 = SDR output with gamma
-		float paperWhite;                ///< Reference white brightness in nits for HDR
-		float peakNits;                  ///< Maximum display brightness in nits for HDR, capped to kAutoHDRMaxNits under AutoHDR
+		float enableHDR;   ///< 1.0 = HDR output with PQ, 0.0 = SDR output with gamma
+		float paperWhite;  ///< Reference white brightness in nits for HDR
+		float peakNits;    ///< Maximum display brightness in nits for HDR, capped to kAutoHDRMaxNits under AutoHDR
 		float pad0;
-		float uiBrightness;              ///< HDR UI brightness multiplier
-		float isSceneLinear;             ///< 1.0 = Linear Lighting active, scene already linear
-		float isMainOrLoadingMenu;        ///< 1.0 = main menu/loading screen active
-		float omitUI;                    ///< 1.0 = the scene alone, without the UI texture (a screenshot's clean composite)
-		float applyAutoHDR;              ///< 1.0 = expand SDR tonemap output (Effects11 or PP SDR tonemapper + AutoHDR) into HDR
+		float uiBrightness;         ///< HDR UI brightness multiplier
+		float isSceneLinear;        ///< 1.0 = Linear Lighting active, scene already linear
+		float isMainOrLoadingMenu;  ///< 1.0 = main menu/loading screen active
+		float omitUI;               ///< 1.0 = the scene alone, without the UI texture (a screenshot's clean composite)
+		float applyAutoHDR;         ///< 1.0 = expand SDR tonemap output (Effects11 or PP SDR tonemapper + AutoHDR) into HDR
 		float pad1;
 		float pad2;
 		float pad3;
@@ -175,9 +175,9 @@ public:
 
 	Texture2D* hdrTexture = nullptr;
 	Texture2D* outputTexture = nullptr;
-	Texture2D* uiTexture = nullptr;            // Separate UI render target for proper compositing
-	uint movieDrawnFrame = UINT32_MAX;         // frameCount when a Bink movie was last drawn into the UI buffer
-	uint sceneClearFrame = UINT32_MAX;         // frameCount whose movie draw asked ApplyHDR to clear hdrTexture
+	Texture2D* uiTexture = nullptr;     // Separate UI render target for proper compositing
+	uint movieDrawnFrame = UINT32_MAX;  // frameCount when a Bink movie was last drawn into the UI buffer
+	uint sceneClearFrame = UINT32_MAX;  // frameCount whose movie draw asked ApplyHDR to clear hdrTexture
 
 	/** @brief Detects whether Windows HDR is currently active on the swap chain's monitor. */
 	static bool DetectHDR();
@@ -188,17 +188,17 @@ public:
 	/** @brief Under Wine, the part of the host that keeps HDR away, found by DetectHDR when no HDR display was detected. */
 	enum class HostHdr
 	{
-		kNone,                  // not Wine, not a Linux host, or HDR was detected
-		kOutputTakesHdr10,      // the window presents HDR10, but Wine reports no HDR display
-		kGamescopeSdr,          // inside gamescope, which does not offer HDR10 (started without --hdr-enabled)
-		kWaylandUnreachable,    // Proton's Wayland mode asked for, but Wine draws through X11: it could not reach the compositor
-		kX11OnWaylandDesktop,   // Wine draws through XWayland on a Wayland desktop
-		kX11Desktop,            // the desktop is an X11 session
-		kWaylandNoHdr10,        // Wine draws through Wayland, but the Vulkan surface offers no HDR10
-		kUnknown,               // Wine's display server is unknown
+		kNone,                 // not Wine, not a Linux host, or HDR was detected
+		kOutputTakesHdr10,     // the window presents HDR10, but Wine reports no HDR display
+		kGamescopeSdr,         // inside gamescope, which does not offer HDR10 (started without --hdr-enabled)
+		kWaylandUnreachable,   // Proton's Wayland mode asked for, but Wine draws through X11: it could not reach the compositor
+		kX11OnWaylandDesktop,  // Wine draws through XWayland on a Wayland desktop
+		kX11Desktop,           // the desktop is an X11 session
+		kWaylandNoHdr10,       // Wine draws through Wayland, but the Vulkan surface offers no HDR10
+		kUnknown,              // Wine's display server is unknown
 	};
 	static HostHdr hostHdr;
-	static bool hostSnap;                 // Steam runs as a snap, whose sandbox has no link to the Wayland socket
+	static bool hostSnap;                  // Steam runs as a snap, whose sandbox has no link to the Wayland socket
 	static std::string hostWaylandSocket;  // the host's Wayland socket, for the snap's WAYLAND_DISPLAY
 	/** @brief Finds hostHdr from Wine's environment and the presenter's HDR10 support. Render thread. */
 	static void DiagnoseHostHdr();

@@ -4,28 +4,28 @@ The Effects11 feature runs ENB-style presets (`.fx` files) in place of the game'
 D3D11. Here nothing of that exists, so Community Shaders reads the `.fx` text itself and runs each pass as a render graph pass at the `Tonemap`
 anchor.
 
-| Step | Where |
-| --- | --- |
-| Load a preset's files, values and menu | `src/Features/Effects11/Effects/` |
+| Step                                                                 | Where                                                                                                        |
+| -------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| Load a preset's files, values and menu                               | `src/Features/Effects11/Effects/`                                                                            |
 | Parse the FX language and turn each pass into HLSL that DXC compiles | `extern/ORGModuleServices/include/ORGModuleServices/Fx/`, described in `extern/ORGModuleServices/docs/fx.md` |
-| Plan the passes and run them | `src/Features/Effects11/Passes/FxRuntime.h` |
+| Plan the passes and run them                                         | `src/Features/Effects11/Passes/FxRuntime.h`                                                                  |
 
 **The rule behind the details:** where a preset can see a difference (lookup order, a state a pass leaves unset, an unbound texture), the runtime
 gives FX11's answer. Preset authors tuned their files against it.
 
 ## What a preset runs
 
-| # | What | Reads | Writes |
-| --- | --- | --- | --- |
-| 1 | Colour correction (CS's own) | the scene | the scene |
-| 2 | `enbdepthoffield.fx` | the scene | aperture and focus, kept between frames; then the scene |
-| 3 | Downsample (CS's own) | the scene | `TextureDownsampled`, at 1024, 512 and 256 |
-| 4 | `enbbloom.fx` | `TextureDownsampled` | `TextureBloom` |
-| 5 | `enblens.fx` | `TextureDownsampled` | `TextureLens` |
-| 6 | `enbadaptation.fx` | the smallest downsample, without the sun | `TextureAdaptation`, kept between frames |
-| 7 | `enbeffect.fx`, required | the scene in HDR | the image in SDR |
-| 8 | `enbeffectpostpass.fx` | the last result | the image in SDR |
-| 9 | Dithered copy (CS's own) | the last result | the tonemap's output |
+| #   | What                         | Reads                                    | Writes                                                  |
+| --- | ---------------------------- | ---------------------------------------- | ------------------------------------------------------- |
+| 1   | Colour correction (CS's own) | the scene                                | the scene                                               |
+| 2   | `enbdepthoffield.fx`         | the scene                                | aperture and focus, kept between frames; then the scene |
+| 3   | Downsample (CS's own)        | the scene                                | `TextureDownsampled`, at 1024, 512 and 256              |
+| 4   | `enbbloom.fx`                | `TextureDownsampled`                     | `TextureBloom`                                          |
+| 5   | `enblens.fx`                 | `TextureDownsampled`                     | `TextureLens`                                           |
+| 6   | `enbadaptation.fx`           | the smallest downsample, without the sun | `TextureAdaptation`, kept between frames                |
+| 7   | `enbeffect.fx`, required     | the scene in HDR                         | the image in SDR                                        |
+| 8   | `enbeffectpostpass.fx`       | the last result                          | the image in SDR                                        |
+| 9   | Dithered copy (CS's own)     | the last result                          | the tonemap's output                                    |
 
 Other files of a preset, such as `enbeffectprepass.fx`, `enbunderwater.fx` and `enbsunsprite.fx`, are not run. The volumetric and sun rays are CS's
 own shaders (`SunRaysPasses`).

@@ -18,8 +18,8 @@ struct ReductionConstants
 };
 
 // TexVelocity: full resolution motion vectors. RWTexHorizontal: the [20 x height] output.
-#define HORIZONTAL_RESOURCES(X)                      \
-	X(SRV, Texture2D<float4>, TexVelocity, 0)        \
+#define HORIZONTAL_RESOURCES(X)                     \
+	X(SRV, Texture2D<float4>, TexVelocity, 0)       \
 	X(UAV, RWTexture2D<float4>, RWTexHorizontal, 0) \
 	X(LATCH, ReductionConstants, Reduction, 0)
 ORG_PUSH_BLOCK(HORIZONTAL_RESOURCES(ORG_HANDLE))

@@ -2,6 +2,7 @@
 
 // Advanced Skin's owner index: one wetness value per actor, copied to its meshes. Render thread.
 
+#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include <algorithm>
 #include <array>
 #include <cstdint>
@@ -9,7 +10,6 @@
 #include <unordered_map>
 #include <utility>
 #include <vector>
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 
 namespace DCLF::Integrations::AdvancedSkin
 {
@@ -19,18 +19,27 @@ namespace DCLF::Integrations::AdvancedSkin
 	{
 	public:
 		using Value = std::array<float, 4>;
-		struct Stats { std::uint32_t actors = 0, changed = 0, visited = 0, members = 0; };
+		struct Stats
+		{
+			std::uint32_t actors = 0, changed = 0, visited = 0, members = 0;
+		};
 		bool Contains(std::uint32_t slot, std::uint64_t group, std::uint64_t identity) const
 		{
 			return group && slot < slots.size() && slots[slot].group == group && slots[slot].identity == identity;
 		}
-		void Clear() { groups.clear(); groupIndex.clear(); slots.clear(); }
+		void Clear()
+		{
+			groups.clear();
+			groupIndex.clear();
+			slots.clear();
+		}
 		/** @brief Sizes for the diagnostic capture: actors and indexed slots. */
 		std::size_t GroupCount() const { return groups.size(); }
 		std::size_t SlotCount() const { return slots.size(); }
 		void Set(std::uint32_t slot, std::uint64_t group, std::uint64_t identity, bool resetValue = false)
 		{
-			if (slots.size() <= slot) slots.resize(std::size_t(slot) + 1);
+			if (slots.size() <= slot)
+				slots.resize(std::size_t(slot) + 1);
 			auto& old = slots[slot];
 			if (old.group == group && old.identity == identity) {
 				if (group && resetValue && !old.pending) {
@@ -46,7 +55,8 @@ namespace DCLF::Integrations::AdvancedSkin
 				entry.members[old.offset] = moved;
 				slots[moved].offset = old.offset;
 				entry.members.pop_back();
-				if (old.pending) std::erase(entry.pending, slot);
+				if (old.pending)
+					std::erase(entry.pending, slot);
 				if (entry.members.empty()) {
 					groupIndex.erase(old.group);
 					if (at + 1 != groups.size()) {
@@ -92,13 +102,16 @@ namespace DCLF::Integrations::AdvancedSkin
 			}
 			return stats;
 		}
+
 	private:
-		struct Binding {
+		struct Binding
+		{
 			std::uint64_t group = 0, identity = 0;
 			std::size_t offset = 0;
 			bool pending = false;
 		};
-		struct Group {
+		struct Group
+		{
 			std::uint64_t id = 0;
 			std::vector<std::uint32_t> members, pending;
 			Value value{};

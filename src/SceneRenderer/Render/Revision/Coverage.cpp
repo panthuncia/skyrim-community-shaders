@@ -1,17 +1,17 @@
 // The frame's side of the scene revisions, on the render thread. It runs the build point, posts revision inputs, and decides
 // at the frame's start which epochs the adopted snapshot covers.
 
+#include "SceneRenderer/Extensions/FrameRowSets.h"
 #include "SceneRenderer/Extensions/ObjectContributors.h"
+#include "SceneRenderer/Observe/DrawEvents.h"
 #include "SceneRenderer/Render/Direct/Sites.h"
-#include "SceneRenderer/Render/Passes/DeferredRanges.h"
 #include "SceneRenderer/Render/Epochs/BuildState.h"
 #include "SceneRenderer/Render/Epochs/GraphConditions.h"
 #include "SceneRenderer/Render/Epochs/ScheduleExecutor.h"
 #include "SceneRenderer/Render/FrameDriver.h"
 #include "SceneRenderer/Render/Internal.h"
-#include "SceneRenderer/Extensions/FrameRowSets.h"
+#include "SceneRenderer/Render/Passes/DeferredRanges.h"
 #include "SceneRenderer/Shading/FrameGlobals.h"
-#include "SceneRenderer/Observe/DrawEvents.h"
 
 #include "RenderGraph/Frame/FrameDriver.h"
 #include "RenderGraph/Frame/RecipeTable.h"
@@ -241,7 +241,7 @@ namespace SceneRenderer
 			epochs += fmt::format("{}{} {}{}{}", e ? ", " : "", EpochTraitsOf(e).name,
 				s.revisions.covered[e]                     ? std::string("covered") :
 				s.revisions.engine[e] != EngineState::None ? fmt::format("the engine's ({})", EngineStateName(s.revisions.engine[e])) :
-				                                             std::string("UNCOVERED"),
+															 std::string("UNCOVERED"),
 				EpochTraitsOf(e).claims ? " (claims)" : "", inputs);
 		}
 		std::string builds;
@@ -259,7 +259,8 @@ namespace SceneRenderer
 			!s.adoptedSet || SceneBufferSet::Get().AddressesCurrent(*s.adoptedSet),
 			adopted ? adopted->frameVersions : 0,
 			builds,
-			adopted ? adopted->mainGeneration : 0, s.postedInputs.mainGeneration, s.snapshotStale, !payload ? "none" : FrameValues::Get().Available() ? "installed" : "installed, NO FRAME VALUES",
+			adopted ? adopted->mainGeneration : 0, s.postedInputs.mainGeneration, s.snapshotStale, !payload ? "none" : FrameValues::Get().Available() ? "installed" :
+																																						"installed, NO FRAME VALUES",
 			s.adoptedSet ? "named" : "none", revisionSet, PayloadPools::Available(),
 			Draws::AttachedGraphConditions().cpuPipeline, Direct::FrameBatches() != nullptr, Direct::ForwardBatches() != nullptr, epochs);
 	}
@@ -321,8 +322,8 @@ namespace SceneRenderer
 					rv.covered[e] = false;
 				// The same for a CPU-drawn set's forward part (first person's colour).
 				if (const auto& traits = EpochTraitsOf(e); traits.shape == ShapeKind::View && traits.index < Api::kMaxViewSets &&
-					Extensions::ViewInCpuPipeline(Api::ViewSetAt(traits.index)) && Extensions::ViewEntryOf(Api::ViewSetAt(traits.index)).shape.forwardPart &&
-					!Direct::ForwardBatches())
+														   Extensions::ViewInCpuPipeline(Api::ViewSetAt(traits.index)) && Extensions::ViewEntryOf(Api::ViewSetAt(traits.index)).shape.forwardPart &&
+														   !Direct::ForwardBatches())
 					rv.covered[e] = false;
 			}
 		// Why each uncovered epoch is not drawn, from what this frame's Begin adopted only. None on an uncovered epoch is a defect.
@@ -336,13 +337,13 @@ namespace SceneRenderer
 				rv.covered[e] = false;
 			const bool shape = active && active->Fragment(R::kShapeSlot + e) != nullptr;
 			const bool hostEngine = traits.hostedBy != kNoEpoch && rv.engine[traits.hostedBy] != EngineState::None;
-			rv.engine[e] = rv.covered[e] ? EngineState::None :
+			rv.engine[e] = rv.covered[e]  ? EngineState::None :
 			               traits.dormant ? EngineState::Dormant :
-			               notDrawing    ? EngineState::NotDrawing :
-			               loading       ? EngineState::LoadScreen :
-			               !shape        ? EngineState::NoShape :
-			               hostEngine    ? EngineState::HostEngine :
-			                               EngineState::None;
+			               notDrawing     ? EngineState::NotDrawing :
+			               loading        ? EngineState::LoadScreen :
+			               !shape         ? EngineState::NoShape :
+			               hostEngine     ? EngineState::HostEngine :
+			                                EngineState::None;
 		}
 		bool ran = false;
 		for (std::uint32_t e = 0, epochs = EpochCount(); e < epochs; ++e) {

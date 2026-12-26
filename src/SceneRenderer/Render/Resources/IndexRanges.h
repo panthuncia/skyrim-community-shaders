@@ -72,11 +72,11 @@ namespace SceneRenderer::Draws
 		};
 
 		std::vector<Range> slots;
-		std::vector<std::uint32_t> slotFirst;         // per geometry slot, kNoRange without a range
-		std::vector<std::uint32_t> waiting;           // slots waiting for growth, retried by every update
-		org::buffers::FreeRuns free;  // first -> count
-		std::uint32_t end = 0;                        // past the last range ever given out
-		std::uint64_t indicesHeld = 0;                // live indices
+		std::vector<std::uint32_t> slotFirst;  // per geometry slot, kNoRange without a range
+		std::vector<std::uint32_t> waiting;    // slots waiting for growth, retried by every update
+		org::buffers::FreeRuns free;           // first -> count
+		std::uint32_t end = 0;                 // past the last range ever given out
+		std::uint64_t indicesHeld = 0;         // live indices
 
 		/** @brief Every slot from empty. a_sourceOf(slot) gives its Source. */
 		template <class SourceOf>

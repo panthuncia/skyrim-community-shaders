@@ -1,35 +1,35 @@
 // GPU resources for the DCLF draws: the main, scene, shadow and view resources. All are created on the render thread, except the
 // parts a new display size sizes (FollowDisplaySize), which the build executor makes.
 // Each versioned buffer is registered with the scene's set, which grows it.
-#include "SceneRenderer/Render/Internal.h"
+#include "EnginePorts/Targets/EngineTargetSet.h"
 #include "RenderGraph/Backend.h"
 #include "RenderGraph/BufferRefs.h"
-#include "EnginePorts/Targets/EngineTargetSet.h"
 #include "RenderGraph/Frame/Variables.h"
 #include "RenderGraph/Relocation/Holders.h"
+#include "SceneRenderer/Render/Internal.h"
 #include "Snapshot/EngineReads.h"
 
 #include "SceneRenderer/Extensions/DepthPyramid.h"
-#include "SceneRenderer/Render/Resources/DepthPyramids.h"
 #include "SceneRenderer/Extensions/MainRanges.h"
 #include "SceneRenderer/Extensions/SceneResources.h"
 #include "SceneRenderer/Extensions/VertexStreams.h"
-#include "SceneRenderer/Render/Epochs/ScheduleExecutor.h"
 #include "SceneRenderer/Observe/DrawEvents.h"
+#include "SceneRenderer/Render/Epochs/ScheduleExecutor.h"
+#include "SceneRenderer/Render/Resources/DepthPyramids.h"
 
 #include "SceneRenderer/Gpu/BuildExecutor.h"
 #include "SceneRenderer/Gpu/FrameValues.h"
-#include "SceneRenderer/Shading/LightingConstants.h"
 #include "SceneRenderer/Gpu/Pipelines/FoliageVisibility.h"
 #include "SceneRenderer/Gpu/PooledBackings.h"
 #include "SceneRenderer/Gpu/SetupPrograms.h"
 #include "SceneRenderer/Render/Dropped.h"
+#include "SceneRenderer/Shading/LightingConstants.h"
 
-#include <cassert>
-#include <cstddef>
 #include <OpenRenderGraph/Host/GraphHostClass.h>
 #include <OpenRenderGraph/Host/HostOptions.h>
 #include <Render/RenderGraph/RenderGraphExtension.h>
+#include <cassert>
+#include <cstddef>
 
 namespace SceneRenderer::Draws
 {
@@ -59,32 +59,28 @@ namespace SceneRenderer::Draws
 		const SetupPrograms::Compute kViewFacesRetest{ "DCLF view faces retest", [] { return BuildDrawsDesc(L"ViewFacesRetest"); } };
 		// A two-pass view set's pyramid has a layer per face slot, so its kernel is OMS's array build.
 		const SetupPrograms::Compute kViewHzb{ "DCLF view HZB", [] {
-			return ComputeProgram::Desc{ .source = org::services::kHzbShader, .constantWords = org::services::kHzbConstantWords,
-				.defines = { { org::services::kHzbArrayDefine, L"1" } } };
-		} };
+												  return ComputeProgram::Desc{ .source = org::services::kHzbShader, .constantWords = org::services::kHzbConstantWords, .defines = { { org::services::kHzbArrayDefine, L"1" } } };
+											  } };
 		const SetupPrograms::Compute kShadowViews{ "DCLF shadow views", [] { return BuildDrawsDesc(L"ShadowViews"); } };
 		const SetupPrograms::Compute kForwardSort{ "DCLF forward sort",
 			[] { return ComputeProgram::Desc{ .source = kForwardSortShader, .constantWords = kForwardSortConstantWords, .defines = SequenceDefines() }; } };
 		// OMS's scatter, built for DrawSequence: each class's first slot is staged in instanceCount and its first sort key in
 		// firstInstance, and the sorted sequences get 1 and 0 back there.
 		const SetupPrograms::Compute kSortScatter{ "DCLF draw sort", [] {
-			const org::services::SortScatterLayout layout{ .rankBits = kSortRankBits,
-				.ranges = true,
-				.rangeSlotWord = static_cast<std::uint32_t>(offsetof(DrawSequence, instanceCount)),
-				.rangeKeyWord = static_cast<std::uint32_t>(offsetof(DrawSequence, firstInstance)),
-				.rangeSlotValue = 1,
-				.rangeKeyValue = 0 };
-			return ComputeProgram::Desc{ .source = org::services::kSortScatterShader, .constantWords = kSortSequencesConstantWords,
-				.defines = org::services::SortScatterDefines(layout) };
-		} };
+													  const org::services::SortScatterLayout layout{ .rankBits = kSortRankBits,
+														  .ranges = true,
+														  .rangeSlotWord = static_cast<std::uint32_t>(offsetof(DrawSequence, instanceCount)),
+														  .rangeKeyWord = static_cast<std::uint32_t>(offsetof(DrawSequence, firstInstance)),
+														  .rangeSlotValue = 1,
+														  .rangeKeyValue = 0 };
+													  return ComputeProgram::Desc{ .source = org::services::kSortScatterShader, .constantWords = kSortSequencesConstantWords, .defines = org::services::SortScatterDefines(layout) };
+												  } };
 		const SetupPrograms::Compute kBlockScan{ "DCLF draw sort", [] {
-			return ComputeProgram::Desc{ .source = org::services::kPrefixSumShader, .entry = org::services::kPrefixSumBlockScanEntry,
-				.constantWords = org::services::kPrefixSumConstantWords };
-		} };
+													return ComputeProgram::Desc{ .source = org::services::kPrefixSumShader, .entry = org::services::kPrefixSumBlockScanEntry, .constantWords = org::services::kPrefixSumConstantWords };
+												} };
 		const SetupPrograms::Compute kBlockOffsets{ "DCLF draw sort", [] {
-			return ComputeProgram::Desc{ .source = org::services::kPrefixSumShader, .entry = org::services::kPrefixSumBlockOffsetsEntry,
-				.constantWords = org::services::kPrefixSumConstantWords };
-		} };
+													   return ComputeProgram::Desc{ .source = org::services::kPrefixSumShader, .entry = org::services::kPrefixSumBlockOffsetsEntry, .constantWords = org::services::kPrefixSumConstantWords };
+												   } };
 		const SetupPrograms::Compute kVisibilityEvents{ "DCLF visibility events",
 			[] { return ComputeProgram::Desc{ .source = kVisibilityEventsShader, .constantWords = kVisibilityEventsConstantWords }; } };
 
@@ -272,7 +268,7 @@ namespace SceneRenderer::Draws
 					a_state.drawArgs.push_back(a_state.drawArgs[a_state.drawArgsOwner[s]]);
 				else
 					a_state.drawArgs.push_back(MakeVersioned(CreateWords(std::uint64_t(draws) * kShadowDrawUnitBytes / 4, true,
-																  fmt::format("cs.dclf.shadow.draw-args{}", s).c_str()),
+																 fmt::format("cs.dclf.shadow.draw-args{}", s).c_str()),
 						{ .extent = { 0, kShadowDrawUnitBytes, 4 }, .policy = org::services::GrowthPolicy::Headroom(25, 64) }));
 				a_state.count.push_back(CreateWords(kCountWords, true, fmt::format("cs.dclf.shadow.draw-count{}", s).c_str()));
 				// One word per key slot, matching the latch layout.
@@ -486,8 +482,7 @@ namespace SceneRenderer
 		/** @brief Asks the main epochs' graphs to be built again. They pick up the build state's main resources. */
 		void AskMainBuilds(org::GraphHost& a_host)
 		{
-			a_host.AddExtension(kExtensionId, [] { return MakeMainOpaqueExtension(BuildingState(kExtensionId)); },
-				ExtensionEpochs(Api::EpochShape::Main));
+			a_host.AddExtension(kExtensionId, [] { return MakeMainOpaqueExtension(BuildingState(kExtensionId)); }, ExtensionEpochs(Api::EpochShape::Main));
 		}
 	}
 

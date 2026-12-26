@@ -1,19 +1,19 @@
 // The tree manager's animation list without DCLF's trees, and the tree list's multibound results around its loop.
 // TreeAnimation.h describes it.
 #include "Features/DrawcallLimitFix/Features/TreeWind/TreeAnimation.h"
-#include "Snapshot/Holders.h"
-#include "SceneRenderer/Handoff/EntryOwnership.h"
 #include "Features/DrawcallLimitFix/Features/TreeWind/TreeList.h"
 #include "Features/DrawcallLimitFix/Features/TreeWind/TreeWalk.h"
 #include "Features/DrawcallLimitFix/Features/TreeWind/TreeWind.h"
+#include "SceneRenderer/Handoff/EntryOwnership.h"
+#include "Snapshot/Holders.h"
 
+#include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include "RenderGraph/Async/EventQueue.h"
+#include "RenderGraph/Fatal.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneWriter.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/EngineAccess/EngineReleases.h"
 #include "SceneRenderer/Extensions/EngineEvents.h"
-#include "RenderGraph/Async/EventQueue.h"
-#include "RenderGraph/Fatal.h"
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 
 #include <ankerl/unordered_dense.h>
 
@@ -29,8 +29,8 @@ namespace DCLF::Features::TreeWind::TreeAnimation
 		using namespace Engine;
 
 		// AE 1.6.1170. The list's writers are SWF_HOOK_TREE_ANIM_*: add FUN_1404376f0, remove FUN_140437840, clear FUN_140437ae0.
-		constexpr std::size_t kAnimationList = 0x50;  // BSTArray<NiAVObject*> (a reference each, taken by hand)
-		constexpr std::size_t kLock = 0x18;           // BSSpinLock (owner, count), the animation list's
+		constexpr std::size_t kAnimationList = 0x50;    // BSTArray<NiAVObject*> (a reference each, taken by hand)
+		constexpr std::size_t kLock = 0x18;             // BSSpinLock (owner, count), the animation list's
 		constexpr std::size_t kTreeLock = 0x10;         // BSSpinLock of the tree list
 		constexpr std::size_t kMultiBound = 0x128;      // BSMultiBoundNode's BSMultiBound
 		constexpr std::size_t kMultiBoundShape = 0x18;  // BSMultiBound's BSMultiBoundShape
@@ -299,10 +299,7 @@ namespace DCLF::Features::TreeWind
 	namespace
 	{
 		// The owned roots observer runs on the game side, at the update's entry.
-		[[maybe_unused]] const bool g_treeAnimationHolders = Snapshot::Holders::Register({ .name = "DCLF.TreeAnimation.OwnedTrees", .bound = Snapshot::Holders::Bound::World,
-			.side = Snapshot::Holders::Side::Game,
-			.count = [] { return Snapshot::Holders::Count{ .items = TreeAnimation::OwnedCount() }; },
-			.holds = "a tree node DCLF animates, held while owned", .end = &SceneRenderer::EntryOwnership::EndWorld, .order = Snapshot::Holders::EndOrder::EntryOwnership });
+		[[maybe_unused]] const bool g_treeAnimationHolders = Snapshot::Holders::Register({ .name = "DCLF.TreeAnimation.OwnedTrees", .bound = Snapshot::Holders::Bound::World, .side = Snapshot::Holders::Side::Game, .count = [] { return Snapshot::Holders::Count{ .items = TreeAnimation::OwnedCount() }; }, .holds = "a tree node DCLF animates, held while owned", .end = &SceneRenderer::EntryOwnership::EndWorld, .order = Snapshot::Holders::EndOrder::EntryOwnership });
 
 		void RootsChanged(const Api::OwnedRootsChange& a_change)
 		{

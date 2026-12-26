@@ -1,34 +1,34 @@
 #if !defined(CS_RELEASE_PROFILE)  // Release builds compile the GPU counters out (GpuCounters.h).
 
-#include "Features/RemoteControl/GpuCounters.h"
-#include "Utils/Switches.h"
+#	include "Features/RemoteControl/GpuCounters.h"
+#	include "Utils/Switches.h"
 
-#include "Features/RemoteControl/GpuTimestamps.h"
-#include "Features/RemoteControl/GpuCountersBackend.h"
-#include "Features/RemoteControl/GpuCountersTrace.h"
+#	include "Features/RemoteControl/GpuCountersBackend.h"
+#	include "Features/RemoteControl/GpuCountersTrace.h"
+#	include "Features/RemoteControl/GpuTimestamps.h"
 
-#include "DxvkLoader.h"
-#include "Features/RemoteControl/GpuCountersHost.h"
-#include "RenderGraph/Backend.h"
+#	include "DxvkLoader.h"
+#	include "Features/RemoteControl/GpuCountersHost.h"
+#	include "RenderGraph/Backend.h"
 
-#include <algorithm>
-#include <array>
-#include <atomic>
-#include <cassert>
-#include <cctype>
-#include <cmath>
-#include <cstdlib>
-#include <fstream>
-#include <limits>
-#include <map>
-#include <mutex>
-#include <optional>
-#include <sstream>
-#include <utility>
-#include <vector>
+#	include <algorithm>
+#	include <array>
+#	include <atomic>
+#	include <cassert>
+#	include <cctype>
+#	include <cmath>
+#	include <cstdlib>
+#	include <fstream>
+#	include <limits>
+#	include <map>
+#	include <mutex>
+#	include <optional>
+#	include <sstream>
+#	include <utility>
+#	include <vector>
 
-#include <OpenRenderGraph/Host/HostOptions.h>
-#include <Render/Runtime/IStatisticsService.h>
+#	include <OpenRenderGraph/Host/HostOptions.h>
+#	include <Render/Runtime/IStatisticsService.h>
 
 // The hardware counter front end: requests, status, results, the CS_GPU_COUNTERS_* switches (CS_NVPERF_* still read), and
 // the choice of backend by API and GPU vendor (GpuCountersBackend.h). Every profiler call is the backend's.
@@ -342,7 +342,7 @@ namespace GpuCounters
 			csv << '\n';
 			for (const auto& range : a_result.rangeResults) {
 				csv << a_result.id << ',' << range.sample << ',' << a_result.startFrame << ',' << CsvEscape(range.name) << ','
-					<< range.occurrence;
+				    << range.occurrence;
 				for (double value : range.values)
 					csv << ',' << value;
 				csv << '\n';
@@ -795,9 +795,9 @@ namespace GpuCounters
 
 #else  // CS_RELEASE_PROFILE
 
-#include "Features/RemoteControl/GpuCounters.h"
+#	include "Features/RemoteControl/GpuCounters.h"
 
-#include <Render/Runtime/IStatisticsService.h>
+#	include <Render/Runtime/IStatisticsService.h>
 
 namespace GpuCounters
 {

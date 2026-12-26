@@ -8,8 +8,11 @@
 // So a missing or skipped effect leaves the image as the step before it left it.
 
 #include "EnginePorts/ImageSpace/ChainSteps.h"
+#include "Deferred.h"
+#include "EnginePorts/Constants/EngineConstants.h"
 #include "EnginePorts/ImageSpace/Core.h"
 #include "EnginePorts/ImageSpace/Draws.h"
+#include "EnginePorts/ImageSpace/ImageSpace.h"
 #include "EnginePorts/ImageSpace/MenuSteps.h"
 #include "EnginePorts/ImageSpace/NativePost.h"
 #include "EnginePorts/ImageSpace/NativeSteps.h"
@@ -17,19 +20,15 @@
 #include "EnginePorts/ImageSpace/StepSource.h"
 #include "EnginePorts/ImageSpace/Steps.h"
 #include "EnginePorts/ImageSpace/WorldSteps.h"
-#include "Deferred.h"
-#include "SceneRenderer/EngineAccess/Family/EngineDrawFamily.h"
 #include "EnginePorts/Targets/DisplayFill.h"
 #include "EnginePorts/Textures/GpuTextures.h"
+#include "EnginePorts/Tripwire/Tripwire.h"
 #include "EnginePorts/UiTargets.h"
 #include "Features/PostProcessing.h"
 #include "Features/PostProcessing/PostProcessingPasses.h"
 #include "Features/Upscaling.h"
 #include "Globals.h"
 #include "RenderGraph/AnchorPasses.h"
-#include "EnginePorts/Constants/EngineConstants.h"
-#include "EnginePorts/ImageSpace/ImageSpace.h"
-#include "EnginePorts/Tripwire/Tripwire.h"
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/Frame/Declare.h"
 #include "RenderGraph/Frame/FrameDriver.h"
@@ -40,6 +39,7 @@
 #include "RenderGraph/GraphResources.h"
 #include "RenderGraph/PublishedResources.h"
 #include "RenderGraph/RasterProgram.h"
+#include "SceneRenderer/EngineAccess/Family/EngineDrawFamily.h"
 #include "State.h"
 
 #include <OpenRenderGraph/Host/HostOptions.h>
@@ -332,7 +332,7 @@ namespace RenderGraph::Engine::ImageSpace
 			const auto bytes = rhi::FormatByteSize(rhi::helpers::ToRHI(view.Format));
 			if (!bytes || bytes != rhi::FormatByteSize(import.Format()))
 				RenderGraph::Fatal("ImageSpace", fmt::format("{}: target {}'s view format {} and its import's format {} differ in size; no copy between them",
-					a_name, index, static_cast<std::uint32_t>(view.Format), static_cast<std::uint32_t>(import.Format())));
+													 a_name, index, static_cast<std::uint32_t>(view.Format), static_cast<std::uint32_t>(import.Format())));
 			MakeTransient(a_out, desc, a_name);
 			a_out.format = RtvFormatOf(index, import);
 		}
@@ -353,9 +353,9 @@ namespace RenderGraph::Engine::ImageSpace
 			std::uint8_t group = 0;
 			StepKey key;
 			StepDesc desc;
-			bool final = false;  // it writes the scratch target: the next copy back of its group follows it
-			bool copy = false;   // a copy back of the scratch target into its image (desc.name only)
-			bool ldr = false;    // a copy back's side: the final target, else kMAIN
+			bool final = false;    // it writes the scratch target: the next copy back of its group follows it
+			bool copy = false;     // a copy back of the scratch target into its image (desc.name only)
+			bool ldr = false;      // a copy back's side: the final target, else kMAIN
 			bool capture = false;  // the frozen background's copy: the final target into kMENUBG (desc.name only)
 			bool through = false;  // the pass-through copy of a routed build (ChainRoute)
 			std::uint8_t route = ChainRoute::kAny;
@@ -505,7 +505,8 @@ namespace RenderGraph::Engine::ImageSpace
 						for (const bool fade : { false, true })
 							for (std::uint16_t p = 0; p < 2; ++p) {
 								StepDesc d{ .name = fmt::format("tonemap{}.p{}{}{}", fade ? ".fade" : "", p, routed ? ".taa" : "", posted ? ".posted" : ""),
-									.output = routed ? Scratch(true) : Engine(kFinal), .area = StepArea::Render };
+									.output = routed ? Scratch(true) : Engine(kFinal),
+									.area = StepArea::Render };
 								d.inputs[0] = Owned(chain.bloom);
 								d.inputs[1] = posted ? Owned(chain.posted) : displayMain;
 								d.inputs[2] = Owned(chain.adapt[p]);
@@ -571,8 +572,7 @@ namespace RenderGraph::Engine::ImageSpace
 			void AddTaaThrough()
 			{
 				{
-					ChainStep pending{ .part = 2, .group = ChainGroup::kTonemap, .key = { WorldScope::None, E::ISCopy, 2 }, .copy = true, .ldr = true, .through = true,
-						.route = ChainRoute::kRouted };
+					ChainStep pending{ .part = 2, .group = ChainGroup::kTonemap, .key = { WorldScope::None, E::ISCopy, 2 }, .copy = true, .ldr = true, .through = true, .route = ChainRoute::kRouted };
 					pending.desc.name = "taa.through";
 					steps.push_back(std::move(pending));
 				}
@@ -645,7 +645,7 @@ namespace RenderGraph::Engine::ImageSpace
 			}
 
 			void Single(std::uint8_t a_part, std::uint32_t a_slot, bool a_ldr, E::ImageSpaceEffectEnum a_effect, const char* a_name, StepSampler a_sampler,
-									StepTexture a_second = {}, StepSampler a_secondSampler = {}, StepArea a_area = StepArea::Full)
+				StepTexture a_second = {}, StepSampler a_secondSampler = {}, StepArea a_area = StepArea::Full)
 			{
 				StepDesc d{ .name = a_name, .output = Scratch(a_ldr), .area = a_area };
 				d.inputs[0] = Image(a_ldr);
@@ -698,7 +698,8 @@ namespace RenderGraph::Engine::ImageSpace
 				constexpr std::array<E::ImageSpaceEffectEnum, 2> kMaskedComposites{ E::ISDepthOfFieldMaskedFogged, E::ISDistantBlurMaskedFogged };
 				const auto composite = [&](E::ImageSpaceEffectEnum a_effect, bool a_masked, bool a_routed) {
 					StepDesc d{ .name = fmt::format("dof.composite{}{}", static_cast<std::uint32_t>(a_effect), a_routed ? ".routed" : ""),
-						.output = a_routed ? Image(a_ldr) : Scratch(a_ldr), .area = StepArea::Render };
+						.output = a_routed ? Image(a_ldr) : Scratch(a_ldr),
+						.area = StepArea::Render };
 					d.inputs[0] = a_routed ? Scratch(a_ldr) : Image(a_ldr);
 					d.inputs[1] = Owned(chain.dofDown);
 					d.inputs[2] = displayDepth;
@@ -730,7 +731,7 @@ namespace RenderGraph::Engine::ImageSpace
 				E::ISNonHDRBlur13, E::ISNonHDRBlur15 };
 			E::ImageSpaceEffectEnum BlurOf(std::uint32_t a_radiusIndex) const { return chain.blurHdr[a_radiusIndex] ? kBlurHdr[a_radiusIndex] : kBlurLdr[a_radiusIndex]; }
 			void Inner(std::uint8_t a_part, std::int32_t a_slot, bool a_ldr, E::ImageSpaceEffectEnum a_effect, std::uint32_t a_occurrence, bool a_blended,
-								   StepDesc a_desc, bool a_final = false)
+				StepDesc a_desc, bool a_final = false)
 			{
 				const auto variant = Variant::Inner(a_slot, a_effect, a_occurrence, a_blended);
 				Add(a_part, SlotGroup(static_cast<std::uint32_t>(a_slot), a_ldr), a_ldr ? WorldScope::LdrSlot : WorldScope::PreSlot, a_effect, variant, std::move(a_desc),
@@ -915,8 +916,9 @@ namespace RenderGraph::Engine::ImageSpace
 				return;
 			// The session has no copy if the sizes differ.
 			if (!program || source.Width() != target.Width() || source.Height() != target.Height()) {
-				logger::error("[ORG] ImageSpace: the final target and kMENUBG differ in size, or the copy's program could not be built; a frozen "
-							  "world's capture frame has no frozen background");
+				logger::error(
+					"[ORG] ImageSpace: the final target and kMENUBG differ in size, or the copy's program could not be built; a frozen "
+					"world's capture frame has no frozen background");
 				return;
 			}
 			// A zero viewport is the whole target of the version bound at preparation.
@@ -1032,8 +1034,9 @@ namespace RenderGraph::Engine::ImageSpace
 			std::uint32_t rowBase = 0;
 			for (std::uint8_t p = 0; p < 3; ++p)
 				RegisterChainPart(a_build, p, list.steps, rowBase);
-			logger::info("[ORG] ImageSpace: the post chain is CS passes: {} composite, {} pre-tonemap and {} post-tonemap passes ({} luminance levels), for {}x{} "
-						 "into {}x{} (render-size viewports latched per draw), built for the revision starting now",
+			logger::info(
+				"[ORG] ImageSpace: the post chain is CS passes: {} composite, {} pre-tonemap and {} post-tonemap passes ({} luminance levels), for {}x{} "
+				"into {}x{} (render-size viewports latched per draw), built for the revision starting now",
 				table->parts[0].count, table->parts[1].count, table->parts[2].count, chain.levels, chain.width, chain.height, chain.finalWidth, chain.finalHeight);
 		}
 
@@ -1059,8 +1062,8 @@ namespace RenderGraph::Engine::ImageSpace
 		/** @brief Mirrors LensFlareSpriteRecord in ISLensFlare.hlsl: one sprite's captured constants, texture and geometry. */
 		struct LensFlareSpriteRecord
 		{
-			std::uint32_t pixelSrv = 0, pixelOffset = 0, pixelSize = 0, texture = 0;  // PS b2, then t0's heap index
-			std::uint32_t vertexSrv = 0, vertexOffset = 0, vertexSize = 0, firstIndex = 0;  // VS b2, then the first index
+			std::uint32_t pixelSrv = 0, pixelOffset = 0, pixelSize = 0, texture = 0;                         // PS b2, then t0's heap index
+			std::uint32_t vertexSrv = 0, vertexOffset = 0, vertexSize = 0, firstIndex = 0;                   // VS b2, then the first index
 			std::uint32_t vertexBuffer = 0, vertexBufferOffset = 0, indexBuffer = 0, indexBufferOffset = 0;  // buffer view refs
 			std::uint32_t layoutLow = 0, layoutHigh = 0, stride = 0, unusedWord = 0;
 			std::array<std::uint32_t, 16> unused{};
@@ -1183,7 +1186,9 @@ namespace RenderGraph::Engine::ImageSpace
 			using E = Effects;
 			auto& chain = Chain();
 			const auto id = kEffects[a_effect].id;
-			const std::size_t index = id == E::ISSAOCameraZAndMipsCS ? 0 : id == E::ISSAORawAOCS ? 1 : id == E::ISSAOBlurHCS ? 2 : 3;
+			const std::size_t index = id == E::ISSAOCameraZAndMipsCS ? 0 : id == E::ISSAORawAOCS ? 1 :
+			                                                           id == E::ISSAOBlurHCS     ? 2 :
+			                                                                                       3;
 			if (chain.saoCsChecked[index])
 				return;
 			chain.saoCsChecked[index] = true;
@@ -1366,15 +1371,12 @@ namespace RenderGraph::Engine::ImageSpace
 			if (!OwnedDescLike(T::kMAIN, desc))
 				RenderGraph::Fatal("ImageSpace", "kMAIN has no description for the scene Post Processing leaves");
 			chain.posted.format = rhi::helpers::ToRHI(desc.Format);
-			chain.posted.declared = Frame::DeclareTexture2D("ImageSpace::PostedScene", Frame::DependsOn(Frame::Vars::DisplaySize()),
-				[desc](const Frame::Inputs& a_in) {
+			chain.posted.declared = Frame::DeclareTexture2D("ImageSpace::PostedScene", Frame::DependsOn(Frame::Vars::DisplaySize()), [desc](const Frame::Inputs& a_in) {
 					auto sized = desc;
 					const auto display = a_in.Get(Frame::Vars::DisplaySize());
 					sized.Width = (std::max)(display.width, 1u);
 					sized.Height = (std::max)(display.height, 1u);
-					return sized;
-				},
-				GraphResources::Options{ .lifetime = GraphResources::Lifetime::Transient, .versioned = true });
+					return sized; }, GraphResources::Options{ .lifetime = GraphResources::Lifetime::Transient, .versioned = true });
 			chain.posted.texture = chain.posted.declared.Get();
 			if (!chain.posted)
 				RenderGraph::Fatal("ImageSpace", "the scene Post Processing leaves could not be declared");
@@ -1386,8 +1388,7 @@ namespace RenderGraph::Engine::ImageSpace
 		// dependency too. The ratios are none: the VL composite's render-size viewport is latched at each draw.
 		auto dependencies = Frame::DependsOn(Frame::Vars::DisplaySize(), Frame::Vars::RenderSize(), Frame::Vars::EngineTargetShapes(), Frame::Vars::HdrEnabled(), Frame::Vars::EngineImageSpace(), Frame::Vars::UpscaleMethod());
 		dependencies.push_back(PostProcessingPasses::PostsSceneDependency());
-		chain.group.Declare(kChainParts, dependencies, [](const Frame::Inputs& a_in) { return ChainKeyOf(a_in); },
-			[](ChainBuild& a_build) { BuildChainSteps(a_build); });
+		chain.group.Declare(kChainParts, dependencies, [](const Frame::Inputs& a_in) { return ChainKeyOf(a_in); }, [](ChainBuild& a_build) { BuildChainSteps(a_build); });
 	}
 
 	std::int32_t BloomRadiusOf(Effects::ImageSpaceEffectEnum a_effect, bool& a_bright)

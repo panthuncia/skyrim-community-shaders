@@ -89,7 +89,7 @@ namespace DxvkLoader
 
 	HMODULE LoadForForeignDraws()
 	{
-		static const HMODULE s_module = [] () -> HMODULE {
+		static const HMODULE s_module = []() -> HMODULE {
 			const auto dir = GetRuntimeDir();
 			if (dir.empty()) {
 				logger::error("[DXVK] other plugins' device: the plugin directory is unknown, so DXVK is not loaded");
@@ -110,7 +110,7 @@ namespace DxvkLoader
 				return nullptr;
 			}
 			// A plugin that passes an engine handle to the device's contexts gets null in its place (a native handle wraps nothing).
-			if (const auto resolver = reinterpret_cast<void(__stdcall*)(IUnknown* (__stdcall*)(IUnknown*))>(ResolveExport(module, "dxvkSetForeignObjectResolver")))
+			if (const auto resolver = reinterpret_cast<void(__stdcall*)(IUnknown * (__stdcall*)(IUnknown*))>(ResolveExport(module, "dxvkSetForeignObjectResolver")))
 				resolver(&ResolveForeignObject);
 			logger::info("[DXVK] loaded from '{}' for other plugins' D3D11 device on the native Vulkan device", dir.string());
 			return module;

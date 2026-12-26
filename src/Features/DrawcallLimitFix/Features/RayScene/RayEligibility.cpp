@@ -8,7 +8,6 @@
 #include "SceneRenderer/Shading/LightingDescriptors.h"
 #include "ShaderCache.h"
 
-
 namespace DCLF::Features::RayScene
 {
 	bool IsLive(const SceneTables& a_tables, std::uint32_t a_slot)

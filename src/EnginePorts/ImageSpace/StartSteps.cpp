@@ -7,8 +7,6 @@
 // The slot count follows the engine's bound of heightmap steps from its timer settings (HeightmapStepBound), part of the shape.
 
 #include "EnginePorts/ImageSpace/StartSteps.h"
-#include "SceneRenderer/EngineAccess/Family/EngineDrawFamily.h"
-#include "EnginePorts/Textures/GpuTextures.h"
 #include "EnginePorts/ImageSpace/ChainSteps.h"
 #include "EnginePorts/ImageSpace/Core.h"
 #include "EnginePorts/ImageSpace/Draws.h"
@@ -18,11 +16,13 @@
 #include "EnginePorts/ImageSpace/StepSource.h"
 #include "EnginePorts/ImageSpace/Steps.h"
 #include "EnginePorts/ImageSpace/WorldSteps.h"
+#include "EnginePorts/Textures/GpuTextures.h"
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/Frame/Declare.h"
 #include "RenderGraph/Frame/FrameDriver.h"
 #include "RenderGraph/Frame/Variables.h"
 #include "RenderGraph/FrameAnchors.h"
+#include "SceneRenderer/EngineAccess/Family/EngineDrawFamily.h"
 #include "State.h"
 
 #include <algorithm>
@@ -164,8 +164,9 @@ namespace RenderGraph::Engine::ImageSpace
 			// An empty client is no client. Its declaration then registers none.
 			if (!desc.passes.empty())
 				a_build.descs[0] = std::move(desc);
-			logger::info("[ORG] ImageSpace: the water effects are pre-depth stage passes: {} passes ({} displacement slots, {} flow copies, "
-						 "{} underwater mask draws), displacement {}x{}, flow map {}x{}, built for the revision starting now",
+			logger::info(
+				"[ORG] ImageSpace: the water effects are pre-depth stage passes: {} passes ({} displacement slots, {} flow copies, "
+				"{} underwater mask draws), displacement {}x{}, flow map {}x{}, built for the revision starting now",
 				part.count, a_key.slots, a_build.flowSize ? kFlowInstances : 0, kUnderwaterMaskInstances, a_build.displacementSize,
 				a_build.displacementSize, a_build.flowSize, a_build.flowSize);
 		}

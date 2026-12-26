@@ -6,8 +6,8 @@
 // Core keeps what every bucketed view shares, keyed by the view's slot (SceneRenderer/Render/Views/ViewSlots.h, SceneRenderer/Extensions/Views.h).
 // See dclf-architecture.md, "First person as a view bit".
 
-#include "SceneRenderer/Api/Feature.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include "SceneRenderer/Api/Feature.h"
 
 #include <array>
 #include <cstdint>

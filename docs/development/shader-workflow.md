@@ -54,19 +54,19 @@ DIFFUSE_IBL_RESOURCES(ORG_RESOURCE)
 
 The shader body does not change. Each entry is `X(kind, type, name, register number)`:
 
-| Kind | Becomes |
-| --- | --- |
-| `SRV` | `static T name = ResourceDescriptorHeap[handle]` |
-| `UAV` | as `SRV` |
-| `SAMPLER` | `static T name = SamplerDescriptorHeap[handle]` |
-| `CBUFFER` | `static ConstantBuffer<T> name = ResourceDescriptorHeap[handle]` |
-| `LATCH` | `static T name = ((ByteAddressBuffer)ResourceDescriptorHeap[handle]).Load<T>(offset)` |
-| `PUSH` | the struct itself, inside the push block |
-| `EXTERN` | its handle; the header reads `OrgHandle_<name>` |
-| `EXTERN_LATCH` | its handle and offset; the header declares the `LATCH` |
-| `UNREAD` | nothing in the push block: `OrgHandle_<name>` is a constant 0, for a header resource the shader never reads |
-| `UNREAD_LATCH` | as `UNREAD`, with `OrgOffset_<name>` also 0, for a header's `LATCH` the shader never reads |
-| `SHARED` | four handles, in that order: `FrameBuffer`, `SharedData`, `FeatureData` and `Permutation` |
+| Kind           | Becomes                                                                                                     |
+| -------------- | ----------------------------------------------------------------------------------------------------------- |
+| `SRV`          | `static T name = ResourceDescriptorHeap[handle]`                                                            |
+| `UAV`          | as `SRV`                                                                                                    |
+| `SAMPLER`      | `static T name = SamplerDescriptorHeap[handle]`                                                             |
+| `CBUFFER`      | `static ConstantBuffer<T> name = ResourceDescriptorHeap[handle]`                                            |
+| `LATCH`        | `static T name = ((ByteAddressBuffer)ResourceDescriptorHeap[handle]).Load<T>(offset)`                       |
+| `PUSH`         | the struct itself, inside the push block                                                                    |
+| `EXTERN`       | its handle; the header reads `OrgHandle_<name>`                                                             |
+| `EXTERN_LATCH` | its handle and offset; the header declares the `LATCH`                                                      |
+| `UNREAD`       | nothing in the push block: `OrgHandle_<name>` is a constant 0, for a header resource the shader never reads |
+| `UNREAD_LATCH` | as `UNREAD`, with `OrgOffset_<name>` also 0, for a header's `LATCH` the shader never reads                  |
+| `SHARED`       | four handles, in that order: `FrameBuffer`, `SharedData`, `FeatureData` and `Permutation`                   |
 
 `SRV` and `UAV` cover `Texture2D`, `Texture3D`, `TextureCube` and their arrays, the `RW` textures, `(RW)StructuredBuffer`,
 `(RW)ByteAddressBuffer` and typed buffers. `SAMPLER` covers `SamplerState` and `SamplerComparisonState`. `CBUFFER`, `LATCH` and
@@ -226,9 +226,10 @@ Two deployment targets for different workflows:
 - **`DEPLOY_ALL`** - Full build + deployment (minutes)
 
 With `AUTO_PLUGIN_DEPLOYMENT=ON`, building the plugin alone (`--target CommunityShaders`) deploys too:
--   its DLL and PDB, on every link;
--   the changed shaders (`DEPLOY_SHADERS`), copied straight from `package/Shaders` and every feature's `Shaders` folder,
-    whenever an `.hlsl` or `.hlsli` changed.
+
+- its DLL and PDB, on every link;
+- the changed shaders (`DEPLOY_SHADERS`), copied straight from `package/Shaders` and every feature's `Shaders` folder,
+  whenever an `.hlsl` or `.hlsli` changed.
 
 So the deployed DLL and shaders match after any plugin build. `DEPLOY_SHADERS` does not go through the AIO staging,
 whose rules depend on the plugin.

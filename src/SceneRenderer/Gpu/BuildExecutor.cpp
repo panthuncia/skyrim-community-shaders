@@ -2,9 +2,9 @@
 
 #include "SceneRenderer/Gpu/BuildExecutor.h"
 
-#include "SceneRenderer/Runtime/SceneScheduler.h"
-#include "SceneRenderer/Observe/Observation.h"
 #include "RenderGraph/Async/Lanes.h"
+#include "SceneRenderer/Observe/Observation.h"
+#include "SceneRenderer/Runtime/SceneScheduler.h"
 
 #include <algorithm>
 #include <atomic>

@@ -1,9 +1,9 @@
 // The engine side's calls to the registered owned-roots observers.
 
 #include "SceneRenderer/Extensions/EngineEvents.h"
+#include "SceneRenderer/EngineAccess/Capture/SceneCapture.h"
 #include "SceneRenderer/Extensions/Registry.h"
 #include "SceneRenderer/Render/IndirectDraws.h"
-#include "SceneRenderer/EngineAccess/Capture/SceneCapture.h"
 
 namespace SceneRenderer::Extensions
 {

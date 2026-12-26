@@ -5,18 +5,16 @@
 #include "EnginePorts/Targets/EngineTargetSet.h"
 #include "Snapshot/EngineReads.h"
 
+#include "EnginePorts/Scaleform/Display.h"
+#include "EnginePorts/Scaleform/UiTrace.h"
 #include "EnginePorts/Textures/GpuTextures.h"
+#include "EnginePorts/Tripwire/ForeignDraws.h"
+#include "EnginePorts/Tripwire/Tripwire.h"
+#include "EnginePorts/UiTargets.h"
 #include "Features/HDRDisplay.h"
 #include "Features/HDRDisplay/HDRDisplayPasses.h"
 #include "Globals.h"
 #include "RenderGraph/AnchorPasses.h"
-#include "RenderGraph/ImageImport.h"
-#include "RenderGraph/Native/Native.h"
-#include "EnginePorts/Scaleform/Display.h"
-#include "EnginePorts/Scaleform/UiTrace.h"
-#include "EnginePorts/Tripwire/ForeignDraws.h"
-#include "EnginePorts/Tripwire/Tripwire.h"
-#include "EnginePorts/UiTargets.h"
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/Frame/Declare.h"
 #include "RenderGraph/Frame/FrameDriver.h"
@@ -28,7 +26,9 @@
 #include "RenderGraph/FrameAnchors.h"
 #include "RenderGraph/FrameStaging.h"
 #include "RenderGraph/GraphResources.h"
+#include "RenderGraph/ImageImport.h"
 #include "RenderGraph/KeptBindings.h"
+#include "RenderGraph/Native/Native.h"
 #include "RenderGraph/ProgramService.h"
 #include "RenderGraph/RasterProgram.h"
 #include "RenderGraph/RenderGraphRuntime.h"
@@ -38,9 +38,9 @@
 
 #include <OpenRenderGraph/Host/HostAccess.h>
 #include <OpenRenderGraph/Host/HostOptions.h>
-#include <Render/RenderGraph/RenderGraph.h>
 #include <Render/LatchBlock.h>
 #include <Render/PreparedPass.h>
+#include <Render/RenderGraph/RenderGraph.h>
 #include <RenderPasses/Base/TypedRenderGraphPass.h>
 #include <Resources/Buffers/Buffer.h>
 #include <Resources/ExternalTextureResource.h>
@@ -484,8 +484,8 @@ namespace RenderGraph::Engine::Scaleform::Passes
 				for (const auto pixel : kinds.pixels) {
 					// A solid fill in Multiply or Darken keeps kind 1, since its colour is moved towards white instead.
 					const std::vector<std::uint8_t> blends = pixel == 4 || pixel == 1 ? std::vector<std::uint8_t>{ 1, 2, 3, 4, 5, 6, 7 } :
-					                                         multiply(pixel) ? std::vector<std::uint8_t>{ 4, 6, 7 } :
-					                                                           std::vector<std::uint8_t>{ 1, 2, 3, 5, 7 };
+					                                         multiply(pixel)          ? std::vector<std::uint8_t>{ 4, 6, 7 } :
+					                                                                    std::vector<std::uint8_t>{ 1, 2, 3, 5, 7 };
 					add({ .vertexKind = kinds.vertex, .pixelKind = pixel }, blends);
 				}
 			add({ .vertexKind = 1, .pixelKind = 1, .lines = 1 }, { 1, 2, 3, 4, 5, 6, 7 });
@@ -1689,7 +1689,7 @@ namespace RenderGraph::Engine::Scaleform::Passes
 		if (held.Lagging() || held->surfaces != state.surfacesGeneration) {
 			state.pendingPrograms.clear();
 			a_reason = held.Lagging() ? "the UI stage's schedule does not hold the client yet" :
-			                                           "a surface made again (drawn once the UI stage's build with it switches in)";
+			                            "a surface made again (drawn once the UI stage's build with it switches in)";
 			a_lagged = true;
 			return false;
 		}
@@ -1732,4 +1732,3 @@ namespace RenderGraph::Engine::Scaleform::Passes
 		return false;
 	}
 }
-

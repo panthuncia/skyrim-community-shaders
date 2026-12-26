@@ -18,43 +18,43 @@
 #include <utility>
 #include <vector>
 
+#include "RenderGraph/Async/EventQueue.h"
+#include "RenderGraph/Async/LatestSlot.h"
+#include "SceneRenderer/Api/EntryRanges.h"
 #include "SceneRenderer/Api/Reports.h"
 #include "SceneRenderer/EngineAccess/Capture/ChangeOrder.h"
+#include "SceneRenderer/EngineAccess/EngineReleases.h"
 #include "SceneRenderer/Extensions/CoordinatorComponents.h"
 #include "SceneRenderer/Extensions/ObjectContributors.h"
 #include "SceneRenderer/Gpu/MovedBuffers.h"
+#include "SceneRenderer/Render/Dropped.h"
+#include "SceneRenderer/Runtime/KeptState.h"
+#include "SceneRenderer/Scene/Channels.h"
+#include "SceneRenderer/Scene/Coordinator/EntrySpaceTable.h"
 #include "SceneRenderer/Scene/Coordinator/MaterialBindings.h"
 #include "SceneRenderer/Scene/Coordinator/RefusedNames.h"
 #include "SceneRenderer/Scene/Coordinator/SharedBindings.h"
 #include "SceneRenderer/Scene/Coordinator/State/BufferSlots.h"
+#include "SceneRenderer/Scene/Model/Eligibility.h"
+#include "SceneRenderer/Scene/Model/FrameTables.h"
+#include "SceneRenderer/Scene/Model/Lookups.h"
+#include "SceneRenderer/Scene/Model/Publication.h"
+#include "SceneRenderer/Scene/Model/Records.h"
+#include "SceneRenderer/Scene/Model/SceneIdentity.h"
+#include "SceneRenderer/Scene/Model/SceneMirror.h"
+#include "SceneRenderer/Scene/Model/SceneSet.h"
+#include "SceneRenderer/Scene/SceneWake.h"
+#include "SceneRenderer/Settings/Toggles.h"
+#include "SceneRenderer/Shading/ConstantEvaluator.h"
+#include "SceneRenderer/Shading/GeometryPort.h"
+#include "SceneRenderer/Shading/LightingDescriptors.h"
 #include "SceneRenderer/Shading/MaterialPort.h"
 #include "SceneRenderer/Shading/MaterialSources.h"
 #include "SceneRenderer/Shading/MaterialWrites.h"
-#include "SceneRenderer/Shading/GeometryPort.h"
-#include "SceneRenderer/Scene/Model/SceneMirror.h"
-#include "SceneRenderer/Api/EntryRanges.h"
-#include "SceneRenderer/Render/Dropped.h"
-#include "SceneRenderer/Runtime/KeptState.h"
-#include "SceneRenderer/Scene/Model/SceneIdentity.h"
+#include <ORGModuleServices/Async/PublicationLog.h>
 #include <ORGModuleServices/Async/ReplayPool.h>
 #include <ORGModuleServices/Async/SlotTable.h>
 #include <ORGModuleServices/RetirementChain.h>
-#include "SceneRenderer/EngineAccess/EngineReleases.h"
-#include "RenderGraph/Async/EventQueue.h"
-#include "RenderGraph/Async/LatestSlot.h"
-#include "SceneRenderer/Scene/SceneWake.h"
-#include <ORGModuleServices/Async/PublicationLog.h>
-#include "SceneRenderer/Settings/Toggles.h"
-#include "SceneRenderer/Shading/LightingDescriptors.h"
-#include "SceneRenderer/Shading/ConstantEvaluator.h"
-#include "SceneRenderer/Scene/Model/FrameTables.h"
-#include "SceneRenderer/Scene/Model/Lookups.h"
-#include "SceneRenderer/Scene/Model/Records.h"
-#include "SceneRenderer/Scene/Model/Eligibility.h"
-#include "SceneRenderer/Scene/Model/Publication.h"
-#include "SceneRenderer/Scene/Model/SceneSet.h"
-#include "SceneRenderer/Scene/Channels.h"
-#include "SceneRenderer/Scene/Coordinator/EntrySpaceTable.h"
 
 namespace DCLF
 {
@@ -72,30 +72,30 @@ namespace SceneRenderer
 	struct PipelineCatalog;
 }
 
-#include "SceneRenderer/Scene/Coordinator/State/Timing.h"
-#include "SceneRenderer/Scene/Coordinator/State/DependentIndex.h"
-#include "SceneRenderer/Scene/Coordinator/State/Tracked.h"
-#include "SceneRenderer/Scene/Coordinator/State/Mirror.h"
-#include "SceneRenderer/Scene/Coordinator/State/Dependents.h"
-#include "SceneRenderer/Scene/Coordinator/State/Categories.h"
 #include "SceneRenderer/Scene/Coordinator/State/Attach.h"
-#include "SceneRenderer/Scene/Coordinator/State/Candidates.h"
-#include "SceneRenderer/Scene/Coordinator/State/Placements.h"
-#include "SceneRenderer/Scene/Coordinator/State/Hidden.h"
-#include "SceneRenderer/Scene/Coordinator/State/Events.h"
-#include "SceneRenderer/Scene/Coordinator/State/Shading.h"
-#include "SceneRenderer/Scene/Coordinator/State/Frame.h"
-#include "SceneRenderer/Scene/Coordinator/State/Slots.h"
-#include "SceneRenderer/Scene/Coordinator/State/Materials.h"
 #include "SceneRenderer/Scene/Coordinator/State/Bindings.h"
-#include "SceneRenderer/Scene/Coordinator/State/Walk.h"
-#include "SceneRenderer/Scene/Coordinator/State/Joins.h"
-#include "SceneRenderer/Scene/Coordinator/State/Residents.h"
+#include "SceneRenderer/Scene/Coordinator/State/Candidates.h"
+#include "SceneRenderer/Scene/Coordinator/State/Categories.h"
 #include "SceneRenderer/Scene/Coordinator/State/Components.h"
-#include "SceneRenderer/Scene/Coordinator/State/ShadowSets.h"
-#include "SceneRenderer/Scene/Coordinator/State/Set.h"
+#include "SceneRenderer/Scene/Coordinator/State/DependentIndex.h"
+#include "SceneRenderer/Scene/Coordinator/State/Dependents.h"
+#include "SceneRenderer/Scene/Coordinator/State/Events.h"
+#include "SceneRenderer/Scene/Coordinator/State/Frame.h"
+#include "SceneRenderer/Scene/Coordinator/State/Hidden.h"
+#include "SceneRenderer/Scene/Coordinator/State/Joins.h"
+#include "SceneRenderer/Scene/Coordinator/State/Materials.h"
+#include "SceneRenderer/Scene/Coordinator/State/Mirror.h"
+#include "SceneRenderer/Scene/Coordinator/State/Placements.h"
 #include "SceneRenderer/Scene/Coordinator/State/Publication.h"
 #include "SceneRenderer/Scene/Coordinator/State/Pump.h"
+#include "SceneRenderer/Scene/Coordinator/State/Residents.h"
+#include "SceneRenderer/Scene/Coordinator/State/Set.h"
+#include "SceneRenderer/Scene/Coordinator/State/Shading.h"
+#include "SceneRenderer/Scene/Coordinator/State/ShadowSets.h"
+#include "SceneRenderer/Scene/Coordinator/State/Slots.h"
+#include "SceneRenderer/Scene/Coordinator/State/Timing.h"
+#include "SceneRenderer/Scene/Coordinator/State/Tracked.h"
+#include "SceneRenderer/Scene/Coordinator/State/Walk.h"
 
 namespace SceneRenderer
 {
@@ -114,28 +114,28 @@ namespace SceneRenderer
 	 * It tracks everything under attached cells' Static, Dynamic, MultiBound and Actor nodes. Terrain, markers and water are not tracked.
 	 */
 	class Scene::Coordinator :
-		private CoordinatorTracked,
-		private CoordinatorMirror,
-		private CoordinatorDependents,
-		private CoordinatorCategories,
-		private CoordinatorAttach,
-		private CoordinatorCandidates,
-		private CoordinatorPlacements,
-		private CoordinatorHidden,
-		private CoordinatorEvents,
-		private CoordinatorShading,
-		private CoordinatorFrame,
-		private CoordinatorSlots,
-		private CoordinatorMaterials,
-		private CoordinatorBindings,
-		private CoordinatorWalk,
-		private CoordinatorJoins,
-		private CoordinatorResidents,
-		private CoordinatorComponents,
-		private CoordinatorShadowSets,
-		private CoordinatorSet,
-		private CoordinatorPublication,
-		private CoordinatorPump
+	    private CoordinatorTracked,
+	    private CoordinatorMirror,
+	    private CoordinatorDependents,
+	    private CoordinatorCategories,
+	    private CoordinatorAttach,
+	    private CoordinatorCandidates,
+	    private CoordinatorPlacements,
+	    private CoordinatorHidden,
+	    private CoordinatorEvents,
+	    private CoordinatorShading,
+	    private CoordinatorFrame,
+	    private CoordinatorSlots,
+	    private CoordinatorMaterials,
+	    private CoordinatorBindings,
+	    private CoordinatorWalk,
+	    private CoordinatorJoins,
+	    private CoordinatorResidents,
+	    private CoordinatorComponents,
+	    private CoordinatorShadowSets,
+	    private CoordinatorSet,
+	    private CoordinatorPublication,
+	    private CoordinatorPump
 	{
 		friend struct DCLF::Diagnostics::SceneView;
 		friend class Api::CoordinatorComponentContext;
@@ -161,7 +161,7 @@ namespace SceneRenderer
 			// Screen-door fade bindings, summed until TakeFadingDrawn.
 			std::uint32_t fadingDrawn = 0;
 			std::uint32_t fadingFrames = 0;  // frames in that sum with at least one
-			std::uint32_t skinned = 0;  // skinned candidates this frame, and their palette rows
+			std::uint32_t skinned = 0;       // skinned candidates this frame, and their palette rows
 			std::uint32_t boneRows = 0;
 			std::uint32_t projectedUV = 0;  // candidates with the ProjectedUV bit, and terrain ones
 			std::uint32_t landBlend = 0;
@@ -171,8 +171,8 @@ namespace SceneRenderer
 			std::uint32_t geometriesRelocated = 0;  // slots given their moved buffers' new places, since the start
 			// Ineligible::UnstableBuffer objects by UnstableCause.
 			std::array<std::uint32_t, 3> unstableCauses{};
-			std::uint32_t slotViolations = 0;  // objects whose slots failed CheckObjectSlots (the gate: 0)
-			std::uint32_t shadowCasters = 0;  // records the engine would draw into a shadow map
+			std::uint32_t slotViolations = 0;               // objects whose slots failed CheckObjectSlots (the gate: 0)
+			std::uint32_t shadowCasters = 0;                // records the engine would draw into a shadow map
 			std::array<std::uint32_t, 16> shadowRejects{};  // by ShadowReject, over the frame's records
 			std::uint32_t geometriesAlive = 0, pipelinesAlive = 0, materialsAlive = 0;
 			// Objects not drawn because of Ineligible::Technique, by technique id. 63 is refraction.
@@ -190,8 +190,8 @@ namespace SceneRenderer
 			std::uint64_t moveEvents = 0;
 			std::uint64_t perFrameRelookups = 0;
 			std::uint64_t hiddenEvents = 0;
-			std::uint64_t verdictsChecked = 0;  // actors' verdicts taken again for a hidden event on their chain
-			std::uint64_t hiddenRetaken = 0;    // entries classified again for one
+			std::uint64_t verdictsChecked = 0;       // actors' verdicts taken again for a hidden event on their chain
+			std::uint64_t hiddenRetaken = 0;         // entries classified again for one
 			std::uint64_t hiddenAheadAnnounced = 0;  // hidden events announced again at a capture newer than them (hiddenAhead)
 			// CS_DCLF_PROFILE only.
 			std::array<double, static_cast<std::size_t>(EvaluateKind::Count)> evaluateKindMs{};
@@ -227,7 +227,6 @@ namespace SceneRenderer
 			stats.scenePartFrameMs = {};
 		}
 
-
 		static Coordinator& Get();
 
 		/** @brief Render thread. Allows the pump's wakes once DCLF is installed. */
@@ -261,10 +260,10 @@ namespace SceneRenderer
 		struct ResidentStats
 		{
 			std::uint64_t joined = 0, failed = 0, rewritten = 0, released = 0, frames = 0, resident = 0;
-			std::uint64_t membershipQueued = 0;  // records BindByMembership handed a pass
-			std::uint64_t materialWaits = 0;  // joins that waited for a material capture
-			std::uint64_t membershipKept = 0;    // members written again whose binding stands
-			std::uint64_t layerUnpaired = 0;     // a base or a layer that joined without the other, and left again
+			std::uint64_t membershipQueued = 0;       // records BindByMembership handed a pass
+			std::uint64_t materialWaits = 0;          // joins that waited for a material capture
+			std::uint64_t membershipKept = 0;         // members written again whose binding stands
+			std::uint64_t layerUnpaired = 0;          // a base or a layer that joined without the other, and left again
 			std::array<std::uint64_t, 4> failedBy{};  // (unused), no record, a frame verdict, material or extras
 		};
 		ResidentStats TakeResidentStats() { return std::exchange(residentStats, {}); }
@@ -276,7 +275,6 @@ namespace SceneRenderer
 			std::uint64_t ancestorFound = 0, ancestorNoKey = 0, ancestorNotMapped = 0;
 		};
 		AccumulateInputStats TakeAccumulateInputStats();
-
 
 		/** @brief Scene writes what does not depend on the main pass. Accumulate patches in what the main pass draws with. Object indices are fixed from Scene on. */
 		enum class Phase : std::uint32_t
@@ -325,9 +323,10 @@ namespace SceneRenderer
 				heldText += fmt::format(" {}:{}", std::get<0>(held[i]), std::get<1>(held[i]));
 			if (!held.empty())
 				heldText += fmt::format(" (oldest at {})", std::get<2>(held.front()));
-			return fmt::format("{} retired, {} recycled in {} batches, {} dropped by a clear; {} object slots retiring; pipeline slots {} of {} alive "
-							   "({} top cuts); {} snapshots held past the pool (publication:holders){}, published {}; engine references {} released "
-							   "(through publication {}, publication {})",
+			return fmt::format(
+				"{} retired, {} recycled in {} batches, {} dropped by a clear; {} object slots retiring; pipeline slots {} of {} alive "
+				"({} top cuts); {} snapshots held past the pool (publication:holders){}, published {}; engine references {} released "
+				"(through publication {}, publication {})",
 				s.retired, s.recycled, s.batches, s.dropped, tables.objectsRetiring, tables.pipelineSlots.AliveCount(), tables.pipelines.size(),
 				s.pipelinesTrimmed, held.size(), heldText, publishedTables ? publishedTables->publishedSequence : 0, std::exchange(referencesReleased, 0),
 				EngineReleases::pushedThrough.load(std::memory_order_relaxed), publicationSequence);
@@ -347,7 +346,6 @@ namespace SceneRenderer
 		/** @brief The pass as a 32-bit stamp. Never 0, which means never, nor Tables::kSlotFree. */
 		std::uint32_t PassStamp() const { return static_cast<std::uint32_t>(passSerial % 0xFFFFFFFEull) + 1u; }
 
-
 		/** @brief The geometry's object slot in this walk's tables, or -1 when DCLF does not draw it. */
 		std::int32_t FindObject(const RE::BSGeometry* a_geometry) const;
 		/** @brief Decides the DCLF set after the joins. An object joins only once everything its phases draw with is ready. */
@@ -365,7 +363,7 @@ namespace SceneRenderer
 			// Objects out of the set although some phases are ready. A claim covers the whole object.
 			std::uint64_t partial = 0;
 			std::uint64_t publications = 0;
-			std::uint64_t patchedMember = 0;  // must be 0: the joins patched a member's binding (CommitSet keeps rebinds out)
+			std::uint64_t patchedMember = 0;    // must be 0: the joins patched a member's binding (CommitSet keeps rebinds out)
 			std::uint64_t leftAfterCommit = 0;  // slots taken out of the commit's phases after it (LeaveSet)
 			// Why a bound object waits, by readiness source. Index 8 is the reflection's forward pipeline.
 			std::array<std::uint64_t, 14> waitingBy{};
@@ -387,16 +385,11 @@ namespace SceneRenderer
 
 		using TrackSource = CoordinatorTracked::TrackSource;
 
-
 		Ineligible Classify(RE::BSGeometry* a_geometry) const;
-
-
-
 
 		using PlacementPlan = SceneRenderer::PlacementPlan;
 		using ShadingItem = SceneRenderer::ShadingItem;
 		using FadeSeedItem = SceneRenderer::FadeSeedItem;
-
 
 		/** @brief True on the lane and its fan-out chunks, where SceneStep returns the coordinator's scene step. */
 		static inline thread_local bool sceneWorkThread = false;

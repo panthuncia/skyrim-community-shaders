@@ -16,9 +16,9 @@
 #include "CSEditor/SceneManager/SceneSettingsContextRules.h"
 #include "CSEditor/SceneManager/SceneWidgetInterceptor.h"
 #include "Features/Effects11.h"
+#include "Features/LinearLighting.h"
 #include "Features/ViewAtmosphere.h"
 #include "I18n/I18n.h"
-#include "Features/LinearLighting.h"
 #include "PostProcessingMode.h"
 #include "State.h"
 

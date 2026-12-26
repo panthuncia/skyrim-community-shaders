@@ -7,8 +7,8 @@
 // the LOD roots it can draw. The feature reaches those only through the view engine's calls, never a LOD feature's headers.
 // Included by the feature's sources only, and by Features/Manifest.cpp for the constants.
 
-#include "SceneRenderer/Api/Feature.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include "SceneRenderer/Api/Feature.h"
 
 #include <cstdint>
 #include <string>

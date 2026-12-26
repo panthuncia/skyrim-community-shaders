@@ -60,7 +60,7 @@ namespace SceneRenderer::Engine::Lifetime
 	void EnableCheck()
 	{
 		if (!g_freed)
-			g_freed = new std::atomic<std::uintptr_t>[kFreedSlots]{};
+			g_freed = new std::atomic<std::uintptr_t>[kFreedSlots] {};
 	}
 
 	bool CheckEnabled()

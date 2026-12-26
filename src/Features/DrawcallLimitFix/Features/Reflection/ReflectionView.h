@@ -4,11 +4,11 @@
 // Included by the feature's sources.
 
 // ViewEpoch.h first, because volk must precede every Vulkan header.
-#include "SceneRenderer/Render/Epochs/ViewEpoch.h"
 #include "Features/DrawcallLimitFix/Features/Reflection/Reflection.h"
 #include "Features/DrawcallLimitFix/Features/Reflection/ReflectionFaces.h"
-#include "SceneRenderer/Api/Views.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include "SceneRenderer/Api/Views.h"
+#include "SceneRenderer/Render/Epochs/ViewEpoch.h"
 
 #include <d3d11.h>
 #include <winrt/base.h>
@@ -43,7 +43,7 @@ namespace DCLF::Features::Reflection
 		std::uint32_t lodRoots = ReflectionFaces::kReflectAll;
 		// Since the last report.
 		std::uint32_t facesCaptured = 0, updates = 0, epochs = 0, facesDrawn = 0;
-		std::array<std::uint32_t, 6> skipped{};  // not drawable, not covered (DecideCoverage), no faces, stale inputs, no resources, the epoch failed
+		std::array<std::uint32_t, 6> skipped{};       // not drawable, not covered (DecideCoverage), no faces, stale inputs, no resources, the epoch failed
 		std::array<std::uint64_t, 2> nullTextures{};  // the frame texture registers the epochs' frame records left null (IndirectDraws::SubmitViewEpoch)
 		// The last Execute's frame, and faces captured after it that frame (expected none).
 		std::uint32_t executedFrame = ~0u, lateFaces = 0;

@@ -1,10 +1,10 @@
 // The maps' occluder rules, Skylighting's and the precipitation mask's, from the walked object's records, and the maps' camera.
 
-#include "SceneRenderer/Extensions/ShadowViews.h"
 #include "Features/DrawcallLimitFix/Features/OcclusionMaps/OcclusionMaps.h"
-#include "Features/Skylighting.h"
-#include "Snapshot/PrecipitationOcclusion.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include "Features/Skylighting.h"
+#include "SceneRenderer/Extensions/ShadowViews.h"
+#include "Snapshot/PrecipitationOcclusion.h"
 
 #include <cstring>
 
@@ -76,7 +76,7 @@ namespace DCLF::Features::OcclusionMaps
 		// The engine's GetPrecipitationOcclusionMapRenderPasses (vfunc 0x2D, AE 0x1414afd50): no size test, and tree animation and
 		// anisotropic lighting occlude nothing. It writes the same depth as DepthTechnique.
 		if (!Any(a_leaf, kZBufferWrite) || Any(a_leaf, kSkinned, kRefraction, kTempRefraction, kMultiTextureLandscape, kNoLODLandBlend, kLODLandscape,
-												 kEyeReflect, kTreeAnim, kDecal, kDynamicDecal, kAnisotropicLighting))
+											   kEyeReflect, kTreeAnim, kDecal, kDynamicDecal, kAnisotropicLighting))
 			return 0;
 		return DepthTechnique(a_leaf);
 	}

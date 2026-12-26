@@ -1,12 +1,12 @@
 // Submission and presentation: debug labels, commands outside the graphs (EmitCommands), the swap chain and its handle's
 // methods, kFRAMEBUFFER's slot and back buffer, and the present itself (queued on the submission thread, paced, timed).
 
-#include "RenderGraph/Native/NativeDeviceInternal.h"
 #include "RenderGraph/Native/FreeSlice.h"
-#include <Render/Capture/Journal.h>
+#include "RenderGraph/Native/NativeDeviceInternal.h"
 #include "StallProbe.h"
 #include "Utils/Clocks.h"
 #include "Utils/SystemInfo.h"
+#include <Render/Capture/Journal.h>
 
 namespace RenderGraph::Engine::Native
 {
@@ -196,7 +196,7 @@ namespace RenderGraph::Engine::Native
 			// Every version of the slot has the first one's format.
 			if (format != previousFormat)
 				RenderGraph::Fatal("native device", fmt::format("the swap chain was resized to DXGI format {} from {}; kFRAMEBUFFER cannot change its format",
-					static_cast<int>(format), static_cast<int>(previousFormat)));
+														static_cast<int>(format), static_cast<int>(previousFormat)));
 			const bool keepBackBuffer = backBuffer && a_width == width && a_height == height;
 			width = a_width;
 			height = a_height;
@@ -357,7 +357,8 @@ namespace RenderGraph::Engine::Native
 					FreeSlice::Run([](void* a_ctx) {
 						const auto& r = *static_cast<Ready*>(a_ctx);
 						return r.state->donePresents.load(std::memory_order_acquire) >= r.queued || r.state->waitingPresent.load(std::memory_order_acquire) != r.queued;
-					}, &ready, true);
+					},
+						&ready, true);
 				}
 				{
 					ZoneScopedN("CS.Native.PresentPace");
@@ -394,7 +395,8 @@ namespace RenderGraph::Engine::Native
 					FreeSlice::Run([](void* a_ctx) {
 						const auto& r = *static_cast<Ready*>(a_ctx);
 						return r.timeline->GetCompletedValue() >= r.copy;
-					}, &ready);
+					},
+						&ready);
 				}
 				if (copy && presentTimeline && presentTimeline->GetCompletedValue() < copy) {
 					ZoneScopedN("CS.Native.FrameLatencyWait");
@@ -676,8 +678,7 @@ namespace RenderGraph::Engine::Native
 			return ::RenderGraph::ExternalWork::SubmitInOrder(label, {}, [&](rhi::CommandList& a_list) {
 				BeginLabel(a_list, label);
 				record(a_list, {});
-				EndLabel(a_list);
-			}, {}, work.signals, work.waits);
+				EndLabel(a_list); }, {}, work.signals, work.waits);
 		// a_record runs exactly once on true and never on false.
 		return g_device->immediate.Run(label, work, record, {}) != 0;
 	}

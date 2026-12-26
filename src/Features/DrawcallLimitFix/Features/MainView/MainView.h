@@ -4,8 +4,8 @@
 // Core keeps what every view shares: the frame commits, BuildDraws, the latched copies, the index pool, the sorts and the revisions.
 // It also registers the scene depth (t17). Included by the feature's sources and Features/Manifest.cpp only.
 
-#include "SceneRenderer/Api/Feature.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include "SceneRenderer/Api/Feature.h"
 
 #include <cstdint>
 

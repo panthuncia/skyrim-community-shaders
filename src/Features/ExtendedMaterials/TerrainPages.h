@@ -1,9 +1,9 @@
 #pragma once
 
 #include "Features/ExtendedMaterials/LodTerrain.h"
-#include "Features/ExtendedMaterials/TerrainVTPasses.h"
 #include "Features/ExtendedMaterials/TerrainVT.h"
 #include "Features/ExtendedMaterials/TerrainVTBake.h"
+#include "Features/ExtendedMaterials/TerrainVTPasses.h"
 #include "RenderGraph/Async/EventQueue.h"
 #include "RenderGraph/Async/Lanes.h"
 #include "RenderGraph/Async/LatestSlot.h"
@@ -44,7 +44,7 @@ public:
 	{
 		TerrainVT::Page page;
 		TerrainVT::WorldRect rect;  // the ground baked into its tile, border included
-		bool land = false;  // loaded land reaches into it
+		bool land = false;          // loaded land reaches into it
 	};
 	struct Plan
 	{
@@ -130,9 +130,9 @@ private:
 	std::uint64_t world = 0;
 	RE::TESWorldSpace* worldSpace = nullptr;
 	std::shared_ptr<const LandscapeSeamsDrawn> seams;  // this frame's
-	std::uint32_t tileRows = 0;  // the pool's this frame
-	bool tableStale = false;   // the GPU's page table is another worldspace's or another pool's
-	bool windowStale = false;  // and so are its window's constants
+	std::uint32_t tileRows = 0;                        // the pool's this frame
+	bool tableStale = false;                           // the GPU's page table is another worldspace's or another pool's
+	bool windowStale = false;                          // and so are its window's constants
 	bool landDrawn = false;
 	TerrainVT::Counters shown;
 

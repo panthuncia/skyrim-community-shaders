@@ -33,8 +33,8 @@ namespace RenderGraph::Frame
 	/** @brief What a segment's recording depends on. Two frames with equal fields submit the same kept recording. */
 	struct SegmentFields
 	{
-		bool declared = false;        // the frame contains the segment, so its end tap is expected
-		std::uint64_t graph = 0;      // 0 when not built yet
+		bool declared = false;    // the frame contains the segment, so its end tap is expected
+		std::uint64_t graph = 0;  // 0 when not built yet
 		std::uint32_t clients = 0;
 		std::uint64_t clientsOn = 0;  // a bit per client in the graph's client order
 		// Per client, how many instances of its passes run this frame. 0 for a client without instances.
@@ -53,25 +53,25 @@ namespace RenderGraph::Frame
 	 */
 	struct PostFields
 	{
-		bool read = false;          // the snapshot has the ImageSpace manager's inputs
-		bool volumetric = false;    // VL enabled and its effect active
-		bool sil = false;           // +0x1d8
-		bool lensFlares = false;    // +0x180
-		bool eof = false;           // gEnableEOFImageSpace
-		bool ldr = false;           // usesLDR (+0x210), slots 3 to 7 run after the tonemap
-		std::uint8_t slots = 0;     // a bit per active end-of-frame slot 0 to 7
-		bool hdr = false;           // else a copy takes its place
-		bool effects11 = false;     // Effects11 owns the tonemap, so the HDR effect's tonemap is not called
-		std::uint8_t bloom = 0;     // bloom radius index, 0 to 6
-		bool fade = false;          // the manager's fade is above 0
-		bool adapt = false;         // last frame's adapted luminance exists
-		std::uint8_t lumLevels = 0; // levels for kHDR_DOWNSAMPLE0's size
+		bool read = false;           // the snapshot has the ImageSpace manager's inputs
+		bool volumetric = false;     // VL enabled and its effect active
+		bool sil = false;            // +0x1d8
+		bool lensFlares = false;     // +0x180
+		bool eof = false;            // gEnableEOFImageSpace
+		bool ldr = false;            // usesLDR (+0x210), slots 3 to 7 run after the tonemap
+		std::uint8_t slots = 0;      // a bit per active end-of-frame slot 0 to 7
+		bool hdr = false;            // else a copy takes its place
+		bool effects11 = false;      // Effects11 owns the tonemap, so the HDR effect's tonemap is not called
+		std::uint8_t bloom = 0;      // bloom radius index, 0 to 6
+		bool fade = false;           // the manager's fade is above 0
+		bool adapt = false;          // last frame's adapted luminance exists
+		std::uint8_t lumLevels = 0;  // levels for kHDR_DOWNSAMPLE0's size
 		bool taa = false;
-		std::uint8_t taaMode = 0;   // 0 plain, 1 with the mask swap, 2 the UI form
+		std::uint8_t taaMode = 0;  // 0 plain, 1 with the mask swap, 2 the UI form
 		bool taaWater = false;
 		bool dofCompute = false;
-		bool screenshot = false;    // +0x211
-		bool upscaler = false;      // DLSS, FSR or XeSS
+		bool screenshot = false;  // +0x211
+		bool upscaler = false;    // DLSS, FSR or XeSS
 
 		friend bool operator==(const PostFields&, const PostFields&) = default;
 	};
@@ -89,13 +89,13 @@ namespace RenderGraph::Frame
 		std::uint8_t saoContrast = 0;  // the first level at most 16 pixels high, drawn with ISMinifyContrast; 0 for none
 		bool saoTemporal = false;
 		bool saoHalf = false;
-		std::uint8_t saoParity = 0;    // the helper's counter after RenderSSAO's increment
-		std::uint8_t saoForm = 0;      // 0 SAO, 1 SAO and fog, 2 fog, 3 a copy
-		bool saoComposite = true;      // the composite changes kMAIN, so it and the copy it reads are drawn
+		std::uint8_t saoParity = 0;  // the helper's counter after RenderSSAO's increment
+		std::uint8_t saoForm = 0;    // 0 SAO, 1 SAO and fog, 2 fog, 3 a copy
+		bool saoComposite = true;    // the composite changes kMAIN, so it and the copy it reads are drawn
 		bool ssr = false;
 		std::uint8_t ssrDownsample = 0;  // 0 none, 1 raster, 2 compute
 		bool ssrBlur = false;
-		std::uint8_t normals = 4;      // GetImageSpaceRenderTarget_TAAMASK_SSRMASK_SWAP
+		std::uint8_t normals = 4;  // GetImageSpaceRenderTarget_TAAMASK_SSRMASK_SWAP
 
 		friend bool operator==(const WorldFields&, const WorldFields&) = default;
 	};
@@ -103,7 +103,7 @@ namespace RenderGraph::Frame
 	struct Description
 	{
 		Kind kind = Kind::MainMenu;
-		bool capture = false;      // FrozenWorld only, the frame that draws the world once
+		bool capture = false;  // FrozenWorld only, the frame that draws the world once
 		// A fragment source has started drawing the world, which never stops once started. Before that every clear
 		// keeps its own ticket.
 		bool sceneDraws = false;

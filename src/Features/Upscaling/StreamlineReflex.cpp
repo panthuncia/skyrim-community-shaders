@@ -8,8 +8,8 @@
 #include "Snapshot/Publication.h"
 
 #include "../../Globals.h"
-#include "../../RenderGraph/Native/RenderThread.h"
 #include "../../RenderGraph/Mode.h"
+#include "../../RenderGraph/Native/RenderThread.h"
 #include "../../RenderGraph/RenderGraphRuntime.h"
 #include "Utils/Switches.h"
 
@@ -44,15 +44,15 @@ static uint32_t SimFrameId()
 
 namespace StreamlineDetail
 {
-// The simulation frame id a_update took, or 0 when it took none or a newer update reused its slot. Any thread.
-uint32_t SimFrameIdOf(std::uint64_t a_update)
-{
-	const std::size_t slot = a_update % g_sl.kSimFrames;
-	if (g_sl.simFrameUpdate[slot].load(std::memory_order_acquire) != a_update)
-		return 0;
-	const uint32_t id = g_sl.simFrameId[slot].load(std::memory_order_acquire);
-	return g_sl.simFrameUpdate[slot].load(std::memory_order_acquire) == a_update ? id : 0;
-}
+	// The simulation frame id a_update took, or 0 when it took none or a newer update reused its slot. Any thread.
+	uint32_t SimFrameIdOf(std::uint64_t a_update)
+	{
+		const std::size_t slot = a_update % g_sl.kSimFrames;
+		if (g_sl.simFrameUpdate[slot].load(std::memory_order_acquire) != a_update)
+			return 0;
+		const uint32_t id = g_sl.simFrameId[slot].load(std::memory_order_acquire);
+		return g_sl.simFrameUpdate[slot].load(std::memory_order_acquire) == a_update ? id : 0;
+	}
 }  // namespace StreamlineDetail
 
 // CS_REFLEX_REPORT=1: every five seconds, the driver's Reflex frame report for the frames since the last line. It says what Reflex
@@ -96,8 +96,9 @@ static void LogReflexReport()
 		return;
 	}
 	const auto ms = [&](double a_us) { return a_us / frames / 1000.0; };
-	logger::info("[Reflex] report over {} frames: GPU active {:.2f} ms, GPU frame {:.2f} ms; sim start to submit end {:.2f} ms, submit end to "
-				 "present start {:.2f} ms, submit start to GPU start {:.2f} ms, submit end to GPU end {:.2f} ms, sim start to GPU end {:.2f} ms",
+	logger::info(
+		"[Reflex] report over {} frames: GPU active {:.2f} ms, GPU frame {:.2f} ms; sim start to submit end {:.2f} ms, submit end to "
+		"present start {:.2f} ms, submit start to GPU start {:.2f} ms, submit end to GPU end {:.2f} ms, sim start to GPU end {:.2f} ms",
 		frames, ms(gpuActive), ms(gpuFrame), ms(simToSubmitEnd), ms(submitToPresent), ms(gpuStartLag), ms(submitEndToGpuEnd), ms(simToGpuEnd));
 }
 
@@ -128,8 +129,9 @@ void Streamline::UpdateReflex(bool a_enable, bool a_boost, bool a_useMarkers, ui
 			g_sl.reflexCachedMarkers = markers;
 			g_sl.reflexCacheValid = true;
 			logger::info("[Streamline] Reflex mode={} frameLimitUs={} markers={}",
-				mode == sl::ReflexMode::eOff ? "off" :
-				mode == sl::ReflexMode::eLowLatencyWithBoost ? "low-latency+boost" : "low-latency",
+				mode == sl::ReflexMode::eOff                 ? "off" :
+				mode == sl::ReflexMode::eLowLatencyWithBoost ? "low-latency+boost" :
+															   "low-latency",
 				a_frameLimitUs, markers);
 		} else {
 			logger::warn("[Streamline] slReflexSetOptions failed (result {})", static_cast<int>(reflexRes));

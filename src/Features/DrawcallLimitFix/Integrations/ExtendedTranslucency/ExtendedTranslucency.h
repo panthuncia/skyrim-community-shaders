@@ -4,8 +4,8 @@
 // DCLF reproduces that with the AnisotropicAlphaMaterial geometry extra, captured with the geometry's record,
 // and the Lighting key's spare bits, so each model gets its own pipeline. Non-zero only for blended geometry, such as NPC hairlines.
 
-#include "SceneRenderer/Api/Feature.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include "SceneRenderer/Api/Feature.h"
 
 #include <cstdint>
 

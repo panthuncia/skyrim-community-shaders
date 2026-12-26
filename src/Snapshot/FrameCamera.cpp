@@ -10,10 +10,10 @@
 #include "StallProbe.h"
 
 #include "Features/CameraLatencyFix/LateLook.h"
-#include "Snapshot/ShadowCameras.h"
 #include "Globals.h"
-#include "RenderGraph/Native/Native.h"
 #include "RenderGraph/FrameAnchors.h"
+#include "RenderGraph/Native/Native.h"
+#include "Snapshot/ShadowCameras.h"
 #include "Utils/CameraAngles.h"
 
 #include <algorithm>
@@ -38,7 +38,7 @@ namespace Snapshot::FrameCamera
 			RE::NiPoint3 offset{};  // third person: the eye's offset from the pivot in the camera's space
 			bool hasFirstPersonEye = false;
 			RE::NiPoint3 firstPersonOffset{};  // first person: the first-person eye less the camera's position, in world space
-			float heading = 0.0f;   // the camera's heading (radians), lerped the short way round
+			float heading = 0.0f;              // the camera's heading (radians), lerped the short way round
 			std::uint64_t turnRun = 0;
 			std::array<double, 2> gameTurn{};  // heading, elevation
 		};

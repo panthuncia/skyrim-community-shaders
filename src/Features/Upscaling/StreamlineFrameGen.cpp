@@ -115,8 +115,9 @@ void Streamline::CaptureDLSSGPresentState()
 		if ((++s_sampleTick % 600u) == 0u) {
 			logger::info("[Streamline] DLSS-G presented {} frame(s) since last query (status 0x{:X}, max {}, vsyncSupportAvailable={})",
 				state.numFramesActuallyPresented, static_cast<uint32_t>(state.status), state.numFramesToGenerateMax,
-				state.bIsVsyncSupportAvailable == sl::Boolean::eTrue ? "yes" :
-				state.bIsVsyncSupportAvailable == sl::Boolean::eFalse ? "no" : "invalid");
+				state.bIsVsyncSupportAvailable == sl::Boolean::eTrue  ? "yes" :
+				state.bIsVsyncSupportAvailable == sl::Boolean::eFalse ? "no" :
+																		"invalid");
 		}
 		static uint32_t s_lastStatus = UINT32_MAX;
 		const uint32_t status = static_cast<uint32_t>(state.status);
@@ -398,15 +399,15 @@ bool Streamline::SetDLSSGMode(bool a_enable, uint32_t a_displayWidth, uint32_t a
 
 	// Reissue options each frame; cached values only suppress duplicate logging.
 	const bool changed = !(g_sl.dlssgModeCached && g_sl.dlssgModeOn == a_enable &&
-		g_sl.dlssgCachedNumFrames == numFrames && g_sl.dlssgCachedAuto == a_autoMode &&
-		g_sl.dlssgCachedDynamic == a_dynamic && g_sl.dlssgCachedDynamicFps == a_dynamicTargetFps &&
-		g_sl.dlssgCachedDisplayW == a_displayWidth && g_sl.dlssgCachedDisplayH == a_displayHeight);
+						   g_sl.dlssgCachedNumFrames == numFrames && g_sl.dlssgCachedAuto == a_autoMode &&
+						   g_sl.dlssgCachedDynamic == a_dynamic && g_sl.dlssgCachedDynamicFps == a_dynamicTargetFps &&
+						   g_sl.dlssgCachedDisplayW == a_displayWidth && g_sl.dlssgCachedDisplayH == a_displayHeight);
 	const bool wasModeOn = g_sl.dlssgModeOn;
 
 	bool succeeded = false;
 	sl::DLSSGOptions options{};
-	options.mode = !a_enable ? sl::DLSSGMode::eOff :
-	               a_dynamic ? sl::DLSSGMode::eDynamic :
+	options.mode = !a_enable  ? sl::DLSSGMode::eOff :
+	               a_dynamic  ? sl::DLSSGMode::eDynamic :
 	               a_autoMode ? sl::DLSSGMode::eAuto :
 	                            sl::DLSSGMode::eOn;
 	options.numFramesToGenerate = numFrames;
@@ -444,7 +445,10 @@ bool Streamline::SetDLSSGMode(bool a_enable, uint32_t a_displayWidth, uint32_t a
 			g_sl.dlssgCloneTagsPrimed.store(false, std::memory_order_release);
 		if (changed)
 			logger::info("[Streamline] DLSS-G mode={} ({}) numFrames={} targetFps={} (max {}) display={}x{}", a_enable,
-				!a_enable ? "off" : a_dynamic ? "dynamic" : a_autoMode ? "auto" : "on", numFrames, a_dynamicTargetFps, maxFrames,
+				!a_enable ? "off" : a_dynamic ? "dynamic" :
+								a_autoMode    ? "auto" :
+												"on",
+				numFrames, a_dynamicTargetFps, maxFrames,
 				a_displayWidth, a_displayHeight);
 	}
 	return succeeded;
@@ -594,7 +598,7 @@ static void cs_NoteDlssgTagSkip(const char* a_reason)
 }
 
 void Streamline::TagDLSSGResources(
-ID3D11Resource* a_depth, ID3D11Resource* a_motionVectors,
+	ID3D11Resource* a_depth, ID3D11Resource* a_motionVectors,
 	ID3D11Resource* a_hudlessColor, uint32_t a_renderWidth, uint32_t a_renderHeight,
 	uint32_t a_displayWidth, uint32_t a_displayHeight, float a_jitterX, float a_jitterY, bool a_depthCopy)
 {

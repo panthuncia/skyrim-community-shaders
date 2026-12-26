@@ -406,11 +406,7 @@ namespace SceneRenderer
 			auto addConstants = [&](std::size_t a_bytes, std::uint64_t a_offset) { add(constants, a_bytes, a_offset); };
 			FrameRowWrites([](void* a_add, std::size_t a_bytes, std::uint64_t a_offset) { (*static_cast<decltype(addConstants)*>(a_add))(a_bytes, a_offset); }, &addConstants);
 			if (a_depthOnly)
-				Extensions::LatchSceneResources(a_resources.scene->sceneResources,
-					[](void* a_add, const std::shared_ptr<org::Buffer>& a_buffer, const Versioned& a_versioned, std::size_t a_bytes) {
-						(*static_cast<decltype(add)*>(a_add))(a_versioned ? a_versioned->Key() : a_buffer.get(), a_bytes, 0);
-					},
-					&add);
+				Extensions::LatchSceneResources(a_resources.scene->sceneResources, [](void* a_add, const std::shared_ptr<org::Buffer>& a_buffer, const Versioned& a_versioned, std::size_t a_bytes) { (*static_cast<decltype(add)*>(a_add))(a_versioned ? a_versioned->Key() : a_buffer.get(), a_bytes, 0); }, &add);
 			add(a_resources.count.get(), a_depthOnly ? sizeof(kZeroCounts) : sizeof(std::uint32_t), 0);
 			if (a_depthOnly)
 				add(a_resources.retestDispatch.get(), sizeof(kRetestDispatchReset), 0);

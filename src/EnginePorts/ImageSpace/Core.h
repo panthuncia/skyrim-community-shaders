@@ -1,10 +1,10 @@
 #pragma once
 
+#include "EnginePorts/Constants/EngineConstants.h"
+#include "EnginePorts/Pipeline/Descriptions.h"
 #include "EnginePorts/Textures/GpuTextures.h"
 #include "RenderGraph/AnchorPasses.h"
 #include "RenderGraph/ComputeProgram.h"
-#include "EnginePorts/Constants/EngineConstants.h"
-#include "EnginePorts/Pipeline/Descriptions.h"
 #include "RenderGraph/Frame/Declare.h"
 #include "RenderGraph/Frame/OneShot.h"
 #include "RenderGraph/Frame/ProgramSet.h"
@@ -64,7 +64,7 @@ namespace RenderGraph::Engine::ImageSpace
 	*/
 	inline constexpr std::int32_t kDisplayTarget = 0x4000000;
 	inline constexpr std::int32_t kKindBits = kDepthInput | kCubeInput | kFlowMapOutput | kLatchSourceInput | kDefaultTextureInput | kHdrSceneOutput | kHdrUiOutput |
-	                                            kDisplayTarget;
+	                                          kDisplayTarget;
 	inline constexpr std::int32_t kDisplayMain = kDisplayTarget | static_cast<std::int32_t>(RE::RENDER_TARGET::kMAIN);
 	inline constexpr std::int32_t kDisplayMainDepth = kDisplayTarget | kDepthInput | static_cast<std::int32_t>(RE::RENDER_TARGETS_DEPTHSTENCIL::kMAIN);
 	inline constexpr std::int32_t kInputIndexMask = 0xFFFF;
@@ -102,13 +102,13 @@ namespace RenderGraph::Engine::ImageSpace
 	{
 		Effects::ImageSpaceEffectEnum id;  // index in ImageSpaceManager::effects
 		std::string_view effectName;
-		const char* source;                // under Data/Shaders
-		std::uint32_t slots;               // SRV count in the source's ORG resource list
-		std::uint32_t reads;               // bit per texture slot the shader reads with these defines
-		std::uint32_t samplers;            // read slots below this count have a sampler
-		std::uint32_t cubes = 0;           // bit per slot CS binds the reflection cubemap to itself
-		bool compute = false;              // UAVs from u0, constants at CS b0
-		std::uint32_t targets = 1;         // render targets, or a dispatch's UAVs
+		const char* source;         // under Data/Shaders
+		std::uint32_t slots;        // SRV count in the source's ORG resource list
+		std::uint32_t reads;        // bit per texture slot the shader reads with these defines
+		std::uint32_t samplers;     // read slots below this count have a sampler
+		std::uint32_t cubes = 0;    // bit per slot CS binds the reflection cubemap to itself
+		bool compute = false;       // UAVs from u0, constants at CS b0
+		std::uint32_t targets = 1;  // render targets, or a dispatch's UAVs
 		// SAO composite only. Adds s9 and the six feature resources CS headers read.
 		bool features = false;
 		// The effect keeps the viewport the previous effect left, so each shape implies the full-target one.
@@ -403,7 +403,7 @@ namespace RenderGraph::Engine::ImageSpace
 		Reflections,  // 100428 / 107146
 		Effect,
 		FlowMap,
-		Water,        // 31385 / 32176
+		Water,  // 31385 / 32176
 		// The compute SAO (100526 / 107252), from Main::Draw after the world render.
 		SaoCs,
 		// A lens flare draw (SE 100274). Its batch stays open: the sprites share one pass, which opens once a run.
@@ -421,7 +421,7 @@ namespace RenderGraph::Engine::ImageSpace
 		// A stage's commit moves its staging run's list onto the run that submits it.
 		RunSlots<std::vector<std::shared_ptr<const void>>> heldSources;
 		std::map<std::pair<std::uint32_t, std::uint32_t>, org::OwnedDescriptorBinding> samplers;  // (address, filter)
-		org::OwnedDescriptorBinding defaultSampler;  // D3D11's default sampler, for the SAO composite's s9
+		org::OwnedDescriptorBinding defaultSampler;                                               // D3D11's default sampler, for the SAO composite's s9
 		// Kept so a build still has the description when the engine's table entry is empty.
 		std::map<std::uint32_t, D3D11_BLEND_DESC> blendDescs;
 		std::map<std::uint32_t, D3D11_DEPTH_STENCIL_DESC> depthDescs;
@@ -583,9 +583,9 @@ namespace RenderGraph::Engine::ImageSpace
 		Start,        // displacement simulation and flow copies
 		Menu,         // menu scene composites
 		Frozen,
-		FaceTint,     // pre-depth stage in a world frame, UI stage at a loading screen
-		BookPages,    // the book menu's page copies, before the pages' displays
-		LocalMap,     // the local map's effect, after its draws and before the displays
+		FaceTint,   // pre-depth stage in a world frame, UI stage at a loading screen
+		BookPages,  // the book menu's page copies, before the pages' displays
+		LocalMap,   // the local map's effect, after its draws and before the displays
 		Count
 	};
 	inline constexpr std::array<const char*, static_cast<std::size_t>(PostPart::Count)> kPostIds{ "cs.engine.imagespace.post.composites", "cs.engine.imagespace.post.hdr",

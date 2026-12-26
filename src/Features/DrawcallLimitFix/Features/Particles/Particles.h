@@ -7,9 +7,9 @@
 // (ParticleRows.cpp, StripRows.cpp) and its parity and report lines. Core keeps the item class, the deferral of its items in FrameValues' chunks,
 // and the Effect port's particle eligibility. Included by the feature's sources only.
 
-#include "SceneRenderer/Api/Feature.h"
 #include "Features/DrawcallLimitFix/Features/Particles/ParticleSnapshots.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include "SceneRenderer/Api/Feature.h"
 
 #include <cstdint>
 #include <string>

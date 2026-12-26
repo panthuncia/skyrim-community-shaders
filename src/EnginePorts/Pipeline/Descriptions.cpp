@@ -4,8 +4,8 @@
 
 #include "Utils/Switches.h"
 
-#include "Globals.h"
 #include "EnginePorts/Pipeline/StateConversion.h"
+#include "Globals.h"
 #include "Utils/Logging.h"
 
 #include <string_view>

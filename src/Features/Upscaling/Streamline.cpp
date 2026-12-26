@@ -7,30 +7,30 @@
 #include "Snapshot/Publication.h"
 
 #include "../../DxvkLoader.h"
-#include "Utils/Format.h"
-#include "Utils/Switches.h"
 #include "../../Globals.h"
 #include "../../RenderGraph/Backend.h"
+#include "../../RenderGraph/FrameClock.h"
 #include "../../RenderGraph/Native/Native.h"
 #include "../../RenderGraph/Native/RenderThread.h"
-#include "../../RenderGraph/FrameClock.h"
 #include "../../RenderGraph/RenderGraphRuntime.h"
-#include "UpscalingPasses.h"
 #include "../../State.h"
 #include "../../Utils/Game.h"
+#include "UpscalingPasses.h"
+#include "Utils/Format.h"
+#include "Utils/Switches.h"
 
+#include "StreamlineInternal.h"
+#include <DirectXPackedVector.h>
 #include <array>
 #include <atomic>
 #include <cmath>
 #include <cstring>
 #include <filesystem>
-#include <DirectXPackedVector.h>
 #include <fstream>
 #include <functional>
 #include <mutex>
 #include <string_view>
 #include <unordered_set>
-#include "StreamlineInternal.h"
 
 using namespace StreamlineDetail;
 
@@ -256,8 +256,9 @@ static FrameGenHardware ProbeFrameGenHardware(uint64_t a_luid, bool a_opticalFlo
 	}
 	FreeLibrary(vk);
 	if (failure.empty() && !adapterListed)
-		failure = a_luid ? std::format("the Vulkan loader lists {} device(s), none with the adapter's LUID {:#018x} (its driver isn't "
-										   "registered for Vulkan, or an implicit layer hides it)",
+		failure = a_luid ? std::format(
+							   "the Vulkan loader lists {} device(s), none with the adapter's LUID {:#018x} (its driver isn't "
+							   "registered for Vulkan, or an implicit layer hides it)",
 							   listed, a_luid) :
 		                   "the Vulkan loader lists no devices";
 	if (!failure.empty()) {
@@ -371,8 +372,8 @@ bool Streamline::Initialize()
 		featuresToLoad.push_back(sl::kFeatureDLSS_G);
 	else if (!otherVendor)
 		logger::info("[Streamline] DLSS-G is not loaded for the native device: {}", !dlssgHardware ? "its adapter has no optical flow hardware" :
-																					 !dlssRequested ? "CS_STREAMLINE_DLSS=0" :
-																									  "CS_STREAMLINE_REFLEX=0");
+																					!dlssRequested ? "CS_STREAMLINE_DLSS=0" :
+																									 "CS_STREAMLINE_REFLEX=0");
 	if (reflexRequested)
 		logger::info("[Streamline] {}PCL loaded{} (CS_STREAMLINE_REFLEX=0 leaves them out)", otherVendor ? "" : "Reflex and ",
 			std::ranges::find(featuresToLoad, sl::kFeatureDLSS_G) != featuresToLoad.end() ? ", and DLSS-G" : "");
@@ -530,9 +531,9 @@ void Streamline::SetNativeDevice(void* a_vkInstance, void* a_vkGetInstanceProcAd
 	}
 	if (!featureDLSSG && !IsOtherVendorGPU())
 		logger::info("[Streamline] DLSS-G unsupported on the native device: {}", !dlssgHardware ? "no optical flow hardware on its adapter" :
-																				  std::ranges::find(loadedFeatures, static_cast<uint32_t>(sl::kFeatureDLSS_G)) == loadedFeatures.end() ?
-																									   "not loaded (CS_STREAMLINE_DLSS or CS_STREAMLINE_REFLEX)" :
-																									   "Streamline refused it on this adapter, or its functions are missing");
+																				 std::ranges::find(loadedFeatures, static_cast<uint32_t>(sl::kFeatureDLSS_G)) == loadedFeatures.end() ?
+																								  "not loaded (CS_STREAMLINE_DLSS or CS_STREAMLINE_REFLEX)" :
+																								  "Streamline refused it on this adapter, or its functions are missing");
 	// Loaded from slInit. The controller unloads it at a presentation replacement while frame generation is off.
 	if (featureFSRFG) {
 		g_fsrfgDesiredLoaded.store(true, std::memory_order_release);
@@ -544,18 +545,18 @@ void Streamline::SetNativeDevice(void* a_vkInstance, void* a_vkGetInstanceProcAd
 
 namespace StreamlineDetail
 {
-sl::FrameToken* TokenForFrame(uint32_t a_frameId)
-{
-	sl::FrameToken* token = nullptr;
-	if (g_sl.slGetNewFrameToken(token, &a_frameId) != sl::Result::eOk)
-		return nullptr;
-	return token;
-}
+	sl::FrameToken* TokenForFrame(uint32_t a_frameId)
+	{
+		sl::FrameToken* token = nullptr;
+		if (g_sl.slGetNewFrameToken(token, &a_frameId) != sl::Result::eOk)
+			return nullptr;
+		return token;
+	}
 
-sl::FrameToken* RenderFrameToken()
-{
-	return TokenForFrame(g_sl.renderFrameId.load(std::memory_order_acquire));
-}
+	sl::FrameToken* RenderFrameToken()
+	{
+		return TokenForFrame(g_sl.renderFrameId.load(std::memory_order_acquire));
+	}
 }  // namespace StreamlineDetail
 
 void Streamline::BeginRenderFrame()

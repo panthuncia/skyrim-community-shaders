@@ -7,13 +7,14 @@
 // The two agree except for rounding at the planes.
 
 #include "Features/DrawcallLimitFix/Features/Fades/FadeScene.h"
-#include "Utils/Zones.h"
 #include "Features/DrawcallLimitFix/Features/Fades/FadeState.h"
 #include "Features/DrawcallLimitFix/Features/Fades/FadeWriters.h"
 #include "Features/DrawcallLimitFix/Features/Portals/DrawnView.h"
 #include "Features/DrawcallLimitFix/Features/Portals/PortalPrograms.h"
 #include "Features/DrawcallLimitFix/Features/Portals/PortalProgramsCpu.h"
+#include "Utils/Zones.h"
 
+#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "SceneRenderer/Extensions/CullInputs.h"
 #include "SceneRenderer/Extensions/FrameRowSets.h"
 #include "SceneRenderer/Extensions/RootStates.h"
@@ -25,13 +26,12 @@
 #include "SceneRenderer/Render/IndirectDraws.h"
 #include "SceneRenderer/Render/Resources/GpuLayouts.h"
 #include "SceneRenderer/Render/Resources/SceneBuffers.h"
-#include "Snapshot/ShadowCameras.h"
 #include "SceneRenderer/Runtime/KeptState.h"
 #include "SceneRenderer/Runtime/SceneScheduler.h"
 #include "SceneRenderer/Scene/FrameView/FrameView.h"
 #include "SceneRenderer/Scene/Model/Tables.h"
 #include "SceneRenderer/Shading/LightingConstants.h"
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include "Snapshot/ShadowCameras.h"
 
 #include <Tracy/Tracy.hpp>
 #include <Tracy/TracyC.h>
@@ -376,7 +376,7 @@ namespace DCLF::Features::Fades
 			FrameStorage& storage;
 			std::vector<FadeNodeState>& states;
 			std::vector<FadeEvent>& events;
-			std::vector<std::uint32_t>& marked;      // cpuStates.Mark is not thread-safe, so marks are applied after the chunks
+			std::vector<std::uint32_t>& marked;  // cpuStates.Mark is not thread-safe, so marks are applied after the chunks
 			std::span<const std::uint8_t> animated;
 			std::span<const std::uint8_t> casters;  // ShadowEvents::CasterRoots, empty without the events
 			std::vector<std::uint8_t>& open;        // by root: ShadowEvents::OnRoots'

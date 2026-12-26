@@ -25,7 +25,7 @@ struct HeightPyramidBuild
 };
 
 // In HeightBounds.cpp's PushBlock order.
-#define HEIGHT_PYRAMID_RESOURCES(X)             \
+#define HEIGHT_PYRAMID_RESOURCES(X)              \
 	X(UAV, RWStructuredBuffer<uint>, Scratch, 0) \
 	X(LATCH, HeightPyramidBuild, FirstBuild, 1)
 ORG_PUSH_BLOCK(HEIGHT_PYRAMID_RESOURCES(ORG_HANDLE))
@@ -107,8 +107,9 @@ void Halve(uint2 a_local, uint2 a_id, uint a_side, uint a_step, uint a_firstLeve
 	}
 }
 
-// Level 3 is 16x16 cells: one group a build.
-[numthreads(16, 16, 1)] void BuildCoarse(uint3 id : SV_DispatchThreadID, uint index : SV_GroupIndex) {
+	// Level 3 is 16x16 cells: one group a build.
+	[numthreads(16, 16, 1)] void BuildCoarse(uint3 id : SV_DispatchThreadID, uint index : SV_GroupIndex)
+{
 	GroupBounds[index] = Scratch[ScratchIndex(id.z, 3, id.xy)];
 	[unroll] for (uint halving = 1; halving <= 4; halving++)
 	{

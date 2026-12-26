@@ -37,7 +37,7 @@ namespace RenderGraph::Engine::Scaleform::Layout
 	struct FillTexture
 	{
 		RE::GTexture* texture;
-		float matrix[6];  // GMatrix2D: m00 m01 m02 / m10 m11 m12
+		float matrix[6];           // GMatrix2D: m00 m01 m02 / m10 m11 m12
 		std::uint32_t wrapMode;    // 0 repeat, 1 clamp
 		std::uint32_t sampleMode;  // 0 point, 1 linear
 	};
@@ -46,11 +46,11 @@ namespace RenderGraph::Engine::Scaleform::Layout
 	/** @brief The renderer's fill (and line) style. */
 	struct FillStyle
 	{
-		std::int32_t mode;          // 0 off, 1 colour, 2 bitmap, 3 gouraud
-		std::int32_t gouraudType;   // GRenderer::GouraudFillType
-		std::uint32_t color;        // BGRA, with the colour transform applied
-		float cxform[8];            // the colour transform when the style was set
-		std::uint8_t cxformAdds;    // whether an add exceeds 1
+		std::int32_t mode;         // 0 off, 1 colour, 2 bitmap, 3 gouraud
+		std::int32_t gouraudType;  // GRenderer::GouraudFillType
+		std::uint32_t color;       // BGRA, with the colour transform applied
+		float cxform[8];           // the colour transform when the style was set
+		std::uint8_t cxformAdds;   // whether an add exceeds 1
 		std::uint8_t padding[3];
 		FillTexture textures[2];
 	};

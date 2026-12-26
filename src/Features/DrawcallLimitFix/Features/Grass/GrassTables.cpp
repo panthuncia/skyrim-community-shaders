@@ -3,34 +3,34 @@
 // game side into the frame's globals; the commit reads them from there.
 
 // Helpers.h first. volk must precede every Vulkan header in the translation unit.
-#include "Utils/Zones.h"
-#include "SceneRenderer/Render/Resources/Helpers.h"
-#include "SceneRenderer/Gpu/NamedRefs.h"
-#include "SceneRenderer/Gpu/Pipelines/DrawPipelinesRhi.h"
 #include "Features/DrawcallLimitFix/Features/Grass/GrassTables.h"
+#include "EnginePorts/Textures/GpuTextures.h"
+#include "EnginePorts/Textures/TextureFeedback.h"
+#include "Features/DrawcallLimitFix/Features/Grass/Diagnostics/GrassEvents.h"
 #include "Features/DrawcallLimitFix/Features/Grass/GrassMirror.h"
+#include "Features/GrassCollision.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/Extensions/Commits.h"
 #include "SceneRenderer/Extensions/FrameBindings.h"
 #include "SceneRenderer/Extensions/PassContext.h"
 #include "SceneRenderer/Extensions/SceneResources.h"
-#include "SceneRenderer/Shading/FrameGlobals.h"
-#include "Features/GrassCollision.h"
-#include "EnginePorts/Textures/GpuTextures.h"
-#include "EnginePorts/Textures/TextureFeedback.h"
-#include "TextureStreaming/Streamer.h"
+#include "SceneRenderer/Gpu/NamedRefs.h"
+#include "SceneRenderer/Gpu/Pipelines/DrawPipelinesRhi.h"
+#include "SceneRenderer/Observe/Hooks.h"
+#include "SceneRenderer/Observe/LeaseEvents.h"
 #include "SceneRenderer/Render/Dropped.h"
 #include "SceneRenderer/Render/IndirectDraws.h"
 #include "SceneRenderer/Render/Payload/Uploads.h"
 #include "SceneRenderer/Render/Payload/Versioned.h"
 #include "SceneRenderer/Render/Readback/Readbacks.h"
+#include "SceneRenderer/Render/Resources/Helpers.h"
 #include "SceneRenderer/Render/Resources/SceneBufferSet.h"
 #include "SceneRenderer/Render/Resources/SceneBuffers.h"
-#include "Features/DrawcallLimitFix/Features/Grass/Diagnostics/GrassEvents.h"
-#include "SceneRenderer/Observe/LeaseEvents.h"
-#include "SceneRenderer/Observe/Hooks.h"
+#include "SceneRenderer/Shading/FrameGlobals.h"
 #include "Snapshot/EngineReads.h"
 #include "Snapshot/PresentationClock.h"
+#include "TextureStreaming/Streamer.h"
+#include "Utils/Zones.h"
 
 #include "GrassShared/GrassFrame.h"
 
@@ -41,11 +41,11 @@
 #include <Resources/Buffers/Buffer.h>
 #include <rhi.h>
 
+#include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include "SceneRenderer/Gpu/SetupPrograms.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
-#include "SceneRenderer/Gpu/SetupPrograms.h"
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 
 #include <cstring>
 #include <memory>
@@ -79,7 +79,7 @@ namespace DCLF::Features::Grass
 			kCamera = kSunAmbient + 3,  // 1 with the world camera, then its position and its frustum's top
 			kCameraPosition,
 			kCameraTop = kCameraPosition + 3,
-			kAlphaParams,  // two floats
+			kAlphaParams,                   // two floats
 			kFadeClock = kAlphaParams + 2,  // the engine's frame times (BSShaderManager::State timerValues[1]) summed over the captures
 			kGameValues,
 		};
@@ -248,7 +248,7 @@ namespace DCLF::Features::Grass
 		}
 
 		template <class Row>
-		bool Bind(OwnedRow<Row>& a_row, DescriptorIndex Row::*a_field, ID3D11ShaderResourceView* a_view)
+		bool Bind(OwnedRow<Row>& a_row, DescriptorIndex Row::* a_field, ID3D11ShaderResourceView* a_view)
 		{
 			GpuTextures::Binding binding;
 			return GpuTextures::Get().ResolveBinding(a_view, 0).Take(binding).Ready() && a_row.Bind(a_field, std::move(binding));
@@ -274,7 +274,7 @@ namespace DCLF::Features::Grass
 		}
 
 		template <class Row>
-		bool BindSampler(OwnedRow<Row>& a_row, DescriptorIndex Row::*a_field, std::uint32_t a_address, std::uint32_t a_filter)
+		bool BindSampler(OwnedRow<Row>& a_row, DescriptorIndex Row::* a_field, std::uint32_t a_address, std::uint32_t a_filter)
 		{
 			return a_row.Bind(a_field, GpuTextures::Get().SamplerBinding(a_address, a_filter));
 		}
@@ -427,28 +427,28 @@ namespace DCLF::Features::Grass
 		}
 
 		const SetupPrograms::Compute kCullProgram{ "DCLF grass cull", [] {
-			ComputeProgram::Desc desc{ .source = kGrassCullShader, .constantWords = kGrassCullConstantWords };
-			if (globals::features::grassCollision.loaded)
-				desc.defines.emplace_back(L"GRASS_WIND", L"");
-			return desc;
-		} };
+													  ComputeProgram::Desc desc{ .source = kGrassCullShader, .constantWords = kGrassCullConstantWords };
+													  if (globals::features::grassCollision.loaded)
+														  desc.defines.emplace_back(L"GRASS_WIND", L"");
+													  return desc;
+												  } };
 		const SetupPrograms::Compute kArgsProgram{ "DCLF grass arguments", [] { return ComputeProgram::Desc{ .source = kGrassArgsShader, .constantWords = kGrassArgsConstantWords }; } };
 		const SetupPrograms::Compute kIndicesProgram{ "DCLF grass indices",
 			[] { return ComputeProgram::Desc{ .source = kGrassIndicesShader, .constantWords = kGrassIndicesConstantWords }; } };
 
 		// The defines the lighting functions take, as the resolve's program has them.
 		const SetupPrograms::Compute kLightingProgram{ "DCLF grass lighting", [] {
-			ComputeProgram::Desc desc{ .source = kGrassLightingShader, .constantWords = kGrassLightingConstantWords };
-			for (auto* feature : Feature::GetFeatureList()) {
-				if (!feature->loaded || !feature->HasShaderDefine(RE::BSShader::Type::Grass))
-					continue;
-				const auto name = feature->GetShaderDefineName();
-				for (const std::string_view used : { "GRASS_LIGHTING", "SKYLIGHTING", "EXP_HEIGHT_FOG", "PHYSICAL_SKY", "TERRAIN_SHADOWS", "CLOUD_SHADOWS" })
-					if (name == used)
-						desc.defines.emplace_back(std::wstring(name.begin(), name.end()), L"");
-			}
-			return desc;
-		} };
+														  ComputeProgram::Desc desc{ .source = kGrassLightingShader, .constantWords = kGrassLightingConstantWords };
+														  for (auto* feature : Feature::GetFeatureList()) {
+															  if (!feature->loaded || !feature->HasShaderDefine(RE::BSShader::Type::Grass))
+																  continue;
+															  const auto name = feature->GetShaderDefineName();
+															  for (const std::string_view used : { "GRASS_LIGHTING", "SKYLIGHTING", "EXP_HEIGHT_FOG", "PHYSICAL_SKY", "TERRAIN_SHADOWS", "CLOUD_SHADOWS" })
+																  if (name == used)
+																	  desc.defines.emplace_back(std::wstring(name.begin(), name.end()), L"");
+														  }
+														  return desc;
+													  } };
 
 		std::shared_ptr<void> Setup(const Api::SceneResourcesSetup& a_setup)
 		{
@@ -526,8 +526,7 @@ namespace DCLF::Features::Grass
 			const auto& inputs = a_requirements.inputs;
 			auto& set = Draws::SceneBufferSet::Get();
 			const auto floor = [&](std::uint32_t a_input, std::uint32_t a_initial) { return std::max<std::uint64_t>(inputs[a_input], tables.smallStart ? 0u : a_initial); };
-			Draws::UnitGroup{}.Add(tables.instances).Add(tables.owners).Add(tables.frame).Add(tables.visible).Require(a_requirements.build,
-				floor(kInstanceSlotsInput, kInitialInstances));
+			Draws::UnitGroup{}.Add(tables.instances).Add(tables.owners).Add(tables.frame).Add(tables.visible).Require(a_requirements.build, floor(kInstanceSlotsInput, kInitialInstances));
 			set.Require(a_requirements.build, tables.shapes, floor(kShapeSlotsInput, kInitialShapes));
 			set.Require(a_requirements.build, tables.buckets, kMaxBuckets);
 			set.Require(a_requirements.build, tables.meshes, floor(kMeshSlotsInput, kInitialMeshes));
@@ -822,7 +821,6 @@ namespace DCLF::Features::Grass
 		}
 	}
 
-
 	GrassTables* TablesOf(const Draws::SceneBuffers& a_scene)
 	{
 		return Extensions::SceneResourcesOf<GrassTables>(a_scene, tablesId);
@@ -846,8 +844,7 @@ namespace DCLF::Features::Grass
 	void RegisterTables(Api::InstallContext& a_context)
 	{
 		gameSlot = a_context.RegisterFrameGlobals({ .name = "grass", .floats = kGameValues, .capture = &CaptureGameValues });
-		tablesId = a_context.RegisterSceneResources({ .name = "grass", .setup = &Setup, .registerGraph = &RegisterGraph, .require = &Require, .postInputs = &PostInputs,
-			.inputWords = kInputWords, .latched = &Latched });
+		tablesId = a_context.RegisterSceneResources({ .name = "grass", .setup = &Setup, .registerGraph = &RegisterGraph, .require = &Require, .postInputs = &PostInputs, .inputWords = kInputWords, .latched = &Latched });
 		a_context.RegisterCommitHook({ .name = "grass", .commit = &Commit });
 	}
 }

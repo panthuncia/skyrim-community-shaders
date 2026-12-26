@@ -45,8 +45,7 @@ namespace RenderGraph::PipelineVersions
 					if (!Builds::DeferStaged(std::move(a_staged)))
 						return false;
 					(void)Builds::Defer(std::move(a_attached));
-					return true;
-				},
+					return true; },
 			});
 			return pins;
 		}
@@ -91,8 +90,9 @@ namespace RenderGraph::PipelineVersions
 			(void)Revision::RegisterInputProducer("ShaderGeneration", &ProduceShaderGeneration);
 			Vars::OnAdopted(Vars::ShaderGeneration(), std::function<void(const std::uint64_t&, const std::uint64_t&)>([](const std::uint64_t& a_before, const std::uint64_t& a_now) {
 				adoptedGeneration.store(a_now, std::memory_order_release);
-				logger::info("[ORG] shader reload: pipeline generation {} adopted (was {}): every graph and recording the frames run from here binds its versions; "
-							 "no graph was built on the render thread",
+				logger::info(
+					"[ORG] shader reload: pipeline generation {} adopted (was {}): every graph and recording the frames run from here binds its versions; "
+					"no graph was built on the render thread",
 					a_now, a_before);
 			}));
 		});

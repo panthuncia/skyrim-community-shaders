@@ -3,10 +3,10 @@
 #include "SceneRenderer/EngineAccess/Capture/AlwaysRender.h"
 #include "SceneRenderer/EngineAccess/Capture/GeometryRoots.h"
 
+#include "RenderGraph/Fatal.h"
 #include "SceneRenderer/EngineAccess/Capture/KeyCounts.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneWriter.h"
 #include "SceneRenderer/Gpu/ScenePublish.h"
-#include "RenderGraph/Fatal.h"
 
 namespace SceneRenderer::AlwaysRender
 {

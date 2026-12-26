@@ -64,9 +64,9 @@ namespace RenderGraph::Engine::Bink
 // volk must precede every Vulkan header in this translation unit.
 #include <rhi_interop_vulkan.h>
 
-#include "Globals.h"
 #include "EnginePorts/Bink/Bink.h"
 #include "EnginePorts/UiTargets.h"
+#include "Globals.h"
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/Frame/Declare.h"
 #include "RenderGraph/Frame/FrameDriver.h"
@@ -77,20 +77,20 @@ namespace RenderGraph::Engine::Bink
 #include "RenderGraph/RasterProgram.h"
 #include "RenderGraph/RenderGraphRuntime.h"
 #include "RenderGraph/ShaderBindings.h"
-#include "Utils/Logging.h"
 #include "Utils/Align.h"
+#include "Utils/Logging.h"
 
 #include <OpenRenderGraph/Host/HostAccess.h>
-#include <Render/PassBuilders.h>
 #include <Render/FrameArena.h>
+#include <Render/PassBuilders.h>
 #include <Render/PreparedPass.h>
 #include <RenderPasses/Base/TypedRenderGraphPass.h>
 #include <Resources/ExternalTextureResource.h>
 #include <rhi_helpers.h>
 
 #include <algorithm>
-#include <map>
 #include <cstring>
+#include <map>
 #include <optional>
 
 namespace RenderGraph::Engine::Bink::Graph
@@ -192,8 +192,8 @@ namespace RenderGraph::Engine::Bink::Graph
 			std::optional<Pending> pending;
 			std::uint64_t queued = 0;
 			std::uint64_t committed = 0;
-			std::uint64_t executed = 0;   // the newest committed frame whose run had the passes
-			std::uint64_t lost = 0;       // logged as errors
+			std::uint64_t executed = 0;  // the newest committed frame whose run had the passes
+			std::uint64_t lost = 0;      // logged as errors
 		};
 
 		BinkState& Get()
@@ -559,8 +559,8 @@ namespace RenderGraph::Engine::Bink::Graph
 		sampler.MaxLOD = D3D11_FLOAT32_MAX;
 		state.sampler = ShaderBindings::CreateSamplerFromD3D11(sampler);
 		const auto targets = CurrentTargets(::RenderGraph::Frame::Inputs(nullptr));
-		const char* missing = !*state.atlas ? "its movie texture could not be made" :
-		                      !state.sampler ? "its sampler could not be made (no descriptor service)" :
+		const char* missing = !*state.atlas                       ? "its movie texture could not be made" :
+		                      !state.sampler                      ? "its sampler could not be made (no descriptor service)" :
 		                      Refusal(targets.framebuffer, false) ? "the framebuffer has no slot" :
 		                                                            nullptr;
 		if (missing)
@@ -690,4 +690,3 @@ namespace RenderGraph::Engine::Bink::Graph
 		FrameAnchors::DropKeptRecordings(FrameAnchors::Anchor::Present, "a Bink movie ended");
 	}
 }
-

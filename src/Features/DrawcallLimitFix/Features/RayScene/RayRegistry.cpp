@@ -134,7 +134,7 @@ namespace DCLF::Features::RayScene
 		{
 			std::uint64_t world = 0;  // the world it was started in
 			LogCursor changes, geometryChanges;
-			std::vector<SlotRow> rows;           // Scene::rows
+			std::vector<SlotRow> rows;  // Scene::rows
 			std::vector<std::shared_ptr<const Geometry>> geometries;
 			std::vector<MeshRow> meshes;  // by geometry index, like the next
 			std::vector<std::shared_ptr<const Skin>> skins;
@@ -143,8 +143,8 @@ namespace DCLF::Features::RayScene
 			ankerl::unordered_dense::map<GeometryKey, std::uint32_t, GeometryKeyHash> indexOf;
 			RangeTable rangeTable{ kMaxRanges }, partTable{ kMaxParts };
 			ankerl::unordered_dense::map<std::uint32_t, std::uint32_t> standIns;  // by object slot: a geometry's index, which counts it as a user
-			std::vector<IndexRange> ranges;  // KeyOf's, reused
-			bool changed = false;            // since the last scene
+			std::vector<IndexRange> ranges;                                       // KeyOf's, reused
+			bool changed = false;                                                 // since the last scene
 
 			/** @brief The index of a_slot's geometry, with a_slot as a user. None when there is no number or no place for its ranges. a_own: one that no other object shares. */
 			std::optional<std::uint32_t> Acquire(const SceneTables& a_tables, std::uint32_t a_slot, bool a_own = false)

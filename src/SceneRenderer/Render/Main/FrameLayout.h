@@ -4,8 +4,6 @@
 // The commits and the shape producer make them, and the render thread records against them. Self-contained so features can include it.
 
 // volk must come before every Vulkan header.
-#include <rhi_interop_vulkan.h>
-#include "Utils/Zones.h"
 #include "SceneRenderer/Extensions/DrawFamilies.h"
 #include "SceneRenderer/Gpu/Pipelines/DrawPipelines.h"
 #include "SceneRenderer/Gpu/Pipelines/DrawPipelinesRhi.h"
@@ -13,6 +11,8 @@
 #include "SceneRenderer/Render/Payload/Versioned.h"
 #include "SceneRenderer/Render/Resources/GpuLayouts.h"
 #include "SceneRenderer/Render/Resources/Helpers.h"
+#include "Utils/Zones.h"
+#include <rhi_interop_vulkan.h>
 
 #include "RenderGraph/ComputeProgram.h"
 #include <ORGModuleServices/Passes/PrefixSumPass.h>
@@ -86,7 +86,7 @@ namespace SceneRenderer::Draws
 		std::array<std::vector<DeferredCall>, kDeferredRanges> deferred;
 		std::uint32_t sequenceDraws = 0, sequenceDecals = 0;
 		std::uint32_t cullMode = 0;
-		std::uint32_t width = 0, height = 0;  // the main pass viewport
+		std::uint32_t width = 0, height = 0;     // the main pass viewport
 		float minDepth = 0.0f, maxDepth = 1.0f;  // the engine uses [0, 0.999998]
 		rhi::DescriptorHeapHandle resourceHeap{};
 		rhi::DescriptorHeapHandle samplerHeap{};
@@ -138,7 +138,6 @@ namespace SceneRenderer::Draws
 		bool SameShape(const PassFrame& o) const;
 	};
 
-
 	// Registered frame data (Api::FrameData) that the draws read at t16 and up: a graph buffer, latched every epoch from its contents.
 	struct FrameBuffer
 	{
@@ -173,7 +172,7 @@ namespace SceneRenderer::Draws
 		std::uint32_t sequencesIndex;  // the main sequences, or a view's
 		std::uint32_t countIndex;
 		std::uint32_t stagingBase;
-		std::uint32_t capacity;  // slots per half
+		std::uint32_t capacity;        // slots per half
 		std::uint32_t sequenceStride;  // bytes
 		// With kCountOffset in options, the count is the word at countOffset bytes.
 		std::uint32_t countOffset = 0;

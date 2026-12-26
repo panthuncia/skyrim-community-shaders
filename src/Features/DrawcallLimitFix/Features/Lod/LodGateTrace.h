@@ -5,10 +5,10 @@
 // gate that stays open keeps its blocks hidden. The capture writes it as water/lod-gates.csv (Features/Water/Diagnostics/WaterShapes.h).
 // Off, each call costs one relaxed load. In every build.
 
+#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include <atomic>
 #include <cstdint>
 #include <string>
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 
 namespace DCLF::Features::Lod::Gates
 {

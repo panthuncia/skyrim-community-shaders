@@ -14,8 +14,8 @@
 
 #include <OpenRenderGraph/Host/GraphHostClass.h>
 #include <OpenRenderGraph/Host/HostFramePlacement.h>
-#include <Render/RenderGraph/RenderGraph.h>
 #include <Render/RenderGraph/ReadOrderCheck.h>
+#include <Render/RenderGraph/RenderGraph.h>
 #include <Render/RenderGraph/ScheduleTrace.h>
 
 #include <algorithm>
@@ -61,7 +61,7 @@ namespace RenderGraph::Frame::Recipes
 		struct State
 		{
 			std::mutex mutex;
-			std::map<std::uint32_t, Traced> traces;  // by epoch
+			std::map<std::uint32_t, Traced> traces;          // by epoch
 			std::map<std::uint32_t, std::uint64_t> checked;  // by epoch, the generation the last check saw
 			std::uint64_t printedHash = 0;
 			std::uint32_t prints = 0;
@@ -69,7 +69,7 @@ namespace RenderGraph::Frame::Recipes
 			std::uint32_t sourceLater = 0;  // resources the fragment sources' stages declare and only later stages write
 			std::set<std::string> loggedFindings;
 			std::set<std::string> loggedWrittenFirst;  // the lifetime check's names, each logged once (in Get()'s state)
-			bool complete = false;  // a check has seen every epoch's build traced
+			bool complete = false;                     // a check has seen every epoch's build traced
 		};
 
 		State& Get()
@@ -155,27 +155,31 @@ namespace RenderGraph::Frame::Recipes
 				const auto& name = finding.resource;
 				switch (finding.kind) {
 				case Kind::UnwrittenTransient:
-					a_findings.push_back(fmt::format("{} ({}) reads the transient {}, which no present pass of its stage writes: a pass that writes it is absent "
-													 "from the build while its reader is present. Keep the writer present whenever a reader is, or give the "
-													 "resource a lifetime across frames",
+					a_findings.push_back(fmt::format(
+						"{} ({}) reads the transient {}, which no present pass of its stage writes: a pass that writes it is absent "
+						"from the build while its reader is present. Keep the writer present whenever a reader is, or give the "
+						"resource a lifetime across frames",
 						pass.name, PassStage(pass), name));
 					break;
 				case Kind::LaterWriter:
-					a_findings.push_back(fmt::format("{} ({}) reads {}, which no earlier stage writes; its first writer is {} ({}), so it reads the previous "
-													 "frame's contents, but its content lifetime does not keep them. Give it a History or Persistent lifetime, "
-													 "or move the stage",
+					a_findings.push_back(fmt::format(
+						"{} ({}) reads {}, which no earlier stage writes; its first writer is {} ({}), so it reads the previous "
+						"frame's contents, but its content lifetime does not keep them. Give it a History or Persistent lifetime, "
+						"or move the stage",
 						pass.name, PassStage(pass), name, a_passes[finding.writer].name, PassStage(a_passes[finding.writer])));
 					break;
 				case Kind::OutsideSpan:
 					// A pass outside the span uses bytes another resource holds.
-					a_findings.push_back(fmt::format("{} ({}) uses {} of {}, whose derived span in the frame arena is {}: other stages' transients may "
-													 "hold its memory there. ORG's derivation missed this graph's use (org::GraphHost::AddFrameTransients)",
+					a_findings.push_back(fmt::format(
+						"{} ({}) uses {} of {}, whose derived span in the frame arena is {}: other stages' transients may "
+						"hold its memory there. ORG's derivation missed this graph's use (org::GraphHost::AddFrameTransients)",
 						pass.name, PassStage(pass), name, finding.transient.group,
 						Transients::Describe(Transients::Span{ finding.transient.span.first, finding.transient.span.last })));
 					break;
 				case Kind::FirstUseReads:
-					a_findings.push_back(fmt::format("{} ({}) reads {} of {} first in the frame: its memory comes in holding another resource's data. "
-													 "Its first pass must write it",
+					a_findings.push_back(fmt::format(
+						"{} ({}) reads {} of {} first in the frame: its memory comes in holding another resource's data. "
+						"Its first pass must write it",
 						pass.name, PassStage(pass), name, finding.transient.group));
 					break;
 				}
@@ -186,8 +190,9 @@ namespace RenderGraph::Frame::Recipes
 			// Logged against the shared state, since a new build's check runs on a scratch one. Its caller holds the shared mutex.
 			for (const auto& name : report.writtenFirst)
 				if (Get().loggedWrittenFirst.insert(name).second)
-					logger::warn("[ORG] lifetime check: {} keeps its contents across frames, but its first use in the frame writes it without "
-								 "reading it, so a Transient lifetime would do",
+					logger::warn(
+						"[ORG] lifetime check: {} keeps its contents across frames, but its first use in the frame writes it without "
+						"reading it, so a Transient lifetime would do",
 						name);
 		}
 	}
@@ -394,8 +399,9 @@ namespace RenderGraph::Frame::Recipes
 		state.printedHash = hash;
 		if (++state.prints > 12)
 			return;
-		logger::info("[ORG] world recipe ({} passes; {} inputs from the previous frame, {} from outside the graphs, {} declared by the fragment sources' stages "
-					 "and written later; {} findings):",
+		logger::info(
+			"[ORG] world recipe ({} passes; {} inputs from the previous frame, {} from outside the graphs, {} declared by the fragment sources' stages "
+			"and written later; {} findings):",
 			passes.size(), state.previousInputs, state.outsideInputs, state.sourceLater, findings.size());
 		for (std::uint32_t s = 0; s < kStages; ++s) {
 			std::string text;
@@ -426,4 +432,3 @@ namespace RenderGraph::Frame::Recipes
 		Report(state, findings, fmt::format(" (epoch {}'s new build, before its attach)", a_epoch));
 	}
 }
-

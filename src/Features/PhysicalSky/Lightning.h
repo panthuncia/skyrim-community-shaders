@@ -3,10 +3,10 @@
 #include "Buffer.h"
 #include "LightningPulse.h"
 
+#include <ORGModuleServices/Async/PublishedValue.h>
 #include <array>
 #include <atomic>
 #include <memory>
-#include <ORGModuleServices/Async/PublishedValue.h>
 
 struct PhysicalSky;
 

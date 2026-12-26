@@ -1,8 +1,8 @@
 #pragma once
 
-#include <d3d11.h>
 #include <chrono>
 #include <cstdint>
+#include <d3d11.h>
 #include <memory>
 #include <string>
 #include <vector>
@@ -90,10 +90,10 @@ namespace RenderGraph::Engine::Textures
 	struct Stats
 	{
 		std::uint64_t created = 0;
-		std::uint64_t live = 0;        // released ones wait for the GPU
+		std::uint64_t live = 0;  // released ones wait for the GPU
 		std::uint64_t handles = 0;
-		std::uint64_t left = 0;        // a format, dimension or usage this does not take
-		std::uint64_t failed = 0;      // failed here and fell back to the engine
+		std::uint64_t left = 0;    // a format, dimension or usage this does not take
+		std::uint64_t failed = 0;  // failed here and fell back to the engine
 	};
 	Stats GetStats();
 

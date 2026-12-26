@@ -1,13 +1,12 @@
 #pragma once
 
-#include "SceneRenderer/Settings/Switches.h"
 #include "SceneRenderer/Observe/Observation.h"
+#include "SceneRenderer/Settings/Switches.h"
 
 #include <atomic>
 #include <cstdint>
 #include <string>
 #include <vector>
-
 
 namespace DCLF::Reports
 {

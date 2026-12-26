@@ -1,8 +1,8 @@
 #include "SceneSettingsManager.h"
 #include "CSEditor/EditorWindow.h"
+#include "RenderGraph/Port.h"
 #include "Snapshot/EngineReads.h"
 #include "Snapshot/Publication.h"
-#include "RenderGraph/Port.h"
 
 #include "Feature.h"
 #include "Globals.h"

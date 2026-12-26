@@ -5,9 +5,9 @@
 
 #include "DrawsState.h"
 #include "DrawsView.h"
-#include "SceneRenderer/Observe/DrawEvents.h"
-#include "Observers.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include "Observers.h"
+#include "SceneRenderer/Observe/DrawEvents.h"
 
 namespace DCLF::Diagnostics
 {
@@ -140,8 +140,7 @@ namespace DCLF::Diagnostics
 				return a_readback.classOf;
 			}
 			// The forward buckets' words follow the set indices' class words.
-			const auto words = std::span<const std::uint32_t>(plan->map).subspan(Draws::kClassHeaderWords).first(
-				std::min<std::size_t>(plan->map[0], plan->map.size() - Draws::kClassHeaderWords));
+			const auto words = std::span<const std::uint32_t>(plan->map).subspan(Draws::kClassHeaderWords).first(std::min<std::size_t>(plan->map[0], plan->map.size() - Draws::kClassHeaderWords));
 			a_parity.Check(std::ranges::equal(words, a_readback.classOf), [&] {
 				return fmt::format("the class plan's map ({} words) is not the indirect state's class words ({})", words.size(), a_readback.classOf.size());
 			});
@@ -179,7 +178,8 @@ namespace DCLF::Diagnostics
 					// A decal group's count word covers all its classes' sub-ranges. Otherwise it is the class's own word.
 					const std::uint32_t countWord = decal ? Draws::DecalCountWord(r - Draws::ClassRangeOfSlot(0)) : Draws::ClassCountWord(c, r);
 					const bool counted = decal ? countWord < countWords : countWord < classCountWords;
-					const std::uint32_t drawn = !counted ? 0 : decal ? count[countWord] : classCounts[countWord];
+					const std::uint32_t drawn = !counted ? 0 : decal ? count[countWord] :
+					                                                   classCounts[countWord];
 					if (!range.capacity) {
 						// No sub-range, so nothing may have been routed there. A decal group's count belongs to its other classes.
 						if (!decal)
@@ -207,13 +207,14 @@ namespace DCLF::Diagnostics
 					CheckSequences(a_readback, classOf, sequences + range.first, sub, forward ? " (staging)" : "", parity, draws);
 					if (forward)
 						CheckSequences(a_readback, classOf, sequences + range.first + range.capacity, sub, " (sorted)", parity, draws);
-					(decal ? decalDraws : forward ? forwardDraws : otherDraws) += draws - drawsBefore;
+					(decal ? decalDraws : forward ? forwardDraws :
+													otherDraws) += draws - drawsBefore;
 				}
 			}
 			// Plain buckets. Each count must be within capacity, each drawn sequence must carry a set index its object's inputs have,
 			// and its first instance must be its slot, since the plain draw finds it by instance.
 			const auto checkBuckets = [&](const char* a_kind, std::span<const SetClassPlan::PlainBucket> a_buckets, auto&& a_countWord, std::uint32_t a_halves,
-										   std::uint64_t& a_draws) {
+										  std::uint64_t& a_draws) {
 				for (std::size_t b = 0; b < a_buckets.size(); ++b) {
 					const auto& bucket = a_buckets[b];
 					const std::uint32_t countWord = a_countWord(b);
@@ -244,8 +245,9 @@ namespace DCLF::Diagnostics
 				checkBuckets("terrain", plan->terrain, [&](std::size_t a_b) { return plan->TerrainCountWord(a_b); }, 1, otherDraws);
 				checkBuckets("decal", plan->decals, [&](std::size_t a_b) { return plan->DecalCountWord(a_b); }, 2, decalDraws);
 			}
-			const auto line = fmt::format("[DCLF] set classes (GPU, colour epoch {}): {} classes, {} sub-ranges, {} draws checked ({} main and terrain, {} decals, {} forward: both halves), "
-										  "{} without a class sub-range, {} over capacity; {} checks, {} failed (not the first-person forward range)",
+			const auto line = fmt::format(
+				"[DCLF] set classes (GPU, colour epoch {}): {} classes, {} sub-ranges, {} draws checked ({} main and terrain, {} decals, {} forward: both halves), "
+				"{} without a class sub-range, {} over capacity; {} checks, {} failed (not the first-person forward range)",
 				a_readback.armedEpoch, classes.size(), subRanges, draws, otherDraws, decalDraws, forwardDraws, unplanned, overflow, parity.checks, parity.mismatches);
 			if (!parity.mismatches)
 				logger::info("{} <- OK", line);

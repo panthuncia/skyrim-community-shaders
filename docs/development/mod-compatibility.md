@@ -22,12 +22,12 @@ Contents: [src/Compat](#where-a-workaround-goes-srccompat), [overlays](#overlays
 A workaround for one mod goes in its own file there. One that belongs to a feature (EVLaS in Sky Sync, SSE Display Tweaks in Upscaling)
 stays in the feature and asks `IsLoaded`. To add a mod, add it to the enum and to the table in `Compat.cpp`, in the same order.
 
-| File | What it does |
-|---|---|
-| `SimpleDualSheath` | Reports the weapons the mod shows with a store of its own |
-| `ImprovedCamera` | Keeps the player's last character controllers referenced, so that a new one never has an address the mod knows |
-| `Precision` | Keeps the mod's main update and hit jobs from running beside the simulation lane's Havok step |
-| `LocalMapUpgrade` | Reads the look the mod asks for, since CS draws the local map with its own shader |
+| File               | What it does                                                                                                   |
+| ------------------ | -------------------------------------------------------------------------------------------------------------- |
+| `SimpleDualSheath` | Reports the weapons the mod shows with a store of its own                                                      |
+| `ImprovedCamera`   | Keeps the player's last character controllers referenced, so that a new one never has an address the mod knows |
+| `Precision`        | Keeps the mod's main update and hit jobs from running beside the simulation lane's Havok step                  |
+| `LocalMapUpgrade`  | Reads the look the mod asks for, since CS draws the local map with its own shader                              |
 
 `Compat::UncheckedHavokMods()` names the mods that use the Havok world from their own hooks and were not checked against a step that runs beside
 the main thread's work. While one is loaded, every lane step runs inside its pass, which costs frame time.
@@ -134,16 +134,16 @@ if (swf)
   `SWF_WRITE_ALPHA_FLAGS`. It reports nothing when the field already has the value, so it can't report a store made before it.
 - **`NotifyWritten`** reports a store that is already made. Call it on the thread that made it.
 
-| You changed | Report |
-|---|---|
-| The hidden bit, with your own store | `SWF_FIELD_HIDDEN` on the `NiAVObject` |
-| A material's values or textures, a property's emissive values, another view in a `NiSourceTexture` that a drawn material uses | `SWF_FIELD_MATERIAL` on the shader property |
-| The shader or alpha property, or the alpha threshold | `SWF_FIELD_PROPERTIES` on each geometry that has it |
-| The skin instance or partition, or the positions in a `BSDynamicTriShape`'s `dynamicData` | `SWF_FIELD_SKIN` on each geometry that shares the skin |
-| A shape's `rendererData`, that `TriShape`'s buffers, its vertex description or counts | `SWF_FIELD_MESH` on the geometry |
-| A node's transform, outside the engine's update | `SWF_FIELD_TRANSFORM` on the object |
-| `BSFadeNode::currentFade` | `SWF_FIELD_FADE` on the fade node |
-| A node's child slots, in place | `SWF_FIELD_CHILDREN` on the parent |
+| You changed                                                                                                                   | Report                                                 |
+| ----------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
+| The hidden bit, with your own store                                                                                           | `SWF_FIELD_HIDDEN` on the `NiAVObject`                 |
+| A material's values or textures, a property's emissive values, another view in a `NiSourceTexture` that a drawn material uses | `SWF_FIELD_MATERIAL` on the shader property            |
+| The shader or alpha property, or the alpha threshold                                                                          | `SWF_FIELD_PROPERTIES` on each geometry that has it    |
+| The skin instance or partition, or the positions in a `BSDynamicTriShape`'s `dynamicData`                                     | `SWF_FIELD_SKIN` on each geometry that shares the skin |
+| A shape's `rendererData`, that `TriShape`'s buffers, its vertex description or counts                                         | `SWF_FIELD_MESH` on the geometry                       |
+| A node's transform, outside the engine's update                                                                               | `SWF_FIELD_TRANSFORM` on the object                    |
+| `BSFadeNode::currentFade`                                                                                                     | `SWF_FIELD_FADE` on the fade node                      |
+| A node's child slots, in place                                                                                                | `SWF_FIELD_CHILDREN` on the parent                     |
 
 Rules:
 
@@ -204,10 +204,10 @@ The simulation lane lets NPC work run on after `Main::Update` returns. A plugin 
 engine's world pass for the same skeletons, because nothing in the engine orders the two. While one of these is loaded, CS opens a window in which the
 pass waits (`LaneWindows.cpp`):
 
-| Plugin | Window |
-|---|---|
-| CBPC | `Main::Update`'s entry |
-| HDT-SMP | from the temp effects call to CS's capture |
+| Plugin                                           | Window                                                       |
+| ------------------------------------------------ | ------------------------------------------------------------ |
+| CBPC                                             | `Main::Update`'s entry                                       |
+| HDT-SMP                                          | from the temp effects call to CS's capture                   |
 | Immersive Equipment Displays, Simple Dual Sheath | `Main::Update`'s epilogue, where they run their queued tasks |
 
 The log line `[Lane] read windows:` names them. The windows cost main thread waits when many NPCs are loaded. Reporting the writes through SWF doesn't

@@ -3,9 +3,9 @@
 #include "Features/DrawcallLimitFix/Integrations/ExponentialHeightFog/ExponentialHeightFog.h"
 #include "SceneRenderer/Extensions/IntegrationStatus.h"
 
+#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "Features/ExponentialHeightFog.h"
 #include "Features/ExponentialHeightFog/ExponentialHeightFogPasses.h"
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 
 namespace DCLF::Integrations::ExponentialHeightFog
 {

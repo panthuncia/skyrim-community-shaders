@@ -8,11 +8,11 @@
 // thread waits for neither: a record that is not complete when another is compared with it counts as not compared.
 
 // Main/Resources.h goes first because volk must come before every Vulkan header.
-#include "SceneRenderer/Render/Main/Resources.h"
-#include "SceneRenderer/Render/Internal.h"
 #include "SceneRenderer/Render/Direct/ShadowEventCheck.h"
 #include "SceneRenderer/Gpu/DrawnChanges.h"
 #include "SceneRenderer/Gpu/ShadowEvents.h"
+#include "SceneRenderer/Render/Internal.h"
+#include "SceneRenderer/Render/Main/Resources.h"
 #include "Utils/Zones.h"
 
 #include <algorithm>

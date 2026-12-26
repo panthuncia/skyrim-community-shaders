@@ -49,7 +49,7 @@ struct ParticleOrgRain
 	float RainRate;
 	float Storminess;
 	uint Enable;
-	uint CopyIndexCount;  // the volume's index count: the draw repeats it once per copy
+	uint CopyIndexCount;   // the volume's index count: the draw repeats it once per copy
 	uint RaindropNormals;  // heap index
 	float EyeHeight;       // the drawn camera's world height
 	uint RainPadding;
@@ -60,7 +60,7 @@ struct ParticleOrgDraw
 	float4 VSTechnique[1];  // VS b0: ScaleAdjust
 	float4 VSGeometry[23];  // VS b2: WorldViewProj, WorldView, PrecipitationOcclusionWorldViewProj, fVars0-4, Color1-3, Velocity, Acceleration, Wind
 	float4 PSGeometry[2];   // PS b2: ColorScale, TextureSize
-	uint4 Descriptors;  // CS's permutation block: vertex, pixel, extra and extra feature descriptors
+	uint4 Descriptors;      // CS's permutation block: vertex, pixel, extra and extra feature descriptors
 	float EffectRadius;
 	uint VertexStride;
 	uint FirstIndex;
@@ -76,29 +76,29 @@ struct ParticleOrgDraw
 };
 
 #	define PARTICLE_ORG_RESOURCES(X)                                                      \
-		X(SHARED, ConstantBuffer, Shared, 0)                                                 \
-		X(LATCH, ParticleOrgDraw, ParticleDraw, 2)                                           \
-		X(EXTERN_LATCH, StrictLightDataValues, StrictLightData, 3)                           \
-		X(EXTERN, Texture2D<float4>, DepthTexture, 17)                                       \
-		X(EXTERN, Texture2D<float2>, SharedShadowMap, 18)                                    \
-		X(EXTERN, Texture3D<float4>, ExponentialHeightFogIntegratedLightScattering, 19)      \
-		X(EXTERN, Texture3D<float4>, ExponentialHeightFogIntegratedLightScatteringFar, 22)   \
-		X(EXTERN, TextureCube<float>, CloudShadowsTexture, 25)                               \
-		X(EXTERN, TextureCube<float>, CloudSelfShadowTexture, 26)                            \
-		X(EXTERN, TextureCube<float3>, EnvReflectionsTexture, 30)                            \
-		X(EXTERN, TextureCube<float3>, EnvTexture, 31)                                       \
-		X(EXTERN, StructuredBuffer<Light>, lights, 35)                                       \
-		X(EXTERN, StructuredBuffer<uint>, lightList, 36)                                     \
-		X(EXTERN, StructuredBuffer<LightGrid>, lightGrid, 37)                                \
-		X(EXTERN, Texture3D<sh2>, SkylightingProbeArray, 50)                                 \
-		X(EXTERN, Texture3D<uint>, SkylightingProbeCoverage, 51)                             \
-		X(EXTERN, Texture2D<float>, SkylightingZenithDepth, 52)                              \
-		X(EXTERN, Texture2D<float2>, ShadowHeightTexture, 60)                                \
-		X(EXTERN, Texture2D<float4>, TexPrecipOcclusion, 70)                                 \
-		X(EXTERN, Texture2D<sh2>, EnvIBLTexture, 76)                                         \
-		X(EXTERN, Texture2D<sh2>, SkyIBLTexture, 77)                                         \
-		X(EXTERN_LATCH, DirectionalShadowLightData, DirectionalShadowLight, 98)              \
-		X(EXTERN, StructuredBuffer<LocalShadowData>, LocalShadows, 102)                      \
+		X(SHARED, ConstantBuffer, Shared, 0)                                               \
+		X(LATCH, ParticleOrgDraw, ParticleDraw, 2)                                         \
+		X(EXTERN_LATCH, StrictLightDataValues, StrictLightData, 3)                         \
+		X(EXTERN, Texture2D<float4>, DepthTexture, 17)                                     \
+		X(EXTERN, Texture2D<float2>, SharedShadowMap, 18)                                  \
+		X(EXTERN, Texture3D<float4>, ExponentialHeightFogIntegratedLightScattering, 19)    \
+		X(EXTERN, Texture3D<float4>, ExponentialHeightFogIntegratedLightScatteringFar, 22) \
+		X(EXTERN, TextureCube<float>, CloudShadowsTexture, 25)                             \
+		X(EXTERN, TextureCube<float>, CloudSelfShadowTexture, 26)                          \
+		X(EXTERN, TextureCube<float3>, EnvReflectionsTexture, 30)                          \
+		X(EXTERN, TextureCube<float3>, EnvTexture, 31)                                     \
+		X(EXTERN, StructuredBuffer<Light>, lights, 35)                                     \
+		X(EXTERN, StructuredBuffer<uint>, lightList, 36)                                   \
+		X(EXTERN, StructuredBuffer<LightGrid>, lightGrid, 37)                              \
+		X(EXTERN, Texture3D<sh2>, SkylightingProbeArray, 50)                               \
+		X(EXTERN, Texture3D<uint>, SkylightingProbeCoverage, 51)                           \
+		X(EXTERN, Texture2D<float>, SkylightingZenithDepth, 52)                            \
+		X(EXTERN, Texture2D<float2>, ShadowHeightTexture, 60)                              \
+		X(EXTERN, Texture2D<float4>, TexPrecipOcclusion, 70)                               \
+		X(EXTERN, Texture2D<sh2>, EnvIBLTexture, 76)                                       \
+		X(EXTERN, Texture2D<sh2>, SkyIBLTexture, 77)                                       \
+		X(EXTERN_LATCH, DirectionalShadowLightData, DirectionalShadowLight, 98)            \
+		X(EXTERN, StructuredBuffer<LocalShadowData>, LocalShadows, 102)                    \
 		X(EXTERN, Texture2DArray<float>, LocalShadowMaps, 103)
 ORG_PUSH_BLOCK(PARTICLE_ORG_RESOURCES(ORG_HANDLE))
 PARTICLE_ORG_RESOURCES(ORG_RESOURCE)
@@ -509,7 +509,7 @@ VS_INPUT ParticlePullVertex(uint a_vertexID)
 	return input;
 }
 
-VS_OUTPUT main(uint a_vertexID: SV_VertexID)
+VS_OUTPUT main(uint a_vertexID : SV_VertexID)
 {
 #		if defined(RAIN) && defined(REAL_RAIN)
 	// The draw repeats the rain volume's indices once per copy; the first is the engine's own
@@ -569,9 +569,11 @@ VS_OUTPUT main(uint a_vertex : SV_VertexID, uint a_instance : SV_InstanceID DCLF
 	DCLF_ADD_START_INSTANCE(a_instance);
 	VS_OUTPUT vsout = (VS_OUTPUT)0;
 	// At most a wave's lanes of passes; the exit is one unsigned compare (AGENTS.md: an `||` of equalities miscompiles on AMD RDNA2).
-	[loop] for (uint pass = 0; pass < 64; ++pass) {
+	[loop] for (uint pass = 0; pass < 64; ++pass)
+	{
 		const uint drawInstance = WaveReadLaneFirst(a_instance);
-		[branch] if (min(drawInstance ^ a_instance, 63u - pass) == 0u) {
+		[branch] if (min(drawInstance ^ a_instance, 63u - pass) == 0u)
+		{
 			const bool last = pass == 63u;
 			vsout = DCLFPulledVertex(a_vertex, last ? a_instance : drawInstance);
 			break;
@@ -624,14 +626,14 @@ static float ColorScale = ParticleDraw.PSGeometry[0].x;
 static float3 TextureSize = ParticleDraw.PSGeometry[1].xyz;
 #	else
 SamplerState SampSourceTexture : register(s0);
-#	if defined(GRAYSCALE_TO_COLOR) || defined(GRAYSCALE_TO_ALPHA)
+#		if defined(GRAYSCALE_TO_COLOR) || defined(GRAYSCALE_TO_ALPHA)
 SamplerState SampGrayscaleTexture : register(s1);
-#	endif
+#		endif
 
 Texture2D<float4> TexSourceTexture : register(t0);
-#	if defined(GRAYSCALE_TO_COLOR) || defined(GRAYSCALE_TO_ALPHA)
+#		if defined(GRAYSCALE_TO_COLOR) || defined(GRAYSCALE_TO_ALPHA)
 Texture2D<float4> TexGrayscaleTexture : register(t1);
-#	endif
+#		endif
 
 cbuffer PerGeometry : register(b2)
 {
@@ -1023,9 +1025,11 @@ PS_OUTPUT main(PS_INPUT input)
 {
 #		if !defined(DCLF_UNKEYED_DRAWS)
 	PS_OUTPUT psout = (PS_OUTPUT)0;
-	[loop] for (uint pass = 0; pass < 64; ++pass) {
+	[loop] for (uint pass = 0; pass < 64; ++pass)
+	{
 		const uint drawInstance = WaveReadLaneFirst(input.DCLFDrawInstance);
-		[branch] if (min(drawInstance ^ input.DCLFDrawInstance, 63u - pass) == 0u) {
+		[branch] if (min(drawInstance ^ input.DCLFDrawInstance, 63u - pass) == 0u)
+		{
 			const bool last = pass == 63u;
 			psout = DCLFPulledPixel(input, last ? input.DCLFDrawInstance : drawInstance);
 			break;

@@ -1,21 +1,21 @@
 // The main epochs on the render thread: the Z-prepass and colour pass captures at their points in the frame, epochs that share
 // a main epoch's shape such as Forward's, each epoch's commit of the installed payload, and the frame blocks.
 
-#include "SceneRenderer/Render/Internal.h"
 #include "Diagnostics/History/History.h"
-#include "Utils/Zones.h"
-#include "SceneRenderer/Render/Epochs/GraphConditions.h"
-#include "SceneRenderer/Render/Direct/Sites.h"
-#include "SceneRenderer/Render/Epochs/ExecutionOwners.h"
-#include "SceneRenderer/EngineAccess/EngineAccess.h"
-#include "SceneRenderer/Extensions/ObjectContributors.h"
-#include "SceneRenderer/Shading/EngineShaders.h"
-#include "SceneRenderer/Observe/DrawEvents.h"
-#include "RenderGraph/Native/WorldPass.h"
 #include "EnginePorts/Tripwire/Tripwire.h"
 #include "RenderGraph/Fatal.h"
+#include "RenderGraph/Native/WorldPass.h"
+#include "SceneRenderer/EngineAccess/EngineAccess.h"
+#include "SceneRenderer/Extensions/ObjectContributors.h"
+#include "SceneRenderer/Observe/DrawEvents.h"
+#include "SceneRenderer/Render/Direct/Sites.h"
+#include "SceneRenderer/Render/Epochs/ExecutionOwners.h"
+#include "SceneRenderer/Render/Epochs/GraphConditions.h"
+#include "SceneRenderer/Render/Internal.h"
+#include "SceneRenderer/Shading/EngineShaders.h"
 #include "Snapshot/EngineReads.h"
 #include "Snapshot/FrameCamera.h"
+#include "Utils/Zones.h"
 
 namespace SceneRenderer
 {
@@ -112,8 +112,7 @@ namespace SceneRenderer
 				drawn = Direct::ForwardReached(result.optional);
 			if (revision.recordings && !revision.recordings->recordings.empty())
 				impl->SubmitRevisionRecording(a_epoch, *revision.recordings, 0);
-			owners.Seal(impl->scene.get());
-		}, owners.Handle());
+			owners.Seal(impl->scene.get()); }, owners.Handle());
 		if (!drawn) {
 			++f.noSharedPayload;
 			return {};
@@ -270,8 +269,9 @@ namespace SceneRenderer
 			// Only resources made at this frame's Setup lead here. Adopting a new payload mid-frame would mismatch the claims, so this
 			// frame's colour epoch is not DCLF's, and a later Begin adopts a matching snapshot. Anything else is a defect.
 			if (newResources)
-				logger::info("[DCLF] main resources made at frame {}'s colour pass ({}x{}): its colour epoch is not drawn (no revision of the frame's is for them); "
-							 "a later Begin adopts a snapshot made for them",
+				logger::info(
+					"[DCLF] main resources made at frame {}'s colour pass ({}x{}): its colour epoch is not drawn (no revision of the frame's is for them); "
+					"a later Begin adopts a snapshot made for them",
 					Scene::FrameView::Get().SceneStep(), resources->width, resources->height);
 			else if (revision && resources == resourcesBefore && impl->unbuilt[jobIndex]++ == 0)
 				logger::warn("[DCLF] the {} epoch of frame {} has no payload for its resources in the installed publication: not submitted <- UNBUILT",
@@ -301,8 +301,7 @@ namespace SceneRenderer
 			owners.Add(impl->adoptedSnapshot);
 			impl->CommitMainPayload(capture, blocks, in, *payload, resources, stats, owners.List(), revision);
 			// The rows this execution draws, which may have been latched by an earlier frame's depth commit.
-			owners.Seal(impl->scene.get());
-		}, owners.Handle());
+			owners.Seal(impl->scene.get()); }, owners.Handle());
 		impl->committedPayload[jobIndex] = committed;
 		impl->committedFrame[jobIndex] = Scene::FrameView::Get().SceneStep();
 		++stats.epochs;

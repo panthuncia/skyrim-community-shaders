@@ -1,8 +1,5 @@
 #include "EnginePorts/Tripwire/ForeignDraws.h"
 
-#include "Globals.h"
-#include "RenderGraph/Backend.h"
-#include "RenderGraph/Native/Native.h"
 #include "EnginePorts/Targets/EngineTargets.h"
 #include "EnginePorts/Tripwire/EngineDevice.h"
 #include "EnginePorts/Tripwire/ForeignDraws/EngineMirrors.h"
@@ -10,16 +7,19 @@
 #include "EnginePorts/Tripwire/ForeignDraws/SideDevice.h"
 #include "EnginePorts/Tripwire/ForeignDraws/SideObjects.h"
 #include "EnginePorts/Tripwire/TripwireHandles.h"
+#include "Globals.h"
 #include "RenderGraph/Async/Lanes.h"
+#include "RenderGraph/Backend.h"
 #include "RenderGraph/FrameClock.h"
+#include "RenderGraph/Native/Native.h"
 #include "RenderGraph/ShaderBindings.h"
 #include "State.h"
 
-#include <imgui.h>
-#include <rhi_helpers.h>
 #include "Snapshot/Publication.h"
 #include "Utils/D3D.h"
 #include "Utils/Switches.h"
+#include <imgui.h>
+#include <rhi_helpers.h>
 
 #include <DirectXTex.h>
 #include <d3d11_4.h>
@@ -81,11 +81,11 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 		{
 			// The owning thread only.
 			winrt::com_ptr<ID3D11DeviceContext> context;
-			bool touched = false;  // a call went into the open list
-			bool drew = false;     // a draw went into the open list
-			bool dispatched = false;  // a dispatch went into the open list (RunCompute)
-			bool ranCompute = false;  // RunCompute ran a list since the thread's last boundary
-			bool poisoned = false; // the open list binds a null shader, input layout or geometry buffer (PoisonList)
+			bool touched = false;                                // a call went into the open list
+			bool drew = false;                                   // a draw went into the open list
+			bool dispatched = false;                             // a dispatch went into the open list (RunCompute)
+			bool ranCompute = false;                             // RunCompute ran a list since the thread's last boundary
+			bool poisoned = false;                               // the open list binds a null shader, input layout or geometry buffer (PoisonList)
 			std::vector<std::pair<ID3D11Resource*, UINT>> maps;  // maps open on the deferred context
 			std::string firstCaller;
 			winrt::com_ptr<ID3D11BlendState> blend;  // as the plugin bound it (ApplyBlend)
@@ -103,9 +103,9 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 			std::size_t bytes = 0;
 			std::vector<Readbacks::Write> readbacks;
 			std::shared_ptr<std::atomic<std::uint32_t>> onceWaiting = std::make_shared<std::atomic<std::uint32_t>>(0);  // once pieces that did not run yet
-			std::vector<EngineMirrors::MirrorPtr> mirrors;  // engine textures the open list reads through their mirrors
-			std::vector<ID3D11Resource*> writes;            // watched side textures the open list writes (WatchSideTexture)
-			std::vector<Piece> pieces;  // the top overlay's pieces cut since the last boundary
+			std::vector<EngineMirrors::MirrorPtr> mirrors;                                                              // engine textures the open list reads through their mirrors
+			std::vector<ID3D11Resource*> writes;                                                                        // watched side textures the open list writes (WatchSideTexture)
+			std::vector<Piece> pieces;                                                                                  // the top overlay's pieces cut since the last boundary
 
 			// Under lock: the owner sets them at its boundary, the presenting thread reads them.
 			std::mutex lock;
@@ -331,7 +331,7 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 			const bool on = !Switches::Off("CS_FOREIGN_DRAWS") && Side();
 			s_enabled.store(on ? 1 : 0, std::memory_order_release);
 			logger::info("[ORG] foreign draws: {}", on ? "other plugins' draws on the engine's context go to deferred contexts and are composited at the present" :
-			                                              "off; other plugins' draws on the engine's context are dropped");
+														 "off; other plugins' draws on the engine's context are dropped");
 			return on;
 		}
 
@@ -515,8 +515,9 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 			const auto start = std::chrono::steady_clock::now();
 			if (a_watch.mapping) {
 				if (a_watch.dirty && !std::exchange(a_watch.loggedBusy, true))
-					logger::info("[ORG] foreign draws: a plugin writes a material's texture ({}x{}, {:.1f} MB) again before its last contents were read; "
-								 "the newest contents follow after that (logged once per texture)",
+					logger::info(
+						"[ORG] foreign draws: a plugin writes a material's texture ({}x{}, {:.1f} MB) again before its last contents were read; "
+						"the newest contents follow after that (logged once per texture)",
 						a_watch.desc.Width, a_watch.desc.Height, a_watch.mapping->Bytes() / (1024.0 * 1024.0));
 				if (!a_watch.mapping->read.load(std::memory_order_acquire))
 					return false;
@@ -1492,7 +1493,8 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
 		if (update) {
 			// Its maps land after those of the draws before it, so it follows them while they have not run.
 			last.keep = true;
-			auto& to = !pieces.empty() ? pieces : waiting ? record->latest : record->owed;
+			auto& to = !pieces.empty() ? pieces : waiting ? record->latest :
+			                                                record->owed;
 			to.push_back(std::move(last));
 		}
 		const bool unshown = std::ranges::any_of(record->latest, [](const Piece& a_piece) { return a_piece.overlay && !a_piece.ran; });
@@ -1618,8 +1620,8 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
 			std::uint64_t pendingSince = 0;  // the frame the pending texture's work was sent in
 			bool warnedStuck = false;
 			std::vector<std::uint64_t> composed;  // the overlay pieces newest or pending shows, by their orders
-			bool failed = false;                                      // a ring texture or its fence could not be made: nothing is shown from then on
-			int layer = -1;                            // the UI layer it shows, or -1 for the top overlay
+			bool failed = false;                  // a ring texture or its fence could not be made: nothing is shown from then on
+			int layer = -1;                       // the UI layer it shows, or -1 for the top overlay
 		};
 
 		/** @brief Frames a ring texture may stay pending before PrepareRing warns that the side device never finishes it. */

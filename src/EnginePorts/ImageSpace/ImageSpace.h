@@ -200,8 +200,8 @@ namespace RenderGraph::Engine::ImageSpace
 	struct AdaptedLuminancePair
 	{
 		std::array<const GraphResources::Resource*, 2> twins{};  // by parity, nulls when CS does not own the pair
-		rhi::Format format{};                                     // fixed for the session
-		std::int32_t engineTarget = -1;                           // the engine target this frame's parity stands in for, or -1
+		rhi::Format format{};                                    // fixed for the session
+		std::int32_t engineTarget = -1;                          // the engine target this frame's parity stands in for, or -1
 	};
 
 	/** @brief Effects11's graph chain writes its adaptation into both parities. Render owner. */

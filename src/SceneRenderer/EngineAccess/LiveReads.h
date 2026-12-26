@@ -46,18 +46,18 @@ namespace SceneRenderer::Engine::LiveReads
 	/** @brief A value the mirror should hold for a downstream reader but does not: a gap in the write hooks' coverage. */
 	enum class Miss : std::uint8_t
 	{
-		ChainFacts,  // an object's owner and move keys (ScenePublish::ChainFactsOf)
-		OnChain,     // whether a node is on a geometry's chain (ScenePublish::OnChainOf)
-		Placement,   // a listed geometry's transform half with no actor, object or placement record (ScenePublish::SceneTable::PlacementOf)
-		OtherHalf,   // a row's other half (sun entry, fade node, forward sort) that the scene table lacks a value for (ScenePublish::SceneTable::Compose)
-		Palette,     // a skin's palette with no actor record and no placement palette of its size (ScenePublish::Placement::palette)
-		Shading,     // a property's shading inputs with no scene record (ScenePublish::SceneTable::ShadingOf)
-		Bound,       // a fade root's world bound with no node record (ScenePublish::SceneTable::BoundOf)
-		Unmirrored,  // a category node or a classified object with no mirror record (Coordinator)
-		Unpinned,    // a tracked geometry the coordinator found with no pin to take its reference from (Coordinator::AddGeometry)
-		FadeNode,    // a fade node on the geometry's mirror chain with no pin (Coordinator::AcquireFadeNode)
-		Material,    // a joined material with no capture from its hooks after the snapshot window (Coordinator::BindJoinMaterial)
-		PortalChain, // a fade root's or geometry's portal gates for the portal judge or a strict light (ScenePublish::GateFactsOf)
+		ChainFacts,   // an object's owner and move keys (ScenePublish::ChainFactsOf)
+		OnChain,      // whether a node is on a geometry's chain (ScenePublish::OnChainOf)
+		Placement,    // a listed geometry's transform half with no actor, object or placement record (ScenePublish::SceneTable::PlacementOf)
+		OtherHalf,    // a row's other half (sun entry, fade node, forward sort) that the scene table lacks a value for (ScenePublish::SceneTable::Compose)
+		Palette,      // a skin's palette with no actor record and no placement palette of its size (ScenePublish::Placement::palette)
+		Shading,      // a property's shading inputs with no scene record (ScenePublish::SceneTable::ShadingOf)
+		Bound,        // a fade root's world bound with no node record (ScenePublish::SceneTable::BoundOf)
+		Unmirrored,   // a category node or a classified object with no mirror record (Coordinator)
+		Unpinned,     // a tracked geometry the coordinator found with no pin to take its reference from (Coordinator::AddGeometry)
+		FadeNode,     // a fade node on the geometry's mirror chain with no pin (Coordinator::AcquireFadeNode)
+		Material,     // a joined material with no capture from its hooks after the snapshot window (Coordinator::BindJoinMaterial)
+		PortalChain,  // a fade root's or geometry's portal gates for the portal judge or a strict light (ScenePublish::GateFactsOf)
 		kCount
 	};
 

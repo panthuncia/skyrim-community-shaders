@@ -5,17 +5,18 @@
 // volk must precede every Vulkan header in this translation unit.
 #include <rhi_interop_vulkan.h>
 
-#include "Utils/Zones.h"
+#include "EnginePorts/Textures/GpuTextures.h"
+#include "Features/DrawcallLimitFix/Features/Water/Water.h"
 #include "SceneRenderer/EngineAccess/Family/FamilyClient.h"
 #include "SceneRenderer/Extensions/DeferredRanges.h"
 #include "SceneRenderer/Render/Direct/Sites.h"
 #include "SceneRenderer/Render/Passes/DeferredRanges.h"
-#include "EnginePorts/Textures/GpuTextures.h"
-#include "Features/DrawcallLimitFix/Features/Water/Water.h"
+#include "Utils/Zones.h"
 
-#include "Globals.h"
 #include "EnginePorts/Constants/EngineConstants.h"
 #include "EnginePorts/ImageSpace/ImageSpace.h"
+#include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include "Globals.h"
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/Frame/Declare.h"
 #include "RenderGraph/Frame/FrameDriver.h"
@@ -27,11 +28,10 @@
 #include "RenderGraph/ShaderBindings.h"
 #include "RenderGraph/SharedConstants.h"
 #include "Utils/Logging.h"
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 
 #include <OpenRenderGraph/Host/HostAccess.h>
-#include <Render/PassBuilders.h>
 #include <Render/LatchBlock.h>
+#include <Render/PassBuilders.h>
 #include <RenderPasses/Base/TypedRenderGraphPass.h>
 #include <Resources/ExternalTextureResource.h>
 
@@ -196,8 +196,7 @@ namespace DCLF::Features::Water::WaterDraws
 					const RasterProgram::Depth depth{ .view = &a_bindings.depth, .readOnly = false };
 					program.Draw(a_recording, { .colours = std::span<const RasterProgram::Colour>(colours.data(), colourCount),
 												  .depth = &depth,
-												  .viewport = { .x = draw.viewport.rect[0], .y = draw.viewport.rect[1], .width = draw.viewport.rect[2], .height = draw.viewport.rect[3],
-													  .minDepth = draw.viewport.depthRange[0], .maxDepth = draw.viewport.depthRange[1] },
+												  .viewport = { .x = draw.viewport.rect[0], .y = draw.viewport.rect[1], .width = draw.viewport.rect[2], .height = draw.viewport.rect[3], .minDepth = draw.viewport.depthRange[0], .maxDepth = draw.viewport.depthRange[1] },
 												  .constants = ShaderBindings::Data(block),
 												  .debugName = run.view == View::Mask ? "WaterMask" : "Water",
 												  .stencilReference = draw.stencilRef,

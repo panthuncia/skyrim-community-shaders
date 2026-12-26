@@ -23,14 +23,14 @@ struct UpdateCubemapConstants
 	uint2 UpdatePadding;
 };
 
-#define CAPTURE_RESOURCES(X)                                            \
-	X(SHARED, ConstantBuffer, Shared, 0)                                \
-	X(UAV, RWTexture2DArray<float4>, DynamicCubemap, 0)                 \
-	X(UAV, RWTexture2DArray<float4>, DynamicCubemapRaw, 1)              \
-	X(UAV, RWTexture2DArray<float4>, DynamicCubemapPosition, 2)         \
+#define CAPTURE_RESOURCES(X)                                           \
+	X(SHARED, ConstantBuffer, Shared, 0)                               \
+	X(UAV, RWTexture2DArray<float4>, DynamicCubemap, 0)                \
+	X(UAV, RWTexture2DArray<float4>, DynamicCubemapRaw, 1)             \
+	X(UAV, RWTexture2DArray<float4>, DynamicCubemapPosition, 2)        \
 	X(UAV, RWStructuredBuffer<CaptureLightingState>, LightingState, 3) \
-	X(SRV, Texture2D<float>, DepthTexture, 0)                           \
-	X(SRV, Texture2D<float4>, ColorTexture, 1)                          \
+	X(SRV, Texture2D<float>, DepthTexture, 0)                          \
+	X(SRV, Texture2D<float4>, ColorTexture, 1)                         \
 	X(LATCH, UpdateCubemapConstants, UpdateData, 0)
 ORG_PUSH_BLOCK(CAPTURE_RESOURCES(ORG_HANDLE))
 

@@ -30,9 +30,9 @@
 #include <format>
 #include <optional>
 #include <span>
+#include <string>
 #include <string_view>
 #include <utility>
-#include <string>
 #include <vector>
 
 namespace
@@ -135,7 +135,6 @@ namespace
 		std::shared_ptr<const Impl> impl;
 		FrameAnchors::Texture from, to;
 	};
-
 
 	/**
 	* @brief The occlusion copy's client, declared at Setup on the reflection cubemap. Its key is the cubemap's edge. Kept here
@@ -635,4 +634,3 @@ void CloudShadowsPasses::QueueLayerOp(LayerOpPoint a_point, LayerOp a_op)
 
 CloudShadowsPasses::CloudShadowsPasses() = default;
 CloudShadowsPasses::~CloudShadowsPasses() = default;
-

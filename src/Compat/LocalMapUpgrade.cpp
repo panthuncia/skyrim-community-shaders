@@ -2,7 +2,6 @@
 
 #include "Compat/Compat.h"
 
-
 #include <algorithm>
 #include <cmath>
 #include <cstdint>

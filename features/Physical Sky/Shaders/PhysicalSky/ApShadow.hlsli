@@ -2,8 +2,8 @@
 #define PHYSICAL_SKY_AP_SHADOW_HLSLI
 
 #include "CloudShadows/CloudShadows.hlsli"
-#include "TerrainShadows/TerrainShadows.hlsli"
 #include "Common/DirectionalShadowLightData.hlsli"
+#include "TerrainShadows/TerrainShadows.hlsli"
 
 namespace AtmosphereShadow
 {

@@ -21,16 +21,16 @@ namespace RenderGraph::Engine::ImageSpace
 		SsaoComposite,  // RenderSSAO's second call
 		WaterBlend,
 		// The world post chain's steps (ChainSteps.cpp).
-		Composite,   // 99024 / 105675
-		PreSlot,     // 99023 / 105674
-		HdrCopy,     // when HDR is off
-		Hdr,         // downsample, luminance, adaptation, bright pass and blur
+		Composite,  // 99024 / 105675
+		PreSlot,    // 99023 / 105674
+		HdrCopy,    // when HDR is off
+		Hdr,        // downsample, luminance, adaptation, bright pass and blur
 		Tonemap,
 		Taa,
 		Screenshot,
-		LdrSlot,     // after the tonemap (usesLDR)
-		LensFlare,   // BSLensFlare's frame function (SE 100274), before the composites
-		SaoCs,       // the compute SAO (100526 / 107252), from Main::Draw before the post chain
+		LdrSlot,    // after the tonemap (usesLDR)
+		LensFlare,  // BSLensFlare's frame function (SE 100274), before the composites
+		SaoCs,      // the compute SAO (100526 / 107252), from Main::Draw before the post chain
 		// The pre-depth stage's water effects (StartSteps.cpp).
 		WaterDisplacement,  // 31385 / 32176
 		FlowCopy,           // 35561 / 36560
@@ -159,7 +159,6 @@ namespace RenderGraph::Engine::ImageSpace
 		{
 			return static_cast<std::uint16_t>(a_slot);
 		}
-
 
 		// The menu composites (MenuSteps.cpp).
 

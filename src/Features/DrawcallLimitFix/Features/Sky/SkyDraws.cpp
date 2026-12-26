@@ -5,23 +5,24 @@
 // volk must precede every Vulkan header in this translation unit.
 #include <rhi_interop_vulkan.h>
 
+#include "EnginePorts/Textures/GpuTextures.h"
 #include "Features/DrawcallLimitFix/Features/Sky/Sky.h"
 #include "SceneRenderer/EngineAccess/Family/FamilyClient.h"
-#include "EnginePorts/Textures/GpuTextures.h"
 
 #include "Deferred.h"
+#include "EnginePorts/Constants/EngineConstants.h"
+#include "EnginePorts/Queries/OcclusionQueries.h"
 #include "Features/CloudShadows.h"
 #include "Features/CloudShadows/CloudShadowsPasses.h"
+#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "Globals.h"
-#include "EnginePorts/Constants/EngineConstants.h"
-#include "RenderGraph/Native/Native.h"
-#include "EnginePorts/Queries/OcclusionQueries.h"
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/Frame/Declare.h"
 #include "RenderGraph/Frame/FrameDriver.h"
 #include "RenderGraph/Frame/Observed.h"
 #include "RenderGraph/FrameAnchors.h"
 #include "RenderGraph/FrameStaging.h"
+#include "RenderGraph/Native/Native.h"
 #include "RenderGraph/RasterProgram.h"
 #include "RenderGraph/RenderGraphRuntime.h"
 #include "RenderGraph/RunGate.h"
@@ -29,11 +30,10 @@
 #include "RenderGraph/SharedConstants.h"
 #include "Utils/Hash.h"
 #include "Utils/Logging.h"
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 
 #include <OpenRenderGraph/Host/HostAccess.h>
-#include <Render/PassBuilders.h>
 #include <Render/LatchBlock.h>
+#include <Render/PassBuilders.h>
 #include <RenderPasses/Base/TypedRenderGraphPass.h>
 #include <Resources/ExternalTextureResource.h>
 
@@ -289,8 +289,7 @@ namespace DCLF::Features::Sky::SkyDraws
 						effectBlock.frame = ShaderBindings::LatchOf(*storage.latch, latchRun, latched.effectOffset + kEffectFrameAt);
 					}
 					const bool clears = std::exchange(clearFirst, false);
-					const RasterProgram::Depth depth{ .view = &a_bindings.depth, .readOnly = false, .load = clears ? rhi::LoadOp::Clear : rhi::LoadOp::Load,
-						.clear = 1.0f, .clearStencil = clears };
+					const RasterProgram::Depth depth{ .view = &a_bindings.depth, .readOnly = false, .load = clears ? rhi::LoadOp::Clear : rhi::LoadOp::Load, .clear = 1.0f, .clearStencil = clears };
 					std::array<RasterProgram::Colour, 3> colours{};
 					std::copy(a_colours.begin(), a_colours.end(), colours.begin());
 					if (clears && !colours.empty())
@@ -443,7 +442,9 @@ namespace DCLF::Features::Sky::SkyDraws
 			auto client = std::make_shared<Client>();
 			client->view = a_shape.view;
 			client->shape = a_shape;
-			client->id = a_shape.view == View::Main ? "cs.sky.main" : a_shape.view == View::Face ? "cs.sky.faces" : a_shape.view == View::Sun ? "cs.sky.sun" : "cs.sky.glare";
+			client->id = a_shape.view == View::Main ? "cs.sky.main" : a_shape.view == View::Face ? "cs.sky.faces" :
+			                                                      a_shape.view == View::Sun      ? "cs.sky.sun" :
+			                                                                                       "cs.sky.glare";
 			client->anchor = a_shape.view == View::Main ? FrameAnchors::Anchor::Sky :
 			                 a_shape.view == View::Face ? FrameAnchors::Anchor::SkyReflections :
 			                 a_shape.view == View::Sun  ? FrameAnchors::Anchor::EngineQueries :
@@ -648,7 +649,7 @@ namespace DCLF::Features::Sky::SkyDraws
 	{
 		namespace RF = ::RenderGraph::Frame;
 		const auto segment = a_view == View::Face ? RF::SegmentId::PreDepth : a_view == View::Main ? RF::SegmentId::PreMain :
-		                                                                                          RF::SegmentId::Sun;
+		                                                                                             RF::SegmentId::Sun;
 		return GetState().clients.CanTake(static_cast<std::size_t>(a_view), static_cast<std::uint32_t>(segment));
 	}
 

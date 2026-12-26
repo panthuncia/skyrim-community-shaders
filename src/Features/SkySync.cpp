@@ -1,7 +1,7 @@
 #include "SkySync.h"
+#include "../I18n/I18n.h"
 #include "Compat/Compat.h"
 #include "Diagnostics/Capture/Helpers.h"
-#include "../I18n/I18n.h"
 #include "RE/B/BSVolumetricLightingRenderData.h"
 #include "Snapshot/EngineReads.h"
 #include "Snapshot/Publication.h"

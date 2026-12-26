@@ -17,8 +17,8 @@ namespace RenderGraph
 	*/
 	struct DepthViewSource
 	{
-		std::uint32_t engineDepth = UINT32_MAX;                // the engine depth target, UINT32_MAX for none
-		winrt::com_ptr<ID3D11ShaderResourceView> other;      // a view that is no engine target
+		std::uint32_t engineDepth = UINT32_MAX;          // the engine depth target, UINT32_MAX for none
+		winrt::com_ptr<ID3D11ShaderResourceView> other;  // a view that is no engine target
 
 		explicit operator bool() const { return engineDepth != UINT32_MAX || other; }
 		bool operator==(const DepthViewSource& a_other) const { return engineDepth == a_other.engineDepth && other.get() == a_other.other.get(); }

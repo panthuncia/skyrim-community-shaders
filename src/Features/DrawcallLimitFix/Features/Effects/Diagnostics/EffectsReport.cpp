@@ -1,14 +1,14 @@
 // Effects report lines for the Effect port's members, materials and pipelines.
 
+#include "Features/DrawcallLimitFix/Features/Effects/EffectConstants.h"
 #include "Features/DrawcallLimitFix/Features/Effects/Effects.h"
+#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "SceneRenderer/Gpu/Pipelines/DrawPipelines.h"
 #include "SceneRenderer/Gpu/Pipelines/ProgramFamilySlots.h"
 #include "SceneRenderer/Scene/FrameView/FrameView.h"
 #include "SceneRenderer/Scene/Model/Records.h"
 #include "SceneRenderer/Scene/Model/Tables.h"
 #include "SceneRenderer/Settings/Toggles.h"
-#include "Features/DrawcallLimitFix/Features/Effects/EffectConstants.h"
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 
 #include <string>
 
@@ -48,10 +48,11 @@ namespace DCLF::Features::Effects
 					materials += tables.MaterialUsed(m) && tables.materials[m].kind == kMaterialKindEffect ? 1u : 0u;
 				const auto pipelineStats = DrawPipelines::Get().GetStats();
 				const auto& pipelines = pipelineStats.families[static_cast<std::size_t>(Api::ProgramFamily::Effect)];
-				text += fmt::format("[DCLF] effects (T7d's Effect port): {} members bound ({} the Lighting variant, {} decals, {} skinned; {} forward "
-										"members in all; {} opaque, hint 0, in decal group 1), {} effect materials in use; pipelines {} requested, {} ready, {} failed{}{}\n",
-						members, lit, decals, skinned, forwardMembers, opaque, materials, pipelines.requested, pipelines.ready, pipelines.failed,
-						pipelines.failed ? " <- EFFECT PIPELINE FAILED" : "", firstOpaque);
+				text += fmt::format(
+					"[DCLF] effects (T7d's Effect port): {} members bound ({} the Lighting variant, {} decals, {} skinned; {} forward "
+					"members in all; {} opaque, hint 0, in decal group 1), {} effect materials in use; pipelines {} requested, {} ready, {} failed{}{}\n",
+					members, lit, decals, skinned, forwardMembers, opaque, materials, pipelines.requested, pipelines.ready, pipelines.failed,
+					pipelines.failed ? " <- EFFECT PIPELINE FAILED" : "", firstOpaque);
 			}
 			a_text += text;
 		}

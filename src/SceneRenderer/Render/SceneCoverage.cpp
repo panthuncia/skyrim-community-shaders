@@ -4,9 +4,9 @@
 #include "Snapshot/EngineReads.h"
 #include "Utils/Zones.h"
 
+#include <ORGModuleServices/Async/PublishedValue.h>
 #include <atomic>
 #include <utility>
-#include <ORGModuleServices/Async/PublishedValue.h>
 
 namespace SceneRenderer::SceneCoverage
 {

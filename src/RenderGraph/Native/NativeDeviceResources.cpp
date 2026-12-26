@@ -129,8 +129,9 @@ namespace RenderGraph::Engine::Native
 					logger::error("[ORG native] more textures were refused; only the first 32 are logged");
 				return;
 			}
-			logger::error("[ORG native] {} refused: {}. Request: dimension {}, {}x{}, depth or array {}, mips {}, samples {}, DXGI format {}, usage {}, bind {:#x}, "
-						  "CPU access {:#x}, misc {:#x}{}",
+			logger::error(
+				"[ORG native] {} refused: {}. Request: dimension {}, {}x{}, depth or array {}, mips {}, samples {}, DXGI format {}, usage {}, bind {:#x}, "
+				"CPU access {:#x}, misc {:#x}{}",
 				a_request.name, a_why, static_cast<int>(a_request.dimension), a_request.width, a_request.height, a_request.depthOrArraySize, a_request.mips,
 				a_request.samples, static_cast<int>(a_request.format), static_cast<int>(a_request.usage), a_request.bindFlags, a_request.cpuAccess,
 				a_request.miscFlags, a_request.data ? ", with data" : "");
@@ -156,7 +157,7 @@ namespace RenderGraph::Engine::Native
 			return S_OK;
 		}
 
-	/**
+		/**
 	 * @brief Upload memory for new textures' initial data, kept mapped and reused. Streaming stages one texture after another, and a
 	 * buffer made for each would be a driver allocation and its drop a driver free, which take the driver's locks for long enough to
 	 * stall the render thread's recording.
@@ -166,222 +167,222 @@ namespace RenderGraph::Engine::Native
 	 * empty one; a second empty one is freed. Requests over half a segment get a buffer of their own, sizes rounded up to a power of
 	 * two, idle buffers kept up to a budget.
 	 */
-	class TextureUploadPool
-	{
-	public:
-		static TextureUploadPool& Get()
+		class TextureUploadPool
 		{
-			// Never destroyed: the native device is not either, and buffers returned after exit would find a dead pool.
-			static auto* pool = new TextureUploadPool();
-			return *pool;
-		}
+		public:
+			static TextureUploadPool& Get()
+			{
+				// Never destroyed: the native device is not either, and buffers returned after exit would find a dead pool.
+				static auto* pool = new TextureUploadPool();
+				return *pool;
+			}
 
-		/**
+			/**
 		 * @brief Mapped upload memory for a_bytes at a_offset in the returned buffer; a_mapped is the buffer's first byte. It comes
 		 * back here when the last holder drops it. Any thread.
 		 */
-		std::shared_ptr<rhi::ResourcePtr> Take(rhi::Device a_device, uint64_t a_bytes, std::byte*& a_mapped, uint64_t& a_offset)
-		{
-			a_mapped = nullptr;
-			a_offset = 0;
-			if (a_bytes <= kSegmentBytes / 2)
-				return TakeRange(a_device, a_bytes, a_mapped, a_offset);
-			return TakeBuffer(a_device, a_bytes, a_mapped);
-		}
+			std::shared_ptr<rhi::ResourcePtr> Take(rhi::Device a_device, uint64_t a_bytes, std::byte*& a_mapped, uint64_t& a_offset)
+			{
+				a_mapped = nullptr;
+				a_offset = 0;
+				if (a_bytes <= kSegmentBytes / 2)
+					return TakeRange(a_device, a_bytes, a_mapped, a_offset);
+				return TakeBuffer(a_device, a_bytes, a_mapped);
+			}
 
-	private:
-		// ---- Segments ----
+		private:
+			// ---- Segments ----
 
-		static constexpr uint64_t kSegmentBytes = 64ull << 20;
-		// D3D12's placement alignment for texture data, which every backend accepts.
-		static constexpr uint64_t kRangeAlignment = 512;
+			static constexpr uint64_t kSegmentBytes = 64ull << 20;
+			// D3D12's placement alignment for texture data, which every backend accepts.
+			static constexpr uint64_t kRangeAlignment = 512;
 
-		struct Segment
-		{
-			rhi::ResourcePtr buffer;
-			std::byte* mapped = nullptr;
-			std::map<uint64_t, uint64_t> free;  // offset -> bytes, neighbours merged
-			uint64_t used = 0;                  // bytes in ranges handed out
-			uint64_t number = 0;
-		};
+			struct Segment
+			{
+				rhi::ResourcePtr buffer;
+				std::byte* mapped = nullptr;
+				std::map<uint64_t, uint64_t> free;  // offset -> bytes, neighbours merged
+				uint64_t used = 0;                  // bytes in ranges handed out
+				uint64_t number = 0;
+			};
 
-		static bool MakeBuffer(rhi::Device a_device, uint64_t a_bytes, const char* a_name, rhi::ResourcePtr& a_buffer, std::byte*& a_mapped)
-		{
-			rhi::ResourceDesc desc{};
-			desc.contentLifetime = rhi::ContentLifetime::Transient;
-			desc.type = rhi::ResourceType::Buffer;
-			desc.heapType = rhi::HeapType::Upload;
-			desc.resourceFlags = rhi::RF_None;
-			desc.debugName = a_name;
-			desc.buffer.sizeBytes = a_bytes;
-			if (a_device.CreateCommittedResource(desc, a_buffer) != rhi::Result::Ok || !a_buffer)
+			static bool MakeBuffer(rhi::Device a_device, uint64_t a_bytes, const char* a_name, rhi::ResourcePtr& a_buffer, std::byte*& a_mapped)
+			{
+				rhi::ResourceDesc desc{};
+				desc.contentLifetime = rhi::ContentLifetime::Transient;
+				desc.type = rhi::ResourceType::Buffer;
+				desc.heapType = rhi::HeapType::Upload;
+				desc.resourceFlags = rhi::RF_None;
+				desc.debugName = a_name;
+				desc.buffer.sizeBytes = a_bytes;
+				if (a_device.CreateCommittedResource(desc, a_buffer) != rhi::Result::Ok || !a_buffer)
+					return false;
+				void* mapped = nullptr;
+				a_buffer->Map(&mapped);
+				a_mapped = static_cast<std::byte*>(mapped);
+				return a_mapped != nullptr;
+			}
+
+			/** @brief A range of a_bytes in a_segment, first fit. False when none is free. Under mutex. */
+			static bool AllocateLocked(Segment& a_segment, uint64_t a_bytes, uint64_t& a_offset)
+			{
+				for (auto it = a_segment.free.begin(); it != a_segment.free.end(); ++it) {
+					if (it->second < a_bytes)
+						continue;
+					a_offset = it->first;
+					const uint64_t rest = it->second - a_bytes;
+					a_segment.free.erase(it);
+					if (rest)
+						a_segment.free.emplace(a_offset + a_bytes, rest);
+					a_segment.used += a_bytes;
+					return true;
+				}
 				return false;
-			void* mapped = nullptr;
-			a_buffer->Map(&mapped);
-			a_mapped = static_cast<std::byte*>(mapped);
-			return a_mapped != nullptr;
-		}
-
-		/** @brief A range of a_bytes in a_segment, first fit. False when none is free. Under mutex. */
-		static bool AllocateLocked(Segment& a_segment, uint64_t a_bytes, uint64_t& a_offset)
-		{
-			for (auto it = a_segment.free.begin(); it != a_segment.free.end(); ++it) {
-				if (it->second < a_bytes)
-					continue;
-				a_offset = it->first;
-				const uint64_t rest = it->second - a_bytes;
-				a_segment.free.erase(it);
-				if (rest)
-					a_segment.free.emplace(a_offset + a_bytes, rest);
-				a_segment.used += a_bytes;
-				return true;
 			}
-			return false;
-		}
 
-		/** @brief Gives a range back, merged with its free neighbours. Under mutex. */
-		static void FreeLocked(Segment& a_segment, uint64_t a_offset, uint64_t a_bytes)
-		{
-			a_segment.used -= a_bytes;
-			auto next = a_segment.free.lower_bound(a_offset);
-			if (next != a_segment.free.end() && a_offset + a_bytes == next->first) {
-				a_bytes += next->second;
-				next = a_segment.free.erase(next);
-			}
-			if (next != a_segment.free.begin()) {
-				const auto previous = std::prev(next);
-				if (previous->first + previous->second == a_offset) {
-					previous->second += a_bytes;
-					return;
-				}
-			}
-			a_segment.free.emplace(a_offset, a_bytes);
-		}
-
-		std::shared_ptr<rhi::ResourcePtr> Lease(Segment* a_segment, uint64_t a_offset, uint64_t a_bytes, std::byte*& a_mapped, uint64_t& a_at)
-		{
-			a_mapped = a_segment->mapped;
-			a_at = a_offset;
-			return std::shared_ptr<rhi::ResourcePtr>(&a_segment->buffer, [this, a_segment, a_offset, a_bytes](rhi::ResourcePtr*) { GiveRange(a_segment, a_offset, a_bytes); });
-		}
-
-		std::shared_ptr<rhi::ResourcePtr> TakeRange(rhi::Device a_device, uint64_t a_bytes, std::byte*& a_mapped, uint64_t& a_offset)
-		{
-			const uint64_t bytes = (std::max)((a_bytes + kRangeAlignment - 1) & ~(kRangeAlignment - 1), kRangeAlignment);
+			/** @brief Gives a range back, merged with its free neighbours. Under mutex. */
+			static void FreeLocked(Segment& a_segment, uint64_t a_offset, uint64_t a_bytes)
 			{
-				std::scoped_lock lock(mutex);
-				// Newest first: an older segment is more likely to empty and go.
-				for (auto it = segments.rbegin(); it != segments.rend(); ++it) {
-					uint64_t offset = 0;
-					if (AllocateLocked(**it, bytes, offset))
-						return Lease(it->get(), offset, bytes, a_mapped, a_offset);
+				a_segment.used -= a_bytes;
+				auto next = a_segment.free.lower_bound(a_offset);
+				if (next != a_segment.free.end() && a_offset + a_bytes == next->first) {
+					a_bytes += next->second;
+					next = a_segment.free.erase(next);
 				}
+				if (next != a_segment.free.begin()) {
+					const auto previous = std::prev(next);
+					if (previous->first + previous->second == a_offset) {
+						previous->second += a_bytes;
+						return;
+					}
+				}
+				a_segment.free.emplace(a_offset, a_bytes);
 			}
-			// A new segment: the driver allocation runs without the pool's lock, so other loader threads' takes don't wait for it.
-			auto segment = std::make_unique<Segment>();
-			segment->number = made.fetch_add(1, std::memory_order_relaxed);
-			if (!MakeBuffer(a_device, kSegmentBytes, "CS native texture upload segment", segment->buffer, segment->mapped))
-				return nullptr;
-			segment->free.emplace(0, kSegmentBytes);
-			std::scoped_lock lock(mutex);
-			uint64_t offset = 0;
-			AllocateLocked(*segment, bytes, offset);
-			Segment* raw = segment.get();
-			segments.push_back(std::move(segment));
-			if (segments.size() > peakSegments) {
-				peakSegments = segments.size();
-				logger::info("[ORG native] texture upload segments: {} ({} MB)", peakSegments, peakSegments * (kSegmentBytes >> 20));
-			}
-			return Lease(raw, offset, bytes, a_mapped, a_offset);
-		}
 
-		void GiveRange(Segment* a_segment, uint64_t a_offset, uint64_t a_bytes)
-		{
-			std::unique_ptr<Segment> dropped;  // freed after the lock
+			std::shared_ptr<rhi::ResourcePtr> Lease(Segment* a_segment, uint64_t a_offset, uint64_t a_bytes, std::byte*& a_mapped, uint64_t& a_at)
 			{
-				std::scoped_lock lock(mutex);
-				FreeLocked(*a_segment, a_offset, a_bytes);
-				if (a_segment->used != 0)
-					return;
-				// At most one empty segment stays: the next burst takes it at once.
-				const auto empties = std::ranges::count_if(segments, [](const auto& a_other) { return a_other->used == 0; });
-				if (empties <= 1)
-					return;
-				const auto it = std::ranges::find_if(segments, [&](const auto& a_other) { return a_other.get() == a_segment; });
-				if (it == segments.end())
-					return;
-				dropped = std::move(*it);
-				segments.erase(it);
+				a_mapped = a_segment->mapped;
+				a_at = a_offset;
+				return std::shared_ptr<rhi::ResourcePtr>(&a_segment->buffer, [this, a_segment, a_offset, a_bytes](rhi::ResourcePtr*) { GiveRange(a_segment, a_offset, a_bytes); });
 			}
-		}
 
-		// ---- One buffer per request over half a segment ----
-
-		std::shared_ptr<rhi::ResourcePtr> TakeBuffer(rhi::Device a_device, uint64_t a_bytes, std::byte*& a_mapped)
-		{
-			const uint32_t size = SizeClass(a_bytes);
-			Entry* entry = nullptr;
-			if (size < kClasses) {
-				std::scoped_lock lock(mutex);
-				if (!idle[size].empty()) {
-					entry = idle[size].back();
-					idle[size].pop_back();
-					idleBytes -= entry->bytes;
+			std::shared_ptr<rhi::ResourcePtr> TakeRange(rhi::Device a_device, uint64_t a_bytes, std::byte*& a_mapped, uint64_t& a_offset)
+			{
+				const uint64_t bytes = (std::max)((a_bytes + kRangeAlignment - 1) & ~(kRangeAlignment - 1), kRangeAlignment);
+				{
+					std::scoped_lock lock(mutex);
+					// Newest first: an older segment is more likely to empty and go.
+					for (auto it = segments.rbegin(); it != segments.rend(); ++it) {
+						uint64_t offset = 0;
+						if (AllocateLocked(**it, bytes, offset))
+							return Lease(it->get(), offset, bytes, a_mapped, a_offset);
+					}
 				}
-			}
-			if (!entry) {
-				const uint64_t bytes = size < kClasses ? (kSmallest << size) : a_bytes;
-				auto made = std::make_unique<Entry>();
-				if (!MakeBuffer(a_device, bytes, "CS native texture upload", made->buffer, made->mapped))
+				// A new segment: the driver allocation runs without the pool's lock, so other loader threads' takes don't wait for it.
+				auto segment = std::make_unique<Segment>();
+				segment->number = made.fetch_add(1, std::memory_order_relaxed);
+				if (!MakeBuffer(a_device, kSegmentBytes, "CS native texture upload segment", segment->buffer, segment->mapped))
 					return nullptr;
-				made->bytes = bytes;
-				made->size = size;
-				entry = made.release();
-			}
-			a_mapped = entry->mapped;
-			return std::shared_ptr<rhi::ResourcePtr>(&entry->buffer, [this, entry](rhi::ResourcePtr*) { Give(entry); });
-		}
-
-		static constexpr uint64_t kSmallest = 64ull << 10;
-		static constexpr uint32_t kClasses = 10;  // 64 KB to 32 MB; larger buffers are made and freed each time
-		static constexpr uint64_t kIdleBudget = 64ull << 20;
-
-		struct Entry
-		{
-			rhi::ResourcePtr buffer;
-			std::byte* mapped = nullptr;
-			uint64_t bytes = 0;
-			uint32_t size = kClasses;
-		};
-
-		static uint32_t SizeClass(uint64_t a_bytes)
-		{
-			uint32_t size = 0;
-			while (size < kClasses && (kSmallest << size) < a_bytes)
-				++size;
-			return size;
-		}
-
-		void Give(Entry* a_entry)
-		{
-			{
+				segment->free.emplace(0, kSegmentBytes);
 				std::scoped_lock lock(mutex);
-				if (a_entry->size < kClasses && idleBytes + a_entry->bytes <= kIdleBudget) {
-					idle[a_entry->size].push_back(a_entry);
-					idleBytes += a_entry->bytes;
-					return;
+				uint64_t offset = 0;
+				AllocateLocked(*segment, bytes, offset);
+				Segment* raw = segment.get();
+				segments.push_back(std::move(segment));
+				if (segments.size() > peakSegments) {
+					peakSegments = segments.size();
+					logger::info("[ORG native] texture upload segments: {} ({} MB)", peakSegments, peakSegments * (kSegmentBytes >> 20));
+				}
+				return Lease(raw, offset, bytes, a_mapped, a_offset);
+			}
+
+			void GiveRange(Segment* a_segment, uint64_t a_offset, uint64_t a_bytes)
+			{
+				std::unique_ptr<Segment> dropped;  // freed after the lock
+				{
+					std::scoped_lock lock(mutex);
+					FreeLocked(*a_segment, a_offset, a_bytes);
+					if (a_segment->used != 0)
+						return;
+					// At most one empty segment stays: the next burst takes it at once.
+					const auto empties = std::ranges::count_if(segments, [](const auto& a_other) { return a_other->used == 0; });
+					if (empties <= 1)
+						return;
+					const auto it = std::ranges::find_if(segments, [&](const auto& a_other) { return a_other.get() == a_segment; });
+					if (it == segments.end())
+						return;
+					dropped = std::move(*it);
+					segments.erase(it);
 				}
 			}
-			delete a_entry;
-		}
 
-		std::mutex mutex;
-		std::vector<std::unique_ptr<Segment>> segments;  // oldest first
-		std::size_t peakSegments = 0;
-		std::atomic<uint64_t> made{ 0 };
-		std::array<std::vector<Entry*>, kClasses> idle;
-		uint64_t idleBytes = 0;
-	};
+			// ---- One buffer per request over half a segment ----
+
+			std::shared_ptr<rhi::ResourcePtr> TakeBuffer(rhi::Device a_device, uint64_t a_bytes, std::byte*& a_mapped)
+			{
+				const uint32_t size = SizeClass(a_bytes);
+				Entry* entry = nullptr;
+				if (size < kClasses) {
+					std::scoped_lock lock(mutex);
+					if (!idle[size].empty()) {
+						entry = idle[size].back();
+						idle[size].pop_back();
+						idleBytes -= entry->bytes;
+					}
+				}
+				if (!entry) {
+					const uint64_t bytes = size < kClasses ? (kSmallest << size) : a_bytes;
+					auto made = std::make_unique<Entry>();
+					if (!MakeBuffer(a_device, bytes, "CS native texture upload", made->buffer, made->mapped))
+						return nullptr;
+					made->bytes = bytes;
+					made->size = size;
+					entry = made.release();
+				}
+				a_mapped = entry->mapped;
+				return std::shared_ptr<rhi::ResourcePtr>(&entry->buffer, [this, entry](rhi::ResourcePtr*) { Give(entry); });
+			}
+
+			static constexpr uint64_t kSmallest = 64ull << 10;
+			static constexpr uint32_t kClasses = 10;  // 64 KB to 32 MB; larger buffers are made and freed each time
+			static constexpr uint64_t kIdleBudget = 64ull << 20;
+
+			struct Entry
+			{
+				rhi::ResourcePtr buffer;
+				std::byte* mapped = nullptr;
+				uint64_t bytes = 0;
+				uint32_t size = kClasses;
+			};
+
+			static uint32_t SizeClass(uint64_t a_bytes)
+			{
+				uint32_t size = 0;
+				while (size < kClasses && (kSmallest << size) < a_bytes)
+					++size;
+				return size;
+			}
+
+			void Give(Entry* a_entry)
+			{
+				{
+					std::scoped_lock lock(mutex);
+					if (a_entry->size < kClasses && idleBytes + a_entry->bytes <= kIdleBudget) {
+						idle[a_entry->size].push_back(a_entry);
+						idleBytes += a_entry->bytes;
+						return;
+					}
+				}
+				delete a_entry;
+			}
+
+			std::mutex mutex;
+			std::vector<std::unique_ptr<Segment>> segments;  // oldest first
+			std::size_t peakSegments = 0;
+			std::atomic<uint64_t> made{ 0 };
+			std::array<std::vector<Entry*>, kClasses> idle;
+			uint64_t idleBytes = 0;
+		};
 	}
 
 	namespace detail
@@ -601,8 +602,9 @@ namespace RenderGraph::Engine::Native
 				if (format == rhi::Format::Unknown)
 					refused = fmt::format("DXGI format {} has no BasicRHI format", static_cast<int>(dxgiFormat));
 				else if (Rhi().QueryFormatSupport(format, support) != rhi::Result::Ok || (support.usage & needed) != needed)
-					refused = fmt::format("the device's support for DXGI format {} is {:#x}, and the bind flags need {:#x} (1 shader resource, 2 render target, "
-										  "4 depth-stencil, 8 unordered access)",
+					refused = fmt::format(
+						"the device's support for DXGI format {} is {:#x}, and the bind flags need {:#x} (1 shader resource, 2 render target, "
+						"4 depth-stencil, 8 unordered access)",
 						static_cast<int>(dxgiFormat), support.usage, needed);
 			}
 			if (!refused.empty()) {
@@ -630,7 +632,7 @@ namespace RenderGraph::Engine::Native
 			if (!(exempt && a_request.data && MakePlacedImage(*record, desc)) &&
 				(Rhi().CreateCommittedResource(desc, record->resource) != rhi::Result::Ok || !record->resource)) {
 				LogRefused(a_request, fmt::format("BasicRHI could not create the image (resource format {}, flags {:#x})", static_cast<int>(format),
-											  static_cast<uint32_t>(desc.resourceFlags)));
+										  static_cast<uint32_t>(desc.resourceFlags)));
 				return E_OUTOFMEMORY;
 			}
 
@@ -786,7 +788,7 @@ namespace RenderGraph::Engine::Native
 			image.image = d3d12 ? reinterpret_cast<VkImage>(d3d12) : rhi::vulkan::from_native_void<VkImage>(info.resource);
 			image.type = a_request.dimension == D3D11_RESOURCE_DIMENSION_TEXTURE3D ? VK_IMAGE_TYPE_3D :
 			             a_request.dimension == D3D11_RESOURCE_DIMENSION_TEXTURE1D ? VK_IMAGE_TYPE_1D :
-			                                                                        VK_IMAGE_TYPE_2D;
+			                                                                         VK_IMAGE_TYPE_2D;
 			image.format = static_cast<VkFormat>(info.nativeFormat);
 			image.flags = static_cast<VkImageCreateFlags>(info.flags);
 			image.extent = { a_request.width, a_request.height, depth };
@@ -1330,19 +1332,19 @@ namespace RenderGraph::Engine::Native
 			work.accesses = { &access, 1 };
 			work.used = used;
 			return immediate.Run(
-				"initial contents " + a_request.name, work,
-				[&](rhi::CommandList& a_list, const Immediate::Descriptors&) {
-					for (const auto& copy : copies) {
-						rhi::BufferTextureCopyFootprint region{};
-						region.texture = handle;
-						region.buffer = (*upload)->GetHandle();
-						region.mip = copy.mip;
-						region.arraySlice = copy.slice;
-						region.footprint = copy.footprint;
-						a_list.CopyBufferToTexture(region);
-					}
-				},
-				{ upload }) != 0;
+					   "initial contents " + a_request.name, work,
+					   [&](rhi::CommandList& a_list, const Immediate::Descriptors&) {
+						   for (const auto& copy : copies) {
+							   rhi::BufferTextureCopyFootprint region{};
+							   region.texture = handle;
+							   region.buffer = (*upload)->GetHandle();
+							   region.mip = copy.mip;
+							   region.arraySlice = copy.slice;
+							   region.footprint = copy.footprint;
+							   a_list.CopyBufferToTexture(region);
+						   }
+					   },
+					   { upload }) != 0;
 		}
 
 		uint64_t NativeState::InitializeShaderRead(NativeResource& a_record, const TextureRequest& a_request, rhi::Format a_format, uint32_t a_mips, uint32_t a_layers,
@@ -1377,7 +1379,8 @@ namespace RenderGraph::Engine::Native
 			record->dimension = D3D11_RESOURCE_DIMENSION_BUFFER;
 			record->initialData = contents && hostVisible;
 			record->readback = (a_desc.CPUAccessFlags & D3D11_CPU_ACCESS_READ) != 0;
-			const auto heap = record->readback ? rhi::HeapType::Readback : hostVisible ? rhi::HeapType::Upload : rhi::HeapType::DeviceLocal;
+			const auto heap = record->readback ? rhi::HeapType::Readback : hostVisible ? rhi::HeapType::Upload :
+			                                                                             rhi::HeapType::DeviceLocal;
 			if (!MakeBufferResource(*record, (std::max)(a_desc.ByteWidth, 1u), heap, (a_desc.BindFlags & D3D11_BIND_UNORDERED_ACCESS) != 0))
 				return E_OUTOFMEMORY;
 			if (contents && !hostVisible) {

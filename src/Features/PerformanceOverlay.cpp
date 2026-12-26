@@ -526,7 +526,7 @@ void PerformanceOverlay::DrawFrameTiming(float a_width)
 		return;
 	ImGui::TableSetupColumn("##label", ImGuiTableColumnFlags_WidthFixed, ImGui::GetTextLineHeight() * 7);  // i18n-ignore: column id
 	ImGui::TableSetupColumn("##value", ImGuiTableColumnFlags_WidthFixed, ImGui::GetTextLineHeight() * 5);  // i18n-ignore: column id
-	ImGui::TableSetupColumn("##detail");                                                                  // i18n-ignore: column id
+	ImGui::TableSetupColumn("##detail");                                                                   // i18n-ignore: column id
 
 	const auto row = [](const char* a_label, const char* a_tooltip, const std::string& a_value, const std::string& a_detail) {
 		ImGui::TableNextColumn();
@@ -1632,15 +1632,13 @@ void PerformanceOverlay::UpdateMetrics()
 			// Per frame, not averaged over a window, so the True graph compares with the Render graph.
 			if (deltaTime > 0.0f) {
 				const uint64_t deltaPresented =
-					(state.lastPresentedFrames != 0 && presented > state.lastPresentedFrames)
-						? presented - state.lastPresentedFrames
-						: 0u;
+					(state.lastPresentedFrames != 0 && presented > state.lastPresentedFrames) ? presented - state.lastPresentedFrames : 0u;
 				if (deltaPresented > 0u) {
 					state.postFGFrameTimeMs = (deltaTime * 1000.0f) / static_cast<float>(deltaPresented);
 					state.postFGFps = state.postFGFrameTimeMs > 0.0f ? 1000.0f / state.postFGFrameTimeMs : 0.0f;
 					state.presentedStalledSeconds = 0.0f;
 				} else if (state.postFGFrameTimeMs <= 0.0f ||
-					(state.presentedStalledSeconds += deltaTime) > 0.5f) {
+						   (state.presentedStalledSeconds += deltaTime) > 0.5f) {
 					// Either nothing has been published yet, or the counter has stopped advancing --
 					// a swapchain recreate (a vsync toggle, an FG method switch) leaves it frozen, and
 					// holding the last derived rate then reports a stale figure indefinitely. Fall back to the reported multiplier instead.

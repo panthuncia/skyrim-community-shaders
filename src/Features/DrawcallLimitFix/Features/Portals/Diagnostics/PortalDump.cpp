@@ -15,17 +15,17 @@
 #include "Features/DrawcallLimitFix/Features/Portals/Diagnostics/PortalHistory.h"
 #include "Features/DrawcallLimitFix/Features/Portals/PortalViews.h"
 
-#include "SceneRenderer/EngineAccess/EngineAccess.h"
-#include "SceneRenderer/Extensions/CullInputs.h"
-#include "SceneRenderer/Gpu/ScenePublish.h"
-#include "Snapshot/ShadowCameras.h"
-#include "SceneRenderer/Settings/Switches.h"
 #include "Features/DrawcallLimitFix/Features/Portals/PortalBytecode.h"
 #include "Features/DrawcallLimitFix/Features/Portals/PortalPrograms.h"
 #include "Features/DrawcallLimitFix/Features/Portals/PortalShapes.h"
 #include "Features/DrawcallLimitFix/Features/Portals/Portals.h"
 #include "Features/DrawcallLimitFix/Features/Portals/StrictGates.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include "SceneRenderer/EngineAccess/EngineAccess.h"
+#include "SceneRenderer/Extensions/CullInputs.h"
+#include "SceneRenderer/Gpu/ScenePublish.h"
+#include "SceneRenderer/Settings/Switches.h"
+#include "Snapshot/ShadowCameras.h"
 
 #include <algorithm>
 #include <cmath>

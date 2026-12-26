@@ -403,7 +403,9 @@ namespace SceneRenderer
 		return std::visit(
 			[&](const auto& a_record) -> std::pair<std::uint8_t, const void*> {
 				using T = std::decay_t<decltype(a_record)>;
-				return { static_cast<std::uint8_t>(std::is_same_v<T, NodeRecord> ? 0 : std::is_same_v<T, GeometryRecord> ? 1 : std::is_same_v<T, PropertyRecord> ? 2 : 3),
+				return { static_cast<std::uint8_t>(std::is_same_v<T, NodeRecord> ? 0 : std::is_same_v<T, GeometryRecord> ? 1 :
+																				   std::is_same_v<T, PropertyRecord>     ? 2 :
+																														   3),
 					a_record.key };
 			},
 			a_update.record);

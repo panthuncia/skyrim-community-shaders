@@ -1,19 +1,19 @@
 // LightingConstants.h's implementations: frame block merges, the frame samples, the object rows and constant-group packing.
 
 #include "SceneRenderer/Shading/LightingConstants.h"
-#include "SceneRenderer/EngineAccess/Lifetime.h"
-#include "SceneRenderer/Shading/GeometryPort.h"
-#include "SceneRenderer/Shading/FrameGlobals.h"
-#include "SceneRenderer/Shading/LightingDescriptors.h"
-#include "Snapshot/FrameCamera.h"
-#include "SceneRenderer/EngineAccess/EngineAccess.h"
-#include "SceneRenderer/Extensions/MaterialPorts.h"
-#include "SceneRenderer/Extensions/ObjectContributors.h"
 #include "Features/DrawcallLimitFix/Integrations/LinearLighting/LinearLighting.h"
 #include "Features/LinearLighting.h"
 #include "Globals.h"
+#include "SceneRenderer/EngineAccess/EngineAccess.h"
+#include "SceneRenderer/EngineAccess/Lifetime.h"
+#include "SceneRenderer/Extensions/MaterialPorts.h"
+#include "SceneRenderer/Extensions/ObjectContributors.h"
+#include "SceneRenderer/Shading/FrameGlobals.h"
+#include "SceneRenderer/Shading/GeometryPort.h"
+#include "SceneRenderer/Shading/LightingDescriptors.h"
 #include "ShaderCache.h"
 #include "Snapshot/EngineReads.h"
+#include "Snapshot/FrameCamera.h"
 
 #include <bit>
 
@@ -24,14 +24,14 @@ namespace SceneRenderer
 	namespace
 	{
 		// The land blend's globals in BSShaderManager::State (AE 0x142033060, SE 0x141e0ded0), and AE's 0.2.
-		constexpr Engine::Offset kStateTimer{ { 390953 }, { 513213 } };             // State+0x20: timerValues[0]
-		constexpr Engine::Offset kStateLandFadeSeconds{ { 390972 }, { 513232 } };   // State+0x98: landLOFadeSeconds
-		constexpr Engine::Offset kStateOldGridCenterX{ { 390976 }, { 513236 } };    // State+0xa8: oldGridArrayCenter
+		constexpr Engine::Offset kStateTimer{ { 390953 }, { 513213 } };            // State+0x20: timerValues[0]
+		constexpr Engine::Offset kStateLandFadeSeconds{ { 390972 }, { 513232 } };  // State+0x98: landLOFadeSeconds
+		constexpr Engine::Offset kStateOldGridCenterX{ { 390976 }, { 513236 } };   // State+0xa8: oldGridArrayCenter
 		constexpr Engine::Offset kStateOldGridCenterY{ { 390977 }, { 513237 } };
-		constexpr Engine::Offset kStateGridCenterX{ { 390978 }, { 513238 } };       // State+0xb0: gridArrayCenter
+		constexpr Engine::Offset kStateGridCenterX{ { 390978 }, { 513238 } };  // State+0xb0: gridArrayCenter
 		constexpr Engine::Offset kStateGridCenterY{ { 390979 }, { 513238, 0x4 } };
-		constexpr Engine::Offset kStateGridLerpStart{ { 390980 }, { 513239 } };     // State+0xb8: gridArrayLerpStart
-		constexpr Engine::Offset kLandFadeFraction{ { 470010 }, {} };               // float 0.2, AE only. SE's code divides by 5.
+		constexpr Engine::Offset kStateGridLerpStart{ { 390980 }, { 513239 } };  // State+0xb8: gridArrayLerpStart
+		constexpr Engine::Offset kLandFadeFraction{ { 470010 }, {} };            // float 0.2, AE only. SE's code divides by 5.
 
 		// A variable's dword offset in the shader's cbuffer, or ~0 when the permutation lacks it.
 		// Reflection also gives 0 for missing variables, so offset 0 only counts for the group's first.
@@ -170,7 +170,8 @@ namespace SceneRenderer
 		// AE multiplies by 0.2 (0x141ad2840) over the fade seconds, SE (FUN_1412f4e20) divides by fade seconds times 5.
 		const float elapsed = at(kStateTimer) - at(kStateGridLerpStart);
 		float t = REL::Module::IsSE() ? elapsed / (at(kStateLandFadeSeconds) * 5.0f) : elapsed * (at(kLandFadeFraction) / at(kStateLandFadeSeconds));
-		t = t <= 0.0f ? 0.0f : 1.0f <= t ? 1.0f : t;
+		t = t <= 0.0f ? 0.0f : 1.0f <= t ? 1.0f :
+		                                   t;
 		a_landBlend[0] = (at(kStateGridCenterX) - at(kStateOldGridCenterX)) * t + at(kStateOldGridCenterX);
 		a_landBlend[1] = (at(kStateGridCenterY) - at(kStateOldGridCenterY)) * t + at(kStateOldGridCenterY);
 		// The pixel parameters' globals from FUN_1414e00c0: the two tilings and the projected-normals switch.
@@ -243,7 +244,8 @@ namespace SceneRenderer
 			out[5] = a_property.projected[5];
 			out[6] = a_property.projected[6];
 		}
-		return multiIndex ? kTextureProjShape : a_technique == 1 ? kTextureProjProjection : kTextureProjWorld;
+		return multiIndex ? kTextureProjShape : a_technique == 1 ? kTextureProjProjection :
+		                                                           kTextureProjWorld;
 	}
 
 	GeometryPatchOffsets GeometryPatchOffsetsOf(std::span<const std::uint8_t> a_vsTable, std::span<const std::uint8_t> a_psTable)

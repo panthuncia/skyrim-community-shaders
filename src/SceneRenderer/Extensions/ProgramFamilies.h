@@ -21,14 +21,14 @@ namespace SceneRenderer::Extensions
 	 */
 	struct ProgramFamilyRules
 	{
-		std::uint32_t keyBit = 0;      // 0 for a Lighting key
+		std::uint32_t keyBit = 0;  // 0 for a Lighting key
 		std::uint32_t spareShift = 0;
-		std::uint8_t kind = 0;         // material kind of its keys' shader
+		std::uint8_t kind = 0;  // material kind of its keys' shader
 		bool rowBlocks = true;
-		bool depthSegment = true;      // false for ForwardOrDecal and DeferredRanges, with no depth segment input or Z-prepass bucket
-		bool deferredRanges = false;   // DeferredRanges: drawn only by the deferred ranges, view bit kViewWater
+		bool depthSegment = true;     // false for ForwardOrDecal and DeferredRanges, with no depth segment input or Z-prepass bucket
+		bool deferredRanges = false;  // DeferredRanges: drawn only by the deferred ranges, view bit kViewWater
 		bool rootViewsForwardOnly = false;
-		std::uint32_t projectedPassBit = 0;  // 0 means no ProjectedUV binding
+		std::uint32_t projectedPassBit = 0;      // 0 means no ProjectedUV binding
 		std::uint32_t projectedNoiseSlot = ~0u;  // MaterialPortRules::projectedNoiseSlot
 		Api::ProgramFamilyContribution::Records records;
 	};

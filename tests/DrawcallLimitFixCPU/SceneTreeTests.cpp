@@ -554,7 +554,8 @@ namespace
 					auto& other = any();
 					if (other.parent && !Engine::Under(&child, &other))
 						engine.Detach(other);
-				}) : Engine::Between{});
+				}) :
+																			  Engine::Between{});
 			};
 			const auto capture = [&] {
 				// An attach above on another thread reads the subtree again.
@@ -570,7 +571,8 @@ namespace
 						engine.Detach(object, random() % 2 ? Engine::Between(capture) : Engine::Between{}, random() % 2 ? Engine::Between([&] {
 							if (auto& parent = node(); &parent != from && !object.parent && !object.listed && !Engine::Under(&parent, &object))
 								engine.Attach(object, parent);
-						}) : Engine::Between{});
+						}) :
+																														  Engine::Between{});
 					}
 					break;
 				case 1:

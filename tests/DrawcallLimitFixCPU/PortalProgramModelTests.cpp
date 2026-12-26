@@ -42,7 +42,8 @@ namespace
 			p = RandomPlane(a_rng);
 		// Mostly every plane on; sometimes a partial mask or none (CopyMasked's turned-off set, a portal within 5 units).
 		const std::uint32_t pick = a_rng() % 8;
-		s.mask = pick == 0 ? 0u : pick == 1 ? (a_rng() & 0x3F) : 0x3Du;
+		s.mask = pick == 0 ? 0u : pick == 1 ? (a_rng() & 0x3F) :
+		                                      0x3Du;
 		return s;
 	}
 
@@ -294,17 +295,17 @@ namespace
 		const float c[3]{ 0, 0, 0 };
 		encode(4, true);
 		assert(Visible(words, 1, c, 1.0f, 0).visible == 0);
-		assert(Visible(words, 1, c, 1.0f, 1u << 11).visible == 1);                              // always-draw
-		assert(Visible(words, 1, c, 0.0f, 0).reason == Reason::kZeroRadius);                    // zero radius
-		assert(Visible(words, 1, c, 1.0f, 1u << 12).visible == 0);                              // preprocessed ignored in mode 4
-		assert(Visible(words, 2, c, 1.0f, 0).visible == -1);                                    // past the programs
+		assert(Visible(words, 1, c, 1.0f, 1u << 11).visible == 1);            // always-draw
+		assert(Visible(words, 1, c, 0.0f, 0).reason == Reason::kZeroRadius);  // zero radius
+		assert(Visible(words, 1, c, 1.0f, 1u << 12).visible == 0);            // preprocessed ignored in mode 4
+		assert(Visible(words, 2, c, 1.0f, 0).visible == -1);                  // past the programs
 		assert(Visible(words, kPortalNoProgram, c, 1.0f, 0).visible == -1);
 		encode(1, true);
 		assert(Visible(words, 1, c, 1.0f, 0).visible == 1);  // cull mode 1: untested
 		encode(2, true);
 		assert(Visible(words, 1, c, 1.0f, 0).visible == 0);  // cull mode 2
 		encode(0, true);
-		assert(Visible(words, 1, c, 1.0f, 1u << 12).visible == 1);               // preprocessed, shown
+		assert(Visible(words, 1, c, 1.0f, 1u << 12).visible == 1);                 // preprocessed, shown
 		assert(Visible(words, 1, c, 1.0f, (1u << 12) | (1u << 20)).visible == 0);  // preprocessed, hidden
 		encode(3, true);
 		assert(Visible(words, 1, c, 1.0f, 0).visible == 1);  // cull mode 3: the view alone

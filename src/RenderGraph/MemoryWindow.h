@@ -20,4 +20,3 @@ namespace RenderGraphMemory
 	 */
 	std::string ReportLine(std::size_t a_families, std::size_t a_names);
 }
-

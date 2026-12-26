@@ -19,27 +19,27 @@ struct PhysSkyOrgHandles
 // draws read the medium through these handles.
 #	define VIEW_ATMOSPHERE_ORG_HANDLES
 // Declares OrgHandle_<name> for each of Physical Sky's header resources from H, a PhysSkyOrgHandles.
-#	define PHYS_SKY_ORG_HANDLES(H)                                   \
-		static uint OrgHandle_TexTrLut = H.Textures[0].x;              \
-		static uint OrgHandle_TexSvLut = H.Textures[0].y;              \
-		static uint OrgHandle_TexApLut = H.Textures[0].z;              \
-		static uint OrgHandle_TexApShadow = H.Textures[0].w;           \
-		static uint OrgHandle_TexSkyTail = H.Textures[1].x;            \
-		static uint OrgHandle_TexVolCubeDepth = H.Textures[1].y;       \
-		static uint OrgHandle_MeanProfile = H.Textures[1].z;           \
-		static uint OrgHandle_TexDiskPhaseLut = H.Textures[1].w;       \
+#	define PHYS_SKY_ORG_HANDLES(H)                                     \
+		static uint OrgHandle_TexTrLut = H.Textures[0].x;               \
+		static uint OrgHandle_TexSvLut = H.Textures[0].y;               \
+		static uint OrgHandle_TexApLut = H.Textures[0].z;               \
+		static uint OrgHandle_TexApShadow = H.Textures[0].w;            \
+		static uint OrgHandle_TexSkyTail = H.Textures[1].x;             \
+		static uint OrgHandle_TexVolCubeDepth = H.Textures[1].y;        \
+		static uint OrgHandle_MeanProfile = H.Textures[1].z;            \
+		static uint OrgHandle_TexDiskPhaseLut = H.Textures[1].w;        \
 		static uint OrgHandle_TexLightningReflection = H.Textures[2].x; \
-		static uint OrgHandle_TexVolTr = H.Textures[2].y;              \
-		static uint OrgHandle_TexVolLum = H.Textures[2].z;             \
-		static uint OrgHandle_TexShadowVolume = H.Textures[2].w;       \
-		static uint OrgHandle_TexLightningChannels = H.Textures[3].x;  \
-		static uint OrgHandle_TexVolCubeTr = H.Textures[3].y;          \
-		static uint OrgHandle_TexVolCubeLum = H.Textures[3].z;         \
-		static uint OrgHandle_SampTr = H.Samplers.x;                   \
-		static uint OrgHandle_SampSv = H.Samplers.y;                   \
-		static uint OrgHandle_ViewAtmosphereLuminance = H.Medium.x;    \
+		static uint OrgHandle_TexVolTr = H.Textures[2].y;               \
+		static uint OrgHandle_TexVolLum = H.Textures[2].z;              \
+		static uint OrgHandle_TexShadowVolume = H.Textures[2].w;        \
+		static uint OrgHandle_TexLightningChannels = H.Textures[3].x;   \
+		static uint OrgHandle_TexVolCubeTr = H.Textures[3].y;           \
+		static uint OrgHandle_TexVolCubeLum = H.Textures[3].z;          \
+		static uint OrgHandle_SampTr = H.Samplers.x;                    \
+		static uint OrgHandle_SampSv = H.Samplers.y;                    \
+		static uint OrgHandle_ViewAtmosphereLuminance = H.Medium.x;     \
 		static uint OrgHandle_ViewAtmosphereTransmittance = H.Medium.y; \
-		static uint OrgHandle_ViewAtmosphereData = H.Medium.z;         \
+		static uint OrgHandle_ViewAtmosphereData = H.Medium.z;          \
 		static uint OrgHandle_TexMediumCloudDepth = H.Medium.w;
 #endif
 

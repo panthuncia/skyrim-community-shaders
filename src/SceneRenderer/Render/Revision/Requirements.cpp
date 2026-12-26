@@ -11,8 +11,8 @@
 
 #include <ORGModuleServices/ElasticCapacity.h>
 
-#include <numeric>
 #include <OpenRenderGraph/Host/HostAccess.h>
+#include <numeric>
 
 namespace SceneRenderer
 {

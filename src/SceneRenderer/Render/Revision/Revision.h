@@ -49,7 +49,7 @@ namespace SceneRenderer::Draws
 		// The same for DCLF's segments only, 0 for the others, whose builds do not invalidate DCLF's recordings.
 		SegmentBuilds dclfBuilds{};
 		rhi::DescriptorHeapHandle resourceHeap{}, samplerHeap{};
-		bool claims = false;       // !IndirectDraws::Failed
+		bool claims = false;                   // !IndirectDraws::Failed
 		std::uint32_t shadowRasterStates = 0;  // DrawPipelines::ShadowRasterStateCount
 		std::uint32_t shadowCandidates = 0;
 		std::vector<ShadowViewLayout> occlusionLayouts;

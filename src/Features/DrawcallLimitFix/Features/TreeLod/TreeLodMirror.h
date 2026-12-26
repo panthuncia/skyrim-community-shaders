@@ -12,10 +12,10 @@
 
 #include <winrt/base.h>
 
-#include "SceneRenderer/Gpu/MovedBuffers.h"
 #include "Features/DrawcallLimitFix/Features/TreeLod/TreeInstancesLayout.h"
-#include "RenderGraph/Async/EventQueue.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include "RenderGraph/Async/EventQueue.h"
+#include "SceneRenderer/Gpu/MovedBuffers.h"
 
 struct ID3D11Buffer;
 
@@ -31,7 +31,7 @@ namespace DCLF::Features::TreeLod
 	/** @brief A shape's mesh, as AddGroup's shape holds it. */
 	struct MeshSource
 	{
-		const void* key = nullptr;  // the BSGraphics::TriShape
+		const void* key = nullptr;                               // the BSGraphics::TriShape
 		winrt::com_ptr<ID3D11Buffer> vertexBuffer, indexBuffer;  // held from the hook on, and leased again after a move
 		std::uint64_t vertexDesc = 0;
 		std::uint32_t indexCount = 0;

@@ -21,12 +21,12 @@ namespace DCLF::Features::TreeWind
 {
 	namespace Address
 	{
-		inline constexpr Engine::Offset kTreeManager{ { 400330 }, { 514181 } };  // BSTreeManager*
+		inline constexpr Engine::Offset kTreeManager{ { 400330 }, { 514181 } };         // BSTreeManager*
 		inline constexpr Engine::Offset kTreeFirstMultiBound{ { 105606 }, { 98955 } };  // FUN_14147d640(tree node): its object (+0x118), its first child's AsMultiBoundNode (vfunc 0x30), or null
-		inline constexpr Engine::Offset kTreeWindFadeStart{ { 390974 }, { 513234 } };  // float: the tree wind fade start
-		inline constexpr Engine::Offset kTreeWindFadeEnd{ { 390975 }, { 513235 } };  // float: the tree wind fade end
+		inline constexpr Engine::Offset kTreeWindFadeStart{ { 390974 }, { 513234 } };   // float: the tree wind fade start
+		inline constexpr Engine::Offset kTreeWindFadeEnd{ { 390975 }, { 513235 } };     // float: the tree wind fade end
 		inline constexpr Engine::Offset kTreeWindTimerScale{ { 207170 }, { 259742 } };  // float: the tree wind timer scale
-		inline constexpr Engine::Offset kFrameSeconds{ { 410199 }, { 523660 } };  // float: the frame's seconds (GetSecondsPassed)
+		inline constexpr Engine::Offset kFrameSeconds{ { 410199 }, { 523660 } };        // float: the frame's seconds (GetSecondsPassed)
 	}
 
 	// TreeParams and WindTimers are per object, not the pipeline template's, which a zeroed per-object copy would clobber.
@@ -40,10 +40,10 @@ namespace DCLF::Features::TreeWind
 	 */
 	struct TreeStatic
 	{
-		float position[3]{};       // the node's world translate (+0xA0)
-		float leafFrequency = 1.0f;  // +0x160
+		float position[3]{};          // the node's world translate (+0xA0)
+		float leafFrequency = 1.0f;   // +0x160
 		float modelAmplitude = 0.0f;  // the tree form's +0xB0, read only while animated
-		float timer = 0.0f;          // the node's clock when listed: +0x164, +0x168, +0x15C
+		float timer = 0.0f;           // the node's clock when listed: +0x164, +0x168, +0x15C
 		float previousTimer = 0.0f;
 		float amplitude = 1.0f;
 		std::uint32_t generation = 0;  // new for every listing: the clock row takes the values above again
@@ -103,9 +103,9 @@ namespace DCLF::Features::TreeWind
 	/** @brief The frame's inputs to the tree clocks. */
 	struct TreeWindFrame
 	{
-		float deltaTime = 0.0f;  // the frame's seconds (GetSecondsPassed's global)
-		float camera[3]{};       // the game camera's world position (native renders take the drawn eye)
-		float windSpeed = 0.0f;  // the tree manager's +0x78
+		float deltaTime = 0.0f;     // the frame's seconds (GetSecondsPassed's global)
+		float camera[3]{};          // the game camera's world position (native renders take the drawn eye)
+		float windSpeed = 0.0f;     // the tree manager's +0x78
 		float maxDistance2 = 0.0f;  // its +0x80
 		float windMagnitude = 0.0f;
 		float fadeStart = 0.0f, fadeEnd = 0.0f;
@@ -115,7 +115,7 @@ namespace DCLF::Features::TreeWind
 	struct TreeWindFrameRow
 	{
 		std::uint32_t treeCount = 0, windSlot = 0, frame = 0;  // windSlot: the wind buffer this render writes (RenderSerial's parity)
-		std::uint32_t treeSeedsIndex = 0;  // the seeds pool's backing the frame reads (SeedsIndex)
+		std::uint32_t treeSeedsIndex = 0;                      // the seeds pool's backing the frame reads (SeedsIndex)
 		TreeWindFrame inputs{};
 		// The SRV of the clocks TreeWindCS last stepped while the bound clocks are a version it has not stepped (a growth's), or 0.
 		std::uint32_t carryIndex = 0;

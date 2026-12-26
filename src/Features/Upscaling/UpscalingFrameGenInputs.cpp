@@ -11,8 +11,8 @@
 #include "Features/HDRDisplay.h"
 #include "Features/Upscaling/FrameGenController.h"
 #include "Features/Upscaling/FramePresenter.h"
-#include "Features/Upscaling/UpscalingPasses.h"
 #include "Features/Upscaling/Streamline.h"
+#include "Features/Upscaling/UpscalingPasses.h"
 #include "State.h"
 #include "Utils/Game.h"
 
@@ -56,7 +56,7 @@ void Upscaling::PrepareFrameGeneration(ID3D11Resource* a_hudlessColor)
 	const auto fgMethod = GetFrameGenMethod();
 	if (!FrameGen::ActivePresenter().Surface().ready ||
 		(fgMethod == FrameGenMethod::kFSR &&
-		 !FrameGen::Controller::GetSingleton()->IsFSRPresenterReady())) {
+			!FrameGen::Controller::GetSingleton()->IsFSRPresenterReady())) {
 		Streamline::NoteFrameGenSkip("the presenter is not ready");
 		return;
 	}

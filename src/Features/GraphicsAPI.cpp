@@ -373,8 +373,9 @@ void GraphicsAPI::DrawSettings()
 		ImGui::PushTextWrapPos(0.0f);
 		ImGui::TextColored(theme.StatusPalette.Warning, "%s",
 			I18n::GetSingleton()->Format(TKEY("d3d12_fallback"), { { "reason", g_d3d12Fallback } },
-				"DirectX 12 was chosen, but it cannot run on this system ({reason}), so the game runs on Vulkan. DirectX 12 needs Windows 11, "
-				"or Windows 10 22H2 with its updates from September 2023 or later.").c_str());
+									"DirectX 12 was chosen, but it cannot run on this system ({reason}), so the game runs on Vulkan. DirectX 12 needs Windows 11, "
+									"or Windows 10 22H2 with its updates from September 2023 or later.")
+				.c_str());
 		ImGui::PopTextWrapPos();
 	} else if (g_d3d12Agility && boot == Mode::NativeD3D12) {
 		ImGui::PushTextWrapPos(0.0f);

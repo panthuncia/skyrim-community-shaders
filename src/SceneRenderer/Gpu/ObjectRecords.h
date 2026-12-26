@@ -41,12 +41,12 @@ namespace SceneRenderer::WriterPublish
 	/** @brief One geometry's published values. */
 	struct ObjectRecord
 	{
-		float transform[28]{};           // BindlessPlacement's world, previousWorld and bound
-		std::uint64_t seq = 0;           // the publish it is of, across all objects: whether it is older than a removal
-		std::uint32_t order = 0;         // the read it is of, of this geometry: the highest is the newest
-		PlacementRows::Turn turn;        // under billboards, whose unturned values transform holds then
-		bool moving = false;             // world differs from the previous world the draw uses
-		bool drawnIsWorld = false;       // the draw's previous world is the current one (LOD)
+		float transform[28]{};      // BindlessPlacement's world, previousWorld and bound
+		std::uint64_t seq = 0;      // the publish it is of, across all objects: whether it is older than a removal
+		std::uint32_t order = 0;    // the read it is of, of this geometry: the highest is the newest
+		PlacementRows::Turn turn;   // under billboards, whose unturned values transform holds then
+		bool moving = false;        // world differs from the previous world the draw uses
+		bool drawnIsWorld = false;  // the draw's previous world is the current one (LOD)
 		// The rate its values step at: Main for a main-thread write in a pass that runs no lane step, Lane otherwise (the lane's jobs,
 		// and the main thread's own lane work: projectiles, the sync point).
 		Simulation::Publication::Clock clock = Simulation::Publication::Clock::Lane;
@@ -58,11 +58,11 @@ namespace SceneRenderer::WriterPublish
 		static constexpr auto kFamily = Simulation::Publication::Family::Objects;
 		using Records = ankerl::unordered_dense::map<const RE::BSGeometry*, ObjectRecord>;
 		using Removed = ankerl::unordered_dense::map<const RE::BSGeometry*, std::uint64_t>;
-		std::shared_ptr<const Records> sealed;   // as of the last seal
-		std::shared_ptr<const Records> main;     // the main thread's records since the last seal (projectiles)
-		std::shared_ptr<const Removed> removed;  // geometries FrameValues stopped drawing since the last seal, with the publish order at removal
-		std::uint64_t version = 0;               // one more for every table made
-		std::uint64_t after = 0;                 // the version this table was made from
+		std::shared_ptr<const Records> sealed;                              // as of the last seal
+		std::shared_ptr<const Records> main;                                // the main thread's records since the last seal (projectiles)
+		std::shared_ptr<const Removed> removed;                             // geometries FrameValues stopped drawing since the last seal, with the publish order at removal
+		std::uint64_t version = 0;                                          // one more for every table made
+		std::uint64_t after = 0;                                            // the version this table was made from
 		std::shared_ptr<const std::vector<const RE::BSGeometry*>> changed;  // geometries whose record is new since `after`
 
 		/** @brief a_geometry's newest record, or null. */

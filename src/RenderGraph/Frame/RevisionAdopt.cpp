@@ -131,8 +131,9 @@ namespace RenderGraph::Frame::Revision
 				if (fresh || !replaced[i].old)
 					moved += fmt::format("{}{} ({} of {})", moved.empty() ? "" : ", ", *replaced[i].name, fresh, kept + fresh);
 			}
-			logger::info("[ORG] frame revision {}: NVIDIA D3D12 driver workaround, {} resources keep {} descriptor slots over {}, {} slots are new [{}]; "
-						 "waited {:.2f} ms for the submission thread and {:.2f} ms for the GPU, wrote the slots in {:.2f} ms",
+			logger::info(
+				"[ORG] frame revision {}: NVIDIA D3D12 driver workaround, {} resources keep {} descriptor slots over {}, {} slots are new [{}]; "
+				"waited {:.2f} ms for the submission thread and {:.2f} ms for the GPU, wrote the slots in {:.2f} ms",
 				a_revision.serial, made.size(), same, a_revision.layout ? fmt::format("the move to frame placement {} after a size change", a_revision.layout->Id()) : std::string("the size change"),
 				other, moved.empty() ? "none" : moved, waited.submissionMs, waited.gpuMs, waited.writeMs);
 		}

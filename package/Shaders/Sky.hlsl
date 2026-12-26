@@ -344,7 +344,7 @@ VS_INPUT SkyPullVertex(uint a_vertexID)
 	return input;
 }
 
-VS_OUTPUT main(uint a_vertexID: SV_VertexID)
+VS_OUTPUT main(uint a_vertexID : SV_VertexID)
 {
 	return SkyVertex(SkyPullVertex(a_vertexID));
 }
@@ -420,7 +420,6 @@ static float AlphaTestRefRS = SkyDraw.AlphaTestRef;
 #		define SampColorSampler SampBlendSampler
 #		include "ExponentialHeightFog/ExponentialHeightFog.hlsli"
 #	endif
-
 
 #	if defined(PHYSICAL_SKY)
 float GetPhysSkyCloudShadow(float3 viewDir, uint2 pxCoord)

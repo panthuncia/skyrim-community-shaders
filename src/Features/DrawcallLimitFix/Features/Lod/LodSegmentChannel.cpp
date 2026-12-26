@@ -1,12 +1,12 @@
 // The segment events' channel and component. The component copies each named shape's drawn ranges from the mirror
 // into Core's kept ranges, which the walk reads as one geometry slot per range.
 
-#include "SceneRenderer/Extensions/CoordinatorComponents.h"
-#include "SceneRenderer/Observe/Hooks.h"
-#include "SceneRenderer/Observe/ReportEvents.h"
 #include "Features/DrawcallLimitFix/Features/Lod/LodSegmentEvents.h"
 #include "Features/DrawcallLimitFix/Features/Lod/LodSegments.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include "SceneRenderer/Extensions/CoordinatorComponents.h"
+#include "SceneRenderer/Observe/Hooks.h"
+#include "SceneRenderer/Observe/ReportEvents.h"
 
 #include <memory>
 #include <span>

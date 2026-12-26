@@ -8,7 +8,7 @@ namespace SceneRenderer::Scene
 	struct CoordinatorShading
 	{
 		std::vector<ShadingItem> shadingNamed;
-		bool shadingNamedAll = false;  // NameShadingEvents named every slot once
+		bool shadingNamedAll = false;               // NameShadingEvents named every slot once
 		Extensions::EmissiveScale shadingEmissive;  // what the named slots' emissive colours are scaled by
 		struct ShadingStats
 		{

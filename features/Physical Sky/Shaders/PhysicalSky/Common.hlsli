@@ -702,7 +702,7 @@ ORG_HEADER_SRV(Texture2D<float4>, TexSkyTail, 66)
 #if defined(CS_ORG_BINDLESS) && defined(PS_CLOUD_TRANSPORT_EXTERN)
 	static Texture2D<float4> TexCloudDiffuseTransport = ResourceDescriptorHeap[OrgHandle_TexCloudDiffuseTransport];
 #else
-	Texture2D<float4> TexCloudDiffuseTransport : register(t70);
+Texture2D<float4> TexCloudDiffuseTransport : register(t70);
 #endif
 	float3 GetCloudDiffuseTransmittance(float3 worldPosAbs)
 	{
@@ -713,8 +713,8 @@ ORG_HEADER_SRV(Texture2D<float4>, TexSkyTail, 66)
 		if (lowThickness <= 0.0)
 			return 1.0;
 #else
-		if (!data.enableVolumetricClouds || data.volCloudLowThickness <= 0.0)
-			return 1.0;
+	if (!data.enableVolumetricClouds || data.volCloudLowThickness <= 0.0)
+		return 1.0;
 #endif
 		const float4 transport = TexCloudDiffuseTransport.Load(int3(0, 1, 0));
 		if (transport.w == 0.0)
@@ -744,15 +744,15 @@ ORG_HEADER_SRV(Texture2D<float4>, TexSkyTail, 66)
 		SharedData::PhysSkyData data = SharedData::physSkyData;
 		float3 transmittance = 1.0;
 
-#if defined(CS_ORG_BINDLESS)
+#	if defined(CS_ORG_BINDLESS)
 		// One relational test: an early return behind an || with a negation miscompiles on AMD RDNA2.
 		const float lowThickness = data.enableVolumetricClouds ? data.volCloudLowThickness : 0.0;
 		if (lowThickness <= 0.0)
 			return transmittance;
-#else
+#	else
 		if (!data.enableVolumetricClouds || data.volCloudLowThickness <= 0)
 			return transmittance;
-#endif
+#	endif
 
 		float3 posRelative = worldPosAbs;
 		posRelative.z -= data.zBottom;

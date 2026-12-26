@@ -4,9 +4,9 @@
 // Self-contained because features include it.
 
 // volk must precede every Vulkan header in this translation unit (Main/Resources.h first).
-#include "SceneRenderer/Render/Main/Resources.h"
 #include "SceneRenderer/Gpu/Pipelines/DrawPipelines.h"
 #include "SceneRenderer/Render/Main/FrameLayout.h"
+#include "SceneRenderer/Render/Main/Resources.h"
 #include "SceneRenderer/Render/Payload/Versioned.h"
 #include "SceneRenderer/Render/Revision/Epochs.h"
 

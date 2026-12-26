@@ -1,8 +1,8 @@
 // The texture transforms pool's stats line (CS_DCLF_STATS), called by the frame's producer.
 
 #include "Features/DrawcallLimitFix/Features/TextureTransforms/TextureTransformsPool.h"
-#include "SceneRenderer/Observe/Observation.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include "SceneRenderer/Observe/Observation.h"
 
 namespace DCLF::Features::TextureTransforms
 {
@@ -36,10 +36,11 @@ namespace DCLF::Features::TextureTransforms
 			const auto per = [](std::uint64_t a_sum, std::uint64_t a_count) { return a_count ? static_cast<double>(a_sum) / static_cast<double>(a_count) : 0.0; };
 			logger::info("[DCLF] texture transforms' game half: {} frame starts, {} kept the last values (no lane step since), {:.0f} entries read a frame start", starts,
 				kept, per(entriesRead, starts));
-			logger::info("[DCLF] frame values' texture transforms: {} frames; a frame {:.0f} material rows sampled, {:.1f} changed (scrolled) and sent, {} unread "
-						 "(refused leases, a producer a frame behind); of them frame variables {:.0f} sampled, {:.1f} changed; lists built {} ({:.0f} entries, "
-						 "{:.0f} frame variables; a build left out {:.0f} unpacked, {:.0f} without TexcoordOffset or a frame variable, {:.0f} free slots, {:.0f} stale), "
-						 "carried {} ({:.0f} entries, {} main payloads without one{}), installed {} ({:.0f} entries, {} none)",
+			logger::info(
+				"[DCLF] frame values' texture transforms: {} frames; a frame {:.0f} material rows sampled, {:.1f} changed (scrolled) and sent, {} unread "
+				"(refused leases, a producer a frame behind); of them frame variables {:.0f} sampled, {:.1f} changed; lists built {} ({:.0f} entries, "
+				"{:.0f} frame variables; a build left out {:.0f} unpacked, {:.0f} without TexcoordOffset or a frame variable, {:.0f} free slots, {:.0f} stale), "
+				"carried {} ({:.0f} entries, {} main payloads without one{}), installed {} ({:.0f} entries, {} none)",
 				lineFrames, lineEntries / n, lineChanged / n, lineRefused, lineVariables / n, lineVariablesChanged / n, built, per(builtEntries, built),
 				per(builtVariables, built), per(unpacked, built), per(noTexcoord, built), per(freeSlot, built), per(stale, built), published,
 				per(publishedEntries, published), publishedNone, publishedNone ? " <- LIST LOST" : "", adopted, per(adoptedEntries, adopted), adoptedNone);

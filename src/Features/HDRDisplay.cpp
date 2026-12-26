@@ -7,15 +7,14 @@
 
 #include "Buffer.h"
 #include "Effects11.h"
+#include "EnginePorts/Targets/EngineTargets.h"
+#include "EnginePorts/Tripwire/Tripwire.h"
 #include "Features/HDRDisplay/HDRDisplayPasses.h"
 #include "Globals.h"
 #include "I18n/I18n.h"
 #include "LinearLighting.h"
 #include "Menu.h"
-#include "Utils/VersionedRelocation.h"
 #include "PostProcessing.h"
-#include "EnginePorts/Targets/EngineTargets.h"
-#include "EnginePorts/Tripwire/Tripwire.h"
 #include "RenderGraph/Frame/Variables.h"
 #include "RenderGraph/Native/Native.h"
 #include "RenderGraph/Native/PluginPresents.h"
@@ -27,6 +26,7 @@
 #include "Upscaling/PresentationRevision.h"
 #include "Util.h"
 #include "Utils/NativeHooks.h"
+#include "Utils/VersionedRelocation.h"
 #include "Utils/Wine.h"
 #include <algorithm>
 #include <dxgi1_4.h>
@@ -283,15 +283,16 @@ void HDRDisplay::DiagnoseHostHdr()
 		hostHdr = HostHdr::kGamescopeSdr;
 	else if (wine.display == Util::Wine::Display::kX11)
 		hostHdr = wine.waylandRequested ? HostHdr::kWaylandUnreachable : wine.waylandSession ? HostHdr::kX11OnWaylandDesktop :
-		                                                                                         HostHdr::kX11Desktop;
+		                                                                                       HostHdr::kX11Desktop;
 	else if (wine.display == Util::Wine::Display::kWayland)
 		hostHdr = HostHdr::kWaylandNoHdr10;
 	else
 		hostHdr = HostHdr::kUnknown;
 	const char* display = wine.display == Util::Wine::Display::kX11 ? "X11" : wine.display == Util::Wine::Display::kWayland ? "Wayland" :
-	                                                                                                                         "unknown";
-	logger::info("[HDR] Wine {} on {}: display server {}, WINE_GRAPHICS_DRIVER wayland {}, Wayland session {} ({}), gamescope {}, snap {}, "
-				 "swap chain HDR10 {}",
+	                                                                                                                          "unknown";
+	logger::info(
+		"[HDR] Wine {} on {}: display server {}, WINE_GRAPHICS_DRIVER wayland {}, Wayland session {} ({}), gamescope {}, snap {}, "
+		"swap chain HDR10 {}",
 		wine.version, wine.host, display, wine.waylandRequested, wine.waylandSession, wine.waylandSocket.empty() ? "-" : wine.waylandSocket,
 		wine.gamescope, wine.snap, hdr10 ? (*hdr10 ? "yes" : "no") : "unknown");
 	logger::info("[HDR] {}", HostHdrMessage());
@@ -654,7 +655,6 @@ void HDRDisplay::LoadSettings(json& o_json)
 		pendingAutoDetect = true;
 		logger::info("[HDR] Auto-detection not yet run - deferring to SetupResources");
 	}
-
 }
 
 void HDRDisplay::RestoreDefaultSettings()

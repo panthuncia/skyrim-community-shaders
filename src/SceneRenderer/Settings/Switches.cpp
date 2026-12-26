@@ -23,10 +23,10 @@ namespace SceneRenderer
 		// Which values narrow a feature, as its reader interprets them.
 		enum class Reduced : std::uint8_t
 		{
-			Never,       // not a feature
-			UnlessOne,   // on when unset or "1"
-			Zero,        // off only with "0"
-			Cull,        // "off" and "frustum" narrow it
+			Never,      // not a feature
+			UnlessOne,  // on when unset or "1"
+			Zero,       // off only with "0"
+			Cull,       // "off" and "frustum" narrow it
 		};
 
 		struct Entry
@@ -95,7 +95,7 @@ namespace SceneRenderer
 			std::array<std::string, static_cast<std::size_t>(Switch::Count)> value;
 			std::array<bool, static_cast<std::size_t>(Switch::Count)> enabled{};
 			std::array<Kind, static_cast<std::size_t>(Switch::Count)> kind{};  // from the switch table
-			std::vector<std::string> unknown;  // CS_DCLF_* names set in the file or environment that no row names
+			std::vector<std::string> unknown;                                  // CS_DCLF_* names set in the file or environment that no row names
 		};
 
 		const Values& Read()
@@ -150,7 +150,7 @@ namespace SceneRenderer
 
 		/** @brief Calls a_row for the features' rows anchored at a_name, each surrounded by the rows anchored at it in turn. a_listed marks those listed. */
 		template <class Row>
-		void ListAnchoredAt(Row& a_row, std::vector<std::uint8_t>& a_listed, std::string Registered::*a_anchor, std::string_view a_name)
+		void ListAnchoredAt(Row& a_row, std::vector<std::uint8_t>& a_listed, std::string Registered::* a_anchor, std::string_view a_name)
 		{
 			const auto& registered = RegisteredSwitches();
 			for (std::size_t i = 0; i < registered.size(); ++i)
@@ -218,14 +218,15 @@ namespace SceneRenderer
 		// Its anchor may be a switch a later feature registers, so CheckSwitchAnchors checks it at the end.
 		if (!a_switch.before.empty() && !a_switch.after.empty())
 			::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{}'s switch {} is listed before {} and after {}", a_feature, a_switch.name, a_switch.before,
-				a_switch.after));
+														   a_switch.after));
 		auto& entry = registered.emplace_back();
 		entry.name = a_switch.name;
 		entry.description = a_switch.description;
 		entry.after = a_switch.after;
 		entry.before = a_switch.before;
 		entry.kind = static_cast<Kind>(a_switch.kind);
-		entry.reduced = a_switch.reduced == Api::SwitchReduced::UnlessOne ? Reduced::UnlessOne : a_switch.reduced == Api::SwitchReduced::Zero ? Reduced::Zero : Reduced::Never;
+		entry.reduced = a_switch.reduced == Api::SwitchReduced::UnlessOne ? Reduced::UnlessOne : a_switch.reduced == Api::SwitchReduced::Zero ? Reduced::Zero :
+		                                                                                                                                        Reduced::Never;
 		entry.value = ::Switches::Value(entry.name);
 		entry.enabled = entry.value == "1";
 		return { static_cast<std::uint32_t>(registered.size() - 1) };
@@ -259,7 +260,7 @@ namespace SceneRenderer
 			const auto& entry = registered[i];
 			if (!listed[i] && (!entry.after.empty() || !entry.before.empty()))
 				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("the switch {} is listed {} {}, which no switch is (or its anchors loop)", entry.name,
-					entry.after.empty() ? "before" : "after", entry.after.empty() ? entry.before : entry.after));
+															   entry.after.empty() ? "before" : "after", entry.after.empty() ? entry.before : entry.after));
 		}
 		featureSwitchesRegistered.store(true, std::memory_order_release);
 	}

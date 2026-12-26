@@ -5,6 +5,7 @@
 // volk must precede every Vulkan header in this translation unit.
 #include <rhi_interop_vulkan.h>
 
+#include "EnginePorts/Targets/EngineTargetSet.h"
 #include "EnginePorts/Textures/GpuTextures.h"
 #include "Features/DynamicCubemaps.h"
 #include "Features/DynamicCubemaps/DynamicCubemapsPasses.h"
@@ -20,9 +21,8 @@
 #include "Features/ViewAtmosphere/ViewAtmosphereVolume.h"
 #include "Globals.h"
 #include "RenderGraph/AnchorPasses.h"
-#include "RenderGraph/Fatal.h"
 #include "RenderGraph/ComputeProgram.h"
-#include "EnginePorts/Targets/EngineTargetSet.h"
+#include "RenderGraph/Fatal.h"
 #include "RenderGraph/Frame/Declare.h"
 #include "RenderGraph/Frame/Observed.h"
 #include "RenderGraph/FrameAnchors.h"
@@ -37,8 +37,8 @@
 #include "Utils/Logging.h"
 
 #include <OpenRenderGraph/Host/HostAccess.h>
-#include <Render/PassBuilders.h>
 #include <Render/LatchBlock.h>
+#include <Render/PassBuilders.h>
 #include <RenderPasses/Base/TypedRenderGraphPass.h>
 #include <Resources/Buffers/Buffer.h>
 
@@ -213,7 +213,7 @@ struct ViewAtmospherePasses::Impl
 	RenderGraph::Frame::Observed<CompositeSeen> observed{ "ViewAtmosphere.Composite" };
 	std::optional<CompositeRun> pendingRun;
 	std::uint64_t compositeFrame = UINT64_MAX;  // the render frame (FrameClock) the composite last ran in
-	bool reportedRun = false;  // the first run's inputs are logged once
+	bool reportedRun = false;                   // the first run's inputs are logged once
 	// The parameters Prepass staged. The commit clears what the registration the run executes does not bind.
 	ViewAtmosphere::Parameters frameParameters{};
 	// What the medium's last commit wrote. The composite runs later in the frame, in another run with a latch region of its own.
@@ -369,8 +369,9 @@ struct ViewAtmospherePasses::Impl
 		};
 		a_client.executed = [this](const FrameAnchors::Point&) { volume.Executed(); };
 		if (const auto& v = a_key.volume)
-			logger::info("[ORG] Atmosphere and Fog: the medium with the shared volume for the next revision (shadow map {}, engine shadows {}, terrain {}, "
-						 "cloud layer {}, clouds {}, local shadows {}, IBL {}, probes {}, environment {})",
+			logger::info(
+				"[ORG] Atmosphere and Fog: the medium with the shared volume for the next revision (shadow map {}, engine shadows {}, terrain {}, "
+				"cloud layer {}, clouds {}, local shadows {}, IBL {}, probes {}, environment {})",
 				v->shadowMap ? "imported" : "none", v->engineShadows ? "imported" : "none", v->terrain.empty() ? "none" : v->terrain,
 				v->cloudLayer.empty() ? "none" : v->cloudLayer, v->clouds, v->localShadows, v->ibl, v->probes, v->environment);
 		else
@@ -693,9 +694,9 @@ void ViewAtmospherePasses::CompositeAfterWater()
 	// PostWaterComposite is on for this frame, so the frame has no fog where this did not run.
 	if (!result) {
 		static Util::ReasonLog s_missed("[ORG] Atmosphere and Fog: the post-water composite did not run this frame, though PostWaterComposite is on");
-		s_missed.Report(result.status == FrameAnchors::RunStatus::Idle ? "idle (the schedule does not hold it)" :
-		                result.status == FrameAnchors::RunStatus::Refused ? "refused" :
-		                                                                     "its epoch failed");
+		s_missed.Report(result.status == FrameAnchors::RunStatus::Idle    ? "idle (the schedule does not hold it)" :
+						result.status == FrameAnchors::RunStatus::Refused ? "refused" :
+																			"its epoch failed");
 	}
 }
 
@@ -728,4 +729,3 @@ void ViewAtmospherePasses::ClearShaderCache()
 	if (impl)
 		impl->programReloads.Observe(++impl->reloads);
 }
-

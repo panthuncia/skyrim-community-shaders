@@ -41,8 +41,8 @@ namespace CloudInputs
 		// TexVoxelModeling0..7 (t60..t67) and TexVoxelDistance0..7 (t68..t75), Texture2DArray: VoxelCloudManager's bindings.
 		std::array<FrameAnchors::Texture, 8> voxelModeling;
 		std::array<FrameAnchors::Texture, 8> voxelDistance;
-		FrameAnchors::Texture voxelLighting;   // t85 TexVoxelLighting / u0 RWVoxelLighting, Texture2DArray, written by the clouds client
-		FrameAnchors::Texture voxelNoise;      // t76 NoiseVoxel, 3D, with the voxel noise setting
+		FrameAnchors::Texture voxelLighting;  // t85 TexVoxelLighting / u0 RWVoxelLighting, Texture2DArray, written by the clouds client
+		FrameAnchors::Texture voxelNoise;     // t76 NoiseVoxel, 3D, with the voxel noise setting
 
 		bool operator==(const Inputs&) const = default;
 	};
@@ -53,4 +53,3 @@ namespace CloudInputs
 	*/
 	bool Gather(const PhysicalSky& a_feature, Inputs& a_out);
 }
-

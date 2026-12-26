@@ -3,10 +3,10 @@
 #include "SceneRenderer/Shading/MaterialSources.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/Extensions/MaterialPorts.h"
-#include "SceneRenderer/Extensions/Materials.h"
 #include "SceneRenderer/Extensions/MaterialWrites.h"
-#include "SceneRenderer/Shading/MaterialPort.h"
+#include "SceneRenderer/Extensions/Materials.h"
 #include "SceneRenderer/Shading/LightingConstants.h"
+#include "SceneRenderer/Shading/MaterialPort.h"
 
 #include "RenderGraph/Async/EventQueue.h"
 #include "SceneRenderer/Scene/SceneWake.h"

@@ -2,10 +2,10 @@
 
 // The scene observers registered by SceneInstall.cpp, and what one observer shares with another.
 
-#include "SceneView.h"
+#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "SceneRenderer/Observe/Hooks.h"
 #include "SceneRenderer/Observe/Observation.h"
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include "SceneView.h"
 
 #include <utility>
 

@@ -1,12 +1,12 @@
 #pragma once
 
-#include "RenderGraph/Native/Native.h"
 #include "RenderGraph/Frame/SegmentId.h"
 #include "RenderGraph/FrameClock.h"
+#include "RenderGraph/Native/Native.h"
 
-#include <d3d11.h>
 #include <chrono>
 #include <cstdint>
+#include <d3d11.h>
 #include <filesystem>
 #include <functional>
 #include <memory>
@@ -65,15 +65,15 @@ public:
 	*  segment and includes it in its revision. */
 	enum class Segment : std::uint32_t
 	{
-		ZPrepass,      // Drawcall Limit Fix's depth, inside Main::RenderDepth after the world's depth draws, before kPOST_ZPREPASS_COPY
-		MainOpaque,    // Drawcall Limit Fix's colour, where the main pass's opaque batches end
-		ShadowView,    // Drawcall Limit Fix's shadow casters, inside one shadow view's draw
-		SkyOcclusion,  // Drawcall Limit Fix's variant of Skylighting's occlusion map
-		Reflection,    // Drawcall Limit Fix's water reflection faces, after the engine's face render (TESWaterReflections::Update)
-		Forward, // Drawcall Limit Fix's forward epoch: blended Lighting, at the engine's blended draw after the composite
-		FirstPersonDepth, // Drawcall Limit Fix's first-person depth, at RenderDepth's first-person draw, before kPOST_ZPREPASS_COPY
-		FirstPerson, // Drawcall Limit Fix's first-person colour, at Main::RenderFirstPersonView's accumulator render
-		TerrainBake,   // Drawcall Limit Fix's land for Extended Materials' terrain virtual texture, after its depth, in frames that bake pages
+		ZPrepass,          // Drawcall Limit Fix's depth, inside Main::RenderDepth after the world's depth draws, before kPOST_ZPREPASS_COPY
+		MainOpaque,        // Drawcall Limit Fix's colour, where the main pass's opaque batches end
+		ShadowView,        // Drawcall Limit Fix's shadow casters, inside one shadow view's draw
+		SkyOcclusion,      // Drawcall Limit Fix's variant of Skylighting's occlusion map
+		Reflection,        // Drawcall Limit Fix's water reflection faces, after the engine's face render (TESWaterReflections::Update)
+		Forward,           // Drawcall Limit Fix's forward epoch: blended Lighting, at the engine's blended draw after the composite
+		FirstPersonDepth,  // Drawcall Limit Fix's first-person depth, at RenderDepth's first-person draw, before kPOST_ZPREPASS_COPY
+		FirstPerson,       // Drawcall Limit Fix's first-person colour, at Main::RenderFirstPersonView's accumulator render
+		TerrainBake,       // Drawcall Limit Fix's land for Extended Materials' terrain virtual texture, after its depth, in frames that bake pages
 		// The CS stages' epochs, one per RenderGraph::Frame::SegmentId in that order.
 		Declared,
 		Count = Declared + RenderGraph::Frame::kSegments
@@ -158,9 +158,9 @@ public:
 	/** @brief What TryExecuteEpoch did. */
 	enum class EpochResult : std::uint8_t
 	{
-		Submitted,    // the epoch was submitted
-		Skipped, // a revision-driven epoch ran more often since Present than it has published copies. Nothing failed
-		Stopped,  // inactive
+		Submitted,  // the epoch was submitted
+		Skipped,    // a revision-driven epoch ran more often since Present than it has published copies. Nothing failed
+		Stopped,    // inactive
 	};
 
 	/** @brief ExecuteEpoch, telling a skipped run from a failure. */
@@ -349,7 +349,7 @@ public:
 		std::uint32_t driverVersion = 0;  // as the API reports it
 		std::string driver;               // the driver version, decoded
 		std::uint32_t apiVersion = 0;
-		float timestampPeriodNs = 0.0f;  // Vulkan's limit: nanoseconds per timestamp tick
+		float timestampPeriodNs = 0.0f;          // Vulkan's limit: nanoseconds per timestamp tick
 		std::uint64_t dedicatedVideoMemory = 0;  // D3D12's adapter description; 0 on Vulkan
 	};
 	/** @brief The graph device's description. Any thread. */
@@ -394,11 +394,11 @@ private:
 	std::unique_ptr<Impl> impl;
 	std::string gpuTimingSummary;
 	EpochCpuTotals epochTotals;
-	std::uint64_t buildPoints = 0;  // BuildIfRequested's calls
-	std::uint64_t buildPointsAtSeal = 0;  // buildPoints at the last SealPresented
+	std::uint64_t buildPoints = 0;                  // BuildIfRequested's calls
+	std::uint64_t buildPointsAtSeal = 0;            // buildPoints at the last SealPresented
 	std::uint64_t pipelineGenerationPublished = 0;  // the registry's newest generation its Service published. Render thread
 	std::uint64_t pipelineGenerationRaised = 0;     // the last ShaderGeneration that ServicePipelineReload wrote. Render thread
-	double reloadProgressLoggedAt = 0.0;           // the running reload's age at its last progress line. Render thread
+	double reloadProgressLoggedAt = 0.0;            // the running reload's age at its last progress line. Render thread
 	std::uint64_t definesRevisionSeen = 0;          // State's defines revision at ServicePipelineReload's last call. Render thread
 	bool attempted = false;
 	FrameConfig frameConfig;  // ConfigureFrame's (frameConfigured)

@@ -92,14 +92,14 @@ void Skin::Capture(Snapshot::Builder& a_builder)
 
 bool Skin::RegisterHolders()
 {
-	Snapshot::Holders::Register({ .name = "Skin.Geometries", .bound = Snapshot::Holders::Bound::World, .side = Snapshot::Holders::Side::Any,
-		.count = [] {
-			auto* skin = GetSingleton();
-			const std::scoped_lock lock(skin->mutex);
-			return Snapshot::Holders::Count{ .items = skin->geometries.size() };
-		},
+	Snapshot::Holders::Register({ .name = "Skin.Geometries", .bound = Snapshot::Holders::Bound::World, .side = Snapshot::Holders::Side::Any, .count = [] {
+									 auto* skin = GetSingleton();
+									 const std::scoped_lock lock(skin->mutex);
+									 return Snapshot::Holders::Count{ .items = skin->geometries.size() };
+								 },
 		.holds = "a skin surface Skin resolved a material for: its geometry and property references",
-		.end = &Skin::LeaveWorld, .order = Snapshot::Holders::EndOrder::Skin });
+		.end = &Skin::LeaveWorld,
+		.order = Snapshot::Holders::EndOrder::Skin });
 	return true;
 }
 

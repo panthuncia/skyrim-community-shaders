@@ -3,8 +3,8 @@
 // volk must precede every Vulkan header in this translation unit.
 #include <rhi_interop_vulkan.h>
 
-#include "Utils/Zones.h"
 #include "SceneRenderer/EngineAccess/Family/EngineDrawProgram.h"
+#include "Utils/Zones.h"
 
 #include "EnginePorts/Pipeline/Descriptions.h"
 #include "EnginePorts/Pipeline/StateConversion.h"
@@ -22,8 +22,8 @@
 #include <charconv>
 #include <filesystem>
 #include <format>
-#include <functional>
 #include <fstream>
+#include <functional>
 #include <map>
 #include <mutex>
 #include <optional>
@@ -360,9 +360,9 @@ namespace SceneRenderer::Family
 		// Rebuilds with the defines as they are now (RebuildAll). The entry draws until its rebuild is done, then the rebuild takes its
 		// place. A failed rebuild leaves the entry drawing its previous program.
 		std::map<ProgramKey, Build> rebuilds;
-		std::atomic<bool> stale{ false };  // RebuildAll asked for rebuilds, posted on the render thread at the next Get or Epoch
-		std::atomic<bool> rebuilding{ false };  // rebuilds is not empty
-		std::atomic<std::uint64_t> epoch{ 0 };  // see EngineDrawPrograms::Epoch
+		std::atomic<bool> stale{ false };               // RebuildAll asked for rebuilds, posted on the render thread at the next Get or Epoch
+		std::atomic<bool> rebuilding{ false };          // rebuilds is not empty
+		std::atomic<std::uint64_t> epoch{ 0 };          // see EngineDrawPrograms::Epoch
 		std::atomic<std::uint64_t> stillBuilding{ 0 };  // draws that found their program still building
 		// Each stage request is compiled or queued once.
 		std::mutex stageMutex;
@@ -458,8 +458,7 @@ namespace SceneRenderer::Family
 				auto program = ProgramsDetail::Load(desc);
 				if (program && Manifest::Get().Add(tag, key))
 					ProgramsDetail::Post([] { Manifest::Get().Save(); });
-				return program;
-			}, false);
+				return program; }, false);
 		}
 
 		/**
@@ -483,8 +482,7 @@ namespace SceneRenderer::Family
 				}
 				if (onFailure)
 					onFailure(failure->why);
-				return failure;
-			}, false);
+				return failure; }, false);
 			return { std::move(slot), std::move(failure) };
 		}
 
@@ -514,8 +512,9 @@ namespace SceneRenderer::Family
 				rebuilding.store(true, std::memory_order_release);
 			}
 			epoch.fetch_add(1, std::memory_order_acq_rel);
-			logger::info("[DCLF] {}: {} programs rebuild on the program service with the current shader defines; each draws with its previous "
-						 "program until then",
+			logger::info(
+				"[DCLF] {}: {} programs rebuild on the program service with the current shader defines; each draws with its previous "
+				"program until then",
 				family, keys.size());
 		}
 

@@ -165,9 +165,9 @@ namespace RenderGraph::Frame::Revision
 	*/
 	struct Fragment
 	{
-		std::shared_ptr<const void> value;  // the source's. The source owns it: a drop hands it back
-		std::uint64_t serial = 0;           // for the logs
-		std::uint64_t buffersSerial = 0;    // the serial of the source's own buffer set its recordings name, 0 without one
+		std::shared_ptr<const void> value;                // the source's. The source owns it: a drop hands it back
+		std::uint64_t serial = 0;                         // for the logs
+		std::uint64_t buffersSerial = 0;                  // the serial of the source's own buffer set its recordings name, 0 without one
 		std::uint64_t frameVersions = kAnyFrameVersions;  // the FragmentVersions serial its recordings named
 		// The build each of its epochs' recordings is of: (epoch, build generation). Each must be the attached or the staged one at
 		// its adoption. Staged ones attach with it.

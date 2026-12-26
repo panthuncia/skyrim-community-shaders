@@ -7,7 +7,6 @@
 // The globals are SE/AE pairs, matched in Ghidra by the order of their references in each SE/AE function pair.
 // SE is untested at runtime.
 
-#include "Globals.h"
 #include "Compat/LocalMapUpgrade.h"
 #include "EnginePorts/ImageSpace/ChainSteps.h"
 #include "EnginePorts/ImageSpace/Core.h"
@@ -21,13 +20,14 @@
 #include "EnginePorts/ImageSpace/StartSteps.h"
 #include "EnginePorts/ImageSpace/Steps.h"
 #include "EnginePorts/ImageSpace/WorldSteps.h"
-#include "RenderGraph/Native/Native.h"
-#include "RenderGraph/Native/WorldPass.h"
 #include "EnginePorts/Skeleton/SkeletonSites.h"
 #include "EnginePorts/Tripwire/Tripwire.h"
+#include "Globals.h"
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/Frame/FrameDriver.h"
 #include "RenderGraph/Frame/Variables.h"
+#include "RenderGraph/Native/Native.h"
+#include "RenderGraph/Native/WorldPass.h"
 #include "Snapshot/FrameCamera.h"
 #include "Snapshot/Publication.h"
 #include "State.h"
@@ -53,18 +53,18 @@ namespace RenderGraph::Engine::ImageSpace
 			// 0x141aba790, 770, 780, 760: the mask downsample's four taps, in the order the reflections pass copies them.
 			constexpr std::array<std::array<float, 4>, 4> kSsrMaskTaps{ { { -1.0f, -1.0f, 0.25f, 0.0f }, { -1.0f, 1.0f, 0.25f, 0.0f }, { 1.0f, -1.0f, 0.25f, 0.0f },
 				{ 1.0f, 1.0f, 0.25f, 0.0f } } };
-			constexpr std::uint32_t kSsrMaskGrid = 1024;          // the compute mask downsample's (width * 4 + 0x3FF) >> 10
-			constexpr float kSaoAngle = 7.3145906e-10f;           // 0x141abd0b0: pi / 2^32, a random 32-bit number to an angle
-			constexpr float kSaoProjection = -2.0f;               // 0x1417e5604
-			constexpr float kSaoRadiusScale = 100.0f;             // 0x141ad2954
-			constexpr float kSaoPowerExponent = 6.0f;             // 0x141ad28bc
-			constexpr float kSaoDepthScale = 0.01f;               // 0x141ad2818
-			constexpr float kSaoMinifyHalf = 0.5f;                // 0x141ad285c
-			constexpr float kSunLength = 1.0e-6f;                 // 0x141ad27f8
+			constexpr std::uint32_t kSsrMaskGrid = 1024;                                 // the compute mask downsample's (width * 4 + 0x3FF) >> 10
+			constexpr float kSaoAngle = 7.3145906e-10f;                                  // 0x141abd0b0: pi / 2^32, a random 32-bit number to an angle
+			constexpr float kSaoProjection = -2.0f;                                      // 0x1417e5604
+			constexpr float kSaoRadiusScale = 100.0f;                                    // 0x141ad2954
+			constexpr float kSaoPowerExponent = 6.0f;                                    // 0x141ad28bc
+			constexpr float kSaoDepthScale = 0.01f;                                      // 0x141ad2818
+			constexpr float kSaoMinifyHalf = 0.5f;                                       // 0x141ad285c
+			constexpr float kSunLength = 1.0e-6f;                                        // 0x141ad27f8
 			constexpr std::array<float, 4> kNoFogRange{ 5000000.0f, 0.1f, 1.0f, 0.0f };  // 0x141abbf40: fog with equal near and far
-			constexpr float kSparkleNoiseDensity = -0.5f;         // 0x141ad2acc
-			constexpr float kSsrCompositeScale = 0.8f;            // 0x141ad2868
-			constexpr float kWaterMoveScale = 0.025f;             // 0x14189eac8
+			constexpr float kSparkleNoiseDensity = -0.5f;                                // 0x141ad2acc
+			constexpr float kSsrCompositeScale = 0.8f;                                   // 0x141ad2868
+			constexpr float kWaterMoveScale = 0.025f;                                    // 0x14189eac8
 
 			/** @brief The reflections pass's and RenderSSAO's settings: the snapshot's. */
 			WorldSettings WorldSettingsNow()
@@ -184,9 +184,9 @@ namespace RenderGraph::Engine::ImageSpace
 			struct SsaoInputs
 			{
 				float nearZ = 0, farZ = 0, frustumX = 1, frustumY = 1;  // frustumX = 2 / (right - left), frustumY = 2 / (top - bottom)
-				std::uint32_t width = 0, height = 0;  // kMAIN
-				std::uint32_t levels = 0, engineLevels = 0;  // the levels the world draws (WorldSaoLevels), and the engine's count
-				std::uint32_t cameraWidth = 0, cameraHeight = 0;  // kSAO_CAMERAZ's, which native may scale up (NativeCameraZExtent)
+				std::uint32_t width = 0, height = 0;                    // kMAIN
+				std::uint32_t levels = 0, engineLevels = 0;             // the levels the world draws (WorldSaoLevels), and the engine's count
+				std::uint32_t cameraWidth = 0, cameraHeight = 0;        // kSAO_CAMERAZ's, which native may scale up (NativeCameraZExtent)
 				bool contrastOn = false, half = false, temporal = false;
 				float power = 0, bias = 0, radius = 0, row3x = 0, row3z = 0, contrast = 0, cameraZw = 0;
 				float angle = 0;

@@ -1,11 +1,11 @@
 #pragma once
 
+#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include <atomic>
 #include <cstdint>
 #include <functional>
 #include <memory>
 #include <vector>
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 
 namespace RE
 {
@@ -86,8 +86,8 @@ namespace DCLF::Features::Faces
 		void BeginWalk(std::vector<const RE::NiNode*>& a_published, std::vector<const RE::NiNode*>& a_stale);
 		struct ShapeInput
 		{
-			RE::BSGeometry* shape = nullptr;         // of a dynamic type (DynamicGeometryType). The caller holds a reference
-			std::uint32_t vertexCount = 0;           // 0: the shape's data tells (DataVertices)
+			RE::BSGeometry* shape = nullptr;  // of a dynamic type (DynamicGeometryType). The caller holds a reference
+			std::uint32_t vertexCount = 0;    // 0: the shape's data tells (DataVertices)
 		};
 		/**
 		 * @brief Registers the head or rebuilds its record, and returns the shape's positions. Empty while the head has no snapshot.
@@ -105,11 +105,11 @@ namespace DCLF::Features::Faces
 
 		struct Stats
 		{
-			std::uint32_t heads = 0;           // live records
-			std::uint32_t acquired = 0;        // heads with a fresh snapshot this walk
-			std::uint32_t withoutSnapshot = 0; // heads the walk saw with none yet
-			std::uint32_t walkCaptured = 0;    // first snapshots the walk took itself
-			std::uint32_t rebuilt = 0;         // records rebuilt this walk
+			std::uint32_t heads = 0;            // live records
+			std::uint32_t acquired = 0;         // heads with a fresh snapshot this walk
+			std::uint32_t withoutSnapshot = 0;  // heads the walk saw with none yet
+			std::uint32_t walkCaptured = 0;     // first snapshots the walk took itself
+			std::uint32_t rebuilt = 0;          // records rebuilt this walk
 			std::uint32_t retired = 0, freed = 0;
 		};
 		Stats TakeStats();

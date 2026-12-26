@@ -4,20 +4,20 @@
 #include "Features/DrawcallLimitFix/Features/FirstPerson/FirstPersonView.h"
 #include "Utils/Zones.h"
 
+#include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include "RenderGraph/Native/RenderScene.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/EngineAccess/Family/EngineDrawFamily.h"
 #include "SceneRenderer/Extensions/Views.h"
 #include "SceneRenderer/Gpu/FrameValues.h"
 #include "SceneRenderer/Render/Direct/Sites.h"
 #include "SceneRenderer/Render/IndirectDraws.h"
-#include "Snapshot/ShadowCameras.h"
 #include "SceneRenderer/Scene/FrameView/FrameView.h"
 #include "SceneRenderer/Scene/Model/SceneSet.h"
 #include "SceneRenderer/Settings/Toggles.h"
-#include "RenderGraph/Native/RenderScene.h"
 #include "Snapshot/FrameCamera.h"
 #include "Snapshot/MotionTrace.h"
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include "Snapshot/ShadowCameras.h"
 
 namespace DCLF::Features::FirstPerson
 {
@@ -176,16 +176,18 @@ namespace DCLF::Features::FirstPerson
 		if (!f.frames && !on)
 			return {};
 		const auto& s = f.skipped;
-		std::string text = fmt::format("[DCLF] first person (T7e): {} frames, {} with first person latched; epochs: {} depth (in the Z-prepass epoch), {} colour; not drawn: "
-									   "{} not the view's frame, {} not covered, {} without the camera, {} stale inputs, {} without resources, {} failed{}, {} colour without the "
-									   "frame's depth epoch{}; targets colour {} motion {} depth {}, {} first-person pipeline slots, {} pipelines ready, depth range {:.4f}\n",
+		std::string text = fmt::format(
+			"[DCLF] first person (T7e): {} frames, {} with first person latched; epochs: {} depth (in the Z-prepass epoch), {} colour; not drawn: "
+			"{} not the view's frame, {} not covered, {} without the camera, {} stale inputs, {} without resources, {} failed{}, {} colour without the "
+			"frame's depth epoch{}; targets colour {} motion {} depth {}, {} first-person pipeline slots, {} pipelines ready, depth range {:.4f}\n",
 			f.frames, f.latched, f.depthEpochs, f.colourEpochs, s[0], s[1], s[2], s[3], s[4], s[5], s[5] ? " <- EPOCH FAILED" : "", s[6],
 			s[6] ? " <- NO DEPTH EPOCH" : "", static_cast<int>(state->targets.colour), static_cast<int>(state->targets.colour2), static_cast<int>(state->targets.depth), f.slots,
 			f.pipelinesReady, draws.ViewDepthRange(gView));
 		const auto particles = FrameValues::TakeFirstPersonPaletteStats();
-		text += fmt::format("[DCLF] first person's forward part (T7e): {:.1f} forward members a frame (blended Lighting, effects, particles; the main set's pipelines "
-							"through their state classes' colour signatures, sorted back to front); particle members: {} expansions of {} particles faced to the first-person eye, "
-							"their snapshots' bound at most {:.0f} units from it{}{}\n",
+		text += fmt::format(
+			"[DCLF] first person's forward part (T7e): {:.1f} forward members a frame (blended Lighting, effects, particles; the main set's pipelines "
+			"through their state classes' colour signatures, sorted back to front); particle members: {} expansions of {} particles faced to the first-person eye, "
+			"their snapshots' bound at most {:.0f} units from it{}{}\n",
 			f.frames ? static_cast<double>(f.forwardMembers) / static_cast<double>(f.frames) : 0.0, particles.writes, particles.units, particles.farthest,
 			particles.farthest > 2000.0f ? " <- FIRST-PERSON PARTICLE SPACE" : "",
 			state->forwardCompatible.load(std::memory_order_acquire) ? "" : "; the main depth format is not kPOST_ZPREPASS_COPY's: forward members are not drawn");

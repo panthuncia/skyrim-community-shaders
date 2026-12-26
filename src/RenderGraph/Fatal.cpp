@@ -19,11 +19,13 @@ namespace RenderGraph
 			std::string text = T("ui.fatal.intro", "Community Shaders ran into a problem and Skyrim has to close.");
 			text += "\n\n";
 			text += a_help.what.empty() ? T("ui.fatal.general", "Something went wrong while it was drawing the game.") : a_help.what;
-			const auto advice = !t_hint.empty() ? t_hint : !a_help.advice.empty() ? a_help.advice : a_help.what.empty() ? GeneralFatalAdvice() : std::string();
+			const auto advice = !t_hint.empty() ? t_hint : !a_help.advice.empty() ? a_help.advice :
+			                                           a_help.what.empty()        ? GeneralFatalAdvice() :
+			                                                                        std::string();
 			if (!advice.empty())
 				text += fmt::format("\n\n{}\n{}", T("ui.fatal.try", "What you can try:"), advice);
 			text += "\n\n" + I18n::GetSingleton()->Format("ui.fatal.report", { { "log", Util::PathHelpers::GetLogPath().string() }, { "details", std::string(a_details) } },
-								   "If you report this, please attach the log file:\n{log}\n\nTechnical details:\n{details}");
+								 "If you report this, please attach the log file:\n{log}\n\nTechnical details:\n{details}");
 			return text;
 		}
 	}

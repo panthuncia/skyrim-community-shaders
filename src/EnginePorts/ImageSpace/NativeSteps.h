@@ -1,8 +1,8 @@
 #pragma once
 
+#include "EnginePorts/Constants/EngineConstants.h"
 #include "EnginePorts/ImageSpace/Core.h"
 #include "Globals.h"
-#include "EnginePorts/Constants/EngineConstants.h"
 #include "State.h"
 
 #include <array>
@@ -24,7 +24,7 @@ namespace RenderGraph::Engine::ImageSpace
 		struct Rows
 		{
 			std::array<std::byte, 1024> bytes{};
-			std::uint32_t size = 0;  // 0: the engine writes no PerGeometry rows for it
+			std::uint32_t size = 0;                  // 0: the engine writes no PerGeometry rows for it
 			std::array<std::uint8_t, 64> offsets{};  // each written row's offset in floats
 			std::uint32_t count = 0;
 		};
@@ -43,7 +43,7 @@ namespace RenderGraph::Engine::ImageSpace
 				const void* shape = nullptr;  // BSGraphics::TriShape (the geometry's renderer data)
 				std::uint32_t triangles = 0;
 				ID3D11ShaderResourceView* view = nullptr;  // a loaded texture, unwrapped
-				std::int32_t target = -1;  // or an engine target
+				std::int32_t target = -1;                  // or an engine target
 			} sprite;
 			// The rows already in the ring: an explicit step's PS b2 as its setter bound it. Null to upload rows.
 			Constants::Location rowsAt;

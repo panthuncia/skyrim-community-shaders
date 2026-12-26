@@ -10,9 +10,9 @@
 
 #include "Features/DrawcallLimitFix/Features/Portals/PortalViews.h"
 
+#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "RE/N/NiFrustum.h"
 #include "RE/N/NiTransform.h"
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 
 namespace RE
 {

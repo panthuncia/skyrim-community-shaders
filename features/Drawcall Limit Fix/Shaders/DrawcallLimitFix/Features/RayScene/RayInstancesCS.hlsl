@@ -24,10 +24,10 @@ cbuffer InstanceConstants : register(b0)
 	float3 Anchor;
 	uint FrameIndex;  // RWStructuredBuffer<uint>: FrameRow in RayStructures.h
 	uint ObjectCount;
-	uint StampOrSeeds;     // Begin: the run's stamp. Otherwise StructuredBuffer<FadeRootStatic>, two per root, or 0
-	uint Begin;            // 1: write the frame row, 0: write the instances
-	uint MeshesIndex;      // StructuredBuffer<Mesh>, by geometry
-	uint2 MaterialRows;    // refs: the installed material rows, and the frame's copy of the animated ones
+	uint StampOrSeeds;   // Begin: the run's stamp. Otherwise StructuredBuffer<FadeRootStatic>, two per root, or 0
+	uint Begin;          // 1: write the frame row, 0: write the instances
+	uint MeshesIndex;    // StructuredBuffer<Mesh>, by geometry
+	uint2 MaterialRows;  // refs: the installed material rows, and the frame's copy of the animated ones
 	uint2 AnimatedRows;
 	uint ObjectsOutIndex;  // RWStructuredBuffer<RaySceneObject>, by object slot
 	uint AnimatedCount;
@@ -185,7 +185,8 @@ bool FadedOut(Row a_row, float3 a_fadeNode, out bool a_fading)
 	if (Begin) {
 		// One thread writes the whole row, each word once: nothing orders two threads' writes of one word.
 		if (a_slot == 0) {
-			[unroll] for (uint word = 5; word < 32; ++word) {
+			[unroll] for (uint word = 5; word < 32; ++word)
+			{
 				if (word != 8 && word != 9 && word != 11 && word != 12)
 					frame[word] = 0;
 			}
@@ -292,7 +293,8 @@ bool FadedOut(Row a_row, float3 a_fadeNode, out bool a_fading)
 			// Structures are built opaque, because objects with and without holes share a mesh's.
 			if (cutout || (seeThrough && object.Texture != 0))
 				flags |= kInstanceForceNonOpaque;
-			const uint mask = surface != kRaySceneSurfaceSolid ? RayScene_MaskOf(surface) : cutout ? kRaySceneCutout : kRaySceneOpaque;
+			const uint mask = surface != kRaySceneSurfaceSolid ? RayScene_MaskOf(surface) : cutout ? kRaySceneCutout :
+			                                                                                         kRaySceneOpaque;
 			instance.IdAndMask = a_slot | (mask << 24);
 			instance.ContributionAndFlags = flags << 24;
 			instance.Structure = structure;

@@ -1,29 +1,29 @@
 #if !defined(CS_RELEASE_PROFILE)  // Release builds compile the GPU counters out (GpuCounters.h).
 
-#include "Features/RemoteControl/GpuCountersTrace.h"
-#include "Utils/Switches.h"
+#	include "Features/RemoteControl/GpuCountersTrace.h"
+#	include "Utils/Switches.h"
 
-#include "Features/RemoteControl/GpuTimestamps.h"
-#include "Features/RemoteControl/GpuCountersBackend.h"
-#include "Features/RemoteControl/TraceStatistics.h"
+#	include "Features/RemoteControl/GpuCountersBackend.h"
+#	include "Features/RemoteControl/GpuTimestamps.h"
+#	include "Features/RemoteControl/TraceStatistics.h"
 
-#include "Utils/FileSystem.h"
+#	include "Utils/FileSystem.h"
 
-#include <nlohmann/json.hpp>
+#	include <nlohmann/json.hpp>
 
-#include <algorithm>
-#include <atomic>
-#include <cctype>
-#include <cmath>
-#include <cstdlib>
-#include <fstream>
-#include <limits>
-#include <mutex>
-#include <optional>
-#include <set>
-#include <sstream>
-#include <type_traits>
-#include <utility>
+#	include <algorithm>
+#	include <atomic>
+#	include <cctype>
+#	include <cmath>
+#	include <cstdlib>
+#	include <fstream>
+#	include <limits>
+#	include <mutex>
+#	include <optional>
+#	include <set>
+#	include <sstream>
+#	include <type_traits>
+#	include <utility>
 
 // NvPerf's traces (GpuCountersTrace.h): templates, the runner that drives a template's captures through RequestCapture (or, for a
 // timestamp trace, samples the render graph's pass timestamps) on the render thread, and the report.
@@ -301,7 +301,7 @@ namespace GpuCounters::Trace
 							break;
 						}
 						const auto groupName = entry.contains("name") && entry["name"].is_string() ? entry["name"].get<std::string>() :
-						                                                                              std::format("group {}", a_out.metricGroups.size() + 1);
+						                                                                             std::format("group {}", a_out.metricGroups.size() + 1);
 						a_out.metricGroups.push_back({ groupName, Strings(entry["metrics"], "metrics", a_error) });
 					}
 			}
@@ -566,12 +566,12 @@ namespace GpuCounters::Trace
 			bool active = false;
 			Request request;
 			std::vector<Planned> plan;
-			std::size_t next = 0;           // the plan's capture in flight or next
-			std::uint64_t captureId = 0;    // in flight: the NvPerf capture's id (0: none)
-			std::uint32_t retries = 0;      // of the plan's current capture
-			std::uint64_t holdUntil = 0;    // no capture is queued before this present (the profiler finishing a failed one)
-			std::uint64_t gameLoadedAt = 0;  // the first present after the last game load (0: none yet)
-			std::uint64_t firstDelay = 0;   // the first capture's delay
+			std::size_t next = 0;                                                               // the plan's capture in flight or next
+			std::uint64_t captureId = 0;                                                        // in flight: the NvPerf capture's id (0: none)
+			std::uint32_t retries = 0;                                                          // of the plan's current capture
+			std::uint64_t holdUntil = 0;                                                        // no capture is queued before this present (the profiler finishing a failed one)
+			std::uint64_t gameLoadedAt = 0;                                                     // the first present after the last game load (0: none yet)
+			std::uint64_t firstDelay = 0;                                                       // the first capture's delay
 			std::vector<std::pair<std::size_t, std::shared_ptr<const CaptureResult>>> results;  // with their metric group
 			std::uint32_t failed = 0;
 			std::vector<std::string> warnings;
@@ -862,7 +862,8 @@ namespace GpuCounters::Trace
 
 		const char* QueueName(Timestamps::Queue a_queue)
 		{
-			return a_queue == Timestamps::Queue::Graphics ? "graphics" : a_queue == Timestamps::Queue::Compute ? "compute" : "copy";
+			return a_queue == Timestamps::Queue::Graphics ? "graphics" : a_queue == Timestamps::Queue::Compute ? "compute" :
+			                                                                                                     "copy";
 		}
 
 		/// One frame of a timestamp trace into its series: each selected range's time summed over its occurrences (0 without one).
@@ -1230,7 +1231,7 @@ namespace GpuCounters::Trace
 				}
 				if (a_presents < a_runner.firstDelay || !Timestamps::Ready()) {
 					SetPhase(a_runner, a_presents < a_runner.firstDelay ? std::format("waiting for present {} (now {})", a_runner.firstDelay, a_presents) :
-					                                                       std::string("waiting for the graph's rebuild with recording timestamps"));
+																		  std::string("waiting for the graph's rebuild with recording timestamps"));
 					return;
 				}
 				run.phase = Runner::TimestampRun::Phase::Settling;
@@ -1271,7 +1272,8 @@ namespace GpuCounters::Trace
 				SetConvergence(a_runner, convergence, report.samples);
 				if (report.converged || full || timedOut) {
 					logger::info("[NvPerf] trace '{}': {} of {} rows and groups converged after {} frames ({} sampled){}", a_runner.request.label, convergence.converged,
-						convergence.series, a_presents - run.samplingStart, run.frames, full ? ", maxSamples reached" : timedOut ? ", timeoutFrames reached" : "");
+						convergence.series, a_presents - run.samplingStart, run.frames, full ? ", maxSamples reached" : timedOut ? ", timeoutFrames reached" :
+																																   "");
 					Finish(a_runner);
 					return;
 				}
@@ -1475,23 +1477,23 @@ namespace GpuCounters::Trace
 
 	namespace
 	{
-	bool StartRequest(Template a_template, std::string_view a_label, std::string_view a_baseline, std::string& a_error)
-	{
-		auto& runner = Get();
-		std::lock_guard lock(runner.mutex);
-		if (runner.pending || runner.status.state == State::Running) {
-			a_error = std::format("trace '{}' is still running", runner.status.label);
-			return false;
+		bool StartRequest(Template a_template, std::string_view a_label, std::string_view a_baseline, std::string& a_error)
+		{
+			auto& runner = Get();
+			std::lock_guard lock(runner.mutex);
+			if (runner.pending || runner.status.state == State::Running) {
+				a_error = std::format("trace '{}' is still running", runner.status.label);
+				return false;
+			}
+			Request request;
+			request.t = std::move(a_template);
+			request.label = a_label.empty() ? request.t.name : std::string(a_label);
+			request.baseline = std::string(a_baseline);
+			runner.pending = std::move(request);
+			runner.cancel = false;
+			runner.status = Status{ State::Running, runner.pending->t.name, runner.pending->label };
+			return true;
 		}
-		Request request;
-		request.t = std::move(a_template);
-		request.label = a_label.empty() ? request.t.name : std::string(a_label);
-		request.baseline = std::string(a_baseline);
-		runner.pending = std::move(request);
-		runner.cancel = false;
-		runner.status = Status{ State::Running, runner.pending->t.name, runner.pending->label };
-		return true;
-	}
 	}
 
 	void Cancel()

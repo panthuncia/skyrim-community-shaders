@@ -2,9 +2,9 @@
 #include "Compat/Compat.h"
 
 #include "Features/Upscaling/Streamline.h"
-#include "Utils/Switches.h"
-#include "Snapshot/EngineReads.h"
 #include "RenderGraph/Native/RenderThread.h"
+#include "Snapshot/EngineReads.h"
+#include "Utils/Switches.h"
 
 #include <charconv>
 #include <filesystem>

@@ -47,8 +47,7 @@ int QueryVerdict(PortalQuery query)
 }
 
 // One thread per query against its own program. DCLF_PORTAL_FLOOR (the portal bench) skips evaluation to measure memory cost alone.
-[numthreads(64, 1, 1)] void Inline(uint3 id : SV_DispatchThreadID)
-{
+[numthreads(64, 1, 1)] void Inline(uint3 id : SV_DispatchThreadID) {
 	if ((id.x + id.y * (64u * 65535u)) >= QueryCount)
 		return;
 	StructuredBuffer<PortalQuery> queries = ResourceDescriptorHeap[QueriesIndex];

@@ -8,8 +8,8 @@
 #include "RenderGraph/RenderGraphRuntime.h"
 
 #include <OpenRenderGraph/Host/HostAccess.h>
-#include <Render/RenderGraph/RenderGraph.h>
 #include <OpenRenderGraph/Runtime.h>
+#include <Render/RenderGraph/RenderGraph.h>
 #include <Render/Runtime/DescriptorServiceAccess.h>
 #include <Render/Runtime/IDescriptorService.h>
 
@@ -161,4 +161,3 @@ namespace ShaderBindings
 		}
 	}
 }
-

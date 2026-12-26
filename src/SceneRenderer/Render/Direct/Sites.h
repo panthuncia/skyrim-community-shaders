@@ -9,10 +9,10 @@
 // timeline completes. The slot's next frame waits for that signal before resetting. The ORG latch regions the commits write
 // live in an external run that retires after the same signal.
 
+#include "RenderGraph/RenderGraphRuntime.h"
 #include "SceneRenderer/Api/Passes.h"
 #include "SceneRenderer/Render/Direct/Direct.h"
 #include "SceneRenderer/Render/Resources/GpuLayouts.h"
-#include "RenderGraph/RenderGraphRuntime.h"
 
 #include <rhi.h>
 
@@ -88,14 +88,14 @@ namespace SceneRenderer::Direct
 	/** @brief A main commit's inputs to its site. */
 	struct MainCommitInputs
 	{
-		std::shared_ptr<const Draws::PassFrame> shape;  // the revision's shape the commit wrote against
-		std::shared_ptr<Draws::Resources> resources;     // the main resources (the targets, the frame constants, the pool)
+		std::shared_ptr<const Draws::PassFrame> shape;          // the revision's shape the commit wrote against
+		std::shared_ptr<Draws::Resources> resources;            // the main resources (the targets, the frame constants, the pool)
 		const org::services::NamedVersions* adopted = nullptr;  // held by the execution's owner
-		const Draws::BuildDrawsLatch* latch = nullptr;  // the segment's BuildDraws latch as written (the views' cull inputs)
-		std::span<const Draws::GpuCascade> cascades;     // the colour commit's: the sun's cascades it latched
-		std::span<const Draws::GpuShadowVolume> volumes;  // ... and the local shadow volumes (clamped)
-		org::RunRef latchRun{};   // the run whose latch regions it wrote (a published copy's, or the external run)
-		std::uint32_t poolCopies = 0;  // 0 means its pre-work skips the dispatch
+		const Draws::BuildDrawsLatch* latch = nullptr;          // the segment's BuildDraws latch as written (the views' cull inputs)
+		std::span<const Draws::GpuCascade> cascades;            // the colour commit's: the sun's cascades it latched
+		std::span<const Draws::GpuShadowVolume> volumes;        // ... and the local shadow volumes (clamped)
+		org::RunRef latchRun{};                                 // the run whose latch regions it wrote (a published copy's, or the external run)
+		std::uint32_t poolCopies = 0;                           // 0 means its pre-work skips the dispatch
 	};
 
 	/** @brief Render thread, inside the depth epoch's commit. Runs the depth site. */
@@ -155,7 +155,7 @@ namespace SceneRenderer::Direct
 		std::array<std::uint32_t, static_cast<std::size_t>(Site::kCount)> siteRuns{}, siteEmpty{};  // recorded sites, and those that drew nothing
 		std::uint32_t slotWaits = 0;
 		std::uint32_t unsortedForward = 0;  // forward sorts without sort rows, whose upload job failed
-		std::uint32_t forwardSkipped = 0;  // GPU-driven frames whose forward draws had no cull frame
+		std::uint32_t forwardSkipped = 0;   // GPU-driven frames whose forward draws had no cull frame
 		// Depth commits with focus targets, their mark views, and GPU-driven frames whose marks had no cull frame yet.
 		std::uint32_t focusMarkFrames = 0, focusMarkViews = 0, focusMarksSkipped = 0;
 		double slotWaitMs = 0.0;

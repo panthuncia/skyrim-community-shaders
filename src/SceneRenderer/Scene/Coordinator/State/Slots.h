@@ -66,13 +66,13 @@ namespace SceneRenderer::Scene
 				SlotReference geometry, pipeline, material;
 			};
 			LogCursor objects, links;
-			std::vector<Counted> object;  // per object slot
+			std::vector<Counted> object;      // per object slot
 			std::vector<SlotReference> link;  // per geometry slot
 		} slotReferences;
 		std::vector<std::uint32_t> freedGeometry;
 		std::vector<std::uint32_t> staleGeometrySlots;
-		BufferSlots bufferSlots;                // the live slots' records, by buffer
-		MovedBuffers::Cursor movedGeometry;     // GpuResources::Scene()'s moves
+		BufferSlots bufferSlots;                  // the live slots' records, by buffer
+		MovedBuffers::Cursor movedGeometry;       // GpuResources::Scene()'s moves
 		std::vector<ID3D11Buffer*> movedBuffers;  // FollowMovedGeometry's scratch
 		std::vector<std::uint32_t> movedSlots;
 		/**
@@ -80,7 +80,7 @@ namespace SceneRenderer::Scene
 		 * A stale slot's objects are those under the heads its range links lead back to.
 		 */
 		ankerl::unordered_dense::map<std::uint32_t, std::vector<std::uint32_t>> headObjects;
-		std::vector<std::uint32_t> objectHead, objectHeadAt;  // per object slot: its head (kNoNextRange: none) and its index under it
+		std::vector<std::uint32_t> objectHead, objectHeadAt;                                 // per object slot: its head (kNoNextRange: none) and its index under it
 		ankerl::unordered_dense::map<std::uint32_t, std::vector<std::uint32_t>> linkedFrom;  // geometry slot: the slots linked to it
 		bool geometryResolvedLastWalk = false;
 		// Only a freed slot can leave a bound object pointing at a dead slot, so CheckObjectSlots runs only then.
@@ -94,11 +94,11 @@ namespace SceneRenderer::Scene
 			std::uint64_t vertexDesc = 0;
 			std::uint32_t vertexCount = 0;
 			std::uint32_t indexCount = 0;
-			std::uint32_t firstIndex = 0;  // an index range (object LOD's visible ranges); 0: the whole
+			std::uint32_t firstIndex = 0;            // an index range (object LOD's visible ranges); 0: the whole
 			std::array<std::uint32_t, 2> lodEnds{};  // GeometryBuffers::lodEnds
 			std::shared_ptr<MeshDetail::Detail> detail;
-			bool layer = false;            // a non-TriShape key (Tables::geometryLayerKey): a layer's second index list, particle quads
-			bool ownsBuffers = false;      // key is DCLF's own and never reused: its slot follows it to other buffers, for every object on it
+			bool layer = false;        // a non-TriShape key (Tables::geometryLayerKey): a layer's second index list, particle quads
+			bool ownsBuffers = false;  // key is DCLF's own and never reused: its slot follows it to other buffers, for every object on it
 
 			GeometryKey SlotKey() const { return ownsBuffers ? GeometryKey{ key } : GeometryKey{ key, vertexBuffer, indexBuffer }; }
 

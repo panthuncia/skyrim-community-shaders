@@ -6,8 +6,8 @@
 // Its early hooks thunk Main::Update's call of FUN_1401a43c0. The entry ownership requires this, so without this feature DCLF owns no scene entry.
 // Features/LocalLights calls PortalViews directly for per-light walks. Included by the feature's sources only.
 
-#include "SceneRenderer/Api/Feature.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include "SceneRenderer/Api/Feature.h"
 
 namespace DCLF::Features::Portals
 {

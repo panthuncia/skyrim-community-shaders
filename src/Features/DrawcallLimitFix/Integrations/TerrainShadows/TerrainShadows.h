@@ -3,8 +3,8 @@
 // Terrain Shadows' shadow height map (t60) as a frame texture, bound in its early prepass after the shadow maps.
 // Registered so the reflection's faces, drawn before the main pass, read it too.
 
-#include "SceneRenderer/Api/Feature.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include "SceneRenderer/Api/Feature.h"
 
 #include <cstdint>
 

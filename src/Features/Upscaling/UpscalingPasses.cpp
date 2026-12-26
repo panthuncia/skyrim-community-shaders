@@ -1,30 +1,30 @@
 // volk must precede every Vulkan header in this translation unit.
 #include <rhi_interop_vulkan.h>
 
-#include "UpscalingPasses.h"
-#include "RenderGraph/Native/Native.h"
 #include "RenderGraph/Fatal.h"
+#include "RenderGraph/Native/Native.h"
 #include "Snapshot/EngineReads.h"
 #include "Snapshot/Publication.h"
+#include "UpscalingPasses.h"
 
+#include "EnginePorts/ImageSpace/WorldSteps.h"
+#include "EnginePorts/Targets/DisplayFill.h"
+#include "EnginePorts/Targets/EngineTargetSet.h"
+#include "EnginePorts/UiTargets.h"
 #include "Features/HDRDisplay/HDRDisplayPasses.h"
 #include "Features/Upscaling.h"
 #include "Globals.h"
 #include "RenderGraph/AnchorPasses.h"
 #include "RenderGraph/Backend.h"
 #include "RenderGraph/ComputeProgram.h"
-#include "RenderGraph/ImageImport.h"
-#include "EnginePorts/ImageSpace/WorldSteps.h"
-#include "EnginePorts/Targets/DisplayFill.h"
-#include "EnginePorts/Targets/EngineTargetSet.h"
-#include "EnginePorts/UiTargets.h"
 #include "RenderGraph/Frame/Declare.h"
-#include "RenderGraph/Frame/Observed.h"
 #include "RenderGraph/Frame/FrameDriver.h"
+#include "RenderGraph/Frame/Observed.h"
 #include "RenderGraph/Frame/Variables.h"
 #include "RenderGraph/FrameAnchors.h"
 #include "RenderGraph/FrameStaging.h"
 #include "RenderGraph/GraphResources.h"
+#include "RenderGraph/ImageImport.h"
 #include "RenderGraph/ProgramService.h"
 #include "RenderGraph/RasterProgram.h"
 #include "RenderGraph/RenderGraphRuntime.h"
@@ -32,11 +32,11 @@
 #include "RenderGraph/ShaderBindings.h"
 #include "RenderGraph/SharedConstants.h"
 #include "Utils/D3D.h"
-#include "Utils/Switches.h"
 #include "Utils/Logging.h"
+#include "Utils/Switches.h"
 
-#include <Render/PassBuilders.h>
 #include <Render/LatchBlock.h>
+#include <Render/PassBuilders.h>
 #include <RenderPasses/Base/TypedRenderGraphPass.h>
 #include <Resources/ExternalTextureResource.h>
 #include <Resources/VersionedTexture.h>
@@ -647,8 +647,7 @@ namespace
 			.bindings = { Bind::Srv(impl.encodeInputs.taaMask), Bind::Srv(impl.encodeInputs.normals), Bind::Srv(impl.encodeInputs.normalsSwap),
 				Bind::Uav(inputs.reactive), Bind::Uav(inputs.transparency), Bind::Latch(0) },
 			.gate = kEncodeEntry });
-		builder.Add("evaluate", FrameAnchors::PassKind::Compute,
-			[shared, inputs, output]() -> std::shared_ptr<org::RenderPass> { return std::make_shared<EvaluatePass>(shared, inputs, output); }, true);
+		builder.Add("evaluate", FrameAnchors::PassKind::Compute, [shared, inputs, output]() -> std::shared_ptr<org::RenderPass> { return std::make_shared<EvaluatePass>(shared, inputs, output); }, true);
 		if (a_sharpen)
 			builder.Add(RenderGraph::AnchorPasses::Dispatch{ .name = "sharpen",
 				.program = impl.sharpenProgram.Get(),
@@ -1232,4 +1231,3 @@ bool UpscalingPasses::CopyHudless(ID3D11ShaderResourceView* a_source)
 	impl->hudlessArmed = false;
 	return ran;
 }
-

@@ -33,7 +33,7 @@ namespace SceneRenderer::Direct
 	struct ShadowSiteView
 	{
 		ViewType type = ViewType::Sun;
-		std::uint32_t slot = 0;  // the CullView's viewIndex
+		std::uint32_t slot = 0;   // the CullView's viewIndex
 		std::uint32_t index = 0;  // into ShadowFrame::views
 		Draws::BuildDrawsLatch latch{};
 		const Draws::PendingView* pending = nullptr;  // the commit's, null for an occlusion map

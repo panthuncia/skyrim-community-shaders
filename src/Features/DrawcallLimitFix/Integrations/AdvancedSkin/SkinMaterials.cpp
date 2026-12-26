@@ -1,20 +1,20 @@
 // Advanced Skin's per-geometry material for DCLF draws. A table of material rows is a frame row set read at t38, and each
 // actor-owned slot's shading row names its row. Captured on the render thread at the frame's start, through Skin's own resolve.
 
+#include "EnginePorts/Textures/GpuTextures.h"
+#include "Features/DrawcallLimitFix/Integrations/AdvancedSkin/AdvancedSkin.h"
+#include "RenderGraph/ShaderBindings.h"
 #include "SceneRenderer/EngineAccess/Lifetime.h"
-#include "Snapshot/Holders.h"
 #include "SceneRenderer/Extensions/FrameBindings.h"
 #include "SceneRenderer/Extensions/FrameRowSets.h"
 #include "SceneRenderer/Extensions/ShadingFields.h"
 #include "SceneRenderer/Gpu/FrameValues.h"
-#include "EnginePorts/Textures/GpuTextures.h"
 #include "SceneRenderer/Gpu/WriterPublish.h"
 #include "SceneRenderer/Runtime/KeptState.h"
-#include "Utils/Zones.h"
-#include "Features/DrawcallLimitFix/Integrations/AdvancedSkin/AdvancedSkin.h"
-#include "RenderGraph/ShaderBindings.h"
 #include "Simulation/Publication.h"
 #include "Simulation/Step.h"
+#include "Snapshot/Holders.h"
+#include "Utils/Zones.h"
 
 #include <algorithm>
 #include <cstring>
@@ -27,10 +27,10 @@
 
 #include <winrt/base.h>
 
+#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "Features/Skin.h"
 #include "Globals.h"
 #include "RenderGraph/Fatal.h"
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 
 namespace DCLF::Integrations::AdvancedSkin
 {
@@ -39,10 +39,10 @@ namespace DCLF::Integrations::AdvancedSkin
 		static_assert(sizeof(MaterialRow::profile) == sizeof(Skin::SkinData));
 		static_assert(sizeof(MaterialRow::materialFlags) == sizeof(float4));
 		static_assert(SkinMaterials::TextureCount == kMaterialTextureRegisters.size());
-		constexpr std::size_t kSkinDetailDescriptor = 2;        // t72's index in a row's descriptors
-		constexpr std::size_t kSkinSamplerDescriptor = 3;       // s15's
-		constexpr std::size_t kSkinDetailEnabled = 2 * 4 + 3;   // SkinData::skinDetailParams.w
-		constexpr std::uint32_t kSkinViewEvictAfter = 300;      // captures a view may go unused before its binding is dropped
+		constexpr std::size_t kSkinDetailDescriptor = 2;       // t72's index in a row's descriptors
+		constexpr std::size_t kSkinSamplerDescriptor = 3;      // s15's
+		constexpr std::size_t kSkinDetailEnabled = 2 * 4 + 3;  // SkinData::skinDetailParams.w
+		constexpr std::uint32_t kSkinViewEvictAfter = 300;     // captures a view may go unused before its binding is dropped
 		// A kept slot is still resolved this often, so Skin keeps observing its geometry (it prunes after 600 frames) and its views
 		// stay in use. It also bounds how long a change no key covers, such as a new owner on the same node, takes to show.
 		constexpr std::uint32_t kSkinRefreshCaptures = 120;
@@ -172,7 +172,7 @@ namespace DCLF::Integrations::AdvancedSkin
 			RE::NiPointer<RE::BSGeometry> keyed;
 			const void* keyedActor = nullptr;
 			std::uint64_t keyedGeneration = 0;  // WriterPublish::IndexGeneration at the key: a Clear since dropped it
-			std::uint32_t resolvedAt = 0;  // the capture of the last resolve
+			std::uint32_t resolvedAt = 0;       // the capture of the last resolve
 		};
 
 		// Render thread only, apart from the replies the import lane pushes.
@@ -595,13 +595,10 @@ namespace DCLF::Integrations::AdvancedSkin
 	void InstallMaterials(Api::InstallContext& a_context)
 	{
 		materialPool = a_context.RegisterFrameRowSet(
-			{ .name = "skin-materials", .stride = sizeof(MaterialRow), .kick = &KickMaterials, .sample = &SampleMaterials, .send = &SendMaterials,
-				.require = [](const Api::FrameRowSetRequirements& a_requirements) -> std::uint64_t { return a_requirements.posted; },
-				.postRows = [] { return materialRows.load(std::memory_order_acquire); } });
+			{ .name = "skin-materials", .stride = sizeof(MaterialRow), .kick = &KickMaterials, .sample = &SampleMaterials, .send = &SendMaterials, .require = [](const Api::FrameRowSetRequirements& a_requirements) -> std::uint64_t { return a_requirements.posted; }, .postRows = [] { return materialRows.load(std::memory_order_acquire); } });
 		a_context.RegisterFrameBinding({ .name = "skin materials SRV", .textureRegister = kMaterialTableRegister, .select = &SelectMaterialTable });
 		// Actor-owned surfaces only, by decision. A skin surface no actor owns keeps row 0 (skin off).
-		a_context.RegisterShadingField({ .name = "skin material", .field = Api::ShadingRowField::SkinMaterial, .members = Api::EntryClass::ActorOwned,
-			.membership = &MaterialMembership, .capture = &CaptureMaterials, .rowsOf = materialPool, .rowWord = 0 });
+		a_context.RegisterShadingField({ .name = "skin material", .field = Api::ShadingRowField::SkinMaterial, .members = Api::EntryClass::ActorOwned, .membership = &MaterialMembership, .capture = &CaptureMaterials, .rowsOf = materialPool, .rowWord = 0 });
 		// SkinPerGeometry (b7), bound per draw. DCLF's draws take it from the shading row and the material table instead.
 		a_context.DeclarePerDrawBuffer({ .name = "SkinPerGeometry", .stage = Api::ShaderStage::Pixel, .constantRegister = kSkinPerGeometryRegister });
 		WriterPublish::SetSurfaceSampler(&SampleSurface);
@@ -611,7 +608,8 @@ namespace DCLF::Integrations::AdvancedSkin
 	{
 		// Read where MaterialGrowthLines reads them, on the render side.
 		[[maybe_unused]] const bool g_skinMaterialHolders = Snapshot::Holders::Register({ .name = "DCLF.AdvancedSkin.KeyedSlots",
-			.bound = Snapshot::Holders::Bound::Record, .side = Snapshot::Holders::Side::Render,
+			.bound = Snapshot::Holders::Bound::Record,
+			.side = Snapshot::Holders::Side::Render,
 			.count = [] {
 				const auto& state = SkinMaterialState();
 				std::size_t keyed = 0;

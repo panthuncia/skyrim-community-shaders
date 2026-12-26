@@ -2,31 +2,31 @@
 
 #if !defined(CS_RELEASE_PROFILE)
 
-#include "RenderGraph/Native/Native.h"
-#include "Utils/CameraAngles.h"
-#include "Utils/Clocks.h"
-#include "Utils/Switches.h"
-#include "Simulation/Lane/Physics.h"
-#include "Snapshot/Publication.h"
+#	include "RenderGraph/Native/Native.h"
+#	include "Simulation/Lane/Physics.h"
+#	include "Snapshot/Publication.h"
+#	include "Utils/CameraAngles.h"
+#	include "Utils/Clocks.h"
+#	include "Utils/Switches.h"
 
-#include <algorithm>
-#include <array>
-#include <atomic>
-#include <chrono>
-#include <cmath>
-#include <cstdlib>
-#include <filesystem>
-#include <fstream>
-#include <limits>
-#include <memory>
-#include <mutex>
-#include <string>
-#include <string_view>
-#include <vector>
+#	include <algorithm>
+#	include <array>
+#	include <atomic>
+#	include <chrono>
+#	include <cmath>
+#	include <cstdlib>
+#	include <filesystem>
+#	include <fstream>
+#	include <limits>
+#	include <memory>
+#	include <mutex>
+#	include <string>
+#	include <string_view>
+#	include <vector>
 
-#include <Render/RenderGraph/RecordFrameStats.h>
+#	include <Render/RenderGraph/RecordFrameStats.h>
 
-#include <intrin.h>
+#	include <intrin.h>
 
 namespace StallProbe
 {
@@ -160,7 +160,7 @@ namespace StallProbe
 			std::array<bool, kMaxSlots> siteJob{};  // a serving-thread frame job's slot
 			std::array<const char*, kMaxSlots> siteNames{};
 			std::array<std::int64_t, kParts> partTicks{};  // game thread
-			std::string slow;							  // game thread: this update's SlowScope steps of 4 ms or more
+			std::string slow;                              // game thread: this update's SlowScope steps of 4 ms or more
 			std::unique_ptr<UpdateRecord[]> updates = std::make_unique<UpdateRecord[]>(kUpdateRecords);
 			std::size_t updateCount = 0;  // main thread
 			std::unique_ptr<RenderRecord[]> renders = std::make_unique<RenderRecord[]>(kRenderRecords);
@@ -295,7 +295,7 @@ namespace StallProbe
 				for (std::size_t i = 0; i < updates; ++i) {
 					const auto& r = s.updates[i];
 					out << r.endNs << ',' << r.durUs << ',' << r.loadEpoch << ',' << int(r.kind) << ',' << int(r.paused) << ',' << int(r.interior) << ','
-						<< r.x << ',' << r.y;
+					    << r.x << ',' << r.y;
 					for (const auto us : r.partUs)
 						out << ',' << us;
 					for (std::uint32_t k = 0; k < slots; ++k)
@@ -352,8 +352,8 @@ namespace StallProbe
 					for (const auto ns : r.markNs)
 						out << ',' << ns;
 					out << ',' << r.newestAtCameraNs << ',' << r.newestAtPresentNs << ',' << r.pollNs << ',' << r.updatePlayerStartNs << ','
-						<< r.updatePlayerEndNs << ',' << r.captureNs << ',' << Heading(r.rotation.entry) << ',' << Elevation(r.rotation.entry) << ','
-						<< Heading(r.drawnRotation.entry) << ',' << Elevation(r.drawnRotation.entry) << ',' << r.valuesSeq << ',';
+					    << r.updatePlayerEndNs << ',' << r.captureNs << ',' << Heading(r.rotation.entry) << ',' << Elevation(r.rotation.entry) << ','
+					    << Heading(r.drawnRotation.entry) << ',' << Elevation(r.drawnRotation.entry) << ',' << r.valuesSeq << ',';
 					if (!std::isnan(r.alphaMain))
 						out << r.alphaMain;
 					out << ',';
@@ -378,8 +378,8 @@ namespace StallProbe
 					}
 					const auto& moves = r.relocations;
 					out << ',' << static_cast<double>(r.renderCycles) * usPerCycle << ',' << static_cast<double>(r.submitCycles) * usPerCycle << ','
-						<< moves.sealUs << ',' << moves.commitUs << ',' << moves.pollUs << ',' << moves.waitUs << ',' << moves.queueUs << ',' << moves.switchUs << ','
-						<< moves.submitUs << ',' << moves.queued << ',' << moves.switched << ',' << moves.waits;
+					    << moves.sealUs << ',' << moves.commitUs << ',' << moves.pollUs << ',' << moves.waitUs << ',' << moves.queueUs << ',' << moves.switchUs << ','
+					    << moves.submitUs << ',' << moves.queued << ',' << moves.switched << ',' << moves.waits;
 					for (const auto* rotation : { &r.rotation, &r.drawnRotation })
 						for (const std::uint32_t column : { 0u, 2u })
 							point(true, { rotation->entry[0][column], rotation->entry[1][column], rotation->entry[2][column] });
@@ -393,7 +393,7 @@ namespace StallProbe
 					for (const auto n : rec.misses)
 						out << ',' << n;
 					out << ',' << rec.reprepares << ',' << rec.reprepareUs << ',' << rec.ticketWaits << ',' << rec.ticketWaitUs << ',' << rec.recordLateUs << ','
-						<< rec.revisionRecordings << ',' << r.stageSwitches << ",\"" << rec.heaviest << ' ' << rec.heaviestUs << "\"," << r.queuedPresentNs;
+					    << rec.revisionRecordings << ',' << r.stageSwitches << ",\"" << rec.heaviest << ' ' << rec.heaviestUs << "\"," << r.queuedPresentNs;
 					out << '\n';
 				}
 			}
@@ -419,8 +419,8 @@ namespace StallProbe
 				for (std::size_t i = 0; i < parts; ++i) {
 					const auto& r = s.groupParts[i];
 					out << r.beginNs << ',' << r.endNs << ',' << (r.cycles < 0 ? -1 : static_cast<std::int64_t>(static_cast<double>(r.cycles) * nsPerCycle)) << ','
-						<< r.thread << ',' << kGroupPartNames[static_cast<std::size_t>(r.part)] << ',' << r.id << ',' << r.value << ',' << r.value2 << ",\""
-						<< (r.name ? r.name : "") << "\"\n";
+					    << r.thread << ',' << kGroupPartNames[static_cast<std::size_t>(r.part)] << ',' << r.id << ',' << r.value << ',' << r.value2 << ",\""
+					    << (r.name ? r.name : "") << "\"\n";
 				}
 			}
 			{
@@ -438,13 +438,13 @@ namespace StallProbe
 				for (std::size_t i = 0; i < jobs; ++i) {
 					const auto& j = s.valuesJobs[i];
 					out << j.seq << ',' << j.kickNs << ',' << j.dispatchNs << ',' << j.startNs << ',' << j.endNs << ','
-						<< static_cast<std::int64_t>(static_cast<double>(j.cycles) * nsPerCycle);
+					    << static_cast<std::int64_t>(static_cast<double>(j.cycles) * nsPerCycle);
 					for (const auto ns : j.stepNs)
 						out << ',' << ns;
 					for (const auto ns : j.poolNs)
 						out << ',' << ns;
 					out << ',' << j.tickets << ',' << j.stagedRows << ',' << j.stagedPaletteRows << ',' << j.blendRows << ',' << j.blendBlocks << ',' << j.blendPaletteRows
-						<< ',' << j.copiedKb << ',' << j.runs << ',' << j.sentKb << ',' << j.cpu << '\n';
+					    << ',' << j.copiedKb << ',' << j.runs << ',' << j.sentKb << ',' << j.cpu << '\n';
 				}
 			}
 			{
@@ -453,7 +453,7 @@ namespace StallProbe
 				std::scoped_lock lock(s.textureMutex);
 				for (const auto& t : s.textures)
 					out << t.ns << ',' << t.present << ',' << t.alpha << ',' << t.fromTime << ',' << t.toTime << ',' << t.newestTime << ',' << t.u << ',' << t.v << ','
-						<< t.newestU << ',' << t.newestV << ',' << int(t.blend) << ',' << int(t.jump) << ',' << t.key << ',' << t.jumps << ',' << t.lerps << '\n';
+					    << t.newestU << ',' << t.newestV << ',' << int(t.blend) << ',' << int(t.jump) << ',' << t.key << ',' << t.jumps << ',' << t.lerps << '\n';
 			}
 			// Gaps between update starts and between Presents, leaving out any that spans a load.
 			std::vector<double> updateGaps, renderGaps;
@@ -469,7 +469,8 @@ namespace StallProbe
 			logger::info("[StallProbe] renders: {}", GapSummary(std::move(renderGaps)));
 			for (std::uint32_t k = 0; k < slots; ++k) {
 				const auto thread = s.siteThread[k].load(std::memory_order_relaxed);
-				logger::info("[StallProbe] site {}: {} ({})", k, s.siteNames[k], !thread ? "never ran" : thread == s.mainThread ? "main thread" : fmt::format("thread {}", thread));
+				logger::info("[StallProbe] site {}: {} ({})", k, s.siteNames[k], !thread ? "never ran" : thread == s.mainThread ? "main thread" :
+																																  fmt::format("thread {}", thread));
 			}
 			logger::info("[StallProbe] wrote {} updates and {} renders to {}", updates, renders, directory.string());
 		}

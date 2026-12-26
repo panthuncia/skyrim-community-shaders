@@ -2,18 +2,18 @@
 // counters and the observers' report lines.
 
 #include "Features/DrawcallLimitFix/Features/Particles/MasterParticles.h"
-#include "SceneRenderer/Render/Dropped.h"
+#include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include "RenderGraph/Async/EventQueue.h"
+#include "RenderGraph/FrameClock.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneTracker.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneWriter.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/EngineAccess/HookSites.h"
 #include "SceneRenderer/EngineAccess/Walkers.h"
-#include "RenderGraph/Async/EventQueue.h"
-#include "RenderGraph/FrameClock.h"
+#include "SceneRenderer/Observe/Observation.h"
+#include "SceneRenderer/Render/Dropped.h"
 #include "SceneRenderer/Scene/FrameView/FrameView.h"
 #include "SceneRenderer/Settings/Switches.h"
-#include "SceneRenderer/Observe/Observation.h"
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 
 #include <atomic>
 #include <mutex>
@@ -60,7 +60,7 @@ namespace DCLF::Features::Particles::MasterParticles
 		// (UpdateParticleSystemManagerJob 0x1402c7470), so nothing holds the manager's lock while waiting for the gate.
 		std::shared_mutex gate;
 		bool installed = false;
-		bool observing = false;      // install: CS_DCLF_STATS, the observers' report (Lines) is read
+		bool observing = false;  // install: CS_DCLF_STATS, the observers' report (Lines) is read
 
 		struct Counts
 		{

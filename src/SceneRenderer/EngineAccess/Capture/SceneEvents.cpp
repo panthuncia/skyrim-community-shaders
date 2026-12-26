@@ -63,7 +63,6 @@ namespace SceneRenderer::Scene
 			}
 		}
 
-
 		/** @brief FUN_14147a430 (node, level), the only writer of the fade node's LOD level (+0x152 & 0xF). */
 		void OnLodLevel(const SWF_EventHeader* a_event, std::uintptr_t* a_scratch, void*)
 		{

@@ -39,18 +39,18 @@ public:
 	/** @brief What the inject pass reads besides its own resources: part of the medium client's key. */
 	struct Inputs
 	{
-		FrameAnchors::Texture shadowMap;      // the directional shadow map, null when the frame drew none
-		FrameAnchors::Texture engineShadows;  // the engine's local shadow maps, null without them
+		FrameAnchors::Texture shadowMap;                                 // the directional shadow map, null when the frame drew none
+		FrameAnchors::Texture engineShadows;                             // the engine's local shadow maps, null without them
 		ScreenSpaceShadowsDetail::DepthSource depth;                     // what the farthest-depth pyramid is made from
 		RenderGraph::Frame::DeclaredTransient2D::Extent depthPyramid{};  // the pyramid's size
-		std::string terrain;                  // Terrain Shadows' published heights, empty for none
-		std::string cloudLayer;               // Cloud Shadows' last layer, published, empty for none
-		bool clouds = false;                  // Physical Sky's cloud shadow volume and mean, read by their ids
-		bool localShadows = false;            // Light Limit Fix's local shadow data and cache
-		bool lights = false;                  // Light Limit Fix's culled lights
-		bool ibl = false;                     // IBL's SH
-		bool probes = false;                  // Skylighting's probes
-		bool environment = false;             // Dynamic Cubemaps' environment
+		std::string terrain;                                             // Terrain Shadows' published heights, empty for none
+		std::string cloudLayer;                                          // Cloud Shadows' last layer, published, empty for none
+		bool clouds = false;                                             // Physical Sky's cloud shadow volume and mean, read by their ids
+		bool localShadows = false;                                       // Light Limit Fix's local shadow data and cache
+		bool lights = false;                                             // Light Limit Fix's culled lights
+		bool ibl = false;                                                // IBL's SH
+		bool probes = false;                                             // Skylighting's probes
+		bool environment = false;                                        // Dynamic Cubemaps' environment
 
 		bool operator==(const Inputs&) const = default;
 

@@ -1,9 +1,9 @@
 #pragma once
-#include "SceneRenderer/Shading/LightingConstants.h"
-#include "SceneRenderer/Shading/LightingDescriptors.h"
 #include "RenderGraph/BufferRef.h"
 #include "RenderGraph/BufferRefs.h"
 #include "SceneRenderer/Render/Resources/FrameTextureTables.h"
+#include "SceneRenderer/Shading/LightingConstants.h"
+#include "SceneRenderer/Shading/LightingDescriptors.h"
 
 // The main pass's capture and the layout of the per-frame constant blocks at their frame slots, with the push words that name them.
 
@@ -182,7 +182,7 @@ namespace SceneRenderer::Draws
 		std::uint32_t TableBase(std::uint32_t a_face) const { return indices[0] + a_face * kFrameTableSlots; }
 
 		std::array<std::uint32_t, kFrameBlocks> indices{};  // face 0's, or CreateFor's blocks'
-		bool contiguous = false;                             // the faces' tables are one range from indices[0]
+		bool contiguous = false;                            // the faces' tables are one range from indices[0]
 		std::uint32_t faces = 1;
 		// D3D12: the record's textures as tables, the same for every face. Null on Vulkan. Views that draw with one record share it.
 		std::shared_ptr<FrameTextureTables> textures;

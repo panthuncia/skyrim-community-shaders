@@ -34,16 +34,16 @@ namespace
 	/** @brief One light of the scene, with what the editor's list shows of it as the game thread read it. */
 	struct SceneLight
 	{
-		RE::NiPointer<RE::BSLight> light;    // holder: LightEditor.SceneLights
-		RE::NiLight* niLight = nullptr;      // the light's own, alive with it
-		const void* owner = nullptr;         // the reference it belongs to: a key, never followed
-		RE::ObjectRefHandle ownerHandle;     // the same reference, to follow
-		bool ownerHasBase = false;           // the owner has a base object: the three below are of it
+		RE::NiPointer<RE::BSLight> light;  // holder: LightEditor.SceneLights
+		RE::NiLight* niLight = nullptr;    // the light's own, alive with it
+		const void* owner = nullptr;       // the reference it belongs to: a key, never followed
+		RE::ObjectRefHandle ownerHandle;   // the same reference, to follow
+		bool ownerHasBase = false;         // the owner has a base object: the three below are of it
 		RE::FormID ownerId = 0;
 		std::string ownerBaseEditorId;
-		bool ownerIsLight = false;           // the base object is a light form
-		RE::TESObjectLIGH* form = nullptr;   // the light form it was made from
-		std::string name;                    // the NiLight's
+		bool ownerIsLight = false;          // the base object is a light form
+		RE::TESObjectLIGH* form = nullptr;  // the light form it was made from
+		std::string name;                   // the NiLight's
 		float fade = 0.0f;
 		bool hasPosition = false;
 		RE::NiPoint3 position;
@@ -84,13 +84,13 @@ namespace
 		return list;
 	}
 
-	[[maybe_unused]] const bool g_sceneLightHolder = Snapshot::Holders::Register({ .name = "LightEditor.SceneLights", .bound = Snapshot::Holders::Bound::Process,
-		.side = Snapshot::Holders::Side::Any,
-		.count = [] {
-			const auto kept = SceneLightsKept().newest.Read();
-			return Snapshot::Holders::Count{ .items = kept ? kept->lights.size() : 0 };
-		},
-		.limit = "the scene's active lights, while the editor is open", .varies = "the lights near the player", .holds = "a reference to an active light" });
+	[[maybe_unused]] const bool g_sceneLightHolder = Snapshot::Holders::Register({ .name = "LightEditor.SceneLights", .bound = Snapshot::Holders::Bound::Process, .side = Snapshot::Holders::Side::Any, .count = [] {
+																					  const auto kept = SceneLightsKept().newest.Read();
+																					  return Snapshot::Holders::Count{ .items = kept ? kept->lights.size() : 0 };
+																				  },
+		.limit = "the scene's active lights, while the editor is open",
+		.varies = "the lights near the player",
+		.holds = "a reference to an active light" });
 
 	/** @brief Game thread: adds a_light with its values, unless it has no NiLight or its reference is disabled. */
 	void CopySceneLight(RE::BSLight* a_light, std::vector<SceneLight>& a_out)

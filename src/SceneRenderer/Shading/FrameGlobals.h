@@ -33,7 +33,7 @@ namespace SceneRenderer
 	/** @brief What SetupTechnique reads of the engine, sampled at the frame's start so EvaluateTechnique depends only on its inputs. */
 	struct TechniqueInputs
 	{
-		std::array<float, 4> highDetailRange{};  // LodHighDetailRange (0x2033094), less the margin 0x1ad28d0 in z and w
+		std::array<float, 4> highDetailRange{};          // LodHighDetailRange (0x2033094), less the margin 0x1ad28d0 in z and w
 		ID3D11ShaderResourceView* shadowMask = nullptr;  // kSHADOW_MASK's view
 		std::uint32_t shadowMaskFilter = 0;              // t14's filter mode (iShadowMaskQuarter)
 		bool shadowMaskSized = false;                    // the texture exists, so shadowMaskInverseSize holds 1/width, 1/height
@@ -65,7 +65,7 @@ namespace SceneRenderer
 	{
 		bool loading = false;
 		bool interior = false;
-		double gameTime = 0.0;  // the snapshot being built's game seconds (FrameSnapshot::gameTime): time-driven values present by it
+		double gameTime = 0.0;                     // the snapshot being built's game seconds (FrameSnapshot::gameTime): time-driven values present by it
 		std::array<std::uint32_t, 4> decalBias{};  // per decal group, 0 unused
 		// [LightingShader] specular and envmap LOD fade thresholds.
 		float specularStart = 0.09f, specularEnd = 0.10f, envmapStart = 0.09f, envmapEnd = 0.10f;

@@ -165,9 +165,9 @@ float Response(float value, NoiseBand band)
 	AdjustmentOutput[tid] = float4(SourceAdjustment.Load(int3(tid, mip)).r, displacement * 0.25, 1.0);
 }
 
-// One mip of the 3D shape noise, a box filter. PreviousShape is the mip above, ShapeOutput this mip. Each
-// texel averages a 2x2x2 block. Reads clamp to the previous mip's size, so odd sizes work.
-[numthreads(4, 4, 4)] void generateShapeMip(uint3 tid : SV_DispatchThreadID)
+	// One mip of the 3D shape noise, a box filter. PreviousShape is the mip above, ShapeOutput this mip. Each
+	// texel averages a 2x2x2 block. Reads clamp to the previous mip's size, so odd sizes work.
+	[numthreads(4, 4, 4)] void generateShapeMip(uint3 tid : SV_DispatchThreadID)
 {
 	uint3 size;
 	ShapeOutput.GetDimensions(size.x, size.y, size.z);

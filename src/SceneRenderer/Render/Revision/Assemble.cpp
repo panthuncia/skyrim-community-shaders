@@ -1,21 +1,21 @@
 // Assembles a scene revision on the snapshot builder: the sealed versions, each epoch's shape, and the recordings requested from
 // ORG's host thread. Also the render thread's lookup and submission of the selected revision.
 
-#include "SceneRenderer/Render/Internal.h"
-#include "Utils/Zones.h"
 #include "SceneRenderer/Extensions/ObjectContributors.h"
 #include "SceneRenderer/Extensions/Triggers.h"
 #include "SceneRenderer/Observe/Observation.h"
 #include "SceneRenderer/Render/Epochs/GraphConditions.h"
 #include "SceneRenderer/Render/Epochs/ScheduleExecutor.h"
+#include "SceneRenderer/Render/Internal.h"
+#include "Utils/Zones.h"
 
 #include "RenderGraph/Frame/EpochRecordings.h"
 
 #include <ORGModuleServices/ComposedVersions.h>
 
-#include <optional>
 #include <OpenRenderGraph/Host/EpochBuilds.h>
 #include <OpenRenderGraph/Host/GraphHostClass.h>
+#include <optional>
 
 namespace SceneRenderer
 {
@@ -117,8 +117,8 @@ namespace SceneRenderer
 		struct StaleBuild
 		{
 			RenderGraphRuntime::Segment segment{};
-			std::uint64_t named = 0;   // the build the inputs name
-			org::EpochBuilds builds;   // the host's attached and staged builds
+			std::uint64_t named = 0;  // the build the inputs name
+			org::EpochBuilds builds;  // the host's attached and staged builds
 		};
 
 		/**
@@ -270,8 +270,9 @@ namespace SceneRenderer
 			if (const auto stale = StaleInputBuild(*host, producer.inputs)) {
 				++rv.staleBuildWaits;
 				if (LoggedAtPace(++rv.staleBuildWaitsTotal, 8))
-					logger::info("[DCLF] the revision of frame {} waits for new inputs: they name the {} segment's build {}, and the host records it on "
-								 "build {} now (attached {}, staged {}); the inputs posted after the staging wake the builder ({} such waits in all)",
+					logger::info(
+						"[DCLF] the revision of frame {} waits for new inputs: they name the {} segment's build {}, and the host records it on "
+						"build {} now (attached {}, staged {}); the inputs posted after the staging wake the builder ({} such waits in all)",
 						a_frame, RenderGraphRuntime::SegmentName(stale->segment), stale->named, stale->builds.staged ? stale->builds.staged : stale->builds.attached,
 						stale->builds.attached, stale->builds.staged, rv.staleBuildWaitsTotal);
 				return;
@@ -331,12 +332,12 @@ namespace SceneRenderer
 			const bool hasGraph = producer.inputs.epochBuilds[static_cast<std::size_t>(traits.segment)] != 0;
 			if (!recordable || !shapeFragment || traits.hostedBy != kNoEpoch || traits.dormant || !hasGraph ||
 				(producer.inputs.cpuPipeline && !CpuPipelineRecords(e))) {
-				whyEmpty[e] = !recordable              ? "nothing records: no host, or no async epochs" :
-				              !shapeFragment           ? "it has no shape" :
+				whyEmpty[e] = !recordable                 ? "nothing records: no host, or no async epochs" :
+				              !shapeFragment              ? "it has no shape" :
 				              traits.hostedBy != kNoEpoch ? "it is recorded in its host's" :
-				              traits.dormant           ? "it is dormant" :
-				              !hasGraph                ? "it has no graph yet" :
-				                                         "it has no CPU pipeline passes to record";
+				              traits.dormant              ? "it is dormant" :
+				              !hasGraph                   ? "it has no graph yet" :
+				                                            "it has no CPU pipeline passes to record";
 				draft.Set(slot, nullptr);
 				continue;
 			}

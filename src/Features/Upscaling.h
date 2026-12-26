@@ -217,7 +217,6 @@ public:
 	HRESULT PresentWithFrameGeneration(IDXGISwapChain* a_swapChain, UINT a_syncInterval, UINT a_flags,
 		const std::function<HRESULT(IDXGISwapChain*, UINT, UINT)>& a_present);
 
-
 	void PostDisplay();
 	void PerformUpscaling();
 	void UpscaleDepth();
@@ -236,7 +235,6 @@ public:
 
 private:
 	static constexpr size_t kUpscaleMethodCount = static_cast<size_t>(UpscaleMethod::kXeSS) + 1;
-
 
 	void BeginRenderFrame();
 	ID3D11Resource* CaptureHudlessColor();

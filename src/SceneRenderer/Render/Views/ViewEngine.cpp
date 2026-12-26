@@ -2,11 +2,11 @@
 // submission, its coverage and its slot readiness. Render thread, except ViewDrawable and ViewSlotReady, which run in the scene
 // lane's commit, and ViewCovered.
 
-#include "SceneRenderer/Render/Internal.h"
-#include "SceneRenderer/Render/Epochs/GraphConditions.h"
 #include "SceneRenderer/Render/Direct/Cull.h"
 #include "SceneRenderer/Render/Direct/Sites.h"
 #include "SceneRenderer/Render/Direct/ViewSites.h"
+#include "SceneRenderer/Render/Epochs/GraphConditions.h"
+#include "SceneRenderer/Render/Internal.h"
 #include "SceneRenderer/Render/Resources/FrameRecords.h"
 
 #include "SceneRenderer/Extensions/FrameBindings.h"
@@ -454,8 +454,7 @@ namespace SceneRenderer
 			reached = Direct::FirstPersonColourReached();
 			if (revision && revision.recordings && !revision.recordings->recordings.empty())
 				SubmitRevisionRecording(a_epoch, *revision.recordings, 0);
-			owners.Seal(scene.get());
-		}, owners.Handle());
+			owners.Seal(scene.get()); }, owners.Handle());
 		if (!ok)
 			return IndirectDraws::ViewSubmit::Failed;
 		return reached ? IndirectDraws::ViewSubmit::Submitted : IndirectDraws::ViewSubmit::NoRevision;
@@ -522,8 +521,7 @@ namespace SceneRenderer
 			}
 			impl->SubmitRevisionRecording(epoch, *revision.recordings, 0);
 			owners.Seal(impl->scene.get());
-			Direct::AdoptSiteRun();
-		}, owners.Handle());
+			Direct::AdoptSiteRun(); }, owners.Handle());
 		if (!ok && handedOff)
 			Direct::ForwardHandOffCancel();
 		if (!ok)

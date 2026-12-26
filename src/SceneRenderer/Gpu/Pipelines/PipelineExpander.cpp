@@ -202,7 +202,7 @@ namespace SceneRenderer
 				const std::uint32_t vertex = line.Word(kExpandVS);
 				const std::uint32_t group = raster & kExpandRasterGroupBits;
 				for (auto it = common.lower_bound({ line.technique, vertex, 0u }); it != common.end() && std::get<0>(it->first) == line.technique && std::get<1>(it->first) == vertex;
-					 ++it) {
+					++it) {
 					if (std::get<2>(it->first) == group)
 						continue;
 					for (const std::uint32_t value : it->second) {
@@ -385,8 +385,8 @@ namespace SceneRenderer
 		ExpandEmitter emitter(a_set, unbuildable, ExpandCap(kExpandTotalShare, listedKeys), skippedUnbuildable);
 		for (const auto& entry : kExpandRules) {
 			const std::size_t base = entry.base == ExpandBase::Lod ? view.lodLines : entry.base == ExpandBase::Lighting ? view.lightingLines :
-			                         entry.base == ExpandBase::Main                                                   ? view.main.size() :
-			                                                                                                            view.shadow.size();
+			                                                                     entry.base == ExpandBase::Main         ? view.main.size() :
+			                                                                                                              view.shadow.size();
 			emitter.Begin(ExpandCap(entry.share, base));
 			entry.rule(view, emitter, stateBitsOf);
 			ruleCounts.emplace_back(entry.name, emitter.Added());

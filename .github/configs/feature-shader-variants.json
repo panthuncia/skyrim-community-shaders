@@ -37,7 +37,10 @@
         "RealRain/Curtains.hlsl": [
             { "defines": ["CSHADER", "CURTAINS_TRACE"], "stage": "cs" },
             { "defines": ["CURTAINS_COMPOSITE"], "stage": "ps" },
-            { "defines": ["CSHADER", "CURTAINS_TRACE", "PHYSICAL_SKY", "EXP_HEIGHT_FOG"], "stage": "cs" },
+            {
+                "defines": ["CSHADER", "CURTAINS_TRACE", "PHYSICAL_SKY", "EXP_HEIGHT_FOG"],
+                "stage": "cs"
+            },
             { "defines": ["CURTAINS_COMPOSITE", "PHYSICAL_SKY", "EXP_HEIGHT_FOG"], "stage": "ps" }
         ],
         "RealRain/DropSkyLight.hlsl": [
@@ -49,7 +52,10 @@
             { "defines": [], "stage": "ps" },
             { "defines": ["CSHADER", "SHELL_FIELDS"], "stage": "cs" },
             { "defines": ["PHYSICAL_SKY", "EXP_HEIGHT_FOG"], "stage": "ps" },
-            { "defines": ["CSHADER", "SHELL_FIELDS", "PHYSICAL_SKY", "EXP_HEIGHT_FOG"], "stage": "cs" }
+            {
+                "defines": ["CSHADER", "SHELL_FIELDS", "PHYSICAL_SKY", "EXP_HEIGHT_FOG"],
+                "stage": "cs"
+            }
         ],
         "ScreenSpaceShadows/LocalContactCS.hlsl": [
             { "defines": [] },
@@ -88,7 +94,14 @@
             },
             { "defines": ["INTERIOR"] },
             {
-                "defines": ["INTERIOR", "DYNAMIC_CUBEMAPS", "SSGI", "SSGI_SPECULAR", "IBL", "TERRAIN_BLENDING"]
+                "defines": [
+                    "INTERIOR",
+                    "DYNAMIC_CUBEMAPS",
+                    "SSGI",
+                    "SSGI_SPECULAR",
+                    "IBL",
+                    "TERRAIN_BLENDING"
+                ]
             }
         ],
         "PostProcessing/ColorGrading/colorgrading.hlsl": [
@@ -111,7 +124,11 @@
             { "entry": "CSLUTGen", "defines": ["TONEMAP_FUNC=NeutwoTonemap"], "stage": "cs" },
             { "entry": "CSLUTGen", "defines": ["TONEMAP_FUNC=ACESTonemap"], "stage": "cs" },
             { "entry": "CSLUTGen", "defines": ["TONEMAP_FUNC=FrostbiteTonemap"], "stage": "cs" },
-            { "entry": "CSLUTGen", "defines": ["TONEMAP_FUNC=HermiteSplineTonemap"], "stage": "cs" },
+            {
+                "entry": "CSLUTGen",
+                "defines": ["TONEMAP_FUNC=HermiteSplineTonemap"],
+                "stage": "cs"
+            },
             { "entry": "CSLUTGen", "defines": ["TONEMAP_FUNC=OpenDRTTransform"], "stage": "cs" },
             { "entry": "VSColorGrading", "defines": ["TONEMAP_FUNC=Reinhard"], "stage": "vs" },
             { "entry": "PSColorGrading", "defines": ["TONEMAP_FUNC=Reinhard"], "stage": "ps" }
@@ -163,7 +180,13 @@
             { "defines": ["PHYSICAL_SKY"] },
             { "defines": ["EXP_HEIGHT_FOG"] },
             {
-                "defines": ["PHYSICAL_SKY", "EXP_HEIGHT_FOG", "IBL", "DYNAMIC_CUBEMAPS", "EXTENDED_HORIZON"]
+                "defines": [
+                    "PHYSICAL_SKY",
+                    "EXP_HEIGHT_FOG",
+                    "IBL",
+                    "DYNAMIC_CUBEMAPS",
+                    "EXTENDED_HORIZON"
+                ]
             }
         ],
         "PostProcessing/DoF/dof.cs.hlsl": [
@@ -183,9 +206,7 @@
             { "entry": "VSMain", "stage": "vs", "defines": [] },
             { "entry": "PSMain", "stage": "ps", "defines": [] }
         ],
-        "Common/HiZ/SPD.hlsl": [
-            { "defines": [] }
-        ],
+        "Common/HiZ/SPD.hlsl": [{ "defines": [] }],
         "InteriorSun/OpeningsOrg.hlsl": [
             { "entry": "ShellVS", "stage": "vs", "defines": ["OPENING_SHELL"] },
             { "entry": "ShellPS", "stage": "ps", "defines": ["OPENING_SHELL"] },
@@ -227,9 +248,7 @@
             { "entry": "VSMain", "stage": "vs", "defines": [] },
             { "entry": "PSDepth", "stage": "ps", "defines": [] }
         ],
-        "TerrainBlending/DepthBlend.hlsl": [
-            { "defines": [] }
-        ]
+        "TerrainBlending/DepthBlend.hlsl": [{ "defines": [] }]
     },
     "hlsl2018": [
         "ExtendedMaterials/TerrainVTLodBake.ps.hlsl",
@@ -237,5 +256,7 @@
         "RealRain/DropSkyLight.hlsl",
         "RealRain/Layers.hlsl"
     ],
-    "skip": { "Upscaling/UpscaleVS.hlsl": "included by the pixel shaders for its VS_OUTPUT, never built" }
+    "skip": {
+        "Upscaling/UpscaleVS.hlsl": "included by the pixel shaders for its VS_OUTPUT, never built"
+    }
 }

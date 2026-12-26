@@ -6,15 +6,15 @@
 #include "SceneRenderer/EngineAccess/Capture/SceneEvents.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneWriter.h"
 
+#include "RenderGraph/Async/EventQueue.h"
+#include "RenderGraph/Fatal.h"
+#include "RenderGraph/FrameAnchors.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/EngineAccess/EngineReleases.h"
 #include "SceneRenderer/EngineAccess/LiveReads.h"
 #include "SceneRenderer/Extensions/MaterialWrites.h"
 #include "SceneRenderer/Gpu/ScenePublish.h"
-#include "RenderGraph/Async/EventQueue.h"
 #include "SceneRenderer/Shading/MaterialPort.h"
-#include "RenderGraph/Fatal.h"
-#include "RenderGraph/FrameAnchors.h"
 #include "Simulation/Lane/Lane.h"
 #include "Snapshot/EngineReads.h"
 #include "Snapshot/FaceTint.h"
@@ -289,7 +289,7 @@ namespace SceneRenderer::MaterialWrites
 		{
 			std::mutex lock;
 			ankerl::unordered_dense::map<const void*, std::vector<TextureLoads*>> textures;  // with the queues their watchers drain
-			std::atomic<std::uint32_t> count{ 0 };  // textures.size(), read without the lock
+			std::atomic<std::uint32_t> count{ 0 };                                           // textures.size(), read without the lock
 		};
 		LoadWatch& Watched()
 		{
@@ -407,11 +407,11 @@ namespace SceneRenderer::MaterialWrites
 		struct SetterWrite
 		{
 			RE::NiPointer<RE::BSShaderProperty> property;  // null for a material rewrite
-			RE::BSShaderMaterial* material = nullptr;       // one count, from MaterialPort::TakeMaterial or TakeReference
-			std::uint64_t materialHash = 0;                 // the material as the last hook that captured it saw it; 0 when none did
-			std::uint64_t propertyHash = 0;                 // the property's per-object values as the last hook saw them
-			std::uint64_t update = 0;                       // the read points passed before the newest note
-			bool mainThread = true;                         // every note came from the main thread
+			RE::BSShaderMaterial* material = nullptr;      // one count, from MaterialPort::TakeMaterial or TakeReference
+			std::uint64_t materialHash = 0;                // the material as the last hook that captured it saw it; 0 when none did
+			std::uint64_t propertyHash = 0;                // the property's per-object values as the last hook saw them
+			std::uint64_t update = 0;                      // the read points passed before the newest note
+			bool mainThread = true;                        // every note came from the main thread
 		};
 		struct SetterKey
 		{

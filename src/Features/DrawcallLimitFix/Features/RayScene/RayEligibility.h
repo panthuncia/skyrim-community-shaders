@@ -16,15 +16,15 @@ namespace DCLF::Features::RayScene
 	/** @brief Why an object is left out. The first rule that refuses it names the reason. */
 	enum class Refusal : std::uint8_t
 	{
-		None,               // the ray scene holds it
-		NotDrawn,           // no view a ray stands for draws it: the volumetric copy, or an object that has no part in the main view yet
-		NoDraw,             // it has no geometry, or its level draws none of its ranges
-		Decal,              // it lies on another surface, which the ray scene has
-		BlendedHands,       // a blended surface of the first person: the glow of a spell
-		Particles,          // a particle system's quads: the vertex stage makes them
-		VertexStream,       // its positions are in a second stream that does not hold all of them
-		NotPooled,          // its buffers are not in the geometry pool, or a rigid object's ranges name several
-		ShadowCutout        // a shadow caster with holes that nothing else draws: the scene has no texture for it
+		None,          // the ray scene holds it
+		NotDrawn,      // no view a ray stands for draws it: the volumetric copy, or an object that has no part in the main view yet
+		NoDraw,        // it has no geometry, or its level draws none of its ranges
+		Decal,         // it lies on another surface, which the ray scene has
+		BlendedHands,  // a blended surface of the first person: the glow of a spell
+		Particles,     // a particle system's quads: the vertex stage makes them
+		VertexStream,  // its positions are in a second stream that does not hold all of them
+		NotPooled,     // its buffers are not in the geometry pool, or a rigid object's ranges name several
+		ShadowCutout   // a shadow caster with holes that nothing else draws: the scene has no texture for it
 	};
 
 	/**

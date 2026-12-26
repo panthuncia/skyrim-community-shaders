@@ -4,9 +4,9 @@
 // shapes from the revision producer. Self-contained, because the shadow passes include it directly.
 
 // volk must precede every Vulkan header in this translation unit, so Main/Resources.h comes first.
-#include "SceneRenderer/Render/Main/Resources.h"
 #include "SceneRenderer/Gpu/Pipelines/DrawPipelines.h"
 #include "SceneRenderer/Gpu/Pipelines/DrawPipelinesRhi.h"
+#include "SceneRenderer/Render/Main/Resources.h"
 #include "SceneRenderer/Render/Payload/Latched.h"
 #include "SceneRenderer/Render/Payload/Versioned.h"
 #include "SceneRenderer/Render/Resources/GpuLayouts.h"
@@ -54,7 +54,7 @@ namespace SceneRenderer::Draws
 		std::uint32_t casterClass = 0;
 		bool sunView = false;
 		bool sunEntry = false;  // a sun view that also drops the casters whose shadows miss the whole view frustum
-		bool focus = false;    // draws only focusTarget's members
+		bool focus = false;     // draws only focusTarget's members
 		const void* focusTarget = nullptr;
 		std::uint32_t portalContext = 0;
 		bool parabolic = false, parabolicBack = false, parabolicBothSides = false;
@@ -79,8 +79,8 @@ namespace SceneRenderer::Draws
 	struct ShadowFrameView
 	{
 		std::uint32_t slot = 0;
-		std::uint32_t modeIndex = 0;  // render modes 0xD, 0xE, 0xF and the occlusion modes
-		std::uint32_t capacity = 0;   // ExecuteIndirect max count
+		std::uint32_t modeIndex = 0;                        // render modes 0xD, 0xE, 0xF and the occlusion modes
+		std::uint32_t capacity = 0;                         // ExecuteIndirect max count
 		std::uint32_t x = 0, y = 0, width = 0, height = 0;  // viewport in its slice
 		float minDepth = 0.0f, maxDepth = 1.0f;
 		std::uint32_t target = 0;  // index into ShadowResources::depth

@@ -11,7 +11,13 @@
 #include <OpenRenderGraph/Host/HostAccess.h>
 #include <Render/Runtime/ResourceCleanupQueue.h>
 
+#include "EnginePorts/LoadingScreen/LoadingScreen.h"
+#include "EnginePorts/Targets/EngineTargetSet.h"
+#include "EnginePorts/Tripwire/Tripwire.h"
 #include "Globals.h"
+#include "RenderGraph/BuildManager.h"
+#include "RenderGraph/ExternalWork.h"
+#include "RenderGraph/Fatal.h"
 #include "RenderGraph/Frame/BoundaryCheck.h"
 #include "RenderGraph/Frame/Declare.h"
 #include "RenderGraph/Frame/DeclareRegistration.h"
@@ -22,17 +28,11 @@
 #include "RenderGraph/Frame/RecipeTable.h"
 #include "RenderGraph/Frame/Revision.h"
 #include "RenderGraph/Frame/RevisionRecordings.h"
-#include "EnginePorts/LoadingScreen/LoadingScreen.h"
-#include "RenderGraph/Native/Native.h"
-#include "EnginePorts/Targets/EngineTargetSet.h"
-#include "EnginePorts/Tripwire/Tripwire.h"
-#include "RenderGraph/BuildManager.h"
-#include "RenderGraph/ImageImport.h"
-#include "RenderGraph/ExternalWork.h"
-#include "RenderGraph/Fatal.h"
 #include "RenderGraph/FrameStaging.h"
 #include "RenderGraph/GraphResources.h"
+#include "RenderGraph/ImageImport.h"
 #include "RenderGraph/ImageRegistry.h"
+#include "RenderGraph/Native/Native.h"
 #include "RenderGraph/PublishedResources.h"
 #include "RenderGraph/RenderGraphRuntime.h"
 #include "RenderGraph/RunGate.h"
@@ -62,13 +62,13 @@
 #include <atomic>
 #include <bit>
 #include <chrono>
-#include <thread>
 #include <condition_variable>
 #include <map>
-#include <set>
 #include <mutex>
 #include <optional>
+#include <set>
 #include <source_location>
+#include <thread>
 #include <typeindex>
 
 namespace FrameAnchors
@@ -258,10 +258,10 @@ namespace FrameAnchors
 					!OutOfDate(host, *ready, slot)) {
 					const auto what = backingsMoved && active.fields == wanted ? std::string("recorded again after a relocation") :
 					                  heldRevision && active.recording && active.fields == wanted ?
-					                      fmt::format("recorded again off revision {}'s named versions", heldRevision) :
+					                                                             fmt::format("recorded again off revision {}'s named versions", heldRevision) :
 					                  retimed && active.fields == wanted ? std::string("recorded again for another timestamp mode") :
-					                  active.recording ? RenderGraph::Frame::DiffFields(active.fields, wanted) + ClientsTurned(a_state, a_declared, active.fields, wanted) :
-					                                     fmt::format("the slot's first schedule on build {}", wanted.graph);
+					                  active.recording                   ? RenderGraph::Frame::DiffFields(active.fields, wanted) + ClientsTurned(a_state, a_declared, active.fields, wanted) :
+					                                                       fmt::format("the slot's first schedule on build {}", wanted.graph);
 					active = { wanted, std::move(ready), a_state.declaredSnapshots[a_declared].load(std::memory_order_acquire) };
 					Driver::NoteSwitch(segment, a_frame.frame, slot, a_frame.frame - a_state.waitFrame[a_declared], what);
 					// The UI stage switches its other slots at this boundary too, once their recordings are ready.
@@ -393,7 +393,7 @@ namespace FrameAnchors
 				const bool provisional = KeyProvisional(built.get(), clients);
 				if ((provisional || load) && !(inFlight && equal(next.get(), keep)))
 					why = provisional ? (!built || built->all ? "the stage's first key" : "a client registered since the build") :
-					      "unused passes leave at a load";
+					                    "unused passes leave at a load";
 			}
 			if (why) {
 				keep->serial = ++a_state.keySerial;
@@ -521,8 +521,7 @@ namespace FrameAnchors
 						RenderGraph::RunSlotsRegistry::MoveAll(staging, run);
 						org::RunReadback::MoveStagingRun(staging, run);
 					}
-					host.UseEpochRecording(recording);
-				}, std::move(owners));
+					host.UseEpochRecording(recording); }, std::move(owners));
 			} catch (const std::exception& e) {
 				RenderGraph::Fatal("frame segments", fmt::format("the {} could not be submitted: {}", declaredInfo[a_declared].names.label, e.what()));
 			}
@@ -533,7 +532,7 @@ namespace FrameAnchors
 			if (result == RenderGraphRuntime::EpochResult::Skipped) {
 				// A stage runs once a frame on its slot's copy, sealed at present, so a busy copy is a pacing defect. Fatal in every build.
 				RenderGraph::Fatal("frame segments", fmt::format("the {} found its frame slot's published copy busy at frame {} (slot {}) and would have "
-															   "skipped the frame's work. A stage never skips: the copy's last run was neither sealed by a present nor done.",
+																 "skipped the frame's work. A stage never skips: the copy's last run was neither sealed by a present nor done.",
 														 declaredInfo[a_declared].names.label, frame.frame, frame.slot));
 			}
 			if (result != RenderGraphRuntime::EpochResult::Submitted)
@@ -652,7 +651,8 @@ namespace FrameAnchors
 				if (!active)
 					continue;
 				// The k-th tap of the step writes instance k.
-				const std::uint32_t declaredInstances = clients[i]->maxInstances > 1 ? held.instances[i] : clients[i]->repeats ? UINT32_MAX : 1u;
+				const std::uint32_t declaredInstances = clients[i]->maxInstances > 1 ? held.instances[i] : clients[i]->repeats ? UINT32_MAX :
+				                                                                                                                 1u;
 				const bool inRange = clients[i]->maxInstances <= 1 || local < StepInstances(step, *clients[i]).second;
 				if (instance >= declaredInstances || !inRange) {
 					if (!(clients[i]->maxInstances > 1 && comparable && instance < wanted.instances[i]))
@@ -829,7 +829,7 @@ namespace FrameAnchors
 				*a_asked = false;
 			if (static_cast<bool>(a_versions.versions) != (a_versions.serial != 0))
 				RenderGraph::Fatal("frame segments", fmt::format("{} was asked for named versions without a serial, or a serial without versions",
-					declaredInfo[a_declared].names.label));
+														 declaredInfo[a_declared].names.label));
 			auto& recordings = a_state.declaredRecordings[a_declared];
 			SegmentKey key{ a_slot, a_versions.serial, a_fields };
 			const auto hash = SegmentRecordings::Cache::HashOf(key);
@@ -852,7 +852,7 @@ namespace FrameAnchors
 				const bool otherVersions = recordings.cache.AnyOf([&](const SegmentRecording& a_entry) {
 					return a_entry.hash == hash && a_entry.key.slot == a_slot && a_entry.key.versionsSerial != a_versions.serial;
 				});
-				reason = other ? fmt::format("the same description, for slot {}", a_slot) :
+				reason = other         ? fmt::format("the same description, for slot {}", a_slot) :
 				         otherVersions ? fmt::format("the same description, for named versions {}", a_versions.serial) :
 				                         std::string("the same description, a build dropped its last recording");
 			}
@@ -1329,9 +1329,9 @@ namespace FrameAnchors
 						for (auto it = others.begin(); it != others.end();) {
 							const bool member = built && (it->steps[declared] >> k & 1u) &&
 							                    [&] {
-								                    const auto* held = built->ClientOf(*it->desc);
-								                    return held && SameClient(*held, it->desc);
-							                    }();
+													const auto* held = built->ClientOf(*it->desc);
+													return held && SameClient(*held, it->desc);
+												}();
 							if (member) {
 								stepMembers.push_back(*it);
 								it = others.erase(it);

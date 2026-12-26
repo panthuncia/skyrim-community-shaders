@@ -1,20 +1,20 @@
 // Native's water work as start steps: the displacement simulation, the flow copies and the underwater mask the game side planned
 // (Native/WaterEffects.h), staged with CS's rows and no engine call.
 
-#include "EnginePorts/ImageSpace/NativePost.h"
-#include "EnginePorts/ImageSpace/StepSource.h"
 #include "EnginePorts/ImageSpace/ChainSteps.h"
 #include "EnginePorts/ImageSpace/Core.h"
 #include "EnginePorts/ImageSpace/Draws.h"
 #include "EnginePorts/ImageSpace/MenuSteps.h"
+#include "EnginePorts/ImageSpace/NativePost.h"
 #include "EnginePorts/ImageSpace/NativeSteps.h"
 #include "EnginePorts/ImageSpace/StartSteps.h"
+#include "EnginePorts/ImageSpace/StepSource.h"
 #include "EnginePorts/ImageSpace/Steps.h"
 #include "EnginePorts/ImageSpace/WorldSteps.h"
-#include "RenderGraph/Native/WaterEffects.h"
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/Frame/FrameDriver.h"
 #include "RenderGraph/FrameAnchors.h"
+#include "RenderGraph/Native/WaterEffects.h"
 #include "Utils/Logging.h"
 
 #include <algorithm>
@@ -83,7 +83,8 @@ namespace RenderGraph::Engine::ImageSpace
 				std::uint32_t slot = 0;
 				int pass = -1;  // the slot's last pass taken, in the slot's order (PassOf), or -1
 
-				static int PassOf(Step::Kind a_kind) { return a_kind == Step::Kind::TexOffset ? 0 : a_kind == Step::Kind::Ripple ? 1 : 2; }
+				static int PassOf(Step::Kind a_kind) { return a_kind == Step::Kind::TexOffset ? 0 : a_kind == Step::Kind::Ripple ? 1 :
+				                                                                                                                   2; }
 
 				/** @brief Moves to the next pass of a_kind into a_target. False when the build has none left. */
 				bool Take(Step::Kind a_kind, std::int32_t a_target)

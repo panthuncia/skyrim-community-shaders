@@ -2,15 +2,6 @@
 // the batches that open the passes a frame drew.
 
 #include "EnginePorts/ImageSpace/Core.h"
-#include "EnginePorts/Textures/GpuTextures.h"
-#include "Features/DynamicCubemaps/DynamicCubemapsPasses.h"
-#include "Features/ExponentialHeightFog/ExponentialHeightFogPasses.h"
-#include "Features/HDRDisplay.h"
-#include "Features/IBL/IBLPasses.h"
-#include "Features/PhysicalSky/PhysicalSkyPasses.h"
-#include "Globals.h"
-#include "RenderGraph/AnchorPasses.h"
-#include "RenderGraph/ComputeProgram.h"
 #include "EnginePorts/ImageSpace/ChainSteps.h"
 #include "EnginePorts/ImageSpace/Draws.h"
 #include "EnginePorts/ImageSpace/ImageSpace.h"
@@ -23,10 +14,19 @@
 #include "EnginePorts/ImageSpace/WorldSteps.h"
 #include "EnginePorts/Pipeline/Descriptions.h"
 #include "EnginePorts/Pipeline/StateConversion.h"
-#include "EnginePorts/Targets/TargetRef.h"
 #include "EnginePorts/Targets/EngineTargetSet.h"
+#include "EnginePorts/Targets/TargetRef.h"
+#include "EnginePorts/Textures/GpuTextures.h"
 #include "EnginePorts/Tripwire/Tripwire.h"
 #include "EnginePorts/UiTargets.h"
+#include "Features/DynamicCubemaps/DynamicCubemapsPasses.h"
+#include "Features/ExponentialHeightFog/ExponentialHeightFogPasses.h"
+#include "Features/HDRDisplay.h"
+#include "Features/IBL/IBLPasses.h"
+#include "Features/PhysicalSky/PhysicalSkyPasses.h"
+#include "Globals.h"
+#include "RenderGraph/AnchorPasses.h"
+#include "RenderGraph/ComputeProgram.h"
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/Frame/Declare.h"
 #include "RenderGraph/Frame/ProgramSet.h"
@@ -52,6 +52,7 @@
 #include <algorithm>
 #include <array>
 #include <bit>
+#include <cfloat>
 #include <cmath>
 #include <cstdint>
 #include <memory>
@@ -61,7 +62,6 @@
 #include <tuple>
 #include <utility>
 #include <vector>
-#include <cfloat>
 
 namespace RenderGraph::Engine::ImageSpace
 {
@@ -744,10 +744,10 @@ namespace RenderGraph::Engine::ImageSpace
 			ShaderBindings::Handle colorInput;
 		};
 		static Frame::ProgramSet<rhi::Format, RasterProgram> programs{ "ImageSpace.CapturePrograms", [](const rhi::Format& a_format) {
-			return RasterProgram::Desc{ .pixelSource = "Upscaling/CopyHudlessPS.hlsl",
-				.constantWords = ShaderBindings::Words<CopyBlock>(),
-				.targets = { { .format = a_format } } };
-		} };
+																		  return RasterProgram::Desc{ .pixelSource = "Upscaling/CopyHudlessPS.hlsl",
+																			  .constantWords = ShaderBindings::Words<CopyBlock>(),
+																			  .targets = { { .format = a_format } } };
+																	  } };
 		return programs;
 	}
 
@@ -810,7 +810,7 @@ namespace RenderGraph::Engine::ImageSpace
 			samplers[slot] = SamplerFor(spec.key.address[slot], spec.key.filter[slot]);
 			if (samplers[slot] == UINT32_MAX) {
 				RenderGraph::Fatal("ImageSpace", fmt::format("{}: sampler {} (address {}, filter {}) could not be made", spec.name, slot,
-														 spec.key.address[slot], spec.key.filter[slot]));
+													 spec.key.address[slot], spec.key.filter[slot]));
 			}
 		}
 		// Never built here. The spec read it from its build's revision, and its clients registered once it was built.

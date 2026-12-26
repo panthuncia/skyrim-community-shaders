@@ -29,7 +29,7 @@ namespace Snapshot::MotionTrace
 	/** @brief The recording as CSV text. */
 	struct Trace
 	{
-		std::string updates;  // motion/updates.csv
+		std::string updates;      // motion/updates.csv
 		std::string renders;      // motion/renders.csv
 		std::string firstPerson;  // motion/firstperson.csv: ms, kind, id, then x forward, y up, z right
 		std::uint64_t updatesDropped = 0, rendersDropped = 0, firstPersonDropped = 0;

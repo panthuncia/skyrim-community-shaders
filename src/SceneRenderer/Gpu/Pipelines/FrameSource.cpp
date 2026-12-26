@@ -428,7 +428,8 @@ namespace SceneRenderer::FrameSource
 						return Fail(std::format("constant buffer at b{} has no body", number));
 					std::size_t end = p + 1;
 					for (int depth = 1; end < a_text.size() && depth > 0; ++end)
-						depth += a_text[end] == '{' ? 1 : a_text[end] == '}' ? -1 : 0;
+						depth += a_text[end] == '{' ? 1 : a_text[end] == '}' ? -1 :
+						                                                       0;
 					if (end > a_text.size() || a_text[end - 1] != '}')
 						return Fail(std::format("constant buffer at b{} is not closed", number));
 					const std::string_view body = a_text.substr(p + 1, end - 1 - (p + 1));

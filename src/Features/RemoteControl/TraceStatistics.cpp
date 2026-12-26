@@ -1,11 +1,11 @@
 #if !defined(CS_RELEASE_PROFILE)  // Release builds compile the GPU counters out (GpuCounters.h).
 
-#include "Features/RemoteControl/TraceStatistics.h"
+#	include "Features/RemoteControl/TraceStatistics.h"
 
-#include <BasicTelemetry/Sampling.h>
+#	include <BasicTelemetry/Sampling.h>
 
-#include <algorithm>
-#include <cmath>
+#	include <algorithm>
+#	include <cmath>
 
 namespace GpuCounters::Trace::Statistics
 {

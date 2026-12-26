@@ -9,12 +9,11 @@
 #include "RenderGraph/RenderGraphRuntime.h"
 #include "Utils/Switches.h"
 
-#include "Globals.h"
-#include "State.h"
-#include "RenderGraph/AnchorPasses.h"
 #include "EnginePorts/UiTargets.h"
-#include "RenderGraph/Frame/SegmentId.h"
+#include "Globals.h"
+#include "RenderGraph/AnchorPasses.h"
 #include "RenderGraph/ComputeProgram.h"
+#include "RenderGraph/Frame/SegmentId.h"
 #include "RenderGraph/FrameAnchors.h"
 #include "RenderGraph/GraphResources.h"
 #include "RenderGraph/ProgramService.h"
@@ -22,6 +21,7 @@
 #include "RenderGraph/RunGate.h"
 #include "RenderGraph/ShaderBindings.h"
 #include "RenderGraph/SharedConstants.h"
+#include "State.h"
 #include "Util.h"
 #include "Utils/Logging.h"
 
@@ -117,7 +117,7 @@ namespace
 	{
 		std::shared_ptr<const ComputeProgram> program;
 		FrameAnchors::Texture scene, ui, output;
-		FrameAnchors::Texture clean;  // the clean output; null means no clean composite pass
+		FrameAnchors::Texture clean;       // the clean output; null means no clean composite pass
 		FrameAnchors::Texture backBuffer;  // kFRAMEBUFFER's slot; null means no copy pass
 		// ClearSceneCS clears any float4 UAV, so it clears both the scene and the UI texture.
 		std::shared_ptr<const ComputeProgram> clearProgram;
@@ -156,7 +156,10 @@ namespace
 				.gate = kCleanEntry });
 		if (a_in.backBuffer)
 			builder.Add(RenderGraph::AnchorPasses::Copy{
-				.name = "back-buffer", .source = a_in.output, .target = a_in.backBuffer, .gate = kCopyEntry });
+				.name = "back-buffer",
+				.source = a_in.output,
+				.target = a_in.backBuffer,
+				.gate = kCopyEntry });
 		builder.Add(RenderGraph::AnchorPasses::Dispatch{ .name = "ui-clear", .program = a_in.clearProgram, .bindings = { Bind::Uav(a_in.ui) }, .gate = kUiClearEntry });
 		return builder;
 	}
@@ -217,7 +220,8 @@ namespace
 		inputs->ui = TwinSlot(*hdr.uiTexture);
 		inputs->clean = HDRDisplayPasses::Get().Slot(HDRDisplayPasses::Texture::CleanOutput);
 		if (!inputs->scene || !inputs->output || !inputs->ui) {
-			logger::error("[ORG] HDR Display: the {} is not a graph texture", !inputs->ui ? "UI texture" : !inputs->scene ? "scene" : "output texture");
+			logger::error("[ORG] HDR Display: the {} is not a graph texture", !inputs->ui ? "UI texture" : !inputs->scene ? "scene" :
+																															"output texture");
 			return nullptr;
 		}
 		inputs->width = a_key.display.width;
@@ -321,7 +325,7 @@ namespace
 		if (twin) {
 			if (twin->Desc().Format != a_desc.Format)
 				RenderGraph::Fatal(HDRDisplayPasses::kName, fmt::format("{} was declared in format {} and is asked for in format {}; a declared texture keeps its format", a_name,
-					static_cast<int>(twin->Desc().Format), static_cast<int>(a_desc.Format)));
+																static_cast<int>(twin->Desc().Format), static_cast<int>(a_desc.Format)));
 			return twin;
 		}
 		// D3D11 writes and reads it too, so exported and never aliased. HDR Display makes its own views. Every reader, the D3D11 ones

@@ -69,7 +69,7 @@ namespace SceneRenderer
 	/** @brief One flag of ToggleSet: its seed and menu entry. */
 	struct ToggleInfo
 	{
-		bool ToggleSet::*member;
+		bool ToggleSet::* member;
 		Switch seed;
 		std::string_view onValue;  // the seed value, besides unset, that turns it on
 		std::string_view name;     // shown on the "This frame" line

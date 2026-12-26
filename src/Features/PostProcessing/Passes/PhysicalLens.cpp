@@ -3,16 +3,16 @@
 
 #include "Features/PostProcessing/PostEffect.h"
 
+#include "EnginePorts/Targets/EngineTargetSet.h"
 #include "Features/PostProcessing.h"
 #include "Features/PostProcessing/HistogramAutoExposure.h"
 #include "Features/PostProcessing/LocalExposure.h"
 #include "Features/PostProcessing/PhysicalLens.h"
 #include "Globals.h"
-#include "EnginePorts/Targets/EngineTargetSet.h"
+#include "RenderGraph/ComputeProgram.h"
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/Frame/Revision.h"
 #include "RenderGraph/Frame/TemporalHistory.h"
-#include "RenderGraph/ComputeProgram.h"
 #include "RenderGraph/GraphResources.h"
 #include "RenderGraph/RenderGraphRuntime.h"
 #include "RenderGraph/RunGate.h"
@@ -20,8 +20,8 @@
 #include "RenderGraph/SharedConstants.h"
 #include "State.h"
 
-#include <OpenRenderGraph/Host/HostAccess.h>
 #include <ORGModuleServices/Passes/GenerateMipsPass.h>
+#include <OpenRenderGraph/Host/HostAccess.h>
 #include <OpenRenderGraph/Runtime.h>
 #include <Render/LatchBlock.h>
 #include <Render/PassBuilders.h>
@@ -399,7 +399,7 @@ namespace PostChain
 				LensDrawBindings bindings;
 				bindings.views = DeclareBinds(a_builder, spec->layout, spec->binds);
 				bindings.target = spec->slice ? a_builder.RenderTarget(org::Subresources(spec->target, org::Mip(0, 1), org::Slice(*spec->slice, 1)),
-													org::RtvView{ .slice = *spec->slice })
+															 org::RtvView{ .slice = *spec->slice })
 				                                    .View() :
 				                                a_builder.RenderTarget(spec->target).View();
 				bindings.arguments = a_builder.IndirectArguments(spec->arguments);
@@ -1563,16 +1563,16 @@ namespace PostChain
 			std::shared_ptr<org::Buffer> candidates, regions, sources, waveKernel, waveSources, jobs, bundles, rays, pupils;
 			std::shared_ptr<org::Buffer> planTable, planStatus, planRequests, waveDispatch, ghostArguments, planArguments;
 			std::vector<std::pair<std::string, std::shared_ptr<org::Resource>>> flareBuffers;  // registered at each build
-			std::array<std::unique_ptr<GraphResources::Texture2D>, 3> waveTextures;  // 1024, 512 and 1024 squared, 3 bands; 0 and 2 are scratch
+			std::array<std::unique_ptr<GraphResources::Texture2D>, 3> waveTextures;            // 1024, 512 and 1024 squared, 3 bands; 0 and 2 are scratch
 			std::unique_ptr<GraphResources::Texture2D> waveMax, atlas, material;
 			std::shared_ptr<const LensSized> sized;  // the newest size's
 			std::unique_ptr<RevisedBuffer> paths, indices;
 			std::uint64_t stagedPaths = 0;
 
-			std::shared_ptr<RunReadback> readback;  // kept across builds; each build has its stamp region
-			std::uint32_t firstFocusStamp = 0;      // the stamp of the last reset's run
+			std::shared_ptr<RunReadback> readback;                           // kept across builds; each build has its stamp region
+			std::uint32_t firstFocusStamp = 0;                               // the stamp of the last reset's run
 			RenderGraph::Frame::TemporalHistory focusHistory, ghostHistory;  // the resolved focus and the traced beams
-			std::shared_ptr<const void> beamModel;  // the paths snapshot the beams last traced, held as PlanKey::model
+			std::shared_ptr<const void> beamModel;                           // the paths snapshot the beams last traced, held as PlanKey::model
 			float resolvedFocusM = 10.f;
 			bool lastMapped = false, lastConfigured = true;  // for the log line when either changes
 

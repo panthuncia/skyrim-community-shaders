@@ -9,6 +9,7 @@
 #include "Globals.h"
 #include "Utils/Switches.h"
 
+#include "RenderGraph/AnchorPasses.h"
 #include "RenderGraph/ComputeProgram.h"
 #include "RenderGraph/Frame/Declare.h"
 #include "RenderGraph/FrameAnchors.h"
@@ -19,7 +20,6 @@
 #include "RenderGraph/RunGate.h"
 #include "RenderGraph/ShaderBindings.h"
 #include "RenderGraph/SharedConstants.h"
-#include "RenderGraph/AnchorPasses.h"
 
 #include <Render/OwnedDescriptorBinding.h>
 #include <Resources/ExternalTextureResource.h>
@@ -87,7 +87,6 @@ struct IBLPasses::Impl
 	std::shared_ptr<RenderGraph::RunGate> gate;  // opened by every commit
 	RenderGraph::Frame::DeclaredClient client;
 
-
 	/** @brief The registration for a_key. The passes take their sources from it when they are made. */
 	bool MakeClient(const ClientKey& a_key, FrameAnchors::ClientDesc& a_client) const
 	{
@@ -110,8 +109,7 @@ struct IBLPasses::Impl
 			// The shader samples mip 0 of the cube view.
 			builder.Add(Dispatch{ .name = a_name,
 				.program = program.Get(),
-				.bindings = { Bind::Shared(), a_source.resource ? Bind::Srv(a_source.resource) :
-				                                  Bind::Published(a_source.published, static_cast<std::uint32_t>(org::SRVViewType::TextureCube)),
+				.bindings = { Bind::Shared(), a_source.resource ? Bind::Srv(a_source.resource) : Bind::Published(a_source.published, static_cast<std::uint32_t>(org::SRVViewType::TextureCube)),
 					Bind::Uav(a_target), Bind::Handle(sampler.Index()) },
 				.gate = a_entry });
 		};

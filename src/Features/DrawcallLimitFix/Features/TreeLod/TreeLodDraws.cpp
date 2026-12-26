@@ -2,18 +2,18 @@
 // A trees view's faces are in TreeLodFaces.cpp.
 
 // volk must precede every Vulkan header.
-#include <rhi_interop_vulkan.h>
 #include "Features/DrawcallLimitFix/Features/TreeLod/TreeLod.h"
-#include "Features/DrawcallLimitFix/Features/TreeLod/TreeLodTables.h"
 #include "Features/DrawcallLimitFix/Features/TreeLod/TreeLodMirror.h"
+#include "Features/DrawcallLimitFix/Features/TreeLod/TreeLodTables.h"
 #include "SceneRenderer/Extensions/DrawFamilies.h"
 #include "SceneRenderer/Gpu/Pipelines/DrawPipelines.h"
 #include "SceneRenderer/Gpu/Pipelines/DrawPipelinesRhi.h"
 #include "SceneRenderer/Render/DrawFamilies/FamilySlots.h"
 #include "SceneRenderer/Render/LoadHold.h"
+#include <rhi_interop_vulkan.h>
 
-#include "ShaderCache.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include "ShaderCache.h"
 #include <Render/PassBuilders.h>
 #include <rhi.h>
 
@@ -96,7 +96,8 @@ namespace DCLF::Features::TreeLod
 			using TreeInstances::VisibleHeader;
 			std::uint32_t words[kDrawPushWords]{ a_draw.viewSlot, a_draw.byteOffset, a_phaseTwo ? 1u : 0u,
 				a_colour && debugTint ? 1u : 0u };
-			const std::uint64_t arguments = a_colour ? offsetof(VisibleHeader, colour) : a_phaseTwo ? offsetof(VisibleHeader, phaseTwo) : offsetof(VisibleHeader, phaseOne);
+			const std::uint64_t arguments = a_colour ? offsetof(VisibleHeader, colour) : a_phaseTwo ? offsetof(VisibleHeader, phaseTwo) :
+			                                                                                          offsetof(VisibleHeader, phaseOne);
 			a_commands.BindPipeline(a_colour ? a_pipelines.colour : a_pipelines.depth);
 			a_commands.PushConstants(rhi::ShaderStage::AllGraphics, 0, kDrawPushBinding, 0, kDrawPushWords, words);
 			a_commands.ExecuteIndirect(a_pipelines.drawSignature, a_visible, arguments, {}, 0, 1);

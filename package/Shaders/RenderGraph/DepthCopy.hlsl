@@ -6,7 +6,7 @@
 #include "Common/OrgResources.hlsli"
 
 #if defined(DEPTH_COPY_STENCIL)
-#	define DEPTH_COPY_RESOURCES(X)          \
+#	define DEPTH_COPY_RESOURCES(X)        \
 		X(SRV, Texture2D<float>, Depth, 0) \
 		X(SRV, Texture2D<uint2>, Stencil, 1)
 #else
@@ -18,7 +18,7 @@ DEPTH_COPY_RESOURCES(ORG_RESOURCE)
 
 struct DepthCopyVSOutput
 {
-	float4 Position : SV_POSITION;
+	float4 Position: SV_POSITION;
 };
 
 DepthCopyVSOutput VSMain(uint vertexID : SV_VertexID)
@@ -31,9 +31,9 @@ DepthCopyVSOutput VSMain(uint vertexID : SV_VertexID)
 
 struct DepthCopyPSOutput
 {
-	float Depth : SV_Depth;
+	float Depth: SV_Depth;
 #if defined(DEPTH_COPY_STENCIL)
-	uint Stencil : SV_StencilRef;
+	uint Stencil: SV_StencilRef;
 #endif
 };
 

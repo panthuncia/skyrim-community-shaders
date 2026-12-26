@@ -9,14 +9,14 @@
 
 #include <DebugUI/MemoryIntrospectionWidget.h>
 #include <OpenRenderGraph/Host/HostAccess.h>
-#include <Render/RenderGraph/RenderGraph.h>
 #include <Render/MemoryIntrospectionAPI.h>
+#include <Render/RenderGraph/RenderGraph.h>
 #include <Resources/RangePool.h>
 #include <implot.h>
 
 #include <algorithm>
-#include <chrono>
 #include <cctype>
+#include <chrono>
 #include <unordered_map>
 #include <vector>
 
@@ -24,7 +24,7 @@ namespace RenderGraphMemory
 {
 	namespace
 	{
-		bool g_windowOpen = false;                 // UI thread
+		bool g_windowOpen = false;                    // UI thread
 		org::ui::MemoryIntrospectionWidget g_widget;  // UI thread
 		const auto g_start = std::chrono::steady_clock::now();
 
@@ -189,15 +189,14 @@ namespace RenderGraphMemory
 			family.bytes += record.bytes;
 			++family.count;
 			// Name an unnamed resource by its type and size, so a run tells them apart.
-			auto& name = names[!record.resourceName.empty() ? record.resourceName
-			                   : record.width                ? fmt::format("(unnamed {} {}x{}x{} format {} {:.1f} MB)", MajorCategory(record.resourceType), record.width,
-																	   record.height, record.arraySize, static_cast<int>(record.format), MiB(record.bytes))
-			                                                 : fmt::format("(unnamed {} {:.1f} MB)", MajorCategory(record.resourceType), MiB(record.bytes))];
+			auto& name = names[!record.resourceName.empty() ? record.resourceName : record.width ? fmt::format("(unnamed {} {}x{}x{} format {} {:.1f} MB)", MajorCategory(record.resourceType), record.width, record.height, record.arraySize, static_cast<int>(record.format), MiB(record.bytes)) :
+																								   fmt::format("(unnamed {} {:.1f} MB)", MajorCategory(record.resourceType), MiB(record.bytes))];
 			name.bytes += record.bytes;
 			++name.count;
 		}
-		auto line = fmt::format("render graph memory (ORG-tracked): {:.1f} MB device-local in {} resources ({:.1f} MB more in host memory: upload pages, "
-										"readbacks); device-local by family: {}; by name: {}",
+		auto line = fmt::format(
+			"render graph memory (ORG-tracked): {:.1f} MB device-local in {} resources ({:.1f} MB more in host memory: upload pages, "
+			"readbacks); device-local by family: {}; by name: {}",
 			MiB(device), deviceCount, MiB(host), Largest(families, a_families), Largest(names, a_names));
 		if (auto* geometry = RenderGraphRuntime::Get().GeometryPool()) {
 			// The report's totals. The lines after them are one for each page.
@@ -218,4 +217,3 @@ namespace RenderGraphMemory
 		return line;
 	}
 }
-

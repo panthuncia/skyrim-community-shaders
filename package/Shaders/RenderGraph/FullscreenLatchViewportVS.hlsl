@@ -39,8 +39,8 @@ static const uint kOrgViewportByteOffset = 32;
 
 struct FullscreenVSOutput
 {
-	float4 Position : SV_POSITION;
-	float2 TexCoord : TEXCOORD0;
+	float4 Position: SV_POSITION;
+	float2 TexCoord: TEXCOORD0;
 };
 
 FullscreenVSOutput main(uint vertexID : SV_VertexID)

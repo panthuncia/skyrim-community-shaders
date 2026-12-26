@@ -88,8 +88,8 @@ namespace RenderGraph::Engine::Constants
 		}
 
 		void* mapped = nullptr;
-		const std::byte* unread = nullptr;   // the last finished mapping, not copied yet
-		std::vector<std::byte> copy;         // UpdateSubresource's data, or a settled mapping
+		const std::byte* unread = nullptr;  // the last finished mapping, not copied yet
+		std::vector<std::byte> copy;        // UpdateSubresource's data, or a settled mapping
 		std::uint32_t version = 0;
 		bool valid = false;
 	};

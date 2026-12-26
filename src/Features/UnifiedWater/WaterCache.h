@@ -1,7 +1,6 @@
 ﻿#pragma once
 #include <mutex>
 
-
 /** @brief Manages cached water placement instructions for all worldspaces and LOD levels. */
 class WaterCache
 {

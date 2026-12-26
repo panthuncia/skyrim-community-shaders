@@ -22,11 +22,11 @@
 	X(UAV, RWStructuredBuffer<uint>, Requests, 0) \
 	X(EXTERN, Texture2DArray<uint>, TerrainVTPageTable, 23)
 // Header resources this shader never reads.
-#define FEEDBACK_UNREAD(X)                                 \
-	X(UNREAD, Texture2DArray<float4>, TerrainVTPool, 32)   \
-	X(UNREAD, Texture2D<float4>, TerrainVTAlbedo, 57)      \
-	X(UNREAD, Texture2D<float>, TerrainVTHeight, 68)       \
-	X(UNREAD, Texture2D<float4>, DepthTexture, 17)           \
+#define FEEDBACK_UNREAD(X)                               \
+	X(UNREAD, Texture2DArray<float4>, TerrainVTPool, 32) \
+	X(UNREAD, Texture2D<float4>, TerrainVTAlbedo, 57)    \
+	X(UNREAD, Texture2D<float>, TerrainVTHeight, 68)     \
+	X(UNREAD, Texture2D<float4>, DepthTexture, 17)       \
 	X(UNREAD, SamplerState, TerrainVTSampler, 7)
 ORG_PUSH_BLOCK(FEEDBACK_RESOURCES(ORG_HANDLE))
 FEEDBACK_UNREAD(ORG_RESOURCE)
@@ -84,7 +84,8 @@ void Request(float2 worldXY, uint mip)
 		StoreWord(dispatchID.x * 4, 0u);
 }
 
-[numthreads(8, 8, 1)] void main(uint3 dispatchID : SV_DispatchThreadID) {
+	[numthreads(8, 8, 1)] void main(uint3 dispatchID : SV_DispatchThreadID)
+{
 	const float2 camera = FrameBuffer::CameraPosAdjust.xy;
 
 	if (all(dispatchID == 0)) {

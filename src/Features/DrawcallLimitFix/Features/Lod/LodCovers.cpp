@@ -778,9 +778,7 @@ namespace DCLF::Features::Lod::Covers
 			keptCellsUnfollowed = true;
 		}
 
-		[[maybe_unused]] const bool g_coverHolders = Snapshot::Holders::Register({ .name = "DCLF.Lod.CoverHolds", .bound = Snapshot::Holders::Bound::World,
-			.side = Snapshot::Holders::Side::Any, .count = [] { return Snapshot::Holders::Count{ .items = heldCount.load(std::memory_order_relaxed) }; },
-			.holds = "a loaded cell's reference root, kept at fade amount 0 until its cell's LOD swaps out", .end = &EndWorld });
+		[[maybe_unused]] const bool g_coverHolders = Snapshot::Holders::Register({ .name = "DCLF.Lod.CoverHolds", .bound = Snapshot::Holders::Bound::World, .side = Snapshot::Holders::Side::Any, .count = [] { return Snapshot::Holders::Count{ .items = heldCount.load(std::memory_order_relaxed) }; }, .holds = "a loaded cell's reference root, kept at fade amount 0 until its cell's LOD swaps out", .end = &EndWorld });
 
 		template <class T>
 		void Detour(REL::RelocationID a_id, const char* a_name)

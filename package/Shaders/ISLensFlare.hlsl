@@ -55,8 +55,8 @@ struct VS_INPUT
 struct VS_OUTPUT
 {
 	float4 Position: SV_POSITION0;
-	float4 TexCoord: TEXCOORD0;  // xy: sprite UV, z: a tenth of the sprite's distance from the screen center
-	float3 LightPos: TEXCOORD1;  // the light's screen position, passed through
+	float4 TexCoord: TEXCOORD0;              // xy: sprite UV, z: a tenth of the sprite's distance from the screen center
+	float3 LightPos: TEXCOORD1;              // the light's screen position, passed through
 	nointerpolation uint Sprite: TEXCOORD2;  // the sprite's record
 };
 
@@ -71,7 +71,7 @@ struct PS_OUTPUT
 #	define DCLF_PULLED_VERTICES
 #	include "Common/DCLFVertexPull.hlsli"
 
-VS_OUTPUT main(uint a_vertexID: SV_VertexID)
+VS_OUTPUT main(uint a_vertexID : SV_VertexID)
 {
 	const uint sprite = a_vertexID / SpritesAt.VerticesPerSprite;
 	const LensFlareSpriteRecord record = LensFlareRecord(sprite);

@@ -37,9 +37,9 @@ public:
 	/** @brief The textures the graph owns. */
 	enum class Texture
 	{
-		Scene,   // ISHDR's float output
-		Output,  // the composite, in the swap chain's format
-		Ui,      // the interface, drawn apart
+		Scene,        // ISHDR's float output
+		Output,       // the composite, in the swap chain's format
+		Ui,           // the interface, drawn apart
 		CleanOutput,  // the scene alone, in the output's format: declared with Output, written while the menu is open
 		Count
 	};

@@ -21,7 +21,7 @@ namespace SceneRenderer::Scene
 		bool placementDirty = true;
 		using PlannedKey = PlacementPlan::Key;
 		/** @brief The set as the plans so far left it, matching FrameValues' kept set. A plan costs what changed, never the set. */
-		ankerl::unordered_dense::map<const void*, PlannedKey> plannedMovers;                                                   // by geometry
+		ankerl::unordered_dense::map<const void*, PlannedKey> plannedMovers;                                                      // by geometry
 		ankerl::unordered_dense::map<const RE::NiAVObject*, ankerl::unordered_dense::map<const void*, PlannedKey>> plannedRoots;  // by node: dependents
 		struct PlannedOwner
 		{

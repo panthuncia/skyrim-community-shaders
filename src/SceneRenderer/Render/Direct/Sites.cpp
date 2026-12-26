@@ -40,8 +40,8 @@
 #include <Render/Runtime/IDescriptorService.h>
 #include <Render/Runtime/ScopedActiveGraphServices.h>
 #include <Resources/Buffers/Buffer.h>
-#include <rhi.h>
 #include <Tracy/Tracy.hpp>
+#include <rhi.h>
 
 #include <intrin.h>
 
@@ -287,7 +287,6 @@ namespace SceneRenderer::Direct::detail
 		S().pending = &a_run;
 	}
 
-
 	void ArriveColour(FrameSlot& a_slot);
 
 	/** @brief Marks a culled batch's list end and writes its indirect draws in Indirect mode. */
@@ -340,7 +339,6 @@ namespace SceneRenderer::Direct::detail
 		if (depthMain && a_slot.mainDepthPending.fetch_sub(static_cast<std::uint32_t>(a_end - a_first), std::memory_order_acq_rel) == a_end - a_first)
 			ArriveColour(a_slot);
 	}
-
 
 	void TakeSortRows(FrameSlot& a_slot, RecordBindings& a_bindings)
 	{
@@ -448,7 +446,6 @@ namespace SceneRenderer::Direct::detail
 			a_slot.colourDispatch();
 	}
 
-
 	/** @brief Moves the view's queued batches into its arrival slots. The caller holds the view's lock. Returns how many arrived. */
 	std::size_t DrainLocked(SiteView& a_view)
 	{
@@ -523,7 +520,8 @@ namespace SceneRenderer::Direct::detail
 			const auto& targets = *a_run.targets;
 			const auto& shape = *a_run.shape;
 			const bool forward = a_colours == PassColours::Forward;
-			const std::uint32_t count = forward ? Draws::kForwardTargets : a_colours == PassColours::All ? targets.count : 0u;
+			const std::uint32_t count = forward ? Draws::kForwardTargets : a_colours == PassColours::All ? targets.count :
+			                                                                                               0u;
 			for (std::uint32_t i = 0; i < count; ++i) {
 				const bool mask = forward && i == 1;
 				colours[i].rtv = mask ? targets.mask : targets.colours[i];
@@ -1366,7 +1364,6 @@ namespace SceneRenderer::Direct
 		s.siteRuns[key.lease] = { key, run };
 	}
 
-
 	bool CpuFrame()
 	{
 		return Draws::GraphBuiltForCpu();
@@ -1605,8 +1602,7 @@ namespace SceneRenderer::Direct
 				try {
 					executed = RenderGraphRuntime::Get().ExecuteEpoch(a_segment, [&](org::RenderGraph&) {
 						a_body();
-						AdoptSiteRun();
-					}, std::move(a_owner));
+						AdoptSiteRun(); }, std::move(a_owner));
 				} catch (const std::exception& e) {
 					executed = false;
 					if (!std::exchange(s.loggedExternal, true))
@@ -1656,27 +1652,26 @@ namespace SceneRenderer::Direct
 
 	namespace
 	{
-	bool ExecuteEpochOnce(RenderGraphRuntime::Segment a_segment, const std::function<void()>& a_body, std::shared_ptr<const void> a_owner, bool& a_submitted)
-	{
-		auto& s = S();
-		a_submitted = false;
-		if (!CpuFrame() || !s.current || !s.current->ownsEpochs) {
-			a_submitted = RenderGraphRuntime::Get().ExecuteEpoch(a_segment, [&](org::RenderGraph&) {
+		bool ExecuteEpochOnce(RenderGraphRuntime::Segment a_segment, const std::function<void()>& a_body, std::shared_ptr<const void> a_owner, bool& a_submitted)
+		{
+			auto& s = S();
+			a_submitted = false;
+			if (!CpuFrame() || !s.current || !s.current->ownsEpochs) {
+				a_submitted = RenderGraphRuntime::Get().ExecuteEpoch(a_segment, [&](org::RenderGraph&) {
 				a_body();
-				AdoptSiteRun();
-			}, std::move(a_owner));
+				AdoptSiteRun(); }, std::move(a_owner));
+				return a_submitted;
+			}
+			s.pending = nullptr;
+			auto* host = RenderGraphRuntime::Get().Host();
+			if (!host || !host->Graph())
+				return false;
+			// The colour commit writes the main latch in its own external run. The depth commit's run is kept for the depth site's readers.
+			if (a_segment == RenderGraphRuntime::Segment::MainOpaque)
+				(void)host->BeginExternalRun(S().timeline, S().signalled + 1);
+			a_submitted = ExecuteInlineEpoch(a_segment, a_body, std::move(a_owner));
 			return a_submitted;
 		}
-		s.pending = nullptr;
-		auto* host = RenderGraphRuntime::Get().Host();
-		if (!host || !host->Graph())
-			return false;
-		// The colour commit writes the main latch in its own external run. The depth commit's run is kept for the depth site's readers.
-		if (a_segment == RenderGraphRuntime::Segment::MainOpaque)
-			(void)host->BeginExternalRun(S().timeline, S().signalled + 1);
-		a_submitted = ExecuteInlineEpoch(a_segment, a_body, std::move(a_owner));
-		return a_submitted;
-	}
 	}
 
 	namespace

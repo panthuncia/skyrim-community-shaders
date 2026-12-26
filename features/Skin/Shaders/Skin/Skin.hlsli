@@ -30,7 +30,7 @@ namespace Skin
 	{
 		float4 MaterialFlags;
 		SharedData::SkinData Profile;
-		uint4 Descriptors;  // t71, t74, t72 and s15, each heap index + 1, 0 for none
+		uint4 Descriptors;       // t71, t74, t72 and s15, each heap index + 1, 0 for none
 		float4 WetnessOverride;  // x replaces the actor's sweat when w is 1: the editor's preview
 	};
 	StructuredBuffer<DCLFSkinMaterialRow> DCLFSkinMaterials : register(t38);

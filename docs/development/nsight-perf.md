@@ -2,10 +2,10 @@
 
 The **Nsight Perf** tab of the menu's Developer Tools measures GPU work per render graph pass. It has two sources:
 
-| Source | What it gives | Needs |
-| --- | --- | --- |
+| Source            | What it gives                                                               | Needs                                                             |
+| ----------------- | --------------------------------------------------------------------------- | ----------------------------------------------------------------- |
 | Hardware counters | NVIDIA's counters for named passes: time, unit throughput, why shaders wait | An NVIDIA GPU, native Vulkan and a build with the Nsight Perf SDK |
-| Pass timestamps | Time of every pass, every frame, on every queue | Nothing |
+| Pass timestamps   | Time of every pass, every frame, on every queue                             | Nothing                                                           |
 
 A **capture** measures counters once. A **trace** runs a template, either many captures or many frames of timestamps, and writes one report that can
 be compared with an earlier one. To compare two builds, use a timestamp trace.
@@ -41,12 +41,12 @@ Results are in the tab, in `CommunityShaders.log` (`[GpuCounters]`) and, for eve
 Pick a template, give the report a name, optionally pick a report to compare with, and press **Run trace**. The report goes to `NvPerf/<name>.json`
 and `.txt` beside the log.
 
-| Template | Measures |
-| --- | --- |
-| `frame-timing` | every pass, from timestamps |
-| `dclf-timing`, `dclf-barrier-timing` | Drawcall Limit Fix's (DCLF) passes, from timestamps; the second also the barriers |
-| `frame` | every outermost range's time, from counters |
-| `dclf-passes`, `dclf-barriers` | DCLF's passes by epoch, from counters |
+| Template                                                | Measures                                                                                 |
+| ------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| `frame-timing`                                          | every pass, from timestamps                                                              |
+| `dclf-timing`, `dclf-barrier-timing`                    | Drawcall Limit Fix's (DCLF) passes, from timestamps; the second also the barriers        |
+| `frame`                                                 | every outermost range's time, from counters                                              |
+| `dclf-passes`, `dclf-barriers`                          | DCLF's passes by epoch, from counters                                                    |
 | `dclf-units`, `dclf-shader`, `dclf-memory`, `dclf-full` | the same with unit throughput, shader occupancy and stalls, memory traffic, or all of it |
 
 How to read a report:
@@ -68,12 +68,12 @@ Put `*.json` files in `Data/SKSE/Plugins/CommunityShaders/NvPerfTemplates`; `exa
 
 ```json
 {
-	"name": "dclf-shadow-timing",
-	"extends": "dclf-timing",
-	"ranges": ["cs.dclf.shadow.*", "cs.org.barrier.*"],
-	"relativeHalfWidth": 0.01,
-	"minSamples": 120,
-	"maxSamples": 6000
+    "name": "dclf-shadow-timing",
+    "extends": "dclf-timing",
+    "ranges": ["cs.dclf.shadow.*", "cs.org.barrier.*"],
+    "relativeHalfWidth": 0.01,
+    "minSamples": 120,
+    "maxSamples": 6000
 }
 ```
 

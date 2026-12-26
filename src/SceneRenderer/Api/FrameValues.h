@@ -53,7 +53,7 @@ namespace SceneRenderer::Api
 	 */
 	struct FrameRowSet
 	{
-		std::string_view name;    // the buffer is cs.dclf.frame-values.<name>
+		std::string_view name;     // the buffer is cs.dclf.frame-values.<name>
 		std::uint32_t stride = 0;  // bytes per row
 		// Kicked and sampled with each render's upload, from render-side state (the render's view batches, its placement rows).
 		bool perRender = false;

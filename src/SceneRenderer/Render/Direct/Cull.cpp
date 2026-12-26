@@ -8,8 +8,8 @@
 #include "Utils/Switches.h"
 #include "Utils/Zones.h"
 
-#include "SceneRenderer/Render/Readback/Readbacks.h"
 #include "SceneRenderer/Render/Direct/CullSimd.h"
+#include "SceneRenderer/Render/Readback/Readbacks.h"
 #include "SceneRenderer/Render/Resources/GpuLayouts.h"
 #include "SceneRenderer/Scene/FrameView/FrameView.h"
 #include "SceneRenderer/Scene/Model/Tables.h"
@@ -207,7 +207,8 @@ namespace SceneRenderer::Direct
 		Simd::ParabolicFn WideParabolic()
 		{
 			const Simd::Level level = Simd::Supported();
-			return level == Simd::Level::Avx512 ? &Simd::ParabolicAvx512 : level == Simd::Level::Avx2 ? &Simd::ParabolicAvx2 : nullptr;
+			return level == Simd::Level::Avx512 ? &Simd::ParabolicAvx512 : level == Simd::Level::Avx2 ? &Simd::ParabolicAvx2 :
+			                                                                                            nullptr;
 		}
 
 		std::uint32_t ParabolicFlagsOf(const CullView& a_view)
@@ -370,7 +371,8 @@ namespace SceneRenderer::Direct
 			const std::uint32_t level = rootWord & kRootListed ? (rootWord >> kRootLodShift) & 3u : 3u;
 			const bool draws = (a_ranges & ((1u << level) - 1u)) != 0;
 			const bool copies = a_mainFamily && (rootWord & kRootLodCopy) && level < 3 && ((a_ranges >> level) & 1u);
-			const std::uint32_t copy = !copies ? 0u : level == 0 ? 1u : 1u << (2 + level);
+			const std::uint32_t copy = !copies ? 0u : level == 0 ? 1u :
+			                                                       1u << (2 + level);
 			a_mask = (draws ? 1u << (level - 1) : 0u) | copy | (copy << 16);
 			return a_mask != 0;
 		}
@@ -659,7 +661,7 @@ namespace SceneRenderer::Direct
 
 	namespace
 	{
-		CullPromise offered;               // render thread: made by the CPU stage's kick, taken as its job is queued
+		CullPromise offered;              // render thread: made by the CPU stage's kick, taken as its job is queued
 		std::uint32_t promisedFrame = 0;  // render thread: the scene frame of the last promise taken
 		bool everPromised = false;
 	}
@@ -874,9 +876,9 @@ namespace SceneRenderer::Direct
 		struct VisibilityDiff
 		{
 			std::atomic<bool> running{ false };
-			std::vector<std::uint32_t> objectReported;  // kReportedValid | the bits last reported
+			std::vector<std::uint32_t> objectReported;                   // kReportedValid | the bits last reported
 			std::vector<std::pair<std::uint32_t, std::uint32_t>> roots;  // the generation and the bits last reported
-			std::atomic<bool> pendingReset{ false };  // a skipped frame was a reset, so the next diff resets
+			std::atomic<bool> pendingReset{ false };                     // a skipped frame was a reset, so the next diff resets
 			std::atomic<std::uint64_t> diffs{ 0 }, skipped{ 0 };
 		};
 		VisibilityDiff visibilityDiff;
@@ -1050,10 +1052,6 @@ namespace SceneRenderer::Direct
 
 	namespace
 	{
-		[[maybe_unused]] const bool g_cullFrameHolders = Snapshot::Holders::Register({ .name = "DCLF.Direct.LatestCullFrame", .bound = Snapshot::Holders::Bound::World,
-			.side = Snapshot::Holders::Side::Render,
-			.count = [] { return Snapshot::Holders::Count{ .items = LatestCullFrame() ? 1u : 0u }; },
-			.holds = "the newest cull frame: its draws and tables", .end = &SceneRenderer::FrameDriver::EndCullFrame, .endSide = Snapshot::Holders::Side::Render,
-			.order = Snapshot::Holders::EndOrder::CullFrame });
+		[[maybe_unused]] const bool g_cullFrameHolders = Snapshot::Holders::Register({ .name = "DCLF.Direct.LatestCullFrame", .bound = Snapshot::Holders::Bound::World, .side = Snapshot::Holders::Side::Render, .count = [] { return Snapshot::Holders::Count{ .items = LatestCullFrame() ? 1u : 0u }; }, .holds = "the newest cull frame: its draws and tables", .end = &SceneRenderer::FrameDriver::EndCullFrame, .endSide = Snapshot::Holders::Side::Render, .order = Snapshot::Holders::EndOrder::CullFrame });
 	}
 }

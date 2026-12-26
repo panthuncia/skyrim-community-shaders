@@ -1,16 +1,18 @@
 // Fade writer hooks. Threads involved: the main thread at Main::Update's entry and in the game half (the animated batch),
 // animation job threads, cull threads in the OnVisible detours, and the render side reading its ticket's batch.
 
+#include "Features/DrawcallLimitFix/Features/Fades/FadeWriters.h"
+#include "Features/DrawcallLimitFix/Features/Fades/FadeRoots.h"
 #include "Features/DrawcallLimitFix/Features/Fades/FadeScene.h"  // WriteFadeStores
+#include "Features/DrawcallLimitFix/Features/Fades/FadeState.h"
+#include "Features/DrawcallLimitFix/Features/Fades/FadesAddresses.h"
+#include "Features/DrawcallLimitFix/Features/Fades/FadesInternal.h"
+#include "SceneRenderer/EngineAccess/HookSites.h"
 #include "Snapshot/Holders.h"
 #include "Utils/Zones.h"
-#include "Features/DrawcallLimitFix/Features/Fades/FadeWriters.h"
-#include "SceneRenderer/EngineAccess/HookSites.h"
-#include "Features/DrawcallLimitFix/Features/Fades/FadeRoots.h"
-#include "Features/DrawcallLimitFix/Features/Fades/FadeState.h"
-#include "Features/DrawcallLimitFix/Features/Fades/FadesInternal.h"
-#include "Features/DrawcallLimitFix/Features/Fades/FadesAddresses.h"
 
+#include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include "RenderGraph/Async/EventQueue.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneCapture.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/EngineAccess/Lifetime.h"
@@ -19,9 +21,7 @@
 #include "SceneRenderer/Scene/FrameView/FrameView.h"
 #include "SceneRenderer/Scene/Model/Tables.h"
 #include "SceneRenderer/Shading/FrameGlobals.h"
-#include "RenderGraph/Async/EventQueue.h"
 #include "Simulation/Lane/Lane.h"
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 
 #include <algorithm>
 #include <atomic>
@@ -42,11 +42,11 @@ namespace DCLF::Features::Fades
 		constexpr std::size_t kFadeAmount = 0x100;
 		constexpr std::size_t kCurrentFade = 0x130;
 		constexpr SceneRenderer::Engine::Offset kAnimatedFadeCallSite{ { 19384, 0xe4 }, { 18972, 0xe4 } };  // FUN_1402cff60 (UpdateAnimationJob) -> FUN_14147a160
-		constexpr SceneRenderer::Engine::Offset kNodeOnVisible{ { 70307 }, { 68956 } };  // NiNode::OnVisible
-		constexpr std::size_t kNodeWorldZ = 0xEC;                 // NiAVObject::world.translate.z
-		constexpr std::size_t kProcessCameraUpdates = 0x11C;      // byte: NiCullingProcess::cameraRelatedUpdates
-		constexpr std::size_t kFadeLodType = 0x153;               // byte, LOD type in the low nibble
-		constexpr std::size_t kLodMetric = 0x144;                 // float
+		constexpr SceneRenderer::Engine::Offset kNodeOnVisible{ { 70307 }, { 68956 } };                     // NiNode::OnVisible
+		constexpr std::size_t kNodeWorldZ = 0xEC;                                                           // NiAVObject::world.translate.z
+		constexpr std::size_t kProcessCameraUpdates = 0x11C;                                                // byte: NiCullingProcess::cameraRelatedUpdates
+		constexpr std::size_t kFadeLodType = 0x153;                                                         // byte, LOD type in the low nibble
+		constexpr std::size_t kLodMetric = 0x144;                                                           // float
 
 		// Lock-free queue of the animation job's fade updates. The inputs are the same for every call in one animation update.
 		// The first caller claims and publishes them. Later callers compare and set animatedVaried if they differ.
@@ -76,8 +76,8 @@ namespace DCLF::Features::Fades
 			std::shared_ptr<const void> tables;
 			std::uint64_t joins = 0;
 		};
-		std::vector<RetiredTables> retiredTables;           // main thread
-		std::atomic<std::size_t> writerRoots{ 0 };          // the published tables' root count, for the counts on any thread
+		std::vector<RetiredTables> retiredTables;   // main thread
+		std::atomic<std::size_t> writerRoots{ 0 };  // the published tables' root count, for the counts on any thread
 		std::atomic<std::uint64_t> onVisibleFadeSkipped{ 0 };
 		std::atomic<std::uint64_t> gateFadeSkipped{ 0 };
 
@@ -481,9 +481,6 @@ namespace DCLF::Features::Fades
 
 	namespace
 	{
-		[[maybe_unused]] const bool g_fadeWriterHolders = Snapshot::Holders::Register({ .name = "DCLF.FadeWriters.Tables", .bound = Snapshot::Holders::Bound::Frame,
-			.side = Snapshot::Holders::Side::Game,
-			.count = [] { return Snapshot::Holders::Count{ .items = retiredTables.size() + (fadeWriterTablesHeld ? 1u : 0u) }; },
-			.holds = "the fade writers' published tables, and replaced ones a running tail may still read" });
+		[[maybe_unused]] const bool g_fadeWriterHolders = Snapshot::Holders::Register({ .name = "DCLF.FadeWriters.Tables", .bound = Snapshot::Holders::Bound::Frame, .side = Snapshot::Holders::Side::Game, .count = [] { return Snapshot::Holders::Count{ .items = retiredTables.size() + (fadeWriterTablesHeld ? 1u : 0u) }; }, .holds = "the fade writers' published tables, and replaced ones a running tail may still read" });
 	}
 }

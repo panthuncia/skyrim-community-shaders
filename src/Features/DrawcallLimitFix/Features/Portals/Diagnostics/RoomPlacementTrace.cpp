@@ -7,14 +7,14 @@
 // A diagnostic: the hook copies what it needs, on the placing thread, and writes nothing to the engine. The ring holds no engine
 // pointer that is read again: the nodes' addresses are kept as numbers, their names as copies.
 
-#include "Features/DrawcallLimitFix/Features/Portals/Portals.h"
 #include "Features/DrawcallLimitFix/Features/Portals/Diagnostics/PortalCapture.h"
+#include "Features/DrawcallLimitFix/Features/Portals/Portals.h"
 
+#include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include "RenderGraph/FrameAnchors.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneWriter.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/Settings/Switches.h"
-#include "RenderGraph/FrameAnchors.h"
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 
 #include <algorithm>
 #include <array>
@@ -67,7 +67,7 @@ namespace DCLF::Features::Portals
 				std::array<float, 4> bound{};
 				std::array<float, 3> world{}, local{}, position{};
 				std::uintptr_t parentBefore = 0, parentAfter = 0, landed = 0;  // addresses, never read
-				const char* classBefore = "?";  // RTTI names, strings in the game's image
+				const char* classBefore = "?";                                 // RTTI names, strings in the game's image
 				const char* classAfter = "?";
 				std::uint32_t landedDepth = 0;
 				enum : std::uint8_t
@@ -85,7 +85,7 @@ namespace DCLF::Features::Portals
 			std::vector<Placement> ring;
 			std::uint64_t recorded = 0;
 
-			bool logging = false;           // CS_DCLF_PORTAL_DUMP=2; set at install
+			bool logging = false;                                // CS_DCLF_PORTAL_DUMP=2; set at install
 			const char* ringOff = "the hook was not installed";  // why the ring is off, null once on; set at install
 
 			std::uintptr_t Pack(float a_low, float a_high)

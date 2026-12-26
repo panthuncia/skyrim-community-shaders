@@ -6,9 +6,9 @@
 // Core keeps the family's slot: its pipelines, the ownership that withholds the engine's tree LOD passes, and trees views' lists.
 // Included by the feature's sources only.
 
+#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "SceneRenderer/Api/Feature.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 
 #include <cstdint>
 
@@ -16,7 +16,7 @@ namespace DCLF::Features::TreeLod
 {
 	namespace Address
 	{
-		inline constexpr Engine::Offset kTreeLodAtlas{ { 415172 }, { 528222 } };  // NiSourceTexture*: tree LOD's atlas
+		inline constexpr Engine::Offset kTreeLodAtlas{ { 415172 }, { 528222 } };       // NiSourceTexture*: tree LOD's atlas
 		inline constexpr Engine::Offset kDistantTreeShader{ { 415171 }, { 528221 } };  // BSDistantTreeShader*: the singleton
 	}
 

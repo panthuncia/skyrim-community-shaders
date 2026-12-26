@@ -293,7 +293,9 @@ namespace SceneRenderer::Scene
 		{
 			const auto& lacking = Extensions::ResolvedViewBits().lackingPhases;
 			const bool lod = a_phase && (a_phase & lacking[2]) == a_phase;
-			return a_phase && a_phase == lacking[0] ? frameLackingCount[0] : a_phase && a_phase == lacking[1] ? frameLackingCount[1] : lod ? frameLackingCount[2] : 0u;
+			return a_phase && a_phase == lacking[0] ? frameLackingCount[0] : a_phase && a_phase == lacking[1] ? frameLackingCount[1] :
+			                                                             lod                                  ? frameLackingCount[2] :
+			                                                                                                    0u;
 		}
 		/** @brief Render thread. Posted latest-wins for the next scene pass. */
 		void PostOwnedRoots(const std::vector<const void*>& a_roots)
@@ -366,8 +368,8 @@ namespace SceneRenderer::Scene
 		/** @brief The coordinator drops it. */
 		void ReturnPublication(std::shared_ptr<const ScenePublication>&& a_publication);
 		std::shared_ptr<const ScenePublication> Newest() const { return RenderSide() ? renderFrame->publication : installed; }
-		FrameCapture frameCapture;  // GetFrameCapture
-		FrameTables frameTables;    // the frame's values, out of the tables (render thread)
+		FrameCapture frameCapture;                               // GetFrameCapture
+		FrameTables frameTables;                                 // the frame's values, out of the tables (render thread)
 		std::shared_ptr<const CategoryCapture> categoryCapture;  // render thread: the newest made
 		// Their engine references are dropped here on the render thread.
 		std::deque<std::shared_ptr<const CategoryCapture>> categoryCapturesHeld;
@@ -394,7 +396,7 @@ namespace SceneRenderer::Scene
 		std::shared_ptr<const PipelineCatalog> frameCatalog;
 		std::shared_ptr<const Tables> acceptedTables;
 		ProjectedTextures projectedTextures;
-		bool loadingPosted = false;  // render thread: the load's marker is posted
+		bool loadingPosted = false;     // render thread: the load's marker is posted
 		bool loadSinceCapture = false;  // render thread: a load came since the last category capture (the next one is full)
 		std::vector<std::vector<std::shared_ptr<const void>>> frameComponentDeltas;
 		std::shared_ptr<const ScenePublication> installed;
@@ -411,7 +413,7 @@ namespace SceneRenderer::Scene
 		std::array<std::uint32_t, 3> frameLackingCount{};
 		PublicationStats publicationStats;
 		std::atomic<bool> drawingStarted{ false };  // the first claims installed (InstallClaims; NotDrawingYet until then), never cleared
-		bool stopped = false;  // game half: an adoption stopped DCLF and no covered frame installed the claims since
+		bool stopped = false;                       // game half: an adoption stopped DCLF and no covered frame installed the claims since
 		// Stops the render side asked (StopDrawing), and those the game half applied (ApplyAskedStops).
 		std::atomic<std::uint64_t> stopsAsked{ 0 };
 		std::uint64_t stopsApplied = 0;

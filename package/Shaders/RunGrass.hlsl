@@ -498,8 +498,7 @@ DCLFGrassLeads DCLFGrassLeadsOf(uint2 a_range, uint a_indexCount)  // MeshRow's 
 uint DCLFGrassLeadWord(DCLFGrassLeads a_leads, uint a_lead) { return DeviceLoad(uint, DeviceRefAdd(a_leads.words, 4 * a_lead), 4); }
 uint DCLFGrassVertexOf(DCLFGrassLeads a_leads, uint a_index)
 {
-	[branch] if (a_index >= a_leads.vertexCount)
-		return DCLFGrassLeadWord(a_leads, a_index) >> 16;
+	[branch] if (a_index >= a_leads.vertexCount) return DCLFGrassLeadWord(a_leads, a_index) >> 16;
 	return a_index;
 }
 
@@ -607,7 +606,7 @@ struct PS_OUTPUT
 static float2 DCLFGrassUvDdx, DCLFGrassUvDdy, DCLFGrassBiasedUvDdx, DCLFGrassBiasedUvDdy;
 static float3 DCLFGrassPositionDdx, DCLFGrassPositionDdy;
 static float DCLFGrassMipScale;
-#		define GRASS_SAMPLE(a_texture, a_sampler, a_uv, a_scale) a_texture.SampleGrad(a_sampler, a_uv, DCLFGrassBiasedUvDdx * (a_scale), DCLFGrassBiasedUvDdy * (a_scale))
+#		define GRASS_SAMPLE(a_texture, a_sampler, a_uv, a_scale) a_texture.SampleGrad(a_sampler, a_uv, DCLFGrassBiasedUvDdx*(a_scale), DCLFGrassBiasedUvDdy*(a_scale))
 #		define GRASS_FACE_NORMAL(a_position, a_view, a_fallback) PBR::GetThinSurfaceFaceNormal(DCLFGrassPositionDdx, DCLFGrassPositionDdy, a_view, a_fallback)
 #		define GRASS_TBN(a_normal, a_position, a_uv) GrassLighting::CalculateTBN(a_normal, -DCLFGrassPositionDdx, -DCLFGrassPositionDdy, DCLFGrassUvDdx, DCLFGrassUvDdy)
 #		define CAUSTICS_POSITION_DDX (DCLFGrassPositionDdx.xy * DCLFGrassMipScale)

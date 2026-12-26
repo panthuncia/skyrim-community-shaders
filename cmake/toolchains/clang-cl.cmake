@@ -14,11 +14,14 @@ if(NOT DEFINED ENV{CS_LLVM_BIN_RESOLVED})
         file(TO_CMAKE_PATH "$ENV{CS_LLVM_DIR}" _cs_llvm_dirs)
     else()
         set(_cs_programs_x86 "ProgramFiles(x86)")
-        set(_cs_vswhere "$ENV{${_cs_programs_x86}}/Microsoft Visual Studio/Installer/vswhere.exe")
+        set(_cs_vswhere
+            "$ENV{${_cs_programs_x86}}/Microsoft Visual Studio/Installer/vswhere.exe"
+        )
         if(EXISTS "${_cs_vswhere}")
             execute_process(
                 COMMAND
-                    "${_cs_vswhere}" -sort -products * -requires Microsoft.VisualStudio.Component.VC.Llvm.Clang -property
+                    "${_cs_vswhere}" -sort -products * -requires
+                    Microsoft.VisualStudio.Component.VC.Llvm.Clang -property
                     installationPath
                 OUTPUT_VARIABLE _cs_vs_dirs
                 OUTPUT_STRIP_TRAILING_WHITESPACE
@@ -35,12 +38,25 @@ if(NOT DEFINED ENV{CS_LLVM_BIN_RESOLVED})
 
     set(_cs_llvm_seen "")
     foreach(_cs_dir IN LISTS _cs_llvm_dirs)
-        if(NOT EXISTS "${_cs_dir}/bin/clang-cl.exe" OR NOT EXISTS "${_cs_dir}/bin/lld-link.exe")
-            string(APPEND _cs_llvm_seen "\n  ${_cs_dir}: no bin/clang-cl.exe and bin/lld-link.exe")
+        if(
+            NOT EXISTS "${_cs_dir}/bin/clang-cl.exe"
+            OR NOT EXISTS "${_cs_dir}/bin/lld-link.exe"
+        )
+            string(
+                APPEND _cs_llvm_seen
+                "\n  ${_cs_dir}: no bin/clang-cl.exe and bin/lld-link.exe"
+            )
             continue()
         endif()
-        execute_process(COMMAND "${_cs_dir}/bin/clang-cl.exe" --version OUTPUT_VARIABLE _cs_llvm_version)
-        string(REGEX MATCH "clang version ([0-9]+)[0-9.]*" _cs_llvm_version "${_cs_llvm_version}")
+        execute_process(
+            COMMAND "${_cs_dir}/bin/clang-cl.exe" --version
+            OUTPUT_VARIABLE _cs_llvm_version
+        )
+        string(
+            REGEX MATCH "clang version ([0-9]+)[0-9.]*"
+            _cs_llvm_version
+            "${_cs_llvm_version}"
+        )
         if(CMAKE_MATCH_1 STREQUAL CS_LLVM_MAJOR)
             set(ENV{CS_LLVM_BIN_RESOLVED} "${_cs_dir}/bin")
             break()

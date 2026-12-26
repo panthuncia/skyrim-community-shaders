@@ -1,8 +1,8 @@
 // MaterialPort's vanilla part: BSLightingShader::SetupMaterial for the vanilla material classes, and the VanillaFrame sample
 // taken on the render thread at the frame's start. Evaluation is pure.
 
-#include "SceneRenderer/Shading/MaterialPort.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
+#include "SceneRenderer/Shading/MaterialPort.h"
 
 #include "SceneRenderer/Extensions/Materials.h"
 #include "SceneRenderer/Settings/Toggles.h"
@@ -74,7 +74,7 @@ namespace SceneRenderer::MaterialPort
 		constexpr Engine::Offset kSnowRim2{ { 391656 }, { 513708 } };
 		constexpr Engine::Offset kSnowRimW{ { 391659 }, { 513710 } };
 		constexpr Engine::Offset kCharacterLightGlobal{ { 391001 }, { 513260 } };  // BSShaderManager::State+0x10c
-		constexpr Engine::Offset kFullBright{ { 390964 }, { 513224 } };  // BSShaderManager::State+0x46
+		constexpr Engine::Offset kFullBright{ { 390964 }, { 513224 } };            // BSShaderManager::State+0x46
 		constexpr Engine::Offset kCharacterLightTarget{ { 391303 }, { 513465 } };  // the character light's ImageSpaceTexture (ID 513464) +8
 		constexpr Engine::Offset kEnvMaskDefault{ { 411503 }, { 525021 } };
 		constexpr Engine::Offset kRenderTargetViews{ { 411399 }, { 524913 } };  // the renderer's render targets' SRVs, 0x30 apart
@@ -118,20 +118,20 @@ namespace SceneRenderer::MaterialPort
 			// In Engine::LightingMaterialVtables' order.
 			const auto& v = Engine::LightingMaterialVtables();
 			static const std::array<VanillaClass, 14> classes{
-				MakeClass(v[0], 0xa0, {}),                                                        // BSLightingShaderMaterial
-				MakeClass(v[1], 0xa0, {}),                                                        // Base
-				MakeClass(v[2], 0xb8, { 0xa0, 0xa8 }),                                            // Envmap: env, mask
-				MakeClass(v[3], 0xd0, { 0xa0, 0xa8 }),                                            // Eye: env, mask
-				MakeClass(v[4], 0xa8, { 0xa0 }),                                                  // Glowmap: glow
-				MakeClass(v[5], 0xa8, { 0xa0 }),                                                  // Parallax: height
-				MakeClass(v[6], 0xb0, { 0xa0 }),                                                  // ParallaxOcc: height
-				MakeClass(v[7], 0xb8, { 0xa0, 0xa8, 0xb0 }),                                      // Facegen: tint, detail, subsurface
-				MakeClass(v[8], 0xb0, {}),                                                        // FacegenTint
-				MakeClass(v[9], 0xb0, {}),                                                        // HairTint
+				MakeClass(v[0], 0xa0, {}),                                                                             // BSLightingShaderMaterial
+				MakeClass(v[1], 0xa0, {}),                                                                             // Base
+				MakeClass(v[2], 0xb8, { 0xa0, 0xa8 }),                                                                 // Envmap: env, mask
+				MakeClass(v[3], 0xd0, { 0xa0, 0xa8 }),                                                                 // Eye: env, mask
+				MakeClass(v[4], 0xa8, { 0xa0 }),                                                                       // Glowmap: glow
+				MakeClass(v[5], 0xa8, { 0xa0 }),                                                                       // Parallax: height
+				MakeClass(v[6], 0xb0, { 0xa0 }),                                                                       // ParallaxOcc: height
+				MakeClass(v[7], 0xb8, { 0xa0, 0xa8, 0xb0 }),                                                           // Facegen: tint, detail, subsurface
+				MakeClass(v[8], 0xb0, {}),                                                                             // FacegenTint
+				MakeClass(v[9], 0xb0, {}),                                                                             // HairTint
 				MakeClass(v[10], 0x158, { 0xa8, 0xb0, 0xb8, 0xc0, 0xc8, 0xd0, 0xd8, 0xe0, 0xe8, 0xf0, 0xf8, 0x100 }),  // Landscape: diffuse[5], normal[5], overlay, noise
-				MakeClass(v[11], 0xc8, { 0xa0, 0xa8, 0xb0 }),                                     // LODLandscape: parent diffuse, parent normal, noise
-				MakeClass(v[12], 0xb0, {}),                                                       // Snow
-				MakeClass(v[13], 0xd0, { 0xa0, 0xa8, 0xb0 }),                                     // MultiLayerParallax: layer, env, mask
+				MakeClass(v[11], 0xc8, { 0xa0, 0xa8, 0xb0 }),                                                          // LODLandscape: parent diffuse, parent normal, noise
+				MakeClass(v[12], 0xb0, {}),                                                                            // Snow
+				MakeClass(v[13], 0xd0, { 0xa0, 0xa8, 0xb0 }),                                                          // MultiLayerParallax: layer, env, mask
 			};
 			return classes;
 		}

@@ -86,8 +86,7 @@ namespace PostChain
 				using namespace RenderGraph::Frame;
 				// The chain binds their graph resources, so they keep one version for the session (no one-element version while off).
 				const GraphResources::Options history{ .lifetime = GraphResources::Lifetime::History };
-				histogram = DeclareBuffer("PostProcessing::HistogramAutoExposure::Histogram", {}, [](const Inputs&) { return StructuredDesc(kBins, sizeof(std::uint32_t)); },
-					history);
+				histogram = DeclareBuffer("PostProcessing::HistogramAutoExposure::Histogram", {}, [](const Inputs&) { return StructuredDesc(kBins, sizeof(std::uint32_t)); }, history);
 				adaptation = DeclareBuffer("PostProcessing::HistogramAutoExposure::Adaptation", {}, [](const Inputs&) { return StructuredDesc(1, sizeof(float)); }, history);
 				// New buffers hold nothing yet.
 				fill.Request();

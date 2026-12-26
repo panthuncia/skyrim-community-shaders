@@ -1,14 +1,14 @@
 #include "Scene.h"
 
 #include "Engine.h"
-#include "SceneRenderer/Observe/ReportSchedule.h"
-#include "SceneRenderer/Observe/Spread.h"
-#include "SceneRenderer/Extensions/Reports.h"
 #include "Features/DrawcallLimitFix/Diagnostics/Scene/SceneState.h"
-#include "SceneRenderer/Observe/SoleHolds.h"
-#include "SceneRenderer/Scene/Coordinator/Internal.h"
 #include "Features/DrawcallLimitFix/Diagnostics/Scene/SceneView.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include "SceneRenderer/Extensions/Reports.h"
+#include "SceneRenderer/Observe/ReportSchedule.h"
+#include "SceneRenderer/Observe/SoleHolds.h"
+#include "SceneRenderer/Observe/Spread.h"
+#include "SceneRenderer/Scene/Coordinator/Internal.h"
 
 // The render thread's scene lines, and the lines at the gate releases' point.
 
@@ -28,8 +28,9 @@ namespace DCLF::Reports
 		}
 		if (auto& ss = V::shadingStats(Scene::Coordinator::Get()); V::shadingFrames()) {
 			const double frames = static_cast<double>(std::exchange(V::shadingFrames(), 0));
-			text += fmt::format("[DCLF] shading (sampled at the frame's start for the slots its events name): {:.1f} LOD fade events, {:.1f} emittance events, {:.1f} "
-								"named a frame\n",
+			text += fmt::format(
+				"[DCLF] shading (sampled at the frame's start for the slots its events name): {:.1f} LOD fade events, {:.1f} emittance events, {:.1f} "
+				"named a frame\n",
 				static_cast<double>(ss.lodFadeEvents) / frames, static_cast<double>(ss.emittanceEvents) / frames, static_cast<double>(ss.resampled) / frames);
 			ss = {};
 		}

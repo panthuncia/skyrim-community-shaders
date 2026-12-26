@@ -3,8 +3,8 @@
 #include <OpenRenderGraph/Host/GpuPoint.h>
 
 #include <cstdint>
-#include <string>
 #include <memory>
+#include <string>
 
 namespace org::services
 {

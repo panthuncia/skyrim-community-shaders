@@ -3,6 +3,7 @@
 // The coordinator's implementation, shared by this folder's files only. Coordinator.h is the interface.
 // Runs on the scene lane and the pass's pool workers.
 
+#include "RenderGraph/Async/EventQueue.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneEvents.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneTracker.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
@@ -13,6 +14,11 @@
 #include "SceneRenderer/Gpu/Pipelines/EngineStates.h"
 #include "SceneRenderer/Handoff/EntryOwnership.h"
 #include "SceneRenderer/Handoff/ShadowViews.h"
+#include "SceneRenderer/Observe/Hooks.h"
+#include "SceneRenderer/Observe/Observation.h"
+#include "SceneRenderer/Observe/Policy.h"
+#include "SceneRenderer/Observe/ReleaseGuard.h"
+#include "SceneRenderer/Observe/SceneEvents.h"
 #include "SceneRenderer/Scene/Coordinator/Coordinator.h"
 #include "SceneRenderer/Scene/EntrySpace.h"
 #include "SceneRenderer/Settings/Switches.h"
@@ -22,16 +28,10 @@
 #include "SceneRenderer/Shading/MaterialSources.h"
 #include "SceneRenderer/Shading/MaterialWrites.h"
 #include "SceneRenderer/Shading/VertexInput.h"
-#include "SceneRenderer/Observe/ReleaseGuard.h"
-#include "SceneRenderer/Observe/Hooks.h"
-#include "SceneRenderer/Observe/Observation.h"
-#include "SceneRenderer/Observe/Policy.h"
-#include "SceneRenderer/Observe/SceneEvents.h"
-#include "Utils/Zones.h"
-#include "RenderGraph/Async/EventQueue.h"
 #include "Snapshot/CopyGroup.h"
 #include "State.h"
 #include "Utils/Hash.h"
+#include "Utils/Zones.h"
 #include <bit>
 #include <cassert>
 #include <chrono>
@@ -65,7 +65,6 @@ namespace SceneRenderer
 		}
 
 		inline bool IsHidden(const RE::NiAVObject* a_object) { return Engine::IsHidden(a_object); }
-
 
 		template <class Map, class At, class Key>
 		void List(Map& a_map, At& a_at, Key a_key, RE::BSGeometry* a_geometry)
@@ -138,7 +137,6 @@ namespace SceneRenderer
 
 		inline constexpr auto kGrowColumn = [](auto& a_column, auto&&... a_initial) { a_column.emplace_back(a_initial...); };
 
-
 		/** @brief Compares bitwise everything EvaluateTechnique reads except fog, which a row keeps from its making. */
 		inline bool SameTechniqueWitness(const TechniqueInputs& a_a, const TechniqueInputs& a_b)
 		{
@@ -152,8 +150,6 @@ namespace SceneRenderer
 		{
 			return a_a.filterModes == a_b.filterModes && a_a.shadowMask == a_b.shadowMask && a_a.shadowMaskTexture == a_b.shadowMaskTexture;
 		}
-
-
 
 		// Only the columns the accumulator patch can change. It never writes placement, geometry, bones, wetness or shadow inputs.
 		struct AccumulateSnapshot
@@ -205,7 +201,7 @@ namespace SceneRenderer
 		std::uint64_t oldestNs = 0;
 		std::uint32_t oldestFrame = 0;
 		std::uint64_t heldDetachRounds = 0;  // SceneTracker::HeldDetachRounds before the drains
-		std::uint64_t floor = 0;  // SceneCapture::SequenceFloor before the drains: every event numbered below it is in this batch or an earlier one
+		std::uint64_t floor = 0;             // SceneCapture::SequenceFloor before the drains: every event numbered below it is in this batch or an earlier one
 
 		EventBatch() = default;
 		EventBatch(const EventBatch&) = delete;
@@ -245,7 +241,6 @@ namespace SceneRenderer
 		std::shared_ptr<EventBatch>& batch;
 		int exceptions = std::uncaught_exceptions();
 	};
-
 
 	struct ScenePartScope
 	{
@@ -305,8 +300,8 @@ namespace SceneRenderer
 	};
 
 // One scene sub-zone for the rest of the enclosing block. One per block.
-#define DCLF_SCENE_PART(a_part, a_zone) \
-	DCLF_ZONE(a_zone);                \
+#define DCLF_SCENE_PART(a_part, a_zone)                                                           \
+	DCLF_ZONE(a_zone);                                                                            \
 	ScenePartScope scenePartScope(stats.scenePartMs[static_cast<std::size_t>(ScenePart::a_part)], \
 		stats.scenePartFrameMs[static_cast<std::size_t>(ScenePart::a_part)])
 

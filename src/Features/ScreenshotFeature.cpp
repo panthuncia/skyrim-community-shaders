@@ -8,6 +8,7 @@
 
 #include <PCH.h>
 
+#include "EnginePorts/Targets/EngineTargetSet.h"
 #include "Features/HDRDisplay.h"
 #include "Features/HDRDisplay/HDRDisplayPasses.h"
 #include "Features/Screenshot/Avif.h"
@@ -15,7 +16,6 @@
 #include "Globals.h"
 #include "I18n/I18n.h"
 #include "Menu.h"
-#include "EnginePorts/Targets/EngineTargetSet.h"
 #include "State.h"
 #include "Utils/Clipboard.h"
 #include "Utils/D3D.h"

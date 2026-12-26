@@ -9,13 +9,13 @@
 #include <string_view>
 #include <vector>
 
+#include "RenderGraph/Async/EventQueue.h"
 #include "SceneRenderer/EngineAccess/Capture/ChangeOrder.h"
 #include "SceneRenderer/EngineAccess/Capture/LoadedCapture.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneCapture.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneTracker.h"
 #include "SceneRenderer/Extensions/EngineEvents.h"
 #include "SceneRenderer/Scene/SceneWake.h"
-#include "RenderGraph/Async/EventQueue.h"
 
 namespace SceneRenderer::Scene
 {
@@ -175,7 +175,7 @@ namespace SceneRenderer::Scene
 	{
 		const void* key = nullptr;
 		std::uint32_t site = 0;  // the patched store's index
-		bool hidden = false;  // the bit's value after the store
+		bool hidden = false;     // the bit's value after the store
 	};
 	/**
 	 * @brief On the storing thread after the store. Pushes the mirror's bit and the hidden event in one update, so both land in the same batch.

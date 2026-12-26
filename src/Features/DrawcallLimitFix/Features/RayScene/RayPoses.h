@@ -87,11 +87,11 @@ namespace DCLF::Features::RayScene
 		std::vector<DeformJob> weighings;
 		std::vector<std::shared_ptr<BodyPose>> weighed;  // kWeightValues results each, in this order
 
-		OnceGate chosen;                     // what follows is there
+		OnceGate chosen;  // what follows is there
 		std::vector<DeformJob> deforms;
 		std::vector<BodyBuild> builds;  // by wave
 		std::vector<rhi::RayTracingGeometryDesc> geometries;
-		bool late = false;              // some object keeps an older pose, or has no structure yet, because of the run's limit
+		bool late = false;  // some object keeps an older pose, or has no structure yet, because of the run's limit
 	};
 
 	/** @brief Appends a_body's jobs, one per vertex buffer. */

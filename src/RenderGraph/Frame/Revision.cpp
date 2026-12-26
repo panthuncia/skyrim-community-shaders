@@ -41,8 +41,9 @@ namespace RenderGraph::Frame::Revision
 		coordinator.installed = true;
 		// Bound settings raise their variable from here on.
 		CS::SettingRegistry::SetRaiseHook(&Vars::RaiseSetting);
-		logger::info("[ORG] frame revision: declared extents, buffer contents, staged stage builds and variable changes are prepared off the render "
-					 "thread and adopted whole at a frame's Begin");
+		logger::info(
+			"[ORG] frame revision: declared extents, buffer contents, staged stage builds and variable changes are prepared off the render "
+			"thread and adopted whole at a frame's Begin");
 	}
 
 	namespace

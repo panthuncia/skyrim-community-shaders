@@ -7,12 +7,12 @@
 // An ORG pass at the EngineDraws anchor draws them with BloodSplatter.hlsl.
 // Programs are prebuilt and the client is made at setup, so the first hit never waits or rebuilds.
 
+#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "SceneRenderer/Api/Feature.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/EngineAccess/Family/EngineDrawFamily.h"
 #include "SceneRenderer/EngineAccess/Family/EngineDrawProgram.h"
 #include "Snapshot/FrameSnapshot.h"
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 
 #include <array>
 #include <cstdint>
@@ -43,12 +43,12 @@ namespace DCLF::Features::BloodSplatter
 	/** @brief Must match BloodSplatterOrgDraw in BloodSplatter.hlsl. */
 	struct DrawConstants
 	{
-		float worldViewProj[4][4];  // VS b2 c0-c3 (rows)
-		float lightLoc[4];          // VS b2 c4
-		float ctrl[4];              // VS b2 c5
-		float alpha[4];             // PS b2 c0
-		std::uint32_t textures[4];  // t0-t3
-		std::uint32_t samplers[4];  // s0-s3
+		float worldViewProj[4][4];         // VS b2 c0-c3 (rows)
+		float lightLoc[4];                 // VS b2 c4
+		float ctrl[4];                     // VS b2 c5
+		float alpha[4];                    // PS b2 c0
+		std::uint32_t textures[4];         // t0-t3
+		std::uint32_t samplers[4];         // s0-s3
 		RenderGraph::BufferRef vertexRef;  // the vertex stage pulls vertices through this
 		RenderGraph::BufferRef indexRef;
 		std::uint32_t vertexLayout[2];
@@ -83,7 +83,7 @@ namespace DCLF::Features::BloodSplatter
 		float lightLoc[4]{};
 		float ctrl = 0.0f;
 		float alpha = 0.0f;
-		float alphaBeforeFlare = 0.0f;  // a flare's alpha before the flare scale, which the render side takes from its camera
+		float alphaBeforeFlare = 0.0f;                     // a flare's alpha before the flare scale, which the render side takes from its camera
 		std::array<ID3D11ShaderResourceView*, 4> views{};  // unwrapped; null where the technique samples nothing
 		std::int32_t hdrTarget = 0;                        // the flare's t3 target
 		bool operator==(const DrawInputs&) const = default;
@@ -107,7 +107,7 @@ namespace DCLF::Features::BloodSplatter
 		// The world point the flare setup aimed at, when it found one. Native's render side projects it with the drawn camera.
 		std::array<float, 3> flarePoint{};
 		bool hasFlarePoint = false;
-		std::vector<DrawInputs> draws;    // RenderBatches' order: the flares, then the splatters
+		std::vector<DrawInputs> draws;                // RenderBatches' order: the flares, then the splatters
 		std::vector<Snapshot::EngineRef> geometries;  // the draws' geometries, held while a snapshot names them
 		std::string refused;                          // why the draws could not be taken, empty when they were
 		bool operator==(const Block&) const = default;

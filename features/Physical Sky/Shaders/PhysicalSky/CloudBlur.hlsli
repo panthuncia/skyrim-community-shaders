@@ -76,7 +76,8 @@ groupshared float CloudFilterDepth[CloudFilterCount];
 #	define CLOUD_FILTER_LUM(a_offset) CloudFilterLum[CLOUD_FILTER_INDEX(a_offset)]
 #endif
 
-[numthreads(8, 8, 1)] void filterCloud(uint2 pixel : SV_DispatchThreadID, uint2 thread : SV_GroupThreadID, uint lane : SV_GroupIndex) {
+[numthreads(8, 8, 1)] void filterCloud(uint2 pixel : SV_DispatchThreadID, uint2 thread : SV_GroupThreadID, uint lane : SV_GroupIndex)
+{
 	const VolumetricCloudData info = VolumetricCloudBuffer[0];
 	const int2 maximum = int2(info.activeFrameDim) - 1;
 #if CLOUD_BLUR_RADIUS != 1

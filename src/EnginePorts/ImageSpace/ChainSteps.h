@@ -21,18 +21,18 @@ namespace RenderGraph::Engine::ImageSpace
 	namespace ChainGroup
 	{
 		inline constexpr std::uint8_t kComposite = 0;
-		inline constexpr std::uint8_t kPreSlot = 1;   // + the slot, 0 to 7
-		inline constexpr std::uint8_t kLdrSlot = 9;   // + the slot - 3, slots 3 to 7
-		inline constexpr std::uint8_t kHdrCopy = 14;  // the copy in the HDR effect's place
-		inline constexpr std::uint8_t kHdr = 15;      // downsample and all luminance levels but the last
-		inline constexpr std::uint8_t kHdrLum = 16;   // last level by the luminance shader, no adapted luminance yet
-		inline constexpr std::uint8_t kHdrAdapt = 17; // last level by the light adaptation
-		inline constexpr std::uint8_t kBloom = 18;    // + the radius index, 0 to 6
+		inline constexpr std::uint8_t kPreSlot = 1;    // + the slot, 0 to 7
+		inline constexpr std::uint8_t kLdrSlot = 9;    // + the slot - 3, slots 3 to 7
+		inline constexpr std::uint8_t kHdrCopy = 14;   // the copy in the HDR effect's place
+		inline constexpr std::uint8_t kHdr = 15;       // downsample and all luminance levels but the last
+		inline constexpr std::uint8_t kHdrLum = 16;    // last level by the luminance shader, no adapted luminance yet
+		inline constexpr std::uint8_t kHdrAdapt = 17;  // last level by the light adaptation
+		inline constexpr std::uint8_t kBloom = 18;     // + the radius index, 0 to 6
 		inline constexpr std::uint8_t kTonemap = 25;
 		inline constexpr std::uint8_t kTonemapFade = 26;
 		inline constexpr std::uint8_t kTaa = 27;
 		inline constexpr std::uint8_t kScreenshot = 28;
-		inline constexpr std::uint8_t kCapture = 29;  // a frozen world's capture frame copies the final target into kMENUBG
+		inline constexpr std::uint8_t kCapture = 29;    // a frozen world's capture frame copies the final target into kMENUBG
 		inline constexpr std::uint8_t kLensFlare = 30;  // the lens flares' visibility and sprite passes
 		inline constexpr std::uint8_t kSaoCs = 31;      // the compute SAO, which Main::Draw runs before the chain
 		inline constexpr std::uint8_t kCount = 32;

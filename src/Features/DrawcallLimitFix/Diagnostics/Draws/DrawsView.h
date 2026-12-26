@@ -1,7 +1,7 @@
 #pragma once
 
-#include "SceneRenderer/Render/Internal.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include "SceneRenderer/Render/Internal.h"
 
 namespace DCLF::Diagnostics
 {

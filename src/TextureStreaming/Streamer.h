@@ -190,11 +190,11 @@ namespace TextureStreaming
 	/** @brief Totals for the reports. */
 	struct Stats
 	{
-		std::uint64_t textures = 0;       // live shells
-		std::uint64_t withWindow = 0;     // of which have a window
-		std::uint64_t residentBytes = 0;  // the windows' bytes
-		std::uint64_t wantedBytes = 0;    // what the worker last wanted of them
-		std::uint64_t fullBytes = 0;      // what the shells would take in full
+		std::uint64_t textures = 0;                                          // live shells
+		std::uint64_t withWindow = 0;                                        // of which have a window
+		std::uint64_t residentBytes = 0;                                     // the windows' bytes
+		std::uint64_t wantedBytes = 0;                                       // what the worker last wanted of them
+		std::uint64_t fullBytes = 0;                                         // what the shells would take in full
 		std::uint64_t upgrades = 0, downgrades = 0, pressureDowngrades = 0;  // what the worker asked for
 		std::uint64_t loadFailures = 0;
 		std::uint64_t passedThrough = 0;   // loads left to the engine

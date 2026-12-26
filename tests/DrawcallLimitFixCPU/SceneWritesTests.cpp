@@ -167,20 +167,20 @@ namespace
 	enum class Wrong
 	{
 		None,
-		NumberFirst,    // a hook takes its number before the engine's write
-		NoKeys,         // a hook doesn't log its key
-		NothingWaits,   // the lane lets go of what it has no object for
-		FloorLater,     // the floor is read after the logs were taken
-		WriteFirst,     // an attach reads its values before its number
-		ReadFirst,      // a read takes its order after it read
-		RepeatsSeed,    // an attach leaves out what the last read found
-		BeginLater,     // an attach says that it is under way after it read its values
-		AppliedLater,   // a hook reads how far the tree is after the version
-		NotItsOwn,      // a hook's thread attached something that the hook doesn't know
-		OneNumber,      // a hook's values have no number of their own
-		JudgesFirst,    // an attach asks whether a place is the world update's before its read has an order
-		RemembersNo,    // an attach remembers that an object wasn't placed yet
-		NoEnds          // the lane takes whatever has a value as in the world
+		NumberFirst,   // a hook takes its number before the engine's write
+		NoKeys,        // a hook doesn't log its key
+		NothingWaits,  // the lane lets go of what it has no object for
+		FloorLater,    // the floor is read after the logs were taken
+		WriteFirst,    // an attach reads its values before its number
+		ReadFirst,     // a read takes its order after it read
+		RepeatsSeed,   // an attach leaves out what the last read found
+		BeginLater,    // an attach says that it is under way after it read its values
+		AppliedLater,  // a hook reads how far the tree is after the version
+		NotItsOwn,     // a hook's thread attached something that the hook doesn't know
+		OneNumber,     // a hook's values have no number of their own
+		JudgesFirst,   // an attach asks whether a place is the world update's before its read has an order
+		RemembersNo,   // an attach remembers that an object wasn't placed yet
+		NoEnds         // the lane takes whatever has a value as in the world
 	};
 	Wrong g_wrong = Wrong::None;
 
@@ -256,10 +256,10 @@ namespace
 		LatestValues<Types> values;
 		Out out;
 		std::vector<LatestValues<Types>::OwedRead> owed;
-		int next = 2;             // the next value written
-		bool editing = false;     // a thread edits the graph
-		int walks = 0;            // threads that update a subtree: the engine doesn't take one apart meanwhile
-		bool cutting = false;     // the main thread is at its cut
+		int next = 2;          // the next value written
+		bool editing = false;  // a thread edits the graph
+		int walks = 0;         // threads that update a subtree: the engine doesn't take one apart meanwhile
+		bool cutting = false;  // the main thread is at its cut
 		std::uint64_t time = 0;
 
 		const bool narrow;  // all that happens, happens to two objects, so that many threads meet at one value
@@ -274,7 +274,8 @@ namespace
 				if (n % 2)
 					object.kind = SceneCapture::kKindGeometry, object.property = properties[Pick(4)].get();
 				else
-					object.kind = SceneCapture::kKindNode | (n % 6 == 2 ? SceneCapture::kKindFadeNode : n % 6 == 4 ? SceneCapture::kKindOrdered : 0u);
+					object.kind = SceneCapture::kKindNode | (n % 6 == 2 ? SceneCapture::kKindFadeNode : n % 6 == 4 ? SceneCapture::kKindOrdered :
+																													 0u);
 				if (n && Pick(3) == 0)
 					object.own = &g_references[Pick(4)];
 			}

@@ -2,13 +2,13 @@
 // Pure functions of the records and the live toggles.
 
 #include "Features/DrawcallLimitFix/Features/Effects/EffectDescriptors.h"
+#include "Features/DrawcallLimitFix/Features/Effects/EffectConstants.h"
+#include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include "SceneRenderer/Api/Feature.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneCapture.h"
-#include "SceneRenderer/Shading/LightingDescriptors.h"
 #include "SceneRenderer/Extensions/ObjectContributors.h"
 #include "SceneRenderer/Settings/Toggles.h"
-#include "Features/DrawcallLimitFix/Features/Effects/EffectConstants.h"
-#include "SceneRenderer/Api/Feature.h"
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include "SceneRenderer/Shading/LightingDescriptors.h"
 
 namespace DCLF::Features::Effects
 {

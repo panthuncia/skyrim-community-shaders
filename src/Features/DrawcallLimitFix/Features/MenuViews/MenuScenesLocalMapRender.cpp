@@ -5,21 +5,21 @@
 // volk must precede every Vulkan header in this translation unit.
 #include <rhi_interop_vulkan.h>
 
+#include "Features/DrawcallLimitFix/Features/MenuViews/MenuScenes.h"
 #include "SceneRenderer/Render/FrameDriver.h"
 #include "SceneRenderer/Shading/MaterialPort.h"
 #include "Snapshot/EngineReads.h"
 #include "Snapshot/Holders.h"
 #include "Snapshot/ShadowCameras.h"
-#include "Features/DrawcallLimitFix/Features/MenuViews/MenuScenes.h"
 
 #include "Compat/LocalMapUpgrade.h"
 #include "EnginePorts/ImageSpace/ImageSpace.h"
 #include "EnginePorts/Scaleform/Scaleform.h"
 #include "EnginePorts/Skeleton/Skeleton.h"
+#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "Globals.h"
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/Frame/MemoryDemand.h"
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 
 #include <array>
 #include <atomic>
@@ -127,7 +127,8 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 
 		const char* MapBatchName(MapBatch a_batch)
 		{
-			return a_batch == MapBatch::Fog ? "fog of war" : a_batch == MapBatch::Water ? "water" : "land and objects";
+			return a_batch == MapBatch::Fog ? "fog of war" : a_batch == MapBatch::Water ? "water" :
+			                                                                              "land and objects";
 		}
 
 		/** @brief The Utility view of a batch: its render mode, the camera's eye. The drawing half adds the viewport and the rows (ViewFor). */
@@ -273,26 +274,29 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			const char* Add(const LocalMapRequest::Entry& a_entry, Run& a_run, std::uint32_t& a_frame, std::string& a_detail) const
 			{
 				switch (a_entry.batch) {
-				case MapBatch::Land: {
-					const auto& land = request.lands[a_entry.at];
-					return AddLand(request.in, land.facts, land.shape, a_run, a_frame, a_detail);
-				}
-				case MapBatch::Water: {
-					const auto& shape = request.waters[a_entry.at];
-					return AddWater(water, shape.facts, shape.shape, mapView, a_run, a_detail);
-				}
-				default: {
-					const auto& object = request.objects[a_entry.at];
-					return AddUtility(a_entry.batch == MapBatch::Fog ? fogView : mapView, object.result, object.shape, a_run, a_detail);
-				}
+				case MapBatch::Land:
+					{
+						const auto& land = request.lands[a_entry.at];
+						return AddLand(request.in, land.facts, land.shape, a_run, a_frame, a_detail);
+					}
+				case MapBatch::Water:
+					{
+						const auto& shape = request.waters[a_entry.at];
+						return AddWater(water, shape.facts, shape.shape, mapView, a_run, a_detail);
+					}
+				default:
+					{
+						const auto& object = request.objects[a_entry.at];
+						return AddUtility(a_entry.batch == MapBatch::Fog ? fogView : mapView, object.result, object.shape, a_run, a_detail);
+					}
 				}
 			}
 
 			const char* NameAt(const LocalMapRequest::Entry& a_entry) const
 			{
-				return request.NameAt(a_entry.batch == MapBatch::Land ? request.lands[a_entry.at].name :
-				                      a_entry.batch == MapBatch::Water ? request.waters[a_entry.at].name :
-				                                                      request.objects[a_entry.at].name);
+				return request.NameAt(a_entry.batch == MapBatch::Land  ? request.lands[a_entry.at].name :
+									  a_entry.batch == MapBatch::Water ? request.waters[a_entry.at].name :
+																		 request.objects[a_entry.at].name);
 			}
 
 		private:
@@ -320,12 +324,12 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		{
 			std::uint64_t renders = 0, leftOut = 0;
 			// A plugin's map. The render thread keeps the newest one until it can draw all of it.
-			std::uint64_t newest = 0;                       // the newest request taken from a ticket
+			std::uint64_t newest = 0;  // the newest request taken from a ticket
 			std::shared_ptr<const LocalMapRequest> waiting;
 			// Newer maps come in before one can be drawn whole. Then the newest is drawn without what still waits, so a plugin that asks in
 			// every update has its map while textures stream in.
 			bool repeated = false;
-			std::uint32_t blockedBy = ~0u;                  // the entry it waits for, ~0u for none
+			std::uint32_t blockedBy = ~0u;  // the entry it waits for, ~0u for none
 		};
 		/** @brief The render owner's. */
 		MapDrawingState& MapDrawing()
@@ -505,12 +509,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 
 	namespace
 	{
-		[[maybe_unused]] const bool g_localMapAskedHolder = Snapshot::Holders::Register({ .name = "DCLF.LocalMap.Asked", .bound = Snapshot::Holders::Bound::World,
-			.side = Snapshot::Holders::Side::Game, .count = [] { return Snapshot::Holders::Count{ .items = AskedMap() ? 1u : 0u }; },
-			.holds = "the buffers and textures of a plugin's local map no frame ticket has taken", .end = [] { AskedMap() = nullptr; } });
-		[[maybe_unused]] const bool g_localMapWaitingHolder = Snapshot::Holders::Register({ .name = "DCLF.LocalMap.Waiting", .bound = Snapshot::Holders::Bound::World,
-			.side = Snapshot::Holders::Side::Render, .count = [] { return Snapshot::Holders::Count{ .items = MapDrawing().waiting ? 1u : 0u }; },
-			.holds = "the buffers and textures of a plugin's local map that waits to be drawn", .end = [] { MapDrawing().waiting = nullptr; },
-			.endSide = Snapshot::Holders::Side::Render });
+		[[maybe_unused]] const bool g_localMapAskedHolder = Snapshot::Holders::Register({ .name = "DCLF.LocalMap.Asked", .bound = Snapshot::Holders::Bound::World, .side = Snapshot::Holders::Side::Game, .count = [] { return Snapshot::Holders::Count{ .items = AskedMap() ? 1u : 0u }; }, .holds = "the buffers and textures of a plugin's local map no frame ticket has taken", .end = [] { AskedMap() = nullptr; } });
+		[[maybe_unused]] const bool g_localMapWaitingHolder = Snapshot::Holders::Register({ .name = "DCLF.LocalMap.Waiting", .bound = Snapshot::Holders::Bound::World, .side = Snapshot::Holders::Side::Render, .count = [] { return Snapshot::Holders::Count{ .items = MapDrawing().waiting ? 1u : 0u }; }, .holds = "the buffers and textures of a plugin's local map that waits to be drawn", .end = [] { MapDrawing().waiting = nullptr; }, .endSide = Snapshot::Holders::Side::Render });
 	}
 }

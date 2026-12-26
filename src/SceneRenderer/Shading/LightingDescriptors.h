@@ -24,26 +24,26 @@ namespace SceneRenderer
 	enum class Ineligible : std::uint8_t
 	{
 		None,
-		NotTriShape,         // BSDynamicTriShape, LOD shapes, ...
-		Skinned,             // has a skin instance
-		NoRendererData,      // no GPU buffers yet
-		NotLightingShader,   // effect, water, sky, grass, ...
-		Technique,           // technique outside the supported set
-		AlphaBlend,          // transparency
-		Decal,               // decal batches
-		UnsupportedParent,   // a blended leaf under a BSOrderedNode (its opaque children are eligible)
-		Hidden,              // app-culled or hidden this frame (per frame)
-		Actor,               // part of an actor's 3D
-		Lod,                 // object or landscape LOD
-		UnstableBuffer,      // a buffer DXVK cannot make stable (the game can map it)
-		SkinShape,           // a skin the skinned path does not take: dismember instance, several partitions, too many bones
-		Billboard,           // under an NiBillboardNode (the main cull turns it to the camera)
-		Switch,              // under an NiSwitchNode not selecting it (or its leaves not admitted: Features/SwitchNodes)
-		MultiIndex,          // BSMultiIndexTriShape: its main pass is the engine's (the snow layer), its shadow a tri-shape's
-		EffectOpaque,        // an effect without a blending alpha property
-		EffectVariant,       // an effect permutation not ported
-		WaterVariant,        // water the port does not draw: wading, a bad stencil bit, lights without Light Limit Fix
-		EmptyOverlay,        // a RaceMenu overlay layer with nothing on it, whose draw changes no pixel
+		NotTriShape,        // BSDynamicTriShape, LOD shapes, ...
+		Skinned,            // has a skin instance
+		NoRendererData,     // no GPU buffers yet
+		NotLightingShader,  // effect, water, sky, grass, ...
+		Technique,          // technique outside the supported set
+		AlphaBlend,         // transparency
+		Decal,              // decal batches
+		UnsupportedParent,  // a blended leaf under a BSOrderedNode (its opaque children are eligible)
+		Hidden,             // app-culled or hidden this frame (per frame)
+		Actor,              // part of an actor's 3D
+		Lod,                // object or landscape LOD
+		UnstableBuffer,     // a buffer DXVK cannot make stable (the game can map it)
+		SkinShape,          // a skin the skinned path does not take: dismember instance, several partitions, too many bones
+		Billboard,          // under an NiBillboardNode (the main cull turns it to the camera)
+		Switch,             // under an NiSwitchNode not selecting it (or its leaves not admitted: Features/SwitchNodes)
+		MultiIndex,         // BSMultiIndexTriShape: its main pass is the engine's (the snow layer), its shadow a tri-shape's
+		EffectOpaque,       // an effect without a blending alpha property
+		EffectVariant,      // an effect permutation not ported
+		WaterVariant,       // water the port does not draw: wading, a bad stencil bit, lights without Light Limit Fix
+		EmptyOverlay,       // a RaceMenu overlay layer with nothing on it, whose draw changes no pixel
 		Count
 	};
 
@@ -146,8 +146,8 @@ namespace SceneRenderer
 	 */
 	struct LodFadeFrame
 	{
-		float eye[3]{};           // main camera world position
-		float lodAdjust = 1.0f;   // NiCamera::lodAdjust
+		float eye[3]{};          // main camera world position
+		float lodAdjust = 1.0f;  // NiCamera::lodAdjust
 		float specularStart = 0.0f, specularEnd = 0.0f, envmapStart = 0.0f, envmapEnd = 0.0f;
 		float metricScale = 0.0f;     // metric per scaled distance (0x141aa6300)
 		float defaultScale = 0.0f;    // scale when the LOD type's divisor is not positive (0x141ad2840)
@@ -210,7 +210,8 @@ namespace SceneRenderer
 		"multiIndexSparkle", "LODObjectHD", "eye", "cloud", "LODLandNoise", "MTLandLODBlend" };
 	inline std::string_view LightingTechniqueName(std::uint32_t a_technique)
 	{
-		return a_technique == 63 ? std::string_view("refraction") : a_technique < kLightingTechniqueNames.size() ? kLightingTechniqueNames[a_technique] : std::string_view("?");
+		return a_technique == 63 ? std::string_view("refraction") : a_technique < kLightingTechniqueNames.size() ? kLightingTechniqueNames[a_technique] :
+		                                                                                                           std::string_view("?");
 	}
 
 	/** @brief A member's main pass built from the object alone: what GetRenderPasses would register. */

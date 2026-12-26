@@ -1,9 +1,9 @@
 #pragma once
 
+#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "SceneRenderer/Api/EngineEvents.h"
 #include "SceneRenderer/Api/Settings.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 
 #include <array>
 #include <atomic>
@@ -64,7 +64,7 @@ namespace DCLF::Features::Lod::LodGates
 	struct Outcome
 	{
 		std::uint64_t token = 0;
-		bool forced = false;  // released without a flip, so the coordinator drops the gate's state
+		bool forced = false;                // released without a flip, so the coordinator drops the gate's state
 		std::array<const void*, 2> kept{};  // the block's root keys: the object NiNode, or the terrain land and water nodes
 	};
 	/** @brief Takes every outcome posted since the last call, oldest first. */
@@ -74,7 +74,6 @@ namespace DCLF::Features::Lod::LodGates
 	{
 		DrainOutcomes([](void* a_context, const Outcome& a_outcome) { (*static_cast<F*>(a_context))(a_outcome); }, &a_visit);
 	}
-
 
 	/** @brief Counters since the last Take, then reset. Empty while not installed. */
 	inline constexpr std::size_t kFlushKinds = 9;

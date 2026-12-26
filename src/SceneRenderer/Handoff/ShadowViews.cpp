@@ -20,8 +20,8 @@ namespace SceneRenderer
 	namespace
 	{
 		// Address Library ids.
-		constexpr Engine::Offset kShadowFreeMask{ { 391715 }, { 513748 } };  // RenderShadowmap's free target slices
-		constexpr Engine::Offset kVolumetricCopy{ { 391108 }, { 513334 } };  // 2 when the cascades take a volumetric lighting copy
+		constexpr Engine::Offset kShadowFreeMask{ { 391715 }, { 513748 } };   // RenderShadowmap's free target slices
+		constexpr Engine::Offset kVolumetricCopy{ { 391108 }, { 513334 } };   // 2 when the cascades take a volumetric lighting copy
 		constexpr Engine::Offset kFocusTargetBase{ { 255253 }, { 305513 } };  // the focus views' first slice in target 4
 
 		constexpr std::uint64_t Bit(std::uint32_t a_bit)
@@ -178,10 +178,14 @@ namespace SceneRenderer
 	std::uint32_t ShadowModeBits(std::uint32_t a_renderMode)
 	{
 		switch (a_renderMode) {
-		case 0xC: return 0x2000;  // RenderDepth, the main Z-prepass
-		case 0xE: return 0xC000;
-		case 0xF: return 0x14000;
-		default: return 0x4000;
+		case 0xC:
+			return 0x2000;  // RenderDepth, the main Z-prepass
+		case 0xE:
+			return 0xC000;
+		case 0xF:
+			return 0x14000;
+		default:
+			return 0x4000;
 		}
 	}
 
@@ -192,10 +196,14 @@ namespace SceneRenderer
 	const char* ShadowViews::KindName(Kind a_kind)
 	{
 		switch (a_kind) {
-		case Kind::Directional: return "dir";
-		case Kind::Frustum: return "spot";
-		case Kind::Parabolic: return "point";
-		default: return "other";
+		case Kind::Directional:
+			return "dir";
+		case Kind::Frustum:
+			return "spot";
+		case Kind::Parabolic:
+			return "point";
+		default:
+			return "other";
 		}
 	}
 

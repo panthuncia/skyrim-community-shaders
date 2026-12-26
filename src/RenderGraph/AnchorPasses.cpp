@@ -17,22 +17,22 @@
 
 #include <ORGModuleServices/Passes/UavClearPass.h>
 #include <OpenRenderGraph/Host/HostAccess.h>
-#include <Render/PassBuilders.h>
 #include <Render/LatchBlock.h>
+#include <Render/PassBuilders.h>
 #include <RenderPasses/Base/TypedRenderGraphPass.h>
 #include <Resources/Buffers/Buffer.h>
-#include <Resources/ResourceIdentifier.h>
 #include <Resources/GloballyIndexedResource.h>
+#include <Resources/ResourceIdentifier.h>
 #include <Resources/VersionedTexture.h>
 #include <rhi_helpers.h>
 
 #include <algorithm>
-#include <tuple>
 #include <cstring>
 #include <format>
 #include <map>
 #include <mutex>
 #include <span>
+#include <tuple>
 
 namespace RenderGraph::AnchorPasses
 {
@@ -794,8 +794,7 @@ namespace RenderGraph::AnchorPasses
 			return;
 		}
 		if (static_cast<bool>(a_draw.depth) != a_draw.program->hasDepth) {
-			Fail(std::format("{}: {}", a_draw.name, a_draw.program->hasDepth ? "the program has a depth format and no depth target is given" :
-			                                                                    "a depth target is given and the program has no depth format"));
+			Fail(std::format("{}: {}", a_draw.name, a_draw.program->hasDepth ? "the program has a depth format and no depth target is given" : "a depth target is given and the program has no depth format"));
 			return;
 		}
 		if (!Check(a_draw.name, a_draw.bindings, a_draw.program->constantWords, a_draw.gate, a_draw.table))
@@ -844,15 +843,11 @@ namespace RenderGraph::AnchorPasses
 		// Draw depth copies where the device can, so both textures stay in depth layouts.
 		const auto depthFormat = a_copy.depth == 1 && a_copy.slices == 1 ? DepthCopyFormat(a_copy.target) : rhi::Format::Unknown;
 		auto program = depthFormat != rhi::Format::Unknown && DepthCopyFormat(a_copy.source) == depthFormat ? DepthCopyProgram(depthFormat) :
-		                                                                                                         Programs::Fixed<RasterProgram>();
+		                                                                                                      Programs::Fixed<RasterProgram>();
 		auto spec = std::make_shared<const Spec<Copy>>(Spec<Copy>{ std::move(a_copy), latch, gate });
 		if (program) {
 			// The program is read when the pass is made, at a graph build, after CS's setup built it.
-			Push(step, FrameAnchors::PassKind::Render,
-				[spec, program, stencil = HasStencil(depthFormat)]() -> std::shared_ptr<org::RenderPass> {
-					return std::make_shared<DepthCopyPass>(DepthCopyFrame{ spec, program.Get(), stencil });
-				},
-				atExecution);
+			Push(step, FrameAnchors::PassKind::Render, [spec, program, stencil = HasStencil(depthFormat)]() -> std::shared_ptr<org::RenderPass> { return std::make_shared<DepthCopyPass>(DepthCopyFrame{ spec, program.Get(), stencil }); }, atExecution);
 			return;
 		}
 		Push(step, FrameAnchors::PassKind::Copy, [spec]() -> std::shared_ptr<org::RenderPass> { return std::make_shared<CopyPass>(spec); }, atExecution);
@@ -915,4 +910,3 @@ namespace RenderGraph::AnchorPasses
 		return wide;
 	}
 }
-

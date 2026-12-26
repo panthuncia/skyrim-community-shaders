@@ -1,9 +1,8 @@
 // The engine functions ImageSpace detours, and the check for other plugins' hooks on ImageSpace effects.
 
 #include "EnginePorts/ImageSpace/Hooks.h"
-#include "Utils/EngineCalls.h"
-#include "EnginePorts/CodeCheck.h"
 #include "Compat/LocalMapUpgrade.h"
+#include "EnginePorts/CodeCheck.h"
 #include "EnginePorts/ImageSpace/ChainSteps.h"
 #include "EnginePorts/ImageSpace/Core.h"
 #include "EnginePorts/ImageSpace/Draws.h"
@@ -23,15 +22,16 @@
 #include "Snapshot/EngineReads.h"
 #include "Snapshot/Publication.h"
 #include "State.h"
+#include "Utils/EngineCalls.h"
 
 #include <algorithm>
 #include <array>
 #include <atomic>
 #include <cstdint>
 #include <cstring>
+#include <intrin.h>
 #include <string>
 #include <string_view>
-#include <intrin.h>
 #include <utility>
 #include <vector>
 

@@ -1,9 +1,9 @@
 // Core's depth pyramid store.
 
 // Helpers.h first, because volk must precede every Vulkan header.
-#include "SceneRenderer/Render/Resources/Helpers.h"
 #include "SceneRenderer/Render/Resources/DepthPyramids.h"
 #include "SceneRenderer/Extensions/DepthPyramid.h"
+#include "SceneRenderer/Render/Resources/Helpers.h"
 
 #include <Resources/PixelBuffer.h>
 

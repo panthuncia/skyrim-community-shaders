@@ -151,13 +151,13 @@ namespace DCLF::Features::RayScene
 	/** @brief What one payload's objects need. Immutable. */
 	struct Scene
 	{
-		std::vector<SlotRow> rows;                                                       // by object slot
-		std::vector<MeshRow> meshes;                                                     // by geometry index
-		std::vector<std::shared_ptr<const Geometry>> geometries;                         // by geometry index. Null for a free index.
-		std::vector<std::shared_ptr<const Skin>> skins;                                  // by geometry index. Null for a rigid one.
-		std::uint32_t geometryCount = 0;                                                 // those that are not null
-		std::vector<StandIn> standIns;                                                   // of objects that draw another part of their mesh now
-		std::shared_ptr<void> registry;                                                  // the builder's own state, which the next build goes on from
+		std::vector<SlotRow> rows;                                // by object slot
+		std::vector<MeshRow> meshes;                              // by geometry index
+		std::vector<std::shared_ptr<const Geometry>> geometries;  // by geometry index. Null for a free index.
+		std::vector<std::shared_ptr<const Skin>> skins;           // by geometry index. Null for a rigid one.
+		std::uint32_t geometryCount = 0;                          // those that are not null
+		std::vector<StandIn> standIns;                            // of objects that draw another part of their mesh now
+		std::shared_ptr<void> registry;                           // the builder's own state, which the next build goes on from
 	};
 
 	/** @brief Install. a_install runs on the render thread with the adopted scene, or null when the payload goes. */

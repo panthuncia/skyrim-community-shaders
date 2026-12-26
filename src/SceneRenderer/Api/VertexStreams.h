@@ -26,8 +26,8 @@ namespace SceneRenderer::Api
 		std::uint32_t object = kNoObject;  // kNoObject marks a free row
 		std::uint32_t first = kNoFirst;
 		std::uint32_t count = 0;
-		std::uint64_t generation = 0;      // a new value triggers an upload
-		const float* vertices = nullptr;   // float4 per vertex, valid while owner is held
+		std::uint64_t generation = 0;     // a new value triggers an upload
+		const float* vertices = nullptr;  // float4 per vertex, valid while owner is held
 		std::shared_ptr<const std::vector<float>> owner;
 		// The feature's own data, carried with the row. Core never reads it.
 		std::shared_ptr<const void> group;

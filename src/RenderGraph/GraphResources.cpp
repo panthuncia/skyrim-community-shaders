@@ -1,6 +1,6 @@
 // volk must precede every Vulkan header in this translation unit.
-#include <rhi_interop_vulkan.h>
 #include "Snapshot/Holders.h"
+#include <rhi_interop_vulkan.h>
 
 #include "RenderGraph/GraphResources.h"
 
@@ -8,14 +8,14 @@
 #include "RenderGraph/Backend.h"
 #include "RenderGraph/BuildManager.h"
 #include "RenderGraph/DxgiFormats.h"
-#include "RenderGraph/ImageImport.h"
-#include "RenderGraph/Native/NativeInterop.h"
-#include "RenderGraph/Native/Native.h"
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/Frame/BoundaryCheck.h"
 #include "RenderGraph/Frame/FrameDriver.h"
 #include "RenderGraph/Frame/Variables.h"
+#include "RenderGraph/ImageImport.h"
 #include "RenderGraph/ImageRegistry.h"
+#include "RenderGraph/Native/Native.h"
+#include "RenderGraph/Native/NativeInterop.h"
 #include "RenderGraph/Relocation/Holders.h"
 #include "RenderGraph/RenderGraphRuntime.h"
 #include "RenderGraph/TextureShape.h"
@@ -25,10 +25,10 @@
 #include <ORGModuleServices/TexelEncoding.h>
 #include <OpenRenderGraph/Host/HostAccess.h>
 #include <OpenRenderGraph/Host/HostOptions.h>
-#include <Render/RenderGraph/FramePlacement.h>
-#include <Render/RenderGraph/RenderGraph.h>
 #include <OpenRenderGraph/Runtime.h>
 #include <Render/PassBuilders.h>
+#include <Render/RenderGraph/FramePlacement.h>
+#include <Render/RenderGraph/RenderGraph.h>
 #include <Render/Runtime/IUploadService.h>
 #include <RenderPasses/Base/TypedRenderGraphPass.h>
 #include <Resources/Buffers/Buffer.h>
@@ -303,7 +303,8 @@ namespace GraphResources
 			};
 			auto* host = RenderGraphRuntime::Get().Host();
 			if (!a_texture || a_subresources.empty() || !host)
-				refuse(!a_texture ? "the texture was not created" : a_subresources.empty() ? "no contents" : "the render graph is not running");
+				refuse(!a_texture ? "the texture was not created" : a_subresources.empty() ? "no contents" :
+																							 "the render graph is not running");
 			const auto& uploads = org::host::GetRuntime(*host).Uploads();
 			if (!uploads)
 				refuse("the graph has no upload service");
@@ -589,13 +590,11 @@ namespace GraphResources
 			return *live;
 		}
 
-		[[maybe_unused]] const bool g_twinHolders = ::Snapshot::Holders::Register({ .name = "GraphResources.Twins", .bound = ::Snapshot::Holders::Bound::Process,
-			.side = ::Snapshot::Holders::Side::Any,
-			.count = [] {
-				auto& twins = Twins();
-				std::scoped_lock lock(twins.mutex);
-				return ::Snapshot::Holders::Count{ .items = twins.twins.size() };
-			},
+		[[maybe_unused]] const bool g_twinHolders = ::Snapshot::Holders::Register({ .name = "GraphResources.Twins", .bound = ::Snapshot::Holders::Bound::Process, .side = ::Snapshot::Holders::Side::Any, .count = [] {
+																					   auto& twins = Twins();
+																					   std::scoped_lock lock(twins.mutex);
+																					   return ::Snapshot::Holders::Count{ .items = twins.twins.size() };
+																				   },
 			.limit = "one per feature texture slot; rebuilt on a resize or settings change",
 			.holds = "a feature's graph twin of its texture (Transient, History or Persistent)" });
 
@@ -781,9 +780,9 @@ namespace GraphResources
 		RenderGraph::Frame::Birth birth;  // Options::birth
 		Extent extent{};
 		const void* twin = nullptr;
-		bool nativeOwned = false;  // Options::nativeOwned, decided at Create
-		bool framePlaced = false;  // Resource::FramePlacedExport
-		bool acrossRuns = false;   // Resource::ContentAcrossRuns
+		bool nativeOwned = false;                                     // Options::nativeOwned, decided at Create
+		bool framePlaced = false;                                     // Resource::FramePlacedExport
+		bool acrossRuns = false;                                      // Resource::ContentAcrossRuns
 		std::shared_ptr<const org::FramePlacementVersion> placement;  // where to make the version, when it has the twin
 		std::weak_ptr<org::Resource> slotsOf;                         // the version whose descriptor slots it takes, if any
 	};
@@ -985,7 +984,7 @@ namespace GraphResources
 		logger::info("[ORG] {}: prepared its version at {}x{}x{}{} on the revision lane ({:.3f} ms, {}{})", name, a_next[0], a_next[1], a_next[2],
 			a_plan.nativeOwned ? " as an ORG texture with a native handle" : " with its D3D11 wrap and views", wrapMs,
 			place.placed ? "born undefined at its place" : uploaderWrites ? (filled ? "filled by the uploader" : "zeroed by the uploader") :
-						   "born undefined",
+																			"born undefined",
 			a_plan.framePlaced ? ", a frame placement candidate" : "");
 		prepared.resource = std::move(made.graph);
 		prepared.exported = std::move(made.exported);

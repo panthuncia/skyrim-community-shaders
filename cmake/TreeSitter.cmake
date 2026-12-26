@@ -8,17 +8,28 @@ endif()
 
 get_filename_component(_cs_ts_root "${CMAKE_CURRENT_LIST_DIR}/.." ABSOLUTE)
 set(_cs_ts_runtime "${_cs_ts_root}/extern/tree-sitter/lib")
-if(NOT EXISTS "${_cs_ts_runtime}/src/lib.c" OR NOT EXISTS "${_cs_ts_root}/extern/tree-sitter-hlsl/src/parser.c")
-    message(FATAL_ERROR "tree-sitter sources are missing; run: git submodule update --init extern/tree-sitter extern/tree-sitter-hlsl")
+if(
+    NOT EXISTS "${_cs_ts_runtime}/src/lib.c"
+    OR NOT EXISTS "${_cs_ts_root}/extern/tree-sitter-hlsl/src/parser.c"
+)
+    message(
+        FATAL_ERROR
+        "tree-sitter sources are missing; run: git submodule update --init extern/tree-sitter extern/tree-sitter-hlsl"
+    )
 endif()
 
 enable_language(C)
 add_library(cs_tree_sitter STATIC "${_cs_ts_runtime}/src/lib.c")
 add_library(unofficial::tree-sitter::tree-sitter ALIAS cs_tree_sitter)
-target_include_directories(cs_tree_sitter
+target_include_directories(
+    cs_tree_sitter
     PUBLIC "${_cs_ts_runtime}/include"
-    PRIVATE "${_cs_ts_runtime}/src")
-set_target_properties(cs_tree_sitter PROPERTIES UNITY_BUILD OFF POSITION_INDEPENDENT_CODE ON)
+    PRIVATE "${_cs_ts_runtime}/src"
+)
+set_target_properties(
+    cs_tree_sitter
+    PROPERTIES UNITY_BUILD OFF POSITION_INDEPENDENT_CODE ON
+)
 # Third-party C: no warnings-as-errors.
 if(MSVC)
     target_compile_options(cs_tree_sitter PRIVATE /W0 /utf-8)

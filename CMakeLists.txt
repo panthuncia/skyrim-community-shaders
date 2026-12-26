@@ -82,9 +82,18 @@ option(
 # The deploy targets, cached from env:CommunityShadersOutputDir when it is set, so that a reconfigure from a shell
 # without the variable keeps deploying to them instead of dropping the deploy rules without a word.
 if(DEFINED ENV{CommunityShadersOutputDir})
-    set(CS_DEPLOY_DIRS "$ENV{CommunityShadersOutputDir}" CACHE STRING "Deploy targets (from env:CommunityShadersOutputDir)" FORCE)
+    set(CS_DEPLOY_DIRS
+        "$ENV{CommunityShadersOutputDir}"
+        CACHE STRING
+        "Deploy targets (from env:CommunityShadersOutputDir)"
+        FORCE
+    )
 else()
-    set(CS_DEPLOY_DIRS "" CACHE STRING "Deploy targets (from env:CommunityShadersOutputDir)")
+    set(CS_DEPLOY_DIRS
+        ""
+        CACHE STRING
+        "Deploy targets (from env:CommunityShadersOutputDir)"
+    )
 endif()
 option(
     ZIP_TO_DIST
@@ -104,7 +113,9 @@ option(
 )
 # Nsight Perf (Developer Tools' GPU counters). On by default with the SDK BasicRenderer ships, when
 # this checkout sits in SARP; otherwise opt in with NVPERF_SDK_ROOT.
-set(_NVPERF_DEFAULT_ROOT "${CMAKE_SOURCE_DIR}/../../BasicRenderer/ThirdParty/NVPerf")
+set(_NVPERF_DEFAULT_ROOT
+    "${CMAKE_SOURCE_DIR}/../../BasicRenderer/ThirdParty/NVPerf"
+)
 if(EXISTS "${_NVPERF_DEFAULT_ROOT}/include/nvperf_host.h")
     set(_NVPERF_DEFAULT ON)
 else()
@@ -196,7 +207,10 @@ include(XSEPlugin)
 
 # The crash dump helper (tools/crash-dump-helper): the plugin starts it at load and it writes CommunityShaders.dmp from
 # outside the game (XSEPlugin.cpp, StartCrashDumpHelper). Shipped beside the DLL in SKSE/Plugins.
-add_executable(CommunityShadersCrashDump ${CMAKE_SOURCE_DIR}/tools/crash-dump-helper/main.cpp)
+add_executable(
+    CommunityShadersCrashDump
+    ${CMAKE_SOURCE_DIR}/tools/crash-dump-helper/main.cpp
+)
 target_compile_features(CommunityShadersCrashDump PRIVATE cxx_std_23)
 target_link_libraries(CommunityShadersCrashDump PRIVATE dbghelp)
 add_dependencies(${PROJECT_NAME} CommunityShadersCrashDump)
@@ -225,9 +239,16 @@ if(CS_NO_TRACY)
     if(TRACY_SUPPORT)
         message(FATAL_ERROR "CS_NO_TRACY needs TRACY_SUPPORT=OFF")
     endif()
-    get_target_property(_cs_tracy_defs Tracy::TracyClient INTERFACE_COMPILE_DEFINITIONS)
+    get_target_property(
+        _cs_tracy_defs
+        Tracy::TracyClient
+        INTERFACE_COMPILE_DEFINITIONS
+    )
     list(REMOVE_ITEM _cs_tracy_defs TRACY_ENABLE)
-    set_target_properties(Tracy::TracyClient PROPERTIES INTERFACE_COMPILE_DEFINITIONS "${_cs_tracy_defs}")
+    set_target_properties(
+        Tracy::TracyClient
+        PROPERTIES INTERFACE_COMPILE_DEFINITIONS "${_cs_tracy_defs}"
+    )
 endif()
 
 if(DEVBENCH_BRIDGE)
@@ -245,7 +266,11 @@ find_package(Vulkan REQUIRED)
 # NSIGHT_AFTERMATH_SDK environment variable, a vendored extern/aftermath, then the default
 # install location.
 if(AFTERMATH)
-    set(AFTERMATH_SDK_DIR "" CACHE PATH "Root of the Nsight Aftermath SDK (the directory holding include/ and lib/).")
+    set(AFTERMATH_SDK_DIR
+        ""
+        CACHE PATH
+        "Root of the Nsight Aftermath SDK (the directory holding include/ and lib/)."
+    )
     set(_AFTERMATH_CANDIDATES
         "${AFTERMATH_SDK_DIR}"
         "$ENV{NSIGHT_AFTERMATH_SDK}"
@@ -272,15 +297,23 @@ if(AFTERMATH)
 endif()
 if(AFTERMATH)
     set(_AFTERMATH_LIB "${_AFTERMATH_ROOT}/lib/x64/GFSDK_Aftermath_Lib.x64.lib")
-    set(AFTERMATH_RUNTIME_DLL "${_AFTERMATH_ROOT}/lib/x64/GFSDK_Aftermath_Lib.x64.dll")
+    set(AFTERMATH_RUNTIME_DLL
+        "${_AFTERMATH_ROOT}/lib/x64/GFSDK_Aftermath_Lib.x64.dll"
+    )
     foreach(_required IN ITEMS "${_AFTERMATH_LIB}" "${AFTERMATH_RUNTIME_DLL}")
         if(NOT EXISTS "${_required}")
-            message(FATAL_ERROR "Nsight Aftermath SDK at ${_AFTERMATH_ROOT} is missing ${_required}")
+            message(
+                FATAL_ERROR
+                "Nsight Aftermath SDK at ${_AFTERMATH_ROOT} is missing ${_required}"
+            )
         endif()
     endforeach()
 
     message(STATUS "Nsight Aftermath: ${_AFTERMATH_ROOT}")
-    target_include_directories(${PROJECT_NAME} PRIVATE "${_AFTERMATH_ROOT}/include")
+    target_include_directories(
+        ${PROJECT_NAME}
+        PRIVATE "${_AFTERMATH_ROOT}/include"
+    )
     target_link_libraries(${PROJECT_NAME} PRIVATE "${_AFTERMATH_LIB}" delayimp)
     target_compile_definitions(${PROJECT_NAME} PRIVATE CS_ENABLE_AFTERMATH)
 
@@ -288,7 +321,10 @@ if(AFTERMATH)
     # path, so an ordinary import would stop CommunityShaders.dll loading at all whenever the file
     # is missing -- a diagnostic aid must never be able to do that. Aftermath::Enable() loads it by
     # full path first and touches no imported symbol if that fails.
-    target_link_options(${PROJECT_NAME} PRIVATE "/DELAYLOAD:GFSDK_Aftermath_Lib.x64.dll")
+    target_link_options(
+        ${PROJECT_NAME}
+        PRIVATE "/DELAYLOAD:GFSDK_Aftermath_Lib.x64.dll"
+    )
 endif()
 
 # Streamline is linked as headers and loaded through its interposer at runtime.
@@ -300,8 +336,10 @@ target_compile_definitions(
     PRIVATE "$<$<BOOL:${CS_RELEASE_PROFILE}>:CS_RELEASE_PROFILE>"
     PRIVATE "$<$<NOT:$<BOOL:${CS_DCLF_DIAGNOSTICS}>>:CS_NO_DCLF_DIAGNOSTICS>"
     # Dev-Fast and Debug builds may compile shader stages with debug info (RenderGraph::ShaderDebugInfo). Release builds never do.
-    PRIVATE "$<$<OR:$<BOOL:${SC_DEVFAST_OPTS}>,$<CONFIG:Debug>>:CS_SHADER_DEBUG_BUILD>"
-    PRIVATE "$<$<OR:$<BOOL:${CS_SHADER_CHECK}>,$<CONFIG:Debug>>:CS_SHADER_CHECK>"
+    PRIVATE
+        "$<$<OR:$<BOOL:${SC_DEVFAST_OPTS}>,$<CONFIG:Debug>>:CS_SHADER_DEBUG_BUILD>"
+    PRIVATE
+        "$<$<OR:$<BOOL:${CS_SHADER_CHECK}>,$<CONFIG:Debug>>:CS_SHADER_CHECK>"
     PRIVATE "$<$<BOOL:${ENABLE_ENB_EXTENDER}>:ENABLE_ENB_EXTENDER>"
 )
 
@@ -644,7 +682,11 @@ file(
 )
 # The generator skips the scene renderer's and Drawcall Limit Fix's trees (build_entries), so their files are not inputs.
 # Without this, every edit there reruns the generator before any object can compile.
-list(FILTER SCENE_SETTINGS_CATALOG_INPUTS EXCLUDE REGEX "/src/(Features/DrawcallLimitFix|SceneRenderer)/")
+list(
+    FILTER SCENE_SETTINGS_CATALOG_INPUTS
+    EXCLUDE
+    REGEX "/src/(Features/DrawcallLimitFix|SceneRenderer)/"
+)
 
 # The generator rewrites only outputs whose text changed, so their objects survive an unrelated edit. The
 # stamp is the output instead, or MSBuild would see them older than the sources and rerun every build.
@@ -795,7 +837,10 @@ install(
 ]]
 )
 install(TARGETS ${PROJECT_NAME} RUNTIME DESTINATION SKSE/Plugins COMPONENT SKSE)
-install(TARGETS CommunityShadersCrashDump RUNTIME DESTINATION SKSE/Plugins COMPONENT SKSE)
+install(
+    TARGETS CommunityShadersCrashDump
+    RUNTIME DESTINATION SKSE/Plugins COMPONENT SKSE
+)
 install(
     FILES $<TARGET_PDB_FILE:${PROJECT_NAME}>
     DESTINATION SKSE/Plugins
@@ -838,8 +883,9 @@ install(
 )
 
 # Remove runtime directories superseded by the unified bin layout.
-install(CODE
-    "file(REMOVE_RECURSE
+install(
+    CODE
+        "file(REMOVE_RECURSE
         \"\${CMAKE_INSTALL_PREFIX}/SKSE/Plugins/CommunityShaders/dxvk\"
         \"\${CMAKE_INSTALL_PREFIX}/SKSE/Plugins/CommunityShaders/Streamline\"
         \"\${CMAKE_INSTALL_PREFIX}/SKSE/Plugins/CommunityShaders/NvPerf\"
@@ -856,7 +902,7 @@ set(_DXVK_RUNTIME_DLLS
 )
 install(
     CODE
-    "
+        "
     execute_process(
         COMMAND powershell -NoProfile -ExecutionPolicy Bypass
             -File \"${CMAKE_SOURCE_DIR}/tools/stage-dxvk-dlls.ps1\"
@@ -873,63 +919,100 @@ install(
 
 # DXC for the render graph's runtime SPIR-V compilation, beside the DXVK DLLs (RenderGraphRuntime loads it from there).
 if(CS_DXC_RUNTIME_DLLS)
-    install(FILES ${CS_DXC_RUNTIME_DLLS} DESTINATION SKSE/Plugins/CommunityShaders/bin COMPONENT DXVK)
+    install(
+        FILES ${CS_DXC_RUNTIME_DLLS}
+        DESTINATION SKSE/Plugins/CommunityShaders/bin
+        COMPONENT DXVK
+    )
 endif()
 
 # The D3D12 Agility SDK's runtime for native DirectX 12 (cmake/RenderGraph.cmake), in a folder of its own: D3D12 loads it by
 # path, and it must not sit where the loader finds it for d3d12.dll's own D3D12Core.dll.
 if(CS_D3D12_AGILITY_DLL)
-    install(FILES "${CS_D3D12_AGILITY_DLL}" "${CS_D3D12_AGILITY_LICENSE}" DESTINATION SKSE/Plugins/CommunityShaders/D3D12 COMPONENT SKSE)
+    install(
+        FILES "${CS_D3D12_AGILITY_DLL}" "${CS_D3D12_AGILITY_LICENSE}"
+        DESTINATION SKSE/Plugins/CommunityShaders/D3D12
+        COMPONENT SKSE
+    )
 endif()
 
 # Prebuilt runtimes ship from package/; locally built fork plugins are staged below.
 # FSR requires the pinned Vulkan runtime to be present and unmodified.
-set(_FFX_VK_RUNTIME "${CMAKE_SOURCE_DIR}/package/SKSE/Plugins/CommunityShaders/bin/amd_fidelityfx_vk.dll")
+set(_FFX_VK_RUNTIME
+    "${CMAKE_SOURCE_DIR}/package/SKSE/Plugins/CommunityShaders/bin/amd_fidelityfx_vk.dll"
+)
 if(NOT EXISTS "${_FFX_VK_RUNTIME}")
     message(FATAL_ERROR "Missing Vulkan FSR runtime: ${_FFX_VK_RUNTIME}")
 endif()
-set(_FFX_VK_PINNED "${CMAKE_SOURCE_DIR}/extern/Streamline/external/fidelityfx-bin/amd_fidelityfx_vk.dll")
+set(_FFX_VK_PINNED
+    "${CMAKE_SOURCE_DIR}/extern/Streamline/external/fidelityfx-bin/amd_fidelityfx_vk.dll"
+)
 if(NOT EXISTS "${_FFX_VK_PINNED}")
-    message(FATAL_ERROR "Missing pinned Vulkan FSR runtime: ${_FFX_VK_PINNED}; run git lfs pull in extern/Streamline")
+    message(
+        FATAL_ERROR
+        "Missing pinned Vulkan FSR runtime: ${_FFX_VK_PINNED}; run git lfs pull in extern/Streamline"
+    )
 endif()
 file(SHA256 "${_FFX_VK_RUNTIME}" _FFX_VK_RUNTIME_SHA256)
 file(SHA256 "${_FFX_VK_PINNED}" _FFX_VK_PINNED_SHA256)
 if(NOT _FFX_VK_RUNTIME_SHA256 STREQUAL _FFX_VK_PINNED_SHA256)
-    message(FATAL_ERROR "Packaged Vulkan FSR runtime does not match the pinned Streamline fork")
+    message(
+        FATAL_ERROR
+        "Packaged Vulkan FSR runtime does not match the pinned Streamline fork"
+    )
 endif()
 
 # Native D3D12's FSR runtime (sl.fsr on a D3D12 device): AMD's signed amd_fidelityfx_dx12.dll, pinned to the FidelityFX SDK the fork
 # carries when that submodule is checked out.
-set(_FFX_DX12_RUNTIME "${CMAKE_SOURCE_DIR}/package/SKSE/Plugins/CommunityShaders/bin/amd_fidelityfx_dx12.dll")
+set(_FFX_DX12_RUNTIME
+    "${CMAKE_SOURCE_DIR}/package/SKSE/Plugins/CommunityShaders/bin/amd_fidelityfx_dx12.dll"
+)
 if(NOT EXISTS "${_FFX_DX12_RUNTIME}")
     message(FATAL_ERROR "Missing D3D12 FSR runtime: ${_FFX_DX12_RUNTIME}")
 endif()
-set(_FFX_DX12_PINNED "${CMAKE_SOURCE_DIR}/extern/Streamline/external/fidelityfx-sdk/PrebuiltSignedDLL/amd_fidelityfx_dx12.dll")
+set(_FFX_DX12_PINNED
+    "${CMAKE_SOURCE_DIR}/extern/Streamline/external/fidelityfx-sdk/PrebuiltSignedDLL/amd_fidelityfx_dx12.dll"
+)
 if(EXISTS "${_FFX_DX12_PINNED}")
     file(SHA256 "${_FFX_DX12_RUNTIME}" _FFX_DX12_RUNTIME_SHA256)
     file(SHA256 "${_FFX_DX12_PINNED}" _FFX_DX12_PINNED_SHA256)
     if(NOT _FFX_DX12_RUNTIME_SHA256 STREQUAL _FFX_DX12_PINNED_SHA256)
-        message(FATAL_ERROR "Packaged D3D12 FSR runtime does not match the FidelityFX SDK the Streamline fork pins")
+        message(
+            FATAL_ERROR
+            "Packaged D3D12 FSR runtime does not match the FidelityFX SDK the Streamline fork pins"
+        )
     endif()
 endif()
 
 # Reject legacy backend binaries in package inputs: any D3D12 runtime but the pinned FidelityFX one above.
-file(GLOB_RECURSE _LEGACY_UPSCALING_RUNTIMES
+file(
+    GLOB_RECURSE _LEGACY_UPSCALING_RUNTIMES
     "${CMAKE_SOURCE_DIR}/package/*dx12*.dll"
     "${CMAKE_SOURCE_DIR}/package/*d3d12*.dll"
     "${CMAKE_SOURCE_DIR}/features/Upscaling/*dx12*.dll"
     "${CMAKE_SOURCE_DIR}/features/Upscaling/*d3d12*.dll"
 )
-list(FILTER _LEGACY_UPSCALING_RUNTIMES EXCLUDE REGEX "/package/SKSE/Plugins/CommunityShaders/bin/amd_fidelityfx_dx12[.]dll$")
+list(
+    FILTER _LEGACY_UPSCALING_RUNTIMES
+    EXCLUDE
+    REGEX
+        "/package/SKSE/Plugins/CommunityShaders/bin/amd_fidelityfx_dx12[.]dll$"
+)
 if(_LEGACY_UPSCALING_RUNTIMES)
-    message(FATAL_ERROR "Legacy upscaling runtimes found in Vulkan package inputs: ${_LEGACY_UPSCALING_RUNTIMES}")
+    message(
+        FATAL_ERROR
+        "Legacy upscaling runtimes found in Vulkan package inputs: ${_LEGACY_UPSCALING_RUNTIMES}"
+    )
 endif()
 
 # Only stage plugins requested by Streamline initialization. Explicit paths make
 # a missing build output fail package installation instead of silently omitting it.
 set(_SL_FORK_DLLS)
 foreach(_plugin IN ITEMS sl.interposer sl.fsr sl.fsr_g sl.xess)
-    list(APPEND _SL_FORK_DLLS "${CMAKE_SOURCE_DIR}/extern/Streamline/_artifacts/${_plugin}/Develop_x64/${_plugin}.dll")
+    list(
+        APPEND _SL_FORK_DLLS
+        "${CMAKE_SOURCE_DIR}/extern/Streamline/_artifacts/${_plugin}/Develop_x64/${_plugin}.dll"
+    )
 endforeach()
 install(
     FILES ${_SL_FORK_DLLS}
@@ -956,12 +1039,20 @@ if(AFTERMATH)
 endif()
 
 set(_DXVK_LICENSE "${CMAKE_SOURCE_DIR}/extern/dxvk/LICENSE")
-set(_FFX_LICENSE "${CMAKE_SOURCE_DIR}/extern/Streamline/external/fidelityfx-sdk/LICENSE.txt")
-set(_XESS_LICENSE "${CMAKE_SOURCE_DIR}/extern/Streamline/external/xess/LICENSE.txt")
-set(_XESS_THIRD_PARTY_NOTICES "${CMAKE_SOURCE_DIR}/extern/Streamline/external/xess/third-party-programs.txt")
+set(_FFX_LICENSE
+    "${CMAKE_SOURCE_DIR}/extern/Streamline/external/fidelityfx-sdk/LICENSE.txt"
+)
+set(_XESS_LICENSE
+    "${CMAKE_SOURCE_DIR}/extern/Streamline/external/xess/LICENSE.txt"
+)
+set(_XESS_THIRD_PARTY_NOTICES
+    "${CMAKE_SOURCE_DIR}/extern/Streamline/external/xess/third-party-programs.txt"
+)
 # Linked into the plugin (cmake/TreeSitter.cmake; the grammar through ORGModuleServices::Fx), both MIT.
 set(_TREE_SITTER_LICENSE "${CMAKE_SOURCE_DIR}/extern/tree-sitter/LICENSE")
-set(_TREE_SITTER_HLSL_LICENSE "${CMAKE_SOURCE_DIR}/extern/tree-sitter-hlsl/LICENSE")
+set(_TREE_SITTER_HLSL_LICENSE
+    "${CMAKE_SOURCE_DIR}/extern/tree-sitter-hlsl/LICENSE"
+)
 install(
     FILES "${_TREE_SITTER_LICENSE}"
     DESTINATION SKSE/Plugins/CommunityShaders/bin
@@ -998,8 +1089,7 @@ install(
     RENAME xess.third-party-programs.txt
     COMPONENT Streamline
 )
-set(
-    _AIO_RUNTIME_INPUTS
+set(_AIO_RUNTIME_INPUTS
     ${_DXVK_RUNTIME_DLLS}
     ${_SL_FORK_DLLS}
     "${_DXVK_LICENSE}"
@@ -1058,10 +1148,7 @@ if(AUTO_PLUGIN_DEPLOYMENT OR AIO_ZIP_TO_DIST)
         list(FILTER _tmp EXCLUDE REGEX "/Shaders/")
         list(APPEND _AIO_PACKAGE_FILES ${_tmp})
     endforeach()
-    list(
-        APPEND _AIO_PACKAGE_FILES
-        ${_AIO_RUNTIME_INPUTS}
-    )
+    list(APPEND _AIO_PACKAGE_FILES ${_AIO_RUNTIME_INPUTS})
     list(APPEND _AIO_PACKAGE_FILES ${CS_ICON_FONT_FILES})
     list(APPEND _AIO_PACKAGE_FILES ${ROOT_LICENSE_FILES})
 
@@ -1084,13 +1171,26 @@ if(AUTO_PLUGIN_DEPLOYMENT OR AIO_ZIP_TO_DIST)
     # Every runtime PREPARE_AIO stages into bin (DXC and NvPerf too): the cleanup removes what is not listed, and the staging
     # then copies it again with a fresh timestamp each build, which changes the render graph's compiler fingerprint (the
     # DLL's write time) and so every ORG shader cache key.
-    foreach(_runtime_file IN LISTS _DXVK_RUNTIME_DLLS _SL_FORK_DLLS CS_DXC_RUNTIME_DLLS CS_NVPERF_DLL AFTERMATH_RUNTIME_DLL)
+    foreach(
+        _runtime_file
+        IN
+        LISTS
+            _DXVK_RUNTIME_DLLS
+            _SL_FORK_DLLS
+            CS_DXC_RUNTIME_DLLS
+            CS_NVPERF_DLL
+            AFTERMATH_RUNTIME_DLL
+    )
         get_filename_component(_runtime_name "${_runtime_file}" NAME)
-        file(APPEND "${_runtime_paths_file}" "SKSE/Plugins/CommunityShaders/bin/${_runtime_name}\n")
+        file(
+            APPEND "${_runtime_paths_file}"
+            "SKSE/Plugins/CommunityShaders/bin/${_runtime_name}\n"
+        )
     endforeach()
     foreach(
         _runtime_name
-        IN ITEMS
+        IN
+        ITEMS
             dxvk.license.txt
             fidelityfx.license.txt
             xess.license.txt
@@ -1098,11 +1198,21 @@ if(AUTO_PLUGIN_DEPLOYMENT OR AIO_ZIP_TO_DIST)
             tree-sitter.license.txt
             tree-sitter-hlsl.license.txt
     )
-        file(APPEND "${_runtime_paths_file}" "SKSE/Plugins/CommunityShaders/bin/${_runtime_name}\n")
+        file(
+            APPEND "${_runtime_paths_file}"
+            "SKSE/Plugins/CommunityShaders/bin/${_runtime_name}\n"
+        )
     endforeach()
-    foreach(_agility_file IN LISTS CS_D3D12_AGILITY_DLL CS_D3D12_AGILITY_LICENSE)
+    foreach(
+        _agility_file
+        IN
+        LISTS CS_D3D12_AGILITY_DLL CS_D3D12_AGILITY_LICENSE
+    )
         get_filename_component(_agility_name "${_agility_file}" NAME)
-        file(APPEND "${_runtime_paths_file}" "SKSE/Plugins/CommunityShaders/D3D12/${_agility_name}\n")
+        file(
+            APPEND "${_runtime_paths_file}"
+            "SKSE/Plugins/CommunityShaders/D3D12/${_agility_name}\n"
+        )
     endforeach()
 
     # Ensure SKSE/Plugins dir exists
@@ -1184,43 +1294,129 @@ if(AUTO_PLUGIN_DEPLOYMENT OR AIO_ZIP_TO_DIST)
     # Remove the old split layout without clearing other incremental AIO files.
     list(
         APPEND _prepare_aio_cmds
-        COMMAND ${CMAKE_COMMAND} -E remove_directory "${AIO_DIR}/SKSE/Plugins/CommunityShaders/dxvk"
-        COMMAND ${CMAKE_COMMAND} -E remove_directory "${AIO_DIR}/SKSE/Plugins/CommunityShaders/Streamline"
-        COMMAND ${CMAKE_COMMAND} -E remove_directory "${AIO_DIR}/SKSE/Plugins/CommunityShaders/NvPerf"
-        COMMAND ${CMAKE_COMMAND} -E make_directory "${_aio_runtime_dir}"
+        COMMAND
+        ${CMAKE_COMMAND}
+        -E
+        remove_directory
+        "${AIO_DIR}/SKSE/Plugins/CommunityShaders/dxvk"
+        COMMAND
+        ${CMAKE_COMMAND}
+        -E
+        remove_directory
+        "${AIO_DIR}/SKSE/Plugins/CommunityShaders/Streamline"
+        COMMAND
+        ${CMAKE_COMMAND}
+        -E
+        remove_directory
+        "${AIO_DIR}/SKSE/Plugins/CommunityShaders/NvPerf"
+        COMMAND
+        ${CMAKE_COMMAND}
+        -E
+        make_directory
+        "${_aio_runtime_dir}"
     )
 
     list(
         APPEND _prepare_aio_cmds
-        COMMAND powershell -NoProfile -ExecutionPolicy Bypass
-            -File "${CMAKE_SOURCE_DIR}/tools/stage-dxvk-dlls.ps1"
-            -Src "${DXVK_BUILD_DIR}"
-            -Dst "${_aio_runtime_dir}"
+        COMMAND
+        powershell
+        -NoProfile
+        -ExecutionPolicy
+        Bypass
+        -File
+        "${CMAKE_SOURCE_DIR}/tools/stage-dxvk-dlls.ps1"
+        -Src
+        "${DXVK_BUILD_DIR}"
+        -Dst
+        "${_aio_runtime_dir}"
     )
-    foreach(_dxc IN LISTS CS_DXC_RUNTIME_DLLS CS_NVPERF_DLL AFTERMATH_RUNTIME_DLL)
-        list(APPEND _prepare_aio_cmds COMMAND ${CMAKE_COMMAND} -E copy_if_different "${_dxc}" "${_aio_runtime_dir}/")
+    foreach(
+        _dxc
+        IN
+        LISTS CS_DXC_RUNTIME_DLLS CS_NVPERF_DLL AFTERMATH_RUNTIME_DLL
+    )
+        list(
+            APPEND _prepare_aio_cmds
+            COMMAND
+            ${CMAKE_COMMAND}
+            -E
+            copy_if_different
+            "${_dxc}"
+            "${_aio_runtime_dir}/"
+        )
     endforeach()
 
     # Stage locally built Streamline fork plugins.
     foreach(_sl IN LISTS _SL_FORK_DLLS)
-        list(APPEND _prepare_aio_cmds COMMAND ${CMAKE_COMMAND} -E copy_if_different "${_sl}" "${_aio_runtime_dir}/")
+        list(
+            APPEND _prepare_aio_cmds
+            COMMAND
+            ${CMAKE_COMMAND}
+            -E
+            copy_if_different
+            "${_sl}"
+            "${_aio_runtime_dir}/"
+        )
     endforeach()
 
     list(
         APPEND _prepare_aio_cmds
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different "${_DXVK_LICENSE}" "${_aio_runtime_dir}/dxvk.license.txt"
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different "${_FFX_LICENSE}" "${_aio_runtime_dir}/fidelityfx.license.txt"
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different "${_XESS_LICENSE}" "${_aio_runtime_dir}/xess.license.txt"
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different "${_XESS_THIRD_PARTY_NOTICES}" "${_aio_runtime_dir}/xess.third-party-programs.txt"
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different "${_TREE_SITTER_LICENSE}" "${_aio_runtime_dir}/tree-sitter.license.txt"
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different "${_TREE_SITTER_HLSL_LICENSE}" "${_aio_runtime_dir}/tree-sitter-hlsl.license.txt"
+        COMMAND
+        ${CMAKE_COMMAND}
+        -E
+        copy_if_different
+        "${_DXVK_LICENSE}"
+        "${_aio_runtime_dir}/dxvk.license.txt"
+        COMMAND
+        ${CMAKE_COMMAND}
+        -E
+        copy_if_different
+        "${_FFX_LICENSE}"
+        "${_aio_runtime_dir}/fidelityfx.license.txt"
+        COMMAND
+        ${CMAKE_COMMAND}
+        -E
+        copy_if_different
+        "${_XESS_LICENSE}"
+        "${_aio_runtime_dir}/xess.license.txt"
+        COMMAND
+        ${CMAKE_COMMAND}
+        -E
+        copy_if_different
+        "${_XESS_THIRD_PARTY_NOTICES}"
+        "${_aio_runtime_dir}/xess.third-party-programs.txt"
+        COMMAND
+        ${CMAKE_COMMAND}
+        -E
+        copy_if_different
+        "${_TREE_SITTER_LICENSE}"
+        "${_aio_runtime_dir}/tree-sitter.license.txt"
+        COMMAND
+        ${CMAKE_COMMAND}
+        -E
+        copy_if_different
+        "${_TREE_SITTER_HLSL_LICENSE}"
+        "${_aio_runtime_dir}/tree-sitter-hlsl.license.txt"
     )
 
-    foreach(_agility_file IN LISTS CS_D3D12_AGILITY_DLL CS_D3D12_AGILITY_LICENSE)
+    foreach(
+        _agility_file
+        IN
+        LISTS CS_D3D12_AGILITY_DLL CS_D3D12_AGILITY_LICENSE
+    )
         list(
             APPEND _prepare_aio_cmds
-            COMMAND ${CMAKE_COMMAND} -E make_directory "${AIO_DIR}/SKSE/Plugins/CommunityShaders/D3D12"
-            COMMAND ${CMAKE_COMMAND} -E copy_if_different "${_agility_file}" "${AIO_DIR}/SKSE/Plugins/CommunityShaders/D3D12/"
+            COMMAND
+            ${CMAKE_COMMAND}
+            -E
+            make_directory
+            "${AIO_DIR}/SKSE/Plugins/CommunityShaders/D3D12"
+            COMMAND
+            ${CMAKE_COMMAND}
+            -E
+            copy_if_different
+            "${_agility_file}"
+            "${AIO_DIR}/SKSE/Plugins/CommunityShaders/D3D12/"
         )
     endforeach()
 
@@ -1483,7 +1679,8 @@ if(AUTO_PLUGIN_DEPLOYMENT)
                     ${CMAKE_COMMAND} -E copy_if_different
                     $<TARGET_FILE:CommunityShadersCrashDump>
                     "${DEPLOY_TARGET}/SKSE/Plugins/$<TARGET_FILE_NAME:CommunityShadersCrashDump>"
-                COMMENT "Copy plugin DLL/PDB and the crash dump helper to ${DEPLOY_TARGET}/SKSE/Plugins"
+                COMMENT
+                    "Copy plugin DLL/PDB and the crash dump helper to ${DEPLOY_TARGET}/SKSE/Plugins"
                 VERBATIM
             )
 
@@ -1492,7 +1689,11 @@ if(AUTO_PLUGIN_DEPLOYMENT)
             # sources' timestamps. The AIO staging restamps its copies (a git HEAD change recreates it), and the shader cache
             # takes a source newer than its entry as changed: a deploy from it would recompile every shader.
             set(_direct_shader_cmds)
-            foreach(_shader_source IN ITEMS "${CMAKE_SOURCE_DIR}/package/Shaders" ${FEATURE_PATHS})
+            foreach(
+                _shader_source
+                IN
+                ITEMS "${CMAKE_SOURCE_DIR}/package/Shaders" ${FEATURE_PATHS}
+            )
                 if(NOT _shader_source MATCHES "/Shaders$")
                     set(_shader_source "${_shader_source}/Shaders")
                 endif()
@@ -1500,9 +1701,19 @@ if(AUTO_PLUGIN_DEPLOYMENT)
                     list(
                         APPEND _direct_shader_cmds
                         COMMAND
-                            ${ROBOCOPY_WRAPPER} "${_shader_source}"
-                            "${DEPLOY_TARGET}/Shaders" "/E" "/XD" "Tests"
-                            "/COPY:DAT" "/R:1" "/W:1" "/NFL" "/NDL" "/NJH" "/NJS"
+                        ${ROBOCOPY_WRAPPER}
+                        "${_shader_source}"
+                        "${DEPLOY_TARGET}/Shaders"
+                        "/E"
+                        "/XD"
+                        "Tests"
+                        "/COPY:DAT"
+                        "/R:1"
+                        "/W:1"
+                        "/NFL"
+                        "/NDL"
+                        "/NJH"
+                        "/NJS"
                     )
                 endif()
             endforeach()
@@ -1514,8 +1725,8 @@ if(AUTO_PLUGIN_DEPLOYMENT)
                 COMMAND
                     ${CMAKE_COMMAND} -E make_directory
                     "${DEPLOY_TARGET}/Shaders"
-                # See /XO rationale above on the main deploy block.
-                ${_direct_shader_cmds}
+                    # See /XO rationale above on the main deploy block.
+                    ${_direct_shader_cmds}
                 COMMAND
                     ${CMAKE_COMMAND} -E touch
                     ${DEPLOY_TARGET_HASH}_shaders_only.stamp
@@ -1535,8 +1746,8 @@ if(AUTO_PLUGIN_DEPLOYMENT)
                 COMMAND
                     ${CMAKE_COMMAND} -E make_directory
                     "${DEPLOY_TARGET}/Shaders"
-                # See /XO rationale above on the main deploy block.
-                ${_direct_shader_cmds}
+                    # See /XO rationale above on the main deploy block.
+                    ${_direct_shader_cmds}
                 COMMAND
                     ${CMAKE_COMMAND} -E touch
                     ${DEPLOY_TARGET_HASH}_shaders_full.stamp
@@ -1551,13 +1762,13 @@ if(AUTO_PLUGIN_DEPLOYMENT)
                 OUTPUT ${DEPLOY_TARGET_HASH}_shaders_direct.stamp
                 COMMAND
                     ${CMAKE_COMMAND} -E make_directory
-                    "${DEPLOY_TARGET}/Shaders"
-                ${_direct_shader_cmds}
+                    "${DEPLOY_TARGET}/Shaders" ${_direct_shader_cmds}
                 COMMAND
                     ${CMAKE_COMMAND} -E touch
                     ${DEPLOY_TARGET_HASH}_shaders_direct.stamp
                 DEPENDS ${HLSL_FILES}
-                COMMENT "Shader deploy from the sources to ${DEPLOY_TARGET}/Shaders"
+                COMMENT
+                    "Shader deploy from the sources to ${DEPLOY_TARGET}/Shaders"
             )
             list(
                 APPEND SHADER_DIRECT_HASHES
@@ -1577,7 +1788,8 @@ if(AUTO_PLUGIN_DEPLOYMENT)
         add_custom_target(
             DEPLOY_SHADERS
             DEPENDS ${SHADER_DIRECT_HASHES}
-            COMMENT "Shader deploy from the sources (part of the plugin's build)"
+            COMMENT
+                "Shader deploy from the sources (part of the plugin's build)"
         )
         add_dependencies(${PROJECT_NAME} DEPLOY_SHADERS)
     else()
@@ -1627,7 +1839,18 @@ find_program(
     DOC "7-Zip archiver for compressed packages"
 )
 # The Vulkan AIO carries DXVK and Streamline: maximum compression keeps it within the upload limits.
-set(SEVENZ_AIO_ARGS a -t7z -mx=9 -m0=lzma2 -md=128m -mfb=273 -ms=on -mmt=on -bd -y)
+set(SEVENZ_AIO_ARGS
+    a
+    -t7z
+    -mx=9
+    -m0=lzma2
+    -md=128m
+    -mfb=273
+    -ms=on
+    -mmt=on
+    -bd
+    -y
+)
 
 # Zip base CommunityShaders and all addons as their own zip in dist folder
 if(ZIP_TO_DIST)
@@ -1713,7 +1936,10 @@ endif()
 # Create an AIO archive for easier testing
 if(AIO_ZIP_TO_DIST)
     if(NOT SEVENZ_EXECUTABLE)
-        message(FATAL_ERROR "7-Zip is required for the maximum-compression AIO package")
+        message(
+            FATAL_ERROR
+            "7-Zip is required for the maximum-compression AIO package"
+        )
     endif()
 
     if(NOT ZIP_TO_DIST)
@@ -1882,7 +2108,8 @@ if(TARGET PREPARE_AIO)
                 ${CMAKE_CURRENT_BINARY_DIR}/prepare_aio.stamp
                 copy_shaders.stamp
                 ${PROJECT_NAME}
-            COMMENT "Creating maximum-compression AIO package (from prepared AIO dir)"
+            COMMENT
+                "Creating maximum-compression AIO package (from prepared AIO dir)"
         )
     else()
         add_custom_command(

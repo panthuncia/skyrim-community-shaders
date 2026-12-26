@@ -1,9 +1,9 @@
 // The sun volume's entry and sinks.
 
 // Internal.h first, because volk must precede every Vulkan header in the translation unit.
-#include "SceneRenderer/Render/Internal.h"
 #include "SceneRenderer/Extensions/SunVolume.h"
 #include "RenderGraph/Fatal.h"
+#include "SceneRenderer/Render/Internal.h"
 
 #include <cstring>
 

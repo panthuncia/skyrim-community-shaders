@@ -30,7 +30,7 @@ namespace SceneRenderer::Direct::SiteStats
 			std::uint32_t slot;
 			std::size_t site;
 			std::uint64_t frameValue;  // the CPU-frame timeline value that covers it
-			std::uint64_t frame;  // Collect's count when it began
+			std::uint64_t frame;       // Collect's count when it began
 		};
 
 		struct State
@@ -39,7 +39,7 @@ namespace SceneRenderer::Direct::SiteStats
 			bool ready = false;
 			rhi::QueryPoolPtr pool;
 			rhi::ResourcePtr readback;
-			std::uint32_t stride = 0;  // bytes per query in the readback buffer
+			std::uint32_t stride = 0;                      // bytes per query in the readback buffer
 			std::array<std::uint32_t, kValues> offsets{};  // ~0u when not supported
 			std::mutex mutex;
 			std::uint32_t next = 0;

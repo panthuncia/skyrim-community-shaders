@@ -3,24 +3,24 @@
 // pool read at t39. Row 0 is all zero, so its valid flag is off. The borrowed layers' height maps are packed into the other words'
 // high bits (PackHeights).
 #include "EngineFixes/LandscapeSeamsFix.h"
-#include "Utils/Zones.h"
+#include "EnginePorts/Textures/GpuTextures.h"
+#include "Features/DrawcallLimitFix/Features/Landscape/Landscape.h"
+#include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include "RenderGraph/Fatal.h"
 #include "SceneRenderer/Extensions/FrameBindings.h"
 #include "SceneRenderer/Extensions/FrameRowSets.h"
 #include "SceneRenderer/Extensions/ShadingFields.h"
 #include "SceneRenderer/Gpu/FrameValues.h"
-#include "EnginePorts/Textures/GpuTextures.h"
-#include "RenderGraph/Fatal.h"
 #include "SceneRenderer/Runtime/KeptState.h"
 #include "SceneRenderer/Shading/MaterialPort.h"
 #include "SceneRenderer/Shading/MaterialWrites.h"
-#include "Features/DrawcallLimitFix/Features/Landscape/Landscape.h"
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include "Utils/Zones.h"
 
 #include <algorithm>
 #include <array>
 #include <cmath>
-#include <fmt/ranges.h>
 #include <cstring>
+#include <fmt/ranges.h>
 #include <span>
 #include <unordered_map>
 #include <unordered_set>
@@ -110,7 +110,7 @@ namespace DCLF::Features::Landscape
 		std::uint64_t seamsChanges = ~0ull;
 		std::uint64_t relocationCursor = 0;
 		std::vector<ID3D11ShaderResourceView*> changedViews;  // moved, or their binding answered, since the last capture
-		std::vector<std::uint32_t> dirty;  // Slots to capture again this frame.
+		std::vector<std::uint32_t> dirty;                     // Slots to capture again this frame.
 		// Why this frame's captures recaptured, for the zone's text: new, device, source, views, forced, invalid, superseded.
 		std::array<std::uint32_t, 7> reasons{};
 		// This frame's quads that drew their last complete value while a new source's textures were asked for.
@@ -128,7 +128,7 @@ namespace DCLF::Features::Landscape
 			winrt::com_ptr<ID3D11ShaderResourceView> view;
 			GpuTextures::Binding binding;  // kInvalid until the first reply
 			bool asked = false;
-			bool refused = false;  // the import failed: asked again only once the view moved
+			bool refused = false;    // the import failed: asked again only once the view moved
 			std::uint32_t used = 0;  // the capture that last used it
 		};
 		constexpr std::uint32_t kViewEvictAfter = 300;  // captures a view may go unused before its binding is dropped
@@ -136,7 +136,7 @@ namespace DCLF::Features::Landscape
 		{
 			GpuTextures::Replies replies;
 			MaterialWrites::TextureLoads loads;  // ViewsOf's watched textures
-			std::uint64_t cookie = 1;  // a device change asks again under a new one
+			std::uint64_t cookie = 1;            // a device change asks again under a new one
 			std::uint32_t captures = 0;
 			std::unordered_map<ID3D11ShaderResourceView*, ViewBinding> views;
 		};
@@ -419,7 +419,9 @@ namespace DCLF::Features::Landscape
 			const bool seamsChanged = std::exchange(seamsChanges, changes) != changes;
 			const bool full = changedDevice || !relocationsComplete || seamsChanged || loaded;
 			if (full)
-				pass = changedDevice ? "full (device)" : !relocationsComplete ? "full (relocations)" : seamsChanged ? "full (seams)" : "full (texture loaded)";
+				pass = changedDevice ? "full (device)" : !relocationsComplete ? "full (relocations)" :
+				                                     seamsChanged             ? "full (seams)" :
+				                                                                "full (texture loaded)";
 			const std::unordered_set<std::uint32_t> reset(a_capture.changedObjects.begin(), a_capture.changedObjects.end());
 			for (const auto slot : a_capture.changedObjects)
 				candidates.insert(slot);
@@ -518,9 +520,7 @@ namespace DCLF::Features::Landscape
 	void InstallSeams(Api::InstallContext& a_context)
 	{
 		quadPool = a_context.RegisterFrameRowSet(
-			{ .name = "landscape-seam-quads", .stride = sizeof(QuadData), .kick = &KickQuads, .sample = &SampleQuads, .send = &SendQuads,
-				.require = [](const Api::FrameRowSetRequirements& a_requirements) -> std::uint64_t { return a_requirements.posted; },
-				.postRows = [] { return quadRows.load(std::memory_order_acquire); } });
+			{ .name = "landscape-seam-quads", .stride = sizeof(QuadData), .kick = &KickQuads, .sample = &SampleQuads, .send = &SendQuads, .require = [](const Api::FrameRowSetRequirements& a_requirements) -> std::uint64_t { return a_requirements.posted; }, .postRows = [] { return quadRows.load(std::memory_order_acquire); } });
 		a_context.RegisterFrameBinding({ .name = "landscape seam quads SRV", .textureRegister = kSeamQuadsRegister, .select = &SelectQuadTable });
 		// Word kDataSlot names the quad row.
 		a_context.RegisterShadingField(

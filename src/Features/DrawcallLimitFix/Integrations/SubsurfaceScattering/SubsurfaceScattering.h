@@ -4,8 +4,8 @@
 // It is per actor, so it goes in the record, not the permutation. DCLF reproduces it with a "beast race" reference fact,
 // captured with the node's record, and an IsBeastRace Lighting object flag set per join.
 
-#include "SceneRenderer/Api/Feature.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include "SceneRenderer/Api/Feature.h"
 
 #include <cstdint>
 

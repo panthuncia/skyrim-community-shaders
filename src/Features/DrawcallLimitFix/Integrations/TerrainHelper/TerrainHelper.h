@@ -4,8 +4,8 @@
 // layer in the permutation. The integration reads them when the material is captured and puts both into the material's row, so the
 // land and the terrain virtual texture's bakes, which draw from the same rows, have them.
 
-#include "SceneRenderer/Api/Feature.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include "SceneRenderer/Api/Feature.h"
 
 #include <array>
 #include <cstdint>

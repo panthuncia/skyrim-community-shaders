@@ -2,8 +2,8 @@
 // tracks the shapes per parent, gives each a region of the positions buffer, and on each new snapshot of a parent updates the
 // shapes' vertex streams in place instead of rewriting them. A parent is called a head here, since it nearly always is one.
 
-#include "Features/DrawcallLimitFix/Features/Faces/Faces.h"
 #include "Features/DrawcallLimitFix/Features/Faces/FaceSnapshots.h"
+#include "Features/DrawcallLimitFix/Features/Faces/Faces.h"
 
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "SceneRenderer/Extensions/CoordinatorComponents.h"
@@ -323,13 +323,13 @@ namespace DCLF::Features::Faces
 			if (headView && (headView->generation != a_write.generation || headView->owner != a_write.owner))
 				headView.reset();
 			a_context.tables.SetStreamRow(a_slot, { .object = a_slot,
-				.first = a_write.region,
-				.count = a_write.vertexCount,
-				.generation = a_write.generation,
-				.vertices = a_write.positions,
-				.owner = a_write.owner,
-				.group = std::move(headView),
-				.source = &a_write.geometry });
+													  .first = a_write.region,
+													  .count = a_write.vertexCount,
+													  .generation = a_write.generation,
+													  .vertices = a_write.positions,
+													  .owner = a_write.owner,
+													  .group = std::move(headView),
+													  .source = &a_write.geometry });
 		}
 	}
 

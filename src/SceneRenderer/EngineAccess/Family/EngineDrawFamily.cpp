@@ -1,31 +1,31 @@
 // The engine draw families' shared pieces.
 
 // volk must precede every Vulkan header in this translation unit.
-#include <rhi_interop_vulkan.h>
 #include "Snapshot/Holders.h"
+#include <rhi_interop_vulkan.h>
 
-#include "Utils/Zones.h"
-#include "SceneRenderer/EngineAccess/Family/EngineDrawFamily.h"
 #include "EnginePorts/Targets/EngineTargetSet.h"
+#include "SceneRenderer/EngineAccess/Family/EngineDrawFamily.h"
+#include "Utils/Zones.h"
 
 #include "Snapshot/EngineReads.h"
 
+#include "EnginePorts/Textures/GpuTextures.h"
 #include "SceneRenderer/EngineAccess/Family/EngineDrawProgram.h"
 #include "SceneRenderer/Extensions/FrameBindings.h"
 #include "SceneRenderer/Extensions/Registry.h"
 #include "SceneRenderer/Gpu/GpuResources.h"
-#include "EnginePorts/Textures/GpuTextures.h"
 #include "SceneRenderer/Render/LoadHold.h"
 
-#include "Globals.h"
-#include "RenderGraph/Native/Native.h"
-#include "RenderGraph/Native/WorldPass.h"
 #include "EnginePorts/Targets/TargetRef.h"
 #include "EnginePorts/Tripwire/Tripwire.h"
+#include "Globals.h"
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/Frame/FrameDriver.h"
 #include "RenderGraph/Frame/Variables.h"
 #include "RenderGraph/FrameClock.h"
+#include "RenderGraph/Native/Native.h"
+#include "RenderGraph/Native/WorldPass.h"
 #include "RenderGraph/PublishedResources.h"
 #include "RenderGraph/RenderGraphRuntime.h"
 #include "Snapshot/FrameCamera.h"
@@ -129,7 +129,8 @@ namespace SceneRenderer::Family
 		auto indices = buffers.Acquire(a_shape->indexBuffer);
 		if (!vertices || !indices || !vertices->buffer.ref || !indices->buffer.ref) {
 			// A buffer without a ref imported but got no view ref pair: the shader-visible heap is full or the device has none.
-			const auto describe = [](const auto& a_lease) { return !a_lease ? "not imported" : a_lease->buffer.ref ? "ok" : "no view ref"; };
+			const auto describe = [](const auto& a_lease) { return !a_lease ? "not imported" : a_lease->buffer.ref ? "ok" :
+				                                                                                                     "no view ref"; };
 			if (a_detail)
 				*a_detail = std::format("vertex buffer {}, index buffer {}", describe(vertices), describe(indices));
 			return GeometryResult::Buffers;
@@ -140,8 +141,9 @@ namespace SceneRenderer::Family
 		const std::uint64_t endIndexByte = (std::uint64_t(a_start) + std::uint64_t(a_triangles) * 3) * 2;
 		if (!a_triangles || stride < 16 || endIndexByte > indices->buffer.size || vertices->buffer.size < stride) {
 			if (a_detail)
-				*a_detail = std::format("first index {}, {} indices ({} bytes to its end) of a {}-byte index buffer; stride {} (VertexDesc {:#x}) in a {}-byte "
-										"vertex buffer ({} vertices)",
+				*a_detail = std::format(
+					"first index {}, {} indices ({} bytes to its end) of a {}-byte index buffer; stride {} (VertexDesc {:#x}) in a {}-byte "
+					"vertex buffer ({} vertices)",
 					a_start, std::uint64_t(a_triangles) * 3, endIndexByte, indices->buffer.size, stride, a_shape->vertexDesc, vertices->buffer.size,
 					stride ? vertices->buffer.size / stride : 0);
 			return GeometryResult::Bounds;
@@ -563,10 +565,7 @@ namespace SceneRenderer::Family
 		}
 
 		// The owners of the last two render frames' batches, menu frames' too. The world's end lets go of the world's at once.
-		[[maybe_unused]] const bool g_recentOwnerHolders = Snapshot::Holders::Register({ .name = "DCLF.Family.RecentOwners", .bound = Snapshot::Holders::Bound::Frame,
-			.side = Snapshot::Holders::Side::Render,
-			.count = [] { return Snapshot::Holders::Count{ .items = RecentOwners::Held() }; },
-			.holds = "a family's kept owner list (the scene objects its batches drew in the last two render frames)" });
+		[[maybe_unused]] const bool g_recentOwnerHolders = Snapshot::Holders::Register({ .name = "DCLF.Family.RecentOwners", .bound = Snapshot::Holders::Bound::Frame, .side = Snapshot::Holders::Side::Render, .count = [] { return Snapshot::Holders::Count{ .items = RecentOwners::Held() }; }, .holds = "a family's kept owner list (the scene objects its batches drew in the last two render frames)" });
 	}
 
 	void RecentOwners::Add(std::shared_ptr<const Owners> a_owners)

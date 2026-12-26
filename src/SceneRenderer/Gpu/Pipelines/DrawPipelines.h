@@ -4,6 +4,7 @@
 // and must change together with them. Also the catalog the pipeline lane publishes, and DrawPipelines, which owns that lane.
 
 #include <array>
+#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <dxgiformat.h>
@@ -12,16 +13,15 @@
 #include <span>
 #include <string>
 #include <string_view>
-#include <bit>
 #include <type_traits>
 #include <utility>
 #include <vector>
 
-#include "SceneRenderer/Shading/ConstantEvaluator.h"
-#include "SceneRenderer/Scene/Model/Records.h"
-#include "SceneRenderer/Gpu/Pipelines/ShaderPrograms.h"
-#include "SceneRenderer/Api/Views.h"
 #include "RenderGraph/BufferRef.h"
+#include "SceneRenderer/Api/Views.h"
+#include "SceneRenderer/Gpu/Pipelines/ShaderPrograms.h"
+#include "SceneRenderer/Scene/Model/Records.h"
+#include "SceneRenderer/Shading/ConstantEvaluator.h"
 
 namespace SceneRenderer
 {
@@ -126,7 +126,7 @@ namespace SceneRenderer
 	inline constexpr std::uint32_t kShadowPushRecordView = kShadowPushSharedData + 1;
 	static_assert(kShadowPushFrameRecordRef == kFramePushRecordRef, "Common/DCLFFrameRecord.hlsli reads both at one word");
 	inline constexpr std::uint32_t kPerFrameVertexRegister = 12;  // ViewProj at c8
-	inline constexpr std::uint32_t kSharedDataRegister = 5;  // bound by Community Shaders
+	inline constexpr std::uint32_t kSharedDataRegister = 5;       // bound by Community Shaders
 	inline constexpr std::uint32_t kFeatureDataRegister = 6;
 	inline constexpr std::uint32_t kShadowRowDiffuseOffset = 16;
 
@@ -165,9 +165,9 @@ namespace SceneRenderer
 	{
 		// Zero. The block addresses live in the draw's sequence. The pulled stages read the words below at fixed offsets.
 		std::uint64_t reserved[6]{};
-		std::uint32_t shadowMask = 0;  // t14
+		std::uint32_t shadowMask = 0;         // t14
 		std::uint32_t shadowMaskSampler = 0;  // s14
-		std::uint64_t vertexLayout = 0;  // decoded by a pulled vertex stage
+		std::uint64_t vertexLayout = 0;       // decoded by a pulled vertex stage
 	};
 	static_assert(kPipelineRowHeader + sizeof(PipelineRowHeader) <= kPipelineRowBytes);
 	static_assert(offsetof(PipelineRowHeader, shadowMask) == 48 && offsetof(PipelineRowHeader, vertexLayout) == 56);  // DCLFPipeline*Index
@@ -247,7 +247,7 @@ namespace SceneRenderer
 		std::uint64_t pixelConstants[kConstantBufferRegisters];
 		std::uint32_t textures[kTextureRegisters];  // descriptor heap indices
 		std::uint32_t samplers[kSamplerRegisters];  // descriptor heap indices
-		std::uint32_t frameBlocks[kFrameBlocks];  // uniform buffer descriptor heap indices (face 0's table, FrameBlockViews)
+		std::uint32_t frameBlocks[kFrameBlocks];    // uniform buffer descriptor heap indices (face 0's table, FrameBlockViews)
 		// The buffers device addresses point into. No layout reads them.
 		RecordBacking backings[kRecordBackings];
 	};
@@ -602,7 +602,6 @@ namespace SceneRenderer
 		 * Call inside the deferred pass. Community Shaders swaps in deferred blend variants only between StartDeferred and ResetBlendStates.
 		 */
 		void CaptureEngineStates();
-
 
 		/** @brief Render thread. The shadow map format set at setup. */
 		DXGI_FORMAT ShadowFormat() const;

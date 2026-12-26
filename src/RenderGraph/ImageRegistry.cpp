@@ -3,8 +3,8 @@
 
 #include "RenderGraph/ImageRegistry.h"
 
-#include "RenderGraph/Native/NativeInterop.h"
 #include "RenderGraph/HostHooks.h"
+#include "RenderGraph/Native/NativeInterop.h"
 #include "RenderGraph/RenderGraphRuntime.h"
 
 namespace RenderGraph::ImageRegistry

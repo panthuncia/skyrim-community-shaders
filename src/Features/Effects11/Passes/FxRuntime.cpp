@@ -14,16 +14,16 @@
 #include <ORGModuleServices/Fx/FxLower.h>
 #include <ORGModuleServices/Fx/FxValues.h>
 
+#include "EnginePorts/ImageSpace/ImageSpace.h"
+#include "EnginePorts/Targets/DisplayFill.h"
+#include "EnginePorts/Targets/EngineTargetSet.h"
+#include "EnginePorts/TonemapAnchor.h"
 #include "Features/Effects11.h"
 #include "Features/Effects11/EffectManager.h"
 #include "Features/Effects11/SettingManager.h"
 #include "Globals.h"
 #include "RenderGraph/AnchorPasses.h"
 #include "RenderGraph/ComputeProgram.h"
-#include "EnginePorts/ImageSpace/ImageSpace.h"
-#include "EnginePorts/Targets/DisplayFill.h"
-#include "EnginePorts/Targets/EngineTargetSet.h"
-#include "EnginePorts/TonemapAnchor.h"
 #include "RenderGraph/Frame/Declare.h"
 #include "RenderGraph/Frame/Observed.h"
 #include "RenderGraph/FrameAnchors.h"
@@ -38,8 +38,8 @@
 
 #include <OpenRenderGraph/Host/HostAccess.h>
 #include <OpenRenderGraph/Host/HostOptions.h>
-#include <Render/PassBuilders.h>
 #include <Render/LatchBlock.h>
+#include <Render/PassBuilders.h>
 #include <RenderPasses/Base/TypedRenderGraphPass.h>
 #include <Resources/Buffers/Buffer.h>
 #include <Resources/ExternalTextureResource.h>
@@ -332,12 +332,12 @@ namespace
 	{
 		EffectBase* owner = nullptr;  // EffectManager's, whose values the commit updates
 		std::string name;
-		std::string reason;                       // why it cannot run on the graph, else empty
-		std::shared_ptr<const FxSource> source;   // null with a reason
+		std::string reason;                            // why it cannot run on the graph, else empty
+		std::shared_ptr<const FxSource> source;        // null with a reason
 		std::shared_ptr<FxServices::Values> compiled;  // the effect's values as loaded; a reload makes new ones
 		std::int32_t screenSize = -1;
 		std::uint32_t screenSizeBytes = 0;
-		std::vector<org::OwnedDescriptorBinding> samplers;  // per resource slot, empty for textures
+		std::vector<org::OwnedDescriptorBinding> samplers;                    // per resource slot, empty for textures
 		std::vector<std::shared_ptr<const GraphResources::Texture2D>> files;  // per resource slot, its ResourceName texture or null
 	};
 
@@ -397,7 +397,7 @@ namespace
 		enum class Kind : std::uint8_t
 		{
 			Literal,
-			Input,        // heap index of the pass's input number value
+			Input,  // heap index of the pass's input number value
 			LatchHandle,
 			LatchOffset,  // the run's region offset plus value
 			Sampler,      // in a plan: its sampler number value. A frame's is a Literal
@@ -436,7 +436,7 @@ namespace
 	{
 		enum class Kind : std::uint8_t
 		{
-			FxValues,         // with the pass's ScreenSize
+			FxValues,  // with the pass's ScreenSize
 			ColorCorrection,
 			SunMask,
 			Dither,
@@ -444,8 +444,8 @@ namespace
 		Kind kind = Kind::FxValues;
 		Fx effect = Fx::Effect;
 		std::uint32_t offset = 0;
-		std::uint32_t size = 0;   // FxValues: the pass's target, as TextureSpec::size
-		float screenSize[4]{};    // FxValues: from the size and the display's, in a frame
+		std::uint32_t size = 0;  // FxValues: the pass's target, as TextureSpec::size
+		float screenSize[4]{};   // FxValues: from the size and the display's, in a frame
 		float amplitude = 0.0f;
 	};
 
@@ -471,7 +471,7 @@ namespace
 		std::array<EffectValues, kEffects> effects{};
 		Res input;
 		Res output;
-		std::uint32_t width = 0;   // the display size planned for
+		std::uint32_t width = 0;  // the display size planned for
 		std::uint32_t height = 0;
 		// Every kept texture the steps use, by kTextures row. They are born zero on the revision lane.
 		std::vector<std::pair<std::uint32_t, GraphResources::Texture2D*>> textures;
@@ -816,8 +816,8 @@ namespace
 	struct EffectShape
 	{
 		std::shared_ptr<const FxSource> source;
-		std::string chain;    // the selected technique
-		std::string enabled;  // per technique of that chain, '1' when its UIBindings let it run
+		std::string chain;                // the selected technique
+		std::string enabled;              // per technique of that chain, '1' when its UIBindings let it run
 		FxServices::IndexValues indices;  // FxSource::indexVariables' values: which shaders and states the passes take
 
 		bool operator==(const EffectShape&) const = default;
@@ -851,8 +851,8 @@ namespace
 		rhi::Format originalFormat = rhi::Format::Unknown;  // kMAIN's view format, Original's
 		rhi::Format mainFormat = rhi::Format::Unknown;      // kMAIN's when it can be drawn to, else Unknown
 		rhi::Format outputFormat = rhi::Format::Unknown;
-		rhi::Format adaptedFormat = rhi::Format::Unknown;   // CS's adapted luminance pair's, Unknown when CS does not own it
-		bool inputCopies = false;                           // same format and size as Original, so a plain copy
+		rhi::Format adaptedFormat = rhi::Format::Unknown;  // CS's adapted luminance pair's, Unknown when CS does not own it
+		bool inputCopies = false;                          // same format and size as Original, so a plain copy
 		bool mainCopies = false;
 		std::array<EffectShape, kEffects> effects{};
 
@@ -1962,8 +1962,7 @@ struct FxRuntime::Impl
 				// A whole copy takes the size of the versions it is recorded for. A resize can record this chain once more for the new ones,
 				// before the chain made for them switches in.
 				const bool whole = copy->size == kDisplaySize;
-				add(step.name, AP::Copy{ .name = step.name, .source = texture(copy->source), .target = texture(copy->target),
-								   .width = whole ? 0 : width(copy->size), .height = whole ? 0 : height(copy->size) });
+				add(step.name, AP::Copy{ .name = step.name, .source = texture(copy->source), .target = texture(copy->target), .width = whole ? 0 : width(copy->size), .height = whole ? 0 : height(copy->size) });
 			} else if (const auto* correction = std::get_if<PlanCorrection>(&step.work)) {
 				add(step.name, AP::Dispatch{ .name = step.name,
 								   .program = plan.compute.at(std::string(kColorCorrectionKey)),
@@ -2106,9 +2105,9 @@ struct FxRuntime::Impl
 				logger::info("[ORG] Effects11: FX chain built for the next revision: {} passes ({} from .fx: {}), {} programs, {} latch bytes, {}x{}, in {:.0f} ms{}",
 					frame->steps.size(), frame->fxPasses, effectsList, a_key.plan->raster.size() + a_key.plan->compute.size(),
 					frame->latchBytes, frame->width, frame->height, ms,
-					!frame->adapted[0]                                      ? "" :
+					!frame->adapted[0]                                    ? "" :
 					frame->runs[static_cast<std::size_t>(Fx::Adaptation)] ? "; its adaptation goes into ImageSpace's adapted pair" :
-					                                                          "; ImageSpace's adapted pair gets a neutral 1.0");
+																			"; ImageSpace's adapted pair gets a neutral 1.0");
 				return frame;
 			}
 		} catch (const std::exception& e) {
@@ -2339,9 +2338,9 @@ void FxRuntime::Impl::PrepareFrame(const RenderGraph::Engine::TonemapTargets& a_
 		const bool unregistered = held.Reason() == FrameAnchors::Reason::Unregistered;
 		if (!unregistered && held.Lagging() && !held.Placement().MayLag())
 			Fatal(fmt::format("the tonemap's stage will never hold the chain ({})", FrameAnchors::ReasonName(held.Reason())));
-		noChainFrames.Report(unregistered      ? "the chain has no plan before its first observed tonemap" :
-		                     held.Lagging()    ? "the tonemap's stage has no schedule that holds the chain yet" :
-		                                         "this frame has no stage that holds the chain");
+		noChainFrames.Report(unregistered   ? "the chain has no plan before its first observed tonemap" :
+							 held.Lagging() ? "the tonemap's stage has no schedule that holds the chain yet" :
+											  "this frame has no stage that holds the chain");
 	}
 }
 
@@ -2364,4 +2363,3 @@ std::vector<std::pair<std::string, std::string>> FxRuntime::GraphSkips() const
 			skips.emplace_back(file.file, file.reason);
 	return skips;
 }
-

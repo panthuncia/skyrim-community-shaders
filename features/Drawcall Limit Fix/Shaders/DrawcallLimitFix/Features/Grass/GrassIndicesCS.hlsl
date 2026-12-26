@@ -35,8 +35,7 @@ uint3 SourceTriangle(DeviceRef a_source, uint a_triangle, uint a_vertices)
 	return min(corners, a_vertices - 1);  // a broken mesh must not write to another's range
 }
 
-[numthreads(kThreads, 1, 1)] void main(uint3 group : SV_GroupID, uint thread : SV_GroupIndex)
-{
+[numthreads(kThreads, 1, 1)] void main(uint3 group : SV_GroupID, uint thread : SV_GroupIndex) {
 	const uint slot = group.x;
 	ByteAddressBuffer meshes = ResourceDescriptorHeap[MeshesIndex];
 	const uint row = slot * kMeshRowBytes;
@@ -94,8 +93,7 @@ uint3 SourceTriangle(DeviceRef a_source, uint a_triangle, uint a_vertices)
 				rotated[half_] = corners.yzx;
 			else if (arena.Load(leadBytes + corners.z * 4) == ((2u << 16) | triangle_))
 				rotated[half_] = corners.zxy;
-			else
-			{
+			else {
 				uint copy;
 				InterlockedAdd(Copies, 1, copy);
 				arena.Store(leadBytes + (vertices + copy) * 4, (corners.x << 16) | triangle_);

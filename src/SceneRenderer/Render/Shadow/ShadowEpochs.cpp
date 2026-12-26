@@ -3,6 +3,8 @@
 // Also here: the shadow inputs, the occlusion maps' readiness check and the culling counter readback.
 
 #include "SceneRenderer/Render/Shadow/ShadowEpochs.h"
+#include "Diagnostics/History/History.h"
+#include "RenderGraph/Fatal.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/Extensions/Commits.h"
 #include "SceneRenderer/Extensions/ObjectContributors.h"
@@ -10,6 +12,7 @@
 #include "SceneRenderer/Extensions/SunVolume.h"
 #include "SceneRenderer/Extensions/VertexStreams.h"
 #include "SceneRenderer/Gpu/WriterPublish.h"
+#include "SceneRenderer/Observe/DrawEvents.h"
 #include "SceneRenderer/Render/Direct/ShadowSite.h"
 #include "SceneRenderer/Render/Direct/Sites.h"
 #include "SceneRenderer/Render/Epochs/ExecutionOwners.h"
@@ -17,16 +20,13 @@
 #include "SceneRenderer/Render/Internal.h"
 #include "SceneRenderer/Render/Resources/FrameRecords.h"
 #include "SceneRenderer/Shading/FrameGlobals.h"
-#include "SceneRenderer/Observe/DrawEvents.h"
-#include "Diagnostics/History/History.h"
-#include "Utils/Zones.h"
-#include "RenderGraph/Fatal.h"
 #include "Snapshot/EngineReads.h"
 #include "Utils/Switches.h"
+#include "Utils/Zones.h"
 
-#include <bit>
 #include <OpenRenderGraph/Host/GpuPoint.h>
 #include <OpenRenderGraph/Host/HostAccess.h>
+#include <bit>
 
 namespace SceneRenderer
 {
@@ -90,7 +90,7 @@ namespace SceneRenderer
 			// ReserveShadowLatch gives every registered state a row in every mode.
 			if (a_rasterState == 0 || a_rasterState > layout.rasterStates || a_mode >= kShadowModeCount)
 				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("shadow view rasterizer state {} of mode {} past the latch's {} rows", a_rasterState, a_mode,
-					layout.rasterStates));
+															   layout.rasterStates));
 			const std::uint32_t mapRowOffset = layout.MapOffset() + layout.MapRowOf(a_mode, a_rasterState) * layout.MapRowBytes();
 			a_latch.pipelineMapOffset = static_cast<std::uint32_t>(a_latchBlock.Offset(a_latchRun)) + mapRowOffset;
 			if (!a_write)
@@ -287,7 +287,8 @@ namespace SceneRenderer
 					const auto inputCount = static_cast<std::uint32_t>(payload.Inputs());
 					// Point-light views do not test the caster class.
 					auto latch = ShadowViewLatch(view, inputCount, frameNumber, seedsIndex);
-					const std::uint32_t classFlags = view.casterClass ? kCullVolumetricOnly : view.modeIndex == kParabolicShadowMode ? 0u : kCullCastersOnly;
+					const std::uint32_t classFlags = view.casterClass ? kCullVolumetricOnly : view.modeIndex == kParabolicShadowMode ? 0u :
+					                                                                                                                   kCullCastersOnly;
 					latch.cullFlags = (view.hasViewProj ? (1u | (view.renderMode == 0xE ? kCullNoNearPlane : 0u)) : 0u) | classFlags |
 					                  (view.sunEntry ? kCullSunEntry : 0u) | KeyWordOf(view.modeIndex);
 					latch.viewBits = ShadowViewBits(view.modeIndex, view.sunView);
@@ -773,8 +774,7 @@ namespace SceneRenderer
 				Draws::AuditSkinnedCasters(commit);
 			}
 			TracyCZoneEnd(shadowViewsZone);
-			bodyMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - bodyStart).count();
-		}, owners.Handle());
+			bodyMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - bodyStart).count(); }, owners.Handle());
 		const double totalMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
 		shadowStats.prepareMs += prepareMs;
 		shadowStats.inputsMs += inputsMs;

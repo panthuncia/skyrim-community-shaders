@@ -64,10 +64,10 @@ namespace Snapshot
 	enum class Event : std::uint32_t
 	{
 		None = 0,
-		CameraCut = 1u << 0,        // the main camera jumped (position or direction): histories reset
-		LoadStarted = 1u << 1,      // a loading screen began
-		FirstAfterLoad = 1u << 2,   // the first snapshot captured after a loading screen ended
-		Teleport = 1u << 3,         // the player jumped further than a step, or entered another interior or worldspace, without a loading screen
+		CameraCut = 1u << 0,       // the main camera jumped (position or direction): histories reset
+		LoadStarted = 1u << 1,     // a loading screen began
+		FirstAfterLoad = 1u << 2,  // the first snapshot captured after a loading screen ended
+		Teleport = 1u << 3,        // the player jumped further than a step, or entered another interior or worldspace, without a loading screen
 	};
 
 	constexpr Event operator|(Event a, Event b) { return static_cast<Event>(static_cast<std::uint32_t>(a) | static_cast<std::uint32_t>(b)); }
@@ -91,8 +91,8 @@ namespace Snapshot
 	{
 		std::uint32_t flags = 0;
 		std::uint32_t gameUpdates = 1;  // the game updates this snapshot stands for: 1 (0 for a frame-only one), plus every replaced snapshot folded in
-		float gameDelta = 0.0f;  // the game time these updates advanced, summed over folded snapshots
-		WindowSize windowSize{};  // the newest resize request at the capture; the newer serial wins when folded
+		float gameDelta = 0.0f;         // the game time these updates advanced, summed over folded snapshots
+		WindowSize windowSize{};        // the newest resize request at the capture; the newer serial wins when folded
 
 		bool Has(Event a_event) const { return (flags & static_cast<std::uint32_t>(a_event)) != 0; }
 		void Add(Event a_event) { flags |= static_cast<std::uint32_t>(a_event); }
@@ -197,25 +197,25 @@ namespace Snapshot
 		Wind,       // Wind.h, Wind::Block
 		CoreFrame,  // Snapshot/CoreFrame.h, the shared frame state's game data
 		// Sky, atmosphere and lighting.
-		SkySync,               // Features/SkySync.h, SkySync::Block
-		PhysicalSky,           // Features/PhysicalSky.h, PhysicalSky::Block
-		ProceduralSun,         // Features/ProceduralSun.h, ProceduralSun::Block
-		ProceduralAurora,      // Features/ProceduralAurora.h, ProceduralAurora::Block
-		AtmosphericOptics,     // Features/AtmosphericOptics.h, AtmosphericOptics::Block
-		RealRain,              // Features/RealRain.h, RealRain::Block
-		ExtendedHorizon,       // Features/ExtendedHorizon.h, ExtendedHorizon::Block
-		CloudShadows,          // Features/CloudShadows.h, CloudShadows::Block
-		TerrainShadows,        // Features/TerrainShadows.h, TerrainShadows::Block
-		ExtendedMaterials,     // Features/ExtendedMaterials.h, ExtendedMaterials::Block
-		InteriorSun,           // Features/InteriorSun.h, InteriorSun::Block
-		WetnessEffects,        // Features/WetnessEffects.h, WetnessEffects::Block
+		SkySync,                 // Features/SkySync.h, SkySync::Block
+		PhysicalSky,             // Features/PhysicalSky.h, PhysicalSky::Block
+		ProceduralSun,           // Features/ProceduralSun.h, ProceduralSun::Block
+		ProceduralAurora,        // Features/ProceduralAurora.h, ProceduralAurora::Block
+		AtmosphericOptics,       // Features/AtmosphericOptics.h, AtmosphericOptics::Block
+		RealRain,                // Features/RealRain.h, RealRain::Block
+		ExtendedHorizon,         // Features/ExtendedHorizon.h, ExtendedHorizon::Block
+		CloudShadows,            // Features/CloudShadows.h, CloudShadows::Block
+		TerrainShadows,          // Features/TerrainShadows.h, TerrainShadows::Block
+		ExtendedMaterials,       // Features/ExtendedMaterials.h, ExtendedMaterials::Block
+		InteriorSun,             // Features/InteriorSun.h, InteriorSun::Block
+		WetnessEffects,          // Features/WetnessEffects.h, WetnessEffects::Block
 		PrecipitationOcclusion,  // Snapshot/PrecipitationOcclusion.h, Snapshot::PrecipitationOcclusion::Block
 		// The post group: post-processing, upscaling and the other non-DCLF features.
-		GrassCollision,      // Features/GrassCollision.h, GrassCollision::Block
-		UnifiedWater,        // Features/UnifiedWater.h, UnifiedWater::Block
-		PostProcessing,      // Features/PostProcessing.h, PostProcessing::Block
-		Effects11,           // Features/Effects11.h, Effects11::Block
-		ImageSpace,          // EnginePorts/ImageSpace/ImageSpaceBlock.h, RenderGraph::Engine::ImageSpace::Block
+		GrassCollision,  // Features/GrassCollision.h, GrassCollision::Block
+		UnifiedWater,    // Features/UnifiedWater.h, UnifiedWater::Block
+		PostProcessing,  // Features/PostProcessing.h, PostProcessing::Block
+		Effects11,       // Features/Effects11.h, Effects11::Block
+		ImageSpace,      // EnginePorts/ImageSpace/ImageSpaceBlock.h, RenderGraph::Engine::ImageSpace::Block
 		// The scene.
 		ScreenBlood,  // Features/DrawcallLimitFix/Features/BloodSplatter/BloodSplatter.h, DCLF::Features::BloodSplatter::Block
 		SunQuery,     // Features/DrawcallLimitFix/Features/Sky/Sky.h, DCLF::Features::Sky::SunQueryBlock
@@ -254,10 +254,10 @@ namespace Snapshot
 	*/
 	struct FrameSnapshot
 	{
-		std::uint64_t id = 0;         // 1 for the first game update's snapshot, then one more per game update (0 before the first)
-		std::uint32_t sub = 0;        // 0 for a game update's snapshot; 1, 2, ... for the frame-only snapshots published since it
-		double gameTime = 0.0;        // game seconds since the session started, not advancing while paused
-		float gameDelta = 0.0f;       // this update's game seconds (RE::GetSecondsSinceLastFrame); 0 while paused
+		std::uint64_t id = 0;    // 1 for the first game update's snapshot, then one more per game update (0 before the first)
+		std::uint32_t sub = 0;   // 0 for a game update's snapshot; 1, 2, ... for the frame-only snapshots published since it
+		double gameTime = 0.0;   // game seconds since the session started, not advancing while paused
+		float gameDelta = 0.0f;  // this update's game seconds (RE::GetSecondsSinceLastFrame); 0 while paused
 		// The game ran in this update: it was not paused when the update began, nor at the capture. False in the update that closes a
 		// pausing menu, whose camera is still the paused one: in third person it can stand elsewhere than the running game's.
 		// A frame-only snapshot keeps the last update's, as it keeps its camera, unless a menu pauses by then.
@@ -266,16 +266,16 @@ namespace Snapshot
 		FrameKind kind = FrameKind::MainMenu;
 		std::uint64_t loadEpoch = 0;  // loading screens begun this session
 		MenuStates menus{};
-		bool interior = false;                                // the player's cell is an interior
-		bool worldLoaded = false;                             // the player has 3D and a parent cell: a frozen menu can draw the world behind it
-		bool firstPersonShown = false;                        // the player's first-person root is not hidden at the capture's start (Main::RenderPlayerView's test)
-		bool thirdPersonShown = false;                        // the player's third-person root is not hidden at the capture's start (a pov switch hides it)
-		bool motionInterp = false;                            // native: presentation interpolation on at this capture (PresentationClock::LatchCapture)
-		EngineValues engine{};                                // what the frame driver sets its engine variables from at the adoption
-		std::shared_ptr<const UiCommandStream> ui;            // the UI command stream (native; set at the update's DrawInterface end)
-		std::shared_ptr<const void> nativeFrame;              // native: a routed update's render payload (Native/RenderThread.h), else null
+		bool interior = false;                                     // the player's cell is an interior
+		bool worldLoaded = false;                                  // the player has 3D and a parent cell: a frozen menu can draw the world behind it
+		bool firstPersonShown = false;                             // the player's first-person root is not hidden at the capture's start (Main::RenderPlayerView's test)
+		bool thirdPersonShown = false;                             // the player's third-person root is not hidden at the capture's start (a pov switch hides it)
+		bool motionInterp = false;                                 // native: presentation interpolation on at this capture (PresentationClock::LatchCapture)
+		EngineValues engine{};                                     // what the frame driver sets its engine variables from at the adoption
+		std::shared_ptr<const UiCommandStream> ui;                 // the UI command stream (native; set at the update's DrawInterface end)
+		std::shared_ptr<const void> nativeFrame;                   // native: a routed update's render payload (Native/RenderThread.h), else null
 		std::shared_ptr<const Simulation::Publication::Step> sim;  // the simulation publication's newest step
-		std::chrono::steady_clock::time_point published{};    // when Publish posted it (the render thread's latency counts)
+		std::chrono::steady_clock::time_point published{};         // when Publish posted it (the render thread's latency counts)
 		Events events{};
 		Retire::LiveCount live;  // counts snapshots alive for the leak check (Snapshot/Retire.h)
 

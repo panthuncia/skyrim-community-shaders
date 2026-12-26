@@ -8,15 +8,15 @@
 #include "Utils/Switches.h"
 #include "Utils/ThreadOwned.h"
 
-#include "Globals.h"
 #include "EnginePorts/Buffers/UploadRing.h"
 #include "EnginePorts/Constants/BufferContents.h"
-#include "RenderGraph/Native/Native.h"
 #include "EnginePorts/Tripwire/ForeignDraws.h"
 #include "EnginePorts/Tripwire/Tripwire.h"
+#include "Globals.h"
+#include "RenderGraph/Frame/FrameDriver.h"
 #include "RenderGraph/FrameAnchors.h"
 #include "RenderGraph/FrameStaging.h"
-#include "RenderGraph/Frame/FrameDriver.h"
+#include "RenderGraph/Native/Native.h"
 #include "RenderGraph/RenderGraphRuntime.h"
 #include "Utils/Align.h"
 
@@ -816,4 +816,3 @@ namespace RenderGraph::Engine::Constants
 
 	Stats GetStats() { return Tracker::Get().GetStats(); }
 }
-

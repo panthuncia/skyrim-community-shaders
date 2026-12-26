@@ -3,11 +3,14 @@
 #include "SceneRenderer/Render/LoadHold.h"
 #include "Snapshot/EngineReads.h"
 
+#include "EnginePorts/CodeCheck.h"
+#include "EnginePorts/Textures/GpuTextures.h"
+#include "RenderGraph/Async/Lanes.h"
+#include "RenderGraph/Frame/FrameDriver.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneCapture.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/EngineAccess/Family/EngineDrawProgram.h"
 #include "SceneRenderer/EngineAccess/SceneClock.h"
-#include "EnginePorts/Textures/GpuTextures.h"
 #include "SceneRenderer/Gpu/Pipelines/DrawPipelines.h"
 #include "SceneRenderer/Gpu/Pipelines/ShaderPrograms.h"
 #include "SceneRenderer/Render/FrameDriver.h"
@@ -15,9 +18,6 @@
 #include "SceneRenderer/Render/SceneCoverage.h"
 #include "SceneRenderer/Scene/FrameView/FrameView.h"
 #include "SceneRenderer/Scene/Model/Publication.h"
-#include "RenderGraph/Async/Lanes.h"
-#include "EnginePorts/CodeCheck.h"
-#include "RenderGraph/Frame/FrameDriver.h"
 #include "Snapshot/Publication.h"
 #include "TextureStreaming/Streamer.h"
 
@@ -38,8 +38,8 @@ namespace SceneRenderer::LoadHold
 		enum class HoldState : std::uint8_t
 		{
 			Idle,       // no hold
-			Closing,  // menu close kept, last loading screen iterations still present
-			Holding,  // world frames run off screen
+			Closing,    // menu close kept, last loading screen iterations still present
+			Holding,    // world frames run off screen
 			Releasing,  // close posted, menu open until the UI takes it
 		};
 
@@ -75,13 +75,13 @@ namespace SceneRenderer::LoadHold
 		struct Hold
 		{
 			std::chrono::steady_clock::time_point start, progress;
-			std::chrono::steady_clock::time_point updated;  // when a frame last counted (OnFrameEnd): the game updates until then
-			std::uint64_t firstSequence = 0;  // SceneCapture::NextSequence at the world's first frame: what attaches later is not waited for
+			std::chrono::steady_clock::time_point updated;                         // when a frame last counted (OnFrameEnd): the game updates until then
+			std::uint64_t firstSequence = 0;                                       // SceneCapture::NextSequence at the world's first frame: what attaches later is not waited for
 			std::uint32_t firstFrame = 0, lastScene = 0, frames = 0, settled = 0;  // frames: game updates under the hold
-			std::uint64_t loadEpoch = 0;  // the load epoch whose snapshots count
+			std::uint64_t loadEpoch = 0;                                           // the load epoch whose snapshots count
 			std::uint32_t held = 0, heldOcclusion = 0, heldShadow = 0, heldReflection = 0;
 			const char* reentry = nullptr;  // null for a load's hold
-			std::uint32_t best = ~0u;  // fewer than this is progress
+			std::uint32_t best = ~0u;       // fewer than this is progress
 			// The pool reuses claim objects, so compare by object and publication frame.
 			const void* claims = nullptr;
 			std::uint32_t claimsFrame = 0;
@@ -92,7 +92,7 @@ namespace SceneRenderer::LoadHold
 			std::uint32_t peakMissing = 0;
 			SceneCoverage::Result coverage;
 			std::array<std::uint32_t, kSetWaitReasons> peakWaiting{}, waitedReasons{};
-			std::uint64_t builds = 0;  // any finished build counts as progress
+			std::uint64_t builds = 0;       // any finished build counts as progress
 			std::uint32_t startupKeys = 0;  // so does a listed key the startup step finished
 			std::uint64_t baseWindows = 0;  // so does any finished base window
 			// Nearby actors the engine has not given 3D yet, at the hold's first world frame and at its release (~0u: not counted).
@@ -115,11 +115,11 @@ namespace SceneRenderer::LoadHold
 		struct Coverage
 		{
 			std::mutex lock;
-			std::uint32_t hold = 0;  // the holds released so far: an older one's job says nothing
+			std::uint32_t hold = 0;      // the holds released so far: an older one's job says nothing
 			std::uint64_t released = 0;  // SceneCapture::NextSequence at the release
 			std::uint32_t checks = 0, missingChecks = 0, peak = 0;
 			std::uint32_t laterChecks = 0, laterPeak = 0;  // the same for what attached after the release
-			double lastMs = 0.0;  // the last comparison with something missing, after the release
+			double lastMs = 0.0;                           // the last comparison with something missing, after the release
 			std::vector<std::string> samples;
 			ankerl::unordered_dense::set<const void*> seen;
 			std::atomic<bool> running{ false };
@@ -280,7 +280,8 @@ namespace SceneRenderer::LoadHold
 		{
 			const double ms = MillisecondsSince(hold.start);
 			const bool menu = withMenu.load(std::memory_order_relaxed);
-			const char* mode = menu ? "the loading menu kept open" : hold.reentry ? "a re-entry, the presents held" : "the presents held (no loading menu)";
+			const char* mode = menu ? "the loading menu kept open" : hold.reentry ? "a re-entry, the presents held" :
+			                                                                        "the presents held (no loading menu)";
 			if (hold.reentry && a_warn)
 				reentryBlocked = true;
 			if (menu && MenuOpenInFrame()) {

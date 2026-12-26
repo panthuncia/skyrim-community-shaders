@@ -2,10 +2,10 @@
 #include "Snapshot/EngineReads.h"
 
 #include "DxvkLoader.h"
+#include "EnginePorts/Tripwire/Tripwire.h"
 #include "Features/RenderDoc.h"
 #include "Globals.h"
 #include "I18n/I18n.h"
-#include "EnginePorts/Tripwire/Tripwire.h"
 #include "RenderGraph/Fatal.h"
 #include "Utils/Switches.h"
 #include "Utils/WinApi.h"
@@ -205,8 +205,8 @@ namespace RenderGraph::Engine::Native
 											  "Another mod or overlay changed how Skyrim draws to the screen, which the native graphics mode cannot work with. "
 											  "It looks like this file did it: {file}"),
 					.advice = T("ui.fatal.replaced_advice",
-						"Turn off that mod or overlay. ReShade, frame rate counters and recording tools are common ones.") +
-						  ("\n\n" + ::RenderGraph::GeneralFatalAdvice()) });
+								  "Turn off that mod or overlay. ReShade, frame rate counters and recording tools are common ones.") +
+					          ("\n\n" + ::RenderGraph::GeneralFatalAdvice()) });
 		}
 		Stage("engine init", fmt::format("InitD3D ran on the handles: device {}, context {}, swap chain {}; window 0's views {} / {}",
 								 Tripwire::DescribeObject(fields.device, Tripwire::Kind::Device), Tripwire::DescribeObject(fields.context, Tripwire::Kind::DeviceContext),

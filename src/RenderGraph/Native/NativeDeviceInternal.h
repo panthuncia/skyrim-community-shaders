@@ -22,22 +22,17 @@
 #include <functional>
 
 #include "Aftermath.h"
-#include "RenderGraph/PipelineCache.h"
+#include "EnginePorts/Skeleton/SkeletonSites.h"
+#include "EnginePorts/Tripwire/EngineDevice.h"
+#include "EnginePorts/Tripwire/Tripwire.h"
 #include "Features/Upscaling.h"
 #include "Features/Upscaling/NativePresenter.h"
 #include "Features/Upscaling/Streamline.h"
 #include "Globals.h"
-#include "RenderGraph/Native/NativeInterop.h"
-#include "RenderGraph/Relocation/Holders.h"
-#include "EnginePorts/Tripwire/EngineDevice.h"
-#include "EnginePorts/Tripwire/Tripwire.h"
 #include "RenderGraph/Backend.h"
 #include "RenderGraph/BuildManager.h"
 #include "RenderGraph/ComputeProgram.h"
-#include "RenderGraph/ImageImport.h"
-#include "RenderGraph/Native/D3D12Device.h"
-#include <ORGModuleServices/Presenter.h>
-#include "EnginePorts/Skeleton/SkeletonSites.h"
+#include "RenderGraph/DxgiFormats.h"
 #include "RenderGraph/ExternalWork.h"
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/Frame/BoundaryCheck.h"
@@ -45,16 +40,21 @@
 #include "RenderGraph/Frame/Revision.h"
 #include "RenderGraph/Frame/Variables.h"
 #include "RenderGraph/FrameAnchors.h"
-#include "RenderGraph/ImageRegistry.h"
 #include "RenderGraph/GpuTimingSource.h"
 #include "RenderGraph/GraphResources.h"
+#include "RenderGraph/ImageImport.h"
+#include "RenderGraph/ImageRegistry.h"
+#include "RenderGraph/Native/D3D12Device.h"
+#include "RenderGraph/Native/NativeInterop.h"
+#include "RenderGraph/PipelineCache.h"
+#include "RenderGraph/Relocation/Holders.h"
 #include "RenderGraph/RenderGraphRuntime.h"
-#include "Utils/Switches.h"
-#include "Utils/FrameTiming.h"
-#include "Utils/Align.h"
-#include "RenderGraph/DxgiFormats.h"
 #include "RenderGraph/TextureShape.h"
+#include "Utils/Align.h"
+#include "Utils/FrameTiming.h"
 #include "Utils/Logging.h"
+#include "Utils/Switches.h"
+#include <ORGModuleServices/Presenter.h>
 
 #include <OpenRenderGraph/DeviceMemory.h>
 #include <OpenRenderGraph/Runtime.h>
@@ -74,8 +74,8 @@
 #include <array>
 #include <atomic>
 #include <bit>
-#include <cstring>
 #include <chrono>
+#include <cstring>
 #include <mutex>
 #include <set>
 #include <span>
@@ -156,7 +156,7 @@ namespace RenderGraph::Engine::Native
 			std::string debugName;                      // under the registry's lock: the last name D3D11 code gave it
 			std::atomic<uint64_t> committedBytes{ 0 };  // an image's own allocation, set once its shape is
 			VkBuffer vkBuffer = VK_NULL_HANDLE;
-			VkDeviceSize offset = 0;  // where the buffer starts in vkBuffer (a packed D3D12 buffer shares its resource)
+			VkDeviceSize offset = 0;      // where the buffer starts in vkBuffer (a packed D3D12 buffer shares its resource)
 			VkDeviceAddress address = 0;  // 0 when the buffer has none
 			VkBufferUsageFlags usage = 0;
 			uint64_t size = 0;
@@ -250,8 +250,8 @@ namespace RenderGraph::Engine::Native
 			struct Work
 			{
 				std::span<const ::RenderGraph::ExternalWork::Access> accesses;  // graph resources, moved through the ledger
-				std::span<NativeResource* const> untracked;  // records outside the ledgers; exempt images among them leave shader-read for the work
-				std::span<NativeResource* const> used;       // every record the work uses, so a CPU access waits only for it
+				std::span<NativeResource* const> untracked;                     // records outside the ledgers; exempt images among them leave shader-read for the work
+				std::span<NativeResource* const> used;                          // every record the work uses, so a CPU access waits only for it
 				std::span<const rhi::TimelinePoint> waits;
 				std::span<const rhi::TimelinePoint> signals;
 				bool bindHeaps = true;  // false for commands that start with nothing bound
@@ -481,8 +481,8 @@ namespace RenderGraph::Engine::Native
 		/** @brief The swap chain's presentation. */
 		struct PresentationState
 		{
-			std::uint64_t serial = 0;     // the request the swap chain was last made for. 0 is the swap chain made at startup
-			std::uint32_t format = 0;     // the swap chain images' rhi::Format
+			std::uint64_t serial = 0;  // the request the swap chain was last made for. 0 is the swap chain made at startup
+			std::uint32_t format = 0;  // the swap chain images' rhi::Format
 			bool hdr10 = false;
 			bool presentationLayer = false;
 			bool vsync = false;  // with a presentation layer, the vsync the swap chain was made for. Its presents keep it
@@ -543,7 +543,7 @@ namespace RenderGraph::Engine::Native
 			// never waits on anything.
 			std::mutex presentationLock;
 			PresentationState adoptedPresentation{};
-			std::function<void()> leaving;  // under presentationLock
+			std::function<void()> leaving;          // under presentationLock
 			PresentationState framePresentation{};  // render owner
 			// Whether the output took HDR10 when the swap chain was last made, for a presentation taken before it is replaced.
 			std::atomic<bool> hdr10Supported = false;

@@ -129,9 +129,9 @@ public:
 	/** @brief The directional shadow as a graph pass latches it (LatchDirectionalShadow). */
 	struct DirectionalShadowLatch
 	{
-		DirectionalShadowLightData light{};           // zero without a sun shadow light
-		bool lit = false;                             // a sun shadow light this frame
-		ID3D11ShaderResourceView* map = nullptr;      // GetDirectionalShadowMap, null unless lit
+		DirectionalShadowLightData light{};       // zero without a sun shadow light
+		bool lit = false;                         // a sun shadow light this frame
+		ID3D11ShaderResourceView* map = nullptr;  // GetDirectionalShadowMap, null unless lit
 	};
 
 	/** @brief The sun shadow light's parameters and shadow map as of now, for passes that latch them. Empty before Deferred exists. */

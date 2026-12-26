@@ -1,17 +1,17 @@
 // The stage cache, the compile requests and the pipeline lane's program entries.
 
-#include "RenderGraph/ShaderDebugInfo.h"
 #include "SceneRenderer/Gpu/Pipelines/ShaderPrograms.h"
 #include "RenderGraph/Fatal.h"
+#include "RenderGraph/ShaderDebugInfo.h"
 #include "SceneRenderer/Extensions/Views.h"
-#include "SceneRenderer/Gpu/Pipelines/DxilStages.h"
 #include "SceneRenderer/Gpu/Pipelines/DrawPipelinesRhi.h"
+#include "SceneRenderer/Gpu/Pipelines/DxilStages.h"
 #include "SceneRenderer/Gpu/Pipelines/FoliageVisibility.h"
 #include "SceneRenderer/Gpu/Pipelines/PipelineCensus.h"
-#include "Utils/Zones.h"
 #include "SceneRenderer/Gpu/Pipelines/PulledSource.h"
 #include "SceneRenderer/Render/Resources/GpuLayouts.h"
 #include "SceneRenderer/Render/Shadow/ShadowTechniques.h"
+#include "Utils/Zones.h"
 
 #include <algorithm>
 #include <array>
@@ -32,22 +32,22 @@
 
 #include <Tracy/Tracy.hpp>
 
-#include "SceneRenderer/Gpu/BuildExecutor.h"
-#include <ORGModuleServices/PipelineRegistry.h>
-#include "Utils/SharedShaderStore.h"
-#include "Utils/Switches.h"
-#include "SceneRenderer/Extensions/DrawFamilies.h"
-#include "SceneRenderer/Extensions/Materials.h"
+#include "RenderGraph/Async/EventQueue.h"
 #include "RenderGraph/RenderGraphRuntime.h"
 #include "RenderGraph/ShaderTarget.h"
-#include "ShaderCache.h"
-#include "RenderGraph/Async/EventQueue.h"
+#include "SceneRenderer/Extensions/DrawFamilies.h"
+#include "SceneRenderer/Extensions/Materials.h"
+#include "SceneRenderer/Gpu/BuildExecutor.h"
+#include "SceneRenderer/Render/Dropped.h"
 #include "SceneRenderer/Settings/Switches.h"
 #include "SceneRenderer/Shading/ConstantEvaluator.h"
-#include "SceneRenderer/Render/Dropped.h"
+#include "ShaderCache.h"
+#include "Utils/SharedShaderStore.h"
+#include "Utils/Switches.h"
+#include <ORGModuleServices/PipelineRegistry.h>
 
-#include <ORGModuleServices/ShaderCompiler.h>
 #include "TextureStreaming/Streamer.h"
+#include <ORGModuleServices/ShaderCompiler.h>
 
 namespace SceneRenderer
 {
@@ -182,7 +182,7 @@ namespace SceneRenderer
 		std::uint8_t remaining = 0;  // stages not completed when requested
 		std::shared_ptr<P> program;  // shared with the builds made from it
 		bool failed = false;
-		std::string error;  // a failed stage's name and messages; empty when a source is missing
+		std::string error;          // a failed stage's name and messages; empty when a source is missing
 		std::uint8_t onDemand = 0;  // stages no precompile had asked for
 		std::chrono::steady_clock::time_point requested;
 	};
@@ -214,7 +214,6 @@ namespace SceneRenderer
 		const auto* registry = RenderGraphRuntime::PipelineRegistry();
 		return registry ? registry->SourcesGeneration() : 0;
 	}
-
 
 	namespace
 	{
@@ -469,7 +468,9 @@ namespace SceneRenderer
 			// D3D12 with Shader Model 6.8: the vertex stages add SV_StartInstanceLocation to their instance (DCLF_START_INSTANCE below).
 			const bool startInstance = ::RenderGraph::Backend::IsD3D12() && !::RenderGraph::Backend::D3D12InstanceWord();
 			const bool compute = a_stage.foliage == FoliageStage::Pose || a_stage.foliage == FoliageStage::Light;
-			request.target = std::wstring(compute ? L"cs" : a_pixel ? L"ps" : L"vs") + (startInstance ? L"_6_8" : L"_6_6");
+			request.target = std::wstring(compute ? L"cs" : a_pixel ? L"ps" :
+																	  L"vs") +
+			                 (startInstance ? L"_6_8" : L"_6_6");
 			// SPIR-V on Vulkan, DXIL on D3D12.
 			::RenderGraph::ShaderTarget::Apply(request);
 			request.warningsAsErrors = false;
@@ -839,12 +840,13 @@ namespace SceneRenderer
 		if (missing || (utility && utilitySource.empty()) || (drawBuild && drawFamilySources[d].empty()) ||
 			(familyBuild && (pulled ? familyPulledSources[f] : familySources[f]).empty()) || (pulled && !utility && !drawBuild && !familyBuild && pulledSource.empty()))
 			return false;
-		a_out.source = utility ? utilitySource : drawBuild ? drawFamilySources[d] : familyBuild ? (pulled ? familyPulledSources[f] : familySources[f]) :
-		               pulled  ? pulledSource :
-		                         source;
+		a_out.source = utility ? utilitySource : drawBuild ? drawFamilySources[d] :
+		                                     familyBuild   ? (pulled ? familyPulledSources[f] : familySources[f]) :
+		                                     pulled        ? pulledSource :
+		                                                     source;
 		a_out.name = utility ? kUtilitySourcePath : drawBuild ? Extensions::DrawFamilyOf(drawFamily).sourcePath.c_str() :
-		             familyBuild                  ? Extensions::ProgramFamilyOf(family).sourcePath.c_str() :
-		                                            kSourcePath;
+		                                        familyBuild   ? Extensions::ProgramFamilyOf(family).sourcePath.c_str() :
+		                                                        kSourcePath;
 		a_out.pulled = pulled;
 		a_out.family = familyBuild;
 		return true;
@@ -855,7 +857,12 @@ namespace SceneRenderer
 		std::mutex mutex;
 		std::mutex requestMutex;
 		bool started = false;
-		struct Pending { const RE::BSShader* shader; bool pixel; std::uint32_t descriptor; };
+		struct Pending
+		{
+			const RE::BSShader* shader;
+			bool pixel;
+			std::uint32_t descriptor;
+		};
 		std::vector<Pending> pending;
 		// The Utility shader the derived stage batch compiles with, once the engine loaded it. Null before.
 		const RE::BSShader* derivedUtility = nullptr;
@@ -1058,13 +1065,14 @@ namespace SceneRenderer
 		Precompiled result{ .fromStore = true };
 		// Hold CS's bounded compilation worker until this is done. The compiles run on DCLF's pool, which never waits on these.
 		for (const auto* requested : { &stage, &depth, &pulled, &pulledDepthVertex, &merged }) {
-			if (!*requested) continue;
+			if (!*requested)
+				continue;
 			(*requested)->done.wait(false, std::memory_order_acquire);
 			const auto& artifact = *(*requested)->artifact;
 			if (!artifact) {
 				// A failed build is a shader bug, and nothing else draws what needs it.
 				RenderGraph::Fatal("DCLF shaders", fmt::format("ORG precompile {} {} {:08X} failed: {}", type == RE::BSShader::Type::Lighting ? "Lighting" : "Utility",
-						a_pixel ? "PS" : "VS", a_descriptor, artifact.diagnostics.substr(0, 1500)));
+													   a_pixel ? "PS" : "VS", a_descriptor, artifact.diagnostics.substr(0, 1500)));
 			}
 			result.fromStore &= artifact.fromCache;
 		}
@@ -1077,7 +1085,8 @@ namespace SceneRenderer
 		const RE::BSShader* derivedUtility = nullptr;
 		{
 			std::lock_guard lock(stages->mutex);
-			if (stages->started) return;
+			if (stages->started)
+				return;
 			stages->started = true;
 			pending.swap(stages->pending);
 			derivedUtility = stages->derivedUtility;
@@ -1088,8 +1097,11 @@ namespace SceneRenderer
 		auto remaining = std::make_shared<std::atomic<std::size_t>>(pending.size());
 		for (const auto request : pending)
 			SIE::ShaderCache::Instance().RunCompileJob([this, request, remaining] {
-				try { Precompile(*request.shader, request.pixel, request.descriptor); }
-				catch (const std::exception& e) { logger::warn("[DCLF] ORG shader precompile failed: {}", e.what()); }
+				try {
+					Precompile(*request.shader, request.pixel, request.descriptor);
+				} catch (const std::exception& e) {
+					logger::warn("[DCLF] ORG shader precompile failed: {}", e.what());
+				}
 
 				// The last task saves the index and reports the batch's cost.
 				if (remaining->fetch_sub(1) == 1)
@@ -1107,8 +1119,11 @@ namespace SceneRenderer
 			}
 		}
 		SIE::ShaderCache::Instance().RunCompileJob([this, shader = &a_shader, pixel = a_pixel, descriptor = a_descriptor] {
-			try { Precompile(*shader, pixel, descriptor); }
-			catch (const std::exception& e) { logger::warn("[DCLF] ORG shader precompile failed: {}", e.what()); }
+			try {
+				Precompile(*shader, pixel, descriptor);
+			} catch (const std::exception& e) {
+				logger::warn("[DCLF] ORG shader precompile failed: {}", e.what());
+			}
 		});
 	}
 
@@ -1126,8 +1141,11 @@ namespace SceneRenderer
 	void ShaderPrograms::DetachDerivedStages(const RE::BSShader& a_utility)
 	{
 		SIE::ShaderCache::Instance().RunCompileJob([this, utility = &a_utility] {
-			try { RunDerivedStages(*utility); }
-			catch (const std::exception& e) { logger::warn("[DCLF] derived Utility stage batch failed: {}", e.what()); }
+			try {
+				RunDerivedStages(*utility);
+			} catch (const std::exception& e) {
+				logger::warn("[DCLF] derived Utility stage batch failed: {}", e.what());
+			}
 		});
 	}
 
@@ -1376,7 +1394,8 @@ namespace SceneRenderer
 			for (const auto& [bit, artifact] : a_artifacts) {
 				if (!(a_stages & bit))
 					continue;
-				(!*artifact ? failed : artifact->fromCache ? cached : compiled) |= bit;
+				(!*artifact ? failed : artifact->fromCache ? cached :
+															 compiled) |= bit;
 			}
 			const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - a_requested).count();
 			logger::warn("[DCLF] on-demand SPIR-V {} done after {:.0f} ms: compiled now [{}], from the disk cache [{}], failed [{}]", a_what, ms,
@@ -1471,10 +1490,14 @@ namespace SceneRenderer
 	{
 		const auto visit = [&](const StageWaiter& a_waiter, auto&& a_visit) {
 			switch (a_waiter.user) {
-			case StageUser::Shadow: return a_visit(*shadowEntries.find(static_cast<std::uint32_t>(a_waiter.id))->second);
-			case StageUser::Forward: return a_visit(*forwardEntries.find(a_waiter.id)->second);
-			case StageUser::Lighting: return a_visit(*entries.find(a_waiter.id)->second);
-			default: break;
+			case StageUser::Shadow:
+				return a_visit(*shadowEntries.find(static_cast<std::uint32_t>(a_waiter.id))->second);
+			case StageUser::Forward:
+				return a_visit(*forwardEntries.find(a_waiter.id)->second);
+			case StageUser::Lighting:
+				return a_visit(*entries.find(a_waiter.id)->second);
+			default:
+				break;
 			}
 			if (IsDrawFamilyUser(a_waiter.user))
 				return IsDrawFamilyForward(a_waiter.user) ? a_visit(*drawFamilyForwardEntries[DrawFamilyIndexOf(a_waiter.user)]) :
@@ -1513,7 +1536,7 @@ namespace SceneRenderer
 			case StageUser::Forward:
 				FinishEntry(*forwardEntries.find(id)->second, nullptr, laneStats.failed, [&](std::size_t a_stage, const org::services::ShaderArtifact& a_artifact) {
 					return fmt::format("SPIR-V build of the forward {} {} failed:\n{}", fmt::format("Lighting VS {:08X} PS {:08X}", vertex, pixel), a_stage ? "PS" : "VS",
-							a_artifact.diagnostics.substr(0, 1500));
+						a_artifact.diagnostics.substr(0, 1500));
 				});
 				a_finished.forward.push_back(id);
 				continue;
@@ -1530,8 +1553,8 @@ namespace SceneRenderer
 					auto& entry = *familyEntries[f].find(id)->second;
 					FinishEntry(entry, &laneStats.ready, laneStats.failed, [&](std::size_t a_stage, const org::services::ShaderArtifact& a_artifact) {
 						return fmt::format("SPIR-V build of {} {}{} {:08X} failed; its {}:\n{}", family.name, a_stage == 0 || a_stage == 3 ? "VS" : "PS",
-								a_stage >= 3 ? " (pulled)" : "", a_stage == 0 || a_stage == 3 ? vertex : pixel,
-								family.nativeNote, a_artifact.diagnostics.substr(0, 1500));
+							a_stage >= 3 ? " (pulled)" : "", a_stage == 0 || a_stage == 3 ? vertex : pixel,
+							family.nativeNote, a_artifact.diagnostics.substr(0, 1500));
 					});
 					if (entry.program)
 						entry.program->vertexAttributes = entry.stages[0]->vertexAttributes;
@@ -1552,7 +1575,7 @@ namespace SceneRenderer
 				static_assert(std::size(kStages) == kLightingStages);
 				const bool vertexStage = a_stage == 0 || a_stage == 3 || (a_stage >= 6 && a_stage <= 8) || a_stage == 10;
 				return fmt::format("SPIR-V build of Lighting {} {:08X} failed:\n{}", kStages[a_stage], vertexStage ? vertex : pixel,
-						a_artifact.diagnostics.substr(0, 1500));
+					a_artifact.diagnostics.substr(0, 1500));
 			});
 			// DrawPipelines checks the key's vertex layout has these attributes.
 			if (entry.program) {

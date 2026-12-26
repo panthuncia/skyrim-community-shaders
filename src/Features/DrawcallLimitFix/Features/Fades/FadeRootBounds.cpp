@@ -3,17 +3,17 @@
 // A member's placement row is no substitute: a member the walk does not sample, such as a head part under a helmet, has none.
 
 #include "Features/DrawcallLimitFix/Features/Fades/FadeScene.h"
-#include "Utils/Zones.h"
+#include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include "RenderGraph/Async/Lanes.h"
+#include "SceneRenderer/EngineAccess/LiveReads.h"
 #include "SceneRenderer/Extensions/FrameRowSets.h"
 #include "SceneRenderer/Extensions/RootStates.h"
-#include "SceneRenderer/EngineAccess/LiveReads.h"
 #include "SceneRenderer/Gpu/FrameValues.h"
 #include "SceneRenderer/Gpu/ScenePublish.h"
 #include "SceneRenderer/Runtime/KeptState.h"
 #include "SceneRenderer/Scene/FrameView/FrameView.h"
 #include "SceneRenderer/Scene/Model/Tables.h"
-#include "RenderGraph/Async/Lanes.h"
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include "Utils/Zones.h"
 
 #include <algorithm>
 #include <atomic>
@@ -110,9 +110,7 @@ namespace DCLF::Features::Fades
 	void RegisterRootBounds(Api::InstallContext& a_context)
 	{
 		// A bound per listed root.
-		boundsPool = a_context.RegisterFrameRowSet({ .name = "fade-root-bounds", .stride = sizeof(FadeRootBound), .kick = &BoundsKick, .sample = &BoundsSample,
-			.send = &BoundsSend,
-			.require = [](const Api::FrameRowSetRequirements& a_requirements) -> std::uint64_t { return Extensions::RootListOf(a_requirements.tables).Size(); } });
+		boundsPool = a_context.RegisterFrameRowSet({ .name = "fade-root-bounds", .stride = sizeof(FadeRootBound), .kick = &BoundsKick, .sample = &BoundsSample, .send = &BoundsSend, .require = [](const Api::FrameRowSetRequirements& a_requirements) -> std::uint64_t { return Extensions::RootListOf(a_requirements.tables).Size(); } });
 	}
 
 	std::uint32_t RootBoundsIndex()

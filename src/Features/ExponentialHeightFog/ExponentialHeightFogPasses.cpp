@@ -28,6 +28,8 @@ std::uint32_t ExponentialHeightFogPasses::Debug()
 #include <rhi_interop_vulkan.h>
 
 #include "Deferred.h"
+#include "EnginePorts/Targets/TargetRef.h"
+#include "EnginePorts/Tripwire/Tripwire.h"
 #include "Features/CloudShadows.h"
 #include "Features/CloudShadows/CloudShadowsPasses.h"
 #include "Features/ExponentialHeightFog.h"
@@ -39,8 +41,6 @@ std::uint32_t ExponentialHeightFogPasses::Debug()
 #include "Features/PhysicalSky.h"
 #include "Features/PhysicalSky/PhysicalSkyPasses.h"
 #include "Features/PhysicalSky/VolumetricCloudsPasses.h"
-#include "EnginePorts/Targets/TargetRef.h"
-#include "EnginePorts/Tripwire/Tripwire.h"
 #include "Features/Skylighting.h"
 #include "Features/Skylighting/SkylightingPasses.h"
 #include "Features/TerrainBlending/TerrainBlendingPasses.h"
@@ -64,11 +64,11 @@ std::uint32_t ExponentialHeightFogPasses::Debug()
 #include "RenderGraph/SharedConstants.h"
 #include "State.h"
 #include "Utils/D3D.h"
-#include "Utils/Logging.h"
 #include "Utils/Game.h"
+#include "Utils/Logging.h"
 
-#include <Render/PassBuilders.h>
 #include <Render/LatchBlock.h>
+#include <Render/PassBuilders.h>
 #include <RenderPasses/Base/TypedRenderGraphPass.h>
 #include <Resources/Buffers/Buffer.h>
 #include <Resources/ExternalTextureResource.h>
@@ -755,7 +755,7 @@ struct ExponentialHeightFogPasses::Impl
 	RenderGraph::Frame::TemporalHistory nearHistory, farHistory;
 	bool hasDepthHistory = false, hasDepthHistoryFar = false;
 	bool ranLastFrame = false;
-	bool reportedConstants = false;  // the first graph frame's constants are logged once
+	bool reportedConstants = false;             // the first graph frame's constants are logged once
 	const FogState* reportedUnbound = nullptr;  // the last state Commit turned flags off for, logged once each
 	// The versions the last commit read, near then far. Its run's executed callback marks them written (Frame::NoteWritten).
 	// DCLF's draws get a volume only once a run wrote its bound version, so they never read an unwritten one.
@@ -1272,4 +1272,3 @@ std::optional<std::pair<std::uint32_t, std::uint32_t>> ExponentialHeightFogPasse
 		return std::nullopt;
 	return std::pair{ impl->textures->nearVolume.Size().z, impl->textures->farVolume.Size().z };
 }
-

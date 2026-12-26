@@ -1,10 +1,10 @@
 // The index pool that every plain indexed draw binds. It is a copy of the scene's index buffers in one buffer.
 // Covers creation, the update at each commit, and the capacity the producer requires.
 
-#include "SceneRenderer/Gpu/SetupPrograms.h"
-#include "SceneRenderer/Render/Internal.h"
-#include "SceneRenderer/Observe/DrawEvents.h"
 #include "RenderGraph/Fatal.h"
+#include "SceneRenderer/Gpu/SetupPrograms.h"
+#include "SceneRenderer/Observe/DrawEvents.h"
+#include "SceneRenderer/Render/Internal.h"
 
 namespace SceneRenderer
 {
@@ -79,7 +79,7 @@ namespace SceneRenderer
 				const auto copyCount = static_cast<std::uint32_t>(copies.size());
 				if (copyCount > a_capacity)
 					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("the index pool's {} copies past the {} its buffer holds (the requirement missed them)", copyCount,
-						a_capacity));
+																   a_capacity));
 				if (copyCount)
 					a_uploads(a_pool.copies, copies.data(), std::size_t(copyCount) * sizeof(copies[0]), 0);
 				const std::uint32_t dispatch[4] = { std::min(copyCount, kIndexPoolGroupsX), (copyCount + kIndexPoolGroupsX - 1) / kIndexPoolGroupsX, 1, copyCount };

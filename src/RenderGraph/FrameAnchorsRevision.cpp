@@ -7,7 +7,13 @@
 #include "RenderGraph/FrameAnchorsInternal.h"
 #include "RenderGraph/FrameClock.h"
 
+#include "EnginePorts/LoadingScreen/LoadingScreen.h"
+#include "EnginePorts/Targets/EngineTargetSet.h"
+#include "EnginePorts/Tripwire/Tripwire.h"
 #include "Globals.h"
+#include "RenderGraph/BuildManager.h"
+#include "RenderGraph/ExternalWork.h"
+#include "RenderGraph/Fatal.h"
 #include "RenderGraph/Frame/BoundaryCheck.h"
 #include "RenderGraph/Frame/Declare.h"
 #include "RenderGraph/Frame/DeclareRegistration.h"
@@ -18,17 +24,11 @@
 #include "RenderGraph/Frame/RecipeTable.h"
 #include "RenderGraph/Frame/Revision.h"
 #include "RenderGraph/Frame/RevisionRecordings.h"
-#include "EnginePorts/LoadingScreen/LoadingScreen.h"
-#include "RenderGraph/Native/Native.h"
-#include "EnginePorts/Targets/EngineTargetSet.h"
-#include "EnginePorts/Tripwire/Tripwire.h"
-#include "RenderGraph/BuildManager.h"
-#include "RenderGraph/ImageImport.h"
-#include "RenderGraph/ExternalWork.h"
-#include "RenderGraph/Fatal.h"
 #include "RenderGraph/FrameStaging.h"
 #include "RenderGraph/GraphResources.h"
+#include "RenderGraph/ImageImport.h"
 #include "RenderGraph/ImageRegistry.h"
+#include "RenderGraph/Native/Native.h"
 #include "RenderGraph/PublishedResources.h"
 #include "RenderGraph/RenderGraphRuntime.h"
 #include "RenderGraph/RunGate.h"
@@ -57,13 +57,13 @@
 #include <atomic>
 #include <bit>
 #include <chrono>
-#include <thread>
 #include <condition_variable>
 #include <map>
-#include <set>
 #include <mutex>
 #include <optional>
+#include <set>
 #include <source_location>
+#include <thread>
 #include <typeindex>
 
 namespace FrameAnchors
@@ -294,7 +294,7 @@ namespace FrameAnchors
 		std::vector<std::string> labels;
 		for (const auto& member : a_revision.members)
 			labels.emplace_back(member.staged ? fmt::format("{} (build {})", declaredInfo[member.declared].names.label, member.staged) :
-			                                    std::string(declaredInfo[member.declared].names.label));
+												std::string(declaredInfo[member.declared].names.label));
 		return labels;
 	}
 

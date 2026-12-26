@@ -36,7 +36,7 @@ namespace SceneRenderer::Api
 	{
 	public:
 		std::uint32_t frame = 0;
-		const SceneTables* tables = nullptr;         // the frame's installed tables
+		const SceneTables* tables = nullptr;  // the frame's installed tables
 		const PipelineCatalog* catalog = nullptr;
 		// EpochBefore: what the epoch's execution holds until it retires. Null at every other point.
 		std::vector<std::shared_ptr<const void>>* owners = nullptr;
@@ -104,14 +104,14 @@ namespace SceneRenderer::Extensions
 	{
 		bool registered = false;
 		bool forwardDecals = false;
-		std::uint8_t phase = 0;      // the feature's own SetPhase bit
-		std::uint32_t viewBit = 0;   // the feature's own kView* bit
+		std::uint8_t phase = 0;     // the feature's own SetPhase bit
+		std::uint32_t viewBit = 0;  // the feature's own kView* bit
 		Api::ViewMembership membership = Api::ViewMembership::LodTechniques;
 		Api::ViewKeyRule keys;
 		// The shape's string views, and Core's ViewTraits, point into strings owned here.
 		Api::ViewShape shape;
 		std::string name, prefix, blocks, target;
-		std::string pixelDefine;  // keys.pixelDefine, owned
+		std::string pixelDefine;            // keys.pixelDefine, owned
 		std::array<std::string, 5> labels;  // map, tables, latches, blocks, trees
 		Api::ViewShapeLife life = Api::ViewShapeLife::KeepLast;
 		Api::ViewArea area = Api::ViewArea::Target;
@@ -130,8 +130,8 @@ namespace SceneRenderer::Extensions
 		std::array<ViewEntry, kViewSets> views;
 		std::uint32_t count = 0;  // registered sets, from index 0
 		std::uint8_t phases = 0;
-		std::uint8_t rootPhases = 0;    // exclusive phases
-		std::uint8_t lodPhases = 0;     // beside the main phase
+		std::uint8_t rootPhases = 0;  // exclusive phases
+		std::uint8_t lodPhases = 0;   // beside the main phase
 		std::uint32_t viewBits = 0;
 		std::uint32_t rootViewBits = 0;
 		// The CategoryRoot views, in slot order.

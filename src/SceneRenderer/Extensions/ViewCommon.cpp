@@ -1,11 +1,11 @@
 // Both view families' phases and view bits: checked against Core's and each other's, and the table the per-object paths read.
 
 // Internal.h first, because volk must precede every Vulkan header in the translation unit.
-#include "SceneRenderer/Render/Internal.h"
-#include "SceneRenderer/Extensions/ShadowViews.h"
 #include "SceneRenderer/Extensions/ViewCommon.h"
-#include "SceneRenderer/Extensions/Views.h"
 #include "RenderGraph/Fatal.h"
+#include "SceneRenderer/Extensions/ShadowViews.h"
+#include "SceneRenderer/Extensions/Views.h"
+#include "SceneRenderer/Render/Internal.h"
 
 #include <bit>
 
@@ -18,7 +18,7 @@ namespace SceneRenderer::Extensions
 		{
 			if (!std::has_single_bit(static_cast<std::uint32_t>(a_phase)) || (a_phase & a_phases) || !std::has_single_bit(a_viewBit) || (a_viewBit & a_viewBits))
 				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} {} has a set phase ({:#x}) or view bit ({:#x}) that is none, more than one, or Core's or another view's",
-					a_family, a_index, a_phase, a_viewBit));
+															   a_family, a_index, a_phase, a_viewBit));
 			a_phases |= a_phase;
 			a_viewBits |= a_viewBit;
 		}

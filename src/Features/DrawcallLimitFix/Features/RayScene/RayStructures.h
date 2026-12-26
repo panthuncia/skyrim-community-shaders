@@ -111,9 +111,9 @@ namespace DCLF::Features::RayScene
 		std::uint32_t shading = 0;  // the shading rows' descriptor, for a tree without wind of its own yet
 		std::uint32_t tree = 0;     // its wind's entry in the rows, and the listing that must be there
 		std::uint32_t generation = 0;
-		std::uint32_t flags = 0;  // kDeform*
+		std::uint32_t flags = 0;    // kDeform*
 		std::uint32_t results = 0;  // what the weighing found. 0: the job writes the positions.
-		float lowered[4] = {};  // LOD land: the loaded cells' centre and half extents
+		float lowered[4] = {};      // LOD land: the loaded cells' centre and half extents
 	};
 	static_assert(sizeof(DeformJob) == 112);
 	inline constexpr std::uint32_t kDeformLowers = 1u << 0;
@@ -153,7 +153,7 @@ namespace DCLF::Features::RayScene
 		RenderGraph::BufferRef materialRows, animatedRows;  // the installed material rows, and the frame's copy of the animated ones
 		std::uint32_t animatedCount = 0;
 		std::uint32_t fadeRootsIndex = 0, fadeStatesIndex = 0, fadeSeedsIndex = 0;  // the roots' rows, their states as the last frame left them, and what decides new ones. 0: none.
-		std::array<float, 4> fadeEye{};                         // the camera fades are measured from, and its LOD factor
+		std::array<float, 4> fadeEye{};                                             // the camera fades are measured from, and its LOD factor
 
 		std::uint32_t region = ~0u;  // the batch's readback and upload region, or ~0 without a batch
 		std::vector<CompactionRecord> compactions;

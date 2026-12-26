@@ -12,14 +12,14 @@ namespace DCLF::Diagnostics
 	struct Observation
 	{
 		// Parity checks compare a live path against a reference and flag each mismatch with "<-".
-		bool parity = false;          // CS_DCLF_PARITY: set parity, the kept stores against a rebuild, and the mirror's probe every frame
+		bool parity = false;  // CS_DCLF_PARITY: set parity, the kept stores against a rebuild, and the mirror's probe every frame
 
 		// Statistics.
-		bool stats = false;         // CS_DCLF_STATS, the periodic report
-		bool passStats = false;     // CS_DCLF_PASS_STATS, per-pass counts
-		bool profile = false;       // CS_DCLF_PROFILE, scene-phase timings
-		bool releaseGuard = false;  // CS_DCLF_RELEASE_GUARD, engine releases on DCLF's threads
-		bool lifetimeCheck = false; // CS_DCLF_LIFETIME_CHECK, freed addresses remembered for Engine::Lifetime's refusals
+		bool stats = false;          // CS_DCLF_STATS, the periodic report
+		bool passStats = false;      // CS_DCLF_PASS_STATS, per-pass counts
+		bool profile = false;        // CS_DCLF_PROFILE, scene-phase timings
+		bool releaseGuard = false;   // CS_DCLF_RELEASE_GUARD, engine releases on DCLF's threads
+		bool lifetimeCheck = false;  // CS_DCLF_LIFETIME_CHECK, freed addresses remembered for Engine::Lifetime's refusals
 	};
 
 	/** @brief The run's observation, read from the switches on first use. */

@@ -12,9 +12,9 @@
 // Self-contained so features can include it.
 
 // volk must come before every Vulkan header, so Main/Resources.h goes first.
-#include "SceneRenderer/Render/Main/Resources.h"
 #include "SceneRenderer/Render/Epochs/GraphConditions.h"
 #include "SceneRenderer/Render/Epochs/ViewEpoch.h"
+#include "SceneRenderer/Render/Main/Resources.h"
 #include "SceneRenderer/Render/Shadow/ShadowFrame.h"
 
 #include <ORGModuleServices/BuildInputs.h>

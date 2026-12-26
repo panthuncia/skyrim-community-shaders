@@ -67,17 +67,17 @@ DCLF supports SE 1.5.97, AE 1.6.1170 and AE 1.7.104, and does not install on ano
 A **ticket** (`SceneRenderer/Render/FrameTicket.h`) is what the game half of a frame hands to the render half: the frame's globals, the claims, and one-shot inputs.
 `FrameDriver` (`SceneRenderer/Render/FrameDriver.h`) has a function for each point below.
 
-| Point | Thread | What DCLF does |
-| --- | --- | --- |
-| `Main::Update`'s entry | game | Writes back to the engine what it still reads ([below](#mainupdates-entry)) |
-| Game half (`SceneGameStart`, `GameFrameStart`), once per game update | game | Captures the frame's globals, installs the newest publication's claims, starts the frame values' sampling, serves the scene lane's requests for engine reads, makes the ticket |
-| Caster selection (`ShadowCastersSelected`) | game | Lists the frame's shadow views from CS's own light selection |
-| Render half (`SceneRenderStart`, `BeginFrame`), every render | render | Reads only the ticket. Starts the upload of the frame values, checks that this frame's epochs have recordings |
-| `BeforeShadowMaps`, `AfterShadowMaps` | render | Captures the shadow views, then submits the shadow epoch |
-| `DepthCommitted` | render | Submits the depth epoch, with the reflection's faces and first person's depth inside it |
-| `BeforeOpaquePass`, `AfterOpaquePass` | render | Captures the main view, then submits the colour epoch |
-| Water, blended and first-person points | render | Submit the remaining epochs |
-| `BeforePresent`, `EndFrame` | render | Ties every buffer the frame read to its last submission, so that nothing is reused too early |
+| Point                                                                | Thread | What DCLF does                                                                                                                                                                 |
+| -------------------------------------------------------------------- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `Main::Update`'s entry                                               | game   | Writes back to the engine what it still reads ([below](#mainupdates-entry))                                                                                                    |
+| Game half (`SceneGameStart`, `GameFrameStart`), once per game update | game   | Captures the frame's globals, installs the newest publication's claims, starts the frame values' sampling, serves the scene lane's requests for engine reads, makes the ticket |
+| Caster selection (`ShadowCastersSelected`)                           | game   | Lists the frame's shadow views from CS's own light selection                                                                                                                   |
+| Render half (`SceneRenderStart`, `BeginFrame`), every render         | render | Reads only the ticket. Starts the upload of the frame values, checks that this frame's epochs have recordings                                                                  |
+| `BeforeShadowMaps`, `AfterShadowMaps`                                | render | Captures the shadow views, then submits the shadow epoch                                                                                                                       |
+| `DepthCommitted`                                                     | render | Submits the depth epoch, with the reflection's faces and first person's depth inside it                                                                                        |
+| `BeforeOpaquePass`, `AfterOpaquePass`                                | render | Captures the main view, then submits the colour epoch                                                                                                                          |
+| Water, blended and first-person points                               | render | Submit the remaining epochs                                                                                                                                                    |
+| `BeforePresent`, `EndFrame`                                          | render | Ties every buffer the frame read to its last submission, so that nothing is reused too early                                                                                   |
 
 The scene lane and the snapshot builder run beside this, at their own pace. In frames that are not routed to the render thread (menus over the world,
 or with "Multithreaded engine" off), one thread runs both halves in turn (`SceneFrameStart`).
@@ -89,15 +89,15 @@ on to the next.
 
 An **epoch** is a part of the frame that is submitted at once. Epochs, their passes and their order are one table, `Schedule/Frame.cpp`:
 
-| Epoch | Trigger | What it does |
-| --- | --- | --- |
-| `shadow` | `shadow-maps.after` | Writes the frame values, culls and draws every shadow view and occlusion map |
-| `main.depth` | `depth.committed` | Portals, cull, depth draws, depth pyramid, second cull and draws; grass and tree LOD culls; fades, tree wind; the ray scene's builds; visibility readback |
-| `reflection`, `fp.depth` | hosted by `main.depth` | The water reflection's faces, first person's depth |
-| `terrain-vt` | `depth.committed` | Extended Materials' terrain bake |
-| `main.colour` | `opaque.after` | Cull, sort by pipeline, grass and foliage lighting, colour draws |
-| `forward` | `blended.draw` | Blended objects and refraction |
-| `fp.colour` | `fp.colour-render` | First person's colour |
+| Epoch                    | Trigger                | What it does                                                                                                                                              |
+| ------------------------ | ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `shadow`                 | `shadow-maps.after`    | Writes the frame values, culls and draws every shadow view and occlusion map                                                                              |
+| `main.depth`             | `depth.committed`      | Portals, cull, depth draws, depth pyramid, second cull and draws; grass and tree LOD culls; fades, tree wind; the ray scene's builds; visibility readback |
+| `reflection`, `fp.depth` | hosted by `main.depth` | The water reflection's faces, first person's depth                                                                                                        |
+| `terrain-vt`             | `depth.committed`      | Extended Materials' terrain bake                                                                                                                          |
+| `main.colour`            | `opaque.after`         | Cull, sort by pipeline, grass and foliage lighting, colour draws                                                                                          |
+| `forward`                | `blended.draw`         | Blended objects and refraction                                                                                                                            |
+| `fp.colour`              | `fp.colour-render`     | First person's colour                                                                                                                                     |
 
 - **Claims epochs.** The main and forward epochs decide the frame's claims (`EpochDef::claims`): a frame that claims an object must run the epoch
   that draws it.
@@ -144,13 +144,13 @@ written while the load is up.
 
 DCLF starts no threads. Its work runs on CS's shared executor (`RenderGraph/Async/Lanes.h`):
 
-| Lane | Work |
-| --- | --- |
-| Scene lane (serial) | Applies events, updates the tables, publishes |
-| Snapshot builder (serial, on the pool) | Payload buffers and recordings for a publication |
-| Preparation pool | The scene lane's parallel parts, sampling and upload of the frame values, visibility decoding |
-| Engine threads (loaders, physics, animation) | Run the hooked writers, which push events |
-| Render thread | Frame points, commits, submission |
+| Lane                                         | Work                                                                                          |
+| -------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| Scene lane (serial)                          | Applies events, updates the tables, publishes                                                 |
+| Snapshot builder (serial, on the pool)       | Payload buffers and recordings for a publication                                              |
+| Preparation pool                             | The scene lane's parallel parts, sampling and upload of the frame values, visibility decoding |
+| Engine threads (loaders, physics, animation) | Run the hooked writers, which push events                                                     |
+| Render thread                                | Frame points, commits, submission                                                             |
 
 **The state graph** (`SceneRenderer/Runtime/SceneGraph.h`) is where DCLF states "this when that is ready". Four kinds of artifact have producers: a buffer that
 grows (`BufferVersion`), a payload part's next version (`PayloadPart`), and a streamed texture's window and gate (`TextureWindow`, `TextureGate`).
@@ -596,16 +596,16 @@ order can differ from the engine's, which assigns lights by room, so a draw near
 A draw binds nothing. Its push data names its rows, and the rows name textures and samplers by heap index. These are the per-object rows
 (`SceneRenderer/Shading/LightingConstants.h`, read by `package/Shaders/Common/DCLFObjects.hlsli`):
 
-| Register | Row | What |
-| --- | --- | --- |
-| t127 | `BindlessObject`, 64 B | structure only: flags, fade root slot, alpha test reference, palette offsets, extras offset, a feature block |
-| t126 | extras, 16 B rows | static extras: land blend, projected texture parameters |
-| t123 | `BindlessPlacement`, 160 B | FrameValues': World and PreviousWorld, bound, sun entry, forward sort key |
-| t122 | palettes, `float4` rows | FrameValues': a skin's current and previous bones, particles' corners |
-| t121 | `BindlessShading`, 128 B | FrameValues': the values that controllers write, such as material alpha and emittance |
-| t124 | tree wind | [Tree wind on the GPU](#tree-wind-on-the-gpu) |
-| t120, t119 | fade states, fade roots | [Fades on the GPU](#fades-on-the-gpu) |
-| t118 | scene depth for soft effects | |
+| Register   | Row                          | What                                                                                                         |
+| ---------- | ---------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| t127       | `BindlessObject`, 64 B       | structure only: flags, fade root slot, alpha test reference, palette offsets, extras offset, a feature block |
+| t126       | extras, 16 B rows            | static extras: land blend, projected texture parameters                                                      |
+| t123       | `BindlessPlacement`, 160 B   | FrameValues': World and PreviousWorld, bound, sun entry, forward sort key                                    |
+| t122       | palettes, `float4` rows      | FrameValues': a skin's current and previous bones, particles' corners                                        |
+| t121       | `BindlessShading`, 128 B     | FrameValues': the values that controllers write, such as material alpha and emittance                        |
+| t124       | tree wind                    | [Tree wind on the GPU](#tree-wind-on-the-gpu)                                                                |
+| t120, t119 | fade states, fade roots      | [Fades on the GPU](#fades-on-the-gpu)                                                                        |
+| t118       | scene depth for soft effects |                                                                                                              |
 
 Positions in the rows are absolute. The vertex stage subtracts the drawing view's eye, so one set of rows serves every view.
 

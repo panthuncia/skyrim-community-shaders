@@ -2,8 +2,8 @@
 // damage drain; and the install.
 
 #include "Simulation/Lane/Physics.h"
-#include "Snapshot/Holders.h"
 #include "Simulation/Lane/PhysicsInternal.h"
+#include "Snapshot/Holders.h"
 
 #include "Compat/Compat.h"
 #include "Compat/Precision.h"
@@ -30,12 +30,10 @@ namespace Simulation::Physics
 
 		std::mutex g_releaseLock;
 		std::vector<RE::bhkRigidBody*> g_release;
-		[[maybe_unused]] const bool g_physicsHolders = ::Snapshot::Holders::Register({ .name = "Physics.ReleaseQueue", .bound = ::Snapshot::Holders::Bound::Frame,
-			.side = ::Snapshot::Holders::Side::Any,
-			.count = [] {
-				std::scoped_lock lock(g_releaseLock);
-				return ::Snapshot::Holders::Count{ .items = g_release.size() };
-			},
+		[[maybe_unused]] const bool g_physicsHolders = ::Snapshot::Holders::Register({ .name = "Physics.ReleaseQueue", .bound = ::Snapshot::Holders::Bound::Frame, .side = ::Snapshot::Holders::Side::Any, .count = [] {
+																						  std::scoped_lock lock(g_releaseLock);
+																						  return ::Snapshot::Holders::Count{ .items = g_release.size() };
+																					  },
 			.holds = "a rigid body reference a Havok step's apply took, let go on the main thread when no step runs" });
 
 		void ApplySet();

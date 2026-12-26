@@ -1,17 +1,17 @@
 // The CPU-driven pipeline's recorder: one plain indexed draw per resident sequence of a culled batch.
 
 // Main/Resources.h first, because volk must precede every Vulkan header.
-#include "SceneRenderer/Render/Main/Resources.h"
 #include "SceneRenderer/Render/Direct/Recorder.h"
-#include "SceneRenderer/Render/Direct/Cull.h"
+#include "RenderGraph/Backend.h"
+#include "RenderGraph/Fatal.h"
 #include "SceneRenderer/Extensions/DrawFamilies.h"
 #include "SceneRenderer/Gpu/Pipelines/DrawPipelinesRhi.h"
+#include "SceneRenderer/Render/Direct/Cull.h"
+#include "SceneRenderer/Render/Main/Resources.h"
 #include "SceneRenderer/Render/Resources/GpuLayouts.h"
 #include "SceneRenderer/Render/Resources/IndexPool.h"
 #include "SceneRenderer/Scene/Model/Records.h"
 #include "SceneRenderer/Shading/LightingConstants.h"
-#include "RenderGraph/Backend.h"
-#include "RenderGraph/Fatal.h"
 
 #include <rhi.h>
 
@@ -54,10 +54,10 @@ namespace SceneRenderer::Direct
 			const auto& bindings = a_context.bindings;
 			auto& list = a_context.list;
 			const bool shadowLayout = a_context.pass == RecordPass::Shadow || a_context.pass == RecordPass::Refraction;
-			list.BindLayout(a_main                                     ? bindings.main->layout :
-			                a_context.pass == RecordPass::Shadow       ? bindings.shadow->layout :
-			                a_context.pass == RecordPass::Refraction   ? bindings.main->refractionLayout :
-			                                                             bindings.main->zLayout);
+			list.BindLayout(a_main                                   ? bindings.main->layout :
+							a_context.pass == RecordPass::Shadow     ? bindings.shadow->layout :
+							a_context.pass == RecordPass::Refraction ? bindings.main->refractionLayout :
+																	   bindings.main->zLayout);
 			if (shadowLayout)
 				list.PushConstants(rhi::ShaderStage::AllGraphics, 0, kFramePushBinding, 0, kShadowPushWords, bindings.shadowPush.data());
 			else
@@ -463,7 +463,7 @@ namespace SceneRenderer::Direct
 		const auto& bindings = a_context.bindings;
 		if (a_context.pass == RecordPass::Shadow ? !bindings.shadow || !bindings.shadow->valid : !bindings.main || !bindings.main->valid)
 			return false;
-		const rhi::PipelineLayoutHandle layout = a_context.pass == RecordPass::Shadow ? bindings.shadow->layout :
+		const rhi::PipelineLayoutHandle layout = a_context.pass == RecordPass::Shadow     ? bindings.shadow->layout :
 		                                         a_context.pass == RecordPass::Refraction ? bindings.main->refractionLayout :
 		                                                                                    bindings.main->zLayout;
 		if (!layout.valid() || (a_context.pass == RecordPass::Refraction && !bindings.main->refraction.valid()))
@@ -476,8 +476,8 @@ namespace SceneRenderer::Direct
 		// their view pipelines (VUID-vkCmdDrawIndexed-dynamicRenderingUnusedAttachments-08911). D3D12 builds no unpulled pipelines.
 		a_context.pushedColour = !a_context.indirect && !::RenderGraph::Backend::IsD3D12() && bindings.main && bindings.main->layout.valid() &&
 		                         ((a_context.pass == RecordPass::Colour && !DrawsOwnTarget(a_context.view) && a_context.mainTargets &&
-		                              !bindings.main->colour.empty()) ||
-		                          (a_context.pass == RecordPass::Depth && !bindings.offsetDepth && !bindings.main->depth.empty()));
+									  !bindings.main->colour.empty()) ||
+									 (a_context.pass == RecordPass::Depth && !bindings.offsetDepth && !bindings.main->depth.empty()));
 		BindListLayout(a_context, false);
 		a_context.runWordsPushed = false;
 		if (a_context.indirect) {
@@ -512,7 +512,8 @@ namespace SceneRenderer::Direct
 			if (!parts)
 				return 0u;
 			const std::uint32_t flags = FlagsOf(batch, a_lane);
-			return (flags & kLaneTerrainGroup1) ? 1u : (flags & kLaneTerrainGroup2) ? 2u : 0u;
+			return (flags & kLaneTerrainGroup1) ? 1u : (flags & kLaneTerrainGroup2) ? 2u :
+			                                                                          0u;
 		};
 		// Each part's draws are consecutive in the buffer.
 		org::services::IndirectRunCounts<3> counts;
@@ -648,7 +649,8 @@ namespace SceneRenderer::Direct
 
 	void RecordTerrainGroup(RecordContext& a_context, std::uint32_t a_group, std::span<const CulledBatch* const> a_batches)
 	{
-		const std::uint32_t flag = a_group == 1 ? kLaneTerrainGroup1 : a_group == 2 ? kLaneTerrainGroup2 : 0u;
+		const std::uint32_t flag = a_group == 1 ? kLaneTerrainGroup1 : a_group == 2 ? kLaneTerrainGroup2 :
+		                                                                              0u;
 		if (!flag)
 			return;
 		const std::uint32_t before = a_context.drawn;
@@ -702,9 +704,10 @@ namespace SceneRenderer::Direct
 					draw.object = object;
 					// A refraction lane only draws in the refraction pass, which has two pipelines, whatever the list's buckets are.
 					draw.bucket = (FlagsOf(batch, lane) & kLaneRefraction) ? ((FlagsOf(batch, lane) & kLaneRefractionLines) ? 1u : 0u) :
-					              batch.pipelineBucket                   ? batch.pipelineBucket[lane] :
-					                                                       0u;
-					draw.phase = (FlagsOf(batch, lane) & kLaneBlockOutHost) ? 0u : (FlagsOf(batch, lane) & kLaneForwardLast) ? 2u : 1u;
+					              batch.pipelineBucket                     ? batch.pipelineBucket[lane] :
+					                                                         0u;
+					draw.phase = (FlagsOf(batch, lane) & kLaneBlockOutHost) ? 0u : (FlagsOf(batch, lane) & kLaneForwardLast) ? 2u :
+					                                                                                                           1u;
 					const std::uint32_t laneWord = culled->objectWords[k];
 					const std::uint32_t mask = MaskOf(*culled, k);
 					if (object < a_bindings.sortRows.size()) {

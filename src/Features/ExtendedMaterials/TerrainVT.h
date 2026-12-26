@@ -20,7 +20,7 @@ public:
 	static constexpr uint32_t kPageTexels = 128;
 	static constexpr uint32_t kBorder = 8;                              // EM_VT_BORDER: absorbs an 8x anisotropic footprint (EM_VT_MAX_ANISO)
 	static constexpr uint32_t kTileTexels = kPageTexels + 2 * kBorder;  // 144
-	static constexpr uint32_t kTilesX = 64;  // EM_VT_TILES
+	static constexpr uint32_t kTilesX = 64;                             // EM_VT_TILES
 	/// The most rows the pool has (TerrainVTPasses::TileRows). A 1440p view of open terrain requests about 3000 pages.
 	static constexpr uint32_t kTilesY = 64;
 	static constexpr uint32_t kTableSize = 64;
@@ -139,10 +139,10 @@ public:
 	{
 		uint32_t frames = 0, readbacks = 0, requested = 0, taken = 0, allocFailed = 0, lruEvicted = 0, rectEvicted = 0,
 				 allEvicted = 0, entriesCleared = 0, finished = 0, incomplete = 0, skipped = 0, cellChanges = 0, lodUploads = 0;
-		uint32_t pending = 0, tilesUsed = 0, tilesReady = 0;  // at the end of the window
-		std::array<uint32_t, 12> requestedPerMip{};           // last readback, ready pages included
-		uint32_t stagingWaits = 0;                            // lane passes that planned nothing: no staging region was free
-		uint32_t firstShown = 0;                              // finished pages that showed nothing before
+		uint32_t pending = 0, tilesUsed = 0, tilesReady = 0;      // at the end of the window
+		std::array<uint32_t, 12> requestedPerMip{};               // last readback, ready pages included
+		uint32_t stagingWaits = 0;                                // lane passes that planned nothing: no staging region was free
+		uint32_t firstShown = 0;                                  // finished pages that showed nothing before
 		uint32_t blocks = 0, directBlocks = 0, coarseBlocks = 0;  // feedback blocks: all, without a page, with a coarser one
 		// At the end of the window, over the pages first shown and still asked for: from the first request to the bake, milliseconds. And the pool's size.
 		float delayMedian = 0.0f, delayP95 = 0.0f, delayMax = 0.0f;
@@ -200,8 +200,8 @@ private:
 	std::unordered_map<uint64_t, uint32_t> resident;  // page key -> tile index
 	std::vector<Page> pending;                        // requested, not baked, from the latest readback
 	uint32_t readbackSerial = 0;
-	View view;                // the first of the readbacks that share it (SameView)
-	uint32_t viewSerial = 0;  // that readback
+	View view;                                                                  // the first of the readbacks that share it (SameView)
+	uint32_t viewSerial = 0;                                                    // that readback
 	std::unordered_map<uint64_t, std::chrono::steady_clock::time_point> asked;  // pages without a published tile, and when first requested
 	std::vector<float> delays;                                                  // of the window's pages, as delayMedian
 };

@@ -2,10 +2,10 @@
 
 // FrameTicket: what DCLF's frame start took of the game, once per game update, for the render half.
 
+#include "RenderGraph/Frame/Revision.h"
 #include "SceneRenderer/Gpu/FrameValues.h"
 #include "SceneRenderer/Render/FrameDriver.h"
 #include "SceneRenderer/Scene/FrameView/FrameView.h"
-#include "RenderGraph/Frame/Revision.h"
 #include "Snapshot/Holders.h"
 
 #include <array>
@@ -45,7 +45,7 @@ namespace SceneRenderer
 		bool utilityShader = false;     // the engine's utility shader exists (its shadow techniques)
 		std::shared_ptr<const FrameGlobals> globals;
 		std::shared_ptr<const LatePoses::FramePlan> latePlan;  // every render of the ticket uses it
-		std::uint64_t valuesSample = 0;  // the newest frame values sampling job at its game half: its renders upload no later ticket's rows
+		std::uint64_t valuesSample = 0;                        // the newest frame values sampling job at its game half: its renders upload no later ticket's rows
 		// The features' values (RegisterTicketPart). Mutable for TicketSuperseded's folds, on the game thread before the publish.
 		mutable std::array<std::shared_ptr<const void>, kTicketParts> parts;
 		// Native's routed updates: the scene fragment the game half took out of the post and installed the claims of. The ticket's first

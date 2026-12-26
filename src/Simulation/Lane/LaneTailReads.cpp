@@ -105,11 +105,11 @@ namespace Simulation::Lane
 				c.insert(c.end(), { 0x74, 0x00 });              // je global
 				const auto je1 = c.size() - 1;
 				c.insert(c.end(), { 0x65, 0x8B, 0x04, 0x25, 0x48, 0x00, 0x00, 0x00 });  // mov eax, gs:[0x48]: the thread's id
-				c.insert(c.end(), { 0x3B, 0x01 });                                    // cmp eax, [rcx]
-				c.insert(c.end(), { 0x74, 0x00 });                                    // je global
+				c.insert(c.end(), { 0x3B, 0x01 });                                      // cmp eax, [rcx]
+				c.insert(c.end(), { 0x74, 0x00 });                                      // je global
 				const auto je2 = c.size() - 1;
 				c.insert(c.end(), { 0x48, 0x8D, 0x41, static_cast<std::uint8_t>(8 + 4 * a_copy) });  // lea rax, [rcx+copy]
-				c.insert(c.end(), { 0xEB, 0x00 });                                                    // jmp load
+				c.insert(c.end(), { 0xEB, 0x00 });                                                   // jmp load
 				const auto jmp = c.size() - 1;
 				const auto global = c.size();
 				c.insert(c.end(), { 0x48, 0xB8 });  // mov rax, &global
@@ -120,8 +120,8 @@ namespace Simulation::Lane
 				if (rex)
 					c.push_back(b[1]);
 				c.insert(c.end(), { 0x0F, opcode, static_cast<std::uint8_t>(modrm & 0x38) });  // movss or subss xmmN, [rax]
-				c.insert(c.end(), { 0x59, 0x58 });                                          // pop rcx; pop rax
-				c.insert(c.end(), { 0xFF, 0x25, 0x00, 0x00, 0x00, 0x00 });                  // jmp [rip]
+				c.insert(c.end(), { 0x59, 0x58 });                                             // pop rcx; pop rax
+				c.insert(c.end(), { 0xFF, 0x25, 0x00, 0x00, 0x00, 0x00 });                     // jmp [rip]
 				imm64(a_site + a_length);
 				c[je1] = static_cast<std::uint8_t>(global - (je1 + 1));
 				c[je2] = static_cast<std::uint8_t>(global - (je2 + 1));

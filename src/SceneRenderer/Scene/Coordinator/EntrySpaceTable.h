@@ -11,8 +11,8 @@
 #include <tuple>
 #include <vector>
 
-#include "SceneRenderer/Scene/EntrySpace.h"
 #include "SceneRenderer/Runtime/KeptState.h"
+#include "SceneRenderer/Scene/EntrySpace.h"
 
 #include <ORGModuleServices/Async/ReplayPool.h>
 
@@ -58,17 +58,17 @@ namespace SceneRenderer::Scene
 		// Reset invalidates it, so every reader is brought up whole.
 		EventLog<std::uint32_t> log;
 		std::uint64_t logId = NextLogId();
-		std::uint64_t published = 0;  // log's end at the last publication (the next run starts there)
-		std::shared_ptr<const EntrySpaceChanges> changes;  // the last publication's
-		std::shared_ptr<const EntrySpace> last;        // the last publication (parity's reference; the coordinator holds it too)
-		std::vector<std::uint8_t> marks;  // per index, Publish's scratch
-		bool changed = true;                              // an index moved since the last snapshot
-		std::uint64_t entriesWritten = 0, snapshots = 0;  // since the last report
-		std::uint64_t rowsTakenBack = 0;  // since the last report: entries written again for a geometry another let go of (released)
+		std::uint64_t published = 0;                           // log's end at the last publication (the next run starts there)
+		std::shared_ptr<const EntrySpaceChanges> changes;      // the last publication's
+		std::shared_ptr<const EntrySpace> last;                // the last publication (parity's reference; the coordinator holds it too)
+		std::vector<std::uint8_t> marks;                       // per index, Publish's scratch
+		bool changed = true;                                   // an index moved since the last snapshot
+		std::uint64_t entriesWritten = 0, snapshots = 0;       // since the last report
+		std::uint64_t rowsTakenBack = 0;                       // since the last report: entries written again for a geometry another let go of (released)
 		std::uint64_t entriesCaughtUp = 0, wholeCatchUps = 0;  // since the last report: indices a snapshot was brought up at; snapshots brought up index by index
 		std::uint64_t entriesKept = 0, spareCatchUps = 0, spareEntries = 0, sparesRunByLane = 0, sparesWaited = 0, poolGrowths = 0;
-		std::uint64_t poolTrimmed = 0;  // since the last report: free snapshots let go of past kFreeSpares (TrimPool)
-		std::vector<std::uint8_t> setKept;        // per position, Set's scratch
+		std::uint64_t poolTrimmed = 0;           // since the last report: free snapshots let go of past kFreeSpares (TrimPool)
+		std::vector<std::uint8_t> setKept;       // per position, Set's scratch
 		std::vector<std::uint32_t> setPrevious;  // Set's scratch: the entry's geometries before
 		// A geometry moved between entries in one update may be skipped by the new entry's Set. The caller writes that entry again.
 		std::vector<const RE::BSGeometry*> released;

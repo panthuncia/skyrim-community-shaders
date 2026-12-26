@@ -1,13 +1,13 @@
 // Fades' CS_DCLF_STATS report lines: the fade roots, the write-back and the fade writers.
 
-#include "Features/DrawcallLimitFix/Features/Fades/FadeScene.h"
-#include "Features/DrawcallLimitFix/Features/Fades/FadeRoots.h"
-#include "Features/DrawcallLimitFix/Features/Fades/FadeWriters.h"
 #include "Features/DrawcallLimitFix/Features/Fades/Diagnostics/FadeDiagnostics.h"
+#include "Features/DrawcallLimitFix/Features/Fades/FadeRoots.h"
+#include "Features/DrawcallLimitFix/Features/Fades/FadeScene.h"
+#include "Features/DrawcallLimitFix/Features/Fades/FadeWriters.h"
+#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "SceneRenderer/Render/IndirectDraws.h"
 #include "SceneRenderer/Scene/FrameView/FrameView.h"
 #include "SceneRenderer/Scene/Model/Tables.h"
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 
 #include <algorithm>
 #include <string>
@@ -54,8 +54,9 @@ namespace DCLF::Features::Fades
 			const auto c = TakeFadeWriterCounts();
 			if (!c.gateSkipped && !c.onVisibleSkipped)
 				return;
-			a_text += fmt::format("[DCLF] fade writers (T7b4; T7f: every listed root): {} fade updates of the animation gate skipped on roots DCLF writes, {} OnVisible fade steps "
-								  "skipped ({} roots in the set)\n",
+			a_text += fmt::format(
+				"[DCLF] fade writers (T7b4; T7f: every listed root): {} fade updates of the animation gate skipped on roots DCLF writes, {} OnVisible fade steps "
+				"skipped ({} roots in the set)\n",
 				c.gateSkipped, c.onVisibleSkipped, c.roots);
 		}
 	}

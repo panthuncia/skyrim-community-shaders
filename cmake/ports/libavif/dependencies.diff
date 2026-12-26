@@ -9,9 +9,9 @@ index a28e6c3..aaeb5d2 100644
 +    set(AVIF_PKG_CONFIG_EXTRA_REQUIRES_PRIVATE "${AVIF_PKG_CONFIG_EXTRA_REQUIRES_PRIVATE} libjpeg")
      set(AVIF_LIB_USE_CXX ON)
  endif(AVIF_LIBYUV_ENABLED)
- 
+
 @@ -849,13 +850,38 @@ if(NOT SKIP_INSTALL_LIBRARIES AND NOT SKIP_INSTALL_ALL)
- 
+
      # Enable CMake configs in VCPKG mode
      if(BUILD_SHARED_LIBS OR VCPKG_TARGET_TRIPLET)
 -        install(EXPORT ${PROJECT_NAME}-config DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/${PROJECT_NAME})
@@ -40,7 +40,7 @@ index a28e6c3..aaeb5d2 100644
 +${avif_find_dependencies}
 +include(\"\${CMAKE_CURRENT_LIST_DIR}/${PROJECT_NAME}-targets.cmake\")
 +")
- 
+
          include(CMakePackageConfigHelpers)
          write_basic_package_version_file(
              ${PROJECT_NAME}-config-version.cmake VERSION ${PROJECT_VERSION} COMPATIBILITY SameMajorVersion

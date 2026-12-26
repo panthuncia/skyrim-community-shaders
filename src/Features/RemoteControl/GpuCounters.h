@@ -53,8 +53,8 @@ namespace GpuCounters
 		std::vector<MetricRequest> metrics;  // empty: DefaultMetrics()
 		// Range names to measure; a trailing '*' matches every name with that prefix. Empty: every range.
 		std::vector<std::string> ranges;
-		std::uint32_t samples = 1;        // frames' worth of counters to collect, one after another
-		std::uint32_t delayFrames = 0;    // frames to wait before the first pass
+		std::uint32_t samples = 1;      // frames' worth of counters to collect, one after another
+		std::uint32_t delayFrames = 0;  // frames to wait before the first pass
 	};
 
 	/// A counter the GPU has, as its driver describes it.
