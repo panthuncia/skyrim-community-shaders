@@ -29,6 +29,7 @@ namespace TextureViewer
 		std::uint32_t channel = 0;                 // 0 for RGB, then R, G, B, A
 		bool densityWeighted = false;              // G, B and A are stored multiplied by R
 		std::array<float, 2> range{ 0.0f, 1.0f };  // the values shown black and white
+		bool smooth = false;                       // filter between texels, for a picture. Flat textures only, in a format that can be filtered
 	};
 
 	/** @brief Before the ImGui client is declared. Declares the image and the client. */

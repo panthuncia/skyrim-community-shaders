@@ -34,8 +34,8 @@ namespace TextureViewer
 		namespace RF = RenderGraph::Frame;
 
 		constexpr auto kAnchor = FrameAnchors::Anchor::Overlay;
-		// The viewer, and the weather maps the Physical Sky page and the CS Editor may show at once.
-		constexpr std::size_t kMaxImages = 4;
+		// The viewer, the CS Editor's viewport, and the weather maps the Physical Sky page and the CS Editor may show at once.
+		constexpr std::size_t kMaxImages = 5;
 		constexpr std::uint32_t kTile = 2048;
 		constexpr std::string_view kImageName = "TextureViewer::Image";
 
@@ -314,7 +314,7 @@ namespace TextureViewer
 		const float low = std::isfinite(a_view.range[0]) ? a_view.range[0] : 0.0f;
 		const float high = std::isfinite(a_view.range[1]) ? a_view.range[1] : low + 1.0f;
 		const Request request{ .source = { a_texture, shape->kind, shape->integer },
-			.constants = { .tile = { static_cast<std::uint32_t>(tile) * kTile, tileWidth, tileHeight, 0 },
+			.constants = { .tile = { static_cast<std::uint32_t>(tile) * kTile, tileWidth, tileHeight, a_view.smooth && shape->kind == Kind::Flat ? 1u : 0u },
 				.source = { mip, (std::min)(a_view.slice, shape->slices - 1), a_view.channel, a_view.densityWeighted ? 1u : 0u },
 				.range = { low, high, 0.0f, 0.0f } } };
 		QueueProgram(request.source);

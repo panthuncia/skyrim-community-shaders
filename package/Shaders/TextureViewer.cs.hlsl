@@ -1,4 +1,4 @@
-// The menu's texture viewer: one mip and slice of a texture, nearest texel, onto a tile of the image ImGui draws (TextureViewer.cpp).
+// The menu's texture viewer: one mip and slice of a texture, nearest texel or filtered, onto a tile of the image ImGui draws (TextureViewer.cpp).
 // ARRAY, VOLUME, CUBE: what the source is, or a 2D texture without them.
 // INTEGER: for an integer format.
 
@@ -22,7 +22,7 @@
 
 struct ViewConstants
 {
-	uint4 Tile;    // the tile's left edge in the output, its width and height
+	uint4 Tile;    // the tile's left edge in the output, its width and height, 1 to filter a 2D texture
 	uint4 Source;  // mip, slice (an array's, a volume's or a cube's face), channel (0 for RGB, then R, G, B, A), 1 to divide GBA by R
 	float4 Range;  // the values shown black and white
 };
@@ -76,6 +76,10 @@ float3 FaceDirection(uint face, float2 at)
 	float4 value = float4(SourceTexture.Load(int4(texel, slice, mip)));
 #	else
 	float4 value = float4(SourceTexture.Load(int3(texel, mip)));
+#		if !defined(INTEGER)
+	if (View.Tile.w != 0)
+		value = SourceTexture.SampleLevel(LinearSampler, uv, mip);
+#		endif
 #	endif
 #endif
 	if (View.Source.w != 0)
