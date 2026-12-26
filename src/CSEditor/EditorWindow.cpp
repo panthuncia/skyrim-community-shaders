@@ -1489,7 +1489,6 @@ void EditorWindow::UpdateOpenState()
 	if (open && !wasOpen) {
 		widgetsHidden = false;
 		widgetsFade = 1.0f;
-		HideGameMenus();
 		overlayWeatherLockPending = true;
 		Effects11Editor::GetSingleton().Close();  // Restores the menu first so returnToMenu below records it.
 		returnToMenu = globals::menu->IsOpen();
@@ -1505,10 +1504,12 @@ void EditorWindow::UpdateOpenState()
 		if (std::exchange(returnToMenu, false))
 			globals::menu->Open();
 		overlayWeatherLockPending = false;
-		if (weatherLockedByOverlay) {
-			UnlockWeather();
-			weatherLockedByOverlay = false;
-		} else if (auto* locked = GetLockedWeather(); locked && IsWeatherLocked()) {
+		// Unlocked on the game thread, after a lock attempt that is still queued or running there.
+		GameThread::Write(GameWrite::kEditorOverlayWeatherLock, [this] {
+			if (weatherLockedByOverlay.exchange(false))
+				UnlockWeather();
+		});
+		if (auto* locked = GetLockedWeather(); locked && IsWeatherLockedByUser()) {
 			const char* name = locked->GetFormEditorID();
 			const std::string weatherName = name && *name ? name : T(TKEY("unknown"), "Unknown");
 			ShowNotification(
@@ -1539,16 +1540,14 @@ void EditorWindow::UpdateOpenState()
 
 void EditorWindow::Draw()
 {
-	if (open)
+	if (open) {
 		lightEditor.GatherLights();
-
-	// Keep background blur in sync when HDR toggles while the editor stays open
-	{
-		static bool prevViewportActive = false;
-		const bool viewportActive = IsViewportActive();
-		if (viewportActive != prevViewportActive) {
-			prevViewportActive = viewportActive;
-		}
+		// The viewport blur reads the live back buffer, which stops updating while game menus are hidden. The viewport setting and HDR
+		// can change while the editor is open.
+		if (IsViewportActive())
+			ShowGameMenus();
+		else
+			HideGameMenus();
 	}
 
 	if (!IsViewportActive()) {
@@ -2646,10 +2645,6 @@ void EditorWindow::WarnOpeningBlocked()
 void EditorWindow::HideGameMenus()
 {
 	if (gameMenusHidden)
-		return;
-
-	// The viewport blur reads the live back buffer, which stops updating while game menus are hidden.
-	if (IsViewportActive())
 		return;
 
 	gameMenusHidden = true;
