@@ -158,4 +158,5 @@ private:
 	std::uint64_t laneWorld = 0;
 	std::vector<TerrainVTBake::GraphQuad> quads;
 	std::chrono::steady_clock::time_point windowStart{};
+	bool reported = false;  // the last window's line was logged with bakes in it
 };

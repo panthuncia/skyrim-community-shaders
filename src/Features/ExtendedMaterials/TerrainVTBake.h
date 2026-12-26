@@ -37,7 +37,7 @@ public:
 	 * @param landCells The absolute cells of the TES grid that are attached and have land.
 	 * @param contentKey Anything that changes what a page holds (blend settings); a change evicts every page.
 	 */
-	std::vector<TerrainVT::Page> TakeGraphPages(TerrainVT& terrainVT, float2 eye, const std::vector<std::pair<int32_t, int32_t>>& landCells, uint64_t contentKey);
+	std::vector<TerrainVT::Page> TakeGraphPages(TerrainVT& terrainVT, const std::vector<std::pair<int32_t, int32_t>>& landCells, uint64_t contentKey);
 
 	/**
 	 * @brief The loaded quads the installed land draws hold, once they moved. A quad that came or went, or whose version changed, as

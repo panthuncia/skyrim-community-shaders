@@ -36,8 +36,9 @@ public:
 	static constexpr uint32_t kEvictAge = 16;
 	static constexpr uint32_t kFeedbackDownscale = 8;
 
-	/// Request buffer layout in uints: 8 header, kMips x 128 bitmap words, kMips x int2 window origins.
-	static constexpr uint32_t kHeaderUints = 8;
+	/// Request buffer layout in uints: 16 header (the last 8 its view, from kViewOffset), kMips x 128 bitmap words, kMips x int2 window origins.
+	static constexpr uint32_t kHeaderUints = 16;
+	static constexpr uint32_t kViewOffset = 8;
 	static constexpr uint32_t kBitmapUints = kTableSize * kTableSize / 32;
 	static constexpr uint32_t kOriginsOffset = kHeaderUints + kMips * kBitmapUints;
 	static constexpr uint32_t kRequestUints = kOriginsOffset + kMips * 2;
@@ -87,11 +88,10 @@ public:
 	bool Enabled() const { return enabled; }
 
 	/**
-	 * @brief Pages to bake this frame, coarse mips first then nearest the camera, within the frame's bake
-	 * budget. Their tiles are reserved. A page `bakeable` refuses stays requested without taking budget or a
-	 * tile, and returns on a later frame; selection stops when no tile can be freed.
+	 * @brief Pages to bake this frame, best Rank first, within the frame's bake budget. Their tiles are reserved. A page `bakeable`
+	 * refuses stays requested without taking budget or a tile, and returns on a later frame. So does one that no tile can be freed for.
 	 */
-	std::vector<Page> TakeBakes(float2 eye, const std::function<bool(const Page&)>& bakeable);
+	std::vector<Page> TakeBakes(const std::function<bool(const Page&)>& bakeable);
 
 	/**
 	 * @brief Notes a baked page as published: the run that baked it encoded its tile and uploaded its page-table entry (ORGTerrainVT).
@@ -144,7 +144,7 @@ public:
 		uint32_t stagingWaits = 0;                            // lane passes that planned nothing: no staging region was free
 		uint32_t firstShown = 0;                              // finished pages that showed nothing before
 		uint32_t blocks = 0, directBlocks = 0, coarseBlocks = 0;  // feedback blocks: all, without a page, with a coarser one
-		// At the end of the window, over its firstShown: from the first request to the bake, milliseconds. And the pool's size.
+		// At the end of the window, over the pages first shown and still asked for: from the first request to the bake, milliseconds. And the pool's size.
 		float delayMedian = 0.0f, delayP95 = 0.0f, delayMax = 0.0f;
 		uint32_t tileCount = 0;
 	} counters, shown;
@@ -158,14 +158,34 @@ private:
 		uint32_t lastRequested = 0;
 	};
 
+	/// The view a readback's requests were marked from.
+	struct View
+	{
+		float3 eye{};
+		float3 forward{};
+		float zoom = 0.0f;
+	};
+	/** @brief Whether two views ask for the same pages, but for the feedback's flicker. */
+	static bool SameView(const View& a_first, const View& a_second);
+
 	static uint64_t Key(uint32_t mip, int32_t x, int32_t y);
+	/**
+	 * @brief How much a page matters to `view`, lower first: its distance in page sides. So the pages covering the most screen come
+	 * first, and a coarse page before the fine ones over the same ground, which show it until they are baked.
+	 */
+	double Rank(const Page& page) const;
 	uint32_t* TableEntry(const Page& page);
 
 	/** @brief Frees a tile: clears its page-table entry when it still points there. */
 	void Evict(uint32_t tileIndex);
 
-	/** @brief A free tile, or the oldest not requested in the last kEvictAge readbacks; -1 if none. */
-	int32_t AllocateTile();
+	/**
+	 * @brief A tile for `page`: a free one, else the one longest unrequested, if for kEvictAge readbacks and never from this view, else
+	 * the one whose page ranks last, if behind `page`. -1 if none.
+	 * A view can ask for more pages than there are tiles. Within one view a tile only ever goes to a page that ranks better, so the
+	 * exchange ends, and the pages left over show coarser ones.
+	 */
+	int32_t AllocateTile(const Page& page);
 
 	/** @brief Writes the dirty page-table mips. */
 	void UploadPageTable();
@@ -180,6 +200,8 @@ private:
 	std::unordered_map<uint64_t, uint32_t> resident;  // page key -> tile index
 	std::vector<Page> pending;                        // requested, not baked, from the latest readback
 	uint32_t readbackSerial = 0;
+	View view;                // the first of the readbacks that share it (SameView)
+	uint32_t viewSerial = 0;  // that readback
 	std::unordered_map<uint64_t, std::chrono::steady_clock::time_point> asked;  // pages without a published tile, and when first requested
-	std::vector<float> delays;                                                  // of the window's firstShown
+	std::vector<float> delays;                                                  // of the window's pages, as delayMedian
 };

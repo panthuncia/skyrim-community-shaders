@@ -231,7 +231,7 @@ void TerrainPages::Run()
 	auto next = std::make_unique<Plan>();
 	next->world = laneWorld;
 	if (state.pages && state.view.worldSpace)
-		for (const auto& page : bake.TakeGraphPages(residency, float2(state.view.eye.x, state.view.eye.y), state.landCells, state.contentKey)) {
+		for (const auto& page : bake.TakeGraphPages(residency, state.landCells, state.contentKey)) {
 			auto rect = page.RectWithBorder();
 			if (state.broken && ((page.x + page.y) & 3) == 0) {
 				rect.minX += kBrokenShift;
@@ -260,8 +260,10 @@ void TerrainPages::Report()
 	residency.CloseWindow();
 	const auto& k = residency.shown;
 	windows.Post(std::make_unique<TerrainVT::Counters>(k));
-	if (k.finished + k.incomplete)
-		logger::info("[Extended Materials] terrain pages: {} asked for now, {} waiting; {} baked, {} of them again, {} without all their land, over {} passes; first shown after {:.0f} ms (median), {:.0f} ms (95%), {:.0f} ms (longest); {} of {} tiles, {} not found; {:.2f}% of the view blends its layers itself, {:.1f}% shows a coarser page; {} passes had no free staging",
-			k.requested, k.pending, k.finished + k.incomplete, k.finished + k.incomplete - k.firstShown, k.incomplete, k.frames, k.delayMedian, k.delayP95, k.delayMax, k.tilesUsed, k.tileCount, k.allocFailed,
+	// A line per window with bakes, and one for the first window without, which says that the pages have settled.
+	const bool baked = k.finished + k.incomplete != 0;
+	if (std::exchange(reported, baked) || baked)
+		logger::info("[Extended Materials] terrain pages: {} asked for now, {} waiting; {} baked, {} of them again, {} without all their land, over {} passes; first shown after {:.0f} ms (median), {:.0f} ms (95%), {:.0f} ms (longest); {} of {} tiles, {} taken from other pages, {} not found; {:.2f}% of the view blends its layers itself, {:.1f}% shows a coarser page; {} passes had no free staging",
+			k.requested, k.pending, k.finished + k.incomplete, k.finished + k.incomplete - k.firstShown, k.incomplete, k.frames, k.delayMedian, k.delayP95, k.delayMax, k.tilesUsed, k.tileCount, k.lruEvicted, k.allocFailed,
 			k.blocks ? 100.0 * k.directBlocks / k.blocks : 0.0, k.blocks ? 100.0 * k.coarseBlocks / k.blocks : 0.0, k.stagingWaits);
 }

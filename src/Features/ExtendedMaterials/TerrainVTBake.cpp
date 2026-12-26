@@ -75,7 +75,7 @@ bool TerrainVTBake::PassesCoverPage(const TerrainVT::Page& page, const std::unor
 	return true;
 }
 
-std::vector<TerrainVT::Page> TerrainVTBake::TakeGraphPages(TerrainVT& terrainVT, float2 eye, const std::vector<std::pair<int32_t, int32_t>>& landCells,
+std::vector<TerrainVT::Page> TerrainVTBake::TakeGraphPages(TerrainVT& terrainVT, const std::vector<std::pair<int32_t, int32_t>>& landCells,
 	uint64_t contentKey)
 {
 	if (!terrainVT.Enabled())
@@ -85,7 +85,7 @@ std::vector<TerrainVT::Page> TerrainVTBake::TakeGraphPages(TerrainVT& terrainVT,
 		bakedContentKey = contentKey;
 		terrainVT.InvalidateAll();
 	}
-	return terrainVT.TakeBakes(eye, [&](const TerrainVT::Page& page) { return GraphBakeOf(terrainVT, page, true) != GraphBake::Wait; });
+	return terrainVT.TakeBakes([&](const TerrainVT::Page& page) { return GraphBakeOf(terrainVT, page, true) != GraphBake::Wait; });
 }
 
 void TerrainVTBake::MarkChanged(TerrainVT& terrainVT, const QuadVersions& a_before, const QuadVersions& a_now)
