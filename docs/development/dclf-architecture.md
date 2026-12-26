@@ -2998,9 +2998,9 @@ keeps on the node. One hidden without a visible full tree leaves a hole.
 
 Dense grass is bound by its vertices, so the main view runs them once (`Features/Grass/`, `package/Shaders/RunGrass.hlsl`).
 
--   **The Z-prepass writes IDs.** Grass's depth draws write `cs.dclf.grass-ids` (R32G32_UINT, one texel in interiors) with their depth,
-    in a raster pass of their own after the bucket draws, which stay depth-only: x is the instance slot + 1, 0 where no grass is, and y
-    the triangle's lead. Phase one clears the target, phase two loads it.
+-   **The Z-prepass writes IDs.** Grass's depth draws write `cs.dclf.draw-ids` (R32G32_UINT, one texel in interiors; `DrawIds.h`) with
+    their depth, in a raster pass after the bucket draws, which stay depth-only: x is the instance slot + 1, 0 where nothing with an ID
+    is, and y the triangle's lead. Foliage writes the same target (below), with bit 31 of x. Phase one clears the target, phase two loads it.
 -   **The lead names the triangle.** A flat value comes from a triangle's first vertex, so `GrassIndicesCS` gives each triangle of a
     mesh a first index that no other triangle of the mesh starts with: it rotates the triangle to a vertex that is still free, or else
     starts it with a copy of its first vertex, an index past the mesh's vertices. The words behind the mesh's indices in the arena give
@@ -3021,6 +3021,44 @@ Dense grass is bound by its vertices, so the main view runs them once (`Features
     snapping. What is closer than that belongs to an object whose EQUAL colour draw comes after the resolve and covers it.
 -   A draw family takes this path with `DrawFamilyBuild::VisibilityThenResolve`, `main.target` (the ID texture) and a resolve pass of its
     own. The CPU-driven pipeline draws the IDs after its depth pass and runs the same resolve.
+
+#### Foliage: trees lit from IDs
+
+The main view's trees overlap themselves many times, and their raster colour draws run every vertex again and shade 2x2 quads of small
+triangles. So their pixels are lit once each, in compute, from the IDs the Z-prepass writes (`Features/Foliage/`,
+`Gpu/Pipelines/FoliageVisibility.h`, `package/Shaders/SceneRenderer/FoliageVisibility.hlsli`).
+
+-   **Which draws.** Opaque alpha-tested `TREE_ANIM` Lighting programs of the main range (`FoliageVisibility::KeyDrawsIds`). Trunks and
+    other trees without an alpha test, projected and PBR materials, decals, terrain and the forward family are drawn as before. So is
+    everything in other views (shadows, reflections, first person, menus), and in interiors, whose main view is drawn CPU-driven.
+-   **Which devices.** The device needs shader barycentrics, for the triangle's corners in the pixel stage, typed stores to each of the
+    main targets' formats, counted indirect draws and the unified descriptor heap. That is decided once, when the engine's targets are
+    declared, and logged (`[DCLF] foliage visibility`). On any other device, and with `CS_DCLF_FOLIAGE_VISBUF=0`, trees are drawn as every
+    other object and none of the path's stages, pipelines, passes or buffers are made. A stage or pipeline that fails to build on a device
+    with the features is an error of the key, never a reason to draw it the old way.
+-   **The IDs.** Four variants of the Lighting program are the path's (`ShaderPrograms::FoliageStage`). The ID stages are the pulled
+    depth stages with an output more: a word of the draw's number and the vertex index, flat, which the pixel stage reads at each corner
+    (`GetAttributeAtVertex`). x holds bit 31, the number and the first vertex, y the other two. A program joins the scene only with all four.
+-   **Leaf faces at one place.** The ID stages test LESS_EQUAL where the depth stages test LESS: of two faces at the same depth the colour
+    draw's EQUAL shows the last, so the ID kept is that one's.
+-   **The numbers.** BuildDraws numbers an object's draws in the depth phases and starts a record for each, 32,768 in all, with room for
+    its posed vertices (`kPoseGroups`, 2 million vertices). Room is taken before anything is known to show, since a draw that is left out
+    of the raster draws must be lit. An object that finds no room is drawn as before (`foliage IDs: ... for want of room` in the log). The colour
+    segment finds the record again, puts the draw's rows in it, and leaves the draw out of the raster draws. A record that names another
+    object is an earlier frame's.
+-   **The passes** (before `main-view.colour`). `foliage.lists` (`FoliageListsCS.hlsl`) counts the pixels of each list, a set of
+    draws with the same main bucket and rows, gives the lists ranges and scatters the pixels into them. A lighting group is 64 pixels of
+    one list, so its rows and texture handles are uniform. `foliage.pose` runs the vertex stage's code once for each vertex buffer with a
+    visible pixel: now, in the frame before, and the axes. `foliage.light` runs the pixel stage's code. Both are one indirect dispatch per
+    main bucket.
+-   **Derivatives** are analytic: the differences a 2x2 quad of the triangle's own draw would have. The alpha isn't tested again. With a
+    temporal upscaler the raster draws bias their mip level and the compute passes scale the derivatives by it. The hardware does not
+    filter the two quite alike, so a few percent of the pixels of near leaves then differ a little. Without the bias they agree.
+-   **A stale ID is caught by depth,** as for grass, and the lighting runs before the colour draws for the same reason.
+-   **The check** (`CS_DCLF_FOLIAGE_CHECK=1`, cs-test's `foliage-check`) draws the trees as before too, and after the colour draws compares
+    what the lighting would write with what they wrote. The log gives the pixels outside the triangle their ID names, and the differences
+    per target. Terrain that blends over a tree's foot is in what the raster drew and not in what the lighting would write, so those pixels
+    differ in every target.
 
 #### LOD gates: the scene side
 
