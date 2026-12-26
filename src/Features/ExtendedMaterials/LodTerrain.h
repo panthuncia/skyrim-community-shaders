@@ -10,6 +10,7 @@
 #include <variant>
 #include <vector>
 
+#include "LandCell.h"
 #include "RenderGraph/Async/EventQueue.h"
 #include "RenderGraph/Async/Lanes.h"
 #include "TerrainVTPasses.h"
@@ -61,8 +62,8 @@ public:
 	/** @brief The render thread's view now. a_world is the caller's count of worldspace changes. */
 	static View CurrentView(uint64_t a_world);
 
-	/** @brief Moves the window with the camera, queues the cells it gains, uploads finished work. The owner, once a frame. */
-	void Update(const View& a_view);
+	/** @brief Moves the window with the camera, queues the cells it gains, uploads finished work. a_cells are the frame's TES grid. The owner, once a frame. */
+	void Update(const View& a_view, const std::vector<LandCell>& a_cells);
 
 	/** @brief Hands the reading lane its next cells and collects its results, without uploading them. The owner. */
 	void Pump();
@@ -83,10 +84,14 @@ public:
 		int32_t Cell[4];
 		float4 SpecPower[kPaletteSize / 4];  // specular power of palette slice s in [s / 4][s % 4]
 		float4 Pbr[kPaletteSize];            // TruePBR palette slice s: its RMAOS map's mean times (roughness scale, 1, 1, specular level); 0 for a legacy set
+		uint32_t HiddenQuads[kCells][4];     // row: cell slot y; 4 bits per slot x, bit q set where the game hides quad q of a loaded cell
 	};
+	static constexpr uint32_t kHiddenCellsPerWord = 8;
+	static_assert(kCells == 4 * kHiddenCellsPerWord, "HiddenQuads packs a row of cells into one row of the buffer");
 	STATIC_ASSERT_ALIGNAS_16(WindowCB);
 	static_assert(offsetof(WindowCB, SpecPower) == 2 * 16, "EM_LOD_TERRAIN_SPEC_POWER_ROW");
 	static_assert(offsetof(WindowCB, Pbr) == 34 * 16, "EM_LOD_TERRAIN_PBR_ROW");
+	static_assert(offsetof(WindowCB, HiddenQuads) == 162 * 16, "EM_LOD_TERRAIN_HIDDEN_ROW");
 
 	/**
 	 * @brief `texels` unloaded data texels. Zero weights: an unfilled slot blends nothing and keeps the LOD diffuse. Its elevation
@@ -180,6 +185,8 @@ private:
 	void Upload(CellJob& job);
 	/** @brief Makes every data slot unreadable: a key no cell has. */
 	void ClearData();
+	/** @brief Puts the land quads that a_cells hide into cbData. */
+	void SetHiddenQuads(const std::vector<LandCell>& a_cells);
 	/** @brief Resets cell (x, y)'s data slot to unloaded. */
 	void ClearSlot(int32_t x, int32_t y);
 	/** @brief Writes a box of the data texture (the whole of it when a_box is null). */

@@ -354,6 +354,18 @@ void LodTerrain::ClearSlot(int32_t x, int32_t y)
 	WriteData(&quadBox, texels.data(), 4 * 16);
 }
 
+void LodTerrain::SetHiddenQuads(const std::vector<LandCell>& a_cells)
+{
+	std::memset(cbData.HiddenQuads, 0, sizeof(cbData.HiddenQuads));
+	for (const auto& cell : a_cells) {
+		// The grid follows the player and the window the camera: a cell outside the window would wrap onto another's slot.
+		if (cell.x < corner[0] || cell.x >= corner[0] + kCells || cell.y < corner[1] || cell.y >= corner[1] + kCells)
+			continue;
+		const auto slotX = static_cast<uint32_t>(cell.x & (kCells - 1));
+		cbData.HiddenQuads[cell.y & (kCells - 1)][slotX / kHiddenCellsPerWord] |= static_cast<uint32_t>(cell.hiddenQuads) << (slotX % kHiddenCellsPerWord * 4);
+	}
+}
+
 void LodTerrain::Pump()
 {
 	results.Drain([this](Job&& a_job) {
@@ -372,7 +384,7 @@ void LodTerrain::Pump()
 	}
 }
 
-void LodTerrain::Update(const View& a_view)
+void LodTerrain::Update(const View& a_view, const std::vector<LandCell>& a_cells)
 {
 	if (a_view.world != world || a_view.worldSpace != worldSpace) {
 		world = a_view.world;
@@ -437,6 +449,7 @@ void LodTerrain::Update(const View& a_view)
 		cbData.Window = float4(static_cast<float>(corner[0] * kCellUnits), static_cast<float>(corner[1] * kCellUnits), 1.0f, 0.0f);
 		cbData.Cell[0] = corner[0];
 		cbData.Cell[1] = corner[1];
+		SetHiddenQuads(a_cells);
 	} else {
 		cbData.Window.z = 0.0f;
 	}

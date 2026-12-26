@@ -56,7 +56,7 @@ public:
 	};
 
 	/** @brief Render thread, at the frame's start, with the frame's land cells and seams. a_land: an exterior behind no loading screen. */
-	void BeginFrame(const std::vector<std::pair<std::int32_t, std::int32_t>>& a_landCells, const std::shared_ptr<const LandscapeSeamsDrawn>& a_seams, std::uint64_t a_contentKey, bool a_land);
+	void BeginFrame(const std::vector<LandCell>& a_landCells, const std::shared_ptr<const LandscapeSeamsDrawn>& a_seams, std::uint64_t a_contentKey, bool a_land);
 
 	/** @brief Render thread: the pages whose loaded land this frame should draw, or null. The land of all of them, or of none (LandDrawn). */
 	const Plan* LandToDraw() const;
@@ -82,7 +82,7 @@ private:
 	struct State
 	{
 		LodTerrain::View view;
-		std::vector<std::pair<std::int32_t, std::int32_t>> landCells;
+		std::vector<LandCell> landCells;
 		std::shared_ptr<const LandscapeSeamsDrawn> seams;
 		std::uint64_t contentKey = 0;
 		std::uint32_t tileRows = 0;  // the pool's, which change only with view.world
