@@ -305,11 +305,21 @@ namespace RenderGraph::Engine::Tripwire
 			return head;
 		}
 
-		/** @brief The vtable a_kind's handles use, once its pristine copy is ready, else null. */
+		/**
+		 * @brief The vtable calls on a_kind's handle go through, once its pristine copy is ready, else null. It is the one the engine's
+		 * own object points at now: another plugin may have given it a changed copy of the class's (KeepEngineObject).
+		 */
 		const void* const* PatchedTable(std::size_t a_index)
 		{
 			if (GetPristine().state[a_index].load(std::memory_order_acquire) != 2)
 				return nullptr;
+			for (const auto& entry : GetEngineObjects().entries) {
+				const void* const object = entry.object.load(std::memory_order_acquire);
+				if (!object)
+					break;
+				if (static_cast<std::size_t>(entry.core->kind) == a_index)
+					return *static_cast<const void* const* const*>(object);
+			}
 			return static_cast<const void* const*>(GetClasses().vtables[a_index].load(std::memory_order_acquire));
 		}
 
