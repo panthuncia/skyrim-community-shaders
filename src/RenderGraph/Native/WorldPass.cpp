@@ -49,7 +49,7 @@ namespace RenderGraph::Engine::Native::WorldPass
 			switch (a_point) {
 			case Point::SkyBatch:
 				{
-					// Inside CS's deferred pass (Deferred::StartDeferred binds its G-buffer from slot 2); the pre-resolve turns the alpha
+					// Inside CS's deferred pass (its G-buffer starts at slot 2, Deferred::kTargets); the pre-resolve turns the alpha
 					// test on (reference 128/255) before the sky techniques.
 					auto s = Base(kTestWrite);
 					s.colours = { kMain, kMotion, static_cast<std::int32_t>(NORMALROUGHNESS) };

@@ -46,16 +46,16 @@ public:
 	static constexpr std::array<RE::RENDER_TARGET, 8> kTargets{ RE::RENDER_TARGET::kMAIN, RE::RENDER_TARGET::kMOTION_VECTOR, NORMALROUGHNESS, ALBEDO, SPECULAR,
 		REFLECTANCE, MASKS, MASKS2 };
 
-	/** @brief Creates render targets, samplers, and the directional shadow structured buffer. */
+	/** @brief Sets up the G-buffer clears and the deferred composite on the render graph. */
 	void SetupResources();
 
 	/**
-	 * @brief With CS_ORG_ENGINE_TARGETS, tells the engine targets which of the engine's render targets SetupResources remakes,
-	 * and how, so ORG makes them that way from the start. Called once at hook install, before the render graph exists.
+	 * @brief Tells the engine targets which of the engine's render targets have CS's own format, so ORG makes them that way from the
+	 * start. Called once at hook install, before the render graph exists.
 	 */
 	static void PlanTargets();
 
-	/** @brief Runs feature reflection prepasses with render targets unbound. */
+	/** @brief Runs feature reflection prepasses. */
 	void ReflectionsPrepasses();
 
 	/**
@@ -66,10 +66,10 @@ public:
 	/** @brief Ends what BeginReflectionFace began. */
 	void EndReflectionFace();
 
-	/** @brief Runs early feature prepasses and uploads shadow light data after shadow map rendering. */
+	/** @brief Runs early feature prepasses and keeps the sun shadow record after shadow map rendering. */
 	void EarlyPrepasses();
 
-	/** @brief Begins deferred rendering by binding GBuffer targets and overriding blend states. */
+	/** @brief Begins deferred rendering: keeps the forward targets, runs the prepasses and overrides the blend states. */
 	void StartDeferred();
 
 	/** @brief Replaces engine blend states with deferred-compatible variants for GBuffer output. */
@@ -78,10 +78,10 @@ public:
 	/** @brief Restores original forward blend states after deferred pass completes. */
 	void ResetBlendStates();
 
-	/** @brief Dispatches the deferred composite compute shader and post-deferred feature passes. */
+	/** @brief Runs the deferred composite and the post-deferred feature passes. */
 	void DeferredPasses();
 
-	/** @brief Ends deferred rendering, restores forward targets, and triggers DeferredPasses. */
+	/** @brief Ends deferred rendering: DeferredPasses, then the forward blend states. */
 	void EndDeferred();
 
 	/** @brief Runs feature prepasses between StartDeferred and geometry rendering. */
@@ -95,36 +95,19 @@ public:
 
 	/**
 	* @brief Where the opaque batches end (the pre-resolve's RenderOpaqueDecals, SE 99938 +0x319, AE 106583 +0x308): Drawcall Limit
-	* Fix's AfterOpaquePass, terrain blending, EndDeferred and the depth copy from before the water. Native's RenderWorld calls it.
+	* Fix's AfterOpaquePass, terrain blending, EndDeferred and the world's membranes. Native's RenderWorld calls it.
 	*/
 	void WorldOpaqueEnd();
 
-	/** @brief Releases cached composite compute shaders, forcing recompilation on next use. */
-	void ClearShaderCache();
-
 	/**
 	 * @brief The defines of the deferred composite's build (DeferredCompositeCS.hlsl) besides the common ones: INTERIOR, and the
-	 * loaded features it reads. One list for the D3D11 shaders and the ORG composite (ORGDeferredComposite).
+	 * loaded features it reads. ORGDeferredComposite builds with them.
 	 */
 	static std::vector<std::pair<const char*, const char*>> CompositeDefines(bool a_interior, bool a_ssgiSpecular);
 
 	/**
-	 * @brief Gets or compiles the exterior deferred composite compute shader.
-	 * @return Cached or freshly compiled compute shader with feature-dependent defines.
-	 */
-	ID3D11ComputeShader* GetComputeMainComposite();
-
-	/**
-	 * @brief Gets or compiles the interior deferred composite compute shader.
-	 * @return Cached or freshly compiled compute shader with INTERIOR and feature-dependent defines.
-	 */
-	ID3D11ComputeShader* GetComputeMainCompositeInterior();
-
-	/**
-	 * @brief Uploads directional shadow parameters from BSShadowDirectionalLight to the t98 structured buffer.
-	 *
-	 * Reads cascade splits and world-to-shadow projections. Called during EarlyPrepasses
-	 * once shadow maps have been rendered.
+	 * @brief Keeps the sun shadow light's cascade splits and world-to-shadow projections (LastDirectionalShadowLightData). Called during
+	 * EarlyPrepasses once shadow maps have been rendered.
 	 */
 	void CopyShadowLightData();
 
@@ -135,8 +118,8 @@ public:
 	ID3D11ShaderResourceView* GetDirectionalShadowMap() const;
 
 	/**
-	 * @brief The directional shadow parameters CopyShadowLightData uploads, as of now: false, a_out untouched, when there is no sun
-	 * shadow light. For passes that latch them rather than read the t98 buffer.
+	 * @brief The directional shadow parameters as of now, for passes that latch them: false, a_out untouched, when there is no sun
+	 * shadow light.
 	 */
 	bool GetDirectionalShadowLightData(DirectionalShadowLightData& a_out);
 
@@ -161,22 +144,11 @@ public:
 
 	RE::RENDER_TARGET forwardRenderTargets[4];
 
-	ID3D11ComputeShader* mainCompositeCS = nullptr;
-	ID3D11ComputeShader* mainCompositeInteriorCS = nullptr;
-	bool mainCompositeSsgiSpecular = false;
-	bool mainCompositeInteriorSsgiSpecular = false;
-
-	// Directional shadow structured buffer (t98): cascade splits and projections.
-	Buffer* directionalShadowLights = nullptr;
-
 	bool deferredPass = false;
 
 	/// Set once DeferredPasses copies the finished opaque depth, cleared at frame start.
 	/// Util::GetCurrentSceneDepthSRV returns that final depth while set.
 	bool sceneDepthFinal = false;
-
-	ID3D11SamplerState* linearSampler = nullptr;
-	ID3D11SamplerState* pointSampler = nullptr;
 
 private:
 	winrt::com_ptr<ID3D11ShaderResourceView> directionalShadowMap;
@@ -215,7 +187,7 @@ public:
 
 		struct Main_RenderFirstPersonView
 		{
-			static void thunk(bool a1, bool a2);
+			static void thunk(bool, bool);
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
 

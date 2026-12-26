@@ -26,7 +26,7 @@ namespace RenderGraph::Engine::Skeleton
 	/** @brief Main::RenderShadowMaps returned this frame. A main depth copy before it is the reflection cubemap's render's. Render owner. */
 	void ShadowMapsReturned();
 
-	/** @brief Deferred::DeferredPasses. False means the caller copies with D3D11. */
+	/** @brief Deferred::DeferredPasses: the finished opaque depth into kPOST_ZPREPASS_COPY. False when the skeleton could not take it. */
 	bool CopyPostZPrepassDepth();
 
 	// Native's RenderWorld driver: the clears and the copy the engine's resolve functions made, by target, in their place in the
