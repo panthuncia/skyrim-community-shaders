@@ -6,7 +6,7 @@
 #include <rhi_interop_vulkan.h>
 
 #include "EnginePorts/Targets/EngineTargetSet.h"
-#include "EnginePorts/Textures/GpuTextures.h"
+#include "EnginePorts/Textures/NullTextures.h"
 #include "Features/DynamicCubemaps.h"
 #include "Features/DynamicCubemaps/DynamicCubemapsPasses.h"
 #include "Features/ExponentialHeightFog.h"
@@ -158,8 +158,8 @@ struct ViewAtmospherePasses::Impl
 	RenderGraph::Frame::DeclaredClientOf<const CompositeKey> composite;
 	// The composite's stand-in for the clouds' transmittance while it reads no clouds: no cloud, as their neutral clear.
 	RenderGraph::Frame::DeclaredTexture2D noCloud;
-	// The null descriptor, for the clouds' other inputs while they are not read. It reads zero.
-	DCLF::GpuTextures::Binding nullBinding;
+	// For the clouds' other inputs while they are not read.
+	DCLF::NullTextures nulls{ ViewAtmospherePasses::kName };
 
 	// What the last Prepass found the composite can read, and whether Physical Sky would render if it were on.
 	// The composite's key reads it, the sky flag with Physical Sky's toggle.
@@ -433,10 +433,7 @@ struct ViewAtmospherePasses::Impl
 	{
 		const auto fogVolume = [&](std::string_view a_id) { return a_key.inputs.fog ? Bind::Published(a_id) : Bind::Srv(*noFog); };
 		const auto& inputs = a_key.inputs;
-		nullBinding = DCLF::GpuTextures::Get().NullBinding();
-		if (!nullBinding)
-			Fatal("the null descriptor could not be made");
-		const auto null = Bind::Handle(nullBinding.index);
+		const auto null = Bind::Handle(nulls(DCLF::NullTextures::Kind::Texture2D));
 		const auto cloud = [&](std::string_view a_id) { return inputs.clouds ? Bind::Published(a_id) : null; };
 		RenderGraph::AnchorPasses::Builder builder(Anchor::EngineDraws, kCompositeClientId, 0, compositeLatch, gate);
 		builder.Add(RenderGraph::AnchorPasses::Dispatch{ .name = "dispatch",

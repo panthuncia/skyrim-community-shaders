@@ -3,7 +3,7 @@
 // volk must precede every Vulkan header in this translation unit.
 #include <rhi_interop_vulkan.h>
 
-#include "EnginePorts/Textures/GpuTextures.h"
+#include "EnginePorts/Textures/NullTextures.h"
 #include "Features/CloudShadows.h"
 #include "Features/CloudShadows/CloudShadowsPasses.h"
 #include "Features/ExponentialHeightFog.h"
@@ -146,8 +146,8 @@ struct ViewAtmosphereReflection::Impl
 	org::OwnedDescriptorBinding sampler;
 	std::shared_ptr<RenderGraph::RunGate> gate;
 	std::shared_ptr<org::LatchBlock> latch;
-	// The null descriptor, for inputs the frame does not have: it reads zero and has zero size.
-	DCLF::GpuTextures::Binding nullBinding;
+	// For inputs the frame does not have.
+	DCLF::NullTextures nulls{ ViewAtmosphereReflection::kName };
 
 	// Made at Setup and published for the session. One version each.
 	RenderGraph::Frame::DeclaredTexture3D luminance, transmittance;
@@ -267,11 +267,9 @@ struct ViewAtmosphereReflection::Impl
 	bool Make(const ReflectionInputs& a_inputs, FrameAnchors::ClientDesc& a_client, const std::shared_ptr<Impl>& a_self)
 	{
 		namespace AnchorPasses = RenderGraph::AnchorPasses;
-		nullBinding = DCLF::GpuTextures::Get().NullBinding();
-		if (!nullBinding)
-			Fatal("the null descriptor could not be made");
-		const auto null = Bind::Handle(nullBinding.index);
-		const auto cloud = [&](std::string_view a_id) { return a_inputs.clouds ? Bind::Published(a_id) : null; };
+		using Null = DCLF::NullTextures::Kind;
+		const auto null = [this](Null a_kind) { return Bind::Handle(nulls(a_kind)); };
+		const auto cloud = [&](std::string_view a_id, Null a_kind) { return a_inputs.clouds ? Bind::Published(a_id) : null(a_kind); };
 		// In Reflection.cs.hlsl's list order: its own resources, then the headers'. The transport (t70), the environment SH (t76) and
 		// the sky SH (t77) follow, then the rest of the headers' and the outputs.
 		// The parameters are followed by the medium's history (t125, t126), which only the medium reads.
@@ -279,16 +277,16 @@ struct ViewAtmosphereReflection::Impl
 			return std::vector<Bind>{ Bind::Shared(), Bind::Handle(sampler.Index()), Bind::Published(PhysicalSkyPasses::kMultiscatterLutId), Bind::Published(kParametersId),
 				std::move(a_luminanceHistory), std::move(a_transmittanceHistory), Bind::Published(PhysicalSkyPasses::kTransmittanceLutId),
 				Bind::Published(PhysicalSkyPasses::kSkyViewLutId), Bind::Published(PhysicalSkyPasses::kApLutId), Bind::Published(PhysicalSkyPasses::kDiskPhaseLutId),
-				cloud(VolumetricCloudsPasses::kShadowVolumeId), cloud(VolumetricCloudsPasses::kCloudShadowMeanId), cloud(VolumetricCloudsPasses::kVolCubeTrId),
-				cloud(VolumetricCloudsPasses::kVolCubeLumId), cloud(VolumetricCloudsPasses::kVolCubeDepthId) };
+				cloud(VolumetricCloudsPasses::kShadowVolumeId, Null::Texture3D), cloud(VolumetricCloudsPasses::kCloudShadowMeanId, Null::Texture2D), cloud(VolumetricCloudsPasses::kVolCubeTrId, Null::TextureCube),
+				cloud(VolumetricCloudsPasses::kVolCubeLumId, Null::TextureCube), cloud(VolumetricCloudsPasses::kVolCubeDepthId, Null::TextureCube) };
 		};
-		const auto environment = a_inputs.ibl ? Bind::Published(IBLPasses::kEnvId) : null;
-		const std::vector<Bind> tail{ a_inputs.probes ? Bind::Published(SkylightingPasses::kProbeArrayId) : null,
-			a_inputs.terrain ? Bind::Published(TerrainShadowsPasses::kShadowHeightId) : null,
-			a_inputs.cloudLayer.empty() ? null : Bind::Published(a_inputs.cloudLayer, static_cast<std::uint32_t>(org::SRVViewType::TextureCube)) };
+		const auto environment = a_inputs.ibl ? Bind::Published(IBLPasses::kEnvId) : null(Null::Texture2D);
+		const std::vector<Bind> tail{ a_inputs.probes ? Bind::Published(SkylightingPasses::kProbeArrayId) : null(Null::Texture3D),
+			a_inputs.terrain ? Bind::Published(TerrainShadowsPasses::kShadowHeightId) : null(Null::Texture2D),
+			a_inputs.cloudLayer.empty() ? null(Null::TextureCube) : Bind::Published(a_inputs.cloudLayer, static_cast<std::uint32_t>(org::SRVViewType::TextureCube)) };
 		// The sky SH pass reads neither the transport nor a sky SH, as RenderReflection binds them null.
-		auto skyBindings = common(null, null);
-		skyBindings.insert(skyBindings.end(), { null, environment, null });
+		auto skyBindings = common(null(Null::Texture3D), null(Null::Texture3D));
+		skyBindings.insert(skyBindings.end(), { null(Null::Texture2D), environment, null(Null::Texture2D) });
 		skyBindings.insert(skyBindings.end(), tail.begin(), tail.end());
 		skyBindings.push_back(Bind::Uav(*skySH));
 		// The medium reads the sky SH as IBL's sky SH, and its second row as the cloud diffuse transport.
