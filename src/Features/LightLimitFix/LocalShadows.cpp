@@ -737,14 +737,9 @@ void LightLimitFix::CopyLocalShadowMaps()
 	ORGLocalShadows::Get().SetFrame({ copies.data(), copyCount }, std::as_bytes(std::span(localShadowFrameData.data(), localShadowFrameData.size())));
 }
 
-ID3D11ShaderResourceView* LightLimitFix::GetLocalShadowDataSRV() const
+bool LightLimitFix::LocalShadowsOnGraph() const
 {
-	return ORGLocalShadows::Get().GetDataSRV();
-}
-
-ID3D11ShaderResourceView* LightLimitFix::GetLocalShadowCacheSRV() const
-{
-	return ORGLocalShadows::Get().GetCacheSRV();
+	return localShadowsAtStartup && ORGLocalShadows::Get().Adopted();
 }
 
 void LightLimitFix::EarlyPrepass()

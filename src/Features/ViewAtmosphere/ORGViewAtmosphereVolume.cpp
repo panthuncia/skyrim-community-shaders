@@ -431,12 +431,7 @@ void ORGViewAtmosphereVolume::Observe()
 	seen.shadowMap = RenderGraph::DepthViewSource::Of(Deferred::LatchDirectionalShadow().map);
 	auto& lights = globals::features::lightLimitFix;
 	if (lights.loaded) {
-		if (lights.IsLocalShadowCacheActive() && lights.GetLocalShadowDataSRV()) {
-			if (!PublishedResources::IsExportOf(lights.GetLocalShadowDataSRV(), ORGLocalShadows::kDataId) ||
-				!PublishedResources::IsExportOf(lights.GetLocalShadowCacheSRV(), ORGLocalShadows::kCacheId))
-				Impl::Fatal("Light Limit Fix's local shadows are not the graph's");
-			seen.localShadows = true;
-		}
+		seen.localShadows = lights.IsLocalShadowCacheActive() && lights.LocalShadowsOnGraph();
 		ExponentialHeightFog::EngineLocalShadows shadows{};
 		seen.engineShadows = RenderGraph::DepthViewSource::Of(globals::features::exponentialHeightFog.BuildEngineLocalShadowData(shadows));
 	}
@@ -494,7 +489,7 @@ ViewAtmosphere::Parameters ORGViewAtmosphereVolume::Stage()
 		.ibl = useFog && ibl.loaded && ibl.settings.EnableIBL && !ibl.IsDisabledForCurrentScene(),
 		.probes = globals::features::skylighting.loaded,
 		.localLights = localLights,
-		.localShadows = localLights && lights.IsLocalShadowCacheActive() && lights.GetLocalShadowDataSRV(),
+		.localShadows = localLights && lights.IsLocalShadowCacheActive() && lights.LocalShadowsOnGraph(),
 		.engineShadows = engineShadows,
 		.terrain = globals::features::terrainShadows.IsShadowMapReady(),
 		.cloudLayer = globals::features::cloudShadows.loaded,
