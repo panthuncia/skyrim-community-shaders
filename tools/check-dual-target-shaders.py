@@ -160,7 +160,8 @@ def main():
                 print(f"  push block: {size} bytes, over the {MAX_PUSH_BYTES}-byte limit")
             else:
                 print(f"  push block: {size} bytes")
-            ok = 0 < size <= MAX_PUSH_BYTES
+            # The default shaders all have a block, so none there means the reflection text is no longer read right.
+            ok = size <= MAX_PUSH_BYTES and (size > 0 or bool(args.shaders))
         failed += 0 if ok else 1
 
     if not shader_check:
