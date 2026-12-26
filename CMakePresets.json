@@ -163,7 +163,7 @@
         },
         {
             "name": "ALL",
-            "description": "(Deprecated), kept for CI, use Package instead",
+            "description": "The shipping build: the AIO package",
             "configurePreset": "ALL",
             "configuration": "Release",
             "targets": ["Package-AIO-Manual"]
@@ -204,7 +204,7 @@
         },
         {
             "name": "PR",
-            "description": "CI build for pull requests: mildly optimized package without LTO or full debug info",
+            "description": "CI build for pull requests: optimized package without LTO or full debug info",
             "configurePreset": "PR",
             "configuration": "Release",
             "targets": ["Package-AIO-Manual"]

@@ -46,7 +46,7 @@ list(APPEND CMAKE_MODULE_PATH "${PROJECT_SOURCE_DIR}/cmake")
 message("Options:")
 option(
     CS_RELEASE_PROFILE
-    "Shipping defaults: no SPIR-V debug info. The Release preset sets this, turns off Aftermath, DevBench and NvPerf, and keeps Tracy's on-demand zones."
+    "Shipping defaults: no SPIR-V debug info. The Release preset sets this, turns off DevBench and NvPerf, and keeps Tracy's on-demand zones."
     OFF
 )
 option(
@@ -1645,7 +1645,6 @@ if(AUTO_PLUGIN_DEPLOYMENT)
                 COMMAND
                     ${CMAKE_COMMAND} -E make_directory
                     "${DEPLOY_TARGET}/Shaders"
-                    # See /XO rationale above on the main deploy block.
                     ${_direct_shader_cmds}
                 COMMAND
                     ${CMAKE_COMMAND} -E touch
@@ -1666,7 +1665,6 @@ if(AUTO_PLUGIN_DEPLOYMENT)
                 COMMAND
                     ${CMAKE_COMMAND} -E make_directory
                     "${DEPLOY_TARGET}/Shaders"
-                    # See /XO rationale above on the main deploy block.
                     ${_direct_shader_cmds}
                 COMMAND
                     ${CMAKE_COMMAND} -E touch
@@ -2046,5 +2044,5 @@ message("    - Package-AIO-Manual: AIO package (manual)")
 message("    - Package-<Feature>: Individual feature packages")
 message("  Or use cmake --install for custom deployment:")
 message("    cmake --install ./build/ALL --prefix <TARGET_DIR>")
-message("Try switching to build preset 'Dev' for faster iteration time")
+message("Try switching to build preset 'Dev-Fast' for faster iteration time")
 message("*************************************************************")
