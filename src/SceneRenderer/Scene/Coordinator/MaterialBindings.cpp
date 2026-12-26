@@ -35,9 +35,8 @@ namespace SceneRenderer::Scene
 				waiting.insert(waiting.end(), it->second.begin(), it->second.end());
 				mb.inFlight.erase(it);
 			}
-			// The import was superseded by a move meanwhile, or the answer names another import still in progress, so the waiting slots
-			// ask again. A pending answer kept here would hold its slots with no request left to wake them.
-			if (a_reply.binding.pending || (a_reply.view && DCLF::GpuTextures::Superseded(a_reply.binding.owner.get()))) {
+			// The import was superseded by a move meanwhile, so the waiting slots ask again.
+			if (a_reply.view && DCLF::GpuTextures::Superseded(a_reply.binding.owner.get())) {
 				++mb.stats.superseded;
 				return;
 			}

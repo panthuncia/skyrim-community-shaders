@@ -875,7 +875,7 @@ namespace SceneRenderer::Scene
 			auto copy = std::make_shared<SceneCoverage::Tracked>();
 			copy->reserve(tracked.size());
 			for (const auto& [geometry, entry] : tracked)
-				copy->emplace(geometry, static_cast<std::uint8_t>(entry.candidateReason != Ineligible::None ? entry.candidateReason : entry.accumulateReason));
+				copy->insert(geometry);
 			publishedTracked = std::move(copy);
 			publishedTrackedLayout = trackedLayout;
 		}
