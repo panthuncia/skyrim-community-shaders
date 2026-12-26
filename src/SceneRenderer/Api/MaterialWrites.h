@@ -14,4 +14,12 @@ namespace SceneRenderer::Api
 	void NoteMaterialWritten(const RE::BSShaderMaterial* a_material);
 	/** @brief Any thread, lock-free, after the engine's write. The next shading sample resamples the property. Never null. */
 	void NotePropertyShading(const RE::BSShaderProperty* a_property);
+
+	/**
+	 * @brief Main thread, around a plugin's own update that gives effect properties a material and then goes on storing into it, on later
+	 * runs with no engine call. Every effect property given a material in between is followed: it is compared after this run and each
+	 * later one, and taken again when it moved, until nothing else holds it. For a call of the plugin's that Compat hooks.
+	 */
+	void BeginRepeatedWriter();
+	void EndRepeatedWriter();
 }

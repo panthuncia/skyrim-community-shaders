@@ -50,7 +50,8 @@ namespace SceneRenderer::MaterialWrites
 	/**
 	 * @brief Any thread, in a setter's hook after the call: SetMaterial, SetFlags or one of a material's in-place rewrites. Some plugins
 	 * call a setter and then store into the material or property themselves, with no setter after it (DCMF's skin sets give a body a
-	 * new face material, then store its tint map). The material and property are read again at the next main-thread read point after
+	 * new face material, then store its tint map). SetMaterial is noted also when the engine found the property's own material to equal
+	 * the new one and kept it. Lighting and effect properties. The material and property are read again at the next main-thread read point after
 	 * the writer is done (ReadAfterSetters), and taken again if they moved since the hook's capture. a_property may be null.
 	 */
 	void NoteSetterWrite(const RE::BSShaderProperty* a_property, const RE::BSShaderMaterial* a_material);

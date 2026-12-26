@@ -13,10 +13,12 @@
 #include "SceneRenderer/EngineAccess/LiveReads.h"
 #include "SceneRenderer/Extensions/MaterialWrites.h"
 #include "SceneRenderer/Gpu/ScenePublish.h"
+#include "SceneRenderer/Shading/FollowedWrites.h"
 #include "SceneRenderer/Shading/MaterialPort.h"
 #include "Simulation/Lane/Lane.h"
 #include "Snapshot/EngineReads.h"
 #include "Snapshot/FaceTint.h"
+#include "Snapshot/Holders.h"
 
 #include <ankerl/unordered_dense.h>
 
@@ -449,13 +451,13 @@ namespace SceneRenderer::MaterialWrites
 			return a_hash;
 		}
 
-		/** @brief The material's fields as a capture takes them, without its count and, for Lighting, the texture transforms a frame owns. */
+		/** @brief The material's fields as a capture takes them, without its count and the texture transforms, which a frame reads itself. */
 		std::uint64_t MaterialHash(const RE::BSShaderMaterial& a_material)
 		{
 			thread_local auto snapshot = std::make_unique<MaterialPort::MaterialSnapshot>();
 			if (!MaterialPort::Capture(a_material, *snapshot))
 				return 1;
-			const std::size_t from = snapshot->port == 0 ? 0x2c : 0xc;
+			constexpr std::size_t from = 0x2c;
 			const std::size_t size = std::min<std::size_t>(snapshot->size, snapshot->bytes.size());
 			std::uint64_t hash = Mix(0xcbf29ce484222325ull, &snapshot->vtable, sizeof(snapshot->vtable));
 			return size > from ? Mix(hash, snapshot->bytes.data() + from, size - from) : hash;
@@ -479,6 +481,45 @@ namespace SceneRenderer::MaterialWrites
 			}
 			return hash;
 		}
+
+		using EffectProperty = RE::NiPointer<RE::BSShaderProperty>;
+		/** @brief The effect properties a plugin's update gave a material, while its later runs may still store into it. Main thread. */
+		struct RepeatedWriter
+		{
+			bool running = false;                                          // between BeginRepeatedWriter and EndRepeatedWriter
+			FollowedWrites<RE::NiPointer<RE::BSShaderProperty>> followed;  // holder: MaterialWrites.FollowedEffects
+		};
+		RepeatedWriter& Repeated()
+		{
+			// Never destroyed: nothing may release engine objects while the process is torn down.
+			static auto* writer = new RepeatedWriter;
+			return *writer;
+		}
+
+		void ReleaseEffect(EffectProperty a_property)
+		{
+			EngineReleases::Push(RE::NiPointer<RE::NiRefObject>(std::move(a_property)));
+		}
+
+		[[maybe_unused]] const bool g_followedHolder = Snapshot::Holders::Register({ .name = "MaterialWrites.FollowedEffects",
+			.bound = Snapshot::Holders::Bound::World,
+			.side = Snapshot::Holders::Side::Game,
+			.count = [] { return Snapshot::Holders::Count{ .items = Repeated().followed.Size() }; },
+			.holds = "an effect property a plugin's update gave a material, until nothing else holds it",
+			.end = [] { Repeated().followed.Clear(&ReleaseEffect); } });
+
+		/** @brief Whether the scene work captures a_property's material through an effect port that is on. */
+		bool EffectWithMaterial(const RE::BSShaderProperty& a_property)
+		{
+			auto& property = const_cast<RE::BSShaderProperty&>(a_property);
+			return netimmerse_cast<RE::BSEffectShaderProperty*>(&property) && Extensions::PortOn(Extensions::PortOfRtti(property.GetRTTI()));
+		}
+
+		ValuesSeen Seen(const RE::BSShaderProperty& a_property)
+		{
+			const MaterialPort::ScopedMaterial material(a_property);
+			return { material.Get() ? MaterialHash(*material.Get()) : 0, PropertyHash(a_property) };
+		}
 	}
 
 	void NoteSetterWrite(const RE::BSShaderProperty* a_property, const RE::BSShaderMaterial* a_material)
@@ -489,9 +530,15 @@ namespace SceneRenderer::MaterialWrites
 			// captured whole when its geometry is attached.
 			if (a_property->GetRefCount() == 0)
 				return;
-			// Lighting's own materials, which the vanilla port reads field by field.
-			if (!netimmerse_cast<const RE::BSLightingShaderProperty*>(a_property) || !MaterialPort::NamesMaterial(*a_property))
+			// Lighting's own materials, which the vanilla port reads field by field, and the effect port's.
+			const bool effect = EffectWithMaterial(*a_property);
+			if ((!effect && !netimmerse_cast<const RE::BSLightingShaderProperty*>(a_property)) || !MaterialPort::NamesMaterial(*a_property))
 				return;
+			// The writer is compared itself, after this run and each later one.
+			if (effect && a_material && ::FrameAnchors::IsMainThread() && Repeated().running) {
+				Repeated().followed.Follow(EffectProperty(const_cast<RE::BSShaderProperty*>(a_property)), Seen(*a_property));
+				return;
+			}
 			const auto taken = MaterialPort::TakeMaterial(*a_property);
 			if (!taken.referenced)
 				return;
@@ -606,6 +653,37 @@ namespace SceneRenderer::Api
 	void NoteMaterialWritten(const RE::BSShaderMaterial* a_material)
 	{
 		MaterialWrites::NoteWritten(a_material);
+	}
+
+	void BeginRepeatedWriter()
+	{
+		if (::FrameAnchors::IsMainThread())
+			MaterialWrites::Repeated().running = true;
+	}
+
+	void EndRepeatedWriter()
+	{
+		using namespace MaterialWrites;
+		if (!::FrameAnchors::IsMainThread())
+			return;
+		auto& writer = Repeated();
+		writer.running = false;
+		if (!writer.followed.Size())
+			return;
+		// The writer returned on this thread, so these reads are its write point's.
+		const Engine::LiveReads::HookScope hook;
+		writer.followed.Compare(
+			[](const EffectProperty& a_property) { return a_property->GetRefCount() <= 1; },
+			[](const EffectProperty& a_property) { return Seen(*a_property); },
+			[](const EffectProperty& a_property, const ValuesSeen& a_before, const ValuesSeen& a_now) {
+				if (a_now.material != a_before.material)
+					if (const MaterialPort::ScopedMaterial material(*a_property); material.Get())
+						NoteWritten(material.Get());
+				NoteShading(a_property.get());
+				if (a_now.property != a_before.property)
+					Scene::PushPropertyChange(a_property.get(), (1u << SceneCapture::PropertyRecord::kFieldCount) - 1);
+			},
+			&ReleaseEffect);
 	}
 
 	void NotePropertyShading(const RE::BSShaderProperty* a_property)

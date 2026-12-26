@@ -494,9 +494,11 @@ namespace SceneRenderer::Scene
 		void OnPropertySetMaterial(const SWF_EventHeader* a_event, std::uintptr_t* a_scratch, void*)
 		{
 			auto* property = Arg<RE::BSShaderProperty*>(a_event, 0);
-			if (IsPre(a_event))
+			if (IsPre(a_event)) {
 				a_scratch[0] = reinterpret_cast<std::uintptr_t>(property->material);
-			else if (reinterpret_cast<std::uintptr_t>(property->material) != a_scratch[0]) {
+				return;
+			}
+			if (reinterpret_cast<std::uintptr_t>(property->material) != a_scratch[0]) {
 				// The new material's capture first, so it is drained before the update that names it is applied. The hold keeps it until
 				// that update is pushed.
 				const SceneCapture::SequenceHold hold;
@@ -505,8 +507,9 @@ namespace SceneRenderer::Scene
 				ScenePublish::PublishShading(property);
 				PushPropertyChange(property, SceneCapture::PropertyRecord::kMaterial | SceneCapture::PropertyRecord::kMaterialAlpha |
 												 SceneCapture::PropertyRecord::kMaterialOther);
-				MaterialWrites::NoteSetterWrite(property, property->material);
 			}
+			// The engine keeps a material that equals the new one, and its caller may still store into it.
+			MaterialWrites::NoteSetterWrite(property, property->material);
 		}
 
 		// BSLightingShaderProperty::SetMaterialAlpha (vtable slot 0x31).

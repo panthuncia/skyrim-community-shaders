@@ -54,6 +54,8 @@ dclf_test(DclfLoadedCaptureTests LoadedCaptureTests.cpp)
 dclf_test(DclfHiddenSweepTests HiddenSweepTests.cpp)
 dclf_test(LightAttachGateTests LightAttachGateTests.cpp)
 dclf_test(DclfPushStackTests PushStackTests.cpp)
+# A plugin that goes on storing into the materials it gave.
+dclf_test(DclfFollowedWritesTests FollowedWritesTests.cpp)
 dclf_test(DclfIndexContentsTests IndexContentsTests.cpp)
 dclf_test(DclfChangeOrderTests ChangeOrderTests.cpp)
 dclf_test(CameraAnglesTests CameraAnglesTests.cpp)

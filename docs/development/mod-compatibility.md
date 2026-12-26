@@ -22,12 +22,12 @@ Contents: [src/Compat](#where-a-workaround-goes-srccompat), [overlays](#overlays
 A workaround for one mod goes in its own file there. One that belongs to a feature (EVLaS in Sky Sync, SSE Display Tweaks in Upscaling)
 stays in the feature and asks `IsLoaded`. To add a mod, add it to the enum and to the table in `Compat.cpp`, in the same order. A mod that is only named in the log goes in `kNamedOnly`.
 
-| File               | What it does                                                                                                   |
-| ------------------ | -------------------------------------------------------------------------------------------------------------- |
-| `SimpleDualSheath` | Reports the weapons the mod shows with a store of its own                                                      |
-| `ImprovedCamera`   | Keeps the player's last character controllers referenced, so that a new one never has an address the mod knows |
-| `Precision`        | Keeps the mod's main update and hit jobs from running beside the simulation lane's Havok step                  |
-| `LocalMapUpgrade`  | Reads the look the mod asks for, since CS draws the local map with its own shader                              |
+| File               | What it does                                                                                                                     |
+| ------------------ | -------------------------------------------------------------------------------------------------------------------------------- |
+| `SimpleDualSheath` | Reports the weapons the mod shows with a store of its own                                                                        |
+| `ImprovedCamera`   | Keeps the player's last character controllers referenced, so that a new one never has an address the mod knows                   |
+| `Precision`        | Keeps the mod's main update and hit jobs from running beside the simulation lane's Havok step, and follows its trails' materials |
+| `LocalMapUpgrade`  | Reads the look the mod asks for, since CS draws the local map with its own shader                                                |
 
 `Compat::UncheckedHavokMods()` names the mods that use the Havok world from their own hooks and were not checked against a step that runs beside
 the main thread's work. While one is loaded, every lane step runs inside its pass, which costs frame time.
@@ -154,7 +154,9 @@ Rules:
 - **Report after the stores, and before you release what they replaced.** DCLF knows a mesh by its `TriShape`'s address. Once the old one is freed, another
   shape can get the address, and one of the two is then drawn with the other's mesh.
 - **Objects that are not in the world yet need no report.** DCLF captures an object whole when it is attached. Finish an object first, then attach it.
-- **Use the engine's setters where they exist.** `SetMaterial`, `SetFlags` and `SetMaterialAlpha` are hooked.
+- **Use the engine's setters where they exist.** `SetMaterial`, `SetFlags` and `SetMaterialAlpha` are hooked. What you store into a Lighting or
+  effect material or property right after `SetMaterial` or `SetFlags`, in the same update, is seen too. A store in a later update needs a
+  report.
 - **A tint needs no report** when `AcceptsEffectData` is asked first on the main thread, as CommonLib's `TintScenegraph` does. The property is read
   again after it.
 - **New skin data needs a new `NiSkinPartition`.** Each partition needs its buffers and, if there are several, its CPU indices (`rawIndexData`). A

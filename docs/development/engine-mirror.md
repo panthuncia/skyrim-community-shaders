@@ -22,10 +22,15 @@ material or skin can be freed by the engine at any time outside its own writers.
   `SceneMirror` holds the scene's node, geometry and property records, built from the same events.
 - **Write points on the main thread.** State the engine writes only on the main thread can be read on the main thread at the
   frame's start or at the frame values' input point (`FrameValues::TakeRootViews`), where none of its writers runs. Those reads
-  also run under `HookScope`. Today: fade and tree seeds, first-person root views, the shading derives' fade-node copies, the
+  also run under `HookScope`. Today: fade and tree seeds,
+  the materials and properties a setter's hook named (`MaterialWrites::ReadAfterSetters`: a plugin may store into them after the
+  call), first-person root views, the shading derives' fade-node copies, the
   water materials' kick, and RaceMenu's skin partition stores (`SkinPartitionWatch::CheckHolders`: skee stores partitions only on
   the main thread, with no engine writer to hook, so the sampling job names the items holding a watched copy's source and the
   main thread reads their skins).
+- **After a plugin's own call.** A plugin that goes on storing into a material with no engine call can be read when its update returns, if
+  `src/Compat` hooks that call: `BeginRepeatedWriter` and `EndRepeatedWriter` (`SceneRenderer/Api/MaterialWrites.h`) follow the effect
+  properties it gave a material. Precision's weapon trails fade this way.
 - **The hidden sweep.** The one poll. At the main tick's idle point the main thread reads some objects' hidden bits every update, since plugins store
   that bit themselves and no hook sees it (`SceneRenderer/EngineAccess/Capture/HiddenSweep.h`).
   [engine-rules.md](./engine-rules.md#the-one-exception-to-rule-6) says why it may, and why nothing else may do the same.
