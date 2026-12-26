@@ -15,7 +15,6 @@
 #include "Snapshot/EngineReads.h"
 #include "Snapshot/Holders.h"
 
-#include "GrassShared/GrassCapture.h"
 #include "GrassShared/GrassFrame.h"
 
 #include "RenderGraph/AnchorPasses.h"
@@ -66,12 +65,11 @@ namespace DCLF::Features::Grass
 			return a_frame.Pipelines(TicketPartOf(TicketPart::GrassShown) != nullptr);
 		}
 
-		// Falls back to the shader GrassShared saw until the BSGrassShader singleton is known.
+		// The shader's constructor sets the global, when the engine makes its shaders at start-up (BSShaderManager::InitializeResources).
+		// Null before that, and the family then has no program yet.
 		const void* ProgramSource()
 		{
-			if (auto* shader = Engine::Global<RE::BSShader*>(Address::kGrassShader))
-				return shader;
-			return GrassShared::GrassShader();
+			return Engine::Global<RE::BSShader*>(Address::kGrassShader);
 		}
 
 		// Colour has no AlphaTest because the Z-prepass's IDs already decide coverage. Grass has no forward program.

@@ -5,7 +5,6 @@
 #include "GrassMeshLibrary.h"
 #include "TruePBR.h"
 #include "TruePBR/BSLightingShaderMaterialPBR.h"
-#include "Utils/NativeHooks.h"
 #include "Utils/VersionedRelocation.h"
 
 #include <thread>
@@ -30,7 +29,6 @@ namespace GrassShared
 		std::atomic<bool> pendingAttach{ false };
 
 		std::atomic<uint64_t> nextSeq{ 1 };
-		std::atomic<RE::BSShader*> grassShader{ nullptr };
 
 		// Set while this thread runs one of the engine's group adds (AddGroup, the GID buffer and file loaders, their queued forms).
 		thread_local bool inGroupAdd = false;
@@ -411,25 +409,6 @@ namespace GrassShared
 				static inline REL::Relocation<decltype(thunk)> func;
 			};
 
-			// An observer only: records the grass shader once, and leaves the passes as TruePBR's hook of the same slot set them.
-			struct BSGrassShaderProperty_GetRenderPasses
-			{
-				static RE::BSShaderProperty::RenderPassArray* thunk(RE::BSLightingShaderProperty* property, RE::BSGeometry* geometry, std::uint32_t renderFlags, RE::BSShaderAccumulator* accumulator)
-				{
-					auto* renderPasses = func(property, geometry, renderFlags, accumulator);
-					if (renderPasses && !grassShader.load(std::memory_order_relaxed)) {
-						for (auto* pass = renderPasses->head; pass != nullptr; pass = pass->next) {
-							if (pass->shader && pass->shader->shaderType == RE::BSShader::Type::Grass) {
-								grassShader.store(pass->shader, std::memory_order_relaxed);
-								break;
-							}
-						}
-					}
-					return renderPasses;
-				}
-				static inline REL::Relocation<decltype(thunk)> func;
-			};
-
 			static void Install()
 			{
 				// Every call site must still be a CALL rel32 (another plugin's hook there is chained onto); one patched inline would be
@@ -446,8 +425,6 @@ namespace GrassShared
 				stl::write_vfunc<0x3A, DoneAddingInstances>(RE::VTABLE_BSMultiStreamInstanceTriShape[0]);
 				stl::write_vfunc<0x3C, AddGroup>(RE::VTABLE_BSMultiStreamInstanceTriShape[0]);
 				stl::write_vfunc<0x3D, RemoveGroup>(RE::VTABLE_BSMultiStreamInstanceTriShape[0]);
-				stl::write_vfunc<0x2A, BSGrassShaderProperty_GetRenderPasses>(RE::VTABLE_BSGrassShaderProperty[0]);
-				NativeHooks::NotNeeded<BSGrassShaderProperty_GetRenderPasses>("the grass draws read the engine's grass shader global first");
 
 				// Queued groups (generated grass, queued cache groups) get their slots when the engine drains its attach queue.
 				stl::write_thunk_call<AddQueuedGroupGIDBuffer>(sites[0].address);
@@ -484,9 +461,4 @@ namespace GrassShared
 	}
 
 	bool CaptureDetourAttached() { return Hooks::AttachQueuedGroups::func.address() != 0; }
-
-	RE::BSShader* GrassShader()
-	{
-		return grassShader.load(std::memory_order_relaxed);
-	}
 }
