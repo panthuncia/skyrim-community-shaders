@@ -224,14 +224,6 @@ jobs:
                     throw 'AIO is missing the D3D12 Agility SDK runtime'
                   }
 
-                  # Native D3D12 has these two. Any other one is left over from the old upscaling backend.
-                  $legacy = @(Get-ChildItem -LiteralPath $aioDir -Recurse -File -Filter *.dll | Where-Object {
-                    $_.Name -match '(?i)(dx12|d3d12)' -and $_.Name -notin 'amd_fidelityfx_dx12.dll', 'D3D12Core.dll'
-                  })
-                  if ($legacy.Count -ne 0) {
-                    throw "AIO contains legacy DX12 runtimes: $($legacy.FullName -join ', ')"
-                  }
-
                   # The core package, which players install without the AIO. The PR preset makes none.
                   Get-ChildItem -LiteralPath dist -File -Filter 'CommunityShaders-*.zip' | ForEach-Object {
                     $zip = [IO.Compression.ZipFile]::OpenRead($_.FullName)

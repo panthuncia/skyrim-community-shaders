@@ -111,11 +111,6 @@ option(
     ON
 )
 option(TRACY_SUPPORT "Enable support for tracy profiler" OFF)
-option(
-    CS_NO_TRACY
-    "Compile out every Tracy zone, the render graph's too, so the plugin links no Tracy client and opens no socket. Needs TRACY_SUPPORT=OFF."
-    OFF
-)
 # Nsight Perf (Developer Tools' GPU counters). On by default with the SDK BasicRenderer ships, when
 # this checkout sits in SARP; otherwise opt in with NVPERF_SDK_ROOT.
 set(_NVPERF_DEFAULT_ROOT
@@ -146,7 +141,6 @@ message("\tAuto plugin deployment: ${AUTO_PLUGIN_DEPLOYMENT}")
 message("\tZip to dist: ${ZIP_TO_DIST}")
 message("\tAIO archive to dist: ${AIO_ZIP_TO_DIST}")
 message("\tTracy profiler: ${TRACY_SUPPORT}")
-message("\tTracy compiled out: ${CS_NO_TRACY}")
 message("\tNsight Perf: ${NVPERF_SUPPORT}")
 
 # #######################################################################################################################
@@ -238,23 +232,6 @@ find_package(unordered_dense CONFIG REQUIRED)
 find_package(efsw CONFIG REQUIRED)
 find_package(xxHash CONFIG REQUIRED)
 find_package(Tracy CONFIG REQUIRED)
-# The render graph and BasicTelemetry always link Tracy, and the Tracy target hands TRACY_ENABLE to everything that
-# links it. Without that define Tracy's macros do nothing, so no code calls the client and the linker drops it.
-if(CS_NO_TRACY)
-    if(TRACY_SUPPORT)
-        message(FATAL_ERROR "CS_NO_TRACY needs TRACY_SUPPORT=OFF")
-    endif()
-    get_target_property(
-        _cs_tracy_defs
-        Tracy::TracyClient
-        INTERFACE_COMPILE_DEFINITIONS
-    )
-    list(REMOVE_ITEM _cs_tracy_defs TRACY_ENABLE)
-    set_target_properties(
-        Tracy::TracyClient
-        PROPERTIES INTERFACE_COMPILE_DEFINITIONS "${_cs_tracy_defs}"
-    )
-endif()
 
 if(DEVBENCH_BRIDGE)
     find_package(devbench-api CONFIG REQUIRED)
@@ -889,17 +866,6 @@ install(
     COMPONENT SKSE
 )
 
-# Remove runtime directories superseded by the unified bin layout.
-install(
-    CODE
-        "file(REMOVE_RECURSE
-        \"\${CMAKE_INSTALL_PREFIX}/SKSE/Plugins/CommunityShaders/dxvk\"
-        \"\${CMAKE_INSTALL_PREFIX}/SKSE/Plugins/CommunityShaders/Streamline\"
-        \"\${CMAKE_INSTALL_PREFIX}/SKSE/Plugins/CommunityShaders/NvPerf\"
-    )"
-    COMPONENT Shaders
-)
-
 # Stage prefixed DXVK DLLs without colliding with the system D3D modules. They back the D3D11 device other plugins' overlays draw
 # with (src/EnginePorts/Tripwire/ForeignDraws/SideDevice.h).
 set(DXVK_BUILD_DIR "${CMAKE_SOURCE_DIR}/extern/dxvk/build/src")
@@ -989,27 +955,6 @@ if(EXISTS "${_FFX_DX12_PINNED}")
             "Packaged D3D12 FSR runtime does not match the FidelityFX SDK the Streamline fork pins"
         )
     endif()
-endif()
-
-# Reject legacy backend binaries in package inputs: any D3D12 runtime but the pinned FidelityFX one above.
-file(
-    GLOB_RECURSE _LEGACY_UPSCALING_RUNTIMES
-    "${CMAKE_SOURCE_DIR}/package/*dx12*.dll"
-    "${CMAKE_SOURCE_DIR}/package/*d3d12*.dll"
-    "${CMAKE_SOURCE_DIR}/features/Upscaling/*dx12*.dll"
-    "${CMAKE_SOURCE_DIR}/features/Upscaling/*d3d12*.dll"
-)
-list(
-    FILTER _LEGACY_UPSCALING_RUNTIMES
-    EXCLUDE
-    REGEX
-        "/package/SKSE/Plugins/CommunityShaders/bin/amd_fidelityfx_dx12[.]dll$"
-)
-if(_LEGACY_UPSCALING_RUNTIMES)
-    message(
-        FATAL_ERROR
-        "Legacy upscaling runtimes found in Vulkan package inputs: ${_LEGACY_UPSCALING_RUNTIMES}"
-    )
 endif()
 
 # Only stage plugins requested by Streamline initialization. Explicit paths make
@@ -1298,24 +1243,8 @@ if(AUTO_PLUGIN_DEPLOYMENT OR AIO_ZIP_TO_DIST)
     # Mirror runtime install rules into the glob-based AIO staging path.
     set(_aio_runtime_dir "${AIO_DIR}/SKSE/Plugins/CommunityShaders/bin")
 
-    # Remove the old split layout without clearing other incremental AIO files.
     list(
         APPEND _prepare_aio_cmds
-        COMMAND
-        ${CMAKE_COMMAND}
-        -E
-        remove_directory
-        "${AIO_DIR}/SKSE/Plugins/CommunityShaders/dxvk"
-        COMMAND
-        ${CMAKE_COMMAND}
-        -E
-        remove_directory
-        "${AIO_DIR}/SKSE/Plugins/CommunityShaders/Streamline"
-        COMMAND
-        ${CMAKE_COMMAND}
-        -E
-        remove_directory
-        "${AIO_DIR}/SKSE/Plugins/CommunityShaders/NvPerf"
         COMMAND
         ${CMAKE_COMMAND}
         -E

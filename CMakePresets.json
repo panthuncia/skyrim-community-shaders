@@ -120,16 +120,6 @@
             "inherits": "skyrim-ninja"
         },
         {
-            "name": "csbuild",
-            "inherits": "Dev-Fast",
-            "description": "The build graph and generated files for csbuild's remote Linux builders, which compile it with the same Clang",
-            "cacheVariables": {
-                "CMAKE_DISABLE_PRECOMPILE_HEADERS": "ON",
-                "AFTERMATH": "OFF",
-                "SC_UNITY_BUILD": "OFF"
-            }
-        },
-        {
             "name": "PR",
             "description": "CI builds for pull requests: /O2 without LTO, no compile-time debug info (public-symbols PDB only)",
             "inherits": "ALL",

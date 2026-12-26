@@ -109,7 +109,7 @@ cmake --install ./build/ALL --config Release --prefix $MOD_FOLDER
 
 - If you prefer to run the VC environment manually, launch Developer PowerShell or the x64 Native Tools prompt instead of calling vcvarsall.bat directly from PowerShell.
 - `BuildRelease.bat` is the supported one-command release build and fails if the required DXVK or Streamline outputs cannot be produced.
-- Runtime DLLs and their notices are staged under `SKSE/Plugins/CommunityShaders/bin`; the old split `dxvk` and `Streamline` directories are not used.
+- Runtime DLLs and their notices are staged under `SKSE/Plugins/CommunityShaders/bin`.
 
 #### Build a package
 
