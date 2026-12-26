@@ -129,7 +129,7 @@ namespace SceneRenderer
 			!shadowLayout)
 			return;
 		ProgramFailure programFailed;
-		const auto program = ShaderPrograms::Get().FindShadow(kRefractionTechnique, *input->refractionUtility, true, nullptr, nullptr, &programFailed);
+		const auto program = ShaderPrograms::Get().FindShadow(kRefractionTechnique, *input->refractionUtility, nullptr, &programFailed);
 		if (programFailed.failed) {
 			if (!a_lines && precompile.refractionStartupOnly)
 				return ForgetStartupRefraction(ProgramFailureReason(programFailed));
@@ -230,11 +230,11 @@ namespace SceneRenderer
 					ShaderPrograms::Get().RebuildForward(descriptors, *shader, std::move(a_done)); }, build);
 		f.entries.try_emplace(a_key).first->second.requested = true;
 		// A built key is listed in the pipeline manifest for the next startup, and a failed one is dropped from it. An expanded key
-		// is listed only once it is built and play asked for it (PromoteExpandedForward), and until then its build queues behind play's.
-		const bool expanded = precompile.expandedForward.contains(a_key);
+		// is listed only once it is built and play asked for it (Promote), and until then its build queues behind play's.
+		const bool expanded = precompile.forward.expanded.contains(a_key);
 		std::shared_ptr<BackgroundBuild> background;
-		if (expanded && precompile.forward.contains(a_key) && !precompile.playAskedForward.contains(a_key))
-			precompile.backgroundForward.insert_or_assign(a_key, background = std::make_shared<BackgroundBuild>());
+		if (expanded && precompile.forward.keys.contains(a_key) && !precompile.forward.playAsked.contains(a_key))
+			background = precompile.forward.Background(a_key);
 		RequestBuild([build, program] { return build(*program); },
 			[completions = completions, key = a_key, live = std::move(live), manifestIdentity = std::move(manifestIdentity),
 				expanded](Artifact a_artifact) {
@@ -248,7 +248,7 @@ namespace SceneRenderer
 			std::move(background));
 		f.counters.requested.fetch_add(1, std::memory_order_relaxed);
 		lane.dirty = true;
-		if (!precompile.forward.contains(a_key))
+		if (!precompile.forward.keys.contains(a_key))
 			logger::warn("[DCLF] on-demand pipeline build: forward VS {:08X} PS {:08X} flags {:X} runtime VS {:08X} PS {:08X}, colour {} colour 2 {} depth {}",
 				a_key.vertexDescriptor, a_key.pixelDescriptor, a_key.flags, a_key.runtimeVertex, a_key.runtimePixel, static_cast<int>(forwardTargets.colour),
 				static_cast<int>(forwardTargets.colour2), static_cast<int>(forwardTargets.depth));

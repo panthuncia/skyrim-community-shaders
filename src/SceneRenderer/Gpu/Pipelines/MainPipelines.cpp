@@ -209,7 +209,7 @@ namespace SceneRenderer
 		if (l.entries.contains(a_key))
 			return;  // requested, or failed for good
 		// A key parked before its last scene user left is not built for nobody. The next scene use asks again.
-		if (!l.used.contains(a_key) && !precompile.main.contains(a_key) && !l.warming.contains(a_key)) {
+		if (!l.used.contains(a_key) && !precompile.main.keys.contains(a_key) && !l.warming.contains(a_key)) {
 			l.asked.erase(a_key);
 			return;
 		}
@@ -231,7 +231,7 @@ namespace SceneRenderer
 		// A build here is one the precompile missed. Each is logged with its key and slot to find the gap.
 		// The startup pipeline step's keys are not: they build before play. Nor is a key built before and released: it comes back
 		// from warm caches.
-		const bool startup = precompile.main.contains(a_key);
+		const bool startup = precompile.main.keys.contains(a_key);
 		const bool warmed = l.warmed.contains(a_key);
 		std::uint8_t onDemand = 0;
 		ProgramFailure programFailed;
@@ -325,13 +325,13 @@ namespace SceneRenderer
 		if (s_keepBuilds)
 			l.codeBuilds.insert_or_assign(a_key, [build, program] { return build(*program); });
 		// A built key is listed in the pipeline manifest for the next startup, and a failed one is dropped from it. An expanded key
-		// is listed only once it is built and play asked for it (PromoteExpanded).
+		// is listed only once it is built and play asked for it (Promote).
 		// The startup step's build queues behind play's until play asks for its key.
 		std::shared_ptr<BackgroundBuild> background;
-		if (startup && !precompile.playAskedMain.contains(a_key))
-			precompile.backgroundMain.insert_or_assign(a_key, background = std::make_shared<BackgroundBuild>());
+		if (startup && !precompile.main.playAsked.contains(a_key))
+			background = precompile.main.Background(a_key);
 		auto done = [completions = completions, key = a_key, live = std::move(live), manifestTag, manifestIdentity = std::move(manifestIdentity),
-						manifestInputs = std::move(manifestInputs), expanded = precompile.expandedMain.contains(a_key)](Artifact a_artifact) {
+						manifestInputs = std::move(manifestInputs), expanded = precompile.main.expanded.contains(a_key)](Artifact a_artifact) {
 			if (!a_artifact)
 				PipelineManifest::Get().Forget(manifestTag, manifestIdentity);
 			else if (!expanded)
@@ -369,7 +369,7 @@ namespace SceneRenderer
 				return;
 			l.dirty = true;
 			if (!artifact) {
-				precompile.listWhenBuiltMain.erase(key);
+				precompile.main.listWhenBuilt.erase(key);
 				if (StartupOnly(key))
 					return ForgetStartupKey(key, artifact.error);
 				entry.failed = true;
@@ -388,13 +388,13 @@ namespace SceneRenderer
 				NoteDropped("pipelines", "a pipeline failed to build", DescribeKey(key));
 				return;
 			}
-			ListBuilt(precompile.listWhenBuiltMain, key);
+			ListBuilt(precompile.main.listWhenBuilt, key);
 			l.warmed.insert(key);
 			l.warming.erase(key);
 			// No object in the scene uses it: its build warmed the driver's caches, and the pipeline goes. No GPU work ever saw it,
 			// so it is destroyed here. A scene that asks for it later builds it again from those caches.
 			if (!l.used.contains(key)) {
-				if (precompile.main.erase(key))
+				if (precompile.main.keys.erase(key))
 					precompile.built.fetch_add(1, std::memory_order_relaxed);
 				l.entries.erase(found);
 				l.asked.erase(key);
@@ -502,14 +502,12 @@ namespace SceneRenderer
 			const auto entry = l.entries.find(key);
 			if (precompile.pending.load(std::memory_order_relaxed) == false && (entry == l.entries.end() || (entry->second.index == kNotReady && !entry->second.failed)))
 				l.usedSince.try_emplace(key, now);
-			if (l.asked.try_emplace(key, slot).second) {
-				PromoteExpanded(key);
+			const bool first = l.asked.try_emplace(key, slot).second;
+			Promote(l, precompile.main, key);
+			if (first) {
 				if (l.warmed.contains(key))
 					l.residency.recreated.fetch_add(1, std::memory_order_relaxed);
 				TryRequest(key);
-			} else {
-				PromoteExpanded(key);
-				PromoteBackground(key);
 			}
 		}
 	}

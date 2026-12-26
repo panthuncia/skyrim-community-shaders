@@ -240,7 +240,7 @@ namespace SceneRenderer
 			auto& entry = found->second;
 			lane.dirty = true;
 			if (!a_done.artifact) {
-				precompile.listWhenBuiltForward.erase(a_done.key);
+				precompile.forward.listWhenBuilt.erase(a_done.key);
 				if (StartupOnly(a_done.key))
 					return ForgetStartupKey(a_done.key, a_done.artifact.error);
 				entry.failed = true;
@@ -253,7 +253,7 @@ namespace SceneRenderer
 			}
 			entry.built = a_done.artifact.payload;
 			entry.slot = RegisterLive(a_done.live, entry.built);
-			ListBuilt(precompile.listWhenBuiltForward, a_done.key);
+			ListBuilt(precompile.forward.listWhenBuilt, a_done.key);
 			f.counters.ready.fetch_add(1, std::memory_order_relaxed);
 		});
 	}

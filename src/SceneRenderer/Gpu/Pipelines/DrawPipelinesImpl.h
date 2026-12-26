@@ -1108,23 +1108,51 @@ namespace SceneRenderer
 			std::string tag;
 			PipelineWords identity, inputs;
 		};
+		/** @brief One family's keys of the startup step, and the expander's among them, with their lines (PipelineExpander.h). */
+		template <class Key, class Hash>
+		struct StartupJob
+		{
+			std::vector<Key> keys;
+			ankerl::unordered_dense::map<Key, ManifestLine, Hash> expanded;
+		};
+		/** @brief One family's keys while the startup step runs. */
+		template <class Key, class Hash>
+		struct StartupKeys
+		{
+			// Requested, and the build not finished. Their builds are not logged as on demand.
+			ankerl::unordered_dense::set<Key, Hash> keys;
+			// Only the step asked for these. Play's request of one takes it out. Not read for main keys: play's are in Lane::used or Lane::warming.
+			ankerl::unordered_dense::set<Key, Hash> startupOnly;
+			// Expanded keys play has not asked for, with their manifest lines. A build of one is not recorded in the manifest until
+			// play asks for it, and a failed one is listed as unbuildable. Kept for the session.
+			ankerl::unordered_dense::map<Key, ManifestLine, Hash> expanded;
+			// Expanded keys play asked for while they were building. Their lines join the manifest once the build succeeded.
+			ankerl::unordered_dense::map<Key, ManifestLine, Hash> listWhenBuilt;
+			// The step's builds queue behind play's (of the forward keys, only the expander's). A key play asks for is promoted: its handle while
+			// queued, else marked so its build queues with play's when requested. Cleared at the step's end.
+			ankerl::unordered_dense::map<Key, std::shared_ptr<BackgroundBuild>, Hash> background;
+			ankerl::unordered_dense::set<Key, Hash> playAsked;
+
+			std::shared_ptr<BackgroundBuild> Background(const Key& a_key) { return background.insert_or_assign(a_key, std::make_shared<BackgroundBuild>()).first->second; }
+			void EndStep()
+			{
+				background.clear();
+				playAsked.clear();
+			}
+		};
 		/** @brief The startup pipeline step's keys, decoded on the main thread from the key sources. Posted once to the lane. */
 		struct PrecompileJob
 		{
-			std::vector<PipelineKey> main;
+			StartupJob<PipelineKey, PipelineKeyHash> main;
 			// Deferred range keys (water). They build once a world frame posts their range states and targets.
 			std::vector<PipelineKey> deferred;
 			// The engine states the main keys' and draw families' manifest lines recorded, by state bits.
 			ankerl::unordered_dense::map<std::uint32_t, EngineState> states;
 			// Shadow keys, with view state ids registered from the lines' rasterizer states.
-			std::vector<ShadowPipelineKey> shadow;
-			std::vector<ForwardPipelineKey> forward;
+			StartupJob<ShadowPipelineKey, ShadowPipelineKeyHash> shadow;
+			StartupJob<ForwardPipelineKey, ForwardPipelineKeyHash> forward;
 			std::array<bool, kDrawFamilyLanes> families{};
 			bool refraction = false;
-			// The expander's keys among them, with their lines (PipelineExpander.h).
-			ankerl::unordered_dense::map<PipelineKey, ManifestLine, PipelineKeyHash> expandedMain;
-			ankerl::unordered_dense::map<ShadowPipelineKey, ManifestLine, ShadowPipelineKeyHash> expandedShadow;
-			ankerl::unordered_dense::map<ForwardPipelineKey, ManifestLine, ForwardPipelineKeyHash> expandedForward;
 			std::string sources;             // each source's line count, for the summary
 			std::uint32_t otherTargets = 0;  // lines for another session's targets, skipped
 			std::chrono::steady_clock::time_point started;
@@ -1145,37 +1173,15 @@ namespace SceneRenderer
 			bool started = false;
 			// The lane's from here on.
 			bool active = false;
-			// Keys the step requested whose build has not finished. Their builds are not logged as on demand.
-			ankerl::unordered_dense::set<PipelineKey, PipelineKeyHash> main;
-			ankerl::unordered_dense::set<ShadowPipelineKey, ShadowPipelineKeyHash> shadow;
-			ankerl::unordered_dense::set<ForwardPipelineKey, ForwardPipelineKeyHash> forward;
+			StartupKeys<PipelineKey, PipelineKeyHash> main;
+			StartupKeys<ShadowPipelineKey, ShadowPipelineKeyHash> shadow;
+			StartupKeys<ForwardPipelineKey, ForwardPipelineKeyHash> forward;
 			std::array<bool, kDrawFamilyLanes> families{};
 			bool refraction = false;
-			// Shadow and forward keys, draw families and the refraction pipeline only the step asked for. Play's request of one takes it out.
-			// Main keys need no set: play's are in Lane::used or Lane::warming.
-			ankerl::unordered_dense::set<ShadowPipelineKey, ShadowPipelineKeyHash> startupOnlyShadow;
-			ankerl::unordered_dense::set<ForwardPipelineKey, ForwardPipelineKeyHash> startupOnlyForward;
+			// As StartupKeys::startupOnly.
 			std::array<bool, kDrawFamilyLanes> familyStartupOnly{};
 			bool refractionStartupOnly = false;
-			// Expanded keys play has not asked for, with their manifest lines. A build of one is not recorded in the manifest until
-			// play asks for it, and a failed one is listed as unbuildable. Kept for the session.
-			ankerl::unordered_dense::map<PipelineKey, ManifestLine, PipelineKeyHash> expandedMain;
-			ankerl::unordered_dense::map<ShadowPipelineKey, ManifestLine, ShadowPipelineKeyHash> expandedShadow;
-			ankerl::unordered_dense::map<ForwardPipelineKey, ManifestLine, ForwardPipelineKeyHash> expandedForward;
-			// Expanded keys play asked for while they were building. Their lines join the manifest once the build succeeded.
-			ankerl::unordered_dense::map<PipelineKey, ManifestLine, PipelineKeyHash> listWhenBuiltMain;
-			ankerl::unordered_dense::map<ShadowPipelineKey, ManifestLine, ShadowPipelineKeyHash> listWhenBuiltShadow;
-			ankerl::unordered_dense::map<ForwardPipelineKey, ManifestLine, ForwardPipelineKeyHash> listWhenBuiltForward;
 			std::uint32_t expandedFailed = 0;
-			// The step's builds queue behind play's. A key play asks for is promoted: its handle while queued, else marked so its build
-			// queues with play's when requested. Cleared at the step's end.
-			ankerl::unordered_dense::map<PipelineKey, std::shared_ptr<BackgroundBuild>, PipelineKeyHash> backgroundMain;
-			ankerl::unordered_dense::map<ShadowPipelineKey, std::shared_ptr<BackgroundBuild>, ShadowPipelineKeyHash> backgroundShadow;
-			// The expander's only: the listed forward keys' builds queue with play's.
-			ankerl::unordered_dense::map<ForwardPipelineKey, std::shared_ptr<BackgroundBuild>, ForwardPipelineKeyHash> backgroundForward;
-			ankerl::unordered_dense::set<PipelineKey, PipelineKeyHash> playAskedMain;
-			ankerl::unordered_dense::set<ShadowPipelineKey, ShadowPipelineKeyHash> playAskedShadow;
-			ankerl::unordered_dense::set<ForwardPipelineKey, ForwardPipelineKeyHash> playAskedForward;
 			std::uint32_t promoted = 0;
 			// A draw family's state bits when its build took a recorded state not yet checked, else ~0.
 			std::array<std::uint32_t, kDrawFamilyLanes> familyRecordedBits = MakeFamilyRecordedBits();
@@ -1276,20 +1282,37 @@ namespace SceneRenderer
 			PipelineManifest::Get().Record(found->second.tag, found->second.identity, found->second.inputs);
 			a_lines.erase(found);
 		}
+		static bool HasPipeline(const Entry& a_entry) { return a_entry.slot != kNotReady; }
+		static bool HasPipeline(const ForwardEntry& a_entry) { return a_entry.built != nullptr; }
 		/**
-		 * @brief Lane. Play asked for a main key. If the expander made it, it joins the local manifest: now if it is built, else once its
-		 * build succeeded.
+		 * @brief Lane. Play asked for a key. If the startup step asked for it first, its build moves ahead of the step's other builds. If the
+		 * expander made it, its line joins the local manifest: now if it is built, once its build succeeded if it is being built, and
+		 * with its own build, as any key of play's, if it is not requested yet.
 		 */
-		void PromoteExpanded(const PipelineKey& a_key);
-		/** @brief The lane. Play asked for a key the startup step asked for first: its build moves ahead of the step's other builds. */
-		void PromoteBackground(const PipelineKey& a_key);
-		void PromoteBackgroundShadow(const ShadowPipelineKey& a_key);
-		/** @brief The lane. PromoteBackground for one of the expander's forward keys. */
-		void PromoteBackgroundForward(const ForwardPipelineKey& a_key);
-		/** @brief Lane. PromoteExpanded for a shadow key. */
-		void PromoteExpandedShadow(const ShadowPipelineKey& a_key);
-		/** @brief Lane. PromoteExpanded for a forward key. */
-		void PromoteExpandedForward(const ForwardPipelineKey& a_key);
+		template <class Family, class Key, class Hash>
+		void Promote(const Family& a_family, StartupKeys<Key, Hash>& a_startup, const Key& a_key)
+		{
+			// A key not requested yet (its program, or an input, is on its way) has no handle, and its build then queues with play's.
+			if (a_startup.keys.contains(a_key) && a_startup.playAsked.insert(a_key).second) {
+				++precompile.promoted;
+				if (const auto found = a_startup.background.find(a_key); found != a_startup.background.end()) {
+					found->second->Promote();
+					a_startup.background.erase(found);
+				}
+			}
+			const auto found = a_startup.expanded.find(a_key);
+			if (found == a_startup.expanded.end())
+				return;
+			auto line = std::move(found->second);
+			a_startup.expanded.erase(found);
+			const auto entry = a_family.entries.find(a_key);
+			if (entry == a_family.entries.end() || entry->second.failed)
+				return;
+			if (HasPipeline(entry->second))
+				PipelineManifest::Get().Record(line.tag, line.identity, line.inputs);
+			else
+				a_startup.listWhenBuilt.insert_or_assign(a_key, std::move(line));
+		}
 		/**
 		 * @brief Render thread (or the main thread before any world frame). A shadow rasterizer state's id, registering it when new.
 		 * a_added is set when it was new, and the caller logs and posts the inputs.
@@ -1298,13 +1321,12 @@ namespace SceneRenderer
 		/** @brief Lane. Requests the posted job's keys, once its inputs are in. */
 		void TakePrecompileJob();
 		/**
-		 * @brief Asks for the startup job's main, shadow or forward keys: the listed ones, or the expander's (a_expanded). A key already asked for is
-		 * the lane's already, and not the step's. An expanded key is marked before its request, so its build is not recorded in the
-		 * manifest until play asks for it.
+		 * @brief Asks for one family's startup keys: the listed ones, or the expander's (a_expanded). A key already asked for is the lane's
+		 * already, and not the step's: a_ask returns false. An expanded key is marked before its request, so its build is not recorded in
+		 * the manifest until play asks for it.
 		 */
-		void AskStartupMain(const PrecompileJob& a_job, bool a_expanded);
-		void AskStartupShadow(const PrecompileJob& a_job, bool a_expanded);
-		void AskStartupForward(const PrecompileJob& a_job, bool a_expanded);
+		template <class Key, class Hash, class Ask, class Request>
+		void AskStartup(StartupKeys<Key, Hash>& a_into, const StartupJob<Key, Hash>& a_job, bool a_expanded, Ask&& a_ask, Request&& a_request);
 		/** @brief Lane, the end of a pass. Counts the step's finished keys, and ends the step when none is left. */
 		void UpdatePrecompile();
 		/** @brief Lane, when the inputs changed. Checks recorded states against the live ones the render thread read. */

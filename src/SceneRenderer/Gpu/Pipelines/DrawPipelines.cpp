@@ -539,22 +539,19 @@ namespace SceneRenderer
 		TakeWarmRequests();
 		TakeCodeRequests();
 		completions->shadowRequests.Drain([&](ShadowRequest&& a_request) {
-			precompile.startupOnlyShadow.erase(a_request.viewKey);
+			precompile.shadow.startupOnly.erase(a_request.viewKey);
 			if (s.asked.try_emplace(a_request.viewKey, a_request).second) {
 				TryRequestShadow(a_request.viewKey);
 			} else {
-				PromoteExpandedShadow(a_request.viewKey);
-				PromoteBackgroundShadow(a_request.viewKey);
+				Promote(s, precompile.shadow, a_request.viewKey);
 			}
 		});
 		completions->forwardRequests.Drain([&](ForwardPipelineKey&& a_key) {
-			precompile.startupOnlyForward.erase(a_key);
+			precompile.forward.startupOnly.erase(a_key);
 			if (f.asked.insert(a_key).second) {
 				TryRequestForward(a_key);
 			} else {
-				// In this order, since the first looks the key up among the expander's.
-				PromoteBackgroundForward(a_key);
-				PromoteExpandedForward(a_key);
+				Promote(f, precompile.forward, a_key);
 			}
 		});
 		TakeFamilyRequests();

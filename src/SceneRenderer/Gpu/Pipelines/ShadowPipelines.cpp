@@ -137,13 +137,13 @@ namespace SceneRenderer
 		const auto asked = s.asked.find(a_key);
 		const std::string casters = asked != s.asked.end() ? DescribeShadowCasters(asked->second.casterKey, asked->second.occlusion) : std::string("for no recorded caster");
 		// The startup pipeline step's keys build before play, so they are not logged as on demand.
-		const bool startup = precompile.shadow.contains(a_key);
+		const bool startup = precompile.shadow.keys.contains(a_key);
 		std::uint8_t onDemand = 0;
 		ProgramFailure programFailed;
 		const ShadowRasterState rasterState = (*input->shadowStates)[a_key.viewState - 1];
 		// A window-clip state's views draw their casters with the program that clips them at the window entries.
 		const std::uint32_t programTechnique = a_key.technique | (rasterState.windowClip ? kShadowWindowCasterTechnique : 0u);
-		const auto program = ShaderPrograms::Get().FindShadow(programTechnique, *input->utility, true, nullptr, &onDemand, &programFailed);
+		const auto program = ShaderPrograms::Get().FindShadow(programTechnique, *input->utility, &onDemand, &programFailed);
 		if (onDemand && startup)
 			++precompile.stageCompiles;
 		else if (onDemand)
@@ -177,14 +177,14 @@ namespace SceneRenderer
 		auto live = MakeLive(id, ShaderPrograms::SourcePathOf(*input->utility), *program, [technique = programTechnique, utility = input->utility](ShaderPrograms::Rebuilt<ShaderPrograms::ShadowProgram> a_done) { ShaderPrograms::Get().RebuildShadow(technique, *utility, std::move(a_done)); }, build);
 		s.entries.try_emplace(a_key);
 		// A built key is listed in the pipeline manifest for the next startup, and a failed one is dropped from it. An expanded key
-		// is listed only once it is built and play asked for it (PromoteExpandedShadow).
+		// is listed only once it is built and play asked for it (Promote).
 		// The startup step's build queues behind play's until play asks for its key.
 		std::shared_ptr<BackgroundBuild> background;
-		if (startup && !precompile.playAskedShadow.contains(a_key))
-			precompile.backgroundShadow.insert_or_assign(a_key, background = std::make_shared<BackgroundBuild>());
+		if (startup && !precompile.shadow.playAsked.contains(a_key))
+			background = precompile.shadow.Background(a_key);
 		RequestBuild([build, program] { return build(*program); },
 			[completions = completions, key = a_key, live = std::move(live), manifestIdentity = std::move(manifestIdentity),
-				expanded = precompile.expandedShadow.contains(a_key)](Artifact a_artifact) {
+				expanded = precompile.shadow.expanded.contains(a_key)](Artifact a_artifact) {
 				if (!a_artifact)
 					PipelineManifest::Get().Forget(std::string(kShadowPipelineTag), manifestIdentity);
 				else if (!expanded)
@@ -211,7 +211,7 @@ namespace SceneRenderer
 			auto& entry = found->second;
 			lane.dirty = true;
 			if (!artifact) {
-				precompile.listWhenBuiltShadow.erase(key);
+				precompile.shadow.listWhenBuilt.erase(key);
 				if (StartupOnly(key))
 					return ForgetStartupKey(key, artifact.error);
 				entry.failed = true;
@@ -222,7 +222,7 @@ namespace SceneRenderer
 				NoteDropped("pipelines", "a shadow pipeline failed to build", fmt::format("technique {:08X} layout {:016X}", key.technique, key.vertexLayout));
 				return;
 			}
-			ListBuilt(precompile.listWhenBuiltShadow, key);
+			ListBuilt(precompile.shadow.listWhenBuilt, key);
 			const auto* built = static_cast<const Built*>(artifact.payload.get());
 			entry.slot = static_cast<std::uint32_t>(s.setPipelines.size());
 			s.setPipelines.push_back(artifact.payload);

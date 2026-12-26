@@ -276,14 +276,14 @@ namespace SceneRenderer
 		}
 
 		// The rewrite's game inputs: the material textures, the shadow mask and the rows' samplers.
-		PulledSource::Options PulledOptions(const std::unordered_set<std::string>* a_eager)
+		PulledSource::Options PulledOptions(const std::unordered_set<std::string>& a_eager)
 		{
 			PulledSource::Options options;
 			for (std::uint32_t r = 0; r < options.materialTexture.size(); ++r)
 				options.materialTexture[r] = (r < kPixelTextureSlots && r != kShadowMaskSlot) || Extensions::FeatureTextureSlotOf(r) >= 0;
 			options.shadowMaskSlot = kShadowMaskSlot;
 			options.samplerSlots = 16;
-			options.eager = a_eager;
+			options.eager = &a_eager;
 			return options;
 		}
 
@@ -339,7 +339,7 @@ namespace SceneRenderer
 		}
 		const auto& dependencies = RenderGraphRuntime::ShaderSourceFiles();
 		const auto eager = PulledSource::EagerRowNames(dependencies);
-		const auto pulledOptions = PulledOptions(&eager);
+		const auto pulledOptions = PulledOptions(eager);
 		if (!SwitchValue(Switch::StageDump).empty()) {
 			std::string textures;
 			for (std::size_t r = 0; r < pulledOptions.materialTexture.size(); ++r)
@@ -1252,8 +1252,8 @@ namespace SceneRenderer
 	}
 
 	template <class E, class MakeStages>
-	E& ShaderPrograms::MakeEntry(std::unique_ptr<E>& a_slot, [[maybe_unused]] std::uint8_t a_user, [[maybe_unused]] std::uint64_t a_id, std::atomic<std::uint32_t>* a_requested,
-		[[maybe_unused]] std::atomic<std::uint32_t>& a_failed, [[maybe_unused]] MakeStages&& a_makeStages)
+	E& ShaderPrograms::MakeEntry(std::unique_ptr<E>& a_slot, std::uint8_t a_user, std::uint64_t a_id, std::atomic<std::uint32_t>* a_requested,
+		std::atomic<std::uint32_t>& a_failed, MakeStages&& a_makeStages)
 	{
 		a_slot = std::make_unique<E>();
 		auto& entry = *a_slot;
@@ -1320,21 +1320,17 @@ namespace SceneRenderer
 		return Found(slot.get(), a_failed);
 	}
 
-	std::shared_ptr<const ShaderPrograms::ShadowProgram> ShaderPrograms::FindShadow(std::uint32_t a_technique, RE::BSShader& a_utility, bool a_allowRequest, bool* a_requested,
+	std::shared_ptr<const ShaderPrograms::ShadowProgram> ShaderPrograms::FindShadow(std::uint32_t a_technique, RE::BSShader& a_utility,
 		std::uint8_t* a_onDemand, ProgramFailure* a_failed)
 	{
-		if (a_requested)
-			*a_requested = false;
 		if (a_onDemand)
 			*a_onDemand = 0;
-		if (!Enabled() || (!a_allowRequest && !shadowEntries.contains(a_technique)))
+		if (!Enabled())
 			return Found<ShadowEntry>(nullptr, a_failed);
 		auto& slot = shadowEntries[a_technique];
 		if (!slot) {
 			MakeEntry(slot, static_cast<std::uint8_t>(StageUser::Shadow), a_technique, &laneStats.shadowRequested, laneStats.shadowFailed,
 				[&](bool* a_created) { return stages->RequestAll(*this, a_utility, ShadowStages(a_technique), a_created); });
-			if (a_requested)
-				*a_requested = true;
 			if (a_onDemand)
 				*a_onDemand = slot->onDemand;
 		}

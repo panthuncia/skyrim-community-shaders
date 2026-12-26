@@ -250,11 +250,8 @@ namespace SceneRenderer
 			StageBinary pixel;
 			std::uint64_t fingerprint = 0, sourcesGeneration = 0;
 		};
-		/**
-		 * @brief The pipeline lane. The Utility technique's programs, or null while they build. A pipeline build holds what it uses.
-		 * a_allowRequest false returns null for an unseen technique without starting builds.
-		 */
-		std::shared_ptr<const ShadowProgram> FindShadow(std::uint32_t a_technique, RE::BSShader& a_utility, bool a_allowRequest = true, bool* a_requested = nullptr,
+		/** @brief The pipeline lane. The Utility technique's programs, or null while they build. A pipeline build holds what it uses. */
+		std::shared_ptr<const ShadowProgram> FindShadow(std::uint32_t a_technique, RE::BSShader& a_utility,
 			std::uint8_t* a_onDemand = nullptr, ProgramFailure* a_failed = nullptr);
 
 		/** @brief A draw family's programs: colour and depth, each a pulled vertex and pixel stage, plus an optional second colour program. */
