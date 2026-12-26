@@ -10,38 +10,12 @@
 
 namespace Compat
 {
-	/** @brief The mods CS knows, each detected by its DLL. */
+	/** @brief The mods CS asks about, each detected by its DLL. */
 	enum class Mod : std::uint8_t
 	{
-		SmoothCam,
 		Precision,
-		TrueHUD,
-		DetectionMeter,
-		CompassNavigationOverhaul,
-		InfinityUI,
-		MoreHUD,
-		DMenu,
-		BetterThirdPersonSelection,
-		Flick,
-		DynDOLOD,
 		ImmersiveEquipmentDisplays,
 		SimpleDualSheath,
-		OpenAnimationReplacer,
-		AnimationMotionRevolution,
-		AnimationQueueFix,
-		TrueDirectionalMovement,
-		NpcAiProcessPositionFix,
-		ActorLimitFix,
-		SkyrimSoulsRE,
-		PapyrusTweaks,
-		PowerOfThreesTweaks,
-		ScrambledBugs,
-		JContainers,
-		McmHelper,
-		KeywordItemDistributor,
-		SpellPerkItemDistributor,
-		SkyPatcher,
-		MergeMapper,
 		ImprovedCamera,
 		Cbpc,
 		HdtSmp,
@@ -52,16 +26,12 @@ namespace Compat
 		SplashesOfStorms,
 		MoonAndStars,
 		FlatMapMarkers,
-		Magelight,
-		PrismaUI,
-		CinematicClash,
-		MediaKeysFix,
 		LocalMapUpgrade,
 		Count
 	};
 
 	/**
-	 * @brief Main thread, at SKSE's kPostLoad (every SKSE plugin loaded): records which known mods are loaded and logs them.
+	 * @brief Main thread, at SKSE's kPostLoad (every SKSE plugin loaded): records which of these mods are loaded, and logs them and the others CS knows by name.
 	 * Later calls do nothing.
 	 */
 	void Detect();
