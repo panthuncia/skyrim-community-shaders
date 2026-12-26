@@ -162,9 +162,16 @@ Rules:
 
 **A hidden bit that is not reported comes late.** CommonLib's `SetAppCulled` is compiled into the plugin, so nothing can hook it. DCLF reads some
 hidden bits of the world back in every update ([engine-rules.md](./engine-rules.md#the-one-exception-to-rule-6)), the player's most often. It finds
-such a store when it comes to the object, and misses a bit that was changed back before that. No other field is read back. The log names what was
+such a store when it comes to the object, and misses a bit that was changed back before that. Of a scene object no other field is read back. The log names what was
 found, once per object: `[DCLF] hidden sweep: '<object>' of reference <form id> was shown by a store that no hook saw`. `CS_DCLF_HIDDEN_SWEEP=0` turns
 the reads off, which shows whether a problem is such a store.
+
+**A light's radius, fade and diffuse colour need no report.** A plugin may store them straight into the `NiLight` of a light in the scene, as Light
+Placer does for keyframes, pulses and region colours. CS compares each active light with its record where it gathers the lights of a frame. A light that
+differs is read at the end of every game update from the next one on, until an update leaves it as it was (`LightLane::Compare`). So a change that
+comes with no engine call can show one update late when it begins, and is followed from there. A light that keeps its values costs no read of its own.
+Move a light through the engine's update (`NiAVObject::Update`), or report it with `SWF_FIELD_TRANSFORM`. A report on the light's `NiLight` also
+reads all its values.
 
 Two mods are followed without their help, because so many load orders have them:
 

@@ -13,6 +13,8 @@
 
 #include <ORGModuleServices/Async/ThreadLogs.h>
 
+#include <algorithm>
+
 namespace SceneRenderer::ScenePublish::LightLane
 {
 	Counters g_counts;
@@ -171,8 +173,10 @@ namespace SceneRenderer::ScenePublish::LightLane
 				return true;
 			});
 			scene.Publish(floor);
-			if (a_seal)
-				scene.ReadFresh([](const void* a_light) { ReadAgain(a_light, true); });
+			if (!a_seal)
+				return;
+			scene.ReadFresh([](const void* a_light) { ReadAgain(a_light, true); });
+			g_counts.doubted.fetch_add(scene.ReadDoubted([](const void* a_light) { ReadAgain(a_light, false); }), std::memory_order_relaxed);
 		}
 
 		/** @brief Lights that the engine let go of without a removal call (its purge drops a light whose NiLight only the BSLight holds). */
@@ -322,6 +326,17 @@ namespace SceneRenderer::ScenePublish::LightLane
 	}
 
 	const std::shared_ptr<const SceneStep::Lights>& Sealed() { return Table(); }
+
+	void Compare(const RE::BSLight& a_light, const LightRecord& a_held)
+	{
+		const auto* node = a_light.light.get();
+		if (!node)
+			return;
+		const auto live = RecordOf(*node);
+		// Moves and the hidden bit have hooks, and the bit has the sweep.
+		if (live.radius != a_held.radius || live.fade != a_held.fade || !std::ranges::equal(live.diffuse, a_held.diffuse))
+			Scene().Doubt(&a_light);
+	}
 
 	const LightRecord* Newest(const void* a_light)
 	{

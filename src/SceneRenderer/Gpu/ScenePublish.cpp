@@ -1535,6 +1535,7 @@ namespace SceneRenderer::ScenePublish
 		if (it->second.mainOwned)
 			return false;
 		a_out = it->second;
+		LightLane::Compare(a_light, a_out);
 		return true;
 	}
 
@@ -1551,6 +1552,8 @@ namespace SceneRenderer::ScenePublish
 		out += ValueLane::Stats();
 		if (const auto checked = load(LightLane::g_counts.checked))
 			out += fmt::format("; {} lights checked, {} changed with no hook", checked, load(LightLane::g_counts.unreported));
+		if (const auto doubted = load(LightLane::g_counts.doubted))
+			out += fmt::format("; {} reads of lights whose values changed with no hook", doubted);
 		out += "; " + Engine::LiveReads::Line();
 		if (g_treeCheck.every)
 			out += fmt::format("; tree checks: {} ({} too early; {} objects, {:.1f} ms each), {} differences", load(g_treeCheck.checks), load(g_treeCheck.early), load(g_treeCheck.values),
