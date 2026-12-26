@@ -125,7 +125,7 @@ namespace SceneRenderer::Draws
 		const auto slot = static_cast<std::uint32_t>(a_offset / kFrameSlotBytes);
 		const std::uint64_t within = a_offset % kFrameSlotBytes;
 		if (slot == kFrameFogRegister)
-			return within < sizeof(FrameFog) ? "frame constants VS b13 (fog)" : "frame constants VS b13 (extras frame)";
+			return within < sizeof(FrameFog) ? "frame constants VS b13 (fog)" : "frame constants VS b13 (features' rows)";
 		if (slot < kConstantBufferRegisters)
 			return fmt::format("frame constants VS b{}", slot);
 		if (slot < 2 * kConstantBufferRegisters)
@@ -135,8 +135,8 @@ namespace SceneRenderer::Draws
 		if (slot == kFrameSlotLighting)
 			return within < sizeof(FrameLighting)                        ? "frame constants: frame lighting" :
 			       within < sizeof(FrameLighting) + sizeof(LodFadeFrame) ? "frame constants: LOD fade frame" :
-			       within < kExtrasPixelFrameOffset % kFrameSlotBytes    ? "frame constants: unused rows" :
-			                                                               "frame constants PS b13 (extras frame)";
+			       within < kExtrasPixelFrameOffset % kFrameSlotBytes    ? "frame constants: view bits" :
+			                                                               "frame constants PS b13 (features' rows)";
 		if (slot == kFrameSlotRecord)
 			return "frame constants: frame record";
 		return "frame constants: ?";

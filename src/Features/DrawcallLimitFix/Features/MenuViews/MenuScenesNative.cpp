@@ -1056,7 +1056,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 	std::uint32_t MembranePassOf(const MembraneFacts& a_facts)
 	{
 		namespace EF = Effects::EffectFlag;
-		// Property flag bit 17 (refraction) adds none.
+		// Property flag bit 17 (kEyeReflect) adds none.
 		const std::uint64_t flags = a_facts.flags;
 		if (!a_facts.lighting || !a_facts.data || (flags & (1ull << 17)))
 			return 0;

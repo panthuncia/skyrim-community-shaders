@@ -43,7 +43,7 @@ namespace DCLF::Features::Fades
 		constexpr std::size_t kCurrentFade = 0x130;
 		constexpr SceneRenderer::Engine::Offset kAnimatedFadeCallSite{ { 19384, 0xe4 }, { 18972, 0xe4 } };  // FUN_1402cff60 (UpdateAnimationJob) -> FUN_14147a160
 		constexpr SceneRenderer::Engine::Offset kNodeOnVisible{ { 70307 }, { 68956 } };                     // NiNode::OnVisible
-		constexpr std::size_t kNodeWorldZ = 0xEC;                                                           // NiAVObject::worldBound.center.z
+		constexpr std::size_t kNodeBoundZ = 0xEC;                                                           // NiAVObject::worldBound.center.z
 		constexpr std::size_t kProcessCameraUpdates = 0x11C;                                                // byte: NiCullingProcess::cameraRelatedUpdates
 		constexpr std::size_t kFadeLodType = 0x153;                                                         // byte, LOD type in the low nibble
 		constexpr std::size_t kLodMetric = 0x144;                                                           // float
@@ -220,7 +220,7 @@ namespace DCLF::Features::Fades
 				}
 				onVisibleFadeSkipped.fetch_add(1, std::memory_order_relaxed);
 				if (At<std::uint8_t>(a_process, Address::kProcessTreeHeightTest) && Global<std::uint8_t>(Address::kTreeHeightTestOn) &&
-					At<float>(a_node, kNodeWorldZ) - Global<float>(Address::kTreeHeightBase) > Global<float>(Address::kTreeHeightLimit))
+					At<float>(a_node, kNodeBoundZ) - Global<float>(Address::kTreeHeightBase) > Global<float>(Address::kTreeHeightLimit))
 					return;
 				WrittenFadeOnVisible(a_node, a_process, a_arg);
 			}
