@@ -140,8 +140,6 @@ namespace RenderGraph::Engine::ImageSpace
 				return "TAA";
 			case kScreenshot:
 				return "the screenshot copy";
-			case kUpsample:
-				return "the dynamic-resolution upsample";
 			case kCapture:
 				return "the frozen background's copy";
 			case kLensFlare:
@@ -235,9 +233,6 @@ namespace RenderGraph::Engine::ImageSpace
 			on[ChainGroup::kHdr] |= post.hdr;
 			on[ChainGroup::kBloom + (std::min)(post.bloom, std::uint8_t{ 6 })] |= post.hdr;
 			on[ChainGroup::kTaa] |= post.taa;
-			// The engine's own dynamic-resolution upsample runs when its ratio is not 1 and unlocked. A ratio is no build input, so
-			// the upsample stays on. Gated, so frames without it skip it.
-			on[ChainGroup::kUpsample] = true;
 			// A save asks for the screenshot with at most a frame of notice, after Begin may have read the flag. Gated, so idle frames skip it.
 			on[ChainGroup::kScreenshot] = true;
 			// The capture frame is only known at its own Begin, too late for a build. Gated, so every other frame skips it.
@@ -362,7 +357,6 @@ namespace RenderGraph::Engine::ImageSpace
 			bool ldr = false;    // a copy back's side: the final target, else kMAIN
 			bool capture = false;  // the frozen background's copy: the final target into kMENUBG (desc.name only)
 			bool through = false;  // the pass-through copy of a routed build (ChainRoute)
-			bool pre = false;      // with copy: the image into the scratch target, before the group's StepArea::Dynamic writers
 			std::uint8_t route = ChainRoute::kAny;
 		};
 
@@ -450,14 +444,14 @@ namespace RenderGraph::Engine::ImageSpace
 			void AddPreTonemapSlots()
 			{
 				// Slot 4 has no effect.
-				Single(1, 0, false, E::ISWorldMap, "worldmap", kLinear, displayDepth, kPoint, StepArea::Dynamic);
-				Single(1, 0, false, E::ISWorldMapNoSkyBlur, "worldmap.nosky", kLinear, displayDepth, kPoint, StepArea::Dynamic);
+				Single(1, 0, false, E::ISWorldMap, "worldmap", kLinear, displayDepth, kPoint, StepArea::Render);
+				Single(1, 0, false, E::ISWorldMapNoSkyBlur, "worldmap.nosky", kLinear, displayDepth, kPoint, StepArea::Render);
 				SlotCopy(1, 0, false, "worldmap");
-				Single(1, 1, false, E::ISRefraction, "refraction", kLinear, Engine(T::kREFRACTION_NORMALS), kPoint, StepArea::Dynamic);
+				Single(1, 1, false, E::ISRefraction, "refraction", kLinear, Engine(T::kREFRACTION_NORMALS), kPoint, StepArea::Render);
 				SlotCopy(1, 1, false, "refraction");
 				if (key.refractionDirect) {
 					// Refraction writes every texel of its image and reads the scene around it. From kMAIN it needs no scratch target.
-					StepDesc d{ .name = "refraction.direct", .output = displayMain, .area = StepArea::Dynamic };
+					StepDesc d{ .name = "refraction.direct", .output = displayMain, .area = StepArea::Render };
 					d.inputs[0] = Engine(T::kMAIN);
 					d.samplers[0] = kLinear;
 					d.inputs[1] = Engine(T::kREFRACTION_NORMALS);
@@ -477,7 +471,7 @@ namespace RenderGraph::Engine::ImageSpace
 			{
 				// Used when the HDR switch 513463 / 391301 is off.
 				{
-					StepDesc d{ .name = "hdr.copy", .output = Engine(kFinal), .area = StepArea::Dynamic };
+					StepDesc d{ .name = "hdr.copy", .output = Engine(kFinal), .area = StepArea::Render };
 					d.inputs[0] = displayMain;
 					Add(1, ChainGroup::kHdrCopy, WorldScope::HdrCopy, E::ISCopy, 0, std::move(d));
 				}
@@ -510,7 +504,7 @@ namespace RenderGraph::Engine::ImageSpace
 						for (const bool fade : { false, true })
 							for (std::uint16_t p = 0; p < 2; ++p) {
 								StepDesc d{ .name = fmt::format("tonemap{}.p{}{}{}", fade ? ".fade" : "", p, routed ? ".taa" : "", posted ? ".posted" : ""),
-									.output = routed ? Scratch(true) : Engine(kFinal), .area = StepArea::Dynamic };
+									.output = routed ? Scratch(true) : Engine(kFinal), .area = StepArea::Render };
 								d.inputs[0] = Owned(chain.bloom);
 								d.inputs[1] = posted ? Owned(chain.posted) : displayMain;
 								d.inputs[2] = Owned(chain.adapt[p]);
@@ -603,18 +597,6 @@ namespace RenderGraph::Engine::ImageSpace
 				GetHit(2, true);
 			}
 
-			/** @brief The dynamic-resolution upsample and its copy back. Part 2. */
-			void AddUpsample()
-			{
-				{
-					StepDesc d{ .name = "upsample", .output = Scratch(true) };
-					d.inputs[0] = Engine(kFinal);
-					d.samplers[0] = kLinear;
-					Add(2, ChainGroup::kUpsample, WorldScope::Upsample, E::ISUpsampleDynamicResolution, 0, std::move(d), true);
-					CopyBack(2, ChainGroup::kUpsample, true, "upsample.copyback");
-				}
-			}
-
 			/** @brief The frozen background's copy, last in part 2. */
 			void AddCapture()
 			{
@@ -661,22 +643,9 @@ namespace RenderGraph::Engine::ImageSpace
 				steps.push_back(std::move(step));
 			}
 
-			/**
-			* @brief A StepArea::Dynamic writer of the scratch target draws only the dynamic-resolution part in a dynamic frame, and the
-			* scratch is transient. This copy fills the rest from the image first, so the copy back keeps it.
-			*/
-			void PreCopy(std::uint8_t a_part, std::uint8_t a_group, bool a_ldr, std::string a_name)
-			{
-				ChainStep step{ .part = a_part, .group = a_group, .key = { WorldScope::None, E::ISCopy, 0 }, .copy = true, .ldr = a_ldr, .pre = true };
-				step.desc.name = std::move(a_name);
-				steps.push_back(std::move(step));
-			}
-
 			void Single(std::uint8_t a_part, std::uint32_t a_slot, bool a_ldr, E::ImageSpaceEffectEnum a_effect, const char* a_name, StepSampler a_sampler,
 									StepTexture a_second = {}, StepSampler a_secondSampler = {}, StepArea a_area = StepArea::Full)
 			{
-				if (a_area == StepArea::Dynamic)
-					PreCopy(a_part, SlotGroup(a_slot, a_ldr), a_ldr, fmt::format("{}.precopy", a_name));
 				StepDesc d{ .name = a_name, .output = Scratch(a_ldr), .area = a_area };
 				d.inputs[0] = Image(a_ldr);
 				d.samplers[0] = a_sampler;
@@ -705,8 +674,7 @@ namespace RenderGraph::Engine::ImageSpace
 						steps.back().route = ChainRoute::kDofRouted;
 				};
 				for (const bool routed : forms) {
-					// The depth of field's Render sets the dynamic-viewport flag (+0x88) on this child, and its compute blur covers the render-size part.
-					StepDesc d{ .name = routed ? "dof.downsample.routed" : "dof.downsample", .output = Owned(chain.dofDown), .area = StepArea::Dynamic };
+					StepDesc d{ .name = routed ? "dof.downsample.routed" : "dof.downsample", .output = Owned(chain.dofDown), .area = StepArea::Render };
 					d.inputs[0] = routed ? Scratch(true) : Image(a_ldr);
 					d.samplers[0] = kLinear;
 					addForm(E::ISHDRDownSample4, routed, std::move(d), false);
@@ -729,7 +697,7 @@ namespace RenderGraph::Engine::ImageSpace
 				constexpr std::array<E::ImageSpaceEffectEnum, 2> kMaskedComposites{ E::ISDepthOfFieldMaskedFogged, E::ISDistantBlurMaskedFogged };
 				const auto composite = [&](E::ImageSpaceEffectEnum a_effect, bool a_masked, bool a_routed) {
 					StepDesc d{ .name = fmt::format("dof.composite{}{}", static_cast<std::uint32_t>(a_effect), a_routed ? ".routed" : ""),
-						.output = a_routed ? Image(a_ldr) : Scratch(a_ldr), .area = StepArea::Dynamic };
+						.output = a_routed ? Image(a_ldr) : Scratch(a_ldr), .area = StepArea::Render };
 					d.inputs[0] = a_routed ? Scratch(a_ldr) : Image(a_ldr);
 					d.inputs[1] = Owned(chain.dofDown);
 					d.inputs[2] = displayDepth;
@@ -742,8 +710,6 @@ namespace RenderGraph::Engine::ImageSpace
 					addForm(a_effect, a_routed, std::move(d), !a_routed);
 				};
 				for (const bool routed : forms) {
-					if (!routed)
-						PreCopy(a_part, group, a_ldr, "dof.precopy");
 					for (const auto effect : kComposites)
 						composite(effect, false, routed);
 					for (const auto effect : kMaskedComposites)
@@ -753,9 +719,9 @@ namespace RenderGraph::Engine::ImageSpace
 			}
 			void Radial(std::uint8_t a_part, bool a_ldr)
 			{
-				Single(a_part, 5, a_ldr, E::ISRadialBlur, "radialblur", kPoint, {}, {}, StepArea::Dynamic);
-				Single(a_part, 5, a_ldr, E::ISRadialBlurMedium, "radialblur.medium", kPoint, {}, {}, StepArea::Dynamic);
-				Single(a_part, 5, a_ldr, E::ISRadialBlurHigh, "radialblur.high", kPoint, {}, {}, StepArea::Dynamic);
+				Single(a_part, 5, a_ldr, E::ISRadialBlur, "radialblur", kPoint, {}, {}, StepArea::Render);
+				Single(a_part, 5, a_ldr, E::ISRadialBlurMedium, "radialblur.medium", kPoint, {}, {}, StepArea::Render);
+				Single(a_part, 5, a_ldr, E::ISRadialBlurHigh, "radialblur.high", kPoint, {}, {}, StepArea::Render);
 				SlotCopy(a_part, 5, a_ldr, "radialblur");
 			}
 			static constexpr std::array<E::ImageSpaceEffectEnum, 7> kBlurHdr{ E::ISBlur3, E::ISBlur5, E::ISBlur7, E::ISBlur9, E::ISBlur11, E::ISBlur13, E::ISBlur15 };
@@ -784,9 +750,8 @@ namespace RenderGraph::Engine::ImageSpace
 					d.inputs[0] = Owned(*kBlurs[k].first);
 					Inner(a_part, 7, a_ldr, blur, k, false, std::move(d));
 				}
-				PreCopy(a_part, SlotGroup(7, a_ldr), a_ldr, "gethit.precopy");
 				{
-					StepDesc d{ .name = "gethit.doublevision", .output = Scratch(a_ldr), .area = StepArea::Dynamic };
+					StepDesc d{ .name = "gethit.doublevision", .output = Scratch(a_ldr), .area = StepArea::Render };
 					d.inputs[0] = Image(a_ldr);
 					d.inputs[1] = Owned(chain.getHitA);
 					Inner(a_part, 7, a_ldr, E::ISDoubleVision, 0, false, std::move(d), true);
@@ -963,7 +928,7 @@ namespace RenderGraph::Engine::ImageSpace
 
 		/**
 		* @brief Part a_p's client registration in a_build from a_steps: a pass per step of the part in order, with its rows from a_rowBase,
-		* which moves past them. A writer of the scratch target notes its group's next copy back and the open pre-copy.
+		* which moves past them. A writer of the scratch target notes its group's next copy back.
 		*/
 		void RegisterChainPart(ChainBuild& a_build, std::uint8_t a_p, const std::vector<ChainStep>& a_steps, std::uint32_t& a_rowBase)
 		{
@@ -978,7 +943,6 @@ namespace RenderGraph::Engine::ImageSpace
 			const std::int32_t kFinal = chain.final;
 			const auto image = [&](bool a_ldr) { return ImportOf(ImportOfName(a_ldr ? kFinal : kDisplayMain)); };
 			std::vector<std::uint32_t> finals;
-			std::optional<std::pair<std::uint16_t, std::uint8_t>> pre;  // the open pre-copy's entry and group
 			for (const auto& step : a_steps) {
 				if (step.part != a_p)
 					continue;
@@ -991,17 +955,7 @@ namespace RenderGraph::Engine::ImageSpace
 					AddCaptureCopy(build, step, kFinal);
 					continue;
 				}
-				if (step.copy && step.pre) {
-					// Opened by the writer after it, in a frame where it draws only the dynamic-resolution part.
-					const auto& to = step.ldr ? chain.ldrScratch : chain.hdrScratch;
-					const auto added = build.AddCopy(step, AnchorPasses::Copy{ .source = image(step.ldr), .target = AnchorPasses::TextureOf(*to.texture) },
-						"a dynamic-resolution frame's effect after it leaves the rest of the image undefined");
-					if (added)
-						pre = std::pair{ static_cast<std::uint16_t>(*added), step.group };
-					continue;
-				}
 				if (step.copy) {
-					pre.reset();
 					// The draw that writes the scratch opens this copy's gate entry. Sized at preparation: the smaller of the versions bound.
 					// On a resize the image's new version can be adopted while the scratch is still at the old size.
 					const auto& from = step.ldr ? chain.ldrScratch : chain.hdrScratch;
@@ -1028,11 +982,8 @@ namespace RenderGraph::Engine::ImageSpace
 				AddStep(*table, a_p, step.key, spec);
 				part.group[entry] = step.group;
 				part.route[entry] = step.route;
-				if (step.final) {
+				if (step.final)
 					finals.push_back(entry);
-					if (pre && pre->second == step.group && spec->followsLock)
-						part.preCopy[entry] = pre->first;
-				}
 				build.passes.push_back(StepPassDesc(table, a_p, entry, client, spec));
 			}
 			a_rowBase += part.count;
@@ -1076,7 +1027,6 @@ namespace RenderGraph::Engine::ImageSpace
 			list.AddTaa();
 			list.AddScreenshot();
 			list.AddPostTonemapSlots();
-			list.AddUpsample();
 			list.AddCapture();
 			const auto& table = a_build.table;
 			std::uint32_t rowBase = 0;
@@ -1121,7 +1071,7 @@ namespace RenderGraph::Engine::ImageSpace
 		* @brief Stages one lens flare sprite: its record in the next record entry, and the sprite pass opened for every sprite so far.
 		* The batch stays open across the sprites' scopes (LeaveScope), so the pass opens once a run with all of them.
 		*/
-		void StageLensFlareSprite(PostClient& a_client, std::uint32_t a_entry, const Spec& a_spec, std::uint32_t a_passes)
+		void StageLensFlareSprite(PostClient& a_client, std::uint32_t a_entry, std::uint32_t a_passes)
 		{
 			auto& state = IS();
 			auto& chain = Chain();
@@ -1202,13 +1152,10 @@ namespace RenderGraph::Engine::ImageSpace
 				Pending{ .entry = kLensFlareRecordFirst + sprite, .source = std::move(owners), .record = std::bit_cast<LatchWords>(record), .open = false });
 			chain.lensSprites = sprite + 1;
 			chain.lensVerticesPerSprite = geometry.indexCount;
-			// The engine's draw keeps the dynamic-resolution viewport while the effect's flag is set (ImageSpaceEffect +0x88).
-			const auto* shader = state.current ? state.current->shader : nullptr;
-			const bool dynamic = shader && static_cast<const RE::ImageSpaceEffect*>(shader)->unk88;
 			const LensFlareSpritesAt at{ .recordOffset = (kLensFlareRecordFirst - a_entry) * kLatchStride,
 				.sprites = chain.lensSprites,
 				.verticesPerSprite = chain.lensVerticesPerSprite,
-				.viewport = dynamic ? RenderViewportOf(a_spec) : std::array<float, 4>{ 1.0f, 1.0f, 0.0f, 0.0f } };
+				.viewport = { 1.0f, 1.0f, 0.0f, 0.0f } };
 			Pending pass{ .entry = a_entry, .vertices = chain.lensSprites * chain.lensVerticesPerSprite, .record = std::bit_cast<LatchWords>(at) };
 			if (const auto staged = std::ranges::find_if(a_client.batch, isPass); staged != a_client.batch.end())
 				*staged = std::move(pass);
@@ -1375,14 +1322,8 @@ namespace RenderGraph::Engine::ImageSpace
 				check(SlotGroup(static_cast<std::uint32_t>(slot), SlotIsLdr(static_cast<std::uint32_t>(slot))));
 		}
 		check(*hdrSwitch.get() ? ChainGroup::kHdr : ChainGroup::kHdrCopy);
-		static REL::Relocation<const std::int32_t*> dynamicLock{ REL::RelocationID(525027, 411509) };
-		static REL::Relocation<const float*> scaleX{ REL::RelocationID(525023, 411505) };
-		static REL::Relocation<const float*> scaleY{ REL::RelocationID(525024, 411506) };
-		const bool dynres = *dynamicLock.get() == 0 && (*scaleX.get() != 1.0f || *scaleY.get() != 1.0f);
 		if (const auto taa = *reinterpret_cast<const std::uintptr_t*>(member(0x1f0)); taa && *reinterpret_cast<const bool*>(taa + 0x18))
 			check(ChainGroup::kTaa);
-		if (const auto upsample = *reinterpret_cast<const std::uintptr_t*>(member(0x1f8)); upsample && *reinterpret_cast<const bool*>(upsample + 0x08) && dynres)
-			check(ChainGroup::kUpsample);
 	}
 
 	void DeclareChainSteps()
@@ -1557,7 +1498,7 @@ namespace RenderGraph::Engine::ImageSpace
 				key = routedKey;
 				routedReader = true;
 			}
-		} else if ((key.scope == WorldScope::LdrSlot || key.scope == WorldScope::Upsample) && !a_compute && chain.scratchWritten && !chain.scratchRead) {
+		} else if (key.scope == WorldScope::LdrSlot && !a_compute && chain.scratchWritten && !chain.scratchRead) {
 			auto routedKey = key;
 			routedKey.variant |= Variant::kDofRouted;
 			// The downsample only reads the scratch. The composite after it leaves the image in the final target. Any other effect reads
@@ -1600,12 +1541,6 @@ namespace RenderGraph::Engine::ImageSpace
 		const bool taken = StageStep(client, entry, part.SpecOf(entry), a_effect, a_compute, a_groups);
 		if (saveShot && client.batch.size() > staged)
 			client.batch.back().shot = &NativePost::SaveShot();
-		// A draw of only the dynamic-resolution part into the scratch target takes the image's copy first.
-		if (client.batch.size() > staged && part.preCopy[entry] != kNoCopy) {
-			const auto& viewport = client.batch[staged].at.viewport;
-			if (viewport[0] != 1.0f || viewport[1] != 1.0f)
-				client.batch.insert(client.batch.begin() + static_cast<std::ptrdiff_t>(staged), { .entry = part.preCopy[entry] });
-		}
 		// A step whose constants could not be staged opens nothing.
 		if (client.batch.size() > staged && part.copyBack[entry] != kNoCopy)
 			client.batch.push_back({ .entry = part.copyBack[entry] });
@@ -1647,7 +1582,7 @@ namespace RenderGraph::Engine::ImageSpace
 		}
 		if (id == Effects::ISLensFlareVisibility)
 			return StageStep(client, entry, part.SpecOf(entry), a_effect, false, {});
-		StageLensFlareSprite(client, entry, *part.SpecOf(entry), part.count);
+		StageLensFlareSprite(client, entry, part.count);
 		return true;
 	}
 

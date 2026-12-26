@@ -136,7 +136,7 @@ void PhysicalSky::DrawCloudLayerProfile()
 	const float baseY = yFor(altitudeKm.x);
 	const float topY = yFor(altitudeKm.y);
 	const auto* slab = settings.enableVolumetricClouds && texCloudCrossSection && cloudCrossSectionReady ?
-	                       texCloudCrossSection->srv.get() :
+	                       texCloudCrossSection->SRV() :
 	                       nullptr;
 	const int bandStrips = 12;
 	for (int i = 0; i < bandStrips; ++i) {
@@ -357,7 +357,7 @@ void PhysicalSky::DrawCloudResourcesSection()
 			(settings.cloudNoise.procedural || !importedShapeNoiseSrv) ? T(TKEY("cloud_source_generated"), "Generated") : T(TKEY("cloud_source_dds"), "DDS"));
 		ImGui::Text("%s: %s", T(TKEY("cloud_profile_source"), "Profile source"), T(TKEY("cloud_source_dds"), "DDS"));
 		ImGui::Text("%s: %s", T(TKEY("cloud_adjustment_source"), "Adjustment source"), settings.cloudNoise.procedural ? T(TKEY("cloud_source_generated"), "Generated") : T(TKEY("cloud_source_dds"), "DDS"));
-		if (baseShapeNoiseSrv && cloudProfileLutSrv && cloudAdjustmentLutSrv)
+		if (baseShapeNoise && cloudProfileLutSrv && cloudAdjustmentLut)
 			ImGui::TextColored(Util::Colors::GetSuccess(), "%s", T(TKEY("cloud_textures_loaded"), "Cloud Textures: Loaded"));
 		else if (!cloudProfileLutSrv || !importedAdjustmentLutSrv)
 			Util::Text::WrappedWarning("%s", T(TKEY("cloud_luts_missing"), "Cloud Textures: Required Nubis LUTs missing or invalid"));

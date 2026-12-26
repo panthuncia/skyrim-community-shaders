@@ -310,7 +310,7 @@ void VoxelCloudManager::EnsureLighting()
 	if (active.empty())
 		return;
 	const UINT slices = Count() * 32u;
-	if (!lighting || lighting->desc.ArraySize != slices) {
+	if (!lighting || lighting->Desc().ArraySize != slices) {
 		D3D11_TEXTURE2D_DESC desc{};
 		desc.Width = desc.Height = 256;
 		desc.ArraySize = slices;
@@ -319,12 +319,6 @@ void VoxelCloudManager::EnsureLighting()
 		desc.Usage = D3D11_USAGE_DEFAULT;
 		desc.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
 		lighting = ORGCloudMaps::MakeTexture2D(desc, "PhysicalSky::VoxelCloudLighting", true);
-		D3D11_SHADER_RESOURCE_VIEW_DESC srv{};
-		srv.Format = desc.Format;
-		srv.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2DARRAY;
-		srv.Texture2DArray.MipLevels = 1;
-		srv.Texture2DArray.ArraySize = slices;
-		lighting->CreateSRV(srv);
 		lightingValid = false;
 	}
 }

@@ -31,10 +31,6 @@ namespace SceneRenderer::HookSites
 	 * through (logged with the module).
 	 */
 	void RequireChainedCall(std::string_view a_name, std::uintptr_t a_site, std::uintptr_t a_target);
-	/** @brief A chained JMP rel32, likewise. */
-	void RequireChainedJump(std::string_view a_name, std::uintptr_t a_site, std::uintptr_t a_target);
-	/** @brief A chained JMP rel32 whose thunk skips the jump a_when, like RequireSkippingCall. */
-	void RequireSkippingJump(std::string_view a_name, std::uintptr_t a_site, std::string_view a_when, std::uintptr_t a_target = 0);
 	/**
 	 * @brief A function whose detour skips the original a_when. An entry that already jumps to another module's hook is taken: the
 	 * detour relocates the jump and calls on through it, and the skip is logged.

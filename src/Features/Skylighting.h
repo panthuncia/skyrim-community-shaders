@@ -174,15 +174,6 @@ public:
 
 	//////////////////////////////////////////////////////////////////////////////////
 
-	/**
-	 * @brief The Utility technique (without UtilityGeneralStart) the occlusion map draws a geometry with, or 0 when it
-	 * draws none. a_skylighting selects this feature's own map rather than the precipitation mask.
-	 * Reads only the property, the geometry and its fade node's BSX flags, so Drawcall Limit Fix's native variant of the map classifies its objects with it too.
-	 */
-	// a_ignoreRadius: the technique as if the geometry passed the size test (worldBound.radius > 32); Drawcall Limit Fix applies
-	// that test on the GPU, against the object's bound when it draws.
-	static std::uint32_t OcclusionTechnique(const RE::BSLightingShaderProperty* a_property, RE::BSGeometry* a_geometry, bool a_skylighting, bool a_ignoreRadius = false);
-
 	// Hooks
 	/**
 	 * @brief At the engine's occlusion point (Main::Draw's Precipitation::RenderOcclusion call), in place of the engine's own mask.

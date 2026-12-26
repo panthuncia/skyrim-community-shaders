@@ -226,8 +226,6 @@ namespace RenderGraph::Frame::Revision
 					WatchReplaced(a_coordinator, revision->twins[i]->Graph(), revision->names[i], a_frame);
 					revision->twins[i]->AdoptPrepared(revision->versions[i]);
 				}
-				// The features' D3D11 wrappers follow the versions the twins just took.
-				GraphResources::RetargetWrappers();
 				if (buffers) {
 					{
 						const std::lock_guard lock(a_coordinator.bufferMutex);

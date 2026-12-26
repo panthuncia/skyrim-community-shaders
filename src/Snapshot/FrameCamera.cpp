@@ -15,7 +15,6 @@
 #include "Globals.h"
 #include "RenderGraph/Native/Native.h"
 #include "RenderGraph/FrameAnchors.h"
-#include "RenderGraph/Frame/Variables.h"
 #include "Utils/CameraAngles.h"
 
 #include <algorithm>
@@ -179,11 +178,10 @@ namespace Snapshot::FrameCamera
 		a_out[167] = 0.0f;
 	}
 
-	void WriteRatios(const Ratios& a_ratios, float a_clampOffset, float* a_out)
+	void WriteFullSizeRatios(float a_clampOffset, float* a_out)
 	{
-		const float w = a_ratios.width, h = a_ratios.height, pw = a_ratios.previousWidth, ph = a_ratios.previousHeight;
-		const float c43[4] = { w, h, pw, ph };
-		const float c44[4] = { 1.0f / w, 1.0f / h, w - a_clampOffset, pw - a_clampOffset };
+		const float c43[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
+		const float c44[4] = { 1.0f, 1.0f, 1.0f - a_clampOffset, 1.0f - a_clampOffset };
 		std::memcpy(a_out + 43 * 4, c43, sizeof(c43));
 		std::memcpy(a_out + 44 * 4, c44, sizeof(c44));
 	}
@@ -495,7 +493,7 @@ namespace Snapshot::FrameCamera
 		}
 
 		/** @brief Writes a_out from the render frame's main camera. False when it has none. */
-		bool WriteMain(const CameraView& a_drawn, std::array<float, 2> a_jitter, const Ratios& a_ratios, const Previous& a_last, bool a_haveLast, globals::FrameBufferCache& a_out)
+		bool WriteMain(const CameraView& a_drawn, std::array<float, 2> a_jitter, const Previous& a_last, bool a_haveLast, globals::FrameBufferCache& a_out)
 		{
 			const auto& snapshot = Current();
 			if (!snapshot || !a_drawn.valid)
@@ -510,14 +508,14 @@ namespace Snapshot::FrameCamera
 			// The first render has no previous camera: its own, so it starts without motion.
 			const Previous self{ viewProj, eye };
 			WriteCamera(view, a_drawn.proj, viewProj, eye, a_jitter, a_haveLast ? &a_last : &self, out);
-			WriteRatios(RenderGraph::Frame::Vars::WorldAtRender() ? Ratios{} : a_ratios, Core().drClampOffset, out);
+			WriteFullSizeRatios(Core().drClampOffset, out);
 			// FrameParams (c42): the inverse of fGamma in x, 1 in y for the world view (0 in first person), z and w zero.
 			a_out.data.FrameParams = float4{ Core().inverseGamma, 1.0f, 0.0f, 0.0f };
 			return true;
 		}
 
 		/** @brief Builds both blocks for the render frame. A new render frame first keeps what the previous one drew as its previous camera. */
-		void Build(std::array<float, 2> a_jitter, const Ratios& a_ratios)
+		void Build(std::array<float, 2> a_jitter)
 		{
 			auto& render = Render();
 			const auto frame = Snapshot::Render().frame;
@@ -533,15 +531,15 @@ namespace Snapshot::FrameCamera
 			render.built = true;
 			render.jitter = a_jitter;
 			render.pastUpscale = false;
-			render.wrote = WriteMain(render.drawn, a_jitter, a_ratios, render.last, render.haveLast, render.main);
+			render.wrote = WriteMain(render.drawn, a_jitter, render.last, render.haveLast, render.main);
 			if (render.wrote) {
-				WriteMain(render.drawn, {}, a_ratios, render.last, render.haveLast, render.post);
+				WriteMain(render.drawn, {}, render.last, render.haveLast, render.post);
 				return;
 			}
 			// No camera (before the first world): the blocks keep their camera rows, and the rest is valid for a full-size frame, so a
 			// shader that scales by the ratios divides by 1 and not by the zeros of a block never written.
 			for (auto* block : { &render.main, &render.post }) {
-				WriteRatios({}, Core().drClampOffset, reinterpret_cast<float*>(&block->data));
+				WriteFullSizeRatios(Core().drClampOffset, reinterpret_cast<float*>(&block->data));
 				block->data.FrameParams = float4{ Core().inverseGamma, 1.0f, 0.0f, 0.0f };
 			}
 		}
@@ -555,8 +553,7 @@ namespace Snapshot::FrameCamera
 			auto& render = Render();
 			if (!render.built || render.builtFrame != Snapshot::Render().frame) {
 				// Only the render owner builds. A build on another thread would rewrite the blocks the render thread is drawing from, with
-				// no jitter and ratios of 1, so that frame's passes would read its render-size targets as full size. Such a read gets the
-				// blocks as they stand.
+				// no jitter. Such a read gets the blocks as they stand.
 				if (!FrameAnchors::IsRenderOwner()) {
 					static std::atomic<bool> s_logged{ false };
 					if (!s_logged.exchange(true, std::memory_order_relaxed))
@@ -565,26 +562,23 @@ namespace Snapshot::FrameCamera
 							"frame's camera (logged once)");
 					return render;
 				}
-				Build({}, {});
+				Build({});
 			}
 			return render;
 		}
 	}
 
-	void BeginRender(std::array<float, 2> a_jitter, const Ratios& a_ratios)
+	void BeginRender(std::array<float, 2> a_jitter)
 	{
-		Build(a_jitter, a_ratios);
+		Build(a_jitter);
 		StallProbe::MarkRender(StallProbe::RenderMark::Camera);
 	}
 
 	void OnPastUpscale()
 	{
-		// What draws after the upscaler or Upscaling::PostDisplay reads ratios of 1.
 		if (!Owned() || !FrameAnchors::IsRenderOwner())
 			return;
-		auto& render = Built();
-		render.pastUpscale = true;
-		WriteRatios({}, Core().drClampOffset, reinterpret_cast<float*>(&render.post.data));
+		Built().pastUpscale = true;
 	}
 
 	bool PastUpscale()

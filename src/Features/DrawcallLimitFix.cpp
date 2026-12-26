@@ -965,7 +965,7 @@ void DrawcallLimitFix::NoteMaterialWritten(const RE::BSShaderMaterial* a_materia
 
 namespace
 {
-	/** @brief SceneWriterFramework's Write. False when no plugin hosts it, in plain D3D11, and the caller stores. */
+	/** @brief SceneWriterFramework's Write. False when no plugin hosts it, and the caller stores. */
 	bool SceneWrite(std::uint32_t a_kind, void* a_object, std::uint64_t a_value)
 	{
 		const auto* api = SceneRenderer::SceneWriter::Api();

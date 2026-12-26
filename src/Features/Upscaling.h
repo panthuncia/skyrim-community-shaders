@@ -187,7 +187,7 @@ public:
 	void ApplyHardwareDefaults();
 
 	void ConfigureTAA();
-	/** @brief The frame's render size, upscaler jitter and dynamic resolution. a_jitter comes in as the TAA jitter and leaves as the frame's. */
+	/** @brief The frame's render size and upscaler jitter. a_jitter comes in as the TAA jitter and leaves as the frame's. */
 	void ConfigureUpscaling(RE::BSGraphics::State* a_state, std::array<float, 2>& a_jitter);
 	void Upscale();
 	/** @brief Frame generation is selected and its presenter's surface is ready for this frame's inputs. */

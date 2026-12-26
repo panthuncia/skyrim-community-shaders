@@ -34,7 +34,7 @@ struct LightLimitFixLights;
 *
 * Not made: the render state bookkeeping that only fed the engine's own render functions (SetCameraData and the camera cache, the clear colours, the target binds, the dirty bits, the first-person accumulator's
 * and BSShaderManager::State's eye, the list processes' resets, the scene list and clear jobs, the map menu flag, the refraction group's
-* count and clears). Plain D3D11 installs nothing.
+* count and clears).
 */
 namespace RenderGraph::Engine::Native::Scene
 {

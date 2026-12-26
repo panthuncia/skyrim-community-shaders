@@ -17,12 +17,12 @@ namespace RenderGraph::Engine::ImageSpace
 	/**
 	* @brief Arms NativeSteps for one step while it lives, with the effect and shader it stands for: StageStep and the step lookups
 	* read the step's rows, shader and geometry from it. The caller sets the rows, sprite, masks or flow source the step
-	* reads. Leaving disarms it and clears the per-step switches (compute rows, full viewport, flow source, masks).
+	* reads. Leaving disarms it and clears the per-step switches (compute rows, flow source, masks).
 	*/
 	class ArmedStep
 	{
 	public:
-		ArmedStep(std::size_t a_effect, const RE::BSImagespaceShader* a_shader, bool a_computeRows = false, bool a_fullViewport = false);
+		ArmedStep(std::size_t a_effect, const RE::BSImagespaceShader* a_shader, bool a_computeRows = false);
 		~ArmedStep();
 		ArmedStep(const ArmedStep&) = delete;
 		ArmedStep& operator=(const ArmedStep&) = delete;
@@ -54,9 +54,6 @@ namespace RenderGraph::Engine::ImageSpace
 		* @brief A lens flare sprite's pixel and vertex PerGeometry. Returns why it has none, which is a NoPass tap error, or null.
 		*/
 		const char* SpriteConstants(Constants::Location& a_pixel, Constants::Location& a_vertex);
-
-		/** @brief Whether a StepArea::Dynamic step draws its whole output: one whose rows scale no UVs (NativePost's dynamicViewport). */
-		bool WholeOutput();
 
 		/** @brief A flow copy's source texture: the native water work's, else the one the engine's flow copy set at CS t0. */
 		ID3D11ShaderResourceView* FlowSource();

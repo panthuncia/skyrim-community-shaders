@@ -36,12 +36,7 @@ namespace RenderGraph::Engine::ImageSpace
 	enum class StepArea : std::uint8_t
 	{
 		Full,
-		Render,  // the output scaled by the engine's dynamic-resolution ratios at each draw, through the latch
-		// As Render, but the whole output while dynamic resolution is locked, as Renderer::UpdateViewPort(0, 0, false) gives it. The
-		// end-of-frame effects whose shaders scale their UVs by the ratios draw there (RenderEndOfFrameEffects sets that viewport and
-		// the effect keeps it, +0x88), so the image stays in the top-left part until the upsample: the tonemap or its copy, refraction,
-		// the world map, the depth of field's downsample and composites, the radial blur and get hit's double vision.
-		Dynamic,
+		Render,  // the output too, by the vertex shader that reads its viewport from the latch (Spec::latchViewport)
 	};
 
 	/** @brief Engine mode numbers. Address 0 clamp, 3 wrap, 4 border, 5 mirror. Filter 0 point, 1 linear without mips, 2 trilinear. */
@@ -142,16 +137,12 @@ namespace RenderGraph::Engine::ImageSpace
 		std::array<std::uint8_t, kGateEntries> route{};
 		std::array<bool, kGateEntries> copy{};
 		std::array<std::uint16_t, kGateEntries> copyBack{};
-		// A writer's copy of the image into the scratch target, opened in a frame whose draw covers only the dynamic-resolution part,
-		// so the copy back leaves the rest of the image as it was.
-		std::array<std::uint16_t, kGateEntries> preCopy{};
 		// Set on the build thread when a graph build makes the pass. A pass MakePass left out stays false.
 		std::array<std::atomic<bool>, kGateEntries> made{};
 
 		StepPart()
 		{
 			copyBack.fill(kNoCopy);
-			preCopy.fill(kNoCopy);
 		}
 
 		bool Made(std::uint32_t a_entry) const { return a_entry < count && made[a_entry].load(std::memory_order_acquire); }

@@ -937,11 +937,6 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 		(*static_cast<Destroy**>(a_object))[0](a_object, 1);
 	}
 
-	std::int32_t RefCount(const void* a_object)
-	{
-		return Ref(a_object);
-	}
-
 	void SetVideoMode(ID3D11Device* a_device, ID3D11DeviceContext* a_context)
 	{
 		auto& mode = Mode();

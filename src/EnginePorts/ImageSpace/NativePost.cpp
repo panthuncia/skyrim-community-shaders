@@ -10,7 +10,6 @@
 #include "EnginePorts/ImageSpace/NativePost.h"
 #include "Features/HDRDisplay.h"
 #include "Features/ScreenshotFeature.h"
-#include "Features/Upscaling/LegacyRenderScale.h"
 #include "Features/PostProcessing.h"
 #include "Features/Upscaling.h"
 #include "Features/VolumetricLighting/ORGVolumetricLighting.h"
@@ -356,9 +355,7 @@ namespace RenderGraph::Engine::ImageSpace
 				const float k = a_f.taaK;
 				const float ta = tent(x0 * k * 0.5f), tb = tent(k * y0 * 0.5f), tc = tent(k * (y0 + sy) * 0.5f), td = tent((x0 + sx) * k * 0.5f);
 				const float sum = tb * ta + tc * ta + tb * td + tc * td;
-				const float rx = a_f.locked ? 1.0f : a_f.ratioX, ry = a_f.locked ? 1.0f : a_f.ratioY;
-				const auto trunc = [](float a_v) { return static_cast<float>(static_cast<std::uint32_t>(static_cast<std::int64_t>(a_v))); };
-				SetId(rows, 0, 1.0f / w, 1.0f / h, trunc(w * rx) * (1.0f / w), trunc(h * ry) * (1.0f / h));
+				SetId(rows, 0, 1.0f / w, 1.0f / h, w * (1.0f / w), h * (1.0f / h));
 				SetId(rows, 1, jx * 0.5f, jy * 0.5f);
 				SetId(rows, 2, tb * ta / sum, tc * ta / sum, tb * td / sum, tc * td / sum);
 				SetId(rows, 3, sx * (1.0f / w), sy * (1.0f / h));
@@ -399,8 +396,7 @@ namespace RenderGraph::Engine::ImageSpace
 					route.pre.push_back(static_cast<std::uint32_t>(slot));
 					std::swap(source, spare);
 				}
-				const bool dynamic = a_f.DynamicResolution();
-				route.direct = !a_f.taa && lastLdr < 0 && !dynamic;
+				route.direct = !a_f.taa && lastLdr < 0;
 				route.hdrSource = source;
 				route.hdrOut = route.direct ? a_final : RE::RENDER_TARGET::kIMAGESPACE_TEMP_COPY;
 				if (lastLdr >= 0)
@@ -410,7 +406,7 @@ namespace RenderGraph::Engine::ImageSpace
 				return route;
 			}
 
-			/** @brief The end-of-frame steps after the HDR effect (or its copy): TAA, the screenshot copy and the upsample. Advances a_state. */
+			/** @brief The end-of-frame steps after the HDR effect (or its copy): TAA and the screenshot copy. Advances a_state. */
 			std::vector<NativeStep> EofTailSteps(const ImageSpaceFrame& a_f, PostState& a_state, const EofRoute& route)
 			{
 				using E = Effects;
@@ -429,27 +425,15 @@ namespace RenderGraph::Engine::ImageSpace
 				// The copy reads the final target, which every route ends in.
 				if (a_f.screenshot)
 					steps.push_back(Step(WorldScope::Screenshot, E::ISCopy, 0, ChainGroup::kScreenshot));
-				if (!route.direct && a_f.upsample && a_f.DynamicResolution()) {
-					auto up = Step(WorldScope::Upsample, E::ISUpsampleDynamicResolution, 0, ChainGroup::kUpsample);
-					// The effect's constant table can be empty (its parameters are set explicitly, not by id). The shader reads one row at c0.
-					if (up.rows.count == 0)
-						up.rows = ExplicitRows(1);
-					const auto [w, h] = InputExtent(up.key, 0);
-					const auto scaled = [](float a_size, float a_ratio) { return static_cast<float>(static_cast<std::int32_t>(static_cast<std::int64_t>(a_size * a_ratio)) - 1); };
-					SetId(up.rows, 0, a_f.ratioX, a_f.ratioY, scaled(w, a_f.ratioX) / w, scaled(h, a_f.ratioY) / h);
-					steps.push_back(std::move(up));
-				}
 				return steps;
 			}
 
 			/**
 			* @brief Before AE 1.7.99 the engine leaves the shaders' selector float unset, so the steps set it in their rows, from the parent
-			* effect's +0x88. A step with the selector on scales its UVs by the dynamic-resolution ratios, so it draws in the dynamic-resolution
-			* part; otherwise in the whole output. Either way the image stays in the top-left part for the upsample.
+			* effect's +0x88.
 			*/
 			void SetLegacySelector(NativeStep& a_step, bool a_dynamic)
 			{
-				a_step.dynamicViewport = false;
 				if (!LegacyGraphicsCompatibility::IsLegacyVersion())
 					return;
 				const auto translation = LegacyGraphicsCompatibility::GetLegacyImageSpaceSelectorTranslation(a_step.key.effect);
@@ -461,7 +445,6 @@ namespace RenderGraph::Engine::ImageSpace
 				const auto id = static_cast<std::uint32_t>(translation->floatIndex / 4);
 				const float value = LegacyGraphicsCompatibility::ResolveLegacyImageSpaceSelector(*translation, a_dynamic);
 				std::memcpy(a_step.rows.bytes.data() + (a_step.rows.offsets[id] + translation->floatIndex % 4) * 4u, &value, 4);
-				a_step.dynamicViewport = value > 0.5f;
 			}
 
 			/** @brief One slot step: the slot's group and scope, variant 0, the effect's param rows all zero. */
@@ -517,7 +500,7 @@ namespace RenderGraph::Engine::ImageSpace
 				using E = Effects;
 				const auto effect = a_vertical ? E::ISDepthOfFieldBlurVCS : E::ISDepthOfFieldBlurHCS;
 				NativeStep step{ .key = { a_ldr ? WorldScope::LdrSlot : WorldScope::PreSlot, effect, 0 }, .group = SlotGroup(3, a_ldr), .effect = EffectIndex(effect) };
-				SetBlurCs(step, a_f.locked ? 1.0f : a_f.ratioX, a_f.locked ? 1.0f : a_f.ratioY, a_vertical, a_vertical ? kDofGridY : kDofGridX);
+				SetBlurCs(step, a_vertical, a_vertical ? kDofGridY : kDofGridX);
 				return step;
 			}
 
@@ -726,8 +709,6 @@ namespace RenderGraph::Engine::ImageSpace
 				const auto [w, h] = OutputExtent(step.key);
 				SetId(step.rows, 2, kWorldMapTexel / w, kWorldMapTexel / h);
 				SetLegacySelector(step, a_f.worldMapDynamic);
-				// ISWorldMap.hlsl scales its UVs whatever the selector.
-				step.dynamicViewport = true;
 				steps.push_back(std::move(step));
 				return steps;
 			}
@@ -1187,15 +1168,6 @@ namespace RenderGraph::Engine::ImageSpace
 		void ReadEndOfFrame()
 		{
 			auto& f = R().frame;
-			// The dynamic-resolution ratios, their lock and the upsample's activity change with Upscaling's call-site hook too (the
-			// upscalers render through the engine's dynamic resolution).
-			const auto resolution = LegacyRenderScale::Addressing();
-			f.ratioX = resolution.ratios.width;
-			f.ratioY = resolution.ratios.height;
-			f.locked = resolution.locked;
-			if (const auto base = ManagerBase())
-				if (const auto upsample = Field<std::uintptr_t>(base, 0x1f8))
-					f.upsample = Field<bool>(upsample, 0x08);
 			f.taa = Util::GetTemporal();
 			f.taaMode = RenderGraph::Engine::Native::WorldPass::TaaForm();
 		}
@@ -1269,18 +1241,16 @@ namespace RenderGraph::Engine::ImageSpace
 			return ExtentIn(a_key, [&](const auto& a_group) { return a_group.OutputExtent(a_key); });
 		}
 
-		void SetBlurCs(NativeStep& a_step, float a_rx, float a_ry, bool a_vertical, std::uint32_t a_grid)
+		void SetBlurCs(NativeStep& a_step, bool a_vertical, std::uint32_t a_grid)
 		{
 			const auto [w, h] = InputExtent(a_step.key, 0);
 			const auto [ow, oh] = OutputExtent(a_step.key);
 			a_step.compute = true;
 			a_step.rows = ExplicitRows(2);
-			const auto trunc = [](float a_v) { return static_cast<float>(static_cast<std::int32_t>(static_cast<std::int64_t>(a_v))); };
 			SetId(a_step.rows, 0, 1.0f / ow, 1.0f / oh);
-			SetId(a_step.rows, 1, (trunc(w * a_rx) - 1.0f) / w, (trunc(h * a_ry) - 1.0f) / h);
-			// The dispatch covers the input's render-size area: one group per line along the blur, GRIDSIZE texels per group across it.
-			const auto up = [](float a_v) { return static_cast<std::uint32_t>(std::ceil(a_v)); };
-			const auto x = up(w * a_rx), y = up(h * a_ry);
+			SetId(a_step.rows, 1, (w - 1.0f) / w, (h - 1.0f) / h);
+			// The dispatch covers the input: one group per line along the blur, GRIDSIZE texels per group across it.
+			const auto x = static_cast<std::uint32_t>(w), y = static_cast<std::uint32_t>(h);
 			a_step.groups = a_vertical ? std::array<std::uint32_t, 3>{ x, (y + a_grid - 1) / a_grid, 1 } : std::array<std::uint32_t, 3>{ (x + a_grid - 1) / a_grid, y, 1 };
 		}
 
@@ -1303,7 +1273,7 @@ namespace RenderGraph::Engine::ImageSpace
 			StepSource::SetRows(a_step.rows);
 			bool taken = false;
 			{
-				const ArmedStep armed(a_step.effect, ShaderOf(a_step.effect), a_step.compute, !a_step.dynamicViewport);
+				const ArmedStep armed(a_step.effect, ShaderOf(a_step.effect), a_step.compute);
 				taken = WorldStepKey(a_step.key) ? StageWorldKey(a_step.key, a_step.effect, a_step.compute, a_step.groups) :
 				                                   StageChainKey(a_step.key, a_step.group, a_step.effect, a_step.compute, a_step.groups);
 			}
@@ -1460,14 +1430,10 @@ namespace RenderGraph::Engine::ImageSpace
 			for (const auto& step : tail) {
 				if (step.key.scope == WorldScope::Screenshot)
 					SaveShot().Offer();
-				if (step.key.scope != WorldScope::Upsample)
-					Stage(step);
+				Stage(step);
 			}
 			for (const auto slot : route.ldr)
 				RunSlot(slot, true);
-			for (const auto& step : tail)
-				if (step.key.scope == WorldScope::Upsample)
-					Stage(step);
 			LeaveScope();
 			// TAA's helper (AE 107270): the reset is consumed, the parity and row 0 kept on the object, the form back to 0.
 			if (taa && !route.direct && f.taa) {
@@ -1480,8 +1446,6 @@ namespace RenderGraph::Engine::ImageSpace
 			if (f.screenshot)
 				globals::game::renderer->UpdateViewPort(0, 0, false);
 			KeepTargets(a_final);
-			if (!route.direct && f.upsample && f.DynamicResolution())
-				globals::game::renderer->UpdateViewPort(0, 0, true);
 			++r.native[1];
 		}
 

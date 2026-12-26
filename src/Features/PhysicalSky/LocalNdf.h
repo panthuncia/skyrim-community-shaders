@@ -13,7 +13,7 @@ struct LocalNdfManager
 	float4 GetRect() const { return rect; }
 	float4 GetAltitude() const { return altitude; }
 	NdfTextureSet GetTextures() const;
-	ID3D11ShaderResourceView* GetMaximum() const { return maximum ? maximum->srv.get() : nullptr; }
+	CloudTexture GetMaximum() const { return maximum; }
 	/** @brief The layer weights, for the cloud renderer's latch (ORGVolumetricClouds). */
 	const std::vector<float4>& LayerWeights() const { return layerWeights; }
 
@@ -31,7 +31,7 @@ private:
 		uint32_t modelingBlend;
 	};
 	static_assert(sizeof(Parameters) == 96);
-	eastl::unique_ptr<Texture2D> height, modeling, maximum;
+	CloudMap2D height, modeling, maximum;
 	std::vector<float4> layerWeights;
 	std::vector<std::string> assets;
 	std::vector<std::string> activeAssets;

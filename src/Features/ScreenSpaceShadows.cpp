@@ -1,5 +1,4 @@
 #include "ScreenSpaceShadows.h"
-#include "Features/Upscaling/LegacyRenderScale.h"
 #include "Snapshot/CoreFrame.h"
 #include "Snapshot/EngineReads.h"
 #include "Snapshot/FrameCamera.h"
@@ -187,9 +186,6 @@ ScreenSpaceShadows::Dispatches ScreenSpaceShadows::BuildDispatches() const
 	int minRenderBounds[2] = { 0, 0 };
 	int maxRenderBounds[2] = { viewportSize[0], viewportSize[1] };
 
-	// The part of the depth texture the render covers. Native mode's world depth is the render size, all of it.
-	const float2 dynamicRes = RenderGraph::Frame::Vars::WorldAtRender() ? float2{ 1.0f, 1.0f } : LegacyRenderScale::Configured();
-
 	auto dispatchList = Bend::BuildDispatchList(lightProjectionF, viewportSize, minRenderBounds, maxRenderBounds);
 
 	Dispatches dispatches;
@@ -208,7 +204,8 @@ ScreenSpaceShadows::Dispatches ScreenSpaceShadows::BuildDispatches() const
 		data.FarDepthValue = 1.0f;
 		data.NearDepthValue = 0.0f;
 
-		data.DynamicRes = dynamicRes;
+		// The render covers the whole depth texture.
+		data.DynamicRes = { 1.0f, 1.0f };
 
 		data.InvDepthTextureSize[0] = 1.0f / (float)viewportSize[0];
 		data.InvDepthTextureSize[1] = 1.0f / (float)viewportSize[1];

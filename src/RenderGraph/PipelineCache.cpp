@@ -48,9 +48,4 @@ namespace RenderGraph::PipelineCache
 	{
 		return Saver().SavePending();
 	}
-
-	void WaitForSave()
-	{
-		Saver().WaitForSave();
-	}
 }

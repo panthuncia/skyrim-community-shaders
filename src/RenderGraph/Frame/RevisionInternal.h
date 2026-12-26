@@ -6,7 +6,6 @@
 #include "RenderGraph/Async/LatestSlot.h"
 #include "RenderGraph/Async/Retirement.h"
 #include "RenderGraph/BuildManager.h"
-#include "RenderGraph/D3D11Wrapper.h"
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/Frame/BoundaryCheck.h"
 #include "RenderGraph/Frame/DeclareLane.h"

@@ -32,7 +32,6 @@ namespace RenderGraph::Engine::ImageSpace
 		struct State
 		{
 			bool computeRows = false;                                                 // a compute step's CS b0 rows are these (the native post chain), not the engine's buffer
-			bool fullViewport = false;                                                // a StepArea::Dynamic step draws the whole output (NativePost's dynamicViewport)
 			ID3D11ShaderResourceView* flowSource = nullptr;                           // a flow copy's source (native water work), not the shadow state's
 			const std::array<ID3D11ShaderResourceView*, kMaxSlots>* masks = nullptr;  // a face tint bake's mask views (StageFaceTint)
 			Rows rows;
@@ -90,7 +89,7 @@ namespace RenderGraph::Engine::ImageSpace
 
 		/**
 		* @brief A lens flare sprite's draw as the generic SetupGeometry (AE 0x1414f8500) and RenderPassImmediately would make it into an
-		* output of a_output's size: VS b2 row table[0] = (0, 0, 0.5 / width, 0.5 / height) of the output at the dynamic-resolution ratio, rows
+		* output of a_output's size: VS b2 row table[0] = (0, 0, 0.5 / width, 0.5 / height), rows
 		* 1 to n - 1 (n at +0x148) from a_constants (a_rows float4 rows, what the engine keeps in the param's +0x30 group); the quad's whole
 		* index range; slot 0 from a_target, an engine target, else the loaded texture a_texture's view (+0x48 -> +0x10).
 		*/

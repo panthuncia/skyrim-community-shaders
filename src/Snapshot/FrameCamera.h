@@ -44,21 +44,17 @@ namespace Snapshot::FrameCamera
 	/** @brief Fills a_view from a camera: placement, frustum, port and SetCameraData's unjittered matrices. Game thread, in the capture. */
 	void Capture(const RE::NiCamera& a_camera, CameraView& a_view);
 
-	/** @brief VS_PerFrame's dynamic resolution ratios: this frame's and the previous frame's (LegacyRenderScale owns them). */
-	struct Ratios
-	{
-		float width = 1.0f, height = 1.0f;
-		float previousWidth = 1.0f, previousHeight = 1.0f;
-	};
-
-	/** @brief Writes VS_PerFrame's dynamic resolution rows (c43, c44) with fDRClampOffset. */
-	void WriteRatios(const Ratios& a_ratios, float a_clampOffset, float* a_out);
+	/**
+	* @brief Writes VS_PerFrame's dynamic resolution rows (c43, c44) with fDRClampOffset. The ratios are 1: every screen target has
+	* the size of what is drawn into it.
+	*/
+	void WriteFullSizeRatios(float a_clampOffset, float* a_out);
 
 	/**
 	* @brief Builds the render frame's main camera with its jitter (projection offsets in clip units, State::projectionPosScale's
-	* meaning) and dynamic resolution. Once per render frame, when the jitter is decided (Main::UpdateJitter). Render owner.
+	* meaning). Once per render frame, when the jitter is decided (Main::UpdateJitter). Render owner.
 	*/
-	void BeginRender(std::array<float, 2> a_jitter, const Ratios& a_ratios);
+	void BeginRender(std::array<float, 2> a_jitter);
 
 	/** @brief Whether the render side builds the frame camera itself, where CS drives the frame. Else the engine's block is read. */
 	bool Owned();
@@ -71,13 +67,12 @@ namespace Snapshot::FrameCamera
 	const globals::FrameBufferCache& Main();
 
 	/**
-	* @brief The same camera unjittered, as the engine sets it for the sun query and the post chain. Once the frame is back at full
-	* resolution (after the upscaler, or Upscaling::PostDisplay) its dynamic resolution ratios are 1. Plain D3D11: the
-	* engine's cached block. Render owner.
+	* @brief The same camera unjittered, as the engine sets it for the sun query and the post chain. Plain D3D11: the engine's cached
+	* block. Render owner.
 	*/
 	const globals::FrameBufferCache& Post();
 
-	/** @brief The upscaler ran, or Upscaling::PostDisplay did: what draws after it reads ratios of 1. Render owner. */
+	/** @brief The upscaler ran, or Upscaling::PostDisplay did: what draws after it is at the display's size. Render owner. */
 	void OnPastUpscale();
 
 	/** @brief Graph modes: whether the upscaler or PostDisplay has run this render frame. Plain D3D11: true. */

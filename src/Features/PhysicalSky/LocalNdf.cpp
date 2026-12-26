@@ -22,7 +22,7 @@ namespace
 		return std::isfinite(value) ? std::clamp(value, minimum, maximum) : fallback;
 	}
 
-	eastl::unique_ptr<Texture2D> CreateLocalTexture(uint32_t dimension, uint32_t count, const char* name)
+	CloudMap2D CreateLocalTexture(uint32_t dimension, uint32_t count, const char* name)
 	{
 		D3D11_TEXTURE2D_DESC desc{};
 		desc.Width = desc.Height = dimension;
@@ -30,9 +30,7 @@ namespace
 		desc.ArraySize = count;
 		desc.Format = DXGI_FORMAT_R16G16B16A16_FLOAT;
 		desc.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
-		auto texture = ORGCloudMaps::MakeTexture2D(desc, name, true);
-		texture->CreateSRV({ .Format = desc.Format, .ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2DARRAY, .Texture2DArray = { .MipLevels = 1, .ArraySize = count } });
-		return texture;
+		return ORGCloudMaps::MakeTexture2D(desc, name, true);
 	}
 }
 
@@ -72,7 +70,7 @@ void LocalNdfManager::SetupResources()
 
 NdfTextureSet LocalNdfManager::GetTextures() const
 {
-	return { height ? height->srv.get() : nullptr, modeling ? modeling->srv.get() : nullptr };
+	return { height, modeling };
 }
 
 bool LocalNdfManager::Update(const NdfSettings& settings, NdfTextureManager& textures, const std::string& worldspace)
@@ -80,7 +78,7 @@ bool LocalNdfManager::Update(const NdfSettings& settings, NdfTextureManager& tex
 	struct Layer
 	{
 		Parameters data;
-		std::array<ID3D11ShaderResourceView*, 3> sources;
+		std::array<CloudTexture, 3> sources;
 		float weight;
 		std::string asset;
 	};
@@ -127,7 +125,7 @@ bool LocalNdfManager::Update(const NdfSettings& settings, NdfTextureManager& tex
 			textures.EnsureLoaded(maskPath);
 		NdfTextureSet maps{ heightWeight > 0.f ? textures.Query(heightPath) : nullptr, textures.Query(modelingPath) };
 		auto* mask = hasMask ? textures.Query(maskPath) : nullptr;
-		if (!NdfManager::IsTextureNdf(maps.modeling, 3) || (heightWeight > 0.f && !NdfManager::IsTexturePair(maps)) || (hasMask && !NdfManager::IsTextureNdf(mask, 1))) {
+		if (!NdfManager::IsTextureNdf(maps.modeling.file.get(), 3) || (heightWeight > 0.f && !NdfManager::IsTexturePair(maps)) || (hasMask && !NdfManager::IsTextureNdf(mask, 1))) {
 			rejectedAssets.push_back(instance.asset);
 			continue;
 		}
@@ -189,7 +187,7 @@ bool LocalNdfManager::Update(const NdfSettings& settings, NdfTextureManager& tex
 		altitude = float4{ minAltitude <= maxAltitude ? minAltitude : 0.f, minAltitude <= maxAltitude ? maxAltitude - minAltitude : 0.f, 1.f, static_cast<float>(layers.size()) };
 	}
 	const auto count = static_cast<uint32_t>(std::max<size_t>(layers.size(), 1));
-	if (!height || height->desc.Width != dimension || height->desc.ArraySize != count) {
+	if (!height || height->Desc().Width != dimension || height->Desc().ArraySize != count) {
 		height = CreateLocalTexture(dimension, count, "PhysicalSky::LocalNdfHeight");
 		modeling = CreateLocalTexture(dimension, count, "PhysicalSky::LocalNdfModeling");
 		maximum = CreateLocalTexture(dimension, count, "PhysicalSky::LocalNdfMaximum");
@@ -197,12 +195,12 @@ bool LocalNdfManager::Update(const NdfSettings& settings, NdfTextureManager& tex
 	using Input = ORGCloudMaps::Input;
 	ORGCloudMaps::Work work;
 	// Each layer writes its own slice through the whole-array views. The shader clears every texel it covers.
-	const auto add = [&](std::string a_step, const Parameters& a_data, const std::array<ID3D11ShaderResourceView*, 3>& a_sources, uint32_t a_slice) {
+	const auto add = [&](std::string a_step, const Parameters& a_data, const std::array<CloudTexture, 3>& a_sources, uint32_t a_slice) {
 		ORGCloudMaps::Dispatch step{ .step = std::move(a_step),
 			.order = ORGCloudMaps::kLocalOrder + static_cast<std::int32_t>(a_slice),
 			.program = ORGCloudMaps::Program::LocalNdf,
-			.inputs = { Input::Srv(a_sources[0]), Input::Srv(a_sources[1]), Input::Srv(a_sources[2]), Input::UavArray(height->resource.get()),
-				Input::UavArray(modeling->resource.get()), Input::UavArray(maximum->resource.get()), Input::SamplerOf(ORGCloudMaps::Sampler::ClampLinear),
+			.inputs = { Input::Srv(a_sources[0]), Input::Srv(a_sources[1]), Input::Srv(a_sources[2]), Input::UavArray(height),
+				Input::UavArray(modeling), Input::UavArray(maximum), Input::SamplerOf(ORGCloudMaps::Sampler::ClampLinear),
 				Input::Latch(), Input::Word(a_slice) },
 			.groups = { (dimension + 7u) / 8u, (dimension + 7u) / 8u, 1 } };
 		step.Constants(a_data);

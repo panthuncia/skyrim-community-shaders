@@ -102,7 +102,7 @@ namespace SceneRenderer
 		auto& input = impl->renderInput;
 		if (a_format == DXGI_FORMAT_UNKNOWN)
 			::RenderGraph::Fatal("Drawcall Limit Fix", "the engine's shadow map has no declared format");
-		// D3D11 mode runs CS's setup again after a resize. The format is the same then, so that call does nothing.
+		// A second call with the same format does nothing.
 		if (input.shadowFormat != DXGI_FORMAT_UNKNOWN) {
 			if (input.shadowFormat != a_format)
 				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("the shadow map format changed ({} -> {}); it is fixed for the session",

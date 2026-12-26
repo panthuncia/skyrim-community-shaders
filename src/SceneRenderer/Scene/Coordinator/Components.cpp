@@ -148,11 +148,6 @@ namespace SceneRenderer::Api
 		tables.NoteChange(a_slot, kChangeBindings);
 	}
 
-	std::uint64_t CoordinatorComponentContext::PassSerial() const
-	{
-		return coordinator.passSerial;
-	}
-
 	std::uint32_t CoordinatorComponentContext::PassStamp() const
 	{
 		return coordinator.PassStamp();

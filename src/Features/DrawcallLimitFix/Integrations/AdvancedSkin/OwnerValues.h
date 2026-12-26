@@ -24,8 +24,6 @@ namespace DCLF::Integrations::AdvancedSkin
 		{
 			return group && slot < slots.size() && slots[slot].group == group && slots[slot].identity == identity;
 		}
-		/** @brief Whether the slot belongs to an actor. */
-		bool Grouped(std::uint32_t slot) const { return slot < slots.size() && slots[slot].group; }
 		void Clear() { groups.clear(); groupIndex.clear(); slots.clear(); }
 		/** @brief Sizes for the diagnostic capture: actors and indexed slots. */
 		std::size_t GroupCount() const { return groups.size(); }

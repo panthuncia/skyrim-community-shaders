@@ -212,7 +212,7 @@ namespace RenderGraph::Engine::ImageSpace
 
 	/**
 	* @brief The world chain's tonemap targets while CS's steps draw it (SceneInMain): kMAIN, and the final target the chain's tonemap
-	* step writes, which its later steps (TAA, the LDR slots, the upsample) read. False elsewhere. Render owner.
+	* step writes, which its later steps (TAA, the LDR slots) read. False elsewhere. Render owner.
 	*/
 	bool ChainSceneTargets(TonemapTargets& a_out);
 

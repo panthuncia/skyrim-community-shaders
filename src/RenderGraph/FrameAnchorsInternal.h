@@ -458,7 +458,6 @@ namespace FrameAnchors
 		const std::vector<std::shared_ptr<const ClientDesc>>& SegmentClients(const Snapshot& a_snapshot, std::uint32_t a_declared);
 		bool ClientHolds(Client& a_client, std::uint32_t a_declared);
 		bool StepUsesSharedConstants(const Snapshot& a_snapshot, std::uint32_t a_declared, std::uint32_t a_step);
-		bool SegmentUsesSharedConstants(const Snapshot& a_snapshot, std::uint32_t a_declared);
 
 		// Defined in FrameAnchorsStages.cpp.
 		SegmentFields DescribeDeclaredFrom(State& a_state, std::uint32_t a_declared, bool a_declaredByKind, const std::shared_ptr<const Snapshot>& a_built,

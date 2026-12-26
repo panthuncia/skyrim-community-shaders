@@ -853,7 +853,7 @@ namespace RenderGraph::Engine::Native::RenderThread
 			static void thunk(RE::BSGraphics::State* a_state)
 			{
 				func(a_state);
-				Snapshot::FrameCamera::BeginRender(Frame::PostChain::UpdateJitter(a_state), {});
+				Snapshot::FrameCamera::BeginRender(Frame::PostChain::UpdateJitter(a_state));
 			}
 			static inline REL::Relocation<decltype(thunk)> func;
 		};

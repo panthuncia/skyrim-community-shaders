@@ -290,7 +290,7 @@ namespace RenderGraph::Engine::ImageSpace
 		std::array<std::uint32_t, kMaxSlots> filter{};
 		std::uint32_t blend = kNoBlend;
 		bool compute = false;
-		// Viewport as float bits. Values within 1/64 of a pixel snap to it so dynamic resolution gives one shape.
+		// Viewport as float bits. Values within 1/64 of a pixel snap to it.
 		std::array<std::uint32_t, 6> viewport{};
 		std::int32_t depth = -1;
 		std::uint32_t depthMode = 0, stencilMode = 0, stencilRef = 0;
@@ -323,11 +323,8 @@ namespace RenderGraph::Engine::ImageSpace
 		std::uint32_t width = 0, height = 0;
 		// The feature defines its program is built with, from its registration's key (kSsrPermutation), not the live settings.
 		std::uint32_t permutation = 0;
-		// A render-size step: the pass's render area is the whole output, and its vertex stage reads the viewport from the
-		// latch (ConstantsAt::viewport), which the step's hook writes at each draw from the engine's ratios.
+		// A StepArea::Render step: its vertex stage reads the viewport from the latch (ConstantsAt::viewport).
 		bool latchViewport = false;
-		// With latchViewport: the whole output while dynamic resolution is locked (StepArea::Dynamic).
-		bool followsLock = false;
 		// Its program, from the revision its build was made for (WantSpecProgram). Null when it has none.
 		std::shared_ptr<const RasterProgram> raster;
 		std::shared_ptr<const ComputeProgram> compute;
@@ -345,7 +342,7 @@ namespace RenderGraph::Engine::ImageSpace
 		std::uint32_t source = UINT32_MAX;
 		std::uint32_t padding = 0;
 		// The draw's viewport in its render area, as fractions: scale x and y, then offset x and y. A pass made with the latch
-		// viewport (Spec::latchViewport) draws its quad there, so a new ratio is a new value, not a new registration.
+		// viewport (Spec::latchViewport) draws its quad there.
 		std::array<float, 4> viewport{ 1.0f, 1.0f, 0.0f, 0.0f };
 		// The same bytes as srv and frameSrv name, as constant buffer views. The D3D12 shaders read these.
 		std::uint32_t rowsView = 0;
@@ -574,12 +571,6 @@ namespace RenderGraph::Engine::ImageSpace
 
 	/** @brief Snapped as ReadViewport snaps the engine's. */
 	std::array<std::uint32_t, 6> OriginViewport(float a_width, float a_height);
-
-	/**
-	* @brief The latch viewport of a render-size step drawn now: the engine's dynamic-resolution ratios of the output's area,
-	* snapped as OriginViewport snaps. The ratios apply whatever the lock, as the engine's RenderWorld effects take them.
-	*/
-	std::array<float, 4> RenderViewportOf(const Spec& a_spec);
 
 	/** @brief The CS stages' ImageSpace clients. */
 	enum class PostPart : std::uint8_t

@@ -116,7 +116,7 @@ namespace SceneRenderer::Family
 
 	/**
 	 * @brief The viewport Renderer::UpdateViewPort gives a draw into engine target a_colour (or, with none, depth target a_depth) in this
-	 * frame: the target's shape in the adopted revision, which the frame draws into, scaled by the render frame's dynamic resolution,
+	 * frame: the target's shape in the adopted revision, which the frame draws into,
 	 * with the main camera's full port. The depth range is the main camera's, inside a depth shift window when a_shifted
 	 * (WorldPass::DepthRange), less the depth bias mode's offset.
 	 */

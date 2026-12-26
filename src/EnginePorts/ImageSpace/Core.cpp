@@ -2,7 +2,6 @@
 // the batches that open the passes a frame drew.
 
 #include "EnginePorts/ImageSpace/Core.h"
-#include "Features/Upscaling/LegacyRenderScale.h"
 #include "EnginePorts/Textures/GpuTextures.h"
 #include "Features/DynamicCubemaps/ORGDynamicCubemaps.h"
 #include "Features/ExponentialHeightFog/ORGExponentialHeightFog.h"
@@ -988,21 +987,5 @@ namespace RenderGraph::Engine::ImageSpace
 	std::array<std::uint32_t, 6> OriginViewport(float a_width, float a_height)
 	{
 		return ViewportBits({ .width = SnapToPixel(a_width), .height = SnapToPixel(a_height), .minDepth = 0.0f, .maxDepth = 1.0f });
-	}
-
-	std::array<float, 4> RenderViewportOf(const Spec& a_spec)
-	{
-		const auto mip = MipOfName(a_spec.key.output);
-		const auto shift = mip == AnchorPasses::kAllMips ? 0u : mip;
-		const float width = static_cast<float>((std::max)(a_spec.width >> shift, 1u));
-		const float height = static_cast<float>((std::max)(a_spec.height >> shift, 1u));
-		const auto resolution = LegacyRenderScale::Addressing();
-		// A StepArea::Dynamic step draws the whole output while dynamic resolution is locked, as UpdateViewPort(0, 0, false) gives it,
-		// and when its native step reads the image unscaled (NativePost's dynamicViewport).
-		if (a_spec.followsLock && (resolution.locked || StepSource::WholeOutput()))
-			return { 1.0f, 1.0f, 0.0f, 0.0f };
-		const float x = std::clamp(SnapToPixel(width * resolution.ratios.width), 1.0f, width);
-		const float y = std::clamp(SnapToPixel(height * resolution.ratios.height), 1.0f, height);
-		return { x / width, y / height, 0.0f, 0.0f };
 	}
 }

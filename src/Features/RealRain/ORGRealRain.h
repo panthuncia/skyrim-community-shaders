@@ -7,8 +7,7 @@
 #include <string_view>
 
 /**
- * @brief Real Rain's shells and curtains on the render graph. The D3D11 mode keeps RealRain's own path
- * (Layers.cpp). The refractive drops are the precipitation family's draws (Drawcall Limit Fix's Features/Precipitation).
+ * @brief Real Rain's shells and curtains on the render graph. The refractive drops are the precipitation family's draws (Drawcall Limit Fix's Features/Precipitation).
  *
  * One client, "cs.real-rain" at EngineDraws, right after the precipitation draws: the drop sky table, the curtains' trace, their
  * composite, the copy of the trace for the next frame, the shell fields and the shells. The passes and programs follow the
@@ -17,7 +16,7 @@
  * no graph and no pipeline. A part joins the frame once the revision that holds it is adopted; until then the rain is drawn without
  * it.
  *
- * Only the world's own view has them, as on D3D11: the cubemap, the reflections and the other view sets draw no rain.
+ * Only the world's own view has them: the cubemap, the reflections and the other view sets draw no rain.
  * Setup failures are fatal. Render thread throughout. Free of ORG/Vulkan includes.
  */
 class ORGRealRain : public RenderGraph::Port<ORGRealRain>

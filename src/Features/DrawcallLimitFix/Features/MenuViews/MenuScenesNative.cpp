@@ -115,7 +115,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		/** @brief The FrameBuffer rows after the camera's: the frame's ratios, and row 42's inverse gamma. */
 		void FrameTailRows(float (*a_out)[4])
 		{
-			Snapshot::FrameCamera::WriteRatios({}, Snapshot::Core().drClampOffset, &a_out[0][0]);
+			Snapshot::FrameCamera::WriteFullSizeRatios(Snapshot::Core().drClampOffset, &a_out[0][0]);
 			const float params[4]{ Snapshot::Core().inverseGamma, 1.0f, 0.0f, 0.0f };
 			std::memcpy(a_out[42], params, sizeof(params));
 		}

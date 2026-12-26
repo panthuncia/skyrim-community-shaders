@@ -50,7 +50,6 @@ public:
 
 	/** @brief Whether a drawn quad reaches into the page's tile, border included. */
 	bool GraphQuadsUnder(const TerrainVT::Page& page) const;
-	std::size_t GraphQuadCount() const { return graphQuadKeys.size(); }
 
 	/** @brief What a page of TakeGraphPages can be finished as. */
 	enum class GraphBake

@@ -282,8 +282,8 @@ void PhysicalSky::LoadCloudTextures()
 		logger::warn("Cloud adjustment DDS must be a linear 2D texture with at least RGB channels.");
 		importedAdjustmentLutSrv = nullptr;
 	}
-	baseShapeNoiseSrv = importedShapeNoiseSrv;
-	cloudAdjustmentLutSrv = importedAdjustmentLutSrv;
+	baseShapeNoise = importedShapeNoiseSrv.get();
+	cloudAdjustmentLut = importedAdjustmentLutSrv.get();
 	cloudCrossSectionDirty = true;
 }
 
@@ -363,11 +363,6 @@ void PhysicalSky::SetupVolumetricResources()
 		desc.Usage = D3D11_USAGE_DEFAULT;
 		desc.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
 		texCloudCrossSection = ORGCloudMaps::MakeTexture2D(desc, "PhysicalSky::CloudCrossSection");
-		D3D11_SHADER_RESOURCE_VIEW_DESC srv{};
-		srv.Format = desc.Format;
-		srv.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2D;
-		srv.Texture2D.MipLevels = 1;
-		texCloudCrossSection->CreateSRV(srv);
 		cloudCrossSectionReady = false;
 		cloudCrossSectionDirty = true;
 	}
@@ -508,7 +503,7 @@ void PhysicalSky::SetupVolumetricResources()
 
 void PhysicalSky::RenderCloudCrossSection()
 {
-	if (!texCloudCrossSection || !ndfManager.texHeight || !ndfManager.texModeling || !cloudProfileLutSrv || !cloudAdjustmentLutSrv)
+	if (!texCloudCrossSection || !ndfManager.texHeight || !ndfManager.texModeling || !cloudProfileLutSrv || !cloudAdjustmentLut)
 		return;
 
 	const auto& low = settings.cloudLayer.low;
@@ -527,8 +522,8 @@ void PhysicalSky::RenderCloudCrossSection()
 	ORGCloudMaps::Dispatch step{ .step = "cross-section",
 		.order = ORGCloudMaps::kCrossSectionOrder,
 		.program = ORGCloudMaps::Program::CrossSection,
-		.inputs = { Input::Srv(ndfManager.texHeight->srv.get()), Input::Srv(ndfManager.texModeling->srv.get()), Input::Srv(cloudProfileLutSrv.get()),
-			Input::Srv(cloudAdjustmentLutSrv.get()), Input::Uav(texCloudCrossSection->resource.get(), 0), Input::SamplerOf(ORGCloudMaps::Sampler::WrapLinear),
+		.inputs = { Input::Srv(ndfManager.texHeight), Input::Srv(ndfManager.texModeling), Input::Srv(cloudProfileLutSrv.get()),
+			Input::Srv(cloudAdjustmentLut), Input::Uav(texCloudCrossSection, 0), Input::SamplerOf(ORGCloudMaps::Sampler::WrapLinear),
 			Input::SamplerOf(ORGCloudMaps::Sampler::ClampLinear), Input::Latch() },
 		.groups = { (kCloudCrossSectionW + 7u) >> 3, (kCloudCrossSectionH + 7u) >> 3, 1 } };
 	step.Constants(data);

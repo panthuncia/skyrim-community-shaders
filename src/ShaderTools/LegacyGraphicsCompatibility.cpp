@@ -1,5 +1,4 @@
 #include "LegacyGraphicsCompatibility.h"
-#include "Features/Upscaling/LegacyRenderScale.h"
 #include "Snapshot/EngineReads.h"
 #include "Snapshot/FrameCamera.h"
 
@@ -48,9 +47,7 @@ namespace LegacyGraphicsCompatibility
 		};
 
 		// BSUtilityShader's shadow-mask pass scissors to BSShadowLight::projectedBoundingBox.
-		// 1.7.99 builds that rect from screen dimensions already multiplied by the dynamic
-		// resolution ratio, then passes extents; older runtimes pass unscaled bounds. The rect
-		// has no other consumer, so scaling here is equivalent to scaling it at the source.
+		// 1.7.99 passes the rect's extents; older runtimes pass its bounds.
 		struct ShadowBounds_SetViewport
 		{
 			static void thunk(
@@ -60,16 +57,6 @@ namespace LegacyGraphicsCompatibility
 				std::int32_t a_right,
 				std::int32_t a_bottom)
 			{
-				const auto resolution = LegacyRenderScale::Addressing();
-				const float widthRatio = resolution.Width();
-				const float heightRatio = resolution.Height();
-
-				// Truncate each edge independently, matching the per-edge CVTTSS2SI the engine emits.
-				a_left = static_cast<std::int32_t>(static_cast<float>(a_left) * widthRatio);
-				a_right = static_cast<std::int32_t>(static_cast<float>(a_right) * widthRatio);
-				a_top = static_cast<std::int32_t>(static_cast<float>(a_top) * heightRatio);
-				a_bottom = static_cast<std::int32_t>(static_cast<float>(a_bottom) * heightRatio);
-
 				const auto width = std::bit_cast<std::int32_t>(
 					static_cast<std::uint32_t>(a_right) - static_cast<std::uint32_t>(a_left));
 				const auto height = std::bit_cast<std::int32_t>(

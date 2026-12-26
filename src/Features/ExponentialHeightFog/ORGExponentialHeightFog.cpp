@@ -1195,10 +1195,7 @@ bool ORGExponentialHeightFog::Prepass()
 	auto& lightLimitFix = globals::features::lightLimitFix;
 	if (lightLimitFix.loaded) {
 		inputs.localLights = true;
-		if (lightLimitFix.IsLocalShadowCacheActive() && lightLimitFix.GetLocalShadowDataSRV()) {
-			if (!PublishedResources::IsExportOf(lightLimitFix.GetLocalShadowDataSRV(), ORGLocalShadows::kDataId) ||
-				!PublishedResources::IsExportOf(lightLimitFix.GetLocalShadowCacheSRV(), ORGLocalShadows::kCacheId))
-				Fatal("Light Limit Fix's local shadows are not the graph's");
+		if (lightLimitFix.IsLocalShadowCacheActive() && lightLimitFix.LocalShadowsOnGraph()) {
 			seen.inputs[kLocalShadows] = { nullptr, std::string(ORGLocalShadows::kDataId) };
 			seen.inputs[kLocalShadowMaps] = { nullptr, std::string(ORGLocalShadows::kCacheId), true };
 			inputs.localShadows = true;

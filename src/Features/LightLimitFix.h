@@ -458,12 +458,8 @@ struct LightLimitFix : OverlayFeature
 	 * The engine's resolution over it is a power of two, since LocalShadowCopyCS tree-reduces.
 	 */
 	static uint32_t LocalShadowResolutionFor(uint32_t a_setting, uint32_t a_engineResolution);
-	/** @brief The cache's slot data as its D3D11 export; null without a cache. */
-	ID3D11ShaderResourceView* GetLocalShadowDataSRV() const;
-	/** @brief The cache's shadow maps as their D3D11 export; null without a cache. */
-	ID3D11ShaderResourceView* GetLocalShadowCacheSRV() const;
-	/** @brief Whether the cache is there for the scene's draws (t102, t103). */
-	bool LocalShadowsOnGraph() const { return localShadowsAtStartup && GetLocalShadowDataSRV() && GetLocalShadowCacheSRV(); }
+	/** @brief Whether the frame has the cache and its slot data, which readers name by ORGLocalShadows' published ids. Render thread. */
+	bool LocalShadowsOnGraph() const;
 	/** @brief Draws the experimental local shadow settings. */
 	void DrawLocalShadowSettings();
 	void DrawLightAttachSettings();

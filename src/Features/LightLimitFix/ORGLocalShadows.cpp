@@ -185,7 +185,7 @@ namespace
 		if (!engine.format)
 			RenderGraph::Fatal(ORGLocalShadows::kName, "the engine's shadow maps have no format yet");
 		const auto format = LocalShadowCacheFormat(static_cast<DXGI_FORMAT>(engine.format));
-		// Never aliased, and exported for the engine's pixel shaders at t103.
+		// Never aliased, and born zero as an export.
 		const GraphResources::Options exported{ .lifetime = GraphResources::Lifetime::Persistent, .d3d11 = GraphResources::Export::SRV };
 		// One texel per slot while the cache is off (the existence rule). Named apart from the published id, as before.
 		made->texture = DeclareTexture2D(fmt::format("{} (cache)", ORGLocalShadows::kCacheId),
@@ -558,14 +558,3 @@ void ORGLocalShadows::SetFrame(std::span<const Copy> a_copies, std::span<const s
 	std::fill(shared.slotData.begin() + static_cast<std::ptrdiff_t>(bytes), shared.slotData.end(), std::byte{ 0 });
 	shared.staged = true;
 }
-
-ID3D11ShaderResourceView* ORGLocalShadows::GetCacheSRV() const
-{
-	return Adopted() ? impl->cache->texture->SRV() : nullptr;
-}
-
-ID3D11ShaderResourceView* ORGLocalShadows::GetDataSRV() const
-{
-	return Adopted() ? impl->shared->data->SRV() : nullptr;
-}
-

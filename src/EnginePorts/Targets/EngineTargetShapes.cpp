@@ -252,7 +252,7 @@ namespace RenderGraph::Engine::Targets
 				Vars::Set(Vars::ReflectionCubemap(), { shape.width }, kWriter);
 		}
 
-		/** @brief Without the set (D3D11 mode, or the first set before the graph): the variables from the engine's fields. */
+		/** @brief The first set, before the graph: the variables from the engine's fields. */
 		void RaiseFromFields()
 		{
 			namespace Vars = Frame::Vars;

@@ -179,7 +179,7 @@ namespace SceneRenderer
 		static void EndCullFrame();
 		/** @brief Any thread: counts a_fragment as taken and lets it go through the frame lane, as a scene no world frame draws. */
 		void PassOver(RenderGraph::Frame::Revision::Fragment&& a_fragment);
-		/** @brief Before Present, in menus too. Queues the CPU pipeline's frame signal and the frame values' signal before DXVK presents. */
+		/** @brief Before Present, in menus too. Queues the CPU pipeline's frame signal and the frame values' signal before the frame's present. */
 		void BeforePresent();
 		/** @brief After Present, in menus too. Ends the frame and writes its report. */
 		void EndFrame();

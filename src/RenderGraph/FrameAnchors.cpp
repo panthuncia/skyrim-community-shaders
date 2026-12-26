@@ -720,12 +720,6 @@ namespace FrameAnchors
 		{
 			return (a_snapshot.sharedConstantSteps[a_declared] >> a_step & 1u) != 0;
 		}
-
-		/** @brief Whether any step of a declared segment reads CS's shared constants. */
-		bool SegmentUsesSharedConstants(const Snapshot& a_snapshot, std::uint32_t a_declared)
-		{
-			return a_snapshot.sharedConstantSteps[a_declared] != 0;
-		}
 	}
 
 	const char* Name(Anchor a_anchor)

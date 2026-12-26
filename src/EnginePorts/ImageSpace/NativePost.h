@@ -107,9 +107,6 @@ namespace RenderGraph::Engine::ImageSpace
 		struct ImageSpaceFrame : GameInputs
 		{
 			bool readB = false;
-			float ratioX = 1, ratioY = 1;
-			bool locked = false;
-			bool upsample = false;
 			bool volumetric = false;          // B: VL is on and its effect is active
 			std::array<float, 3> vlColour{};  // B
 			// B.
@@ -119,12 +116,11 @@ namespace RenderGraph::Engine::ImageSpace
 			std::array<float, 2> jitter{};   // CS's (PostChain::Jitter)
 			float dofNear = 0, dofFar = 0;   // the camera RenderWorldPostProcess copies into the depth of field (+0x14C, +0x150)
 			bool fullBlurAtLeast2 = false;   // the full-screen blur's camera test (Main::RenderWorld)
-			// The end-of-frame entry: Upscaling's call-site hook turns TAA on just before it, and sets the dynamic resolution.
+			// The end-of-frame entry: Upscaling's call-site hook turns TAA on just before it.
 			bool taa = false;
 			std::int32_t taaMode = 0;
 
 			float D(std::uintptr_t a_offset) const { return data[(a_offset - kDataFirst) / 4]; }
-			bool DynamicResolution() const { return !locked && (ratioX != 1.0f || ratioY != 1.0f); }
 		};
 
 		/**
@@ -149,9 +145,6 @@ namespace RenderGraph::Engine::ImageSpace
 			NativeSteps::Rows rows;
 			bool compute = false;
 			std::array<std::uint32_t, 3> groups{};
-			// A StepArea::Dynamic step draws in the dynamic-resolution part of its output. False for a composite whose selector is off:
-			// its shader then reads the image unscaled, so it draws the whole output (SetLegacySelector).
-			bool dynamicViewport = true;
 		};
 
 		struct Runtime
@@ -246,9 +239,9 @@ namespace RenderGraph::Engine::ImageSpace
 
 		/**
 		* @brief The rows and thread groups of a pass of the engine's separable compute blur (AE 0x1414d40b0 and 0x1414d42d0, rows from
-		* 0x1414d44d0), at the dynamic-resolution ratios a_rx and a_ry (1 when locked). a_grid is the shader's GRIDSIZE_X or GRIDSIZE_Y.
+		* 0x1414d44d0), over the whole input. a_grid is the shader's GRIDSIZE_X or GRIDSIZE_Y.
 		*/
-		void SetBlurCs(NativeStep& a_step, float a_rx, float a_ry, bool a_vertical, std::uint32_t a_grid);
+		void SetBlurCs(NativeStep& a_step, bool a_vertical, std::uint32_t a_grid);
 
 		/** @brief The VL composite (AE 107213) when VL is on. */
 		std::vector<NativeStep> CompositeSteps(const ImageSpaceFrame& a_f);
@@ -279,7 +272,7 @@ namespace RenderGraph::Engine::ImageSpace
 	{
 		/**
 		* @brief The native end-of-frame effects (AE 105674) from a_source into a_final. CS routes the frame and stages the HDR effect, TAA,
-		* the screenshot copy, the upsample and the slot effects from the snapshot. A slot CS has no steps for is an error, and the image
+		* the screenshot copy and the slot effects from the snapshot. A slot CS has no steps for is an error, and the image
 		* goes past it.
 		*/
 		void RunEndOfFrame(std::int32_t a_source, std::int32_t a_final);

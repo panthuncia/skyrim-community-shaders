@@ -29,7 +29,6 @@ namespace RenderGraph::Engine::ImageSpace
 		Taa,
 		Screenshot,
 		LdrSlot,     // after the tonemap (usesLDR)
-		Upsample,
 		LensFlare,   // BSLensFlare's frame function (SE 100274), before the composites
 		SaoCs,       // the compute SAO (100526 / 107252), from Main::Draw before the post chain
 		// The pre-depth stage's water effects (StartSteps.cpp).

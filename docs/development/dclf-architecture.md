@@ -3307,8 +3307,8 @@ engine's precipitation occlusion mask with or without it.
     target 10 for the mask.
 -   **No ownership exception is needed**: only Skylighting's `Prepass` compute reads the sky map, so DCLF draws the whole map, with no
     residue.
--   **One pass rule.** Skylighting's rule is the static `Skylighting::OcclusionTechnique(property, geometry, skylighting)`
-    (`src/Features/Skylighting.cpp`); its hook and DCLF's walk call the same function. The precipitation mask takes no skinned object,
+-   **One pass rule per map.** `SkylightingTechnique` and `PrecipitationTechnique` (`OccluderRules.cpp`) judge the walked object's
+    record. The precipitation mask takes no skinned object,
     no multi-texture landscape, and none of the sky map's BSX filter. The sky view rejects a bound radius of 32 or less on the GPU
     (`kCullMinRadius`). An occluder whose bound lies wholly below Skylighting's probe grid's bottom less the margin draws nothing (a
     cull plane latched each frame, `OcclusionMapContribution::floorHeight`). The shadow epoch latches it before the frame's grid

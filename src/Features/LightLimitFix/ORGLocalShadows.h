@@ -72,11 +72,6 @@ public:
 	*/
 	void SetFrame(std::span<const Copy> a_copies, std::span<const std::byte> a_data);
 
-	/** @brief t103. Null while Adopted() is empty. */
-	ID3D11ShaderResourceView* GetCacheSRV() const;
-
-	/** @brief t102. Null while Adopted() is empty. */
-	ID3D11ShaderResourceView* GetDataSRV() const;
 	~ORGLocalShadows();
 
 private:

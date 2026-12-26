@@ -311,8 +311,8 @@ namespace Diagnostics::Sections
 		{
 			const auto device = GraphDevice();
 			if (!device) {
-				a_context.Note("end/driver-memory.json", "skipped: no render graph device (plain D3D11)");
-				a_context.Note("end/live-memory.csv", "skipped: no render graph device (plain D3D11)");
+				a_context.Note("end/driver-memory.json", "skipped: no render graph device");
+				a_context.Note("end/live-memory.csv", "skipped: no render graph device");
 				return;
 			}
 			json j;
