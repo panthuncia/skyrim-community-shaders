@@ -19,8 +19,8 @@ namespace org::services
 
 /**
 * @brief The revision coordinator's side of the frame-wide variables. Revision.cpp and its input
-* producers (Revision::RegisterInputProducer) use it, with the render graph. Render thread only: it is the variable set's one
-* consumer.
+* producers (Revision::RegisterInputProducer) use it, with the render graph. Render thread, the variable set's one consumer,
+* except where a function says otherwise.
 */
 namespace RenderGraph::Frame::Vars::Lane
 {

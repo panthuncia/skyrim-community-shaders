@@ -1,8 +1,8 @@
 #pragma once
 
 // The engine's textures other plugins bind on the side device (ForeignDraws). The side device shares no D3D11
-// objects with native, so an engine handle used to become null there. Each engine texture a plugin binds gets a mirror instead:
-// a texture both devices use (SideDevice::Backend::MakeMirror), into which native copies the engine texture at the present that
+// objects with native, so an engine handle means nothing there. Each engine texture a plugin binds gets a mirror instead: a
+// texture both devices use (SideDevice::Backend::MakeMirror), into which native copies the engine texture at the present that
 // runs the plugin's lists, before the side device runs them. A plugin's draw then reads the frame's own depth or colour.
 //
 // Why a copy and not the engine's own image: the engine's targets move between layouts through the frame and are versioned, the

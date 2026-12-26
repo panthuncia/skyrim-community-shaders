@@ -35,7 +35,7 @@ namespace Simulation::Publication
 *   The render side's frame kind is the adopted snapshot's kind.
 *
 * - Retired: the render side never lets a snapshot go itself. It hands the one it rendered last to the retire queue
-*   (Snapshot/Retire.h), whose engine lane lets it go on the main thread at MainTick, after the frame-job wait. Producers let go only on the main
+*   (Snapshot/Retire.h), whose frame lane lets it go on the main thread at MainTick, after the frame-job wait. Producers let go only on the main
 *   thread too. So engine references a block holds (Snapshot::EngineRef) are always released where the engine allows it.
 *
 * Game identity (id, gameTime, gameDelta) is the snapshot's. Render identity (render frame index, render delta) is the render
@@ -73,10 +73,6 @@ namespace Snapshot
 	constexpr Event operator|(Event a, Event b) { return static_cast<Event>(static_cast<std::uint32_t>(a) | static_cast<std::uint32_t>(b)); }
 
 	/**
-	* @brief The events since the previous snapshot. A snapshot replaced before adoption hands its events on to the next one
-	* (MergeOlder): flags OR, counters add. So a render frame sees every event of the game updates it skipped.
-	*/
-	/**
 	* @brief The newest client size the window proc asked the renderer for (WM_SIZE, WM_WINDOWPOSCHANGED). A state, not a delta:
 	* every snapshot carries the newest request, and serial moves with each one, so a render frame acts once on a new serial.
 	*/
@@ -87,6 +83,10 @@ namespace Snapshot
 		std::uint32_t height = 0;
 	};
 
+	/**
+	* @brief The events since the previous snapshot. A snapshot replaced before adoption hands its events on to the next one
+	* (MergeOlder): flags OR, counters add. So a render frame sees every event of the game updates it skipped.
+	*/
 	struct Events
 	{
 		std::uint32_t flags = 0;

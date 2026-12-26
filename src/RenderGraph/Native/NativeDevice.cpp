@@ -127,8 +127,8 @@ namespace RenderGraph::Engine::Native
 		}
 
 		/**
-		 * @brief Enables what DXVK's device enabled, since the ports were written against it. That is every supported core feature
-		 * except robustBufferAccess and sparse binding, plus null descriptors and the graph's requested Vulkan 1.2 features.
+		 * @brief Enables the features CS's and other plugins' shaders may use: every supported core feature except
+		 * robustBufferAccess and sparse binding, plus null descriptors and the graph's requested Vulkan 1.2 features.
 		 */
 		struct FeatureHook
 		{
@@ -197,7 +197,7 @@ namespace RenderGraph::Engine::Native
 					info->pEnabledFeatures = &self->core;
 				}
 
-				// Enable every supported 1.1 to 1.3 feature, as DXVK does. DCLF needs drawIndirectCount.
+				// Enable every supported 1.1 to 1.3 feature. DCLF needs drawIndirectCount.
 				// Skip versions BasicRHI has no struct for, because the chain may hold single-feature structs and both together are invalid.
 				const auto orAll = [](void* a_into, const void* a_from, size_t a_size) {
 					auto* into = reinterpret_cast<VkBool32*>(static_cast<std::byte*>(a_into) + sizeof(VkBaseOutStructure));
@@ -376,8 +376,8 @@ namespace RenderGraph::Engine::Native
 				ci.descriptorHeapCapacities.preferredResources = static_cast<uint32_t>(
 					std::clamp<std::uint64_t>(cap, ci.descriptorHeapCapacities.minResources, ci.descriptorHeapCapacities.preferredResources));
 			// A transfer family with one queue (the RX 9070 XT's) goes to ORG's uploader, and the graph's copies fold into the graphics
-			// queue, as on DXVK's device without a spare queue. Without a transfer-only family (RADV's default) the uploader gets a
-			// spare compute queue, or the only one, and the graph's compute passes then run on the graphics queue. DCLF's payload, view batches and frame values need the uploader's
+			// queue. Without a transfer-only family (RADV's default) the uploader gets a spare compute queue, or the only one, and the
+			// graph's compute passes then run on the graphics queue. DCLF's payload, view batches and frame values need the uploader's
 			// own queue; on the primary copy queue they wait for it forever and DCLF never draws.
 			ci.vulkanSpareSingleCopyQueue = true;
 			ci.vulkanCreateHooks = &hooks;

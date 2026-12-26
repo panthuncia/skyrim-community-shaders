@@ -67,7 +67,7 @@ namespace RenderGraph::Engine::Targets
 			return desc;
 		}
 
-		/** @brief An unbacked colour texture has no object. Its field gets the tripwire's unbacked handle (MakeHandle), in both modes. */
+		/** @brief An unbacked colour texture has no object. Its field gets the tripwire's unbacked handle (MakeHandle). */
 		void MakeUnbackedTexture(TextureField& a_field, const D3D11_TEXTURE2D_DESC& a_desc)
 		{
 			a_field.used = true;

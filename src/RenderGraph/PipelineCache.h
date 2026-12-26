@@ -1,8 +1,7 @@
 #pragma once
 
 // The render graph device's on-disk pipeline cache, so a pipeline built in one run is not compiled again in the next.
-// DCLF's Lighting pipelines took about 300 ms each to build on a GTX 1070 Ti without it. The saves are ORGModuleServices'
-// PipelineCacheSaver; this names the file and runs the saves on the streaming executor.
+// The saves are ORGModuleServices' PipelineCacheSaver; this names the file and runs the saves on the streaming executor.
 
 #include <memory>
 #include <string>

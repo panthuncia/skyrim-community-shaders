@@ -307,7 +307,7 @@ namespace SIE
 		bool IsDiskCache() const;
 		/** Sets whether the persistent disk cache is enabled. */
 		void SetDiskCache(bool value);
-		/** @brief Deletes the shader store and everything else in the on-disk cache folder, so every shader compiles again. */
+		/** @brief Deletes the shader store, so every shader compiles again. */
 		void DeleteDiskCache();
 		/** @brief True after a user action cleared every shader, until the menu banner is dismissed. */
 		bool IsRecachePending() const { return recachePending; }

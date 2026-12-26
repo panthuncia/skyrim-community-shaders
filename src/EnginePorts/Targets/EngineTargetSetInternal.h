@@ -49,7 +49,7 @@ namespace RenderGraph::Engine::Targets
 		inline constexpr std::uint32_t kMain = RT::kMAIN;
 		inline constexpr std::uint32_t kNoiseVolume = RE::RENDER_TARGETS_3D::kVOLUMETRIC_LIGHTING_NOISE;
 
-		// --- The targets nothing uses. They have no memory in both modes. ---
+		// --- The targets nothing uses. They have no memory. ---
 
 		/** @brief A render target kept without memory, and why nothing uses it. */
 		struct UnbackedColour

@@ -106,8 +106,8 @@ namespace RenderGraph::Engine::Native
 
 		/**
 		 * @brief An operation on untracked resources outside every graph pass while the graph is active: no graph pass or graph
-		 * resource orders it. Logged once per operation and resource. Loading-screen uploads and some feature clears still run this
-		 * way, so it is not a tap error yet.
+		 * resource orders it. Logged once per operation and resource. Loading-screen uploads and some feature clears run this way,
+		 * so it is only logged.
 		 */
 		void NoteRaw(const char* a_operation, const NativeResource& a_record)
 		{

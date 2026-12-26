@@ -44,18 +44,13 @@
  * after such a piece that still waits (OrderedWork). While frames are rendered but not presented, what has to run does so
  * without composing (RunHeldPresent). When no frame is rendered at all, what waits is limited, and a drop is logged.
  *
- * The renderer has no D3D11 device of its own, so other plugins get a side device on its own device and graphics queue
- * (ForeignDraws/SideDevice.h): DXVK on Vulkan, D3D11On12 on D3D12. Their creates on the engine's device go to it, their context
- * calls go to its deferred contexts, and their maps, queries and most copies and updates go to its immediate context. A plugin sees
- * one device all the same: every handle and every object it made answers GetDevice with the engine's device handle
- * (ForeignDraws/SideObjects.h). The two devices share no D3D11 objects: an engine texture a plugin binds as a
- * shader resource or depth, makes a view of or copies from is read through its mirror instead (ForeignDraws/EngineMirrors.h), a
- * copy native makes at the present that runs the list. What a plugin copied from one it reads on the CPU without waiting
- * (ForeignDraws/Readbacks.h). Other engine handles are null there, and a copy or update into one is dropped (PluginGaps.h logs
- * which). At the present the lists run into the overlay target, which is copied into one of three ring textures with
- * straight alpha. Ring textures stay in the state both devices use them in (GENERAL on Vulkan, common on D3D12), so native reads
- * them as they are. CS's ImGui frame draws the newest finished texture full-screen on its background draw list, so plugins'
- * overlays show a frame or two late. A ring texture is reused only after the GPU finished the frames that read it.
+ * The renderer has no D3D11 device of its own, so other plugins get a side device (ForeignDraws/SideDevice.h), behind the engine's
+ * handles (ForeignDraws/SideObjects.h). An engine texture a plugin reads is read through its mirror (ForeignDraws/EngineMirrors.h),
+ * and what a plugin copied from one it reads on the CPU without waiting (ForeignDraws/Readbacks.h). Other engine handles are null
+ * there, and a copy or update into one is dropped (PluginGaps.h logs which). At the present the lists run into the overlay target,
+ * which is copied into one of three ring textures with straight alpha. CS's ImGui frame draws the newest finished one full-screen on
+ * its background draw list, so plugins' overlays show a frame or two late. A ring texture is reused only after the GPU finished the
+ * frames that read it.
  *
  * A plugin may draw during a menu's display, in a PostDisplay hook (Main Menu Video plays its video there). The engine draws the
  * menus' movies in that order, so those draws belong under the movies displayed after them, not over everything. Inside a UI

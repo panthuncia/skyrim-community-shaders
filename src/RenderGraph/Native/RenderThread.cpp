@@ -709,7 +709,7 @@ namespace RenderGraph::Engine::Native::RenderThread
 		const auto start = std::chrono::steady_clock::now();
 		using End = void (*)(RE::BSGraphics::Renderer*);
 		static REL::Relocation<End> end{ REL::RelocationID(75461, 77246) };
-		// CS's frame start: claim, adoption, OnAdopted, OnBegin. Without Renderer::Lock: the other producers park the render thread
+		// CS's frame start: claim, adoption, OnAdopted, OnBegin. No lock is needed: the other producers park the render thread
 		// before they begin a frame, so Begins never overlap.
 		{
 			const StallProbe::RenderScope probe(StallProbe::RenderPart::Adopt);
@@ -721,9 +721,6 @@ namespace RenderGraph::Engine::Native::RenderThread
 		const auto* payload = snapshot ? PayloadOf(*snapshot) : nullptr;
 		if (!payload)
 			RenderGraph::Fatal("native render half", fmt::format("the adopted snapshot {} has no routed frame payload", snapshot ? snapshot->id : 0));
-		// Renderer::Lock covers only renders that run engine code: volumetric lighting and the interface drawn inline. The engine code
-		// that takes the lock on other threads (BGSDecalManager's update, AE 15220, the task pool) then waits for at most Begin's body and
-		// the frame's end. Every other render takes no lock, a resize's included (ApplyWindowResize).
 		const auto engineReason = payload->volumetricLighting ? EngineReason::VolumetricLighting :
 		                          payload->interfaceInline    ? EngineReason::Interface :
 		                                                        EngineReason::Count;

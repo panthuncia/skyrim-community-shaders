@@ -52,7 +52,8 @@ namespace RenderGraph::Engine::ImageSpace
 		auto* host = RenderGraphRuntime::Get().Host();
 		if (!host || !RenderGraphRuntime::Get().IsActive())
 			RenderGraph::Fatal("ImageSpace", "the render graph is not active");
-		// Without this header, older staged shaders compile their D3D11 cbuffers under DXC and every pipeline fails.
+		// Without this header the staged shaders are too old: they compile their D3D11 cbuffers under DXC and every pipeline
+		// fails.
 		if (std::error_code error; !std::filesystem::exists(std::filesystem::path(RenderGraphRuntime::kShaderDirectory) / "Common/OrgEngineConstants.hlsli", error))
 			RenderGraph::Fatal("ImageSpace", "Data/Shaders has no Common/OrgEngineConstants.hlsli: the staged shaders predate the ORG builds of ISHDR, ISBlur and the VL composite");
 		state.heldSources.Clear();

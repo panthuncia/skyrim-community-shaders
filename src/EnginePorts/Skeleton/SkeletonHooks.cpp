@@ -1,5 +1,5 @@
 // The engine call sites of the frame skeleton. Each patch replaces a vtable call on the immediate context. The thunk either
-// hands the clear to the skeleton or makes the same D3D11 call.
+// hands the clear to the skeleton or makes the call on the context.
 
 #include "EnginePorts/Skeleton/Skeleton.h"
 #include "EnginePorts/Skeleton/SkeletonSites.h"
@@ -15,7 +15,6 @@ namespace RenderGraph::Engine::Skeleton
 {
 	namespace
 	{
-		// Inside ApplyState and SetDirtyStates the clears collect.
 		void ClearTargetSite(ID3D11DeviceContext* a_context, ID3D11RenderTargetView* a_view, const FLOAT a_colour[4])
 		{
 			if (!Sites::TakeColourClear(a_context, a_view, a_colour))

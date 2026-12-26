@@ -651,7 +651,7 @@ namespace RenderGraph::AnchorPasses
 
 		/**
 		 * @brief A depth copy as a fullscreen draw, so neither texture leaves a depth layout.
-		 * A transfer copy makes AMD's driver decompress and recompress the depth image, about 60 us a copy on the RX 6600.
+		 * A transfer copy makes AMD's driver decompress and recompress the depth image.
 		 */
 		class DepthCopyPass final : public org::TypedRenderGraphPass<DepthCopyPass, DepthCopyFrame, DepthCopyBindings>
 		{

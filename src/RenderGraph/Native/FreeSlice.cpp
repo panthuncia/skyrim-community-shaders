@@ -97,7 +97,7 @@ namespace RenderGraph::Engine::Native::FreeSlice
 			}
 		};
 
-		/** @brief Measured ms per free by size: an average per bucket, seeded from the flight captures' frees. */
+		/** @brief Measured ms per free by size: an average per bucket, from a rough start value. */
 		struct CostModel
 		{
 			static constexpr std::size_t kBuckets = 6;  // < 1, 1-4, 4-16, 16-64, 64-256, >= 256 MiB

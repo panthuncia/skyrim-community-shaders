@@ -11,9 +11,9 @@
  * checked on. On any other runtime it stays off with one log line. Offsets that differ between runtimes are written as
  * Util::VersionedRelocation::Select(se, ae, ae1799) next to the site (DCLF: Engine::Offset's ae17 field).
  *
- * The GOG build, 1.6.1179, is 1.6.1170's code at other addresses: it uses AE's Address Library ids, and every function CS
- * patches has 1.6.1170's bytes there, except where Steam calls were taken out (Main::Update's render begin, the mouse poll).
- * Those few sites pick their GOG offset with IsGog().
+ * The GOG build, 1.6.1179, is 1.6.1170's code at other addresses: it uses AE's Address Library ids, and the functions CS
+ * patches have 1.6.1170's bytes there, except where Steam calls were taken out (Main::Update's render begin, the mouse poll)
+ * and in ids 77322 and 84469, which have 1.7's code. Those few sites ask IsGog().
  */
 namespace Util::Runtime
 {

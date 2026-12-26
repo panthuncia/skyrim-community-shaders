@@ -8,11 +8,9 @@ namespace D3DX9MathUpgrade
 	 * SkyrimSE.exe imports nine matrix/vector/plane functions from the 2009-era D3DX9 utility
 	 * library and calls them on the per-pass geometry-setup path (BSLightingShader /
 	 * BSGrassShader / BSWaterShader / BSSkyShader / BSUtilityShader "Func6", shadow-light
-	 * parameter setup, volumetric-lighting params). Live render-thread IP-sampling showed
-	 * d3dx9_42.dll costing ~2% of busy-thread samples, with D3DXMatrixTranspose the hottest
-	 * entry. DirectXMath provides drop-in SIMD equivalents (same row-major, row-vector
-	 * conventions), so the imports are swapped at the executable's IAT by name — version
-	 * independent, and it covers every engine call site because all of them route through
+	 * parameter setup, volumetric-lighting params). DirectXMath provides drop-in SIMD equivalents (same row-major,
+	 * row-vector conventions), so the imports are swapped at the executable's IAT by name — version independent, and it
+	 * covers every engine call site because all of them route through
 	 * the import thunks.
 	 *
 	 * D3DX edge-case semantics are preserved: D3DXMatrixInverse returns nullptr on a

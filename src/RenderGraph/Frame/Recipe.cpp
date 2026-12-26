@@ -66,7 +66,7 @@ namespace RenderGraph::Frame::Recipes
 			std::uint64_t printedHash = 0;
 			std::uint32_t prints = 0;
 
-			std::atomic<bool> complete{ false };  // the last check had every used epoch's build
+			std::atomic<bool> complete{ false };  // the last check knew the build of every used epoch with a graph
 			// For the fields below. Held only to copy or insert, never over a check: the render thread takes it.
 			std::mutex mutex;
 			Traces traces;

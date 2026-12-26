@@ -52,7 +52,7 @@ namespace RenderGraph::Frame
 		// Never destroyed, as the scheduler it runs on.
 		// A task that throws is fatal. ORG's tasks never go to the blocking lane: its jobs may wait on the graph's locks (a texture
 		// window's immediate submission waits for the sequencer), and an ORG task behind them, such as a command-list pool's reset that a
-		// submission waits for while it holds the sequencer, deadlocked the render thread.
+		// submission waits for while it holds the sequencer, would deadlock the render thread.
 		static auto* service = new std::shared_ptr<org::runtime::ITaskService>(org::async::CreateSchedulerTaskService(SharedExecutor(),
 			{ [](std::string_view a_error) { RenderGraph::Fatal("ORG task", a_error); } }));
 		return *service;

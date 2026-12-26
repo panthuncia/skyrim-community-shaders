@@ -237,7 +237,7 @@ namespace RenderGraph::Frame::Driver
 			{
 				StartRendererFrame();
 				func(a_renderer, a_flags);
-				// Native: the face tint bakes' render half, where Main::DrawFrame called FaceGen::UpdatePending.
+				// The face tint bakes' render half, where Main::DrawFrame called FaceGen::UpdatePending.
 				Snapshot::FaceTint::RenderFrame();
 			}
 			static inline REL::Relocation<decltype(thunk)> func;
@@ -257,8 +257,8 @@ namespace RenderGraph::Frame::Driver
 			Snapshot::CaptureFrame(*source);
 		Snapshot::Adopt();
 		Engine::Native::RenderThread::OnAdopted();
-		// Native: a window resize is the adopted snapshot's event, applied at the frame's start with CS's resources. The engine's
-		// resize never runs.
+		// A window resize is the adopted snapshot's event, applied at the frame's start with CS's resources. The engine's resize
+		// never runs.
 		if (std::uint32_t width = 0, height = 0; Snapshot::WindowResizeToApply(width, height))
 			Engine::Native::RenderThread::ApplyWindowResize(width, height);
 		// The menu states the frame reads are the snapshot's.
@@ -610,7 +610,7 @@ namespace RenderGraph::Frame::Driver
 		auto& state = Get();
 		const auto& text = kTapErrors[static_cast<std::size_t>(a_error)];
 		const auto where = a_segment < SegmentId::Count ? fmt::format("{} segment", SegmentName(a_segment)) : std::string("hosted work");
-		// The full error. A test greps "[ORG] frame tap error".
+		// The full error.
 		const auto message = fmt::format("{}: {} (tap error: {}). Frame {} ({}, slot {}), {}: {}. Raised at {}.", ModeName(),
 			text.meaning, text.name, state.current.frame, KindName(state.current.kind), state.current.slot, where, a_what,
 			SiteOf(a_where));

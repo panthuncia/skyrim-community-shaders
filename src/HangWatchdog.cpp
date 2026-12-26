@@ -39,7 +39,7 @@ namespace HangWatchdog
 		// The main thread and its stack's bounds, written by it before its first beat.
 		std::uint32_t mainThread = 0;
 		std::uintptr_t mainStackLow = 0, mainStackHigh = 0;
-		std::atomic<std::uint64_t> progressEvents{ 0 };  // loading progress: cells attached, NoteProgress calls
+		std::atomic<std::uint64_t> progressEvents{ 0 };  // loading progress: cells attached
 
 		/** @brief Cells attaching while a load runs: progress, even when nothing presents. */
 		class CellAttachSink final : public RE::BSTEventSink<RE::TESCellAttachDetachEvent>

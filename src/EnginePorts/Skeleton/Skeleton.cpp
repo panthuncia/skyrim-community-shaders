@@ -620,7 +620,7 @@ namespace RenderGraph::Engine::Skeleton
 			return Targets::Identify(a_view);
 		}
 
-		/** @brief kFRAMEBUFFER, the window's, is left to D3D11, and so are mip views of a target. */
+		/** @brief kFRAMEBUFFER, the window's, has no pass here, and neither have mip views of a target. */
 		std::optional<Target> FindColour(const ID3D11RenderTargetView* a_view)
 		{
 			const auto target = IdentifyField(a_view);
@@ -1216,7 +1216,7 @@ namespace RenderGraph::Engine::Skeleton
 			a_client.gates = { a_build.placeGate };
 		}
 
-		/** @brief A new build of a group's clears for a_facts, with a new gate and colour latch, so an older recording never clears the wrong view. */
+		/** @brief A new build of a group's clears for a_facts, with a new gate and colours, so an older recording never clears the wrong view. */
 		std::shared_ptr<GroupBuild> MakeBuild(Group a_group, const GroupFacts& a_facts)
 		{
 			auto& group = GroupOf(a_group);
@@ -1294,7 +1294,7 @@ namespace RenderGraph::Engine::Skeleton
 		{
 			auto& group = GroupOf(a_group);
 			const auto index = IndexOf(a_group);
-			static Util::ReasonLog s_kept("[ORG] engine skeleton: a clear at no place of the UI stage keeps its group anchor's ticket");
+			static Util::ReasonLog s_kept("[ORG] engine skeleton: a clear at no place of the UI stage keeps its group's anchor");
 			std::array<std::string_view, kPlaces> views;
 			for (std::size_t place = 0; place < kPlaces; ++place)
 				views[place] = PlaceClientId(index, place);
@@ -1380,7 +1380,7 @@ namespace RenderGraph::Engine::Skeleton
 			};
 			const auto found = a_build.specs.find(a_target);
 			if (found == a_build.specs.end()) {
-				// An engine-owned target stays the engine's D3D11 object (EngineTargetSet), so its clear stays with its draws.
+				// An engine-owned target (EngineTargetSet) has no pass here: its clear goes to the native context.
 				// An unbacked target's clear goes to the context, which drops it or reports the unbacked use.
 				if (a_target.kind == Kind::Colour &&
 					(Targets::EngineOwned(Targets::Colour(a_target.index)) || Targets::Unbacked(Targets::Colour(a_target.index)))) {
@@ -2003,7 +2003,7 @@ namespace RenderGraph::Engine::Skeleton
 			const auto kind = static_cast<CopyKind>(i);
 			auto& copy = state.copies[i];
 			copy.client = DeclareCopy(kind, CopyAt::Own);
-			// The kMAIN copy keeps its own ticket. Water draws follow it outdoors and the ImageSpace chain indoors, and one host cannot follow both.
+			// The kMAIN copy has no host. Water draws follow it outdoors and the ImageSpace chain indoors, and one host cannot follow both.
 			if (kind == CopyKind::Depth) {
 				copy.hostedClient = DeclareCopy(kind, CopyAt::Hosted);
 				copy.host = Host::DeferredPasses;

@@ -1040,8 +1040,7 @@ namespace SIE
 
 	bool ShaderCache::IsCompiling()
 	{
-		// ORG requests retained before renderer initialization also run in this pool.
-		// Keep the initial compilation gate up until those stage futures have completed.
+		// The compile jobs outside the matrix (RunCompileJob) count too.
 		return (compilationSet.totalTasks && compilationSet.completedTasks + compilationSet.failedTasks < compilationSet.totalTasks) ||
 		       compilationSet.dispatchedTasksInFlight.load(std::memory_order_relaxed) != 0;
 	}

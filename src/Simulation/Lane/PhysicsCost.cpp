@@ -63,7 +63,7 @@ namespace Simulation::PhysicsCost
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
 
-		// ---- the plugin lease (U-H2) ----
+		// ---- the plugin lease ----
 
 		std::atomic<bool> g_leaseOn{ false };
 		HMODULE g_improvedCamera = nullptr;

@@ -38,11 +38,6 @@ namespace RenderGraph::ExternalWork
 			return state;
 		}
 
-		/**
-		* @brief The graphs' uploads queued before this work, submitted ahead of it: a buffer or texture made with contents (engine
-		* geometry, a texture's first contents) is otherwise copied only at the graphs' next submission, after work outside them that
-		* may use it. Render thread (the upload service's owner), with the state's lock; elsewhere nothing is taken.
-		*/
 		using UploadBatches = std::vector<std::shared_ptr<org::runtime::StagedUploadBatch>>;
 
 		/** @brief The staged uploads queued so far, for SubmitUploads. Render thread, with the state's lock. */
@@ -76,6 +71,11 @@ namespace RenderGraph::ExternalWork
 				{}, keep, {});
 		}
 
+		/**
+		* @brief The graphs' uploads queued before this work, submitted ahead of it: a buffer or texture made with contents (engine
+		* geometry, a texture's first contents) is otherwise copied only at the graphs' next submission, after work outside them that
+		* may use it. Render thread (the upload service's owner), with the state's lock; elsewhere nothing is taken.
+		*/
 		void SubmitQueuedUploads(State& a_state)
 		{
 			SubmitUploads(a_state, TakeQueuedUploads(a_state));
@@ -97,7 +97,8 @@ namespace RenderGraph::ExternalWork
 				{ a_device.GetQueue(rhi::QueueKind::Compute), rhi::QueueKind::Compute }, { a_device.GetQueue(rhi::QueueKind::Copy), rhi::QueueKind::Copy } };
 			desc.name = "CS external work";
 			desc.entryFullBarrier = true;
-			// The context's operations, DCLF's commands and the presents share it, so a submission never waits for an earlier one's slot.
+			// The context's operations, emitted commands and the presents share it, so a submission never waits for an earlier one's
+			// slot.
 			desc.capacity = 256;
 			state.client = std::make_unique<org::ExternalClient>(std::move(desc));
 		} catch (const std::exception& e) {

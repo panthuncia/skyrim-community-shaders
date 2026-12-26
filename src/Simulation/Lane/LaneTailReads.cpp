@@ -21,7 +21,7 @@ namespace Simulation::Lane
 			// ---- the frame-delta reads inside the tail ----
 			//
 			// The tail's code reads BSTimer.delta, Main::QFrameAnimTime and the Havok world's frame delta and step time live (the
-			// CS_SIM_LANE_WATCH watch finds such reads). Each read, `movss` or `subss xmmN, [rip+global]`, becomes a jump to a cave:
+			// CS_SIM_LANE_WATCH watch finds such reads). Each read, `movss`, `addss` or `subss xmmN, [rip+global]`, becomes a jump to a cave:
 			// on any thread but the
 			// main one, while an overlapped step runs, it reads the lane step's copy; otherwise the global. Main-only passes
 			// write their own deltas into the globals while the tail runs (their UpdateTimeManager calls bhkWorld::SetFrameDelta too).

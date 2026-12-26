@@ -23,7 +23,7 @@ namespace Diagnostics::Sections::Recovery
 
 		constexpr std::string_view kNote = "CommunityShaders.session", kRecord = "CommunityShaders-LastSession.json", kLast = "-Last.log";
 		constexpr std::uint64_t kLargestDump = 256ull << 20;
-		// 100 ns: a file system's times may be this much coarser than the clock.
+		// In 100 ns units: a file system's times may be this much coarser than the clock.
 		constexpr std::uint64_t kSlack = 2ull * 10'000'000;
 
 		struct Evidence

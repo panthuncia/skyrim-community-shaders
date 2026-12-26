@@ -21,7 +21,7 @@
 */
 namespace RenderGraph::Frame::Boundary
 {
-	/** @brief Whether the calling thread is inside the adoption point (a Scope is open). Engine imports change only there (step 9b). */
+	/** @brief Whether the calling thread is inside the adoption point (a Scope is open). Engine imports change only there. */
 	bool InAdoptionPoint();
 
 	/** @brief Marks the adoption point on the calling thread. Frame::Driver::OnBegin opens it around its body. */

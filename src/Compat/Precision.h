@@ -7,7 +7,7 @@
 //   queues during the step. This file holds the step proper off while it runs, and it waits for a running step first.
 // - Its world work after the Ragdoll post physics job's hit jobs (its call in SE 38112 +0x104 / AE 39068 +0xFC) clones skeletons,
 //   adds and removes ragdolls, converts constraints and touches the player's 3D and graph. This file moves that call, with the
-//   game's hit jobs it wraps, to the join after the player's Ragdoll post physics: the order the lane pass had, on the main thread.
+//   game's hit jobs it wraps, to the join after the player's Ragdoll post physics, on the main thread.
 // Its pre-step hook (in the step's psi-step loop, SE 76018 +0x2A9 / AE 77851 +0x407) and contact listener run inside the step and
 // need nothing. Without this file's hooks, every lane step runs inside its pass while Precision is loaded.
 

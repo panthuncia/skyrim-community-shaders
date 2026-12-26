@@ -634,8 +634,7 @@ namespace Diagnostics::Sections::Radeon
 			arguments = L"-m memory -o " + quoted(dir / L"memory.rmv");
 			break;
 		default:
-			// rgd.exe beside the tool writes the summaries. Enhanced crash analysis is left off on native D3D12, where a crash
-			// capture once locked the whole machine on an RX 6600.
+			// rgd.exe beside the tool writes the summaries. Enhanced crash analysis is left off on native D3D12, where a crash capture can lock the whole machine.
 			arguments = L"-m crash -o " + quoted(dir / L"crash.rgd") + L" --rgd-text-summary --rgd-json-summary --rgd-expand-markers --rgd-cli-path " +
 			            quoted(toolDir) + (d3d12 ? L"" : L" --rgd-enhanced");
 			break;

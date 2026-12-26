@@ -47,7 +47,7 @@ namespace TextureStreaming
 		constexpr std::chrono::milliseconds kTick{ 250 };
 		// Upgrades asked for and not there yet, at most. The streaming workers take window builds in order, and a base window, which an
 		// object waits for before it is drawn, queued behind every upgrade posted before it: hundreds after a load, for ten seconds.
-		// Two ticks of builds keep the workers busy. One still pending after kInFlightTicks stops counting, so a lost build cannot stall the rest.
+		// One still pending after kInFlightTicks stops counting, so a lost build cannot stall the rest.
 		constexpr std::uint32_t kMaxUpgradesInFlight = 8;
 		constexpr std::uint32_t kInFlightTicks = 8;
 		// The same for windows that give memory back. A change of worldspace wants hundreds at once, and the new place's base windows would
@@ -57,7 +57,7 @@ namespace TextureStreaming
 		constexpr std::uint32_t kAskAgainTicks = 40;
 		// The same for a base window whose load failed, which its objects are drawn without: about a second.
 		constexpr std::uint32_t kBaseAskAgainTicks = 4;
-		// A read can fail for a moment (a file another process holds, video memory at its limit), and a file can be broken for good. After
+		// A read can fail for a moment (a file another process holds), and a file can be broken for good. After
 		// this many failures in a row the texture stays as it is.
 		constexpr std::uint32_t kMaxLoadTries = 8;
 		// The driver's use at this share of its budget may be clamped to it.
@@ -1222,7 +1222,7 @@ namespace TextureStreaming
 			}
 			// What is on screen first, then the furthest short. The rate caps what starts this tick, and the next tick takes the rest. What is on screen
 			// loads whatever the allowance says: the controller has already stepped it down as far as the setting lets it. Another upgrade that does
-			// not fit is skipped rather than ending the list: a smaller one may still. A test's forced windows keep to the allowance.
+			// not fit is skipped rather than ending the list: a smaller one may still.
 			std::sort(upgrades.begin(), upgrades.end(), [](const Candidate& a_a, const Candidate& a_b) {
 				return a_a.visible != a_b.visible ? a_a.visible : a_a.short_ > a_b.short_;
 			});
@@ -1284,7 +1284,6 @@ namespace TextureStreaming
 
 	bool Enabled()
 	{
-		// The loader's identity was checked on SE 1.5.97 and AE 1.6.1170, not on VR.
 		static const bool enabled = [] {
 			if (REL::Module::IsVR())
 				return false;

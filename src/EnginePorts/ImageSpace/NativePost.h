@@ -37,7 +37,7 @@ namespace RenderGraph::Engine::ImageSpace
 
 	namespace NativePost
 	{
-		/** @brief The engine globals the families read and write back, resolved once at Install. The comments give the AE ids. */
+		/** @brief The engine globals the chain reads and writes back, resolved once at Install. The comments give the AE ids. */
 		struct Globals
 		{
 			// HDR settings (:Display) and their world map forms.
@@ -293,7 +293,7 @@ namespace RenderGraph::Engine::ImageSpace
 
 		/** @brief Render owner, each render frame's Begin: the snapshot's new vanilla screenshots go to the Screenshot feature. */
 		void RenderScreenshots();
-		/** @brief The engine globals the deferred families read and write, resolved once at Install. The comments give the AE ids. */
+		/** @brief The engine globals the reflections, RenderSSAO and the water blend read, resolved once at Install. The comments give the AE ids. */
 		struct WorldGlobals
 		{
 			const bool* ssrBlur = nullptr;             // 415059: the reflections are blurred (kSSR), else the composite reads kSSR_RAW
@@ -327,7 +327,6 @@ namespace RenderGraph::Engine::ImageSpace
 			const float* ssrCompositeB = nullptr;                 // 391445
 			const std::int32_t* portalIndex = nullptr;            // 390982
 			std::uintptr_t (*portalFog)(std::int32_t) = nullptr;  // 105637: the portal graph's fog property, or null
-			// BSGraphics::State's camera data for a camera and jitter flag (77507), and the State object.
 			// BSShaderManager::State (390951). Its first word is shadowSceneNode[0], whose sunShadowDirLight (+0x210) and sunLight (+0x200)
 			// the rows read. CommonLib's State::GetSingleton() returns the same object.
 			const std::uintptr_t* shaderState = nullptr;
@@ -373,8 +372,8 @@ namespace RenderGraph::Engine::ImageSpace
 		void StageScope(const std::vector<NativeStep>& a_steps);
 
 		/**
-		* @brief The reflections pass without its container. Write-back: the State's camera data for the world camera (the pass sets it
-		* for what follows in RenderPreResolve), the camera and normals target it keeps, its drawn flag, and the targets it leaves unbound.
+		* @brief The reflections pass without its container. Writes nothing back: no engine code after it reads what the engine's pass
+		* leaves.
 		*/
 		void RunReflections();
 

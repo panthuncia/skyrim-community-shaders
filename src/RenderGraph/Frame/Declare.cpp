@@ -108,8 +108,8 @@ namespace RenderGraph::Frame
 		using DeclaredExtent = std::array<unsigned int, 3>;
 
 		/**
-		* @brief Fatal when a size depends on a constants-only variable (the ratios, the shader generation). Render-size content
-		* is sized by Vars::RenderSize, which changes only with a setting or the display.
+		* @brief Fatal when a size depends on a constants-only variable (the shader generation). Render-size content is sized by
+		* Vars::RenderSize, which changes only with a setting or the display.
 		*/
 		void RequireSizes(const Dependencies& a_dependencies, const DependencyState& a_state, std::string_view a_owner)
 		{
@@ -1064,7 +1064,6 @@ namespace RenderGraph::Frame
 		void NoteBegin()
 		{
 			auto& registry = DeclarationsOf();
-			// Written compares the bound version with the one a run wrote, so a new version needs nothing here.
 			// The programs follow the adopted values. Their builds were done before the revision that carries them started.
 			const auto& adopted = Vars::Lane::Adopted();
 			if (!adopted)

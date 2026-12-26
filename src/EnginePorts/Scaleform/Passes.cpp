@@ -446,8 +446,7 @@ namespace RenderGraph::Engine::Scaleform::Passes
 		}
 
 		/**
-		 * @brief Every draw state the capture can make, so pipelines are built ahead. The set must stay in step with what Renderer.cpp
-		 * emits. 3D draws are not enumerated: their first draw wants the pipeline, and its segment waits for it.
+		 * @brief Every draw state the capture can make, so pipelines are built ahead. The set must stay in step with what Translation.cpp emits. 3D draws are not enumerated: their first draw wants the pipeline, and its segment waits for it.
 		 */
 		std::vector<DrawState> DrawStates(bool a_withDepth)
 		{
@@ -746,7 +745,6 @@ namespace RenderGraph::Engine::Scaleform::Passes
 			return nullptr;
 		}
 
-		/** @brief Stores the pending display's frame for this run and opens its gate entries. Other passes' entries are emptied first. */
 		/** @brief Notes that a run of a_instance drew onto a_surface. Render owner. */
 		void NoteInstance(const Surface& a_surface, bool a_depth, std::uint32_t a_instance)
 		{
@@ -756,6 +754,7 @@ namespace RenderGraph::Engine::Scaleform::Passes
 				used.store(a_instance + 1, std::memory_order_relaxed);
 		}
 
+		/** @brief Stores the pending display's frame for this run and opens its gate entries. Other passes' entries are emptied first. */
 		void Commit()
 		{
 			auto& state = Path();

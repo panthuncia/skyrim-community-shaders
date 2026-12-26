@@ -404,7 +404,7 @@ namespace RenderGraph::Engine::ImageSpace
 			desc.pixelSource = effect.source;
 			if (effect.geometry || effect.vertexStage)
 				desc.vertexSource = effect.source;
-			// FXC-era sources use vector conditions in ?:.
+			// The sources use vector conditions in ?:.
 			desc.languageVersion = L"2018";
 			const auto latched = LatchedSlots(effectIndex, permutation);
 			// Shared (4), SRVs, samplers, the sky's transmittance, feature handles, latch (2), sources' latch (2).

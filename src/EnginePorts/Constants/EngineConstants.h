@@ -82,7 +82,7 @@ namespace RenderGraph::Engine::Constants
 		std::uint32_t constantView = 0;  // the heap index of a constant buffer view of the same bytes
 	};
 
-	/** @name The consumer API (main thread). */
+	/** @name The consumer API (render owner). */
 	///@{
 
 	/** @brief The render graph is active. */

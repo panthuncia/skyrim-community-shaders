@@ -283,8 +283,8 @@ namespace RenderGraph::Frame
 	* and it is never published. Render thread.
 	*
 	* A Transient DeclareTexture2D/3D is the same contract with versions in place of registrations. It is placed only by ORG's
-	* frame placement, while each registration's transient is also aliased in its stage's own pools. So this stays until the frame
-	* placement is on by default, and new transients may use either.
+	* frame placement, while each registration's transient is also aliased in its stage's own pools. New transients may use
+	* either.
 	*/
 	template <class Twin>
 	class DeclaredTransient

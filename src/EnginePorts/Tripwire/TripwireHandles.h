@@ -165,7 +165,7 @@ namespace RenderGraph::Engine::Tripwire
 			void* caller = nullptr;
 		};
 
-		/** @brief One argument of another plugin's call, as its own device takes it: the D3D11 object a handle wraps, null for a native handle. */
+		/** @brief One argument of another plugin's call, as its own device takes it: the object a handle wraps, null for a native handle. */
 		template <class T>
 		T* UnwrapAt(T* a_object, const CallSite& a_site)
 		{
@@ -687,7 +687,7 @@ namespace RenderGraph::Engine::Tripwire
 		/** @} */
 		/** @brief Succeeds silently, since every native operation is submitted when made. */
 		void STDMETHODCALLTYPE Flush() override;
-		/** @brief The engine's context is the immediate one, in either mode. Plugins ask before they draw on it. */
+		/** @brief The engine's context is the immediate one. Plugins ask before they draw on it. */
 		D3D11_DEVICE_CONTEXT_TYPE STDMETHODCALLTYPE GetType() override { return D3D11_DEVICE_CONTEXT_IMMEDIATE; }
 		/** @brief An immediate context has no creation flags. */
 		UINT STDMETHODCALLTYPE GetContextFlags() override { return 0; }

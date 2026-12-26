@@ -129,8 +129,8 @@ namespace RenderGraph::Engine::Flush
 		}
 
 		/**
-		* @brief Whether an engine draw the context drops is a tap error. Off by default: loading screens and some world draws are still
-		* dropped until their sources are ported. CS_ORG_ENGINE_DRAW_TAP=1 turns it on.
+		* @brief Whether an engine draw the context drops is a tap error. By default it is only counted. CS_ORG_ENGINE_DRAW_TAP=1 turns
+		* it on.
 		*/
 		bool EngineDrawTap()
 		{
@@ -507,7 +507,7 @@ namespace RenderGraph::Engine::Flush
 
 		/**
 		* @brief Renderer::SubmitAccumulator (SE 99789, AE 106436), the scene views' choke point: a fall-through detector for every engine
-		* scene view, including ones no test reaches. Wraps the engine's code only.
+		* scene view. Wraps the engine's code only.
 		*/
 		struct SubmitAccumulator
 		{

@@ -15,11 +15,11 @@
 * - Render stages 5 to 9 of the main thread's set are signalled by CS, not where the engine's draws were (AfterGroup): all at
 *   the update's copy group's seal, the capture's end (Snapshot/CopyGroup.h).
 * - gFrameCounter (State+0x4C, AE 1.7.104 +0x54) moves once per game update, before stage 5, not in Renderer::End.
-* - The main thread's render-unsafe bit is cleared before stage 6, not after the world draw.
+* - The main thread's render-unsafe bit is cleared before the stages are signalled, not after the world draw.
 * - The fade enable globals come back on 20 world updates after a teleport, counted here, not in Main::Draw.
 * - The actor pre-cull (kNotVisible, Actor+0x27C) is decided by a CPU frustum test here; the engine's culler is skipped.
 * - kAccumulated for the animated references' roots DCLF has no verdict for, from a CPU frustum test, written before stage 5
-*   so the next update's animation jobs read it, after the group's fade seeds.
+*   so the next update's animation jobs read it.
 * - Both of those test the capture's main camera and every main camera the render side drew since the last capture (PostDrawnView).
 *   The engine's culler decides the next update's animation from the camera it drew, so this keeps its one-update lag.
 * - The fade step the main camera's cull gave those roots in view (BSFadeNode::OnVisible's fade part), once per update.

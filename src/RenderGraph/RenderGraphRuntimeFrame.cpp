@@ -77,14 +77,6 @@ void RenderGraphRuntime::NoteGpuCompleted(std::uint64_t a_frame)
 namespace
 {
 	/**
-	 * @brief Times the kept recordings per pass while the profiler has a consumer (the performance overlay, DevBench, a test), a
-	 * diagnostic capture times epochs (BeginCaptureTiming) or a timestamp trace collects them. Most epochs are kept recordings, and
-	 * those record timestamps only in that mode, so without it the overlay listed no render graph pass. Back to the startup mode
-	 * once all have been idle a while. A switch builds nothing: the stages and the scene revision record again, and the frames run
-	 * the recordings they have until then. A capture and a trace override CS_ORG_RECORDING_TIMESTAMPS;
-	 * the profiler does not.
-	 */
-	/**
 	 * @brief Sets the kept recordings' timestamp mode, and keeps ORG's shared pass-timing pools only while some mode is on.
 	 * Those pools hold two queries per pass per run lease (about 800k), and while the mode is Off nothing reads them.
 	 */
@@ -97,6 +89,14 @@ namespace
 		a_state.host->SetRecordingTimestampMode(a_mode, org::RecordingTimestampSwitch::RecordAgain);
 	}
 
+	/**
+	 * @brief Times the kept recordings per pass while the profiler has a consumer (such as the performance overlay), a
+	 * diagnostic capture times epochs (BeginCaptureTiming) or a timestamp trace collects them. Most epochs are kept recordings, and
+	 * those record timestamps only in that mode, so without it the overlay lists no render graph pass. Back to the startup mode
+	 * once all have been idle a while. A switch builds nothing: the stages and the scene revision record again, and the frames run
+	 * the recordings they have until then. A capture and a trace override CS_ORG_RECORDING_TIMESTAMPS;
+	 * the profiler does not.
+	 */
 	template <class State>
 	void FollowProfilerTimestamps(State& a_state)
 	{

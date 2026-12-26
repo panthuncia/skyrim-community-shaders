@@ -104,15 +104,15 @@ namespace RenderGraph::Engine::ImageSpace
 		};
 
 		/**
-		* @brief The compute SAO (100526 / 107252). Main::Draw calls it after the world render, before RenderWorldPostProcess, when
-		* its helper's flag is set (bSAO_CS_Enable:Display or ToggleSAOCS). Its this is the helper at ImageSpaceManager+0x1d0.
+		* @brief The compute SAO (100526 / 107252). CS's frame calls it after the world render, before the post chain, when its
+		* helper's flag is set (bSAO_CS_Enable:Display or ToggleSAOCS). Its this is the helper at ImageSpaceManager+0x1d0.
 		*/
 		struct RenderSaoCs
 		{
 			static void thunk(void* a_helper, void* a_camera)
 			{
-				// Its batch stays open: it runs before RenderWorldPostProcess, where the sun stage may still be open, and its steps belong to
-				// the post stage.
+				// Its batch stays open: it runs before the post chain, where the sun stage may still be open, and its steps belong to the
+				// post stage.
 				EnterScope(true);
 				{
 					const SaoCsGuard guard(a_helper);

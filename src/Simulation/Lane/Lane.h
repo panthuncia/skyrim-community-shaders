@@ -80,8 +80,8 @@ namespace Simulation::Lane
 
 	/**
 	* @brief At install: a_callback runs on a tail writer's thread when its outermost writer span ends (the actor world pass job,
-	* Particles, Animated cell object update), after the span released the read window. For readers of what the writer
-	* wrote (the simulation publication), which need not hold the window.
+	* Particles, Animated cell object update), when a read window may open. For readers of what the writer wrote (the simulation
+	* publication).
 	*/
 	void SetAfterWriter(void (*a_callback)());
 

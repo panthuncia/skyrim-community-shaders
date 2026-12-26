@@ -14,10 +14,9 @@
 * @brief The engine's ImageSpace draws on the render graph.
 *
 * Each engine effect step is a CS pass held by a CS stage (WorldSteps.cpp, ChainSteps.cpp, StartSteps.cpp, MenuSteps.cpp), which
-* draws through its run gate with CS's HLSL for the effect. A step's constants come from one of two places (StepSource.h): the
-* engine picks the effects, binds targets and writes constants, its draw or dispatch is withheld and the constants capture holds the
-* bytes; or a native step computes the rows from the game's values with no engine draw (NativeSteps, NativePost). A draw with no pass
-* is a mismatch. Effects whose vertex shader writes no SV_Position are taken with no pass.
+* draws through its run gate with CS's HLSL for the effect. In the world chain CS computes each step's rows from the game's values,
+* with no engine draw (NativeSteps, NativePost). A menu's copies come from a hook on the engine's draw, which is withheld
+* (StepSource.h). A draw with no pass is a mismatch. Effects whose vertex shader writes no SV_Position are taken with no pass.
 */
 struct ID3D11ShaderResourceView;
 
@@ -90,7 +89,7 @@ namespace RenderGraph::Engine::ImageSpace
 	/** @brief Whether a_source is the flow map CS made at setup. It lives as long as the process, so the slot may take another. */
 	bool IsSetupFlowMap(const RE::NiSourceTexture* a_source);
 
-	/** @brief Call with the other engine hooks. Installs nothing unless requested. */
+	/** @brief Call with the other engine hooks. A failure is fatal. */
 	void Install();
 
 	/** @brief State::Setup, once the graph is up. */

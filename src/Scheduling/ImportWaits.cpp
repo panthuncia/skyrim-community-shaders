@@ -210,7 +210,6 @@ namespace Scheduling::ImportWaits
 		if (g_in.load(std::memory_order_acquire))
 			return;
 		const auto start = EngineTrace::Now();
-		// What another hook kept from a recording before stays in the list: it still calls through our function.
 		state.report = {};
 		const auto& functions = Functions();
 		std::vector<HMODULE> modules(2048);

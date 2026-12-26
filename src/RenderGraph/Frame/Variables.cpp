@@ -147,9 +147,9 @@ namespace RenderGraph::Frame::Vars
 
 		private:
 			/**
-			* @brief Declares the derived row at a_index from the rows before it. The method, the render size and the ratios follow
-			* the upscaler options and the display size of the snapshot being taken, so one revision always carries all of them
-			* from the same settings.
+			* @brief Declares the derived row at a_index from the rows before it. The method and the render size follow the
+			* upscaler options and the display size of the snapshot being taken, so one revision always carries all of them from
+			* the same settings.
 			*/
 			std::uint32_t DeclareDerived(std::uint32_t a_index)
 			{

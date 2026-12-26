@@ -13,6 +13,6 @@ namespace RenderGraph::CensusWindow
 		Map,
 	};
 
-	/** @brief The window now, from State's menu flags. Any thread. */
+	/** @brief The window now, from State's menu flags, which the render owner writes at Renderer::Begin. Render owner. */
 	Kind Current();
 }

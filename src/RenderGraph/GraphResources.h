@@ -47,8 +47,7 @@ namespace org
 *   revision lane makes it off the render thread (PlanPrepare, then Prepare from the plan), and the revision's adoption at a
 *   frame's Begin makes it current (the slot's Adopt, then AdoptPrepared). An extent no version can serve is fatal.
 * - Passes that follow a declared texture declare its slot, never Graph(), so a new version needs no build.
-* - Nothing here publishes a version inside a frame.
-* Everything runs on the render thread, except Prepare and WhyNotPreparable (any thread). Prepare never touches the twin.
+* - Prepare never touches the twin. Render thread, except where a function says otherwise.
 */
 namespace GraphResources
 {
@@ -61,7 +60,7 @@ namespace GraphResources
 		Persistent,  // written once or on a settings change: never aliased
 	};
 
-	/** @brief The D3D11 views a resource exports for readers not ported yet, as bit flags. */
+	/** @brief The D3D11 views a resource exports for readers outside the graphs, as bit flags. */
 	enum class Export : std::uint8_t
 	{
 		None = 0,

@@ -7,10 +7,10 @@
  *
  * BasicRHI queues every driver memory free (Device::SetDeferredFrees): Vulkan's vkFreeMemory, D3D12's last release of a heap or a
  * committed resource. On NVIDIA such a free takes a driver lock that command recording on every other thread needs, so a free on
- * the deleter thread stalled the render thread's recording for as long as it took. Here the render thread frees the queue itself,
- * in the waits before its next frame, inside a time budget a little under the wait it predicts: the wait for the previous present
- * while the submission thread is still in that present's own waits, the frame latency wait for the GPU, a frame limiter's sleep,
- * Reflex's sleep, and the deactivated game's 50 ms pace. A thread that presents without the render thread (menus, loading
+ * the deleter thread would stall the render thread's recording for as long as it takes. Here the render thread frees the queue
+ * itself, in the waits before its next frame, inside a time budget a little under the wait it predicts: the wait for the previous
+ * present while the submission thread is still in that present's own waits, the frame latency wait for the GPU, a frame limiter's
+ * sleep, Reflex's sleep, and the deactivated game's 50 ms pace. A thread that presents without the render thread (menus, loading
  * screens) frees in a fixed budget after its present.
  *
  * Levels, chosen at each window from the queue's size and age and from memory pressure:
