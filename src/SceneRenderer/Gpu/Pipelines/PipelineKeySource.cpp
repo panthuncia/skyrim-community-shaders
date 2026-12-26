@@ -264,6 +264,12 @@ namespace SceneRenderer
 				return;
 			}
 			out << text;
+			out.close();
+			// A full disk cuts the text short. The file from before is worth more than the cut one.
+			if (!out) {
+				logger::warn("[DCLF] {}: {} could not be written whole", label, temporary.string());
+				return;
+			}
 		}
 		std::filesystem::rename(temporary, path, ec);
 		if (ec)
