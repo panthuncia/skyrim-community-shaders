@@ -4,6 +4,7 @@
 // Holds the list of rows that carry one, the pool that samples them, and the pass that writes them (TextureTransformsCS.hlsl).
 // Included by the feature's sources only.
 
+#include "Features/DrawcallLimitFix/Features/TextureTransforms/TexcoordFollow.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "SceneRenderer/Api/Feature.h"
 
@@ -58,7 +59,8 @@ namespace DCLF::Features::TextureTransforms
 			bool operator==(const Entry&) const = default;
 		};
 		std::vector<Entry> entries;
-		std::size_t variables = 0;  // the entries of declared frame variables
+		EntryIndex<RE::BSShaderMaterial> index;  // of entries, made with them
+		std::size_t variables = 0;               // the entries of declared frame variables
 		// Per row of the frame copy, the material slot copied into it (~0u when free).
 		std::vector<std::uint32_t> animatedSlots;
 		// The build's own state, so the next build rewrites only the slots that moved.
@@ -73,7 +75,8 @@ namespace DCLF::Features::TextureTransforms
 		inline std::atomic<std::uint64_t> built{ 0 }, builtEntries{ 0 }, builtVariables{ 0 }, rowsUnpacked{ 0 }, rowsNoTexcoord{ 0 }, rowsFreeSlot{ 0 }, rowsStale{ 0 };
 		inline std::atomic<std::uint64_t> published{ 0 }, publishedEntries{ 0 }, publishedNone{ 0 };
 		inline std::atomic<std::uint64_t> adopted{ 0 }, adoptedEntries{ 0 }, adoptedNone{ 0 };
-		// The game half's frame starts: entries read, and frame starts that kept the last values (no lane step since).
+		// The game half's frame starts: frame variables and texcoord materials read, and frame starts that kept the last values (no lane
+		// step since).
 		inline std::atomic<std::uint64_t> frameStarts{ 0 }, frameStartsKept{ 0 }, entriesRead{ 0 };
 	}
 

@@ -55,6 +55,8 @@ dclf_test(DclfSharedCountTests SharedCountTests.cpp)
 dclf_test(DclfLoadedCaptureTests LoadedCaptureTests.cpp)
 dclf_test(DclfHiddenSweepTests HiddenSweepTests.cpp)
 dclf_test(LightAttachGateTests LightAttachGateTests.cpp)
+# The kept texture transforms, against a read of every entry.
+dclf_test(DclfTexcoordFollowTests TexcoordFollowTests.cpp)
 dclf_test(DclfPushStackTests PushStackTests.cpp)
 dclf_test(DclfIndexContentsTests IndexContentsTests.cpp)
 # When a stage's build key asks for a build.
