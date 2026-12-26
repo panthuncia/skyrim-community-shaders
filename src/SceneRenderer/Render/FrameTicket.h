@@ -54,9 +54,9 @@ namespace SceneRenderer
 		mutable std::atomic<bool> rendered{ false };  // a render took the ticket
 		// The scene went to a render's Begin, or on to the next ticket: whichever side exchanges it first owns the fragment.
 		mutable std::atomic<bool> sceneHanded{ false };
-		// Native: the game half's end confirmed the late-pose plan (LatePoses::ConfirmFrame). Written once before the ticket is published.
+		// The game half's end confirmed the late-pose plan (LatePoses::ConfirmFrame). Written once before the ticket is published.
 		mutable bool latePosesConfirmed = false;
-		// Native's game half: what its frame start installed, which its renders adopt. Null in guest. Mutable because a parked render
+		// What the game half's frame start installed, which its renders adopt. Null for a frame on one thread. Mutable because a parked render
 		// thread's last routed snapshot keeps the world's last ticket through the menu: the render side drops it once the world ended.
 		mutable std::shared_ptr<const Scene::FrameView::InstalledFrame> installed;
 		::Snapshot::Holders::Live<FrameTicket> live;  // the holder table's DCLF.FrameTickets row

@@ -327,7 +327,7 @@ namespace SceneRenderer
 		{
 			kKeepPrevious,     // no sample wrote the transform (a root's sun entry or fade node): keep the drawn row's previous
 			kDrawnPrevious,    // a continued object: what the last upload drew
-			kSampledPrevious,  // the sampled one: a new object, LOD, or guest
+			kSampledPrevious,  // the sampled one: a new object, or LOD
 		};
 		// By slot, written by the sampling job for the rows it writes. Staging moves them into the staged rows and clears them.
 		std::vector<std::uint8_t> rowPrevious;

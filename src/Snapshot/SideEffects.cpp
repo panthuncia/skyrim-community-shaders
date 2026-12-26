@@ -88,16 +88,14 @@ namespace Snapshot::SideEffects
 		// At the copy group's seal. The game thread's reports take them.
 		struct GroupStats
 		{
-			std::atomic<std::uint64_t> stagesSignalled{ 0 }, releasedEarly{ 0 }, maskClears{ 0 }, fadesStepped{ 0 };
+			std::atomic<std::uint64_t> stagesSignalled{ 0 }, maskClears{ 0 }, fadesStepped{ 0 };
 			std::atomic<std::uint32_t> maskBefore{ 0 }, maskAfter{ 0 };  // the last clear's
 		};
 		GroupStats groupStats;
 
-		// The main thread's render-unsafe bit (its TLS +0x688), read on the main thread at each capture, so ReleaseWriters clears it
+		// The main thread's render-unsafe bit (its TLS +0x688), read on the main thread at each capture, so AfterGroup clears it
 		// by value.
 		std::atomic<std::uint32_t> g_mainBit{ 0 };
-		// Main thread: the last stage of 5 to 9 ReleaseWriters signalled in this update, 4 for none.
-		std::uint32_t g_released = 4;
 
 		std::uint32_t& FrameCounter()
 		{
@@ -182,7 +180,7 @@ namespace Snapshot::SideEffects
 				draw + Util::VersionedRelocation::Select(0x842, 0x852, 0x86F));
 		}
 
-		/** @brief SetJobTaskEvent (SE 68165, AE 69514). Inside the render half, stages 5 to 9 are left to ReleaseWriters. */
+		/** @brief SetJobTaskEvent (SE 68165, AE 69514). Inside the render half, stages 5 to 9 are left to AfterGroup. */
 		struct SetStageEvent
 		{
 			static void thunk(std::uint32_t a_stage)
@@ -198,7 +196,7 @@ namespace Snapshot::SideEffects
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
 
-		/** @brief Main::Draw's clear of the main thread's render-unsafe bit after the world draw (AE 39034 with 0). ReleaseWriters clears it. */
+		/** @brief Main::Draw's clear of the main thread's render-unsafe bit after the world draw (AE 39034 with 0). AfterGroup clears it. */
 		struct SkipRenderUnsafeClear
 		{
 			static void thunk([[maybe_unused]] bool a_set) {}
@@ -618,7 +616,7 @@ namespace Snapshot::SideEffects
 		* @brief The roots DCLF has no verdict for. The animation jobs (UpdateAnimationJob, UpdateManagedNodesJob,
 		* UpdateAnimatedRefsJob) ask AE 19384 (SE 18972) whether an animated reference's root passed the last cull (kAccumulated).
 		* The roots are the attached cells' animated references (LOADED_CELL_DATA +0x40). Each root DCLF does not list is tested here
-		* against the snapshot's main camera; ReleaseWriters writes the verdicts before stage 5, so CS's is the value the next
+		* against the snapshot's main camera; AfterGroup writes the verdicts before stage 5, so CS's is the value the next
 		* update reads. DCLF writes its own roots' verdicts at Main::Update's entry.
 		*/
 		struct AnimatedVerdict
@@ -990,11 +988,6 @@ namespace Snapshot::SideEffects
 		RunDeferred<kGrassJob>();
 	}
 
-	bool Installed()
-	{
-		return installed;
-	}
-
 	void AtSeal(std::uint32_t a_renders)
 	{
 		if (!installed)
@@ -1002,54 +995,40 @@ namespace Snapshot::SideEffects
 		stats.skipped += a_renders == 0 ? 1 : 0;
 	}
 
-	void ReleaseWriters(std::uint32_t a_last)
-	{
-		if (!installed || a_last <= g_released)
-			return;
-		if (g_released < 5) {
-			// What the jobs behind stage 5 read, and list 1 to 3 of the next update.
-			WriteAnimatedVisibility();
-			// The current camera (SE 527667 / AE 414580): the world camera, as RenderPostProcess left it in the engine's world frame. Game
-			// code reads it: ImageSpaceModifierInstanceDOF's constructor and Apply take a target's distance from it (AE 0x141482cd0). The
-			// caster selection leaves another camera in it.
-			static REL::Relocation<RE::NiCamera**> currentCamera{ REL::RelocationID(527667, 414580) };
-			auto* const camera = RE::Main::WorldRootCamera();
-			*currentCamera.get() = camera;
-			// The master particle systems' reference point (SE 524699 / AE 411319): the eye, which Main::Draw copies there before RenderWorld.
-			// Torches, braziers and candles of one kind share a master, and its emitter pass (SE 75132 / AE 76893) emits only from
-			// the emitters nearest this point when there are more than it can serve. The particle job behind stage 7 reads it.
-			if (camera) {
-				static REL::Relocation<std::array<float, 3>*> emitterPoint{ REL::RelocationID(524699, 411319) };
-				const auto& eye = camera->world.translate;
-				*emitterPoint.get() = { eye.x, eye.y, eye.z };
-			}
-			// Once per game update, where Renderer::End moved it. Before the jobs: NiAVObject::UpdateWorldData keeps a node's previous
-			// transform once per value, so a node moved by these jobs and again by the next update's must see one value.
-			std::atomic_ref<std::uint32_t>(FrameCounter()).fetch_add(1, std::memory_order_relaxed);
-		}
-		if (g_released < 6 && a_last >= 6) {
-			// The main thread's bit, by value, with the engine helper's atomic and-not (SE 38080, AE 39034 clear the caller's). While it is
-			// set, the jobs queue their changes to the scene graph, so it goes only once nothing on this thread walks it for the frame.
-			std::atomic_ref<std::uint32_t> mask(RenderUnsafeMask());
-			const auto bit = g_mainBit.load(std::memory_order_relaxed);
-			groupStats.maskBefore.store(mask.fetch_and(~bit, std::memory_order_acq_rel), std::memory_order_relaxed);
-			groupStats.maskAfter.store(mask.load(std::memory_order_relaxed), std::memory_order_relaxed);
-			groupStats.maskClears.fetch_add(1, std::memory_order_relaxed);
-		}
-		// The stages in the render half's order, on the main thread's set. Last: the engine's later writers start here.
-		for (std::uint32_t stage = g_released + 1; stage <= a_last; ++stage)
-			CopyGroup::SignalMainStage(stage);
-		g_released = a_last;
-	}
-
 	void AfterGroup()
 	{
 		if (!installed)
 			return;
-		groupStats.releasedEarly.fetch_add(g_released > 4 ? 1 : 0, std::memory_order_relaxed);
 		groupStats.stagesSignalled.fetch_add(1, std::memory_order_relaxed);
-		ReleaseWriters(9);
-		g_released = 4;
+		// What the jobs behind stage 5 read, and list 1 to 3 of the next update.
+		WriteAnimatedVisibility();
+		// The current camera (SE 527667 / AE 414580): the world camera, as RenderPostProcess left it in the engine's world frame. Game
+		// code reads it: ImageSpaceModifierInstanceDOF's constructor and Apply take a target's distance from it (AE 0x141482cd0). The
+		// caster selection leaves another camera in it.
+		static REL::Relocation<RE::NiCamera**> currentCamera{ REL::RelocationID(527667, 414580) };
+		auto* const camera = RE::Main::WorldRootCamera();
+		*currentCamera.get() = camera;
+		// The master particle systems' reference point (SE 524699 / AE 411319): the eye, which Main::Draw copies there before RenderWorld.
+		// Torches, braziers and candles of one kind share a master, and its emitter pass (SE 75132 / AE 76893) emits only from
+		// the emitters nearest this point when there are more than it can serve. The particle job behind stage 7 reads it.
+		if (camera) {
+			static REL::Relocation<std::array<float, 3>*> emitterPoint{ REL::RelocationID(524699, 411319) };
+			const auto& eye = camera->world.translate;
+			*emitterPoint.get() = { eye.x, eye.y, eye.z };
+		}
+		// Once per game update, where Renderer::End moved it. Before the jobs: NiAVObject::UpdateWorldData keeps a node's previous
+		// transform once per value, so a node moved by these jobs and again by the next update's must see one value.
+		std::atomic_ref<std::uint32_t>(FrameCounter()).fetch_add(1, std::memory_order_relaxed);
+		// The main thread's bit, by value, with the engine helper's atomic and-not (SE 38080, AE 39034 clear the caller's). While it is
+		// set, the jobs queue their changes to the scene graph, so it goes only once nothing on this thread walks it for the frame.
+		std::atomic_ref<std::uint32_t> mask(RenderUnsafeMask());
+		const auto bit = g_mainBit.load(std::memory_order_relaxed);
+		groupStats.maskBefore.store(mask.fetch_and(~bit, std::memory_order_acq_rel), std::memory_order_relaxed);
+		groupStats.maskAfter.store(mask.load(std::memory_order_relaxed), std::memory_order_relaxed);
+		groupStats.maskClears.fetch_add(1, std::memory_order_relaxed);
+		// The stages in the render half's order, on the main thread's set. Last: the engine's later writers start here.
+		for (std::uint32_t stage = 5; stage <= 9; ++stage)
+			CopyGroup::SignalMainStage(stage);
 	}
 
 	RenderHalfScope::RenderHalfScope() { t_renderHalf = true; }
@@ -1061,15 +1040,15 @@ namespace Snapshot::SideEffects
 			return {};
 		const auto s = std::exchange(stats, {});
 		const auto take = [](auto& a_value) { return a_value.exchange(0, std::memory_order_relaxed); };
-		const auto signalled = take(groupStats.stagesSignalled), early = take(groupStats.releasedEarly), maskClears = take(groupStats.maskClears), fadesStepped = take(groupStats.fadesStepped);
+		const auto signalled = take(groupStats.stagesSignalled), maskClears = take(groupStats.maskClears), fadesStepped = take(groupStats.fadesStepped);
 		const auto maskBefore = groupStats.maskBefore.load(std::memory_order_relaxed), maskAfter = groupStats.maskAfter.load(std::memory_order_relaxed);
 		const double perUpdate = s.updates ? 1.0 / static_cast<double>(s.updates) : 0.0;
 		return fmt::format(
-				   "[Snapshot] side effects over {} updates ({} skipped): stages 5-9 signalled {} times by CS ({} of them from the game half's end on, the rest at the seal), {} engine signals skipped; "
+				   "[Snapshot] side effects over {} updates ({} skipped): stages 5-9 signalled {} times by CS at the seal, {} engine signals skipped; "
 				   "frame counter {}; render-unsafe bit cleared {} times (last mask {:#x} to {:#x}); decals accepted {} ({} stuck in the test states); fade enables {}; "
 				   "actor pre-cull {:.1f} actors an update, {:.1f} in view, {:.1f} not visible, {:.1f} faded in, {:.1f} without a fade node "
 				   "(spheres {:.1f} published, {:.1f} live, {:.2f} held over a zero live bound)",
-				   s.updates, s.skipped, signalled, early, s.engineStagesSkipped, FrameCounter(), maskClears, maskBefore, maskAfter, s.decalsAccepted,
+				   s.updates, s.skipped, signalled, s.engineStagesSkipped, FrameCounter(), maskClears, maskBefore, maskAfter, s.decalsAccepted,
 				   s.decalsStuck, s.fadeEnables, double(s.actors) * perUpdate, double(s.actorsInView) * perUpdate, double(s.actorsHidden) * perUpdate,
 				   double(s.actorsFadedIn) * perUpdate, double(s.actorsNoFadeNode) * perUpdate, double(s.actorsPublished) * perUpdate,
 				   double(s.actorsLive) * perUpdate, double(s.actorsHeld) * perUpdate) +

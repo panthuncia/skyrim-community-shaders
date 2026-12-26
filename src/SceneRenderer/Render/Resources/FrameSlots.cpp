@@ -144,7 +144,7 @@ namespace SceneRenderer::Draws
 
 	namespace
 	{
-		/** @brief The texture behind a target's view, as DXVK's object in guest mode. */
+		/** @brief The texture behind a target's view. */
 		template <class View>
 		winrt::com_ptr<ID3D11Texture2D> TextureOf(View* a_view)
 		{

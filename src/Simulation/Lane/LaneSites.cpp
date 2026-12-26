@@ -296,7 +296,7 @@ namespace Simulation::Lane
 			const double passMs = std::chrono::duration<double, std::milli>(now - g_pass.begin).count();
 			(g_pass.lane ? w.lanePassMs : w.mainPassMs) += passMs;
 			(g_pass.lane ? w.laneCpuMs : w.mainCpuMs) += FrameTiming::ThreadCpuMs(FrameTiming::Thread::Main) - g_pass.cpuAtBegin;
-			// The present's wait is the main thread's only where it presents (guest, d3d11).
+			// The present's wait is the main thread's only where it presents (a frame on one thread).
 			if (FrameTiming::SameThread(FrameTiming::Thread::Main, FrameTiming::Thread::Render))
 				(g_pass.lane ? w.lanePresentMs : w.mainPresentMs) += FrameTiming::TotalWaitMs() - g_pass.waitAtBegin;
 			if (g_pass.jobWaitBegin.time_since_epoch().count() != 0)

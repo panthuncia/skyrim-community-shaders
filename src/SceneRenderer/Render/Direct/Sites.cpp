@@ -1704,8 +1704,8 @@ namespace SceneRenderer::Direct
 		 * set's: its root words may describe another scene's roots, and its frame values never wrote this set's live spheres, where
 		 * a mover starts with an unknown (negative) radius that the cull drops as hidden. The marks then take a frame of their own:
 		 * the newest frame values that wrote this set's live spheres, and no root words, so a LOD skin draws its
-		 * last level. When no frame values wrote the set yet (often in guest, whose frame values for the set's first frame finish
-		 * after the depth commit), the frame says its spheres are unknown and the marks keep the target's rows a ticket may hide
+		 * last level. When no frame values wrote the set yet (they can finish after the first frame's depth commit),
+		 * the frame says its spheres are unknown and the marks keep the target's rows a ticket may hide
 		 * for that frame: a hidden row's marks only send its pixels to the target's own focus map. A frame without marks reads
 		 * stencil 0, and the focus targets lose their focus shading for it.
 		 */

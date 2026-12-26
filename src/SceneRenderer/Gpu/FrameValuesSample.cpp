@@ -1054,9 +1054,9 @@ namespace SceneRenderer
 				std::memcpy(layer.previousWorld, layer.world, sizeof(layer.world));
 			}
 		}
-		// Native: the drawn rows take the previous transform the last render drew for the object, not the engine's previous update, so a
+		// The drawn rows take the previous transform the last render drew for the object, not the engine's previous update, so a
 		// repeated snapshot draws without motion and a render after skipped updates moves from what was really drawn. LOD keeps its current
-		// transform. The sampled row keeps the engine's, so settling works as in guest.
+		// transform. The sampled row keeps the engine's, which is what settling compares.
 		// A class item's row is placed by its class, with no previous transform, so it has neither flag to read.
 		const bool lodPrevious = published ? published->drawnIsWorld :
 		                         object    ? object->drawnIsWorld :

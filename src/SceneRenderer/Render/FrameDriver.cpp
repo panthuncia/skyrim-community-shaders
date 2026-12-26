@@ -265,9 +265,9 @@ namespace SceneRenderer
 			Scene::FrameView::Get().StopDrawing();
 			FrameDriver::Get().NoteStoppedDrawing();
 		};
-		// What a Begin adopts of DCLF's scene. A routed render (native's render half) adopts exactly its ticket's fragment, at the ticket's
+		// What a Begin adopts of DCLF's scene. A routed render (the render half) adopts exactly its ticket's fragment, at the ticket's
 		// first render; a repeat adopts nothing. A loading screen's or movie's frame leaves the scene to a later Begin. Any other frame
-		// (guest, native's frames that render on the producer) takes the newest posted one, and its game half installs what was adopted.
+		// (one that renders on the thread that produced it) takes the newest posted one, and its game half installs what was adopted.
 		source.take = [](std::optional<Revision::Fragment>& a_given) { return FrameDriver::Get().TakeAtBegin(a_given); };
 		// A scene is the world's whose work was taken in it. One of an ended world is passed over: counted as taken, so the builder
 		// makes its next scene, and let go through the frame lane.
@@ -282,7 +282,7 @@ namespace SceneRenderer
 			IndirectDraws::Get().PublishFamilyRenderState();
 			TracyCZoneEnd(afterScene);
 		};
-		// Native mode with segments: the build point at Renderer::Begin, before the frame's schedule is chosen. BeginFrame then skips it.
+		// The build point at Renderer::Begin, before the frame's schedule is chosen. BeginFrame then skips it.
 		source.frameStart = [](std::uint64_t a_frame) {
 			IndirectDraws::Get().BuildPoint();
 			s_buildPointFrame = a_frame;
@@ -396,7 +396,7 @@ namespace SceneRenderer
 	{
 		// The posts below wake the coordinator once, when this scope ends.
 		ScenePassWakeBatch wakes;
-		// Both halves at the frame start point, after the frame's Begin (guest, and native's frames on one thread). A repeated
+		// Both halves at the frame start point, after the frame's Begin: a frame on one thread. A repeated
 		// render of a snapshot renders its ticket again: the scene source took no new scene at its Begin, so the publication stays the
 		// ticket's. A frame revision adopted with a held scene can still bring a newer one: the ticket is made again.
 		const bool repeat = RepeatsTicket();
@@ -406,7 +406,7 @@ namespace SceneRenderer
 			MakeTicket(Snapshot::LastGameId(), false);
 			RenderTicket(gameTicket);
 		}
-		// Native: the rest of the driver's game half reads the update's globals, not the render side's adopted ones.
+		// The rest of the driver's game half reads the update's globals, not the render side's adopted ones.
 		if (Scene::FrameView::InGameHalf())
 			FrameGlobals::BeginGameHalf(ticket->globals);
 		BeginFrame();

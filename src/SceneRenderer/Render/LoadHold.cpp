@@ -186,7 +186,7 @@ namespace SceneRenderer::LoadHold
 			return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - a_start).count();
 		}
 
-		/** @brief Render side: the loading menu as the frame sees it (native: the adopted snapshot's menus; guest: the live UI). */
+		/** @brief Render side: the loading menu as the frame sees it, from the adopted snapshot's menus. */
 		bool MenuOpenInFrame()
 		{
 			return Scene::FrameView::LoadingMenuIn(Snapshot::Current().get());
