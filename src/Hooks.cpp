@@ -72,7 +72,6 @@
 #include "RenderGraph/FrameAnchors.h"
 #include "RenderGraph/RenderGraphRuntime.h"
 #include "Snapshot/Publication.h"
-#include "TextureStreaming/Streamer.h"
 #include "Utils/FrameTiming.h"
 #include "Utils/ImportCallSites.h"
 #include "Vram/BlockTrim.h"
@@ -1275,7 +1274,6 @@ namespace Hooks
 		stl::detour_thunk<BSShader_LoadShaders>(REL::RelocationID(101339, 108326));
 		NativeHooks::Reached<BSShader_LoadShaders>();
 
-		TextureStreaming::InstallGameHooks();
 		// The engine-on-graph subsystems' game hooks.
 		RenderGraph::Engine::InstallGameHooks();
 

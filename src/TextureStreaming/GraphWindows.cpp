@@ -95,7 +95,6 @@ namespace TextureStreaming::GraphWindows
 
 		struct Staged
 		{
-			std::string path;
 			std::function<void(const std::shared_ptr<Window>&)> install;
 			std::shared_ptr<Completion> completion;
 			std::shared_ptr<Window> window;
@@ -484,7 +483,6 @@ namespace TextureStreaming::GraphWindows
 		}
 
 		auto item = std::make_shared<Staged>();
-		item->path = a_upload.path;
 		// The image goes with the window.
 		item->window = MakeWindow(a_upload.path, a_upload.desc, std::move(image), &a_upload.mips, std::move(a_upload.shell));
 		if (!item->window) {

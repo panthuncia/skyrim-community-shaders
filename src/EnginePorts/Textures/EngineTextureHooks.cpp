@@ -1,5 +1,7 @@
 #include "EnginePorts/Textures/EngineTextures.h"
 
+#include "TextureStreaming/Streamer.h"
+
 #include <DirectXTex.h>
 
 #include <cstring>
@@ -35,16 +37,24 @@ namespace RenderGraph::Engine::Textures
 			return block;
 		}
 
-		/** @brief The DDS loader (SE 75721, AE 77533), hooked only to name the texture. Texture streaming shells never reach CreateD3DResources. */
+		/**
+		 * @brief The DDS loader (SE 75721, AE 77533), hooked to stream the texture, or else to name what CreateD3DResources makes for it.
+		 * The renderer's load and EngineFixes' replacement of it both end here.
+		 */
 		struct LoadDDS
 		{
 			static HRESULT thunk(ID3D11Device* a_device, RE::NiBinaryStream* a_stream, RE::BSGraphics::Texture** a_out, void* a_header, std::uint32_t a_arg5,
 				std::uint32_t a_arg6)
 			{
 				const std::string name = StreamName(a_stream);
+				if (auto* shell = a_out ? TextureStreaming::LoadShell(a_device, a_stream, a_header, name, a_device && a_arg5 == 0 && a_arg6 == 0) : nullptr) {
+					*a_out = shell;
+					return S_OK;
+				}
 				const auto* outer = std::exchange(t_loading, &name);
 				const auto result = func(a_device, a_stream, a_out, a_header, a_arg5, a_arg6);
 				t_loading = outer;
+				TextureStreaming::EngineLoaded(name, result, a_out ? *a_out : nullptr);
 				return result;
 			}
 			static inline REL::Relocation<decltype(thunk)> func;
@@ -157,6 +167,8 @@ namespace RenderGraph::Engine::Textures
 		stl::detour_thunk<LoadDDS>(REL::RelocationID(75721, 77533));
 		stl::detour_thunk<CreateD3DResources>(REL::RelocationID(75724, 77538));
 		stl::detour_thunk<CreateTexture2D>(REL::RelocationID(75511, 77303));
+		if (TextureStreaming::Enabled())
+			logger::info("[TextureStreaming] On{}", TextureStreaming::FullMode() ? ", every window the full chain" : "");
 		logger::info("[ORG] engine textures: on; file and DEFAULT textures are made on render graph images");
 	}
 }
