@@ -103,8 +103,8 @@ void Deferred::ReflectionsPrepasses()
 	Feature::ForEachLoadedFeature("ReflectionsPrepass", [](Feature* feature) { feature->ReflectionsPrepass(); }, true);
 	FrameAnchors::Run(FrameAnchors::Anchor::ReflectionsPrepass);
 	{
-		ZoneScopedN("CS.ViewAtmosphere.RenderReflection");
-		globals::features::viewAtmosphere.RenderReflection();
+		ZoneScopedN("CS.ViewAtmosphere.ObserveReflection");
+		globals::features::viewAtmosphere.ObserveReflection();
 	}
 }
 
@@ -175,7 +175,7 @@ void Deferred::DeferredPasses()
 	auto& sss = globals::features::subsurfaceScattering;
 	if (sss.loaded) {
 		ZoneScopedN("CS.Deferred.SSS");
-		sss.DrawSSS();
+		sss.AfterDeferredPasses();
 	}
 
 	auto& dynamicCubemaps = globals::features::dynamicCubemaps;

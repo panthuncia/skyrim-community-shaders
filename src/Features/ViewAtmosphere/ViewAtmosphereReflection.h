@@ -37,7 +37,7 @@ public:
 	void Setup();
 
 	/**
-	* @brief At ViewAtmosphere::RenderReflection, after the ReflectionsPrepass anchor ran. Notes what the passes can read: a change
+	* @brief At ViewAtmosphere::ObserveReflection, after the ReflectionsPrepass anchor ran. Notes what the passes can read: a change
 	* registers the client again when the next revision starts.
 	*/
 	void Observe();
