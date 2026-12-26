@@ -118,6 +118,12 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 	void RunCompute();
 
 	/**
+	 * @brief Another plugin's Flush. On a thread that never ends a frame the open list ends here and runs at the next present, because
+	 * nothing else would end it. On a thread with frame boundaries its list goes on.
+	 */
+	void EndWorkerList();
+
+	/**
 	 * @brief One copy, update, resolve or mip generation of another plugin, for the call's duration. It runs at once on the
 	 * side immediate context, after the compute recorded before it (RunCompute). When work the thread recorded into the plugin's own
 	 * resources still waits for a present, or the source is an engine texture, whose mirror only a present fills, it is recorded into
@@ -221,36 +227,11 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 	/** @brief A plugin's CreateDepthStencilView on the side device: on an engine texture, a view of its mirror. */
 	HRESULT CreateSideDepthStencilView(ID3D11Resource* a_resource, const D3D11_DEPTH_STENCIL_VIEW_DESC* a_desc, ID3D11DepthStencilView** a_out);
 
-	/** @brief A side-device texture's description and the bytes of each mip level, as ReadSideTexture copies them. */
-	struct SideTextureContents
-	{
-		D3D11_TEXTURE2D_DESC desc{};
-		std::vector<std::vector<std::byte>> levels;
-		std::vector<UINT> rowPitches;
-	};
-
 	/**
-	 * @brief When a_texture is another plugin's texture on the side device, copies its levels to the CPU (a staging
-	 * copy and a wait on the side device) and returns true. Native cannot read a side texture, so a CS object handed one (a GFx
-	 * texture a plugin inits from its own D3D11 texture) keeps a native copy made from these bytes. False for anything else: a
-	 * handle, a texture array or a multisampled texture. Any thread.
+	 * @brief Whether a_texture is another plugin's texture on the side device that CS can read (one slice, one sample). a_desc gets its
+	 * description. Any thread.
 	 */
-	bool ReadSideTexture(ID3D11Texture2D* a_texture, SideTextureContents& a_out);
-
-	/** @brief Called with a watched side texture's new contents, on the render thread at native's present. */
-	using SideContentsCallback = std::function<void(const SideTextureContents&)>;
-
-	/**
-	 * @brief Watches a side texture another plugin may keep writing (rendering into it, UpdateSubresource, Map, copies,
-	 * clears), so a native copy of it can follow. A write on the side immediate context marks it at once; a write recorded in a
-	 * plugin's list marks it when native's present runs the list. At each present a marked texture is copied into a staging
-	 * texture on the side device, and the copy is read without waiting once the GPU finished it, at a later present, and handed
-	 * to a_onContents. A texture nothing writes costs nothing. Writes through the side device's own context, which a plugin can
-	 * only reach past the engine's handles, are not seen. A caller that also reads the texture (ReadSideTexture) starts the watch
-	 * first, or it misses a write between the two. Returns a token for UnwatchSideTexture, 0 for a texture ReadSideTexture does not
-	 * read. Any thread.
-	 */
-	std::uint64_t WatchSideTexture(ID3D11Texture2D* a_texture, SideContentsCallback a_onContents);
+	bool DescribeSideTexture(ID3D11Texture2D* a_texture, D3D11_TEXTURE2D_DESC& a_desc);
 
 	/** @brief A side texture's contents in a mapped staging texture, for one reader on any thread. */
 	struct SideTextureMapping
@@ -272,12 +253,18 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 	using SideMappedCallback = std::function<void(std::shared_ptr<SideTextureMapping>)>;
 
 	/**
-	 * @brief WatchSideTexture for large textures: the render thread only maps and unmaps, and a worker reads the mapped bytes. It also
-	 * hands over what the texture holds now, once the lists recorded so far ran. The next contents come after the reader is done with
-	 * the last, and are the newest then, however often the plugin wrote. The staging texture goes once there is nothing left to read. A
-	 * mapping outlives its watch until its reader is done. Any thread.
+	 * @brief Follows a side texture another plugin may keep writing (rendering into it, UpdateSubresource, Map, copies, clears), so a
+	 * native copy of it can follow: native cannot read a side texture. It hands over what the texture holds now, once the lists recorded
+	 * so far ran, then the contents after each write. A write on the side immediate context marks the texture at once; a write recorded
+	 * in a plugin's list marks it when native's present runs the list. Writes through the side device's own context, which a plugin can
+	 * only reach past the engine's handles, are not seen.
+	 *
+	 * The render thread only copies, maps and unmaps, and never waits for the GPU; a worker reads the mapped bytes. The next contents
+	 * come after the reader is done with the last, and are the newest then, however often the plugin wrote. The staging texture goes
+	 * once there is nothing left to read. A mapping outlives its watch until its reader is done. Returns a token for
+	 * UnwatchSideTexture, 0 for a texture DescribeSideTexture refuses. Any thread.
 	 */
-	std::uint64_t WatchSideTextureMapped(ID3D11Texture2D* a_texture, SideMappedCallback a_onMapped);
+	std::uint64_t WatchSideTexture(ID3D11Texture2D* a_texture, SideMappedCallback a_onMapped);
 
 	/** @brief Ends a watch. Its callback is not called after this returns. Any thread. */
 	void UnwatchSideTexture(std::uint64_t a_token);

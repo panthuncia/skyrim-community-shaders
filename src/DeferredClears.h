@@ -8,7 +8,7 @@
 /**
 * @brief The GBuffer clears of the deferred pass as one render pass, last at the Prepass anchor.
 *
-* The pass loads each target as a clear. A new clear colour re-records the pass with no build. Render thread. Free of ORG/Vulkan includes.
+* The pass loads each target as a clear to zero. Render thread. Free of ORG/Vulkan includes.
 */
 class DeferredClears : public RenderGraph::Port<DeferredClears>
 {

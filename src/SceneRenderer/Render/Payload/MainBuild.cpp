@@ -305,9 +305,11 @@ namespace SceneRenderer::Draws
 			bool ResidentAt(std::uint32_t o) const { return o < tables.residentSlot.size() && tables.residentSlot[o] != 0; }
 			// With the whole scene, any single-input record and the depth segment's cull-only candidates can join the region.
 			bool RegionEligible(std::uint32_t o) const;
-			std::uint8_t RegionEntry(std::uint32_t o, DrawInput& a_input) const;
+			std::uint16_t RegionEntry(std::uint32_t o, DrawInput& a_input) const;
 			void RegionAcquire(std::uint64_t a_key, std::uint32_t o);
 			void RegionRelease(std::uint64_t a_key, std::uint32_t o);
+			/** @brief The material's pairs that were refused its row are resolved again. */
+			void RetryRefused(std::uint32_t a_material);
 			// A pair's share of the bundle, kept by count.
 			void SetPairRegisters(ResidentRegion::Pair& a_pair, const std::array<std::uint64_t, 2>& a_registers);
 			void SetPairOwners(ResidentRegion::Pair& a_pair, std::uint32_t m, std::uint32_t p, const void* a_binding, const void* a_mask);
@@ -317,7 +319,7 @@ namespace SceneRenderer::Draws
 			void ResyncRegionParallel();
 			/** @brief Resolves whole materials of the check list into a_work. */
 			void ResolvePairsChunk(const std::vector<std::uint64_t>& a_check, std::size_t a_begin, std::size_t a_end, bool a_everyPair, PairWork& a_work);
-			void RegionSetDraws(std::uint32_t i, std::uint8_t a_draws);
+			void RegionSetDraws(std::uint32_t i, std::uint16_t a_draws);
 			void RegionRemove(std::uint32_t o);
 			/** @brief Writes entry i whole. The caller already merged its main part. */
 			void RegionWrite(std::uint32_t i, const DrawInput& a_entry);
@@ -393,8 +395,11 @@ namespace SceneRenderer::Draws
 			rows.productDirty.MarkEvery();
 		}
 		++rows.builds;
-		if (rows.material.Size() < tables.materials.size())
-			rows.material.Mutable().resize(tables.materials.size());
+		// New rows are marked whole. A write marks only what differs from the zeros here, and the GPU's new rows hold anything.
+		if (const std::size_t held = rows.material.Size(), slots = tables.materials.size(); held < slots) {
+			rows.material.Mutable().resize(slots);
+			rows.material.MarkRange(held * kMaterialRowParts, (slots - held) * kMaterialRowParts);
+		}
 		// Pipeline rows shrink with the pipeline table, so a slot reused past the cut starts unwritten
 		// and the part's next version can shrink too.
 		if (const auto slots = tables.pipelines.size(); rows.pipeline.Size() > slots) {
@@ -402,8 +407,10 @@ namespace SceneRenderer::Draws
 			rows.pipelines.resize(slots);
 			rows.tablesHashes.resize(std::min(rows.tablesHashes.size(), slots));
 		}
-		if (rows.pipeline.Size() < tables.pipelines.size())
-			rows.pipeline.Mutable().resize(tables.pipelines.size());
+		if (const std::size_t held = rows.pipeline.Size(), slots = tables.pipelines.size(); held < slots) {
+			rows.pipeline.Mutable().resize(slots);
+			rows.pipeline.MarkRange(held, slots - held);
+		}
 		rows.materials.resize(std::max(rows.materials.size(), tables.materials.size()));
 		rows.pipelines.resize(std::max(rows.pipelines.size(), tables.pipelines.size()));
 		if (rows.tablesHashes.size() < tables.pipelines.size())
@@ -758,8 +765,10 @@ namespace SceneRenderer::Draws
 			return ~0u;
 		for (const std::uint64_t key : pairs->second) {
 			const auto q = static_cast<std::uint32_t>(key);
-			if (q != p && q < pipelineBlocks.size() && pipelineBlocks[q].setIndex != Lookups::kNone && pipelineBlocks[q].tables == a_material.tables && !RowServes(p, q))
-				return q;
+			if (q == p || q >= pipelineBlocks.size() || pipelineBlocks[q].setIndex == Lookups::kNone || !RowReadable(q, pipelineBlocks[q], a_material) || RowServes(p, q))
+				continue;
+			// A reader with other tables needs the layout of the pipeline the row is packed for, which may have no pair left.
+			return pipelineBlocks[q].tables == a_material.tables ? q : a_material.packedFor;
 		}
 		return ~0u;
 	}
@@ -772,7 +781,7 @@ namespace SceneRenderer::Draws
 			return;
 		if (state.written && state.tables != blocks.tables)
 			if (const std::uint32_t holder = RowHolder(m, p, state); holder != ~0u)
-				return WriteMaterialRow(m, holder, pipelineBlocks[holder], a_work);  // its own tables, so it has no other holder
+				return WriteMaterialRow(m, holder, pipelineBlocks[holder], a_work);  // the row's own tables, so it has no other holder
 		if (state.written)
 			for (std::size_t k = 0; k < key.size(); ++k)
 				a_work.keyMoved[k] += state.key[k] != key[k] ? 1u : 0u;
@@ -954,7 +963,7 @@ namespace SceneRenderer::Draws
 		if (!ObjectFits(tables, o, in.addresses.fit) && !ObjectDecalGroup(object.flags))
 			return false;
 		if (object.flags & kObjectNoBindings)
-			return wholeScene && object.geometryIndex < tables.geometries.size();
+			return wholeScene && object.geometryIndex < tables.geometries.size() && !ObjectDecalGroup(object.flags);
 		if (object.pipelineIndex >= pipelineBlocks.size() || object.pipelineIndex >= tables.pipelines.size() || object.geometryIndex >= tables.geometries.size())
 			return false;
 		const auto& geometry = tables.geometries[object.geometryIndex];
@@ -969,7 +978,7 @@ namespace SceneRenderer::Draws
 		return !needsStream || StreamGeometry(tables, o, in.addresses.streamBuffer) != ~0u;
 	}
 
-	std::uint8_t MainBuild::RegionEntry(std::uint32_t o, DrawInput& a_input) const
+	std::uint16_t MainBuild::RegionEntry(std::uint32_t o, DrawInput& a_input) const
 	{
 		auto& r = *region;
 		const auto& object = tables.objects[o];
@@ -995,7 +1004,7 @@ namespace SceneRenderer::Draws
 		SetFadeRow(a_input, objectRoots, tables, o);
 		if (!drawable)
 			return 0;
-		return decal ? kRegionDecal : static_cast<std::uint8_t>(RangeDraws(ranges));
+		return decal ? kRegionDecal : static_cast<std::uint16_t>(RangeDraws(ranges));
 	}
 
 	void MainBuild::RegionAcquire(std::uint64_t a_key, std::uint32_t o)
@@ -1064,16 +1073,22 @@ namespace SceneRenderer::Draws
 				unlist(r.pipelinePairs, static_cast<std::uint32_t>(a_key), pair.pipelineAt, &ResidentRegion::Pair::pipelineAt);
 				r.pairs.erase(found);
 				// Its pipeline may have held the material's row from these (RowHolder).
-				if (const auto left = r.materialPairs.find(static_cast<std::uint32_t>(a_key >> 32)); left != r.materialPairs.end())
-					for (const std::uint64_t other : left->second)
-						if (const auto waiting = r.pairs.find(other); waiting != r.pairs.end() && waiting->second.skip == static_cast<std::uint32_t>(Skip::Constants)) {
-							waiting->second.witness = 0;  // resolved again whatever the row looks like
-							r.freshPairs.push_back(other);
-						}
+				RetryRefused(static_cast<std::uint32_t>(a_key >> 32));
 			}
 		}
 		if (const auto state = r.pipelines.find(static_cast<std::uint32_t>(a_key)); state != r.pipelines.end() && --state->second.second == 0)
 			r.pipelines.erase(state);
+	}
+
+	void MainBuild::RetryRefused(std::uint32_t a_material)
+	{
+		auto& r = *region;
+		if (const auto left = r.materialPairs.find(a_material); left != r.materialPairs.end())
+			for (const std::uint64_t other : left->second)
+				if (const auto waiting = r.pairs.find(other); waiting != r.pairs.end() && waiting->second.skip == static_cast<std::uint32_t>(Skip::Constants)) {
+					waiting->second.witness = 0;  // resolved again whatever the row looks like
+					r.freshPairs.push_back(other);
+				}
 	}
 
 	void MainBuild::SetPairRegisters(ResidentRegion::Pair& a_pair, const std::array<std::uint64_t, 2>& a_registers)
@@ -1131,7 +1146,7 @@ namespace SceneRenderer::Draws
 		}
 	}
 
-	void MainBuild::RegionSetDraws(std::uint32_t i, std::uint8_t a_draws)
+	void MainBuild::RegionSetDraws(std::uint32_t i, std::uint16_t a_draws)
 	{
 		auto& r = *region;
 		r.undrawable += (a_draws ? 0 : 1) - (r.drawsOf[i] ? 0 : 1);
@@ -1289,7 +1304,8 @@ namespace SceneRenderer::Draws
 		auto& r = *region;
 		const std::size_t count = tables.objects.size();
 		// 1. Per slot on the pool. The Reset emptied the pairs, so every entry waits for UpdateRegionPairs, as on the serial path.
-		std::vector<std::uint8_t> eligible(count, 0), draws(count, 0);
+		std::vector<std::uint8_t> eligible(count, 0);
+		std::vector<std::uint16_t> draws(count, 0);
 		std::vector<std::uint64_t> keys(count, kNoPair);
 		std::vector<DrawInput> entries(count);
 		auto& executor = ::RenderGraph::Frame::SharedExecutor();
@@ -1624,6 +1640,12 @@ namespace SceneRenderer::Draws
 		currentObject = ~0u;
 		std::vector<std::uint32_t> movedPipelines;
 		MovedPipelines(movedPipelines);
+		// A pipeline without a set index holds no row (RowHolder), so the pairs it kept out may have one now.
+		for (const std::uint32_t p : movedPipelines)
+			if (pipelineBlocks[p].setIndex == Lookups::kNone)
+				if (const auto pairs = region->pipelinePairs.find(p); pairs != region->pipelinePairs.end())
+					for (const std::uint64_t key : pairs->second)
+						RetryRefused(static_cast<std::uint32_t>(key >> 32));
 		const auto resolveStart = std::chrono::steady_clock::now();
 		TracyCZoneN(pairsResolveZone, "CS.DCLF.BuildMain.Pairs.Resolve", true);
 		std::vector<std::uint64_t> check;
@@ -1745,6 +1767,12 @@ namespace SceneRenderer::Draws
 			Skipped(Skip::Capacity);
 			return;
 		}
+		// A decal without bindings keeps its slot a zero-count draw until the decal order drops it.
+		if (const std::uint32_t group = ObjectDecalGroup(object.flags); group && (object.flags & kObjectNoBindings)) {
+			if (o < tables.rangeOrdinal.size() && tables.rangeOrdinal[o] < decalCount[group - 1])
+				drawInputs.push_back(DecalBlank(o));
+			return;
+		}
 		if (object.flags & kObjectNoBindings) {
 			// No material or pipeline entry. The depth segment submits it cull-only.
 			drawInputs.push_back({ 0, 0, object.geometryIndex, object.flags, { MainMaskOf(tables, o) }, static_cast<std::uint32_t>(o), 0 });
@@ -1841,14 +1869,6 @@ namespace SceneRenderer::Draws
 					sequences.push_back(rangeSequence);
 				});
 			}
-		}
-		// A short vertex or index slice reads zeros and the object silently collapses.
-		// Checked here because nothing on the D3D11 side sees the Vulkan slice.
-		const std::uint64_t vertexNeeded = std::uint64_t(geometry.vertexCount) * geometry.vertexStride;
-		const std::uint64_t indexNeeded = (std::uint64_t(geometry.firstIndex) + geometry.indexCount) * sizeof(std::uint16_t);
-		if (geometry.vertexBytes < vertexNeeded || geometry.indexBytes < indexNeeded) {
-			if (body.shortBuffers++ == 0)
-				body.shortBuffer = { o, vertexNeeded, indexNeeded };
 		}
 		Mark(3);
 	}

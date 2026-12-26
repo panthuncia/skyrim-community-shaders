@@ -511,15 +511,16 @@ void ReportMilestone(uint a_index, FadeRootStatic a_root, FadeNodeState a_state)
 	FadeRootStatic root = roots[index];
 	RWStructuredBuffer<FadeNodeState> published = ResourceDescriptorHeap[F.OutSlot != 0 ? OutIndex1 : OutIndex0];
 	FadeNodeState state = states[index];
-	// A growth's step states are undefined. The root's state carries over from the last published states, as no frame lost it.
-	if (min(F.CarryIndex, root.Generation) != 0u && state.Generation != root.Generation) {
+	// A growth's step states are undefined, and may hold any generation. The root's state carries over from the last published
+	// states, as no frame lost it.
+	if (min(F.CarryIndex, root.Generation) != 0u) {
 		StructuredBuffer<FadeNodeState> carry = ResourceDescriptorHeap[F.CarryIndex];
 		uint count, stride;
 		carry.GetDimensions(count, stride);
-		if (index < count && carry[index].Generation == root.Generation) {
+		state = (FadeNodeState)0;
+		if (index < count && carry[index].Generation == root.Generation)
 			state = carry[index];
-			states[index] = state;
-		}
+		states[index] = state;
 	}
 	// No root, or its seed not sampled yet, so not updated this frame.
 	if (min(root.Object ^ kNoObject, root.Generation) == 0u || !MergeSeed(index, root)) {
@@ -598,7 +599,7 @@ void ReportMilestone(uint a_index, FadeRootStatic a_root, FadeNodeState a_state)
 		StructuredBuffer<FadeRootStatic> roots = ResourceDescriptorHeap[RootsIndex];
 		FadeRootStatic root = roots[LinearThread(id.xy, 64)];
 		float4 bound;
-		if (root.Object != kNoObject && root.Generation != 0 && MergeSeed(LinearThread(id.xy, 64), root) &&
+		if (min(root.Object ^ kNoObject, root.Generation) != 0u && MergeSeed(LinearThread(id.xy, 64), root) &&
 			RootBound(LinearThread(id.xy, 64), root.Generation, bound)) {
 			ByteAddressBuffer latch = ResourceDescriptorHeap[LatchIndex];
 			query.Bound = bound;

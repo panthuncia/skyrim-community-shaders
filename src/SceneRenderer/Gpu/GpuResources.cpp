@@ -9,6 +9,7 @@
 #include <exception>
 
 #include "EnginePorts/Buffers/EngineBuffers.h"
+#include "EnginePorts/Buffers/PluginGeometry.h"
 #include "RenderGraph/ImageImport.h"
 #include "RenderGraph/Native/NativeInterop.h"
 #include "RenderGraph/RenderGraphRuntime.h"
@@ -274,6 +275,11 @@ namespace SceneRenderer
 				continue;
 			// ORG-owned buffers need no description.
 			if (RenderGraph::Engine::Buffers::Owns(buffer))
+				continue;
+			// Acquire makes the pool copy of a plugin's buffer. Describing the plugin's own would make its next maps wait for the GPU.
+			D3D11_BUFFER_DESC desc{};
+			buffer->GetDesc(&desc);
+			if (RenderGraph::Engine::Buffers::PluginGeometry::Followed(desc))
 				continue;
 			if (!batch)
 				batch = std::make_shared<Batch>();

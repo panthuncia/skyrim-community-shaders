@@ -77,11 +77,11 @@ namespace DCLF::Features::Fades
 			}
 			if (FadeStoredSince(store.node, store.generation))
 				continue;
-			// The flag bits are changed atomically because the engine owns the other bits.
+			// The engine owns the other bits. One exchange, so no reader finds a shown node without any of these.
 			auto* node = static_cast<std::byte*>(store.node);
 			std::atomic_ref<std::uint32_t> flags(*reinterpret_cast<std::uint32_t*>(node + 0xF4));
-			flags.fetch_and(~kFadeFlagMask, std::memory_order_relaxed);
-			flags.fetch_or(store.flags, std::memory_order_relaxed);
+			for (std::uint32_t seen = flags.load(std::memory_order_relaxed);
+				!flags.compare_exchange_weak(seen, (seen & ~kFadeFlagMask) | store.flags, std::memory_order_relaxed);) {}
 			std::atomic_ref<float>(*reinterpret_cast<float*>(node + 0x130)).store(store.fade, std::memory_order_relaxed);
 			// amountFade with it: nothing else writes it on a DCLF-written root, and a seed taken from the node later (a placement
 			// snap, a new listing) reads both. A stale 1 beside a currentFade of 0 and the faded-in flag never fades back in.

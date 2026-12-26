@@ -397,7 +397,8 @@ namespace SceneRenderer::MaterialPort
 
 	MaterialFrame SampleFrame()
 	{
-		MaterialFrame frame{ SampleVanillaFrame(), SampleHookFrame() };
+		MaterialFrame frame{ SampleVanillaFrame() };
+		frame.hook = SampleHookFrame(frame.vanilla);
 		// The contributors after the hook frame, since Advanced Skin's table resolves against its default black view.
 		Extensions::SampleMaterialContributors(frame.hook, frame.contributors);
 		frame.components = WitnessOf(frame.vanilla, frame.hook, frame.contributors);

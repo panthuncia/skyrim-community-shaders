@@ -108,6 +108,10 @@ namespace SceneRenderer::Direct
 			bool armed = false, everArmed = false, observer = false;
 		};
 		Arm arm;  // render thread
+		// The frame the reported verdicts start again from, with kResetAsked, until a diff of that frame or a later one has done it.
+		// A frame may end without a diff, so the arm alone would lose it.
+		constexpr std::uint64_t kResetAsked = 1ull << 32;
+		std::atomic<std::uint64_t> visibilityResetFrame{ 0 };
 		// MainStampBefore's last two distinct stamps. Render owner.
 		std::uint32_t lastMainStamp = kNoPreviousStamp, mainStampBefore = kNoPreviousStamp;
 		std::atomic<std::uint32_t> cpuStatesFrame{ ~0u };
@@ -574,10 +578,12 @@ namespace SceneRenderer::Direct
 		arm.armed = false;
 		// An observer's frame stays a GPU frame. The GPU's states stay bound, and the next CPU frame restarts visibility.
 		if (arm.observer)
-			return { std::move(arm.set), frame, false, true };
+			return { std::move(arm.set), frame, true };
 		// Visibility restarts unless the last armed render was the one before. Steps skip the numbers native's game half takes.
 		const std::uint64_t render = Scene::FrameView::Get().RenderSerial();
-		CpuFrameArm taken{ std::move(arm.set), frame, !arm.everArmed || arm.lastRender + 1 != render };
+		if (!arm.everArmed || arm.lastRender + 1 != render)
+			visibilityResetFrame.store(kResetAsked | frame, std::memory_order_release);
+		CpuFrameArm taken{ std::move(arm.set), frame };
 		arm.everArmed = true;
 		arm.lastRender = render;
 		cpuStatesFrame.store(frame, std::memory_order_release);
@@ -880,7 +886,6 @@ namespace SceneRenderer::Direct
 			std::atomic<bool> running{ false };
 			std::vector<std::uint32_t> objectReported;                   // kReportedValid | the bits last reported
 			std::vector<std::pair<std::uint32_t, std::uint32_t>> roots;  // the generation and the bits last reported
-			std::atomic<bool> pendingReset{ false };                     // a skipped frame was a reset, so the next diff resets
 			std::atomic<std::uint64_t> diffs{ 0 }, skipped{ 0 };
 		};
 		VisibilityDiff visibilityDiff;
@@ -927,14 +932,16 @@ namespace SceneRenderer::Direct
 			DCLF_ZONE("CS.DCLF.Cpu.DiffVisibility");
 			auto& diff = visibilityDiff;
 			if (bool idle = false; !diff.running.compare_exchange_strong(idle, true, std::memory_order_acq_rel)) {
-				if (a_frame.visibilityReset)
-					diff.pendingReset.store(true, std::memory_order_release);
 				diff.skipped.fetch_add(1, std::memory_order_relaxed);
 				return;
 			}
 			auto* batch = new Draws::VisibilityReadback::Batch();
 			batch->frame = a_frame.sceneFrame;
-			batch->reset = a_frame.visibilityReset || diff.pendingReset.exchange(false, std::memory_order_acq_rel);
+			// A frame of before the reset leaves it to a later one.
+			std::uint64_t reset = visibilityResetFrame.load(std::memory_order_acquire);
+			batch->reset = reset && static_cast<std::int32_t>(a_frame.sceneFrame - static_cast<std::uint32_t>(reset)) >= 0;
+			if (batch->reset)
+				visibilityResetFrame.compare_exchange_strong(reset, 0, std::memory_order_acq_rel);
 			batch->tables = a_frame.tables;
 			batch->publication = a_frame.publication;
 			batch->retirement = a_frame.retirement;

@@ -326,9 +326,8 @@ namespace SceneRenderer
 		for (std::size_t f = 0; f < Extensions::kProgramFamilies; ++f)
 			if (Extensions::ProgramFamilies()[f].taken && !ShaderPrograms::FamilyShader(static_cast<Api::ProgramFamily>(f)))
 				return;
-		if (p.stagesAsked.exchange(true, std::memory_order_acq_rel))
+		if (std::uint32_t none = Impl::Precompile::kNoStageBase; !p.stageBase.compare_exchange_strong(none, ShaderPrograms::CountStages().finished, std::memory_order_acq_rel))
 			return;
-		p.stageBase.store(ShaderPrograms::CountStages().finished, std::memory_order_relaxed);
 		(void)::RenderGraph::Frame::SharedExecutor().Dispatch(SceneScheduler::Scope(), ::RenderGraph::Frame::Executor::Background, org::async::TaskDispatch::Cpu,
 			"DCLF startup stages", [this, lighting](const org::async::TaskContext&) {
 				PipelineKeySet keys;
@@ -450,7 +449,10 @@ namespace SceneRenderer
 					const auto view = Extensions::ForwardKeyView(key.flags);
 					const auto family = PrecompileForwardFamilyOf(key.flags);
 					const bool sourced = family == Api::DrawFamily::Count ? input.lighting != nullptr : impl->drawFamilySource[static_cast<std::size_t>(family)].load(std::memory_order_relaxed) != nullptr;
-					if (view == Api::kNoViewSet || !sourced || !input.frontCCW || frontCCW != *input.frontCCW) {
+					// A view with a second colour target draws into the main pass's first two (the first person), so their formats are known.
+					// A line of another session's, with HDR on or off, must not prime the view.
+					const bool mainColours = lineTargets.colour2 == DXGI_FORMAT_UNKNOWN || (lineTargets.colour == Targets().colors[0] && lineTargets.colour2 == Targets().colors[1]);
+					if (view == Api::kNoViewSet || !sourced || !mainColours || !input.frontCCW || frontCCW != *input.frontCCW) {
 						++job->otherTargets;
 						continue;
 					}
@@ -568,9 +570,7 @@ namespace SceneRenderer
 			return;
 		}
 		const auto stageCounts = ShaderPrograms::CountStages();
-		if (!p.stagesAsked.exchange(true, std::memory_order_acq_rel))
-			p.stageBase.store(stageCounts.finished, std::memory_order_relaxed);
-		else
+		if (std::uint32_t none = Impl::Precompile::kNoStageBase; !p.stageBase.compare_exchange_strong(none, stageCounts.finished, std::memory_order_acq_rel))
 			logger::info("[DCLF] pipeline precompile: {} of the stages asked for ahead are still to come", stageCounts.requested - stageCounts.finished);
 		job->started = startedAt;
 		job->mainInputs = input.lighting && input.frontCCW && input.states;
@@ -622,9 +622,10 @@ namespace SceneRenderer
 		progress.total = p.total.load(std::memory_order_relaxed);
 		progress.failed = p.failed.load(std::memory_order_relaxed);
 		progress.finished = p.built.load(std::memory_order_relaxed) + progress.failed + p.deferred.load(std::memory_order_relaxed);
-		if (p.stagesAsked.load(std::memory_order_acquire) && !p.ended.load(std::memory_order_acquire) && !progress.finished) {
+		// The base first: a count taken after it is never below it.
+		const auto base = p.stageBase.load(std::memory_order_acquire);
+		if (base != Impl::Precompile::kNoStageBase && !p.ended.load(std::memory_order_acquire) && !progress.finished) {
 			const auto counts = ShaderPrograms::CountStages();
-			const auto base = p.stageBase.load(std::memory_order_relaxed);
 			progress.stages = counts.requested - base;
 			progress.stagesFinished = counts.finished - base;
 			progress.preparing = counts.finished < counts.requested;
@@ -1019,6 +1020,16 @@ namespace SceneRenderer
 			::RenderGraph::Fatal("DCLF shaders", a_failure.compile);
 	}
 
+	namespace
+	{
+		/** @brief A listed line whose startup build failed. The shipped manifest may list it too, so the next start must know not to try it. */
+		void DropStartupLine(const std::string& a_tag, const PipelineWords& a_identity)
+		{
+			PipelineManifest::Get().Forget(a_tag, a_identity);
+			PipelineManifest::Unbuildable().Record(a_tag, a_identity, {});
+		}
+	}
+
 	void DrawPipelines::Impl::ForgetStartupKey(const PipelineKey& a_key, std::string_view a_why)
 	{
 		// The caller's key may be one of those erased here.
@@ -1040,11 +1051,11 @@ namespace SceneRenderer
 		if (l.input && l.input->frontCCW) {
 			const auto family = KeyFamily(key.rasterFlags);
 			if (family != Api::ProgramFamily::Count && Extensions::FamilyRules(key.rasterFlags).deferredRanges)
-				PipelineManifest::Get().Forget(DeferredManifestTag(key), DeferredManifestIdentity(key, *l.input->frontCCW));
+				DropStartupLine(DeferredManifestTag(key), DeferredManifestIdentity(key, *l.input->frontCCW));
 			else
-				PipelineManifest::Get().Forget(MainManifestTag(key), MainManifestIdentity(key, l.input->targets, *l.input->frontCCW));
+				DropStartupLine(MainManifestTag(key), MainManifestIdentity(key, l.input->targets, *l.input->frontCCW));
 		}
-		logger::warn("[DCLF] pipeline precompile: {} failed: {}; dropped from the pipeline manifest, built again if the scene asks for it", DescribeKey(key), a_why);
+		logger::warn("[DCLF] pipeline precompile: {} failed: {}; left out of the next startup, built again if the scene asks for it", DescribeKey(key), a_why);
 	}
 
 	void DrawPipelines::Impl::ForgetStartupKey(const ShadowPipelineKey& a_key, std::string_view a_why)
@@ -1066,9 +1077,9 @@ namespace SceneRenderer
 		}
 		// Its request found the view state among these.
 		if (const auto* input = lane.input.get(); input && input->shadowStates && key.viewState && key.viewState <= input->shadowStates->size())
-			PipelineManifest::Get().Forget(std::string(kShadowPipelineTag), ShadowManifestIdentity(key, input->shadowFormat, (*input->shadowStates)[key.viewState - 1]));
+			DropStartupLine(std::string(kShadowPipelineTag), ShadowManifestIdentity(key, input->shadowFormat, (*input->shadowStates)[key.viewState - 1]));
 		logger::warn(
-			"[DCLF] pipeline precompile: shadow technique {:08X}, raster {:X}, vertex layout {:016X}, view state {} failed: {}; dropped from the pipeline manifest, "
+			"[DCLF] pipeline precompile: shadow technique {:08X}, raster {:X}, vertex layout {:016X}, view state {} failed: {}; left out of the next startup, "
 			"built again if a view asks for it",
 			key.technique, key.rasterFlags, key.vertexLayout, key.viewState, a_why);
 	}
@@ -1092,8 +1103,8 @@ namespace SceneRenderer
 		}
 		const auto view = Extensions::ForwardKeyView(key.flags);
 		if (const auto* input = lane.input.get(); input && input->frontCCW && view != Api::kNoViewSet)
-			PipelineManifest::Get().Forget(std::string(kForwardPipelineTag), ForwardManifestIdentity(key, input->viewTargets[view.index], *input->frontCCW));
-		logger::warn("[DCLF] pipeline precompile: forward VS {:08X} PS {:08X} flags {:X} failed: {}; dropped from the pipeline manifest, built again if a view asks for it",
+			DropStartupLine(std::string(kForwardPipelineTag), ForwardManifestIdentity(key, input->viewTargets[view.index], *input->frontCCW));
+		logger::warn("[DCLF] pipeline precompile: forward VS {:08X} PS {:08X} flags {:X} failed: {}; left out of the next startup, built again if a view asks for it",
 			key.vertexDescriptor, key.pixelDescriptor, key.flags, a_why);
 	}
 
@@ -1107,8 +1118,8 @@ namespace SceneRenderer
 		if (std::exchange(p.families[a_family], false))
 			p.failed.fetch_add(1, std::memory_order_relaxed);
 		if (lane.input && lane.input->frontCCW)
-			PipelineManifest::Get().Forget(DrawFamilyManifestTag(static_cast<Api::DrawFamily>(a_family)), DrawFamilyManifestIdentity(lane.input->targets, *lane.input->frontCCW));
-		logger::warn("[DCLF] pipeline precompile: {} pipelines failed: {}; dropped from the pipeline manifest, built again if the scene asks for them",
+			DropStartupLine(DrawFamilyManifestTag(static_cast<Api::DrawFamily>(a_family)), DrawFamilyManifestIdentity(lane.input->targets, *lane.input->frontCCW));
+		logger::warn("[DCLF] pipeline precompile: {} pipelines failed: {}; left out of the next startup, built again if the scene asks for them",
 			Extensions::DrawFamilies()[a_family].label, a_why);
 	}
 
@@ -1121,9 +1132,9 @@ namespace SceneRenderer
 		if (std::exchange(p.refraction, false))
 			p.failed.fetch_add(1, std::memory_order_relaxed);
 		if (const auto* input = lane.input.get(); input && input->frontCCW)
-			PipelineManifest::Get().Forget(std::string(kRefractionPipelineTag),
+			DropStartupLine(std::string(kRefractionPipelineTag),
 				RefractionManifestIdentity(input->refractionFormat, input->targets.depth, input->refractionWriteMask, *input->frontCCW));
-		logger::warn("[DCLF] pipeline precompile: the refraction pipeline failed: {}; dropped from the pipeline manifest, built again if the scene asks for it", a_why);
+		logger::warn("[DCLF] pipeline precompile: the refraction pipeline failed: {}; left out of the next startup, built again if the scene asks for it", a_why);
 	}
 
 	namespace

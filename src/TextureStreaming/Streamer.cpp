@@ -6,9 +6,11 @@
 #include "Globals.h"
 #include "Policy.h"
 #include "RenderGraph/Async/Lanes.h"
+#include "RenderGraph/Fatal.h"
 #include "RenderGraph/Native/Native.h"
 #include "TextureStreaming/GraphWindows.h"
 #include "TextureStreaming/Report.h"
+#include "Utils/FileSystem.h"
 #include "Utils/Logging.h"
 #include "Utils/Switches.h"
 #include "Vram/GraphMemory.h"
@@ -98,7 +100,7 @@ namespace TextureStreaming
 			return settings;
 		}
 
-		// The base window's largest side. Above 32: Lighting treats a texture of 32 or less as absent (skin extras, hair flow).
+		// The base window's largest side. Above Policy::kAbsentSide.
 		std::uint32_t BaseSize()
 		{
 			static const std::uint32_t size = std::clamp(GetSettings().baseSize, 64u, 1024u);
@@ -245,30 +247,10 @@ namespace TextureStreaming
 			return bytes;
 		}
 
-		// A block-compressed texture's top level has sides of whole blocks.
-		bool TopAllowed(const D3D11_TEXTURE2D_DESC& a_desc, std::uint32_t a_top)
-		{
-			return (MipSide(a_desc.Width, a_top) % 4) == 0 && (MipSide(a_desc.Height, a_top) % 4) == 0;
-		}
-
-		// The first window whose largest side is within the base size, or the coarsest a texture's sides allow.
-		std::uint32_t BaseTop(const D3D11_TEXTURE2D_DESC& a_desc)
-		{
-			std::uint32_t top = 0;
-			for (std::uint32_t mip = 0; mip < a_desc.MipLevels; ++mip) {
-				if (!TopAllowed(a_desc, mip))
-					break;
-				top = mip;
-				if (std::max(MipSide(a_desc.Width, mip), MipSide(a_desc.Height, mip)) <= BaseSize())
-					break;
-			}
-			return top;
-		}
-
 		std::uint32_t LimitTop(const Texture& a_texture, std::uint32_t a_top)
 		{
 			std::uint32_t top = std::min(a_top == kBaseTop ? a_texture.baseTop : a_top, a_texture.baseTop);
-			while (top > 0 && !TopAllowed(a_texture.desc, top))
+			while (top > 0 && !Policy::TopAllowed(a_texture.desc.Width, a_texture.desc.Height, top))
 				--top;
 			return top;
 		}
@@ -572,8 +554,12 @@ namespace TextureStreaming
 				std::scoped_lock state(a_texture->stateMutex);
 				NoteStep(*a_texture, BuildStep::Queued, read.top);
 			}
-			auto pending = GraphWindows::Queue(std::move(upload));
-			CountBuild(read);
+			std::string why;
+			auto pending = GraphWindows::Queue(std::move(upload), why);
+			if (pending)
+				CountBuild(read);
+			else if (!why.empty())
+				Fail(*a_texture, read.top, std::move(why));
 			return pending;
 		}
 
@@ -649,7 +635,7 @@ namespace TextureStreaming
 		// What stays the engine's: what only native draws read, by folder.
 		bool DeniedPath(std::string_view a_path)
 		{
-			for (const auto prefix : { "textures\\interface", "textures\\sky", "textures\\water", "textures\\effects", "textures\\cubemaps" }) {
+			for (const auto prefix : { "textures\\interface\\", "textures\\sky\\", "textures\\water\\", "textures\\effects\\", "textures\\cubemaps\\" }) {
 				if (StartsWith(a_path, prefix))
 					return true;
 			}
@@ -758,7 +744,7 @@ namespace TextureStreaming
 			entry->path = std::move(path);
 			entry->shell = view.get();
 			entry->device.copy_from(a_device);
-			entry->baseTop = BaseTop(entry->desc);
+			entry->baseTop = Policy::BaseTop(entry->desc.Width, entry->desc.Height, entry->desc.MipLevels, BaseSize());
 			entry->fullBytes = bytes;
 			entry->bytesFrom.resize(entry->desc.MipLevels);
 			for (std::uint32_t top = 0; top < entry->desc.MipLevels; ++top)
@@ -997,7 +983,7 @@ namespace TextureStreaming
 				    << t.pinned.load(std::memory_order_relaxed) << '\t' << t.failures.load(std::memory_order_relaxed) << '\t' << (has ? t.bytesFrom[resident] : 0) << '\t'
 				    << t.bytesFrom[t.wantedTop] << '\t' << t.fullBytes << '\t' << side(0) << '\t' << (has ? side(resident) : 0u) << '\t' << side(t.wantedTop) << '\n';
 			}
-			logger::info("[TextureStreaming] wrote {} textures to {}", a_textures.size(), a_path.string());
+			logger::info("[TextureStreaming] wrote {} textures to {}", a_textures.size(), Util::PathHelpers::ToUtf8(a_path));
 		}
 
 		// Why the texture's window has the size it has. The tick's thread, after the tick chose what each wants.
@@ -1126,6 +1112,9 @@ namespace TextureStreaming
 					for (const auto& texture : textures) {
 						if (hasWindow(*texture))
 							bytes += texture->bytesFrom[WantedTop(*texture, a_distance, a_visible)];
+						// One whose file can no longer be read keeps the window it has.
+						else if (const auto resident = texture->residentTop.load(std::memory_order_acquire); resident != Policy::kNoWindow)
+							bytes += texture->bytesFrom[resident];
 					}
 					return bytes;
 				});
@@ -1166,7 +1155,8 @@ namespace TextureStreaming
 				wantedBytes += t.bytesFrom[wanted];
 				// A pinned texture (a holder that keeps its first import: grass, tree LOD, the engine draw families) counts as on screen: its
 				// upgrade to the full window loads whatever the allowance says, as a visible one's, or the holder would wait for it forever.
-				const bool visible = t.pinned.load(std::memory_order_relaxed) || VisibleTop(t, pullback.visible) <= DistanceTop(t, pullback.distance);
+				const bool visible = t.pinned.load(std::memory_order_relaxed) ||
+				                     (std::isfinite(t.visibleFootprint) && VisibleTop(t, pullback.visible) <= DistanceTop(t, pullback.distance));
 				if (visible) {
 					visibleBytes += t.bytesFrom[wanted];
 					behind += wanted < resident ? 1u : 0u;
@@ -1258,8 +1248,13 @@ namespace TextureStreaming
 		void ScheduleTick()
 		{
 			const bool posted = ::RenderGraph::Frame::DetachAfter(kTick, ::RenderGraph::Frame::Executor::Streaming, "texture streaming tick", [] {
-				static Controller controller;
-				Tick(controller);
+				// The scheduler keeps a job's exception to itself. Without a next tick, no window would be loaded or released any more.
+				try {
+					static Controller controller;
+					Tick(controller);
+				} catch (const std::exception& e) {
+					RenderGraph::Fatal("texture streaming", std::format("the tick failed: {}", e.what()));
+				}
 				ScheduleTick();
 			});
 			if (!posted)

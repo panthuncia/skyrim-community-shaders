@@ -175,7 +175,7 @@ namespace RenderGraph::Engine::SideTextures
 			copy->view = a_view;
 			a_view->GetDesc(&copy->desc);
 			texture->GetDesc(&copy->texture);
-			copy->watch = ForeignDraws::WatchSideTextureMapped(texture.get(), [weak = std::weak_ptr(copy)](std::shared_ptr<ForeignDraws::SideTextureMapping> a_contents) {
+			copy->watch = ForeignDraws::WatchSideTexture(texture.get(), [weak = std::weak_ptr(copy)](std::shared_ptr<ForeignDraws::SideTextureMapping> a_contents) {
 				(void)Lane().Post([weak, contents = std::move(a_contents)] {
 					if (const auto held = weak.lock())
 						Update(*held, contents.get());

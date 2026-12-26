@@ -305,11 +305,21 @@ namespace RenderGraph::Engine::Tripwire
 			return head;
 		}
 
-		/** @brief The vtable a_kind's handles use, once its pristine copy is ready, else null. */
+		/**
+		 * @brief The vtable calls on a_kind's handle go through, once its pristine copy is ready, else null. It is the one the engine's
+		 * own object points at now: another plugin may have given it a changed copy of the class's (KeepEngineObject).
+		 */
 		const void* const* PatchedTable(std::size_t a_index)
 		{
 			if (GetPristine().state[a_index].load(std::memory_order_acquire) != 2)
 				return nullptr;
+			for (const auto& entry : GetEngineObjects().entries) {
+				const void* const object = entry.object.load(std::memory_order_acquire);
+				if (!object)
+					break;
+				if (static_cast<std::size_t>(entry.core->kind) == a_index)
+					return *static_cast<const void* const* const*>(object);
+			}
 			return static_cast<const void* const*>(GetClasses().vtables[a_index].load(std::memory_order_acquire));
 		}
 
@@ -374,22 +384,29 @@ namespace RenderGraph::Engine::Tripwire
 						made->hooks.push_back({ function, hook, kind, static_cast<std::uint16_t>(slot) });
 				}
 			}
-			std::lock_guard guard(maps.lock);
 			const PatchMap* map = nullptr;
-			for (const auto& old : maps.seen) {
-				if (old->SameState(*made)) {
-					map = old.get();
-					break;
+			std::size_t added = 0;  // the new map's number
+			{
+				std::lock_guard guard(maps.lock);
+				for (const auto& old : maps.seen) {
+					if (old->SameState(*made)) {
+						map = old.get();
+						break;
+					}
 				}
+				if (!map) {
+					map = maps.seen.emplace_back(std::move(made)).get();
+					added = maps.seen.size();
+				}
+				maps.current.store(map, std::memory_order_release);
 			}
-			if (!map) {
-				map = maps.seen.emplace_back(std::move(made)).get();
+			if (added) {
+				// Outside the lock: naming a module takes the loader's, and a DLL's entry point may call a handle.
 				std::string hooks;
 				for (const auto& hook : map->hooks)
 					hooks += fmt::format("; {} slot {} leads to {}", InterfaceName(hook.kind), hook.slot, DescribeCaller(hook.address));
-				logger::info("[ORG] tripwire: handle slot state {}: {} patched by other plugins{}", maps.seen.size(), map->hooks.size(), hooks);
+				logger::info("[ORG] tripwire: handle slot state {}: {} patched by other plugins{}", added, map->hooks.size(), hooks);
 			}
-			maps.current.store(map, std::memory_order_release);
 			return map;
 		}
 
@@ -894,18 +911,31 @@ namespace RenderGraph::Engine::Tripwire
 			// Nothing is behind the native handles. What fails there is a call some plugin needed.
 			if (!a_forwarded && !sites.selfTest && (NativeServicesInstalled() || a_core.kind == Kind::DeviceContext) && !IsGameCode(a_caller))
 				PluginGaps::Note(a_caller, InterfaceName(a_core.kind), a_method, "not supported, so it fails or returns null", a_detail());
-			std::lock_guard guard(sites.lock);
-			++sites.calls;
-			auto [entry, added] = sites.sites.try_emplace(SiteKey{ a_caller, a_slot, a_core.kind });
-			++entry->second.calls;
-			if (!added)
-				return;
-			entry->second.method = a_method;
-			entry->second.forwarded = a_forwarded;
-			entry->second.where = DescribeCaller(a_caller);
+			const SiteKey key{ a_caller, a_slot, a_core.kind };
+			{
+				std::lock_guard guard(sites.lock);
+				if (const auto known = sites.sites.find(key); known != sites.sites.end()) {
+					++sites.calls;
+					++known->second.calls;
+					return;
+				}
+			}
+			// Naming a module takes the loader's lock, so it is done outside this one: a DLL's entry point may call a handle.
+			const std::string where = DescribeCaller(a_caller);
+			{
+				std::lock_guard guard(sites.lock);
+				++sites.calls;
+				auto [entry, added] = sites.sites.try_emplace(key);
+				++entry->second.calls;
+				if (!added)
+					return;
+				entry->second.method = a_method;
+				entry->second.forwarded = a_forwarded;
+				entry->second.where = where;
+			}
 			const std::string detail = a_detail();
 			const auto message = fmt::format("[ORG] tripwire: {}::{}{} from {}, {} (handle \"{}\"){}", InterfaceName(a_core.kind), a_method,
-				detail.empty() ? std::string() : fmt::format("({})", detail), entry->second.where, a_forwarded ? "forwarded to D3D11" : "failed",
+				detail.empty() ? std::string() : fmt::format("({})", detail), where, a_forwarded ? "forwarded to D3D11" : "failed",
 				a_core.Name(), sites.selfTest ? " [self-test]" : "");
 			if (sites.selfTest)
 				logger::info("{}", message);
@@ -1046,8 +1076,11 @@ namespace RenderGraph::Engine::Tripwire
 			}
 			// Another interface escapes the handle. Always logged, and forwarded to what the handle wraps.
 			a_core.Record(0, "QueryInterface", a_caller, a_core.Wrapped() != nullptr, IidText(a_riid));
-			if (a_core.Wrapped())
+			if (a_core.Wrapped()) {
+				// The wrapped object may be a handle too: it notes a call it cannot answer as this caller's.
+				const ForeignDraws::OuterCaller outer(a_caller);
 				return a_core.Wrapped()->QueryInterface(a_riid, a_out);
+			}
 			*a_out = nullptr;
 			return E_NOINTERFACE;
 		}
@@ -1056,6 +1089,20 @@ namespace RenderGraph::Engine::Tripwire
 		HRESULT OnWrapped(const HandleCore& a_core, F&& a_call)
 		{
 			return a_call(static_cast<ID3D11DeviceChild*>(a_core.Wrapped()));
+		}
+
+		/** @brief Puts a_entry in place of whatever its GUID held, as D3D11 does. An empty one only removes it. */
+		void KeepPrivateData(HandleCore& a_core, HandleCore::PrivateData&& a_entry)
+		{
+			HandleCore::PrivateData old;  // released after the lock
+			std::lock_guard guard(a_core.privateLock);
+			auto& entries = a_core.privateData;
+			if (const auto found = std::ranges::find_if(entries, [&](const auto& a_old) { return a_old.guid == a_entry.guid; }); found != entries.end()) {
+				old = std::move(*found);
+				entries.erase(found);
+			}
+			if (a_entry.held || !a_entry.bytes.empty())
+				entries.push_back(std::move(a_entry));
 		}
 
 		HRESULT SetPrivateData(HandleCore& a_core, std::uint16_t a_slot, REFGUID a_guid, UINT a_size, const void* a_data, void* a_caller)
@@ -1078,11 +1125,10 @@ namespace RenderGraph::Engine::Tripwire
 			}
 			// A native handle keeps the bytes as D3D11 does, since the icon loader and Landscape Seams Fix use tags.
 			if (!a_core.Wrapped() && NativeServicesInstalled()) {
-				std::lock_guard guard(a_core.privateLock);
-				auto& entries = a_core.privateData;
-				std::erase_if(entries, [&](const auto& a_entry) { return a_entry.first == a_guid; });
-				if (a_data && a_size)
-					entries.emplace_back(a_guid, std::vector<std::uint8_t>(static_cast<const std::uint8_t*>(a_data), static_cast<const std::uint8_t*>(a_data) + a_size));
+				HandleCore::PrivateData entry{ .guid = a_guid };
+				if (a_data)
+					entry.bytes.assign(static_cast<const std::uint8_t*>(a_data), static_cast<const std::uint8_t*>(a_data) + a_size);
+				KeepPrivateData(a_core, std::move(entry));
 				return S_OK;
 			}
 			if (a_core.Enter(a_slot, "SetPrivateData", a_caller))
@@ -1098,19 +1144,9 @@ namespace RenderGraph::Engine::Tripwire
 				return E_FAIL;
 			}
 			// A native handle keeps it as D3D11 does, released with the handle.
-			winrt::com_ptr<IUnknown> held;
-			held.copy_from(const_cast<IUnknown*>(a_data));
-			std::lock_guard guard(a_core.privateLock);
-			auto& entries = a_core.privateInterfaces;
-			const auto found = std::find_if(entries.begin(), entries.end(), [&](const auto& a_entry) { return a_entry.first == a_guid; });
-			if (found != entries.end()) {
-				if (held)
-					found->second = std::move(held);
-				else
-					entries.erase(found);
-			} else if (held) {
-				entries.emplace_back(a_guid, std::move(held));
-			}
+			HandleCore::PrivateData entry{ .guid = a_guid };
+			entry.held.copy_from(const_cast<IUnknown*>(a_data));
+			KeepPrivateData(a_core, std::move(entry));
 			return S_OK;
 		}
 
@@ -1118,24 +1154,9 @@ namespace RenderGraph::Engine::Tripwire
 		{
 			if (!a_core.Wrapped() && a_size && NativeServicesInstalled()) {
 				std::lock_guard guard(a_core.privateLock);
-				const auto& entries = a_core.privateInterfaces;
-				const auto found = std::find_if(entries.begin(), entries.end(), [&](const auto& a_entry) { return a_entry.first == a_guid; });
-				if (found != entries.end()) {
-					if (!a_data) {
-						*a_size = sizeof(IUnknown*);
-						return S_OK;
-					}
-					if (*a_size < sizeof(IUnknown*)) {
-						*a_size = sizeof(IUnknown*);
-						return DXGI_ERROR_MORE_DATA;
-					}
-					found->second.copy_to(static_cast<IUnknown**>(a_data));
-					*a_size = sizeof(IUnknown*);
-					return S_OK;
-				}
-				const auto& data = a_core.privateData;
-				if (const auto bytes = std::find_if(data.begin(), data.end(), [&](const auto& a_entry) { return a_entry.first == a_guid; }); bytes != data.end()) {
-					const auto size = static_cast<UINT>(bytes->second.size());
+				const auto& entries = a_core.privateData;
+				if (const auto found = std::ranges::find_if(entries, [&](const auto& a_entry) { return a_entry.guid == a_guid; }); found != entries.end()) {
+					const auto size = found->held ? static_cast<UINT>(sizeof(IUnknown*)) : static_cast<UINT>(found->bytes.size());
 					if (!a_data) {
 						*a_size = size;
 						return S_OK;
@@ -1144,7 +1165,10 @@ namespace RenderGraph::Engine::Tripwire
 						*a_size = size;
 						return DXGI_ERROR_MORE_DATA;
 					}
-					std::memcpy(a_data, bytes->second.data(), size);
+					if (found->held)
+						found->held.copy_to(static_cast<IUnknown**>(a_data));
+					else
+						std::memcpy(a_data, found->bytes.data(), size);
 					*a_size = size;
 					return S_OK;
 				}
@@ -1575,17 +1599,6 @@ namespace RenderGraph::Engine::Tripwire
 	void Retarget(ID3D11UnorderedAccessView* a_handle, Target<D3D11_UNORDERED_ACCESS_VIEW_DESC> a_target)
 	{
 		RetargetAs<UnorderedAccessViewHandle>(a_handle, std::move(a_target));
-	}
-
-	void MarkEngineBindingsDirty()
-	{
-		if (!CS_ENGINE_READ(ShadowState, RecordTime, globals::game::shadowState))
-			return;
-		auto& state = CS_ENGINE_READ(ShadowState, RecordTime, globals::game::shadowState)->GetRuntimeData();
-		state.stateUpdateFlags.set(RE::BSGraphics::ShaderFlags::DIRTY_RENDERTARGET, RE::BSGraphics::ShaderFlags::DIRTY_VIEWPORT);
-		state.PSResourceModifiedBits = 0xFFFF;
-		state.CSResourceModifiedBits = 0xFFFF;
-		state.CSUAVModifiedBits = 0xFF;
 	}
 
 	std::vector<std::shared_ptr<const void>> TakeRetired()

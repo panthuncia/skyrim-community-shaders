@@ -21,10 +21,9 @@ namespace SceneRenderer
 		std::uint64_t frames = 0;
 		std::atomic<std::uint32_t> renderThread{ 0 };
 
-		// Most names are string literals, so a pointer match avoids making a string. The text is compared too, in case a buffer is reused.
+		// The names seen, so a repeated one makes no string.
 		struct Seen
 		{
-			const char* data;
 			std::string name;  // without the prefix
 			bool latch;
 			Counts* counts;  // std::map nodes stay put
@@ -34,17 +33,14 @@ namespace SceneRenderer
 		Counts& CountsOf(std::string_view a_where, bool a_latch)
 		{
 			for (auto& entry : seen)
-				if (entry.latch == a_latch && entry.name.size() == a_where.size() &&
-					(entry.data == a_where.data() || std::memcmp(entry.name.data(), a_where.data(), a_where.size()) == 0)) {
-					entry.data = a_where.data();
+				if (entry.latch == a_latch && entry.name == a_where)
 					return *entry.counts;
-				}
 			std::string key = a_latch ? "latch: " : "";
 			key += a_where;
 			auto it = counts.find(key);
 			if (it == counts.end())
 				it = counts.emplace(std::move(key), Counts{}).first;
-			seen.push_back({ a_where.data(), std::string(a_where), a_latch, &it->second });
+			seen.push_back({ std::string(a_where), a_latch, &it->second });
 			return it->second;
 		}
 

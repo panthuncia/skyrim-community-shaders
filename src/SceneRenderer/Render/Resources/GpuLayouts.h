@@ -225,24 +225,18 @@ namespace SceneRenderer::Draws
 		} view;
 		// Lets the colour segment find the visibility the depth segment published.
 		std::uint32_t objectIndex;
-		// Word 9 has one meaning per list. BuildDrawsCS reads decalOrdinal only for a main list's decal inputs, and sunCasterExclusion
-		// only for a shadow list's inputs (the CPU pipeline's cull reads the latter too).
-		union
-		{
-			std::uint32_t decalOrdinal;        // a main list's decal input: its slot in the group's range
-			std::uint32_t sunCasterExclusion;  // a shadow list's input: the object's feature bits that drop it from a sun view that excludes them
-		};
-		std::uint32_t ranges;  // what it draws of its geometry (Records.h's kRangeChain and kRangeLod bits)
+		std::uint32_t decalOrdinal;  // a decal's slot in its group's range
+		std::uint32_t ranges;        // what it draws of its geometry (Records.h's kRangeChain and kRangeLod bits)
 		// A face shape's second vertex stream: the GeometryDraw holding its row, or ~0u.
 		std::uint32_t streamIndex = ~0u;
 		// Fade root slot or ~0u. Depth phase 1 drops the input while OnVisible stops its root, shadow views while it fades.
 		std::uint32_t fadeRoot = ~0u;
-		std::uint32_t shadowRow = 0;  // a caster's ShadowMaterialRow
-		std::uint32_t reserved = 0;
+		std::uint32_t shadowRow = 0;           // a caster's ShadowMaterialRow
+		std::uint32_t sunCasterExclusion = 0;  // a caster's feature bits that drop it from a sun view that excludes them
 		float fadeDistance = 0.0f;
 	};
 	static_assert(sizeof(DrawInput) == 64);
-	static_assert(offsetof(DrawInput, decalOrdinal) == 36 && offsetof(DrawInput, sunCasterExclusion) == 36, "BuildDrawsCS reads word 9 as words[2].y");
+	static_assert(offsetof(DrawInput, decalOrdinal) == 36 && offsetof(DrawInput, sunCasterExclusion) == 56, "BuildDrawsCS reads words[2].y and words[3].z");
 	// The depth segment culls every candidate but records only inputs with a bindings record.
 	constexpr std::uint32_t kInputDrawable = 1u << 16;
 	// A forward draw whose pipeline tests no depth shows through walls, so the HZB must not cull it. Only an input's flags have it:

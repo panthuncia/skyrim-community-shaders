@@ -269,6 +269,12 @@ namespace DCLF::Features::Shadows::Native
 		FocusFound() = 0;
 		keptThisFrame = 0;
 		lastFit.valid = false;
+		// The boards keep nothing of the last selection: without a sun or a focus host nobody writes them.
+		auto& sunBoard = Sun::SunBoard();
+		sunBoard.valid = sunBoard.fit.valid = false;
+		auto& focusBoard = Local::FocusBoard();
+		focusBoard.hosts.clear();
+		focusBoard.targetCount = 0;
 		SelectSun(*node, *world, focusOn);
 		EntryOwnership::Get().Update();
 		AfterFullFrustum();

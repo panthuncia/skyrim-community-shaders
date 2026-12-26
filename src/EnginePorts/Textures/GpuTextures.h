@@ -156,8 +156,8 @@ namespace DCLF
 
 		/**
 		 * @brief ResolveBinding for a holder that follows a streamed texture's window: it imports the window there is now, never
-		 * waiting for the full one. The import is superseded when the window changes (RelocatedViews names it, Superseded says so),
-		 * and the holder resolves again then.
+		 * waiting for the full one. Before the first window it asks for that one and is Pending. The import is superseded when the
+		 * window changes (RelocatedViews names it, Superseded says so), and the holder resolves again then.
 		 */
 		Util::Resolved<Binding> ResolveFollowingWindow(ID3D11ShaderResourceView* a_view, std::uint32_t a_sourceTag = ~0u,
 			std::source_location a_where = std::source_location::current());

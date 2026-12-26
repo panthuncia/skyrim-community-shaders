@@ -44,8 +44,8 @@ option(
 )
 if(DCLF_TEST_SHARED_GRAPH)
     find_package(ORGAsyncStateGraph CONFIG REQUIRED)
+    include(../../cmake/FrameExecutor.cmake)
 endif()
-include(../../cmake/FrameExecutor.cmake)
 # The scheduler's tests are OMS's (extern/ORGModuleServices/tests/Async/TbbSchedulerTests.cpp) and SSETaskSchedulingFramework's.
 if(DCLF_TEST_SHARED_GRAPH)
     add_executable(DclfSceneGraphTests SceneGraphTests.cpp)

@@ -130,6 +130,18 @@ namespace SceneRenderer::Draws
 			a_view.frameBuffers.Publish(std::move(copies));
 		}
 
+		/**
+		 * @brief A table per face, each with the face's camera block at VS and PS b12. A view without frame constants of its own reads
+		 * a_main's, constants and textures.
+		 */
+		bool MakeViewFrameBlocks(ViewResources& a_view, const Resources& a_main, rhi::Device a_device)
+		{
+			const bool own = a_view.frameConstants != nullptr;
+			a_view.frameBlocks = FrameBlockViews::Create(a_device, own ? a_view.frameConstants : a_main.frameConstants, a_view.blocks, kViewBlockBytes, a_view.traits->faces,
+				own ? nullptr : a_main.frameBlocks->textures);
+			return a_view.frameBlocks != nullptr;
+		}
+
 		/** @brief A D3D11 view of a word buffer's first a_bytes, for readbacks. Words past it read as zero. */
 		auto WrapWords(org::Buffer& a_buffer, std::uint64_t a_bytes)
 		{
@@ -562,6 +574,13 @@ namespace SceneRenderer
 			frameBuffer.copy->SetName(fmt::format("cs.dclf.frame-buffer.t{}", frameBuffer.textureRegister));
 			frameBuffer.copy->Materialize();
 		}
+
+		// The first person's tables name the main resources' own constants and textures, which are new.
+		for (const auto& slot : ViewSlots())
+			if (const auto& view = View(slot.view).resources; view && !view->frameConstants && !MakeViewFrameBlocks(*view, *state, device)) {
+				logger::error("[DCLF] the {} view's frame blocks could not be made", view->traits->name);
+				return false;
+			}
 
 		resources = state;
 		formats = targets;
@@ -1162,10 +1181,7 @@ namespace SceneRenderer
 				return fail("frame constants have no device address or buffer view ref");
 			MatchViewFrameBuffers(*state, resources->frameBuffers);
 		}
-		// A table per face, each with the face's camera block at VS and PS b12.
-		state->frameBlocks = FrameBlockViews::Create(device, state->frameConstants ? state->frameConstants : resources->frameConstants, state->blocks, kViewBlockBytes,
-			traits.faces, state->frameConstants ? nullptr : resources->frameBlocks->textures);
-		if (!state->frameBlocks)
+		if (!MakeViewFrameBlocks(*state, *resources, device))
 			return fail("the frame blocks' views could not be made");
 		resources->views[ViewIndex(a_kind)] = state;
 		if (pendingResources)

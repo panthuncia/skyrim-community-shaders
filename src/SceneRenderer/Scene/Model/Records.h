@@ -480,6 +480,18 @@ namespace SceneRenderer
 		return true;
 	}
 
+	/**
+	 * @brief The state of a root without a seed. A row at fade 1 with neither the faded-in nor the settled flag is a node no fade update
+	 * has reached, and reads as faded out. Must match BuildDrawsCS.hlsl's SeedState.
+	 */
+	inline FadeNodeState UnseededFadeState(const FadeRootStatic& a_root)
+	{
+		FadeNodeState state = a_root.initial;
+		if (state.currentFade >= 1.0f && !(state.flags & (kFadeFlagFadedIn | kFadeFlagSettled)))
+			state.currentFade = 0.0f;
+		return state;
+	}
+
 	/** @brief The main camera and the engine's fade globals. Addresses are AE. */
 	struct FadeFrame
 	{

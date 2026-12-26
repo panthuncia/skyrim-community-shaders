@@ -120,7 +120,6 @@ namespace SceneRenderer::Direct
 		std::shared_ptr<const void> retirement;
 		std::shared_ptr<const SceneTables> tables;
 		std::shared_ptr<const EntrySpace> candidates;
-		bool visibilityReset = false;
 		// False on an observer's frame, where the GPU's events report visibility instead.
 		bool reportsVisibility = true;
 		// The CPU frame's colour commit opens water sites when the set has water lanes (not on an observer's frame).
@@ -142,8 +141,6 @@ namespace SceneRenderer::Direct
 	{
 		std::shared_ptr<const ViewBatchSet> set;
 		std::uint32_t sceneFrame = 0;
-		// The frame before was not armed, so the reported verdicts and the visibility decoder start again.
-		bool visibilityReset = false;
 		bool observer = false;
 	};
 	CpuFrameArm TakeCpuFrameArm();

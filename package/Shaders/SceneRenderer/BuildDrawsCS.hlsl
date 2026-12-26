@@ -1321,10 +1321,6 @@ DrawInputWords LoadInputWords(ByteAddressBuffer a_inputs, uint a_draw)
 	return loaded;
 }
 
-// A shadow list input's word 9 (DrawInput::sunCasterExclusion): its object's feature bits that drop it from a sun view excluding them.
-// A main list's input holds its decal ordinal there instead, and its views exclude nothing.
-uint ShadowInputSunCasterExclusion(DrawInputWords a_words) { return a_words.words[2].y; }
-
 // The checks that drop an input in this view before its culling. False drops it. a_objectWord gains the sun miss and local shadow bits.
 bool InputKept(DrawInputWords a_words, uint a_keyWord, uint a_drawKey, uint a_phase, inout uint a_objectWord)
 {
@@ -1364,7 +1360,7 @@ bool InputKept(DrawInputWords a_words, uint a_keyWord, uint a_drawKey, uint a_ph
 	if ((CastersOnly() && volumetricCaster) || (VolumetricOnly() && !volumetricCaster))
 		return false;
 	// A sun view the frame has drop casters by feature bits, such as Interior Sun's window panes while their entries are drawn.
-	if ((ShadowInputSunCasterExclusion(a_words) & ViewExcludedFeatureBits) != 0)
+	if ((a_words.words[3].z & ViewExcludedFeatureBits) != 0)  // DrawInput::sunCasterExclusion
 		return false;
 	if (a_phase == kPhaseSingle)
 		count.InterlockedAdd(kCountCasterClass, 1, scratch);

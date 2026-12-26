@@ -273,21 +273,6 @@ namespace SceneRenderer
 				stats.partMs[i] = payload.partMs[i];
 			if (!a_commit.depthOnly)
 				stats.decalsDrawn = payload.body->decalsDrawn;
-			if (payload.body->shortBuffers) {
-				const bool first = stats.shortBuffers == 0;
-				stats.shortBuffers += payload.body->shortBuffers;
-				const auto& tables = a_commit.tables;
-				const auto& shortBuffer = payload.body->shortBuffer;
-				if (first && shortBuffer.object < tables.objects.size()) {
-					const auto& geometry = tables.geometries[tables.objects[shortBuffer.object].geometryIndex];
-					const auto* source = tables.objectGeometry[shortBuffer.object];
-					NoteDrawInputs(fmt::format("'{}' draws past its buffers: {} vertices x {} bytes needs {}, the slice holds {}; indices to {} need {}, the slice holds {}",
-						source && source->name.c_str() ? source->name.c_str() : "?", geometry.vertexCount, geometry.vertexStride, shortBuffer.vertexNeeded,
-						geometry.vertexBytes, geometry.firstIndex + geometry.indexCount, shortBuffer.indexNeeded, geometry.indexBytes));
-				} else {
-					NoteDrawInputs(fmt::format("{} draws past their buffers", payload.body->shortBuffers));
-				}
-			}
 			// The snapshot builder's payload uploads are counted separately in PayloadVersions.
 			stats.uploadBytes = (payload.materialRowsWritten * sizeof(MaterialRow)) + (payload.pipelineRowsWritten * sizeof(PipelineRow)) +
 			                    payload.body->inputList.size() * sizeof(DrawInput);

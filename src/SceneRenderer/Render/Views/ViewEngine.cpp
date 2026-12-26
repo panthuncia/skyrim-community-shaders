@@ -157,8 +157,10 @@ namespace SceneRenderer
 		// A scene ends on the builder, wherever the capture is dropped.
 		auto* owner = impl.get();
 		return { new ViewDrawsCapture{ scene, map, std::move(rows), TraitsOf(a_view).viewBits }, [owner](const ViewDrawsCapture* a_capture) {
-					owner->retiredSnapshots.Push(std::shared_ptr(a_capture->scene));
+					// The capture goes first: the builder may drop what it is given at once, and must hold the last reference then.
+					auto held = a_capture->scene;
 					delete a_capture;
+					owner->retiredSnapshots.Push(std::move(held));
 					WakeSnapshotBuilder();
 				} };
 	}

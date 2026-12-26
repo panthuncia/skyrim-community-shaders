@@ -14,7 +14,6 @@
 #include "SceneRenderer/Shading/MaterialPort.h"
 #include "ShaderCache.h"
 #include "Snapshot/EngineReads.h"
-#include "Snapshot/FrameCamera.h"
 
 #include <bit>
 
@@ -189,30 +188,7 @@ namespace SceneRenderer
 		frame.landBlend[0] = globals.landBlend[0];
 		frame.landBlend[1] = globals.landBlend[1];
 		std::memcpy(frame.projectedGlobals, globals.projectedGlobals.data(), sizeof(frame.projectedGlobals));
-		// The frame camera's eye (the posAdjust SetCameraData gives the main camera).
-		const auto& eye = Snapshot::FrameCamera::Main().GetCameraPosAdjust();
-		ProjectedUvProjection({ eye.x, eye.y, eye.z }, frame.projection);
 		return frame;
-	}
-
-	void ProjectedUvProjection(const RE::NiPoint3& a_eye, float (&a_out)[16])
-	{
-		// A fixed rotation about Z at posAdjust, built by the engine's own NiTransform-to-matrix routine.
-		using ToMatrix = void (*)(float*, const RE::NiTransform*);
-		static const REL::Relocation<ToMatrix> toMatrix{ REL::Offset(Engine::Address::kTransformToMatrix) };
-		RE::NiTransform projection;
-		projection.rotate.entry[0][0] = 0.0f;
-		projection.rotate.entry[0][1] = 1.0f;
-		projection.rotate.entry[0][2] = 0.0f;
-		projection.rotate.entry[1][0] = -1.0f;
-		projection.rotate.entry[1][1] = 0.0f;
-		projection.rotate.entry[1][2] = 0.0f;
-		projection.rotate.entry[2][0] = 0.0f;
-		projection.rotate.entry[2][1] = 0.0f;
-		projection.rotate.entry[2][2] = 1.0f;
-		projection.translate = a_eye;
-		projection.scale = 1.0f;
-		toMatrix(a_out, &projection);
 	}
 
 	float WriteProjectedRows(const SceneCapture::LeafView& a_leaf, const SceneCapture::PropertyRecord& a_property, std::uint32_t a_technique, std::span<float, kExtraRows * 4> a_rows)

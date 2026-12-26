@@ -29,7 +29,8 @@ namespace DCLF::Features::Portals::History
 		constexpr std::size_t kMaxLightRows = 1 << 16;
 		constexpr std::size_t kMaxLines = 4096;
 		constexpr std::size_t kMaxGraphs = 16;
-		// The held contexts' program words. Dragonsreach's walk encodes a few thousand words; past this a frame's roots are not evaluated.
+		// The program words held, the contexts' and the drawn walks'. Dragonsreach's walk encodes a few thousand; past this a frame's roots
+		// are not evaluated.
 		constexpr std::size_t kMaxContextWords = std::size_t(8) << 20;
 		constexpr std::size_t kTimeline = 256;
 		// roots.txt's lines per section, and the runs listed per root.
@@ -564,6 +565,7 @@ namespace DCLF::Features::Portals::History
 			"full portal dump (the walk's portals, occluders, programs and every root's room) at the window's first walk.\n"
 			"Rooms are the graph's room indices (graph.txt), -1 for unbound space or a room not in the graph's list. A scene frame is the game\n"
 			"update's step, a render frame frames.csv's; a context's generation joins a walk to the render frames that drew with it.\n"
+			"The walk runs before its update's step begins, so a walk, a graph description and a bound change carry the step before.\n"
 			"\n"
 			"walks.csv         every main camera walk: the game camera, the rooms its walk reached, its program words.\n"
 			"views.csv         every render frame: the drawn camera against its context's walk (look_past_walk_deg, eye_offset), whether its\n"
@@ -670,7 +672,10 @@ namespace DCLF::Features::Portals::History
 			if (a_context && !a_r.contexts.contains(a_row.generation)) {
 				if (a_r.contextWords + a_context->programs.size() <= kMaxContextWords) {
 					a_r.contextWords += a_context->programs.size();
-					a_r.contexts.emplace(a_row.generation, std::move(a_context));
+					// Without its graph copy, which is far bigger than the words and not read here.
+					auto held = std::make_shared<::DCLF::Portals::Context>(*a_context);
+					held->graph = nullptr;
+					a_r.contexts.emplace(a_row.generation, std::move(held));
 				} else
 					++a_r.contextsDropped;
 			}
@@ -725,10 +730,24 @@ namespace DCLF::Features::Portals::History
 	void NoteView(const ViewRow& a_row)
 	{
 		WithRecording([&](Recording& a_r) {
-			if (a_r.views.size() < kMaxFrames)
-				a_r.views.push_back(a_row);
-			else
+			if (a_r.views.size() >= kMaxFrames) {
 				++a_r.dropped;
+				return;
+			}
+			auto& view = a_r.views.emplace_back(a_row);
+			if (!view.drawn)
+				return;
+			if (a_r.contexts.contains(view.generation)) {
+				a_r.contextWords += view.drawn->words.size();
+				return;
+			}
+			// Its roots are not evaluated, so the words are not needed.
+			auto drawn = std::make_shared<::DCLF::Portals::DrawnWalk>();
+			drawn->generation = view.drawn->generation;
+			drawn->reached = view.drawn->reached;
+			drawn->unbound = view.drawn->unbound;
+			drawn->ms = view.drawn->ms;
+			view.drawn = std::move(drawn);
 		});
 	}
 

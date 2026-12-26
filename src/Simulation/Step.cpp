@@ -10,6 +10,7 @@
 #include "Utils/Switches.h"
 
 #include <atomic>
+#include <vector>
 
 namespace Simulation
 {
@@ -19,7 +20,8 @@ namespace Simulation
 		Variant g_running = Variant::Lane;  // set once, by Install
 		std::atomic<float> g_frameSeconds{ 0.0f };
 		std::atomic<std::uint64_t> g_textureFlips{ 1 };
-		std::uint64_t g_steps = 0;  // main thread
+		std::uint64_t g_steps = 0;                                       // main thread
+		std::vector<SimulationInterface::StepCallback> g_stepCallbacks;  // main thread
 
 		/** @brief The variant to run: CS_SIM_LANE (off or decoupled), a test override, or the setting. */
 		Variant Choose()
@@ -54,14 +56,9 @@ namespace Simulation
 			++g_steps;
 			// The step's writers are done: the publication seals their records.
 			Publication::Seal(a_game, a_real);
-			if (auto* messaging = SKSE::GetMessagingInterface()) {
-				SimulationStepPublished message;
-				message.decoupled = g_running == Variant::Lane ? 1 : 0;
-				message.step = g_steps;
-				message.seconds = a_game;
-				message.realSeconds = a_real;
-				messaging->Dispatch(kSimulationStepPublished, &message, sizeof(message), nullptr);
-			}
+			const SimulationStep step{ .step = g_steps, .seconds = a_game, .realSeconds = a_real };
+			for (const auto callback : g_stepCallbacks)
+				callback(&step);
 		}
 	}
 
@@ -90,7 +87,7 @@ namespace Simulation
 			[](std::string_view) {
 				if (g_running == Variant::Lane)
 					return Lane::DescribeState();
-				return json{ { "variant", "engine update" }, { "stepping", detail::UpdateStepping() }, { "seconds", FrameSeconds() }, { "steps", NpcGeneration().value } }.dump(1);
+				return json{ { "variant", "engine update" }, { "stepping", detail::UpdateStepping() }, { "seconds", FrameSeconds() }, { "steps", g_steps } }.dump(1);
 			});
 		// The menu can't be reached from a stop at load, so the message names the setting in the file.
 		const RenderGraph::FatalHint hint(fmt::format("To play {} the simulation lane, set \"Mode\" of \"Simulation Lane\" to \"{}\" under \"Advanced\" in Community Shaders' settings file.",
@@ -102,6 +99,18 @@ namespace Simulation
 		// The Havok split first: the lane reads whether it is installed.
 		Physics::Install();
 		Lane::Install();
+	}
+
+	void OnDataLoaded()
+	{
+		SimulationInterface message;
+		message.decoupled = g_running == Variant::Lane ? 1 : 0;
+		message.addStepCallback = [](SimulationInterface::StepCallback a_callback) {
+			if (a_callback)
+				g_stepCallbacks.push_back(a_callback);
+		};
+		if (auto* messaging = SKSE::GetMessagingInterface())
+			messaging->Dispatch(kSimulationInterface, &message, sizeof(message), nullptr);
 	}
 
 	float FrameSeconds() noexcept
