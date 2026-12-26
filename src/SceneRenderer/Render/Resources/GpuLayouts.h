@@ -126,7 +126,7 @@ namespace SceneRenderer::Draws
 	constexpr std::uint32_t kCountTerrainGroupWord = 28;  // group 1 at word 28, group 2 at word 29
 	constexpr std::uint32_t kCountTerrainNearTestedWord = 30;
 	constexpr std::uint32_t kCountTerrainNearWord = 31;
-	// Forward counters. Must also match ForwardSortCS.hlsl.
+	// Forward counters.
 	constexpr std::uint32_t kCountForwardWord = 32;
 	constexpr std::uint32_t kCountForwardTestedWord = 33;
 	constexpr std::uint32_t kCountForwardInViewWord = 34;
@@ -287,8 +287,8 @@ namespace SceneRenderer::Draws
 	{
 		return MainRangeFixed(a_slot) ? DecalCountWord(a_slot) : kCountTerrainGroupWord + (a_slot - kDecalGroups);
 	}
-	// The forward range follows the terrain ranges. BuildDraws appends to a staging half with view depth in firstInstance,
-	// then ForwardSortCS fills the sorted half back to front per state class.
+	// The forward range follows the terrain ranges. BuildDraws appends a decal bucket's draws to its staging half with their sort key,
+	// then ForwardSortCS fills its sorted half.
 	constexpr const char* kForwardSortShader = "SceneRenderer/ForwardSortCS.hlsl";
 	// The refraction range follows the forward halves. It is drawn with one plain indexed indirect draw.
 	// The deferred ranges follow the refraction range, Range0 first (Api/DeferredRanges.h). Each is drawn by plain buckets.

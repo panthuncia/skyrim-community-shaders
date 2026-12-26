@@ -2,13 +2,11 @@
 // buffer declaration and the preprocessed indirect draw.
 
 #include "RenderGraph/BufferRefs.h"
-#include "RenderGraph/ImageImport.h"
 #include "SceneRenderer/Extensions/PassContext.h"
 #include "SceneRenderer/Extensions/SceneResources.h"
 #include "SceneRenderer/Gpu/FrameValues.h"
 #include "SceneRenderer/Render/Epochs/GraphConditions.h"
 #include "SceneRenderer/Render/Internal.h"
-#include "SceneRenderer/Render/Passes/CommandRanges.h"
 #include "SceneRenderer/Render/Passes/DrawHelpers.h"
 
 #include <OpenRenderGraph/Host/HostAccess.h>
@@ -28,14 +26,6 @@ namespace SceneRenderer::Draws
 	{
 		const float eye[3]{ a_eye.x, a_eye.y, a_eye.z };
 		FoldCullEye(a_viewProj.data(), eye, a_out);
-	}
-
-	FrameAnchors::Texture ImportImage(rhi::Device, ID3D11Texture2D* a_texture, const NativeImageInfo& a_image, org::TextureDescription a_desc,
-		const char* a_name)
-	{
-		// Share the image's one graph resource with every other importer, so the graph orders all uses and one tracker follows
-		// its layout.
-		return FrameAnchors::ShareImage(a_texture, a_image, a_desc, a_name ? a_name : "DCLF image");
 	}
 
 	void RegisterPlain(org::RenderGraph& a_graph, org::ResourceIdentifier a_id, std::shared_ptr<org::Resource> a_resource)

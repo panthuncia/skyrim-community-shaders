@@ -63,7 +63,7 @@ namespace SceneRenderer
 			std::vector<std::vector<std::uint32_t>> entryMembers;
 			std::vector<std::uint32_t> entryListed, entryVisible, entryResidue;
 			// CS_DCLF_STATS counters since the last line.
-			std::uint64_t serial = 0, passes = 0, prepareNs = 0, visits = 0, wholePasses = 0;
+			std::uint64_t passes = 0, prepareNs = 0, visits = 0, wholePasses = 0;
 		};
 
 		/** @brief The decode task's state, made on first use. Only the decode task touches it. */
@@ -133,8 +133,6 @@ namespace SceneRenderer
 						Expire(a_decode, frame, event.slot, true);
 					}
 					root.visible = visible;
-					if (visible)
-						root.lastFrame = frame;
 					a_decode.roots.Add(event.slot);
 				} else {
 					// Also for a slot whose object is gone: the event that says so comes once, and the slot's next object starts from it.
@@ -149,8 +147,6 @@ namespace SceneRenderer
 						Expire(a_decode, frame, event.slot, false);
 					}
 					object.visible = visible;
-					if (visible)
-						object.lastFrame = frame;
 					a_decode.objects.Add(event.slot);
 				}
 			}
@@ -610,7 +606,6 @@ namespace SceneRenderer
 			}
 			const EntrySpace* candidates = a_newest.candidates.get();
 			const std::uint32_t entries = candidates ? candidates->Capacity() : 0u;
-			++a_decode.serial;
 			bool everything = VisitChangedObjects(a_decode, tables, full, cut, cutPending);
 			VisitMovedEntries(a_readback, a_decode, a_newest, entries, everything);
 			if (a_readback.objectEntry.size() < objects) {
@@ -628,7 +623,6 @@ namespace SceneRenderer
 				VisitEverything(a_decode, roots, objects, entries);
 			auto* list = new Readback::Writes();
 			list->frame = a_newest.frame;
-			list->full = full;
 			Pass pass{ a_readback, a_decode, tables, rootList, candidates, entries, roots, objects, window, cutPending, full, *list };
 			// Roots first, since objects take their class. Objects next, since entries count their shares.
 			for (const std::uint32_t r : a_decode.roots.list)
@@ -733,12 +727,6 @@ namespace SceneRenderer
 				flags.fetch_or(kFlagAccumulated, std::memory_order_relaxed);
 				a_readback.cellRootsSet.fetch_add(1, std::memory_order_relaxed);
 			}
-		}
-
-		/** @brief Render thread. Frees a decoded batch and its tables. */
-		void Release(Readback::Batch* a_batch)
-		{
-			delete a_batch;
 		}
 
 		// For the fade track's report: armed regions harvested, and those whose copy was not found.
@@ -1138,7 +1126,7 @@ namespace SceneRenderer
 			auto* batch = a_readback.decoded.TakeAll();
 			while (batch) {
 				auto* following = batch->next;
-				Release(batch);
+				delete batch;
 				batch = following;
 			}
 		}
@@ -1256,12 +1244,12 @@ namespace SceneRenderer
 		for (auto& armed : r.armed)
 			armed = {};
 		for (auto* batch : r.pending)
-			Release(batch);
+			delete batch;
 		r.pending.clear();
 		ReleaseDecoded(r);
 		for (auto* batch = cpuVisibility.TakeAll(); batch;) {
 			auto* following = batch->next;
-			Release(batch);
+			delete batch;
 			batch = following;
 		}
 	}

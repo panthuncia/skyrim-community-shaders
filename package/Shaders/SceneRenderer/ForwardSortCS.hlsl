@@ -1,5 +1,5 @@
-// Drawcall Limit Fix. Sorts the forward range back to front. BuildDrawsCS staged each visible forward draw with its sort key in
-// three words. Each thread ranks one staged draw in the engine's blended order and writes it to that rank of the sorted half,
+// Drawcall Limit Fix. Sorts a decal bucket. BuildDrawsCS staged each visible draw with its sort key in three words.
+// Each thread ranks one staged draw in the engine's blended order and writes it to that rank of the sorted half,
 // restoring the three words. Every sorted slot below the count is written exactly once.
 //
 // The engine's order (FUN_1414b39d0) sorts the blended list by view distance, farthest first (FUN_1414e8fc0, stable), and merges
@@ -9,7 +9,7 @@
 // rank of its own, or a sorted slot stays unwritten.
 //
 // The rank is O(n^2) with no cap, reading keys through groupshared memory a tile of 64 at a time. A much larger class would need
-// a radix or bitonic sort with the same contract. Each state class sorts in its own dispatch, so order across classes is the classes'.
+// a radix or bitonic sort with the same contract. Each bucket sorts in its own dispatch, so order across buckets is the buckets'.
 
 // Must match ForwardSortConstants in Main/FrameLayout.h.
 cbuffer ForwardSortConstants : register(b0)
@@ -19,15 +19,9 @@ cbuffer ForwardSortConstants : register(b0)
 	uint StagingBase;     // the staging half's first slot, the sorted half follows Capacity slots on
 	uint Capacity;        // each half's slots
 	uint SequenceStride;  // bytes
-	uint CountOffset;     // with kSortCountOffset, the count word's byte offset in CountIndex
-	uint Options;         // kSortCountOffset, kSortRankInstance
-	uint Padding2;
+	uint CountOffset;     // the count word's byte offset in CountIndex
 }
 
-static const uint kSortCountOffset = 1;   // ForwardSortConstants::kCountOffset
-static const uint kSortRankInstance = 2;  // ForwardSortConstants::kRankInstance, firstInstance is the rank
-
-static const uint kCountForward = 128;     // GpuLayouts.h, kCountForwardWord
 static const uint kObjectWordOffset = 20;  // DrawSequence::objectIndex
 static const uint kInstanceCountOffset = 120;
 static const uint kFirstIndexOffset = 124;  // the DrawIndexed arguments' firstIndex
@@ -85,7 +79,7 @@ groupshared uint sharedFirst[kTile];
 
 [numthreads(64, 1, 1)] void main(uint3 dispatchID : SV_DispatchThreadID, uint3 groupID : SV_GroupID, uint3 threadID : SV_GroupThreadID) {
 	ByteAddressBuffer counts = ResourceDescriptorHeap[CountIndex];
-	const uint count = min(counts.Load((Options & kSortCountOffset) != 0 ? CountOffset : kCountForward), Capacity);
+	const uint count = min(counts.Load(CountOffset), Capacity);
 	if (groupID.x * kTile >= count)
 		return;  // the whole group is past the count, uniform, so before any barrier
 	RWByteAddressBuffer sequences = ResourceDescriptorHeap[SequencesIndex];
@@ -129,17 +123,17 @@ groupshared uint sharedFirst[kTile];
 
 	const uint source = (StagingBase + index) * SequenceStride;
 	const uint target = (StagingBase + Capacity + rank) * SequenceStride;
-	const uint firstInstance = (Options & kSortRankInstance) != 0 ? rank : 0u;
+	// The sorted draw's first instance is its rank, so the bucket's plain draw finds its sequence by its instance.
 	[loop] for (uint word = 0; word + 4 <= SequenceStride; word += 4)
 	{
 #if defined(__spirv__) || defined(DCLF_BOUND_ROWS)
 		const uint value = word == kInstanceCountOffset ? 1u : word == kVertexOffsetOffset ? 0u :
-		                                                   word == kFirstInstanceOffset    ? firstInstance :
+		                                                   word == kFirstInstanceOffset    ? rank :
 		                                                                                     sequences.Load(source + word);
 #else
 		// On D3D12 the word before the draw's arguments carries the first instance too, unless the draw's row addresses are there.
 		const uint value = word == kInstanceCountOffset ? 1u : word == kVertexOffsetOffset                                    ? 0u :
-		                                                   (word == kFirstInstanceOffset || word == kInstanceCountOffset - 8) ? firstInstance :
+		                                                   (word == kFirstInstanceOffset || word == kInstanceCountOffset - 8) ? rank :
 		                                                                                                                        sequences.Load(source + word);
 #endif
 		sequences.Store(target + word, value);

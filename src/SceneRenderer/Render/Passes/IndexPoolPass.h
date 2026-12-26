@@ -19,7 +19,6 @@ namespace SceneRenderer::Draws
 		std::shared_ptr<const IndexPool> pool;
 		std::shared_ptr<const org::LatchBlock> latch;
 		std::uint32_t poolOffset = 0;  // ShadowLatchLayout::PoolOffset
-		IndexPoolConstants constants{};
 	};
 
 	/** @brief Copies this frame's new index pool ranges before draws read the pool. Dispatched from the latch. */
@@ -62,7 +61,7 @@ namespace SceneRenderer::Draws
 		{
 			if (!a_prepared.pool || !a_prepared.latch)
 				return;
-			auto constants = a_prepared.constants;
+			IndexPoolConstants constants{};
 			constants.copiesIndex = a_recording.Index(a_bindings.copies);
 			constants.poolIndex = a_recording.Index(a_bindings.indices);
 			const auto region = a_prepared.latch->At(a_recording.Run());

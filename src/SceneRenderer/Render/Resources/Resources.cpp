@@ -337,7 +337,7 @@ namespace SceneRenderer::Draws
 
 		/** @brief Imports the engine's refraction normals (kREFRACTION_NORMALS), bound as RT0 for group 5 by FUN_1414b4860.
 		 * Without them DCLF draws no refraction. */
-		void ImportRefractionNormals(Resources& a_state, rhi::Device a_device)
+		void ImportRefractionNormals(Resources& a_state)
 		{
 			if (auto* renderer = CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer)) {
 				const auto& normals = renderer->GetRuntimeData().renderTargets[RE::RENDER_TARGET::kREFRACTION_NORMALS];
@@ -354,7 +354,7 @@ namespace SceneRenderer::Draws
 					normalsDesc.channels = 4;
 					normalsDesc.hasRTV = true;
 					normalsDesc.rtvFormat = normalsDesc.format;
-					a_state.refractionNormals = ImportImage(a_device, REX::W32::AsReal(normals.texture), normalsInfo.image, normalsDesc, "DCLF refraction normals");
+					a_state.refractionNormals = FrameAnchors::ShareImage(REX::W32::AsReal(normals.texture), normalsInfo.image, normalsDesc, "DCLF refraction normals");
 					a_state.refractionFormat = a_state.refractionNormals ? rtvDesc.Format : DXGI_FORMAT_UNKNOWN;
 				}
 				if (!a_state.refractionNormals)
@@ -363,7 +363,7 @@ namespace SceneRenderer::Draws
 		}
 
 		/** @brief Imports the engine's screen-space shadow mask (kSHADOW_MASK), which the colour draws read as t14. */
-		void ImportShadowMask(Resources& a_state, rhi::Device a_device)
+		void ImportShadowMask(Resources& a_state)
 		{
 			auto* renderer = CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer);
 			if (!renderer)
@@ -386,7 +386,7 @@ namespace SceneRenderer::Draws
 			// Declared so there is a barrier after the engine's mask draws.
 			maskDesc.hasSRV = true;
 			maskDesc.srvFormat = maskDesc.format;
-			a_state.shadowMask = ImportImage(a_device, REX::W32::AsReal(mask.texture), info.image, maskDesc, "DCLF shadow mask");
+			a_state.shadowMask = FrameAnchors::ShareImage(REX::W32::AsReal(mask.texture), info.image, maskDesc, "DCLF shadow mask");
 		}
 
 		/**
@@ -533,7 +533,7 @@ namespace SceneRenderer
 		auto device = host->Device();
 		auto state = std::make_shared<Resources>();
 		// Targets first, so a setup retried each frame until they import does not remake its buffers and programs.
-		if (!ImportMainTargets(*state, a_capture, device, target, targets))
+		if (!ImportMainTargets(*state, a_capture, target, targets))
 			return false;
 		if (!EnsureSceneBuffers(device)) {
 			logger::error("[DCLF] The face positions buffer has no device address");
@@ -546,8 +546,8 @@ namespace SceneRenderer
 		state->width = target.Width;
 		state->height = target.Height;
 
-		ImportRefractionNormals(*state, device);
-		ImportShadowMask(*state, device);
+		ImportRefractionNormals(*state);
+		ImportShadowMask(*state);
 		state->shadow = shadowEngine->shadow;
 
 		SetUpHzb(*state, device);
@@ -726,7 +726,7 @@ namespace SceneRenderer
 		return true;
 	}
 
-	bool IndirectDraws::Impl::ImportMainTargets(Resources& a_state, const Capture& a_capture, rhi::Device a_device, const D3D11_TEXTURE2D_DESC& a_target,
+	bool IndirectDraws::Impl::ImportMainTargets(Resources& a_state, const Capture& a_capture, const D3D11_TEXTURE2D_DESC& a_target,
 		const TargetFormats& a_targets)
 	{
 		a_state.targetCount = a_targets.colorCount;
@@ -740,7 +740,7 @@ namespace SceneRenderer
 			desc.channels = 4;
 			desc.hasRTV = true;
 			desc.rtvFormat = desc.format;
-			a_state.native[i] = ImportImage(a_device, a_capture.targets[i].get(), info.image, desc, "DCLF native target");
+			a_state.native[i] = FrameAnchors::ShareImage(a_capture.targets[i].get(), info.image, desc, "DCLF native target");
 			if (!a_state.native[i])
 				return NotReady(6, "a main-pass target could not be imported");
 		}
@@ -761,7 +761,7 @@ namespace SceneRenderer
 		depthDesc.dsvFormat = depthDesc.format;
 		depthDesc.hasSRV = true;
 		depthDesc.srvFormat = rhi::helpers::DepthReadFormat(depthDesc.format);
-		a_state.nativeDepth = ImportImage(a_device, a_capture.depth.get(), info.image, depthDesc, "DCLF native depth");
+		a_state.nativeDepth = FrameAnchors::ShareImage(a_capture.depth.get(), info.image, depthDesc, "DCLF native depth");
 		if (!a_state.nativeDepth)
 			return NotReady(11, "the main-pass depth could not be imported");
 		// The near twin target (Terrain Blending's terrain depth) is declared as itself, so its clear and the blend are ordered
@@ -1196,7 +1196,7 @@ namespace SceneRenderer
 		desc.channels = 4;
 		desc.hasRTV = true;
 		desc.rtvFormat = desc.format;
-		auto cube = ImportImage(host->Device(), a_texture, info.image, desc, fmt::format("DCLF {} {}", traits.name, traits.target).c_str());
+		auto cube = FrameAnchors::ShareImage(a_texture, info.image, desc, fmt::format("DCLF {} {}", traits.name, traits.target));
 		if (!cube) {
 			static std::uint32_t logged = 0;
 			if (logged++ < 4)
@@ -1411,7 +1411,7 @@ namespace SceneRenderer
 		desc.srvFormat = rhi::helpers::DepthReadFormat(desc.format);
 		static constexpr const char* kNames[kFirstOcclusionTarget] = { "DCLF shadow maps (ESRAM)", "DCLF shadow maps", "DCLF volumetric shadow maps (ESRAM)" };
 		const char* name = IsOcclusionTarget(a_index) ? Extensions::OcclusionMapOf(a_index - kFirstOcclusionTarget).targetName.c_str() : kNames[a_index];
-		auto imported = ImportImage(host->Device(), a_texture, info.image, desc, name);
+		auto imported = FrameAnchors::ShareImage(a_texture, info.image, desc, name);
 		if (!imported)
 			return ShadowNotReady(5, "the shadow map could not be imported (not in the general layout?)");
 		adopt(std::move(imported), info.image.arrayLayers);

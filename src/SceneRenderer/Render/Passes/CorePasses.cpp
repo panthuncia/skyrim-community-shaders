@@ -17,11 +17,10 @@ namespace SceneRenderer::Draws
 {
 	namespace
 	{
-		/** @brief diag.*: the observers' passes at Point, appended in the epoch's place. */
-		template <DCLF::Diagnostics::MainGraphPasses::Point Point>
+		/** @brief diag.*: the observers' passes, appended in the epoch's place. */
 		void EmitDiagnostics(const Api::PassContext& a_context, Api::PassOut& a_out)
 		{
-			DCLF::Diagnostics::Notify(DCLF::Diagnostics::MainGraphPasses{ Point, a_context.Main(), a_context.epoch, a_out.Descs() });
+			DCLF::Diagnostics::Notify(DCLF::Diagnostics::MainGraphPasses{ a_context.Main(), a_context.epoch, a_out.Descs() });
 		}
 
 		/** @brief diag.object-picture: the diagnostics' object picture, when Diagnostics installed it. */
@@ -129,28 +128,7 @@ namespace SceneRenderer::Draws
 			return resources->sort ? MakeSortSequencesPass(resources, a_context.segment) : nullptr;
 		}
 
-		// The forward sort after the colour build. The forward epoch draws it.
-		std::shared_ptr<org::RenderPass> ForwardSort(const Api::PassContext& a_context)
-		{
-			const auto& resources = a_context.Main();
-			// The CPU sorts the forward draws, so only the decal buckets are left for this pass.
-			return MakeForwardSortPass(resources->sequences, { nullptr, resources->classCounts }, [main = resources](const org::PassPrepareContext& a_preparation) {
-				const auto frame = CurrentFrame(a_preparation, RenderGraphRuntime::Segment::MainOpaque);
-				if (!frame || !BuildsDraws(a_preparation, *main, RenderGraphRuntime::Segment::MainOpaque))
-					return ForwardSortSource{};
-				ForwardSortSource source{ main->forwardSort };
-				constexpr auto kWord = static_cast<std::uint32_t>(sizeof(std::uint32_t));
-				// The decal buckets' pairs, keyed by engine ordinal and ranked into firstInstance for the plain draw.
-				if (frame->classPlan)
-					for (std::size_t b = 0; b < frame->classPlan->decals.size(); ++b) {
-						const auto& bucket = frame->classPlan->decals[b];
-						source.ranges.push_back({ bucket.first, bucket.capacity, frame->classPlan->DecalCountWord(b) * kWord, ForwardSortConstants::kRankInstance });
-					}
-				return source;
-			});
-		}
-
-		using DiagPoint = DCLF::Diagnostics::MainGraphPasses::Point;
+		std::shared_ptr<org::RenderPass> DecalSort(const Api::PassContext& a_context) { return MakeDecalSortPass(a_context.Main()); }
 
 		constexpr Api::PassDef kCorePasses[] = {
 			// The frame values' scatter, first in the shadow and depth epochs. The frame's first committed one copies.
@@ -168,12 +146,10 @@ namespace SceneRenderer::Draws
 			{ .key = "core.z.visibility-readback", .passName = "cs.dclf.z.visibility-readback", .kind = PassKind::Copy, .make = &VisibilityEventsCopy },
 			{ .key = "core.sort-scan", .passName = "cs.dclf.sort-scan", .make = &SortScan },
 			{ .key = "core.sort-scatter", .passName = "cs.dclf.sort-scatter", .make = &SortScatter },
-			{ .key = "core.forward-sort", .passName = "cs.dclf.forward-sort", .make = &ForwardSort },
+			{ .key = "core.forward-sort", .passName = "cs.dclf.forward-sort", .make = &DecalSort },
 			// The diagnostics' anchors.
-			{ .key = "diag.before-colour", .emit = &EmitDiagnostics<DiagPoint::kBeforeColour> },
-			{ .key = "diag.after-colour", .emit = &EmitDiagnostics<DiagPoint::kAfterColour> },
+			{ .key = "diag.after-colour", .emit = &EmitDiagnostics },
 			{ .key = "diag.object-picture", .emit = &EmitObjectPicture },
-			{ .key = "diag.after-depth", .emit = &EmitDiagnostics<DiagPoint::kAfterDepth> },
 		};
 	}
 

@@ -64,7 +64,6 @@
 #include "SceneRenderer/Render/CameraCuts.h"
 #include "SceneRenderer/Render/Epochs/GraphConditions.h"
 #include "SceneRenderer/Render/FrameTicket.h"
-#include "SceneRenderer/Render/Passes/CommandRanges.h"
 #include "SceneRenderer/Runtime/SceneScheduler.h"
 #include "SceneRenderer/Shading/MaterialSources.h"
 #include "SceneRenderer/Shading/MaterialWrites.h"
@@ -111,11 +110,8 @@ namespace
 		return SceneRenderer::Engine::Supported();
 	}
 
-	// The render graph's frame and native frame call DCLF, and DCLF's draws call GpuCounters, through these, set before any frame runs.
+	// The render graph's frame and native frame call DCLF through these, set before any frame runs.
 	[[maybe_unused]] const bool clientHooksSet = [] {
-		SceneRenderer::Draws::CommandRanges::hooks = { .active = &GpuCounters::CommandBufferRangesActive,
-			.push = &GpuCounters::PushCommandBufferRange,
-			.pop = &GpuCounters::PopCommandBufferRange };
 		RenderGraph::Frame::Driver::wantsWideBackground = [] {
 			return globals::features::drawcallLimitFix.loaded && globals::features::drawcallLimitFix.WantsWideBackground();
 		};

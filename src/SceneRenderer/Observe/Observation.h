@@ -25,6 +25,6 @@ namespace DCLF::Diagnostics
 	/** @brief The run's observation, read from the switches on first use. */
 	const Observation& Observe();
 
-	/** @brief Parity checks run every 60 frames or passes, each at its own offset so their rebuilds do not share a frame. */
-	constexpr bool ParityDue(std::uint64_t a_serial, std::uint32_t a_offset = 0) { return a_serial % 60 == a_offset; }
+	/** @brief Parity checks run every 60 frames or passes. */
+	constexpr bool ParityDue(std::uint64_t a_serial) { return a_serial % 60 == 0; }
 }

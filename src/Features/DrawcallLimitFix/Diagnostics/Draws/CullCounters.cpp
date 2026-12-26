@@ -195,7 +195,7 @@ namespace DCLF::Diagnostics
 	void AppendCullCounterPass(const MainGraphPasses& a_passes)
 	{
 		const auto& resources = a_passes.resources;
-		if (a_passes.point != MainGraphPasses::kAfterColour || !resources->count)
+		if (!resources->count)
 			return;
 		// The colour shape's culling latch is at its slot region's start.
 		auto pass = Draws::MakeCounterReadbackPass(Draws::CullCounterView::kColour, { resources->count }, [](const org::PassPrepareContext& a_preparation) {

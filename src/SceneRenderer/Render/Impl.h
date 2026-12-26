@@ -381,7 +381,7 @@ namespace SceneRenderer
 
 		bool Setup(const Draws::Capture& a_capture, bool a_depthOnly = false);
 		bool CreateMainBuffers(Resources& a_state, org::GraphHost& a_host, rhi::Device a_device);
-		bool ImportMainTargets(Resources& a_state, const Draws::Capture& a_capture, rhi::Device a_device, const D3D11_TEXTURE2D_DESC& a_target,
+		bool ImportMainTargets(Resources& a_state, const Draws::Capture& a_capture, const D3D11_TEXTURE2D_DESC& a_target,
 			const TargetFormats& a_targets);
 	};
 }
