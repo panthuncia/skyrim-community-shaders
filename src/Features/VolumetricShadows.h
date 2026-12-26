@@ -59,9 +59,6 @@ public:
 	/** @brief Installs the hook that sizes the engine's volumetric lighting shadow maps. */
 	virtual void PostPostLoad() override;
 
-	/** @brief Checks the passes' engine shadow maps before their anchor runs. */
-	virtual void EarlyPrepass() override;
-
 private:
 	/**
 	 * @brief Writes the engine's focus target limit: its saved value with focus shadows on, 0 with them off. Takes effect in the next

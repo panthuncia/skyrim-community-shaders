@@ -87,7 +87,6 @@ LightLimitFix::LocalShadowData EngineLocalShadowAt(uint a_index)
 	// LocalShadowData is 112 bytes: a float4x4 and three float4.
 	return OrgLatch_EngineLocalShadow.Load<LightLimitFix::LocalShadowData>(OrgOffset_EngineLocalShadow + 112 * a_index);
 }
-#	define VOLUMETRIC_FOG_ENGINE_LOCAL_SHADOW(i) EngineLocalShadowAt(i)
 #endif
 #if defined(PHYSICAL_SKY)
 #	include "PhysicalSky/Common.hlsli"
@@ -226,7 +225,7 @@ float2 FixupHistoryUV(float2 uv, float previousCellDepth, out bool validHistory)
 		// This decorrelates the jitter pattern across voxels, preventing coherent temporal artifacts
 		uint3 Rand32Bits = Random::Rand4DPCG32(int4(dispatchID.xyz, VolumetricFogStateFrameIndexMod8 + 8 * sampleIndex)).xyz;
 		float3 Rand3D = (float3(Rand32Bits) / float(uint(0xffffffff))) * 2.0f - 1.0f;
-		float3 cellOffset = VolumetricFogFrameJitterOffsets[sampleIndex].xyz + VolumetricFogSampleJitterMultiplier * Rand3D;
+		float3 cellOffset = VolumetricFog.FrameJitterOffsets[sampleIndex].xyz + VolumetricFogSampleJitterMultiplier * Rand3D;
 
 		scatteringAndExtinction += ComputeLightScattering(dispatchID, cellOffset);
 	}
@@ -237,7 +236,7 @@ float2 FixupHistoryUV(float2 uv, float previousCellDepth, out bool validHistory)
 		float4 history = LightScatteringHistory.SampleLevel(LinearSampler, historyUV, 0);
 		// A texel that is not finite or is too large is not history. It can only be memory no pass wrote, and the blend
 		// would keep it for thousands of frames. HistoryParameters.w turns this check off for CS_ORG_FOG_DEBUG 9 and 10.
-		const bool usable = (all(isfinite(history)) && all(abs(history) <= kMaxHistoryValue)) || VolumetricFogHistoryParameters.w > 0.5f;
+		const bool usable = (all(isfinite(history)) && all(abs(history) <= kMaxHistoryValue)) || VolumetricFog.HistoryParameters.w > 0.5f;
 		// Sanitize history to prevent NaN/Inf propagation in the temporal chain. An unusable texel then has weight 0.
 		history = MakePositiveFinite(history);
 		scatteringAndExtinction = lerp(scatteringAndExtinction, history, usable ? historyAlpha : 0.0f);

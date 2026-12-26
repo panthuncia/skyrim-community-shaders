@@ -28,7 +28,6 @@ std::uint32_t ExponentialHeightFogPasses::Debug()
 #include <rhi_interop_vulkan.h>
 
 #include "Deferred.h"
-#include "EnginePorts/Targets/TargetRef.h"
 #include "EnginePorts/Tripwire/Tripwire.h"
 #include "Features/CloudShadows.h"
 #include "Features/CloudShadows/CloudShadowsPasses.h"
@@ -51,6 +50,7 @@ std::uint32_t ExponentialHeightFogPasses::Debug()
 #include "Globals.h"
 #include "RenderGraph/AnchorPasses.h"
 #include "RenderGraph/ComputeProgram.h"
+#include "RenderGraph/DepthViewSource.h"
 #include "RenderGraph/Frame/Declare.h"
 #include "RenderGraph/Frame/Observed.h"
 #include "RenderGraph/Frame/TemporalHistory.h"
@@ -586,33 +586,10 @@ namespace
 		return {};
 	}
 
-	/** @brief The engine's depth-stencil import when it is one of the engine's, else its own. */
-	Source ImportDepthView(ID3D11ShaderResourceView* a_view, const char* a_id)
+	/** @brief One of the engine's shadow maps, bound with every slice. */
+	Source ShadowMap(ID3D11ShaderResourceView* a_view, const char* a_id)
 	{
-		if (!a_view)
-			return {};
-		winrt::com_ptr<ID3D11Resource> resource;
-		a_view->GetResource(resource.put());
-		auto texture = resource.try_as<ID3D11Texture2D>();
-		if (!texture)
-			return {};
-		D3D11_SHADER_RESOURCE_VIEW_DESC viewDesc{};
-		a_view->GetDesc(&viewDesc);
-		const bool wholeArray = viewDesc.ViewDimension == D3D11_SRV_DIMENSION_TEXTURE2DARRAY;
-		// An engine field handle names its target. Identify takes handles only, so the view is asked first, then its texture.
-		namespace Targets = RenderGraph::Engine::Targets;
-		using RenderGraph::Engine::Tripwire::IsHandle;
-		std::optional<Targets::TargetRef> target;
-		if (IsHandle(a_view))
-			target = Targets::Identify(static_cast<const ID3D11View*>(a_view));
-		if (!target && IsHandle(texture.get()))
-			target = Targets::Identify(static_cast<const ID3D11Resource*>(texture.get()));
-		if (target && target->kind == Targets::Kind::Depth)
-			return { FrameAnchors::EngineTexture(FrameAnchors::Depth(target->index)), {}, wholeArray };
-		RE::BSGraphics::DepthStencilData imported{};
-		imported.texture = REX::W32::AsW32(texture.get());
-		imported.depthSRV = REX::W32::AsW32(a_view);
-		return { FrameAnchors::ImportTexture(a_id, { .depth = &imported }), {}, wholeArray };
+		return { RenderGraph::DepthViewSource::Of(a_view).Resolve(a_id), {}, true };
 	}
 
 	/** @brief As Util::GetCurrentSceneDepthSRV(true). */
@@ -1117,7 +1094,7 @@ bool ExponentialHeightFogPasses::Prepass()
 	const auto shadow = Deferred::LatchDirectionalShadow();
 	data.directionalShadow = shadow.light;
 	if (shadow.map) {
-		seen.inputs[kDirectionalShadowMap] = ImportDepthView(shadow.map, "cs.exp-height-fog.directional-shadow-map");
+		seen.inputs[kDirectionalShadowMap] = ShadowMap(shadow.map, "cs.exp-height-fog.directional-shadow-map");
 		if (!seen.inputs[kDirectionalShadowMap])
 			Fatal("the directional shadow map cannot be imported");
 		inputs.directionalShadow = true;
@@ -1166,7 +1143,7 @@ bool ExponentialHeightFogPasses::Prepass()
 			inputs.localShadows = true;
 		}
 		if (auto* view = fog.BuildEngineLocalShadowData(data.engineShadows)) {
-			seen.inputs[kEngineShadowMaps] = ImportDepthView(view, "cs.exp-height-fog.engine-shadow-maps");
+			seen.inputs[kEngineShadowMaps] = ShadowMap(view, "cs.exp-height-fog.engine-shadow-maps");
 			if (!seen.inputs[kEngineShadowMaps])
 				Fatal("the engine's shadow maps cannot be imported");
 			inputs.engineLocalShadows = true;

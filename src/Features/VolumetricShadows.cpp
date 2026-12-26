@@ -41,8 +41,6 @@ void VolumetricShadows::SetupResources()
 void VolumetricShadows::OnShadowMaskDraw(ID3D11ShaderResourceView* a_shadowMap)
 {
 	sharedShadowMapWritten = a_shadowMap && globals::state->HasDirectionalShadows();
-	if (sharedShadowMapWritten)
-		VolumetricShadowsPasses::Get().CheckShadowMaskInput(a_shadowMap);
 }
 
 void VolumetricShadows::DrawDebugSection()
@@ -112,11 +110,6 @@ struct CreateDepthStencil_VolumetricLighting
 	}
 	static inline REL::Relocation<decltype(thunk)> func;
 };
-
-void VolumetricShadows::EarlyPrepass()
-{
-	VolumetricShadowsPasses::Get().UpdateImports();
-}
 
 void VolumetricShadows::PostPostLoad()
 {
