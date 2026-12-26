@@ -266,7 +266,6 @@ namespace SceneRenderer::Draws
 				views.Set(constants, constants.classCountsIndex, a_bindings.classCounts);
 			if (now == RenderGraphRuntime::Segment::MainOpaque && a_bindings.objectGates.layout)
 				views.Set(constants, constants.objectGatesIndex, a_bindings.objectGates);
-			// The forward family draws on the CPU, so its ranges stay empty: forwardCapacity and refractionCapacity are 0.
 			if (now == RenderGraphRuntime::Segment::MainOpaque && resources->pool)
 				views.Set(constants, constants.poolFirstsIndex, a_bindings.poolFirsts);
 			return prepared;

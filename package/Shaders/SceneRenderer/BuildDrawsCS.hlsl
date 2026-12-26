@@ -624,7 +624,7 @@ static const uint kSetClassShift = 16;
 static const uint kSetClassIndexMask = 0xFFFFu;
 static const uint kNoSetClass = 0xFFFFFFFFu;
 static const uint kClassRangeMain = 0;
-static const uint kClassRanges = 7;
+static const uint kClassRanges = 6;
 static const uint kClassHeaderBytes = 32;  // GpuLayouts.h, kClassHeaderWords
 static const uint kClassBytes = 64;        // kClassWords words
 

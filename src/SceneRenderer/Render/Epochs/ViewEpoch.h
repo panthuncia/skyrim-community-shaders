@@ -71,7 +71,7 @@ namespace SceneRenderer::Draws
 		ViewKind kind;
 		std::uint32_t faces;
 		bool trees;        // draw families drawn per face, such as tree LOD
-		bool forwardPart;  // a forward range, sorted by the depth epoch and drawn after the buckets by the colour epoch
+		bool forwardPart;  // the view's blended draws, sorted by the CPU pipeline and drawn after the buckets
 		bool depthPass;    // depth epoch draws depth pipelines into the main depth, colour epoch then the colour ones
 		std::uint32_t viewBits;
 		std::array<std::uint32_t, 2> epochs;  // depth or only epoch, then colour, kNoEpoch for none
