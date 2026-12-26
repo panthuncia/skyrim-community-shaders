@@ -73,7 +73,7 @@ namespace
 	bool InInteriorSunCell()
 	{
 		const auto* tes = globals::game::tes;
-		return globals::features::interiorSun.loaded && tes && InteriorSun::IsInteriorWithSun(tes->interiorCell);
+		return globals::features::interiorSun.loaded && tes && InteriorSun::CellHasSun(tes->interiorCell);
 	}
 
 	/** @brief Largest radiance the main render target can hold; the procedural sun is encoded below it for alpha blending. */
@@ -295,7 +295,7 @@ Effects11::PerFrame Effects11::GetCommonBufferData()
 
 	const auto& frame = FrameBlock();
 	const auto* sunCell = Snapshot::CurrentBlock<InteriorSun::Block>();
-	const bool interiorSun = globals::features::interiorSun.loaded && sunCell && InteriorSun::IsInteriorWithSun(sunCell->interior, sunCell->cellHasSun);
+	const bool interiorSun = globals::features::interiorSun.loaded && sunCell && sunCell->cellHasSun;
 	data.GameVolumetricRaysDisableDithering = !interiorSun && settingManager.GetValue<bool>("DisableGameDithering", "GAMEVOLUMETRICRAYS");
 	// Interiors light VL from the lighting template, which the sunlight grade never touched
 	data.GameVolumetricRaysLightScale = Util::IsInterior() ? float3{ 1.0f, 1.0f, 1.0f } : frame.directLightingUngradeScale;

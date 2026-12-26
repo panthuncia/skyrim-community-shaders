@@ -77,7 +77,7 @@ public:
 	/** @brief The absolute cells whose LAND data finished uploading since the last call. */
 	std::vector<std::pair<int32_t, int32_t>> TakeUploadedCells();
 
-	/// The constants: LodTerrain in ExtendedMaterialsLodTerrain.hlsli, and the bindless builds' rows of LodTerrainConstants.
+	/// The constants: the rows of LodTerrainConstants in ExtendedMaterialsLodTerrain.hlsli.
 	struct alignas(16) WindowCB
 	{
 		float4 Window;  // xy: window corner (absolute world units), z: 1 when the window holds data, w: 1 to height-blend layers

@@ -1,7 +1,6 @@
 #include "VolumetricLighting.h"
 
 #include "I18n/I18n.h"
-#include "InteriorSun.h"
 #include "Utils/ThreadSide.h"
 
 #define I18N_KEY_PREFIX "feature.volumetric_lighting."
@@ -158,7 +157,7 @@ VolumetricLighting::TextureSize VolumetricLighting::VolumeSizeFor(const int32_t 
 bool VolumetricLighting::NativeEnabled(bool a_interior, bool a_cellHasSun) const
 {
 	ThreadSide::ExpectGame("Volumetric Lighting's native on/off");
-	return a_interior ? settings.InteriorEnabled.Adopted() && InteriorSun::IsInteriorWithSun(true, a_cellHasSun) : settings.ExteriorEnabled.Adopted();
+	return a_interior ? settings.InteriorEnabled.Adopted() && a_cellHasSun : settings.ExteriorEnabled.Adopted();
 }
 
 #undef I18N_KEY_PREFIX

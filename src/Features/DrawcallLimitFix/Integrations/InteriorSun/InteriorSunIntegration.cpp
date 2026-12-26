@@ -83,7 +83,7 @@ namespace DCLF::Integrations::InteriorSun
 		Extensions::CasterCulling CullCasters()
 		{
 			const auto* block = Snapshot::CurrentBlock<::InteriorSun::Block>();
-			const bool sunlit = block && ::InteriorSun::IsInteriorWithSun(block->interior, block->cellHasSun);
+			const bool sunlit = block && block->cellHasSun;
 			return { .ready = sunlit, .unculled = sunlit && block->unculledCasters };
 		}
 

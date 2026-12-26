@@ -2,7 +2,6 @@
 
 #include <memory>
 #include <unordered_map>
-#include <unordered_set>
 #include <vector>
 
 #include "LandCell.h"
@@ -60,8 +59,8 @@ public:
 		Wait,        // it stays requested
 	};
 
-	/** @brief What `page` holds. a_landDrawn says whether the frame's land draws ran. */
-	GraphBake GraphBakeOf(TerrainVT& terrainVT, const TerrainVT::Page& page, bool a_landDrawn) const;
+	/** @brief What `page` holds. */
+	GraphBake GraphBakeOf(TerrainVT& terrainVT, const TerrainVT::Page& page) const;
 
 	/** @brief The cells of the TES grid that are attached and have land, or that hide some of it. Game state, read at the capture point. */
 	static std::vector<LandCell> LandCells();
@@ -75,8 +74,8 @@ private:
 	/** @brief Marks the pages over each quad stale that a_now and a_before do not hold at the same version. */
 	static void MarkChanged(TerrainVT& terrainVT, const QuadVersions& a_before, const QuadVersions& a_now);
 
-	/** @brief False when a loaded quad that the game does not hide lies under the page and has no draw (`drawnQuads`, CellKey of quad indices). */
-	bool PassesCoverPage(const TerrainVT::Page& page, const std::unordered_set<uint32_t>& drawnQuads) const;
+	/** @brief False when a loaded quad that the game does not hide lies under the page and has no draw (graphQuads). */
+	bool QuadsCoverPage(const TerrainVT::Page& page) const;
 
 	static uint32_t CellKey(int32_t x, int32_t y) { return (static_cast<uint32_t>(x) & 0xFFFF) | (static_cast<uint32_t>(y) << 16); }
 
@@ -86,7 +85,6 @@ private:
 
 	/// The drawn quads.
 	QuadVersions graphQuads;
-	std::unordered_set<uint32_t> graphQuadKeys;
 	/// The quads with seams, and their list's serial.
 	QuadVersions seamQuads;
 	uint64_t seamSerial = 0;
