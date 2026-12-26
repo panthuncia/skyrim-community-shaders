@@ -16,12 +16,7 @@ namespace DCLF::Integrations::ExponentialHeightFog
 		bool Reads()
 		{
 			// CS_ORG_FOG_DEBUG=2: the scene renderer's draws get no volume.
-			if (ExponentialHeightFogPasses::Debug() == 2)
-				return false;
-			const auto& fog = globals::features::exponentialHeightFog;
-			const auto& settings = fog.settings;
-			return fog.loaded && settings.enabled && settings.volumetricFogEnabled && settings.volumetricFogExtinctionScale > 0.0f &&
-			       ExponentialHeightFogPasses::Get().Readable();
+			return ExponentialHeightFogPasses::Debug() != 2 && ExponentialHeightFogPasses::Get().Readable();
 		}
 
 		std::string_view LightScatteringId() { return Reads() ? ExponentialHeightFogPasses::kNearIntegratedId : std::string_view{}; }

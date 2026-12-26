@@ -16,7 +16,7 @@ namespace DCLF::Integrations::TerrainShadows
 		std::string_view ShadowHeightId()
 		{
 			const auto& terrainShadows = globals::features::terrainShadows;
-			return terrainShadows.loaded && terrainShadows.settings.EnableTerrainShadow && TerrainShadowsPasses::Get().HasHeightmap() ?
+			return terrainShadows.loaded && terrainShadows.settings.EnableTerrainShadow.Adopted() && TerrainShadowsPasses::Get().HasHeightmap() ?
 			           TerrainShadowsPasses::kShadowHeightId :
 			           std::string_view{};
 		}
