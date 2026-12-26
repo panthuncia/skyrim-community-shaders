@@ -26,7 +26,6 @@
 #include "PhysicalSky/MoonTexture.h"
 #include "PostProcessing/ColorSpace.h"
 #include "PostProcessingMode.h"
-#include "RenderGraph/Frame/Variables.h"
 #include "SkySync.h"
 #if !defined(CS_RELEASE_PROFILE)
 #	include "Testing/Testing.h"
@@ -627,15 +626,12 @@ void PhysicalSky::Reset()
 		return;
 	}
 
-	// texDim is the size of the screen targets the passes address their pixels against, frameDim the render area in them. Native
-	// mode's world targets are the render size, so the two are the same there.
-	float2 res{ static_cast<float>(frame->screenWidth), static_cast<float>(frame->screenHeight) };
-	float2 dynres = Util::RenderSize();
+	// texDim is the size of the screen targets the passes address their pixels against, frameDim the render area in them. The
+	// world's targets are the render size, so the two are the same.
+	float2 res = Util::RenderSize();
 	// Before the first render size is adopted, the whole screen.
-	if (!dynres.x || !dynres.y)
-		dynres = res;
-	if (RenderGraph::Frame::Vars::WorldAtRender())
-		res = dynres;
+	if (!res.x || !res.y)
+		res = { static_cast<float>(frame->screenWidth), static_cast<float>(frame->screenHeight) };
 
 	const auto masserDir = skyBlock.rawDirections[static_cast<int>(SkySync::Caster::Masser)];
 	const auto secundaDir = skyBlock.rawDirections[static_cast<int>(SkySync::Caster::Secunda)];
@@ -670,8 +666,8 @@ void PhysicalSky::Reset()
 	cbData = {
 		.texDim = res,
 		.rcpTexDim = float2(1.0f) / res,
-		.frameDim = dynres,
-		.rcpFrameDim = float2(1.0f) / dynres,
+		.frameDim = res,
+		.rcpFrameDim = float2(1.0f) / res,
 		.sunDir = { sunDir.x, sunDir.y, sunDir.z },
 		.sunlightColor = sRGBToWorkingGamut(settings.sunlightColor),
 		.trMix = settings.trMix,

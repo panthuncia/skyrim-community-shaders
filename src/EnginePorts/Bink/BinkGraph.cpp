@@ -66,7 +66,6 @@ namespace RenderGraph::Engine::Bink
 
 #include "Globals.h"
 #include "EnginePorts/Bink/Bink.h"
-#include "EnginePorts/Engine.h"
 #include "EnginePorts/UiTargets.h"
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/Frame/Declare.h"
@@ -532,7 +531,7 @@ namespace RenderGraph::Engine::Bink::Graph
 	void Setup()
 	{
 		auto& state = Get();
-		if (!Engine::GraphMode() || state.setUp)
+		if (state.setUp)
 			return;
 		auto* host = RenderGraphRuntime::Get().Host();
 		if (!host || !RenderGraphRuntime::Get().IsActive() || !CS_ENGINE_READ(Renderer, Other, globals::game::renderer))

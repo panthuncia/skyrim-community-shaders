@@ -10,7 +10,6 @@
 #include "EnginePorts/CodeCheck.h"
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/FrameAnchors.h"
-#include "RenderGraph/Native/Native.h"
 #include "Scheduling/EngineTrace.h"
 #include "Snapshot/SideEffects.h"
 #include "Testing/Testing.h"
@@ -783,10 +782,6 @@ namespace Simulation::Lane
 				const auto cpus = ::GetProcessAffinityMask(::GetCurrentProcess(), &processMask, &systemMask) ? std::popcount(static_cast<std::uint64_t>(processMask)) : 0;
 				if (cpus < kMinCpus) {
 					logger::info("[Lane] tail: {} CPUs (fewer than {}); the lane step is joined inside the lane pass", cpus, kMinCpus);
-					return false;
-				}
-				if (!RenderGraph::Engine::Native::Requested()) {
-					logger::info("[Lane] tail: not native; the lane step is joined inside the lane pass (the engine's render reads what lists 5-7 write)");
 					return false;
 				}
 				namespace Check = RenderGraph::Engine::CodeCheck;

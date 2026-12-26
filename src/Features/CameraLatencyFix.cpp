@@ -5,7 +5,6 @@
 #include "Features/CameraLatencyFix/UpdateChain.h"
 #include "I18n/I18n.h"
 #include "Input/InputThread.h"
-#include "RenderGraph/Native/Native.h"
 #include "Utils/DebugSection.h"
 #include "Utils/UI.h"
 
@@ -37,11 +36,7 @@ void CameraLatencyFix::DrawSettings()
 							  "a move already uses it. Saves one game update of look and control latency in every renderer. Always on while Late Look is on."));
 	}
 
-	const bool native = RenderGraph::Engine::Native::Requested();
-	{
-		auto _ = Util::DisableGuard(!native);
-		Util::Checkbox(T(TKEY("late_look"), "Late Look"), settings.LateLook);
-	}
+	Util::Checkbox(T(TKEY("late_look"), "Late Look"), settings.LateLook);
 	if (auto _tt = Util::HoverTooltipWrapper()) {
 		ImGui::Text("%s", T(TKEY("late_look_tooltip"),
 							  "Native renderer only. Community Shaders turns the camera by your mouse and gamepad itself, with the game's sensitivity "
@@ -50,7 +45,7 @@ void CameraLatencyFix::DrawSettings()
 	}
 	{
 		const bool tdm = CameraLatency::LateLook::TrueDirectionalMovementLoaded();
-		auto _ = Util::DisableGuard(!native || !settings.LateLook || tdm);
+		auto _ = Util::DisableGuard(!settings.LateLook || tdm);
 		bool unlock = settings.UnlockThirdPersonYaw || tdm;
 		if (ImGui::Checkbox(T(TKEY("unlock_third_person_yaw"), "Free Third-Person Camera"), &unlock) && !tdm)
 			settings.UnlockThirdPersonYaw = unlock;
@@ -61,10 +56,7 @@ void CameraLatencyFix::DrawSettings()
 							  "character, as the game does while you stand with your weapon sheathed. Always on while True Directional Movement "
 							  "is installed, which turns the character toward where it moves."));
 	}
-	{
-		auto _ = Util::DisableGuard(!native);
-		Util::Checkbox(T(TKEY("raw_input"), "Read the Mouse With Raw Input"), settings.RawInput);
-	}
+	Util::Checkbox(T(TKEY("raw_input"), "Read the Mouse With Raw Input"), settings.RawInput);
 	if (auto _tt = Util::HoverTooltipWrapper()) {
 		ImGui::Text("%s", T(TKEY("raw_input_tooltip"),
 							  "Native renderer only. Community Shaders reads the mouse and gamepad on its own thread. On: the mouse comes from Windows "
@@ -81,10 +73,6 @@ void CameraLatencyFix::DrawDebugSection()
 		return;
 	const auto chain = CameraLatency::UpdateChain::GetStats();
 	ImGui::Text(T(TKEY("debug_early_poll"), "Early polls: %llu, Poll controls jobs skipped: %llu, polled: %llu"), chain.earlyPolls, chain.jobSkips, chain.jobPolls);
-	if (!RenderGraph::Engine::Native::Requested()) {
-		ImGui::Text("%s", T(TKEY("debug_late_look_native_only"), "Late look runs with the native renderer only."));
-		return;
-	}
 	const auto input = Input::Thread::GetStats();
 	const char* source = T(TKEY("debug_input_source_none"), "not running");
 	if (input.source == Input::Thread::Source::RawInput)
@@ -123,12 +111,9 @@ void CameraLatencyFix::PostPostLoad()
 		logger::info("[CameraLatencyFix] VR: not installed");
 		return;
 	}
-	const bool native = RenderGraph::Engine::Native::Requested();
 	CameraLatency::UpdateChain::Install();
-	if (native) {
-		CameraLatency::InputTap::Install();
-		CameraLatency::LateLook::Install();
-	}
+	CameraLatency::InputTap::Install();
+	CameraLatency::LateLook::Install();
 }
 
 void CameraLatencyFix::SaveSettings(json& o_json)

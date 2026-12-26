@@ -1,5 +1,4 @@
 #include "RenderGraph/UndeclaredAccess.h"
-#include "EnginePorts/Engine.h"
 
 #include <mutex>
 #include <set>
@@ -243,8 +242,7 @@ namespace RenderGraph::UndeclaredAccess
 #if defined(CS_RELEASE_PROFILE)
 		return false;
 #else
-		static const bool on = Engine::GraphMode();
-		return on;
+		return true;
 #endif
 	}
 

@@ -861,13 +861,13 @@ namespace RenderGraph::Engine::Native::RenderThread
 
 	void InstallFrameCamera()
 	{
-		if (Native::Requested() && !globals::features::upscaling.loaded)
+		if (!globals::features::upscaling.loaded)
 			stl::write_thunk_call<FrameJitter>(Util::VersionedRelocation::RendererBeginJitterCall());
 	}
 
 	void InstallHooks()
 	{
-		if (REL::Module::IsVR() || !Native::Requested() || !Util::Runtime::Gate("native render thread", Util::Runtime::kAll))
+		if (REL::Module::IsVR() || !Util::Runtime::Gate("native render thread", Util::Runtime::kAll))
 			return;
 		stl::detour_thunk<DrawFrame>(REL::RelocationID(35556, 36555));
 		stl::detour_thunk<SetActive>(REL::RelocationID(35598, 36606));

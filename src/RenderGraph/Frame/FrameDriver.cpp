@@ -182,12 +182,6 @@ namespace RenderGraph::Frame::Driver
 				return snapshot->kind == Snapshot::FrameKind::World ? Kind::World : Kind::MainMenu;
 			}
 			const bool opened = !std::exchange(a_state.frozen, true);
-			if (!Engine::GraphMode()) {
-				// The engine draws and keeps the background itself, once.
-				a_capture = opened && snapshot->worldLoaded;
-				a_state.frozen = !opened || snapshot->worldLoaded;
-				return Kind::FrozenWorld;
-			}
 			auto& background = PostChain::MenuBackground();
 			if (opened)
 				background.Request();
@@ -210,7 +204,7 @@ namespace RenderGraph::Frame::Driver
 		static bool thunk(RE::UI* a_ui)
 		{
 			const bool live = func(a_ui);
-			if (!Engine::GraphMode() || t_freezesFrame != FrameClock::BeginFrame())
+			if (t_freezesFrame != FrameClock::BeginFrame())
 				return live;
 			if (live != t_freezes && Get().freezeChanges.fetch_add(1, std::memory_order_relaxed) < 8)
 				logger::info("[ORG] frame: the menu stack's freeze flag changed after frame {}'s snapshot ({} -> {}); the frame keeps the snapshot's answer",
@@ -247,8 +241,7 @@ namespace RenderGraph::Frame::Driver
 		ZoneScopedN("CS.Frame.RendererBegin");
 		// A late recording job owns its ticket and reads only its run, so it may still record while this frame adopts a new snapshot.
 		// Code that reads the adopted state from a job is reported (ORG.LateRecord.WrongThread).
-		if (Engine::GraphMode())
-			FrameAnchors::ClaimRenderOwnership();
+		FrameAnchors::ClaimRenderOwnership();
 		RenderGraphRuntime::OnRendererBegin();
 		// The render frame's snapshot, adopted once the frame clock moved, on every thread. A frame no game update stands for
 		// publishes its own first.
@@ -283,8 +276,7 @@ namespace RenderGraph::Frame::Driver
 		state.installed = true;
 		Boundary::Install();
 		Revision::Install();
-		if (Engine::GraphMode())
-			logger::info("[ORG] render ownership: Renderer::Begin claims rendering for its thread; the thread that owns rendering adopts revisions; main-thread fragment sources adopt on the main thread only");
+		logger::info("[ORG] render ownership: Renderer::Begin claims rendering for its thread; the thread that owns rendering adopts revisions; main-thread fragment sources adopt on the main thread only");
 		stl::detour_thunk<RendererBegin>(REL::RelocationID(75460, 77245));
 		if (!REL::Module::IsVR())
 			stl::write_thunk_call<FreezeTestAtBegin>(REL::RelocationID(35556, 36555).address() + REL::Relocate(0x211, 0x217));
@@ -484,7 +476,7 @@ namespace RenderGraph::Frame::Driver
 			PostChain::OnBegin(state.current);
 		}
 		// Recheck the recipe when a build of one of its epochs attached.
-		if (Engine::GraphMode() && FrameAnchors::IsRenderOwner())
+		if (FrameAnchors::IsRenderOwner())
 			if (auto* host = RenderGraphRuntime::Get().Host())
 				Recipes::Check(*host);
 		{
@@ -565,8 +557,6 @@ namespace RenderGraph::Frame::Driver
 			return "work outside the ledgers";
 		case TapError::UndeclaredAccess:
 			return "undeclared access";
-		case TapError::D3D11Path:
-			return "D3D11 path in a graph mode";
 		case TapError::Untaken:
 			return "one-time work not taken";
 		default:
@@ -633,8 +623,6 @@ namespace RenderGraph::Frame::Driver
 			return "the native immediate context ran work on a resource no graph pass or graph resource orders";
 		case TapError::UndeclaredAccess:
 			return "CS gave a shader a raw index or ref of a resource no pass declared, so the graph does not order it";
-		case TapError::D3D11Path:
-			return "a client the graph runs reached its D3D11 path, which graph mode never takes";
 		case TapError::Untaken:
 			return "work that must happen once was due, and the frame had no pass that took it";
 		default:
@@ -644,8 +632,6 @@ namespace RenderGraph::Frame::Driver
 
 	const char* ModeName()
 	{
-		if (!Engine::GraphMode())
-			return "D3D11 mode";
 		if (::RenderGraph::Backend::IsD3D12())
 			return "native D3D12 mode";
 		return "native Vulkan mode";

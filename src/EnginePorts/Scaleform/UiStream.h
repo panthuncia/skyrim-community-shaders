@@ -19,7 +19,7 @@ namespace RE
 /**
  * @brief The UI command stream: GFx's calls on the renderer in call order, with what they point at copied.
  *
- * The recorder (Renderer.cpp's hooks, native mode) appends one command per GRenderer call. The replay applies each command to a
+ * The recorder (Renderer.cpp's hooks) appends one command per GRenderer call. The replay applies each command to a
  * RendererState, the renderer's state as CS keeps it, and turns the draws into graph draws. A record-only DrawInterface (an
  * unpaused world frame) is replayed whole at the UI point (ReplaySnapshotUi); other frames replay each display at its EndDisplay.
  * A stream is finished at the end of MenuManager::DrawInterface and is immutable from then on; it goes into its frame snapshot
@@ -86,9 +86,7 @@ namespace RenderGraph::Engine::Scaleform
 		std::uint32_t indexFormat = 0;  // DXGI_FORMAT_R16_UINT, R32_UINT or 0
 		Layout::FillStyle fill{};
 		Layout::FillStyle line{};
-		// Guest: the D3D1x renderer, whose fields are read live and whose ApplyMatrix draws in 3D. Null in the replay.
-		void* renderer = nullptr;
-		// The replay's stream and the info index each texture was last named with. Null in guest, where textures are read live.
+		// The replay's stream and the info index each texture was last named with. Null in the recorder's mirror.
 		const UiStream* stream = nullptr;
 		const std::unordered_map<const RE::GTexture*, std::uint32_t>* textures = nullptr;
 
@@ -102,9 +100,6 @@ namespace RenderGraph::Engine::Scaleform
 		void FillStyleColor(std::uint32_t a_color);
 		void FillStyleBitmap(const Layout::FillTexture& a_texture);
 		void FillStyleGouraud(std::int32_t a_type, const Layout::FillTexture* a_texture0, const Layout::FillTexture* a_texture1, bool a_texture2);
-
-		/** @brief The renderer's state read from its fields (guest). Textures stay live reads. */
-		static void ReadFields(void* a_renderer, RendererState& a_out);
 	};
 
 	/** @brief GRenderer::Cxform::TransformColor (SE 0x140f45060): a BGRA colour through a colour transform, clamped to bytes. */

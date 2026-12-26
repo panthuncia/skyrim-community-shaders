@@ -565,13 +565,11 @@ namespace FrameAnchors
 		}
 
 		/**
-		* @brief In graph mode (Engine::GraphMode), guards the anchors' state against a feature registering during a load.
+		* @brief Guards the anchors' state against a feature registering during a load.
 		* Recursive since run callbacks may register. Never take Renderer::Lock under it. The host's thread never takes it.
 		*/
 		std::unique_lock<std::recursive_mutex> Guard()
 		{
-			if (!RenderGraph::Engine::GraphMode())
-				return {};
 			static std::recursive_mutex s_mutex;
 			return std::unique_lock(s_mutex);
 		}

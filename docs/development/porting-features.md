@@ -61,10 +61,10 @@ Before you change anything, run your feature in the `d3d11` mode, take pictures 
 you can't take them later from the same build. They are your reference. Every later question ("is it too
 dark?") is answered by comparing with it, not from memory.
 
-### 2. Make it cleanly off in the graph modes
+### 2. Make it cleanly off
 
-Before you port anything, make the unported feature do nothing there: `RenderGraph::Engine::GraphMode()` skips its hooks, resources and shader
-defines, its controls are greyed out with `Util::DisableGuard`, and a line of text says it isn't available in this rendering mode yet.
+Before you port anything, make the unported feature do nothing: leave out its hooks, resources and shader
+defines, grey out its controls with `Util::DisableGuard`, and show a line of text that says it isn't available yet.
 
 This gives you a build that works at every step, and lets you port part by part. Remove each guard as its part lands. Two things to watch:
 
@@ -130,7 +130,7 @@ still has a D3D11 version in upstream `dev`. In the same pull request, remove:
 - the D3D11 textures, buffers, samplers, states and views;
 - the `Dispatch` and `Draw` calls, and the binds around them;
 - the `Util::CompileShader` calls;
-- hooks that only served that path, and every `if (GraphMode())` whose other branch is now empty.
+- hooks that only served that path.
 
 In the `d3d11` mode the feature then does nothing, which is intended. Keep the old code in your branch while you read from it, and delete it before you ask for a
 review. Some older ports still have both paths. Copy their graph side only.

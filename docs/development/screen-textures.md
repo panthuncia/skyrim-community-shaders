@@ -54,11 +54,10 @@ and the clouds' client is registered only while they hold their memory.
 ## Render size under an upscaler
 
 With FSR, DLSS or XeSS the world renders at `Vars::RenderSize()`, the display size divided by the quality's ratio (1.5, 1.7, 2
-or 3; DLAA and TAA render at display size). `RenderSize`, `RenderScale` and `UpscaleMethod` are derived from `DisplaySize`
+or 3; DLAA and TAA render at display size). `RenderSize` and `UpscaleMethod` are derived from `DisplaySize`
 and `UpscalerOptions` in the revision that takes them, so a quality or display change rebuilds once and never per frame.
 
-In native mode every screen target before the upscale is the render size, and the world addresses all of it
-(`Vars::WorldAtRender`):
+Every screen target before the upscale is the render size, and the world addresses all of it:
 
 - The engine's world targets take their sizes from `EngineTargetShapes`, a row derived from the shapes the engine recorded
   (`EngineTargetRecordedShapes`), the display size and the upscaler (`Targets::WorldShapes`): `kMAIN`, main depth and their

@@ -673,7 +673,7 @@ namespace SceneRenderer
 		job.globals = a_globals;
 		job.ticketSample = a_ticketSample;
 		// The render's presentation values. The frame camera's take starts the render's presentation clocks, so make sure it ran.
-		if (Snapshot::PresentationClock::Available() && Snapshot::FrameCamera::Owned()) {
+		if (Snapshot::PresentationClock::Available()) {
 			const auto& drawnCamera = Snapshot::FrameCamera::View();
 			job.present = Snapshot::PresentationClock::Current();
 			if (drawnCamera.valid) {
@@ -685,16 +685,15 @@ namespace SceneRenderer
 			job.bodyTurn = Snapshot::FrameCamera::PlayerBodyTurn();
 		}
 		// The camera the render draws with faces the held class blocks (late look and the presentation blend move it off the game's).
-		if (Snapshot::FrameCamera::Owned())
-			if (const auto& drawnCamera = Snapshot::FrameCamera::View(); drawnCamera.valid) {
-				for (int i = 0; i < 3; ++i)
-					for (int j = 0; j < 3; ++j)
-						job.drawnCamera.rotation[i * 3 + j] = drawnCamera.rotation.entry[i][j];
-				job.drawnCamera.eye[0] = drawnCamera.position.x;
-				job.drawnCamera.eye[1] = drawnCamera.position.y;
-				job.drawnCamera.eye[2] = drawnCamera.position.z;
-				job.drawnCamera.valid = true;
-			}
+		if (const auto& drawnCamera = Snapshot::FrameCamera::View(); drawnCamera.valid) {
+			for (int i = 0; i < 3; ++i)
+				for (int j = 0; j < 3; ++j)
+					job.drawnCamera.rotation[i * 3 + j] = drawnCamera.rotation.entry[i][j];
+			job.drawnCamera.eye[0] = drawnCamera.position.x;
+			job.drawnCamera.eye[1] = drawnCamera.position.y;
+			job.drawnCamera.eye[2] = drawnCamera.position.z;
+			job.drawnCamera.valid = true;
+		}
 		job.viewBatches = viewBatches;
 		job.forwardRows = std::exchange(forwardRows, nullptr);
 		job.lastScattered = lastScattered;

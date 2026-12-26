@@ -395,7 +395,7 @@ namespace RenderGraph::Engine::Targets
 
 	void PlanTarget(std::uint32_t a_target, const Plan& a_plan)
 	{
-		if (!Engine::GraphMode() || a_target >= kColourSlots)
+		if (a_target >= kColourSlots)
 			return;
 		if (g_declared.load(std::memory_order_acquire))
 			RenderGraph::Fatal("engine targets", fmt::format("{} plans {} after the targets were declared", a_plan.owner, ColourName(a_target)));
@@ -404,8 +404,6 @@ namespace RenderGraph::Engine::Targets
 
 	void PlanStorage(std::span<const std::uint32_t> a_targets, StorageCheck a_check)
 	{
-		if (!Engine::GraphMode())
-			return;
 		if (g_declared.load(std::memory_order_acquire))
 			RenderGraph::Fatal("engine targets", "storage targets planned after the targets were declared");
 		auto& state = Set();
@@ -415,8 +413,6 @@ namespace RenderGraph::Engine::Targets
 
 	void DeclareSet()
 	{
-		if (!Engine::GraphMode())
-			return;
 		if (!RenderGraphRuntime::Get().IsActive())
 			RenderGraph::Fatal("engine targets", "the render graph is not active");
 		if (g_declared.load(std::memory_order_acquire))
@@ -629,7 +625,7 @@ namespace RenderGraph::Engine::Targets
 
 	void InstallHandles()
 	{
-		if (!Engine::GraphMode() || g_handles.load(std::memory_order_acquire))
+		if (g_handles.load(std::memory_order_acquire))
 			return;
 		if (!g_declared.load(std::memory_order_acquire)) {
 			logger::warn("[ORG] engine target set: the handles were asked for before the set was declared; they come with DeclareSet");

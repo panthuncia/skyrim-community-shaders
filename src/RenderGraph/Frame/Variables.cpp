@@ -4,13 +4,11 @@
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/Frame/SizeHistory.h"
 #include "Utils/Game.h"
-#include "RenderGraph/Native/Native.h"
 
 // The value types of kTable's rows. The generic functions are instantiated for each.
 #define CS_FRAME_VARIABLE_TYPES(X)  \
 	X(Extent2D)                     \
 	X(Extent3D)                     \
-	X(Ratios)                       \
 	X(Upscaler)                     \
 	X(bool)                         \
 	X(TargetIdentity)               \
@@ -89,7 +87,6 @@ namespace RenderGraph::Frame::Vars
 		{
 			Upscaler method = Upscaler::None;
 			Extent2D render{};
-			Ratios ratios{};
 		};
 
 		DerivedRows DeriveRows(const Extent2D& a_display, const UpscalerOptions& a_options)
@@ -97,9 +94,6 @@ namespace RenderGraph::Frame::Vars
 			DerivedRows rows;
 			rows.method = a_options.method;
 			rows.render = RenderSizeFor(a_display, a_options);
-			if (a_display.width && a_display.height)
-				rows.ratios = { static_cast<float>(rows.render.width) / static_cast<float>(a_display.width),
-					static_cast<float>(rows.render.height) / static_cast<float>(a_display.height) };
 			return rows;
 		}
 
@@ -172,10 +166,6 @@ namespace RenderGraph::Frame::Vars
 					return set.Derive<Extent2D>(std::string(RenderSize().name), { display, options }, [rows](const VariableSnapshot& a_values) {
 						return NoteDerived(RenderSize(), rows(a_values).render);
 					}).index;
-				if (a_index == RenderScale().index)
-					return set.Derive<Ratios>(std::string(RenderScale().name), { display, options }, [rows](const VariableSnapshot& a_values) {
-						return NoteDerived(RenderScale(), rows(a_values).ratios);
-					}, { .sizes = false }).index;
 				if (a_index == EngineTargetShapes().index) {
 					const auto recorded = EngineTargetRecordedShapes().index;
 					return set.Derive<::RenderGraph::Engine::Targets::ShapeTable>(std::string(EngineTargetShapes().name), { recorded, display, options },
@@ -290,15 +280,13 @@ namespace RenderGraph::Frame::Vars
 	{
 		auto& set = FrameVariableSet().set;
 		// A derived row's set value is the one the last revision took. From the newest writes it is derived here.
-		if constexpr (std::is_same_v<T, Upscaler> || std::is_same_v<T, Extent2D> || std::is_same_v<T, Ratios>) {
+		if constexpr (std::is_same_v<T, Upscaler> || std::is_same_v<T, Extent2D>) {
 			if (a_variable.index < kTableSize && kRowDerived[a_variable.index]) {
 				const auto rows = DeriveRows(set.Get(RowOf(DisplaySize())), set.Get(RowOf(UpscalerOptionsVar())));
 				if constexpr (std::is_same_v<T, Upscaler>)
 					return rows.method;
-				else if constexpr (std::is_same_v<T, Extent2D>)
-					return rows.render;
 				else
-					return rows.ratios;
+					return rows.render;
 			}
 		}
 		if constexpr (std::is_same_v<T, ::RenderGraph::Engine::Targets::ShapeTable>) {
@@ -557,11 +545,6 @@ namespace RenderGraph::Frame::Vars
 			return names;
 		}
 	}
-}
-
-namespace RenderGraph::Frame::Vars
-{
-	bool WorldAtRender() { return Engine::Native::Active(); }
 }
 
 #undef CS_FRAME_VARIABLE_TYPES

@@ -2,7 +2,6 @@
 
 #include "Snapshot/ShadowCameras.h"
 #include "Globals.h"
-#include "EnginePorts/Engine.h"
 #include "Snapshot/EngineReads.h"
 #include "Snapshot/FrameCamera.h"
 #include "Snapshot/Publication.h"
@@ -241,7 +240,7 @@ namespace Snapshot::PrecipitationOcclusion
 				game.previousForward = { m[0][0], m[1][0], m[2][0] };
 				// The rain emitter's projection, which the engine's particle setup reads. RenderMask, which writes it on D3D11, does not run
 				// in graph mode.
-				if (RenderGraph::Engine::GraphMode() && rain)
+				if (rain)
 					std::memcpy(&rain->occlusionProjection, block.maskProjection.data(), sizeof(rain->occlusionProjection));
 			}
 		}

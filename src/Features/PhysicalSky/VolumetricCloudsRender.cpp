@@ -7,7 +7,6 @@
 #include "Snapshot/Publication.h"
 
 #include "Features/PhysicalSky/ORGVolumetricClouds.h"
-#include "RenderGraph/Frame/Variables.h"
 #include "Features/ViewAtmosphere.h"
 #include "Util.h"
 
@@ -70,12 +69,10 @@ void PhysicalSky::ResolveVolumetricCloudFrame(VolumetricCloudRenderState& f)
 	if (cbData.volCloudUseSun != 0)
 		cloudLightDir = cbData.sunDir;
 	// textureDim: the screen targets' size, which the passes address their pixels against; frameDim: the render area in it. The
-	// render area is the display times the upscaler's ratios, and the targets are the render size when the world draws at it, else
-	// the display's.
+	// world's targets are the render size and it draws into all of them, so the two are the same.
 	const auto render = Util::RenderSize();
-	const float2 scaled(std::round(render.x), std::round(render.y));
-	const float2 textureDim = RenderGraph::Frame::Vars::WorldAtRender() ? scaled : Util::DisplaySize();
-	const float2 frameDim = { std::clamp(scaled.x, 1.0f, textureDim.x), std::clamp(scaled.y, 1.0f, textureDim.y) };
+	const float2 textureDim(std::round(render.x), std::round(render.y));
+	const float2 frameDim = { std::max(textureDim.x, 1.0f), std::max(textureDim.y, 1.0f) };
 	const uint32_t renderW = static_cast<uint32_t>(frameDim.x);
 	const uint32_t renderH = static_cast<uint32_t>(frameDim.y);
 

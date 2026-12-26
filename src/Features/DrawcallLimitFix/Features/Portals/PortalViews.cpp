@@ -16,7 +16,6 @@
 #include "Features/DrawcallLimitFix/Features/Portals/PortalShapes.h"
 #include "Features/DrawcallLimitFix/Features/Portals/RoomVisibility.h"
 #include "Features/DrawcallLimitFix/Features/Portals/StrictGates.h"
-#include "EnginePorts/Engine.h"
 #include "RenderGraph/FrameAnchors.h"
 #include "Snapshot/FrameCamera.h"
 

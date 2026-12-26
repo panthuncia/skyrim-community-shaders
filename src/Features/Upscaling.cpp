@@ -708,24 +708,13 @@ void Upscaling::ConfigureTAA()
 	Util::SetTemporal(upscaleMethod != UpscaleMethod::kNONE);
 }
 
-namespace
-{
-	// AE 1.7.104's second jitter pair as ConfigureUpscaling found it, which PostDisplay puts back.
-	std::array<float, 2> g_jitterCopy{};
-}
-
-void Upscaling::ConfigureUpscaling(RE::BSGraphics::State* a_viewport, std::array<float, 2>& a_jitter)
+void Upscaling::ConfigureUpscaling(std::array<float, 2>& a_jitter)
 {
 	// The frame's method and quality: the adopted revision's, so the render size, the textures and the builds switch together.
 	const auto upscaleMethod = FrameUpscaleMethod();
 	const uint qualityMode = FrameQualityMode();
 
 	FrameGen::Controller::GetSingleton()->Reconcile();
-
-	projectionPosScaleX = a_viewport->projectionPosScaleX;
-	projectionPosScaleY = a_viewport->projectionPosScaleY;
-	if (const auto* copy = RenderGraph::Frame::PostChain::JitterCopy(a_viewport))
-		g_jitterCopy = { copy[0], copy[1] };
 
 	auto state = globals::state;
 	// The full display size: the adopted DisplaySize frame variable.
@@ -774,15 +763,7 @@ void Upscaling::ConfigureUpscaling(RE::BSGraphics::State* a_viewport, std::array
 
 		jitter.y = a_jitter[1] * screenHeight / 2.0f;
 	}
-	// Native keeps its jitter render-side (the frame camera): game-side picking and culling see an unjittered projection.
-	if (!Snapshot::FrameCamera::Owned()) {
-		a_viewport->projectionPosScaleX = a_jitter[0];
-		a_viewport->projectionPosScaleY = a_jitter[1];
-		if (auto* copy = RenderGraph::Frame::PostChain::JitterCopy(a_viewport)) {
-			copy[0] = a_jitter[0];
-			copy[1] = a_jitter[1];
-		}
-	}
+	// The jitter stays render-side (the frame camera): game-side picking and culling see an unjittered projection.
 
 	// Written every frame. Only a changed value is an event. The options are the ones the settings choose now, which the next
 	// revision carries; that revision derives its method, render size and ratios from them (Vars::RenderSize).
@@ -835,16 +816,6 @@ void UpdateCameraData()
 
 void Upscaling::PostDisplay()
 {
-	// Writes engine state: undoes the jitter ConfigureUpscaling wrote.
-	auto viewport = CS_ENGINE_READ(GraphicsState, Other, globals::game::graphicsState);
-
-	viewport->projectionPosScaleX = projectionPosScaleX;
-	viewport->projectionPosScaleY = projectionPosScaleY;
-	if (auto* copy = RenderGraph::Frame::PostChain::JitterCopy(viewport)) {
-		copy[0] = g_jitterCopy[0];
-		copy[1] = g_jitterCopy[1];
-	}
-
 	CS_ENGINE_READ(Renderer, Other, globals::game::renderer)->UpdateViewPort(0, 0, 1);
 	UpdateCameraData();
 	Snapshot::FrameCamera::OnPastUpscale();
@@ -1018,14 +989,8 @@ void Upscaling::Main_UpdateJitter::thunk(RE::BSGraphics::State* a_state)
 		}
 	}
 	upscaling.ConfigureTAA();
-	std::array<float, 2> jitter{};
-	if (RenderGraph::Frame::PostChain::OwnsJitter())
-		jitter = RenderGraph::Frame::PostChain::UpdateJitter(a_state);
-	else {
-		func(a_state);
-		jitter = { a_state->projectionPosScaleX, a_state->projectionPosScaleY };
-	}
-	upscaling.ConfigureUpscaling(a_state, jitter);
+	auto jitter = RenderGraph::Frame::PostChain::UpdateJitter(a_state);
+	upscaling.ConfigureUpscaling(jitter);
 	if (static bool s_loggedWorld = false; !s_loggedWorld && FrameRendersWorld()) {
 		s_loggedWorld = true;
 		AutoDynamicResolutionIniFix::LogEngineState("the first world frame");

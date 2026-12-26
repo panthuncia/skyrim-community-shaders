@@ -924,7 +924,6 @@
     "feature.camera_latency_fix.debug_input_source_raw": "Raw Input",
     "feature.camera_latency_fix.debug_input_thread": "Raw Input reports: %llu, registration lost: %llu, DirectInput reads: %llu",
     "feature.camera_latency_fix.debug_lag": "Game camera behind: mean %.2f deg, max %.2f deg",
-    "feature.camera_latency_fix.debug_late_look_native_only": "Late look runs with the native renderer only.",
     "feature.camera_latency_fix.debug_locked": "Not corrected: off %llu, not world %llu, menu %llu, camera %llu, input %llu",
     "feature.camera_latency_fix.debug_no": "no",
     "feature.camera_latency_fix.debug_tap": "Mouse reads: game %llu, render %llu; polls with a gamepad gain: %llu",

@@ -1,7 +1,6 @@
 // The engine's static vertex and index buffers on ORG. See EngineBuffers.h.
 
 #include "EnginePorts/Buffers/EngineBuffers.h"
-#include "EnginePorts/Engine.h"
 #include "RenderGraph/Fatal.h"
 
 #include "Utils/Switches.h"
@@ -291,8 +290,6 @@ namespace RenderGraph::Engine::Buffers
 
 	void InstallGameHooks()
 	{
-		if (!Engine::GraphMode())
-			return;
 		logger::info("[ORG] engine buffers: hooking the geometry creators and the dynamic ring");
 		using enum detail::Creator;
 		// Every engine function that calls the device's CreateBuffer for a vertex or index buffer. Utility::CreateTriShape and
@@ -312,15 +309,13 @@ namespace RenderGraph::Engine::Buffers
 
 	void InstallDeviceHooks(ID3D11Device* a_device)
 	{
-		if (!Engine::GraphMode() || !a_device)
+		if (!a_device)
 			return;
 		stl::detour_vfunc<3, Device_CreateBuffer>(a_device);
 	}
 
 	void EndFrame()
 	{
-		if (!Engine::GraphMode())
-			return;
 		detail::ReleaseEndedFrames();
 		detail::CensusFrame();
 		GeometryHistory::EndFrame();
@@ -328,14 +323,12 @@ namespace RenderGraph::Engine::Buffers
 
 	bool Owns(ID3D11Buffer* a_buffer)
 	{
-		return a_buffer && Engine::GraphMode() &&
+		return a_buffer &&
 		       (Tripwire::GeometryOf(a_buffer) || std::dynamic_pointer_cast<org::Buffer>(Tripwire::GraphResourceOf(a_buffer)));
 	}
 
 	void DeclareRingRead(org::RenderPassBuilder& a_builder)
 	{
-		if (!Engine::GraphMode())
-			return;
 		const auto& ring = detail::RingVersions();
 		if (!ring)
 			return;
@@ -346,7 +339,7 @@ namespace RenderGraph::Engine::Buffers
 
 	bool WriteGeometry(ID3D11Buffer* a_buffer, std::uint64_t a_offset, const void* a_data, std::uint64_t a_size)
 	{
-		if (!a_buffer || !a_data || !a_size || !Engine::GraphMode())
+		if (!a_buffer || !a_data || !a_size)
 			return false;
 		const auto item = Tripwire::GeometryOf(a_buffer);
 		auto* host = RenderGraphRuntime::Get().Host();
@@ -361,13 +354,13 @@ namespace RenderGraph::Engine::Buffers
 
 	std::uint64_t ContentsOf(ID3D11Buffer* a_buffer)
 	{
-		const auto item = a_buffer && Engine::GraphMode() ? Tripwire::GeometryOf(a_buffer) : nullptr;
+		const auto item = a_buffer ? Tripwire::GeometryOf(a_buffer) : nullptr;
 		return item ? item->Contents() : 0;
 	}
 
 	std::optional<Direct> Resolve(ID3D11Buffer* a_buffer)
 	{
-		if (!a_buffer || !Engine::GraphMode())
+		if (!a_buffer)
 			return std::nullopt;
 		auto item = Tripwire::GeometryOf(a_buffer);
 		if (!item)

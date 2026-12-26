@@ -1,7 +1,5 @@
 #pragma once
 
-#include "EnginePorts/Engine.h"
-
 #include <d3d11.h>
 #include <dxgi.h>
 
@@ -54,10 +52,7 @@ namespace org
  */
 namespace RenderGraph::Engine::Native
 {
-	/** @brief Whether the game runs in native mode. It always does. */
-	constexpr bool Requested() { return true; }
-
-	/** @brief Whether native mode made its device. Any thread. */
+	/** @brief Whether the device exists: false until the game asks for one (stage 3), and never false again. Any thread. */
 	bool Active();
 
 	/** @brief Logs one startup stage line. */
@@ -210,7 +205,6 @@ namespace RenderGraph::Engine::Native
 	 * The present waits the same way; the native render thread waits here first, so it does not hold Renderer::Lock while it waits.
 	 */
 	void PacePresent();
-
 
 	/** @brief The native graphics queue's progress. Empty off native mode. */
 	rhi::QueueProgress GraphicsProgress();

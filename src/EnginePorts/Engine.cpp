@@ -10,7 +10,6 @@
 #include "EnginePorts/ImageSpace/ImageSpace.h"
 #include "EnginePorts/LoadingScreen/LoadingScreen.h"
 #include "RenderGraph/Native/Native.h"
-#include "EnginePorts/Queries/OcclusionQueries.h"
 #include "EnginePorts/Scaleform/Passes.h"
 #include "EnginePorts/Scaleform/Scaleform.h"
 #include "EnginePorts/Skeleton/Skeleton.h"
@@ -43,7 +42,6 @@ namespace RenderGraph::Engine
 		Skeleton::Install();
 		ImageSpace::Install();
 		Scaleform::Install();
-		OcclusionQueries::Install();
 		// Native mode installs it with the feature off too.
 		ORGVolumetricLighting::Install();
 	}

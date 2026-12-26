@@ -40,7 +40,7 @@ namespace RenderGraph::Frame::SizeHistory
 
 	bool Tracks(std::string_view a_variable)
 	{
-		static constexpr std::array<std::string_view, 6> kNames{ "DisplaySize", "RenderSize", "RenderScale", "UpscaleMethod", "UpscalerOptions", "PresentationConfig" };
+		static constexpr std::array<std::string_view, 5> kNames{ "DisplaySize", "RenderSize", "UpscaleMethod", "UpscalerOptions", "PresentationConfig" };
 		return std::ranges::find(kNames, a_variable) != kNames.end();
 	}
 

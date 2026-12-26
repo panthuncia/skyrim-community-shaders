@@ -214,8 +214,6 @@ namespace RenderGraph::Engine::Targets
 
 	void Install()
 	{
-		if (!Engine::GraphMode())
-			return;
 		logger::info("[ORG] engine target set: hooking the render target creation functions");
 		stl::detour_thunk<CreateRenderTarget>(REL::RelocationID(75467, 77253));
 		stl::detour_thunk<CreateDepthStencilTarget>(REL::RelocationID(75469, 77255));

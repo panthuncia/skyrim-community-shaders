@@ -607,7 +607,7 @@ const GrassCollision::Block& GrassCollision::FrameBlock()
 const GrassCollision::Block& GrassCollision::PresentedBlock(const Block& a_block)
 {
 	using Clock = Simulation::Publication::Clock;
-	if (!Snapshot::PresentationClock::Available() || !Snapshot::FrameCamera::Owned() || a_block.sources.size() != a_block.boxes.size())
+	if (!Snapshot::PresentationClock::Available() || a_block.sources.size() != a_block.boxes.size())
 		return a_block;
 	const auto& snapshot = Snapshot::Current();
 	if (!snapshot)

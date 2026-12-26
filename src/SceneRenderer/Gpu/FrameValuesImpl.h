@@ -520,7 +520,7 @@ namespace SceneRenderer
 		void EraseMovingBlocks(std::uint32_t a_offset, std::uint32_t a_rows, bool a_keepSame);
 		/** @brief Sorts and dedupes the moving lists. Forced applies without uploads would grow them for the whole pause. */
 		void DedupeMoving();
-		void ApplyOne(Staged& a_staged, bool a_native);
+		void ApplyOne(Staged& a_staged);
 		void OpenDrawnBuilds(const std::array<std::optional<std::uint64_t>, kBuiltInPools>& a_floors);
 		// The rows uploads send: the staged tickets applied in order, never past the uploading render's ticket. Natively every previous
 		// value is what the last upload drew. Chain owned.
@@ -633,7 +633,7 @@ namespace SceneRenderer
 		struct Applying
 		{
 			Staged& ticket;
-			bool native = false, blend = false;
+			bool blend = false;
 			std::size_t heldRows = 0;
 			Staged* made = nullptr;  // the samples made while applying: what was drawn, held until the clock's previous sample
 			/** @brief Whether a value with a_clock gets a track. */
@@ -884,7 +884,7 @@ namespace SceneRenderer
 			// members where its first-person view draws from.
 			BlendCamera place;
 			bool havePlace = false;
-			// An upload's render's drawn main camera for the held class blocks (Snapshot::FrameCamera::View at Kick, native only).
+			// An upload's render's drawn main camera for the held class blocks (Snapshot::FrameCamera::View at Kick).
 			Api::PaletteRowsCamera drawnCamera;
 			// An upload's render's turn of the player's body (Snapshot::FrameCamera::PlayerBodyTurn at Kick).
 			Snapshot::FrameCamera::BodyTurn bodyTurn;
@@ -987,7 +987,6 @@ namespace SceneRenderer
 			std::vector<std::uint8_t>& rowClock;     // Impl::rowClock
 			std::vector<RowTurn>& rowTurn;           // Impl::rowTurn
 			std::vector<ScenePublish::SampledWrite>& rowWrite;  // Impl::rowWrite
-			bool native = false;  // the drawn rows take previous values from what was drawn
 			const void* hiddenRoot = nullptr;  // the ticket hides the rows under this node (kHiddenBoundRadius)
 			const WriterPublish::ActorTable* actors = nullptr;    // the actors' rows and palettes, of the job's step
 			const WriterPublish::ObjectTable* objects = nullptr;  // other movers' rows, of the job's step
@@ -996,7 +995,7 @@ namespace SceneRenderer
 			const ankerl::unordered_dense::set<const void*>* watched = nullptr;
 		};
 		/**
-		 * @brief Writes a skin's palette block if it changes: a_current and a_previous. Lists the block in a_blocks with its clock, natively
+		 * @brief Writes a skin's palette block if it changes: a_current and a_previous. Lists the block in a_blocks with its clock, and
 		 * with a continued block's previous half to come from what was drawn. A block that is not a_own's yet (a new owner) is listed even
 		 * when its sampled rows match: the drawn rows can hold a class block's last expansion, which the sampled rows never do. Returns
 		 * whether it listed the block.

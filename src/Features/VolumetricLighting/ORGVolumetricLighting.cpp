@@ -23,7 +23,6 @@
 #include "Globals.h"
 #include "RenderGraph/AnchorPasses.h"
 #include "RenderGraph/ComputeProgram.h"
-#include "EnginePorts/Engine.h"
 #include "EnginePorts/Pipeline/Descriptions.h"
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/Frame/Declare.h"

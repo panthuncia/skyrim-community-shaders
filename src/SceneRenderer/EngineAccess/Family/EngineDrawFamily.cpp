@@ -180,7 +180,7 @@ namespace SceneRenderer::Family
 		// kMAIN and main depth stand for the display pair after the upscale (Targets::DisplayTwinOf), which is display-sized.
 		const bool main = a_colour >= 0 ? a_colour == static_cast<std::int32_t>(RE::RENDER_TARGETS::kMAIN) :
 		                                  a_depth == static_cast<std::int32_t>(RE::RENDER_TARGETS_DEPTHSTENCIL::kMAIN);
-		if (main && Vars::WorldAtRender()) {
+		if (main) {
 			const auto display = Vars::Adopted(Vars::DisplaySize());
 			shape.width = display.width;
 			shape.height = display.height;

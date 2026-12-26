@@ -7,7 +7,6 @@
 #include "Globals.h"
 #include "Input/InputThread.h"
 #include "Menu.h"
-#include "RenderGraph/Native/Native.h"
 #include "Snapshot/EngineReads.h"
 #include "Snapshot/FrameCamera.h"
 #include "Snapshot/GameCamera.h"
@@ -1105,8 +1104,8 @@ namespace CameraLatency::LateLook
 		const auto& feature = globals::features::cameraLatencyFix;
 		const auto& settings = feature.settings;
 		section("settings (as adopted)");
-		line(fmt::format("loaded {}, native renderer requested {}, early poll {}, late look {}, unlock third-person yaw {}, raw input {}", feature.loaded,
-			RenderGraph::Engine::Native::Requested(), settings.EarlyPoll.Adopted(), settings.LateLook.Adopted(), settings.UnlockThirdPersonYaw.Adopted(),
+		line(fmt::format("loaded {}, early poll {}, late look {}, unlock third-person yaw {}, raw input {}", feature.loaded,
+			settings.EarlyPoll.Adopted(), settings.LateLook.Adopted(), settings.UnlockThirdPersonYaw.Adopted(),
 			settings.RawInput.Adopted()));
 		line(fmt::format("installed: early poll {}, input tap {}; True Directional Movement loaded {}, third-person yaw unlocked {}", UpdateChain::Installed(),
 			InputTap::Installed(), TrueDirectionalMovementLoaded(), YawUnlocked()));

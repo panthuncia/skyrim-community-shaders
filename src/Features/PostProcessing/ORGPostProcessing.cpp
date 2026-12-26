@@ -527,7 +527,7 @@ namespace
 	struct ChainSeen
 	{
 		std::vector<Index> order;
-		bool single = false;               // the scene is in kMAIN and only there: the chain neither reads nor writes kMAIN_COPY
+		bool single = false;               // the scene is in kMAIN and only there: the world chain's build, which no other scene runs
 		bool linear = false;               // linear lighting: the scene is stored pre-exposed
 		ORGPostChain::Fusion fusion = ORGPostChain::Fusion::None;
 		std::vector<std::vector<std::uint64_t>> words;  // per effect in order, what its Update appended
@@ -562,8 +562,8 @@ namespace
 		ChainSeen observed;
 		ORGPostChain::Shape shape;
 		// The engine's slots are stable for the session, so they follow from observed.single and are not compared.
-		FrameAnchors::Texture main, mainCopy;  // mainCopy is empty when the chain reads and writes one target
-		bool worldAtDisplaySize = false;       // which depth the effects read (Targets::DisplayFill::SceneDepth)
+		FrameAnchors::Texture main;
+		bool worldAtDisplaySize = false;  // which depth the effects read (Targets::DisplayFill::SceneDepth)
 		std::vector<std::vector<std::uint64_t>> effects;
 		std::uint64_t generation = 0;  // ClearShaderCache's count, so a reload builds again
 		// The programs the plan of this key lists, built on the programs lane. Follows from the rest, so it is not compared.
@@ -664,7 +664,6 @@ namespace
 		std::vector<std::shared_ptr<ORGPostChain::Run>> runs;  // one per order entry
 		// Each is there only while the build has its draw.
 		std::optional<ORGPostChain::LatchRegion<CopyLatch>> input, output;
-		std::optional<ORGPostChain::LatchRegion<CopyLatch>> mainToCopy;  // after a Composite that wrote kMAIN: kMAIN into kMAIN_COPY as it is
 		bool single = false;                                             // ChainSeen::single
 		// A chain whose result is in ImageSpace::PostedScene: its copy into kMAIN, for a frame whose tonemap reads kMAIN.
 		std::optional<ORGPostChain::GateEntry> postedToMain;
@@ -694,7 +693,6 @@ struct ORGPostProcessing::Impl
 	bool ran = false;
 	bool posted = false;       // the commit left the result in ImageSpace::PostedScene
 	bool readsPosted = false;  // this frame's tonemap can read it there
-	bool readsMainCopy = false;
 	bool linear = false;
 	bool colorGraded = false;
 	bool exposureResolved = true;
@@ -791,11 +789,8 @@ struct ORGPostProcessing::Impl
 		key.shape.mainCopyFormat = seen->single ? key.shape.mainFormat : Targets::Desc(Targets::Colour(mainCopyIndex)).Format;
 		key.main = ORGPostChain::SceneMain();
 		key.worldAtDisplaySize = Targets::DisplayFill::WorldAtDisplaySize(a_values);
-		// kMAIN_COPY gets the output too, except in native mode: there it is a world target at the render size,
-		// and the chain's image is the display's. It keeps what the world wrote into it, and the input reads kMAIN, where native scenes after
-		// the upscale draw.
-		if (!seen->single && !RenderGraph::Frame::Vars::WorldAtRender())
-			key.mainCopy = FrameAnchors::EngineTexture(FrameAnchors::Colour(mainCopyIndex));
+		// kMAIN_COPY is a world target at the render size and the chain's image is the display's, so it gets no output and is not read:
+		// scenes after the upscale draw into kMAIN.
 		for (const auto index : seen->order) {
 			const auto slot = static_cast<std::size_t>(index);
 			auto& words = key.effects.emplace_back();
@@ -820,7 +815,7 @@ struct ORGPostProcessing::Impl
 			return plan;
 		const auto& shape = key->shape;
 		ProgramPlan source(shape, key->observed.linear, key->observed.fusion, resolved);
-		// As Rebuild: the input copy, the effects in order, then the output copies.
+		// As Rebuild: the input copy, the effects in order, then the output copy.
 		source.Raster(ORGPostChain::kCopyShader, ShaderBindings::Words<CopyBlock>(), { ORGPostChain::kInputFormat });
 		for (std::size_t i = 0; i < key->observed.order.size(); ++i) {
 			const auto slot = static_cast<std::size_t>(key->observed.order[i]);
@@ -830,8 +825,6 @@ struct ORGPostProcessing::Impl
 		// only where it does not read it, which the build knows.
 		if (key->observed.fusion != ORGPostChain::Fusion::Converted || PostsSceneOf(key->observed))
 			source.Raster(ORGPostChain::kCopyShader, ShaderBindings::Words<CopyBlock>(), { shape.mainFormat });
-		if (key->mainCopy)
-			source.Raster(ORGPostChain::kCopyShader, ShaderBindings::Words<CopyBlock>(), { shape.mainCopyFormat });
 		for (const auto& program : source.programs)
 			plan.keys.push_back(program.key);
 		std::ranges::sort(plan.keys);
@@ -926,12 +919,9 @@ struct ORGPostProcessing::Impl
 	{
 		const auto& shape = a_key.shape;
 		const ORGPostChain::Image main{ a_key.main, shape.mainFormat };
-		const ORGPostChain::Image mainCopy{ a_key.mainCopy, shape.mainCopyFormat };
 		const auto& order = a_key.observed.order;
 		const bool linearKey = a_key.observed.linear;
 		const auto fusion = a_key.observed.fusion;
-		// The world chain has one image, read and written back.
-		const auto& second = mainCopy ? mainCopy : main;
 		auto* host = RenderGraphRuntime::Get().Host();
 		if (!host) {
 			a_failure = "the render graph has no host";
@@ -958,7 +948,7 @@ struct ORGPostProcessing::Impl
 		build->order = order;
 		build->single = a_key.observed.single;
 
-		// As BeginLinearProcessing. The input pass also picks kMAIN or kMAIN_COPY from the latch, so one recording serves either.
+		// As BeginLinearProcessing.
 		const auto copyInput = [&] {
 			ORGPostChain::Builder builder(*next, programSet, shape, linearKey, fusion, "input");
 			auto program = builder.Raster(ORGPostChain::kCopyShader, ShaderBindings::Words<CopyBlock>(), { ORGPostChain::kInputFormat });
@@ -966,7 +956,7 @@ struct ORGPostProcessing::Impl
 			build->input = builder.Latch<CopyLatch>();
 			builder.Draw({ .name = "copy",
 				.program = std::move(program),
-				.bindings = { Bind::Srv(main), Bind::Srv(second), Bind::Latch(*build->input) },
+				.bindings = { Bind::Srv(main), Bind::Unused(), Bind::Latch(*build->input) },
 				.target = image });
 			builder.SetCurrent(image);
 		};
@@ -996,21 +986,12 @@ struct ORGPostProcessing::Impl
 		if (readsMain)
 			copyInput();
 
-		// The output, into both main targets. Each is a copy.ps draw rather than a copy,
-		// because a copy has no run gate and would run on frames the chain does not.
+		// The output, into kMAIN unless Composite wrote it there. It is a copy.ps draw rather than a copy, because a copy has no run gate
+		// and would run on frames the chain does not.
 		{
 			ORGPostChain::Builder builder(*next, programSet, shape, linearKey, fusion, "output");
 			const auto chainOutput = builder.Current();
-			if (builder.ReadsMain()) {
-				// Composite wrote the converted image into kMAIN. kMAIN_COPY gets kMAIN as it is.
-				if (mainCopy) {
-					build->mainToCopy = builder.Latch<CopyLatch>();
-					builder.Draw({ .name = "main-copy",
-						.program = builder.Raster(ORGPostChain::kCopyShader, ShaderBindings::Words<CopyBlock>(), { mainCopy.format }),
-						.bindings = { Bind::Srv(main), Bind::Unused(), Bind::Latch(*build->mainToCopy) },
-						.target = mainCopy });
-				}
-			} else if (next->posted) {
+			if (next->posted && !builder.ReadsMain()) {
 				// The world's tonemap reads the result where it is. A menu's reads kMAIN.
 				build->postedToMain = builder.Gate();
 				build->postedCopy = builder.Latch<CopyLatch>();
@@ -1019,16 +1000,12 @@ struct ORGPostProcessing::Impl
 					.bindings = { Bind::Srv(next->posted), Bind::Unused(), Bind::Latch(*build->postedCopy) },
 					.target = main,
 					.gate = build->postedToMain });
-			} else {
+			} else if (!builder.ReadsMain()) {
 				build->output = builder.Latch<CopyLatch>();
-				for (const auto& [target, name] : { std::pair{ &main, "main" }, std::pair{ &mainCopy, "main-copy" } }) {
-					if (!*target)
-						continue;
-					builder.Draw({ .name = name,
-						.program = builder.Raster(ORGPostChain::kCopyShader, ShaderBindings::Words<CopyBlock>(), { target->format }),
-						.bindings = { Bind::Srv(chainOutput), Bind::Unused(), Bind::Latch(*build->output) },
-						.target = *target });
-				}
+				builder.Draw({ .name = "main",
+					.program = builder.Raster(ORGPostChain::kCopyShader, ShaderBindings::Words<CopyBlock>(), { main.format }),
+					.bindings = { Bind::Srv(chainOutput), Bind::Unused(), Bind::Latch(*build->output) },
+					.target = main });
 			}
 		}
 
@@ -1100,7 +1077,7 @@ struct ORGPostProcessing::Impl
 		for (const auto& [groups, entry] : a_build.state->fixed)
 			gate.OpenDispatch(entry, groups[0], groups[1], groups[2]);
 		if (a_build.input)
-			commit.Write(*a_build.input, CopyLatch{ .conversion = { .gamma = linear ? 1.0f : Util::ColorSpace::GAME_GAMMA }, .source = readsMainCopy ? 1u : 0u });
+			commit.Write(*a_build.input, CopyLatch{ .conversion = { .gamma = linear ? 1.0f : Util::ColorSpace::GAME_GAMMA } });
 		for (std::size_t i = 0; i < a_build.order.size(); ++i) {
 			ZoneScopedN("CS.PP.StepCommit");
 			[[maybe_unused]] const char* name = StepName(a_build.order[i]);
@@ -1109,8 +1086,6 @@ struct ORGPostProcessing::Impl
 		}
 		if (a_build.output)
 			commit.Write(*a_build.output, CopyLatch{ .conversion = pp.OutputConversion(colorGraded, exposureResolved) });
-		if (a_build.mainToCopy)
-			commit.Write(*a_build.mainToCopy, CopyLatch{});
 		if (a_build.postedToMain) {
 			posted = readsPosted;
 			if (!posted) {
@@ -1247,16 +1222,15 @@ void ORGPostProcessing::BeforeTonemap(const RenderGraph::Engine::TonemapTargets&
 			Fatal(std::format("{}: {}", feature.GetType(), why));
 	}
 
-	// In the world chain kMAIN is read and written back, and nothing reads kMAIN_COPY after it. Elsewhere either main target may hold the
-	// scene, and both get the result. Without linear lighting the menus' scenes run this chain too, so there one build serves both.
+	// kMAIN is read and written back, and nothing reads kMAIN_COPY after it. Without linear lighting the menus' scenes run this chain too,
+	// so there one build serves both.
 	// CS's ImageSpace steps keep the world scene in kMAIN, so the engine's kMAIN_COPY input or a refraction does not move it.
 	// kMAIN_COPY then holds an older copy of the scene at best, from before the volumetric composite and the upscale.
 	// The engine's slots are stable for the session, so the key reads them itself.
 	const bool sceneInMain = RenderGraph::Engine::ImageSpace::SceneInMain();
 	const bool single = a_targets.chain || (linear && sceneInMain);
-	const auto mainCopyTarget = single ? FrameAnchors::Texture{} : FrameAnchors::EngineTexture(FrameAnchors::Colour(RE::RENDER_TARGETS::kMAIN_COPY));
-	if (!ORGPostChain::SceneMain() || (!single && !mainCopyTarget))
-		Fatal("kMAIN or kMAIN_COPY has no slot");
+	if (!ORGPostChain::SceneMain())
+		Fatal("kMAIN has no slot");
 	seen.single = single;
 	seen.linear = linear;
 	seen.fusion = fusion;
@@ -1278,7 +1252,6 @@ void ORGPostProcessing::BeforeTonemap(const RenderGraph::Engine::TonemapTargets&
 
 	const bool colorGraded = std::ranges::find(build->order, Index::ColorGrading) != build->order.end();
 	s.linear = linear;
-	s.readsMainCopy = !single && !sceneInMain && a_targets.input == mainCopyTarget;
 	s.readsPosted = RenderGraph::Engine::ImageSpace::TonemapReadsPosted();
 	s.colorGraded = colorGraded;
 	s.exposureResolved = exposureResolved;

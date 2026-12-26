@@ -15,7 +15,6 @@
 #include "Features/ViewAtmosphere.h"
 #include "Features/VolumetricLighting/ORGVolumetricLighting.h"
 #include "Globals.h"
-#include "EnginePorts/Engine.h"
 #include "EnginePorts/ImageSpace/ImageSpaceBlock.h"
 #include "RenderGraph/Native/Native.h"
 #include "RenderGraph/Native/WaterEffects.h"
@@ -46,7 +45,7 @@ namespace RenderGraph::Engine::ImageSpace
 	void Setup()
 	{
 		auto& state = IS();
-		if (!Engine::GraphMode() || state.on)
+		if (state.on)
 			return;
 		if (!state.installed)
 			RenderGraph::Fatal("ImageSpace", "its hooks are not installed");

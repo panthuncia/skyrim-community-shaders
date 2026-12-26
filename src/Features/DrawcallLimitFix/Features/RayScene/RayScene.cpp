@@ -4,7 +4,6 @@
 
 #include "Features/DrawcallLimitFix/Features/RayScene/RayStructures.h"
 #include "Features/DrawcallLimitFix/Features/RayScene/RayVerify.h"
-#include "RenderGraph/Mode.h"
 #include "SceneRenderer/Settings/Switches.h"
 #include "Testing/Testing.h"
 
@@ -21,11 +20,9 @@ namespace DCLF::Features::RayScene
 	{
 		Api::SwitchId wantedSwitch, verifySwitch, budgetSwitch, posedSwitch;  // install
 
-		/** @brief Why the device or the mode has no ray scene. Empty when it can have one. */
+		/** @brief Why the device has no ray scene. Empty when it can have one. */
 		std::string WhyUnavailable(rhi::Device a_device)
 		{
-			if (!::RenderGraph::Mode::Native())
-				return fmt::format("it needs native Vulkan or native D3D12, and this session runs in {}", ::RenderGraph::Mode::Name(::RenderGraph::Mode::Current()));
 			::RayTracingFeatureInfo info{};
 			if (!rhi::IsOk(a_device.QueryFeatureInfo(&info.header)))
 				return "the device reports no ray tracing support";

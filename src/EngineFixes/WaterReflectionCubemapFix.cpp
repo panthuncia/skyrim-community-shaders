@@ -3,7 +3,6 @@
 
 #include "Features/DrawcallLimitFix.h"
 #include "Globals.h"
-#include "EnginePorts/Engine.h"
 #include "EnginePorts/Tripwire/Tripwire.h"
 
 namespace

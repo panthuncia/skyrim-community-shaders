@@ -111,9 +111,8 @@ namespace RenderGraph::Engine::Targets
 	};
 
 	/**
-	* @brief a_recorded with the world's screen targets at a_render's size with the world at the render size
-	* (Frame::Vars::WorldAtRender), as the engine's own sizes would be at a screen of that size. The rest keep
-	* their recorded display-sized shapes. Any thread.
+	* @brief a_recorded with the world's screen targets at a_render's size, as the engine's own sizes would be at a screen of
+	* that size. The rest keep their recorded display-sized shapes. Any thread.
 	*/
 	ShapeTable WorldShapes(const ShapeTable& a_recorded, std::array<std::uint32_t, 2> a_display, std::array<std::uint32_t, 2> a_render);
 

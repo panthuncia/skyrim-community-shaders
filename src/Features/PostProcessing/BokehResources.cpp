@@ -74,10 +74,7 @@ bool BokehResources::LoadTextureFromFile(const std::filesystem::path& path, int 
 	auto texture = std::make_shared<GraphResources::Texture2D>(desc, std::format("PostProcessing::BokehShape{}", index),
 		GraphResources::Options{ .lifetime = GraphResources::Lifetime::Persistent });
 	const GraphResources::SubresourceData texels{ top->pixels, static_cast<UINT>(top->rowPitch), static_cast<UINT>(top->slicePitch) };
-	if (!texture->Upload({ &texels, 1 })) {
-		logger::warn("BokehResources: Could not upload bokeh shape {}", path.string());
-		return false;
-	}
+	texture->Upload({ &texels, 1 });
 
 	if (!BuildShapeSamples(image, index)) {
 		logger::warn("BokehResources: Failed to generate gather samples for bokeh shape {}", path.string());

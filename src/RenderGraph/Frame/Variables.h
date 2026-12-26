@@ -51,14 +51,6 @@ namespace RenderGraph::Frame::Vars
 		friend bool operator==(const Extent3D&, const Extent3D&) = default;
 	};
 
-	/** @brief Render size over display size per axis. */
-	struct Ratios
-	{
-		float x = 1.0f;
-		float y = 1.0f;
-		friend bool operator==(const Ratios&, const Ratios&) = default;
-	};
-
 	/** @brief The upscaling method in use. Same values as Upscaling::UpscaleMethod. */
 	enum class Upscaler : std::uint32_t
 	{
@@ -177,12 +169,11 @@ namespace RenderGraph::Frame::Vars
 	inline constexpr std::tuple kTable{
 		Detail::Row<Extent2D>{ "DisplaySize" },
 		Detail::Row<UpscalerOptions>{ "UpscalerOptions" },
-		// The method, the render size and the ratios follow from the two rows above in the same revision, so a revision never
+		// The method and the render size follow from the two rows above in the same revision, so a revision never
 		// carries a render size of one upscaler setting with the method of another. They change only when the display size,
 		// the method or the quality does: the render size may size textures, and a change rebuilds once.
 		Detail::Row<Upscaler>{ "UpscaleMethod", true, true },
 		Detail::Row<Extent2D>{ "RenderSize", true, true },
-		Detail::Row<Ratios>{ "RenderScale", false, true },
 		Detail::Row<bool>{ "HdrEnabled" },
 		Detail::Row<TargetIdentity>{ "HdrOutputTarget" },
 		Detail::Row<ShadowMapShape>{ "EngineShadowMap" },
@@ -247,28 +238,17 @@ namespace RenderGraph::Frame::Vars
 	* only with the display size or the upscaler's method or quality, so textures whose content is render-sized are sized by it.
 	*/
 	constexpr Var<Extent2D> RenderSize() { return Detail::TableVar<Extent2D>("RenderSize"); }
-	/** @brief The render size over the display size per axis. Derived. Constants only. */
-	constexpr Var<Ratios> RenderScale() { return Detail::TableVar<Ratios>("RenderScale"); }
 
 	/**
-	* @brief Any thread, once native mode is known. Whether the world draws into render-sized screen targets and addresses all of
-	* them (ratios of 1), so only the targets after the upscale are display-sized.
+	* @brief The size of the world's screen targets under a_values: the render size. The world addresses all of them, and only the
+	* targets after the upscale are display-sized.
 	*/
-	bool WorldAtRender();
-
-	/** @brief The size of the world's screen targets under a_values: the render size when WorldAtRender, else the display size. */
 	template <class Values>
 	Extent2D WorldSize(const Values& a_values)
 	{
-		return WorldAtRender() ? a_values.Get(RenderSize()) : a_values.Get(DisplaySize());
+		return a_values.Get(RenderSize());
 	}
 
-	/** @brief The part of its screen targets a world pass addresses under a_values: all of them when WorldAtRender, else RenderScale. */
-	template <class Values>
-	Ratios WorldRatios(const Values& a_values)
-	{
-		return WorldAtRender() ? Ratios{} : a_values.Get(RenderScale());
-	}
 	/** @brief The upscaling method in use: UpscalerOptions' method. Derived. */
 	constexpr Var<Upscaler> UpscaleMethod() { return Detail::TableVar<Upscaler>("UpscaleMethod"); }
 	/** @brief Whether the frame is rendered for an HDR display. */
@@ -434,15 +414,6 @@ struct std::formatter<RenderGraph::Frame::Vars::Extent3D> : std::formatter<std::
 	auto format(const RenderGraph::Frame::Vars::Extent3D& a_value, std::format_context& a_context) const
 	{
 		return std::format_to(a_context.out(), "{}x{}x{}", a_value.width, a_value.height, a_value.depth);
-	}
-};
-
-template <>
-struct std::formatter<RenderGraph::Frame::Vars::Ratios> : std::formatter<std::string_view>
-{
-	auto format(const RenderGraph::Frame::Vars::Ratios& a_value, std::format_context& a_context) const
-	{
-		return std::format_to(a_context.out(), "({:.6g}, {:.6g})", a_value.x, a_value.y);
 	}
 };
 

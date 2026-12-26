@@ -343,7 +343,7 @@ namespace
 
 Texture2D* ORGHDRDisplay::MakeTexture(Texture a_texture, const D3D11_TEXTURE2D_DESC& a_desc, const char* a_name)
 {
-	if (a_texture >= Texture::Count || a_texture == Texture::CleanOutput || !On())
+	if (a_texture >= Texture::Count || a_texture == Texture::CleanOutput)
 		return nullptr;
 	// The clean output has the output's shape and format, so it is declared with it. HDR Display does not wrap it.
 	if (a_texture == Texture::Output)

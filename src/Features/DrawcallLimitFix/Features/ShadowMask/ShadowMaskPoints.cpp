@@ -10,7 +10,6 @@
 #include "Snapshot/EngineReads.h"
 
 #include "Globals.h"
-#include "EnginePorts/Engine.h"
 #include "Features/DrawcallLimitFix/Native/RenderDepth.h"
 #include "EnginePorts/Skeleton/Skeleton.h"
 #include "EnginePorts/Tripwire/Tripwire.h"

@@ -14,7 +14,6 @@
 #include "SceneRenderer/Gpu/ScenePublish.h"
 #include "RenderGraph/Async/EventQueue.h"
 #include "SceneRenderer/Shading/MaterialPort.h"
-#include "RenderGraph/Native/Native.h"
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/FrameAnchors.h"
 #include "Simulation/Lane/Lane.h"
@@ -339,23 +338,6 @@ namespace SceneRenderer::MaterialWrites
 			}
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
-
-		/**
-		 * @brief FaceGen::UpdatePending (SE 26455, AE 27041), guest only. It draws each queued face tint and gives the job's head a new
-		 * renderer texture with it, releasing the empty one the head was made with. The face material keeps its NiSourceTexture, so
-		 * no write hook sees the swap, and its captured view stays the empty texture. The heads are read before the call and handed
-		 * to NoteFaceTintsReplaced. Native removes both calls and fills the head's own texture (Snapshot::FaceTint).
-		 */
-		struct FaceTintUpdate
-		{
-			static void thunk()
-			{
-				auto heads = Snapshot::FaceTint::QueuedHeads();
-				func();
-				NoteFaceTintsReplaced(std::move(heads));
-			}
-			static inline REL::Relocation<decltype(thunk)> func;
-		};
 	}
 
 	void Install()
@@ -366,11 +348,6 @@ namespace SceneRenderer::MaterialWrites
 				 SWF_HOOK_MATERIAL_RECEIVE_VALUES })
 			SceneWriter::FollowCall(hook, &OnMaterialRewrite, SWF_PHASE_POST);
 		logger::info("[DCLF] material write hooks subscribed: float and colour controllers, 14 material classes");
-		if (!RenderGraph::Engine::Native::Requested()) {
-			stl::detour_thunk<FaceTintUpdate>(REL::RelocationID(26455, 27041));
-			if (!FaceTintUpdate::func.address())
-				::RenderGraph::Fatal("Drawcall Limit Fix", "FaceGen::UpdatePending could not be hooked, so face materials would keep their empty tint textures");
-		}
 		// After every plugin's load, so Engine Fixes' loader, if present, is the slot this wraps.
 		stl::write_vfunc<0x1A, LoadTexture>(RE::VTABLE_BSShaderResourceManager[0]);
 		installed = true;

@@ -3,7 +3,6 @@
 
 #include "EnginePorts/Textures/HeightBounds.h"
 
-#include "EnginePorts/Engine.h"
 #include "EnginePorts/Textures/SideTextures.h"
 #include "RenderGraph/BufferRefs.h"
 #include "RenderGraph/ComputeProgram.h"
@@ -343,7 +342,7 @@ namespace DCLF
 	void HeightBounds::Setup()
 	{
 		auto& build = Build::Instance();
-		if (build || !RenderGraph::Engine::GraphMode())
+		if (build)
 			return;
 		(void)RenderGraph::RequireGraphHost(kName);
 		auto made = std::make_shared<Build>();

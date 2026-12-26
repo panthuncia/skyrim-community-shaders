@@ -70,23 +70,12 @@ namespace RenderGraph::Frame::PostChain
 	std::uint32_t VolumetricParity();
 
 	/**
-	 * @brief Whether CS computes the TAA jitter: every graph mode (SE untested at runtime). Main_UpdateJitter then calls
-	 * UpdateJitter in place of the engine's (AE 77245 +0xE2).
-	 */
-	bool OwnsJitter();
-
-	/**
 	 * @brief The engine's jitter sequence, computed by CS: with TAA on, the next of the eight State table entries (State +0xC0 the
-	 * index, +0xC4 and +0xE4 the tables) scaled to the screen; else zero. Returns it. The engine's
+	 * index, +0xC4 and +0xE4 the tables) scaled to the screen; else zero. Returns it. Main_UpdateJitter calls it in
+	 * place of the engine's (AE 77245 +0xE2). The engine's
 	 * State stays unjittered: the jitter is kept render-side (Snapshot::FrameCamera). Render thread.
 	 */
 	std::array<float, 2> UpdateJitter(RE::BSGraphics::State* a_state);
-
-	/**
-	 * @brief AE 1.7.104's second jitter pair, State +0x4C / +0x50, or null on other runtimes. The engine's UpdateJitter writes it
-	 * with +0x44 / +0x48 while TAA is on, and the ImageSpace geometry setup's caller (id 527784) passes it for one draw form.
-	 */
-	float* JitterCopy(RE::BSGraphics::State* a_state);
 
 	/** @brief Fills a_frame.post at Renderer::Begin: the chain as read now, or as the last frame that drew it had it. Render owner. */
 	void OnBegin(Description& a_frame);

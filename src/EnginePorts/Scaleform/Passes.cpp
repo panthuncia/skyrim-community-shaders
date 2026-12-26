@@ -11,7 +11,6 @@
 #include "Globals.h"
 #include "RenderGraph/AnchorPasses.h"
 #include "RenderGraph/ImageImport.h"
-#include "EnginePorts/Engine.h"
 #include "RenderGraph/Native/Native.h"
 #include "EnginePorts/Scaleform/Display.h"
 #include "EnginePorts/Scaleform/UiTrace.h"
@@ -1567,7 +1566,7 @@ namespace RenderGraph::Engine::Scaleform::Passes
 	void Setup()
 	{
 		auto& state = Path();
-		if (!Engine::GraphMode() || state.setUp)
+		if (state.setUp)
 			return;
 		if (!RenderGraphRuntime::Get().IsActive())
 			RenderGraph::Fatal("Scaleform", "the render graph is not active");

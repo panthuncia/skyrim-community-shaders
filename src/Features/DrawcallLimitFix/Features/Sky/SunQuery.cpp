@@ -4,7 +4,6 @@
 
 #include "Features/DrawcallLimitFix/Features/Sky/Sky.h"
 
-#include "EnginePorts/Engine.h"
 #include "EnginePorts/Queries/OcclusionQueries.h"
 #include "Snapshot/EngineReads.h"
 #include "Snapshot/Publication.h"

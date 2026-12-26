@@ -437,7 +437,7 @@ namespace RenderGraph::Engine::Targets
 
 	ShapeTable WorldShapes(const ShapeTable& a_recorded, std::array<std::uint32_t, 2> a_display, std::array<std::uint32_t, 2> a_render)
 	{
-		if (!Frame::Vars::WorldAtRender() || !a_render[0] || !a_render[1] || !a_display[0] || !a_display[1] ||
+		if (!a_render[0] || !a_render[1] || !a_display[0] || !a_display[1] ||
 			(a_render[0] == a_display[0] && a_render[1] == a_display[1]))
 			return a_recorded;
 		// The world's targets: those the world passes draw or sample before the upscale. The post chain, the menus and the UI keep

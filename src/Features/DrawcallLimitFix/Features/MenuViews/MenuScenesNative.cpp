@@ -296,7 +296,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		in.technique = SampleTechniqueInputs();
 		// A menu scene draws at the display size after the upscale, and its shadow mask fills the render-sized kSHADOW_MASK: the mask's
 		// coordinates are the pixel's over the display.
-		if (::RenderGraph::Frame::Vars::WorldAtRender() && in.technique.shadowMaskSized) {
+		if (in.technique.shadowMaskSized) {
 			const auto display = ::RenderGraph::Frame::Vars::Written(::RenderGraph::Frame::Vars::DisplaySize());
 			if (display.width && display.height)
 				in.technique.shadowMaskInverseSize = { 1.0f / static_cast<float>(display.width), 1.0f / static_cast<float>(display.height) };
@@ -1527,9 +1527,9 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		{
 			const auto imports = TargetsOf(a_view);
 			a_draw.colourCount = 0;
-			// After the upscale kMAIN stands for the display-sized DisplayColour, and with the world at the render size the motion vectors
-			// and normals are smaller: those outputs are left unbound. Nothing reads them there, as TAA is off around the UI.
-			const bool worldOutputsOff = !DrawsInWorld(a_view) && ::RenderGraph::Frame::Vars::WorldAtRender();
+			// After the upscale kMAIN stands for the display-sized DisplayColour, and the motion vectors and normals are at the
+			// render size: those outputs are left unbound. Nothing reads them there, as TAA is off around the UI.
+			const bool worldOutputsOff = !DrawsInWorld(a_view);
 			for (std::uint32_t i = 0; i < (std::min)(a_outputs, kMaxColours); ++i) {
 				if (a_targets[i] < 0)
 					break;

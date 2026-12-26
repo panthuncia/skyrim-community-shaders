@@ -8,15 +8,13 @@ namespace Snapshot
 }
 
 /**
- * @brief Scaleform on the render graph, in graph mode (Engine::GraphMode).
+ * @brief Scaleform on the render graph.
  *
- * The engine's GRendererD3D1x object gets a vtable copy whose display, target, draw, blend, mask and filter slots are CS's. On the
- * render thread with the graph up, each display is drawn by the Interface anchor's epoch with transcribed game shaders. A render
- * target GFx pushes inside a display is drawn into a scratch image. Draws the graph cannot take are left out and counted.
- *
- * Guest reads the D3D11 renderer's fields at each call; off the render thread or before setup, calls go to D3D11 unchanged.
- * Native mode takes every slot but the destructor: it records every call into the UI stream (UiStream.h), draws the stream's
- * replay, and keeps GFx's textures, render targets and video mode itself (UiResources.h). A setup failure is fatal.
+ * The engine's GRendererD3D1x object gets a vtable copy with every slot but the destructor taken by CS. It records every call into the
+ * UI stream (UiStream.h), draws the stream's replay, and keeps GFx's textures, render targets and video mode itself (UiResources.h).
+ * Each display of the replay is drawn on the render thread by the Interface anchor's epoch with transcribed game shaders. A render
+ * target GFx pushes inside a display is drawn into a scratch image. Draws the graph cannot take are left out and counted. A setup
+ * failure is fatal.
  */
 namespace RenderGraph::Engine::Scaleform
 {
@@ -24,13 +22,13 @@ namespace RenderGraph::Engine::Scaleform
 	void Install();
 
 	/**
-	 * @brief Whether CS owns every slot of the game's renderer but its destructor (native mode, once the renderer exists). Then
+	 * @brief Whether CS owns every slot of the game's renderer but its destructor, which it does once the renderer exists. Then
 	 * MenuManager::DrawInterface draws nothing itself: it is a game-side producer of the UI stream. Any thread.
 	 */
 	bool OwnsRenderer();
 
 	/**
-	 * @brief Native mode, game thread, in a routed update before its snapshot is published: MenuManager::DrawInterface's
+	 * @brief Game thread, in a routed update before its snapshot is published: MenuManager::DrawInterface's
 	 * display loop (SE 79947 / AE 82084) without its render state (the target binds, ApplyState, the viewports, the closing ISCopy).
 	 * Each shown menu's PostDisplay runs under the movie and menu stack locks; GFx's calls are only recorded, into
 	 * Snapshot::Building()'s UI stream holder. The render side draws the stream with ReplaySnapshotUi, which applies the target rule
@@ -46,7 +44,7 @@ namespace RenderGraph::Engine::Scaleform
 	bool RecordsUiOnly(const Snapshot::FrameSnapshot& a_snapshot);
 
 	/**
-	 * @brief The UI point, native mode, render owner: DrawInterface's render-side work (Upscaling's PostDisplay, the clean-scene copy,
+	 * @brief The UI point, render owner: DrawInterface's render-side work (Upscaling's PostDisplay, the clean-scene copy,
 	 * HDR's UI buffer, temporal off), then a_snapshot's UI stream replayed whole from its header, then temporal back. A repeated
 	 * render of the snapshot calls it again. Call it where Main::DrawFrame calls DrawInterface. a_target is the target the frame left
 	 * bound. The render thread names it: the engine has one shadow state for all threads, and while the render thread draws, the game

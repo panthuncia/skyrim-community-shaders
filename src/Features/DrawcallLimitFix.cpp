@@ -143,7 +143,7 @@ namespace
 void DrawcallLimitFix::PostLoad()
 {
 	// SceneWriterFramework's election, only when PostPostLoad will install. Without CS's, the engine's stores stay unpatched unless another plugin's SWF elects.
-	if (SupportedGame() && RenderGraph::Engine::GraphMode() && SceneRenderer::SwitchValue(SceneRenderer::Switch::Dclf) != "0")
+	if (SupportedGame() && SceneRenderer::SwitchValue(SceneRenderer::Switch::Dclf) != "0")
 		SceneRenderer::SceneWriter::Elect();
 }
 
@@ -417,8 +417,6 @@ void DrawcallLimitFix::Reset()
 
 Feature::BootToggleLock DrawcallLimitFix::GetBootToggleLock() const
 {
-	if (!RenderGraph::Engine::GraphMode())
-		return {};
 	return { T("feature.dclf.graph_mode_locked", "Locked by the render graph"),
 		T("feature.dclf.graph_mode_locked_tooltip",
 			"The render graph draws the world through Drawcall Limit Fix, so it cannot be turned off while the game runs. "

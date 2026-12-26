@@ -1,7 +1,6 @@
 #include "Snapshot/StealthLights.h"
 
 #include "EnginePorts/CodeCheck.h"
-#include "EnginePorts/Engine.h"
 #include "RenderGraph/Fatal.h"
 #include "Utils/Runtime.h"
 
@@ -251,7 +250,7 @@ namespace Snapshot::StealthLights
 
 	void InstallHooks()
 	{
-		if (REL::Module::IsVR() || !RenderGraph::Engine::DrivesFrame() || !Util::Runtime::Gate("stealth lights", Util::Runtime::kAll))
+		if (REL::Module::IsVR() || !Util::Runtime::Gate("stealth lights", Util::Runtime::kAll))
 			return;
 		const auto calculate = REL::RelocationID(38900, 39946).address();
 		const auto los = calculate + 0x123;

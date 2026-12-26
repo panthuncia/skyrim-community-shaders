@@ -1,6 +1,6 @@
 #pragma once
 
-// Occlusion queries the render graph counts, in graph mode (Engine::GraphMode): the sun's, which thins the glare. The render side opens
+// Occlusion queries the render graph counts: the sun's, which thins the glare. The render side opens
 // a Bracket for the slot, counts its draw with an ORG query (QueryRing), and the game side takes the answer once that run's GPU work is
 // done (Take). Nothing waits: until then a slot is pending. The engine's own query functions are not called.
 //
@@ -28,11 +28,6 @@ namespace RenderGraph::Engine::OcclusionQueries
 	inline constexpr std::uint32_t kSlots = 1;
 
 	inline constexpr std::int32_t kNoSlot = -1;
-
-	bool Active();
-
-	/** @brief Main thread. Turns the queries on in graph mode. */
-	void Install();
 
 	/**
 	* @brief Render-thread scope in which a slot's query is begun, drawn and committed. At scope end a slot that was neither committed nor

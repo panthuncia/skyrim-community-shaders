@@ -16,7 +16,7 @@ namespace org
 }
 
 /**
-* @brief The engine's textures as ORG textures, in graph mode (Engine::GraphMode). The creators were checked on SE 1.5.97 and AE
+* @brief The engine's textures as ORG textures. The creators were checked on SE 1.5.97 and AE
 * 1.6.1170, not on VR.
 *
 * Hooks the DDS loader's CreateD3DResources (SE 75724, AE 77538), which runs on loader threads with no lock, and
@@ -29,7 +29,7 @@ namespace org
 */
 namespace RenderGraph::Engine::Textures
 {
-	/** @brief Graph mode (Engine::GraphMode), and the render graph can wrap images with their contents. Any thread. */
+	/** @brief Whether the render graph runs, so it can wrap images with their contents. Any thread. */
 	bool Active();
 
 	/** @brief Main thread, at plugin load. */

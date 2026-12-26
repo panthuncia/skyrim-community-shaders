@@ -36,7 +36,7 @@ namespace LLFDetail
 	inline bool SyncLightTrack(const LightLimitFixLights& a_lights)
 	{
 		using Clock = Simulation::Publication::Clock;
-		if (!Snapshot::PresentationClock::Available() || !Snapshot::FrameCamera::Owned())
+		if (!Snapshot::PresentationClock::Available())
 			return false;
 		// The frame camera's take starts the render's presentation clocks.
 		(void)Snapshot::FrameCamera::View();

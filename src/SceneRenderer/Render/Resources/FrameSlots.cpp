@@ -1,7 +1,6 @@
 // The main pass's captured targets, the frame data's buffers, and the names of the frame constants buffer's parts.
 #include "SceneRenderer/Render/Internal.h"
 #include "Deferred.h"
-#include "EnginePorts/Engine.h"
 #include "RenderGraph/Native/WorldPass.h"
 #include "EnginePorts/Tripwire/Tripwire.h"
 #include "RenderGraph/Fatal.h"

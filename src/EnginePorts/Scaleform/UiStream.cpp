@@ -221,32 +221,12 @@ namespace RenderGraph::Engine::Scaleform
 		fill.mode = 3;
 	}
 
-	void RendererState::ReadFields(void* a_renderer, RendererState& a_out)
-	{
-		a_out.renderer = a_renderer;
-		a_out.textures = nullptr;
-		a_out.videoModeSet = Field<std::uint8_t>(a_renderer, Layout::kVideoModeSet) != 0;
-		std::memcpy(a_out.userMatrix, &Field<float>(a_renderer, Layout::kUserMatrix), sizeof(a_out.userMatrix));
-		std::memcpy(a_out.matrix, &Field<float>(a_renderer, Layout::kMatrix), sizeof(a_out.matrix));
-		std::memcpy(a_out.cxform, &Field<float>(a_renderer, Layout::kCxform), sizeof(a_out.cxform));
-		a_out.world3D = Field<const float*>(a_renderer, Layout::kWorld3D) != nullptr;
-		a_out.vertexData = Field<const void*>(a_renderer, Layout::kVertexData);
-		a_out.vertexCount = Field<std::int32_t>(a_renderer, Layout::kVertexCount);
-		a_out.vertexFormat = Field<std::int32_t>(a_renderer, Layout::kVertexFormat);
-		a_out.vertexStride = Field<std::uint32_t>(a_renderer, Layout::kVertexStride);
-		a_out.indexData = Field<const void*>(a_renderer, Layout::kIndexData);
-		a_out.indexCount = Field<std::int32_t>(a_renderer, Layout::kIndexCount);
-		a_out.indexFormat = Field<std::uint32_t>(a_renderer, Layout::kIndexFormat);
-		a_out.fill = Field<Layout::FillStyle>(a_renderer, Layout::kFillStyle);
-		a_out.line = Field<Layout::FillStyle>(a_renderer, Layout::kLineStyle);
-	}
-
 	TextureInfo ReadTextureInfo(const RE::GTexture* a_texture)
 	{
 		TextureInfo info;
 		if (!a_texture)
 			return info;
-		// CS's own textures (native) keep GTextureD3D1x's fields.
+		// CS's own textures keep GTextureD3D1x's fields.
 		static const std::uintptr_t vtable = REL::RelocationID(292188, 243114).address();
 		info.plain = *reinterpret_cast<const std::uintptr_t*>(a_texture) == vtable || UiResources::IsTexture(a_texture);
 		if (!info.plain)

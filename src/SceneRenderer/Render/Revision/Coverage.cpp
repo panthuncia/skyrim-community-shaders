@@ -77,7 +77,7 @@ namespace SceneRenderer
 	{
 		/**
 		 * @brief A native main shape's size: kMAIN's shape (its colour target, or its depth target for the Z-prepass) in the revision
-		 * a_versions names, at that revision's dynamic resolution, as Renderer::UpdateViewPort sizes it. Zero before the first adoption.
+		 * a_versions names. It is the render size, and the world addresses all of it. Zero before the first adoption.
 		 */
 		void NativeMainSize(const RenderGraph::Frame::Revision::FragmentVersions& a_versions, bool a_depth, MainViewport& a_out)
 		{
@@ -86,12 +86,10 @@ namespace SceneRenderer
 			if (!a_versions.variables)
 				return;
 			const auto shapes = Vars::Lane::ValueIn(*a_versions.variables, Vars::EngineTargetShapes());
-			// With the world at the render size kMAIN is the render size and the world addresses all of it.
-			const auto ratios = Vars::WorldAtRender() ? Vars::Ratios{} : Vars::Lane::ValueIn(*a_versions.variables, Vars::RenderScale());
 			const auto& target = a_depth ? shapes.depths[static_cast<std::size_t>(RE::RENDER_TARGETS_DEPTHSTENCIL::kMAIN)] :
 			                               shapes.colours[static_cast<std::size_t>(RE::RENDER_TARGETS::kMAIN)];
-			a_out.width = static_cast<std::uint32_t>(static_cast<float>(target.width) * ratios.x);
-			a_out.height = static_cast<std::uint32_t>(static_cast<float>(target.height) * ratios.y);
+			a_out.width = target.width;
+			a_out.height = target.height;
 		}
 	}
 

@@ -7,7 +7,6 @@
 #include "Snapshot/EngineReads.h"
 
 #include "Globals.h"
-#include "EnginePorts/Engine.h"
 #include "RenderGraph/Native/Native.h"
 #include "EnginePorts/Targets/EngineTargets.h"
 #include "EnginePorts/Tripwire/Tripwire.h"

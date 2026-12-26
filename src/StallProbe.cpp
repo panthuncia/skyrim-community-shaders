@@ -3,7 +3,6 @@
 #if !defined(CS_RELEASE_PROFILE)
 
 #include "PoseWatch.h"
-#include "EnginePorts/Engine.h"
 #include "RenderGraph/Native/Native.h"
 #include "Utils/CameraAngles.h"
 #include "Utils/Switches.h"
@@ -1156,23 +1155,6 @@ namespace StallProbe
 		};
 	}
 
-	namespace
-	{
-		/**
-		* @brief SetJobTaskEvent (SE 68165, AE 69514) in plain D3D11. In graph mode the side effects detour it and log the hop there.
-		*/
-		struct StageEvent
-		{
-			static void thunk(std::uint32_t a_stage)
-			{
-				func(a_stage);
-				if (a_stage >= 5 && a_stage <= 9)
-					OnLookHop(LookHop::Stage, static_cast<float>(a_stage));
-			}
-			static inline REL::Relocation<decltype(thunk)> func;
-		};
-	}
-
 	void InstallLookHops()
 	{
 		if (REL::Module::IsVR() || !On())
@@ -1187,8 +1169,6 @@ namespace StallProbe
 				logger::info("[StallProbe] the player's third-person 3D update (AE 40522 +0x94) is hooked");
 			}
 		}
-		if (!RenderGraph::Engine::GraphMode())
-			stl::detour_thunk<StageEvent>(REL::RelocationID(68165, 69514));
 		logger::info(
 			"[StallProbe] look hops: hooking PlayerCharacter::Update, the player-controls movement agent, the player's transform "
 			"delta sink and the camera states' Update");

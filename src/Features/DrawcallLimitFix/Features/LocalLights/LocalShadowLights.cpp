@@ -59,7 +59,7 @@ namespace DCLF
 		bool SyncPlainLightTrack(const PlainLights& a_lights)
 		{
 			namespace PresentationClock = ::Snapshot::PresentationClock;
-			if (!PresentationClock::Available() || !::Snapshot::FrameCamera::Owned())
+			if (!PresentationClock::Available())
 				return false;
 			// The frame camera's take starts the render's presentation clocks.
 			(void)::Snapshot::FrameCamera::View();

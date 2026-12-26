@@ -7,16 +7,6 @@
 */
 namespace RenderGraph::Engine
 {
-	/** @brief Whether the frame runs on the render graph. It always does. */
-	constexpr bool GraphMode() { return true; }
-
-	/**
-	* @brief Whether CS drives the world's frame: Main::DrawFrame's world branch runs CS's driver (Native/RenderScene.h), so the engine's
-	* Main::RenderScene with its culls, registrations and passes is not entered, and a render half reads the frame from what the game half
-	* captured. It always does.
-	*/
-	constexpr bool DrivesFrame() { return true; }
-
 	/** @brief Main thread, from Hooks::Install. The install order matters for nested detours. */
 	void InstallGameHooks();
 

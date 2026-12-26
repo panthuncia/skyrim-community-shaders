@@ -332,15 +332,14 @@ namespace FrameAnchors
 	bool InRun();
 
 	/** @brief Whether the calling thread owns rendering now, the only thread where anchors run. A pure query. Any thread.
-	*  In the graph modes it is the thread that last began an engine frame. A false answer is always safe. Revisions adopt on
+	*  It is the thread that last began an engine frame. A false answer is always safe. Revisions adopt on
 	*  the render owner. */
 	bool IsRenderOwner();
 
-	/** @brief Makes the calling thread the render owner, at each engine frame start (Renderer::Begin, SE 75460, AE 77245).
-	*  Only in graph mode (Engine::GraphMode). */
+	/** @brief Makes the calling thread the render owner, at each engine frame start (Renderer::Begin, SE 75460, AE 77245). */
 	void ClaimRenderOwnership();
 
-	/** @brief How many times rendering changed threads so far, in the graph modes. Any thread. */
+	/** @brief How many times rendering changed threads so far. Any thread. */
 	std::uint64_t RenderOwnerChanges();
 
 	/** @brief Records the calling thread as the engine's main thread. SKSE loads plugins there. */

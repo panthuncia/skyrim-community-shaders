@@ -1,5 +1,4 @@
 #include "EnginePorts/Skeleton/Skeleton.h"
-#include "EnginePorts/Engine.h"
 #include "RenderGraph/Native/Native.h"
 #include "RenderGraph/Fatal.h"
 #include "Snapshot/EngineReads.h"
@@ -18,16 +17,12 @@
 #include "RenderGraph/Frame/FrameDriver.h"
 #include "RenderGraph/Frame/Observed.h"
 #include "RenderGraph/Frame/PostChain.h"
-#include "RenderGraph/Frame/ProgramSet.h"
 #include "EnginePorts/Targets/DisplayFill.h"
 #include "EnginePorts/Targets/EngineTargetSet.h"
 #include "EnginePorts/Tripwire/Tripwire.h"
 #include "RenderGraph/FrameAnchors.h"
-#include "RenderGraph/ProgramService.h"
-#include "RenderGraph/RasterProgram.h"
 #include "RenderGraph/RenderGraphRuntime.h"
 #include "RenderGraph/RunGate.h"
-#include "RenderGraph/ShaderBindings.h"
 #include "Utils/Switches.h"
 #include "Utils/Logging.h"
 #include "RenderGraph/DxgiFormats.h"
@@ -35,7 +30,6 @@
 #include <OpenRenderGraph/Host/GraphHostClass.h>
 #include <OpenRenderGraph/Host/HostOptions.h>
 #include <Render/RenderGraph/RenderGraph.h>
-#include <Render/LatchBlock.h>
 #include <Render/PassBuilders.h>
 #include <Render/RunSlots.h>
 #include <RenderPasses/Base/TypedRenderGraphPass.h>
@@ -77,8 +71,6 @@ namespace RenderGraph::Engine::Skeleton
 		namespace RF = ::RenderGraph::Frame;
 		using ColourTarget = RE::RENDER_TARGETS;
 		using DepthTarget = RE::RENDER_TARGETS_DEPTHSTENCIL;
-
-		constexpr const char* kShader = "RenderGraph/EngineClear.hlsl";
 
 		// The views the engine clears get one pass each, declared at Setup and registered again only for a remade target.
 		// At a patched engine site, a clear of any other engine view is in kDroppedClears, or it is a tap error
@@ -270,36 +262,29 @@ namespace RenderGraph::Engine::Skeleton
 			bool operator==(const Target& a_other) const { return Tie() == a_other.Tie(); }
 		};
 
-		/** @brief One clear draw of a view. A depth view has one per flag set the engine uses, so the view stays one pass. */
+		/** @brief One clear of a view. A depth view has one per flag set the engine uses, so the view stays one pass. */
 		struct ClearDraw
 		{
 			std::uint32_t flags = 0;
-			// From the revision that registers the view, which starts only once it is built.
-			std::shared_ptr<const RasterProgram> program;
 			std::uint32_t entry = 0;
 		};
 
 		/**
-		* @brief Each run's clear colours, one per gate entry. A pass recorded after its run's commit takes the colour itself, for the
-		* render pass's load operation. A pass recorded before it draws with the latched one.
+		* @brief Each run's clear colours, one per gate entry. A clear pass is recorded after its run's commit and takes its colour here, for
+		* the render pass's load operation.
 		*/
 		class ClearColours
 		{
 		public:
-			ClearColours(const std::string& a_name, std::uint32_t a_entries) :
-				latch(org::LatchBlock::Create(a_name, a_entries * RunGate::kEntryBytes))
+			explicit ClearColours(std::uint32_t a_entries)
 			{
 				for (std::uint32_t i = 0; i < a_entries; ++i)
 					values.push_back(std::make_unique<org::RunSlots<std::array<float, 4>>>());
 			}
 
-			explicit operator bool() const { return latch != nullptr; }
-			const org::LatchBlock& Latch() const { return *latch; }
-
 			/** @brief Before the commit opens a_entry. */
 			void Write(const org::RunRef& a_run, std::uint32_t a_entry, const std::array<float, 4>& a_colour) const
 			{
-				latch->WriteValue(a_run, a_entry * RunGate::kEntryBytes, a_colour);
 				values[a_entry]->Store(a_run, std::make_shared<const std::array<float, 4>>(a_colour));
 			}
 
@@ -313,7 +298,6 @@ namespace RenderGraph::Engine::Skeleton
 			}
 
 		private:
-			std::shared_ptr<org::LatchBlock> latch;  // a float4 per gate entry
 			std::vector<std::unique_ptr<org::RunSlots<std::array<float, 4>>>> values;
 		};
 
@@ -333,12 +317,6 @@ namespace RenderGraph::Engine::Skeleton
 			std::shared_ptr<const ClearColours> colours;
 		};
 
-		/** @brief Mirrors ENGINE_CLEAR_RESOURCES in EngineClear.hlsl. */
-		struct ClearBlock
-		{
-			ShaderBindings::Latch clear;
-		};
-
 		struct ClearBindings
 		{
 			org::DeclaredViewToken view;
@@ -348,7 +326,6 @@ namespace RenderGraph::Engine::Skeleton
 		{
 			std::shared_ptr<const ClearSpec> spec;
 			std::uint32_t width = 0, height = 0;  // the version the frame binds
-			bool loadClears = false;              // ClearPass's
 		};
 
 		/**
@@ -364,26 +341,17 @@ namespace RenderGraph::Engine::Skeleton
 			return { a_spec.width, a_spec.height };
 		}
 
-		/** @brief Whether the host records every pass that asks for it after its run's commit, in the pass's own list. Native mode. */
-		bool RecordsInline()
-		{
-			const auto* host = RenderGraphRuntime::Get().Host();
-			return host && host->InlineAtExecution();
-		}
-
 		/**
 		* @brief Each draw clears only when the commit opened its gate entry.
 		*
-		* A clear recorded after the commit knows which entries are open and their colours, so it clears with the render pass's load
-		* operations. The GPU then resets the compression data and writes no pixels. A clear recorded before the commit draws a
-		* triangle through the gate, and that writes every pixel.
+		* The pass is recorded after its run's commit (ExternalPassDesc::RecordAtExecution), so it knows which entries are open and their
+		* colours, and clears with the render pass's load operations. The GPU then resets the compression data and writes no pixels.
 		*/
 		class ClearPass final : public org::TypedRenderGraphPass<ClearPass, ClearFrame, ClearBindings>
 		{
 		public:
-			/** @param a_atExecution The pass is recorded after its run's commit (ExternalPassDesc::RecordAtExecution). */
-			ClearPass(std::shared_ptr<const ClearSpec> a_spec, bool a_atExecution) :
-				spec(std::move(a_spec)), loadClears(a_atExecution) {}
+			explicit ClearPass(std::shared_ptr<const ClearSpec> a_spec) :
+				spec(std::move(a_spec)) {}
 
 			ClearBindings Declare(org::PassBuilder& a_builder)
 			{
@@ -415,7 +383,7 @@ namespace RenderGraph::Engine::Skeleton
 			ClearFrame Prepare(const ClearBindings&, const org::PassPrepareContext& a_context) const
 			{
 				const auto [width, height] = ClearExtent(*spec, a_context);
-				return { spec, width, height, loadClears };
+				return { spec, width, height };
 			}
 
 			// A kept late batch keeps its list while SkipsAtExecution's answer and the key hold.
@@ -433,8 +401,6 @@ namespace RenderGraph::Engine::Skeleton
 			// A load clear's commands depend on which entries are open, and on the colour.
 			static std::uint64_t RecordKeyAtExecution(const ClearBindings&, const ClearFrame& a_frame, const org::PassRecordContext& a_recording)
 			{
-				if (!a_frame.loadClears)
-					return 0;
 				const auto& clear = *a_frame.spec;
 				if (clear.depth)
 					return OpenFlags(clear, a_recording);
@@ -450,7 +416,7 @@ namespace RenderGraph::Engine::Skeleton
 			static void Record(const ClearBindings& a_bindings, const ClearFrame& a_frame, org::PassRecordContext& a_recording)
 			{
 				const auto& clear = *a_frame.spec;
-				if (a_frame.loadClears && !clear.depth) {
+				if (!clear.depth) {
 					const auto* draw = OpenDraw(clear, a_recording);
 					if (!draw)
 						return;
@@ -471,46 +437,25 @@ namespace RenderGraph::Engine::Skeleton
 					commands.EndPass();
 					return;
 				}
-				if (a_frame.loadClears) {
-					const auto flags = OpenFlags(clear, a_recording);
-					rhi::DepthAttachment depth{};
-					depth.dsv = a_recording.View(a_bindings.view);
-					depth.resource = a_recording.Resolve(a_bindings.view).GetHandle();
-					depth.depthLoad = flags & D3D11_CLEAR_DEPTH ? rhi::LoadOp::Clear : rhi::LoadOp::Load;
-					depth.depthStore = rhi::StoreOp::Store;
-					depth.stencilLoad = flags & D3D11_CLEAR_STENCIL ? rhi::LoadOp::Clear : rhi::LoadOp::Load;
-					depth.stencilStore = rhi::StoreOp::Store;
-					// The engine's only depth and stencil clear values.
-					depth.clear.type = rhi::ClearValueType::DepthStencil;
-					depth.clear.depthStencil = { 1.0f, 0 };
-					rhi::PassBeginInfo begin{};
-					begin.depth = &depth;
-					begin.width = a_frame.width;
-					begin.height = a_frame.height;
-					begin.debugName = clear.name.c_str();
-					auto& commands = a_recording.Commands();
-					commands.BeginPass(begin);
-					commands.EndPass();
-					return;
-				}
-				for (const auto& variant : clear.draws) {
-					RasterProgram::DrawDesc draw{};
-					draw.viewport = { .x = 0, .y = 0, .width = a_frame.width, .height = a_frame.height };
-					draw.debugName = clear.name.c_str();
-					draw.indirect = &clear.gate->Latch();
-					draw.indirectOffset = clear.gate->Offset(variant.entry);
-					if (clear.depth) {
-						const RasterProgram::Depth depth{ .view = &a_bindings.view, .readOnly = false, .load = rhi::LoadOp::Load };
-						draw.depth = &depth;
-						variant.program->Draw(a_recording, draw);
-					} else {
-						const RasterProgram::Colour colour{ .view = &a_bindings.view, .load = rhi::LoadOp::Load };
-						draw.colours = { &colour, 1 };
-						const ClearBlock block{ ShaderBindings::LatchOf(clear.colours->Latch(), a_recording.Run(), variant.entry * RunGate::kEntryBytes) };
-						draw.constants = ShaderBindings::Data(block);
-						variant.program->Draw(a_recording, draw);
-					}
-				}
+				const auto flags = OpenFlags(clear, a_recording);
+				rhi::DepthAttachment depth{};
+				depth.dsv = a_recording.View(a_bindings.view);
+				depth.resource = a_recording.Resolve(a_bindings.view).GetHandle();
+				depth.depthLoad = flags & D3D11_CLEAR_DEPTH ? rhi::LoadOp::Clear : rhi::LoadOp::Load;
+				depth.depthStore = rhi::StoreOp::Store;
+				depth.stencilLoad = flags & D3D11_CLEAR_STENCIL ? rhi::LoadOp::Clear : rhi::LoadOp::Load;
+				depth.stencilStore = rhi::StoreOp::Store;
+				// The engine's only depth and stencil clear values.
+				depth.clear.type = rhi::ClearValueType::DepthStencil;
+				depth.clear.depthStencil = { 1.0f, 0 };
+				rhi::PassBeginInfo begin{};
+				begin.depth = &depth;
+				begin.width = a_frame.width;
+				begin.height = a_frame.height;
+				begin.debugName = clear.name.c_str();
+				auto& commands = a_recording.Commands();
+				commands.BeginPass(begin);
+				commands.EndPass();
 			}
 
 		private:
@@ -532,7 +477,6 @@ namespace RenderGraph::Engine::Skeleton
 			}
 
 			std::shared_ptr<const ClearSpec> spec;
-			bool loadClears = false;
 		};
 
 		struct Pending
@@ -560,9 +504,6 @@ namespace RenderGraph::Engine::Skeleton
 			bool operator==(const TargetFacts&) const = default;
 		};
 		using GroupFacts = std::vector<TargetFacts>;
-
-		/** @brief A clear program: the view's format and the depth flags, 0 for colour. */
-		using ProgramKey = std::pair<rhi::Format, std::uint32_t>;
 
 		/** @brief One registration of a group's clears: its views, its gates, and the copies each host and place runs. */
 		struct GroupBuild
@@ -643,8 +584,6 @@ namespace RenderGraph::Engine::Skeleton
 			std::array<GroupState, kGroups> groups;
 			std::array<CopyState, kCopies> copies;
 			RF::DeclaredClient displayFill;  // native mode without Upscaling
-			// Keys known at setup join CS's setup batch. A new format is wanted at a frame start, and the revision waits for it.
-			std::unique_ptr<RF::ProgramSet<ProgramKey, RasterProgram>> programs;
 			std::map<Target, std::string> noClearPass;  // why a known view has no clear pass, logged once each
 			std::uint64_t shadowMapsFrame = 0;          // the frame whose Main::RenderShadowMaps returned (ShadowMapsReturned)
 		};
@@ -828,33 +767,6 @@ namespace RenderGraph::Engine::Skeleton
 
 		using RenderGraph::DxgiFormats::HasStencil;
 
-		/** @brief A clear program's description. Its key's depth flags are 0 for colour. */
-		RasterProgram::Desc DescribeClear(const ProgramKey& a_key)
-		{
-			const auto [format, depthFlags] = a_key;
-			RasterProgram::Desc desc{ .pixelSource = kShader, .vertexSource = kShader, .vertexEntry = L"VSMain", .commonDefines = false };
-			if (depthFlags == 0) {
-				desc.pixelEntry = L"PSColour";
-				desc.constantWords = ShaderBindings::Words<ClearBlock>();
-				desc.targets = { { .format = format } };
-				return desc;
-			}
-			desc.pixelEntry = L"PSDepth";
-			desc.depthFormat = format;
-			const bool depth = (depthFlags & D3D11_CLEAR_DEPTH) != 0;
-			desc.depth = { .depthEnable = depth, .depthWrite = depth, .depthFunc = rhi::CompareOp::Always };
-			if (depthFlags & D3D11_CLEAR_STENCIL) {
-				// The engine clears stencil to 0, so zero it whatever the test.
-				const rhi::StencilFaceState zero{ .failOp = rhi::StencilOp::Zero, .depthFailOp = rhi::StencilOp::Zero, .passOp = rhi::StencilOp::Zero, .func = rhi::CompareOp::Always };
-				desc.depth.stencilEnable = true;
-				desc.depth.stencilReadMask = 0;
-				desc.depth.stencilWriteMask = 0xFF;
-				desc.depth.front = zero;
-				desc.depth.back = zero;
-			}
-			return desc;
-		}
-
 		/** @brief A known view the skeleton makes no clear pass for. An engine clear of it is a tap error. Logged once per view. */
 		void NoteNoClearPass(const Target& a_target, std::string_view a_reason)
 		{
@@ -988,31 +900,8 @@ namespace RenderGraph::Engine::Skeleton
 			return { D3D11_CLEAR_DEPTH };
 		}
 
-		/** @brief Whether the graph can clear the view: one mip-0 slice of a format that is not an integer one. */
-		bool Clearable(const TargetFacts& a_fact)
-		{
-			return a_fact.shaped && !IsIntegerFormat(a_fact.format);
-		}
-
-		/** @brief Asks for the clear programs of a_facts. At setup they join CS's setup batch, later they gate the next revision. */
-		void WantPrograms(const GroupFacts& a_facts, bool a_setup)
-		{
-			auto& programs = *Skel().programs;
-			for (const auto& fact : a_facts) {
-				if (!Clearable(fact))
-					continue;
-				for (const auto flags : ClearFlagsOf(fact)) {
-					const ProgramKey key{ rhi::helpers::ToRHI(fact.format), flags };
-					if (a_setup)
-						programs.Queue(key);
-					else
-						(void)programs.Want(key);
-				}
-			}
-		}
-
-		/** @brief Null, logged, when the view cannot be cleared on the graph. a_in is the revision that registers it. */
-		std::shared_ptr<ClearSpec> MakeSpec(const TargetFacts& a_fact, const RF::Inputs& a_in)
+		/** @brief Null, logged, when the view cannot be cleared on the graph. */
+		std::shared_ptr<ClearSpec> MakeSpec(const TargetFacts& a_fact)
 		{
 			const auto& target = a_fact.target;
 			if (!a_fact.shaped) {
@@ -1037,13 +926,8 @@ namespace RenderGraph::Engine::Skeleton
 			spec->depth = target.kind == Kind::Depth;
 			spec->width = a_fact.width;
 			spec->height = a_fact.height;
-			for (const auto flags : ClearFlagsOf(a_fact)) {
-				// The frame start that saw the view wanted its program, and this revision starts only once it is built.
-				auto program = Skel().programs->For(a_in, ProgramKey{ rhi::helpers::ToRHI(a_fact.format), flags });
-				if (!program)
-					RenderGraph::Fatal("engine skeleton", fmt::format("{} has no clear program for flags {} in the revision that registers it", TargetName(target), flags));
-				spec->draws.push_back({ .flags = flags, .program = std::move(program) });
-			}
+			for (const auto flags : ClearFlagsOf(a_fact))
+				spec->draws.push_back({ .flags = flags });
 			Skel().noClearPass.erase(target);
 			return spec;
 		}
@@ -1162,10 +1046,8 @@ namespace RenderGraph::Engine::Skeleton
 					std::array<std::uint32_t, kGroups> built{};
 					for (std::size_t g = 0; g < kGroups; ++g) {
 						for (const auto& spec : set->specs[g][h]) {
-							const bool atExecution = RecordsInline();
-							auto desc = org::ExternalPassDesc::Render(spec->name, std::make_shared<ClearPass>(spec, atExecution));
-							if (atExecution)
-								desc.RecordAtExecution();
+							auto desc = org::ExternalPassDesc::Render(spec->name, std::make_shared<ClearPass>(spec));
+							desc.RecordAtExecution();
 							a_out.push_back(std::move(desc.At(org::ExternalInsertPoint::Begin()).Epoch(epoch)));
 						}
 						built[g] = set->specs[g][h].empty() ? 0 : set->generation[g];
@@ -1237,7 +1119,7 @@ namespace RenderGraph::Engine::Skeleton
 		{
 			auto& group = GroupOf(a_group);
 			const auto build = AdoptedBuild(a_group);
-			if (!build || !build->gate || !build->colours)
+			if (!build || !build->gate)
 				return;
 			const org::RunRef run = RunGate::Current();
 			build->gate->Close(run);
@@ -1294,14 +1176,13 @@ namespace RenderGraph::Engine::Skeleton
 		{
 			const auto h = HostIndex(a_host);
 			// The engine's call stages the entry and colour before the stage's commit, so a clear recorded after it can use both.
-			const bool atExecution = RecordsInline();
 			for (const auto& spec : a_build.hosted[h]) {
 				std::shared_ptr<const ClearSpec> pass = spec;
 				a_client.passes.push_back({ .name = spec->name,
 					.anchor = kHostInfo[h].anchor,
 					.order = std::numeric_limits<std::int32_t>::min() + static_cast<std::int32_t>(spec->draws.front().entry),
 					.kind = FrameAnchors::PassKind::Render,
-					.make = [pass, atExecution] { return std::static_pointer_cast<org::RenderPass>(std::make_shared<ClearPass>(pass, atExecution)); },
+					.make = [pass] { return std::static_pointer_cast<org::RenderPass>(std::make_shared<ClearPass>(pass)); },
 					.atExecution = true });
 			}
 			a_client.active = [] { return false; };
@@ -1369,11 +1250,8 @@ namespace RenderGraph::Engine::Skeleton
 			if (!PlacesOn() || !a_build.entries)
 				return;
 			a_build.placeGate = RunGate::Create(fmt::format("{}.places", kGroupIds[a_group]), a_build.entries * static_cast<std::uint32_t>(kPlaces));
-			auto* host = RenderGraphRuntime::Get().Host();
-			if (host)
-				a_build.placeColours = std::make_shared<const ClearColours>(fmt::format("{}.places.colours", kGroupIds[a_group]),
-					a_build.entries * static_cast<std::uint32_t>(kPlaces));
-			if (!a_build.placeGate || !a_build.placeColours || !*a_build.placeColours)
+			a_build.placeColours = std::make_shared<const ClearColours>(a_build.entries * static_cast<std::uint32_t>(kPlaces));
+			if (!a_build.placeGate)
 				RenderGraph::Fatal("engine skeleton", fmt::format("the {} clears' places have no run gate", kGroupNames[a_group]));
 			std::string summary;
 			for (std::size_t place = 0; place < kPlaces; ++place) {
@@ -1404,14 +1282,13 @@ namespace RenderGraph::Engine::Skeleton
 		/** @brief A place's client: segment-only, since the engine's call stages the entry and colour and the step has no tap. */
 		void PlaceClient(const GroupBuild& a_build, std::size_t a_place, FrameAnchors::ClientDesc& a_client)
 		{
-			const bool atExecution = RecordsInline();
 			for (const auto& [target, placed] : a_build.placeSpecs[a_place]) {
 				const std::shared_ptr<const ClearSpec> pass = placed;
 				a_client.passes.push_back({ .name = placed->name,
 					.anchor = Anchor::EngineFrameClear,
 					.order = static_cast<std::int32_t>(placed->draws.front().entry),
 					.kind = FrameAnchors::PassKind::Render,
-					.make = [pass, atExecution] { return std::static_pointer_cast<org::RenderPass>(std::make_shared<ClearPass>(pass, atExecution)); },
+					.make = [pass] { return std::static_pointer_cast<org::RenderPass>(std::make_shared<ClearPass>(pass)); },
 					// The engine's call stages the entry before the commit. A clear not asked for skips and folds its barriers.
 					.atExecution = true });
 			}
@@ -1421,7 +1298,7 @@ namespace RenderGraph::Engine::Skeleton
 		}
 
 		/** @brief A new build of a group's clears for a_facts, with a new gate and colour latch, so an older recording never clears the wrong view. */
-		std::shared_ptr<GroupBuild> MakeBuild(Group a_group, const GroupFacts& a_facts, const RF::Inputs& a_in)
+		std::shared_ptr<GroupBuild> MakeBuild(Group a_group, const GroupFacts& a_facts)
 		{
 			auto& group = GroupOf(a_group);
 			const auto index = IndexOf(a_group);
@@ -1430,17 +1307,15 @@ namespace RenderGraph::Engine::Skeleton
 			build->generation = ++group.generation;
 			std::vector<std::shared_ptr<ClearSpec>> made;
 			for (const auto& fact : a_facts)
-				if (auto spec = MakeSpec(fact, a_in)) {
+				if (auto spec = MakeSpec(fact)) {
 					build->entries += static_cast<std::uint32_t>(spec->draws.size());
 					made.push_back(std::move(spec));
 				}
 			if (made.empty())
 				return build;
 			build->gate = RunGate::Create(kGroupIds[index], build->entries);
-			auto* host = RenderGraphRuntime::Get().Host();
-			if (host)
-				build->colours = std::make_shared<const ClearColours>(fmt::format("{}.colours", kGroupIds[index]), build->entries);
-			if (!build->gate || !build->colours || !*build->colours)
+			build->colours = std::make_shared<const ClearColours>(build->entries);
+			if (!build->gate)
 				RenderGraph::Fatal("engine skeleton", fmt::format("the {} clears' run gate could not be made", kGroupNames[index]));
 			std::uint32_t entry = 0;
 			for (auto& spec : made) {
@@ -1471,7 +1346,7 @@ namespace RenderGraph::Engine::Skeleton
 				return nullptr;
 			if (auto found = FindBuild(group, *facts))
 				return found;
-			auto build = MakeBuild(a_group, *facts, a_in);
+			auto build = MakeBuild(a_group, *facts);
 			group.builds.push_back(build);
 			while (group.builds.size() > kKeptBuilds)
 				group.builds.pop_front();
@@ -1969,9 +1844,9 @@ namespace RenderGraph::Engine::Skeleton
 
 		/**
 		* @brief At a frame start. Observes the engine's targets and copy textures. A remade one is an event, so the next
-		* revision registers its clients again and starts once their builds and any new clear program are built.
+		* revision registers its clients again and starts once their builds are.
 		*/
-		void ObserveTargets(bool a_setup)
+		void ObserveTargets()
 		{
 			auto& state = Skel();
 			if (!CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer))
@@ -1987,7 +1862,6 @@ namespace RenderGraph::Engine::Skeleton
 				if (latest && SameObjects(*latest, facts))
 					continue;
 				Describe(facts);
-				WantPrograms(facts, a_setup);
 				const bool remade = latest != nullptr;
 				if (group.facts->Observe(facts) && remade)
 					logger::info("[ORG] engine skeleton: an engine target of the {} clears was made again; they register with the next revision", kGroupNames[g]);
@@ -2095,7 +1969,7 @@ namespace RenderGraph::Engine::Skeleton
 			return flags;
 		}
 
-		/** @brief The target of a depth clear the graph can make, else empty. The clear programs only write depth 1 and stencil 0, the only values the engine uses. */
+		/** @brief The target of a depth clear the graph can make, else empty. The clear passes only write depth 1 and stencil 0, the only values the engine uses. */
 		std::optional<Target> DepthClearTarget(ID3D11DepthStencilView* a_view, UINT a_flags, FLOAT a_depth, UINT8 a_stencil)
 		{
 			if (!Usable() || ((a_flags & D3D11_CLEAR_DEPTH) && a_depth != 1.0f) || ((a_flags & D3D11_CLEAR_STENCIL) && a_stencil != 0))
@@ -2167,7 +2041,7 @@ namespace RenderGraph::Engine::Skeleton
 		if (!state.setUp || !FrameAnchors::IsRenderOwner())
 			return;
 		// Checked at frame start rather than at a clear, because a slot can be lent within a frame.
-		ObserveTargets(false);
+		ObserveTargets();
 		// A loading screen cut this frame short, so its waiting work is abandoned.
 		if (RenderGraph::Frame::Driver::LoadStartedThisFrame()) {
 			for (auto& group : state.groups)
@@ -2187,14 +2061,13 @@ namespace RenderGraph::Engine::Skeleton
 	void Setup()
 	{
 		auto& state = Skel();
-		if (!Engine::GraphMode() || state.setUp)
+		if (state.setUp)
 			return;
 		if (!state.installed)
 			RenderGraph::Fatal("engine skeleton", "its engine hooks are not installed");
 		if (!RenderGraphRuntime::Get().IsActive() || !CS_ENGINE_READ(Renderer, Other, globals::game::renderer))
 			RenderGraph::Fatal("engine skeleton", "the render graph is not active");
 		// Everything is declared here, so a clear never registers anything. A remade target registers with a revision.
-		state.programs = std::make_unique<RF::ProgramSet<ProgramKey, RasterProgram>>("EngineSkeleton.Clears", &DescribeClear);
 		for (std::size_t i = 0; i < kGroups; ++i) {
 			// The pre-depth stage's face sky clears the reflection faces, so the cube group has no anchor and no passes.
 			if (static_cast<Group>(i) == Group::Cube) {
@@ -2209,8 +2082,8 @@ namespace RenderGraph::Engine::Skeleton
 			copy.uiGate = RunGate::Create(kUiCopyIds[i], 1);
 			copy.facts = std::make_unique<RF::Observed<CopyFacts>>(fmt::format("EngineSkeleton.{}", kCopyIds[i]));
 		}
-		// The setup's clear programs join CS's setup batch, and the first revision registers every client.
-		ObserveTargets(true);
+		// The first revision registers every client.
+		ObserveTargets();
 		for (std::size_t i = 0; i < kGroups; ++i)
 			if (!state.groups[i].failed)
 				DeclareGroup(static_cast<Group>(i));
@@ -2242,7 +2115,7 @@ namespace RenderGraph::Engine::Skeleton
 
 	bool CopyPostZPrepassDepth()
 	{
-		return Engine::GraphMode() && RunCopy(CopyKind::Depth, true);
+		return RunCopy(CopyKind::Depth, true);
 	}
 
 	void MarkInstalled()
@@ -2267,13 +2140,13 @@ namespace RenderGraph::Engine::Skeleton
 	bool CopyMain()
 	{
 		// As the engine's copy reaching the immediate context (Sites::TakeContextCopy).
-		return Engine::GraphMode() && CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer) && !FrameAnchors::InRun() && RunCopy(CopyKind::Main, true);
+		return CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer) && !FrameAnchors::InRun() && RunCopy(CopyKind::Main, true);
 	}
 
 	bool CopyDepthPassDepth()
 	{
 		// As the engine's copy reaching its patched call site (Sites::TakeDepthCopy).
-		return Engine::GraphMode() && CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer) && RunCopy(CopyKind::Depth);
+		return CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer) && RunCopy(CopyKind::Depth);
 	}
 
 	namespace Sites
@@ -2299,7 +2172,7 @@ namespace RenderGraph::Engine::Skeleton
 		bool TakeDepthCopy(ID3D11Resource* a_destination, ID3D11Resource* a_source)
 		{
 			auto* renderer = CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer);
-			if (!renderer || !Engine::GraphMode())
+			if (!renderer)
 				return false;
 			const auto& depths = renderer->GetDepthStencilData().depthStencils;
 			if (!SameImage(depths[DepthTarget::kPOST_ZPREPASS_COPY].texture, a_destination) || !SameImage(depths[DepthTarget::kMAIN].texture, a_source))
@@ -2327,7 +2200,7 @@ namespace RenderGraph::Engine::Skeleton
 		bool TakeContextCopy(ID3D11Resource* a_destination, ID3D11Resource* a_source)
 		{
 			// The frame's copies are the rendering thread's. A context copy the game makes on another thread is none of them.
-			if (!Engine::GraphMode() || !FrameAnchors::IsRenderOwner() || !a_destination || FrameAnchors::InRun() || !CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer))
+			if (!FrameAnchors::IsRenderOwner() || !a_destination || FrameAnchors::InRun() || !CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer))
 				return false;
 			for (std::size_t i = 0; i < kCopies; ++i) {
 				const auto kind = static_cast<CopyKind>(i);

@@ -13,7 +13,6 @@
 
 #include "Features/ScreenshotFeature.h"
 #include "Globals.h"
-#include "EnginePorts/Engine.h"
 #include "EnginePorts/ImageSpace/Core.h"
 #include "EnginePorts/ImageSpace/Draws.h"
 #include "EnginePorts/ImageSpace/ImageSpaceBlock.h"
