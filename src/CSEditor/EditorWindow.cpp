@@ -5,6 +5,7 @@
 #include "Browser/BrowserWidgets.h"
 #include "Browser/FormListPage.h"
 #include "EnginePorts/MainTick.h"
+#include "EnginePorts/UiTargets.h"
 #include "FeatureSettingsWindow.h"
 #include "Features/CSEditor.h"
 #include "Features/Effects11.h"
@@ -22,6 +23,7 @@
 #include "Menu/Icons/helpers/WeatherTypeIcons.h"
 #include "Menu/MenuIcons.h"
 #include "Menu/PresetsPageRenderer.h"
+#include "Menu/TextureViewer.h"
 #include "PaletteWindow.h"
 #include "RenderGraph/Fatal.h"
 #include "SaveManager.h"
@@ -627,10 +629,9 @@ void EditorWindow::ShowViewportWindow()
 		data->DesiredSize.x = std::max(std::round(imageWidth + constraint.frameSize.x), minWidth);
 		data->DesiredSize.y = std::round((data->DesiredSize.x - constraint.frameSize.x) / aspectRatio + constraint.frameSize.y); }, &constraint);
 
-	// Begin() returns false while collapsed; Draw() reads this to skip next frame's framebuffer copy.
-	viewportCollapsed = !Util::BeginWithRoundedClose(windowName, nullptr,
-		ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
-	if (viewportCollapsed) {
+	// False while collapsed: nothing asks for the picture then, so its passes and memory go.
+	if (!Util::BeginWithRoundedClose(windowName, nullptr,
+			ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse)) {
 		ImGui::End();
 		popStyle();
 		return;
@@ -659,11 +660,11 @@ void EditorWindow::ShowViewportWindow()
 	ImGui::SetCursorScreenPos(imageRect.Min);
 	const ImVec2 imageSize = imageRect.GetSize();
 
-	if (tempTexture && tempTexture->srv) {
-		// tempTexture is a raw copy of the framebuffer RT; its alpha is not guaranteed to be 1,
-		// so a plain ImGui::Image can show the dimmed backdrop through as a transparency cutout.
+	// The viewer's passes read the back buffer after the game's interface and before ImGui draws onto it.
+	if (const auto picture = RenderGraph::Engine::UiTargets::Current().backBuffer) {
+		// Black until the viewer's passes run.
 		drawList->AddRectFilled(imageRect.Min, imageRect.Max, ImGui::GetColorU32(IM_COL32_BLACK));
-		ImGui::Image((void*)tempTexture->srv.get(), imageSize);
+		TextureViewer::Image(picture, { .smooth = true }, imageSize.x);
 	} else {
 		drawList->AddRectFilled(imageRect.Min, imageRect.Max, ImGui::GetColorU32(ImGuiCol_WindowBg));
 		ImGui::TextDisabled("%s", T(TKEY("viewport_unavailable"), "Viewport unavailable"));
@@ -1412,7 +1413,6 @@ void EditorWindow::RenderUI()
 EditorWindow::~EditorWindow()
 {
 	ShowGameMenus();
-	delete tempTexture;
 	for (auto* collection : GetWidgetCollections())
 		collection->clear();
 	artObjectWidgets.clear();
@@ -1518,8 +1518,6 @@ void EditorWindow::UpdateOpenState()
 		// A pause owned by a panel releases itself right after the close, so only the user's is worth a warning.
 		if (timePaused && !SceneSettingsUI::IsTimePausedByPanel())
 			ShowNotification(T(TKEY("time_still_paused"), "Time is still paused"), Util::Colors::GetWarning(), kLongNotificationDuration);
-		delete tempTexture;
-		tempTexture = nullptr;
 		for (auto& widget : weatherWidgets)
 			if (auto* weatherWidget = dynamic_cast<WeatherWidget*>(widget.get()))
 				weatherWidget->cloudTextureCache.clear();
@@ -1546,51 +1544,6 @@ void EditorWindow::Draw()
 			ShowGameMenus();
 		else
 			HideGameMenus();
-	}
-
-	if (!IsViewportActive()) {
-		delete tempTexture;
-		tempTexture = nullptr;
-	} else if (!viewportCollapsed) {
-		// Kept allocated while collapsed so expanding costs one stale frame rather than a reupload.
-		auto renderer = CS_ENGINE_READ(Renderer, Other, globals::game::renderer);
-		if (renderer) {
-			auto& framebuffer = renderer->GetRuntimeData().renderTargets[RE::RENDER_TARGETS::kFRAMEBUFFER];
-			if (framebuffer.SRV) {
-				ID3D11Resource* resource = nullptr;
-				REX::W32::AsReal(framebuffer.SRV)->GetResource(&resource);
-
-				if (resource) {
-					auto texture = static_cast<ID3D11Texture2D*>(resource);
-					D3D11_TEXTURE2D_DESC texDesc{};
-					texture->GetDesc(&texDesc);
-
-					const bool needsRecreate = !tempTexture || !tempTexture->resource || !tempTexture->srv ||
-					                           tempTexture->desc.Width != texDesc.Width || tempTexture->desc.Height != texDesc.Height ||
-					                           tempTexture->desc.MipLevels != texDesc.MipLevels || tempTexture->desc.ArraySize != texDesc.ArraySize ||
-					                           tempTexture->desc.Format != texDesc.Format ||
-					                           tempTexture->desc.SampleDesc.Count != texDesc.SampleDesc.Count ||
-					                           tempTexture->desc.SampleDesc.Quality != texDesc.SampleDesc.Quality;
-
-					if (needsRecreate) {
-						delete tempTexture;
-						tempTexture = nullptr;
-
-						D3D11_SHADER_RESOURCE_VIEW_DESC srvDesc{};
-						REX::W32::AsReal(framebuffer.SRV)->GetDesc(&srvDesc);
-
-						tempTexture = new Texture2D(texDesc, "CSEditor::ViewportCopy");
-						tempTexture->CreateSRV(srvDesc);
-					}
-
-					if (tempTexture && tempTexture->resource) {
-						globals::d3d::context->CopyResource(tempTexture->resource.get(), resource);
-					}
-
-					resource->Release();
-				}
-			}
-		}
 	}
 
 	RenderUI();
