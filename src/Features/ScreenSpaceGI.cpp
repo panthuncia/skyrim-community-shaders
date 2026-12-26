@@ -9,6 +9,8 @@
 #include "ScreenSpaceGI/ScreenSpaceGIPasses.h"
 #include "State.h"
 #include "Util.h"
+#include "Utils/GameThread.h"
+#include "Utils/GameWrites.h"
 #include "Utils/Switches.h"
 
 #include <array>
@@ -416,7 +418,10 @@ void ScreenSpaceGI::SetupResources()
 
 void ScreenSpaceGI::Prepass()
 {
-	ApplyVanillaSSAO();
+	if (vanillaSSAO != settings.EnableVanillaSSAO) {
+		vanillaSSAO = settings.EnableVanillaSSAO;
+		ApplyVanillaSSAO();
+	}
 	ScreenSpaceGIPasses::Get().Prepass();
 }
 
@@ -485,15 +490,12 @@ ScreenSpaceGI::SSGICB ScreenSpaceGI::BuildConstants(float2 a_texDim, float2 a_fr
 
 void ScreenSpaceGI::ApplyVanillaSSAO()
 {
-	// A write: the vanilla SSAO's toggle on the ImageSpace manager's SAO blur shader. Only CS writes it. The blur shader is made with the
-	// ImageSpace manager and never replaced, so it is read once.
-	static std::remove_cvref_t<decltype(std::declval<RE::ImageSpaceManager&>().GetRuntimeData().BSImagespaceShaderISSAOBlurH)> saoBlur = nullptr;
-	if (!saoBlur)
-		if (auto* imageSpaceManager = CS_ENGINE_READ(ImageSpace, Other, globals::game::imageSpaceManager))
-			saoBlur = imageSpaceManager->GetRuntimeData().BSImagespaceShaderISSAOBlurH;
-
-	if (saoBlur)
-		saoBlur->enableSAO = settings.EnableVanillaSSAO;
+	GameThread::Write(GameWrite::kVanillaSSAO, [on = settings.EnableVanillaSSAO] {
+		// The toggle is on the ImageSpace manager's SAO blur shader.
+		auto* imageSpaceManager = CS_ENGINE_READ(ImageSpace, Other, globals::game::imageSpaceManager);
+		if (auto* saoBlur = imageSpaceManager ? imageSpaceManager->GetRuntimeData().BSImagespaceShaderISSAOBlurH : nullptr)
+			saoBlur->enableSAO = on;
+	});
 }
 
 void ScreenSpaceGI::DataLoaded()
