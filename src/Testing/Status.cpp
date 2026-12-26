@@ -4,6 +4,7 @@
 #include "Diagnostics/Sections/Recovery.h"
 #include "Globals.h"
 #include "RenderGraph/Frame/Revision.h"
+#include "RenderGraph/Native/DeviceLoss.h"
 #include "ShaderCache.h"
 #include "Snapshot/Publication.h"
 #include "Utils/LogTee.h"
@@ -23,7 +24,6 @@ namespace Testing
 	{
 		std::atomic<bool> finished{ false };
 		std::atomic<bool> crashing{ false };
-		std::atomic<bool> deviceLossSeen{ false };  // BasicRHI's loss callback ran, in any run
 		std::atomic<bool> dirty{ false };
 
 		/**
@@ -345,9 +345,10 @@ namespace Testing
 		auto& watcher = Watcher();
 		if (watcher)
 			return;
-		// BasicRHI's lost devices (Vulkan's device fault and crash markers, D3D12's DRED report) end a test run.
+		// BasicRHI's lost devices (Vulkan's device fault and crash markers, D3D12's DRED report) end a test run. This replaces
+		// DeviceLoss's callback, so it sets the flag too.
 		rhi::SetDeviceLossCallback([](const rhi::DeviceLossInfo& a_info) {
-			deviceLossSeen.store(true, std::memory_order_release);
+			RenderGraph::Engine::Native::DeviceLoss::Note();
 			ReportDeviceLost(fmt::format("{}: {}", a_info.backend, a_info.where), a_info.faultAddress, a_info.faultKind ? a_info.faultKind : "",
 				a_info.markers ? a_info.markers : "");
 		});
@@ -369,11 +370,6 @@ namespace Testing
 			progress.compiling = cache->IsCompiling();
 		}
 		return progress;
-	}
-
-	bool DeviceLossSeen()
-	{
-		return deviceLossSeen.load(std::memory_order_acquire);
 	}
 
 	void ReportDeviceLost(std::string_view a_where, std::uint64_t a_faultAddress, std::string_view a_faultKind, std::string_view a_markers)

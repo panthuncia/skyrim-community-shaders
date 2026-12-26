@@ -24,6 +24,7 @@
 #include "Menu/AdvancedSettingsRenderer.h"
 #include "Menu/ThemeManager.h"
 #include "NativeMenu/NativeMenu.h"
+#include "RenderGraph/Native/DeviceLoss.h"
 #include "RenderGraph/Native/Native.h"
 #include "RenderGraph/Native/RenderThread.h"
 #include "EnginePorts/Tripwire/Tripwire.h"
@@ -129,6 +130,7 @@ SKSE_PLUGIN_LOAD(const SKSE::LoadInterface* a_skse)
 	// SKSE::Init replaced the log with CommonLib's; its sinks go behind the fan-out sink, so a diagnostic capture can copy the lines
 	// it logs (Utils/LogTee.h).
 	Util::LogTee::Install();
+	RenderGraph::Engine::Native::DeviceLoss::Install();
 	Testing::InstallLogWatcher();
 	Testing::InstallLodCoverage();
 	GraphicsAPI::LogBoot();

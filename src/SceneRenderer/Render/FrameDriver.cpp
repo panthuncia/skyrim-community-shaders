@@ -6,6 +6,7 @@
 #include "SceneRenderer/Render/FrameTicket.h"
 #include "SceneRenderer/Render/LoadHold.h"
 #include "Utils/Zones.h"
+#include "RenderGraph/Native/DeviceLoss.h"
 #include "RenderGraph/Native/Native.h"
 #include "RenderGraph/Native/RenderThread.h"
 #include "RenderGraph/Native/WorldPass.h"
@@ -678,11 +679,11 @@ namespace SceneRenderer
 				// "GPU completion timeline failed" means a timeline read UINT64_MAX, which Windows sets on a removed device's fences.
 				// A lost device ends the game here with its reason logged. A fatal message box would hide behind the full-screen window.
 				const HRESULT removed = globals::d3d::device ? globals::d3d::device->GetDeviceRemovedReason() : S_OK;
-				if (removed != S_OK || Testing::DeviceLossSeen()) {
+				if (removed != S_OK || ::RenderGraph::Engine::Native::DeviceLoss::Seen()) {
 					const auto reason = fmt::format("Drawcall Limit Fix: the GPU device was lost (D3D11's removed reason {:#x}, BasicRHI saw it {}) before frame {}; "
 													"the game ends. The GPU work it was running is in the log above (crash markers with DXVK_DEBUG=hang, or the hang "
 													"report's stream order)",
-						static_cast<std::uint32_t>(removed), Testing::DeviceLossSeen(), view.SceneStep());
+						static_cast<std::uint32_t>(removed), ::RenderGraph::Engine::Native::DeviceLoss::Seen(), view.SceneStep());
 					logger::critical("{}", reason);
 					Testing::ReportDeviceLost("D3D11 device removed at DCLF's frame start", 0, "", "");
 					spdlog::default_logger()->flush();
