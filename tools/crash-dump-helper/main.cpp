@@ -255,13 +255,18 @@ int wmain(int a_argc, wchar_t** a_argv)
 			SetEvent(done);
 			return 1;
 		}
-		if (shared->kind == RequestKind::kHang) {
-			WriteStacks(process, shared);
-			WriteMinidump(process, shared->dumpPath, shared, false);
-			SetEvent(done);
-			continue;
+		// A copy: the plugin gives up on a request that takes too long, and writes the next one into the section meanwhile.
+		Shared work = *shared;
+		if (work.kind == RequestKind::kHang) {
+			WriteStacks(process, &work);
+			WriteMinidump(process, work.dumpPath, &work, false);
+		} else {
+			WriteMinidump(process, crashPath, &work, true);
 		}
-		WriteMinidump(process, crashPath, shared, true);
+		shared->written = work.written;
+		shared->error = work.error;
+		shared->bytes = work.bytes;
+		shared->answered = work.request;
 		SetEvent(done);
 	}
 }

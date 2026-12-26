@@ -14,7 +14,7 @@ namespace CrashDump
 		kHang = 1    ///< every thread's stack as text to textPath, then a minidump to dumpPath
 	};
 
-	/** @brief The section's layout. The plugin writes a request, the helper writes the answer (written, error, bytes). */
+	/** @brief The section's layout. The plugin writes a request, the helper writes the answer (written, error, bytes, answered). */
 	struct Shared
 	{
 		std::uint32_t threadId;           ///< a crash's faulting thread, or a hang's stuck thread
@@ -25,5 +25,7 @@ namespace CrashDump
 		std::uint32_t written;            ///< 1 when the minidump was written
 		std::uint32_t error;              ///< else the Win32 error it failed with (MiniDumpWriteDump's or CreateFile's)
 		std::uint64_t bytes;              ///< the minidump's size
+		std::uint32_t request;            ///< the request's number
+		std::uint32_t answered;           ///< the number of the request that written, error and bytes are of
 	};
 }
