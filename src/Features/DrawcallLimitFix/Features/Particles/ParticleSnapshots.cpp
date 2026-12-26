@@ -41,22 +41,11 @@ namespace DCLF::Features::Particles
 		constexpr float kColourScale = 255.0f;
 		// SetupGeometry's IndexedTexCoord block holds 0x80 rows, zero past the data's offsets.
 		constexpr std::uint32_t kSubtextureRows = 0x80;
-		// A record no plan named for this many runs leaves the table.
-		constexpr std::uint32_t kPruneRuns = 8;
 		// latest: the slot index in bits 0-1, and whether it holds a snapshot the reader has not taken.
 		constexpr std::uint32_t kSlotMask = 3;
 		constexpr std::uint32_t kFresh = 4;
 
 		Api::MoveWriterId moveWriter;
-
-		std::uint64_t Mix(const void* a_pointer)
-		{
-			auto value = static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(a_pointer));
-			value ^= value >> 33;
-			value *= 0xff51afd7ed558ccdull;
-			value ^= value >> 33;
-			return value;
-		}
 
 		// FUN_140d40ba0: the particle's alpha factor by its distance from the camera (a_distances: NiParticles +0x160..+0x166).
 		float DistanceFade(const float (&a_distances)[4], const float (&a_eye)[3], const float (&a_position)[3])
@@ -140,10 +129,6 @@ namespace DCLF::Features::Particles
 			std::uint64_t sequence = 0;  // 0: never written
 		};
 
-		explicit Record(const void* a_key) :
-			key(a_key) {}
-
-		const void* key;
 		std::array<Slot, 3> slots;
 		std::atomic<std::uint32_t> latest{ 1 };
 		std::uint32_t writeSlot = 0;  // the writer's
@@ -154,32 +139,12 @@ namespace DCLF::Features::Particles
 		float capturedTime = -1.0f;
 		RE::NiTransform capturedWorld;
 		bool captured = false;
-		std::uint32_t listedRun = 0;
 		// How many runs in a row the same snapshot was held. A system the engine stopped updating draws from its last state.
 		std::uint64_t expandedSequence = 0;
 		std::uint32_t sameRuns = 0;
 		// Hold's copy of the snapshot with this sequence, handed out again while the snapshot is unchanged.
 		std::shared_ptr<const Slot> held;
 		bool heldBlends = false;  // Hold's a_blends for it
-	};
-
-	/** @brief An immutable open-addressed table of the followed records, by the system's address. */
-	struct ParticleSnapshots::Table
-	{
-		std::vector<std::pair<const void*, Record*>> entries;  // a power of two, at most half full
-		Record* Find(const void* a_key) const
-		{
-			if (entries.empty())
-				return nullptr;
-			const std::size_t mask = entries.size() - 1;
-			for (std::size_t i = Mix(a_key) & mask;; i = (i + 1) & mask) {
-				const auto& [key, record] = entries[i];
-				if (key == a_key)
-					return record;
-				if (!key)
-					return nullptr;
-			}
-		}
 	};
 
 	namespace
@@ -399,18 +364,10 @@ namespace DCLF::Features::Particles
 		logger::info("[DCLF] particle snapshots installed on NiParticleSystem's and BSStripParticleSystem's updates");
 	}
 
-	const ParticleSnapshots::Table* ParticleSnapshots::PinTable() const
-	{
-		// Count in before reading the table. A replaced table is not freed until EndRun sees the count at zero.
-		writersInside.fetch_add(1, std::memory_order_seq_cst);
-		return current.load(std::memory_order_seq_cst);
-	}
-
 	void ParticleSnapshots::Capture(const RE::NiParticleSystem& a_system)
 	{
-		const Table* table = PinTable();
-		Record* record = table ? table->Find(&a_system) : nullptr;
-		if (record) {
+		const FollowedRecords<Record>::Lookup lookup(records, &a_system);
+		if (Record* record = lookup.record) {
 			if (record->writing.exchange(true, std::memory_order_acquire)) {
 				// Another thread is writing it because the engine updated it twice at once. That capture stands.
 				contended.fetch_add(1, std::memory_order_relaxed);
@@ -444,20 +401,11 @@ namespace DCLF::Features::Particles
 					}
 			}
 		}
-		writersInside.fetch_sub(1, std::memory_order_seq_cst);
 	}
 
 	ParticleSnapshots::Record* ParticleSnapshots::Follow(const void* a_geometry)
 	{
-		if (!a_geometry)
-			return nullptr;
-		auto& record = records[a_geometry];
-		if (!record) {
-			record = std::make_unique<Record>(a_geometry);
-			dirty = true;
-		}
-		record->listedRun = runs.load(std::memory_order_relaxed) + 1;
-		return record.get();
+		return records.Follow(a_geometry);
 	}
 
 	namespace
@@ -732,45 +680,7 @@ namespace DCLF::Features::Particles
 
 	void ParticleSnapshots::EndRun()
 	{
-		const std::uint32_t run = runs.load(std::memory_order_relaxed) + 1;
-		for (auto it = records.begin(); it != records.end();) {
-			if (run - it->second->listedRun > kPruneRuns) {
-				retired.push_back(std::move(it->second));
-				it = records.erase(it);
-				dirty = true;
-				pruned.fetch_add(1, std::memory_order_relaxed);
-			} else {
-				++it;
-			}
-		}
-		bool replaced = false;
-		if (dirty) {
-			auto table = std::make_unique<Table>();
-			if (!records.empty()) {
-				table->entries.resize(std::bit_ceil(records.size() * 2));
-				const std::size_t mask = table->entries.size() - 1;
-				for (const auto& [key, record] : records) {
-					std::size_t i = Mix(key) & mask;
-					while (table->entries[i].first)
-						i = (i + 1) & mask;
-					table->entries[i] = { key, record.get() };
-				}
-			}
-			current.store(table.get(), std::memory_order_seq_cst);
-			tables.push_back(std::move(table));
-			dirty = false;
-			replaced = true;
-			published.fetch_add(1, std::memory_order_relaxed);
-		}
-		// With no writer inside after the store, every later writer reads the newest table, so older tables and retired records are free.
-		if ((replaced || tables.size() > 1 || !retired.empty()) && writersInside.load(std::memory_order_seq_cst) == 0) {
-			if (tables.size() > 1)
-				tables.erase(tables.begin(), tables.end() - 1);
-			retired.clear();
-		}
-		followed.store(static_cast<std::uint32_t>(records.size()), std::memory_order_relaxed);
-		waiting.store(static_cast<std::uint32_t>(retired.size() + (tables.empty() ? 0 : tables.size() - 1)), std::memory_order_relaxed);
-		runs.store(run, std::memory_order_relaxed);
+		records.EndRun();
 	}
 
 	ParticleSnapshots::Counters ParticleSnapshots::Take()
@@ -778,19 +688,19 @@ namespace DCLF::Features::Particles
 		Counters c;
 		c.captures = captures.exchange(0), c.expansions = expansions.exchange(0), c.expandedParticles = expandedParticles.exchange(0);
 		c.withoutSnapshot = withoutSnapshot.exchange(0), c.aligned = aligned.exchange(0), c.contended = contended.exchange(0);
-		c.published = published.exchange(0), c.pruned = pruned.exchange(0);
+		c.published = records.published.exchange(0), c.pruned = records.pruned.exchange(0);
 		c.unchanged = unchanged.exchange(0), c.frozen = frozen.exchange(0);
 		c.holds = holds.exchange(0), c.copies = copies.exchange(0);
-		c.followed = followed.load(std::memory_order_relaxed);
+		c.followed = records.followed.load(std::memory_order_relaxed);
 		return c;
 	}
 
 	bool ParticleSnapshots::RegisterHolders()
 	{
-		Snapshot::Holders::Register({ .name = "DCLF.Particles.Records", .bound = Snapshot::Holders::Bound::Process, .side = Snapshot::Holders::Side::Any, .count = [] { return Snapshot::Holders::Count{ .items = Get().followed.load(std::memory_order_relaxed) }; }, .limit = "the systems listed in the last 8 runs: an unlisted one is pruned after them; out of the world, at the next world's first runs", .varies = "the systems the last runs listed", .holds = "a followed particle system's record (keys and values, no references), as the last run left them" });
-		Snapshot::Holders::Register({ .name = "DCLF.Particles.Retired", .bound = Snapshot::Holders::Bound::Frame, .side = Snapshot::Holders::Side::Any, .count = [] { return Snapshot::Holders::Count{ .items = Get().waiting.load(std::memory_order_relaxed) }; }, .holds = "a retired record or replaced table waiting for no writer inside, as the last run left them" });
-		Snapshot::Holders::Register({ .name = "DCLF.Strips.Records", .bound = Snapshot::Holders::Bound::Process, .side = Snapshot::Holders::Side::Any, .count = [] { return Snapshot::Holders::Count{ .items = Strips().followed.load(std::memory_order_relaxed) }; }, .limit = "the systems listed in the last 8 runs: an unlisted one is pruned after them; out of the world, at the next world's first runs", .varies = "the systems the last runs listed", .holds = "a followed particle system's record (keys and values, no references), as the last run left them" });
-		Snapshot::Holders::Register({ .name = "DCLF.Strips.Retired", .bound = Snapshot::Holders::Bound::Frame, .side = Snapshot::Holders::Side::Any, .count = [] { return Snapshot::Holders::Count{ .items = Strips().waiting.load(std::memory_order_relaxed) }; }, .holds = "a retired record or replaced table waiting for no writer inside, as the last run left them" });
+		Snapshot::Holders::Register({ .name = "DCLF.Particles.Records", .bound = Snapshot::Holders::Bound::Process, .side = Snapshot::Holders::Side::Any, .count = [] { return Snapshot::Holders::Count{ .items = Get().records.followed.load(std::memory_order_relaxed) }; }, .limit = "the systems listed in the last 8 runs: an unlisted one is pruned after them; out of the world, at the next world's first runs", .varies = "the systems the last runs listed", .holds = "a followed particle system's record (keys and values, no references), as the last run left them" });
+		Snapshot::Holders::Register({ .name = "DCLF.Particles.Retired", .bound = Snapshot::Holders::Bound::Frame, .side = Snapshot::Holders::Side::Any, .count = [] { return Snapshot::Holders::Count{ .items = Get().records.waiting.load(std::memory_order_relaxed) }; }, .holds = "a retired record or replaced table waiting for no writer inside, as the last run left them" });
+		Snapshot::Holders::Register({ .name = "DCLF.Strips.Records", .bound = Snapshot::Holders::Bound::Process, .side = Snapshot::Holders::Side::Any, .count = [] { return Snapshot::Holders::Count{ .items = Strips().records.followed.load(std::memory_order_relaxed) }; }, .limit = "the systems listed in the last 8 runs: an unlisted one is pruned after them; out of the world, at the next world's first runs", .varies = "the systems the last runs listed", .holds = "a followed particle system's record (keys and values, no references), as the last run left them" });
+		Snapshot::Holders::Register({ .name = "DCLF.Strips.Retired", .bound = Snapshot::Holders::Bound::Frame, .side = Snapshot::Holders::Side::Any, .count = [] { return Snapshot::Holders::Count{ .items = Strips().records.waiting.load(std::memory_order_relaxed) }; }, .holds = "a retired record or replaced table waiting for no writer inside, as the last run left them" });
 		return true;
 	}
 

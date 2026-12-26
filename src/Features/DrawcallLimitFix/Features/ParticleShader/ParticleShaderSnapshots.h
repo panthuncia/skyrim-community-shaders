@@ -2,6 +2,7 @@
 
 // Particle shader snapshots for Features/ParticleShader. Included by the feature's sources only.
 
+#include "Features/DrawcallLimitFix/Features/Particles/FollowedRecords.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include <array>
 #include <atomic>
@@ -41,7 +42,6 @@ namespace DCLF::Features::ParticleShader
 	 * updates the particle shader root (AE 17341). The reader: the palette rows producer takes the newest snapshot that fits the
 	 * geometry's block. The engine grows the allocation in that same slot (AE 70953) and never shrinks it. A snapshot bigger than
 	 * the block is not taken: the writer pushes a re-capture, and the old snapshot draws until the bigger block is published.
-	 * The followed-record table is immutable and republished on change, as ParticleSnapshots' is.
 	 */
 	class Snapshots
 	{
@@ -90,7 +90,6 @@ namespace DCLF::Features::ParticleShader
 
 	private:
 		Snapshots();
-		struct Table;
 		struct UpdateHook;
 
 		/** @brief Captures a_geometry after the engine wrote its quads. Any thread. */
@@ -99,18 +98,9 @@ namespace DCLF::Features::ParticleShader
 		void NoteProperty(const RE::BSGeometry& a_geometry, Record& a_record);
 		/** @brief Pushes a leaf recapture when a geometry no record follows has a property it has not pushed. Any thread. */
 		void NoteUnfollowed(const RE::BSGeometry& a_geometry);
-		const Table* PinTable() const;
 
 		bool installed = false;
-		std::atomic<const Table*> current{ nullptr };
-		mutable std::atomic<std::uint32_t> writersInside{ 0 };
-
-		std::unordered_map<const void*, std::unique_ptr<Record>> records;
-		std::vector<std::unique_ptr<const Table>> tables;  // the published one last; the older ones until no writer can hold them
-		std::vector<std::unique_ptr<Record>> retired;
-		bool dirty = false;
-		std::uint32_t runs = 0;
-		std::atomic<std::uint32_t> runClock{ 0 };  // runs, for the writers
+		FollowedRecords<Record> records;
 
 		/**
 		 * @brief A geometry no record follows: the property its last leaf recapture pushed, and the run the writer last saw it in.
@@ -125,8 +115,7 @@ namespace DCLF::Features::ParticleShader
 		std::unordered_map<const void*, Unfollowed> unfollowed;
 
 		std::atomic<std::uint64_t> thunks{ 0 }, captures{ 0 }, contended{ 0 }, grown{ 0 }, unfit{ 0 }, withoutSnapshot{ 0 }, taken{ 0 }, recaptured{ 0 };
-		std::atomic<std::uint64_t> published{ 0 }, pruned{ 0 }, leafRecaptured{ 0 };
-		std::atomic<std::uint32_t> waiting{ 0 };  // retired records and replaced tables at the last run's end (the holder table's)
-		std::atomic<std::uint32_t> followed{ 0 }, peakQuads{ 0 };
+		std::atomic<std::uint64_t> leafRecaptured{ 0 };
+		std::atomic<std::uint32_t> peakQuads{ 0 };
 	};
 }

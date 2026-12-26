@@ -2,6 +2,7 @@
 
 // Particle snapshots for Features/Particles. Included by the feature's sources only.
 
+#include "Features/DrawcallLimitFix/Features/Particles/FollowedRecords.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "SceneRenderer/Api/FrameValues.h"
 
@@ -9,7 +10,6 @@
 #include <atomic>
 #include <cstdint>
 #include <memory>
-#include <unordered_map>
 #include <vector>
 
 namespace RE
@@ -32,8 +32,7 @@ namespace DCLF::Features::Particles
 	 * on whatever thread updates the system. The reader: FrameValues' producer holds an immutable copy of the newest snapshot (Hold),
 	 * and every render's upload expands the copy faced to the camera it draws with (ExpandHeld), as FUN_140e51320 does, into five
 	 * palette rows per particle that Effect.hlsl pulls by vertex index.
-	 * The followed-record table is immutable and republished on change. Writers count themselves in (writersInside), so a replaced
-	 * table is freed only after the count is seen at zero. Neither side waits, and no engine reference is held.
+	 * Neither side waits, and no engine reference is held (FollowedRecords).
 	 */
 	class ParticleSnapshots
 	{
@@ -126,27 +125,16 @@ namespace DCLF::Features::Particles
 
 	private:
 		ParticleSnapshots();
-		struct Table;
 		template <std::size_t kSlot, bool kStrips>
 		struct UpdateHook;
 
 		/** @brief Captures a_system after the engine updated it. Any thread. */
 		void Capture(const RE::NiParticleSystem& a_system);
-		const Table* PinTable() const;
 
-		std::atomic<const Table*> current{ nullptr };
-		mutable std::atomic<std::uint32_t> writersInside{ 0 };
-
-		std::unordered_map<const void*, std::unique_ptr<Record>> records;
-		std::vector<std::unique_ptr<const Table>> tables;  // the published one last; the older ones until no writer can hold them
-		std::vector<std::unique_ptr<Record>> retired;
-		bool dirty = false;
-		std::atomic<std::uint32_t> runs{ 0 };
+		FollowedRecords<Record> records;
 
 		std::atomic<std::uint64_t> captures{ 0 }, contended{ 0 }, aligned{ 0 }, expansions{ 0 }, expandedParticles{ 0 }, withoutSnapshot{ 0 };
-		std::atomic<std::uint64_t> published{ 0 }, pruned{ 0 }, unchanged{ 0 }, frozen{ 0 };
+		std::atomic<std::uint64_t> unchanged{ 0 }, frozen{ 0 };
 		std::atomic<std::uint64_t> holds{ 0 }, copies{ 0 };
-		std::atomic<std::uint32_t> waiting{ 0 };   // retired records and replaced tables at the last run's end (the holder table's)
-		std::atomic<std::uint32_t> followed{ 0 };  // records.size() at the last run's end (the report's)
 	};
 }
