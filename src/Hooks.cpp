@@ -961,6 +961,17 @@ namespace Hooks
 			case WM_KILLFOCUS:
 				Upscaling::NotifyWindowFocus(false);
 				break;
+			case WM_DISPLAYCHANGE:
+				// Windows' HDR switch sends it too.
+				FrameGen::NativePresenter::Get().NoteOutputChanged();
+				break;
+			case WM_WINDOWPOSCHANGED:
+				{
+					static HMONITOR s_monitor = nullptr;
+					if (const HMONITOR monitor = ::MonitorFromWindow(a_hwnd, MONITOR_DEFAULTTONEAREST); std::exchange(s_monitor, monitor) != monitor)
+						FrameGen::NativePresenter::Get().NoteOutputChanged();
+				}
+				break;
 			case WM_ENTERSIZEMOVE:
 				Upscaling::NotifyWindowModifying(true);
 				break;

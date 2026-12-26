@@ -73,10 +73,22 @@ namespace FrameGen
 		 */
 		std::optional<bool> LayerVsync() const;
 		/**
-		 * @brief Whether the window's surface takes HDR10 (ST.2084, Rec. 2020), read when the swap chain is made. On Wine it is what the
-		 * host's Vulkan surface offers. Nothing before there is a swap chain. Render thread.
+		 * @brief Whether the window's surface takes HDR10 (ST.2084, Rec. 2020), read when the swap chain is made and when the display
+		 * changes. On Wine it is what the host's Vulkan surface offers. Nothing before there is a swap chain. Render thread.
 		 */
 		std::optional<bool> OutputTakesHdr10() const;
+		/** @brief The window's thread: the window is on another monitor, or a display's mode changed. OutputTakesHdr10 follows with a present. */
+		void NoteOutputChanged();
+		/**
+		 * @brief Whether the surface of a frame generation swap chain is lost, so nothing is shown until a replacement. False once one is
+		 * made. Any thread.
+		 */
+		bool LayerSurfaceLost() const;
+
+		/** @brief Whether the adopted frame revision composes its frames for HDR10. Any thread. */
+		bool FramesComposeHdr10() const { return framesHdr10.load(std::memory_order_acquire); }
+		/** @brief Inside the adoption point of a revision that changes PresentationConfig: the colour space its frames are composed for. */
+		void SetFramesComposeHdr10(bool a_hdr10) { framesHdr10.store(a_hdr10, std::memory_order_release); }
 
 		/** @brief The submission thread made the swap chain for request a_serial. Called by the native device only. */
 		void Replaced(uint64_t a_serial) { adopted.store(a_serial, std::memory_order_release); }
@@ -86,5 +98,6 @@ namespace FrameGen
 
 		std::atomic<uint64_t> requested{ 0 };
 		std::atomic<uint64_t> adopted{ 0 };
+		std::atomic<bool> framesHdr10{ false };
 	};
 }

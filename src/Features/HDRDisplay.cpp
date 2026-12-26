@@ -667,13 +667,21 @@ namespace
 	};
 
 	/**
-	* @brief The HDR setting as a frame variable. Written every frame, so only a change is an event. The setting is also the swap chain's colour space, so a revision that changes it waits for the swap chain.
+	* @brief The HDR setting as a frame variable, while the display takes HDR10. Written every frame, so only a change is an event.
+	* It is also the swap chain's colour space, and both writes reach the frame in one revision. So when Windows' HDR switch goes off
+	* or the window moves to an SDR monitor, the composite and the swap chain switch to SDR together, and back once HDR10 returns.
+	* The setting stays as the player left it. Render thread.
 	*/
 	void RaiseHdrVariable(bool a_enableHDR, std::string_view a_writer)
 	{
 		namespace Vars = RenderGraph::Frame::Vars;
-		Vars::Set(Vars::HdrEnabled(), a_enableHDR, a_writer);
-		FrameGen::PresentationRevision::SetHdr(a_enableHDR, a_writer);
+		const bool shown = a_enableHDR && FrameGen::NativePresenter::Get().OutputTakesHdr10().value_or(false);
+		static bool s_withheld = false;
+		if (const bool withheld = a_enableHDR && !shown; std::exchange(s_withheld, withheld) != withheld)
+			logger::info("[HDR] {}", withheld ? "HDR is on, but the display does not take HDR10: the frame is SDR" : a_enableHDR ? "the display takes HDR10 again" :
+																																   "HDR is off");
+		Vars::Set(Vars::HdrEnabled(), shown, a_writer);
+		FrameGen::PresentationRevision::SetHdr(shown, a_writer);
 	}
 }
 

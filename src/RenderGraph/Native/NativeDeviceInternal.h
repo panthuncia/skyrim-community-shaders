@@ -538,6 +538,7 @@ namespace RenderGraph::Engine::Native
 			{
 				std::shared_ptr<org::Resource> graph;
 				uint32_t width = 0, height = 0;
+				bool hdr10 = false;  // the frame composed it for HDR10, so only an HDR10 swap chain may show it
 			};
 			std::mutex presentLock;
 			// The presentation (NativePresenter::RequestConfig). Requests come from any thread, and NativePresenter counts them. The
@@ -546,8 +547,29 @@ namespace RenderGraph::Engine::Native
 			std::mutex presentationLock;
 			PresentationState adoptedPresentation{};
 			PresentationState framePresentation{};  // render owner
-			// Whether the output took HDR10 when the swap chain was last made, for a presentation taken before it is replaced.
+			// Whether the output takes HDR10: read when the swap chain is made or remade, and after outputChanged.
 			std::atomic<bool> hdr10Supported = false;
+			// The window is on another monitor, or Windows changed a display's mode (its HDR switch too). Set by the window's thread. The
+			// next present with a client area reads hdr10Supported again.
+			std::atomic<bool> outputChanged = false;
+			// The surface of a presentation layer's swap chain is lost. The render thread asks for the replacement, since it switches the
+			// layer's plugin off first.
+			std::atomic<bool> layerSurfaceLost = false;
+			/** @brief A request to replace the swap chain (NativePresenter::RequestConfig) and its number. */
+			struct Replacement
+			{
+				FrameGen::PresentationConfig config;
+				uint64_t serial = 0;
+			};
+			// Under presentLock. The request the swap chain was made for, and one that the window could not take yet: the first present
+			// with a client area carries it out. Nothing waits for that. A revision that needs it stays in preparation meanwhile.
+			Replacement madeFor{};
+			std::optional<Replacement> waitingReplacement;
+			// Under presentLock. Presenter::Remakes when hdr10Supported was last read.
+			uint64_t outputReadAt = 0;
+			// Under presentLock. The output refused an HDR10 swap chain. That counts over its own answer, which can still offer HDR10,
+			// or HDR and SDR would take turns. Until the output changes, or an HDR10 swap chain is made after all.
+			bool hdr10Refused = false;
 			// The render thread queues a present only once the one before has finished.
 			std::atomic<uint64_t> queuedPresents = 0, donePresents = 0;
 			// Each queued present's copy value on the present timeline (0: it copied nothing), by its number in queuedPresents. The
@@ -796,6 +818,14 @@ namespace RenderGraph::Engine::Native
 
 			/** @brief Submission thread, under presentLock. Resizes the swap chain once its images are free. Put off while the window is minimized; a failure is fatal. */
 			void ResizeSwapchain(uint32_t a_count, uint32_t a_width, uint32_t a_height);
+
+			/**
+			 * @brief Submission thread, under presentLock, after a call of the presenter. A colour space the output no longer takes
+			 * reaches HDR Display through hdr10Supported, and a lost surface asks for the same presentation again.
+			 */
+			void NotePresenterOutcome(org::services::Presenter::Outcome a_outcome);
+			/** @brief Under presentLock, with a swap chain. Reads whether the output takes HDR10 into hdr10Supported. */
+			void ReadHdr10Support();
 
 			/** @brief The queued present's closure left its own waits (waitingPresent): notes when, and clears waitingPresent. Submission thread. */
 			void LeaveWaiting();
