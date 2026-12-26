@@ -69,7 +69,8 @@ namespace Scheduling::ImportSwap
 					for (std::size_t i = 0; i < a_functions.size(); ++i) {
 						const auto& function = a_functions[i];
 						const bool ours = *slot == function.from[0] || *slot == function.from[1];
-						if (!ours && text != function.name)
+						// An import by ordinal has no name here, and neither has a function this Windows does not export.
+						if (!ours && (text.empty() || text != function.name))
 							continue;
 						a_out.push_back({ slot, *slot, i, !ours });
 						break;
