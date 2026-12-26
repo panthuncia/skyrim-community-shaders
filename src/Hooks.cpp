@@ -880,6 +880,8 @@ struct BSInputDeviceManager_PollInputDevices
 			constexpr RE::InputEvent* const dummy[] = { nullptr };
 			func(a_dispatcher, dummy);
 			CameraLatency::LateLook::OnPollLookOwner(true);
+			// The stick turns nothing while the menu has the input. Untold, the look would take all of its movement at the next poll.
+			CameraLatency::LateLook::OnPollDispatched(dummy);
 			return;
 		}
 

@@ -477,7 +477,8 @@ namespace CameraLatency::LateLook
 			bool continues = game.turnKnown && game.turnThird == a_block.thirdPerson && game.turnFree == a_block.freeRotation &&
 			                 game.turnMounted == a_block.mounted;
 			if (continues) {
-				step[0] = Wrap(a_block.yaw - game.yaw) - appliedYaw;
+				// Several applies between two captures can together pass half a turn, so CS's part comes off before the wrap.
+				step[0] = Wrap(static_cast<float>(a_block.yaw - game.yaw - appliedYaw));
 				step[1] = (a_block.elevation - game.elevation) - appliedElevation;
 				continues = std::sqrt(step[0] * step[0] + step[1] * step[1]) <= kMaxGameTurnBlend;
 			}
