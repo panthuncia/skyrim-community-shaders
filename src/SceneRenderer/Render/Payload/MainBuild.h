@@ -55,8 +55,9 @@ namespace SceneRenderer::Draws
 
 	constexpr std::uint32_t kNoRegion = ~0u;
 	// A drawable decal's sequence is its group's slot, not a draw.
-	constexpr std::uint8_t kRegionDecal = 0x80;
-	constexpr std::uint8_t RegionDraws(std::uint8_t a_draws) { return a_draws & 0x7F; }
+	constexpr std::uint16_t kRegionDecal = 0x8000;
+	static_assert(kRangeChainCount < kRegionDecal);
+	constexpr std::uint16_t RegionDraws(std::uint16_t a_draws) { return a_draws & 0x7FFF; }
 	constexpr std::uint64_t kNoPair = ~0ull;  // a region entry without bindings (a cull-only candidate)
 
 	// ---- The scene list. One entry per object, whose main part the main build writes and whose shadow words the shadow build writes.
@@ -173,7 +174,7 @@ namespace SceneRenderer::Draws
 		std::uint8_t segments = 0;          // the segments its pairs' verdicts are of (MainBuild::Segments)
 		std::vector<std::uint64_t> pairOf;  // per entry: its (material, pipeline)
 		// Per entry, its sequences, or 0 when it cannot draw this frame. A drawable decal is kRegionDecal.
-		std::vector<std::uint8_t> drawsOf;
+		std::vector<std::uint16_t> drawsOf;
 		struct Pair
 		{
 			std::uint32_t slot = 0;  // its rows (RowsOf), once it can draw

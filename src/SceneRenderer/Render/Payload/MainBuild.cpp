@@ -305,7 +305,7 @@ namespace SceneRenderer::Draws
 			bool ResidentAt(std::uint32_t o) const { return o < tables.residentSlot.size() && tables.residentSlot[o] != 0; }
 			// With the whole scene, any single-input record and the depth segment's cull-only candidates can join the region.
 			bool RegionEligible(std::uint32_t o) const;
-			std::uint8_t RegionEntry(std::uint32_t o, DrawInput& a_input) const;
+			std::uint16_t RegionEntry(std::uint32_t o, DrawInput& a_input) const;
 			void RegionAcquire(std::uint64_t a_key, std::uint32_t o);
 			void RegionRelease(std::uint64_t a_key, std::uint32_t o);
 			// A pair's share of the bundle, kept by count.
@@ -319,7 +319,7 @@ namespace SceneRenderer::Draws
 			void ResyncRegionParallel();
 			/** @brief Resolves whole materials of the check list into a_work. */
 			void ResolvePairsChunk(const std::vector<std::uint64_t>& a_check, std::size_t a_begin, std::size_t a_end, bool a_everyPair, PairWork& a_work);
-			void RegionSetDraws(std::uint32_t i, std::uint8_t a_draws);
+			void RegionSetDraws(std::uint32_t i, std::uint16_t a_draws);
 			void RegionRemove(std::uint32_t o);
 			/** @brief Writes entry i whole. The caller already merged its main part. */
 			void RegionWrite(std::uint32_t i, const DrawInput& a_entry);
@@ -978,7 +978,7 @@ namespace SceneRenderer::Draws
 		return !needsStream || StreamGeometry(tables, o, in.addresses.streamBuffer) != ~0u;
 	}
 
-	std::uint8_t MainBuild::RegionEntry(std::uint32_t o, DrawInput& a_input) const
+	std::uint16_t MainBuild::RegionEntry(std::uint32_t o, DrawInput& a_input) const
 	{
 		auto& r = *region;
 		const auto& object = tables.objects[o];
@@ -1004,7 +1004,7 @@ namespace SceneRenderer::Draws
 		SetFadeRow(a_input, objectRoots, tables, o);
 		if (!drawable)
 			return 0;
-		return decal ? kRegionDecal : static_cast<std::uint8_t>(RangeDraws(ranges));
+		return decal ? kRegionDecal : static_cast<std::uint16_t>(RangeDraws(ranges));
 	}
 
 	void MainBuild::RegionAcquire(std::uint64_t a_key, std::uint32_t o)
@@ -1146,7 +1146,7 @@ namespace SceneRenderer::Draws
 		}
 	}
 
-	void MainBuild::RegionSetDraws(std::uint32_t i, std::uint8_t a_draws)
+	void MainBuild::RegionSetDraws(std::uint32_t i, std::uint16_t a_draws)
 	{
 		auto& r = *region;
 		r.undrawable += (a_draws ? 0 : 1) - (r.drawsOf[i] ? 0 : 1);
@@ -1304,7 +1304,8 @@ namespace SceneRenderer::Draws
 		auto& r = *region;
 		const std::size_t count = tables.objects.size();
 		// 1. Per slot on the pool. The Reset emptied the pairs, so every entry waits for UpdateRegionPairs, as on the serial path.
-		std::vector<std::uint8_t> eligible(count, 0), draws(count, 0);
+		std::vector<std::uint8_t> eligible(count, 0);
+		std::vector<std::uint16_t> draws(count, 0);
 		std::vector<std::uint64_t> keys(count, kNoPair);
 		std::vector<DrawInput> entries(count);
 		auto& executor = ::RenderGraph::Frame::SharedExecutor();
@@ -1639,13 +1640,13 @@ namespace SceneRenderer::Draws
 		currentObject = ~0u;
 		std::vector<std::uint32_t> movedPipelines;
 		MovedPipelines(movedPipelines);
-		const auto resolveStart = std::chrono::steady_clock::now();
 		// A pipeline without a set index holds no row (RowHolder), so the pairs it kept out may have one now.
 		for (const std::uint32_t p : movedPipelines)
 			if (pipelineBlocks[p].setIndex == Lookups::kNone)
 				if (const auto pairs = region->pipelinePairs.find(p); pairs != region->pipelinePairs.end())
 					for (const std::uint64_t key : pairs->second)
 						RetryRefused(static_cast<std::uint32_t>(key >> 32));
+		const auto resolveStart = std::chrono::steady_clock::now();
 		TracyCZoneN(pairsResolveZone, "CS.DCLF.BuildMain.Pairs.Resolve", true);
 		std::vector<std::uint64_t> check;
 		PairsToCheck(everyPair, movedPipelines, check);
@@ -1766,13 +1767,13 @@ namespace SceneRenderer::Draws
 			Skipped(Skip::Capacity);
 			return;
 		}
-		if (object.flags & kObjectNoBindings) {
 		// A decal without bindings keeps its slot a zero-count draw until the decal order drops it.
 		if (const std::uint32_t group = ObjectDecalGroup(object.flags); group && (object.flags & kObjectNoBindings)) {
 			if (o < tables.rangeOrdinal.size() && tables.rangeOrdinal[o] < decalCount[group - 1])
 				drawInputs.push_back(DecalBlank(o));
 			return;
 		}
+		if (object.flags & kObjectNoBindings) {
 			// No material or pipeline entry. The depth segment submits it cull-only.
 			drawInputs.push_back({ 0, 0, object.geometryIndex, object.flags, { MainMaskOf(tables, o) }, static_cast<std::uint32_t>(o), 0 });
 			SetFadeRow(drawInputs.back(), objectRoots, tables, o);
@@ -1868,14 +1869,6 @@ namespace SceneRenderer::Draws
 					sequences.push_back(rangeSequence);
 				});
 			}
-		}
-		// A short vertex or index slice reads zeros and the object silently collapses.
-		// Checked here because nothing on the D3D11 side sees the Vulkan slice.
-		const std::uint64_t vertexNeeded = std::uint64_t(geometry.vertexCount) * geometry.vertexStride;
-		const std::uint64_t indexNeeded = (std::uint64_t(geometry.firstIndex) + geometry.indexCount) * sizeof(std::uint16_t);
-		if (geometry.vertexBytes < vertexNeeded || geometry.indexBytes < indexNeeded) {
-			if (body.shortBuffers++ == 0)
-				body.shortBuffer = { o, vertexNeeded, indexNeeded };
 		}
 		Mark(3);
 	}
