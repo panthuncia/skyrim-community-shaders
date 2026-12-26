@@ -202,12 +202,20 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			return a_light.lodDimmer;
 		}
 
-		/** @brief The point light rows (c15, c22, c29.x) as the latch writes Light Limit Fix's strict lights for a pass outside the world. */
-		void PointLightRows(const Inputs& a_in, const Lights& a_lights, const RE::NiPoint3& a_eye, LightingSceneConstants& a_out)
+		/** @brief The point light rows (c15, c22, c29.x) as the latch writes Light Limit Fix's strict lights for a pass outside the world.
+		 * Returns the shadow lights' mask channels, each at its light's row: a light Light Limit Fix has turned off takes no row. */
+		std::array<float, 4> PointLightRows(const Inputs& a_in, const Lights& a_lights, const RE::NiPoint3& a_eye, LightingSceneConstants& a_out)
 		{
+			std::array<float, 4> channels{};
+			const auto channelOf = [&](std::uint32_t a_light) {
+				return static_cast<float>(static_cast<const RE::BSShadowLight*>(a_lights.lights[a_light])->GetRuntimeData().maskIndex);
+			};
 			auto& llf = globals::features::lightLimitFix;
-			if (!llf.loaded)
-				return;
+			if (!llf.loaded) {
+				for (std::uint32_t i = 0; i < a_lights.shadow && i < channels.size(); ++i)
+					channels[i] = channelOf(1 + i);
+				return channels;
+			}
 			constexpr std::uint32_t kPositions = 15, kColours = 22, kCount = 29, kMaxLights = 7;
 			std::uint32_t count = 0;
 			for (std::uint32_t i = 1; i < a_lights.count && count < kMaxLights; ++i) {
@@ -224,9 +232,13 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 				const float row1[4]{ light.color.x * light.fade, light.color.y * light.fade, light.color.z * light.fade, 0.0f };
 				std::memcpy(a_out.psGeometry[kPositions + count], row0, 16);
 				std::memcpy(a_out.psGeometry[kColours + count], row1, 16);
+				// The shadow lights come first, from place 1.
+				if (i <= a_lights.shadow && count < channels.size())
+					channels[count] = channelOf(i);
 				++count;
 			}
 			a_out.psGeometry[kCount][0] = static_cast<float>(count);
+			return channels;
 		}
 	}
 
@@ -555,16 +567,12 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			for (std::uint32_t r = 15; r < 29; ++r)
 				for (std::uint32_t i = 0; i < 4; ++i)
 					c.psGeometry[r][i] = 0.0f;
-			PointLightRows(a_in, a_facts.lights, a_in.eye, c);
+			const auto maskChannels = PointLightRows(a_in, a_facts.lights, a_in.eye, c);
 			if (a_in.shadowMaps && a_facts.lights.shadow) {
 				// The point light routine (AE 0x1414df650) zeroes ShadowLightMaskSelect, then gives each shadow light its mask channel.
 				ConstantBlock select;
 				select.Reset();
-				float* channels = &select.floats[psLayout.offset[kPSShadowLightMaskSelect]];
-				for (std::uint32_t i = 0; i < 4; ++i)
-					channels[i] = 0.0f;
-				for (std::uint32_t i = 0; i < a_facts.lights.shadow && i < 4; ++i)
-					channels[i] = static_cast<float>(static_cast<const RE::BSShadowLight*>(a_facts.lights.lights[1 + i])->GetRuntimeData().maskIndex);
+				std::ranges::copy(maskChannels, &select.floats[psLayout.offset[kPSShadowLightMaskSelect]]);
 				float rows[kLightingPSGeometryRows][4]{}, written[kLightingPSGeometryRows][4]{};
 				PackWritten(select, psLayout, psTable, kPSGroups[kPerGeometry], kPSFirstVariable[kPerGeometry], rows, written, kLightingPSGeometryRows);
 				for (std::uint32_t r = 0; r < kLightingPSGeometryRows; ++r)
