@@ -23,6 +23,11 @@ namespace RE
 	{
 		const char* name = nullptr;
 	};
+	class BSFixedString
+	{
+	public:
+		const char* c_str() const { return ""; }
+	};
 	class NiRefObject
 	{};
 	template <class T>
