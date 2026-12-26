@@ -1,5 +1,4 @@
 #include "Upscaling.h"
-#include "DrawcallLimitFix.h"
 #include "RenderGraph/Frame/PostChain.h"
 #include "Snapshot/EngineReads.h"
 #include "Snapshot/FrameCamera.h"
@@ -8,7 +7,6 @@
 #include "../I18n/I18n.h"
 #include "Diagnostics/Capture/Helpers.h"
 #include "EngineFixes/AutoDynamicResolutionFix.h"
-#include "EnginePorts/Tripwire/Tripwire.h"
 #include "HDRDisplay.h"
 #include "RenderGraph/Frame/Declare.h"
 #include "RenderGraph/Frame/FrameDriver.h"
@@ -655,11 +653,6 @@ void Upscaling::BeginRenderFrame()
 	}
 }
 
-ID3D11Texture2D* Upscaling::UpscaledResource() const
-{
-	return UpscalingPasses::Get().DisplayColour();
-}
-
 int32_t GetJitterPhaseCount(int32_t renderWidth, int32_t displayWidth)
 {
 	const float basePhaseCount = 8.0f;
@@ -854,54 +847,40 @@ void Upscaling::Upscale()
 		return;
 
 	auto state = globals::state;
-	auto renderer = CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer);
 	const auto method = FrameUpscaleMethod();
 	// The SDK options are this frame's: the adopted quality, the display size and the pre-exposure (Streamline sets them when
 	// the evaluate records).
 	const uint qualityMode = FrameQualityMode();
 
-	auto& motionVector = renderer->GetRuntimeData().renderTargets[RE::RENDER_TARGETS::kMOTION_VECTOR];
-
 	{
 		state->BeginPerfEvent("Upscaling");
 
-		// Engine target fields can be tripwire handles: Streamline takes the wrapped objects.
-		using RenderGraph::Engine::Tripwire::Unwrap;
-		auto* mainTexture = Unwrap(renderer->GetRuntimeData().renderTargets[RE::RENDER_TARGETS::kMAIN].texture);
-		auto* depthTexture = Unwrap(renderer->GetDepthStencilData().depthStencils[RE::RENDER_TARGETS_DEPTHSTENCIL::kMAIN].texture);
-		auto* motionTexture = Unwrap(motionVector.texture);
 		const auto displaySize = Util::DisplaySize();
 		const auto renderSize = Util::RenderSize();
 		auto result = Streamline::EvaluationResult::kFailed;
 
-		auto* upscaled = UpscaledResource();
-		if (upscaled) {
-			switch (method) {
-			case UpscaleMethod::kFSR:
-				result = Streamline::GetSingleton()->EvaluateFSR(
-					mainTexture, upscaled, depthTexture, motionTexture,
-					(uint32_t)renderSize.x, (uint32_t)renderSize.y,
-					(uint32_t)displaySize.x, (uint32_t)displaySize.y,
-					qualityMode, settings.sharpnessFSR, jitter.x, jitter.y);
-				break;
-			case UpscaleMethod::kDLSS:
-				result = Streamline::GetSingleton()->EvaluateDLSS(
-					mainTexture, upscaled, depthTexture, motionTexture,
-					(uint32_t)renderSize.x, (uint32_t)renderSize.y,
-					(uint32_t)displaySize.x, (uint32_t)displaySize.y,
-					qualityMode, settings.presetDLSS, jitter.x, jitter.y);
-				break;
-			case UpscaleMethod::kXeSS:
-				result = Streamline::GetSingleton()->EvaluateXeSS(
-					mainTexture, upscaled, depthTexture, motionTexture,
-					(uint32_t)renderSize.x, (uint32_t)renderSize.y,
-					(uint32_t)displaySize.x, (uint32_t)displaySize.y,
-					qualityMode, settings.sharpnessFSR, jitter.x, jitter.y);
-				break;
-			default:
-				result = Streamline::EvaluationResult::kSkipped;
-				break;
-			}
+		switch (method) {
+		case UpscaleMethod::kFSR:
+			result = Streamline::GetSingleton()->EvaluateFSR(
+				(uint32_t)renderSize.x, (uint32_t)renderSize.y,
+				(uint32_t)displaySize.x, (uint32_t)displaySize.y,
+				qualityMode, settings.sharpnessFSR, jitter.x, jitter.y);
+			break;
+		case UpscaleMethod::kDLSS:
+			result = Streamline::GetSingleton()->EvaluateDLSS(
+				(uint32_t)renderSize.x, (uint32_t)renderSize.y,
+				(uint32_t)displaySize.x, (uint32_t)displaySize.y,
+				qualityMode, settings.presetDLSS, jitter.x, jitter.y);
+			break;
+		case UpscaleMethod::kXeSS:
+			result = Streamline::GetSingleton()->EvaluateXeSS(
+				(uint32_t)renderSize.x, (uint32_t)renderSize.y,
+				(uint32_t)displaySize.x, (uint32_t)displaySize.y,
+				qualityMode, jitter.x, jitter.y);
+			break;
+		default:
+			result = Streamline::EvaluationResult::kSkipped;
+			break;
 		}
 
 		// The evaluate's pass runs at the Upscale anchor, which comes after this point (PerformUpscaling).
@@ -1037,7 +1016,7 @@ void Upscaling::AroundEndOfFrame(const std::function<void()>& a_effects)
 	if (windowUsable && upscaling.IsFrameGenerationActive()) {
 		const auto fgMethod = upscaling.GetFrameGenMethod();
 		if (fgMethod != FrameGenMethod::kFSR || FrameGen::Controller::GetSingleton()->IsFSRPresenterReady())
-			upscaling.PrepareFrameGeneration(upscaling.CaptureHudlessColor());
+			upscaling.PrepareFrameGeneration(UpscalingPasses::Get().CopyHudless());
 		else
 			Streamline::NoteFrameGenSkip("the presenter is not ready");
 	} else if (!windowUsable)

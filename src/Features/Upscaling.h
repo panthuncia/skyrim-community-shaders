@@ -236,16 +236,9 @@ public:
 	static void AroundEndOfFrame(const std::function<void()>& a_effects);
 
 private:
-	static constexpr size_t kUpscaleMethodCount = static_cast<size_t>(UpscaleMethod::kXeSS) + 1;
-
 	void BeginRenderFrame();
-	ID3D11Resource* CaptureHudlessColor();
-	/** @brief The texture the upscaler's evaluate writes: the display colour. Null when there is none. */
-	ID3D11Texture2D* UpscaledResource() const;
-	/** @brief Frame generation's hudless colour for the adopted revision. Null while that revision has none. */
-	ID3D11Texture2D* HudlessResource() const;
-	bool CopyHudlessColor(ID3D11ShaderResourceView* a_source);
-	void PrepareFrameGeneration(ID3D11Resource* a_hudlessColor);
+	/** @brief Hands the frame's inputs to the selected frame generation. a_hudless: the frame's hudless colour was copied. */
+	void PrepareFrameGeneration(bool a_hudless);
 
 	// Whether the last present carried interpolation inputs. The present writes it, the input poll's limiter reads it.
 	std::atomic<bool> presentHasInputs{ false };
@@ -254,12 +247,5 @@ private:
 	{
 		static void thunk(RE::BSGraphics::State* a_state);
 		static inline REL::Relocation<decltype(thunk)> func;
-	};
-
-	class MenuOpenCloseEventHandler : public RE::BSTEventSink<RE::MenuOpenCloseEvent>
-	{
-	public:
-		virtual RE::BSEventNotifyControl ProcessEvent(const RE::MenuOpenCloseEvent* a_event, RE::BSTEventSource<RE::MenuOpenCloseEvent>*) override;
-		static bool Register();
 	};
 };

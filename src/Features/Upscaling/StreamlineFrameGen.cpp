@@ -8,7 +8,6 @@
 #include "UpscalingPasses.h"
 
 #include <array>
-#include <chrono>
 #include <mutex>
 #include <span>
 
@@ -55,22 +54,7 @@ void Streamline::CaptureDLSSGPresentState()
 		!g_dlssgCurrentlyLoaded.load(std::memory_order_acquire) || !g_sl.dlssgModeOn)
 		return;
 	sl::DLSSGState state{};
-	const auto queryStart = std::chrono::steady_clock::now();
-	const sl::Result queried = g_sl.slDLSSGGetState(g_sl.viewport, state, nullptr);
-	{
-		// The query's wall time, logged with the sampled state below: Streamline synchronises it with the present thread.
-		static double s_queryMs = 0.0, s_queryMaxMs = 0.0;
-		static uint32_t s_queries = 0;
-		const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - queryStart).count();
-		s_queryMs += ms;
-		s_queryMaxMs = (std::max)(s_queryMaxMs, ms);
-		if (++s_queries == 600u) {
-			logger::info("[Streamline] DLSS-G state query: {:.3f} ms a frame (at most {:.2f}) over {} frames", s_queryMs / s_queries, s_queryMaxMs, s_queries);
-			s_queryMs = s_queryMaxMs = 0.0;
-			s_queries = 0;
-		}
-	}
-	if (queried == sl::Result::eOk) {
+	if (g_sl.slDLSSGGetState(g_sl.viewport, state, nullptr) == sl::Result::eOk) {
 		// state.status says why DLSS-G is not generating. Report each distinct value once:
 		// without it a non-functional DLSS-G is silent and simply halves the frame rate.
 		static uint32_t s_dlssgLastPresented = UINT32_MAX;
@@ -83,14 +67,6 @@ void Streamline::CaptureDLSSGPresentState()
 		}
 		g_sl.dlssgVsyncSupported.store(state.bIsVsyncSupportAvailable == sl::Boolean::eTrue,
 			std::memory_order_release);
-		static uint32_t s_sampleTick = 0u;
-		if ((++s_sampleTick % 600u) == 0u) {
-			logger::info("[Streamline] DLSS-G presented {} frame(s) since last query (status 0x{:X}, max {}, vsyncSupportAvailable={})",
-				state.numFramesActuallyPresented, static_cast<uint32_t>(state.status), state.numFramesToGenerateMax,
-				state.bIsVsyncSupportAvailable == sl::Boolean::eTrue  ? "yes" :
-				state.bIsVsyncSupportAvailable == sl::Boolean::eFalse ? "no" :
-																		"invalid");
-		}
 		static uint32_t s_lastStatus = UINT32_MAX;
 		const uint32_t status = static_cast<uint32_t>(state.status);
 		if (status != s_lastStatus) {
@@ -299,8 +275,7 @@ static sl::Result cs_RecordDLSSGInputs(uint32_t a_renderWidth, uint32_t a_render
 	return sl::Result::eOk;
 }
 
-bool Streamline::EvaluateFSRFrameGen(ID3D11Resource* a_depth, ID3D11Resource* a_motionVectors,
-	ID3D11Resource* a_hudlessColor,
+bool Streamline::EvaluateFSRFrameGen(bool a_hudless,
 	uint32_t a_renderWidth, uint32_t a_renderHeight,
 	uint32_t a_outputWidth, uint32_t a_outputHeight,
 	float a_jitterX, float a_jitterY)
@@ -309,8 +284,8 @@ bool Streamline::EvaluateFSRFrameGen(ID3D11Resource* a_depth, ID3D11Resource* a_
 	// The interpolation runs at the present.
 	if (!initialized || !featureFSRFG)
 		return false;
-	if (!a_depth || !a_motionVectors || !a_hudlessColor) {
-		NoteFrameGenSkip("no depth, motion vectors or hudless colour");
+	if (!a_hudless) {
+		NoteFrameGenSkip("no hudless colour");
 		return false;
 	}
 
@@ -574,9 +549,7 @@ static void cs_NoteDlssgTagSkip(const char* a_reason)
 		logger::info("[Streamline] DLSS-G tagging real inputs again");
 }
 
-void Streamline::TagDLSSGResources(
-	ID3D11Resource* a_depth, ID3D11Resource* a_motionVectors,
-	ID3D11Resource* a_hudlessColor, uint32_t a_renderWidth, uint32_t a_renderHeight,
+void Streamline::TagDLSSGResources(bool a_hudless, uint32_t a_renderWidth, uint32_t a_renderHeight,
 	uint32_t a_displayWidth, uint32_t a_displayHeight, float a_jitterX, float a_jitterY)
 {
 	// DLSS-G interpolates from these tags at present, through Streamline's present hook. The UI stage's pass records them after the
@@ -585,14 +558,10 @@ void Streamline::TagDLSSGResources(
 		cs_NoteDlssgTagSkip("DLSS-G unavailable");
 		return;
 	}
-	if (!a_depth || !a_motionVectors) {
-		cs_NoteDlssgTagSkip("game gave no depth or motion-vector target");
-		return;
-	}
 
 	// Every gameplay frame has its constants, tagged or not.
 	const bool constants = cs_EnsureDLSSGConstants(a_displayWidth, a_displayHeight, a_jitterX, a_jitterY);
-	if (!a_hudlessColor || !UpscalingPasses::Get().RecordsFrameGenInputs()) {
+	if (!a_hudless || !UpscalingPasses::Get().RecordsFrameGenInputs()) {
 		cs_NoteDlssgTagSkip("the graph holds no hudless colour");
 		ClearDLSSGTags();
 		return;

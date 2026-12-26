@@ -72,30 +72,23 @@ public:
 	};
 
 	/** @brief a_preset is Upscaling::Settings::presetDLSS. */
-	[[nodiscard]] EvaluationResult EvaluateDLSS(ID3D11Resource* a_colorIn, ID3D11Resource* a_colorOut,
-		ID3D11Resource* a_depth, ID3D11Resource* a_motionVectors,
-		uint32_t a_renderWidth, uint32_t a_renderHeight,
+	[[nodiscard]] EvaluationResult EvaluateDLSS(uint32_t a_renderWidth, uint32_t a_renderHeight,
 		uint32_t a_outputWidth, uint32_t a_outputHeight,
 		uint32_t a_qualityMode, uint32_t a_preset,
 		float a_jitterX, float a_jitterY);
 
-	[[nodiscard]] EvaluationResult EvaluateXeSS(ID3D11Resource* a_colorIn, ID3D11Resource* a_colorOut,
-		ID3D11Resource* a_depth, ID3D11Resource* a_motionVectors,
-		uint32_t a_renderWidth, uint32_t a_renderHeight,
+	[[nodiscard]] EvaluationResult EvaluateXeSS(uint32_t a_renderWidth, uint32_t a_renderHeight,
+		uint32_t a_outputWidth, uint32_t a_outputHeight,
+		uint32_t a_qualityMode,
+		float a_jitterX, float a_jitterY);
+
+	[[nodiscard]] EvaluationResult EvaluateFSR(uint32_t a_renderWidth, uint32_t a_renderHeight,
 		uint32_t a_outputWidth, uint32_t a_outputHeight,
 		uint32_t a_qualityMode, float a_sharpness,
 		float a_jitterX, float a_jitterY);
 
-	[[nodiscard]] EvaluationResult EvaluateFSR(ID3D11Resource* a_colorIn, ID3D11Resource* a_colorOut,
-		ID3D11Resource* a_depth, ID3D11Resource* a_motionVectors,
-		uint32_t a_renderWidth, uint32_t a_renderHeight,
-		uint32_t a_outputWidth, uint32_t a_outputHeight,
-		uint32_t a_qualityMode, float a_sharpness,
-		float a_jitterX, float a_jitterY);
-
-	/** @brief Prepares FSR frame generation independently of the active upscaler. */
-	[[nodiscard]] bool EvaluateFSRFrameGen(ID3D11Resource* a_depth, ID3D11Resource* a_motionVectors,
-		ID3D11Resource* a_hudlessColor,
+	/** @brief Prepares FSR frame generation independently of the active upscaler. a_hudless: the frame's hudless colour was copied. */
+	[[nodiscard]] bool EvaluateFSRFrameGen(bool a_hudless,
 		uint32_t a_renderWidth, uint32_t a_renderHeight,
 		uint32_t a_outputWidth, uint32_t a_outputHeight,
 		float a_jitterX, float a_jitterY);
@@ -118,7 +111,6 @@ public:
 		PresentStart = 4,
 		PresentEnd = 5,
 		TriggerFlash = 7,
-		PCLatencyPing = 8,
 	};
 
 	void SetPCLMarker(PclMarker a_marker);
@@ -177,10 +169,10 @@ public:
 	[[nodiscard]] bool IsFSRFGPresentOwner() const;
 
 	/**
-	 * @brief Tags DLSS-G's inputs for the frame, which the UI stage's inputs pass hands on.
+	 * @brief Tags DLSS-G's inputs for the frame, which the UI stage's inputs pass hands on. a_hudless: the frame's hudless colour was
+	 * copied.
 	 */
-	void TagDLSSGResources(ID3D11Resource* a_depth, ID3D11Resource* a_motionVectors,
-		ID3D11Resource* a_hudlessColor, uint32_t a_renderWidth, uint32_t a_renderHeight,
+	void TagDLSSGResources(bool a_hudless, uint32_t a_renderWidth, uint32_t a_renderHeight,
 		uint32_t a_displayWidth, uint32_t a_displayHeight, float a_jitterX, float a_jitterY);
 
 	void ClearDLSSGTags();

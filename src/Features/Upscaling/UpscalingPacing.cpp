@@ -109,12 +109,7 @@ int Upscaling::ResolveFrameRateDivisor(int a_saved, int a_refresh)
 	}
 	// Not offered at this refresh rate: fall back to the fastest capped option, which is what the
 	// stepper lands on and therefore what the user is shown.
-	int best = 1;
-	for (int d : options) {
-		if (d > 0)
-			best = std::min(best == 1 ? d : best, d);
-	}
-	return best;
+	return 1;
 }
 
 double Upscaling::GetTargetFrameRate() const

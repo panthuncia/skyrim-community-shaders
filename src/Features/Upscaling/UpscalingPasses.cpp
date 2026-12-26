@@ -3,7 +3,6 @@
 
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/Native/Native.h"
-#include "Snapshot/EngineReads.h"
 #include "Snapshot/Publication.h"
 #include "UpscalingPasses.h"
 
@@ -156,15 +155,6 @@ namespace
 		FrameAnchors::Texture taaMask, normals, normalsSwap;
 	};
 
-	/** @brief The hudless copy's source as the last copy found it. */
-	struct HudlessSource
-	{
-		winrt::com_ptr<ID3D11Texture2D> texture;
-		winrt::com_ptr<ID3D11ShaderResourceView> view;
-
-		bool operator==(const HudlessSource& a_other) const { return texture.get() == a_other.texture.get() && view.get() == a_other.view.get(); }
-	};
-
 	/** @brief What frame generation's inputs client is made for: the depth it reads, the motion vectors and the hudless texture. */
 	struct InputsKey
 	{
@@ -250,9 +240,6 @@ struct UpscalingPasses::Impl
 	// The engine targets the evaluate reads, found once at setup: their slots never change in a session.
 	EvaluateInputs inputs;
 	EncodeInputs encodeInputs;
-	// The hudless copy's source texture and view, as the last copy found them. The hudless client's key imports
-	// them, so the copy makes no import mid-frame.
-	RenderGraph::Frame::Observed<HudlessSource> hudlessSource{ "Upscaling.HudlessSource" };
 
 	// Render thread.
 	std::uint32_t queued = 0;
@@ -598,19 +585,12 @@ namespace
 		bool operator==(const HudlessKey&) const = default;
 	};
 
-	/**
-	* @brief The hudless copy's source as the graph reads it: the back buffer, HDR's twin, or an import of the D3D11 texture.
-	* Call it only from the hudless client's key, where a new texture joins the revision.
-	*/
-	FrameAnchors::Texture HudlessSourceOf(ID3D11Texture2D* a_texture, ID3D11ShaderResourceView* a_view)
+	/** @brief The hudless copy's source: HDR's composite, else the back buffer. The declaration depends on Vars::HdrEnabled(). */
+	FrameAnchors::Texture HudlessSourceIn(const RenderGraph::Frame::Inputs& a_in)
 	{
-		// HDR's composite is its output twin, ordered after its writes.
-		const auto& framebuffer = CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer)->GetRuntimeData().renderTargets[RE::RENDER_TARGETS::kFRAMEBUFFER];
-		if (REX::W32::AsReal(framebuffer.texture) == a_texture)
-			return RenderGraph::Engine::UiTargets::Current().backBuffer;
-		if (auto slot = HDRDisplayPasses::Get().GraphOf(a_texture))
-			return slot;
-		return FrameAnchors::ImportTexture("cs.d3d11.Upscaling::HudlessSource", { .texture = a_texture, .srv = a_view });
+		if (a_in.Get(Vars::HdrEnabled()))
+			return HDRDisplayPasses::Get().Slot(HDRDisplayPasses::Texture::Output);
+		return RenderGraph::Engine::UiTargets::Current(a_in).backBuffer;
 	}
 
 	/** @brief A declared twin as passes declare it: its slot. */
@@ -877,14 +857,12 @@ namespace
 				.SampleDesc = { .Count = 1 },
 				.Usage = D3D11_USAGE_DEFAULT,
 				.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET };
-			// FFX derives the UI as the back buffer minus the hudless colour, so the two agree in format and the copy draws through an RTV.
+			// FFX derives the UI as the back buffer minus the hudless colour, so the two agree in format.
 			// The display size while frame generation picks this format, one texel otherwise (the existence rule).
 			a_impl->hudless[i] = DeclareTexture2D(kHudlessNames[i], DisplaySized(hudlessDesc),
-				GraphResources::Options{ .lifetime = GraphResources::Lifetime::Persistent, .d3d11 = GraphResources::Export::SRV | GraphResources::Export::RTV },
+				GraphResources::Options{ .lifetime = GraphResources::Lifetime::Persistent },
 				ExistsWhen(DependsOn(Vars::HdrEnabled(), Vars::PresenterFormat(), settings.frameGeneration),
 					[i](const Inputs& a_in) { return HudlessIndexIn(a_in) == i; }));
-			if (!a_impl->hudless[i]->D3D11())
-				RenderGraph::Fatal(UpscalingPasses::kName, fmt::format("the hudless texture for format {} has no D3D11 export", static_cast<int>(kHudlessFormats[i])));
 		}
 	}
 
@@ -952,22 +930,12 @@ namespace
 				return impl && MakeDisplayClient(impl, a_fill, a_client);
 			});
 		a_impl->hudlessClient = DeclareClient<HudlessKey>(
-			kHudlessClientId, DependsOn(Vars::DisplaySize(), Vars::HdrEnabled(), Vars::PresenterFormat(), settings.frameGeneration, a_impl->hudlessSource.Var()),
-			[weak](const Inputs& a_in) -> std::optional<HudlessKey> {
-				const auto impl = weak.lock();
-				if (!impl)
-					return std::nullopt;
+			kHudlessClientId, DependsOn(Vars::DisplaySize(), Vars::HdrEnabled(), Vars::PresenterFormat(), settings.frameGeneration),
+			[](const Inputs& a_in) -> std::optional<HudlessKey> {
 				const auto index = HudlessIndexIn(a_in);
-				// The source comes from the last copy that named one. Before one did, the client waits for it.
-				const auto* seen = impl->hudlessSource.Get(a_in);
-				if (!index || !seen || !seen->texture)
+				auto source = HudlessSourceIn(a_in);
+				if (!index || !source)
 					return std::nullopt;
-				// Imported here, when the revision starts, so a new source texture joins the revision.
-				auto source = HudlessSourceOf(seen->texture.get(), seen->view.get());
-				if (!source) {
-					logger::error("[ORG] Upscaling: the hudless copy's source cannot be imported; the frame has no hudless colour");
-					return std::nullopt;
-				}
 				return HudlessKey{ *index, a_in.Get(Vars::DisplaySize()), std::move(source) };
 			},
 			[weak](const HudlessKey& a_key, FrameAnchors::ClientDesc& a_client) {
@@ -1053,19 +1021,6 @@ void UpscalingPasses::Setup()
 bool UpscalingPasses::EvaluateScheduled() const
 {
 	return !IsActive() || FrameAnchors::Place(kEvaluateClientId, FrameAnchors::Anchor::Upscale).draws;
-}
-
-ID3D11Texture2D* UpscalingPasses::DisplayColour() const
-{
-	return IsActive() ? Targets::DisplayColourTexture() : nullptr;
-}
-
-ID3D11Texture2D* UpscalingPasses::Hudless() const
-{
-	if (!IsActive())
-		return nullptr;
-	const auto index = HudlessIndexIn(RenderGraph::Frame::Revision::Adopted());
-	return index ? impl->hudless[*index]->D3D11() : nullptr;
 }
 
 bool UpscalingPasses::QueueEvaluate(std::string a_label, EvaluateRecord a_record)
@@ -1198,20 +1153,10 @@ bool UpscalingPasses::RunDisplay()
 	return true;
 }
 
-bool UpscalingPasses::CopyHudless(ID3D11ShaderResourceView* a_source)
+bool UpscalingPasses::CopyHudless()
 {
-	if (!IsActive() || !a_source)
+	if (!IsActive())
 		return false;
-	winrt::com_ptr<ID3D11Resource> resource;
-	a_source->GetResource(resource.put());
-	winrt::com_ptr<ID3D11Texture2D> texture;
-	if (!resource || FAILED(resource->QueryInterface(IID_PPV_ARGS(texture.put()))) || !texture)
-		return false;
-	// A new source is an event: the next revision registers the client again, and its key imports it. No import is made here.
-	HudlessSource seen;
-	seen.texture = std::move(texture);
-	seen.view.copy_from(a_source);
-	impl->hudlessSource.Observe(seen);
 	// The adopted revision has no hudless texture while frame generation is off or the presenter has no format for it.
 	if (!AdoptedHudless(*impl))
 		return false;
