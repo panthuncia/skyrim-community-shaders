@@ -502,11 +502,6 @@ namespace SceneRenderer::Family
 				for (const auto& [key, build] : entries)
 					keys.push_back(key);
 			}
-			{
-				// The engine loads its shaders again after a reload, so their stages precompile again with the new defines.
-				std::scoped_lock lock(stageMutex);
-				stages.clear();
-			}
 			for (const auto& key : keys) {
 				std::string why;
 				auto rebuild = QueueOptional(key, why);
@@ -766,8 +761,13 @@ namespace SceneRenderer::Family
 	{
 		auto& registry = Stages();
 		std::scoped_lock lock(registry.mutex);
-		for (auto* family : registry.families)
+		for (auto* family : registry.families) {
 			family->stale.store(true, std::memory_order_release);
+			// The engine loads its shaders again after a reload, so their stages precompile again with the new defines. Cleared here,
+			// before those loads: the render thread's next Get may come after them.
+			std::scoped_lock stageLock(family->stageMutex);
+			family->stages.clear();
+		}
 	}
 
 	void PrecompileStages(const RE::BSShader& a_shader, bool a_pixel, std::uint32_t a_descriptor)

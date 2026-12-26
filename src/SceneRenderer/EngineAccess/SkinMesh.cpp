@@ -56,7 +56,7 @@ namespace SceneRenderer
 		D3D11_BUFFER_DESC desc{};
 		const bool copy = engine && shape->rawVertexData && Mappable(engine, desc) && Morphed(a_geometry, a_partition);
 		const auto stands = [&](const SkinMesh& a_mesh) {
-			if (a_mesh.parts.size() != a_partition.numPartitions || (copy && !a_mesh.copied))
+			if (a_mesh.parts.size() != a_partition.numPartitions || (copy && !a_mesh.copyTried && !a_mesh.joined))
 				return false;
 			for (std::uint32_t i = 0; i < a_partition.numPartitions; ++i) {
 				const auto* data = a_partition.partitions[i].buffData;
@@ -69,7 +69,7 @@ namespace SceneRenderer
 		auto& meshes = Meshes::Get();
 		{
 			std::scoped_lock guard(meshes.lock);
-			// A set already copied was a morphed one, so its untagged overlays take the copy too.
+			// A set with a copy was a morphed one, so its untagged overlays take the copy too.
 			if (const auto it = meshes.bySet.find(&a_partition); it != meshes.bySet.end() && stands(*it->second))
 				return it->second;
 		}
@@ -88,6 +88,7 @@ namespace SceneRenderer
 		auto mesh = std::make_shared<SkinMesh>();
 		const std::uint32_t count = a_partition.numPartitions;
 		mesh->vertexCount = a_partition.vertexCount;
+		mesh->copyTried = a_morphed;
 		mesh->parts.resize(count);
 		if (!count)
 			mesh->refusal = "it has no partitions";
@@ -138,7 +139,6 @@ namespace SceneRenderer
 				std::memcpy(data.data(), mesh->parts.front().rawVertices, bytes);
 				if (auto copy = ::RenderGraph::Engine::Buffers::CreateOwnGeometry(false, data.data(), desc.ByteWidth)) {
 					mesh->vertexBuffer = std::move(copy);
-					mesh->copied = true;
 					// A RaceMenu slider drag makes one per step, so log only the first few.
 					static std::atomic<std::uint32_t> logged{ 0 };
 					if (logged.fetch_add(1, std::memory_order_relaxed) < 4)
@@ -187,7 +187,7 @@ namespace SceneRenderer
 				indices[parts[i].first + k] = static_cast<std::uint16_t>(indices[parts[i].first + k] + starts[i]);
 		vertexCount = static_cast<std::uint32_t>(data.size() / stride);
 		vertexBuffer = ::RenderGraph::Engine::Buffers::CreateOwnGeometry(false, data.data(), static_cast<std::uint32_t>(data.size()));
-		copied = joined = true;
+		joined = true;
 		return vertexBuffer ? nullptr : "its joined vertex buffer could not be made";
 	}
 
