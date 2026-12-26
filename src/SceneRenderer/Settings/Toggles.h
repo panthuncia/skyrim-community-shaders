@@ -100,6 +100,9 @@ namespace SceneRenderer
 	public:
 		static Toggles& Get();
 
+		/** @brief Any thread. The defaults with the set CS_DCLF_* switches applied, which the session starts from. */
+		const ToggleSet& Seeded() const { return seeded; }
+
 		/** @brief Any thread. A copy of the requested set. A writer edits it and Commits it. */
 		ToggleSet Requested() const { return Unpack(requested.Get()); }
 
@@ -136,6 +139,7 @@ namespace SceneRenderer
 		static std::uint64_t Pack(const ToggleSet& a_set);
 		static ToggleSet Unpack(std::uint64_t a_word);
 
+		const ToggleSet seeded;
 		CS::Setting<std::uint64_t> requested;  // the packed requested set, as writers left it (not normalised)
 		std::atomic<std::uint64_t> active{ 0 };
 		std::atomic<std::uint64_t> frame{ 0 };

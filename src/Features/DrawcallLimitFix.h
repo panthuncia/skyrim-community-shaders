@@ -113,6 +113,7 @@ struct DrawcallLimitFix : Feature
 	/** @brief The menu's live toggles by name, the culling mode and the compatibility monitor. A set CS_DCLF_* switch always beats a saved value. */
 	virtual void SaveSettings(json& o_json) override;
 	virtual void LoadSettings(json& o_json) override;
+	virtual void RestoreDefaultSettings() override;
 	/** @brief CS's "Clear shader cache", any thread. Rebuilds every live render graph pipeline from the shader files as they are now. */
 	virtual void ClearShaderCache() override;
 
