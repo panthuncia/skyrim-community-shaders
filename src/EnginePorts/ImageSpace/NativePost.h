@@ -69,11 +69,10 @@ namespace RenderGraph::Engine::ImageSpace
 			std::int32_t* lumParity = nullptr;         // 415054
 			RE::ImageSpaceTexture* adapted = nullptr;  // 391302, its target at +8 (391303)
 			// The bloom blur's weights by radius (0x142033cf8: 0xF0 bytes per radius, a float4 per tap, the weight in x).
-			const std::byte* blurWeights = nullptr;           // 391307 - 0xE8
-			const bool* eof = nullptr;                        // 391055 gEnableEOFImageSpace
-			const bool* hdr = nullptr;                        // 391301
-			const std::uintptr_t* worldSceneGraph = nullptr;  // 415032, its camera at +0x128
-			const std::uint32_t* frameCounter = nullptr;      // 411489
+			const std::byte* blurWeights = nullptr;       // 391307 - 0xE8
+			const bool* eof = nullptr;                    // 391055 gEnableEOFImageSpace
+			const bool* hdr = nullptr;                    // 391301
+			const std::uint32_t* frameCounter = nullptr;  // 411489
 			// The slot effects.
 			bool* refractionDrawn = nullptr;           // 415291 and 415292: refraction geometry was drawn; IsActive reads +1, Render clears both
 			const std::int32_t* underwater = nullptr;  // 391008: 1 or 2 under water, which picks the depth of field's underwater forms
@@ -82,7 +81,6 @@ namespace RenderGraph::Engine::ImageSpace
 			std::array<const float*, 7> underwaterFog{};
 			std::array<const float*, 7> dofCustom{};  // 415136 to 415142, the depth of field's custom range (mode bit 0x80)
 			const bool* dofCompute = nullptr;         // 391684: the depth of field blurs with its compute shaders
-			bool* underwaterMaskWritten = nullptr;    // 391616: the engine drew the underwater mask; the depth of field's Render clears it (native: StartSteps::maskDrawn)
 			// The full-screen blur and get hit.
 			const bool* blurCameraGate = nullptr;  // 414598: Main::RenderWorld tracks the camera for the blur
 			const float* getHitScale = nullptr;    // 415419
@@ -151,13 +149,6 @@ namespace RenderGraph::Engine::ImageSpace
 		{
 			ImageSpaceFrame frame;
 			PostState state;
-			std::uint64_t frameNumber = UINT64_MAX;
-			std::uint64_t staged = 0;
-			// Counts for the log: the HDR effect, the end-of-frame effects, the composites, the post chain, then the reflections,
-			// RenderSSAO's two parts and the water blend.
-			std::array<std::uint64_t, 7> native{};
-			std::uint64_t slotNative = 0;   // slot effects staged
-			std::uint8_t lastSlots = 0;     // the last B read's, for the log
 			std::uint32_t adaptResets = 0;  // the snapshot's adaptation reset count the HDR effect last applied (native)
 			// The snapshot's TAA reset count last applied, and whether the render frame taaResetFrame applies one (TaaResetDue, native).
 			std::uint32_t taaResets = 0, taaResetsApplied = 0;
@@ -295,8 +286,7 @@ namespace RenderGraph::Engine::ImageSpace
 		void RunLensFlares();
 
 		/**
-		* @brief The screenshot function records its file instead of saving the engine's target. Test commands that ask as the game does: "call imagespace.printscreen" (PrintScreen's request), "call imagespace.save=quick|auto"
-		* (the save request pump's quicksave or autosave, both of which wait for a save screenshot).
+		* @brief The screenshot function records its file instead of saving the engine's target.
 		*/
 		void InstallScreenshots();
 
@@ -312,7 +302,6 @@ namespace RenderGraph::Engine::ImageSpace
 		/** @brief The engine globals the deferred families read and write, resolved once at Install. The comments give the AE ids. */
 		struct WorldGlobals
 		{
-			RE::NiCamera** ssrCamera = nullptr;        // 415058: the reflections pass keeps the world camera here for its ray march
 			const bool* ssrBlur = nullptr;             // 415059: the reflections are blurred (kSSR), else the composite reads kSSR_RAW
 			const bool* ssrDownsample = nullptr;       // 391448: the ray march reads a downsampled normals mask
 			const std::int32_t* ssrDivider = nullptr;  // 391287: the mask's divider; 4 downsamples with the compute shader
@@ -328,7 +317,6 @@ namespace RenderGraph::Engine::ImageSpace
 			const bool* saoHalf = nullptr;             // 415067: the raw AO and its blur at half size
 			const bool* saoContrastOn = nullptr;       // 415069
 			const bool* saoFog = nullptr;              // 415070: ToggleFog; the composite fogs with the portal graph's fog
-			bool* saoReflections = nullptr;            // 415072: Main::RenderWorld copies the reflections' activity here before the composite
 			const std::uint32_t* saoLevels = nullptr;  // 415050
 			const bool* saoTemporal = nullptr;         // 391450
 			// The snow sparkles (391479 to 391524) and two reflection settings of the composite's last row (391424, 391445).

@@ -338,7 +338,6 @@ namespace RenderGraph::Engine::ImageSpace
 
 			CompositeInputs ReadComposite(std::uintptr_t a_sao)
 			{
-				const auto& w = WG();
 				const auto s = WorldSettingsNow();
 				CompositeInputs in;
 				// The portal fog is the snapshot's (WorldSettingsNow).
@@ -390,8 +389,7 @@ namespace RenderGraph::Engine::ImageSpace
 					break;
 				}
 				SetId(rows, 9, s.sparkleShadow, colour[0], colour[1], colour[2]);
-				// Main::RenderWorld copies the reflections' activity into saoReflections just before the composite: a render read.
-				SetId(rows, 10, s.ssrCompositeA * kSsrCompositeScale, s.ssrCompositeB, *w.saoReflections ? 1.0f : 0.0f);
+				SetId(rows, 10, s.ssrCompositeA * kSsrCompositeScale, s.ssrCompositeB, s.ssrOn ? 1.0f : 0.0f);
 				return in;
 			}
 
@@ -460,7 +458,6 @@ namespace RenderGraph::Engine::ImageSpace
 		void ResolveWorldGlobals()
 		{
 			auto& w = WG();
-			w.ssrCamera = At<RE::NiCamera*>(528113, 415058);
 			w.ssrBlur = At<bool>(528114, 415059);
 			w.ssrDownsample = At<bool>(513568, 391448);
 			w.ssrDivider = At<std::int32_t>(513454, 391287);
@@ -475,7 +472,6 @@ namespace RenderGraph::Engine::ImageSpace
 			w.saoHalf = At<bool>(528122, 415067);
 			w.saoContrastOn = At<bool>(528124, 415069);
 			w.saoFog = At<bool>(528125, 415070);
-			w.saoReflections = At<bool>(528127, 415072);
 			w.saoLevels = At<std::uint32_t>(528105, 415050);
 			w.saoTemporal = At<bool>(513569, 391450);
 			w.sparkleToggle = At<bool>(513589, 391479);
@@ -658,29 +654,18 @@ namespace RenderGraph::Engine::ImageSpace
 		void RunReflections()
 		{
 			ZoneScopedN("CS.PostNative.Reflections");
-			auto& r = R();
-			const auto& g = G();
 			const auto ssr = Field<std::uintptr_t>(ManagerBase(), 0x1c0);
-			++r.native[4];
 			if (!ssr || !Field<bool>(ssr, 0x10))
 				return;
-			auto* camera = reinterpret_cast<RE::NiCamera*>(Field<std::uintptr_t>(*g.worldSceneGraph, 0x128));
 			// No render state is written back here or in the passes below: nothing after them reads the camera data or targets a pass leaves
 			// (the driver leaves the resolve functions' end state itself).
-			*WG().ssrCamera = camera;
-			const auto in = ReadReflections();
-			// The normals target it keeps (+0x34): the downsampled mask after the raster downsample, else the frame's normals.
-			Field<std::int32_t>(ssr, 0x34) = in.divider > 1 && in.divider != 4 ? static_cast<std::int32_t>(RE::RENDER_TARGET::kNORMAL_TAAMASK_SSRMASK_DOWNSAMPLED) :
-			                                                                     static_cast<std::int32_t>(RE::RENDER_TARGET::kNORMAL_TAAMASK_SSRMASK) + in.normals;
-			StageScope(ReflectionSteps(in));
-			Field<bool>(ssr, 0x11) = true;
+			StageScope(ReflectionSteps(ReadReflections()));
 		}
 
 		void RunSsao(bool a_composite)
 		{
 			ZoneScopedN("CS.PostNative.Ssao");
 			const auto sao = Field<std::uintptr_t>(ManagerBase(), 0x1c8);
-			++R().native[5];
 			if (a_composite) {
 				StageScope({ CompositeStep(ReadComposite(sao)) });
 				return;
@@ -694,7 +679,6 @@ namespace RenderGraph::Engine::ImageSpace
 		{
 			ZoneScopedN("CS.PostNative.WaterBlend");
 			const auto blend = Field<std::uintptr_t>(ManagerBase(), 0x200);
-			++R().native[6];
 			if (!Field<bool>(blend, 0x08))
 				return;
 			// As WaterBlendStep's histories: odd parity writes kWATER_2 and reads kWATER_1.

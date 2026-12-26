@@ -884,16 +884,14 @@ namespace RenderGraph::Engine::ImageSpace
 				}
 				// The depth of field's Render (AE 107385) clears the underwater mask to zero after a composite once the mask was drawn, and
 				// its flag. The skeleton's clear pass at the post chain's place takes the clear; without one it is the D3D11 clear.
-				// Native draws the mask itself, and the game half is an update ahead: the flag is the render side's there.
-				bool& maskDrawn = Native::WaterEffects::Owns() ? Start().maskDrawn : *g.underwaterMaskWritten;
-				if (a_slot == 3 && composite && maskDrawn) {
+				// CS draws the mask, so the flag is the render side's.
+				if (a_slot == 3 && composite && Start().maskDrawn) {
 					constexpr FLOAT kZero[4]{};
 					auto* view = REX::W32::AsReal(globals::game::renderer->GetRuntimeData().renderTargets[RE::RENDER_TARGET::kUNDERWATER_MASK].RTV);
 					if (view && !RenderGraph::Engine::Skeleton::Sites::TakeColourClear(globals::d3d::context, view, kZero))
 						globals::d3d::context->ClearRenderTargetView(view, kZero);
-					maskDrawn = false;
+					Start().maskDrawn = false;
 				}
-				++r.slotNative;
 			}
 		}
 	}
@@ -937,7 +935,6 @@ namespace RenderGraph::Engine::ImageSpace
 			g.blurWeights = At<std::byte>(513468, 391307, -0xE8);
 			g.eof = At<bool>(513299, 391055);
 			g.hdr = At<bool>(513463, 391301);
-			g.worldSceneGraph = At<std::uintptr_t>(528087, 415032);
 			g.frameCounter = At<std::uint32_t>(525008, 411489);
 			g.refractionDrawn = At<bool>(528345, 415291);
 			g.underwater = At<std::int32_t>(513267, 391008);
@@ -946,7 +943,6 @@ namespace RenderGraph::Engine::ImageSpace
 				g.dofCustom[i] = At<float>(528191 + i, 415136 + i);
 			}
 			g.dofCompute = At<bool>(513727, 391684);
-			g.underwaterMaskWritten = At<bool>(513680, 391616);
 			g.blurCameraGate = At<bool>(527646, 414598);
 			g.getHitScale = At<float>(528473, 415419);
 			g.getHitAmount = At<float>(528474, 415420);
@@ -1126,12 +1122,6 @@ namespace RenderGraph::Engine::ImageSpace
 			// The resets come from the snapshot's count (RunHdr), not the engine's flag.
 			r.state.resetPending = false;
 			f.screenshot = SaveScreenshotDue();
-			if (Frame::Driver::Current().frame % 300 == 0)
-				logger::info(
-					"[ORG] post chain: {} steps staged; HDR effect {}, end of frame {} (last slots {:#x}, slot effects {}), composites {}, "
-					"chain {}, reflections {}, SSAO parts {}, water blends {}",
-					r.staged, r.native[0], r.native[1], r.lastSlots, r.slotNative, r.native[2], r.native[3], r.native[4], r.native[5], r.native[6]);
-			r.frameNumber = Frame::Driver::Current().frame;
 		}
 
 		void ReadB()
@@ -1149,7 +1139,6 @@ namespace RenderGraph::Engine::ImageSpace
 			// Refraction's IsActive returns this flag, which its geometry's draws set on the render side.
 			if (f.eof && G().refractionDrawn[1])
 				f.slots |= 1u << 1;
-			R().lastSlots = f.slots;
 			// CS's VL render, from the snapshot.
 			f.volumetric = VolumetricLightingPasses::NativeActive();
 			f.vlColour = VolumetricLightingPasses::NativeColour();
@@ -1284,7 +1273,6 @@ namespace RenderGraph::Engine::ImageSpace
 				taken = WorldStepKey(a_step.key) ? StageWorldKey(a_step.key, a_step.effect, a_step.compute, a_step.groups) :
 				                                   StageChainKey(a_step.key, a_step.group, a_step.effect, a_step.compute, a_step.groups);
 			}
-			++R().staged;
 			return taken;
 		}
 
@@ -1333,7 +1321,6 @@ namespace RenderGraph::Engine::ImageSpace
 			}
 			WriteBackHdr(r.state);
 			KeepTargets(a_output);
-			++r.native[0];
 		}
 
 		bool RunMenuHdr(std::int32_t a_source, std::int32_t a_final)
@@ -1356,7 +1343,6 @@ namespace RenderGraph::Engine::ImageSpace
 						const ArmedStep armed(step.effect, ShaderOf(step.effect));
 						StageMenuKey(step.key, true, step.effect);
 					}
-					++r.staged;
 				}
 			}
 			LeaveScope();
@@ -1385,7 +1371,6 @@ namespace RenderGraph::Engine::ImageSpace
 				const ArmedStep armed(step.effect, ShaderOf(step.effect));
 				taken = StageMenuKey(step.key, true, step.effect);
 			}
-			++R().staged;
 			LeaveScope();
 			return taken;
 		}
@@ -1453,7 +1438,6 @@ namespace RenderGraph::Engine::ImageSpace
 			if (f.screenshot)
 				globals::game::renderer->UpdateViewPort(0, 0, false);
 			KeepTargets(a_final);
-			++r.native[1];
 		}
 
 		/**
@@ -1477,7 +1461,6 @@ namespace RenderGraph::Engine::ImageSpace
 				shadow.alphaBlendMode = 0;
 				shadow.stateUpdateFlags.set(RE::BSGraphics::ShaderFlags::DIRTY_ALPHA_BLEND);
 			}
-			++r.native[2];
 		}
 
 		void RunNativeBody(std::uint32_t a_target)
@@ -1503,7 +1486,6 @@ namespace RenderGraph::Engine::ImageSpace
 				endOfFrame();
 				globals::features::screenshotFeature.SnapshotCleanSceneOnGraph();
 			}
-			++r.native[3];
 		}
 	}
 }
