@@ -60,6 +60,7 @@ namespace SceneRenderer::Scene
 			ResolveMaterialBinding(slot);
 		mb.arrived.clear();
 		FollowRelocatedTextures();
+		UpdateHeightBounds();
 		// A cursor behind the log resolves every used slot.
 		const auto& log = tables.materialLog;
 		if (!mb.cursor.Continues(log, 0)) {
@@ -268,10 +269,65 @@ namespace SceneRenderer::Scene
 		entry.texturesGeneration = textureGeneration;
 		entry.recordVersion = tables.materialVersion[a_slot];
 		mb.held[a_slot] = 0;
+		next.height = MaterialHeightBounds(a_slot, material, entry, binder.owners, next, texturesMoved);
+		if (next.height != (binder.owners ? binder.owners->height : nullptr))
+			changed = ownersChanged = true;
+		entry.heightBounds = next.height ? next.height->Ref() : RenderGraph::BufferRef{};
 		if (ownersChanged)
 			entry.bindingBlock = SealMaterialOwners(key.first, binder.owners, next, texturesMoved, featuresMoved);
 		if (changed)
 			mb.MarkChanged(a_slot);
+	}
+
+	std::shared_ptr<const DCLF::HeightBounds::Pyramid> Coordinator::MaterialHeightBounds(std::uint32_t a_slot, const MaterialRecord& a_material,
+		const Lookups::Material& a_entry, const Lookups::MaterialOwners* a_held, const Lookups::MaterialOwners& a_next, std::uint32_t a_texturesMoved)
+	{
+		if (!a_material.heightSlot)
+			return nullptr;
+		const std::uint32_t t = a_material.heightSlot - 1u;
+		auto* view = a_entry.views[t];
+		// A null view's owner is the null descriptor, not an import.
+		if (!view || a_entry.textureIndex[t] == Lookups::kNone)
+			return nullptr;
+		static const std::shared_ptr<const void> kNoOwner;
+		const auto& owner = ((a_texturesMoved >> t) & 1) ? a_next.textures[t] : (a_held ? a_held->textures[t] : kNoOwner);
+		auto& mb = materialBindings;
+		auto pyramid = DCLF::HeightBounds::Get().Request(view, owner, a_entry.textureIndex[t], a_material.heightChannel, mb.heightReplies);
+		if (!pyramid || pyramid->Built())
+			return pyramid;
+		auto& waiter = mb.heightWaiters[pyramid.get()];
+		waiter.pyramid = std::move(pyramid);
+		waiter.slots.insert(a_slot);
+		// The texture has another window than the bounds were built from. They are close enough to draw with until the new ones are.
+		if (a_held && a_held->height && a_held->height->Of(view, a_material.heightChannel))
+			return a_held->height;
+		return nullptr;
+	}
+
+	void Coordinator::UpdateHeightBounds()
+	{
+		auto& mb = materialBindings;
+		std::vector<std::uint32_t> slots;
+		mb.heightReplies.Drain([&](const DCLF::HeightBounds::Pyramid* a_pyramid) {
+			// The answer of a waiter dropped by a reset names nothing.
+			if (const auto it = mb.heightWaiters.find(a_pyramid); it != mb.heightWaiters.end()) {
+				slots.insert(slots.end(), it->second.slots.begin(), it->second.slots.end());
+				mb.heightWaiters.erase(it);
+			}
+		});
+		const auto resolve = [&](std::uint32_t a_slot) {
+			if (a_slot < tables.materials.size() && tables.materialSlots.Alive(a_slot) && tables.MaterialUsed(a_slot))
+				ResolveMaterialBinding(a_slot, true);
+			else if (a_slot < lookups.materials.size() && lookups.materials[a_slot].key.first)
+				lookups.materials.Mutable(a_slot).recordVersion = ~0ull;  // no record's, so it is resolved once it is used again
+		};
+		for (const std::uint32_t slot : slots)
+			resolve(slot);
+		if (const auto serial = DCLF::HeightBounds::Get().WantedSerial(); serial != mb.heightSerial) {
+			mb.heightSerial = serial;
+			for (std::uint32_t slot = 0; slot < lookups.materials.size(); ++slot)
+				resolve(slot);
+		}
 	}
 
 	std::shared_ptr<const Lookups::MaterialOwners> Coordinator::SealMaterialOwners(const RE::BSShaderMaterial* a_material, const Lookups::MaterialOwners* a_held,
@@ -293,14 +349,16 @@ namespace SceneRenderer::Scene
 			return nullptr;
 		// A material's passes often name the same textures, so its slots share one block.
 		auto& shared = mb.sealed[a_material];
-		if (auto block = shared.lock(); block && block->textures == a_next.textures && block->features == a_next.features) {
+		if (auto block = shared.lock(); block && block->textures == a_next.textures && block->features == a_next.features && block->height == a_next.height) {
 			++mb.work.sealShared;
 			return block;
 		}
 		std::vector<std::shared_ptr<const void>> list;
-		list.reserve(a_next.textures.size() + a_next.features.size());
+		list.reserve(a_next.textures.size() + a_next.features.size() + 1);
 		list.insert(list.end(), a_next.textures.begin(), a_next.textures.end());
 		list.insert(list.end(), a_next.features.begin(), a_next.features.end());
+		if (a_next.height)
+			list.push_back(a_next.height);
 		a_next.lease = DCLF::GpuTextures::Get().Seal(std::move(list));
 		auto block = std::make_shared<const Lookups::MaterialOwners>(std::move(a_next));
 		shared = block;
@@ -362,6 +420,7 @@ namespace SceneRenderer::Scene
 		mb.changedMark.clear();
 		mb.inFlight.clear();
 		mb.waiting.clear();
+		mb.heightWaiters.clear();
 		mb.sealed.clear();
 		mb.sealedSweep = 0;
 		mb.cache.clear();

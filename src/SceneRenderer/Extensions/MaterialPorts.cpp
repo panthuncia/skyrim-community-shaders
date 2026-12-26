@@ -188,6 +188,7 @@ namespace SceneRenderer::Api
 		out.textureWritten = 0;
 		out.featureTextures.fill(nullptr);
 		out.featureFlags = 0;
+		out.heightSlot = out.heightChannel = 0;
 		out.kind = a_kind;
 	}
 

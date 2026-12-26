@@ -782,6 +782,14 @@ namespace SceneRenderer
 		/** @brief Reuses a block another slot of a_material sealed for the same owners. Null when none is held. */
 		std::shared_ptr<const Lookups::MaterialOwners> SealMaterialOwners(const RE::BSShaderMaterial* a_material, const Lookups::MaterialOwners* a_held,
 			Lookups::MaterialOwners& a_next, std::uint32_t a_texturesMoved, std::uint32_t a_featuresMoved);
+		/**
+		 * @brief The bounds of a_material's height map in a slot's new binding: a_next's owner where a_texturesMoved says so, else a_held's.
+		 * While they are built the slot is listed as waiting and gets those it has for the same view, or none.
+		 */
+		std::shared_ptr<const DCLF::HeightBounds::Pyramid> MaterialHeightBounds(std::uint32_t a_slot, const MaterialRecord& a_material, const Lookups::Material& a_entry,
+			const Lookups::MaterialOwners* a_held, const Lookups::MaterialOwners& a_next, std::uint32_t a_texturesMoved);
+		/** @brief Resolves the slots whose height bounds were built, and every slot when their switch moved. */
+		void UpdateHeightBounds();
 		void VersionMaterialBindings();
 		DCLF::GpuTextures::Binding MaterialViewBinding(ID3D11ShaderResourceView* a_view, std::uint32_t a_sourceTag, std::uint32_t a_slot);
 		/** @brief Called once no publication names the slot. */

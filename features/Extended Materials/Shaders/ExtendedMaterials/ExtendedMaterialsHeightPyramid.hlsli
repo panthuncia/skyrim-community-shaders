@@ -1,27 +1,75 @@
 #ifndef EXTENDED_MATERIALS_HEIGHT_PYRAMID_HLSLI
 #define EXTENDED_MATERIALS_HEIGHT_PYRAMID_HLSLI
 
-// The cell grid a mesh's shadow trace steps through (ExtendedMaterialsHeightTrace.hlsli). A trace knows no more of the height
-// texture than its full range, so every cell of every level has the bounds (0, 1).
+// The height bounds a mesh's view and shadow traces step through (ExtendedMaterialsHeightTrace.hlsli): a pyramid of conservative
+// (min, max) cells per height texture, built once when the texture is ready (HeightPyramid.cs.hlsl) and shared by every draw that
+// reads the texture. A draw finds it through EM_MESH_HEIGHT_BOUNDS, a buffer view ref (Common/DeviceRef.hlsli) that the includer
+// defines. A null ref is the stand-in for a texture without a pyramid, or whose pyramid is not built yet: every cell has the bounds
+// (0, 1), so a trace knows no more than the full range.
+
+#include "ExtendedMaterials/ExtendedMaterialsHeightPyramidLayout.hlsli"
+
+#if !defined(EM_MESH_HEIGHT_BOUNDS)
+#	define EM_MESH_HEIGHT_BOUNDS uint2(0, 0)
+#endif
 
 namespace ExtendedMaterials
 {
-	/// Level 0 is 128x128 cells over the texture's UV square, and each further level halves that.
-	static const uint PyramidBaseCells = 128;
-	static const uint PyramidLevels = 8;
-
-	/// Finest level whose cells hold every texel a fetch at `mip` can return, for a source of one texel per base cell.
-	/// A bilinear sample at mip m reads top-mip texels up to 1.5 * 2^m texels away.
-	inline uint PyramidMinLevel(float mip)
+	inline bool HasPyramid(uint2 pyramid)
 	{
-		const float level = ceil(0.585 + max(mip, 0.0));  // log2(1.5) = 0.585
+		return pyramid.x != 0;
+	}
+
+	/// Raw-channel (min, max) over the dilated level-`level` cell containing uv (wrapping).
+	inline float2 PyramidBounds(uint2 pyramid, uint level, float2 uv)
+	{
+		float2 bounds = float2(0.0, 1.0);
+#if defined(DCLF_BINDLESS)
+		[branch] if (HasPyramid(pyramid))
+		{
+			const uint n = PyramidBaseCells >> level;
+			const uint2 cell = min((uint2)(frac(uv) * n), n - 1);
+			const uint index = PyramidCellIndex(level, cell);
+			// The pyramids lie in several buffers, so the draws of a wave can differ in it (DCLFObjects.hlsli, DCLFMaterialBuffer).
+#	if defined(DCLF_KEYED_DRAWS) || defined(DCLF_KEYED_MATERIAL_ROWS)
+			ByteAddressBuffer cells = DeviceRefBuffer(pyramid);
+#	else
+			ByteAddressBuffer cells = ResourceDescriptorHeap[NonUniformResourceIndex(pyramid.x)];
+#	endif
+			const uint packed = cells.Load(pyramid.y + (index >> 1) * 4) >> ((index & 1) * 16);
+			bounds = float2(packed & 0xFF, (packed >> 8) & 0xFF) * (1.0 / 255.0);
+		}
+#endif
+		return bounds;
+	}
+
+	/// PyramidBounds for a Terrain Variation fetch, which blends the texture at uv + offset1
+	/// and uv + offset2. The blend is convex, so it lies within the union of both fetches'
+	/// ranges. A shifted cell straddles cells of the grid, so the lookup goes one level coarser,
+	/// whose one-cell margin covers that misalignment (PyramidMinLevel adds the same level).
+	inline float2 PyramidBoundsStochastic(uint2 pyramid, uint level, float2 uv, StochasticOffsets offsets)
+	{
+		const uint coarse = min(level + 1, PyramidLevels - 1);
+		const float2 a = PyramidBounds(pyramid, coarse, uv + offsets.offset1);
+		const float2 b = PyramidBounds(pyramid, coarse, uv + offsets.offset2);
+		return float2(min(a.x, b.x), max(a.y, b.y));
+	}
+
+	/// Finest level whose bounds hold every sample a fetch at `mip` of a texture of textureDims can return inside a cell.
+	/// A bilinear sample at mip m reads top-mip texels up to 1.5 * 2^m texels away, and a level
+	/// L cell's stored range covers one cell (2^L * source / 128 texels) beyond it.
+	/// Stochastic fetches look up one level coarser (PyramidBoundsStochastic).
+	inline uint PyramidMinLevel(float2 textureDims, float mip)
+	{
+		const float log2TexelsPerCell = log2(min(textureDims.x, textureDims.y) * rcp((float)PyramidBaseCells));
+		const float level = ceil(0.585 + max(mip, 0.0) - log2TexelsPerCell);  // log2(1.5) = 0.585
 		return (uint)clamp(level, 0.0, (float)(PyramidLevels - 1));
 	}
 
-	/// Source texels per UV unit at `mip`, for a source of one texel per base cell.
-	inline float PyramidTexelsPerUV(float mip)
+	/// Texels per UV unit at `mip` of a texture of textureDims, along its larger axis.
+	inline float PyramidTexelsPerUV(float2 textureDims, float mip)
 	{
-		return exp2(log2((float)PyramidBaseCells) - max(mip, 0.0));
+		return max(textureDims.x, textureDims.y) * exp2(-max(mip, 0.0));
 	}
 
 	/// Coarsest level a trace over `levels` bounds levels of `baseCells` level-0 cells per UV

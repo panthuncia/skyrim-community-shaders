@@ -208,6 +208,7 @@ namespace SceneRenderer::Api
 		out->textureWritten = 0;
 		out->featureTextures = {};
 		out->featureFlags = 0;
+		out->heightSlot = out->heightChannel = 0;
 	}
 
 	float* MaterialContributorEvaluation::VSFloats() { return out->vs.floats.data(); }
@@ -237,4 +238,10 @@ namespace SceneRenderer::Api
 	}
 
 	void MaterialContributorEvaluation::SetFeatureFlags(std::uint32_t a_flags) { out->featureFlags |= a_flags; }
+
+	void MaterialContributorEvaluation::SetHeightSource(std::uint32_t a_slot, std::uint32_t a_channel)
+	{
+		out->heightSlot = static_cast<std::uint8_t>(a_slot + 1);
+		out->heightChannel = static_cast<std::uint8_t>(a_channel);
+	}
 }

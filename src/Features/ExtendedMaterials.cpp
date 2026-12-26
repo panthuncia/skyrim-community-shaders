@@ -1,5 +1,6 @@
 #include "ExtendedMaterials.h"
 #include "../I18n/I18n.h"
+#include "EnginePorts/Textures/HeightBounds.h"
 #include "Features/DrawcallLimitFix.h"
 #include "Features/ExtendedMaterials/ORGTerrainVT.h"
 #include "Features/ExtendedMaterials/TerrainPages.h"
@@ -207,6 +208,7 @@ void ExtendedMaterials::Capture(Snapshot::Builder& a_builder)
 
 void ExtendedMaterials::SetupResources()
 {
+	DCLF::HeightBounds::Get().Setup();
 	terrainVTAtBoot = settings.EnableTerrainVT != 0;
 	if (!terrainVTAtBoot)
 		return;
@@ -229,6 +231,7 @@ uint64_t ExtendedMaterials::TerrainVTContentKey() const
 
 void ExtendedMaterials::EarlyPrepass()
 {
+	DCLF::HeightBounds::Get().SetWanted(settings.EnableParallax != 0, settings.EnableComplexMaterial != 0);
 	if (terrainPages) {
 		DCLF_ZONE("CS.TerrainVT.EarlyPrepass");
 		static const std::vector<std::pair<int32_t, int32_t>> kNoCells;

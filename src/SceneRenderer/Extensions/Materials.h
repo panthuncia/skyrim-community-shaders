@@ -34,7 +34,7 @@ namespace SceneRenderer
 namespace SceneRenderer::Extensions
 {
 	/** @brief Most material contributors. Grow it before registering more. */
-	inline constexpr std::size_t kMaterialContributorSlots = 4;
+	inline constexpr std::size_t kMaterialContributorSlots = 5;
 	/**
 	 * @brief Number of MaterialRecord::featureTextures slots, frozen by DCLFObjects.hlsli's DCLFMaterialTextureIndex decode.
 	 * Contributors' registers fill them in ascending order from slot 0.
@@ -156,6 +156,8 @@ namespace SceneRenderer::Api
 		void FeatureTexture(std::uint32_t a_local, ID3D11ShaderResourceView* a_view);
 		/** @brief Sets bits of the material row's feature flags word (MaterialRowHeader::featureFlags), which every contributor shares. */
 		void SetFeatureFlags(std::uint32_t a_flags);
+		/** @brief Slot a_slot's texture is the height map of the draw's parallax, in channel a_channel (0 or 3). Its row gets the bounds. */
+		void SetHeightSource(std::uint32_t a_slot, std::uint32_t a_channel);
 
 	private:
 		const Extensions::MaterialContributorInputs& inputs;

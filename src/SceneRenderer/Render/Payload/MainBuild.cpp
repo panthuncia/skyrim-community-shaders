@@ -825,6 +825,7 @@ namespace SceneRenderer::Draws
 		header.featureFlags = material.featureFlags;
 		// The material's textures, else a projected technique's, else the null texture. t14 is the pipeline row's.
 		const bool resolved = lookup && lookup->resolved && lookup->key.first == tables.materialSlotKey[m].first && lookup->key.second == tables.materialSlotKey[m].second;
+		header.heightBounds = resolved ? lookup->heightBounds : RenderGraph::BufferRef{};
 		// A character-light pass reads the frame's kCharacterLightRegister instead of t11, so t11 gets the null texture.
 		const std::uint32_t textureWritten = material.textureWritten &
 		                                     ~(MaterialSources::FrameCharacterLight(tables.materialSlotKey[m].second) ? 1u << kCharacterLightMaterialRegister : 0u);
