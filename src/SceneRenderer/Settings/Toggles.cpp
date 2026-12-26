@@ -1,8 +1,6 @@
 // Toggles: the flag table with seeds and menu entries, the packed active set, and its writes through a setting.
 #include "SceneRenderer/Settings/Toggles.h"
 
-#include "RenderGraph/Fatal.h"
-#include "RenderGraph/Frame/FrameDriver.h"
 #include "RenderGraph/Frame/Variables.h"
 #include "SceneRenderer/Extensions/Views.h"
 #include "SceneRenderer/Render/Direct/Direct.h"
@@ -166,9 +164,6 @@ namespace SceneRenderer
 
 	void Toggles::Commit(const ToggleSet& a_set, std::string_view a_writer)
 	{
-		// The frame driver installs before DCLF in every mode, so a commit always goes through a frame revision.
-		if (!RenderGraph::Frame::Driver::Installed())
-			::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} committed toggles before the frame driver was installed", a_writer));
 		const auto word = Pack(a_set);
 		if (word == requested.Get())
 			return;

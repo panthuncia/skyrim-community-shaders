@@ -134,7 +134,7 @@ namespace
 	/** @brief Whether the frame takes its upscaling values from the adopted frame revision: the render graph runs revisions. */
 	bool FollowsRevisions()
 	{
-		return RenderGraph::Frame::Driver::Installed() && RenderGraphRuntime::Get().IsActive();
+		return RenderGraphRuntime::Get().IsActive();
 	}
 }
 
