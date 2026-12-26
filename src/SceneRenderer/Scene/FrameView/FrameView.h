@@ -417,8 +417,6 @@ namespace SceneRenderer::Scene
 		/** @brief Game half: withdraws every claim for the stops asked since the last call. */
 		void ApplyAskedStops();
 		std::optional<GeometryPort::PipelineFrame> geometryPortFrame;
-		// The first refresh evaluates every pipeline in full. That seeds frame lighting variables the sample's pipeline does not write.
-		bool constantsRefreshed = false;
 		std::uint32_t verdictsRequested = 0;  // render thread: bumped by each request to drop the classifications
 		// SceneStep. The game half's step is written only by the game half; the render's only by the render owner.
 		std::atomic<std::uint32_t> stepCounter{ 0 };

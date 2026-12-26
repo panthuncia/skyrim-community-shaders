@@ -49,39 +49,31 @@ namespace SceneRenderer::Scene
 		}
 		frameTables.SyncPipelines(view.pipelines, view.pipelineBindingVersion, GetTablesGeneration(), view.pipelinesStamp);
 		TracyCZoneN(pipelinesZone, "CS.DCLF.FrameConstants.Pipelines", true);
-		[[maybe_unused]] std::int64_t pipelinesVisited = 0;  // read by Tracy alone
-		for (std::size_t word = 0; word < view.usedPipelineBits.size(); ++word) {
+		[[maybe_unused]] std::int64_t pipelinesMade = 0;  // read by Tracy alone
+		// A block is made when its slot is new or the pipeline inputs moved, and posted when a value the draws read differs. The sun, the
+		// ambient light and the eye move every frame, but the draws take those from FrameCapture. Without a sun the held blocks are kept.
+		for (std::size_t word = 0; portFrame.sun && word < view.usedPipelineBits.size(); ++word) {
 			for (std::uint64_t remaining = view.usedPipelineBits[word]; remaining; remaining &= remaining - 1) {
 				const std::uint32_t i = static_cast<std::uint32_t>(word * 64 + std::countr_zero(remaining));
-				if (i >= view.pipelines.size())
+				if (i >= view.pipelines.size() || (frameTables.geometryConstantsValid[i] && !pipelineInputsMoved))
 					continue;
-				++pipelinesVisited;
-				// Made whole when the slot is new, at the first refresh, or when the pipeline inputs moved. Otherwise only per-frame values are
-				// written in place. Only what a DCLF_BINDLESS draw reads versions and posts the pipeline. Without a sun the held block is kept.
-				if (!portFrame.sun)
+				++pipelinesMade;
+				GeometryConstants constants;
+				if (!GeometryPort::PipelineGeometryConstants(view.pipelines[i].passDescriptor, GeometryPort::kMainPassRenderFlags, portFrame, constants, RasterForward(view.pipelines[i].rasterFlags)))
 					continue;
-				const std::uint32_t passDescriptor = view.pipelines[i].passDescriptor;
+				++geometryStats.full;
 				auto& held = frameTables.geometryConstants[i];
-				bool ownChanged = false;
-				if (!constantsRefreshed || !frameTables.geometryConstantsValid[i] || pipelineInputsMoved) {
-					GeometryConstants constants;
-					if (!GeometryPort::PipelineGeometryConstants(passDescriptor, GeometryPort::kMainPassRenderFlags, portFrame, constants, RasterForward(view.pipelines[i].rasterFlags)))
-						continue;
-					++geometryStats.full;
-					ownChanged = !frameTables.geometryConstantsValid[i] || !SameBindlessGeometry(constants, held);
-					held = constants;
-				} else {
-					GeometryPort::RefreshFrameValues(passDescriptor, portFrame, held);
-				}
-				if (ownChanged) {
+				const bool changed = !frameTables.geometryConstantsValid[i] || !SameBindlessGeometry(constants, held);
+				held = constants;
+				frameTables.geometryConstantsValid[i] = 1;
+				if (changed) {
 					++geometryStats.changed;
 					PostPipelineConstants(i);
 				}
-				frameTables.geometryConstantsValid[i] = 1;
 			}
 		}
 		TracyCZoneEnd(pipelinesZone);
-		TracyPlot("CS.DCLF.FrameConstants.Pipelines", pipelinesVisited);
+		TracyPlot("CS.DCLF.FrameConstants.Pipelines", pipelinesMade);
 		// A slot not visited this frame holds an older block. It is made again at the first Prepass that visits it.
 		if (pipelineInputsMoved)
 			for (std::size_t p = 0; p < frameTables.geometryConstantsValid.size(); ++p)
@@ -95,7 +87,6 @@ namespace SceneRenderer::Scene
 		}
 		++geometryStats.frames;
 
-		constantsRefreshed = true;
 		++shadingFrames;
 	}
 

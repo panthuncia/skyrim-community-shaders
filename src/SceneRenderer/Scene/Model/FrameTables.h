@@ -16,7 +16,7 @@ namespace SceneRenderer
 	 */
 	struct FrameTables
 	{
-		// Each pipeline's PerGeometry block, evaluated in full once, with its frame globals refreshed every frame.
+		// Each pipeline's PerGeometry block, made when the slot is new or the pipeline inputs move. The values that move every frame are out of date in it.
 		std::vector<GeometryConstants> geometryConstants;
 		std::vector<std::uint8_t> geometryConstantsValid;
 		std::vector<PipelineKey> pipelineKeys;
