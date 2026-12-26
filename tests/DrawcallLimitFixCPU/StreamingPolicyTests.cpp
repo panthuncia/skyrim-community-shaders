@@ -4,6 +4,7 @@
 #undef NDEBUG
 #include "TextureStreaming/MeshChunks.h"
 #include "TextureStreaming/Policy.h"
+#include "TextureStreaming/UpgradeQueue.h"
 
 #include <cassert>
 #include <cmath>
@@ -193,10 +194,33 @@ namespace
 		assert(TopForFootprint(256, floor, 1) == 0);
 		assert(FootprintAtRadii(1.0f, k, 1.0f) < floor);
 	}
+
+	// A build that ends starts the next upgrade, in order, and the tick hears of it.
+	void UpgradesFollowEachOther()
+	{
+		TextureStreaming::UpgradeQueue queue(2);
+		const auto first = queue.Offer({ { 1, 0 }, { 2, 1 }, { 3, 2 }, { 4, 3 } });
+		assert(first.size() == 2 && first[0].texture == 1 && first[1].texture == 2);
+		assert(!queue.Finished(9));  // a base window's build frees no place
+		const auto next = queue.Finished(2);
+		assert(next && next->texture == 3 && next->top == 2);
+		assert(!queue.Finished(2));
+		// The tick takes back what waits, and what still runs keeps its place.
+		const auto started = queue.Recall();
+		assert(started.size() == 1 && started[0].texture == 3);
+		assert(!queue.Finished(1));
+		assert(queue.Offer({ { 4, 3 }, { 5, 0 } }).size() == 1);
+		// A lost build gives its place up at the next offer.
+		queue.Recall();
+		queue.Forget(3);
+		const auto last = queue.Offer({ { 5, 0 }, { 6, 0 } });
+		assert(last.size() == 1 && last[0].texture == 5);
+	}
 }
 
 int main()
 {
+	UpgradesFollowEachOther();
 	GrassFloorIsModest();
 	MergedMeshAsksByItsParts();
 	FlatUvAsksForNothing();

@@ -10,6 +10,7 @@
 #include "RenderGraph/Native/Native.h"
 #include "TextureStreaming/GraphWindows.h"
 #include "TextureStreaming/Report.h"
+#include "TextureStreaming/UpgradeQueue.h"
 #include "Utils/FileSystem.h"
 #include "Utils/Logging.h"
 #include "Utils/Switches.h"
@@ -45,9 +46,9 @@ namespace TextureStreaming
 		constexpr std::uint32_t kHeaderBytes = 0x80, kDx10HeaderBytes = 0x94;
 		constexpr std::uint32_t kMaxDimension = 0x4000;
 		constexpr std::chrono::milliseconds kTick{ 250 };
-		// Upgrades asked for and not there yet, at most. The streaming workers take window builds in order, and a base window, which an
-		// object waits for before it is drawn, queued behind every upgrade posted before it: hundreds after a load, for ten seconds.
-		// One still pending after kInFlightTicks stops counting, so a lost build cannot stall the rest.
+		// Upgrades the streaming workers have at a time, at most. They take window builds in order, so a base window, which an object waits
+		// for before it is drawn, would queue behind every upgrade posted before it: hundreds after a load. The next one is posted as one is
+		// built (UpgradeQueue). One still pending after kInFlightTicks stops counting, so a lost build cannot stall the rest.
 		constexpr std::uint32_t kMaxUpgradesInFlight = 8;
 		constexpr std::uint32_t kInFlightTicks = 8;
 		// The same for windows that give memory back. A change of worldspace wants hundreds at once, and the new place's base windows would
@@ -193,6 +194,8 @@ namespace TextureStreaming
 			.holds = "a released texture id waiting for the streaming worker's tick" });
 		std::mutex g_directMutex;
 		std::vector<std::pair<TextureId, std::uint32_t>> g_direct;  // builds with no scheduler: the tick runs them
+
+		UpgradeQueue g_upgradeQueue{ kMaxUpgradesInFlight };
 
 		std::mutex g_texelMutex;
 		std::vector<TextureId> g_texelRequests;  // FileTexel's, for the tick
@@ -579,6 +582,23 @@ namespace TextureStreaming
 			g_direct.emplace_back(a_texture.id, a_top);
 		}
 
+		void PostUpgrade(Texture& a_texture, std::uint32_t a_top)
+		{
+			g_upgrades.fetch_add(1, std::memory_order_relaxed);
+			PostBuild(a_texture, a_texture.nextRevision.fetch_add(1, std::memory_order_relaxed), a_top);
+		}
+
+		// A build of a_id has ended: the next upgrade takes its place, past those whose texture has gone.
+		void StartNextUpgrade(TextureId a_id)
+		{
+			for (auto next = g_upgradeQueue.Finished(a_id); next; next = g_upgradeQueue.Finished(next->texture)) {
+				if (const auto texture = Find(next->texture)) {
+					PostUpgrade(*texture, next->top);
+					return;
+				}
+			}
+		}
+
 		// The view's destructor has begun: nothing may name it from here on.
 		void OnGone(std::uint64_t a_id)
 		{
@@ -910,6 +930,8 @@ namespace TextureStreaming
 				std::scoped_lock lock(g_retiredMutex);
 				retired.swap(g_retired);
 			}
+			for (const auto id : retired)
+				g_upgradeQueue.Forget(id);
 			std::shared_lock lock(g_hooksMutex);
 			if (g_scheduler.retire)
 				for (const auto id : retired)
@@ -1073,6 +1095,15 @@ namespace TextureStreaming
 				return;
 			}
 
+			// What the workers started of the last tick's upgrades is pending like what the tick posted. The rest is chosen anew.
+			for (const auto& upgrade : g_upgradeQueue.Recall()) {
+				if (const auto texture = Find(upgrade.texture)) {
+					texture->pendingTop = upgrade.top;
+					texture->pendingTicks = 0;
+					texture->pace.upgradeTicks = 0;
+				}
+			}
+
 			for (auto& texture : textures) {
 				texture->distanceFootprint = std::numeric_limits<float>::infinity();
 				texture->visibleFootprint = std::numeric_limits<float>::infinity();
@@ -1126,8 +1157,7 @@ namespace TextureStreaming
 			std::uint64_t committed = g_residentBytes.load(std::memory_order_relaxed);  // with what is on its way
 			std::vector<Candidate> upgrades;
 			std::vector<Candidate> downgrades;
-			std::uint32_t inFlight = 0;          // upgrades asked for and not there yet (kMaxUpgradesInFlight)
-			std::uint32_t releasesInFlight = 0;  // the same for downgrades (kMaxDowngradesInFlight)
+			std::uint32_t releasesInFlight = 0;  // downgrades asked for and not there yet (kMaxDowngradesInFlight)
 			for (auto& texture : textures) {
 				auto& t = *texture;
 				if (!hasWindow(t)) {
@@ -1158,15 +1188,17 @@ namespace TextureStreaming
 				// What was asked for and not there yet stays asked for, unless it takes too long (the job failed or was replaced).
 				if (t.pendingTop != Policy::kNoWindow) {
 					if (t.pendingTop != resident && ++t.pendingTicks < kAskAgainTicks) {
-						const std::uint32_t counts = t.pendingTicks < kInFlightTicks ? 1u : 0u;
+						const bool late = t.pendingTicks >= kInFlightTicks;
 						if (t.pendingTop < resident) {
 							committed += t.bytesFrom[t.pendingTop] - t.bytesFrom[resident];
-							inFlight += counts;
+							if (late)
+								g_upgradeQueue.Forget(t.id);
 						} else {
-							releasesInFlight += counts;
+							releasesInFlight += late ? 0u : 1u;
 						}
 						continue;
 					}
+					g_upgradeQueue.Forget(t.id);
 					t.pendingTop = Policy::kNoWindow;
 					t.pendingTicks = 0;
 				}
@@ -1228,18 +1260,27 @@ namespace TextureStreaming
 			});
 			const std::uint64_t rate = std::uint64_t(GetSettings().rateMB) << 20;
 			std::uint64_t uploadLeft = rate / 4;
+			std::vector<Upgrade> chosen;
+			chosen.reserve(upgrades.size());
 			for (auto& candidate : upgrades) {
 				if (candidate.bytes > uploadLeft && uploadLeft != rate / 4)
-					break;
-				if (inFlight >= kMaxUpgradesInFlight)
 					break;
 				if ((!candidate.visible || force >= 0) && (candidate.bytes > allowance || committed > allowance - candidate.bytes))
 					continue;
 				uploadLeft -= std::min(uploadLeft, candidate.bytes);
 				committed += candidate.bytes;
-				++inFlight;
-				g_upgrades.fetch_add(1, std::memory_order_relaxed);
-				post(candidate);
+				chosen.push_back({ candidate.texture->id, candidate.top });
+			}
+			// Each has done its wait: one that isn't started before the next tick is chosen again there.
+			for (const auto& candidate : upgrades)
+				candidate.texture->pace.upgradeTicks = Policy::kSettleTicks;
+			for (const auto& upgrade : g_upgradeQueue.Offer(std::move(chosen))) {
+				if (const auto texture = Find(upgrade.texture)) {
+					texture->pendingTop = upgrade.top;
+					texture->pendingTicks = 0;
+					texture->pace.upgradeTicks = 0;
+					PostUpgrade(*texture, upgrade.top);
+				}
 			}
 			if (bounded)
 				ReportMemory(a_controller, textures, settled);
@@ -1489,7 +1530,9 @@ namespace TextureStreaming
 	{
 		TestDelay();
 		const auto texture = Find(a_id);
-		return texture ? BuildAsync(texture, a_top) : nullptr;
+		auto pending = texture ? BuildAsync(texture, a_top) : nullptr;
+		StartNextUpgrade(a_id);
+		return pending;
 	}
 
 	void SetScheduler(Scheduler a_scheduler)
