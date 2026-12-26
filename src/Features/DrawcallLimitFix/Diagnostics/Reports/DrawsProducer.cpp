@@ -71,15 +71,15 @@ namespace SceneRenderer
 		std::string epochs;
 		for (std::uint32_t e = 0, count = EpochCount(); e < count; ++e) {
 			auto& s = rv.epochs[e];
-			const auto recorded = s.recorded.exchange(0), failedCount = s.failed.exchange(0), dropped = s.dropped.exchange(0), shapes = s.shapes.exchange(0);
+			const auto recorded = s.recorded.exchange(0), dropped = s.dropped.exchange(0), shapes = s.shapes.exchange(0);
 			// A hosted epoch reports only its shape's changes. Its host's recordings carry its passes.
 			if (const auto hostedBy = EpochTraitsOf(e).hostedBy; hostedBy != kNoEpoch) {
 				epochs += fmt::format("{}{} {} changed (recorded in the {} epoch's)", epochs.empty() ? "" : "; ", EpochTraitsOf(e).name, s.changed, EpochTraitsOf(hostedBy).name);
 				s.changed = s.requested = s.refused = 0;
 				continue;
 			}
-			epochs += fmt::format("{}{} {} changed, {} requested, {} recorded ({} shapes), {} failed{}{}", epochs.empty() ? "" : "; ", EpochTraitsOf(e).name, s.changed,
-				s.requested, recorded, shapes, failedCount, dropped ? fmt::format(", {} dropped by a graph build", dropped) : std::string(),
+			epochs += fmt::format("{}{} {} changed, {} requested, {} recorded ({} shapes){}{}", epochs.empty() ? "" : "; ", EpochTraitsOf(e).name, s.changed,
+				s.requested, recorded, shapes, dropped ? fmt::format(", {} dropped by a graph build", dropped) : std::string(),
 				s.refused ? fmt::format(", {} refused", s.refused) : std::string());
 			s.changed = s.requested = s.refused = 0;
 		}
@@ -212,11 +212,11 @@ namespace SceneRenderer
 		}
 		text += Draws::MainPairsReport(mainRows);
 		{
-			// Payloads installed, sealed draws that waited or were replaced, then per part its versions, uploads, copies, suspensions and failures,
+			// Payloads installed, sealed draws that waited, then per part its versions, uploads, copies, suspensions and failures,
 			// its pool and its journals' floor.
 			auto& b = snapshotBuilder;
-			text += fmt::format("[DCLF] scene payload (D5): {} installed; {} draws waited for the frame to publish, {} replaced unpublished\n",
-				payloadsInstalled.exchange(0, std::memory_order_relaxed), std::exchange(b.publicationsWaited, 0), std::exchange(b.replacedUnpublished, 0));
+			text += fmt::format("[DCLF] scene payload (D5): {} installed; {} draws waited for the frame to publish\n",
+				payloadsInstalled.exchange(0, std::memory_order_relaxed), std::exchange(b.publicationsWaited, 0));
 			const auto parts = Draws::PayloadPools::TakeReport();
 			for (std::size_t p = 0; p < Draws::kPayloadParts; ++p) {
 				const auto& r = parts[p];

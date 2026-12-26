@@ -331,8 +331,8 @@ namespace SceneRenderer::Draws
 		std::shared_ptr<const ZBucketPlan> zPlan;
 		LatchedList latched;
 	};
-	/** @brief A segment's shape inputs from the layout and the versions a_sealed names. The caller fills the latch and descriptor heaps. */
-	MainShapeInputs MainShapeInputsOf(const Resources& a_resources, const MainLayout& a_layout, const NamedVersions& a_sealed, bool a_depthOnly, std::uint32_t a_cullMode);
+	/** @brief A segment's shape inputs from the layout. The caller fills the latch and descriptor heaps. */
+	MainShapeInputs MainShapeInputsOf(const MainLayout& a_layout, bool a_depthOnly, std::uint32_t a_cullMode);
 	std::shared_ptr<PassFrame> MakeMainShape(const MainShapeInputs& a_in);
 
 	/**

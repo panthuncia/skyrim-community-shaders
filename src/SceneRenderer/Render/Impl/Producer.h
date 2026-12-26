@@ -89,7 +89,7 @@ namespace SceneRenderer
 			{
 				std::uint64_t changed = 0, requested = 0, refused = 0;
 				// Written by completions on ORG's host thread.
-				std::atomic<std::uint64_t> recorded = 0, failed = 0, dropped = 0, shapes = 0;
+				std::atomic<std::uint64_t> recorded = 0, dropped = 0, shapes = 0;
 				// Drops in all, which paces their log lines. Written by completions on ORG's host thread.
 				std::atomic<std::uint64_t> droppedTotal = 0;
 			};
@@ -104,10 +104,8 @@ namespace SceneRenderer
 			// epoch (CoverageState).
 			mutable std::mutex emptyMutex;
 			std::array<EmptyRecording, kMaxEpochs> emptyRecordings;
-			std::atomic<std::uint32_t> failuresLogged = 0;
 			// The frame owns everything from here on.
 			org::async::RevisionAssembler::Lease active;
-			std::uint64_t activeInputs = 0;  // the inputs generation the active revision's snapshot was made from
 			std::uint64_t latchedMisses = 0;
 			// Per epoch since the last report. variants counts submissions of a recording other than the first.
 			std::array<std::uint64_t, kMaxEpochs> unrevised{}, latchClamped{}, submitted{}, variants{};

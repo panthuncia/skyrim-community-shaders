@@ -415,7 +415,7 @@ namespace SceneRenderer
 				SceneBufferSet::Require(a_build, a_latch, static_cast<std::uint32_t>(bytes), 0);
 		}
 
-		MainShapeInputs MainShapeInputsOf(const Resources&, const MainLayout& a_layout, const NamedVersions&, bool a_depthOnly, std::uint32_t a_cullMode)
+		MainShapeInputs MainShapeInputsOf(const MainLayout& a_layout, bool a_depthOnly, std::uint32_t a_cullMode)
 		{
 			MainShapeInputs in;
 			in.depthOnly = a_depthOnly;
@@ -692,7 +692,7 @@ namespace SceneRenderer
 		// again then, naming the staged builds to record on.
 		if (inputs.build && inputs.build->serial > BuiltBuildSerial())
 			return;
-		if (!inputs.claims || !inputs.main || !inputs.main->scene || !host || !a_publication.tables) {
+		if (!inputs.main || !inputs.main->scene || !host || !a_publication.tables) {
 			reuse.valid = false;
 			return;
 		}
@@ -724,9 +724,7 @@ namespace SceneRenderer
 			AssembleRevision(a_frame);
 			if (revisions.assembler.LatestSequence() == sequenceBefore)
 				return;
-			const std::uint64_t setSerial = revisions.sealed.named->Serial();
 			reuse.key = std::move(key);
-			reuse.setSerial = setSerial;
 			reuse.valid = true;
 		};
 		RevisionMake make{ *this, a_publication, tables, lookups, catalog };
@@ -852,7 +850,7 @@ namespace SceneRenderer
 			const std::size_t v = ViewIndex(kind);
 			const auto& traits = TraitsOf(kind);
 			const auto& view = inputs.views[v];
-			viewOn[v] = view.targets.colour != DXGI_FORMAT_UNKNOWN && inputs.claims;
+			viewOn[v] = view.targets.colour != DXGI_FORMAT_UNKNOWN;
 			ViewPipelinesOf(kind, a_make.catalog, tables, view.targets, viewOn[v], view.techniquesLeftOut, viewRevisionPipelines[v]);
 			if (traits.forwardPart)
 				ViewForwardSlotsOf(tables, viewOn[v] && producer.inputs.cpuPipeline, viewForwardSlots);
@@ -900,7 +898,6 @@ namespace SceneRenderer
 	void IndirectDraws::Impl::MakeMainShapes(RevisionMake& a_make, const NamedVersions& a_sealed, const MainLayout& a_layout)
 	{
 		const auto& inputs = producer.inputs;
-		auto& r = *inputs.main;
 		const auto& handles = producer.latchHandles;
 		const rhi::DescriptorHeapHandle resourceHeap = inputs.resourceHeap, samplerHeap = inputs.samplerHeap;
 		std::array<std::shared_ptr<const FamilyPipelines>, Extensions::kDrawFamilies> families{};
@@ -914,7 +911,7 @@ namespace SceneRenderer
 			if (!inputs.mainKnown[shape] || !a_make.indirect.valid)
 				continue;
 			const bool depthOnly = shape == kDepthShape;
-			auto in = MainShapeInputsOf(r, a_layout, a_sealed, depthOnly, producer.toggles.cullMode);
+			auto in = MainShapeInputsOf(a_layout, depthOnly, producer.toggles.cullMode);
 			in.latch = a_sealed.Latch(handles.main);
 			in.latchLayout = producer.latches.main;
 			in.viewport = inputs.viewport[shape];
@@ -966,7 +963,7 @@ namespace SceneRenderer
 			ViewLatches viewLatches;
 			if (latches.viewsLaidOut[v])
 				viewLatches = { a_sealed.Latch(handles.views[v]), a_sealed.Latch(handles.viewZeros[v]), latches.views[v] };
-			const bool ready = traits.depthPass ? viewOn[v] && inputs.mainKnown[kColourShape] && viewLatches.latch : inputs.claims && inputs.scene;
+			const bool ready = traits.depthPass ? viewOn[v] && inputs.mainKnown[kColourShape] && viewLatches.latch : inputs.scene != nullptr;
 			if (!view.resources || !indirect.valid || !ready)
 				continue;
 			ViewShapeInputs in;

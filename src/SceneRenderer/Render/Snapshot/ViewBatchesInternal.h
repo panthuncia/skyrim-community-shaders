@@ -1,9 +1,10 @@
 #pragma once
 
-// Internals shared by the full view batch build and the incremental scene lists. Used only on the builder thread.
+// Internals shared by the forward-only view batch build and the incremental scene lists. Used only on the builder thread.
 
 #include "RenderGraph/BufferRefs.h"
 #include "SceneRenderer/Extensions/MainRanges.h"
+#include "SceneRenderer/Render/Direct/IndexContents.h"
 #include "SceneRenderer/Render/Internal.h"
 #include "SceneRenderer/Render/Snapshot/ViewBatches.h"
 #include "SceneRenderer/Scene/Model/Tables.h"
@@ -61,7 +62,6 @@ namespace SceneRenderer::Draws::detail
 	struct Scratch
 	{
 		std::array<std::vector<Lane>, Direct::kViewTypes> lanes;
-		std::vector<std::uint32_t> moverCount;
 		std::size_t lastSequences = 0;  // used to reserve the next set
 	};
 	inline Scratch& BuilderScratch()
@@ -261,6 +261,42 @@ namespace SceneRenderer::Draws::detail
 		for (std::size_t m = 0; m < rows.Count(); ++m)
 			if (const auto* row = rows.At(m); row && row->bytes.size() >= kMaterialRowHeader + sizeof(MaterialRowHeader))
 				a_set.animatedRowOf[m] = reinterpret_cast<const MaterialRowHeader*>(row->bytes.data() + kMaterialRowHeader)->animatedRow;
+	}
+
+	/** @brief The geometry draws the payload was built with. */
+	inline const GeometryDrawsOut& GeometriesOf(const ViewBatchInputs& a_in) { return a_in.main ? a_in.main->body->geometryDraws : a_in.shadow->geometries; }
+
+	/** @brief The row bases of a_in's payload. */
+	inline RowBases RowBasesOf(const ViewBatchInputs& a_in)
+	{
+		RowBases rows;
+		rows.pipelineRows = RowBases::AddressOf(*a_in.payload, PayloadPart::PipelineRows);
+		rows.materialRows = RowBases::AddressOf(*a_in.payload, PayloadPart::MaterialRows);
+		rows.shadowRows = RowBases::AddressOf(*a_in.payload, PayloadPart::ShadowRows);
+		rows.pipelineRowsRef = RowBases::RefOf(*a_in.payload, PayloadPart::PipelineRows);
+		rows.materialRowsRef = RowBases::RefOf(*a_in.payload, PayloadPart::MaterialRows);
+		rows.shadowRowsRef = RowBases::RefOf(*a_in.payload, PayloadPart::ShadowRows);
+		rows.slotKeys = a_in.lookups ? &a_in.lookups->shadowSlotKeys : nullptr;
+		return rows;
+	}
+
+	/** @brief A new set of a_in, a_lanes a batch, with what holds for every list: the row bases, the index contents and the animated rows. */
+	inline std::shared_ptr<Direct::ViewBatchSet> NewSet(const ViewBatchInputs& a_in, const RowBases& a_rows, std::uint32_t a_lanes)
+	{
+		auto set = std::make_shared<Direct::ViewBatchSet>();
+		set->lanes = a_lanes;
+		set->keep = a_in.keep;
+		set->indexContents = Direct::IndexContentsOf(a_in.tables->geometries);  // the tables the payloads were built from
+		static Direct::IndexContentsSerials s_contentsSerials;
+		set->geometrySerial = s_contentsSerials.Of(set->indexContents);
+		set->pipelineRowsBase = a_rows.pipelineRows;
+		set->materialRowsBase = a_rows.materialRows;
+		set->shadowRowsBase = a_rows.shadowRows;
+		set->pipelineRowsRef = a_rows.pipelineRowsRef;
+		set->materialRowsRef = a_rows.materialRowsRef;
+		set->shadowRowsRef = a_rows.shadowRowsRef;
+		FillAnimatedRows(*set, a_in);
+		return set;
 	}
 
 	/** @brief The kept inputs of a payload, the main one's or the shadow one's. */
@@ -538,6 +574,47 @@ namespace SceneRenderer::Draws::detail
 		return true;
 	}
 
+	/** @brief Lay out a_lanes into a_list's batches, and record the movers. Without a_spheres every lane is a mover. */
+	inline void LayOutLanes(const std::vector<Lane>& a_lanes, std::uint32_t a_view, std::uint32_t a_laneCount, std::byte* a_storage, std::uint32_t a_first,
+		std::vector<Direct::ViewBatch>& a_list, const SceneTables& a_tables, const Direct::SnapshotSpheres* a_spheres, std::vector<Direct::LaneRef>& a_movers)
+	{
+		const std::size_t batchBytes = std::size_t(a_laneCount) * kLaneBytes;
+		const std::size_t batches = (a_lanes.size() + a_laneCount - 1) / a_laneCount;
+		for (std::size_t b = 0; b < batches; ++b) {
+			auto& batch = a_list.emplace_back();
+			batch.index = a_first + static_cast<std::uint32_t>(b);
+			batch.count = static_cast<std::uint32_t>(std::min<std::size_t>(a_laneCount, a_lanes.size() - b * a_laneCount));
+			LayOut(batch, a_storage + b * batchBytes, a_laneCount);
+			for (std::uint32_t l = 0; l < batch.count; ++l) {
+				const auto& lane = a_lanes[b * a_laneCount + l];
+				batch.object[l] = lane.object;
+				batch.sequence[l] = lane.sequence;
+				batch.sequenceCount[l] = lane.sequenceCount;
+				batch.pipelineBucket[l] = lane.bucketKey;
+				batch.fadeRoot[l] = lane.fadeRoot;
+				batch.fadeDistance[l] = lane.fadeDistance;
+				batch.ranges[l] = lane.ranges;
+				std::array<float, 4> sphere{ 0.0f, 0.0f, 0.0f, -1.0f };
+				std::uint32_t flags = lane.flags;
+				if (!SnapshotSphere(a_tables, a_spheres, lane.object, sphere)) {
+					flags |= Direct::kLaneMover;
+					a_movers.push_back({ static_cast<std::uint16_t>(a_view), batch.index, static_cast<std::uint16_t>(l) });
+				}
+				batch.flags[l] = flags;
+				batch.cx[l] = sphere[0];
+				batch.cy[l] = sphere[1];
+				batch.cz[l] = sphere[2];
+				batch.r[l] = sphere[3];
+				for (const auto& live : batch.liveSpheres) {
+					live.cx[l] = sphere[0];
+					live.cy[l] = sphere[1];
+					live.cz[l] = sphere[2];
+					live.r[l] = sphere[3];
+				}
+			}
+		}
+	}
+
 	/** @brief Sort a list's lanes and give them dense buckets. With a_extend, new keys are appended after a base's buckets. */
 	inline void SortList(std::vector<Lane>& a_lanes, Direct::ViewBuckets& a_buckets, ankerl::unordered_dense::map<std::uint32_t, std::uint32_t>& a_bucketOf,
 		bool a_extend = false)
@@ -589,7 +666,7 @@ namespace SceneRenderer::Draws::detail
 	public:
 		SceneLists();
 		~SceneLists();
-		/** @brief Make a_in's set from the last set and the deltas, or by compaction. Null means the caller must make a full set. */
+		/** @brief Make a_in's set from the last set and the deltas, or by compaction. */
 		std::shared_ptr<Direct::ViewBatchSet> Make(const ViewBatchInputs& a_in, const std::shared_ptr<const Direct::SnapshotSpheres>& a_spheres, std::uint64_t a_write,
 			SequencesUpload& a_upload);
 		/** @brief Set a_write's version is GPU ready. A null version means it failed and the next set compacts. */

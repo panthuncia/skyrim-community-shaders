@@ -252,10 +252,8 @@ namespace SceneRenderer::Direct
 		std::vector<std::uint32_t> decalGroupFirst;
 		// Per geometry slot, the index buffer its sequences were resolved against (IndexContentsOf).
 		std::vector<std::uint64_t> indexContents;
-		std::uint64_t geometrySerial = 0;  // the same for sets with the same indexContents (IndexContentsSerials)
-		// object -> [moverLaneFirst[object], moverLaneFirst[object + 1]) in moverLanes. Only movers have lanes there.
-		std::vector<std::uint32_t> moverLaneFirst;
-		std::vector<LaneRef> moverLanes;
+		std::uint64_t geometrySerial = 0;      // the same for sets with the same indexContents (IndexContentsSerials)
+		std::vector<LaneRef> moverLanes;       // the lanes FrameValues writes the live spheres of
 		std::shared_ptr<std::byte[]> storage;  // recycled block, returned when the set goes
 		// Bound to the retirement point of every frame that draws with the set, so its backing is not reused while read.
 		std::shared_ptr<const org::services::PublishedBufferVersion> sequencesVersion;

@@ -129,7 +129,6 @@ namespace SceneRenderer
 			const auto& conditions = next.build->Conditions();
 			next.cpuPipeline = conditions.cpuPipeline;
 		}
-		next.claims = true;
 		next.shadowCandidates = ShadowViews::Rendered().Candidates();
 		next.mainKnown = mainEpochInputs.known;
 		next.viewport = mainEpochInputs.viewport;
