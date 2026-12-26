@@ -158,6 +158,7 @@ struct TerrainVTPasses::Impl
 	// Render thread.
 	GroundSource ground = nullptr;
 	WorkSource source = nullptr;
+	SourceDone groundDone = nullptr, sourceDone = nullptr;
 	bool feedbackOn = false;
 
 	// Render thread. Stamps of the runs whose feedback ran, and the first stamp a readback may come from.
@@ -387,6 +388,10 @@ namespace
 			auto uploads = impl->ground ? impl->ground() : std::vector<std::shared_ptr<const TerrainVTPasses::Upload>>{};
 			impl->groundSlots->Store(RenderGraph::RunGate::Current(), uploads.empty() ? nullptr : std::make_shared<UploadFrame>(std::move(uploads)));
 		};
+		a_client.executed = [impl](const FrameAnchors::Point&) {
+			if (impl->groundDone)
+				impl->groundDone();
+		};
 		return true;
 	}
 
@@ -431,6 +436,10 @@ namespace
 		};
 		auto* mutableImpl = &a_impl;
 		a_client.commit = [mutableImpl](const FrameAnchors::Point&) { CommitBakes(*mutableImpl); };
+		a_client.executed = [impl](const FrameAnchors::Point&) {
+			if (impl->sourceDone)
+				impl->sourceDone();
+		};
 		return true;
 	}
 
@@ -818,11 +827,13 @@ std::shared_ptr<const TerrainVTPasses::Upload> TerrainVTPasses::Writes::Stage()
 	return upload;
 }
 
-void TerrainVTPasses::SetSources(GroundSource a_ground, WorkSource a_work)
+void TerrainVTPasses::SetSources(GroundSource a_ground, SourceDone a_groundDone, WorkSource a_work, SourceDone a_workDone)
 {
 	if (IsActive()) {
 		impl->ground = a_ground;
+		impl->groundDone = a_groundDone;
 		impl->source = a_work;
+		impl->sourceDone = a_workDone;
 	}
 }
 

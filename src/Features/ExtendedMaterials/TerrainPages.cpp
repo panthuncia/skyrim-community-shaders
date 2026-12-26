@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <utility>
 
 namespace
 {
@@ -49,7 +50,7 @@ void TerrainPages::Setup()
 	tileRows = port.TileRows();
 	residency.SetupGraph(tableWrites, tileRows);
 	lod.SetupGraph(contentWrites, windowWrites, [this] { (void)lane->Notify(); });
-	port.SetSources([] { return g_pages->TakeGround(); }, [] { return g_pages->TakeWork(); });
+	port.SetSources([] { return g_pages->TakeGround(); }, [] { g_pages->GroundDone(); }, [] { return g_pages->TakeWork(); }, [] { g_pages->WorkDone(); });
 }
 
 void TerrainPages::BeginFrame(const std::vector<LandCell>& a_landCells, const std::shared_ptr<const LandscapeSeamsDrawn>& a_seams, std::uint64_t a_contentKey, bool a_land)
@@ -61,7 +62,13 @@ void TerrainPages::BeginFrame(const std::vector<LandCell>& a_landCells, const st
 	const auto wanted = testMode.load(std::memory_order_relaxed);
 	// A resize can bring a pool with more or fewer rows, whose tiles hold nothing yet: every page is wrong, as in a new worldspace.
 	const auto rows = port.TileRows();
-	const bool again = reread.exchange(false, std::memory_order_relaxed);
+	// A stage that was dropped after it took the table and the tiles leaves them unknown, so they start over, as in a new worldspace.
+	const bool dropped = std::exchange(workTaken, false);
+	if (auto lost = std::exchange(report, std::nullopt)) {
+		lost->baked = 0;
+		events.Push(std::move(*lost));
+	}
+	const bool again = reread.exchange(false, std::memory_order_relaxed) || dropped;
 	const bool changed = view.worldSpace != worldSpace || wanted != mode || rows != tileRows || again;
 	if (rows != tileRows)
 		port.PoolChanged();
@@ -107,7 +114,7 @@ const TerrainVT::Counters& TerrainPages::Shown()
 
 std::vector<std::shared_ptr<const TerrainVTPasses::Upload>> TerrainPages::TakeGround()
 {
-	std::vector<std::shared_ptr<const TerrainVTPasses::Upload>> uploads;
+	auto& uploads = groundTaken;
 	const bool current = plan && plan->world == world;
 	if (std::exchange(windowStale, false) && !current)
 		uploads.push_back(emptyWindow);
@@ -127,10 +134,12 @@ TerrainVTPasses::Work TerrainPages::TakeWork()
 	const bool current = plan && plan->world == world;
 	if (tableStale && !current)
 		work.uploads.push_back(emptyTable);
+	workTaken = !work.uploads.empty();
 	// The first plan of a world sends the whole table.
 	tableStale = false;
 	if (!plan)
 		return work;
+	workTaken = true;
 	Done done{ .seams = seams };
 	if (current) {
 		for (std::uint32_t i = 0; i < plan->pages.size(); ++i) {
@@ -148,9 +157,17 @@ TerrainVTPasses::Work TerrainPages::TakeWork()
 			work.uploads.push_back(plan->table);
 	}
 	plan.reset();
-	events.Push(std::move(done));
-	(void)lane->Notify();
+	report = std::move(done);
 	return work;
+}
+
+void TerrainPages::WorkDone()
+{
+	workTaken = false;
+	if (auto done = std::exchange(report, std::nullopt)) {
+		events.Push(std::move(*done));
+		(void)lane->Notify();
+	}
 }
 
 void TerrainPages::ScanLand(const LandQuads& a_land)
