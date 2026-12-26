@@ -770,9 +770,11 @@ namespace RenderGraph::Engine::Native::WaterEffects
 			displacementTarget.store(s_simulation.newest, std::memory_order_release);
 		};
 		if (ready.empty()) {
-			// A repeat draws the mask again, since the post chain cleared it after the last render, and steps that still wait.
+			// A repeat draws the mask again, since the post chain cleared it after the last render, and steps that still wait. So does a
+			// menu's frozen background: it runs no water update and shows the last update's world.
 			static const Work s_nothing{};
-			stage(s_mask && Snapshot::Render().repeat ? *s_mask : s_nothing);
+			const bool again = Snapshot::Render().repeat || snapshot->kind == Snapshot::FrameKind::MenuOverWorld;
+			stage(s_mask && again ? *s_mask : s_nothing);
 			return;
 		}
 		Counts().rendered.fetch_add(1, std::memory_order_relaxed);

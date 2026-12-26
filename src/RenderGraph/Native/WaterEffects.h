@@ -32,7 +32,7 @@ namespace RE
 *   the snapshot camera (no engine cull).
 * - What the game half asks to draw (the reflection faces, the displacement steps, the flow copies, the underwater mask) is queued with the snapshot id, like
 *   the UI uploads: the render side applies every queued item up to the snapshot it adopted, once, at CS's point. A
-*   repeated snapshot draw none of it again but the underwater mask, which the post chain clears after its use; a replaced one's
+*   repeated snapshot, and a menu's frozen background, draw none of it again but the underwater mask, which the post chain clears after its use; a replaced one's
 *   work is drawn with the next.
 */
 namespace RenderGraph::Engine::Native::WaterEffects
