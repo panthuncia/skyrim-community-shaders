@@ -17,22 +17,30 @@
 * do not know which variant runs. Questions only the lane can answer yes to (does a tail run, is this a main-only pass) are
 * Simulation::Lane's, and its answer is no where it isn't installed.
 *
-* Plugins: at every sync point CS sends the SKSE message kSimulationStepPublished (sender "CommunityShaders") with a
-* SimulationStepPublished, on the main thread, after the step's jobs, task pool and SKSE tasks ran.
+* Plugins: once the game's data is loaded, CS sends the SKSE message kSimulationInterface (sender "CommunityShaders") with a
+* SimulationInterface. A callback added through it runs at every sync point, on the main thread, after the step's jobs, task pool
+* and SKSE tasks ran. The steps are no messages of their own: SKSE writes several lines to its log for each one.
 */
 namespace Simulation
 {
-	/** @brief The SKSE message type of "simulation step published". */
-	inline constexpr std::uint32_t kSimulationStepPublished = 0x43534C31;  // 'CSL1'
+	/** @brief The SKSE message type that carries a SimulationInterface. */
+	inline constexpr std::uint32_t kSimulationInterface = 0x43534C31;  // 'CSL1'
 
-	/** @brief The message's data. Version 1. */
-	struct SimulationStepPublished
+	/** @brief What a step callback is given. It is valid during the call only. */
+	struct SimulationStep
 	{
+		std::uint64_t step = 0;    // steps so far, this one included
+		float seconds = 0.0f;      // the step's game seconds (the frame delta its jobs saw)
+		float realSeconds = 0.0f;  // the step's real seconds
+	};
+
+	/** @brief The message's data. Version 1. The function stays valid after the message. */
+	struct SimulationInterface
+	{
+		using StepCallback = void (*)(const SimulationStep*);
 		std::uint32_t version = 1;
-		std::uint32_t decoupled = 0;  // 1 when the lane runs at its own rate, 0 when every update steps
-		std::uint64_t step = 0;       // steps so far, this one included
-		float seconds = 0.0f;         // the step's game seconds (the frame delta its jobs saw)
-		float realSeconds = 0.0f;     // the step's real seconds
+		std::uint32_t decoupled = 0;                      // 1 when the lane runs at its own rate, 0 when every update steps
+		void (*addStepCallback)(StepCallback) = nullptr;  // main thread, outside a step callback. A callback is never removed
 	};
 
 	enum class Variant : std::uint8_t
@@ -50,6 +58,9 @@ namespace Simulation
 
 	/** @brief At plugin load, after the settings: chooses the variant and installs it. */
 	void Install();
+
+	/** @brief Once the game's data is loaded: sends the plugins the SimulationInterface. Main thread. */
+	void OnDataLoaded();
 
 	/**
 	* @brief The game seconds of this update's main iteration, for CS's readers of the frame delta. With the lane, the engine's global
@@ -86,7 +97,7 @@ namespace Simulation
 		void NoteTextureFlip() noexcept;
 		/**
 		* @brief The sync point, after a step's jobs, task pool and SKSE tasks: the queued structure jobs walk the scene, the step's records
-		* are sealed and the message goes out. a_game and a_real are the step's game and real seconds. Main thread.
+		* are sealed and the plugins' step callbacks run. a_game and a_real are the step's game and real seconds. Main thread.
 		*/
 		void SyncPoint(float a_game, float a_real);
 		/** @brief InUnpausedPass without the lane: this update started its frame jobs. Main thread. */
