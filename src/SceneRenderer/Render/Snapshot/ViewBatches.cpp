@@ -11,6 +11,7 @@
 #include "Utils/Zones.h"
 
 #include "RenderGraph/Async/Retirement.h"
+#include "RenderGraph/Fatal.h"
 #include "SceneRenderer/Runtime/SceneGraph.h"
 #include <ORGModuleServices/ElasticCapacity.h>
 
@@ -327,12 +328,8 @@ namespace SceneRenderer::Draws
 		if (done->lists && lists)
 			lists->Posted(done->write, done->version);
 		if (!done->version) {
-			static std::atomic<std::uint32_t> logged{ 0 };
-			if (logged++ < 4)
-				logger::error("[DCLF] CPU pipeline: the view batches' sequences version failed: {}; the snapshot has no batches", done->error);
-			building.reset();
-			failed = true;
-			return true;
+			// As for the payload's parts: no frame can draw without it.
+			::RenderGraph::Fatal("DCLF view batches", fmt::format("version {} of the sequences failed: {}", done->write, done->error));
 		}
 		building->sequencesVersion = done->version;
 		building->sequencesAddress = done->version->lease->address;
