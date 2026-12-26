@@ -310,7 +310,7 @@ namespace GpuCounters::Trace
 			if (a_value.contains("spans"))
 				a_out.spans = Groups(a_value["spans"], "spans", a_error);
 			if (a_value.contains("seriesFile") && a_value["seriesFile"].is_string())
-				a_out.seriesFile = std::filesystem::path(a_value["seriesFile"].get<std::string>());
+				a_out.seriesFile = a_value["seriesFile"].get<std::string>();
 			if (a_value.contains("addGroups")) {
 				auto added = Groups(a_value["addGroups"], "addGroups", a_error);
 				a_out.groups.insert(a_out.groups.begin(), added.begin(), added.end());
@@ -931,7 +931,8 @@ namespace GpuCounters::Trace
 		}
 
 		/// A timestamp trace's report: its series with hitch frames left out.
-		Report BuildTimestampReport(const Runner& a_runner)
+		/// a_series: whether the template's series file is written, for the last report of a trace.
+		Report BuildTimestampReport(const Runner& a_runner, bool a_series = false)
 		{
 			const auto& t = a_runner.request.t;
 			const auto& run = a_runner.timestamps;
@@ -1003,10 +1004,16 @@ namespace GpuCounters::Trace
 			}
 			std::ranges::sort(report.rows, [](const Row& a, const Row& b) { return a.timeUs > b.timeUs; });
 
-			if (!t.seriesFile.empty()) {
-				std::ofstream csv(t.seriesFile, std::ios::trunc);
+			if (a_series && !t.seriesFile.empty()) {
+				// A name, not a path: a template can come over DevBench, which must not reach the player's files.
+				auto path = ReportDirectory() / FileLabel(t.seriesFile);
+				if (path.extension() != ".csv")
+					path += ".csv";
+				std::error_code ec;
+				std::filesystem::create_directories(path.parent_path(), ec);
+				std::ofstream csv(path, std::ios::trunc);
 				if (!csv)
-					report.warnings.push_back(std::format("series file '{}' could not be written", t.seriesFile.string()));
+					report.warnings.push_back(std::format("series file '{}' could not be written", Util::PathHelpers::ToUtf8(path)));
 				csv << "frame,hitch";
 				for (const auto& series : run.series)
 					csv << ',' << series.name << (series.graphics ? std::string() : std::format("[{}]", series.queue));
@@ -1070,7 +1077,7 @@ namespace GpuCounters::Trace
 			const bool timestamps = a_runner.request.t.timingSource == TimingSource::Timestamps;
 			if (timestamps)
 				Timestamps::Stop();
-			auto report = timestamps ? BuildTimestampReport(a_runner) : BuildReport(a_runner);
+			auto report = timestamps ? BuildTimestampReport(a_runner, a_error.empty()) : BuildReport(a_runner);
 			if (!a_error.empty()) {
 				report.success = false;
 				report.error = a_error;
@@ -1081,21 +1088,24 @@ namespace GpuCounters::Trace
 				if (!report.baseline)
 					report.warnings.push_back(std::format("baseline '{}': {}", a_runner.request.baseline, error));
 			}
-			std::error_code ec;
-			const auto directory = ReportDirectory();
-			std::filesystem::create_directories(directory, ec);
-			const auto stem = FileLabel(report.label);
-			report.jsonPath = directory / (stem + ".json");
-			report.textPath = directory / (stem + ".txt");
 			const auto text = FormatReport(report);
-			if (std::ofstream file(report.jsonPath); file)
-				file << ReportJson(report).dump(1, '\t');
-			if (std::ofstream file(report.textPath); file)
-				file << text;
 			std::istringstream lines(text);
 			for (std::string line; std::getline(lines, line);)
 				logger::info("[NvPerf] {}", line);
-			logger::info("[NvPerf] trace report: {}", report.textPath.string());
+			// A trace that failed or was cancelled leaves the last good report of its label.
+			if (report.success) {
+				std::error_code ec;
+				const auto directory = ReportDirectory();
+				std::filesystem::create_directories(directory, ec);
+				const auto stem = FileLabel(report.label);
+				report.jsonPath = directory / (stem + ".json");
+				report.textPath = directory / (stem + ".txt");
+				if (std::ofstream file(report.jsonPath); file)
+					file << ReportJson(report).dump(1, '\t');
+				if (std::ofstream file(report.textPath); file)
+					file << text;
+				logger::info("[NvPerf] trace report: {}", Util::PathHelpers::ToUtf8(report.textPath));
+			}
 
 			auto published = std::make_shared<const Report>(std::move(report));
 			a_runner.active = false;
@@ -1388,19 +1398,18 @@ namespace GpuCounters::Trace
 		return labels;
 	}
 
-	std::shared_ptr<const Report> LoadReport(std::string_view a_labelOrPath, std::string& a_error)
-	{
-		std::filesystem::path path(a_labelOrPath);
-		if (path.extension() != ".json")
-			path = ReportDirectory() / (FileLabel(a_labelOrPath) + ".json");
+	std::shared_ptr<const Report> LoadReport(std::string_view a_label, std::string& a_error)
+	try {
+		// A name, not a path, as for the series file.
+		const auto path = ReportDirectory() / (FileLabel(a_label.ends_with(".json") ? a_label.substr(0, a_label.size() - 5) : a_label) + ".json");
 		std::ifstream file(path);
 		if (!file) {
-			a_error = std::format("no report at {}", path.string());
+			a_error = std::format("no report at {}", Util::PathHelpers::ToUtf8(path));
 			return nullptr;
 		}
 		const json document = json::parse(file, nullptr, false);
 		if (document.is_discarded() || !document.is_object()) {
-			a_error = std::format("{} is not a trace report", path.string());
+			a_error = std::format("{} is not a trace report", Util::PathHelpers::ToUtf8(path));
 			return nullptr;
 		}
 		auto report = std::make_shared<Report>();
@@ -1440,6 +1449,9 @@ namespace GpuCounters::Trace
 				report->rows.push_back(std::move(row));
 			}
 		return report;
+	} catch (const json::exception& e) {
+		a_error = std::format("'{}' is not a trace report: {}", a_label, e.what());
+		return nullptr;
 	}
 
 	namespace

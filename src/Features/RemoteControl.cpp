@@ -687,8 +687,10 @@ void RemoteControl::DrawNvPerfTraces()
 		}
 		ImGui::EndTable();
 	}
-	ImGui::TextDisabled(T(TKEY("trace_report_path"), "Report: %s"), report->textPath.string().c_str());
-	ImGui::SameLine();
+	if (!report->textPath.empty()) {
+		ImGui::TextDisabled(T(TKEY("trace_report_path"), "Report: %s"), Util::PathHelpers::ToUtf8(report->textPath).c_str());
+		ImGui::SameLine();
+	}
 	if (ImGui::SmallButton(T(TKEY("trace_copy_report"), "Copy report")))
 		ImGui::SetClipboardText(GpuCounters::Trace::FormatReport(*report).c_str());
 }
