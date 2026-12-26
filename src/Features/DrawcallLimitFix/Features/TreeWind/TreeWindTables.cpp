@@ -99,7 +99,6 @@ namespace DCLF::Features::TreeWind
 			trees.treeIndex.clear();
 			trees.treeObjects.clear();
 			++trees.treesContentEpoch;
-			++trees.treeObjectsVersion;
 		}
 
 		void RecycleTree(void* a_columns, std::uint32_t a_row)
@@ -254,7 +253,6 @@ namespace DCLF::Features::TreeWind
 			if (treeObjects.size() != trees.treeObjects.size() ||
 				std::memcmp(treeObjects.data(), trees.treeObjects.data(), treeObjects.size() * sizeof(TreeObject)) != 0) {
 				trees.treeObjects = std::move(treeObjects);
-				++trees.treeObjectsVersion;
 				family.NoteWrite();
 			}
 		}

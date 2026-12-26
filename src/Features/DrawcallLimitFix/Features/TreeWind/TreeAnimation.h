@@ -26,7 +26,6 @@ namespace DCLF::Features::TreeWind::TreeAnimation
 	 * back. Main thread, under the tree list's lock (+0x10), each written tree held until restored.
 	 */
 	void Install();
-	bool Installed();
 	/**
 	 * @brief Changes the roots the animation list must not hold. Left is applied first, then joined, so a root in both stays owned.
 	 * The animation list is scanned only when a root joined. Main thread.

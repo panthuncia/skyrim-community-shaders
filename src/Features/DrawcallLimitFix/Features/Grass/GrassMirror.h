@@ -91,7 +91,6 @@ namespace DCLF::Features::Grass
 			Remove
 		};
 		Kind kind = Kind::Add;
-		std::uint64_t seq = 0;        // orders a shape's events across the capture's threads
 		const void* shape = nullptr;  // a key only, never dereferenced. The shape may be dead.
 		std::uint32_t group = 0;      // unused by Remove
 		void* lodMesh = nullptr;      // GrassMeshLibrary::RegisteredMesh, null until LoadGrassType names it
@@ -104,10 +103,6 @@ namespace DCLF::Features::Grass
 
 	/** @brief Pushed from any thread by GrassShared's capture sink, drained on the render thread. */
 	inline RenderGraph::Frame::EventQueue<Event> events;
-	inline bool installed = false;
-
-	/** @brief Safe from any thread. */
-	void Push(Event&& a_event);
 
 	/** @brief One group of a shape, which takes one shape slot. The engine adds and removes groups per cell. */
 	struct Group
@@ -118,30 +113,8 @@ namespace DCLF::Features::Grass
 		GrassInstances::ShapeRow row;
 	};
 
-	/** @brief A mirrored shape's groups by engine index, with the seq that last set each. */
-	struct Shape
-	{
-		struct GroupSlot
-		{
-			std::uint32_t slot = 0;
-			std::uint64_t seq = 0;
-		};
-		ankerl::unordered_dense::map<std::uint32_t, GroupSlot> slots;
-		std::uint32_t records = 0;
-	};
-
-	struct GroupKey
-	{
-		const void* shape = nullptr;
-		std::uint32_t group = 0;
-		bool operator==(const GroupKey&) const = default;
-	};
-
-	struct GroupKeyHash
-	{
-		using is_avalanching = void;
-		std::uint64_t operator()(const GroupKey& a_key) const noexcept;
-	};
+	/** @brief A mirrored shape's groups: the shape slot by the engine's group index. */
+	using Shape = ankerl::unordered_dense::map<std::uint32_t, std::uint32_t>;
 
 	/** @brief A mesh shared by buckets. */
 	struct Mesh
@@ -183,15 +156,13 @@ namespace DCLF::Features::Grass
 
 	struct Stats
 	{
-		std::uint64_t adds = 0, removes = 0, groupRemoves = 0, stale = 0;
+		std::uint64_t adds = 0, removes = 0, groupRemoves = 0;
 	};
 
 	/**
 	 * @brief The render thread's mirror of every captured grass shape, laid out in slots for the GPU tables.
 	 *
-	 * Events can arrive out of order, so Drain applies them by seq per group. An event older than the group's last one, or than a
-	 * recent removal of the group or shape, is dropped as stale. A shape removal only takes groups older than it, because a later one
-	 * belongs to a new shape at the same address.
+	 * The capture pushes under one lock, so the events come in the order of the shapes' lives.
 	 *
 	 * When any bucket's instance total changes, every bucket's visible bases are laid out again and every bucket row is resent.
 	 */
@@ -200,11 +171,9 @@ namespace DCLF::Features::Grass
 	public:
 		using Shapes = ankerl::unordered_dense::map<const void*, Shape>;
 		using Buckets = std::vector<Bucket>;  // by bucket slot
-		// The queue's reorder window is a drain or two, so removals are remembered for longer than that.
-		static constexpr std::uint32_t kTombstoneDrains = 16;
 
 		/** @brief Applies the queued events. a_fadeClock is the frame's spawn fade clock (TakenFadeClock), which new spawns start at. */
-		void Drain(std::uint32_t a_frame, float a_fadeClock);
+		void Drain(float a_fadeClock);
 		std::size_t Size() const { return shapes.size(); }
 		std::uint64_t InstanceCount() const { return instanceCount; }
 		std::size_t BucketCount() const { return bucketIndex.size(); }
@@ -266,9 +235,8 @@ namespace DCLF::Features::Grass
 		void FollowMoves();
 
 	private:
-		bool Stale(const Event& a_event) const;
 		void Apply(Event&& a_event);
-		void RemoveShape(const void* a_shape, std::uint64_t a_seq);
+		void RemoveShape(const void* a_shape);
 		void RemoveGroup(Shape& a_shape, std::uint32_t a_group);
 		void ReleaseGroup(Group& a_group);
 		std::uint32_t AcquireSlot();
@@ -282,7 +250,6 @@ namespace DCLF::Features::Grass
 		const void* AddMeshUser(MeshSource&& a_source);
 		void RemoveMeshUser(const void* a_key);
 		void LayOutVisible();
-		void PruneTombstones();
 		/** @brief Whether the mesh is settled now: it draws, or never will. Otherwise it waits, in a_pending or for the index arena. */
 		bool ResolveMesh(std::uint32_t a_slot, Mesh& a_mesh, std::vector<std::uint32_t>& a_pending);
 		void ReturnIndices(Mesh& a_mesh);
@@ -312,14 +279,10 @@ namespace DCLF::Features::Grass
 		std::uint64_t instanceCount = 0;
 		std::map<std::uint32_t, std::uint32_t> freeRanges;  // first to count, coalesced
 		std::vector<std::pair<std::uint32_t, std::uint32_t>> freedRanges;
-		// Removal seq and the drain it happened in, so stale events after a removal are dropped.
-		ankerl::unordered_dense::map<const void*, std::pair<std::uint64_t, std::uint32_t>> tombstones;
-		ankerl::unordered_dense::map<GroupKey, std::pair<std::uint64_t, std::uint32_t>, GroupKeyHash> groupTombstones;
 		std::uint32_t lodPending = 0;
 		std::vector<std::shared_ptr<const void>> retired;
 		MovedBuffers::Cursor moves;  // GpuResources::Frame()'s
 		std::atomic<bool> hasBuckets = false;
-		std::uint32_t drains = 0;
 		float fadeClock = 0.0f;
 		Stats stats;
 	};

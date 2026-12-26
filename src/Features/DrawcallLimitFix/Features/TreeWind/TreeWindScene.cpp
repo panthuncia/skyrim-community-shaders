@@ -249,12 +249,8 @@ namespace DCLF::Features::TreeWind
 					a_uploads(a_scene.trees, a_tables.trees.data(), a_tables.trees.size() * sizeof(TreeStatic), 0);
 				a_scene.treesFilled.Filled(trees, a_tables.treesContentEpoch);
 			}
-			a_scene.frameTreesContentEpoch = a_scene.TreesContentEpoch(a_sealed);
-			a_scene.treeCount = a_scene.frameTreesContentEpoch == a_tables.treesContentEpoch ? static_cast<std::uint32_t>(a_tables.trees.size()) : 0u;
+			a_scene.treeCount = a_scene.TreesContentEpoch(a_sealed) == a_tables.treesContentEpoch ? static_cast<std::uint32_t>(a_tables.trees.size()) : 0u;
 			if (a_scene.treeFrame != a_frame) {
-				a_scene.previousTreeFrame = a_scene.treeFrame;
-				a_scene.previousTreeInputs = a_scene.treeInputs;
-				a_scene.previousTreesContentEpoch = a_scene.frameTreesContentEpoch;
 				a_scene.treeFrame = a_frame;
 				a_scene.treeInputs = SampleTreeWindFrame(a_scene);
 			}

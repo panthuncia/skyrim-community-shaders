@@ -284,11 +284,5 @@ namespace DCLF::GrassInstances
 	inline constexpr std::uint32_t kVisibleUnitBytes = 12;
 	inline constexpr std::uint32_t kRetestOffsetPerUnit = 8;
 
-	/** @brief True when the shader property is a BSGrassShaderProperty. Safe from any thread. */
-	inline bool IsEngineShape(const RE::BSGeometry* a_shape)
-	{
-		const auto* property = a_shape ? a_shape->GetGeometryRuntimeData().shaderProperty.get() : nullptr;
-		static const std::uintptr_t grassVtable = RE::VTABLE_BSGrassShaderProperty[0].address();
-		return Engine::VtableIs(property, grassVtable);
-	}
+}
 }

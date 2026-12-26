@@ -754,7 +754,6 @@ namespace DCLF::Features::Grass
 				row.bucketSlots = a_tables.sentBucketSlots;
 			}
 			a_uploads(a_tables.draw, owned, 0);
-			a_tables.row = row;
 			const DrawsHeader header{};
 			a_uploads(a_tables.draws, &header, sizeof(header), 0);
 			static const std::vector<std::uint32_t> zeroCounts(2 * kMaxDrawSlots, 0u);
@@ -782,7 +781,6 @@ namespace DCLF::Features::Grass
 				return;
 			if (!a_tables.cull)
 				return ClearUnsentMeshes(a_sealed, a_tables, a_uploads, 0);
-			a_tables.owned = a_owned;
 			a_mirror.FollowMoves();
 			const bool fits = Fits(a_sealed, a_mirror, a_tables);
 			if (fits) {

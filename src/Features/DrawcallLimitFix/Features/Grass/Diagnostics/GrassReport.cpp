@@ -71,18 +71,16 @@ namespace DCLF::Features::Grass
 			const auto s = a_mirror.TakeStats();
 			const auto ready = a_mirror.ReadinessOf();
 			return fmt::format(
-				"[DCLF] grass mirror: {} shapes, {} instances, {} buckets ({} drawable), {} meshes ({} leased, {} failed, {} pending){}; {} adds, {} shape removes, {} group removes, {} stale-seq drops; "
+				"[DCLF] grass mirror: {} shapes, {} instances, {} buckets ({} drawable), {} meshes ({} leased, {} failed, {} pending); {} adds, {} shape removes, {} group removes; "
 				"index arena {} indices, {} meshes waiting for it to grow\n",
 				a_mirror.Size(), a_mirror.InstanceCount(), a_mirror.BucketCount(), ready.bucketsDrawable, a_mirror.MeshCount(), ready.meshesResolved, ready.meshesFailed,
-				ready.meshesPending, installed ? "" : ", sink not installed", s.adds, s.removes, s.groupRemoves,
-				s.stale, a_mirror.IndexArenaEnd(), a_mirror.IndexArenaMisses());
+				ready.meshesPending, s.adds, s.removes, s.groupRemoves,
+				a_mirror.IndexArenaEnd(), a_mirror.IndexArenaMisses());
 		}
 
 		void MirrorText(std::string& a_text)
 		{
-			auto& mirror = RenderMirror();
-			if (mirror.Size() || installed)
-				a_text += MirrorLine(mirror);
+			a_text += MirrorLine(RenderMirror());
 		}
 	}
 

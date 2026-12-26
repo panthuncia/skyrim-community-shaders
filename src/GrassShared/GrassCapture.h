@@ -25,8 +25,6 @@ namespace GrassShared
 	/** @brief One captured instance group of a grass shape. Valid only during the sink call; the sink copies what it keeps. */
 	struct AddEvent
 	{
-		// Global, taken under the capture's lock, so a shape's events keep their order across the loader and dtor threads.
-		uint64_t seq = 0;
 		RE::BSMultiStreamInstanceTriShape* shape = nullptr;
 		uint32_t group = 0;                // the engine's group index in the shape (a later group may reuse it)
 		const uint8_t* records = nullptr;  // count * kGrassStride bytes of half-packed engine records
@@ -37,7 +35,6 @@ namespace GrassShared
 		// The wind's world direction in xy: the shape's model Y axis at capture, unitized.
 		float windDirection[2]{ 0.0f, 1.0f };
 
-		RE::BSGrassShaderProperty* property = nullptr;
 		RE::BSShaderMaterial* material = nullptr;
 		RE::NiSourceTexture* diffuse = nullptr;
 
@@ -54,7 +51,6 @@ namespace GrassShared
 		uint32_t clampMode = 3;     // the material's textureClampMode
 		bool pbr = false;           // property flag kMenuScreen: TruePBR grass, colour technique TruePbr
 		bool sphereNormal = false;  // property flag kEffectLighting: GrassSphereNormal descriptor
-		bool twoSided = false;      // property flag kTwoSided
 		bool uniformScale = false;  // property flag kUniformScale: the vertex stage's ScaleMask is (1, 1, 1), else (0, 0, 1)
 		// The engine's alpha reference for the shape: (int)(NiAlphaProperty::alphaThreshold * property alpha) / 255 (0 without an
 		// alpha property).
@@ -97,9 +93,9 @@ namespace GrassShared
 		// A group added to a grass shape: its records and the shape's state now.
 		void (*add)(const AddEvent&) = nullptr;
 		// A group the engine removed from a shape (a cell's unload), after the removal; any shape, grass or not.
-		void (*removeGroup)(RE::BSMultiStreamInstanceTriShape*, uint32_t group, uint64_t seq) = nullptr;
+		void (*removeGroup)(RE::BSMultiStreamInstanceTriShape*, uint32_t group) = nullptr;
 		// Every BSMultiStreamInstanceTriShape destruction, grass or not, captured or not.
-		void (*remove)(RE::BSMultiStreamInstanceTriShape*, uint64_t seq) = nullptr;
+		void (*remove)(RE::BSMultiStreamInstanceTriShape*) = nullptr;
 		// A group that cannot be read, so it is not added: the shape's name and what is wrong with it.
 		void (*dropped)(const char* name, const std::string& why) = nullptr;
 	};

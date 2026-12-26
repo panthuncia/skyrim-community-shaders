@@ -27,7 +27,7 @@ namespace DCLF::Features::TreeWind
 		std::vector<const void*> treeNode;
 		ankerl::unordered_dense::map<const void*, std::uint32_t> treeIndex;
 		std::vector<TreeObject> treeObjects;
-		std::uint64_t treesContentEpoch = 0, treeObjectsVersion = 0;
+		std::uint64_t treesContentEpoch = 0;
 		std::uint32_t treeGenerations = 0;
 	};
 
