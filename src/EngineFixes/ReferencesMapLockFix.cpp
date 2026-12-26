@@ -11,47 +11,16 @@ namespace
 	// Set while this thread's cell take still holds the lock it took on entry.
 	thread_local bool takeHolds = false;
 
-	std::atomic<std::uint64_t> sharedTaken = 0;
-	std::atomic<std::uint64_t> exclusiveTaken = 0;
-	std::atomic<std::uint64_t> sharedWaits = 0;
-	std::atomic<std::uint64_t> exclusiveWaits = 0;
-	std::atomic<std::int64_t> nextSummaryTicks = 0;
-	std::atomic<std::uint64_t> lastSummaryTotal = 0;
-	constexpr auto kSummaryInterval = std::chrono::seconds(30);
-
-	void SummarizeNow()
-	{
-		const auto now = std::chrono::steady_clock::now().time_since_epoch().count();
-		auto due = nextSummaryTicks.load(std::memory_order_relaxed);
-		if (now < due)
-			return;
-		const auto next = now + std::chrono::duration_cast<std::chrono::steady_clock::duration>(kSummaryInterval).count();
-		if (!nextSummaryTicks.compare_exchange_strong(due, next, std::memory_order_relaxed))
-			return;
-		const auto total = sharedTaken.load(std::memory_order_relaxed) + exclusiveTaken.load(std::memory_order_relaxed);
-		if (lastSummaryTotal.exchange(total, std::memory_order_relaxed) == total)
-			return;
-		logger::info("[Engine Fixes] References Map Lock: {} lookups ({} waited), {} changes ({} waited)", sharedTaken.load(std::memory_order_relaxed),
-			sharedWaits.load(std::memory_order_relaxed), exclusiveTaken.load(std::memory_order_relaxed), exclusiveWaits.load(std::memory_order_relaxed));
-	}
-
 	void LockExclusive()
 	{
-		if (exclusiveDepth++ != 0)
-			return;
-		if (!TryAcquireSRWLockExclusive(&mapLock)) {
-			exclusiveWaits.fetch_add(1, std::memory_order_relaxed);
+		if (exclusiveDepth++ == 0)
 			AcquireSRWLockExclusive(&mapLock);
-		}
-		exclusiveTaken.fetch_add(1, std::memory_order_relaxed);
 	}
 
 	void UnlockExclusive()
 	{
-		if (--exclusiveDepth == 0) {
+		if (--exclusiveDepth == 0)
 			ReleaseSRWLockExclusive(&mapLock);
-			SummarizeNow();
-		}
 	}
 
 	struct ExclusiveScope
@@ -73,14 +42,9 @@ namespace
 		{
 			if (exclusiveDepth != 0)
 				return func(a_1, a_2, a_3, a_4);
-			if (!TryAcquireSRWLockShared(&mapLock)) {
-				sharedWaits.fetch_add(1, std::memory_order_relaxed);
-				AcquireSRWLockShared(&mapLock);
-			}
+			AcquireSRWLockShared(&mapLock);
 			const Arg result = func(a_1, a_2, a_3, a_4);
 			ReleaseSRWLockShared(&mapLock);
-			if ((sharedTaken.fetch_add(1, std::memory_order_relaxed) & 255) == 0)
-				SummarizeNow();
 			return result;
 		}
 		static inline REL::Relocation<Arg(Arg, Arg, Arg, Arg)> func;
@@ -159,11 +123,6 @@ namespace
 
 void ReferencesMapLockFix::Install()
 {
-	if (REL::Module::IsVR()) {
-		logger::info("[Engine Fixes] {} not applied: no verified VR addresses", GetName());
-		return;
-	}
-
 	const bool ae = REL::Module::IsAE();
 	const auto take = REL::RelocationID(35003, 35909).address();
 	// The cell take is about 0x1a0 bytes on SE and 0x350 on AE; the changes map lookup comes after the list leaves the map.

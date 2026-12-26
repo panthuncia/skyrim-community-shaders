@@ -21,7 +21,7 @@ struct AutoDynamicResolutionFix : EngineFix
 };
 
 /**
- * @brief Clears bEnableAutoDynamicResolution:Display once the INIs are read, and reports the engine's dynamic resolution state.
+ * @brief Clears bEnableAutoDynamicResolution:Display once the INIs are read.
  *
  * CS never writes the engine's ratios or lock, so they keep the values the engine started with. They are expected to
  * be 1: if they are not, they are set to 1 here, so engine code native still runs (FaceGen texture updates, engine viewports)
@@ -31,9 +31,6 @@ struct AutoDynamicResolutionIniFix : EngineFix
 {
 	std::string GetName() override { return "Auto Dynamic Resolution INI"; }
 
-	/** @brief Clears the INI bool and logs the engine's ratios and lock. */
+	/** @brief Clears the INI bool and sets the engine's ratios to 1. */
 	void Install() override;
-
-	/** @brief Logs the engine's ratios and lock, with a_when saying where in the frame or load this is. */
-	static void LogEngineState(std::string_view a_when);
 };

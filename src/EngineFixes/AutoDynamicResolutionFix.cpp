@@ -61,7 +61,6 @@ void AutoDynamicResolutionIniFix::Install()
 	}
 	*global = false;
 
-	LogEngineState("game data loaded");
 	auto& data = CS_ENGINE_READ(GraphicsState, Other, globals::game::graphicsState)->GetRuntimeData();
 	if (data.dynamicResolutionWidthRatio != 1.0f || data.dynamicResolutionHeightRatio != 1.0f ||
 		data.dynamicResolutionPreviousWidthRatio != 1.0f || data.dynamicResolutionPreviousHeightRatio != 1.0f) {
@@ -69,15 +68,4 @@ void AutoDynamicResolutionIniFix::Install()
 		data.dynamicResolutionWidthRatio = data.dynamicResolutionHeightRatio = 1.0f;
 		data.dynamicResolutionPreviousWidthRatio = data.dynamicResolutionPreviousHeightRatio = 1.0f;
 	}
-}
-
-void AutoDynamicResolutionIniFix::LogEngineState(std::string_view a_when)
-{
-	const auto* state = CS_ENGINE_READ(GraphicsState, Other, globals::game::graphicsState);
-	if (!state)
-		return;
-	const auto& data = state->GetRuntimeData();
-	logger::info("[Engine Fixes] engine dynamic resolution at {}: ratios {}x{}, previous {}x{}, lock {}", a_when, data.dynamicResolutionWidthRatio,
-		data.dynamicResolutionHeightRatio, data.dynamicResolutionPreviousWidthRatio, data.dynamicResolutionPreviousHeightRatio,
-		static_cast<int>(data.dynamicResolutionLock));
 }

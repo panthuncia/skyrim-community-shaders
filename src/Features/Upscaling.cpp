@@ -7,7 +7,6 @@
 
 #include "../I18n/I18n.h"
 #include "Diagnostics/Capture/Helpers.h"
-#include "EngineFixes/AutoDynamicResolutionFix.h"
 #include "EnginePorts/Tripwire/Tripwire.h"
 #include "HDRDisplay.h"
 #include "RenderGraph/Frame/Declare.h"
@@ -990,10 +989,6 @@ void Upscaling::Main_UpdateJitter::thunk(RE::BSGraphics::State* a_state)
 	upscaling.ConfigureTAA();
 	auto jitter = RenderGraph::Frame::PostChain::UpdateJitter(a_state);
 	upscaling.ConfigureUpscaling(jitter);
-	if (static bool s_loggedWorld = false; !s_loggedWorld && FrameRendersWorld()) {
-		s_loggedWorld = true;
-		AutoDynamicResolutionIniFix::LogEngineState("the first world frame");
-	}
 	Snapshot::FrameCamera::BeginRender(jitter);
 }
 

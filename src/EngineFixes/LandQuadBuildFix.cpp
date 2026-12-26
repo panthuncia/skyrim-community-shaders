@@ -1,6 +1,5 @@
 #include "LandQuadBuildFix.h"
 
-#include "Utils/Switches.h"
 
 namespace
 {
