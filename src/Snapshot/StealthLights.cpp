@@ -244,7 +244,7 @@ namespace Snapshot::StealthLights
 		/** @brief A call CS's thunk replaces: the engine's a_target, or another plugin's hook, which then never runs (logged once). */
 		void RequireReplacedCall(const char* a_what, std::uintptr_t a_site, std::uintptr_t a_target)
 		{
-			RenderGraph::Engine::CodeCheck::RequireSkippingCall("stealth lights", a_what, a_site, a_target, "in graph mode", "does not run there");
+			RenderGraph::Engine::CodeCheck::RequireSkippingCall("stealth lights", a_what, a_site, a_target, "while CS draws the game", "does not run there");
 		}
 	}
 

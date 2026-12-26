@@ -514,7 +514,7 @@ namespace Vram
 		}
 
 		/**
-		 * @brief Every engine texture in graph mode, oldest first, with what holds it. Its ORG rows are joined by uid: more than one is
+		 * @brief Every engine texture, oldest first, with what holds it. Its ORG rows are joined by uid: more than one is
 		 * a retired backing still waiting for the GPU. The histogram counts textures by their holder counts. Most share the mode's
 		 * usual count, and the rest are held by something more (a feature's binding, a kept list, a retired handle).
 		 */

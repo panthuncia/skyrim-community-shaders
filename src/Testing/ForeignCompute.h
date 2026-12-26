@@ -5,7 +5,7 @@
 
 /**
  * @brief The test command "foreigncompute": a plugin's compute work read back on the CPU, as a GPU physics plugin does it, made
- * from code outside CS and the game so ForeignDraws routes it to the side device in native mode.
+ * from code outside CS and the game so ForeignDraws routes it to the side device.
  *
  * Each game update while it runs, it first polls its staging buffers without waiting (Map READ with DO_NOT_WAIT), then dispatches
  * a shader that adds one to a counter and copies the counter to the next staging buffer. Each dispatch must run once and before

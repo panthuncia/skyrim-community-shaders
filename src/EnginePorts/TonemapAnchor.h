@@ -6,7 +6,7 @@
 
 namespace RenderGraph::Engine
 {
-	/** @brief In native mode with CS's post chain these are CS's fixed images. Otherwise they are the engine's targets of the call. */
+	/** @brief With CS's post chain these are CS's fixed images. Without it they are the engine's targets of the call. */
 	struct TonemapTargets
 	{
 		FrameAnchors::Texture input;

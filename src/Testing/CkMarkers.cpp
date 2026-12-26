@@ -2,7 +2,7 @@
 // marker references and "EditorMarker" nodes as they load. Such a plugin clears the hidden bit of those, and attaches marker models to
 // references that have none: lights, sounds and idle markers.
 // "plain" makes the stores as CommonLib's SetAppCulled and SetAlphaBlending do, which nothing in SceneWriterFramework sees. "swf" makes the same ones
-// through its Write and NotifyWritten, as external-mod-requirements.md asks.
+// through its Write and NotifyWritten, as docs/development/mod-compatibility.md asks.
 // Release builds (CS_RELEASE_PROFILE) have none of it.
 #include "Testing/Internal.h"
 

@@ -302,12 +302,12 @@ namespace RenderGraph::Engine::ImageSpace
 
 		/**
 		* @brief Game thread, in a snapshot's capture: PrintScreen's request (MenuControls' screenshot handler +0x10, which Main::DrawFrame
-		* would consume after the capture) and the files asked for since the last capture; in native mode also the save screenshot
+		* would consume after the capture) and the files asked for since the last capture; also the save screenshot
 		* handshake.
 		*/
 		void CaptureScreenshots(Block& a_block);
 
-		/** @brief Render owner, each render frame's Begin (both graph modes): the snapshot's new vanilla screenshots go to the Screenshot feature. */
+		/** @brief Render owner, each render frame's Begin: the snapshot's new vanilla screenshots go to the Screenshot feature. */
 		void RenderScreenshots();
 		/** @brief The engine globals the deferred families read and write, resolved once at Install. The comments give the AE ids. */
 		struct WorldGlobals

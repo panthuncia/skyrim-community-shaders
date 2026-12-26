@@ -86,7 +86,7 @@ namespace RenderGraph::Memcheck
 	bool Arm(std::uint32_t a_frames, std::string& a_error)
 	{
 		if (!g_installed || !g_content) {
-			a_error = "memcheck content checks are off (ORG_MEMCHECK=content in native Vulkan mode)";
+			a_error = "memcheck content checks are off (ORG_MEMCHECK=content on Vulkan)";
 			return false;
 		}
 		rhi::memcheck::Arm(a_frames);

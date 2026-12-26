@@ -12,7 +12,7 @@ namespace RE
  * @brief The test command "foreignscene": a scene another plugin renders through the engine on the game thread, as a minimap plugin does it.
  *
  * It has a local map of its own and hooks HUDMenu::PreDisplay, which the game thread calls before the world. There it culls the loaded
- * cells into the local map's accumulator and submits it (Renderer::SubmitAccumulator). In native mode the render thread draws the world
+ * cells into the local map's accumulator and submits it (Renderer::SubmitAccumulator). The render thread draws the world
  * at the same time, and the engine's pre-resolve, which holds CS's main pass call sites, runs for the plugin's scene.
  * CS sees these submits as its own code's and leaves them to the engine, so the engine's path is what runs. SubmitAsPlugin's are a plugin's.
  * Not in Release builds (CS_RELEASE_PROFILE).

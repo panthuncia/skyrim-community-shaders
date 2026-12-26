@@ -114,7 +114,7 @@ namespace Testing
 			std::uint32_t passesLeft = 0;     // full passes still to go
 			std::uint32_t framesLeft = 0;     // in the current leg
 			bool returning = false;           // the last half pass, back to the start
-			bool look = false;                // through "look"'s one-poll step: no input thread (guest and D3D11 modes)
+			bool look = false;                // through "look"'s one-poll step: no input thread
 		} sweep;
 
 		/**
@@ -122,7 +122,7 @@ namespace Testing
 		 * full passes of <frames> frames alternating direction, then a half pass back, each frame adding <counts> mouse counts (the sign
 		 * is the first direction). "mouse sweep-pitch:..." is the same in y counts, positive down. It runs on the game frames by itself,
 		 * so a step that waits (a burst's files, a shot) never stretches a pass, and it ends where it began. 35 counts a frame is about
-		 * 1.6 degrees at the default sensitivity. sweep:0 stops either. Without the input thread (guest and D3D11 modes) the counts go
+		 * 1.6 degrees at the default sensitivity. sweep:0 stops either. Without the input thread the counts go
 		 * through "look"'s one-poll step instead, so they join the look vector the poll leaves rather than the mouse read.
 		 */
 		bool StartMouseSweep(std::string_view a_arg, bool a_pitch, std::string& a_error)
@@ -185,7 +185,7 @@ namespace Testing
 		bool SetStick(const std::string& a_arg, std::string& a_error)
 		{
 			if (!Input::Thread::Running()) {
-				a_error = "the input thread is not running (native mode only)";
+				a_error = "the input thread is not running";
 				return false;
 			}
 			float x = 0.0f, y = 0.0f;
@@ -213,7 +213,7 @@ namespace Testing
 			if (a_arg.starts_with("sweep-pitch:"))
 				return StartMouseSweep(std::string_view(a_arg).substr(12), true, a_error);
 			if (!Input::Thread::Running()) {
-				a_error = "the input thread is not running (native mode only)";
+				a_error = "the input thread is not running";
 				return false;
 			}
 			const bool rate = a_arg.starts_with("rate:");

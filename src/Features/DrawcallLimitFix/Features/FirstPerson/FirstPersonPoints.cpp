@@ -58,7 +58,7 @@ namespace DCLF::Features::FirstPerson
 
 	void PreflightHooks()
 	{
-		HookSites::RequireSkippingCall("Main::RenderPlayerView's call of Main::ClearMasks", ClearMasksSite(), "in graph mode");
+		HookSites::RequireSkippingCall("Main::RenderPlayerView's call of Main::ClearMasks", ClearMasksSite(), "while CS draws the game");
 	}
 
 	void InstallHooks(Api::InstallContext& a_context)

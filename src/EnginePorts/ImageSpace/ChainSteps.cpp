@@ -1,4 +1,4 @@
-// The world post chain as CS passes, in graph mode.
+// The world post chain as CS passes.
 //
 // CS declares a pass for each step of RenderWorldPostProcess (SE 100430 / AE 107148), in the engine's order.
 // NativePost.cpp stages them with CS's constants; the engine's chain is not entered.
@@ -304,7 +304,7 @@ namespace RenderGraph::Engine::ImageSpace
 
 		/**
 		* @brief A registration's transient texture with the engine target's size in the build's revision and its RTV format, so a plain
-		* texel copy works. Also works for the final target, which has only a view in native mode. Fatal when it cannot be made.
+		* texel copy works. Also works for the final target, which has only a view. Fatal when it cannot be made.
 		*/
 		void MakeTransientLike(OwnedTarget& a_out, std::int32_t a_like, std::string_view a_name)
 		{
@@ -1313,7 +1313,7 @@ namespace RenderGraph::Engine::ImageSpace
 				fmt::format("{} runs in the engine's end-of-frame effects, and the frame's description at Begin does not have it", ChainGroupName(a_group)));
 		};
 		const auto count = (std::min)(*reinterpret_cast<const std::int32_t*>(member(0x40)), 7);
-		// Native mode draws the slots the snapshot turns on, and refraction's (its geometry turns it on).
+		// CS draws the slots the snapshot turns on, and refraction's (its geometry turns it on).
 		const auto* inputs = SnapshotInputs();
 		for (std::int32_t slot = 0; slot <= count; ++slot) {
 			auto* effect = slot < static_cast<std::int32_t>(manager->effects.free_idx()) ? manager->effects[static_cast<std::uint16_t>(slot)] : nullptr;

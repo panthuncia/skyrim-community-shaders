@@ -1602,7 +1602,7 @@ namespace RenderGraph::Engine::Tripwire
 		auto owners = TakeRetired();
 		auto& runtime = RenderGraphRuntime::Get();
 		for (auto& owner : owners)
-			runtime.ReleaseAfterD3D11(std::move(owner));
+			runtime.ReleaseAfterGpu(std::move(owner));
 	}
 
 	void Report(std::string_view a_reason)

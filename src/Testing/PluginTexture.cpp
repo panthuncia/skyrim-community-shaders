@@ -1,5 +1,5 @@
 // The test runner's "plugin-texture" command: a diffuse texture another plugin makes itself, on the player's hair, as mods that recolour
-// hair do. In native mode the texture goes to the side device, and the hair reads native's copy of it (SideTextures.h).
+// hair do. The texture goes to the side device, and the hair reads native's copy of it (SideTextures.h).
 // Release builds (CS_RELEASE_PROFILE) have none of it.
 #include "Testing/Internal.h"
 
@@ -27,7 +27,7 @@ namespace Testing
 		ID3D11ShaderResourceView* g_view = nullptr;
 		std::atomic<std::uint32_t> g_writes{ 0 };  // "every": writes left, one per game update
 
-		/** @brief The device's or the context's method, called as another plugin in native mode. */
+		/** @brief The device's or the context's method, called as another plugin. */
 		template <class Object, class Result, class... Args>
 		Result Call(Object* a_object, Tripwire::Kind a_kind, std::string_view a_name, Result (STDMETHODCALLTYPE Object::*a_method)(Args...), std::type_identity_t<Args>... a_args)
 		{

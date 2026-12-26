@@ -293,7 +293,7 @@ namespace Snapshot::FaceTint
 		*/
 		void RemoveCall(const char* a_what, std::uintptr_t a_site)
 		{
-			RenderGraph::Engine::CodeCheck::RequireSkippingCall("face tint", a_what, a_site, REL::RelocationID(26455, 27041).address(), "in native mode");
+			RenderGraph::Engine::CodeCheck::RequireSkippingCall("face tint", a_what, a_site, REL::RelocationID(26455, 27041).address(), "while CS draws the game");
 			stl::write_thunk_call<SkipUpdatePending>(a_site);
 		}
 	}
@@ -371,7 +371,7 @@ namespace Snapshot::FaceTint
 	std::string Text()
 	{
 		if (!installed)
-			return "face tints are the engine's own outside native mode\n";
+			return "the face tint hooks are not installed\n";
 		std::string text = "bake\tkind\ttarget\ttarget name\tlayer\tmask\tmask texture\tcolour\topacity\n";
 		for (const auto& bake : GameSide().history)
 			text += bake;

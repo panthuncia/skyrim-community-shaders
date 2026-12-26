@@ -191,7 +191,7 @@ namespace RenderGraph::Frame::Vars
 		Detail::Row<std::uint64_t>{ "ShaderGeneration", false },
 		// Every engine target's recorded shape, at the display size. The engine target set writes it at each set.
 		Detail::Row<::RenderGraph::Engine::Targets::ShapeTable>{ "EngineTargetRecordedShapes" },
-		// The recorded shapes with the world's targets at the render size in native mode (Targets::WorldShapes), so a quality
+		// The recorded shapes with the world's targets at the render size (Targets::WorldShapes), so a quality
 		// change resizes them in the revision that changes the render size. The targets' declarations depend on it.
 		Detail::Row<::RenderGraph::Engine::Targets::ShapeTable>{ "EngineTargetShapes", true, true },
 		Detail::Row<Extent3D>{ "VolumetricLightingSize" },
@@ -297,7 +297,7 @@ namespace RenderGraph::Frame::Vars
 	* adoption.
 	*/
 	constexpr Var<::RenderGraph::Engine::Targets::ShapeTable> EngineTargetRecordedShapes() { return Detail::TableVar<::RenderGraph::Engine::Targets::ShapeTable>("EngineTargetRecordedShapes"); }
-	/** @brief The shapes the engine targets are made at: EngineTargetRecordedShapes with the world's at the render size in native mode. Derived. */
+	/** @brief The shapes the engine targets are made at: EngineTargetRecordedShapes with the world's at the render size. Derived. */
 	constexpr Var<::RenderGraph::Engine::Targets::ShapeTable> EngineTargetShapes() { return Detail::TableVar<::RenderGraph::Engine::Targets::ShapeTable>("EngineTargetShapes"); }
 	/**
 	* @brief The engine's volumetric lighting volume size, from the VL descriptor's +0x30 to +0x38. The frame driver's engine

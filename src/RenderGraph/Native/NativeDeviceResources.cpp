@@ -1506,7 +1506,7 @@ namespace RenderGraph::Engine::Native
 				::RenderGraph::ImageRegistry::Rekey(reinterpret_cast<std::uint64_t>(previous), reinterpret_cast<std::uint64_t>(current));
 			// Work recorded before the switch may still name the old import.
 			if (old)
-				RenderGraphRuntime::Get().ReleaseAfterD3D11(std::make_shared<rhi::ResourcePtr>(std::move(old)));
+				RenderGraphRuntime::Get().ReleaseAfterGpu(std::make_shared<rhi::ResourcePtr>(std::move(old)));
 			return true;
 		}
 

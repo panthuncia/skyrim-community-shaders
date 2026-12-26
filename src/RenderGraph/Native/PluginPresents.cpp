@@ -1,4 +1,4 @@
-// Other plugins' hooks on the swap chain's Present in native mode. See PluginPresents.h.
+// Other plugins' hooks on the swap chain's Present. See PluginPresents.h.
 
 #include "RenderGraph/Native/PluginPresents.h"
 

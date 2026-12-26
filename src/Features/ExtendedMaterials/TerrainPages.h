@@ -20,7 +20,7 @@
 #include <vector>
 
 /**
- * @brief Graph mode: decides which terrain virtual texture pages to bake, on a lane of the shared executor.
+ * @brief Decides which terrain virtual texture pages to bake, on a lane of the shared executor.
  *
  * The lane owns TerrainVT's residency, TerrainVTBake's record of the loaded land and LodTerrain's window. The render thread tells it what it sees
  * (BeginFrame, SeeDraws) and takes one plan at a time: uploads already in staging memory, and the pages to bake. The plan stays until a commit has

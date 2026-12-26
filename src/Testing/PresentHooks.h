@@ -9,7 +9,7 @@
  *
  * A stretch of the run is counted from "start" to "check". With CS_NATIVE_PRESENT_HOOKS on, each hook must have run once in each game
  * update, on the main thread, and each render must have presented once. With the switch at 0 each hook must have run once at each
- * real present, on the thread that made it. Native modes only. Not in Release builds (CS_RELEASE_PROFILE).
+ * real present, on the thread that made it. Not in Release builds (CS_RELEASE_PROFILE).
  */
 namespace Testing::PresentHooks
 {

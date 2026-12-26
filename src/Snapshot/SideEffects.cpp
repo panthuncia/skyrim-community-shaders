@@ -142,7 +142,7 @@ namespace Snapshot::SideEffects
 		void JumpOver(const char* a_what, std::uintptr_t a_from, std::initializer_list<std::uint8_t> a_bytes, std::uintptr_t a_to)
 		{
 			RequireBytes(a_what, a_from, a_bytes);
-			RenderGraph::Engine::CodeCheck::NoteSkippedBranchesIn("snapshot side effects", a_what, a_from, a_to, "in graph mode");
+			RenderGraph::Engine::CodeCheck::NoteSkippedBranchesIn("snapshot side effects", a_what, a_from, a_to, "while CS draws the game");
 			const auto distance = static_cast<std::intptr_t>(a_to) - static_cast<std::intptr_t>(a_from + 2);
 			if (distance < 0 || distance > 0x7F)
 				RenderGraph::Fatal("snapshot side effects", fmt::format("{}: no short jump reaches {:#x} from {:#x}", a_what, a_to, a_from));
@@ -170,7 +170,7 @@ namespace Snapshot::SideEffects
 			const auto clear = draw + Util::VersionedRelocation::Select(0x3CB, 0x3CB, 0x3E9);
 			RequireBytes("Main::Draw's scene list clears", clear, { 0x48, 0x8B, 0x05 });
 			const auto clearEnd = draw + Util::VersionedRelocation::Select(0x519, 0x519, 0x539);
-			RenderGraph::Engine::CodeCheck::NoteSkippedBranchesIn("snapshot side effects", "Main::Draw's scene list clears", clear, clearEnd, "in graph mode");
+			RenderGraph::Engine::CodeCheck::NoteSkippedBranchesIn("snapshot side effects", "Main::Draw's scene list clears", clear, clearEnd, "while CS draws the game");
 			std::uint8_t skip[8]{ 0x45, 0x31, 0xFF, 0xE9 };  // xor r15d, r15d; jmp rel32
 			const auto relative = static_cast<std::int32_t>(static_cast<std::intptr_t>(clearEnd) - static_cast<std::intptr_t>(clear + sizeof(skip)));
 			std::memcpy(skip + 4, &relative, sizeof(relative));
@@ -896,7 +896,7 @@ namespace Snapshot::SideEffects
 		REL::safe_fill(increment, 0x90, 6);
 		// Main::Draw's clear of the render-unsafe bit.
 		const auto maskClear = REL::RelocationID(35560, 36559).address() + Util::VersionedRelocation::Select(0xA01, 0xA0F, 0xA2C);
-		RequireSkippingCall("Main::Draw's render-unsafe clear", maskClear, REL::RelocationID(38080, 39034).address(), "in graph mode");
+		RequireSkippingCall("Main::Draw's render-unsafe clear", maskClear, REL::RelocationID(38080, 39034).address(), "while CS draws the game");
 		stl::write_thunk_call<SkipRenderUnsafeClear>(maskClear);
 		// Main::Draw's tail counts only while the flag is clear; `jne` over the count becomes `jmp`.
 		const auto fadeCount = REL::RelocationID(100425, 107143).address() + 0x3D;
@@ -904,7 +904,7 @@ namespace Snapshot::SideEffects
 		REL::safe_write(fadeCount, std::uint8_t{ 0xEB });
 		// The high actor culler in Main::Draw's camera setup.
 		const auto culler = REL::RelocationID(35562, 36561).address() + REL::Relocate(0x148, 0x11B);
-		RequireSkippingCall("Main::Draw's high actor culler", culler, REL::RelocationID(39263, 40336).address(), "after its first run (graph mode)");
+		RequireSkippingCall("Main::Draw's high actor culler", culler, REL::RelocationID(39263, 40336).address(), "after its first run");
 		stl::write_thunk_call<SkipHighActorCuller>(culler);
 		// WriteAnimatedVisibility and DCLF produce what the main camera's list culls wrote, so they do not run.
 		SkipListCulls();

@@ -363,7 +363,7 @@ namespace RenderGraph::Engine::Native
 				ci.vulkanRegisterCheckpoint = &Aftermath::RegisterOrgCheckpoint;
 				ci.vulkanDetailedCheckpoints = ci.enableCrashMarkers;
 			}
-			// The graph binds through descriptor buffers, as on DXVK's device, or update-after-bind descriptor sets on devices without
+			// The graph binds through descriptor buffers, or update-after-bind descriptor sets on devices without
 			// mutable descriptors (Pascal).
 			ci.vulkanBindingModels = rhi::vulkan::BindingModel_DescriptorBuffer | rhi::vulkan::BindingModel_DescriptorSets;
 			// CS_ORG_VK_QUEUES=<n> plays a driver that offers n queues of each family (1 on Intel).
@@ -583,7 +583,7 @@ namespace RenderGraph::Engine::Native
 		D3D_FEATURE_LEVEL* a_featureLevel, ID3D11DeviceContext** a_context)
 	{
 		if (g_device)
-			Fail("a second device", "the game asked for a second D3D11 device; native mode makes one");
+			Fail("a second device", "the game asked for a second D3D11 device; native makes one");
 		if (!a_desc || !a_swapChain || !a_device || !a_context)
 			Fail("the game's device creation", "D3D11CreateDeviceAndSwapChain was called without a swap chain, a device or a context");
 
@@ -619,7 +619,7 @@ namespace RenderGraph::Engine::Native
 		if (!state->immediate.Init(state->Rhi()))
 			Fail("the native device", "the context's timeline or descriptor heaps could not be made");
 
-		// Native mode never takes exclusive fullscreen.
+		// Native never takes exclusive fullscreen.
 		state->window = a_desc->OutputWindow;
 		logger::info("[Display] {}", Util::SystemInfo::WindowOutputOf(state->window, g_adapterLuid).Describe());
 		state->format = BackBufferFormat(a_desc->BufferDesc.Format);

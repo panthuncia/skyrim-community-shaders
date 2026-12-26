@@ -62,7 +62,7 @@ namespace DCLF::Features::ShadowMask::ShadowMaskDraws
 
 		/**
 		 * @brief The main depth's published id for a_view, whose stencil the focus masks read. The menu view draws after the upscale,
-		 * where native mode's main depth is the display pair's.
+		 * where the main depth is the display pair's.
 		 */
 		std::string MainDepthIdOf(View a_view)
 		{

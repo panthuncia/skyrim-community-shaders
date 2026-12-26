@@ -93,7 +93,7 @@ namespace RenderGraph::Engine::Tripwire
 		Options a_options = {}, ID3D11DepthStencilView* a_wrap = nullptr);
 	winrt::com_ptr<ID3D11UnorderedAccessView> CreateUnorderedAccessView(ID3D11Resource* a_resource, const D3D11_UNORDERED_ACCESS_VIEW_DESC& a_desc,
 		Options a_options = {}, ID3D11UnorderedAccessView* a_wrap = nullptr);
-	/** @brief Shader handles keep no bytecode: in graph mode nothing reads it, since the native pipelines are built from the HLSL sources. */
+	/** @brief Shader handles keep no bytecode: nothing reads it, since the native pipelines are built from the HLSL sources. */
 	winrt::com_ptr<ID3D11VertexShader> CreateVertexShader(Options a_options = {}, ID3D11VertexShader* a_wrap = nullptr);
 	winrt::com_ptr<ID3D11PixelShader> CreatePixelShader(Options a_options = {}, ID3D11PixelShader* a_wrap = nullptr);
 	winrt::com_ptr<ID3D11ComputeShader> CreateComputeShader(Options a_options = {}, ID3D11ComputeShader* a_wrap = nullptr);
@@ -200,7 +200,7 @@ namespace RenderGraph::Engine::Tripwire
 
 	/**
 	 * @brief The object a handle wraps without a reference, through any handles it wraps in turn. a_object itself when not a handle; for
-	 * a native handle, the innermost handle in native mode and null otherwise.
+	 * a native handle, the innermost handle.
 	 */
 	IUnknown* UnwrapObject(IUnknown* a_object);
 

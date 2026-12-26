@@ -3,7 +3,7 @@
 #include <string>
 
 /**
- * @brief The test command "foreignapi": native mode's D3D11 device and context as another plugin sees them, called from code outside
+ * @brief The test command "foreignapi": native's D3D11 device and context as another plugin sees them, called from code outside
  * CS and the game (Testing/ForeignCall.h).
  *
  * - Every kind of engine object, and every kind of object the plugin makes, answers GetDevice with the engine's device.

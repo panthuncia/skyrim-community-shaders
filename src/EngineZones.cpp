@@ -51,7 +51,7 @@ namespace EngineZones
 			Render,   // an engine render function itself: work CS must port
 			Helper,   // bookkeeping, setup and helpers around it
 			Producer,       // game-side work the frame's data comes from; counts as render until CS owns what it draws
-			MenuScene,      // a menu's UI3DSceneManager::Render: a producer, since CS draws that menu's scene in graph modes
+			MenuScene,      // a menu's UI3DSceneManager::Render: a producer, since CS draws that menu's scene
 			WaterProducer,  // a render call inside TESWaterSystem::Update that native records on the game thread (Native/WaterEffects.h)
 			Update          // a part of the game update the stall probe times (StallProbe.h); not a render call
 		};
@@ -568,7 +568,7 @@ namespace EngineZones
 
 		/**
 		 * @brief Whether a site's entries count as engine render calls. DrawInterface is a producer once CS's Scaleform renderer owns
-		 * every slot of the game's (native mode): it then draws nothing itself, it advances the menus and records the UI stream. The water
+		 * every slot of the game's: it then draws nothing itself, it advances the menus and records the UI stream. The water
 		 * update's reflection update and displacement are producers once native runs the update on the game thread: the reflection update
 		 * records its faces and the displacement is CS's port, so neither draws.
 		 */

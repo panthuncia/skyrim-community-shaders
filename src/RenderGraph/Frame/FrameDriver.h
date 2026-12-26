@@ -109,7 +109,7 @@ namespace RenderGraph::Frame::Driver
 		LostToBuild, // a build of the segment's graph took back its held ticket between two taps. What they wrote is dropped
 		InstanceNotDeclared,  // a step's hook fired more often in one segment run than the description declared instances of its client
 		NoPass,               // an engine effect step fired its data-only hook, and CS has no pass for that step at all
-		Refused,              // a client could not draw the engine's work at its hook (a Scaleform display the graph cannot draw), in native mode
+		Refused,              // a client could not draw the engine's work at its hook (a Scaleform display the graph cannot draw)
 		Untappable, // a step's client is not in the build its stage runs, and no build with it is coming
 		Starved,              // a staged build's recordings were asked for again and again: it would never switch in
 		Unbacked,             // GPU work reached an engine target the engine target set keeps without memory (Engine/Targets/EngineTargetSet.h)
@@ -119,12 +119,12 @@ namespace RenderGraph::Frame::Driver
 		OutsideAdoption,       // a version adopted or a build attached outside the frame's adoption point (BoundaryCheck.h)
 		ClientInputChanged,    // what a client's graphs are built for (main targets, main resources, shadow format) changed after it first drew
 		LateChange,            // a registration or structural build request made inside the frame, outside its adoption point (BoundaryCheck.h)
-		EngineDraw,            // an engine draw or dispatch reached the D3D11 context in graph mode (the flush latch withheld its state)
-		EngineWork,            // an engine clear, copy, map or query that graph mode has no place for reached the D3D11 context
+		EngineDraw,            // an engine draw or dispatch reached the D3D11 context (the flush latch withheld its state)
+		EngineWork,            // an engine clear, copy, map or query with no place in the graph reached the D3D11 context
 		Uncovered,             // an epoch the recipe has a fragment source cover was not covered while the source draws
 		SceneMismatch,         // a DCLF scene check found tracked state the scene does not match (a missed detach, a record naming a freed slot)
 		DrawInputs,            // a DCLF draw's inputs were incomplete (past its buffers, a frame buffer not filled, a frame texture not resolved)
-		OutsideLedgers,        // native mode: the immediate context ran work no graph pass or graph resource orders
+		OutsideLedgers,        // the immediate context ran work no graph pass or graph resource orders
 		UndeclaredAccess,      // development builds: CS handed a shader a raw index or ref of a resource no pass declared
 		Untaken,               // one-time work was due and the frame had no pass that took it (OneShot.h)
 		Count

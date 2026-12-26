@@ -2,11 +2,11 @@
 
 #include "RenderGraph/BufferRef.h"
 
-// The CPU-driven pipeline, an experiment beside the GPU one. Each snapshot makes per-view lists as fixed-size SoA batches.
+// The CPU-driven pipeline, beside the GPU-driven one: the default in interiors (Toggles::Pipeline::Auto). Each snapshot makes per-view lists as fixed-size SoA batches.
 // They are culled on the CPU every frame, then drawn with direct draws recorded into the epoch's command list.
 // This header is the contract between the batches, the cull, the recorder and the sites.
 //
-// It suspends two standing policies, only while dclf:pipeline=cpu: "DCLF owns all culling, on the GPU" and "No per-view lists".
+// It suspends two standing policies, only while it draws: "DCLF owns all culling, on the GPU" and "No per-view lists".
 // The GPU-driven graph also sends the forward family through this pipeline.
 
 #include "RenderGraph/Async/EventQueue.h"

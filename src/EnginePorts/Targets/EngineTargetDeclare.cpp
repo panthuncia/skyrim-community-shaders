@@ -160,11 +160,11 @@ namespace RenderGraph::Engine::Targets
 			PublishedResources::Publish(a_name, *a_twin);
 		}
 
-		/** @brief The display pair (DisplayColour, DisplayDepth), native mode only. */
+		/** @brief The display pair (DisplayColour, DisplayDepth). */
 		Frame::DeclaredTexture2D g_displayColour;
 		Frame::DeclaredTexture2D g_displayDepth;
 
-		/** @brief The local map's depth (LocalMapDepth), in both graph modes. */
+		/** @brief The local map's depth (LocalMapDepth). */
 		Frame::DeclaredTexture2D g_localMapDepth;
 
 		/** @brief a_shape at the display size. */

@@ -1,4 +1,4 @@
-// The engine functions ImageSpace detours in graph mode, and the check for other plugins' hooks on ImageSpace effects.
+// The engine functions ImageSpace detours, and the check for other plugins' hooks on ImageSpace effects.
 
 #include "EnginePorts/ImageSpace/Hooks.h"
 #include "Utils/EngineCalls.h"
@@ -177,7 +177,7 @@ namespace RenderGraph::Engine::ImageSpace
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
 
-		/** @brief A function the engine still calls in graph mode whose call must reach CS's hook, and its first bytes with CS's hook in place. */
+		/** @brief A function the engine still calls whose call must reach CS's hook, and its first bytes with CS's hook in place. */
 		struct HookedEntry
 		{
 			REL::RelocationID id;

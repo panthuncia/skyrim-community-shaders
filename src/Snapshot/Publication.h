@@ -151,7 +151,7 @@ namespace Snapshot
 	* @brief Whether this render frame breaks temporal histories (TAA and the upscalers, SSGI, water SSR, clouds): its snapshot
 	* carries a camera cut, a teleport, a load start or the first frame after a load, counting the events of the snapshots it
 	* replaced, and this is its first render. So a cut resets histories even when the snapshot that carried it was never
-	* rendered, and a repeat does not reset them again. Graph modes only. Render owner.
+	* rendered, and a repeat does not reset them again. Render owner.
 	*/
 	bool HistoryBreak();
 

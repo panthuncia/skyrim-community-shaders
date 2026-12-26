@@ -25,7 +25,7 @@ namespace org
 * with no wait. When this cannot make a texture the engine's own call runs.
 *
 * Releases come from any thread. The D3D11 texture and view hold the record until they are destroyed, then it goes to
-* ReleaseAfterD3D11, so the image outlives every use of it issued before the release.
+* ReleaseAfterGpu, so the image outlives every use of it issued before the release.
 */
 namespace RenderGraph::Engine::Textures
 {

@@ -86,7 +86,7 @@ namespace TextureStreaming::ORG
 			std::shared_ptr<org::memory::AllocatedResource> image;
 		};
 
-		/** @brief Handed to ReleaseAfterD3D11. Members go in reverse, descriptors then memory. */
+		/** @brief Handed to ReleaseAfterGpu. Members go in reverse, descriptors then memory. */
 		struct GpuParts
 		{
 			std::shared_ptr<org::memory::AllocatedResource> image;
@@ -312,10 +312,10 @@ namespace TextureStreaming::ORG
 			}
 			auto& runtime = RenderGraphRuntime::Get();
 			for (auto& parts : retired) {
-				// The D3D11 objects go first, so ReleaseAfterD3D11 counts from after their last use.
+				// The D3D11 objects go first, so ReleaseAfterGpu counts from after their last use.
 				parts.view = nullptr;
 				parts.d3d11 = nullptr;
-				runtime.ReleaseAfterD3D11(std::make_shared<GpuParts>(GpuParts{ std::move(parts.image), std::move(parts.texture) }));
+				runtime.ReleaseAfterGpu(std::make_shared<GpuParts>(GpuParts{ std::move(parts.image), std::move(parts.texture) }));
 			}
 		}
 	}
@@ -371,7 +371,7 @@ namespace TextureStreaming::ORG
 
 	void FrameTick()
 	{
-		// Off the render thread, made windows wait for the main thread's next frame. In the graph modes the loading loop runs this too.
+		// Off the render thread, made windows wait for the main thread's next frame. The loading loop runs this too.
 		if (!FrameAnchors::IsRenderOwner())
 			return;
 		auto& state = S();

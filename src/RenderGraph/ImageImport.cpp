@@ -65,7 +65,7 @@ namespace RenderGraph
 		{
 			if (!HomeLayoutOf(a_image.layout))
 				return {};
-			// In D3D12 native mode the description carries the ID3D12Resource where the VkImage goes. The import wraps that same
+			// On D3D12 the description carries the ID3D12Resource where the VkImage goes. The import wraps that same
 			// object, which its maker already named, so it is not renamed: debug-layer messages and captures name the texture
 			// itself, not its last importer.
 			if (Backend::IsD3D12()) {

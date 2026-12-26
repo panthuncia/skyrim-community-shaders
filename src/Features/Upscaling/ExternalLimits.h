@@ -5,7 +5,7 @@
  *
  * Renderer::End busy-waits to 1/61 s while bLockFramerate:Display is on, and SSE Display Tweaks replaces its Present call with
  * one that busy-waits to its FramerateLimit first. Both wait after the frame is recorded,
- * on CS's render thread in native mode and on the main thread otherwise, on top of Reflex's sleep before the frame. When Reflex
+ * on CS's render thread and on the main thread otherwise, on top of Reflex's sleep before the frame. When Reflex
  * paces, CS takes their limit as its own: bLockFramerate goes off, and Display Tweaks' limit joins Reflex's, so its own wait finds
  * the frame already late and returns at once. With native's render thread, Reflex does not take Display Tweaks' limit: the wait is
  * measured and moved to before the frame, with or without Reflex (EndWaitMover).

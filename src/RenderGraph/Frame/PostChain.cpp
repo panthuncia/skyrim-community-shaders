@@ -238,7 +238,7 @@ namespace RenderGraph::Frame::PostChain
 	{
 		/**
 		* @brief The first SAO level that draws with the contrast form: the first whose source is at most 16 high. Heights halve from the
-		* camera depth's adopted one, which native mode sizes by the render size (Targets::NativeCameraZExtent).
+		* camera depth's adopted one, which native sizes by the render size (Targets::NativeCameraZExtent).
 		*/
 		std::uint8_t SaoContrastLevel(std::uint32_t a_levels)
 		{

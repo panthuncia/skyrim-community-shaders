@@ -1,6 +1,6 @@
 #pragma once
 
-// The menu and loading screen composites as CS passes, in graph mode.
+// The menu and loading screen composites as CS passes.
 //
 // Outside the world chain the engine draws a few ImageSpace effects of its own:
 // - a menu's 3D scene runs the HDR effect and its tonemap into the framebuffer when its light scheme has an ImageSpace override,

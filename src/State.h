@@ -391,7 +391,7 @@ public:
 	};
 
 	/**
-	 * @brief This thread draws the main world pass now. Each thread has its own value: in native mode another plugin can send a scene
+	 * @brief This thread draws the main world pass now. Each thread has its own value: another plugin can send a scene
 	 * through the engine on the game thread while the render thread draws the world, and that scene is not the main world pass.
 	 */
 	static inline thread_local bool inWorld = false;

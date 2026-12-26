@@ -2,7 +2,7 @@
 
 #include "RenderGraph/BufferRef.h"
 
-// Shadow mask, in graph mode: the render graph draws the shadow masks.
+// Shadow mask: the render graph draws the shadow masks.
 // Each shadow-casting light is one BSUtilityShader screen-quad pass into kSHADOW_MASK: the world's at Main::RenderShadowMasks (AE 107141,
 // SE 100423) and a menu scene's at its render (AE 52728, SE 51856).
 // The driver and CS's menu scenes draw them at ShadowMaskPoints.cpp's points: the draws are computed from the shadow lights
@@ -165,7 +165,7 @@ namespace DCLF::Features::ShadowMask
 
 	/**
 	 * @brief Starts a capture's sun trace: sun.csv and one shot set into a_directory (made if missing). It replaces the switch's
-	 * trace until EndSunTrace. Nothing is written outside graph mode, where the world masks are not CS's. a_keep is let go once
+	 * trace until EndSunTrace. a_keep is let go once
 	 * nothing writes into the folder. Render thread.
 	 */
 	void BeginSunTrace(const std::filesystem::path& a_directory, std::shared_ptr<const void> a_keep);

@@ -447,7 +447,7 @@ namespace FrameAnchors
 			if (Covers(a_import->views, merged))
 				return;
 			const auto old = slot->CurrentResource();
-			// Native mode's graph-owned texture already has every view its bind flags allow. A new import would only duplicate it.
+			// A graph-owned texture already has every view its bind flags allow. A new import would only duplicate it.
 			if (dynamic_cast<const org::PixelBuffer*>(old.get())) {
 				static std::atomic<std::uint32_t> logged{ 0 };
 				if (LogImportLine(logged))
@@ -517,7 +517,7 @@ namespace FrameAnchors
 		{
 			if (a_import && !NamedElsewhere(a_state, a_import, {})) {
 				LetGoOfBacking(*a_import);
-				RenderGraphRuntime::Get().ReleaseAfterD3D11(std::move(a_import));
+				RenderGraphRuntime::Get().ReleaseAfterGpu(std::move(a_import));
 			}
 		}
 

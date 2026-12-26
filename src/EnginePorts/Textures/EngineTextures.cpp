@@ -163,7 +163,7 @@ namespace RenderGraph::Engine::Textures
 			const bool contents = a_info.initialData != nullptr;
 			a_texture = Native::WrapGraphTexture(graph, a_wrap, a_out, a_info.name.c_str(), contents ? Native::WrapFlags::DeferInitialize : Native::WrapFlags::None);
 			if (!a_texture)
-				return "native mode could not wrap the ORG texture";
+				return "native could not wrap the ORG texture";
 			if (contents) {
 				auto* host = RenderGraphRuntime::Get().Host();
 				const auto& uploads = host ? org::host::GetRuntime(*host).Uploads() : nullptr;

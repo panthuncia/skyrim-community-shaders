@@ -14,7 +14,7 @@ namespace org
 }
 
 /**
-* @brief The undeclared-access check, on in development builds in graph mode. A raw bindless index or buffer ref CS hands a shader
+* @brief The undeclared-access check, on in development builds. A raw bindless index or buffer ref CS hands a shader
 * for a resource the graph should track is an UndeclaredAccess tap error.
 *
 * A raw index bypasses the declarations, so the graph neither transitions the resource nor orders it after its writers.

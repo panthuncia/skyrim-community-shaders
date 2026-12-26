@@ -226,7 +226,7 @@ namespace SceneRenderer::Family
 		 * the display pair where the engine binds kMAIN or its depth.
 		 */
 		void AddAlias(std::string_view a_id, std::string_view a_target);
-		/** @brief Render thread, at setup. AddEngine(a_target), or in native mode, for the main depth, its display pair twin under its id. */
+		/** @brief Render thread, at setup. AddEngine(a_target), or for the main depth, its display pair twin under its id. */
 		void AddEngineAfterUpscale(RE::RENDER_TARGET_DEPTHSTENCIL a_target);
 
 		/** @brief Graph build. Declares a read of each registered listed id and returns them for Prepare to check. */

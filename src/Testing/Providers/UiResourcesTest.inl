@@ -76,7 +76,7 @@
 			const D3D11_SUBRESOURCE_DATA data{ pixels.data(), kSize * 4, 0 };
 			winrt::com_ptr<ID3D11Texture2D> pluginTexture;
 			{
-				// The engine device's create as another module calls it: native mode puts it on the side device.
+				// The engine device's create as another module calls it: native puts it on the side device.
 				const Tripwire::ForeignDraws::OuterCaller caller(plugin);
 				if (FAILED(device->CreateTexture2D(&desc, &data, pluginTexture.put())) || !pluginTexture) {
 					a_error = "the plugin texture could not be made";

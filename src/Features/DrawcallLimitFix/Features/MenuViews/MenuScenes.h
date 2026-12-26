@@ -3,7 +3,7 @@
 #include "RenderGraph/BufferRef.h"
 
 // Menu scenes: the local map (LocalMapRenderer::Render, SE 16094, AE 16335) with its fog of war, and
-// a menu model's shadow, depth and colour passes (UI3DSceneManager::Render, SE 51855, AE 52727). In graph mode CS computes every draw
+// a menu model's shadow, depth and colour passes (UI3DSceneManager::Render, SE 51855, AE 52727). CS computes every draw
 // from the scene graph, its lights and camera (MenuScenesNative.cpp). No engine render function runs, and a draw CS cannot compute is
 // left out and logged. An ORG pass at the EngineDraws anchor draws each batch in draw order (MenuScenesDraws.cpp). Programs are ORG builds of
 // Utility.hlsl, Lighting.hlsl, Effect.hlsl and Water.hlsl, with the world's CS features off.
@@ -699,7 +699,7 @@ namespace DCLF::Features::MenuViews::Scenes
 		 */
 		void RenderLocalMap(const void* a_renderer);
 		/**
-		 * @brief Native mode, LocalMapRenderer::Render for another plugin: the first half now, on the game thread. The copy goes to the
+		 * @brief LocalMapRenderer::Render for another plugin: the first half now, on the game thread. The copy goes to the
 		 * render thread in the next frame ticket (TicketPart::LocalMap) and is drawn once, at the start of a UI stage. Of several asked
 		 * for before that, the newest is drawn.
 		 */
@@ -805,8 +805,8 @@ namespace DCLF::Features::MenuViews::Scenes
 		bool Outside(const RE::NiBound& a_bound, const ShadowCameras::Planes& a_planes);
 
 		/**
-		 * @brief The main pass's membrane group (FUN_1414b3d50, after the opaque pass and the deferred composite, before the water) in both
-		 * graph modes: the membrane passes of the shader effects' targets (every ShaderReferenceEffect's attach root), computed as the menu
+		 * @brief The main pass's membrane group (FUN_1414b3d50, after the opaque pass and the deferred composite, before the
+		 * water): the membrane passes of the shader effects' targets (every ShaderReferenceEffect's attach root), computed as the menu
 		 * scenes' membranes are, into kMAIN with its depth. Render thread, at Deferred::WorldOpaqueEnd's end. A membrane CS cannot compute
 		 * is left out and logged once by reason.
 		 */

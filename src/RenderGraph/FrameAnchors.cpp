@@ -546,7 +546,7 @@ namespace FrameAnchors
 				textures->swap(retired.textures);
 				retired.any.store(false, std::memory_order_release);
 			}
-			RenderGraphRuntime::Get().ReleaseAfterD3D11(std::move(textures));
+			RenderGraphRuntime::Get().ReleaseAfterGpu(std::move(textures));
 		}
 
 		State& Anchors()

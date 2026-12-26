@@ -205,7 +205,7 @@ namespace SceneRenderer
 			// New main resources are made only before DCLF draws, so their graphs build like any other DCLF build.
 			ready = impl->Setup(capture, depthOnly);
 		} catch (const std::exception& e) {
-			// Graph mode has no engine fallback, so this stops the game.
+			// There is no engine fallback, so this stops the game.
 			::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("the main pass's graph resources could not be created: {}", e.what()));
 		}
 		if (!ready) {

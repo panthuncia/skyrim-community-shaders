@@ -13,7 +13,7 @@
 *   to CS's angles plus the look input read since (CameraLatencyFix/LateLook.h). Third person's yaw can be unlocked from the
 *   character's heading (a setting, and always with True Directional Movement, whose camera CS replaces).
 *
-* Native mode reads the mouse and gamepad on the input thread (Input/InputThread.h). Its mouse source is a setting: Raw Input (default)
+* Native reads the mouse and gamepad on the input thread (Input/InputThread.h). Its mouse source is a setting: Raw Input (default)
 * or the game's DirectInput mouse read by the thread at 1 kHz.
 */
 struct CameraLatencyFix : Feature

@@ -542,7 +542,7 @@ namespace TextureStreaming
 
 		/**
 		 * @brief A scheduled build. With graph windows the mips are staged here, and the window is made and installed on the render thread
-		 * (ORG::Queue). Before the graph is up and in plain D3D11 it is built on D3D11 at once.
+		 * (ORG::Queue). Before the graph is up it is built through the device at once.
 		 */
 		std::shared_ptr<PendingWindow> BuildAsync(const std::shared_ptr<Texture>& a_texture, std::uint32_t a_top)
 		{
@@ -757,7 +757,7 @@ namespace TextureStreaming
 			winrt::com_ptr<ID3D11ShaderResourceView> view;
 			// The shell has no storage.
 			if (!RenderGraph::Engine::Native::CreateStreamShell(entry->desc, texture.put(), view.put()))
-				return refuse("native mode could not make its shell", path);
+				return refuse("native could not make its shell", path);
 			entry->id = g_nextId.fetch_add(1, std::memory_order_relaxed);
 			if (FAILED(RenderGraph::Engine::Native::StreamEnableView(view.get(), OnGone, entry->id)))
 				return refuse("the device would not stream its shell", path);

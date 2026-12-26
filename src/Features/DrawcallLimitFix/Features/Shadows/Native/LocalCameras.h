@@ -1,7 +1,7 @@
 #pragma once
 
 // Ports of the per-light work CalculateActiveShadowCasterLights (AE 0x1414cc570, SE 0x1412e2f60) does for each shadow light, so
-// native mode can select the shadow lights itself. Each function is a drop-in for the engine function it names: same inputs, and the
+// CS can select the shadow lights itself. Each function is a drop-in for the engine function it names: same inputs, and the
 // same writes to the light, its cameras, accumulators, culling process and the engine's globals. Inside the light selection: the
 // native driver's game half for the world, a menu scene's render for its lights. The float math keeps the engine's operation order.
 

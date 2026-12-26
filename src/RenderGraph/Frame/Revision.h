@@ -228,7 +228,7 @@ namespace RenderGraph::Frame::Revision
 		std::function<void(std::uint64_t a_revision)> left;
 		// At each Begin, after the adoption point's revision work. May be empty.
 		std::function<void()> afterAdoption;
-		// Native mode, at a world frame's Begin, before the schedule is chosen. It may only stage builds. May be empty.
+		// At a world frame's Begin, before the schedule is chosen. It may only stage builds. May be empty.
 		std::function<void(std::uint64_t a_frame)> frameStart;
 		// Whether it draws the world in the frame Begin describes (Description::sceneDraws). May be empty.
 		std::function<bool()> drawsWorld;
@@ -249,7 +249,7 @@ namespace RenderGraph::Frame::Revision
 	*/
 	const char* FragmentSegmentLabel(std::uint32_t a_segment, bool a_inputs);
 
-	/** @brief Render owner. Native mode's frame start for every source (FragmentSource::frameStart). */
+	/** @brief Render owner. The frame start for every source (FragmentSource::frameStart). */
 	void FragmentFrameStart(std::uint64_t a_frame);
 
 	/** @brief Render owner. Whether any source draws the world in the frame Begin describes. */

@@ -877,7 +877,7 @@ namespace DCLF
 				IUnknown* object = structured ? static_cast<IUnknown*>(bufferResource.get()) : view;
 				if (!RenderGraphRuntime::Get().DescribeResource(object, info))
 					return Refused(a_entry, Reject::NotImage,
-						std::format("native mode could not describe its {}: {}", window ? "window" : "view", RenderGraph::Engine::Native::WhyNotDescribed(object)));
+						std::format("native could not describe its {}: {}", window ? "window" : "view", RenderGraph::Engine::Native::WhyNotDescribed(object)));
 				if (info.kind != (structured ? NativeResourceKind::Buffer : NativeResourceKind::Image))
 					return Refused(a_entry, Reject::NotImage, std::format("its view is {} but its GPU resource is kind {}", structured ? "a buffer's" : "an image's", static_cast<int>(info.kind)));
 			}

@@ -14,7 +14,7 @@
  * the interface stage's graph again and no other. The mip, slice, channel and range are the run's latch values. While the UI
  * asks for nothing the client has no registration and its image is one texel.
  *
- * Graph modes only. Render thread, all of it.
+ * Render thread, all of it.
  */
 namespace TextureViewer
 {

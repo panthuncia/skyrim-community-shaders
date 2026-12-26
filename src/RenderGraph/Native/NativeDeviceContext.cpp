@@ -1,4 +1,4 @@
-// The D3D11 device and immediate context as native mode emulates them: format and feature queries, Map and Unmap,
+// The D3D11 device and immediate context as native emulates them: format and feature queries, Map and Unmap,
 // UpdateSubresource, copies, GenerateMips, clears, queries and the annotation interface. Each operation runs as BasicRHI
 // commands through the immediate context (RunOp), through a graph resource's ledger when it has one.
 
@@ -167,7 +167,7 @@ namespace RenderGraph::Engine::Native
 		void Unknown(std::atomic_flag& a_logged, const char* a_operation, const void* a_object)
 		{
 			if (!a_logged.test_and_set())
-				logger::warn("[ORG native] {} on \"{}\", which native mode did not make; nothing happens (logged once)", a_operation,
+				logger::warn("[ORG native] {} on \"{}\", which native did not make; nothing happens (logged once)", a_operation,
 					a_object ? Tripwire::Describe(a_object).name : std::string("null"));
 		}
 
@@ -659,7 +659,7 @@ namespace RenderGraph::Engine::Native
 		}
 
 		/**
-		 * @brief A copy through RunOp, of one subresource or with a_all every shared one. a_recorded is false when native mode cannot
+		 * @brief A copy through RunOp, of one subresource or with a_all every shared one. a_recorded is false when native cannot
 		 * make that copy. Returns 0 when nothing was submitted.
 		 */
 		uint64_t CopyRhi(const std::string& a_label, const std::shared_ptr<NativeResource>& a_destination, const std::shared_ptr<NativeResource>& a_source, bool a_all,
@@ -984,7 +984,7 @@ namespace RenderGraph::Engine::Native
 			};
 			if (shape.dimension != D3D11_RESOURCE_DIMENSION_TEXTURE2D) {
 				static std::atomic_flag logged;
-				return refuse(logged, "native mode builds mip chains of 2D textures, arrays and cubes only");
+				return refuse(logged, "native builds mip chains of 2D textures, arrays and cubes only");
 			}
 			if (shape.blocks) {
 				static std::atomic_flag logged;
@@ -1210,7 +1210,7 @@ namespace RenderGraph::Engine::Native
 			NoteRun(a_operation, *record, routed);
 		}
 
-		/** @brief The context's ID3DUserDefinedAnnotation. Native mode has no D3D11 capture tool, so it records nothing. */
+		/** @brief The context's ID3DUserDefinedAnnotation. Native has no D3D11 capture tool, so it records nothing. */
 		class Annotation final : public ID3DUserDefinedAnnotation
 		{
 		public:
@@ -1647,7 +1647,7 @@ namespace RenderGraph::Engine::Native
 			if (!recorded) {
 				static std::atomic_flag logged;
 				if (!logged.test_and_set())
-					logger::warn("[ORG native] CopySubresourceRegion from \"{}\" to \"{}\" is not a copy native mode makes (logged once)", source->name, destination->name);
+					logger::warn("[ORG native] CopySubresourceRegion from \"{}\" to \"{}\" is not a copy native makes (logged once)", source->name, destination->name);
 			}
 		}
 
@@ -1703,7 +1703,7 @@ namespace RenderGraph::Engine::Native
 			if (!recorded) {
 				static std::atomic_flag logged;
 				if (!logged.test_and_set())
-					logger::warn("[ORG native] CopyResource from \"{}\" to \"{}\" is not a copy native mode makes (logged once)", source->name, destination->name);
+					logger::warn("[ORG native] CopyResource from \"{}\" to \"{}\" is not a copy native makes (logged once)", source->name, destination->name);
 			}
 		}
 

@@ -1814,7 +1814,7 @@ struct ORGFxRuntime::Impl
 		return effect;
 	}
 
-	/** @brief kMAIN at the display size: the tonemap is after the upscale, so in native mode it is the display pair's. At the adoption point. */
+	/** @brief kMAIN at the display size: the tonemap is after the upscale, so it is the display pair's. At the adoption point. */
 	static Res MainTarget()
 	{
 		namespace Targets = RenderGraph::Engine::Targets;

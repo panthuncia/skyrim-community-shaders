@@ -2,7 +2,7 @@
 
 #include "RenderGraph/BufferRef.h"
 
-// Blood splatter: the engine's screen blood, drawn by the render graph in the engine's place, in both graph modes.
+// Blood splatter: the engine's screen blood, drawn by the render graph in the engine's place.
 // The draws are made from ScreenSplatter's root and camera and a snapshot block; the engine's batch is not run.
 // An ORG pass at the EngineDraws anchor draws them with BloodSplatter.hlsl.
 // Programs are prebuilt and the client is made at setup, so the first hit never waits or rebuilds.

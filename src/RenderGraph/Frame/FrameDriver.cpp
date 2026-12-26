@@ -218,8 +218,8 @@ namespace RenderGraph::Frame::Driver
 	{
 		/**
 		* @brief Renderer::Begin (SE 75460, AE 77245), on whichever thread renders the frame, inside Renderer::Lock. Native's render
-		* thread runs StartRendererFrame without it and the engine's body only when it needs it (RenderThread). In the graph modes
-		* that thread owns rendering until another one begins a frame (Engine::LoadingScreen). Then the frame clock moves, so OnBegin
+		* thread runs StartRendererFrame without it and the engine's body only when it needs it (RenderThread).
+		* That thread owns rendering until another one begins a frame (Engine::LoadingScreen). Then the frame clock moves, so OnBegin
 		* reads the frame it starts. The thread that owns rendering adopts revisions (OnBegin).
 		* Every frame adopts a snapshot: its game update's, or a frame-only one published here (Snapshot::CaptureFrame).
 		*/
@@ -604,9 +604,9 @@ namespace RenderGraph::Frame::Driver
 		case TapError::LateChange:
 			return "a registration or structural build request came inside the frame, outside its adoption point";
 		case TapError::EngineDraw:
-			return "an engine draw reached the D3D11 context, which graph mode has no path for";
+			return "an engine draw reached the D3D11 context, which has no path for it";
 		case TapError::EngineWork:
-			return "engine work (a clear, copy, map or query) reached the D3D11 context, and graph mode has no place for it";
+			return "engine work (a clear, copy, map or query) reached the D3D11 context, which has no place for it";
 		case TapError::Uncovered:
 			return "work DCLF must draw was not drawn while DCLF draws";
 		case TapError::SceneMismatch:

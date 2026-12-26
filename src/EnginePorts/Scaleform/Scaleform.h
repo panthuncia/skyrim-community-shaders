@@ -56,7 +56,7 @@ namespace RenderGraph::Engine::Scaleform
 	bool InMapPreDisplay();
 
 	/**
-	 * @brief Install time. Native mode: a_draw runs on the render owner at the start of every UI point, before anything a display may
+	 * @brief Install time. a_draw runs on the render owner at the start of every UI point, before anything a display may
 	 * read is drawn there. a_mapMenu: the map menu is open or draws its map in this frame.
 	 */
 	void SetOffscreenDraw(void (*a_draw)(bool a_mapMenu));

@@ -3,8 +3,8 @@
 /**
  * @brief Bink video drawn by the render graph.
  *
- * Skyrim's Bink converts each frame on the CPU into BGRA 256x256 tiles, and the engine draws one quad per tile.
- * In graph mode a render-thread tick decodes into a staging buffer instead, and the Present anchor's epoch copies it into
+ * Skyrim's Bink converts each frame on the CPU into BGRA 256x256 tiles, and the engine would draw one quad per tile.
+ * A render-thread tick decodes into a staging buffer, and the Present anchor's epoch copies it into
  * one graph texture and draws the tiles. One client registered at Setup serves every movie, so a movie never rebuilds the graph.
  * Ticks on other threads keep the engine's path. A setup failure is fatal.
  */

@@ -186,7 +186,7 @@ namespace RenderGraph::Engine::ImageSpace
 				float nearZ = 0, farZ = 0, frustumX = 1, frustumY = 1;  // frustumX = 2 / (right - left), frustumY = 2 / (top - bottom)
 				std::uint32_t width = 0, height = 0;  // kMAIN
 				std::uint32_t levels = 0, engineLevels = 0;  // the levels the world draws (WorldSaoLevels), and the engine's count
-				std::uint32_t cameraWidth = 0, cameraHeight = 0;  // kSAO_CAMERAZ's, which native mode may scale up (NativeCameraZExtent)
+				std::uint32_t cameraWidth = 0, cameraHeight = 0;  // kSAO_CAMERAZ's, which native may scale up (NativeCameraZExtent)
 				bool contrastOn = false, half = false, temporal = false;
 				float power = 0, bias = 0, radius = 0, row3x = 0, row3z = 0, contrast = 0, cameraZw = 0;
 				float angle = 0;
@@ -226,7 +226,7 @@ namespace RenderGraph::Engine::ImageSpace
 				in.frustumX += in.frustumX;
 				in.frustumY = 1.0f / (camera.frustum.fTop - camera.frustum.fBottom);
 				in.frustumY += in.frustumY;
-				// The adopted shapes: in native mode the world's targets and the camera depth follow the render size.
+				// The adopted shapes: the world's targets and the camera depth follow the render size.
 				const auto shapes = Frame::Vars::Adopted(Frame::Vars::EngineTargetShapes());
 				const auto& main = shapes.colours[RE::RENDER_TARGET::kMAIN];
 				const auto& cameraDepth = shapes.colours[RE::RENDER_TARGET::kSAO_CAMERAZ];

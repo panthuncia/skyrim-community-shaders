@@ -964,7 +964,7 @@ float4 PSMain(float4 position : SV_Position) : SV_Target { return Source.Load(in
 			result.failed.clear();
 		}
 		if (!RenderGraph::Engine::Native::Active() || !Tripwire::EngineDevice() || !Tripwire::EngineContext()) {
-			Expect(false, "foreignapi", "it needs a native mode");
+			Expect(false, "foreignapi", "the native device or context is missing");
 		} else {
 			CheckEngineDevices();
 			CheckInterfaces();

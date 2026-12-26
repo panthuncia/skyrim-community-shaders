@@ -1540,7 +1540,7 @@ void PerformanceOverlay::UpdateMetrics()
 	state.updateTimeHistory.Resize(settings.FrameHistorySize);
 	state.inputRateHistory.Resize(settings.FrameHistorySize);
 
-	// The present intervals: stamped where each frame was handed to the swap chain (FrameTiming), which in native mode is the
+	// The present intervals: stamped where each frame was handed to the swap chain (FrameTiming). That is the
 	// submission thread, not this one. This thread's own loop can run unevenly while the presents stay even, and the reverse.
 	FrameTiming::RegisterThread(FrameTiming::Thread::Render);
 

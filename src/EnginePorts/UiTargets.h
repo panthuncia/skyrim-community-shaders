@@ -10,11 +10,11 @@ namespace RenderGraph::Frame
 }
 
 /**
-* @brief Where the interface draws, in graph mode.
+* @brief Where the interface draws.
 *
 * Scaleform, Bink and the ImGui overlay draw into uiTarget by its slot. That is HDR Display's UI texture while HDR is on, which
 * the HDR composite reads, and else the back buffer. The back buffer is kFRAMEBUFFER's slot, which the present copies into the
-* swap chain. HDR Display no longer points kFRAMEBUFFER's fields at its UI texture in graph mode, so nobody undoes that swap.
+* swap chain. HDR Display leaves kFRAMEBUFFER's fields alone.
 *
 * The menus' models and their ImageSpace steps draw there too. Anything drawn into the back buffer itself while HDR is on is lost,
 * as the HDR composite writes all of it. The composite is ui.rgb + scene * (1 - ui.a), so what draws into hdrUi also writes in the
@@ -53,7 +53,7 @@ namespace RenderGraph::Engine::UiTargets
 
 	/**
 	* @brief kFRAMEBUFFER's texture field once it holds a CS slot: a tripwire handle that follows the slot's adopted version.
-	* Null before the engine target set took the back buffer, and outside graph mode. For D3D11 copies into the back buffer.
+	* Null before the engine target set took the back buffer. For D3D11 copies into the back buffer.
 	*/
 	ID3D11Texture2D* BackBufferTexture();
 }

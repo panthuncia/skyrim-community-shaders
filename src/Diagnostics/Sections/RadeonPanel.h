@@ -30,7 +30,7 @@ namespace Diagnostics::Sections::Radeon
 	constexpr bool IsProfile(Mode a_mode) { return a_mode == Mode::Profile || a_mode == Mode::ProfileTraced; }
 
 	/**
-	 * @brief SKSEPlugin_Load, after the graphics API is chosen and before DXVK loads: reads the setting and, unless it is Off, starts
+	 * @brief SKSEPlugin_Load, after the graphics API is chosen and before the device is made: reads the setting and, unless it is Off, starts
 	 * the tool when this machine has an AMD display adapter (or none can be named) and waits for it to listen. Main thread.
 	 */
 	void Launch();

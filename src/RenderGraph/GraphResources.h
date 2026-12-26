@@ -191,7 +191,7 @@ namespace GraphResources
 		/** @brief The ORG resource's name, "Feature::Name". */
 		const std::string& Name() const { return name; }
 
-		/** @brief The graph resource passes declare. Null only with the graph off: graph mode stops the game when a twin cannot be made. */
+		/** @brief The graph resource passes declare. Null only while the graph does not run: a twin that cannot be made stops the game. */
 		const std::shared_ptr<org::Resource>& Graph() const { return graph; }
 
 		/** @brief The slot a versioned texture's passes declare, the same across its versions. Null otherwise. */
@@ -233,7 +233,7 @@ namespace GraphResources
 
 		explicit operator bool() const { return graph != nullptr; }
 
-		/** @brief Releases the D3D11 export, then the graph resource once D3D11's last use is done (ReleaseAfterD3D11). */
+		/** @brief Releases the D3D11 export, then the graph resource once the GPU is done with it (ReleaseAfterGpu). */
 		void Reset();
 
 		/** @brief A token that expires when the twin is destroyed, for holders of a pointer to it. */

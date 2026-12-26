@@ -361,7 +361,7 @@ namespace RenderGraph::Engine::ImageSpace
 			a_build.width = main.width;
 			a_build.height = main.height;
 			a_build.saoLevels = a_key.saoLevels;
-			// The contrast level is by the camera depth's height, which native mode sizes by NativeCameraZExtent.
+			// The contrast level is by the camera depth's height, which native sizes by NativeCameraZExtent.
 			a_build.contrastLevel = ContrastLevel(a_build.saoLevels, RevisionShapeOf(*ProgramInputs(), RE::RENDER_TARGET::kSAO_CAMERAZ));
 			MakeTransient(world.ssrMask, RE::RENDER_TARGET::kNORMAL_TAAMASK_SSRMASK_DOWNSAMPLED, "ImageSpace::SSRMaskDownsampled");
 			if (a_key.sao)
@@ -509,7 +509,7 @@ namespace RenderGraph::Engine::ImageSpace
 		if (!a_out.transient)
 			RenderGraph::Fatal("ImageSpace", fmt::format("the texture {} could not be made", a_name));
 		a_out.texture = a_out.transient.get();
-		// The engine target may have no memory in native mode, so the format comes from its description, not an import.
+		// The engine target may have no memory, so the format comes from its description, not an import.
 		a_out.format = rhi::helpers::ToRHI(a_desc.Format);
 		a_out.width = a_desc.Width;
 		a_out.height = a_desc.Height;

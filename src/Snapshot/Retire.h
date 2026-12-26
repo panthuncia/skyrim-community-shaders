@@ -34,7 +34,7 @@ namespace RE
 *   tripwire handle's resource goes through ServiceRetired), so the render side drains it at its frame start. This keeps a
 *   loading screen's streams, rendered on the serving thread while the main thread loads, from piling up until the load ends.
 *
-* An entry waits for the GPU to finish the render frame it names (RenderGraph::FrameClock::GpuCompleted, in graph mode), so
+* An entry waits for the GPU to finish the render frame it names (RenderGraph::FrameClock::GpuCompleted), so
 * references the GPU work may still read stay valid. Frame 0 means nothing rendered it: it retires at the next drain.
 *
 * The queues are never cleaned up at the process's end: nothing may release engine objects while the process is torn down.

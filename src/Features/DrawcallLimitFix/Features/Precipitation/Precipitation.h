@@ -2,7 +2,7 @@
 
 #include "RenderGraph/BufferRef.h"
 
-// Precipitation, in graph mode: the render graph draws the rain and snow (BSParticleShader's ENVCUBE techniques) with CS's Particle.hlsl.
+// Precipitation: the render graph draws the rain and snow (BSParticleShader's ENVCUBE techniques) with CS's Particle.hlsl.
 // A shader effect's particle shader geometry (the Particle techniques) is a DCLF scene object (Features/ParticleShader).
 // The game half takes the precipitation geometry into the frame ticket, and the render half computes each pass's constants and draws
 // them through the family's client after the forward epoch (PrecipitationNative.cpp).

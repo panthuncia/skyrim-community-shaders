@@ -640,7 +640,7 @@ namespace SceneRenderer
 			ticketsUnpaired.fetch_add(1, std::memory_order_relaxed);
 		occlusionWanted = occlusionDrawn = occlusionTaken = occlusionAsked = 0;
 		// An extension added or removed last frame is built here, before anything decides what the frame's recordings cover.
-		// In native mode with segments this already ran at Renderer::Begin, and no build may attach after that.
+		// With segments this already ran at Renderer::Begin, and no build may attach after that.
 		if (s_buildPointFrame != RenderGraph::Frame::Driver::Current().frame)
 			IndirectDraws::Get().BuildPoint();
 		auto& view = Scene::FrameView::Get();

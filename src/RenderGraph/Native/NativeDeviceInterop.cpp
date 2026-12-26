@@ -433,7 +433,7 @@ namespace RenderGraph::Engine::Native
 		if (!record) {
 			// Its vtable's module says whose object it is: another D3D11 device's, or a plugin's wrapper.
 			if (!Tripwire::IsHandle(a_object))
-				return fmt::format("native mode did not make it (an object of {})", CodeCheck::ModuleName(*reinterpret_cast<const std::uintptr_t*>(a_object)));
+				return fmt::format("native did not make it (an object of {})", CodeCheck::ModuleName(*reinterpret_cast<const std::uintptr_t*>(a_object)));
 			return fmt::format("its handle \"{}\" {}", Tripwire::Describe(a_object).name,
 				Tripwire::OwnerOf(a_object) ? "has an owner that is not a live native resource" : "has no native resource behind it");
 		}
@@ -501,7 +501,7 @@ namespace RenderGraph::Engine::Native
 	bool CanWrapGraphTexture(DXGI_FORMAT a_format, UINT a_bindFlags, std::string& a_why)
 	{
 		if (!g_device) {
-			a_why = "native mode is not active";
+			a_why = "native is not active";
 			return false;
 		}
 		const rhi::Format format = rhi::helpers::ToRHI(ResolveTypeless(a_format, a_bindFlags));

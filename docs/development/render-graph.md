@@ -163,7 +163,7 @@ changes. Constants have no resource: they are latch data or push constants.
   next frame. `Persistent` lives until its owner drops it.
 - **Exports.** `Export` adds D3D11 views of the same memory, for code that still takes an `ID3D11ShaderResourceView*`. An exported resource never
   shares memory, because the graph cannot see that code's use.
-- **Release.** The memory goes through `RenderGraphRuntime::ReleaseAfterD3D11`, which holds it until the GPU has finished everything submitted so far.
+- **Release.** The memory goes through `RenderGraphRuntime::ReleaseAfterGpu`, which holds it until the GPU has finished everything submitted so far.
 - **Names** are `Feature::Name`. ORG reads the `::` as namespaces, and captures show them.
 
 ### Publishing a graph resource to other epochs
@@ -338,7 +338,7 @@ lines name code that still expects a real D3D11 device. `CS_ORG_TRIPWIRE_LOG=1` 
 
 - A wrapping handle has another object behind it and forwards calls to it. The device, context and swap chain wrap nothing; native mode answers them.
 - `Tripwire::GraphResourceOf(pointer)` gives the ORG resource behind a handle.
-- The last release can come from any thread. The ORG resource goes through `ReleaseAfterD3D11`, so the memory outlives the GPU's use.
+- The last release can come from any thread. The ORG resource goes through `ReleaseAfterGpu`, so the memory outlives the GPU's use.
 - Never give a handle to another D3D11 device, such as the one for other plugins' overlays. It takes the object for one of its own class and crashes.
 
 `tools/generate-tripwire-interfaces.py` makes the method lists (`TripwireInterfaces.inl`) from the Windows SDK's headers. A list that does not match

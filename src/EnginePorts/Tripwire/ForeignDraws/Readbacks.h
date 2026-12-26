@@ -1,6 +1,6 @@
 #pragma once
 
-// Native mode: staging resources another plugin copies into from its recorded lists (ForeignDraws). Such a copy runs at a later
+// Staging resources another plugin copies into from its recorded lists (ForeignDraws). Such a copy runs at a later
 // present, on the render thread, so a map that waits for it could wait for a present that waits for the plugin. The plugin's reads
 // are answered without waiting instead. When a list with such a copy ran, the staging resource is copied into one of three of CS's
 // own, and a read maps the newest of those the GPU has finished.

@@ -23,7 +23,7 @@ namespace org
 * object. Who reads the bytes holds the range Resolve gives.
 * Another plugin's own vertex or index buffer gets a copy in the pool, so a mesh that plugin gave its buffer to can be drawn. One the
 * plugin keeps writing is followed (PluginGeometry.h).
-* The dynamic ring is an ORG upload ring of persistently mapped chunks. A full chunk is retired through ReleaseAfterD3D11
+* The dynamic ring is an ORG upload ring of persistently mapped chunks. A full chunk is retired through ReleaseAfterGpu
 * instead of the engine's event query, so nothing spins. Each chunk is a version of one late-bound buffer, and every pass
 * that reads the ring declares it. Buffers made before the graph runs stay D3D11. A failure once it runs is fatal.
 */
@@ -50,7 +50,7 @@ namespace RenderGraph::Engine::Buffers
 	/** @brief Direct::contents of a static geometry buffer, 0 for any other. a_buffer must stay alive during the call. Any thread. */
 	std::uint64_t ContentsOf(ID3D11Buffer* a_buffer);
 
-	/** @brief Nullopt for a plain D3D11 buffer or outside graph mode. a_buffer must stay alive during the call. Any thread. */
+	/** @brief Nullopt for a buffer that is not a handle. a_buffer must stay alive during the call. Any thread. */
 	std::optional<Direct> Resolve(ID3D11Buffer* a_buffer);
 
 	/**

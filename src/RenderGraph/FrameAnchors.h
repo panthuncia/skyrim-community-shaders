@@ -159,9 +159,9 @@ namespace FrameAnchors
 		DepthDone,           // Main::RenderDepth returned (Terrain Blending's depth hook), before the features' Prepass
 		Prepass,             // the main pass's first opaque batch, after the features' Prepass (Deferred::PrepassPasses)
 		Sky,                 // the main pass's sky batch (Drawcall Limit Fix's sky family), after the opaque groups, before the decals
-		DeferredPasses,      // the opaque pass done, after the final depth copy, before the D3D11 SSGI, SSS and composite
-		DeferredComposite,   // after the D3D11 SSGI, SSS and cubemap update, where the deferred composite runs
-		PostComposite,       // the end of the deferred passes, after the composite (D3D11 or ORG), where Effects11's rays run
+		DeferredPasses,      // the opaque pass done, after the final depth copy, before SSGI, SSS and the composite
+		DeferredComposite,   // after SSGI, SSS and the cubemap update, where the deferred composite runs
+		PostComposite,       // the end of the deferred passes, after the composite, where Effects11's rays run
 		PostProcessing,      // Upscaling::AroundEndOfFrame, before the upscaler
 		Upscale,             // Upscaling::AroundEndOfFrame: the upscaler's evaluate and the display pair, before the end-of-frame effects
 		Tonemap,             // the ImageSpace HDR tonemap's render, before Effects11 and Post Processing replace or follow it
@@ -186,7 +186,7 @@ namespace FrameAnchors
 		EngineQueries,
 		// Appended. Volumetric Lighting's GPU work, once a frame where the engine's VL blur would dispatch.
 		VolumetricLighting,
-		// Appended, native mode only. The engine's copy of kMAIN into "kMAIN Copy", once or twice a frame.
+		// Appended. The engine's copy of kMAIN into "kMAIN Copy", once or twice a frame.
 		EngineCopy,
 		Count
 	};
@@ -199,7 +199,7 @@ namespace FrameAnchors
 		Render,
 	};
 
-	/** @brief The queue a pass prefers. By default compute and copy run on graphics, beside the D3D11 work around them. */
+	/** @brief The queue a pass prefers. By default compute and copy run on graphics. */
 	enum class PassQueue : std::uint8_t
 	{
 		Default,
@@ -379,7 +379,7 @@ namespace FrameAnchors
 		ID3D11RenderTargetView* rtv = nullptr;
 		const RE::BSGraphics::DepthStencilData* depth = nullptr;  // a depth target outside the engine's table: its texture and views
 		const org::TextureDescription* views = nullptr;           // exactly these views, for targets like Scaleform's and ImGui's
-		// Loaded once from a file and only read after, such as a noise or LUT texture. Native mode makes it one untracked graph
+		// Loaded once from a file and only read after, such as a noise or LUT texture. CS makes it one untracked graph
 		// resource that passes may only read; elsewhere it imports like any other.
 		bool immutable = false;
 	};
@@ -432,7 +432,7 @@ namespace FrameAnchors
 	bool HeldByStage(Anchor a_anchor);
 
 	/**
-	* @brief CS stage a_segment's state now. Native mode, render owner. Reason None while its window is open, Absent while it is
+	* @brief CS stage a_segment's state now. Render owner. Reason None while its window is open, Absent while it is
 	* declared in this frame with no schedule yet (its work lags), NoStage otherwise. The stage is set for None and Absent.
 	*/
 	Placement Stage(std::uint32_t a_segment);

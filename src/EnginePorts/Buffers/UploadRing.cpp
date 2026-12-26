@@ -62,7 +62,7 @@ namespace RenderGraph::Engine::Buffers
 				std::scoped_lock free(freeMutex);
 				freeChunks.push_back(const_cast<Chunk*>(static_cast<const Chunk*>(a_retired)));
 			});
-			runtime.ReleaseAfterD3D11(std::move(token));
+			runtime.ReleaseAfterGpu(std::move(token));
 			return true;
 		});
 	}

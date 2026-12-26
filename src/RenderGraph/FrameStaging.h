@@ -20,7 +20,7 @@ namespace RenderGraph
 	 * It is not zeroed. It goes back to the arena when its last holder lets it go, which must be the recording that reads it
 	 * (`a_recording.Retain(frame)`), so it comes back once the GPU is done with it. A steady frame reuses the freed chunks.
 	 * a_memory places the chunk in the arena's memory or in host memory (org::FrameArena::OversizeMemory).
-	 * Fatal, naming a_area, when it cannot be made. Any thread, in graph mode.
+	 * Fatal, naming a_area, when it cannot be made. Any thread.
 	 *
 	 * A region may be new memory. Acquire it before submitting any batch that reads it: a batch already submitted, waiting on a
 	 * CPU signal, cannot read memory made after its submission (org::FrameArena).
@@ -32,7 +32,7 @@ namespace RenderGraph
 	 * @brief Makes empty staging chunks for regions of a_bytes ahead, off the thread that will ask for them: on a background worker,
 	 * until a_count empty ones are there (org::FrameArena::PrewarmEmpty). The driver allocations run there instead of in the later
 	 * AcquireStaging. The chunks are not reserved: the arena keeps or frees them as any empty chunk. False when nothing was posted (no
-	 * runtime, or the executor refused). Any thread, in graph mode.
+	 * runtime, or the executor refused). Any thread.
 	 */
 	bool PrewarmStaging(std::string_view a_area, std::uint64_t a_bytes, std::uint32_t a_count,
 		org::FrameArena::OversizeMemory a_memory = org::FrameArena::OversizeMemory::Arena);
