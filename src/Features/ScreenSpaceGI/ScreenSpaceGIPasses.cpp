@@ -123,13 +123,10 @@ namespace
 		static ProgramConfig Of(const Config& a_config) { return { a_config.resolutionMode, a_config.temporal, a_config.gi, a_config.specular }; }
 	};
 
-	/**
-	* @brief A step's own defines. SSGI_INTERNAL_SIZE: the internal-size content is in textures of
-	* InternalSize. The common defines are added at setup (ResolveDefines).
-	*/
+	/** @brief A step's own defines. The common defines are added at setup (ResolveDefines). */
 	std::vector<std::pair<std::string, std::string>> StepDefines(Step a_step, const ProgramConfig& a_config)
 	{
-		std::vector<std::pair<std::string, std::string>> defines{ { "SSGI_INTERNAL_SIZE", "" } };
+		std::vector<std::pair<std::string, std::string>> defines;
 		if (a_step == kPrefilterDepths)
 			defines.emplace_back("LINEAR_FILTER", "");
 		if (a_config.resolutionMode == 1)

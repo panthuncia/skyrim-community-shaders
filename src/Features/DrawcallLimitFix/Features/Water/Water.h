@@ -100,7 +100,7 @@ namespace DCLF::Features::Water
 	/** @brief The rows of each engine constant group the latch takes (Water.hlsl's packoffsets). */
 	inline constexpr std::array<std::uint32_t, 6> kGroupRows{ 1, 6, 14, 5, 14, 22 };  // VS b0, b1, b2, PS b0, b1, b2
 
-	/** @brief WaterOrgDraw in Water.hlsl, 1152 bytes. */
+	/** @brief WaterOrgDraw in Water.hlsl, 1232 bytes. */
 	struct DrawConstants
 	{
 		float vsTechnique[1][4];
@@ -110,19 +110,16 @@ namespace DCLF::Features::Water
 		float psMaterial[14][4];
 		float psGeometry[22][4];
 		std::uint32_t descriptors[4];  // CS's permutation block: vertex, pixel, extra, extra feature
-		float effectRadius;
 		std::uint32_t vertexStride;
 		std::uint32_t firstIndex;
-		std::uint32_t padding;
+		std::uint32_t vertexLayout[2];
 		std::uint32_t textures[kMaterialSlots];
 		std::uint32_t samplers[kMaterialSlots];
 		RenderGraph::BufferRef vertexRef;  // the vertex buffer view ref the vertex stage pulls through
 		RenderGraph::BufferRef indexRef;   // the index buffer's
-		std::uint32_t vertexLayout[2];
-		std::uint32_t padding2[2];
 		Integrations::PhysicalSky::LatchedHandles physSky;  // the run's, the same for every draw
 	};
-	static_assert(sizeof(DrawConstants) == 1248, "WaterOrgDraw's layout");
+	static_assert(sizeof(DrawConstants) == 1232, "WaterOrgDraw's layout");
 
 	/** @brief Light Limit Fix's PS b3 (StrictLightDataValues), 1232 bytes. */
 	inline constexpr std::size_t kStrictLightBytes = 1232;
@@ -137,7 +134,7 @@ namespace DCLF::Features::Water
 		std::byte strictLights[kStrictLightBytes];
 		std::byte directionalShadow[kDirectionalShadowBytes];
 	};
-	static_assert(sizeof(DrawLatch) == 2832 && sizeof(DrawLatch) % 16 == 0, "a draw's latch region keeps 16-byte rows");
+	static_assert(sizeof(DrawLatch) == 2816 && sizeof(DrawLatch) % 16 == 0, "a draw's latch region keeps 16-byte rows");
 
 	struct Draw
 	{
