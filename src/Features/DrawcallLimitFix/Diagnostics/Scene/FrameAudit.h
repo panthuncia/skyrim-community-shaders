@@ -1,8 +1,12 @@
 #pragma once
 
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
-#include <filesystem>
 #include <string>
+
+namespace SceneRenderer
+{
+	struct SceneTables;
+}
 
 namespace DCLF::Diagnostics
 {
@@ -34,10 +38,10 @@ namespace DCLF::Diagnostics
 	std::string AuditDrawnValues();
 
 	/**
-	 * @brief Render thread, diagnostics. Writes the installed tables' object slots to a_path, a line each: the slot, its flags, its
+	 * @brief Main thread, diagnostics: it reads the objects' names, parents and places from the engine. a_tables keeps the objects alive.
+	 * The tables' object slots, a line each: the slot, its flags, its
 	 * geometry and parent, its bound and world place, its bone block, its name with its ancestors', its vertex layout (the tables'
 	 * and the engine's), its shadow technique, geometry type and position stream row. A capture's shadow shots name objects by slot.
-	 * False when the file cannot be written.
 	 */
-	bool WriteSlotTable(const std::filesystem::path& a_path);
+	std::string SlotTableText(const SceneTables& a_tables);
 }

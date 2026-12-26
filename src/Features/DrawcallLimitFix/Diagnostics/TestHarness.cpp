@@ -6,6 +6,7 @@
 #include "SceneRenderer/Settings/Toggles.h"
 #include "Snapshot/EngineReads.h"
 #include "Testing/Testing.h"
+#include "Utils/FileSystem.h"
 #include "Utils/Zones.h"
 
 #include "CSEditor/EditorWindow.h"
@@ -310,8 +311,11 @@ namespace DCLF
 			// "dclf:slot-table=<name>" writes the object slots by name into the run folder, as a capture's slots.txt.
 			if (command.rfind("dclf:slot-table=", 0) == 0) {
 				const auto path = ::Testing::RunDirectory() / (command.substr(16) + ".txt");
-				if (!Diagnostics::WriteSlotTable(path))
-					a_error = fmt::format("{}: could not write {}", command, path.string());
+				if (auto* tasks = SKSE::GetTaskInterface())
+					tasks->AddTask([path, tables = Scene::FrameView::Get().AcceptedTables()] {
+						if (!tables || !Util::FileHelpers::WriteFileAtomically(path, Diagnostics::SlotTableText(*tables), "slot table"))
+							logger::error("[DCLF] slot table: could not write {}", path.string());
+					});
 				return true;
 			}
 			// "dclf:sun-reuse=0|1" draws the far sun cascades every frame, or reuses their maps (Features/Shadows/Native/SunReuse.h).
