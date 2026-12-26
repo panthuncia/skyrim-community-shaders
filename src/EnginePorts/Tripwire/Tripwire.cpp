@@ -1587,17 +1587,6 @@ namespace RenderGraph::Engine::Tripwire
 		RetargetAs<UnorderedAccessViewHandle>(a_handle, std::move(a_target));
 	}
 
-	void MarkEngineBindingsDirty()
-	{
-		if (!CS_ENGINE_READ(ShadowState, RecordTime, globals::game::shadowState))
-			return;
-		auto& state = CS_ENGINE_READ(ShadowState, RecordTime, globals::game::shadowState)->GetRuntimeData();
-		state.stateUpdateFlags.set(RE::BSGraphics::ShaderFlags::DIRTY_RENDERTARGET, RE::BSGraphics::ShaderFlags::DIRTY_VIEWPORT);
-		state.PSResourceModifiedBits = 0xFFFF;
-		state.CSResourceModifiedBits = 0xFFFF;
-		state.CSUAVModifiedBits = 0xFF;
-	}
-
 	std::vector<std::shared_ptr<const void>> TakeRetired()
 	{
 		auto& retired = GetRetired();

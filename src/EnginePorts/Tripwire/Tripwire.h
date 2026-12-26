@@ -144,13 +144,6 @@ namespace RenderGraph::Engine::Tripwire
 	/** @brief Whether the handle has nothing behind it. The context drops work that passes one. Any thread. */
 	bool IsUnbacked(const void* a_object);
 
-	/**
-	 * @brief After retargeting engine field handles: the engine's shadow state caches bound objects by pointer and skips a bind
-	 * whose pointer did not change, so every render target, viewport, shader resource and UAV bind is marked dirty. The engine's
-	 * next flush binds the new objects. Not ClearState, which would drop CS's own bindings too. Render owner, at the adoption point.
-	 */
-	void MarkEngineBindingsDirty();
-
 	/** @brief Pairs a device handle with a context handle so each answers the other. Call once, before either is handed out. */
 	bool PairDeviceAndContext(ID3D11Device* a_device, ID3D11DeviceContext* a_context);
 
