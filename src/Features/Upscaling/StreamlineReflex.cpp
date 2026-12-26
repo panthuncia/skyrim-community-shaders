@@ -101,7 +101,7 @@ static void LogReflexReport()
 		frames, ms(gpuActive), ms(gpuFrame), ms(simToSubmitEnd), ms(submitToPresent), ms(gpuStartLag), ms(submitEndToGpuEnd), ms(simToGpuEnd));
 }
 
-void Streamline::UpdateReflex(bool a_enable, bool a_boost, uint32_t a_frameLimitUs)
+void Streamline::UpdateReflex(bool a_enable, bool a_boost, bool a_useMarkers, uint32_t a_frameLimitUs)
 {
 	if (globals::features::upscaling.settings.frameGeneration || g_dlssgCurrentlyLoaded.load(std::memory_order_acquire) ||
 		g_fsrfgCurrentlyLoaded.load(std::memory_order_acquire))
@@ -114,19 +114,23 @@ void Streamline::UpdateReflex(bool a_enable, bool a_boost, uint32_t a_frameLimit
 	                            a_boost   ? sl::ReflexMode::eLowLatencyWithBoost :
 	                                        sl::ReflexMode::eLowLatency;
 
-	if (!g_sl.reflexCacheValid || g_sl.reflexCachedMode != mode || g_sl.reflexCachedFrameLimitUs != a_frameLimitUs) {
+	// Without the PCL plugin there are no markers to pace from.
+	const bool markers = a_enable && a_useMarkers && g_sl.slPCLSetMarker;
+	if (!g_sl.reflexCacheValid || g_sl.reflexCachedMode != mode || g_sl.reflexCachedFrameLimitUs != a_frameLimitUs || g_sl.reflexCachedMarkers != markers) {
 		sl::ReflexOptions options{};
 		options.mode = mode;
 		options.frameLimitUs = a_frameLimitUs;
+		options.useMarkersToOptimize = markers;
 		const sl::Result reflexRes = g_sl.slReflexSetOptions(options);
 		if (reflexRes == sl::Result::eOk) {
 			g_sl.reflexCachedMode = mode;
 			g_sl.reflexCachedFrameLimitUs = a_frameLimitUs;
+			g_sl.reflexCachedMarkers = markers;
 			g_sl.reflexCacheValid = true;
-			logger::info("[Streamline] Reflex mode={} frameLimitUs={}",
+			logger::info("[Streamline] Reflex mode={} frameLimitUs={} markers={}",
 				mode == sl::ReflexMode::eOff ? "off" :
 				mode == sl::ReflexMode::eLowLatencyWithBoost ? "low-latency+boost" : "low-latency",
-				a_frameLimitUs);
+				a_frameLimitUs, markers);
 		} else {
 			logger::warn("[Streamline] slReflexSetOptions failed (result {})", static_cast<int>(reflexRes));
 		}

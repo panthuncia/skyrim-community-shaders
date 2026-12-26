@@ -84,6 +84,7 @@ namespace StreamlineDetail
 		bool reflexCacheValid = false;
 		sl::ReflexMode reflexCachedMode = sl::ReflexMode::eOff;
 		uint32_t reflexCachedFrameLimitUs = 0;
+		bool reflexCachedMarkers = false;
 
 		bool dlssgModeCached = false;
 		bool dlssgModeOn = false;

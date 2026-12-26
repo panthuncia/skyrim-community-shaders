@@ -107,8 +107,8 @@ public:
 
 	void CaptureFSRFrameGenState();
 
-	/** @brief Updates Reflex and its optional frame-limit interval in microseconds. */
-	void UpdateReflex(bool a_enable, bool a_boost, uint32_t a_frameLimitUs = 0);
+	/** @brief Updates Reflex and its optional frame-limit interval in microseconds. a_useMarkers: it paces from the PCL markers. */
+	void UpdateReflex(bool a_enable, bool a_boost, bool a_useMarkers, uint32_t a_frameLimitUs = 0);
 
 	enum class PclMarker : uint32_t
 	{

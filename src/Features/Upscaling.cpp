@@ -57,6 +57,9 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(
 	reflexBoost,
 	reflexLowLatencyMode,
 	reflexLowLatencyBoost,
+	reflexUseMarkersToOptimize,
+	reflexUseFPSLimit,
+	reflexFPSLimit,
 	frameGeneration,
 	frameGenMethod,
 	frameGenMultiplier,
@@ -375,6 +378,20 @@ void Upscaling::DrawSettings()
 				settings.reflexBoost = (idx == 2);
 			}
 		}
+
+		DrawToggleStepper(T(TKEY("use_markers_to_optimize"), "Use Markers To Optimize"), &settings.reflexUseMarkersToOptimize, /*disabled=*/!GetEffectiveReflex());
+		if (auto _tt = Util::HoverTooltipWrapper()) {
+			ImGui::TextUnformatted(T(TKEY("use_markers_to_optimize_tooltip_1"), "Uses frame markers for tighter Reflex timing."));
+			ImGui::TextUnformatted(T(TKEY("use_markers_to_optimize_tooltip_2"), "Try On first; turn Off if it causes stutter on your setup."));
+		}
+
+		DrawToggleStepper(T(TKEY("use_fps_limit"), "Use FPS Limit"), &settings.reflexUseFPSLimit);
+		if (auto _tt = Util::HoverTooltipWrapper()) {
+			ImGui::TextUnformatted(T(TKEY("use_fps_limit_tooltip_1"), "Uses Reflex's internal FPS cap for steadier frametimes."));
+			ImGui::TextUnformatted(T(TKEY("use_fps_limit_tooltip_2"), "Can lower latency versus uncapped rendering."));
+		}
+		if (settings.reflexUseFPSLimit)
+			ImGui::SliderFloat(T(TKEY("fps_limit"), "FPS Limit"), &settings.reflexFPSLimit, kMinReflexFps, kMaxReflexFps, "%.0f", ImGuiSliderFlags_AlwaysClamp);
 	}
 }
 
@@ -420,6 +437,7 @@ void Upscaling::LoadSettings(json& o_json)
 	const auto unit = [](float a_value) { return std::isfinite(a_value) ? std::clamp(a_value, 0.0f, 1.0f) : 0.0f; };
 	settings.sharpnessFSR = unit(settings.sharpnessFSR);
 	settings.sharpnessDLSS = unit(settings.sharpnessDLSS);
+	settings.reflexFPSLimit = std::isfinite(settings.reflexFPSLimit) ? std::clamp(settings.reflexFPSLimit, kMinReflexFps, kMaxReflexFps) : 60.0f;
 	if (settings.presetDLSS > 4) {
 		logger::warn("[Upscaling] Loaded presetDLSS {} out of range, using the default", settings.presetDLSS);
 		settings.presetDLSS = 0;
