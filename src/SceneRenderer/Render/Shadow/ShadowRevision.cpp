@@ -122,8 +122,6 @@ namespace SceneRenderer
 		const std::size_t shadowSlotCount = inputs.shadowSlots ? inputs.shadowSlots->drawArgs.size() : 0;
 		if ((inputs.shadowPlacements.empty() && producer.occlusionLayouts.empty()) || !shadowState || !shadowIndirect.valid)
 			return;
-		// Sized from the scene's casting bound, not a payload, so shapes change with the scene's objects and not every frame.
-		const auto bounds = std::make_shared<const ShadowBounds>(ShadowBoundsOf(producer.drawBound, lookups));
 		ShadowCapacity capacity;
 		{
 			UnitGroup sequences, counts;
@@ -137,7 +135,6 @@ namespace SceneRenderer
 			capacity.bucketCountWords = static_cast<std::uint32_t>(std::min<std::uint64_t>(counts.Units(a_sealed), UINT32_MAX));
 			capacity.viewSlots = static_cast<std::uint32_t>(std::min<std::uint64_t>(a_sealed.Of(shadowState->viewBlocks.buffer).units, UINT32_MAX));
 		}
-		producer.shadowBucketWords = capacity.bucketCountWords;
 		const std::uint64_t viewBlocks = a_sealed.Of(shadowState->viewBlocks.buffer).deviceAddress;
 		// Draws look up their vertex layout and technique by key slot, not by bucket.
 		auto slotLayouts = std::make_shared<std::vector<ShadowSlotEntry>>();
@@ -151,14 +148,15 @@ namespace SceneRenderer
 		for (const auto& map : producer.occlusionLayouts)
 			if (map.slot < shadowSlotCount && map.slot < capacity.viewSlots)
 				layouts.push_back(map);
+		// Sized from the scene's casting bound, not a payload, so shapes change with the scene's objects and not every frame.
 		ShadowShapeInputs in;
+		in.bounds = ShadowBoundsOf(producer.drawBound, lookups);
 		in.resourceHeap = resourceHeap;
 		in.samplerHeap = samplerHeap;
 		in.indirect = shadowIndirect;
 		for (const auto& layout : layouts)
 			in.rows.push_back(ShadowRowBuckets(producer.rowBuckets, layout.modeIndex, layout.rasterState, lookups, shadowIndirect));
 		in.views = layouts;
-		in.bounds = bounds.get();
 		in.capacity = capacity;
 		in.viewBlocks = viewBlocks;
 		in.latch = a_sealed.Latch(handles.shadow);
@@ -198,7 +196,6 @@ namespace SceneRenderer
 		const auto& shadowState = producer.inputs.shadow;
 		if (!shadowState)
 			return true;
-		const std::uint32_t words = producer.shadowBucketWords;
 		std::vector<std::uint64_t> need;
 		for (const auto& shape : producer.made.shadow) {
 			if (!shape || !shape->rows)
@@ -206,7 +203,7 @@ namespace SceneRenderer
 			for (std::size_t v = 0; v < shape->views.size() && v < shape->rows->size(); ++v) {
 				const auto& view = shape->views[v];
 				const auto& row = (*shape->rows)[v];
-				if (row.pipelines.size() >= words || view.modeIndex >= kShadowModeCount || a_bounds.modeDraws[view.modeIndex] > view.capacity)
+				if (view.modeIndex >= kShadowModeCount || a_bounds.modeDraws[view.modeIndex] > view.capacity)
 					return false;
 				const auto& draws = a_bounds.keySlotDraws[view.modeIndex];
 				need.assign(view.buckets.size(), 0);
@@ -273,7 +270,7 @@ namespace SceneRenderer
 		a.publication = &a_build.out;
 		a.frame = a_build.frame;
 		const auto shadowStart = std::chrono::steady_clock::now();
-		BuildShadowPayloadShared(in, a_build.tables, a_build.lookups, *a.payload, a_build.out.streams, ShadowKeptState(), a.split);
+		BuildShadowPayloadShared(in, a_build.tables, a_build.lookups, *a.payload, a_build.out.streams, shadowKept, a.split);
 		a_build.stats.shadowMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - shadowStart).count();
 	}
 
@@ -294,7 +291,7 @@ namespace SceneRenderer
 			if (!a.split.pending || a.publication != &a_build.out || a.frame != a_build.frame)
 				BuildPayloadShared(a_build);
 			const auto shadowStart = std::chrono::steady_clock::now();
-			BuildShadowPayloadRegion(a.in, tables, a_build.lookups, *a.payload, ShadowKeptState(), &a_build.mainRegion, a.split);
+			BuildShadowPayloadRegion(a.in, tables, a_build.lookups, *a.payload, shadowKept, a_build.mainRegion, a.split);
 			pairStats.shadowMs += msSince(shadowStart);
 		}
 		a.publication = nullptr;

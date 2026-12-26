@@ -43,7 +43,6 @@ namespace SceneRenderer
 			MainLayout mainLayout;
 			MainLayoutWindows mainWindows;
 			bool mainLayoutMade = false;
-			std::uint32_t shadowBucketWords = 0;
 			// The builds a frame request was made at, while the build it needs is outstanding. Nothing is sealed before a newer one, or
 			// the recordings would lack its declarations.
 			std::optional<SegmentBuilds> buildWantedAfter;

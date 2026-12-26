@@ -246,12 +246,11 @@ namespace SceneRenderer
 			parity.Reset();
 		}
 		if (auto& k = shadowEngine->shadowKept; k.builds) {
-			// The objects it holds. Its own region exists only under CS_DCLF_BUILD_PARITY.
 			const std::size_t entries = static_cast<std::size_t>(std::count_if(k.heldModes.begin(), k.heldModes.end(), [](std::uint8_t a_modes) { return a_modes != 0; }));
 			text += fmt::format(
-				"[DCLF] persistent shadow state: {} builds, {:.1f} entries and {:.1f} material rows written a build, {:.1f} list entries recounted a build, {} entries "
+				"[DCLF] persistent shadow state: {} builds, {:.1f} entries and {:.1f} material rows written a build, {} entries "
 				"and {} material rows held, {} resyncs; parity {} inputs checked, {} differ{}\n",
-				k.builds, static_cast<double>(k.entriesWritten) / k.builds, static_cast<double>(k.rowsWritten) / k.builds, static_cast<double>(k.entriesCounted) / k.builds,
+				k.builds, static_cast<double>(k.entriesWritten) / k.builds, static_cast<double>(k.rowsWritten) / k.builds,
 				entries, k.rows.Size(), k.resyncs, kept.shadow.checks, kept.shadow.mismatches, kept.shadow.Verdict(true));
 			if (!kept.shadowMissingBy.empty()) {
 				std::string why;
@@ -261,7 +260,7 @@ namespace SceneRenderer
 				kept.shadowMissingBy.clear();
 				kept.shadowMissingFirst.clear();
 			}
-			k.builds = k.entriesWritten = k.rowsWritten = k.resyncs = k.entriesCounted = 0;
+			k.builds = k.entriesWritten = k.rowsWritten = k.resyncs = 0;
 			kept.shadow.Reset();
 		}
 		if (auto* store = &extrasStore; store->updates || kept.extras.checks) {

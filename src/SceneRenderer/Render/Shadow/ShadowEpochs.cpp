@@ -865,8 +865,6 @@ namespace SceneRenderer
 		++epochStats.epochs;
 		epochStats.viewsDrawn += static_cast<std::uint32_t>(pendingViews.size());
 		for (std::uint32_t v = 0; v < kOcclusionViews; ++v) {
-			if (modeUsed[OcclusionModeOf(v)])
-				occlusion[v].inputs = static_cast<std::uint32_t>(payload.ModeInputs(OcclusionModeOf(v)));
 			epochStats.occlusionDrawn[v] += (a_mapsDrawn >> v) & 1;
 		}
 		if (a_mapsDrawn) {

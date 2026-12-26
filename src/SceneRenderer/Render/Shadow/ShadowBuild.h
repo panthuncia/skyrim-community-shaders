@@ -102,12 +102,6 @@ namespace SceneRenderer::Draws
 	{
 		return (IsOcclusionMode(a_mode) ? 2u + OcclusionOfMode(a_mode) : 1u) << kCullKeyShift;
 	}
-	/** @brief The key slot a mode's views draw a shadow input by. */
-	inline std::uint32_t ShadowKeyOf(std::uint32_t a_mode, const DrawInput::ViewWords& a_view)
-	{
-		return IsOcclusionMode(a_mode) ? a_view.occlusionKey[OcclusionOfMode(a_mode)] : a_view.shadowKey;
-	}
-	inline std::uint32_t ShadowKeyOf(std::uint32_t a_mode, const DrawInput& a_input) { return ShadowKeyOf(a_mode, a_input.view); }
 
 	/** @brief The technique the object's key slot names, without mode bits so all caster modes share one slot. 0 means none. */
 	inline std::uint32_t BaseTechnique(const SceneTables& a_tables, std::uint32_t a_mode, std::size_t a_object)
@@ -135,7 +129,6 @@ namespace SceneRenderer::Draws
 	 */
 	struct ShadowKept
 	{
-		static constexpr std::uint32_t kWaiting = ~0u - 1;  // an object's record while its material's texture is not resolved
 		static constexpr std::uint32_t kNoRecord = ~0u;
 		LogCursor cursor;
 		const void* identity = nullptr;
@@ -159,7 +152,7 @@ namespace SceneRenderer::Draws
 		std::uint64_t lookupsGeneration = ~0ull;
 		std::shared_ptr<const std::vector<std::shared_ptr<const void>>> owners;
 		bool ownersChanged = true;
-		std::vector<std::uint32_t> objectRecord;  // material row, 0 for the plain row, or kNoRecord or kWaiting
+		std::vector<std::uint32_t> objectRecord;  // material row, 0 for the plain row, or kNoRecord
 		std::vector<const RE::BSShaderMaterial*> objectMaterial;
 		struct Mode
 		{
@@ -173,54 +166,28 @@ namespace SceneRenderer::Draws
 			void Reset() { *this = Mode{}; }
 		};
 		std::array<Mode, kShadowModeCount> modes;
-		// One shadow list for all modes. Each entry's mask holds the views of the modes that hold the object.
-		KeptRegion scene;
-		std::vector<std::uint8_t> heldModes;  // bit m set when mode m holds the object
+		std::vector<std::uint8_t> heldModes;                      // bit m set when mode m holds the object
+		std::array<std::uint32_t, kShadowModeCount> heldCount{};  // the objects each mode holds, for the report
 		std::vector<std::uint8_t> touchedMark;
 		std::uint64_t sceneResets = ~0ull;
-		/**
-		 * @brief Per-mode draw counts of the scene region, kept across builds.
-		 * Each build recounts only the entries changed since the last one.
-		 */
-		struct ModeCounts
-		{
-			struct Entry
-			{
-				DrawInput::ViewWords view;  // what the entry was counted as. A zero mask counts nothing.
-				std::uint32_t ranges = 0;
-			};
-			const void* source = nullptr;
-			std::uint64_t contentEpoch = 0;  // 0 means the region is counted whole every build
-			std::array<std::uint32_t, kShadowModeCount> modeBits{};
-			std::vector<Entry> entries;
-			std::array<std::uint64_t, kShadowModeCount> draws{};
-			std::array<std::uint32_t, kShadowModeCount> inputs{};
-			std::array<std::vector<std::uint32_t>, kShadowModeCount> keyDraws, keyInputs;  // per mode, by key slot
-		} modeCounts;
 		bool Holds(std::uint32_t a_mode, std::uint32_t a_object) const { return a_object < heldModes.size() && ((heldModes[a_object] >> a_mode) & 1); }
 		/** @brief Empty, for every object to be read again. The journals and report counters carry on. */
 		void Reset()
 		{
 			auto keptRows = std::move(rows);
-			auto keptInputs = std::move(scene.inputs);
-			const auto counters = std::tuple{ build, builds, entriesWritten, rowsWritten, resyncs, entriesCounted };
+			const auto counters = std::tuple{ build, builds, entriesWritten, rowsWritten, resyncs };
 			*this = ShadowKept{};
 			rows = std::move(keptRows);
 			rows.Clear();
-			scene.inputs = std::move(keptInputs);
-			scene.inputs.Clear();
-			std::tie(build, builds, entriesWritten, rowsWritten, resyncs, entriesCounted) = counters;
+			std::tie(build, builds, entriesWritten, rowsWritten, resyncs) = counters;
 		}
 		// Counters since the last report.
-		std::uint64_t builds = 0, entriesWritten = 0, rowsWritten = 0, resyncs = 0, entriesCounted = 0;
+		std::uint64_t builds = 0, entriesWritten = 0, rowsWritten = 0, resyncs = 0;
 	};
 
-	/**
-	 * @brief Builds the shadow payload's shared part and per-mode inputs. Per-view blocks are written at commit,
-	 * because the engine captures the views while it draws them, after this build may have started.
-	 */
+	/** @brief The payload built from the tables alone, with nothing kept. The reference the parity check compares the kept build with. */
 	void BuildShadowPayload(const ShadowInputs& a_in, const SceneTables& a_tables, const Lookups& a_lookups, ShadowPayload& a_out,
-		std::shared_ptr<const StreamViews> a_streams, ShadowKept* a_kept = nullptr, ResidentRegion* a_scene = nullptr);
+		std::shared_ptr<const StreamViews> a_streams);
 
 	/** @brief What the shared half of the shadow build passes to the region half. The vectors are reused across builds. */
 	struct ShadowBuildSplit
@@ -234,13 +201,14 @@ namespace SceneRenderer::Draws
 	};
 
 	/**
-	 * @brief BuildShadowPayload in two halves, run in order. The shared half never touches the main build's region,
+	 * @brief Builds the shadow payload in two halves, run in order. The shared half never touches the main build's region,
 	 * so it can run beside the main build. The region half then writes the shadow words into that region.
+	 * Per-view blocks are written at commit, because the engine captures the views while it draws them, after the build may have started.
 	 */
 	void BuildShadowPayloadShared(const ShadowInputs& a_in, const SceneTables& a_tables, const Lookups& a_lookups, ShadowPayload& a_out,
-		std::shared_ptr<const StreamViews> a_streams, ShadowKept* a_kept, ShadowBuildSplit& a_split);
-	void BuildShadowPayloadRegion(const ShadowInputs& a_in, const SceneTables& a_tables, const Lookups& a_lookups, ShadowPayload& a_out, ShadowKept* a_kept,
-		ResidentRegion* a_scene, ShadowBuildSplit& a_split);
+		std::shared_ptr<const StreamViews> a_streams, ShadowKept& a_kept, ShadowBuildSplit& a_split);
+	void BuildShadowPayloadRegion(const ShadowInputs& a_in, const SceneTables& a_tables, const Lookups& a_lookups, ShadowPayload& a_out, ShadowKept& a_kept,
+		ResidentRegion& a_scene, ShadowBuildSplit& a_split);
 
 	/**
 	 * @brief The frame-side inputs the shadow pipelines depend on. Posted when they change and read by the scene lane, latest wins.

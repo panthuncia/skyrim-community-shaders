@@ -788,7 +788,6 @@ namespace SceneRenderer
 		if (!DCLF::Diagnostics::Observe().parity)
 			return;
 		const MadeShapes kept = producer.made;
-		const std::uint32_t bucketWords = producer.shadowBucketWords;
 		for (auto* participant : participants)
 			participant->MakeShapes(a_make, a_sealed, a_layout);
 		const auto compare = [this](const auto& a_kept, const auto& a_remade, const char* a_what, std::size_t a_index) {
@@ -808,7 +807,6 @@ namespace SceneRenderer
 		for (std::size_t v = 0; v < std::max(kept.shadow.size(), remade.shadow.size()); ++v)
 			compare(v < kept.shadow.size() ? kept.shadow[v] : none, v < remade.shadow.size() ? remade.shadow[v] : none, "shadow", v);
 		producer.made = kept;
-		producer.shadowBucketWords = bucketWords;
 	}
 
 	void IndirectDraws::Impl::RequireRevisionSet(RevisionMake& a_make, GrowthBuild& a_build)
