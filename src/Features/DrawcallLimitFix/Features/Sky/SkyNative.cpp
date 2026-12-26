@@ -428,7 +428,6 @@ namespace DCLF::Features::Sky::Native
 				face = &a_view;
 				sky = a_sky;
 				skyScale = sky.vParams * SkyBrightness();
-				viewport = Family::LatchViewport(0);
 				viewport.rect = a_view.rect;
 				alphaRef = kFaceAlphaRef;
 				stencilRef = kFaceStencilRef;

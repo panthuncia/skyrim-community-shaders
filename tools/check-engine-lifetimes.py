@@ -57,7 +57,7 @@ RULES = {
     ),
     "userData": (
         re.compile(r"\bGetUserData\s*\(\s*\)"),
-        "a node's user data: use Engine::Lifetime::ReferenceOf (attached) or ReferenceAtHook (in the hook)",
+        "a node's user data: use Engine::Lifetime::ReferenceOf",
     ),
     "bones": (
         re.compile(r"\bboneWorldTransforms\b|->bones\s*\["),
@@ -73,7 +73,7 @@ RULES = {
     ),
     "keyCast": (
         re.compile(r"\b(?:static_cast|reinterpret_cast)\s*<\s*(?:const\s+)?RE::\w+\s*\*\s*>\s*\("),
-        "a cast to an engine pointer: a stored key cast back may name a freed object; store EngineKey or hold it",
+        "a cast to an engine pointer: a stored key cast back may name a freed object; store const void* or hold it",
     ),
 }
 

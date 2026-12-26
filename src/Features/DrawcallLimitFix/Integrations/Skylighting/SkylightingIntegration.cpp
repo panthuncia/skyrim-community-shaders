@@ -24,9 +24,6 @@ namespace DCLF::Integrations::Skylighting
 			return Snapshot::Core().fullSky;
 		}
 
-		// Set, so the reflection's faces read the ids too.
-		void* NoView() { return nullptr; }
-
 		template <const std::string_view& Id>
 		std::string_view UpdatedId()
 		{
@@ -46,7 +43,7 @@ namespace DCLF::Integrations::Skylighting
 		void Install(Api::InstallContext& a_context)
 		{
 			const auto add = [&]<const std::string_view & Id>(std::string_view a_name, std::uint32_t a_register) {
-				a_context.RegisterFrameTexture({ .name = a_name, .textureRegister = a_register, .view = &NoView, .graphResources = { Id }, .graphId = &UpdatedId<Id>, .standingGraphId = &StandingId<Id> });
+				a_context.RegisterFrameTexture({ .name = a_name, .textureRegister = a_register, .graphResources = { Id }, .graphId = &UpdatedId<Id>, .facesReadGraphId = true, .standingGraphId = &StandingId<Id> });
 			};
 			add.operator()<SkylightingPasses::kProbeArrayId>("skylighting probes", kProbeArrayRegister);
 			add.operator()<SkylightingPasses::kShadowVisibilityId>("skylighting shadow visibility", kShadowVisibilityRegister);

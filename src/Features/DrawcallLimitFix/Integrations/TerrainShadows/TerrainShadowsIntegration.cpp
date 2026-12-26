@@ -11,8 +11,6 @@ namespace DCLF::Integrations::TerrainShadows
 {
 	namespace
 	{
-		void* NoView() { return nullptr; }
-
 		// The map while terrain shadows are on. It is already this frame's at the faces' commit, which follows the shadow maps. None while
 		// they are off, which the shaders test, or before the first heightmap.
 		std::string_view ShadowHeightId()
@@ -25,7 +23,7 @@ namespace DCLF::Integrations::TerrainShadows
 
 		void Install(Api::InstallContext& a_context)
 		{
-			a_context.RegisterFrameTexture({ .name = "terrain shadows height", .textureRegister = kShadowHeightRegister, .view = &NoView, .graphResources = { TerrainShadowsPasses::kShadowHeightId }, .graphId = &ShadowHeightId });
+			a_context.RegisterFrameTexture({ .name = "terrain shadows height", .textureRegister = kShadowHeightRegister, .graphResources = { TerrainShadowsPasses::kShadowHeightId }, .graphId = &ShadowHeightId, .facesReadGraphId = true });
 		}
 	}
 

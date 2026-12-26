@@ -13,8 +13,8 @@
 
 namespace SceneRenderer::SceneCoverage
 {
-	/** @brief Every geometry a publication's pass tracked, with why DCLF does not draw it (Ineligible), or 0. The keys are never dereferenced. */
-	using Tracked = ankerl::unordered_dense::map<const void*, std::uint8_t>;
+	/** @brief Every geometry a publication's pass tracked, as keys that are never dereferenced. */
+	using Tracked = ankerl::unordered_dense::set<const void*>;
 
 	/** @brief Any thread. While wanted, each publication brings its Tracked (ScenePublication::tracked), which costs the scene lane a copy when it changed. */
 	void Want(bool a_wanted);

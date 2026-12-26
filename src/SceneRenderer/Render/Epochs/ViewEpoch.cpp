@@ -432,13 +432,13 @@ namespace SceneRenderer
 			}
 			if (pyramid) {
 				// The face's layer, and the camera that drew it last if that build can guide this frame's first pass.
-				const std::uint32_t slot = std::min(face.slot != ~0u ? face.slot : f, pyramid->layout.layers - 1);
+				const std::uint32_t slot = std::min(f, pyramid->layout.layers - 1);
 				auto& history = pyramid->history[slot];
 				latch.phaseTwoBucketTableOffset = region + layout.TableOffset(f, 1);
 				latch.hzbUvScalePacked = hzbUvScale;
 				latch.faceSlot = slot;
 				latch.retestCapacity = kViewRetestCapacity;
-				if (face.drawn && face.historyValid && history.valid) {
+				if (face.drawn && history.valid) {
 					GpuFaceRecord record{};
 					std::memcpy(record.viewProj, history.viewProj.data(), sizeof(record.viewProj));
 					std::memcpy(record.eye, history.eye.data(), sizeof(record.eye));

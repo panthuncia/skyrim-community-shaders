@@ -37,7 +37,7 @@ namespace SceneRenderer
 
 	/**
 	 * @brief What a build needs from the render thread's services, resolved ahead of it. A build may not call the engine, D3D11,
-	 * DXVK interop or ORG, it reads these plain tables instead. Each entry keeps the key it was resolved for, so a reused slot never
+	 * or ORG, it reads these plain tables instead. Each entry keeps the key it was resolved for, so a reused slot never
 	 * serves a previous tenant's indices.
 	 *
 	 * `generation` moves whenever an entry a main build may have read changes, and a payload built against an older one is not

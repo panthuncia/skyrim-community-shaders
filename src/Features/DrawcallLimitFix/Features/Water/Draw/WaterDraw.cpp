@@ -212,7 +212,6 @@ namespace DCLF::Features::Water::Indirect
 			.keyName = "water",
 			.sourcePath = "Data/Shaders/Water.hlsl",
 			.nativeNote = "water stays the batch hooks'",
-			.stages = Api::ProgramStages::VertexPixel,
 			.build = Api::ProgramBuild::DeferredRanges,
 			// The material values are the water material row set's, so the rows' blocks are not read.
 			.rowBlocks = false,
@@ -245,26 +244,29 @@ namespace DCLF::Features::Water::Indirect
 			.textureRegister = kRefractionRegister,
 			.view = &RefractionView,
 			.graphResources = { kRefractionId },
-			.graphId = &RefractionId });
+			.graphId = &RefractionId,
+			.facesReadGraphId = true });
 		a_context.RegisterFrameTexture({ .name = "water displacement",
 			.textureRegister = kDisplacementRegister,
 			.view = &DisplacementView,
 			.graphResources = { kDisplacementId },
-			.graphId = &DisplacementId });
+			.graphId = &DisplacementId,
+			.facesReadGraphId = true });
 		a_context.RegisterFrameTexture(
-			{ .name = "water depth", .textureRegister = kDepthRegister, .view = &DepthView, .graphResources = { kDepthId }, .graphId = &DepthId });
+			{ .name = "water depth", .textureRegister = kDepthRegister, .view = &DepthView, .graphResources = { kDepthId }, .graphId = &DepthId, .facesReadGraphId = true });
 		a_context.RegisterFrameTexture({ .name = "water flow map",
 			.textureRegister = kFlowMapRegister,
 			.view = &FlowMapView,
 			.graphResources = { ::RenderGraph::Engine::ImageSpace::kFlowMapId } });
-		a_context.RegisterFrameTexture({ .name = "water SSR", .textureRegister = kSsrRegister, .view = &SsrView, .graphResources = { kSsrId }, .graphId = &SsrId });
+		a_context.RegisterFrameTexture({ .name = "water SSR", .textureRegister = kSsrRegister, .view = &SsrView, .graphResources = { kSsrId }, .graphId = &SsrId, .facesReadGraphId = true });
 		a_context.RegisterFrameTexture(
-			{ .name = "water SSR raw", .textureRegister = kSsrRawRegister, .view = &SsrRawView, .graphResources = { kSsrRawId }, .graphId = &SsrRawId });
+			{ .name = "water SSR raw", .textureRegister = kSsrRawRegister, .view = &SsrRawView, .graphResources = { kSsrRawId }, .graphId = &SsrRawId, .facesReadGraphId = true });
 		a_context.RegisterFrameTexture({ .name = "water global cube",
 			.textureRegister = kGlobalCubeRegister,
 			.view = &GlobalCubeView,
 			.graphResources = { kGlobalCubeId },
-			.graphId = &GlobalCubeId });
+			.graphId = &GlobalCubeId,
+			.facesReadGraphId = true });
 		logger::info("[DCLF] water: the Water program family and the water-mask and water-surface deferred ranges are registered");
 	}
 }

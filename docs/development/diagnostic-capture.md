@@ -193,15 +193,14 @@ scale.
 | 10 watch slot | u32 update, u32 slot, u32 actor, u32 bone, u8 is the local transform                                                                                                                                                                                                                          |
 | 11 watch hit  | u32 update, u32 slot, u32 thread, float value, six u64 code addresses                                                                                                                                                                                                                         |
 | 12 frame name | u64 code address, string                                                                                                                                                                                                                                                                      |
-| 13 fault      | u32 update, u8 kind (1 bone, 2 palette), u32 actor, u32 target, float amount                                                                                                                                                                                                                  |
 | 14 summary    | string                                                                                                                                                                                                                                                                                        |
 
 - **Stages:** 0 the actor job, 1 the player's 3D update, 2 the sync point's republish, 3 another writer, 4 the snapshot's capture.
 - **A sample's transforms** are XORed, word by word, with the same bone's last ones in the file. They are stored as four byte planes: every word's
   lowest byte, then the next. The high bytes are then mostly zero and zip well.
 - **A render block's flags:** 1 blended, 2 first person, 4 turned by the drawn camera, 8 the rows are the blend, 16 the rows are the newest sample, 32
-  the rows are stored, 64 changed by the fault test, 128 turned about each bone.
-- Tags 10 to 12 come from `CS_CAPTURE_BONE_WATCH`, tag 13 from `CS_CAPTURE_POSE_FAULT`. Recording stops at 384 MB, and the summary says so.
+  the rows are stored, 128 turned about each bone.
+- Tags 10 to 12 come from `CS_CAPTURE_BONE_WATCH`. Recording stops at 384 MB, and the summary says so.
 
 Skin relative to a point near the actor, as the shader does. Half-precision weights don't sum to 1, which at world coordinates moves every vertex.
 

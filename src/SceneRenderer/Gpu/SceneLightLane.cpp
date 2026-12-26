@@ -106,7 +106,6 @@ namespace SceneRenderer::ScenePublish::LightLane
 		void LogLight(const RE::BSLight& a_light, bool a_keyed)
 		{
 			ReadLight(a_light, a_keyed, [](const auto& a_read, std::span<const void* const> a_keys) { (void)Logs::Append(a_read, std::as_bytes(a_keys)); });
-			(a_keyed ? g_counts.rekeyed : g_counts.refreshed).fetch_add(1, std::memory_order_relaxed);
 		}
 		const RE::BSLight& At(const Lights::Light& a_light) { return *a_light.hold; }
 
@@ -173,8 +172,7 @@ namespace SceneRenderer::ScenePublish::LightLane
 		/** @brief Lights that the engine let go of without a removal call (its purge drops a light whose NiLight only the BSLight holds). */
 		void Sweep()
 		{
-			const auto swept = Scene().Sweep([](const Types::Hold& a_light) { return a_light->GetRefCount() == 1 && (!a_light->light || a_light->light->GetRefCount() == 1); });
-			g_counts.swept.fetch_add(swept, std::memory_order_relaxed);
+			(void)Scene().Sweep([](const Types::Hold& a_light) { return a_light->GetRefCount() == 1 && (!a_light->light || a_light->light->GetRefCount() == 1); });
 		}
 
 		std::shared_ptr<const SceneStep::Lights>& Table()
@@ -209,14 +207,12 @@ namespace SceneRenderer::ScenePublish::LightLane
 		a_light->IncRefCount();  // the log's (Adopt)
 		(void)Logs::Append(LightAdded{ a_light, node, SceneCapture::NextSequence() });
 		LogLight(*a_light, true);
-		g_counts.tracked.fetch_add(1, std::memory_order_relaxed);
 	}
 
 	void Forget(const void* a_light)
 	{
 		const SceneCapture::SequenceHold hold;
 		(void)Logs::Append(LightRemoved{ a_light, SceneCapture::NextSequence() });
-		g_counts.forgotten.fetch_add(1, std::memory_order_relaxed);
 	}
 
 	void Refresh(const void* a_key)
@@ -280,8 +276,6 @@ namespace SceneRenderer::ScenePublish::LightLane
 			auto lights = std::make_shared<SceneStep::Lights>();
 			lights->reserve(scene.Size());
 			scene.ForEach([&](const void* a_light, const void*, const LightRecord& a_value) { lights->emplace(a_light, a_value); });
-			g_counts.sealed.store(lights->size(), std::memory_order_relaxed);
-			g_counts.tables.fetch_add(1, std::memory_order_relaxed);
 			table = std::move(lights);
 		}
 		return table;

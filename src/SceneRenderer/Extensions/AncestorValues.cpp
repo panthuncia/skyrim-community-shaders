@@ -1,7 +1,6 @@
 // The ancestor value's entry.
 
 #include "SceneRenderer/Extensions/AncestorValues.h"
-#include "RenderGraph/Fatal.h"
 #include "SceneRenderer/Extensions/ClassifyInputs.h"
 
 namespace SceneRenderer::Extensions
@@ -14,9 +13,6 @@ namespace SceneRenderer::Extensions
 
 	void ResolveAncestorValue(const Api::AncestorValueContribution& a_registered)
 	{
-		static bool once = false;
-		if (std::exchange(once, true))
-			::RenderGraph::Fatal("Drawcall Limit Fix", "the ancestor value was resolved twice");
 		if (a_registered.name.empty())
 			return;
 		auto& entry = resolved;

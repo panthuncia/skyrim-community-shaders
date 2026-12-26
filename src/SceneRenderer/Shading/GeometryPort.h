@@ -85,12 +85,6 @@ namespace SceneRenderer::GeometryPort
 	bool PipelineGeometryConstants(std::uint32_t a_passDescriptor, std::uint32_t a_renderFlags, const PipelineFrame& a_frame, GeometryConstants& a_out,
 		bool a_forward = false);
 
-	/**
-	 * @brief Writes in place the parts of a pipeline's block that move every frame: the sun lighting, AmbientSpecular where patched, and EyePosition.
-	 * Everything else only moves with SamePipelineInputs.
-	 */
-	void RefreshFrameValues(std::uint32_t a_passDescriptor, const PipelineFrame& a_frame, GeometryConstants& a_inOut);
-
 	/** @brief MergeFrameLighting's contract, but taken from the frame instead of an evaluation. Fills only floats a_written lacks. */
 	void MergeFrameLighting(const PipelineFrame& a_frame, std::array<float, 24>& a_out, std::uint32_t& a_written);
 

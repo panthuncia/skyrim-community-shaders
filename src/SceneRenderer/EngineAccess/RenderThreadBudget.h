@@ -17,13 +17,12 @@ namespace SceneRenderer
 	public:
 		enum class Bucket : std::uint8_t
 		{
-			Exchange,        // the frame start's exchange with the scene
-			SceneCaptures,   // the frame start's engine captures for the scene
-			Capture,         // copying state only the render thread can read
-			Submit,          // ORG's submission proper
-			GraphOverhead,   // ORG's other render-thread work in an epoch
-			EngineBoundary,  // engine code DCLF calls and engine writes it applies
-			Other,           // work that belongs off the render thread
+			Exchange,       // the frame start's exchange with the scene
+			SceneCaptures,  // the frame start's engine captures for the scene
+			Capture,        // copying state only the render thread can read
+			Submit,         // ORG's submission proper
+			GraphOverhead,  // ORG's other render-thread work in an epoch
+			Other,          // work that belongs off the render thread
 			Count
 		};
 

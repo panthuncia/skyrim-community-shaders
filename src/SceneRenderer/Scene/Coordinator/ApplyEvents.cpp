@@ -9,9 +9,9 @@
 #include "SceneRenderer/EngineAccess/Walkers.h"
 #include "Utils/Zones.h"
 
-#include "SceneRenderer/EngineAccess/ShellState.h"
 #include "SceneRenderer/Extensions/ObjectContributors.h"
 #include "SceneRenderer/Extensions/Registry.h"
+#include "SceneRenderer/Observe/ReportSchedule.h"
 #include "SceneRenderer/Render/LoadHold.h"
 #include "SceneRenderer/Runtime/SceneScheduler.h"
 #include "SceneRenderer/Scene/FrameView/FrameView.h"
@@ -140,7 +140,7 @@ namespace SceneRenderer::Scene
 				change = MaterialPort::SnapshotChangeOf(entry.held->snapshot, a_held->snapshot);
 			if (change == MaterialPort::SnapshotChange::Transforms && !Extensions::FrameVSVariablePatched())
 				change = MaterialPort::SnapshotChange::Fields;
-			if (entry.held && change == MaterialPort::SnapshotChange::Fields && entry.held->snapshot.size == a_held->snapshot.size) {
+			if (DCLF::Reports::FullStatistics() && entry.held && change == MaterialPort::SnapshotChange::Fields && entry.held->snapshot.size == a_held->snapshot.size) {
 				++s.fieldsMoved;
 				if (!s.fieldsMovedVtable)
 					s.fieldsMovedVtable = a_held->snapshot.vtable;
@@ -329,17 +329,16 @@ namespace SceneRenderer::Scene
 			for (const auto* event : a_index.structural)
 				if (event->type == SceneTracker::EventType::Attached)
 					attached.emplace_back(event->node.get(), SubtreeSource::AttachEvent);
-		const std::uint32_t subtreeMode = attached.empty() ? 0 : FanoutMode(attached.size(), kSubtreeFanoutMin);
 		if (!attached.empty()) {
 			++fanoutStats.subtreeRounds;
 			fanoutStats.subtreeRoots += attached.size();
 		}
 		[[maybe_unused]] const std::uint64_t mirrorWrites = mirror.Writes();
-		if (subtreeMode != 0)
-			PrepareSubtrees(attached, subtreeMode, subtreePreps);
+		if (!attached.empty())
+			PrepareSubtrees(attached, UsePool(attached.size(), kSubtreeFanoutMin), subtreePreps);
 		std::size_t nextPrep = 0;
 		double mergeMs = 0.0;
-		double ancestorMs = 0.0, serialMs = 0.0;
+		double ancestorMs = 0.0;
 		for (auto* event : a_index.structural) {
 			// Its subtree changed, which its plan reads.
 			if (!event->ancestors.empty() && !entryTable.index.empty()) {
@@ -356,27 +355,20 @@ namespace SceneRenderer::Scene
 				if (!categoryNodes.empty()) {
 					DCLF_ZONE("CS.DCLF.Scene.SubtreesMerge");
 					const auto mergeStart = std::chrono::steady_clock::now();
-					if (subtreeMode == 0)
-						AddSubtree(event->node.get());
-					else
-						MergeSubtree(subtreePreps[nextPrep++]);
-					const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - mergeStart).count();
-					if (subtreeMode == 0)
-						serialMs += ms;
-					else
-						mergeMs += ms;
+					MergeSubtree(subtreePreps[nextPrep++]);
+					mergeMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - mergeStart).count();
 				}
 			} else if (event->type == SceneTracker::EventType::Detached) {
 				++stats.detachedEvents;
 			}
 		}
-		if (subtreeMode != 0) {
+		if (!attached.empty()) {
 			assert(nextPrep == subtreePreps.size() && mirror.Writes() == mirrorWrites);
 			AddScenePartMs(ScenePart::SubtreesMerge, mergeMs);
 			fanoutStats.subtreeMergeMs += mergeMs;
 		}
 		a.ancestorMs += ancestorMs;
-		a.mergeMs += mergeMs + serialMs;
+		a.mergeMs += mergeMs;
 		ApplyDetaches(mirror.TakeDetachedGeometries());
 	}
 
@@ -437,7 +429,7 @@ namespace SceneRenderer::Scene
 			kBinding = 1u << 1,         // its descriptors and slots, for a field the kept binding is not compared by (MemberBindingStands)
 			kShadingRow = 1u << 2,      // the property's row and the objects' extras (MaterialWrites::NoteShading)
 		};
-		// By field bit, as the records number them. Every field has a line, so a new one is answered here.
+		// By field bit, as the records number them. Every field has a line, and a new one needs its own.
 		constexpr std::array<std::uint8_t, SceneCapture::GeometryRecord::kFieldCount> kGeometryFieldDependents{
 			kClassification | kBinding,  // type
 			kClassification,             // renderer
@@ -465,7 +457,8 @@ namespace SceneRenderer::Scene
 			kClassification | kBinding,                // shadow passes
 			kClassification | kBinding,                // effect data: the evaluation lists the shape (ListDependents), and a block-out texture moves its host to the forward draws
 		};
-		static_assert(SceneCapture::GeometryRecord::kRanges == 1u << 9 && SceneCapture::PropertyRecord::kEffectData == 1u << 12);
+		static_assert(SceneCapture::GeometryRecord::kRanges == 1u << 9 && SceneCapture::GeometryRecord::kFieldCount == 10 && SceneCapture::PropertyRecord::kEffectData == 1u << 12 &&
+					  SceneCapture::PropertyRecord::kFieldCount == 13);
 	}
 
 	void Coordinator::FollowRecordChanges()
@@ -573,7 +566,7 @@ namespace SceneRenderer::Scene
 		};
 		DCLF_ZONE("CS.DCLF.Scene.Mirror.Prepare");
 		const auto start = std::chrono::steady_clock::now();
-		if (FanoutMode(records, kMirrorFanoutRecords) == 2) {
+		if (UsePool(records, kMirrorFanoutRecords)) {
 			++a.mirrorPooled;
 			::RenderGraph::Frame::SharedExecutor().ParallelFor("CS.DCLF.Scene.Mirror.Prepare", jobs, 2, body);
 		} else {

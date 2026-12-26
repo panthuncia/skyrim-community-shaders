@@ -4,7 +4,6 @@
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/EngineAccess/HookSites.h"
 #include "SceneRenderer/EngineAccess/LiveReads.h"
-#include "SceneRenderer/EngineAccess/ShellState.h"
 #include "SceneRenderer/Extensions/CullInputs.h"
 #include "SceneRenderer/Extensions/EngineEvents.h"
 #include "SceneRenderer/Extensions/RootStates.h"

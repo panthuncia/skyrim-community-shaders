@@ -106,8 +106,6 @@ namespace SceneRenderer
 		void PushStacked(std::uint32_t a_channel, std::uint64_t a_token, std::span<RE::NiAVObject* const> a_pinned, std::span<RE::NiAVObject* const> a_named,
 			bool a_wakes);
 
-		static void CollectGeometry(RE::NiAVObject* a_root, std::vector<RE::BSGeometry*>& a_out);
-
 		/** @brief An edit under the watched subtree: a hidden store, a detach or an attach. The node is an identity, never dereferenced. */
 		struct SubtreeEvent
 		{

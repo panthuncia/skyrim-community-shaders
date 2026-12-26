@@ -17,7 +17,6 @@
 
 #include <algorithm>
 #include <chrono>
-#include <fstream>
 
 namespace SceneRenderer::LoadedCapture
 {

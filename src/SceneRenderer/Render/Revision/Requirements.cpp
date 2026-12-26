@@ -381,7 +381,7 @@ namespace SceneRenderer
 				continue;
 			const auto& layout = latches.views[v];
 			SceneBufferSet::Require(a_build, handles.views[v], layout.Bytes(), LatchLayoutKey(layout));
-			SceneBufferSet::Require(a_build, handles.viewZeros[v], std::max<std::uint32_t>({ layout.buckets * 4, static_cast<std::uint32_t>(sizeof(kZeroCounts)), Api::kMaxViewHzbSlots * 4 }), 0);
+			SceneBufferSet::Require(a_build, handles.viewZeros[v], std::max<std::uint32_t>({ layout.buckets * 4, static_cast<std::uint32_t>(sizeof(kZeroCounts)), Api::kMaxViewFaces * 4 }), 0);
 		}
 	}
 }

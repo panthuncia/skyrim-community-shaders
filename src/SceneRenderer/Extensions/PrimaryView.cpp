@@ -1,9 +1,6 @@
 // The primary view's entry.
 
 #include "SceneRenderer/Extensions/PrimaryView.h"
-#include "RenderGraph/Fatal.h"
-
-#include <utility>
 
 namespace SceneRenderer::Extensions
 {
@@ -16,9 +13,6 @@ namespace SceneRenderer::Extensions
 
 	void ResolvePrimaryView(const Api::PrimaryViewContribution& a_registered)
 	{
-		static bool once = false;
-		if (std::exchange(once, true))
-			::RenderGraph::Fatal("Drawcall Limit Fix", "the primary view was resolved twice");
 		if (!a_registered.beforeOpaque)
 			return;
 		resolved = a_registered;

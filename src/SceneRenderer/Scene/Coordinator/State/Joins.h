@@ -1,6 +1,7 @@
 #pragma once
 
 #include "SceneRenderer/EngineAccess/Capture/SceneCapture.h"
+#include "SceneRenderer/Scene/Model/Records.h"
 #include "SceneRenderer/Shading/LightingDescriptors.h"
 
 // The membership joins: the pass's membership passes, the bind queue and its evaluations, and the patches they make.
@@ -12,6 +13,8 @@ namespace SceneRenderer::Scene
 	{
 		ankerl::unordered_dense::map<const RE::BSGeometry*, AccumulatedPass> accumulatedPasses;
 		ankerl::unordered_dense::map<const RE::BSGeometry*, AccumulatedPass> accumulatedLayerPasses;
+		// The settled fades' pipelines asked for ahead of their rebind. The pipeline lane builds a key once, so each is asked for once per table set.
+		ankerl::unordered_dense::set<PipelineKey, PipelineKeyHash> settledAsked;
 		// Values only, applied without dereferencing a geometry, material, property or render pass.
 		struct AccumulatePatch
 		{

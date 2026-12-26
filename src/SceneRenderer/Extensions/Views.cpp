@@ -157,9 +157,6 @@ namespace SceneRenderer::Extensions
 	void ResolveViews(std::span<const Api::ViewContribution> a_views, std::span<const Api::ViewWork> a_work,
 		std::span<const Api::ViewRootContribution, kViewRoots> a_roots, std::span<const Api::CullHiddenSource> a_cullHidden)
 	{
-		static bool once = false;
-		if (std::exchange(once, true))
-			::RenderGraph::Fatal("Drawcall Limit Fix", "the views were resolved twice");
 		ViewSet set;
 		if (a_views.size() > kViewSets)
 			::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} view sets were registered, past Api::kMaxViewSets ({}): grow it first", a_views.size(), kViewSets));

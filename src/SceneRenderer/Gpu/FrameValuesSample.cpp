@@ -39,7 +39,8 @@ namespace SceneRenderer
 			const auto* geometry = a_item.geometry.get();
 			const auto state = a_table.Compose(geometry, a_listedRoot, a_item.layerSlot != kNoObjectSlot, a_out);
 			const bool composed = state == ScenePublish::ChainState::Known;
-			ScenePublish::NoteRead(composed, a_kind);
+			if (!composed)
+				ScenePublish::NoteMissing(a_kind);
 			if (state == ScenePublish::ChainState::Unknown)
 				Engine::LiveReads::NoteMiss(Engine::LiveReads::Miss::OtherHalf, geometry,
 					[&] { return Engine::LiveReads::Describe(geometry, a_where) + "; " + a_table.ExplainCompose(geometry, a_listedRoot); });
@@ -198,18 +199,12 @@ namespace SceneRenderer
 		// table every record's mover comes due once.
 		if (const auto* objects = WriterPublish::ReadObjects(a_job.sim.get()); objects && objects->version != objectsVersionSeen) {
 			const bool all = objects->after != objectsVersionSeen;
-			std::uint64_t marked = 0;
-			const auto mark = [&](const RE::BSGeometry* a_geometry) {
-				markKey(a_geometry);
-				++marked;
-			};
 			if (all)
-				objects->ForEach(mark);
+				objects->ForEach(markKey);
 			else
 				for (const auto* geometry : *objects->changed)
-					mark(geometry);
+					markKey(geometry);
 			objectsVersionSeen = objects->version;
-			WriterPublish::NoteObjectMarks(marked, all);
 		}
 		// The same for what the rows read of the scene. A table lists what changed since the one before it; after a missed one everything
 		// comes due once. A geometry with an actor's or object's row is due by its record.
@@ -946,7 +941,6 @@ namespace SceneRenderer
 				ItemFromRecords(item, object->transform, scene, row, layer);
 				turn = object->turn;
 				sampled = true;
-				WriterPublish::NoteObjectRead();
 			} else if (classItem)
 				ItemFromLast(item, own ? &out[item.slot] : nullptr, scene, row, layer);
 			else {
@@ -1040,8 +1034,6 @@ namespace SceneRenderer
 			waiting->owedAt = a_mine.owed.size();
 			return;
 		}
-		if (published)
-			WriterPublish::NoteActorRead(palette, palette && published->paletteRows == item.boneRows);
 		if (palette && SamplePalette(item, paletteContinued, paletteOwn, a_out, a_mine, published, record))
 			changes = true;
 		// Keep sampling a mover until a sample changes nothing, so its previous world and palette settle after motion stops.

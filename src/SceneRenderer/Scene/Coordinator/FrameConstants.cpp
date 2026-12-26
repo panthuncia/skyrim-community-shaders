@@ -17,25 +17,18 @@
 #include "SceneRenderer/Shading/LightingDescriptors.h"
 
 #include <cmath>
-#include <optional>
 
 namespace SceneRenderer::Scene
 {
 	namespace
 	{
-		/** @brief The frame sources every applied signature was last evaluated against. Scene lane only. */
-		struct SignatureWitness
-		{
-			std::optional<MaterialPort::FrameComponentsWitness> applied;
-			std::uint64_t passes = 0, moved = 0, held = 0;
-		} signatureWitness;
 		constexpr std::uint64_t kSignatureReportPasses = 600;
 	}
 
 	bool Coordinator::PrepareMaterials(std::string_view a_zone, std::size_t a_count, const std::function<void(std::size_t, std::size_t)>& a_body)
 	{
 		// Pure chunks over frozen inputs. The lane applies their results after, in order.
-		const bool pool = FanoutMode(a_count) == 2;
+		const bool pool = UsePool(a_count);
 		auto chunk = [&](std::size_t a_begin, std::size_t a_end, bool a_worker) {
 			ShardScope scope(*this, a_worker);
 			a_body(a_begin, a_end);
@@ -101,7 +94,7 @@ namespace SceneRenderer::Scene
 				mw.sealed, mw.sealShared, mw.waitersDeduped, sw.masksResolved, sw.masksChecked, sw.maskSweeps, lr.pipelinesResolved, lr.pipelinesChecked,
 				lr.pipelineSweeps, lr.shadowResolved, lr.shadowSkipped);
 			s.deduped = s.transformsOnly = s.relisted = 0;
-			r.evaluationsPooled = r.poolRounds = r.joinPrepared = r.joinInline = r.watchesSkipped = r.watchesDropped = r.appliedPooled = 0;
+			r.evaluationsPooled = r.poolRounds = r.joinPrepared = r.joinInline = r.appliedPooled = 0;
 			mw = {};
 			sw.masksChecked = sw.masksResolved = sw.maskSweeps = 0;
 			lr.pipelinesChecked = lr.pipelinesResolved = lr.pipelineSweeps = lr.shadowResolved = lr.shadowSkipped = 0;
@@ -411,7 +404,7 @@ namespace SceneRenderer::Scene
 				}
 			}
 		};
-		if (FanoutMode(a_keys.size()) == 2) {
+		if (UsePool(a_keys.size())) {
 			::RenderGraph::Frame::SharedExecutor().ParallelFor("CS.DCLF.Scene.ShadingShards", a_keys.size(), kGrain, [&](std::size_t a_begin, std::size_t a_end) {
 				DCLF_ZONE("CS.DCLF.Scene.ShadingShards");
 				const auto scope = ShardScope(*this, true);

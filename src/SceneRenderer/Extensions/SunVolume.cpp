@@ -2,7 +2,6 @@
 
 // Internal.h first, because volk must precede every Vulkan header in the translation unit.
 #include "SceneRenderer/Extensions/SunVolume.h"
-#include "RenderGraph/Fatal.h"
 #include "SceneRenderer/Render/Internal.h"
 
 #include <cstring>
@@ -40,15 +39,8 @@ namespace SceneRenderer::Extensions
 
 	void ResolveSunVolume(const Api::SunVolumeContribution& a_registered)
 	{
-		static bool once = false;
-		if (std::exchange(once, true))
-			::RenderGraph::Fatal("Drawcall Limit Fix", "the sun volume was resolved twice");
-		if (a_registered.name.empty())
-			return;
-		resolved = { true, std::string(a_registered.name), a_registered.cascades, a_registered.entryPlanes };
+		resolved = { a_registered.cascades, a_registered.entryPlanes };
 	}
-
-	const SunVolumeEntry& SunVolume() { return resolved; }
 
 	void SampleSunCascades(Api::SunCascadeSink& a_sink)
 	{

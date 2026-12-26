@@ -40,19 +40,17 @@ namespace SceneRenderer
 	{
 		kChangeBindings = 1u << 0,       // flags, material, pipeline (the draw's too), the fade distance, whether it has a fade node
 		kChangeAncestorValue = 1u << 1,  // the ancestor value (Integrations/LightLimitFix's room index)
-		kChangeRetired2 = 1u << 2,       // retired (was the record's tree animation, never written); noted only within kChangeAll
-		kChangeSkin = 1u << 3,           // drawn ranges, palette block (offset and rows)
-		kChangeExtras = 1u << 4,         // the extras block and its rows
-		kChangeShadow = 1u << 5,         // shadow technique and reason, sky technique, shadow material and diffuse
-		kChangeGeometry = 1u << 6,       // geometry slot, the draw's geometry half, face stream, the object's geometry
-		kChangeMembership = 1u << 7,     // residency
+		kChangeSkin = 1u << 2,           // drawn ranges, palette block (offset and rows)
+		kChangeExtras = 1u << 3,         // the extras block and its rows
+		kChangeShadow = 1u << 4,         // shadow technique and reason, sky technique, shadow material and diffuse
+		kChangeGeometry = 1u << 5,       // geometry slot, the draw's geometry half, face stream, the object's geometry
+		kChangeMembership = 1u << 6,     // residency
 	};
 	// Placement, palette and shading are FrameValues' rows, never a column.
-	inline constexpr std::uint32_t kChangeCauseCount = 8;
+	inline constexpr std::uint32_t kChangeCauseCount = 7;
 	// A caster's bound and sun entry come from its record, so placement is not a shadow input.
 	inline constexpr std::uint32_t kShadowChangeCauses = kChangeShadow | kChangeBindings | kChangeGeometry | kChangeSkin | kChangeMembership;
-	// kChangeAll notes still set the retired bit, so it keeps its name in reports.
-	inline constexpr std::array<const char*, kChangeCauseCount> kChangeCauseNames{ "bindings", "lights", "tree", "skin", "extras", "shadow", "geometry",
+	inline constexpr std::array<const char*, kChangeCauseCount> kChangeCauseNames{ "bindings", "lights", "skin", "extras", "shadow", "geometry",
 		"membership" };
 	inline constexpr std::uint32_t kChangeAll = (1u << kChangeCauseCount) - 1;
 
@@ -385,16 +383,6 @@ namespace SceneRenderer
 					a_function(static_cast<std::uint32_t>(word * 64 + std::countr_zero(remaining)));
 		}
 		bool MaterialUsed(std::size_t a_slot) const { return BitSet(usedMaterialBits, a_slot); }
-		void UnmarkMaterial(std::uint32_t a_slot)
-		{
-			if (a_slot / 64 < usedMaterialBits.size())
-				usedMaterialBits[a_slot / 64] &= ~(1ull << (a_slot % 64));
-		}
-		void UnmarkPipeline(std::uint32_t a_slot)
-		{
-			if (a_slot / 64 < usedPipelineBits.size())
-				usedPipelineBits[a_slot / 64] &= ~(1ull << (a_slot % 64));
-		}
 		/** @brief The used pipeline set cut to a_slots (pipelineSlots.TrimTop): no bit past the table. */
 		void TrimPipelineUsed(std::uint32_t a_slots)
 		{
@@ -407,22 +395,19 @@ namespace SceneRenderer
 			std::fill(usedMaterialBits.begin(), usedMaterialBits.end(), 0);
 			std::fill(usedPipelineBits.begin(), usedPipelineBits.end(), 0);
 		}
-		void MarkMaterialUsed(std::uint32_t a_slot);
-		void MarkPipelineUsed(std::uint32_t a_slot);
-		void SetMaterialUsed(std::uint32_t a_slot, bool a_used)
+		/** @brief Clearing a bit past the end does nothing. */
+		static void SetBit(std::vector<std::uint64_t>& a_bits, std::uint32_t a_slot, bool a_on)
 		{
-			if (a_used)
-				MarkMaterialUsed(a_slot);
-			else if (a_slot / 64 < usedMaterialBits.size())
-				usedMaterialBits[a_slot / 64] &= ~(1ull << (a_slot % 64));
+			if (a_bits.size() <= a_slot / 64) {
+				if (!a_on)
+					return;
+				a_bits.resize(a_slot / 64 + 1, 0);
+			}
+			const std::uint64_t bit = 1ull << (a_slot % 64);
+			a_bits[a_slot / 64] = a_on ? a_bits[a_slot / 64] | bit : a_bits[a_slot / 64] & ~bit;
 		}
-		void SetPipelineUsed(std::uint32_t a_slot, bool a_used)
-		{
-			if (a_used)
-				MarkPipelineUsed(a_slot);
-			else if (a_slot / 64 < usedPipelineBits.size())
-				usedPipelineBits[a_slot / 64] &= ~(1ull << (a_slot % 64));
-		}
+		void SetMaterialUsed(std::uint32_t a_slot, bool a_used) { SetBit(usedMaterialBits, a_slot, a_used); }
+		void SetPipelineUsed(std::uint32_t a_slot, bool a_used) { SetBit(usedPipelineBits, a_slot, a_used); }
 		bool PipelineUsed(std::size_t a_slot) const { return BitSet(usedPipelineBits, a_slot); }
 		// Each table's columns. a_column(vector, initial value...) runs for every vector parallel to it.
 		template <class F>

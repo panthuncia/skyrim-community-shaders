@@ -20,14 +20,12 @@ namespace SceneRenderer::Scene
 		bool perFrameWalked = true;
 		// Read once by the walk and reused by the joins, so both halves agree.
 		bool sceneBuilt = false;  // the walk ran: the records are this frame's
-		bool frameResolveBuffers = false;
 		bool frameInterior = false;
 		std::array<std::uint32_t, 4> frameDecalBias{};
 		/** @brief The objects whose binding may hold a decal bias mode. A view's forward decals carry only the forward flag. */
 		static constexpr std::uint32_t kDecalBindings = kObjectDecal | kObjectForward;
 		/** @brief frameDecalBias in one value, for a binding to compare with. */
 		std::uint32_t DecalBiasWitness() const { return frameDecalBias[1] | (frameDecalBias[2] << 8) | (frameDecalBias[3] << 16); }
-		bool graphWasActive = false;  // the previous BuildFrame's resolveBuffers, to log the flip
 		enum PerFrameTrait : std::uint32_t
 		{
 			kTraitEntryClass = 1u << 0,  // a per-frame entry class's entry (a face shape; the report's "face")

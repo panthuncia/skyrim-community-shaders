@@ -28,13 +28,6 @@ namespace SceneRenderer::Api
 		Count,
 	};
 
-	/** @brief A registered shading field. */
-	struct ShadingFieldId
-	{
-		std::uint32_t index = ~0u;
-		explicit operator bool() const { return index != ~0u; }
-	};
-
 	/**
 	 * @brief One membership change for a slot of a published entry class. A group of 0 means the slot is not a member.
 	 * clear drops all members. resetValue hands the value out again even if the owner's did not change.

@@ -79,7 +79,7 @@ namespace SceneRenderer::ScenePublish::ValueLane
 
 		PropertyFlags ReadFlags(const RE::BSShaderProperty& a_property)
 		{
-			return { a_property.flags.underlying(), Engine::Lifetime::FadeNodeKeyOf(&a_property).Raw(), netimmerse_cast<const RE::BSLightingShaderProperty*>(&a_property) ? 1ull : 0ull };
+			return { a_property.flags.underlying(), Engine::Lifetime::FadeNodeKeyOf(&a_property), netimmerse_cast<const RE::BSLightingShaderProperty*>(&a_property) ? 1ull : 0ull };
 		}
 		MaterialAlpha ReadMaterialAlpha(const RE::BSShaderProperty& a_property)
 		{

@@ -23,7 +23,7 @@
  */
 namespace PoseCapture
 {
-	/** @brief Install only: subscribes to the pose events and the snapshot's capture, and sets the faults CS_CAPTURE_POSE_FAULT names. */
+	/** @brief Install only: subscribes to the pose events and the snapshot's capture. */
 	void Install();
 
 	/** @brief Whether a capture is recording poses. Any thread. */

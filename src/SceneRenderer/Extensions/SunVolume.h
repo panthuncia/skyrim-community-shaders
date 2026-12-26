@@ -6,7 +6,6 @@
 #include "SceneRenderer/Api/SunVolume.h"
 
 #include <cstdint>
-#include <string>
 #include <vector>
 
 namespace SceneRenderer::Draws
@@ -58,16 +57,12 @@ namespace SceneRenderer::Extensions
 	/** @brief The contribution's entry. Every field keeps its default when none is registered. */
 	struct SunVolumeEntry
 	{
-		bool registered = false;
-		std::string name;
 		decltype(Api::SunVolumeContribution::cascades) cascades = nullptr;
 		decltype(Api::SunVolumeContribution::entryPlanes) entryPlanes = nullptr;
 	};
 
 	/** @brief Main thread, once, at the end of InstallFeatures. */
 	void ResolveSunVolume(const Api::SunVolumeContribution& a_registered);
-	/** @brief Any thread, after InstallFeatures. */
-	const SunVolumeEntry& SunVolume();
 	/** @brief Render thread, once per colour commit. This frame's cascades, or nothing without a contribution. */
 	void SampleSunCascades(Api::SunCascadeSink& a_sink);
 	/** @brief Render thread. The full-frustum planes of scene frame a_frame or the one before. Returns whether there were any. */

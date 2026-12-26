@@ -367,26 +367,12 @@ namespace SceneRenderer
 				logger::warn("[DCLF] Could not create {}'s draw signature; {}", family.taken ? std::string_view(family.label) : std::string_view("a draw family"),
 					family.taken ? std::string_view(family.nativeNote) : std::string_view(fmt::format("it {}", LeftOutPhrase(false))));
 			}
-		// The first instance word, then the draw. The instance word signature writes the word into kDrawPushInstance, else the draw
-		// starts past it.
-		rhi::IndirectArg instanceFamilyDraw[2]{};
-		instanceFamilyDraw[0].kind = rhi::IndirectArgKind::Constant;
-		instanceFamilyDraw[0].u.rootConstants = { 0, kDrawPushInstance, 1 };
-		instanceFamilyDraw[1].kind = rhi::IndirectArgKind::Draw;
-		rhi::CommandSignatureDesc instanceFamilyDesc = familyDesc;
-		instanceFamilyDesc.byteStride = 5 * sizeof(std::uint32_t);
-		if (instanceWord)
-			instanceFamilyDesc.args = { instanceFamilyDraw, 2 };
-		if (device.CreateCommandSignature(instanceFamilyDesc, zLayout->GetHandle(), familyInstanceWordSignature) != rhi::Result::Ok)
-			logger::warn("[DCLF] Could not create the draw families' first instance word signature; the families that draw with it {}", LeftOutPhrase(true));
-		rhi::IndirectArg indexedFamilyDraw{};
-		indexedFamilyDraw.kind = rhi::IndirectArgKind::DrawIndexed;
-		rhi::IndirectArg instanceIndexedFamilyDraw[2]{ instanceFamilyDraw[0], indexedFamilyDraw };
-		rhi::CommandSignatureDesc instanceIndexedFamilyDesc{};
-		instanceIndexedFamilyDesc.args = { &indexedFamilyDraw, 1 };
+		// The first instance word, then the indexed draw. The instance word signature writes the word into kDrawPushInstance, else the
+		// draw starts past it.
+		rhi::CommandSignatureDesc instanceIndexedFamilyDesc = drawDesc;
 		instanceIndexedFamilyDesc.byteStride = 6 * sizeof(std::uint32_t);
 		if (instanceWord)
-			instanceIndexedFamilyDesc.args = { instanceIndexedFamilyDraw, 2 };
+			instanceIndexedFamilyDesc.args = { instanceDraw, 2 };
 		if (device.CreateCommandSignature(instanceIndexedFamilyDesc, zLayout->GetHandle(), familyInstanceWordIndexedSignature) != rhi::Result::Ok)
 			logger::warn("[DCLF] Could not create the draw families' indexed first instance word signature; the families that draw with it {}", LeftOutPhrase(true));
 		return true;

@@ -186,16 +186,10 @@ namespace SceneRenderer::Scene
 		/** @brief LoadShownIn from the live UI: game side only (a capture). */
 		static bool LoadShownNow();
 		/**
-		 * @brief Call where `globals::game::currentAccumulator` is set. That global is null before the main pass even though the
-		 * accumulator is built before the shadow maps, so earlier readers use the latch.
-		 */
-		void LatchAccumulator();
-		/**
 		 * @brief Prepass. Must run against the main camera, since before it the renderer holds the shadow camera's state.
 		 * The Z-prepass epoch runs earlier on last frame's values, which is harmless only because World is patched per object.
 		 */
 		void RefreshFrameConstants();
-		void NoteProjectedTextures();
 		/** @brief Never the coordinator's tables. Empty before the first publication. */
 		const Tables& GetTables() const { return View(); }
 		/** @brief Render thread, frame start, before any build. */
@@ -211,7 +205,7 @@ namespace SceneRenderer::Scene
 		/** @brief The first installation applies the claims whole, since none is held before it. */
 		void InstallClaims();
 		/** @brief Any thread. Null during a load or before the first installation. Immutable and swapped whole. */
-		std::shared_ptr<const SetSnapshot> FrameClaims() const { return RenderSide() ? std::atomic_load(&renderClaims) : std::atomic_load(&frameClaims); }
+		std::shared_ptr<const SetSnapshot> FrameClaims() const { return RenderSide() ? renderClaims.Load() : frameClaims.Load(); }
 		bool HasInstalled() const { return RenderSide() ? renderFrame->publication != nullptr : installed != nullptr; }
 		const ScenePublication* InstalledPublication() const { return RenderSide() ? renderFrame->publication.get() : installed.get(); }
 		/**
@@ -325,7 +319,7 @@ namespace SceneRenderer::Scene
 		}
 		/**
 		 * @brief Import leases of cleared geometry slots, held until the GPU retires the execution. In-flight frames read those
-		 * buffers by device address, which DXVK cannot see, so it would otherwise reuse the memory.
+		 * buffers by device address, which holds no reference, so the memory would otherwise be reused.
 		 */
 		std::vector<std::shared_ptr<const void>> TakeRetiredImports()
 		{
@@ -352,6 +346,8 @@ namespace SceneRenderer::Scene
 		/** @brief Game half, when the world ended. Posts an empty category set and lets go of the captures held. */
 		void LeaveWorldCategories();
 		void CaptureLightingShader();
+		/** @brief Posts the projected textures when they changed. Game half. */
+		void CaptureProjectedTextures();
 		/** @brief Posts only when the map's generation moves. */
 		void PostAncestorMap();
 		void PostFrameInputs();
@@ -372,7 +368,6 @@ namespace SceneRenderer::Scene
 		void PublishFrameClaims(std::shared_ptr<const SetSnapshot> a_claims);
 		/** @brief The coordinator drops it. */
 		void ReturnPublication(std::shared_ptr<const ScenePublication>&& a_publication);
-		std::shared_ptr<const ScenePublication> Newest() const { return RenderSide() ? renderFrame->publication : installed; }
 		FrameCapture frameCapture;  // GetFrameCapture
 		FrameTables frameTables;    // the frame's values, out of the tables (render thread)
 		// The category captures and their counters are the game half's alone.
@@ -396,25 +391,23 @@ namespace SceneRenderer::Scene
 		std::vector<std::shared_ptr<const PlacementPlan>> framePlans;
 		std::vector<ShadingItem> frameShading;
 		std::vector<std::vector<FadeSeedItem>> frameComponentSeeds;  // by coordinator component
-		RE::BSGraphics::BSShaderAccumulator* latchedAccumulator = nullptr;
 		std::shared_ptr<const Lookups> frameLookups;
 		std::shared_ptr<const PipelineCatalog> frameCatalog;
 		std::shared_ptr<const Tables> acceptedTables;
-		ProjectedTextures projectedTextures;
 		bool loadingPosted = false;     // render thread: the load's marker is posted
 		bool loadSinceCapture = false;  // render thread: a load came since the last category capture (the next one is full)
 		std::vector<std::vector<std::shared_ptr<const void>>> frameComponentDeltas;
 		std::shared_ptr<const ScenePublication> installed;
 		// Render side (native): the installed frame its ticket carried, and its claims for FrameClaims from any thread.
 		std::shared_ptr<const InstalledFrame> renderFrame;
-		std::shared_ptr<const SetSnapshot> renderClaims;
+		org::async::PublishedValue<const SetSnapshot> renderClaims;
 		// Cursors into the log. The notes cursor never passes the deltas cursor. Null means the log's first node.
 		org::async::PublicationLog<PublicationDeltas>::Node* deltasCursor = nullptr;
 		org::async::PublicationLog<PublicationDeltas>::Node* notesCursor = nullptr;
 		std::vector<std::vector<const RE::BSGeometry*>> installNotes;
 		bool installPending = false;
 		// Written by the render thread through PublishFrameClaims, read from any thread.
-		std::shared_ptr<const SetSnapshot> frameClaims;
+		org::async::PublishedValue<const SetSnapshot> frameClaims;
 		PublicationStats publicationStats;
 		std::atomic<bool> drawingStarted{ false };  // the first claims installed (InstallClaims; NotDrawingYet until then), never cleared
 		bool stopped = false;                       // game half: an adoption stopped DCLF and no covered frame installed the claims since
@@ -424,9 +417,6 @@ namespace SceneRenderer::Scene
 		/** @brief Game half: withdraws every claim for the stops asked since the last call. */
 		void ApplyAskedStops();
 		std::optional<GeometryPort::PipelineFrame> geometryPortFrame;
-		std::uint32_t geometryPortFrameNumber = ~0u;
-		// The first refresh evaluates every pipeline in full. That seeds frame lighting variables the sample's pipeline does not write.
-		bool constantsRefreshed = false;
 		std::uint32_t verdictsRequested = 0;  // render thread: bumped by each request to drop the classifications
 		// SceneStep. The game half's step is written only by the game half; the render's only by the render owner.
 		std::atomic<std::uint32_t> stepCounter{ 0 };

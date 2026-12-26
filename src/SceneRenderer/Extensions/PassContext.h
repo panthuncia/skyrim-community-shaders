@@ -110,14 +110,6 @@ namespace SceneRenderer::Api
 		 * Their families decide nothing to draw there anyway.
 		 */
 		bool Interior() const;
-
-		/** @brief The segment whose shape the pass records against, following sharesWith. It searches, so call it from a make, not per frame. */
-		RenderGraphRuntime::Segment ShapeSegment() const
-		{
-			const std::uint32_t row = Draws::EpochById(epochId);
-			const std::uint32_t shared = row == Draws::kNoEpoch ? Draws::kNoEpoch : Draws::EpochTraitsOf(row).sharesWith;
-			return shared == Draws::kNoEpoch ? segment : Draws::EpochTraitsOf(shared).segment;
-		}
 	};
 
 	/** @brief What an anchor adds to its epoch, in order. */

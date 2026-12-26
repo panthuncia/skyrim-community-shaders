@@ -1,7 +1,6 @@
 // The depth pyramid's entry, setup and state.
 
 #include "SceneRenderer/Extensions/DepthPyramid.h"
-#include "RenderGraph/Fatal.h"
 #include "SceneRenderer/Extensions/PassContext.h"
 #include "SceneRenderer/Render/Internal.h"
 
@@ -16,9 +15,6 @@ namespace SceneRenderer::Extensions
 
 	void ResolveDepthPyramid(const Api::DepthPyramidContribution& a_registered)
 	{
-		static bool once = false;
-		if (std::exchange(once, true))
-			::RenderGraph::Fatal("Drawcall Limit Fix", "the depth pyramid was resolved twice");
 		if (!a_registered.setup)
 			return;
 		pyramid = { std::string(a_registered.resource), std::string(a_registered.scratchResource), a_registered.setup };

@@ -250,12 +250,6 @@ namespace SceneRenderer::GeometryPort
 		return true;
 	}
 
-	void RefreshFrameValues(std::uint32_t a_passDescriptor, const PipelineFrame& a_frame, GeometryConstants& a_inOut)
-	{
-		if (a_frame.sun)
-			WriteFrameValues(RawTechniqueOf(a_passDescriptor), a_frame, a_inOut);
-	}
-
 	void MergeFrameLighting(const PipelineFrame& a_frame, std::array<float, 24>& a_out, std::uint32_t& a_written)
 	{
 		if (!a_frame.sun)

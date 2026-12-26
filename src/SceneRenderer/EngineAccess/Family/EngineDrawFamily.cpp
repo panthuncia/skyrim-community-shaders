@@ -8,8 +8,6 @@
 #include "SceneRenderer/EngineAccess/Family/EngineDrawFamily.h"
 #include "Utils/Zones.h"
 
-#include "Snapshot/EngineReads.h"
-
 #include "EnginePorts/Textures/GpuTextures.h"
 #include "SceneRenderer/EngineAccess/Family/EngineDrawProgram.h"
 #include "SceneRenderer/Extensions/FrameBindings.h"
@@ -135,8 +133,8 @@ namespace SceneRenderer::Family
 				*a_detail = std::format("vertex buffer {}, index buffer {}", describe(vertices), describe(indices));
 			return GeometryResult::Buffers;
 		}
-		// The index stage loads the 4-byte word holding each index, so an odd range reads 2 bytes past the end. DXVK pads buffers to at
-		// least 4 bytes, so check to the last byte, not word. Cloud layers have odd index counts.
+		// The index stage loads the 4-byte word holding each index, so an odd range reads 2 bytes past the end. The geometry
+		// pool rounds each range up to whole words, so check to the last byte, not word. Cloud layers have odd index counts.
 		const std::uint32_t stride = static_cast<std::uint32_t>(a_shape->vertexDesc & 0xF) * 4;
 		const std::uint64_t endIndexByte = (std::uint64_t(a_start) + std::uint64_t(a_triangles) * 3) * 2;
 		if (!a_triangles || stride < 16 || endIndexByte > indices->buffer.size || vertices->buffer.size < stride) {
@@ -212,17 +210,10 @@ namespace SceneRenderer::Family
 
 	Viewport LatchViewport(std::uint32_t a_depthBias)
 	{
-		// Native's RenderWorld points draw into the adopted revision's targets: the viewport follows them, not the engine's.
-		if (const auto* world = ::RenderGraph::Engine::Native::WorldPass::Current())
-			return FrameViewport(world->colours[0], world->depth, a_depthBias, world->shifted);
-		static REL::Relocation<const float*> cameraDepthRange{ REL::Offset(Engine::Address::kCameraDepthRange) };
-		const auto& rss = CS_ENGINE_READ(ShadowState, CapturePoint, RE::BSGraphics::RendererShadowState::GetSingleton())->GetRuntimeData();
-		Viewport viewport;
-		viewport.rect = { static_cast<std::uint32_t>(rss.viewPort.topLeftX), static_cast<std::uint32_t>(rss.viewPort.topLeftY),
-			static_cast<std::uint32_t>(rss.viewPort.width), static_cast<std::uint32_t>(rss.viewPort.height) };
-		viewport.depthRange[0] = cameraDepthRange.get()[0];
-		viewport.depthRange[1] = cameraDepthRange.get()[1] - kBiasViewportOffsets[(std::min)(a_depthBias, 11u)];
-		return viewport;
+		const auto* world = ::RenderGraph::Engine::Native::WorldPass::Current();
+		if (!world)
+			::RenderGraph::Fatal("Drawcall Limit Fix", "a family's viewport was taken outside the frame's world points");
+		return FrameViewport(world->colours[0], world->depth, a_depthBias, world->shifted);
 	}
 
 	SlotResult SlotTexture(ID3D11ShaderResourceView* a_view, DCLF::GpuTextures::ViewKind a_kind, std::uint32_t a_tag, std::uint32_t& a_index, Owners& a_owners,
