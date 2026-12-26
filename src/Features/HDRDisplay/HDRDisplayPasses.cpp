@@ -457,8 +457,7 @@ void HDRDisplayPasses::Compose(const HDRDisplay::HDRDataCB& a_constants, bool a_
 	uiCleared = true;
 }
 
-ID3D11Texture2D* HDRDisplayPasses::CleanOutputThisFrame() const
+FrameAnchors::Texture HDRDisplayPasses::CleanOutputThisFrame() const
 {
-	const auto& clean = Declared().twins[static_cast<std::size_t>(Texture::CleanOutput)];
-	return clean && cleanFrame == globals::state->frameCount ? clean->D3D11() : nullptr;
+	return cleanFrame == globals::state->frameCount ? Slot(Texture::CleanOutput) : FrameAnchors::Texture{};
 }

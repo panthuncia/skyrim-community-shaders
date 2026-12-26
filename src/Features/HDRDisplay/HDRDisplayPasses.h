@@ -76,11 +76,8 @@ public:
 	* @param a_clean Also compose the scene without the UI into the clean output, for a screenshot taken with the menu open.
 	*/
 	void Compose(const HDRDisplay::HDRDataCB& a_constants, bool a_clearScene = false, bool a_clean = false);
-	/**
-	* @brief The clean output's D3D11 texture when this frame's Compose wrote it, else null. A screenshot's source: ImportOf gives
-	* its graph import.
-	*/
-	ID3D11Texture2D* CleanOutputThisFrame() const;
+	/** @brief The clean output when this frame's Compose wrote it, else empty. A screenshot's source. */
+	FrameAnchors::Texture CleanOutputThisFrame() const;
 
 	/** @brief Whether this frame's Compose cleared the UI texture, so ClearUIBuffer leaves it alone. Resets the answer. */
 	bool TakeUIClear();

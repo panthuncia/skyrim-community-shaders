@@ -107,8 +107,6 @@ private:
 		int hdrPngBitDepth = 11;
 		bool fixDiscordHdr = true;
 		bool copyToClipboard = true;
-		// Suppress the game's own PrintScreen capture by clearing bAllowScreenShot in memory.
-		bool disableVanillaScreenshot = true;
 		bool notify = true;  // the in-game "saved" message (not for RequestCapture's)
 		// A render-graph readback (ScreenshotPasses) of the whole source, which the lane crops at cropX, cropY.
 		ScreenshotPasses::Pixels readback;
@@ -157,10 +155,10 @@ private:
 	/** @brief Capture()'s work. False, with a_why, when there is no capture; when the graph is only too busy for it, captureWaiting is set. */
 	bool TakeCapture(std::string& a_why);
 	/**
-	* @brief Fills a_screenshot for a source of a_source's size and format: the crop, how it is saved and where. An empty a_outputPath is
-	* the user's capture (BuildScreenshotPath, the clipboard and the "saved" message). False, with a_why, when the format cannot be saved.
+	* @brief Fills a_screenshot for a_source: the crop, how it is saved and where. An empty a_outputPath is
+	* the user's capture (BuildScreenshotPath, the clipboard and the "saved" message). False, with a_why, when there is no source or its format cannot be saved.
 	*/
-	bool Prepare(PendingScreenshot& a_screenshot, const D3D11_TEXTURE2D_DESC& a_source, const std::filesystem::path& a_outputPath, std::string& a_why);
+	bool Prepare(PendingScreenshot& a_screenshot, const ScreenshotPasses::Source& a_source, const std::filesystem::path& a_outputPath, std::string& a_why);
 
 	/** @brief Writes bAllowScreenShot:Display in memory from disableVanillaScreenshot, restoring the ini value when off. */
 	void ApplyVanillaScreenshotSetting();
