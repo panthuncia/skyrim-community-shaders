@@ -143,7 +143,6 @@ namespace SceneRenderer::Engine
 		inline constexpr Offset kSceneLists{ { 415017 }, { 528072 } };              // BSTArray<NiPointer<NiAVObject>>*: the scene lists
 		inline constexpr Offset kExtraList{ { 415020 }, { 528075 } };               // BSTArray<NiPointer<NiAVObject>>: culled by the first list job only
 		inline constexpr Offset kListProcesses{ { 415022 }, { 528077 } };           // BSGeometryListCullingProcess**: one per scene list
-		inline constexpr Offset kDrawWorldEye{ { 415027 }, { 528082 } };            // Main::DrawWorld's camera position (float[3])
 		inline constexpr Offset kWorldSceneGraph{ { 415032 }, { 528087 } };         // the world scene graph; its camera at +0x128
 		inline constexpr Offset kSunOff{ { 415040 }, { 528095 } };                  // bool: the sun does not draw (no full-frustum cull, no cascades)
 		inline constexpr Offset kFadeTypeDivisors{ { 390867 }, { 513143 } };        // float per LOD type (+0x153 & 0xF): the LOD factor's divisor

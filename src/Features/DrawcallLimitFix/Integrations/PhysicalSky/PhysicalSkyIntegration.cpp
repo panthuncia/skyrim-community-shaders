@@ -101,7 +101,7 @@ namespace DCLF::Integrations::PhysicalSky
 			constexpr std::size_t slot = PhysSkySlotOf(Register);
 			static_assert(slot < kLatchedTextureRegisters.size());
 			a_context.RegisterFrameTexture(
-				{ .name = a_name, .textureRegister = Register, .view = &PhysSkyNullView<kLatchedTextureKinds[slot]>, .graphResources = { kPhysSkySlots[slot].id }, .graphId = &PhysSkyFrameId<Register>, .facesReadGraphId = true });
+				{ .name = a_name, .textureRegister = Register, .view = &PhysSkyNullView<kLatchedTextureKinds[slot]>, .graphResources = { kPhysSkySlots[slot].id }, .graphId = &PhysSkyFrameId<Register> });
 		}
 
 		// Commits read the LUTs ordered after the LUT passes at EarlyPrepass.
@@ -126,14 +126,12 @@ namespace DCLF::Integrations::PhysicalSky
 				.textureRegister = kDirLightTransmittanceRegister,
 				.view = &PhysSkyNullView<PhysSkyKind::Texture2D>,
 				.graphResources = { PhysicalSkyPasses::kDirLightTransmittanceId },
-				.graphId = &PhysSkyDirLightTransmittanceId,
-				.facesReadGraphId = true });
+				.graphId = &PhysSkyDirLightTransmittanceId });
 			a_context.RegisterFrameTexture({ .name = "physical sky medium cloud depth",
 				.textureRegister = kMediumCloudDepthRegister,
 				.view = &PhysSkyNullView<PhysSkyKind::Texture2D>,
 				.graphResources = { VolumetricCloudsPasses::kVolAuxId },
-				.graphId = &PhysSkyMediumCloudDepthId,
-				.facesReadGraphId = true });
+				.graphId = &PhysSkyMediumCloudDepthId });
 		}
 	}
 

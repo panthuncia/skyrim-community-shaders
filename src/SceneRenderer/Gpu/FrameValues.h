@@ -184,16 +184,6 @@ namespace SceneRenderer
 		/** @brief The newest bounds posted for a_reader since its last take, or null. */
 		std::unique_ptr<Direct::SnapshotSpheres> TakeSpheres(SphereReader a_reader);
 		/**
-		 * @brief First-person particle writes since the last call. The farthest distance from the first-person eye flags a snapshot taken
-		 * while the skeleton was in its root's space.
-		 */
-		struct FirstPersonPaletteStats
-		{
-			std::uint64_t writes = 0, units = 0;
-			float farthest = 0.0f;
-		};
-		static FirstPersonPaletteStats TakeFirstPersonPaletteStats();
-		/**
 		 * @brief Any thread, in the scatter's declaration. A late-bound buffer whose declaring batches wait for the frame wait
 		 * (LateReady::FrameWait with GraphHost::Desc::scopedFrameWait). The scatter declares it, and DeclareReadsBySlot.
 		 */

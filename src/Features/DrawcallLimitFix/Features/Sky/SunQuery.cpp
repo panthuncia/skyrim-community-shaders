@@ -108,8 +108,7 @@ namespace DCLF::Features::Sky
 			ApplyAnswers(sun, a_builder.Built().id);
 			SunQueryBlock block;
 			auto* geometry = Engine::At<RE::BSGeometry*>(sun, kQueryGeometry);
-			block.submit = geometry && Engine::At<bool>(sun, kResultsRead);
-			if (block.submit) {
+			if (geometry) {
 				block.geometry = Snapshot::EngineRef(geometry);
 				// Sun::SubmitOcclusionQuery takes the accumulator it submits to; the render side submits to the main one.
 				Engine::At<RE::NiPointer<RE::BSShaderAccumulator>>(sun, kAccumulator) = RE::NiPointer<RE::BSShaderAccumulator>(

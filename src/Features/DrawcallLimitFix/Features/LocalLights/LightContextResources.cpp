@@ -57,7 +57,6 @@ namespace DCLF::Features::LocalLights
 			std::vector<std::uint8_t> ownsChain;  // By object slot: it has no root, and its gate is its own chain.
 			// Immutable copy, because the CPU pipeline's culls read it off the render thread.
 			std::shared_ptr<const std::vector<std::uint32_t>> published;
-			std::uint64_t unmodelled = 0, rootless = 0;
 
 			void Reset()
 			{
@@ -66,7 +65,6 @@ namespace DCLF::Features::LocalLights
 				interned.emplace(std::vector<std::uintptr_t>{}, 0u);
 				++generation;
 				rootsBuilt = columnBuilt = false;
-				unmodelled = 0;
 			}
 
 			std::uint32_t Intern(const Portals::GateChain& a_chain)
@@ -76,10 +74,8 @@ namespace DCLF::Features::LocalLights
 				for (const auto& link : a_chain)
 					key.insert(key.end(), { std::uintptr_t(link.kind), reinterpret_cast<std::uintptr_t>(link.node), link.program, link.roomMode });
 				const auto [it, added] = interned.try_emplace(std::move(key), static_cast<std::uint32_t>(chains.size()));
-				if (added) {
+				if (added)
 					chains.push_back(a_chain);
-					unmodelled += std::any_of(a_chain.begin(), a_chain.end(), [](const auto& a_link) { return a_link.kind == Portals::GateLink::kShape; });
-				}
 				return it->second;
 			}
 		};
@@ -171,8 +167,7 @@ namespace DCLF::Features::LocalLights
 					gate = a_gates.Intern(chain);
 					own = 1;
 				}
-				a_gates.rootless += own;
-				a_gates.rootless -= std::exchange(a_gates.ownsChain[a_slot], own);
+				a_gates.ownsChain[a_slot] = own;
 				return std::exchange(a_gates.column[a_slot], gate) != gate;
 			};
 			const std::size_t slots = a_tables.objectGeometry.size();
@@ -180,7 +175,6 @@ namespace DCLF::Features::LocalLights
 			bool changed = false;
 			if (!a_gates.columnBuilt || a_gates.column.size() != slots || !a_gates.changes.Continues(a_tables.changeLog, tablesGeneration)) {
 				a_gates.columnBuilt = changed = true;
-				a_gates.rootless = 0;
 				a_gates.column.assign(slots, 0u);
 				a_gates.ownsChain.assign(slots, 0u);
 				for (std::uint32_t o = 0; o < slots; ++o)
@@ -300,8 +294,6 @@ namespace DCLF::Features::LocalLights
 					if (std::any_of(selection->frameLights.begin(), selection->frameLights.end(), [](const auto& a_entry) { return a_entry.portalContext && a_entry.portalContext->strict; })) {
 						UploadColumn(*scene, a_commit);
 						publication->gateWords = EncodeVerdicts(scene->gates, *selection);
-						publication->unmodelledGates = scene->gates.unmodelled;
-						publication->rootlessObjects = scene->gates.rootless;
 						if (!publication->gateWords.empty()) {
 							backings->gates = Upload(*scene, a_commit, publication->gateWords, "cs.dclf.light-contexts.gates", *scene->gateVersions, publication->gatesDescriptor);
 						}

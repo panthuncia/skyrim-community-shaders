@@ -9,8 +9,7 @@
 #include "Features/DrawcallLimitFix/Features/Sky/Sky.h"
 #include "Features/DrawcallLimitFix/Features/Sky/SkyNative.h"
 #include "RenderGraph/Native/WorldPass.h"
-#include "SceneRenderer/Extensions/FrameBindings.h"
-#include "SceneRenderer/Extensions/Registry.h"
+#include "SceneRenderer/EngineAccess/Family/DrawHelpers.h"
 #include "Snapshot/EngineReads.h"
 #include "Utils/Zones.h"
 
@@ -23,8 +22,6 @@
 #include "RenderGraph/FrameAnchors.h"
 #include "RenderGraph/PublishedResources.h"
 #include "Utils/D3D.h"
-
-#include <rhi_helpers.h>
 
 #include <algorithm>
 #include <format>
@@ -62,24 +59,6 @@ namespace DCLF::Features::Sky
 			std::uint32_t depth = 0;
 		};
 
-		std::uint32_t FormatOf(ID3D11RenderTargetView* a_rtv)
-		{
-			if (!a_rtv)
-				return 0;
-			D3D11_RENDER_TARGET_VIEW_DESC desc{};
-			a_rtv->GetDesc(&desc);
-			return static_cast<std::uint32_t>(rhi::helpers::ToRHI(desc.Format));
-		}
-
-		std::uint32_t FormatOf(ID3D11DepthStencilView* a_dsv)
-		{
-			if (!a_dsv)
-				return 0;
-			D3D11_DEPTH_STENCIL_VIEW_DESC desc{};
-			a_dsv->GetDesc(&desc);
-			return static_cast<std::uint32_t>(rhi::helpers::ToRHI(desc.Format));
-		}
-
 		/** @brief The engine depth target whose depth SRV is a_view, or -1. */
 		std::int32_t DepthOfView(ID3D11ShaderResourceView* a_view)
 		{
@@ -97,19 +76,6 @@ namespace DCLF::Features::Sky
 			std::string sceneDepth;
 		};
 
-		/**
-		 * @brief The view the feature that owns a_register binds there now (its DCLF frame texture: IBL's t76 and t77, Dynamic
-		 * Cubemaps' t30 and t31), or null when it binds nothing.
-		 */
-		ID3D11ShaderResourceView* FeatureView(std::uint32_t a_register)
-		{
-			const auto at = Extensions::FrameTextureIndices()[a_register];
-			if (at == Extensions::kNoFrameTexture)
-				return nullptr;
-			const auto& texture = Extensions::RegisteredFrameTextures()[at];
-			return texture.view ? static_cast<ID3D11ShaderResourceView*>(texture.view()) : nullptr;
-		}
-
 		/** @brief The header textures (kHeaderRegisters), as imports or published ids. False when one cannot be read. */
 		bool ResolveHeaders(std::array<std::uint32_t, 4>& a_indices, Family::Owners& a_owners, PublishedInputIds& a_published)
 		{
@@ -117,12 +83,11 @@ namespace DCLF::Features::Sky
 			for (std::size_t h = 0; h < kHeaderRegisters.size(); ++h) {
 				Family::Header header;
 				Util::Outcome failure;
-				auto* view = FeatureView(kHeaderRegisters[h]);
-				const auto result = Family::ResolveHeaderView(view, kHeaderKinds[h], GpuTextures::Tag(GpuTextures::Source::FamilyHeader, static_cast<std::uint32_t>(h)), header,
-					a_owners, &failure);
-				if (result != Family::HeaderResult::Ok) {
+				ID3D11ShaderResourceView* view = nullptr;
+				if (!Family::ResolveHeader(kHeaderRegisters[h], kHeaderKinds[h], GpuTextures::Tag(GpuTextures::Source::FamilyHeader, static_cast<std::uint32_t>(h)), header,
+						a_owners, &failure, &view)) {
 					Refusals().Report(std::format("a batch whose t{} cannot be read", kHeaderRegisters[h]),
-						result == Family::HeaderResult::Buffer ? "a D3D11 buffer" : GpuTextures::DescribeFailure(view, kHeaderRegisters[h], failure));
+						GpuTextures::DescribeFailure(view, kHeaderRegisters[h], failure));
 					return false;
 				}
 				a_published.headers[h] = std::move(header.publishedId);
@@ -136,8 +101,6 @@ namespace DCLF::Features::Sky
 		{
 			// The targets are the driver's, not the shadow state's.
 			const auto& world = *::RenderGraph::Engine::Native::WorldPass::Current();
-			auto* renderer = CS_ENGINE_READ(Renderer, CapturePoint, globals::game::renderer);
-			const auto& depths = renderer->GetDepthStencilData().depthStencils;
 			if (!ResolveHeaders(a_run.headerIndices, a_run.owners, a_published))
 				return false;
 			// CS's deferred pass binds the targets the batch draws into, which the client imported at setup.
@@ -145,11 +108,10 @@ namespace DCLF::Features::Sky
 				Refusals().Report("a main batch outside CS's deferred pass");
 				return false;
 			}
-			const auto& targets = renderer->GetRuntimeData().renderTargets;
-			a_formats.depth = FormatOf(REX::W32::AsReal(depths[world.depth].views[0]));
+			a_formats.depth = Family::DepthFormat(static_cast<std::uint32_t>(world.depth));
 			bool formats = a_formats.depth != 0;
 			for (std::size_t i = 0; i < a_formats.colours.size(); ++i) {
-				a_formats.colours[i] = FormatOf(REX::W32::AsReal(targets[world.colours[i]].RTV));
+				a_formats.colours[i] = Family::ColourFormat(static_cast<std::uint32_t>(world.colours[i]));
 				formats = formats && a_formats.colours[i];
 			}
 			if (!formats) {
@@ -236,36 +198,13 @@ namespace DCLF::Features::Sky
 			SkyDraws::Submit(std::move(a_run));
 		}
 
-		/** @brief The sun occlusion draw's targets, the driver's at its RenderWorld point. Returns null when taken, else why not. */
-		const char* SunShape(Native::BatchInputs& a_inputs, Run& a_run)
+		/** @brief The formats of kMAIN and its depth, which the sun and the glare draw into. False when one has none. */
+		bool ReadMainFormats(View a_view, Native::BatchInputs& a_inputs)
 		{
-			auto* renderer = CS_ENGINE_READ(Renderer, CapturePoint, globals::game::renderer);
-			constexpr auto kMain = static_cast<std::int32_t>(RE::RENDER_TARGETS::kMAIN);
-			const auto& world = *::RenderGraph::Engine::Native::WorldPass::Current();
-			if (world.colours[0] != kMain)
-				return "its first target is not kMAIN";
-			const auto depth = world.depth;
-			if (depth == static_cast<std::int32_t>(RE::RENDER_TARGETS_DEPTHSTENCIL::kMAIN))
-				a_run.sunCopyDepth = false;
-			else if (depth == static_cast<std::int32_t>(kSceneDepth))
-				a_run.sunCopyDepth = true;
-			else
-				return "its depth target is neither kMAIN's nor the Z-prepass copy";
-			a_inputs.view = View::Sun;
-			a_inputs.colourFormats = { FormatOf(REX::W32::AsReal(renderer->GetRuntimeData().renderTargets[kMain].RTV)), 0, 0 };
-			a_inputs.depthFormat = FormatOf(REX::W32::AsReal(renderer->GetDepthStencilData().depthStencils[depth].views[0]));
-			return a_inputs.colourFormats[0] && a_inputs.depthFormat ? nullptr : "a target format cannot be read";
-		}
-
-		/** @brief The sun query's targets, or why the graph cannot take its draw now (reported). */
-		const char* SunRefusal(Native::BatchInputs& a_inputs, Run& a_run)
-		{
-			if (!SkyDraws::CanTake(View::Sun))
-				return "its client is not ready";
-			const char* refusal = SunShape(a_inputs, a_run);
-			if (refusal)
-				SunSkips().Report(refusal);
-			return refusal;
+			a_inputs.view = a_view;
+			a_inputs.colourFormats = { Family::ColourFormat(RE::RENDER_TARGETS::kMAIN), 0u, 0u };
+			a_inputs.depthFormat = Family::DepthFormat(RE::RENDER_TARGETS_DEPTHSTENCIL::kMAIN);
+			return a_inputs.colourFormats[0] && a_inputs.depthFormat;
 		}
 
 		/** @brief The sun's occlusion draw into the query a_bracket began, as FUN_1414b4c00 draws it. A draw that cannot run skips the bracket. */
@@ -276,8 +215,13 @@ namespace DCLF::Features::Sky
 			run->view = View::Sun;
 			Native::BatchInputs inputs;
 			std::string why;
-			const char* skip = SunRefusal(inputs, *run);
-			if (!skip) {
+			const char* skip = nullptr;
+			if (!SkyDraws::CanTake(View::Sun)) {
+				skip = "its client is not ready";
+			} else if (!ReadMainFormats(View::Sun, inputs)) {
+				skip = "a target format cannot be read";
+				SunSkips().Report(skip);
+			} else {
 				inputs.physSky = run->physSky;
 				const auto built = Native::BuildSun(a_object, inputs, run->draws.emplace_back(), run->owners, why);
 				if (built != Native::PassResult::Drawn) {
@@ -326,7 +270,7 @@ namespace DCLF::Features::Sky
 	{
 		// The ticket's sun while it is still the block's query geometry. As the engine does, nothing is drawn while the game has not read
 		// the last answer.
-		const auto* sun = a_block.submit ? Native::TicketSunPass(a_block.geometry) : nullptr;
+		const auto* sun = Native::TicketSunPass(a_block.geometry);
 		if (!sun || Queries::Pending(Queries::kSunSlot))
 			return;
 		const ::RenderGraph::Engine::Native::WorldPass::Scope world(::RenderGraph::Engine::Native::WorldPass::Point::SunQuery);
@@ -362,11 +306,7 @@ namespace DCLF::Features::Sky
 				SkyDraws::Keep(std::move(run->owners));
 				return nullptr;
 			}
-			auto* renderer = CS_ENGINE_READ(Renderer, CapturePoint, globals::game::renderer);
-			constexpr auto kMain = static_cast<std::uint32_t>(RE::RENDER_TARGETS::kMAIN);
-			a_inputs.view = View::Glare;
-			a_inputs.colourFormats = { FormatOf(REX::W32::AsReal(renderer->GetRuntimeData().renderTargets[kMain].RTV)), 0u, 0u };
-			a_inputs.depthFormat = FormatOf(REX::W32::AsReal(renderer->GetDepthStencilData().depthStencils[RE::RENDER_TARGETS_DEPTHSTENCIL::kMAIN].views[0]));
+			ReadMainFormats(View::Glare, a_inputs);
 			a_inputs.physSky = run->physSky;
 			return run;
 		}
@@ -391,32 +331,6 @@ namespace DCLF::Features::Sky
 		SkyDraws::Submit(std::move(run));
 	}
 
-	namespace
-	{
-		/** @brief The reflection cube's and its depth's formats, read again only when their views change. */
-		struct FaceTargets
-		{
-			ID3D11RenderTargetView* rtv = nullptr;
-			ID3D11DepthStencilView* dsv = nullptr;
-			std::uint32_t colourFormat = 0, depthFormat = 0;
-
-			void Read()
-			{
-				auto* renderer = CS_ENGINE_READ(Renderer, CapturePoint, globals::game::renderer);
-				auto* nextRtv = REX::W32::AsReal(renderer->GetRendererData().cubemapRenderTargets[RE::RENDER_TARGET_CUBEMAP::kREFLECTIONS].cubeSideRTV[0]);
-				auto* nextDsv = REX::W32::AsReal(renderer->GetDepthStencilData().depthStencils[RE::RENDER_TARGETS_DEPTHSTENCIL::kCUBEMAP_REFLECTIONS].views[0]);
-				if (nextRtv != rtv) {
-					rtv = nextRtv;
-					colourFormat = FormatOf(rtv);
-				}
-				if (nextDsv != dsv) {
-					dsv = nextDsv;
-					depthFormat = FormatOf(dsv);
-				}
-			}
-		};
-	}
-
 	std::shared_ptr<Run> PrepareFace(const FaceView& a_view, std::string& a_why)
 	{
 		DCLF_ZONE("CS.DCLF.Sky.PrepareFace");
@@ -425,11 +339,11 @@ namespace DCLF::Features::Sky
 			return nullptr;
 		}
 		Family::BeginBatch();
-		static FaceTargets targets;
-		targets.Read();
-		const Native::BatchInputs inputs{ View::Face, { targets.colourFormat, 0u, 0u }, targets.depthFormat };
+		const Native::BatchInputs inputs{ View::Face,
+			{ Family::TargetFormat(::RenderGraph::Engine::Targets::Cubemap(RE::RENDER_TARGET_CUBEMAP::kREFLECTIONS)), 0u, 0u },
+			Family::DepthFormat(RE::RENDER_TARGETS_DEPTHSTENCIL::kCUBEMAP_REFLECTIONS) };
 		if (!inputs.colourFormats[0] || !inputs.depthFormat) {
-			a_why = "the reflection cube or its depth has no view";
+			a_why = "the reflection cube or its depth has no format";
 			return nullptr;
 		}
 		auto run = std::make_shared<Run>();

@@ -261,7 +261,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		// kLOCAL_MAP_SWAP stores the shaders' output in 8 bits and ISLocalMap reads it as it is, with no exposure or tonemapping, so a
 		// physical sun would saturate it: everything the map draws is lit in the engine's own units.
 		// The render makes ShadowSceneNode[0] its accumulator's scene node (+0x148): the land's lights and fog are the world's.
-		auto in = SampleSceneInputs(RE::BSShaderManager::State::GetSingleton().shadowSceneNode[0], a_camera, PreviousCamera{}, nullptr,
+		auto in = SampleSceneInputs(RE::BSShaderManager::State::GetSingleton().shadowSceneNode[0], a_camera, nullptr,
 			GeometryPort::Units::Engine);
 		in.localMap = true;
 		// EyePosition is the current accumulator's eye less posAdjust (AE 0x1414de12c); the local map's accumulator keeps a zero eye, so
@@ -296,9 +296,8 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 	{
 		// BSWaterShaderMaterial's first normal map (SetupGeometry).
 		constexpr std::size_t kNormal1 = 0x40;
-		// The water shader (GetRenderPasses' pass shader) and the white texture a normal map slot without a texture takes.
+		// The water shader (GetRenderPasses' pass shader).
 		constexpr Engine::Offset kWaterShader{ { 415108 }, { 528163 } };
-		constexpr Engine::Offset kWhiteTexture{ { 411503 }, { 525021 } };
 
 		/** @brief Writes a port row group into latch rows: the floats the port wrote, zero elsewhere. */
 		template <std::size_t N>
@@ -330,7 +329,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		// The texture LOD's pixel stage reads: t4, the first normal map (or the white texture).
 		const void* normals = nullptr;
 		std::memcpy(&normals, bytes.data() + kNormal1, sizeof(normals));
-		a_out.normals = MaterialPort::ViewOf(normals ? normals : Global<const void*>(kWhiteTexture));
+		a_out.normals = MaterialPort::ViewOf(normals ? normals : Global<const void*>(Water::Port::Address::kWhiteTexture));
 		return true;
 	}
 
@@ -352,7 +351,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		a_out.vertex = a_out.pixel = descriptor;
 		globals::state->ModifyShaderLookup(*shader, a_out.vertex, a_out.pixel);
 		const auto rows = Port::Assemble(Port::EvaluateTechnique(descriptor, a_frame), Port::EvaluateMaterial(a_facts.material, a_frame), Port::EvaluateObject(object, descriptor, a_frame),
-			Port::EvaluateGeometry(object, descriptor, a_frame), Port::PassLights{});
+			Port::EvaluateGeometry(object, a_frame));
 		auto& c = a_out.constants;
 		PutRows(rows.vsTechnique, c.vsTechnique);
 		PutRows(rows.vsMaterial, c.vsMaterial);

@@ -39,7 +39,6 @@ namespace DCLF::Portals
 		};
 
 		const void* graph = nullptr;
-		std::uint64_t graphVersion = 0;
 		// The graph's rooms and portal shared nodes in the walk's numbering (PortalViews' roomList and sharedNodes).
 		std::vector<const void*> rooms;
 		struct Shared
@@ -51,7 +50,7 @@ namespace DCLF::Portals
 		// The shapes' edge flags as the engine walk found them: they persist across walks, and the walk reads and writes them.
 		ankerl::unordered_dense::map<const void*, std::array<std::uint8_t, 4>> edgeFlags;
 
-		/** @brief The copy of a_object's bytes. An object the copy lacks reads as zeros, and counts in Misses. */
+		/** @brief The copy of a_object's bytes. An object the copy lacks reads as zeros. */
 		const std::byte* Bytes(const void* a_object) const;
 		/** @brief The items of the list whose head is a_owner + a_head, in the engine's order. */
 		std::span<const void* const> List(const void* a_owner, std::size_t a_head) const;
@@ -66,11 +65,9 @@ namespace DCLF::Portals
 
 		std::size_t Objects() const { return objects.size(); }
 		std::size_t Size() const { return arena.size(); }
-		/** @brief Reads of objects the copy lacks, over the process. */
-		static std::uint64_t Misses();
 
 		/** @brief Copies the graph the game thread walks. Game thread, Build, after the room and shared node indexes. */
-		static std::shared_ptr<const GraphCopy> Take(const void* a_graph, std::uint64_t a_graphVersion, std::span<const void* const> a_rooms,
+		static std::shared_ptr<const GraphCopy> Take(const void* a_graph, std::span<const void* const> a_rooms,
 			std::span<const Shared> a_shared, const ankerl::unordered_dense::map<const void*, std::array<std::uint8_t, 4>>& a_edgeFlags);
 
 	private:

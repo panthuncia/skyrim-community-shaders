@@ -14,7 +14,7 @@ namespace DCLF::Integrations::WaterEffects
 
 		void Install(Api::InstallContext& a_context)
 		{
-			a_context.RegisterFrameTexture({ .name = "water effects caustics", .textureRegister = kCausticsRegister, .graphResources = { ::WaterEffects::kCausticsId }, .graphId = &CausticsId, .facesReadGraphId = true });
+			a_context.RegisterFrameTexture({ .name = "water effects caustics", .textureRegister = kCausticsRegister, .faces = true, .graphResources = { ::WaterEffects::kCausticsId }, .graphId = &CausticsId });
 		}
 	}
 

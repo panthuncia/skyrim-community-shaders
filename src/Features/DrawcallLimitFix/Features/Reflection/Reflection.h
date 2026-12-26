@@ -20,7 +20,7 @@ namespace DCLF::ShadowCameras
 
 namespace DCLF::Features::Reflection
 {
-	// Features/Manifest.cpp checks these against Core's.
+	// The install checks these against Core's.
 	inline constexpr std::uint8_t kSetReflection = 1u << 5;
 	inline constexpr std::uint32_t kViewReflection = 1u << 7;
 	inline constexpr std::uint32_t kFaces = 6;

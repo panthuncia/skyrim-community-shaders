@@ -18,7 +18,6 @@ namespace DCLF::Features::TreeWind::TreeWalk
 	 * in FUN_1404381e0's near list loop at 0x1404384f5, where the bones' palette and bound change too.
 	 */
 	void Install(Api::InstallContext& a_context);
-	bool Installed();
 	/** @brief Checks the call's bytes before any hook is written, since the thunk replaces the call inline. */
 	void Preflight();
 }

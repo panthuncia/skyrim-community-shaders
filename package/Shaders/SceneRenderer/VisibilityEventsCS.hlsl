@@ -11,6 +11,8 @@
 // Both kinds of word also carry the reset epoch they were reported in. The host raises it when its decoder starts again (a new
 // world, grown words), and a word of an earlier epoch counts as never reported.
 
+#include "SceneRenderer/FadeRoots.hlsli"
+
 // Must match VisibilityEventsConstants in GpuLayouts.h.
 cbuffer VisibilityEventsConstants : register(b0)
 {
@@ -28,83 +30,7 @@ cbuffer VisibilityEventsConstants : register(b0)
 	uint TrackLatchOffset;
 }
 
-// Keep these the same as FadeStateCS.hlsl's and Records.h's.
-struct FadeNodeState
-{
-	uint Flags;
-	float CurrentFade;
-	float SnapRadius;
-	int LastVisible;
-	float AmountFade;
-	float Metric;
-	float PreviousMetric;
-	float Blend;
-	uint Levels;
-	uint Generation;
-	uint Verdict;
-	uint Frame;
-};
-
-struct FadeRootStatic
-{
-	FadeNodeState Initial;
-	float Radius;
-	float FadeAmount;
-	float NearDistance;
-	float FarDistance;
-	uint Object;
-	uint Bits;
-	float LodScale;
-	uint Generation;
-};
-
-struct FadeFrame
-{
-	float3 Eye;
-	float LodAdjust;
-	int Counter;
-	float DeltaTime;
-	uint FadesOn;
-	uint LodUpdates;
-	float FadeInTime;
-	float FadeOutTime;
-	float FadeInAbove;
-	float FadeOutBelow;
-	float BlendTime;
-	float DistanceMult;
-	float StepMax;
-	float AmountTime;
-	float MetricScale;
-	float DefaultScale;
-	float MetricOverride;
-	uint Overridden;
-	float LodFar;
-	float LodNear;
-	float TreeLodFar;
-	float TreeLodNear;
-	float LodMinimum;
-	float One;
-	float AmountSnapAbove;
-	float AmountSnapOffset;
-	float SnapRadiusLimit;
-	float TreeHeightBase;
-	float TreeHeightLimit;
-	uint Updates;
-	float4 Divisors[4];
-	uint RootCount;
-	uint SceneFrame;
-	uint OutSlot;
-	uint CarryIndex;
-	float3 AnimEye;
-	float AnimLodAdjust;
-	int AnimCounter;
-	float AnimDeltaTime;
-	float AnimStepMax;
-	uint AnimPadding;
-};
-
 static const uint kNoObject = 0xFFFFFFFFu;
-static const uint kFadeVerdictInView = 1u << 0;
 // The stamp in the low 28 bits, the fade drop in bit 31.
 static const uint kFrustumStampMask = 0x0FFFFFFFu;
 static const uint kFrustumFadeHidden = 0x80000000u;
@@ -145,8 +71,6 @@ bool Append(uint a_slot, uint a_generation, uint a_kind, uint a_bits)
 
 // Keep these the same as Records.h's FadeRootStatic seed rows and BuildDrawsCS.hlsl's RootState.
 static const uint kFadeRootSeedOdd = 1u << 23;
-static const uint kFadeVerdictServiced = 1u << 2;
-static const uint kFadeVerdictDrawn = 1u << 3;
 // The fade track word: the drawn fade in 1/65535ths, then where it came from (1 FadeStateCS's state, 2 the seed, 3 the listed row),
 // then the state's InView, Serviced and Drawn verdicts.
 static const uint kTrackSourceShift = 16;

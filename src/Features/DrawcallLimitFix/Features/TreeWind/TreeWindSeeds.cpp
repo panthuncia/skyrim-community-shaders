@@ -15,7 +15,8 @@
 #include "SceneRenderer/Shading/FrameGlobals.h"
 #include "Utils/Zones.h"
 
-#include <atomic>
+#include <ORGModuleServices/Async/PublishedValue.h>
+
 #include <cstring>
 #include <memory>
 #include <utility>
@@ -25,11 +26,6 @@ namespace DCLF::Features::TreeWind
 {
 	namespace
 	{
-		float SeedNodeFloat(const void* a_node, std::size_t a_offset)
-		{
-			return *reinterpret_cast<const float*>(static_cast<const std::byte*>(a_node) + a_offset);
-		}
-
 		/** @brief A BSLeafAnimNode's or BSTreeNode's static row into a_out. */
 		void TreeStaticOfNode(const void* a_node, TreeStatic& a_out)
 		{
@@ -37,12 +33,12 @@ namespace DCLF::Features::TreeWind
 			const void* node = a_node;
 			const auto* bytes = static_cast<const std::byte*>(node);
 			std::memcpy(a_out.position, bytes + 0xA0, sizeof(a_out.position));
-			a_out.leafFrequency = SeedNodeFloat(node, 0x160);
-			a_out.timer = SeedNodeFloat(node, 0x164);
+			a_out.leafFrequency = Engine::At<const float>(node, 0x160);
+			a_out.timer = Engine::At<const float>(node, 0x164);
 			// The engine's SetupGeometry writes +0x168 on the render thread when it draws the tree itself. An aligned float under a held
 			// node: a read racing it gets the old value or the new.
-			a_out.previousTimer = SeedNodeFloat(node, 0x168);
-			a_out.amplitude = SeedNodeFloat(node, 0x15c);
+			a_out.previousTimer = Engine::At<const float>(node, 0x168);
+			a_out.amplitude = Engine::At<const float>(node, 0x15c);
 			// Only a tree form's reference (+0xF8, base form +0x40) loads through QueuedTree, which alone puts nodes on the tree manager's
 			// lists. Other forms can use the same models. The engine never advances those nodes, and their forms end before +0xB0, so a read
 			// there would return another allocation's bytes as the sway's size.
@@ -81,7 +77,7 @@ namespace DCLF::Features::TreeWind
 		// The producers' too, for StillListings.
 		std::vector<std::uint32_t> still;
 		bool stillChanged = false;
-		std::atomic<std::shared_ptr<const std::vector<std::uint32_t>>> stillShared;
+		org::async::PublishedValue<const std::vector<std::uint32_t>> stillShared;
 
 		/**
 		 * Game half, every ticket's start: the seeds the installed publications asked for (the component's listings: FrameView). The
@@ -146,7 +142,7 @@ namespace DCLF::Features::TreeWind
 		{
 			a_producer.Send(seeds);
 			if (std::exchange(stillChanged, false))
-				stillShared.store(std::make_shared<const std::vector<std::uint32_t>>(still), std::memory_order_release);
+				stillShared.Publish(std::make_shared<const std::vector<std::uint32_t>>(still));
 		}
 	}
 
@@ -158,7 +154,7 @@ namespace DCLF::Features::TreeWind
 											  } });
 	}
 
-	std::shared_ptr<const std::vector<std::uint32_t>> StillListings() { return stillShared.load(std::memory_order_acquire); }
+	std::shared_ptr<const std::vector<std::uint32_t>> StillListings() { return stillShared.Load(); }
 
 	std::uint32_t SeedsIndex()
 	{

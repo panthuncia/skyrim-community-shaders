@@ -13,13 +13,13 @@
 #include "Snapshot/ShadowCameras.h"
 
 #include "EnginePorts/Pipeline/Descriptions.h"
-#include "EnginePorts/Tripwire/Tripwire.h"
 #include "EnginePorts/UiTargets.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "Globals.h"
 #include "RenderGraph/Frame/FrameDriver.h"
 #include "RenderGraph/Frame/Variables.h"
 #include "RenderGraph/Native/Native.h"
+#include "SceneRenderer/EngineAccess/Family/DrawHelpers.h"
 #include "SceneRenderer/EngineAccess/HookSites.h"
 #include "State.h"
 #include "Utils/Logging.h"
@@ -37,52 +37,10 @@ namespace DCLF::Features::BloodSplatter
 {
 	namespace
 	{
-		using ::RenderGraph::Engine::Tripwire::Unwrap;
-
-		template <class T>
-		T Global(const Engine::Offset& a_offset)
-		{
-			T value;
-			std::memcpy(&value, reinterpret_cast<const void*>(REL::Offset(a_offset).address()), sizeof(T));
-			return value;
-		}
-
 		// BSShaderProperty::alpha.
 		constexpr std::size_t kPropertyAlpha = 0x30;
 		// BSGeometry's world transform (NiTransform, 13 floats).
 		constexpr std::size_t kWorld = 0x7C;
-
-		/** @brief FUN_1414aaf10: the object's matrix in rows, scaled rotation and translation less a_posAdjust. */
-		std::array<float, 16> MatrixOf(const float* a_transform, const std::array<float, 3>& a_adjust)
-		{
-			const float* r = a_transform;
-			const float s = a_transform[12];
-			return { s * r[0], s * r[3], s * r[6], 0.0f,
-				s * r[1], s * r[4], s * r[7], 0.0f,
-				s * r[2], s * r[5], s * r[8], 0.0f,
-				a_transform[9] - a_adjust[0], a_transform[10] - a_adjust[1], a_transform[11] - a_adjust[2], 1.0f };
-		}
-
-		/** @brief D3DXMatrixMultiplyTranspose: transpose(a * b), as rows. */
-		void MultiplyTranspose(const std::array<float, 16>& a_a, const std::array<float, 16>& a_b, float (*a_out)[4])
-		{
-			for (int i = 0; i < 4; ++i)
-				for (int j = 0; j < 4; ++j) {
-					float sum = 0.0f;
-					for (int k = 0; k < 4; ++k)
-						sum += a_a[i * 4 + k] * a_b[k * 4 + j];
-					a_out[j][i] = sum;
-				}
-		}
-
-		/** @brief The D3D11 view of a NiSourceTexture's renderer texture (+0x48, then +0x10), or null. */
-		ID3D11ShaderResourceView* ViewOf(const RE::NiSourceTexture* a_texture)
-		{
-			if (!a_texture)
-				return nullptr;
-			const auto* renderer = *reinterpret_cast<const std::byte* const*>(reinterpret_cast<const std::byte*>(a_texture) + 0x48);
-			return renderer ? Unwrap(*reinterpret_cast<ID3D11ShaderResourceView* const*>(renderer + 0x10)) : nullptr;
-		}
 
 		/** @brief Appends a_object's blood geometry, depth first, as the cull meets it. Hidden subtrees are skipped. */
 		void Walk(RE::NiAVObject* a_object, std::vector<RE::BSGeometry*>& a_out)
@@ -131,7 +89,7 @@ namespace DCLF::Features::BloodSplatter
 			draw.shape = reinterpret_cast<const Family::TriShape*>(geometry->GetGeometryRuntimeData().rendererData);
 			draw.triangles = static_cast<RE::BSTriShape*>(geometry)->GetTrishapeRuntimeData().triangleCount;
 			const auto* world = reinterpret_cast<const float*>(reinterpret_cast<const std::byte*>(geometry) + kWorld);
-			MultiplyTranspose(MatrixOf(world, camera.eye), camera.viewProj, draw.worldViewProj);
+			Family::MultiplyTranspose(Family::MatrixOf(world, camera.eye.data()).data(), camera.viewProj.data(), &draw.worldViewProj[0][0]);
 			std::memcpy(draw.lightLoc, block->lightLoc.data(), sizeof(draw.lightLoc));
 			draw.ctrl = block->ctrl;
 			float propertyAlpha = 0.0f;
@@ -141,15 +99,15 @@ namespace DCLF::Features::BloodSplatter
 				draw.alphaBeforeFlare = draw.alpha * block->flareAlphaScale;
 				draw.alpha = draw.alphaBeforeFlare * block->flareScale;
 				draw.hdrTarget = block->hdrTarget;
-				draw.views[2] = ViewOf(property->bloodTextures[RE::BSBloodSplatterShaderProperty::kFlareColor].get());
+				draw.views[2] = Family::ViewOf(property->bloodTextures[RE::BSBloodSplatterShaderProperty::kFlareColor].get());
 				if (block->hdrTarget < 0 || block->hdrTarget >= RE::RENDER_TARGETS::kTOTAL) {
 					a_why = std::format("a flare HDR target {} out of range", block->hdrTarget);
 					return false;
 				}
 				out.push_back(draw);
 			} else {
-				draw.views[0] = ViewOf(property->bloodTextures[RE::BSBloodSplatterShaderProperty::kBloodColor].get());
-				draw.views[1] = ViewOf(property->bloodTextures[RE::BSBloodSplatterShaderProperty::kBloodAlpha].get());
+				draw.views[0] = Family::ViewOf(property->bloodTextures[RE::BSBloodSplatterShaderProperty::kBloodColor].get());
+				draw.views[1] = Family::ViewOf(property->bloodTextures[RE::BSBloodSplatterShaderProperty::kBloodAlpha].get());
 				splatters.push_back(draw);
 			}
 		}
@@ -167,6 +125,11 @@ namespace DCLF::Features::BloodSplatter
 	{
 		if (!ShowsBlood(a_builder.Built().kind))
 			return;
+		// Without blood on the screen, which is nearly always, the search for the flare's light is not made.
+		if (const auto* splatter = RE::ScreenSplatter::GetSingleton(); splatter && splatter->root && !splatter->root->GetChildren().size()) {
+			a_builder.Set(Block{});
+			return;
+		}
 		auto* camera = CS_ENGINE_READ(Camera, CapturePoint, RE::Main::WorldRootCamera());
 		if (!camera)
 			return;
@@ -187,17 +150,17 @@ namespace DCLF::Features::BloodSplatter
 			block.hasFlarePoint = node && flarePoint(node, &camera->world.translate, &forward, &point);
 			block.flarePoint = { point.x, point.y, point.z };
 		}
-		block.lightLoc = Global<std::array<float, 4>>(Address::kLightLoc);
-		block.flareScale = Global<float>(Address::kFlareScale);
-		block.hdrTarget = Global<std::int32_t>(Address::kHdrTarget);
-		block.ctrl = Global<float>(Address::kCtrl);
-		block.alphaScale = Global<float>(Address::kAlphaScale);
-		block.flareAlphaScale = Global<float>(Address::kFlareAlphaScale);
+		block.lightLoc = Engine::Global<std::array<float, 4>>(Address::kLightLoc);
+		block.flareScale = Engine::Global<float>(Address::kFlareScale);
+		block.hdrTarget = Engine::Global<std::int32_t>(Address::kHdrTarget);
+		block.ctrl = Engine::Global<float>(Address::kCtrl);
+		block.alphaScale = Engine::Global<float>(Address::kAlphaScale);
+		block.flareAlphaScale = Engine::Global<float>(Address::kFlareAlphaScale);
 		if (!TakeDraws(block, block.refused)) {
 			block.draws.clear();
 			block.geometries.clear();
 		}
-		a_builder.Set(block);
+		a_builder.Set(std::move(block));
 	}
 
 	bool CollectDraws(std::vector<DrawInputs>& a_out, std::string& a_why)

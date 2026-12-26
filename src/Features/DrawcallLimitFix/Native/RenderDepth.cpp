@@ -70,18 +70,17 @@ namespace RenderGraph::Engine::Native
 
 	void RenderShadowMasks()
 	{
-		// The scene's shadows (SE 513204 / AE 390933), else a caster kept last frame (SE 528090 / AE 415035), runs the call's body.
+		// The scene's shadows (SE 513204 / AE 390933). For a caster kept last frame (SE 528090 / AE 415035) alone the engine enters the call and
+		// draws nothing.
 		const auto& frame = Scene::Current();
-		if (!frame.sceneShadows && frame.keptCasters <= 0)
+		if (!frame.sceneShadows)
 			return;
 		ZoneScopedN("CS.Native.RenderShadowMasks");
 		globals::state->BeginPerfEvent("Shadowmasks");
-		// The masks draw only with the scene's shadows on. Renderer::SetClearColor(r, 0, 0, 0): r is 0 with the sun's shadows off
+		// Renderer::SetClearColor(r, 0, 0, 0): r is 0 with the sun's shadows off
 		// (SE 528095 / AE 415040), else 1.
-		if (frame.sceneShadows) {
-			const float clear[4]{ frame.sunShadowsOff ? 0.0f : 1.0f, 0.0f, 0.0f, 0.0f };
-			DCLF::Features::ShadowMask::DrawWorldMasks(clear);
-		}
+		const float clear[4]{ frame.sunShadowsOff ? 0.0f : 1.0f, 0.0f, 0.0f, 0.0f };
+		DCLF::Features::ShadowMask::DrawWorldMasks(clear);
 		// Not written: the shadow state the masks leave (kSHADOW_MASK bound, no depth target) and the current camera, which nothing
 		// after reads in native. The game reads the current camera; the game side writes it (Snapshot/SideEffects.cpp).
 		globals::state->EndPerfEvent();

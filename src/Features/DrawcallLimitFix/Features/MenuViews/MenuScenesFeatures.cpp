@@ -60,8 +60,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 				Family::Header header;
 				Util::Outcome failure;
 				std::string why;
-				if (Family::ResolveHeader(from, kind, GpuTextures::Tag(GpuTextures::Source::FamilyHeader, static_cast<std::uint32_t>(i)), header, a_run.owners, &failure) !=
-					Family::HeaderResult::Ok)
+				if (!Family::ResolveHeader(from, kind, GpuTextures::Tag(GpuTextures::Source::FamilyHeader, static_cast<std::uint32_t>(i)), header, a_run.owners, &failure))
 					why = "it could not be imported";
 				else if (header.publishedId.empty())
 					indices[i] = header.index;

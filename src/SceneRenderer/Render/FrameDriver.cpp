@@ -29,7 +29,6 @@
 #include "SceneRenderer/Extensions/CoordinatorComponents.h"
 #include "SceneRenderer/Extensions/DrawFamilies.h"
 #include "SceneRenderer/Extensions/EngineEvents.h"
-#include "SceneRenderer/Extensions/PaletteRows.h"
 #include "SceneRenderer/Extensions/PrimaryView.h"
 #include "SceneRenderer/Extensions/RootStates.h"
 #include "SceneRenderer/Extensions/ShadingFields.h"
@@ -519,7 +518,6 @@ namespace SceneRenderer
 		const FrameGlobals::Scope globals(t->globals);
 		TracyCZoneN(bfCamera, "CS.DCLF.BF.Camera", true);
 		CameraCuts::NoteUpdate();
-		Extensions::PaletteRowsFrameStart();
 		TracyCZoneEnd(bfCamera);
 		// Load screen frames have no claims, so they are never waited for or required to be covered.
 		t->loading = Scene::FrameView::IsLoadingScreenUp();

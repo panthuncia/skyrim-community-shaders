@@ -11,7 +11,6 @@ namespace DCLF::Features::TreeWind::TreeList
 	 * The loop visits a tree only when its first child's multibound cull result is 1, so TreeAnimation sets the owned trees' results around it.
 	 */
 	void Install();
-	bool Installed();
 	/** @brief Checks the call before any hook is written. It must be a CALL, as the thunk chains. */
 	void Preflight();
 }

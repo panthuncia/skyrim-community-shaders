@@ -34,14 +34,6 @@ namespace DCLF::Integrations::AdvancedSkin
 	};
 	static_assert(sizeof(MaterialRow) == 160);
 
-	/** @brief What a slot's row was built from at the last capture. Render thread. */
-	struct SlotMaterial
-	{
-		std::array<ID3D11ShaderResourceView*, 3> views{};  // identities only, in kMaterialTextureRegisters' order
-		const MaterialRow* row = nullptr;
-		bool complete = false;  // every view has its descriptor, so the row matches b7
-	};
-
 	/** @brief Render thread. The heap index of the sampler Skin's detail normal is read with (s15). a_owner gets what keeps it. */
 	std::uint32_t DetailSamplerIndex(std::shared_ptr<const void>& a_owner);
 

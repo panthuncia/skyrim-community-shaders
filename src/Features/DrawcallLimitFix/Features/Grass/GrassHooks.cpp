@@ -50,7 +50,7 @@ namespace DCLF::Features::Grass
 		// Copies everything, since the event's fields live only during the call. Mesh buffers are held until the render thread leases them.
 		void OnAdd(const GrassShared::AddEvent& a_add)
 		{
-			Event event{ .kind = Event::Kind::Add, .seq = a_add.seq, .shape = a_add.shape, .group = a_add.group, .instances = std::vector<GrassInstances::Instance>(a_add.count) };
+			Event event{ .kind = Event::Kind::Add, .shape = a_add.shape, .group = a_add.group, .instances = std::vector<GrassInstances::Instance>(a_add.count) };
 			if (a_add.count)
 				std::memcpy(event.instances.data(), a_add.records, a_add.count * sizeof(GrassInstances::Instance));
 			event.origin = { a_add.origin.x, a_add.origin.y, a_add.origin.z };
@@ -64,19 +64,19 @@ namespace DCLF::Features::Grass
 			event.mesh.vertexDesc = a_add.vertexDesc;
 			event.mesh.indexCount = a_add.triangleCount * 3;
 			event.mesh.vertexCount = a_add.vertexCount;
-			Push(std::move(event));
+			events.Push(std::move(event));
 		}
 
 		// A cell unload. The drain ignores groups it does not hold.
-		void OnRemoveGroup(RE::BSMultiStreamInstanceTriShape* a_shape, std::uint32_t a_group, std::uint64_t a_seq)
+		void OnRemoveGroup(RE::BSMultiStreamInstanceTriShape* a_shape, std::uint32_t a_group)
 		{
-			Push(Event{ .kind = Event::Kind::RemoveGroup, .seq = a_seq, .shape = a_shape, .group = a_group });
+			events.Push(Event{ .kind = Event::Kind::RemoveGroup, .shape = a_shape, .group = a_group });
 		}
 
 		// Fires for every BSMultiStreamInstanceTriShape, grass or not. The drain ignores shapes it does not hold.
-		void OnRemove(RE::BSMultiStreamInstanceTriShape* a_shape, std::uint64_t a_seq)
+		void OnRemove(RE::BSMultiStreamInstanceTriShape* a_shape)
 		{
-			Push(Event{ .kind = Event::Kind::Remove, .seq = a_seq, .shape = a_shape });
+			events.Push(Event{ .kind = Event::Kind::Remove, .shape = a_shape });
 		}
 
 		void OnDropped(const char* a_name, const std::string& a_why)
@@ -85,16 +85,10 @@ namespace DCLF::Features::Grass
 		}
 	}
 
-	void Push(Event&& a_event)
-	{
-		events.Push(std::move(a_event));
-	}
-
 	void InstallHooks()
 	{
 		GrassShared::InstallCapture({ .add = &OnAdd, .removeGroup = &OnRemoveGroup, .remove = &OnRemove, .dropped = &OnDropped });
 		HookSites::NoteDetour("the grass capture's attach queue detour", GrassShared::CaptureDetourAttached() ? 1 : 0);
-		installed = true;
 	}
 
 	void PreflightHooks()

@@ -328,26 +328,11 @@ namespace DCLF::Diagnostics
 					const bool passedFrustum = (frustumWord & 0x0FFFFFFFu) == stamp;
 					const bool fadeHidden = passedFrustum && (frustumWord & 0x80000000u);
 					if (verdict == 2 && frustum && !decal && (fadeHidden || !passedFrustum) && o < snapshot.inView.size() && snapshot.inView[o]) {
-						// Rejected with its live bound in view. By the frustum means culling read a stale bound. By fade it is counted, and flagged
-						// only where the engine's node has it fully faded in.
+						// Rejected with its live bound in view. By the frustum means culling read a stale bound. By fade it is only
+						// counted.
 						++(fadeHidden ? counts.fadeHiddenInView : counts.rejectedInView);
 						const auto* geometry = o < snapshot.geometry.size() ? snapshot.geometry[o] : nullptr;
 						const bool alive = geometry != nullptr;  // held by snapshot.tables
-						if (fadeHidden && alive) {
-							// Where the engine still runs the root's OnVisible, a fully faded-in node draws the members. Dropping them then is a missed
-							// input or a port difference.
-							const std::uint32_t root = roots.RootOf(static_cast<std::uint32_t>(o));
-							const auto* rootNode = static_cast<const RE::NiAVObject*>(roots.NodeOf(root));
-							const auto* fadeNode = rootNode ? const_cast<RE::NiAVObject*>(rootNode)->AsFadeNode() : nullptr;
-							if (fadeNode && root < roots.Size() && !(roots.rows[root].bits & kFadeRootWritten) &&
-								fadeNode->GetRuntimeData().currentFade == 1.0f && Engine::At<float>(rootNode, 0x100) == 1.0f) {
-								counts.fadeContradictedLast = snapshot.frame;
-								if (counts.fadeContradicted++ == 0)
-									counts.fadeContradictedFirst = fmt::format("frame {}: object {} '{}' under root {} '{}' (bits {:#x}, the row's fadeAmount {})", snapshot.frame, o,
-										geometry->name.c_str() ? geometry->name.c_str() : "", root, rootNode->name.c_str() ? rootNode->name.c_str() : "", roots.rows[root].bits,
-										roots.rows[root].fadeAmount);
-							}
-						}
 						const bool skinned = alive && geometry->GetGeometryRuntimeData().skinInstance;
 						counts.skinnedInView += skinned;
 						// Judge a frustum rejection again on the CPU, running the root's program on the frame's words as PreparePortalQueries does.
@@ -494,7 +479,7 @@ namespace DCLF::Diagnostics
 							                                               4;
 							if (passedFrustum && (frustumWord & 0x80000000u)) {
 								const std::uint32_t root = roots.RootOf(static_cast<std::uint32_t>(o));
-								cls = root < roots.Size() && (roots.rows[root].bits & kFadeRootOwned) ? 2 : 3;
+								cls = root < roots.Size() && roots.nodes[root] ? 2 : 3;
 							}
 							history.run = 1;
 							history.runClass = cls;
@@ -547,17 +532,14 @@ namespace DCLF::Diagnostics
 					counts.depthOnly || counts.colourOnly || counts.memberUndrawn || counts.outsideDrawn || counts.recordDisagrees ? " <- SET PARITY" :
 																																	 " <- OK");
 				// Counted only are fade rejections and frustum rejections the CPU program also culls or reads from later flags.
-				// Flagged are frustum rejections the CPU has in view, and fade rejections the engine's own node contradicts.
+				// Flagged are frustum rejections the CPU has in view.
 				logger::info(
 					"[DCLF] set parity over {} frames: members rejected with their live bound in view: {} by the frustum (the CPU's program: {} culled "
-					"too, {} in view{}, {} in view by the preprocessed flags, {} not judged), {} by the fade test (roots faded out), {} of all of them skinned; "
-					"{} fade rejections the engine's node contradicts (the last at frame {}){}{}",
+					"too, {} in view{}, {} in view by the preprocessed flags, {} not judged), {} by the fade test (roots faded out), {} of all of them skinned{}",
 					counts.frames, counts.rejectedInView, counts.programCulled, counts.programInView, counts.programInView ? " <- WRONG CULLS" : "",
-					counts.programPreprocessed, counts.programUnjudged, counts.fadeHiddenInView, counts.skinnedInView, counts.fadeContradicted,
-					counts.fadeContradictedLast, !counts.judged ? kNothingJudged : counts.fadeContradicted ? " <- FADE" :
-																			   counts.programInView        ? "" :
-																											 " <- OK",
-					counts.fadeContradictedFirst.empty() ? "" : "; first: " + counts.fadeContradictedFirst);
+					counts.programPreprocessed, counts.programUnjudged, counts.fadeHiddenInView, counts.skinnedInView,
+					!counts.judged ? kNothingJudged : counts.programInView ? "" :
+																			 " <- OK");
 				logger::info(
 					"[DCLF] set parity over {} frames: the main claims against the set: {} claimed outside it (drawn by nobody), {} members "
 					"not claimed{}",

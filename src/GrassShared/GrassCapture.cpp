@@ -28,8 +28,6 @@ namespace GrassShared
 		// Set by the queued producers (DoneAddingInstances' queued chunks, the queued GID buffer and file adds), taken by the attach.
 		std::atomic<bool> pendingAttach{ false };
 
-		std::atomic<uint64_t> nextSeq{ 1 };
-
 		// Set while this thread runs one of the engine's group adds (AddGroup, the GID buffer and file loaders, their queued forms).
 		thread_local bool inGroupAdd = false;
 
@@ -44,8 +42,6 @@ namespace GrassShared
 			} scope;
 			return add();
 		}
-
-		uint64_t TakeSeq() { return nextSeq.fetch_add(1, std::memory_order_relaxed); }
 
 		bool IsGrassProperty(const RE::BSShaderProperty* prop)
 		{
@@ -163,7 +159,6 @@ namespace GrassShared
 			}
 
 			AddEvent e;
-			e.seq = TakeSeq();
 			e.shape = shape;
 			e.group = index;
 			e.records = static_cast<const uint8_t*>(vertexBuffer->m_data);
@@ -174,7 +169,6 @@ namespace GrassShared
 			windDirection.Unitize();
 			e.windDirection[0] = windDirection.x;
 			e.windDirection[1] = windDirection.y;
-			e.property = prop;
 			e.material = material;
 			e.diffuse = tex;
 			e.meshKey = rendererData;
@@ -189,7 +183,6 @@ namespace GrassShared
 			// A plugin can swap the material and leave TruePBR's flag set.
 			e.pbr = prop->flags.any(RE::BSShaderProperty::EShaderPropertyFlag::kMenuScreen) && IsMaterialOfType<BSLightingShaderMaterialPBR>(material);
 			e.sphereNormal = prop->flags.any(RE::BSShaderProperty::EShaderPropertyFlag::kEffectLighting);
-			e.twoSided = prop->flags.any(RE::BSShaderProperty::EShaderPropertyFlag::kTwoSided);
 			e.uniformScale = prop->flags.any(RE::BSShaderProperty::EShaderPropertyFlag::kUniformScale);
 			if (const auto* alpha = geometry.alphaProperty.get())
 				e.alphaRef = static_cast<float>(static_cast<int>(static_cast<float>(alpha->alphaThreshold) * prop->alpha)) / 255.0f;
@@ -229,7 +222,7 @@ namespace GrassShared
 			}
 			for (const uint32_t index : gone) {
 				handedOn.erase(index);
-				sink.removeGroup(shape, index, TakeSeq());
+				sink.removeGroup(shape, index);
 			}
 			for (const uint32_t index : added)
 				CaptureGroup(shape, index, source);
@@ -251,7 +244,7 @@ namespace GrassShared
 				{
 					{
 						std::scoped_lock lock(lifecycleMutex);
-						sink.remove(This, TakeSeq());
+						sink.remove(This);
 						// Forgotten here, before the address can be reused, so a later shape at it resolves its own mesh.
 						ForgetMesh(This);
 						grassShapes.erase(This);
@@ -318,7 +311,7 @@ namespace GrassShared
 						return;
 					if (const auto it = grassShapes.find(shape); it != grassShapes.end())
 						it->second.erase(index);
-					sink.removeGroup(shape, index, TakeSeq());
+					sink.removeGroup(shape, index);
 				}
 				static inline REL::Relocation<decltype(thunk)> func;
 			};
@@ -411,14 +404,8 @@ namespace GrassShared
 
 			static void Install()
 			{
-				// Every call site must still be a CALL rel32 (another plugin's hook there is chained onto); one patched inline would be
-				// written over with a bogus original. A host that cannot run without them checked them first (CaptureCallSites).
+				// Every one chains onto another plugin's hook. The host checked that each is a CALL (CaptureCallSites).
 				const auto sites = CaptureCallSites();
-				for (const auto& site : sites)
-					if (*reinterpret_cast<const std::uint8_t*>(site.address) != 0xE8) {
-						logger::error("[GRASS SHARED] {} is not a call (another plugin patched it inline); the capture hooks are not installed", site.name);
-						return;
-					}
 
 				stl::write_vfunc<0x0, BSMultiStreamInstanceTriShape_dtor>(RE::VTABLE_BSMultiStreamInstanceTriShape[0]);
 				stl::write_vfunc<0x1E, CreateGroupBuffer>(RE::VTABLE_BSShaderResourceManager[0]);

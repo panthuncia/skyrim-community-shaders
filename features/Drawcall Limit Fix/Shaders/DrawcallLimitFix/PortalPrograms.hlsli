@@ -20,19 +20,6 @@ static const uint kPortalSkipView = 1u << 1;
 // BuildDrawsLatch::portalProgramsIndex, the depth segment's published programs.
 static const uint kLatchPortalPrograms = 320;
 
-// DCLF_PORTAL_TRACE records how PortalTestAt decided, for PortalCapture's check against the CPU. x packs the verdict, deciding step,
-// cull mode, view result, rejecting plane and frame stamp. y and z hash what was loaded. w is the rejecting plane's distance.
-#ifdef DCLF_PORTAL_TRACE
-static uint4 PortalTrace;
-uint PortalTraceHash(uint a_hash, uint a_word)
-{
-	return (a_hash ^ a_word) * 16777619u;
-}
-#	define PORTAL_TRACE_STEP(a_step) PortalTrace.x = (PortalTrace.x & ~(15u << 8)) | ((a_step) << 8)
-#else
-#	define PORTAL_TRACE_STEP(a_step)
-#endif
-
 // Plane distance in the engine's order, y then x then z, less the constant.
 float PortalDistance(float4 a_plane, float3 a_point)
 {
@@ -40,38 +27,15 @@ float PortalDistance(float4 a_plane, float3 a_point)
 }
 
 // The sphere test on the view planes (FUN_140d3ff10). Outside when the bound is wholly behind an active plane.
-bool PortalViewTest(ByteAddressBuffer a_programs, uint a_base, float3 a_centre, float a_radius)
+bool PortalViewTest(ByteAddressBuffer a_programs, float3 a_centre, float a_radius)
 {
-	const uint mask = a_programs.Load(a_base + 96u);
-#ifdef DCLF_PORTAL_TRACE
-	// The same test with every plane loaded and hashed, keeping the first rejecting plane.
-	uint hash = 2166136261u, rejected = 15u;
-	float nearest = 3.4e38f;
+	const uint mask = a_programs.Load(96u);
 	[unroll] for (uint p = 0; p < 6u; ++p)
 	{
-		const uint4 words = a_programs.Load4(a_base + p * 16u);
-		hash = PortalTraceHash(PortalTraceHash(PortalTraceHash(PortalTraceHash(hash, words.x), words.y), words.z), words.w);
-		const float d = PortalDistance(asfloat(words), a_centre);
-		if ((mask & (1u << p)) != 0u && rejected == 15u) {
-			if (d <= -a_radius) {
-				rejected = p;
-				nearest = d;
-			} else
-				nearest = min(nearest, d);
-		}
-	}
-	PortalTrace.y = PortalTraceHash(hash, mask);
-	PortalTrace.x |= (rejected == 15u ? 1u << 16 : 0u) | (rejected << 20);
-	PortalTrace.w = asuint(nearest);
-	return rejected == 15u;
-#else
-	[unroll] for (uint p = 0; p < 6u; ++p)
-	{
-		if ((mask & (1u << p)) != 0u && PortalDistance(asfloat(a_programs.Load4(a_base + p * 16u)), a_centre) <= -a_radius)
+		if ((mask & (1u << p)) != 0u && PortalDistance(asfloat(a_programs.Load4(p * 16u)), a_centre) <= -a_radius)
 			return false;
 	}
 	return true;
-#endif
 }
 
 // Kind 7 holds when no active plane has the bound wholly outside, kind 8 when any has part of it outside. The first plane that says so
@@ -152,92 +116,39 @@ bool PortalProgramRun(ByteAddressBuffer a_programs, uint4 a_entry, uint4 a_entry
 #endif
 }
 
-// The interpreter, or with DCLF_PORTAL_EXPERIMENTAL a PortalEvaluators.hlsli evaluator for the portal bench.
-#ifdef DCLF_PORTAL_EXPERIMENTAL
-#	include "DrawcallLimitFix/PortalEvaluators.hlsli"
-#else
-bool PortalProgramEvaluate(ByteAddressBuffer a_programs, uint a_base, uint a_program, uint4 a_entry, uint4 a_entry2, uint a_recordsBase, uint a_setsBase, float3 a_centre, float a_radius)
-{
-	return PortalProgramRun(a_programs, a_entry, a_entry2, a_recordsBase, a_setsBase, a_centre, a_radius);
-}
-#endif
-
 // 1 in view, 0 culled, -1 no program. The flag arguments are the node's flags 11, 12 and 20.
-// The trace's steps, in PortalTrace.x bits 8-11.
-static const uint kPortalTraceNoProgram = 1;
-static const uint kPortalTraceNoRadius = 2;
-static const uint kPortalTraceUnreached = 3;
-static const uint kPortalTraceCullMode = 4;  // cull mode 1 or 2, or always drawn
-static const uint kPortalTracePreprocessed = 5;
-static const uint kPortalTraceViewOnly = 6;      // cull mode 3, or no operators
-static const uint kPortalTraceViewRejected = 7;  // ahead of the operators
-static const uint kPortalTraceOperators = 8;
-
-int PortalTestAtSteps(ByteAddressBuffer a_programs, uint a_base, uint a_program, float3 a_centre, float a_radius, bool a_alwaysDraw, bool a_preprocessed, bool a_preprocessHidden)
+int PortalTest(ByteAddressBuffer a_programs, uint a_program, float3 a_centre, float a_radius, bool a_alwaysDraw, bool a_preprocessed, bool a_preprocessHidden)
 {
-	const uint count = a_programs.Load(a_base + kPortalSetBytes);
-	PORTAL_TRACE_STEP(kPortalTraceNoProgram);
+	const uint count = a_programs.Load(kPortalSetBytes);
 	// One unsigned test also covers kPortalNoProgram. On the RX 6600 (driver 26.10.1) "a_program == kPortalNoProgram || a_program >= count"
 	// was miscompiled. Past the return it took a_program as kPortalNoProgram and skipped the room test.
 	if (a_program >= count)
 		return -1;
-	const uint directory = a_base + kPortalHeaderBytes + a_program * kPortalDirectoryBytes;
+	const uint directory = kPortalHeaderBytes + a_program * kPortalDirectoryBytes;
 	const uint4 entry = a_programs.Load4(directory);         // flags, operators, sets, first operator
 	const uint4 entry2 = a_programs.Load4(directory + 16u);  // first record, first set, cull mode, maximum path length
-#ifdef DCLF_PORTAL_TRACE
-	uint hash = PortalTraceHash(2166136261u, count);
-	hash = PortalTraceHash(PortalTraceHash(PortalTraceHash(PortalTraceHash(hash, entry.x), entry.y), entry.z), entry.w);
-	PortalTrace.z = PortalTraceHash(PortalTraceHash(PortalTraceHash(PortalTraceHash(hash, entry2.x), entry2.y), entry2.z), entry2.w);
-	PortalTrace.x |= min(entry2.z, 15u) << 12;
-#endif
-	PORTAL_TRACE_STEP(kPortalTraceNoRadius);
 	if (a_radius == 0.0f && !a_alwaysDraw)
 		return 0;
 	// A room the walk did not reach is not culled into.
-	PORTAL_TRACE_STEP(kPortalTraceUnreached);
 	if (a_program != 0u && (entry.x & kPortalReached) == 0u)
 		return 0;
 	const uint cullMode = entry2.z;
-	PORTAL_TRACE_STEP(kPortalTraceCullMode);
 	if (cullMode == 2u)
 		return 0;
 	const uint drawMode = a_alwaysDraw ? 1u : cullMode;
 	if (drawMode == 1u)
 		return 1;
-	PORTAL_TRACE_STEP(kPortalTracePreprocessed);
 	if (a_preprocessed && cullMode != 4u)
 		return a_preprocessHidden ? 0 : 1;
-	const bool view = PortalViewTest(a_programs, a_base, a_centre, a_radius);
-	PORTAL_TRACE_STEP(kPortalTraceViewOnly);
+	const bool view = PortalViewTest(a_programs, a_centre, a_radius);
 	const uint operators = cullMode == 3u ? 0u : entry.y;
 	if (operators == 0u)
 		return view ? 1 : 0;
-	PORTAL_TRACE_STEP(kPortalTraceViewRejected);
 	if ((entry.x & kPortalSkipView) == 0u && !view)
 		return 0;
-	PORTAL_TRACE_STEP(kPortalTraceOperators);
-	const uint recordsBase = a_base + kPortalHeaderBytes + count * kPortalDirectoryBytes;
-	const uint setsBase = recordsBase + a_programs.Load(a_base + kPortalSetBytes + 4u) * kPortalOpBytes;
-	return PortalProgramEvaluate(a_programs, a_base, a_program, entry, entry2, recordsBase, setsBase, a_centre, a_radius) ? 1 : 0;
-}
-#undef PORTAL_TRACE_STEP
-
-int PortalTestAt(ByteAddressBuffer a_programs, uint a_base, uint a_program, float3 a_centre, float a_radius, bool a_alwaysDraw, bool a_preprocessed, bool a_preprocessHidden)
-{
-#ifdef DCLF_PORTAL_TRACE
-	PortalTrace = uint4(0u, 0u, 0u, 0u);
-	const int verdict = PortalTestAtSteps(a_programs, a_base, a_program, a_centre, a_radius, a_alwaysDraw, a_preprocessed, a_preprocessHidden);
-	PortalTrace.x |= asuint(verdict) & 0xFFu;
-	return verdict;
-#else
-	return PortalTestAtSteps(a_programs, a_base, a_program, a_centre, a_radius, a_alwaysDraw, a_preprocessed, a_preprocessHidden);
-#endif
-}
-
-// The standalone main-camera buffer is the same encoding at byte offset zero.
-int PortalTest(ByteAddressBuffer a_programs, uint a_program, float3 a_centre, float a_radius, bool a_alwaysDraw, bool a_preprocessed, bool a_preprocessHidden)
-{
-	return PortalTestAt(a_programs, 0u, a_program, a_centre, a_radius, a_alwaysDraw, a_preprocessed, a_preprocessHidden);
+	const uint recordsBase = kPortalHeaderBytes + count * kPortalDirectoryBytes;
+	const uint setsBase = recordsBase + a_programs.Load(kPortalSetBytes + 4u) * kPortalOpBytes;
+	return PortalProgramRun(a_programs, entry, entry2, recordsBase, setsBase, a_centre, a_radius) ? 1 : 0;
 }
 
 // A portal-strict point light's per-object gate. The object's gate, that gate's verdict for the light's context in the frame's atlas,
@@ -283,8 +194,7 @@ bool StrictGateRejects(uint a_gatesIndex, uint a_atlasIndex, uint a_objectGatesI
 	const uint verdict = gates.Load(kStrictGateHeaderBytes + (gate * head.y + a_context) * 4u);
 	if (verdict == kStrictGateClosed)
 		return true;
-	if (verdict == kPortalNoProgram)
-		return false;
+	// kPortalNoProgram is past every program count, which StrictProgramPass lets through.
 	// ContextEntry::programsBase, absolute bytes into the atlas.
 	const uint base = atlas.Load(16u + a_context * kContextEntryBytes + 24u);
 	return !StrictProgramPass(atlas, base, verdict, a_centre, a_radius);

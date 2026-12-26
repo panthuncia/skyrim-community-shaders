@@ -1,12 +1,12 @@
 // Submits the forward epoch at the main pass's blended draw. It shares the colour epoch's shape.
 
 // Main/Resources.h first: volk must precede every Vulkan header of the translation unit.
+#include "EnginePorts/Pipeline/Descriptions.h"
 #include "Features/DrawcallLimitFix/Features/Forward/Forward.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "Globals.h"
 #include "SceneRenderer/Extensions/ObjectContributors.h"
 #include "SceneRenderer/Gpu/Pipelines/DrawPipelines.h"
-#include "SceneRenderer/Gpu/Pipelines/EngineStates.h"
 #include "SceneRenderer/Render/Direct/Sites.h"
 #include "SceneRenderer/Render/IndirectDraws.h"
 #include "SceneRenderer/Render/Main/Resources.h"
@@ -49,12 +49,11 @@ namespace DCLF::Features::Forward
 				pipelines.RequestRefraction();
 				if (resources && resources->refractionNormals && CS_ENGINE_READ(Shaders, RecordTime, globals::game::utilityShader)) {
 					// The engine's write mask for write mode 2 with blending off (FUN_1414b4860). Refraction is outside the deferred pass.
-					std::uint8_t writeMask = 0xF;
-					if (auto* blend = EngineBlendStates()[0][0][2][0]) {
+					static const std::uint8_t writeMask = [] {
 						D3D11_BLEND_DESC desc{};
-						blend->GetDesc(&desc);
-						writeMask = static_cast<std::uint8_t>(desc.RenderTarget[0].RenderTargetWriteMask & 0xF);
-					}
+						::RenderGraph::Engine::Pipeline::EngineBlendState(0, 0, 2, 0)->GetDesc(&desc);
+						return static_cast<std::uint8_t>(desc.RenderTarget[0].RenderTargetWriteMask & 0xF);
+					}();
 					pipelines.SetRefractionInputs(*CS_ENGINE_READ(Shaders, RecordTime, globals::game::utilityShader), resources->refractionFormat, writeMask);
 				}
 				if (a_shape && a_shape->refractionCapacity) {

@@ -25,6 +25,7 @@ cbuffer OrgBindings : register(b0)
 }
 
 #include "Common/DeviceRef.hlsli"
+#include "DrawcallLimitFix/Features/Grass/GrassLayout.hlsli"
 
 // The resolve's own textures, by its registers, from the frame record.
 #define GRASS_FRAME_TEXTURE(N, R) static uint OrgHandle_##N = DeviceLoad(uint, DeviceRefAdd(RecordRef, 224 + 4 * R), 4);
@@ -59,19 +60,6 @@ ORG_RESOURCE(UNREAD, Texture3D<float4>, ViewAtmosphereLuminance, 125)
 ORG_RESOURCE(UNREAD, Texture3D<float4>, ViewAtmosphereTransmittance, 126)
 ORG_RESOURCE(UNREAD, StructuredBuffer<uint>, ViewAtmosphereData, 127)
 ORG_RESOURCE(UNREAD_LATCH, DirectionalShadowLightData, DirectionalShadowLight, 98)
-
-// GrassLayout.h.
-static const uint kInstanceBytes = 32;
-static const uint kShapeRowBytes = 32;
-static const uint kBucketRowBytes = 288;
-static const uint kFrameBytes = 12;
-static const uint kFrameTierMask = 3;
-static const uint kFrameSimpleShading = 8;
-static const uint kLitInstances = 65536;
-static const uint kInstanceLightBytes = 32;
-static const uint kBucketColourSampler = 40, kBucketCanopyHeight = 96;
-static const uint kPhaseOneInstances = 24;  // DrawsHeader: phase two's count follows
-static const uint kRowWrapSampler = 224;    // DrawRow
 
 DeviceRef GrassTable(uint a_offset) { return DeviceLoad(uint2, DeviceRefAdd(DrawRef, a_offset), 8); }
 
@@ -112,17 +100,17 @@ SamplerState GrassWrapSampler()
 float2 Halfs(uint a_word) { return float2(f16tof32(a_word & 0xFFFFu), f16tof32(a_word >> 16)); }
 
 [numthreads(64, 1, 1)] void main(uint3 a_thread : SV_DispatchThreadID) {
-	const uint2 counts = DeviceLoad(uint2, DeviceRefAdd(DrawsRef, kPhaseOneInstances), 4);
+	const uint2 counts = DeviceLoad(uint2, DeviceRefAdd(DrawsRef, kPhaseOneInstances), 4);  // phase two's count follows
 	if (a_thread.x >= min(counts.x + counts.y, kLitInstances))
 		return;
 	RWByteAddressBuffer light = ResourceDescriptorHeap[LightIndex];
 	const uint index = light.Load(a_thread.x * 4);
 
-	const DeviceRef shape = DeviceRefAdd(GrassTable(8), kShapeRowBytes * DeviceLoad(uint, DeviceRefAdd(GrassTable(32), 4 * index), 4));
+	const DeviceRef shape = DeviceRefAdd(GrassTable(kRowShapes), kShapeRowBytes * DeviceLoad(uint, DeviceRefAdd(GrassTable(kRowOwners), 4 * index), 4));
 	const uint4 origin = DeviceLoad(uint4, shape, 4);  // w: the bucket
-	const uint flags = DeviceLoad(uint, DeviceRefAdd(GrassTable(40), kFrameBytes * index + 4), 4) >> 16;
-	const DeviceRef bucket = DeviceRefAdd(GrassTable(16), kBucketRowBytes * origin.w);
-	const DeviceRef instance = DeviceRefAdd(GrassTable(0), kInstanceBytes * index);
+	const uint flags = DeviceLoad(uint, DeviceRefAdd(GrassTable(kRowFrame), kFrameBytes * index + 4), 4) >> 16;
+	const DeviceRef bucket = DeviceRefAdd(GrassTable(kRowBuckets), kBucketRowBytes * origin.w);
+	const DeviceRef instance = DeviceRefAdd(GrassTable(kRowInstances), kInstanceBytes * index);
 	const uint4 low = DeviceLoad(uint4, instance, 16);
 	const uint4 high = DeviceLoad(uint4, DeviceRefAdd(instance, 16), 16);
 	GrassSamplerIndex = DeviceLoad(uint, DeviceRefAdd(bucket, kBucketColourSampler), 4);

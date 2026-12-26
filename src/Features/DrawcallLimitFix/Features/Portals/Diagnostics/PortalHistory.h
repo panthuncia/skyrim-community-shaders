@@ -119,7 +119,7 @@ namespace DCLF::Features::Portals::History
 	};
 
 	/** @brief The dump's roots, with the judge's context identity: frames whose context numbers rooms otherwise are not evaluated. */
-	void NoteRoots(std::vector<RootRecord> a_roots, const void* a_rooms, const void* a_shared, std::uint64_t a_generation);
+	void NoteRoots(std::vector<RootRecord> a_roots, const void* a_rooms, const void* a_shared);
 
 	// --- The render side (the render thread) ---
 

@@ -16,14 +16,14 @@ namespace DCLF::Integrations::TerrainShadows
 		std::string_view ShadowHeightId()
 		{
 			const auto& terrainShadows = globals::features::terrainShadows;
-			return terrainShadows.loaded && terrainShadows.settings.EnableTerrainShadow && TerrainShadowsPasses::Get().HasHeightmap() ?
+			return terrainShadows.loaded && terrainShadows.settings.EnableTerrainShadow.Adopted() && TerrainShadowsPasses::Get().HasHeightmap() ?
 			           TerrainShadowsPasses::kShadowHeightId :
 			           std::string_view{};
 		}
 
 		void Install(Api::InstallContext& a_context)
 		{
-			a_context.RegisterFrameTexture({ .name = "terrain shadows height", .textureRegister = kShadowHeightRegister, .graphResources = { TerrainShadowsPasses::kShadowHeightId }, .graphId = &ShadowHeightId, .facesReadGraphId = true });
+			a_context.RegisterFrameTexture({ .name = "terrain shadows height", .textureRegister = kShadowHeightRegister, .faces = true, .graphResources = { TerrainShadowsPasses::kShadowHeightId }, .graphId = &ShadowHeightId });
 		}
 	}
 

@@ -10,13 +10,12 @@ namespace DCLF::Features::Faces
 	{
 		void Install(Api::InstallContext& a_context)
 		{
-			// Face shapes become DCLF's only once the hooks are in. The component tracks them either way.
 			FaceSnapshots::Get().Install();
-			// Registered whether or not the hooks are in. Classified every frame because the record follows the head's snapshot.
+			// Classified every frame because the record follows the head's snapshot.
 			for (const auto type : { RE::BSGeometry::Type::kDynamicTriShape, RE::BSGeometry::Type::kDynamicLines })
 				a_context.RegisterGeometryType({ .geometryType = static_cast<std::uint8_t>(type),
 					.entry = { .entryClass = Api::EntryClass::DynamicShape, .parentKind = Api::kMirroredKindNode, .perFrame = true, .holdsParent = true } });
-			RegisterShapes(a_context, FaceSnapshots::Enabled());
+			RegisterShapes(a_context);
 			// Set up first among the scene resources, whatever the list order.
 			RegisterPositions(a_context);
 		}

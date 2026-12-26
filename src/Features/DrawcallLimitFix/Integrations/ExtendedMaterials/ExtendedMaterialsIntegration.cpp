@@ -233,10 +233,11 @@ namespace DCLF::Integrations::ExtendedMaterials
 				port.NoteRead();
 			return Id;
 		}
+
 		template <const std::string_view& Id>
 		void RegisterTexture(Api::InstallContext& a_context, std::string_view a_name, std::uint32_t a_register, bool a_depth = false)
 		{
-			a_context.RegisterFrameTexture({ .name = a_name, .textureRegister = a_register, .graphResources = { Id }, .facesGraphResources = { Id }, .graphId = &VirtualTextureId<Id>, .depth = a_depth });
+			a_context.RegisterFrameTexture({ .name = a_name, .textureRegister = a_register, .faces = true, .graphResources = { Id }, .facesGraphResources = { Id }, .graphId = &VirtualTextureId<Id>, .depth = a_depth });
 		}
 
 		// Copy group member. As TerrainBlending's hook tells the passes that draw over the ground without fading into it.

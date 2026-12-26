@@ -36,6 +36,7 @@
 
 #include "RenderGraph/AnchorPasses.h"
 #include "RenderGraph/ComputeProgram.h"
+#include "RenderGraph/Fatal.h"
 #include "RenderGraph/RenderGraphRuntime.h"
 #include "RenderGraph/ShaderBindings.h"
 #include <Resources/Buffers/Buffer.h>
@@ -313,7 +314,9 @@ namespace DCLF::Features::Grass
 			DCLF_ZONE("CS.DCLF.Grass.BindTier");
 			OwnedRow<TextureRow> row;
 			const auto views = BoundViews(a_tier.textures, a_pbr);
-			if (!a_pbr && views[0]) {
+			if (a_pbr) {
+				row.Plain().layoutTexel = kPlainLayoutTexel;
+			} else if (views[0]) {
 				std::array<float, 4> texel{};
 				const auto state = TextureStreaming::FileTexel(views[0], texel);
 				if (state == TextureStreaming::TexelState::Pending)
@@ -426,11 +429,18 @@ namespace DCLF::Features::Grass
 													  ComputeProgram::Desc desc{ .source = kGrassCullShader, .constantWords = kGrassCullConstantWords };
 													  if (globals::features::grassCollision.loaded)
 														  desc.defines.emplace_back(L"GRASS_WIND", L"");
+													  if (Diagnostics::Observe().stats)
+														  desc.defines.emplace_back(L"GRASS_STATS", L"");
 													  return desc;
 												  } };
 		const SetupPrograms::Compute kArgsProgram{ "DCLF grass arguments", [] { return ComputeProgram::Desc{ .source = kGrassArgsShader, .constantWords = kGrassArgsConstantWords }; } };
 		const SetupPrograms::Compute kIndicesProgram{ "DCLF grass indices",
-			[] { return ComputeProgram::Desc{ .source = kGrassIndicesShader, .constantWords = kGrassIndicesConstantWords }; } };
+			[] {
+				ComputeProgram::Desc desc{ .source = kGrassIndicesShader, .constantWords = kGrassIndicesConstantWords };
+				if (Diagnostics::Observe().stats)
+					desc.defines.emplace_back(L"GRASS_STATS", L"");
+				return desc;
+			} };
 
 		// The defines the lighting functions take, as the resolve's program has them.
 		const SetupPrograms::Compute kLightingProgram{ "DCLF grass lighting", [] {
@@ -453,10 +463,6 @@ namespace DCLF::Features::Grass
 			tables->args = kArgsProgram.Get();
 			tables->copyIndices = kIndicesProgram.Get();
 			tables->lighting = kLightingProgram.Get();
-			if (!tables->copyIndices || !tables->lighting) {
-				logger::warn("[DCLF] Grass's index copy or lighting program is missing; grass is not drawn");
-				return nullptr;
-			}
 			const bool smallStart = a_setup.smallStart;
 			tables->smallStart = smallStart;
 			const std::uint32_t instances = smallStart ? 4u : kInitialInstances;
@@ -484,11 +490,9 @@ namespace DCLF::Features::Grass
 			bool addressed = tables->drawRef && tables->lightRef;
 			for (const auto* table : { &tables->instances, &tables->owners, &tables->frame, &tables->visible, &tables->shapes, &tables->buckets, &tables->meshes, &tables->indexArena })
 				addressed = addressed && static_cast<bool>(refOf(*(*table)->Get()));
-			if (!addressed) {
-				logger::warn("[DCLF] Grass's tables have no buffer view ref; grass is not drawn");
-				return nullptr;
-			}
-			if (RenderGraphRuntime::Get().Host()) {
+			if (!addressed)
+				::RenderGraph::Fatal("Drawcall Limit Fix", "grass's tables have no buffer view ref");
+			if (Diagnostics::Observe().stats && RenderGraphRuntime::Get().Host()) {
 				auto counts = std::make_shared<GrassCounts>();
 				counts->readback = org::RunReadback::CreateRegions("cs.dclf.grass-counts-readback", sizeof(DrawsHeader), Draws::kReadbackRanges,
 					RenderGraph::FatalHandler("Drawcall Limit Fix"));
@@ -750,7 +754,6 @@ namespace DCLF::Features::Grass
 				row.bucketSlots = a_tables.sentBucketSlots;
 			}
 			a_uploads(a_tables.draw, owned, 0);
-			a_tables.row = row;
 			const DrawsHeader header{};
 			a_uploads(a_tables.draws, &header, sizeof(header), 0);
 			static const std::vector<std::uint32_t> zeroCounts(2 * kMaxDrawSlots, 0u);
@@ -776,9 +779,6 @@ namespace DCLF::Features::Grass
 			a_tables.ready.store(false, std::memory_order_release);
 			if (!a_tables.instances)
 				return;
-			if (!a_tables.cull)
-				return ClearUnsentMeshes(a_sealed, a_tables, a_uploads, 0);
-			a_tables.owned = a_owned;
 			a_mirror.FollowMoves();
 			const bool fits = Fits(a_sealed, a_mirror, a_tables);
 			if (fits) {

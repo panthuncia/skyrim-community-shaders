@@ -55,13 +55,7 @@ namespace DCLF::Features::Shadows::Local
 			a_targets.targets[i] = board.targets[i];
 	}
 
-	FocusViews& FocusViews::Get()
-	{
-		static FocusViews instance;
-		return instance;
-	}
-
-	void FocusViews::Update(const RE::BSShadowLight* a_light)
+	void RecordFocusViews(const RE::BSShadowLight* a_light)
 	{
 		auto& board = FocusBoard();
 		auto& hosts = board.hosts;

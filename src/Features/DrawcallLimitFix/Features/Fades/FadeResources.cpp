@@ -42,7 +42,7 @@ namespace DCLF::Features::Fades
 			using org::services::GrowableContents;
 			auto fadeState = kFadeStateProgram.Get();
 			auto scene = std::make_shared<FadeScene>();
-			scene->portalBatch = Portals::CreateBatch(a_setup);
+			scene->portalBatch = Portals::CreateBatch(a_setup, "cs.dclf.portal");
 			scene->portalQueries = kPortalQueriesProgram.Get();
 			if (!scene->portalBatch) {
 				logger::error("[DCLF] Fade root portal query pipeline is not ready");
@@ -101,7 +101,7 @@ namespace DCLF::Features::Fades
 			roots.Add(s.fadeRoots).Add(s.fadeRootPrograms).Add(s.fadeAnimated).Add(s.fadeStates).Add(s.fadeReported);
 			roots.Add(s.fadeStatesOut[0]).Add(s.fadeStatesOut[1]);
 			const auto& batch = *s.portalBatch;
-			roots.Add(batch.queries).Add(batch.results).Add(batch.claims).Add(batch.traces);
+			roots.Add(batch.queries).Add(batch.results);
 			roots.Require(a_requirements.build, Extensions::TableFamilyRows(a_requirements.tables.families, Extensions::RootStatesFamily()));
 			// Grow the event list to the most a frame wanted. Roots dropped by overflow append again next frame.
 			if (s.fadeEvents && s.fadeWriteBack)

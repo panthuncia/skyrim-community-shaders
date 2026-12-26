@@ -27,7 +27,7 @@ cbuffer DCLFTreePush : register(b190)
 {
 	uint2 DCLFTreeDrawAddress : packoffset(c0.x);
 	uint DCLFTreePhaseTwo : packoffset(c0.z);
-	uint DCLFTreeDebugTint : packoffset(c0.w);  // CS_DCLF_TREE_LOD_TINT: the colour draw writes solid magenta
+	uint DCLFTreePushUnused0 : packoffset(c0.w);
 	uint2 DCLFTreePushUnused1 : packoffset(c1.x);
 };
 DeviceRef DCLFTreeDraw() { return DCLFTreeDrawAddress; }
@@ -46,26 +46,6 @@ ByteAddressBuffer DCLFTreeMeshBuffer(DeviceRef a_ref)
 #define DCLFTreeMeshLoad(T, a_ref) DCLFTreeMeshBuffer(a_ref).Load<T>((a_ref).y)
 // TreeLod::VisibleHeader, before the visible list: phase 1's instance count, where phase 2's instances start.
 static const uint kDCLFTreeHeaderBytes = 64, kDCLFTreePhaseOneInstances = 4;
-// CS_DCLF_TREE_LOD_STAGES (TreeInstancesLayout.h, kStageSlots): the draw row's stamps buffer (0: none) and frame; a stage stores the
-// frame in its word of the frame's slot (every invocation the same value: no atomics).
-static const uint kDCLFTreeStats = 52, kDCLFTreeFrame = 60;
-static const uint kDCLFStageDepthVS = 0, kDCLFStagePhaseTwoVS = 1, kDCLFStageDepthPS = 2, kDCLFStageColourVS = 3, kDCLFStageColourPS = 4,
-				  kDCLFStageColourSaw = 5, kDCLFStageDepthClip = 8, kDCLFStageColourClip = 12, kDCLFStageColourEntry = 16, kDCLFStageDepthEntry = 17,
-				  kDCLFStageColourProbe = 18, kDCLFStageDepthProbe = 25, kDCLFStageWords = 32;
-DeviceRef DCLFTreeStageWord(uint a_word)
-{
-	const DeviceRef stats = DeviceLoad(uint2, DCLFTreeDrawAt(kDCLFTreeStats), 4);
-	if (DeviceRefIsNull(stats))
-		return stats;
-	return DeviceRefAdd(stats, 4 * ((DeviceLoad(uint, DCLFTreeDrawAt(kDCLFTreeFrame), 4) & 7u) * kDCLFStageWords + a_word));
-}
-void DCLFTreeStamp(uint a_stage)
-{
-	const DeviceRef word = DCLFTreeStageWord(a_stage);
-	// The draw's stamps buffer, shared by every lane: a pixel stage's store must not loop over per-lane descriptors (DeviceRef.hlsli).
-	if (!DeviceRefIsNull(word))
-		DeviceStoreUniform(uint, word, DeviceLoad(uint, DCLFTreeDrawAt(kDCLFTreeFrame), 4));
-}
 
 #if defined(VSHADER)
 struct VS_INPUT
@@ -121,18 +101,6 @@ VS_OUTPUT main(uint a_vertex : SV_VertexID, uint a_instance : SV_InstanceID)
 	// The list header is before the visible list: a negative offset, in the ref's 32-bit offset.
 	const DeviceRef header = DeviceRefAdd(visible, 0u - kDCLFTreeHeaderBytes);
 	const uint first = DCLFTreePhaseTwo != 0 ? DeviceLoad(uint, DeviceRefAdd(header, kDCLFTreePhaseOneInstances), 4) : 0;
-#	if defined(RENDER_DEPTH)
-	DCLFTreeStamp(DCLFTreePhaseTwo != 0 ? kDCLFStagePhaseTwoVS : kDCLFStageDepthVS);
-#	else
-	DCLFTreeStamp(kDCLFStageColourVS);
-	if (a_instance == 0 && a_vertex == 0) {
-		const DeviceRef saw = DCLFTreeStageWord(kDCLFStageColourSaw);
-		if (!DeviceRefIsNull(saw)) {
-			// The list header's phase 1, phase 2 and colour instance counts as this draw read them.
-			DeviceStore(uint3, saw, uint3(DeviceLoad(uint, DeviceRefAdd(header, 4), 4), DeviceLoad(uint, DeviceRefAdd(header, 20), 4), DeviceLoad(uint, DeviceRefAdd(header, 36), 4)), 4);
-		}
-	}
-#	endif
 	const uint index = DeviceLoad(uint, DeviceRefAdd(visible, 4 * (first + a_instance)), 4);
 	const DeviceRef shape = DeviceRefAdd(DCLFTreeTable(kDCLFTreeShapes), 32 * (index / kDCLFTreeGroupInstances));
 	const float3 translate = asfloat(DeviceLoad(uint3, shape, 4));
@@ -189,16 +157,6 @@ VS_OUTPUT main(uint a_vertex : SV_VertexID, uint a_instance : SV_InstanceID)
 #	endif  // RENDER_DEPTH
 
 	vsout.Position = viewPosition;
-	// CS_DCLF_TREE_LOD_STAGES: the clip position of the list's first instance's first vertex, depth's (phase 1) and colour's.
-	if (DCLFTreePhaseTwo == 0 && a_instance == 0 && a_vertex == 0) {
-#	ifdef RENDER_DEPTH
-		const DeviceRef clip = DCLFTreeStageWord(kDCLFStageDepthClip);
-#	else
-		const DeviceRef clip = DCLFTreeStageWord(kDCLFStageColourClip);
-#	endif
-		if (!DeviceRefIsNull(clip))
-			DeviceStore(uint4, clip, asuint(viewPosition), 4);
-	}
 	vsout.TexCoord = float3(input.TexCoord0.xy, 0.0);
 
 	return vsout;
@@ -245,19 +203,6 @@ cbuffer DCLFTreeFrameView : register(b13)
 {
 	uint4 DCLFTreeViewBits : packoffset(c14);
 	float4 DCLFTreeSunAmbient : packoffset(c21);  // TreeLod.h, kSunAmbientFrameRow
-}
-// CS_DCLF_TREE_LOD_STAGES: the stage's entry stamp and what its texture resolves to (TreeInstancesLayout.h, kStageProbeWords).
-void DCLFTreeProbe(uint a_entry, uint a_probe, float2 a_texCoord)
-{
-	DCLFTreeStamp(a_entry);
-	const DeviceRef probe = DCLFTreeStageWord(a_probe);
-	if (DeviceRefIsNull(probe))
-		return;
-	uint width, height, mips;
-	DCLFTreeTexture().GetDimensions(0, width, height, mips);
-	const float alpha = DCLFTreeTexture().SampleBias(DCLFTreeSampler(), a_texCoord, SharedData::MipBias).w;
-	DeviceStoreUniform(uint4, probe, uint4(DeviceLoad(uint, DCLFTreeDrawAt(kDCLFTreeTexture), 4), DeviceLoad(uint, DCLFTreeDrawAt(kDCLFTreeSampler), 4), width, height));
-	DeviceStoreUniform(uint3, DeviceRefAdd(probe, 16), uint3(mips, DeviceLoad(uint, DCLFTreeDrawAt(kDCLFTreeAlphaRef), 4), asuint(alpha)));
 }
 #	define AmbientColor DCLFTreeSunAmbient
 
@@ -313,7 +258,6 @@ void ApplyReflectionExponentialHeightFog(inout float3 color, float3 positionWS, 
 #	if defined(RENDER_DEPTH)
 void main(PS_INPUT input)
 {
-	DCLFTreeProbe(kDCLFStageDepthEntry, kDCLFStageDepthProbe, input.TexCoord.xy);
 	uint2 temp = uint2(input.Position.xy);
 	uint index = ((temp.x << 2) & 12) | (temp.y & 3);
 
@@ -329,16 +273,14 @@ void main(PS_INPUT input)
 	if ((alpha - AlphaTestRefRS) < 0) {
 		discard;
 	}
-	DCLFTreeStamp(kDCLFStageDepthPS);
 }
 #	else
 #		if defined(DEFERRED)
-// CS_DCLF_TREE_LOD_STAGES' entry stamp counts fragments that passed EQUAL (no depth writes: early depth changes nothing drawn).
+// No depth writes: early depth changes nothing drawn.
 [earlydepthstencil]
 #		endif
 	PS_OUTPUT main(PS_INPUT input) {
 		PS_OUTPUT psout;
-		DCLFTreeProbe(kDCLFStageColourEntry, kDCLFStageColourProbe, input.TexCoord.xy);
 		// A reflection face's trees are reflection draws (the pulled permutation statics are zero otherwise).
 		if (DCLFTreeViewBits.x & (1u << 7))
 			Permutation::ExtraShaderDescriptor |= Permutation::ExtraFlags::InReflection;
@@ -487,14 +429,7 @@ void main(PS_INPUT input)
 #				endif
 	psout.Diffuse = float4(color, 1.0);
 #			endif  // DEFERRED
-	DCLFTreeStamp(kDCLFStageColourPS);
-	if (DCLFTreeDebugTint != 0) {
-		psout.Diffuse.xyz = float3(4, 0, 4);
-#			if defined(DEFERRED)
-		psout.Albedo = float4(1, 0, 1, 1);
-#			endif
-	}
-#		endif  // RENDER_DEPTH
+#		endif      // RENDER_DEPTH
 
 #		if !defined(RENDER_DEPTH)
 		psout.Diffuse.rgb = PreExposure::EncodeScene(psout.Diffuse.rgb);

@@ -21,6 +21,7 @@
 #include "SceneRenderer/Render/Shadow/ShadowFrame.h"
 #include "SceneRenderer/Scene/FrameView/FrameView.h"
 #include "Snapshot/ShadowCameras.h"
+#include "Utils/Logging.h"
 #include "Utils/Zones.h"
 
 #include <array>
@@ -51,11 +52,7 @@ namespace DCLF::Features::Shadows::Engine
 			std::array<float, 2> parabola{};  // a paraboloid's radius and side, as its Render sets the globals
 		};
 
-		template <class T>
-		T& Global(const SceneRenderer::Engine::Offset& a_offset)
-		{
-			return SceneRenderer::Engine::Global<T>(a_offset);
-		}
+		using SceneRenderer::Engine::Global;
 
 		std::uint32_t FocusCount() { return Global<std::uint32_t>(SceneRenderer::Engine::Address::kFocusTargetCount); }
 
@@ -111,11 +108,10 @@ namespace DCLF::Features::Shadows::Engine
 		{
 			auto* renderer = CS_ENGINE_READ(Renderer, Other, globals::game::renderer);
 			auto* view = a_slice < 8 ? REX::W32::AsReal(renderer->GetDepthStencilData().depthStencils[a_target].views[a_slice]) : nullptr;
-			auto* context = reinterpret_cast<ID3D11DeviceContext*>(renderer->GetRuntimeData().context);
-			if (!view || !context)
-				return;
-			if (!RenderGraph::Engine::Skeleton::Sites::TakeDepthClear(context, view, D3D11_CLEAR_DEPTH, 1.0f, 0))
-				context->ClearDepthStencilView(view, D3D11_CLEAR_DEPTH, 1.0f, 0);
+			if (view && !RenderGraph::Engine::Skeleton::Sites::TakeDepthClear(globals::d3d::context, view, D3D11_CLEAR_DEPTH, 1.0f, 0)) {
+				static Util::ReasonLog refused("[DCLF] shadow maps", spdlog::level::err);
+				refused.Report("a slice's clear was not taken by the graph", fmt::format("depth target {}, slice {}", a_target, a_slice));
+			}
 		}
 
 		/** @brief The descriptor's target size and port, as RenderShadowmap reads them once its target is set. */
@@ -187,15 +183,13 @@ namespace DCLF::Features::Shadows::Engine
 		 * @brief RenderShadowmap's bookkeeping for one draw, after its Render's writes to the descriptor. With a_record the slice's clear is
 		 * recorded for the render side instead of made.
 		 */
-		void Shadowmap(RE::BSShadowLight& a_light, const Draw& a_draw, std::uint32_t& a_index, bool& a_released, Native::MapDraw* a_record)
+		void Shadowmap(RE::BSShadowLight& a_light, const Draw& a_draw, bool& a_released, Native::MapDraw* a_record)
 		{
 			// The scene accumulate array is dropped at the light's first draw. Later draws find it empty.
 			if (!a_released) {
 				a_light.GetRuntimeData().sceneAccumArray.clear();
 				a_released = true;
 			}
-			if (a_draw.counts)
-				++a_index;
 			auto& descriptor = *a_draw.descriptor;
 			if (static_cast<std::int32_t>(descriptor.renderTarget) == -1) {
 				descriptor.renderTarget = static_cast<RE::RENDER_TARGET_DEPTHSTENCIL>(DepthTarget::kSHADOWMAPS);
@@ -228,7 +222,6 @@ namespace DCLF::Features::Shadows::Engine
 			auto* descriptors = data.shadowmapDescriptors.data();
 			bool released = false;
 			const std::uint32_t focusBase = Global<std::uint32_t>(Address::kFocusTargetBase);
-			std::uint32_t local = 0;  // the copy and focus draws' own counter
 			for (const auto& draw : a_draws) {
 				auto& descriptor = *draw.descriptor;
 				const bool focus = &descriptor >= data.focusShadowmapDescriptors && &descriptor < data.focusShadowmapDescriptors + std::size(data.focusShadowmapDescriptors);
@@ -255,7 +248,9 @@ namespace DCLF::Features::Shadows::Engine
 					record->mode = draw.mode;
 					record->parabola = draw.parabola;
 				}
-				Shadowmap(a_light, draw, draw.counts ? a_index : local, released, record);
+				if (draw.counts)
+					++a_index;
+				Shadowmap(a_light, draw, released, record);
 			}
 			// A spot light's focus descriptors without an accumulator still get target 4.
 			if (a_kind == Kind::Frustum && data.drawFocusShadows)

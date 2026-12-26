@@ -14,14 +14,10 @@ namespace SceneRenderer
 		return *states;
 	}
 
-	BlendStateArray& EngineBlendStates()
-	{
-		static auto* states = reinterpret_cast<BlendStateArray*>(REL::RelocationID(524749, 411364).address());
-		return *states;
-	}
-
 	namespace
 	{
+		using BlendStateArray = ID3D11BlendState* [7][2][13][2];  // [blend mode][alpha to coverage][write mode][extra]
+
 		ID3D11BlendState* BlendStateAt(const BlendStateArray& a_table, std::uint32_t a_blendMode, std::uint32_t a_alphaToCoverage, std::uint32_t a_writeMode, std::uint32_t a_extra)
 		{
 			if (a_blendMode >= std::extent_v<BlendStateArray, 0> || a_alphaToCoverage >= std::extent_v<BlendStateArray, 1> || a_writeMode >= std::extent_v<BlendStateArray, 2> ||

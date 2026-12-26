@@ -64,9 +64,9 @@ namespace DCLF::Features::Shadows::Native
 	 * @brief The bookkeeping of Accumulate (vtable slot 9; BSShadowFrustumLight AE 0x14151aa60 / SE 0x14132cfd0,
 	 * BSShadowParabolicLight AE 0x14151b960 / SE 0x14132e140, BSShadowDirectionalLight AE 0x141511c80), without its cull and pass registration. Sets the first accumulator's
 	 * light index (+0x160) and mask bit (+0x164), gives a two-sided paraboloid's culling process its back accumulator, and advances
-	 * a_globalCount by the light's views. a_maskChannel only feeds the cull, so it is unused here. Other classes do nothing.
+	 * a_globalCount by the light's views. Other classes do nothing.
 	 */
-	void AccumulateBookkeeping(RE::BSShadowLight& a_light, std::uint32_t& a_globalCount, std::uint32_t a_maskChannel);
+	void AccumulateBookkeeping(RE::BSShadowLight& a_light, std::uint32_t& a_globalCount);
 
 	/**
 	 * @brief The focus accumulation (AE FUN_1414f0b90, SE FUN_1413054c0) without its registration: each focus descriptor enabled, its

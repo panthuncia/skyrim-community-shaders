@@ -8,6 +8,7 @@
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "SceneRenderer/Api/CoordinatorComponents.h"
 #include "SceneRenderer/Api/Feature.h"
+#include "SceneRenderer/Scene/Model/Tables.h"  // kNoObjectSlot
 
 #include <ankerl/unordered_dense.h>
 
@@ -62,8 +63,6 @@ namespace DCLF::Features::Lod::Gates
 		std::uint64_t flipNs = 0;
 		std::uint32_t flipFrame = 0;
 	};
-	/** @brief Must match Core's kNoObjectSlot. */
-	inline constexpr std::uint32_t kNoSlot = ~0u;
 	struct GateTag
 	{
 		std::uint64_t token = 0;
@@ -102,10 +101,10 @@ namespace DCLF::Features::Lod::Gates
 		if (a_entry.leafWaiting || !a_entry.classified)
 			return false;
 		// No slot and no reason means the verdict has not been written yet.
-		if (a_entry.slot == kNoSlot && a_entry.layerSlot == kNoSlot)
+		if (a_entry.slot == kNoObjectSlot && a_entry.layerSlot == kNoObjectSlot)
 			return a_entry.reason != 0;
 		for (const std::uint32_t slot : { a_entry.slot, a_entry.layerSlot })
-			if (slot != kNoSlot)
+			if (slot != kNoObjectSlot)
 				if (const Api::ObservedState observed = a_observedOf(slot); observed.geometry != a_geometry || !observed.ready)
 					return false;
 		return true;
@@ -115,7 +114,7 @@ namespace DCLF::Features::Lod::Gates
 	inline GateState* StateOf(void* a_componentState) { return static_cast<GateState*>(a_componentState); }
 	inline bool IsGateMark(const Api::Mark& a_mark) { return a_mark.component.index == component.index; }
 
-	/** @brief Installs the engine hooks, then registers the rest only if they installed. */
+	/** @brief Installs the engine hooks, then registers the rest. */
 	void RegisterGates(Api::InstallContext& a_context);
 
 	/** @brief Creates the GateState. */

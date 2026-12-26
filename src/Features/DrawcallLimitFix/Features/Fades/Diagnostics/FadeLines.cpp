@@ -1,9 +1,9 @@
 // Fades' CS_DCLF_STATS report lines: the fade roots, the write-back and the fade writers.
 
-#include "Features/DrawcallLimitFix/Features/Fades/Diagnostics/FadeDiagnostics.h"
 #include "Features/DrawcallLimitFix/Features/Fades/FadeRoots.h"
 #include "Features/DrawcallLimitFix/Features/Fades/FadeScene.h"
 #include "Features/DrawcallLimitFix/Features/Fades/FadeWriters.h"
+#include "Features/DrawcallLimitFix/Features/Fades/FadesInternal.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "SceneRenderer/Render/IndirectDraws.h"
 #include "SceneRenderer/Scene/FrameView/FrameView.h"
@@ -61,7 +61,7 @@ namespace DCLF::Features::Fades
 		}
 	}
 
-	void RegisterReport(Api::InstallContext& a_context)
+	void RegisterDiagnostics(Api::InstallContext& a_context)
 	{
 		a_context.RegisterReportLines({ .name = "fade roots", .point = Api::ReportPoint::EntryOwnership, .lines = &RootsLines });
 		a_context.RegisterReportLines({ .name = "fade write-back", .point = Api::ReportPoint::AsyncWorkWriteBack, .text = &WriteBackText });

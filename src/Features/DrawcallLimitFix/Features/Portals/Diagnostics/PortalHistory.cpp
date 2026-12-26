@@ -50,7 +50,6 @@ namespace DCLF::Features::Portals::History
 		std::vector<RootRecord> roots;
 		const void* rootRooms = nullptr;
 		const void* rootShared = nullptr;
-		std::uint64_t rootGeneration = 0;
 		std::vector<ViewRow> views;
 		struct PickFrame
 		{
@@ -714,7 +713,7 @@ namespace DCLF::Features::Portals::History
 			timeline.pop_front();
 	}
 
-	void NoteRoots(std::vector<RootRecord> a_roots, const void* a_rooms, const void* a_shared, std::uint64_t a_generation)
+	void NoteRoots(std::vector<RootRecord> a_roots, const void* a_rooms, const void* a_shared)
 	{
 		WithRecording([&](Recording& a_r) {
 			if (a_r.rootsSet)
@@ -723,7 +722,6 @@ namespace DCLF::Features::Portals::History
 			a_r.roots = std::move(a_roots);
 			a_r.rootRooms = a_rooms;
 			a_r.rootShared = a_shared;
-			a_r.rootGeneration = a_generation;
 		});
 	}
 

@@ -72,21 +72,10 @@ namespace DCLF::Features::Shadows::Sun
 	SunFrame& SunBoard();
 
 	/**
-	 * @brief Records the sun's views. Everything derived uses the engine's own arithmetic (ShadowCameras). Game half.
+	 * @brief Records the sun's views from its cameras, after Native::UpdateSunCamera fitted them to a_view, and the fit's values
+	 * (SunFrame::Fit). Everything derived uses the engine's own arithmetic (ShadowCameras). Game half.
 	 */
-	class SunViews
-	{
-	public:
-		static SunViews& Get();
-		/**
-		 * @brief Records the sun's views from its cameras, after Native::UpdateSunCamera fitted them to a_view, and the fit's values
-		 * (SunFrame::Fit).
-		 */
-		void Update(const void* a_light, const RE::NiCamera& a_view);
-
-	private:
-		SunViews() = default;
-	};
+	void RecordViews(const void* a_light, const RE::NiCamera& a_view);
 
 	/** @brief The Sun source's camera, from the board. */
 	void SunCamera(Api::ShadowSourceCamera& a_camera);

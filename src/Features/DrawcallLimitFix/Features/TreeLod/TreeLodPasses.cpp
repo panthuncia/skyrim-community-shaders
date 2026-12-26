@@ -18,8 +18,6 @@
 #include <rhi.h>
 
 #include <algorithm>
-#include <array>
-#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -120,71 +118,16 @@ namespace SceneRenderer::Draws
 		GraphConditions conditions;  // the build's
 	};
 
-	/** @brief Judges each stamped frame once, older than the newest, and logs each stage that did not stamp it. */
-	void JudgeTreeLodStages(DCLF::Features::TreeLod::TreeLodCounts& a_counts, const std::uint32_t* a_words)
-	{
-		using namespace DCLF::TreeInstances;
-		std::uint32_t newest = 0;
-		for (std::uint32_t s = 0; s < kStageSlots; ++s)
-			newest = std::max(newest, a_words[s * kStageWords + kStageDepthVS]);
-		std::array<std::uint32_t, kStageSlots> order{};
-		for (std::uint32_t s = 0; s < kStageSlots; ++s)
-			order[s] = s;
-		std::sort(order.begin(), order.end(), [&](std::uint32_t a, std::uint32_t b) { return a_words[a * kStageWords] < a_words[b * kStageWords]; });
-		for (const std::uint32_t s : order) {
-			const std::uint32_t* w = a_words + s * kStageWords;
-			const std::uint32_t frame = w[kStageDepthVS];
-			if (!frame || frame >= newest || frame <= a_counts.stagesJudged)
-				continue;
-			a_counts.stagesJudged = frame;
-			++a_counts.stageFrames;
-			const bool missed = w[kStageDepthPS] != frame || w[kStageColourVS] != frame || w[kStageColourPS] != frame;
-			const auto probe = [&](std::uint32_t a_word) {
-				const std::uint32_t* p = w + a_word;
-				return fmt::format("texture {} sampler {} {}x{} mips {} ref {} alpha {}", p[0], p[1], p[2], p[3], p[4], std::bit_cast<float>(p[5]),
-					std::bit_cast<float>(p[6]));
-			};
-			const bool probesDiffer = w[kStageColourEntry] == frame && w[kStageDepthEntry] == frame &&
-			                          std::memcmp(w + kStageColourProbe, w + kStageDepthProbe, 4 * (kStageProbeWords - 1)) != 0;
-			if (probesDiffer && ++a_counts.probeLogged <= 100)
-				logger::info("[DCLF] tree LOD stages, frame {}: the textures differ: depth {}, colour {} <- PROBE DIFFERS", frame, probe(kStageDepthProbe),
-					probe(kStageColourProbe));
-			const auto clip = [&](std::uint32_t a_word) {
-				return fmt::format("({} {} {} {})", std::bit_cast<float>(w[a_word]), std::bit_cast<float>(w[a_word + 1]), std::bit_cast<float>(w[a_word + 2]),
-					std::bit_cast<float>(w[a_word + 3]));
-			};
-			// The colour pass tests EQUAL against depth, so the first vertex's clip position must match.
-			const bool clipDiffers = w[kStageColourVS] == frame && std::memcmp(w + 8, w + 12, 16) != 0;
-			a_counts.clipDiffers += clipDiffers ? 1 : 0;
-			if (clipDiffers && ++a_counts.clipLogged <= 100)
-				logger::info("[DCLF] tree LOD stages, frame {}: the first vertex's clip position differs: depth {}, colour {}{} <- CLIP DIFFERS", frame, clip(8), clip(12),
-					missed ? " (a stage missed)" : "");
-			if (!missed && (frame % 120) == 0)
-				logger::info("[DCLF] tree LOD stages, frame {}: all stages; clip depth {}, colour {}; depth {}; colour {}", frame, clip(8), clip(12),
-					probe(kStageDepthProbe), probe(kStageColourProbe));
-			if (!missed)
-				continue;
-			++a_counts.stageMisses;
-			if (++a_counts.stageLogged <= 400)
-				logger::info("[DCLF] tree LOD stages, frame {}: depth VS {}, phase 2 VS {}, depth PS entry {} kept {}, colour VS {}, colour PS entry {} kept {}; the colour VS saw phase 1 {}, phase 2 {}, colour {}; clip depth {}, colour {}; depth {}; colour {} <- MISSED",
-					frame, w[kStageDepthVS], w[kStagePhaseTwoVS], w[kStageDepthEntry], w[kStageDepthPS], w[kStageColourVS], w[kStageColourEntry], w[kStageColourPS],
-					w[kStageColourSawPhaseOne], w[kStageColourSawPhaseTwo], w[kStageColourSawColour], clip(8), clip(12), probe(kStageDepthProbe), probe(kStageColourProbe));
-		}
-		if (a_counts.stageFrames && a_counts.stageFrames % 600 == 0)
-			logger::info("[DCLF] tree LOD stages: {} frames judged, {} with a stage missing, {} with the clip positions differing", a_counts.stageFrames,
-				a_counts.stageMisses, a_counts.clipDiffers);
-	}
-
-	/** @brief Reads the region's previous copy, then copies this frame's visible header, and the stage ring under CS_DCLF_TREE_LOD_STAGES. */
+	/** @brief Reads the region's previous copy, then copies this frame's visible header. */
 	static std::shared_ptr<org::RenderPass> MakeTreeLodReadbackPass(std::shared_ptr<const DCLF::Features::TreeLod::TreeLodTables> a_tables)
 	{
 		org::RunReadbackPassDesc desc;
-		desc.readback = a_tables->counts ? a_tables->counts->readback : nullptr;
+		desc.readback = a_tables->counts->readback;
 		desc.sources.push_back([tables = a_tables](org::PassBuilder& a_builder) { return a_builder.CopySource(*tables->visible); });
 		desc.fixed.copies.push_back({ 0, 0, 0, sizeof(DCLF::TreeInstances::VisibleHeader) });
-		desc.beforeCopies = [counts = a_tables->counts, stages = a_tables->stages](std::uint32_t a_region, org::PassRecordContext& a_recording) {
+		desc.beforeCopies = [counts = a_tables->counts](std::uint32_t a_region, org::PassRecordContext&) {
 			// The region's last copy is done, since its lease retired before it recorded again.
-			if (!counts || a_region >= counts->filled.size())
+			if (a_region >= counts->filled.size())
 				return false;
 			if (counts->filled[a_region]) {
 				counts->readback->ReadRegion(a_region, [&](const std::byte* a_bytes) {
@@ -194,14 +137,8 @@ namespace SceneRenderer::Draws
 					counts->phaseOne.fetch_add(header.phaseOne[1], std::memory_order_relaxed);
 					counts->retests.fetch_add(header.retests, std::memory_order_relaxed);
 					counts->phaseTwo.fetch_add(header.phaseTwo[1], std::memory_order_relaxed);
-					if (stages)
-						JudgeTreeLodStages(*counts, reinterpret_cast<const std::uint32_t*>(a_bytes + sizeof(header)));
 				});
 			}
-			// The stage ring is a diagnostic that shaders write unordered, so it is copied without a declared use.
-			if (stages)
-				counts->readback->RecordCopy(a_recording.Commands(), a_region, sizeof(DCLF::TreeInstances::VisibleHeader), stages->GetAPIResource().GetHandle(), 0,
-					DCLF::TreeInstances::kStageSlots * DCLF::TreeInstances::kStageWords * 4);
 			counts->filled[a_region] = 1;
 			return true;
 		};

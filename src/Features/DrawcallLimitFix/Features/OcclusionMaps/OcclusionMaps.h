@@ -5,7 +5,7 @@
 // With Skylighting loaded it drives both maps. Without it the shell drives the mask (RenderPrecipitationAtShadowMaps).
 // The feature supplies each map's contribution: occluder rules, size test, target, camera and parity.
 // Core keeps the maps' part of the shadow commit, their slots, targets and the walk that hands objects to the rules.
-// Included by the feature's sources only, and by Features/Manifest.cpp for the constants.
+// Included by the feature's sources only.
 
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "SceneRenderer/Api/Feature.h"
@@ -15,7 +15,7 @@
 
 namespace DCLF::Features::OcclusionMaps
 {
-	// Features/Manifest.cpp checks these against Core's. There is no HLSL mirror, since the shadow builds take a map's view bit as data.
+	// The install checks these against Core's. There is no HLSL mirror, since the shadow builds take a map's view bit as data.
 	inline constexpr std::uint8_t kSetOccluderSky = 1u << 2;            // Skylighting's occlusion map
 	inline constexpr std::uint8_t kSetOccluderPrecipitation = 1u << 3;  // the precipitation occlusion mask
 	inline constexpr std::uint32_t kViewSkyOccluder = 1u << 5;

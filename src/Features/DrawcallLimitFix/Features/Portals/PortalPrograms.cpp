@@ -1,5 +1,5 @@
 // Portal programs: each depth commit publishes the frame's encoding into an immutable pooled backing sized to it. Every execution
-// that reads it retains it until GPU retirement. Also holds the member batch's scratch and PortalTest on the CPU.
+// that reads it retains it until GPU retirement. Also holds the member batch's scratch.
 
 // Helpers.h first, in its own include block, because volk must precede every Vulkan header.
 #include "SceneRenderer/Render/Resources/Helpers.h"
@@ -96,7 +96,7 @@ namespace DCLF::Features::Portals
 		{
 			const auto& scene = a_requirements.State<ProgramsScene>();
 			const auto& batch = *scene.members;
-			Draws::UnitGroup{}.Add(batch.queries).Add(batch.results).Add(batch.claims).Add(batch.traces).Require(a_requirements.build, a_requirements.objectRows);
+			Draws::UnitGroup{}.Add(batch.queries).Add(batch.results).Require(a_requirements.build, a_requirements.objectRows);
 		}
 
 		void Fit(Api::SceneResourcesFit& a_fit)
@@ -104,7 +104,7 @@ namespace DCLF::Features::Portals
 			// A set sealed before the revision required the batch names none of it. No object fits it, and that must not throw.
 			const auto& b = *a_fit.State<ProgramsScene>().members;
 			std::uint64_t units = ~0ull;
-			for (const auto* buffer : { &b.queries, &b.results, &b.claims, &b.traces })
+			for (const auto* buffer : { &b.queries, &b.results })
 				units = std::min(units, Draws::NamedUnits(a_fit.sealed, *buffer));
 			a_fit.fit.objects = std::min(a_fit.fit.objects, static_cast<std::uint32_t>(std::min<std::uint64_t>(units, UINT32_MAX)));
 		}
@@ -116,10 +116,8 @@ namespace DCLF::Features::Portals
 				const auto& b = *scene->members;
 				if constexpr (Slot == Api::CullBindingSlot::MemberQueries)
 					a_select.Versioned(b.queries);
-				else if constexpr (Slot == Api::CullBindingSlot::MemberResults)
-					a_select.Versioned(b.results);
 				else
-					a_select.Versioned(b.claims);
+					a_select.Versioned(b.results);
 			}
 		}
 
@@ -199,7 +197,8 @@ namespace DCLF::Features::Portals
 				return;
 			if (scene->frame != a_commit.frame) {
 				scene->frame = a_commit.frame;
-				// Commit hooks run unguarded on the render thread. Without a publication every reader takes the frustum alone.
+				// Commit hooks run unguarded on the render thread. Without a publication every reader takes the frustum alone, which draws more and hides
+				// nothing, so a failed allocation is not fatal.
 				try {
 					scene->current = Publish(*scene, a_commit.uploads);
 				} catch (const std::exception& e) {
@@ -224,18 +223,11 @@ namespace DCLF::Features::Portals
 		}
 	}
 
-	int PortalTest(std::span<const std::uint32_t> a_programs, std::uint32_t a_program, const float a_centre[3], float a_radius,
-		std::uint32_t a_nodeFlags, std::string& a_why)
-	{
-		return PortalViews::Visible(a_programs, a_program, a_centre, a_radius, a_nodeFlags, a_why);
-	}
-
 	void RegisterPrograms(Api::InstallContext& a_context)
 	{
 		sceneId = a_context.RegisterSceneResources({ .name = "portal-programs", .setup = &Setup, .registerGraph = &RegisterGraph, .require = &Require, .fit = &Fit });
 		a_context.RegisterCullBinding({ .slot = Api::CullBindingSlot::MemberQueries, .name = "member-portal-queries", .select = &SelectMembers<Api::CullBindingSlot::MemberQueries> });
 		a_context.RegisterCullBinding({ .slot = Api::CullBindingSlot::MemberResults, .name = "member-portal-results", .select = &SelectMembers<Api::CullBindingSlot::MemberResults> });
-		a_context.RegisterCullBinding({ .slot = Api::CullBindingSlot::MemberClaims, .name = "member-portal-claims", .select = &SelectMembers<Api::CullBindingSlot::MemberClaims> });
 		a_context.RegisterPass({ .key = "portals.member-evaluate", .passName = "cs.dclf.z.member-portal-evaluate", .make = &MemberBatch, .setup = &BatchSetup });
 
 		a_context.RegisterCommitHook({ .name = "portal-programs", .commit = &Commit });

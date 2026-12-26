@@ -14,6 +14,7 @@
 #include "Utils/Zones.h"
 
 #include "Deferred.h"
+#include "EnginePorts/Targets/EngineTargetSet.h"
 #include "EnginePorts/Tripwire/Tripwire.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "Globals.h"
@@ -75,23 +76,11 @@ namespace DCLF::Features::Reflection::ReflectionFaces
 			std::array<float, 4> port{};  // NiRect<float>: left, right, top, bottom
 		};
 
-		/** @brief The reflection cube's face size, read again only when the engine's cube texture changes. */
+		/** @brief The reflection cube's face size. */
 		std::array<std::uint32_t, 2> CubeSize()
 		{
-			static ID3D11Texture2D* texture = nullptr;
-			static std::array<std::uint32_t, 2> size{};
-			auto* renderer = CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer);
-			auto* next = renderer ? ::RenderGraph::Engine::Tripwire::Unwrap(renderer->GetRendererData().cubemapRenderTargets[RE::RENDER_TARGETS_CUBEMAP::kREFLECTIONS].texture) : nullptr;
-			if (next != texture) {
-				texture = next;
-				size = {};
-				if (texture) {
-					D3D11_TEXTURE2D_DESC desc{};
-					texture->GetDesc(&desc);
-					size = { desc.Width, desc.Height };
-				}
-			}
-			return size;
+			const auto shape = ::RenderGraph::Engine::Targets::AdoptedShape(::RenderGraph::Engine::Targets::Cubemap(RE::RENDER_TARGETS_CUBEMAP::kREFLECTIONS));
+			return { shape.width, shape.height };
 		}
 
 		/**

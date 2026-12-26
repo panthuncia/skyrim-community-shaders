@@ -33,11 +33,8 @@ namespace DCLF::Features::Precipitation
 	/** @brief EnvCubeRain. */
 	inline constexpr std::uint32_t kRainTechnique = 5;
 
-	/**
-	 * @brief The engine targets a draw may name. The rain writes its normal into the temporal mask for the water's temporal blend.
-	 */
-	inline constexpr std::array<std::int32_t, 6> kTargets{ 1, 4, 5, 7, 85, 86 };
-	inline constexpr std::uint32_t kMaxColours = 2;
+	/** @brief The targets of Particle.hlsl's two outputs (SetupTechnique): the rain writes its normal into the temporal mask for the water's blend. */
+	inline constexpr std::array<std::uint32_t, 2> kTargets{ RE::RENDER_TARGETS::kMAIN, RE::RENDER_TARGETS::kTEMPORAL_AA_MASK };
 
 	/** @brief The material slots a draw samples: source, grayscale, occlusion map, underwater mask. */
 	inline constexpr std::uint32_t kMaterialSlots = 4;
@@ -95,9 +92,7 @@ namespace DCLF::Features::Precipitation
 	struct Draw
 	{
 		Family::ProgramKey key;
-		std::shared_ptr<const void> program;              // the RasterProgram
-		std::array<std::uint8_t, kMaxColours> colours{};  // indices into kTargets
-		std::uint32_t colourCount = 0;
+		std::shared_ptr<const void> program;  // the RasterProgram
 		std::uint32_t stencilRef = 0;
 		std::uint32_t indexCount = 0;
 		Family::Viewport viewport;

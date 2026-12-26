@@ -29,20 +29,14 @@ namespace DCLF::Features::Decals
 	 */
 	struct OrderKey
 	{
-		std::uint32_t list = 0;
 		bool ordered = false;
-		std::uint32_t position = 0;
 		std::vector<std::uint32_t> path;
 	};
 
 	inline bool Before(const OrderKey& a_a, const OrderKey& a_b)
 	{
-		if (a_a.list != a_b.list)
-			return a_a.list < a_b.list;
 		if (a_a.ordered != a_b.ordered)
 			return !a_a.ordered;
-		if (a_a.position != a_b.position)
-			return a_a.position < a_b.position;
 		return std::lexicographical_compare(a_a.path.begin(), a_a.path.end(), a_b.path.begin(), a_b.path.end());
 	}
 
@@ -63,6 +57,8 @@ namespace DCLF::Features::Decals
 		// Object -> chain. The chain packs group, technique and sub-pass.
 		ankerl::unordered_dense::map<std::uint32_t, std::uint64_t> memberDecals;
 		std::vector<std::uint32_t> decalsChanged;
+		// Decals whose parents the mirror did not hold when they were keyed. They sort without a path until the next change keys them again.
+		std::vector<std::uint32_t> unplaced;
 		bool decalsRebuild = true;
 		// Kept in draw order, so a change re-keys only the decals it names.
 		std::vector<OrderedDecal> kept;

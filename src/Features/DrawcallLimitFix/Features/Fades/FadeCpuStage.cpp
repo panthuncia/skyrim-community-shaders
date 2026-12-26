@@ -237,13 +237,11 @@ namespace DCLF::Features::Fades
 			input->scene = SharedSceneOf(*scene);
 			// The same inputs the depth commit samples for FadeStateCS.
 			TracyCZoneN(fadeSample, "CS.DCLF.FV.Kick.Fade.SampleFrame", true);
-			input->frame = FadeState::SampleFrame(nullptr);
+			input->frame = FadeState::SampleFrame();
 			TracyCZoneEnd(fadeSample);
 			input->fadeEye = FadeState::FadeEye();
 			input->treeHeight = FadeState::TreeHeightTest();
-			std::copy_n(input->fadeEye.data(), 3, input->frame.eye);
-			input->frame.lodAdjust = input->fadeEye[3];
-			(void)FadeState::MainCameraFrustum(input->camera);
+			(void)::DCLF::Portals::DrawnPlanes(input->camera);
 			TakeAnimated(*input);
 			input->rootPrograms = RootPrograms(*tables);
 			if (const auto* cull = Extensions::MainCullInput(); cull && cull->contribution.programWords) {
@@ -388,7 +386,7 @@ namespace DCLF::Features::Fades
 			if (last.first != a_row.generation)
 				last = { a_row.generation, kNoMilestone };
 			const std::uint32_t milestone = Milestone(a_state, a_row.bits);
-			if ((a_row.bits & kFadeRootWritten) && last.second != milestone) {
+			if (last.second != milestone) {
 				FadeEvent event;
 				event.root = a_root;
 				event.generation = a_row.generation;

@@ -41,7 +41,6 @@ namespace DCLF::Features::TextureTransforms
 		org::async::PublishedValue<const TextureTransformList> gameList;
 		Api::FrameRowSetId pool;
 		Api::FrameRowSetId copyPool;
-		bool copyAvailable = false;
 		// The animated rows the kicked frame's copy holds: its list's, which TextureTransformsCS copies. The version can be larger.
 		std::uint64_t copyRows = 0;
 		// Render thread: the installed list's rows in each pool, posted to the revisions. The list is built after its set seals, so
@@ -562,7 +561,7 @@ namespace DCLF::Features::TextureTransforms
 	Api::FrameRows AnimatedRowsAddress()
 	{
 		// Without a producer the frame has neither backing, so the pass stores nothing and the draws read the installed rows.
-		if (!copyAvailable || !RowsIndex())
+		if (!RowsIndex())
 			return {};
 		const auto& values = FrameValues::Get();
 		// The rows TextureTransformsCS writes this frame (none when the list does not fit). Rows past them hold no copy.
@@ -573,10 +572,5 @@ namespace DCLF::Features::TextureTransforms
 	Api::FrameRowSetId CopyPool()
 	{
 		return copyPool;
-	}
-
-	void SetCopyAvailable(bool a_available)
-	{
-		copyAvailable = a_available;
 	}
 }

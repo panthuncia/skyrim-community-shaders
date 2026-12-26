@@ -12,64 +12,35 @@
 #include "SceneRenderer/EngineAccess/Capture/SceneCapture.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneEvents.h"
 #include "SceneRenderer/EngineAccess/EngineReleases.h"
-#include "SceneRenderer/EngineAccess/Lifetime.h"
-#include "SceneRenderer/EngineAccess/SkinPalettes.h"
+#include "SceneRenderer/EngineAccess/Family/DrawHelpers.h"
 #include "SceneRenderer/EngineAccess/Walkers.h"
 #include "SceneRenderer/Extensions/MaterialPorts.h"
 #include "SceneRenderer/Extensions/Views.h"
 #include "SceneRenderer/Gpu/FrameValues.h"
-#include "SceneRenderer/Gpu/GpuResources.h"
 #include "SceneRenderer/Handoff/ShadowViews.h"
 #include "SceneRenderer/Render/FrameDriver.h"
 #include "SceneRenderer/Render/IndirectDraws.h"
 #include "SceneRenderer/Render/Resources/GpuLayouts.h"
 #include "SceneRenderer/Scene/FrameView/FrameView.h"
 #include "SceneRenderer/Scene/Model/Tables.h"
-#include "SceneRenderer/Shading/ConstantEvaluator.h"
-#include "SceneRenderer/Shading/EngineShaders.h"
 #include "SceneRenderer/Shading/FrameGlobals.h"
-#include "SceneRenderer/Shading/GeometryPort.h"
-#include "SceneRenderer/Shading/LightingConstants.h"
 #include "SceneRenderer/Shading/LightingDescriptors.h"
 #include "SceneRenderer/Shading/MaterialPort.h"
-#include "SceneRenderer/Shading/MaterialSources.h"
 #include "Snapshot/ShadowCameras.h"
 
-#include "EngineFixes/LandscapeSeamsFix.h"
-#include "EnginePorts/ImageSpace/ImageSpace.h"
-#include "EnginePorts/Pipeline/Descriptions.h"
-#include "EnginePorts/Scaleform/Scaleform.h"
-#include "EnginePorts/Skeleton/Skeleton.h"
-#include "EnginePorts/Textures/GpuTextures.h"
-#include "EnginePorts/Tripwire/Tripwire.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
-#include "Features/LightLimitFix.h"
-#include "Features/LinearLighting.h"
 #include "Globals.h"
-#include "RenderGraph/Fatal.h"
-#include "RenderGraph/Frame/FrameDriver.h"
-#include "RenderGraph/Frame/MemoryDemand.h"
-#include "RenderGraph/FrameClock.h"
-#include "RenderGraph/Native/Native.h"
 #include "RenderGraph/Native/WorldPass.h"
-#include "RenderGraph/PublishedResources.h"
 #include "SceneRenderer/Render/Dropped.h"
-#include "SceneRenderer/Settings/Switches.h"
-#include "ShaderCache.h"
-#include "Snapshot/CoreFrame.h"
 #include "Snapshot/EngineReads.h"
 #include "State.h"
-#include "TruePBR/BSLightingShaderMaterialPBRLandscape.h"
 #include "Utils/Logging.h"
 
 #include <algorithm>
-#include <atomic>
-#include <bit>
 #include <cstring>
 #include <deque>
 #include <iterator>
 #include <memory>
-#include <mutex>
 #include <utility>
 #include <vector>
 
@@ -81,18 +52,14 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		struct MembraneLog
 		{
 			const char* what;  // whose membranes, for the log
-			std::mutex lock;
 			std::vector<std::string> refused;
 			std::vector<std::string> skipped;
-			std::uint64_t leftOut = 0;
-			// Since the last summary: frames with membranes, the membranes found, drawn, left out and refused.
-			std::uint64_t frames = 0, found = 0, drawn = 0, leftOutSince = 0, refusedSince = 0;
+			bool leftOutLogged = false;
 			bool drawnLogged = false;
 
 			/** @brief Logs a_why once: a reason a frame draws none, with the frame's effect count. */
 			void Skipped(const char* a_why, std::size_t a_shapes)
 			{
-				std::scoped_lock guard(lock);
 				if (std::ranges::find(skipped, std::string(a_why)) != skipped.end())
 					return;
 				skipped.emplace_back(a_why);
@@ -103,10 +70,8 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			void Refuse(const RE::BSGeometry& a_geometry, const char* a_why, const std::string& a_detail)
 			{
 				const char* name = a_geometry.name.c_str() ? a_geometry.name.c_str() : "?";
-				std::scoped_lock guard(lock);
-				++(LeftOut(a_why) ? leftOutSince : refusedSince);
 				if (LeftOut(a_why)) {
-					if (leftOut++ == 0)
+					if (!std::exchange(leftOutLogged, true))
 						logger::info("[DCLF] {} membranes: {} is left out of this frame: {} ({})", what, name, a_why, a_detail);
 					return;
 				}
@@ -117,20 +82,12 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 				logger::warn("[DCLF] {} membranes: {} is not drawn: {} ({}); further membranes refused for this reason are not logged", what, name, a_why, a_detail);
 			}
 
-			/** @brief Counts a frame with a_found membranes and a_draws draws, which a_taken says were handed on. */
-			void Count(std::size_t a_found, std::size_t a_draws, bool a_taken)
+			/** @brief Logs the first frame with draws: a_draws of a_found membranes, which a_taken says were handed on. */
+			void Drawn(std::size_t a_found, std::size_t a_draws, bool a_taken)
 			{
-				std::scoped_lock guard(lock);
-				found += a_found;
-				drawn += a_taken ? a_draws : 0;
 				if (a_draws && !std::exchange(drawnLogged, true))
 					logger::info("[DCLF] {} membranes: the first render with membranes: {} draws of {} geometries{}", what, a_draws, a_found,
 						a_taken ? "" : " (its client cannot take them; nothing drawn)");
-				if (++frames < 300)
-					return;
-				logger::info("[DCLF] {} membranes: {} frames with membranes: {} found, {} draws, {} left out for a frame, {} refused", what, frames, found, drawn, leftOutSince,
-					refusedSince);
-				frames = found = drawn = leftOutSince = refusedSince = 0;
 			}
 		};
 
@@ -476,7 +433,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			ShadowCameras::FrustumPlanes(in.camera.frustum, camera, planes);
 			std::vector<const MembraneCopy*> geometries;
 			for (const auto& copy : captured->world)
-				if (chosen(copy) && !Outside(copy.worldBound, planes))
+				if (chosen(copy) && !Family::Outside(copy.worldBound, planes))
 					geometries.push_back(&copy);
 			auto& log = WorldLog();
 			if (geometries.empty())
@@ -489,7 +446,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 				taken = SceneDraws::Hand(run);
 			else
 				SceneDraws::Keep(std::move(run->owners));
-			log.Count(geometries.size(), draws, taken);
+			log.Drawn(geometries.size(), draws, taken);
 		}
 	}
 
@@ -524,6 +481,6 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			SceneDraws::StageFirstPerson(std::move(run), *a_context.owners);
 		else
 			SceneDraws::Keep(std::move(run->owners));
-		log.Count(geometries.size(), draws, draws != 0);
+		log.Drawn(geometries.size(), draws, draws != 0);
 	}
 }

@@ -1,4 +1,3 @@
-#include "Features/DrawcallLimitFix/Features/Portals/PortalBatchLayout.h"
 #include "Features/DrawcallLimitFix/Features/Portals/PortalBytecode.h"
 #include "Features/DrawcallLimitFix/Features/Portals/PortalContextAtlas.h"
 
@@ -87,30 +86,6 @@ namespace
 				assert(expected == Run<Set>(compact, sets, c, r, true));
 			}
 		}
-	}
-
-	void BatchLayouts()
-	{
-		using namespace DCLF::Portals;
-		assert(DispatchFor(0, 64).x == 0);
-		for (const auto width : { 1u, 64u, 256u }) {
-			for (const auto count : { 1u, 63u, 64u, 65u, 65535u * 64, 65535u * 64 + 1, UINT32_MAX }) {
-				if (width == 1 && count == UINT32_MAX)
-					continue;
-				const auto shape = DispatchFor(count, width);
-				const auto groups = (std::uint64_t(count) + width - 1) / width;
-				assert(shape.x <= 65535 && shape.y <= 65535);
-				assert(std::uint64_t(shape.x) * shape.y >= groups);
-				assert(shape.y == 1 || shape.x == 65535);
-			}
-		}
-		bool rejected = false;
-		try {
-			(void)DispatchFor(UINT32_MAX, 1);
-		} catch (const std::overflow_error&) {
-			rejected = true;
-		}
-		assert(rejected);
 	}
 
 	void Boundaries()
@@ -263,7 +238,6 @@ int main()
 		}
 		assert(rejected);
 	}
-	BatchLayouts();
 	Differential();
 	Boundaries();
 	Validation();

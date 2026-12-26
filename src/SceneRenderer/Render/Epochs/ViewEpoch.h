@@ -369,7 +369,7 @@ namespace SceneRenderer::Draws
 namespace SceneRenderer
 {
 	/**
-	 * @brief A view's frame state, render thread. The scene lane reads only LaneTargets and forwardCompatible, never `targets`.
+	 * @brief A view's frame state, render thread. The scene lane reads only LaneTargets, never `targets`.
 	 * `covered` is decided at frame start.
 	 */
 	struct ViewEpochState
@@ -401,8 +401,6 @@ namespace SceneRenderer
 		bool coverageDecided = false;
 		// The engine's viewport depth range for the view, a revision input. 0 until the view's work sets one.
 		float depthRange = 0.0f;
-		// Whether the main forward pipelines can draw into the view's forward part, because its depth format matches the main pass's.
-		std::atomic<bool> forwardCompatible{ false };
 		// Per draw family of a trees view, its forward pipeline and row buffers, sized once.
 		struct FamilyFaces
 		{

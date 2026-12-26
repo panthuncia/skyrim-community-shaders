@@ -7,7 +7,7 @@
 
 namespace DCLF::Features::TreeLod
 {
-	/** @brief The depth commit could not draw tree LOD on a frame that withheld the engine's passes (a hole): the tables' shape slots and the buffer's. */
+	/** @brief The depth commit could not draw tree LOD (a hole): the tables' shape slots and the buffer's. */
 	struct TreeLodMissed
 	{
 		std::uint32_t frame;

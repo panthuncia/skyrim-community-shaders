@@ -294,8 +294,6 @@ namespace DCLF::Features::Lod::Gates
 	{
 		// Runs before the event stack is drained, so every outcome taken here was posted after its gate's events.
 		auto& state = a_context.State<GateState>();
-		if (!LodGates::Enabled() && state.lodGates.empty())
-			return;
 		auto& held = state.gateOutcomesHeld;
 		LodGates::DrainOutcomes([&held](const LodGates::Outcome& a_outcome) { held.push_back(GateOutcome{ a_outcome.token, a_outcome.forced, a_outcome.kept }); });
 	}

@@ -34,13 +34,13 @@ namespace DCLF::Features::Grass
 		constexpr std::uint8_t kWriteMode = 1;
 
 		// Drained every frame, even when DCLF does not own grass.
-		void Serve(const Api::DrawFamilyFrame& a_frame)
+		void Serve(const Api::DrawFamilyFrame&)
 		{
-			RenderMirror().Drain(a_frame.frame, TakenFadeClock());
+			RenderMirror().Drain(TakenFadeClock());
 		}
 
 		// Out of the world no grass frame runs, so the render side drains the removals the world's unload sends.
-		[[maybe_unused]] const bool g_grassOutOfWorld = Snapshot::Holders::AddOutOfWorldDrain(Snapshot::Holders::Side::Render, [] { RenderMirror().Drain(0, TakenFadeClock()); });
+		[[maybe_unused]] const bool g_grassOutOfWorld = Snapshot::Holders::AddOutOfWorldDrain(Snapshot::Holders::Side::Render, [] { RenderMirror().Drain(TakenFadeClock()); });
 
 		/** @brief Game half. Whether the engine shows its grass: the tg console command hides BGSGrassManager's grass node (+0xF4 bit 0). */
 		bool GrassShown()

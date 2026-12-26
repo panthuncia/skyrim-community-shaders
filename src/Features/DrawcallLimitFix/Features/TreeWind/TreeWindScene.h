@@ -62,11 +62,6 @@ namespace DCLF::Features::TreeWind
 		std::uint32_t treeCount = 0;
 		std::uint32_t treeFrame = 0;  // the scene frame of treeInputs
 		TreeWindFrame treeInputs{};
-		// The previous frame's, which wrote the buffer this frame's draws read. ~0u until a frame has run.
-		std::uint32_t previousTreeFrame = ~0u;
-		TreeWindFrame previousTreeInputs{};
-		std::uint64_t previousTreesContentEpoch = ~0ull;  // the tree rows that frame's pass read
-		std::uint64_t frameTreesContentEpoch = ~0ull;     // this frame's
 		// The wind rows this render's draws read, by what the last render made them from. For Wind.
 		struct WindRead
 		{
@@ -107,6 +102,8 @@ namespace DCLF::Features::TreeWind
 	std::shared_ptr<const std::vector<std::uint32_t>> StillListings();
 	/** @brief Render thread, in a commit after the scene's. */
 	Wind WindOf(const Api::CommitContext& a_commit);
+	/** @brief The tree clock inputs as the ticket being read took them (FrameGlobals::Current), zero before install. */
+	TreeWindFrame TicketWindFrame();
 	/** @brief SceneOf, sharing ownership. */
 	std::shared_ptr<TreeWindScene> SharedSceneOf(const Draws::SceneBuffers& a_scene);
 }

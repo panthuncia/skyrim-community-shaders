@@ -16,11 +16,6 @@
 
 #include <ankerl/unordered_dense.h>
 
-#include <algorithm>
-#include <atomic>
-#include <mutex>
-#include <vector>
-
 namespace DCLF::Features::Fades
 {
 	namespace
@@ -38,11 +33,6 @@ namespace DCLF::Features::Fades
 		 */
 		// No wake needed, because a fade writes every frame and the next pass takes them.
 		RenderGraph::Frame::EventQueue<const void*> fadeAmountEvents;
-
-		// Rare. About one per newly seeded actor root.
-		std::mutex recheckMutex;
-		std::vector<const void*> rechecked;
-		std::atomic<std::uint32_t> recheckPending{ 0 };
 
 		// Nodes whose fade was stored straight, by a reported write or a placement snap. The update that stores them runs on the
 		// simulation lane, before the main thread's next step begins with the write-back.
@@ -136,30 +126,8 @@ namespace DCLF::Features::Fades
 
 	void RecheckFadeAmount(RE::NiAVObject* a_node)
 	{
-		if (a_node && a_node->AsFadeNode()) {
-			{
-				std::lock_guard lock(recheckMutex);
-				// Bounded, because a node whose event never reaches a listed root is never taken.
-				if (rechecked.size() >= 1024)
-					rechecked.erase(rechecked.begin());
-				rechecked.push_back(a_node);
-				recheckPending.store(static_cast<std::uint32_t>(rechecked.size()), std::memory_order_release);
-			}
+		if (a_node && a_node->AsFadeNode())
 			PushFadeAmount(a_node);
-		}
-	}
-
-	bool TakeRecheck(const void* a_node)
-	{
-		if (recheckPending.load(std::memory_order_acquire) == 0)
-			return false;
-		std::lock_guard lock(recheckMutex);
-		const auto it = std::find(rechecked.begin(), rechecked.end(), a_node);
-		if (it == rechecked.end())
-			return false;
-		rechecked.erase(it);
-		recheckPending.store(static_cast<std::uint32_t>(rechecked.size()), std::memory_order_release);
-		return true;
 	}
 
 	void RegisterEngine(Api::InstallContext& a_context, Api::EngineChannelId& a_snaps, Api::EngineChannelId& a_amounts)

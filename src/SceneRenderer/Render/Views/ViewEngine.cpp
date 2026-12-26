@@ -55,11 +55,6 @@ namespace SceneRenderer
 		return impl ? impl->DepthRangeOf(a_view) : Extensions::ViewEntryOf(a_view).shape.depthRange;
 	}
 
-	bool IndirectDraws::ExchangeViewForwardCompatible(Api::ViewSetId a_view, bool a_compatible)
-	{
-		return impl->View(a_view).forwardCompatible.exchange(a_compatible, std::memory_order_acq_rel);
-	}
-
 	namespace
 	{
 		/** @brief Whether the view leaves out the pass descriptor's lighting technique. Any thread. */
@@ -273,13 +268,13 @@ namespace SceneRenderer
 					}
 					continue;
 				}
-				// A registration the faces do not read is null: their graphs do not declare its id.
+				// A registration that isn't for the faces reads null: their graphs do not declare it.
 				auto* const view = t == kCharacterLightRegister ? Scene::FrameView::Get().GetFrameCapture().characterLightView :
 				                   texture && texture->view     ? static_cast<ID3D11ShaderResourceView*>(texture->view()) :
 				                                                  nullptr;
 				std::uint32_t graphIndex = 0;
 				const auto reader = Extensions::GraphTextureReader::Faces;
-				if (texture && texture->FacesRead() && Extensions::FrameTextureIndex(reader, t, *texture, view, graphIndex)) {
+				if (texture && texture->faces && Extensions::FrameTextureIndex(reader, t, *texture, view, graphIndex)) {
 					// The graph owns the published texture, so there is no import to hold.
 					HoldFrameTexture(a_state.frameTextureViews[t], a_state.frameTextureBindings[t], nullptr, t, 0u, a_owners);
 					a_state.frameTextures[t] = graphIndex;
@@ -571,10 +566,9 @@ namespace SceneRenderer
 		if (!a_catalog || targets.colour == DXGI_FORMAT_UNKNOWN || a_slot >= tables.objects.size())
 			return fail(1);
 		const std::uint32_t p = tables.objects[a_slot].pipelineIndex;
-		// A forward key draws with the main set's colour pipeline into the main pass's attachments, so the view's depth must match
-		// the main pass's format.
+		// A forward key draws with the main set's colour pipeline.
 		if (p < tables.pipelines.size() && RasterForward(tables.pipelines[p].rasterFlags))
-			return (state.forwardCompatible.load(std::memory_order_acquire) && IndirectStateValid(*a_catalog)) || fail(2);
+			return IndirectStateValid(*a_catalog) || fail(2);
 		if (p < tables.pipelines.size() && LeftOut(state, tables.pipelines[p].passDescriptor))
 			return true;
 		ForwardPipelineKey key;

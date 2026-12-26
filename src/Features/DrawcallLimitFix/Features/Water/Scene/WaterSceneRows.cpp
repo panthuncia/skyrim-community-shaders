@@ -584,18 +584,12 @@ namespace DCLF::Features::Water::WaterScene
 			at(CameraData) = Float4(technique.cameraData);
 			at(SunDir) = Float4(technique.sunDir);
 			at(SunColor) = Float4(technique.sunColor);
-			at(ProjData) = { a_frame.proj00, a_frame.proj11, 0.0f, 0.0f };
-			at(PreviousPosAdjust) = { a_frame.previousPosAdjust[0], a_frame.previousPosAdjust[1], a_frame.previousPosAdjust[2], a_frame.invFrameBufferRange };
 			at(Eye) = { a_frame.eyePosition[0], a_frame.eyePosition[1], a_frame.eyePosition[2], a_frame.timer };
 			const auto& uw = a_frame.unifiedWater;
 			at(Flowmap) = { static_cast<float>(a_frame.flowmapSize), a_frame.meshFlowCellOffset[0], a_frame.meshFlowCellOffset[1], uw.active ? 1.0f : 0.0f };
 			at(UnifiedWaterFlow) = { static_cast<float>(uw.width), static_cast<float>(uw.height), static_cast<float>(uw.offsetX), static_cast<float>(uw.offsetY) };
 			at(DisplacementOffset) = a_frame.displacementOffset;
-			at(WaterLighting) = a_frame.waterLighting;
 			at(Flags) = Switches(a_frame.cameraUnderwater, a_frame.interior, a_frame.rawWater, a_frame.linearLighting);
-			for (std::size_t r = 0; r < 4; ++r)
-				for (std::size_t c = 0; c < 4; ++c)
-					out.rows[static_cast<std::size_t>(ViewProj0) + r][c] = a_frame.viewProj[r * 4 + c];
 			at(Presentation) = { a_toPresent, 0.0f, 0.0f, 0.0f };
 			return out;
 		}

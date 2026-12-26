@@ -2,6 +2,7 @@
 // The main thread writes those stores to the engine nodes at Main::Update's entry.
 
 #include "Features/DrawcallLimitFix/Features/Fades/FadeScene.h"
+#include "Features/DrawcallLimitFix/Features/Fades/FadeWriters.h"
 #include "Features/DrawcallLimitFix/Features/Fades/FadesInternal.h"
 #include "Utils/Zones.h"
 
@@ -46,7 +47,7 @@ namespace DCLF::Features::Fades
 		}
 	}
 
-	void WriteFadeStores(const std::function<bool(const void*)>& a_written)
+	void WriteFadeStores()
 	{
 		const auto* fades = CurrentScene();
 		if (!fades || !fades->fadeWriteBack)
@@ -70,8 +71,8 @@ namespace DCLF::Features::Fades
 		const auto start = std::chrono::steady_clock::now();
 		std::uint64_t applied = 0, notWritten = 0;
 		for (const auto& store : stores->stores) {
-			if (!a_written(store.node)) {
-				LogLost("[DCLF] fade write-back: store dropped (not written by DCLF): node {} fade {:.3f}", store.node, store.fade);
+			if (!FadeWrittenByDclf(store.node)) {
+				LogLost("[DCLF] fade write-back: store dropped (not listed): node {} fade {:.3f}", store.node, store.fade);
 				++notWritten;
 				continue;
 			}
@@ -130,6 +131,9 @@ namespace DCLF::Features::Fades
 			std::lock_guard lock(censusMutex);
 			censusWriteBack.store(&writeBack, std::memory_order_relaxed);
 		}
+		// A batch pushed after this waits for the next kick.
+		if (writeBack.batches.Empty())
+			return;
 		// One task at a time. A running task or the next one picks up the new batches.
 		if (bool idle = false; !writeBack.running.compare_exchange_strong(idle, true, std::memory_order_acq_rel)) {
 			writeBack.busy.fetch_add(1, std::memory_order_relaxed);
@@ -148,7 +152,6 @@ namespace DCLF::Features::Fades
 			state.pendingBatches.fetch_sub(batches.size(), std::memory_order_relaxed);
 			std::stable_sort(batches.begin(), batches.end(), [](const auto* a_a, const auto* a_b) { return a_a->frame < a_b->frame; });
 			auto stores = std::make_unique<FadeWriteBack::Stores>();
-			stores->tables = tables;
 			stores->publication = publication;
 			stores->retirement = retirement;
 			// Uncontended outside a diagnostic capture.
@@ -159,12 +162,12 @@ namespace DCLF::Features::Fades
 						break;
 					if (event.root >= state.appliedFrame.size())
 						state.appliedFrame.resize(std::size_t(event.root) + 1, 0u);
-					// Skip roots DCLF no longer writes, and events older than the last one applied.
+					// Skip roots listed again since, and events older than the last one applied.
 					if (event.root >= list.rows.size() || list.rows[event.root].generation != event.generation ||
-						!(list.rows[event.root].bits & kFadeRootWritten) || !list.nodes[event.root] || batch->frame < state.appliedFrame[event.root]) {
-						LogLost("[DCLF] fade write-back: event stale: root {} gen {} (list {} rows, row gen {}, written {}, node {}), frame {} applied {}, fade {:.3f}", event.root,
+						!list.nodes[event.root] || batch->frame < state.appliedFrame[event.root]) {
+						LogLost("[DCLF] fade write-back: event stale: root {} gen {} (list {} rows, row gen {}, node {}), frame {} applied {}, fade {:.3f}", event.root,
 							event.generation, list.rows.size(), event.root < list.rows.size() ? list.rows[event.root].generation : 0u,
-							event.root < list.rows.size() && (list.rows[event.root].bits & kFadeRootWritten) != 0, event.root < list.rows.size() ? list.nodes[event.root] : nullptr,
+							event.root < list.rows.size() ? list.nodes[event.root] : nullptr,
 							batch->frame, state.appliedFrame[event.root], event.currentFade);
 						state.stale.fetch_add(1, std::memory_order_relaxed);
 						continue;
@@ -180,7 +183,6 @@ namespace DCLF::Features::Fades
 			// Stores from an earlier task that were not written yet go first.
 			if (std::unique_ptr<FadeWriteBack::Stores> earlier{ state.ready.exchange(nullptr, std::memory_order_acq_rel) }) {
 				earlier->stores.insert(earlier->stores.end(), stores->stores.begin(), stores->stores.end());
-				earlier->tables = std::move(stores->tables);
 				// Keep the earlier retirement node, because an older node holds every newer one.
 				earlier->publication = std::min(earlier->publication, stores->publication);
 				stores = std::move(earlier);
@@ -190,7 +192,6 @@ namespace DCLF::Features::Fades
 				state.ready.store(stores.release(), std::memory_order_release);
 			}
 			state.running.store(false, std::memory_order_release);
-			state.running.notify_all();
 		};
 		if (!::RenderGraph::Frame::SharedExecutor().Dispatch(SceneScheduler::Scope(), ::RenderGraph::Frame::Executor::Preparation, org::async::TaskDispatch::Cpu, "fade write-back",
 				[find = std::move(find)](const auto&) { find(); }))

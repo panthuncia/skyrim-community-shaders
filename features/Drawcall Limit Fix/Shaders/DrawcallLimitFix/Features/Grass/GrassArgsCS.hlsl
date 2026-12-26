@@ -6,6 +6,8 @@
 // firstInstance is the start of the draw's visible range. D3D12's SV_InstanceID does not count from it, so each draw's arguments
 // follow a word with its first instance, which D3D12's signature writes into the push data.
 
+#include "DrawcallLimitFix/Features/Grass/GrassLayout.hlsli"
+
 // Must match GrassArgsConstants in GrassTables.h.
 cbuffer GrassArgsConstants : register(b0)
 {
@@ -18,25 +20,6 @@ cbuffer GrassArgsConstants : register(b0)
 	uint Padding0;
 	uint Padding1;
 }
-
-// GrassLayout.h.
-static const uint kTiers = 3;
-static const uint kMaxDrawSlots = 3 * 1024;
-static const uint kBucketRowBytes = 288;
-static const uint kMeshRowBytes = 48;
-static const uint kNoIndices = 0xFFFFFFFFu;
-static const uint kNoMesh = 0xFFFFFFFFu;
-static const uint kBucketTruePbr = 1;
-static const uint kRowBucketSlots = 152;
-// The draws buffer.
-static const uint kPhaseOneDraws = 0;
-static const uint kPhaseTwoDraws = 4;
-static const uint kColourDraws = 8;
-static const uint kCountsOffset = 64;
-static const uint kPhaseOneCountsOffset = kCountsOffset + kMaxDrawSlots * 4;
-static const uint kPhaseOneArgs = kPhaseOneCountsOffset + kMaxDrawSlots * 4;
-static const uint kDrawArgsBytes = 24;  // the first instance word, then the arguments
-static const uint kPhaseTwoArgs = kPhaseOneArgs + kMaxDrawSlots * kDrawArgsBytes;
 
 // a_mesh: the mesh's index count and first index.
 void Pack(RWByteAddressBuffer a_draws, uint a_counter, uint a_array, uint2 a_mesh, uint a_slot, uint a_instances, uint a_first)
@@ -60,18 +43,18 @@ void Pack(RWByteAddressBuffer a_draws, uint a_counter, uint a_array, uint2 a_mes
 	ByteAddressBuffer buckets = ResourceDescriptorHeap[BucketsIndex];
 	const uint bucketBase = bucket * kBucketRowBytes;
 	const uint mesh = buckets.Load(bucketBase + tier * 4);
-	const uint capacity = buckets.Load(bucketBase + 28);
+	const uint capacity = buckets.Load(bucketBase + kBucketInstanceCount);
 	if (min(capacity, mesh ^ kNoMesh) == 0u)
 		return;
 	const uint count = min(draws.Load(kCountsOffset + a_id * 4), capacity);
 	ByteAddressBuffer meshes = ResourceDescriptorHeap[MeshesIndex];
-	const uint indexCount = meshes.Load(mesh * kMeshRowBytes + 24);
-	const uint firstIndex = meshes.Load(mesh * kMeshRowBytes + 32);
+	const uint indexCount = meshes.Load(mesh * kMeshRowBytes + kMeshIndexCount);
+	const uint firstIndex = meshes.Load(mesh * kMeshRowBytes + kMeshFirstIndex);
 	if (firstIndex == kNoIndices)
 		return;
 	const uint2 indices = uint2(indexCount, firstIndex);
 	// Tiers 0 and 1 fill up from their base, tier 2 down from its own, as GrassCullCS's Append does.
-	const uint base = buckets.Load(bucketBase + 16 + tier * 4);
+	const uint base = buckets.Load(bucketBase + kBucketVisibleBase + tier * 4);
 	const uint first = tier == 2 ? base - count : base;
 	if (Mode == 1) {
 		draws.Store(kPhaseOneCountsOffset + a_id * 4, count);
@@ -82,7 +65,7 @@ void Pack(RWByteAddressBuffer a_draws, uint a_counter, uint a_array, uint2 a_mes
 		if (count > phaseOne)
 			Pack(draws, kPhaseTwoDraws, kPhaseTwoArgs, indices, a_id, count - phaseOne, tier == 2 ? first : first + phaseOne);
 	} else if (count) {
-		const uint program = (buckets.Load(bucketBase + 12) & kBucketTruePbr) != 0 ? 1u : 0u;
+		const uint program = (buckets.Load(bucketBase + kBucketFlags) & kBucketTruePbr) != 0 ? 1u : 0u;
 		uint before;
 		draws.InterlockedAdd(kColourDraws + program * 4, 1u, before);
 	}

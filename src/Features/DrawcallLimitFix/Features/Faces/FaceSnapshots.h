@@ -37,8 +37,6 @@ namespace DCLF::Features::Faces
 	public:
 		static FaceSnapshots& Get();
 
-		static bool Enabled();
-
 		/** @brief Start-up: the face records' rows in the holder table (Snapshot/Holders.h). */
 		static bool RegisterHolders();
 
@@ -65,21 +63,6 @@ namespace DCLF::Features::Faces
 			// Pins the whole head update. The writer never reuses a backing that a view still owns.
 			std::shared_ptr<const std::vector<float>> owner;
 		};
-		struct HeadView
-		{
-			struct ShapeRange
-			{
-				std::uint32_t ordinal = 0;
-				std::uint32_t offsetFloats = 0;
-				std::uint32_t vertexCount = 0;
-			};
-			// Fresh on every registration or rebuild. The head pointer is only a lookup key, not a lasting identity.
-			std::uint64_t recordId = 0;
-			std::uint64_t generation = 0;
-			std::vector<ShapeRange> shapes;
-			std::shared_ptr<const std::vector<float>> owner;
-		};
-
 		// The scene walk functions below run on one thread at a time.
 
 		/** @brief Lists heads with a fresh snapshot and heads whose shapes changed, so callers need not visit every head each frame. */
@@ -98,31 +81,8 @@ namespace DCLF::Features::Faces
 		void TakeReleased(std::vector<RE::NiRefObject*>& a_out);
 		/** @brief Like Shape but registers nothing. */
 		ShapeView View(const RE::BSGeometry* a_shape, const RE::NiNode* a_head);
-		HeadView HeadSnapshot(const RE::NiNode& a_head);
 		/** @brief Call when the head's last face shape leaves the scene. */
 		void Release(const RE::NiNode* a_head);
-		void EndWalk();
-
-		struct Stats
-		{
-			std::uint32_t heads = 0;            // live records
-			std::uint32_t acquired = 0;         // heads with a fresh snapshot this walk
-			std::uint32_t withoutSnapshot = 0;  // heads the walk saw with none yet
-			std::uint32_t walkCaptured = 0;     // first snapshots the walk took itself
-			std::uint32_t rebuilt = 0;          // records rebuilt this walk
-			std::uint32_t retired = 0, freed = 0;
-		};
-		Stats TakeStats();
-
-		/** @brief Safe from any thread. */
-		struct WriterStats
-		{
-			std::uint32_t jobCaptures = 0, stageCaptures = 0, mismatches = 0, stages = 0;
-			std::uint32_t compared = 0;  // records compared at the join
-			double compareUs = 0.0;      // all comparisons and their captures
-		};
-		WriterStats TakeWriterStats();
-
 		~FaceSnapshots();
 
 	private:

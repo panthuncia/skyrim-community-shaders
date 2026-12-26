@@ -997,7 +997,7 @@ namespace SceneRenderer
 			std::uint32_t paletteClass = 0, write = 0, paletteAt = 0;
 			void* state = nullptr;
 			bool layerChanged = false;
-			bool renderExpands = false;  // its write could hand a copy (PaletteRowsChunk::renderExpands)
+			bool renderExpands = false;  // its write could hand a copy (PaletteRowsWrite::held)
 			bool hidden = false;         // under the ticket's hidden root
 			BindlessPlacement row{};
 		};

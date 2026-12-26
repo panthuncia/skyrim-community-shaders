@@ -2,6 +2,7 @@
 // tree LOD's decision, coverage, and the nodes the update hides. Render thread.
 
 #include "Features/DrawcallLimitFix/Features/Reflection/ReflectionView.h"
+#include "EnginePorts/Targets/EngineTargetSet.h"
 #include "Features/DrawcallLimitFix/Features/Reflection/ReflectionFaces.h"
 #include "ShaderCache.h"
 #include "Snapshot/EngineReads.h"
@@ -21,34 +22,16 @@ namespace DCLF::Features::Reflection
 
 		constexpr std::uint64_t TechniqueBit(Technique a_technique) { return std::uint64_t{ 1 } << static_cast<std::uint32_t>(a_technique); }
 
-		/** @brief A render target view's format, its face (the array slice it views) and its texture. */
-		struct ViewTarget
+		/**
+		 * @brief Takes the cube the faces render into and answers the faces' formats, the colour unknown before the engine has made the
+		 * cube. The depth is DCLF's own, cleared each face, at the engine's D24S8 precision.
+		 */
+		ForwardTargets TakeCube(ReflectionFrame& a_reflection)
 		{
-			DXGI_FORMAT format = DXGI_FORMAT_UNKNOWN;
-			std::uint32_t face = ~0u;
-			winrt::com_ptr<ID3D11Texture2D> texture;
-			std::uint32_t width = 0, height = 0;
-		};
-
-		ViewTarget TargetOf(ID3D11RenderTargetView* a_view)
-		{
-			ViewTarget out;
-			if (!a_view)
-				return out;
-			D3D11_RENDER_TARGET_VIEW_DESC desc{};
-			a_view->GetDesc(&desc);
-			out.format = desc.Format;
-			if (desc.ViewDimension == D3D11_RTV_DIMENSION_TEXTURE2DARRAY && desc.Texture2DArray.ArraySize == 1)
-				out.face = desc.Texture2DArray.FirstArraySlice;
-			winrt::com_ptr<ID3D11Resource> resource;
-			a_view->GetResource(resource.put());
-			if (resource && SUCCEEDED(resource->QueryInterface(IID_PPV_ARGS(out.texture.put())))) {
-				D3D11_TEXTURE2D_DESC textureDesc{};
-				out.texture->GetDesc(&textureDesc);
-				out.width = textureDesc.Width;
-				out.height = textureDesc.Height;
-			}
-			return out;
+			constexpr auto kCube = RE::RENDER_TARGETS_CUBEMAP::kREFLECTIONS;
+			auto* renderer = CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer);
+			a_reflection.cube.copy_from(renderer ? REX::W32::AsReal(renderer->GetRendererData().cubemapRenderTargets[kCube].texture) : nullptr);
+			return { ::RenderGraph::Engine::Targets::AdoptedShape(::RenderGraph::Engine::Targets::Cubemap(kCube)).format, DXGI_FORMAT_D24_UNORM_S8_UINT };
 		}
 	}
 
@@ -61,20 +44,14 @@ namespace DCLF::Features::Reflection
 		auto& reflection = FrameState();
 		if (a_face >= kFaces)
 			return;
-		// The colour target is the engine's cube face. The depth is DCLF's own, cleared each face, at the engine's D24S8 precision.
-		auto* renderer = CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer);
-		auto target = TargetOf(renderer ? REX::W32::AsReal(renderer->GetRendererData().cubemapRenderTargets[RE::RENDER_TARGETS_CUBEMAP::kREFLECTIONS].cubeSideRTV[a_face]) : nullptr);
-		const ForwardTargets targets{ target.format, DXGI_FORMAT_D24_UNORM_S8_UINT };
-		if (targets.colour == DXGI_FORMAT_UNKNOWN || !target.texture)
+		const auto targets = TakeCube(reflection);
+		if (targets.colour == DXGI_FORMAT_UNKNOWN || !reflection.cube)
 			return;
 		if (!(state->targets == targets) && state->targets.colour != DXGI_FORMAT_UNKNOWN)
 			logger::info("[DCLF] reflection faces' targets changed: colour {} -> {}, depth {} -> {}", static_cast<int>(state->targets.colour),
 				static_cast<int>(targets.colour), static_cast<int>(state->targets.depth), static_cast<int>(targets.depth));
 		draws.SetViewTargets(gView, targets);
 		reflection.lodRoots = ReflectionFaces::FaceLodRoots();
-		reflection.cube = std::move(target.texture);
-		reflection.width = target.width;
-		reflection.height = target.height;
 		// Drawing the LOD would put new land over the old sky.
 		if (!a_drawn)
 			return;
@@ -102,18 +79,13 @@ namespace DCLF::Features::Reflection
 			return;
 		auto& reflection = FrameState();
 		// The faces' targets are known before any face is drawn, so the reflection phase is the set's from the start.
-		if (state->targets.colour == DXGI_FORMAT_UNKNOWN || !reflection.cube)
-			if (auto* renderer = CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer))
-				if (auto* face = REX::W32::AsReal(renderer->GetRendererData().cubemapRenderTargets[RE::RENDER_TARGETS_CUBEMAP::kREFLECTIONS].cubeSideRTV[0])) {
-					auto target = TargetOf(face);
-					if (state->targets.colour == DXGI_FORMAT_UNKNOWN) {
-						draws.SetViewTargets(gView, { target.format, DXGI_FORMAT_D24_UNORM_S8_UINT });
-						draws.PostViewInputs();
-					}
-					reflection.cube = std::move(target.texture);
-					reflection.width = target.width;
-					reflection.height = target.height;
-				}
+		if (state->targets.colour == DXGI_FORMAT_UNKNOWN || !reflection.cube) {
+			const auto targets = TakeCube(reflection);
+			if (state->targets.colour == DXGI_FORMAT_UNKNOWN && targets.colour != DXGI_FORMAT_UNKNOWN) {
+				draws.SetViewTargets(gView, targets);
+				draws.PostViewInputs();
+			}
+		}
 		const bool on = state->targets.colour != DXGI_FORMAT_UNKNOWN && Extensions::ViewRegistered(gView);
 		auto& drawPipelines = DrawPipelines::Get();
 		if (on)

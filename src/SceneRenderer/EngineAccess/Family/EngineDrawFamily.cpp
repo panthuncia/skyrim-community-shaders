@@ -42,13 +42,6 @@ namespace SceneRenderer::Family
 		// CreateDepthBiasViewportOffsets' table (SE 0x141794530, AE 0x1419db270). A bias mode takes its entry off the maximum depth.
 		constexpr std::array<float, 12> kBiasViewportOffsets{ 0.0f, 1.5e-5f, 0.0f, 0.0f, 0.0f, 0.0f, 2.6e-5f, 1.5e-5f, 2.8e-5f, 1.7e-5f, 3e-5f, 1.9e-5f };
 
-		bool IsBufferView(ID3D11ShaderResourceView* a_view)
-		{
-			D3D11_SHADER_RESOURCE_VIEW_DESC desc{};
-			a_view->GetDesc(&desc);
-			return desc.ViewDimension == D3D11_SRV_DIMENSION_BUFFER || desc.ViewDimension == D3D11_SRV_DIMENSION_BUFFEREX;
-		}
-
 		struct Setup
 		{
 			std::string family;
@@ -441,7 +434,7 @@ namespace SceneRenderer::Family
 		return sampler.index;
 	}
 
-	HeaderResult ResolveHeader(std::uint32_t a_register, DCLF::GpuTextures::ViewKind a_kind, std::uint32_t a_tag, Header& a_out, Owners& a_owners,
+	bool ResolveHeader(std::uint32_t a_register, DCLF::GpuTextures::ViewKind a_kind, std::uint32_t a_tag, Header& a_out, Owners& a_owners,
 		Util::Outcome* a_failure, ID3D11ShaderResourceView** a_view)
 	{
 		a_out = {};
@@ -451,7 +444,7 @@ namespace SceneRenderer::Family
 			const auto& texture = Extensions::RegisteredFrameTextures()[at];
 			if (texture.graphId) {
 				a_out.publishedId = Extensions::MainGraphIdOf(texture);
-				return a_out.publishedId.empty() ? ResolveHeaderView(nullptr, a_kind, a_tag, a_out, a_owners, a_failure) : HeaderResult::Ok;
+				return !a_out.publishedId.empty() || ResolveHeaderView(nullptr, a_kind, a_tag, a_out, a_owners, a_failure);
 			}
 			auto* view = Extensions::MainViewOf(texture);
 			if (a_view)
@@ -468,34 +461,32 @@ namespace SceneRenderer::Family
 			if (!Extensions::FrameGraphBufferIndices(b, indices))
 				return ResolveHeaderView(nullptr, a_kind, a_tag, a_out, a_owners, a_failure);
 			a_out.publishedId = buffers.resources[a_register - buffers.firstRegister];
-			return HeaderResult::Ok;
+			return true;
 		}
 		Extensions::UnprovidedFrameRegister("a header", a_register);
 	}
 
-	HeaderResult ResolveHeaderView(ID3D11ShaderResourceView* a_view, DCLF::GpuTextures::ViewKind a_kind, std::uint32_t a_tag, Header& a_out, Owners& a_owners,
+	bool ResolveHeaderView(ID3D11ShaderResourceView* a_view, DCLF::GpuTextures::ViewKind a_kind, std::uint32_t a_tag, Header& a_out, Owners& a_owners,
 		Util::Outcome* a_failure)
 	{
 		a_out = {};
 		if (!a_view) {
 			a_out.index = DCLF::GpuTextures::Get().NullOf(a_kind).index;
-			return a_out.index != DCLF::GpuTextures::kInvalid ? HeaderResult::Ok : HeaderResult::Texture;
+			return a_out.index != DCLF::GpuTextures::kInvalid;
 		}
 		a_out.publishedId = PublishedResources::ExportedId(a_view);
 		if (!a_out.publishedId.empty())
-			return HeaderResult::Ok;
-		if (IsBufferView(a_view))
-			return HeaderResult::Buffer;
+			return true;
 		DCLF::GpuTextures::Binding binding;
 		const auto outcome = DCLF::GpuTextures::Get().ResolveBinding(a_view, a_tag).Take(binding);
 		if (a_failure)
 			*a_failure = outcome;
 		if (!outcome.Ready())
-			return HeaderResult::Texture;
+			return false;
 		a_out.index = binding.index;
 		if (binding.owner)
 			a_owners.push_back(std::move(binding.owner));
-		return HeaderResult::Ok;
+		return true;
 	}
 
 	bool RunClient(std::string_view a_family, std::string_view a_client, FrameAnchors::Anchor a_anchor, bool& a_pending)

@@ -488,8 +488,6 @@ namespace DCLF::Features::Landscape
 			}
 			if (input)
 				for (const auto& [at, row] : input->rows) {
-					if (at >= rows.size())
-						continue;
 					rows[at] = row;
 					producedQuads.Mark(at);
 				}

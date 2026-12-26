@@ -21,7 +21,7 @@ struct DrawcallLimitFix : Feature
 
 	virtual std::pair<std::string, std::vector<std::string>> GetFeatureSummary() override
 	{
-		return { "Replaces the game's per-object opaque draw loop with GPU-driven indirect draws on the Vulkan render graph.",
+		return { "Replaces the game's per-object opaque draw loop with GPU-driven indirect draws on the render graph.",
 			{ "Tracks static scene geometry directly from the scene graph",
 				"Builds per-object draw tables for indirect execution" } };
 	}
@@ -75,8 +75,6 @@ struct DrawcallLimitFix : Feature
 
 	// The rest of CS calls into DCLF through the shell. These forward to DCLF's parts that CS's boot, menu and features use.
 
-	/** @brief Whether CS_DCLF leaves DCLF on: anything but 0 (unset means on). */
-	static bool SwitchedOn();
 	/**
 	 * @brief Any thread. Whether DCLF draws an exterior's loaded land on the GPU, so it can also draw it into the terrain virtual
 	 * texture's pages. False on a device or with a setting that draws exteriors CPU-driven, which records no view epochs.
@@ -238,14 +236,8 @@ struct DrawcallLimitFix : Feature
 	};
 	/** @brief Render thread. The CPU pipeline's counts, or for a GPU-driven main view its last sampled count. */
 	static DrawCounts GetDrawCounts();
-	/** @brief The feature's state for the diagnostic capture. */
-	struct CaptureInfo
-	{
-		bool installed = false;
-		std::string unavailableReason;
-	};
-	/** @brief Render thread. The feature's state, for the diagnostic capture. */
-	CaptureInfo GetCaptureInfo() const { return { installed, unavailableReason }; }
+	/** @brief Any thread. False until PostPostLoad has run. A game that DCLF cannot install in ends there. */
+	bool Installed() const { return installed; }
 
 private:
 	struct Hooks
@@ -297,8 +289,6 @@ private:
 	bool pumpLagging = false;
 	std::uint32_t pumpLagDone = 0;  // the last scene pass's frame when pumpLagSince was taken
 	std::chrono::steady_clock::time_point pumpLagSince;
-	// Why DCLF did not install, shown in the menu.
-	std::string unavailableReason;
 	// The settings LoadSettings read, applied to the requested toggles once they are seeded, and again at each load.
 	json savedSettings;
 	void ApplySavedSettings();

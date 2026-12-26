@@ -7,6 +7,7 @@
 #include "SceneRenderer/Extensions/CoordinatorComponents.h"
 #include "SceneRenderer/Observe/Hooks.h"
 #include "SceneRenderer/Observe/ReportEvents.h"
+#include "SceneRenderer/Scene/Model/SceneMirror.h"
 
 #include <memory>
 #include <span>
@@ -54,8 +55,8 @@ namespace DCLF::Features::Lod
 				return;
 			std::size_t partial = 0;
 			for (const auto& [shape, shapeRanges] : ranges) {
-				const std::uint32_t whole = LodSegments::At<std::uint16_t>(shape, LodSegments::kTriangleCount) * 3u;
-				partial += shapeRanges.size() != 1 || shapeRanges[0].firstIndex != 0 || shapeRanges[0].indexCount != whole ? 1 : 0;
+				const auto* geometry = a_context.Mirror().Geometry(shape);
+				partial += geometry && !Api::EntryRangesWhole(geometry->triangleCount, shapeRanges) ? 1 : 0;
 			}
 			a_text += fmt::format("[DCLF] object LOD segments: {} shapes ({} partly hidden); {} segment events, {} drawn-range changes\n",
 				ranges.size(), partial, l.events, l.changed);

@@ -4,6 +4,7 @@
 #include "EnginePorts/Textures/GpuTextures.h"
 #include "Features/DrawcallLimitFix/Integrations/AdvancedSkin/AdvancedSkin.h"
 #include "RenderGraph/ShaderBindings.h"
+#include "SceneRenderer/EngineAccess/EngineReleases.h"
 #include "SceneRenderer/EngineAccess/Lifetime.h"
 #include "SceneRenderer/Extensions/FrameBindings.h"
 #include "SceneRenderer/Extensions/FrameRowSets.h"
@@ -169,7 +170,7 @@ namespace DCLF::Integrations::AdvancedSkin
 			std::uint64_t revision = 0;  // Skin::MaterialRevision at the last resolve
 			// The actor family: the slot's geometry keyed under its actor, so the actor's records hold every actor-owned
 			// surface (head parts and settled items are not FrameValues movers). Held while keyed.
-			RE::NiPointer<RE::BSGeometry> keyed;
+			RE::NiPointer<RE::BSGeometry> keyed;  // holder: DCLF.AdvancedSkin.KeyedSlots
 			const void* keyedActor = nullptr;
 			std::uint64_t keyedGeneration = 0;  // WriterPublish::IndexGeneration at the key: a Clear since dropped it
 			std::uint32_t resolvedAt = 0;       // the capture of the last resolve
@@ -200,6 +201,7 @@ namespace DCLF::Integrations::AdvancedSkin
 			std::uint64_t walkedRevision = ~0ull;
 			std::uint32_t walkedAt = 0;  // the capture of the last walk
 			bool pending = true;
+			bool rebound = false;  // a reply gave a view already bound another binding, or the reply is stale: every slot resolves again
 		};
 
 		MaterialState& SkinMaterialState()
@@ -250,7 +252,7 @@ namespace DCLF::Integrations::AdvancedSkin
 			if (a_slot.keyedActor && a_slot.keyedGeneration == generation)
 				WriterPublish::Unindex({ &a_slot.keyedActor, 1 }, a_slot.keyed.get(), false);
 			a_slot.keyedGeneration = 0;
-			a_slot.keyed.reset();
+			SceneRenderer::EngineReleases::Push(std::move(a_slot.keyed));
 			a_slot.keyedActor = nullptr;
 			if (!a_geometry)
 				return;
@@ -311,7 +313,9 @@ namespace DCLF::Integrations::AdvancedSkin
 						static_cast<const void*>(a_reply.view));
 					return;
 				}
-				// Moved meanwhile: the next capture asks again, and the old binding stays in use until then.
+				// A slot that has the old binding counts as complete, so it resolves again only when told.
+				a_state.rebound |= it->second.binding.index != GpuTextures::kInvalid;
+				// Moved meanwhile: the resolve asks again, and the old binding stays in use until then.
 				if (GpuTextures::Superseded(a_reply.binding.owner.get()))
 					return;
 				it->second.binding = std::move(a_reply.binding);
@@ -445,6 +449,7 @@ namespace DCLF::Integrations::AdvancedSkin
 			// A moved texture's binding is superseded, so every slot resolves again and asks for the new one.
 			state.relocated.clear();
 			bool resolveAll = !GpuTextures::Get().RelocatedViews(state.relocationCursor, state.relocated);
+			resolveAll |= std::exchange(state.rebound, false);
 			for (auto* view : state.relocated)
 				resolveAll |= state.views.contains(view);
 			const auto npcGeneration = Simulation::NpcGeneration();

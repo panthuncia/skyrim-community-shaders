@@ -113,9 +113,8 @@ namespace DCLF::Features::Fades
 			if (const auto* tables = fadeWriterTables.load(std::memory_order_acquire)) {
 				if (const auto* roots = RootsOf(tables)) {
 					if (const auto it = roots->fadeRootIndex.find(a_node); it != roots->fadeRootIndex.end() && it->second < roots->fadeRoots.size()) {
-						const auto& row = roots->fadeRoots[it->second];
-						written = (row.bits & kFadeRootWritten) != 0;
-						animatedNodes.Push({ a_node, it->second, row.generation });
+						written = true;
+						animatedNodes.Push({ a_node, it->second, roots->fadeRoots[it->second].generation });
 					}
 				}
 			}
@@ -282,22 +281,14 @@ namespace DCLF::Features::Fades
 	{
 		// Publish the writer set before writing, so the engine writers skip the same roots the write-back covers.
 		PublishWriterTables();
-		WriteFadeStores([](const void* a_root) { return FadeWrittenByDclf(a_root); });
+		WriteFadeStores();
 	}
 
 	bool FadeWrittenByDclf(const void* a_node)
 	{
 		const auto* tables = fadeWriterTables.load(std::memory_order_acquire);
-		return tables && WrittenByTables(tables, a_node);
-	}
-
-	bool WrittenByTables(const void* a_tables, const void* a_node)
-	{
-		const auto* roots = RootsOf(a_tables);
-		if (!roots)
-			return false;
-		const auto it = roots->fadeRootIndex.find(a_node);
-		return it != roots->fadeRootIndex.end() && it->second < roots->fadeRoots.size() && (roots->fadeRoots[it->second].bits & kFadeRootWritten);
+		const auto* roots = tables ? RootsOf(tables) : nullptr;
+		return roots && roots->fadeRootIndex.contains(a_node);
 	}
 
 	FadeWriterCounts TakeFadeWriterCounts()

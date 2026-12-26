@@ -38,6 +38,9 @@
 #include "SceneRenderer/Scene/Model/SceneMirror.h"
 #include "SceneRenderer/Scene/Model/Tables.h"
 #include "Snapshot/EngineReads.h"
+#include "Snapshot/Holders.h"
+
+#include <ORGModuleServices/Buffers/RangeAllocator.h>
 
 #include <algorithm>
 #include <atomic>
@@ -135,7 +138,7 @@ namespace DCLF::Features::TreeWind
 		struct LodWindColumns
 		{
 			std::map<std::uint32_t, ListedShape> shapes;
-			std::map<std::uint32_t, std::uint32_t> free;      // first row -> rows
+			org::buffers::FreeRuns free;
 			std::map<std::uint32_t, std::uint32_t> retiring;  // first row -> rows
 			std::uint32_t end = kLodWindRows;
 			std::uint64_t generations = 0;
@@ -167,56 +170,14 @@ namespace DCLF::Features::TreeWind
 			columns.end = kLodWindRows;
 		}
 
-		/** @brief Gives a free range back, merged with its neighbours. A range at the end lowers the end instead. */
-		void FreeRange(LodWindColumns& a_columns, std::uint32_t a_first, std::uint32_t a_rows)
-		{
-			auto next = a_columns.free.lower_bound(a_first);
-			if (next != a_columns.free.begin()) {
-				const auto previous = std::prev(next);
-				if (previous->first + previous->second == a_first) {
-					a_first = previous->first;
-					a_rows += previous->second;
-					a_columns.free.erase(previous);
-				}
-			}
-			next = a_columns.free.lower_bound(a_first);
-			if (next != a_columns.free.end() && a_first + a_rows == next->first) {
-				a_rows += next->second;
-				a_columns.free.erase(next);
-			}
-			if (a_first + a_rows == a_columns.end)
-				a_columns.end = a_first;
-			else
-				a_columns.free.emplace(a_first, a_rows);
-		}
-
 		void RecycleRange(void* a_columns, std::uint32_t a_first)
 		{
 			auto& columns = *static_cast<LodWindColumns*>(a_columns);
 			const auto it = columns.retiring.find(a_first);
 			if (it == columns.retiring.end())
 				return;
-			const std::uint32_t rows = it->second;
+			org::buffers::ReturnRange(columns.free, columns.end, a_first, it->second);
 			columns.retiring.erase(it);
-			FreeRange(columns, a_first, rows);
-		}
-
-		/** @brief The first fitting free range, or rows past the end. */
-		std::uint32_t AllocateRange(LodWindColumns& a_columns, std::uint32_t a_rows)
-		{
-			for (auto it = a_columns.free.begin(); it != a_columns.free.end(); ++it) {
-				if (it->second < a_rows)
-					continue;
-				const std::uint32_t first = it->first;
-				const std::uint32_t left = it->second - a_rows;
-				a_columns.free.erase(it);
-				if (left)
-					a_columns.free.emplace(first + a_rows, left);
-				return first;
-			}
-			const std::uint32_t first = a_columns.end;
-			a_columns.end += a_rows;
-			return first;
 		}
 
 		// The rows the buffer must hold, so a revision's reuse witnesses them rather than every write of the family.
@@ -347,7 +308,7 @@ namespace DCLF::Features::TreeWind
 			if (a_shape.data) {
 				auto& columns = MutableColumns(a_context);
 				const auto rows = static_cast<std::uint32_t>(a_shape.data->size() / 4);
-				a_shape.first = AllocateRange(columns, rows);
+				a_shape.first = org::buffers::AllocateRange(columns.free, columns.end, rows);
 				columns.shapes[a_shape.first] = { a_shape.data, rows, ++columns.generations };
 				a_context.tables.families.Mutable(lodFamily).NoteWrite();
 			}
@@ -596,13 +557,17 @@ namespace DCLF::Features::TreeWind
 			return under;
 		}
 
+		// Main thread. The attached LOD shapes to capture again under changed settings.
+		// Never destroyed, because nothing may release engine objects while the process is torn down.
+		auto& recapture = *new std::vector<RE::NiPointer<RE::BSGeometry>>();
+		[[maybe_unused]] const bool g_recaptureHolders = Snapshot::Holders::Register({ .name = "DCLF.TreeLodWind.Recapture", .bound = Snapshot::Holders::Bound::World, .side = Snapshot::Holders::Side::Game, .count = [] { return Snapshot::Holders::Count{ .items = recapture.size() }; }, .holds = "an attached LOD shape waiting to be captured under the changed settings", .end = [] { recapture.clear(); } });
+
 		/**
 		 * @brief Main thread, at the frame start: a change of the settings captures every attached LOD shape again, a few a frame,
 		 * because the copies are made for the settings they were captured under.
 		 */
 		void Adopt(const Api::AdoptionContext&)
 		{
-			static std::vector<RE::NiPointer<RE::BSGeometry>> recapture;
 			const auto& treeWind = globals::features::treeWind;
 			const std::uint32_t mode = !treeWind.loaded || !treeWind.settings.Enabled.Adopted() ? 0u : kModeSways | (treeWind.settings.TreeModSupport.Adopted() ? kModeTreeMods : 0u);
 			// Stored before the walk: a shape attached during it is captured with the new mode.

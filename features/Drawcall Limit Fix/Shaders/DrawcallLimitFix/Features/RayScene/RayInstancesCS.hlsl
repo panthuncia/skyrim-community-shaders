@@ -14,6 +14,7 @@
 #include "Common/LinearDispatch.hlsli"
 #include "Common/RayScene.hlsli"
 #include "DrawcallLimitFix/Features/RayScene/RayInstance.hlsli"
+#include "SceneRenderer/FadeRoots.hlsli"
 
 // Must match InstanceConstants in RayPasses.cpp.
 cbuffer InstanceConstants : register(b0)
@@ -53,36 +54,6 @@ struct Row
 	uint Swaying;        // the geometry's index plus one of a rigid tree's own mesh, or 0
 };
 
-// Must match FadeNodeState and FadeRootStatic in Records.h.
-struct FadeNodeState
-{
-	uint Flags;
-	float CurrentFade;
-	float SnapRadius;
-	int LastVisible;
-	float AmountFade;
-	float Metric;
-	float PreviousMetric;
-	float Blend;
-	uint Levels;
-	uint Generation;
-	uint Verdict;
-	uint Frame;
-};
-struct FadeRootStatic
-{
-	FadeNodeState Initial;
-	float Radius;
-	float FadeAmount;
-	float NearDistance;
-	float FarDistance;
-	uint Object;
-	uint Bits;
-	float LodScale;
-	uint Generation;
-};
-static const uint kFadeVerdictServiced = 1u << 2;
-static const uint kFadeVerdictDrawn = 1u << 3;
 
 // Must match MeshRow in RayRegistry.h.
 struct Mesh

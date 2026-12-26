@@ -84,6 +84,8 @@ namespace SceneRenderer
 		const auto& shaderState = CS_ENGINE_READ(ShaderManagerState, CapturePoint, RE::BSShaderManager::State::GetSingleton());
 		SampleFog(shaderState.shadowSceneNode[shaderState.sceneGraph], in);
 		in.invFrameBufferRange = shaderState.invFrameBufferRange;
+		static const REL::Relocation<const float*> filterX{ RELOCATION_ID(513745, 391710) }, filterY{ RELOCATION_ID(513747, 391713) };
+		in.effectFiltering = { *filterX.get(), *filterY.get() };
 		// ColourOutputClamp from the fLightingOutputColourClamp* settings, copied when the shader is created.
 		static RE::Setting* clampSettings[3] = {
 			CS_ENGINE_READ(Ini, CapturePoint, RE::GetINISetting("fLightingOutputColourClampPostLit:General")),
