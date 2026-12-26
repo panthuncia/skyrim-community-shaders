@@ -11,6 +11,7 @@
 
 #include "Common/DCLFObjects.hlsli"
 #include "Common/NamespacedCBuffer.hlsli"
+#include "Common/OrgResources.hlsli"
 
 namespace Skin
 {
@@ -71,6 +72,23 @@ namespace Skin
 	{
 		return DCLFSkinMaterial().Profile;
 	}
+#	elif defined(LIGHTING_ORG)
+	// The menus' models: b7 is in the draw's latch (Lighting.hlsl, LightingOrgDraw).
+	static float4 skinPerGeometry = LightingDraw.SkinPerGeometry;
+	static float4 skinMaterialFlags = LightingDraw.SkinMaterialFlags;
+
+	SharedData::SkinData GetSkinData()
+	{
+		SharedData::SkinData profile;
+		profile.skinParams = LightingDraw.SkinProfile[0];
+		profile.skinParams2 = LightingDraw.SkinProfile[1];
+		profile.skinDetailParams = LightingDraw.SkinProfile[2];
+		profile.sssParams = LightingDraw.SkinProfile[3];
+		profile.fuzzParams = LightingDraw.SkinProfile[4];
+		profile.physicalParams = LightingDraw.SkinProfile[5];
+		profile.wetParams = LightingDraw.SkinProfile[6];
+		return profile;
+	}
 #	else
 	cbuffer SkinPerGeometry : register(b7)
 	{
@@ -97,8 +115,8 @@ namespace Skin
 #		define TexSkinDetailNormal DCLFSkinTexture(2)
 #		define DetailSampler DCLFSkinDetailSampler()
 #	else
-	Texture2D<float4> TexSkinDetailNormal : register(t72);
-	SamplerState DetailSampler : register(s15);
+	ORG_HEADER_SRV(Texture2D<float4>, TexSkinDetailNormal, 72)
+	ORG_HEADER_SAMPLER(SamplerState, DetailSampler, 15)
 #	endif
 
 	float3x3 SurfaceBasis(float3 position, float3 normal, float2 uv)

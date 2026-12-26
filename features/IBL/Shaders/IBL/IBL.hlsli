@@ -17,8 +17,14 @@ namespace ImageBasedLighting
 #else
 	ORG_HEADER_SRV(Texture2D<sh2>, EnvIBLTexture, 76)
 	ORG_HEADER_SRV(Texture2D<sh2>, SkyIBLTexture, 77)
+#	if defined(LIGHTING_ORG)
+	// The menus' models: no other ORG build shades an object that is outside the world.
+	ORG_HEADER_SRV(TextureCube<float4>, StaticDiffuseIBLTexture, 78)
+	ORG_HEADER_SRV(TextureCube<float4>, StaticSpecularIBLTexture, 79)
+#	else
 	TextureCube<float4> StaticDiffuseIBLTexture : register(t78);
 	TextureCube<float4> StaticSpecularIBLTexture : register(t79);
+#	endif
 #endif
 
 	// ============================================================================
