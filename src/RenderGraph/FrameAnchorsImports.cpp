@@ -4,69 +4,34 @@
 // volk must precede every Vulkan header in this translation unit.
 #include <rhi_interop_vulkan.h>
 
-#include "RenderGraph/FrameAnchors.h"
 #include "RenderGraph/FrameAnchorsInternal.h"
-#include "RenderGraph/FrameClock.h"
 
-#include "EnginePorts/LoadingScreen/LoadingScreen.h"
 #include "EnginePorts/Targets/EngineTargetSet.h"
 #include "EnginePorts/Tripwire/Tripwire.h"
 #include "Globals.h"
 #include "RenderGraph/BuildManager.h"
-#include "RenderGraph/ExternalWork.h"
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/Frame/BoundaryCheck.h"
 #include "RenderGraph/Frame/Declare.h"
-#include "RenderGraph/Frame/DeclareRegistration.h"
-#include "RenderGraph/Frame/EpochRecordings.h"
-#include "RenderGraph/Frame/FrameDescription.h"
-#include "RenderGraph/Frame/FrameDriver.h"
-#include "RenderGraph/Frame/Recipe.h"
-#include "RenderGraph/Frame/RecipeTable.h"
 #include "RenderGraph/Frame/Revision.h"
-#include "RenderGraph/Frame/RevisionRecordings.h"
-#include "RenderGraph/FrameStaging.h"
 #include "RenderGraph/GraphResources.h"
 #include "RenderGraph/ImageImport.h"
 #include "RenderGraph/ImageRegistry.h"
 #include "RenderGraph/Native/Native.h"
 #include "RenderGraph/PublishedResources.h"
-#include "RenderGraph/RenderGraphRuntime.h"
-#include "RenderGraph/RunGate.h"
-#include "RenderGraph/SharedConstants.h"
 #include "Snapshot/EngineReads.h"
-#include "Utils/Hash.h"
 #include "Utils/Logging.h"
 
 #include <DirectXTex.h>
 #include <OpenRenderGraph/Host/HostAccess.h>
-#include <OpenRenderGraph/Host/HostOptions.h>
-#include <Render/LatchBlock.h>
-#include <Render/PassExecutionContext.h>
 #include <Render/PreparedPass.h>
-#include <Render/RunReadback.h>
-#include <RenderPasses/Base/RenderGraphPass.h>
 
 #include <Resources/ExternalTextureResource.h>
 #include <Resources/PixelBuffer.h>
-#include <Resources/TextureDescription.h>
-#include <Resources/VersionedTexture.h>
 #include <rhi_helpers.h>
-#include <unordered_set>
 
 #include <algorithm>
-#include <array>
-#include <atomic>
-#include <bit>
-#include <chrono>
-#include <condition_variable>
-#include <map>
-#include <mutex>
-#include <optional>
-#include <set>
 #include <source_location>
-#include <thread>
-#include <typeindex>
 
 namespace FrameAnchors
 {
@@ -513,7 +478,7 @@ namespace FrameAnchors
 			}
 		}
 
-		/** @brief Drops a_import once nothing names it. Its backing leaves ImageRegistry now, and its D3D11 texture goes once D3D11 is done with it. */
+		/** @brief Drops a_import once nothing names it. Its backing leaves ImageRegistry now, and its texture goes once the GPU is done with it. */
 		void ReleaseUnnamed(State& a_state, std::shared_ptr<EngineImport> a_import)
 		{
 			if (a_import && !NamedElsewhere(a_state, a_import, {})) {
@@ -614,7 +579,6 @@ namespace FrameAnchors
 			// prepared. A shared slot stays with the other id.
 			if (previous && !NamedElsewhere(state, previous, a_id)) {
 				// The replaced D3D11 texture lives until the new version goes, since frames bind the old one until the adoption.
-				// The entry's destructor sends the texture to the render thread.
 				auto replaced = std::make_shared<EngineImport>();
 				replaced->texture = previous->texture;
 				const auto joined = JoinSlot(previous->slot, backing, previous->info, info.image, HeldTexture(a_texture, imported, std::move(replaced)), a_id,
@@ -743,23 +707,9 @@ namespace FrameAnchors
 
 	std::uint32_t EngineDepthOf(ID3D11ShaderResourceView* a_view)
 	{
-		namespace Tripwire = RenderGraph::Engine::Tripwire;
 		namespace Targets = RenderGraph::Engine::Targets;
-		if (!a_view)
-			return UINT32_MAX;
-		if (Tripwire::IsHandle(a_view)) {
-			const auto target = Targets::Identify(static_cast<const ID3D11View*>(a_view));
-			return target && target->kind == Targets::Kind::Depth ? target->index : UINT32_MAX;
-		}
-		winrt::com_ptr<ID3D11Resource> resource;
-		a_view->GetResource(resource.put());
-		if (!resource)
-			return UINT32_MAX;
-		const auto& depthStencils = CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer)->GetDepthStencilData().depthStencils;
-		for (std::uint32_t i = 0; i < static_cast<std::uint32_t>(RE::RENDER_TARGETS_DEPTHSTENCIL::kTOTAL); ++i)
-			if (depthStencils[i].texture && Tripwire::Unwrap(depthStencils[i].texture) == Tripwire::Unwrap(static_cast<ID3D11Texture2D*>(resource.get())))
-				return i;
-		return UINT32_MAX;
+		const auto target = Targets::Identify(static_cast<const ID3D11View*>(a_view));
+		return target && target->kind == Targets::Kind::Depth ? target->index : UINT32_MAX;
 	}
 
 	Texture ImportDepthView(std::string_view a_id, ID3D11ShaderResourceView* a_view, const std::source_location& a_caller)
