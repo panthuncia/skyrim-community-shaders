@@ -63,13 +63,13 @@ ORG_RESOURCE(UNREAD_LATCH, DirectionalShadowLightData, DirectionalShadowLight, 9
 // GrassLayout.h.
 static const uint kInstanceBytes = 32;
 static const uint kShapeRowBytes = 32;
-static const uint kBucketRowBytes = 224;
+static const uint kBucketRowBytes = 288;
 static const uint kFrameBytes = 12;
 static const uint kFrameTierMask = 3;
 static const uint kFrameSimpleShading = 8;
 static const uint kLitInstances = 65536;
 static const uint kInstanceLightBytes = 32;
-static const uint kBucketColourSampler = 40, kBucketCanopyHeight = 200;
+static const uint kBucketColourSampler = 40, kBucketCanopyHeight = 96;
 static const uint kPhaseOneInstances = 24;  // DrawsHeader: phase two's count follows
 static const uint kRowWrapSampler = 224;    // DrawRow
 

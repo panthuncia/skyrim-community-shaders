@@ -1,6 +1,9 @@
 #include "GrassMeshLibrary.h"
 #include "Features/GrassLighting.h"
 #include "RenderGraph/Async/Lanes.h"
+#include "Snapshot/EngineReads.h"
+#include "Snapshot/Retire.h"
+#include "TruePBR/BSLightingShaderMaterialPBR.h"
 
 GrassMeshLibrary::~GrassMeshLibrary() = default;
 
@@ -112,6 +115,7 @@ void GrassMeshLibrary::CommitLoadedLODMeshes()
 			entry = {};
 			if (result.mesh.state != LoadState::kReady)
 				entry.state = LoadState::kUnavailable;
+			Retire(std::move(result.mesh));
 			continue;
 		}
 		entry = std::move(result.mesh);
@@ -137,8 +141,64 @@ void GrassMeshLibrary::ReleaseMesh(RegisteredMesh& mesh)
 
 	for (auto& entry : mesh.lodMeshes) {
 		if (entry.state == LoadState::kReady)
-			entry = {};
+			Retire(std::exchange(entry, {}));
 	}
+}
+
+void GrassMeshLibrary::Retire(LODMesh&& mesh)
+{
+	if (mesh.modelRoot)
+		Snapshot::Retire::AfterThisFrame(Snapshot::Retire::Lane::Engine, std::make_shared<LODMesh>(std::move(mesh)));
+}
+
+size_t GrassMeshLibrary::LoadedLODMeshes()
+{
+	size_t count = 0;
+	{
+		std::scoped_lock lock(meshMutex);
+		for (const auto& [stem, mesh] : meshes)
+			count += std::ranges::count(mesh.lodMeshes, LoadState::kReady, &LODMesh::state);
+	}
+	std::scoped_lock lock(resultMutex);
+	return count + results.size();
+}
+
+bool GrassMeshLibrary::LODMaterial::HasMaps(uint32_t pbrFlags) const
+{
+	const auto reads = [pbrFlags](PBRShaderFlags flag) { return (pbrFlags & static_cast<uint32_t>(flag)) != 0; };
+	return normal && rmaos &&
+	       (features0 || !reads(PBRShaderFlags::HasFeaturesTexture0)) &&
+	       (features1 || !reads(PBRShaderFlags::HasFeaturesTexture1)) &&
+	       (emissive || !reads(PBRShaderFlags::HasEmissive)) &&
+	       (displacement || !reads(PBRShaderFlags::HasDisplacement));
+}
+
+GrassMeshLibrary::LODMaterial GrassMeshLibrary::ReadMaterial(RE::BSTriShape* shape)
+{
+	const auto* property = shape->GetGeometryRuntimeData().shaderProperty.get();
+	if (!property || property->GetRTTI() != globals::rtti::BSLightingShaderPropertyRTTI.get() || !property->material)
+		return {};
+
+	// The engine loads a model's textures while it links the model, and gives a material without a diffuse the flat normal map.
+	const auto* material = static_cast<const RE::BSLightingShaderMaterialBase*>(property->material);
+	const auto& defaults = CS_ENGINE_READ(GraphicsState, Other, globals::game::graphicsState)->GetRuntimeData();
+	const auto unless = [](const RE::NiPointer<RE::NiSourceTexture>& texture, const RE::NiPointer<RE::NiSourceTexture>& placeholder) {
+		return texture == placeholder ? RE::NiPointer<RE::NiSourceTexture>{} : texture;
+	};
+
+	LODMaterial result;
+	result.diffuse = unless(material->diffuseTexture, defaults.defaultTextureNormalMap);
+	if (result.diffuse && IsMaterialOfType<BSLightingShaderMaterialPBR>(material)) {
+		const auto* pbr = static_cast<const BSLightingShaderMaterialPBR*>(material);
+		result.normal = pbr->normalTexture;
+		// The white placeholder would read as metal.
+		result.rmaos = unless(pbr->rmaosTexture, defaults.defaultTextureWhite);
+		result.features0 = unless(pbr->featuresTexture0, defaults.defaultTextureWhite);
+		result.features1 = unless(pbr->featuresTexture1, defaults.defaultTextureWhite);
+		result.emissive = unless(pbr->emissiveTexture, defaults.defaultTextureBlack);
+		result.displacement = unless(pbr->displacementTexture, defaults.defaultTextureBlack);
+	}
+	return result;
 }
 
 bool GrassMeshLibrary::FindLODShape(RE::NiAVObject* object, RE::BSTriShape*& shape)
@@ -197,6 +257,7 @@ void GrassMeshLibrary::LoadLODMesh(LODMesh& entry, const std::string& stem, LODT
 				entry.canopyHeight = GrassLighting::GetCanopyHeight(bound.center.z, bound.radius);
 				entry.occlusionRadius = bound.radius + std::hypot(bound.center.x, bound.center.y, bound.center.z - 0.5f * std::abs(entry.canopyHeight));
 				entry.pinBase = NeedsBasePin(ts);
+				entry.material = ReadMaterial(ts);
 
 				if (vertexStride != 0 && entry.indexCount != 0)
 					entry.state = LoadState::kReady;

@@ -35,10 +35,23 @@ public:
 		kReady
 	};
 
+	/**
+	 * @brief The textures of an LOD mesh's own material, read once as the mesh is loaded. The diffuse is null without one of its own.
+	 * The maps are a True PBR material's, null where it has none or the engine's placeholder.
+	 */
+	struct LODMaterial
+	{
+		RE::NiPointer<RE::NiSourceTexture> diffuse, normal, rmaos, features0, features1, emissive, displacement;  // holder: GrassShared.LodMeshes
+
+		/** @brief Whether it has every map that a grass with these PBRShaderFlags reads. */
+		bool HasMaps(uint32_t pbrFlags) const;
+	};
+
 	/** @brief Retains a mesh loaded from meshes\LOD\Grass\<stem>_LOD0.nif or <stem>_LOD1.nif. */
 	struct LODMesh
 	{
-		RE::NiPointer<RE::NiAVObject> modelRoot;
+		RE::NiPointer<RE::NiAVObject> modelRoot;  // holder: GrassShared.LodMeshes
+		LODMaterial material;
 		ID3D11Buffer* vertexBuffer = nullptr;
 		ID3D11Buffer* indexBuffer = nullptr;
 		uint32_t indexCount = 0;
@@ -71,10 +84,16 @@ public:
 	static const LODMesh* GetLODMesh(const RegisteredMesh& mesh, LODTier tier);
 	/** @brief Evicts ready LODs after the last bucket releases the mesh, retaining failed-load results. */
 	static void ReleaseMesh(RegisteredMesh& mesh);
+	/** @brief The LOD meshes it holds, those not committed yet included. Render thread. */
+	size_t LoadedLODMeshes();
 
 private:
 	static bool FindLODShape(RE::NiAVObject* object, RE::BSTriShape*& shape);
 	static std::string StemOf(const char* path);
+	/** @brief Reads an LOD shape's textures. Runs on the loader lane, which owns the model until it is committed. */
+	static LODMaterial ReadMaterial(RE::BSTriShape* shape);
+	/** @brief Lets go of an LOD mesh on the main thread, since the last reference to its model runs the engine's destructors. */
+	static void Retire(LODMesh&& mesh);
 
 	/** @brief Loads one tier's .nif into an entry. Runs on the loader lane. */
 	static void LoadLODMesh(LODMesh& entry, const std::string& stem, LODTier tier);
