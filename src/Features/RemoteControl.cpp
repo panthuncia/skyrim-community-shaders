@@ -86,7 +86,7 @@ namespace
 
 	bool IsTimeMetric(const GpuCounters::MetricRequest& a_metric)
 	{
-		return a_metric.name == "gpu__time_duration";
+		return a_metric.name == "gpu__time_duration" || a_metric.name == "GpuTime";  // NVIDIA's and Intel's
 	}
 }
 

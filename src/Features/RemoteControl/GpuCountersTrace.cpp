@@ -670,7 +670,7 @@ namespace GpuCounters::Trace
 				for (const auto& text : group.metrics) {
 					MetricRequest metric;
 					std::string error;
-					if (ParseMetric(text, metric, error) && metric.name != "gpu__time_duration" && labels.insert(MetricLabel(metric)).second)
+					if (ParseMetric(text, metric, error) && !detail::IsTimeMetric(metric) && labels.insert(MetricLabel(metric)).second)
 						report.metricLabels.push_back(MetricLabel(metric));
 				}
 
@@ -698,7 +698,7 @@ namespace GpuCounters::Trace
 				const auto& metrics = result->metrics;
 				std::size_t timeIndex = metrics.size();
 				for (std::size_t m = 0; m < metrics.size(); ++m)
-					if (metrics[m].name == "gpu__time_duration")
+					if (detail::IsTimeMetric(metrics[m]))
 						timeIndex = m;
 				// Per sample: each range's summed time and occurrences, its counters summed and its rates time-weighted.
 				struct PerSample
