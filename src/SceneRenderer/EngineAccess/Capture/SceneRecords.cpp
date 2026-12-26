@@ -222,7 +222,7 @@ namespace SceneRenderer::SceneCapture
 			diffuseHeld = a_o.diffuseHeld;
 		}
 		if (a_f & kFadeNode)
-			fadeNode = a_o.fadeNode;
+			fadeNode = a_o.fadeNode;  // lifetime-ok: a record's own key
 		if (a_f & kEmissive)
 			emissive = a_o.emissive;
 		if (a_f & kControllers)
