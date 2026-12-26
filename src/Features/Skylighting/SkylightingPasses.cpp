@@ -20,7 +20,6 @@
 #include "RenderGraph/GraphResources.h"
 #include "RenderGraph/ProgramService.h"
 #include "RenderGraph/PublishedResources.h"
-#include "RenderGraph/RasterProgram.h"
 #include "RenderGraph/RenderGraphRuntime.h"
 #include "RenderGraph/RunGate.h"
 #include "RenderGraph/ShaderBindings.h"
@@ -46,15 +45,12 @@ namespace
 {
 	constexpr const char* kClientId = "cs.skylighting";
 	constexpr const char* kShader = "Skylighting/UpdateProbesCS.hlsl";
-	// The engine targets' clear shader: depth 1.0 from the vertex stage and an Always test.
-	constexpr const char* kClearShader = "RenderGraph/EngineClear.hlsl";
 	constexpr auto kVolumes = static_cast<std::size_t>(SkylightingPasses::Volume::Count);
-	// The probe update, the occlusion map's clear and the zenith capture's copy. A reset is a new version of the volumes, born
+	// The probe update and the zenith capture's copy. A reset is a new version of the volumes, born
 	// in the reset state on the revision lane, so it has no pass.
 	constexpr std::uint32_t kUpdateEntry = 0;
-	constexpr std::uint32_t kClearEntry = 1;
-	constexpr std::uint32_t kZenithEntry = 2;
-	constexpr std::uint32_t kGateEntries = 3;
+	constexpr std::uint32_t kZenithEntry = 1;
+	constexpr std::uint32_t kGateEntries = 2;
 
 	/** @brief The probe update's imports: the client's key. Another texture registers the client again with the next revision. */
 	struct Imports
@@ -119,14 +115,14 @@ namespace
 		std::shared_ptr<RenderGraph::RunGate> gate;
 		// The sky occlusion map, and the zenith capture copied from it on zenith frames.
 		std::unique_ptr<GraphResources::Texture2D> occlusion, zenith;
-		RenderGraph::Programs::Fixed<RasterProgram> clearProgram;
+		rhi::Format clearFormat = rhi::Format::Unknown;  // the occlusion map's depth format
 	};
 
 	/** @brief This frame's shadow data, on a frame that updates. */
 	struct ClientState
 	{
 		std::optional<Shadows> pending;
-		// The next run clears the map after the update read it.
+		// A run that clears the map is due.
 		bool clearOcclusion = false;
 		// This frame's map is the zenith capture, so the next run copies it before the update.
 		bool copyZenith = false;
@@ -158,14 +154,13 @@ namespace
 
 	struct ClearFrame
 	{
-		std::shared_ptr<const RasterProgram> program;
-		std::shared_ptr<const RenderGraph::RunGate> gate;
 		std::uint32_t width = 0, height = 0;
+		rhi::Format format = rhi::Format::Unknown;
 	};
 
 	/**
-	* @brief Clears the map to 1.0 after the update read it, so DCLF's next shadow epoch draws into an empty map. The commit opens
-	* it on the runs Update queued.
+	* @brief Clears the map to 1.0 in every run, after the update read it, so DCLF's next shadow epoch draws into an empty map. The
+	* map is Skylighting's alone.
 	*/
 	class OcclusionClearPass final : public org::TypedRenderGraphPass<OcclusionClearPass, ClearFrame, ClearBindings>
 	{
@@ -173,34 +168,40 @@ namespace
 		explicit OcclusionClearPass(const Resources& a_resources) :
 			map(RenderGraph::AnchorPasses::TextureOf(*a_resources.occlusion))
 		{
-			frame.program = a_resources.clearProgram.Get();
-			frame.gate = a_resources.gate;
 			frame.width = a_resources.occlusion->Desc().Width;
 			frame.height = a_resources.occlusion->Desc().Height;
+			frame.format = a_resources.clearFormat;
 		}
 
 		ClearBindings Declare(org::PassBuilder& a_builder) { return { a_builder.DepthReadWrite(map).View() }; }
 
 		void Revision(std::vector<std::uint64_t>& a_out) const
 		{
-			FrameAnchors::RevisionOf(a_out, frame.program.get(), frame.gate.get());
+			FrameAnchors::RevisionOf(a_out, map.Key());
 		}
 
 		ClearFrame Prepare(const ClearBindings&, const org::PassPrepareContext&) const { return frame; }
 
 		static void Record(const ClearBindings& a_bindings, const ClearFrame& a_frame, org::PassRecordContext& a_recording)
 		{
-			if (!a_frame.program)
-				return;
-			// The map is Skylighting's alone, so its render pass clears it with the load op, whatever the gated draw does.
-			const RasterProgram::Depth depth{ .view = &a_bindings.depth, .readOnly = false, .load = rhi::LoadOp::Clear, .clear = 1.0f };
-			RasterProgram::DrawDesc draw{};
-			draw.depth = &depth;
-			draw.viewport = { .x = 0, .y = 0, .width = a_frame.width, .height = a_frame.height };
-			draw.debugName = "Skylighting::OcclusionClear";
-			draw.indirect = &a_frame.gate->Latch();
-			draw.indirectOffset = a_frame.gate->Offset(kClearEntry);
-			a_frame.program->Draw(a_recording, draw);
+			rhi::DepthAttachment attachment{};
+			attachment.dsv = a_recording.View(a_bindings.depth);
+			attachment.resource = a_recording.Resolve(a_bindings.depth).GetHandle();
+			attachment.depthLoad = rhi::LoadOp::Clear;
+			attachment.depthStore = rhi::StoreOp::Store;
+			attachment.stencilLoad = rhi::LoadOp::Load;
+			attachment.stencilStore = rhi::StoreOp::Store;
+			attachment.clear.type = rhi::ClearValueType::DepthStencil;
+			attachment.clear.format = a_frame.format;
+			attachment.clear.depthStencil = { 1.0f, 0 };
+			rhi::PassBeginInfo begin{};
+			begin.depth = &attachment;
+			begin.width = a_frame.width;
+			begin.height = a_frame.height;
+			begin.debugName = "Skylighting::OcclusionClear";
+			auto& commands = a_recording.Commands();
+			commands.BeginPass(begin);
+			commands.EndPass();
 		}
 
 	private:
@@ -278,7 +279,7 @@ struct SkylightingPasses::Impl
 		builder.Add(AnchorPasses::Dispatch{ .name = "update-probes", .program = resources->program.Get(), .bindings = std::move(probeBindings), .gate = kUpdateEntry });
 		builder.Add("clear-occlusion", FrameAnchors::PassKind::Render, [resources = resources]() -> std::shared_ptr<org::RenderPass> {
 			return std::make_shared<OcclusionClearPass>(*resources);
-		});  // count from the gate's clear entry, depth loaded
+		});
 		a_client.id = kClientId;
 		a_client.passes = builder.TakeOrFatal("Skylighting");
 		a_client.sharedConstants = true;
@@ -287,15 +288,13 @@ struct SkylightingPasses::Impl
 			for (const auto& volume : resources->volumes)
 				volume->Register(a_graph);
 		};
-		// Every run closes the gate first, so other frames dispatch and draw nothing.
+		// Every run closes the gate first, so other frames update and copy nothing.
 		a_client.active = [state = state] { return state->pending.has_value() || state->clearOcclusion || state->copyZenith; };
 		a_client.commit = [state = state, resources = resources](const FrameAnchors::Point&) {
 			// The map holds the zenith capture this frame only. A clear stays due until it is submitted.
 			state->opened = { .zenith = std::exchange(state->copyZenith, false), .clear = state->clearOcclusion, .update = state->pending.has_value() };
 			if (state->opened.zenith)
 				resources->gate->OpenDraw(kZenithEntry);
-			if (state->opened.clear)
-				resources->gate->OpenDraw(kClearEntry);
 			if (!state->pending)
 				return;
 			resources->latch->WriteValue(RenderGraph::RunGate::Current(), 0, *state->pending);
@@ -358,11 +357,7 @@ void SkylightingPasses::Setup(const Skylighting& a_feature, const D3D11_TEXTURE2
 	resources->occlusion->DSV()->GetDesc(&dsvDesc);
 	if (dsvDesc.Format != a_dsvFormat)
 		Fatal(fmt::format("the sky occlusion map's depth view is in format {}, the target's is {}", static_cast<int>(dsvDesc.Format), static_cast<int>(a_dsvFormat)));
-	RasterProgram::Desc clearDesc{ .pixelSource = kClearShader, .vertexSource = kClearShader, .vertexEntry = L"VSMain", .commonDefines = false };
-	clearDesc.pixelEntry = L"PSDepth";
-	clearDesc.depthFormat = rhi::helpers::ToRHI(a_dsvFormat);
-	clearDesc.depth = { .depthEnable = true, .depthWrite = true, .depthFunc = rhi::CompareOp::Always };
-	resources->clearProgram = RenderGraph::Programs::Queue("Skylighting", std::move(clearDesc));
+	resources->clearFormat = rhi::helpers::ToRHI(a_dsvFormat);
 	// Every version of the volumes, the first and each reset's, is born in the reset state on the revision lane: unit SH (fully
 	// unoccluded), no accumulated frames, all 32 history bits lit so a reset does not fade in, full visibility, unknown coverage.
 	namespace RF = RenderGraph::Frame;
