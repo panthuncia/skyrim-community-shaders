@@ -478,13 +478,14 @@ namespace SceneRenderer::Api
 
 	/**
 	 * @brief Per-property bits captured with a Lighting property's record, for pass and join rules to read.
-	 * capture runs per property capture and must return only bits within `bits`.
+	 * capture runs per property capture and must return only bits within `bits`. It gets the property's material held, or null when there
+	 * is none to read. It never reads a_property.material, which another thread may swap and free.
 	 */
 	struct PropertyBits
 	{
 		std::string_view name;
 		std::uint16_t bits = 0;
-		std::uint16_t (*capture)(const RE::BSShaderProperty& a_property) = nullptr;
+		std::uint16_t (*capture)(const RE::BSShaderProperty& a_property, const RE::BSShaderMaterial* a_material) = nullptr;
 		bool ports = false;  // also for the properties a material port draws, such as the Effect shader's
 	};
 

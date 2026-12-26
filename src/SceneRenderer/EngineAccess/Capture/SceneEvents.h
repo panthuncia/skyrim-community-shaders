@@ -36,7 +36,7 @@ namespace SceneRenderer::Scene
 	inline void PushPropertyUpdate(const RE::BSShaderProperty* a_property, std::uint32_t a_fields)
 	{
 		if (a_property)
-			SceneTracker::Get().PushWritten([&] { return SceneCapture::Update{ a_fields, SceneCapture::CaptureProperty(*a_property) }; });
+			SceneTracker::Get().PushWritten([&] { return SceneCapture::CapturePropertyFields(*a_property, a_fields); });
 	}
 
 	inline void PushAlphaUpdate(const RE::NiAlphaProperty* a_alpha, std::uint32_t a_fields)

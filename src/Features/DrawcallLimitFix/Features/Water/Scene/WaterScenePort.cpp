@@ -133,7 +133,7 @@ namespace DCLF::Features::Water::WaterScene
 			const std::uint32_t flags = water.waterFlags.underlying() & ~kWaterFlagUnderwater;
 			a_capture.feature = kFeatureCaptured | (flags & kFeatureFlagsMask);
 			// As EvaluateWater binds t3: the material's static cube, or else the global one, which the draw reads as a frame texture.
-			if (const auto* material = reinterpret_cast<const std::byte*>(water.material);
+			if (const auto* material = reinterpret_cast<const std::byte*>(a_capture.material);
 				!material || *reinterpret_cast<const std::uint8_t*>(material + kGlobalCubeByte) || !*reinterpret_cast<void* const*>(material + kStaticReflection))
 				a_capture.feature |= kFeatureGlobalCube;
 			a_capture.emissive = nullptr;

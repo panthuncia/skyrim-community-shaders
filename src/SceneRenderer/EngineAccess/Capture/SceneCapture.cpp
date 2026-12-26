@@ -657,6 +657,8 @@ namespace SceneRenderer::SceneCapture
 		r.material = a_material;
 		r.fadeNode = Engine::Lifetime::FadeNodeKeyOf(&a_property).Raw();
 		r.controllers = property.GetControllers() != nullptr;
+		// What the captures below may read. A port that snapshots its property has the property in the material's place (MaterialPort::TakeMaterial).
+		const auto* held = a_readMaterial && static_cast<const void*>(a_material) != &a_property ? a_material : nullptr;
 		if (const auto* lighting = netimmerse_cast<const RE::BSLightingShaderProperty*>(&a_property)) {
 			r.lighting = true;
 			r.shadowPasses = lighting->shadowMapOrMaskPasses.head != nullptr;
@@ -675,7 +677,7 @@ namespace SceneRenderer::SceneCapture
 				r.diffuseHeld.copy_from(static_cast<ID3D11ShaderResourceView*>(const_cast<void*>(r.diffuseView)));
 				const auto feature = const_cast<RE::BSLightingShaderMaterialBase*>(material)->GetFeature();
 				r.feature = static_cast<std::uint32_t>(feature);
-				r.contributorBits = Extensions::CapturePropertyBits(a_property, false);
+				r.contributorBits = Extensions::CapturePropertyBits(a_property, held, false);
 				r.emptyOverlay = ShowsEmptyOverlay(*material);
 				// Techniques 8 and 19, the landscape materials.
 				if (feature == RE::BSShaderMaterial::Feature::kMultiTexLand || feature == RE::BSShaderMaterial::Feature::kMultiTexLandLODBlend) {
@@ -684,15 +686,33 @@ namespace SceneRenderer::SceneCapture
 				}
 			}
 		} else if (const std::uint8_t port = Extensions::PortOfRtti(r.rtti)) {
-			// Taken here, where the property holds the material.
 			r.port = port;
-			Extensions::CapturePort(port, a_property, r.emissive, r.feature, r.projected);
+			Extensions::CapturePort(port, a_property, held, r.emissive, r.feature, r.projected);
 			if (a_readMaterial) {
 				r.materialAlpha = Extensions::PortMaterialAlpha(port, reinterpret_cast<const std::byte*>(a_material));
-				r.contributorBits = Extensions::CapturePropertyBits(a_property, true);
+				r.contributorBits = Extensions::CapturePropertyBits(a_property, held, true);
 			}
 		}
 		return r;
+	}
+
+	Update CapturePropertyFields(const RE::BSShaderProperty& a_property, std::uint32_t a_fields)
+	{
+		constexpr std::uint32_t kRead = PropertyRecord::kMaterialAlpha | PropertyRecord::kMaterialOther | PropertyRecord::kLandBlend;
+		if (!(a_fields & (kRead | PropertyRecord::kMaterial)))
+			return { a_fields, CaptureProperty(a_property, nullptr, false) };
+		// Only Lighting properties' materials and the ports' are read (CaptureProperty).
+		if (!netimmerse_cast<const RE::BSLightingShaderProperty*>(&a_property) && !Extensions::PortOfRtti(const_cast<RE::BSShaderProperty&>(a_property).GetRTTI()))
+			return { a_fields, CaptureProperty(a_property) };
+		const auto taken = MaterialPort::TakeMaterial(a_property);
+		// Without a reference the record keeps its values of the material: the hook of the swap that freed it, or that gives the property a
+		// finished one, brings the new ones.
+		if (taken.material && !taken.referenced)
+			a_fields &= ~kRead;
+		Update update{ a_fields, CaptureProperty(a_property, taken.freed ? nullptr : taken.material, taken.referenced) };
+		if (taken.referenced)
+			MaterialPort::ReleaseTaken(taken.material);
+		return update;
 	}
 
 	AlphaRecord CaptureAlpha(const RE::NiAlphaProperty& a_alpha)

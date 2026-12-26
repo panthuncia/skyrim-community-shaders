@@ -407,6 +407,11 @@ namespace SceneRenderer::SceneCapture
 	 * a_readMaterial false the material is recorded as a key and never read, for a material no reference was taken on.
 	 */
 	PropertyRecord CaptureProperty(const RE::BSShaderProperty& a_property, const RE::BSShaderMaterial* a_material, bool a_readMaterial = true);
+	/**
+	 * @brief An update of a_fields, for a hook's push. Another thread may swap the property's material and free the old one meanwhile, so
+	 * the material is read under a reference, and only for the fields that come from it. An update without them takes no lock.
+	 */
+	Update CapturePropertyFields(const RE::BSShaderProperty& a_property, std::uint32_t a_fields);
 	AlphaRecord CaptureAlpha(const RE::NiAlphaProperty& a_alpha);
 	/**
 	 * @brief What one capture has taken of the objects its leaves share: copies of a model share properties, and properties share materials.

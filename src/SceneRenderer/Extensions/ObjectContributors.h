@@ -350,8 +350,8 @@ namespace SceneRenderer::Extensions
 		const auto value = RegisteredLightingJoinRules().projectedValue;
 		return value ? value(a_view) : 0.0f;
 	}
-	/** @brief Every property bits capture's bits of a_property. */
-	std::uint16_t CapturePropertyBits(const RE::BSShaderProperty& a_property, bool a_port);
+	/** @brief Every property bits capture's bits of a_property. a_material is the property's, held by the caller, or null when there is none to read. */
+	std::uint16_t CapturePropertyBits(const RE::BSShaderProperty& a_property, const RE::BSShaderMaterial* a_material, bool a_port);
 	/** @brief Per join. The object flags whose applies holds for a_view. */
 	std::uint32_t LightingObjectFlagsOf(const Api::LightingJoinView& a_view);
 	/** @brief Per join. The feature object bits whose applies holds for a_view. */
