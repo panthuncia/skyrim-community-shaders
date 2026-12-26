@@ -47,9 +47,9 @@ namespace SceneRenderer::Draws
 	constexpr std::uint8_t kObjectStateDecal = 0xF1;
 	constexpr std::uint8_t kObjectStateAbsent = 0xFF;
 
-	// Imports a DXVK image for the graph to use in place, in the layout DXVK rests it in. Every importer shares the one graph
+	// Imports an image for the graph to use in place, in the layout it rests in. Every importer shares the one graph
 	// resource. The slot keeps a_texture alive.
-	FrameAnchors::Texture ImportImage(rhi::Device a_device, ID3D11Texture2D* a_texture, const DxvkOrgInteropImageInfo& a_image, org::TextureDescription a_desc,
+	FrameAnchors::Texture ImportImage(rhi::Device a_device, ID3D11Texture2D* a_texture, const NativeImageInfo& a_image, org::TextureDescription a_desc,
 		const char* a_name);
 
 	/** @brief The scene's index pool, made by whichever extension sets up first. Null, logged, when its copy program cannot be created. */

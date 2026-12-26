@@ -13,7 +13,7 @@
 #include "RenderGraph/AnchorPasses.h"
 #include "RenderGraph/Backend.h"
 #include "RenderGraph/ComputeProgram.h"
-#include "RenderGraph/DxvkImageImport.h"
+#include "RenderGraph/ImageImport.h"
 #include "EnginePorts/ImageSpace/WorldSteps.h"
 #include "EnginePorts/Targets/DisplayFill.h"
 #include "EnginePorts/Targets/EngineTargetSet.h"

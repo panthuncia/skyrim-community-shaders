@@ -318,8 +318,6 @@ namespace RenderGraph::Engine::Targets
 		{
 			if (!a_object)
 				RenderGraph::Fatal("engine targets", fmt::format("{} has no D3D11 export", a_name));
-			if (Tripwire::IsHandle(a_object) && !Native::Active())
-				RenderGraph::Fatal("engine targets", fmt::format("{}'s D3D11 export is a tripwire handle, not DXVK's object", a_name));
 			a_field.used = true;
 			a_field.object = nullptr;
 			a_field.object.copy_from(a_object);
@@ -352,8 +350,8 @@ namespace RenderGraph::Engine::Targets
 		}
 
 		/**
-		* @brief Before the handles exist, the field holds the version's own object (or the unbacked handle, which has none). Native
-		* mode installs the handles at once, so this is only the guest window until the state setup hook.
+		* @brief Before the handles exist, the field holds the version's own object (or the unbacked handle, which has none).
+		* DeclareSet installs the handles right after.
 		*/
 		template <class T, class D>
 		void PutObject(T*& a_field, FieldObject<T, D>& a_object, const std::string& a_name, const std::shared_ptr<org::Resource>& a_graph)

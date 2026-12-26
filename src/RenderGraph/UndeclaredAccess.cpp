@@ -208,7 +208,7 @@ namespace RenderGraph::UndeclaredAccess
 			} else {
 				if (!a_resource || !DescriptionOf(a_resource, bind, usage, dimension))
 					return Outcome::Unknown;
-				// Guest mode does not know the initial data, so an SRV-only or VB/IB-only DEFAULT resource is taken as immutable.
+				// The initial data is not known here, so an SRV-only or VB/IB-only DEFAULT resource is taken as immutable.
 				if (usage == D3D11_USAGE_IMMUTABLE || (usage == D3D11_USAGE_DEFAULT && ShapeExempt(bind, dimension)))
 					return Outcome::Exempt;
 				a_out.detail = fmt::format("bind {:#x}, usage {}, dimension {}", bind, usage, dimension);
@@ -254,7 +254,7 @@ namespace RenderGraph::UndeclaredAccess
 		if (!a_view || t_declaredView)
 			return;
 		winrt::com_ptr<ID3D11Resource> resource;
-		// A native view keeps its resource with no tripwire call. DXVK's answers as D3D11 does.
+		// A native view keeps its resource with no tripwire call.
 		a_view->GetResource(resource.put());
 		Subject subject;
 		if (SubjectOf(resource.get(), a_view, subject) == Outcome::Report)

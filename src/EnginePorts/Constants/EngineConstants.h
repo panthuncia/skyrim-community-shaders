@@ -15,7 +15,7 @@
 * draw it calls Capture, which copies the bound buffers into a per-frame upload ring, once per buffer version.
 *
 * In graph mode the engine's pool buffers (the 146 that CreateConstantBufferPools makes) are answered from CS memory: a Map of
-* one never reaches DXVK or the native context, and their D3D11 buffers are never written. Only captures read them.
+* one never reaches the native context, and their D3D11 buffers are never written. Only captures read them.
 *
 * Hooks run on whichever thread drives the immediate context, under Renderer::Lock. Captures and the frame end happen on the
 * render owner thread only. A frame's chunks are retired after Present, so a location is only valid within that frame.

@@ -10,7 +10,7 @@
 #include "Features/HDRDisplay/ORGHDRDisplay.h"
 #include "Globals.h"
 #include "RenderGraph/AnchorPasses.h"
-#include "RenderGraph/DxvkImageImport.h"
+#include "RenderGraph/ImageImport.h"
 #include "EnginePorts/Engine.h"
 #include "RenderGraph/Native/Native.h"
 #include "EnginePorts/Scaleform/Display.h"
@@ -709,8 +709,8 @@ namespace RenderGraph::Engine::Scaleform::Passes
 				winrt::com_ptr<ID3D11Resource> resource;
 				a_view->GetResource(resource.put());
 				const auto texture2D = resource.try_as<ID3D11Texture2D>();
-				DxvkOrgInteropResourceInfo info{};
-				if (!texture2D || !RenderGraphRuntime::Get().DescribeResource(texture2D.get(), info) || info.kind != DXVK_ORG_INTEROP_RESOURCE_IMAGE)
+				NativeResourceInfo info{};
+				if (!texture2D || !RenderGraphRuntime::Get().DescribeResource(texture2D.get(), info) || info.kind != NativeResourceKind::Image)
 					return nullptr;
 				D3D11_SHADER_RESOURCE_VIEW_DESC viewDesc{};
 				a_view->GetDesc(&viewDesc);

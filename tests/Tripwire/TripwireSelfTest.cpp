@@ -352,7 +352,7 @@ namespace RenderGraph::Engine::Tripwire::SelfTest
 			CheckFinalRelease(a_check, device, Kind::Device);
 		}
 
-		/** @brief A minimal D3D11 object that is no handle, standing in for a DXVK object: no device exists this early. */
+		/** @brief A minimal D3D11 object that is no handle, standing in for a D3D11 object: no device exists this early. */
 		template <class I>
 		class FakeChild : public I
 		{
@@ -447,12 +447,12 @@ namespace RenderGraph::Engine::Tripwire::SelfTest
 			return fake;
 		}
 
-		void Guest(Checks& a_check)
+		void Wrapping(Checks& a_check)
 		{
 			const D3D11_TEXTURE2D_DESC desc{ 16, 16, 1, 1, DXGI_FORMAT_R8G8B8A8_UNORM, { 1, 0 }, D3D11_USAGE_DEFAULT, D3D11_BIND_SHADER_RESOURCE, 0, 0 };
 			auto inner = MakeFake<FakeTexture>(desc);
 			auto outer = CreateTexture2D(desc, { .name = "SelfTest::Outer" }, inner.get());
-			a_check(Describe(outer.get()).wrapped == inner.get(), "a guest handle holds the object it wraps");
+			a_check(Describe(outer.get()).wrapped == inner.get(), "a wrapping handle holds the object it wraps");
 			a_check(Unwrap(outer.get()) == inner.get(), "Unwrap returns the wrapped object");
 			auto notAnObject = desc;
 			auto* plain = reinterpret_cast<ID3D11Texture2D*>(&notAnObject);
@@ -465,7 +465,7 @@ namespace RenderGraph::Engine::Tripwire::SelfTest
 
 			constexpr std::string_view name = "SelfTest::Renamed";
 			outer->SetPrivateData(Util::WKPDID_D3DDebugObjectNameT, static_cast<UINT>(name.size()), name.data());
-			a_check(inner->name == name, "a guest handle's debug name reaches the wrapped object");
+			a_check(inner->name == name, "a wrapping handle's debug name reaches the wrapped object");
 
 			D3D11_SHADER_RESOURCE_VIEW_DESC srvDesc{};
 			srvDesc.Format = desc.Format;
@@ -476,30 +476,27 @@ namespace RenderGraph::Engine::Tripwire::SelfTest
 			ID3D11ShaderResourceView* const views[] = { outerSrv.get(), nullptr };
 			a_check(Unwrap(outerSrv.get()) == innerSrv.get(), "a view handle unwraps to the view it wraps");
 
-			auto innerContext = CreateDeviceContext({ .name = "SelfTest::InnerContext" });
-			auto outerContext = CreateDeviceContext({ .name = "SelfTest::OuterContext" }, innerContext.get());
-			// A bind stays in the guest context and reaches nothing below it.
+			auto context = CreateDeviceContext({ .name = "SelfTest::BindContext" });
 			const auto bindBefore = Detail::Calls(Kind::DeviceContext, "PSSetShaderResources");
-			outerContext->PSSetShaderResources(0, 2, views);
-			a_check(Detail::Calls(Kind::DeviceContext, "PSSetShaderResources") == bindBefore, "a guest context keeps a bind and forwards nothing");
+			context->PSSetShaderResources(0, 2, views);
+			a_check(Detail::Calls(Kind::DeviceContext, "PSSetShaderResources") == bindBefore, "a context keeps a bind and records nothing");
 			{
 				ID3D11ShaderResourceView* read[2] = { nullptr, reinterpret_cast<ID3D11ShaderResourceView*>(1) };
-				outerContext->PSGetShaderResources(0, 2, read);
-				a_check(read[0] == outerSrv.get() && read[1] == nullptr, "a guest context answers the views it was given, handles as they were");
+				context->PSGetShaderResources(0, 2, read);
+				a_check(read[0] == outerSrv.get() && read[1] == nullptr, "a context answers the views it was given, handles as they were");
 				if (read[0])
 					read[0]->Release();
 			}
-			// A draw trips at the guest context, and the inner one never sees it.
 			const auto drawBefore = Detail::Calls(Kind::DeviceContext, "Draw");
-			outerContext->Draw(3, 0);
-			a_check(Detail::Calls(Kind::DeviceContext, "Draw") == drawBefore + 1, "a guest context drops a draw and records it once");
-			// Work outside draws goes on: the inner native context fails it, and the guest returns that.
+			context->Draw(3, 0);
+			a_check(Detail::Calls(Kind::DeviceContext, "Draw") == drawBefore + 1, "a context drops a draw and records it once");
+			// Work outside draws needs the native services, which do not exist this early.
 			D3D11_MAPPED_SUBRESOURCE mapped{};
-			a_check(outerContext->Map(outer.get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped) == E_FAIL, "a guest context returns the wrapped context's result");
+			a_check(context->Map(outer.get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped) == E_FAIL, "a context fails a map without the native services");
 			{
 				void* upgraded = reinterpret_cast<void*>(1);
-				a_check(outerContext->QueryInterface(__uuidof(ID3D11DeviceContext1), &upgraded) == E_NOINTERFACE && upgraded == nullptr,
-					"a guest context refuses a later context interface");
+				a_check(context->QueryInterface(__uuidof(ID3D11DeviceContext1), &upgraded) == E_NOINTERFACE && upgraded == nullptr,
+					"a context refuses a later context interface");
 			}
 
 			void* out = reinterpret_cast<void*>(1);
@@ -710,7 +707,7 @@ namespace RenderGraph::Engine::Tripwire::SelfTest
 		Resources(check);
 		ShadersAndStates(check);
 		DeviceObjects(check);
-		Guest(check);
+		Wrapping(check);
 		Nested(check);
 		Retargets(check);
 		Paired(check);

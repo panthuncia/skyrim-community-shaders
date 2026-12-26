@@ -453,9 +453,6 @@ namespace RenderGraph::Engine::ImageSpace
 			/** @brief Takes the water blend effect's clear request (ImageSpaceManager +0x200, +0x0C): whether it asks for its histories' clear. */
 			bool TakeWaterClear()
 			{
-				// In guest mode the engine's own water blend takes it.
-				if (!Native::Active())
-					return false;
 				const auto base = ManagerBase();
 				const auto blend = base ? Field<std::uintptr_t>(base, 0x200) : 0;
 				return blend && (std::exchange(Field<std::int32_t>(blend, 0x0c), 0) & 1);

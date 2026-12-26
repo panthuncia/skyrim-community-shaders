@@ -20,7 +20,7 @@ struct ID3D11RenderTargetView;
 struct ID3D11ShaderResourceView;
 struct ID3D11Texture2D;
 struct ID3D11UnorderedAccessView;
-struct DxvkOrgInteropImageInfo;
+struct NativeImageInfo;
 
 namespace org
 {
@@ -397,7 +397,7 @@ namespace FrameAnchors
 
 	/**
 	* @brief Which engine depth target a_view is, or UINT32_MAX. A field handle is identified by the target set. A view the engine
-	* bound may be DXVK's own object, which the set cannot identify, so it is compared by what the fields wrap. Render thread.
+	* bound may be an object the set does not know, so it is compared by what the fields wrap. Render thread.
 	*/
 	std::uint32_t EngineDepthOf(ID3D11ShaderResourceView* a_view);
 
@@ -408,7 +408,7 @@ namespace FrameAnchors
 	* @brief The one graph resource of an image used by a graph outside the anchors, such as DCLF's epochs. Render thread.
 	* The slot keeps a_texture alive so the handle is never reused. A later id import of the same image takes the slot over.
 	*/
-	Texture ShareImage(ID3D11Texture2D* a_texture, const DxvkOrgInteropImageInfo& a_image, const org::TextureDescription& a_desc, std::string_view a_name,
+	Texture ShareImage(ID3D11Texture2D* a_texture, const NativeImageInfo& a_image, const org::TextureDescription& a_desc, std::string_view a_name,
 		const std::source_location& a_caller = std::source_location::current());
 
 	/** @brief Render owner. Whether the description being read is a stage's build key rather than a frame's.

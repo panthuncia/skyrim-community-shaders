@@ -13,7 +13,6 @@
 #include "RenderGraph/Native/RenderThread.h"
 #include "EnginePorts/Scaleform/Display.h"
 #include "EnginePorts/Scaleform/GRendererLayout.h"
-#include "EnginePorts/Scaleform/GfxTextures.h"
 #include "EnginePorts/Scaleform/Passes.h"
 #include "EnginePorts/Scaleform/UiResources.h"
 #include "EnginePorts/Scaleform/UiStream.h"

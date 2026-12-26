@@ -1,4 +1,4 @@
-// Shared pass helpers: the eye fold, DXVK image import, scene buffer registration, the latched copies pass (ORG's), frame
+// Shared pass helpers: the eye fold, image import, scene buffer registration, the latched copies pass (ORG's), frame
 // buffer declaration and the preprocessed indirect draw.
 
 #include "SceneRenderer/Render/Internal.h"
@@ -9,7 +9,7 @@
 #include "SceneRenderer/Extensions/PassContext.h"
 #include "SceneRenderer/Gpu/FrameValues.h"
 #include "SceneRenderer/Render/Passes/CommandRanges.h"
-#include "RenderGraph/DxvkImageImport.h"
+#include "RenderGraph/ImageImport.h"
 
 #include <OpenRenderGraph/Host/HostAccess.h>
 #include <Render/RenderGraph/RenderGraph.h>
@@ -30,7 +30,7 @@ namespace SceneRenderer::Draws
 		FoldCullEye(a_viewProj.data(), eye, a_out);
 	}
 
-	FrameAnchors::Texture ImportImage(rhi::Device, ID3D11Texture2D* a_texture, const DxvkOrgInteropImageInfo& a_image, org::TextureDescription a_desc,
+	FrameAnchors::Texture ImportImage(rhi::Device, ID3D11Texture2D* a_texture, const NativeImageInfo& a_image, org::TextureDescription a_desc,
 		const char* a_name)
 	{
 		// Share the image's one graph resource with every other importer, so the graph orders all uses and one tracker follows

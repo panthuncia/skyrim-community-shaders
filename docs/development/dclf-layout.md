@@ -77,7 +77,7 @@ view engine (`SceneRenderer/Render/{Main,Epochs/MainEpochs.cpp,Passes/CorePasses
 The CPU-driven pipeline (`dclf:pipeline=cpu`; dclf-architecture.md, "The CPU-driven pipeline") is Core's, in `SceneRenderer/Render/Direct/`:
 `Direct.h` is the contract its parts build against (the batches, the culled batches, the sites, the mode and the report counters);
 `Cull.cpp` the CPU cull and the frame's CPU state, `Recorder.cpp` the direct draws, `PreWork.cpp` the GPU work a site still records
-(each PassDef's `direct`), `Sites.cpp` the frame, its slots, the callbacks into DXVK's command stream, the main depth, colour and
+(each PassDef's `direct`), `Sites.cpp` the frame, its slots, the main depth, colour and
 forward sites and the per-snapshot recordings; `SiteFrame.h` their shared internals, and a file per other site: `ShadowSite.cpp`
 (the shadow views and occlusion maps; `ShadowEventCheck.cpp` checks the events of `Gpu/ShadowEvents.h`), `ViewSites.cpp` (the reflection's faces, first person), `Families.cpp` (tree LOD, grass). The snapshot builder makes the view batches (`SceneRenderer/Render/Snapshot/ViewBatches.{h,cpp}`). The call sites are the epochs' own
 (`Direct::ExecuteEpoch` in place of `RenderGraphRuntime::ExecuteEpoch`, and the commit's site call where its recording is submitted);

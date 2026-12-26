@@ -456,7 +456,7 @@ namespace RenderGraph::Engine::Native
 			uint64_t idleBytes = 0;
 		};
 
-		rhi::ResourcePtr NativeResource::Rebind(rhi::ResourcePtr a_next, const DxvkOrgInteropImageInfo& a_image)
+		rhi::ResourcePtr NativeResource::Rebind(rhi::ResourcePtr a_next, const NativeImageInfo& a_image)
 		{
 			std::lock_guard guard(graphLock);
 			image = a_image;
@@ -741,7 +741,7 @@ namespace RenderGraph::Engine::Native
 					return false;
 				}
 				record->shape.viewFormat = a_viewFormat;
-				record->resource = ::RenderGraph::ImportDxvkImage(Rhi(), record->image, a_request.name.c_str());
+				record->resource = ::RenderGraph::ImportRawImage(Rhi(), record->image, a_request.name.c_str());
 				if (!record->resource) {
 					LogHostMade("the image ORG made could not be imported for the context", a_request.name);
 					return false;
@@ -1491,9 +1491,9 @@ namespace RenderGraph::Engine::Native
 			const VkImage previous = a_record.image.image;
 			if (!current || current == previous)
 				return false;
-			DxvkOrgInteropImageInfo image = a_record.image;
+			NativeImageInfo image = a_record.image;
 			image.image = current;
-			auto import = ::RenderGraph::ImportDxvkImage(g_device->Rhi(), image, a_record.name.c_str());
+			auto import = ::RenderGraph::ImportRawImage(g_device->Rhi(), image, a_record.name.c_str());
 			if (!import) {
 				logger::error("[ORG native] {}: its texture moved, and the new image could not be imported for the context", a_record.name);
 				return false;

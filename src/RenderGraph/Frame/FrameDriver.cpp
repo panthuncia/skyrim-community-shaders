@@ -251,7 +251,7 @@ namespace RenderGraph::Frame::Driver
 			FrameAnchors::ClaimRenderOwnership();
 		RenderGraphRuntime::OnRendererBegin();
 		// The render frame's snapshot, adopted once the frame clock moved, on every thread. A frame no game update stands for
-		// publishes its own first. Both modes; guest adopts the one just published, on the same thread.
+		// publishes its own first.
 		if (const auto source = FrameOnlySource())
 			Snapshot::CaptureFrame(*source);
 		Snapshot::Adopt();
@@ -447,10 +447,9 @@ namespace RenderGraph::Frame::Driver
 			ZoneScopedN("CS.Frame.Begin.DecideKind");
 			next.kind = DecideKind(state, next.capture);
 		}
-		// In native mode the fragment sources' build points run here for a world frame, before the schedule is chosen. Guest mode
-		// keeps them in the frame. Either way they only stage builds. No anchor runs an epoch of its own. CS stage builds attach in
-		// AdoptLatest, and a source's with the fragment it adopts there, in both modes.
-		if (Engine::Native::Requested() && FrameAnchors::IsRenderOwner() &&
+		// The fragment sources' build points run here for a world frame, before the schedule is chosen. They only stage builds. No anchor runs an epoch of its own. CS stage builds attach in
+		// AdoptLatest, and a source's with the fragment it adopts there.
+		if (FrameAnchors::IsRenderOwner() &&
 			(next.kind == Kind::World || (next.kind == Kind::FrozenWorld && next.capture)))
 			Revision::FragmentFrameStart(next.frame);
 		ZoneNamedN(drawsWorldZone, "CS.Frame.Begin.FragmentsDrawWorld", true);
@@ -647,8 +646,6 @@ namespace RenderGraph::Frame::Driver
 	{
 		if (!Engine::GraphMode())
 			return "D3D11 mode";
-		if (!Engine::Native::Requested())
-			return "guest mode";
 		if (::RenderGraph::Backend::IsD3D12())
 			return "native D3D12 mode";
 		return "native Vulkan mode";

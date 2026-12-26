@@ -78,8 +78,8 @@ namespace Scheduling::TaskFramework
 					"the shared task scheduler is {}, which is older than CS needs (ABI {}.{}). Remove PinHost and PinVersion from [Election] in "
 					"Data/SKSE/Plugins/SSETaskSchedulingFramework.ini",
 					NameOf(*provider), TSF_ABI_MAJOR, TSF_ABI_MINOR));
-			// The threads outside the scheduler that run most of the time, beside the main thread: in graph mode the native render thread or
-			// guest's DXVK command-stream thread. GraphMode is set at plugin load.
+			// The threads outside the scheduler that run most of the time, beside the main thread: the render thread. GraphMode is set at
+			// plugin load.
 			made.hotThreads = RenderGraph::Engine::GraphMode() ? 1u : 0u;
 			const TSF_ClientDesc desc{
 				.size = sizeof(TSF_ClientDesc),

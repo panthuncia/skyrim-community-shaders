@@ -8,7 +8,7 @@
 #include <cstdint>
 #include <optional>
 
-struct DxvkOrgInteropTextureWrap;
+struct NativeTextureWrap;
 
 namespace RenderGraph
 {
@@ -35,7 +35,7 @@ namespace RenderGraph
 		static TextureShape Of(const D3D11_TEXTURE2D_DESC& a_desc);
 		static TextureShape Of(const D3D11_TEXTURE3D_DESC& a_desc);
 		/** @brief A wrap's texture, with no CPU access. Zero sizes, mips and samples read as one. */
-		static TextureShape Of(const DxvkOrgInteropTextureWrap& a_wrap);
+		static TextureShape Of(const NativeTextureWrap& a_wrap);
 
 		bool Is1D() const { return dimension == D3D11_RESOURCE_DIMENSION_TEXTURE1D; }
 		bool Is3D() const { return dimension == D3D11_RESOURCE_DIMENSION_TEXTURE3D; }
@@ -76,6 +76,6 @@ namespace RenderGraph
 	*/
 	rhi::ResourceDesc ImageDescOf(rhi::ContentLifetime a_lifetime, const TextureShape& a_shape, rhi::Format a_format, const char* a_name);
 
-	/** @brief What a D3D11 wrap of an image of a_shape describes (DXVK's or native's). */
-	DxvkOrgInteropTextureWrap WrapOf(const TextureShape& a_shape);
+	/** @brief What a D3D11 wrap of an image of a_shape describes. */
+	NativeTextureWrap WrapOf(const TextureShape& a_shape);
 }

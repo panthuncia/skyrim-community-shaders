@@ -3,7 +3,7 @@
 #include "RenderGraph/BufferRef.h"
 
 // The CPU-driven pipeline, an experiment beside the GPU one. Each snapshot makes per-view lists as fixed-size SoA batches.
-// They are culled on the CPU every frame, then drawn with direct draws recorded into DXVK's command buffer.
+// They are culled on the CPU every frame, then drawn with direct draws recorded into the epoch's command list.
 // This header is the contract between the batches, the cull, the recorder and the sites.
 //
 // It suspends two standing policies, only while dclf:pipeline=cpu: "DCLF owns all culling, on the GPU" and "No per-view lists".
@@ -48,7 +48,7 @@ namespace SceneRenderer::Direct
 	struct StrictGates;  // Cull.h
 
 	/**
-	 * @brief Default lanes per batch, always a multiple of 8 for the SIMD tests. Larger leaves too few jobs and DXVK's CS thread waits for them.
+	 * @brief Default lanes per batch, always a multiple of 8 for the SIMD tests. Larger leaves too few jobs and the recording thread waits for them.
 	 */
 	inline constexpr std::uint32_t kDefaultBatchLanes = 4096;
 
@@ -96,9 +96,9 @@ namespace SceneRenderer::Direct
 	/** @brief How per-frame views are recorded (dclf:cpu-record). The values are the toggle word's. 1 was Parallel and reads as Indirect. */
 	enum class RecordMode : std::uint8_t
 	{
-		// Culled in parallel. The CS thread drains the batches in the site's callback and records them in list order.
+		// Culled in parallel. The site's late pass drains the batches and records them in list order.
 		Serial = 0,
-		// Cull jobs write draws into the slot's draw buffer, and the callback records one indirect draw per pipeline run.
+		// Cull jobs write draws into the slot's draw buffer, and the late pass records one indirect draw per pipeline run.
 		// Decals, forward, refraction and first person stay direct.
 		Indirect = 2
 	};
@@ -365,7 +365,7 @@ namespace SceneRenderer::Direct
 		bool hasRuns = false;
 	};
 
-	/** @brief A site's queue of culled batches. Cull jobs push and the site's callback drains. */
+	/** @brief A site's queue of culled batches. Cull jobs push and the site's late pass drains. */
 	using CulledQueue = RenderGraph::Frame::EventQueue<const CulledBatch*, 1024>;
 
 	/** @brief One draw site per draw epoch it replaces, at the same trigger. */
@@ -396,8 +396,8 @@ namespace SceneRenderer::Direct
 	{
 		std::array<std::uint32_t, kViewTypes> batches{}, drawn{};
 		std::array<double, kViewTypes> cullUs{};
-		std::array<double, static_cast<std::size_t>(Site::kCount)> recordUs{};  // on DXVK's CS thread
-		std::uint32_t waits = 0;  // callbacks waiting for a batch not yet published
+		std::array<double, static_cast<std::size_t>(Site::kCount)> recordUs{};  // on the recording thread
+		std::uint32_t waits = 0;  // recordings waiting for a batch not yet published
 		// Slots whose pool range moved to another buffer this frame. Their draws are skipped.
 		std::uint32_t staleGeometry = 0;
 		std::uint32_t binds = 0, sameBinds = 0, pushes = 0;

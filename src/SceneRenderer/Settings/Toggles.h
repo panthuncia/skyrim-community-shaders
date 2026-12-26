@@ -38,7 +38,7 @@ namespace SceneRenderer
 		// How BuildDrawsCS filters the frame's draws: 0 off, 1 frustum, 2 frustum then the HZB.
 		std::uint8_t cullMode = 0;
 
-		// The pipeline. CPU-driven means draws culled on the CPU and recorded as direct draws into DXVK's command buffer.
+		// The pipeline. CPU-driven means draws culled on the CPU and recorded as direct draws into the epochs' command lists.
 		// Changing it changes the graph's conditions at the Begin that adopts it. dclf:pipeline=auto|gpu|cpu.
 		Pipeline pipeline = Pipeline::Auto;
 		// dclf:cpu-record: the per-frame views' Direct::RecordMode, 0 Serial, 2 Indirect. 1 was Parallel and reads as Indirect.

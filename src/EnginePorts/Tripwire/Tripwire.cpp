@@ -1,4 +1,3 @@
-#include "EnginePorts/Tripwire/GuestDevice.h"
 #include "EnginePorts/Tripwire/PluginGaps.h"
 #include "Snapshot/Holders.h"
 #include "EnginePorts/Tripwire/TripwireHandles.h"
@@ -44,7 +43,7 @@ namespace RenderGraph::Engine::Tripwire
 			return requested;
 		}
 
-		// Watch every method of guest resources, views, shaders, states and queries. Device, context and swap chain are the hot path and keep theirs.
+		// Watch every method of wrapping resources, views, shaders, states and queries.
 		bool WatchAllRequested()
 		{
 			static const bool requested = Switches::On("CS_ORG_TRIPWIRE_WATCH_ALL");
@@ -410,7 +409,7 @@ namespace RenderGraph::Engine::Tripwire
 			std::mutex lock;
 			std::vector<std::shared_ptr<const void>> owners;
 		};
-		// Never destroyed, since a guest object's tag can die after static destruction began.
+		// Never destroyed, since an object's tag can die after static destruction began.
 		Retired& GetRetired()
 		{
 			static auto* retired = new Retired;
@@ -691,19 +690,12 @@ namespace RenderGraph::Engine::Tripwire
 		}
 	}
 
-
 	namespace Detail
 	{
 		std::atomic<ID3D11Device*> pairedDevice{ nullptr };
 		std::atomic<ContextObserver> contextObserver{ nullptr };
 		std::atomic<const NativeServices*> nativeServices{ nullptr };
 		std::atomic<const MapHooks*> mapHooks{ nullptr };
-		std::atomic<GuestCopyHook> guestCopyHook{ nullptr };
-	}
-
-	void SetGuestCopyHook(GuestCopyHook a_hook)
-	{
-		Detail::guestCopyHook.store(a_hook, std::memory_order_release);
 	}
 
 	void SetContextObserver(ContextObserver a_observer)
@@ -877,10 +869,9 @@ namespace RenderGraph::Engine::Tripwire
 		if (!a_wrap)
 			return;
 		a_wrap->AddRef();
-		const bool hotPath = kind == Kind::Device || kind == Kind::DeviceContext || kind == Kind::SwapChain;
-		watchAll = WatchAllRequested() && !hotPath;
-		// The wrapped object carries the ORG resource too, since it can outlive the handle in DXVK's bindings or a getter's result.
-		if (const auto* current = state.load(std::memory_order_acquire); current && !hotPath && !Detail::CoreOf(a_wrap))
+		watchAll = WatchAllRequested();
+		// The wrapped object carries the ORG resource too, since it can outlive the handle in a getter's result.
+		if (const auto* current = state.load(std::memory_order_acquire); current && !Detail::CoreOf(a_wrap))
 			(void)AttachGraphResource(a_wrap, current->graph, current->owner, current->geometry);
 	}
 
@@ -903,7 +894,7 @@ namespace RenderGraph::Engine::Tripwire
 		void RecordSite(const HandleCore& a_core, std::uint16_t a_slot, const char* a_method, void* a_caller, bool a_forwarded, D&& a_detail)
 		{
 			auto& sites = GetSites();
-			// Native has no D3D11 behind a handle, and the guest context draws nothing itself. What fails there is a call some plugin needed.
+			// Nothing is behind the native handles. What fails there is a call some plugin needed.
 			if (!a_forwarded && !sites.selfTest && (NativeServicesInstalled() || a_core.kind == Kind::DeviceContext) && !IsGameCode(a_caller))
 				PluginGaps::Note(a_caller, InterfaceName(a_core.kind), a_method, "not supported, so it fails or returns null", a_detail());
 			std::lock_guard guard(sites.lock);
@@ -929,12 +920,6 @@ namespace RenderGraph::Engine::Tripwire
 	void HandleCore::Record(std::uint16_t a_slot, const char* a_method, void* a_caller, bool a_forwarded, std::string_view a_detail) const
 	{
 		RecordSite(*this, a_slot, a_method, a_caller, a_forwarded, [&] { return std::string(a_detail); });
-	}
-
-	void HandleCore::RecordArgument(std::uint16_t a_slot, const char* a_method, void* a_caller, const HandleCore& a_argument) const
-	{
-		RecordSite(*this, a_slot, a_method, a_caller, true,
-			[&] { return fmt::format("{} handle \"{}\" passed on", InterfaceName(a_argument.kind), a_argument.Name()); });
 	}
 
 	InputLayoutHandle::InputLayoutHandle(std::span<const D3D11_INPUT_ELEMENT_DESC> a_elements) :
@@ -1021,7 +1006,7 @@ namespace RenderGraph::Engine::Tripwire
 			const void* vtable = *static_cast<const void* const*>(a_object);
 			if (!vtable)
 				return nullptr;  // a kind with no handle yet has a null entry
-			// Every handle's vtable is in CS's image, unlike DXVK's or the engine's objects.
+			// Every handle's vtable is in CS's image, unlike other D3D11 objects.
 			const auto& image = OwnImage();
 			const auto address = reinterpret_cast<std::uintptr_t>(vtable);
 			if (address < image.begin || address >= image.end) {
@@ -1043,13 +1028,6 @@ namespace RenderGraph::Engine::Tripwire
 			return nullptr;
 		}
 
-		void NoteHandleArgument(const CallSite& a_site, const void* a_handle)
-		{
-			const auto* argument = CoreOf(a_handle);
-			if (a_site.core && argument)
-				a_site.core->RecordArgument(a_site.slot, a_site.method, a_site.caller, *argument);
-		}
-
 		bool IsDebugName(REFGUID a_guid)
 		{
 			return a_guid == Util::WKPDID_D3DDebugObjectNameT;
@@ -1069,7 +1047,7 @@ namespace RenderGraph::Engine::Tripwire
 				*a_out = nullptr;
 				return E_NOINTERFACE;
 			}
-			// Another interface escapes the handle. Always logged, and forwarded in guest mode.
+			// Another interface escapes the handle. Always logged, and forwarded to what the handle wraps.
 			a_core.Record(0, "QueryInterface", a_caller, a_core.Wrapped() != nullptr, IidText(a_riid));
 			if (a_core.Wrapped())
 				return a_core.Wrapped()->QueryInterface(a_riid, a_out);
@@ -1080,14 +1058,7 @@ namespace RenderGraph::Engine::Tripwire
 		template <class F>
 		HRESULT OnWrapped(const HandleCore& a_core, F&& a_call)
 		{
-			switch (a_core.kind) {
-			case Kind::Device:
-				return a_call(static_cast<ID3D11Device*>(a_core.Wrapped()));
-			case Kind::SwapChain:
-				return a_call(static_cast<IDXGIObject*>(a_core.Wrapped()));
-			default:
-				return a_call(static_cast<ID3D11DeviceChild*>(a_core.Wrapped()));
-			}
+			return a_call(static_cast<ID3D11DeviceChild*>(a_core.Wrapped()));
 		}
 
 		HRESULT SetPrivateData(HandleCore& a_core, std::uint16_t a_slot, REFGUID a_guid, UINT a_size, const void* a_data, void* a_caller)
@@ -1180,7 +1151,7 @@ namespace RenderGraph::Engine::Tripwire
 					*a_size = size;
 					return S_OK;
 				}
-				// In native mode a missing entry is an answer, not a tripwire, since many lookups ask every object.
+				// A missing entry is an answer, not a tripwire, since many lookups ask every object.
 				if (!IsDebugName(a_guid)) {
 					*a_size = 0;
 					return DXGI_ERROR_NOT_FOUND;
@@ -1283,7 +1254,6 @@ namespace RenderGraph::Engine::Tripwire
 		const auto* core = Detail::CoreOf(a_object);
 		return core ? core->kind : Kind::Count;
 	}
-
 
 	std::shared_ptr<const void> OwnerOf(const void* a_object)
 	{
@@ -1414,7 +1384,7 @@ namespace RenderGraph::Engine::Tripwire
 			return a_object;
 		core = Innermost(core, a_object);
 		if (!core->Wrapped()) {
-			// Native mode has no D3D11 below the handles, so the handle is the object.
+			// Native has no D3D11 below the handles, so the handle is the object.
 			if (Native::Active())
 				return a_object;
 			// D3D11 gets null rather than a native handle it would cast to its own class.
@@ -1509,17 +1479,17 @@ namespace RenderGraph::Engine::Tripwire
 	{
 		return QueryHandle::Make(std::move(a_options), a_wrap, a_desc);
 	}
-	winrt::com_ptr<ID3D11DeviceContext> CreateDeviceContext(Options a_options, ID3D11DeviceContext* a_wrap)
+	winrt::com_ptr<ID3D11DeviceContext> CreateDeviceContext(Options a_options)
 	{
-		return DeviceContextHandle::Make(std::move(a_options), a_wrap);
+		return DeviceContextHandle::Make(std::move(a_options), nullptr);
 	}
-	winrt::com_ptr<ID3D11Device> CreateDevice(Options a_options, ID3D11Device* a_wrap)
+	winrt::com_ptr<ID3D11Device> CreateDevice(Options a_options)
 	{
-		return DeviceHandle::Make(std::move(a_options), a_wrap);
+		return DeviceHandle::Make(std::move(a_options), nullptr);
 	}
-	winrt::com_ptr<IDXGISwapChain> CreateSwapChain(const DXGI_SWAP_CHAIN_DESC& a_desc, Options a_options, IDXGISwapChain* a_wrap)
+	winrt::com_ptr<IDXGISwapChain> CreateSwapChain(const DXGI_SWAP_CHAIN_DESC& a_desc, Options a_options)
 	{
-		return SwapChainHandle::Make(std::move(a_options), a_wrap, a_desc);
+		return SwapChainHandle::Make(std::move(a_options), nullptr, a_desc);
 	}
 
 	winrt::com_ptr<ID3D11Texture2D> CreateUnbackedTexture2D(const D3D11_TEXTURE2D_DESC& a_desc, Options a_options)
@@ -1591,7 +1561,7 @@ namespace RenderGraph::Engine::Tripwire
 			const HandleState* oldState = core->state.exchange(fresh, std::memory_order_acq_rel);
 			IUnknown* oldWrap = core->wrapped.exchange(next, std::memory_order_acq_rel);
 			core->unbacked.store(next == nullptr, std::memory_order_release);
-			// DXVK and the GPU may still use the old ones, so they go through ServiceRetired.
+			// The GPU may still use the old ones, so they go through ServiceRetired.
 			if (oldWrap)
 				RetireObject(std::shared_ptr<const void>(oldWrap, [](const void* a_object) { static_cast<IUnknown*>(const_cast<void*>(a_object))->Release(); }));
 			if (oldState)

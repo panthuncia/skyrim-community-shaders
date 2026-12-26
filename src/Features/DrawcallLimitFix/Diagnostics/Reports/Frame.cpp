@@ -1,6 +1,4 @@
 // The render thread's frame report, written at Present. Culling and GPU timings always, full statistics with CS_DCLF_STATS.
-// volk must come before every Vulkan header in this translation unit (DxvkSource.h includes vulkan.h).
-#include <rhi_interop_vulkan.h>
 
 #include "SceneRenderer/Observe/ReportSchedule.h"
 #include "Scene.h"
@@ -21,7 +19,6 @@
 #include "SceneRenderer/Gpu/Pipelines/DrawPipelines.h"
 #include "SceneRenderer/Gpu/GpuResources.h"
 #include "EnginePorts/Textures/GpuTextures.h"
-#include "RenderGraph/Relocation/DxvkSource.h"
 #include "RenderGraph/RenderGraphRuntime.h"
 #include "SceneRenderer/Render/IndirectDraws.h"
 #include "SceneRenderer/Render/Resources/Helpers.h"
@@ -293,16 +290,6 @@ void DCLF::Reports::Stats(std::uint32_t frame, SceneRenderer::FrameDriver::Count
 					 "{} rejected, {} resolved in {:.1f} ms (slowest {:.3f} ms)",
 			gpu.cached, gpu.rejected, gpu.resolvedTotal, gpu.resolveMsTotal, gpu.resolveMsMax, gpu.prefetchTaken, gpu.prefetchReleased, treeGpu.cached,
 			treeGpu.rejected, treeGpu.resolvedTotal, treeGpu.resolveMsTotal, treeGpu.resolveMsMax);
-		// Pinless imports and DXVK's moves of them (RenderGraph::Relocation::DxvkSource). Old storages are held until their users let them go.
-		if (RenderGraphRuntime::Get().PinlessImports()) {
-			const auto moves = RenderGraph::Relocation::DxvkSource::GetStats();
-			logger::info("[DCLF] pinless imports: {} image and {} buffer moves taken, {} old storages held, {} kept for imports in flight; {} imports told; "
-						 "textures: {} imports superseded, {} pinned (written by the GPU); buffers: {} entries moved, {} superseded before they registered "
-						 "(tree LOD's: {} moved, {} before registering)",
-				moves.images, moves.buffers, moves.storagesHeld, moves.unclaimed, moves.held, textures.superseded, textures.pinned, gpu.relocated,
-				gpu.supersededAtImport, treeGpu.relocated, treeGpu.supersededAtImport);
-			logger::info("[DCLF] superseded imports: {}", GpuTextures::Get().DescribeSuperseded());
-		}
 		// Render thread scene time per frame. The scene passes themselves are the coordinator's.
 		logger::info("[DCLF] render thread scene CPU per frame (T6b3d): Present and the frame start's requests and captures {:.3f} ms; BeforeShadowMaps' views {:.3f} "
 					 "(max {:.3f}); EarlyPrepass's posts and material serving {:.3f} (max {:.3f})",

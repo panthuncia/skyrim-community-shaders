@@ -20,12 +20,12 @@ namespace org
 * 1.6.1170, not on VR.
 *
 * Hooks the DDS loader's CreateD3DResources (SE 75724, AE 77538), which runs on loader threads with no lock, and
-* Renderer::CreateTexture2D (SE 75511, AE 77303) for DEFAULT one-mip textures. BasicRHI creates the image and DXVK wraps it
-* as the engine's D3D11 texture, uploading the contents in its own stream. So the contents are ready before first use, from
-* any thread, with no wait. When this cannot make a texture the engine's own call runs.
+* Renderer::CreateTexture2D (SE 75511, AE 77303) for DEFAULT one-mip textures. The engine gets a native handle over an ORG
+* texture, whose contents go through the graphs' upload service. So the contents are ready before first use, from any thread,
+* with no wait. When this cannot make a texture the engine's own call runs.
 *
-* Releases come from any thread. The D3D11 texture and view hold the record until DXVK destroys them, then it goes to
-* ReleaseAfterD3D11, so the image outlives every D3D11 command issued before the release.
+* Releases come from any thread. The D3D11 texture and view hold the record until they are destroyed, then it goes to
+* ReleaseAfterD3D11, so the image outlives every use of it issued before the release.
 */
 namespace RenderGraph::Engine::Textures
 {
@@ -42,12 +42,12 @@ namespace RenderGraph::Engine::Textures
 
 		/** @brief "Engine::<file>" for a file texture, "Engine::Texture2D <w>x<h>" for the others. */
 		std::string name;
-		/** @brief In the layout DXVK rests the image in. Its GetAPIResource is the image, which may move (CreateInfo::writtenOnce). */
+		/** @brief In the layout the image rests in. Its GetAPIResource is the image, which may move (CreateInfo::writtenOnce). */
 		std::shared_ptr<org::Resource> graph;
 		/** @brief A 3D texture keeps its depth in ArraySize. */
 		D3D11_RESOURCE_DIMENSION dimension = D3D11_RESOURCE_DIMENSION_UNKNOWN;
 		D3D11_TEXTURE2D_DESC desc{};
-		/** @brief The swizzle DXVK's views apply, for views made beside them. */
+		/** @brief The swizzle the D3D11 view applies, for views made beside them. */
 		std::int32_t components[4]{};
 		/** @brief Every mip and slice in its format, 0 when DirectXTex cannot size the format. */
 		std::uint64_t bytes = 0;
@@ -65,7 +65,7 @@ namespace RenderGraph::Engine::Textures
 		D3D11_SHADER_RESOURCE_VIEW_DESC srv{};
 		std::string name;
 		/**
-		 * @brief The engine fills it here and only reads it after: a texture loaded from a file. In native mode ORG may then move it to
+		 * @brief The engine fills it here and only reads it after: a texture loaded from a file. ORG may then move it to
 		 * empty its block (org::MemoryGroup::StaticTextures), so whoever keeps its image or its index follows the moves.
 		 */
 		bool writtenOnce = false;

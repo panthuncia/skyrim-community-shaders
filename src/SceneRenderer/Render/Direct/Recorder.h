@@ -35,7 +35,7 @@ namespace SceneRenderer::Direct
 {
 	using CullArena = org::services::BumpArena;
 
-	/** @brief The two fields of an object's placement row the forward sort reads, copied per frame for the sort on the CS thread. */
+	/** @brief The two fields of an object's placement row the forward sort reads, copied per frame for the sort on the pool. */
 	struct ForwardSortRow
 	{
 		float forwardSort[4];  // BindlessPlacement::forwardSort

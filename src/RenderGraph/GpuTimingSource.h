@@ -8,7 +8,7 @@
 #include <vector>
 
 /**
- * @brief GPU timings from the render graph's own timestamp queries, with no D3D11 query and no DXVK export.
+ * @brief GPU timings from the render graph's own timestamp queries, with no D3D11 query.
  *
  * CS_GPU_TIMERS=graph makes the profiler and event timers read GPU time from the graph only. D3D11 ranges then have no GPU time.
  * Native mode always reads the graph. Kept recordings are timed per list by default, or per pass with

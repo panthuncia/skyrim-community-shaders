@@ -247,13 +247,12 @@ namespace RenderGraph::Frame::Vars
 	* only with the display size or the upscaler's method or quality, so textures whose content is render-sized are sized by it.
 	*/
 	constexpr Var<Extent2D> RenderSize() { return Detail::TableVar<Extent2D>("RenderSize"); }
-	/** @brief The render size over the display size per axis. Derived. Constants only. Guest and D3D11 address their world by it. */
+	/** @brief The render size over the display size per axis. Derived. Constants only. */
 	constexpr Var<Ratios> RenderScale() { return Detail::TableVar<Ratios>("RenderScale"); }
 
 	/**
 	* @brief Any thread, once native mode is known. Whether the world draws into render-sized screen targets and addresses all of
-	* them (ratios of 1), so only the targets after the upscale are display-sized: native mode. Guest mode's targets are DXVK's,
-	* display-sized, and its world addresses their top-left part with the upscaler's ratios.
+	* them (ratios of 1), so only the targets after the upscale are display-sized.
 	*/
 	bool WorldAtRender();
 

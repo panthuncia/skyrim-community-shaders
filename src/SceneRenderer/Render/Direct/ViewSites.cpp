@@ -111,7 +111,7 @@ namespace SceneRenderer::Direct::detail
 			std::shared_ptr<HostedView> firstPerson;
 		};
 
-		/** @brief The depth run's hosted views, read by its callback. */
+		/** @brief The depth run's hosted views, read by its late pass. */
 		struct HostedRun
 		{
 			std::vector<std::shared_ptr<HostedView>> views;
@@ -297,27 +297,26 @@ namespace SceneRenderer::Direct::detail
 		}
 
 		/** @brief A face's tree LOD, drawn in its own rendering after the face's draws with colour and depth loaded. */
-		void RecordFaceFamilies(SiteOut& a_out, SiteRun& a_run, const HostedView& a_view, const HostedFace& a_face, rhi::PassBeginInfo a_begin)
+		void RecordFaceFamilies(rhi::CommandList& a_list, SiteRun& a_run, const HostedView& a_view, const HostedFace& a_face, rhi::PassBeginInfo a_begin)
 		{
 			static const std::shared_ptr<const void> kNothing;  // the face's pipeline is the shape's
 			const auto drawn = [&](const HostedFaceDraw& a_draw) { return a_draw.face == a_face.face && a_draw.list.valid() && a_draw.pipeline.valid(); };
 			if (std::none_of(a_view.families.begin(), a_view.families.end(), drawn))
 				return;
 			auto& slot = *a_run.slot;
-			auto& list = a_out.Inline();
-			Barrier(list, kAttachments);
-			list.BeginPass(a_begin);
-			RecordContext context{ list, *slot.set, a_view.type, a_face.face, a_run.site, false, a_face.bindings, &slot.counters };
+			Barrier(a_list, kAttachments);
+			a_list.BeginPass(a_begin);
+			RecordContext context{ a_list, *slot.set, a_view.type, a_face.face, a_run.site, false, a_face.bindings, &slot.counters };
 			if (BeginList(context))
 				for (const auto& draw : a_view.families)
 					if (drawn(draw) && draw.family < Extensions::kDrawFamilies)
 						if (const auto& faces = Extensions::DrawFamilies()[draw.family].contribution.faces; faces.record)
-							faces.record({ list, Api::DrawFamilyPass::Face, kNothing, draw.row, draw.list, draw.pipeline, draw.signature });
-			list.EndPass();
+							faces.record({ a_list, Api::DrawFamilyPass::Face, kNothing, draw.row, draw.list, draw.pipeline, draw.signature });
+			a_list.EndPass();
 		}
 
 		/** @brief A set's faces. Each draws into its loaded target slice with the faces' depth cleared, then its tree LOD. */
-		void RecordFaces(SiteOut& a_out, SiteRun& a_run, HostedView& a_view)
+		void RecordFaces(rhi::CommandList& a_list, SiteRun& a_run, HostedView& a_view)
 		{
 			const auto& shape = *a_view.shape;
 			const auto& targets = *a_view.targets;
@@ -334,7 +333,7 @@ namespace SceneRenderer::Direct::detail
 				depthBarrier.beforeLayout = rhi::ResourceLayout::Undefined;
 				depthBarrier.afterLayout = rhi::ResourceLayout::DepthReadWrite;
 				depthBarrier.discard = true;
-				a_out.Inline().Barriers(rhi::BarrierBatch{ { &depthBarrier, 1 }, {}, {} });
+				a_list.Barriers(rhi::BarrierBatch{ { &depthBarrier, 1 }, {}, {} });
 				rhi::ColorAttachment colour{};
 				colour.rtv = targets.colours[face.face];
 				colour.loadOp = rhi::LoadOp::Load;
@@ -355,21 +354,21 @@ namespace SceneRenderer::Direct::detail
 				begin.minDepth = 0.0f;
 				begin.maxDepth = shape.depthRange;
 				begin.debugName = "DCLF direct view face";
-				RecordViewPass(a_out, a_run, *face.site, begin, face.bindings);
+				RecordViewPass(a_list, a_run, *face.site, begin, face.bindings);
 				depth.depthLoad = rhi::LoadOp::Load;
 				begin.debugName = "DCLF direct view face trees";
-				RecordFaceFamilies(a_out, a_run, a_view, face, begin);
+				RecordFaceFamilies(a_list, a_run, a_view, face, begin);
 			}
 		}
 
 		/** @brief First-person depth: Z-prepass depth pipelines into the main depth, after main depth and the families. */
-		void RecordFirstPersonDepth(SiteOut& a_out, SiteRun& a_run, HostedView& a_view)
+		void RecordFirstPersonDepth(rhi::CommandList& a_list, SiteRun& a_run, HostedView& a_view)
 		{
 			if (a_view.faces.empty() || !a_view.faces.front().site)
 				return;
 			auto& face = a_view.faces.front();
 			const auto& shape = *a_view.shape;
-			Barrier(a_out.Inline(), kAttachments);
+			Barrier(a_list, kAttachments);
 			rhi::DepthAttachment depth{};
 			depth.dsv = a_view.main->depth;
 			depth.depthLoad = rhi::LoadOp::Load;
@@ -383,7 +382,7 @@ namespace SceneRenderer::Direct::detail
 			begin.minDepth = 0.0f;
 			begin.maxDepth = shape.depthRange;
 			begin.debugName = "DCLF direct first-person depth";
-			RecordViewPass(a_out, a_run, *face.site, begin, face.bindings);
+			RecordViewPass(a_list, a_run, *face.site, begin, face.bindings);
 		}
 	}
 
@@ -408,7 +407,7 @@ namespace SceneRenderer::Direct::detail
 		a_depth.viewState = std::move(run);
 	}
 
-	void RecordHostedDepthViews(SiteOut& a_out, SiteRun& a_run)
+	void RecordHostedDepthViews(rhi::CommandList& a_list, SiteRun& a_run)
 	{
 		const auto* run = static_cast<const HostedRun*>(a_run.viewState.get());
 		if (!run)
@@ -418,16 +417,16 @@ namespace SceneRenderer::Direct::detail
 			if (!view->valid)
 				continue;
 			if (!view->depthPass)
-				RecordFaces(a_out, a_run, *view);
+				RecordFaces(a_list, a_run, *view);
 			else
-				RecordFirstPersonDepth(a_out, a_run, *view);
+				RecordFirstPersonDepth(a_list, a_run, *view);
 		}
 	}
 
 	namespace
 	{
 		/** @brief First person's refraction draws, over the world's normals or, where it drew none, over cleared ones. */
-		void RecordFirstPersonRefraction(SiteOut& a_out, FrameSlot& a_slot, FirstPersonRun& a_run, const SiteImages* a_images, rhi::DescriptorSlot a_depth,
+		void RecordFirstPersonRefraction(rhi::CommandList& a_list, FrameSlot& a_slot, FirstPersonRun& a_run, const SiteImages* a_images, rhi::DescriptorSlot a_depth,
 			std::span<const CulledBatch* const> a_batches)
 		{
 			const auto& main = *a_run.view->main;
@@ -435,18 +434,17 @@ namespace SceneRenderer::Direct::detail
 			// The pass declares the normals after the forward targets.
 			const SiteImages::Image target = a_images && a_images->colours.size() > Draws::kForwardTargets ? a_images->colours[Draws::kForwardTargets] :
 			                                                                                                 SiteImages::Image{ main.refraction, main.refractionResource };
-			auto& list = a_out.Inline();
 			// In the world's depth range: the engine puts it back before these draws.
-			BeginRefractionNormals(list, target, a_depth, shape.width, shape.height, 0.0f, 1.0f, a_run.clearsRefraction, "DCLF direct first-person refraction normals");
+			BeginRefractionNormals(a_list, target, a_depth, shape.width, shape.height, 0.0f, 1.0f, a_run.clearsRefraction, "DCLF direct first-person refraction normals");
 			TakeSortRows(a_slot, a_run.refraction);
-			RecordContext context{ list, *a_slot.set, ViewType::Refraction, 0, Site::FirstPerson, false, a_run.refraction, &a_slot.counters };
+			RecordContext context{ a_list, *a_slot.set, ViewType::Refraction, 0, Site::FirstPerson, false, a_run.refraction, &a_slot.counters };
 			if (BeginList(context))
 				RecordForward(context, a_batches);
-			list.EndPass();
+			a_list.EndPass();
 		}
 	}
 
-	void RecordFirstPersonSite(SiteOut& a_out, SiteRun& a_run, const SiteImages* a_images, SitePart a_part)
+	void RecordFirstPersonSite(rhi::CommandList& a_list, SiteRun& a_run, const SiteImages* a_images, SitePart a_part)
 	{
 		auto* run = static_cast<FirstPersonRun*>(a_run.viewState.get());
 		if (!run || !run->view || !run->view->valid)
@@ -460,9 +458,8 @@ namespace SceneRenderer::Direct::detail
 		const bool noForward = forwardPart && slot.ownsEpochs && shape.forwardRanges.empty();
 		if (noForward && !run->drawsRefraction)
 			return;
-		// The depth site's callback already drained every first-person batch on this thread.
+		// The depth site's recording already drained every first-person batch.
 		const auto batches = AwaitAll(a_run, *view.faces.front().site);
-		auto& list = a_out.Inline();
 		// The two parts may record on different threads, so each resolves its attachments here and leaves the view as it is.
 		const std::uint32_t count = forwardPart ? Draws::kForwardTargets : 2u;
 		std::array<rhi::ColorAttachment, Draws::kColorTargets> colours{};
@@ -477,7 +474,7 @@ namespace SceneRenderer::Direct::detail
 		rhi::DepthAttachment depth{};
 		depth.dsv = a_images && !a_images->depths.empty() ? a_images->depths.front().view : view.targets->dsv;
 		if (noForward)
-			return RecordFirstPersonRefraction(a_out, slot, *run, a_images, depth.dsv, batches);
+			return RecordFirstPersonRefraction(a_list, slot, *run, a_images, depth.dsv, batches);
 		depth.depthLoad = rhi::LoadOp::Load;
 		depth.depthStore = rhi::StoreOp::Store;
 		depth.stencilLoad = rhi::LoadOp::Load;
@@ -490,26 +487,26 @@ namespace SceneRenderer::Direct::detail
 		begin.minDepth = 0.0f;
 		begin.maxDepth = shape.depthRange;
 		begin.debugName = forwardPart ? "DCLF direct first-person forward" : "DCLF direct first person";
-		Barrier(list, kAttachments);
-		list.BeginPass(begin);
+		Barrier(a_list, kAttachments);
+		a_list.BeginPass(begin);
 		if (forwardPart) {
 			// Forward lanes with the main set's pipelines, farthest first.
 			TakeSortRows(slot, run->forward);
-			RecordContext context{ list, *slot.set, run->view->type, 0, Site::FirstPerson, false, run->forward, &slot.counters };
+			RecordContext context{ a_list, *slot.set, run->view->type, 0, Site::FirstPerson, false, run->forward, &slot.counters };
 			if (BeginList(context))
 				RecordForward(context, batches);
 		} else {
 			// Each lane's first-person forward pipeline into kMAIN and the motion vectors, tested against kPOST_ZPREPASS_COPY.
-			RecordContext context{ list, *slot.set, run->view->type, 0, Site::FirstPerson, false, run->colour, &slot.counters };
+			RecordContext context{ a_list, *slot.set, run->view->type, 0, Site::FirstPerson, false, run->colour, &slot.counters };
 			context.mainTargets = false;  // kMAIN and the motion vectors only
 			if (BeginList(context))
 				for (const auto* batch : batches)
 					if (batch->count)
 						RecordBatch(context, *batch);
 		}
-		list.EndPass();
+		a_list.EndPass();
 		if (forwardPart && run->drawsRefraction)
-			RecordFirstPersonRefraction(a_out, slot, *run, a_images, depth.dsv, batches);
+			RecordFirstPersonRefraction(a_list, slot, *run, a_images, depth.dsv, batches);
 	}
 }
 
@@ -549,7 +546,6 @@ namespace SceneRenderer::Direct
 			return false;
 		const auto& face = view->faces.front();
 		auto& run = NewBareRun(*slot, Site::FirstPerson);
-		// The callback binds the run's own heaps in DXVK's buffer.
 		run.bindings.resourceHeap = face.bindings.resourceHeap;
 		run.bindings.samplerHeap = face.bindings.samplerHeap;
 		auto state = std::make_shared<FirstPersonRun>();
@@ -568,7 +564,7 @@ namespace SceneRenderer::Direct
 								 });
 		if (state->drawsRefraction)
 			state->clearsRefraction = !std::exchange(slot->refractionBegun, true);
-		// Its view is the depth site's, for the drawn counts and the callback's drain.
+		// Its view is the depth site's, for the drawn counts and the late pass's drain.
 		run.views.push_back(face.site);
 		run.viewState = std::move(state);
 		// In a GPU-driven frame the graph draws the buckets, and the run is only the forward part.

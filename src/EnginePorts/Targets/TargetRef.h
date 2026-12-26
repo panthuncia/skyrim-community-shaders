@@ -111,8 +111,8 @@ namespace RenderGraph::Engine::Targets
 	};
 
 	/**
-	* @brief a_recorded with the world's screen targets at a_render's size in native mode with the world at the render size
-	* (Frame::Vars::WorldAtRender), as the engine's own sizes would be at a screen of that size. The rest, and every target in guest mode, keep
+	* @brief a_recorded with the world's screen targets at a_render's size with the world at the render size
+	* (Frame::Vars::WorldAtRender), as the engine's own sizes would be at a screen of that size. The rest keep
 	* their recorded display-sized shapes. Any thread.
 	*/
 	ShapeTable WorldShapes(const ShapeTable& a_recorded, std::array<std::uint32_t, 2> a_display, std::array<std::uint32_t, 2> a_render);
@@ -133,7 +133,7 @@ namespace RenderGraph::Engine::Targets
 	/**
 	* @brief Which engine target a field handle is. Any thread: the map is filled once when the handles are installed and never
 	* changes after. Empty for anything that is not a field handle of a target the set made: an engine-owned target, a loaded
-	* texture, a DXVK object (pass the handle, never an unwrapped one), or before the handles exist.
+	* texture, an unwrapped object (pass the handle), or before the handles exist.
 	*/
 	std::optional<TargetRef> Identify(const ID3D11View* a_view);
 	std::optional<TargetRef> Identify(const ID3D11Resource* a_resource);

@@ -44,7 +44,7 @@
 #include "SceneRenderer/Shading/VertexInput.h"
 #include "Deferred.h"
 #include "RenderGraph/ComputeProgram.h"
-#include "RenderGraph/DxvkOrgInterop.h"
+#include "RenderGraph/Native/NativeInterop.h"
 #include "RenderGraph/RenderGraphRuntime.h"
 #include "ShaderCache.h"
 #include "State.h"

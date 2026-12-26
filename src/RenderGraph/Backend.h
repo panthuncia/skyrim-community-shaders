@@ -9,8 +9,7 @@
 /**
  * @brief Which BasicRHI backend the render graph runs on.
  *
- * CS_ORG_NATIVE_BACKEND picks "vulkan" (the default) or "d3d12" (Mode.h checks it). D3D12 runs only in native mode, since DXVK
- * gives no D3D12 device to share. Native mode's device creation calls SetActive.
+ * CS_ORG_NATIVE_BACKEND picks "vulkan" (the default) or "d3d12" (Mode.h checks it). Native device creation calls SetActive.
  */
 namespace RenderGraph::Backend
 {

@@ -1,20 +1,18 @@
 #include "EnginePorts/Tripwire/ForeignDraws.h"
 
-#include "Features/HDRDisplay.h"
 #include "Globals.h"
 #include "RenderGraph/Backend.h"
 #include "RenderGraph/Native/Native.h"
 #include "EnginePorts/Targets/EngineTargets.h"
+#include "EnginePorts/Tripwire/EngineDevice.h"
 #include "EnginePorts/Tripwire/ForeignDraws/EngineMirrors.h"
 #include "EnginePorts/Tripwire/ForeignDraws/Readbacks.h"
 #include "EnginePorts/Tripwire/ForeignDraws/SideDevice.h"
 #include "EnginePorts/Tripwire/ForeignDraws/SideObjects.h"
-#include "EnginePorts/Tripwire/GuestDevice.h"
 #include "EnginePorts/Tripwire/TripwireHandles.h"
 #include "RenderGraph/Async/Lanes.h"
 #include "RenderGraph/FrameClock.h"
 #include "RenderGraph/ImGuiBasicRHI.h"
-#include "RenderGraph/Mode.h"
 #include "RenderGraph/ShaderBindings.h"
 #include "State.h"
 
@@ -55,7 +53,7 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 		constexpr std::size_t kCallBytes = 256;        // and a call recorded in one
 
 		/**
-		 * @brief A list cut from a thread's open list, with the mirrors it reads and the watched textures it writes. In native mode a
+		 * @brief A list cut from a thread's open list, with the mirrors it reads and the watched textures it writes. A
 		 * thread's frame is a sequence of these, cut where its draws change between the overlay and the plugin's own resources.
 		 */
 		struct Piece
@@ -95,7 +93,7 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 			std::array<float, 4> blendFactor{ 1.0f, 1.0f, 1.0f, 1.0f };
 			UINT sampleMask = 0xffffffffu;
 			bool onOverlay = true;  // render target 0 is the overlay
-			// Native mode: what a draw writes with the targets bound now, and what the open list holds, as Piece names it.
+			// What a draw writes with the targets bound now, and what the open list holds, as Piece names it.
 			bool overlayTarget = true;
 			bool ownTarget = false;
 			bool ownViews = false;  // unordered access views bound with the targets
@@ -139,20 +137,10 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 			bool tried = false;
 			winrt::com_ptr<ID3D11VertexShader> vs;
 			winrt::com_ptr<ID3D11PixelShader> ps;
-			winrt::com_ptr<ID3D11BlendState> blend;
 			winrt::com_ptr<ID3D11DepthStencilState> depth;
 			winrt::com_ptr<ID3D11RasterizerState> raster;
 			winrt::com_ptr<ID3D11Buffer> constants;
-			winrt::com_ptr<ID3D11DeviceContext> context;  // the presenting thread's, for the composite's own list
-		};
-
-		/** @brief Guest mode's texture for one UI layer, written at the present, read by the next frames' displays. */
-		struct GuestLayer
-		{
-			winrt::com_ptr<ID3D11Texture2D> texture;
-			winrt::com_ptr<ID3D11ShaderResourceView> srv;
-			UINT width = 0, height = 0;
-			bool written = false;  // holds a run of its layer's list
+			winrt::com_ptr<ID3D11DeviceContext> context;  // the presenting thread's, for the copy's own list
 		};
 
 		struct State
@@ -161,8 +149,6 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 			std::vector<std::shared_ptr<ThreadRecord>> threads;
 			Overlay overlay;
 			Composer composer;
-			std::mutex guestLayersLock;
-			std::array<GuestLayer, kMaxUiLayers> guestLayers;
 		};
 
 		State& GetState()
@@ -307,7 +293,7 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 		}
 
 		/**
-		 * @brief Native mode's D3D11 device for other plugins (SideDevice.h), made on first use for the native backend. Null when
+		 * @brief The D3D11 device for other plugins (SideDevice.h), made on first use for the native backend. Null when
 		 * it cannot be made, logged once. Any thread.
 		 */
 		SideDevice::Backend* Side()
@@ -322,12 +308,6 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 			return s_side.get();
 		}
 
-		/** @brief Whether this is native mode, where the side device takes other plugins' D3D11 work. */
-		bool NativeSide()
-		{
-			return Native::Requested();
-		}
-
 		ID3D11Device* SideDeviceOrNull()
 		{
 			const auto* side = Side();
@@ -340,34 +320,16 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 			return side ? side->immediate.get() : nullptr;
 		}
 
-		/** @brief The device lists and the overlay are made on: DXVK's own in guest mode, the side device in native mode. */
-		ID3D11Device* Device()
-		{
-			return ::RenderGraph::Mode::Guest() ? globals::d3d::device : SideDeviceOrNull();
-		}
-
-		/** @brief The immediate context lists run on. */
-		ID3D11DeviceContext* Immediate()
-		{
-			return ::RenderGraph::Mode::Guest() ? globals::d3d::context : SideImmediateOrNull();
-		}
-
 		bool Enabled()
 		{
-			// Settled once the guest context or the native device exists: no foreign call reaches a handle before it.
+			// Settled once the engine's handles or the native device exist: no foreign call reaches a handle before that.
 			static std::atomic<int> s_enabled{ -1 };
 			const int known = s_enabled.load(std::memory_order_acquire);
 			if (known >= 0)
 				return known == 1;
-			if (!GuestContextInstalled() && !Native::Active())
+			if (!EngineContextInstalled() && !Native::Active())
 				return false;
-			bool on = false;
-			if (!Switches::Off("CS_FOREIGN_DRAWS")) {
-				if (::RenderGraph::Mode::Guest())
-					on = globals::d3d::device != nullptr;
-				else if (NativeSide())
-					on = Side() != nullptr;
-			}
+			const bool on = !Switches::Off("CS_FOREIGN_DRAWS") && Side();
 			s_enabled.store(on ? 1 : 0, std::memory_order_release);
 			logger::info("[ORG] foreign draws: {}", on ? "other plugins' draws on the engine's context go to deferred contexts and are composited at the present" :
 			                                              "off; other plugins' draws on the engine's context are dropped");
@@ -489,7 +451,7 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 		 */
 		void NoteListWriteOf(ID3D11Resource* a_resource)
 		{
-			if (!a_resource || !t_record || !NativeSide())
+			if (!a_resource || !t_record)
 				return;
 			if (std::ranges::find(t_record->writes, a_resource) == t_record->writes.end())
 				t_record->writes.push_back(a_resource);
@@ -698,8 +660,8 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 			winrt::com_ptr<ID3D11Texture2D> texture;
 			winrt::com_ptr<ID3D11RenderTargetView> rtv;
 			winrt::com_ptr<ID3D11ShaderResourceView> srv;
-			if (FAILED(Device()->CreateTexture2D(&desc, nullptr, texture.put())) || FAILED(Device()->CreateRenderTargetView(texture.get(), nullptr, rtv.put())) ||
-				FAILED(Device()->CreateShaderResourceView(texture.get(), nullptr, srv.put()))) {
+			if (FAILED(SideDeviceOrNull()->CreateTexture2D(&desc, nullptr, texture.put())) || FAILED(SideDeviceOrNull()->CreateRenderTargetView(texture.get(), nullptr, rtv.put())) ||
+				FAILED(SideDeviceOrNull()->CreateShaderResourceView(texture.get(), nullptr, srv.put()))) {
 				logger::warn("[ORG] foreign draws: the {}x{} overlay target could not be made", a_width, a_height);
 				return false;
 			}
@@ -722,15 +684,14 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 		}
 
 		/**
-		 * @brief The overlay's render target view, at the swap chain's size. Null when it cannot be made. In native mode a resize
-		 * remakes the overlay here; guest mode's composite does it from the back buffer it draws on. Lists recorded before keep the
-		 * old texture alive and draw on it, so what they draw is not shown.
+		 * @brief The overlay's render target view, at the swap chain's size. Null when it cannot be made. A resize remakes
+		 * the overlay here. Lists recorded before keep the old texture alive and draw on it, so what they draw is not shown.
 		 */
 		winrt::com_ptr<ID3D11RenderTargetView> OverlayTarget(D3D11_VIEWPORT& a_viewport)
 		{
 			auto& overlay = GetState().overlay;
 			std::lock_guard guard(overlay.lock);
-			if ((!overlay.rtv || NativeSide()) && globals::d3d::swapChain) {
+			if (globals::d3d::swapChain) {
 				DXGI_SWAP_CHAIN_DESC desc{};
 				if (SUCCEEDED(globals::d3d::swapChain->GetDesc(&desc)))
 					EnsureOverlay(overlay, desc.BufferDesc.Width, desc.BufferDesc.Height);
@@ -778,7 +739,7 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 				target.BlendOpAlpha = D3D11_BLEND_OP_ADD;
 				target.RenderTargetWriteMask |= D3D11_COLOR_WRITE_ENABLE_ALPHA;
 				winrt::com_ptr<ID3D11BlendState> state;
-				if (SUCCEEDED(Device()->CreateBlendState(&desc, state.put())))
+				if (SUCCEEDED(SideDeviceOrNull()->CreateBlendState(&desc, state.put())))
 					made = std::move(state);
 			}
 			s_made.emplace_back(a_blend, made);
@@ -812,9 +773,6 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 			a_out.once = std::exchange(a_record.once, false);
 			a_out.overlay = std::exchange(a_record.overlay, false);
 			a_out.keep = std::exchange(a_record.keep, false);
-			if (!NativeSide())
-				// Guest mode has one piece per list, which runs again as it is and always runs when it was replaced.
-				a_out.overlay = a_out.keep = true;
 			if (a_out.once) {
 				a_record.onceWaiting->fetch_add(1, std::memory_order_acq_rel);
 				a_out.waiting = std::shared_ptr<void>(static_cast<void*>(nullptr), [count = a_record.onceWaiting](void*) { count->fetch_sub(1, std::memory_order_acq_rel); });
@@ -851,7 +809,7 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 		}
 
 		/**
-		 * @brief Native mode, before a call that writes the plugin's own resources (a_once) or the overlay (a_overlay) goes into the open
+		 * @brief Before a call that writes the plugin's own resources (a_once) or the overlay (a_overlay) goes into the open
 		 * list. A list that holds the other kind ends first, so each piece can follow its own rule. With a map open it can't end, and
 		 * the one piece is then of both kinds.
 		 */
@@ -897,7 +855,7 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 			if (t_record)
 				return t_record->context ? t_record.get() : nullptr;
 			auto record = std::make_shared<ThreadRecord>();
-			if (FAILED(Device()->CreateDeferredContext(0, record->context.put())) || !record->context) {
+			if (FAILED(SideDeviceOrNull()->CreateDeferredContext(0, record->context.put())) || !record->context) {
 				logger::warn("[ORG] foreign draws: thread {} has no deferred context; its draws are dropped", ::GetCurrentThreadId());
 				record->context = nullptr;
 			} else {
@@ -964,40 +922,23 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 			if (a_composer.tried)
 				return a_composer.ps != nullptr;
 			a_composer.tried = true;
-			// The overlay holds premultiplied colour (ImGui's blend writes colour times alpha and alpha over cleared black). Mode 0: an
-			// SDR back buffer takes it as it is. Mode 1: HDR10, the sRGB colour linearised, scaled to the UI's nits, BT.709 to BT.2020,
-			// PQ encoded. Mode 2: scRGB, linear with 1.0 at 80 nits. Blended over the back buffer with ONE / INV_SRC_ALPHA. Mode 3: native
-			// mode's copy for CS's ImGui pass, straight alpha (colour divided by alpha), written without blending: ImGui's SRC_ALPHA /
-			// INV_SRC_ALPHA blend then gives back the premultiplied result.
+			// The overlay holds premultiplied colour (ImGui's blend writes colour times alpha and alpha over cleared black). A UI layer's
+			// texture takes it as it is. The top overlay's, for CS's ImGui pass, takes straight alpha (colour divided by alpha): ImGui's
+			// SRC_ALPHA / INV_SRC_ALPHA blend then gives back the premultiplied result.
 			static constexpr std::string_view kSource = R"(
 Texture2D<float4> Overlay : register(t0);
-cbuffer Constants : register(b0) { uint Mode; float Nits; float2 Padding; };
+cbuffer Constants : register(b0) { uint StraightAlpha; };
 float4 VSMain(uint id : SV_VertexID) : SV_Position
 {
 	float2 uv = float2((id << 1) & 2, id & 2);
 	return float4(uv * float2(2.0, -2.0) + float2(-1.0, 1.0), 0.0, 1.0);
 }
-float3 SrgbToLinear(float3 c) { return c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4); }
-float3 Pq(float3 nits)
-{
-	float3 y = pow(saturate(nits / 10000.0), 0.1593017578125);
-	return pow((0.8359375 + 18.8515625 * y) / (1.0 + 18.6875 * y), 78.84375);
-}
 float4 PSMain(float4 pos : SV_Position) : SV_Target
 {
 	float4 c = Overlay.Load(int3(pos.xy, 0));
-	if (Mode == 0)
+	if (StraightAlpha == 0)
 		return c;
-	float a = c.a;
-	float3 straight = a > 0.0 ? c.rgb / a : 0.0;
-	if (Mode == 3)
-		return float4(saturate(straight), a);
-	float3 nits = SrgbToLinear(saturate(straight)) * Nits;
-	if (Mode == 1) {
-		const float3x3 toBt2020 = { 0.6274, 0.3293, 0.0433, 0.0691, 0.9195, 0.0114, 0.0164, 0.0880, 0.8956 };
-		return float4(Pq(mul(toBt2020, nits)) * a, a);
-	}
-	return float4(nits / 80.0 * a, a);
+	return float4(c.a > 0.0 ? saturate(c.rgb / c.a) : 0.0, c.a);
 }
 )";
 			winrt::com_ptr<ID3DBlob> vsBlob, psBlob, errors;
@@ -1007,16 +948,7 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
 					errors ? std::string_view(static_cast<const char*>(errors->GetBufferPointer()), errors->GetBufferSize()) : std::string_view("no message"));
 				return false;
 			}
-			auto* device = Device();
-			D3D11_BLEND_DESC blend{};
-			blend.RenderTarget[0].BlendEnable = TRUE;
-			blend.RenderTarget[0].SrcBlend = D3D11_BLEND_ONE;
-			blend.RenderTarget[0].DestBlend = D3D11_BLEND_INV_SRC_ALPHA;
-			blend.RenderTarget[0].BlendOp = D3D11_BLEND_OP_ADD;
-			blend.RenderTarget[0].SrcBlendAlpha = D3D11_BLEND_ONE;
-			blend.RenderTarget[0].DestBlendAlpha = D3D11_BLEND_INV_SRC_ALPHA;
-			blend.RenderTarget[0].BlendOpAlpha = D3D11_BLEND_OP_ADD;
-			blend.RenderTarget[0].RenderTargetWriteMask = D3D11_COLOR_WRITE_ENABLE_RED | D3D11_COLOR_WRITE_ENABLE_GREEN | D3D11_COLOR_WRITE_ENABLE_BLUE;
+			auto* device = SideDeviceOrNull();
 			D3D11_DEPTH_STENCIL_DESC depth{};
 			depth.DepthEnable = FALSE;
 			depth.DepthWriteMask = D3D11_DEPTH_WRITE_MASK_ZERO;
@@ -1031,7 +963,7 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
 			constants.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
 			if (FAILED(device->CreateVertexShader(vsBlob->GetBufferPointer(), vsBlob->GetBufferSize(), nullptr, a_composer.vs.put())) ||
 				FAILED(device->CreatePixelShader(psBlob->GetBufferPointer(), psBlob->GetBufferSize(), nullptr, a_composer.ps.put())) ||
-				FAILED(device->CreateBlendState(&blend, a_composer.blend.put())) || FAILED(device->CreateDepthStencilState(&depth, a_composer.depth.put())) ||
+				FAILED(device->CreateDepthStencilState(&depth, a_composer.depth.put())) ||
 				FAILED(device->CreateRasterizerState(&raster, a_composer.raster.put())) || FAILED(device->CreateBuffer(&constants, nullptr, a_composer.constants.put())) ||
 				FAILED(device->CreateDeferredContext(0, a_composer.context.put()))) {
 				logger::warn("[ORG] foreign draws: the composite's objects could not be made; other plugins' overlays are not shown");
@@ -1040,7 +972,6 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
 			}
 			Util::SetResourceName(a_composer.vs.get(), "ForeignDraws::Composite VS");
 			Util::SetResourceName(a_composer.ps.get(), "ForeignDraws::Composite PS");
-			Util::SetResourceName(a_composer.blend.get(), "ForeignDraws::Composite Blend");
 			Util::SetResourceName(a_composer.depth.get(), "ForeignDraws::Composite Depth");
 			Util::SetResourceName(a_composer.raster.get(), "ForeignDraws::Composite Raster");
 			Util::SetResourceName(a_composer.constants.get(), "ForeignDraws::Composite Constants");
@@ -1089,10 +1020,8 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
 		}
 	}
 
-	ID3D11DeviceContext* Reader(const void* a_caller, bool a_inGuest)
+	ID3D11DeviceContext* Reader(const void* a_caller)
 	{
-		if (!a_inGuest && !NativeSide())
-			return nullptr;
 		auto* const record = RecordFor(a_caller);
 		return record ? record->context.get() : nullptr;
 	}
@@ -1103,12 +1032,6 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
 		if (!record)
 			return nullptr;
 		record->touched = true;
-		if (!NativeSide()) {
-			// Guest mode runs compute with the draws at the present.
-			record->drew |= a_draws || a_dispatches;
-			record->dispatched |= a_dispatches;
-			return record->context.get();
-		}
 		if (a_draws) {
 			const bool own = record->ownTarget || record->ownViews || record->streamOutput;
 			NoteWork(*record, own, record->overlayTarget || !own);
@@ -1124,7 +1047,7 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
 	void RunCompute()
 	{
 		auto* record = t_record.get();
-		if (!record || !record->dispatched || !record->context || !NativeSide())
+		if (!record || !record->dispatched || !record->context)
 			return;
 		// A list with draws or recorded copies runs at the present, and so does compute after work that still waits for one. A list cannot
 		// end with a map open, nor run now while it reads engine textures through mirrors, which only the present refreshes.
@@ -1283,13 +1206,12 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
 				}
 			}
 			ID3D11DepthStencilView* depth = a_depth;
-			if (a_depth && NativeSide()) {
+			if (a_depth) {
 				EngineMirrors::MirrorPtr used = IsHandle(a_depth) ? nullptr : EngineMirrors::UsedBy(a_depth);
 				if (IsHandle(a_depth))
 					depth = Side() ? EngineMirrors::DepthStencil(*Side(), a_depth, used) : nullptr;
 				UseMirror(t_record.get(), used);
-			} else if (a_depth && IsHandle(a_depth))
-				depth = nullptr;
+			}
 			a_out.depth = depth;
 			if (!a_out.own && !a_out.overlay)
 				a_out.own = depth != nullptr;
@@ -1376,7 +1298,7 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
 	void NoteClear(ID3D11RenderTargetView* a_view)
 	{
 		auto* const record = t_record.get();
-		if (!record || !NativeSide())
+		if (!record)
 			return;
 		if (!IsOverlay(a_view))
 			NoteOwnWrite(*record);
@@ -1389,7 +1311,7 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
 
 	void NoteClear(ID3D11UnorderedAccessView*)
 	{
-		if (auto* const record = t_record.get(); record && NativeSide())
+		if (auto* const record = t_record.get())
 			NoteOwnWrite(*record);
 	}
 
@@ -1419,7 +1341,7 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
 		a_caller = EffectiveCaller(a_caller);
 		if (IsGameCode(a_caller) || IsOwnCode(a_caller) || !Enabled())
 			return false;
-		if (a_type == D3D11_MAP_READ && NativeSide()) {
+		if (a_type == D3D11_MAP_READ) {
 			auto* const side = Side();
 			return side && !IsHandle(a_resource) && Readbacks::Map(*side, a_caller, a_resource, a_subresource, a_type, a_flags, a_out, a_result);
 		}
@@ -1431,7 +1353,7 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
 		a_result = record->context->Map(a_resource, a_subresource, a_type, a_flags, a_out);
 		// A deferred context takes a no-overwrite map only after a discard in the same list. The plugin sees one context and may have
 		// discarded in a list cut since, or a frame ago. It appends, and its draws read what they appended, so new memory serves.
-		if (FAILED(a_result) && a_type == D3D11_MAP_WRITE_NO_OVERWRITE && NativeSide())
+		if (FAILED(a_result) && a_type == D3D11_MAP_WRITE_NO_OVERWRITE)
 			a_result = record->context->Map(a_resource, a_subresource, a_type = D3D11_MAP_WRITE_DISCARD, a_flags, a_out);
 		if (SUCCEEDED(a_result)) {
 			record->touched = true;
@@ -1445,7 +1367,7 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
 
 	bool Unmap(ID3D11Resource* a_resource, UINT a_subresource)
 	{
-		if (NativeSide() && a_resource && !IsHandle(a_resource) && Enabled())
+		if (a_resource && !IsHandle(a_resource) && Enabled())
 			if (auto* const side = Side(); side && Readbacks::Unmap(*side, a_resource, a_subresource))
 				return true;
 		auto* record = t_record.get();
@@ -1667,174 +1589,7 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
 			return !a_pieces.empty() && Claim(published.layers[a_index], a_pieces.back().order);
 		}
 
-		bool AnyList(const std::array<std::vector<Piece>, kMaxUiLayers>& a_layers)
-		{
-			return std::ranges::any_of(a_layers, [](const std::vector<Piece>& a_layer) { return !a_layer.empty(); });
-		}
-
-		/** @brief Guest mode: layer a_index's texture at the swap chain's size, made or remade under the guest layers' lock. */
-		bool EnsureGuestLayer(GuestLayer& a_layer, int a_index, UINT a_width, UINT a_height)
-		{
-			if (a_layer.texture && a_layer.width == a_width && a_layer.height == a_height)
-				return true;
-			a_layer = {};
-			D3D11_TEXTURE2D_DESC desc{};
-			desc.Width = a_width;
-			desc.Height = a_height;
-			desc.MipLevels = 1;
-			desc.ArraySize = 1;
-			desc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;  // the overlay's, which is copied into it
-			desc.SampleDesc.Count = 1;
-			desc.Usage = D3D11_USAGE_DEFAULT;
-			desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
-			if (FAILED(Device()->CreateTexture2D(&desc, nullptr, a_layer.texture.put())) ||
-				FAILED(Device()->CreateShaderResourceView(a_layer.texture.get(), nullptr, a_layer.srv.put()))) {
-				logger::warn("[ORG] foreign draws: UI layer {} ({}x{}) could not be made", a_index, a_width, a_height);
-				a_layer = {};
-				return false;
-			}
-			const auto name = fmt::format("ForeignDraws::UiLayer{}", a_index);
-			Util::SetResourceName(a_layer.texture.get(), name.c_str());
-			Util::SetResourceName(a_layer.srv.get(), (name + " SRV").c_str());
-			a_layer.width = a_width;
-			a_layer.height = a_height;
-			return true;
-		}
-	}
-
-	void Composite(IDXGISwapChain* a_swapChain)
-	{
-		if (!a_swapChain || !Enabled())
-			return;
-		EndThreadFrame();
-		auto& state = GetState();
-		const auto taken = TakeLists();
-		const auto& layers = taken.layers;
-		for (const auto& owed : taken.owed)
-			Immediate()->ExecuteCommandList(owed.list.get(), TRUE);
-		{
-			// A layer no plugin draws any more gives its texture back; the displays that read it hold their own reference.
-			std::lock_guard guard(state.guestLayersLock);
-			for (int i = 0; i < kMaxUiLayers; ++i)
-				if (layers[i].empty())
-					state.guestLayers[i] = {};
-		}
-		if (taken.frames.empty() && !AnyList(layers))
-			return;
-		winrt::com_ptr<ID3D11Texture2D> backBuffer;
-		if (FAILED(a_swapChain->GetBuffer(0, IID_PPV_ARGS(backBuffer.put()))) || !backBuffer)
-			return;
-		D3D11_TEXTURE2D_DESC desc{};
-		backBuffer->GetDesc(&desc);
-		auto& composer = state.composer;
-		if (!EnsureComposer(composer))
-			return;
-		winrt::com_ptr<ID3D11RenderTargetView> overlayRtv;
-		winrt::com_ptr<ID3D11ShaderResourceView> overlaySrv;
-		winrt::com_ptr<ID3D11Texture2D> overlayTexture;
-		{
-			std::lock_guard guard(state.overlay.lock);
-			// Lists recorded before a resize drew on the old target; the composite reads the current one, so the frame after a resize
-			// shows no overlay.
-			if (!EnsureOverlay(state.overlay, desc.Width, desc.Height))
-				return;
-			overlayRtv = state.overlay.rtv;
-			overlaySrv = state.overlay.srv;
-			overlayTexture = state.overlay.texture;
-		}
-		auto* immediate = Immediate();
-		ScopedPerfEvent event("CS foreign draws");
-		static constexpr FLOAT kClear[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
-		// Each UI layer runs alone into the overlay, which is then copied into the layer's texture. The next frames' displays draw
-		// it under their movies (UiLayerView).
-		if (AnyList(layers)) {
-			std::lock_guard guard(state.guestLayersLock);
-			for (int i = 0; i < kMaxUiLayers; ++i) {
-				auto& layer = state.guestLayers[i];
-				if (layers[i].empty() || !EnsureGuestLayer(layer, i, desc.Width, desc.Height))
-					continue;
-				immediate->ClearRenderTargetView(overlayRtv.get(), kClear);
-				for (const auto& piece : layers[i])
-					immediate->ExecuteCommandList(piece.list.get(), TRUE);
-				ClaimLayer(i, layers[i]);
-				immediate->CopyResource(layer.texture.get(), overlayTexture.get());
-				layer.written = true;
-			}
-		}
-		if (taken.frames.empty())
-			return;
-		D3D11_RENDER_TARGET_VIEW_DESC rtvDesc{};
-		rtvDesc.ViewDimension = D3D11_RTV_DIMENSION_TEXTURE2D;
-		// The swap chain is 10-bit in SDR too: HDR Display's frame state says whether it holds PQ.
-		const bool hdr = globals::features::hdrDisplay.IsHDREnabledForFrame();
-		std::uint32_t mode = 0;
-		switch (desc.Format) {
-		case DXGI_FORMAT_R10G10B10A2_UNORM:
-		case DXGI_FORMAT_R10G10B10A2_TYPELESS:
-			rtvDesc.Format = DXGI_FORMAT_R10G10B10A2_UNORM;
-			mode = hdr ? 1 : 0;
-			break;
-		case DXGI_FORMAT_R16G16B16A16_FLOAT:
-		case DXGI_FORMAT_R16G16B16A16_TYPELESS:
-			rtvDesc.Format = DXGI_FORMAT_R16G16B16A16_FLOAT;
-			mode = 2;
-			break;
-		case DXGI_FORMAT_R8G8B8A8_TYPELESS:
-			rtvDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
-			break;
-		case DXGI_FORMAT_B8G8R8A8_TYPELESS:
-			rtvDesc.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
-			break;
-		default:
-			rtvDesc.Format = desc.Format;
-			break;
-		}
-		// The back buffer's view lives for this present only, so no reference outlives a ResizeBuffers.
-		winrt::com_ptr<ID3D11RenderTargetView> backRtv;
-		if (FAILED(Device()->CreateRenderTargetView(backBuffer.get(), &rtvDesc, backRtv.put())))
-			return;
-		const auto& hdrSettings = globals::features::hdrDisplay.settings;
-		const struct
-		{
-			std::uint32_t mode;
-			float nits;
-			float padding[2];
-		} constants{ mode, static_cast<float>(hdrSettings.hdrPaperWhite) * hdrSettings.hdrUIBrightness, { 0.0f, 0.0f } };
-
-		immediate->ClearRenderTargetView(overlayRtv.get(), kClear);
-		// Each list starts and ends with the default state; TRUE keeps CS's own state on DXVK's context around it.
-		for (const auto& frame : taken.frames) {
-			for (const auto& piece : frame.pieces)
-				immediate->ExecuteCommandList(piece.list.get(), TRUE);
-			ClaimFrame(frame);
-		}
-
-		auto* context = composer.context.get();
-		context->UpdateSubresource(composer.constants.get(), 0, nullptr, &constants, 0, 0);
-		ID3D11RenderTargetView* targets[] = { backRtv.get() };
-		context->OMSetRenderTargets(1, targets, nullptr);
-		const D3D11_VIEWPORT viewport{ 0.0f, 0.0f, static_cast<float>(desc.Width), static_cast<float>(desc.Height), 0.0f, 1.0f };
-		context->RSSetViewports(1, &viewport);
-		context->RSSetState(composer.raster.get());
-		context->OMSetBlendState(composer.blend.get(), nullptr, 0xffffffffu);
-		context->OMSetDepthStencilState(composer.depth.get(), 0);
-		context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-		context->VSSetShader(composer.vs.get(), nullptr, 0);
-		context->PSSetShader(composer.ps.get(), nullptr, 0);
-		ID3D11ShaderResourceView* views[] = { overlaySrv.get() };
-		context->PSSetShaderResources(0, 1, views);
-		ID3D11Buffer* buffers[] = { composer.constants.get() };
-		context->PSSetConstantBuffers(0, 1, buffers);
-		context->Draw(3, 0);
-		winrt::com_ptr<ID3D11CommandList> composite;
-		if (SUCCEEDED(context->FinishCommandList(FALSE, composite.put())))
-			immediate->ExecuteCommandList(composite.get(), TRUE);
-
-	}
-
-	namespace
-	{
-		/** @brief One texture of native mode's overlay ring: the side device writes it, CS's ImGui pass reads it. */
+		/** @brief One texture of the overlay ring: the side device writes it, CS's ImGui pass reads it. */
 		struct NativeSlot
 		{
 			std::shared_ptr<SideDevice::RingTexture> backing;  // its descriptor keeps it alive until the GPU is done with it
@@ -1934,12 +1689,12 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
 
 	ID3D11Device* NativeDevice(const void* a_caller)
 	{
-		return NativeSide() && IsForeign(a_caller) ? SideDeviceOrNull() : nullptr;
+		return IsForeign(a_caller) ? SideDeviceOrNull() : nullptr;
 	}
 
 	ID3D11DeviceContext* NativeImmediate(const void* a_caller)
 	{
-		return NativeSide() && IsForeign(a_caller) ? SideImmediateOrNull() : nullptr;
+		return IsForeign(a_caller) ? SideImmediateOrNull() : nullptr;
 	}
 
 	HRESULT NativeBackBuffer(const void* a_caller, REFIID a_riid, void** a_out)
@@ -1964,8 +1719,7 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
 
 	void AdoptSideObject(ID3D11DeviceChild* a_object)
 	{
-		if (NativeSide())
-			SideObjects::Adopt(SideDeviceOrNull(), a_object);
+		SideObjects::Adopt(SideDeviceOrNull(), a_object);
 	}
 
 	namespace
@@ -2034,7 +1788,7 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
 	std::unique_lock<std::recursive_mutex> SerializeForeignHook(const void* a_target)
 	{
 		static std::recursive_mutex s_lock;
-		if (!NativeSide() || !a_target || !IsForeign(a_target))
+		if (!a_target || !IsForeign(a_target))
 			return {};
 		static std::once_flag s_logged;
 		std::call_once(s_logged, [&] {
@@ -2057,7 +1811,7 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
 
 	ID3D11ShaderResourceView* ShaderResource(ID3D11ShaderResourceView* a_view)
 	{
-		if (!a_view || !NativeSide())
+		if (!a_view)
 			return Plain(a_view);
 		EngineMirrors::MirrorPtr used;
 		ID3D11ShaderResourceView* view = a_view;
@@ -2087,7 +1841,7 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
 		/** @brief Whether a_texture is one of the side device's that CS can read. a_desc gets its description. */
 		bool IsReadableSideTexture(ID3D11Texture2D* a_texture, D3D11_TEXTURE2D_DESC& a_desc)
 		{
-			if (!a_texture || !NativeSide() || IsHandle(a_texture))
+			if (!a_texture || IsHandle(a_texture))
 				return false;
 			auto* side = Side();
 			if (!side)
@@ -2183,7 +1937,7 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
 
 	void NoteListWrite(ID3D11View* a_view)
 	{
-		if (!a_view || !t_record || !NativeSide())
+		if (!a_view || !t_record)
 			return;
 		winrt::com_ptr<ID3D11Resource> resource;
 		a_view->GetResource(resource.put());
@@ -2257,7 +2011,7 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
 		}
 
 		/**
-		 * @brief The start of a present, native mode: the pieces that run whatever is shown. Those are the owed ones, then the frames that
+		 * @brief The start of a present: the pieces that run whatever is shown. Those are the owed ones, then the frames that
 		 * draw nothing new on the overlay. What owed pieces draw on the overlay is cleared before the next compose.
 		 */
 		PresentLists RunUnshown(PieceRunner& a_run)
@@ -2343,9 +2097,9 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
 				!EnsureSlot(a_ring, a_ring.slots[a_target], a_target, a_width, a_height)) {
 				a_ring.failed = true;
 				if (a_ring.layer < 0)
-					logger::warn("[ORG] foreign draws: other plugins' overlays are not shown in native mode from now on");
+					logger::warn("[ORG] foreign draws: other plugins' overlays are not shown from now on");
 				else
-					logger::warn("[ORG] foreign draws: UI layer {} is not shown in native mode from now on", a_ring.layer);
+					logger::warn("[ORG] foreign draws: UI layer {} is not shown from now on", a_ring.layer);
 				return false;
 			}
 			auto& slot = a_ring.slots[a_target];
@@ -2354,13 +2108,11 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
 			immediate->ClearRenderTargetView(a_overlayRtv, kClear);
 			a_run(a_pieces);
 
-			// Blending off: mode 3 divides the colour by alpha, mode 0 copies it as it is.
 			const struct
 			{
-				std::uint32_t mode;
-				float nits;
-				float padding[2];
-			} constants{ a_ring.layer < 0 ? 3u : 0u, 0.0f, { 0.0f, 0.0f } };
+				std::uint32_t straightAlpha;
+				std::uint32_t padding[3];
+			} constants{ a_ring.layer < 0 ? 1u : 0u, {} };
 			auto* context = composer.context.get();
 			context->UpdateSubresource(composer.constants.get(), 0, nullptr, &constants, 0, 0);
 			side->BeginUse(*slot.backing);
@@ -2403,7 +2155,7 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
 
 	void RunHeldPresent()
 	{
-		auto* const side = NativeSide() && Enabled() ? Side() : nullptr;
+		auto* const side = Enabled() ? Side() : nullptr;
 		if (!side)
 			return;
 		PieceRunner run(*side);
@@ -2413,7 +2165,7 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
 
 	void ComposeNative()
 	{
-		auto* const side = NativeSide() && Enabled() ? Side() : nullptr;
+		auto* const side = Enabled() ? Side() : nullptr;
 		if (!side)
 			return;
 		auto& state = GetState();
@@ -2497,7 +2249,7 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
 	{
 		// CS's own calls get the texture's real size, also inside a plugin's call: an OuterCaller doesn't count here.
 		a_caller = Detail::ThroughPatches(a_caller);
-		if (!NativeSide() || IsOwnCode(a_caller) || IsGameCode(a_caller) || !Enabled())
+		if (IsOwnCode(a_caller) || IsGameCode(a_caller) || !Enabled())
 			return;
 		if (const auto demand = Targets::DemandTargetOf(a_texture))
 			a_desc = demand->desc;
@@ -2505,8 +2257,6 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
 
 	bool HasNativeOverlay()
 	{
-		if (!NativeSide())
-			return false;
 		auto& ring = Ring();
 		std::lock_guard guard(ring.lock);
 		return ring.newest >= 0;
@@ -2514,8 +2264,6 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
 
 	void DrawNativeOverlay()
 	{
-		if (!NativeSide())
-			return;
 		auto& ring = Ring();
 		std::lock_guard guard(ring.lock);
 		if (ring.newest < 0)
@@ -2532,7 +2280,7 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
 
 	bool ResolveNativeOverlay(std::uint64_t a_texture, std::uint32_t& a_index, std::shared_ptr<const void>& a_owner)
 	{
-		if (!a_texture || !NativeSide())
+		if (!a_texture)
 			return false;
 		auto& ring = Ring();
 		std::lock_guard guard(ring.lock);
@@ -2549,27 +2297,21 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
 	{
 		if (a_index < 0 || a_index >= kMaxUiLayers || !Enabled())
 			return nullptr;
-		if (NativeSide()) {
-			auto& ring = LayerRings()[a_index];
-			std::lock_guard guard(ring.lock);
-			if (ring.newest < 0)
-				return nullptr;
-			auto& slot = ring.slots[ring.newest];
-			if (!slot.srv || !slot.binding)
-				return nullptr;
-			// The displays of the frame after the one beginning read it at the latest, as the ImGui pass does the top overlay's.
-			slot.shownFrame = (std::max)(slot.shownFrame, ::RenderGraph::FrameClock::BeginFrame() + 1);
-			return slot.srv;
-		}
-		auto& state = GetState();
-		std::lock_guard guard(state.guestLayersLock);
-		const auto& layer = state.guestLayers[a_index];
-		return layer.written ? layer.srv : nullptr;
+		auto& ring = LayerRings()[a_index];
+		std::lock_guard guard(ring.lock);
+		if (ring.newest < 0)
+			return nullptr;
+		auto& slot = ring.slots[ring.newest];
+		if (!slot.srv || !slot.binding)
+			return nullptr;
+		// The displays of the frame after the one beginning read it at the latest, as the ImGui pass does the top overlay's.
+		slot.shownFrame = (std::max)(slot.shownFrame, ::RenderGraph::FrameClock::BeginFrame() + 1);
+		return slot.srv;
 	}
 
 	bool ResolveNativeUiLayer(const ID3D11ShaderResourceView* a_view, std::uint32_t& a_index, std::shared_ptr<const void>& a_owner)
 	{
-		if (!a_view || !NativeSide())
+		if (!a_view)
 			return false;
 		for (auto& ring : LayerRings()) {
 			std::lock_guard guard(ring.lock);
@@ -2589,7 +2331,7 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
 		std::filesystem::path g_shotPath;
 
 		/**
-		 * @brief Native mode has no D3D11 back buffer to save, so a presented shot is the plugins' draws alone: the newest texture of
+		 * @brief There is no D3D11 back buffer to save, so a presented shot is the plugins' draws alone: the newest texture of
 		 * each UI layer, in order, then the top overlay's over them, blended as the frame draws them and saved with straight alpha.
 		 * Layers hold premultiplied colour, the top overlay straight alpha. With nothing shown it is a clear image at the overlay
 		 * target's size and a_drawn is false. Render thread.
@@ -2674,7 +2416,7 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
 		g_shotPath = std::move(a_path);
 	}
 
-	void ServePresentedShot(IDXGISwapChain* a_swapChain)
+	void ServePresentedShot()
 	{
 		std::filesystem::path path;
 		{
@@ -2683,17 +2425,9 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
 				return;
 			path = std::exchange(g_shotPath, {});
 		}
-		winrt::com_ptr<ID3D11Texture2D> backBuffer;
 		DirectX::ScratchImage image;
-		HRESULT result = E_POINTER;
 		bool drawn = true;
-		if (NativeSide()) {
-			result = CaptureNativeOverlays(image, drawn);
-		} else {
-			result = a_swapChain ? a_swapChain->GetBuffer(0, IID_PPV_ARGS(backBuffer.put())) : E_POINTER;
-			if (SUCCEEDED(result))
-				result = DirectX::CaptureTexture(globals::d3d::device, globals::d3d::context, backBuffer.get(), image);
-		}
+		HRESULT result = CaptureNativeOverlays(image, drawn);
 		if (SUCCEEDED(result))
 			result = DirectX::SaveToWICFile(*image.GetImage(0, 0, 0), DirectX::WIC_FLAGS_FORCE_SRGB, DirectX::GetWICCodec(DirectX::WIC_CODEC_PNG), path.c_str());
 		std::string outcome = drawn ? "saved" : "saved, without any plugin draw";

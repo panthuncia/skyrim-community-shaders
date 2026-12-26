@@ -23,11 +23,8 @@ namespace RenderGraph::Mode
 
 	const char* Name(Kind a_kind);
 
-	/** @brief Whether CS renders on its own device, without DXVK. Every mode does. */
+	/** @brief Whether CS renders on its own device. Every mode does. */
 	constexpr bool Native() { return true; }
-
-	/** @brief Whether the game renders on DXVK's device with the render graph beside it. No mode does. */
-	constexpr bool Guest() { return false; }
 
 	/**
 	 * @brief Lockstep (CS_ORG_NATIVE_LOCKSTEP=1, the menu's "Multithreaded engine" off): every routed update renders on

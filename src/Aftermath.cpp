@@ -2,7 +2,6 @@
 
 #ifdef CS_ENABLE_AFTERMATH
 
-#	include "DxvkExports.h"
 #	include "DxvkLoader.h"
 #	include "Globals.h"
 
@@ -145,27 +144,19 @@ namespace
 
 	void OnResolveMarker(const void* a_marker, uint32_t a_markerSize, PFN_GFSDK_Aftermath_ResolveMarker a_resolve)
 	{
-		// DXVK's Vulkan checkpoints are compact integer IDs, not string pointers.
-		// Resolve them while the device's checkpoint ring still exists so the dump
-		// records draw/dispatch labels instead of opaque "Library Pointer" values.
+		// ORG's Vulkan checkpoints are tagged indexes, not string pointers. Resolved here, the dump records draw and dispatch
+		// labels instead of opaque "Library Pointer" values.
 		if (a_markerSize || !a_resolve)
 			return;
 		const auto id = reinterpret_cast<std::uintptr_t>(a_marker);
-		if (id & kOrgMarkerTag) {
-			const auto index = id & ~kOrgMarkerTag;
-			if (index && index <= kOrgMarkerCapacity) {
-				const auto& marker = g_orgMarkers[index - 1];
-				if (marker.published.load(std::memory_order_acquire))
-					a_resolve(marker.text.data(), static_cast<uint32_t>(std::strlen(marker.text.data()) + 1));
-			}
+		if (!(id & kOrgMarkerTag))
 			return;
+		const auto index = id & ~kOrgMarkerTag;
+		if (index && index <= kOrgMarkerCapacity) {
+			const auto& marker = g_orgMarkers[index - 1];
+			if (marker.published.load(std::memory_order_acquire))
+				a_resolve(marker.text.data(), static_cast<uint32_t>(std::strlen(marker.text.data()) + 1));
 		}
-		if (!globals::d3d::device)
-			return;
-		const auto resolve = DxvkExports::Get().resolveCheckpointMarker;
-		char text[120]{};
-		if (resolve && resolve(globals::d3d::device, a_marker, text, sizeof(text)))
-			a_resolve(text, static_cast<uint32_t>(std::strlen(text) + 1));
 	}
 
 	void GpuCrashDumpCallback(const void* a_dump, uint32_t a_size, void*)

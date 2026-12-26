@@ -793,7 +793,7 @@ void DrawcallLimitFix::DrawSettings()
 			RenderGraphMemory::OpenWindow();
 		if (auto _tt = Util::HoverTooltipWrapper())
 			ImGui::TextUnformatted(T("feature.dclf.tools.vram_tooltip",
-				"Opens VRAM attribution: every D3D11 resource (DXVK's) and render graph resource (DCLF's tables, pools and targets among them) "
+				"Opens VRAM attribution: every D3D11 resource and render graph resource (DCLF's tables, pools and targets among them) "
 				"with its owner and the size of its allocation, reconciled against the driver's heap usage."));
 	};
 	// The capture to send back comes first, because a problem report needs it.
@@ -815,7 +815,7 @@ void DrawcallLimitFix::DrawSettings()
 		if (auto _tt = Util::HoverTooltipWrapper())
 			ImGui::TextUnformatted(T("feature.dclf.draws.pipeline_tooltip",
 				"GPU-driven: the draws culled and recorded on the GPU. CPU-driven: culled on DCLF's worker threads and drawn with direct draws "
-				"recorded into DXVK's command buffer. Auto draws exteriors GPU-driven and interiors CPU-driven. Takes "
+				"recorded into the frame's command lists. Auto draws exteriors GPU-driven and interiors CPU-driven. Takes "
 				"effect at the next graph build (entering or leaving an interior builds it); Save Settings keeps it (CS_DCLF_PIPELINE seeds it)."));
 		ImGui::Text(T("feature.dclf.draws.now", "Now: %s-driven (%s)"), SceneRenderer::Draws::AttachedGraphConditions().cpuPipeline ? "CPU" : "GPU",
 			SceneRenderer::Draws::AttachedGraphConditions().interior ? T("feature.dclf.draws.interior", "interior") : T("feature.dclf.draws.exterior", "exterior"));
@@ -830,8 +830,8 @@ void DrawcallLimitFix::DrawSettings()
 				toggles.cpuRecord = static_cast<std::uint8_t>(record == 0 ? 0 : 2);
 			if (auto _tt = Util::HoverTooltipWrapper())
 				ImGui::TextUnformatted(T("feature.dclf.draws.cpu_recording_tooltip",
-					"Indirect (default): the workers cull and write each batch's draws into a buffer, and DXVK's CS thread records one indirect draw per pipeline run. "
-					"Serial: the workers cull, and DXVK's CS thread records every batch's draws. CS_DCLF_CPU_RECORD seeds it."));
+					"Indirect (default): the workers cull and write each batch's draws into a buffer, and the epoch's recording has one indirect draw per pipeline run. "
+					"Serial: the workers cull, and the epoch's recording has every batch's draws. CS_DCLF_CPU_RECORD seeds it."));
 			// Applied when changed, from the next snapshot. Each change rebuilds the view batches.
 			int lanes = static_cast<int>(SceneRenderer::Draws::BatchLanes());
 			if (ImGui::InputInt(T("feature.dclf.draws.batch_lanes", "Batch lanes"), &lanes, 256, 1024, ImGuiInputTextFlags_EnterReturnsTrue))

@@ -54,7 +54,7 @@ namespace DCLF::Features::BloodSplatter::BloodSplatterDraws
 
 		struct Client : Family::ClientState<Run>
 		{
-			// Keyed by run, because the pass may record after the render thread published the next run (guest: in DXVK's stream).
+			// Keyed by run, because the pass may record after the render thread published the next run.
 			Family::RunDraws<Run> draws;
 			// The engine targets the flare's luminance may be (the HDR effect's last luminance levels).
 			Family::PublishedInputs inputs;

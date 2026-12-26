@@ -5,7 +5,6 @@
 #include "FeatureVersions.h"
 #include "I18n/I18n.h"
 #include "Utils/RestartSettings.h"
-#include "Vram/DxvkMemory.h"
 
 #include <filesystem>
 #include <map>
@@ -60,8 +59,6 @@ struct Feature
 	virtual std::string GetName() = 0;
 	virtual std::string GetShortName() = 0;
 	virtual std::string GetDisplayName() { return GetName(); }
-	/** @brief "CS/<short name>": the VRAM owner of what DXVK creates during the feature's callbacks (ForEachLoadedFeature). */
-	const char* GetVramOwner();
 
 	/** @brief Names a renamed feature was saved under before, so a user's settings and boot toggle carry over. */
 	struct LegacyNames
@@ -342,8 +339,6 @@ public:
 	virtual void ClearShaderCache() {}
 
 	static const std::vector<Feature*>& GetFeatureList();
-	/** @brief Each listed feature's VRAM owner (GetVramOwner), in GetFeatureList's order. Made once. */
-	static const std::vector<const char*>& GetVramOwners();
 
 	/**
 	 * @brief Finds a loaded feature by its short name.
@@ -449,7 +444,6 @@ public:
 	static inline void ForEachLoadedFeature(std::string_view methodName, Func&& callback, bool emitGpuZone = false)
 	{
 		const auto& features = GetFeatureList();
-		const auto& owners = GetVramOwners();
 		// One per call site, since each passes its own lambda type.
 		static std::vector<std::uint8_t> s_defaultOnly;
 		if (emitGpuZone && s_defaultOnly.size() != features.size())
@@ -458,8 +452,6 @@ public:
 			auto* feature = features[i];
 			if (!feature->loaded || (emitGpuZone && s_defaultOnly[i]))
 				continue;
-			// What DXVK creates during the callback is the feature's memory (VRAM attribution).
-			Vram::OwnerScope vramScope(owners[i]);
 #ifdef TRACY_ENABLE
 			const bool tracy = TracyIsConnected;
 #else

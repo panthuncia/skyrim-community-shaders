@@ -8,8 +8,7 @@
 
 /**
  * @brief The images CS makes with a memory allocation of their own (a committed resource), outside ORG's tracked resources: the
- * exported textures of GraphResources and the guest's engine textures. Native mode's are Native::OwnImages. Without this list the
- * VRAM attribution knows only that the device allocated them.
+ * exported textures of GraphResources. The native device's are Native::OwnImages. Without this list the VRAM attribution knows only that the device allocated them.
  */
 namespace Vram
 {

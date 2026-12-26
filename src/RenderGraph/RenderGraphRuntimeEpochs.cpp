@@ -1,11 +1,10 @@
-// RenderGraphRuntime's epoch execution: ExecuteEpoch and TryExecuteEpoch, external epochs, the epoch hooks, epoch failures
-// and the build points.
+// RenderGraphRuntime's epoch execution: ExecuteEpoch and TryExecuteEpoch, the epoch hooks, epoch failures, the build points,
+// and commands outside the epochs (EmitCommands).
 // volk must precede every Vulkan header in this translation unit.
 #include <rhi_interop_vulkan.h>
 #include <OpenRenderGraph/Host/EpochBuilds.h>
 #include <OpenRenderGraph/Host/GraphHostClass.h>
 #include <OpenRenderGraph/Host/HostStatistics.h>
-#include <Render/RenderGraph/ExternalEpochExecution.h>
 
 #include "RenderGraphRuntimeInternal.h"
 
@@ -103,64 +102,6 @@ namespace
 	std::atomic<void (*)(RenderGraphRuntime::Segment)> epochCommitHook{ nullptr };
 }
 
-std::shared_ptr<org::ExternalEpochExecution> RenderGraphRuntime::ExecuteExternalEpoch(Segment a_segment,
-	const std::function<void(org::RenderGraph&)>& a_beforePrepare, std::shared_ptr<const void> a_resourceOwner)
-{
-	ZoneScopedN("CS.ORG.ExecuteExternalEpoch");
-	if (!IsActive())
-		return nullptr;
-	// As in ExecuteEpoch, the hosted work sees the submission first and its commit writes the run's data first.
-	if (const auto starting = epochStartingHook.load(std::memory_order_acquire))
-		starting(a_segment);
-	FrameAnchors::BeforeGpuWork("another epoch", static_cast<std::uint32_t>(a_segment));
-	impl->CloseLeftOpenExternal();
-	impl->TakeCompletedEpochs();
-	std::function<void(org::RenderGraph&)> beforePrepare;
-	if (a_beforePrepare) {
-		beforePrepare = [&](org::RenderGraph& a_graph) {
-			ScopedPerfEvent inputsEvent(Impl::InputsLabel(a_segment));
-			if (const auto commit = epochCommitHook.load(std::memory_order_acquire))
-				commit(a_segment);
-			a_beforePrepare(a_graph);
-		};
-	}
-	const char* label = Impl::SegmentLabel(a_segment);
-	RenderGraph::UndeclaredAccess::EpochScope undeclaredScope(label);
-	auto outer = impl->OpenEpochStream();
-	try {
-		impl->host->SubmitEpoch(EpochOf(a_segment), beforePrepare, std::move(a_resourceOwner));
-	} catch (const std::exception& e) {
-		FaultIsFatal(fmt::format("{} failed ({})", label, e.what()));
-	}
-	impl->MarkEpoch(impl->host->LastHostFrame(), a_segment);
-	auto execution = impl->host->TakeExternalExecution();
-	// Open until the caller emits it (EmitExternalEpoch) or closes it (CloseExternalEpoch).
-	impl->externalOpen = true;
-	impl->externalExecution = execution;
-	impl->externalOuter = std::move(outer);
-	impl->externalLabel = label;
-	impl->RecordStreamEvent(execution ? "external epoch" : "external epoch without an execution", label);
-	return execution;
-}
-
-bool RenderGraphRuntime::EmitExternalEpoch(const SegmentRecorder& a_recorder)
-{
-	if (!IsActive())
-		return false;
-	// No epoch is open (its submission failed, or it had nothing to submit): the caller's recording alone.
-	if (!impl->externalOpen)
-		return impl->EmitEpoch(nullptr, nullptr, true, a_recorder.label, &a_recorder);
-	return impl->CloseExternal(true, &a_recorder);
-}
-
-void RenderGraphRuntime::CloseExternalEpoch()
-{
-	if (!IsActive() || !impl->externalOpen)
-		return;
-	if (!impl->CloseExternal(false, nullptr))
-		logger::error("[ORG] {}: DXVK rejected the epoch's commands", impl->externalLabel);
-}
-
 bool RenderGraphRuntime::ExecuteEpoch(Segment a_segment, const std::function<void(org::RenderGraph&)>& a_beforePrepare,
 	std::shared_ptr<const void> a_resourceOwner)
 {
@@ -181,36 +122,14 @@ RenderGraphRuntime::EpochResult RenderGraphRuntime::TryExecuteEpoch(Segment a_se
 		return EpochResult::Stopped;
 	if (const auto starting = epochStartingHook.load(std::memory_order_acquire))
 		starting(a_segment);
-	// Native mode: the stages that commit first and this epoch reach the submission thread together, as one group: their queue
-	// submissions can share a vkQueueSubmit. A drain or a submitted point inside hands them over first. Guest mode hands each
-	// ticket over at once: DXVK's CS thread may already wait for it.
+	// The stages that commit first and this epoch reach the submission thread together, as one group: their queue submissions can
+	// share a vkQueueSubmit. A drain or a submitted point inside hands them over first.
 	std::optional<org::GraphHost::SubmissionGroup> submissionGroup;
-	if (impl->native && QueuesSubmissions())
+	if (QueuesSubmissions())
 		submissionGroup.emplace(*impl->host);
-	// An epoch submitted while another epoch's stages commit (below) is joined to that epoch. Its ticket is submitted here as
-	// before, but its execution is left in the host, and the outer epoch's ticket appends its own (GraphHost::TakeExternalExecution).
-	// The outer epoch emits both as one execution, with one compute exit and one flush of the pending submits.
+	// An epoch submitted while another epoch's stages commit (below) counts toward that epoch's CPU time.
 	const bool joined = impl->joinOpen;
-	// Guest mode: the epoch's place in DXVK's stream, which its tickets and those of the stages joined to it carry.
-	std::shared_ptr<Impl::EpochStream> outerStream;
-	bool streamOpen = false;
-	if (!joined) {
-		impl->batching = !impl->native;
-		impl->pendingCount = 0;
-		impl->joinOpen = true;
-		if (!impl->native) {
-			outerStream = impl->OpenEpochStream();
-			streamOpen = true;
-		}
-	}
-	// The outer epoch's emission: its execution (the joined epochs' too) in its place in DXVK's stream, with its compute entry
-	// and exit.
-	const auto emit = [&] {
-		auto execution = impl->host->TakeExternalExecution();
-		auto stream = streamOpen ? impl->CloseEpochStream(std::move(outerStream)) : nullptr;
-		streamOpen = false;
-		return impl->EmitEpoch(std::move(execution), std::move(stream), true, Impl::SegmentLabel(a_segment));
-	};
+	impl->joinOpen = true;
 	{
 		struct CloseJoin
 		{
@@ -222,32 +141,17 @@ RenderGraphRuntime::EpochResult RenderGraphRuntime::TryExecuteEpoch(Segment a_se
 					open = false;
 			}
 		} closeJoin{ impl->joinOpen, !joined };
-		// Stages whose commit point this epoch is commit first, joined to this epoch.
+		// Stages whose commit point this epoch is commit first.
 		FrameAnchors::BeforeGpuWork("another epoch", static_cast<std::uint32_t>(a_segment));
 	}
-	impl->CloseLeftOpenExternal();
-	// Read by passes while the frame prepares and records, all before ExecuteFrame returns.
-	segment = a_segment;
 	ZoneText(Impl::SegmentLabel(a_segment), std::strlen(Impl::SegmentLabel(a_segment)));
 	// Undeclared accesses made meanwhile on this thread (the commits, the inputs) name this epoch.
 	RenderGraph::UndeclaredAccess::EpochScope undeclaredScope(Impl::SegmentLabel(a_segment));
 	// The epoch's CPU side in capture tools. Its submissions carry a queue label of the same name.
 	ScopedPerfEvent epochEvent(Impl::SegmentLabel(a_segment));
 	const auto start = std::chrono::steady_clock::now();
-	if (!impl->native) {
-		// The graph's batches land in DXVK's stream between the D3D11 work issued before and after. Entry and exit barriers order the memory.
-		impl->streamThread.store(::GetCurrentThreadId(), std::memory_order_relaxed);
-	}
 	impl->TakeCompletedEpochs();
 	const auto completed = std::chrono::steady_clock::now();
-	// The outer epoch's end after a skipped run: the joined epochs' execution still goes into the stream.
-	const auto closeSkipped = [&] {
-		if (joined)
-			return;
-		(void)emit();
-		if (impl->batching)
-			(void)impl->FlushPendingSubmits(Impl::SegmentLabel(a_segment));
-	};
 	try {
 		// Until the first world frame an epoch with no graph builds at its submission on this thread. Afterwards every build is staged.
 		if (RenderGraph::Builds::Steady() && !impl->host->Graph(EpochOf(a_segment)) && !impl->host->EpochFailed(EpochOf(a_segment)))
@@ -264,19 +168,12 @@ RenderGraphRuntime::EpochResult RenderGraphRuntime::TryExecuteEpoch(Segment a_se
 		}
 		impl->host->SubmitEpoch(EpochOf(a_segment), beforePrepare, a_resourceOwner);
 		impl->MarkEpoch(impl->host->LastHostFrame(), a_segment);
-		if (joined) {
-			// Emitted with the outer epoch's execution.
-			impl->submittedSegments |= std::uint64_t{ 1 } << static_cast<std::uint32_t>(a_segment);
+		impl->submittedSegments |= std::uint64_t{ 1 } << static_cast<std::uint32_t>(a_segment);
+		if (joined)
 			return EpochResult::Submitted;
-		}
-		// An in-stream epoch: its graphics work into DXVK's own command stream, here.
-		if (!emit())
-			throw std::runtime_error("DXVK took no external commands for an in-stream epoch");
-		if (impl->batching && !impl->FlushPendingSubmits(Impl::SegmentLabel(a_segment)))
-			throw std::runtime_error("DXVK rejected the epoch's submissions");
 		const auto elapsed = std::chrono::steady_clock::now() - start;
 		{
-			// Since ExecuteEpoch's last lap (the completions): the host's call and the stream's close.
+			// Since ExecuteEpoch's last lap (the completions): the host's call.
 			const double totalUs = std::chrono::duration<double, std::micro>(elapsed).count();
 			const auto& t = impl->host->LastFrameTimings();
 			const double sinceCompletions = std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - completed).count();
@@ -289,12 +186,10 @@ RenderGraphRuntime::EpochResult RenderGraphRuntime::TryExecuteEpoch(Segment a_se
 			epochTotals.overheadUs += (std::max)(0.0, totalUs - inputsUs - submitUs);
 			++epochTotals.epochs;
 		}
-		impl->submittedSegments |= std::uint64_t{ 1 } << static_cast<std::uint32_t>(a_segment);
 		return EpochResult::Submitted;
 	} catch (const org::EpochCopiesBusyError& e) {
 		// A revision-driven epoch ran more often since Present than it has published copies.
 		// Nothing was submitted or failed, so the caller falls back for this run.
-		closeSkipped();
 		Diagnostics::History::Note(Diagnostics::History::Kind::Skipped, Impl::SegmentLabel(a_segment), "every published copy was busy");
 		if (const std::uint64_t bit = std::uint64_t{ 1 } << static_cast<std::uint32_t>(a_segment); !(impl->copiesBusyLogged & bit)) {
 			impl->copiesBusyLogged |= bit;
@@ -307,4 +202,15 @@ RenderGraphRuntime::EpochResult RenderGraphRuntime::TryExecuteEpoch(Segment a_se
 		logger::error("[ORG] host state at the failure: {}", impl->host->DescribeAsyncState());
 		FaultIsFatal(fmt::format("{} failed ({})", Impl::SegmentLabel(a_segment), e.what()));
 	}
+}
+
+bool RenderGraphRuntime::EmitCommands(void (*a_record)(void* a_user, rhi::CommandList& a_commands), void* a_user, const rhi::TimelinePoint* a_waits,
+	std::uint32_t a_waitCount, const rhi::TimelinePoint* a_signals, std::uint32_t a_signalCount, const char* a_label)
+{
+	if (!IsActive())
+		return false;
+	// Stages whose commit point this is commit first.
+	FrameAnchors::BeforeGpuWork("commands");
+	// The commands follow the epochs still on the submission thread: queued after them, or after a drain (Native::EmitCommands).
+	return RenderGraph::Engine::Native::EmitCommands(a_record, a_user, a_waits, a_waitCount, a_signals, a_signalCount, a_label);
 }

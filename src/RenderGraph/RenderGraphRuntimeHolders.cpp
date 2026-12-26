@@ -84,7 +84,7 @@ bool RenderGraphRuntime::RegisterHolders()
 			const std::scoped_lock held(impl->frameEndLock);
 			return H::Count{ .items = impl->frameEndReleases.size() };
 		},
-		.holds = "a guest wrapper released at the frame's end behind the frame's work" });
+		.holds = "placed native memory released at the frame's end behind the frame's work" });
 
 	// ORG's deferred deletions and descriptor releases, gated by every queue's submitted work.
 	H::Register({ .name = "ORG.Deletions", .bound = H::Bound::Frame, .side = H::Side::Any,

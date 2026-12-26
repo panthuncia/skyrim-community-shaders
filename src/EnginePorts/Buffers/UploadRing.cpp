@@ -44,8 +44,7 @@ namespace RenderGraph::Engine::Buffers
 
 	void UploadRing::RetireLocked()
 	{
-		// Work later in the same frame may still read a full chunk. In guest mode a stage's block reaches DXVK only at its commit.
-		// So the chunk waits for the end of its frame before it is released.
+		// Work later in the same frame may still read a full chunk, so the chunk waits for the end of its frame before it is released.
 		parked.push_back({ std::exchange(current, nullptr), RenderGraph::RefFrame() });
 		offset = 0;
 	}

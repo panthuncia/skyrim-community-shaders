@@ -22,6 +22,6 @@ namespace Vram
 	 */
 	std::string OwnerFromOrgName(std::string_view a_name);
 
-	/** @brief "CS/<feature short name>" for a_feature's owner scopes; the string lives as long as the process. */
-	const char* FeatureOwner(std::string_view a_shortName);
+	/** @brief The owner a game texture of a_path's folder is labelled with ("Game/Textures/landscape"). The string lives as long as the process. Any thread. */
+	const char* GameTextureOwner(std::string_view a_path);
 }

@@ -71,7 +71,7 @@ The game draws each object with its own draw calls after culling it on the CPU. 
 it can draw, fed by hooks on the engine's writers; a scene lane off the render thread turns the events into tables and
 publishes immutable snapshots of them; a snapshot builder turns each into GPU payloads and a scene revision (the graph epochs'
 recordings, made ahead). Each frame adopts the newest complete snapshot and
-submits the revision's epochs on DXVK's Vulkan device through the render graph: a GPU cull over the one scene list per view,
+submits the revision's epochs on CS's own device through the render graph: a GPU cull over the one scene list per view,
 then indirect draws. The engine's render of the world is not entered: an object DCLF does not draw is drawn by nobody, and the log
 names it ([The DCLF set](#the-dclf-set)).
 
@@ -921,8 +921,8 @@ collect their marks and the apply makes them. Counters go to one `EvalCounters` 
     published snapshot's log; the lane runs one itself only when it finds it unstarted.
 -   **Shadow sets.** `RefreshShadowSets` applies the journaled slots. The index is rebuilt only when forced or when
     `shadowIndexNeedsRebuild` is set (a table reset, a full walk).
--   **Buffer descriptions.** `GpuResources::Prefetch` returns at once: DXVK's batched describe (`dxvkGetInteropResourceInfos`,
-    callable from any thread) runs on the pool. The first `Acquire` that needs an answer runs the batch if no worker started it,
+-   **Buffer descriptions.** `GpuResources::Prefetch` returns at once: the batched describe
+    (callable from any thread) runs on the pool. The first `Acquire` that needs an answer runs the batch if no worker started it,
     or waits for it. Answers last through one more `BeginFrame`.
 
 **The executor.** `ParallelFor`'s chunks are fixed (`[k * grain, min(count, (k + 1) * grain))`; callers index results by
@@ -1343,9 +1343,8 @@ snapshot is the only source of them (no rings, no duplicate copies).
     none free suspends until the clock frees one (no frame waits for it; the newest ready snapshot keeps drawing).
 -   **Sealed points.** Work whose signal later work of the same frame waits for may only wait for work the last present sent on
     to the device: `SealedGpuPoint()`, the graph host's `SealedPoint` (taken after each present, `RenderGraphRuntime::SealPresented`)
-    and the CPU frames signalled before it. `SubmittedGpuPoint()` taken mid-frame also names the frame's own work, which may sit in
-    DXVK's stream until the present: the CPU pipeline's site signals join DXVK's command list, and the GPU-driven epochs reach the
-    queue at DXVK's next flush. What a frame puts in DXVK's stream must be queued before the present that sends it on: DCLF's
+    and the CPU frames signalled before it. `SubmittedGpuPoint()` taken mid-frame also names the frame's own work, which may not be
+    submitted before the present. DCLF's
     `EndFrame` runs from `State::Reset`, after the present, so the CPU pipeline's frame signal goes in `FrameDriver::BeforePresent`
     (the Present hook, before the frame pace). The frame values take no part in this: their signal is a host signal and their
     upload job neither waits on the GPU nor submits.
@@ -1491,12 +1490,9 @@ payload's parts by value. A commit builds nothing, prepares nothing and compares
     graph condition names the epochs it changes, so a cell or pipeline switch rebuilds those epochs alone, with no device wait. In
     the phase-2 tour, a condition change rebuilt epochs 3, 1, 2, 6 and 8 in 0.04-6.75 ms and kept light culling's.
 -   **Open epochs.** An epoch leaves every resource as its last use left it, and the next takes it from there through ORG's ledgers
-    (admitted at submission, predicted from the frame before). Only DXVK's images go back to their home state, on the graphics queue.
+    (admitted at submission, predicted from the frame before). Only host-owned images go back to their home state, on the graphics queue.
     -   The render thread's admission, handoff and commit cost about as much as closing each epoch would.
     -   The handoff lists a predicted plan needs are recorded once per frame slot and submitted again.
--   **In-stream epochs.** The async epochs' graphics work runs inside DXVK's command list ("Ordering against
-    D3D11" in `render-graph.md`). DXVK's list is split only where a segment waits for compute work that waits for the stream: 1.3
-    times a frame, the Z-prepass's compute entry, against 6 when every epoch was enqueued behind it.
 
 ### One epoch for every shadow view
 
@@ -1519,10 +1515,8 @@ latch's `drawCount` of 0 skips its view.
 
 ### Queues and submission
 
--   **Async compute.** DXVK creates a compute-only queue and never submits to it; the interop exports it
-    (`DxvkOrgInteropDeviceInfo::computeQueue`), and the host adopts it as BasicRHI's compute queue (`src/RenderGraph/RenderGraphRuntime.cpp`).
-    DXVK's stream signals a host timeline at the epoch's place, which the epoch's first compute submission waits for, and waits
-    for the compute queue after the epoch (`RecordDeferredEpoch`, render-graph.md "In-stream epochs").
+-   **Async compute.** The native device has a compute-only queue where the hardware has one, and the host adopts it as BasicRHI's
+    compute queue.
 -   ORG lets a pass leave the graphics queue only when every resource it touches is `QueueSharing::Concurrent`; every graph buffer
     is. Uses of a buffer are ordered after its last write, and a write after every use since (`OrderUse`). A texture's uses stay
     serialized.
@@ -1536,17 +1530,7 @@ latch's `drawCount` of 0 skips its view.
     beside the depth draws. The fade events' copy is last. Scheduled before the member portals, the next frame's state held the
     build behind tree wind and the whole fade chain. The epoch's copy passes (tree LOD's counts, the visibility and fade events'
     readbacks, the shadow cull counters) prefer the graphics queue. The graph's copy queue is a transfer-family queue,
-    where each would add a cross-queue hop and, inside an in-stream epoch, a split of DXVK's list.
--   **ORG's own queues take `dxvkLockQueueSubmissions`**, not DXVK's submission lock. The compute, copy and
-    upload queues are ones DXVK never submits to. DXVK holds `dxvkLockQueueSubmissions` around each of its own `vkQueueSubmit`
-    calls and never across a present; its submission lock is held through presents, and frame generation's present waits there
-    for the frame's GPU work, which may wait for a compute batch or an upload still to be submitted: taking that lock deadlocks
-    frame generation.
-    Some lock is needed: a compute submission of only semaphore operations overlapping DXVK's submission
-    thread faulted the GPU at VA 0 (under the lock, 0 losses in 40 startups).
-    Queue-level calls (`LockQueue`) and graphics submissions from other threads still take DXVK's submission lock. The stream's
-    wait at an epoch's end is on `computeExit`, a semaphore every compute submission signals that lives as long as the device (a
-    graph rebuild destroys the graph's own timelines).
+    where each would add a cross-queue hop.
 -   ORG's resource tracking world (flecs) has one owner at a time (`ECSManager`): every change is posted to a wait-free queue and
     applied by whoever drains it.
 
@@ -2155,19 +2139,18 @@ pass, so it was not kept.
     captured inside the deferred pass (`DrawPipelines::CaptureEngineStates`), because Community Shaders swaps the blend table for its
     deferred variants there. An attachment the pixel stage has no output for gets write mask 0 (`SpirvReflection::outputLocations`),
     as DXVK builds the engine's pipeline.
--   **Textures** (`EnginePorts/Textures/GpuTextures`): one import per SRV, made stable in DXVK and imported into BasicRHI without ownership, with
-    the layout DXVK reports (`DxvkImageImport`: SHADER_READ_ONLY for a sampled colour image, DEPTH_STENCIL_READ_ONLY for depth,
+-   **Textures** (`EnginePorts/Textures/GpuTextures`): one import per SRV, imported into BasicRHI without ownership, with
+    the layout it rests in (`RenderGraph/ImageImport.h`: SHADER_READ_ONLY for a sampled colour image, DEPTH_STENCIL_READ_ONLY for depth,
     simultaneous access only in GENERAL), with a view in ORG's shader-visible heap; a null SRV reads zero through a
     null descriptor. `Request` (any thread) never imports on the caller: the import thread answers, and a draw whose texture is
-    pending is deferred (it stays the engine's), because marking an image stable is a synchronous DXVK CS chunk and view creation
+    pending is deferred (it is not drawn yet), because view creation
     blocks in the driver (up to 20 ms measured while streaming). `ResolveBinding` imports inline only for the frame's textures. A
     failed sampler creation is logged once and returns no index, so the draws that need it are skipped (`GpuTextures::Sampler`).
--   **Buffers**: `dxvkGetInteropResourceInfo` (`src/RenderGraph/DxvkOrgInterop.h`) returns the Vulkan handle and device address and
-    marks the resource stable. Buffers the game can map draw from a followed copy (`PluginGeometry`), and one
+-   **Buffers**: `Native::DescribeResource` returns the buffer's handle and device address. Buffers the game can map draw from a followed copy (`PluginGeometry`), and one
     without a copy is rejected (`Ineligible::UnstableBuffer`; `Coordinator::NoteUnstable`
     counts them by cause and logs the first 16, `[DCLF] unstable buffer:`). A cleared slot's import leases
     go to the next execution committed and are held until the GPU retires it: DCLF draws game buffers through buffer view refs over
-    their device addresses, which DXVK does not see (a released chunk's memory once went to the next streamed buffer while a submitted
+    their device addresses, which no D3D11 reference covers (a released chunk's memory once went to the next streamed buffer while a submitted
     pass still drew it). A lease's ref is a view pair of the VkBuffer's BasicRHI import (`RenderGraph::ImportBufferRef`), shared by the
     chunk's buffers and held by the lease.
 -   **RenderDoc**: with `renderdoc.dll` loaded the device has no `VK_EXT_descriptor_heap`, so the render graph cannot start and DCLF
@@ -2406,15 +2389,13 @@ Core keeps the ranges, the `kRasterForward` bits, `ForwardSortCS`, the shared ep
     draws, refraction and first person's forward part. Why: a GPU sort can only sort within a pipeline, because a draw's pipeline is fixed
     by the range it is in, and those lists then draw in creation order whatever their depth. Smoke drew over the log in front of it, and
     no fixed order of the lists is right: flames in front of logs and smoke behind them interleave. The GPU forward passes were deleted
-    (simplification 4.4). Both forward epochs must record at execution (`RenderGraphRuntime::RecordsAtExecution`: guest's in-stream
-    epochs, native's inline recording); otherwise `UpdateGraphConditions` stops the game.
+    (simplification 4.4). Both forward epochs must record at execution.
     -   **What is shared.** `Direct::ColourCommitted` makes the views, pool jobs run `CullBatch`, `ForwardReached` is the trigger,
-        `RecordForwardSite` sorts and records on DXVK's CS thread, and `core.forward-direct` is the late pass, in both modes.
+        `RecordForwardSite` sorts and records during the epoch's submission, and `core.forward-direct` is the late pass, in both pipelines.
     -   **What differs, by `FrameSlot::ownsEpochs`.** False in a GPU-driven frame: the slot is one of `State::forwardSlots`, never waited for, and
         retires by a `SubmittedRetirementPoint` taken at `EndFrame`, not by a frame signal. It takes no host frame slot, and no site opens
-        but the forward family's. The graph runs the epoch itself, so `ForwardReached` hands the run to the late pass in DXVK's stream, ahead of
-        the execution (`HandOffRun`); in native mode directly, as the epoch records the pass inline during its submission. ORG records a
-        pass per frame only at execution, so this needs the epoch in the stream (guest) or inline recording (native). Without
+        but the forward family's. The graph runs the epoch itself, so `ForwardReached` hands the run to the late pass
+        (`HandOffRun`), as the epoch records the pass inline during its submission. Without
         this frame's cull frame nothing is handed off and the frame draws no forward objects (`FORWARD SKIPPED` on the `[CPU]` line),
         because the recording would otherwise wait on a later frame, which a frame's start may wait on this frame's GPU work for.
     -   **Root state: a read-only observer (`KickCpuFrameState`'s `a_observer`, `Features/Fades/FadeCpuStage.cpp`).** `FadeStateCS` stays the fades'
@@ -3517,8 +3498,7 @@ unwalked light keeps its entry.
 A second pipeline, switched live against the GPU one (`dclf:pipeline=auto|gpu|cpu`; Auto draws exteriors GPU-driven and interiors
 CPU-driven, and every cell CPU-driven on a GPU with the legacy binding model; `CpuPipelineForCell`, resolved at the Begin that adopts
 the toggles or the cell kind by `UpdateGraphConditions`), to measure how much of DCLF's GPU overhead goes
-when the CPU culls and records instead: the GPU cull (BuildDrawsCS, the HZB, the sorts), the epochs' entry and exit barriers and
-DXVK's list splits at each epoch. The GPU path does not depend on it, but for its forward family, which goes through this pipeline
+when the CPU culls and records instead: the GPU cull (BuildDrawsCS, the HZB, the sorts), the epochs' entry and exit barriers. The GPU path does not depend on it, but for its forward family, which goes through this pipeline
 ([The forward epoch](#the-forward-epoch), "The forward family on the CPU"). The contract is `SceneRenderer/Render/Direct/Direct.h`.
 
 **Suspended policies, in this mode only.** "DCLF owns all culling, on the GPU" (the CPU culls) and "No per-view lists" (the
@@ -3592,28 +3572,17 @@ engine boundary are the GPU path's: the same objects are DCLF's; only how they a
     ([The frame start](#the-frame-start)).
 -   **The sites** (`SceneRenderer/Render/Direct/Sites.cpp`) replace the draw epochs at the same triggers. The commits run on the render
     thread as in the GPU path (`Direct::ExecuteEpoch` runs the epoch's body outside any ORG epoch); at the point the GPU path
-    submits its recording the site culls its views on DCLF's pool (`Cull.cpp`, `CullBatch`, a frame-critical job per 2048 lanes of whole batches) and queues one
-    callback into DXVK's command stream (`RenderGraphRuntime::EmitExternalCommands`, waiting for the frame values). The site's
-    epoch is an external ORG epoch (`RenderGraphRuntime::ExecuteExternalEpoch`): its commit runs as the epoch's body on the
-    render thread and stages its uploads with the graph's upload service (`CommitUploads`). On DXVK's CS thread the callback
-    adopts DXVK's command buffer and runs that epoch's execution, one segment per call: the staged uploads, the pre-work passes
-    (latched copies, index pool, texture transforms, tree wind), then the late pass that records the views' direct draws
-    (`Recorder.cpp`) inside one rendering per pass. It leaves the global exit barrier to DXVK. A site whose segment has no CPU
+    submits its recording the site culls its views on DCLF's pool (`Cull.cpp`, `CullBatch`, a frame-critical job per 2048 lanes of whole batches). `Direct::ExecuteEpoch` submits the site's
+    epoch through `RenderGraphRuntime::ExecuteEpoch`: its commit opens the run and stages its uploads with the graph's upload
+    service (`CommitUploads`), then the epoch runs the staged uploads, the pre-work passes (latched copies, index pool, texture
+    transforms, tree wind) and the late pass, which records the views' direct draws (`Recorder.cpp`) inline into the epoch's own
+    primary list on the render thread, one rendering per pass, with no secondaries. The frame signal is a BasicRHI list of its
+    own (`RenderGraphRuntime::EmitCommands`). A site whose segment has no CPU
     pipeline passes submits no epoch: its commit runs with the graph's services active, and the next epoch's commit takes
     its uploads (`TakeStagedUploads`). The sites: shadow (`shadow-maps.after`: the sun, spot and point views and the
     two occlusion maps, each into its map's slice, `ShadowSite.cpp`), depth (main depth, the families' depth, and the hosted
     views: the reflection's faces into their cube and first person's depth, `ViewSites.cpp`), colour (decal depth, main colour,
     the families' colour, the second pass), forward (forward and refraction) and first person's colour (`fp.colour-render`).
-    Every site records into secondaries of the CS thread's (`SiteFrame.h`, `SiteOut`).
-    That is guest mode. **In native mode** (Vulkan and D3D12; `Direct::SitesInline`) the sites' epochs are not
-    external: `Direct::ExecuteEpoch` submits each through `RenderGraphRuntime::ExecuteEpoch`, its commit opens the run, and the late pass
-    records the draws inline into the epoch's own primary list during the submission, on the render thread, with no secondaries. The
-    frame signal is a BasicRHI list of its own (`RenderGraphRuntime::EmitCommands`) in both modes.
--   **One descriptor model.** BasicRHI and DXVK must bind the same model in DXVK's command buffer: with DXVK on descriptor
-    buffers and BasicRHI on heaps, NVIDIA fetched garbage descriptors in the callbacks' draws (render-graph.md, "External
-    commands in DXVK's command buffer"). The graph runs on descriptor buffers alone, with BasicRHI's shaders lowered to them
-    (BasicRHI README, "Two Vulkan binding models"), and DXVK switches to them at device creation (render-graph.md, "Descriptor
-    buffers, negotiated").
 -   **The draw families** (tree LOD, grass) are drawn in their own rendering after main depth and, but for grass, whose colour is its resolve pass, after main colour, from
     their single-phase GPU cull in the depth site's pre-work; a family takes part through its contribution's `main.direct`
     (its draw row and arguments outside ORG), else it is the engine's in CPU mode.
@@ -3643,11 +3612,6 @@ engine boundary are the GPU path's: the same objects are DCLF's; only how they a
 
 **What is live.** Every site above: CPU mode covers every DCLF epoch whose site is live (`Direct::ShadowSiteLive`,
 `ViewSiteLive`; the shadow site with DCLF's shadows on, a view with its feature on).
-
-**Heaps in DXVK's buffer.** Each callback binds the graph's descriptor heaps (descriptor buffers in that model) in DXVK's command buffer before it executes its
-secondaries, not only inside them (`SiteOut::BindHeaps`; render-graph.md, "Heaps bound in DXVK's buffer too"). Without it,
-draws mid command list fetched DXVK's descriptors and lost the device (exterior, shadow site on: every run under the validation
-layer, about one in seven without).
 
 **Geometry the set no longer names.** A set's sequences are resolved against its snapshot's geometry; a frame draws a geometry
 slot's sequences only while the index pool's range for it is of the same import of the same index buffer

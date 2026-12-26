@@ -16,11 +16,9 @@
 #include "EnginePorts/Targets/EngineTargets.h"
 #include "EnginePorts/Textures/EngineTextures.h"
 #include "EnginePorts/Tripwire/ForeignDraws.h"
-#include "EnginePorts/Tripwire/GuestDevice.h"
 #include "EnginePorts/Tripwire/Tripwire.h"
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/GpuTimingSource.h"
-#include "RenderGraph/Mode.h"
 #include "ShaderTools/BSShaderHooks.h"
 #include "ShaderTools/LegacyGraphicsCompatibility.h"
 #include "StallProbe.h"
@@ -77,8 +75,6 @@
 #include "RenderGraph/RenderGraphRuntime.h"
 #include "Utils/ImportCallSites.h"
 #include "Vram/BlockTrim.h"
-#include "Vram/Debug.h"
-#include "Vram/VramLedger.h"
 #include "TextureStreaming/Census.h"
 #include "TextureStreaming/Streamer.h"
 #include "Snapshot/Publication.h"
@@ -504,7 +500,7 @@ struct IDXGISwapChain_Present
 			// Other plugins' overlays (ImGui menus drawn on the engine's context), composed into a texture that CS's ImGui frame draws from
 			// the next frame on.
 			RenderGraph::Engine::Tripwire::ForeignDraws::ComposeNative();
-			RenderGraph::Engine::Tripwire::ForeignDraws::ServePresentedShot(sc);
+			RenderGraph::Engine::Tripwire::ForeignDraws::ServePresentedShot();
 			GpuFrameTimer::EndFrame();
 			// The present is queued: the submission thread makes and stamps it (FrameTiming).
 			const auto presented = a_present(sc, si, f);
@@ -823,18 +819,13 @@ struct BSShaderRenderTargets_Create
 			logger::warn("[Hooks] the engine is creating its render targets again (call {}); CS's resources are not made for that", calls);
 		if (globals::features::hdrDisplay.loaded)
 			globals::features::hdrDisplay.PreCreateRenderTargets();
-		{
-			// Everything the game creates here is its render targets (VRAM attribution); each is then labeled by name.
-			Vram::OwnerScope vramScope("Game/RenderTarget");
-			RenderGraph::Engine::Targets::BeginSet();
-			func();
-			RenderGraph::Engine::Targets::EndSet();
-		}
+		RenderGraph::Engine::Targets::BeginSet();
+		func();
+		RenderGraph::Engine::Targets::EndSet();
 		// State::Setup and ReInit run once a session in graph modes. Features follow their declarations.
 		if (laterSet)
 			return;
 		globals::ReInit();
-		Vram::TagGameRenderTargets(true);
 		globals::state->Setup();
 	}
 	static inline REL::Relocation<decltype(thunk)> func;
@@ -959,23 +950,6 @@ struct BSInputDeviceManager_PollInputDevices
 
 namespace Hooks
 {
-	/**
-	 * @brief Device creation (SE 75589, AE 77396), detoured at its entry. Guest mode wraps the device and context as soon as they exist.
-	 *
-	 * ImGui plugins such as Open Animation Replacer hook the call to this function in Renderer::Init and read the device and
-	 * context right after it. A detour at the entry runs inside their hook, so they get the handles and their draws reach the
-	 * overlay. Wrapping later, at InitD3D, would leave them DXVK's own context, and their draws would land under the frame copy.
-	 */
-	struct BSGraphics_Renderer_CreateDeviceAndSwapChain
-	{
-		static void thunk()
-		{
-			func();
-			RenderGraph::Engine::Tripwire::InstallGuestDevice();
-		}
-		static inline REL::Relocation<decltype(thunk)> func;
-	};
-
 	struct BSGraphics_Renderer_Init_InitD3D
 	{
 		static void thunk()
@@ -990,9 +964,8 @@ namespace Hooks
 
 			func();
 
-			// Native mode: the engine's fields hold the native handles (a startup error names any that does not).
+			// The engine's fields hold the native handles (a startup error names any that does not).
 			RenderGraph::Engine::Native::AfterInitD3D();
-			RenderGraph::Engine::Tripwire::InstallGuestDevice();
 
 			logger::info("Accessing render device information");
 			globals::ReInit();
@@ -1016,7 +989,6 @@ namespace Hooks
 			HDRDisplay::InstallSwapChainPresentHooks(globals::d3d::swapChain, originalPresent);
 			stl::detour_vfunc<8, IDXGISwapChain_Present>(globals::d3d::swapChain, originalPresent);
 			RenderGraph::Engine::Native::PluginPresents::Install(globals::d3d::swapChain, originalPresent, &IDXGISwapChain_Present::thunk, &HDRDisplay::PresentBelowHooks);
-			RenderGraph::Engine::Tripwire::InstallGuestSwapChain(globals::d3d::swapChain);
 
 			auto shaderCache = globals::shaderCache;
 			if (shaderCache->IsDump()) {
@@ -1032,28 +1004,7 @@ namespace Hooks
 
 			globals::InstallD3DHooks(globals::d3d::context);
 
-			Vram::OwnerScope vramScope("CS/Menu");
 			globals::menu->Init();
-		}
-		static inline REL::Relocation<decltype(thunk)> func;
-	};
-
-	/**
-	 * @brief The last call of Renderer::Init (SE 75445+0x310, AE 77226+0x9C3): BSGraphics::State's setup, after the occlusion and
-	 * disjoint query pools. Installed only with CS_ORG_TRIPWIRE_GUEST=1.
-	 *
-	 * The engine's start, in order: the device, the render targets (BSShaderRenderTargets::Create, then State::Setup), the blend
-	 * table (the InitD3D hook above, which installs the guest device and context), the depth-stencil, rasterizer and sampler
-	 * tables, then the query pools here. This is the first point where the guest and every object the handles wrap exist, so the
-	 * state, query and startup target handles all go in here, once, before the first frame.
-	 */
-	struct BSGraphics_Renderer_Init_StateSetup
-	{
-		static void thunk(void* a_state)
-		{
-			func(a_state);
-			RenderGraph::Engine::Pipeline::InstallEngineHandlesOnce();
-			RenderGraph::Engine::Targets::InstallHandles();
 		}
 		static inline REL::Relocation<decltype(thunk)> func;
 	};
@@ -1383,7 +1334,6 @@ namespace Hooks
 		stl::detour_thunk<BSShader_LoadShaders>(REL::RelocationID(101339, 108326));
 		NativeHooks::Reached<BSShader_LoadShaders>();
 
-		Vram::Debug::InstallGameHooks();
 		TextureStreaming::Census::InstallGameHooks();
 		TextureStreaming::InstallGameHooks();
 		// The engine-on-graph subsystems' game hooks.
@@ -1391,12 +1341,6 @@ namespace Hooks
 
 		logger::info("Hooking BSGraphics::Renderer::InitD3D");
 		stl::write_thunk_call<BSGraphics_Renderer_Init_InitD3D>(REL::RelocationID(75595, 77226).address() + REL::Relocate(0x50, 0x2BC));
-		if (RenderGraph::Mode::Guest()) {
-			logger::info("Hooking BSGraphics::Renderer::CreateDeviceAndSwapChain (guest handles before plugins read the device)");
-			stl::detour_thunk<BSGraphics_Renderer_CreateDeviceAndSwapChain>(REL::RelocationID(75589, 77396));
-			logger::info("Hooking the end of BSGraphics::Renderer::Init (engine handles after the guest device)");
-			stl::write_thunk_call<BSGraphics_Renderer_Init_StateSetup>(REL::RelocationID(75445, 77226).address() + REL::Relocate(0x310, 0x9C3));
-		}
 
 		logger::info("Hooking WndProcHandler");
 		stl::write_thunk_call<RegisterClassA_Hook, 6>(REL::VariantID(75591, 77226, 0xDC4B90).address() + REL::VariantOffset(0x8E, 0x15C, 0x99).offset());
@@ -1442,7 +1386,7 @@ namespace Hooks
 
 		// The frame snapshot's publication point (and the cadence test mode): Main::Update's call of Main::DrawFrame.
 		Snapshot::InstallHooks();
-		// Other plugins' draws on the engine's context, in guest mode: the main thread's list ends at the update's end.
+		// Other plugins' draws on the engine's context: the main thread's list ends at the update's end.
 		RenderGraph::Engine::Tripwire::ForeignDraws::Install();
 		// The queue the UI's engine and game writes go through, then the game view the menus read (scene settings use it without
 		// the CS Editor too).

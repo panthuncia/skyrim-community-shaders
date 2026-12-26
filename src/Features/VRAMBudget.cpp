@@ -1,7 +1,6 @@
 #include "VRAMBudget.h"
 #include "Snapshot/EngineReads.h"
 
-#include "Vram/DxvkMemory.h"
 #include "Vram/Target.h"
 
 #include "Globals.h"
@@ -14,8 +13,7 @@
 
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(
 	VRAMBudget::Settings,
-	ThresholdPercent,
-	DeferTextureAllocation)
+	ThresholdPercent)
 
 namespace
 {
@@ -176,13 +174,6 @@ void VRAMBudget::DrawSettings()
 							  "Above 92% it counts as 92%, and 100% also leaves the game's own cell caching alone."));
 	}
 
-	ImGui::Checkbox(T(TKEY("defer_texture_allocation"), "Allocate Textures on First Use"), &settings.DeferTextureAllocation);
-	if (auto _tt = Util::HoverTooltipWrapper()) {
-		ImGui::Text("%s", T(TKEY("defer_texture_allocation_tooltip"),
-							  "Render targets take no VRAM until something uses them, as with native D3D11. "
-							  "Takes effect after a restart."));
-	}
-
 	ImGui::Text(T(TKEY("usage"), "VRAM use: %.0f of %.0f MiB"), usage.load() / kMiB, budget.load() / kMiB);
 	ImGui::Text(T(TKEY("unloaded"), "Cells unloaded: %u in %u steps (last step %.1f ms, %.0f MiB a cell)"), cellsUnloaded.load(), steps.load(), lastStepMs.load(), mibPerCellShown.load());
 	ImGui::Text(T(TKEY("returned"), "Unloaded cells loaded again within a minute: %u (%u by the grid)"), cellsReturned.load(), cellsReturnedByGrid.load());
@@ -195,9 +186,6 @@ void VRAMBudget::LoadSettings(json& o_json)
 {
 	settings = o_json;
 	settings.ThresholdPercent = std::clamp(settings.ThresholdPercent, 50.0f, 100.0f);
-	// Settings load before the device is made, which is when DXVK reads this. An environment value from a test stays.
-	if (!settings.DeferTextureAllocation)
-		SetEnvironmentVariableA("DXVK_DEFER_TEXTURE_ALLOCATION", "0");
 }
 
 void VRAMBudget::SaveSettings(json& o_json)
@@ -213,7 +201,6 @@ void VRAMBudget::RestoreDefaultSettings()
 void VRAMBudget::EarlyPrepass()
 {
 	Vram::Target().SetPercent(settings.ThresholdPercent);
-	Vram::SetDxvkDefragPressure(Vram::Target().Percent());
 }
 
 void VRAMBudget::PostPostLoad()

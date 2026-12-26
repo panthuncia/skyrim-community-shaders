@@ -7,7 +7,6 @@
 #include "RenderGraph/Native/Native.h"
 #include "RenderGraph/Native/RenderThread.h"
 #include "RenderGraph/FrameAnchors.h"
-#include "EnginePorts/Tripwire/GuestDevice.h"
 #include "EnginePorts/Tripwire/Tripwire.h"
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/Frame/FrameDriver.h"
@@ -532,11 +531,6 @@ namespace RenderGraph::Engine::Flush
 				return SlotClass::Dispatch;
 			return SlotClass::Other;
 		}
-	}
-
-	bool EngineDrawsDropped()
-	{
-		return GetConfig().installed && Tripwire::GuestContextInstalled();
 	}
 
 	void Install()

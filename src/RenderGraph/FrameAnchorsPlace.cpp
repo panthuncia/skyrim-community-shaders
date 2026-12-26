@@ -24,7 +24,7 @@
 #include "EnginePorts/Targets/EngineTargetSet.h"
 #include "EnginePorts/Tripwire/Tripwire.h"
 #include "RenderGraph/BuildManager.h"
-#include "RenderGraph/DxvkImageImport.h"
+#include "RenderGraph/ImageImport.h"
 #include "RenderGraph/ExternalWork.h"
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/FrameStaging.h"

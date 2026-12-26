@@ -7,7 +7,7 @@
 #include <string_view>
 
 /**
- * @brief Real Rain's shells and curtains on the render graph, in guest and native mode. The D3D11 mode keeps RealRain's own path
+ * @brief Real Rain's shells and curtains on the render graph. The D3D11 mode keeps RealRain's own path
  * (Layers.cpp). The refractive drops are the precipitation family's draws (Drawcall Limit Fix's Features/Precipitation).
  *
  * One client, "cs.real-rain" at EngineDraws, right after the precipitation draws: the drop sky table, the curtains' trace, their

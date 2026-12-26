@@ -1,11 +1,10 @@
 // volk must precede every Vulkan header in this translation unit.
 #include <rhi_interop_vulkan.h>
 
-#include "RenderGraph/DxvkImageImport.h"
+#include "RenderGraph/ImageImport.h"
 
 #include "RenderGraph/Backend.h"
 #include "RenderGraph/BufferRefs.h"
-#include "RenderGraph/Native/Native.h"
 #include "RenderGraph/ImageRegistry.h"
 #include "Utils/Switches.h"
 #include "Utils/Align.h"
@@ -21,7 +20,6 @@
 #include <mutex>
 #include <string>
 #include <unordered_map>
-#include <unordered_set>
 #include <vector>
 
 // Declared here because rhi_interop_dx12.h brings DirectX-Headers' d3d12.h, which clashes with this unit's Windows SDK headers.
@@ -63,7 +61,7 @@ namespace RenderGraph
 
 	namespace
 	{
-		rhi::ResourcePtr ImportImage(rhi::Device a_device, const DxvkOrgInteropImageInfo& a_image, const char* a_name, bool a_exclusive)
+		rhi::ResourcePtr Import(rhi::Device a_device, const NativeImageInfo& a_image, const char* a_name, bool a_exclusive)
 		{
 			if (!HomeLayoutOf(a_image.layout))
 				return {};
@@ -90,7 +88,7 @@ namespace RenderGraph
 			import.createInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
 			import.createInfo.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
 			import.currentLayout = a_image.layout;
-			// In GENERAL, DXVK and the graph share the image with memory barriers alone.
+			// In GENERAL, both sides share the image with memory barriers alone.
 			// In any other layout, or when exclusive, the graph moves it between layouts and returns it to this one.
 			import.simultaneousAccess = a_image.layout == VK_IMAGE_LAYOUT_GENERAL && !a_exclusive;
 			import.debugName = a_name;
@@ -101,10 +99,10 @@ namespace RenderGraph
 		}
 	}
 
-	rhi::ResourcePtr ImportDxvkImage(rhi::Device a_device, const DxvkOrgInteropImageInfo& a_image, const char* a_name)
+	rhi::ResourcePtr ImportRawImage(rhi::Device a_device, const NativeImageInfo& a_image, const char* a_name)
 	{
 		// A raw import, used between graph executions while the image rests in its home layout.
-		return ImportImage(a_device, a_image, a_name, false);
+		return Import(a_device, a_image, a_name, false);
 	}
 
 	rhi::ResourcePtr ImportD3D12Resource(rhi::Device a_device, void* a_resource, const char* a_name)
@@ -117,34 +115,26 @@ namespace RenderGraph
 		return resource;
 	}
 
-	std::shared_ptr<org::ExternalTextureResource> ImportDxvkTexture(rhi::Device a_device, const DxvkOrgInteropImageInfo& a_image,
+	std::shared_ptr<org::ExternalTextureResource> ImportGraphTexture(rhi::Device a_device, const NativeImageInfo& a_image,
 		org::TextureDescription a_desc, const char* a_name)
 	{
 		const auto home = HomeLayoutOf(a_image.layout);
 		if (!home)
 			return nullptr;
-		// Native mode imports every image exclusively. Each image must be one graph resource so one tracker follows its layout.
-		const bool exclusive = NativeGraphMovesImages();
-		auto resource = ImportImage(a_device, a_image, a_name, exclusive);
+		// Exclusive: each image is one graph resource, so one tracker follows its layout.
+		auto resource = Import(a_device, a_image, a_name, true);
 		if (!resource)
 			return nullptr;
 		// The graph finds the image in its home state and gives it back in it.
 		a_desc.initialLayout = *home;
-		const bool commonOnly = *home == rhi::ResourceLayout::Common && !exclusive;
-		auto result = org::ExternalTextureResource::CreateShared(std::move(resource), a_desc, commonOnly);
+		auto result = org::ExternalTextureResource::CreateShared(std::move(resource), a_desc, false);
 		if (result) {
 			result->SetName(a_name);
 			// The image's one graph resource. A second live one is fatal.
 			ImageRegistry::Register(reinterpret_cast<std::uint64_t>(a_image.image),
-				{ result, nullptr, std::make_shared<const org::TextureDescription>(a_desc), "ImportDxvkTexture", a_name ? a_name : "", ImageRegistry::Kind::Import });
+				{ result, nullptr, std::make_shared<const org::TextureDescription>(a_desc), "ImportGraphTexture", a_name ? a_name : "", ImageRegistry::Kind::Import });
 		}
 		return result;
-	}
-
-	bool NativeGraphMovesImages()
-	{
-		// Native mode has one model on both backends, where the graph's ledgers carry every image's state.
-		return Engine::Native::Active();
 	}
 
 	namespace RawAccess
@@ -156,7 +146,6 @@ namespace RenderGraph
 				std::array<std::atomic<std::uint64_t>, static_cast<std::size_t>(Kind::Count)> counts{};
 				std::array<std::uint64_t, static_cast<std::size_t>(Kind::Count)> reported{};
 				std::mutex mutex;
-				std::unordered_set<std::uint64_t> logged;
 			};
 			Counters& Get()
 			{
@@ -177,16 +166,6 @@ namespace RenderGraph
 				Get().counts[static_cast<std::size_t>(a_kind)].fetch_add(1, std::memory_order_relaxed);
 		}
 
-		bool LogOnce(std::uint64_t a_key)
-		{
-			constexpr std::size_t kMaxLines = 64;
-			auto& counters = Get();
-			const std::lock_guard lock(counters.mutex);
-			if (counters.logged.size() >= kMaxLines)
-				return false;
-			return counters.logged.insert(a_key).second;
-		}
-
 		void Summary()
 		{
 			if (!On())
@@ -203,11 +182,9 @@ namespace RenderGraph
 			}
 			logger::info(
 				"[ORG raw access] so far: {} native context operations on tracked images outside the graph ({} where the graph may hold "
-				"another layout); {} sent through external work; {} DCLF views in GENERAL of images the graph moves; {} DCLF views made on "
-				"the graph resource",
+				"another layout); {} sent through external work; {} DCLF views made on the graph resource",
 				now[static_cast<std::size_t>(Kind::ContextTracked)], now[static_cast<std::size_t>(Kind::ContextRace)],
-				now[static_cast<std::size_t>(Kind::Routed)], now[static_cast<std::size_t>(Kind::ViewGeneral)],
-				now[static_cast<std::size_t>(Kind::ViewFromGraph)]);
+				now[static_cast<std::size_t>(Kind::Routed)], now[static_cast<std::size_t>(Kind::ViewFromGraph)]);
 		}
 	}
 

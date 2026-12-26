@@ -10,10 +10,9 @@
 
 #include "SceneRenderer/Runtime/SceneScheduler.h"
 #include "SceneRenderer/Settings/Switches.h"
-#include "RenderGraph/DxvkImageImport.h"
-#include "RenderGraph/DxvkOrgInterop.h"
+#include "RenderGraph/ImageImport.h"
+#include "RenderGraph/Native/NativeInterop.h"
 #include "EnginePorts/Buffers/EngineBuffers.h"
-#include "RenderGraph/Relocation/DxvkSource.h"
 #include "RenderGraph/RenderGraphRuntime.h"
 #include "RenderGraph/UndeclaredAccess.h"
 
@@ -43,12 +42,8 @@ namespace SceneRenderer
 	{
 		std::vector<winrt::com_ptr<ID3D11Buffer>> references;  // moved into the leases once done
 		std::vector<IUnknown*> objects;
-		std::vector<DxvkOrgInteropResourceInfo> infos;
-		std::vector<DxvkOrgInteropTrackedResource> tracked;
+		std::vector<NativeResourceInfo> infos;
 		std::vector<HRESULT> results;
-		bool pinless = false;
-		// Begun before the description. Moves taken until the batch goes wait for its registrations.
-		RenderGraph::Relocation::DxvkSource::Ticket ticket;
 		bool described = false;  // otherwise Acquire describes each one alone
 		double ms = 0.0;
 		std::atomic<bool> claimed{ false };  // the job or the owner, whichever describes first
@@ -59,34 +54,10 @@ namespace SceneRenderer
 		void Describe()
 		{
 			const auto start = std::chrono::steady_clock::now();
-			described = pinless ? RenderGraphRuntime::Get().TrackResources(objects, tracked, results) : RenderGraphRuntime::Get().DescribeResources(objects, infos, results);
+			described = RenderGraphRuntime::Get().DescribeResources(objects, infos, results);
 			ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
 		}
-
-		const DxvkOrgInteropResourceInfo& Info(std::uint32_t a_index) const { return pinless ? tracked[a_index].info : infos[a_index]; }
-
-		~Batch()
-		{
-			// Tracked imports no lease took end with the batch, on whichever thread drops it last.
-			if (!pinless || !described)
-				return;
-			std::vector<IUnknown*> untaken;
-			for (std::size_t i = 0; i < references.size(); ++i)
-				if (SUCCEEDED(results[i]) && references[i])
-					untaken.push_back(references[i].get());
-			RenderGraphRuntime::Get().UntrackResources(untaken);
-		}
 	};
-
-	GpuResources::Held::~Held()
-	{
-		// Leases are retired behind the GPU's use. End the import first, then release the storages it read.
-		if (tracked) {
-			IUnknown* object = reference.get();
-			RenderGraphRuntime::Get().UntrackResources({ &object, 1 });
-		}
-		registration.reset();
-	}
 
 	GpuResources& GpuResources::Scene()
 	{
@@ -124,7 +95,7 @@ namespace SceneRenderer
 			Erase(it);
 		}
 
-		// The engine's buffers on the graph are read directly. Never pass one to DXVK, since it may be a tripwire handle.
+		// The engine's buffers on the graph are read directly.
 		if (auto direct = RenderGraph::Engine::Buffers::Resolve(a_buffer)) {
 			if (!direct->address) {
 				Bump(counters.rejected, 1);
@@ -132,7 +103,7 @@ namespace SceneRenderer
 			}
 			winrt::com_ptr<ID3D11Buffer> reference;
 			reference.copy_from(a_buffer);
-			return Insert(a_buffer, std::move(reference), Buffer{ 0, 0, direct->size, direct->address, direct->ref }, nullptr, &*direct);
+			return Insert(a_buffer, std::move(reference), Buffer{ 0, 0, direct->size, direct->address, direct->ref }, &*direct);
 		}
 		note();
 
@@ -146,19 +117,17 @@ namespace SceneRenderer
 			map->erase(it);
 			Finish(*batch);
 			if (!batch->described)
-				break;  // no batched export, described alone below
+				break;  // described alone below
 			auto& reference = batch->references[i];
 			if (DCLF::Diagnostics::Observe().parity) {
 				Bump(counters.prefetchTaken, 1);
 				reference->AddRef();
 				Bump(counters.prefetchReleased, reference->Release() == 1 ? 1u : 0u);
 			}
-			const auto& info = batch->Info(i);
-			if (SUCCEEDED(batch->results[i]) && info.kind == DXVK_ORG_INTEROP_RESOURCE_BUFFER && info.buffer.address != 0) {
-				// The batch's ticket covers a move since the description: the registration takes its old storage.
+			const auto& info = batch->infos[i];
+			if (SUCCEEDED(batch->results[i]) && info.kind == NativeResourceKind::Buffer && info.buffer.address != 0) {
 				return Insert(a_buffer, std::move(reference),
-					Buffer{ reinterpret_cast<std::uint64_t>(info.buffer.buffer), info.buffer.offset, info.buffer.size, info.buffer.address },
-					batch->pinless ? &batch->tracked[i] : nullptr);
+					Buffer{ reinterpret_cast<std::uint64_t>(info.buffer.buffer), info.buffer.offset, info.buffer.size, info.buffer.address });
 			}
 			Bump(counters.rejected, 1);
 			return std::nullopt;
@@ -167,28 +136,11 @@ namespace SceneRenderer
 		const auto start = std::chrono::steady_clock::now();
 		winrt::com_ptr<ID3D11Buffer> reference;
 		reference.copy_from(a_buffer);
-		auto& runtime = RenderGraphRuntime::Get();
 		std::optional<LeasedBuffer> lease;
-		auto insert = [&](const DxvkOrgInteropResourceInfo& a_info, const DxvkOrgInteropTrackedResource* a_tracked) {
+		NativeResourceInfo info{};
+		if (RenderGraphRuntime::Get().DescribeResource(a_buffer, info) && info.kind == NativeResourceKind::Buffer && info.buffer.address != 0)
 			lease = Insert(a_buffer, std::move(reference),
-				Buffer{ reinterpret_cast<std::uint64_t>(a_info.buffer.buffer), a_info.buffer.offset, a_info.buffer.size, a_info.buffer.address }, a_tracked);
-		};
-		if (runtime.PinlessImports()) {
-			// Covers a move between the description and the registration in Insert.
-			const auto ticket = RenderGraph::Relocation::DxvkSource::Begin();
-			IUnknown* object = a_buffer;
-			DxvkOrgInteropTrackedResource tracked{};
-			HRESULT result = E_FAIL;
-			const bool imported = runtime.TrackResources({ &object, 1 }, { &tracked, 1 }, { &result, 1 }) && SUCCEEDED(result);
-			if (imported && tracked.info.kind == DXVK_ORG_INTEROP_RESOURCE_BUFFER && tracked.info.buffer.address != 0)
-				insert(tracked.info, &tracked);
-			else if (imported)
-				runtime.UntrackResources({ &object, 1 });
-		} else {
-			DxvkOrgInteropResourceInfo info{};
-			if (runtime.DescribeResource(a_buffer, info) && info.kind == DXVK_ORG_INTEROP_RESOURCE_BUFFER && info.buffer.address != 0)
-				insert(info, nullptr);
-		}
+				Buffer{ reinterpret_cast<std::uint64_t>(info.buffer.buffer), info.buffer.offset, info.buffer.size, info.buffer.address });
 		if (!lease)
 			Bump(counters.rejected, 1);
 		NoteResolve(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count(), 1);
@@ -214,7 +166,7 @@ namespace SceneRenderer
 	}
 
 	GpuResources::LeasedBuffer GpuResources::Insert(ID3D11Buffer* a_buffer, winrt::com_ptr<ID3D11Buffer> a_reference, const Buffer& a_resolved,
-		const DxvkOrgInteropTrackedResource* a_tracked, RenderGraph::Engine::Buffers::Direct* a_direct)
+		RenderGraph::Engine::Buffers::Direct* a_direct)
 	{
 		Entry entry;
 		entry.buffer = a_resolved;
@@ -226,22 +178,10 @@ namespace SceneRenderer
 		// The lease holds the reference the description was taken under, so the address cannot be reused while it lives.
 		auto* held = new Held;
 		held->reference = std::move(a_reference);
-		held->tracked = a_tracked != nullptr;
 		// Only a buffer the graph did not make has no ref yet.
 		if (!entry.buffer.ref)
 			if (auto* host = RenderGraphRuntime::Get().Host())
 				entry.buffer.ref = RenderGraph::ImportBufferRef(org::host::Device(*host), entry.buffer.vkBuffer, entry.buffer.offset, entry.buffer.size, entry.buffer.address, held->refKeep);
-		if (a_tracked) {
-			// The registration holds the old storage of each later move, and the entry goes at the next BeginFrame.
-			const auto moveOf = [moved = moved, key = a_buffer, generation = entry.generation] { moved->Push({ key, generation }); };
-			auto registration = RenderGraph::Relocation::DxvkSource::Hold(a_tracked->cookie, a_tracked->storageSerial, moveOf);
-			// A move since the description: this lease reads the old storage, which the registration holds.
-			if (registration && registration->Superseded()) {
-				Bump(counters.supersededAtImport, 1);
-				moveOf();
-			}
-			held->registration = std::move(registration);
-		}
 		held->place = entry.buffer;
 		held->contents = entry.contents;
 		if (a_direct && a_direct->range) {
@@ -300,7 +240,6 @@ namespace SceneRenderer
 				return;  // leased after the move or the write
 			moves.Note(a_buffer);
 			Erase(e);
-			Bump(counters.relocated, 1);
 		};
 		const bool complete = pool->ReadMoves(rangeMoves, [&](const org::RangeMoves& a_moves) {
 			for (const auto contents : a_moves.contents)
@@ -315,21 +254,6 @@ namespace SceneRenderer
 			all.push_back(buffer);
 		for (auto* buffer : all)
 			check(buffer);
-	}
-
-	void GpuResources::TakeMoved()
-	{
-		moves.Trim();
-		TakeRangeMoves();
-		moved->Drain([this](MovedImport&& a_moved) {
-			// An entry made since at the same key is another import.
-			const auto e = entries.find(a_moved.buffer);
-			if (e == entries.end() || e->second.generation != a_moved.generation)
-				return;
-			moves.Note(a_moved.buffer);
-			Erase(e);
-			Bump(counters.relocated, 1);
-		});
 	}
 
 	void GpuResources::NoteResolve(double a_ms, std::uint64_t a_buffers)
@@ -360,13 +284,7 @@ namespace SceneRenderer
 		}
 		if (!batch)
 			return;
-		batch->pinless = RenderGraphRuntime::Get().PinlessImports();
-		if (batch->pinless) {
-			batch->ticket = RenderGraph::Relocation::DxvkSource::Begin();
-			batch->tracked.resize(batch->objects.size());
-		}
-		else
-			batch->infos.resize(batch->objects.size());
+		batch->infos.resize(batch->objects.size());
 		batch->results.assign(batch->objects.size(), E_FAIL);
 		Bump(counters.prefetchBatches, 1);
 		Bump(counters.prefetched, batch->objects.size());
@@ -413,7 +331,8 @@ namespace SceneRenderer
 			if (const auto it = entries.find(a_key); it != entries.end() && it->second.owner.expired())
 				Erase(it);
 		});
-		TakeMoved();
+		moves.Trim();
+		TakeRangeMoves();
 	}
 
 	GpuResources::Stats GpuResources::GetStats() const
@@ -431,8 +350,6 @@ namespace SceneRenderer
 		stats.prefetchRunByOwner = counters.prefetchRunByOwner.load(std::memory_order_relaxed);
 		stats.prefetchWaited = counters.prefetchWaited.load(std::memory_order_relaxed);
 		stats.prefetchWaitMs = counters.prefetchWaitMs.load(std::memory_order_relaxed);
-		stats.relocated = counters.relocated.load(std::memory_order_relaxed);
-		stats.supersededAtImport = counters.supersededAtImport.load(std::memory_order_relaxed);
 		return stats;
 	}
 
@@ -443,12 +360,11 @@ namespace SceneRenderer
 		prefetched.clear();
 		prefetchedBefore.clear();
 		released->Discard();
-		moved->Discard();
 		moves.Invalidate();
 		for (auto* counter : { &counters.cached, &counters.rejected })
 			counter->store(0, std::memory_order_relaxed);
 		for (auto* counter : { &counters.resolvedTotal, &counters.prefetchBatches, &counters.prefetched, &counters.prefetchTaken, &counters.prefetchReleased,
-				 &counters.prefetchRunByOwner, &counters.prefetchWaited, &counters.relocated, &counters.supersededAtImport })
+				 &counters.prefetchRunByOwner, &counters.prefetchWaited })
 			counter->store(0, std::memory_order_relaxed);
 		counters.resolveMsTotal.store(0.0, std::memory_order_relaxed);
 		counters.prefetchWaitMs.store(0.0, std::memory_order_relaxed);

@@ -2,7 +2,7 @@
 // DirectX-Headers' copy that other render-graph files include.
 #include "EnginePorts/Tripwire/ForeignDraws/SideDevice.h"
 
-#include "RenderGraph/DxvkImageImport.h"
+#include "RenderGraph/ImageImport.h"
 #include "RenderGraph/Native/Native.h"
 #include "Utils/D3D.h"
 

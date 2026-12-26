@@ -35,7 +35,7 @@ namespace RenderGraph::Engine::Tripwire
 				fmt::format("{:08X}", a_riid.Data1));
 		}
 
-		/** @brief The native services for a native handle. Null for a guest handle or before native mode set them. */
+		/** @brief The native services for a native handle. Null for a wrapping handle or before they are set. */
 		inline const NativeServices* NativeOf(const HandleCore& a_core)
 		{
 			return a_core.Wrapped() ? nullptr : Detail::nativeServices.load(std::memory_order_acquire);

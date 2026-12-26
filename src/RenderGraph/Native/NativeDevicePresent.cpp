@@ -659,7 +659,7 @@ namespace RenderGraph::Engine::Native
 		work.signals = { a_signals, a_signalCount };
 		// a_record starts with nothing bound.
 		work.bindHeaps = false;
-		// Full barriers make every access before and after visible, as DXVK's stream would.
+		// Full barriers make every access before and after visible.
 		const auto record = [&](rhi::CommandList& a_list, const Immediate::Descriptors&) {
 			auto full = rhi::FullMemoryBarrier();
 			rhi::BarrierBatch barriers{};

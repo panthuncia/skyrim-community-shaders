@@ -24,7 +24,6 @@ timeout_s = 420
 
 [env]
 CS_AB_PROBE = "1"
-CS_ORG_VRAM_SOURCE = "org"
 
 [expect]
 reach = "world-ready"

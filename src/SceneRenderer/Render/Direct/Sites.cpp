@@ -1,5 +1,5 @@
-// The CPU-driven pipeline's draw sites. Culls are dispatched at each trigger, and one callback per site records its uploads,
-// pre-work and direct draws into DXVK's command buffer on its CS thread.
+// The CPU-driven pipeline's draw sites. Culls are dispatched at each trigger, and each site epoch's late pass records its
+// direct draws into the epoch's own command list.
 
 // Main/Resources.h first: volk must precede every Vulkan header of the translation unit.
 #include "Render/Runtime/LateRecordingThread.h"
@@ -38,14 +38,12 @@
 #include <OpenRenderGraph/Host/GraphHostClass.h>
 #include <Render/RenderGraph/RenderGraph.h>
 #include <Render/Runtime/IDescriptorService.h>
-#include <Render/RenderGraph/ExternalEpochExecution.h>
 #include <Render/Runtime/ScopedActiveGraphServices.h>
 #include <Resources/Buffers/Buffer.h>
 #include <rhi.h>
 #include <Tracy/Tracy.hpp>
 #include <Tracy/TracyD3D11.hpp>
 
-#include <TlHelp32.h>
 #include <intrin.h>
 
 #include <algorithm>
@@ -81,19 +79,6 @@ namespace SceneRenderer::Direct::detail
 
 	}
 
-	org::services::ResetPools<ListPool>& ListPools()
-	{
-		// Never destroyed. A reset the executor refuses at shutdown releases its pool there.
-		static auto* pools = new org::services::ResetPools<ListPool>([](std::function<void()> a_reset) {
-			(void)::RenderGraph::Frame::SharedExecutor().Dispatch(SceneScheduler::Scope(), ::RenderGraph::Frame::Executor::Preparation, org::async::TaskDispatch::Cpu,
-				"dclf cpu list pool reset", [reset = std::move(a_reset)](const auto&) {
-					DCLF_ZONE("CS.DCLF.Cpu.ListPoolReset");
-					reset();
-				});
-		});
-		return *pools;
-	}
-
 	State& S()
 	{
 		static State state;
@@ -107,10 +92,10 @@ namespace SceneRenderer::Direct::detail
 	CullArena& WorkerOf(FrameSlot& a_slot)
 	{
 		const auto slot = ::RenderGraph::Frame::Executor::CurrentArenaSlot();
-		if (!slot || *slot >= a_slot.recording.Workers())
-			::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("a CPU-pipeline cull ran outside the frame-job arena's {} slots (slot {})", a_slot.recording.Workers(),
+		if (!slot || *slot >= a_slot.arenas.size())
+			::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("a CPU-pipeline cull ran outside the frame-job arena's {} slots (slot {})", a_slot.arenas.size(),
 														   slot ? static_cast<std::int64_t>(*slot) : -1));
-		return a_slot.recording.Arena(*slot);
+		return a_slot.arenas[*slot];
 	}
 
 	/** @brief Render thread. The main resources' RTVs and DSV, made once per resources. Older ones stay alive while frames in flight use them. */
@@ -501,7 +486,7 @@ namespace SceneRenderer::Direct::detail
 			return *batch;
 		Add(a_run.slot->waits, 1u);
 		ThreadSide::RefuseRenderWait("a view's cull");
-		// One zone per stretch the CS thread waits on the workers.
+		// One zone per stretch the recording thread waits on the workers.
 		DCLF_ZONE("CS.DCLF.Cpu.AwaitBatch");
 		for (;;) {
 			std::this_thread::yield();
@@ -570,46 +555,14 @@ namespace SceneRenderer::Direct::detail
 		a_list.BeginPass(pass.begin);
 	}
 
-	rhi::CommandList& SiteOut::Inline()
-	{
-		if (direct)
-			return primary;
-		if (open)
-			return *open;
-		open = pool.Next(device);
-		rhi::SecondaryInheritance outside{};
-		outside.insideRendering = false;
-		outside.debugName = "DCLF direct site";
-		if (!open || open->BeginSecondary(outside) != rhi::Result::Ok)
-			::RenderGraph::Fatal("Drawcall Limit Fix", "the CPU pipeline could not begin a secondary list on DXVK's CS thread");
-		return *open;
-	}
-
-	void SiteOut::Flush()
-	{
-		if (!open)
-			return;
-		open->End();
-		rhi::CommandList* list = std::exchange(open, nullptr);
-		BindHeaps();
-		primary.ExecuteCommands({ &list, 1u });
-	}
-
-	void SiteOut::BindHeaps()
-	{
-		if (!direct && resourceHeap.valid())
-			primary.SetDescriptorHeaps(resourceHeap, samplerHeap);
-	}
-
-	std::vector<const CulledBatch*> RecordViewPass(SiteOut& a_out, SiteRun& a_run, SiteView& a_view, rhi::PassBeginInfo a_begin, const RecordBindings& a_bindings)
+	std::vector<const CulledBatch*> RecordViewPass(rhi::CommandList& a_list, SiteRun& a_run, SiteView& a_view, rhi::PassBeginInfo a_begin, const RecordBindings& a_bindings)
 	{
 		auto& slot = *a_run.slot;
 		std::vector<const CulledBatch*> batches;
 		batches.reserve(a_view.list->size());
-		auto& list = a_out.Inline();
 		a_begin.contents = rhi::PassContents::Inline;
-		list.BeginPass(a_begin);
-		RecordContext context{ list, *slot.set, a_view.type, a_view.view.viewIndex, a_run.site, a_view.depthPass, a_bindings, &slot.counters };
+		a_list.BeginPass(a_begin);
+		RecordContext context{ a_list, *slot.set, a_view.type, a_view.view.viewIndex, a_run.site, a_view.depthPass, a_bindings, &slot.counters };
 		context.markRef = a_view.focusMark;
 		if (DrawsIndirect(a_run, a_view))
 			context.indirect = &slot.indirect;
@@ -627,43 +580,43 @@ namespace SceneRenderer::Direct::detail
 					RecordBatch(context, batch);
 			}
 		}
-		list.EndPass();
+		a_list.EndPass();
 		return batches;
 	}
 
 	/** @brief A plain list's pass in the main targets' rendering. */
-	std::vector<const CulledBatch*> RecordPlainList(SiteOut& a_out, SiteRun& a_run, SiteView& a_view, PassColours a_colours, const char* a_name)
+	std::vector<const CulledBatch*> RecordPlainList(rhi::CommandList& a_list, SiteRun& a_run, SiteView& a_view, PassColours a_colours, const char* a_name)
 	{
 		MainPass pass(a_run, a_colours, a_name);
-		return RecordViewPass(a_out, a_run, a_view, pass.begin, a_run.bindings);
+		return RecordViewPass(a_list, a_run, a_view, pass.begin, a_run.bindings);
 	}
 
 	/**
 	 * @brief The focus marks: each focus target's members again over the main depth, stencil set to its index + 1, as the engine's
 	 * Main::RenderDepth marks them for the shadow mask's focus test. After the main depth and before first person, as there.
 	 */
-	void RecordFocusMarks(SiteOut& a_out, SiteRun& a_run)
+	void RecordFocusMarks(rhi::CommandList& a_list, SiteRun& a_run)
 	{
 		bool recorded = false;
 		for (auto* view : a_run.views)
 			if (view->focusMark) {
-				RecordPlainList(a_out, a_run, *view, PassColours::None, "DCLF focus marks");
+				RecordPlainList(a_list, a_run, *view, PassColours::None, "DCLF focus marks");
 				recorded = true;
 			}
 		if (recorded)
-			a_out.Inline().SetStencilRef(0);
+			a_list.SetStencilRef(0);
 	}
 
-	void RecordDepthSite(SiteOut& a_out, SiteRun& a_run)
+	void RecordDepthSite(rhi::CommandList& a_list, SiteRun& a_run)
 	{
 		if (a_run.main)
-			RecordPlainList(a_out, a_run, *a_run.main, PassColours::None, "DCLF direct depth");
-		RecordFamilies(a_out, a_run, true);
-		RecordFocusMarks(a_out, a_run);
-		RecordHostedDepthViews(a_out, a_run);
+			RecordPlainList(a_list, a_run, *a_run.main, PassColours::None, "DCLF direct depth");
+		RecordFamilies(a_list, a_run, true);
+		RecordFocusMarks(a_list, a_run);
+		RecordHostedDepthViews(a_list, a_run);
 	}
 
-	void RecordColourSite(SiteOut& a_out, SiteRun& a_run)
+	void RecordColourSite(rhi::CommandList& a_list, SiteRun& a_run)
 	{
 		auto& slot = *a_run.slot;
 		const auto& ranges = Extensions::MainRanges().drawn;
@@ -672,26 +625,24 @@ namespace SceneRenderer::Direct::detail
 		if (a_run.decal)
 			decals = AwaitAll(a_run, *a_run.decal);
 		if (!decals.empty() && Extensions::MainRanges().anyDepthPrepass) {
-			auto& list = a_out.Inline();
-			BeginMain(list, a_run, PassColours::None, "DCLF direct decal depth");
-			RecordContext context{ list, *slot.set, ViewType::Decal, 0, Site::Colour, true, a_run.bindings, &slot.counters };
+			BeginMain(a_list, a_run, PassColours::None, "DCLF direct decal depth");
+			RecordContext context{ a_list, *slot.set, ViewType::Decal, 0, Site::Colour, true, a_run.bindings, &slot.counters };
 			if (BeginList(context))
 				for (const auto& range : ranges)
 					if (range.depthPrepass && range.slot < Draws::kDecalGroups)
 						RecordDecalGroup(context, range.slot, decals);
-			list.EndPass();
+			a_list.EndPass();
 		}
 		// Main colour tests depth EQUAL against the depth site's output.
 		std::vector<const CulledBatch*> main;
 		if (a_run.main)
-			main = RecordPlainList(a_out, a_run, *a_run.main, PassColours::All, "DCLF direct colour");
-		RecordFamilies(a_out, a_run, false);
+			main = RecordPlainList(a_list, a_run, *a_run.main, PassColours::All, "DCLF direct colour");
+		RecordFamilies(a_list, a_run, false);
 		if (ranges.empty() || (decals.empty() && main.empty()))
 			return;
-		auto& list = a_out.Inline();
-		BeginMain(list, a_run, PassColours::All, "DCLF direct second pass");
-		RecordContext decal{ list, *slot.set, ViewType::Decal, 0, Site::Colour, false, a_run.bindings, &slot.counters };
-		RecordContext terrain{ list, *slot.set, ViewType::Main, 0, Site::Colour, false, a_run.bindings, &slot.counters };
+		BeginMain(a_list, a_run, PassColours::All, "DCLF direct second pass");
+		RecordContext decal{ a_list, *slot.set, ViewType::Decal, 0, Site::Colour, false, a_run.bindings, &slot.counters };
+		RecordContext terrain{ a_list, *slot.set, ViewType::Main, 0, Site::Colour, false, a_run.bindings, &slot.counters };
 		if (a_run.main && DrawsIndirect(a_run, *a_run.main))
 			terrain.indirect = &slot.indirect;
 		for (const auto& range : ranges) {
@@ -702,7 +653,7 @@ namespace SceneRenderer::Direct::detail
 				RecordTerrainGroup(terrain, range.slot - Draws::kDecalGroups + 1, main);
 			}
 		}
-		list.EndPass();
+		a_list.EndPass();
 	}
 
 	void BeginRefractionNormals(rhi::CommandList& a_list, const SiteImages::Image& a_target, rhi::DescriptorSlot a_depth, std::uint32_t a_width, std::uint32_t a_height,
@@ -733,17 +684,16 @@ namespace SceneRenderer::Direct::detail
 		a_list.BeginPass(begin);
 	}
 
-	void RecordForwardSite(SiteOut& a_out, SiteRun& a_run)
+	void RecordForwardSite(rhi::CommandList& a_list, SiteRun& a_run)
 	{
 		auto& slot = *a_run.slot;
 		if (a_run.forward) {
 			AwaitStaged(*a_run.forward);
-			auto& list = a_out.Inline();
-			BeginMain(list, a_run, PassColours::Forward, "DCLF direct forward");
-			RecordContext context{ list, *slot.set, ViewType::Forward, 0, Site::Forward, false, a_run.bindings, &slot.counters };
+			BeginMain(a_list, a_run, PassColours::Forward, "DCLF direct forward");
+			RecordContext context{ a_list, *slot.set, ViewType::Forward, 0, Site::Forward, false, a_run.bindings, &slot.counters };
 			if (BeginList(context))
 				RecordStagedForward(context, a_run.forward->stagedDraws);
-			list.EndPass();
+			a_list.EndPass();
 		}
 		if (a_run.refractionView) {
 			AwaitStaged(*a_run.refractionView);
@@ -751,13 +701,12 @@ namespace SceneRenderer::Direct::detail
 			if (!a_run.refraction || !targets.refractionResource.valid())
 				return;
 			const auto& shape = *a_run.shape;
-			auto& list = a_out.Inline();
-			BeginRefractionNormals(list, { targets.refraction, targets.refractionResource }, targets.depth, shape.width, shape.height, shape.minDepth, shape.maxDepth, true,
+			BeginRefractionNormals(a_list, { targets.refraction, targets.refractionResource }, targets.depth, shape.width, shape.height, shape.minDepth, shape.maxDepth, true,
 				"DCLF direct refraction normals");
-			RecordContext context{ list, *slot.set, ViewType::Refraction, 0, Site::Forward, false, a_run.refractionBindings, &slot.counters };
+			RecordContext context{ a_list, *slot.set, ViewType::Refraction, 0, Site::Forward, false, a_run.refractionBindings, &slot.counters };
 			if (BeginList(context))
 				RecordStagedForward(context, a_run.refractionView->stagedDraws);
-			list.EndPass();
+			a_list.EndPass();
 		}
 	}
 
@@ -765,7 +714,7 @@ namespace SceneRenderer::Direct::detail
 	 * @brief A water site's draws: the colour commit's culled water list in the given rendering, testing the main depth and stencil,
 	 * with each key's range pipeline and stencil reference.
 	 */
-	void RecordWaterSite(SiteOut& a_out, SiteRun& a_run, std::span<const WaterTarget> a_colours, const WaterTarget& a_depth)
+	void RecordWaterSite(rhi::CommandList& a_list, SiteRun& a_run, std::span<const WaterTarget> a_colours, const WaterTarget& a_depth)
 	{
 		auto& slot = *a_run.slot;
 		if (!a_run.water || a_colours.empty() || a_colours.size() > Api::kDeferredRangeTargets)
@@ -797,20 +746,19 @@ namespace SceneRenderer::Direct::detail
 		begin.minDepth = shape.minDepth;
 		begin.maxDepth = shape.maxDepth;
 		begin.debugName = mask ? "DCLF direct water mask" : "DCLF direct water surface";
-		auto& list = a_out.Inline();
-		list.BeginPass(begin);
-		RecordContext context{ list, *slot.set, ViewType::Water, 0, a_run.site, mask, a_run.bindings, &slot.counters };
+		a_list.BeginPass(begin);
+		RecordContext context{ a_list, *slot.set, ViewType::Water, 0, a_run.site, mask, a_run.bindings, &slot.counters };
 		if (BeginList(context))
 			for (const auto* batch : batches)
 				if (batch->count)
 					RecordBatch(context, *batch);
-		list.EndPass();
+		a_list.EndPass();
 		// A list's reference starts at 0, and later passes on this list expect that.
-		list.SetStencilRef(0);
+		a_list.SetStencilRef(0);
 	}
 
 	/** @brief A water site pass's draws: a_images holds every target set's colours in set order (each set the same count), then the depth. */
-	void RecordWaterSiteImages(SiteOut& a_out, SiteRun& a_run, const SiteImages* a_images)
+	void RecordWaterSiteImages(rhi::CommandList& a_list, SiteRun& a_run, const SiteImages* a_images)
 	{
 		const auto& entry = Extensions::DeferredRanges()[a_run.site == Site::WaterMask ? 0 : 1];
 		if (!a_images || a_images->depths.empty() || !entry.taken || !entry.contribution.variants)
@@ -824,19 +772,7 @@ namespace SceneRenderer::Direct::detail
 			colours[i] = { image.view, image.resource };
 		}
 		const auto& depth = a_images->depths.front();
-		RecordWaterSite(a_out, a_run, std::span(colours.data(), perSet), { depth.view, depth.resource });
-	}
-
-	namespace
-	{
-		// CS thread. The run being recorded, for its epoch's late pass.
-		thread_local SiteRun* executing = nullptr;
-	}
-
-	bool SitesInline()
-	{
-		const auto* host = RenderGraphRuntime::Get().Host();
-		return host && host->InlineAtExecution();
+		RecordWaterSite(a_list, a_run, std::span(colours.data(), perSet), { depth.view, depth.resource });
 	}
 
 	namespace
@@ -918,9 +854,7 @@ namespace SceneRenderer::Direct::detail
 		SiteRun* RunToRecord(Site a_site, const org::RunRef* a_run)
 		{
 			auto& s = S();
-			// Outside a site callback, a native frame records the run its epoch's commit opened or was handed, on the thread that submits the epoch.
-			if (executing)
-				return executing;
+			// The run its epoch's commit opened or was handed.
 			SiteRun* run = nullptr;
 			bool adopted = false;
 			if (a_run) {
@@ -932,7 +866,7 @@ namespace SceneRenderer::Direct::detail
 			const bool worker = org::runtime::OnLateRecordingWorker();
 			if (worker && !adopted)
 				org::runtime::NoteOnLateRecordingWorker("DCLF's site run fallback (S().pending) in RecordExecutingSite");
-			if (!worker && !adopted && SitesInline() && s.pending && s.pending->site == a_site && s.pending->slot->ownsEpochs)
+			if (!worker && !adopted && s.pending && s.pending->site == a_site && s.pending->slot->ownsEpochs)
 				run = s.pending;
 			if (!run && !adopted) {
 				run = s.handedOff.load(std::memory_order_acquire);
@@ -945,7 +879,6 @@ namespace SceneRenderer::Direct::detail
 
 	bool RecordExecutingSite(Site a_site, rhi::CommandList& a_list, const org::RunRef* a_run, const SiteImages* a_images, SitePart a_part)
 	{
-		const bool callback = executing != nullptr;
 		auto* run = RunToRecord(a_site, a_run);
 		// valid and recordedDraws are shared with the render thread when a worker records the run.
 		if (!run || run->site != a_site || !std::atomic_ref<bool>(run->valid).load(std::memory_order_acquire))
@@ -960,134 +893,51 @@ namespace SceneRenderer::Direct::detail
 				drawn += std::atomic_ref<std::uint32_t>(run->slot->counters.drawn[static_cast<std::size_t>(view->type)]).load(std::memory_order_relaxed);
 			return drawn;
 		};
-		const std::uint32_t drawnBefore = callback ? 0u : drawnNow();
+		const std::uint32_t drawnBefore = drawnNow();
 		auto full = rhi::FullMemoryBarrier();
 		rhi::BarrierBatch barrier{};
 		barrier.globals = { &full, 1u };
 		a_list.Barriers(barrier);
-		// Native frames count site stats around the draws. The guest callback wraps the whole execution.
 		const std::size_t siteIndex = static_cast<std::size_t>(run->site);
-		const std::uint32_t statsSlot = !callback && run->slot->ownsEpochs ? SiteStats::Begin(run->device, a_list, siteIndex, run->frameValue) : ~0u;
-		// Guest records into secondaries. Native records straight into the epoch's primary list.
-		SiteOut out{ a_list, run->slot->recording.Lists(), run->device, run->bindings.resourceHeap, run->bindings.samplerHeap };
-		out.direct = SitesInline();
+		const std::uint32_t statsSlot = run->slot->ownsEpochs ? SiteStats::Begin(run->device, a_list, siteIndex, run->frameValue) : ~0u;
 		switch (run->site) {
 		case Site::Shadow:
-			RecordShadowSite(out, *run);
+			RecordShadowSite(a_list, *run);
 			break;
 		case Site::Depth:
 			// A GPU-driven frame's depth run records only the focus marks. The graph draws the rest.
 			if (run->slot->ownsEpochs)
-				RecordDepthSite(out, *run);
+				RecordDepthSite(a_list, *run);
 			else
-				RecordFocusMarks(out, *run);
+				RecordFocusMarks(a_list, *run);
 			break;
 		case Site::Colour:
-			RecordColourSite(out, *run);
+			RecordColourSite(a_list, *run);
 			break;
 		case Site::Forward:
-			RecordForwardSite(out, *run);
+			RecordForwardSite(a_list, *run);
 			break;
 		case Site::FirstPerson:
-			RecordFirstPersonSite(out, *run, a_images, a_part);
+			RecordFirstPersonSite(a_list, *run, a_images, a_part);
 			break;
 		case Site::WaterMask:
 		case Site::WaterSurface:
-			RecordWaterSiteImages(out, *run, a_images);
+			RecordWaterSiteImages(a_list, *run, a_images);
 			break;
 		default:
 			break;
 		}
-		out.Flush();
-		// Executing secondaries leaves the buffer's bindings undefined, and the next pass of the epoch may draw into it directly.
-		out.BindHeaps();
 		SiteStats::End(a_list, statsSlot);
 		std::atomic_ref<bool>(run->recordedDraws).store(true, std::memory_order_release);
-		if (!callback) {
-			auto& slot = *run->slot;
-			// A run drawn in two parts counts once, with the first.
-			if (a_part != SitePart::Forward || !slot.ownsEpochs) {
-				Add(slot.siteRuns[siteIndex], 1u);
-				if (drawnNow() == drawnBefore)
-					Add(slot.siteEmpty[siteIndex], 1u);
-			}
-			Add(slot.counters.recordUs[siteIndex], MicrosecondsSince(start));
+		auto& slot = *run->slot;
+		// A run drawn in two parts counts once, with the first.
+		if (a_part != SitePart::Forward || !slot.ownsEpochs) {
+			Add(slot.siteRuns[siteIndex], 1u);
+			if (drawnNow() == drawnBefore)
+				Add(slot.siteEmpty[siteIndex], 1u);
 		}
+		Add(slot.counters.recordUs[siteIndex], MicrosecondsSince(start));
 		return true;
-	}
-
-	/** @brief Guest, CS thread. Records a site's commands into DXVK's command buffer, one call per segment of its epoch's execution. */
-	void SiteCallback(void* a_user, rhi::CommandList& a_list)
-	{
-		auto& run = *static_cast<SiteRun*>(a_user);
-		auto& slot = *run.slot;
-		const auto start = Clock::now();
-		const std::size_t site = static_cast<std::size_t>(run.site);
-		static constexpr std::string_view kSiteNames[kSites] = { "shadow", "depth", "colour", "forward", "first person", "water mask", "water surface" };
-		DCLF_ZONE("CS.DCLF.Cpu.Site");
-		[[maybe_unused]] const auto siteName = kSiteNames[site];
-		ZoneText(siteName.data(), siteName.size());
-		// One call per segment, in order. Draws are counted from the first and the views drained after the last.
-		const std::size_t segment = run.execution ? run.execution->ExecutedSegments() : 0;
-		const std::size_t segments = run.execution ? (std::max<std::size_t>)(run.execution->segments.size(), 1) : 1;
-		const bool lastSegment = segment + 1 >= segments;
-		if (segment == 0) {
-			run.drawnBefore = 0;
-			for (const auto* view : run.views)
-				run.drawnBefore += std::atomic_ref<std::uint32_t>(slot.counters.drawn[static_cast<std::size_t>(view->type)]).load(std::memory_order_relaxed);
-		}
-		if (run.valid && run.execution) {
-			// The epoch's ORG execution runs uploads, its passes, then the late pass that records the draws. Entry and exit barriers are full.
-			executing = &run;
-			const std::uint32_t statsSlot = SiteStats::Begin(run.device, a_list, site, run.frameValue);
-			if (segment < run.execution->segments.size())
-				run.execution->Execute(segment, a_list);
-			SiteStats::End(a_list, statsSlot);
-			executing = nullptr;
-			if (lastSegment && !run.recordedDraws && !std::exchange(S().loggedNoLatePass, true))
-				logger::error("[DCLF] CPU pipeline: the {} site's epoch was executed without its late pass (no draws pass in its recording): it draws nothing", site);
-		} else if (!std::exchange(S().loggedNotAdopted, true)) {
-			logger::error("[DCLF] CPU pipeline: the site's targets have no views, or its epoch gave no execution: the {} site draws nothing", site);
-		}
-		if (!lastSegment) {
-			Add(slot.counters.recordUs[site], MicrosecondsSince(start));
-			return;
-		}
-		// Empty every view's queue for the slot's next frame, whatever was recorded.
-		for (auto* view : run.views)
-			if (!view->view.stampOnly)
-				while (!DrainedAll(*view))
-					std::this_thread::yield();
-		std::uint32_t drawnAfter = 0;
-		for (const auto* view : run.views)
-			drawnAfter += std::atomic_ref<std::uint32_t>(slot.counters.drawn[static_cast<std::size_t>(view->type)]).load(std::memory_order_relaxed);
-		Add(slot.siteRuns[site], 1u);
-		if (drawnAfter == run.drawnBefore)
-			Add(slot.siteEmpty[site], 1u);
-		Add(slot.counters.recordUs[site], MicrosecondsSince(start));
-	}
-
-	/** @brief Render thread. Emits the site's epoch: its callback per segment, after the frame values' wait. */
-	void Emit(SiteRun& a_run)
-	{
-		DCLF_ZONE("CS.DCLF.Cpu.Emit");
-		static constexpr const char* kLabels[kSites] = { "DCLF direct shadow", "DCLF direct depth", "DCLF direct colour", "DCLF direct forward",
-			"DCLF direct first person", "DCLF direct water mask", "DCLF direct water surface" };
-		const char* label = kLabels[static_cast<std::size_t>(a_run.site)];
-		// DXVK's CS thread runs the callback once per segment, once the submission thread finished the epoch, each with the segment's
-		// waits and signals on the graphics timeline. The first also waits for the frame values.
-		RenderGraphRuntime::SegmentRecorder recorder;
-		recorder.record = &SiteCallback;
-		recorder.user = &a_run;
-		recorder.label = label;
-		if (const rhi::TimelinePoint wait = FrameValues::Get().FrameWaitPoint(); wait.value) {
-			recorder.firstWait = RenderGraphRuntime::NativeTimelinePoint(wait);
-			if (!recorder.firstWait.semaphore)
-				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("the CPU pipeline's {} site waits for frame values that are not on the host's timelines", label));
-		}
-		// DXVK rejected the commands.
-		if (!RenderGraphRuntime::Get().EmitExternalEpoch(recorder))
-			::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("the CPU pipeline's {} site could not emit its commands", label));
 	}
 
 	namespace
@@ -1141,7 +991,7 @@ namespace SceneRenderer::Direct::detail
 			view.drawable->Open();
 		for (auto& run : a_slot.runs)
 			run.recordable->Open();
-		// What no callback drained, such as a site whose trigger was not reached.
+		// What no late pass drained, such as a site whose trigger was not reached.
 		for (std::size_t q = 0; q < a_slot.queuesUsed; ++q)
 			a_slot.queues[q]->Discard();
 		auto& window = S().window;
@@ -1166,9 +1016,8 @@ namespace SceneRenderer::Direct::detail
 		window.sum.sameBinds += c.sameBinds;
 		window.sum.pushes += c.pushes;
 		window.sum.indirects += c.indirects;
-		// The arenas let go, and the CS thread's command pool is reset on the pool, since each reset is a driver call. The slot takes an
-		// already-reset pool instead.
-		a_slot.recording.Retire(ListPools());
+		for (auto& arena : a_slot.arenas)
+			arena.Reset();
 		a_slot.queuesUsed = 0;
 		// The frame's objects leave the slot whole and are destroyed on the pool.
 		auto released = std::make_unique<ReleasedFrame>();
@@ -1219,7 +1068,7 @@ namespace SceneRenderer::Direct::detail
 		{
 			auto slot = std::make_unique<FrameSlot>();
 			slot->index = a_index;
-			slot->recording = SlotRecording(::RenderGraph::Frame::SharedExecutor().FrameJobs());  // the frame-job arena's slots, where culls run
+			slot->arenas = std::vector<CullArena>(::RenderGraph::Frame::SharedExecutor().FrameJobs());  // the frame-job arena's slots, where culls run
 			return slot;
 		}
 
@@ -1296,16 +1145,8 @@ namespace SceneRenderer::Direct::detail
 
 	void HandOffRunNow(SiteRun& a_run)
 	{
-		auto& s = S();
-		// Native records the late pass inline during submission on this thread, so the run is handed over directly.
-		if (SitesInline()) {
-			s.handedOff.store(&a_run, std::memory_order_release);
-			return;
-		}
-		// Guest hands off in stream order, ahead of the epoch's execution.
-		const auto handOff = [](void* a_user, rhi::CommandList&) { S().handedOff.store(static_cast<SiteRun*>(a_user), std::memory_order_release); };
-		if (!RenderGraphRuntime::Get().EmitCommands(handOff, &a_run, nullptr, 0, nullptr, 0, false, "DCLF site hand-off"))
-			::RenderGraph::Fatal("Drawcall Limit Fix", "a site run's hand-off could not be emitted");
+		// The commit takes it for its epoch's late pass (AdoptSiteRun).
+		S().handedOff.store(&a_run, std::memory_order_release);
 	}
 
 	namespace
@@ -1513,7 +1354,7 @@ namespace SceneRenderer::Direct
 	{
 		auto& s = S();
 		auto* host = RenderGraphRuntime::Get().Host();
-		if (!host || !SitesInline())
+		if (!host)
 			return;
 		// A commit with no run clears its lease's entry, so its late pass never finds an older run of the same lease index.
 		SiteRun* run = s.pending && s.pending->slot->ownsEpochs ? s.pending : s.handedOff.exchange(nullptr, std::memory_order_acq_rel);
@@ -1542,13 +1383,7 @@ namespace SceneRenderer::Direct
 	{
 		if (auto* slot = S().current)
 			slot->refractionBegun = false;
-		if (SitesInline()) {
-			S().handedOff.store(nullptr, std::memory_order_release);
-			return;
-		}
-		const auto cancel = [](void*, rhi::CommandList&) { S().handedOff.store(nullptr, std::memory_order_release); };
-		if (!RenderGraphRuntime::Get().EmitCommands(cancel, nullptr, nullptr, 0, nullptr, 0, false, "DCLF forward hand-off cancelled"))
-			::RenderGraph::Fatal("Drawcall Limit Fix", "the forward draws' hand-off could not be cancelled");
+		S().handedOff.store(nullptr, std::memory_order_release);
 	}
 
 	Mode FrameMode()
@@ -1561,83 +1396,34 @@ namespace SceneRenderer::Direct
 	namespace
 	{
 		/**
-		 * @brief CPU time of the render thread and DXVK's CS thread since the last frame start, for Tracy and the [CPU] report line.
-		 * Finding the "dxvk-cs" thread walks every thread and costs tens of ms, so it runs on a helper thread and never in native mode.
+		 * @brief CPU time of the render thread since the last frame start, for Tracy and the [CPU] report line.
 		 */
 		struct ThreadBusy
 		{
-			HANDLE render = nullptr, cs = nullptr;
-			std::uint64_t renderCycles = 0, csCycles = 0;
+			HANDLE render = nullptr;
+			std::uint64_t renderCycles = 0;
 			std::uint64_t tsc0 = 0;
 			Clock::time_point t0{}, last{};
-			// The helper thread owns the handle until the render thread takes it.
-			inline static std::atomic<HANDLE> searchResult{ nullptr };
-			bool searchStarted = false;
 
-			static HANDLE FindCsThread()
+			/** @brief The frame's sample in microseconds. Zero on the first frame. */
+			void Sample(double& a_renderUs, double& a_wallUs)
 			{
-				const HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
-				if (snapshot == INVALID_HANDLE_VALUE)
-					return nullptr;
-				HANDLE found = nullptr;
-				THREADENTRY32 entry{ sizeof(entry) };
-				const DWORD pid = GetCurrentProcessId();
-				for (BOOL more = Thread32First(snapshot, &entry); more && !found; more = Thread32Next(snapshot, &entry)) {
-					if (entry.th32OwnerProcessID != pid)
-						continue;
-					const HANDLE thread = OpenThread(THREAD_QUERY_LIMITED_INFORMATION, FALSE, entry.th32ThreadID);
-					if (!thread)
-						continue;
-					PWSTR name = nullptr;
-					if (SUCCEEDED(GetThreadDescription(thread, &name)) && name && std::wstring_view(name) == L"dxvk-cs")
-						found = thread;
-					if (name)
-						LocalFree(name);
-					if (found != thread)
-						CloseHandle(thread);
-				}
-				CloseHandle(snapshot);
-				return found;
-			}
-
-			/** @brief The frame's sample in microseconds. Zero on the first frame or without a CS thread. */
-			void Sample(double& a_renderUs, double& a_csUs, double& a_wallUs)
-			{
-				a_renderUs = a_csUs = a_wallUs = 0.0;
+				a_renderUs = a_wallUs = 0.0;
 				const auto now = Clock::now();
 				if (!render) {
 					render = GetCurrentThread();
 					tsc0 = __rdtsc();
 					t0 = last = now;
 				}
-				if (!cs && !std::exchange(searchStarted, true) && !RenderGraph::Engine::Native::Active()) {
-					// DXVK's device exists before the first frame, so the first try normally finds it.
-					std::thread([] {
-						SetThreadDescription(GetCurrentThread(), L"CS DCLF dxvk-cs finder");
-						for (int i = 0; i < 30; ++i) {
-							if (const HANDLE h = FindCsThread()) {
-								searchResult.store(h, std::memory_order_release);
-								return;
-							}
-							std::this_thread::sleep_for(std::chrono::seconds(2));
-						}
-					}).detach();
-				}
-				if (!cs)
-					cs = searchResult.load(std::memory_order_acquire);
 				const double us = std::chrono::duration<double, std::micro>(now - t0).count();
 				const double perUs = us > 1e5 ? static_cast<double>(__rdtsc() - tsc0) / us : 0.0;
-				ULONG64 r = 0, c = 0;
+				ULONG64 r = 0;
 				QueryThreadCycleTime(render, &r);
-				if (cs)
-					QueryThreadCycleTime(cs, &c);
 				if (perUs > 0.0) {
 					a_renderUs = static_cast<double>(r - renderCycles) / perUs;
-					a_csUs = cs && csCycles ? static_cast<double>(c - csCycles) / perUs : 0.0;
 					a_wallUs = std::chrono::duration<double, std::micro>(now - last).count();
 				}
 				renderCycles = r;
-				csCycles = c;
 				last = now;
 			}
 		};
@@ -1648,13 +1434,11 @@ namespace SceneRenderer::Direct
 		DCLF_ZONE("CS.DCLF.Cpu.FrameStart");
 		auto& s = S();
 		static ThreadBusy busy;
-		double renderUs = 0.0, csUs = 0.0, wallUs = 0.0;
-		busy.Sample(renderUs, csUs, wallUs);
+		double renderUs = 0.0, wallUs = 0.0;
+		busy.Sample(renderUs, wallUs);
 		TracyPlot("CS.DCLF.Busy.Render", renderUs);
-		TracyPlot("CS.DCLF.Busy.Cs", csUs);
 		if (s.wasCpu && wallUs > 0.0) {
 			s.window.renderBusyUs += renderUs;
-			s.window.csBusyUs += csUs;
 			s.window.wallUs += wallUs;
 		}
 		{
@@ -1773,7 +1557,7 @@ namespace SceneRenderer::Direct
 		// frame's list, and a wait for it would also wait for that frame's work.
 		s.submitted = s.signalled;
 		const std::uint64_t value = s.signalled + 1;
-		// Guest uses a signal-only external command. Native submits its own list after the frame's site epochs.
+		// A list of its own, after the frame's site epochs.
 		const rhi::TimelinePoint signal{ (*s.timeline)->GetHandle(), value };
 		if (!RenderGraphRuntime::Get().EmitCommands(nullptr, nullptr, nullptr, 0, &signal, 1, false, "DCLF CPU frame"))
 			::RenderGraph::Fatal("Drawcall Limit Fix", "the CPU pipeline's frame signal could not be emitted");
@@ -1811,7 +1595,7 @@ namespace SceneRenderer::Direct
 	namespace
 	{
 		/**
-		 * @brief Native CPU frame site epoch. The graph submits it, and its late pass records the run's draws inline on this thread
+		 * @brief A CPU frame's site epoch. The graph submits it, and its late pass records the run's draws inline on this thread
 		 * during the same submission. ORG holds a_owner until the execution retires.
 		 */
 		bool ExecuteInlineEpoch(RenderGraphRuntime::Segment a_segment, const std::function<void()>& a_body, std::shared_ptr<const void> a_owner)
@@ -1846,7 +1630,7 @@ namespace SceneRenderer::Direct
 				!std::atomic_ref<bool>(run->recordedDraws).load(std::memory_order_acquire) && !std::exchange(s.loggedNoLatePass, true))
 				logger::error("[DCLF] CPU pipeline: the {} site's epoch was submitted without recording its late pass (no draws pass in its graph): it draws nothing",
 					static_cast<std::uint32_t>(run->site));
-			// A submitted run's late pass may still read it (guest: in DXVK's stream).
+			// A submitted run's late pass may still read it.
 			if (!executed)
 				std::atomic_ref<bool>(run->valid).store(false, std::memory_order_release);
 			return executed;
@@ -1886,48 +1670,15 @@ namespace SceneRenderer::Direct
 		}
 		s.pending = nullptr;
 		auto* host = RenderGraphRuntime::Get().Host();
-		auto* graph = host ? host->Graph() : nullptr;
-		if (!graph)
+		if (!host || !host->Graph())
 			return false;
 		const auto siteZoneName = fmt::format("DCLF site {}", static_cast<std::uint32_t>(a_segment));
 		TracyD3D11ZoneTransientS(globals::state->tracyCtx, siteZone, siteZoneName.c_str(), 0, globals::state->tracyCtx != nullptr);
 		// The colour commit writes the main latch in its own external run. The depth commit's run is kept for the depth site's readers.
 		if (a_segment == RenderGraphRuntime::Segment::MainOpaque)
 			(void)host->BeginExternalRun(S().timeline, S().signalled + 1);
-		if (SitesInline()) {
-			a_submitted = ExecuteInlineEpoch(a_segment, a_body, std::move(a_owner));
-			return a_submitted;
-		}
-		std::shared_ptr<org::ExternalEpochExecution> execution;
-		bool executed = true;
-		if (Draws::CpuPipelineSegmentRecords(a_segment)) {
-			// External epoch. The ticket is submitted with the body as its commit, and the site's callback runs the execution ahead of its draws.
-			try {
-				execution = RenderGraphRuntime::Get().ExecuteExternalEpoch(a_segment, [&](org::RenderGraph&) { a_body(); }, a_owner);
-			} catch (const std::exception& e) {
-				executed = false;
-				if (!std::exchange(s.loggedExternal, true))
-					logger::error("[DCLF] CPU pipeline: the {} site's ORG epoch was not submitted ({}): its draws are left out", static_cast<std::uint32_t>(a_segment), e.what());
-			}
-		} else {
-			// Commits stage uploads through the graph's services, so they must be active here as in ORG's epochs.
-			org::runtime::ScopedActiveGraphServices services(graph->GetUploadService(), graph->GetDescriptorService());
-			a_body();
-		}
-		s.current->holds.push_back(std::move(a_owner));
-		a_submitted = executed;
-		if (auto* run = std::exchange(s.pending, nullptr)) {
-			run->execution = std::move(execution);
-			// The epoch's passes failed, so its draws would read stale data. Drain the queues and draw nothing.
-			run->valid = run->valid && executed;
-			// Emitted now, with the stream's wait for the epoch's compute work. Left to the next epoch, that wait landed in the list
-			// holding the segments it waits for, and the GPU waited for itself.
-			Emit(*run);
-			return true;
-		}
-		// No run: the epoch's segments are signalled unexecuted.
-		RenderGraphRuntime::Get().CloseExternalEpoch();
-		return executed;
+		a_submitted = ExecuteInlineEpoch(a_segment, a_body, std::move(a_owner));
+		return a_submitted;
 	}
 	}
 
@@ -2107,7 +1858,7 @@ namespace SceneRenderer::Direct
 			if (!slot->set->List(ViewType::Decal).empty())
 				run->decal = &NewView(*slot, *run, ViewType::Decal, colourView(ViewType::Decal), false);
 		}
-		// The forward epoch shares the colour shape. Its callback is queued at the forward trigger.
+		// The forward epoch shares the colour shape. Its run is handed to its epoch at the forward trigger.
 		auto& forward = NewRun(*slot, Site::Forward, a_inputs);
 		forward.forward = &NewView(*slot, forward, ViewType::Forward, colourView(ViewType::Forward), false);
 		forward.refractionView = &NewView(*slot, forward, ViewType::Refraction, colourView(ViewType::Refraction), false);
@@ -2204,9 +1955,7 @@ namespace SceneRenderer::Direct
 		barrier.globals = { &full, 1u };
 		a_list.Barriers(barrier);
 		const auto start = Clock::now();
-		SiteOut out{ a_list, run->slot->recording.Lists(), run->device, run->bindings.resourceHeap, run->bindings.samplerHeap };
-		out.direct = true;
-		RecordWaterSite(out, *run, a_colours, a_depth);
+		RecordWaterSite(a_list, *run, a_colours, a_depth);
 		run->recordedDraws = true;
 		Add(run->slot->counters.recordUs[static_cast<std::size_t>(run->site)], MicrosecondsSince(start));
 		return true;

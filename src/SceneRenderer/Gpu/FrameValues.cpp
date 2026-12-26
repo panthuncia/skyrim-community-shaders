@@ -865,16 +865,6 @@ namespace SceneRenderer
 				declare(i);
 	}
 
-	rhi::TimelinePoint FrameValues::FrameWaitPoint() const
-	{
-		auto* host = RenderGraphRuntime::Get().Host();
-		const auto timeline = RenderGraphRuntime::Get().FrameWaitTimeline();
-		const std::uint64_t value = host && impl->kicked ? host->FrameWaitValue() : 0;
-		if (!value || !timeline || !*timeline)
-			return {};
-		return { (*timeline)->GetHandle(), value };
-	}
-
 	std::shared_ptr<org::VersionedBuffer> FrameValues::FrameWaitBuffer()
 	{
 		auto& s = *impl;

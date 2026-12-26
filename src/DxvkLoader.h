@@ -6,9 +6,6 @@
 // Skyrim's process-wide System32 d3d11.dll and dxgi.dll modules. The game itself never runs on DXVK.
 namespace DxvkLoader
 {
-	/** @brief Whether the game runs on DXVK. It never does. */
-	constexpr bool IsLoaded() { return false; }
-
 	/** @brief Returns the module-relative renderer runtime directory. */
 	std::filesystem::path GetRuntimeDir();
 

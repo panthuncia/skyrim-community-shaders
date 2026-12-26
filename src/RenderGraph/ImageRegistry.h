@@ -39,8 +39,7 @@ namespace RenderGraph::ImageRegistry
 	std::optional<Entry> Find(std::uint64_t a_image);
 
 	/**
-	* @brief The live entry of the image behind a D3D11 texture or tripwire handle, described through RenderGraphRuntime::DescribeResource
-	* (dxvkGetInteropResourceInfo, or the native record in native mode). Describing synchronizes with DXVK's worker, so resolve once.
+	* @brief The live entry of the image behind a D3D11 texture or tripwire handle, described through RenderGraphRuntime::DescribeResource.
 	* Any thread.
 	*/
 	std::optional<Entry> Find(const IUnknown* a_d3d11);

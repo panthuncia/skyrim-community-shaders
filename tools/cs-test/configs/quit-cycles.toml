@@ -32,9 +32,6 @@ timeout_s = 480
 CS_DCLF_RELEASE_GUARD = "1"
 CS_AB_PROBE = "1"
 
-[cs]
-vram_debug = true
-
 [expect]
 reach = "world-ready"
 no_log = ["LANE ENGINE RELEASE"]

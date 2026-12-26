@@ -4,7 +4,7 @@
 #include "RenderGraph/TextureShape.h"
 
 #include "RenderGraph/DxgiFormats.h"
-#include "RenderGraph/DxvkOrgInterop.h"
+#include "RenderGraph/Native/NativeInterop.h"
 
 #include <algorithm>
 
@@ -28,7 +28,7 @@ namespace RenderGraph
 			a_desc.BindFlags, a_desc.CPUAccessFlags, a_desc.MiscFlags };
 	}
 
-	TextureShape TextureShape::Of(const DxvkOrgInteropTextureWrap& a_wrap)
+	TextureShape TextureShape::Of(const NativeTextureWrap& a_wrap)
 	{
 		return { static_cast<D3D11_RESOURCE_DIMENSION>(a_wrap.dimension), a_wrap.width, a_wrap.height, (std::max)(a_wrap.depthOrArraySize, 1u),
 			(std::max)(a_wrap.mipLevels, 1u), (std::max)(a_wrap.sampleCount, 1u), static_cast<DXGI_FORMAT>(a_wrap.format), D3D11_USAGE_DEFAULT, a_wrap.bindFlags, 0,
@@ -96,9 +96,9 @@ namespace RenderGraph
 		return desc;
 	}
 
-	DxvkOrgInteropTextureWrap WrapOf(const TextureShape& a_shape)
+	NativeTextureWrap WrapOf(const TextureShape& a_shape)
 	{
-		DxvkOrgInteropTextureWrap wrap{};
+		NativeTextureWrap wrap{};
 		wrap.dimension = static_cast<std::uint32_t>(a_shape.dimension);
 		wrap.width = a_shape.width;
 		wrap.height = a_shape.height;

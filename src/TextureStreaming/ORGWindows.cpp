@@ -7,8 +7,8 @@
 #include "Utils/Switches.h"
 
 #include "Globals.h"
-#include "RenderGraph/DxvkImageImport.h"
-#include "RenderGraph/DxvkOrgInterop.h"
+#include "RenderGraph/ImageImport.h"
+#include "RenderGraph/Native/NativeInterop.h"
 #include "RenderGraph/Native/Native.h"
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/FrameAnchors.h"
@@ -16,7 +16,7 @@
 #include "RenderGraph/Relocation/Holders.h"
 #include "RenderGraph/RenderGraphRuntime.h"
 #include "Utils/D3D.h"
-#include "Vram/Debug.h"
+#include "Vram/Attribution.h"
 
 #include <OpenRenderGraph/DeviceMemory.h>
 #include <OpenRenderGraph/Host/HostAccess.h>
@@ -215,11 +215,11 @@ namespace TextureStreaming::ORG
 			desc.texture.sampleCount = 1;
 			rhi::ma::AllocationDesc allocation{};
 			allocation.heapType = rhi::HeapType::DeviceLocal;
-			// Like DXVK's windows, the spill pool first, system memory past the budget. A copy out of a draining block goes only where it stays.
+			// The spill pool first, system memory past the budget. A copy out of a draining block goes only where it stays.
 			allocation.flags = rhi::ma::AllocationFlagSpillable;
 			if (a_compact)
 				allocation.flags |= rhi::ma::AllocationFlagCompaction;
-			allocation.owner = Vram::Debug::GameTextureOwner(a_path);
+			allocation.owner = Vram::GameTextureOwner(a_path);
 			std::shared_ptr<org::memory::AllocatedResource> image;
 			if (org::memory::CreateAllocatedResource(desc, allocation, image, true) != rhi::Result::Ok || !image)
 				return nullptr;
@@ -227,9 +227,8 @@ namespace TextureStreaming::ORG
 		}
 
 		/**
-		* @brief DXVK writes the mips in its own stream ahead of later work, so no graph pass copies them and the graph never rebuilds.
-		* Without mips (a re-version) the image is left for the relocation batch's copy: DXVK zeroes it in its stream ahead of the batch,
-		* and native mode leaves it Undefined for the copy to discard. Any thread. The import is safe off the render thread, the same path
+		* @brief The wrap uploads the mips and waits for them, so no graph pass copies them and the graph never rebuilds. Without mips
+		* (a re-version) the image is left Undefined for the relocation batch's copy to discard. Any thread. The import is safe off the render thread, the same path
 		* engine textures take.
 		*/
 		std::shared_ptr<Window> MakeWindow(const std::string& a_path, const D3D11_TEXTURE2D_DESC& a_desc, std::shared_ptr<org::memory::AllocatedResource> a_image,
@@ -240,7 +239,7 @@ namespace TextureStreaming::ORG
 			if (!host)
 				return nullptr;
 			const auto name = GraphName(S().serial.fetch_add(1, std::memory_order_relaxed));
-			DxvkOrgInteropTextureWrap wrap{};
+			NativeTextureWrap wrap{};
 			wrap.dimension = D3D11_RESOURCE_DIMENSION_TEXTURE2D;
 			wrap.width = a_desc.Width;
 			wrap.height = a_desc.Height;
@@ -249,16 +248,15 @@ namespace TextureStreaming::ORG
 			wrap.format = static_cast<std::uint32_t>(a_desc.Format);
 			wrap.sampleCount = 1;
 			wrap.bindFlags = D3D11_BIND_SHADER_RESOURCE;
-			DxvkOrgInteropResourceInfo info{};
+			NativeResourceInfo info{};
 			auto window = std::make_shared<Window>();
 			window->desc = a_desc;
 			window->path = a_path;
 			window->shell = std::move(a_shell);
-			// From here on DXVK's stream may touch the image, so it goes only through the window's release.
+			// From here on the wrap's work may touch the image, so it goes only through the window's release.
 			window->image = std::move(a_image);
-			const bool native = RenderGraph::Engine::Native::Active();
-			// Native mode's wrap without data would zero the image and wait for it; the copy gives it its contents instead.
-			const auto flags = !a_mips && native ? RenderGraph::Engine::Native::WrapFlags::DeferInitialize : RenderGraph::Engine::Native::WrapFlags::None;
+			// A wrap without data would zero the image and wait for it; the copy gives it its contents instead.
+			const auto flags = !a_mips ? RenderGraph::Engine::Native::WrapFlags::DeferInitialize : RenderGraph::Engine::Native::WrapFlags::None;
 			window->d3d11 = runtime.WrapTexture(window->image->Resource(), wrap, info, a_path.c_str(), a_mips ? a_mips->data() : nullptr, flags);
 			if (!window->d3d11)
 				return nullptr;
@@ -275,11 +273,11 @@ namespace TextureStreaming::ORG
 			desc.srvFormat = format;
 			for (UINT mip = 0; mip < a_desc.MipLevels; ++mip)
 				desc.imageDimensions.push_back({ (std::max)(a_desc.Width >> mip, 1u), (std::max)(a_desc.Height >> mip, 1u), 0, 0 });
-			// No graph pass names it, so the graph never moves it out of DXVK's resting layout.
-			window->texture = RenderGraph::ImportDxvkTexture(org::host::Device(*host), info.image, desc, name.c_str());
+			// No graph pass names it, so the graph never moves it out of its resting layout.
+			window->texture = RenderGraph::ImportGraphTexture(org::host::Device(*host), info.image, desc, name.c_str());
 			if (!window->texture)
 				return nullptr;
-			// A deferred native wrap left the image Undefined, so the copy into it discards rather than reads a layout it never had.
+			// A deferred wrap left the image Undefined, so the copy into it discards rather than reads a layout it never had.
 			if (flags == RenderGraph::Engine::Native::WrapFlags::DeferInitialize)
 				window->texture->SeedInitialLayout(rhi::ResourceLayout::Undefined);
 			window->index = window->texture->HasSRV() ? window->texture->GetSRVInfo(0).slot.index : 0;
@@ -314,7 +312,7 @@ namespace TextureStreaming::ORG
 			}
 			auto& runtime = RenderGraphRuntime::Get();
 			for (auto& parts : retired) {
-				// Release D3D11's objects first, so DXVK's last use is behind ReleaseAfterD3D11's query.
+				// The D3D11 objects go first, so ReleaseAfterD3D11 counts from after their last use.
 				parts.view = nullptr;
 				parts.d3d11 = nullptr;
 				runtime.ReleaseAfterD3D11(std::make_shared<GpuParts>(GpuParts{ std::move(parts.image), std::move(parts.texture) }));
@@ -383,8 +381,7 @@ namespace TextureStreaming::ORG
 		if (up != state.ready.load(std::memory_order_acquire)) {
 			state.ready.store(up, std::memory_order_release);
 			if (up)
-				logger::info("[TextureStreaming] windows are made on the render graph: created with their mips in {}, read by index",
-					RenderGraph::Engine::Native::Active() ? "the native device's uploads (native shells)" : "DXVK's stream");
+				logger::info("[TextureStreaming] windows are made on the render graph: created with their mips in the native device's uploads, read by index");
 		}
 		std::vector<std::shared_ptr<Staged>> staged;
 		{
@@ -394,11 +391,11 @@ namespace TextureStreaming::ORG
 		if (staged.empty())
 			return;
 		const auto start = std::chrono::steady_clock::now();
-		// Their mips are in DXVK's stream since creation, so the shells may name them now.
+		// Their mips were uploaded as they were made, so the shells may name them now.
 		for (const auto& item : staged) {
 			if (item->install)
 				item->install(item->window);
-			// The mips are in, ahead of any later work in the stream (native mode waited for them), so nothing writes it again.
+			// The mips are in, so nothing writes it again.
 			if (item->window)
 				item->window->Seal();
 			item->completion->Finish();

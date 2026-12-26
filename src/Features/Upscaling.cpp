@@ -10,7 +10,7 @@
 #include "EngineFixes/AutoDynamicResolutionFix.h"
 #include "EnginePorts/Tripwire/Tripwire.h"
 #include "HDRDisplay.h"
-#include "RenderGraph/DxvkOrgInterop.h"
+#include "RenderGraph/Native/NativeInterop.h"
 #include "RenderGraph/Frame/Declare.h"
 #include "RenderGraph/Frame/FrameDriver.h"
 #include "RenderGraph/Frame/Variables.h"
@@ -816,7 +816,7 @@ void Upscaling::SetupResources()
 	ORGUpscaling::Get().Setup();
 
 	// Streamline came up with the native device (NativeDevice's NativeStreamline); its support is the device's adapter's.
-	DxvkOrgInteropDeviceInfo vulkan{};
+	NativeVulkanDeviceInfo vulkan{};
 	const bool onVulkan = RenderGraph::Engine::Native::DescribeVulkanDevice(vulkan);
 	Streamline::GetSingleton()->SetNativeDevice(onVulkan ? static_cast<void*>(vulkan.instance) : nullptr,
 		onVulkan ? reinterpret_cast<void*>(vulkan.getInstanceProcAddr) : nullptr, onVulkan ? static_cast<void*>(vulkan.physicalDevice) : nullptr,

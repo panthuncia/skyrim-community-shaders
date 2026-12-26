@@ -206,7 +206,7 @@ namespace DCLF::Diagnostics
 			}
 			return out;
 		});
-		// Graphics queue, after the draws it counts. On the copy queue its wait would split DXVK's command list.
+		// Graphics queue, after the draws it counts. On the copy queue it would add a wait between queues.
 		a_passes.out.push_back(org::ExternalPassDesc::Copy("cs.dclf.cull-counters", std::move(pass))
 				.PreferQueue(org::QueueKind::Graphics)
 				.Epoch(a_passes.epoch));

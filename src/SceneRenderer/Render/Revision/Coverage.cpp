@@ -37,7 +37,7 @@ namespace SceneRenderer
 		impl->RegisterGraphBuilds();
 		// The graph conditions change at a Begin, with the revision that carried their variables, and ask for builds there (plan
 		// step 10c). Only the first build point makes them. The attached graphs stay until a scene recorded on new builds is adopted.
-		Draws::FirstGraphConditions(*host);
+		Draws::FirstGraphConditions();
 		impl->BuildIfAsked();
 		// A failed build stops the graph, so nothing more may run on it.
 		if (!RenderGraphRuntime::Get().IsActive())

@@ -18,42 +18,41 @@
 #include "EnginePorts/Tripwire/Tripwire.h"
 
 /**
- * @brief Other plugins' draws on the engine's context, in guest mode (DXVK with the render graph) and native mode.
+ * @brief Other plugins' draws on the engine's context.
  *
- * The guest context keeps the engine's binds and drops its draws, since the graph draws the frame. Plugins that draw overlays on
- * the engine's context (ImGui menus through imgui_impl_dx11: Open Animation Replacer, PGLite, dMenu, Detection Meter) would draw
- * nothing. A call from code outside CS and the game goes to a DXVK deferred context of the calling thread instead, with handle
+ * The engine's context handle keeps the engine's binds and drops its draws, since the graph draws the frame. Plugins that draw
+ * overlays on the engine's context (ImGui menus through imgui_impl_dx11: Open Animation Replacer, PGLite, dMenu, Detection Meter)
+ * would draw nothing. A call from code outside CS and the game goes to a deferred context of the calling thread instead, with handle
  * arguments unwrapped, and stays out of the engine's binds. Each list starts with CS's overlay target bound, and a handle render
  * target (the engine's) is replaced by it, so a plugin that draws on whatever is bound draws on the overlay. The render targets and
- * viewports a plugin asks for are its list's too: the engine may have none bound, or a smaller viewport. In native mode so is all
- * other state it asks for (Reader), so a plugin that saves the state, draws and restores it gets back what it had. Plugins that take the
- * device and context in a hook on device creation get the handles too: guest mode wraps them inside device creation (Hooks.cpp).
+ * viewports a plugin asks for are its list's too: the engine may have none bound, or a smaller viewport. So is all other state it
+ * asks for (Reader), so a plugin that saves the state, draws and restores it gets back what it had. Plugins that take the device and
+ * context in a hook on device creation get the handles too.
  *
  * A thread's list ends at its frame boundary: its present (the render thread, a loading screen's thread) or the game update's end
- * (Snapshot::RegisterUpdateEnd, the main thread). Every present runs each thread's latest list into the cleared overlay, then
- * composites the overlay over the back buffer after the frame copy. A list is run again on each present until its thread's next
- * boundary, so a main-thread menu stays on screen while the render thread renders faster than the game updates. A run list goes
- * at a boundary that recorded no draw, so a closed menu leaves the screen, and any list goes after a second without a boundary.
+ * (Snapshot::RegisterUpdateEnd, the main thread). A list is run again on each present until its thread's next boundary, so a
+ * main-thread menu stays on screen while the render thread renders faster than the game updates. A run list goes at a boundary that
+ * recorded no draw, so a closed menu leaves the screen, and any list goes after a second without a boundary.
  *
  * The deferred context also captures a plugin's discard maps of its dynamic buffers, so the data a list draws with is the data the
- * plugin wrote, however late the list runs. In guest mode copies, UpdateSubresource and other maps stay on DXVK's immediate context.
+ * plugin wrote, however late the list runs.
  *
- * Native mode cuts a thread's frame where its draws change between the overlay and the plugin's own textures. A piece that writes the
+ * A thread's frame is cut where its draws change between the overlay and the plugin's own textures. A piece that writes the
  * plugin's own resources runs exactly once, also when a newer frame replaced it before a present: first at the next present, oldest
  * first. A replaced piece that only draws on the overlay is dropped, unless it holds maps. The newest frame's pieces run in their own
  * order, and nothing of a frame runs until there is a ring texture to show it in. Copies and updates run at once, or are recorded
  * after such a piece that still waits (OrderedWork). While frames are rendered but not presented, what has to run does so
  * without composing (RunHeldPresent). When no frame is rendered at all, what waits is limited, and a drop is logged.
  *
- * Native mode has no D3D11 device of its own, so other plugins get a side device on native's own device and graphics queue
+ * The renderer has no D3D11 device of its own, so other plugins get a side device on its own device and graphics queue
  * (ForeignDraws/SideDevice.h): DXVK on Vulkan, D3D11On12 on D3D12. Their creates on the engine's device go to it, their context
- * calls go to deferred contexts as in guest mode, and their maps, queries and most copies and updates go to its immediate
- * context. A plugin sees one device all the same: every handle and every object it made answers GetDevice with the engine's
- * device handle (ForeignDraws/SideObjects.h). The two devices share no D3D11 objects: an engine texture a plugin binds as a
+ * calls go to its deferred contexts, and their maps, queries and most copies and updates go to its immediate context. A plugin sees
+ * one device all the same: every handle and every object it made answers GetDevice with the engine's device handle
+ * (ForeignDraws/SideObjects.h). The two devices share no D3D11 objects: an engine texture a plugin binds as a
  * shader resource or depth, makes a view of or copies from is read through its mirror instead (ForeignDraws/EngineMirrors.h), a
  * copy native makes at the present that runs the list. What a plugin copied from one it reads on the CPU without waiting
  * (ForeignDraws/Readbacks.h). Other engine handles are null there, and a copy or update into one is dropped (PluginGaps.h logs
- * which). At native's present the lists run into the overlay target, which is copied into one of three ring textures with
+ * which). At the present the lists run into the overlay target, which is copied into one of three ring textures with
  * straight alpha. Ring textures stay in the state both devices use them in (GENERAL on Vulkan, common on D3D12), so native reads
  * them as they are. CS's ImGui frame draws the newest finished texture full-screen on its background draw list, so plugins'
  * overlays show a frame or two late. A ring texture is reused only after the GPU finished the frames that read it.
@@ -61,11 +60,11 @@
  * A plugin may draw during a menu's display, in a PostDisplay hook (Main Menu Video plays its video there). The engine draws the
  * menus' movies in that order, so those draws belong under the movies displayed after them, not over everything. Inside a UI
  * scope (BeginUiLayers: DrawInterface, native's UI producer) the thread's list is cut where a display starts, and the draws before
- * it become a UI layer. Each layer runs alone into the overlay target at the present and is copied into a texture of its own (a
- * ring like the top overlay's in native mode, one texture in guest mode), which the display draws under its movie
- * (Scaleform's ForeignLayer op). Draws outside a scope and after its last display stay in the top overlay.
+ * it become a UI layer. Each layer runs alone into the overlay target at the present and is copied into a ring of its own, which the
+ * display draws under its movie (Scaleform's ForeignLayer op). Draws outside a scope and after its last display stay in the top
+ * overlay.
  *
- * CS_FOREIGN_DRAWS=0 turns it off (the draws are dropped, as before).
+ * CS_FOREIGN_DRAWS=0 turns it off (the draws are dropped).
  */
 namespace RenderGraph::Engine::Tripwire::ForeignDraws
 {
@@ -85,7 +84,7 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 		const void* previous;
 	};
 
-	/** @brief Whether a call from a_caller is another plugin's that ForeignDraws records (guest mode, switch on). Any thread. */
+	/** @brief Whether a call from a_caller is another plugin's that ForeignDraws records (switch on). Any thread. */
 	bool IsForeign(const void* a_caller);
 
 	/**
@@ -99,19 +98,19 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 	const void* JudgedCaller(const void* a_caller);
 
 	/**
-	 * @brief The deferred context a context call made from a_caller goes to, or null when the call is the engine's or CS's, outside
-	 * guest mode, or with the switch off. a_draws marks a draw or dispatch, which makes the thread's list worth running. Any thread.
+	 * @brief The deferred context a context call made from a_caller goes to, or null when the call is the engine's or CS's, or with
+	 * the switch off. a_draws marks a draw or dispatch, which makes the thread's list worth running. Any thread.
 	 */
 	ID3D11DeviceContext* For(const void* a_caller, bool a_draws, bool a_dispatches = false);
 
 	/**
 	 * @brief The deferred context whose binds answer a getter called from a_caller, or null when the engine's binds do. Reading leaves
-	 * the thread's list as it is. Guest mode answers only the getters that pass a_inGuest. Any thread.
+	 * the thread's list as it is. Any thread.
 	 */
-	ID3D11DeviceContext* Reader(const void* a_caller, bool a_inGuest = false);
+	ID3D11DeviceContext* Reader(const void* a_caller);
 
 	/**
-	* @brief Native mode, the calling thread, before another plugin's call on the side device's immediate context (a copy, update, map
+	* @brief The calling thread, before another plugin's call on the side device's immediate context (a copy, update, map
 	* or query): the thread's open list runs there first when it holds dispatches and no draws. A plugin's compute (GPU physics, a
 	* solver) and the copies that read its results back then run in the order it made them, each list once. A list with draws, or
 	* after work of the thread that still waits for a present, runs at the present instead, also once.
@@ -119,7 +118,7 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 	void RunCompute();
 
 	/**
-	 * @brief Native mode: one copy, update, resolve or mip generation of another plugin, for the call's duration. It runs at once on the
+	 * @brief One copy, update, resolve or mip generation of another plugin, for the call's duration. It runs at once on the
 	 * side immediate context, after the compute recorded before it (RunCompute). When work the thread recorded into the plugin's own
 	 * resources still waits for a present, or the source is an engine texture, whose mirror only a present fills, it is recorded into
 	 * the thread's list instead, so the order is the plugin's.
@@ -148,12 +147,12 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 
 	/**
 	 * @brief A foreign OMSetRenderTargets on a_context: handle render targets become the overlay target. A handle depth view becomes
-	 * its mirror's in native mode (EngineMirrors), none in guest mode.
+	 * its mirror's (EngineMirrors).
 	 */
 	void SetRenderTargets(ID3D11DeviceContext* a_context, UINT a_count, ID3D11RenderTargetView* const* a_views, ID3D11DepthStencilView* a_depth);
 
 	/**
-	 * @brief Native mode, a foreign OMSetRenderTargetsAndUnorderedAccessViews on a_context: SetRenderTargets' rules for the targets
+	 * @brief A foreign OMSetRenderTargetsAndUnorderedAccessViews on a_context: SetRenderTargets' rules for the targets
 	 * and depth, which stay as they are when a_count keeps them. The UAVs are unwrapped already.
 	 */
 	void SetRenderTargetsAndViews(ID3D11DeviceContext* a_context, UINT a_count, ID3D11RenderTargetView* const* a_views, ID3D11DepthStencilView* a_depth,
@@ -187,7 +186,7 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 	/**
 	 * @brief A Map from a_caller: true with a_result set when it went to the thread's deferred context (a foreign discard or
 	 * no-overwrite map of a plugin's own dynamic resource), or read a staging resource a recorded copy writes (Readbacks.h). False
-	 * leaves the map to the guest context.
+	 * leaves the map to the engine's context handle.
 	 */
 	bool Map(const void* a_caller, ID3D11Resource* a_resource, UINT a_subresource, D3D11_MAP a_type, UINT a_flags, D3D11_MAPPED_SUBRESOURCE* a_out,
 		HRESULT& a_result);
@@ -201,31 +200,25 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 	 */
 	void EndThreadFrame();
 
-	/**
-	 * @brief The present, on the presenting thread, after the frame copy into a_swapChain's back buffer: the calling thread's
-	 * boundary, then every thread's latest list into the overlay and the overlay over the back buffer. Nothing without a list.
-	 */
-	void Composite(IDXGISwapChain* a_swapChain);
-
-	/** @brief Test runner, any thread: the next present's back buffer after the composite saved as a PNG at a_path. */
+	/** @brief Test runner, any thread: the next present's overlays saved as a PNG at a_path. */
 	void RequestPresentedShot(std::filesystem::path a_path);
 
 	/**
-	 * @brief The present, after Composite: serves a requested presented shot (a GPU wait, test runs only). Native mode has no
-	 * back buffer and saves the plugins' draws alone: the newest UI layer textures with the top overlay's over them.
+	 * @brief The present: serves a requested presented shot (a GPU wait, test runs only). There is no D3D11 back buffer, so it saves
+	 * the plugins' draws alone: the newest UI layer textures with the top overlay's over them.
 	 */
-	void ServePresentedShot(IDXGISwapChain* a_swapChain);
+	void ServePresentedShot();
 
 	/**
-	 * @brief A shader resource view a plugin binds, as its deferred context takes it: a guest handle's DXVK view; in native mode an
-	 * engine view's mirror view (null when it cannot be mirrored), and the mirror goes with the thread's list. Any thread.
+	 * @brief A shader resource view a plugin binds, as its deferred context takes it: an engine view's
+	 * mirror view (null when it cannot be mirrored), and the mirror goes with the thread's list. Any thread.
 	 */
 	ID3D11ShaderResourceView* ShaderResource(ID3D11ShaderResourceView* a_view);
 
-	/** @brief Native mode, a plugin's CreateShaderResourceView on the side device: on an engine texture, a view of its mirror. */
+	/** @brief A plugin's CreateShaderResourceView on the side device: on an engine texture, a view of its mirror. */
 	HRESULT CreateSideShaderResourceView(ID3D11Resource* a_resource, const D3D11_SHADER_RESOURCE_VIEW_DESC* a_desc, ID3D11ShaderResourceView** a_out);
 
-	/** @brief Native mode, a plugin's CreateDepthStencilView on the side device: on an engine texture, a view of its mirror. */
+	/** @brief A plugin's CreateDepthStencilView on the side device: on an engine texture, a view of its mirror. */
 	HRESULT CreateSideDepthStencilView(ID3D11Resource* a_resource, const D3D11_DEPTH_STENCIL_VIEW_DESC* a_desc, ID3D11DepthStencilView** a_out);
 
 	/** @brief A side-device texture's description and the bytes of each mip level, as ReadSideTexture copies them. */
@@ -237,10 +230,10 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 	};
 
 	/**
-	 * @brief Native mode: when a_texture is another plugin's texture on the side device, copies its levels to the CPU (a staging
+	 * @brief When a_texture is another plugin's texture on the side device, copies its levels to the CPU (a staging
 	 * copy and a wait on the side device) and returns true. Native cannot read a side texture, so a CS object handed one (a GFx
 	 * texture a plugin inits from its own D3D11 texture) keeps a native copy made from these bytes. False for anything else: a
-	 * handle, guest mode, a texture array or a multisampled texture. Any thread.
+	 * handle, a texture array or a multisampled texture. Any thread.
 	 */
 	bool ReadSideTexture(ID3D11Texture2D* a_texture, SideTextureContents& a_out);
 
@@ -248,7 +241,7 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 	using SideContentsCallback = std::function<void(const SideTextureContents&)>;
 
 	/**
-	 * @brief Native mode: watches a side texture another plugin may keep writing (rendering into it, UpdateSubresource, Map, copies,
+	 * @brief Watches a side texture another plugin may keep writing (rendering into it, UpdateSubresource, Map, copies,
 	 * clears), so a native copy of it can follow. A write on the side immediate context marks it at once; a write recorded in a
 	 * plugin's list marks it when native's present runs the list. At each present a marked texture is copied into a staging
 	 * texture on the side device, and the copy is read without waiting once the GPU finished it, at a later present, and handed
@@ -307,29 +300,29 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 	/** @brief A plugin's write through a_view recorded in its thread's open list (a render target or UAV bind, a clear, mips). */
 	void NoteListWrite(ID3D11View* a_view);
 
-	/** @brief Native mode: the side device a device call from a_caller goes to, or null when the call is not another plugin's. */
+	/** @brief The side device a device call from a_caller goes to, or null when the call is not another plugin's. */
 	ID3D11Device* NativeDevice(const void* a_caller);
 
-	/** @brief Native mode: the side immediate context a copy, update, map or query from a_caller goes to, or null. */
+	/** @brief The side immediate context a copy, update, map or query from a_caller goes to, or null. */
 	ID3D11DeviceContext* NativeImmediate(const void* a_caller);
 
 	/**
-	 * @brief Native mode: the swap chain's back buffer as another plugin sees it, the overlay target on the side device. A
+	 * @brief The swap chain's back buffer as another plugin sees it, the overlay target on the side device. A
 	 * plugin that draws in a Present hook makes its render target view from it. E_NOINTERFACE when the call is not another
 	 * plugin's.
 	 */
 	HRESULT NativeBackBuffer(const void* a_caller, REFIID a_riid, void** a_out);
 
 	/**
-	 * @brief Native mode: holds the lock that keeps other plugins' render hooks on one thread at a time, when a_target (the code
+	 * @brief Holds the lock that keeps other plugins' render hooks on one thread at a time, when a_target (the code
 	 * about to be called) is another plugin's. Native runs menus' PostDisplay on the main thread. With CS_NATIVE_PRESENT_HOOKS=0 it
 	 * runs the swap chain's Present chain on the render thread; the engine runs both on one thread, and a plugin that draws ImGui
-	 * from both (FLICK, whichever comes first each frame) breaks when they overlap. Empty off native mode or for CS's and the game's code.
+	 * from both (FLICK, whichever comes first each frame) breaks when they overlap. Empty for CS's and the game's code.
 	 */
 	std::unique_lock<std::recursive_mutex> SerializeForeignHook(const void* a_target);
 
 	/**
-	 * @brief Native mode: an object the side device made for a plugin, or that a plugin's getter may return, answers GetDevice with
+	 * @brief An object the side device made for a plugin, or that a plugin's getter may return, answers GetDevice with
 	 * the engine's device from then on (SideObjects.h). Any thread.
 	 */
 	void AdoptSideObject(ID3D11DeviceChild* a_object);
@@ -344,7 +337,7 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 	}
 
 	/**
-	 * @brief The ID3D10Multithread (also ID3D11Multithread) of the engine's context or device a_handle, for a plugin in native mode.
+	 * @brief The ID3D10Multithread (also ID3D11Multithread) of the engine's context or device a_handle, for a plugin.
 	 * It locks the side device's immediate context, where the plugin's work ends up. The present uses that context too, so a plugin
 	 * that turns the protection off changes only what it reads back.
 	 */
@@ -353,21 +346,21 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 	/** @brief Whether any of a_objects is one of the engine's handles, which the side device cannot use. */
 	bool AnyHandle(std::initializer_list<const void*> a_objects);
 
-	/** @brief Native mode's present, render thread: the boundary, then the lists into a ring texture when they changed. */
+	/** @brief The present, render thread: the boundary, then the lists into a ring texture when they changed. */
 	void ComposeNative();
 
 	/**
-	 * @brief Native mode, render thread, for a frame that is rendered and not presented (a load that holds the last picture): the
+	 * @brief Render thread, for a frame that is rendered and not presented (a load that holds the last picture): the
 	 * boundary, then what has to run whatever is shown. Nothing is composed.
 	 */
 	void RunHeldPresent();
 
-	/** @brief Whether native mode has an overlay texture to show, so CS's ImGui frame is drawn for it. */
+	/** @brief Whether there is an overlay texture to show, so CS's ImGui frame is drawn for it. */
 	bool HasNativeOverlay();
 
 	/**
 	 * @brief A plugin's GetDesc of a_texture, an engine texture handle: a target whose memory is made on demand has its full shape in
-	 * a_desc, as plugins read a description once and keep it. Does nothing for other callers, other textures and guest mode. Any thread.
+	 * a_desc, as plugins read a description once and keep it. Does nothing for other callers and other textures. Any thread.
 	 */
 	void DescribeForPlugin(const void* a_caller, const ID3D11Texture2D* a_texture, D3D11_TEXTURE2D_DESC& a_desc);
 
@@ -412,19 +405,19 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 
 	/**
 	 * @brief Render owner, where a display starts: a view of UI layer a_index's newest finished texture, or null when it has none.
-	 * The texture holds premultiplied colour at the swap chain's size. Like the top overlay it shows a frame or two late. Native mode:
+	 * The texture holds premultiplied colour at the swap chain's size. Like the top overlay it shows a frame or two late. It is
 	 * a view on the side device that ResolveNativeUiLayer turns into native's descriptor; the texture stays until the GPU finished
-	 * the frame that reads it. Guest mode: a DXVK view, written at the present (Composite).
+	 * the frame that reads it.
 	 */
 	winrt::com_ptr<ID3D11ShaderResourceView> UiLayerView(int a_index);
 
-	/** @brief Native mode: the descriptor of a view UiLayerView returned. False for any other view. Render thread. */
+	/** @brief The descriptor of a view UiLayerView returned. False for any other view. Render thread. */
 	bool ResolveNativeUiLayer(const ID3D11ShaderResourceView* a_view, std::uint32_t& a_index, std::shared_ptr<const void>& a_owner);
 
 	/** @brief Registers the main thread's boundary at the game update's end. At load (PostPostLoad). */
 	void Install();
 
-	/** @brief Whether a context method asks for bound state. In native mode a plugin gets its own list's (Reader). */
+	/** @brief Whether a context method asks for bound state. A plugin gets its own list's (Reader). */
 	constexpr bool Reads(std::string_view a_name)
 	{
 		return a_name == "GetPredication" || (a_name.size() > 2 && a_name.substr(2).starts_with("Get"));
@@ -449,8 +442,8 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 	}
 
 	/**
-	 * @brief An object as a foreign context or the side device takes it: a guest handle's DXVK object, and null for a native handle,
-	 * which has no D3D11 object below it.
+	 * @brief An object as a foreign context or the side device takes it: the D3D11 object a handle wraps, and null for a native handle,
+	 * which has none below it.
 	 */
 	template <class T>
 	T* Plain(T* a_object)

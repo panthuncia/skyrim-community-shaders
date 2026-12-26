@@ -2,19 +2,15 @@
 #include "Snapshot/Holders.h"
 #include "Snapshot/EngineReads.h"
 
-#include "DxvkExports.h"
 #include "Features/TextureStreaming.h"
 #include "Globals.h"
 #include "Policy.h"
 #include "RenderGraph/Async/Lanes.h"
-#include "RenderGraph/DxvkOrgInterop.h"
 #include "RenderGraph/Native/Native.h"
 #include "TextureStreaming/ORGWindows.h"
 #include "TextureStreaming/Report.h"
 #include "Utils/Logging.h"
 #include "Utils/Switches.h"
-#include "Vram/Debug.h"
-#include "Vram/DxvkMemory.h"
 #include "Vram/OrgMemory.h"
 #include "Vram/Target.h"
 
@@ -41,14 +37,6 @@ namespace TextureStreaming
 {
 	namespace
 	{
-		using PFN_Missing = DxvkExports::StreamMissingFn;
-		using PFN_Gone = DxvkExports::StreamGoneFn;
-		using PFN_Fill = DxvkExports::StreamFillFn;
-		using PFN_EnableView = DxvkExports::StreamEnableViewFn;
-		using PFN_SetWindow = DxvkExports::StreamSetWindowFn;
-		using PFN_GetWindow = DxvkExports::StreamGetWindowFn;
-		using PFN_GetBinds = DxvkExports::StreamGetBindsFn;
-
 		// The DDS file's header: the magic, DDS_HEADER, and DDS_HEADER_DXT10 when its four-cc says so.
 		constexpr std::uint32_t kDdsMagic = 0x20534444;
 		constexpr std::uint32_t kDx10FourCC = 0x30315844;
@@ -73,30 +61,6 @@ namespace TextureStreaming
 		constexpr std::size_t kMaxReleasesPerTick = 16;
 		// After a change of worldspace, for this long (about 8 s, through most loads), what is not wanted goes at once: the last place's demand is over.
 		constexpr std::uint32_t kWorldChangeTicks = 32;
-
-		struct Exports
-		{
-			PFN_EnableView enable = nullptr;
-			PFN_SetWindow setWindow = nullptr;
-			PFN_GetWindow getWindow = nullptr;
-			PFN_GetBinds getBinds = nullptr;
-			explicit operator bool() const { return enable && setWindow && getWindow && getBinds; }
-		};
-
-		const Exports& Dxvk()
-		{
-			// Native mode: the native device's shells, which work as DXVK's (Native.h, "Texture streaming's shells").
-			if (RenderGraph::Engine::Native::Active()) {
-				static const Exports native{ &RenderGraph::Engine::Native::StreamEnableView, &RenderGraph::Engine::Native::StreamSetWindow,
-					&RenderGraph::Engine::Native::StreamGetWindow, &RenderGraph::Engine::Native::StreamGetBinds };
-				return native;
-			}
-			static const Exports exports = [] {
-				const auto& dxvk = DxvkExports::Get();
-				return Exports{ dxvk.streamEnableView, dxvk.streamSetWindow, dxvk.streamGetWindow, dxvk.streamGetBinds };
-			}();
-			return exports;
-		}
 
 		std::uint32_t SwitchNumber(std::string_view a_name, std::uint32_t a_default)
 		{
@@ -164,7 +128,7 @@ namespace TextureStreaming
 			std::uint64_t fullBytes = 0;
 			std::vector<std::uint64_t> bytesFrom;  // by top: the window's bytes
 
-			// Keeps the view from finishing its destruction under a call that names it: DXVK's gone callback takes it first.
+			// Keeps the view from finishing its destruction under a call that names it: the gone callback takes it first.
 			std::mutex stateMutex;
 			ID3D11ShaderResourceView* shell = nullptr;  // not held: the record goes when the view does
 			std::uint64_t residentBytes = 0;
@@ -191,14 +155,8 @@ namespace TextureStreaming
 			std::atomic<TexelState> texelState{ TexelState::Pending };
 			std::array<float, 4> texel{};  // written before texelState leaves Pending
 
-			std::mutex fillMutex;
-			std::vector<std::byte> fillBytes;  // while DXVK uploads a storage fill
-			std::vector<D3D11_SUBRESOURCE_DATA> fillData;
-
 			// The tick's alone.
 			Policy::Pace pace;
-			std::uint64_t lastBinds = 0;
-			std::uint32_t nativeTicks = 0;
 			std::uint32_t pendingTop = Policy::kNoWindow;  // asked for, not there yet
 			std::uint32_t pendingTicks = 0;
 			float distanceFootprint = std::numeric_limits<float>::infinity();  // this tick's demand: the finest noted of each kind
@@ -253,8 +211,8 @@ namespace TextureStreaming
 			const char* report = nullptr;  // what the report is written for, or none is
 		};
 		std::vector<Dump> g_dumps;
-		std::atomic<std::uint64_t> g_residentBytes{ 0 }, g_fullBytes{ 0 }, g_wantedBytes{ 0 }, g_windowsBuilt{ 0 }, g_bytesRead{ 0 }, g_loadFailures{ 0 }, g_safetyNetLoads{ 0 },
-			g_storageFills{ 0 }, g_passedThrough{ 0 }, g_engineFailures{ 0 }, g_upgrades{ 0 }, g_downgrades{ 0 }, g_pressureDowngrades{ 0 }, g_noted{ 0 }, g_nativeFull{ 0 }, g_withWindow{ 0 }, g_feedbackReported{ 0 }, g_feedbackFiner{ 0 },
+		std::atomic<std::uint64_t> g_residentBytes{ 0 }, g_fullBytes{ 0 }, g_wantedBytes{ 0 }, g_windowsBuilt{ 0 }, g_bytesRead{ 0 }, g_loadFailures{ 0 },
+			g_passedThrough{ 0 }, g_engineFailures{ 0 }, g_upgrades{ 0 }, g_downgrades{ 0 }, g_pressureDowngrades{ 0 }, g_noted{ 0 }, g_withWindow{ 0 }, g_feedbackReported{ 0 }, g_feedbackFiner{ 0 },
 			g_baseBuilds{ 0 }, g_baseReadMicros{ 0 }, g_baseCreateMicros{ 0 }, g_otherBuilds{ 0 }, g_otherReadMicros{ 0 }, g_otherCreateMicros{ 0 };
 
 		std::shared_ptr<Texture> Find(TextureId a_id)
@@ -502,7 +460,7 @@ namespace TextureStreaming
 					return;
 				}
 				shell = a_texture.shell;
-				Dxvk().setWindow(a_texture.shell, a_view);
+				RenderGraph::Engine::Native::StreamSetWindow(a_texture.shell, a_view);
 				g_residentBytes.fetch_add(a_bytes, std::memory_order_relaxed);
 				g_residentBytes.fetch_sub(a_texture.residentBytes, std::memory_order_relaxed);
 				a_texture.residentBytes = a_bytes;
@@ -542,7 +500,7 @@ namespace TextureStreaming
 				if (!a_texture.shell || !a_to || a_texture.graphWindow != a_from)
 					return false;
 				shell = a_texture.shell;
-				Dxvk().setWindow(a_texture.shell, ORG::ViewOf(*a_to));
+				RenderGraph::Engine::Native::StreamSetWindow(a_texture.shell, ORG::ViewOf(*a_to));
 				replaced = std::exchange(a_texture.graphWindow, a_to);
 				if (replaced)
 					ORG::NoteHidden(*replaced);
@@ -568,7 +526,7 @@ namespace TextureStreaming
 			if (FAILED(result))
 				return Fail(a_texture, a_read.top, std::format("could not create a {}x{} {} texture with {} mips (error {:#010x})", a_read.desc.Width, a_read.desc.Height,
 										   Util::FormatName(a_read.desc.Format), a_read.desc.MipLevels, static_cast<std::uint32_t>(result)));
-			Vram::Debug::TagGameTexture(window.get(), a_texture.path);
+			Util::SetResourceNameIfUnnamed(window.get(), a_texture.path);
 			Util::SetResourceName(view.get(), "TextureStreaming::Window %s SRV", a_texture.path.c_str());
 			CountBuild(a_read);
 			Install(a_texture, a_read.top, a_read.bytes, view.get(), nullptr);
@@ -638,18 +596,8 @@ namespace TextureStreaming
 			g_direct.emplace_back(a_texture.id, a_top);
 		}
 
-		// A bind found no window: no scheduled load got there first. The bind waits for the base rather than read zero, unless its load
-		// failed already: the tick tries that again, and a bind must not read the file each time.
-		void __stdcall OnMissing(std::uint64_t a_id)
-		{
-			if (const auto texture = Find(a_id); texture && !texture->failures.load(std::memory_order_relaxed)) {
-				g_safetyNetLoads.fetch_add(1, std::memory_order_relaxed);
-				Build(*texture, kBaseTop);
-			}
-		}
-
 		// The view's destructor has begun: nothing may name it from here on.
-		void __stdcall OnGone(std::uint64_t a_id)
+		void OnGone(std::uint64_t a_id)
 		{
 			std::shared_ptr<Texture> texture;
 			std::shared_ptr<ORG::Window> graphWindow;  // let go outside the texture's lock
@@ -676,29 +624,6 @@ namespace TextureStreaming
 				g_withWindow.fetch_sub(1, std::memory_order_relaxed);
 			std::scoped_lock lock(g_retiredMutex);
 			g_retired.push_back(a_id);
-		}
-
-		// Something needs the shell's own storage (a Map or a copy): the whole chain, on the calling thread.
-		const D3D11_SUBRESOURCE_DATA* __stdcall OnFill(std::uint64_t a_id, BOOL a_release)
-		{
-			const auto texture = Find(a_id);
-			if (!texture)
-				return nullptr;
-			if (a_release) {
-				texture->fillData = {};
-				texture->fillBytes = {};
-				texture->fillMutex.unlock();
-				return nullptr;
-			}
-			texture->fillMutex.lock();
-			g_storageFills.fetch_add(1, std::memory_order_relaxed);
-			logger::info("[TextureStreaming] {}: its own storage was needed", texture->path);
-			if (!ReadFile(texture->path, texture->headerBytes, BytesFrom(texture->desc, 0), texture->fillBytes)) {
-				texture->fillMutex.unlock();
-				return nullptr;
-			}
-			texture->fillData = Subresources(texture->desc, 0, texture->fillBytes);
-			return texture->fillData.data();
 		}
 
 		std::string StreamName(RE::NiBinaryStream* a_stream)
@@ -830,19 +755,12 @@ namespace TextureStreaming
 
 			winrt::com_ptr<ID3D11Texture2D> texture;
 			winrt::com_ptr<ID3D11ShaderResourceView> view;
-			// Native mode makes the shell without storage itself; DXVK defers a texture's storage until a bind needs it.
-			if (RenderGraph::Engine::Native::Active()) {
-				if (!RenderGraph::Engine::Native::CreateStreamShell(entry->desc, texture.put(), view.put()))
-					return refuse("native mode could not make its shell", path);
-			} else {
-				if (FAILED(a_device->CreateTexture2D(&entry->desc, nullptr, texture.put())) || FAILED(a_device->CreateShaderResourceView(texture.get(), nullptr, view.put())))
-					return refuse("the D3D11 device could not make its shell", path);
-				Util::SetResourceName(texture.get(), "TextureStreaming::Shell %s", path.c_str());
-				Util::SetResourceName(view.get(), "TextureStreaming::Shell %s SRV", path.c_str());
-			}
+			// The shell has no storage.
+			if (!RenderGraph::Engine::Native::CreateStreamShell(entry->desc, texture.put(), view.put()))
+				return refuse("native mode could not make its shell", path);
 			entry->id = g_nextId.fetch_add(1, std::memory_order_relaxed);
-			if (FAILED(Dxvk().enable(view.get(), OnMissing, OnGone, OnFill, entry->id)))
-				return refuse("the device would not stream its shell", path);  // DXVK committed storage after all (d3d11.deferTextureAllocation off)
+			if (FAILED(RenderGraph::Engine::Native::StreamEnableView(view.get(), OnGone, entry->id)))
+				return refuse("the device would not stream its shell", path);
 			entry->path = std::move(path);
 			entry->shell = view.get();
 			entry->device.copy_from(a_device);
@@ -888,7 +806,7 @@ namespace TextureStreaming
 		struct Controller
 		{
 			Policy::Pullback pullback;
-			std::uint64_t outsideBytes = 0;  // device-local memory that is not DXVK's (nor, when it is read, ORG's allocator's): the swap chain, the driver
+			std::uint64_t outsideBytes = 0;  // device-local memory that is not ORG's allocator's: the swap chain, the driver
 			std::uint64_t otherBytes = 0;    // what is not windows, smoothed
 			const void* world = nullptr;     // an identity: the worldspace last seen
 			std::uint32_t worldChangeTicks = 0;
@@ -903,7 +821,7 @@ namespace TextureStreaming
 			std::uint64_t heapSize = 0;      // the card's own VRAM
 			std::uint64_t driverUsage = 0;   // the process's use of it, as the driver reports it
 			std::uint64_t driverBudget = 0;  // what the driver offers this process of it
-			std::uint64_t allocated = 0;     // device-local memory DXVK (and ORG's allocator) took from the driver
+			std::uint64_t allocated = 0;     // device-local memory ORG's allocator took from the driver
 			std::uint64_t used = 0;          // of which in use
 			std::uint64_t overflow = 0;      // what is in system memory that wanted video memory, or may
 			std::uint64_t slack = 0;         // free space in blocks that hold no windows
@@ -911,32 +829,8 @@ namespace TextureStreaming
 			bool clamped = false;            // the driver's use is at its budget: what is beyond it cannot be read
 		};
 
-		// DXVK's heap reports: its memory and the driver's, per Vulkan heap.
-		bool ReadDxvkMemory(MemoryReading& a_reading)
-		{
-			for (const auto& report : Vram::DxvkHeapReports()) {
-				if (report.heapFlags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT) {
-					if (!report.hasVkBudget)
-						return false;
-					a_reading.heapSize += report.heapSize;
-					a_reading.driverUsage += report.vkUsage;
-					a_reading.driverBudget += report.vkBudget;
-					a_reading.allocated += report.dxvkAllocated;
-					a_reading.used += report.dxvkUsed;
-				} else {
-					a_reading.overflow += report.dxvkUsed;
-				}
-			}
-			a_reading.windowSlack = a_reading.allocated - std::min(a_reading.allocated, a_reading.used);
-			a_reading.clamped = static_cast<double>(a_reading.driverUsage) >= static_cast<double>(a_reading.driverBudget) * kClampedShare;
-			return a_reading.driverBudget != 0;
-		}
-
-		/**
-		 * @brief BasicRHI's memory budget and ORG's allocator (Vram/OrgMemory.h), with DXVK's memory beside it while DXVK is loaded. Graph
-		 * windows live in ORG's allocator, so with them DXVK's reports alone would count them as outside DXVK, which the clamp hides.
-		 */
-		bool ReadOrgMemory(MemoryReading& a_reading)
+		/** @brief BasicRHI's memory budget and ORG's allocator (Vram/OrgMemory.h). False when the driver reports no budget. */
+		bool ReadMemory(MemoryReading& a_reading)
 		{
 			const auto heaps = Vram::Org::ReadHeaps();
 			if (!heaps.local.valid || !heaps.local.budget)
@@ -944,25 +838,15 @@ namespace TextureStreaming
 			a_reading.heapSize = heaps.local.capacity;
 			a_reading.driverUsage = heaps.local.usage;
 			a_reading.driverBudget = heaps.local.budget;
-			for (const auto& report : Vram::DxvkHeapReports()) {
-				if (report.heapFlags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT) {
-					a_reading.allocated += report.dxvkAllocated;
-					a_reading.used += report.dxvkUsed;
-				} else {
-					a_reading.overflow += report.dxvkUsed;
-				}
-			}
-			const auto dxvkSlack = a_reading.allocated - std::min(a_reading.allocated, a_reading.used);
-			// The spill pool's blocks hold graph windows; without those, the windows are DXVK's.
+			// The spill pool's blocks hold the graph windows.
 			const auto blocks = org::relocation::Mover::Get().Figures();
 			a_reading.slack = blocks.freeBytes - std::min(blocks.freeBytes, blocks.spillFreeBytes);
-			(ORG::Available() ? a_reading.slack : a_reading.windowSlack) += dxvkSlack;
 			if (ORG::Available())
 				a_reading.windowSlack = blocks.spillFreeBytes;
-			a_reading.allocated += heaps.local.allocatorBlocks;
-			a_reading.used += heaps.local.allocatorUsed;
+			a_reading.allocated = heaps.local.allocatorBlocks;
+			a_reading.used = heaps.local.allocatorUsed;
 			// Spillable allocations placed in system memory: the windows past the budget.
-			a_reading.overflow += Vram::Org::SpilledBytes();
+			a_reading.overflow = Vram::Org::SpilledBytes();
 			a_reading.clamped = heaps.local.usageAtBudget ||
 			                    static_cast<double>(a_reading.driverUsage) >= static_cast<double>(a_reading.driverBudget) * kClampedShare;
 			return true;
@@ -972,11 +856,10 @@ namespace TextureStreaming
 		 * @brief What the windows may take: the shared target (Vram/Target.h) less what everything else uses. The windows are subtracted from the measured use
 		 * rather than the use compared with the budget, so the controller knows how much room there is, not just that it ran out.
 		 *
-		 * This counts DXVK's memory itself, wherever it lies, because the driver's figures cannot show use beyond its budget. Past that budget DXVK
-		 * places what can spill in system memory, and AMD's driver reports the device-local heap's use as the budget at most. While it does, what
-		 * is not DXVK's cannot be read: use less DXVK's allocations would seem to rise each time DXVK frees a chunk. So it keeps the value from
-		 * before. With graph windows, or CS_ORG_VRAM_SOURCE=org, ORG's allocator counts beside DXVK's memory (ReadOrgMemory), and BasicRHI's
-		 * own flag says when the use is clamped. False when it cannot tell.
+		 * This counts ORG's allocator itself, wherever its memory lies, because the driver's figures cannot show use beyond its budget. Past that
+		 * budget the allocator places what can spill in system memory, and AMD's driver reports the device-local heap's use as the budget at
+		 * most. While it does, what is not the allocator's cannot be read: use less the allocations would seem to rise each time a block is
+		 * freed. So it keeps the value from before. BasicRHI's own flag says when the use is clamped. False when it cannot tell.
 		 *
 		 * Free space in memory blocks is use too, and the driver counts it. In the blocks the windows live in it grows as windows are given up,
 		 * until the mover has emptied a block: counted in full, each window released would take room from the rest. So only a share of the
@@ -985,8 +868,7 @@ namespace TextureStreaming
 		bool MeasureAllowance(Controller& a_controller, std::uint64_t& a_allowance)
 		{
 			MemoryReading reading;
-			const bool org = ORG::Available() || Vram::Org::Selected();
-			if (!(org ? ReadOrgMemory(reading) : ReadDxvkMemory(reading)))
+			if (!ReadMemory(reading))
 				return false;
 			const auto [heapSize, driverUsage, driverBudget, allocated, used, overflow, slack, windowSlack, clamped] = reading;
 
@@ -1031,9 +913,6 @@ namespace TextureStreaming
 			const auto largest = std::max(a_texture.desc.Width, a_texture.desc.Height);
 			if (std::isfinite(a_texture.visibleFootprint))
 				top = Policy::TopForFootprint(largest, a_texture.visibleFootprint + a_pullback, top);
-			// The engine's own draws are on screen too, and report nothing.
-			if (a_texture.nativeTicks >= Policy::kNativeTicks)
-				top = std::min(top, static_cast<std::uint32_t>(a_pullback));
 			return top;
 		}
 
@@ -1113,7 +992,7 @@ namespace TextureStreaming
 		void WriteTextures(const std::filesystem::path& a_path, const std::vector<std::shared_ptr<Texture>>& a_textures)
 		{
 			std::ofstream out(a_path);
-			out << "path\twidth\theight\tbaseTop\tresident\twanted\tpending\tpendingTicks\tvisible\tdistance\tnativeTicks\tpinned\tfailed\tresidentBytes\twantedBytes\tfullBytes\tfullSide\tresidentSide\twantedSide\n";
+			out << "path\twidth\theight\tbaseTop\tresident\twanted\tpending\tpendingTicks\tvisible\tdistance\tpinned\tfailed\tresidentBytes\twantedBytes\tfullBytes\tfullSide\tresidentSide\twantedSide\n";
 			for (const auto& texture : a_textures) {
 				const auto& t = *texture;
 				const auto resident = t.residentTop.load(std::memory_order_acquire);
@@ -1121,7 +1000,7 @@ namespace TextureStreaming
 				const auto side = [&](std::uint32_t a_top) { return std::max(std::max(t.desc.Width, t.desc.Height) >> a_top, 1u); };
 				out << t.path << '\t' << t.desc.Width << '\t' << t.desc.Height << '\t' << t.baseTop << '\t' << (has ? static_cast<int>(resident) : -1) << '\t' << t.wantedTop << '\t'
 					<< (t.pendingTop == Policy::kNoWindow ? -1 : static_cast<int>(t.pendingTop)) << '\t' << t.pendingTicks << '\t' << t.visibleFootprint << '\t' << t.distanceFootprint << '\t'
-					<< t.nativeTicks << '\t' << t.pinned.load(std::memory_order_relaxed) << '\t' << t.failures.load(std::memory_order_relaxed) << '\t' << (has ? t.bytesFrom[resident] : 0) << '\t'
+					<< t.pinned.load(std::memory_order_relaxed) << '\t' << t.failures.load(std::memory_order_relaxed) << '\t' << (has ? t.bytesFrom[resident] : 0) << '\t'
 					<< t.bytesFrom[t.wantedTop] << '\t' << t.fullBytes << '\t' << side(0) << '\t' << (has ? side(resident) : 0u) << '\t' << side(t.wantedTop) << '\n';
 			}
 			logger::info("[TextureStreaming] wrote {} textures to {}", a_textures.size(), a_path.string());
@@ -1140,8 +1019,6 @@ namespace TextureStreaming
 				return "at the smallest size";
 			if (a_texture.wantedTop > resident)
 				return "larger than wanted";
-			if (a_texture.nativeTicks >= Policy::kNativeTicks)
-				return "drawn by the engine";
 			return std::isfinite(a_texture.visibleFootprint) ? "wanted on screen" : "wanted by distance";
 		}
 
@@ -1240,21 +1117,6 @@ namespace TextureStreaming
 			}
 			g_noted.store(sink.noted, std::memory_order_relaxed);
 
-			std::uint64_t nativeFull = 0;
-			for (auto& texture : textures) {
-				auto& t = *texture;
-				// Native binds, read under the state lock: the view cannot finish its destruction meanwhile.
-				std::uint64_t binds = t.lastBinds;
-				{
-					std::scoped_lock state(t.stateMutex);
-					if (t.shell)
-						binds = Dxvk().getBinds(t.shell);
-				}
-				t.nativeTicks = binds != t.lastBinds ? t.nativeTicks + 1 : 0;
-				t.lastBinds = binds;
-				nativeFull += t.nativeTicks >= Policy::kNativeTicks ? 1 : 0;
-			}
-			g_nativeFull.store(nativeFull, std::memory_order_relaxed);
 
 			const auto hasWindow = [](const Texture& a_texture) {
 				return a_texture.residentTop.load(std::memory_order_acquire) != Policy::kNoWindow && !a_texture.GaveUp();
@@ -1435,7 +1297,7 @@ namespace TextureStreaming
 			{
 				const char* left = "a load the engine asked for in another way";
 				if (a_device && a_out && a_arg5 == 0 && a_arg6 == 0) {
-					if (Dxvk() && HasRenderer()) {
+					if (RenderGraph::Engine::Native::Active() && HasRenderer()) {
 						// Also when this one is left to the engine: the tick writes the report that says how many were.
 						StartTicks();
 						if (auto* block = MakeShell(a_device, a_stream, a_header, left)) {
@@ -1443,7 +1305,7 @@ namespace TextureStreaming
 							return S_OK;
 						}
 					} else {
-						left = Dxvk() ? "loaded before the renderer could stream" : "the device has no streaming";
+						left = RenderGraph::Engine::Native::Active() ? "loaded before the renderer could stream" : "the device has no streaming";
 					}
 				}
 				g_passedThrough.fetch_add(1, std::memory_order_relaxed);
@@ -1477,7 +1339,7 @@ namespace TextureStreaming
 
 	bool Active()
 	{
-		return Enabled() && Dxvk() && HasRenderer();
+		return Enabled() && RenderGraph::Engine::Native::Active() && HasRenderer();
 	}
 
 	void SetSettings(const Settings& a_settings)
@@ -1519,7 +1381,7 @@ namespace TextureStreaming
 	{
 		if (!Enabled() || !a_shell)
 			return nullptr;
-		return FindShell(a_shell) ? Dxvk().getWindow(a_shell) : nullptr;
+		return FindShell(a_shell) ? RenderGraph::Engine::Native::StreamGetWindow(a_shell) : nullptr;
 	}
 
 	ID3D11ShaderResourceView* CurrentWindow(ID3D11ShaderResourceView* a_shell, GraphWindow& a_graph)
@@ -1532,7 +1394,7 @@ namespace TextureStreaming
 			return nullptr;
 		// Both change under this lock.
 		std::scoped_lock state(texture->stateMutex);
-		auto* window = Dxvk().getWindow(a_shell);
+		auto* window = RenderGraph::Engine::Native::StreamGetWindow(a_shell);
 		if (window && texture->graphWindow && ORG::ViewOf(*texture->graphWindow) == window) {
 			a_graph.index = ORG::IndexOf(*texture->graphWindow);
 			a_graph.owner = texture->graphWindow;
@@ -1696,7 +1558,7 @@ namespace TextureStreaming
 			return {};
 		std::scoped_lock state(texture->stateMutex);
 		winrt::com_ptr<ID3D11ShaderResourceView> window;
-		window.attach(Dxvk().getWindow(a_view));
+		window.attach(RenderGraph::Engine::Native::StreamGetWindow(a_view));
 		const auto resident = texture->residentTop.load(std::memory_order_acquire);
 		auto text = resident == Policy::kNoWindow ? std::string("streamed, nothing loaded") :
 		                                            std::format("streamed, loaded from mip {} of {}", resident, texture->desc.MipLevels);
@@ -1751,12 +1613,9 @@ namespace TextureStreaming
 		stats.pressureDowngrades = g_pressureDowngrades.load(std::memory_order_relaxed);
 		stats.bytesRead = g_bytesRead.load(std::memory_order_relaxed);
 		stats.loadFailures = g_loadFailures.load(std::memory_order_relaxed);
-		stats.safetyNetLoads = g_safetyNetLoads.load(std::memory_order_relaxed);
-		stats.storageFills = g_storageFills.load(std::memory_order_relaxed);
 		stats.passedThrough = g_passedThrough.load(std::memory_order_relaxed);
 		stats.engineFailures = g_engineFailures.load(std::memory_order_relaxed);
 		stats.noted = g_noted.load(std::memory_order_relaxed);
-		stats.nativeFull = g_nativeFull.load(std::memory_order_relaxed);
 		stats.feedbackReported = g_feedbackReported.load(std::memory_order_relaxed);
 		stats.feedbackFiner = g_feedbackFiner.load(std::memory_order_relaxed);
 		stats.baseBuilds = g_baseBuilds.load(std::memory_order_relaxed);

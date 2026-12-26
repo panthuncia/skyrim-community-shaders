@@ -65,7 +65,7 @@ namespace DCLF::Features::Precipitation::PrecipitationDraws
 			FrameAnchors::Texture depth;
 			// Fixed at setup, so a new Publish needs no new client.
 			Family::PublishedInputs inputs;
-			// Keyed by run, because the pass may record after the render thread published the next run (guest: in DXVK's stream).
+			// Keyed by run, because the pass may record after the render thread published the next run.
 			Family::RunDraws<Run> draws;
 		};
 

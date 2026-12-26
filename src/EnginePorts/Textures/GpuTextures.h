@@ -36,12 +36,12 @@ namespace DCLF
 	 * Each D3D11 view is imported once into BasicRHI without ownership and written into ORG's shader-visible heap.
 	 * Every index handed to a draw comes with ownership of its descriptor and view until the GPU is done with it.
 	 *
-	 * An import can take milliseconds while the game streams textures, because it waits on DXVK's CS thread and the driver.
+	 * An import can take milliseconds while the game streams textures, because it can build a streamed window and waits on the driver.
 	 * So Request never imports on the calling thread. The import lane answers it, and an object still waiting is not drawn.
 	 * ResolveBinding imports inline for the frame's own textures, whose draws cannot be deferred.
 	 *
-	 * With pinless imports DXVK may move an image. Each import is registered with Relocation::DxvkSource. A move supersedes the old
-	 * import, whose registration keeps the old storage alive until its last owner goes, and the next lookup imports the new storage.
+	 * ORG may move a graph texture. A move supersedes the old import, whose backing keeps the old memory alive until its last owner
+	 * goes, and the next lookup imports the new memory.
 	 */
 	class GpuTextures
 	{
@@ -68,8 +68,6 @@ namespace DCLF
 			std::uint64_t importedAsync = 0;       // imports the import lane made
 			std::uint32_t requestsPending = 0;
 			std::uint64_t requestsAnswered = 0;
-			std::uint64_t superseded = 0;        // pinless: imports a relocation superseded
-			std::uint32_t pinned = 0;            // pinless: imports DXVK pinned all the same (images the GPU writes)
 		};
 		/** @brief CS_DCLF_STATS: the import lane's times since the last take, in ms. */
 		struct ImportTimes
@@ -145,7 +143,7 @@ namespace DCLF
 		/** @brief The scene renderer's hooks (GpuTextureSceneHooks). */
 		static inline GpuTextureSceneHooks sceneHooks;
 
-		/** @brief Who asked for the superseded imports still alive, each holding an old storage. */
+		/** @brief Who asked for the superseded imports still alive, each holding old memory. */
 		std::string DescribeSuperseded() const;
 
 		/**
@@ -228,7 +226,7 @@ namespace DCLF
 		std::uint32_t Generation() const { return generation.load(std::memory_order_acquire); }  // any thread
 
 		/**
-		 * @brief Any thread. Views superseded since a_cursor, which it advances: those DXVK moved (ORG's commit, at Present) and those
+		 * @brief Any thread. Views superseded since a_cursor, which it advances: those whose image moved (ORG's commit, at Present) and those
 		 * that name another image now (NoteViewChanged), a rejected view among them when its texture loaded after all.
 		 * False when the log no longer reaches a_cursor, so every binding should be resolved again.
 		 */

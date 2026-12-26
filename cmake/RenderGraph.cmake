@@ -1,7 +1,7 @@
-# OpenRenderGraph on DXVK's Vulkan device (src/RenderGraph, Light Limit Fix light culling).
+# OpenRenderGraph on CS's own Vulkan or D3D12 device (src/RenderGraph).
 #
-# BasicRHI adopts the VkDevice DXVK creates for the game, and OpenRenderGraph runs its
-# passes on it in persistent execution. The libraries are built from source with the
+# BasicRHI creates the device, and OpenRenderGraph runs its passes on it in
+# persistent execution. The libraries are built from source with the
 # Vulkan backend, and the D3D12 one with CS_ORG_D3D12 (the native mode's
 # CS_ORG_BACKEND=d3d12), from the extern/ submodules (BasicRHI, BasicTelemetry,
 # OpenRenderGraph, volk). To build against local changes to those libraries, point
@@ -27,7 +27,7 @@ if(_cs_org_missing)
     message(FATAL_ERROR "Render graph: ${_cs_org_missing} not found under CS_ORG_ROOT=${CS_ORG_ROOT}")
 endif()
 
-# The Vulkan backend always: CS reaches the GPU through DXVK by default. The D3D12 backend with CS_ORG_D3D12, for the
+# The Vulkan backend always: it is the default. The D3D12 backend with CS_ORG_D3D12, for the
 # native mode's CS_ORG_BACKEND=d3d12. PIX and Tracy GPU zones belong to the host. Streamline: CS owns slInit and the
 # evaluates; native mode's device comes up through BasicRHI's Streamline support (DeviceCreateInfo::streamlineHost), on the
 # fork's headers. BasicRHI's direct Streamline calls resolve to CS's forwarders (Features/Upscaling/StreamlineImports.cpp).

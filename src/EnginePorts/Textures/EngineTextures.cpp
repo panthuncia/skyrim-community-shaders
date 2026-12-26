@@ -9,9 +9,7 @@
 #include <rhi_interop_vulkan.h>
 
 #include "Globals.h"
-#include "RenderGraph/DxvkImageImport.h"
-#include "RenderGraph/DxvkOrgInterop.h"
-#include "EnginePorts/Tripwire/GuestDevice.h"
+#include "RenderGraph/Native/NativeInterop.h"
 #include "EnginePorts/Tripwire/Tripwire.h"
 #include "RenderGraph/ImageRegistry.h"
 #include "RenderGraph/Relocation/Holders.h"
@@ -19,14 +17,12 @@
 #include "RenderGraph/UndeclaredAccess.h"
 #include "Utils/D3D.h"
 #include "Utils/Logging.h"
-#include "Vram/Debug.h"
-#include "Vram/OwnImages.h"
+#include "Vram/Attribution.h"
 
 #include <OpenRenderGraph/Host/HostAccess.h>
 #include <OpenRenderGraph/Runtime.h>
 #include <Render/MemoryIntrospectionAPI.h>
 #include <Render/Runtime/IUploadService.h>
-#include <Resources/ExternalTextureResource.h>
 #include <Resources/PixelBuffer.h>
 #include <Resources/TextureDescription.h>
 #include <rhi_helpers.h>
@@ -52,8 +48,6 @@ namespace RenderGraph::Engine::Textures
 
 		struct Record final : Texture
 		{
-			rhi::ResourcePtr image;
-
 			~Record() override
 			{
 				// The graph texture stays unique until here, so no other record has the key.
@@ -61,25 +55,14 @@ namespace RenderGraph::Engine::Textures
 					std::unique_lock lock(g_registryMutex);
 					g_registry.erase(graph.get());
 				}
-				// The import does not own the image, so no import may find it after this.
+				// No lookup may find the image after this.
 				RenderGraph::ImageRegistry::Retire(graph.get());
-				// Release the graph's import before the image.
 				graph.reset();
-				image = {};
 				g_live.fetch_sub(1, std::memory_order_relaxed);
 			}
 		};
 
-		/** @brief The wrap failed after DXVK began it, so its stream may name the image. Kept for the session, since nothing says when DXVK is done. Rare and logged. */
-		void Abandon(std::shared_ptr<Record> a_record)
-		{
-			static std::mutex mutex;
-			static std::vector<std::shared_ptr<Record>> abandoned;
-			std::scoped_lock lock(mutex);
-			abandoned.push_back(std::move(a_record));
-		}
-
-		/** @brief Freed once DXVK destroys the texture and the GPU is past it. Also safe if the texture refuses the tag. */
+		/** @brief Freed once the texture is destroyed and the GPU is past it. Also safe if the texture refuses the tag. */
 		void DropWithTexture(winrt::com_ptr<ID3D11Resource>& a_texture, std::shared_ptr<Record> a_record)
 		{
 			Tripwire::AttachGraphResource(a_texture.get(), a_record->graph, std::move(a_record));
@@ -117,7 +100,7 @@ namespace RenderGraph::Engine::Textures
 			return perSlice * a_info.Slices();
 		}
 
-		/** @brief The VRAM owner of a texture named "Engine::<path>": its folder's, as DXVK's texture-load hook files it. */
+		/** @brief The VRAM owner of a texture named "Engine::<path>": its folder's. */
 		std::string OwnerOf(std::string_view a_name)
 		{
 			constexpr std::string_view kPrefix = "Engine::";
@@ -125,7 +108,7 @@ namespace RenderGraph::Engine::Textures
 			// Textures without a file ("Engine::Texture2D 256x256") are the engine's own.
 			if (path.starts_with("Texture"))
 				return "Game/Engine textures";
-			return Vram::Debug::GameTextureOwner(path);
+			return Vram::GameTextureOwner(path);
 		}
 
 		/** @brief Null when it can. */
@@ -158,37 +141,11 @@ namespace RenderGraph::Engine::Textures
 	namespace
 	{
 		/**
-		* @brief Guest mode: a BasicRHI image, which DXVK wraps and fills with the contents in its own stream, imported into the graph
-		* in the layout DXVK rests it in. Null on success, else why not.
-		*/
-		const char* MakeGuest(const CreateInfo& a_info, rhi::Format a_format, const DxvkOrgInteropTextureWrap& a_wrap, const org::TextureDescription& a_graphDesc,
-			DxvkOrgInteropResourceInfo& a_out, std::shared_ptr<Record>& a_record, winrt::com_ptr<ID3D11Resource>& a_texture)
-		{
-			auto& runtime = RenderGraphRuntime::Get();
-			auto* host = runtime.Host();
-			const auto desc = RenderGraph::ImageDescOf(rhi::ContentLifetime::Persistent, a_info, a_format, a_info.name.c_str());
-			if (Vram::CreateOwnImage(org::host::Device(*host), desc, a_record->image) != rhi::Result::Ok || !a_record->image)
-				return "BasicRHI could not create the image";
-			a_texture = runtime.WrapTexture(a_record->image.Get(), a_wrap, a_out, a_info.name.c_str(), a_info.initialData);
-			if (!a_texture) {
-				// DXVK's stream may name the image already, and no texture is left to tie it to.
-				Abandon(std::move(a_record));
-				return "DXVK could not wrap the image";
-			}
-			a_record->graph = RenderGraph::ImportDxvkTexture(org::host::Device(*host), a_out.image, a_graphDesc, a_info.name.c_str());
-			if (!a_record->graph) {
-				DropWithTexture(a_texture, std::move(a_record));
-				return "the graph cannot import the layout DXVK rests it in";
-			}
-			return nullptr;
-		}
-
-		/**
-		* @brief Native mode: an ORG texture (persistent, never aliased) under a native handle. Its contents go through the graphs' upload
+		* @brief An ORG texture (persistent, never aliased) under a native handle. Its contents go through the graphs' upload
 		* service, which copies them ahead of the next work that can use it, so nothing waits here. Without contents the handle's wrap
 		* zeroes it. Null on success, else why not.
 		*/
-		const char* MakeNative(const CreateInfo& a_info, rhi::Format a_format, const DxvkOrgInteropTextureWrap& a_wrap, DxvkOrgInteropResourceInfo& a_out,
+		const char* MakeNative(const CreateInfo& a_info, rhi::Format a_format, const NativeTextureWrap& a_wrap, NativeResourceInfo& a_out,
 			Record& a_record, winrt::com_ptr<ID3D11Resource>& a_texture)
 		{
 			const UINT layers = a_info.Slices();
@@ -259,8 +216,7 @@ namespace RenderGraph::Engine::Textures
 			return false;
 		};
 
-		// BasicRHI stores formats the device lacks the way DXVK does, such as A8 as R8, so both agree.
-		// What neither can sample, or store to for a UAV, stays the engine's.
+		// BasicRHI stores formats the device lacks as others, such as A8 as R8. What it cannot sample, or store to for a UAV, stays the engine's.
 		const auto format = rhi::helpers::ToRHI(a_info.format);
 		rhi::FormatSupport support{};
 		const std::uint32_t needed = rhi::FU_ShaderResource | ((a_info.bindFlags & D3D11_BIND_UNORDERED_ACCESS) ? rhi::FU_UnorderedAccess : rhi::FU_None);
@@ -269,7 +225,7 @@ namespace RenderGraph::Engine::Textures
 			LogOnce(g_loggedFormat, a_info.name, "the device cannot sample (or store to) its format");
 			return false;
 		}
-		if (std::string why; Native::Active() && !Native::CanWrapGraphTexture(a_info.format, a_info.bindFlags, why)) {
+		if (std::string why; !Native::CanWrapGraphTexture(a_info.format, a_info.bindFlags, why)) {
 			g_left.fetch_add(1, std::memory_order_relaxed);
 			// Once per format: one format's texture says nothing about another's.
 			static Util::ReasonLog s_formats("[ORG] engine textures: textures of this format stay on the engine's own path, which is not an error", spdlog::level::info);
@@ -277,17 +233,13 @@ namespace RenderGraph::Engine::Textures
 			return false;
 		}
 		const auto wrap = RenderGraph::WrapOf(a_info);
-		DxvkOrgInteropResourceInfo info{};
+		NativeResourceInfo info{};
 		winrt::com_ptr<ID3D11Resource> texture;
 		auto record = std::make_shared<Record>();
 		g_live.fetch_add(1, std::memory_order_relaxed);
 		const auto graphDesc = RenderGraph::DescribeTexture(rhi::ContentLifetime::Persistent, a_info, ViewsOf(a_info, format, 0), RenderGraph::ImageEntries::PerMip);
-		if (Native::Active()) {
-			if (const char* why = MakeNative(a_info, format, wrap, info, *record, texture))
-				return fail(g_loggedImage, why);
-		} else if (const char* why = MakeGuest(a_info, format, wrap, graphDesc, info, record, texture)) {
+		if (const char* why = MakeNative(a_info, format, wrap, info, *record, texture))
 			return fail(g_loggedImage, why);
-		}
 		// An import of this texture returns this resource instead of importing it again.
 		RenderGraph::ImageRegistry::Register(reinterpret_cast<std::uint64_t>(info.image.image), { record->graph, nullptr,
 			std::make_shared<const org::TextureDescription>(graphDesc), "EngineTextures", a_info.name, RenderGraph::ImageRegistry::Kind::Made });
@@ -316,7 +268,7 @@ namespace RenderGraph::Engine::Textures
 		}
 		Util::SetResourceName(view.get(), "%s SRV", a_info.name.c_str());
 
-		// Attach before anything else holds the objects. The record is freed once DXVK destroyed both and the GPU is past them.
+		// Attach before anything else holds the objects. The record is freed once both are destroyed and the GPU is past them.
 		if (!Tripwire::AttachGraphResource(view.get(), record->graph, record)) {
 			view = nullptr;
 			DropWithTexture(texture, std::move(record));
@@ -329,25 +281,22 @@ namespace RenderGraph::Engine::Textures
 			return fail(g_loggedView, "the D3D11 texture did not take private data");
 		}
 
-		// Handles only once every engine bind goes through the guest context.
 		winrt::com_ptr<ID3D11Resource> textureHandle;
 		winrt::com_ptr<ID3D11ShaderResourceView> viewHandle;
-		if (Tripwire::GuestContextInstalled()) {
-			Tripwire::Options options;
-			options.name = a_info.name;
-			options.graph = record->graph;
-			options.owner = record;
-			if (a_info.Is3D()) {
-				D3D11_TEXTURE3D_DESC desc3D{ a_info.width, a_info.height, a_info.depthOrArraySize, a_info.MipCount(), a_info.format, D3D11_USAGE_DEFAULT,
-					a_info.bindFlags, 0, a_info.miscFlags };
-				textureHandle.copy_from(Tripwire::CreateTexture3D(desc3D, options, texture.as<ID3D11Texture3D>().get()).get());
-			} else {
-				textureHandle.copy_from(Tripwire::CreateTexture2D(record->desc, options, texture.as<ID3D11Texture2D>().get()).get());
-			}
-			options.name = a_info.name + " SRV";
-			viewHandle = Tripwire::CreateShaderResourceView(textureHandle.get(), a_info.srv, options, view.get());
-			g_handles.fetch_add(1, std::memory_order_relaxed);
+		Tripwire::Options options;
+		options.name = a_info.name;
+		options.graph = record->graph;
+		options.owner = record;
+		if (a_info.Is3D()) {
+			D3D11_TEXTURE3D_DESC desc3D{ a_info.width, a_info.height, a_info.depthOrArraySize, a_info.MipCount(), a_info.format, D3D11_USAGE_DEFAULT,
+				a_info.bindFlags, 0, a_info.miscFlags };
+			textureHandle.copy_from(Tripwire::CreateTexture3D(desc3D, options, texture.as<ID3D11Texture3D>().get()).get());
+		} else {
+			textureHandle.copy_from(Tripwire::CreateTexture2D(record->desc, options, texture.as<ID3D11Texture2D>().get()).get());
 		}
+		options.name = a_info.name + " SRV";
+		viewHandle = Tripwire::CreateShaderResourceView(textureHandle.get(), a_info.srv, options, view.get());
+		g_handles.fetch_add(1, std::memory_order_relaxed);
 
 		{
 			std::unique_lock lock(g_registryMutex);
@@ -429,6 +378,6 @@ namespace RenderGraph::Engine::Textures
 	{
 		[[maybe_unused]] const bool g_engineTextureHolders = ::Snapshot::Holders::Register({ .name = "EngineTextures.Records", .bound = ::Snapshot::Holders::Bound::Record,
 			.side = ::Snapshot::Holders::Side::Any, .count = [] { return ::Snapshot::Holders::Count{ .items = GetStats().live }; },
-			.holds = "the ORG twin of an engine texture, let go when DXVK destroys the D3D11 texture" });
+			.holds = "the ORG twin of an engine texture, let go when the D3D11 texture is destroyed" });
 	}
 }

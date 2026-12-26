@@ -1051,7 +1051,7 @@ namespace SceneRenderer
 			RegisterGraphBuilds();
 			// A new display size's main resources are asked for and handed to the builds here too.
 			FollowDisplaySize();
-			Draws::UpdateGraphConditions(*host);
+			Draws::UpdateGraphConditions();
 		}
 	}
 

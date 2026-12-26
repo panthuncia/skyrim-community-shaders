@@ -45,23 +45,23 @@ namespace RenderGraph::Engine::Targets
 
 	/**
 	* @brief The scene's colour after the upscale, at the display size: what the upscaler or its stand-in writes and everything after
-	* it (the post chain's HDR part and later, menus, menu scenes, Scaleform) reads and draws. Native mode's own texture; guest
-	* mode's kMAIN. Empty before the set is declared.
+	* it (the post chain's HDR part and later, menus, menu scenes, Scaleform) reads and draws. CS's own texture.
+	* Empty before the set is declared.
 	*/
 	FrameAnchors::Texture DisplayColour();
 
-	/** @brief DisplayColour's depth: native mode's own texture, guest mode's main depth. */
+	/** @brief DisplayColour's depth: CS's own texture. */
 	FrameAnchors::Texture DisplayDepth();
 
 	/**
-	* @brief Native mode: DisplayColour's D3D11 handle, which follows its versions. The SDK upscalers' calls name it as their output
-	* while the evaluate pass writes the graph texture. Null in guest mode and before the set is declared.
+	* @brief DisplayColour's D3D11 handle, which follows its versions. The SDK upscalers' calls name it as their output
+	* while the evaluate pass writes the graph texture. Null before the set is declared.
 	*/
 	ID3D11Texture2D* DisplayColourTexture();
 
 	/**
-	* @brief For a pass after the upscale that names kMAIN or the main depth: DisplayColour or DisplayDepth in native mode. Empty for any
-	* other target, and in guest mode, where the engine's own targets are already the display's.
+	* @brief For a pass after the upscale that names kMAIN or the main depth: DisplayColour or DisplayDepth. Empty for any
+	* other target.
 	*/
 	FrameAnchors::Texture DisplayTwinOf(TargetRef a_target);
 
@@ -75,8 +75,8 @@ namespace RenderGraph::Engine::Targets
 	FrameAnchors::Texture FramebufferSlot();
 
 	/**
-	* @brief kFRAMEBUFFER's field texture handle (the engine's renderTargets[kFRAMEBUFFER].texture). Stable for the session. The
-	* guest present unwraps it (Tripwire::Unwrap) for the current version's D3D11 export. Null before DeclareSet.
+	* @brief kFRAMEBUFFER's field texture handle (the engine's renderTargets[kFRAMEBUFFER].texture). Stable for the session.
+	* Null before DeclareSet.
 	*/
 	ID3D11Texture2D* FramebufferTexture();
 

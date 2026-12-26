@@ -29,8 +29,7 @@ namespace RenderGraph::Frame
 * description and its views at the twin's bound version. So the wrapper object stays the same, and its D3D11 objects change only
 * at the adoption point. Readers that keep a raw view pointer across frames must read it again after an adoption.
 *
-* The objects are plain D3D11 objects (DXVK's in guest mode, native handles in native mode), not tripwire handles, so CS's own
-* D3D11 code binds them on the raw context.
+* The objects are native handles, which CS's own D3D11 code binds as they are.
 *
 * The feature owns the ::Texture2D or ::Texture3D. The D3D11Wrapper is its registration. The object is touched only when the twin's
 * export changes, so it must live while the twin can get a new version. Dropping the registration stops the re-pointing. A

@@ -22,7 +22,7 @@
 #include <vector>
 
 /**
- * @brief One memory measure for A/B runs of different builds, native D3D11 or DXVK alike.
+ * @brief One memory measure for A/B runs of different builds.
  *
  * It asks the kernel, so what it reads does not depend on the API or on either build's own accounting. CS_AB_PROBE=1 writes
  * CS-AB-memory.csv beside the log: a row a second, and a row at each Mark. Private bytes are the commit charge, which counts driver

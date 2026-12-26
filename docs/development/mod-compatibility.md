@@ -241,7 +241,7 @@ ImGui frame draws them) and `presentshot` saves the overlay texture alone.
   maps and queries go to the side immediate context, or into the plugin's list when work before them still waits for a present.
   A write into an engine texture is dropped. Draws into a plugin's own textures run exactly once. At native's present the lists
   run into the overlay target, which is copied with straight alpha into one of three ring textures. Ring textures stay in the
-  state both sides use them in, so native reads them as they are: on Vulkan DXVK rests them in GENERAL (`ImportDxvkImage`); on
+  state both sides use them in, so native reads them as they are: on Vulkan DXVK rests them in GENERAL (`ImportRawImage`); on
   D3D12 native makes them with simultaneous access in the common state and D3D11On12 wraps them, acquired only around the
   composite (`ImportD3D12Resource`). CS's ImGui frame draws the newest finished one
   full-screen on its background draw list, a frame or two behind the plugins. A ring texture is reused once the GPU has finished
@@ -335,7 +335,6 @@ Reflex (2026-12-15: `1215-232416-*-reflex4`, `1215-232711-*-a-noreflex`). Native
   A frame-rate limiter another plugin runs there (SSE Display Tweaks) would hold a frame that is already recorded. The render
   thread measures the time from End's entry to CS's Present hook and sleeps that long before the next frame instead
   (`EndWaitMover`; `CS_NATIVE_MOVE_END_WAIT=0` turns it off). It does not look for the limiter or read its rate.
-- In guest, an SKSE plugin that asks DXVK's swap chain for its device gets the engine's handle (`InstallGuestSwapChain`).
 
 ## Findings
 

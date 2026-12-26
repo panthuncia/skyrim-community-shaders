@@ -137,7 +137,7 @@ namespace RenderGraph::Frame::Driver
 	/** @brief What went wrong for a_error, as one sentence for its message. */
 	const char* TapErrorMeaning(TapError a_error);
 
-	/** @brief "guest mode", "native Vulkan mode", "native D3D12 mode", or "D3D11 mode" outside the graph modes. Any thread. */
+	/** @brief "native Vulkan mode", "native D3D12 mode", or "D3D11 mode" outside the graph modes. Any thread. */
 	const char* ModeName();
 
 	/**

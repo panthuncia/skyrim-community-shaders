@@ -108,7 +108,7 @@ namespace RenderGraph::Engine::Native
 		}
 
 		/** @brief A wrap's request: the texture as D3D11 describes it, with no CPU access. */
-		TextureRequest WrapRequestOf(const DxvkOrgInteropTextureWrap& a_wrap, const D3D11_SUBRESOURCE_DATA* a_data, const char* a_name)
+		TextureRequest WrapRequestOf(const NativeTextureWrap& a_wrap, const D3D11_SUBRESOURCE_DATA* a_data, const char* a_name)
 		{
 			return { ::RenderGraph::TextureShape::Of(a_wrap), a_data, a_name ? a_name : "Native::Wrapped" };
 		}
@@ -120,7 +120,7 @@ namespace RenderGraph::Engine::Native
 		class StreamGoneTag final : public IUnknown
 		{
 		public:
-			StreamGoneTag(void(__stdcall* a_gone)(std::uint64_t), std::uint64_t a_user) :
+			StreamGoneTag(void (*a_gone)(std::uint64_t), std::uint64_t a_user) :
 				gone(a_gone), user(a_user) {}
 			~StreamGoneTag()
 			{
@@ -150,7 +150,7 @@ namespace RenderGraph::Engine::Native
 
 		private:
 			std::atomic<ULONG> refs{ 1 };
-			void(__stdcall* gone)(std::uint64_t) = nullptr;
+			void (*gone)(std::uint64_t) = nullptr;
 			std::uint64_t user = 0;
 		};
 
@@ -198,7 +198,6 @@ namespace RenderGraph::Engine::Native
 			}
 #endif
 			if (!d3d12) {
-				// Native mode's own device, or in guest mode the one over DXVK's VkDevice.
 				const VkDevice device = rhi::vulkan::get_device(org::host::Device(*RenderGraphRuntime::Get().Host()));
 				const auto getDeviceProc = rhi::vulkan::get_device_proc_addr();
 				auto create = getDeviceProc ? reinterpret_cast<PFN_vkCreateImageView>(getDeviceProc(device, "vkCreateImageView")) : nullptr;
@@ -290,7 +289,7 @@ namespace RenderGraph::Engine::Native
 		auto desc = ::RenderGraph::DescribeTexture(rhi::ContentLifetime::Persistent, texture, views, ::RenderGraph::ImageEntries::PerMip);
 		desc.initialLayout = rhi::ResourceLayout::ShaderResource;
 		const std::string id = made ? fmt::format("cs.native.texture.{}.format{}", record->serial, static_cast<int>(a_srvFormat)) : fmt::format("cs.native.texture.{}", record->serial);
-		auto image = ::RenderGraph::ImportDxvkImage(g_device->Rhi(), record->image, id.c_str());
+		auto image = ::RenderGraph::ImportRawImage(g_device->Rhi(), record->image, id.c_str());
 		if (!image) {
 			logger::warn("[ORG native] {}: could not be imported as an exempt graph texture", record->name);
 			return nullptr;
@@ -360,9 +359,9 @@ namespace RenderGraph::Engine::Native
 		return true;
 	}
 
-	bool DescribeResource(const IUnknown* a_object, DxvkOrgInteropResourceInfo& a_info)
+	bool DescribeResource(const IUnknown* a_object, NativeResourceInfo& a_info)
 	{
-		// An engine target the set keeps without memory is a tripwire unbacked handle, as in guest mode. No graph may import one.
+		// An engine target the set keeps without memory is a tripwire unbacked handle, which no graph may import.
 		if (Tripwire::IsUnbacked(a_object)) {
 			const auto name = Tripwire::Describe(a_object).name;
 			::RenderGraph::Frame::Driver::NoteUnbackedUse(name,
@@ -373,7 +372,7 @@ namespace RenderGraph::Engine::Native
 		const auto record = Resolve(a_object);
 		if (!record)
 			return false;
-		// A shell is read through its window, as DXVK's binds read it.
+		// A shell is read through its window, as binds read it.
 		if (record->kind == NativeResource::Kind::Shell) {
 			winrt::com_ptr<ID3D11ShaderResourceView> window;
 			{
@@ -383,21 +382,20 @@ namespace RenderGraph::Engine::Native
 			return window && DescribeResource(window.get(), a_info);
 		}
 		a_info = {};
-		a_info.version = DXVK_ORG_INTEROP_VERSION;
 		if (record->kind == NativeResource::Kind::Buffer) {
 			if (record->geometry && !DescribeGeometry(*record))
 				return false;
 			// From now on a CPU access waits for the graph's work.
 			record->graphShared.store(true, std::memory_order_release);
-			a_info.kind = DXVK_ORG_INTEROP_RESOURCE_BUFFER;
+			a_info.kind = NativeResourceKind::Buffer;
 			a_info.buffer = { record->vkBuffer, record->offset, record->size, record->address, record->usage };
 			return true;
 		}
 		if (record->kind != NativeResource::Kind::Image)
 			return false;
-		a_info.kind = DXVK_ORG_INTEROP_RESOURCE_IMAGE;
+		a_info.kind = NativeResourceKind::Image;
 		a_info.image = record->image;
-		// An SRV is described with its mips and slices, and only the depth aspect for a depth image, as DXVK does.
+		// An SRV is described with its mips and slices, and only the depth aspect for a depth image.
 		if (Tripwire::KindOf(a_object) == Tripwire::Kind::ShaderResourceView) {
 			D3D11_SHADER_RESOURCE_VIEW_DESC view{};
 			static_cast<ID3D11ShaderResourceView*>(const_cast<IUnknown*>(a_object))->GetDesc(&view);
@@ -459,7 +457,7 @@ namespace RenderGraph::Engine::Native
 		}
 	}
 
-	winrt::com_ptr<ID3D11Resource> WrapTexture(const rhi::Resource& a_image, const DxvkOrgInteropTextureWrap& a_wrap, DxvkOrgInteropResourceInfo& a_info,
+	winrt::com_ptr<ID3D11Resource> WrapTexture(const rhi::Resource& a_image, const NativeTextureWrap& a_wrap, NativeResourceInfo& a_info,
 		const char* a_name, const D3D11_SUBRESOURCE_DATA* a_data, WrapFlags a_flags)
 	{
 		if (!g_device)
@@ -489,14 +487,13 @@ namespace RenderGraph::Engine::Native
 			LogOnce(loggedDescribe, request.name, "BasicRHI did not describe the image to wrap");
 			return nullptr;
 		}
-		// Zeroed when there is no data, as DXVK's wrap does. A deferred wrap leaves both to the graph (WrapFlags::DeferInitialize).
+		// Zeroed when there is no data, as D3D11 zeroes a new texture. A deferred wrap leaves both to the graph (WrapFlags::DeferInitialize).
 		if (!deferred && !g_device->Initialize(*record, a_image, request, format, request.mips, layers, depth)) {
 			LogOnce(loggedInitialize, request.name, "the image to wrap could not be moved into GENERAL or given its contents");
 			return nullptr;
 		}
 		a_info = {};
-		a_info.version = DXVK_ORG_INTEROP_VERSION;
-		a_info.kind = DXVK_ORG_INTEROP_RESOURCE_IMAGE;
+		a_info.kind = NativeResourceKind::Image;
 		a_info.image = record->image;
 		return WrapHandle(record, request, depth, layers);
 	}
@@ -521,8 +518,8 @@ namespace RenderGraph::Engine::Native
 		return true;
 	}
 
-	winrt::com_ptr<ID3D11Resource> WrapGraphTexture(const std::shared_ptr<org::PixelBuffer>& a_texture, const DxvkOrgInteropTextureWrap& a_wrap,
-		DxvkOrgInteropResourceInfo& a_info, const char* a_name, WrapFlags a_flags)
+	winrt::com_ptr<ID3D11Resource> WrapGraphTexture(const std::shared_ptr<org::PixelBuffer>& a_texture, const NativeTextureWrap& a_wrap,
+		NativeResourceInfo& a_info, const char* a_name, WrapFlags a_flags)
 	{
 		if (!g_device || !a_texture)
 			return nullptr;
@@ -552,7 +549,7 @@ namespace RenderGraph::Engine::Native
 			return nullptr;
 		}
 		// The context's import of the image. Operations name the ledger's own handle; this one is for work outside the ledgers.
-		record->resource = ::RenderGraph::ImportDxvkImage(g_device->Rhi(), record->image, request.name.c_str());
+		record->resource = ::RenderGraph::ImportRawImage(g_device->Rhi(), record->image, request.name.c_str());
 		if (!record->resource) {
 			LogOnce(loggedImport, request.name, "the ORG texture's image could not be imported for the context");
 			return nullptr;
@@ -574,8 +571,7 @@ namespace RenderGraph::Engine::Native
 			textures.records.push_back(record);
 		}
 		a_info = {};
-		a_info.version = DXVK_ORG_INTEROP_VERSION;
-		a_info.kind = DXVK_ORG_INTEROP_RESOURCE_IMAGE;
+		a_info.kind = NativeResourceKind::Image;
 		a_info.image = record->image;
 		return WrapHandle(record, request, depth, layers);
 	}
@@ -656,8 +652,7 @@ namespace RenderGraph::Engine::Native
 		return true;
 	}
 
-	HRESULT __stdcall StreamEnableView(ID3D11ShaderResourceView* a_shell, void(__stdcall*)(std::uint64_t), void(__stdcall* a_gone)(std::uint64_t),
-		const D3D11_SUBRESOURCE_DATA*(__stdcall*)(std::uint64_t, BOOL), std::uint64_t a_user)
+	HRESULT StreamEnableView(ID3D11ShaderResourceView* a_shell, void (*a_gone)(std::uint64_t), std::uint64_t a_user)
 	{
 		const auto record = Resolve(a_shell);
 		if (!record || record->kind != NativeResource::Kind::Shell)
@@ -665,7 +660,7 @@ namespace RenderGraph::Engine::Native
 		{
 			std::lock_guard guard(record->windowLock);
 			if (std::exchange(record->streamEnabled, true))
-				return E_FAIL;  // already a shell, and DXVK refuses a second enable
+				return E_FAIL;  // already enabled
 		}
 		// The gone callback runs with the view's last reference, before anything could name it again.
 		winrt::com_ptr<IUnknown> tag;
@@ -673,7 +668,7 @@ namespace RenderGraph::Engine::Native
 		return a_shell->SetPrivateDataInterface(kStreamGoneGuid, tag.get());
 	}
 
-	void __stdcall StreamSetWindow(ID3D11ShaderResourceView* a_shell, ID3D11ShaderResourceView* a_window)
+	void StreamSetWindow(ID3D11ShaderResourceView* a_shell, ID3D11ShaderResourceView* a_window)
 	{
 		if (const auto record = Resolve(a_shell); record && record->kind == NativeResource::Kind::Shell) {
 			std::lock_guard guard(record->windowLock);
@@ -681,7 +676,7 @@ namespace RenderGraph::Engine::Native
 		}
 	}
 
-	ID3D11ShaderResourceView* __stdcall StreamGetWindow(ID3D11ShaderResourceView* a_shell)
+	ID3D11ShaderResourceView* StreamGetWindow(ID3D11ShaderResourceView* a_shell)
 	{
 		const auto record = Resolve(a_shell);
 		if (!record || record->kind != NativeResource::Kind::Shell)
@@ -691,12 +686,6 @@ namespace RenderGraph::Engine::Native
 		if (record->window)
 			record->window.copy_to(&window);
 		return window;
-	}
-
-	std::uint64_t __stdcall StreamGetBinds(ID3D11ShaderResourceView*)
-	{
-		// Engine draws never read shells in native mode, so none counts as a native bind.
-		return 0;
 	}
 
 	bool DescribeForCommands(rhi::CommandList& a_list, const std::string& a_work, std::span<const rhi::Resource> a_images, void*& a_nativeList, std::vector<ExternalImageInfo>& a_infos,

@@ -39,7 +39,6 @@
 #	include "TextureStreaming/Streamer.h"
 #	include "Vram/BlockTrim.h"
 #	include "Vram/MemProbe.h"
-#	include "Vram/SpillLab.h"
 #	include "Vram/VramLedger.h"
 
 #	include <atomic>

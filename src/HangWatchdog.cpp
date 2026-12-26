@@ -9,8 +9,6 @@
 #include <OpenRenderGraph/Host/GraphHostClass.h>
 #include <rhi_interop_vulkan.h>
 #include <rhi_interop.h>
-// After volk (rhi_interop_vulkan.h): DXVK's interop header includes vulkan.h only when no Vulkan header is in.
-#include "DxvkExports.h"
 
 #include <cstring>
 #include <ctime>
@@ -111,57 +109,6 @@ namespace HangWatchdog
 			return fmt::format("{}+{:#x}", std::filesystem::path(path).filename().string(), reinterpret_cast<std::uintptr_t>(a_address) - reinterpret_cast<std::uintptr_t>(module));
 		}
 
-		/**
-		 * @brief With DXVK_VIEW_TRACE=1: logs the views freed while the stuck thread's registers point into them, with the stacks that
-		 * released and destroyed them. A thread spinning on a freed view's lock names who freed the view.
-		 */
-		void LogFreedViews(std::uint32_t a_thread)
-		{
-			const auto find = DxvkExports::Get().findDestroyedView;
-			if (!find)
-				return;
-			const HANDLE thread = OpenThread(THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT, FALSE, a_thread);
-			if (!thread)
-				return;
-			CONTEXT context{};
-			context.ContextFlags = CONTEXT_INTEGER | CONTEXT_CONTROL;
-			bool read = false;
-			if (SuspendThread(thread) != static_cast<DWORD>(-1)) {
-				read = GetThreadContext(thread, &context) != FALSE;
-				ResumeThread(thread);
-			}
-			CloseHandle(thread);
-			if (!read)
-				return;
-			// The registers, then the stack: a thread that sleeps in a spin keeps its caller's registers saved on the stack.
-			std::vector<std::pair<std::string, std::uintptr_t>> values = { { "rax", context.Rax }, { "rbx", context.Rbx }, { "rcx", context.Rcx },
-				{ "rdx", context.Rdx }, { "rsi", context.Rsi }, { "rdi", context.Rdi }, { "rbp", context.Rbp }, { "r8", context.R8 }, { "r9", context.R9 },
-				{ "r10", context.R10 }, { "r11", context.R11 }, { "r12", context.R12 }, { "r13", context.R13 }, { "r14", context.R14 }, { "r15", context.R15 } };
-			MEMORY_BASIC_INFORMATION region{};
-			if (VirtualQuery(reinterpret_cast<const void*>(context.Rsp), &region, sizeof(region)) && region.State == MEM_COMMIT) {
-				const auto end = (std::min)(reinterpret_cast<std::uintptr_t>(region.BaseAddress) + region.RegionSize, static_cast<std::uintptr_t>(context.Rsp) + 0x10000);
-				for (auto at = static_cast<std::uintptr_t>(context.Rsp) & ~std::uintptr_t(7); at + 8 <= end; at += 8)
-					values.emplace_back(fmt::format("[rsp+{:#x}]", at - context.Rsp), *reinterpret_cast<const std::uintptr_t*>(at));
-			}
-			std::unordered_set<std::uintptr_t> reported;
-			for (const auto& [name, value] : values) {
-				DxvkDestroyedView entries[4]{};
-				const auto count = find(value, entries, 4);
-				for (std::uint32_t i = 0; i < count; ++i) {
-					const auto& e = entries[i];
-					if (!reported.insert(e.view ^ (std::uintptr_t(e.kind) << 63)).second)
-						continue;
-					std::string stack;
-					for (std::uint32_t f = 0; f < e.frameCount && f < 24; ++f)
-						stack += fmt::format("\n    {}", ModuleOffset(e.frames[f]));
-					logger::critical("[HANG] {} = {:#x} is in a freed view {:#x} (stream state {:#x}); its {} on thread {}, {} ms ago:{}", name, value, e.view, e.stream,
-						e.kind ? "destruction" : "last public Release", e.thread, GetTickCount64() - e.tick, stack);
-				}
-			}
-			if (reported.empty())
-				logger::info("[HANG] no register or stack value of the stuck thread points into a recently freed shader resource view");
-		}
-
 		/** @brief A thread's name and whether it still runs, for a report. Windows reuses ids, so a dead owner's id can name another thread. */
 		std::string DescribeThread(std::uint32_t a_thread)
 		{
@@ -218,16 +165,11 @@ namespace HangWatchdog
 			const auto text = std::filesystem::path(base).concat(".txt"), dump = std::filesystem::path(base).concat(".dmp");
 			const auto thread = a_thread;
 			logger::critical("[HANG] {}; writing every thread's stack to {}", a_why, text.filename().string());
-			if (thread)
-				LogFreedViews(thread);
 			LogEngineLocks();
 			// The render graph host's runs in flight and what each waits for (read racily): a stall waiting on the GPU names its points.
 			if (auto* host = RenderGraphRuntime::Get().Host())
 				logger::critical("[HANG] render graph host state: {}", host->DescribeAsyncState());
-			// The order of the graph's work in DXVK's stream and on the compute and copy queues: a GPU wait cycle shows here.
-			if (RenderGraphRuntime::Get().Host())
-				logger::critical("[HANG] render graph stream order: {}", RenderGraphRuntime::Get().DescribeStreamOrder());
-			// BasicRHI's crash markers (DXVK_DEBUG=hang, on native and DXVK's adopted device alike): each command
+			// BasicRHI's crash markers (DXVK_DEBUG=hang): each command
 			// list's last begun and finished marker. A begun marker is written at the top of the pipe, so a list "in flight" at a
 			// pass's begin can still be draining the pass before it (Radeon GPU Detective tells the two apart). No lines on D3D12
 			// (its timeline dump below logs them) or with the markers off.

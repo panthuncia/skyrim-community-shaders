@@ -555,16 +555,6 @@ namespace SceneRenderer::Draws
 		return false;
 	}
 
-	std::vector<std::uint32_t> CpuPipelineEpochs()
-	{
-		const auto& state = State();
-		std::vector<std::uint32_t> out;
-		for (std::uint32_t e = 0; e < state.epochCount; ++e)
-			if (CpuPipelineRecords(e))
-				out.push_back(RenderGraphRuntime::EpochOf(state.traits[e].segment));
-		return out;
-	}
-
 	std::vector<std::uint32_t> ExtensionEpochs(Api::EpochShape a_shape, Api::ViewSetId a_view)
 	{
 		const auto& state = State();

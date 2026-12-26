@@ -354,7 +354,7 @@ public:
 
 	/**
 	 * @brief For its lifetime, Effects11's settings read on native's game side (the Sky::Update hooks, while the render thread
-	 * renders) blend by the time of day and weather of the snapshot the game side last built, as guest's game side does. The
+	 * renders) blend by the time of day and weather of the snapshot the game side last built. The
 	 * render side keeps the factors of the snapshot it renders. Does nothing anywhere else.
 	 */
 	class GameSideFactors

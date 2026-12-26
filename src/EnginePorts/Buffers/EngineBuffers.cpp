@@ -13,7 +13,6 @@
 #include "EnginePorts/Buffers/GeometryHistory.h"
 #include "EnginePorts/Buffers/PluginGeometry.h"
 #include "EnginePorts/Tripwire/ForeignDraws.h"
-#include "EnginePorts/Tripwire/GuestDevice.h"
 #include "EnginePorts/Tripwire/Tripwire.h"
 #include "RenderGraph/Native/Native.h"
 #include "RenderGraph/RenderGraphRuntime.h"
@@ -50,10 +49,10 @@ namespace RenderGraph::Engine::Buffers
 				wrap.ByteWidth = a_desc.ByteWidth;
 				wrap.Usage = D3D11_USAGE_DEFAULT;
 				wrap.BindFlags = a_desc.BindFlags;
-				auto guest = a_runtime.WrapBuffer(a_buffer, wrap);
-				if (!guest)
+				auto wrapped = a_runtime.WrapBuffer(a_buffer, wrap);
+				if (!wrapped)
 					RenderGraph::Fatal("engine buffers", fmt::format("'{}' could not be wrapped for D3D11", a_buffer.GetName()));
-				return guest;
+				return wrapped;
 			}
 
 			/**
@@ -83,8 +82,8 @@ namespace RenderGraph::Engine::Buffers
 				if (!data)
 					RenderGraph::Fatal("engine buffers", "a ring chunk has no mapping");
 				std::memset(static_cast<std::uint8_t*>(data) + a_desc.ByteWidth, 0, bytes - a_desc.ByteWidth);
-				auto guest = Wrap(runtime, *buffer, a_desc);
-				return Backing{ std::move(buffer), std::move(guest), static_cast<std::uint8_t*>(data) };
+				auto wrapped = Wrap(runtime, *buffer, a_desc);
+				return Backing{ std::move(buffer), std::move(wrapped), static_cast<std::uint8_t*>(data) };
 			} catch (const std::exception& e) {
 				RenderGraph::Fatal("engine buffers", fmt::format("a ring chunk could not be made ({})", e.what()));
 			}
@@ -92,39 +91,16 @@ namespace RenderGraph::Engine::Buffers
 
 		winrt::com_ptr<ID3D11Buffer> GeometryView(const D3D11_BUFFER_DESC& a_desc, std::shared_ptr<org::RangeItem> a_item)
 		{
-			auto& runtime = RenderGraphRuntime::Get();
-			const auto range = a_item->Current();
-			const auto& name = range->Resource()->GetName();
-			if (Native::Active())
-				return Native::WrapGeometry(std::move(a_item), a_desc, name.c_str());
-			if (range->Offset())
-				RenderGraph::Fatal("engine buffers", fmt::format("'{}' starts at byte {}, and DXVK wraps a buffer from its first byte only", name, range->Offset()));
-			auto guest = Wrap(runtime, *range->Resource(), a_desc);
-			// DXVK's own context casts what it is given, so use a handle only where the engine's context unwraps it.
-			if (Tripwire::GuestContextInstalled()) {
-				Tripwire::Options options;
-				options.name = name;
-				options.geometry = std::move(a_item);
-				return Tripwire::CreateBuffer(a_desc, std::move(options), guest.get());
-			}
-			if (!Tripwire::AttachGraphResource(guest.get(), {}, {}, std::move(a_item)))
-				RenderGraph::Fatal("engine buffers", "a static buffer could not be tied to its DXVK buffer");
-			return guest;
+			const std::string name = a_item->Current()->Resource()->GetName();
+			return Native::WrapGeometry(std::move(a_item), a_desc, name.c_str());
 		}
 
 		winrt::com_ptr<ID3D11Buffer> EngineView(const D3D11_BUFFER_DESC& a_desc, const Backing& a_backing, const char* a_name)
 		{
-			std::shared_ptr<org::Resource> graph = a_backing.buffer;
-			// DXVK's own context casts what it is given, so use a handle only where the engine's context unwraps it.
-			if (Tripwire::GuestContextInstalled()) {
-				Tripwire::Options options;
-				options.name = a_name;
-				options.graph = std::move(graph);
-				return Tripwire::CreateBuffer(a_desc, std::move(options), a_backing.guest.get());
-			}
-			if (!Tripwire::AttachGraphResource(a_backing.guest.get(), std::move(graph)))
-				RenderGraph::Fatal("engine buffers", "an upload buffer could not be tied to its DXVK buffer");
-			return a_backing.guest;
+			Tripwire::Options options;
+			options.name = a_name;
+			options.graph = a_backing.buffer;
+			return Tripwire::CreateBuffer(a_desc, std::move(options), a_backing.wrapped.get());
 		}
 
 		Counters& GetCounters()
@@ -271,7 +247,7 @@ namespace RenderGraph::Engine::Buffers
 				PluginGeometry::Created(a_buffer, a_desc, contents);
 		}
 
-		/** @brief DXVK's CreateBuffer. A geometry creator's VB and IB are made on ORG, and a plugin's get a copy there. */
+		/** @brief The device's CreateBuffer. A geometry creator's VB and IB are made on ORG, and a plugin's get a copy there. */
 		struct Device_CreateBuffer
 		{
 			static HRESULT STDMETHODCALLTYPE thunk(ID3D11Device* a_this, const D3D11_BUFFER_DESC* a_desc, const D3D11_SUBRESOURCE_DATA* a_data,

@@ -158,13 +158,11 @@ switches file all set it. Those marked "lab" are compiled out of Release builds 
 | `CS_PASS_SAMPLE` | `GpuEventTimers.cpp`, lab | Set: a sampler thread profiles the main thread during `CS_PASS_SKIP` runs and logs each thread's share of wall time (`[PassSkip] thread ...`). |
 | `CS_GPU_EVENT_STATS` | `GpuEventTimers.cpp`, lab | `<event>\|<event>...`: D3D11 pipeline statistics for those engine events, logged every `CS_GPU_EVENT_TIMERS` frames (`[GpuStats]`). |
 | `CS_GPU_OP_PROBE` | `GpuEventTimers.cpp`, lab | Set: each D3D11 call is an event of its own, unless it sits inside a native batch. |
-| `CS_SHADER_DXC` | `Utils/DxcShaderStore.cpp` | A regex over `<path>:<target>` choosing the game shaders built with DXC; unset: the image-space blurs only; empty: none. |
 | `CS_FXC_REQUEST_DUMP` | `Utils/FxcShaderStore.cpp` | `<folder>`: one line per FXC request in `fxc-requests.jsonl`, with what is needed to repeat the build outside the game. |
 | `CS_RENDERDOC_DLL` | `Features/RenderDoc.cpp` | The RenderDoc DLL to load instead of the installed one. |
 | `CS_RENDERDOC_REF_ALL` | `Features/RenderDoc.cpp` | `0`: RenderDoc's "reference all resources" option off (on by default: DXVK resources outlive its frame tracking). |
 | `CS_STREAMLINE_DLSS` | `Upscaling/Streamline.cpp` | `0`: Streamline loads neither DLSS nor DLSS-G (DLSS-G's plugin adds `VK_NV_optical_flow` even when DXVK runs on another vendor's GPU). |
 | `CS_TEX_CENSUS` | `TextureStreaming/Census.cpp`, lab | `1`: the texture survey; `dclf:tex-census` writes `texture-census-<n>.json` ([texture-streaming.md](./texture-streaming.md)). |
-| `CS_VRAM_DEBUG` | `Vram/Debug.cpp` | `1`: VRAM attribution's debug hooks. |
 | `CS_GPA`, `CS_GPA_DIR` | `RemoteControl/Gpa.cpp`, lab | `1` (or a GPU counter request): AMD's GPUPerfAPI counters; `0` never. `CS_GPA_DIR` is where its DLLs are (default the DXVK runtime folder). |
 | `CS_GPU_COUNTERS_<suffix>` | `RemoteControl/GpuCounters.cpp`, lab | The vendor-neutral names of the range capture's `CS_NVPERF_<suffix>` (`RANGES`, `METRICS`, `START_FRAME`, `SAMPLES`, `CSV`); either works. |
 | `CS_NVPERF_MIN_SAMPLES`, `CS_NVPERF_MAX_SAMPLES`, `CS_NVPERF_MAX_REPEATS`, `CS_NVPERF_HALF_WIDTH` | `RemoteControl/GpuCountersTrace.cpp`, lab | A template trace's statistics bounds ([nsight-perf.md](./nsight-perf.md)). |
@@ -287,7 +285,7 @@ These need no parity switch. Most come with `CS_DCLF_STATS=1`.
 | `[Snapshot] copy group: ...` | `engine reads outside a member on scene work <n>` | Engine memory read by the scene lane outside a copy group member. Must be 0. |
 | `[DCLF] release guard (T6b3e, CS_DCLF_RELEASE_GUARD): ...` | `<- LANE ENGINE RELEASE` | An engine object's last release on a DCLF thread. |
 | `[DCLF] scene pump (T6b3d): ...`, `[DCLF] scene pump wakes by source ...`, `[DCLF] event to adoption ...` | | Passes a frame, passes that changed nothing, publications, and the delay from an event to the frame that installs it. |
-| `[DCLF] [CPU] N frames, record ..., batches of N lanes (the setting); a frame's cull (pool) by view: ...; record (DXVK's CS thread) by site: ...` | `<- <site> DREW NOTHING`, `<- NOT QUEUED`, `<- UPLOADS NOT TAKEN` | The CPU pipeline's window (only while CPU frames ran): per view a frame's cull time, batches and draws; per site the callback's record time and how many drew nothing; secondaries, the callbacks' waits for a batch, the frame slots' waits. A site whose callbacks all drew nothing is the CPU path's "sequences 0". `NOT QUEUED`: DXVK took no external commands. |
+| `[DCLF] [CPU] N frames, record ..., batches of N lanes (the setting); a frame's cull (pool) by view: ...; record by site: ...` | `<- <site> DREW NOTHING`, `<- NOT QUEUED`, `<- UPLOADS NOT TAKEN` | The CPU pipeline's window (only while CPU frames ran): per view a frame's cull time, batches and draws; per site the callback's record time and how many drew nothing; secondaries, the callbacks' waits for a batch, the frame slots' waits. A site whose callbacks all drew nothing is the CPU path's "sequences 0". `NOT QUEUED`: DXVK took no external commands. |
 
 ### Accepted differences
 
@@ -498,11 +496,9 @@ and state); with the shadow site on it loses the device (dclf-architecture.md, "
 -   **Aftermath dumps** are armed whenever Community Shaders is built with `AFTERMATH=ON` (the default; it needs the Nsight
     Aftermath SDK). A GPU fault writes `gpu-crash-<stamp>.nv-gpudmp`, plus `gpu-crash-<stamp>-shader-<id>.nvdbg` shader debug
     info, into the SKSE log directory, and logs `[Aftermath] GPU crash dump written to ...`.
--   **Fault details need a diagnostic configuration.** With `DXVK_DEBUG=hang` DXVK records checkpoints and debug-utils labels
-    for its work and ORG's, and Community Shaders turns its crash markers on (`DxvkLoader.cpp`). It serialises command recording, so it is a diagnostic configuration, not a
-    default. Without it a dump has no fault details or markers. The fault address, resources and warp PCs also need
-    `DXVK_AFTERMATH_RESOURCE_TRACKING=1`, `DXVK_AFTERMATH_SHADER_DEBUG_INFO=1` and `DXVK_AFTERMATH_SHADER_ERROR_REPORTING=1`
-    (`extern/dxvk/src/dxvk/dxvk_adapter.cpp`).
+-   **Fault details need a diagnostic configuration.** `DXVK_DEBUG=hang` turns BasicRHI's crash markers on
+    (`src/RenderGraph/Native/NativeDevice.cpp`). It serialises command recording, so it is a diagnostic configuration, not a
+    default. Without it a dump has no fault details or markers.
 -   **Decoding.** NVIDIA Nsight Graphics opens a `.nv-gpudmp`: the device status, the page fault (address, access, client,
     resources), the active shaders and the last markers per context. Its search paths take the `.nvdbg` files written beside the dump and
     the SPIR-V modules, which map the faulting warps to HLSL lines with `CS_DCLF_SHADER_DEBUG` on (the default).
@@ -678,7 +674,6 @@ Fixed in the forks; each fix states an invariant DCLF depends on.
 | --- | --- |
 | DXVK's command-stream thread woke one waiter per synchronized chunk (`notify_one`); the ORG interop lets several threads wait for their own sequence numbers, so the right one could sleep forever (`extern/dxvk/src/dxvk/dxvk_cs.cpp`). | Interop waits are multi-waiter: wake all (`notify_all`). |
 | DXVK's import paths (`importBufferResource`, `importImageResource`, the sparse `createAllocation`) popped the shared allocation pool unlocked, while loaders created buffers (`extern/dxvk/src/dxvk/dxvk_memory.cpp`). | Every import path takes the allocator's mutex. |
-| A second `vkQueueSubmit2` concurrent with DXVK's submission thread lost the device (a page fault at 0 on the first DCLF frames). | Every submission ORG makes to DXVK's graphics queue goes under DXVK's submission lock (`RenderGraphRuntime.cpp`). ORG's own compute, copy and upload queues take `dxvkLockQueueSubmissions` instead since 2026-11-26 (held around DXVK's submissions, never across a present): frame generation's present holds that lock while it waits for the frame, which may wait for a compute batch or an upload (perf3-compute.md). The epoch's end waits on a semaphore of the runtime's own (`computeExit`), not on a graph timeline a rebuild destroys. |
 | BasicRHI's copy service made command pools for the graphics family while submitting to a spare transfer queue. | Command allocators are made for their queue (`Device::CreateCommandAllocator(const Queue&)`). |
 | BasicRHI's Vulkan push data: a 20-byte token lost the device on NVIDIA GA102. | Push data is split into tokens of at most 16 bytes (`kMaxPushDataTokenBytes`). |
 | BasicRHI's Vulkan `frontCCW` was inverted relative to D3D12. | The D3D meaning on both backends; DCLF passes the engine's winding. |

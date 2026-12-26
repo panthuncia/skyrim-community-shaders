@@ -16,7 +16,7 @@ namespace RenderGraph::Engine
 {
 	namespace
 	{
-		/** @brief Guest mode. */
+		/** @brief The engine's own targets, when CS's chain draws no tonemap. */
 		TonemapTargets EngineTargets([[maybe_unused]] std::uint32_t a_input, [[maybe_unused]] std::uint32_t a_output)
 		{
 			TonemapTargets targets;

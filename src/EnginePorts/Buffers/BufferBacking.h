@@ -23,9 +23,9 @@ namespace RenderGraph::Engine::Buffers::detail
 	/** @brief A ring chunk's ORG buffer, the D3D11 buffer made from it and its mapping. */
 	struct Backing
 	{
-		// Declared first, so it is released after the guest buffer that reads it.
+		// Declared first, so it is released after the D3D11 buffer that reads it.
 		std::shared_ptr<org::Buffer> buffer;
-		winrt::com_ptr<ID3D11Buffer> guest;
+		winrt::com_ptr<ID3D11Buffer> wrapped;
 		std::uint8_t* data = nullptr;
 	};
 
@@ -33,14 +33,12 @@ namespace RenderGraph::Engine::Buffers::detail
 	std::optional<Backing> MakeBacking(const D3D11_BUFFER_DESC& a_desc, const char* a_name);
 
 	/**
-	* @brief The D3D11 buffer that stands for a static buffer, and holds it: a native handle, or a DXVK buffer over its range with a
-	* tripwire handle or a tag. A failure is fatal. Any thread.
+	* @brief The D3D11 buffer that stands for a static buffer, and holds it: a native handle. A failure is fatal. Any thread.
 	*/
 	winrt::com_ptr<ID3D11Buffer> GeometryView(const D3D11_BUFFER_DESC& a_desc, std::shared_ptr<org::RangeItem> a_item);
 
 	/**
-	* @brief A ring chunk's tripwire handle while the guest context is installed, else the guest buffer with the ORG buffer attached.
-	* Either way the ORG buffer retires after the last reference. A failure is fatal. Any thread.
+	* @brief A ring chunk's tripwire handle. The ORG buffer retires after its last reference. A failure is fatal. Any thread.
 	*/
 	winrt::com_ptr<ID3D11Buffer> EngineView(const D3D11_BUFFER_DESC& a_desc, const Backing& a_backing, const char* a_name);
 

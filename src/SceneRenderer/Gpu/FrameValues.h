@@ -200,11 +200,6 @@ namespace SceneRenderer
 		std::shared_ptr<org::VersionedBuffer> FrameWaitBuffer();
 		/** @brief Render thread, after the frame's last submission. Lets the render's row views and field owners go. */
 		void EndFrame();
-		/**
-		 * @brief Render thread, after Kick. The timeline point the frame's GPU work must wait for, or 0 without a producer.
-		 * Work outside ORG's batches must take it at its trigger, before the next Kick moves it.
-		 */
-		rhi::TimelinePoint FrameWaitPoint() const;
 		/** @brief The row sets a pass reads, as bits. */
 		enum ReadSets : std::uint32_t
 		{

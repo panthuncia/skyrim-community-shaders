@@ -7,11 +7,6 @@
 #include <string>
 #include <string_view>
 
-namespace org
-{
-	class GraphHost;
-}
-
 namespace SceneRenderer
 {
 	struct ToggleSet;
@@ -27,7 +22,6 @@ namespace SceneRenderer::Draws
 		bool interior = false;  // interiors have no grass and no tree LOD
 		bool twoPassOcclusion = true;  // cull mode 2, which needs the HZB and depth phase 2
 		// The CPU-driven pipeline. DCLF epochs keep only their CPU-pipeline passes, and the direct sites do the draws.
-		// In guest those epochs are external and the sites run them in DXVK's command buffer. In native the graph submits them.
 		// The GPU-driven graph also draws the forward families, first person's included, on the CPU pipeline's forward sites.
 		bool cpuPipeline = false;
 		// A capture takes its object picture (Diagnostics::ObjectPicture): the depth epoch has its passes.
@@ -57,13 +51,13 @@ namespace SceneRenderer::Draws
 	 * DCLF's first build point (FirstGraphConditions). A change requests a rebuild of DCLF's epochs here, and frames keep the attached
 	 * conditions until a scene recorded on those builds is adopted.
 	 */
-	void UpdateGraphConditions(org::GraphHost& a_host);
+	void UpdateGraphConditions();
 
 	/**
 	 * @brief Render thread, at DCLF's build point. The first one makes the first conditions: at once inside the adoption point,
 	 * else at the next Begin's UpdateGraphConditions. Later ones do nothing.
 	 */
-	void FirstGraphConditions(org::GraphHost& a_host);
+	void FirstGraphConditions();
 
 	/** @brief Render thread: the conditions the next builds are for. Immutable. */
 	std::shared_ptr<const GraphConditions> RequestedGraphConditions();

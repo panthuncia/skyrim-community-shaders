@@ -13,6 +13,7 @@
 #	include "Testing/ForeignLocalMap.h"
 #	include "Testing/PresentHooks.h"
 #	include "Testing/ForeignScene.h"
+#	include "Testing/FrameWindow.h"
 #	include "Testing/Internal.h"
 #	include "Utils/GameThread.h"
 
@@ -21,7 +22,6 @@
 #	include "State.h"
 #	include "Utils/Switches.h"
 #	include "Vram/MemProbe.h"
-#	include "Vram/SpillLab.h"
 
 #	include "EnginePorts/Tripwire/Tripwire.h"
 #	include "RenderGraph/Frame/Revision.h"
@@ -459,7 +459,7 @@ namespace Testing
 		// The memory probe's CSV, once: the log directory is a known-folder query, which every Present would pay.
 		static const bool memProbeStarted = (MemProbe::Start(logger::log_directory().value_or(std::filesystem::path{})), true);
 		(void)memProbeStarted;
-		Vram::SpillLab::OnPresent();
+		FrameWindow::OnPresent();
 		CaptureTest::OnFrameEnd();
 
 		// The exit waits for the shots still being read back or encoded: a process ended mid-write leaves a broken PNG.

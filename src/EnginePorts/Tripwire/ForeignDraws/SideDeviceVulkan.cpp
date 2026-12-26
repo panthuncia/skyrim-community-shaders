@@ -4,8 +4,9 @@
 #include "EnginePorts/Tripwire/ForeignDraws/SideDevice.h"
 
 #include "DxvkLoader.h"
-#include "RenderGraph/DxvkImageImport.h"
-#include "RenderGraph/DxvkOrgInterop.h"
+#include "EnginePorts/Tripwire/ForeignDraws/DxvkInterop.h"
+#include "RenderGraph/ImageImport.h"
+#include "RenderGraph/Native/NativeInterop.h"
 #include "RenderGraph/Native/Native.h"
 #include "Utils/D3D.h"
 
@@ -15,6 +16,27 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws::SideDevice
 {
 	namespace
 	{
+		/** @brief DXVK's description of an image as native describes its own. */
+		NativeImageInfo ToNative(const DxvkOrgInteropImageInfo& a_image)
+		{
+			return {
+				.image = a_image.image,
+				.type = a_image.type,
+				.format = a_image.format,
+				.flags = a_image.flags,
+				.extent = a_image.extent,
+				.mipLevels = a_image.mipLevels,
+				.arrayLayers = a_image.arrayLayers,
+				.samples = a_image.samples,
+				.usage = a_image.usage,
+				.layout = a_image.layout,
+				.viewType = a_image.viewType,
+				.viewFormat = a_image.viewFormat,
+				.components = a_image.components,
+				.subresourceRange = a_image.subresourceRange,
+			};
+		}
+
 		/**
 		 * @brief DXVK on the native Vulkan device: DXVK adopts native's VkDevice and graphics queue, under native's queue lock. No
 		 * second device and no interop. DXVK keeps an image it describes in GENERAL from then on, so native imports ring textures
@@ -49,7 +71,7 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws::SideDevice
 					logger::warn("[ORG] foreign draws: DXVK did not describe {} ({:#x})", a_name, static_cast<std::uint32_t>(result));
 					return nullptr;
 				}
-				ring->image = ::RenderGraph::ImportDxvkImage(Native::Device()->Get(), info.image, a_name);
+				ring->image = ::RenderGraph::ImportRawImage(Native::Device()->Get(), ToNative(info.image), a_name);
 				if (!ring->image) {
 					logger::warn("[ORG] foreign draws: {} could not be imported (layout {})", a_name, static_cast<int>(info.image.layout));
 					return nullptr;
@@ -98,7 +120,7 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws::SideDevice
 					return nullptr;
 				}
 				const auto rest = ::RenderGraph::HomeLayoutOf(info.image.layout);
-				mirror->image = rest ? ::RenderGraph::ImportDxvkImage(Native::Device()->Get(), info.image, a_name) : rhi::ResourcePtr{};
+				mirror->image = rest ? ::RenderGraph::ImportRawImage(Native::Device()->Get(), ToNative(info.image), a_name) : rhi::ResourcePtr{};
 				if (!mirror->image) {
 					logger::warn("[ORG] foreign draws: {} could not be imported (layout {})", a_name, static_cast<int>(info.image.layout));
 					return nullptr;

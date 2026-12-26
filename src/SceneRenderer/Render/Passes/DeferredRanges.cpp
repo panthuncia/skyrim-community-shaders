@@ -264,10 +264,6 @@ namespace SceneRenderer::Draws
 			const std::uint32_t variants = entry.contribution.variants;
 			const std::uint32_t programs = entry.contribution.alternate ? 2 : 1;
 			const bool chosen = variants * programs > 1;
-			if (chosen && !RenderGraphRuntime::Get().RecordsAtExecution(a_context.epoch)) {
-				logger::error("[DCLF] deferred range {} chooses its targets or programs by frame, but epoch {} does not record at execution; it is not drawn", entry.name, a_context.epochId);
-				return;
-			}
 			std::vector<std::vector<FrameAnchors::Texture>> sets;
 			for (std::uint32_t v = 0; v < variants; ++v)
 				sets.push_back(DeferredTargetsOf(entry, v));

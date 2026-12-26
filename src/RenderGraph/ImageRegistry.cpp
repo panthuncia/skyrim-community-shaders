@@ -3,7 +3,7 @@
 
 #include "RenderGraph/ImageRegistry.h"
 
-#include "RenderGraph/DxvkOrgInterop.h"
+#include "RenderGraph/Native/NativeInterop.h"
 #include "RenderGraph/HostHooks.h"
 #include "RenderGraph/RenderGraphRuntime.h"
 
@@ -38,8 +38,8 @@ namespace RenderGraph::ImageRegistry
 	{
 		if (!a_d3d11)
 			return std::nullopt;
-		DxvkOrgInteropResourceInfo info{};
-		if (!RenderGraphRuntime::Get().DescribeResource(const_cast<IUnknown*>(a_d3d11), info) || info.kind != DXVK_ORG_INTEROP_RESOURCE_IMAGE)
+		NativeResourceInfo info{};
+		if (!RenderGraphRuntime::Get().DescribeResource(const_cast<IUnknown*>(a_d3d11), info) || info.kind != NativeResourceKind::Image)
 			return std::nullopt;
 		return Find(reinterpret_cast<std::uint64_t>(info.image.image));
 	}

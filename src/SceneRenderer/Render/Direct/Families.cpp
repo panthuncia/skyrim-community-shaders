@@ -112,19 +112,18 @@ namespace SceneRenderer::Direct::detail
 			a_run.bindings.families = frame->draws;
 	}
 
-	void RecordFamilies(SiteOut& a_out, SiteRun& a_run, bool a_depthPass)
+	void RecordFamilies(rhi::CommandList& a_list, SiteRun& a_run, bool a_depthPass)
 	{
 		const auto& families = a_run.bindings.families;
 		if (!a_run.slot->set || std::none_of(families.begin(), families.end(), [](const FamilyDraw& a_draw) { return a_draw.pipelines != nullptr; }))
 			return;
 		auto& slot = *a_run.slot;
-		auto& list = a_out.Inline();
 		const auto record = [&](const FamilyPass& a_pass, std::uint32_t a_families) {
-			list.BeginPass(a_pass.begin);
-			RecordContext context{ list, *slot.set, ViewType::Main, 0, a_run.site, a_depthPass, a_run.bindings, &slot.counters };
+			a_list.BeginPass(a_pass.begin);
+			RecordContext context{ a_list, *slot.set, ViewType::Main, 0, a_run.site, a_depthPass, a_run.bindings, &slot.counters };
 			if (BeginList(context))
 				RecordFamilyDraws(context, a_families);
-			list.EndPass();
+			a_list.EndPass();
 		};
 		// A family that writes IDs draws in a pass of its own, and its colour is its feature's resolve pass.
 		std::uint32_t plain = 0, resolves = 0;

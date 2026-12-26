@@ -37,7 +37,6 @@
 #include "Utils/GameThread.h"
 #include "Utils/Notifications.h"
 #include "Utils/UISurface.h"
-#include "Vram/DxvkMemory.h"
 
 #include "Features/DrawcallLimitFix.h"
 #include "Features/PerformanceOverlay.h"
@@ -693,7 +692,6 @@ void OverlayRenderer::FinalizeImGuiFrame()
 	{
 		ZoneScopedN("CS.Present.Overlay.RenderDrawData");
 		// The backend grows its vertex and index buffers, and uploads font atlas pages, here.
-		Vram::OwnerScope vramScope("CS/Menu");
 		ImGuiRenderer::RenderDrawData(ImGui::GetDrawData());
 	}
 }
