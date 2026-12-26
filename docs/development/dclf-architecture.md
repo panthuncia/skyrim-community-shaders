@@ -392,6 +392,10 @@ Some material values move every frame: the texture offset of scrolling water, or
 sends them, and a pass at the start of the depth epoch (`texture-transforms.apply`) writes a copy of each animated material row for this frame. The culling shader points a draw at the copy when its
 row has one. The installed payload is never written, because frames in flight share it.
 
+The game half keeps the texture transforms between updates and reads again only the materials that were written, and those that still move
+(`TexcoordFollow.h`, over `SceneRenderer/Gpu/TexcoordRecords.h`). The frame variables are read in every update, because other plugins store an effect's colour
+into its material with no hook that says so. `CS_DCLF_VALUE_CHECK=n` compares the kept transforms with a full read at every n-th one.
+
 ### Pooled versions and the retirement clock
 
 All growable buffers are versions in pooled memory (`SceneRenderer/Gpu/PooledBackings.h`).

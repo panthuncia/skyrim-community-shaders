@@ -249,8 +249,8 @@ namespace FrameAnchors
 
 		/**
 		* @brief A stage's key at Begin. Passes wanted within kKeyHold stay present. A steady scene asks for no build. Render owner.
-		* A build is asked for when the key wants a pass the newest build lacks. Unused passes drop only at a load or after a provisional
-		* key. Until then their gates skip them: opening a menu switches the frame's kind and must not cost a build.
+		* A build is asked for when the key wants a pass the newest build lacks. Unused passes drop only at the stage's first key or at a
+		* load (AskForKey). Until then their gates skip them: opening a menu switches the frame's kind and must not cost a build.
 		*/
 		void UpdateKey(State& a_state, std::uint32_t a_declared, bool a_inRecipe, const RenderGraph::Frame::Description& a_frame)
 		{
@@ -332,24 +332,16 @@ namespace FrameAnchors
 			const bool hasStaged = a_state.host->StagedGeneration(epoch) != 0 && a_state.stagedSnapshots[a_declared].load(std::memory_order_acquire);
 			const auto built = hasStaged ? a_state.stagedKeys[a_declared].load(std::memory_order_acquire) : a_state.declaredKeys[a_declared].load(std::memory_order_acquire);
 			const auto next = a_state.nextKeys[a_declared].load(std::memory_order_acquire);
-			const auto equal = [&](const BuildKey* a_left, const BuildKey* a_right) {
-				return a_left && a_right && KeyCovers(a_left, a_right, clients) && KeyCovers(a_right, a_left, clients);
-			};
-			const bool covered = KeyCovers(built.get(), keep, clients);
-			const bool stale = !KeyCovers(keep, built.get(), clients);
+			const auto builtFrom = hasStaged ? a_state.stagedSnapshots[a_declared].load(std::memory_order_acquire) :
+			                                   a_state.declaredSnapshots[a_declared].load(std::memory_order_acquire);
 			// A requested build that has not arrived is in flight, however long it takes: a build that fails is fatal.
 			const bool inFlight = use.requestedSerial && (!built || built->serial < use.requestedSerial);
-			const char* why = nullptr;
-			if (!covered) {
-				if (!(inFlight && next && KeyCovers(next.get(), keep, clients)))
-					why = "a frame wants passes the build left out";
-			} else if (stale) {
-				const bool provisional = KeyProvisional(built.get(), clients);
-				if ((provisional || load) && !(inFlight && equal(next.get(), keep)))
-					why = provisional ? (!built || built->all ? "the stage's first key" : "a client registered since the build") :
-					                    "unused passes leave at a load";
-			}
-			if (why) {
+			const auto ask = AskForKey(
+				built.get(), next.get(), *keep, clients, [&](const auto& a_client) { return builtFrom && builtFrom->HoldsDesc(a_client); }, inFlight, load);
+			if (ask != KeyAsk::None) {
+				const char* const why = ask == KeyAsk::Wanted   ? "a frame wants passes the build left out" :
+				                        ask == KeyAsk::FirstKey ? "the stage's first key" :
+				                                                  "unused passes leave at a load";
 				keep->serial = ++a_state.keySerial;
 				const auto text = DiffKeys(built.get(), keep, clients);
 				use.requestedSerial = keep->serial;
@@ -357,7 +349,7 @@ namespace FrameAnchors
 				a_state.nextKeys[a_declared].store(std::make_shared<BuildKey>(*keep), std::memory_order_release);
 				logger::info("[ORG] absent passes: the {} asks for a build at frame {} ({}): {}", info.names.label, a_frame.frame, why, text);
 				RenderGraph::Builds::Ask({ .epochs = { epoch } }, fmt::format("frame anchors: the {}'s key: {}", info.names.label, why));
-			} else if (!equal(next.get(), keep)) {
+			} else if (!next || !KeyCovers(next.get(), keep, clients) || !KeyCovers(keep, next.get(), clients)) {
 				// Passes unused for the hold leave with the stage's next build, whatever asks for it.
 				keep->serial = ++a_state.keySerial;
 				a_state.nextKeys[a_declared].store(std::make_shared<BuildKey>(*keep), std::memory_order_release);

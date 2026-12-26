@@ -30,6 +30,8 @@ endfunction()
 # The scheduler's tests are OMS's (extern/ORGModuleServices/tests/Async/TbbSchedulerTests.cpp) and SSETaskSchedulingFramework's.
 # What a water draw comes to in each frame, against GetRenderPasses.
 dclf_test(DclfWaterPassesTests WaterPassesTests.cpp)
+# The claimed water a wading mask gets stamps from.
+dclf_test(DclfWadingStampsTests WadingStampsTests.cpp)
 dclf_test(DclfPortalProgramModelTests PortalProgramModelTests.cpp)
 dclf_test(DclfPortalBytecodeTests PortalBytecodeTests.cpp)
 dclf_test(DclfStreamingPolicyTests StreamingPolicyTests.cpp)
@@ -53,8 +55,12 @@ dclf_test(DclfSharedCountTests SharedCountTests.cpp)
 dclf_test(DclfLoadedCaptureTests LoadedCaptureTests.cpp)
 dclf_test(DclfHiddenSweepTests HiddenSweepTests.cpp)
 dclf_test(LightAttachGateTests LightAttachGateTests.cpp)
+# The kept texture transforms, against a read of every entry.
+dclf_test(DclfTexcoordFollowTests TexcoordFollowTests.cpp)
 dclf_test(DclfPushStackTests PushStackTests.cpp)
 dclf_test(DclfIndexContentsTests IndexContentsTests.cpp)
+# When a stage's build key asks for a build.
+dclf_test(BuildKeyTests BuildKeyTests.cpp)
 dclf_test(DclfChangeOrderTests ChangeOrderTests.cpp)
 dclf_test(CameraAnglesTests CameraAnglesTests.cpp)
 if(WIN32)
