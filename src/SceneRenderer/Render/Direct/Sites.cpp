@@ -1396,26 +1396,27 @@ namespace SceneRenderer::Direct
 		 */
 		struct ThreadBusy
 		{
-			HANDLE render = nullptr;
+			DWORD thread = 0;  // the sampled thread, 0 before the first frame
 			std::uint64_t renderCycles = 0;
 			std::uint64_t tsc0 = 0;
 			Clock::time_point t0{}, last{};
 
-			/** @brief The frame's sample in microseconds. Zero on the first frame. */
+			/** @brief The frame's sample in microseconds. Zero on the first frame, and on the first of another thread. */
 			void Sample(double& a_renderUs, double& a_wallUs)
 			{
 				a_renderUs = a_wallUs = 0.0;
 				const auto now = Clock::now();
-				if (!render) {
-					render = GetCurrentThread();
+				const DWORD current = GetCurrentThreadId();
+				const bool first = std::exchange(thread, current) != current;
+				if (!t0.time_since_epoch().count()) {
 					tsc0 = __rdtsc();
-					t0 = last = now;
+					t0 = now;
 				}
 				const double us = std::chrono::duration<double, std::micro>(now - t0).count();
 				const double perUs = us > 1e5 ? static_cast<double>(__rdtsc() - tsc0) / us : 0.0;
 				ULONG64 r = 0;
-				QueryThreadCycleTime(render, &r);
-				if (perUs > 0.0) {
+				QueryThreadCycleTime(GetCurrentThread(), &r);
+				if (perUs > 0.0 && !first) {
 					a_renderUs = static_cast<double>(r - renderCycles) / perUs;
 					a_wallUs = std::chrono::duration<double, std::micro>(now - last).count();
 				}
