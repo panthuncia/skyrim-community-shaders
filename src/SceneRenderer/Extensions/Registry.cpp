@@ -392,7 +392,7 @@ namespace SceneRenderer::Extensions
 		{
 			const auto r = a_texture.textureRegister;
 			const bool graphIds = std::ranges::any_of(a_texture.graphResources, [](std::string_view a_id) { return !a_id.empty(); });
-			if (a_texture.name.empty() || (!a_texture.view && !a_texture.graphId) || (a_texture.graphId && !graphIds) || (a_texture.standingGraphId && !a_texture.graphId) ||
+			if (a_texture.name.empty() || (!a_texture.view && !a_texture.graphId) || (a_texture.graphId && !graphIds) || ((a_texture.standingGraphId || a_texture.depth) && !a_texture.graphId) ||
 				r < kPixelTextureSlots || r >= kTextureRegisters)
 				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} registered an incomplete frame texture", a_who));
 			RequireFreeRegister(a_lists, a_who, fmt::format("frame texture {}", a_texture.name), r);
@@ -552,7 +552,7 @@ namespace SceneRenderer::Extensions
 			auto& rules = a_lists.lightingJoinRules;
 			auto& masks = rules.passMasks;
 			const bool empty = !a_rules.pixelKeep && !a_rules.pixelMoveFrom && !a_rules.rawWhen && !a_rules.rawSet && !a_rules.rawFlip && !a_rules.derivePass;
-			if (empty || (a_rules.pixelKeep & ~kLightingPixelSplitBits) || ((a_rules.rawSet || a_rules.rawFlip) && !a_rules.rawWhen))
+			if (empty || (a_rules.pixelKeep & ~kLightingPixelSplitBits) || (a_rules.pixelMoveTo && !a_rules.pixelMoveFrom) || ((a_rules.rawSet || a_rules.rawFlip) && !a_rules.rawWhen))
 				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} registered incomplete Lighting pass rules", a_who));
 			// SetupGeometry's raw technique takes only one rule.
 			if (a_rules.rawWhen && masks.rawWhen)
@@ -927,7 +927,7 @@ namespace SceneRenderer::Extensions
 			void RegisterEntryClass(const Api::EntryClassContribution& a_class) override
 			{
 				// ownMotion means no events, so it requires everyFrame.
-				if (a_class.entryClass == Api::EntryClass::None || a_class.entryClass >= Api::EntryClass::Count || a_class.name.empty() ||
+				if (a_class.entryClass == Api::EntryClass::None || a_class.entryClass >= Api::EntryClass::Count || a_class.name.empty() || !a_class.ownerFormType ||
 					(a_class.ownMotion && !a_class.everyFrame))
 					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} registered an incomplete entry class contribution", feature));
 				const auto index = static_cast<std::size_t>(a_class.entryClass);
@@ -1303,10 +1303,10 @@ namespace SceneRenderer::Extensions
 			if (feature.install)
 				feature.install(context);
 		}
-		// Integrations install after every feature, because they may name what a feature registered. They have no early hooks.
+		// Integrations install after every feature, because they may name what a feature registered. Nothing calls hooks of theirs.
 		for (const auto& integration : a_integrations) {
-			if (integration.earlyHooks)
-				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("integration {} has early hooks", integration.name));
+			if (integration.earlyHooks || integration.preflight)
+				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("integration {} has early hooks or a preflight", integration.name));
 			context.feature = integration.name;
 			if (integration.install)
 				integration.install(context);
