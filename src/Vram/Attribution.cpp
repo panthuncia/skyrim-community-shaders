@@ -43,7 +43,7 @@ namespace Vram
 		// subsystems: Main, Deferred, Menu, ...).
 		std::string Resolve(std::string_view a_prefix)
 		{
-			const std::string lower = Util::ToLower(a_prefix);
+			const std::string lower = Util::ToLower(std::string(a_prefix));
 			if (const auto alias = Aliases().find(lower); alias != Aliases().end())
 				return "CS/" + alias->second;
 			for (auto* feature : Feature::GetFeatureList())
@@ -89,7 +89,7 @@ namespace Vram
 	const char* GameTextureOwner(std::string_view a_path)
 	{
 		// "textures\landscape\dirt02.dds" (or "data\textures\...") -> "Game/Textures/landscape"
-		std::string path = Util::ToLower(a_path);
+		std::string path = Util::ToLower(std::string(a_path));
 		std::ranges::replace(path, '/', '\\');
 		for (std::string_view prefix : { "data\\", "textures\\" })
 			if (path.starts_with(prefix))
