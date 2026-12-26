@@ -169,7 +169,7 @@ namespace
 		return s_client;
 	}
 
-	/** @brief The clear's registration while Terrain Blending is on. */
+	/** @brief The clear's registration. Its gate opens in the frames that blend, which are the ones that draw terrain depth. */
 	bool MakeTerrainDepthClear(FrameAnchors::ClientDesc& a_client, const FrameAnchors::Texture& a_depth)
 	{
 		std::shared_ptr<RenderGraph::RunGate> gate = RenderGraph::RunGate::Create(kClearClientId, 1);
@@ -184,20 +184,23 @@ namespace
 			.atExecution = true });
 		a_client.gates = { gate };
 		a_client.commit = [gate](const FrameAnchors::Point&) {
-			gate->OpenDispatch(0, 1);
+			// The depth pass, later in this frame, takes the same adopted values.
+			const bool* pages = PagesDraw().Adopted();
+			if (globals::features::terrainBlending.FrameEnabled() && !(pages && *pages))
+				gate->OpenDispatch(0, 1);
 		};
 		return true;
 	}
 
 	/**
 	* @brief Right before Main::RenderDepth. The clear is registered for the session, whatever Enabled is: a switch of Enabled then
-	* never leaves a frame without it. A frame with Terrain Blending off never draws terrain depth, so its clear is only wasted.
+	* never leaves a frame without it.
 	*/
 	bool DeclareTerrainDepthClear(FrameAnchors::Texture a_depth)
 	{
 		using namespace RenderGraph::Frame;
 		TerrainDepthClear() = DeclareClient<bool>(
-			kClearClientId, DependsOn(globals::features::terrainBlending.settings.Enabled),
+			kClearClientId, DependsOn(),
 			[](const Inputs&) -> std::optional<bool> { return true; },
 			[a_depth = std::move(a_depth)](const bool&, FrameAnchors::ClientDesc& a_client) {
 				return MakeTerrainDepthClear(a_client, a_depth);
