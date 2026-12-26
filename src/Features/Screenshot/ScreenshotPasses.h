@@ -23,7 +23,8 @@ namespace DirectX
 * A capture the graph cannot take yet is asked for again at a later capture point.
 * The pre-UI clean scene is a graph copy too: at the UI stage's FrameGeneration step, after the post chain and before the UI, kFRAMEBUFFER
 * is copied into a graph texture that a capture of that frame then reads.
-* The texture and its client are declared once, at setup, on DisplaySize and HdrEnabled, so they switch in with a frame revision.
+* The texture and its client are declared once, at setup. Both follow DisplaySize and HdrEnabled, and the texture is one texel until
+* WantCleanScene asks for it.
 * Render thread throughout, except Crop. Free of ORG/Vulkan includes.
 */
 class ScreenshotPasses : public RenderGraph::Port<ScreenshotPasses>
@@ -92,10 +93,13 @@ public:
 	/** @brief Every capture point. Takes a waiting capture and hands finished readbacks to their callbacks. */
 	void Poll();
 
-	/**
-	* @brief After the ImageSpace chain, before the UI: copies kFRAMEBUFFER into the clean scene on the graph. Nothing while no adopted
-	* revision holds the copy.
-	*/
+	/** @brief Every capture point: whether a capture or the crop preview wants the clean scene. Its texture comes and goes with a revision. */
+	void WantCleanScene(bool a_wanted);
+
+	/** @brief Whether the adopted revision can copy the clean scene: false until the one that makes its texture is adopted. */
+	bool CleanSceneReady() const;
+
+	/** @brief After the ImageSpace chain, before the UI: copies kFRAMEBUFFER into the clean scene on the graph, once CleanSceneReady. */
 	void SnapshotCleanScene();
 
 	/** @brief Whether SnapshotCleanScene copied this frame. */

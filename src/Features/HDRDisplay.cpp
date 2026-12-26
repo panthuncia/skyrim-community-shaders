@@ -917,8 +917,9 @@ void HDRDisplay::ApplyHDR()
 	// is dropped, since that frame's scene was never read.
 	const bool clearScene = std::exchange(sceneClearFrame, UINT32_MAX) == globals::state->frameCount;
 
-	// With the menu open the graph also composes the scene alone, which a screenshot copies so it shows no menu.
-	HDRDisplayPasses::Get().Compose(constants, clearScene, Menu::GetSingleton()->IsOpen());
+	// For a screenshot asked for with the menu open, the graph also composes the scene alone, so the shot shows no menu.
+	const bool composeClean = Menu::GetSingleton()->IsOpen() && globals::features::screenshotFeature.UserCapturePending();
+	HDRDisplayPasses::Get().Compose(constants, clearScene, composeClean);
 }
 
 float HDRDisplay::GetDisplayMaxLuminance() const

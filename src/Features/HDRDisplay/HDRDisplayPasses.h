@@ -17,8 +17,8 @@ namespace FrameAnchors
 * At the UI stage's HDROutput step, which only ApplyHDR taps: the composite, the copy into kFRAMEBUFFER's slot (the back buffer the
 * present copies into the swap chain), and the UI texture's clear.
 * A Bink frame's scene clear is a gated dispatch before the composite, since Bink draws into the UI texture and leaves the scene alone.
-* While Community Shaders' menu is open, the step also composes the scene alone into the clean output, which a screenshot copies
-* so it shows no menu.
+* For a screenshot asked for with Community Shaders' menu open, the step also composes the scene alone into the clean output, which
+* the screenshot copies so it shows no menu.
 * The scene, output and UI textures are persistent published twins, which passes name by their slots. They are declared on DisplaySize, so a new display size is a new version of each, adopted with its frame revision.
 * The client is declared on DisplaySize, whatever the HDR state, and registered at setup's build. The back buffer is kFRAMEBUFFER's
 * slot, which the engine target set holds from Engine::Setup on. The interface draws into the UI texture by its slot
@@ -38,7 +38,7 @@ public:
 		Scene,        // ISHDR's float output
 		Output,       // the composite, in the swap chain's format
 		Ui,           // the interface, drawn apart
-		CleanOutput,  // the scene alone, in the output's format: declared with Output, written while the menu is open
+		CleanOutput,  // the scene alone, in the output's format: written only for a screenshot taken with the menu open
 		Count
 	};
 

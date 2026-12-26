@@ -149,6 +149,8 @@ namespace
 		std::shared_ptr<RenderGraph::RunGate> gate;
 		bool armed = false;          // SnapshotCleanScene is running the anchor for it
 		std::uint32_t copied = ~0u;  // the frame whose run's commit opened the copy
+		// Whether a capture or the crop preview wants the scene (WantCleanScene). The texture exists only then.
+		RenderGraph::Frame::Observed<bool> wanted{ "Screenshot.CleanSceneWanted" };
 	};
 
 	struct CaptureBindings
@@ -578,13 +580,17 @@ namespace
 			.BindFlags = D3D11_BIND_SHADER_RESOURCE };
 		auto clean = std::make_shared<CleanScene>();
 		clean->gate = RenderGraph::RunGate::Create("cs.screenshot.clean.gate");
-		// The display size in SDR, one texel with HDR on (the existence rule).
+		const std::weak_ptr<CleanScene> weak = clean;
+		// The display size while something wants it in SDR, else one texel (the existence rule).
 		clean->texture = DeclareTexture2D("Screenshot::CleanScene", DisplaySized(desc), GraphResources::Options{ .lifetime = GraphResources::Lifetime::Persistent },
-			ExistsWhen(DependsOn(Vars::HdrEnabled()), [](const Inputs& a_in) { return !a_in.Get(Vars::HdrEnabled()); }));
+			ExistsWhen(DependsOn(Vars::HdrEnabled(), clean->wanted.Var()), [weak](const Inputs& a_in) {
+				const auto current = weak.lock();
+				const auto* wanted = current ? current->wanted.Get(a_in) : nullptr;
+				return wanted && *wanted && !a_in.Get(Vars::HdrEnabled());
+			}));
 		if (!clean->texture->Versioned())
 			RenderGraph::Fatal(ScreenshotPasses::kName,
 				fmt::format("the clean scene's texture could not be declared (format {})", static_cast<int>(desc.Format)));
-		const std::weak_ptr<CleanScene> weak = clean;
 		clean->client = DeclareClient<CleanKey, const CleanKey>(
 			kCleanClientId, DependsOn(Vars::DisplaySize(), Vars::HdrEnabled()),
 			[weak](const Inputs& a_in) -> std::optional<CleanKey> {
@@ -615,16 +621,28 @@ namespace
 	}
 }
 
-void ScreenshotPasses::SnapshotCleanScene()
+void ScreenshotPasses::WantCleanScene(bool a_wanted)
 {
 	if (!IsActive())
 		return;
-	auto& clean = *impl->clean;
-	// The frame's build holds the adopted registration, whose copy needs both textures at one size.
-	const auto held = clean.client.Adopted();
+	// A capture in flight may still copy from it.
+	const bool reads = impl->shared->own && !impl->outstanding.empty();
+	impl->clean->wanted.Observe(a_wanted || reads);
+}
+
+bool ScreenshotPasses::CleanSceneReady() const
+{
+	const auto held = impl ? impl->clean->client.Adopted() : nullptr;
 	const auto target = CleanSceneTexture();
-	if (!held || held->source.Width() != target.Width() || held->source.Height() != target.Height())
+	return held && held->source.Width() == target.Width() && held->source.Height() == target.Height();
+}
+
+void ScreenshotPasses::SnapshotCleanScene()
+{
+	// The frame's build holds the adopted registration, whose copy needs both textures at one size.
+	if (!CleanSceneReady())
 		return;
+	auto& clean = *impl->clean;
 	clean.armed = true;
 	(void)FrameAnchors::Run(FrameAnchors::Anchor::FrameGeneration);
 	clean.armed = false;

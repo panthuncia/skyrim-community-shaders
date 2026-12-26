@@ -70,6 +70,8 @@ struct ScreenshotFeature : public Feature
 	 * of the water reflection cube instead. The user's crop does not apply. a_keep is let go once the file is saved or the capture failed.
 	 */
 	void RequestCapture(std::filesystem::path a_outputPath, std::uint64_t a_minSnapshot = 0, std::int32_t a_engineTarget = -1, std::shared_ptr<const void> a_keep = {});
+	/** @brief Render thread: whether the user's capture is asked for and not taken yet. It shows the scene without the interface. */
+	bool UserCapturePending() const;
 	/** @brief Any thread: whether a RequestCapture capture is still to be saved (requested, read back or being encoded). */
 	bool ScriptedCapturesPending() const { return scriptedInFlight.load(std::memory_order_acquire) != 0; }
 	bool applyCropToScreenshot = true;
@@ -140,16 +142,14 @@ private:
 	std::shared_ptr<const void> captureKeep;  // render thread: the request's, of that capture
 	std::int32_t captureEngineTarget = -1;    // render thread: the engine render target that capture copies, or -1 for the frame
 
-	// Render thread only: a request already waited one frame for its pre-UI snapshot.
+	// Render thread only: a request already waited a frame for the scene without the interface.
 	bool captureDeferred = false;
 	// Render thread only: the graph was busy, so the capture is tried again at the next capture point, with its path.
 	bool captureWaiting = false;
-	// Render thread only: set while the crop preview is drawn so the next frame snapshots the clean scene.
+	// Render thread only: set while the crop preview is drawn, so the next frame copies the clean scene.
 	bool previewVisible = false;
 	friend struct ScreenshotBurst::Taker;
 
-	/** @brief Whether this frame's scene is wanted without the interface. Takes the preview's wish. */
-	bool WantsCleanScene();
 	/** @brief Takes the pending capture and tells the player, or the log of a scripted run, when it is lost. */
 	void Capture();
 	/** @brief Capture()'s work. False, with a_why, when there is no capture; when the graph is only too busy for it, captureWaiting is set. */

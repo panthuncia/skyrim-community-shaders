@@ -115,8 +115,8 @@ namespace
 	}
 
 	/**
-	* @brief The frame's capture source: HDR's composite without the interface while the menu is open, the scene copied before the
-	* interface, or else the back buffer. A request for an engine target (RequestCapture's a_engineTarget) comes before all of them.
+	* @brief The frame's capture source: HDR's composite without the interface or the scene copied before it, when the user's capture
+	* asked for one, or else the back buffer. A request for an engine target (RequestCapture's a_engineTarget) comes before all of them.
 	*/
 	ScreenshotPasses::Source SelectCaptureSource(std::int32_t a_engineTarget = -1)
 	{
@@ -148,9 +148,8 @@ namespace
 		// Everything below has the back buffer's format.
 		const auto format = Targets::FramebufferFormat();
 		if (IsFlatHdrScreenshotCapture()) {
-			if (Menu::GetSingleton()->IsOpen())
-				if (auto clean = HDRDisplayPasses::Get().CleanOutputThisFrame())
-					return { .texture = std::move(clean), .format = format, .description = "HDR's composite without the interface" };
+			if (auto clean = HDRDisplayPasses::Get().CleanOutputThisFrame())
+				return { .texture = std::move(clean), .format = format, .description = "HDR's composite without the interface" };
 		} else if (ScreenshotPasses::Get().HasFreshCleanScene()) {
 			return { .texture = ScreenshotPasses::Get().CleanSceneTexture(), .format = format, .description = "the scene before the interface" };
 		}
@@ -558,18 +557,17 @@ void ScreenshotFeature::DrawSettings()
 	subrect.DrawEditor([&](float a_width) { TextureViewer::Image(preview, {}, a_width); }, static_cast<float>(width) / static_cast<float>(height));
 }
 
-bool ScreenshotFeature::WantsCleanScene()
+bool ScreenshotFeature::UserCapturePending() const
 {
-	// A scripted capture is of the back buffer, so only the user's asks for the scene without the interface.
-	return std::exchange(previewVisible, false) || captureRequested || ((captureDeferred || captureWaiting) && captureOutputPath.empty());
+	return loaded && (captureRequested || ((captureDeferred || captureWaiting) && captureOutputPath.empty()));
 }
 
 void ScreenshotFeature::SnapshotCleanSceneOnGraph()
 {
-	if (!loaded || !WantsCleanScene() || IsFlatHdrScreenshotCapture() || !ScreenshotPasses::Get().IsActive())
-		return;
-	// A frame it does not copy, such as before the copy's first build switches in, is captured from kFRAMEBUFFER.
-	ScreenshotPasses::Get().SnapshotCleanScene();
+	// A scripted capture is of the back buffer, so only the user's asks for the scene without the interface.
+	const bool preview = std::exchange(previewVisible, false);
+	if (loaded && (preview || UserCapturePending()) && !IsFlatHdrScreenshotCapture())
+		ScreenshotPasses::Get().SnapshotCleanScene();
 }
 
 void ScreenshotFeature::ProcessCaptureRequest()
@@ -598,9 +596,18 @@ void ScreenshotFeature::ProcessCaptureRequest()
 	}
 	ScreenshotBurst::Taker::Step(*this, take);
 	if (take) {
-		// Hotkeys and the button are handled after the UI draws, so the pre-UI snapshot needs a one-frame wait.
-		// Scripted captures (RequestCapture) keep the frame they were asked for.
-		if (!IsFlatHdrScreenshotCapture() && captureOutputPath.empty() && !ScreenshotPasses::Get().HasFreshCleanScene() && !captureDeferred && !captureWaiting) {
+		// Hotkeys and the button are handled after the UI draws, so the scene without it comes with a later frame: in SDR once the
+		// revision that makes its texture is adopted, with HDR and the menu open with the next composite. A frame that then has none,
+		// such as the main menu's, is shot as it is. Scripted captures (RequestCapture) keep the frame they were asked for.
+		auto& passes = ScreenshotPasses::Get();
+		bool defer = false;
+		if (captureOutputPath.empty() && !captureWaiting && passes.IsActive()) {
+			if (IsFlatHdrScreenshotCapture())
+				defer = Menu::GetSingleton()->IsOpen() && !captureDeferred && !HDRDisplayPasses::Get().CleanOutputThisFrame();
+			else
+				defer = !passes.HasFreshCleanScene() && (!captureDeferred || !passes.CleanSceneReady());
+		}
+		if (defer) {
 			captureDeferred = true;
 		} else {
 			captureDeferred = false;
@@ -614,6 +621,7 @@ void ScreenshotFeature::ProcessCaptureRequest()
 	}
 	// The render graph's readbacks: finished ones go to the screenshot lane.
 	ScreenshotPasses::Get().Poll();
+	ScreenshotPasses::Get().WantCleanScene(previewVisible || UserCapturePending());
 }
 
 void ScreenshotFeature::EnqueueScreenshot(PendingScreenshot&& screenshot)
