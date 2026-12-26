@@ -545,7 +545,6 @@ namespace RenderGraph::Engine::Native
 			// never waits on anything.
 			std::mutex presentationLock;
 			PresentationState adoptedPresentation{};
-			std::function<void()> leaving;          // under presentationLock
 			PresentationState framePresentation{};  // render owner
 			// Whether the output took HDR10 when the swap chain was last made, for a presentation taken before it is replaced.
 			std::atomic<bool> hdr10Supported = false;
@@ -908,7 +907,6 @@ namespace RenderGraph::Engine::Native
 		DXGI_FORMAT BackBufferFormat(DXGI_FORMAT a_format);
 		HRESULT SwapChainPresent(UINT a_syncInterval, UINT a_flags);
 		HRESULT SwapChainGetBuffer(UINT a_buffer, REFIID a_riid, void** a_out);
-		void RunPresentationLeaving();
 		HRESULT SwapChainResizeBuffers(UINT a_count, UINT a_width, UINT a_height, DXGI_FORMAT a_format, UINT);
 		HRESULT SwapChainGetDesc(DXGI_SWAP_CHAIN_DESC* a_out);
 		HRESULT SwapChainGetContainingOutput(IDXGIOutput** a_out);

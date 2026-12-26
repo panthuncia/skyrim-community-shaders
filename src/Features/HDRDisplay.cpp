@@ -22,7 +22,7 @@
 #include "ShaderCache.h"
 #include "State.h"
 #include "Upscaling.h"
-#include "Upscaling/FramePresenter.h"
+#include "Upscaling/NativePresenter.h"
 #include "Upscaling/PresentationRevision.h"
 #include "Util.h"
 #include "Utils/NativeHooks.h"
@@ -265,7 +265,7 @@ void HDRDisplay::DiagnoseHostHdr()
 		return;
 	hostSnap = wine.snap;
 	hostWaylandSocket = wine.waylandSocket;
-	const auto hdr10 = FrameGen::ActivePresenter().OutputTakesHdr10();
+	const auto hdr10 = FrameGen::NativePresenter::Get().OutputTakesHdr10();
 	if (hdr10.value_or(false))
 		hostHdr = HostHdr::kOutputTakesHdr10;
 	else if (wine.gamescope)
@@ -1326,6 +1326,4 @@ void HDRDisplay::UpdateSwapChainColorSpace() const
 	// The output's HDR state can change under us (the user toggling Windows HDR, or the swap
 	// chain moving to another monitor), so the cached luminance is read again here.
 	RefreshDisplayLuminance();
-
-	FrameGen::ActivePresenter().SetColorSpace(IsHDREnabledForFrame());
 }

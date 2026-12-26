@@ -47,34 +47,6 @@ namespace
 		}
 		return true;
 	}
-
-	// Runs between the swap chain's destruction and creation.
-	bool SwapchainTornDown(std::optional<FrameGen::Method> a_madeFor)
-	{
-		// Per-swapchain options are invalid after teardown.
-		g_sl.dlssgModeCached = false;
-		g_sl.dlssgModeOn = false;
-
-		g_sl.dlssgCloneTagsPrimed.store(false, std::memory_order_release);
-
-		if (g_fsrfgCurrentlyLoaded.load(std::memory_order_acquire)) {
-			if (g_sl.slFSRFrameGenerationCompleteSwapchainTeardown) {
-				bool teardownComplete = false;
-				const bool releaseFeatureContext = !g_fsrfgDesiredLoaded.load(std::memory_order_acquire);
-				teardownComplete = g_sl.slFSRFrameGenerationCompleteSwapchainTeardown(releaseFeatureContext);
-				if (!teardownComplete)
-					return false;
-			} else {
-				g_fsrfgCurrentlyLoaded.store(false, std::memory_order_release);
-			}
-		}
-
-		const bool dlssgReconciled = ReconcileFgFeatureLoad(
-			sl::kFeatureDLSS_G, g_dlssgDesiredLoaded, g_dlssgCurrentlyLoaded, a_madeFor.value_or(FrameGen::Method::kDLSSG) == FrameGen::Method::kDLSSG);
-		const bool fsrfgReconciled = ReconcileFgFeatureLoad(
-			sl::kFeatureFSR_G, g_fsrfgDesiredLoaded, g_fsrfgCurrentlyLoaded, a_madeFor.value_or(FrameGen::Method::kFSR) == FrameGen::Method::kFSR);
-		return dlssgReconciled && fsrfgReconciled;
-	}
 }
 
 void Streamline::CaptureDLSSGPresentState()
@@ -274,8 +246,10 @@ static sl::Result cs_RecordDLSSGInputs(uint32_t a_renderWidth, uint32_t a_render
 		return sl::Result::eOk;
 	static uint32_t s_queuedFrame = UINT32_MAX;
 	const uint32_t frame = g_sl.renderFrameId.load(std::memory_order_acquire);
-	if (s_queuedFrame == frame)
+	if (s_queuedFrame == frame) {
+		*a_queued = true;
 		return sl::Result::eOk;
+	}
 	const sl::ViewportHandle viewport = g_sl.viewport;
 
 	const bool d3d12 = RenderGraph::Backend::IsD3D12();
@@ -692,9 +666,31 @@ bool Streamline::EnsureDLSSGPresentTag()
 	return hadRealTags;
 }
 
-bool Streamline::CompleteSwapchainTeardown(std::optional<FrameGen::Method> a_madeFor)
+bool Streamline::CompleteSwapchainTeardown(FrameGen::Method a_madeFor)
 {
-	return SwapchainTornDown(a_madeFor);
+	// Per-swapchain options are invalid after teardown.
+	g_sl.dlssgModeCached = false;
+	g_sl.dlssgModeOn = false;
+
+	g_sl.dlssgCloneTagsPrimed.store(false, std::memory_order_release);
+
+	if (g_fsrfgCurrentlyLoaded.load(std::memory_order_acquire)) {
+		if (g_sl.slFSRFrameGenerationCompleteSwapchainTeardown) {
+			bool teardownComplete = false;
+			const bool releaseFeatureContext = !g_fsrfgDesiredLoaded.load(std::memory_order_acquire);
+			teardownComplete = g_sl.slFSRFrameGenerationCompleteSwapchainTeardown(releaseFeatureContext);
+			if (!teardownComplete)
+				return false;
+		} else {
+			g_fsrfgCurrentlyLoaded.store(false, std::memory_order_release);
+		}
+	}
+
+	const bool dlssgReconciled = ReconcileFgFeatureLoad(
+		sl::kFeatureDLSS_G, g_dlssgDesiredLoaded, g_dlssgCurrentlyLoaded, a_madeFor == FrameGen::Method::kDLSSG);
+	const bool fsrfgReconciled = ReconcileFgFeatureLoad(
+		sl::kFeatureFSR_G, g_fsrfgDesiredLoaded, g_fsrfgCurrentlyLoaded, a_madeFor == FrameGen::Method::kFSR);
+	return dlssgReconciled && fsrfgReconciled;
 }
 
 void Streamline::TurnDLSSGOffBeforeSwapchainChange()

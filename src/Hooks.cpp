@@ -67,7 +67,7 @@
 #include "Features/Skin.h"
 #include "Features/SkySync.h"
 #include "Features/Upscaling.h"
-#include "Features/Upscaling/FramePresenter.h"
+#include "Features/Upscaling/NativePresenter.h"
 #include "Features/Upscaling/Streamline.h"
 #include "RenderGraph/FrameAnchors.h"
 #include "RenderGraph/RenderGraphRuntime.h"
@@ -447,7 +447,7 @@ struct IDXGISwapChain_Present
 		// The frame's end, once a frame, after the UI stage's commit (in the present below; after the chain when it did not present): what
 		// DCLF does before the present (its features' Reset, EndFrame, runs after it), then the render graph's service point
 		// (RenderGraphRuntime::ServiceFrameEnd).
-		auto& presenter = FrameGen::ActivePresenter();
+		auto& presenter = FrameGen::NativePresenter::Get();
 		bool frameEndQueued = false;
 		const auto queueFrameEnd = [&] {
 			if (std::exchange(frameEndQueued, true))

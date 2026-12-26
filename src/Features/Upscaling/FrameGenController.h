@@ -9,13 +9,6 @@
 // load changes are applied together while the presenter's swap chain is torn down.
 namespace FrameGen
 {
-	enum class FSRDeliveryState : int
-	{
-		kNever = -1,
-		kTornDown = 0,
-		kDelivered = 1
-	};
-
 	class Controller
 	{
 	public:
@@ -71,8 +64,8 @@ namespace FrameGen
 
 		bool dlssgModeOn = false;
 
-		// kNever until sl.fsr_g accepts its first state update.
-		FSRDeliveryState fsrDelivered = FSRDeliveryState::kNever;
+		// sl.fsr_g accepted being switched on.
+		bool fsrDelivered = false;
 		uint32_t fsrDebugSigDelivered = 0;
 		bool fsrHDRDelivered = false;
 		uint32_t phaseCompletionRetries = 0;

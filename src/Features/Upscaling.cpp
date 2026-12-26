@@ -21,7 +21,7 @@
 #include "State.h"
 #include "Testing/Providers/Providers.h"
 #include "Upscaling/FrameGenController.h"
-#include "Upscaling/FramePresenter.h"
+#include "Upscaling/NativePresenter.h"
 #include "Upscaling/PresentationRevision.h"
 #include "Upscaling/Streamline.h"
 #include "Upscaling/UpscalingPasses.h"
@@ -619,14 +619,14 @@ uint Upscaling::FrameQualityMode() const
 
 bool Upscaling::IsFrameGenerationActive() const
 {
-	return IsFrameGenerationSelected() && FrameGen::ActivePresenter().Surface().ready;
+	return IsFrameGenerationSelected() && FrameGen::NativePresenter::Get().Surface().ready;
 }
 
 bool Upscaling::IsFrameGenerationSelected() const
 {
 	if (!loaded || !settings.frameGeneration)
 		return false;
-	if (!FrameGen::ActivePresenter().Available())
+	if (!FrameGen::NativePresenter::Get().Available())
 		return false;
 	auto fgMethod = GetFrameGenMethod();
 	if (fgMethod == FrameGenMethod::kDLSSG)
@@ -643,7 +643,7 @@ void Upscaling::BeginRenderFrame()
 
 	// The presenter's committed format, for the hudless texture. Written every frame, so only a change is an event. Unknown means
 	// no format is committed yet (at startup, and during a colour space change), so the last one stays.
-	if (const auto surface = FrameGen::ActivePresenter().Surface(); surface.format != rhi::Format::Unknown) {
+	if (const auto surface = FrameGen::NativePresenter::Get().Surface(); surface.format != rhi::Format::Unknown) {
 		DXGI_FORMAT format = DXGI_FORMAT_UNKNOWN;
 		if (surface.format == rhi::Format::R8G8B8A8_UNorm)
 			format = DXGI_FORMAT_R8G8B8A8_UNORM;
@@ -800,8 +800,6 @@ void Upscaling::SetupResources()
 	Streamline::GetSingleton()->SetNativeDevice(onVulkan ? static_cast<void*>(vulkan.instance) : nullptr,
 		onVulkan ? reinterpret_cast<void*>(vulkan.getInstanceProcAddr) : nullptr, onVulkan ? static_cast<void*>(vulkan.physicalDevice) : nullptr,
 		RenderGraph::Engine::Native::AdapterLuid());
-	// Frame generation's plugins load and unload between a replacement's destroy and create.
-	FrameGen::ActivePresenter().SetTornDown(&Streamline::CompleteSwapchainTeardown);
 	hardwareKnown = true;
 	ApplyHardwareDefaults();
 }
@@ -1038,10 +1036,7 @@ void Upscaling::AroundEndOfFrame(const std::function<void()>& a_effects)
 
 	if (windowUsable && upscaling.IsFrameGenerationActive()) {
 		const auto fgMethod = upscaling.GetFrameGenMethod();
-		const bool presenterReady = FrameGen::ActivePresenter().Surface().ready;
-		const bool fsrReady = fgMethod != FrameGenMethod::kFSR ||
-		                      FrameGen::Controller::GetSingleton()->IsFSRPresenterReady();
-		if (presenterReady && fsrReady)
+		if (fgMethod != FrameGenMethod::kFSR || FrameGen::Controller::GetSingleton()->IsFSRPresenterReady())
 			upscaling.PrepareFrameGeneration(upscaling.CaptureHudlessColor());
 		else
 			Streamline::NoteFrameGenSkip("the presenter is not ready");

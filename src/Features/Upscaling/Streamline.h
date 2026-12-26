@@ -4,7 +4,6 @@
 
 #include <cstdint>
 #include <d3d11.h>
-#include <optional>
 #include <string>
 #include <vector>
 
@@ -202,11 +201,11 @@ public:
 	static void NoteFrameGenSkip(const char* a_reason);
 
 	/**
-	 * @brief The presenter's torn-down step, between the swap chain's destruction and creation: FFX's swap chain teardown and
-	 * the frame generation features' load changes, which Streamline allows only while no swap chain exists. A feature loads only for
-	 * a swap chain made for its method, a_madeFor. Without a_madeFor, every wanted load runs.
+	 * @brief Runs between a swap chain's destruction and the next one's creation: FFX's swap chain teardown and the frame
+	 * generation features' load changes, which Streamline allows only while no swap chain exists. A feature loads only for a swap
+	 * chain made for its method, a_madeFor.
 	 */
-	static bool CompleteSwapchainTeardown(std::optional<FrameGen::Method> a_madeFor);
+	static bool CompleteSwapchainTeardown(FrameGen::Method a_madeFor);
 
 private:
 	Streamline() = default;

@@ -1,6 +1,6 @@
 #include "Features/Upscaling/PresentationRevision.h"
 
-#include "Features/Upscaling/FramePresenter.h"
+#include "Features/Upscaling/NativePresenter.h"
 #include "RenderGraph/Frame/Revision.h"
 #include "RenderGraph/Frame/Variables.h"
 
@@ -32,7 +32,6 @@ namespace FrameGen::PresentationRevision
 			// Render thread. What the presenter was last asked for, as the variable has it, and the presenter's serial for it.
 			PresentationConfig asked{};
 			std::uint64_t askedSerial = 0;
-			std::uint32_t askedRequest = 0;  // without revisions
 			// Render thread. The presentation the revision in preparation switches to inside its adoption point (Presenter::Prepare).
 			std::optional<PresentationConfig> switchAtAdoption;
 		};
@@ -61,15 +60,12 @@ namespace FrameGen::PresentationRevision
 			const auto wanted = Vars::Lane::ValueIn(a_values, Vars::PresentationConfig());
 			auto& requests = Requests();
 			requests.switchAtAdoption.reset();
-			auto& presenter = ActivePresenter();
 			PresentationChange change;
 			// A superseded revision's replacement serves the revision that replaces it. Serial 0 there is the swap chain made at startup.
 			if (wanted == requests.asked) {
 				change.serial = requests.askedSerial;
 			} else {
-				change = presenter.Prepare(wanted, requests.asked, TakeReasons().c_str());
-				if (!change.atAdoption && !change.serial)
-					stl::report_and_fail(std::format("Community Shaders: the presenter asked no replacement for {}", wanted));
+				change = NativePresenter::Get().Prepare(wanted, requests.asked, TakeReasons().c_str());
 			}
 			if (change.atAdoption) {
 				// No work before the adoption. The adoption listener asks for it, so the change lands after the old revision's
@@ -83,10 +79,10 @@ namespace FrameGen::PresentationRevision
 			Revision::InputWait wait;
 			wait.what = std::format("the swap chain for {} (presenter request {})", wanted, change.serial);
 			wait.poll = [serial = change.serial](std::string&) {
-				return ActivePresenter().AdoptedSerial() >= serial ? Revision::InputState::Ready : Revision::InputState::Pending;
+				return NativePresenter::Get().AdoptedSerial() >= serial ? Revision::InputState::Ready : Revision::InputState::Pending;
 			};
 			// The frame presents into the swap chain made for the revision it runs.
-			wait.adopt = [wanted, change] { ActivePresenter().Adopt(wanted, change); };
+			wait.adopt = [wanted, change] { NativePresenter::Get().Adopt(wanted, change); };
 			logger::info("[FrameGen] frame revision {} waits for {}", a_revision, wait.what);
 			return wait;
 		}
@@ -104,7 +100,7 @@ namespace FrameGen::PresentationRevision
 							return;
 						state.switchAtAdoption.reset();
 						(void)TakeReasons();
-						auto& presenter = ActivePresenter();
+						auto& presenter = NativePresenter::Get();
 						presenter.Adopt(a_now, PresentationChange{ .atAdoption = true });
 						state.asked = a_now;
 						state.askedSerial = presenter.RequestedSerial();
@@ -127,20 +123,6 @@ namespace FrameGen::PresentationRevision
 			Vars::Set(Vars::PresentationConfig(), next, a_reason);
 		}
 		logger::info("[FrameGen] presentation request {} ({}): {}", next.request, a_reason, std::format("{}", next));
-		if (!requests.revisions) {
-			// Without revisions the presenter replaces the swap chain at once, in the frame's colour space.
-			auto config = next;
-			config.hdr = Vars::Adopted(Vars::HdrEnabled());
-			auto& presenter = ActivePresenter();
-			{
-				const std::lock_guard lock(requests.writeMutex);
-				requests.reasons.clear();
-			}
-			presenter.RequestConfig(config, std::string(a_reason).c_str());
-			requests.asked = next;
-			requests.askedSerial = presenter.RequestedSerial();
-			requests.askedRequest = next.request;
-		}
 		return next.request;
 	}
 
@@ -158,10 +140,7 @@ namespace FrameGen::PresentationRevision
 
 	bool Has(std::uint32_t a_request)
 	{
-		auto& requests = Requests();
-		if (requests.revisions)
-			return Vars::Adopted(Vars::PresentationConfig()).request >= a_request;
-		return a_request <= requests.askedRequest && ActivePresenter().AdoptedSerial() >= requests.askedSerial;
+		return Vars::Adopted(Vars::PresentationConfig()).request >= a_request;
 	}
 
 	bool Pending()
