@@ -210,6 +210,7 @@ namespace
 		ImportWaits::Swap([] { return true; });
 		Check(ImportWaits::In() && ImportWaits::LastReport().imports > 0, "the imports are swapped");
 		const HANDLE never = ::CreateEventW(nullptr, FALSE, FALSE, nullptr);
+		const HANDLE taken = ::CreateEventW(nullptr, TRUE, FALSE, nullptr);
 		WaitHere(never, 2);  // before the recording: no row
 
 		std::atomic<bool> go{ false }, holds{ false }, late{ false };
@@ -242,7 +243,7 @@ namespace
 		EngineTrace::Start({ .main = ::GetCurrentThreadId() });
 		straggler = std::thread([&] {
 			const EngineTrace::RunScope run;
-			WaitHere(never, 60);  // still inside the wrapper when the recording and the swap end
+			WaitHere(taken, INFINITE);  // still inside the wrapper when the recording and the swap end
 			late = true;
 		});
 		EngineTrace::UpdateEnds(1);
@@ -265,7 +266,9 @@ namespace
 			std::mutex mutex;  // a free lock is no wait
 			for (int i = 0; i < 1000; ++i)
 				const std::scoped_lock lock(mutex);
-			for (const auto start = EngineTrace::Now(); Ms(EngineTrace::Now() - start) < 2.0;)
+			// On a busy machine a single call can take the whole 2 ms.
+			int calls = 0;
+			for (const auto start = EngineTrace::Now(); Ms(EngineTrace::Now() - start) < 2.0 || calls < 10; ++calls)
 				::SwitchToThread();
 		}
 		EngineTrace::UpdateEnds(2);
@@ -275,6 +278,7 @@ namespace
 		Check(!ImportWaits::In() && ImportWaits::LastReport().left == 0, "the imports are put back");
 		const auto rows = EngineTrace::Take();
 		Check(!late, "a thread is still inside its wait when the rows are taken");
+		::SetEvent(taken);
 		straggler.join();
 		Check(late, "and comes out of it after them");
 
