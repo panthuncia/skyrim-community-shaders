@@ -1843,6 +1843,12 @@ namespace SIE
 		{
 			std::scoped_lock lock(compilationMutex);
 
+			// A task taken before a Clear() is no longer in progress, and the counters no longer have it. Its stages may come from
+			// the source or defines the clear was for, so it stays eligible for the next request.
+			if (!tasksInProgress.erase(task))
+				return;
+			processedTasks.insert(task);
+
 			// Update task counters
 			if (compiled) {
 				logger::debug("Compiling Task succeeded: {}", key);
@@ -1883,11 +1889,6 @@ namespace SIE
 				totalSnapshot = totalTasks.load(std::memory_order_relaxed);
 #endif
 			}
-
-			// Update task tracking. A task taken before a Clear() is no longer in progress: its stages may come from the
-			// source or defines the clear was for, so it stays eligible for the next request.
-			if (tasksInProgress.erase(task))
-				processedTasks.insert(task);
 		}
 
 		// Every failure the player sees counted has a line here, also one no compile error explains.
