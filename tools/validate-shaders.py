@@ -7,7 +7,7 @@
   .github/configs/feature-shader-variants.json. Each is built with no global defines, with Linear Lighting, and with Linear Lighting plus
   ACEScg (LinearLighting::GetCommonShaderDefines).
 
-DXC validates what it builds. With tools/shader-check built, --shader-check also looks for SPIR-V that a GPU driver compiles wrongly.
+DXC validates what it builds. With tools/shader-check built, it also looks for SPIR-V that a GPU driver compiles wrongly.
 Exit code 0 when every build passes.
 
 Usage:
@@ -49,8 +49,11 @@ SCENE_SHIFTS = ["-fvk-b-shift", "0", "0", "-fvk-t-shift", "200", "0", "-fvk-s-sh
 PASS = ["CS_ORG_BINDLESS=1"]
 PASS_SHADERS = {"Sky.hlsl", "BloodSplatter.hlsl"}
 SCENE_SHADERS = {"Lighting.hlsl", "Effect.hlsl", "Water.hlsl", "RunGrass.hlsl", "DistantTree.hlsl", "Utility.hlsl", "Particle.hlsl"}
-# Every draw of these reads its rows itself.
+# Plain indirect draws read their rows themselves. Every draw of the first set is one; the second set is also drawn device generated.
+# So are Lighting.hlsl and Effect.hlsl, but that form only compiles after the game rewrites their source (PulledSource.cpp).
+PULLED = [*SCENE, "DCLF_PULLED=1"]
 PULLED_SHADERS = {"RunGrass.hlsl", "DistantTree.hlsl"}
+BOTH_FORMS_SHADERS = {"Water.hlsl", "Particle.hlsl"}
 
 SUFFIX_STAGES = [(".cs.hlsl", "cs"), ("CS.hlsl", "cs"), (".ps.hlsl", "ps"), ("PS.hlsl", "ps"), (".vs.hlsl", "vs"), ("VS.hlsl", "vs")]
 
@@ -74,15 +77,30 @@ def assemble_from_source(target):
         shutil.copytree(folder, target, dirs_exist_ok=True)
 
 
-def game_form(shader, stage, defines):
-    """The defines the renderer adds to a variant, and whether they are the scene renderer's."""
+def utility_forms(defines):
+    """Utility.hlsl's masks and local map are render graph passes, and the menu scenes draw depth and shadow maps in one too."""
+    pass_form, scene_form = (PASS, False), (PULLED, True)
+    if any(define.startswith("RENDER_SHADOWMASK") for define in defines):
+        return [pass_form] if "RENDER_DEPTH" in defines else []
+    if defines.keys() & {"RENDER_BASE_TEXTURE", "LOCALMAP_FOGOFWAR"}:
+        return [pass_form]
+    return [scene_form, pass_form] if defines.keys() & {"RENDER_DEPTH", "RENDER_SHADOWMAP", "RENDER_SHADOWMAP_PB"} else [scene_form]
+
+
+def game_forms(shader, stage, defines):
+    """The define sets the renderer adds to a variant, each with whether it is the scene renderer's."""
     if shader in PASS_SHADERS or (shader == "Particle.hlsl" and "ENVCUBE" in defines):
-        return PASS, False
+        return [(PASS, False)]
     if shader not in SCENE_SHADERS:
         sys.exit(f"{shader} is in {' or '.join(path.name for path in GAME_CONFIGS)}, but this tool does not know how the renderer builds it")
+    if shader == "Utility.hlsl":
+        return utility_forms(defines)
     if shader in PULLED_SHADERS:
-        return [*SCENE, "DCLF_PULLED=1"], True
-    return (SCENE + ["DCLF_PULLED_VERTICES=1"] if stage == "vs" and shader != "Utility.hlsl" else SCENE), True
+        return [(PULLED, True)]
+    forms = [(SCENE + ["DCLF_PULLED_VERTICES=1"] if stage == "vs" else SCENE, True)]
+    if shader in BOTH_FORMS_SHADERS:
+        forms.append(([*PULLED, "DCLF_PULLED_ROWS=1"], True))
+    return forms
 
 
 def game_builds(config):
@@ -92,8 +110,8 @@ def game_builds(config):
             stage = GAME_STAGES[stage_define]
             for entry in stage_config["entries"]:
                 defines = dict.fromkeys([stage_define, *stage_config.get("common_defines", []), *entry.get("defines", [])])
-                form, scene = game_form(shader["file"], stage, defines)
-                yield Build(shader["file"], stage, "main", (*defines, *form), "2018", scene, entry["entry"])
+                for form, scene in game_forms(shader["file"], stage, defines):
+                    yield Build(shader["file"], stage, "main", (*defines, *form), "2018", scene, entry["entry"])
 
 
 def stage_of(shader):
@@ -196,7 +214,7 @@ def main():
     parser.add_argument("--shader-dir", type=Path, default=ROOT / "build/ALL/aio/Shaders")
     parser.add_argument("--from-source", action="store_true", help="assemble package/ and features/ shaders into a temporary folder")
     parser.add_argument("--dxc", help="dxc.exe (default: the Vulkan SDK's)")
-    parser.add_argument("--shader-check", help="shader-check.exe (tools/shader-check/CMakeLists.txt); left out, driver hazards are not checked")
+    parser.add_argument("--shader-check", help="shader-check.exe (default: build/shader-check, when built; see tools/shader-check/CMakeLists.txt)")
     parser.add_argument("--format", choices=FORMATS, action="append", help="default: both")
     parser.add_argument("--filter", metavar="REGEX", help="only the builds whose '<shader>: <variant>' matches")
     parser.add_argument("--every", type=int, default=1, metavar="N", help="only every Nth build, for a quick look")
@@ -208,7 +226,7 @@ def main():
     if set(sets) - {"game", "features"}:
         parser.error("a set is game or features")
 
-    tools = {"dxc": dual_target.find_dxc(args.dxc), "spirv": dual_target.spirv_flags(), "shader_check": Path(args.shader_check) if args.shader_check else None}
+    tools = {"dxc": dual_target.find_dxc(args.dxc), "spirv": dual_target.spirv_flags(), "shader_check": dual_target.find_shader_check(args.shader_check)}
     with tempfile.TemporaryDirectory() as temp:
         shader_dir, output_dir = args.shader_dir, Path(temp, "out")
         output_dir.mkdir()
@@ -253,6 +271,8 @@ def main():
     for shader in unlisted:
         print(f"UNLISTED {shader}: C++ names it, but its name gives no stage. Add its entries to {FEATURE_CONFIG.name}")
     print(f"{len(tasks)} compiles of {len({build.shader for build in builds})} shaders, {failed.total()} failed")
+    if not tools["shader_check"]:
+        print("driver hazards: NOT CHECKED, build/shader-check/shader-check.exe is not built (tools/shader-check/CMakeLists.txt)")
     return 1 if failed or unlisted else 0
 
 
