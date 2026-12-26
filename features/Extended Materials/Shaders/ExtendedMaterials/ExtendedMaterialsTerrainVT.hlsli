@@ -29,10 +29,9 @@ ORG_HEADER_SRV(Texture2DArray<float4>, TerrainVTPool, 32)
 ORG_HEADER_SRV(Texture2D<float4>, TerrainVTAlbedo, 57)
 ORG_HEADER_SRV(Texture2D<float>, TerrainVTHeight, 68)
 #if defined(DCLF_BINDLESS)
-// Drawcall Limit Fix's draws take their samplers from the material, which gives no s7. Any linear sampler filters the pool
-// the same: PoolGradients caps the footprint at EM_VT_MAX_ANISO texels, inside the tile's border, so neither the sampler's
-// anisotropy nor its address mode reaches another tile. Every Lighting material gives s0.
-#	define TerrainVTSampler SampColorSampler
+// Drawcall Limit Fix's draws take their samplers from the material row, whose s7 is the terrain's anisotropic sampler. MipLevel
+// counts on EM_VT_MAX_ANISO taps, which s0 does not give on distant land. Lighting.hlsl declares it, for its source rewrite.
+#	define TerrainVTSampler SampTerrainVTSampler
 #else
 ORG_HEADER_SAMPLER(SamplerState, TerrainVTSampler, 7)
 #endif

@@ -20,6 +20,8 @@ namespace SceneRenderer
 	inline constexpr std::uint32_t kLightingVSVariables = 17;
 	inline constexpr std::uint32_t kLightingPSVariables = 51;
 	inline constexpr std::uint32_t kPixelTextureSlots = 16;
+	// The sampler every Lighting material row has for the terrain virtual texture. No Lighting material samples with it.
+	inline constexpr std::uint32_t kTerrainVTSamplerSlot = 7;
 
 	// A material contributor's own textures go to MaterialRecord::featureTextures, by the slot Core assigned them.
 	static_assert(Extensions::kFeatureTextureSlots <= 32);  // one bit each in the build's row state

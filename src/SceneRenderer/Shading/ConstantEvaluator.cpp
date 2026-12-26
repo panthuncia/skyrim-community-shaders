@@ -126,6 +126,7 @@ namespace SceneRenderer
 		// Sampler filter modes: diffuse and normal always, then per technique.
 		const std::uint32_t technique = (SetupTechniqueDescriptor(a_passDescriptor) >> 24) & 0x3f;
 		a_out.filterModes[0] = a_out.filterModes[1] = kAnisotropic;
+		a_out.filterModes[kTerrainVTSamplerSlot] = kAnisotropic;
 		switch (technique) {
 		case 1:  // Envmap (and 0x10, not drawn): cube map and its mask
 			a_out.filterModes[4] = a_out.filterModes[5] = kAnisotropic;
