@@ -313,7 +313,7 @@ namespace SceneRenderer::Direct
 			return a_root < a_frame.rootWords.size() ? a_frame.rootWords[a_root] : 0u;
 		}
 
-		/** @brief Only a positive radius grows by the margin. The test culls a zero radius, and a negative one is unknown. */
+		/** @brief Only a positive radius grows by the margin. The test culls a zero radius, and a negative one drops the lane before it. */
 		float PortalRadius(float a_radius, float a_margin)
 		{
 			return a_radius > 0.0f ? a_radius + a_margin : a_radius;

@@ -1,4 +1,4 @@
-// GeometryPort.h's SetupGeometry port: the render thread's PipelineFrame sample and the pure block writers.
+// GeometryPort.h's SetupGeometry port: the game half's PipelineFrame sample and the pure block writers.
 
 #include "SceneRenderer/Shading/GeometryPort.h"
 #include "Snapshot/EngineReads.h"

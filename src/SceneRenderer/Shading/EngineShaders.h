@@ -5,8 +5,9 @@
 namespace SceneRenderer
 {
 	/**
-	 * @brief The engine's BSLightingShader instance (0x14338ca00) DCLF's programs come from, as captured at a frame's start. Null before the engine makes it.
-	 * Set once on the render thread before the frame's inputs are posted, so the scene lane only reads what was set before it.
+	 * @brief The engine's BSLightingShader instance (0x14338ca00) DCLF's programs come from, as the game half captured it. Null before the engine
+	 * makes it.
+	 * Set on the game thread before the frame's inputs are posted, so the scene lane only reads what was set before it.
 	 */
 	class EngineShaders
 	{

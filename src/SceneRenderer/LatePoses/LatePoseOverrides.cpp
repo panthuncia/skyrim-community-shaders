@@ -31,7 +31,7 @@ namespace SceneRenderer::LatePoses
 		constexpr std::size_t kMaxHidden = std::numeric_limits<std::uint16_t>::max();
 		using BoneEntry = RE::BSFlattenedBoneTree::BoneEntry;
 
-		// One search's result, holding the engine objects it names. Released on the render thread when replaced.
+		// One search's result, holding the engine objects it names. The engine lane releases a replaced one.
 		struct Search
 		{
 			// Per hidden bone: the node holding it, its world transform, and its world scale as found.
@@ -54,7 +54,7 @@ namespace SceneRenderer::LatePoses
 			bool Empty() const { return nodes.empty(); }
 		};
 
-		// Render thread.
+		// The game half's.
 		struct State
 		{
 			std::uint64_t frame = 0;      // PrepareFrame's count
@@ -271,8 +271,7 @@ namespace SceneRenderer::LatePoses
 		auto& s = S();
 		const std::uint64_t previous = s.frame++;
 		s.planned = false;
-		// Release the last plan's objects. Its producer is done, because the frame before presented after it. Their last references run
-		// the engine's destructors, so they go through the engine lane.
+		// Release the last plan's objects. Their last references run the engine's destructors, so they go through the engine lane.
 		const auto release = [](Search& a_search) {
 			if (!a_search.nodes.empty() || !a_search.skins.empty() || !a_search.rigid.empty())
 				SceneRenderer::EngineReleases::PushOwner(std::make_shared<Search>(std::exchange(a_search, {})));

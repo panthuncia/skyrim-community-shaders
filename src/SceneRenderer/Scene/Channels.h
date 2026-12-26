@@ -1,7 +1,7 @@
 #pragma once
 
-// The scene's channels: every message between the render thread (Scene::FrameView) and the coordinator's passes.
-// Each is lock-free with one producer side and one consumer side. Neither thread reads the other's state, only what was sent here.
+// The scene's channels: every message between the frame (Scene::FrameView) and the coordinator's passes.
+// Each is lock-free with one producer side and one consumer side. Neither side reads the other's state, only what was sent here.
 
 #include <array>
 #include <atomic>
@@ -36,7 +36,7 @@ namespace SceneRenderer
 namespace SceneRenderer::Scene
 {
 	/**
-	 * @brief What a scene pass takes of the frame, posted latest-wins by the render thread. The post wakes the pump.
+	 * @brief What a scene pass takes of the frame, posted latest-wins by the game half. The post wakes the pump.
 	 * A pass reads only what it took, and keeps the last one while nothing newer is posted.
 	 */
 	struct FrameInputs
@@ -57,7 +57,7 @@ namespace SceneRenderer::Scene
 	};
 
 	/**
-	 * @brief The category nodes and portal roots as the render thread found them, since the scene work reads no TES, cell or portal graph.
+	 * @brief The category nodes and portal roots as the game half found them, since the scene work reads no TES, cell or portal graph.
 	 * Immutable, and holds every node it names. Remade after a detach too, since a detach can take a category node before the signature sees the cell go.
 	 */
 	struct CategoryCapture
@@ -95,10 +95,10 @@ namespace SceneRenderer::Scene
 		GeometryConstants constants{};
 	};
 
-	/** @brief The switches the render thread brings up to date at frame start if their selection is not current (Coordinator::ListSwitchCatchUps). */
+	/** @brief The switches the game half brings up to date if their selection is not current (Coordinator::ListSwitchCatchUps). */
 	using SwitchCatchUp = std::vector<RE::NiPointer<RE::NiAVObject>>;
 
-	/** @brief An attach whose ancestor `missing` came into the world by no attach a hook saw: the render thread takes that one again. */
+	/** @brief An attach whose ancestor `missing` came into the world by no attach a hook saw: the game half takes that one again. */
 	struct AttachRetake
 	{
 		RE::NiPointer<RE::NiAVObject> root;
@@ -121,7 +121,7 @@ namespace SceneRenderer::Scene
 			return channels;
 		}
 
-		// Render thread -> coordinator.
+		// Frame -> coordinator.
 		::RenderGraph::Frame::LatestSlot<FrameInputs, ::RenderGraph::Frame::WholeValue> frameInputs;
 		::RenderGraph::Frame::LatestSlot<std::shared_ptr<const CategoryCapture>, ::RenderGraph::Frame::WholeValue> categoryPosted;
 		::RenderGraph::Frame::LatestSlot<GeometryPort::PipelineFrame, ::RenderGraph::Frame::WholeValue> pipelineFramePosted;
@@ -135,12 +135,12 @@ namespace SceneRenderer::Scene
 		std::atomic<bool> loadingSeen{ false };
 		Retired<ScenePublication> retiredPublications;
 
-		// Coordinator -> render thread.
+		// Coordinator -> frame.
 		org::async::PublicationLog<PublicationDeltas> publicationLog;  // every publication's deltas, walked by the frame's start
 		RenderGraph::Frame::EventQueue<std::shared_ptr<SwitchCatchUp>, 64> switchCatchUps;
 		RenderGraph::Frame::EventQueue<AttachRetake, 64> attachRetakes;
 		std::atomic<bool> worldCatchUpWanted{ false };  // a load began: the next catch-up lists every switch in the world
-		// Tells the render thread which category captures it may let go of.
+		// Tells the game half which category captures it may let go of.
 		std::atomic<std::uint64_t> categoryAppliedGeneration{ 0 };
 		// The newest capture whose pins the coordinator is done with.
 		std::atomic<std::uint64_t> categoryPinsReleased{ 0 };

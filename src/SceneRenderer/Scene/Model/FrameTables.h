@@ -12,7 +12,7 @@ namespace SceneRenderer
 	/**
 	 * @brief The per-frame engine values the frame evaluates, kept out of the tables because the frame owns these and the coordinator
 	 * owns the tables. Indexed by the tables' slots.
-	 * The render thread writes them, and the builds kicked after its writes read them.
+	 * Render thread only.
 	 */
 	struct FrameTables
 	{

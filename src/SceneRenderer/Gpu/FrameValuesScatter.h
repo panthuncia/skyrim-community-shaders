@@ -75,8 +75,8 @@ namespace SceneRenderer::FrameValuesScatter
 
 	/**
 	 * @brief The largest staging region the scatter takes: a staging area larger than this is split in regions of this size. On
-	 * D3D12 an arena chunk this size or larger is a committed buffer of its own, which the render thread releases in the free slices
-	 * at about 0.3-0.55 ms a MB; a 4 MB one fits a frame's slack where the 8-39 MB regions of one piece took 2-11 ms. Smaller chunks
+	 * D3D12 an arena chunk this size or larger is a committed buffer of its own, which the render thread releases in the free slices,
+	 * in a time that grows with its size, so it must fit a frame's slack. Smaller chunks
 	 * would share the arena's 32 MB blocks, whose release costs as much as a large chunk's.
 	 */
 	inline constexpr std::uint64_t kStagingPartBytes = 4ull << 20;

@@ -711,7 +711,7 @@ namespace SceneRenderer
 		std::array<SphereRequest, static_cast<std::size_t>(SphereReader::Count)> sphereRequests;
 
 		// The moved-only sampling. Plans are applied in order as deltas onto kept movers and roots, indexed by move key.
-		// Each keeps engine references that go to the render thread when it leaves.
+		// Each keeps engine references that go to the engine lane when it leaves.
 		struct KeptMover
 		{
 			Plan::Item item;
@@ -790,9 +790,8 @@ namespace SceneRenderer
 
 		// The scatter's staging. Each upload has a region of its own, sized for the recent uploads, and Kick lends it an overflow
 		// region, which holds any upload, when one is free: no earlier upload may still use it. Otherwise its own region holds any
-		// upload. One overflow region was busy for the frames its upload took on the GPU, so in a burst of large uploads most
-		// frames reserved the whole bound (tens of MB) in their own regions, and the arena made and freed chunks of that size
-		// as bursts came and went. A slot per frame in flight keeps one free.
+		// upload. An overflow region is busy while the GPU runs its upload, so there is a slot per frame in flight: with fewer,
+		// a burst of large uploads would reserve the whole bound in most frames' own regions.
 		// Each staging area is split in regions of at most FrameValuesScatter::kStagingPartBytes (StagingParts).
 		// Render thread: each slot's regions, the upload it is lent to, and the retirement point the GPU must pass before it is
 		// written again.
@@ -819,7 +818,7 @@ namespace SceneRenderer
 		std::atomic<std::uint64_t> needData{ 0 }, needEntries{ 0 };
 		std::atomic<std::uint64_t> overflowSize{ 0 };  // the overflow regions' bytes, for the report
 
-		/** @brief A first-person member's rows and palettes, sampled at Kick before Main::Draw moves the skeleton into its root's space. */
+		/** @brief A first-person member's rows and palettes, sampled in the game half before Main::Draw moves the skeleton into its root's space. */
 		struct RootViewSample
 		{
 			std::uint32_t slot = kNoObjectSlot, layerSlot = kNoObjectSlot, boneOffset = 0, boneRows = 0;
@@ -1113,9 +1112,9 @@ namespace SceneRenderer
 		void GatherAll(const Job& a_job);
 		// Chain. Set while an upload sends every version whole: its runs did not fit the table Kick sized.
 		bool sendWhole = false;
-		/** @brief The shading overrides of the held fields whose rows the job's versions lack. Drawn builds open. */
 		/** @brief Lets the held fields go whose pool rows this upload's versions hold. Before FollowChanges, which reports the rows it marks. */
 		void ReleaseFields(const Job& a_job);
+		/** @brief The shading overrides of the held fields whose rows the job's versions lack. Drawn builds open. */
 		void HoldFields(const Job& a_job, std::vector<org::StreamingUploadRange>& a_overrides);
 		/** @brief A registered row set's send: Gather for a_pool's version, through the row set's emit. */
 		void GatherPool(const Job& a_job, std::size_t a_pool, std::uint64_t a_contentEpoch, const void* a_view, Api::FrameRowSetProducer::EmitRowsFn a_emit);

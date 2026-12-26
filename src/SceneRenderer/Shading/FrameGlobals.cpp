@@ -250,7 +250,7 @@ namespace SceneRenderer
 			DCLF::Diagnostics::Notify(DCLF::Diagnostics::RootSubtreeSynced{ a_moment, a_frameStart, subtree.root, subtree.nodes, subtree.culled, subtree.walks, subtree.changes });
 		}
 
-		// The render thread's latest capture.
+		// The render half's latest capture.
 		std::shared_ptr<const FrameGlobals> latest = std::make_shared<FrameGlobals>();
 		thread_local const FrameGlobals* scoped = nullptr;
 		// The driver's game half's capture (BeginGameHalf), on the game thread.

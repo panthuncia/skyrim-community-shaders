@@ -1182,7 +1182,7 @@ namespace SceneRenderer::Scene
 		if (const auto it = rootOwners.find(a_root); it != rootOwners.end())
 			return it->second;
 		if (unownedRoots++ == 0)
-			logger::error("[DCLF] a root no dependents list names was handed out (step 6e F1: its reference would be made from a key); left out");
+			logger::error("[DCLF] a root no dependents list names was handed out (its reference would be made from a key); left out");
 		return nullptr;
 	}
 
@@ -1824,7 +1824,7 @@ namespace SceneRenderer::Scene
 		nodeChanged.erase(std::unique(nodeChanged.begin(), nodeChanged.end()), nodeChanged.end());
 		for (auto& node : nodeChanged)
 			ApplyNodeEvent(node.get());
-		// Their references are the render thread's to drop.
+		// Their references are dropped on the main thread.
 		HandBack(nodeChanged);
 		count(delta.node);
 		std::sort(dirtyRoots.begin(), dirtyRoots.end());

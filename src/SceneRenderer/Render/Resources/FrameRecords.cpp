@@ -148,7 +148,7 @@ namespace SceneRenderer::Draws
 		// The draws fade specular and envmap by distance.
 		const LodFadeFrame lodFadeFrame = SampleLodFadeFrame();
 		a_latched(a_target, &lodFadeFrame, sizeof(lodFadeFrame), std::uint64_t(kFrameSlotLighting) * kFrameSlotBytes + sizeof(FrameLighting));
-		// The view's bits: a reflection face's draws are reflection draws (the shaders' InReflection), as CS's RenderCubemap hook marks them on D3D11.
+		// The view's bits: a reflection face's draws are reflection draws (the shaders' InReflection).
 		const std::uint32_t viewBits[4]{ a_viewBits, 0, 0, 0 };
 		a_latched(a_target, viewBits, sizeof(viewBits), kViewBitsPixelFrameOffset);
 		// The frame's fog goes to VS b13. The technique rows keep theirs.

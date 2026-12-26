@@ -11,7 +11,7 @@ namespace SceneRenderer::Scene
 	struct CoordinatorCategories
 	{
 		std::shared_ptr<const CategoryCapture> categoryTaken;
-		std::uint64_t categoryPinsGeneration = 0;  // the newest capture whose pins went into a batch (read once: the render thread drops them after)
+		std::uint64_t categoryPinsGeneration = 0;  // the newest capture whose pins went into a batch (read once: the game half drops them after)
 		ankerl::unordered_dense::set<RE::NiNode*> categoryNodes;
 		// Portal graphs' parentless roots, each filed under its graph's shared portal node and held while listed. Unheld roots are held by key alone.
 		struct AlwaysRenderRoot

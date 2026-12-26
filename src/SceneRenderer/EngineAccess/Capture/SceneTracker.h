@@ -15,8 +15,9 @@ namespace SceneRenderer
 {
 	/**
 	 * @brief The scene's event stack: attaches, detaches, hook value updates and channel events, from any thread.
-	 * The NiNode child functions are detoured once. A detach collects the subtree's leaves on the detaching thread while it is still
-	 * intact. Every event goes onto one lock-free stack so they apply in push order. References are released with their batch on the render thread.
+	 * SceneWriterFramework hooks the NiNode child functions, and this subscribes to them. A detach collects the subtree's leaves on the detaching
+	 * thread while it is still intact. Every event goes onto one lock-free stack so they apply in push order. References are released with
+	 * their batch on the main thread.
 	 */
 	class SceneTracker
 	{
@@ -43,10 +44,10 @@ namespace SceneRenderer
 			std::vector<const void*> ancestors;
 			// An Updated event's values, or an attach's write of its parent (SceneCapture::CaptureChildEdit), applied after its capture.
 			SceneCapture::Update update;
-			// The event's own references, released with the batch on the render thread. They belong to the event, not the update, because
+			// The event's own references, released with the batch on the main thread. They belong to the event, not the update, because
 			// the mirror keeps copies of updates whose last release would otherwise land on the scene work.
 			std::vector<RE::NiPointer<RE::NiRefObject>> pins;
-			// The render thread's own captures at the frame's start, for the mirror alone. Ordered with the hooks' events so a capture never overwrites a newer write.
+			// The game half's own captures, for the mirror alone. Ordered with the hooks' events so a capture never overwrites a newer write.
 			bool mirrorOnly = false;
 			// An unheld root leaving its owner's array. The category capture follows it with a diff, so it forces no full capture.
 			bool unheldExit = false;
@@ -98,8 +99,8 @@ namespace SceneRenderer
 		 */
 		void PushUpdate(SceneCapture::Update&& a_update, std::vector<RE::NiPointer<RE::NiRefObject>>&& a_pins = {});
 		/**
-		 * @brief Render thread. Pushes its own capture, marked mirror-only. The stack owns a_event from here. a_root is the captured root
-		 * of an Attached capture: its held detach is pushed just before it.
+		 * @brief Game thread, in the game half. Pushes its own capture, marked mirror-only. The stack owns a_event from here. a_root is the captured
+		 * root of an Attached capture: its held detach is pushed just before it.
 		 */
 		void PushCaptured(Event* a_event, const RE::NiAVObject* a_root = nullptr);
 		/** @brief A channel's event, on the pushing thread, applied after the attaches it pushed before. */
@@ -119,10 +120,10 @@ namespace SceneRenderer
 			const RE::NiAVObject* node = nullptr;
 			Kind kind = Kind::Hidden;
 		};
-		/** @brief Render thread. The root whose subtree edits are pushed onto SubtreeEvents from now on. The root's own stores are not pushed. */
+		/** @brief Game thread, in the game half. The root whose subtree edits are pushed onto SubtreeEvents from now on. The root's own stores are not pushed. */
 		static void WatchSubtree(const RE::NiAVObject* a_root);
 		/**
-		 * @brief Render thread. The watched subtree's members, as keys. Hidden stores are pushed only for members, because the stored
+		 * @brief Game thread, in the game half. The watched subtree's members, as keys. Hidden stores are pushed only for members, because the stored
 		 * object may be under construction, so the hook looks it up instead of walking its parents.
 		 */
 		static void WatchSubtreeMembers(std::vector<const void*> a_members);
@@ -132,11 +133,11 @@ namespace SceneRenderer
 		 */
 		static PushStack<SubtreeEvent>& SubtreeEvents();
 
-		/** @brief Render thread. The nodes the category capture finds category nodes through. Their edits count CategoryEdits. */
+		/** @brief Game thread, in the game half. The nodes the category capture finds category nodes through. Their edits count CategoryEdits. */
 		static void WatchCategoryNodes(std::vector<const void*> a_nodes);
 		/** @brief Any thread. Edits of watched category nodes since the start. */
 		static std::uint64_t CategoryEdits();
-		/** @brief Render thread, once at the frame's start. Frees replaced sets no reader holds. */
+		/** @brief Game thread, in the game half, once a frame. Frees replaced sets no reader holds. */
 		static void RetireCategoryNodes();
 
 		/**
@@ -153,10 +154,10 @@ namespace SceneRenderer
 		private:
 			org::async::ReaderEpochs::Pin pin;
 		};
-		/** @brief Render thread, after the replacement's seq_cst store. Frees a replaced set once no SetRead can have it. */
+		/** @brief Game thread, after the replacement's seq_cst store. Frees a replaced set once no SetRead can have it. */
 		static void RetireSet(std::unique_ptr<const std::vector<const void*>> a_set);
 
-		/** @brief Render thread. The unheld roots' owner, whose child edits count UnheldEdits instead of CategoryEdits. */
+		/** @brief Game thread, in the game half. The unheld roots' owner, whose child edits count UnheldEdits instead of CategoryEdits. */
 		static void WatchUnheldOwner(const RE::NiAVObject* a_owner);
 		/** @brief Any thread. A parentless root came or went apart from the owner's child edits (GeometryRoots). After its event's push. */
 		static void CountUnheldEdit();

@@ -1,6 +1,6 @@
 #pragma once
 
-// SetupGeometry's per-pipeline and per-frame PerGeometry values: PipelineFrame, sampled by the render thread at Prepass,
+// SetupGeometry's per-pipeline and per-frame PerGeometry values: PipelineFrame, sampled in the game half,
 // and the pure functions that write a pipeline's block from it. Per-object values live in LightingConstants.
 
 #include <array>
@@ -18,7 +18,7 @@ namespace SceneRenderer::GeometryPort
 
 	/**
 	 * @brief The per-frame inputs of a pipeline's PerGeometry block, as BSLightingShader::SetupGeometry (AE 0x1414dd040) would compute them now.
-	 * Sampled once per frame at Prepass. After that nothing of the engine is read.
+	 * Sampled once per game half. After that nothing of the engine is read.
 	 * Assumes Community Shaders' world-space patch at AE SetupGeometry+0x71, so the model-space branches never run.
 	 */
 	struct PipelineFrame

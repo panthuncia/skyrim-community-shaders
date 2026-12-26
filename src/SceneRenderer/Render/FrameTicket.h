@@ -27,8 +27,7 @@ namespace SceneRenderer
 	 * @brief The game half's product (FrameDriver::GameFrameStart): everything DCLF's frame start reads or writes of the engine, taken once
 	 * per game update on the game thread. The render half (FrameDriver::BeginFrame) reads only the ticket, the snapshot and CS's frame.
 	 * A repeated snapshot renders its ticket again. A ticket no render took retires unused. Its game half kicked its frame values' sampling
-	 * job all the same, so the next render's upload sends what it sampled. Retired through the snapshot retire queue's engine lane, like
-	 * the snapshot it pairs with.
+	 * job all the same, so the next render's upload sends what it sampled. Retired through the snapshot retire queue's frame lane.
 	 */
 	struct FrameTicket
 	{

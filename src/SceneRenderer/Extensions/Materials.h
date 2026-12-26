@@ -82,7 +82,7 @@ namespace SceneRenderer::Extensions
 namespace SceneRenderer::Api
 {
 	/**
-	 * @brief What a contributor's sample gets on the render thread at the frame's start.
+	 * @brief What a contributor's sample gets on the game thread, in the game half.
 	 * An inactive contributor is not called this frame. Equal witness words must mean equal records.
 	 */
 	class MaterialContributorFrame
@@ -244,7 +244,7 @@ namespace SceneRenderer::Extensions
 	void MaterialClassTextureFields(std::uint8_t a_class, const RE::BSShaderMaterial& a_material, std::uint16_t* a_out, std::uint32_t& a_count);
 	bool MaterialClassVanillaAsBase(std::uint8_t a_class);
 
-	/** @brief Render thread, at the frame's start. Resets and fills every contributor's sample in resolved order. */
+	/** @brief Game thread, in the game half. Resets and fills every contributor's sample in resolved order. */
 	void SampleMaterialContributors(MaterialContributorSamples& a_out);
 
 	// SetupMaterial's chain. All pure, run on the scene lane or the join pool:

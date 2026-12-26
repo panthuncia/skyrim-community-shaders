@@ -18,7 +18,7 @@ namespace SceneRenderer::Draws
 	{
 		std::shared_ptr<const IndexPool> pool;
 		std::shared_ptr<const org::LatchBlock> latch;
-		std::uint32_t poolOffset = 0;  // ShadowLatchLayout::PoolOffset
+		std::uint32_t poolOffset = 0;  // the PoolOffset of the epoch's latch layout
 	};
 
 	/** @brief Copies this frame's new index pool ranges before draws read the pool. Dispatched from the latch. */

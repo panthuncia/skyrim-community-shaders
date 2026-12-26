@@ -194,8 +194,6 @@ namespace SceneRenderer
 		EndTurn(a_job.chain);
 	}
 
-	// Catch the leased backing up with the journal's runs since its content. No frame reads it before the one that leased it,
-	// and that frame waits for this producer's signal.
 	namespace
 	{
 		/** @brief Replaces the bytes of a_ranges that a_overrides cover. Both sorted; the overrides disjoint. */

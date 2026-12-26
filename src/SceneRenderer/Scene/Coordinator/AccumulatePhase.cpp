@@ -157,7 +157,7 @@ namespace SceneRenderer::Scene
 
 	void Coordinator::MakeNewPipelineConstants()
 	{
-		// It draws until the render thread's own block supersedes it. Without a sample yet the slot waits.
+		// It draws until the frame's own block supersedes it. Without a sample yet the slot waits.
 		if (!scenePipelineFrame) {
 			for (std::size_t word = 0; word < tables.usedPipelineBits.size(); ++word)
 				for (std::uint64_t remaining = tables.usedPipelineBits[word]; remaining; remaining &= remaining - 1)
@@ -523,7 +523,7 @@ namespace SceneRenderer::Scene
 		if (materialIt == materialIndex.end()) {
 			a_timer.Add(BuildPart::Dedup);
 			// The capture comes from the material's hooks: an in-world attach, a swap or a write, each pushed before the event that names
-			// the material and drained before the batch's events. A join that finds none is a coverage gap. It waits, native meanwhile.
+			// the material and drained before the batch's events. A join that finds none is a coverage gap, and it waits.
 			auto& ms = materialSnapshotStats;
 			const auto held = materialSnapshots.find(material);
 			if (held == materialSnapshots.end() || !held->second.held) {

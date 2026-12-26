@@ -57,7 +57,7 @@ namespace SceneRenderer::Scene
 	std::shared_ptr<Coordinator::EventBatch> Coordinator::CollectEvents()
 	{
 		DCLF_ZONE("CS.DCLF.Scene.CollectEvents");
-		// Each queue is drained only to where it stands now, so a pass always ends. The render thread's posts were taken before, so every
+		// Each queue is drained only to where it stands now, so a pass always ends. The frame's posts were taken before, so every
 		// event older than its capture is in this batch or an earlier one.
 		auto& tracker = SceneTracker::Get();
 		// During a load the batch applies as usual. Only the pacing differs, one pass a Present and frame start.
@@ -65,7 +65,7 @@ namespace SceneRenderer::Scene
 			++pumpStats.loading;
 		DCLF::Diagnostics::Notify(DCLF::Diagnostics::EventsCollecting{ *this });
 		auto batch = std::make_shared<EventBatch>();
-		// A throw hands the batch and its engine references to the render thread, never destroys it here.
+		// A throw hands the batch and its engine references to the engine lane, never destroys it here.
 		BatchUnwindGuard unwindGuard(batch);
 		batch->floor = SceneCapture::SequenceFloor();
 		batch->heldDetachRounds = SceneTracker::HeldDetachRounds();
@@ -794,8 +794,8 @@ namespace SceneRenderer::Scene
 
 	void Coordinator::ListSwitchCatchUps(const EventBatch& a_batch, std::span<const void* const> a_letGo, std::span<const void* const> a_selected)
 	{
-		// NiSwitchNode::OnVisible brings a newly selected child up to date on the cull's thread. DCLF's culls stand in for it, so the render
-		// thread does that write at frame start for the switches listed here: those whose selected child is not current as an attach brings
+		// NiSwitchNode::OnVisible brings a newly selected child up to date on the cull's thread. DCLF's culls stand in for it, so the game half does
+		// that write for the switches listed here: those whose selected child is not current as an attach brings
 		// them into the world or as their selection changes, and after a load every switch in the world. Their references come from the attaches' pins, held while the mirror
 		// records them.
 		for (const void* key : a_letGo)
@@ -1059,7 +1059,7 @@ namespace SceneRenderer::Scene
 				fmt::ptr(was), was && categoryNodes.contains(was) ? fmt::format(" '{}' (still a category node)", nameOf(was)) : std::string(" (no longer a category node)"),
 				fmt::ptr(live), nameOf(live), chain, top && !top->parent ? " (top has no parent)" : "");
 		};
-		// A missed detach is a defect: fatal in development builds. Release counts it and drops the entry.
+		// A missed detach is a defect: fatal in development builds. Elsewhere it is counted and the entry dropped.
 		for (auto* geometry : stale) {
 			::RenderGraph::Frame::Driver::NoteTapError(::RenderGraph::Frame::Driver::TapError::SceneMismatch, ::RenderGraph::Frame::SegmentId::Count,
 				fmt::format("tracked-set check: geometry {} is tracked under a category node it no longer has (a missed detach)", describe(geometry)));

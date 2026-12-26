@@ -35,8 +35,8 @@ namespace SceneRenderer
 		// A Begin attaches a staged build with the snapshot recorded on it.
 		rv.explicitBuilds = true;
 		impl->RegisterGraphBuilds();
-		// The graph conditions change at a Begin, with the revision that carried their variables, and ask for builds there (plan
-		// step 10c). Only the first build point makes them. The attached graphs stay until a scene recorded on new builds is adopted.
+		// The graph conditions change at a Begin, with the revision that carried their variables, and ask for builds there. Only the first build
+		// point makes them. The attached graphs stay until a scene recorded on new builds is adopted.
 		Draws::FirstGraphConditions();
 		impl->BuildIfAsked();
 		// A failed build stops the graph, so nothing more may run on it.

@@ -153,7 +153,8 @@ namespace SceneRenderer::Draws
 				// A material not captured yet has no texcoord records, and its row waits as for a texture.
 				const bool ready = textureIt != lookups.shadowTextures.end() && textureIt->second != Lookups::kNone &&
 				                   WriterPublish::TexcoordsAt(k.slotMaterial[a_slot], transformBuffer, in.textureFlips, row.texcoord);
-				// A slot whose diffuse changed keeps drawing its written row, whose owner holds the old texture, until the new one resolves.
+				// A slot several objects share keeps drawing its written row when its diffuse changes, until the new one resolves. Its owner
+				// holds the old texture. With one user the slot was released, so its row waits.
 				k.slotReady[a_slot] = ready || k.slotOwner[a_slot] ? 1 : 0;
 				if (!ready)
 					return false;

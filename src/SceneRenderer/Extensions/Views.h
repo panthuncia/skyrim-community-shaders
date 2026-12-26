@@ -137,7 +137,7 @@ namespace SceneRenderer::Extensions
 		// The CategoryRoot views, in slot order.
 		std::array<Api::ViewSetId, kViewSets> rootViews{};
 		std::uint32_t rootCount = 0;
-		// The order the set decision tests views: CategoryRoot views first, main-ready first, then the rest, each in slot order.
+		// The order the set decision tests views: CategoryRoot views first, then the rest, each in slot order.
 		std::array<Api::ViewSetId, kViewSets> decideOrder{};
 		std::uint32_t decideCount = 0;
 		// The view whose forward keys carry no view bits. The pipeline lane uses it for keys no other view's bits name.

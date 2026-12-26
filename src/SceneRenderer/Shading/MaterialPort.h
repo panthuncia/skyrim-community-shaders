@@ -30,7 +30,7 @@ namespace SceneRenderer
 	 * @brief BSLightingShader::SetupMaterial ported, with Community Shaders' hooks on it as the material contributors.
 	 * A pure function of two inputs, so the scene work can make a material record without the engine:
 	 * MaterialSnapshot, the material's own fields and texture views captured where it is written or first seen,
-	 * and MaterialFrame, the per-frame sources the render thread samples at the frame's start.
+	 * and MaterialFrame, the per-frame sources the game half samples.
 	 */
 	namespace MaterialPort
 	{
@@ -91,7 +91,7 @@ namespace SceneRenderer
 
 		/**
 		 * @brief A snapshot on its way to the scene work, holding a reference on the material taken at capture.
-		 * The scene work passes the reference on to a material slot or to the render thread's releases. It is never just dropped.
+		 * The scene work passes the reference on to a material slot or to the engine lane. It is never just dropped.
 		 */
 		struct HeldSnapshot
 		{
@@ -181,7 +181,7 @@ namespace SceneRenderer
 		 */
 		SnapshotChange SnapshotChangeOf(const MaterialSnapshot& a_held, const MaterialSnapshot& a_new);
 
-		/** @brief Render thread, at the frame's start. The frame's sources. */
+		/** @brief Game thread, in the game half. The frame's sources. */
 		MaterialFrame SampleFrame();
 
 		/**

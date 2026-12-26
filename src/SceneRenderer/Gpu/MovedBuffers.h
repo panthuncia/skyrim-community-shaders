@@ -58,7 +58,7 @@ namespace SceneRenderer
 	/**
 	 * @brief Leases the moved buffers of a mirror's meshes again and rewrites their rows' refs. Their slots go on a_changed, the old
 	 * leases on a_retired: the rows already on the GPU name the old memory until the new ones are sent. A mesh that cannot be leased
-	 * again keeps what it has, which stays right, since a move only copies. Returns the meshes that changed.
+	 * again keeps what it has, and draws the old bytes if the buffer was written since. Returns the meshes that changed.
 	 */
 	template <class Registry, class Meshes>
 	std::size_t FollowMovedMeshes(Registry& a_buffers, MovedBuffers::Cursor& a_cursor, Meshes& a_meshes, std::vector<std::uint32_t>& a_changed,

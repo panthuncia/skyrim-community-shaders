@@ -245,7 +245,7 @@ namespace SceneRenderer
 
 	void ShadowViews::CoverAdopted()
 	{
-		// DCLF's views are its candidates within the slots its buffers hold. On a frame whose views are not DCLF's, none is covered.
+		// DCLF draws all its candidates or none (SetViewCapacity). On a frame whose views are not DCLF's, none is covered.
 		const auto& shadowViews = Extensions::ShadowViewsSet();
 		for (auto& view : views) {
 			const auto source = shadowViews.sourceOf[static_cast<std::size_t>(view.kind)][view.focus ? 1 : 0];

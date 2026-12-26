@@ -211,7 +211,7 @@ namespace SceneRenderer::Api
 		ViewSetPipelineRule pipelines = nullptr;
 	};
 
-	/** @brief A feature's work for a view at an engine point. Runs once per frame on the render thread. */
+	/** @brief A feature's work for a view at an engine point, once per frame on the point's thread (ViewPoint). */
 	struct ViewWork
 	{
 		ViewSetId view;

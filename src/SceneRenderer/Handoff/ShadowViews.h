@@ -114,7 +114,7 @@ namespace SceneRenderer
 
 	/**
 	 * @brief The shadow light selection's slots, as the array GetShadowCasterLightArrayEntry indexes, plus the focus shadow hosts.
-	 * Render thread. Invalidated at the selection's start and published at its end, so an early return leaves it invalid.
+	 * Game thread, in the game half. Invalidated at the selection's start and published at its end, so an early return leaves it invalid.
 	 * The spans stay valid until the next selection.
 	 */
 	struct LightSlotFrame
@@ -194,12 +194,12 @@ namespace SceneRenderer
 		static ShadowViews& Get();
 		/** @brief The render side's list, from any thread (the revision inputs read its candidate count). */
 		static const ShadowViews& Rendered();
-		/** @brief Render thread. The selection's slots the list is rebuilt from. */
+		/** @brief Game thread, in the game half. The selection's slots the list is rebuilt from. */
 		static LightSlotFrame& LightSlots();
 
-		/** @brief How many shadow views DCLF's buffers can hold this frame. Call before CoverAdopted. */
+		/** @brief How many shadow views DCLF may draw this frame: all of them, or 0. Call before CoverAdopted. */
 		void SetViewCapacity(std::uint32_t a_views) { viewCapacity = a_views; }
-		/** @brief The frame's shadow-mode views DCLF would draw given enough slots. Its slots grow to this. */
+		/** @brief The frame's shadow-mode views DCLF can draw, whatever the capacity. Its slots grow to this. */
 		std::uint32_t Candidates() const { return candidates; }
 
 		/** @brief After AdoptList. Whether DCLF draws the frame's views. When not, none is drawn. */

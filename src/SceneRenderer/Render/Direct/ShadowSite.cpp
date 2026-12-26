@@ -1,6 +1,6 @@
 // The CPU-driven pipeline's shadow site. It draws the shadow views and occlusion maps at shadow-maps.after, as the GPU
-// path's shadows.view pass does. Each view's casters go into its map's slice, which is loaded and stored because the
-// engine's casters are already in it. Bias and cull state come from each lane's pipeline.
+// path's shadows.view pass does. Each view's casters go into its map's slice, which is loaded and stored. Bias and cull state come from each lane's
+// pipeline.
 
 // Main/Resources.h goes first because volk must come before every Vulkan header.
 #include "SceneRenderer/Render/Direct/ShadowSite.h"

@@ -26,7 +26,7 @@ namespace SceneRenderer
 
 	namespace
 	{
-		// A producer never drops an engine reference. They go to the render thread.
+		// A producer never drops an engine reference. They go to the engine lane.
 		void ReleaseItem(Plan::Item& a_item)
 		{
 			ReleaseLater(a_item.geometry);

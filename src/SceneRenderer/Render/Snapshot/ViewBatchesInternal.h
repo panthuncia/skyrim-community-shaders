@@ -1,6 +1,7 @@
 #pragma once
 
-// Internals shared by the forward-only view batch build and the incremental scene lists. Used only on the builder thread.
+// Internals shared by the forward-only view batch build and the incremental scene lists. Used on the builder thread, and on a pool thread for a
+// compaction.
 
 #include "RenderGraph/BufferRefs.h"
 #include "SceneRenderer/Extensions/MainRanges.h"

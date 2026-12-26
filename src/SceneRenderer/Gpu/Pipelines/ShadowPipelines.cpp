@@ -251,7 +251,7 @@ namespace SceneRenderer
 		desc.raster.rs.cull = (a_key.rasterFlags & kRasterTwoSided) ? rhi::CullMode::None : a_state.cull;
 		desc.raster.rs.frontCCW = a_state.frontCCW;
 		// The integer DepthBias passes through as the constant factor. Shadow maps are D16_UNORM, where Vulkan's default
-		// representation matches what D3D11 and DXVK mean by it.
+		// representation matches the engine's D3D11 bias.
 		desc.raster.rs.depthBias = a_state.depthBias;
 		desc.raster.rs.depthBiasClamp = a_state.depthBiasClamp;
 		desc.raster.rs.slopeScaledDepthBias = a_state.slopeScaledDepthBias;
@@ -266,7 +266,7 @@ namespace SceneRenderer
 
 	std::uint32_t DrawPipelines::ShadowRasterStateId(const D3D11_RASTERIZER_DESC& a_desc, std::uint32_t a_renderMode)
 	{
-		// The epoch's pass is bounded by the viewport, so no scissor. Depth clipping off becomes depth clamp, as DXVK draws it.
+		// The epoch's pass is bounded by the viewport, so no scissor. Depth clipping off becomes depth clamp.
 		// Setup fails on a device without depth clamp.
 		const bool clampable = Enabled();
 		if (a_desc.FillMode != D3D11_FILL_SOLID || (!a_desc.DepthClipEnable && !clampable)) {

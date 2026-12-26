@@ -101,7 +101,7 @@ namespace SceneRenderer
 
 	/**
 	 * @brief A source of pipeline keys. Sources run in order, each seeing what the earlier ones added: the manifests, then the
-	 * combination expander (PipelineExpander.h). A later source of keys from the game's forms plugs in the same way.
+	 * combination expander (PipelineExpander.h).
 	 */
 	class PipelineKeySource
 	{
@@ -130,7 +130,7 @@ namespace SceneRenderer
 		 */
 		static PipelineManifest& Unbuildable();
 
-		/** @brief Lists a line, or replaces its inputs. Saved soon after on a thread of its own when it changed. */
+		/** @brief Lists a line, or replaces its inputs. Saved soon after, on the streaming lane, when it changed. */
 		void Record(const std::string& a_tag, const PipelineWords& a_identity, const PipelineWords& a_inputs);
 		/** @brief Drops a line, if listed. Saved soon after when it was. */
 		void Forget(const std::string& a_tag, const PipelineWords& a_identity);

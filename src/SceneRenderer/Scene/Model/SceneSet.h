@@ -28,7 +28,7 @@ namespace SceneRenderer
 	/** @brief A feature's view phase is never one of these. */
 	inline constexpr std::uint8_t kCoreSetPhases = kSetMain | kSetCaster | kSetCasterPoint;
 
-	/** @brief The phase a shadow build's caster mode draws: 0 plain, 1 clamped, 2 paraboloid, then the occlusion maps' modes. */
+	/** @brief The phase a shadow build's caster mode draws: 0 plain, 1 clamped, 2 paraboloid. */
 	inline constexpr std::uint8_t SetPhaseOfMode(std::uint32_t a_mode)
 	{
 		return a_mode < 2 ? kSetCaster : kSetCasterPoint;

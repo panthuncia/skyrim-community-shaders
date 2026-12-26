@@ -64,7 +64,7 @@ namespace SceneRenderer::Draws
 	// The blocks sit at fixed offsets so shapes can name them without a build. They start with a zero block, for the registers a
 	// Utility shader declares and nothing supplies: a read at address zero would lose the device.
 	constexpr std::uint64_t kShadowZeroBlockBytes = 1024;
-	// 256-byte aligned for D3D11 constant buffer offsets. The descriptor-buffer model needs 16.
+	// 256-byte aligned for D3D12 constant buffer views. The descriptor-buffer model needs 16.
 	static_assert(kShadowPerFrameOffset % 256 == 0 && kShadowViewSlotBytes % 256 == 0 && kShadowFrameRecordOffset % 256 == 0 &&
 				  kShadowArenaBlocksOffset % 256 == 0 && kShadowZeroBlockBytes % 256 == 0);
 	// Depth targets: [0] cascades and spot lights, [1] point and focus lights, [2] the volumetric copy of each cascade, which
@@ -319,7 +319,7 @@ namespace SceneRenderer::Draws
 		std::uint32_t latchIndex;      // the latch block's SRV
 		std::uint32_t sequencesIndex;  // ShadowViews: the views' table
 		std::uint32_t countIndex;      // ShadowViews: the table's rows
-		// Row strides. An input's y names a material row in its low 20 bits and a pipeline row in its high 12.
+		// Row strides. An input's y names a material row in the bits below kRowPipelineShift and a pipeline row above.
 		std::uint32_t materialRowStride;
 		std::uint32_t phaseBits;        // the culling phase in bits 4-7 (CullFlags' phase field)
 		std::uint32_t visibilityIndex;  // RWByteAddressBuffer: one uint per object in the tables

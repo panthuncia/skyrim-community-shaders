@@ -11,12 +11,12 @@
 namespace DCLF::Reports
 {
 	/**
-	 * @brief The report schedule. Every module's report lines cover the same window of kInterval frames.
+	 * @brief The report schedule. Every module's report lines cover the same window of Interval() frames.
 	 *
 	 * The render thread reports at Present once per frame number (Due). The coordinator reports from its pass, which may skip frame
 	 * numbers (Crossing). A module with no frame number counts its calls (Window).
-	 * The window is kInterval while any parity or diagnostic switch is set, and kQuietInterval in normal play, where the always-on
-	 * lines would grow a player's log by about 100 MB an hour.
+	 * It is kInterval while any parity or diagnostic switch is set, and kQuietInterval in normal play, where the always-on lines would fill
+	 * a player's log.
 	 */
 	constexpr std::uint32_t kInterval = 300;
 	constexpr std::uint32_t kQuietInterval = 18000;
@@ -83,7 +83,7 @@ namespace DCLF::Reports
 		}
 	};
 
-	/** @brief A module's own call count. Due on every kInterval-th Tick. */
+	/** @brief A module's own call count. Due on every Interval()-th Tick. */
 	struct Window
 	{
 		std::uint32_t count = 0;

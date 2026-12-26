@@ -7,7 +7,7 @@
 
 namespace DCLF::Diagnostics
 {
-	// Scene mirror writes, for the mirror parity's observers. Kept apart from Events.h so SceneMirror.cpp need not include Coordinator.
+	// Scene mirror writes, for the mirror parity's observers. Kept apart from SceneEvents.h so SceneMirror.cpp need not include Coordinator.
 
 	/** @brief A capture's records were applied to the mirror. Coordinator thread. */
 	struct MirrorCaptureApplied

@@ -13,7 +13,6 @@ namespace SceneRenderer::HookSites
 	 * A hook that chains takes whatever another plugin left at the site. A hook that skips its call on some paths takes another
 	 * plugin's hook too and skips it with the call, logged once per site. An inline patch needs the engine's own bytes.
 	 * A conflict leaves DCLF off with an error naming the site and the module that holds it, rather than half installed.
-	 * Half installs have stalled the retirement chain before, when a producer went in without its consumer.
 	 * Sites held by Community Shaders' own code are not conflicts. Main thread, at PostPostLoad.
 	 */
 

@@ -162,8 +162,8 @@ namespace SceneRenderer::Draws
 	};
 
 	/**
-	 * @brief One main segment's resident draws, dense at the head of its input buffer.
-	 * Only the main build writes it, from the tables' change feed. Payloads share the inputs copy-on-write.
+	 * @brief The scene's resident draws, dense at the head of its input buffer, for both segments. The shadow build writes its part.
+	 * Written from the tables' change feed. Payloads share the inputs copy-on-write.
 	 */
 	struct ResidentRegion : KeptRegion
 	{
@@ -313,7 +313,7 @@ namespace SceneRenderer::Draws
 		std::unique_ptr<State> state;
 	};
 
-	// Shadow mode 0xD clips casters in front of the near plane. It is a spot light whose near clip the clamp would defeat.
+	// Shadow mode 0xD, the spot lights', clips casters in front of the near plane. The sun's and the focus shadows' clamps them.
 	constexpr std::uint32_t kPlainShadowMode = 0xD - kFirstShadowMode;
 	constexpr std::uint32_t kSunShadowMode = 0xE - kFirstShadowMode;
 	constexpr std::uint32_t kParabolicShadowMode = 0xF - kFirstShadowMode;

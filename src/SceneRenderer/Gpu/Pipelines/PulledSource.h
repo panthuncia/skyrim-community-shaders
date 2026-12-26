@@ -30,7 +30,7 @@ namespace SceneRenderer::PulledSource
 		std::uint32_t textures = 0, samplers = 0, members = 0, lazy = 0;
 	};
 
-	/** @brief Names a block member may not become a macro of, because some shader names them as a field or assigns or declares them. */
+	/** @brief Names a block member may not become a macro of, because some shader names them as a field or assigns them. */
 	std::unordered_set<std::string> EagerRowNames(const std::vector<std::filesystem::path>& a_files);
 
 	/** @brief a_source rewritten for a pulled build. */

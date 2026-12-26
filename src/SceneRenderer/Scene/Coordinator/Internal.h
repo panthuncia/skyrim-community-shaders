@@ -156,7 +156,7 @@ namespace SceneRenderer
 	 */
 	struct Scene::Coordinator::EventBatch
 	{
-		SceneTracker::Event* head = nullptr;  // SceneTracker's attach and detach events (and the render thread's mirror-only captures)
+		SceneTracker::Event* head = nullptr;  // SceneTracker's attach and detach events (and the game half's mirror-only captures)
 		SceneTracker::Event* tail = nullptr;
 		std::vector<const void*> properties;
 		std::vector<RE::NiPointer<RE::NiAVObject>> nodes;
@@ -185,7 +185,7 @@ namespace SceneRenderer
 	};
 
 	/**
-	 * @brief Hands the batch to the render thread if the pass unwinds while holding it. The engine's destructors must never run on
+	 * @brief Hands the batch to the engine lane if the pass unwinds while holding it. The engine's destructors must never run on
 	 * the pump. A batch passed on leaves it null and the guard does nothing.
 	 */
 	struct Scene::Coordinator::BatchUnwindGuard

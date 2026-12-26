@@ -563,7 +563,7 @@ namespace SceneRenderer
 			// draw's sequence, so a ref's buffer slot is uniform while a wave's lanes are one draw's. Texture and sampler indices
 			// do not rely on that and keep NonUniformResourceIndex (PulledSource.cpp, and the stages' own per-draw indices), and so do the
 			// material rows, which are in two buffers (DCLFObjects.hlsli, DCLFMaterialBuffer). Drivers
-			// wrap every non-uniform load in a loop: AMD's colour pass 17 ms against 9, NVIDIA's 8.4 against 6.8.
+			// wrap every non-uniform load in a loop, which slows the colour pass on both vendors.
 			// NVIDIA's Effect, Water and Particle pixel stages shade every draw of a wave together (DCLF_UNKEYED_DRAWS). Their D3D12 driver
 			// compiles a stage inside the loop over a wave's draws to much slower code. The draw's instance is an interpolant there, so nothing
 			// makes it uniform, and an animated material's row is in another buffer than the rest. Correctness comes from the shader alone:

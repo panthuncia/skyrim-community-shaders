@@ -77,7 +77,8 @@ namespace SceneRenderer
 		std::uint32_t shadowCullEpochs = 0;
 		void ReadShadowCullCounters(std::uint32_t a_frame, const org::RunRef& a_run, IndirectDraws::ShadowStats& a_stats);
 		std::vector<PendingView> pendingViews;
-		// Bits by slot - kFirstShadowViewSlot. The revisions record a variant for each recent set, and an epoch uses the narrowest that covers it.
+		// Bits by index into the shape's views. The placements come first, so theirs is slot - kFirstShadowViewSlot.
+		// The revisions record a variant for each recent set, and an epoch uses the narrowest that covers it.
 		// It counts the views held this frame, so a cascade that skips frames does not change the sets.
 		std::uint64_t lastActiveViews = 0;
 		std::uint64_t heldViews = 0;      // this frame's views whose maps keep an earlier draw (HoldShadowView)

@@ -598,7 +598,7 @@ namespace SceneRenderer::SceneCapture
 	{
 		// An immutable sorted set InWorld reads lock-free inside a SetRead, retired through SceneTracker::RetireSet.
 		std::atomic<const std::vector<const void*>*> drawnRoots{ nullptr };
-		std::unique_ptr<const std::vector<const void*>> drawnRootsCurrent;  // render thread
+		std::unique_ptr<const std::vector<const void*>> drawnRootsCurrent;  // game thread
 	}
 
 	void SetDrawnRoots(std::vector<const void*> a_roots)
@@ -632,7 +632,7 @@ namespace SceneRenderer::SceneCapture
 				return true;
 			top = a_object;
 		}
-		// A portal graph's parentless root: listed by the always-render writers' events, or by the render thread's capture.
+		// A portal graph's parentless root: listed by the always-render writers' events, or by the category capture.
 		if (!top || top->parent)
 			return false;
 		if (AlwaysRender::Listed(top) || GeometryRoots::Listed(top))

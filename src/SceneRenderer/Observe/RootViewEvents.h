@@ -13,7 +13,7 @@
 namespace DCLF::Diagnostics
 {
 	/**
-	 * @brief The root's subtree brought up to now by its events, at a render thread moment with the tree alive. Only with a root.
+	 * @brief The root's subtree brought up to now by its events, at a game thread moment with the tree alive. Only with a root.
 	 */
 	struct RootSubtreeSynced
 	{

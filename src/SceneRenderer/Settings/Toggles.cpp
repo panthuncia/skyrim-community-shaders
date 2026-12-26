@@ -37,7 +37,7 @@ namespace SceneRenderer
 		/**
 		 * @brief The record mode with no CS_DCLF_CPU_RECORD: indirect, which moves the driver's per-draw cost off the CPU.
 		 * Its pulled pipelines find each draw through a chain of dependent loads that AMD's driver makes none of scalar.
-		 * On an RX 6600 serial's colour pass was 0.5 ms of GPU time faster. CS_DCLF_CPU_RECORD=serial records direct draws again.
+		 * CS_DCLF_CPU_RECORD=serial records direct draws again.
 		 */
 		Direct::RecordMode DefaultRecordMode()
 		{
@@ -76,7 +76,7 @@ namespace SceneRenderer
 		/** @brief Clamps the CPU pipeline's state to what it can be. */
 		ToggleSet Normalised(ToggleSet a_set)
 		{
-			// Only Serial and Indirect exist. Anything else, such as the removed Parallel's 1, is Indirect.
+			// Only Serial and Indirect exist. Anything else is Indirect.
 			a_set.cpuRecord = a_set.cpuRecord == static_cast<std::uint8_t>(Direct::RecordMode::Serial) ? a_set.cpuRecord : static_cast<std::uint8_t>(Direct::RecordMode::Indirect);
 			return a_set;
 		}

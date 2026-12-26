@@ -61,7 +61,7 @@ namespace SceneRenderer::Api
 	 *   keeps beside it. Writes an NiSourceTexture or null for each texture register into a_out, zeroed, and returns their owner, or
 	 *   null for a material that has none. The capture holds the owner, and evaluate reads them (OwnTexture, OwnView). The feature calls
 	 *   NoteMaterialWritten when it changes them.
-	 * - sample: render thread at the frame's start. Must be cheap and must not write to the engine.
+	 * - sample: game thread, in the game half. Must be cheap and must not write to the engine.
 	 * - takesPass: Replace only. Pure.
 	 * - covers: After only. Pure. False means an input is not ready, so the material is retried with a later frame.
 	 * - evaluate: pure, any thread. An After contributor writes on top of the covered record and should return Made.

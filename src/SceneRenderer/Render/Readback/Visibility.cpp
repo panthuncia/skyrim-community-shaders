@@ -554,7 +554,7 @@ namespace SceneRenderer
 		{
 			if (++a_decode.passes >= 300) {
 				if (DCLF::Diagnostics::Observe().stats)
-					logger::info("[DCLF] accumulated writes decode (A5): {} passes, {:.1f} us preparing ({:.2f} us a pass), {} slots visited ({:.1f} a pass), {} whole",
+					logger::info("[DCLF] accumulated writes decode: {} passes, {:.1f} us preparing ({:.2f} us a pass), {} slots visited ({:.1f} a pass), {} whole",
 						a_decode.passes, double(a_decode.prepareNs) / 1000.0, double(a_decode.prepareNs) / 1000.0 / double(a_decode.passes), a_decode.visits,
 						double(a_decode.visits) / double(a_decode.passes), a_decode.wholePasses);
 				a_decode.passes = a_decode.prepareNs = a_decode.visits = a_decode.wholePasses = 0;
@@ -562,7 +562,8 @@ namespace SceneRenderer
 		}
 
 		/** @brief The kAccumulated writes that differ from the last ask, or all of them on a full write. Null when there is nothing to write.
-		 * A slot is visible if in view in either of the last two decoded frames, if it has no verdict yet, or during an unanswered camera cut. */
+		 * A slot is visible if in view in either of the last two decoded frames or during an unanswered camera cut.
+		 * A root without a verdict yet is visible, an object without one is not. */
 		Readback::Writes* PrepareWrites(Readback& a_readback, VisibilityDecode& a_decode, const Readback::Batch& a_newest, bool a_reset)
 		{
 			DCLF_ZONE("CS.DCLF.VisibilityPrepare");

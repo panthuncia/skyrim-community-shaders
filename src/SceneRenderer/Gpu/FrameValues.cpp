@@ -1,4 +1,4 @@
-// The render thread's Kick and the frame value producers it dispatches onto the preparation pool, one at a time.
+// Both halves' kicks and the frame value producers they dispatch onto the preparation pool, one at a time.
 
 #include "SceneRenderer/Gpu/FrameValuesImpl.h"
 #include "Snapshot/Holders.h"
@@ -91,7 +91,7 @@ namespace SceneRenderer
 				if (const auto* lighting = netimmerse_cast<RE::BSLightingShaderProperty*>(data.shaderProperty.get()); lighting && lighting->material)
 					blended = static_cast<const RE::BSLightingShaderMaterialBase*>(lighting->material)->materialAlpha < 1.0f;
 			// A fading part (hint 9) draws with its root's parts as one group at the fade node's centre, last child first.
-			// This matches the engine (FUN_1414b2330). Sorting by each part's own bound drew a faded head as a dark mask over the hair.
+			// This matches the engine (FUN_1414b2330). Sorted by each part's own bound, a faded head is a dark mask over the hair.
 			const auto* property = data.shaderProperty.get();
 			const auto* fadeNode = Engine::Lifetime::FadeNodeOf(a_geometry, property);
 			const auto ancestors = AncestorsOf(a_geometry, fadeNode);

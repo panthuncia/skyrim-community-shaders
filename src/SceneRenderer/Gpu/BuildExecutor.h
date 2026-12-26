@@ -24,7 +24,8 @@ namespace SceneRenderer
 	 * need the other workers. Every kind also runs on the scheduler's Background jobs, as many at once as it allows, less the
 	 * frame-critical jobs' workers and the preparation pool's builds: every worker while no world frame renders, while a load
 	 * hold keeps the world off screen and while play's builds are queued (GetForegroundBuildProgress), else a quarter of them.
-	 * Nothing waits for these tasks. A stale result is ignored by its generation.
+	 * The startup step's builds are background ones because a cold driver cache queues over a thousand. Nothing waits for these tasks. A stale
+	 * result is ignored by its generation.
 	 */
 	std::function<bool(std::function<void()>)> BuildSubmitter(BuildKind a_kind = BuildKind::Pipeline);
 

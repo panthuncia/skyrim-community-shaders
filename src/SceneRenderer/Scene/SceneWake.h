@@ -25,7 +25,7 @@ namespace SceneRenderer
 		TextureReply,    // a binding's texture answered (GpuTextures)
 		Catalog,         // the pipeline lane's new catalog
 		LoadDrain,       // a Present or frame start under a load screen (the queues drained once a call)
-		Capture,         // the render thread's captures for the pass (the category capture, the mirror probe)
+		Capture,         // the game half's captures for the pass (the category capture, the mirror probe)
 		Channel,         // an engine channel's wake (Api::WakeSource::Pass: Extensions::WakeChannel, its SceneStack events)
 		Holders,         // a holder census asks the scene lane for its counts
 		Count
@@ -41,7 +41,7 @@ namespace SceneRenderer
 	void WakeScenePass(SceneWake a_source);
 	inline void WakeScenePropertyEvent() { WakeScenePass(SceneWake::PropertyEvent); }
 	inline void WakeSceneTextureReply() { WakeScenePass(SceneWake::TextureReply); }
-	/** @brief Render thread. Engine event wakes are held while a load screen is up. */
+	/** @brief Engine event wakes are held while a load screen is up. */
 	void SetScenePassLoading(bool a_loading);
 	/** @brief Pushes made inside the frame's render, which did not wake. */
 	std::array<std::uint64_t, static_cast<std::size_t>(SceneWake::Count)> TakeScenePassDeferred();

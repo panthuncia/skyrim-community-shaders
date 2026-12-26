@@ -294,7 +294,7 @@ namespace SceneRenderer::SceneCapture
 		// An update numbered after this may have written after the capture read the object.
 		std::uint64_t sequence = 0;
 		// An attach's capture holds every object it recorded, taken while the engine's attach holds them. The scene work's references
-		// come only from these, never from a key. Released with the batch on the render thread.
+		// come only from these, never from a key. Released with the batch on the main thread.
 		bool pinning = false;
 		std::vector<RE::NiPointer<RE::NiRefObject>> pins;
 		bool Empty() const { return nodes.empty(); }
@@ -340,7 +340,7 @@ namespace SceneRenderer::SceneCapture
 		static const PropertyRecord* Port(const PropertyRecord* a_property) { return a_property && a_property->port ? a_property : nullptr; }
 	};
 
-	/** @brief A geometry's records captured live and held, for a reader on the render thread. */
+	/** @brief A geometry's records captured live, and held while this lives. */
 	struct LiveLeaf
 	{
 		explicit LiveLeaf(const RE::BSGeometry& a_geometry);
@@ -471,7 +471,7 @@ namespace SceneRenderer::SceneCapture
 	/** @brief Whether a_object reaches Main::WorldRootNode by its parent chain, or its top is in a portal graph's always-render list. */
 	bool InWorld(const RE::NiAVObject* a_object);
 	/**
-	 * @brief The parentless roots InWorld also counts as in the world. Written on the render thread and read lock-free by the hooks
+	 * @brief The parentless roots InWorld also counts as in the world. Written on the game thread and read lock-free by the hooks
 	 * inside a SceneTracker::SetRead.
 	 */
 	void SetDrawnRoots(std::vector<const void*> a_roots);
@@ -493,7 +493,7 @@ namespace SceneRenderer::SceneCapture
 	};
 	Counters TakeCounters();
 	void NoteCapture(std::uint64_t a_records, std::uint64_t a_ns);
-	/** @brief The render thread, recorded at the frame's start, for the counters. */
+	/** @brief The game thread, recorded in the game half, for the counters. */
 	void SetMainThread(std::uint32_t a_thread);
 
 	/**

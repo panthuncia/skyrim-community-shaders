@@ -80,13 +80,13 @@ namespace SceneRenderer
 	 * @brief Makes the per-frame values a frame's draws read: placements, skin palettes and shading rows.
 	 *
 	 * Two kinds of job run on DCLF's pool, one after another in kick order (one chain). The game half kicks a sampling job per ticket:
-	 * it applies the new placement plans to the set it keeps, samples only what moved under engine-read leases, stages what it changed,
+	 * it applies the new placement plans to the set it keeps, samples only what moved, stages what it changed,
 	 * and runs the game-side row sets' samples. The render half kicks an upload job per render: it applies the staged tickets up to its own
 	 * to the rows it sends (never a later ticket's, which the game half may sample meanwhile), natively blends the moving rows and palettes
 	 * to the render's presentation time (a render draws its ticket's row set, with values blended to presentation time), fills the render's CPU slot (forward
 	 * sort rows, live spheres), runs the per-render row sets, and stages the changed rows for the scatter. It then signals the frame-wait
 	 * timeline from the CPU, always, even after a failure. Only the scatter's batches wait for that signal on the GPU, and the render
-	 * thread never does. Nothing the render half kicks takes an engine-read lease.
+	 * thread never does. Nothing the render half kicks reads engine memory.
 	 *
 	 * The built-in row sets and the registered row sets are buffers of the scene's set (FrameValueBuffers), one version each, written
 	 * in place. The upload job stages the rows each version lacks, and the scatter pass (FrameValuesScatter.cpp) copies them in at

@@ -1,5 +1,5 @@
 // FrameView's frame start and hand-over: frame inputs posted, the adopted publication installed with the log walked up to it,
-// claims installed, and load screens noted. Render thread.
+// claims installed, and load screens noted. The game half's, except what StepRender and AdoptInstalledFrame start.
 
 #include "SceneRenderer/Scene/FrameView/FrameView.h"
 #include "RenderGraph/FrameAnchors.h"
@@ -351,7 +351,7 @@ namespace SceneRenderer::Scene
 
 	void FrameView::ReturnPublication(std::shared_ptr<const ScenePublication>&& a_publication)
 	{
-		// The coordinator drops it, so nothing is retired on the render thread. Only the coordinator writes the table pool.
+		// The coordinator drops it, so nothing is retired here. Only the coordinator writes the table pool.
 		channels.retiredPublications.Push(std::move(a_publication));
 	}
 

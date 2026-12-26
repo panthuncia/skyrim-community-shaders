@@ -86,7 +86,8 @@ namespace SceneRenderer::Api
 	/**
 	 * @brief A draw family's per-frame decisions and its part of each pass. A family no feature takes adds no passes.
 	 *
-	 * - frame.decide: render thread, once per frame before the main cull. Skipped while the family is off or not set up.
+	 * - frame.serve: render thread, at each render's start, before the family's passes.
+	 * - frame.decide: game thread, in the game half, once per frame. Skipped while the family is off or not set up.
 	 *   Returns whether DCLF draws the family this frame.
 	 * - frame.owned: called every frame right after the decision, even when decide was skipped.
 	 *   Anything that needs the frame's ownership should listen here, not in decide.

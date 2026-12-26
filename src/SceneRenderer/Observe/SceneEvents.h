@@ -13,11 +13,11 @@
 
 namespace DCLF::Diagnostics
 {
-	/** @brief Scene points that carry no data. Coordinator thread unless marked render thread. */
+	/** @brief Scene points that carry no data. Coordinator thread unless noted. */
 	enum class ScenePoint : std::uint8_t
 	{
 		MirrorCheckPoint,  // at a pass's end (its events all drained)
-		MirrorProbePoint,  // render thread, frame start, the live scene captured for the mirror's observers
+		MirrorProbePoint,  // game thread, in the game half, the live scene captured for the mirror's observers
 		SceneLaneWork,     // after a pass's scene work, on the scene lane (the diagnostic capture's lane work)
 	};
 

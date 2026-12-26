@@ -1,5 +1,6 @@
-// FrameView's service of the coordinator's requests and its engine captures: switch catch-ups, fade node and material requests,
-// the category capture and the mirror's capture requests. Render thread, since everything here reads or writes live engine state.
+// FrameView's service of the coordinator's requests and its engine captures: switch catch-ups,
+// the category capture and the mirror's capture requests.
+// Game thread, in the game half, since these read or write live engine state. PostAccumulateInputs runs on the render thread.
 
 #include "SceneRenderer/Scene/FrameView/CoverageCheck.h"
 #include "SceneRenderer/Scene/FrameView/FrameView.h"
@@ -72,7 +73,7 @@ namespace SceneRenderer::Scene
 			AddFn& add;
 		};
 
-		/** @brief Every root the classes in a_listing gather through categoryRoots. Render thread. */
+		/** @brief Every root the classes in a_listing gather through categoryRoots. */
 		template <class AddFn>
 		void ForEachGatheredRoot(std::uint32_t a_listing, AddFn&& a_add)
 		{
@@ -439,7 +440,7 @@ namespace SceneRenderer::Scene
 	{
 		DCLF_ZONE("CS.DCLF.FrameRequests");
 		RenderThreadBudget::Part budget(RenderThreadBudget::Bucket::SceneCaptures);
-		// Engine writes, before the culls. The requests' references are dropped here on the render thread.
+		// Engine writes, before the culls. The requests' references are dropped here.
 		{
 			const StallProbe::SlowScope slow("dclf: switch catch-ups", nullptr, 1000);
 			std::vector<std::shared_ptr<SwitchCatchUp>> requests;
@@ -542,7 +543,7 @@ namespace SceneRenderer::Scene
 		const auto start = std::chrono::steady_clock::now();
 		const auto timed = [&] { categoryCaptureNs += static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - start).count()); };
 		SceneTracker::RetireCategoryNodes();
-		// The coordinator let go of its copy before moving the generation, so these engine references are released here on the render thread.
+		// The coordinator let go of its copy before moving the generation, so these engine references are released here.
 		const std::uint64_t applied = channels.categoryAppliedGeneration.load(std::memory_order_acquire);
 		while (categoryCapturesHeld.size() > 1 && categoryCapturesHeld.front()->generation < applied) {
 			// Perhaps the last reference to a geometry's root and the meshes under it, which are freed on the main thread.
