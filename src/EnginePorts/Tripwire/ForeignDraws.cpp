@@ -2237,8 +2237,10 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
 			{
 				BeginFreshWatches();
 				ran |= Readbacks::Collect(side);
-				if (ran)
+				if (ran) {
+					side.EnsureWork();
 					side.immediate->Flush();
+				}
 			}
 
 		private:

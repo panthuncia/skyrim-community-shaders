@@ -168,6 +168,16 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws::SideDevice
 				ID3D11Resource* wrapped[] = { a_ring.texture.get() };
 				on12->ReleaseWrappedResources(wrapped, 1);
 			}
+
+			/**
+			 * @brief A copy of a few bytes. Once the process has made a resource in a GPU upload heap, D3D11On12 takes back the memory of
+			 * discarded maps only when it submits commands. A hidden ImGui menu maps its buffers every frame and draws nothing, so
+			 * without this each frame's maps would stay allocated until memory runs out.
+			 */
+			void EnsureWork() override { immediate->CopyResource(workTo.get(), workFrom.get()); }
+
+			winrt::com_ptr<ID3D11Buffer> workFrom;
+			winrt::com_ptr<ID3D11Buffer> workTo;
 		};
 	}
 
@@ -194,6 +204,13 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws::SideDevice
 			logger::warn("[ORG] foreign draws: the D3D11On12 device has no ID3D11On12Device; other plugins' overlays are not shown");
 			return nullptr;
 		}
+		const D3D11_BUFFER_DESC work{ .ByteWidth = 16, .Usage = D3D11_USAGE_DEFAULT, .BindFlags = D3D11_BIND_CONSTANT_BUFFER };
+		if (FAILED(backend->device->CreateBuffer(&work, nullptr, backend->workFrom.put())) || FAILED(backend->device->CreateBuffer(&work, nullptr, backend->workTo.put()))) {
+			logger::warn("[ORG] foreign draws: the D3D11On12 device could not make a small buffer; other plugins' overlays are not shown");
+			return nullptr;
+		}
+		Util::SetResourceName(backend->workFrom.get(), "ForeignDraws::WorkFrom");
+		Util::SetResourceName(backend->workTo.get(), "ForeignDraws::WorkTo");
 		logger::info("[ORG] foreign draws: other plugins' D3D11 device is D3D11On12 on the native D3D12 device (feature level {:#x})", static_cast<std::uint32_t>(level));
 		return backend;
 	}

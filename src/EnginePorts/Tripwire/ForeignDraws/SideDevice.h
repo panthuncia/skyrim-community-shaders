@@ -57,6 +57,9 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws::SideDevice
 		/** @brief Brackets the side device's use of a shared texture on its immediate context; the caller flushes after EndUse. */
 		virtual void BeginUse(RingTexture&) {}
 		virtual void EndUse(RingTexture&) {}
+
+		/** @brief Before the flush after a present's lists: gives the GPU work even when the lists hold none (SideDeviceD3D12.cpp). */
+		virtual void EnsureWork() {}
 	};
 
 	/** @brief DXVK on the native Vulkan device. Null when it cannot be made (logged). */

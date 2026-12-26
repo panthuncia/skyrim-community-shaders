@@ -421,8 +421,17 @@ VS_OUTPUT main(VS_INPUT input)
 		float eyeArea = Math::PI * eyeRadius * eyeRadius + 2.0 * eyeRadius * motionLength;
 		vsout.RaindropData.z = saturate(RAIN_SETTINGS.RainVisibility * Math::PI * radius * radius / max(eyeArea, EPSILON_DIVISION));
 
+		// The quad's axes on the screen: along the streak towards its leading end, and across it. Fixed screen axes would thin a
+		// sideways streak to less than a pixel and mirror one that rises on the screen
+		const float4 motionClip = leading - trailing;
+		const float2 projectedMotion = (motionClip.xy * dropPosition.w - dropPosition.xy * motionClip.w) * renderSize;
+		const float projectedLength = length(projectedMotion);
+		const float2 along = projectedLength > EPSILON_DIVISION ? projectedMotion / projectedLength : float2(0, -1);
+		const float2 across = float2(-along.y, along.x);
+		const float2 offsetPixels = (across * corner.x * radiusPixels.x + along * corner.y * radiusPixels.y) * rasterScale;
+
 		vsout.Position = dropPosition;
-		vsout.Position.xy += corner * radiusClip * rasterScale;
+		vsout.Position.xy += offsetPixels * 2.0 / renderSize * abs(dropPosition.w);
 	} else
 #		endif
 	{
@@ -860,9 +869,9 @@ void AddPointLighting(float3 positionWS, ParticleSurface surface, inout float3 l
 }
 
 #	if defined(PARTICLE_ORG) || defined(DCLF_PULLED)
-PS_OUTPUT ParticlePixel(PS_INPUT input, bool frontFace)
+PS_OUTPUT ParticlePixel(PS_INPUT input)
 #	else
-PS_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace)
+PS_OUTPUT main(PS_INPUT input)
 #	endif
 {
 	PS_OUTPUT psout;
@@ -889,10 +898,12 @@ PS_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace)
 		float4 posWS = mul(FrameBuffer::CameraViewProjInverse, posCS);
 		posWS.xyz /= posWS.w;
 
-		// Build worldspace TBN from screen-space derivatives. The billboard is camera-aligned,
-		// so dPdx/dPdy lie in the billboard plane along screen X/Y.
-		float3 T = normalize(ddx(posWS.xyz));
-		float3 N = normalize(cross(T, -ddy(posWS.xyz)));
+		// Build worldspace TBN from screen-space derivatives. The billboard is camera-aligned, so dPdx/dPdy lie in its plane along
+		// screen X/Y and their cross product faces the camera. The tangent follows the texture's U axis, which turns with the streak.
+		float3 positionDdx = ddx(posWS.xyz);
+		float3 positionDdy = ddy(posWS.xyz);
+		float3 N = normalize(cross(positionDdx, -positionDdy));
+		float3 T = normalize(positionDdx * ddx(input.RaindropData.x) + positionDdy * ddy(input.RaindropData.x));
 		float3 B = cross(N, T);
 		float3x3 TBN = float3x3(T, B, N);
 
@@ -908,9 +919,6 @@ PS_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace)
 		alpha = saturate(alpha * clamp(Raindrop::Gust(posWS.xyz), 0.0, Raindrop::DropBurst));
 		if (alpha <= 0.0)
 			discard;
-
-		if (frontFace)
-			normalWS = -normalWS;
 
 		float3 V = normalize(-posWS.xyz);
 		float NdotV = saturate(dot(normalWS, V));
@@ -1056,10 +1064,10 @@ PS_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace)
 	return psout;
 }
 #	if defined(PARTICLE_ORG)
-PS_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace)
+PS_OUTPUT main(PS_INPUT input)
 {
 	ParticleOrgPermutation();
-	return ParticlePixel(input, frontFace);
+	return ParticlePixel(input);
 }
 #	elif defined(DCLF_PULLED)
 // The view's bits (Effect.hlsl's DCLFFrameLighting): x holds kDCLFViewReflection on a reflection face.
@@ -1069,7 +1077,7 @@ cbuffer DCLFFrameLighting : register(b13)
 };
 
 // The draw's rows and permutation block, as its vertex stage's (Effect.hlsl's DCLFPulledPixel). The textures come from its material row.
-PS_OUTPUT DCLFPulledPixel(PS_INPUT input, bool frontFace, uint a_instance)
+PS_OUTPUT DCLFPulledPixel(PS_INPUT input, uint a_instance)
 {
 	const DeviceRef sequence = DCLFDrawSequence(a_instance);
 	const uint4 rows = DCLFSequenceRows(sequence);
@@ -1083,11 +1091,11 @@ PS_OUTPUT DCLFPulledPixel(PS_INPUT input, bool frontFace, uint a_instance)
 	Permutation::EffectRadius = DCLFRowFloat(DCLFPipelineRowAddress, kDCLFPermutationBlock + 16);
 	if (DCLFViewBits.x & kDCLFViewReflection)
 		Permutation::ExtraShaderDescriptor |= Permutation::ExtraFlags::InReflection;
-	return ParticlePixel(input, frontFace);
+	return ParticlePixel(input);
 }
 
 // Keyed on a wave-uniform instance, or unkeyed (Effect.hlsl's pulled pixel main).
-PS_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace)
+PS_OUTPUT main(PS_INPUT input)
 {
 #		if !defined(DCLF_UNKEYED_DRAWS)
 	PS_OUTPUT psout = (PS_OUTPUT)0;
@@ -1095,13 +1103,13 @@ PS_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace)
 		const uint drawInstance = WaveReadLaneFirst(input.DCLFDrawInstance);
 		[branch] if (min(drawInstance ^ input.DCLFDrawInstance, 63u - pass) == 0u) {
 			const bool last = pass == 63u;
-			psout = DCLFPulledPixel(input, frontFace, last ? input.DCLFDrawInstance : drawInstance);
+			psout = DCLFPulledPixel(input, last ? input.DCLFDrawInstance : drawInstance);
 			break;
 		}
 	}
 	return psout;
 #		else
-	return DCLFPulledPixel(input, frontFace, input.DCLFDrawInstance);
+	return DCLFPulledPixel(input, input.DCLFDrawInstance);
 #		endif
 }
 #	endif
