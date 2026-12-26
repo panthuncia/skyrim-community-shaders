@@ -591,11 +591,9 @@ namespace SceneRenderer
 		}
 		// Serve what the coordinator asked of the frame start, outside load screens. Switch catch-ups write engine memory, so they go before the culls.
 		{
-			const auto eventsStart = std::chrono::steady_clock::now();
 			const StallProbe::SlowScope slow("dclf: frame requests", nullptr, kPartUs);
 			if (!view.NoteLoadingScreen(t->loading))
 				view.ServeFrameRequests();
-			counters.timing.eventsMs += MillisecondsSince(eventsStart);
 		}
 		TracyCZoneN(bfFamilies, "CS.DCLF.BF.SourcesAndFamilies", true);
 		{

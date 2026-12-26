@@ -91,7 +91,7 @@ namespace SceneRenderer
 		{
 			struct Timing
 			{
-				double eventsMs = 0.0;  // Present, plus frame-start requests and captures
+				double eventsMs = 0.0;  // Present
 				double buildMs = 0.0;
 				double buildMaxMs = 0.0;
 				double sceneMs = 0.0;  // shadow view points only. Scene passes are timed by the coordinator's pump.

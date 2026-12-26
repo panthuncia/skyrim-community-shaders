@@ -11,6 +11,7 @@
 #include "SceneRenderer/Render/Internal.h"
 #include "SceneRenderer/Scene/Coordinator/EntrySpaceTable.h"
 #include "Snapshot/EngineReads.h"
+#include "Utils/AtomicStats.h"
 #include "Utils/Zones.h"
 #include <OpenRenderGraph/Host/HostAccess.h>
 #include <bit>
@@ -1286,7 +1287,8 @@ namespace SceneRenderer
 	{
 		if (!impl->scene || !impl->scene->visibilityReadback)
 			return;
-		impl->scene->visibilityReadback->cutFrame.store(a_frame, std::memory_order_release);
+		// The two halves note cuts, and the render half may be an update behind.
+		Util::AtomicMax(impl->scene->visibilityReadback->cutFrame, a_frame);
 		impl->scene->visibilityReadback->cuts.fetch_add(1, std::memory_order_relaxed);
 	}
 
