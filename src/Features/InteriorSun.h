@@ -53,8 +53,9 @@ public:
 		float InteriorShadowDistance = 5000;
 		float WindowGlowMultiplier = 1.0f;
 		// The sun enters a room only by its mapped windows and, with DetectOpenings, by the holes in its shell.
-		bool WindowShadows = false;
-		bool DetectOpenings = true;  // only with WindowShadows
+		// With DetectOpenings off, a room without mapped windows keeps its usual sunlight.
+		bool WindowShadows = true;
+		bool DetectOpenings = false;  // only with WindowShadows
 		bool TraceOpeningRims = false;
 		bool StabilizeShadows = true;
 		float MinimumOpeningWidth = 16.0f;
