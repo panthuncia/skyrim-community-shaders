@@ -983,7 +983,7 @@ namespace TextureStreaming
 				    << t.pinned.load(std::memory_order_relaxed) << '\t' << t.failures.load(std::memory_order_relaxed) << '\t' << (has ? t.bytesFrom[resident] : 0) << '\t'
 				    << t.bytesFrom[t.wantedTop] << '\t' << t.fullBytes << '\t' << side(0) << '\t' << (has ? side(resident) : 0u) << '\t' << side(t.wantedTop) << '\n';
 			}
-			logger::info("[TextureStreaming] wrote {} textures to {}", a_textures.size(), Util::FileSystem::ToUtf8(a_path));
+			logger::info("[TextureStreaming] wrote {} textures to {}", a_textures.size(), Util::PathHelpers::ToUtf8(a_path));
 		}
 
 		// Why the texture's window has the size it has. The tick's thread, after the tick chose what each wants.
