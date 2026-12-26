@@ -3978,11 +3978,6 @@ namespace SIE
 				return;
 			}
 		}
-		if (lowerExtension == ".hlsl" || lowerExtension == ".hlsli") {
-			for (auto* feature : Feature::GetFeatureList())
-				if (feature->loaded)
-					feature->OnShaderSourceChanged(filePath);
-		}
 		if (lowerExtension == ".hlsl") {
 			// Update cache with the modified shader
 			cache->InsertModifiedShaderMap(shaderTypeString, modifiedTime);

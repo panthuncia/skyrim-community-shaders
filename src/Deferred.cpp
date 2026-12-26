@@ -489,7 +489,6 @@ void Deferred::Hooks::Main_RenderShadowMaps::thunk()
 	if (PluginsOnly::active)
 		return;
 	NativeHooks::Fired<Main_RenderShadowMaps>();
-	Feature::ForEachLoadedFeature("PreShadowMaps", [](Feature* feature) { feature->PreShadowMaps(); }, true, &Feature::WantsPreShadowMapsHook);
 	std::optional<GpuFrameTimer::Section> gpuSection("Shadow maps");
 	// DCLF's pre-hook: the scene graph and the main culling are final here, the shadow views are drawn
 	// inside the call, and the main accumulator's passes are complete only once it returns.
@@ -502,7 +501,6 @@ void Deferred::Hooks::Main_RenderShadowMaps::thunk()
 	DCLF::Features::Shadows::Native::RenderShadowMaps();
 	globals::features::drawcallLimitFix.AfterShadowMaps();
 	gpuSection.reset();
-	Feature::ForEachLoadedFeature("PostShadowMaps", [](Feature* feature) { feature->PostShadowMaps(); }, true, &Feature::WantsPostShadowMapsHook);
 	globals::deferred->EarlyPrepasses();
 	// Main's depth pass comes next. It has a section of its own only with Terrain Blending, whose hook wraps it.
 	GpuFrameTimer::NameSection("Before the world (depth prepass)");
