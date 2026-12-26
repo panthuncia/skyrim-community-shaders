@@ -175,7 +175,6 @@ The rules are in [shader-rules.md](./shader-rules.md). These cause the most trou
 | All variants of a shader build | `python tools/validate-shaders.py --from-source --filter <file>` |
 | Include layers | `python tools/layer-check.py` |
 | Hooks on the engine's rendering | `python tools/check-native-hooks.py` |
-| DCLF's layout rules | `python tools/dclf-layout-check.py` |
 | Holders and engine lifetimes | `python tools/check-holders.py`, `python tools/check-engine-lifetimes.py` |
 | Writes to game state | `python tools/check-game-writes.py` |
 | Raw reads of engine memory | `python tools/check-engine-reads.py` (`--list <file>` shows them) |

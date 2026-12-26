@@ -1,7 +1,7 @@
 # DCLF code layout
 
 This page says where Drawcall Limit Fix's code lies, which contracts its features build on, and which rules
-`tools/dclf-layout-check.py` checks. How DCLF works is in [dclf-architecture.md](./dclf-architecture.md). Switches and checks are in
+it follows. How DCLF works is in [dclf-architecture.md](./dclf-architecture.md). Switches and checks are in
 [dclf-validation.md](./dclf-validation.md).
 
 ## The target
@@ -136,23 +136,18 @@ row with its place in `frameOrder`, and a trigger. A key that nobody registered,
 
 ## The rules
 
-`python tools/dclf-layout-check.py` checks these. It needs `lizard` for rule 7. The tree does not pass all of them today: some
-files include DCLF headers directly or another feature's headers (rules 2 and 3), a few break rules 6 and 8, and more functions are over the thresholds than
-the baseline allows (rule 7). CI does not run it. Compare its output before and after your change, and add nothing to it.
+1. **Includes point one way.** `tools/layer-rules.txt` names the layers, what each may include, and the includes that still break the rule with the reason
+   they stay. `python tools/layer-check.py` checks it (pre-commit). `Api/` includes no other part of the renderer. `SceneRenderer/` includes no port. The rest of
+   CS reaches DCLF through the shell and the renderer through `Api/`.
+2. **A dependency installs first.** `FeatureList.cpp` lists a feature after the ones whose registrations it needs. A feature that includes many others is hard to
+   move, so share through `Api/` or `SceneRenderer/` where you can.
+3. **The top levels are closed.** Every file is in one of the folders above, but for `SceneRendererNames.h`.
+4. **Passes reach the graph through the schedule.** Its executor adds the passes. `Schedule/` includes only `Api/` and the graph runtime's header. The schedule alone
+   decides where a pass runs, so a feature names no `RenderGraphRuntime::Segment`.
+5. **Features stay out of the core's implementation.** Include the self-contained headers you use, not `Render/Internal.h`, `Render/Impl.h`, `Render/Impl/` or
+   `Render/Passes/PassesInternal.h`.
 
-1. **No build guards.** The render graph and OMS are required, so no file tests for them.
-2. **The rest of CS reaches DCLF through the shell.** No file outside the two trees includes a header inside them.
-3. **Includes point one way.**
-   - `Api/` includes only `Api/`.
-   - `SceneRenderer/` includes `Api/` and `SceneRenderer/`, never a feature or `Diagnostics/`.
-   - A feature includes `Api/`, `SceneRenderer/`, its own folder, and the features the check's `DEPENDS` names for it.
-   - An integration includes `Api/` and `SceneRenderer/`.
-4. **A dependency installs first.** `FeatureList.cpp` lists a feature after the ones it depends on.
-5. **The top levels are closed.** Every file is in one of the folders above, but for `SceneRendererNames.h`.
-6. **Passes reach the graph through the schedule alone.** Only the schedule's executor adds passes. `Schedule/` includes only `Api/` and the graph runtime's header.
-7. **Complexity only shrinks.** A function over 120 lines or a cyclomatic complexity of 40 must be in the baseline, and the baseline may only get smaller.
-8. **Features stay out of the core's implementation.** They do not include `Render/Internal.h`, `Render/Impl.h`, `Render/Impl/` or `Render/Passes/PassesInternal.h`,
-   and they name no `RenderGraphRuntime::Segment`. The schedule alone decides where a pass runs.
+Only the first rule has a check. Reviews look at the others.
 
 ## What the core knows of features
 
