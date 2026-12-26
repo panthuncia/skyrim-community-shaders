@@ -57,7 +57,7 @@ namespace
 	constexpr std::uint32_t kSkyTableHeight = 32;     //
 	constexpr std::uint32_t kShellVertices = 64 * 6;  // RainLayers::Segments quads
 	constexpr std::uint32_t kGroup = 8;               // The dispatches' group size
-	constexpr float kHistoryWeight = 0.9f;            // Share of the history kept at kHistoryRate, as RainCurtains::HistoryWeight
+	constexpr float kHistoryWeight = 0.9f;            // Share of the history kept at kHistoryRate
 	constexpr float kHistoryRate = 60.0f;             // Frames per second that share was set for
 
 	// The push blocks of the shaders' resource lists: the shared constants, the sampler, two latches, then one handle an entry

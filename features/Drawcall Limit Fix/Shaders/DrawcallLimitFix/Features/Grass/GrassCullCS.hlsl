@@ -12,7 +12,6 @@
 
 // With Grass Collision only, which ships the include.
 #ifdef GRASS_WIND
-#	define GRASS_WIND_FROM_ROW
 #	include "GrassCollision/GrassWind.hlsli"
 #endif
 

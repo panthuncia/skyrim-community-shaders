@@ -67,7 +67,6 @@ namespace RainCurtains
 	// Each frame blends into the reprojected last one, averaging out noise. Only coverage and distance carry over; light is
 	// computed fresh, so lightning shows on the frame it strikes. Last frame's reading is dropped where its ray ended at
 	// another distance, as when grass moved off or onto the pixel: it traced other sheets and would trail as a ghost
-	static const float HistoryWeight = 0.9;
 	static const float HistoryDistance = 200.0;  // m: reprojection distance for rays with no sheet
 	static const float DepthSharpness = 8.0;     // Upsampling depth falloff: 10% depth difference keeps ~half the weight
 	static const float DepthMatch = 0.1;         // Depth weight a tap needs for full curtain: ~33% depth difference
@@ -83,7 +82,6 @@ RAIN_CURTAINS_RESOURCES(ORG_RAIN_RESOURCE)
 #	define SampUnderwaterMask SampSourceTexture
 #	define SampCurtains SampSourceTexture
 static float3 TextureSize = float3(RainPass.OcclusionSize, SharedData::BufferDim.zw);
-#	define CURTAIN_HISTORY_WEIGHT RainPass.HistoryWeight
 
 #	define LinearSampler SampSourceTexture
 #	define SampColorSampler SampSourceTexture
@@ -211,7 +209,7 @@ float4 TraceCurtains(float2 position2D)
 		const float3 history = TexCurtains.SampleLevel(SampCurtains, FrameBuffer::GetDynamicResolutionAdjustedScreenPosition(previousUV), 0).xyz;
 		if (all(isfinite(history))) {
 			const float sameEnd = exp(-RainCurtains::DepthSharpness * abs(log(max(history.z, 1e-3) / max(farEnd, 1e-3))));
-			traced = lerp(traced, history.xy, CURTAIN_HISTORY_WEIGHT * sameEnd);
+			traced = lerp(traced, history.xy, RainPass.HistoryWeight * sameEnd);
 		}
 	}
 	return float4(traced, farEnd, 0.0);
