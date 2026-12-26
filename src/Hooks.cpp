@@ -461,10 +461,9 @@ struct IDXGISwapChain_Present
 		// The frame's end, then a_present. HDR Display's deferred composite runs it at its own present, after HDR output.
 		const auto frameEnd = [&](IDXGISwapChain* sc, UINT si, UINT f, const PresentFn& a_present) -> HRESULT {
 			ZoneScopedN("CS.Present.NativeWait");
-			// The UI stage's commit point: just before the present. With the UI stage the capture point comes first, so
-			// a screenshot is a pass of the stage (its Capture step, after the overlay).
-			if (FrameAnchors::HeldByStage(FrameAnchors::Anchor::Capture))
-				globals::features::screenshotFeature.ProcessCaptureRequest();
+			// The UI stage's commit point: just before the present. The capture point comes first, so a screenshot is a pass of the
+			// stage (its Capture step, after the overlay).
+			globals::features::screenshotFeature.ProcessCaptureRequest();
 			(void)FrameAnchors::TapPoint(RenderGraph::Frame::SegmentId::Ui);
 			// The UI stage commits before the present (BeforeGpuWork).
 			FrameAnchors::BeforeGpuWork("the present");

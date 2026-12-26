@@ -12,7 +12,6 @@
 #include "EnginePorts/Tripwire/ForeignDraws.h"
 #include "EnginePorts/Tripwire/Tripwire.h"
 #include "Features/HDRDisplay.h"
-#include "Features/ScreenshotFeature.h"
 #include "Features/Upscaling.h"
 #include "Globals.h"
 #include "RenderGraph/Fatal.h"
@@ -987,8 +986,8 @@ namespace RenderGraph::Engine::Scaleform
 		using MapPreDisplay = OffscreenPreDisplay<Frame::MemoryDemand::Use::LocalMap>;
 
 		/**
-		 * @brief The UI point's render-side work: Upscaling's PostDisplay (the full resolution viewport and camera), the
-		 * clean-scene copy, then temporal off until the scope ends. Render owner.
+		 * @brief The UI point's render-side work: Upscaling's PostDisplay (the full resolution viewport and camera),
+		 * then temporal off until the scope ends. Render owner.
 		 */
 		struct UiPoint
 		{
@@ -997,8 +996,6 @@ namespace RenderGraph::Engine::Scaleform
 				auto& upscaling = globals::features::upscaling;
 				if (upscaling.loaded)
 					upscaling.PostDisplay();
-				if (upscaling.loaded || globals::features::hdrDisplay.loaded)
-					globals::features::screenshotFeature.SnapshotCleanScene();
 				globals::state->UpdateSharedData(false);
 				temporal = Util::GetTemporal();
 				Util::SetTemporal(false);

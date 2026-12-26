@@ -14,7 +14,7 @@ namespace ScreenshotBurst
 	{
 #if defined(CS_RELEASE_PROFILE)
 		static bool HoldsQueue(ScreenshotFeature&) { return false; }
-		static void Step(ScreenshotFeature&) {}
+		static void Step(ScreenshotFeature&, bool) {}
 		static void LogShot(const ScreenshotFeature&) {}
 		static bool Process(ScreenshotFeature&, ScreenshotFeature::PendingScreenshot&) { return false; }
 #else
@@ -39,8 +39,8 @@ namespace ScreenshotBurst
 		 */
 		static bool HoldsQueue(ScreenshotFeature& a_feature);
 
-		/** @brief Render thread, at the capture point: the active burst's next capture, its start, or its end. Works once a Present. */
-		static void Step(ScreenshotFeature& a_feature);
+		/** @brief Render thread, at the capture point: the active burst's next capture, its start, or its end. Works once a Present. With a_shotTaken a single capture takes this Present. */
+		static void Step(ScreenshotFeature& a_feature, bool a_shotTaken);
 
 		/** @brief Render thread, after a capture was tried: a scripted shot's line, naming the snapshot its frame rendered (cs-test's cadence comparison reads it). */
 		static void LogShot(const ScreenshotFeature& a_feature);

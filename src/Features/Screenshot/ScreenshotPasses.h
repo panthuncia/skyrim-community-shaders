@@ -1,5 +1,6 @@
 #pragma once
 
+#include "RenderGraph/FrameAnchors.h"
 #include "RenderGraph/Port.h"
 
 #include <cstddef>
@@ -102,6 +103,9 @@ public:
 
 	/** @brief Whether SnapshotCleanScene copied this frame. */
 	bool HasFreshCleanScene() const;
+
+	/** @brief The clean scene, for a pass that reads it. Empty when there is no clean scene on the graph. */
+	FrameAnchors::Texture CleanSceneTexture() const;
 
 	/** @brief The clean scene's description at the size of its last copy. Null when there is no clean scene on the graph. */
 	const D3D11_TEXTURE2D_DESC* CleanSceneDesc() const;

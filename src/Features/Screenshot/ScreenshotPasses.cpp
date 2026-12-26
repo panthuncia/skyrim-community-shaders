@@ -93,6 +93,7 @@ namespace
 		ScreenshotPasses::Frame frame;  // the render frame whose run copied it, set by the commit
 		bool taken = false;             // a run committed it, so the copy is in that run's recording
 		std::uint64_t takenAt = 0;
+		bool lost = false;       // its source was gone when a run came to copy it
 		bool submitted = false;  // that run was submitted, so point is set
 		org::GpuPoint point;
 	};
@@ -109,8 +110,6 @@ namespace
 		// Render thread. A change rebuilds the client.
 		FrameAnchors::Texture source;
 		std::uint32_t width = 0, height = 0, texelBytes = 0, rowPitch = 0;
-		// The engine target the source is a slot of, or -1. Its versions change size at a resize.
-		std::int32_t engineTarget = -1;
 		std::vector<std::shared_ptr<org::Buffer>> buffers;
 		// Stored by the commit for the pass recorded at execution.
 		RenderGraph::RunSlots<Request> runs;
@@ -311,15 +310,16 @@ namespace
 			if (!owner || !owner->armed || !CopyBuilt(*owner))
 				return;
 			auto request = std::exchange(owner->armed, nullptr);
-			// A slot's version in this run can be smaller than the size the capture was armed at (a resize adopted since), and the
-			// copy must stay inside it. The buffer holds the armed size, so a smaller copy fits.
-			if (owner->engineTarget >= 0) {
-				const auto shapes = RenderGraph::Frame::Vars::Adopted(RenderGraph::Frame::Vars::EngineTargetShapes());
-				if (const auto& shape = shapes.colours[static_cast<std::size_t>(owner->engineTarget)]; shape.width && shape.height) {
-					request->width = (std::min)(request->width, shape.width);
-					request->height = (std::min)(request->height, shape.height);
-				}
+			// The source's version in this run can be smaller than the size the capture was armed at (a resize or a change of HDR
+			// adopted since), and the copy must stay inside it. The buffer holds the armed size, so a smaller copy fits.
+			const auto width = owner->source.Width(), height = owner->source.Height();
+			// One texel stands for a texture that does not exist in this state of HDR.
+			if (width <= 1 && height <= 1) {
+				request->lost = true;
+				return;
 			}
+			request->width = (std::min)(request->width, width);
+			request->height = (std::min)(request->height, height);
 			request->taken = true;
 			request->takenAt = owner->points;
 			const auto& render = Snapshot::Render();
@@ -383,26 +383,14 @@ bool ScreenshotPasses::SetSource(const Source& a_source)
 	FrameAnchors::Texture source = clean ? RenderGraph::AnchorPasses::TextureOf(*state.clean->texture) : Import(a_source);
 	if (!source)
 		return false;
-	D3D11_TEXTURE2D_DESC desc{};
-	// The clean scene's size is the copy's, so the adopted version's. Its twin's Desc() may be a version still in flight.
-	if (clean)
-		desc = state.clean->desc;
-	else
-		a_source.texture->GetDesc(&desc);
-	// An engine target's copy reads the adopted version, which keeps the old size until a resize's revision is adopted. The
-	// engine's own texture takes the new size at once, and a copy of that size would read past the adopted version.
-	if (!clean && a_source.engineTarget >= 0) {
-		const auto shapes = RenderGraph::Frame::Vars::Adopted(RenderGraph::Frame::Vars::EngineTargetShapes());
-		if (const auto& shape = shapes.colours[static_cast<std::size_t>(a_source.engineTarget)]; shape.width && shape.height) {
-			desc.Width = shape.width;
-			desc.Height = shape.height;
-		}
-	}
+	// The adopted version's size, which the copy reads. The engine's own texture takes a new size at once, before the resize's
+	// revision is adopted, and a copy of that size would read past the version.
+	const auto width = source.Width(), height = source.Height();
 	const auto bytes = rhi::FormatByteSize(source.Format());
-	if (!bytes)
+	if (!width || !height || !bytes)
 		return false;
-	const auto rowPitch = (desc.Width * bytes + 255u) & ~255u;
-	if (source == shared.source && shared.width == desc.Width && shared.height == desc.Height && shared.texelBytes == bytes &&
+	const auto rowPitch = (width * bytes + 255u) & ~255u;
+	if (source == shared.source && shared.width == width && shared.height == height && shared.texelBytes == bytes &&
 		shared.buffers.size() == state.ring)
 		return true;
 	// The copy pass of the running build may still write the old buffers.
@@ -410,14 +398,13 @@ bool ScreenshotPasses::SetSource(const Source& a_source)
 		return false;
 	shared.source = std::move(source);
 	shared.own = clean ? state.clean->texture.Get() : nullptr;
-	shared.width = desc.Width;
-	shared.height = desc.Height;
-	shared.engineTarget = clean ? -1 : a_source.engineTarget;
+	shared.width = width;
+	shared.height = height;
 	shared.texelBytes = bytes;
 	shared.rowPitch = rowPitch;
 	shared.buffers.assign(state.ring, nullptr);
 	for (std::size_t i = 0; i < state.ring; ++i) {
-		shared.buffers[i] = org::Buffer::CreateShared(rhi::ContentLifetime::Transient, rhi::HeapType::Readback, std::uint64_t(rowPitch) * desc.Height);
+		shared.buffers[i] = org::Buffer::CreateShared(rhi::ContentLifetime::Transient, rhi::HeapType::Readback, std::uint64_t(rowPitch) * height);
 		if (!shared.buffers[i])
 			return false;
 		shared.buffers[i]->SetName(fmt::format("cs.screenshot.readback{}", i));
@@ -425,7 +412,7 @@ bool ScreenshotPasses::SetSource(const Source& a_source)
 	// A capture waits for the registration the next revision makes, and for its build.
 	shared.wantedSeen.Observe(++shared.wanted);
 	logger::info("[ORG] Screenshot: the copy now reads {} ({}x{}, {} bytes a texel) into {} buffers; its registration and build switch in before the next capture copies",
-		clean ? "the clean scene" : (a_source.importName ? a_source.importName : "the source"), desc.Width, desc.Height, bytes, state.ring);
+		clean ? "the clean scene" : (a_source.importName ? a_source.importName : "the source"), width, height, bytes, state.ring);
 	return true;
 }
 
@@ -525,6 +512,16 @@ void ScreenshotPasses::Poll()
 		~Next() { state.shared->points = ++state.points; }
 	} next{ state };
 	TryTake(shared);
+	std::vector<std::shared_ptr<Request>> lost;
+	std::erase_if(state.outstanding, [&](const std::shared_ptr<Request>& a_request) {
+		if (a_request->lost)
+			lost.push_back(a_request);
+		return a_request->lost;
+	});
+	for (const auto& request : lost) {
+		logger::error("[ORG] Screenshot: capture {}'s source was gone before its copy; it is lost", request->id);
+		request->onPixels({});
+	}
 	if (state.outstanding.empty())
 		return;
 	// Its run was submitted since, so the point submitted by now covers its copy.
@@ -732,6 +729,11 @@ bool ScreenshotPasses::SnapshotCleanScene()
 bool ScreenshotPasses::HasFreshCleanScene() const
 {
 	return impl && impl->clean && impl->clean->copied == globals::state->frameCount;
+}
+
+FrameAnchors::Texture ScreenshotPasses::CleanSceneTexture() const
+{
+	return impl && impl->clean ? RenderGraph::AnchorPasses::TextureOf(*impl->clean->texture) : FrameAnchors::Texture{};
 }
 
 const D3D11_TEXTURE2D_DESC* ScreenshotPasses::CleanSceneDesc() const
