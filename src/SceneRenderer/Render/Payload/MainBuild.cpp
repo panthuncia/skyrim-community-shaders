@@ -639,8 +639,6 @@ namespace SceneRenderer::Draws
 
 	std::uint32_t MainBuild::RowHolder(std::uint32_t m, std::uint32_t p, const MainRows::MaterialState& a_material) const
 	{
-		if (!region)
-			return ~0u;
 		const auto pairs = region.materialPairs.find(m);
 		if (pairs == region.materialPairs.end())
 			return ~0u;

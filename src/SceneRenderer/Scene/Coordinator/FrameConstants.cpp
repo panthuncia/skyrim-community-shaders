@@ -50,7 +50,7 @@ namespace SceneRenderer::Scene
 		a_out.same = false;
 		if (!MaterialPort::Evaluate(a_snapshot, a_pass, a_sources, a_out.record)) {
 			// An input the frame's sources lack yet, such as an Advanced Skin key not set up, is retried with a later pass. Else the port does not cover the class.
-			a_out.outcome = Extensions::MaterialRetryable({ a_snapshot, a_snapshot.materialClass, a_pass, a_sources.hook, a_sources.contributors }) ?
+			a_out.outcome = Extensions::MaterialRetryable({ a_snapshot, a_snapshot.materialClass, a_pass, a_sources.vanilla, a_sources.contributors }) ?
 			                    Outcome::Retry :
 			                    Outcome::Uncovered;
 			return;
