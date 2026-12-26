@@ -60,7 +60,6 @@ bool RenderGraphRuntime::BuildIfRequested(std::string_view a_caller)
 {
 	if (!IsActive())
 		return false;
-	++buildPoints;
 	return GuardedBuild([&] { return impl->builds->Poll(a_caller); });
 }
 
@@ -78,7 +77,6 @@ bool RenderGraphRuntime::BuildSetupGraphs(std::string_view a_caller)
 {
 	if (!IsActive())
 		return false;
-	++buildPoints;
 	return GuardedBuild([&] { return impl->builds->BuildSetupGraphs(a_caller); });
 }
 

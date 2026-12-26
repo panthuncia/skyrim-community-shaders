@@ -1,5 +1,6 @@
 #include "RenderGraph/PassCapture.h"
 
+#include "DxvkLoader.h"
 #include "RenderGraph/Native/Native.h"
 
 #include "Testing/Testing.h"
@@ -179,7 +180,7 @@ namespace RenderGraph::PassCapture
 			}
 			fs::create_directories(a_folder / "dxc", error);
 			for (const char* library : { "dxcompiler.dll", "dxil.dll" })
-				fs::copy_file(Engine::Native::RuntimeDirectory() / library, a_folder / "dxc" / library, fs::copy_options::overwrite_existing, error);
+				fs::copy_file(DxvkLoader::GetRuntimeDir() / library, a_folder / "dxc" / library, fs::copy_options::overwrite_existing, error);
 			logger::info("[Pass capture] copied {} shader sources and DXC beside the dumps{}", files, error ? ": " + error.message() : std::string());
 		}
 

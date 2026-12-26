@@ -77,7 +77,6 @@
                     "SKYLIGHTING",
                     "SSGI",
                     "IBL",
-                    "PHYSICAL_SKY",
                     "TERRAIN_BLENDING"
                 ]
             },
@@ -88,7 +87,6 @@
                     "SSGI",
                     "SSGI_SPECULAR",
                     "IBL",
-                    "PHYSICAL_SKY",
                     "TERRAIN_BLENDING"
                 ]
             },

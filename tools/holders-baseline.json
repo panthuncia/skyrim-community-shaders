@@ -1,8 +1,6 @@
 {
   "src/CSEditor/LightEditor.h": 3,
   "src/CSEditor/Weather/PrecipitationWidget.h": 1,
-  "src/Compat/ImprovedCamera.cpp": 1,
-  "src/Compat/SimpleDualSheath.cpp": 1,
   "src/EngineFixes/BipedRootLifetimeFix.cpp": 2,
   "src/Features/CameraLatencyFix/LateLook.cpp": 1,
   "src/Features/DrawcallLimitFix/Diagnostics/Scene/SceneState.h": 1,

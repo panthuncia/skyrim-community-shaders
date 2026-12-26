@@ -7,11 +7,8 @@
  */
 namespace RenderGraph::Engine::Tripwire
 {
-	/** @brief Records the native handles the engine stored, so ports may install theirs. Once. */
+	/** @brief Records the handles the engine gets as its device and context. Once. */
 	void InstallNativeDevice(ID3D11Device* a_device, ID3D11DeviceContext* a_context);
-
-	/** @brief Whether the engine's device and context pointers hold native handles. Ports gate their installs on it. */
-	bool EngineContextInstalled();
 
 	/** @brief The engine's device: its native handle, or null before it is installed. Any thread. */
 	ID3D11Device* EngineDevice();

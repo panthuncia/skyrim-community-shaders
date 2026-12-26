@@ -71,6 +71,8 @@ HANDLES = [
     "ID3D11Device",
     "IDXGISwapChain",
 ]
+# Their handles wrap nothing, so they get no forward args.
+FORWARD_NOTHING = ["ID3D11Device", "IDXGIObject", "IDXGIDeviceSubObject", "IDXGISwapChain"]
 
 INTERFACE_RE = re.compile(r'MIDL_INTERFACE\("[^"]+"\)\s*(\w+)\s*:\s*public\s+(\w+)\s*\{\s*public:(.*?)\n    \};', re.S)
 METHOD_RE = re.compile(r"virtual\s+(.+?)\s+STDMETHODCALLTYPE\s+(\w+)\(\s*(.*?)\)\s*=\s*0;", re.S)
@@ -220,7 +222,7 @@ def main():
         out.append(f"#define TW_OWN_{name}(X) \\")
         for ret, method, plist in methods:
             decl = ", ".join(p.decl() for p in plist)
-            fwd = ", ".join(p.forward() for p in plist)
+            fwd = "" if name in FORWARD_NOTHING else ", ".join(p.forward() for p in plist)
             # Arrays first: their count can be an in/out parameter that is zeroed after them.
             fails = [f for f in (p.fail() for p in plist) if f]
             fails = " ".join(sorted(fails, key=lambda f: not f.startswith("TW_ZERO_N")))

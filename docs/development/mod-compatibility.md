@@ -20,7 +20,7 @@ Contents: [src/Compat](#where-a-workaround-goes-srccompat), [overlays](#overlays
 `[Compat] known mods loaded: ...`. After that `Compat::IsLoaded(Compat::Mod::...)` answers from any thread.
 
 A workaround for one mod goes in its own file there. One that belongs to a feature (EVLaS in Sky Sync, SSE Display Tweaks in Upscaling)
-stays in the feature and asks `IsLoaded`. To add a mod, add it to the enum and to the table in `Compat.cpp`, in the same order.
+stays in the feature and asks `IsLoaded`. To add a mod, add it to the enum and to the table in `Compat.cpp`, in the same order. A mod that is only named in the log goes in `kNamedOnly`.
 
 | File               | What it does                                                                                                   |
 | ------------------ | -------------------------------------------------------------------------------------------------------------- |

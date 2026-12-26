@@ -427,7 +427,6 @@ namespace Vram
 			snapshot.heaps = ReadHeaps();
 
 			auto graph = ReadGraph();
-			snapshot.hasGraph = graph.present;
 			if (graph.present) {
 				ReadGraphLedger(graph);
 				if (graph.hasLedger)

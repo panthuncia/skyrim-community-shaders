@@ -56,7 +56,6 @@ namespace GraphResources
 	/** @brief What adoption needs of an exported version: its image, D3D11's wrap of it and the wrap's views. */
 	struct PreparedExport
 	{
-		rhi::Resource image;  // the image the version's graph resource holds
 		NativeTextureWrap wrap{};
 		org::TextureDescription views;  // the graph resource's description, for the made-image registry
 		std::uint64_t vkImage = 0;      // what the wrap reported
@@ -154,7 +153,7 @@ namespace GraphResources
 		* texture now too: a version of a declared Transient texture, which only ORG's frame placement moves into shared memory.
 		*/
 		std::shared_ptr<org::Resource> CreateGraphTexture(Lifetime a_lifetime, const TextureShape& a_shape, const std::string& a_name, bool a_aliasable,
-			std::optional<std::uint64_t> a_pool = std::nullopt, bool a_concurrent = false, bool a_ownMemory = false, bool a_acrossRuns = false,
+			bool a_concurrent = false, bool a_ownMemory = false, bool a_acrossRuns = false,
 			Place* a_place = nullptr)
 		{
 			auto desc = RenderGraph::DescribeTexture(ContentLifetimeOf(a_lifetime), a_shape, ViewsOf(a_shape), RenderGraph::ImageEntries::PerSliceAndMip);
@@ -162,8 +161,6 @@ namespace GraphResources
 			// The uploader zero-fills a version on its copy queue, which only a concurrent texture allows.
 			if (a_concurrent)
 				desc.queueSharing = rhi::QueueSharing::Concurrent;
-			if (a_aliasable && !a_ownMemory)
-				desc.aliasingPoolID = a_pool;
 			if (a_place && a_place->placement && a_aliasable && a_ownMemory) {
 				// The layout was planned for a version that the uploader may have written, and sharing a texture between queues can
 				// change its size. So the place takes either kind.
@@ -447,13 +444,13 @@ namespace GraphResources
 			if (a_recipe.nativeOwned) {
 				// Memory of its own. A frame placement candidate is marked aliasable, and only the frame placement moves it.
 				auto texture = std::dynamic_pointer_cast<org::PixelBuffer>(
-					CreateGraphTexture(a_recipe.lifetime, a_shape, a_name, a_recipe.framePlaced, std::nullopt, a_recipe.uploaderWrites, true, false, a_recipe.place));
+					CreateGraphTexture(a_recipe.lifetime, a_shape, a_name, a_recipe.framePlaced, a_recipe.uploaderWrites, true, false, a_recipe.place));
 				if (!texture)
 					throw std::runtime_error("its ORG texture could not be made");
 				// A defrag move would leave graph recordings the frame keeps naming the old image's state: on native Vulkan the
 				// first frame after a move begins rendering to a moved target that is not in the layout its recording expects.
 				// Engine targets stay where they are; the engine's own textures, which only shaders read, move.
-				exported->image = RenderGraph::Relocation::PinnedResource(*texture);
+				(void)RenderGraph::Relocation::PinnedResource(*texture);
 				exported->d3d11 = RenderGraph::Engine::Native::WrapGraphTexture(texture, exported->wrap, wrapped, a_name.c_str(), flags);
 				if (!exported->d3d11)
 					throw std::runtime_error("the native device did not wrap its ORG texture");
@@ -463,23 +460,23 @@ namespace GraphResources
 				made.graph = std::move(texture);
 			} else {
 				auto image = MakeExportImage(a_recipe.lifetime, a_shape, a_name, a_recipe.uploaderWrites);
-				exported->image = image.image.Get();
+				const rhi::Resource native = image.image.Get();
 				std::shared_ptr<org::ExternalTextureResource> texture;
 				if (a_recipe.layout) {
 					// The graph texture first: once the wrap holds it (below), a failure after the wrap frees nothing early.
 					NativeImageInfo info{};
-					if (!DescribeExportImage(exported->image, exported->wrap, static_cast<VkImageLayout>(*a_recipe.layout), info))
+					if (!DescribeExportImage(native, exported->wrap, static_cast<VkImageLayout>(*a_recipe.layout), info))
 						throw std::runtime_error("BasicRHI did not describe its image");
 					exported->vkImage = reinterpret_cast<std::uint64_t>(info.image);
 					texture = MakeExportGraph(image.image, info, image.graphDesc, a_name);
 					if (!texture)
 						throw std::runtime_error(fmt::format("the graph could not take it in layout {}", *a_recipe.layout));
-					exported->d3d11 = RenderGraphRuntime::Get().WrapTexture(exported->image, exported->wrap, wrapped, a_name.c_str(), nullptr, flags);
+					exported->d3d11 = RenderGraphRuntime::Get().WrapTexture(native, exported->wrap, wrapped, a_name.c_str(), nullptr, flags);
 					if (!exported->d3d11)
 						throw std::runtime_error("D3D11 did not wrap its image");
 				} else {
 					// A first version: the wrap names the layout every version of the shape class rests in.
-					exported->d3d11 = RenderGraphRuntime::Get().WrapTexture(exported->image, exported->wrap, wrapped, a_name.c_str(), nullptr, flags);
+					exported->d3d11 = RenderGraphRuntime::Get().WrapTexture(native, exported->wrap, wrapped, a_name.c_str(), nullptr, flags);
 					if (!exported->d3d11)
 						throw std::runtime_error("D3D11 did not wrap its image");
 					exported->vkImage = reinterpret_cast<std::uint64_t>(wrapped.image.image);
@@ -861,11 +858,6 @@ namespace GraphResources
 		return std::nullopt;
 	}
 
-	std::shared_ptr<const PreparePlan> Resource::PlanPrepare(const Extent& a_next) const
-	{
-		return PlanPrepare(a_next, nullptr);
-	}
-
 	std::shared_ptr<const PreparePlan> Resource::PlanPrepare(const Extent& a_next, std::shared_ptr<const org::FramePlacementVersion> a_placement,
 		bool a_keepSlots) const
 	{
@@ -890,12 +882,6 @@ namespace GraphResources
 		if (a_keepSlots)
 			plan->slotsOf = slot->CurrentResource();
 		return plan;
-	}
-
-	PreparedVersion Resource::Prepare(const Extent& a_next) const
-	{
-		const auto plan = PlanPrepare(a_next);
-		return plan ? Prepare(*plan) : PreparedVersion{};
 	}
 
 	PreparedVersion Resource::Prepare(const PreparePlan& a_plan)
@@ -953,7 +939,7 @@ namespace GraphResources
 		if (!a_plan.exported) {
 			try {
 				prepared.resource = std::dynamic_pointer_cast<org::GloballyIndexedResource>(
-					CreateGraphTexture(a_plan.lifetime, next, name, a_plan.lifetime == Lifetime::Transient, std::nullopt, prepared.contents != Contents::Undefined, true,
+					CreateGraphTexture(a_plan.lifetime, next, name, a_plan.lifetime == Lifetime::Transient, prepared.contents != Contents::Undefined, true,
 						a_plan.acrossRuns, &place));
 				notePlaced();
 			} catch (const std::exception& e) {
@@ -1118,7 +1104,7 @@ namespace GraphResources
 			Refuse(name, why);
 		try {
 			if (options.d3d11 == Export::None) {
-				graph = CreateGraphTexture(options.lifetime, a_shape, name, options.lifetime == Lifetime::Transient, options.aliasPool, false, options.versioned,
+				graph = CreateGraphTexture(options.lifetime, a_shape, name, options.lifetime == Lifetime::Transient, false, options.versioned,
 					options.contentAcrossRuns);
 				return;
 			}

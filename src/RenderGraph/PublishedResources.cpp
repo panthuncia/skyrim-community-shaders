@@ -71,12 +71,7 @@ namespace PublishedResources
 			// Which entry exports a view, for ExportedId and IsExport: they are asked per draw and per texture slot. A versioned
 			// twin's export changes only when a version is adopted, at a frame's Begin, so the answers hold for one frame and one
 			// core Serial. One walk over the entries answers every view: a view missing from the map exports nothing. Render owner.
-			struct ExportAnswer
-			{
-				std::uint32_t first = UINT32_MAX;  // the first entry whose export it is
-				std::uint32_t named = UINT32_MAX;  // the first such entry with an id
-			};
-			ankerl::unordered_dense::map<const ID3D11ShaderResourceView*, ExportAnswer> exportAnswers;
+			ankerl::unordered_dense::map<const ID3D11ShaderResourceView*, std::uint32_t> exportAnswers;  // the first entry whose export it is
 			std::uint64_t exportAnswersFrame = ~0ull;
 			std::uint64_t exportAnswersSerial = ~0ull;
 		};
@@ -265,20 +260,13 @@ namespace PublishedResources
 		void BuildExportAnswers(State& a_state)
 		{
 			a_state.exportAnswers.clear();
-			for (std::uint32_t i = 0; i < a_state.entries.size(); ++i) {
-				const auto* view = ExportOf(a_state.entries[i]);
-				if (!view)
-					continue;
-				auto& answer = a_state.exportAnswers[view];
-				if (answer.first == UINT32_MAX)
-					answer.first = i;
-				if (answer.named == UINT32_MAX && !a_state.entries[i].id.empty())
-					answer.named = i;
-			}
+			for (std::uint32_t i = 0; i < a_state.entries.size(); ++i)
+				if (const auto* view = ExportOf(a_state.entries[i]))
+					a_state.exportAnswers.try_emplace(view, i);
 		}
 
-		/** @brief Which entries export a view (State::exportAnswers). A found answer is checked again before it is used. */
-		State::ExportAnswer ExportAnswerOf(const ID3D11ShaderResourceView* a_view)
+		/** @brief The entry that exports a view (State::exportAnswers), or null. A found answer is checked again before it is used. */
+		const ExportEntry* ExportedEntry(const ID3D11ShaderResourceView* a_view)
 		{
 			auto& core = Core();
 			core.CheckOwner();
@@ -292,29 +280,25 @@ namespace PublishedResources
 			}
 			const auto found = state.exportAnswers.find(a_view);
 			if (found == state.exportAnswers.end())
-				return {};
-			if (ExportOf(state.entries[found->second.first]) == a_view)
-				return found->second;
+				return nullptr;
+			if (ExportOf(state.entries[found->second]) == a_view)
+				return &state.entries[found->second];
 			// An export changed inside the frame: walk again.
 			BuildExportAnswers(state);
 			const auto again = state.exportAnswers.find(a_view);
-			return again != state.exportAnswers.end() ? again->second : State::ExportAnswer{};
+			return again != state.exportAnswers.end() ? &state.entries[again->second] : nullptr;
 		}
 	}
 
 	std::string ExportedId(const ID3D11ShaderResourceView* a_view)
 	{
-		if (!a_view)
-			return {};
-		const auto answer = ExportAnswerOf(a_view);
-		return answer.first != UINT32_MAX ? Published().entries[answer.first].id : std::string{};
+		const auto* entry = a_view ? ExportedEntry(a_view) : nullptr;
+		return entry ? entry->id : std::string{};
 	}
 
 	bool IsExport(const ID3D11ShaderResourceView* a_view)
 	{
-		if (!a_view)
-			return false;
-		return ExportAnswerOf(a_view).named != UINT32_MAX;
+		return a_view && ExportedEntry(a_view);
 	}
 
 	const org::IVersionedResource* VersionedSlotOf(std::string_view a_id)

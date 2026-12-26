@@ -17,9 +17,6 @@ namespace RenderGraph::Engine::Skeleton::Sites
 	/** @brief As TakeColourClear. */
 	bool TakeDepthClear(ID3D11DeviceContext* a_context, ID3D11DepthStencilView* a_view, UINT a_flags, FLOAT a_depth, UINT8 a_stencil);
 
-	/** @brief False means the caller must copy. */
-	bool TakeDepthCopy(ID3D11Resource* a_destination, ID3D11Resource* a_source);
-
 	// Clears and copies that reach the immediate context outside the patched sites. Each runs on the graph now.
 	// False lets the context record it. Render owner, never inside an anchor's run.
 

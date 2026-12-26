@@ -33,7 +33,8 @@ namespace RenderGraph
 
 	void RunGate::Dispatch(org::RecordingContext& a_recording, const ComputeProgram& a_program, std::span<const std::uint32_t> a_constants, std::uint32_t a_entry) const
 	{
-		if (a_entry < Entries())
-			a_program.DispatchIndirect(a_recording, a_constants, Latch(), Offset(a_entry));
+		if (a_entry >= Entries())
+			RenderGraph::Fatal("run gates", fmt::format("a dispatch reads entry {} of a gate with {}", a_entry, Entries()));
+		a_program.DispatchIndirect(a_recording, a_constants, Latch(), Offset(a_entry));
 	}
 }

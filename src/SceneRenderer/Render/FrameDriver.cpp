@@ -16,7 +16,6 @@
 #include "Deferred.h"
 #include "EnginePorts/Textures/GpuTextures.h"
 #include "Globals.h"
-#include "RenderGraph/Async/Retirement.h"
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/Frame/FrameDriver.h"
 #include "RenderGraph/Frame/Variables.h"
@@ -743,8 +742,6 @@ namespace SceneRenderer
 		}
 		{
 			DCLF_ZONE("CS.DCLF.BF.FrameValuesKick");
-			// Producers' uploads may only wait for CPU frames signalled before the last present.
-			::RenderGraph::Frame::Retirement::SealCpuFrames();
 			FrameValues::Get().SetLatePoses(t.latePlan);
 			// The render's upload of what the ticket's sampling job (and any before it) staged. A repeated render uploads again.
 			(void)FrameValues::Get().Kick(t.globals, t.valuesSample);

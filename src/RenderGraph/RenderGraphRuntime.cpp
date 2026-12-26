@@ -12,6 +12,7 @@
 #include <rhi_interop_vulkan.h>
 #include <rhi_memcheck.h>
 
+#include "DxvkLoader.h"
 #include "RenderGraph/Async/Lanes.h"
 #include "RenderGraph/DeviceFeatures.h"
 #include "RenderGraph/Fatal.h"
@@ -30,26 +31,9 @@ namespace
 		static const auto s_proc = reinterpret_cast<PFN_vkGetInstanceProcAddr>(::GetProcAddress(::LoadLibraryW(L"vulkan-1.dll"), "vkGetInstanceProcAddr"));
 		return s_proc;
 	}
-}
 
-namespace
-{
-	// ConfigureFrame's segments (their values) as the epochs they run as.
-	std::vector<std::uint32_t> EpochsOf(const std::vector<std::uint32_t>& a_segments)
-	{
-		std::vector<std::uint32_t> epochs;
-		epochs.reserve(a_segments.size());
-		for (const auto segment : a_segments)
-			epochs.push_back(RenderGraphRuntime::EpochOf(static_cast<RenderGraphRuntime::Segment>(segment)));
-		return epochs;
-	}
-
-}
-
-namespace
-{
 	// Written once the device is described. Shader compiles read it on any thread.
-	std::atomic<std::uint32_t> adoptedVendorId{ 0 };
+	std::atomic<std::uint32_t> describedVendorId{ 0 };
 
 	// The device's description for reports (Describe).
 	std::mutex describedDeviceMutex;
@@ -86,7 +70,7 @@ namespace
 
 std::uint32_t RenderGraphRuntime::VendorId()
 {
-	return adoptedVendorId.load(std::memory_order_relaxed);
+	return describedVendorId.load(std::memory_order_relaxed);
 }
 
 RenderGraphRuntime::DeviceDescription RenderGraphRuntime::Describe()
@@ -191,7 +175,7 @@ void RenderGraphRuntime::DescribeDevice(std::unique_ptr<Impl>& state)
 		// The vendor, for the shaders' workarounds (CS_GPU_AMD) and the reports, from BasicRHI's adapter description.
 		AdapterFeatureInfo adapter{};
 		if ((*state->device)->QueryFeatureInfo(&adapter.header) == rhi::Result::Ok) {
-			adoptedVendorId.store(adapter.vendorId, std::memory_order_relaxed);
+			describedVendorId.store(adapter.vendorId, std::memory_order_relaxed);
 			DeviceDescription description;
 			description.backend = "d3d12 (native)";
 			description.name = adapter.name;
@@ -208,7 +192,7 @@ void RenderGraphRuntime::DescribeDevice(std::unique_ptr<Impl>& state)
 				   LoaderProcAddr()(rhi::vulkan::get_instance(state->device->Get()), "vkGetPhysicalDeviceProperties"))) {
 		VkPhysicalDeviceProperties properties{};
 		getProperties(rhi::vulkan::get_physical_device(state->device->Get()), &properties);
-		adoptedVendorId.store(properties.vendorID, std::memory_order_relaxed);
+		describedVendorId.store(properties.vendorID, std::memory_order_relaxed);
 		DescribeVulkanDevice(properties, "vulkan (native)");
 		logger::info("[RenderGraph] Vulkan device: {} (vendor {:#06x}, device {:#06x}), Vulkan {}.{}.{}", properties.deviceName, properties.vendorID,
 			properties.deviceID, VK_API_VERSION_MAJOR(properties.apiVersion), VK_API_VERSION_MINOR(properties.apiVersion), VK_API_VERSION_PATCH(properties.apiVersion));
@@ -284,7 +268,7 @@ void RenderGraphRuntime::MakeGraphHost(std::unique_ptr<Impl>& state)
 		// Stale alias placements are rebuilt off the render thread by the build manager, like other rebuilds.
 		desc.reportStaleAliasPlacements = true;
 		// The segments in frame order, from DCLF's schedule.
-		desc.epochOrder = EpochsOf(frameConfig.epochOrder);
+		desc.epochOrder = frameConfig.epochOrder;
 		// The CS stages' epochs, where the frame reaches them (FrameAnchors.h).
 		FrameAnchors::AddToFrame(desc.epochOrder);
 		if (!desc.epochOrder.empty())
@@ -318,12 +302,10 @@ void RenderGraphRuntime::MakeGraphHost(std::unique_ptr<Impl>& state)
 		});
 		// The frame-wait timeline, made before any build because packets bind it. DCLF's frame values need it.
 		auto timeline = std::make_shared<rhi::TimelinePtr>();
-		if ((*state->device)->CreateTimeline(*timeline, 0, "CS frame values") == rhi::Result::Ok && *timeline) {
-			state->frameWaitTimeline = timeline;
-			state->host->SetFrameWaitTimeline(std::move(timeline));
-		} else {
-			logger::warn("[ORG] The frame-wait timeline could not be created: per-frame values have no GPU wait");
-		}
+		if ((*state->device)->CreateTimeline(*timeline, 0, "CS frame values") != rhi::Result::Ok || !*timeline)
+			CouldNotStart("the frame-wait timeline could not be created");
+		state->frameWaitTimeline = timeline;
+		state->host->SetFrameWaitTimeline(std::move(timeline));
 	} catch (const std::exception& e) {
 		CouldNotStart(std::string("graph host creation failed: ") + e.what());
 	}
@@ -372,8 +354,8 @@ void RenderGraphRuntime::ConfigureAsyncEpochs(std::unique_ptr<Impl>& state)
 	try {
 		// The async epochs run in DCLF's frame order. Its revision-driven epochs need no live ticket: each submission carries
 		// its revision's recording.
-		std::vector<std::uint32_t> epochs = EpochsOf(frameConfig.epochOrder);
-		std::vector<std::uint32_t> revisionEpochs = EpochsOf(frameConfig.revisionEpochs);
+		std::vector<std::uint32_t> epochs = frameConfig.epochOrder;
+		std::vector<std::uint32_t> revisionEpochs = frameConfig.revisionEpochs;
 		// The frame anchors' epochs are live async epochs.
 		FrameAnchors::AddToFrame(epochs);
 		// The CS stages are revision-driven and recorded per description. Their entry barriers come from the ledgers at each submission.
@@ -458,7 +440,7 @@ void RenderGraphRuntime::Activate(std::unique_ptr<Impl>& state)
 void RenderGraphRuntime::StartShaderCompiler()
 {
 	// Load DXC from CS's runtime DLLs, not by name. Another dxcompiler.dll without SPIR-V may already be loaded.
-	const std::filesystem::path compilerDirectory = RenderGraph::Engine::Native::RuntimeDirectory();
+	const std::filesystem::path compilerDirectory = DxvkLoader::GetRuntimeDir();
 	impl->shaderCompiler = std::make_unique<org::services::ShaderCompiler>(std::filesystem::path{}, compilerDirectory, Util::SharedShaderStore());
 	// Compiles are long CPU work: the background arena. DCLF points it at its build pump once it compiles stages.
 	impl->shaderCompiler->Configure([](org::services::ServiceTask a_task) {
@@ -481,9 +463,8 @@ void RenderGraphRuntime::StartShaderCompiler()
 		sourcesGeneration = current;
 		Util::BeginShaderStoreGeneration();
 	});
-	logger::info("[ORG] Runtime SPIR-V compilation {}", impl->shaderCompiler->Available() ? "available" : "unavailable (no dxcompiler.dll beside CS's runtime DLLs)");
 	if (!impl->shaderCompiler->Available())
-		impl->shaderCompiler.reset();
+		CouldNotStart(fmt::format("dxcompiler.dll could not be loaded from {}", compilerDirectory.string()));
 }
 #endif
 
@@ -492,8 +473,6 @@ RenderGraphRuntime::~RenderGraphRuntime()
 	// Static destruction at process exit: the driver may already be gone, so no Vulkan
 	// call is safe. Leak the graph state instead of tearing it down.
 	if (impl) {
-		if (impl->device && *impl->device)
-			rhi::vulkan::abandon_device(impl->device->Get());
 		(void)impl->host.release();
 		(void)impl.release();
 	}

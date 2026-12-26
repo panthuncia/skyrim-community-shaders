@@ -924,9 +924,7 @@ namespace DCLF
 					if (auto entry = RenderGraph::ImageRegistry::Find(reinterpret_cast<std::uint64_t>(image.image));
 						entry && entry->resource && !entry->resource->CommonLayoutOnly())
 						graphResource = std::move(entry->resource);
-				if (graphResource) {
-					RenderGraph::RawAccess::Count(RenderGraph::RawAccess::Kind::ViewFromGraph);
-				} else {
+				if (!graphResource) {
 					DCLF_ZONE("CS.DCLF.Texture.Import.WrapImage");
 					StepTimer timer{ t_importSteps.wrap };
 					a_entry.image = RenderGraph::ImportRawImage(a_context.device, image, importName.c_str());

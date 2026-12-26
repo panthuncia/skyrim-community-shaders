@@ -6,7 +6,6 @@
 #include <ORGModuleServices/BackingPool.h>
 #include <ORGModuleServices/GraphHostRetirement.h>
 
-#include <OpenRenderGraph/Host/GpuPoint.h>
 #include <utility>
 
 namespace RenderGraph::Frame::Retirement
@@ -28,26 +27,6 @@ namespace RenderGraph::Frame::Retirement
 	std::uint64_t SubmittedPoint()
 	{
 		return State().Join().SubmittedPoint();
-	}
-
-	org::GpuPoint SubmittedGpuPoint()
-	{
-		return State().SubmittedGpuPoint();
-	}
-
-	void SealCpuFrames()
-	{
-		State().Join().SealCpuFrames();
-	}
-
-	org::GpuPoint SealedGpuPoint()
-	{
-		return State().SealedGpuPoint();
-	}
-
-	bool Sealed(const org::GpuPoint& a_point)
-	{
-		return State().Sealed(a_point);
 	}
 
 	void NoteGraphSubmissionsRetired(std::uint64_t a_submissions)

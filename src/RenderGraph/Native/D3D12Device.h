@@ -45,18 +45,4 @@ namespace RenderGraph::Engine
 	* @return False with a_reason set when DirectX 12 cannot run here.
 	*/
 	bool ResolveD3D12Runtime(std::string& a_reason, bool& a_agility);
-
-	struct D3D12PresentOptions
-	{
-		// HDR10 output in the ST.2084 PQ colour space with Rec. 2020 primaries.
-		bool hdr = false;
-		// The frame paces on the waitable object.
-		std::uint32_t maximumFrameLatency = 2;
-	};
-
-	/**
-	* @brief Also correct on Vulkan, through the same BasicRHI calls. HDR the display cannot take is logged and left off.
-	* @return False when a setting was refused.
-	*/
-	bool ConfigureSwapchain(rhi::Swapchain& a_swapchain, const D3D12PresentOptions& a_options);
 }

@@ -26,6 +26,7 @@
 #include "Features/DrawcallLimitFix/Features/Shadows/Native/NativeCasters.h"
 #include "Features/DrawcallLimitFix/Native/RenderDepth.h"
 #include "Features/DrawcallLimitFix/Native/RenderWorld.h"
+#include "RenderGraph/Fatal.h"
 #include "RenderGraph/Frame/FrameDriver.h"
 #include "RenderGraph/FrameAnchors.h"
 #include "RenderGraph/Native/EngineAccess.h"
@@ -79,6 +80,7 @@ namespace
 
 void Deferred::SetupResources()
 {
+	MakeBlendStates();
 	// The composite on the render graph.
 	DeferredComposite::Get().Setup();
 	// The GBuffer clears at the Prepass anchor, once the targets exist.
@@ -235,59 +237,52 @@ void Deferred::EndDeferred()
 	ResetBlendStates();
 }
 
-void Deferred::OverrideBlendStates()
+void Deferred::MakeBlendStates()
 {
-	auto blendStates = BlendStates::GetSingleton();
+	auto* device = globals::d3d::device;
+	auto* blendStates = BlendStates::GetSingleton();
+	// InitD3D fills the table before CS's setup. Without it no G-buffer pipeline could ever be built.
+	if (!blendStates->a[0][0][10][0])
+		RenderGraph::Fatal("deferred", "the engine's blend states are not made yet");
 
-	static std::once_flag setup;
-	std::call_once(setup, [&]() {
-		auto device = globals::d3d::device;
+	for (int a = 0; a < 7; a++) {
+		for (int b = 0; b < 2; b++) {
+			for (int c = 0; c < 13; c++) {
+				for (int d = 0; d < 2; d++) {
+					forwardBlendStates[a][b][c][d] = blendStates->a[a][b][c][d];
+					if (!forwardBlendStates[a][b][c][d])
+						continue;
 
-		for (int a = 0; a < 7; a++) {
-			for (int b = 0; b < 2; b++) {
-				for (int c = 0; c < 13; c++) {
-					for (int d = 0; d < 2; d++) {
-						forwardBlendStates[a][b][c][d] = blendStates->a[a][b][c][d];
+					D3D11_BLEND_DESC blendDesc;
+					forwardBlendStates[a][b][c][d]->GetDesc(&blendDesc);
 
-						if (forwardBlendStates[a][b][c][d]) {
-							D3D11_BLEND_DESC blendDesc;
-							forwardBlendStates[a][b][c][d]->GetDesc(&blendDesc);
+					blendDesc.IndependentBlendEnable = true;
 
-							blendDesc.IndependentBlendEnable = true;
+					// Default to original blending method
+					for (int i = 1; i < 8; i++)
+						blendDesc.RenderTarget[i] = blendDesc.RenderTarget[0];
 
-							// Default to original blending method
-							for (int i = 1; i < 8; i++) {
-								blendDesc.RenderTarget[i].BlendEnable = blendDesc.RenderTarget[0].BlendEnable;
-								blendDesc.RenderTarget[i].SrcBlend = blendDesc.RenderTarget[0].SrcBlend;
-								blendDesc.RenderTarget[i].DestBlend = blendDesc.RenderTarget[0].DestBlend;
-								blendDesc.RenderTarget[i].BlendOp = blendDesc.RenderTarget[0].BlendOp;
-								blendDesc.RenderTarget[i].SrcBlendAlpha = blendDesc.RenderTarget[0].SrcBlendAlpha;
-								blendDesc.RenderTarget[i].DestBlendAlpha = blendDesc.RenderTarget[0].DestBlendAlpha;
-								blendDesc.RenderTarget[i].BlendOpAlpha = blendDesc.RenderTarget[0].BlendOpAlpha;
-								blendDesc.RenderTarget[i].RenderTargetWriteMask = blendDesc.RenderTarget[0].RenderTargetWriteMask;
-							}
-
-							// Normals and motion vectors must use alpha blending
-							for (int i = 1; i < 3; i++) {
-								blendDesc.RenderTarget[i].BlendEnable = blendDesc.RenderTarget[0].BlendEnable;
-								blendDesc.RenderTarget[i].SrcBlend = D3D11_BLEND_SRC_ALPHA;
-								blendDesc.RenderTarget[i].DestBlend = D3D11_BLEND_INV_SRC_ALPHA;
-								blendDesc.RenderTarget[i].BlendOp = D3D11_BLEND_OP_ADD;
-								blendDesc.RenderTarget[i].SrcBlendAlpha = D3D11_BLEND_SRC_ALPHA;
-								blendDesc.RenderTarget[i].DestBlendAlpha = D3D11_BLEND_INV_SRC_ALPHA;
-								blendDesc.RenderTarget[i].BlendOpAlpha = D3D11_BLEND_OP_ADD;
-								blendDesc.RenderTarget[i].RenderTargetWriteMask = D3D11_COLOR_WRITE_ENABLE_ALL;
-							}
-
-							DX::ThrowIfFailed(device->CreateBlendState(&blendDesc, &deferredBlendStates[a][b][c][d]));
-						} else {
-							deferredBlendStates[a][b][c][d] = nullptr;
-						}
+					// Normals and motion vectors must use alpha blending
+					for (int i = 1; i < 3; i++) {
+						blendDesc.RenderTarget[i].SrcBlend = D3D11_BLEND_SRC_ALPHA;
+						blendDesc.RenderTarget[i].DestBlend = D3D11_BLEND_INV_SRC_ALPHA;
+						blendDesc.RenderTarget[i].BlendOp = D3D11_BLEND_OP_ADD;
+						blendDesc.RenderTarget[i].SrcBlendAlpha = D3D11_BLEND_SRC_ALPHA;
+						blendDesc.RenderTarget[i].DestBlendAlpha = D3D11_BLEND_INV_SRC_ALPHA;
+						blendDesc.RenderTarget[i].BlendOpAlpha = D3D11_BLEND_OP_ADD;
+						blendDesc.RenderTarget[i].RenderTargetWriteMask = D3D11_COLOR_WRITE_ENABLE_ALL;
 					}
+
+					DX::ThrowIfFailed(device->CreateBlendState(&blendDesc, &deferredBlendStates[a][b][c][d]));
 				}
 			}
 		}
-	});
+	}
+}
+
+void Deferred::OverrideBlendStates()
+{
+	auto blendStates = BlendStates::GetSingleton();
 
 	// Set modified blend states
 	for (int a = 0; a < 7; a++) {
@@ -299,8 +294,6 @@ void Deferred::OverrideBlendStates()
 			}
 		}
 	}
-
-	CS_ENGINE_READ(Shaders, RecordTime, globals::game::stateUpdateFlags)->set(RE::BSGraphics::ShaderFlags::DIRTY_ALPHA_BLEND);
 }
 
 void Deferred::ResetBlendStates()
@@ -317,26 +310,27 @@ void Deferred::ResetBlendStates()
 			}
 		}
 	}
-
-	CS_ENGINE_READ(Shaders, Other, globals::game::stateUpdateFlags)->set(RE::BSGraphics::ShaderFlags::DIRTY_ALPHA_BLEND);
 }
 
-template <typename T>
-void Deferred::SetShadowCascadeParameters(T& lightData, DirectionalShadowLightData& dd, const RE::BSShadowDirectionalLight& sun)
+namespace
 {
-	const auto count = std::min(lightData.shadowmapDescriptors.size(), static_cast<uint32_t>(std::size(dd.ShadowProj)));
-	for (uint32_t i = 0; i < count; i++) {
-		auto proj = DirectX::XMLoadFloat4x4(reinterpret_cast<const DirectX::XMFLOAT4X4*>(&lightData.shadowmapDescriptors[i].lightTransform));
-		DirectX::XMStoreFloat4x4(&dd.ShadowProj[i], proj);
-
-		DirectX::XMMATRIX invProj = DirectX::XMMatrixInverse(nullptr, proj);
-		DirectX::XMStoreFloat4x4(&dd.InvShadowProj[i], invProj);
-	}
-
-	constexpr auto distant = static_cast<uint32_t>(std::extent_v<decltype(dd.ShadowProj)>);
-	if (sun.shadowMapCount > distant && lightData.shadowmapDescriptors.size() > distant) {
-		dd.DistantEndSplit = sun.GetShadowDirectionalLightRuntimeData().endSplitDistances[distant];
-		dd.DistantShadowProj = *reinterpret_cast<const DirectX::XMFLOAT4X4*>(&lightData.shadowmapDescriptors[distant].lightTransform);
+	/** @brief The sun's cascade record. a_transform gives a descriptor's light transform. */
+	Deferred::DirectionalShadowLightData CascadeRecord(const float* a_start, const float* a_end, std::size_t a_descriptors, std::size_t a_maps, auto&& a_transform)
+	{
+		Deferred::DirectionalShadowLightData dd{};
+		dd.EndSplitDistances = float2{ a_end[0], a_end[1] };
+		dd.StartSplitDistances = float2{ a_start[0], a_start[1] };
+		constexpr std::size_t distant = std::extent_v<decltype(dd.ShadowProj)>;
+		for (std::size_t i = 0; i < std::min(a_descriptors, distant); i++) {
+			const auto proj = DirectX::XMLoadFloat4x4(a_transform(i));
+			DirectX::XMStoreFloat4x4(&dd.ShadowProj[i], proj);
+			DirectX::XMStoreFloat4x4(&dd.InvShadowProj[i], DirectX::XMMatrixInverse(nullptr, proj));
+		}
+		if (a_maps > distant && a_descriptors > distant) {
+			dd.DistantEndSplit = a_end[distant];
+			dd.DistantShadowProj = *a_transform(distant);
+		}
+		return dd;
 	}
 }
 
@@ -347,21 +341,9 @@ bool Deferred::GetDirectionalShadowLightData(DirectionalShadowLightData& a_out)
 	if (const auto* set = DCLF::Features::Shadows::Native::RenderSet(); set && !Snapshot::EngineReads::InCapture()) {
 		if (!set->sun.light)
 			return false;
-		DirectionalShadowLightData dd{};
-		dd.EndSplitDistances = float2{ set->sun.end[0], set->sun.end[1] };
-		dd.StartSplitDistances = float2{ set->sun.start[0], set->sun.start[1] };
-		const auto count = std::min(set->sun.descriptors.size(), std::size(dd.ShadowProj));
-		for (std::size_t i = 0; i < count; i++) {
-			const auto proj = DirectX::XMLoadFloat4x4(reinterpret_cast<const DirectX::XMFLOAT4X4*>(set->sun.descriptors[i].lightTransform.data()));
-			DirectX::XMStoreFloat4x4(&dd.ShadowProj[i], proj);
-			DirectX::XMStoreFloat4x4(&dd.InvShadowProj[i], DirectX::XMMatrixInverse(nullptr, proj));
-		}
-		constexpr auto distant = std::size(dd.ShadowProj);
-		if (set->sun.maps > distant && set->sun.descriptors.size() > distant) {
-			dd.DistantEndSplit = set->sun.end[distant];
-			std::memcpy(&dd.DistantShadowProj, set->sun.descriptors[distant].lightTransform.data(), sizeof(dd.DistantShadowProj));
-		}
-		a_out = dd;
+		const auto& sun = set->sun;
+		a_out = CascadeRecord(sun.start.data(), sun.end.data(), sun.descriptors.size(), sun.maps,
+			[&](std::size_t i) { return reinterpret_cast<const DirectX::XMFLOAT4X4*>(sun.descriptors[i].lightTransform.data()); });
 		return true;
 	}
 	auto* shadowSceneNode = CS_ENGINE_READ(ShaderManagerState, RecordTime, globals::game::smState)->shadowSceneNode[0];
@@ -372,13 +354,10 @@ bool Deferred::GetDirectionalShadowLightData(DirectionalShadowLightData& a_out)
 	if (!sunShadowLight)
 		return false;
 
-	DirectionalShadowLightData dd{};
-	auto& dirData = sunShadowLight->GetShadowDirectionalLightRuntimeData();
-	dd.EndSplitDistances = float2{ dirData.endSplitDistances[0], dirData.endSplitDistances[1] };
-	dd.StartSplitDistances = float2{ dirData.startSplitDistances[0], dirData.startSplitDistances[1] };
-
-	SetShadowCascadeParameters(sunShadowLight->GetRuntimeData(), dd, *sunShadowLight);
-	a_out = dd;
+	const auto& splits = sunShadowLight->GetShadowDirectionalLightRuntimeData();
+	const auto& descriptors = sunShadowLight->GetRuntimeData().shadowmapDescriptors;
+	a_out = CascadeRecord(splits.startSplitDistances, splits.endSplitDistances, descriptors.size(), sunShadowLight->shadowMapCount,
+		[&](std::size_t i) { return reinterpret_cast<const DirectX::XMFLOAT4X4*>(&descriptors[static_cast<std::uint32_t>(i)].lightTransform); });
 	return true;
 }
 

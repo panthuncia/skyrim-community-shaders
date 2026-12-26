@@ -1,5 +1,6 @@
 #include "RenderGraph/Native/D3D12Device.h"
 
+#include "DxvkLoader.h"
 #include "RenderGraph/Backend.h"
 #include "RenderGraph/GraphSwitches.h"
 #include "RenderGraph/Native/Native.h"
@@ -50,7 +51,7 @@ namespace RenderGraph::Engine
 
 		std::filesystem::path ShippedSdkDirectory()
 		{
-			const auto runtime = Native::RuntimeDirectory();
+			const auto runtime = DxvkLoader::GetRuntimeDir();
 			return runtime.empty() ? std::filesystem::path("Data/SKSE/Plugins/CommunityShaders/D3D12") : runtime.parent_path() / "D3D12";
 		}
 
@@ -228,36 +229,6 @@ namespace RenderGraph::Engine
 			return *choice;
 		}
 
-		const char* ShaderModelName(::ShaderModel a_model)
-		{
-			switch (a_model) {
-			case ::ShaderModel::SM_6_0:
-				return "6.0";
-			case ::ShaderModel::SM_6_1:
-				return "6.1";
-			case ::ShaderModel::SM_6_2:
-				return "6.2";
-			case ::ShaderModel::SM_6_3:
-				return "6.3";
-			case ::ShaderModel::SM_6_4:
-				return "6.4";
-			case ::ShaderModel::SM_6_5:
-				return "6.5";
-			case ::ShaderModel::SM_6_6:
-				return "6.6";
-			case ::ShaderModel::SM_6_7:
-				return "6.7";
-			case ::ShaderModel::SM_6_8:
-				return "6.8";
-			case ::ShaderModel::SM_6_9:
-				return "6.9";
-			case ::ShaderModel::SM_6_10:
-				return "6.10";
-			default:
-				return "unknown";
-			}
-		}
-
 		/**
 		 * @brief Logs the device and finds out whether vertex stages may read the draw's first instance. What the device must have is
 		 * RenderGraph::RequireDeviceFeatures' check.
@@ -272,9 +243,9 @@ namespace RenderGraph::Engine
 			if (a_device.QueryFeatureInfo(&adapter.header) != rhi::Result::Ok)
 				return false;
 			logger::info(
-				"[ORG] D3D12 device: {} (vendor {:#06x}, device {:#06x}), {} MiB video memory, Shader Model {}, binding tier 3 {}, "
+				"[ORG] D3D12 device: {} (vendor {:#06x}, device {:#06x}), {} MiB video memory, Shader Model 6.{}, binding tier 3 {}, "
 				"enhanced barriers {}, shader-visible heaps of {} resources and {} samplers",
-				adapter.name, adapter.vendorId, adapter.deviceId, adapter.dedicatedVideoMemory >> 20, ShaderModelName(shader.maxShaderModel),
+				adapter.name, adapter.vendorId, adapter.deviceId, adapter.dedicatedVideoMemory >> 20, static_cast<int>(shader.maxShaderModel) - static_cast<int>(::ShaderModel::SM_6_0),
 				shader.unboundedDescriptorTables ? "yes" : "no", barriers.enhancedBarriers ? "yes" : "no", shader.maxShaderVisibleResourceDescriptors,
 				shader.maxShaderVisibleSamplerDescriptors);
 			// Vertex stages read the draw's first instance (SV_StartInstanceLocation), so DCLF's indirect draws need no root constant for it.
@@ -364,25 +335,5 @@ namespace RenderGraph::Engine
 		a_agility = runtime.factory != nullptr;
 		return runtime.error.empty();
 #endif
-	}
-
-	bool ConfigureSwapchain(rhi::Swapchain& a_swapchain, const D3D12PresentOptions& a_options)
-	{
-		bool ok = true;
-		const auto wanted = a_options.hdr ? rhi::SwapchainColorSpace::Hdr10St2084 : rhi::SwapchainColorSpace::SrgbNonlinear;
-		if (a_options.hdr && !a_swapchain.IsColorSpaceSupported(wanted)) {
-			logger::warn("[ORG] HDR is on, but the display path does not take HDR10 (ST.2084, Rec. 2020). Presenting SDR.");
-			ok = false;
-		} else if (a_swapchain.SetColorSpace(wanted) != rhi::Result::Ok) {
-			logger::error("[ORG] The swap chain refused the {} colour space", a_options.hdr ? "HDR10" : "SDR");
-			ok = false;
-		}
-		if (a_options.maximumFrameLatency && a_swapchain.SetMaximumFrameLatency(a_options.maximumFrameLatency) != rhi::Result::Ok) {
-			logger::error("[ORG] The swap chain refused a frame latency of {}", a_options.maximumFrameLatency);
-			ok = false;
-		}
-		logger::info("[ORG] {} swap chain: {}, frame latency {}{}", Backend::Name(Backend::Active()), a_options.hdr && ok ? "HDR10" : "SDR",
-			a_options.maximumFrameLatency, a_swapchain.FrameLatencyWaitableObject() ? " (waitable object)" : "");
-		return ok;
 	}
 }

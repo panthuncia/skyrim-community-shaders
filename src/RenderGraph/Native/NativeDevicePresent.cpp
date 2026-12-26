@@ -114,10 +114,6 @@ namespace RenderGraph::Engine::Native
 			hooks.fatal = [](const std::string& a_text) { RenderGraph::Fatal("native device", a_text); };
 			// The present's own waits are over: from here the submission thread records the copy and presents.
 			hooks.waitsDone = [this] { LeaveWaiting(); };
-			hooks.beforePresent = [](uint64_t a_presents) {
-				if (a_presents % 600 == 0)
-					::RenderGraph::RawAccess::Summary();
-			};
 			hooks.afterPresent = [this](const org::services::Presenter::Presented& a_presented) {
 				presentCallStats.Add(a_presented.call);
 				// The overlay's present interval and the submission thread's CPU time (FrameTiming).
@@ -310,7 +306,7 @@ namespace RenderGraph::Engine::Native
 			if (replaced != org::services::Presenter::Outcome::Done)
 				return;
 			if (!SetSwapchainLatency())
-				RenderGraph::Fatal("native device", fmt::format("the new swap chain refused a frame latency of {}", frameLatency + 1));
+				RenderGraph::Fatal("native device", fmt::format("the new swap chain refused a frame latency of {}", frameLatency.load() + 1));
 			PublishPresentation(a_serial, a_config.vsync);
 			FrameGen::NativePresenter::Get().Replaced(a_serial);
 			logger::info("[ORG native] presentation replaced (request {}): {}; {} images {}x{}, presentation layer {}, {:.1f} ms", a_serial, describe(),
@@ -375,11 +371,8 @@ namespace RenderGraph::Engine::Native
 			} else if (a_freeSlice) {
 				FreeSlice::NoWait(FreeSlice::Window::PresentWait);
 			}
-			uint32_t latency = 0;
-			{
-				std::lock_guard guard(presentLock);
-				latency = (std::min)(frameLatency, kPacedPresents - 2);
-			}
+			// Without presentLock: the submission thread holds it while it replaces or resizes the swap chain.
+			const uint32_t latency = (std::min)(frameLatency.load(std::memory_order_relaxed), kPacedPresents - 2);
 			if (queued > latency) {
 				const uint64_t paced = queued - 1 - latency;
 				const uint64_t copy = pacedCopies[paced % kPacedPresents].load(std::memory_order_acquire);
@@ -415,16 +408,12 @@ namespace RenderGraph::Engine::Native
 			// This frame's, taken also when nothing presents: a later present must not wait for them.
 			auto waits = RenderGraphRuntime::Get().TakePresentWaits();
 			const uint64_t queued = queuedPresents.load(std::memory_order_relaxed);
-			PresentSource source;
-			{
-				std::lock_guard guard(presentLock);
-				if (Lost() || !backBuffer)
-					return S_OK;
-				// The version current now, since the render thread may adopt the next one before this present runs.
-				source = CurrentSource();
-				if (!source.graph)
-					return S_OK;
-			}
+			if (Lost() || !backBuffer)
+				return S_OK;
+			// The version current now, since the render thread may adopt the next one before this present runs.
+			PresentSource source = CurrentSource();
+			if (!source.graph)
+				return S_OK;
 			queuedPresents.store(queued + 1, std::memory_order_relaxed);
 			RenderGraphRuntime::Get().QueueOnSubmitThread([this, source = std::move(source), a_syncInterval, queued, waits = std::move(waits),
 															  asked = std::chrono::steady_clock::now(),

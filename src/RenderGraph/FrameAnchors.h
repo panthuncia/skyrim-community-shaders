@@ -391,8 +391,7 @@ namespace FrameAnchors
 	Texture ImportTexture(std::string_view a_id, const ImportSource& a_source, const std::source_location& a_caller = std::source_location::current());
 
 	/**
-	* @brief Which engine depth target a_view is, or UINT32_MAX. A field handle is identified by the target set. A view the engine
-	* bound may be an object the set does not know, so it is compared by what the fields wrap. Render thread.
+	* @brief Which engine depth target a_view is, or UINT32_MAX. Render thread.
 	*/
 	std::uint32_t EngineDepthOf(ID3D11ShaderResourceView* a_view);
 

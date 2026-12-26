@@ -16,7 +16,6 @@
 #include "EnginePorts/Tripwire/Tripwire.h"
 #include "HangWatchdog.h"
 #include "RenderGraph/Fatal.h"
-#include "RenderGraph/GpuLoadPass.h"
 #include "RenderGraph/GpuTimingSource.h"
 #include "ShaderTools/LegacyGraphicsCompatibility.h"
 #include "StallProbe.h"
@@ -416,7 +415,6 @@ struct IDXGISwapChain_Present
 			ZoneScopedN("CS.Present.Begin");
 			GpuTimingSource::OnPresent();
 			HangWatchdog::OnPresent();
-			GpuLoadPass::OnPresent();
 		}
 
 		// DLSS-G on Vulkan requires SyncInterval 0.

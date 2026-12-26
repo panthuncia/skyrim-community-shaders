@@ -7,6 +7,7 @@
 #include "EnginePorts/ImageSpace/ImageSpace.h"
 #include "Features/DrawcallLimitFix/Features/Reflection/ReflectionFaces.h"
 #include "Features/DrawcallLimitFix/Features/Water/Diagnostics/WaterTrace.h"
+#include "RenderGraph/Async/EventQueue.h"
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/Native/EngineAccess.h"
 #include "RenderGraph/Native/Native.h"
@@ -20,9 +21,7 @@
 #include <atomic>
 #include <bit>
 #include <cstring>
-#include <deque>
 #include <iterator>
-#include <mutex>
 #include <string>
 #include <utility>
 
@@ -72,36 +71,22 @@ namespace RenderGraph::Engine::Native::WaterEffects
 		float farDistance = 0.0f;
 		bool haveEye = false;
 
-		struct Queue
-		{
-			std::mutex mutex;
-			std::deque<Work> items;
-		};
+		using Queue = ::RenderGraph::Frame::EventQueue<Work, 64>;
 
+		/** @brief The updates' work, from the game thread to the render thread. */
 		Queue& Pending()
 		{
 			static Queue queue;
 			return queue;
 		}
 
-		/** @brief The most updates the queue holds: past it, the oldest folds into the next, keeping its displacement steps, flow copies and clears. */
-		constexpr std::size_t kMaxPending = 64;
-
-		void Push(Work&& a_work)
-		{
-			std::scoped_lock lock(Pending().mutex);
-			auto& items = Pending().items;
-			items.push_back(std::move(a_work));
-			if (items.size() <= kMaxPending)
-				return;
-			auto oldest = std::move(items.front());
-			items.pop_front();
-			auto& next = items.front();
-			oldest.displacement.Append(std::move(next.displacement));
-			next.displacement = std::move(oldest.displacement);
-			next.copies.insert(next.copies.begin(), std::make_move_iterator(oldest.copies.begin()), std::make_move_iterator(oldest.copies.end()));
-			next.clearCube |= oldest.clearCube;
-		}
+		[[maybe_unused]] const bool g_updateHolders = Snapshot::Holders::Register({ .name = "WaterEffects.Updates",
+			.bound = Snapshot::Holders::Bound::Process,
+			.side = Snapshot::Holders::Side::Any,
+			.count = [] { return Snapshot::Holders::Count{ .items = Pending().Count() }; },
+			.limit = "the updates since the last world frame",
+			.varies = "how many updates ran since the last world frame",
+			.holds = "a water update's faces, displacement steps and flow texture views, for the render side to draw" });
 
 		/**
 		* @brief The reflection faces updates asked for and no frame has drawn yet. Render thread.
@@ -466,7 +451,7 @@ namespace RenderGraph::Engine::Native::WaterEffects
 			.bound = Snapshot::Holders::Bound::Process,
 			.side = Snapshot::Holders::Side::Any,
 			.count = [] { return Snapshot::Holders::Count{ .items = g_heldQuads.load(std::memory_order_relaxed) }; },
-			.limit = "one per update waiting for a render (kMaxPending), one per frame on the GPU and the newest drawn",
+			.limit = "one per update waiting for a render, one per frame on the GPU and the newest drawn",
 			.varies = "the camera's height over the water",
 			.holds = "the underwater mask's quad, for the render side to draw" });
 
@@ -713,7 +698,7 @@ namespace RenderGraph::Engine::Native::WaterEffects
 		if (!Global<bool>(508354, 379982)) {
 			trace(Trace::Outcome::EffectsOff);
 			UpdateExterior(work, a_snapshot);
-			Push(std::move(work));
+			Pending().Push(std::move(work));
 			return;
 		}
 		auto* ui = RE::UI::GetSingleton();
@@ -751,7 +736,7 @@ namespace RenderGraph::Engine::Native::WaterEffects
 			DrainFlowRing(work);
 		}
 		UpdateExterior(work, a_snapshot);
-		Push(std::move(work));
+		Pending().Push(std::move(work));
 	}
 
 	void Render()
@@ -761,15 +746,12 @@ namespace RenderGraph::Engine::Native::WaterEffects
 		const auto& snapshot = Snapshot::Current();
 		if (!snapshot)
 			return;
-		std::vector<Work> ready;
-		{
-			std::scoped_lock lock(Pending().mutex);
-			auto& items = Pending().items;
-			while (!items.empty() && items.front().snapshot <= snapshot->id) {
-				ready.push_back(std::move(items.front()));
-				items.pop_front();
-			}
-		}
+		// Updates newer than the frame's snapshot wait for the frame that draws theirs.
+		static auto& s_arrived = *new std::vector<Work>;  // never destroyed: the process's end may not free the engine's textures
+		Pending().Drain([](Work&& a_work) { s_arrived.push_back(std::move(a_work)); });
+		const auto newer = std::ranges::find_if(s_arrived, [&](const Work& a_work) { return a_work.snapshot > snapshot->id; });
+		std::vector<Work> ready(std::make_move_iterator(s_arrived.begin()), std::make_move_iterator(newer));
+		s_arrived.erase(s_arrived.begin(), newer);
 		// The simulation's state on the render side, and the newest update's mask.
 		static Simulation s_simulation;
 		static auto& s_mask = *new std::shared_ptr<const Work>;  // never destroyed: the process's end may not free the engine's quad

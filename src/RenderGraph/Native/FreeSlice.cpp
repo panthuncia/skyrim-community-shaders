@@ -166,8 +166,7 @@ namespace RenderGraph::Engine::Native::FreeSlice
 		State g_state;
 		std::atomic_flag g_consuming = ATOMIC_FLAG_INIT;
 
-		// 0 not decided yet (no native device), 1 on.
-		std::atomic<int> g_on{ 0 };
+		std::atomic<bool> g_on{ false };  // set once the native device is there
 		std::atomic<bool> g_drainRequested{ false };
 		std::atomic<std::uint64_t> g_budget{ 0 };
 		std::atomic<std::uint64_t> g_presents{ 0 };
@@ -260,18 +259,16 @@ namespace RenderGraph::Engine::Native::FreeSlice
 
 	bool On()
 	{
-		const int on = g_on.load(std::memory_order_acquire);
-		if (on)
-			return on == 1;
+		if (g_on.load(std::memory_order_acquire))
+			return true;
 		const auto device = Native::Device();
 		if (!device)
 			return false;
-		int expected = 0;
-		if (g_on.compare_exchange_strong(expected, 1, std::memory_order_acq_rel)) {
+		if (!g_on.exchange(true, std::memory_order_acq_rel)) {
 			device->Get().SetDeferredFrees(true);
 			logger::info("[ORG native] driver memory frees run in the render thread's waits");
 		}
-		return g_on.load(std::memory_order_acquire) == 1;
+		return true;
 	}
 
 	void Begin(Window a_window, double a_exactMs)

@@ -2,7 +2,6 @@
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/Native/Native.h"
 #include "Snapshot/EngineReads.h"
-#include "Utils/Switches.h"
 
 // volk must precede every Vulkan header in this translation unit.
 #include <rhi_interop_vulkan.h>
@@ -25,7 +24,6 @@
 #include "RenderGraph/RenderGraphRuntime.h"
 #include "RenderGraph/RunGate.h"
 #include "Utils/Logging.h"
-#include "Utils/Switches.h"
 
 #include <OpenRenderGraph/Host/GraphHostClass.h>
 #include <OpenRenderGraph/Host/HostOptions.h>
@@ -76,14 +74,12 @@ namespace RenderGraph::Engine::Skeleton
 		// At a patched engine site, a clear of any other engine view is in kDroppedClears, or it is a tap error
 		// (EngineWork), so a new view never changes the registration.
 		// kLOCAL_MAP_SWAP: the local map clears it before its batches (LocalMapRenderer::Render, in the UI stage).
-		constexpr std::array<std::uint32_t, 9> kColourTargets{ ColourTarget::kMAIN, ColourTarget::kMAIN_COPY, ColourTarget::kMAIN_ONLY_ALPHA,
-			ColourTarget::kNORMAL_TAAMASK_SSRMASK, ColourTarget::kNORMAL_TAAMASK_SSRMASK_SWAP, ColourTarget::kNORMAL_TAAMASK_SSRMASK_DOWNSAMPLED,
-			ColourTarget::kMOTION_VECTOR, ColourTarget::kSHADOW_MASK, ColourTarget::kLOCAL_MAP_SWAP };
-		// Cleared views missing from the RE list. CS hands their clears over through Sites::TakeContextColourClear.
-		constexpr std::array<std::uint32_t, 7> kMoreColourTargets{ ColourTarget::kTEMPORAL_AA_MASK, ColourTarget::kWATER_1, ColourTarget::kWATER_2,
+		constexpr std::array<std::uint32_t, 14> kColourTargets{ ColourTarget::kMAIN, ColourTarget::kMAIN_ONLY_ALPHA,
+			ColourTarget::kNORMAL_TAAMASK_SSRMASK, ColourTarget::kNORMAL_TAAMASK_SSRMASK_SWAP, ColourTarget::kMOTION_VECTOR,
+			ColourTarget::kSHADOW_MASK, ColourTarget::kLOCAL_MAP_SWAP, ColourTarget::kTEMPORAL_AA_MASK, ColourTarget::kWATER_1, ColourTarget::kWATER_2,
 			ColourTarget::kRAW_WATER, ColourTarget::kUNDERWATER_MASK, ColourTarget::kTEMPORAL_AA_UI_ACCUMULATION_1, ColourTarget::kTEMPORAL_AA_UI_ACCUMULATION_2 };
-		constexpr std::array<std::uint32_t, 6> kDepthTargets{ DepthTarget::kMAIN, DepthTarget::kSHADOWMAPS_ESRAM, DepthTarget::kVOLUMETRIC_LIGHTING_SHADOWMAPS_ESRAM,
-			DepthTarget::kSHADOWMAPS, DepthTarget::kPRECIPITATION_OCCLUSION_MAP, DepthTarget::kCUBEMAP_REFLECTIONS };
+		constexpr std::array<std::uint32_t, 4> kDepthTargets{ DepthTarget::kMAIN, DepthTarget::kSHADOWMAPS_ESRAM, DepthTarget::kVOLUMETRIC_LIGHTING_SHADOWMAPS_ESRAM,
+			DepthTarget::kSHADOWMAPS };
 		constexpr std::uint32_t kDepthSlices = 8;
 
 		/** @brief An engine clear with no pass, and why it needs none. */
@@ -111,25 +107,21 @@ namespace RenderGraph::Engine::Skeleton
 			PasslessClear{ false, ColourTarget::kIBLENSFLARES_DOWNSAMPLE_16X_16X_PONG, kFlareHistory },
 		};
 
-		/**
-		* @brief Each group has its own anchor, so a run declares only its group's views. The cube group has none: the pre-depth stage's
-		* face sky clears the faces.
-		*/
+		/** @brief Each group has its own anchor, so a run declares only its group's views. */
 		enum class Group : std::uint8_t
 		{
 			Shadow,
-			Cube,
 			Frame,
 			Count
 		};
 		constexpr std::size_t kGroups = static_cast<std::size_t>(Group::Count);
-		constexpr std::array<const char*, kGroups> kGroupIds{ "cs.engine.skeleton.shadow", "cs.engine.skeleton.cube", "cs.engine.skeleton.frame" };
-		constexpr std::array<const char*, kGroups> kGroupNames{ "shadow", "cube", "frame" };
+		constexpr std::array<const char*, kGroups> kGroupIds{ "cs.engine.skeleton.shadow", "cs.engine.skeleton.frame" };
+		constexpr std::array<const char*, kGroups> kGroupNames{ "shadow", "frame" };
 
 		/** @brief Each copy has its own anchor and no run gate, since a copy has no indirect form. */
 		enum class CopyKind : std::uint8_t
 		{
-			Depth,  // Main::RenderDepth, FinishAccumulating, Deferred::DeferredPasses
+			Depth,  // native's RenderDepth, Deferred::DeferredPasses, or at the immediate context's CopyResource
 			Main,   // at the immediate context's CopyResource
 			Count
 		};
@@ -168,18 +160,17 @@ namespace RenderGraph::Engine::Skeleton
 		struct HostInfo
 		{
 			const char* name;
-			bool dclf;  // a DCLF epoch, else an anchor
-			// A DCLF host's epoch, or the stage that holds an anchor host wholly. Count for an anchor that stages share.
-			RenderGraphRuntime::Segment segment;
-			Anchor anchor;
+			bool dclf;                            // a DCLF epoch, else an anchor
+			RenderGraphRuntime::Segment segment;  // a DCLF host's epoch
+			Anchor anchor;                        // an anchor host's
 		};
 		constexpr std::array<HostInfo, kHosts> kHostInfo{ {
 			{ "own", false, RenderGraphRuntime::Segment::Count, Anchor::Count },
 			{ "shadow-view", true, RenderGraphRuntime::Segment::ShadowView, Anchor::Count },
 			{ "z-prepass", true, RenderGraphRuntime::Segment::ZPrepass, Anchor::Count },
-			{ "prepass", false, RenderGraphRuntime::StageSegment(static_cast<std::uint32_t>(RenderGraph::Frame::SegmentId::PreMain)), Anchor::Prepass },
+			{ "prepass", false, RenderGraphRuntime::Segment::Count, Anchor::Prepass },
 			{ "engine-draws", false, RenderGraphRuntime::Segment::Count, Anchor::EngineDraws },
-			{ "deferred-passes", false, RenderGraphRuntime::StageSegment(static_cast<std::uint32_t>(RenderGraph::Frame::SegmentId::Deferred)), Anchor::DeferredPasses },
+			{ "deferred-passes", false, RenderGraphRuntime::Segment::Count, Anchor::DeferredPasses },
 			{ "image-space", false, RenderGraphRuntime::Segment::Count, Anchor::ImageSpace },
 			{ "post-chain", false, RenderGraphRuntime::Segment::Count, Anchor::ImageSpace },
 			{ "pre-depth-shadows", false, RenderGraphRuntime::Segment::Count, Anchor::EngineShadowClear },
@@ -208,8 +199,7 @@ namespace RenderGraph::Engine::Skeleton
 		*/
 		bool StageHost(Host a_host)
 		{
-			return a_host == Host::Prepass || a_host == Host::EngineDraws || a_host == Host::DeferredPasses || a_host == Host::ImageSpace || a_host == Host::PostChain ||
-			       a_host == Host::PreDepthShadows || a_host == Host::PreDepth;
+			return a_host != Host::Own && !kHostInfo[HostIndex(a_host)].dclf;
 		}
 
 		/** @brief The CS stage place a DCLF host's clears fall back to in a frame where that host does not draw. */
@@ -217,9 +207,7 @@ namespace RenderGraph::Engine::Skeleton
 		{
 			if (a_host == Host::ShadowView)
 				return Host::PreDepthShadows;
-			if (a_host == Host::ZPrepass)
-				return Host::PreDepth;
-			return StageHost(a_host) ? a_host : Host::Own;
+			return a_host == Host::ZPrepass ? Host::PreDepth : a_host;
 		}
 
 		/** @brief Whether a call belongs to a Bink frame: one is current, or a movie tick's work comes before the Begin of its own. */
@@ -248,7 +236,7 @@ namespace RenderGraph::Engine::Skeleton
 		{
 			Colour,
 			Depth,
-			Cube,
+			Cube,  // a reflection face, whose clear is dropped
 		};
 
 		struct Target
@@ -481,13 +469,12 @@ namespace RenderGraph::Engine::Skeleton
 
 		struct Pending
 		{
-			Target target;  // named in the frame sequence census
+			Target target;  // named in the tap errors
 			Host host = Host::Own;
 			bool skipped = false;
 			std::uint32_t gateEntry = 0;
 			bool depth = false;
 			std::array<float, 4> colour{};
-			UINT flags = 0;  // named in the frame sequence census
 		};
 
 		/** @brief One view a group may clear, as a frame start saw it. The pointers only name the engine's objects. */
@@ -527,7 +514,7 @@ namespace RenderGraph::Engine::Skeleton
 			bool operator==(const BuildKey&) const = default;
 		};
 
-		/** @brief How many builds a group keeps, so a revision whose facts came back reuses its build. The clients keep theirs. */
+		/** @brief How many builds a group keeps: a DCLF host's graph may still hold an older one's passes, whose gate each run closes. */
 		constexpr std::size_t kKeptBuilds = 8;
 
 		struct GroupState
@@ -539,8 +526,6 @@ namespace RenderGraph::Engine::Skeleton
 			std::vector<Pending> hostedPending;
 			std::array<std::atomic<std::uint32_t>, kHosts> hostedBuilt{};
 			std::uint32_t generation = 0;
-			bool failed = false;  // the cube group without an anchor: a stage's face sky clears the faces
-			std::uint64_t taken = 0;
 			std::uint64_t dropped = 0;  // clears replaced by a stage's load operations
 			std::uint64_t placed = 0;
 		};
@@ -565,7 +550,7 @@ namespace RenderGraph::Engine::Skeleton
 		{
 			std::unique_ptr<RF::Observed<CopyFacts>> facts;
 			Host host = Host::Own;
-			std::shared_ptr<RunGate> gate;  // gated so the copy can run in a frame phase
+			std::shared_ptr<RunGate> gate;  // the kMAIN copy's, so it can run in a frame phase
 			// Opened by the engine's call in the stage's frame inputs.
 			std::shared_ptr<RunGate> uiGate;
 			// Each registration's state is its key, so the frame reads the adopted textures from client.Adopted().
@@ -608,28 +593,16 @@ namespace RenderGraph::Engine::Skeleton
 
 		std::string TargetName(const Target& a_target)
 		{
-			switch (a_target.kind) {
-			case Kind::Colour:
-				return fmt::format("rt{}", a_target.index);
-			case Kind::Depth:
-				return fmt::format("depth{}.{}", a_target.index, a_target.slice);
-			default:
-				return fmt::format("cube{}.{}", a_target.index, a_target.slice);
-			}
+			return a_target.kind == Kind::Colour ? fmt::format("rt{}", a_target.index) : fmt::format("depth{}.{}", a_target.index, a_target.slice);
 		}
 
 		Group GroupFor(const Target& a_target)
 		{
-			if (a_target.kind == Kind::Cube)
-				return Group::Cube;
 			if (a_target.kind == Kind::Depth) {
 				switch (a_target.index) {
-				case DepthTarget::kCUBEMAP_REFLECTIONS:
-					return Group::Cube;
 				case DepthTarget::kSHADOWMAPS_ESRAM:
 				case DepthTarget::kVOLUMETRIC_LIGHTING_SHADOWMAPS_ESRAM:
 				case DepthTarget::kSHADOWMAPS:
-				case DepthTarget::kPRECIPITATION_OCCLUSION_MAP:
 					return Group::Shadow;
 				default:
 					break;
@@ -678,8 +651,6 @@ namespace RenderGraph::Engine::Skeleton
 		/** @brief a_target's entry in a_list, or null. */
 		const PasslessClear* PasslessIn(std::span<const PasslessClear> a_list, const Target& a_target)
 		{
-			if (a_target.kind == Kind::Cube)
-				return nullptr;
 			const auto found = std::ranges::find_if(a_list, [&](const PasslessClear& a_clear) {
 				return a_clear.depth == (a_target.kind == Kind::Depth) && a_clear.target == a_target.index;
 			});
@@ -699,40 +670,23 @@ namespace RenderGraph::Engine::Skeleton
 		/** @brief The published texture when ORG owns the target, else the anchors' import. */
 		FrameAnchors::Texture ResourceOf(const Target& a_target)
 		{
-			switch (a_target.kind) {
-			case Kind::Colour:
-				return FrameAnchors::EngineTexture(FrameAnchors::Colour(a_target.index));
-			case Kind::Depth:
-				return FrameAnchors::EngineTexture(FrameAnchors::Depth(a_target.index));
-			default:
-				return FrameAnchors::EngineTexture(FrameAnchors::Cubemap(a_target.index));
-			}
+			return FrameAnchors::EngineTexture(a_target.kind == Kind::Colour ? FrameAnchors::Colour(a_target.index) : FrameAnchors::Depth(a_target.index));
 		}
 
 		ID3D11Texture2D* TextureOf(const Target& a_target)
 		{
 			auto* renderer = CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer);
-			switch (a_target.kind) {
-			case Kind::Colour:
+			if (a_target.kind == Kind::Colour)
 				return REX::W32::AsReal(renderer->GetRuntimeData().renderTargets[a_target.index].texture);
-			case Kind::Depth:
-				return REX::W32::AsReal(renderer->GetDepthStencilData().depthStencils[a_target.index].texture);
-			default:
-				return REX::W32::AsReal(renderer->GetRendererData().cubemapRenderTargets[a_target.index].texture);
-			}
+			return REX::W32::AsReal(renderer->GetDepthStencilData().depthStencils[a_target.index].texture);
 		}
 
 		ID3D11View* ViewOf(const Target& a_target)
 		{
 			auto* renderer = CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer);
-			switch (a_target.kind) {
-			case Kind::Colour:
+			if (a_target.kind == Kind::Colour)
 				return reinterpret_cast<ID3D11View*>(renderer->GetRuntimeData().renderTargets[a_target.index].RTV);
-			case Kind::Depth:
-				return reinterpret_cast<ID3D11View*>(renderer->GetDepthStencilData().depthStencils[a_target.index].views[a_target.slice]);
-			default:
-				return reinterpret_cast<ID3D11View*>(renderer->GetRendererData().cubemapRenderTargets[a_target.index].cubeSideRTV[a_target.slice]);
-			}
+			return reinterpret_cast<ID3D11View*>(renderer->GetDepthStencilData().depthStencils[a_target.index].views[a_target.slice]);
 		}
 
 		bool IsIntegerFormat(DXGI_FORMAT a_format)
@@ -833,9 +787,6 @@ namespace RenderGraph::Engine::Skeleton
 			for (const auto index : kColourTargets)
 				if (!Targets::Unbacked(Targets::Colour(index)))
 					targets.push_back({ Kind::Colour, index, 0 });
-			for (const auto index : kMoreColourTargets)
-				if (!Targets::Unbacked(Targets::Colour(index)))
-					targets.push_back({ Kind::Colour, index, 0 });
 			const auto& depths = renderer->GetDepthStencilData().depthStencils;
 			for (const auto index : kDepthTargets) {
 				for (std::uint32_t slice = 0; slice < kDepthSlices; ++slice) {
@@ -848,9 +799,6 @@ namespace RenderGraph::Engine::Skeleton
 						targets.push_back({ Kind::Depth, index, slice });
 				}
 			}
-			for (std::uint32_t index = 0; index < RE::RENDER_TARGET_CUBEMAP::kTOTAL; ++index)
-				for (std::uint32_t face = 0; face < 6; ++face)
-					targets.push_back({ Kind::Cube, index, face });
 			return targets;
 		}
 
@@ -882,7 +830,7 @@ namespace RenderGraph::Engine::Skeleton
 		{
 			for (auto& fact : a_facts) {
 				const bool depth = fact.target.kind == Kind::Depth;
-				fact.shaped = ViewShape(ViewOf(fact.target), depth, fact.format, fact.slice) && (fact.target.kind != Kind::Cube || fact.slice == fact.target.slice);
+				fact.shaped = ViewShape(ViewOf(fact.target), depth, fact.format, fact.slice);
 				D3D11_TEXTURE2D_DESC desc{};
 				TextureOf(fact.target)->GetDesc(&desc);
 				fact.width = desc.Width;
@@ -935,18 +883,12 @@ namespace RenderGraph::Engine::Skeleton
 		/** @brief The epoch that runs next after the engine's call and writes the target first. */
 		Host HostFor(const Target& a_target, std::uint32_t a_flags)
 		{
-			// In a world frame the pre-depth stage's sky draws clear the reflection faces with load operations, so the engine's clears drop.
-			if (a_target.kind == Kind::Cube)
-				return Host::Own;
 			if (a_target.kind == Kind::Depth) {
 				switch (a_target.index) {
-				case DepthTarget::kCUBEMAP_REFLECTIONS:
-					return Host::Own;
 				case DepthTarget::kSHADOWMAPS_ESRAM:
 				case DepthTarget::kVOLUMETRIC_LIGHTING_SHADOWMAPS_ESRAM:
 				case DepthTarget::kSHADOWMAPS:
 					return Host::ShadowView;
-				// Precipitation::RenderOcclusion clears this at no fixed place, so it keeps its own ticket.
 				case DepthTarget::kMAIN:
 					// Main::RenderDepth's start clears depth and stencil. FinishAccumulating clears stencil for the water mask.
 					if (a_flags == (D3D11_CLEAR_DEPTH | D3D11_CLEAR_STENCIL))
@@ -992,15 +934,6 @@ namespace RenderGraph::Engine::Skeleton
 		bool InChainClears(std::uint32_t a_target)
 		{
 			return a_target == ColourTarget::kTEMPORAL_AA_MASK || a_target == ColourTarget::kMOTION_VECTOR || a_target == ColourTarget::kMAIN_ONLY_ALPHA;
-		}
-
-		/** @brief A DCLF epoch, or an anchor (every anchor is a stage's). */
-		bool HostAvailable(Host a_host)
-		{
-			const auto& info = kHostInfo[HostIndex(a_host)];
-			if (a_host == Host::Own)
-				return false;
-			return info.dclf || info.anchor != Anchor::Count;
 		}
 
 		const std::string& HostedClientId(std::size_t a_group, Host a_host)
@@ -1089,20 +1022,6 @@ namespace RenderGraph::Engine::Skeleton
 			host->AddExtension(kHostedExtensionId, [published]() -> std::unique_ptr<org::IRenderGraphExtension> { return std::make_unique<HostedExtension>(published); }, epochs);
 		}
 
-		/** @brief The build of a_facts, if the group still keeps it. It becomes the newest: the DCLF hosts take that one's passes. */
-		std::shared_ptr<GroupBuild> TakeBuild(GroupState& a_group, const GroupFacts& a_facts)
-		{
-			auto& builds = a_group.builds;
-			const auto found = std::ranges::find_if(builds, [&](const auto& a_build) { return a_build->facts == a_facts; });
-			if (found == builds.end())
-				return nullptr;
-			if (std::next(found) != builds.end()) {
-				std::rotate(found, std::next(found), builds.end());
-				PublishHosted();
-			}
-			return builds.back();
-		}
-
 		/**
 		* @brief The build the frame uses: the adopted registration's, from setup's adoption on. Every registered client of a group
 		* holds the build of the same facts, adopted at one Begin. Null while none is registered.
@@ -1128,19 +1047,14 @@ namespace RenderGraph::Engine::Skeleton
 				return;
 			const org::RunRef run = RunGate::Current();
 			build->gate->Close(run);
-			std::uint32_t count = 0;
 			std::erase_if(group.hostedPending, [&](const Pending& a_pending) {
 				if (a_pending.host != a_host)
 					return false;
 				if (!a_pending.depth)
 					build->colours->Write(run, a_pending.gateEntry, a_pending.colour);
 				build->gate->OpenDraw(run, a_pending.gateEntry);
-				++count;
 				return true;
 			});
-			if (count) {
-				group.taken += count;
-			}
 		}
 
 		/** @brief Splits a build's views by the hosts that run them. DCLF hosts get the hosted extension, anchor hosts a client each. */
@@ -1149,11 +1063,12 @@ namespace RenderGraph::Engine::Skeleton
 			for (const auto& [target, spec] : a_build.specs) {
 				std::array<std::vector<ClearDraw>, kHosts> draws;
 				for (const auto& draw : spec->draws) {
-					if (const auto host = HostFor(target, draw.flags); HostAvailable(host))
+					const auto host = HostFor(target, draw.flags);
+					if (host != Host::Own)
 						draws[HostIndex(host)].push_back(draw);
-					if (const auto host = HostFor(target, draw.flags); kHostInfo[HostIndex(host)].dclf && HostAvailable(StagePlaceFor(host)))
+					if (kHostInfo[HostIndex(host)].dclf)
 						draws[HostIndex(StagePlaceFor(host))].push_back(draw);
-					if (target.kind == Kind::Colour && InChainClears(target.index) && HostAvailable(Host::PostChain))
+					if (target.kind == Kind::Colour && InChainClears(target.index))
 						draws[HostIndex(Host::PostChain)].push_back(draw);
 				}
 				for (std::size_t h = 0; h < kHosts; ++h) {
@@ -1229,8 +1144,6 @@ namespace RenderGraph::Engine::Skeleton
 				return a_place == Place::MenuScene;
 			if (a_target.kind == Kind::Depth)
 				return a_target.index == DepthTarget::kMAIN || a_target.index == DepthTarget::kSHADOWMAPS;
-			if (a_target.kind != Kind::Colour)
-				return false;
 			switch (a_target.index) {
 			case ColourTarget::kMAIN:
 			case ColourTarget::kMOTION_VECTOR:
@@ -1349,8 +1262,8 @@ namespace RenderGraph::Engine::Skeleton
 			const auto* facts = group.facts ? group.facts->Get(a_in) : nullptr;
 			if (!facts)
 				return nullptr;
-			if (auto found = TakeBuild(group, *facts))
-				return found;
+			if (!group.builds.empty() && group.builds.back()->facts == *facts)
+				return group.builds.back();
 			auto build = MakeBuild(a_group, *facts);
 			group.builds.push_back(build);
 			while (group.builds.size() > kKeptBuilds)
@@ -1410,7 +1323,6 @@ namespace RenderGraph::Engine::Skeleton
 			});
 			if (!staged)
 				return s_kept.Report(fmt::format("the stage did not take the {} place's inputs", kPlaceNames[p])), false;
-			++group.taken;
 			if (group.placed++ == 0)
 				logger::info("[ORG] engine skeleton: the first {} clear at a place runs at the UI stage's {} place ({} frame)", kGroupNames[index], kPlaceNames[p],
 					RenderGraph::Frame::KindName(RenderGraph::Frame::Driver::Current().kind));
@@ -1435,10 +1347,8 @@ namespace RenderGraph::Engine::Skeleton
 		/** @brief Whether a DCLF host's graph holds the adopted build's passes. */
 		bool HostReady(Group a_group, const GroupBuild& a_build, Host a_host)
 		{
-			if (a_host == Host::Own || StageHost(a_host) || !WorldFrame())
-				return false;
 			const auto h = HostIndex(a_host);
-			if (!kHostInfo[h].dclf || a_build.hosted[h].empty())
+			if (!kHostInfo[h].dclf || !WorldFrame() || a_build.hosted[h].empty())
 				return false;
 			// DCLF epochs run only once DCLF draws the world. The shadow epoch draws the views only if that frame's coverage decision took them.
 			if (!RenderGraph::Frame::Driver::Current().sceneDraws || !SceneRenderer::EpochsRun())
@@ -1515,15 +1425,16 @@ namespace RenderGraph::Engine::Skeleton
 		/** @brief False when the caller makes its call: a clear the skeleton has no pass for at the native context (not a_engineSite). */
 		bool Take(const Target& a_target, ID3D11View* a_view, std::uint32_t a_flags, Pending a_pending, bool a_engineSite)
 		{
-			const Group group = GroupFor(a_target);
-			auto& state = GroupOf(group);
 			// In world frames the pre-depth stage's face sky clears the faces. Other frame kinds never read them, and the next world frame's
-			// sky clears them. Setup leaves the cube group without passes for this.
-			if (group == Group::Cube && state.failed) {
-				if (state.dropped++ == 0)
+			// sky clears them.
+			if (a_target.kind == Kind::Cube || (a_target.kind == Kind::Depth && a_target.index == DepthTarget::kCUBEMAP_REFLECTIONS)) {
+				static bool s_logged = false;
+				if (!std::exchange(s_logged, true))
 					logger::info("[ORG] engine skeleton: reflection face clears are dropped; the pre-depth stage's face sky clears each face and its depth");
 				return true;
 			}
+			const Group group = GroupFor(a_target);
+			auto& state = GroupOf(group);
 			// Only the engine's own calls: a clear at the native context may be CS's.
 			if (a_engineSite) {
 				if (const auto* dropped = PasslessIn(kDroppedClears, a_target)) {
@@ -1600,7 +1511,6 @@ namespace RenderGraph::Engine::Skeleton
 			});
 			if (!staged)
 				return NoPlace(a_target, a_flags, fmt::format("the {} stage place did not take it", info.name));
-			++state.taken;
 			return true;
 		}
 
@@ -1616,16 +1526,12 @@ namespace RenderGraph::Engine::Skeleton
 			return { main.texture, main.textureCopy };
 		}
 
-		/** @brief kMAIN's copy texture is the published "Engine::kMAIN Copy" while ORG owns kMAIN, else a D3D11 import. */
+		/** @brief A copy's source and target. */
 		std::pair<FrameAnchors::Texture, FrameAnchors::Texture> GraphTexturesOf(CopyKind a_kind)
 		{
 			if (a_kind == CopyKind::Depth)
 				return { FrameAnchors::EngineTexture(FrameAnchors::Depth(DepthTarget::kMAIN)), FrameAnchors::EngineTexture(FrameAnchors::Depth(DepthTarget::kPOST_ZPREPASS_COPY)) };
-			const auto& main = CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer)->GetRuntimeData().renderTargets[ColourTarget::kMAIN];
-			auto copy = Targets::Slot(Targets::ColourCopy(ColourTarget::kMAIN));
-			if (!copy && main.textureCopy)
-				copy = FrameAnchors::ImportTexture("cs.d3d11.engine.kMAIN.copy", { .texture = REX::W32::AsReal(main.textureCopy), .srv = REX::W32::AsReal(main.SRVCopy) });
-			return { FrameAnchors::EngineTexture(FrameAnchors::Colour(ColourTarget::kMAIN)), std::move(copy) };
+			return { FrameAnchors::EngineTexture(FrameAnchors::Colour(ColourTarget::kMAIN)), Targets::Slot(Targets::ColourCopy(ColourTarget::kMAIN)) };
 		}
 
 		const std::string& CopyClientId(CopyKind a_kind, CopyAt a_at)
@@ -1684,7 +1590,7 @@ namespace RenderGraph::Engine::Skeleton
 			switch (a_at) {
 			case CopyAt::Own:
 				gate = copy.gate;
-				if (a_kind != CopyKind::Depth)
+				if (gate)
 					entry = 0u;
 				break;
 			case CopyAt::Hosted:
@@ -1865,7 +1771,7 @@ namespace RenderGraph::Engine::Skeleton
 			const auto known = KnownTargets();
 			for (std::size_t g = 0; g < kGroups; ++g) {
 				auto& group = state.groups[g];
-				if (group.failed || !group.facts)
+				if (!group.facts)
 					continue;
 				auto facts = ObjectsOf(known, static_cast<Group>(g));
 				const auto* latest = group.facts->Latest();
@@ -1895,7 +1801,7 @@ namespace RenderGraph::Engine::Skeleton
 			const auto index = IndexOf(a_group);
 			for (std::size_t h = 0; h < kHosts; ++h) {
 				const auto host = static_cast<Host>(h);
-				if (kHostInfo[h].dclf || host == Host::Own || !HostAvailable(host))
+				if (!StageHost(host))
 					continue;
 				group.hostClients[h] = RF::DeclareClient<BuildKey, GroupBuild>(
 					HostedClientId(index, host), RF::DependsOn(group.facts->Var()),
@@ -2079,31 +1985,25 @@ namespace RenderGraph::Engine::Skeleton
 		if (!RenderGraphRuntime::Get().IsActive() || !CS_ENGINE_READ(Renderer, Other, globals::game::renderer))
 			RenderGraph::Fatal("engine skeleton", "the render graph is not active");
 		// Everything is declared here, so a clear never registers anything. A remade target registers with a revision.
-		for (std::size_t i = 0; i < kGroups; ++i) {
-			// The pre-depth stage's face sky clears the reflection faces, so the cube group has no anchor and no passes.
-			if (static_cast<Group>(i) == Group::Cube) {
-				state.groups[i].failed = true;
-				continue;
-			}
+		for (std::size_t i = 0; i < kGroups; ++i)
 			state.groups[i].facts = std::make_unique<RF::Observed<GroupFacts>>(fmt::format("EngineSkeleton.{}", kGroupNames[i]));
-		}
 		for (std::size_t i = 0; i < kCopies; ++i) {
 			auto& copy = state.copies[i];
-			copy.gate = RunGate::Create(kCopyIds[i], 1);
+			if (static_cast<CopyKind>(i) == CopyKind::Main)
+				copy.gate = RunGate::Create(kCopyIds[i], 1);
 			copy.uiGate = RunGate::Create(kUiCopyIds[i], 1);
 			copy.facts = std::make_unique<RF::Observed<CopyFacts>>(fmt::format("EngineSkeleton.{}", kCopyIds[i]));
 		}
 		// The first revision registers every client.
 		ObserveTargets();
 		for (std::size_t i = 0; i < kGroups; ++i)
-			if (!state.groups[i].failed)
-				DeclareGroup(static_cast<Group>(i));
+			DeclareGroup(static_cast<Group>(i));
 		for (std::size_t i = 0; i < kCopies; ++i) {
 			const auto kind = static_cast<CopyKind>(i);
 			auto& copy = state.copies[i];
 			copy.client = DeclareCopy(kind, CopyAt::Own);
 			// The kMAIN copy keeps its own ticket. Water draws follow it outdoors and the ImageSpace chain indoors, and one host cannot follow both.
-			if (kind == CopyKind::Depth && HostAvailable(Host::DeferredPasses)) {
+			if (kind == CopyKind::Depth) {
 				copy.hostedClient = DeclareCopy(kind, CopyAt::Hosted);
 				copy.host = Host::DeferredPasses;
 				logger::info("[ORG] engine skeleton: in a world frame {} runs first at the {} anchor", kCopyNames[i],
@@ -2156,7 +2056,6 @@ namespace RenderGraph::Engine::Skeleton
 
 	bool CopyDepthPassDepth()
 	{
-		// As the engine's copy reaching its patched call site (Sites::TakeDepthCopy).
 		return CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer) && RunCopy(CopyKind::Depth);
 	}
 
@@ -2177,18 +2076,7 @@ namespace RenderGraph::Engine::Skeleton
 				return false;
 			const auto flags = DepthClearFlags(*target, a_flags);
 			// No flags left: the D3D11 call does nothing either.
-			return flags && Take(*target, a_view, flags, Pending{ .depth = true, .flags = a_flags }, true);
-		}
-
-		bool TakeDepthCopy(ID3D11Resource* a_destination, ID3D11Resource* a_source)
-		{
-			auto* renderer = CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer);
-			if (!renderer)
-				return false;
-			const auto& depths = renderer->GetDepthStencilData().depthStencils;
-			if (!SameImage(depths[DepthTarget::kPOST_ZPREPASS_COPY].texture, a_destination) || !SameImage(depths[DepthTarget::kMAIN].texture, a_source))
-				return false;
-			return RunCopy(CopyKind::Depth);
+			return flags && Take(*target, a_view, flags, Pending{ .depth = true }, true);
 		}
 
 		bool TakeContextColourClear(ID3D11RenderTargetView* a_view, const FLOAT a_colour[4])
@@ -2205,7 +2093,7 @@ namespace RenderGraph::Engine::Skeleton
 			if (!target)
 				return false;
 			const auto flags = DepthClearFlags(*target, a_flags);
-			return flags && TakeNow(*target, a_view, flags, Pending{ .depth = true, .flags = a_flags });
+			return flags && TakeNow(*target, a_view, flags, Pending{ .depth = true });
 		}
 
 		bool TakeContextCopy(ID3D11Resource* a_destination, ID3D11Resource* a_source)

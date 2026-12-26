@@ -87,35 +87,19 @@ namespace RenderGraph::AnchorPasses
 		/** @brief The view an Srv, Uav or Published entry declares. Empty for the other kinds. */
 		org::DeclaredViewToken DeclareOne(org::PassBuilder& a_builder, const Bind& a_bind)
 		{
-			const auto& bind = a_bind;
-			const bool whole = bind.mip == kAllMips;
-			const bool variant = bind.variant != UINT32_MAX;
-			if (bind.slot && bind.kind == Bind::Kind::Srv && variant)
-				return a_builder.ShaderResource(SlotOf(*bind.slot, bind.mip), org::SrvView{ .variant = bind.variant, .mip = whole ? 0u : bind.mip }).View();
-			if (bind.slot && bind.kind == Bind::Kind::Srv)
-				return whole ? a_builder.ShaderResource(SlotOf(*bind.slot, kAllMips)).View() :
-				               a_builder.ShaderResource(SlotOf(*bind.slot, bind.mip), org::SrvView{ .mip = bind.mip }).View();
-			if (bind.slot && bind.kind == Bind::Kind::Uav && variant)
-				return a_builder.UnorderedAccess(SlotOf(*bind.slot, bind.mip), org::UavView{ .variant = bind.variant, .mip = whole ? 0u : bind.mip }).View();
-			if (bind.slot && bind.kind == Bind::Kind::Uav)
-				return whole ? a_builder.UnorderedAccess(SlotOf(*bind.slot, kAllMips)).View() :
-				               a_builder.UnorderedAccess(SlotOf(*bind.slot, bind.mip), org::UavView{ .mip = bind.mip }).View();
-			if (bind.kind == Bind::Kind::Srv && variant)
-				return whole ? a_builder.ShaderResource(bind.resource, org::SrvView{ .variant = bind.variant }).View() :
-				               a_builder.ShaderResource(MipOf(bind.resource, bind.mip), org::SrvView{ .variant = bind.variant, .mip = bind.mip }).View();
-			if (bind.kind == Bind::Kind::Srv)
-				return whole ? a_builder.ShaderResource(bind.resource).View() :
-				               a_builder.ShaderResource(MipOf(bind.resource, bind.mip), org::SrvView{ .mip = bind.mip }).View();
-			if (bind.kind == Bind::Kind::Uav && variant)
-				return whole ? a_builder.UnorderedAccess(bind.resource, org::UavView{ .variant = bind.variant }).View() :
-				               a_builder.UnorderedAccess(MipOf(bind.resource, bind.mip), org::UavView{ .variant = bind.variant, .mip = bind.mip }).View();
-			if (bind.kind == Bind::Kind::Uav)
-				return whole ? a_builder.UnorderedAccess(bind.resource).View() :
-				               a_builder.UnorderedAccess(MipOf(bind.resource, bind.mip), org::UavView{ .mip = bind.mip }).View();
-			if (bind.kind == Bind::Kind::Published)
-				return variant ? a_builder.ShaderResource(org::ResourceIdentifier(bind.id), org::SrvView{ .variant = bind.variant }).View() :
-				                 a_builder.ShaderResource(org::ResourceIdentifier(bind.id)).View();
-			return {};
+			const bool whole = a_bind.mip == kAllMips;
+			const std::uint32_t mip = whole ? 0u : a_bind.mip;
+			const auto view = [&](const auto& a_resource) {
+				return a_bind.kind == Bind::Kind::Uav ? a_builder.UnorderedAccess(a_resource, org::UavView{ .variant = a_bind.variant, .mip = mip }).View() :
+				                                        a_builder.ShaderResource(a_resource, org::SrvView{ .variant = a_bind.variant, .mip = mip }).View();
+			};
+			if (a_bind.kind == Bind::Kind::Published)
+				return view(org::ResourceIdentifier(a_bind.id));
+			if (a_bind.kind != Bind::Kind::Srv && a_bind.kind != Bind::Kind::Uav)
+				return {};
+			if (a_bind.slot)
+				return view(SlotOf(*a_bind.slot, a_bind.mip));
+			return whole ? view(a_bind.resource) : view(MipOf(a_bind.resource, a_bind.mip));
 		}
 
 		DeclaredBindings DeclareBindings(org::PassBuilder& a_builder, const std::vector<Bind>& a_bindings, const std::vector<Bind>& a_table = {})
@@ -329,8 +313,7 @@ namespace RenderGraph::AnchorPasses
 				std::size_t colourCount = 0;
 				colours[colourCount++] = { .view = &a_bindings.target, .load = draw.load, .clear = draw.clear };
 				for (const auto& extra : a_bindings.extraTargets)
-					if (colourCount < colours.size())
-						colours[colourCount++] = { .view = &extra, .load = draw.load, .clear = draw.clear };
+					colours[colourCount++] = { .view = &extra, .load = draw.load, .clear = draw.clear };
 				RasterProgram::Depth depth{};
 				if (a_bindings.depth)
 					depth = { .view = &*a_bindings.depth, .readOnly = draw.depthReadOnly, .load = rhi::LoadOp::Load };
@@ -340,8 +323,6 @@ namespace RenderGraph::AnchorPasses
 					.dynamicViewport = a_frame.clippedViewport ? a_frame.clippedViewport : draw.dynamicViewport,
 					.scissor = draw.scissor,
 					.constants = words.Span(),
-					.vertexCount = draw.vertexCount,
-					.instanceCount = draw.instanceCount,
 					.debugName = draw.name.c_str(),
 					.stencilReference = draw.stencilReference };
 				if (draw.gate) {
@@ -405,8 +386,6 @@ namespace RenderGraph::AnchorPasses
 					// A closed entry's group counts are 0.
 					if (dispatch.gate)
 						spec.gate->Dispatch(a_recording, *dispatch.program, words.Span(), *dispatch.gate + i);
-					else if (dispatch.latchArgs)
-						dispatch.program->DispatchIndirect(a_recording, words.Span(), *spec.latch, *dispatch.latchArgs);
 					else
 						dispatch.program->Dispatch(a_recording, words.Span(), dispatch.groups[0], dispatch.groups[1], dispatch.groups[2]);
 				}
@@ -760,6 +739,10 @@ namespace RenderGraph::AnchorPasses
 				Fail(std::format("{}: a latch entry without the client's latch", a_name));
 				return false;
 			}
+			if (bind.kind == Bind::Kind::Latch && bind.value >= latch->Stride()) {
+				Fail(std::format("{}: byte {} is past the latch's end", a_name, bind.value));
+				return false;
+			}
 			if (bind.kind == Bind::Kind::Constants && (bind.value % org::ConstantViews::kAlignment || bind.value >= latch->Stride())) {
 				Fail(std::format("{}: a constant buffer cannot start at byte {} of the latch", a_name, bind.value));
 				return false;
@@ -797,6 +780,10 @@ namespace RenderGraph::AnchorPasses
 			Fail(std::format("{}: {}", a_draw.name, a_draw.program->hasDepth ? "the program has a depth format and no depth target is given" : "a depth target is given and the program has no depth format"));
 			return;
 		}
+		if (1 + a_draw.extraTargets.size() != a_draw.program->targetCount) {
+			Fail(std::format("{}: {} targets, the program has {}", a_draw.name, 1 + a_draw.extraTargets.size(), a_draw.program->targetCount));
+			return;
+		}
 		if (!Check(a_draw.name, a_draw.bindings, a_draw.program->constantWords, a_draw.gate, a_draw.table))
 			return;
 		const std::string step = a_draw.name;
@@ -815,10 +802,6 @@ namespace RenderGraph::AnchorPasses
 			return;
 		if (!a_dispatch.steps || (a_dispatch.steps > 1 && (!a_dispatch.gate || *a_dispatch.gate + a_dispatch.steps > gate->Entries()))) {
 			Fail(std::format("{}: {} dispatches need as many gate entries", a_dispatch.name, a_dispatch.steps));
-			return;
-		}
-		if (a_dispatch.latchArgs && !latch) {
-			Fail(std::format("{}: indirect group counts without the client's latch", a_dispatch.name));
 			return;
 		}
 		const std::string step = a_dispatch.name;

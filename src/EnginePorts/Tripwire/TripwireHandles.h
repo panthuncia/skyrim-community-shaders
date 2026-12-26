@@ -50,12 +50,12 @@ namespace RenderGraph::Engine::Tripwire
 		/** @brief Set once by the factory, before the handle is handed out. */
 		void Init(Kind a_kind, Options&& a_options, IUnknown* a_wrap);
 
-		/** @brief Starts every tripwire method. Records the call when watched, and returns whether to forward it. */
+		/** @brief Starts every tripwire method: returns whether to forward the call, and records one that is not. */
 		bool Enter(std::uint16_t a_slot, const char* a_method, void* a_caller)
 		{
 			const bool forward = Wrapped() != nullptr;
-			if (!forward || watchAll)
-				Record(a_slot, a_method, a_caller, forward, {});
+			if (!forward)
+				Record(a_slot, a_method, a_caller, false, {});
 			return forward;
 		}
 
@@ -97,8 +97,6 @@ namespace RenderGraph::Engine::Tripwire
 		Kind kind = Kind::Count;
 		std::atomic<ULONG> refs{ 1 };
 		std::atomic<IUnknown*> wrapped{ nullptr };
-		/** @brief A wrapping handle with CS_ORG_TRIPWIRE_WATCH_ALL: every forwarded call is recorded too. */
-		bool watchAll = false;
 		/** @brief Null when the handle has no graph resource, geometry object or owner. Owned by the core; a replaced one is retired. */
 		std::atomic<const HandleState*> state{ nullptr };
 		/** @brief Nothing is behind the handle (CreateUnbacked*, or Retarget to null). */
@@ -192,8 +190,7 @@ namespace RenderGraph::Engine::Tripwire
 		 * When a_caller is inside the function such a patch leads to, this is the patch's own caller, the next frame up the stack;
 		 * otherwise a_caller. A plugin's own call through its patch stays its own. Handle methods and OuterCaller judge by it. Where
 		 * the patches lead is worked out once per state of the two vtables and CS's methods there, and a call site's verdict once
-		 * per thread and state, so a repeat call from another plugin costs a check of the slots and a lookup. Any
-		 * thread.
+		 * per thread, so a repeat call from another plugin costs a lookup. Any thread.
 		 */
 		const void* ThroughPatches(const void* a_caller);
 
