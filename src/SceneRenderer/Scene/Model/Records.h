@@ -295,7 +295,7 @@ namespace SceneRenderer
 		kRasterLightingSpareShift = 21,
 		// Group 1 blends with depth LESS_EQUAL and writes. Group 2 does not blend and tests EQUAL. No depth bias.
 		kRasterTerrainGroupShift = 24,
-		// Drawn after the deferred composite onto the main target alone, with the engine's blend and write modes.
+		// Drawn after the deferred composite onto the main target and the TAA mask, with the engine's blend and write modes.
 		kRasterForward = 1u << 26,
 		kRasterForwardDepthTest = 1u << 27,
 		kRasterForwardDepthWrite = 1u << 28,

@@ -215,7 +215,8 @@ namespace SceneRenderer::GeometryPort
 		return frame;
 	}
 
-	bool PipelineGeometryConstants(std::uint32_t a_passDescriptor, [[maybe_unused]] std::uint32_t a_renderFlags, const PipelineFrame& a_frame, GeometryConstants& a_out)
+	bool PipelineGeometryConstants(std::uint32_t a_passDescriptor, [[maybe_unused]] std::uint32_t a_renderFlags, const PipelineFrame& a_frame, GeometryConstants& a_out,
+		bool a_forward)
 	{
 		a_out.vs.Reset();
 		a_out.ps.Reset();
@@ -242,7 +243,10 @@ namespace SceneRenderer::GeometryPort
 		}
 
 		// SSRParams.xyz for every pass. w is the object's specular LOD fade.
-		std::memcpy(VariableAt(a_out.ps, psLayout, kPSSSRParams), a_frame.ssrParams, sizeof(a_frame.ssrParams));
+		float* ssr = VariableAt(a_out.ps, psLayout, kPSSSRParams);
+		std::memcpy(ssr, a_frame.ssrParams, sizeof(a_frame.ssrParams));
+		if (a_forward)
+			ssr[2] = 1.0f;
 		return true;
 	}
 

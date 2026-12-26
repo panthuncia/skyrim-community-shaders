@@ -2375,8 +2375,14 @@ Core keeps the ranges, the `kRasterForward` bits, `ForwardSortCS`, the shared ep
     flags `kRasterForward`, `kRasterForwardDepthTest`, `kRasterForwardDepthWrite` with write mode 11; `AdditiveLighting` in the
     permutation for a destination-one pair. The synthetic membership pass is hint 1. View mask `kViewForward` alone: never a
     depth segment input (the engine's blended draws write no depth before the opaque ones).
--   **Pipelines.** A forward key is a main `PipelineKey` executed through the colour signature: the engine's blend on the first
-    attachment, the others masked off; depth LESS_EQUAL when tested, written with `kZBufferWrite`.
+-   **Pipelines.** A forward key is a main `PipelineKey` executed through the colour signature: the engine's blend; depth
+    LESS_EQUAL when tested, written with `kZBufferWrite`. Its pass has two colours (`Draws::kForwardTargets`): kMAIN and the TAA mask
+    (`kTEMPORAL_AA_MASK`), which TAA and the upscalers read.
+-   **The TAA mask.** As in the engine, Lighting writes x = 1 with its own blend, particle shaders add their alpha to y, both without
+    alpha, and Effect writes nothing (`WritesTaaMask`). Lighting writes it when `SSRParams.z` is set, which the engine does around its
+    blended draw and `PipelineGeometryConstants` does for forward pipelines. Reflections and menus have other pipelines and no mask. The
+    mask's format is fixed for the session, so it is in no pipeline key. First person's forward part adds to the world's mask, where the
+    engine clears it first. Frames without TAA or an upscaler write it too: a pipeline's targets must match its pass.
 -   **The range** has two halves (`MainLayout::forwardCapacity` each, every draw the forward slots can produce, a power of two):
     staging and sorted. BuildDrawsCS culls each forward input once in the colour segment (frustum, then the rebuilt HZB) and appends
     each visible draw to the staging half via count word 32.

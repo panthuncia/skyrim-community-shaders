@@ -5,7 +5,7 @@
 // face's draws.
 // A set with a depth pass (first person) draws its depth into the main depth after main depth. Its colour epoch has two passes of
 // this site, with the membranes between them: the buckets into kMAIN and the motion vectors against kPOST_ZPREPASS_COPY, then the
-// forward range back to front onto every main target and its refraction into the refraction normals.
+// forward range back to front onto kMAIN and the TAA mask and its refraction into the refraction normals.
 // Lanes bind pipelines as the view's shape has them, so a lane the GPU map sends to no bucket draws nothing here either.
 
 // Main/Resources.h goes first because volk must come before every Vulkan header.
@@ -432,9 +432,9 @@ namespace SceneRenderer::Direct::detail
 		{
 			const auto& main = *a_run.view->main;
 			const auto& shape = *a_run.view->shape;
-			// The pass declares the normals after the main colours.
-			const SiteImages::Image target = a_images && a_images->colours.size() > main.count ? a_images->colours[main.count] :
-			                                                                                     SiteImages::Image{ main.refraction, main.refractionResource };
+			// The pass declares the normals after the forward targets.
+			const SiteImages::Image target = a_images && a_images->colours.size() > Draws::kForwardTargets ? a_images->colours[Draws::kForwardTargets] :
+			                                                                                                 SiteImages::Image{ main.refraction, main.refractionResource };
 			auto& list = a_out.Inline();
 			// In the world's depth range: the engine puts it back before these draws.
 			BeginRefractionNormals(list, target, a_depth, shape.width, shape.height, 0.0f, 1.0f, a_run.clearsRefraction, "DCLF direct first-person refraction normals");
@@ -464,14 +464,15 @@ namespace SceneRenderer::Direct::detail
 		const auto batches = AwaitAll(a_run, *view.faces.front().site);
 		auto& list = a_out.Inline();
 		// The two parts may record on different threads, so each resolves its attachments here and leaves the view as it is.
-		const std::uint32_t count = forwardPart ? main.count : 2u;
+		const std::uint32_t count = forwardPart ? Draws::kForwardTargets : 2u;
 		std::array<rhi::ColorAttachment, Draws::kColorTargets> colours{};
 		for (std::uint32_t i = 0; i < count; ++i) {
 			const bool declared = a_images && i < a_images->colours.size();
-			colours[i].rtv = declared ? a_images->colours[i].view : main.colours[i];
+			const bool mask = forwardPart && i == 1;
+			colours[i].rtv = declared ? a_images->colours[i].view : mask ? main.mask : main.colours[i];
 			colours[i].loadOp = rhi::LoadOp::Load;
 			colours[i].storeOp = rhi::StoreOp::Store;
-			colours[i].resource = declared ? a_images->colours[i].resource : main.colourResources[i];
+			colours[i].resource = declared ? a_images->colours[i].resource : mask ? main.maskResource : main.colourResources[i];
 		}
 		rhi::DepthAttachment depth{};
 		depth.dsv = a_images && !a_images->depths.empty() ? a_images->depths.front().view : view.targets->dsv;
@@ -492,7 +493,7 @@ namespace SceneRenderer::Direct::detail
 		Barrier(list, kAttachments);
 		list.BeginPass(begin);
 		if (forwardPart) {
-			// Forward lanes with the main set's pipelines, farthest first, onto every main target.
+			// Forward lanes with the main set's pipelines, farthest first.
 			TakeSortRows(slot, run->forward);
 			RecordContext context{ list, *slot.set, run->view->type, 0, Site::FirstPerson, false, run->forward, &slot.counters };
 			if (BeginList(context))

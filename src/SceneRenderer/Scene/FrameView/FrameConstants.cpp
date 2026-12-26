@@ -67,7 +67,7 @@ namespace SceneRenderer::Scene
 				bool ownChanged = false;
 				if (!constantsRefreshed || !frameTables.geometryConstantsValid[i] || pipelineInputsMoved) {
 					GeometryConstants constants;
-					if (!GeometryPort::PipelineGeometryConstants(passDescriptor, GeometryPort::kMainPassRenderFlags, portFrame, constants))
+					if (!GeometryPort::PipelineGeometryConstants(passDescriptor, GeometryPort::kMainPassRenderFlags, portFrame, constants, RasterForward(view.pipelines[i].rasterFlags)))
 						continue;
 					++geometryStats.full;
 					ownChanged = !frameTables.geometryConstantsValid[i] || !SameBindlessGeometry(constants, held);

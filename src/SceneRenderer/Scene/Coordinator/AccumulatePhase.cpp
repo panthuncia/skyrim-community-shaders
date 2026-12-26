@@ -175,7 +175,8 @@ namespace SceneRenderer::Scene
 				if (p >= tables.pipelines.size() || p >= tables.pipelineConstants.size() || p >= tables.pipelineBindingVersion.size() || tables.PipelineConstantsCurrent(p))
 					continue;
 				GeometryConstants constants{};
-				if (!GeometryPort::PipelineGeometryConstants(tables.pipelines[p].passDescriptor, GeometryPort::kMainPassRenderFlags, *scenePipelineFrame, constants))
+				if (!GeometryPort::PipelineGeometryConstants(tables.pipelines[p].passDescriptor, GeometryPort::kMainPassRenderFlags, *scenePipelineFrame, constants,
+						RasterForward(tables.pipelines[p].rasterFlags)))
 					continue;
 				auto& row = tables.pipelineConstants[p];
 				row.constants = constants;

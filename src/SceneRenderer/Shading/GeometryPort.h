@@ -79,9 +79,11 @@ namespace SceneRenderer::GeometryPort
 	/**
 	 * @brief What SetupGeometry on a pipeline's template pass, the sun alone, writes into its PerGeometry block. kUnwrittenBits mark the rest.
 	 * Per-object variables are left unwritten rather than taken from a template object. a_renderFlags is kept only for the call sites.
+	 * a_forward: the pipeline draws in the engine's blended draw, where the auxiliary-target switch is 1, so the shader marks the TAA mask.
 	 * Returns false without a sun, since the template pass would not exist.
 	 */
-	bool PipelineGeometryConstants(std::uint32_t a_passDescriptor, std::uint32_t a_renderFlags, const PipelineFrame& a_frame, GeometryConstants& a_out);
+	bool PipelineGeometryConstants(std::uint32_t a_passDescriptor, std::uint32_t a_renderFlags, const PipelineFrame& a_frame, GeometryConstants& a_out,
+		bool a_forward = false);
 
 	/**
 	 * @brief Writes in place the parts of a pipeline's block that move every frame: the sun lighting, AmbientSpecular where patched, and EyePosition.

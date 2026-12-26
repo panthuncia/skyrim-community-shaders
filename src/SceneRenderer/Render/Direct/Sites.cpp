@@ -127,6 +127,7 @@ namespace SceneRenderer::Direct::detail
 		for (std::size_t i = 0; i < native.size(); ++i)
 			native[i] = a_resources.native[i].Current();
 		const auto nativeDepth = a_resources.nativeDepth.Current();
+		const auto taaMask = a_resources.taaMask.Current();
 		const auto refractionNormals = a_resources.refractionNormals.Current();
 		// The same resources can have new images: frame placement places them again, and a defrag moves them.
 		const auto same = [](rhi::ResourceHandle a_left, rhi::ResourceHandle a_right) { return a_left.index == a_right.index && a_left.generation == a_right.generation; };
@@ -136,19 +137,22 @@ namespace SceneRenderer::Direct::detail
 					return false;
 			if (nativeDepth && !same(nativeDepth->GetAPIResource().GetHandle(), a_views.depthResource))
 				return false;
+			if (taaMask && !same(taaMask->GetAPIResource().GetHandle(), a_views.maskResource))
+				return false;
 			return !refractionNormals || !a_views.refractionResource.valid() || same(refractionNormals->GetAPIResource().GetHandle(), a_views.refractionResource);
 		};
 		if (s.targets && s.targets->count == a_resources.targetCount && s.targets->native == native && s.targets->nativeDepth == nativeDepth &&
-			s.targets->refractionNormals == refractionNormals && sameImages(*s.targets))
+			s.targets->taaMask == taaMask && s.targets->refractionNormals == refractionNormals && sameImages(*s.targets))
 			return s.targets;
 		if (s.targets)
 			a_holds.push_back(std::move(s.targets));
 		auto views = std::make_shared<TargetViews>();
 		views->native = native;
 		views->nativeDepth = nativeDepth;
+		views->taaMask = taaMask;
 		views->refractionNormals = refractionNormals;
 		views->count = a_resources.targetCount;
-		const std::uint32_t rtvs = a_resources.targetCount + 1;
+		const std::uint32_t rtvs = a_resources.targetCount + 2;
 		bool ok = s.device.CreateDescriptorHeap({ rhi::DescriptorHeapType::RTV, rtvs, false, "cs.dclf.direct.rtv" }, views->rtvHeap) == rhi::Result::Ok &&
 		          s.device.CreateDescriptorHeap({ rhi::DescriptorHeapType::DSV, 1, false, "cs.dclf.direct.dsv" }, views->dsvHeap) == rhi::Result::Ok;
 		for (std::uint32_t i = 0; ok && i < a_resources.targetCount; ++i) {
@@ -168,6 +172,12 @@ namespace SceneRenderer::Direct::detail
 			ok = s.device.CreateDepthStencilView(views->depth, views->depthResource, rhi::DsvDesc{}) == rhi::Result::Ok;
 		} else {
 			ok = false;
+		}
+		ok = ok && taaMask;
+		if (ok) {
+			views->maskResource = taaMask->GetAPIResource().GetHandle();
+			views->mask = rhi::DescriptorSlot(views->rtvHeap->GetHandle(), a_resources.targetCount + 1);
+			ok = s.device.CreateRenderTargetView(views->mask, views->maskResource, rhi::RtvDesc{}) == rhi::Result::Ok;
 		}
 		if (ok && refractionNormals) {
 			views->refractionResource = refractionNormals->GetAPIResource().GetHandle();
@@ -509,29 +519,40 @@ namespace SceneRenderer::Direct::detail
 		return all;
 	}
 
-	/** @brief A rendering of the main targets, depth only when a_colours is empty. Not copyable, because begin points into it. */
+	/** @brief The colours a rendering of the main targets has. */
+	enum class PassColours : std::uint8_t
+	{
+		None,
+		All,
+		Forward,  // Draws::kForwardTargets
+	};
+
+	/** @brief A rendering of the main targets. Not copyable, because begin points into it. */
 	struct MainPass
 	{
 		std::array<rhi::ColorAttachment, Draws::kColorTargets> colours{};
 		rhi::DepthAttachment depth{};
 		rhi::PassBeginInfo begin{};
 
-		MainPass(const SiteRun& a_run, bool a_colours, const char* a_name)
+		MainPass(const SiteRun& a_run, PassColours a_colours, const char* a_name)
 		{
 			const auto& targets = *a_run.targets;
 			const auto& shape = *a_run.shape;
-			for (std::uint32_t i = 0; a_colours && i < targets.count; ++i) {
-				colours[i].rtv = targets.colours[i];
+			const bool forward = a_colours == PassColours::Forward;
+			const std::uint32_t count = forward ? Draws::kForwardTargets : a_colours == PassColours::All ? targets.count : 0u;
+			for (std::uint32_t i = 0; i < count; ++i) {
+				const bool mask = forward && i == 1;
+				colours[i].rtv = mask ? targets.mask : targets.colours[i];
 				colours[i].loadOp = rhi::LoadOp::Load;
 				colours[i].storeOp = rhi::StoreOp::Store;
-				colours[i].resource = targets.colourResources[i];
+				colours[i].resource = mask ? targets.maskResource : targets.colourResources[i];
 			}
 			depth.dsv = targets.depth;
 			depth.depthLoad = rhi::LoadOp::Load;
 			depth.depthStore = rhi::StoreOp::Store;
 			depth.stencilLoad = rhi::LoadOp::Load;
 			depth.stencilStore = rhi::StoreOp::Store;
-			begin.colors = { colours.data(), a_colours ? targets.count : 0u };
+			begin.colors = { colours.data(), count };
 			begin.depth = &depth;
 			begin.width = shape.width;
 			begin.height = shape.height;
@@ -543,7 +564,7 @@ namespace SceneRenderer::Direct::detail
 		MainPass& operator=(const MainPass&) = delete;
 	};
 
-	void BeginMain(rhi::CommandList& a_list, const SiteRun& a_run, bool a_colours, const char* a_name)
+	void BeginMain(rhi::CommandList& a_list, const SiteRun& a_run, PassColours a_colours, const char* a_name)
 	{
 		MainPass pass(a_run, a_colours, a_name);
 		a_list.BeginPass(pass.begin);
@@ -611,7 +632,7 @@ namespace SceneRenderer::Direct::detail
 	}
 
 	/** @brief A plain list's pass in the main targets' rendering. */
-	std::vector<const CulledBatch*> RecordPlainList(SiteOut& a_out, SiteRun& a_run, SiteView& a_view, bool a_colours, const char* a_name)
+	std::vector<const CulledBatch*> RecordPlainList(SiteOut& a_out, SiteRun& a_run, SiteView& a_view, PassColours a_colours, const char* a_name)
 	{
 		MainPass pass(a_run, a_colours, a_name);
 		return RecordViewPass(a_out, a_run, a_view, pass.begin, a_run.bindings);
@@ -626,7 +647,7 @@ namespace SceneRenderer::Direct::detail
 		bool recorded = false;
 		for (auto* view : a_run.views)
 			if (view->focusMark) {
-				RecordPlainList(a_out, a_run, *view, false, "DCLF focus marks");
+				RecordPlainList(a_out, a_run, *view, PassColours::None, "DCLF focus marks");
 				recorded = true;
 			}
 		if (recorded)
@@ -636,7 +657,7 @@ namespace SceneRenderer::Direct::detail
 	void RecordDepthSite(SiteOut& a_out, SiteRun& a_run)
 	{
 		if (a_run.main)
-			RecordPlainList(a_out, a_run, *a_run.main, false, "DCLF direct depth");
+			RecordPlainList(a_out, a_run, *a_run.main, PassColours::None, "DCLF direct depth");
 		RecordFamilies(a_out, a_run, true);
 		RecordFocusMarks(a_out, a_run);
 		RecordHostedDepthViews(a_out, a_run);
@@ -652,7 +673,7 @@ namespace SceneRenderer::Direct::detail
 			decals = AwaitAll(a_run, *a_run.decal);
 		if (!decals.empty() && Extensions::MainRanges().anyDepthPrepass) {
 			auto& list = a_out.Inline();
-			BeginMain(list, a_run, false, "DCLF direct decal depth");
+			BeginMain(list, a_run, PassColours::None, "DCLF direct decal depth");
 			RecordContext context{ list, *slot.set, ViewType::Decal, 0, Site::Colour, true, a_run.bindings, &slot.counters };
 			if (BeginList(context))
 				for (const auto& range : ranges)
@@ -663,12 +684,12 @@ namespace SceneRenderer::Direct::detail
 		// Main colour tests depth EQUAL against the depth site's output.
 		std::vector<const CulledBatch*> main;
 		if (a_run.main)
-			main = RecordPlainList(a_out, a_run, *a_run.main, true, "DCLF direct colour");
+			main = RecordPlainList(a_out, a_run, *a_run.main, PassColours::All, "DCLF direct colour");
 		RecordFamilies(a_out, a_run, false);
 		if (ranges.empty() || (decals.empty() && main.empty()))
 			return;
 		auto& list = a_out.Inline();
-		BeginMain(list, a_run, true, "DCLF direct second pass");
+		BeginMain(list, a_run, PassColours::All, "DCLF direct second pass");
 		RecordContext decal{ list, *slot.set, ViewType::Decal, 0, Site::Colour, false, a_run.bindings, &slot.counters };
 		RecordContext terrain{ list, *slot.set, ViewType::Main, 0, Site::Colour, false, a_run.bindings, &slot.counters };
 		if (a_run.main && DrawsIndirect(a_run, *a_run.main))
@@ -718,7 +739,7 @@ namespace SceneRenderer::Direct::detail
 		if (a_run.forward) {
 			AwaitStaged(*a_run.forward);
 			auto& list = a_out.Inline();
-			BeginMain(list, a_run, true, "DCLF direct forward");
+			BeginMain(list, a_run, PassColours::Forward, "DCLF direct forward");
 			RecordContext context{ list, *slot.set, ViewType::Forward, 0, Site::Forward, false, a_run.bindings, &slot.counters };
 			if (BeginList(context))
 				RecordStagedForward(context, a_run.forward->stagedDraws);
@@ -856,10 +877,13 @@ namespace SceneRenderer::Direct::detail
 						const auto& image = a_images.colours[next++];
 						a_run.familyTargets[f] = { image.view, image.resource };
 					}
-			const std::uint32_t colours = depthSite ? 0u : std::min<std::uint32_t>(made.count, static_cast<std::uint32_t>(a_images.colours.size()));
-			// Forward declares refraction normals after the main colours.
-			const bool refraction = a_run.site == Site::Forward && a_images.colours.size() > made.count && made.refractionResource.valid();
-			bool differs = refraction && !SameImage(made.refractionResource, a_images.colours[made.count].resource);
+			// Forward declares the main colour, the TAA mask, then the refraction normals.
+			const bool forward = a_run.site == Site::Forward;
+			const std::uint32_t colours = depthSite ? 0u : std::min<std::uint32_t>(forward ? 1u : made.count, static_cast<std::uint32_t>(a_images.colours.size()));
+			const bool mask = forward && a_images.colours.size() >= Draws::kForwardTargets;
+			const bool refraction = forward && a_images.colours.size() > Draws::kForwardTargets && made.refractionResource.valid();
+			bool differs = refraction && !SameImage(made.refractionResource, a_images.colours[Draws::kForwardTargets].resource);
+			differs = differs || (mask && !SameImage(made.maskResource, a_images.colours[1].resource));
 			for (std::uint32_t i = 0; i < colours; ++i)
 				differs = differs || !SameImage(made.colourResources[i], a_images.colours[i].resource);
 			if (!a_images.depths.empty())
@@ -871,9 +895,13 @@ namespace SceneRenderer::Direct::detail
 				views->colours[i] = a_images.colours[i].view;
 				views->colourResources[i] = a_images.colours[i].resource;
 			}
+			if (mask) {
+				views->mask = a_images.colours[1].view;
+				views->maskResource = a_images.colours[1].resource;
+			}
 			if (refraction) {
-				views->refraction = a_images.colours[made.count].view;
-				views->refractionResource = a_images.colours[made.count].resource;
+				views->refraction = a_images.colours[Draws::kForwardTargets].view;
+				views->refractionResource = a_images.colours[Draws::kForwardTargets].resource;
 			}
 			if (!a_images.depths.empty()) {
 				views->depth = a_images.depths.front().view;

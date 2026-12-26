@@ -459,6 +459,7 @@ namespace SceneRenderer::Draws
 			a_next.native = a_from.native;
 			a_next.nativeDepth = a_from.nativeDepth;
 			a_next.terrainDepth = a_from.terrainDepth;
+			a_next.taaMask = a_from.taaMask;
 			a_next.refractionNormals = a_from.refractionNormals;
 			a_next.refractionFormat = a_from.refractionFormat;
 			a_next.shadowMask = a_from.shadowMask;
@@ -745,6 +746,9 @@ namespace SceneRenderer
 			if (!a_state.native[i])
 				return NotReady(6, "a main-pass target could not be imported");
 		}
+		a_state.taaMask = FrameAnchors::EngineTexture(FrameAnchors::Colour(RE::RENDER_TARGET::kTEMPORAL_AA_MASK));
+		if (!a_state.taaMask)
+			return NotReady(12, "the TAA mask could not be imported");
 		DxvkOrgInteropResourceInfo info{};
 		if (!a_capture.depth || !RenderGraphRuntime::Get().DescribeResource(a_capture.depth.get(), info) || info.kind != DXVK_ORG_INTEROP_RESOURCE_IMAGE)
 			return NotReady(10, "the main-pass depth cannot be described");

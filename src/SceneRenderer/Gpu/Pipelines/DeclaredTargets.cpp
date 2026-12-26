@@ -82,6 +82,12 @@ namespace SceneRenderer::DeclaredTargets
 		return formats;
 	}
 
+	DXGI_FORMAT TaaMask()
+	{
+		constexpr auto kTarget = RE::RENDER_TARGET::kTEMPORAL_AA_MASK;
+		return FromSet() ? Targets::ViewFormat(Targets::Colour(kTarget, Targets::View::Rtv)) : FieldColourFormat(kTarget);
+	}
+
 	DXGI_FORMAT ShadowMap()
 	{
 		const auto format = DepthFormat(RE::RENDER_TARGETS_DEPTHSTENCIL::kSHADOWMAPS_ESRAM);
@@ -97,7 +103,10 @@ namespace SceneRenderer::DeclaredTargets
 			if (formats.colors[i] == DXGI_FORMAT_UNKNOWN)
 				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("main pass target {} (render target {}) has no declared format", i,
 					static_cast<std::uint32_t>(kMainPassTargets[i])));
-		pipelines.InitTargetFormats(formats);
+		const auto taaMask = TaaMask();
+		if (taaMask == DXGI_FORMAT_UNKNOWN)
+			::RenderGraph::Fatal("Drawcall Limit Fix", "the TAA mask, the forward pass's second target, has no declared format");
+		pipelines.InitTargetFormats(formats, taaMask);
 	}
 
 	void InitShadows()
