@@ -574,11 +574,11 @@ namespace Snapshot::SideEffects
 			namespace FadeAddress = DCLF::Features::Fades::Address;
 			const std::int32_t counter = Global<std::int32_t>(FadeAddress::kFadeFrameCounter);
 			if ((a_plan == SceneRenderer::kFadeRootLeaf || a_plan == SceneRenderer::kFadeRootTree) && Global<std::uint8_t>(Address::kFadeLodUpdates)) {
-				using Distance = float (*)(void*, const float*, std::int32_t*);
-				using LevelUpdate = void (*)(void*, std::int32_t);
-				std::int32_t level = 0;
-				reinterpret_cast<Distance>(REL::Module::get().base() + FadeAddress::kFadeDistance)(a_node, a_camera, &level);
-				reinterpret_cast<LevelUpdate>(REL::Module::get().base() + Address::kLodLevelUpdate)(a_node, level);
+				using Distance = float (*)(void*, const float*, float*);
+				using LevelUpdate = void (*)(void*, float);
+				float distance = 0.0f;
+				reinterpret_cast<Distance>(REL::Module::get().base() + FadeAddress::kFadeDistance)(a_node, a_camera, &distance);
+				reinterpret_cast<LevelUpdate>(REL::Module::get().base() + Address::kLodLevelUpdate)(a_node, distance);
 				At<std::int32_t>(a_node, kLastVisible) = counter;
 			}
 			[&] {

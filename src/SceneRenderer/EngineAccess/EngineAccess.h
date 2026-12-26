@@ -144,7 +144,7 @@ namespace SceneRenderer::Engine
 		inline constexpr Offset kNoSunShadowDir{ { 390962 }, { 513222 } };          // byte: GetRenderPasses gives no pass ShadowDir
 		inline constexpr Offset kTreeOnVisible{ { 105604 }, { 98953 } };            // BSTreeNode::OnVisible (the height test, BSLeafAnimNode's, the LOD fix-up)
 		inline constexpr Offset kFadeUpdate{ { 105486 }, { 98849 } };               // FUN_14147a160(node, fadeAmount, camera): BSFadeNode's fade state machine
-		inline constexpr Offset kLodLevelUpdate{ { 105487 }, { 98850 } };           // FUN_14147a430(node, level): the leaf and tree LOD transition (+0x152)
+		inline constexpr Offset kLodLevelUpdate{ { 105487 }, { 98850 } };           // FUN_14147a430(node, float distance): the leaf and tree LOD transition (+0x152)
 		inline constexpr Offset kShadowSceneNode{ { 390951 }, { 513211 } };         // ShadowSceneNode*: the main one (BSShaderManager::State's first; its +0x304 the wind magnitude)
 		inline constexpr Offset kFocusTargetCount{ { 414625 }, { 527703 } };        // the focus targets' count
 		inline constexpr Offset kFocusTargets{ { 414623 }, { 527701 } };            // 0x14332a488: the focus targets, 16 bytes each ({float distance; NiAVObject* node})
