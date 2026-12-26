@@ -2141,7 +2141,7 @@ pass, so it was not kept.
 
 -   **DXC for DCLF's programs** (`SceneRenderer/Gpu/Pipelines/ShaderPrograms.cpp`): SPIR-V, HLSL 2018, `vs_6_6`/`ps_6_6`, binding shifts,
     CS's `ShaderCache::GetCompileDefines` plus `DCLF_ORG`, `DCLF_BINDLESS`, `DCLF_BINDLESS_DRAW` (always), `DCLF_PULLED`,
-    `DCLF_PULLED_ROWS`, `DCLF_PULLED_VERTICES`, `DCLF_DEPTH_ONLY` and the families' own. CS's game shaders stay FXC.
+    `DCLF_PULLED_ROWS`, `DCLF_PULLED_VERTICES`, `DCLF_DEPTH_ONLY` and the families' own.
 -   **Precompile.** CS's initial compilation workers also request DCLF's SPIR-V stages through ORGModuleServices; requests made
     before ORG setup are retained until `SetupResources`, and stage futures are shared by descriptor, stage and source family. An
     on-demand compile or pipeline build later is a warning naming what the precompile missed ("on-demand SPIR-V compile",

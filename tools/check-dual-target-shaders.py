@@ -1,9 +1,8 @@
 """Compile dual-target shaders (Common/OrgResources.hlsli) for every target they must build for.
 
-Each shader is built three ways:
-- FXC, *_5_0: the D3D11 path, with register bindings.
-- DXC, *_6_6 SPIR-V with CS_ORG_BINDLESS and BasicRHI's Vulkan ABI (rhi_shader_abi.h): the guest and native Vulkan path.
-- DXC, *_6_6 DXIL with CS_ORG_BINDLESS: the native D3D12 path.
+Each shader is built twice with DXC, as *_6_6 with CS_ORG_BINDLESS:
+- SPIR-V with BasicRHI's Vulkan ABI (rhi_shader_abi.h), for Vulkan.
+- DXIL, for D3D12.
 
 It also reads the ORG push block's size from the DXIL reflection and fails above 128 bytes.
 Exit code 0 when every build passes.
@@ -25,6 +24,8 @@ DEFAULT_SHADERS = [
     "features/Grass Collision/Shaders/GrassCollision/CollisionUpdateCS.hlsl",
 ]
 MAX_PUSH_BYTES = 128
+# The render graph adds these to every program (RenderGraph/ProgramBuild.cpp).
+STAGE_DEFINES = {"cs": "COMPUTESHADER", "ps": "PSHADER", "vs": "VSHADER"}
 
 
 def find_dxc(explicit):
@@ -37,18 +38,6 @@ def find_dxc(explicit):
         if candidate.is_file():
             return candidate
     raise RuntimeError("dxc.exe not found: pass --dxc or set VULKAN_SDK")
-
-
-def find_fxc(explicit):
-    if explicit:
-        return Path(explicit)
-    for base in [os.environ.get("ProgramFiles(x86)"), os.environ.get("ProgramFiles")]:
-        if not base:
-            continue
-        found = sorted(Path(base, "Windows Kits/10/bin").glob("*/x64/fxc.exe"), reverse=True)
-        if found:
-            return found[0]
-    raise RuntimeError("fxc.exe not found: pass --fxc or install the Windows SDK")
 
 
 def spirv_flags():
@@ -122,7 +111,6 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("shaders", nargs="*", help="Shader paths, repo-relative or absolute (default: the sample and DiffuseIBLCS)")
     parser.add_argument("--dxc", help="dxc.exe (default: the Vulkan SDK's)")
-    parser.add_argument("--fxc", help="fxc.exe (default: the newest Windows SDK's)")
     parser.add_argument("--spirv-val", help="spirv-val.exe (default: beside dxc.exe, when present)")
     parser.add_argument("--shader-check", help="shader-check.exe (default: build/shader-check, when built; see tools/shader-check/CMakeLists.txt)")
     parser.add_argument("--entry", default="main")
@@ -132,11 +120,10 @@ def main():
                         help="A define for every build of every shader (repeat for more)")
     parser.add_argument("--output-dir", type=Path, default=ROOT / "build/dual-target-shaders")
     parser.add_argument("--hlsl-version", default="2021", choices=["2018", "2021"],
-                        help="DXC -HV (default 2021; 2018 for FXC-era sources, as RasterProgram::Desc::languageVersion builds them)")
+                        help="DXC -HV (default 2021; 2018 for sources with FXC's semantics, as RasterProgram::Desc::languageVersion builds them)")
     args = parser.parse_args()
 
     dxc = find_dxc(args.dxc)
-    fxc = find_fxc(args.fxc)
     spirv_val = Path(args.spirv_val) if args.spirv_val else dxc.with_name("spirv-val.exe")
     shader_check = find_shader_check(args.shader_check)
     args.output_dir.mkdir(parents=True, exist_ok=True)
@@ -151,18 +138,14 @@ def main():
         out = args.output_dir / path.stem
         print(path.relative_to(ROOT) if path.is_relative_to(ROOT) else path)
 
-        defines = [arg for d in args.define for arg in ("-D", d if "=" in d else d + "=1")]
+        defines = ["-D", STAGE_DEFINES[stage] + "=1"] + [arg for d in args.define for arg in ("-D", d if "=" in d else d + "=1")]
         common = ["-E", args.entry, *defines, *includes, str(path)]
-        fxc_includes = ["/I" if arg == "-I" else arg for arg in includes]
-        fxc_defines = ["/D" if arg == "-D" else arg for arg in defines]
         results = [
-            run("FXC " + stage + "_5_0", [str(fxc), "/nologo", "/T", stage + "_5_0", "/E", args.entry, *fxc_defines, *fxc_includes, "/Fo", f"{out}.cso", str(path)]),
             run("DXC SPIR-V " + stage + "_6_6", [str(dxc), "-HV", args.hlsl_version, "-T", stage + "_6_6", *spirv_flags(), "-D", "CS_ORG_BINDLESS=1", "-Fo", f"{out}.spv", *common]),
             run("DXC DXIL " + stage + "_6_6", [str(dxc), "-HV", args.hlsl_version, "-T", stage + "_6_6", "-D", "CS_ORG_BINDLESS=1", "-Fo", f"{out}.dxil", *common]),
         ]
         ok = all(r.returncode == 0 for r in results)
-        # Of its own, so a graph shader that FXC can't build is checked too.
-        if shader_check and results[1].returncode == 0:
+        if shader_check and results[0].returncode == 0:
             # With debug info, so a finding has its line and an annotation in the source counts.
             debug = run("SPIR-V with debug info", [str(dxc), "-HV", args.hlsl_version, "-T", stage + "_6_6", *spirv_flags(), "-Zi", "-D", "CS_ORG_BINDLESS=1",
                                                    "-Fo", f"{out}.debug.spv", *common])

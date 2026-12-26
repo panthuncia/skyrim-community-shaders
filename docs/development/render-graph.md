@@ -842,9 +842,9 @@ passes on ORG render passes.
 -   **Compile.** Both stages compile with DXC through the same path (OMS `Programs/ProgramBuild.h`, shared with `ComputeProgram`; CS sets its environment in `Programs::InstallEnvironment`, `src/RenderGraph/ProgramService.cpp`):
     ORGModuleServices' shader store, SPIR-V, BasicRHI's bindless ABI. The default vertex stage is `ORGModuleServices/FullscreenVS.hlsl`,
     a three-vertex triangle with `TEXCOORD0` as in PostProcessing's `fullscreen.hlsli`.
--   **Defines.** Compute and raster programs get the defines `Util::CompileShader` gives the D3D11 build, after their own:
+-   **Defines.** Compute and raster programs get these defines, after their own:
     CS's common shader defines (`Util::GetCommonShaderDefines`), the stage's (`COMPUTESHADER`, `VSHADER`, `PSHADER`), `WINPC`
-    and `DX11` (`ProgramBuild::WithCommonDefines`). A dual-target shader then compiles the same permutation on both paths. A
+    and `DX11` (`ProgramBuild::WithCommonDefines`). A
     name the program already gives is not added again. They are resolved once at `Load`, so a hot reload keeps them.
     `Desc::commonDefines = false` opts out (the FX runtime's generated stages, which Effects11 builds without them).
 -   **State.** `Desc` gives up to eight colour targets, each with its format and `rhi::BlendAttachment`, an optional depth format
@@ -888,9 +888,8 @@ In graph mode, CS's ImGui frames are drawn by a render-graph pass instead of `im
 
 ## Shader bindings for ported passes
 
-A feature shader that still has a D3D11 path builds for both from one source: `Common/OrgResources.hlsli` turns its resource
-list into register declarations under FXC, and into push-block handles and descriptor-heap fetches under DXC
-(`CS_ORG_BINDLESS`, which `ProgramBuild` defines for every ORG compile). How to write one, the limits and the checks are in
+A pass's shader lists its resources once: `Common/OrgResources.hlsli` turns the list into push-block handles and
+descriptor-heap fetches (`CS_ORG_BINDLESS`, which `ProgramBuild` defines for every ORG compile). How to write one, the limits and the checks are in
 [shader-workflow.md](./shader-workflow.md), "Dual-target shaders".
 
 On the C++ side (`src/RenderGraph/ShaderBindings.h`, over ORG's `Render/ShaderBindings.h`):

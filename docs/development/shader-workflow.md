@@ -9,43 +9,35 @@ cmake --build build/ALL --target COPY_SHADERS
 # Full deployment (DLL + tests + shaders)
 cmake --build build/ALL --target DEPLOY_ALL
 
-# Prove an HLSL refactor changed no behavior (compares compiled DXBC vs a git ref)
-pwsh tools/verify-shader-refactor.ps1 package/Shaders/Foo.hlsl   # or tools/verify-shader-refactor.sh
+# Prove an HLSL refactor changed no behavior (compares the SPIR-V and DXIL with a git ref)
+python tools/verify-shader-refactor.py package/Shaders/Foo.hlsl
 
-# Build a dual-target shader for FXC, DXC SPIR-V and DXC DXIL (see "Dual-target shaders")
+# Compile every variant of a shader
+python tools/validate-shaders.py --from-source --filter DiffuseIBLCS
+
+# Build a shader to SPIR-V and DXIL, and check its push block (see "Dual-target shaders")
 python tools/check-dual-target-shaders.py features/IBL/Shaders/IBL/DiffuseIBLCS.hlsl
 ```
 
 ## Verifying refactors
 
-`tools/verify-shader-refactor.ps1` (bash wrapper: `tools/verify-shader-refactor.sh`)
-compiles a shader from a base git ref and from the working tree across the
-`HDR_OUTPUT` permutations, then compares the compiled bytecode. The base
-ref's whole include tree is materialized (via `git archive`), so the base compiles
-against base-ref `.hlsli` headers and the working tree against working headers — a
-refactor that also edits a shared header is compared correctly, not masked:
+`tools/verify-shader-refactor.py` compiles a shader from a base git ref and from the working tree, to SPIR-V and to DXIL, and compares
+the outputs. The base ref's whole include tree is extracted (`git archive`), so each side compiles against its own `.hlsli` headers, and
+a refactor that also edits a shared header is compared correctly.
 
-- **IDENTICAL** SHA-256 of the `.cso` ⇒ the refactor is a provable no-op (fxc emits
-  no timestamps without `/Zi`, so identical source ⇒ identical bytes).
-- **DIFFERS** ⇒ it dumps and diffs the `/Fc` assembly so a legitimate-but-non-identical
-  change can be reviewed.
+- **identical**: the same bytes, so the refactor changes nothing.
+- **DIFFERS**: the script prints the lines of the disassembly that differ, to review a change that only moves instructions.
 
-Exit codes: `0` all identical, `2` some differ, `1` compile error. Defaults to comparing
-the working tree against `merge-base(HEAD, origin/dev)`; pass `-BaseRef <ref>` to override.
-Requires `fxc.exe` from the Windows SDK. The permutation sweep is strong evidence, not the
-full `shader-validation.yaml` matrix — pass `-Permutations` for exotic define combos.
+Exit codes: `0` all identical, `2` some differ, `1` compile error. The base is `merge-base(HEAD, origin/dev)`; pass `--base <ref>` for
+another. The engine's shaders need `--hlsl-version 2018`. The default permutations are the stage's define alone and with `HDR_OUTPUT`,
+not the shader's full set of variants: pass `-p "DEFINE OTHER=2"` for each more that matters.
 
-## Dual-target shaders (D3D11 and ORG)
+## Dual-target shaders (Vulkan and D3D12)
 
-Until a feature's ORG port replaces its D3D11 path, the same `.hlsl` builds two ways:
-
-| Path | Compiler | Profile | Bindings |
-| --- | --- | --- | --- |
-| D3D11 | FXC (`Util::CompileShader`) | `*_5_0` | registers: `t#`, `u#`, `s#`, `b#` |
-| ORG | DXC (`ComputeProgram`, `RasterProgram`) | `*_6_6`: SPIR-V for Vulkan, DXIL for D3D12 | handles in a push block; resources from the descriptor heap |
-
-`package/Shaders/Common/OrgResources.hlsli` lets one resource list serve both. Every ORG compile defines
-`CS_ORG_BINDLESS` (`ProgramBuild::MakeRequest`). FXC never does.
+DXC builds each shader to SPIR-V for Vulkan and to DXIL for D3D12, as `*_6_6` (`ComputeProgram`, `RasterProgram`). The shader finds its
+resources through handles in a push block, which index the descriptor heap. `package/Shaders/Common/OrgResources.hlsli` makes both from
+one resource list, when `CS_ORG_BINDLESS` is defined. Every ORG compile defines it (`ProgramBuild::MakeRequest`). Without it, the macros
+declare plain registers, a form that nothing builds.
 
 **Writing one.** List the resources once, then expand the list twice:
 
@@ -68,26 +60,25 @@ DIFFUSE_IBL_RESOURCES(ORG_RESOURCE)
 
 The shader body does not change. Each entry is `X(kind, type, name, register number)`:
 
-| Kind | D3D11 | ORG |
-| --- | --- | --- |
-| `SRV` | `T name : register(t#)` | `static T name = ResourceDescriptorHeap[handle]` |
-| `UAV` | `T name : register(u#)` | as `SRV` |
-| `SAMPLER` | `T name : register(s#)` | `static T name = SamplerDescriptorHeap[handle]` |
-| `CBUFFER` | `cbuffer nameBuffer : register(b#) { T name; }` | `static ConstantBuffer<T> name = ResourceDescriptorHeap[handle]` |
-| `LATCH` | as `CBUFFER` | `static T name = ((ByteAddressBuffer)ResourceDescriptorHeap[handle]).Load<T>(offset)` |
-| `PUSH` | as `CBUFFER` | the struct itself, inside the push block |
-| `EXTERN` | nothing: the header that declares it binds the register | its handle; the header reads `OrgHandle_<name>` |
-| `EXTERN_LATCH` | nothing: the header that declares it binds the register | its handle and offset; the header declares the `LATCH` |
-| `UNREAD` | nothing | nothing in the push block: `OrgHandle_<name>` is a constant 0, for a header resource the shader never reads |
-| `UNREAD_LATCH` | nothing | as `UNREAD`, with `OrgOffset_<name>` also 0, for a header's `LATCH` the shader never reads |
-| `SHARED` | nothing: `FrameBuffer`, `SharedData`, `FeatureData` and `Permutation` stay the headers' cbuffers | four handles, in that order |
+| Kind | Becomes |
+| --- | --- |
+| `SRV` | `static T name = ResourceDescriptorHeap[handle]` |
+| `UAV` | as `SRV` |
+| `SAMPLER` | `static T name = SamplerDescriptorHeap[handle]` |
+| `CBUFFER` | `static ConstantBuffer<T> name = ResourceDescriptorHeap[handle]` |
+| `LATCH` | `static T name = ((ByteAddressBuffer)ResourceDescriptorHeap[handle]).Load<T>(offset)` |
+| `PUSH` | the struct itself, inside the push block |
+| `EXTERN` | its handle; the header reads `OrgHandle_<name>` |
+| `EXTERN_LATCH` | its handle and offset; the header declares the `LATCH` |
+| `UNREAD` | nothing in the push block: `OrgHandle_<name>` is a constant 0, for a header resource the shader never reads |
+| `UNREAD_LATCH` | as `UNREAD`, with `OrgOffset_<name>` also 0, for a header's `LATCH` the shader never reads |
+| `SHARED` | four handles, in that order: `FrameBuffer`, `SharedData`, `FeatureData` and `Permutation` |
 
 `SRV` and `UAV` cover `Texture2D`, `Texture3D`, `TextureCube` and their arrays, the `RW` textures, `(RW)StructuredBuffer`,
 `(RW)ByteAddressBuffer` and typed buffers. `SAMPLER` covers `SamplerState` and `SamplerComparisonState`. `CBUFFER`, `LATCH` and
-`PUSH` take a struct, and code reads its fields as `name.field` on both paths. Under FXC `LATCH` expands exactly as `CBUFFER`
-does, so the D3D11 bytecode is the same whichever of the two a list uses.
+`PUSH` take a struct, and code reads its fields as `name.field`.
 
-**The push block.** Under ORG it is `cbuffer OrgBindings : register(b0)`: the pipeline's push constants on Vulkan, its root
+**The push block** is `cbuffer OrgBindings : register(b0)`: the pipeline's push constants on Vulkan, its root
 constants on D3D12. It holds one `uint` handle per `SRV`, `UAV`, `SAMPLER`, `CBUFFER` and `EXTERN` entry, two (the handle,
 then the byte offset) per `LATCH` and `EXTERN_LATCH` entry and four for `SHARED`, in list order, then each `PUSH` struct, each on a 16-byte
 boundary. Put `PUSH` entries last.
@@ -127,7 +118,7 @@ and keep `LATCH` for small blocks, indexed tables and data over 64 KB:
 The latch owns the views: one per offset, made on first use and released with the memory after the GPU has finished with it.
 `features/Screen Space GI/Shaders/ScreenSpaceGI/Constants.hlsli` is an example.
 
-**Large constant buffers read as globals.** A shader whose D3D11 code reads a cbuffer's fields by their bare names (Color
+**Large constant buffers read as globals.** A shader that reads a cbuffer's fields by their bare names (Color
 Grading, Depth of Field, Lens Flare) lists the fields once, as `M(type, name)` and `A(type, name, count)`, and declares them
 with the `ORG_GLOBAL_*` macros instead of writing its own `#if CS_ORG_BINDLESS` split:
 
@@ -146,13 +137,9 @@ MY_CB_FIELDS(ORG_GLOBAL_STATIC, ORG_GLOBAL_STATIC_ARRAY)
 #undef ORG_GLOBAL_LATCH
 ```
 
-Under FXC this is `cbuffer MyCB : register(b1)` holding the fields, as before, and the statics are nothing. Under DXC it is
-`struct MyConstants`, a `LATCH` named `MyFrame`, and one static per field copied from it, so the shader body reads the same
-names on both paths. The latch is not in the resource list, because under FXC the list would declare a second cbuffer at the
-same register; the push block names it with `ORG_HANDLE(LATCH, ...)`. ORG-only members (Depth of Field's `OrgResetFocus`) go
-between the field list and `ORG_GLOBAL_LATCH_END` under `#if defined(CS_ORG_BINDLESS)`. The shader invokes the field list
-itself: FXC cannot take a list's name as a macro argument. Moving to these macros left the FXC, SPIR-V and DXIL output of the
-three shaders byte-identical.
+This is `struct MyConstants`, a `LATCH` named `MyFrame`, and one static per field copied from it, so the shader body reads the
+fields by their plain names. The latch is not in the resource list; the push block names it with `ORG_HANDLE(LATCH, ...)`. Members outside the
+field list (Depth of Field's `OrgResetFocus`) go between it and `ORG_GLOBAL_LATCH_END`. The shader invokes the field list itself.
 
 **Not covered.** Resource arrays (`Texture2D t[4]`) and append/consume counters.
 
@@ -179,11 +166,10 @@ game in a graph mode, so check the shader with the defines its program really ge
 (`Util::GetCommonShaderDefines`). With all of them, ShadowSampling also includes Volumetric Shadows (t18) and IBL (t76, t77).
 
 **The shared constant buffers.** `FrameBuffer` (b12), `SharedData` (b5), `FeatureData` (b6) and `Permutation` (b4) are
-declared with the `ORG_SHARED_*` macros (`Common/NamespacedCBuffer.hlsli`). Under FXC, and under DXC by default, they are
-the cbuffers they always were. An ORG pass shader that defines `ORG_SHARED_CONSTANTS` before including
+declared with the `ORG_SHARED_*` macros (`Common/NamespacedCBuffer.hlsli`). By default they are cbuffers. An ORG pass shader that defines `ORG_SHARED_CONSTANTS` before including
 `Common/OrgResources.hlsli`, and puts `X(SHARED, ConstantBuffer, Shared, 0)` first in its list, reads them from the heap
 instead: each becomes a struct read as a `ConstantBuffer` through its handle, and aliases give the members back their names.
-Shader bodies read `SharedData::BufferDim` and the rest unchanged on both paths. A `bool` member is declared
+Shader bodies read `SharedData::BufferDim` and the rest unchanged. A `bool` member is declared
 `ORG_SHARED_BOOL`: a `uint` in the struct, since DXC 1.9 emits invalid SPIR-V for a `bool` read from a `ConstantBuffer<T>`.
 The C++ side is `src/RenderGraph/SharedConstants.h`: a frame anchor client sets `ClientDesc::sharedConstants`, its passes
 declare the buffers with `SharedConstants::Declare` and fill the four handles with `SharedConstants::Index`.
@@ -201,10 +187,6 @@ MY_RESOURCES(ORG_RESOURCE)
 
 A shader without `ORG_SHARED_CONSTANTS` still builds under DXC with the cbuffers, as long as it does not read them, because
 DXC drops what is unused.
-
-**Two FXC limits shaped the macros.** FXC cannot pass a list's name as a macro argument, so the shader invokes the list
-itself (`DIFFUSE_IBL_RESOURCES(ORG_RESOURCE)`). It also rejects an empty macro argument, so under FXC `ORG_HANDLE` expands to
-the entry's kind, which `ORG_PUSH_BLOCK` drops.
 
 **The C++ side** (`src/RenderGraph/ShaderBindings.h`). Mirror the push block in a struct, fill the handles from the pass's
 declared views at record time, and push it:
@@ -233,23 +215,15 @@ after the handles. Raster passes give `ShaderBindings::Data(block)` as
 **Validating.**
 
 ```bash
-# The D3D11 output is unchanged by the conversion: IDENTICAL, exit 0.
-pwsh tools/verify-shader-refactor.ps1 features/IBL/Shaders/IBL/DiffuseIBLCS.hlsl
-
-# FXC cs_5_0, DXC SPIR-V and DXIL with CS_ORG_BINDLESS, spirv-val, and the push block's size.
+# SPIR-V and DXIL with CS_ORG_BINDLESS, spirv-val, and the push block's size.
 python tools/check-dual-target-shaders.py features/IBL/Shaders/IBL/DiffuseIBLCS.hlsl
 ```
 
 Without arguments the script checks `tests/Shaders/OrgResourcesSampleCS.hlsl`, which uses every kind and resource type,
 `tests/Shaders/OrgSharedConstantsSampleCS.hlsl` (the shared constant buffers and an `EXTERN` entry), and `DiffuseIBLCS`.
 `-D NAME[=VALUE]` adds a define to every build, for a shader's permutations (the composite:
-`-D COMPUTESHADER -D INTERIOR -D SSGI`). It includes `package/Shaders` and every `features/*/Shaders`, as `Data/Shaders` merges
-them. `verify-shader-refactor.ps1` takes several `-IncludeDir` roots for the same reason (call it in-process, `& ./tools/verify-shader-refactor.ps1`,
-to pass an array). It finds `dxc.exe` in the Vulkan SDK (`VULKAN_SDK` or `C:\VulkanSDK\*`) and `fxc.exe` in the Windows SDK.
-
-A conversion that moves `cbuffer` members into a `CBUFFER` struct changes the DXBC's reflection names, so
-`verify-shader-refactor` reports DIFFERS even though the instructions are the same. Check that its assembly diff shows only
-the reflection comments (the `//` buffer definitions) and no instruction lines.
+`-D INTERIOR -D SSGI`). It includes `package/Shaders` and every `features/*/Shaders`, as `Data/Shaders` merges
+them. It finds `dxc.exe` in the Vulkan SDK (`VULKAN_SDK` or `C:\VulkanSDK\*`).
 
 ## Overview
 

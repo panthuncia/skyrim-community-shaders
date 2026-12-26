@@ -54,7 +54,6 @@
 - **[Testing](./testing.md)** - How CS is tested: cs-test, the lab slots, configs and what a run checks
 - **[DCLF hot reload](./dclf-hot-reload.md)** - How a shader edit reaches the render graph's live pipelines without a restart
 - **[Shader cache](./shader-cache.md)** - The V2 shader store
-- **[Shader runtime A/B](./shader-runtime-ab.md)** - Comparing a refactored shader against the shipping one in a captured frame
 - **[ORG FX runtime](./org-fx-runtime.md)** - How Effects11 loads ENB-style `.fx` presets and runs them on the render graph
 - **[Texture streaming](./texture-streaming.md)** - DCLF's texture streaming and its budget
 
@@ -68,7 +67,7 @@
 
 - **Fast shader deployment:** `cmake --build build/ALL --target COPY_SHADERS`
 - **Full build with deployment:** `.\BuildRelease.bat ALL-WITH-AUTO-DEPLOYMENT`
-- **Validate shader permutations:** `hlslkit-compile` (see `.claude/CLAUDE.md` "Shader validation")
+- **Validate shader permutations:** `tools/validate-shaders.py` (see `.claude/CLAUDE.md` "Shader validation")
 - **Create a worktree with submodules + local preset:** `pwsh ./tools/new-worktree.ps1 -Name my-branch`
 - **Install optional git alias:** `pwsh ./tools/install-worktree-alias.ps1`
 

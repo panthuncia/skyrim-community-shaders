@@ -80,7 +80,7 @@ pixel stages (below). A finding means the code is risky for the driver's compile
 - To allow a line, write the reason on it or on the line above: `// shader-check: allow equality-guard: <reason>`, or
   `// shader-check: allow nonuniform-store: <reason>`.
 - It reads only SPIR-V. A run on D3D12 compiles DXIL and checks nothing, so check with a Vulkan run or the script. Whether AMD's
-  D3D12 driver fails on the same form was not measured, so the rule holds there too. D3D11 (FXC) shaders are not checked either.
+  D3D12 driver fails on the same form was not measured, so the rule holds there too.
 
 Rewrite any guard of the rule's shape you find when you edit a shader, also where the tool says nothing. To confirm a suspected case, run on the RX 6600 with
 `BASICRHI_VK_DUMP_ISA=<folder>`. Each pipeline's ISA is written there, named after the pipeline. Look for a constant where a loaded
@@ -191,7 +191,7 @@ card.
 
 **Rule.** Read a pass's constants, and the shared blocks (FrameBuffer, SharedData, FeatureData, Permutation), through the
 mechanisms that ORG can bind as real constant buffers: the `SHARED` entry and `ORG_SHARED_CONSTANTS`, and the push block's
-constant buffer entries ([shader-workflow.md](./shader-workflow.md#dual-target-shaders-d3d11-and-org)). Keep the number of
+constant buffer entries ([shader-workflow.md](./shader-workflow.md#dual-target-shaders-vulkan-and-d3d12)). Keep the number of
 constant buffers one stage reads small: well under 15.
 
 **Why.**
@@ -427,11 +427,12 @@ const uint value = min(uint(max(footprint + 32.0, 0.0) * 256.0), 0xFFFFu);  // m
 Pascal and Maxwell have no `shaderFloat16` on Vulkan. Do not require native 16-bit types. `min16float` is safe: the driver may run
 it at full precision.
 
-## DXC, FXC and dual-target shaders
+## DXC and dual-target shaders
 
-While a feature still has a D3D11 path, its shader builds with FXC for D3D11 and with DXC for the native path
-([shader-workflow.md](./shader-workflow.md#dual-target-shaders-d3d11-and-org)). Every ORG build defines `CS_ORG_BINDLESS`. DXC and
-FXC differ in ways that compile cleanly and run wrong:
+DXC builds every shader twice: to SPIR-V for Vulkan and to DXIL for D3D12
+([shader-workflow.md](./shader-workflow.md#dual-target-shaders-vulkan-and-d3d12)). Every ORG build defines `CS_ORG_BINDLESS`. Some code
+compiles cleanly and runs wrong in one of the two, or in both when it was written for FXC (Microsoft's older compiler, which ENB
+presets and older mods use):
 
 - **Namespaced cbuffers.** FXC scopes a cbuffer's members to its namespace; DXC puts them at global scope. Declare members with
   `NSCB(ns, name)` and the aliases (`package/Shaders/Common/NamespacedCBuffer.hlsli`).
@@ -444,15 +445,13 @@ FXC differ in ways that compile cleanly and run wrong:
 - **Out-of-bounds texel access**, covered above.
 - **Floating-point contraction**, covered above.
 
-**Ray queries are DXC only.** A shader that traces the ray scene (`RayQuery`, `RaytracingAccelerationStructure`) is a graph shader
-for shader model 6.6 or later, with no FXC variant: keep it inside `#if defined(CS_ORG_BINDLESS)` when it shares a file with D3D11
-code. Take the acceleration structure from `ResourceDescriptorHeap` by its index. BasicRHI's lowering turns that into the
+**Ray queries.** A shader that traces the ray scene (`RayQuery`, `RaytracingAccelerationStructure`) is a graph shader
+for shader model 6.6 or later. Take the acceleration structure from `ResourceDescriptorHeap` by its index. BasicRHI's lowering turns that into the
 structure's address on Vulkan devices whose heap can't hold acceleration structures, so the load must be a direct one: don't store
 the object in a struct or pass it through a `select`.
 
-**Check.** The validation commands in `.claude/CLAUDE.md` ("Shader validation"): `hlslkit-compile` for the hlslkit suite,
-`tools/validate-runtime-shaders.py` for runtime-compiled shaders, and `tools/verify-shader-refactor.ps1` to prove a D3D11 refactor
-changes no bytecode. CI runs the full suite with no warnings allowed.
+**Check.** The validation commands in `.claude/CLAUDE.md` ("Shader validation"): `tools/validate-shaders.py` compiles every variant, and
+`tools/verify-shader-refactor.py` proves that a refactor changes nothing. CI compiles the full set.
 
 ## What BasicRHI already handles
 

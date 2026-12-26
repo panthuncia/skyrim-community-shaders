@@ -271,7 +271,7 @@ A kept recording points at memory whose contents the commit writes each run:
 - **Latches** (`org::LatchBlock`, made with `RenderGraph::MakeLatch`). A small host-visible region per run. The commit writes
   values with `latch->WriteValue(run, offset, value)` or `Write`. `Record` finds the region with `latch->At(a_recording.Run())`
   and passes its descriptor and offset to the shader. Matrices, counts and stamps go here. A large block that a hot shader reads many
-  times binds the region's constant view instead (`Bind::Constants`, [shader-workflow.md](./shader-workflow.md#dual-target-shaders-d3d11-and-org)).
+  times binds the region's constant view instead (`Bind::Constants`, [shader-workflow.md](./shader-workflow.md#dual-target-shaders-vulkan-and-d3d12)).
 - **Run gates** (`RenderGraph::RunGate::Create(name, entries)`). Indirect dispatch or draw counts per entry. The commit opens
   entries with `OpenDispatch` or `OpenDraw`; a closed entry runs zero groups.
 - **Run slots** (`org::RunSlots<T>`). An immutable CPU object per run: the commit calls `Store(run, value)`, and a pass recorded
@@ -376,8 +376,8 @@ setting, publish a declared texture, whose new versions need no build. An id tha
 - **Kinds.** `ComputeProgram` and `RasterProgram` (OMS, `extern/ORGModuleServices/include/ORGModuleServices/Programs/`). A raster
   program is a fullscreen triangle by default; `RasterProgram::DrawDesc` sets targets, depth, viewport, scissor, constants and
   indirect counts.
-- **Bindings.** Shaders are bindless. A CS shader lists its resources with `Common/OrgResources.hlsli`, which compiles to registers
-  under FXC and to push-block handles under DXC. On the C++ side a struct mirrors the push block
+- **Bindings.** Shaders are bindless. A CS shader lists its resources with `Common/OrgResources.hlsli`, which turns the list
+  into push-block handles. On the C++ side a struct mirrors the push block
   (`ShaderBindings::Handle` per resource, then the constants), and `Record` fills each handle with `a_recording.Index(token)`.
   `ShaderBindings::Words<Block>()` checks the 32-word limit at compile time. Samplers come from `ShaderBindings::CreateSampler`
   at setup.
