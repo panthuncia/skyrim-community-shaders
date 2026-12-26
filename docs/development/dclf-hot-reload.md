@@ -1,117 +1,49 @@
 # Shader hot reload
 
-How an edit to a shader under `Data/Shaders` reaches the render graph's live pipelines without a restart: every compute program
-(`ComputeProgram`) and every Drawcall Limit Fix graphics pipeline. It follows BasicRenderer's PSOManager model: a pipeline registers
-once, generically, with how to build it again, and its consumers bind through the slot it gets. How DCLF builds its programs is
-[dclf-architecture.md](./dclf-architecture.md); the switches are [dclf-validation.md](./dclf-validation.md).
+An edited shader reaches a running game without a restart. This covers every pipeline of the render graph: compute and fullscreen programs, and
+Drawcall Limit Fix's (DCLF) graphics pipelines.
 
-## The registry
+## Using it
 
-`org::services::PipelineRegistry` (`extern/ORGModuleServices`, `PipelineRegistry.h`). CS owns one for the process:
-`RenderGraphRuntime::PipelineRegistry()`.
+Edit the file in the installed `Data/Shaders`, then do one of these:
 
--   `Register(desc, payload, fingerprint, builtFor)` returns a `LivePipelineSlot`: its immutable versions, oldest first. Each
-    `PipelineVersion` is a payload and the registry generation it was published at. The payload is type-erased, because a DCLF
-    pipeline is an aggregate (both variants, its pulled pipelines, its state class). `desc` has an id for the log, the shader files
-    it is compiled from, and the rebuild. An entry dies with its slot's last holder.
--   The rebuild builds the pipeline again from the files as they are now. It must not block: it calls `done` once, from any
-    thread, with a new payload, with "unchanged" (its fingerprint equals the slot's and the reload is not forced), or with an
-    error. A failure leaves the slot alone, and the error is logged.
--   `RequestReload(file, force)` can be called from any thread. An `.hlsl` that some entry names rebuilds those entries. Any other
-    file (an include) rebuilds every entry. An empty name also rebuilds every entry. The compiler reports no include list, so this
-    is the conservative fallback. Unchanged entries cost a memory-cache hit, since the compiler is content-addressed and
-    dependency-hashed.
--   `Service()` runs on the render thread at each present (`RenderGraphRuntime::ServiceFrameEnd`):
-    -   It starts what was asked: it moves `SourcesGeneration`, tells the listeners, and runs the rebuilds' starts on one task.
-    -   It finishes a reload once every rebuild is in: it logs one line and publishes each new payload as a new version of its
-        slot, all at the next `Generation`. No version a holder has changes.
--   **Pins.** Every graph build pins the generation it is made at (OMS `PipelinePins`, attached in `RenderGraph/PipelineVersions.h` as
-    the `cs.org.pipeline-versions` extension, under its key in `RenderGraph::SetRecordingTag`). Every recording of that graph
-    carries the pin (`RecordingContext::Tag` with `org::services::PipelinePinTag()`) and binds
-    each slot's version at it (`LivePipelineSlot::At`). A graph built before a reload keeps binding the old versions, and so does a
-    kept recording made on it, for as long as it lives.
--   **The revision.** A reload that published versions moves the `ShaderGeneration` frame variable to the new generation and asks
-    for every graph to be built again on the build lane. The revision that carries the new value waits for its
-    input producer: every epoch's graph, attached or staged, pins the new generation. Every fragment source is a member of it, and a
-    drawing source's fragment must be recorded on builds that pin the generation (DCLF records one once its rebuilt graphs are
-    staged). It adopts the staged builds and the fragment together. Until then frames run the old graphs and the old versions.
-    Nothing waits on the render thread, and no graph is built there. Without a build manager, the host is asked for a rebuild.
--   **Release.** At each present `Release` drops the versions no live pin binds (older than the one the oldest pin binds). Their
-    payloads are held until the host's retired callback passes `SubmissionsMade()` at that point.
--   An entry built for an earlier `SourcesGeneration` (its build began before a reload read the files) is rebuilt by the next
-    `Service`. So no pipeline keeps the files of before.
+- Turn on **Enable File Watcher** in the menu's Advanced settings. Each saved file reloads by itself.
+- Press **Reload shaders** in DCLF's menu, or **Clear Shader Cache**. Both reload everything.
+- Call the DevBench tool `communityshaders.pipelines` with `action` `reload`, and optionally `file`. `status` gives the last reload's counts and
+  errors.
 
-## Triggers
+An edited `.hlsl` rebuilds the pipelines made from it. An include rebuilds all of them, because pipelines don't list their includes; those whose
+result is the same are found quickly in the [shader cache](./shader-cache.md) and stay as they are.
 
--   DCLF's menu, **Reload shaders**: every entry.
--   CS's **Clear shader cache**, and every full `ShaderCache::Clear`: `DrawcallLimitFix::ClearShaderCache`, every entry.
--   The shader watcher (`UpdateListener::UpdateCache`): the edited file. An `.hlsl` under `Data/Shaders/DrawcallLimitFix/` leaves
-    the D3D11 cache alone.
+The game goes on with the old shaders until the new ones are ready. A shader that does not compile keeps its old pipeline, and the log has the
+compiler's message. In `CommunityShaders.log`, search for `shader reload`:
 
-## Compute programs
+- `[ORG] shader reload asked: ...` when it starts.
+- `[ORG] shader reload: N of M pipelines rebuilt (K failed, U unchanged) ...` when everything is compiled.
+- `[ORG] shader reload: pipeline generation G adopted ...` when frames use the new shaders.
 
-`ComputeProgram::Load` registers the program with its source. Its rebuild compiles the source again and makes a new SPIR-V's
-pipeline under the program's own layout. The program object and its layout stay, so no dispatch signature or owner changes. Passes
-bind `program->Pipeline(recording)` at record time, which is the version at the recording's pin. A list recorded outside a graph and
-submitted at once binds `CurrentPipeline()`.
+## How it works
 
-## DCLF's graphics pipelines
+`org::services::PipelineRegistry` (`extern/ORGModuleServices`) holds every live pipeline. CS has one, `RenderGraphRuntime::PipelineRegistry()`.
 
--   **Programs.**
-    -   `ShaderPrograms` reads its sources (Lighting, Utility, the families') for one `SourcesGeneration`. It reads them again, and
-        empties the stage cache, once that generation moves.
-    -   The pipeline lane drops its program entries then (`FollowSources`), and requests again the keys that were parked on a
-        program or had failed (`RetryAfterSourcesMoved`).
-    -   A rebuild takes its program from `ShaderPrograms::Rebuild*`. These may run on any thread. They make the same requests as
-        the lane's `Find*`, straight to the compiler.
-    -   A program's fingerprint is its stages' binaries, hashed. It is also the service recipe's shader key, so a changed program is
-        never the service's cached pipeline.
--   **Registration.** Every kind's request makes its registration (`Impl::MakeLive`) with the same build lambda the service runs:
-    main keys, shadow keys, forward keys, draw families and refraction. Each is registered when admitted. The lane keeps the slot
-    where it keeps the payload: `setSlots` by set index, and `slot` on forward entries, draw families and refraction.
--   **Adoption.** Once `Generation` moves, `AdoptLivePipelines` (one step for every kind) takes each slot's newest payload that it
-    does not have yet. Its sets hold their payloads, so no pin is needed:
-    -   For the main set, it also takes the usage and constant tables, then the Z-prepass groups and state classes again. For the
-        shadow set, it takes the discard class.
-    -   A set that changed gets new versions (`Versions::Retire`). The next publication applies every index from the new payloads,
-        and no index a version held is rewritten.
-    -   The catalog is published again. The scene lane resolves its lookups against it, and the next revision binds the new sets.
-    -   A replaced forward, draw family or refraction payload is kept for the process, as a target change's is.
+1. **A pipeline registers once**, with the shader files it is made from and a function that builds it again. It gets a slot (`LivePipelineSlot`) that
+   holds its versions.
+2. **A reload builds new versions** off the render thread. When all are in, they are published together under the next *generation*. Old versions
+   don't change.
+3. **Every graph is pinned to a generation**, and so is each command list recorded for it. A pass asks its slot for the version at its pin, so an old
+   command list keeps its old pipelines and no frame mixes the two.
+4. **A frame revision switches.** All graphs are built again with the new generation, and DCLF records its scene on them. Then one frame adopts
+   everything. The render thread neither waits nor compiles.
+5. **Old versions are released** once no graph is pinned to them and the GPU is done.
 
-## A new feature opts in
+DCLF keeps pipelines in its own tables, by index. After a reload it takes the new ones from the slots into new versions of those tables, so an index
+in an older table keeps its meaning.
 
-Register each pipeline once, at build. Bind through the slot, at record time, with the recording's pin
-(`RenderGraph::PipelineVersions::VersionFor`):
+## In a new pass
 
-```cpp
-org::services::LivePipelineDesc live{ .id = "my.pass", .sources = { "MyFeature/MyPassCS.hlsl" },
-    .rebuild = [](const org::services::LiveRebuildRequest& request, org::services::LiveRebuildDone done) {
-        // compile asynchronously; if the binary's hash == request.fingerprint && !request.force: done({ .fingerprint = hash });
-        // else make the pipeline, done({ .payload = ..., .fingerprint = hash }), or done({ .error = ... })
-    } };
-auto slot = RenderGraphRuntime::PipelineRegistry()->Register(std::move(live), payload, hash,
-    /* SourcesGeneration() read before the sources were */ builtFor);
-```
+`ComputeProgram` and `RasterProgram` do all of this. A pass only has to bind through the program when it records, and to have the program in its
+`Revision`.
 
-A compute shader gets all of this from `ComputeProgram::Load`. A consumer that copies payloads into its own structures (as DCLF's
-sets do) adds a listener (`AddListener`) and adopts once `Generation` moves.
-
-## Verifying
-
-Save a shader that is in use, and look for:
-
--   `[ORG] shader reload asked: every live pipeline, each swapped even if unchanged`
--   `[DCLF] SPIR-V builds of Data/Shaders/Lighting.hlsl: N shader files tracked as dependencies (sources generation 1)`, which
-    shows the sources were read again.
--   `[DCLF] shader programs: sources generation 1; ... program entries of the files before dropped`
--   `[ORG] shader reload: N of M pipelines rebuilt (K failed, U unchanged) in S s off the render thread; N new versions at pipeline
-    generation G`.
--   `[ORG] shader reload R: pipeline generation G: every graph is built again off the render thread; the revision that carries it
-    adopts them`
--   `[DCLF] pipeline lane: registry generation G: X main, Y shadow and Z forward, draw family and refraction pipelines swapped in`
--   `[ORG] shader reload: frame revision V waits for every graph built with pipeline generation G`
--   `[ORG] shader reload: pipeline generation G adopted (was F)`
-
-There is no wait at a Begin: no `shader-reload wait` line, and no `graph built on the render thread` warning. Check that sequences
-stay above zero. Without `=all`, an unedited tree gives `0 of M pipelines rebuilt (0 failed, M unchanged)`, no new generation and
-no revision.
+A pipeline made by hand registers with `PipelineRegistry::Register` and binds `RenderGraph::PipelineVersions::VersionFor(slot, recording)`
+(`src/RenderGraph/PipelineVersions.h`). Code that copies pipelines into structures of its own adds a listener and takes the new ones when the
+generation moves.
