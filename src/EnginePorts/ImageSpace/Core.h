@@ -394,23 +394,6 @@ namespace RenderGraph::Engine::ImageSpace
 		std::vector<Pending> batch;
 	};
 
-	/** @brief Engine functions whose ImageSpace draws are batched. The batch runs at the scope's end at the latest. */
-	enum class ScopeKind : std::uint32_t
-	{
-		Composites,   // 99024 / 105675
-		HDR,          // 100465 / 107183
-		SSAO,         // 100520 / 107245
-		Reflections,  // 100428 / 107146
-		Effect,
-		FlowMap,
-		Water,  // 31385 / 32176
-		// The compute SAO (100526 / 107252), from Main::Draw after the world render.
-		SaoCs,
-		// A lens flare draw (SE 100274). Its batch stays open: the sprites share one pass, which opens once a run.
-		LensFlare,
-		Count
-	};
-
 	struct ImageSpaceState
 	{
 		bool installed = false;
@@ -427,7 +410,7 @@ namespace RenderGraph::Engine::ImageSpace
 		std::map<std::uint32_t, D3D11_DEPTH_STENCIL_DESC> depthDescs;
 		const ID3D11Texture2D* publishedFlowMap = nullptr;
 		const RE::NiSourceTexture* setupFlowMap = nullptr;  // MakeFlowMap's, with a reference of its own
-		std::uint32_t scope = 0;
+		bool keepOpen = false;                              // the outermost scope leaves its batch for the next flush
 		std::uint32_t frame = UINT32_MAX;
 		std::uint32_t scopeDepth = 0;
 		std::optional<EffectScope> current;
@@ -438,7 +421,7 @@ namespace RenderGraph::Engine::ImageSpace
 		bool saoCsRan = false;
 		std::array<PostClient, 11> post{};
 		std::vector<std::shared_ptr<const void>> postKeep;
-		std::uint64_t taken = 0, batches = 0, lost = 0;
+		std::uint64_t taken = 0, batches = 0;
 	};
 
 	ImageSpaceState& IS();
@@ -491,8 +474,6 @@ namespace RenderGraph::Engine::ImageSpace
 	FrameAnchors::Texture ImportOf(std::int32_t a_name);
 
 	rhi::Format RtvFormatOf(std::int32_t a_name, const FrameAnchors::Texture& a_import);
-
-	bool FlowCopyBound();
 
 	/** @brief ISReflectionsRayTracing with ENABLESSR (Dynamic Cubemaps' EnabledSSR). The only feature define an effect's key carries. */
 	inline constexpr std::uint32_t kSsrPermutation = 1;

@@ -148,13 +148,6 @@ namespace RenderGraph::Engine::ImageSpace
 			return map ? FrameAnchors::ImportTexture(kFlowMapId, { .texture = FlowMapTexture(), .srv = REX::W32::AsReal(map->resourceView), .uav = REX::W32::AsReal(map->UAV) }) : nullptr;
 		}
 
-		/** @brief Either view may be a tripwire handle. */
-		bool IsFlowMapUav(const ID3D11UnorderedAccessView* a_view)
-		{
-			const auto* map = FlowMap();
-			return a_view && map && map->UAV && Tripwire::Unwrap(a_view) == Tripwire::Unwrap(static_cast<const ID3D11UnorderedAccessView*>(REX::W32::AsReal(map->UAV)));
-		}
-
 		std::array<std::uint32_t, 6> ViewportBits(const rhi::Viewport& a_viewport)
 		{
 			return { std::bit_cast<std::uint32_t>(a_viewport.x), std::bit_cast<std::uint32_t>(a_viewport.y), std::bit_cast<std::uint32_t>(a_viewport.width),
@@ -496,7 +489,6 @@ namespace RenderGraph::Engine::ImageSpace
 			const auto result = FrameAnchors::Run(Anchor::ImageSpace);
 			state.flushing = false;
 			if (!result || !state.tapped) {
-				state.lost += count;
 				static Util::ReasonLog s_lost("[ORG] ImageSpace: a batch the anchor could run did not draw", spdlog::level::err);
 				s_lost.Report(result ? "its graph did not hold the client" : "no stage took the anchor's run", fmt::format("{} draws missed this frame", count));
 				return;
@@ -732,8 +724,6 @@ namespace RenderGraph::Engine::ImageSpace
 		}
 		return a_import ? a_import.Format() : rhi::Format::Unknown;
 	}
-
-	bool FlowCopyBound() { return IsFlowMapUav(REX::W32::AsReal(CS_ENGINE_READ(ShadowState, BoundState, RE::BSGraphics::RendererShadowState::GetSingleton())->GetRuntimeData().CSUAV[0])); }
 
 	bool BlendDescOf(std::uint32_t a_blend, D3D11_BLEND_DESC& a_out)
 	{
@@ -988,10 +978,6 @@ namespace RenderGraph::Engine::ImageSpace
 			return;
 		Flush();
 		state.frame = frame;
-		if (frame % 1000 == 0) {
-			const auto& native = NativeSteps::Get();
-			logger::info("[ORG] ImageSpace native: {} steps staged", native.taken);
-		}
 		// Last frame's post segments were submitted at their end taps, so their constant chunks are no longer read.
 		state.postKeep.clear();
 	}

@@ -647,9 +647,9 @@ namespace RenderGraph::Engine::ImageSpace
 			return !why;
 		}
 
-		void StageScope(ScopeKind a_kind, const std::vector<NativeStep>& a_steps)
+		void StageScope(const std::vector<NativeStep>& a_steps)
 		{
-			EnterScope(a_kind);
+			EnterScope();
 			for (const auto& step : a_steps)
 				Stage(step);
 			LeaveScope();
@@ -672,7 +672,7 @@ namespace RenderGraph::Engine::ImageSpace
 			// The normals target it keeps (+0x34): the downsampled mask after the raster downsample, else the frame's normals.
 			Field<std::int32_t>(ssr, 0x34) = in.divider > 1 && in.divider != 4 ? static_cast<std::int32_t>(RE::RENDER_TARGET::kNORMAL_TAAMASK_SSRMASK_DOWNSAMPLED) :
 			                                                                     static_cast<std::int32_t>(RE::RENDER_TARGET::kNORMAL_TAAMASK_SSRMASK) + in.normals;
-			StageScope(ScopeKind::Reflections, ReflectionSteps(in));
+			StageScope(ReflectionSteps(in));
 			Field<bool>(ssr, 0x11) = true;
 		}
 
@@ -682,12 +682,12 @@ namespace RenderGraph::Engine::ImageSpace
 			const auto sao = Field<std::uintptr_t>(ManagerBase(), 0x1c8);
 			++R().native[5];
 			if (a_composite) {
-				StageScope(ScopeKind::SSAO, { CompositeStep(ReadComposite(sao)) });
+				StageScope({ CompositeStep(ReadComposite(sao)) });
 				return;
 			}
 			auto& counter = Field<std::int32_t>(sao, 0x54);
 			counter = counter + 1 > 1 ? 0 : counter + 1;
-			StageScope(ScopeKind::SSAO, SsaoSteps(ReadSsao()));
+			StageScope(SsaoSteps(ReadSsao()));
 		}
 
 		void RunWaterBlend()
@@ -711,7 +711,7 @@ namespace RenderGraph::Engine::ImageSpace
 			// The game's request clears kRAW_WATER too, but here that holds the water this frame just drew, the blend's source.
 			if (!history.Valid(key))
 				ClearWaterHistory(previous);
-			StageScope(ScopeKind::Effect, { WaterBlendStep() });
+			StageScope({ WaterBlendStep() });
 			history.Written(key);
 		}
 	}

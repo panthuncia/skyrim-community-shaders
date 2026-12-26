@@ -69,8 +69,6 @@ namespace RenderGraph::Engine::ImageSpace
 				shape->saoLevels > kFocusLevel };
 		}
 
-		void BuildWorldSteps(WorldBuild& a_build);
-
 		/** @brief The scopes' state now, as a frame's description reads it at Begin. Render owner. */
 		Frame::WorldFields WorldFieldsNow()
 		{
@@ -348,17 +346,13 @@ namespace RenderGraph::Engine::ImageSpace
 		};
 
 		/**
-		* @brief The sizes and textures a world build is made for: the revision's kMAIN, the SAO levels and contrast level, the
+		* @brief The textures a world build is made for: the SAO levels and contrast level, the
 		* registration's transient textures and the kept textures' extents.
 		*/
 		void MakeWorldTargets(WorldBuild& a_build)
 		{
 			auto& world = World();
 			const auto& a_key = a_build.key;
-			// kMAIN as the revision this build is for makes it: the engine's records and the import keep the adopted size until then.
-			const auto main = RevisionShapeOf(*ProgramInputs(), RE::RENDER_TARGET::kMAIN);
-			a_build.width = main.width;
-			a_build.height = main.height;
 			a_build.saoLevels = a_key.saoLevels;
 			// The contrast level is by the camera depth's height, which native sizes by NativeCameraZExtent.
 			a_build.contrastLevel = ContrastLevel(a_build.saoLevels, RevisionShapeOf(*ProgramInputs(), RE::RENDER_TARGET::kSAO_CAMERAZ));
@@ -441,9 +435,9 @@ namespace RenderGraph::Engine::ImageSpace
 				RegisterWorldPart(a_build, water, list.steps);
 			const auto& table = a_build.table;
 			logger::info(
-				"[ORG] ImageSpace: the RenderWorld scopes are CS passes: {} scope passes ({} SAO levels, contrast level {}), {} water blend passes, for {}x{} "
+				"[ORG] ImageSpace: the RenderWorld scopes are CS passes: {} scope passes ({} SAO levels, contrast level {}), {} water blend passes "
 				"(render-size viewports latched per draw), built for the revision starting now",
-				table->parts[0].count, a_build.saoLevels, a_build.contrastLevel, table->parts[1].count, a_build.width, a_build.height);
+				table->parts[0].count, a_build.saoLevels, a_build.contrastLevel, table->parts[1].count);
 		}
 	}
 

@@ -319,7 +319,8 @@ namespace RenderGraph::Engine::ImageSpace
 				void Stage(std::size_t a_effect, const RE::BSImagespaceShader* a_shader)
 				{
 					auto& state = IS();
-					EnterScope(ScopeKind::LensFlare);
+					// The batch stays open, so the frame's sprites run in one pass. The composites' scope, next in the chain, runs it.
+					EnterScope(true);
 					if (state.scopeDepth == 0)
 						return;
 					const auto previous = state.current;

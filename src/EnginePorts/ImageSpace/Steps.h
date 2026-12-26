@@ -272,9 +272,6 @@ namespace RenderGraph::Engine::ImageSpace
 		*/
 		Frame::Held<Build> Held(std::size_t a_part, Anchor a_anchor = Anchor::Count) const { return clients[a_part].Held(a_anchor); }
 
-		/** @brief The newest build, or null. For what is not drawn by a held build, such as the hooks' scopes. Render thread. */
-		std::shared_ptr<const Build> Newest() const { return builds.empty() ? nullptr : builds.back().build; }
-
 		/**
 		* @brief Whether the newest written variables, or the adopted revision's, give another key than a_key (null: any key). The
 		* frame then draws for values the build it runs was not made for, and a draw it has no pass for is lag. The adopted revision

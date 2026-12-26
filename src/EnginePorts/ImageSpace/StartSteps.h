@@ -39,10 +39,7 @@ namespace RenderGraph::Engine::ImageSpace
 	};
 
 	/** @brief The start steps' build for a key. */
-	struct StartBuild : StepBuild<StartKey, 1>
-	{
-		std::uint32_t displacementSize = 0, flowSize = 0;
-	};
+	using StartBuild = StepBuild<StartKey, 1>;
 
 	/**
 	* @brief The displacement's passes run in slots, one after another. A slot has a texture offset pass, a ripple pass and a heightmap
@@ -69,8 +66,8 @@ namespace RenderGraph::Engine::ImageSpace
 		std::uint32_t slot = 0;   // the displacement step's, set before TakeStartStep
 		std::uint32_t quads = 1;  // the ripples a displacement step's one draw makes, set with it
 		StartOutcome outcome = StartOutcome::Waits;
-		bool maskDrawn = false;              // the underwater mask holds a draw the post chain has not cleared (NativePost)
-		std::uint16_t flows = 0, masks = 0;  // each step's count in the frame so far
+		bool maskDrawn = false;   // the underwater mask holds a draw the post chain has not cleared (NativePost)
+		std::uint16_t flows = 0;  // the flow copies in the frame so far
 		std::uint64_t frame = UINT64_MAX;
 	};
 
@@ -79,31 +76,10 @@ namespace RenderGraph::Engine::ImageSpace
 	/** @brief Setup. The start client, declared on the engine's ImageSpace shape and the display size. */
 	void DeclareStartSteps();
 
-	WorldScope StartStepScope();
-
 	/**
 	* @brief Stages the step's constants, matched by effect and by its displacement slot or instance number, in the build the frame runs.
 	* A step past the build's instances, or with no pass, is a mismatch unless the engine draws for newer variables. StartSteps::outcome
 	* says what became of it.
 	*/
 	bool TakeStartStep(std::size_t a_effect, bool a_compute, std::array<std::uint32_t, 3> a_groups);
-
-	/** @brief Each dispatch is the frame's next flow copy instance. */
-	struct FlowCopyGuard
-	{
-		explicit FlowCopyGuard(bool a_flowCopy) : active(a_flowCopy && IS().on && Start().group.Registered() && FrameAnchors::IsRenderOwner())
-		{
-			if (active) {
-				previous = Start().scope;
-				Start().scope = WorldScope::FlowCopy;
-			}
-		}
-		~FlowCopyGuard()
-		{
-			if (active)
-				Start().scope = previous;
-		}
-		bool active = false;
-		WorldScope previous = WorldScope::None;
-	};
 }

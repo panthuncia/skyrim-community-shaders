@@ -330,12 +330,6 @@ namespace RenderGraph::Engine::ImageSpace
 		for (auto& block : blocks)
 			state.postKeep.push_back(std::move(block));
 		++state.taken;
-		// Says once per effect that a step took it, so a test can tell a path ran. Render thread only.
-		static std::array<bool, kEffects.size()> firstTaken{};
-		if (!firstTaken[a_effect]) {
-			firstTaken[a_effect] = true;
-			logger::info("[ORG] ImageSpace: first {} taken by its step", kEffects[a_effect].effectName);
-		}
 		return true;
 	}
 }

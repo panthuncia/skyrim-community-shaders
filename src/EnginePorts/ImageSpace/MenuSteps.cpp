@@ -54,8 +54,6 @@ namespace RenderGraph::Engine::ImageSpace
 				Engine::UiTargets::With(a_values.Get(Frame::Vars::HdrEnabled())).hdr };
 		}
 
-		void BuildMenuSteps(MenuBuild& a_build);
-
 		/** @brief Its own client, first in the UI stage. */
 		constexpr StepKey FrozenKey()
 		{
@@ -186,13 +184,6 @@ namespace RenderGraph::Engine::ImageSpace
 			const auto& targets = globals::game::renderer->GetRuntimeData().renderTargets;
 			if (!targets[RE::RENDER_TARGET::kMAIN].texture)
 				return;
-			// The sizes the revision this build is for makes: the engine's records and the imports keep the adopted ones until then.
-			const auto display = ProgramInputs()->Get(Frame::Vars::DisplaySize());
-			a_build.width = display.width;
-			a_build.height = display.height;
-			const auto framebuffer = RevisionShapeOf(*ProgramInputs(), RE::RENDER_TARGET::kFRAMEBUFFER);
-			a_build.finalWidth = framebuffer.width;
-			a_build.finalHeight = framebuffer.height;
 			a_build.levels = a_build.key.levels;
 			auto steps = MenuStepList(a_build.levels, a_build.key.hdr);
 
@@ -239,9 +230,9 @@ namespace RenderGraph::Engine::ImageSpace
 			if (!a_build.descs[1] && !a_build.key.hdr)
 				logger::info("[ORG] ImageSpace: the frozen composite has no pass; a menu over a frozen world draws no frozen frame");
 			logger::info(
-				"[ORG] ImageSpace: the menus' and the loading screen's composites are CS passes: {} passes ({} luminance levels), {}x{} into {}x{}, built "
+				"[ORG] ImageSpace: the menus' and the loading screen's composites are CS passes: {} passes ({} luminance levels), built "
 				"for the revision starting now",
-				table->parts[0].count, a_build.levels, a_build.width, a_build.height, a_build.finalWidth, a_build.finalHeight);
+				table->parts[0].count, a_build.levels);
 		}
 
 		/** @brief A step's loaded textures by heap index, and what keeps them. */
@@ -334,7 +325,7 @@ namespace RenderGraph::Engine::ImageSpace
 		return IS().on && (!menu.calls.empty() || id == Effects::ISAlphaBlend);
 	}
 
-	bool TakeMenuStep(std::size_t a_effect, bool a_compute, std::array<std::uint32_t, 3> a_groups)
+	bool TakeMenuStep(std::size_t a_effect)
 	{
 		using E = Effects;
 		auto& menu = Menu();
@@ -353,10 +344,10 @@ namespace RenderGraph::Engine::ImageSpace
 			key = { WorldScope::MenuCopy, id, Variant::InOut(call.source, call.destination) };
 			known = call.source >= 0 && call.destination >= 0;
 		}
-		return StageMenuKey(key, known, a_effect, a_compute, a_groups);
+		return StageMenuKey(key, known, a_effect);
 	}
 
-	bool StageMenuKey(const StepKey& a_key, bool a_known, std::size_t a_effect, bool a_compute, std::array<std::uint32_t, 3> a_groups)
+	bool StageMenuKey(const StepKey& a_key, bool a_known, std::size_t a_effect)
 	{
 		auto& state = IS();
 		auto& menu = Menu();
@@ -401,7 +392,7 @@ namespace RenderGraph::Engine::ImageSpace
 		// Before the step is staged, so a step that has to wait is not counted as taken.
 		if (latched && !ResolveLoadedSources(latched, loaded))
 			return true;
-		StageStep(client, entry, spec, a_effect, a_compute, a_groups);
+		StageStep(client, entry, spec, a_effect, false, {});
 		if (latched && client.batch.size() > before) {
 			client.batch.back().sources = loaded.sources;
 			client.batch.back().source = std::move(loaded.owners);

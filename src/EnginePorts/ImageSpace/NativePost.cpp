@@ -1324,7 +1324,7 @@ namespace RenderGraph::Engine::ImageSpace
 				r.state.resetPending = true;
 				r.adaptResets = block->adaptResets;
 			}
-			EnterScope(ScopeKind::HDR);
+			EnterScope();
 			{
 				const ChainHdrGuard chain;
 				for (const auto& step : HdrSteps({}, r.frame, r.state, levels))
@@ -1348,13 +1348,13 @@ namespace RenderGraph::Engine::ImageSpace
 				return true;
 			}
 			auto state = r.state;
-			EnterScope(ScopeKind::HDR);
+			EnterScope();
 			if (RenderGraph::Engine::TonemapCallSite(static_cast<std::uint32_t>(a_source), static_cast<std::uint32_t>(a_final))) {
 				for (const auto& step : MenuHdrSteps(f, state, a_source, a_final, held->levels)) {
 					StepSource::SetRows(step.rows);
 					{
 						const ArmedStep armed(step.effect, ShaderOf(step.effect));
-						StageMenuKey(step.key, true, step.effect, false, {});
+						StageMenuKey(step.key, true, step.effect);
 					}
 					++r.staged;
 				}
@@ -1376,14 +1376,14 @@ namespace RenderGraph::Engine::ImageSpace
 			SetId(step.rows, 0, a_form.texel[0], a_form.texel[1]);
 			SetId(step.rows, 1, a_form.look.colour ? 1.0f : 0.0f, a_form.look.round ? 1.0f : 0.0f, a_form.fogOfWar ? 0.0f : 1.0f, a_form.look.minOpacity);
 			// As the engine's RenderEffect: one effect scope, whose end runs the staged step at the ImageSpace anchor.
-			EnterScope(ScopeKind::Effect);
+			EnterScope();
 			if (IS().scopeDepth == 0)
 				return false;
 			StepSource::SetRows(step.rows);
 			bool taken = false;
 			{
 				const ArmedStep armed(step.effect, ShaderOf(step.effect));
-				taken = StageMenuKey(step.key, true, step.effect, false, {});
+				taken = StageMenuKey(step.key, true, step.effect);
 			}
 			++R().staged;
 			LeaveScope();
@@ -1417,7 +1417,7 @@ namespace RenderGraph::Engine::ImageSpace
 			// The active slot count and the last slot, as the engine counts them.
 			Field<std::int32_t>(base, 0x3c) = route.slotCount;
 			Field<std::int32_t>(base, 0x40) = route.lastSlot;
-			EnterScope(ScopeKind::Effect);
+			EnterScope();
 			for (const auto slot : route.pre)
 				RunSlot(slot, false);
 			LeaveScope();
@@ -1426,12 +1426,12 @@ namespace RenderGraph::Engine::ImageSpace
 				if (RenderGraph::Engine::TonemapCallSite(static_cast<std::uint32_t>(route.hdrSource), static_cast<std::uint32_t>(route.hdrOut)))
 					RunHdr(route.hdrOut);
 			} else {
-				EnterScope(ScopeKind::Effect);
+				EnterScope();
 				Stage(Step(WorldScope::HdrCopy, Effects::ISCopy, 0, ChainGroup::kHdrCopy));
 				LeaveScope();
 			}
 			const auto taa = Field<std::uintptr_t>(base, 0x1f0);
-			EnterScope(ScopeKind::Effect);
+			EnterScope();
 			const auto tail = EofTailSteps(f, r.state, route);
 			SaveShot().Expect();
 			for (const auto& step : tail) {
@@ -1469,7 +1469,7 @@ namespace RenderGraph::Engine::ImageSpace
 				Frame::Driver::NoteTapError(Frame::Driver::TapError::NoPass, Frame::SegmentId::Ui,
 					fmt::format("{} on, which CS does not draw", r.frame.sil ? "the engine's screen-space indirect lighting (SIL) is" :
 																			   "the engine's image-based lens flares (ToggleIBLF) are"));
-			StageScope(ScopeKind::Composites, CompositeSteps(r.frame));
+			StageScope(CompositeSteps(r.frame));
 			// The composite (AE 107213) unbinds its target and resets the blend mode.
 			KeepTargets(-1);
 			auto& shadow = RE::BSGraphics::RendererShadowState::GetSingleton()->GetRuntimeData();

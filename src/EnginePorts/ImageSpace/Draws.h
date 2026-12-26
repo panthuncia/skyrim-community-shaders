@@ -43,24 +43,13 @@ namespace RenderGraph::Engine::ImageSpace
 	/** @brief An ImageSpace draw with no CS pass. Fatal in development builds, logged once in release. Draws nothing. */
 	void NoPassDraw(const RE::BSImagespaceShader* a_shader, bool a_compute, std::string_view a_why);
 
-	/** @brief Stages the current effect's draw, from the armed step's rows, as the step of the scope it is in. A draw in none is an error. */
-	void TakeDraw();
-
-	/** @brief TakeDraw for a dispatch. */
-	void TakeDispatch(std::array<std::uint32_t, 3> a_groups);
-
 	std::string_view Ineligible(const void* a_geometry, bool a_geometryEffect);
 
 	/**
-	 * @brief This Render sets neither target nor viewport and applies no manager rectangle. Null geometry means the +0x48 quad. An
-	 * effect that draws its own geometry (the underwater mask over each water shape) takes any.
-	 */
-	std::string_view IneligibleExplicit(const void* a_geometry, bool a_geometryEffect);
-
-	std::string_view IneligibleDispatch();
-
-	/** @brief Passes are ordered by their place in the scope, and the batch runs at its end at the latest. Nested scopes join the outer one. */
-	void EnterScope(ScopeKind a_scope);
+	* @brief Passes are ordered by their place in the scope, and the batch runs at its end at the latest. Nested scopes join the outer one. With
+	* a_keepOpen the end leaves the batch for the next flush.
+	*/
+	void EnterScope(bool a_keepOpen = false);
 
 	void LeaveScope();
 
@@ -81,29 +70,11 @@ namespace RenderGraph::Engine::ImageSpace
 		state.current = previous;
 	}
 
-	/** @brief Runs a_call in the enclosing scope, or in one of its own outside every scope. */
-	template <class Call>
-	void InScope(const RE::BSImagespaceShader* a_shader, Call&& a_call)
-	{
-		auto& state = IS();
-		if (state.scopeDepth > 0) {
-			a_call();
-			return;
-		}
-		const auto index = EffectOf(a_shader);
-		const auto id = index >= 0 ? kEffects[static_cast<std::size_t>(index)].id : Effects::ISCopy;
-		const bool flowCopy = index >= 0 && id == Effects::ISCopySubRegionCS && FlowCopyBound();
-		EnterScope(flowCopy ? ScopeKind::FlowMap : ScopeKind::Effect);
-		const FlowCopyGuard flow(flowCopy);
-		a_call();
-		LeaveScope();
-	}
-
 	/**
-	* @brief The current effect's Render as a CS step: its rows from the param, or from the buffer an explicit Render's caller bound,
-	* with no engine state applied. An effect that cannot be built is an error naming it and draws nothing.
+	* @brief The current effect's Render as a CS step: its rows from the param, with no engine state applied. An effect that cannot be built
+	* is an error naming it and draws nothing.
 	*/
-	void RenderStep(const RE::BSImagespaceShader* a_shader, const void* a_param, const void* a_geometry, bool a_explicit = false);
+	void RenderStep(const RE::BSImagespaceShader* a_shader, const void* a_param);
 
 	/**
 	* @brief The current effect's DispatchComputeShader (AE 0x1414f8be0: PreRender, the compute shader's Dispatch, PostRender) as a CS

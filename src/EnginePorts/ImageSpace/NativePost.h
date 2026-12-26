@@ -387,8 +387,8 @@ namespace RenderGraph::Engine::ImageSpace
 		/** @brief Whether the world's steps can be staged now. Without them a_what is an error and draws nothing. */
 		bool HasWorld(std::string_view a_what);
 
-		/** @brief Stages a_steps in one scope of a_kind. */
-		void StageScope(ScopeKind a_kind, const std::vector<NativeStep>& a_steps);
+		/** @brief Stages a_steps in one scope. */
+		void StageScope(const std::vector<NativeStep>& a_steps);
 
 		/**
 		* @brief The reflections pass without its container. Write-back: the State's camera data for the world camera (the pass sets it

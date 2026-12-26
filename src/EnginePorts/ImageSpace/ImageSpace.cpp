@@ -314,7 +314,7 @@ namespace RenderGraph::Engine::ImageSpace
 			return false;
 		auto& state = IS();
 		const auto before = state.taken;
-		EnterScope(ScopeKind::Effect);
+		EnterScope();
 		NativeSteps::Rows rows;
 		std::memcpy(rows.bytes.data(), a_rows.bytes.data(), sizeof(a_rows.bytes));
 		rows.size = a_rows.size;
@@ -324,7 +324,7 @@ namespace RenderGraph::Engine::ImageSpace
 		{
 			const ArmedStep armed(static_cast<std::size_t>(effect), nullptr);
 			NativeSteps::Get().masks = &a_masks;
-			(void)TakeMenuStep(static_cast<std::size_t>(effect), false, {});
+			(void)TakeMenuStep(static_cast<std::size_t>(effect));
 		}
 		LeaveScope();
 		return state.taken != before;

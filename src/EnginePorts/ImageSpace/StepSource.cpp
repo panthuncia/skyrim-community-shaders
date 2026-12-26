@@ -10,14 +10,6 @@
 
 namespace RenderGraph::Engine::ImageSpace
 {
-	namespace
-	{
-		const auto& Shadow()
-		{
-			return RE::BSGraphics::RendererShadowState::GetSingleton()->GetRuntimeData();
-		}
-	}
-
 	ArmedStep::ArmedStep(std::size_t a_effect, const RE::BSImagespaceShader* a_shader, bool a_computeRows)
 	{
 		auto& native = NativeSteps::Get();
@@ -75,21 +67,12 @@ namespace RenderGraph::Engine::ImageSpace
 			a_vertex = native.sprite.vertex.size ? Constants::Upload({ native.sprite.vertex.bytes.data(), native.sprite.vertex.size }) : Constants::Location{};
 			if (!a_pixel.owner || !a_vertex.owner)
 				return "a lens flare sprite has no PerGeometry for a stage; it draws nothing";
-			++native.taken;
 			return nullptr;
-		}
-
-		ID3D11ShaderResourceView* FlowSource()
-		{
-			const auto& native = NativeSteps::Get();
-			// The engine's flow copy set its source in the shadow state before its DispatchComputeShader call.
-			return native.flowSource ? native.flowSource : REX::W32::AsReal(Shadow().CSTexture[0]);
 		}
 
 		void StepConstants(Pending& a_pending, std::vector<std::shared_ptr<const void>>& a_blocks, const Spec* a_spec, std::size_t a_effect, bool a_compute)
 		{
 			auto& native = NativeSteps::Get();
-			++native.taken;
 			if (a_compute && native.computeRows) {
 				const auto rowsAt = Constants::Upload({ native.rows.bytes.data(), native.rows.size });
 				if (!rowsAt.owner)
