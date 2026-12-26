@@ -356,8 +356,6 @@ namespace SceneRenderer
 		void SetViewDepthRange(Api::ViewSetId a_view, float a_range);
 		/** @brief The last depth range set for the view, else its shape's default. */
 		float ViewDepthRange(Api::ViewSetId a_view) const;
-		/** @brief Publishes whether the main forward pipelines can draw into the view, returning the previous value. */
-		bool ExchangeViewForwardCompatible(Api::ViewSetId a_view, bool a_compatible);
 		/** @brief Counts from ResolveViewPipelines. */
 		struct ViewPipelineCounts
 		{

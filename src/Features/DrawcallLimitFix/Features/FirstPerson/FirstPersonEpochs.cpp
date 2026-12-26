@@ -201,14 +201,11 @@ namespace DCLF::Features::FirstPerson
 		text += fmt::format(
 			"[DCLF] first person's forward part (T7e): {:.1f} forward members a frame (blended Lighting, effects, particles; the main set's pipelines "
 			"through their state classes' colour signatures, sorted back to front); particle members: {} expansions of {} particles faced to the first-person eye, "
-			"their snapshots' bound at most {:.0f} units from it{}{}\n",
+			"their snapshots' bound at most {:.0f} units from it{}\n",
 			f.frames ? static_cast<double>(f.forwardMembers) / static_cast<double>(f.frames) : 0.0, particles.writes, particles.units, particles.farthest,
-			particles.farthest > 2000.0f ? " <- FIRST-PERSON PARTICLE SPACE" : "",
-			state->forwardCompatible.load(std::memory_order_acquire) ? "" : "; the main depth format is not kPOST_ZPREPASS_COPY's: forward members are not drawn");
-		const std::uint32_t depthFrame = f.depthFrame;
+			particles.farthest > 2000.0f ? " <- FIRST-PERSON PARTICLE SPACE" : "");
 		f.frames = f.latched = f.depthEpochs = f.colourEpochs = f.forwardMembers = 0;
 		f.skipped = {};
-		f.depthFrame = depthFrame;
 		return text;
 	}
 }

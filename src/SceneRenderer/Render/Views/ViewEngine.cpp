@@ -55,11 +55,6 @@ namespace SceneRenderer
 		return impl ? impl->DepthRangeOf(a_view) : Extensions::ViewEntryOf(a_view).shape.depthRange;
 	}
 
-	bool IndirectDraws::ExchangeViewForwardCompatible(Api::ViewSetId a_view, bool a_compatible)
-	{
-		return impl->View(a_view).forwardCompatible.exchange(a_compatible, std::memory_order_acq_rel);
-	}
-
 	namespace
 	{
 		/** @brief Whether the view leaves out the pass descriptor's lighting technique. Any thread. */
@@ -576,10 +571,9 @@ namespace SceneRenderer
 		if (!a_catalog || targets.colour == DXGI_FORMAT_UNKNOWN || a_slot >= tables.objects.size())
 			return fail(1);
 		const std::uint32_t p = tables.objects[a_slot].pipelineIndex;
-		// A forward key draws with the main set's colour pipeline into the main pass's attachments, so the view's depth must match
-		// the main pass's format.
+		// A forward key draws with the main set's colour pipeline.
 		if (p < tables.pipelines.size() && RasterForward(tables.pipelines[p].rasterFlags))
-			return (state.forwardCompatible.load(std::memory_order_acquire) && IndirectStateValid(*a_catalog)) || fail(2);
+			return IndirectStateValid(*a_catalog) || fail(2);
 		if (p < tables.pipelines.size() && LeftOut(state, tables.pipelines[p].passDescriptor))
 			return true;
 		ForwardPipelineKey key;

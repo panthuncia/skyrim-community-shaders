@@ -11,6 +11,7 @@
 
 #include "EnginePorts/Targets/EngineTargetSet.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include "RenderGraph/Fatal.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/Extensions/Views.h"
 #include "SceneRenderer/Gpu/FrameValues.h"
@@ -26,6 +27,7 @@
 #include "SceneRenderer/Shading/FrameGlobals.h"
 
 #include <algorithm>
+#include <format>
 #include <memory>
 #include <utility>
 #include <vector>
@@ -183,11 +185,9 @@ namespace DCLF::Features::FirstPerson
 		DrawPipelines::Get().SetViewForwardTargets(gView, state.targets);
 		const auto* catalog = a_context.catalog;
 		const auto& tables = *a_context.tables;
-		// The main set's forward pipelines can draw here only when this pass's depth format matches the main pass's.
-		const bool forwardCompatible = formats->depth != DXGI_FORMAT_UNKNOWN && formats->depth == state.targets.depth;
-		if (draws.ExchangeViewForwardCompatible(gView, forwardCompatible) != forwardCompatible)
-			logger::info("[DCLF] first-person forward part: the main depth format {} and kPOST_ZPREPASS_COPY's {}: {}", static_cast<int>(formats->depth),
-				static_cast<int>(state.targets.depth), forwardCompatible ? "drawn by DCLF" : "the engine's");
+		// The forward part draws with the main set's pipelines.
+		if (formats->depth != state.targets.depth)
+			::RenderGraph::Fatal("first person", std::format("the main depth is drawn in format {} and kPOST_ZPREPASS_COPY in {}", static_cast<int>(formats->depth), static_cast<int>(state.targets.depth)));
 		f.forwardMembers += part->forwardMembersNow;
 		// A slot table that grew since the game half wants none of its new slots yet.
 		std::vector<std::uint8_t> wanted = part->slotsWanted;
