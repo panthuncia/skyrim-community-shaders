@@ -171,6 +171,8 @@ namespace RenderGraph::Frame::Driver
 			case Snapshot::FrameKind::Movie:
 				return Kind::Bink;
 			case Snapshot::FrameKind::Loading:
+				// The world behind a menu that is open when the load ends is another one.
+				a_state.frozen = false;
 				return Kind::Loading;
 			default:
 				break;
