@@ -63,10 +63,12 @@ namespace DCLF::Features::FirstPerson
 			const RE::NiPoint3 eye{ eyeWorld[0], eyeWorld[1], eyeWorld[2] };
 			// The rows were sampled before the first-person shift, so the eye must be the world eye too.
 			view.eye = { eye.x, eye.y, eye.z };
-			// Jittered, like the engine's first-person draws. On the first frame the previous camera is the current one.
+			// Jittered, like the engine's first-person draws. After a render without this view, as in third person, the previous
+			// camera is the current one.
+			const auto render = Scene::FrameView::Get().RenderSerial();
 			const Draws::PreviousCamera current{ view.viewProj, eye };
 			f.perFrame.fill(std::byte{ 0 });
-			Draws::PerFrameBlock(view, Draws::FrameBlockNow(), true, f.havePrevious ? &f.previous : &current, f.perFrame.data());
+			Draws::PerFrameBlock(view, Draws::FrameBlockNow(), true, render - f.previousRender <= 1 ? &f.previous : &current, f.perFrame.data());
 			// CameraPosAdjust.w: the largest depth of the view's viewport, for the effects' soft fade (Effect.hlsl). The view reads the main
 			// view's frame rows, so its camera block is the only place for a value of its own.
 			const float depthRange = IndirectDraws::Get().ViewDepthRange(gView);
@@ -74,7 +76,7 @@ namespace DCLF::Features::FirstPerson
 			f.viewProj = view.viewProj;
 			f.eye = eye;
 			f.previous = current;
-			f.havePrevious = true;
+			f.previousRender = render;
 			return true;
 		}
 	}
