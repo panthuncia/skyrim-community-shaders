@@ -57,6 +57,7 @@ namespace SceneRenderer::Scene
 		const auto captureStart = std::chrono::steady_clock::now();
 		// The Lighting shader first, since the globals' material sources read it.
 		CaptureLightingShader();
+		CaptureProjectedTextures();
 		frameGlobals = FrameGlobals::Capture();
 		SceneCapture::SetMainThread(::GetCurrentThreadId());
 		if (!t_gameHalf)

@@ -126,7 +126,7 @@ namespace SceneRenderer::Scene
 		::RenderGraph::Frame::LatestSlot<std::shared_ptr<const CategoryCapture>, ::RenderGraph::Frame::WholeValue> categoryPosted;
 		::RenderGraph::Frame::LatestSlot<GeometryPort::PipelineFrame, ::RenderGraph::Frame::WholeValue> pipelineFramePosted;
 		::RenderGraph::Frame::LatestSlot<AncestorMapInput, ::RenderGraph::Frame::WholeValue> ancestorMapPosted;
-		// Peeked, not taken: the scene lane compares it with the capture it saw last.
+		// The game half's. Peeked, not taken: the scene lane compares it with the capture it saw last.
 		org::async::PublishedValue<const SharedBindings::ProjectedCapture> projectedPosted;
 		// The owned fade roots, whole, latest wins.
 		::RenderGraph::Frame::LatestSlot<std::vector<const void*>, ::RenderGraph::Frame::WholeValue> ownedRootsPosted;

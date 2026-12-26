@@ -190,7 +190,6 @@ namespace SceneRenderer::Scene
 		 * The Z-prepass epoch runs earlier on last frame's values, which is harmless only because World is patched per object.
 		 */
 		void RefreshFrameConstants();
-		void NoteProjectedTextures();
 		/** @brief Never the coordinator's tables. Empty before the first publication. */
 		const Tables& GetTables() const { return View(); }
 		/** @brief Render thread, frame start, before any build. */
@@ -347,6 +346,8 @@ namespace SceneRenderer::Scene
 		/** @brief Game half, when the world ended. Posts an empty category set and lets go of the captures held. */
 		void LeaveWorldCategories();
 		void CaptureLightingShader();
+		/** @brief Posts the projected textures when they changed. Game half. */
+		void CaptureProjectedTextures();
 		/** @brief Posts only when the map's generation moves. */
 		void PostAncestorMap();
 		void PostFrameInputs();
@@ -393,7 +394,6 @@ namespace SceneRenderer::Scene
 		std::shared_ptr<const Lookups> frameLookups;
 		std::shared_ptr<const PipelineCatalog> frameCatalog;
 		std::shared_ptr<const Tables> acceptedTables;
-		ProjectedTextures projectedTextures;
 		bool loadingPosted = false;     // render thread: the load's marker is posted
 		bool loadSinceCapture = false;  // render thread: a load came since the last category capture (the next one is full)
 		std::vector<std::vector<std::shared_ptr<const void>>> frameComponentDeltas;

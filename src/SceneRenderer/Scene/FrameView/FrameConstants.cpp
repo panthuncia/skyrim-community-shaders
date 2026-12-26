@@ -1,5 +1,5 @@
 // FrameView's Prepass constants: the pipelines' PerGeometry blocks from the frame's sample, the frame lighting and fog,
-// the character light's view and the projected textures. Render thread.
+// and the character light's view, on the render thread; and the projected textures, on the game half.
 
 #include "SceneRenderer/Observe/Hooks.h"
 #include "SceneRenderer/Observe/SceneEvents.h"
@@ -22,7 +22,6 @@ namespace SceneRenderer::Scene
 		const Tables& view = View();
 		DCLF_ZONE_NAMED(frameConstantsZone, "CS.DCLF.FrameConstants", true);
 		RefreshCharacterLightView();
-		NoteProjectedTextures();
 		if (!EngineShaders::Lighting())
 			return;
 		// The frame start's game half took it; its eye is zero, as at this point inside RenderWorld.
@@ -128,15 +127,14 @@ namespace SceneRenderer::Scene
 		return seen;
 	}
 
-	void FrameView::NoteProjectedTextures()
+	void FrameView::CaptureProjectedTextures()
 	{
-		const auto seen = ProjectedTextures::Of(CS_ENGINE_READ(GraphicsState, RecordTime, RE::BSGraphics::State::GetSingleton()));
+		const auto seen = ProjectedTextures::Of(CS_ENGINE_READ(GraphicsState, CapturePoint, RE::BSGraphics::State::GetSingleton()));
 		if (!seen.valid)
 			return;
-		if (projectedTextures.valid && projectedTextures.views == seen.views)
+		if (const auto posted = channels.projectedPosted.Read(); posted && std::ranges::equal(posted->views, seen.views, {}, [](const auto& a_view) { return a_view.get(); }))
 			return;
-		projectedTextures = seen;
-		// Each view is referenced here, where the engine has it bound, so it outlives the scene work's request.
+		// Each view is referenced here, where the engine holds it, so it outlives the scene work's request.
 		auto capture = std::make_shared<SharedBindings::ProjectedCapture>();
 		for (std::size_t i = 0; i < seen.views.size(); ++i)
 			capture->views[i].copy_from(seen.views[i]);

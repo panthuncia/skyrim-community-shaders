@@ -442,7 +442,7 @@ namespace DCLF::Reports
 				logger::info("{}", line);
 			if (stats.projectedUV || stats.landBlend)
 				logger::info("[DCLF] projected UV / terrain (the last pass): {} projected candidates, {} terrain candidates, projected textures {}", stats.projectedUV, stats.landBlend,
-					V::projectedTextures().valid ? "captured" : "not seen yet");
+					Scene::Channels::Get().projectedPosted.Read() ? "captured" : "not seen yet");
 			if (const auto [fading, fadingFrames] = s.TakeFadingDrawn(); fading)
 				logger::info("[DCLF] fading: {} screen-door fading objects drawn by DCLF over {} frames", fading, fadingFrames);
 			V::componentsReportLines(s, Api::ReportPoint::SceneCoordinatorLastPass, a_sceneFrame);

@@ -24,7 +24,6 @@ namespace DCLF::Diagnostics
 
 		// The render thread's FrameView.
 		using Frame = Scene::FrameView;
-		static const auto& projectedTextures() { return Frame::Get().projectedTextures; }
 		static auto& geometryStats() { return Frame::Get().geometryStats; }
 		static auto& pipelinesPosted() { return Frame::Get().pipelinesPosted; }
 		static auto& shadingFrames() { return Frame::Get().shadingFrames; }
