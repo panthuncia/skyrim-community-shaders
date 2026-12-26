@@ -1,7 +1,7 @@
 // The texture transforms' pass, first in the depth segment. It copies the installed payload's animated material rows into the frame's
 // copy, then stores this frame's TexcoordOffset and frame variables into that copy. The installed rows are only read.
 
-// Main/Resources.h first, because volk must precede every Vulkan header.
+// volk must precede every Vulkan header.
 #include "Features/DrawcallLimitFix/Features/TextureTransforms/TextureTransforms.h"
 #include "SceneRenderer/Extensions/PassContext.h"
 #include "SceneRenderer/Gpu/FrameValues.h"

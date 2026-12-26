@@ -14,7 +14,7 @@ namespace DCLF::Features::TreeWind
 {
 	namespace
 	{
-		// WindTimers.y, the previous timer, is not compared, because the engine copies the current timer over it after every native draw.
+		// WindTimers.y, the previous timer, is not compared, because the engine copies the current timer over it after every draw.
 		constexpr Api::ShadingVariable kBlockVariables[] = {
 			{ .variable = kTreeParamsVariable, .firstWord = kBlockTreeParams, .floats = 4 },
 			{ .variable = kWindTimersVariable, .firstWord = kBlockWindTimers, .floats = 2 },

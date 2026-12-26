@@ -1,5 +1,5 @@
 // The grass sink on GrassShared's capture, which pushes events for the render thread's mirror. Called from any thread.
-// The capture hooks are shared with Grass Optimizations and install once.
+// The capture hooks install once.
 
 #include "Features/DrawcallLimitFix/Features/Grass/Grass.h"
 #include "Features/DrawcallLimitFix/Features/Grass/GrassMirror.h"

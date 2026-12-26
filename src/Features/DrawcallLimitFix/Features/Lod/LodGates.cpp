@@ -30,7 +30,7 @@ namespace DCLF::Features::Lod::LodGates
 {
 	namespace
 	{
-		// Engine layouts, the same on AE 1.6.1170 and SE 1.5.97.
+		// Engine layouts, the same on AE 1.6.1170 and SE 1.5.97. The addresses below are AE 1.6.1170's.
 		// Quadtree node (0x50 bytes): +0x08 terrain handle, +0x10 object handle, +0x18 tree handle,
 		// +0x20/+0x28 the map's fixed-level terrain/object handles, +0x30 four children, +0x40 flags.
 		// Handle: +0x0C state (bits 0x70000000) and references, +0x28 the block.

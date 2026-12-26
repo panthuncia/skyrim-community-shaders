@@ -39,7 +39,7 @@ namespace DCLF::Features::FirstPerson
 					.labels = { "first-person bucket map", "first-person bucket table", "first-person culling latch", "first-person per-frame data",
 						"first-person tree rows" },
 					.depthRange = 0.1f,
-					// The frustum test dropped the weapon at some angles because of its skinned bound.
+					// The skinned weapon's bound can fail the frustum test at some angles.
 					// The view holds a handful of objects that are always in front of the camera, so it skips the test.
 					// Its depth goes into the main depth, and its colour tests LESS_EQUAL over it.
 					.pipeline = { .cull = Api::ViewPipeline::Cull::None, .depth = Api::ViewPipeline::Depth::Main, .colour = Api::ViewPipeline::Colour::Direct } },

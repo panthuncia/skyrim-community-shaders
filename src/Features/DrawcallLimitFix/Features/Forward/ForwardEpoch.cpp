@@ -1,6 +1,6 @@
 // Submits the forward epoch at the main pass's blended draw. It shares the colour epoch's shape.
 
-// Main/Resources.h first: volk must precede every Vulkan header of the translation unit.
+// volk must precede every Vulkan header of the translation unit.
 #include "EnginePorts/Pipeline/Descriptions.h"
 #include "Features/DrawcallLimitFix/Features/Forward/Forward.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"

@@ -431,7 +431,7 @@ namespace DCLF::Diagnostics
 							depthDrawn || colourDrawn ? ", drawn by DCLF" : "");
 					}
 				}
-				// Gap detector by geometry, since object indices are rebuilt every frame. A gap is 1 to 8 frames in the set and GPU-culled.
+				// Gap detector by geometry, since object indices are rebuilt every frame. A gap is 1 to 8 renders in the set and GPU-culled.
 				if (const auto* geometry = o < snapshot.geometry.size() ? snapshot.geometry[o] : nullptr) {
 					const bool kept = flags & 2;
 					const std::uint8_t state = !kept ? 0 : (member && !colourDrawn) ? 2 :

@@ -90,7 +90,7 @@ namespace DCLF::Features::TextureTransforms
 		org::async::PublishedValue<const Values> published;
 		/**
 		 * @brief The last three reads, newest last, for the presentation blend: the values
-		 * step once a lane step, so natively a render draws them lerped to the lane clock's presentation time, as the rows.
+		 * step once a lane step, so a render draws them lerped to the lane clock's presentation time, as the rows.
 		 */
 		struct Reads
 		{
@@ -279,7 +279,7 @@ namespace DCLF::Features::TextureTransforms
 			published.Publish(std::move(made));
 		}
 
-		/** @brief A render's kick: its list, and natively its presentation values. */
+		/** @brief A render's kick: its list, and its presentation values. */
 		struct KickInput
 		{
 			std::shared_ptr<const TextureTransformList> list;
@@ -320,7 +320,7 @@ namespace DCLF::Features::TextureTransforms
 			float alpha = 1.0f;
 		};
 
-		// Natively, the pair of reads around the lane clock's presentation time (the rows' rule: the pair whose start is at or before
+		// The pair of reads around the lane clock's presentation time (the rows' rule: the pair whose start is at or before
 		// it). A read of another list than the render's is lined up with it (LineUp).
 		Pair PairAround(const Reads* a_ring, const std::shared_ptr<const Values>& a_values, const KickInput* a_input)
 		{
@@ -473,7 +473,7 @@ namespace DCLF::Features::TextureTransforms
 					transforms.Mark(count + 1 + k);
 				}
 			}
-			// Natively the newest read is the reads' ring's, so the pair and the newest are of one publish.
+			// The newest read is the reads' ring's, so the pair and the newest are of one publish.
 			const auto ring = input && input->blend ? publishedReads.Load() : nullptr;
 			const auto values = ring && ring->reads[2] ? ring->reads[2] : published.Load();
 			const auto pair = PairAround(ring.get(), values, input);

@@ -45,7 +45,7 @@ namespace DCLF::Features::Sky
 		Count
 	};
 
-	/** @brief SkyOrgDraw in Sky.hlsl, 352 bytes. */
+	/** @brief SkyOrgDraw in Sky.hlsl. */
 	struct DrawConstants
 	{
 		float worldViewProj[16];

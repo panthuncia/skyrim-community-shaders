@@ -32,7 +32,7 @@ namespace DCLF::Features::FirstPerson
 
 		// Builds VS_PerFrame (b12) for the first-person camera: the world camera's rotation at the first-person eye (DrawWorld +0x00, the
 		// first-person node's position, in world space), with the first-person camera's frustum and port. The first-person eye is not the
-		// world camera's position: while the player runs it trails it by about one update's step. Natively the view is the render's
+		// world camera's position: while the player runs it trails it by about one update's step. The view is the render's
 		// drawn main camera (Snapshot::FrameCamera::View: the presentation blend and late look) and the eye is its drawn first-person eye
 		// (Snapshot::FrameCamera::FirstPersonEye). FrameValues places the first-person members relative to the same eye, so they keep
 		// their place on screen.

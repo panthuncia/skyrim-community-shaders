@@ -491,17 +491,16 @@ namespace DCLF::Features::Water::WaterScene
 			Trace::OnKick(a_state.gameTime, a_state.frame.timer, materials);
 		}
 
-		/**
-		 * @brief Game half, right after this frame's capture: every live row, evaluated with this frame. The material's writer is
-		 * TESWaterSystem::Update (SWF_HOOK_WATER_NORMALS_UPDATE), on the main thread, which runs the kick too: the kick is the
-		 * material's write point. CaptureMaterials has just resolved each row's material through its kept geometry's property.
-		 */
 		// Game half: the material rows made so far, posted to the revisions on the render thread. The rows only grow.
 		std::atomic<std::uint32_t> materialRows{ 0 };
 		// The kick's PoolSizes for the census, which runs on the render thread.
 		std::atomic<std::uint32_t> usedRows{ 0 }, poolMembers{ 0 };
 		std::atomic<bool> cameraUnderwater{ false };
 
+		/**
+		 * @brief Game half, right after this frame's capture: every live row, evaluated with this frame. The material's writer is
+		 * TESWaterSystem::Update, on the main thread, which runs the kick too. CaptureMaterials has just resolved each row's material.
+		 */
 		Api::FrameValueInput KickMaterials(const Api::FrameRowSetKick&)
 		{
 			const Engine::LiveReads::HookScope hook;

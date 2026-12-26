@@ -116,7 +116,7 @@ namespace DCLF::Features::TreeLod
 		void MarkAllChanged();
 		/**
 		 * @brief The changed shape and mesh slots since the last call, each once.
-		 * A new mesh that cannot be leased draws nothing, and its shapes' rows name mesh slot ~0u.
+		 * A new mesh that cannot be leased draws nothing, and its shapes' rows name a mesh slot with no indices.
 		 */
 		void TakeChanges(std::vector<std::uint32_t>& a_slots, std::vector<std::uint32_t>& a_meshes);
 		/** @brief A shape slot's row (count 0 when free) and records. */

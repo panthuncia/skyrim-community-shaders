@@ -136,7 +136,7 @@ namespace DCLF::Features::Sky
 				return true;
 			}
 			a_published.sceneDepth = PublishedResources::ExportedId(sceneDepth);
-			// Terrain Blending's D3D11 depth is read by heap index. Without it the sun's depth test read zero and hid the sun.
+			// Terrain Blending's D3D11 depth is read by heap index.
 			if (a_published.sceneDepth.empty()) {
 				GpuTextures::Binding binding;
 				const auto failure = GpuTextures::Get().ResolveBinding(sceneDepth, GpuTextures::Tag(GpuTextures::Source::FrameSlot, 17)).Take(binding);

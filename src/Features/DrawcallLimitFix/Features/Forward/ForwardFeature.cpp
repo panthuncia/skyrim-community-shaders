@@ -9,7 +9,7 @@ namespace DCLF::Features::Forward
 	{
 		void Install(Api::InstallContext& a_context)
 		{
-			// Blended Lighting geometry, sorted back to front on the GPU, drawn at the main pass's blended draw point.
+			// Blended Lighting geometry, culled and sorted back to front on the CPU, drawn at the main pass's blended draw point.
 			a_context.RegisterObjectClass({ .objectClass = Api::ObjectClass::Forward });
 			// Refraction geometry's only main pass is a Utility RENDER_NORMAL pass into kREFRACTION_NORMALS.
 			a_context.RegisterObjectClass({ .objectClass = Api::ObjectClass::Refraction });

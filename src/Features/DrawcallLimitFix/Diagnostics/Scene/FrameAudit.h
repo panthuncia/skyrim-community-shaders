@@ -28,7 +28,7 @@ namespace DCLF::Diagnostics
 	std::string AuditFramePalettes();
 
 	/**
-	 * @brief Render thread, diagnostics (every capture's scene/audit.txt). Checks what the frame draws with, from CS's own copies only (no
+	 * @brief Render thread, diagnostics (every capture's start/ and end/drawn-audit.txt). Checks what the frame draws with, from CS's own copies only (no
 	 * engine reads, so it runs in users' captures): each placement row and palette bone for values no engine transform has (not finite,
 	 * absurd translation or scale, non-uniform scale or shear, a collapsed matrix), each skin's bones for spread far from its bound
 	 * (an exploded mesh), palette blocks that share rows or run past the palettes, and each drawn material's texture bindings against

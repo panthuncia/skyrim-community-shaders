@@ -368,7 +368,7 @@ namespace DCLF::CaptureSections
 			PoseCapture::Result result;
 		};
 
-		/** @brief portals.txt: one portal dump, at the window's first walk of a portal graph with rooms, and the room placements of the player's cell. */
+		/** @brief portals.txt: one portal dump, at the window's first walk of a portal graph, and the room placements of the player's cell. */
 		class PortalDump final : public Contributor
 		{
 		public:

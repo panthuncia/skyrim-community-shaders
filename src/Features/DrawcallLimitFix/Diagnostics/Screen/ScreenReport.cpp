@@ -152,7 +152,7 @@ namespace DCLF::Screen
 			for (const auto size : a_sizes.earlier)
 				known.emplace_back(size, true);
 			const auto close = [](double a_value, double a_target, double a_tolerance) { return std::abs(a_value - a_target) <= a_tolerance; };
-			// By its bits: the build's fast float model folds isfinite away.
+			// By its bits.
 			const auto finite = [](std::uint32_t a_word) { return (a_word & 0x7F800000u) != 0x7F800000u; };
 			std::vector<Constant> found;
 			for (std::size_t i = 0; i + 1 < a_words.size(); ++i) {

@@ -3,7 +3,7 @@
 #include "RenderGraph/BufferRef.h"
 
 // GPU layout of the grass draw family.
-// GrassCullCS.hlsl, GrassArgsCS.hlsl and RunGrass.hlsl's DCLF_PULLED path mirror these structs byte for byte. Change both together.
+// GrassCullCS.hlsl, GrassArgsCS.hlsl and RunGrass.hlsl mirror these structs byte for byte. Change both together.
 
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"

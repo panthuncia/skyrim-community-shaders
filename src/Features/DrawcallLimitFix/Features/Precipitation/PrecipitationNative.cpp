@@ -554,7 +554,7 @@ namespace DCLF::Features::Precipitation
 		if (!std::exchange(logged, true))
 			logger::info("[DCLF] precipitation: the first precipitation run ({} draws, from the frame ticket)", run->draws.size());
 		const bool drawn = PrecipitationDraws::Submit(std::move(run));
-		// The rain beyond the engine's volume goes over its drops, as D3D11 draws it.
+		// The rain beyond the engine's volume goes over its drops.
 		if (drawn && rainDrawn && frame.rain.enable)
 			RealRainPasses::Get().Draw({ .occlusion = frame.occlusionValid ? frame.occlusion : densest->occlusionProjection, .occlusionSize = kOcclusionMapSize, .cubeSize = densest->cubeSize });
 	}
