@@ -34,7 +34,7 @@ namespace org
 }
 
 /**
-* @brief Graph-backed twins of Buffer.h's wrappers, for features whose GPU work moved onto the render graph.
+* @brief The features' own textures and buffers, as render graph resources.
 *
 * Each twin owns an ORG resource named "Feature::Name". Passes declare Graph(), or Versioned() for a versioned texture.
 * While a D3D11 reader remains, the twin also exports D3D11 views of the same memory, and an exported resource is never aliased.
@@ -325,7 +325,7 @@ namespace GraphResources
 		/** @brief Drops the twin from LiveTextures. A texture enters it in AdoptSlot, once it is whole. */
 		void ForgetTexture() const;
 
-		/** @brief The views' names, as Buffer.h's detail::SetD3DName gives them. */
+		/** @brief The views' names, as detail::SetD3DName in Buffer.h gives them. */
 		void NameViews() const;
 
 		/**
@@ -354,7 +354,7 @@ namespace GraphResources
 	};
 
 	/**
-	* @brief A graph texture, the twin of Buffer.h's Texture2D. The D3D11 description defines it. Usage must be DEFAULT.
+	* @brief A graph 2D texture. The D3D11 description defines it. Usage must be DEFAULT.
 	* A depth texture uses a typeless format such as R24G8_TYPELESS. The image and DSV take the depth format, the SRV the read format.
 	* A depth texture may have up to eight slices; with more than one its SRV and DSV are array views of every slice.
 	*/
@@ -392,7 +392,7 @@ namespace GraphResources
 		D3D11_TEXTURE2D_DESC desc;
 	};
 
-	/** @brief A graph 3D texture, the twin of Buffer.h's Texture3D. As Texture2D, without RTVs (the image is not 2D-array compatible). */
+	/** @brief A graph 3D texture. As Texture2D, without RTVs (the image is not 2D-array compatible). */
 	class Texture3D : public Resource
 	{
 	public:
@@ -416,7 +416,7 @@ namespace GraphResources
 	};
 
 	/**
-	* @brief A graph structured buffer, the twin of Buffer.h's StructuredBuffer. Exported views cover every element.
+	* @brief A graph structured buffer. Exported views cover every element.
 	* A versioned one (Options::versioned, not a transient) has a slot, BufferVersions(), that passes declare. A new element
 	* count is then a new version of the slot (Frame::DeclareBuffer), made off the render thread and adopted at a frame boundary.
 	*/
@@ -445,18 +445,5 @@ namespace GraphResources
 		UINT count = 0;
 		UINT stride = 0;
 		UINT bindFlags = 0;
-	};
-
-	/** @brief A graph buffer, the twin of Buffer.h's raw or typed Buffer. An exported one takes D3D11 views through CreateSRV and CreateUAV. */
-	class Buffer : public Resource
-	{
-	public:
-		Buffer(const D3D11_BUFFER_DESC& a_desc, std::string a_name, Options a_options);
-
-		ID3D11Buffer* D3D11() const { return static_cast<ID3D11Buffer*>(d3d11.get()); }
-
-		/** @brief An exported buffer's D3D11 view; false when not exported or D3D11 refuses the view. */
-		bool CreateSRV(const D3D11_SHADER_RESOURCE_VIEW_DESC& a_desc);
-		bool CreateUAV(const D3D11_UNORDERED_ACCESS_VIEW_DESC& a_desc);
 	};
 }

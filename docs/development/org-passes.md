@@ -328,8 +328,8 @@ A render can repeat a snapshot or skip one. An animation that follows game time 
 
 ### Graph resources
 
-`src/RenderGraph/GraphResources.h` has graph twins of `Buffer.h`'s wrappers: `Texture2D`, `Texture3D`, `StructuredBuffer` and
-`Buffer`. Each owns an ORG resource named `"Feature::Name"`. The client registers it in `registerResources` (`twin.Register(graph)`)
+`src/RenderGraph/GraphResources.h` has the features' own resources, the twins: `Texture2D`, `Texture3D` and `StructuredBuffer`.
+Each owns an ORG resource named `"Feature::Name"`. The client registers it in `registerResources` (`twin.Register(graph)`)
 and passes declare `twin.Graph()`. Every twin states its lifetime:
 
 | `Lifetime`   | Contents                                                      | Aliased              |

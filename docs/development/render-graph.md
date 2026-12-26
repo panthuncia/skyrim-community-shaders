@@ -155,10 +155,10 @@ and never move. A moved object gets another range, with the same bytes. The one 
 
 ## Graph-backed feature resources
 
-`src/RenderGraph/GraphResources.h` has graph twins of `Buffer.h`'s wrappers for ported features: `Texture2D`, `Texture3D`,
-`StructuredBuffer` and `Buffer`. Constant buffers have none: a pass's constants are a `LatchBlock` or push constants.
+`src/RenderGraph/GraphResources.h` has the features' own resources, the twins: `Texture2D`, `Texture3D` and `StructuredBuffer`.
+Constant buffers have none: a pass's constants are a `LatchBlock` or push constants.
 
--   **Graph side.** Each twin owns an ORG resource named as the D3D11 wrapper names its resource, `Feature::Name` (ORG reads the
+-   **Graph side.** Each twin owns an ORG resource named `Feature::Name` (ORG reads the
     `::` as namespaces). The client registers it in `registerResources` (`tex.Register(graph)`), and its passes declare `Graph()`.
 -   **Lifetime.** `Options::lifetime` is `Transient`, `History` or `Persistent`. A transient resource is aliasable: an
     unmaterialized `PixelBuffer` or buffer with `allowAlias`, placed by the graph.
