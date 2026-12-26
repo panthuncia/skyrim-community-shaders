@@ -615,7 +615,7 @@ struct ScreenSpaceGIPasses::Impl
 		a_client.commit = [this, state](const FrameAnchors::Point&) { Commit(*state); };
 		a_client.executed = [this](const FrameAnchors::Point&) {
 			if (const auto key = std::exchange(committedHistory, std::nullopt))
-				history.Written(*key);
+				this->history.Written(*key);
 		};
 		a_client.active = [this] { return frameReady; };
 		logger::info("[ORG] Screen Space GI: a client for the next revision (display {}x{}, render {}x{}, internal textures {}x{}, resolution mode {}, GI {}, specular {}, temporal {}, blur {})",

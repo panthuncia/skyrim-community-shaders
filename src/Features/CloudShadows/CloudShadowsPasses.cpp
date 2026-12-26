@@ -443,7 +443,7 @@ namespace
 			for (std::uint32_t l = 0; l < kLayers; ++l) {
 				handles[l] = a_recording.Index(a_bindings.layers[l]);
 				if (handles[l] >> kHandleBits)
-					CloudShadowsPasses::Fatal(fmt::format("layer {}'s descriptor index {} does not fit LayerOpsCS's 24 bits", l, handles[l]));
+					RenderGraph::Fatal(CloudShadowsPasses::kName, fmt::format("layer {}'s descriptor index {} does not fit LayerOpsCS's 24 bits", l, handles[l]));
 			}
 			LayerOpsBlock block{};
 			PackLayers(handles, block.layers);
