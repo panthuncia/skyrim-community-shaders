@@ -345,7 +345,8 @@ namespace FrameGen
 	void Controller::EngageDLSSG()
 	{
 		auto* sl = Streamline::GetSingleton();
-		if (phase != Phase::kIdle || !sl->IsDLSSGLoaded())
+		// The mode went off for a resize of the swap chain, and stays off until it is done.
+		if (phase != Phase::kIdle || !sl->IsDLSSGLoaded() || ActivePresenter().Surface().resizing)
 			return;
 
 		auto& upscaling = globals::features::upscaling;

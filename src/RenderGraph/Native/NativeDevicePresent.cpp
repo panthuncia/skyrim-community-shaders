@@ -232,6 +232,7 @@ namespace RenderGraph::Engine::Native
 				if (resizesAsked.load(std::memory_order_acquire) != a_request.serial)
 					return;
 				ResizeSwapchain(a_request.count, a_request.width, a_request.height);
+				resizesDone.store(a_request.serial, std::memory_order_release);
 			});
 		}
 
