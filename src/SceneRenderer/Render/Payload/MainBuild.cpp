@@ -393,8 +393,11 @@ namespace SceneRenderer::Draws
 			rows.productDirty.MarkEvery();
 		}
 		++rows.builds;
-		if (rows.material.Size() < tables.materials.size())
-			rows.material.Mutable().resize(tables.materials.size());
+		// New rows are marked whole. A write marks only what differs from the zeros here, and the GPU's new rows hold anything.
+		if (const std::size_t held = rows.material.Size(), slots = tables.materials.size(); held < slots) {
+			rows.material.Mutable().resize(slots);
+			rows.material.MarkRange(held * kMaterialRowParts, (slots - held) * kMaterialRowParts);
+		}
 		// Pipeline rows shrink with the pipeline table, so a slot reused past the cut starts unwritten
 		// and the part's next version can shrink too.
 		if (const auto slots = tables.pipelines.size(); rows.pipeline.Size() > slots) {
@@ -402,8 +405,10 @@ namespace SceneRenderer::Draws
 			rows.pipelines.resize(slots);
 			rows.tablesHashes.resize(std::min(rows.tablesHashes.size(), slots));
 		}
-		if (rows.pipeline.Size() < tables.pipelines.size())
-			rows.pipeline.Mutable().resize(tables.pipelines.size());
+		if (const std::size_t held = rows.pipeline.Size(), slots = tables.pipelines.size(); held < slots) {
+			rows.pipeline.Mutable().resize(slots);
+			rows.pipeline.MarkRange(held, slots - held);
+		}
 		rows.materials.resize(std::max(rows.materials.size(), tables.materials.size()));
 		rows.pipelines.resize(std::max(rows.pipelines.size(), tables.pipelines.size()));
 		if (rows.tablesHashes.size() < tables.pipelines.size())
