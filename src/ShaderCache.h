@@ -178,8 +178,6 @@ namespace SIE
 
 		/** @brief Returns a unique hash identifying this shader class, type, and descriptor combo. */
 		size_t GetId() const;
-		/** @brief Returns the id GetId() would give a task for this shader class, type, and descriptor. */
-		static size_t MakeId(ShaderClass a_shaderClass, RE::BSShader::Type a_type, uint32_t a_descriptor);
 		/** @brief Returns a human-readable string describing this task (shader file, class, defines). */
 		std::string GetString() const;
 
@@ -264,12 +262,11 @@ namespace SIE
 			completionTime.store(0, std::memory_order_relaxed);
 		}
 
-		/** @brief A compile job's work, taken when the job starts: a queued permutation-matrix task, or -- only once the matrix is
-		 *  empty -- a queued aux closure. None when nothing is queued. The matrix always wins over aux, preserving LPT priority
-		 *  ordering. Under compilationMutex. */
+		/** @brief A compile job's work, taken when the job starts: a queued direct job, or else the
+		 *  permutation-matrix task of the highest priority. None when nothing is queued. Under compilationMutex. */
 		std::optional<std::variant<ShaderCompilationTask, std::function<void()>>> TakeNextLocked();
 		/** @brief Under compilationMutex: how much is queued for compile jobs to take. */
-		size_t QueuedWorkLocked() const { return directTasks.size() + availableTasks.size() + demandedTasks.size() + pendingAuxTasks.size(); }
+		size_t QueuedWorkLocked() const { return directTasks.size() + availableTasks.size() + demandedTasks.size(); }
 		/** @brief Queues a job the compile jobs take before the matrix (ShaderCache::RunCompileJob). */
 		void EnqueueDirect(std::function<void()> work);
 		/** @brief Enqueues a task for compilation. */
@@ -279,10 +276,6 @@ namespace SIE
 		/** @brief A compile job ended, or was dropped before it started (a_started false): frees its slot and dispatches what the
 		 *  slot lets run. */
 		void ReleaseDispatchSlot(bool a_started);
-		/** @brief Queues a compile closure that isn't a ShaderCompilationTask (currently:
-		 *  standalone shader compiles from EnqueueStandaloneShaderCompile)
-		 *  to share the same dispatchedTasksInFlight budget as the main permutation matrix. Dispatches a job for it. */
-		void EnqueueAux(std::function<void()> work);
 		/** @brief Resets all task queues and counters for a fresh compilation pass. */
 		void Clear();
 		/** @brief Formats a millisecond duration into a human-readable time string. */
@@ -346,7 +339,6 @@ namespace SIE
 		std::set<ShaderCompilationTask, TaskPriorityLess> demandedTasks;
 		std::set<ShaderCompilationTask, TaskPriorityLess> tasksInProgress;
 		std::set<ShaderCompilationTask, TaskPriorityLess> processedTasks;  // completed or failed
-		std::deque<std::function<void()>> pendingAuxTasks;                 // see EnqueueAux/TakeNextLocked
 		std::deque<std::function<void()>> directTasks;                     // see EnqueueDirect
 	};
 
@@ -545,58 +537,6 @@ namespace SIE
 		RE::BSGraphics::ComputeShader* GetComputeShader(const RE::BSShader& shader,
 			uint32_t descriptor);
 
-		/// Callback fired once a standalone compute shader finishes compiling or
-		/// loads from disk. Runs on a compilation-pool worker thread; the pointer
-		/// is null on failure (never throws). The caller owns thread-safe storage.
-		/// A non-null pointer is one owned reference: the callback must either
-		/// take ownership (e.g. winrt::com_ptr::attach) or Release() it.
-		using ComputeShaderReadyCallback = std::function<void(ID3D11ComputeShader*)>;
-
-		/// Shader class selector for the standalone (non-BSShader) async compile path.
-		enum class StandaloneShaderClass
-		{
-			Vertex,
-			Pixel,
-			Compute
-		};
-
-		/// Same contract as ComputeShaderReadyCallback, but for any shader class;
-		/// the pointer is the matching ID3D11VertexShader / ID3D11PixelShader /
-		/// ID3D11ComputeShader interface.
-		using StandaloneShaderReadyCallback = std::function<void(ID3D11DeviceChild*)>;
-
-		/// @brief Compile (or load from the persistent shader store) a standalone vertex/pixel/compute
-		///        shader on the shared compilation pool, off the calling thread.
-		/// @param sourcePath  HLSL source path under Data/Shaders (e.g.
-		///                    Data\\Shaders\\PostProcessing\\Vignette\\vignette.ps.hlsl).
-		/// @param entryPoint  HLSL entry function name.
-		/// @param defines     Preprocessor macro name/value pairs; the caller must
-		///                    keep each string alive until the callback fires
-		///                    (string literals satisfy this).
-		/// @param shaderClass Which shader stage to compile for.
-		/// @param onReady     Invoked exactly once when the shader is ready.
-		void EnqueueStandaloneShaderCompile(
-			std::wstring sourcePath,
-			std::string entryPoint,
-			std::vector<std::pair<const char*, const char*>> defines,
-			StandaloneShaderClass shaderClass,
-			StandaloneShaderReadyCallback onReady);
-
-		/// @brief Compile (or load from the persistent shader store) a standalone compute shader
-		///        through Util::CompileShader on the shared compilation pool, off the calling thread.
-		/// @param sourcePath  HLSL source path under Data/Shaders (e.g.
-		///                    Data\\Shaders\\PostProcessing\\DoF\\dof.cs.hlsl).
-		/// @param entryPoint  HLSL entry function name.
-		/// @param defines     Preprocessor macro name/value pairs; the caller must
-		///                    keep each string alive until the callback fires
-		///                    (string literals satisfy this).
-		/// @param onReady     Invoked exactly once when the shader is ready.
-		void EnqueueComputeShaderCompile(
-			std::wstring sourcePath,
-			std::string entryPoint,
-			std::vector<std::pair<const char*, const char*>> defines,
-			ComputeShaderReadyCallback onReady);
-
 		/// @brief Source files may have changed, so the next builds must read them again.
 		///        A feature calls this before it recompiles its own shaders.
 		void ReloadShaderSources();
@@ -637,8 +577,6 @@ namespace SIE
 		 */
 		uint64_t GetCurrentFailedCount();
 		uint64_t GetTotalTasks();
-		/** @brief Standalone compiles queued or running, which IsCompiling() does not count. */
-		uint32_t GetStandalonePending() const { return standalonePending.load(std::memory_order_relaxed); }
 		uint64_t GetDiskHitTasks();
 		void IncCacheHitTasks();
 		/** @brief Where the shader store lives and how much it holds. */
@@ -652,8 +590,6 @@ namespace SIE
 		/** @brief Measures the shader store on disk. This walks its folder, so call it away from the frame. */
 		ShaderStoreUsage GetShaderStoreUsage();
 		void ToggleErrorMessages();
-		void DisableShaderBlocking();
-		void IterateShaderBlock(bool a_forward = true);
 		bool IsHideErrors();
 
 		// Overlay stats
@@ -691,7 +627,6 @@ namespace SIE
 		/** @brief Switches compilation mode, dropping unstarted precompiles when entering background mode, and wakes the dispatcher. */
 		void SetBackgroundCompilation(bool value);
 		std::atomic_bool backgroundCompilation{ false };
-		std::atomic<uint32_t> standalonePending{ 0 };  ///< EnqueueStandaloneShaderCompile calls whose callback has not returned.
 		bool menuLoaded = false;
 
 		enum class LightingShaderTechniques
@@ -912,39 +847,6 @@ namespace SIE
 			OpaqueEffect = 1 << 29,
 			TruePbr = 1 << 30,
 		};
-
-		// Shader blocking data for developer mode
-		int blockedKeyIndex = -1;  // index in shaderMap; negative value indicates disabled
-		std::string blockedKey = "";
-		std::vector<uint32_t> blockedIDs;  // more than one descriptor could be blocked based on shader hash
-
-		// Active shader tracking for developer mode
-		struct ActiveShaderInfo
-		{
-			std::string key;
-			RE::BSShader::Type shaderType;
-			ShaderClass shaderClass;
-			uint32_t descriptor;
-			uint32_t drawCalls = 0;
-			bool isActive = false;  // Used in current/recent frames
-			std::chrono::steady_clock::time_point lastUsed;
-
-			bool operator<(const ActiveShaderInfo& other) const
-			{
-				return key < other.key;
-			}
-		};
-
-		ankerl::unordered_dense::map<std::string, ActiveShaderInfo> activeShaders;
-		/// Shader key per task id, so TrackActiveShader builds each key once. The key embeds feature defines, so it is reset when they may change.
-		ankerl::unordered_dense::map<size_t, std::string> activeShaderKeys;
-		mutable std::mutex activeShadersMutex;
-
-		void TrackActiveShader(ShaderClass shaderClass, const RE::BSShader& shader, uint32_t descriptor);
-		/** @brief Drops cached keys and tracked shaders; call when feature defines may change (cache clear, feature toggle). */
-		void ResetActiveShaderTracking();
-		void ResetFrameShaderTracking();
-		std::vector<ActiveShaderInfo> GetActiveShaders() const;
 
 	private:
 		struct hlslRecord

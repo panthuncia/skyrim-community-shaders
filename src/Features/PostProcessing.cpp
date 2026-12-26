@@ -610,8 +610,7 @@ void PostProcessing::UpdateVanillaEffects(bool active)
 	};
 
 	skipVanillaDoF = replaces(FeaturePipelineIndex::DoF);
-	skipVanillaBloom = globals::state->enablePShaders && globals::state->ShaderEnabled(RE::BSShader::Type::ImageSpace) &&
-	                   (replaces(FeaturePipelineIndex::PhysicalGlare) || replaces(FeaturePipelineIndex::CODBloom));
+	skipVanillaBloom = replaces(FeaturePipelineIndex::PhysicalGlare) || replaces(FeaturePipelineIndex::CODBloom);
 	// A settings change writes the vanilla lens flare's INI value: game state, written on the game thread when the choice changes.
 	const bool replaceLensFlare = replaces(FeaturePipelineIndex::LensFlare);
 	if (std::exchange(lensFlareReplaced, replaceLensFlare) != replaceLensFlare)

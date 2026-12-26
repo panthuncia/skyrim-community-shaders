@@ -18,10 +18,8 @@ public:
 	static void RenderCompilerSection();
 	/** @brief Log level, shader defines, and the log and ini dump buttons. */
 	static void RenderLoggingSection();
-	/** @brief Shader replacement toggles and the shader blocking switch. */
+	/** @brief The texture viewer. */
 	static void RenderShaderDebugSection();
-	/** @brief The shaders used in recent frames, with the blocked shader's details; a row click blocks that shader. */
-	static void RenderActiveShadersSection();
 	/** @brief Developer mode, file watcher, compiler flags, the content store and build statistics. */
 	static void RenderDeveloperSection();
 	/** @brief The simulation: with the lane or without it, from the next start, and the lane's rate. */

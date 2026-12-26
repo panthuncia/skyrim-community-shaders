@@ -234,8 +234,6 @@ public:
 	bool settingToggleKey = false;
 	bool settingSkipCompilationKey = false;
 	bool settingOverlayToggleKey = false;
-	bool settingShaderBlockPrevKey = false;  // Debug: capture shader block prev key
-	bool settingShaderBlockNextKey = false;  // Debug: capture shader block next key
 	bool settingCSEditorToggleKey = false;   // CS Editor toggle key
 	bool settingScreenshotKey = false;       // Screenshot capture key
 	bool settingEffects11ToggleKey = false;  // Effects 11 toggle key
@@ -473,14 +471,11 @@ public:
 		std::vector<InputCombo> ToggleKey = { InputCombo::Keyboard(VK_END) };
 		std::vector<InputCombo> SkipCompilationKey = { InputCombo::Keyboard(VK_ESCAPE) };
 		std::vector<InputCombo> OverlayToggleKey = { InputCombo::Keyboard(VK_F10) };                                         // Global overlay toggle key for all overlays
-		std::vector<InputCombo> ShaderBlockPrevKey = { InputCombo::Keyboard(VK_PRIOR) };                                     // Debug: cycle backward through shaders (PageUp)
-		std::vector<InputCombo> ShaderBlockNextKey = { InputCombo::Keyboard(VK_NEXT) };                                      // Debug: cycle forward through shaders (PageDown)
 		std::vector<InputCombo> CSEditorToggleKey = { InputCombo::Keyboard(VK_SHIFT), InputCombo::Keyboard(VK_END) };        // CS Editor toggle key
 		std::vector<InputCombo> ScreenshotKey = { InputCombo::Keyboard(VK_SNAPSHOT) };                                       // Screenshot capture key
 		std::vector<InputCombo> Effects11ToggleKey = { InputCombo::Keyboard(VK_SHIFT), InputCombo::Keyboard(VK_MULTIPLY) };  // Effects 11 toggle key
 		std::vector<InputCombo> Effects11EditorKey = { InputCombo::Keyboard(VK_SHIFT), InputCombo::Keyboard(VK_RETURN) };    // Effects 11 editor key
 		std::vector<InputCombo> DclfCaptureKey = { InputCombo::Keyboard(VK_SHIFT), InputCombo::Keyboard(VK_F10) };           // diagnostic capture key
-		bool EnableShaderBlocking = false;                                                                                   // Enable shader blocking hotkeys for debugging
 		bool FirstTimeSetupCompleted = false;                                                                                // Track if first-time setup has been completed
 		bool SkipClearCacheConfirmation = false;                                                                             // Skip confirmation dialog when clearing shader cache
 		bool ShowPerformanceOverlay = false;                                                                                 // Performance overlay window shown

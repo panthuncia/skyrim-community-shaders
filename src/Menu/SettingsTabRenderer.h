@@ -26,8 +26,6 @@ public:
 		bool& settingToggleKey;          /**< @brief True while capturing a new menu toggle key. */
 		bool& settingSkipCompilationKey; /**< @brief True while capturing a new skip-compilation key. */
 		bool& settingOverlayToggleKey;   /**< @brief True while capturing a new overlay toggle key. */
-		bool& settingShaderBlockPrevKey; /**< @brief True while capturing a new shader-block-previous key. */
-		bool& settingShaderBlockNextKey; /**< @brief True while capturing a new shader-block-next key. */
 		bool& settingCSEditorToggleKey;  /**< @brief True while capturing a new CS Editor toggle key. */
 		bool& settingScreenshotKey;      /**< @brief True while capturing a new screenshot key. */
 		bool& settingEffects11ToggleKey; /**< @brief True while capturing a new Effects 11 toggle key. */

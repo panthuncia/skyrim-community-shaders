@@ -142,7 +142,7 @@ namespace GoToIndex
 			}
 		}
 
-		/// The Settings page's own labels (Use Custom Shaders, Toggle Key, ...), from each renderer's search index.
+		/// The Settings page's own labels (Enable Disk Cache, Toggle Key, ...), from each renderer's search index.
 		void AddSettingsPageLabels(std::vector<Entry>& out)
 		{
 			const std::string settings = T("menu.features.settings", "Settings");
