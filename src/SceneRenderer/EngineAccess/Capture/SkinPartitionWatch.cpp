@@ -7,6 +7,7 @@
 #include "SceneRenderer/EngineAccess/HookSites.h"
 #include "SceneRenderer/EngineAccess/LiveReads.h"
 #include "SceneRenderer/EngineAccess/SkinMesh.h"
+#include "Snapshot/Holders.h"
 
 #include <ankerl/unordered_dense.h>
 
@@ -37,7 +38,7 @@ namespace SceneRenderer::SkinPartitionWatch
 		/** @brief A geometry the sampling job named, held for the main thread's check, and the partition its plan holds. */
 		struct Holder
 		{
-			RE::NiPointer<RE::BSGeometry> geometry;
+			RE::NiPointer<RE::BSGeometry> geometry;  // holder: DCLF.SkinPartitionWatch.Holders
 			const void* planned = nullptr;
 		};
 		std::mutex holderLock;
@@ -45,6 +46,31 @@ namespace SceneRenderer::SkinPartitionWatch
 		// Main thread only: the partition each geometry was last captured again with. Emptied when no copy is watched.
 		ankerl::unordered_dense::map<const void*, const void*> recaptured;
 		std::atomic<std::uint64_t> holdersCaptured{ 0 };
+
+		std::vector<Holder> TakeHolders()
+		{
+			std::vector<Holder> taken;
+			std::lock_guard lock(holderLock);
+			taken.swap(holders);
+			return taken;
+		}
+
+		// The last reference to a geometry goes back through the engine lane, as every other DCLF reference does.
+		void Release(std::vector<Holder>&& a_holders)
+		{
+			for (auto& holder : a_holders)
+				EngineReleases::Push(RE::NiPointer<RE::NiRefObject>(std::move(holder.geometry)));
+		}
+
+		namespace H = ::Snapshot::Holders;
+		[[maybe_unused]] const bool g_holders = H::Register({ .name = "DCLF.SkinPartitionWatch.Holders",
+			.bound = H::Bound::World,
+			.side = H::Side::Any,
+			.count = [] { std::lock_guard lock(holderLock); return H::Count{ .items = holders.size() }; },
+			.holds = "a geometry whose skin partition the main thread's next check reads",
+			.end = [] { Release(TakeHolders()); } });
+		// A sampling job still under way at the world's end can name one more, and no frame checks it then.
+		[[maybe_unused]] const bool g_outOfWorldDrain = H::AddOutOfWorldDrain(H::Side::Game, [] { Release(TakeHolders()); });
 
 		void Publish() { watchedCount.store(static_cast<std::uint32_t>(watched.size()), std::memory_order_relaxed); }
 
@@ -151,11 +177,7 @@ namespace SceneRenderer::SkinPartitionWatch
 	{
 		if (!::FrameAnchors::IsMainThread())
 			return;
-		std::vector<Holder> taken;
-		{
-			std::lock_guard lock(holderLock);
-			taken.swap(holders);
-		}
+		auto taken = TakeHolders();
 		if (!Any())
 			recaptured.clear();
 		if (taken.empty())
@@ -182,9 +204,7 @@ namespace SceneRenderer::SkinPartitionWatch
 				logger::info("[DCLF] skin partition of {} replaced outside the engine's writers ({:p} -> {:p}): captured again",
 					geometry->name.c_str(), holder.planned, now);
 		}
-		// The last reference to a geometry goes back through the engine lane, as every other DCLF reference does.
-		for (auto& holder : taken)
-			EngineReleases::Push(RE::NiPointer<RE::NiRefObject>(std::move(holder.geometry)));
+		Release(std::move(taken));
 	}
 
 	void Captured(const void* a_partition)
