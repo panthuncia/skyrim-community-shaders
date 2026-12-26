@@ -226,7 +226,7 @@ namespace DCLF::Features::Portals::History
 				world.translate = { view.eye[0], view.eye[1], view.eye[2] };
 				world.scale = 1.0f;
 				ShadowCameras::FrustumPlanes(view.frustum, world, drawn);
-				// The words the frame's upload carried: the drawn camera's walk in native, else the context's. The context's are the game
+				// The words the frame's upload carried: the drawn camera's walk, else the context's. The context's are the game
 				// camera's walk, the replay a drawn walk is checked against.
 				const std::span<const std::uint32_t> game(context->second->programs);
 				const std::span<const std::uint32_t> words = view.drawn ? std::span<const std::uint32_t>(view.drawn->words) : game;
@@ -374,7 +374,7 @@ namespace DCLF::Features::Portals::History
 				"DCLF capture {}: the dump's {} roots tested against each render frame's programs (the context its upload took) and its drawn camera.\n"
 				"A root counts in a frame when its scene record's bound meets the drawn camera's frustum. The test is PortalPrograms.hlsli's on the CPU\n"
 				"(PortalModel::Visible) with the root's program and node flags from the judge; bounds are the judge's, so a moving root's are its own then.\n"
-				"The frame's programs are native's walk at the drawn camera (views.csv's drawn_walk), else the context's, the game camera's walk.\n"
+				"The frame's programs are the walk at the drawn camera (views.csv's drawn_walk), else the context's, the game camera's walk.\n"
 				"view plane N: the programs' view planes missed it while the drawn camera saw it, which needs programs walked at another camera.\n"
 				"Plane 0 is the near plane, 1 the far, 2 to 5 the sides. not reached: its room's program was not reached by the walk. program: a portal\n"
 				"or occluder test rejected it (op N: roots.txt's program's records in portals.txt). A root in another room is culled by its portals\n"
@@ -449,7 +449,7 @@ namespace DCLF::Features::Portals::History
 			auto it = std::back_inserter(out);
 			for (const auto& l : a_r.lights) {
 				// The flags: what a reader looks for. STALE: a kept strict light's engine rooms are not its walk's (Light Limit Fix gates it by
-				// the engine's). PLACE-DIFFERS: native's placement left rooms that are not the walk's. NOT-HOLDING: no engine room holds it.
+				// the engine's). PLACE-DIFFERS: CS's placement left rooms that are not the walk's. NOT-HOLDING: no engine room holds it.
 				std::string flags;
 				const bool walked = l.walk == PortalViews::kLightWalked || l.walk == PortalViews::kLightBounds;
 				const auto engine = Sorted(l.engine), walk = Sorted(l.walked);
@@ -570,8 +570,8 @@ namespace DCLF::Features::Portals::History
 			"graph.txt         the graph's rooms (bound, multibound, cull mode, portals, occluders, lights, children outside the bound),\n"
 			"                  portals with their rooms and shared nodes, DCLF's indexes against the graph's lists, bound changes in the\n"
 			"                  window, and the session's timeline (when the graph, its rooms and portals, and each shadow light came).\n"
-			"lights.csv        every shadow light candidate of every selection (native: its game half): verdict and why, DCLF's walk, the\n"
-			"                  engine's rooms before and after native placed it again, the rooms holding it, slot and mask index. flags:\n"
+			"lights.csv        every shadow light candidate of every selection (game half): verdict and why, DCLF's walk, the\n"
+			"                  engine's rooms before and after CS placed it again, the rooms holding it, slot and mask index. flags:\n"
 			"                  ENGINE-DIFFERS the engine's rooms at the selection are not the walk's; STALE a kept light keeps rooms that\n"
 			"                  are not the walk's after the frame's placement; PLACE-DIFFERS the placement's are not the walk's; NOT-HOLDING\n"
 			"                  no engine room holds the light.\n"

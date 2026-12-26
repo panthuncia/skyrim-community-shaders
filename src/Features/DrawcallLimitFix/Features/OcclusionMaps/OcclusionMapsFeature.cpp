@@ -43,7 +43,7 @@ namespace DCLF::Features::OcclusionMaps
 
 		/**
 		 * @brief The maps' contributions. The sky map exists while Skylighting is loaded, the mask always.
-		 * Both draw from the precipitation accumulator's camera. The mask uses Skylighting's occluder rule when it is loaded.
+		 * The mask uses Skylighting's occluder rule when it is loaded.
 		 */
 		void RegisterMaps(Api::InstallContext& a_context)
 		{
@@ -70,7 +70,7 @@ namespace DCLF::Features::OcclusionMaps
 
 		void Install(Api::InstallContext& a_context)
 		{
-			// DCLF draws both maps from its own tables on the GPU, and the engine no longer culls or registers the scene for them.
+			// DCLF draws both maps from its own tables on the GPU, and the engine does not cull or register the scene for them.
 			RegisterMaps(a_context);
 			RegisterReport(a_context);
 		}

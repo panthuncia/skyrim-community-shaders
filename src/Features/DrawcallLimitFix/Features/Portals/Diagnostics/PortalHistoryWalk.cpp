@@ -124,7 +124,7 @@ namespace DCLF
 		std::string out = fmt::format("[graph {} of cell {:08X} at scene frame {}: {}]\n", a_graph, At<std::uint32_t>(a_graph, kGraphCell), frame.sceneFrame, a_why);
 		out += fmt::format("rooms {}, graph portals {}, graph occluders {}, always-render children {}; DCLF's graph version {}, shared nodes {}, engine walk {}\n", roomCount,
 			ListCount(a_graph, kGraphPortals), ListCount(a_graph, kGraphOccluders), alwaysRenderArray.size(), graphVersion, sharedNodes.size(),
-			Features::Portals::EngineWalkKept() ? "kept" : "skipped (native: rooms' and multibounds' world bounds are not refreshed by it)");
+			Features::Portals::EngineWalkKept() ? "kept" : "skipped (rooms' and multibounds' world bounds are not refreshed by it)");
 		// The rooms: bound, multibound, cull mode, lists, lights, and the children the bound leaves out.
 		for (std::uint32_t i = 0; i < roomCount; ++i) {
 			const void* room = graphRooms[i];

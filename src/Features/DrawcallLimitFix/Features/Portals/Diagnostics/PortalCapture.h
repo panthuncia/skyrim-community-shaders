@@ -1,7 +1,7 @@
 #pragma once
 
 // The diagnostic capture's portals.txt. The capture asks for one portal dump when its window starts. The next Build with a
-// portal graph with rooms takes it, whatever CS_DCLF_PORTAL_DUMP is set to, and the first full judge after that Build adds the
+// portal graph takes it, whatever CS_DCLF_PORTAL_DUMP is set to, and the first full judge after that Build adds the
 // roots: a line per root, as CS_DCLF_PORTAL_DUMP=2 logs, and the sample with chains and the engine's cull path. The lines stay
 // here until the capture takes them. None go to the log, unless the switch's own dump falls on the same Build.
 // The room placement ring (Diagnostics/RoomPlacementTrace.cpp) keeps the last placements in interiors with rooms, copied in

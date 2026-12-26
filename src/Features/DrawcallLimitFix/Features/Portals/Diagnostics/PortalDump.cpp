@@ -285,7 +285,7 @@ namespace DCLF
 		Note(
 			"graph {}: {} rooms, {} graph portals, {} graph occluders; eye ({:.1f} {:.1f} {:.1f}), forward ({:.3f} {:.3f} {:.3f}), near {:.2f}, near point "
 			"({:.1f} {:.1f} {:.1f}); view mask {:#x}; engine walk {}. This is the engine walk (the game camera's view); the render programs come from a "
-			"walk at the same eye with no view test",
+			"walk of the graph copy at the drawn camera, with its eye and view planes",
 			graph, roomList.size(), ListCount(graph, kGraphPortals), ListCount(graph, kGraphOccluders), camera.eye.x, camera.eye.y, camera.eye.z, forward(0), forward(1),
 			forward(2), a_near, a_nearPoint.x, a_nearPoint.y, a_nearPoint.z, camera.view.mask, Features::Portals::EngineWalkKept() ? "kept" : "skipped");
 	}
