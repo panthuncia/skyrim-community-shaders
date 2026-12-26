@@ -301,12 +301,10 @@ void RenderGraphRuntime::MakeGraphHost(std::unique_ptr<Impl>& state)
 		});
 		// The frame-wait timeline, made before any build because packets bind it. DCLF's frame values need it.
 		auto timeline = std::make_shared<rhi::TimelinePtr>();
-		if ((*state->device)->CreateTimeline(*timeline, 0, "CS frame values") == rhi::Result::Ok && *timeline) {
-			state->frameWaitTimeline = timeline;
-			state->host->SetFrameWaitTimeline(std::move(timeline));
-		} else {
-			logger::warn("[ORG] The frame-wait timeline could not be created: per-frame values have no GPU wait");
-		}
+		if ((*state->device)->CreateTimeline(*timeline, 0, "CS frame values") != rhi::Result::Ok || !*timeline)
+			CouldNotStart("the frame-wait timeline could not be created");
+		state->frameWaitTimeline = timeline;
+		state->host->SetFrameWaitTimeline(std::move(timeline));
 	} catch (const std::exception& e) {
 		CouldNotStart(std::string("graph host creation failed: ") + e.what());
 	}
@@ -464,9 +462,8 @@ void RenderGraphRuntime::StartShaderCompiler()
 		sourcesGeneration = current;
 		Util::BeginShaderStoreGeneration();
 	});
-	logger::info("[ORG] Runtime SPIR-V compilation {}", impl->shaderCompiler->Available() ? "available" : "unavailable (no dxcompiler.dll beside CS's runtime DLLs)");
 	if (!impl->shaderCompiler->Available())
-		impl->shaderCompiler.reset();
+		CouldNotStart(fmt::format("dxcompiler.dll could not be loaded from {}", compilerDirectory.string()));
 }
 #endif
 

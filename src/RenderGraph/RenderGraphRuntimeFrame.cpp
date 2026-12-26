@@ -3,6 +3,7 @@
 // volk must precede every Vulkan header in this translation unit.
 #include <rhi_interop_vulkan.h>
 
+#include "RenderGraph/DeviceFeatures.h"
 #include "RenderGraph/Frame/RevisionRecordings.h"
 #include "RenderGraphRuntimeInternal.h"
 #include "ScheduleWindow.h"
@@ -259,23 +260,18 @@ void RenderGraphRuntime::SealPresented()
 		if (!released->empty())
 			ReleaseAfterGpu(std::move(released));
 	}
+	// DCLF's payload, view batches and frame values are built on the uploader's own queue. Without one it cannot draw, and nothing
+	// else draws the world. The host has its uploader once it built a graph.
+	static bool s_uploadsChecked = false;
+	if (impl && impl->host && !s_uploadsChecked)
+		if (const auto uploads = impl->host->RetainUploads()) {
+			s_uploadsChecked = true;
+			if (!uploads->HasDedicatedStreamingQueue())
+				RenderGraph::DeviceCreationFailed(Describe().name, "it has no queue of its own for uploads");
+		}
 	// Logs the host's runs in flight every 600 presents, so a run that never retires shows early.
 	if (impl && impl->host) {
 		static std::uint64_t s_presents = 0;
-		// Once: what DCLF's frame values need (FrameValues::Available), the frame-wait timeline and a streaming queue of the uploader's own.
-		if (s_presents == 0) {
-			const auto uploads = impl->host->RetainUploads();
-			const bool dedicated = uploads && uploads->HasDedicatedStreamingQueue();
-			logger::info("[ORG native] frame values: frame-wait timeline {}, the uploader's own streaming queue {}", impl->frameWaitTimeline != nullptr, dedicated);
-			// DCLF's payload, view batches and frame values are built on the uploader's own queue. Without one DCLF never draws, and
-			// nothing else draws the world.
-			if (!dedicated || !impl->frameWaitTimeline) {
-				logger::error(
-					"[ORG native] the uploader has no queue of its own or there is no frame-wait timeline: Drawcall Limit Fix cannot draw, "
-					"so the world stays empty. The device's queue families are in the CreateVulkanDevice lines above");
-				RenderGraph::Frame::Driver::RaiseViolationWarning("no upload queue for Drawcall Limit Fix");
-			}
-		}
 		if (++s_presents % 600 == 0) {
 			logger::info("[ORG native] host state after {} presents: {}", s_presents, impl->host->DescribeAsyncState());
 			const auto logs = org::capture::Statistics();
