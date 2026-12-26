@@ -99,7 +99,7 @@ public:
 		ID3D11Resource* a_hudlessColor,
 		uint32_t a_renderWidth, uint32_t a_renderHeight,
 		uint32_t a_outputWidth, uint32_t a_outputHeight,
-		float a_jitterX, float a_jitterY, bool a_depthCopy);
+		float a_jitterX, float a_jitterY);
 
 	[[nodiscard]] bool SetFSRFrameGen(bool a_enable, bool a_hdr,
 		bool a_debugView = false, bool a_debugTearLines = false, bool a_debugPacingLines = false,
@@ -178,11 +178,11 @@ public:
 	[[nodiscard]] bool IsFSRFGPresentOwner() const;
 
 	/**
-	 * @brief Tags DLSS-G's inputs for the frame, which the UI stage's inputs pass hands on. a_depthCopy names kMAIN_COPY's depth.
+	 * @brief Tags DLSS-G's inputs for the frame, which the UI stage's inputs pass hands on.
 	 */
 	void TagDLSSGResources(ID3D11Resource* a_depth, ID3D11Resource* a_motionVectors,
 		ID3D11Resource* a_hudlessColor, uint32_t a_renderWidth, uint32_t a_renderHeight,
-		uint32_t a_displayWidth, uint32_t a_displayHeight, float a_jitterX, float a_jitterY, bool a_depthCopy);
+		uint32_t a_displayWidth, uint32_t a_displayHeight, float a_jitterX, float a_jitterY);
 
 	void ClearDLSSGTags();
 	[[nodiscard]] bool EnsureDLSSGPresentTag();
