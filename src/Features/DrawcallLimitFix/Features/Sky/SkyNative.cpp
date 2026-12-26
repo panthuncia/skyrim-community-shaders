@@ -338,6 +338,13 @@ namespace DCLF::Features::Sky::Native
 			return log;
 		}
 
+		/** @brief Sky objects that cannot be drawn, each logged once by view and technique. */
+		Family::RefusalLog& Refused()
+		{
+			static Family::RefusalLog log("[DCLF] sky: a sky object is not drawn");
+			return log;
+		}
+
 		std::uint64_t s_builds = 0;  // render thread: one per batch, cloud group, sun or face build
 
 		/** @brief What every pass of a batch or cloud group reads alike: the camera and the engine globals, at the call. */
@@ -753,19 +760,22 @@ namespace DCLF::Features::Sky::Native
 		}
 
 		/**
-		 * @brief Takes a pass's result for the draw it built last: a draw whose program still builds or whose texture still streams in
-		 * is dropped and the rest of the batch is drawn; a_why then says why the last one was dropped. False when it failed.
+		 * @brief Takes a pass's result for the draw it built last. A draw that was not built is dropped, and the rest of the batch is
+		 * drawn. a_leftOut then says why the last one that waits for its program or a texture was dropped. One that cannot be drawn is
+		 * only reported, because no later frame has it either.
 		 */
-		bool Take(PassResult a_result, std::vector<Draw>& a_draws, View a_view, std::uint32_t a_technique, std::string& a_why)
+		void Take(PassResult a_result, std::vector<Draw>& a_draws, View a_view, std::uint32_t a_technique, std::string&& a_why, std::string& a_leftOut)
 		{
-			if (a_result == PassResult::LeftOut) {
-				a_draws.pop_back();
-				const char* view = a_view == View::Main ? "main" : a_view == View::Face ? "face" :
-				                                               a_view == View::Glare    ? "glare" :
-				                                                                          "sun";
-				LeftOut().Report(std::format("a {} draw of technique {}", view, a_technique), a_why);
+			if (a_result == PassResult::Drawn)
+				return;
+			a_draws.pop_back();
+			const auto what = std::format("a {} draw of technique {}", a_view == View::Main ? "main" : "face", a_technique);
+			if (a_result == PassResult::Failed) {
+				Refused().Report(what, a_why);
+				return;
 			}
-			return a_result != PassResult::Failed;
+			LeftOut().Report(what, a_why);
+			a_leftOut = std::move(a_why);
 		}
 	}
 
@@ -1355,7 +1365,8 @@ namespace DCLF::Features::Sky::Native
 			if (const auto* billboard = root->BillboardAt(a_object.billboard)) {
 				facts.world = TurnedWorld(*billboard, a_object.relative, a_camera);
 				facts.previousWorld = facts.world;
-			} else if (a_frame.anchored) {
+			}
+			if (a_frame.anchored) {
 				// As BuildPass: the object's place relative to the snapshot's camera, around this render's eye and the previous one.
 				const auto rel = facts.world.translate - a_frame.snapshotEye;
 				facts.world.translate = a_frame.posAdjust + rel;
@@ -1513,9 +1524,10 @@ namespace DCLF::Features::Sky::Native
 		/**
 		 * @brief The draws of the sky root's passes in draw order: the batch as RenderBatches walks the engine's registrations, then
 		 * geometry group 13 as RenderPersistentPassList walks it: the sky-object effects, then the cloud layers, starting from
-		 * a_groupModes. A face's render flags (0x108) keep the cull mode.
+		 * a_groupModes. A face's render flags (0x108) keep the cull mode. An object that cannot be drawn leaves the rest of the sky drawn.
+		 * a_why says why the last draw that waits for something was left out.
 		 */
-		bool DrawRootPasses(const Frame& a_frame, const std::vector<FacePass>& a_batch, const std::vector<const RootObject*>& a_effects,
+		void DrawRootPasses(const Frame& a_frame, const std::vector<FacePass>& a_batch, const std::vector<const RootObject*>& a_effects,
 			const std::vector<FacePass>& a_clouds, View a_view, Modes a_modes, Modes a_groupModes, const Viewer& a_camera, std::vector<Draw>& a_draws,
 			Family::Owners& a_owners, std::string& a_why)
 		{
@@ -1540,8 +1552,9 @@ namespace DCLF::Features::Sky::Native
 				// SetupGeometry: the sun and the moons blend additively.
 				if (object.type == 0 || object.type == 6)
 					modes.blend = 2;
-				if (!Take(BuildPass(a_frame, object, technique, modes, nullptr, a_draws.emplace_back(), a_owners, a_why), a_draws, a_view, technique, a_why))
-					return false;
+				std::string why;
+				const auto result = BuildPass(a_frame, object, technique, modes, nullptr, a_draws.emplace_back(), a_owners, why);
+				Take(result, a_draws, a_view, technique, std::move(why), a_why);
 			}
 			// The effects' states carry from pass to pass. The clouds' techniques set every state the effects change.
 			modes = a_groupModes;
@@ -1551,7 +1564,6 @@ namespace DCLF::Features::Sky::Native
 					continue;
 				}
 				EffectModes(*object->effect, a_view == View::Face, modes);
-				// A refused effect leaves the rest of the sky drawn. One left out says why the batch lacks it, as Take does.
 				std::string why;
 				const auto result = BuildEffect(a_frame, *object, modes, a_camera, a_draws.emplace_back(), a_owners, why);
 				if (result == PassResult::LeftOut) {
@@ -1585,10 +1597,10 @@ namespace DCLF::Features::Sky::Native
 					modes.Setup(technique);
 					current = technique;
 				}
-				if (!Take(BuildPass(a_frame, object, technique, modes, &lastLayer, a_draws.emplace_back(), a_owners, a_why), a_draws, a_view, technique, a_why))
-					return false;
+				std::string why;
+				const auto result = BuildPass(a_frame, object, technique, modes, &lastLayer, a_draws.emplace_back(), a_owners, why);
+				Take(result, a_draws, a_view, technique, std::move(why), a_why);
 			}
-			return true;
 		}
 
 		/** @brief The render frame's main camera (late look's turn of the snapshot's) as a world transform and frustum. False when it has none. */
@@ -1649,8 +1661,9 @@ namespace DCLF::Features::Sky::Native
 			return false;
 		frame.eye = eye;
 		const Modes atBatch = Modes::AtPoint();
-		return DrawRootPasses(frame, batch, effects, clouds, View::Main, atBatch, CloudModes(atBatch, !batch.empty()), Viewer::Of(world.rotate, eye),
+		DrawRootPasses(frame, batch, effects, clouds, View::Main, atBatch, CloudModes(atBatch, !batch.empty()), Viewer::Of(world.rotate, eye),
 			a_draws, a_owners, a_why);
+		return true;
 	}
 
 	bool BuildFace(const FaceView& a_view, const BatchInputs& a_inputs, std::vector<Draw>& a_draws, Family::Owners& a_owners, std::string& a_why)
@@ -1667,8 +1680,9 @@ namespace DCLF::Features::Sky::Native
 		Frame frame;
 		if (!frame.ReadFace(a_view, a_inputs, *TicketGlobals(), a_why))
 			return false;
-		return DrawRootPasses(frame, batch, effects, clouds, View::Face, Modes::FaceBatch(), Modes::FaceClouds(), Viewer::Of(a_view.world.rotate, a_view.eye),
+		DrawRootPasses(frame, batch, effects, clouds, View::Face, Modes::FaceBatch(), Modes::FaceClouds(), Viewer::Of(a_view.world.rotate, a_view.eye),
 			a_draws, a_owners, a_why);
+		return true;
 	}
 
 	namespace
