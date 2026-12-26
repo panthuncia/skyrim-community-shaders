@@ -50,6 +50,9 @@ namespace TextureStreaming
 		// Two ticks of builds keep the workers busy. One still pending after kInFlightTicks stops counting, so a lost build cannot stall the rest.
 		constexpr std::uint32_t kMaxUpgradesInFlight = 8;
 		constexpr std::uint32_t kInFlightTicks = 8;
+		// The same for windows that give memory back. A change of worldspace wants hundreds at once, and the new place's base windows would
+		// queue behind them. They are short jobs: this many hold a base window up for well under a tick.
+		constexpr std::uint32_t kMaxDowngradesInFlight = 32;
 		// A window asked for and not there after this many ticks is asked for again: its job failed, or a later one replaced it.
 		constexpr std::uint32_t kAskAgainTicks = 40;
 		// The same for a base window whose load failed, which its objects are drawn without: about a second.
@@ -1123,7 +1126,8 @@ namespace TextureStreaming
 			std::uint64_t committed = g_residentBytes.load(std::memory_order_relaxed);  // with what is on its way
 			std::vector<Candidate> upgrades;
 			std::vector<Candidate> downgrades;
-			std::uint32_t inFlight = 0;  // upgrades asked for and not there yet (kMaxUpgradesInFlight)
+			std::uint32_t inFlight = 0;          // upgrades asked for and not there yet (kMaxUpgradesInFlight)
+			std::uint32_t releasesInFlight = 0;  // the same for downgrades (kMaxDowngradesInFlight)
 			for (auto& texture : textures) {
 				auto& t = *texture;
 				if (!hasWindow(t)) {
@@ -1154,9 +1158,12 @@ namespace TextureStreaming
 				// What was asked for and not there yet stays asked for, unless it takes too long (the job failed or was replaced).
 				if (t.pendingTop != Policy::kNoWindow) {
 					if (t.pendingTop != resident && ++t.pendingTicks < kAskAgainTicks) {
+						const std::uint32_t counts = t.pendingTicks < kInFlightTicks ? 1u : 0u;
 						if (t.pendingTop < resident) {
 							committed += t.bytesFrom[t.pendingTop] - t.bytesFrom[resident];
-							inFlight += t.pendingTicks < kInFlightTicks ? 1u : 0u;
+							inFlight += counts;
+						} else {
+							releasesInFlight += counts;
 						}
 						continue;
 					}
@@ -1182,7 +1189,14 @@ namespace TextureStreaming
 				a_candidate.texture->pendingTicks = 0;
 				PostBuild(*a_candidate.texture, a_candidate.texture->nextRevision.fetch_add(1, std::memory_order_relaxed), a_candidate.top);
 			};
+			// The largest first. What does not fit has done its wait, so the next tick takes it.
+			std::sort(downgrades.begin(), downgrades.end(), [](const Candidate& a_a, const Candidate& a_b) { return a_a.bytes > a_b.bytes; });
 			for (auto& candidate : downgrades) {
+				if (releasesInFlight >= kMaxDowngradesInFlight) {
+					candidate.texture->pace.downgradeTicks = Policy::kDowngradeTicks;
+					continue;
+				}
+				++releasesInFlight;
 				g_downgrades.fetch_add(1, std::memory_order_relaxed);
 				post(candidate);
 			}
