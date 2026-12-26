@@ -7,7 +7,6 @@
 #include "SceneRenderer/EngineAccess/Capture/SceneWriter.h"
 #include "SceneRenderer/EngineAccess/Capture/SkinPartitionWatch.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
-#include "SceneRenderer/EngineAccess/HookSites.h"
 #include "SceneRenderer/Extensions/EngineEvents.h"
 #include "SceneRenderer/Extensions/MaterialPorts.h"
 #include "SceneRenderer/Extensions/Registry.h"
@@ -96,29 +95,31 @@ namespace SceneRenderer::Scene
 		* their external emittance from. A form's colour is black until the first such update, which comes after the objects are attached
 		* and point at it. Regions' colours go through Sky::SetColor.
 		*/
-		struct CellEmittanceUpdate
+		void OnCellLightColors(const SWF_EventHeader* a_event, std::uintptr_t*, void*)
 		{
-			static void thunk(RE::TESObjectCELL* a_cell)
-			{
-				// The update repeats with the same colours every frame, so this stays empty after a light's first.
-				std::vector<const RE::NiColor*> changed;
-				const auto written = [](const RE::Color& a_color) {
-					constexpr float kScale = 1.0f / 255.0f;  // multiplied as the engine does it, for the same bits
-					return RE::NiColor(a_color.red * kScale, a_color.green * kScale, a_color.blue * kScale);
-				};
-				if (auto* loaded = a_cell ? a_cell->GetRuntimeData().loadedData : nullptr)
-					for (const auto& source : loaded->emittanceSourceRefMap)
-						if (const auto* light = source.first ? source.first->As<RE::TESObjectLIGH>() : nullptr)
-							if (light->emittanceColor != written(light->data.color))
-								changed.push_back(&light->emittanceColor);
-				func(a_cell);
+			// PRE and POST of one call, on one thread. The update repeats with the same colours every frame, so this stays empty after a
+			// light's first.
+			thread_local std::vector<const RE::NiColor*> changed;
+			if (!IsPre(a_event)) {
 				for (const auto* colour : changed) {
 					ScenePublish::PublishEmittance(colour);
 					emittanceEvents.Push(colour);
 				}
+				changed.clear();
+				return;
 			}
-			static inline REL::Relocation<decltype(thunk)> func;
-		};
+			changed.clear();
+			const auto written = [](const RE::Color& a_color) {
+				constexpr float kScale = 1.0f / 255.0f;  // multiplied as the engine does it, for the same bits
+				return RE::NiColor(a_color.red * kScale, a_color.green * kScale, a_color.blue * kScale);
+			};
+			auto* cell = Arg<RE::TESObjectCELL*>(a_event, 0);
+			if (auto* loaded = cell ? cell->GetRuntimeData().loadedData : nullptr)
+				for (const auto& source : loaded->emittanceSourceRefMap)
+					if (const auto* light = source.first ? source.first->As<RE::TESObjectLIGH>() : nullptr)
+						if (light->emittanceColor != written(light->data.color))
+							changed.push_back(&light->emittanceColor);
+		}
 
 		// FUN_141480fc0 (object, &colour) points external emittance at a colour. The colour is a classification input, so this is a property event.
 		void OnSetExternalEmittance(const SWF_EventHeader* a_event, std::uintptr_t* a_scratch, void*)
@@ -708,6 +709,7 @@ namespace SceneRenderer::Scene
 			{ SWF_HOOK_PROPERTIES_PROJECTED_UV, &OnPropertiesProjectedUV, kPost },
 			{ SWF_HOOK_SET_EXTERNAL_EMITTANCE, &OnSetExternalEmittance, kBoth },
 			{ SWF_HOOK_SKY_SET_COLOR, &OnSkySetColor, kBoth },
+			{ SWF_HOOK_CELL_LIGHT_COLORS, &OnCellLightColors, kBoth },
 			{ SWF_HOOK_GEOMETRY_ATTACH_ALPHA, &OnGeometryAttachAlpha, kPost },
 			{ SWF_HOOK_ALPHAS_SET_THRESHOLD, &OnAlphasSetThreshold, kBoth },
 			{ SWF_HOOK_FLORA_HARVEST_ALPHAS, &OnAlphasSetThreshold, kBoth },
@@ -808,8 +810,6 @@ namespace SceneRenderer::Scene
 		SceneWriter::Follow(SWF_EVENT_MOVED, &OnMoved);
 		logger::info("[DCLF] scene events subscribed to SceneWriterFramework ({} engine calls: fades, property flags, materials and material alpha, LOD fades, emittance, Havok node transforms, controllers) and its moves",
 			std::size(kCalls));
-		stl::detour_thunk<CellEmittanceUpdate>(REL::RelocationID(18464, 18895));
-		HookSites::NoteDetour("cell emittance update (external emittance from lights)", CellEmittanceUpdate::func.address());
 		// The simulation publication's object family: the material controllers and Animated cell object update.
 		WriterPublish::SubscribeObjectWriters();
 		ScenePublish::SubscribeWriters();
