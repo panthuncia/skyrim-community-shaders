@@ -766,23 +766,27 @@ namespace SceneRenderer
 		}
 		std::optional<bool> engineFrontCCW;
 		std::uint32_t loggedShadowRasterFailures = 0;
+		/** @brief What the members of a Z group share. */
+		struct ZPipelines
+		{
+			rhi::PipelinePtr depth;
+			// depth's focus mark variant: depth test only, stencil set to the reference (IndirectState::zMarkPipelines).
+			rhi::PipelinePtr mark;
+			// What MakePicturePipelines needs to build a variant of depth.
+			StageBinary stage;
+			rhi::SubobjRaster raster{};
+			DXGI_FORMAT depthFormat = DXGI_FORMAT_UNKNOWN;
+		};
 		struct Built
 		{
 			std::array<rhi::PipelinePtr, kVariantCount> pipelines;
 			// Per variant. The Z-prepass pixel stage reads far less than the colour one.
 			std::array<RegisterUsage, kVariantCount> usage;
 			bool discards = false;
-			// Shared by equal Z keys.
-			rhi::PipelinePtr pulledDepth;
-			// pulledDepth's focus mark variant: depth test only, stencil set to the reference (IndirectState::zMarkPipelines).
-			rhi::PipelinePtr pulledMark;
-			// What MakePicturePipelines needs to build a variant of pulledDepth.
-			StageBinary pulledDepthStage;
-			rhi::SubobjRaster pulledDepthRaster{};
-			DXGI_FORMAT depthFormat = DXGI_FORMAT_UNKNOWN;
+			std::shared_ptr<const ZPipelines> z;  // null for a program family's key, which has no Z-prepass pipeline
 			rhi::PipelinePtr pulledColour;
 			rhi::PipelinePtr pulledDecalDepth;
-			// The foliage visibility path's (FoliageVisibility.h): pulledDepth's variant that also writes IDs, and the compute pipelines. All
+			// The foliage visibility path's (FoliageVisibility.h): the Z-prepass pipeline's variant that also writes IDs, and the compute pipelines. All
 			// three or none.
 			rhi::PipelinePtr foliageIds, foliagePose, foliageLight;
 			// A deferred family key's plain pipeline per deferred range, null where it does not draw. Its family's build makes them.
@@ -1603,6 +1607,9 @@ namespace SceneRenderer
 		static org::services::PipelinePayload BuildForwardOrDecal(const ProgramFamilySlot& a_slot, std::string_view a_keyName, rhi::Device a_device,
 			rhi::PipelineLayoutHandle a_layout, rhi::PipelineLayoutHandle a_zLayout, PipelineKey a_key, const ShaderPrograms::Program* a_program, TargetFormats a_targets,
 			EngineState a_state, bool a_frontCCW);
+		/** @brief a_key's Z-prepass pipelines, made from a_depth (a_stage with a_depth's state) unless another key's build still holds them. Throws on failure. */
+		static std::shared_ptr<const ZPipelines> ZPipelinesOf(rhi::Device a_device, const ZPipelineKey& a_key, const PipelineDesc& a_depth, const StageBinary& a_stage,
+			DXGI_FORMAT a_depthFormat, const std::string& a_name);
 		/** @brief The foliage visibility path's pipelines of a key drawn as IDs. a_depth is its Z-prepass pipeline. Throws on failure. */
 		static void BuildFoliage(rhi::Device a_device, const ShaderPrograms::Program& a_program, const PipelineDesc& a_depth, const std::string& a_keyName, Built& a_built);
 		/** @brief a_colour in the Z-prepass layout with the pulled stages, for plain draws. Throws on failure, so the key draws nothing. */

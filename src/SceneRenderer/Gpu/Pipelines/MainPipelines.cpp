@@ -576,7 +576,7 @@ namespace SceneRenderer
 				if (built && built->zKey.pixel == 0)
 					l.counters.zDepthOnly.fetch_sub(1, std::memory_order_relaxed);
 			} else if (l.zGroupFirst[group] == a_index) {
-				// Every member builds the group's depth pipeline, so any other member's serves.
+				// Every member holds the group's pipelines, so any other member's serve.
 				const auto other = std::ranges::find(l.zGroupOf, group);
 				l.zGroupFirst[group] = static_cast<std::uint32_t>(other - l.zGroupOf.begin());
 			}
@@ -926,6 +926,55 @@ namespace SceneRenderer
 		}
 	}
 
+	std::shared_ptr<const DrawPipelines::Impl::ZPipelines> DrawPipelines::Impl::ZPipelinesOf(rhi::Device a_device, const ZPipelineKey& a_key, const PipelineDesc& a_depth,
+		const StageBinary& a_stage, DXGI_FORMAT a_depthFormat, const std::string& a_name)
+	{
+		// Build workers only. One that finds its key's pipelines being made waits for them.
+		struct Place
+		{
+			std::mutex lock;
+			std::weak_ptr<const ZPipelines> pipelines;
+		};
+		struct Places
+		{
+			std::mutex lock;
+			ankerl::unordered_dense::map<ZPipelineKey, std::shared_ptr<Place>, ZPipelineKeyHash> byKey;
+		};
+		// Never destroyed, because pipeline builds may still run while the process tears down.
+		static auto* places = new Places;
+		const auto place = [&] {
+			const std::lock_guard lock(places->lock);
+			auto& found = places->byKey[a_key];
+			if (!found)
+				found = std::make_shared<Place>();
+			return found;
+		}();
+		const std::lock_guard lock(place->lock);
+		if (auto held = place->pipelines.lock())
+			return held;
+		auto made = std::make_shared<ZPipelines>();
+		a_depth.Create(a_device, made->depth, fmt::format("{} pulled depth", a_name));
+		made->stage = a_stage;
+		made->raster = a_depth.raster;
+		made->depthFormat = a_depthFormat;
+		// The focus marks redraw a focus target's members over the main depth and set the stencil to target index + 1, as
+		// Main::RenderDepth does for the shadow mask's focus test. A small bias toward the camera keeps every pixel of the
+		// member's own depth passing when another vertex build of it wrote that depth.
+		PipelineDesc mark = a_depth;
+		mark.depth.ds.depthEnable = true;
+		mark.depth.ds.depthWrite = false;
+		mark.depth.ds.depthFunc = rhi::CompareOp::LessEqual;
+		mark.depth.ds.stencilEnable = true;
+		mark.depth.ds.stencilReadMask = 0xFF;
+		mark.depth.ds.stencilWriteMask = 0xFF;
+		mark.depth.ds.front = { rhi::StencilOp::Keep, rhi::StencilOp::Keep, rhi::StencilOp::Replace, rhi::CompareOp::Always };
+		mark.depth.ds.back = mark.depth.ds.front;
+		mark.raster.rs.depthBias -= kFocusMarkDepthBias;
+		mark.Create(a_device, made->mark, fmt::format("{} pulled focus mark", a_name));
+		place->pipelines = made;
+		return made;
+	}
+
 	void DrawPipelines::Impl::BuildFoliage(rhi::Device a_device, const ShaderPrograms::Program& a_program, const PipelineDesc& a_depth, const std::string& a_keyName, Built& a_built)
 	{
 		const auto& impl = *DrawPipelines::Get().impl;
@@ -1078,27 +1127,10 @@ namespace SceneRenderer
 			pulled.blend = desc.blend;
 			pulled.targets = desc.targets;
 			pulled.topology = desc.topology;
-			pulled.Create(a_device, built->pulledDepth, fmt::format("{} pulled depth", keyName));
+			built->z = ZPipelinesOf(a_device, zKey, pulled, zVertex, a_targets.depth, keyName);
 			// The Z key names the stages, so its groups hold either only pipelines that write IDs or none.
 			if (FoliageVisibility::KeyDrawsIds(a_key) && WritesPlainly(built->stateClass.variants[kColorVariant]))
 				BuildFoliage(a_device, *a_program, pulled, keyName, *built);
-			built->pulledDepthStage = zVertex;
-			built->pulledDepthRaster = pulled.raster;
-			built->depthFormat = a_targets.depth;
-			// The focus marks redraw a focus target's members over the main depth and set the stencil to target index + 1, as
-			// Main::RenderDepth does for the shadow mask's focus test. A small bias toward the camera keeps every pixel of the
-			// member's own depth passing when another vertex build of it wrote that depth.
-			PipelineDesc mark = pulled;
-			mark.depth.ds.depthEnable = true;
-			mark.depth.ds.depthWrite = false;
-			mark.depth.ds.depthFunc = rhi::CompareOp::LessEqual;
-			mark.depth.ds.stencilEnable = true;
-			mark.depth.ds.stencilReadMask = 0xFF;
-			mark.depth.ds.stencilWriteMask = 0xFF;
-			mark.depth.ds.front = { rhi::StencilOp::Keep, rhi::StencilOp::Keep, rhi::StencilOp::Replace, rhi::CompareOp::Always };
-			mark.depth.ds.back = mark.depth.ds.front;
-			mark.raster.rs.depthBias -= kFocusMarkDepthBias;
-			mark.Create(a_device, built->pulledMark, fmt::format("{} pulled focus mark", keyName));
 		}
 		return built;
 	}
@@ -1405,10 +1437,9 @@ namespace SceneRenderer
 				continue;
 			}
 			// Effect pipelines have no Z-prepass pipeline.
-			const auto& pulledDepth = built->pulledDepth;
-			state.zPipelines.push_back(pulledDepth ? pulledDepth->GetHandle() : decltype(pulledDepth->GetHandle()){});
+			state.zPipelines.push_back(built->z ? built->z->depth->GetHandle() : rhi::PipelineHandle{});
 			state.zAlphaTested.push_back(built->zKey.pixel != 0 ? 1 : 0);
-			state.zMarkPipelines.push_back(built->pulledMark ? built->pulledMark->GetHandle() : decltype(built->pulledMark->GetHandle()){});
+			state.zMarkPipelines.push_back(built->z ? built->z->mark->GetHandle() : rhi::PipelineHandle{});
 			state.zFoliageIds.push_back(built->foliageIds ? built->foliageIds->GetHandle() : rhi::PipelineHandle{});
 		}
 		state.plainColour.reserve(version->pipelines.size());
@@ -1448,9 +1479,9 @@ namespace SceneRenderer
 			state.foliagePose.push_back(built->foliagePose ? built->foliagePose->GetHandle() : rhi::PipelineHandle{});
 			state.foliageLight.push_back(built->foliageLight ? built->foliageLight->GetHandle() : rhi::PipelineHandle{});
 			if (built->foliageLight)
-				state.foliageFrontCCW = built->pulledDepthRaster.rs.frontCCW;
-			const auto& pulledDepth = built->pulledDecalDepth ? built->pulledDecalDepth : built->pulledDepth;
-			state.plainDepth.push_back(pulledDepth ? pulledDepth->GetHandle() : decltype(pulledDepth->GetHandle()){});
+				state.foliageFrontCCW = built->z->raster.rs.frontCCW;
+			state.plainDepth.push_back(built->pulledDecalDepth ? built->pulledDecalDepth->GetHandle() : built->z ? built->z->depth->GetHandle() :
+																												   rhi::PipelineHandle{});
 			if (anyDeferred)
 				for (std::size_t r = 0; r < Api::kDeferredRanges; ++r) {
 					const auto& deferred = built->pulledDeferred[r];
@@ -1497,10 +1528,7 @@ namespace SceneRenderer
 		if (group >= version.zGroupFirst.size() || version.zGroupFirst[group] >= version.pipelines.size())
 			return false;
 		const auto* built = static_cast<const DrawPipelines::Impl::Built*>(version.pipelines[version.zGroupFirst[group]].get());
-		if (!built)
-			return false;
-		const auto& pulledDepth = built->pulledDepth;
-		return pulledDepth && pulledDepth->GetHandle().valid();
+		return built && built->z;
 	}
 
 	struct PicturePipelineAccess
@@ -1518,18 +1546,19 @@ namespace SceneRenderer
 				if (first >= version->pipelines.size() || !version->pipelines[first])
 					continue;
 				const auto& built = *static_cast<const Impl::Built*>(version->pipelines[first].get());
-				if (!built.pulledDepth)
+				if (!built.z)
 					continue;
-				if (stages.insert(built.pulledDepthStage.data()).second)
-					out.stageBytes += built.pulledDepthStage.size();
+				const auto& z = *built.z;
+				if (stages.insert(z.stage.data()).second)
+					out.stageBytes += z.stage.size();
 				try {
-					Impl::PipelineDesc desc(DrawPipelines::Get().impl->zLayout->GetHandle(), built.pulledDepthStage, a_pixel, built.depthFormat);
-					desc.raster = built.pulledDepthRaster;
+					Impl::PipelineDesc desc(DrawPipelines::Get().impl->zLayout->GetHandle(), z.stage, a_pixel, z.depthFormat);
+					desc.raster = z.raster;
 					desc.depth.ds.depthEnable = true;
 					desc.depth.ds.depthWrite = false;
 					desc.depth.ds.depthFunc = rhi::CompareOp::Equal;
 					desc.Colour(a_target);
-					desc.Create(a_device, out.pipelines.emplace_back(built.pulledDepth->GetHandle(), rhi::PipelinePtr{}).second, "object picture");
+					desc.Create(a_device, out.pipelines.emplace_back(z.depth->GetHandle(), rhi::PipelinePtr{}).second, "object picture");
 				} catch (const std::exception& e) {
 					out.pipelines.pop_back();
 					if (!out.failed++)
