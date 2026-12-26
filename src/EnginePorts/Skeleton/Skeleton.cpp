@@ -1380,10 +1380,8 @@ namespace RenderGraph::Engine::Skeleton
 			};
 			const auto found = a_build.specs.find(a_target);
 			if (found == a_build.specs.end()) {
-				// An engine-owned target (EngineTargetSet) has no pass here: its clear goes to the native context.
 				// An unbacked target's clear goes to the context, which drops it or reports the unbacked use.
-				if (a_target.kind == Kind::Colour &&
-					(Targets::EngineOwned(Targets::Colour(a_target.index)) || Targets::Unbacked(Targets::Colour(a_target.index)))) {
+				if (a_target.kind == Kind::Colour && Targets::Unbacked(Targets::Colour(a_target.index))) {
 					a_engineKeeps = true;
 					return nullptr;
 				}

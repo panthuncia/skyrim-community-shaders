@@ -361,7 +361,7 @@ namespace FrameAnchors
 
 	/**
 	* @brief An engine target as a graph slot: the engine target set's declared slot, stable for the session. Render thread.
-	* A colour target the engine keeps (a mip-generating one), or any colour target before the set is declared, is imported as
+	* Before the set is declared a colour target is imported as
 	* "cs.engine.target.<index>"; each image has one graph resource, so that may return an existing slot. Other kinds are null
 	* before the set is declared. Null for an index past the engine's table. The view and slice of a_target are ignored.
 	* kFRAMEBUFFER comes from Engine::UiTargets, which knows whether HDR moves the interface and the scene off it. Asking for it here

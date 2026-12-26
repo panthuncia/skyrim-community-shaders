@@ -130,13 +130,6 @@ namespace RenderGraph::Engine::Native
 	 */
 	void ResizeSwapChain(std::uint32_t a_width, std::uint32_t a_height);
 
-	/**
-	 * @brief The size the engine's last swap chain resize asked for, once the set owns the back buffer. False before that. The
-	 * engine reads its size from GetBuffer's description, which is kFRAMEBUFFER's adopted one, so the set writes this into the
-	 * engine's size state at a later set. Any thread.
-	 */
-	bool EngineSwapChainExtent(std::uint32_t& a_width, std::uint32_t& a_height);
-
 	/** @brief Loads GenerateMips' compute programs. Must run after the shader compiler exists, or engine mip builds do nothing. */
 	void OnShaderCompilerReady();
 

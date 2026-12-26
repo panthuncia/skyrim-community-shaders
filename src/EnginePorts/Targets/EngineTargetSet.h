@@ -12,14 +12,12 @@
 * @brief CS owns the engine's render targets.
 *
 * Each engine target is a declared texture on Vars::EngineTargetShapes() (and Vars::DisplaySize() for kFRAMEBUFFER). The engine's
-* fields hold tripwire handles that live for the session. When the engine makes its set again (a window resize, a display
-* change), the create thunks only record the new shapes. The revision lane makes the new versions, and at adoption the set points
-* the field handles at them and writes the engine's size state. So a slot, a field handle and an Identify answer never change.
+* fields hold tripwire handles that live for the session. A window resize raises new shapes (Resize). The revision lane
+* makes the new versions, and at adoption the set points the field handles at them and writes the engine's size state. So a slot, a field handle and an Identify answer never change.
 *
 * Kinds of target:
 * - backed: a declared, versioned texture. Its slot is published under its name ("Engine::kMAIN", "Engine::Depth::kMAIN").
 * - unbacked: a handle with nothing behind it (Backing::None). Any GPU use of one is fatal in development builds.
-* - engine-owned: mip-generating targets and the mip views of them stay the engine's own D3D11 objects. Slot is empty for them.
 * - mip views of a backed target: views of the source's version. They are named by the source (TargetRef::mip).
 *
 * Render thread unless a function says otherwise.
@@ -37,8 +35,8 @@ namespace RenderGraph::Engine::Targets
 	bool SetDeclared();
 
 	/**
-	* @brief The declared texture's slot, stable for the session, so callers compare nothing. Empty for an engine-owned target.
-	* Empty for an unbacked one, which is a recipe mismatch (Frame::Driver::NoteUnbackedUse, fatal in development builds).
+	* @brief The declared texture's slot, stable for the session, so callers compare nothing.
+	* Empty for an unbacked target, which is a recipe mismatch (Frame::Driver::NoteUnbackedUse, fatal in development builds).
 	* A mip view target gives its source's slot. The view and slice of a_target are ignored.
 	*/
 	FrameAnchors::Texture Slot(TargetRef a_target);
@@ -97,9 +95,6 @@ namespace RenderGraph::Engine::Targets
 
 	/** @brief Why an unbacked target has no memory, "" for a backed one. Any thread after DeclareSet. */
 	std::string_view UnbackedReason(TargetRef a_target);
-
-	/** @brief Whether the target stays the engine's own D3D11 object (a mip-generating target or a mip view of one). Any thread. */
-	bool EngineOwned(TargetRef a_target);
 
 	/** @brief The declaration's name: "Engine::kMAIN", "Engine::kMAIN Copy", "Engine::Depth::kMAIN", "Engine::Cubemap::kREFLECTIONS". */
 	std::string Name(TargetRef a_target);

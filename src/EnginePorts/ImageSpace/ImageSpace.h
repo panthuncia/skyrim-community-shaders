@@ -181,7 +181,7 @@ namespace RenderGraph::Engine::ImageSpace
 	void OnFrameBegin();
 
 	/**
-	* @brief The engine target set's sizes changed (a native resize or a later set). Raises the ImageSpace shape with them, since its SAO
+	* @brief The engine target set's sizes changed (a native resize). Raises the ImageSpace shape with them, since its SAO
 	* level count and luminance chain follow the screen: one revision then carries the new targets and the steps built for them. Render
 	* owner.
 	*/
