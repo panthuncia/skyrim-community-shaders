@@ -23,11 +23,6 @@ namespace DCLF::Features::TreeLod
 	// The engine root a trees view's faces draw in the engine's place. One owner.
 	inline constexpr Api::ViewRoot kFacesRoot = Api::ViewRoot::LodTrees;
 
-	// CS_DCLF_TREE_LOD_TINT, set at install. The main colour draw's push word 3.
-	inline bool debugTint = false;
-	// CS_DCLF_TREE_LOD_STAGES, set at install. Stage stamps read back with the counts.
-	inline bool debugStages = false;
-
 	Api::Feature Feature();
 
 	void InstallHooks();

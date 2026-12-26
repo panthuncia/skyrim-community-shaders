@@ -29,35 +29,34 @@ namespace DCLF::Features::TreeLod
 			if (const auto drain = drainThread.load(std::memory_order_relaxed); drain && drain != GetCurrentThreadId())
 				offThread.fetch_add(1, std::memory_order_relaxed);
 		}
+	}
 
-		/** @brief The group's records by the refill's rule (FUN_140504a40), with the engine's own conversions. */
-		void Pack(bool a_allVisible, const RE::BGSDistantTreeBlock::TreeGroup& a_group, std::vector<TreeInstances::Instance>& a_out)
-		{
-			using HalfToFloat = float (*)(std::uint16_t);
-			using FloatToHalf = std::uint16_t (*)(float);
-			using Trig = float (*)(float);
-			static const auto toFloat = reinterpret_cast<HalfToFloat>(REL::Offset(kHalfToFloat).address());
-			static const auto toHalf = reinterpret_cast<FloatToHalf>(REL::Offset(kFloatToHalf).address());
-			static const auto cosine = reinterpret_cast<Trig>(REL::Offset(kCos).address());
-			static const auto sine = reinterpret_cast<Trig>(REL::Offset(kSin).address());
-			const std::uint32_t count = std::min<std::uint32_t>(a_group.instances.size(), TreeInstances::kMaxGroupInstances);
-			const std::uint16_t one = toHalf(Engine::Global<float>(Engine::Address::kFadeSpecialB));
-			a_out.assign(count, {});
-			for (std::uint32_t i = 0; i < count; ++i) {
-				const auto& data = a_group.instances[i];
-				// The hidden byte's bit 0 (dclf-architecture.md, "Tree instance hiding"); the block's allVisible ignores it.
-				const bool hidden = !a_allVisible && (reinterpret_cast<const std::uint8_t&>(data.hidden) & 1);
-				auto& s = a_out[i].shorts;
-				s[0] = data.x;
-				s[1] = data.y;
-				s[2] = data.z;
-				s[3] = hidden ? 0 : data.scale;
-				s[4] = toHalf(cosine(toFloat(data.rotZ)));
-				s[5] = toHalf(sine(toFloat(data.rotZ)));
-				// The alpha is what the full tree's fade-in left. With allVisible there is no full tree, and nothing has set it back.
-				s[6] = a_allVisible ? one : data.alpha;
-				s[7] = one;
-			}
+	void PackGroup(bool a_allVisible, const RE::BGSDistantTreeBlock::TreeGroup& a_group, std::vector<TreeInstances::Instance>& a_out)
+	{
+		using HalfToFloat = float (*)(std::uint16_t);
+		using FloatToHalf = std::uint16_t (*)(float);
+		using Trig = float (*)(float);
+		static const auto toFloat = reinterpret_cast<HalfToFloat>(REL::Offset(kHalfToFloat).address());
+		static const auto toHalf = reinterpret_cast<FloatToHalf>(REL::Offset(kFloatToHalf).address());
+		static const auto cosine = reinterpret_cast<Trig>(REL::Offset(kCos).address());
+		static const auto sine = reinterpret_cast<Trig>(REL::Offset(kSin).address());
+		const std::uint32_t count = std::min<std::uint32_t>(a_group.instances.size(), TreeInstances::kMaxGroupInstances);
+		const std::uint16_t one = toHalf(Engine::Global<float>(Engine::Address::kFadeSpecialB));
+		a_out.assign(count, {});
+		for (std::uint32_t i = 0; i < count; ++i) {
+			const auto& data = a_group.instances[i];
+			// The hidden byte's bit 0 (dclf-architecture.md, "Tree instance hiding"); the block's allVisible ignores it.
+			const bool hidden = !a_allVisible && (reinterpret_cast<const std::uint8_t&>(data.hidden) & 1);
+			auto& s = a_out[i].shorts;
+			s[0] = data.x;
+			s[1] = data.y;
+			s[2] = data.z;
+			s[3] = hidden ? 0 : data.scale;
+			s[4] = toHalf(cosine(toFloat(data.rotZ)));
+			s[5] = toHalf(sine(toFloat(data.rotZ)));
+			// The alpha is what the full tree's fade-in left. With allVisible there is no full tree, and nothing has set it back.
+			s[6] = a_allVisible ? one : data.alpha;
+			s[7] = one;
 		}
 	}
 
@@ -72,18 +71,13 @@ namespace DCLF::Features::TreeLod
 		return offThread.exchange(0, std::memory_order_relaxed);
 	}
 
-	void PackGroup(bool a_allVisible, const RE::BGSDistantTreeBlock::TreeGroup& a_group, std::vector<TreeInstances::Instance>& a_out)
-	{
-		Pack(a_allVisible, a_group, a_out);
-	}
-
 	Mirror& RenderMirror()
 	{
 		static Mirror mirror;
 		return mirror;
 	}
 
-	void Mirror::Drain(std::uint32_t)
+	void Mirror::Drain()
 	{
 		drainThread.store(GetCurrentThreadId(), std::memory_order_relaxed);
 		events.Drain([&](Event&& a_event) {
@@ -114,8 +108,6 @@ namespace DCLF::Features::TreeLod
 				group.slot = AcquireSlot();
 				slotGroups[group.slot] = a_event.shape;
 			}
-			group.block = a_event.block;
-			group.group = a_event.group;
 			group.instances = std::move(a_event.instances);
 			if (a_event.mesh.key != group.mesh) {
 				const void* previous = group.mesh;
@@ -190,7 +182,14 @@ namespace DCLF::Features::TreeLod
 				retired.push_back(std::move(*owner));
 		meshSlots[it->second.slot] = nullptr;
 		freeMeshSlots.push_back(it->second.slot);
+		const bool largest = it->second.row.indexCount == maxIndices;
 		meshes.erase(it);
+		// Every instance draws as many vertices as the largest mesh has.
+		if (largest) {
+			maxIndices = 0;
+			for (const auto& [key, mesh] : meshes)
+				maxIndices = std::max(maxIndices, mesh.row.indexCount);
+		}
 	}
 
 	void Mirror::MarkAllChanged()

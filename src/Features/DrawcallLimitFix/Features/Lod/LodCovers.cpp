@@ -6,6 +6,7 @@
 
 #include "EnginePorts/MainTick.h"
 #include "Features/DrawcallLimitFix/Features/Lod/LodCoverComponent.h"
+#include "Features/DrawcallLimitFix/Features/Lod/LodEngine.h"
 #include "Features/DrawcallLimitFix/Features/Lod/LodGateComponent.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "RenderGraph/Fatal.h"
@@ -85,20 +86,10 @@ namespace DCLF::Features::Lod::Covers
 			std::uint32_t hideTime, pending;
 		};
 
-		class TerrainLock
-		{
-		public:
-			TerrainLock() { RE::BGSTerrainManager::GetCameraTerrainLock().Lock(); }
-			~TerrainLock() { RE::BGSTerrainManager::GetCameraTerrainLock().Unlock(); }
-			TerrainLock(const TerrainLock&) = delete;
-			TerrainLock& operator=(const TerrainLock&) = delete;
-		};
-
 		template <class T>
 		bool BlockLoaded(const T* a_handle)
 		{
-			// The engine's own test of a queued handle's state, as BGSTerrainNode::UpdateObjectSegments makes it.
-			return a_handle && ((((a_handle->flags & 0x70000000u) + 0xD0000000u) & 0xEFFFFFFFu) == 0) && a_handle->block;
+			return a_handle && HandleLoaded(a_handle->flags) && a_handle->block;
 		}
 
 		/** @brief The node with segmented object LOD over a cell, or null. Its four children are one array of nodes. */
@@ -128,13 +119,6 @@ namespace DCLF::Features::Lod::Covers
 		const void* SegmentedBlock(const RE::BGSTerrainNode* a_node)
 		{
 			return a_node && BlockLoaded(a_node->objects) ? a_node->objects->block : nullptr;
-		}
-
-		bool LoadScreenUp()
-		{
-			// Set by TES::SetLoadingScreen.
-			static const REL::Relocation<const std::uint8_t*> up{ RELOCATION_ID(516108, 402259) };
-			return *up.get() != 0;
 		}
 
 		/** @brief Whether the block has LOD objects for the cell: triangles in the cell's segment of one of its shapes. */

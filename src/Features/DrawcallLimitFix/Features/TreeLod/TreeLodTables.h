@@ -42,12 +42,9 @@ namespace DCLF::Features::TreeLod
 	/** @brief Tree LOD cull counts, read back per run region on the graph host's thread. */
 	struct TreeLodCounts
 	{
-		std::shared_ptr<org::RunReadback> readback;  // the visible header, then the stage ring, per stable run
+		std::shared_ptr<org::RunReadback> readback;  // the visible header, per stable run
 		std::vector<std::uint8_t> filled;            // by region: its copy holds a frame's counts
 		std::atomic<std::uint64_t> frames{ 0 }, phaseOne{ 0 }, retests{ 0 }, phaseTwo{ 0 };
-		std::uint32_t stagesJudged = 0;
-		std::uint32_t probeLogged = 0;
-		std::uint64_t stageFrames = 0, stageMisses = 0, stageLogged = 0, clipDiffers = 0, clipLogged = 0;
 	};
 
 	/**
@@ -63,9 +60,7 @@ namespace DCLF::Features::TreeLod
 		std::shared_ptr<const ComputeProgram> cull;
 		std::atomic<bool> ready{ false };
 		std::uint64_t uploads = 0, slotsSent = 0;  // since the last report
-		std::shared_ptr<TreeLodCounts> counts;
-		std::shared_ptr<org::Buffer> stages;
-		RenderGraph::BufferRef stagesRef;
+		std::shared_ptr<TreeLodCounts> counts;     // under CS_DCLF_STATS only
 		// The last depth commit's draw row. A trees view's faces reuse the tables with their own lists.
 		TreeInstances::DrawRow row{};
 	};

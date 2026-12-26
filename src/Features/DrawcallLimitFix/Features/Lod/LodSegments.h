@@ -79,10 +79,4 @@ namespace DCLF::LodSegments
 			}
 		}
 	}
-
-	/** @brief True when a_ranges are the whole index list, so the shape is drawn as its own geometry slot. */
-	inline bool Whole(const void* a_shape, const std::vector<Api::EntryRange>& a_ranges)
-	{
-		return Api::EntryRangesWhole(At<std::uint16_t>(a_shape, kTriangleCount), a_ranges);
-	}
 }

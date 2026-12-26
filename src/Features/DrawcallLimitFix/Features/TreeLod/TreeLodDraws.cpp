@@ -26,9 +26,9 @@ namespace DCLF::Features::TreeLod
 	namespace
 	{
 		// The mirror is drained every frame, running or not.
-		void Serve(const Api::DrawFamilyFrame& a_frame)
+		void Serve(const Api::DrawFamilyFrame&)
 		{
-			RenderMirror().Drain(a_frame.frame);
+			RenderMirror().Drain();
 		}
 
 		/** @brief Logs each run of frames whose tree LOD groups nobody drew, and how many of them a load's hold did not cover. */
@@ -94,8 +94,7 @@ namespace DCLF::Features::TreeLod
 			rhi::ResourceHandle a_visible)
 		{
 			using TreeInstances::VisibleHeader;
-			std::uint32_t words[kDrawPushWords]{ a_draw.viewSlot, a_draw.byteOffset, a_phaseTwo ? 1u : 0u,
-				a_colour && debugTint ? 1u : 0u };
+			std::uint32_t words[kDrawPushWords]{ a_draw.viewSlot, a_draw.byteOffset, a_phaseTwo ? 1u : 0u };
 			const std::uint64_t arguments = a_colour ? offsetof(VisibleHeader, colour) : a_phaseTwo ? offsetof(VisibleHeader, phaseTwo) :
 			                                                                                          offsetof(VisibleHeader, phaseOne);
 			a_commands.BindPipeline(a_colour ? a_pipelines.colour : a_pipelines.depth);

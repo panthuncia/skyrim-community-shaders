@@ -10,8 +10,6 @@ namespace DCLF::Features::Lod::Gates
 	void RegisterGates(Api::InstallContext& a_context)
 	{
 		LodGates::Install();
-		if (!LodGates::Enabled())
-			return;
 		// A stack channel keeps gate events in order with the incoming blocks' attaches.
 		channel = a_context.RegisterEngineChannel({ .name = "LOD gates",
 			.kind = Api::ChannelKind::SceneStack,

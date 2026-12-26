@@ -18,12 +18,9 @@ namespace DCLF::Features::Lod::Gates
 	{
 		using Reports::Percentiles;
 
-		// Empty while not installed.
 		std::string EngineLine(std::uint32_t a_frames)
 		{
 			const auto t = LodGates::Take();
-			if (!t.installed)
-				return {};
 			std::string flushes;
 			for (std::size_t i = 0; i < t.flushes.size(); ++i)
 				if (const auto count = t.flushes[i])
@@ -69,10 +66,10 @@ namespace DCLF::Features::Lod::Gates
 				const Api::TrackedState entry = a_context.TrackedStateOf(geometry);
 				if (!entry.tracked || GeometryReady(geometry, entry, [&](std::uint32_t a_slot) { return a_context.ObservedSlot(a_slot); }))
 					continue;
-				const std::uint32_t slot = entry.slot != kNoSlot ? entry.slot : entry.layerSlot;
+				const std::uint32_t slot = entry.slot != kNoObjectSlot ? entry.slot : entry.layerSlot;
 				if (entry.leafWaiting || !entry.classified)
 					++unclassified;
-				else if (slot == kNoSlot)
+				else if (slot == kNoObjectSlot)
 					++noRecord;
 				else if (entry.waitCause)
 					++waitingBy[(std::min<std::size_t>)(entry.waitWhy, waitingBy.size() - 1)];
@@ -114,9 +111,7 @@ namespace DCLF::Features::Lod::Gates
 				"(p50/p95/max) {}, frames (p50/p95/max) {}; request to release ms (p50/p95/max) {}",
 				rs.released, rs.refused, rs.beforeDrawing, Percentiles(rs.flipToReleaseMs), Percentiles(rs.flipToReleaseFrames),
 				Percentiles(rs.requestToReleaseMs));
-		if (LodGates::Enabled())
-			if (const auto engine = EngineLine(Reports::Interval()); !engine.empty())
-				logger::info("{}", engine);
+		logger::info("{}", EngineLine(Reports::Interval()));
 		rs = {};
 	}
 }
