@@ -130,7 +130,7 @@ namespace DCLF::Features::Water::WaterScene
 	/** @brief Registers the water row's table family, the material pool and the frame row. */
 	void RegisterRows(Api::InstallContext& a_context);
 
-	/** @brief The roots the category capture last listed. Written on the render thread, read by the census on the scene lane. */
+	/** @brief The roots the category capture last listed. Written on the game thread, read by the census on the scene lane. */
 	struct Roots
 	{
 		const void* waterLod = nullptr;     // TES::objLODWaterRoot, "WaterLOD"

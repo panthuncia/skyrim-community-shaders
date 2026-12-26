@@ -249,7 +249,7 @@ namespace DCLF::Features::Fades
 				const auto words = cull->contribution.programWords();
 				ZoneValue(words.size());
 				input->programs.assign(words.begin(), words.end());
-				// Native's are walked at the drawn camera, as the GPU's.
+				// Walked at the drawn camera, as the GPU's.
 				::DCLF::Portals::UseDrawnPrograms(input->programs);
 			}
 			input->tables = std::move(tables);

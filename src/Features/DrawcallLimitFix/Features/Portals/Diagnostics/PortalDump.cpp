@@ -1,4 +1,4 @@
-// The portal dump: the main camera's walk written out, with the engine's own walk beside it. Render thread, in Build.
+// The portal dump: the main camera's walk written out, with the engine's own walk beside it. Game thread, in Build.
 // CS_DCLF_PORTAL_DUMP takes one every 300 walks and logs it, every line starting "[DCLF] portal dump <frame>:". A
 // diagnostic capture takes one in its window and keeps the same lines for portals.txt (PortalCapture.h).
 // The walk's lines come first, in the order the walk ran. Then the occluders, every program against the engine's visibility
@@ -7,7 +7,7 @@
 // Then the engine's scene list entries by the room above each. The first full judge after the dump writes a sample of the roots
 // ("root ..."): each root's program and why, its chain to the top, and how the engine's list culls would reach it. With
 // CS_DCLF_PORTAL_DUMP=2, and always for a capture, it also writes one line per root ("every root: ...").
-// The chains come from the scene family's records (ScenePublish::GateFactsOf), as the judge's do: the judge runs on native's render
+// The chains come from the scene family's records (ScenePublish::GateFactsOf), as the judge's do: the judge runs on the render
 // thread beside the game thread's next update, which can free any node above a root. A chain node is named by its address and gate
 // kind; only the root and a scene list entry, which are held, are read themselves. The cull replay tests the root's hidden bit only.
 

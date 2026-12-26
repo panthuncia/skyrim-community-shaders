@@ -32,7 +32,7 @@ namespace DCLF::Features::TreeWind
 			return reinterpret_cast<Fn>(vtable[kAsLeafAnimNodeSlot])(a_fadeNode);
 		}
 
-		// The engine's own square root, reproduced bit for bit (engine notes: Func6, case 0xc).
+		// The engine's own square root, reproduced bit for bit.
 		float FastSqrt(float a_value)
 		{
 			// The engine shifts as a SIGNED integer (`sar`): this matters for a negative pattern (a fern's uninitialised distance
@@ -44,7 +44,7 @@ namespace DCLF::Features::TreeWind
 
 		/**
 		 * @brief One object's tree-animation constants as SetupGeometry computes them (Func6 at 1414dd040, case 0xc).
-		 * Skips the previousWindTimer write, which the native draw still does. Doing it twice would advance trees twice a frame.
+		 * Skips the previousWindTimer write.
 		 */
 		void DeriveTreeAnim(const Api::ShadingDerivation& a_derivation)
 		{

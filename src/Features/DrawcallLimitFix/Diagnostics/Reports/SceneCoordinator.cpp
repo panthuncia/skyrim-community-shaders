@@ -313,7 +313,7 @@ namespace DCLF::Reports
 			}
 			if (auto& t = delta; t.walks) {
 				const double n = t.walks;
-				// Catch-ups are the render thread's, at frame start.
+				// Catch-ups are the game half's.
 				t.switchCatchUps = Scene::Channels::Get().catchUps.exchange(0, std::memory_order_relaxed);
 				const double catchUpUs = static_cast<double>(Scene::Channels::Get().catchUpNs.exchange(0, std::memory_order_relaxed)) / 1000.0 / n;
 				text += fmt::format(

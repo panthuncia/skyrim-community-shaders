@@ -1,7 +1,7 @@
 #pragma once
 
 // Scene diagnostics state kept between hook points and reports. Each struct names its owner thread.
-// Anything crossing between the coordinator and the render thread goes under a lock or by exchange.
+// What crosses between the coordinator and the game half goes through a queue, a slot or an atomic.
 
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "SceneView.h"
@@ -13,7 +13,7 @@
 
 namespace DCLF::Diagnostics
 {
-	/** @brief A mirror probe slice, sent to the render thread. The render thread drops the held geometries. */
+	/** @brief A mirror probe slice, sent to the game half, which drops the held geometries. */
 	struct MirrorProbeRequest
 	{
 		std::vector<RE::NiPointer<RE::BSGeometry>> geometries;
@@ -40,7 +40,7 @@ namespace DCLF::Diagnostics
 		std::unique_ptr<MirrorProbe> batchProbe, probe;
 		SceneMirror::KeySet passKeys, eventKeys;
 		SceneMirror::FieldMap eventFields;
-		// Coordinator to render thread, one slice at a time, and the records back.
+		// Coordinator to game half, one slice at a time, and the records back.
 		RenderGraph::Frame::EventQueue<std::shared_ptr<MirrorProbeRequest>, 16> probeRequests;
 		::RenderGraph::Frame::LatestSlot<MirrorProbe, ::RenderGraph::Frame::WholeValue> probePosted;
 		std::atomic<bool> probeAsked{ false };

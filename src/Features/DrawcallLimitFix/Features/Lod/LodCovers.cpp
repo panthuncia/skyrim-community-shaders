@@ -82,7 +82,7 @@ namespace DCLF::Features::Lod::Covers
 		// The references the covers hold, for the holder census. Changed under the lock.
 		std::atomic<std::uint64_t> heldCount{ 0 };
 
-		// Counted under the lock, taken by the report on the render thread.
+		// Counted under the lock, taken by the report on the scene lane.
 		std::atomic<std::uint64_t> opened{ 0 }, drawn{ 0 }, detached{ 0 }, segmentUpdates{ 0 }, sumUs{ 0 }, maxUs{ 0 };
 
 		// BGSLargeRefData keeps, after its three maps and under its lock, each cell it loaded: when its LOD may hide, ~0 while references are loading.

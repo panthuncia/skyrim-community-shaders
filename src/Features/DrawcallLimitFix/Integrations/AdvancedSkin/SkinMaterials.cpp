@@ -1,5 +1,5 @@
 // Advanced Skin's per-geometry material for DCLF draws. A table of material rows is a frame row set read at t38, and each
-// actor-owned slot's shading row names its row. Captured on the render thread at the frame's start, through Skin's own resolve.
+// actor-owned slot's shading row names its row. Captured on the game thread, in the game half, through Skin's own resolve.
 
 #include "EnginePorts/Textures/GpuTextures.h"
 #include "Features/DrawcallLimitFix/Integrations/AdvancedSkin/AdvancedSkin.h"
@@ -176,7 +176,7 @@ namespace DCLF::Integrations::AdvancedSkin
 			std::uint32_t resolvedAt = 0;       // the capture of the last resolve
 		};
 
-		// Render thread only, apart from the replies the import lane pushes.
+		// Game thread, in the game half, apart from the replies the import lane pushes.
 		struct MaterialState
 		{
 			GpuTextures::Replies replies;
@@ -242,7 +242,6 @@ namespace DCLF::Integrations::AdvancedSkin
 			a_state.members.push_back(a_slot);
 		}
 
-		// Core zeroes the field of a slot that leaves the class.
 		/** @brief Keys a_geometry under its actor in the actor family's index, in place of the slot's last geometry. */
 		void KeySlot(MaterialSlotState& a_slot, RE::BSGeometry* a_geometry)
 		{
@@ -270,6 +269,7 @@ namespace DCLF::Integrations::AdvancedSkin
 				a_slot.keyedGeneration = WriterPublish::Index({ &a_slot.keyedActor, 1 }, { a_geometry, false, actorID });
 		}
 
+		// Core zeroes the field of a slot that leaves the class.
 		void LeaveSlot(MaterialState& a_state, std::uint32_t a_slot)
 		{
 			if (a_slot >= a_state.slots.size() || !a_state.slots[a_slot].member)
@@ -430,7 +430,6 @@ namespace DCLF::Integrations::AdvancedSkin
 
 		void CaptureMaterials(Api::ShadingFieldCapture& a_capture)
 		{
-			// Skin's state is the render thread's, so this is where DCLF's draws resolve their materials.
 			DCLF_ZONE("CS.DCLF.Capture.SkinMaterials");
 			auto& state = SkinMaterialState();
 			auto& skin = globals::features::skin;
@@ -519,10 +518,10 @@ namespace DCLF::Integrations::AdvancedSkin
 		// The producers run one at a time in frame order.
 		KeptWholeArray<MaterialRow> producedRows;
 
-		// Game half, at the sampling kick, after this frame's capture: every row made since the last kick.
 		// Game half: the material rows made so far, posted to the revisions on the render thread. The rows only grow.
 		std::atomic<std::uint32_t> materialRows{ 0 };
 
+		// Game half, at the sampling kick, after this frame's capture: every row made since the last kick.
 		Api::FrameValueInput KickMaterials(const Api::FrameRowSetKick&)
 		{
 			DCLF_ZONE("CS.DCLF.FV.Kick.SkinMaterials");

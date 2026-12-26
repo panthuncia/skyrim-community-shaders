@@ -47,7 +47,7 @@ namespace DCLF::Features::TreeWind::TreeAnimation
 		// Nodes DCLF took off the list, each holding the list's reference. Changed under the manager's lock from any thread.
 		// Never destroyed, because nothing may release engine objects while the process is torn down.
 		auto& detached = *new ankerl::unordered_dense::map<const RE::NiAVObject*, RE::NiAVObject*>();
-		// Nodes the engine added (FUN_1404376f0), for the render thread to take off again if owned. Identity only.
+		// Nodes the engine added (FUN_1404376f0), for the main thread to take off again if owned. Identity only.
 		auto& added = *new RenderGraph::Frame::EventQueue<const RE::NiAVObject*>();
 		std::atomic<std::uint32_t> held{ 0 };
 

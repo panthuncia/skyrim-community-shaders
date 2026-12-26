@@ -43,8 +43,7 @@ namespace DCLF::Integrations::TruePBR
 			return 0;
 		}
 
-		// As TruePBR.cpp's PBRMaterialMatchesTechnique: the engine picks the technique from the property's flags, and TruePBR's
-		// The material's class must be the technique's.
+		// As TruePBR.cpp's PBRMaterialMatchesTechnique. The engine picks the technique from the property's flags.
 		bool MatchesTechnique(std::uint32_t a_pass, bool a_landscape)
 		{
 			using enum SIE::ShaderCache::LightingShaderTechniques;

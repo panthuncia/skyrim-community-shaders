@@ -61,7 +61,7 @@ namespace DCLF::Features::Landscape
 			std::uint32_t users = 0;
 		};
 
-		// The quad table. Render thread only. It never shrinks, so a stale row index still reads inside it.
+		// The quad table. Game thread, in the game half. It never shrinks, so a stale row index still reads inside it.
 		struct QuadTable
 		{
 			std::vector<QuadRow> rows = std::vector<QuadRow>(1);
@@ -282,7 +282,7 @@ namespace DCLF::Features::Landscape
 				return true;
 			std::array<GpuTextures::Binding, kViews> bindings{};
 			bool valid = views[0] != nullptr;
-			// These are IMMUTABLE D3D11 resources or file textures, exempt from graph tracking, so one import per view is enough.
+			// These textures are never written after they are made, so the graph does not track them and one import per view is enough.
 			for (std::size_t t = 0; t < views.size(); ++t) {
 				if (t == kDataSlot)
 					continue;
@@ -460,10 +460,10 @@ namespace DCLF::Features::Landscape
 		// The producers run one at a time in frame order.
 		KeptWholeArray<QuadData> producedQuads;
 
-		// Game half, at the sampling kick, after this frame's capture: every row made since the last kick.
 		// Game half: the quad rows made so far, posted to the revisions on the render thread. The table only grows.
 		std::atomic<std::uint32_t> quadRows{ 0 };
 
+		// Game half, at the sampling kick, after this frame's capture: every row made since the last kick.
 		Api::FrameValueInput KickQuads(const Api::FrameRowSetKick&)
 		{
 			const auto count = static_cast<std::uint32_t>(table.rows.size());

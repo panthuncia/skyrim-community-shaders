@@ -1,5 +1,5 @@
 // LOD gates. The swap thunks and detours run on the engine's LOD threads under the terrain manager's lock.
-// The show veto table is read lock-free from any thread. Flip runs on the render thread.
+// The show veto table is read lock-free from any thread. Flip runs on the game thread, in the game half.
 #include "Features/DrawcallLimitFix/Features/Lod/LodGates.h"
 #include "Features/DrawcallLimitFix/Features/Lod/LodEngine.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
@@ -183,7 +183,7 @@ namespace DCLF::Features::Lod::LodGates
 		{
 			kFree = 0,
 			kOpen = 1,
-			kFlipping = 2,  // the render thread is writing the flip's app-cull bits
+			kFlipping = 2,  // Flip is writing the flip's app-cull bits
 			kFlipped = 3,
 			kForced = 4,
 			kReleased = 5,
@@ -226,7 +226,7 @@ namespace DCLF::Features::Lod::LodGates
 			}
 		};
 
-		// Gates are reused, never freed, so a stale pointer still reads a valid word. The render thread reads the
+		// Gates are reused, never freed, so a stale pointer still reads a valid word. Flip reads the
 		// vectors only while it holds the gate in Flipping. The engine side writes them only outside that window.
 		struct Gate
 		{
@@ -334,7 +334,7 @@ namespace DCLF::Features::Lod::LodGates
 		};
 		org::runtime::PushStack<Opened, org::runtime::QueueTeardown::Leak> opened;
 
-		// Render thread only.
+		// Game thread, in the game half.
 		ankerl::unordered_dense::map<std::uint64_t, Gate*> renderGates;
 		std::size_t renderPruneMark = 256;
 

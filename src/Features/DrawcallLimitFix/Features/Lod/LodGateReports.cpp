@@ -1,4 +1,4 @@
-// The LOD gates' report lines. GateLines runs on the scene lane, ReleaseLines on the render thread.
+// The LOD gates' report lines. GateLines runs on the scene lane, ReleaseLines on the game thread, in the game half.
 
 #include "Features/DrawcallLimitFix/Features/Lod/LodGateComponent.h"
 
