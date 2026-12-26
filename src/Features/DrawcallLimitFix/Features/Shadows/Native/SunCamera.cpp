@@ -123,10 +123,6 @@ namespace DCLF::Features::Shadows::Native::SunCameraImpl
 	/** @brief The frame's real delta time: BSShaderManager::State timerValues[3] (AE 0x14203308c, SE 0x141e0defc). */
 	float RealDelta()
 	{
-		// The sun direction's smoothing steps once per game update. Native's game half runs once per update. A frame the engine's own
-		// skeleton draws selects on the render owner, where a repeated snapshot must make the same cameras.
-		if (!SceneRenderer::Scene::FrameView::InGameHalf() && Snapshot::Render().repeat)
-			return 0.0f;
 		return CS_ENGINE_READ(ShaderManagerState, CapturePoint, RE::BSShaderManager::State::GetSingleton()).timerValues[RE::BSShaderManager::kRealDelta];
 	}
 

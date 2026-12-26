@@ -56,11 +56,11 @@ namespace DCLF
 			// The light's accumulation only walks the scene inside this sphere.
 			float center[3]{};
 			float radius = 0.0f;
-			// Per shadowmap descriptor. Inside is dot(normal, p) - constant >= 0. Only the first six planes are used.
+			// Per shadowmap descriptor. Inside is dot(normal, p) - constant >= 0.
 			struct Volume
 			{
-				std::array<std::array<float, 4>, 12> planes{};
-				std::uint32_t masks[2]{};
+				std::array<std::array<float, 4>, 6> planes{};
+				std::uint32_t mask = 0;
 			};
 			std::vector<Volume> volumes;
 			// Atlas entry + 1 for a portal-strict point light, whose receivers must pass its strict gates. 0 means not gated.

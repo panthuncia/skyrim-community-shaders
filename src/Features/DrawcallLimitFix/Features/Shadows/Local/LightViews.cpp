@@ -30,13 +30,7 @@ namespace DCLF::Features::Shadows::Local
 			a_camera.camera = LightsBoard().CascadeOf(a_camera.light, a_camera.descriptor, a_camera.sceneFrame);
 	}
 
-	LightViews& LightViews::Get()
-	{
-		static LightViews instance;
-		return instance;
-	}
-
-	void LightViews::Update(const RE::BSShadowLight* a_light)
+	void RecordLightViews(const RE::BSShadowLight* a_light)
 	{
 		auto& board = LightsBoard();
 		auto& lights = board.lights;

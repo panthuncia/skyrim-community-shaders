@@ -47,9 +47,8 @@ namespace DCLF::Features::ShadowMask::Native
 		namespace Address
 		{
 			// The engine globals the masks' setup reads (AE, SE).
-			inline constexpr Engine::Offset kWorldBlend{ { 254901 }, { 304858 } };    // std::uint32_t[4]: the world's write mode by mask channel
-			inline constexpr Engine::Offset kMenuBlend{ { 216241 }, { 270481 } };     // std::uint32_t[4]: a menu scene's
-			inline constexpr Engine::Offset kSceneShadows{ { 390933 }, { 513204 } };  // bool: the scene's shadows are on
+			inline constexpr Engine::Offset kWorldBlend{ { 254901 }, { 304858 } };  // std::uint32_t[4]: the world's write mode by mask channel
+			inline constexpr Engine::Offset kMenuBlend{ { 216241 }, { 270481 } };   // std::uint32_t[4]: a menu scene's
 		}
 
 		// Read-only constants of the setup (the same values on both runtimes).
@@ -405,8 +404,6 @@ namespace DCLF::Features::ShadowMask::Native
 				rows[kShadowLightParam][0] = a_light.spotFalloff;
 		}
 
-		std::uint64_t s_builds = 0;  // render thread: one per batch
-
 		/** @brief One light's draw. */
 		PassResult BuildLight(const Frame& a_frame, const Light& a_light, Modes& a_modes, Run& a_run, Draw& a_draw, std::string& a_why)
 		{
@@ -458,7 +455,7 @@ namespace DCLF::Features::ShadowMask::Native
 			auto cached = std::ranges::find(s_programs, inputs, &CachedProgram::inputs);
 			if (cached == s_programs.end()) {
 				CachedProgram entry{ .inputs = inputs };
-				const std::uint32_t vertexDescriptor = VertexDescriptorOf(technique);
+				const std::uint32_t vertexDescriptor = VertexDescriptorOf(technique, a_frame.sceneShadows);
 				std::uint32_t pixelDescriptor = PixelDescriptorOf(technique, a_frame.filterBits);
 				if (LegacyGraphicsCompatibility::IsLegacyVersion())
 					pixelDescriptor = LegacyGraphicsCompatibility::NormalizeLegacyUtilityDescriptor(pixelDescriptor);
@@ -588,10 +585,10 @@ namespace DCLF::Features::ShadowMask::Native
 		}
 	}
 
-	std::uint32_t VertexDescriptorOf(std::uint32_t a_raw)
+	std::uint32_t VertexDescriptorOf(std::uint32_t a_raw, bool a_sceneShadows)
 	{
 		std::uint32_t d = a_raw & 0xF7E5FF9Fu;
-		if (Global<bool>(Address::kSceneShadows) && (a_raw & 0x1E00000u) && (Engine::Running() == Engine::Runtime::Se1597 || (d & 0x2000u)))
+		if (a_sceneShadows && (a_raw & 0x1E00000u) && (Engine::Running() == Engine::Runtime::Se1597 || (d & 0x2000u)))
 			d = (a_raw & 0x1E00000u) | 0x2002u;
 		if ((d & 0x14000u) != 0x14000u && ((d & 0x20004000u) == 0x4000u || (d & 0x1E02000u) == 0x2000u) && !(d & 0x80u) && (d & 0x14000u) != 0x10000u)
 			d &= 0xDFFFE1E4u;
@@ -615,7 +612,6 @@ namespace DCLF::Features::ShadowMask::Native
 		std::string& a_why, const RE::NiPoint3* a_menuEye)
 	{
 		DCLF_ZONE("CS.DCLF.ShadowMask.Build");
-		++s_builds;
 		Frame frame;
 		if (!frame.Read(a_view, a_settings, a_sun, a_menuEye, a_why))
 			return false;

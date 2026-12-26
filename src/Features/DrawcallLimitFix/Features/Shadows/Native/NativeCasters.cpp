@@ -10,6 +10,7 @@
 
 #include "Features/DrawcallLimitFix/Features/LocalLights/LightSelection.h"
 #include "Features/DrawcallLimitFix/Features/Shadows/Engine/Engine.h"
+#include "Features/DrawcallLimitFix/Features/Shadows/Engine/ShadowEngineAddresses.h"
 #include "Features/DrawcallLimitFix/Features/Shadows/Local/FocusViews.h"
 #include "Features/DrawcallLimitFix/Features/Shadows/Local/LightViews.h"
 #include "Features/DrawcallLimitFix/Features/Shadows/Native/LightSet.h"
@@ -165,12 +166,12 @@ namespace DCLF::Features::Shadows::Native
 			auto& data = sun->GetRuntimeData();
 			data.drawFocusShadows = a_focusOn;
 			UpdateSunCamera(*sun, a_world);
-			Sun::SunViews::Get().Update(sun, a_world);
+			Sun::RecordViews(sun, a_world);
 			if (SunTraceActive())
 				ReadFit(*sun, a_world);
 			if (a_focusOn) {
 				UpdateFocusCameras(*sun, a_world);
-				Local::FocusViews::Get().Update(sun);
+				Local::RecordFocusViews(sun);
 				FocusFound() = 1;
 			}
 			Keep(a_node, sun, LightCount(), sun->shadowMapCount);
@@ -178,7 +179,7 @@ namespace DCLF::Features::Shadows::Native
 			data.maskIndex = MaskCounter()++;
 			InsideMask() |= 1u << (LightCount() & 31);
 			// CalculateActive's sun: the cascades' bookkeeping, the focus accumulators, the lens flare.
-			AccumulateBookkeeping(*sun, LightCount(), 0);
+			AccumulateBookkeeping(*sun, LightCount());
 			if (a_focusOn) {
 				PrepareFocusAccumulators(*sun);
 				data.drawFocusShadows = true;
@@ -201,7 +202,7 @@ namespace DCLF::Features::Shadows::Native
 	{
 		if (a_light.GetIsDirectionalLight()) {
 			const bool visible = UpdateSunCamera(static_cast<RE::BSShadowDirectionalLight&>(a_light), a_worldCamera);
-			Sun::SunViews::Get().Update(&a_light, a_worldCamera);
+			Sun::RecordViews(&a_light, a_worldCamera);
 			if (a_inView)
 				*a_inView = visible;
 			return visible;
@@ -216,7 +217,7 @@ namespace DCLF::Features::Shadows::Native
 	void FocusHost(RE::BSShadowLight& a_light, const RE::NiCamera& a_worldCamera)
 	{
 		UpdateFocusCameras(a_light, a_worldCamera);
-		Local::FocusViews::Get().Update(&a_light);
+		Local::RecordFocusViews(&a_light);
 		PrepareFocusAccumulators(a_light);
 		a_light.GetRuntimeData().drawFocusShadows = true;
 		FocusFound() = 1;
@@ -232,7 +233,7 @@ namespace DCLF::Features::Shadows::Native
 		keptLocals.push_back(&a_light);
 		a_light.GetRuntimeData().maskIndex = MaskCounter()++;
 		ProjectLightRect(a_light, a_worldCamera, first);
-		AccumulateBookkeeping(a_light, LightCount(), a_kept);
+		AccumulateBookkeeping(a_light, LightCount());
 	}
 
 	void PlaceKeptLights(RE::ShadowSceneNode& a_node)
@@ -324,7 +325,7 @@ namespace DCLF::Features::Shadows::Native
 			std::vector<RE::BSShadowLight*> slots;
 			for (const auto* light : selection->slots)
 				slots.push_back(const_cast<RE::BSShadowLight*>(light));
-			set->freeSlices = Global<std::uint32_t>(513748, 391715);  // 0x142035798: the free slices of kSHADOWMAPS
+			set->freeSlices = SceneRenderer::Engine::Global<std::uint32_t>(Engine::Address::kShadowFreeMask);
 			const bool lensFlares = LensFlaresOn() != 0;
 			std::uint32_t index = 0;
 			while (index < slots.size() && slots[index]) {

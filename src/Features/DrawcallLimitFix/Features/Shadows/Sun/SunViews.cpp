@@ -26,12 +26,6 @@ namespace DCLF::Features::Shadows::Sun
 		return frame;
 	}
 
-	SunViews& SunViews::Get()
-	{
-		static SunViews instance;
-		return instance;
-	}
-
 	namespace
 	{
 		/** @brief The fit's values: the view camera a_view, what UpdateCamera left on a_light, and the globals it read. */
@@ -72,7 +66,7 @@ namespace DCLF::Features::Shadows::Sun
 		}
 	}
 
-	void SunViews::Update(const void* a_light, const RE::NiCamera& a_view)
+	void RecordViews(const void* a_light, const RE::NiCamera& a_view)
 	{
 		auto* node = CS_ENGINE_READ(ShaderManagerState, CapturePoint, globals::game::smState) ? CS_ENGINE_READ(ShaderManagerState, CapturePoint, globals::game::smState)->shadowSceneNode[0] : nullptr;
 		const auto* sun = node ? node->GetRuntimeData().sunShadowDirLight : nullptr;

@@ -62,19 +62,11 @@ namespace DCLF::Features::Shadows::Local
 	LightFrame& LightsBoard();
 
 	/**
-	 * @brief Computes the local shadow lights' views into the board, at CalculateActiveShadowCasterLights' (0x1414cc570) return.
-	 * By then each kept light's UpdateCamera (vfunc 0x10) has run. Nothing here reads a cull or the renderer's state at draw time.
+	 * @brief Computes a kept local shadow light's views into the board, at CalculateActiveShadowCasterLights' (0x1414cc570) return.
+	 * By then its UpdateCamera (vfunc 0x10) has run. Nothing here reads a cull or the renderer's state at draw time. The first of a
+	 * frame drops the last frame's.
 	 */
-	class LightViews
-	{
-	public:
-		static LightViews& Get();
-		/** @brief Computes a kept light's views for this frame. The first of a frame drops the last frame's. */
-		void Update(const RE::BSShadowLight* a_light);
-
-	private:
-		LightViews() = default;
-	};
+	void RecordLightViews(const RE::BSShadowLight* a_light);
 
 	/** @brief The Spot and Point sources' camera, from the board. */
 	void LightCamera(Api::ShadowSourceCamera& a_camera);

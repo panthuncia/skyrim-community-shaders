@@ -25,8 +25,6 @@ namespace DCLF::Features::LocalLights
 		std::uint32_t frame = 0, descriptor = 0, gatesDescriptor = 0;
 		std::uint64_t generation = 0;
 		std::vector<std::uint32_t> words, gateWords;
-		std::uint64_t unmodelledGates = 0;  // Gates with a multibound shape the engine may test, which DCLF does not model.
-		std::uint64_t rootlessObjects = 0;  // Objects without a fade root, gated by their own chain.
 		std::shared_ptr<const void> owner;
 	};
 	/** @brief Publishes the light contexts and gates at each commit and registers the cull bindings that read them. */

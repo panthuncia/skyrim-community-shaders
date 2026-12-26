@@ -208,7 +208,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 					Keep(*node, light, count);
 					light->GetRuntimeData().maskIndex = kept;
 					Shadows::Native::ProjectLightRect(*light, a_camera, count);
-					Shadows::Native::AccumulateBookkeeping(*light, count, kept);
+					Shadows::Native::AccumulateBookkeeping(*light, count);
 					++kept;
 				} else
 					Shadows::Native::ReturnShadowmaps(*light);
