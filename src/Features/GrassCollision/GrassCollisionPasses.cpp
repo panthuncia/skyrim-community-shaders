@@ -189,12 +189,7 @@ namespace
 
 	D3D11_BUFFER_DESC StructuredDesc(std::uint32_t a_count, std::uint32_t a_stride)
 	{
-		D3D11_BUFFER_DESC desc{};
-		desc.ByteWidth = a_count * a_stride;
-		desc.Usage = D3D11_USAGE_DEFAULT;
-		desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
-		desc.MiscFlags = D3D11_RESOURCE_MISC_BUFFER_STRUCTURED;
-		desc.StructureByteStride = a_stride;
+		CD3D11_BUFFER_DESC desc(a_count * a_stride, D3D11_BIND_SHADER_RESOURCE, D3D11_USAGE_DEFAULT, 0, D3D11_RESOURCE_MISC_BUFFER_STRUCTURED, a_stride);
 		return desc;
 	}
 }

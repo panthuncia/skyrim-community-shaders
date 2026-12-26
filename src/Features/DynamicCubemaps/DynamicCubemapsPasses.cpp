@@ -434,16 +434,7 @@ namespace
 
 	D3D11_TEXTURE2D_DESC TextureDesc(UINT a_size, UINT a_mips, DXGI_FORMAT a_format, UINT a_bindFlags, bool a_cube)
 	{
-		D3D11_TEXTURE2D_DESC desc{};
-		desc.Width = a_size;
-		desc.Height = a_size;
-		desc.MipLevels = a_mips;
-		desc.ArraySize = kFaces;
-		desc.Format = a_format;
-		desc.SampleDesc.Count = 1;
-		desc.Usage = D3D11_USAGE_DEFAULT;
-		desc.BindFlags = a_bindFlags;
-		desc.MiscFlags = a_cube ? D3D11_RESOURCE_MISC_TEXTURECUBE : 0u;
+		CD3D11_TEXTURE2D_DESC desc(a_format, a_size, a_size, kFaces, a_mips, a_bindFlags, D3D11_USAGE_DEFAULT, 0, 1, 0, a_cube ? D3D11_RESOURCE_MISC_TEXTURECUBE : 0u);
 		return desc;
 	}
 }
@@ -748,12 +739,7 @@ void DynamicCubemapsPasses::Setup()
 		state->inferred = std::make_unique<GraphResources::Texture2D>(TextureDesc(size, kMips, DXGI_FORMAT_R11G11B10_FLOAT, kReadWrite, true), "DynamicCubemaps::EnvInferred", history);
 		state->filtered = std::make_unique<GraphResources::Texture2D>(TextureDesc(size, kMips, DXGI_FORMAT_R11G11B10_FLOAT, kReadWrite, false), "DynamicCubemaps::EnvFiltered", history);
 		// Needs no first clear, since each cubemap's first capture resets and writes every field the shaders read.
-		D3D11_BUFFER_DESC stateDesc{};
-		stateDesc.ByteWidth = sizeof(DynamicCubemaps::CaptureLightingState);
-		stateDesc.Usage = D3D11_USAGE_DEFAULT;
-		stateDesc.BindFlags = kReadWrite;
-		stateDesc.MiscFlags = D3D11_RESOURCE_MISC_BUFFER_STRUCTURED;
-		stateDesc.StructureByteStride = sizeof(DynamicCubemaps::CaptureLightingState);
+		CD3D11_BUFFER_DESC stateDesc(sizeof(DynamicCubemaps::CaptureLightingState), kReadWrite, D3D11_USAGE_DEFAULT, 0, D3D11_RESOURCE_MISC_BUFFER_STRUCTURED, sizeof(DynamicCubemaps::CaptureLightingState));
 		state->lightingState = std::make_unique<GraphResources::StructuredBuffer>(stateDesc, 1, "DynamicCubemaps::CaptureLightingState", history);
 		state->latch = RenderGraph::MakeLatch("cs.dyncubemaps.latch", static_cast<std::uint32_t>(sizeof(FrameLatch)));
 		if (!state->sampler || !state->Complete())

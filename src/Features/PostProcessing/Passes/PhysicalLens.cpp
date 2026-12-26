@@ -303,15 +303,7 @@ namespace PostChain
 		D3D11_TEXTURE2D_DESC TextureDesc(UINT a_width, UINT a_height, UINT a_slices, DXGI_FORMAT a_format, UINT a_mips = 1,
 			UINT a_bind = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS)
 		{
-			D3D11_TEXTURE2D_DESC desc{};
-			desc.Width = a_width;
-			desc.Height = a_height;
-			desc.MipLevels = a_mips;
-			desc.ArraySize = a_slices;
-			desc.Format = a_format;
-			desc.SampleDesc = { 1, 0 };
-			desc.Usage = D3D11_USAGE_DEFAULT;
-			desc.BindFlags = a_bind;
+			CD3D11_TEXTURE2D_DESC desc(a_format, a_width, a_height, a_slices, a_mips, a_bind);
 			return desc;
 		}
 

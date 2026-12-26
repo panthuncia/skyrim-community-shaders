@@ -630,15 +630,7 @@ namespace DCLF::Integrations::InteriorSun::WindowEntries
 		const auto descOf = [](const Inputs& a_in, std::uint32_t a_map) {
 			const auto shape = a_in.Get(Vars::ShadowCascades());
 			const bool used = a_map < MapsOf(shape);
-			D3D11_TEXTURE2D_DESC d{};
-			d.Width = used ? EntrySize(shape.size.width) : 1u;
-			d.Height = used ? EntrySize(shape.size.height) : 1u;
-			d.MipLevels = 1;
-			d.ArraySize = 1;
-			d.Format = kEntryFormat;
-			d.SampleDesc.Count = 1;
-			d.Usage = D3D11_USAGE_DEFAULT;
-			d.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET;
+			CD3D11_TEXTURE2D_DESC d(kEntryFormat, used ? EntrySize(shape.size.width) : 1u, used ? EntrySize(shape.size.height) : 1u, 1, 1, D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET);
 			return d;
 		};
 		// Only graph readers: DCLF's colour commit, the sun's mask and the sun's window-clip casters read the published ids. The shadow

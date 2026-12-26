@@ -137,15 +137,7 @@ namespace PostChain
 
 	Image Builder::CreateImage(std::string_view a_name, DXGI_FORMAT a_format, UINT a_bindFlags, UINT a_width, UINT a_height, UINT a_mips)
 	{
-		D3D11_TEXTURE2D_DESC desc{};
-		desc.Width = a_width;
-		desc.Height = a_height;
-		desc.MipLevels = (std::max)(a_mips, 1u);
-		desc.ArraySize = 1;
-		desc.Format = a_format;
-		desc.SampleDesc = { 1, 0 };
-		desc.Usage = D3D11_USAGE_DEFAULT;
-		desc.BindFlags = D3D11_BIND_SHADER_RESOURCE | a_bindFlags;
+		CD3D11_TEXTURE2D_DESC desc(a_format, a_width, a_height, 1, (std::max)(a_mips, 1u), D3D11_BIND_SHADER_RESOURCE | a_bindFlags);
 		// Transient and not exported, so it aliases with the chain's other images.
 		auto texture = std::make_unique<GraphResources::Texture2D>(desc, std::string(a_name), GraphResources::Options{ .lifetime = GraphResources::Lifetime::Transient });
 		if (!*texture) {

@@ -582,15 +582,7 @@ namespace
 	D3D11_TEXTURE2D_DESC HalfDesc(const RF::Inputs& a_in, DXGI_FORMAT a_format, UINT a_bindFlags)
 	{
 		const auto display = DisplayOf(a_in);
-		D3D11_TEXTURE2D_DESC desc{};
-		desc.Width = (display.width + 1) / 2;
-		desc.Height = (display.height + 1) / 2;
-		desc.MipLevels = 1;
-		desc.ArraySize = 1;
-		desc.Format = a_format;
-		desc.SampleDesc.Count = 1;
-		desc.Usage = D3D11_USAGE_DEFAULT;
-		desc.BindFlags = a_bindFlags;
+		CD3D11_TEXTURE2D_DESC desc(a_format, (display.width + 1) / 2, (display.height + 1) / 2, 1, 1, a_bindFlags);
 		return desc;
 	}
 

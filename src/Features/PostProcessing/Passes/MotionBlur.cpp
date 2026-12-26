@@ -38,15 +38,7 @@ namespace PostChain
 
 		D3D11_TEXTURE2D_DESC GridDesc(UINT a_height, UINT a_width = kGrid)
 		{
-			D3D11_TEXTURE2D_DESC desc{};
-			desc.Width = a_width;
-			desc.Height = a_height;
-			desc.MipLevels = 1;
-			desc.ArraySize = 1;
-			desc.Format = kGridFormat;
-			desc.SampleDesc = { 1, 0 };
-			desc.Usage = D3D11_USAGE_DEFAULT;
-			desc.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
+			CD3D11_TEXTURE2D_DESC desc(kGridFormat, a_width, a_height, 1, 1, D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS);
 			return desc;
 		}
 

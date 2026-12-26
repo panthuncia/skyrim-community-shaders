@@ -619,28 +619,13 @@ namespace
 
 	D3D11_TEXTURE3D_DESC VolumeDesc(const DirectX::XMUINT4& a_size, DXGI_FORMAT a_format)
 	{
-		D3D11_TEXTURE3D_DESC desc{};
-		desc.Width = a_size.x;
-		desc.Height = a_size.y;
-		desc.Depth = a_size.z;
-		desc.MipLevels = 1;
-		desc.Format = a_format;
-		desc.Usage = D3D11_USAGE_DEFAULT;
-		desc.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
+		CD3D11_TEXTURE3D_DESC desc(a_format, a_size.x, a_size.y, a_size.z, 1, D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS);
 		return desc;
 	}
 
 	D3D11_TEXTURE2D_DESC DepthDesc(const DirectX::XMUINT4& a_size)
 	{
-		D3D11_TEXTURE2D_DESC desc{};
-		desc.Width = a_size.x;
-		desc.Height = a_size.y;
-		desc.MipLevels = 1;
-		desc.ArraySize = 1;
-		desc.Format = DXGI_FORMAT_R32_FLOAT;
-		desc.SampleDesc.Count = 1;
-		desc.Usage = D3D11_USAGE_DEFAULT;
-		desc.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
+		CD3D11_TEXTURE2D_DESC desc(DXGI_FORMAT_R32_FLOAT, a_size.x, a_size.y, 1, 1, D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS);
 		return desc;
 	}
 
@@ -797,12 +782,7 @@ struct ExponentialHeightFogPasses::Impl
 			if (!v.Complete())
 				RenderGraph::Fatal(ExponentialHeightFogPasses::kName, fmt::format("the {} volume's textures could not be made", isFar ? "far" : "near"));
 		}
-		D3D11_BUFFER_DESC bufferDesc{};
-		bufferDesc.Usage = D3D11_USAGE_DEFAULT;
-		bufferDesc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
-		bufferDesc.MiscFlags = D3D11_RESOURCE_MISC_BUFFER_STRUCTURED;
-		bufferDesc.StructureByteStride = sizeof(Deferred::DirectionalShadowLightData);
-		bufferDesc.ByteWidth = sizeof(Deferred::DirectionalShadowLightData);
+		CD3D11_BUFFER_DESC bufferDesc(sizeof(Deferred::DirectionalShadowLightData), D3D11_BIND_SHADER_RESOURCE, D3D11_USAGE_DEFAULT, 0, D3D11_RESOURCE_MISC_BUFFER_STRUCTURED, sizeof(Deferred::DirectionalShadowLightData));
 		made->directionalShadowLights = std::make_unique<GraphResources::StructuredBuffer>(bufferDesc, 1, "ExponentialHeightFog::DirectionalShadowLights",
 			GraphResources::Options{ .lifetime = GraphResources::Lifetime::Transient });
 		if (!*made->directionalShadowLights)
