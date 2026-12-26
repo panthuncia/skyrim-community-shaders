@@ -16,7 +16,7 @@
 #include "Menu/ThemeManager.h"
 #include "PerfUtils.h"
 #include "ShaderCache.h"
-#include "Snapshot/EngineReads.h"
+#include "Snapshot/CoreFrame.h"
 #include "State.h"
 #include "Utils/UIAnim.h"
 #include "Utils/UISurface.h"
@@ -254,8 +254,7 @@ namespace Util
 			return true;
 		}
 
-		const auto player = CS_ENGINE_READ(Player, Other, RE::PlayerCharacter::GetSingleton());
-		const auto worldspace = player ? player->GetWorldspace() : nullptr;
+		const auto* worldspace = Snapshot::Core().worldspace;
 		const std::string editorID = worldspace && worldspace->GetFormEditorID() ? worldspace->GetFormEditorID() : "";
 		auto addGuard = DisableGuard(editorID.empty() || IsWorldspaceListed(a_list, worldspace));
 		const auto addLabel = I18n::GetSingleton()->Format("ui.worldspace_list.add_current", { { "name", editorID.empty() ? std::string("-") : editorID } }, "Add Current Worldspace ({name})");
