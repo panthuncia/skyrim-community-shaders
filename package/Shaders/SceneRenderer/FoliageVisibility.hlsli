@@ -61,8 +61,8 @@ static const uint kCountFoliageBadIds = 228;      // IDs that name no draw or ve
 static const uint kCountFoliageUnlit = 232;       // IDs of draws the colour segment drew as before or not at all
 static const uint kCountFoliageChecked = 236;     // the ID check's pixels
 static const uint kCountFoliageOutside = 240;     // of those, outside their triangle
-static const uint kCountFoliageOffDepth = 244;    // of those, whose triangle is nearer than the depth buffer
-static const uint kCountFoliageHidden = 248;      // of those, which something drawn later owns
+static const uint kCountFoliageMissed = 244;      // of those the depth test left out, as hidden, which the raster draw lit the same. A hole
+static const uint kCountFoliageHidden = 248;      // of those, which the depth test left out
 // Of the others, by main target: the pixels whose value is not the raster draw's, the differences' sum in 1/1024, and the largest's bits.
 static const uint kCountFoliageDiffers = 252;
 static const uint kCountFoliageDifference = 284;

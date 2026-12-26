@@ -5468,7 +5468,7 @@ float3 FoliageWeights(float3 a_edges)
 
 	// Something drawn after the IDs can own the pixel's depth: the triangle's depth is then not the pixel's. The rasterizer snaps vertices to
 	// 1/256 of a pixel, which moves the depth by that much of its slope. The test allows 1/16 of a pixel, and a few steps of the depth
-	// format. What it lets through is drawn over by the pixel's owner.
+	// format. What it lets through is drawn over by the pixel's owner. A triangle nearer than the depth has no owner over it.
 	Texture2D<float> depthTexture = ResourceDescriptorHeap[FoliageDepthIndex];
 	const float depth = depthTexture.Load(int3(pixel, 0));
 	const float3 clipZ = float3(clip[0].z, clip[1].z, clip[2].z), clipW = float3(clip[0].w, clip[1].w, clip[2].w);
@@ -5476,23 +5476,23 @@ float3 FoliageWeights(float3 a_edges)
 	const float slope = abs(dot(weights10, clipZ) / dot(weights10, clipW) - depth00) + abs(dot(weights01, clipZ) / dot(weights01, clipW) - depth00);
 	const float ownDepth = lerp(FoliageDepthRange.x, FoliageDepthRange.y, dot(weights, clipZ) / dot(weights, clipW));
 	const float depthRoom = slope / 16.0 + 1e-6;
+	const bool hidden = ownDepth > depth + depthRoom;
 #			if defined(DCLF_FOLIAGE_CHECK)
 	{
-		// The pixel lies in the triangle its ID names, and nothing nearer than that triangle's depth is in the depth buffer's place.
+		// The pixel lies in the triangle its ID names.
 		const float3 room = abs(weights10 - weights00) + abs(weights01 - weights00);
 		RWByteAddressBuffer counts = ResourceDescriptorHeap[FoliageCountsIndex];
 		uint scratch;
 		counts.InterlockedAdd(kCountFoliageChecked, 1, scratch);
 		if (any(weights < -room / 64.0))
 			counts.InterlockedAdd(kCountFoliageOutside, 1, scratch);
-		if (ownDepth < depth - depthRoom)
-			counts.InterlockedAdd(kCountFoliageOffDepth, 1, scratch);
-		if (abs(ownDepth - depth) > depthRoom)
+		if (hidden)
 			counts.InterlockedAdd(kCountFoliageHidden, 1, scratch);
 	}
-#			endif
-	if (abs(ownDepth - depth) > depthRoom)
+#			else
+	if (hidden)
 		return;
+#			endif
 
 	uint2 uvs[3];
 	float3 previous[3], axis0[3], axis1[3], axis2[3], model[3];
@@ -5550,6 +5550,7 @@ float3 FoliageWeights(float3 a_edges)
 #			if defined(DCLF_FOLIAGE_CHECK)
 	// The raster draws shaded the pixel too, before this. The motion is compared in pixels, the rest relative to the larger value.
 	RWByteAddressBuffer differences = ResourceDescriptorHeap[FoliageCountsIndex];
+	uint apartTargets = 0;
 	[unroll] for (uint t = 0; t < 8; ++t)
 	{
 		Texture2D<float4> target = ResourceDescriptorHeap[FoliageTargetIndices[t >> 2][t & 3]];
@@ -5562,10 +5563,17 @@ float3 FoliageWeights(float3 a_edges)
 		const float difference = t == 1 ? max(apart.x * size.x, apart.y * size.y) : max(max(relative.x, relative.y), relative.z);
 		uint ignored;
 		if (!(difference <= 1.0 / 16.0))
+			apartTargets |= 1u << t;
+		if (hidden)
+			continue;
+		if (!(difference <= 1.0 / 16.0))
 			differences.InterlockedAdd(kCountFoliageDiffers + t * 4, 1, ignored);
 		differences.InterlockedAdd(kCountFoliageDifference + t * 4, uint(min(difference, 4.0) * 1024.0 + 0.5), ignored);
 		differences.InterlockedMax(kCountFoliageLargest + t * 4, asuint(max(difference, 0.0)), ignored);
 	}
+	uint scratch;
+	if (hidden && apartTargets == 0)
+		differences.InterlockedAdd(kCountFoliageMissed, 1, scratch);
 #			else
 	[unroll] for (uint t = 0; t < 8; ++t)
 	{

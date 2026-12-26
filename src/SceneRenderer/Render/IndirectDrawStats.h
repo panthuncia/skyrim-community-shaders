@@ -58,7 +58,7 @@ namespace SceneRenderer
 		std::uint32_t cullRetests = 0;  // the inputs phase 1 left OccludedRetest
 		// The foliage visibility path (GpuLayouts.h, kCountFoliageNumbersWord on).
 		std::uint32_t foliageNumbers = 0, foliagePoseGroups = 0, foliageRaster = 0, foliagePixels = 0, foliageBadIds = 0, foliageUnlit = 0;
-		std::uint32_t foliageChecked = 0, foliageOutside = 0, foliageOffDepth = 0, foliageHidden = 0;
+		std::uint32_t foliageChecked = 0, foliageOutside = 0, foliageMissed = 0, foliageHidden = 0;
 		// By main target: pixels that differ from the raster draws, the mean difference and the largest.
 		std::array<std::uint32_t, 8> foliageDiffers{};
 		std::array<float, 8> foliageMean{}, foliageLargest{};

@@ -94,7 +94,7 @@ namespace SceneRenderer::Draws
 	constexpr std::uint32_t kCountFoliageUnlitWord = 58;
 	constexpr std::uint32_t kCountFoliageCheckedWord = 59;
 	constexpr std::uint32_t kCountFoliageOutsideWord = 60;
-	constexpr std::uint32_t kCountFoliageOffDepthWord = 61;
+	constexpr std::uint32_t kCountFoliageMissedWord = 61;
 	// The check's pixels that something drawn later owns, and by main target how the others differ from the raster draws.
 	constexpr std::uint32_t kCountFoliageHiddenWord = 62;
 	constexpr std::uint32_t kCountFoliageDiffersWord = 63;

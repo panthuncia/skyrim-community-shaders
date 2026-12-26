@@ -248,7 +248,7 @@ namespace DCLF::Diagnostics
 				a_stats.foliageUnlit = words[kCountFoliageUnlitWord];
 				a_stats.foliageChecked = words[kCountFoliageCheckedWord];
 				a_stats.foliageOutside = words[kCountFoliageOutsideWord];
-				a_stats.foliageOffDepth = words[kCountFoliageOffDepthWord];
+				a_stats.foliageMissed = words[kCountFoliageMissedWord];
 				a_stats.foliageHidden = words[kCountFoliageHiddenWord];
 				const std::uint32_t compared = std::max(a_stats.foliageChecked - std::min(a_stats.foliageHidden, a_stats.foliageChecked), 1u);
 				for (std::uint32_t t = 0; t < 8; ++t) {

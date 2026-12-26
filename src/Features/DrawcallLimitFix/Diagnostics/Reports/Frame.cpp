@@ -92,8 +92,8 @@ void DCLF::Reports::Stats(std::uint32_t frame, SceneRenderer::FrameDriver::Count
 				if (draws.foliageBadIds)
 					logger::error("[DCLF] foliage IDs: {} pixels name no draw or vertex", draws.foliageBadIds);
 				if (draws.foliageChecked) {
-					logger::info("[DCLF] foliage ID check: {} pixels, {} outside the triangle they name, {} whose triangle is nearer than their depth, {} hidden since",
-						draws.foliageChecked, draws.foliageOutside, draws.foliageOffDepth, draws.foliageHidden);
+					logger::info("[DCLF] foliage ID check: {} pixels, {} outside the triangle they name, {} left out though they show, of {} left out as hidden",
+						draws.foliageChecked, draws.foliageOutside, draws.foliageMissed, draws.foliageHidden);
 					// The motion's in pixels, the others' relative.
 					std::string line;
 					for (std::size_t t = 0; t < draws.foliageDiffers.size(); ++t)
