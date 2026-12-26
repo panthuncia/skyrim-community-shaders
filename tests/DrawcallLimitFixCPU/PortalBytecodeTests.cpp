@@ -20,7 +20,7 @@ namespace
 		std::uint32_t mask = 0;
 	};
 
-	// Independent transcription of the original early-exit interpreter, retaining operand-only records.
+	// The engine's way: the stream read one record at a time. The lowered programs are checked against it.
 	bool Legacy(std::span<const Op> ops, std::span<const Set> sets, const float c[3], float r)
 	{
 		std::uint32_t pc = 0;

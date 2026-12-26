@@ -1,5 +1,5 @@
 # Quality 0 held for a long steady stretch, then quality 1 once: the first switch of a session, on an instance without a lab save.
-# Compose it: native-d3d12+upscale-quality-first.
+# As upscale-quality-first, with a shot more. Compose it: native-d3d12+upscale-quality-p3.
 extends = ["base"]
 
 [run]
