@@ -138,7 +138,6 @@ namespace Testing
 			{ .name = "CS_SIM_LANE_PROBE", .key = "cs.sim_lane_probe", .type = Bool, .defaultValue = "0" },
 			{ .name = "CS_SIM_LANE_RATE", .key = "cs.sim_lane_rate", .type = Int },
 			{ .name = "CS_SIM_LANE_WATCH", .key = "cs.sim_lane_watch", .type = Bool, .defaultValue = "0" },
-			{ .name = "CS_SIM_LIST_WATCH", .key = "cs.sim_list_watch", .type = Bool, .defaultValue = "0" },
 			{ .name = "CS_SNAPSHOT_CADENCE", .key = "snapshot.cadence" },
 			{ .name = "CS_SNAPSHOT_DETECT", .key = "cs.snapshot_detect", .type = Bool, .defaultValue = "0" },
 			{ .name = "CS_STALL_PROBE", .key = "cs.stall_probe", .type = Bool, .defaultValue = "0" },
