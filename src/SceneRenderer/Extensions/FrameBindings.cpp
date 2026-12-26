@@ -530,10 +530,7 @@ namespace SceneRenderer::Extensions
 
 	ID3D11ShaderResourceView* MainViewOf(const FrameTextureEntry& a_texture)
 	{
-		auto* view = a_texture.view ? a_texture.view() : nullptr;
-		if (!view && a_texture.standingView)
-			view = a_texture.standingView();
-		return static_cast<ID3D11ShaderResourceView*>(view);
+		return a_texture.view ? static_cast<ID3D11ShaderResourceView*>(a_texture.view()) : nullptr;
 	}
 
 	std::string_view MainGraphIdOf(const FrameTextureEntry& a_texture)

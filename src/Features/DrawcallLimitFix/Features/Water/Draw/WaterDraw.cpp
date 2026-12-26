@@ -212,7 +212,6 @@ namespace DCLF::Features::Water::Indirect
 			.keyName = "water",
 			.sourcePath = "Data/Shaders/Water.hlsl",
 			.nativeNote = "water stays the batch hooks'",
-			.stages = Api::ProgramStages::VertexPixel,
 			.build = Api::ProgramBuild::DeferredRanges,
 			// The material values are the water material row set's, so the rows' blocks are not read.
 			.rowBlocks = false,

@@ -292,7 +292,7 @@ namespace SceneRenderer
 		kRasterSourceAlphaBlend = 1u << 20,
 		// On Lighting keys the same bit: hair whose normal map also holds the flow (State::ExtraShaderDescriptors::HairNormalFlow).
 		kRasterHairNormalFlow = kRasterSourceAlphaBlend,
-		// The next three bits mean different things by key family. On Lighting keys they belong to Api::LightingKeyBits' claimants.
+		// The next three bits mean different things by key family. On Lighting keys they belong to Api::LightingKeyBits' claimant.
 		kRasterLightingSpareShift = 21,
 		// Group 1 blends with depth LESS_EQUAL and writes. Group 2 does not blend and tests EQUAL. No depth bias.
 		kRasterTerrainGroupShift = 24,

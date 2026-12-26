@@ -36,8 +36,6 @@ namespace SceneRenderer::Extensions
 	/** @brief Any thread, after InstallFeatures. */
 	const MainRangeTable& MainRanges();
 
-	/** @brief Most held groups: one per appended slot. */
-	inline constexpr std::size_t kHeldGroupSlots = kMainRangeSlots - Api::kFixedMainRanges;
 	/** @brief A registered held group. group is its slot's terrain group bits: 1 for Appended0, 2 for Appended1. */
 	struct HeldGroupEntry
 	{

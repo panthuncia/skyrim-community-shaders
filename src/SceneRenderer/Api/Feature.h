@@ -162,7 +162,7 @@ namespace SceneRenderer::Api
 		/** @brief Registers a late pose under a unique name. */
 		virtual void RegisterLatePose(const LatePoseContribution& a_pose) = 0;
 		/** @brief Registers a shading field. Each field has one registration. */
-		virtual ShadingFieldId RegisterShadingField(const ShadingFieldContribution& a_field) = 0;
+		virtual void RegisterShadingField(const ShadingFieldContribution& a_field) = 0;
 		/** @brief Registers the one main cull input. Core's main cull reads a single walk. */
 		virtual void RegisterMainCullInput(const MainCullInputContribution& a_input) = 0;
 		/** @brief Registers a cull binding. Each slot has one binding. */

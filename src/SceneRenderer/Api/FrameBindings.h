@@ -40,8 +40,6 @@ namespace SceneRenderer::Api
 	 *
 	 * - view: render thread, per colour commit and per epoch of a view with its own frame constants. Null means the null texture.
 	 *   Without this callback only graphId names the texture, and the reflection faces read null.
-	 * - standingView: render thread, per colour commit and per water or precipitation batch, when view is null. What the feature left
-	 *   for the main view from an earlier frame, which the faces do not read.
 	 * - graphResources: ids a producer ported to ORG publishes the texture under. See dclf-architecture.md, "Frame graph textures".
 	 *   A commit reads the graph resource when the resolved view is that id's export, and imports the view otherwise.
 	 * - facesGraphResources: per-epoch views. Ids the reflection faces' epochs read at this register in place of the main view's
@@ -53,7 +51,7 @@ namespace SceneRenderer::Api
 	 *   no D3D11 export for DCLF. The reflection faces read it too when view is set, and view's texture (a null view of the
 	 *   register's kind) when it is empty. Dynamic Cubemaps lists two ids at one register and picks one per commit. Without it, the
 	 *   commit matches the view as above.
-	 * - standingGraphId: standingView's counterpart by id: what the main view reads when graphId is empty, and the faces do not.
+	 * - standingGraphId: what the main view reads when graphId is empty: what the feature left from an earlier frame. The faces do not read it.
 	 * - depth: the main layouts' vertex stages map it, and the Z-prepass draws read it too, by graphId, for vertices placed from it. The producer writes
 	 *   it before the depth pass and not again before the colour pass, or the two passes place the same vertex differently.
 	 */
@@ -62,7 +60,6 @@ namespace SceneRenderer::Api
 		std::string_view name;
 		std::uint32_t textureRegister = ~0u;
 		void* (*view)() = nullptr;
-		void* (*standingView)() = nullptr;
 		std::array<std::string_view, kFrameTextureGraphIds> graphResources{};
 		std::array<std::string_view, kFrameTextureGraphIds> facesGraphResources{};
 		std::string_view (*graphId)() = nullptr;

@@ -343,10 +343,6 @@ namespace SceneRenderer::Draws
 		RE::NiPoint3 eye;
 		// What the cull tests on top of the frustum: absolute planes 0-4, a sphere reach and a least projected size.
 		org::cpu::CullShape cull;
-		// TwoPass: the pyramid layer the face tests and builds (ViewPipeline::hzbSlots), ~0u for the face's index. historyValid
-		// false says the layer's last build is no guide for this face (a new camera for the slot, a cut), so its first test is skipped.
-		std::uint32_t slot = ~0u;
-		bool historyValid = true;
 	};
 
 	/**

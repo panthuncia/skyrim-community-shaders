@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <span>
 #include <string_view>
+#include <vector>
 
 namespace SceneRenderer::Api
 {
@@ -127,14 +128,7 @@ namespace SceneRenderer::Api
 		WithPlacements,
 		Placements,
 	};
-}
 
-// Node capture contributions and node updates.
-
-#include <vector>
-
-namespace SceneRenderer::Api
-{
 	/**
 	 * @brief An engine node class whose OnVisible visits its own ordered list instead of its children, such as a BGSDecalNode's decals.
 	 * The scene capture records that list with the node. One contribution per class.

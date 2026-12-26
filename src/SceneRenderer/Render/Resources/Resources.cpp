@@ -405,16 +405,16 @@ namespace SceneRenderer::Draws
 
 		/** @brief The HZB, the pyramid store's main entry. Without the pyramid's producer, culling stays frustum-only with no phase 2 passes. */
 		/**
-		 * @brief A two-pass view set's pyramid over its faces' depth array, a layer per slot, made in Core's store. Null without the
+		 * @brief A two-pass view set's pyramid over its faces' depth array, a layer per face, made in Core's store. Null without the
 		 * gpu-occlusion feature or for any other set.
 		 */
 		std::shared_ptr<DepthPyramid> MakeViewPyramid(const ViewTraits& a_traits, const ViewResources& a_view, std::uint32_t a_width, std::uint32_t a_height)
 		{
-			const auto& pipeline = a_traits.pipeline;
-			if (pipeline.cull != Api::ViewPipeline::Cull::TwoPass || !DepthPyramidStore::Enabled() || !a_view.retests || !a_view.hzbProgram || !a_width || !a_height)
+			if (a_traits.pipeline.cull != Api::ViewPipeline::Cull::TwoPass || !DepthPyramidStore::Enabled() || !a_view.retests || !a_view.hzbProgram || !a_width || !a_height)
 				return nullptr;
-			const std::uint32_t slots = pipeline.hzbSlots ? pipeline.hzbSlots : a_traits.faces;
-			const auto layout = org::services::PlanHzbArrayLayout(a_width, a_height, slots, pipeline.hzbMaxBase);
+			// The cap on mip 0's longer side: a coarser base is cheaper and still conservative.
+			constexpr std::uint32_t kMaxBase = 512;
+			const auto layout = org::services::PlanHzbArrayLayout(a_width, a_height, a_traits.faces, kMaxBase);
 			auto pyramid = DepthPyramidStore::Get().Make(DepthPyramidStore::EntryOf(a_traits.kind), fmt::format("{}.hzb", a_traits.prefix), layout);
 			if (pyramid)
 				logger::info("[DCLF] {} depth pyramid: {} layers of {}x{}, {} mips, first stored level {}", a_traits.name, layout.layers, layout.width, layout.height,
