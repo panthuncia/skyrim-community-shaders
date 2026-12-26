@@ -192,6 +192,12 @@ namespace SceneRenderer::Direct
 			return { a_resources.native.begin(), a_resources.native.begin() + a_resources.targetCount };
 		}
 
+		/** @brief A forward pass's targets in the order its recording takes them: Draws::kForwardTargets colours, then the refraction normals. */
+		SitePass::Textures ForwardColours(const Draws::Resources& a_resources)
+		{
+			return { a_resources.native[0], a_resources.taaMask, a_resources.refractionNormals };
+		}
+
 		// main.depth: main depth, the families' depth and the hosted views.
 		std::shared_ptr<org::RenderPass> DepthSite(const Api::PassContext& a_context)
 		{
@@ -259,14 +265,12 @@ namespace SceneRenderer::Direct
 			const auto& main = *a_context.Main();
 			if (!conditions.cpuPipeline && !main.pool)
 				return nullptr;
-			auto colours = MainColours(main);
-			colours.push_back(main.refractionNormals);
 			SitePass::Reads reads;
 			if (!conditions.cpuPipeline)
 				reads = [resources = a_context.Main()](org::PassBuilder& a_builder) { DeclareMainReads(a_builder, *resources); };
 			else
 				reads = [resources = a_context.Main()](org::PassBuilder& a_builder) { DeclareColourRecordReads(a_builder, *resources); };
-			return MakeSitePass(Site::Forward, std::move(colours), { main.nativeDepth }, std::move(reads));
+			return MakeSitePass(Site::Forward, ForwardColours(main), { main.nativeDepth }, std::move(reads));
 		}
 
 		/**
@@ -294,7 +298,7 @@ namespace SceneRenderer::Direct
 				[resources = a_context.Shadow()](org::PassBuilder& a_builder) { DeclareShadowReads(a_builder, *resources); });
 		}
 
-		/** @brief A part of first person's colour, against kPOST_ZPREPASS_COPY: the buckets into kMAIN and the motion vectors, or the forward part into every main target and the refraction normals. */
+		/** @brief A part of first person's colour, against kPOST_ZPREPASS_COPY: the buckets into kMAIN and the motion vectors, or the forward part into its targets (ForwardColours). */
 		std::shared_ptr<org::RenderPass> FirstPersonSite(const Api::PassContext& a_context, detail::SitePart a_part)
 		{
 			const auto& conditions = a_context.Conditions();
@@ -310,11 +314,9 @@ namespace SceneRenderer::Direct
 				};
 			else
 				reads = [main = view->main](org::PassBuilder& a_builder) { DeclareColourRecordReads(a_builder, *main); };
-			auto colours = MainColours(*view->main);
+			auto colours = a_part == detail::SitePart::Colour ? MainColours(*view->main) : ForwardColours(*view->main);
 			if (a_part == detail::SitePart::Colour)
 				colours.resize(std::min<std::size_t>(colours.size(), 2));
-			else
-				colours.push_back(view->main->refractionNormals);
 			return MakeSitePass(Site::FirstPerson, std::move(colours), { view->target }, std::move(reads), a_part);
 		}
 

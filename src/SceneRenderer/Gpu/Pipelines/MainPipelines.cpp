@@ -943,9 +943,12 @@ namespace SceneRenderer
 			}
 			if (!depthOnly) {
 				desc.blend.bs = a_state.blend;
-				desc.Colours(a_targets);
-				for (std::uint32_t i = decalGroup ? 0u : 1u; i < a_targets.colorCount && i < 8; ++i) {
-					if (decalGroup && ((pixel.outputLocations >> i) & 1))
+				if (!decalGroup)
+					desc.ForwardColours(a_targets, WritesTaaMask(a_key.rasterFlags, pixel));
+				else
+					desc.Colours(a_targets);
+				for (std::uint32_t i = 0; decalGroup && i < a_targets.colorCount && i < 8; ++i) {
+					if ((pixel.outputLocations >> i) & 1)
 						continue;
 					desc.blend.bs.attachments[i].enable = false;
 					desc.blend.bs.attachments[i].writeMask = static_cast<rhi::ColorWriteEnable>(0);
@@ -1053,7 +1056,7 @@ namespace SceneRenderer
 		// group 1 LESS_EQUAL with writes, group 2 EQUAL.
 		const std::uint32_t terrainGroup = RasterTerrainGroup(a_key.rasterFlags);
 		const bool engineDepth = a_state.valid && terrainGroup == 0;
-		// A forward key draws after the deferred composite on the colour pass's eight attachments, writing only the main target.
+		// A forward key draws after the deferred composite, on targets of its own (ForwardColours).
 		// Its depth variant is never drawn.
 		const bool forward = a_state.valid && RasterForward(a_key.rasterFlags);
 		for (std::uint32_t variant = 0; variant < kVariantCount; ++variant) {
@@ -1087,12 +1090,10 @@ namespace SceneRenderer
 				// Keys with engine state blend exactly as the engine says. Others do not blend.
 				if (a_state.valid || a_state.blendOnly)
 					desc.blend.bs = a_state.blend;
-				desc.Colours(a_targets);
 				if (forward)
-					for (std::uint32_t i = 1; i < a_targets.colorCount && i < 8; ++i) {
-						desc.blend.bs.attachments[i].enable = false;
-						desc.blend.bs.attachments[i].writeMask = static_cast<rhi::ColorWriteEnable>(0);
-					}
+					desc.ForwardColours(a_targets, WritesTaaMask(a_key.rasterFlags, pixel));
+				else
+					desc.Colours(a_targets);
 			}
 			built->stateClass.variants[variant] = desc.State(depthOnly ? depthPixel : pixel);
 			const std::string keyName = fmt::format("vs {:08X} ps {:08X} flags {:08X} runtime {:08X} {:08X}", a_key.vertexDescriptor, a_key.pixelDescriptor, a_key.rasterFlags,

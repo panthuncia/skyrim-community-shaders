@@ -515,9 +515,9 @@ namespace SceneRenderer
 
 		/**
 		 * @brief Render thread, once at setup. The main pass's target formats, from the engine target set's declarations. They never
-		 * change in a session. A second call with other formats is fatal.
+		 * change in a session. A second call with other formats is fatal. a_taaMask: the forward pass's second target.
 		 */
-		void InitTargetFormats(const TargetFormats& a_formats);
+		void InitTargetFormats(const TargetFormats& a_formats, DXGI_FORMAT a_taaMask);
 		bool HasTargetFormats() const { return targets.colorCount != 0; }
 		const TargetFormats& Targets() const { return targets; }
 

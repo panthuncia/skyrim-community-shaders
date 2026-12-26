@@ -20,6 +20,9 @@ namespace SceneRenderer
 		/** @brief The main pass's formats: the eight targets Deferred::StartDeferred binds, and kMAIN's depth view. */
 		TargetFormats MainPass();
 
+		/** @brief The TAA mask's format, the forward pass's second target. */
+		DXGI_FORMAT TaaMask();
+
 		/** @brief The shadow pipelines' depth format: the engine shadow map's depth view, else the precipitation occlusion map's. */
 		DXGI_FORMAT ShadowMap();
 

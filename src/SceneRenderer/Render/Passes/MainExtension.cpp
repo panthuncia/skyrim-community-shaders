@@ -66,6 +66,7 @@ namespace SceneRenderer::Draws
 				Register(a_graph, org::ResourceIdentifier("cs.dclf.native-depth"), resources->nativeDepth);
 			if (resources->terrainDepth)
 				Register(a_graph, org::ResourceIdentifier(Extensions::NearTwin().resource), resources->terrainDepth);
+			Register(a_graph, org::ResourceIdentifier("cs.dclf.taa-mask"), resources->taaMask);
 			if (resources->refractionNormals)
 				Register(a_graph, org::ResourceIdentifier("cs.dclf.refraction-normals"), resources->refractionNormals);
 			// The depth pyramid under its producer's names.

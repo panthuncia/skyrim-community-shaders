@@ -1311,6 +1311,8 @@ namespace SceneRenderer
 		Precompile precompile;
 		// Set once DrawPipelines::targets holds the session's formats, for PrepareStages, which reads them on another thread.
 		std::atomic<bool> targetsKnown{ false };
+		// The TAA mask's format. Set with DrawPipelines::targets, before any build, and the same for the session, so no key holds it.
+		DXGI_FORMAT taaMaskFormat = DXGI_FORMAT_UNKNOWN;
 
 		/** @brief The state bits a main line's build reads, for the expander. None for another kind of line. */
 		static std::optional<std::uint32_t> ManifestStateBits(const PipelineWords& a_identity);
@@ -1559,6 +1561,19 @@ namespace SceneRenderer
 				for (std::uint32_t i = 0; i < a_targets.colorCount; ++i)
 					Colour(a_targets.colors[i]);
 			}
+			/**
+			 * @brief The forward pass's two targets (Draws::kForwardTargets): the main colour and the TAA mask. The engine blends the mask as the
+			 * colour and leaves its alpha (write mode 1 with blend extra 1). a_mask: whether the draw writes it.
+			 */
+			void ForwardColours(const TargetFormats& a_targets, bool a_mask)
+			{
+				Colour(a_targets.colors[0]);
+				Colour(DrawPipelines::Get().impl->taaMaskFormat);
+				auto& mask = blend.bs.attachments[1];
+				mask = blend.bs.attachments[0];
+				mask.enable = a_mask && mask.enable;
+				mask.writeMask = static_cast<rhi::ColorWriteEnable>(a_mask ? 0x7 : 0);
+			}
 			/** @brief The state class part: everything Create passes but the modules, plus the pixel module's fragment interface. */
 			PipelineStateDesc State(const SpirvReflection& a_pixel) const
 			{
@@ -1671,6 +1686,14 @@ namespace SceneRenderer
 		static org::services::PipelinePayload BuildForward(rhi::Device a_device, rhi::PipelineLayoutHandle a_zLayout, const ShaderPrograms::ForwardProgram* a_program,
 			ForwardTargets a_targets, rhi::CullMode a_cull, bool a_frontCCW, bool a_lines);
 
+		/**
+		 * @brief Whether a forward key's draws write the TAA mask, as the engine's do: blended Lighting (x) and particle shaders (y). The
+		 * engine's Effect shader has no output for it, except one that writes motion vectors there. A block-out host is an opaque draw.
+		 */
+		static bool WritesTaaMask(std::uint32_t a_rasterFlags, const SpirvReflection& a_pixel)
+		{
+			return !(a_rasterFlags & kRasterEffect) && !RasterBlockOutHost(a_rasterFlags) && ((a_pixel.outputLocations >> 1) & 1u);
+		}
 		/**
 		 * @brief A forward or decal key's pipelines. An attachment the pixel stage does not output keeps its contents, as DXVK builds the
 		 * engine's pipeline. Its Z key is never shared.

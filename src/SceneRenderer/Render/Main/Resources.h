@@ -133,6 +133,8 @@ namespace SceneRenderer::Draws
 		FrameAnchors::Texture nativeDepth;
 		// Terrain Blending's terrain depth, which the Z-prepass draws near terrain into. Null without that feature.
 		FrameAnchors::Texture terrainDepth;
+		// The forward passes' second target (kTEMPORAL_AA_MASK).
+		FrameAnchors::Texture taaMask;
 		// Null without the engine's refraction normals target.
 		FrameAnchors::Texture refractionNormals;
 		DXGI_FORMAT refractionFormat = DXGI_FORMAT_UNKNOWN;

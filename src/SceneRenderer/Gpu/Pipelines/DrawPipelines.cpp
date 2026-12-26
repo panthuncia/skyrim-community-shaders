@@ -384,7 +384,7 @@ namespace SceneRenderer
 		return impl->deviceGenerated;
 	}
 
-	void DrawPipelines::InitTargetFormats(const TargetFormats& a_formats)
+	void DrawPipelines::InitTargetFormats(const TargetFormats& a_formats, DXGI_FORMAT a_taaMask)
 	{
 		auto describe = [](const TargetFormats& a_formats) {
 			std::string text;
@@ -396,14 +396,15 @@ namespace SceneRenderer
 			::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("the main pass's declared target formats are incomplete ({})", describe(a_formats)));
 		// D3D11 mode runs CS's setup again after a resize. The formats are the same then, so that call does nothing.
 		if (HasTargetFormats()) {
-			if (!(a_formats == targets))
+			if (!(a_formats == targets) || a_taaMask != impl->taaMaskFormat)
 				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("the main pass's target formats changed ({} -> {}); they are fixed for the session",
 					describe(targets), describe(a_formats)));
 			return;
 		}
 		targets = a_formats;
+		impl->taaMaskFormat = a_taaMask;
 		impl->targetsKnown.store(true, std::memory_order_release);
-		logger::info("[DCLF] Main pass target formats: {}", describe(targets));
+		logger::info("[DCLF] Main pass target formats: {}, TAA mask {}", describe(targets), static_cast<int>(a_taaMask));
 		if (Enabled())
 			impl->PostInput(*this);
 	}

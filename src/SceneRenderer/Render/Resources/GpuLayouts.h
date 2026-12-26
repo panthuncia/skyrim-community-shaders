@@ -79,6 +79,7 @@ namespace SceneRenderer::Draws
 	constexpr std::uint64_t kConstantAlignment = 256;  // uniform buffer address alignment (conservative)
 	static_assert((kConstantAlignment & (kConstantAlignment - 1)) == 0 && kConstantAlignment % 16 == 0);
 	constexpr std::uint32_t kColorTargets = 8;
+	constexpr std::uint32_t kForwardTargets = 2;  // the forward passes' colours: the main colour and the TAA mask
 	// First scene table capacities. They double as the scene grows. The object capacity sizes every per-object buffer.
 	constexpr std::uint32_t kInitialObjects = 32768;
 	constexpr std::uint32_t kInitialGeometries = 16384;

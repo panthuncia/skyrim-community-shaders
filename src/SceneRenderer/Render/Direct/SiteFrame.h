@@ -72,7 +72,7 @@ namespace SceneRenderer::Direct::detail
 		// Hold the images as long as the views and key on them. A Resources address can be reused, and views of a released image
 		// once drew into freed memory DXVK had reused.
 		std::array<std::shared_ptr<org::GloballyIndexedResource>, Draws::kColorTargets> native{};
-		std::shared_ptr<org::GloballyIndexedResource> nativeDepth, refractionNormals;
+		std::shared_ptr<org::GloballyIndexedResource> nativeDepth, taaMask, refractionNormals;
 		rhi::DescriptorHeapPtr rtvHeap, dsvHeap;
 		std::uint32_t count = 0;
 		std::array<rhi::DescriptorSlot, Draws::kColorTargets> colours{};
@@ -81,6 +81,8 @@ namespace SceneRenderer::Direct::detail
 		rhi::DescriptorSlot depth{};
 		rhi::ResourceHandle depthResource{};  // the image the DSV names, to notice a new image of the same resource
 		rhi::Format depthFormat = rhi::Format::Unknown;
+		rhi::DescriptorSlot mask{};
+		rhi::ResourceHandle maskResource{};
 		rhi::DescriptorSlot refraction{};
 		rhi::ResourceHandle refractionResource{};
 		rhi::Format refractionFormat = rhi::Format::Unknown;
@@ -94,6 +96,7 @@ namespace SceneRenderer::Direct::detail
 			auto views = std::make_shared<TargetViews>();
 			views->native = a_views->native;
 			views->nativeDepth = a_views->nativeDepth;
+			views->taaMask = a_views->taaMask;
 			views->refractionNormals = a_views->refractionNormals;
 			views->count = a_views->count;
 			views->colours = a_views->colours;
@@ -102,6 +105,8 @@ namespace SceneRenderer::Direct::detail
 			views->depth = a_views->depth;
 			views->depthResource = a_views->depthResource;
 			views->depthFormat = a_views->depthFormat;
+			views->mask = a_views->mask;
+			views->maskResource = a_views->maskResource;
 			views->refraction = a_views->refraction;
 			views->refractionResource = a_views->refractionResource;
 			views->refractionFormat = a_views->refractionFormat;
