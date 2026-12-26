@@ -79,8 +79,8 @@ public:
 
 	/**
 	 * @brief CS's own engine writes, once per game update: Landscape Seams Fix's geometry release, the sun's shadow mask bits,
-	 * reflections on water only and the "improved" snow shader off. Plain D3D11 makes them in Reset, the graph modes on the
-	 * game side after the capture (Snapshot/SideEffects).
+	 * reflections on water only and the "improved" snow shader off. Made on the game side, after the capture
+	 * (Snapshot/SideEffects).
 	 */
 	static void WriteCsEngineState();
 
@@ -339,15 +339,6 @@ public:
 	void SetupResources();
 
 	/**
-	 * @brief Logs per-format support for D3D11_FORMAT_SUPPORT2_UAV_TYPED_LOAD.
-	 *
-	 * We perform typed UAV loads on a number of non-guaranteed formats; on GPUs
-	 * that lack TypedUAVLoadAdditionalFormats those reads return undefined data.
-	 * Called once at startup; emits one info line per supported format and one
-	 * warn line per unsupported format with the feature that needs it.
-	 */
-	void CheckTypedUAVLoadSupport();
-	/**
 	 * @brief Strips and rewrites shader descriptor bits for Community Shaders' pipeline.
 	 * @param a_shader The shader being compiled.
 	 * @param a_vertexDescriptor Vertex descriptor flags (modified in place).
@@ -568,9 +559,6 @@ public:
 	// Off-thread readers (MCP listener, future telemetry) must read this
 	// instead of touching frameCount directly to avoid a data race.
 	std::atomic<uint32_t> frameCountAtomic{ 0 };
-
-	// Skyrim constants
-	D3D_FEATURE_LEVEL featureLevel;
 
 	TracyD3D11Ctx tracyCtx = nullptr;  // Tracy context
 	// CS_FEATURE_GPU_ZONES=1: Tracy GPU zones (a D3D11 query pair each) on CS's own D3D11 work, see CS_GPU_ZONE.
