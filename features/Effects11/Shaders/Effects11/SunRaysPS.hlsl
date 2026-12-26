@@ -98,7 +98,7 @@ float main(VS_OUTPUT_POST input) : SV_Target0
 	float mask = Rays.MaskBrightness * pow(saturate(1.0 - radiusSq), Rays.MaskExponent);
 
 #	if defined(CLOUD_SHADOWS)
-	mask *= saturate(1.0 - CloudShadows::CloudShadowsTexture.SampleLevel(LinearSampler, viewDirection, 0));
+	mask *= saturate(1.0 - CloudShadows::SampleOcclusion(LinearSampler, viewDirection));
 #	endif
 
 	float2 edge = abs(uv * 2.0 - 1.0);

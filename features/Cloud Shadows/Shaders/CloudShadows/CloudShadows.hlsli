@@ -6,6 +6,7 @@
 
 namespace CloudShadows
 {
+	// The occlusion cubemap, or in Physical Sky's and the view atmosphere's passes the last cloud layer
 	ORG_HEADER_SRV(TextureCube<float>, CloudShadowsTexture, 25)
 #if defined(CLOUDS)
 	// Cloud occlusion of the layers drawn up to the current one, for cloud self shadowing
@@ -43,6 +44,19 @@ namespace CloudShadows
 		float3 cloudSampleDir = GetCloudShadowSampleDir(worldPosition, SharedData::DirLightDirection.xyz).xyz;
 		float cloudCubeSample = CloudShadowsTexture.SampleLevel(textureSampler, cloudSampleDir, 0).x;
 		return saturate(1.0 - cloudCubeSample * SharedData::cloudShadowsSettings.Opacity);
+	}
+
+	/** @brief The occlusion cubemap toward a direction. No cloud while it holds another sky's, since only drawn reflections refresh it. */
+	float SampleOcclusion(SamplerState textureSampler, float3 direction)
+	{
+		return CloudShadowsTexture.SampleLevel(textureSampler, direction, 0).x * SharedData::cloudShadowsSettings.OcclusionCurrent;
+	}
+
+	/** @brief GetCloudShadowMult for the readers of the occlusion cubemap. */
+	float GetOcclusionShadowMult(float3 worldPosition, SamplerState textureSampler)
+	{
+		float3 cloudSampleDir = GetCloudShadowSampleDir(worldPosition, SharedData::DirLightDirection.xyz).xyz;
+		return saturate(1.0 - SampleOcclusion(textureSampler, cloudSampleDir) * SharedData::cloudShadowsSettings.Opacity);
 	}
 }
 

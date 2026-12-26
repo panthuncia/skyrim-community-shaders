@@ -65,6 +65,8 @@ dclf_test(DclfChangeOrderTests ChangeOrderTests.cpp)
 # The distance fade of decals.
 dclf_test(DclfLodFadeTests LodFadeTests.cpp)
 dclf_test(CameraAnglesTests CameraAnglesTests.cpp)
+# When the readers of the cloud occlusion may use it.
+dclf_test(CloudCaptureWindowTests CloudCaptureWindowTests.cpp)
 if(WIN32)
     # The scene mirror's source itself, over stand-ins for the engine's names.
     dclf_test(DclfSceneMirrorTests SceneMirrorTests.cpp)

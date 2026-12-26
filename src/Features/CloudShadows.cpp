@@ -47,20 +47,20 @@ void CloudShadows::RestoreDefaultSettings()
 	settings = {};
 }
 
-CloudShadows::Settings CloudShadows::GetCommonBufferData()
+CloudShadows::GpuSettings CloudShadows::GetCommonBufferData()
 {
 	if (!loaded)
-		return settings;
+		return { .opacity = settings.Opacity };
 
 	const bool managedByEffects11 = globals::features::effects11.OwnsFeature(E11Handoff::Feature::CloudShadows);
-	Settings data = managedByEffects11 ? Settings{} : settings;
+	GpuSettings data{ .opacity = settings.Opacity, .occlusionCurrent = OcclusionCurrent() ? 1.0f : 0.0f };
 
 	if (managedByEffects11) {
 		auto& settingManager = SettingManager::GetSingleton();
 		if (settingManager.GetValue<bool>("EnableCloudShadows", "EFFECT")) {
-			data.Opacity = settingManager.GetInterpolatedTimeOfDayValue("Amount", "CLOUDSHADOWS");
+			data.opacity = settingManager.GetInterpolatedTimeOfDayValue("Amount", "CLOUDSHADOWS");
 		} else {
-			data.Opacity = 0.0f;
+			data.opacity = 0.0f;
 		}
 	}
 
@@ -207,8 +207,9 @@ void CloudShadows::ReflectionsPrepass()
 
 		// The ReflectionsPrepass anchor, which follows, copies the last layer into the occlusion cubemap. It copies only a changed
 		// occlusion while the window is current, since nothing reads it otherwise.
-		if (occlusionChanged && OcclusionCurrent()) {
+		if (occlusionChanged && captureWindow.IsCurrent(CaptureFrame())) {
 			CloudShadowsPasses::Get().QueueOcclusionCopy();
+			captureWindow.Copied();
 			occlusionChanged = false;
 		}
 	}
