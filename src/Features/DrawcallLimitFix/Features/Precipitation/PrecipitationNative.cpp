@@ -14,6 +14,7 @@
 #include "EnginePorts/Textures/GpuTextures.h"
 #include "Features/DrawcallLimitFix/Features/Precipitation/Precipitation.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
+#include "SceneRenderer/EngineAccess/Family/DrawHelpers.h"
 #include "SceneRenderer/Render/Dropped.h"
 #include "SceneRenderer/Render/FrameDriver.h"
 #include "Snapshot/EngineReads.h"
@@ -38,8 +39,6 @@
 #include "RenderGraph/PublishedResources.h"
 #include "State.h"
 #include "Utils/Logging.h"
-
-#include <rhi_helpers.h>
 
 #include <algorithm>
 #include <array>
@@ -92,29 +91,6 @@ namespace DCLF::Features::Precipitation
 		// Particle.hlsl's VS PerGeometry rows (ENVCUBE): WorldViewProj 0, PrecipitationOcclusionWorldViewProj 8, fVars0 12, fVars1 13,
 		// fVars2 14, Velocity 20.
 		constexpr std::uint32_t kRowViewProj = 0, kRowOcclusion = 8, kRowVars0 = 12, kRowVars1 = 13, kRowVars2 = 14, kRowVelocity = 20;
-
-		template <class T>
-		T Field(const void* a_base, std::size_t a_offset)
-		{
-			T value;
-			std::memcpy(&value, static_cast<const std::byte*>(a_base) + a_offset, sizeof(T));
-			return value;
-		}
-
-		template <class T>
-		T Global(const Engine::Offset& a_offset)
-		{
-			return Field<T>(reinterpret_cast<const void*>(REL::Offset(a_offset).address()), 0);
-		}
-
-		/** @brief The D3D11 view of a NiSourceTexture's renderer texture (+0x48, then +0x10), or null. */
-		ID3D11ShaderResourceView* ViewOf(const void* a_texture)
-		{
-			if (!a_texture)
-				return nullptr;
-			const auto* renderer = Field<const std::byte*>(a_texture, 0x48);
-			return renderer ? Unwrap(Field<ID3D11ShaderResourceView*>(renderer, 0x10)) : nullptr;
-		}
 
 		/** @brief One precipitation geometry as the game half took it: what its passes read. */
 		struct Fall
@@ -200,7 +176,7 @@ namespace DCLF::Features::Precipitation
 			a_out.technique = emitter->emitterType.get() == Type::kSnow ? 4u : kRainTechnique;
 			const auto flags = property->flags.underlying();
 			a_out.depthMode = (flags & kZBufferTest) ? ((flags & kZBufferWrite) ? 3u : 1u) : 0u;
-			a_out.source.copy_from(ViewOf(Field<const void*>(property, kSourceTexture)));
+			a_out.source.copy_from(Family::ViewOf(Engine::At<const void*>(property, kSourceTexture)));
 			std::memcpy(a_out.occlusionProjection.data(), &emitter->occlusionProjection, sizeof(a_out.occlusionProjection));
 			a_out.cameraOffset = emitter->cameraOffsetVector;
 			a_out.compositeOffset = emitter->compositeOffsetVector;
@@ -219,12 +195,12 @@ namespace DCLF::Features::Precipitation
 		void TakeGlobals(float* a_scaleAdjust, float& a_vParams)
 		{
 			CS_ENGINE_READ_MARK(ShaderManagerState, CapturePoint);
-			const auto width = Global<std::uint32_t>(Address::kScreenWidth);
-			const auto height = Global<std::uint32_t>(Address::kScreenHeight);
-			const auto scale = Global<float>(Address::kParticleScale);
+			const auto width = Engine::Global<std::uint32_t>(Address::kScreenWidth);
+			const auto height = Engine::Global<std::uint32_t>(Address::kScreenHeight);
+			const auto scale = Engine::Global<float>(Address::kParticleScale);
 			a_scaleAdjust[0] = 1.0f / scale;
 			a_scaleAdjust[1] = height ? (static_cast<float>(width) / static_cast<float>(height)) / scale : 0.0f;
-			a_vParams = Global<float>(Address::kVParams);
+			a_vParams = Engine::Global<float>(Address::kVParams);
 		}
 
 		/** @brief The game half (TicketPart::Precipitation). */
@@ -254,24 +230,6 @@ namespace DCLF::Features::Precipitation
 					out->falls.size(), fall.technique, fall.layers, fall.triangles, fall.cubeSize);
 			}
 			return out;
-		}
-
-		std::uint32_t TargetFormatOf(ID3D11RenderTargetView* a_rtv)
-		{
-			if (!a_rtv)
-				return 0;
-			D3D11_RENDER_TARGET_VIEW_DESC desc{};
-			a_rtv->GetDesc(&desc);
-			return static_cast<std::uint32_t>(rhi::helpers::ToRHI(desc.Format));
-		}
-
-		std::uint32_t TargetFormatOf(ID3D11DepthStencilView* a_dsv)
-		{
-			if (!a_dsv)
-				return 0;
-			D3D11_DEPTH_STENCIL_VIEW_DESC desc{};
-			a_dsv->GetDesc(&desc);
-			return static_cast<std::uint32_t>(rhi::helpers::ToRHI(desc.Format));
 		}
 
 		/** @brief The frame values every pass reads alike. */
@@ -418,12 +376,12 @@ namespace DCLF::Features::Precipitation
 				if (found == kTargets.end())
 					return "a colour target its client does not import";
 				a_frame.colours[i] = static_cast<std::uint8_t>(found - kTargets.begin());
-				a_frame.colourFormats[i] = TargetFormatOf(REX::W32::AsReal(engineTargets[targets[i]].RTV));
+				a_frame.colourFormats[i] = Family::ColourFormat(static_cast<std::uint32_t>(targets[i]));
 				if (!a_frame.colourFormats[i])
 					return "a colour target with no format";
 			}
 			const auto& depths = renderer->GetDepthStencilData().depthStencils;
-			a_frame.depthFormat = TargetFormatOf(REX::W32::AsReal(depths[RE::RENDER_TARGETS_DEPTHSTENCIL::kMAIN].views[0]));
+			a_frame.depthFormat = Family::DepthFormat(RE::RENDER_TARGETS_DEPTHSTENCIL::kMAIN);
 			if (!a_frame.depthFormat)
 				return "no depth format";
 			a_frame.occlusionMap = Unwrap(depths[RE::RENDER_TARGETS_DEPTHSTENCIL::kPRECIPITATION_OCCLUSION_MAP].depthSRV);
@@ -487,7 +445,7 @@ namespace DCLF::Features::Precipitation
 				c.rain = a_frame.rain;
 
 			// The programs take their defines from the shader type alone, so the shader is not read.
-			const auto* shader = Global<const RE::BSShader*>(Address::kParticleShader);
+			const auto* shader = Engine::Global<const RE::BSShader*>(Address::kParticleShader);
 			if (!shader)
 				return "no particle shader";
 			bool building = false;

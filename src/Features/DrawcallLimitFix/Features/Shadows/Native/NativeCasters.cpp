@@ -20,6 +20,7 @@
 
 #include "Features/DrawcallLimitFix/Features/Portals/Diagnostics/PortalHistory.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include "RenderGraph/Native/EngineAccess.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/Extensions/ShadowEpochs.h"
 #include "SceneRenderer/Gpu/ShadowEvents.h"
@@ -46,11 +47,7 @@ namespace DCLF::Features::Shadows::Native
 		std::vector<RE::BSShadowLight*> keptLocals;       // game side: the local lights KeepLocal kept this selection
 		std::vector<const RE::BSShadowLight*> drawnMaps;  // render side: the lights RenderShadowMaps drew this frame
 
-		template <class T>
-		T& Global(std::uint64_t a_se, std::uint64_t a_ae)
-		{
-			return *reinterpret_cast<T*>(REL::RelocationID(a_se, a_ae).address());
-		}
+		using ::RenderGraph::Engine::Native::Access::Global;
 
 		// The selection's globals (AE address).
 		std::uint32_t& LightCount() { return SceneRenderer::Engine::Global<std::uint32_t>(SceneRenderer::Engine::Address::kShadowLightCount); }

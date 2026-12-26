@@ -14,6 +14,7 @@
 #include "Features/DrawcallLimitFix/Features/ShadowMask/ShadowMask.h"
 #include "Features/DrawcallLimitFix/Integrations/LinearLighting/LinearLighting.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneCapture.h"
+#include "SceneRenderer/EngineAccess/Family/DrawHelpers.h"
 #include "SceneRenderer/EngineAccess/Lifetime.h"
 #include "SceneRenderer/EngineAccess/SkinMesh.h"
 #include "SceneRenderer/EngineAccess/SkinPalettes.h"
@@ -2127,18 +2128,6 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		return AddEffect(a_in, *a_facts.geometry, result, state, a_targets, a_run, a_frame, a_detail, a_copied ? &a_facts : nullptr);
 	}
 
-	bool Outside(const RE::NiBound& a_bound, const ShadowCameras::Planes& a_planes)
-	{
-		for (std::uint32_t i = 0; i < 6; ++i) {
-			if (!(a_planes.mask & (1u << i)))
-				continue;
-			const auto& p = a_planes.plane[i];
-			if (p[0] * a_bound.center.x + p[1] * a_bound.center.y + p[2] * a_bound.center.z - p[3] < -a_bound.radius)
-				return true;
-		}
-		return false;
-	}
-
 	namespace
 	{
 		/** @brief A visible geometry and the ordered group it registers into (-1 for none). */
@@ -2156,7 +2145,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		void Walk(RE::NiAVObject* a_object, const RE::NiCamera& a_camera, const ShadowCameras::Planes& a_planes, std::int32_t a_group, std::vector<Visible>& a_out,
 			std::vector<const RE::NiNode*>& a_groups)
 		{
-			if (!a_object || a_object->GetFlags().any(RE::NiAVObject::Flag::kHidden) || Outside(a_object->worldBound, a_planes))
+			if (!a_object || a_object->GetFlags().any(RE::NiAVObject::Flag::kHidden) || Family::Outside(a_object->worldBound, a_planes))
 				return;
 			if (auto* geometry = a_object->AsGeometry()) {
 				a_out.push_back({ geometry, a_group });

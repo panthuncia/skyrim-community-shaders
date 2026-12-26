@@ -126,12 +126,6 @@ namespace DCLF::Features::Shadows::Native::SunCameraImpl
 		return CS_ENGINE_READ(ShaderManagerState, CapturePoint, RE::BSShaderManager::State::GetSingleton()).timerValues[RE::BSShaderManager::kRealDelta];
 	}
 
-	template <class T>
-	T& Field(void* a_base, std::size_t a_offset)
-	{
-		return *reinterpret_cast<T*>(static_cast<std::byte*>(a_base) + a_offset);
-	}
-
 	/** @brief cvttss2si: truncation, 0x80000000 when out of range. */
 	std::int32_t Trunc(float a_value)
 	{
@@ -702,7 +696,7 @@ namespace DCLF::Features::Shadows::Native::SunCameraImpl
 	 */
 	void FitViewport(Descriptor& a_desc, Bounds& a_bounds, float a_resolution, float a_inverseResolution)
 	{
-		float& unitsPerTexel = Field<float>(&a_desc, kUnitsPerTexel);
+		float& unitsPerTexel = SceneRenderer::Engine::At<float>(&a_desc, kUnitsPerTexel);
 		bool fits = false;
 		const auto width = static_cast<std::uint16_t>(Trunc(Floor(a_bounds.maxX - a_bounds.minX)));
 		const auto height = static_cast<std::uint16_t>(Trunc(Floor(a_bounds.maxY - a_bounds.minY)));
@@ -747,7 +741,7 @@ namespace DCLF::Features::Shadows::Native
 		using namespace SunCameraImpl;
 
 		RE::NiLight* niLight = a_light.light.get();
-		if (Field<std::uint8_t>(niLight, kNiAVObjectFlags) & 1)
+		if (SceneRenderer::Engine::At<std::uint8_t>(niLight, kNiAVObjectFlags) & 1)
 			return true;
 
 		const EngineData& data = Data();
@@ -927,7 +921,7 @@ namespace DCLF::Features::Shadows::Native
 				CascadeCorners(corners.data() + 4, dir, up, right, end);
 
 				// The camera's reference point: the view position snapped to whole texels in the camera's axes.
-				const RE::NiPoint3 snapped = SnapToTexels(w, viewPos, Field<float>(&desc, kUnitsPerTexel));
+				const RE::NiPoint3 snapped = SnapToTexels(w, viewPos, SceneRenderer::Engine::At<float>(&desc, kUnitsPerTexel));
 				cam.local.translate = { snapped.x - w.entry[0][0] * kBackOff, snapped.y - w.entry[1][0] * kBackOff, snapped.z - w.entry[2][0] * kBackOff };
 				cam.local.rotate = basis;
 				SetViewFrustum(cam, MakeFrustum(0.0f, 1.0f, 1.0f, 0.0f, kOrthoNear, kBackOff));
@@ -989,7 +983,7 @@ namespace DCLF::Features::Shadows::Native
 			}
 		}
 
-		Field<std::uint8_t>(&a_light, kLightPending) = 0;
+		SceneRenderer::Engine::At<std::uint8_t>(&a_light, kLightPending) = 0;
 		return true;
 	}
 }

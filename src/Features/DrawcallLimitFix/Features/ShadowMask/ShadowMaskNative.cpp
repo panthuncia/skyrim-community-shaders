@@ -65,20 +65,6 @@ namespace DCLF::Features::ShadowMask::Native
 		// The focus shadows' slots: the main depth's stencil (t5) and the focus maps (t6, compared through s6).
 		constexpr std::uint32_t kStencilSlot = 5, kFocusMapSlot = 6;
 
-		template <class T>
-		T Global(const Engine::Offset& a_offset)
-		{
-			return *reinterpret_cast<const T*>(REL::Offset(a_offset).address());
-		}
-
-		template <class T>
-		T Field(const void* a_object, std::size_t a_offset)
-		{
-			T value;
-			std::memcpy(&value, static_cast<const std::byte*>(a_object) + a_offset, sizeof(T));
-			return value;
-		}
-
 		/** @brief The render state modes a mask draw depends on, as the engine sets them light by light. */
 		struct Modes
 		{
@@ -258,7 +244,7 @@ namespace DCLF::Features::ShadowMask::Native
 				static RE::BSGeometry* screenQuad = nullptr;
 				if (!screenQuad)
 					if (auto* ism = CS_ENGINE_READ(ImageSpace, Other, RE::ImageSpaceManager::GetSingleton()))
-						screenQuad = Field<RE::BSGeometry*>(ism, 0x48);
+						screenQuad = Engine::At<RE::BSGeometry*>(ism, 0x48);
 				auto* quadGeometry = screenQuad;
 				if (!state || !shader || !quadGeometry || quadGeometry->GetType().get() != RE::BSGeometry::Type::kTriShape) {
 					a_why = "no CS state, utility shader or screen quad";

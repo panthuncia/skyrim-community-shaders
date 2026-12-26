@@ -10,6 +10,7 @@
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "Features/LightLimitFix.h"
 #include "Globals.h"
+#include "RenderGraph/Native/EngineAccess.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "Snapshot/ShadowCameras.h"
 
@@ -27,16 +28,9 @@ namespace DCLF::Features::Shadows::Native
 	{
 		namespace
 		{
+			using ::RenderGraph::Engine::Native::Access::Global;
 			using SceneRenderer::Engine::At;
 			using Descriptor = RE::BSShadowLight::ShadowmapDescriptor;
-
-			/** @brief An engine global by its Address Library ids, SE then AE. The address is looked up once. */
-			template <class T, std::uint64_t Se, std::uint64_t Ae>
-			T& Global()
-			{
-				static const std::uintptr_t address = REL::RelocationID(Se, Ae).address();
-				return *reinterpret_cast<T*>(address);
-			}
 
 			/** @brief An engine function by its Address Library ids, SE then AE. */
 			template <class F, std::uint64_t Se, std::uint64_t Ae>
@@ -47,17 +41,17 @@ namespace DCLF::Features::Shadows::Native
 			}
 
 			// Engine globals (AE address in the comment).
-			std::uint16_t& ShadowMapSize() { return Global<std::uint16_t, 513206, 390938>(); }  // 0x142032ff4: a spot light's shadow map size
+			std::uint16_t& ShadowMapSize() { return Global<std::uint16_t>(513206, 390938); }  // 0x142032ff4: a spot light's shadow map size
 			// ShadowSceneNode* per scene graph index, the main one first.
 			RE::ShadowSceneNode** SceneNodes() { return &SceneRenderer::Engine::Global<RE::ShadowSceneNode*>(SceneRenderer::Engine::Address::kShadowSceneNode); }
 			std::uint32_t& FocusCount() { return SceneRenderer::Engine::Global<std::uint32_t>(SceneRenderer::Engine::Address::kFocusTargetCount); }
 			std::byte*& FocusTargets() { return SceneRenderer::Engine::Global<std::byte*>(SceneRenderer::Engine::Address::kFocusTargets); }  // 16 bytes each, the node at +8
-			float& FocusDistance() { return Global<float, 513753, 391721>(); }                                                               // 0x1420357c0: the focus port's falloff distance (450)
-			std::uint32_t& FocusMapSize() { return Global<std::uint32_t, 513751, 391718>(); }                                                // 0x1420357a8: the focus shadow map size (2048)
+			float& FocusDistance() { return Global<float>(513753, 391721); }                                                                 // 0x1420357c0: the focus port's falloff distance (450)
+			std::uint32_t& FocusMapSize() { return Global<std::uint32_t>(513751, 391718); }                                                  // 0x1420357a8: the focus shadow map size (2048)
 			std::uint32_t& ShadowFreeMask() { return SceneRenderer::Engine::Global<std::uint32_t>(Engine::Address::kShadowFreeMask); }
 			std::uint32_t& CameraInsideMask() { return SceneRenderer::Engine::Global<std::uint32_t>(SceneRenderer::Engine::Address::kShadowInsideMask); }
-			std::uint32_t& ScreenWidth() { return Global<std::uint32_t, 524978, 411459>(); }   // 0x14328c078
-			std::uint32_t& ScreenHeight() { return Global<std::uint32_t, 524979, 411460>(); }  // 0x14328c07c
+			std::uint32_t& ScreenWidth() { return Global<std::uint32_t>(524978, 411459); }   // 0x14328c078
+			std::uint32_t& ScreenHeight() { return Global<std::uint32_t>(524979, 411460); }  // 0x14328c07c
 
 			// Engine functions still called.
 			using AccumulatorCtor = RE::BSShaderAccumulator* (*)(void*, std::uint32_t);

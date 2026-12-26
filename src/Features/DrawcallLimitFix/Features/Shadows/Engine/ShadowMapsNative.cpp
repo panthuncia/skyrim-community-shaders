@@ -52,11 +52,7 @@ namespace DCLF::Features::Shadows::Engine
 			std::array<float, 2> parabola{};  // a paraboloid's radius and side, as its Render sets the globals
 		};
 
-		template <class T>
-		T& Global(const SceneRenderer::Engine::Offset& a_offset)
-		{
-			return SceneRenderer::Engine::Global<T>(a_offset);
-		}
+		using SceneRenderer::Engine::Global;
 
 		std::uint32_t FocusCount() { return Global<std::uint32_t>(SceneRenderer::Engine::Address::kFocusTargetCount); }
 

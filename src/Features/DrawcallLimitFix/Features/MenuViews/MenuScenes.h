@@ -801,9 +801,6 @@ namespace DCLF::Features::MenuViews::Scenes
 		const char* AddHoles(const Inputs& a_in, const MembraneFacts& a_facts, bool a_copied, const std::array<std::int32_t, kMaxColours>& a_targets, Run& a_run,
 			std::uint32_t& a_frame, std::string& a_detail);
 
-		/** @brief Whether a bound is outside the camera's frustum: a sphere is outside a plane when n.c - d < -r (ShadowCameras::Planes). */
-		bool Outside(const RE::NiBound& a_bound, const ShadowCameras::Planes& a_planes);
-
 		/**
 		 * @brief The main pass's membrane group (FUN_1414b3d50, after the opaque pass and the deferred composite, before the
 		 * water): the membrane passes of the shader effects' targets (every ShaderReferenceEffect's attach root), computed as the menu

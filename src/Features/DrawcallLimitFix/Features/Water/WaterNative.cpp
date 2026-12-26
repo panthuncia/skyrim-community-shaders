@@ -11,6 +11,7 @@
 #include "Features/DrawcallLimitFix/Features/Water/WaterNative.h"
 #include "RenderGraph/Native/WaterEffects.h"
 #include "RenderGraph/Native/WorldPass.h"
+#include "SceneRenderer/EngineAccess/Family/DrawHelpers.h"
 #include "SceneRenderer/Extensions/ObjectContributors.h"
 #include "SceneRenderer/Gpu/Pipelines/ShaderPrograms.h"
 #include "SceneRenderer/Render/FrameDriver.h"
@@ -36,8 +37,6 @@
 #include "Utils/Logging.h"
 #include "Utils/ShaderDescriptor.h"
 
-#include <rhi_helpers.h>
-
 #include <ankerl/unordered_dense.h>
 
 #include <algorithm>
@@ -54,37 +53,11 @@ namespace DCLF::Features::Water::Native
 		namespace Pipeline = ::RenderGraph::Engine::Pipeline;
 		using ::RenderGraph::Engine::Tripwire::Unwrap;
 
-		template <class T>
-		T Field(const void* a_object, std::size_t a_offset)
-		{
-			T value;
-			std::memcpy(&value, static_cast<const std::byte*>(a_object) + a_offset, sizeof(T));
-			return value;
-		}
-
 		// BSWaterShaderMaterial's texture fields (SetupGeometry): the static cube at +0x38, the normal maps at +0x40..+0x50, the flow
 		// normals at +0x58, and the byte that picks the global cube.
 		constexpr std::size_t kStaticCube = 0x38, kNormal1 = 0x40, kNormal2 = 0x48, kNormal3 = 0x50, kFlowNormals = 0x58, kGlobalCubeByte = 0x17D;
 		// The first of the two wading mask passes (the Stencil technique of a wading property).
 		constexpr std::uint32_t kWadingMaskFirst = 0x5C00006F;
-
-		/** @brief The D3D11 view of a NiSourceTexture's renderer texture (+0x48, then +0x10), or null. */
-		ID3D11ShaderResourceView* ViewOf(const void* a_texture)
-		{
-			if (!a_texture)
-				return nullptr;
-			const auto* renderer = Field<const std::byte*>(a_texture, 0x48);
-			return renderer ? Unwrap(Field<ID3D11ShaderResourceView*>(renderer, 0x10)) : nullptr;
-		}
-
-		std::uint32_t FormatOf(ID3D11RenderTargetView* a_rtv)
-		{
-			if (!a_rtv)
-				return 0;
-			D3D11_RENDER_TARGET_VIEW_DESC desc{};
-			a_rtv->GetDesc(&desc);
-			return static_cast<std::uint32_t>(rhi::helpers::ToRHI(desc.Format));
-		}
 
 		template <std::size_t N>
 		void PutRows(const std::array<Port::Row, N>& a_rows, float (*a_out)[4])
@@ -212,8 +185,7 @@ namespace DCLF::Features::Water::Native
 			{
 				inputs = a_inputs;
 				state = globals::state;
-				auto* renderer = CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer);
-				if (!state || !renderer || !globals::shaderCache) {
+				if (!state || !globals::shaderCache) {
 					a_why = "no CS state";
 					return false;
 				}
@@ -232,7 +204,6 @@ namespace DCLF::Features::Water::Native
 					targets = { port.rawWater ? 88 : 1, -1 };
 				}
 				const auto& allowed = a_inputs.view == View::Mask ? kMaskTargets : kSurfaceTargets;
-				const auto& engineTargets = renderer->GetRuntimeData().renderTargets;
 				for (std::uint32_t i = 0; i < TargetsOf(a_inputs.view); ++i) {
 					const auto found = std::ranges::find(allowed, targets[i]);
 					if (targets[i] < 0 || found == allowed.end()) {
@@ -240,7 +211,7 @@ namespace DCLF::Features::Water::Native
 						return false;
 					}
 					colours[i] = static_cast<std::uint8_t>(found - allowed.begin());
-					colourFormats[i] = FormatOf(REX::W32::AsReal(engineTargets[targets[i]].RTV));
+					colourFormats[i] = Family::ColourFormat(static_cast<std::uint32_t>(targets[i]));
 					if (!colourFormats[i]) {
 						a_why = "a colour target with no format";
 						return false;
@@ -287,16 +258,16 @@ namespace DCLF::Features::Water::Native
 				a_slots[a_slot] = { Unwrap(a_view), a_address, a_filter };
 			};
 			const auto normal = [&](std::uint32_t a_slot, std::size_t a_field) {
-				const void* texture = Field<const void*>(a_material, a_field);
-				bind(a_slot, texture ? ViewOf(texture) : a_frame.game->whiteView, 3, 3);
+				const void* texture = Engine::At<const void*>(a_material, a_field);
+				bind(a_slot, texture ? Family::ViewOf(texture) : a_frame.game->whiteView, 3, 3);
 			};
 			ID3D11ShaderResourceView* reflections = REX::W32::AsReal(renderer->GetRendererData().cubemapRenderTargets[RE::RENDER_TARGET_CUBEMAP::kREFLECTIONS].SRV);
 			if (a_descriptor & Port::Flag::kReflections) {
 				bind(10, REX::W32::AsReal(targets[RE::RENDER_TARGET::kSSR].SRV), 0, 1);
 				bind(11, REX::W32::AsReal(targets[RE::RENDER_TARGET::kSSR_RAW].SRV), 0, 1);
 				// The material's static cube, or the global reflections cube when it has none or its byte picks the global one.
-				const void* cube = Field<const void*>(a_material, kStaticCube);
-				auto* view = !Field<std::uint8_t>(a_material, kGlobalCubeByte) && cube ? ViewOf(cube) : Unwrap(reflections);
+				const void* cube = Engine::At<const void*>(a_material, kStaticCube);
+				auto* view = !Engine::At<std::uint8_t>(a_material, kGlobalCubeByte) && cube ? Family::ViewOf(cube) : Unwrap(reflections);
 				// The cubemap fix leaves kREFLECTIONS unbound in interiors, outside the map menu.
 				if (a_frame.port.cubemapFixInterior && !a_frame.port.mapMenuOpen && view == Unwrap(reflections))
 					view = nullptr;
@@ -594,19 +565,6 @@ namespace DCLF::Features::Water::Native
 			const RE::NiAVObject* worldRoot = nullptr;
 		};
 
-		/** @brief Whether a bound lies wholly outside a plane of the set (NiCullingProcess's test). */
-		bool Outside(const RE::NiBound& a_bound, const ShadowCameras::Planes& a_planes)
-		{
-			for (std::uint32_t p = 0; p < 6; ++p) {
-				if (!(a_planes.mask & (1u << p)))
-					continue;
-				const auto& plane = a_planes.plane[p];
-				if (plane[0] * a_bound.center.x + plane[1] * a_bound.center.y + plane[2] * a_bound.center.z - plane[3] < -a_bound.radius)
-					return true;
-			}
-			return false;
-		}
-
 		/** @brief The game half's capture (TicketPart::WaterScene): every tracked water shape under the world root, not hidden. */
 		std::shared_ptr<const void> CaptureSceneShapes()
 		{
@@ -646,7 +604,7 @@ namespace DCLF::Features::Water::Native
 					std::ranges::copy(Port::BytesOf(a_material), copy.begin());
 					it->second = &copy;
 					for (const std::uint16_t field : WaterScene::kMaterialTextureFields)
-						if (auto* texture = Field<RE::NiSourceTexture*>(copy.data(), field); texture && held.insert(texture).second)
+						if (auto* texture = Engine::At<RE::NiSourceTexture*>(copy.data(), field); texture && held.insert(texture).second)
 							part->textures.emplace_back(texture);
 				}
 				return it->second;
@@ -663,7 +621,7 @@ namespace DCLF::Features::Water::Native
 				auto& shape = out->shapes.emplace_back();
 				shape.geometry = geometry;
 				shape.bound = geometry->worldBound;
-				shape.cachedStencil = Field<std::uint32_t>(property, kCachedStencilPass);
+				shape.cachedStencil = Engine::At<std::uint32_t>(property, kCachedStencilPass);
 				const auto* alpha = geometry->GetGeometryRuntimeData().alphaProperty.get();
 				shape.sub = SubPassOf(alpha && alpha->GetAlphaTesting(), property->flags.underlying());
 				TakeObject(geometry, property, copyOf, shape.object);
@@ -699,7 +657,7 @@ namespace DCLF::Features::Water::Native
 			for (const auto& shape : a_scene.shapes) {
 				const std::uint32_t bit = shape.object.object.stencilBit;
 				if (!std::has_single_bit(bit) || !(bit & tested) || !(a_claims.PhasesOf(shape.geometry) & kSetMain) ||
-					Outside(shape.bound, a_planes))
+					Family::Outside(shape.bound, a_planes))
 					continue;
 				const auto passes = Port::DeriveRenderPasses(shape.object.object, kMainRenderMode, a_port);
 				const auto& stencil = passes.stencil;
@@ -735,7 +693,7 @@ namespace DCLF::Features::Water::Native
 				return true;
 			const bool group10 = a_inputs.group == 10;
 			for (const auto& shape : a_scene.shapes) {
-				if ((claims->ClaimedPhasesOf(shape.geometry) & kSetMain) || Outside(shape.bound, planes))
+				if ((claims->ClaimedPhasesOf(shape.geometry) & kSetMain) || Family::Outside(shape.bound, planes))
 					continue;
 				const auto passes = Port::DeriveRenderPasses(shape.object.object, kMainRenderMode, a_port);
 				if (passes.none || passes.localMap)

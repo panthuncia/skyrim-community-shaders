@@ -12,7 +12,7 @@
 #include "Features/DrawcallLimitFix/Features/Water/Water.h"
 #include "Features/DrawcallLimitFix/Features/Water/WaterNative.h"
 #include "RenderGraph/Native/WorldPass.h"
-#include "Snapshot/EngineReads.h"
+#include "SceneRenderer/EngineAccess/Family/DrawHelpers.h"
 #include "Utils/Zones.h"
 
 #include "Deferred.h"
@@ -20,8 +20,6 @@
 #include "Globals.h"
 #include "RenderGraph/FrameAnchors.h"
 #include "Utils/Logging.h"
-
-#include <rhi_helpers.h>
 
 #include <algorithm>
 #include <format>
@@ -41,21 +39,11 @@ namespace DCLF::Features::Water
 			return log;
 		}
 
-		std::uint32_t FormatOf(ID3D11DepthStencilView* a_dsv)
-		{
-			if (!a_dsv)
-				return 0;
-			D3D11_DEPTH_STENCIL_VIEW_DESC desc{};
-			a_dsv->GetDesc(&desc);
-			return static_cast<std::uint32_t>(rhi::helpers::ToRHI(desc.Format));
-		}
-
 		/** @brief Reads the batch's depth format and header inputs. False, logged, when one cannot be read. */
 		bool ReadInputs(View a_view, Run& a_run, std::uint32_t& a_depthFormat)
 		{
 			constexpr auto main = RE::RENDER_TARGETS_DEPTHSTENCIL::kMAIN;
-			const auto& depths = CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer)->GetDepthStencilData().depthStencils;
-			a_depthFormat = FormatOf(REX::W32::AsReal(depths[main].views[0]));
+			a_depthFormat = Family::DepthFormat(main);
 			if (!a_depthFormat) {
 				Refusals().Report("the main depth has no format");
 				return false;

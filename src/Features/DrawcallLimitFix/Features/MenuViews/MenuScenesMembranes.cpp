@@ -12,6 +12,7 @@
 #include "SceneRenderer/EngineAccess/Capture/SceneCapture.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneEvents.h"
 #include "SceneRenderer/EngineAccess/EngineReleases.h"
+#include "SceneRenderer/EngineAccess/Family/DrawHelpers.h"
 #include "SceneRenderer/EngineAccess/Lifetime.h"
 #include "SceneRenderer/EngineAccess/SkinPalettes.h"
 #include "SceneRenderer/EngineAccess/Walkers.h"
@@ -476,7 +477,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			ShadowCameras::FrustumPlanes(in.camera.frustum, camera, planes);
 			std::vector<const MembraneCopy*> geometries;
 			for (const auto& copy : captured->world)
-				if (chosen(copy) && !Outside(copy.worldBound, planes))
+				if (chosen(copy) && !Family::Outside(copy.worldBound, planes))
 					geometries.push_back(&copy);
 			auto& log = WorldLog();
 			if (geometries.empty())
