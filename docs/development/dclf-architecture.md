@@ -1906,8 +1906,7 @@ shader is `<- LIGHTING SHADER`.
 -   **The tables copy the frame's eye into every pipeline whose `SetupGeometry` writes `EyePosition`** (`WritesEyePosition`).
 -   **Technique rows** are the coordinator's (`TechniqueRowFor`, `RefreshTechniqueRows`, `Tables::techniqueConstants`);
     `EvaluateTechnique` reads only `TechniqueKey`, pure over `FrameGlobals::technique`, once a frame per key.
--   **Constant tables come from SPIR-V reflection** (`ConstantTableOf`, `SpirvReflection`) of DCLF's own modules; ShaderCache's
-    tables are the parity (`<- CONSTANT TABLE`).
+-   **Constant tables come from SPIR-V reflection** (`ConstantTableOf`, `SpirvReflection`) of DCLF's own modules.
 -   **Constant blocks are compared bit for bit** (`ConstantBlock::SameBits`): components the engine does not write hold
     `kUnwrittenBits`, a NaN, and upload as zero.
 

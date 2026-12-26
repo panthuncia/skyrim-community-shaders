@@ -42,7 +42,7 @@ namespace Util
 	/** @brief Returns the shader from the store if it is still valid, else builds and saves it. */
 	DxcResult ResolveDxcShader(const DxcRequest& a_request);
 
-	/** @brief What ReflectConstantBuffers reads, from D3DReflect or from a DXC container's SPIR-V. */
+	/** @brief A shader's inputs and constant buffers, from D3DReflect or from a DXC container's SPIR-V. */
 	struct ShaderReflection
 	{
 		struct Variable

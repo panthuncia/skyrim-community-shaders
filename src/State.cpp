@@ -542,7 +542,7 @@ void State::Load(bool a_allowReload)
 		settings[key] = value;
 
 	try {
-		// Load core settings (Menu, Advanced, General, Replace Original Shaders)
+		// Load core settings (Menu, Advanced, General)
 		logger::info("Loading core settings");
 		LoadFromJson(settings);
 		// Ensure 'Disable at Boot' section exists in the JSON
@@ -673,17 +673,10 @@ void State::SaveCoreToJson(json& settings)
 
 	json general;
 	general["Enable Disk Cache"] = shaderCache->IsDiskCache();
-	general["Enable Async"] = shaderCache->IsAsync();
 	general["Language"] = I18n::GetSingleton()->GetCurrentLocale();
 	PostProcessingMode::Save(general);
 
 	settings["General"] = general;
-
-	json originalShaders;
-	ForEachShaderTypeWithIndex([&](auto type, int classIndex) {
-		originalShaders[magic_enum::enum_name(type)] = enabledClasses[classIndex];
-	});
-	settings["Replace Original Shaders"] = originalShaders;
 
 	json disabledFeaturesJson;
 	for (const auto& [featureName, isDisabled] : disabledFeatures) {
@@ -842,8 +835,6 @@ void State::LoadFromJson(nlohmann::json& settings)
 		json& general = settings["General"];
 		if (general.contains("Enable Disk Cache") && general["Enable Disk Cache"].is_boolean())
 			shaderCache->SetDiskCache(general["Enable Disk Cache"]);
-		if (general.contains("Enable Async") && general["Enable Async"].is_boolean())
-			shaderCache->SetAsync(general["Enable Async"]);
 		PostProcessingMode::Load(general);
 
 		// Load i18n locale preference
@@ -862,18 +853,6 @@ void State::LoadFromJson(nlohmann::json& settings)
 				logger::info("[I18n] Auto-detected system locale: '{}'", detected);
 			}
 		}
-	}
-
-	if (settings.contains("Replace Original Shaders") && settings["Replace Original Shaders"].is_object()) {
-		json& originalShaders = settings["Replace Original Shaders"];
-		ForEachShaderTypeWithIndex([&](auto type, int classIndex) {
-			auto name = magic_enum::enum_name(type);
-			if (originalShaders.contains(name) && originalShaders[name].is_boolean()) {
-				enabledClasses[classIndex] = originalShaders[name];
-			} else {
-				logger::warn("Invalid entry for shader class '{}', using current value", name);
-			}
-		});
 	}
 
 	if (settings.contains("Favorites") && settings["Favorites"].is_object()) {
@@ -1262,17 +1241,6 @@ std::shared_ptr<const std::vector<std::pair<std::string, std::string>>> State::G
 {
 	std::scoped_lock lock(shaderDefinesMutex);
 	return a_revision >= 1 && a_revision <= shaderDefinesHistory.size() ? shaderDefinesHistory[a_revision - 1] : nullptr;
-}
-
-bool State::ShaderEnabled(const RE::BSShader::Type a_type)
-{
-	return a_type > RE::BSShader::Type::None && a_type < RE::BSShader::Type::Total &&
-	       enabledClasses[static_cast<size_t>(a_type) - 1];
-}
-
-bool State::IsShaderEnabled(const RE::BSShader& a_shader)
-{
-	return ShaderEnabled(a_shader.shaderType.get());
 }
 
 bool State::IsDeveloperMode()

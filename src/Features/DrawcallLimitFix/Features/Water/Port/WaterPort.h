@@ -46,7 +46,7 @@ namespace DCLF::Features::Water::Port
 	}
 
 	// The engine's variable indices, as BSWaterShader writes them through the bound shader's constant table (VS at +0x50 + i,
-	// PS at +0x40 + i). ShaderCache.cpp gives Water.hlsl's names the same indices.
+	// PS at +0x40 + i).
 	enum class VsVariable : std::uint8_t
 	{
 		WorldViewProj,

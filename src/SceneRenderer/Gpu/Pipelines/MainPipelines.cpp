@@ -65,7 +65,7 @@ namespace SceneRenderer
 		}
 
 		/**
-		 * @brief A stage's constant table from its modules, as ShaderCache's ReflectConstantBuffers builds it.
+		 * @brief A stage's constant table from its modules: each variable's offset in its block, in floats.
 		 * Lighting.hlsl places every member with packoffset, so a variable has one offset across builds. Pulled stages declare no blocks.
 		 */
 		std::vector<std::uint8_t> ConstantTableOf(std::initializer_list<const SpirvReflection*> a_modules, bool a_pixel, const PipelineKey& a_key)

@@ -42,7 +42,6 @@ namespace
 	constexpr SettingsSearchEntry kSearchIndex[] = {
 		// Shaders & Cache
 		{ Ids::kShadersCache, "menu.settings.enable_disk_cache", "Enable Disk Cache" },
-		{ Ids::kShadersCache, "menu.settings.enable_async", "Enable Async" },
 		{ Ids::kShadersCache, "menu.settings.skip_clear_cache_dialogue", "Skip Clear Cache Dialogue" },
 		// Diagnostic capture
 		{ Ids::kCapture, "menu.capture.button", "Create diagnostic capture" },
@@ -54,11 +53,8 @@ namespace
 		{ Ids::kKeybindings, "menu.settings.overlay_toggle_key", "Overlay Toggle Key:" },
 		{ Ids::kKeybindings, "menu.settings.screenshot_key", "Screenshot Key:" },
 		{ Ids::kKeybindings, "menu.settings.capture_key", "Diagnostic Capture Key:" },
-		{ Ids::kKeybindings, "menu.settings.effect_toggle_key", "Effect Toggle Key:" },
 		{ Ids::kKeybindings, "menu.settings.effects11_toggle_key", "Effects 11 Toggle Key:" },
 		{ Ids::kKeybindings, "menu.settings.skip_compilation_key", "Skip Compilation Key:" },
-		{ Ids::kKeybindings, "menu.settings.shader_block_prev_key", "Shader Block Previous Key:" },
-		{ Ids::kKeybindings, "menu.settings.shader_block_next_key", "Shader Block Next Key:" },
 		// Language
 		{ Ids::kLanguage, "menu.settings.language", "Language" },
 		// Behavior
@@ -736,17 +732,9 @@ void SettingsTabRenderer::RenderShadersSection()
 		}
 	}
 
-	// Shaders and the disk cache side by side: how the game's shaders are replaced, and how the replacements are kept
+	// Whether compiled shaders are kept on disk
 	{
 		Util::SectionCard card("##ShaderOptions", ICON_TI_SPARKLES, T("menu.settings.card_shader_options", "Shaders & Disk Cache"));
-		Util::SettingColumns columns("##ShaderOptionColumns");
-
-		bool useAsync = shaderCache->IsAsync();
-		if (ImGui::Checkbox(T("menu.settings.enable_async", "Enable Async"), &useAsync))
-			shaderCache->SetAsync(useAsync);
-		Util::SettingHint(T("menu.settings.enable_async_hint", "Draws the game's own shader until its replacement is compiled, so startup is much faster."));
-
-		columns.Next();
 		bool useDiskCache = shaderCache->IsDiskCache();
 		if (ImGui::Checkbox(T("menu.settings.enable_disk_cache", "Enable Disk Cache"), &useDiskCache))
 			shaderCache->SetDiskCache(useDiskCache);

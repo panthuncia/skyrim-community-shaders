@@ -114,7 +114,7 @@ namespace RenderGraph::Engine::Pipeline
 	/** @brief Latched from RendererShadowState after SetDirtyStates. */
 	struct EngineDrawState
 	{
-		/** @brief CS's replacement shader when one is bound, else the engine's. */
+		/** @brief The engine's bound shaders. */
 		const RE::BSGraphics::VertexShader* vertexShader = nullptr;
 		const RE::BSGraphics::PixelShader* pixelShader = nullptr;
 		/** @brief The key the engine's input layout cache uses. */

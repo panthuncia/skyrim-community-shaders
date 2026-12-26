@@ -24,7 +24,7 @@ namespace NativeHooks
 			return std::string(name);
 		}
 
-		/** @brief At exit: the Reached hooks that never ran, once the driver has drawn the world. */
+		/** @brief At exit: the declared hooks that never ran, once the driver has drawn the world. */
 		void ReportHooks()
 		{
 			if (!worldDrawn.load(std::memory_order_relaxed)) {
@@ -32,38 +32,35 @@ namespace NativeHooks
 				return;
 			}
 			std::size_t declared = 0;
-			std::size_t reached = 0;
+			std::size_t ran = 0;
 			auto missed = nlohmann::json::array();
 			auto notSeen = nlohmann::json::object();
 			for (const auto* entry = declaredHooks.load(std::memory_order_acquire); entry; entry = entry->next) {
 				++declared;
-				if (entry->status.load(std::memory_order_relaxed) != Status::Reached)
-					continue;
 				if (entry->fired.load(std::memory_order_relaxed)) {
-					++reached;
+					++ran;
 					continue;
 				}
 				const auto name = HookName(*entry->hook);
-				if (entry->detail) {
-					notSeen[name] = entry->detail;
-					logger::info("[Native hooks] {} did not run; it runs with: {}", name, entry->detail);
+				if (entry->when) {
+					notSeen[name] = entry->when;
+					logger::info("[Native hooks] {} did not run; it runs with: {}", name, entry->when);
 				} else {
 					missed.push_back(name);
 					logger::warn("[Native hooks] {} is declared as reached in native, but never ran while the world was drawn", name);
 				}
 			}
-			logger::info("[Native hooks] {} declared, {} ran, {} missed, {} without their condition", declared, reached, missed.size(), notSeen.size());
-			::Testing::SetReport("native_hooks", { { "declared", declared }, { "ran", reached }, { "missed", std::move(missed) }, { "not_seen", std::move(notSeen) } });
+			logger::info("[Native hooks] {} declared, {} ran, {} missed, {} without their condition", declared, ran, missed.size(), notSeen.size());
+			::Testing::SetReport("native_hooks", { { "declared", declared }, { "ran", ran }, { "missed", std::move(missed) }, { "not_seen", std::move(notSeen) } });
 		}
 	}
 
-	void Declare(Entry& a_entry, const std::type_info& a_hook, Status a_status, const char* a_detail)
+	void Declare(Entry& a_entry, const std::type_info& a_hook, const char* a_when)
 	{
-		auto undeclared = Status::Undeclared;
-		if (!a_entry.status.compare_exchange_strong(undeclared, a_status, std::memory_order_relaxed))
+		if (a_entry.declared.exchange(true, std::memory_order_relaxed))
 			return;
 		a_entry.hook = &a_hook;
-		a_entry.detail = a_detail;
+		a_entry.when = a_when;
 		a_entry.next = declaredHooks.load(std::memory_order_relaxed);
 		while (!declaredHooks.compare_exchange_weak(a_entry.next, &a_entry, std::memory_order_release, std::memory_order_relaxed)) {}
 		static const bool registered = [] {

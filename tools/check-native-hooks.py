@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """
-check-native-hooks.py — Every hook on the engine's rendering says what becomes of it in native.
+check-native-hooks.py — Every hook on the engine's rendering is declared as one that runs in native.
 
-CS drives the frame itself in the graph modes, so most of the engine's render functions are never entered and a hook on one
-installs without an error and never runs. src/Utils/NativeHooks.h is the declaration: Reached, ReplacedBy or NotNeeded, beside the
-install. This check fails on:
+CS drives the frame itself, so most of the engine's render functions are never entered and a hook on one installs without an
+error and never runs. A hook that does run is declared with NativeHooks::Reached (src/Utils/NativeHooks.h) beside the install, and
+a test run reports at exit each declared hook that never ran. This check fails on:
 
   1. A hook on a shader, shader property's passes, image effect, accumulator, culling process, shadow light or cube camera vtable,
      or inside or on one of RENDER_FUNCTIONS, that its file does not declare.
-  2. A hook declared Reached whose thunk never calls NativeHooks::Fired, so it would always be reported as missed.
+  2. A declared hook whose thunk never calls NativeHooks::Fired, so it would always be reported as missed.
 
 Usage:
     python tools/check-native-hooks.py          # CI mode: exit 1 on any violation
@@ -21,7 +21,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 SRC_DIR = ROOT / "src"
 
-# The ports themselves (what they hook is their own entry), and code no graph mode installs or that only names draws in a capture.
+# The ports themselves (what they hook is their own entry), and code that only names draws in a capture.
 EXCLUDED = (
     "src/EnginePorts/",
     "src/RenderGraph/",
@@ -40,7 +40,7 @@ PASS_SLOTS = {"0x27", "0x2A", "0x2B", "0x2C", "0x2D"}
 PROPERTY_VTABLE_RE = re.compile(r"VTABLE_BS\w*ShaderProperty\[")
 
 # SE Address Library ids: the functions the frame draws with, and those whose call sites CS's driver runs. The post chain's call
-# sites (99023, 100430) are left out: no graph mode hooks them.
+# sites (99023, 100430) are left out: only the ImageSpace port hooks them.
 RENDER_FUNCTIONS = {
     "35560": "Main::RenderPlayerView",
     "35561": "Main::RenderWaterEffects",
@@ -69,7 +69,7 @@ RENDER_FUNCTIONS = {
 }
 
 INSTALL_RE = re.compile(r"\bstl::(write_vfunc|write_thunk_call|write_thunk_jmp|detour_thunk|detour_thunk_ignore_func)\s*<")
-DECLARE_RE = re.compile(r"\bNativeHooks::(Reached|ReplacedBy|NotNeeded)\s*<")
+DECLARE_RE = re.compile(r"\bNativeHooks::Reached\s*<")
 FIRED_RE = re.compile(r"\bNativeHooks::Fired\s*<")
 
 
@@ -139,7 +139,7 @@ def main() -> int:
             line = text.count("\n", 0, match.start()) + 1
             for arg in template_args(text, match.end())[0]:
                 declared.add(short(arg))
-                if match.group(1) == "Reached" and name != "src/Utils/NativeHooks.h":
+                if name != "src/Utils/NativeHooks.h":
                     reached.append((name, line, short(arg)))
         if name.startswith(EXCLUDED):
             continue
@@ -151,14 +151,14 @@ def main() -> int:
             hook = short(args[-1] if match.group(1) == "write_vfunc" else args[0])
             if hook not in declared:
                 line = text.count("\n", 0, match.start()) + 1
-                failures.append(f"{name}:{line}: {hook} hooks the engine's rendering without a NativeHooks declaration beside the install")
+                failures.append(f"{name}:{line}: {hook} hooks the engine's rendering without NativeHooks::Reached beside the install")
     for name, line, hook in reached:
         if hook not in fired:
-            failures.append(f"{name}:{line}: {hook} is declared Reached, but its thunk does not call NativeHooks::Fired")
+            failures.append(f"{name}:{line}: {hook} is declared, but its thunk does not call NativeHooks::Fired")
     for failure in failures:
         print(failure)
     if failures:
-        print(f"\n{len(failures)} problem(s). See src/Utils/NativeHooks.h.")
+        print(f"\n{len(failures)} problem(s). Native never enters most of these functions, and a hook on one never runs. See src/Utils/NativeHooks.h.")
         return 1
     print(f"{hooks} hooks on the engine's rendering are declared.")
     return 0

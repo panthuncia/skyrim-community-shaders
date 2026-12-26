@@ -4,7 +4,6 @@
 #include "Features/DrawcallLimitFix.h"
 
 #include "Features/ExtendedMaterials.h"
-#include "Features/GrassOptimizations.h"
 
 #include "TruePBR/BSLightingShaderMaterialPBR.h"
 #include "TruePBR/BSLightingShaderMaterialPBRLandscape.h"
@@ -652,21 +651,6 @@ namespace Permutations
 
 		return GenerateFlagPermutations(flags, constantFlags);
 	}
-
-	std::unordered_set<uint32_t> GeneratePBRGrassPixelPermutations()
-	{
-		using enum SIE::ShaderCache::GrassShaderFlags;
-
-		constexpr std::array flags{ AlphaTest };
-		constexpr std::array materialFlags{ AlphaTest, PbrNoFuzz };
-		constexpr uint32_t constantFlags = static_cast<uint32_t>(SIE::ShaderCache::GrassShaderTechniques::TruePbr);
-
-		std::unordered_set<uint32_t> result = GenerateFlagPermutations(flags, constantFlags);
-		result.merge(GenerateFlagPermutations(materialFlags, constantFlags | static_cast<uint32_t>(PbrNoDisplacement)));
-		result.merge(GenerateFlagPermutations(flags, constantFlags | static_cast<uint32_t>(SimpleShading)));
-
-		return result;
-	}
 }
 
 void TruePBR::GenerateShaderPermutations(RE::BSShader* shader)
@@ -679,15 +663,11 @@ void TruePBR::GenerateShaderPermutations(RE::BSShader* shader)
 			auto vertexShaderDesriptor = descriptor;
 			auto pixelShaderDescriptor = descriptor;
 			state->ModifyShaderLookup(*shader, vertexShaderDesriptor, pixelShaderDescriptor);
-			std::ignore = shaderCache->GetPixelShader(*shader, pixelShaderDescriptor, true);
+			shaderCache->QueueStages(*shader, SIE::ShaderClass::Pixel, pixelShaderDescriptor);
 		}
 	} else if (shader->shaderType == RE::BSShader::Type::Utility) {
 		for (auto descriptor : Permutations::GeneratePBRUtilityPixelPermutations()) {
-			std::ignore = shaderCache->GetPixelShader(*shader, descriptor, true);
-		}
-	} else if (shader->shaderType == RE::BSShader::Type::Grass && globals::features::grassOptimizations.loaded) {
-		for (auto descriptor : Permutations::GeneratePBRGrassPixelPermutations()) {
-			std::ignore = shaderCache->GetPixelShader(*shader, descriptor, true);
+			shaderCache->QueueStages(*shader, SIE::ShaderClass::Pixel, descriptor);
 		}
 	}
 }

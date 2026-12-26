@@ -477,7 +477,6 @@ public:
 		// Shader compile breakdown bar (ShaderCacheStatusWidget)
 		static constexpr float SHADER_BREAKDOWN_BAR_HEIGHT = 14.0f;  // Bar height, 1080p baseline
 		static constexpr ImU32 SHADER_BAR_BACKGROUND = IM_COL32(40, 40, 40, 255);
-		static constexpr ImU32 SHADER_BAR_DEDUPLICATED = IM_COL32(120, 120, 120, 255);
 		static constexpr ImU32 SHADER_BAR_DISK_CACHE = IM_COL32(70, 130, 200, 255);
 		static constexpr ImU32 SHADER_BAR_FAST = IM_COL32(80, 180, 80, 255);
 		static constexpr ImU32 SHADER_BAR_SLOW = IM_COL32(220, 180, 50, 255);

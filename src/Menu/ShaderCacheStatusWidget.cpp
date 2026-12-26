@@ -25,22 +25,19 @@ namespace ShaderCacheStatusWidget
 		};
 
 		/** @brief The last build's tasks split by outcome, in bar order. */
-		std::array<Segment, 6> GetSegments()
+		std::array<Segment, 5> GetSegments()
 		{
 			auto* shaderCache = globals::shaderCache;
 			const uint64_t completed = shaderCache->GetCompletedTasks();
 			const uint64_t failed = shaderCache->GetFailedTasks();
-			const uint64_t cacheHits = shaderCache->GetCachedHitTasks();
 			const uint64_t diskHits = shaderCache->GetDiskHitTasks();
 			const uint64_t slow = shaderCache->GetSlowTasks();
 			const uint64_t verySlow = shaderCache->GetVerySlowTasks();
 			// Compiled = tasks that actually went through compilation (excluding disk hits).
-			// Cache hits are separate (returned early without queueing).
 			const uint64_t compiled = completed > diskHits ? completed - diskHits : 0;
 			const uint64_t fast = compiled > slow ? compiled - slow : 0;
 			const uint64_t medium = slow > verySlow ? slow - verySlow : 0;  // 2-8s
 			return { {
-				{ cacheHits, ThemeManager::Constants::SHADER_BAR_DEDUPLICATED, T("menu.settings.shader_deduplicated", "Deduplicated") },
 				{ diskHits, ThemeManager::Constants::SHADER_BAR_DISK_CACHE, T("menu.settings.shader_disk_cache", "Disk cache") },
 				{ fast, ThemeManager::Constants::SHADER_BAR_FAST, T("menu.settings.shader_fast", "Fast (<2s)") },
 				{ medium, ThemeManager::Constants::SHADER_BAR_SLOW, T("menu.settings.shader_slow", "Slow (2-8s)") },
