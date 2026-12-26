@@ -767,7 +767,7 @@ namespace DCLF
 		}
 		if (input->capture) {
 			if (context)
-				Features::Portals::History::NoteRoots(std::move(records), context->rooms.get(), context->sharedPrograms.get(), context->generation);
+				Features::Portals::History::NoteRoots(std::move(records), context->rooms.get(), context->sharedPrograms.get());
 			std::vector<std::string> captured;
 			captured.reserve(1 + every.size() + lines.size());
 			captured.push_back(std::move(summary));

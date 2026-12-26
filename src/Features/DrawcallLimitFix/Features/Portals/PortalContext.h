@@ -46,13 +46,6 @@ namespace DCLF::Portals
 	};
 	using ContextHold = std::shared_ptr<const Context>;
 
-	/** @brief Independent room identity; a graph replacement invalidates it even if its numeric room index is reused. */
-	struct Room
-	{
-		std::uint64_t generation = 0;
-		std::uint32_t index = 0;  // 0: unbound, otherwise graph room index + 1
-	};
-
 	/** @brief GPU query ABI: one stable destination, independent of its temporary position in a program bucket. */
 	struct Query
 	{

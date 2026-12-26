@@ -209,14 +209,7 @@
         "Common/HiZ/SPD.hlsl": [{ "defines": [] }],
         "DrawcallLimitFix/PortalBatchCS.hlsl": [
             { "defines": [], "entry": "Inline" },
-            { "defines": ["DCLF_PORTAL_CONTEXT_ATLAS"], "entry": "Inline" },
-            { "defines": ["DCLF_PORTAL_TRACE"], "entry": "Inline" },
-            { "defines": ["DCLF_PORTAL_UNIFORM_SCAN"], "entry": "Inline" },
-            {
-                "defines": ["DCLF_PORTAL_CONTEXT_ATLAS", "DCLF_PORTAL_UNIFORM_SCAN"],
-                "entry": "Inline"
-            },
-            { "defines": ["DCLF_PORTAL_UNIFORM_SCAN", "DCLF_PORTAL_TRACE"], "entry": "Inline" }
+            { "defines": ["DCLF_PORTAL_UNIFORM_SCAN"], "entry": "Inline" }
         ],
         "InteriorSun/OpeningsOrg.hlsl": [
             { "entry": "ShellVS", "stage": "vs", "defines": ["OPENING_SHELL"] },

@@ -1232,7 +1232,7 @@ namespace DCLF
 			shared.reserve(sharedNodes.size());
 			for (const auto& node : sharedNodes)
 				shared.push_back({ node.node, node.rooms });
-			graphCopy = Portals::GraphCopy::Take(graph, graphVersion, roomList, shared, edgeFlags);
+			graphCopy = Portals::GraphCopy::Take(graph, roomList, shared, edgeFlags);
 			QueryPerformanceCounter(&copyEnd);
 			static const double msPerTick = Reports::MsPerTick();
 			copyMs = static_cast<double>(copyEnd.QuadPart - copyStart.QuadPart) * msPerTick;

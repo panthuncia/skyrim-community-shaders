@@ -8,9 +8,9 @@
 #include "DrawcallLimitFix/PortalQueries.hlsli"
 #include "ORGModuleServices/HzbTest.hlsli"
 #include "ORGModuleServices/RetestList.hlsli"
+#include "ORGModuleServices/ViewCull.hlsli"
 #include "SceneRenderer/CullEye.hlsli"
 #include "SceneRenderer/FoliageVisibility.hlsli"
-#include "SceneRenderer/ParabolicPrograms.hlsli"
 
 // Push constants hold only what is fixed for a pass across executions. Per-execution values come from the latch block, written
 // just before submission, so recorded commands can be reused. Must match BuildDrawsConstants and BuildDrawsLatch in Core/GpuLayouts.h.
@@ -55,10 +55,9 @@ cbuffer BuildDrawsConstants : register(b0)
 	uint PoolFirstsIndex;
 	// Main query preparation. Each root's program. Draw construction reads MemberResultsIndex instead. ViewFaces: the set's face count.
 	uint RootProgramsIndex;
-	// Colour segment. The forward range. Visible forward draws append to their class's staging half with view depth in firstInstance.
+	// Not read here. The CPU pipeline draws the forward family.
 	uint ForwardBase;
 	uint ForwardCapacity;
-	// Colour segment. The refraction range after the forward range's halves. Visible refraction draws append here, pooled.
 	uint RefractionCapacity;
 	// Colour segment. A count word per class and range. 0 elsewhere.
 	uint ClassCountsIndex;
@@ -310,7 +309,6 @@ struct PlacementRows
 static const uint kObjectBoundRow = 6;
 static const uint kObjectSunEntryRow = 7;
 static const uint kObjectFadeNodeRow = 8;
-static const uint kObjectForwardSortRow = 9;
 // The frame's 160-byte placement rows. A move rewrites the row, never the inputs.
 static uint PlacementsIndex;
 // The installed publication's payload buffers.
@@ -576,15 +574,8 @@ static const uint kObjectDecalGroupShift = 20;
 // The depth segment sends a group 1 draw within the near distance to its bucket's twin.
 uint TerrainGroup(uint a_flags) { return (a_flags & kObjectDecal) != 0 ? 0 : (a_flags >> kObjectDecalGroupShift) & 3; }
 static const uint kBucketTerrainPair = 0x80000000u;
-// A blended Lighting object for the forward epoch. Like a decal, the colour segment culls it once and stages it with its view
-// depth for ForwardSortCS.
+// A forward or refraction object. The CPU pipeline draws it.
 static const uint kObjectForward = 0x80000000u;
-// A refraction object, culled as a forward input plus its root's fade verdict. No sort, since the engine draws group 5 by batches
-// and the draw neither blends nor writes depth.
-static const uint kViewRefraction = 1u << 10;
-// The first-person view frustum-culls a forward input and sends it to the forward range, staged with its sort key.
-static const uint kViewFirstPerson = 1u << 11;
-static const uint kBucketForward = 0x40000000u;
 static const uint kBucketFoliage = 0x20000000u;  // a Z-prepass bucket whose pixel stage writes IDs
 // A deferred range family's object (water). The colour segment culls it once and appends it to the buckets of every deferred range
 // its set index has one in. GpuLayouts.h's kViewWater.
@@ -634,16 +625,6 @@ static const uint kCountFadeHidden = 104;
 static const uint kCountTerrainGroup1 = 112;
 static const uint kCountTerrainNearTested = 120;
 static const uint kCountTerrainNear = 124;
-// Forward draws appended, then forward inputs tested, in the frustum, and HZB-rejected.
-static const uint kCountForward = 128;
-static const uint kCountForwardTested = 132;
-static const uint kCountForwardInView = 136;
-static const uint kCountForwardOccluded = 140;
-// The refraction draw count, then refraction inputs tested, in the frustum, and rejected by HZB or fade.
-static const uint kCountRefraction = 144;
-static const uint kCountRefractionTested = 148;
-static const uint kCountRefractionInView = 152;
-static const uint kCountRefractionOccluded = 156;
 // Colour draws dropped for want of a state class sub-range. Never drawn with another class's state.
 static const uint kCountClassUnplanned = 160;
 static const uint kCountClassOverflow = 164;
@@ -678,7 +659,6 @@ static const uint kSetClassShift = 16;
 static const uint kSetClassIndexMask = 0xFFFFu;
 static const uint kNoSetClass = 0xFFFFFFFFu;
 static const uint kClassRangeMain = 0;
-static const uint kClassRangeForward = 6;
 static const uint kClassRanges = 7;
 static const uint kClassHeaderBytes = 32;  // GpuLayouts.h, kClassHeaderWords
 static const uint kClassBytes = 64;        // kClassWords words
@@ -984,22 +964,6 @@ uint4 RowsOf(uint a_rows)
 	return uint4(pipelineRow, materialRow);
 }
 
-// A staged forward draw's sort key, which ForwardSortCS reads and restores. View depth goes in firstInstance. A BSOrderedNode
-// group's leaf sorts at its node's centre, where the engine places the whole group, with node hash and ordinal in the other words.
-void StageForwardKey(RWByteAddressBuffer sequences, uint a_slot, uint a_object)
-{
-	const float4 forwardSort = ObjectRow(a_object, kObjectForwardSortRow);
-	const uint ordinal = asuint(forwardSort.w);
-	const float3 sortCentre = ordinal != 0 ? forwardSort.xyz : ObjectRow(a_object, kObjectBoundRow).xyz;
-	const precise float3 sortRelative = sortCentre - CullEye;
-	const float clipW = mul(ViewProj, float4(sortRelative, 1.0)).w;
-	const uint group = ordinal != 0 ? (asuint(forwardSort.x) * 0x9E3779B1u) ^ (asuint(forwardSort.y) * 0x85EBCA77u) ^ (asuint(forwardSort.z) * 0xC2B2AE3Du) : 0u;
-	const uint stagedAt = a_slot * kSequenceStride;
-	sequences.Store(stagedAt + kSequenceInstanceCount, group);
-	sequences.Store(stagedAt + kSequenceVertexOffset, ordinal);
-	sequences.Store(stagedAt + kSequenceFirstInstance, asuint(isnan(clipW) ? 0.0 : clipW));  // a NaN would break the rank
-}
-
 // Appends a deferred range object's draw to its set index's bucket in each deferred range. Pooled, the slot as instance, as the plain
 // main buckets' draws. Deferred families draw unskinned shapes: one draw of the input's geometry, or for a ranged shape (sub-index LOD
 // water) one draw per drawn range along its chain, and none while the engine has every segment off, as the engine draws it.
@@ -1082,7 +1046,7 @@ bool ParabolicRejected(float3 a_centre, float a_radius)
 	const bool back = (CullFlags & 0x100000) != 0;
 	const float4 sphere = float4(CullPlanes[0].xyz, CullPlanes[0].w + CullMargin);
 	const float4 plane = float4(CullPlanes[1].xyz, CullPlanes[1].w + (back ? CullMargin : 0.0));
-	const uint code = ParabolicSphereMask(float4(a_centre, a_radius), sphere, plane, (CullFlags & 0x200000) != 0);
+	const uint code = ViewCullParabolicMask(float4(a_centre, a_radius), sphere, plane, (CullFlags & 0x200000) != 0);
 	return back ? (code & 2u) == 0 : (code & 1u) == 0;
 }
 
@@ -1223,11 +1187,10 @@ bool MainFrustumRejected(uint objectIndex)
 // Decal, forward and refraction inputs still need the main camera's cull for kAccumulated, so phase 1 stamps their frustum verdict only.
 static const uint kStampOnlyViews = (1u << 8) | (1u << 9) | (1u << 10) | (1u << 12);
 
-// Every slot is initialized before draw inputs claim their object. Inputs of one object perform just one bound test.
+// Every slot is cleared before the draw inputs write theirs. Inputs of one object would write the same query.
 [numthreads(64, 1, 1)] void ClearPortalQueries(uint3 id : SV_DispatchThreadID) {
 	LoadLatch();
 	RWStructuredBuffer<PortalQuery> queries = ResourceDescriptorHeap[MemberQueriesIndex];
-	RWStructuredBuffer<uint> claims = ResourceDescriptorHeap[MemberClaimsIndex];
 	uint capacity, stride;
 	queries.GetDimensions(capacity, stride);
 	const uint objectIndex = LinearThread(id.xy, 64);
@@ -1238,7 +1201,6 @@ static const uint kStampOnlyViews = (1u << 8) | (1u << 9) | (1u << 10) | (1u << 
 	query.Destination = objectIndex;
 	query.Generation = VisibilityStamp;
 	queries[objectIndex] = query;
-	claims[objectIndex] = 0;
 }
 
 	[numthreads(64, 1, 1)] void PreparePortalQueries(uint3 id : SV_DispatchThreadID)
@@ -1254,15 +1216,10 @@ static const uint kStampOnlyViews = (1u << 8) | (1u << 9) | (1u << 10) | (1u << 
 		return;
 	const uint objectIndex = inputs.Load(inputOffset + 32);
 	RWStructuredBuffer<PortalQuery> queries = ResourceDescriptorHeap[MemberQueriesIndex];
-	RWStructuredBuffer<uint> claims = ResourceDescriptorHeap[MemberClaimsIndex];
 	uint capacity, stride;
 	queries.GetDimensions(capacity, stride);
 	if (objectIndex >= capacity)
 		return;  // ObjectFits prevents admission beyond the published batch.
-	uint previous;
-	InterlockedCompareExchange(claims[objectIndex], 0u, 1u, previous);
-	if (previous != 0)
-		return;
 	PortalQuery query = (PortalQuery)0;
 	query.Bound = ObjectRow(objectIndex, kObjectBoundRow);
 	query.Flags = 0x80000000u;
@@ -1515,38 +1472,9 @@ void BuildInput(uint draw, DrawInputWords a_words)
 	}
 
 	const bool depthTested = keyWord != 0 || (input.w & kInputNoDepthTest) == 0;
-	// A forward input is culled once, in the colour segment.
-	const bool forwardInput = keyWord == 0 && (input.w & kObjectForward) != 0;
-	const bool refractionInput = forwardInput && (a_words.words[1].x & kViewRefraction) != 0;
-	// The first-person forward input is culled below with its other inputs.
-	const bool firstPersonForward = forwardInput && !refractionInput && phase == kPhaseSingle && (ViewBits & kViewFirstPerson) != 0;
-	if (forwardInput && !firstPersonForward) {
-		const uint forwardCapacity = phase != kPhaseColour ? 0u : (refractionInput ? min(RefractionCapacity, PoolFirstsIndex) : ForwardCapacity);
-		if (forwardCapacity == 0u)
-			return;  // the depth segment never submits one
-		bool forwardCulled = !drawable;
-		if (drawable && CullMode() != 0) {
-			count.InterlockedAdd(refractionInput ? kCountRefractionTested : kCountForwardTested, 1, scratch);
-			const float4 bound = ObjectRow(objectIndex, kObjectBoundRow);
-			forwardCulled = Culled(bound.xyz, bound.w);
-			if (!forwardCulled) {
-				count.InterlockedAdd(refractionInput ? kCountRefractionInView : kCountForwardInView, 1, scratch);
-				if (CullMode() >= 2 && depthTested && Occluded(bound.xyz, bound.w)) {
-					forwardCulled = true;
-					count.InterlockedAdd(refractionInput ? kCountRefractionOccluded : kCountForwardOccluded, 1, scratch);
-				}
-			}
-		}
-		// Nothing is drawn under a root whose OnVisible stopped, as the engine registers nothing there.
-		bool rootHidden = false;
-		if (!forwardCulled && FadeStatesIndex != 0 && RootDecides(a_words.words[3].x, rootHidden) && rootHidden) {
-			forwardCulled = true;
-			count.InterlockedAdd(refractionInput ? kCountRefractionOccluded : kCountForwardOccluded, 1, scratch);
-		}
-		visibility.Store(objectIndex * 4, (VisibilityStamp << kVisibilityStampShift) | (forwardCulled ? kVisibilityRejectedFinal : (kVisibilityVisible | kVisibilityColourDrawn)));
-		if (forwardCulled)
-			return;
-	}
+	// The CPU pipeline draws the forward family.
+	if (keyWord == 0 && (input.w & kObjectForward) != 0)
+		return;
 
 	// A deferred range input is culled once, in the colour segment, and drawn by a later epoch from its ranges.
 	if (keyWord == 0 && (a_words.words[1].x & kViewWater) != 0) {
@@ -1580,7 +1508,7 @@ void BuildInput(uint draw, DrawInputWords a_words)
 	const uint verdict = publishedThisFrame ? (published & kVisibilityVerdictMask) : kVisibilityVisible;
 	if (phase == kPhaseTwo && !(publishedThisFrame && verdict == kVisibilityOccludedRetest))
 		return;
-	if (phase == kPhaseColour && !forwardInput && verdict != kVisibilityVisible)
+	if (phase == kPhaseColour && verdict != kVisibilityVisible)
 		return;
 
 	bool cullRejected = false, frustumRejected = false, occlusionRejected = false;
@@ -1640,7 +1568,7 @@ void BuildInput(uint draw, DrawInputWords a_words)
 		if (phase == kPhaseOne && decided == kVisibilityOccludedRetest && RetestsIndex != 0)
 			AppendRetest(draw, count);
 	}
-	if (phase == kPhaseColour && draws && !forwardInput) {
+	if (phase == kPhaseColour && draws) {
 		if (publishedThisFrame)
 			visibility.InterlockedOr(objectIndex * 4, kVisibilityColourDrawn, scratch);
 		else
@@ -1661,28 +1589,21 @@ void BuildInput(uint draw, DrawInputWords a_words)
 	}
 	if (min(pipeline ^ kNoPipeline, bucketKey ^ kNoPipeline) == 0u)
 		return;
-	// kBucketForward entries take forward inputs only, and forward inputs only those.
-	const bool forwardBucket = BucketMapOffset != 0 && (bucketKey & kBucketForward) != 0;
 	const bool foliageBucket = min(min(BucketMapOffset, FoliageRecordsIndex), bucketKey & kBucketFoliage) != 0;
-	bucketKey &= ~(kBucketForward | kBucketFoliage);
-	if (forwardBucket != firstPersonForward)
-		return;
+	bucketKey &= ~kBucketFoliage;
 	// The colour ranges are split by state class, one device-generated call per class sub-range. Class and index both come from the
 	// input's set index, so they cannot disagree. A draw without a class sub-range is dropped and counted.
-	const bool classed = (phase == kPhaseColour && keyWord == 0 && !refractionInput) || forwardBucket;
+	const bool classed = phase == kPhaseColour && keyWord == 0;
 	uint setClass = 0, classIndex = 0;
 	if (classed) {
 		bool planned = SetClassOf(drawKey, setClass, classIndex);
-		if (planned && !forwardBucket)
+		if (planned)
 			planned = setClass < ClassCount();
 		if (!planned) {
 			count.InterlockedAdd(kCountClassUnplanned, 1, scratch);
 			return;
 		}
 	}
-	// A view's forward range has an entry per class.
-	if (forwardBucket)
-		bucketKey += setClass;
 	// Terrain group 1. Near blocks go to the twin, drawn into Terrain Blending's depth and the main depth, far blocks to the main depth only.
 	if ((bucketKey & kBucketTerrainPair) != 0) {
 		bucketKey &= ~kBucketTerrainPair;
@@ -1784,11 +1705,7 @@ void BuildInput(uint draw, DrawInputWords a_words)
 					uint drawn;
 					count.InterlockedAdd(phase == kPhaseTwo || FacePhase == 2 ? kCountDrawnPhaseTwo : kCountDrawn, 1, drawn);
 					ByteAddressBuffer poolFirsts = ResourceDescriptorHeap[PoolFirstsIndex];
-					if (forwardBucket) {
-						// First-person forward staging, a main-format sequence with its sort key.
-						StoreSequence(sequences, bucket.x + slot, classIndex, rows, drawWord, vertexBuffer, secondStream, indexBuffer, indexCount, firstIndex);
-						StageForwardKey(sequences, bucket.x + slot, objectIndex);
-					} else if (CasterRowsIndex != 0) {
+					if (CasterRowsIndex != 0) {
 						const uint casterRow = casterFirst + link;
 						RWByteAddressBuffer casterRows = ResourceDescriptorHeap[CasterRowsIndex];
 						StoreCasterRow(casterRows, casterRow, slotTechnique, rows, drawWord, vertexBuffer, secondStream);
@@ -1800,41 +1717,6 @@ void BuildInput(uint draw, DrawInputWords a_words)
 						sequences.Store((bucket.x + slot) * kSequenceStride, foliageFirst < kFoliageNumbers ? foliageFirst + link + 1 : slotTechnique);
 					}
 				}
-			} else if (refractionInput) {
-				// A pooled refraction sequence, found by its slot as instance.
-				count.InterlockedAdd(kCountRefraction, 1, slot);
-				if (slot >= RefractionCapacity)
-					return;
-				ByteAddressBuffer refractionFirsts = ResourceDescriptorHeap[PoolFirstsIndex];
-				StoreShadowSequence(sequences, ForwardBase + 2 * ForwardCapacity + slot, slot, rows, drawWord, vertexBuffer, secondStream, indexBuffer, indexCount,
-					firstIndex, refractionFirsts.Load(geometryIndex * 4));
-			} else if (forwardInput) {
-				// Forward draws go to their class's staging half or their forward bucket, with the sort key.
-				count.InterlockedAdd(kCountForward, 1, scratch);
-				if (PlainBuckets(kForwardSection) != 0) {
-					uint bucket, countWord;
-					uint2 range;
-					if (!PlainBucketOf(kForwardSection, drawKey, bucket, range, countWord)) {
-						count.InterlockedAdd(kCountClassUnplanned, 1, scratch);
-						return;
-					}
-					RWByteAddressBuffer classCounts = ResourceDescriptorHeap[ClassCountsIndex];
-					uint taken;
-					classCounts.InterlockedAdd(countWord * 4, 1, taken);
-					if (taken >= range.y) {
-						count.InterlockedAdd(kCountClassOverflow, 1, scratch);
-						return;
-					}
-					slot = range.x + taken;
-					ByteAddressBuffer forwardFirsts = ResourceDescriptorHeap[PoolFirstsIndex];
-					StoreShadowSequence(sequences, slot, 0, rows, drawWord, vertexBuffer, secondStream, indexBuffer, indexCount, firstIndex,
-						forwardFirsts.Load(geometryIndex * 4));
-				} else {
-					if (!TakeClassSlot(setClass, kClassRangeForward, slot))
-						return;
-					StoreSequence(sequences, slot, classIndex, rows, drawWord, vertexBuffer, secondStream, indexBuffer, indexCount, firstIndex);
-				}
-				StageForwardKey(sequences, slot, objectIndex);
 			} else if (terrainGroup != 0) {
 				// Its class's sub-range of its terrain group's range, unsorted.
 				count.InterlockedAdd(kCountTerrainGroup1 + (terrainGroup - 1) * 4, 1, scratch);
@@ -1861,7 +1743,7 @@ void BuildInput(uint draw, DrawInputWords a_words)
 						return;
 					StoreSequence(sequences, slot, classIndex, rows, drawWord, vertexBuffer, secondStream, indexBuffer, indexCount, firstIndex);
 				}
-			} else if (classed && PlainBuckets(kMainSection) != 0) {
+			} else if (PlainBuckets(kMainSection) != 0) {
 				// Plain main buckets, pooled and unsorted.
 				uint bucket, countWord;
 				uint2 range;
@@ -1896,7 +1778,7 @@ void BuildInput(uint draw, DrawInputWords a_words)
 				ByteAddressBuffer mainFirsts = ResourceDescriptorHeap[PoolFirstsIndex];
 				StoreShadowSequence(sequences, range.x + taken, taken, rows, drawWord, vertexBuffer, secondStream, indexBuffer, indexCount, firstIndex,
 					mainFirsts.Load(geometryIndex * 4));
-			} else if (classed) {
+			} else {
 				// Colour draws go to their class's main sub-range, sorted by pipeline within the class. Capacity is checked first so staging
 				// takes only what the scatter places.
 				uint classSlot;
@@ -1920,13 +1802,6 @@ void BuildInput(uint draw, DrawInputWords a_words)
 					count.InterlockedAdd(kCountDrawn, 1, scratch);
 					StoreSequence(sequences, classSlot, classIndex, rows, drawWord, vertexBuffer, secondStream, indexBuffer, indexCount, firstIndex);
 				}
-			} else {
-				// Any other unbucketed draw, appended unsorted. There are none today.
-				count.InterlockedAdd(secondRange ? kCountDrawnPhaseTwo : kCountDrawn, 1, slot);
-				if (slot >= PhaseTwoBase)
-					return;
-				StoreSequence(sequences, slot + (secondRange ? PhaseTwoBase : 0), pipeline, rows, drawWord, vertexBuffer, secondStream, indexBuffer, indexCount,
-					firstIndex);
 			}
 		}
 	}
