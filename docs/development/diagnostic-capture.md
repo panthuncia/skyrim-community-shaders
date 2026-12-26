@@ -142,7 +142,7 @@ doesn't make: its copy then shows what the memory held before, often another tex
 For stretched triangles or pieces of another mesh. Give the reader a pixel inside a bad triangle, as it is in `mesh/screenshot.png`:
 
 ```
-python tools/read-mesh-capture.py <capture.zip> <x> <y>
+python tools/capture/capture.py mesh <capture.zip> <x> <y>
 ```
 
 The depth epoch draws the Z-prepass once more into an object picture, and the bytes of every mesh in it are compared with what the engine gave. `step`

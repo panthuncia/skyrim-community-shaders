@@ -10,6 +10,8 @@ a test run reports at exit each declared hook that never ran. This check fails o
      or inside or on one of RENDER_FUNCTIONS, that its file does not declare.
   2. A declared hook whose thunk never calls NativeHooks::Fired, so it would always be reported as missed.
 
+It sees a hook only when the install statement itself names the vtable or the RelocationID, not one kept in a variable first.
+
 Usage:
     python tools/check-native-hooks.py          # CI mode: exit 1 on any violation
 """
