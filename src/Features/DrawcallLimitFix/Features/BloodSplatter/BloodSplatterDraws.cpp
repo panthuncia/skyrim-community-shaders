@@ -12,6 +12,7 @@
 #include "SceneRenderer/EngineAccess/Family/FamilyClient.h"
 
 #include "EnginePorts/Constants/EngineConstants.h"
+#include "EnginePorts/ImageSpace/ImageSpace.h"
 #include "EnginePorts/UiTargets.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "Globals.h"
@@ -210,9 +211,9 @@ namespace DCLF::Features::BloodSplatter::BloodSplatterDraws
 		state.programs.Prebuild();
 		auto client = std::make_shared<Client>();
 		client->id = kClientId;
-		// The flare's t3, the adapted luminance, is one of the HDR effect's luminance targets.
-		for (auto t = static_cast<std::int32_t>(RE::RENDER_TARGET::kHDR_DOWNSAMPLE1); t <= static_cast<std::int32_t>(RE::RENDER_TARGET::kHDR_DOWNSAMPLE13); ++t)
-			client->inputs.AddEngine(static_cast<RE::RENDER_TARGET>(t));
+		// The flare's t3. The post chain writes the pair in turn.
+		for (const auto id : ::RenderGraph::Engine::ImageSpace::AdaptedLuminanceIds())
+			client->inputs.Add(id);
 		namespace UiTargets = ::RenderGraph::Engine::UiTargets;
 		if (!UiTargets::With(false).sceneTarget)
 			::RenderGraph::Fatal("blood splatter", "the back buffer cannot be imported");
