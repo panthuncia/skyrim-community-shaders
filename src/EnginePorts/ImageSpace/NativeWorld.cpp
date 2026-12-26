@@ -53,7 +53,6 @@ namespace RenderGraph::Engine::ImageSpace
 			// 0x141aba790, 770, 780, 760: the mask downsample's four taps, in the order the reflections pass copies them.
 			constexpr std::array<std::array<float, 4>, 4> kSsrMaskTaps{ { { -1.0f, -1.0f, 0.25f, 0.0f }, { -1.0f, 1.0f, 0.25f, 0.0f }, { 1.0f, -1.0f, 0.25f, 0.0f },
 				{ 1.0f, 1.0f, 0.25f, 0.0f } } };
-			constexpr std::uint32_t kSsrMaskGrid = 1024;                                 // the compute mask downsample's (width * 4 + 0x3FF) >> 10
 			constexpr float kSaoAngle = 7.3145906e-10f;                                  // 0x141abd0b0: pi / 2^32, a random 32-bit number to an angle
 			constexpr float kSaoProjection = -2.0f;                                      // 0x1417e5604
 			constexpr float kSaoRadiusScale = 100.0f;                                    // 0x141ad2954
@@ -137,25 +136,14 @@ namespace RenderGraph::Engine::ImageSpace
 
 			/**
 			* @brief The reflections pass's steps (AE 107146, its ray march 0x1414d54b0 and blur 0x1414d3fe0): the mask downsample at divider 2
-			* or 3 (raster) or 4 (compute), the ray march into kSSR_RAW, and the blur into kSSR_BLURRED0 and kSSR.
+			* or 3, the ray march into kSSR_RAW, and the blur into kSSR_BLURRED0 and kSSR.
 			*/
 			std::vector<NativeStep> ReflectionSteps(const ReflectionInputs& a_in)
 			{
 				using E = Effects;
 				std::vector<NativeStep> steps;
 				const bool raster = a_in.divider > 1 && a_in.divider != 4;
-				if (a_in.divider == 4) {
-					auto step = WorldStep(WorldScope::Reflections, E::ISDownsampleIgnoreBrightestCS, Variant::Parity(a_in.normals), 19);
-					step.compute = true;
-					const auto normals = InputExtent(step.key, 0);
-					SetId(step.rows, 0, 1.0f / normals.first, 1.0f / normals.second);
-					SetBits(step.rows, 0, 2, 4);
-					for (std::uint32_t t = 0; t < 4; ++t)
-						SetId(step.rows, 1 + t, kSsrMaskTaps[t][0], kSsrMaskTaps[t][1], kSsrMaskTaps[t][2], kSsrMaskTaps[t][3]);
-					const auto mask = OutputExtent(step.key);
-					step.groups = { (static_cast<std::uint32_t>(mask.first) * 4 + kSsrMaskGrid - 1) / kSsrMaskGrid, static_cast<std::uint32_t>(mask.second), 1 };
-					steps.push_back(std::move(step));
-				} else if (raster) {
+				if (raster) {
 					auto step = WorldStep(WorldScope::Reflections, E::ISDownsampleIgnoreBrightest, Variant::Parity(a_in.normals), 17);
 					const auto normals = InputExtent(step.key, 0);
 					SetId(step.rows, 0, 1.0f / normals.first, 1.0f / normals.second);

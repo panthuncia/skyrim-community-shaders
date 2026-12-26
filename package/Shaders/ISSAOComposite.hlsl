@@ -72,12 +72,6 @@ static float4 FogParam = OrgEngineRow(PerGeometryAt, 0);
 static float4 FogNearColor = OrgEngineRow(PerGeometryAt, 1);
 static float4 FogFarColor = OrgEngineRow(PerGeometryAt, 2);
 static float4 CameraNearFar = OrgEngineRow(PerGeometryAt, 3);
-static float4 LightDirection = OrgEngineRow(PerGeometryAt, 4);
-static float4 EyePosition = OrgEngineRow(PerGeometryAt, 5);
-static float4 SparklesParameters1 = OrgEngineRow(PerGeometryAt, 6);
-static float4 SparklesParameters2 = OrgEngineRow(PerGeometryAt, 7);
-static float4 SparklesParameters3 = OrgEngineRow(PerGeometryAt, 8);
-static float4 SparklesParameters4 = OrgEngineRow(PerGeometryAt, 9);
 static float4 SSRParams = OrgEngineRow(PerGeometryAt, 10);
 
 #	if defined(IBL)

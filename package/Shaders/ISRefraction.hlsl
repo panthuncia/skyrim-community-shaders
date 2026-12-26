@@ -33,7 +33,7 @@ float2 GetRefractedTexCoord(float2 texCoordOriginal, float3 normalOriginal)
 }
 
 // The UV of the refraction normals behind a UV of the image. They are render-size and jittered; the image is upscaled and is not.
-float2 GetNormalsTexCoord(float2 texCoord, float2 screenPosition)
+float2 GetNormalsTexCoord(float2 texCoord)
 {
 	return FrameBuffer::ClampDynamicResolutionAdjustedScreenPosition(texCoord - PerGeometryAt.JitterUv);
 }
@@ -44,13 +44,13 @@ PS_OUTPUT main(PS_INPUT input)
 
 	float2 texCoordOriginal = FrameBuffer::GetDynamicResolutionAdjustedScreenPosition(input.TexCoord);
 
-	float4 normalOriginal = Src1Tex.Sample(Src0Sampler, GetNormalsTexCoord(texCoordOriginal, input.TexCoord));
+	float4 normalOriginal = Src1Tex.Sample(Src0Sampler, GetNormalsTexCoord(texCoordOriginal));
 
 	float4 colorOriginal = Src0Tex.Sample(Src0Sampler, texCoordOriginal);
 
 	float2 texCoordRefracted = GetRefractedTexCoord(input.TexCoord, normalOriginal.xyz);
 
-	float refractedMask = Src1Tex.Sample(Src0Sampler, GetNormalsTexCoord(texCoordRefracted, input.TexCoord)).w;
+	float refractedMask = Src1Tex.Sample(Src0Sampler, GetNormalsTexCoord(texCoordRefracted)).w;
 	float4 colorRefracted = Src0Tex.Sample(Src0Sampler, texCoordRefracted);
 	float4 colorResulting = lerp(colorOriginal, colorRefracted, refractedMask);
 

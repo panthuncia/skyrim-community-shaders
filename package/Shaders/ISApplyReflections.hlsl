@@ -1,14 +1,3 @@
-// The pixel stage (EnginePorts/ImageSpace): t0-t2 and s0-s2 from the heap, the shared constants, and PerGeometry from the
-// engine-constants capture through the pass's latch. The vertex stage is the graph's fullscreen triangle.
-#define ORG_SHARED_CONSTANTS
-// FrameBuffer is the PerFrame the engine's draw had bound (captured with PerGeometry), not CS's shared snapshot.
-#define ORG_SHARED_FRAMEBUFFER_AT PerGeometryAt
-#include "Common/OrgEngineConstants.hlsli"
-#include "Common/OrgResources.hlsli"
-#define ISAPPLYREFLECTIONS_ORG_RESOURCES(X) X(SHARED, ConstantBuffer, Shared, 0) X(SRV, Texture2D<float4>, SSRSourceTex, 0) X(SRV, Texture2D<float4>, WaterMaskTex, 1) X(SRV, Texture2D<float4>, MainBufferTex, 2) X(SAMPLER, SamplerState, SSRSourceSampler, 0) X(SAMPLER, SamplerState, WaterMaskSampler, 1) X(SAMPLER, SamplerState, MainBufferSampler, 2) X(LATCH, OrgEngineConstantsAt, PerGeometryAt, 2)
-ORG_PUSH_BLOCK(ISAPPLYREFLECTIONS_ORG_RESOURCES(ORG_HANDLE))
-ISAPPLYREFLECTIONS_ORG_RESOURCES(ORG_RESOURCE)
-
 #include "Common/DummyVSTexCoord.hlsl"
 #include "Common/FrameBuffer.hlsli"
 
@@ -20,7 +9,18 @@ struct PS_OUTPUT
 };
 
 #if defined(PSHADER)
-static float4 SSRParams = OrgEngineRow(PerGeometryAt, 0);
+SamplerState SSRSourceSampler : register(s0);
+SamplerState WaterMaskSampler : register(s1);
+SamplerState MainBufferSampler : register(s2);
+
+Texture2D<float4> SSRSourceTex : register(t0);
+Texture2D<float4> WaterMaskTex : register(t1);
+Texture2D<float4> MainBufferTex : register(t2);
+
+cbuffer PerGeometry : register(b2)
+{
+	float4 SSRParams : packoffset(c0);
+};
 
 PS_OUTPUT main(PS_INPUT input)
 {

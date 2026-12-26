@@ -91,11 +91,9 @@ namespace RenderGraph::Engine::ImageSpace
 				switch (a_key.effect) {
 				case Effects::ISDownsampleIgnoreBrightest:
 					return a_fields.ssrDownsample == 1;
-				case Effects::ISDownsampleIgnoreBrightestCS:
-					return a_fields.ssrDownsample == 2;
 				case Effects::ISReflectionsRayTracing:
-					// The mask variant reads the downsampled mask. The parity variants read the normals of that parity. After the compute downsample (divider 4)
-					// the engine leaves the ray march's input at the normals (AE 107146), so it reads them too.
+					// The mask variant reads the downsampled mask. The parity variants read the normals of that parity, also at
+					// divider 4: the engine's compute downsample there writes a mask its ray march does not read (AE 107146), so CS leaves it out.
 					return (a_key.variant == Variant::kRayMarchMask) == (a_fields.ssrDownsample == 1);
 				case Effects::ISReflectionBlurHCS:
 				case Effects::ISReflectionBlurVCS:
@@ -166,7 +164,7 @@ namespace RenderGraph::Engine::ImageSpace
 			explicit WorldStepList(const WorldBuild& a_build) :
 				world(World()), key(a_build.key), build(a_build) {}
 
-			/** @brief The reflections pass: the SSR mask downsample (raster or compute), the ray march and its blur. */
+			/** @brief The reflections pass: the SSR mask downsample, the ray march and its blur. */
 			void AddReflections()
 			{
 				for (std::uint16_t p = 0; p < 2; ++p) {
@@ -174,14 +172,6 @@ namespace RenderGraph::Engine::ImageSpace
 					d.inputs[0] = Normals(p);
 					d.samplers[0] = { 4, 1 };
 					Add(WorldScope::Reflections, E::ISDownsampleIgnoreBrightest, Variant::Parity(p), std::move(d));
-				}
-				// At divider 4 the compute form replaces it (AE 107146): u0 the mask target, t0 the normals, 4 samples, no jitter compensation.
-				// The engine's ray march then still reads the normals, so nothing reads what it writes.
-				for (std::uint16_t p = 0; p < 2; ++p) {
-					StepDesc d{ .name = fmt::format("ssr.downsample.cs.n{}", p), .output = Owned(world.ssrMask) };
-					d.inputs[0] = Normals(p);
-					d.samplers[0] = { 4, 1 };
-					Add(WorldScope::Reflections, E::ISDownsampleIgnoreBrightestCS, Variant::Parity(p), std::move(d));
 				}
 				for (std::uint16_t v = 0; v < 3; ++v) {
 					StepDesc d{ .name = v == 2 ? std::string("ssr.raymarch.mask") : fmt::format("ssr.raymarch.n{}", v), .output = Engine(T::kSSR_RAW), .area = StepArea::Render };

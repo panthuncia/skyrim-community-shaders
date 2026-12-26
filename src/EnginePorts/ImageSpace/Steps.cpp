@@ -150,7 +150,6 @@ namespace RenderGraph::Engine::ImageSpace
 			{ Effects::ISReflectionBlurHCS, 0, SizeOf::Output },
 			{ Effects::ISReflectionBlurVCS, 0, SizeOf::Output },
 			{ Effects::ISDownsampleIgnoreBrightest, 0, SizeOf::Input },
-			{ Effects::ISDownsampleIgnoreBrightestCS, 0, SizeOf::Input },
 			{ Effects::ISSAOCameraZ, 1, SizeOf::Output, false },
 			{ Effects::ISMinify, 0, SizeOf::Input, false },
 			{ Effects::ISMinifyContrast, 0, SizeOf::Input, false },

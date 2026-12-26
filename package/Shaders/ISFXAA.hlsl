@@ -5,31 +5,9 @@
 // constant layout are vanilla's. Temporaries hold raw bits (uint4), as DXBC registers do; integer work goes
 // through asint/asuint and float work through asfloat. Checked against the vanilla shader on random inputs.
 
-#if defined(VSHADER)
-// The engine fills these by name (the constructor's list) at vanilla's registers.
-cbuffer PerGeometry : register(b2)
-{
-	float4 GeometryOffset : packoffset(c0);
-};
-
-void main(float4 v0 : POSITION0, float2 v1 : TEXCOORD0, out float4 o0 : SV_POSITION0, out float2 o1 : TEXCOORD0, out float4 o2 : TEXCOORD1)
-{
-	o0 = 0;
-	o1 = 0;
-	o2 = 0;
-	o0.xy = -GeometryOffset.xy * float2(2.0, -2.0) + v0.xy;
-	o0.z = v0.z;
-	o0.w = 1.0;
-	o1.xy = v1.xy;
-	o2.xy = v1.xy + -GeometryOffset.zw;
-	o2.zw = v1.xy + GeometryOffset.zw;
-}
-#endif
-
 #if defined(PSHADER)
 // The pixel stage (EnginePorts/ImageSpace): t0 and s0 from the heap, the shared constants, and PerGeometry from the
-// engine-constants capture through the pass's latch. The vertex stage is the graph's fullscreen triangle, which writes
-// no TEXCOORD1: this stage never reads it, so the ORG entry does not take it.
+// engine-constants capture through the pass's latch. The vertex stage is the graph's fullscreen triangle.
 #	define ORG_SHARED_CONSTANTS
 #	include "Common/OrgEngineConstants.hlsli"
 #	include "Common/OrgResources.hlsli"
