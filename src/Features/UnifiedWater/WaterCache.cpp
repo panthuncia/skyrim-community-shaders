@@ -346,6 +346,7 @@ void WaterCache::FinishBuildJob()
 	});
 	if (!posted) {
 		buildProgress.Stop();
+		async.failed.store(true);
 		async.running.store(false);
 	}
 }
