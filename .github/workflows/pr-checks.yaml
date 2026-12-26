@@ -129,7 +129,7 @@ jobs:
             run-shader-validation: ${{ needs.check-changes.outputs.hlsl-should-build != 'false' }}
             hlsl-should-build: ${{ needs.check-changes.outputs.hlsl-should-build || 'true' }}
             # PR builds use the same optimization as releases, without LTO (public-symbols PDB only)
-            # for ~2x faster CI; releases keep the full-fat ALL preset.
+            # for ~2x faster CI; releases use the Release preset.
             cmake-preset: PR
 
     # Security: this job uses GITHUB_TOKEN with write permissions but does NOT execute

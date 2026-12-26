@@ -28,7 +28,7 @@ on:
                 type: string
                 default: ""
             cmake-preset:
-                description: "CMake configure/build preset for the C++ build (ALL = shipping flags; PR = no LTO or full debug info)"
+                description: "CMake configure/build preset for the C++ build (Release = what players get; ALL = the same flags with diagnostics; PR = no LTO or full debug info)"
                 type: string
                 default: "ALL"
             sign:
