@@ -17,6 +17,7 @@
 
 #include <array>
 #include <atomic>
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <mutex>
@@ -44,6 +45,7 @@ namespace DCLF::Features::Actors
 		{
 			std::vector<ShadowCameras::Planes> fullFrusta;
 			std::vector<ShadowCameras::Planes> cascades;
+			std::vector<ShadowCameras::Planes> wholeBoxes;  // cascades kept for later frames, whose casters the full-frustum cull doesn't limit
 		};
 		/** @brief The drawn sun boards posted since the last update took them. The render thread posts, the main thread takes. */
 		struct DrawnSuns
@@ -87,17 +89,13 @@ namespace DCLF::Features::Actors
 				std::scoped_lock lock(Drawn().mutex);
 				drawnSuns.swap(Drawn().boards);
 			}
-			// In one of a board's cascade culls, and in its full-frustum cull when it has one: the cascade culls only see what that kept.
-			const auto inBoard = [](const std::vector<ShadowCameras::Planes>& a_full, const std::vector<ShadowCameras::Planes>& a_cascades, const RE::NiBound& a_bound) {
-				bool inFull = a_full.empty();
-				for (const auto& planes : a_full)
-					inFull = inFull || SphereInside(planes, a_bound.center, a_bound.radius);
-				if (!inFull)
-					return false;
-				for (const auto& planes : a_cascades)
-					if (SphereInside(planes, a_bound.center, a_bound.radius))
-						return true;
-				return false;
+			// In a whole box, or in one of the board's cascade culls and in its full-frustum cull when it has one: the cascade culls only
+			// see what that kept.
+			const auto inBoard = [](const DrawnSun& a_drawn, const RE::NiBound& a_bound) {
+				const auto inAny = [&](const std::vector<ShadowCameras::Planes>& a_list) {
+					return std::ranges::any_of(a_list, [&](const auto& a_planes) { return SphereInside(a_planes, a_bound.center, a_bound.radius); });
+				};
+				return inAny(a_drawn.wholeBoxes) || ((a_drawn.fullFrusta.empty() || inAny(a_drawn.fullFrusta)) && inAny(a_drawn.cascades));
 			};
 			for (const auto& handle : lists->highActorHandles) {
 				const auto actor = handle.get();
@@ -123,7 +121,7 @@ namespace DCLF::Features::Actors
 						inSun = sun.cascades[i].valid && SphereInside(sun.cascades[i].cull, bound.center, bound.radius);
 				if (!inSun)
 					for (const auto& drawn : drawnSuns)
-						if (inBoard(drawn.fullFrusta, drawn.cascades, bound)) {
+						if (inBoard(drawn, bound)) {
 							inSun = true;
 							++c.inDrawnSunOnly;
 							break;
@@ -170,8 +168,8 @@ namespace DCLF::Features::Actors
 		DrawnSun drawn;
 		drawn.fullFrusta = a_board.fullFrusta;
 		for (std::uint32_t i = 0; i < a_board.count && i < Shadows::Sun::SunFrame::kMaxCascades; ++i)
-			if (a_board.cascades[i].valid)
-				drawn.cascades.push_back(a_board.cascades[i].wholeBox ? a_board.cascades[i].caster : a_board.cascades[i].cull);
+			if (const auto& cascade = a_board.cascades[i]; cascade.valid)
+				(cascade.wholeBox ? drawn.wholeBoxes : drawn.cascades).push_back(cascade.wholeBox ? cascade.caster : cascade.cull);
 		std::scoped_lock lock(Drawn().mutex);
 		auto& boards = Drawn().boards;
 		if (boards.size() >= kMaxDrawnSuns)
