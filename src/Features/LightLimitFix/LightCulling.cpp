@@ -360,41 +360,37 @@ namespace
 		return desc;
 	}
 
-	GraphResources::Options PersistentOptions(bool a_exported)
-	{
-		return { .lifetime = GraphResources::Lifetime::Persistent, .d3d11 = a_exported ? GraphResources::Export::SRV : GraphResources::Export::None };
-	}
+	const GraphResources::Options kPersistent{ .lifetime = GraphResources::Lifetime::Persistent };
 
-	/** @brief Materialized now, living as long as the culling. a_exported adds the D3D11 SRV pixel shaders bind. */
-	std::unique_ptr<GraphResources::StructuredBuffer> CreateStructured(uint32_t a_elements, uint32_t a_stride, bool a_unorderedAccess, bool a_exported,
-		std::string_view a_name)
+	/** @brief Materialized now, living as long as the culling. */
+	std::unique_ptr<GraphResources::StructuredBuffer> CreateStructured(uint32_t a_elements, uint32_t a_stride, bool a_unorderedAccess, std::string_view a_name)
 	{
 		return std::make_unique<GraphResources::StructuredBuffer>(StructuredDesc(a_elements, a_stride, a_unorderedAccess), a_elements, std::string(a_name),
-			PersistentOptions(a_exported));
+			kPersistent);
 	}
 
 	/**
 	* @brief A buffer of a_perCluster elements a cluster of the render size's grid, declared on the render size, so a new render
-	* size is a new version. a_exported adds the D3D11 SRV pixel shaders bind.
+	* size is a new version.
 	*/
-	Frame::DeclaredBuffer DeclareClusterBuffer(const Grid& a_setupGrid, uint32_t a_perCluster, uint32_t a_stride, bool a_exported, std::string_view a_name)
+	Frame::DeclaredBuffer DeclareClusterBuffer(const Grid& a_setupGrid, uint32_t a_perCluster, uint32_t a_stride, std::string_view a_name)
 	{
 		return Frame::DeclareBuffer(
 			std::string(a_name), Frame::DependsOn(Frame::Vars::RenderSize()),
 			[a_setupGrid, a_perCluster, a_stride](const Frame::Inputs& a_values) {
 				return StructuredDesc(ClustersOf(GridFor(a_setupGrid, a_values.Get(Frame::Vars::RenderSize()))) * a_perCluster, a_stride, true);
 			},
-			PersistentOptions(a_exported));
+			kPersistent);
 	}
 
-	bool Made(const std::unique_ptr<GraphResources::StructuredBuffer>& a_buffer, bool a_exported)
+	bool Made(const std::unique_ptr<GraphResources::StructuredBuffer>& a_buffer)
 	{
-		return a_buffer && *a_buffer && (!a_exported || a_buffer->SRV());
+		return a_buffer && *a_buffer;
 	}
 
-	bool Made(const Frame::DeclaredBuffer& a_buffer, bool a_exported)
+	bool Made(const Frame::DeclaredBuffer& a_buffer)
 	{
-		return a_buffer && static_cast<bool>(*a_buffer) && a_buffer->BufferVersions() && (!a_exported || a_buffer->SRV());
+		return a_buffer && static_cast<bool>(*a_buffer) && a_buffer->BufferVersions();
 	}
 }
 
@@ -431,16 +427,16 @@ void LightCulling::Setup(const std::array<uint32_t, 3>& a_clusterCapacity, uint3
 		// The grid the first versions are made for: the newest render size's, as the declarations' descriptions read it.
 		resources->firstGrid = GridFor(a_clusterCapacity, Frame::Inputs(nullptr).Get(Frame::Vars::RenderSize()));
 		resources->lightBytes = a_maxLights * a_lightStride;
-		resources->lights = CreateStructured(a_maxLights, a_lightStride, false, true, kLightsId);
+		resources->lights = CreateStructured(a_maxLights, a_lightStride, false, kLightsId);
 		resources->latch = RenderGraph::MakeLatch("cs.llf.latch", kLatchLightsOffset + a_maxLights * a_lightStride);
 		resources->stagedLights.assign(resources->lightBytes, std::byte{ 0 });
-		resources->clusters = DeclareClusterBuffer(a_clusterCapacity, 1, sizeof(float) * 8, false, kClustersName);
-		resources->lightIndexCounter = CreateStructured(1, sizeof(uint32_t), true, false, kLightIndexCounterName);
-		resources->lightIndexList = DeclareClusterBuffer(a_clusterCapacity, a_maxLightsPerCluster, sizeof(uint32_t), true, kLightIndexListId);
-		resources->lightGrid = DeclareClusterBuffer(a_clusterCapacity, 1, sizeof(uint32_t) * 4, true, kLightGridId);
-		if (!Made(resources->lights, true) || !Made(resources->clusters, false) || !Made(resources->lightIndexCounter, false) ||
-			!Made(resources->lightIndexList, true) || !Made(resources->lightGrid, true))
-			Fatal("its buffers could not be created or shared with D3D11");
+		resources->clusters = DeclareClusterBuffer(a_clusterCapacity, 1, sizeof(float) * 8, kClustersName);
+		resources->lightIndexCounter = CreateStructured(1, sizeof(uint32_t), true, kLightIndexCounterName);
+		resources->lightIndexList = DeclareClusterBuffer(a_clusterCapacity, a_maxLightsPerCluster, sizeof(uint32_t), kLightIndexListId);
+		resources->lightGrid = DeclareClusterBuffer(a_clusterCapacity, 1, sizeof(uint32_t) * 4, kLightGridId);
+		if (!Made(resources->lights) || !Made(resources->clusters) || !Made(resources->lightIndexCounter) || !Made(resources->lightIndexList) ||
+			!Made(resources->lightGrid))
+			Fatal("its buffers could not be created");
 		state->resources = resources;
 		// One registration for the session, held by the pre-main stage from the first revision on.
 		state->client = Frame::DeclareClient<CullingKey>(

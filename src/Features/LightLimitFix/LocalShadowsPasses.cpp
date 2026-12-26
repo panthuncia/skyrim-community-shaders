@@ -184,12 +184,11 @@ namespace
 		if (!engine.format)
 			RenderGraph::Fatal(LocalShadowsPasses::kName, "the engine's shadow maps have no format yet");
 		const auto format = LocalShadowCacheFormat(static_cast<DXGI_FORMAT>(engine.format));
-		// Never aliased, and born zero as an export.
-		const GraphResources::Options exported{ .lifetime = GraphResources::Lifetime::Persistent, .d3d11 = GraphResources::Export::SRV };
+		const GraphResources::Options options{ .lifetime = GraphResources::Lifetime::Persistent, .birth = Birth::Zero() };
 		// One texel per slot while the cache is off (the existence rule). Named apart from the published id, as before.
-		made->texture = DeclareTexture2D(fmt::format("{} (cache)", LocalShadowsPasses::kCacheId), DependsOn(settings.LocalShadowResolution, settings.LocalShadowSlots, Vars::EngineShadowMap()), [format](const Inputs& a_in) { return LocalShadowCacheDesc(LocalShadowCacheResolution(a_in), LocalShadowCacheSlots(a_in), format); }, exported, ExistsWhen(DependsOn(settings.EnableLocalShadows, Vars::EngineShadowMap()), [](const Inputs& a_in) { return LocalShadowCacheOn(a_in); }));
-		if (!made->texture->SRV())
-			RenderGraph::Fatal(LocalShadowsPasses::kName, "the cache could not be made and exported");
+		made->texture = DeclareTexture2D(fmt::format("{} (cache)", LocalShadowsPasses::kCacheId), DependsOn(settings.LocalShadowResolution, settings.LocalShadowSlots, Vars::EngineShadowMap()), [format](const Inputs& a_in) { return LocalShadowCacheDesc(LocalShadowCacheResolution(a_in), LocalShadowCacheSlots(a_in), format); }, options, ExistsWhen(DependsOn(settings.EnableLocalShadows, Vars::EngineShadowMap()), [](const Inputs& a_in) { return LocalShadowCacheOn(a_in); }));
+		if (!*made->texture)
+			RenderGraph::Fatal(LocalShadowsPasses::kName, "the cache could not be made");
 		return made;
 	}
 
@@ -417,16 +416,16 @@ void LocalShadowsPasses::Setup(std::uint32_t a_dataStride, std::uint32_t a_capac
 	shared->capacity = a_capacity;
 	shared->dataStride = a_dataStride;
 	shared->program = RenderGraph::Programs::Queue("LightLimitFix", ComputeProgram::Desc{ .source = kShader, .constantWords = ShaderBindings::Words<CopyBlock>() });
-	const GraphResources::Options exported{ .lifetime = GraphResources::Lifetime::Persistent, .d3d11 = GraphResources::Export::SRV };
 	D3D11_BUFFER_DESC dataDesc{};
 	dataDesc.Usage = D3D11_USAGE_DEFAULT;
 	dataDesc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
 	dataDesc.MiscFlags = D3D11_RESOURCE_MISC_BUFFER_STRUCTURED;
 	dataDesc.StructureByteStride = a_dataStride;
 	dataDesc.ByteWidth = a_capacity * a_dataStride;
-	shared->data = std::make_unique<GraphResources::StructuredBuffer>(dataDesc, a_capacity, std::string(kDataId), exported);
-	if (!*shared->data || !shared->data->SRV())
-		Fatal("the slot data could not be created and exported");
+	shared->data = std::make_unique<GraphResources::StructuredBuffer>(dataDesc, a_capacity, std::string(kDataId),
+		GraphResources::Options{ .lifetime = GraphResources::Lifetime::Persistent });
+	if (!*shared->data)
+		Fatal("the slot data could not be created");
 	shared->latch = RenderGraph::MakeLatch("LightLimitFix::LocalShadowLatch", kDataOffset + a_capacity * a_dataStride);
 	shared->gate = RenderGraph::RunGate::Create("LightLimitFix::LocalShadowCopyGate", kMaxCopies);
 	shared->slotData.assign(static_cast<std::size_t>(a_capacity) * a_dataStride, std::byte{ 0 });
