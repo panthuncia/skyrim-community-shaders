@@ -968,7 +968,7 @@ namespace PostChain
 				}
 
 				if (wave) {
-					const auto inputs = lens.DiffractionFor(rs.width, rs.height);
+					const auto inputs = lens.DiffractionFor(rs.width, rs.height, r.imageEffects);
 					if (!madeWave || !PhysicalLens::DiffractionCacheEqual(inputs, *madeWave)) {
 						if (!imaging) {
 							constants->WriteValue(run, kImagingOffset, inputs.optics);
