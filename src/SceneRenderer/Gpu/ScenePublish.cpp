@@ -23,9 +23,11 @@
 #include "SceneRenderer/EngineAccess/Walkers.h"
 #include "SceneRenderer/Runtime/SceneScheduler.h"
 #include "SceneRenderer/Shading/LightingDescriptors.h"
+#include "Simulation/Lane/Lane.h"
 #include "Simulation/Publication.h"
 #include "Snapshot/EngineReads.h"
 #include "Utils/AtomicStats.h"
+#include "Utils/MenuState.h"
 #include "Utils/Switches.h"
 
 #include <ORGModuleServices/Async/InboxQueue.h>
@@ -780,8 +782,19 @@ namespace SceneRenderer::ScenePublish
 		std::atomic<std::uint64_t> g_cutNumber{ 0 };
 
 		/**
+		* @brief Main thread, at a take: the game is paused or its time is frozen, so no step comes that would seal, and none is out whose writers
+		* may be at the lights. Not under a loading screen, where other threads build the scene.
+		*/
+		bool StandsStill()
+		{
+			auto* ui = CS_ENGINE_READ(UI, Other, RE::UI::GetSingleton());
+			auto* main = CS_ENGINE_READ(Timer, Other, RE::Main::GetSingleton());
+			return ui && main && !Util::MenuState::Open(Util::MenuState::Menu::Loading) && (ui->GameIsPaused() || main->GetRuntimeData().freezeTime) && !Simulation::Lane::StepUnsealed();
+		}
+
+		/**
 		* @brief The family's part of a step (Publication::Hooks::take): the lights. Main thread, at the lane's seal and at the takes between
-		* seals. No engine reads.
+		* seals. A game that stands still seals them at each take: a plugin's menu can change a light there.
 		*/
 		std::shared_ptr<const void> Take(bool a_seal, [[maybe_unused]] std::uint64_t a_step)
 		{
@@ -794,6 +807,8 @@ namespace SceneRenderer::ScenePublish
 					if (reads)
 						ValueLane::ReadToCheck();
 				}
+			} else if (StandsStill()) {
+				(void)LightLane::Seal();
 			}
 			auto step = std::make_shared<SceneStep>();
 			step->lights = LightLane::Sealed();
