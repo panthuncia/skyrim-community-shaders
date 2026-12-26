@@ -381,7 +381,7 @@ bool Streamline::EnsureFSRFGPresentState()
 	return prepared;
 }
 
-bool Streamline::SetDLSSGMode(bool a_enable, uint32_t a_displayWidth, uint32_t a_displayHeight,
+bool Streamline::SetDLSSGMode(bool a_enable, uint32_t a_renderWidth, uint32_t a_renderHeight, uint32_t a_displayWidth, uint32_t a_displayHeight,
 	uint32_t a_numFramesToGenerate, bool a_autoMode, bool a_dynamic, float a_dynamicTargetFps)
 {
 	if (!initialized || !featureDLSSG)
@@ -401,6 +401,7 @@ bool Streamline::SetDLSSGMode(bool a_enable, uint32_t a_displayWidth, uint32_t a
 	const bool changed = !(g_sl.dlssgModeCached && g_sl.dlssgModeOn == a_enable &&
 						   g_sl.dlssgCachedNumFrames == numFrames && g_sl.dlssgCachedAuto == a_autoMode &&
 						   g_sl.dlssgCachedDynamic == a_dynamic && g_sl.dlssgCachedDynamicFps == a_dynamicTargetFps &&
+						   g_sl.dlssgCachedRenderW == a_renderWidth && g_sl.dlssgCachedRenderH == a_renderHeight &&
 						   g_sl.dlssgCachedDisplayW == a_displayWidth && g_sl.dlssgCachedDisplayH == a_displayHeight);
 	const bool wasModeOn = g_sl.dlssgModeOn;
 
@@ -415,8 +416,8 @@ bool Streamline::SetDLSSGMode(bool a_enable, uint32_t a_displayWidth, uint32_t a
 		options.dynamicTargetFrameRate = a_dynamicTargetFps;
 	// Retain resources across temporary loading-screen and menu disables.
 	options.flags = sl::DLSSGFlags::eRetainResourcesWhenOff;
-	options.mvecDepthWidth = a_displayWidth;
-	options.mvecDepthHeight = a_displayHeight;
+	options.mvecDepthWidth = a_renderWidth;
+	options.mvecDepthHeight = a_renderHeight;
 	options.colorWidth = a_displayWidth;
 	options.colorHeight = a_displayHeight;
 	// Streamline copies the inputs into resources of its own before present.
@@ -439,17 +440,19 @@ bool Streamline::SetDLSSGMode(bool a_enable, uint32_t a_displayWidth, uint32_t a
 		g_sl.dlssgCachedAuto = a_autoMode;
 		g_sl.dlssgCachedDynamic = a_dynamic;
 		g_sl.dlssgCachedDynamicFps = a_dynamicTargetFps;
+		g_sl.dlssgCachedRenderW = a_renderWidth;
+		g_sl.dlssgCachedRenderH = a_renderHeight;
 		g_sl.dlssgCachedDisplayW = a_displayWidth;
 		g_sl.dlssgCachedDisplayH = a_displayHeight;
 		if (!a_enable || !wasModeOn)
 			g_sl.dlssgCloneTagsPrimed.store(false, std::memory_order_release);
 		if (changed)
-			logger::info("[Streamline] DLSS-G mode={} ({}) numFrames={} targetFps={} (max {}) display={}x{}", a_enable,
+			logger::info("[Streamline] DLSS-G mode={} ({}) numFrames={} targetFps={} (max {}) render={}x{} display={}x{}", a_enable,
 				!a_enable ? "off" : a_dynamic ? "dynamic" :
 								a_autoMode    ? "auto" :
 												"on",
 				numFrames, a_dynamicTargetFps, maxFrames,
-				a_displayWidth, a_displayHeight);
+				a_renderWidth, a_renderHeight, a_displayWidth, a_displayHeight);
 	}
 	return succeeded;
 }
@@ -699,7 +702,7 @@ void Streamline::TurnDLSSGOffBeforeSwapchainChange()
 	if (!initialized || !featureDLSSG || !g_dlssgCurrentlyLoaded.load(std::memory_order_acquire) || !g_sl.dlssgModeOn)
 		return;
 	// Streamline asks for the mode off before any swap chain change. The presents already queued take it, then the change runs.
-	if (!SetDLSSGMode(false, g_sl.dlssgCachedDisplayW, g_sl.dlssgCachedDisplayH))
+	if (!SetDLSSGMode(false, g_sl.dlssgCachedRenderW, g_sl.dlssgCachedRenderH, g_sl.dlssgCachedDisplayW, g_sl.dlssgCachedDisplayH))
 		stl::report_and_fail("[Streamline] DLSS-G refused its mode off before a swap chain change");
 	logger::info("[Streamline] DLSS-G mode off before a swap chain change");
 }

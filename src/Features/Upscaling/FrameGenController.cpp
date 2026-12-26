@@ -186,7 +186,7 @@ namespace FrameGen
 
 		if (sl->IsDLSSGLoaded()) {
 			const auto dims = CurrentDims();
-			if (!sl->SetDLSSGMode(false, dims.displayWidth, dims.displayHeight)) {
+			if (!sl->SetDLSSGMode(false, dims.renderWidth, dims.renderHeight, dims.displayWidth, dims.displayHeight)) {
 				if (++phaseCompletionRetries <= 120)
 					return;
 				logger::error("[FrameGen] SetDLSSGMode(false) failed {} times; forcing phase completion",
@@ -224,7 +224,7 @@ namespace FrameGen
 		// Streamline requires DLSS-G to be disabled before teardown.
 		if (dlssgModeOn && a_target != Method::kDLSSG) {
 			const auto dims = CurrentDims();
-			if (!sl->SetDLSSGMode(false, dims.displayWidth, dims.displayHeight))
+			if (!sl->SetDLSSGMode(false, dims.renderWidth, dims.renderHeight, dims.displayWidth, dims.displayHeight))
 				return false;
 			dlssgModeOn = false;
 			logger::info("[FrameGen] DLSS-G interpolation off (leaving DLSS-G)");
@@ -257,7 +257,7 @@ namespace FrameGen
 		if (sl->IsDLSSGLoaded() == wantDLSSG && sl->IsFSRFGLoaded() == wantFSRFG) {
 			if (wantDLSSG && owner != Method::kDLSSG) {
 				const auto dims = CurrentDims();
-				if (!sl->SetDLSSGMode(false, dims.displayWidth, dims.displayHeight))
+				if (!sl->SetDLSSGMode(false, dims.renderWidth, dims.renderHeight, dims.displayWidth, dims.displayHeight))
 					return;
 				owner = Method::kDLSSG;
 				logger::info("[FrameGen] DLSS-G already loaded - registered + adopted as present owner");
@@ -360,7 +360,7 @@ namespace FrameGen
 		const uint32_t numFramesToGenerate = upscaling.GetFixedDLSSGMultiplier() - 1u;
 		const float dynTargetFps = dynamic ? static_cast<float>(upscaling.GetTargetFrameRate()) : 0.0f;
 
-		if (sl->SetDLSSGMode(true, dims.displayWidth, dims.displayHeight,
+		if (sl->SetDLSSGMode(true, dims.renderWidth, dims.renderHeight, dims.displayWidth, dims.displayHeight,
 				numFramesToGenerate, useAuto, useDynamic, dynTargetFps))
 			dlssgModeOn = true;
 	}

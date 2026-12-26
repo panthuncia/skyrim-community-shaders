@@ -144,7 +144,7 @@ public:
 	static bool RenderThreadSimulationMarkers();
 
 	/** @brief Updates DLSS-G mode and generated-frame count. */
-	bool SetDLSSGMode(bool a_enable, uint32_t a_displayWidth, uint32_t a_displayHeight,
+	bool SetDLSSGMode(bool a_enable, uint32_t a_renderWidth, uint32_t a_renderHeight, uint32_t a_displayWidth, uint32_t a_displayHeight,
 		uint32_t a_numFramesToGenerate = 1, bool a_autoMode = false, bool a_dynamic = false,
 		float a_dynamicTargetFps = 0.0f);
 
