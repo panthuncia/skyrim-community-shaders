@@ -10,6 +10,7 @@
 #include "Globals.h"
 #include "RenderGraph/Fatal.h"
 #include "Utils/D3D.h"
+#include "Utils/Modules.h"
 #include "Utils/Switches.h"
 
 #include "RenderGraph/Frame/BoundaryCheck.h"
@@ -36,14 +37,6 @@ namespace RenderGraph::Engine::Tripwire
 			return requested;
 		}
 
-		HMODULE ModuleAt(const void* a_address)
-		{
-			HMODULE module = nullptr;
-			if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, static_cast<LPCWSTR>(a_address), &module))
-				return nullptr;
-			return module;
-		}
-
 		/** @brief The address range of CS's own image, where every handle class's vtable lives. */
 		struct ImageRange
 		{
@@ -55,7 +48,7 @@ namespace RenderGraph::Engine::Tripwire
 		{
 			static const ImageRange range = [] {
 				ImageRange out;
-				const HMODULE module = ModuleAt(reinterpret_cast<const void*>(&OwnImage));
+				const HMODULE module = Util::ModuleAt(reinterpret_cast<const void*>(&OwnImage));
 				if (!module)
 					return out;
 				const auto base = reinterpret_cast<std::uintptr_t>(module);
@@ -82,18 +75,6 @@ namespace RenderGraph::Engine::Tripwire
 				return out;
 			}();
 			return range;
-		}
-
-		std::string ModuleName(HMODULE a_module)
-		{
-			wchar_t path[MAX_PATH]{};
-			const DWORD length = GetModuleFileNameW(a_module, path, MAX_PATH);
-			if (!length)
-				return "?";
-			std::wstring_view file(path, length);
-			if (const auto slash = file.find_last_of(L"\\/"); slash != std::wstring_view::npos)
-				file.remove_prefix(slash + 1);
-			return stl::utf16_to_utf8(file).value_or("?");
 		}
 
 		// The nearest Address Library ID at or before the offset, within the engine's longest function.
@@ -739,27 +720,26 @@ namespace RenderGraph::Engine::Tripwire
 
 	std::string DescribeCaller(const void* a_address)
 	{
-		const HMODULE module = ModuleAt(a_address);
+		const HMODULE module = Util::ModuleAt(a_address);
 		if (!module)
 			return fmt::format("{:#x} (no module)", reinterpret_cast<std::uintptr_t>(a_address));
-		const auto offset = reinterpret_cast<std::uintptr_t>(a_address) - reinterpret_cast<std::uintptr_t>(module);
-		const auto name = ModuleName(module);
+		const auto place = Util::ModuleOffset(a_address);
 		if (reinterpret_cast<std::uintptr_t>(module) == REL::Module::get().base()) {
 			std::uint64_t id = 0, within = 0;
-			if (GameId(offset, id, within))
-				return fmt::format("{}+{:#x} (ID {}+{:#x})", name, offset, id, within);
-			return fmt::format("{}+{:#x} (no Address Library ID)", name, offset);
+			if (GameId(reinterpret_cast<std::uintptr_t>(a_address) - GameImage().begin, id, within))
+				return fmt::format("{} (ID {}+{:#x})", place, id, within);
+			return fmt::format("{} (no Address Library ID)", place);
 		}
-		static const HMODULE self = ModuleAt(reinterpret_cast<const void*>(&DescribeCaller));
+		static const HMODULE self = Util::ModuleAt(reinterpret_cast<const void*>(&DescribeCaller));
 		if (module != self)
-			return fmt::format("{}+{:#x} (another plugin calls D3D11)", name, offset);
-		return fmt::format("{}+{:#x}", name, offset);
+			return fmt::format("{} (another plugin calls D3D11)", place);
+		return place;
 	}
 
 	std::string ModuleNameAt(const void* a_address)
 	{
-		const HMODULE module = ModuleAt(a_address);
-		return module ? ModuleName(module) : std::string("code outside any module");
+		const HMODULE module = Util::ModuleAt(a_address);
+		return module ? Util::ModuleFileName(module) : std::string("code outside any module");
 	}
 
 	std::string DescribeCode(const void* a_address)
@@ -767,10 +747,7 @@ namespace RenderGraph::Engine::Tripwire
 		if (!a_address)
 			return "null";
 		const void* const code = Readable(a_address, 16) ? PastStubs(a_address) : a_address;
-		const HMODULE module = ModuleAt(code);
-		if (!module)
-			return fmt::format("{} (no module)", fmt::ptr(code));
-		return fmt::format("{}+{:#x}", ModuleName(module), reinterpret_cast<std::uintptr_t>(code) - reinterpret_cast<std::uintptr_t>(module));
+		return Util::ModuleAt(code) ? Util::ModuleOffset(code) : fmt::format("{} (no module)", fmt::ptr(code));
 	}
 
 	std::string DescribeObject(const void* a_object, Kind a_expected)
@@ -814,10 +791,8 @@ namespace RenderGraph::Engine::Tripwire
 			return fmt::format("{} (CS's {} handle \"{}\"; methods other plugins patched: {})", fmt::ptr(a_object), InterfaceName(info.kind), info.name,
 				others.empty() ? "none" : others);
 		}
-		const HMODULE owner = ModuleAt(table);
 		return fmt::format("{} (not CS's handle; its vtable is {}; {} of {} methods are CS's; the others: {})", fmt::ptr(a_object),
-			owner ? fmt::format("{}+{:#x}", ModuleName(owner), reinterpret_cast<std::uintptr_t>(table) - reinterpret_cast<std::uintptr_t>(owner)) :
-					fmt::format("{}, in no module", fmt::ptr(table)),
+			Util::ModuleAt(table) ? Util::ModuleOffset(table) : fmt::format("{}, in no module", fmt::ptr(table)),
 			own, count, others.empty() ? "none" : others);
 	}
 
@@ -827,15 +802,15 @@ namespace RenderGraph::Engine::Tripwire
 		if (!Readable(a_object, sizeof(void*)) || IsHandle(a_object))
 			return {};
 		const auto* const table = *static_cast<const void* const* const*>(a_object);
-		if (const HMODULE module = ModuleAt(table); module && !IsOwnCode(table))
-			return ModuleName(module);
+		if (const HMODULE module = Util::ModuleAt(table); module && !IsOwnCode(table))
+			return Util::ModuleFileName(module);
 		// A copied vtable lives on the heap: the first method that is not CS's names its maker. Every swap chain has 18.
 		if (!Readable(table, 18 * sizeof(void*)))
 			return {};
 		for (std::size_t slot = 0; slot < 18; ++slot) {
 			const void* const method = Readable(table[slot], 16) ? PastStubs(table[slot]) : nullptr;
-			if (const HMODULE module = method ? ModuleAt(method) : nullptr; module && !IsOwnCode(method))
-				return ModuleName(module);
+			if (const HMODULE module = method ? Util::ModuleAt(method) : nullptr; module && !IsOwnCode(method))
+				return Util::ModuleFileName(module);
 		}
 		return {};
 	}

@@ -4,6 +4,7 @@
 #include "SceneRenderer/Gpu/FrameValuesImpl.h"
 #include "SceneRenderer/Observe/PoseEvents.h"
 #include "SceneRenderer/Render/Direct/CullSimd.h"
+#include "Utils/AtomicStats.h"
 
 #include <bit>
 
@@ -489,6 +490,6 @@ namespace SceneRenderer
 		turnComputed += computed;
 		const auto us = static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - start).count());
 		turnUs += us;
-		for (auto max = turnMaxUs.load(std::memory_order_relaxed); us > max && !turnMaxUs.compare_exchange_weak(max, us, std::memory_order_relaxed);) {}
+		Util::AtomicMax(turnMaxUs, us);
 	}
 }

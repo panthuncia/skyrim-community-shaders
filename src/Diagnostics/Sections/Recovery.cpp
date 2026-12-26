@@ -5,6 +5,7 @@
 #include "Diagnostics/Capture/Capture.h"
 #include "RenderGraph/Async/Lanes.h"
 #include "Utils/FileSystem.h"
+#include "Utils/Format.h"
 
 #include <algorithm>
 #include <array>
@@ -77,12 +78,6 @@ namespace Diagnostics::Sections::Recovery
 			return runs;
 		}
 
-		std::string Lower(std::string a_text)
-		{
-			std::ranges::transform(a_text, a_text.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-			return a_text;
-		}
-
 		nlohmann::json ReadJson(const fs::path& a_path)
 		{
 			std::ifstream in(a_path, std::ios::binary);
@@ -143,7 +138,7 @@ namespace Diagnostics::Sections::Recovery
 			std::vector<fs::path> logs;
 			std::error_code error;
 			for (const auto& entry : fs::directory_iterator(root, error))
-				if (IsLog(Lower(ToUtf8(entry.path().filename()))))
+				if (IsLog(Util::ToLower(ToUtf8(entry.path().filename()))))
 					logs.push_back(entry.path());
 			for (const auto& log : logs) {
 				const auto kept = log.stem().concat(kLast);
@@ -186,7 +181,7 @@ namespace Diagnostics::Sections::Recovery
 						finished.push_back(path);
 					else if (!LeftAsFolder(path))
 						a_found.cutOff.push_back(path);
-				} else if (const auto fault = FaultOf(Lower(name)); fault && during(path))
+				} else if (const auto fault = FaultOf(Util::ToLower(name)); fault && during(path))
 					a_found.files.push_back({ path, *fault });
 			}
 			for (auto& log : KeptLogs())
@@ -228,7 +223,7 @@ namespace Diagnostics::Sections::Recovery
 
 		void CopyIn(Capture::Writer& a_writer, const fs::path& a_from, const std::string& a_to)
 		{
-			auto extension = Lower(ToUtf8(a_from.extension()));
+			auto extension = Util::ToLower(ToUtf8(a_from.extension()));
 			if (extension == ".log" || extension == ".txt" || extension == ".json") {
 				if (auto text = ReadClipped(a_from))
 					a_writer.Text(a_to, std::move(*text));

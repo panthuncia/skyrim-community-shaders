@@ -12,6 +12,7 @@
 #include "Snapshot/Publication.h"
 #include "Snapshot/ShadowCameras.h"
 #include "Utils/CameraAngles.h"
+#include "Utils/Clocks.h"
 #include "Utils/ThreadSide.h"
 
 #include <atomic>
@@ -271,14 +272,6 @@ namespace CameraLatency::LateLook
 			return trace;
 		}
 
-		double TraceMs(std::int64_t a_start)
-		{
-			LARGE_INTEGER now, frequency;
-			QueryPerformanceCounter(&now);
-			QueryPerformanceFrequency(&frequency);
-			return static_cast<double>(now.QuadPart - a_start) * 1000.0 / static_cast<double>(frequency.QuadPart);
-		}
-
 		template <class Row>
 		void Record(const Row& a_row, std::vector<Row> TraceState::* a_rows, std::uint64_t TraceState::* a_dropped)
 		{
@@ -294,7 +287,7 @@ namespace CameraLatency::LateLook
 				return;
 			}
 			rows.push_back(a_row);
-			rows.back().ms = TraceMs(trace.start);
+			rows.back().ms = Util::TicksToMs(Util::ClockTicks() - trace.start);
 		}
 
 		void Record(const RenderRow& a_row) { Record(a_row, &TraceState::renders, &TraceState::rendersDropped); }
@@ -979,9 +972,7 @@ namespace CameraLatency::LateLook
 		trace.applies.reserve(1024);
 		trace.updates.reserve(1024);
 		trace.rendersDropped = trace.appliesDropped = trace.updatesDropped = 0;
-		LARGE_INTEGER now;
-		QueryPerformanceCounter(&now);
-		trace.start = now.QuadPart;
+		trace.start = Util::ClockTicks();
 		trace.on.store(true, std::memory_order_release);
 	}
 

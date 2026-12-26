@@ -6,6 +6,7 @@
 #include "Features/DrawcallLimitFix/Features/Portals/PortalViews.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "SceneRenderer/Observe/ReportSchedule.h"
+#include "Utils/Clocks.h"
 #include "Utils/ThreadSide.h"
 #include "Utils/Zones.h"
 
@@ -66,15 +67,12 @@ namespace DCLF::Portals
 			return s.last;
 		}
 		DCLF_ZONE("CS.DCLF.Portals.DrawnWalk");
-		LARGE_INTEGER start{}, end{};
-		QueryPerformanceCounter(&start);
+		const auto start = Util::ClockTicks();
 		auto walk = std::make_shared<DrawnWalk>();
 		walk->generation = context->generation;
 		if (!s.walker->WalkCopy(*context, camera.data(), walk->words))
 			return nullptr;
-		QueryPerformanceCounter(&end);
-		static const double msPerTick = Reports::MsPerTick();
-		walk->ms = static_cast<double>(end.QuadPart - start.QuadPart) * msPerTick;
+		walk->ms = Util::TicksToMs(Util::ClockTicks() - start);
 		const auto& walked = s.walker->Current();
 		walk->unbound = walked.visibleUnbound;
 		walk->reached.reserve(walked.roomKeys.size());

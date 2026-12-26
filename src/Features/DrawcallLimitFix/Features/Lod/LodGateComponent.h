@@ -27,11 +27,7 @@ namespace DCLF::Features::Lod::Gates
 	inline Api::CoordinatorComponentId component;
 	inline Api::EngineChannelId channel;
 
-	/** @brief Steady clock in ns, and a span on it in ms (0 without a start). */
-	inline std::uint64_t GateNowNs()
-	{
-		return static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());
-	}
+	/** @brief A span of Util::SteadyNowNs in ms (0 without a start). */
 	inline double GateMs(std::uint64_t a_from, std::uint64_t a_to)
 	{
 		return a_from && a_to > a_from ? static_cast<double>(a_to - a_from) / 1.0e6 : 0.0;

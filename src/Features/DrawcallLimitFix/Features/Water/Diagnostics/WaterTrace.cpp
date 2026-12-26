@@ -9,6 +9,8 @@
 #include "RenderGraph/Native/EngineAccess.h"
 #include "Snapshot/PresentationClock.h"
 #include "Snapshot/Publication.h"
+#include "Utils/Clocks.h"
+#include "Utils/Format.h"
 
 #include <algorithm>
 #include <chrono>
@@ -123,11 +125,6 @@ namespace DCLF::Features::Water::Trace
 			return state;
 		}
 
-		std::int64_t Now()
-		{
-			return std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
-		}
-
 		// With the state's mutex held.
 		template <class Row>
 		void Add(State& a_state, std::vector<Row>& a_rows, const Row& a_row)
@@ -234,17 +231,6 @@ namespace DCLF::Features::Water::Trace
 		}
 	}
 
-	std::string Quoted(std::string_view a_text)
-	{
-		std::string out = "\"";
-		for (const char c : a_text) {
-			if (c == '"')
-				out += '"';
-			out += c;
-		}
-		return out + '"';
-	}
-
 	void Begin()
 	{
 		auto& state = Get();
@@ -259,7 +245,7 @@ namespace DCLF::Features::Water::Trace
 		state.byRow.clear();
 		state.dropped = 0;
 		state.flow.clear();
-		state.start = Now();
+		state.start = Util::ClockNs();
 		Detail::recording.store(true, std::memory_order_release);
 	}
 
@@ -278,7 +264,7 @@ namespace DCLF::Features::Water::Trace
 		if (!Active() || !state.haveBefore)
 			return;
 		UpdateRow row;
-		row.at = Now();
+		row.at = Util::ClockNs();
 		row.snapshot = a_snapshot;
 		row.gameTime = a_gameTime;
 		row.outcome = a_outcome;
@@ -332,7 +318,7 @@ namespace DCLF::Features::Water::Trace
 		if (state.flow.empty())
 			state.flow = FlowText();
 		KickRow row;
-		row.at = Now();
+		row.at = Util::ClockNs();
 		row.gameTime = a_gameTime;
 		row.clock = WaterClock();
 		row.timer = a_timer;
@@ -388,7 +374,7 @@ namespace DCLF::Features::Water::Trace
 			return;
 		const auto& clock = Snapshot::PresentationClock::Current();
 		RenderRow row;
-		row.at = Now();
+		row.at = Util::ClockNs();
 		row.snapshot = Snapshot::CurrentId();
 		row.gameTime = clock.gameTime;
 		row.timer = a_timer;
@@ -466,8 +452,8 @@ namespace DCLF::Features::Water::Trace
 			materials += fmt::format("{:g},{:g},{:g},{:g},{:g},{:g},{:d},", m->speeds[0], m->speeds[1], m->speeds[2], m->amplitudes[0], m->amplitudes[1], m->amplitudes[2],
 				m->texturesPending);
 			for (const auto& texture : m->textures)
-				materials += Quoted(texture) + ",";
-			materials += fmt::format("{},{},{}\n", ScrollText(m->first), ScrollText(m->engine.last), Quoted(finding));
+				materials += Util::CsvField(texture) + ",";
+			materials += fmt::format("{},{},{}\n", ScrollText(m->first), ScrollText(m->engine.last), Util::CsvField(finding));
 			if (!finding.empty())
 				findings += fmt::format("- Material row {} (form {:08X}, {} objects, {} of them flowing, {} distant tiles): {}.\n", m->row, m->form, m->members, m->flowMembers, m->tileMembers, finding);
 		}

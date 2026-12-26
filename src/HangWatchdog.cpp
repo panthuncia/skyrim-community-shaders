@@ -1,5 +1,7 @@
 #include "HangWatchdog.h"
+#include "Utils/Format.h"
 #include "Utils/MenuState.h"
+#include "Utils/Modules.h"
 #include "Utils/Switches.h"
 
 #include "CrashDump.h"
@@ -14,7 +16,6 @@
 
 #include <array>
 #include <cstring>
-#include <ctime>
 #include <thread>
 
 namespace HangWatchdog
@@ -66,16 +67,6 @@ namespace HangWatchdog
 		std::uint64_t testMainHangAt = 0;
 #endif
 
-		std::string Stamp()
-		{
-			const auto t = std::time(nullptr);
-			std::tm local{};
-			localtime_s(&local, &t);
-			char text[32]{};
-			std::strftime(text, sizeof(text), "%Y%m%d-%H%M%S", &local);
-			return text;
-		}
-
 		/**
 		 * @brief Main::SetActive(false), which a lost foreground causes unless bAlwaysActive is on: the engine's message loop then
 		 * sleeps instead of updating and drawing. The foreground alone does not tell: the game draws without it under bAlwaysActive,
@@ -99,16 +90,6 @@ namespace HangWatchdog
 			// Two files a report: the .dmp and the .txt.
 			for (std::size_t i = kKeptReports * 2; i < reports.size(); ++i)
 				std::filesystem::remove(reports[i].path(), error);
-		}
-
-		std::string ModuleOffset(const void* a_address)
-		{
-			HMODULE module = nullptr;
-			if (!GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, static_cast<LPCSTR>(a_address), &module))
-				return fmt::format("{}", a_address);
-			char path[MAX_PATH]{};
-			GetModuleFileNameA(module, path, MAX_PATH);
-			return fmt::format("{}+{:#x}", std::filesystem::path(path).filename().string(), reinterpret_cast<std::uintptr_t>(a_address) - reinterpret_cast<std::uintptr_t>(module));
 		}
 
 		/** @brief A thread's name and whether it still runs, for a report. Windows reuses ids, so a dead owner's id can name another thread. */
@@ -163,7 +144,7 @@ namespace HangWatchdog
 			const auto dir = logger::log_directory();
 			if (!dir)
 				return;
-			const auto base = *dir / ("CommunityShaders-Hang-" + Stamp());
+			const auto base = *dir / ("CommunityShaders-Hang-" + Util::FileStamp());
 			const auto text = std::filesystem::path(base).concat(".txt"), dump = std::filesystem::path(base).concat(".dmp");
 			logger::critical("[HANG] {}; writing every thread's stack to {}", a_why, text.filename().string());
 			LogEngineLocks();
@@ -328,7 +309,7 @@ namespace HangWatchdog
 				const auto frames = SampleMainThread(error);
 				std::string stack;
 				for (const auto frame : frames)
-					stack += fmt::format("\n    {}", ModuleOffset(reinterpret_cast<const void*>(frame)));
+					stack += fmt::format("\n    {}", Util::ModuleOffset(frame));
 				logger::warn("[HANG] the game has not updated for {:.1f} s; the main thread (thread {}) is at:{}", (a_now - update) / 1000.0,
 					mainThread, frames.empty() ? " unknown, " + error : stack);
 				spdlog::default_logger()->flush();

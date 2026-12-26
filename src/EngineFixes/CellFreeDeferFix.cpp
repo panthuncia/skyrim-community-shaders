@@ -1,6 +1,7 @@
 #include "CellFreeDeferFix.h"
 
 #include "Testing/Testing.h"
+#include "Utils/AtomicStats.h"
 #include "Utils/VersionedRelocation.h"
 
 #include <array>
@@ -65,13 +66,6 @@ namespace
 	std::atomic<std::int64_t> g_maxWaitMs{ 0 };
 	std::atomic<bool> g_warnedPending{ false };
 
-	template <class T>
-	void RaiseTo(std::atomic<T>& a_max, T a_value)
-	{
-		for (T seen = a_max.load(std::memory_order_relaxed); seen < a_value && !a_max.compare_exchange_weak(seen, a_value, std::memory_order_relaxed);) {
-		}
-	}
-
 	/** @brief True while a loader task that began at or before a_stamp may still be running. */
 	bool Covered(std::uint64_t a_stamp)
 	{
@@ -121,7 +115,7 @@ namespace
 					RE::free(entry->data);
 				RE::free(entry->cell);
 				g_freedLate.fetch_add(1, std::memory_order_relaxed);
-				RaiseTo(g_maxWaitMs, static_cast<std::int64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - entry->time).count()));
+				Util::AtomicMax(g_maxWaitMs, static_cast<std::int64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - entry->time).count()));
 				delete entry;
 			}
 			entry = next;
@@ -198,8 +192,8 @@ namespace
 		// Counted before the push: another thread may free the entry as soon as it is on the stack.
 		const auto bytes = EntryBytes(*entry);
 		const auto count = g_pendingCount.fetch_add(1, std::memory_order_relaxed) + 1;
-		RaiseTo(g_pendingMax, count);
-		RaiseTo(g_pendingBytesMax, g_pendingBytes.fetch_add(bytes, std::memory_order_relaxed) + bytes);
+		Util::AtomicMax(g_pendingMax, count);
+		Util::AtomicMax(g_pendingBytesMax, g_pendingBytes.fetch_add(bytes, std::memory_order_relaxed) + bytes);
 		Push(entry, entry);
 		if (count > kPendingWarning && !g_warnedPending.exchange(true, std::memory_order_relaxed))
 			logger::warn("[Engine Fixes] Cell Free Defer: {} purged cells wait for a background loader task that began before them", count);

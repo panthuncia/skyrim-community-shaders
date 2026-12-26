@@ -6,6 +6,7 @@
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/EngineAccess/HookSites.h"
 #include "SceneRenderer/Extensions/EngineEvents.h"
+#include "Utils/VersionedRelocation.h"
 
 namespace DCLF::Features::TreeWind::TreeList
 {
@@ -37,7 +38,7 @@ namespace DCLF::Features::TreeWind::TreeList
 	{
 		// Chained onto whatever the call holds (Preflight required a CALL).
 		const auto base = REL::Module::get().base();
-		if (!Engine::CallsTo(base + kListLoopCall, base + kListLoop))
+		if (!Util::VersionedRelocation::IsCallTo(base + kListLoopCall, base + kListLoop))
 			logger::info("[DCLF] tree manager: the list loop's call is hooked by {}; DCLF's thunk chains onto it", HookSites::BranchTargetModule(base + kListLoopCall));
 		stl::write_thunk_call<ListLoop>(base + kListLoopCall);
 		logger::info("[DCLF] tree manager: the list loop's call detoured (owned trees' multibound results from DCLF's verdicts)");

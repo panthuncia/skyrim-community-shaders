@@ -9,6 +9,7 @@
 #include "I18n/I18n.h"
 #include "Menu.h"
 #include "Utils/FileSystem.h"
+#include "Utils/Format.h"
 #include "Utils/Switches.h"
 #include "Utils/UI.h"
 
@@ -18,7 +19,6 @@
 #include <array>
 #include <condition_variable>
 #include <cstdlib>
-#include <ctime>
 #include <cwctype>
 #include <fstream>
 #include <optional>
@@ -216,16 +216,6 @@ namespace Diagnostics::Sections::Radeon
 					return Vendor::Amd;
 			}
 			return any ? Vendor::Other : Vendor::Unknown;
-		}
-
-		std::string Stamp()
-		{
-			const auto t = std::chrono::system_clock::to_time_t(std::chrono::system_clock::now());
-			std::tm local{};
-			localtime_s(&local, &t);
-			char text[32]{};
-			std::strftime(text, sizeof(text), "%Y%m%d-%H%M%S", &local);
-			return text;
 		}
 
 		std::uint64_t Ticks(FILETIME a_time) { return (static_cast<std::uint64_t>(a_time.dwHighDateTime) << 32) | a_time.dwLowDateTime; }
@@ -598,7 +588,7 @@ namespace Diagnostics::Sections::Radeon
 		const auto root = *logDir / "AmdGpuCapture";
 		StopLeftovers(root);
 		const auto previous = PruneSessions(root);
-		const auto dir = root / Stamp();
+		const auto dir = root / Util::FileStamp();
 		std::filesystem::create_directories(dir, error);
 		if (error) {
 			setState(State::StartFailed, fmt::format("could not create {}: {}", Util::PathHelpers::ToUtf8(dir), error.message()));

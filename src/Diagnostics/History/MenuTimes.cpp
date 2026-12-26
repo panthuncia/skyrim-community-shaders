@@ -3,6 +3,7 @@
 #include "Diagnostics/History/History.h"
 #include "RenderGraph/BuildManager.h"
 #include "RenderGraph/RenderGraphRuntime.h"
+#include "Utils/Clocks.h"
 
 #include <OpenRenderGraph/Host/GraphHostClass.h>
 #include <Render/Capture/RunRing.h>
@@ -46,7 +47,7 @@ namespace Diagnostics::History::MenuTimes
 
 		void Push(Change::What a_what, std::string_view a_name)
 		{
-			Change change{ .at = Now(), .what = a_what };
+			Change change{ .at = Util::ClockNs(), .what = a_what };
 			std::ranges::copy(a_name.substr(0, change.name.size() - 1), change.name.begin());
 			Get().changes.Push(change);
 			Get().changedAt.store(change.at, std::memory_order_release);
@@ -131,8 +132,6 @@ namespace Diagnostics::History::MenuTimes
 		}
 	}
 
-	std::int64_t Now() { return std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
-
 	void NoteMenu(std::string_view a_name, bool a_opening, bool a_load)
 	{
 		if (!a_load)
@@ -145,14 +144,14 @@ namespace Diagnostics::History::MenuTimes
 
 	void NoteUiDrawn(std::int64_t a_begun) { Get().uiBegun.store(a_begun, std::memory_order_relaxed); }
 
-	void NoteBuildAsked() { Get().buildAskedAt.store(Now(), std::memory_order_release); }
+	void NoteBuildAsked() { Get().buildAskedAt.store(Util::ClockNs(), std::memory_order_release); }
 
 	void OnPresent()
 	{
 		static std::vector<Timed> s_timed;
 		static std::int64_t s_last = 0, s_taken = 0;
 		auto& notes = Get();
-		const auto now = Now();
+		const auto now = Util::ClockNs();
 		const auto last = std::exchange(s_last, now);
 		if (notes.changedAt.load(std::memory_order_acquire) > s_taken) {
 			std::uint64_t lost = 0;

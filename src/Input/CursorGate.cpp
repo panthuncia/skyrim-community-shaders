@@ -2,6 +2,7 @@
 
 #include "Input/CursorGate.h"
 
+#include "Utils/Modules.h"
 #include "Utils/RealignedEntry.h"
 #include "Utils/Switches.h"
 
@@ -95,13 +96,7 @@ namespace Input::CursorGate
 					return;
 				s_logged.push_back(a_call);
 			}
-			HMODULE module = nullptr;
-			char name[MAX_PATH] = "?";
-			if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, static_cast<LPCSTR>(a_caller), &module))
-				GetModuleFileNameA(module, name, MAX_PATH);
-			const std::string_view path(name);
-			logger::info("[Cursor] {} held back while the game's window is unfocused; first caller {}+0x{:X}", a_call, path.substr(path.find_last_of('\\') + 1),
-				reinterpret_cast<std::uintptr_t>(a_caller) - reinterpret_cast<std::uintptr_t>(module));
+			logger::info("[Cursor] {} held back while the game's window is unfocused; first caller {}", a_call, Util::ModuleOffset(a_caller));
 		}
 
 		// The whole process calls the detours below, so each is entered through Util::kRealigned, which gives it a_caller.

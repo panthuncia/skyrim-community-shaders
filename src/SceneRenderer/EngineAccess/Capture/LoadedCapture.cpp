@@ -13,6 +13,7 @@
 #include "SceneRenderer/Shading/LightingDescriptors.h"
 #include "SceneRenderer/Shading/MaterialPort.h"
 #include "Testing/Testing.h"
+#include "Utils/AtomicStats.h"
 #include "Utils/Switches.h"
 
 #include <algorithm>
@@ -32,11 +33,6 @@ namespace SceneRenderer::LoadedCapture
 		// About 1.2 times the most that a flight at 8,000 units a second left waiting.
 		constexpr std::size_t kMaxEntries = 12'000;
 		constexpr std::size_t kMaxBytes = 96u << 20;
-
-		std::uint64_t NowNs()
-		{
-			return static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());
-		}
 
 		/** @brief One load's capture. Owns a reference on every object it names. Its last owner lets go of it on the engine lane. */
 		struct Entry
@@ -71,12 +67,6 @@ namespace SceneRenderer::LoadedCapture
 			std::atomic<std::uint64_t> released{ 0 }, cleared{ 0 }, mostEntries{ 0 }, mostBytes{ 0 }, mostPins{ 0 }, waits{ 0 }, longestWaitNs{ 0 };
 			std::atomic<std::int64_t> pins{ 0 };  // of the waiting entries, objects and materials
 		} g_totals;
-
-		void AddMax(std::atomic<std::uint64_t>& a_max, std::uint64_t a_value)
-		{
-			std::uint64_t at = a_max.load(std::memory_order_relaxed);
-			while (at < a_value && !a_max.compare_exchange_weak(at, a_value, std::memory_order_relaxed)) {}
-		}
 
 		std::int64_t PinsOf(const Entry& a_entry) { return static_cast<std::int64_t>(a_entry.records.pins.size() + a_entry.materials.size()); }
 
@@ -209,20 +199,20 @@ namespace SceneRenderer::LoadedCapture
 			// A root that is a geometry is written by the attach itself, so nothing of it would hold.
 			if (!On() || root->parent || const_cast<RE::NiAVObject*>(root)->AsGeometry())  // lifetime-ok: as above
 				return;
-			const auto start = NowNs();
+			const auto start = Util::SteadyNowNs();
 			auto entry = Capture(*root);
 			const auto bytes = BytesOf(*entry);
-			const auto now = NowNs();
+			const auto now = Util::SteadyNowNs();
 			const auto pins = g_totals.pins.fetch_add(PinsOf(*entry), std::memory_order_relaxed) + PinsOf(*entry);
 			g_totals.loads.fetch_add(1, std::memory_order_relaxed);
 			g_totals.loadNs.fetch_add(now - start, std::memory_order_relaxed);
 			g_totals.bytes.fetch_add(bytes, std::memory_order_relaxed);
-			AddMax(g_totals.mostPins, static_cast<std::uint64_t>(std::max<std::int64_t>(pins, 0)));
+			Util::AtomicMax(g_totals.mostPins, static_cast<std::uint64_t>(std::max<std::int64_t>(pins, 0)));
 			std::vector<std::unique_ptr<Entry>> old;
 			if (auto replaced = Waiting().Put(root, std::move(entry), now, bytes))
 				old.push_back(std::move(replaced));
-			AddMax(g_totals.mostEntries, Waiting().Size());
-			AddMax(g_totals.mostBytes, Waiting().Bytes());
+			Util::AtomicMax(g_totals.mostEntries, Waiting().Size());
+			Util::AtomicMax(g_totals.mostBytes, Waiting().Bytes());
 			std::ranges::move(Waiting().Expire(now - std::min(now, kMaxAgeNs), kMaxEntries, kMaxBytes), std::back_inserter(old));
 			Release(std::move(old), g_totals.released);
 		}
@@ -320,7 +310,7 @@ namespace SceneRenderer::LoadedCapture
 		auto entry = Waiting().Take(&a_root, &waited);
 		if (waited) {
 			g_totals.waits.fetch_add(1, std::memory_order_relaxed);
-			AddMax(g_totals.longestWaitNs, waited);
+			Util::AtomicMax(g_totals.longestWaitNs, waited);
 		}
 		if (!entry)
 			return false;
@@ -336,7 +326,7 @@ namespace SceneRenderer::LoadedCapture
 	void Update()
 	{
 		static std::uint64_t next = 0;
-		const auto now = NowNs();
+		const auto now = Util::SteadyNowNs();
 		if (now < next)
 			return;
 		next = now + 1'000'000'000;

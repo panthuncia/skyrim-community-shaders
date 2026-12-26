@@ -8,6 +8,7 @@
 #include "Features/DrawcallLimitFix/Features/Portals/PortalViews.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "Snapshot/ShadowCameras.h"
+#include "Utils/Format.h"
 
 #include <ankerl/unordered_dense.h>
 
@@ -114,13 +115,6 @@ namespace DCLF::Features::Portals::History
 		bool Shares(const std::vector<std::int32_t>& a_a, const std::vector<std::int32_t>& a_b)
 		{
 			return std::ranges::any_of(a_a, [&](std::int32_t a_room) { return std::ranges::find(a_b, a_room) != a_b.end(); });
-		}
-
-		std::string Csv(std::string a_text)
-		{
-			std::ranges::replace(a_text, ',', ';');
-			std::ranges::replace(a_text, '\n', ' ');
-			return a_text;
 		}
 
 		float Degrees(const std::array<float, 3>& a_a, const std::array<float, 3>& a_b)
@@ -469,7 +463,7 @@ namespace DCLF::Features::Portals::History
 				if (!l.holding.empty() && !Shares(l.holding, finalRooms))
 					flags += " NOT-HOLDING";
 				fmt::format_to(it, "{},{},{},{},{},{},{},{:.0f},{:.0f},{:.0f},{:.0f},{:.2f},{},{},{},{},{},{},{},{},{},{},{}\n", l.sceneFrame, l.selection, l.light,
-					Csv(l.name), l.kind, l.strict ? 1 : 0, l.thisGraph ? 1 : 0, l.position[0], l.position[1], l.position[2], l.radius, l.fade, l.verdict,
+					Util::CsvField(l.name), l.kind, l.strict ? 1 : 0, l.thisGraph ? 1 : 0, l.position[0], l.position[1], l.position[2], l.radius, l.fade, l.verdict,
 					WalkName(l.walk), l.walkUnbound ? 1 : 0, RoomList(l.walked), RoomList(l.engine), l.placedSet ? RoomList(l.placed) : std::string("not placed"),
 					RoomList(l.holding), l.portals, std::string_view(l.verdict).starts_with("kept") ? std::to_string(l.slot) : std::string(),
 					l.maskIndex == 0xFF ? std::string() : std::to_string(l.maskIndex), flags.empty() ? std::string() : flags.substr(1));
@@ -487,7 +481,7 @@ namespace DCLF::Features::Portals::History
 				for (const auto& p : frame.picks)
 					fmt::format_to(it, "{},{},{},{},{},{},{},{},{:.0f},{:.0f},{:.0f},{:.0f},{:.2f},{},{}\n", frame.renderFrame, frame.sceneFrame, frame.source, p.light, p.kind,
 						p.picked ? 1 : 0, p.drawn ? 1 : 0, p.maskIndex == 0xFF ? std::string() : std::to_string(p.maskIndex), p.position[0], p.position[1], p.position[2],
-						p.radius, p.fade, Csv(p.slices), Csv(p.reason));
+						p.radius, p.fade, Util::CsvField(p.slices), Util::CsvField(p.reason));
 			return out;
 		}
 
@@ -518,7 +512,7 @@ namespace DCLF::Features::Portals::History
 					if (!flags.empty())
 						flags.pop_back();
 					fmt::format_to(it, "{},{},{},{},{},{},{},{},{},{},{:.2f},{:.2f},{:.2f},{:.6f},{:.2f},{:.2f},{}\n", frame.renderFrame, frame.cacheFrame, frame.inputs,
-						row.light, row.type, Csv(row.outcome), row.claims, row.target, row.engineSlice == ~0u ? std::string() : std::to_string(row.engineSlice),
+						row.light, row.type, Util::CsvField(row.outcome), row.claims, row.target, row.engineSlice == ~0u ? std::string() : std::to_string(row.engineSlice),
 						row.cacheSlice, row.mapRadius, row.lookupRadius, row.trackedRadius, row.depthBias, lookup, tracked, flags);
 				}
 			return out;

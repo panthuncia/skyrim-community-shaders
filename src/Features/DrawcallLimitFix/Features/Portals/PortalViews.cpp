@@ -3,6 +3,7 @@
 // a comparison, so results match bit for bit.
 
 #include "Features/DrawcallLimitFix/Features/Portals/PortalViews.h"
+#include "Utils/Clocks.h"
 #include "Utils/Zones.h"
 
 #include "Features/DrawcallLimitFix/Features/Portals/PortalBytecode.h"
@@ -1136,21 +1137,17 @@ namespace DCLF
 		struct TimeOnExit
 		{
 			PortalViews& self;
-			LARGE_INTEGER start{};
+			std::int64_t start = Util::ClockTicks();
 			~TimeOnExit()
 			{
 				const std::uint32_t graphRooms = static_cast<std::uint32_t>(self.roomList.size());
 				if (!self.frame.valid)
 					return;
-				LARGE_INTEGER end{};
-				QueryPerformanceCounter(&end);
-				static const double msPerTick = Reports::MsPerTick();
 				const auto* context = self.mainContext.get();
-				self.walkReport.Add(static_cast<double>(end.QuadPart - start.QuadPart) * msPerTick, self.copyMs, static_cast<std::uint32_t>(self.frame.roomKeys.size()),
+				self.walkReport.Add(Util::TicksToMs(Util::ClockTicks() - start), self.copyMs, static_cast<std::uint32_t>(self.frame.roomKeys.size()),
 					graphRooms, context ? context->programs.size() : 0, self.graphCopy.get());
 			}
 		} timeOnExit{ *this };
-		QueryPerformanceCounter(&timeOnExit.start);
 		// Always encode on exit, even with no programs, so FadeStateCS, BuildDraws and the checks read this frame's words.
 		struct EncodeOnExit
 		{
@@ -1226,16 +1223,13 @@ namespace DCLF
 		dump.active = DumpWanted();
 		{
 			// Before the walk, which writes the edge flags the copy starts from.
-			LARGE_INTEGER copyStart{}, copyEnd{};
-			QueryPerformanceCounter(&copyStart);
+			const auto copyStart = Util::ClockTicks();
 			std::vector<Portals::GraphCopy::Shared> shared;
 			shared.reserve(sharedNodes.size());
 			for (const auto& node : sharedNodes)
 				shared.push_back({ node.node, node.rooms });
 			graphCopy = Portals::GraphCopy::Take(graph, roomList, shared, edgeFlags);
-			QueryPerformanceCounter(&copyEnd);
-			static const double msPerTick = Reports::MsPerTick();
-			copyMs = static_cast<double>(copyEnd.QuadPart - copyStart.QuadPart) * msPerTick;
+			copyMs = Util::TicksToMs(Util::ClockTicks() - copyStart);
 		}
 		crossed.clear();
 		states.clear();  // FUN_1401a4a00, before the walk

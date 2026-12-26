@@ -7,6 +7,8 @@
 #include "SceneRenderer/Extensions/CoordinatorComponents.h"
 #include "SceneRenderer/Observe/ReportSchedule.h"
 #include "SceneRenderer/Observe/Spread.h"
+#include "Utils/AtomicStats.h"
+#include "Utils/Clocks.h"
 
 #include <algorithm>
 #include <array>
@@ -25,7 +27,7 @@ namespace DCLF::Features::Lod::Gates
 			for (std::size_t i = 0; i < t.flushes.size(); ++i)
 				if (const auto count = t.flushes[i])
 					flushes += fmt::format("{}{} {}", flushes.empty() ? "" : ", ", LodGates::FlushName(i), count);
-			const auto ms = LodGates::TicksToMilliseconds;
+			const auto ms = Util::TicksToMs;
 			return fmt::format(
 				"[DCLF] LOD gates (T6b5, over {} frames): {} opened ({} initial loads; {} initial loads under a load screen passed through), {} flipped ({} flips "
 				"missed), {} forced ({} superseded; flushes: {}); {} blocks held, {} released ({} reused, {} handed off, {} deferred past a flip), {} reattached "
@@ -47,7 +49,7 @@ namespace DCLF::Features::Lod::Gates
 		if (!s.opened && !s.retiredFlipped && !s.retiredForced && lodGates.empty() && !gateHeldOutCount && !s.unknownOutcomes && !s.keptNotices)
 			return;
 		// Count what each open gate's pending geometries are waiting for.
-		const std::uint64_t now = GateNowNs();
+		const std::uint64_t now = Util::SteadyNowNs();
 		std::uint64_t oldestNs = 0;
 		std::uint32_t open = 0, flipped = 0, unmirrored = 0, noIncoming = 0;
 		std::uint64_t unclassified = 0, noRecord = 0, unbound = 0, partial = 0;

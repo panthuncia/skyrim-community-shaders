@@ -8,6 +8,7 @@
 #include "RenderGraph/Native/Native.h"
 #include "RenderGraph/RenderGraphRuntime.h"
 #include "Utils/FileSystem.h"
+#include "Utils/Format.h"
 
 #include <OpenRenderGraph/Host/HostAccess.h>
 #include <OpenRenderGraph/Host/HostOptions.h>
@@ -56,14 +57,6 @@ namespace RenderGraph::Engine::Scaleform::UiTrace
 				return "test";
 			}
 			return "?";
-		}
-
-		std::string Csv(std::string_view a_text)
-		{
-			std::string out = "\"";
-			for (const char c : a_text)
-				out += c == '"' ? std::string("\"\"") : std::string(1, c);
-			return out + '"';
 		}
 
 		std::string TextureSlot(std::int32_t a_texture)
@@ -172,10 +165,10 @@ namespace RenderGraph::Engine::Scaleform::UiTrace
 					found->second.unresolved = true;
 				a_rec.textureRows += fmt::format("{},{},{},{},{},{:#x},{},{},{},{},{},{},{},{},{},{},{:#x},{},{},{},{},{},{},{},{},{}\n", a_rec.present, a_rec.stream,
 					a_rec.display, a_rec.segment, row.index, reinterpret_cast<std::uintptr_t>(row.key), live ? 1 : 0, state.serial, live ? state.made : 0,
-					Csv(live ? UiResources::FailureName(state.failed) : ""), row.info.plain ? 1 : 0, row.info.hasView ? 1 : 0, row.info.hasData ? 1 : 0,
+					Util::CsvField(live ? UiResources::FailureName(state.failed) : ""), row.info.plain ? 1 : 0, row.info.hasView ? 1 : 0, row.info.hasData ? 1 : 0,
 					row.info.format, row.info.width, row.info.height, reinterpret_cast<std::uintptr_t>(row.info.view.get()), state.updates, state.unmaps,
-					state.lastUploadSequence, state.lastUploadSequence > a_rec.stream ? 1 : 0, pending, Csv(row.resolvedSeen ? row.read : "not committed"),
-					row.binding == ~0u ? std::string() : std::to_string(row.binding), Csv(row.failure), facts);
+					state.lastUploadSequence, state.lastUploadSequence > a_rec.stream ? 1 : 0, pending, Util::CsvField(row.resolvedSeen ? row.read : "not committed"),
+					row.binding == ~0u ? std::string() : std::to_string(row.binding), Util::CsvField(row.failure), facts);
 			}
 			a_rec.textures.clear();
 		}
@@ -394,7 +387,7 @@ Tracing a missing element or a white box
 		++rec.display;
 		++rec.displaysRefused;
 		++rec.displayReasons[a_reason];
-		rec.displays += fmt::format("{},{},{},{},{},,,,,,,,,,,\n", rec.present, rec.stream, rec.display, rec.command, Csv(fmt::format("refused: {}", a_reason)));
+		rec.displays += fmt::format("{},{},{},{},{},,,,,,,,,,,\n", rec.present, rec.stream, rec.display, rec.command, Util::CsvField(fmt::format("refused: {}", a_reason)));
 	}
 
 	void Texture(std::int32_t a_index, const RE::GTexture* a_key, const TextureInfo& a_info)
@@ -449,7 +442,7 @@ Tracing a missing element or a white box
 			return;
 		}
 		++rec.drawRows;
-		rec.draws += fmt::format("{},{},{},{},{},{},left out,{},,,,,,,,,,,,,\n", rec.present, rec.stream, rec.display, rec.segment, rec.command, OpName(rec.op), Csv(a_reason));
+		rec.draws += fmt::format("{},{},{},{},{},{},left out,{},,,,,,,,,,,,,\n", rec.present, rec.stream, rec.display, rec.segment, rec.command, OpName(rec.op), Util::CsvField(a_reason));
 	}
 
 	void Surface(const char* a_name, std::int32_t a_scratch, std::uint32_t a_colourFormat, std::uint32_t a_depthFormat, std::uint32_t a_width, std::uint32_t a_height,
@@ -494,8 +487,8 @@ Tracing a missing element or a white box
 		for (const auto command : rec.noProgram)
 			noProgram += (noProgram.empty() ? "" : " ") + std::to_string(command);
 		rec.segments += fmt::format("{},{},{},{},{},{},{},{:#x},{},{},{},{},{},{}\n", rec.present, rec.stream, rec.display, rec.segment, rec.segmentDraws,
-			rec.segmentLeftOut, a_display.textures.size(), reinterpret_cast<std::uintptr_t>(a_display.target), a_display.scratch, Csv(rec.surface),
-			a_drawn ? "drawn" : "refused", Csv(a_reason ? a_reason : ""), a_lagged ? 1 : 0, Csv(noProgram));
+			rec.segmentLeftOut, a_display.textures.size(), reinterpret_cast<std::uintptr_t>(a_display.target), a_display.scratch, Util::CsvField(rec.surface),
+			a_drawn ? "drawn" : "refused", Util::CsvField(a_reason ? a_reason : ""), a_lagged ? 1 : 0, Util::CsvField(noProgram));
 		if (!a_drawn)
 			for (const auto& row : rec.textures)
 				if (auto found = rec.viewed.find(row.info.view.get()); found != rec.viewed.end())
@@ -583,7 +576,7 @@ Tracing a missing element or a white box
 				}
 			}
 			dumps += fmt::format("{},{:#x},{},{},{},{},{},{},{}\n", name, reinterpret_cast<std::uintptr_t>(viewed->key), live ? state.serial : 0, viewed->info.format,
-				viewed->info.width, viewed->info.height, viewed->draws, viewed->unresolved ? 1 : 0, Csv(result));
+				viewed->info.width, viewed->info.height, viewed->draws, viewed->unresolved ? 1 : 0, Util::CsvField(result));
 		}
 		write("textures/dumps.csv", dumps);
 

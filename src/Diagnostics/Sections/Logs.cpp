@@ -4,6 +4,7 @@
 #include "SectionsInternal.h"
 
 #include "Utils/FileSystem.h"
+#include "Utils/Format.h"
 
 #include <algorithm>
 #include <fstream>
@@ -28,8 +29,7 @@ namespace Diagnostics::Sections
 					if (!entry.is_regular_file())
 						continue;
 					const auto file = Util::PathHelpers::ToUtf8(entry.path().filename());
-					auto name = file;
-					std::ranges::transform(name, name.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+					const auto name = Util::ToLower(file);
 					const auto target = "logs/" + file;
 					if (name.ends_with("_device_fault.bin")) {
 						std::filesystem::create_directories(a_writer.Folder() / "logs", error);

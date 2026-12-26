@@ -49,6 +49,7 @@
 #	include "StallProbe.h"
 #	include "State.h"
 #	include "Utils/Climate.h"
+#	include "Utils/Format.h"
 #	include "Utils/GameThread.h"
 #	include "TextureStreaming/Streamer.h"
 #	include "Vram/BlockTrim.h"
@@ -482,11 +483,7 @@ namespace Testing
 			{
 				const auto comma = a_arg.find(',');
 				const std::string count = a_arg.substr(0, comma);
-				const auto lower = [](std::string a_text) {
-					std::ranges::transform(a_text, a_text.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-					return a_text;
-				};
-				const std::string filter = comma == std::string::npos ? std::string{} : lower(a_arg.substr(comma + 1));
+				const std::string filter = comma == std::string::npos ? std::string{} : Util::ToLower(a_arg.substr(comma + 1));
 				std::uint32_t frames = 0;
 				const auto [end, error] = std::from_chars(count.data(), count.data() + count.size(), frames);
 				auto* data = CS_ENGINE_READ(Data, Other, RE::TESDataHandler::GetSingleton());
@@ -497,7 +494,7 @@ namespace Testing
 				// One entry per model path, in path order, so two runs show the same sequence.
 				std::map<std::string, const RE::TESLoadScreen::LoadNIFData*> byModel;
 				for (const auto& [screen, nif] : OwnLoadScreens(*data))
-					if (const auto model = LoadScreenModel(nif); !model.empty() && lower(model).find(filter) != std::string::npos)
+					if (const auto model = LoadScreenModel(nif); !model.empty() && Util::ToLower(model).find(filter) != std::string::npos)
 						byModel.try_emplace(model, nif);
 				std::scoped_lock lock(mutex);
 				models.clear();
@@ -573,10 +570,6 @@ namespace Testing
 				a_error = "a load screen needs a model substring and loaded data";
 				return false;
 			}
-			const auto lower = [](std::string a_text) {
-				std::ranges::transform(a_text, a_text.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-				return a_text;
-			};
 			auto& screens = data->GetFormArray<RE::TESLoadScreen>();
 			auto& own = OwnLoadScreens(*data);
 			RE::TESLoadScreen::LoadNIFData* chosen = nullptr;
@@ -584,7 +577,7 @@ namespace Testing
 			for (auto* screen : screens) {
 				if (!screen)
 					continue;
-				if (lower(model = LoadScreenModel(own[screen])).find(lower(a_arg)) != std::string::npos) {
+				if (Util::ToLower(model = LoadScreenModel(own[screen])).find(Util::ToLower(a_arg)) != std::string::npos) {
 					chosen = own[screen];
 					break;
 				}
@@ -1926,11 +1919,7 @@ namespace Testing
 						logger::warn("[TEST] fasttravel: the player is not in a worldspace with persistent references");
 						return;
 					}
-					const auto lower = [](std::string a_text) {
-						std::ranges::transform(a_text, a_text.begin(), [](char a_c) { return static_cast<char>(std::tolower(static_cast<unsigned char>(a_c))); });
-						return a_text;
-					};
-					const auto wanted = lower(name);
+					const auto wanted = Util::ToLower(name);
 					RE::TESObjectREFR* target = nullptr;
 					std::string targetName;
 					float best = -1.0f;
@@ -1941,7 +1930,7 @@ namespace Testing
 							return RE::BSContainer::ForEachResult::kContinue;
 						const std::string label = data->locationName.fullName.c_str() ? data->locationName.fullName.c_str() : "";
 						const float distance = a_ref->GetPosition().GetDistance(player->GetPosition());
-						const bool match = wanted.empty() ? distance > best : lower(label).find(wanted) != std::string::npos;
+						const bool match = wanted.empty() ? distance > best : Util::ToLower(label).find(wanted) != std::string::npos;
 						if (match) {
 							target = a_ref;
 							targetName = label;
@@ -1966,8 +1955,7 @@ namespace Testing
 			// book that teaches nothing, is no note and has a book model (a Clutter\Books file named for a book), so it opens with two pages.
 			RegisterCommand("book", [](const std::string& a_arg, std::string&) {
 				static constexpr auto IsBookModel = [](const char* a_model) {
-					std::string model = a_model ? a_model : "";
-					std::ranges::transform(model, model.begin(), [](char a_c) { return static_cast<char>(std::tolower(static_cast<unsigned char>(a_c))); });
+					const auto model = Util::ToLower(a_model ? a_model : "");
 					// Notes and recipes keep their models under Clutter\Books too, so the file name decides.
 					const auto name = model.substr(model.find_last_of("\\/") + 1);
 					return model.find("books\\") != std::string::npos && name.find("book") != std::string::npos && name.find("note") == std::string::npos;

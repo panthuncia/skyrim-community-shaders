@@ -1,5 +1,6 @@
 #include "PageHeapReads.h"
 
+#include "Utils/Modules.h"
 #include "Utils/Switches.h"
 
 #include <array>
@@ -14,34 +15,12 @@ namespace Testing
 		constexpr ULONG kMaxFrames = 24;
 		constexpr std::size_t kCallersShown = 6;
 
-		HMODULE ModuleOf(const void* a_address)
-		{
-			HMODULE module = nullptr;
-			GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, static_cast<LPCWSTR>(a_address), &module);
-			return module;
-		}
-
-		std::string ModuleName(HMODULE a_module)
-		{
-			char path[MAX_PATH]{};
-			if (!a_module || !GetModuleFileNameA(a_module, path, MAX_PATH))
-				return "?";
-			const char* slash = std::strrchr(path, '\\');
-			return slash ? slash + 1 : path;
-		}
-
 		/** @brief A module that reads memory on its caller's behalf. */
 		bool ReadsForItsCaller(HMODULE a_module)
 		{
 			static constexpr const wchar_t* kNames[] = { L"ntdll.dll", L"KernelBase.dll", L"kernel32.dll", L"verifier.dll", L"ucrtbase.dll", L"vcruntime140.dll",
 				L"vcruntime140_1.dll", L"msvcp140.dll", L"msvcrt.dll" };
 			return std::ranges::any_of(kNames, [&](const wchar_t* name) { return GetModuleHandleW(name) == a_module; });
-		}
-
-		std::string Name(const void* a_address)
-		{
-			const auto module = ModuleOf(a_address);
-			return fmt::format("{}+{:#x}", ModuleName(module), reinterpret_cast<std::uintptr_t>(a_address) - reinterpret_cast<std::uintptr_t>(module));
 		}
 
 		/** @brief Opens a closed heap page for reading. False when the address is not one, so the fault is an ordinary crash. */
@@ -72,10 +51,10 @@ namespace Testing
 			while (first < count && frames[first] != record.ExceptionAddress)
 				++first;
 
-			auto reader = ModuleOf(record.ExceptionAddress);
+			auto reader = Util::ModuleAt(record.ExceptionAddress);
 			for (std::size_t i = first + 1; i < count && ReadsForItsCaller(reader); ++i)
-				reader = ModuleOf(frames[i]);
-			static const auto self = ModuleOf(reinterpret_cast<const void*>(&OnBadRead));
+				reader = Util::ModuleAt(frames[i]);
+			static const auto self = Util::ModuleAt(reinterpret_cast<const void*>(&OnBadRead));
 			if (reader == self)
 				return EXCEPTION_CONTINUE_SEARCH;
 
@@ -95,8 +74,8 @@ namespace Testing
 			}
 			std::string callers;
 			for (std::size_t i = first + 1; i < count && i <= first + kCallersShown; ++i)
-				callers += fmt::format("{}{}", callers.empty() ? "" : " < ", Name(frames[i]));
-			logger::warn("[PAGEHEAP] bad read of {} at {}, let through; callers: {}", static_cast<const void*>(address), Name(record.ExceptionAddress), callers.empty() ? "unknown" : callers);
+				callers += fmt::format("{}{}", callers.empty() ? "" : " < ", Util::ModuleOffset(frames[i]));
+			logger::warn("[PAGEHEAP] bad read of {} at {}, let through; callers: {}", static_cast<const void*>(address), Util::ModuleOffset(record.ExceptionAddress), callers.empty() ? "unknown" : callers);
 			return EXCEPTION_CONTINUE_EXECUTION;
 		}
 	}

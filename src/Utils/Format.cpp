@@ -227,6 +227,29 @@ namespace Util
 		return text;
 	}
 
+	std::string CsvField(std::string_view text)
+	{
+		if (text.find_first_of("\",\r\n") == std::string_view::npos)
+			return std::string(text);
+		std::string field = "\"";
+		for (const char c : text) {
+			if (c == '"')
+				field += '"';
+			field += c;
+		}
+		return field + '"';
+	}
+
+	std::string FileStamp()
+	{
+		const auto now = std::time(nullptr);
+		std::tm local{};
+		localtime_s(&local, &now);
+		char text[32]{};
+		std::strftime(text, sizeof(text), "%Y%m%d-%H%M%S", &local);
+		return text;
+	}
+
 	char32_t NextCodepoint(std::string_view text, size_t& pos)
 	{
 		const auto byte = [&](size_t i) { return static_cast<unsigned char>(text[i]); };

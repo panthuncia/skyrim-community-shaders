@@ -8,6 +8,7 @@
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "SceneRenderer/EngineAccess/SceneClock.h"
 #include "SceneRenderer/Extensions/CoordinatorComponents.h"
+#include "Utils/AtomicStats.h"
 
 #include <algorithm>
 
@@ -93,7 +94,7 @@ namespace DCLF::Features::Lod::Gates
 			++gateStats.opened;
 			{
 				auto& gate = it->second;
-				gate.stampNs = a_stampNs ? a_stampNs : GateNowNs();
+				gate.stampNs = a_stampNs ? a_stampNs : Util::SteadyNowNs();
 				gate.stampFrame = a_stampFrame;
 			}
 			// A root another gate still names moves to this gate. Only incoming roots own their hide.
@@ -259,7 +260,7 @@ namespace DCLF::Features::Lod::Gates
 			flip.token = token;
 			flip.requestNs = gate.stampNs;
 			flip.requestFrame = gate.stampFrame;
-			gate.flipNs = GateNowNs();
+			gate.flipNs = Util::SteadyNowNs();
 			gate.flipFrame = SceneClock::Step();
 			flip.flipNs = gate.flipNs;
 			flip.flipFrame = gate.flipFrame;

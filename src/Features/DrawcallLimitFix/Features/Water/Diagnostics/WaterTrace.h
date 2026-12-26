@@ -41,9 +41,6 @@ namespace DCLF::Features::Water::Trace
 	/** @brief Starts a recording, dropping an earlier one. Any thread. */
 	void Begin();
 
-	/** @brief a_text as a quoted CSV field. */
-	std::string Quoted(std::string_view a_text);
-
 	/** @brief Stops recording and returns the folder's files, (name, text). Empty when none ran. Any thread. */
 	std::vector<std::pair<std::string, std::string>> End();
 

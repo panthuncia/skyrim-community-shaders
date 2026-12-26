@@ -35,6 +35,7 @@
 #include "Simulation/Publication.h"
 #include "Simulation/Step.h"
 #include "Utils/AtomicStats.h"
+#include "Utils/Clocks.h"
 #include "Utils/GameThread.h"
 #include "Utils/MenuState.h"
 #include "Utils/Switches.h"
@@ -306,7 +307,7 @@ namespace Snapshot
 			const auto& main = GameCameraAccess::Main(a_snapshot);
 			sample.valid = main.valid;
 			sample.id = a_snapshot.id;
-			sample.timeNs = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+			sample.timeNs = Util::ClockNs();
 			sample.view = main;
 			// A paused update's camera stands elsewhere than the running game's, so it is not blended with.
 			const CameraSample* before = a_previous && a_previous->gameRan ? &GameCameraAccess::Sample(*a_previous) : nullptr;

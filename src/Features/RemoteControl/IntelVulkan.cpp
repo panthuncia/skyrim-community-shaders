@@ -7,6 +7,7 @@
 
 #	include "RenderGraph/BuildManager.h"
 #	include "RenderGraph/Native/NativeInterop.h"
+#	include "Utils/Format.h"
 
 #	include <OpenRenderGraph/Host/GraphHostClass.h>
 
@@ -117,13 +118,6 @@ namespace GpuCounters::detail
 			{ "LOAD_STORE_CACHE_HIT_XECORE0", "LOAD STORE CACHE HIT XECORE0" },
 			{ "SAMPLER_MEMORY_LATENCY_STALL_XECORE0", "SAMPLER MEMORY LATENCY STALL XECORE0" },
 		};
-
-		/** @brief Equal without regard to case, which Mesa's names differ in between GPU generations. */
-		constexpr bool SameName(std::string_view a_left, std::string_view a_right)
-		{
-			constexpr auto lower = [](char a_char) { return a_char >= 'A' && a_char <= 'Z' ? static_cast<char>(a_char + ('a' - 'A')) : a_char; };
-			return std::ranges::equal(a_left, a_right, {}, lower, lower);
-		}
 
 		class IntelVulkanBackend;
 		// The one backend: the graph host keeps callbacks into it until the process ends.
@@ -437,7 +431,7 @@ namespace GpuCounters::detail
 				if (names == std::end(kCounters))
 					return kNotMeasured;
 				for (std::uint32_t i = 0; i < descriptions.size(); ++i)
-					if (SameName(names->mesa, descriptions[i].name) || (!names->mesaOther.empty() && SameName(names->mesaOther, descriptions[i].name)))
+					if (Util::IEquals(names->mesa, descriptions[i].name) || (!names->mesaOther.empty() && Util::IEquals(names->mesaOther, descriptions[i].name)))
 						return i;
 				return kNotMeasured;
 			}

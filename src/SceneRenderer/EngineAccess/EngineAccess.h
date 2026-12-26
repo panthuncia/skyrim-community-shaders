@@ -11,6 +11,7 @@
 #include <memory>
 
 #include "Snapshot/EngineReads.h"
+#include "Utils/Clocks.h"
 #include "Utils/Runtime.h"
 
 namespace SceneRenderer::Engine
@@ -92,17 +93,6 @@ namespace SceneRenderer::Engine
 		operator std::uintptr_t() const { return Get(); }
 	};
 
-	/** @brief Whether the instruction at a_address is a CALL rel32 to a_target, as reverse engineered. */
-	inline bool CallsTo(std::uintptr_t a_address, std::uintptr_t a_target)
-	{
-		const auto* bytes = reinterpret_cast<const std::uint8_t*>(a_address);
-		if (bytes[0] != 0xE8)
-			return false;
-		std::int32_t displacement = 0;
-		std::memcpy(&displacement, bytes + 1, sizeof(displacement));
-		return a_address + 5 + static_cast<std::intptr_t>(displacement) == a_target;
-	}
-
 	/** @brief A module global at a_offset. */
 	template <class T>
 	T& Global(std::uintptr_t a_offset)
@@ -120,9 +110,7 @@ namespace SceneRenderer::Engine
 	/** @brief The performance counter, for the hooks' timings. */
 	inline std::int64_t Now()
 	{
-		LARGE_INTEGER value{};
-		QueryPerformanceCounter(&value);
-		return value.QuadPart;
+		return Util::ClockTicks();
 	}
 
 	/**

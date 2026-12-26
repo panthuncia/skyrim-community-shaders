@@ -25,6 +25,7 @@
 #include "SceneRenderer/Shading/LightingDescriptors.h"
 #include "Simulation/Publication.h"
 #include "Snapshot/EngineReads.h"
+#include "Utils/AtomicStats.h"
 #include "Utils/Switches.h"
 
 #include <ORGModuleServices/Async/InboxQueue.h>
@@ -47,17 +48,6 @@ namespace SceneRenderer::ScenePublish
 	namespace
 	{
 		using Simulation::Publication::Family;
-
-		std::uint64_t NowNs()
-		{
-			return static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());
-		}
-
-		void AddMax(std::atomic<std::uint64_t>& a_max, std::uint64_t a_value)
-		{
-			auto at = a_max.load(std::memory_order_relaxed);
-			while (at < a_value && !a_max.compare_exchange_weak(at, a_value, std::memory_order_relaxed)) {}
-		}
 
 		// The numbers of the [SimPub] line.
 		struct
@@ -485,7 +475,7 @@ namespace SceneRenderer::ScenePublish
 				g_dirtyPending.store(true, std::memory_order_seq_cst);
 			if (g_woken.load(std::memory_order_seq_cst))
 				return;
-			const auto since = NowNs() - g_lastPassNs.load(std::memory_order_relaxed);
+			const auto since = Util::SteadyNowNs() - g_lastPassNs.load(std::memory_order_relaxed);
 			if (since < kPassGapNs) {
 				if (!g_delayedWake.exchange(true, std::memory_order_acq_rel))
 					RenderGraph::Frame::DetachAfter(std::chrono::nanoseconds(kPassGapNs - since), RenderGraph::Frame::Executor::Preparation, "CS.SimPub.Scene wake", [] {
@@ -679,7 +669,7 @@ namespace SceneRenderer::ScenePublish
 			check.cuts += a_cuts;
 			if (check.cuts / check.every == before)
 				return;
-			const auto start = NowNs();
+			const auto start = Util::SteadyNowNs();
 			TreeReport report;
 			const bool compared = TreeLane::Compare(
 				[&](const void* a_geometry) {
@@ -695,7 +685,7 @@ namespace SceneRenderer::ScenePublish
 			check.checks.fetch_add(1, std::memory_order_relaxed);
 			check.values.fetch_add(report.checked, std::memory_order_relaxed);
 			check.differences.fetch_add(differences, std::memory_order_relaxed);
-			check.ns.fetch_add(NowNs() - start, std::memory_order_relaxed);
+			check.ns.fetch_add(Util::SteadyNowNs() - start, std::memory_order_relaxed);
 			static std::uint32_t logged = 0;
 			if (differences && logged < 50) {
 				++logged;
@@ -708,7 +698,7 @@ namespace SceneRenderer::ScenePublish
 		{
 			// Never destroyed: nothing may release engine objects at the process's end.
 			static auto& state = *new State();
-			const auto start = NowNs();
+			const auto start = Util::SteadyNowNs();
 			// Before the work is looked for: what comes later wakes another pass.
 			g_woken.store(false, std::memory_order_seq_cst);
 			MakeTables(state);
@@ -731,10 +721,10 @@ namespace SceneRenderer::ScenePublish
 					g_tidyWake.store(false, std::memory_order_release);
 					Wake();
 				});
-			const auto ns = NowNs() - start;
+			const auto ns = Util::SteadyNowNs() - start;
 			g_stats.passes.fetch_add(1, std::memory_order_relaxed);
 			g_stats.passNs.fetch_add(ns, std::memory_order_relaxed);
-			AddMax(g_stats.passMaxNs, ns);
+			Util::AtomicMax(g_stats.passMaxNs, ns);
 		}
 
 		/** @brief The table of the writes before the cuts that were taken, and of any that came since. */
@@ -775,10 +765,10 @@ namespace SceneRenderer::ScenePublish
 				cuts = a_cuts.size();
 				g_cutsWaiting.fetch_sub(static_cast<std::uint32_t>(cuts), std::memory_order_relaxed);
 				auto table = MakeTable(a_state);
-				const auto now = NowNs();
+				const auto now = Util::SteadyNowNs();
 				for (const auto& cut : a_cuts) {
 					g_stats.tableNs.fetch_add(now - cut.sentNs, std::memory_order_relaxed);
-					AddMax(g_stats.tableMaxNs, now - cut.sentNs);
+					Util::AtomicMax(g_stats.tableMaxNs, now - cut.sentNs);
 				}
 				g_stats.cuts.fetch_add(cuts, std::memory_order_relaxed);
 				return table;
@@ -948,7 +938,7 @@ namespace SceneRenderer::ScenePublish
 		ValueLane::PublishOwed();
 		g_cutNumber.store(SceneCapture::NextSequence(), std::memory_order_release);
 		g_cutsWaiting.fetch_add(1, std::memory_order_relaxed);
-		Cuts().Push({ table, NowNs() });
+		Cuts().Push({ table, Util::SteadyNowNs() });
 		// Frame-critical, as the job that waits for the table: the lane's own wakes are Preparation jobs, which can wait behind long ones.
 		if (!RenderGraph::Frame::SharedExecutor().DispatchFrameCritical(SceneScheduler::Scope(), "CS.SimPub.Scene cut", [](const auto&) { RunLaneNow(ComposerLane()); }))
 			RenderGraph::Fatal("scene publication", "the scene table's cut was refused by the executor");

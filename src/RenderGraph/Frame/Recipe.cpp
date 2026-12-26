@@ -388,11 +388,8 @@ namespace RenderGraph::Frame::Recipes
 			std::set<std::string> names;
 			for (const auto& resource : trace->resources)
 				names.insert(resource.name.empty() ? fmt::format("#{}", resource.id) : resource.name);
-			std::string text;
-			for (const auto& name : names)
-				text += fmt::format("{}{}", text.empty() ? "" : ", ", name);
 			logger::info("[ORG] graph resources: epoch {} build {} ({} passes, {} resources): {}", epoch, a_host.BuildGeneration(epoch), trace->passes.size(), names.size(),
-				text);
+				fmt::join(names, ", "));
 			if (!traceDir.empty()) {
 				std::ofstream file(traceDir / fmt::format("epoch-{}.txt", epoch), std::ios::binary);
 				file << org::ScheduleTraceToText(*trace);

@@ -8,6 +8,7 @@
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/EngineAccess/HookSites.h"
 #include "SceneRenderer/Gpu/ScenePublish.h"
+#include "Utils/VersionedRelocation.h"
 
 #include <algorithm>
 #include <bit>
@@ -115,7 +116,7 @@ namespace DCLF::Features::TreeLod
 	{
 		auto at = [](std::uintptr_t a_offset) { return REL::Offset(a_offset).address(); };
 		// Chained onto whatever the call holds. PreflightHooks required a CALL.
-		if (!Engine::CallsTo(at(kBlockUpdateSite), at(kBlockUpdate)))
+		if (!Util::VersionedRelocation::IsCallTo(at(kBlockUpdateSite), at(kBlockUpdate)))
 			logger::info("[DCLF] tree LOD: the block update's call is hooked by {}; DCLF's thunk chains onto it", HookSites::BranchTargetModule(at(kBlockUpdateSite)));
 		SceneWriter::FollowCall(SWF_HOOK_TREE_LOD_REFILL, &OnRefill);
 		SceneWriter::FollowCall(SWF_HOOK_INSTANCE_ADD_GROUP, &OnAddGroup, SWF_PHASE_POST);

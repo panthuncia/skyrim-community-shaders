@@ -2,6 +2,7 @@
 // FrameValuesBlend.cpp), gathers what each version lacks and writes it to the scatter's staging.
 
 #include "SceneRenderer/Gpu/FrameValuesImpl.h"
+#include "Utils/AtomicStats.h"
 
 namespace SceneRenderer
 {
@@ -177,7 +178,7 @@ namespace SceneRenderer
 			::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("frame values {} could not signal the frame's wait; the GPU would wait for it forever", a_job.seq));
 		const auto total = std::exchange(pendingSampleUs, 0) +
 		                   static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - start).count());
-		for (auto max = maxTotalUs.load(std::memory_order_relaxed); total > max && !maxTotalUs.compare_exchange_weak(max, total, std::memory_order_relaxed);) {}
+		Util::AtomicMax(maxTotalUs, total);
 		++frames;
 		renderRows = drawn.rows.Shared();
 		renderPalettes = drawn.palettes.Shared();
@@ -468,11 +469,8 @@ namespace SceneRenderer
 			chunks += (piece.bytes + kChunkBytes - 1) / kChunkBytes;
 			dataBytes += (piece.bytes + 15) & ~std::uint64_t(15);
 		}
-		const auto raise = [](std::atomic<std::uint64_t>& a_peak, std::uint64_t a_value) {
-			for (auto peak = a_peak.load(std::memory_order_relaxed); a_value > peak && !a_peak.compare_exchange_weak(peak, a_value, std::memory_order_relaxed);) {}
-		};
-		raise(needData, dataBytes);
-		raise(needEntries, chunks);
+		Util::AtomicMax(needData, dataBytes);
+		Util::AtomicMax(needEntries, chunks);
 		const auto fits = [&](const Layout& a_layout) { return chunks <= a_layout.tableEntries && dataBytes <= a_layout.dataBytes; };
 		const StagingParts* parts = nullptr;
 		const Layout* layout = nullptr;

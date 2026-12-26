@@ -21,6 +21,7 @@
 #include "Snapshot/Holders.h"
 #include "Snapshot/Publication.h"
 #include "Snapshot/Retire.h"
+#include "Utils/AtomicStats.h"
 #include "Utils/MenuState.h"
 #include "Utils/Zones.h"
 
@@ -220,7 +221,7 @@ namespace SceneRenderer::Scene
 			}
 			notesCursor = note;
 			if (oldestNs) {
-				const auto nowNs = static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());
+				const auto nowNs = Util::SteadyNowNs();
 				IndirectDraws::Get().NoteEventAdoption(nowNs > oldestNs ? static_cast<double>(nowNs - oldestNs) / 1.0e6 : 0.0, SceneStep() >= oldestFrame ? SceneStep() - oldestFrame : 0u);
 			}
 			channels.publicationLog.Release(note);

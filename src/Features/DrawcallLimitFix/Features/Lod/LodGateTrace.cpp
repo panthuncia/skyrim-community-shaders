@@ -3,6 +3,7 @@
 #include "Features/DrawcallLimitFix/Features/Lod/LodGateTrace.h"
 #include "Features/DrawcallLimitFix/Features/Lod/LodGateComponent.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include "Utils/AtomicStats.h"
 
 #include <algorithm>
 #include <map>
@@ -65,7 +66,7 @@ namespace DCLF::Features::Lod::Gates::Trace
 		std::scoped_lock lock(state.mutex);
 		state.gates.clear();
 		state.dropped = 0;
-		state.startNs = GateNowNs();
+		state.startNs = Util::SteadyNowNs();
 		state.endNs = 0;
 		Detail::recording.store(true, std::memory_order_release);
 	}
@@ -100,7 +101,7 @@ namespace DCLF::Features::Lod::Gates::Trace
 		if (auto* row = RowOf(state, a_token)) {
 			row->retired = true;
 			row->forced = a_forced;
-			row->retiredNs = GateNowNs();
+			row->retiredNs = Util::SteadyNowNs();
 		}
 	}
 
@@ -131,7 +132,7 @@ namespace DCLF::Features::Lod::Gates::Trace
 		std::scoped_lock lock(state.mutex);
 		if (!Detail::recording.exchange(false, std::memory_order_acq_rel))
 			return {};
-		state.endNs = GateNowNs();
+		state.endNs = Util::SteadyNowNs();
 		std::string out =
 			"token,state,opened_ms,flipped_ms,retired_ms,open_for_ms,incoming_roots,outgoing_roots,incoming_geometries,outgoing_geometries,pending,"
 			"most_pending,unmirrored\n";

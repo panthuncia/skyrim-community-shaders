@@ -98,12 +98,4 @@ namespace DCLF::Reports
 			return true;
 		}
 	};
-
-	/** @brief Milliseconds per QueryPerformanceCounter tick. */
-	inline double MsPerTick()
-	{
-		LARGE_INTEGER frequency{};
-		QueryPerformanceFrequency(&frequency);
-		return 1000.0 / static_cast<double>(frequency.QuadPart);
-	}
 }

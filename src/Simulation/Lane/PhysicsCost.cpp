@@ -7,6 +7,7 @@
 #include "EnginePorts/MainTick.h"
 #include "Simulation/Lane/Physics.h"
 #include "Utils/AtomicStats.h"
+#include "Utils/Modules.h"
 #include "Utils/Switches.h"
 
 #include <algorithm>
@@ -106,12 +107,6 @@ namespace Simulation::PhysicsCost
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
 
-		HMODULE ModuleOf(std::uintptr_t a_address)
-		{
-			HMODULE module = nullptr;
-			GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, reinterpret_cast<LPCWSTR>(a_address), &module);
-			return module;
-		}
 	}
 
 	void Install()
@@ -141,7 +136,7 @@ namespace Simulation::PhysicsCost
 		g_leaseOn.store(true);
 		REL::Relocation<std::uintptr_t> vtbl{ RE::VTABLE_HUDMenu[0] };
 		const auto slot = *reinterpret_cast<const std::uintptr_t*>(vtbl.address() + 6 * sizeof(void*));
-		if (ModuleOf(slot) == g_improvedCamera) {
+		if (Util::ModuleAt(slot) == g_improvedCamera) {
 			PostDisplay::func = vtbl.write_vfunc(6, PostDisplay::thunk);
 			logger::info("[PhysicsCost] lease: Improved Camera loaded; the main tick and its HUDMenu::PostDisplay hook wait while a step runs");
 		} else {

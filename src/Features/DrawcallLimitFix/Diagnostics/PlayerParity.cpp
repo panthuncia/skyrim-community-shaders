@@ -15,13 +15,13 @@
 #	include "SceneRenderer/Observe/MirrorEvents.h"
 #	include "SceneRenderer/Scene/Model/SceneMirror.h"
 #	include "SceneRenderer/Settings/Switches.h"
+#	include "Utils/Format.h"
 #	include "Utils/UI.h"
 
 #	include <imgui.h>
 
 #	include <atomic>
 #	include <chrono>
-#	include <ctime>
 #	include <filesystem>
 #	include <fstream>
 #	include <map>
@@ -247,12 +247,7 @@ namespace DCLF::Diagnostics::PlayerParity
 			const auto directory = logger::log_directory();
 			if (!directory)
 				return "no log directory";
-			const auto now = std::time(nullptr);
-			std::tm local{};
-			localtime_s(&local, &now);
-			char stamp[32]{};
-			std::strftime(stamp, sizeof(stamp), "%Y%m%d-%H%M%S", &local);
-			path = *directory / fmt::format("CommunityShaders-DCLF-Compat-{}.txt", stamp);
+			path = *directory / fmt::format("CommunityShaders-DCLF-Compat-{}.txt", Util::FileStamp());
 		}
 		std::ofstream out(path);
 		if (!out)

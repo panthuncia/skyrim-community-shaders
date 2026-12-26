@@ -1,7 +1,8 @@
 #pragma once
 
+#include "Utils/Clocks.h"
+
 #include <atomic>
-#include <chrono>
 #include <cstdint>
 #include <type_traits>
 
@@ -11,7 +12,7 @@ namespace Util
 	/** @brief steady_clock (QPC) nanoseconds since its epoch. */
 	inline std::uint64_t SteadyNowNs() noexcept
 	{
-		return static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());
+		return static_cast<std::uint64_t>(ClockNs());
 	}
 
 	/** @brief Raises a_max to a_value when a_value is larger. Relaxed; any thread. */

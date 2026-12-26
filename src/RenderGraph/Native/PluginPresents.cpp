@@ -7,6 +7,8 @@
 #include "RenderGraph/Mode.h"
 #include "RenderGraph/Native/RenderThread.h"
 #include "StallProbe.h"
+#include "Utils/AtomicStats.h"
+#include "Utils/Modules.h"
 #include "Utils/Switches.h"
 
 #include <array>
@@ -130,13 +132,6 @@ namespace RenderGraph::Engine::Native::PluginPresents
 			return std::atomic_ref(*a_slot).compare_exchange_strong(a_found, g_entries[a_entry], std::memory_order_acq_rel);
 		}
 
-		HMODULE ModuleOf(const void* a_code)
-		{
-			HMODULE module = nullptr;
-			::GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, static_cast<LPCSTR>(a_code), &module);
-			return module;
-		}
-
 		/**
 		 * @brief Whether a_caller is in a module with a hook on Present. Another plugin's call is not a hook's: SSE Display Tweaks makes the
 		 * engine's own call for it, on the thread that renders.
@@ -146,9 +141,9 @@ namespace RenderGraph::Engine::Native::PluginPresents
 			const auto top = g_top.load(std::memory_order_acquire);
 			if (!top || !Tripwire::ForeignDraws::IsForeign(a_caller))
 				return false;
-			const auto module = ModuleOf(a_caller);
+			const auto module = Util::ModuleAt(a_caller);
 			for (std::size_t i = 0; module && i < top; ++i)
-				if (ModuleOf(reinterpret_cast<const void*>(g_hooks[i].load(std::memory_order_acquire))) == module)
+				if (Util::ModuleAt(g_hooks[i].load(std::memory_order_acquire)) == module)
 					return true;
 			return false;
 		}
@@ -255,7 +250,7 @@ namespace RenderGraph::Engine::Native::PluginPresents
 		TracyPlot("CS.Native.PluginPresentsMs", static_cast<double>(us) / 1000.0);
 		Add(g_counts.updates);
 		Add(g_counts.hookUs, us);
-		for (auto most = g_counts.hookMaxUs.load(std::memory_order_relaxed); us > most && !g_counts.hookMaxUs.compare_exchange_weak(most, us, std::memory_order_relaxed);) {}
+		Util::AtomicMax(g_counts.hookMaxUs, us);
 	}
 
 	bool Running()

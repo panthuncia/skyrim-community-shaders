@@ -1,6 +1,7 @@
 #pragma once
 
 #include "RenderGraph/Fatal.h"
+#include "Utils/Modules.h"
 
 #include <cstdint>
 #include <cstring>
@@ -54,19 +55,12 @@ namespace RenderGraph::Engine::CodeCheck
 		return a_address;
 	}
 
-	/** @brief The module a_address lies in, or null. */
-	inline HMODULE ModuleAt(std::uintptr_t a_address) noexcept
-	{
-		HMODULE module = nullptr;
-		if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, reinterpret_cast<LPCWSTR>(a_address), &module))
-			return nullptr;
-		return module;
-	}
+	using ::Util::ModuleAt;
 
 	/** @brief Community Shaders' own module. */
 	inline HMODULE OwnModule() noexcept
 	{
-		static const HMODULE own = ModuleAt(reinterpret_cast<std::uintptr_t>(&ModuleAt));
+		static const HMODULE own = ModuleAt(reinterpret_cast<std::uintptr_t>(&OwnModule));
 		return own;
 	}
 
@@ -88,12 +82,8 @@ namespace RenderGraph::Engine::CodeCheck
 	inline std::string ModuleName(std::uintptr_t a_address)
 	{
 		a_address = FollowJumps(a_address);
-		char path[MAX_PATH]{};
-		if (const auto module = ModuleAt(a_address); module && GetModuleFileNameA(module, path, MAX_PATH)) {
-			const std::string_view name(path);
-			const auto cut = name.find_last_of("\\/");
-			return std::string(cut == std::string_view::npos ? name : name.substr(cut + 1));
-		}
+		if (const auto module = ModuleAt(a_address))
+			return ::Util::ModuleFileName(module);
 		return fmt::format("{:#x} ({})", a_address, IsExecutable(a_address) ? "generated code" : "no module");
 	}
 

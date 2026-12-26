@@ -1280,7 +1280,7 @@ namespace SceneRenderer
 			// it writes nothing and asks for a full write.
 			const bool alive = EngineReleases::Alive(list->publication);
 			const std::uint32_t age = Scene::FrameView::Get().SceneStep() - list->frame;
-			for (std::uint32_t seen = r.writeAgeMax.load(std::memory_order_relaxed); age > seen && !r.writeAgeMax.compare_exchange_weak(seen, age, std::memory_order_relaxed);) {}
+			Util::AtomicMax(r.writeAgeMax, age);
 			if (!alive) {
 				static std::uint32_t expiredLogged = 0;
 				if (expiredLogged++ < 6)

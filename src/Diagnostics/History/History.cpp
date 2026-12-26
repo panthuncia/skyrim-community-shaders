@@ -6,6 +6,7 @@
 #include "Globals.h"
 #include "RenderGraph/CensusWindow.h"
 #include "State.h"
+#include "Utils/Clocks.h"
 #include "Utils/FrameTiming.h"
 
 #include <Render/Capture/RunRing.h>
@@ -51,7 +52,6 @@ namespace Diagnostics::History
 			return *rings;
 		}
 
-		std::int64_t Now() { return std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
 		std::uint64_t FrameNow() { return globals::state ? globals::state->frameCountAtomic.load(std::memory_order_relaxed) : 0; }
 
 		template <std::size_t N>
@@ -69,15 +69,8 @@ namespace Diagnostics::History
 		/** @brief Seconds before the capture's window started, below 0, or after it. */
 		double Since(std::int64_t a_at, const Capture::Keys& a_start)
 		{
-			static const double perSecond = [] {
-				LARGE_INTEGER frequency{};
-				QueryPerformanceFrequency(&frequency);
-				return static_cast<double>(frequency.QuadPart);
-			}();
-			LARGE_INTEGER now{};
-			QueryPerformanceCounter(&now);
 			// steady_clock and the keys' counter tick together: both are read now.
-			return static_cast<double>(a_at - Now()) * 1e-9 + static_cast<double>(now.QuadPart - a_start.qpc) / perSecond;
+			return static_cast<double>(a_at - Util::ClockNs()) * 1e-9 + Util::TicksToMs(Util::ClockTicks() - a_start.qpc) * 1e-3;
 		}
 
 		std::string Events(const Capture::Keys& a_start)
@@ -129,7 +122,7 @@ namespace Diagnostics::History
 
 	void Note(Kind a_kind, std::string_view a_what, std::string_view a_detail)
 	{
-		Event event{ .at = Now(), .frame = FrameNow() };
+		Event event{ .at = Util::ClockNs(), .frame = FrameNow() };
 		Copy(event.what, a_what);
 		Copy(event.detail, a_detail);
 		Get().events[static_cast<std::size_t>(a_kind)].Push(event);
@@ -150,7 +143,7 @@ namespace Diagnostics::History
 		MenuTimes::OnPresent();
 		static std::int64_t last = 0;
 		static double lastWait = 0.0;
-		const auto now = Now();
+		const auto now = Util::ClockNs();
 		const double wait = FrameTiming::TotalWaitMs();
 		Frame frame{ .at = now, .frame = FrameNow(), .window = static_cast<std::uint64_t>(RenderGraph::CensusWindow::Current()) };
 		if (last) {

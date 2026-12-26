@@ -8,6 +8,7 @@
 #include "SceneRenderer/Scene/FrameView/FrameView.h"
 #include "Snapshot/Holders.h"
 #include "Snapshot/Retire.h"
+#include "Utils/AtomicStats.h"
 
 #include "SceneRenderer/EngineAccess/Walkers.h"
 #include "Snapshot/EngineReads.h"
@@ -75,11 +76,6 @@ namespace SceneRenderer::LatePoses
 			std::atomic<std::uint64_t> skins{ 0 }, rigid{ 0 }, missing{ 0 }, maxNodes{ 0 };
 		};
 		Counters counters;
-
-		void NoteMax(std::atomic<std::uint64_t>& a_max, std::uint64_t a_value)
-		{
-			for (auto max = a_max.load(std::memory_order_relaxed); a_value > max && !a_max.compare_exchange_weak(max, a_value, std::memory_order_relaxed);) {}
-		}
 
 		bool Hidden(const RE::NiAVObject& a_node)
 		{
@@ -335,7 +331,7 @@ namespace SceneRenderer::LatePoses
 			++counters.rooted;
 		if (!search.Empty()) {
 			++counters.hidden;
-			NoteMax(counters.maxNodes, search.nodes.size());
+			Util::AtomicMax(counters.maxNodes, search.nodes.size());
 		}
 		// The plan holds only if each node it shrinks is still shrunk. Otherwise the plugin stopped hiding one, and the frame draws its own rows.
 		bool holds = s.planned;

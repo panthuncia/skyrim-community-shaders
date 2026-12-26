@@ -4,6 +4,7 @@
 #include "Simulation/Lane/Lane.h"
 #include "Simulation/Lane/Physics.h"
 #include "Testing/Testing.h"
+#include "Utils/AtomicStats.h"
 #include "Utils/VersionedRelocation.h"
 
 #include <atomic>
@@ -32,7 +33,7 @@ namespace Compat::Precision
 				if (waitedNs) {
 					g_stats.updateWaits.fetch_add(1, std::memory_order_relaxed);
 					g_stats.updateWaitNs.fetch_add(waitedNs, std::memory_order_relaxed);
-					for (auto most = g_stats.updateWaitMaxNs.load(std::memory_order_relaxed); waitedNs > most && !g_stats.updateWaitMaxNs.compare_exchange_weak(most, waitedNs);) {}
+					Util::AtomicMax(g_stats.updateWaitMaxNs, waitedNs);
 				}
 			}
 			static inline REL::Relocation<decltype(thunk)> func;

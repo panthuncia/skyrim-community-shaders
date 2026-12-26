@@ -1,6 +1,7 @@
 #include "GrassCacheReadFix.h"
 
 #include "Testing/Testing.h"
+#include "Utils/AtomicStats.h"
 
 #include <atomic>
 
@@ -21,7 +22,7 @@ namespace
 		{
 			const std::uint32_t bytes = a_count * a_shorts * 2;
 			g_groups.fetch_add(1, std::memory_order_relaxed);
-			for (auto largest = g_largest.load(std::memory_order_relaxed); bytes > largest && !g_largest.compare_exchange_weak(largest, bytes, std::memory_order_relaxed););
+			Util::AtomicMax(g_largest, bytes);
 			if (bytes > kEngineBuffer && g_oversized.fetch_add(1, std::memory_order_relaxed) == 0)
 				logger::info("[Engine Fixes] Grass Cache Read: a cached grass group has {} blades ({} bytes), more than the engine's {} byte read buffer",
 					a_count, bytes, kEngineBuffer);

@@ -243,7 +243,7 @@ namespace RenderGraph::Engine::Native
 			if (!waiting)
 				return;
 			leftWaitingNs[(waiting - 1) % kPacedPresents].store(
-				std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count(), std::memory_order_relaxed);
+				Util::ClockNs(), std::memory_order_relaxed);
 			waitingPresent.store(0, std::memory_order_release);
 		}
 

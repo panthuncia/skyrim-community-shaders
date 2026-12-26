@@ -3,6 +3,7 @@
 #include "Input/CursorClip.h"
 #include "Input/CursorGate.h"
 #include "Input/Seqlock.h"
+#include "Utils/Clocks.h"
 
 #include <Xinput.h>
 
@@ -70,13 +71,6 @@ namespace Input::Thread
 		{
 			static State state;
 			return state;
-		}
-
-		std::int64_t Now()
-		{
-			LARGE_INTEGER counter;
-			QueryPerformanceCounter(&counter);
-			return counter.QuadPart;
 		}
 
 		double Frequency()
@@ -419,7 +413,7 @@ namespace Input::Thread
 		{
 			auto& state = Get();
 			auto& sample = a_worker.sample;
-			const auto now = Now();
+			const auto now = Util::ClockTicks();
 			const double frequency = Frequency();
 
 			const HWND foreground = GetForegroundWindow();
@@ -515,7 +509,7 @@ namespace Input::Thread
 				Fallback(worker, fmt::format("RegisterRawInputDevices failed (error {})", GetLastError()).c_str());
 			else
 				logger::info("[Input] input thread: the mouse is read with Raw Input");
-			worker.lastCheck = Now();
+			worker.lastCheck = Util::ClockTicks();
 
 			for (const auto* name : { L"xinput1_4.dll", L"xinput1_3.dll", L"xinput9_1_0.dll" }) {
 				if (const auto module = LoadLibraryW(name)) {

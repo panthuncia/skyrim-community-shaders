@@ -3,6 +3,7 @@
 
 #include "Simulation/Lane/Lane.h"
 #include "Simulation/Lane/LaneInternal.h"
+#include "Utils/Modules.h"
 
 #include <algorithm>
 #include <array>
@@ -106,14 +107,7 @@ namespace Simulation::Lane
 				g_watch.windows.load(), g_watch.threads.load(), g_watch.outside.load());
 			const auto base = REL::Module::get().base();
 			for (const auto& [rip, counts] : sorted) {
-				HMODULE module = nullptr;
-				char name[MAX_PATH] = "?";
-				if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, reinterpret_cast<LPCSTR>(rip), &module))
-					GetModuleFileNameA(module, name, MAX_PATH);
-				const std::string_view file(name);
-				const auto slash = file.find_last_of("\\/");
-				out += fmt::format("\n  {:#x} ({} +{:#x}; game {:#x}): delta {}, Havok step time {}, QFrameAnimTime {}, Havok frame delta {}", rip, file.substr(slash == std::string_view::npos ? 0 : slash + 1),
-					rip - reinterpret_cast<std::uintptr_t>(module), rip - base + 0x140000000, counts[0], counts[1], counts[2], counts[3]);
+				out += fmt::format("\n  {:#x} ({}; game {:#x}): delta {}, Havok step time {}, QFrameAnimTime {}, Havok frame delta {}", rip, Util::ModuleOffset(rip), rip - base + 0x140000000, counts[0], counts[1], counts[2], counts[3]);
 			}
 			return out;
 		}

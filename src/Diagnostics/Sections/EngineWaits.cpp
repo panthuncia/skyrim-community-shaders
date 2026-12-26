@@ -10,7 +10,9 @@
 #include "Scheduling/EngineTrace.h"
 #include "Scheduling/ImportWaits.h"
 #include "Simulation/Step.h"
+#include "Utils/Format.h"
 #include "Utils/FrameTiming.h"
+#include "Utils/Modules.h"
 #include "Utils/Runtime.h"
 
 #include <algorithm>
@@ -104,13 +106,8 @@ namespace Diagnostics::Sections
 				const auto [it, added] = a_cache.try_emplace(a_address);
 				if (added) {
 					auto& place = it->second;
-					HMODULE module = nullptr;
-					if (::GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, reinterpret_cast<LPCWSTR>(a_address), &module)) {
-						std::wstring path(1024, L'\0');
-						path.resize(::GetModuleFileNameW(module, path.data(), static_cast<DWORD>(path.size())));
-						// The file name alone: a path can hold the user's name.
-						const auto file = std::filesystem::path(path).filename().u8string();
-						place.module.assign(file.begin(), file.end());
+					if (const auto module = Util::ModuleAt(a_address)) {
+						place.module = Util::ModuleFileName(module);
 						place.text = fmt::format("{}+{:x}", place.module, a_address - reinterpret_cast<std::uintptr_t>(module));
 					} else {
 						place.module = "?";
@@ -128,8 +125,7 @@ namespace Diagnostics::Sections
 		/** @brief Whether a module's frames only pass a wait on: the C++ runtime's and Windows'. The code above them is what waits. */
 		bool PassesOn(std::string_view a_module)
 		{
-			std::string name(a_module);
-			std::ranges::transform(name, name.begin(), [](char a_char) { return a_char >= 'A' && a_char <= 'Z' ? static_cast<char>(a_char + 32) : a_char; });
+			const auto name = Util::ToLower(std::string(a_module));
 			for (const auto* module : { "msvcp140", "vcruntime140", "concrt140", "ucrtbase", "kernelbase", "kernel32", "ntdll", "user32" })
 				if (name.starts_with(module))
 					return true;
@@ -243,16 +239,6 @@ namespace Diagnostics::Sections
 
 			std::int64_t Unaccounted() const { return std::accumulate(parts.begin() + kAfterTick, parts.end(), std::int64_t{ 0 }); }
 		};
-
-		std::string Quoted(std::string_view a_text)
-		{
-			if (a_text.find_first_of(",\"\n") == std::string_view::npos)
-				return std::string(a_text);
-			std::string out = "\"";
-			for (const auto c : a_text)
-				out += c == '"' ? std::string("\"\"") : std::string(1, c);
-			return out + '"';
-		}
 
 		/** @brief The files, from the rows. One worker. */
 		class Report
@@ -459,10 +445,10 @@ namespace Diagnostics::Sections
 					const auto own = self.contains(i) ? self.at(i) : std::pair<std::int64_t, std::uint64_t>{};
 					const bool join = span.part == Part::JoinWait || span.part == Part::JoinWork;
 					fmt::format_to(std::back_inserter(out), "{},{},{},{:.3f},{:.4f},{:.4f},{:.4f}\n", UpdateAt(span.start), kPartNames[static_cast<std::size_t>(span.part)],
-						Quoted(span.name                         ? span.name :
-							   join                              ? EngineTrace::kJoinReasons[std::min<std::size_t>(span.argument, kReasons - 1)] :
-							   span.part == Part::ReadWindowWait ? EngineTrace::kReadWindows[std::min<std::size_t>(span.argument, EngineTrace::kReadWindows.size() - 1)] :
-																   ""),
+						Util::CsvField(span.name                         ? span.name :
+									   join                              ? EngineTrace::kJoinReasons[std::min<std::size_t>(span.argument, kReasons - 1)] :
+									   span.part == Part::ReadWindowWait ? EngineTrace::kReadWindows[std::min<std::size_t>(span.argument, EngineTrace::kReadWindows.size() - 1)] :
+																		   ""),
 						At(span.start), Ms(span.end - span.start), Ms(own.first), CpuMs(own.second));
 				}
 				return out;
@@ -489,9 +475,9 @@ namespace Diagnostics::Sections
 				for (const auto& round : rows.rounds.rows) {
 					const auto it = seen.find({ round.list, round.round });
 					const auto found = it == seen.end() ? Seen{} : it->second;
-					fmt::format_to(std::back_inserter(out), "{},{},{},{:.3f},", UpdateAt(round.at), Quoted(Scheduling::EngineJobs::ListName(round.list)), round.round, At(round.at));
+					fmt::format_to(std::back_inserter(out), "{},{},{},{:.3f},", UpdateAt(round.at), Util::CsvField(Scheduling::EngineJobs::ListName(round.list)), round.round, At(round.at));
 					if (found.ran)
-						fmt::format_to(std::back_inserter(out), "{:.3f},{:.3f},{},{},{:.4f},{}\n", At(found.first), At(found.last), found.ran, round.entries, Ms(found.work), Quoted(FunctionName(found.function)));
+						fmt::format_to(std::back_inserter(out), "{:.3f},{:.3f},{},{},{:.4f},{}\n", At(found.first), At(found.last), found.ran, round.entries, Ms(found.work), Util::CsvField(FunctionName(found.function)));
 					else
 						fmt::format_to(std::back_inserter(out), ",,0,{},0,\n", round.entries);
 				}
@@ -508,7 +494,7 @@ namespace Diagnostics::Sections
 				for (std::size_t i = 0; i < rows.listWaits.rows.size(); ++i) {
 					const auto& wait = rows.listWaits.rows[i];
 					fmt::format_to(std::back_inserter(out), "{},{},{},{},{:.3f},{:.4f},{:.4f},{}", UpdateAt(wait.start), rows.listWaits.threads[i],
-						Quoted(Scheduling::EngineJobs::ListName(wait.list)), wait.round, At(wait.start), Ms(wait.end - wait.start), Ms(wait.blocked), wait.helps ? 1 : 0);
+						Util::CsvField(Scheduling::EngineJobs::ListName(wait.list)), wait.round, At(wait.start), Ms(wait.end - wait.start), Ms(wait.blocked), wait.helps ? 1 : 0);
 					const EngineTrace::EntryRow* last = nullptr;
 					std::uint8_t thread = 0;
 					if (const auto it = byRound.find({ wait.list, wait.round }); it != byRound.end())
@@ -518,7 +504,7 @@ namespace Diagnostics::Sections
 								thread = rows.entries.threads[index];
 							}
 					if (last)
-						fmt::format_to(std::back_inserter(out), ",{},{:.4f},{:.3f},{}\n", Quoted(FunctionName(last->function)), Ms(last->end - last->start), At(last->end), thread);
+						fmt::format_to(std::back_inserter(out), ",{},{:.4f},{:.3f},{}\n", Util::CsvField(FunctionName(last->function)), Ms(last->end - last->start), At(last->end), thread);
 					else
 						out += ",,,,\n";
 				}
@@ -534,7 +520,7 @@ namespace Diagnostics::Sections
 					const auto& entry = rows.entries.rows[i];
 					auto& list = lists[entry.list];
 					if (list.empty())
-						list = Quoted(Scheduling::EngineJobs::ListName(entry.list));
+						list = Util::CsvField(Scheduling::EngineJobs::ListName(entry.list));
 					fmt::format_to(std::back_inserter(out), "{},{},{},{},{},{:.3f},{:.4f},{:.4f},{},{},{:.4f}\n", UpdateAt(entry.start), list, entry.round, FunctionId(entry.function), rows.entries.threads[i],
 						At(entry.start), Ms(entry.end - entry.start), CpuMs(entry.cycles), entry.depth, entry.jobs, Ms(entry.longest));
 				}
@@ -549,7 +535,7 @@ namespace Diagnostics::Sections
 				std::string out = "function,name,module\n";
 				for (std::size_t i = 0; i < order.size(); ++i) {
 					const auto& place = names.Function(order[i]);
-					fmt::format_to(std::back_inserter(out), "{},{},{}\n", i, Quoted(place.text), Quoted(place.module));
+					fmt::format_to(std::back_inserter(out), "{},{},{}\n", i, Util::CsvField(place.text), Util::CsvField(place.module));
 				}
 				return out;
 			}
@@ -564,7 +550,7 @@ namespace Diagnostics::Sections
 						stack += (n ? " < " : "") + names.Code(wait.stack[n]).text;
 					fmt::format_to(std::back_inserter(out), "{},{},{},{:.3f},{:.4f},{},{},{},{},{},{}\n", UpdateAt(wait.start), rows.blocks.threads[i], RoleName(RoleOf(rows.blocks.threads[i])),
 						At(wait.start), Ms(wait.end - wait.start), wait.calls, kCallNames[static_cast<std::size_t>(wait.call)], wait.part < Part::kCount ? kPartNames[static_cast<std::size_t>(wait.part)] : "",
-						Quoted(wait.name ? wait.name : ""), Quoted(Owner(wait).module), Quoted(stack));
+						Util::CsvField(wait.name ? wait.name : ""), Util::CsvField(Owner(wait).module), Util::CsvField(stack));
 				}
 				return out;
 			}

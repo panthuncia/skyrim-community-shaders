@@ -1,6 +1,8 @@
 #if !defined(CS_RELEASE_PROFILE)  // Release builds compile the GPU counters out (GpuCounters.h).
 
 #	include "Features/RemoteControl/GpuCounters.h"
+#	include "Utils/FileSystem.h"
+#	include "Utils/Format.h"
 #	include "Utils/Switches.h"
 
 #	include "Features/RemoteControl/GpuCountersBackend.h"
@@ -144,12 +146,6 @@ namespace GpuCounters
 
 	namespace detail
 	{
-		std::string ToUtf8(const std::filesystem::path& a_path)
-		{
-			const auto text = a_path.u8string();
-			return { reinterpret_cast<const char*>(text.data()), text.size() };
-		}
-
 		bool IsSummed(const MetricRequest& a_metric)
 		{
 			return a_metric.metricType == kPlainSummed || (a_metric.metricType == kCounter && a_metric.rollupOp == kRollupSum);
@@ -183,7 +179,7 @@ namespace GpuCounters
 			a_device.libraryPath = DxvkLoader::GetRuntimeDir() / L"nvperf_grfx_host.dll";
 			if (::GetModuleHandleW(L"nvperf_grfx_host.dll") || ::LoadLibraryW(a_device.libraryPath.c_str()))
 				return true;
-			a_device.error = std::format("could not load {}", ToUtf8(a_device.libraryPath));
+			a_device.error = std::format("could not load {}", Util::PathHelpers::ToUtf8(a_device.libraryPath));
 			logger::info("[GpuCounters] {}", a_device.error);
 			return false;
 		}
@@ -191,20 +187,6 @@ namespace GpuCounters
 
 	namespace
 	{
-		std::string CsvEscape(std::string_view a_text)
-		{
-			if (a_text.find_first_of("\",\r\n") == std::string_view::npos)
-				return std::string(a_text);
-			std::string escaped = "\"";
-			for (char ch : a_text) {
-				if (ch == '"')
-					escaped.push_back('"');
-				escaped.push_back(ch);
-			}
-			escaped.push_back('"');
-			return escaped;
-		}
-
 		// Per filter, per frame; also keeps each filter's values per sample. Every sample measures the same frame shape,
 		// so occurrences and summed counters are divided by the sample count.
 		std::vector<RangeSummary> Summarize(const CaptureResult& a_result)
@@ -330,7 +312,7 @@ namespace GpuCounters
 			const bool header = !std::filesystem::exists(a_result.csvPath, ec) || std::filesystem::file_size(a_result.csvPath, ec) == 0;
 			std::ofstream csv(a_result.csvPath, std::ios::app);
 			if (!csv) {
-				logger::warn("[GpuCounters] could not write {}", ToUtf8(a_result.csvPath));
+				logger::warn("[GpuCounters] could not write {}", Util::PathHelpers::ToUtf8(a_result.csvPath));
 				return;
 			}
 			// Metric columns change between captures, so each capture repeats its header when it differs from a new file's.
@@ -338,10 +320,10 @@ namespace GpuCounters
 				csv << '\n';
 			csv << "capture,sample,start_frame,range,occurrence";
 			for (const auto& metric : a_result.metrics)
-				csv << ',' << CsvEscape(MetricLabel(metric));
+				csv << ',' << Util::CsvField(MetricLabel(metric));
 			csv << '\n';
 			for (const auto& range : a_result.rangeResults) {
-				csv << a_result.id << ',' << range.sample << ',' << a_result.startFrame << ',' << CsvEscape(range.name) << ','
+				csv << a_result.id << ',' << range.sample << ',' << a_result.startFrame << ',' << Util::CsvField(range.name) << ','
 				    << range.occurrence;
 				for (double value : range.values)
 					csv << ',' << value;

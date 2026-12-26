@@ -22,6 +22,7 @@
 #include "Snapshot/Retire.h"
 #include "Snapshot/UiCommandStream.h"
 #include "State.h"
+#include "Utils/Clocks.h"
 #include "Utils/Game.h"
 
 #include <algorithm>
@@ -372,7 +373,7 @@ namespace RenderGraph::Engine::Scaleform
 				recorder.stream->payload.reserve(recorder.payload);
 				recorder.stream->textures.reserve(recorder.textures);
 				recorder.stream->sequence = ++recorder.sequence;
-				recorder.stream->begun = Diagnostics::History::MenuTimes::Now();
+				recorder.stream->begun = Util::ClockNs();
 				recorder.stream->header = recorder.next;
 				UiResources::OpenStream(recorder.stream->sequence);
 				// The new stream carries its own copies.

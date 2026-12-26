@@ -10,6 +10,7 @@
 #include "SceneRenderer/EngineAccess/Walkers.h"
 #include "Snapshot/EngineReads.h"
 #include "Snapshot/Holders.h"
+#include "Utils/AtomicStats.h"
 
 #include "RenderGraph/Fatal.h"
 #include "SceneRenderer/Gpu/ScenePublish.h"
@@ -82,7 +83,7 @@ namespace SceneRenderer
 
 		void StampWoken(SceneTracker::Event* a_event)
 		{
-			a_event->stampNs = static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());
+			a_event->stampNs = Util::SteadyNowNs();
 			a_event->stampFrame = SceneRenderer::SceneClock::Step();
 		}
 

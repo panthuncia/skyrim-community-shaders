@@ -4,6 +4,7 @@
 #include "Internal.h"
 #include "SceneRenderer/EngineAccess/SceneClock.h"
 #include "Snapshot/Holders.h"
+#include "Utils/AtomicStats.h"
 #include "Utils/Zones.h"
 
 #include "SceneRenderer/EngineAccess/EngineReleases.h"
@@ -890,7 +891,7 @@ namespace SceneRenderer::Scene
 		publication->eventNs = std::exchange(unpublishedNs, 0);
 		publication->eventFrame = std::exchange(unpublishedFrame, 0u);
 		if (publication->eventNs) {
-			const auto nowNs = static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());
+			const auto nowNs = Util::SteadyNowNs();
 			const std::uint32_t frameNow = SceneRenderer::SceneClock::Step();
 			pumpStats.publishMs.push_back(nowNs > publication->eventNs ? static_cast<double>(nowNs - publication->eventNs) / 1.0e6 : 0.0);
 			pumpStats.publishFrames.push_back(frameNow >= publication->eventFrame ? frameNow - publication->eventFrame : 0u);

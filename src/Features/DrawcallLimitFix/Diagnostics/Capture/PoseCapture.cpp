@@ -5,7 +5,9 @@
 #include "SceneRenderer/Observe/PoseEvents.h"
 #include "Snapshot/FrameSnapshot.h"
 #include "Snapshot/Publication.h"
+#include "Utils/AtomicStats.h"
 #include "Utils/Hash.h"
+#include "Utils/Modules.h"
 #include "Utils/Switches.h"
 
 #include <algorithm>
@@ -203,25 +205,18 @@ namespace PoseCapture
 			return watch;
 		}
 
-		std::uint64_t Now() { return static_cast<std::uint64_t>(std::chrono::steady_clock::now().time_since_epoch().count()); }
-
-		void NoteMax(std::atomic<std::uint64_t>& a_max, std::uint64_t a_value)
-		{
-			for (auto max = a_max.load(std::memory_order_relaxed); a_value > max && !a_max.compare_exchange_weak(max, a_value, std::memory_order_relaxed);) {}
-		}
-
 		/** @brief Times a hook into a total and a maximum. */
 		struct Timed
 		{
 			std::atomic<std::uint64_t>& total;
 			std::atomic<std::uint64_t>* max;
-			std::uint64_t start = Now();
+			std::uint64_t start = Util::SteadyNowNs();
 			~Timed()
 			{
-				const auto spent = Now() - start;
+				const auto spent = Util::SteadyNowNs() - start;
 				total.fetch_add(spent, std::memory_order_relaxed);
 				if (max)
-					NoteMax(*max, spent);
+					Util::AtomicMax(*max, spent);
 			}
 		};
 
@@ -450,7 +445,7 @@ namespace PoseCapture
 			Put(out, a_clock);
 			Put(out, a_seq);
 			Put(out, a_actor.id);
-			Put(out, Now());
+			Put(out, Util::SteadyNowNs());
 			Put(out, a_position);
 			Put(out, static_cast<std::uint16_t>(a_skins.size()));
 			for (const auto& skin : a_skins) {
@@ -674,16 +669,9 @@ namespace PoseCapture
 		/** @brief Where a_rip is: the game's address as the address library gives it, else module+offset. */
 		std::string FrameName(std::uintptr_t a_rip)
 		{
-			HMODULE module = nullptr;
-			char name[MAX_PATH] = "?";
-			if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, reinterpret_cast<LPCSTR>(a_rip), &module))
-				GetModuleFileNameA(module, name, MAX_PATH);
-			std::string_view file(name);
-			const auto slash = file.find_last_of("\\/");
-			file = file.substr(slash == std::string_view::npos ? 0 : slash + 1);
-			if (module == reinterpret_cast<HMODULE>(REL::Module::get().base()))
+			if (reinterpret_cast<std::uintptr_t>(Util::ModuleAt(a_rip)) == REL::Module::get().base())
 				return fmt::format("game {:#x}", a_rip - REL::Module::get().base() + 0x140000000);
-			return fmt::format("{}+{:#x}", file, a_rip - reinterpret_cast<std::uintptr_t>(module));
+			return Util::ModuleOffset(a_rip);
 		}
 
 		/** @brief Points the watch at the player's named bones (re-armed when they move, and now and then for new threads). Under the lock. */
@@ -859,7 +847,7 @@ namespace PoseCapture
 				const auto at = Open(s.out, kUpdate);
 				Put(s.out, s.update);
 				Put(s.out, a_builder.Built().id);
-				Put(s.out, Now());
+				Put(s.out, Util::SteadyNowNs());
 				Close(s.out, at);
 				actors.reserve(s.actors.size());
 				for (const auto& [ref, actor] : s.actors)
@@ -942,7 +930,7 @@ namespace PoseCapture
 		void OnDrawn(const Events::PalettesDrawn& a_event)
 		{
 			auto& s = S();
-			const auto start = Now();
+			const auto start = Util::SteadyNowNs();
 			s.renderCalls.fetch_add(1, std::memory_order_relaxed);
 			std::scoped_lock lock(s.lock);
 			if (!Recording() || !Room(s))
@@ -989,9 +977,9 @@ namespace PoseCapture
 			const auto at = Open(s.out, kRender);
 			Put(s.out, out.data(), out.size());
 			Close(s.out, at);
-			const auto spent = Now() - start;
+			const auto spent = Util::SteadyNowNs() - start;
 			s.renderNs.fetch_add(spent, std::memory_order_relaxed);
-			NoteMax(s.renderMaxNs, spent);
+			Util::AtomicMax(s.renderMaxNs, spent);
 			++s.renders;
 			s.renderBlocksTotal += count;
 		}

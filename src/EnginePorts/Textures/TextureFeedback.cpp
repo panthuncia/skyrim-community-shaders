@@ -8,6 +8,7 @@
 #include "RenderGraph/UndeclaredAccess.h"
 #include "RenderGraph/Validation/Memcheck.h"
 #include "State.h"
+#include "Utils/AtomicStats.h"
 
 #include <OpenRenderGraph/Host/HostAccess.h>
 #include <OpenRenderGraph/Runtime.h>
@@ -155,7 +156,7 @@ namespace DCLF::TextureFeedback
 		const std::uint32_t age = FrameNow() - static_cast<std::uint32_t>(copy >> 32);
 		reads.fetch_add(1, std::memory_order_relaxed);
 		ageFrames.fetch_add(age, std::memory_order_relaxed);
-		for (std::uint32_t seen = maxAge.load(std::memory_order_relaxed); age > seen && !maxAge.compare_exchange_weak(seen, age, std::memory_order_relaxed);) {}
+		Util::AtomicMax(maxAge, age);
 		return true;
 	}
 

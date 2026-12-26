@@ -4,6 +4,8 @@
 #include "Features/DrawcallLimitFix/Features/Lod/LodEngine.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/EngineAccess/HookSites.h"
+#include "Utils/AtomicStats.h"
+#include "Utils/Clocks.h"
 
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "SceneRenderer/EngineAccess/SceneClock.h"
@@ -175,13 +177,6 @@ namespace DCLF::Features::Lod::LodGates
 
 		bool IsHidden(const RE::NiAVObject* a_object) { return Engine::IsHidden(a_object); }
 
-		std::int64_t Ticks()
-		{
-			LARGE_INTEGER now;
-			QueryPerformanceCounter(&now);
-			return now.QuadPart;
-		}
-
 		// State and token share one word, so an exchange with a stale token on a reused gate fails.
 		// Open, Flipping, Flipped, then Released. Or Open then Forced.
 		enum State : std::uint64_t
@@ -316,13 +311,6 @@ namespace DCLF::Features::Lod::LodGates
 			std::atomic<std::int64_t> oldestTicks{ 0 };
 		};
 		Counters counters;
-
-		void NoteMax(std::atomic<std::int64_t>& a_max, std::int64_t a_value)
-		{
-			auto current = a_max.load(std::memory_order_relaxed);
-			while (a_value > current && !a_max.compare_exchange_weak(current, a_value, std::memory_order_relaxed)) {
-			}
-		}
 
 		// Lock-free stacks for outcomes and newly opened gates. They live as long as the process.
 		org::runtime::PushStack<Outcome, org::runtime::QueueTeardown::Leak> outcomes;
@@ -610,9 +598,9 @@ namespace DCLF::Features::Lod::LodGates
 				ReleaseHeld(a_side, block, false);
 			}
 			ErasePendingOf(a_side, a_gate);
-			const auto ticks = Ticks() - a_gate.flippedTicks;
+			const auto ticks = Util::ClockTicks() - a_gate.flippedTicks;
 			counters.releaseTicks.fetch_add(ticks, std::memory_order_relaxed);
-			NoteMax(counters.releaseTicksMax, ticks);
+			Util::AtomicMax(counters.releaseTicksMax, ticks);
 			counters.releases.fetch_add(1, std::memory_order_relaxed);
 			a_gate.word.store(Word(a_gate.token, kReleased), std::memory_order_release);
 			Recycle(a_side, &a_gate);
@@ -805,7 +793,7 @@ namespace DCLF::Features::Lod::LodGates
 					if (node)
 						gate->outgoingNodes.push_back(node);
 			}
-			gate->openedTicks = Ticks();
+			gate->openedTicks = Util::ClockTicks();
 			gate->openedFrame = SceneClock::Step();
 			gate->word.store(Word(gate->token, kOpen), std::memory_order_release);
 			openGates.fetch_add(1, std::memory_order_acq_rel);
@@ -855,7 +843,7 @@ namespace DCLF::Features::Lod::LodGates
 			FreeRetiredTables(side);
 			std::uint32_t openNow = 0, oldestFrames = 0;
 			std::int64_t oldestTicks = 0;
-			const auto now = Ticks();
+			const auto now = Util::ClockTicks();
 			const auto frame = SceneClock::Step();
 			for (const auto* gate : side.open)
 				if ((gate->word.load(std::memory_order_acquire) & 7) == kOpen) {
@@ -1170,11 +1158,11 @@ namespace DCLF::Features::Lod::LodGates
 				if (node && SetHidden(node, true))
 					Extensions::PushReservedHidden(node, gatesHiddenSite);
 		}
-		gate->flippedTicks = Ticks();
+		gate->flippedTicks = Util::ClockTicks();
 		gate->flippedFrame = SceneClock::Step();
 		const auto ticks = gate->flippedTicks - gate->openedTicks;
 		counters.flipTicks.fetch_add(ticks, std::memory_order_relaxed);
-		NoteMax(counters.flipTicksMax, ticks);
+		Util::AtomicMax(counters.flipTicksMax, ticks);
 		counters.flipFrames.fetch_add(gate->flippedFrame - gate->openedFrame, std::memory_order_relaxed);
 		gate->word.store(Word(a_token, kFlipped), std::memory_order_release);
 		flipActive.store(0, std::memory_order_release);
@@ -1214,13 +1202,4 @@ namespace DCLF::Features::Lod::LodGates
 		return kFlushNames[a_index];
 	}
 
-	double TicksToMilliseconds(std::int64_t a_ticks)
-	{
-		static const double msPerTick = [] {
-			LARGE_INTEGER frequency;
-			QueryPerformanceFrequency(&frequency);
-			return 1000.0 / static_cast<double>(frequency.QuadPart);
-		}();
-		return static_cast<double>(a_ticks) * msPerTick;
-	}
 }

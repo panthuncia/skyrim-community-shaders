@@ -105,6 +105,12 @@ namespace Util
 	/** @brief ASCII-lowercased copy of the string. */
 	std::string ToLower(std::string text);
 
+	/** @brief One field of a CSV row: quoted, its quotes doubled, when it holds a quote, a comma or a line break. */
+	std::string CsvField(std::string_view text);
+
+	/** @brief The local time now for a file's name: "20261231-235959". */
+	std::string FileStamp();
+
 	/**
 	 * @brief Reads the UTF-8 code point at `pos` and advances `pos` past it. A malformed byte reads as itself, one byte
 	 * long, so the walk always makes progress.

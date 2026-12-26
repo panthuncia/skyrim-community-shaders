@@ -14,6 +14,7 @@
 #include "SceneRenderer/EngineAccess/EngineReleases.h"
 #include "SceneRenderer/Extensions/EngineEvents.h"
 #include "Snapshot/Holders.h"
+#include "Utils/AtomicStats.h"
 #include "Utils/VersionedRelocation.h"
 
 #include <ankerl/unordered_dense.h>
@@ -323,7 +324,7 @@ namespace DCLF::Features::Lod::Covers
 			cover.slot = freeSlots.back();
 			freeSlots.pop_back();
 			cover.token = ++serial * kSlots + cover.slot;
-			cover.openedNs = Gates::GateNowNs();
+			cover.openedNs = Util::SteadyNowNs();
 			// While a load screen is up nobody sees the change, and the player's own surroundings should not wait for all of it.
 			cover.holds = a_kind != Kind::Land && !LoadScreenUp() && HasLodObjects(SegmentedNode(RE::BGSTerrainManager::GetActiveManager(), a_x, a_y), a_x, a_y);
 			opened.fetch_add(1, std::memory_order_relaxed);
@@ -702,7 +703,7 @@ namespace DCLF::Features::Lod::Covers
 				const void* block = SegmentedBlock(node);
 				if (block && !cover.applied) {
 					cover.applied = true;
-					const auto us = static_cast<std::uint64_t>(Gates::GateMs(cover.openedNs, Gates::GateNowNs()) * 1000.0);
+					const auto us = static_cast<std::uint64_t>(Gates::GateMs(cover.openedNs, Util::SteadyNowNs()) * 1000.0);
 					sumUs.fetch_add(us, std::memory_order_relaxed);
 					if (us > maxUs.load(std::memory_order_relaxed))
 						maxUs.store(us, std::memory_order_relaxed);

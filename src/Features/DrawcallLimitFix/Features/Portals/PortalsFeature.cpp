@@ -15,6 +15,8 @@
 #include "SceneRenderer/Render/FrameDriver.h"
 #include "SceneRenderer/Settings/Switches.h"
 #include "Testing/Testing.h"
+#include "Utils/AtomicStats.h"
+#include "Utils/VersionedRelocation.h"
 
 #include <atomic>
 #include <chrono>
@@ -41,17 +43,12 @@ namespace DCLF::Features::Portals
 			std::atomic<bool> skip{ false };
 			std::atomic<std::uint64_t> setupNs{ 0 }, setups{ 0 }, walkNs{ 0 }, walks{ 0 };
 
-			std::uint64_t NowNs()
-			{
-				return static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());
-			}
-
 			/** @brief FUN_1401a4a00: occluder states reset and the rooms' world bounds refreshed. Skipped: the rooms' occluders reset here. */
 			struct Setup
 			{
 				static void thunk(void* a_tes, void* a_process, std::uint64_t a_arg, bool a_rooms)
 				{
-					const auto start = NowNs();
+					const auto start = Util::SteadyNowNs();
 					if (!skip.load(std::memory_order_relaxed)) {
 						func(a_tes, a_process, a_arg, a_rooms);
 					} else {
@@ -68,7 +65,7 @@ namespace DCLF::Features::Portals
 										*reinterpret_cast<std::uint32_t*>(static_cast<std::byte*>(const_cast<void*>(a_occluder)) + 0x40) = 0;
 								});
 					}
-					setupNs.fetch_add(NowNs() - start, std::memory_order_relaxed);
+					setupNs.fetch_add(Util::SteadyNowNs() - start, std::memory_order_relaxed);
 					setups.fetch_add(1, std::memory_order_relaxed);
 				}
 				static inline REL::Relocation<decltype(thunk)> func;
@@ -193,9 +190,9 @@ namespace DCLF::Features::Portals
 					return true;
 				}();
 				(void)decided;
-				const auto start = EngineWalk::NowNs();
+				const auto start = Util::SteadyNowNs();
 				func(a_tes, a_process);
-				EngineWalk::walkNs.fetch_add(EngineWalk::NowNs() - start, std::memory_order_relaxed);
+				EngineWalk::walkNs.fetch_add(Util::SteadyNowNs() - start, std::memory_order_relaxed);
 				EngineWalk::walks.fetch_add(1, std::memory_order_relaxed);
 				// Only with the entry ownership installed (written once at PostPostLoad), which needs this thunk.
 				if (Extensions::EntryOwnershipInstalled())
@@ -210,7 +207,7 @@ namespace DCLF::Features::Portals
 		void EarlyHooks()
 		{
 			const auto base = REL::Module::get().base();
-			if (!Engine::CallsTo(base + kPortalWalkCallSite, base + kPortalWalk))
+			if (!Util::VersionedRelocation::IsCallTo(base + kPortalWalkCallSite, base + kPortalWalk))
 				logger::info("[DCLF] portals: Main::Update's portal walk call is hooked by {}; DCLF's thunk chains onto it", HookSites::BranchTargetModule(base + kPortalWalkCallSite));
 			stl::write_thunk_call<PortalWalk>(base + kPortalWalkCallSite);
 			Extensions::NoteMainWalkInstalled();

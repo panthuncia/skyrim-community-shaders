@@ -24,6 +24,7 @@
 #include "Utils/GameThread.h"
 
 #include <ORGModuleServices/Async/PublishedValue.h>
+#include <fmt/ranges.h>
 
 #include <algorithm>
 #include <array>
@@ -313,10 +314,7 @@ namespace SceneRenderer::LoadHold
 
 		std::string Joined(const std::vector<std::string>& a_texts)
 		{
-			std::string text;
-			for (const auto& one : a_texts)
-				text += (text.empty() ? "" : "; ") + one;
-			return text.empty() ? "none" : text;
+			return a_texts.empty() ? "none" : fmt::format("{}", fmt::join(a_texts, "; "));
 		}
 
 		/** @brief Render thread, at a release: the window after the hold begins. */

@@ -59,11 +59,9 @@ namespace Snapshot
 				std::vector<std::pair<const std::type_info*, Row>> rows(a_rows.begin(), a_rows.end());
 				a_rows.clear();
 				std::sort(rows.begin(), rows.end(), [](const auto& a, const auto& b) { return a.second.ticks > b.second.ticks; });
-				LARGE_INTEGER frequency{};
-				::QueryPerformanceFrequency(&frequency);
 				std::string text;
 				for (std::size_t i = 0; i < rows.size() && i < 6; ++i) {
-					const double ms = static_cast<double>(rows[i].second.ticks) * 1000.0 / static_cast<double>(frequency.QuadPart);
+					const double ms = Util::TicksToMs(rows[i].second.ticks);
 					if (ms < 0.5)
 						break;
 					// A local type's name spells its function out; the part after the last scope is enough.

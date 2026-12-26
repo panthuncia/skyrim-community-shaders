@@ -1,6 +1,7 @@
 #include "RenderGraph/Native/FreeSlice.h"
 
 #include "RenderGraph/Native/Native.h"
+#include "Utils/AtomicStats.h"
 #include "Utils/MenuState.h"
 #include "Utils/Switches.h"
 #include "Vram/Target.h"
@@ -210,12 +211,6 @@ namespace RenderGraph::Engine::Native::FreeSlice
 			std::atomic<std::uint64_t> watchdog{ 0 };
 		};
 		Counts g_counts;
-
-		void AddMax(std::atomic<std::uint64_t>& a_max, std::uint64_t a_value)
-		{
-			for (std::uint64_t seen = a_max.load(std::memory_order_relaxed); a_value > seen && !a_max.compare_exchange_weak(seen, a_value, std::memory_order_relaxed);) {
-			}
-		}
 
 		double Ms(Clock::duration a_duration)
 		{
@@ -445,7 +440,7 @@ namespace RenderGraph::Engine::Native::FreeSlice
 		}
 		if (overrunMs > kOverrunNoiseMs) {
 			g_counts.overruns.fetch_add(1, std::memory_order_relaxed);
-			AddMax(g_counts.maxOverrunUs, static_cast<std::uint64_t>(overrunMs * 1000.0));
+			Util::AtomicMax(g_counts.maxOverrunUs, static_cast<std::uint64_t>(overrunMs * 1000.0));
 		}
 		if (s.window == Window::Pace) {
 			TracyPlot("CS.FreeSlice.PredictedMs", s.predictedMs);
@@ -473,9 +468,9 @@ namespace RenderGraph::Engine::Native::FreeSlice
 		Vram::Target().SetPendingFrees(stats.bytes[0]);
 		const std::uint64_t backlog = stats.bytes[0] + stats.bytes[1];
 		const std::uint64_t age = Age(stats);
-		AddMax(g_counts.peakCount, stats.count);
-		AddMax(g_counts.peakBytes, backlog);
-		AddMax(g_counts.peakOldest, age);
+		Util::AtomicMax(g_counts.peakCount, stats.count);
+		Util::AtomicMax(g_counts.peakBytes, backlog);
+		Util::AtomicMax(g_counts.peakOldest, age);
 		TracyPlot("CS.FreeSlice.BacklogMiB", static_cast<double>(backlog) / kMiB);
 		TracyPlot("CS.FreeSlice.BacklogCount", static_cast<std::int64_t>(stats.count));
 		TracyPlot("CS.FreeSlice.OldestPresents", static_cast<std::int64_t>(age));

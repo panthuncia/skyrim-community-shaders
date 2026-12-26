@@ -12,6 +12,7 @@
 #include "SceneRenderer/EngineAccess/HookSites.h"
 #include "SceneRenderer/Extensions/EngineEvents.h"
 #include "SceneRenderer/Shading/MaterialPort.h"
+#include "Utils/AtomicStats.h"
 
 #include <algorithm>
 #include <cstring>
@@ -223,7 +224,7 @@ namespace DCLF::Features::ParticleShader
 				NoteProperty(a_geometry, *record);
 				record->writing.store(false, std::memory_order_release);
 				captures.fetch_add(1, std::memory_order_relaxed);
-				for (std::uint32_t seen = peakQuads.load(std::memory_order_relaxed); quads > seen && !peakQuads.compare_exchange_weak(seen, quads);) {}
+				Util::AtomicMax(peakQuads, quads);
 			}
 		} else {
 			NoteUnfollowed(a_geometry);

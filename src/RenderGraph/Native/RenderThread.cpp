@@ -28,6 +28,8 @@
 #include "Snapshot/FrameSnapshot.h"
 #include "Snapshot/Publication.h"
 #include "StallProbe.h"
+#include "Utils/AtomicStats.h"
+#include "Utils/Clocks.h"
 #include "Utils/Switches.h"
 
 #include "Globals.h"
@@ -356,18 +358,7 @@ namespace RenderGraph::Engine::Native::RenderThread
 					FreeSlice::Run();
 					FreeSlice::End();
 				}
-				const auto start = Clock::now();
-				// The timer may wake late by up to about a millisecond: the rest is spun.
-				constexpr auto kSpin = std::chrono::milliseconds(1);
-				if (until - start > kSpin) {
-					static const HANDLE timer = ::CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
-					LARGE_INTEGER due{};  // relative, in 100 ns units
-					due.QuadPart = -std::chrono::duration_cast<std::chrono::nanoseconds>(until - kSpin - start).count() / 100;
-					if (timer && ::SetWaitableTimer(timer, &due, 0, nullptr, nullptr, FALSE))
-						::WaitForSingleObject(timer, INFINITE);
-				}
-				while (Clock::now() < until)
-					YieldProcessor();
+				Util::SleepUntil(until);
 				FrameTiming::AddWaitMs(sleepMs);
 			}
 
@@ -472,7 +463,7 @@ namespace RenderGraph::Engine::Native::RenderThread
 		void AddMax(std::atomic<std::uint64_t>& a_total, std::atomic<std::uint64_t>& a_max, std::uint64_t a_us)
 		{
 			a_total.fetch_add(a_us, std::memory_order_relaxed);
-			for (auto most = a_max.load(std::memory_order_relaxed); a_us > most && !a_max.compare_exchange_weak(most, a_us, std::memory_order_relaxed);) {}
+			Util::AtomicMax(a_max, a_us);
 		}
 
 		/** @brief The thread's scrap heap (MemoryManager::GetThreadScrapHeap), marked before the world and released after it. */

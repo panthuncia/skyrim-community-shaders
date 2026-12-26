@@ -693,7 +693,7 @@ namespace StallProbe
 		}
 		RenderRecord record;
 		record.loadEpoch = s.loadEpoch.load(std::memory_order_relaxed);
-		record.presentNs = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+		record.presentNs = Util::ClockNs();
 		// This render's parts, with the open ones (End's) up to now.
 		const auto now = Util::ClockTicks();
 		for (std::size_t p = 0; p < kRenderParts; ++p) {

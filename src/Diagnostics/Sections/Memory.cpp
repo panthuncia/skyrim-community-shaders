@@ -14,6 +14,8 @@
 #include "Snapshot/Holders.h"
 #include "TextureStreaming/Streamer.h"
 #include "Utils/FileSystem.h"
+#include "Utils/Format.h"
+#include "Utils/Modules.h"
 #include "Utils/SystemInfo.h"
 #include "Vram/GraphMemory.h"
 #include "Vram/Target.h"
@@ -113,25 +115,6 @@ namespace Diagnostics::Sections
 			default:
 				return "other";
 			}
-		}
-
-		/** @brief The file name of the module at a_base, empty when none is loaded there. */
-		std::string ModuleAt(const void* a_base)
-		{
-			HMODULE module = nullptr;
-			if (!::GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, static_cast<LPCWSTR>(a_base), &module) ||
-				!module)
-				return {};
-			wchar_t path[MAX_PATH]{};
-			if (!::GetModuleFileNameW(module, path, MAX_PATH))
-				return {};
-			return Util::PathHelpers::ToUtf8(std::filesystem::path(path).filename());
-		}
-
-		std::string CsvField(std::string a_text)
-		{
-			std::ranges::replace(a_text, ',', ';');
-			return a_text;
 		}
 
 		/** @brief The process's, the machine's and the GPU's memory now, from the kernel and every allocator that reports. Any thread. */
@@ -240,7 +223,7 @@ namespace Diagnostics::Sections
 			allocations.reserve(byBase.size());
 			for (const auto& [base, allocation] : byBase) {
 				if (allocation.type == MEM_IMAGE) {
-					auto& group = byModule[ModuleAt(base)];
+					auto& group = byModule[Util::ModuleFileName(Util::ModuleAt(base))];
 					group.regions += allocation.regions;
 					group.committed += allocation.committed;
 				} else
@@ -249,12 +232,12 @@ namespace Diagnostics::Sections
 			std::vector<std::pair<std::string, Group>> modules(byModule.begin(), byModule.end());
 			std::ranges::sort(modules, [](const auto& a, const auto& b) { return a.second.committed > b.second.committed; });
 			for (const auto& [name, group] : modules)
-				out += fmt::format("module,{},image,,{},{},\n", CsvField(name.empty() ? std::string("(unknown)") : name), group.regions, group.committed);
+				out += fmt::format("module,{},image,,{},{},\n", Util::CsvField(name.empty() ? std::string("(unknown)") : name), group.regions, group.committed);
 			std::ranges::sort(allocations, [](const Allocation& a, const Allocation& b) { return a.committed > b.committed; });
 			constexpr std::size_t kTopAllocations = 200;
 			for (std::size_t i = 0; i < allocations.size() && i < kTopAllocations; ++i) {
 				const auto& allocation = allocations[i];
-				out += fmt::format("allocation,{},{},{},{},{},{:#x}\n", CsvField(ModuleAt(allocation.base)), RegionType(allocation.type),
+				out += fmt::format("allocation,{},{},{},{},{},{:#x}\n", Util::CsvField(Util::ModuleFileName(Util::ModuleAt(allocation.base))), RegionType(allocation.type),
 					ProtectText(allocation.protect), allocation.regions, allocation.committed, reinterpret_cast<std::uintptr_t>(allocation.base));
 			}
 			if (allocations.size() > kTopAllocations) {

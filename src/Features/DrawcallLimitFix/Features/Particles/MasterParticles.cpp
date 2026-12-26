@@ -14,6 +14,7 @@
 #include "SceneRenderer/Render/Dropped.h"
 #include "SceneRenderer/Scene/FrameView/FrameView.h"
 #include "SceneRenderer/Settings/Switches.h"
+#include "Utils/VersionedRelocation.h"
 
 #include <atomic>
 #include <mutex>
@@ -249,7 +250,7 @@ namespace DCLF::Features::Particles::MasterParticles
 		// masters stay the engine's.
 		const auto removal = REL::Offset(kRemovalCall).address();
 		const auto setAt = REL::Offset(kArraySetAt).address();
-		if (!Engine::CallsTo(removal, setAt)) {
+		if (!Util::VersionedRelocation::IsCallTo(removal, setAt)) {
 			const auto module = HookSites::BranchTargetModule(removal);
 			if (module == HookSites::ModuleOf(setAt)) {
 				logger::warn("[DCLF] master particles: the call at {:#x} is not the master removal's SetAt; they stay the engine's", removal);
@@ -267,7 +268,7 @@ namespace DCLF::Features::Particles::MasterParticles
 		logger::info(
 			"[DCLF] master particles: on: the particle manager's masters are unheld category roots; removal hooked at {:#x}; "
 			"the world reset's remove-all at {:#x} {}",
-			removal, reset, Engine::CallsTo(reset, REL::Offset(kRemoveAll).address()) ? "is the engine's (SceneWriterFramework's detour fires its detaches)" : "is not a call to the remove-all <- FLAG");
+			removal, reset, Util::VersionedRelocation::IsCallTo(reset, REL::Offset(kRemoveAll).address()) ? "is the engine's (SceneWriterFramework's detour fires its detaches)" : "is not a call to the remove-all <- FLAG");
 	}
 
 	void Lines(std::string& a_text)
