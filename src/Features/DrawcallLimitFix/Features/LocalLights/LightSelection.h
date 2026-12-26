@@ -31,8 +31,8 @@ namespace DCLF
 	 *
 	 * The lights are not tested against the game half's camera. The render side draws with its own camera (late look, the
 	 * presentation blend), so the selection keeps candidates instead: every light that passes its own tests and the room test, up to
-	 * kMaxCandidates. The lights the game camera sees come first, then the rest by how near they are to its view. Each render then
-	 * keeps the candidates its drawn camera sees, at most four lights with the sun, in the engine's order (LightSet.cpp, PickLights).
+	 * LocalShadowCandidates::kMax. The lights the game camera sees come first, then the rest by how near they are to its view.
+	 * Each render then keeps the candidates its drawn camera sees, at most four lights with the sun, in the engine's order (LightSet.cpp, PickLights).
 	 *
 	 * While Light Limit Fix's local shadow cache is on, its caster rotation orders both halves instead, so that over a few frames
 	 * every light's map reaches the cache: the candidates are taken in the rotation's last published order, ahead of the lights it
@@ -98,8 +98,6 @@ namespace DCLF
 
 		/** @brief The most lights a render keeps, with the sun: the shadow mask's four channels. */
 		static constexpr std::uint32_t kMaxLights = 4;
-		/** @brief The most lights a selection keeps as candidates, with the sun. */
-		static constexpr std::uint32_t kMaxCandidates = 8;
 
 		static LightSelection& Get();
 		/**

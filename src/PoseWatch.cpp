@@ -2,7 +2,7 @@
 
 #if !defined(CS_RELEASE_PROFILE)
 
-#include "SceneRenderer/Gpu/WriterPublish.h"
+#include "SceneRenderer/Api/PoseAudit.h"
 #include "Utils/Switches.h"
 #include "Utils/Hash.h"
 

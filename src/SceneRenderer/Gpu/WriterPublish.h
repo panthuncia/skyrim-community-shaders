@@ -1,5 +1,6 @@
 #pragma once
 
+#include "SceneRenderer/Api/PoseAudit.h"
 #include "SceneRenderer/Gpu/ObjectRecords.h"
 #include "SceneRenderer/Shading/LightingConstants.h"
 #include "Simulation/Publication.h"
@@ -230,23 +231,6 @@ namespace SceneRenderer::WriterPublish
 	* family samples its skins the same way.
 	*/
 	bool SamplePaletteRows(const RE::BSGeometry& a_geometry, std::vector<std::array<float, 4>>& a_out);
-	/** @brief How far an actor's newest record trails its skins' bones now (RecordLag). */
-	struct RecordLag
-	{
-		std::uint32_t geometries = 0;  // skinned geometries in the record compared
-		std::uint32_t bones = 0;       // their bones
-		std::uint32_t differing = 0;   // bones whose palette translation moved since the record
-		float maxDelta = 0.0f;         // the largest such move, in game units
-		std::string worstBone;         // the bone it belongs to
-		std::uint64_t seq = 0;         // the record's publish order
-	};
-	/**
-	* @brief Diagnostic: a_actor's newest record against its skins' palettes from their bones now. A bone written after the record was
-	* published shows here. Main thread, with the actor's 3D stable (the capture, an update's end).
-	*/
-	RecordLag AuditRecordLag(const RE::TESObjectREFR& a_actor);
-	/** @brief Diagnostic (the pose watch): the last second's actor records that mix two poses, as a log line. Any thread. */
-	std::string TakeMixedRecordLine();
 
 	/**
 	* @brief Calls a_visit once, under the index lock, with a_actor's skinned geometries whose bones are readable now

@@ -7,7 +7,7 @@
 #include <rhi_interop_vulkan.h>
 
 #include "Feature.h"
-#include "Features/DrawcallLimitFix/Integrations/InteriorSun/WindowEntries.h"
+#include "Features/InteriorSunWindowEntries.h"
 #include "Features/CloudShadows.h"
 #include "Features/CloudShadows/ORGCloudShadows.h"
 #include "EnginePorts/Textures/GpuTextures.h"
