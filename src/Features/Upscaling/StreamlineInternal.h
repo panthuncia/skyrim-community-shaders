@@ -85,6 +85,7 @@ namespace StreamlineDetail
 		uint32_t reflexCachedFrameLimitUs = 0;
 		bool reflexCachedMarkers = false;
 
+		// DLSS-G's last mode. The render thread's alone.
 		bool dlssgModeCached = false;
 		bool dlssgModeOn = false;
 		uint32_t dlssgCachedRenderW = 0, dlssgCachedRenderH = 0;

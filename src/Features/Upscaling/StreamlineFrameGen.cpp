@@ -637,10 +637,8 @@ bool Streamline::EnsureDLSSGPresentTag()
 
 bool Streamline::CompleteSwapchainTeardown(FrameGen::Method a_madeFor)
 {
-	// Per-swapchain options are invalid after teardown.
-	g_sl.dlssgModeCached = false;
-	g_sl.dlssgModeOn = false;
-
+	// The render thread turned DLSS-G's mode off before it asked for this change (TurnDLSSGOffBeforeSwapchainChange), and its mode
+	// fields are not touched here.
 	g_sl.dlssgCloneTagsPrimed.store(false, std::memory_order_release);
 
 	if (g_fsrfgCurrentlyLoaded.load(std::memory_order_acquire)) {
