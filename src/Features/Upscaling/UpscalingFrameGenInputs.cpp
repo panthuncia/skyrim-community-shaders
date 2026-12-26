@@ -8,7 +8,7 @@
 #include "Snapshot/Publication.h"
 
 #include "EnginePorts/Tripwire/Tripwire.h"
-#include "Features/HDRDisplay.h"
+#include "Features/HDRDisplay/HDRDisplayPasses.h"
 #include "Features/Upscaling/FrameGenController.h"
 #include "Features/Upscaling/FramePresenter.h"
 #include "Features/Upscaling/Streamline.h"
@@ -36,9 +36,7 @@ ID3D11Resource* Upscaling::CaptureHudlessColor()
 	// subtracts one from the other. At this point of the frame it still holds the last composite.
 	auto& hdr = globals::features::hdrDisplay;
 	if (hdr.loaded && hdr.IsHDREnabledForFrame()) {
-		if (!hdr.outputTexture || !hdr.outputTexture->srv)
-			return nullptr;
-		return CopyHudlessColor(hdr.outputTexture->srv.get()) ? HudlessResource() : nullptr;
+		return CopyHudlessColor(HDRDisplayPasses::Get().OutputView()) ? HudlessResource() : nullptr;
 	}
 
 	auto& fb = CS_ENGINE_READ(Renderer, CapturePoint, globals::game::renderer)->GetRuntimeData().renderTargets[RE::RENDER_TARGETS::kFRAMEBUFFER];

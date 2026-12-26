@@ -1,6 +1,5 @@
 #pragma once
 
-#include "Buffer.h"
 #include "Feature.h"
 
 #include <DirectXMath.h>
@@ -71,7 +70,7 @@ public:
 
 	/** @brief Forces bUse64bitsHDRRenderTarget for float16 targets; call right before BSShaderRenderTargets::Create. */
 	void PreCreateRenderTargets();
-	/** @brief Creates the HDR, output and UI textures and declares the render graph's composite. */
+	/** @brief Declares the HDR, output and UI textures and the render graph's composite. */
 	virtual void SetupResources() override;
 	/** @brief Installs HDR pipeline hooks when the Upscaling feature is not loaded. */
 	virtual void PostPostLoad() override;
@@ -133,9 +132,6 @@ public:
 	 */
 	void SetPresentSuppressed(bool value) { presentSuppressed = value; }
 
-	/** @brief Releases the HDR textures. */
-	void DestroyResources();
-
 	XM_ALIGNED_STRUCT(16)
 	HDRDataCB
 	{
@@ -158,11 +154,8 @@ public:
 	/** @brief The composite's constants from the current settings and game state. */
 	HDRDataCB BuildHDRData() const;
 
-	Texture2D* hdrTexture = nullptr;
-	Texture2D* outputTexture = nullptr;
-	Texture2D* uiTexture = nullptr;     // Separate UI render target for proper compositing
 	uint movieDrawnFrame = UINT32_MAX;  // frameCount when a Bink movie was last drawn into the UI buffer
-	uint sceneClearFrame = UINT32_MAX;  // frameCount whose movie draw asked ApplyHDR to clear hdrTexture
+	uint sceneClearFrame = UINT32_MAX;  // frameCount whose movie draw asked ApplyHDR to clear the scene
 
 	/** @brief Detects whether Windows HDR is currently active on the swap chain's monitor. */
 	static bool DetectHDR();
@@ -203,9 +196,6 @@ public:
 	mutable bool cachedDisplayLuminanceValid = false;
 
 private:
-	/** @brief Render thread, after the frame's adoption point. Wraps the graph textures' adopted versions and makes their views again. */
-	void FollowGraphTextures();
-
 	bool showHDRWarningPopup = false;
 	bool pendingHDREnable = false;
 	bool hdrEnabledForFrame = false;

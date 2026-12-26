@@ -11,7 +11,6 @@
 #include "EnginePorts/Tripwire/ForeignDraws.h"
 #include "EnginePorts/Tripwire/Tripwire.h"
 #include "EnginePorts/UiTargets.h"
-#include "Features/HDRDisplay.h"
 #include "Features/HDRDisplay/HDRDisplayPasses.h"
 #include "Globals.h"
 #include "RenderGraph/AnchorPasses.h"
@@ -1153,9 +1152,10 @@ namespace RenderGraph::Engine::Scaleform::Passes
 				                                           static_cast<std::uint32_t>(RE::RENDER_TARGET::kBOOK_TEXT_0) + (static_cast<std::uint32_t>(a_role) - static_cast<std::uint32_t>(Role::Book0));
 				return renderer ? TextureOf(REX::W32::AsReal(renderer->GetRuntimeData().renderTargets[target].RTV), a_format) : nullptr;
 			}
-			const auto& hdr = globals::features::hdrDisplay;
-			a_format = DXGI_FORMAT_UNKNOWN;
-			return hdr.loaded && hdr.uiTexture && hdr.uiTexture->rtv ? TextureOf(hdr.uiTexture->rtv.get(), a_format) : nullptr;
+			winrt::com_ptr<ID3D11Texture2D> ui;
+			ui.copy_from(HDRDisplayPasses::Get().UiTexture());
+			a_format = ui ? DXGI_FORMAT_R8G8B8A8_UNORM : DXGI_FORMAT_UNKNOWN;
+			return ui;
 		}
 
 		const char* RoleName(Role a_role)
@@ -1233,7 +1233,7 @@ namespace RenderGraph::Engine::Scaleform::Passes
 			DXGI_FORMAT format{};
 			if (RoleTexture(Role::Framebuffer, format).get() != target.texture)
 				return target;
-			// HDR Display's wrapper keeps the texture alive, so the raw pointer outlives the com_ptr.
+			// HDR Display's twin keeps the texture alive, so the raw pointer outlives the com_ptr.
 			const auto ui = RoleTexture(Role::HdrUi, format);
 			if (!ui || format == DXGI_FORMAT_UNKNOWN)
 				RenderGraph::Fatal("Scaleform", "HDR is on and its UI texture has no render target view");
@@ -1251,10 +1251,10 @@ namespace RenderGraph::Engine::Scaleform::Passes
 						return backBuffer;
 				return AfterUpscale(FrameAnchors::Colour(static_cast<std::uint32_t>(target)));
 			}
-			if (auto owned = HDRDisplayPasses::Get().GraphOf(a_colour)) {
+			if (a_role == Role::HdrUi) {
 				// The graph-owned HDR UI twin, which the composite reads.
 				a_ownId = "cs.scaleform.hdr-ui";
-				return owned;
+				return HDRDisplayPasses::Get().Slot(HDRDisplayPasses::Texture::Ui);
 			}
 			return ImportTarget(a_colour, a_format, fmt::format("cs.scaleform.target.{}", static_cast<int>(a_role)));
 		}

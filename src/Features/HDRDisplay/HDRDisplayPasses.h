@@ -4,7 +4,6 @@
 #include "RenderGraph/Port.h"
 
 #include <d3d11.h>
-#include <functional>
 #include <memory>
 
 namespace FrameAnchors
@@ -20,8 +19,7 @@ namespace FrameAnchors
 * A Bink frame's scene clear is a gated dispatch before the composite, since Bink draws into the UI texture and leaves the scene alone.
 * While Community Shaders' menu is open, the step also composes the scene alone into the clean output, which a screenshot copies
 * so it shows no menu.
-* The scene, output and UI textures are persistent published twins exported to D3D11, where HDR Display makes its views. They are
-* declared on DisplaySize, so a new display size is a new version of each, adopted with its frame revision.
+* The scene, output and UI textures are persistent published twins, which passes name by their slots. They are declared on DisplaySize, so a new display size is a new version of each, adopted with its frame revision.
 * The client is declared on DisplaySize, whatever the HDR state, and registered at setup's build. The back buffer is kFRAMEBUFFER's
 * slot, which the engine target set holds from Engine::Setup on. The interface draws into the UI texture by its slot
 * (Engine::UiTargets). Any failure is fatal. Render thread throughout. Free of ORG/Vulkan includes.
@@ -31,8 +29,8 @@ class HDRDisplayPasses : public RenderGraph::Port<HDRDisplayPasses>
 public:
 	static constexpr std::string_view kName = "HDR Display";
 
-	/** @brief At SetupResources. @return Whether the graph path runs. A failure is fatal. */
-	bool Setup();
+	/** @brief At SetupResources, after the textures are declared. A failure is fatal. */
+	void Setup();
 
 	/** @brief The textures the graph owns. */
 	enum class Texture
@@ -45,26 +43,17 @@ public:
 	};
 
 	/**
-	* @brief Declares a persistent, exported, published twin on DisplaySize, once a session. A later call (a rebuild) wraps the same
-	* twin; another format is fatal, since its id is published once.
-	* @return A wrapper of the export's texture only, since HDR Display makes the views. A failure is fatal.
+	* @brief Declares a persistent, published twin on DisplaySize, once a session. A later call (a rebuild) keeps the twin; another
+	* format is fatal, since its id is published once.
 	*/
-	Texture2D* MakeTexture(Texture a_texture, const D3D11_TEXTURE2D_DESC& a_desc, const char* a_name);
+	void Declare(Texture a_texture, const D3D11_TEXTURE2D_DESC& a_desc, const char* a_name);
 
-	/**
-	* @brief Render thread, at the frame's start. The adopted version's D3D11 texture when it is not a_current, else null.
-	* The caller wraps it and makes its views again. Its reference is the caller's to take (AddRef'd).
-	*/
-	ID3D11Texture2D* NewExport(Texture a_texture, ID3D11Texture2D* a_current);
+	/** @brief The UI texture's D3D11 export and its view, at the adopted version. Null before it is declared. Render thread. */
+	ID3D11Texture2D* UiTexture() const;
+	ID3D11RenderTargetView* UiTarget() const;
 
-	/** @brief Call after the wrappers are gone. The twins stay for the session; the next SetupResources wraps them again. */
-	void ReleaseTextures();
-
-	/**
-	* @brief The twin's slot, as passes declare it, for its current or its last wrapped D3D11 texture. Empty for any other
-	* texture, which must then be imported.
-	*/
-	FrameAnchors::Texture GraphOf(ID3D11Texture2D* a_texture) const;
+	/** @brief The composite's D3D11 view, for frame generation's hudless copy. Null before it is declared. Render thread. */
+	ID3D11ShaderResourceView* OutputView() const;
 
 	/** @brief A declared twin's slot, stable for the session. Empty before it is declared. */
 	FrameAnchors::Texture Slot(Texture a_texture) const;
@@ -82,11 +71,6 @@ public:
 	/** @brief Whether this frame's Compose cleared the UI texture, so ClearUIBuffer leaves it alone. Resets the answer. */
 	bool TakeUIClear();
 
-	/**
-	* @brief The import the registered passes write a_texture through, or null. Readers in other anchors must use it, because a
-	* second import of the same image would be a separate graph resource with no ordering after these writes.
-	*/
-	FrameAnchors::Texture ImportOf(ID3D11Texture2D* a_texture) const;
 	~HDRDisplayPasses();
 
 	struct Impl;

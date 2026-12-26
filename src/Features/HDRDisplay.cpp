@@ -5,7 +5,6 @@
 
 #include "PCH.h"
 
-#include "Buffer.h"
 #include "Effects11.h"
 #include "EnginePorts/Targets/EngineTargets.h"
 #include "Features/HDRDisplay/HDRDisplayPasses.h"
@@ -31,6 +30,7 @@
 #include <dxgi1_4.h>
 #include <dxgi1_6.h>
 #include <imgui.h>
+#include <winrt/base.h>
 
 #define I18N_KEY_PREFIX "feature.hdr_display."
 
@@ -751,9 +751,6 @@ void HDRDisplay::PostPostLoad()
 
 void HDRDisplay::SetupResources()
 {
-	if (hdrTexture || outputTexture || uiTexture)
-		DestroyResources();
-
 	DetectHDR();
 
 	// The setting reaches the frame as the HdrEnabled variable, written below and at every BeginRenderFrame.
@@ -769,19 +766,14 @@ void HDRDisplay::SetupResources()
 	cachedDisplayMaxLuminance = GetDisplayMaxLuminance();
 
 	// Set up swap chain color space BEFORE querying format and creating textures
-	// This ensures outputTexture matches the swap chain's format
+	// This ensures the output texture matches the swap chain's format
 	UpdateSwapChainColorSpace();
 
 	auto renderer = CS_ENGINE_READ(Renderer, Other, globals::game::renderer);
 	auto& main = renderer->GetRuntimeData().renderTargets[RE::RENDER_TARGETS::kMAIN];
 
 	D3D11_TEXTURE2D_DESC texDesc{};
-	D3D11_SHADER_RESOURCE_VIEW_DESC srvDesc = {};
-	D3D11_UNORDERED_ACCESS_VIEW_DESC uavDesc = {};
-
 	REX::W32::AsReal(main.texture)->GetDesc(&texDesc);
-	REX::W32::AsReal(main.SRV)->GetDesc(&srvDesc);
-	REX::W32::AsReal(main.UAV)->GetDesc(&uavDesc);
 
 	// Get the actual swap chain format for output texture
 	DXGI_FORMAT swapChainFormat = DXGI_FORMAT_R10G10B10A2_UNORM;  // HDR format
@@ -796,57 +788,24 @@ void HDRDisplay::SetupResources()
 																"other");
 	}
 
+	auto& passes = HDRDisplayPasses::Get();
 	texDesc.Format = DXGI_FORMAT_R16G16B16A16_FLOAT;
-	srvDesc.Format = texDesc.Format;
-	uavDesc.Format = texDesc.Format;
+	passes.Declare(HDRDisplayPasses::Texture::Scene, texDesc, "HDR::HdrTexture");
 
-	// The textures are graph-owned, exported to D3D11 (HDRDisplayPasses::MakeTexture).
-	auto& graphTextures = HDRDisplayPasses::Get();
-	hdrTexture = graphTextures.MakeTexture(HDRDisplayPasses::Texture::Scene, texDesc, "HDR::HdrTexture");
-	hdrTexture->CreateSRV(srvDesc);
-	hdrTexture->CreateUAV(uavDesc);
-
-	// RTV so ISHDR can render directly into this float texture
-	D3D11_RENDER_TARGET_VIEW_DESC hdrRtvDesc{};
-	hdrRtvDesc.Format = DXGI_FORMAT_R16G16B16A16_FLOAT;
-	hdrRtvDesc.ViewDimension = D3D11_RTV_DIMENSION_TEXTURE2D;
-	hdrRtvDesc.Texture2D.MipSlice = 0;
-	hdrTexture->CreateRTV(hdrRtvDesc);
-
-	// The composite is copied into the back buffer, and a copy needs equal formats.
+	// The composite is copied into the back buffer, and a copy needs equal formats. A shot's clean composite has the same one.
 	texDesc.Format = swapChainFormat;
-	srvDesc.Format = texDesc.Format;
-	uavDesc.Format = texDesc.Format;
-
-	outputTexture = graphTextures.MakeTexture(HDRDisplayPasses::Texture::Output, texDesc, "HDR::OutputTexture");
-	outputTexture->CreateSRV(srvDesc);
-	outputTexture->CreateUAV(uavDesc);
+	passes.Declare(HDRDisplayPasses::Texture::Output, texDesc, "HDR::OutputTexture");
+	passes.Declare(HDRDisplayPasses::Texture::CleanOutput, texDesc, "HDR::CleanOutput");
 
 	// UI texture for separate UI rendering
 	// Use R8G8B8A8_UNORM (8-bit SDR) - vanilla UI is SDR and 8-bit precision
 	// naturally truncates near-black ghost bar artifacts to zero
-	D3D11_TEXTURE2D_DESC uiTexDesc = texDesc;
-	uiTexDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
-	uiTexDesc.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
-
-	D3D11_SHADER_RESOURCE_VIEW_DESC uiSrvDesc = srvDesc;
-	uiSrvDesc.Format = uiTexDesc.Format;
-
-	D3D11_UNORDERED_ACCESS_VIEW_DESC uiUavDesc = uavDesc;
-	uiUavDesc.Format = uiTexDesc.Format;
-
-	uiTexture = graphTextures.MakeTexture(HDRDisplayPasses::Texture::Ui, uiTexDesc, "HDR::UiTexture");
-	uiTexture->CreateSRV(uiSrvDesc);
-	uiTexture->CreateUAV(uiUavDesc);
-
-	D3D11_RENDER_TARGET_VIEW_DESC rtvDesc{};
-	rtvDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
-	rtvDesc.ViewDimension = D3D11_RTV_DIMENSION_TEXTURE2D;
-	rtvDesc.Texture2D.MipSlice = 0;
-	uiTexture->CreateRTV(rtvDesc);
+	texDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+	texDesc.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
+	passes.Declare(HDRDisplayPasses::Texture::Ui, texDesc, "HDR::UiTexture");
 
 	// ApplyHDR composes on the render graph from here on. A failure is fatal.
-	HDRDisplayPasses::Get().Setup();
+	passes.Setup();
 }
 
 void HDRDisplay::BeginRenderFrame()
@@ -863,60 +822,12 @@ void HDRDisplay::BeginRenderFrame()
 		logger::info("HDR: enableHDR={} adopted with the frame revision (the setting is {})", hdrEnabledForFrame, requestedHDR);
 		UpdateSwapChainColorSpace();
 	}
-	FollowGraphTextures();
 	RaiseHdrVariable(requestedHDR, "HDRDisplay::BeginRenderFrame");
-}
-
-namespace
-{
-	/** @brief A wrapper of a_texture (its reference taken) with a_old's views made again on it. Deletes a_old. */
-	Texture2D* Rewrap(Texture2D* a_old, ID3D11Texture2D* a_texture, const char* a_name)
-	{
-		auto* next = new Texture2D(a_texture, a_name);
-		if (a_old->srv) {
-			D3D11_SHADER_RESOURCE_VIEW_DESC desc{};
-			a_old->srv->GetDesc(&desc);
-			next->CreateSRV(desc);
-		}
-		if (a_old->uav) {
-			D3D11_UNORDERED_ACCESS_VIEW_DESC desc{};
-			a_old->uav->GetDesc(&desc);
-			next->CreateUAV(desc);
-		}
-		if (a_old->rtv) {
-			D3D11_RENDER_TARGET_VIEW_DESC desc{};
-			a_old->rtv->GetDesc(&desc);
-			next->CreateRTV(desc);
-		}
-		delete a_old;
-		return next;
-	}
-}
-
-void HDRDisplay::FollowGraphTextures()
-{
-	// After the frame's adoption point: a new display size is a new version of each graph texture, with a new D3D11 export.
-	auto& graph = HDRDisplayPasses::Get();
-	const std::pair<HDRDisplayPasses::Texture, Texture2D**> textures[] = {
-		{ HDRDisplayPasses::Texture::Scene, &hdrTexture },
-		{ HDRDisplayPasses::Texture::Output, &outputTexture },
-		{ HDRDisplayPasses::Texture::Ui, &uiTexture },
-	};
-	static constexpr const char* kNames[] = { "HDR::HdrTexture", "HDR::OutputTexture", "HDR::UiTexture" };
-	for (std::size_t i = 0; i < std::size(textures); ++i) {
-		auto& wrapper = *textures[i].second;
-		if (!wrapper)
-			continue;
-		auto* next = graph.NewExport(textures[i].first, wrapper->resource.get());
-		if (!next)
-			continue;
-		wrapper = Rewrap(wrapper, next, kNames[i]);
-	}
 }
 
 void HDRDisplay::PrepareMovieDraw()
 {
-	if (!IsHDREnabledForFrame() || !hdrTexture)
+	if (!UsesDeferredPresentComposite())
 		return;
 	// The clear is a pass before the composite (HDRDisplayPasses::Compose): the movie draws into the UI texture, and nothing reads or
 	// writes the scene until the composite.
@@ -926,7 +837,7 @@ void HDRDisplay::PrepareMovieDraw()
 
 bool HDRDisplay::UsesDeferredPresentComposite() const
 {
-	return loaded && IsHDREnabledForFrame() && uiTexture && uiTexture->rtv;
+	return loaded && IsHDREnabledForFrame() && HDRDisplayPasses::Get().IsActive();
 }
 
 namespace
@@ -1025,12 +936,13 @@ HRESULT HDRDisplay::HandleSwapChainPresent(
 
 void HDRDisplay::ClearUIBuffer()
 {
-	auto* context = globals::d3d::context;
-	if (!context || !uiTexture || !uiTexture->rtv || HDRDisplayPasses::Get().TakeUIClear())
+	auto& passes = HDRDisplayPasses::Get();
+	auto* target = passes.UiTarget();
+	if (passes.TakeUIClear() || !target)
 		return;
 	const float clearColor[4]{};
 	globals::profiler->BeginPass("HDRDisplay::ClearUI");
-	context->ClearRenderTargetView(uiTexture->rtv.get(), clearColor);
+	globals::d3d::context->ClearRenderTargetView(target, clearColor);
 	globals::profiler->EndPass();
 }
 
@@ -1039,47 +951,12 @@ void HDRDisplay::ApplyHDR()
 	ZoneScoped;
 	std::lock_guard<std::mutex> lock(settingsMutex);
 
-	if (!hdrTexture || !outputTexture)
-		return;
-
 	// A movie frame's scene clear, made before the composite (PrepareMovieDraw). One from an earlier frame whose composite never ran
 	// is dropped, since that frame's scene was never read.
 	const bool clearScene = std::exchange(sceneClearFrame, UINT32_MAX) == globals::state->frameCount;
 
 	// With the menu open the graph also composes the scene alone, which a screenshot copies so it shows no menu.
 	HDRDisplayPasses::Get().Compose(BuildHDRData(), clearScene, Menu::GetSingleton()->IsOpen());
-}
-
-void HDRDisplay::DestroyResources()
-{
-	if (hdrTexture) {
-		hdrTexture->srv = nullptr;
-		hdrTexture->uav = nullptr;
-		hdrTexture->rtv = nullptr;
-		hdrTexture->resource = nullptr;
-		delete hdrTexture;
-		hdrTexture = nullptr;
-	}
-
-	if (outputTexture) {
-		outputTexture->srv = nullptr;
-		outputTexture->uav = nullptr;
-		outputTexture->resource = nullptr;
-		delete outputTexture;
-		outputTexture = nullptr;
-	}
-
-	if (uiTexture) {
-		uiTexture->srv = nullptr;
-		uiTexture->uav = nullptr;
-		uiTexture->rtv = nullptr;
-		uiTexture->resource = nullptr;
-		delete uiTexture;
-		uiTexture = nullptr;
-	}
-
-	// The twins stay for the session.
-	HDRDisplayPasses::Get().ReleaseTextures();
 }
 
 float HDRDisplay::GetDisplayMaxLuminance() const

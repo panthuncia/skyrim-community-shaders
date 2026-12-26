@@ -599,17 +599,14 @@ namespace
 	};
 
 	/**
-	* @brief The hudless copy's source as the graph reads it: the back buffer, HDR's twin, or an import of the D3D11 texture.
+	* @brief The hudless copy's source with HDR off, as the graph reads it: the back buffer, or an import of the D3D11 texture.
 	* Call it only from the hudless client's key, where a new texture joins the revision.
 	*/
 	FrameAnchors::Texture HudlessSourceOf(ID3D11Texture2D* a_texture, ID3D11ShaderResourceView* a_view)
 	{
-		// HDR's composite is its output twin, ordered after its writes.
 		const auto& framebuffer = CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer)->GetRuntimeData().renderTargets[RE::RENDER_TARGETS::kFRAMEBUFFER];
 		if (REX::W32::AsReal(framebuffer.texture) == a_texture)
 			return RenderGraph::Engine::UiTargets::Current().backBuffer;
-		if (auto slot = HDRDisplayPasses::Get().GraphOf(a_texture))
-			return slot;
 		return FrameAnchors::ImportTexture("cs.d3d11.Upscaling::HudlessSource", { .texture = a_texture, .srv = a_view });
 	}
 
@@ -963,7 +960,8 @@ namespace
 				if (!index || !seen || !seen->texture)
 					return std::nullopt;
 				// Imported here, when the revision starts, so a new source texture joins the revision.
-				auto source = HudlessSourceOf(seen->texture.get(), seen->view.get());
+				auto source = a_in.Get(Vars::HdrEnabled()) ? HDRDisplayPasses::Get().Slot(HDRDisplayPasses::Texture::Output) :
+				                                             HudlessSourceOf(seen->texture.get(), seen->view.get());
 				if (!source) {
 					logger::error("[ORG] Upscaling: the hudless copy's source cannot be imported; the frame has no hudless colour");
 					return std::nullopt;
