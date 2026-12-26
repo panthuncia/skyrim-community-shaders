@@ -1497,7 +1497,9 @@ if(AUTO_PLUGIN_DEPLOYMENT OR AIO_ZIP_TO_DIST)
         VERBATIM
     )
     # Only copy shaders when HLSL files change; copy individually so unchanged
-    # files do not get their timestamps updated.
+    # files do not get their timestamps updated. This rule must not depend on
+    # prepare_aio.stamp: shader validation runs it without the built DXVK and
+    # Streamline DLLs.
     file(
         GLOB_RECURSE _package_shaders
         LIST_DIRECTORIES FALSE
@@ -1557,7 +1559,6 @@ if(AUTO_PLUGIN_DEPLOYMENT OR AIO_ZIP_TO_DIST)
         DEPENDS
             ${_shader_copy_inputs}
             ${CMAKE_SOURCE_DIR}/cmake/CleanupStaleEntries.cmake
-            ${CMAKE_CURRENT_BINARY_DIR}/prepare_aio.stamp
         COMMENT "Copying changed shaders into AIO/Shaders"
     )
 
