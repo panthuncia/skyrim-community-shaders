@@ -15,9 +15,9 @@
 #include "SceneRenderer/Scene/FrameView/FrameView.h"
 #include "Snapshot/ShadowCameras.h"
 
+#include <algorithm>
 #include <array>
 #include <atomic>
-#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <mutex>

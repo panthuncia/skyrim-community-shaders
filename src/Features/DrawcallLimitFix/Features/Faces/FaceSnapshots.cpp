@@ -51,7 +51,7 @@ namespace DCLF::Features::Faces
 		RE::BSSpinLock& LockOf(RE::BSGeometry& a_shape)
 		{
 			if (a_shape.GetType() == RE::BSGeometry::Type::kDynamicLines)
-				return *reinterpret_cast<RE::BSSpinLock*>(reinterpret_cast<std::byte*>(&a_shape) + 0x164);
+				return *reinterpret_cast<RE::BSSpinLock*>(reinterpret_cast<std::byte*>(&a_shape) + 0x164);  // lifetime-ok: in a_shape
 			return static_cast<RE::BSDynamicTriShape&>(a_shape).GetDynamicTrishapeRuntimeData().lock;
 		}
 
