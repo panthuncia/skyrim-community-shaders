@@ -25,6 +25,8 @@
 // The permutation block is the draw's (ParticleOrgPermutation), not a shared buffer.
 #	define DCLF_PULLED_ROWS
 #	define SKYLIGHTING_PROBE_REGISTER t50
+#	define SKYLIGHTING_COVERAGE_REGISTER t51
+#	define SKYLIGHTING_ZENITH_REGISTER t52
 #	include "Common/OrgResources.hlsli"
 #	include "Common/PhysicalSkyOrgHandles.hlsli"
 
@@ -91,6 +93,8 @@ struct ParticleOrgDraw
 		X(EXTERN, StructuredBuffer<uint>, lightList, 36)                                     \
 		X(EXTERN, StructuredBuffer<LightGrid>, lightGrid, 37)                                \
 		X(EXTERN, Texture3D<sh2>, SkylightingProbeArray, 50)                                 \
+		X(EXTERN, Texture3D<uint>, SkylightingProbeCoverage, 51)                             \
+		X(EXTERN, Texture2D<float>, SkylightingZenithDepth, 52)                              \
 		X(EXTERN, Texture2D<float2>, ShadowHeightTexture, 60)                                \
 		X(EXTERN, Texture2D<float4>, TexPrecipOcclusion, 70)                                 \
 		X(EXTERN, Texture2D<sh2>, EnvIBLTexture, 76)                                         \

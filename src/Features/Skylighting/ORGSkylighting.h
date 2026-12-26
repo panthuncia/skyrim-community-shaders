@@ -18,7 +18,7 @@ namespace GraphResources
 * @brief Skylighting's per-frame probe update as a compute pass at the Prepass anchor.
 *
 * The five probe volumes are History textures declared on Skylighting's reset count (Frame/Declare.h): a reset is a new version of
-* each, born in the reset state.
+* each, born in the reset state. In an interior cell they are one texel (VolumesExist).
 * Every ZENITH_INTERVAL-th map is the top-down zenith capture; the update's run copies it into the published zenith map first.
 * The sky occlusion map is a persistent published depth texture that DCLF's shadow epoch draws.
 * A run gate holds the group counts, so a frame without an update dispatches nothing.
@@ -58,6 +58,9 @@ public:
 
 	/** @brief The sky occlusion map. Null before Setup. Its D3D11 texture and depth view are what the shadow engine names a target by. */
 	const GraphResources::Texture2D* OcclusionMap() const;
+
+	/** @brief Render thread. Whether the adopted revision has the probe volumes at their size: not while it is an interior cell's. */
+	bool VolumesExist() const;
 
 	/** @brief Render thread. Whether this frame's capture may be the zenith one: the graph copies it before the next probe update. */
 	bool ZenithReady() const;

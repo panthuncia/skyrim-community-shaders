@@ -282,6 +282,14 @@ bool ViewAtmosphere::CompositeEnabled() const
 	return ORGViewAtmosphere::Get().CompositeActive();
 }
 
+std::uint32_t ViewAtmosphere::CompositeState() const
+{
+	const auto& graph = ORGViewAtmosphere::Get();
+	if (!graph.CompositeActive())
+		return 0u;
+	return graph.SharedVolumeActive() ? 3u : 1u;
+}
+
 void ViewAtmosphere::CompositeAfterWater()
 {
 	ORGViewAtmosphere::Get().CompositeAfterWater();

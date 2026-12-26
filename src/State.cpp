@@ -1864,7 +1864,7 @@ void State::UpdateSharedData(bool a_inWorld)
 		}
 
 		data.WaterSystemHeight = -RE::NI_INFINITY;
-		data.PostWaterComposite = a_inWorld && globals::features::viewAtmosphere.CompositeEnabled() ? 1u : 0u;
+		data.PostWaterComposite = a_inWorld ? globals::features::viewAtmosphere.CompositeState() : 0u;
 
 		data.InInterior = core.noSky;
 		data.HasDirectionalShadows = HasDirectionalShadows();

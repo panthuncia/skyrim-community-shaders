@@ -38,6 +38,9 @@ namespace DCLF::Features::TreeLod
 	void RegisterPasses(Api::InstallContext& a_context);
 	// Register after the tables, whose resources the family uses.
 	void RegisterFamily(Api::InstallContext& a_context);
+
+	/** @brief The frame constant row with the sun's ambient colour (DistantTree.hlsl's DCLFTreeSunAmbient). */
+	inline constexpr std::uint32_t kSunAmbientFrameRow = 21;
 	Api::DrawFamilyContribution::Faces FacesContribution();
 	void RegisterFacesCull(Api::InstallContext& a_context);
 	void RegisterReport(Api::InstallContext& a_context);

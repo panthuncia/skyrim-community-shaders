@@ -125,11 +125,16 @@ Skylighting::SkylightingCB Skylighting::GetCommonBufferData(bool a_inWorld)
 	const bool left = probesStale || std::abs(moved.x) >= dims[0] || std::abs(moved.y) >= dims[1] || std::abs(moved.z) >= dims[2];
 	const std::array<int, 3> margin = left ? dims : std::array<int, 3>{ static_cast<int>(moved.x), static_cast<int>(moved.y), static_cast<int>(moved.z) };
 
+	// Until the revision with the volumes is adopted, the grid lies far away. Every reader then finds its position outside the grid and
+	// takes full visibility, which is also what new volumes hold.
+	constexpr float kFarAway = 1e7f;
+	const float3 posOffset = ORGSkylighting::Get().VolumesExist() ? float3(cellOrigin - eyePos) : float3{ kFarAway, kFarAway, kFarAway };
+
 	return {
 		.OcclusionViewProj = OcclusionTransform,
 		.ZenithViewProj = ZenithTransform,
 		.OcclusionSHBasis4Pi = OcclusionSHBasis4Pi,
-		.PosOffset = cellOrigin - eyePos,
+		.PosOffset = posOffset,
 		.ArrayOrigin = {
 			((int)cellID.x - probeArrayDims[0] / 2) % probeArrayDims[0],
 			((int)cellID.y - probeArrayDims[1] / 2) % probeArrayDims[1],

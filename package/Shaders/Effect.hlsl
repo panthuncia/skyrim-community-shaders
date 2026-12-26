@@ -40,10 +40,13 @@ struct EffectOrgDraw
 #	if defined(EFFECT_ORG_OBJECT_ROWS)
 	// In place of VS b2's World and PreviousWorld (EffectObjectRows in MenuScenes.h).
 	uint4 ObjectRows;      // the placements' and the palettes' heap indices, the object's slot, its palette's rows
-	uint4 ObjectPalettes;  // this frame's palette's first row, the previous frame's
+	uint4 ObjectPalettes;  // this frame's palette's first row, the previous frame's, then the EFFECT_ORG_FOG bits
 	float4 ObjectPad[4];
 	float4 VSGeometry[9];  // VS b2 from c6: MatProj, EyePosition (c12, not read), PosAdjust, TexcoordOffsetMembrane
 #		define EFFECT_ORG_VS_GEOMETRY(a_row) EffectDraw.VSGeometry[(a_row) - 6]
+// Mirrors EffectObjectRows::Fog: which fog this shader leaves out, because the pixel gets it elsewhere.
+#		define EFFECT_ORG_FOG_NO_VANILLA 1  // ISSAOComposite's, while PostWaterComposite is off
+#		define EFFECT_ORG_FOG_NO_MEDIUM 2   // the view medium's, while PostWaterComposite is on
 #	else
 	float4 VSGeometry[15];  // VS b2: World, PreviousWorld, MatProj, EyePosition (c12), PosAdjust, TexcoordOffsetMembrane
 #		define EFFECT_ORG_VS_GEOMETRY(a_row) EffectDraw.VSGeometry[a_row]
@@ -1686,6 +1689,25 @@ PS_OUTPUT main(PS_INPUT input)
 #	if !defined(MOTIONVECTORS_NORMALS)
 		if (applyFog) {
 			float fogFactor = input.FogParam.w;
+#		if defined(EFFECT_ORG_OBJECT_ROWS)
+			// The world's membranes draw into kMAIN before the pass that fogs it by depth, so fog here would come on top of that one.
+			// While that pass is ISSAOComposite, an additive membrane still dims its own light by the fog, as the engine's does.
+			const uint fogBits = EffectDraw.ObjectPalettes.z;
+#			if defined(ADDBLEND)
+			const bool foggedElsewhere = SharedData::PostWaterComposite && (fogBits & EFFECT_ORG_FOG_NO_MEDIUM);
+#			else
+			const bool foggedElsewhere = (fogBits & (SharedData::PostWaterComposite ? EFFECT_ORG_FOG_NO_MEDIUM : EFFECT_ORG_FOG_NO_VANILLA)) != 0;
+#			endif
+			if (foggedElsewhere) {
+				fogFactor = 0.0;
+				fogMul.xyz = 1.0;
+			}
+#		elif defined(EFFECT_ORG)
+			// The main view's sky objects draw before the composite of the view medium, which covers the sky too.
+			if (SharedData::PostWaterComposite && (Permutation::ExtraShaderDescriptor & Permutation::ExtraFlags::InWorld) &&
+				!(Permutation::ExtraShaderDescriptor & Permutation::ExtraFlags::InReflection))
+				fogFactor = 0.0;
+#		endif
 			float3 fogColor = input.FogParam.xyz;
 #		if defined(IBL)
 			if (SharedData::iblSettings.EnableIBL) {

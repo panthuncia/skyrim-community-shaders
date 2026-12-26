@@ -59,7 +59,7 @@ namespace DCLF::Features::Water::WaterDraws
 			ShaderBindings::Latch directionalShadow;                                                         // t98
 			std::array<ShaderBindings::Handle, kHeaderRegisters.size() - kHeadersBeforeShadow> lateHeaders;  // t102, t103
 		};
-		static_assert(sizeof(WaterBlock) == 112, "Water.hlsl's push block is 112 bytes");
+		static_assert(sizeof(WaterBlock) == 120, "Water.hlsl's push block is 120 bytes");
 
 		/**
 		 * @brief A commit's DCLF water (Run::claimed) and its range. It is drawn just before the committed run's draw number at, which

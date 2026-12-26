@@ -1133,3 +1133,8 @@ float4 GatherMedianAt(Texture2D<float4> inputTexture, uint2 pixel)
 
 	RWTexOut[DTid] = float4(color.rgb, 1.0f);
 }
+
+// A frame without a focus target keeps the image as it is.
+[numthreads(8, 8, 1)] void CS_Untouched(uint2 DTid : SV_DispatchThreadID) {
+	RWTexOut[DTid] = TexColor[DTid];
+}

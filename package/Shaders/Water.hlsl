@@ -41,7 +41,6 @@ VS_OUTPUT UnderwaterMaskVertex(VS_INPUT input)
 }
 
 #		if defined(CS_ORG_BINDLESS)
-#			if defined(__spirv__)
 // The draw's geometry (ImageSpace.cpp, TakeDraw): FrameSrv and FrameOffset the vertex buffer's view ref, FrameSize and Source the
 // 16-bit index buffer's, Padding the vertex stride (low 16 bits) and the first index (high 16 bits). The position is the vertex's
 // first attribute, four floats.
@@ -57,14 +56,6 @@ VS_INPUT PullUnderwaterMaskVertex(uint a_vertexID)
 	input.Position = asfloat(DeviceLoad(uint4, DeviceRefAdd(vertices, index * stride)));
 	return input;
 }
-#			else
-// The D3D12 build has no vertex pulling yet: it compiles, and draws nothing.
-VS_INPUT PullUnderwaterMaskVertex(uint a_vertexID)
-{
-	VS_INPUT input = (VS_INPUT)0;
-	return input;
-}
-#			endif
 
 VS_OUTPUT main(uint a_vertexID: SV_VertexID)
 {
@@ -132,6 +123,8 @@ PS_OUTPUT main(PS_INPUT input)
 // The permutation block is the draw's (WaterOrgPermutation), not a shared buffer: the pixel stage branches on its descriptor.
 #		define DCLF_PULLED_ROWS
 #		define SKYLIGHTING_PROBE_REGISTER t50
+#		define SKYLIGHTING_COVERAGE_REGISTER t51
+#		define SKYLIGHTING_ZENITH_REGISTER t52
 #		include "Common/OrgResources.hlsli"
 #		include "Common/PhysicalSkyOrgHandles.hlsli"
 
@@ -186,6 +179,8 @@ struct WaterOrgDraw
 			X(EXTERN, StructuredBuffer<uint>, lightList, 36)                                     \
 			X(EXTERN, StructuredBuffer<LightGrid>, lightGrid, 37)                                \
 			X(EXTERN, Texture3D<sh2>, SkylightingProbeArray, 50)                                 \
+			X(EXTERN, Texture3D<uint>, SkylightingProbeCoverage, 51)                             \
+			X(EXTERN, Texture2D<float>, SkylightingZenithDepth, 52)                              \
 			X(EXTERN, Texture2D<float2>, ShadowHeightTexture, 60)                                \
 			X(EXTERN, Texture2D<float4>, TexPrecipOcclusion, 70)                                 \
 			X(EXTERN, Texture2D<sh2>, EnvIBLTexture, 76)                                         \

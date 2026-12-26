@@ -36,7 +36,7 @@ namespace SharedData
 		ORG_SHARED_BOOL NSCB(SharedData, HideSky);    // HideSky flag in WorldSpace, e.g. Blackreach
 		float NSCB(SharedData, MipBias);            // Offset to mip level for TAA sharpness
 		float NSCB(SharedData, WaterSystemHeight);  // TES::GetWaterHeight in camera-relative Z; -FLT_MAX when no water body found
-		uint NSCB(SharedData, PostWaterComposite);
+		uint NSCB(SharedData, PostWaterComposite);  // 0 while no composite runs after water. Bit 1: the shared volume's air is part of it (ViewAtmosphere::CompositeState)
 		uint NSCB(SharedData, ResetHistory);
 		uint NSCB(SharedData, TonemapOwner);
 		float4 NSCB(SharedData, AmbientSHR);

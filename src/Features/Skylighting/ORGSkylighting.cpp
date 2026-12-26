@@ -15,6 +15,7 @@
 #include "EnginePorts/Targets/TargetRef.h"
 #include "RenderGraph/Frame/Declare.h"
 #include "RenderGraph/Frame/Observed.h"
+#include "RenderGraph/Frame/Variables.h"
 #include "RenderGraph/FrameAnchors.h"
 #include "RenderGraph/GraphResources.h"
 #include "RenderGraph/ProgramService.h"
@@ -373,16 +374,18 @@ void ORGSkylighting::Setup(const Skylighting& a_feature, const D3D11_TEXTURE2D_D
 		{ DXGI_FORMAT_R8_UNORM, kShadowVisibilityId },
 		{ DXGI_FORMAT_R8_UINT, kCoverageId },
 	};
-	// Declared on the reset count (Skylighting::resets): each reset is a new version of every volume, adopted with its revision.
+	// Declared on the reset count (Skylighting::resets): each reset is a new version of every volume, adopted with its revision. No shader
+	// reads or writes them in an interior cell, so there each is one texel, and leaving it makes new ones in the reset state.
 	const auto& resets = a_feature.resets;
 	const std::array<std::uint32_t, 3> extent{ dims[0], dims[1], dims[2] };
 	for (std::size_t i = 0; i < kVolumes; ++i) {
 		const DXGI_FORMAT format = volumeInfo[i].first;
 		const GraphResources::Options volumeOptions{ .lifetime = GraphResources::Lifetime::History, .birth = volumeBirth[i].first };
 		resources->volumes[i] = RF::DeclareTexture3D(
-			std::string(volumeInfo[i].second), RF::DependsOn(resets),
-			[extent, format](const RF::Inputs&) {
-				const std::uint32_t size[3]{ extent[0], extent[1], extent[2] };
+			std::string(volumeInfo[i].second), RF::DependsOn(resets, RF::Vars::Interior()),
+			[extent, format](const RF::Inputs& a_in) {
+				const bool interior = a_in.Get(RF::Vars::Interior());
+				const std::uint32_t size[3]{ interior ? 1u : extent[0], interior ? 1u : extent[1], interior ? 1u : extent[2] };
 				return VolumeDesc(size, format);
 			},
 			volumeOptions, [&resets](const RF::Inputs& a_in) -> std::uint64_t { return a_in.Get(resets); });
@@ -417,6 +420,11 @@ void ORGSkylighting::Setup(const Skylighting& a_feature, const D3D11_TEXTURE2D_D
 		dims[0], dims[1], dims[2]);
 }
 
+bool ORGSkylighting::VolumesExist() const
+{
+	return IsActive() && !RenderGraph::Frame::Vars::Adopted(RenderGraph::Frame::Vars::Interior());
+}
+
 bool ORGSkylighting::ZenithReady() const
 {
 	// The map holds unwritten memory until a run with the clear has executed.
@@ -436,8 +444,9 @@ void ORGSkylighting::Update(const Skylighting& a_feature)
 	auto& state = *impl->state;
 	// A reset is a new version of the volumes, adopted with the reset count (QueueReset) and born in the reset state.
 	// Until a run with the clear has executed, the map holds unwritten memory, so the update waits.
-	// Without an input the gate stays closed and the volumes hold this frame.
-	if (impl->ResolveInputs(a_feature.shadowCascadeSRV) && state.mapCleared)
+	// Without an input the gate stays closed and the volumes hold this frame. Outside, the volumes come with a later revision than the
+	// frame that left the interior, and there is nothing to update before it.
+	if (impl->ResolveInputs(a_feature.shadowCascadeSRV) && state.mapCleared && VolumesExist())
 		state.pending = MakeShadows(a_feature);
 	// ZenithReady held when this frame's capture was taken, so the map holds it.
 	state.copyZenith = a_feature.zenithFrame && a_feature.occlusionFrame == RenderGraph::FrameClock::BeginFrame();

@@ -320,6 +320,7 @@ namespace DCLF::Features
 			Effects::kEffectLightFrameRow,
 			Effects::kEffectBloodFrameRow,
 			Effects::kEffectCloudLightFrameRow,
+			TreeLod::kSunAmbientFrameRow,
 		};
 
 		constexpr bool FrameConstantRowsValid()

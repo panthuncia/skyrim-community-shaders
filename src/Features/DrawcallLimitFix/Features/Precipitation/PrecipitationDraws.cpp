@@ -56,7 +56,7 @@ namespace DCLF::Features::Precipitation::PrecipitationDraws
 			ShaderBindings::Latch directionalShadow;                                                                       // t98
 			std::array<ShaderBindings::Handle, Water::kHeaderRegisters.size() - Water::kHeadersBeforeShadow> lateHeaders;  // t102, t103
 		};
-		static_assert(sizeof(ParticleBlock) == 112, "Particle.hlsl's push block is 112 bytes");
+		static_assert(sizeof(ParticleBlock) == 120, "Particle.hlsl's push block is 120 bytes");
 
 		struct Client : Family::ClientState<Run>
 		{

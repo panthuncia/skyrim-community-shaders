@@ -50,12 +50,12 @@ namespace DCLF::Features::Water
 	 * @brief The header registers Water.hlsl's pixel stage reads by handle, in its EXTERN order (WATER_ORG_RESOURCES).
 	 * The directional shadow record (t98) is a latch region instead, between 77 and 102 in the push block.
 	 */
-	inline constexpr std::array<std::uint32_t, 18> kHeaderRegisters{ 17, 18, 19, 22, 25, 26, 30, 31, 35, 36, 37, 50, 60, 70, 76, 77, 102, 103 };
+	inline constexpr std::array<std::uint32_t, 20> kHeaderRegisters{ 17, 18, 19, 22, 25, 26, 30, 31, 35, 36, 37, 50, 51, 52, 60, 70, 76, 77, 102, 103 };
 
 	using Kind = GpuTextures::ViewKind;
 
 	/** @brief Each header register's declared dimension. A buffer is read only when published. */
-	inline constexpr std::array<Kind, 18> kHeaderKinds{
+	inline constexpr std::array<Kind, 20> kHeaderKinds{
 		Kind::Texture2D,       // t17 DepthTexture
 		Kind::Texture2D,       // t18 SharedShadowMap
 		Kind::Texture3D,       // t19 the fog's near volume
@@ -68,6 +68,8 @@ namespace DCLF::Features::Water
 		Kind::Buffer,          // t36 lightList
 		Kind::Buffer,          // t37 lightGrid
 		Kind::Texture3D,       // t50 SkylightingProbeArray
+		Kind::Texture3D,       // t51 SkylightingProbeCoverage
+		Kind::Texture2D,       // t52 SkylightingZenithDepth
 		Kind::Texture2D,       // t60 ShadowHeightTexture
 		Kind::Texture2D,       // t70 TexPrecipOcclusion
 		Kind::Texture2D,       // t76 EnvIBLTexture
@@ -91,7 +93,7 @@ namespace DCLF::Features::Water
 	constexpr bool HeadersRead(View a_view) { return a_view == View::Surface; }
 
 	/** @brief The headers before the directional shadow record in the push block. */
-	inline constexpr std::size_t kHeadersBeforeShadow = 16;
+	inline constexpr std::size_t kHeadersBeforeShadow = 18;
 	/** @brief Deferred's directional shadow record (ShadowSampling.hlsli), written by the CPU and copied into each draw's latch. */
 	inline constexpr std::uint32_t kDirectionalShadowRegister = 98;
 

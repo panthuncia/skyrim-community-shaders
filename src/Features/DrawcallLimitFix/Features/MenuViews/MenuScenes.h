@@ -256,7 +256,14 @@ namespace DCLF::Features::MenuViews::Scenes
 		std::uint32_t slot = 0;
 		std::uint32_t paletteRows = 0;                          // 0 for an object without a skin
 		std::uint32_t currentPalette = 0, previousPalette = 0;  // their first rows (PaletteRowsOf)
-		std::uint32_t pad[2]{};
+		/** @brief The fog the draw leaves out (Effect.hlsl, EFFECT_ORG_FOG_NO_*). */
+		enum Fog : std::uint32_t
+		{
+			kNoVanilla = 1,  // ISSAOComposite fogs what it drew, while the frame has no composite of the view medium
+			kNoMedium = 2,   // that composite covers it, or it is too near the eye for the medium to show
+		};
+		std::uint32_t fog = 0;
+		std::uint32_t pad = 0;
 	};
 	static_assert(sizeof(EffectObjectRows) == 32, "EffectOrgDraw's ObjectRows and ObjectPalettes");
 	/** @brief A TEXCOORD_INDEX draw's indexed texture coordinates (VS b11), latched right after its constants. */
@@ -522,6 +529,7 @@ namespace DCLF::Features::MenuViews::Scenes
 			RE::NiTransform world, previousWorld;
 			BindlessShading shading{};
 			float radius = 0.0f;           // the world bound's
+			bool emptyOverlay = false;     // refused as Ineligible::EmptyOverlay: nothing to draw, and nothing missing
 			bool hairNormalFlow = false;   // Hair Specular's flow map
 			bool waterReflection = false;  // the diffuse is the water reflection target
 			std::uint32_t extraFeature = 0;  // the permutation's extra feature descriptor: Extended Translucency's material model

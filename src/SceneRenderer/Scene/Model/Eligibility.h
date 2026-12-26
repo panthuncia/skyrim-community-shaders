@@ -129,7 +129,7 @@ namespace SceneRenderer::Eligibility
 
 	/**
 	 * @brief Whether a refusal leaves an object undrawn until it changes. A hidden, unselected or loading one is drawn again by
-	 * itself, and the water, grass, sky and other shaders' objects are their own families' to draw.
+	 * itself, the water, grass, sky and other shaders' objects are their own families' to draw, and an empty overlay shows nothing.
 	 */
 	inline bool LastingReason(Ineligible a_reason)
 	{
@@ -140,6 +140,7 @@ namespace SceneRenderer::Eligibility
 		case Ineligible::NoRendererData:
 		case Ineligible::NotLightingShader:
 		case Ineligible::WaterVariant:
+		case Ineligible::EmptyOverlay:
 			return false;
 		default:
 			return true;

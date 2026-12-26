@@ -424,6 +424,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			LightingDescriptors derived{};
 			const auto reason = record ? DeriveLightingDescriptors(*record, leaf.view, nullptr, derived, a_layer) : Ineligible::NotLightingShader;
 			if (derived.derivedPass == kNotDerived) {
+				a_out.emptyOverlay = reason == Ineligible::EmptyOverlay;
 				a_why = std::format("no pass descriptor ({})", kIneligibleNames[static_cast<std::size_t>(reason)]);
 				return false;
 			}
@@ -1899,7 +1900,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		{
 			LightingFacts facts;
 			if (!LightingFactsOf(a_in, a_geometry, facts, a_detail))
-				return "its Lighting constants could not be computed";
+				return facts.emptyOverlay ? nullptr : "its Lighting constants could not be computed";
 			auto& state = facts.state;
 			state = StateOf(a_geometry, *a_geometry.GetGeometryRuntimeData().shaderProperty.get(), false, a_targets[0]);
 			const auto group = DecalGroup(a_geometry);
