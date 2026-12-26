@@ -33,17 +33,18 @@ namespace SceneRenderer
 		/** @brief Require a latched-copies block for a_copies. Nothing is required when a_copies is empty. */
 		void RequireLatchedBlock(GrowthBuild& a_build, LatchHandle a_latch, const std::vector<LatchedCopy>& a_copies);
 
+		inline void MixWitness(std::uint64_t& a_hash, std::uint64_t a_value)
+		{
+			a_hash = (a_hash ^ a_value) * Util::Fnv1a::kPrime;
+			a_hash ^= a_hash >> 29;
+		}
+
 		/** @brief Mixes values into the current group's word of the shapes key. */
 		struct ShapesKeyMixer
 		{
 			ImplProducer::ShapesKey& key;
 			std::size_t group = 0;
-			void Mix(std::uint64_t a_value)
-			{
-				auto& h = key[group];
-				h = (h ^ a_value) * Util::Fnv1a::kPrime;
-				h ^= h >> 29;
-			}
+			void Mix(std::uint64_t a_value) { MixWitness(key[group], a_value); }
 			void Ptr(const void* a_pointer) { Mix(reinterpret_cast<std::uintptr_t>(a_pointer)); }
 			template <class T>
 			void Raw(const T& a_value)

@@ -456,12 +456,6 @@ namespace SceneRenderer
 
 	namespace
 	{
-		void MixWitness(std::uint64_t& a_hash, std::uint64_t a_value)
-		{
-			a_hash = (a_hash ^ a_value) * Util::Fnv1a::kPrime;
-			a_hash ^= a_hash >> 29;
-		}
-
 		/**
 		 * @brief A hash of only the lookup fields the requirements and shapes read. It skips versions and generations, because a
 		 * material lookup write moves those without changing any shape.
