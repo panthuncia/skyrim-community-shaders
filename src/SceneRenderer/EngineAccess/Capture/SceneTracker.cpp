@@ -12,12 +12,10 @@
 #include "Snapshot/Holders.h"
 
 #include "RenderGraph/Fatal.h"
-#include "RenderGraph/FrameAnchors.h"
 #include "SceneRenderer/Gpu/ScenePublish.h"
 #include "SceneRenderer/Gpu/SceneTreeLane.h"
 #include "SceneRenderer/Scene/FrameView/FrameView.h"
 #include "SceneRenderer/Scene/SceneWake.h"
-#include "Snapshot/CopyGroup.h"
 
 #include <algorithm>
 #include <atomic>
@@ -505,10 +503,6 @@ namespace SceneRenderer
 						categoryEdits.fetch_add(1, std::memory_order_release);
 				}
 		}
-		// The copy group's captures assume nothing in the world is attached or detached while it runs. The simulation publication's
-		// structure census counts what breaks that: what a member's live structure read could race.
-		if (a_inWorld && Snapshot::CopyGroup::Active())
-			ScenePublish::NoteGroupEdit(::FrameAnchors::IsMainThread());
 		return unheld;
 	}
 

@@ -14,7 +14,6 @@
 #include "RenderGraph/Async/Lanes.h"
 #include "RenderGraph/Async/LatestSlot.h"
 #include "RenderGraph/Fatal.h"
-#include "RenderGraph/FrameAnchors.h"
 #include "SceneRenderer/EngineAccess/Capture/AlwaysRender.h"
 #include "SceneRenderer/EngineAccess/Capture/GeometryRoots.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneCapture.h"
@@ -60,109 +59,18 @@ namespace SceneRenderer::ScenePublish
 			while (at < a_value && !a_max.compare_exchange_weak(at, a_value, std::memory_order_relaxed)) {}
 		}
 
-		std::atomic<std::uint64_t> g_leftReads{ 0 };
-
-		struct Counters
+		// The numbers of the [SimPub] line.
+		struct
 		{
-			std::atomic<std::uint64_t> keptSets{ 0 }, entries{ 0 }, duplicates{ 0 }, keptNs{ 0 }, keptMaxNs{ 0 };
-			std::atomic<std::uint64_t> seals{ 0 }, takes{ 0 }, takeNs{ 0 }, takeMaxNs{ 0 }, sealLightsNs{ 0 };
-			// The cuts: on the main thread, from its sending to the lane's start, and the table's making by its parts.
-			std::atomic<std::uint64_t> cuts{ 0 }, cutNs{ 0 }, cutMaxNs{ 0 }, waitNs{ 0 }, waitMaxNs{ 0 }, makeNs{ 0 }, makeMaxNs{ 0 }, makeTakeNs{ 0 };
-			std::atomic<std::uint64_t> cutsShared{ 0 }, cutsSharedMax{ 0 };  // cuts that got another one's table, and the most cuts one table was made for
-			std::atomic<std::uint64_t> installs{ 0 }, installNs{ 0 }, installMaxNs{ 0 };
-			std::atomic<std::uint64_t> passes{ 0 }, passNs{ 0 }, passMaxNs{ 0 }, copyNs{ 0 }, composeNs{ 0 }, composed{ 0 };
-			std::atomic<std::uint64_t> tablesMade{ 0 }, changed{ 0 }, placed{ 0 }, missing{ 0 };
-			std::array<std::atomic<std::uint64_t>, 6> written{};  // values that changed, by SceneValues::Kind
-			// The lane's copies of the values: how many, how often one was made whole, and the values copied from one to another.
-			std::atomic<std::uint64_t> copies{ 0 }, wholes{ 0 }, copied{ 0 }, values{ 0 };
-			std::atomic<std::uint64_t> fadeNotes{ 0 }, fadeNotesOff{ 0 }, updates{ 0 };
-			std::atomic<std::uint64_t> readComposed{ 0 }, readMissing{ 0 };
-			std::array<std::atomic<std::uint64_t>, 3> readMissingBy{};  // by ReadKind
-			// In-world attaches.
-			std::atomic<std::uint64_t> worldAttaches{ 0 }, worldNs{ 0 }, worldMaxNs{ 0 };
-			std::atomic<std::uint64_t> placementReads{ 0 };
-			// GateFactsOf's answers, and the ones that had to wait for the lane.
-			std::atomic<std::uint64_t> gates{ 0 }, gatesPending{ 0 };
-			std::atomic<std::uint64_t> placementPending{ 0 };
+			std::atomic<std::uint64_t> passes{ 0 }, passNs{ 0 }, passMaxNs{ 0 };
+			// The tables' cuts, and how long one waits for its table.
+			std::atomic<std::uint64_t> cuts{ 0 }, tableNs{ 0 }, tableMaxNs{ 0 };
+			std::array<std::atomic<std::uint64_t>, 3> readMissing{};  // rows without another half, by ReadKind
+			std::atomic<std::uint64_t> lightsMissing{ 0 };
 		} g_stats;
 
-		/** @brief What something took in each of the last updates. */
-		class UpdateTimes
-		{
-		public:
-			/** @brief Any thread: more of it in this update. */
-			void Add(std::uint64_t a_ns) { now.fetch_add(a_ns, std::memory_order_relaxed); }
-			/** @brief One thread: the update is over. */
-			void Next()
-			{
-				const auto ns = now.exchange(0, std::memory_order_relaxed);
-				const std::scoped_lock guard(lock);
-				if (samples.size() < kMost)
-					samples.push_back(ns);
-				else
-					samples[at++ % kMost] = ns;
-			}
-			/** @brief The median, the 99th percentile and the worst in microseconds. */
-			std::string Line()
-			{
-				std::vector<std::uint64_t> sorted;
-				{
-					const std::scoped_lock guard(lock);
-					sorted = samples;
-				}
-				if (sorted.empty())
-					return "-";
-				std::ranges::sort(sorted);
-				const auto part = [&](double a_part) { return sorted[static_cast<std::size_t>(a_part * static_cast<double>(sorted.size() - 1))] / 1000.0; };
-				return fmt::format("{:.1f}/{:.1f}/{:.1f}", part(0.5), part(0.99), part(1.0));
-			}
-
-		private:
-			static constexpr std::size_t kMost = 1u << 14;
-			std::atomic<std::uint64_t> now{ 0 };
-			Engine::LiveReads::OutsideHooks lock;
-			std::vector<std::uint64_t> samples;
-			std::size_t at = 0;
-		};
-		// The lane's passes and the tree's part of them. On the main thread: the takes and cuts, the hooks of attaches and detaches, and the
-		// tree's messages among those.
-		UpdateTimes g_laneTimes, g_treeTimes, g_mainTimes, g_hookTimes, g_messageTimes, g_writeTimes;
-
-		/** @brief Its scope's time is the update's when it is on the main thread. */
-		class MainTime
-		{
-		public:
-			explicit MainTime(UpdateTimes& a_times) :
-				times(FrameAnchors::IsMainThread() ? &a_times : nullptr), start(times ? NowNs() : 0) {}
-			MainTime(const MainTime&) = delete;
-			MainTime& operator=(const MainTime&) = delete;
-			~MainTime()
-			{
-				if (times)
-					times->Add(NowNs() - start);
-			}
-
-		private:
-			UpdateTimes* const times;
-			const std::uint64_t start;
-		};
-
-		/**
-		* @brief a_node's part in the portal culls, if any, as the engine's OnVisible of its exact class acts: a room, a portal shared node, or
-		* a multibound node with its cull mode and whether its shape is tested. On the editing thread.
-		*/
-		std::optional<GateNode> GateOf(const RE::NiAVObject& a_node)
-		{
-			constexpr std::uint32_t kAlwaysDraw = 1u << 11;
-			const auto kind = GateKindOf(a_node);
-			if (!kind)
-				return std::nullopt;
-			if (*kind == GateNode::Kind::Shared)
-				return GateNode{ &a_node, *kind };
-			const auto& data = static_cast<const RE::BSMultiBoundNode&>(a_node).GetRuntimeData();
-			return GateNode{ &a_node, *kind, static_cast<std::uint8_t>(data.cullingMode),
-				*kind == GateNode::Kind::MultiBound && data.multiBound && !(Engine::FlagsOf(&a_node) & kAlwaysDraw) };
-		}
+		// Answers about gates that had to wait for the lane (GatesVersion).
+		std::atomic<std::uint64_t> g_gatesPending{ 0 };
 	}
 
 	bool MainOwner(const void* a_reference, RE::FormType a_type)
@@ -431,7 +339,6 @@ namespace SceneRenderer::ScenePublish
 				IndexEntry(a_state, a_entry, entry.keys, 1);
 			}
 			if (!a_composed.valid) {
-				g_stats.missing.fetch_add(1, std::memory_order_relaxed);
 				entry.valid = false;
 				return false;
 			}
@@ -455,7 +362,6 @@ namespace SceneRenderer::ScenePublish
 				if (Apply(a_state, a_entry, a_composed))
 					a_changed(a_state.entries[a_entry]);
 			};
-			g_stats.composed.fetch_add(a_entries.size(), std::memory_order_relaxed);
 			// Below this, waking the others costs more than they save.
 			constexpr std::size_t kMany = 1024;
 			if (a_entries.size() < kMany) {
@@ -501,13 +407,11 @@ namespace SceneRenderer::ScenePublish
 		*/
 		void Install(State& a_state, std::shared_ptr<const Kept> a_kept, const std::vector<const void*>& a_keys)
 		{
-			const auto start = NowNs();
 			ComposeAgain(a_state, a_keys);
 			// The last set until its entries that this one drops are gone: it holds what they name.
 			const auto last = std::exchange(a_state.kept, std::move(a_kept));
 			const auto install = ++a_state.installs;
 			std::vector<std::uint32_t> fresh;
-			std::uint64_t duplicates = 0;
 			for (const auto& kept : a_state.kept->entries) {
 				const EntryKey key{ kept.geometry.get(), kept.listedRoot.get() };
 				const auto [it, added] = a_state.at.try_emplace(key, 0u);
@@ -523,10 +427,8 @@ namespace SceneRenderer::ScenePublish
 				}
 				auto& entry = a_state.entries[it->second];
 				// Kept twice under the same listed root: the first one stands.
-				if (std::exchange(entry.install, install) == install) {
-					++duplicates;
+				if (std::exchange(entry.install, install) == install)
 					continue;
-				}
 				if (added || entry.layer != kept.layer) {
 					entry.layer = kept.layer;
 					entry.valid = false;
@@ -541,11 +443,6 @@ namespace SceneRenderer::ScenePublish
 					a_state.free.push_back(at);
 				}
 			ComposeAll(a_state, fresh);
-			g_stats.duplicates.store(duplicates, std::memory_order_relaxed);
-			g_stats.installs.fetch_add(1, std::memory_order_relaxed);
-			const auto ns = NowNs() - start;
-			g_stats.installNs.fetch_add(ns, std::memory_order_relaxed);
-			AddMax(g_stats.installMaxNs, ns);
 		}
 
 		// ---- The lane: takes the hooks' messages and values, composes what reads them and makes the tables, off the main thread ----
@@ -606,7 +503,6 @@ namespace SceneRenderer::ScenePublish
 		{
 			std::shared_ptr<Promised<SceneTable>> table;
 			std::uint64_t sentNs = 0;
-			bool update = false;  // the first one since an update's seal
 		};
 		org::async::InboxQueue<Cut>& Cuts()
 		{
@@ -675,7 +571,6 @@ namespace SceneRenderer::ScenePublish
 			template <std::size_t Kind>
 			void Note(const void* a_key, bool a_composes)
 			{
-				g_stats.written[Kind].fetch_add(1, std::memory_order_relaxed);
 				if (a_composes)
 					state.written.push_back(a_key);
 			}
@@ -708,10 +603,8 @@ namespace SceneRenderer::ScenePublish
 				if (a_write.order < order)
 					return;
 				order = a_write.order;
-				if (const auto* held = a_state.copies.Written().Find<SceneValues::kColours>(a_write.key); !held || *held != a_write.colour) {
+				if (const auto* held = a_state.copies.Written().Find<SceneValues::kColours>(a_write.key); !held || *held != a_write.colour)
 					a_state.copies.Write<SceneValues::kColours>(a_write.key, a_write.colour);
-					g_stats.written[SceneValues::kColours].fetch_add(1, std::memory_order_relaxed);
-				}
 			});
 		}
 
@@ -721,7 +614,6 @@ namespace SceneRenderer::ScenePublish
 		*/
 		bool TakeWrites(State& a_state, const std::function<bool()>& a_more, bool a_tidy)
 		{
-			const auto start = NowNs();
 			g_dirtyPending.store(false, std::memory_order_relaxed);
 			std::atomic_thread_fence(std::memory_order_seq_cst);  // see Wake
 			// In this order: every attach numbered below the floor is among the messages, and whatever an object's hooks logged before its detach's
@@ -730,7 +622,6 @@ namespace SceneRenderer::ScenePublish
 			ValueLane::Logs::Mark();
 			Changes changes{ a_state };
 			const bool done = TreeLane::Pass(floor, a_more, [&](const AttachValues& a_values) { ValueLane::Seed(a_state.latest, a_values, changes); }, a_tidy);
-			const auto taken = NowNs();
 			auto& tree = TreeLane::LaneTree();
 			for (const void* key : tree.TakeApart())
 				a_state.latest.Gone(key, changes);
@@ -742,15 +633,12 @@ namespace SceneRenderer::ScenePublish
 			ValueLane::NoteCounts(a_state.latest);
 			TakeSortPlaces(a_state);
 			TakeEmittanceColours(a_state);
-			g_treeTimes.Add(taken - start);
-			g_stats.copyNs.fetch_add(NowNs() - taken, std::memory_order_relaxed);
 			return done;
 		}
 
 		/** @brief What was taken since the last call, composed. */
 		void ComposeWritten(State& a_state)
 		{
-			const auto start = NowNs();
 			std::ranges::sort(a_state.written);
 			a_state.written.erase(std::ranges::unique(a_state.written).begin(), a_state.written.end());
 			if (auto kept = KeptSlot().Take(); kept && *kept != a_state.kept)
@@ -758,7 +646,6 @@ namespace SceneRenderer::ScenePublish
 			else if (a_state.kept)
 				ComposeAgain(a_state, a_state.written);
 			a_state.written.clear();
-			g_stats.composeNs.fetch_add(NowNs() - start, std::memory_order_relaxed);
 		}
 
 		std::string KindsOf(const TreeReport& a_report)
@@ -842,23 +729,15 @@ namespace SceneRenderer::ScenePublish
 					Wake();
 				});
 			const auto ns = NowNs() - start;
-			g_laneTimes.Add(ns);
 			g_stats.passes.fetch_add(1, std::memory_order_relaxed);
 			g_stats.passNs.fetch_add(ns, std::memory_order_relaxed);
 			AddMax(g_stats.passMaxNs, ns);
 		}
 
-		struct
-		{
-			std::atomic<std::uint64_t> readRecord{ 0 }, readTracked{ 0 }, readMain{ 0 }, readNoRecord{ 0 };
-		} g_lights;
-
 		/** @brief The table of the writes before the cuts that were taken, and of any that came since. */
 		std::shared_ptr<const SceneTable> MakeTable(State& a_state)
 		{
-			const auto start = NowNs();
 			(void)TakeWrites(a_state, [] { return true; }, false);
-			g_stats.makeTakeNs.fetch_add(NowNs() - start, std::memory_order_relaxed);
 			// What the tree has in the world below the floor has its values here: they came with its message.
 			auto table = std::make_shared<SceneTable>();
 			table->floor = TreeLane::Applied();
@@ -870,13 +749,6 @@ namespace SceneRenderer::ScenePublish
 				++a_state.number;
 				table->placed = { written, &written->keys[SceneValues::kPlacements] };
 				table->changed = std::make_shared<const std::vector<const void*>>(std::exchange(a_state.changed, {}).extract());
-				g_stats.tablesMade.fetch_add(1, std::memory_order_relaxed);
-				g_stats.changed.fetch_add(table->changed->size(), std::memory_order_relaxed);
-				g_stats.placed.fetch_add(table->placed->size(), std::memory_order_relaxed);
-				g_stats.copies.store(a_state.copies.Copies(), std::memory_order_relaxed);
-				g_stats.wholes.store(a_state.copies.wholes, std::memory_order_relaxed);
-				g_stats.copied.store(a_state.copies.copied, std::memory_order_relaxed);
-				g_stats.values.store(a_state.sealed->Size(), std::memory_order_relaxed);
 			} else {
 				// The same one, with the later floor.
 				table->placed = last->placed;
@@ -898,24 +770,14 @@ namespace SceneRenderer::ScenePublish
 			std::size_t cuts = 0;
 			(void)ShareTable(Cuts(), [&](const std::vector<Cut>& a_cuts) {
 				cuts = a_cuts.size();
-				for (const auto& cut : a_cuts)
-					if (cut.update) {
-						TreeLane::NoteSeal();
-						for (auto* times : { &g_laneTimes, &g_treeTimes, &g_mainTimes, &g_hookTimes, &g_messageTimes, &g_writeTimes })
-							times->Next();
-					}
 				g_cutsWaiting.fetch_sub(static_cast<std::uint32_t>(cuts), std::memory_order_relaxed);
-				const auto start = NowNs();
 				auto table = MakeTable(a_state);
-				const auto ns = NowNs() - start;
+				const auto now = NowNs();
 				for (const auto& cut : a_cuts) {
-					g_stats.waitNs.fetch_add(start - cut.sentNs, std::memory_order_relaxed);
-					AddMax(g_stats.waitMaxNs, start - cut.sentNs);
+					g_stats.tableNs.fetch_add(now - cut.sentNs, std::memory_order_relaxed);
+					AddMax(g_stats.tableMaxNs, now - cut.sentNs);
 				}
-				g_stats.makeNs.fetch_add(ns, std::memory_order_relaxed);
-				AddMax(g_stats.makeMaxNs, ns);
-				g_stats.cutsShared.fetch_add(cuts - 1, std::memory_order_relaxed);
-				AddMax(g_stats.cutsSharedMax, cuts);
+				g_stats.cuts.fetch_add(cuts, std::memory_order_relaxed);
 				return table;
 			});
 			CheckTree(a_state, cuts);
@@ -923,7 +785,6 @@ namespace SceneRenderer::ScenePublish
 
 		// Every attach whose objects the main thread had adopted at its last cut is numbered below it.
 		std::atomic<std::uint64_t> g_cutNumber{ 0 };
-		bool g_sealedSinceCut = false;  // the main thread's
 
 		/**
 		* @brief The family's part of a step (Publication::Hooks::take): the lights. Main thread, at the lane's seal and at the takes between
@@ -931,11 +792,8 @@ namespace SceneRenderer::ScenePublish
 		*/
 		std::shared_ptr<const void> Take(bool a_seal, [[maybe_unused]] std::uint64_t a_step)
 		{
-			const auto start = NowNs();
 			if (a_seal) {
-				g_sealedSinceCut = true;
 				(void)LightLane::Seal();
-				g_stats.sealLightsNs.fetch_add(NowNs() - start, std::memory_order_relaxed);
 				static std::uint64_t seals = 0;
 				if (g_checkValuesEvery) {
 					const bool reads = ++seals % g_checkValuesEvery == 0;
@@ -946,11 +804,6 @@ namespace SceneRenderer::ScenePublish
 			}
 			auto step = std::make_shared<SceneStep>();
 			step->lights = LightLane::Sealed();
-			const auto ns = NowNs() - start;
-			g_mainTimes.Add(ns);
-			(a_seal ? g_stats.seals : g_stats.takes).fetch_add(1, std::memory_order_relaxed);
-			g_stats.takeNs.fetch_add(ns, std::memory_order_relaxed);
-			AddMax(g_stats.takeMaxNs, ns);
 			return step;
 		}
 	}
@@ -1040,11 +893,8 @@ namespace SceneRenderer::ScenePublish
 			return Missing(a_geometry);
 		// Seeded before the world update: its transform is the one it was loaded with (identity at the origin) or an earlier place, and its
 		// bones were read before it too, so nothing is drawn from it.
-		if (!placement->worldUpdated) {
-			g_stats.placementPending.fetch_add(1, std::memory_order_relaxed);
+		if (!placement->worldUpdated)
 			return ChainState::Pending;
-		}
-		g_stats.placementReads.fetch_add(1, std::memory_order_relaxed);
 		a_out = &placement->values;
 		return ChainState::Known;
 	}
@@ -1091,20 +941,14 @@ namespace SceneRenderer::ScenePublish
 
 	std::shared_ptr<const Promised<SceneTable>> SendCut()
 	{
-		const auto start = NowNs();
 		auto table = std::make_shared<Promised<SceneTable>>();
 		ValueLane::PublishOwed();
 		g_cutNumber.store(SceneCapture::NextSequence(), std::memory_order_release);
 		g_cutsWaiting.fetch_add(1, std::memory_order_relaxed);
-		Cuts().Push({ table, start, std::exchange(g_sealedSinceCut, false) });
+		Cuts().Push({ table, NowNs() });
 		// Frame-critical, as the job that waits for the table: the lane's own wakes are Preparation jobs, which can wait behind long ones.
 		if (!RenderGraph::Frame::SharedExecutor().DispatchFrameCritical(SceneScheduler::Scope(), "CS.SimPub.Scene cut", [](const auto&) { RunLaneNow(ComposerLane()); }))
 			RenderGraph::Fatal("scene publication", "the scene table's cut was refused by the executor");
-		const auto ns = NowNs() - start;
-		g_mainTimes.Add(ns);
-		g_stats.cuts.fetch_add(1, std::memory_order_relaxed);
-		g_stats.cutNs.fetch_add(ns, std::memory_order_relaxed);
-		AddMax(g_stats.cutMaxNs, ns);
 		for (const auto follower : CutFollowers())
 			follower(*table);
 		return table;
@@ -1115,7 +959,7 @@ namespace SceneRenderer::ScenePublish
 		g_treeCheck.every = Switches::Number("CS_DCLF_TREE_CHECK");
 		g_checkValuesEvery = Switches::Number("CS_DCLF_VALUE_CHECK");
 		ValueLane::Install(&Wake);
-		TreeLane::Install(&MainOwner, &Wake, g_treeCheck.every != 0);
+		TreeLane::Install(&Wake, g_treeCheck.every != 0);
 		Simulation::Publication::RegisterFamily(Family::Scene, { .take = &Take, .beforeSeal = nullptr, .stats = &Stats });
 		logger::info(
 			"[SimPub] scene: the placement rows' other half (sun entry, fade node, forward sort) of FrameValues' kept geometries, kept from DCLF's "
@@ -1148,7 +992,6 @@ namespace SceneRenderer::ScenePublish
 				ordered = a_node.key;
 		});
 		if (!world) {
-			g_leftReads.fetch_add(1, std::memory_order_relaxed);
 			a_out.keys.assign(1, a_object);
 			if (a_out.owner)
 				a_out.keys.push_back(a_out.owner);
@@ -1184,7 +1027,6 @@ namespace SceneRenderer::ScenePublish
 
 	void PublishPlacementsUnder(const void* a_node)
 	{
-		const MainTime time(g_writeTimes);
 		if (!a_node)
 			return;
 		// A write hook: its reads are on the writer's thread. So are those of the hooks below.
@@ -1205,10 +1047,8 @@ namespace SceneRenderer::ScenePublish
 		if (!entry)
 			return ChainState::Unknown;
 		bool under = a_geometry == a_node;
-		if (!tree->Above(*entry, ~std::size_t{ 0 }, [&](const auto& a_above) { under |= a_above.key == a_node; })) {
-			g_leftReads.fetch_add(1, std::memory_order_relaxed);
+		if (!tree->Above(*entry, ~std::size_t{ 0 }, [&](const auto& a_above) { under |= a_above.key == a_node; }))
 			return ChainState::OutOfWorld;
-		}
 		a_under = under;
 		return ChainState::Known;
 	}
@@ -1216,7 +1056,7 @@ namespace SceneRenderer::ScenePublish
 	std::uint64_t GatesVersion()
 	{
 		// An answer that had to wait for the lane is to be asked for again too.
-		const auto pending = g_stats.gatesPending.load(std::memory_order_relaxed);
+		const auto pending = g_gatesPending.load(std::memory_order_relaxed);
 		const auto tree = TreeLane::Read();
 		return (tree ? tree->gates : 0) + pending;
 	}
@@ -1234,7 +1074,7 @@ namespace SceneRenderer::ScenePublish
 		if (!entry) {
 			if (applied)
 				return ChainState::Unknown;
-			g_stats.gatesPending.fetch_add(1, std::memory_order_relaxed);
+			g_gatesPending.fetch_add(1, std::memory_order_relaxed);
 			return ChainState::Pending;
 		}
 		const auto take = [&](const auto& a_node) {
@@ -1244,12 +1084,10 @@ namespace SceneRenderer::ScenePublish
 		};
 		take(*entry);
 		if (!tree->Above(*entry, Engine::kMaxParentDepth, take)) {
-			g_leftReads.fetch_add(1, std::memory_order_relaxed);
 			a_out.chain.assign(1, a_object);
 			a_out.gates.clear();
 			return ChainState::OutOfWorld;
 		}
-		g_stats.gates.fetch_add(1, std::memory_order_relaxed);
 		return ChainState::Known;
 	}
 
@@ -1290,7 +1128,7 @@ namespace SceneRenderer::ScenePublish
 			}
 			return memo.find(a_at)->second;
 		};
-		std::uint64_t known = 0, left = 0, pending = 0;
+		std::uint64_t pending = 0;
 		for (std::size_t i = 0; i < a_objects.size(); ++i) {
 			const void* object = a_objects[i];
 			auto& out = a_out[i];
@@ -1326,58 +1164,40 @@ namespace SceneRenderer::ScenePublish
 			}
 			if (!world) {
 				out = { ChainState::OutOfWorld, own, object };
-				++left;
 				continue;
 			}
 			out.state = ChainState::Known;
-			++known;
 		}
-		if (known)
-			g_stats.gates.fetch_add(known, std::memory_order_relaxed);
-		if (left)
-			g_leftReads.fetch_add(left, std::memory_order_relaxed);
 		if (pending)
-			g_stats.gatesPending.fetch_add(pending, std::memory_order_relaxed);
+			g_gatesPending.fetch_add(pending, std::memory_order_relaxed);
 	}
 
 	void Keep(std::shared_ptr<const Kept> a_kept)
 	{
 		if (!a_kept)
 			return;
-		g_stats.keptSets.fetch_add(1, std::memory_order_relaxed);
-		g_stats.entries.store(a_kept->entries.size(), std::memory_order_relaxed);
-		g_stats.keptNs.fetch_add(a_kept->buildNs, std::memory_order_relaxed);
-		AddMax(g_stats.keptMaxNs, a_kept->buildNs);
 		KeptSlot().Post(std::make_unique<std::shared_ptr<const Kept>>(std::move(a_kept)));
 		Wake();
 	}
 
-	void NoteRead(bool a_composed, ReadKind a_kind) noexcept
+	void NoteMissing(ReadKind a_kind) noexcept
 	{
-		(a_composed ? g_stats.readComposed : g_stats.readMissing).fetch_add(1, std::memory_order_relaxed);
-		if (!a_composed)
-			g_stats.readMissingBy[static_cast<std::size_t>(a_kind)].fetch_add(1, std::memory_order_relaxed);
+		g_stats.readMissing[static_cast<std::size_t>(a_kind)].fetch_add(1, std::memory_order_relaxed);
 	}
 
 	void NoteFade(const void* a_fadeNode)
 	{
-		const MainTime time(g_writeTimes);
 		if (!a_fadeNode)
 			return;
-		g_stats.fadeNotes.fetch_add(1, std::memory_order_relaxed);
-		if (!FrameAnchors::IsMainThread())
-			g_stats.fadeNotesOff.fetch_add(1, std::memory_order_relaxed);
 		const Engine::LiveReads::HookScope hook;
 		ValueLane::PublishNode(*static_cast<const RE::NiAVObject*>(a_fadeNode));
 	}
 
 	void NoteUpdate(const SceneCapture::Update& a_update)
 	{
-		const MainTime time(g_writeTimes);
 		using NodeField = SceneCapture::NodeRecord::Field;
 		using PropertyField = SceneCapture::PropertyRecord::Field;
 		using GeometryField = SceneCapture::GeometryRecord::Field;
-		g_stats.updates.fetch_add(1, std::memory_order_relaxed);
 		const auto fields = a_update.fields;
 		const Engine::LiveReads::HookScope hook;
 		if (const auto* node = std::get_if<SceneCapture::NodeRecord>(&a_update.record)) {
@@ -1416,7 +1236,6 @@ namespace SceneRenderer::ScenePublish
 					PublishBounds(key);
 					return;
 				}
-				const MainTime time(g_writeTimes);
 				const Engine::LiveReads::HookScope hook;
 				ValueLane::PublishObject(key);
 			}
@@ -1426,7 +1245,6 @@ namespace SceneRenderer::ScenePublish
 		std::atomic<std::uint32_t> g_inParticlesJob{ 0 };
 		struct ParticleTag;
 		using ParticleLogs = org::async::ThreadLogs<ParticleTag, ParticleKey>;
-		std::atomic<std::uint64_t> g_particleJobs{ 0 }, g_particleKeysPublished{ 0 };
 
 		/**
 		* @brief What a particle system's update wrote: the bounds of its reference's objects or, without one, its own and those of the nodes above it.
@@ -1459,7 +1277,6 @@ namespace SceneRenderer::ScenePublish
 				g_inParticlesJob.fetch_add(1, std::memory_order_acq_rel);
 				return;
 			}
-			g_particleJobs.fetch_add(1, std::memory_order_relaxed);
 			if (g_inParticlesJob.fetch_sub(1, std::memory_order_acq_rel) != 1)
 				return;
 			std::vector<ParticleKey> keys;
@@ -1468,7 +1285,6 @@ namespace SceneRenderer::ScenePublish
 			(void)ParticleLogs::TakeAll([&](const ParticleKey& a_key, std::span<const std::byte>) { keys.push_back(a_key); });
 			std::ranges::sort(keys);
 			keys.erase(std::ranges::unique(keys).begin(), keys.end());
-			g_particleKeysPublished.fetch_add(keys.size(), std::memory_order_relaxed);
 			for (const auto& key : keys)
 				key.Publish();
 		}
@@ -1476,8 +1292,6 @@ namespace SceneRenderer::ScenePublish
 
 	namespace
 	{
-		std::atomic<std::uint64_t> g_rootUpdates{ 0 };
-
 		/**
 		* @brief One animated reference root's world update (SWF_HOOK_UPDATE_CELL_NODE), queued by Animated cell object update: it writes the
 		* subtree's bounds, particle effects' roots among them. The job lets go of its reference at its end, so PRE holds one for POST.
@@ -1493,7 +1307,6 @@ namespace SceneRenderer::ScenePublish
 			auto* held = reinterpret_cast<RE::NiPointer<RE::NiAVObject>*>(a_scratch[0]);
 			if (!held)
 				return;
-			g_rootUpdates.fetch_add(1, std::memory_order_relaxed);
 			if (const void* owner = (*held)->GetUserData())
 				PublishBounds(owner);
 			else
@@ -1613,7 +1426,6 @@ namespace SceneRenderer::ScenePublish
 
 	void PublishShading(const RE::BSShaderProperty* a_property)
 	{
-		const MainTime time(g_writeTimes);
 		if (!a_property)
 			return;
 		const Engine::LiveReads::HookScope hook;
@@ -1631,21 +1443,6 @@ namespace SceneRenderer::ScenePublish
 		                                               std::nullopt;
 	}
 
-	SeedNode ReadSeedNode(const RE::NiAVObject& a_node)
-	{
-		SeedNode seed;
-		const auto values = ValueLane::ReadNode(a_node);
-		std::copy(std::begin(values.bound), std::end(values.bound), seed.bound);
-		seed.lodType = values.lodType;
-		seed.ignoreFade = values.ignoreFade;
-		if (const auto gate = GateOf(a_node)) {
-			seed.gate = static_cast<std::uint8_t>(1 + static_cast<std::uint8_t>(gate->kind));
-			seed.cullingMode = gate->cullingMode;
-			seed.shape = gate->shape;
-		}
-		return seed;
-	}
-
 	void PublishEmittance(const RE::NiColor* a_colour)
 	{
 		if (!a_colour)
@@ -1657,14 +1454,12 @@ namespace SceneRenderer::ScenePublish
 
 	void NoteMaterialAlpha(const RE::BSShaderProperty& a_property)
 	{
-		const MainTime time(g_writeTimes);
 		const Engine::LiveReads::HookScope hook;
 		ValueLane::PublishMaterialAlpha(a_property);
 	}
 
 	void PublishBounds(const void* a_key)
 	{
-		const MainTime time(g_writeTimes);
 		if (!a_key)
 			return;
 		const Engine::LiveReads::HookScope hook;
@@ -1683,15 +1478,12 @@ namespace SceneRenderer::ScenePublish
 		if (!a_child)
 			return;
 		const Engine::LiveReads::HookScope hook;
-		const MainTime time(g_hookTimes);
 		// A child in a portal graph's always-render list stays in the world without a parent: the engine draws it from the list.
 		const bool listed = AlwaysRender::Listed(a_child);
 		t_listedLeaves = listed ? a_child : nullptr;
 		// A child in a_parent's array that has another parent keeps that one. The particle manager's masters have none.
-		if (const auto* parent = a_child->parent; !parent || parent == a_parent) {  // lifetime-ok: in the detach's hook
-			const MainTime message(g_messageTimes);
+		if (const auto* parent = a_child->parent; !parent || parent == a_parent)  // lifetime-ok: in the detach's hook
 			TreeLane::Leaving(*a_child, listed && a_inWorld);
-		}
 	}
 
 	void NoteAttached(const RE::NiAVObject* a_child, const RE::NiAVObject* a_parent, bool a_inWorld, std::uint64_t a_ticket,
@@ -1700,7 +1492,6 @@ namespace SceneRenderer::ScenePublish
 		if (!a_child)
 			return;
 		const Engine::LiveReads::HookScope hook;
-		const MainTime time(g_hookTimes);
 		LightLane::Rekey(a_child);
 		// BSParticleSystemManager's AttachChild sets no parent, so a master particle system it takes looks out of the world at its attach.
 		// It is drawn as the world's, and its detach from the manager is seen in the world, so its attach is sent like one.
@@ -1709,24 +1500,17 @@ namespace SceneRenderer::ScenePublish
 			a_inWorld = true;
 		if (!a_inWorld)
 			return;
-		const auto start = NowNs();
 		const std::shared_ptr<const SceneCapture::Records> records = a_captured ? a_captured : TreeLane::Capture(*a_child);
 		auto values = ValueLane::ReadAttached(*a_child, a_ticket, records);
-		const MainTime message(g_messageTimes);
 		if (const auto* parent = a_child->parent)  // lifetime-ok: in the attach's hook
 			TreeLane::Attached(*a_child, *parent, a_slot, a_ticket, records, std::move(values));
 		else
 			TreeLane::Attached(*a_child, AlwaysRender::Listed(a_child) || GeometryRoots::Listed(a_child) ? TreeLane::Root::Listed : TreeLane::Root::Particles, a_ticket, records,
 				std::move(values));
-		const auto ns = NowNs() - start;
-		g_stats.worldAttaches.fetch_add(1, std::memory_order_relaxed);
-		g_stats.worldNs.fetch_add(ns, std::memory_order_relaxed);
-		AddMax(g_stats.worldMaxNs, ns);
 	}
 
 	void NoteBound(const RE::NiAVObject& a_node)
 	{
-		const MainTime time(g_writeTimes);
 		const Engine::LiveReads::HookScope hook;
 		ValueLane::PublishNode(a_node);
 	}
@@ -1734,10 +1518,8 @@ namespace SceneRenderer::ScenePublish
 	void NoteSlots(const RE::NiNode& a_node)
 	{
 		const Engine::LiveReads::HookScope hook;
-		if (SceneCapture::InWorld(&a_node)) {
-			const MainTime time(g_hookTimes), message(g_messageTimes);
+		if (SceneCapture::InWorld(&a_node))
 			TreeLane::Slots(a_node);
-		}
 	}
 
 	void NoteWorldRoot(const RE::NiAVObject& a_root, const std::shared_ptr<SceneCapture::Records>& a_captured)
@@ -1754,10 +1536,7 @@ namespace SceneRenderer::ScenePublish
 	void NoteDetached(const RE::NiAVObject& a_child, const RE::NiAVObject& a_parent)
 	{
 		const Engine::LiveReads::HookScope hook;
-		{
-			const MainTime time(g_hookTimes), message(g_messageTimes);
-			TreeLane::Left(a_child, a_parent);
-		}
+		TreeLane::Left(a_child, a_parent);
 		// The list alone draws it now. Its subtree came into the world with this when the parent was out of it, and an attach above on another thread
 		// may have captured it under the parent since this detach began.
 		if (std::exchange(t_listedLeaves, nullptr) == &a_child)
@@ -1781,19 +1560,6 @@ namespace SceneRenderer::ScenePublish
 		TreeLane::Attached(a_root, TreeLane::Root::Listed, ticket, records, ValueLane::ReadAttached(a_root, ticket, records));
 	}
 
-	namespace
-	{
-		struct GroupEdits
-		{
-			std::atomic<std::uint64_t> main{ 0 }, other{ 0 };
-		} g_groupEdits;
-	}
-
-	void NoteGroupEdit(bool a_mainThread) noexcept
-	{
-		(a_mainThread ? g_groupEdits.main : g_groupEdits.other).fetch_add(1, std::memory_order_relaxed);
-	}
-
 	bool ReadLight(const RE::BSLight& a_light, LightRecord& a_out)
 	{
 		const auto step = Simulation::Publication::Newest();
@@ -1804,18 +1570,14 @@ namespace SceneRenderer::ScenePublish
 			// A light queued after the seal takes the newest values its events left (the tracked record), not the engine's.
 			if (const auto* record = LightLane::Newest(&a_light); record && !record->mainOwned) {
 				a_out = *record;
-				g_lights.readTracked.fetch_add(1, std::memory_order_relaxed);
 				return true;
 			}
-			g_lights.readNoRecord.fetch_add(1, std::memory_order_relaxed);
+			g_stats.lightsMissing.fetch_add(1, std::memory_order_relaxed);
 			return false;
 		}
-		if (it->second.mainOwned) {
-			g_lights.readMain.fetch_add(1, std::memory_order_relaxed);
+		if (it->second.mainOwned)
 			return false;
-		}
 		a_out = it->second;
-		g_lights.readRecord.fetch_add(1, std::memory_order_relaxed);
 		return true;
 	}
 
@@ -1823,49 +1585,19 @@ namespace SceneRenderer::ScenePublish
 	{
 		const auto load = [](const std::atomic<std::uint64_t>& a_value) { return a_value.load(std::memory_order_relaxed); };
 		const auto mean = [](std::uint64_t a_ns, std::uint64_t a_count) { return a_count ? a_ns / 1000.0 / a_count : 0.0; };
-		const auto seals = load(g_stats.seals), takes = load(g_stats.takes), keptSets = load(g_stats.keptSets), cuts = load(g_stats.cuts), installs = load(g_stats.installs),
-				   passes = load(g_stats.passes), tables = load(g_stats.tablesMade);
+		const auto passes = load(g_stats.passes), cuts = load(g_stats.cuts);
 		std::string out = fmt::format(
-			"per update (median/99%/worst us): the lane {}, of it the tree {}; the main thread: takes and cuts {}, attach and detach hooks {}, of them the tree's messages {}, write hooks {}",
-			g_laneTimes.Line(), g_treeTimes.Line(), g_mainTimes.Line(), g_hookTimes.Line(), g_messageTimes.Line(), g_writeTimes.Line());
-		out += fmt::format("; {} seals and {} takes ({:.1f} us mean, {:.1f} us max: {:.1f} us a seal its lights)", seals, takes, mean(load(g_stats.takeNs), seals + takes),
-			load(g_stats.takeMaxNs) / 1000.0, mean(load(g_stats.sealLightsNs), seals));
-		out += fmt::format(
-			"; {} cuts ({:.1f} us mean, {:.1f} us max on the main thread), {:.1f} us mean until the lane starts ({:.1f} us max), {:.1f} us mean to make the table ({:.1f} us max, "
-			"{:.1f} us of it the values that came), {} shared another's table ({} at most)",
-			cuts, mean(load(g_stats.cutNs), cuts), load(g_stats.cutMaxNs) / 1000.0, mean(load(g_stats.waitNs), cuts), load(g_stats.waitMaxNs) / 1000.0, mean(load(g_stats.makeNs), cuts),
-			load(g_stats.makeMaxNs) / 1000.0, mean(load(g_stats.makeTakeNs), cuts), load(g_stats.cutsShared), load(g_stats.cutsSharedMax));
-		out += fmt::format(
-			"; the lane: {} passes ({:.1f} us mean, {:.1f} us max; {:.1f} ms taking values, {:.1f} ms composing), changed: {} nodes, {} properties, {} alphas, {} geometries, {} placements and {} colours; {} entries composed ({} with a value missing), {} tables ({} values in {} "
-			"copies, {} copied between them, {} whole), {} keys changed, {} placements listed",
-			passes, mean(load(g_stats.passNs), passes), load(g_stats.passMaxNs) / 1000.0, load(g_stats.copyNs) / 1e6, load(g_stats.composeNs) / 1e6, load(g_stats.written[0]), load(g_stats.written[1]), load(g_stats.written[2]), load(g_stats.written[3]), load(g_stats.written[4]), load(g_stats.written[5]), load(g_stats.composed),
-			load(g_stats.missing), tables, load(g_stats.values), load(g_stats.copies), load(g_stats.copied), load(g_stats.wholes), load(g_stats.changed), load(g_stats.placed));
-		out += fmt::format(
-			"; {} kept sets ({:.1f} us mean, {:.1f} us max to make; {} geometries in the last, {} kept twice), {} installed ({:.1f} us mean, {:.1f} us max)",
-			keptSets, mean(load(g_stats.keptNs), keptSets), load(g_stats.keptMaxNs) / 1000.0, load(g_stats.entries), load(g_stats.duplicates), installs, mean(load(g_stats.installNs), installs),
-			load(g_stats.installMaxNs) / 1000.0);
-		out += fmt::format("; events: {} scene updates, {} fade notes ({} off the main thread)", load(g_stats.updates), load(g_stats.fadeNotes), load(g_stats.fadeNotesOff));
+			"the lane: {} passes ({:.1f} us mean, {:.1f} us max); {} cuts, {:.1f} us mean until the table is there ({:.1f} us max); rows without another half: movers {}, "
+			"written or settling {}, roots' dependents {}; {} lights with no record",
+			passes, mean(load(g_stats.passNs), passes), load(g_stats.passMaxNs) / 1000.0, cuts, mean(load(g_stats.tableNs), cuts), load(g_stats.tableMaxNs) / 1000.0,
+			load(g_stats.readMissing[0]), load(g_stats.readMissing[1]), load(g_stats.readMissing[2]), load(g_stats.lightsMissing));
 		out += ValueLane::Stats();
-		out += fmt::format("; read {} other halves, {} with a value missing (movers {}, written or settling {}, roots' dependents {}); lights: {} from records, {} the main thread's read live, {} with no record read live",
-			load(g_stats.readComposed), load(g_stats.readMissing), load(g_stats.readMissingBy[0]), load(g_stats.readMissingBy[1]), load(g_stats.readMissingBy[2]),
-			load(g_lights.readRecord) + load(g_lights.readTracked), load(g_lights.readMain), load(g_lights.readNoRecord));
-		out += fmt::format(" (of the records, {} from the tracked lights after the seal)", load(g_lights.readTracked));
-		out += fmt::format("; lights: {} tracked, {} forgotten, {} swept, {} refreshed, {} keyed again, {} tables, {} in the last; {} checked, {} changed with no hook",
-			load(LightLane::g_counts.tracked), load(LightLane::g_counts.forgotten), load(LightLane::g_counts.swept), load(LightLane::g_counts.refreshed),
-			load(LightLane::g_counts.rekeyed), load(LightLane::g_counts.tables), load(LightLane::g_counts.sealed), load(LightLane::g_counts.checked), load(LightLane::g_counts.unreported));
-		out += fmt::format("; {} placements read, {} of them before their world update", load(g_stats.placementReads) + load(g_stats.placementPending), load(g_stats.placementPending));
-		out += "; " + Engine::LiveReads::Line() + fmt::format(" ({} chain reads of objects out of the world)", g_leftReads.load(std::memory_order_relaxed));
-		out += fmt::format("; {} portal gate chains, {} asked before the lane had the object", load(g_stats.gates), load(g_stats.gatesPending));
-		out += fmt::format("; particles jobs {} ({} keys published at their end), {} watched root updates", g_particleJobs.load(std::memory_order_relaxed),
-			g_particleKeysPublished.load(std::memory_order_relaxed), g_rootUpdates.load(std::memory_order_relaxed));
-		out += fmt::format("; in-world attaches and detaches while an update's copy group ran: {} on the main thread, {} on others", load(g_groupEdits.main),
-			load(g_groupEdits.other));
-		out += TreeLane::Stats();
+		if (const auto checked = load(LightLane::g_counts.checked))
+			out += fmt::format("; {} lights checked, {} changed with no hook", checked, load(LightLane::g_counts.unreported));
+		out += "; " + Engine::LiveReads::Line();
 		if (g_treeCheck.every)
 			out += fmt::format("; tree checks: {} ({} too early; {} objects, {:.1f} ms each), {} differences", load(g_treeCheck.checks), load(g_treeCheck.early), load(g_treeCheck.values),
 				mean(load(g_treeCheck.ns), load(g_treeCheck.checks)) / 1000.0, load(g_treeCheck.differences));
-		out += fmt::format("; seeded at in-world attaches: {} attaches ({:.1f} us mean, {:.1f} us max on the attaching thread)", load(g_stats.worldAttaches),
-			mean(load(g_stats.worldNs), load(g_stats.worldAttaches)), load(g_stats.worldMaxNs) / 1000.0);
 		return out;
 	}
 }

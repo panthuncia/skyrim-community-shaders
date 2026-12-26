@@ -17,9 +17,10 @@ namespace RE
 */
 namespace SceneRenderer::ScenePublish::LightLane
 {
+	/** @brief What Check found. */
 	struct Counters
 	{
-		std::atomic<std::uint64_t> sealed{ 0 }, tables{ 0 }, tracked{ 0 }, forgotten{ 0 }, swept{ 0 }, refreshed{ 0 }, rekeyed{ 0 }, checked{ 0 }, unreported{ 0 };
+		std::atomic<std::uint64_t> checked{ 0 }, unreported{ 0 };
 	};
 	extern Counters g_counts;
 

@@ -34,8 +34,6 @@ namespace SceneRenderer::WriterPublish
 	struct Target
 	{
 		const RE::BSGeometry* geometry = nullptr;
-		const RE::NiAVObject* listedRoot = nullptr;
-		bool layer = false;      // the mover has a layer row
 		bool rows = true;        // the actor family samples its row and palette; false for a surface only (a skin slot FrameValues does not list)
 		RE::FormID actorID = 0;  // the actor that owns the geometry (the actor family publishes it), 0 for none
 		// The skin as the plan captured it, which the actor's publish compares with the skin it reads (null and 0 without a skin).
@@ -90,8 +88,7 @@ namespace SceneRenderer::WriterPublish
 		ActorJob,   // the per-actor world pass job (a job thread; the main thread for the player's mount)
 		Player3D,   // the player's 3D update
 		Republish,  // the sync point's republish of an actor another writer updated or that has no record yet
-		Foreign,    // another writer's update of the actor's 3D root, published on its thread right after it
-		kCount
+		Foreign     // another writer's update of the actor's 3D root, published on its thread right after it
 	};
 
 	/** @brief An actor's values that CS's features read beside its rows: Advanced Skin's wetness and Grass Collision's distances. */
@@ -237,8 +234,6 @@ namespace SceneRenderer::WriterPublish
 	* (Lifetime::SkinBonesReadable). At the snapshot's capture, on the main thread.
 	*/
 	void VisitReadableSkins(const RE::TESObjectREFR& a_actor, const std::function<void(std::span<const RE::BSGeometry* const>)>& a_visit);
-	/** @brief The sampling job: a listed geometry's row came from a record; its palette did, or was read live (a size change). */
-	void NoteActorRead(bool a_skinned, bool a_paletteFromRecord);
 
 	// ---- The object family of the simulation publication ----
 	//
@@ -247,7 +242,7 @@ namespace SceneRenderer::WriterPublish
 	// - graph animation (SE 19726 / AE 20120) and the cells' world pass (the Dynamic node pass and the animated references), at their
 	//   SceneWriterFramework moved events, job threads in Cell animations;
 	// - reference moves (Update3DPosition, SE 19115 / AE 19517), the caller's thread; projectiles (SE 42946 / AE 44126), the main thread;
-	// - DCLF features' own writers (tree wind's walk, particle systems' ordered nodes), at their move reports;
+	// - DCLF features' own writers (tree wind's walk, particle systems' ordered nodes), at their move reports (Extensions::PushReservedMove);
 	// - Animated cell object update (SE 38143 / AE 39100, SWF_HOOK_ANIMATED_CELL_OBJECTS), at the job's end: every node Havok wrote during the job and the reference
 	//   above it, so the propagation to their children is included. A Havok node write outside the job publishes at once.
 	// - the animated reference roots' world updates that job queues (SE 36019 / AE 36995, SWF_HOOK_UPDATE_CELL_NODE), at each one's end:
@@ -255,23 +250,6 @@ namespace SceneRenderer::WriterPublish
 	// - any other caller's NiAVObject::Update of a reference's 3D (SWF_HOOK_OBJECT_UPDATE) and a switch's catch-up of its new child
 	//   (OnSubtreeUpdated), on the caller's thread.
 	// Records are keyed by geometry; geometries are keys only, never followed by readers.
-
-	/** @brief What published an object record. */
-	enum class ObjectSource : std::uint8_t
-	{
-		GraphAnimation,  // SWF_MOVE_GRAPH_ANIMATION
-		WorldPass,       // SWF_MOVE_SELECTIVE_UPDATE
-		Reference3D,     // SWF_MOVE_REFERENCE_3D_POSITION, SWF_MOVE_ANIMATION_START
-		Projectile,      // SWF_MOVE_PROJECTILE_3D
-		HavokJob,        // Animated cell object update's end
-		HavokOther,      // a Havok node write outside that job
-		FeatureMove,     // a DCLF feature's writer: tree wind's walk, a particle system's ordered node (Extensions::PushReservedMove)
-		GraphPlace,      // SWF_MOVE_ANIMATION_GRAPH_PLACE: the animation graph placed a reference (SE 36373 / AE 37364, list 3)
-		DynamicPass,     // SWF_MOVE_SELECTIVE_UPDATE with a node key: the Dynamic node's pass, published for each of its children
-		CellNode,        // SWF_HOOK_UPDATE_CELL_NODE: an animated reference root's world update, a job Animated cell object update queues
-		Foreign,         // a world update by a caller none of the others names: a 3D task, a flickering light, a switch's newly shown child
-		kCount
-	};
 
 	/** @brief At plugin load, after Simulation::Publication::Install: the object family's hooks. */
 	void InstallObjects();
@@ -281,8 +259,6 @@ namespace SceneRenderer::WriterPublish
 	/** @brief The step's object table. Null without a step. */
 	const ObjectTable* ReadObjects(const Simulation::Publication::Step* a_step);
 
-	/** @brief The sampling job: a listed geometry's row came from an object record. */
-	void NoteObjectRead();
 	/**
 	* @brief DCLF took a reference on a_material: its texcoord records start with the first one, at the values its buffers hold now. Any
 	* thread. Each call is paired with a ReleaseTexcoords before the reference is given back.
@@ -308,6 +284,4 @@ namespace SceneRenderer::WriterPublish
 	TexcoordRead TryTexcoordsAt(const RE::BSShaderMaterial* a_material, std::uint32_t a_buffer, std::uint64_t a_flips, std::array<float, 4>& a_out);
 	/** @brief Whether a_material's newest texcoord record holds different values in its two buffers. The address is only a key. Any thread. */
 	bool TexcoordBuffersDiffer(const RE::BSShaderMaterial* a_material);
-	/** @brief The sampling job: movers made due by changed records; a_all when the job missed a table and marked every record. */
-	void NoteObjectMarks(std::uint64_t a_changed, bool a_all);
 }

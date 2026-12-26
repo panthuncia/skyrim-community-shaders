@@ -7,7 +7,6 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
-#include <string>
 #include <vector>
 
 /**
@@ -30,11 +29,8 @@ namespace SceneRenderer::ScenePublish::TreeLane
 	};
 	using Tree = SceneTree<Types>;
 
-	/** @brief Whether a reference of this form type is one whose objects the main thread writes. */
-	using MainOwned = bool (*)(const void* a_reference, RE::FormType a_type);
-
 	/** @brief Once, before any hook sends. a_wake asks for a pass of the lane. a_checked: Compare will be called. */
-	void Install(MainOwned a_mainOwned, void (*a_wake)(), bool a_checked);
+	void Install(void (*a_wake)(), bool a_checked);
 
 	/** @brief What else is in the world than what hangs under the world root, and has no parent in the engine. */
 	enum class Root
@@ -81,12 +77,8 @@ namespace SceneRenderer::ScenePublish::TreeLane
 	Tree& LaneTree();
 	/** @brief The tree against the plain scene, as PlainScene::Compare. */
 	bool Compare(const std::function<const SortPlace*(const void*)>& a_place, TreeReport& a_report);
-	/** @brief An update's seal was taken: the busiest update is counted from one to the next. */
-	void NoteSeal();
 	/** @brief Any thread. */
 	Tree::Reader Read();
 	/** @brief Every attach numbered below it is in the newest version. Any thread: read it before the version. */
 	std::uint64_t Applied();
-
-	std::string Stats();
 }
