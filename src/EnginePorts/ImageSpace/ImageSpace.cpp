@@ -190,11 +190,16 @@ namespace RenderGraph::Engine::ImageSpace
 		const auto& chain = Chain();
 		if (!IS().on || !chain.group.Registered() || !chain.inEndOfFrame)
 			return false;
+		// The final target of the build the frame runs, not of the newest one.
+		const auto held = chain.group.Held(1);
+		if (!held)
+			return false;
+		const auto final = held->key.Final();
 		a_out = {};
 		a_out.input = ImportOf(kDisplayMain);
-		a_out.output = ImportOf(ImportOfName(chain.final));
+		a_out.output = ImportOf(ImportOfName(final));
 		a_out.inputFormat = RtvFormatOf(kDisplayMain, a_out.input);
-		a_out.outputFormat = RtvFormatOf(chain.final, a_out.output);
+		a_out.outputFormat = RtvFormatOf(final, a_out.output);
 		a_out.chain = true;
 		return a_out.input && a_out.output;
 	}
