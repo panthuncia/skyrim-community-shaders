@@ -544,7 +544,7 @@ namespace RenderGraph::Engine::ImageSpace
 
 	/**
 	* @brief Render thread, when a step's spec is made in a step group build. Sets its program from the build's revision. One the
-	* revision has not built drops the build (SpecProgram): its clients keep their registrations, and the next revision makes it
+	* revision has not built drops the build (SpecProgram): no revision starts until it is built, which makes the group
 	* again. A spec whose effect or states the engine has not made yet wants nothing: its pass is left out, as MakePass logs.
 	*/
 	void WantSpecProgram(Spec& a_spec);

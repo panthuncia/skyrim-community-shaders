@@ -313,7 +313,7 @@ namespace RenderGraph::Engine::ImageSpace
 	{
 		if (!IS().on || a_shape.effects == 0)
 			return;
-		// For the HDR state the frames start with. Turning HDR on or off builds the other's with its revision.
+		// For the HDR state the frames start with. The other state's are built before the revision that turns HDR on or off.
 		const bool hdr = Engine::UiTargets::With(Frame::Vars::Written(Frame::Vars::HdrEnabled())).hdr;
 		std::size_t made = 0;
 		for (const auto& step : MenuStepList(a_shape.luminanceLevels, hdr)) {

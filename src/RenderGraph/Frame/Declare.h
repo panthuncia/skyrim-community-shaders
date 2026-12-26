@@ -619,6 +619,14 @@ namespace RenderGraph::Frame
 	};
 
 	/**
+	* @brief Render owner, at setup. For clients that learn which programs they need only while they are made (ProgramSet::Want). a_ready
+	* runs before a revision starts, when a_dependencies changed or it did not pass; false keeps the revision from starting. The programs
+	* it wanted are built, and it runs again with them. Without the check the revision would start with the client's old registration,
+	* which may draw into textures this revision takes away.
+	*/
+	void DeclareStartCheck(std::string_view a_name, const Dependencies& a_dependencies, std::function<bool(const Inputs&)> a_ready);
+
+	/**
 	* @brief Render owner (fatal elsewhere), at setup. A program, such as a shader permutation, as a function of a_dependencies. a_key gives what
 	* the program is built from (its defines, a sample count), and a_build builds it for a key. Returns a DeclaredProgram of the
 	* type a_build returns a shared_ptr to.

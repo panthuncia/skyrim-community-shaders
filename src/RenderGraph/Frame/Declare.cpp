@@ -212,6 +212,13 @@ namespace RenderGraph::Frame
 			std::vector<std::weak_ptr<Detail::BufferDeclaration>> buffers;
 			std::vector<std::weak_ptr<Detail::ClientDeclaration>> clients;
 			std::vector<std::weak_ptr<Detail::ProgramDeclaration>> programs;
+			struct StartCheck
+			{
+				DependencyState dependencies;
+				std::function<bool(const Inputs&)> ready;
+				bool passed = false;  // for the newest values it saw
+			};
+			std::vector<StartCheck> startChecks;
 			bool dirty = false;
 			// The values the last Evaluate saw: their change serial and count. Set once an evaluation ran.
 			std::optional<std::pair<std::uint64_t, std::size_t>> evaluated;
@@ -790,6 +797,14 @@ namespace RenderGraph::Frame
 		return a_client ? a_client->adoptedState : nullptr;
 	}
 
+	void DeclareStartCheck(std::string_view a_name, const Dependencies& a_dependencies, std::function<bool(const Inputs&)> a_ready)
+	{
+		RequireRenderOwner(fmt::format("the start check of {}", a_name));
+		DeclarationRegistry::StartCheck check{ .ready = std::move(a_ready) };
+		check.dependencies.Resolve(a_dependencies, a_name);
+		DeclarationsOf().startChecks.push_back(std::move(check));
+	}
+
 	DeclaredClient Detail::DeclareClient(std::string a_id, Dependencies a_dependencies, ClientFunctions a_functions)
 	{
 		RequireRenderOwner(fmt::format("the declaration of client {}", a_id));
@@ -993,6 +1008,18 @@ namespace RenderGraph::Frame
 				// Latest wins: a build for older values keeps running and is kept, and this one is queued behind it.
 				StartProgramBuild(*program, program->wanted);
 				ready = false;
+			}
+			return ready;
+		}
+
+		bool ClientsReady(const org::services::VariableSnapshot& a_values)
+		{
+			bool ready = true;
+			const Inputs inputs(&a_values);
+			for (auto& check : DeclarationsOf().startChecks) {
+				if (check.dependencies.Changed(a_values) || !check.passed)
+					check.passed = check.ready(inputs);
+				ready &= check.passed;
 			}
 			return ready;
 		}

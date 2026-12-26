@@ -221,10 +221,14 @@ namespace RenderGraph::Engine::ImageSpace
 			parts = a_parts;
 			keyOf = std::move(a_key);
 			build = std::move(a_build);
-			// A build that missed a program is made again by the revision that has it.
+			// A build that misses a program is made again once the program is built. No revision starts until then (DeclareStartCheck).
 			auto dependencies = a_dependencies;
 			for (const auto& dependency : ProgramDependencies())
 				dependencies.push_back(dependency);
+			Frame::DeclareStartCheck(Id(0), dependencies, [this](const Frame::Inputs& a_in) {
+				const auto key = keyOf(a_in);
+				return !key || For(*key, a_in);
+			});
 			for (std::size_t part = 0; part < kParts; ++part) {
 				clients[part] = Frame::DeclareClient<Key, Build>(
 					std::string(Id(part)), dependencies,
@@ -380,7 +384,7 @@ namespace RenderGraph::Engine::ImageSpace
 
 		/**
 		* @brief Render thread. The build for a_key: a kept one, else one made now with a_in's programs. Null when a_in has no build of
-		* one of them: it is wanted (SpecProgram), so the next revision has it and makes the build again.
+		* one of them: it is wanted (SpecProgram), and the start check makes the build again once it is built.
 		*/
 		std::shared_ptr<Build> For(const Key& a_key, const Frame::Inputs& a_in)
 		{

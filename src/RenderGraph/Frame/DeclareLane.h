@@ -50,6 +50,12 @@ namespace RenderGraph::Frame::Declarations
 	bool ProgramsReady(const org::services::VariableSnapshot& a_values);
 
 	/**
+	* @brief After ProgramsReady, before a revision starts with a_values. Runs the start checks (DeclareStartCheck) whose dependencies
+	* changed or that did not pass. True when all pass, so the revision may start. Never waits.
+	*/
+	bool ClientsReady(const org::services::VariableSnapshot& a_values);
+
+	/**
 	* @brief Render owner, at setup's build point, before any frame. Starts the builds of the declared programs for a_values and
 	* waits for them (a setup wait, as Programs::JoinSetup). Fatal when one failed.
 	*/
