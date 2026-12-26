@@ -409,6 +409,11 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			auto run = std::make_shared<Run>();
 			run->view = a_view;
 			std::uint32_t frame = ~0u;
+			// The world's membranes draw before both passes that fog kMAIN. Those with holes draw after them and keep their own fog.
+			// First person's draw after them too, at the arms.
+			const std::uint32_t fog = a_view == View::WorldMembrane       ? EffectObjectRows::kNoVanilla | EffectObjectRows::kNoMedium :
+			                          a_view == View::FirstPersonMembrane ? EffectObjectRows::kNoMedium :
+			                                                                0u;
 			struct Placed
 			{
 				MembraneFacts facts;
@@ -428,6 +433,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 					a_log.Refuse(*placed.facts.geometry, why, {});
 					continue;
 				}
+				placed.object.fog = fog;
 				if (CutsHoles(placed.facts)) {
 					cut.push_back(placed);
 					cut.back().facts.object = &cut.back().object;
