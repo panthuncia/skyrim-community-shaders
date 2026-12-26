@@ -61,8 +61,8 @@ namespace SceneRenderer::Draws
 			// Keep the focus-only marker, which shares a bit with kObjectDecal. Views use it to skip the object outside focus shadows.
 			const std::uint32_t kept = ObjectFocusOnly(object.flags) ? kObjectFocusOnly : 0u;
 			return { casterKey == ~0u ? 0u : casterKey, a_record, object.geometryIndex, (object.flags & ~(kObjectDecal | kObjectForward)) | kept | kInputDrawable,
-				{ mask, casterKey, { occlusionKey[0], occlusionKey[1] } }, a_object, SunCasterExclusionOf(a_tables, a_object), DrawnRangesOf(a_tables, a_object), a_stream, FadeRootOf(a_tables, a_object),
-				a_record };
+				{ mask, casterKey, { occlusionKey[0], occlusionKey[1] } }, a_object, 0, DrawnRangesOf(a_tables, a_object), a_stream, FadeRootOf(a_tables, a_object),
+				a_record, SunCasterExclusionOf(a_tables, a_object) };
 		}
 
 		/**
