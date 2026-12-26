@@ -448,11 +448,13 @@ void Upscaling::LoadSettings(json& o_json)
 			iniSettingCollection->ReadSetting(setting);
 		}
 	}
+	ApplyHardwareDefaults();
 }
 
 void Upscaling::RestoreDefaultSettings()
 {
 	settings = {};
+	ApplyHardwareDefaults();
 }
 
 void Upscaling::DataLoaded()
@@ -566,12 +568,7 @@ Upscaling::UpscaleMethod Upscaling::GetUpscaleMethod() const
 
 void Upscaling::ApplyHardwareDefaults()
 {
-	static bool applied = false;
-	if (applied)
-		return;
-	applied = true;
-
-	if (settings.hardwareDefaultsApplied)
+	if (!hardwareKnown || settings.hardwareDefaultsApplied)
 		return;
 	settings.hardwareDefaultsApplied = true;
 
@@ -805,6 +802,7 @@ void Upscaling::SetupResources()
 		RenderGraph::Engine::Native::AdapterLuid());
 	// Frame generation's plugins load and unload between a replacement's destroy and create.
 	FrameGen::ActivePresenter().SetTornDown(&Streamline::CompleteSwapchainTeardown);
+	hardwareKnown = true;
 	ApplyHardwareDefaults();
 }
 

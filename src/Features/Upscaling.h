@@ -100,6 +100,7 @@ public:
 
 	// Runtime state
 	bool isWindowed = false;
+	bool hardwareKnown = false;  // SetupResources ran: Streamline says what the adapter supports
 
 	/** @brief Returns whether the game window is minimized. */
 	static bool IsWindowMinimized();
@@ -175,6 +176,7 @@ public:
 	/** @brief Render thread. The quality mode this frame runs, chosen as FrameUpscaleMethod is. */
 	uint FrameQualityMode() const;
 
+	/** @brief Picks the vendor's upscaler for settings that never had the choice made. Does nothing until the adapter is known. */
 	void ApplyHardwareDefaults();
 
 	void ConfigureTAA();
