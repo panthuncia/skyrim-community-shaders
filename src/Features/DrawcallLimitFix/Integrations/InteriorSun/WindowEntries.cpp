@@ -12,6 +12,7 @@
 #include "SceneRenderer/Extensions/ObjectContributors.h"
 #include "SceneRenderer/Extensions/PassContext.h"
 #include "SceneRenderer/Gpu/FrameValues.h"
+#include "SceneRenderer/Gpu/Pipelines/DeclaredTargets.h"
 #include "SceneRenderer/Gpu/WriterPublish.h"
 #include "SceneRenderer/Render/Epochs/BuildState.h"
 #include "SceneRenderer/Render/Passes/DrawHelpers.h"
@@ -103,7 +104,6 @@ namespace DCLF::Integrations::InteriorSun::WindowEntries
 			bool valid = false;
 			std::uint32_t slot = 0, slice = 0;
 			std::uint32_t x = 0, y = 0, width = 0, height = 0;
-			DXGI_FORMAT dsvFormat = DXGI_FORMAT_UNKNOWN;
 		};
 
 		/** @brief What a run draws: the frame's panes and its sun cascades. Owners keep the panes' textures until the run retires. */
@@ -127,8 +127,7 @@ namespace DCLF::Integrations::InteriorSun::WindowEntries
 			RenderGraph::Programs::Fixed<RasterProgram> pane;
 			RenderGraph::Programs::Fixed<RasterProgram> paneErase;
 			RenderGraph::Programs::Fixed<RasterProgram> opening;
-			RenderGraph::Programs::Fixed<RasterProgram> initD24;
-			RenderGraph::Programs::Fixed<RasterProgram> initD32;
+			RenderGraph::Programs::Fixed<RasterProgram> depth;
 			org::RunSlots<RunData> runs;
 			// The last frame whose entries were recorded. Written where the pass records, read by the next commit.
 			mutable std::atomic<std::uint64_t> drawnFrame{ 0 };
@@ -327,7 +326,7 @@ namespace DCLF::Integrations::InteriorSun::WindowEntries
 				// The receivers pick a map by cascade, which is the slice.
 				++cascade;
 				cascadeProj[view.slice] = view.viewProj;
-				data->cascades[view.slice] = { true, view.slot, view.slice, view.x, view.y, view.width, view.height, view.dsvFormat };
+				data->cascades[view.slice] = { true, view.slot, view.slice, view.x, view.y, view.width, view.height };
 			}
 			if (!cascade) {
 				NoteDrawn(0, panes, 0, "the frame has no sun cascade view");
@@ -560,8 +559,7 @@ namespace DCLF::Integrations::InteriorSun::WindowEntries
 					const auto& cascade = run->cascades[c];
 					if (!cascade.valid || cascade.slice >= a_bindings.slices.size())
 						continue;
-					const auto program = cascade.dsvFormat == DXGI_FORMAT_D32_FLOAT || cascade.dsvFormat == DXGI_FORMAT_R32_TYPELESS ? a_frame.resources->initD32.Get() :
-					                                                                                                                   a_frame.resources->initD24.Get();
+					const auto program = a_frame.resources->depth.Get();
 					if (!program)
 						continue;
 					const InitBlock block{ .entries = a_recording.Index(a_bindings.entries[c]) };
@@ -605,7 +603,8 @@ namespace DCLF::Integrations::InteriorSun::WindowEntries
 			return entriesThisFrame ? kEntryIds[Cascade] : std::string_view{};
 		}
 
-		RasterProgram::Desc InitDesc(rhi::Format a_format)
+		/** @brief The sun map's depth from an entry map. a_format: the map's. */
+		RasterProgram::Desc DepthDesc(rhi::Format a_format)
 		{
 			return { .pixelSource = kShader,
 				.pixelEntry = L"InitializeDepthPS",
@@ -667,8 +666,8 @@ namespace DCLF::Integrations::InteriorSun::WindowEntries
 																 .constantWords = ShaderBindings::Words<Openings::DrawBlock>(),
 																 .defines = { { L"OPENING_DRAW", L"1" } },
 																 .targets = { entryTarget(rhi::BlendOp::Min) } });
-		made->initD24 = RenderGraph::Programs::Queue(kOwner, InitDesc(rhi::Format::D24_UNorm_S8_UInt));
-		made->initD32 = RenderGraph::Programs::Queue(kOwner, InitDesc(rhi::Format::D32_Float));
+		// 16-bit, or 32-bit float with bUse16BitsDepthTarget off. The format is fixed for the session.
+		made->depth = RenderGraph::Programs::Queue(kOwner, DepthDesc(rhi::helpers::ToRHI(SceneRenderer::DeclaredTargets::ShadowMap())));
 		resources = std::move(made);
 		logger::info("[DCLF] interior sun: window entry maps declared, one per sun cascade");
 	}
