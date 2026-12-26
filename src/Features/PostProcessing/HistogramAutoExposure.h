@@ -48,7 +48,7 @@ struct HistogramAutoExposure : public PostProcessFeature
 
 	/**
 	 * @brief The constants, latched by the pass (Passes/HistogramAutoExposure.cpp).
-	 * @param a_reset Whether the adaptation starts over this frame (it then takes the measured value at once).
+	 * @param a_reset Whether the adaptation takes the measured value at once this frame.
 	 */
 	AutoExposureCB Constants(bool a_reset) const;
 
