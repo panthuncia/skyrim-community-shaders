@@ -1294,7 +1294,7 @@ namespace RenderGraph::Engine::Skeleton
 		{
 			auto& group = GroupOf(a_group);
 			const auto index = IndexOf(a_group);
-			static Util::ReasonLog s_kept("[ORG] engine skeleton: a clear at no place of the UI stage keeps its group anchor's ticket");
+			static Util::ReasonLog s_kept("[ORG] engine skeleton: a clear at no place of the UI stage keeps its group's anchor");
 			std::array<std::string_view, kPlaces> views;
 			for (std::size_t place = 0; place < kPlaces; ++place)
 				views[place] = PlaceClientId(index, place);
@@ -2003,7 +2003,7 @@ namespace RenderGraph::Engine::Skeleton
 			const auto kind = static_cast<CopyKind>(i);
 			auto& copy = state.copies[i];
 			copy.client = DeclareCopy(kind, CopyAt::Own);
-			// The kMAIN copy keeps its own ticket. Water draws follow it outdoors and the ImageSpace chain indoors, and one host cannot follow both.
+			// The kMAIN copy has no host. Water draws follow it outdoors and the ImageSpace chain indoors, and one host cannot follow both.
 			if (kind == CopyKind::Depth) {
 				copy.hostedClient = DeclareCopy(kind, CopyAt::Hosted);
 				copy.host = Host::DeferredPasses;

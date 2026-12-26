@@ -283,7 +283,8 @@ namespace RenderGraph::Engine::Tripwire
 
 		/**
 		 * @name State descriptions stored as D3D11 stores them. Readers convert every target and face, so parts the state ignores hold
-		 * D3D11's defaults rather than the zeros the engine leaves. A value the state uses is checked by Valid* first, as D3D11 does.
+		 * D3D11's defaults rather than the zeros the engine leaves. Except in a blend state, a value the state uses is checked by
+		 * Valid* first.
 		 */
 		/** @{ */
 		D3D11_BLEND_DESC NormalizedBlend(D3D11_BLEND_DESC a_desc)

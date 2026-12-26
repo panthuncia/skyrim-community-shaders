@@ -15,7 +15,6 @@ namespace RenderGraph::Engine::Skeleton
 {
 	namespace
 	{
-		// Inside ApplyState and SetDirtyStates the clears collect.
 		void ClearTargetSite(ID3D11DeviceContext* a_context, ID3D11RenderTargetView* a_view, const FLOAT a_colour[4])
 		{
 			if (!Sites::TakeColourClear(a_context, a_view, a_colour))
