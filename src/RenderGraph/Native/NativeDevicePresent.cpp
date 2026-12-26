@@ -114,10 +114,6 @@ namespace RenderGraph::Engine::Native
 			hooks.fatal = [](const std::string& a_text) { RenderGraph::Fatal("native device", a_text); };
 			// The present's own waits are over: from here the submission thread records the copy and presents.
 			hooks.waitsDone = [this] { LeaveWaiting(); };
-			hooks.beforePresent = [](uint64_t a_presents) {
-				if (a_presents % 600 == 0)
-					::RenderGraph::RawAccess::Summary();
-			};
 			hooks.afterPresent = [this](const org::services::Presenter::Presented& a_presented) {
 				presentCallStats.Add(a_presented.call);
 				// The overlay's present interval and the submission thread's CPU time (FrameTiming).

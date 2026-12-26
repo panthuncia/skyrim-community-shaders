@@ -110,7 +110,6 @@ namespace Testing
 			{ .name = "CS_ORG_NATIVE_VALIDATION", .key = "org.validation", .type = Bool, .defaultValue = "0" },
 			{ .name = "CS_ORG_PASS_STATISTICS", .type = Bool, .defaultValue = "1" },
 			{ .name = "CS_ORG_PIPELINE_CACHE", .key = "org.pipeline_cache", .type = Bool, .defaultValue = "1" },
-			{ .name = "CS_ORG_RAW_ACCESS_CHECK", .key = "org.raw_access_check", .type = Bool, .defaultValue = "0" },
 			{ .name = "CS_ORG_RECORDING_TIMESTAMPS", .type = Bool, .defaultValue = "0" },
 			{ .name = "CS_ORG_SHUFFLE_PASSES", .key = "org.shuffle_passes" },
 			{ .name = "CS_ORG_TRIPWIRE_LOG", .key = "org.tripwire_log", .type = Bool, .defaultValue = "0" },

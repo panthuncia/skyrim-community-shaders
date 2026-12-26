@@ -154,22 +154,18 @@ namespace RenderGraph::AnchorPasses
 		// The draw's own viewport and scissor inside the render area. The viewport may reach past the target, as the engine's would.
 		std::optional<rhi::Viewport> dynamicViewport;
 		std::optional<rhi::ScissorRect> scissor;
-		// Ungated draws: the vertex and instance counts (a gated draw takes them from RunGate::OpenDraw).
-		std::uint32_t vertexCount = 3;
-		std::uint32_t instanceCount = 1;
 		// The handle table, read through the Bind::Table entry of bindings (see Dispatch::table).
 		std::vector<Bind> table;
 	};
 
-	/** @brief A compute pass: fixed group counts, a run gate entry, or group counts at a latch offset the commit writes. */
+	/** @brief A compute pass: fixed group counts, or a run gate entry's. */
 	struct Dispatch
 	{
 		std::string name;
 		std::shared_ptr<const ComputeProgram> program;
 		std::vector<Bind> bindings;
 		std::array<std::uint32_t, 3> groups{ 1, 1, 1 };
-		std::optional<std::uint32_t> gate;       // the builder's run gate entry (its counts replace groups)
-		std::optional<std::uint32_t> latchArgs;  // three uints at this offset of the builder's latch (replace groups)
+		std::optional<std::uint32_t> gate;  // the builder's run gate entry (its counts replace groups)
 		// How many dispatches the pass makes, with consecutive gate entries from gate and their number in Bind::Step. There is no barrier
 		// between them, so the GPU runs them side by side: they must not read or write what another of them writes.
 		std::uint32_t steps = 1;

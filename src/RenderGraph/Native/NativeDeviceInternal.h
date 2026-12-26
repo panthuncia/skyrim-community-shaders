@@ -316,8 +316,6 @@ namespace RenderGraph::Engine::Native
 				for (auto* used : a_work.used)
 					if (used)
 						used->lastUse.store(value, std::memory_order_release);
-				if (!a_work.accesses.empty())
-					::RenderGraph::RawAccess::Count(::RenderGraph::RawAccess::Kind::Routed);
 				return value;
 			}
 

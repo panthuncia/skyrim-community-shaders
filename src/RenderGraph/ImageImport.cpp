@@ -7,14 +7,12 @@
 #include "RenderGraph/BufferRefs.h"
 #include "RenderGraph/ImageRegistry.h"
 #include "Utils/Align.h"
-#include "Utils/Switches.h"
 
 #include <Resources/ExternalTextureResource.h>
 #include <Resources/TextureDescription.h>
 #include <Resources/VersionedTexture.h>
 
 #include <algorithm>
-#include <array>
 #include <atomic>
 #include <filesystem>
 #include <mutex>
@@ -135,57 +133,6 @@ namespace RenderGraph
 				{ result, nullptr, std::make_shared<const org::TextureDescription>(a_desc), "ImportGraphTexture", a_name ? a_name : "", ImageRegistry::Kind::Import });
 		}
 		return result;
-	}
-
-	namespace RawAccess
-	{
-		namespace
-		{
-			struct Counters
-			{
-				std::array<std::atomic<std::uint64_t>, static_cast<std::size_t>(Kind::Count)> counts{};
-				std::array<std::uint64_t, static_cast<std::size_t>(Kind::Count)> reported{};
-				std::mutex mutex;
-			};
-			Counters& Get()
-			{
-				static Counters counters;
-				return counters;
-			}
-		}
-
-		bool On()
-		{
-			static const bool on = Switches::On("CS_ORG_RAW_ACCESS_CHECK");
-			return on;
-		}
-
-		void Count(Kind a_kind)
-		{
-			if (a_kind < Kind::Count)
-				Get().counts[static_cast<std::size_t>(a_kind)].fetch_add(1, std::memory_order_relaxed);
-		}
-
-		void Summary()
-		{
-			if (!On())
-				return;
-			auto& counters = Get();
-			std::array<std::uint64_t, static_cast<std::size_t>(Kind::Count)> now{};
-			for (std::size_t i = 0; i < now.size(); ++i)
-				now[i] = counters.counts[i].load(std::memory_order_relaxed);
-			{
-				const std::lock_guard lock(counters.mutex);
-				if (now == counters.reported)
-					return;
-				counters.reported = now;
-			}
-			logger::info(
-				"[ORG raw access] so far: {} native context operations on tracked images outside the graph ({} where the graph may hold "
-				"another layout); {} sent through external work; {} DCLF views made on the graph resource",
-				now[static_cast<std::size_t>(Kind::ContextTracked)], now[static_cast<std::size_t>(Kind::ContextRace)],
-				now[static_cast<std::size_t>(Kind::Routed)], now[static_cast<std::size_t>(Kind::ViewFromGraph)]);
-		}
 	}
 
 	namespace

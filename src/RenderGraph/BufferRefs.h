@@ -46,7 +46,6 @@ namespace RenderGraph
 	}
 
 	/** @brief a_buffer's ref at a_offset on the graph host's device; null without a host. Any thread. */
-	BufferRef BufferRefOf(rhi::ResourceHandle a_buffer, std::uint64_t a_offset = 0, std::source_location a_where = std::source_location::current());
 	BufferRef BufferRefOf(const org::Buffer& a_buffer, std::uint64_t a_offset = 0, std::source_location a_where = std::source_location::current());
 
 	/** @brief A ref for a buffer every reading pass declares, so the undeclared-access check skips it. Name those passes at the call. */
@@ -119,7 +118,7 @@ namespace RenderGraph
 	};
 
 	/** @brief Graph build. Declares a_buffer without views, since a ref is BasicRHI's raw pair, and records it with a_latch.
-	*  Returns the binding for DeclaredBufferRef. */
+	*  Returns the binding. */
 	org::ResourceBindingToken DeclareRef(org::RenderPassBuilder& a_builder, const std::shared_ptr<org::Buffer>& a_buffer, RefAccess a_access, std::string_view a_what,
 		std::shared_ptr<const RefLatch> a_latch, DeclaredRefs& a_out);
 	/** @brief DeclareRef for a versioned buffer: the check uses the version bound to the preparation. Not for a late-bound one. */
@@ -146,10 +145,6 @@ namespace RenderGraph
 		std::shared_ptr<org::VersionedBuffer> buffer;
 		std::shared_ptr<RefLatch> latch = std::make_shared<RefLatch>();
 	};
-
-	/** @brief Prepare, on the host's thread. The ref of the declared buffer's bound backing at a_offset, or null.
-	*  A late-bound buffer resolves to its stand-in, so its readers take the published version's ref instead. */
-	BufferRef DeclaredBufferRef(const org::FramePreparationContext& a_preparation, const org::ResourceBindingToken& a_binding, std::uint64_t a_offset = 0);
 
 	/**
 	* @brief Prepare, on the host's thread. Checks each latched ref against the declared buffer's backing, keyed to the frame.

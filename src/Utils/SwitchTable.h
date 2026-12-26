@@ -145,7 +145,6 @@ namespace SwitchRegistry
 		{ .name = "CS_ORG_PASS_CAPTURE_DIR", .kind = Kind::Diagnostic, .description = "<folder>, with CS_ORG_PASS_CAPTURE: where the dumps go, instead of the run folder's passes" },
 		{ .name = "CS_ORG_PASS_STATISTICS", .description = "0: the render graph records no pass timestamps and reads none back (the performance overlay's pass graph has no GPU times)" },
 		{ .name = "CS_ORG_PIPELINE_CACHE", .description = "false: no on-disk pipeline cache (Data/ShaderCacheORG/v3/pipelines-*.bin); every pipeline is built again each run" },
-		{ .name = "CS_ORG_RAW_ACCESS_CHECK", .description = "native: log and count work on graph-tracked images that skips the graph's state tracking ([ORG raw access] lines)" },
 		{ .name = "CS_ORG_RECORDING_TIMESTAMPS", .kind = Kind::Diagnostic, .description = "1|passes: the recordings kept across frames carry pass timestamps; lists: list timestamps only; 0: none. Unset: while the profiler has a reader" },
 		{ .name = "CS_ORG_SHOT_TARGET", .kind = Kind::Diagnostic, .description = "<n>: a shot copies engine render target n instead of the framebuffer, as it is at the capture point" },
 		{ .name = "CS_ORG_SHUFFLE_PASSES", .kind = Kind::Diagnostic, .description = "a number: every graph runs the passes that nothing orders in an order shuffled by this seed, to find passes that use something they do not declare. An image that changes with the seed names one. Unset or 0: off" },
