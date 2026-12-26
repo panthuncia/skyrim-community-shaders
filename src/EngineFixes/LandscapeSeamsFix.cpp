@@ -5,19 +5,14 @@
 #include "Features/TerrainHelper.h"
 #include "Globals.h"
 #include "RenderGraph/Async/Lanes.h"
-#include "EnginePorts/Tripwire/Tripwire.h"
-#include "ShaderCache.h"
 #include "State.h"
 #include "TruePBR.h"
 #include "Utils/D3D.h"
 #include "Utils/Game.h"
-#include "Utils/NativeHooks.h"
 #include "Utils/ThreadSide.h"
 
 namespace
 {
-	constexpr uint32_t SeamsFlag = static_cast<uint32_t>(SIE::ShaderCache::LightingShaderFlags::LandscapeSeams);
-
 	constexpr uint32_t FlagPbr = 1u << 0;
 	constexpr uint32_t FlagGlint = 1u << 8;
 	constexpr uint32_t FlagDisplacement = 1u << 16;
@@ -152,11 +147,6 @@ namespace
 	};
 }
 
-bool LandscapeSeamsFix::IsBlended(RE::BSGeometry* a_geometry)
-{
-	return CaptureResources(a_geometry) != nullptr;
-}
-
 std::shared_ptr<const LandscapeSeamsFix::Resources> LandscapeSeamsFix::CaptureResources(RE::BSGeometry* a_geometry)
 {
 	const std::shared_lock lock(mutex);
@@ -165,34 +155,6 @@ std::shared_ptr<const LandscapeSeamsFix::Resources> LandscapeSeamsFix::CaptureRe
 		return nullptr;
 	const auto quadIt = quads.find(loadedIt->second);
 	return quadIt != quads.end() ? quadIt->second.resources : nullptr;
-}
-
-void LandscapeSeamsFix::Bind(RE::BSGeometry* a_geometry)
-{
-	std::shared_ptr<Resources> resources;
-	{
-		const std::shared_lock lock(mutex);
-		if (const auto loadedIt = loadedQuads.find(a_geometry); loadedIt != loadedQuads.end()) {
-			if (const auto quadIt = quads.find(loadedIt->second); quadIt != quads.end())
-				resources = quadIt->second.resources;
-		}
-	}
-
-	std::array<ID3D11ShaderResourceView*, NumPSTextures> views{};
-	if (resources) {
-		views[0] = resources->weights.get();
-		views[1] = resources->data.get();
-		for (uint32_t extra = 0; extra < MaxExtraLayers; ++extra) {
-			for (uint32_t texture = 0; texture < TexturesPerExtra; ++texture) {
-				const auto& source = resources->extras[extra][texture];
-				// The raw context takes D3D11 views, never an engine texture's tripwire handle.
-				if (source != nullptr && source->rendererTexture != nullptr)
-					views[2 + extra * TexturesPerExtra + texture] = RenderGraph::Engine::Tripwire::Unwrap(source->rendererTexture->resourceView);
-			}
-		}
-	}
-
-	globals::d3d::context->PSSetShaderResources(FirstPSTexture, NumPSTextures, views.data());
 }
 
 uint32_t LandscapeSeamsFix::FindSharers(const QuadKey& a_key, int a_x, int a_y, std::array<Sharer, 3>& a_out) const
@@ -574,28 +536,6 @@ std::shared_ptr<LandscapeSeamsFix::Resources> LandscapeSeamsFix::CreateResources
 		return nullptr;
 	Util::SetResourceName(resources->weights.get(), "LandscapeSeamsFix::Weights SRV");
 
-	D3D11_BUFFER_DESC bufferDesc{};
-	bufferDesc.ByteWidth = sizeof(QuadData);
-	bufferDesc.Usage = D3D11_USAGE_IMMUTABLE;
-	bufferDesc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
-	bufferDesc.MiscFlags = D3D11_RESOURCE_MISC_BUFFER_STRUCTURED;
-	bufferDesc.StructureByteStride = sizeof(QuadData);
-
-	D3D11_SUBRESOURCE_DATA bufferData{};
-	bufferData.pSysMem = &data;
-
-	winrt::com_ptr<ID3D11Buffer> buffer;
-	if (FAILED(device->CreateBuffer(&bufferDesc, &bufferData, buffer.put())))
-		return nullptr;
-	Util::SetResourceName(buffer.get(), "LandscapeSeamsFix::QuadData");
-
-	D3D11_SHADER_RESOURCE_VIEW_DESC bufferViewDesc{};
-	bufferViewDesc.Format = DXGI_FORMAT_UNKNOWN;
-	bufferViewDesc.ViewDimension = D3D11_SRV_DIMENSION_BUFFER;
-	bufferViewDesc.Buffer.NumElements = 1;
-	if (FAILED(device->CreateShaderResourceView(buffer.get(), &bufferViewDesc, resources->data.put())))
-		return nullptr;
-	Util::SetResourceName(resources->data.get(), "LandscapeSeamsFix::QuadData SRV");
 	resources->quad = data;
 
 	return resources;
@@ -883,56 +823,9 @@ struct LandscapeSeamsFix::Hooks
 		static inline REL::Relocation<decltype(thunk)> func;
 	};
 
-	struct BSLightingShaderProperty_GetRenderPasses
-	{
-		static RE::BSShaderProperty::RenderPassArray* thunk(RE::BSLightingShaderProperty* a_property, RE::BSGeometry* a_geometry, std::uint32_t a_renderFlags, RE::BSShaderAccumulator* a_accumulator)
-		{
-			auto* renderPasses = func(a_property, a_geometry, a_renderFlags, a_accumulator);
-			if (renderPasses == nullptr)
-				return renderPasses;
-
-			const bool blended = a_property->flags.any(RE::BSShaderProperty::EShaderPropertyFlag::kMultiTextureLandscape) && GetInstance().IsBlended(a_geometry);
-
-			for (auto* pass = renderPasses->head; pass != nullptr; pass = pass->next) {
-				if (pass->shader->shaderType.get() != RE::BSShader::Type::Lighting)
-					continue;
-
-				auto technique = pass->passEnum - SIE::ShaderCache::LightingTechniqueStart;
-				const auto type = SIE::ShaderCache::GetLightingTechnique(technique);
-				const bool landscape = type == SIE::ShaderCache::LightingShaderTechniques::MTLand || type == SIE::ShaderCache::LightingShaderTechniques::MTLandLODBlend;
-
-				// Vanilla packs a light count into the seams bit, so it is cleared on every other lighting pass.
-				// Only the seams bit is added: BeginTechnique's fallback clears just this bit, so it must
-				// leave the quad's own permutation. Borrowed glint layers glint only on quads that already use GLINT.
-				if (blended && landscape)
-					technique |= SeamsFlag;
-				else
-					technique &= ~SeamsFlag;
-				pass->passEnum = technique + SIE::ShaderCache::LightingTechniqueStart;
-			}
-
-			return renderPasses;
-		}
-		static inline REL::Relocation<decltype(thunk)> func;
-	};
-
-	struct BSLightingShader_SetupGeometry
-	{
-		static void thunk(RE::BSShader* a_shader, RE::BSRenderPass* a_pass, uint32_t a_renderFlags)
-		{
-			if (a_pass != nullptr && ((a_pass->passEnum - SIE::ShaderCache::LightingTechniqueStart) & SeamsFlag) != 0)
-				GetInstance().Bind(a_pass->geometry);
-			func(a_shader, a_pass, a_renderFlags);
-		}
-		static inline REL::Relocation<decltype(thunk)> func;
-	};
-
 	static void Install()
 	{
 		stl::detour_thunk<TESObjectLAND_SetupMaterial>(REL::RelocationID(18368, 18791));
-		stl::write_vfunc<0x2A, BSLightingShaderProperty_GetRenderPasses>(RE::VTABLE_BSLightingShaderProperty[0]);
-		stl::write_vfunc<0x6, BSLightingShader_SetupGeometry>(RE::VTABLE_BSLightingShader[0]);
-		NativeHooks::ReplacedBy<BSLightingShaderProperty_GetRenderPasses, BSLightingShader_SetupGeometry>("the landscape seams (Features/Landscape/LandscapeSeams.cpp)");
 	}
 };
 
