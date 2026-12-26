@@ -14,6 +14,7 @@
 #include "Effects11/WeatherManager.h"
 
 #include "CloudShadows.h"
+#include "EnginePorts/Targets/EngineTargetSet.h"
 #include "Globals.h"
 #include "IBL.h"
 #include "InteriorSun.h"
@@ -78,14 +79,8 @@ namespace
 	/** @brief Largest radiance the main render target can hold; the procedural sun is encoded below it for alpha blending. */
 	float GetMainTargetRadianceLimit()
 	{
-		const auto renderer = CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer);
-		const auto rtv = renderer ? REX::W32::AsReal(renderer->GetRuntimeData().renderTargets[RE::RENDER_TARGETS::kMAIN].RTV) : nullptr;
-		if (!rtv)
-			return 1.0f;
-
-		D3D11_RENDER_TARGET_VIEW_DESC desc{};
-		rtv->GetDesc(&desc);
-		switch (desc.Format) {
+		namespace Targets = RenderGraph::Engine::Targets;
+		switch (Targets::ViewFormat(Targets::Colour(RE::RENDER_TARGETS::kMAIN, Targets::View::Rtv))) {
 		case DXGI_FORMAT_R16G16B16A16_FLOAT:
 		case DXGI_FORMAT_R32G32B32A32_FLOAT:
 		case DXGI_FORMAT_R11G11B10_FLOAT:

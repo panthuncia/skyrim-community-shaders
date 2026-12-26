@@ -2206,14 +2206,16 @@ struct FxRuntime::Impl
 	/** @brief The run's values for a_frame, the plan the run's graph holds. */
 	void Commit(Frame& a_frame)
 	{
-		const bool wrote = a_frame.latch && Write(a_frame);
+		if (!a_frame.latch)
+			return;
+		Write(a_frame);
 		// Only a plan for this frame's targets replaces the game's tonemap.
-		if (wrote && a_frame.input == frameInput && a_frame.output == frameOutput)
+		if (a_frame.input == frameInput && a_frame.output == frameOutput)
 			ranFrame = globals::state->frameCount;
 	}
 
 	/** @brief Runs EffectManager::UpdateEffectValues on each effect's values and copies them into the regions. */
-	bool Write(const Frame& a_shape)
+	void Write(const Frame& a_shape)
 	{
 		auto& manager = EffectManager::GetSingleton();
 		for (std::size_t i = 0; i < kEffects; ++i) {
@@ -2267,18 +2269,13 @@ struct FxRuntime::Impl
 					break;
 				}
 			case RegionWrite::Kind::SunMask:
-				{
-					ENBAdaptation::SunMaskCB constants{};
-					manager.enbAdaptation.SunMaskConstants(constants);
-					latch.WriteValue(run, write.offset, constants);
-					break;
-				}
+				latch.WriteValue(run, write.offset, manager.enbAdaptation.SunMaskConstants());
+				break;
 			case RegionWrite::Kind::Dither:
 				latch.WriteValue(run, write.offset, DitherConstants{ frameCount, write.amplitude, { 0, 0 } });
 				break;
 			}
 		}
-		return true;
 	}
 };
 

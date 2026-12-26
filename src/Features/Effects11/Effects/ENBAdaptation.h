@@ -27,10 +27,10 @@ public:
 	static constexpr uint32_t kSunMaskSize = 256;
 
 	/**
-	 * @brief The sun mask's constants for this frame. The camera and resolution are always filled.
-	 * @return Whether the [PROCEDURALSUN] disc is to be masked; when not, a_out's mask leaves every pixel as it is.
+	 * @brief The sun mask's constants for this frame. The camera and resolution are always filled. When the [PROCEDURALSUN] disc is
+	 * not to be masked, the mask leaves every pixel as it is.
 	 */
-	bool SunMaskConstants(SunMaskCB& a_out) const;
+	SunMaskCB SunMaskConstants() const;
 
 private:
 	bool hasHistory = false;
