@@ -85,7 +85,7 @@ namespace RenderGraph::Engine::Constants
 	/** @name The consumer API (main thread). */
 	///@{
 
-	/** @brief Requested, the render graph active, and no ring failure. */
+	/** @brief The render graph is active. */
 	bool Active();
 
 	/** @brief Captures the slots bound now for the stages in a_stageMask. Call after the engine's Setup* calls returned. Invalid when inactive. */
@@ -116,7 +116,7 @@ namespace RenderGraph::Engine::Constants
 
 	///@}
 
-	/** @name Hooks that feed the capture. Inert unless requested. */
+	/** @name Hooks that feed the capture. */
 	///@{
 
 	/** @brief Hooks the custom-buffer mapper (75561 / 77362), and answers the pool buffers' maps (Tripwire::SetMapHooks). */

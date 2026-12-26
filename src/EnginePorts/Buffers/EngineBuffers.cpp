@@ -58,7 +58,7 @@ namespace RenderGraph::Engine::Buffers
 			* @brief The ring's memory: ORG's choice for buffers the host writes every frame (video memory with resizable BAR, else
 			* upload memory, where D3D11 drivers keep dynamic buffers too).
 			*/
-			rhi::HeapType RingHeap(org::GraphHost&)
+			rhi::HeapType RingHeap()
 			{
 				return org::FrameArena::DeviceUploadHeap();
 			}
@@ -67,13 +67,12 @@ namespace RenderGraph::Engine::Buffers
 		std::optional<Backing> MakeBacking(const D3D11_BUFFER_DESC& a_desc, const char* a_name)
 		{
 			auto& runtime = RenderGraphRuntime::Get();
-			auto* host = runtime.Host();
-			if (!runtime.IsActive() || !host || !a_desc.ByteWidth)
+			if (!runtime.IsActive() || !runtime.Host() || !a_desc.ByteWidth)
 				return std::nullopt;
 			try {
 				org::Resource::ScopedECSRegistrationSuppression suppressECS;
 				const std::uint64_t bytes = WholeWords(a_desc.ByteWidth);
-				auto buffer = org::Buffer::CreateShared(rhi::ContentLifetime::Transient, RingHeap(*host), bytes);
+				auto buffer = org::Buffer::CreateShared(rhi::ContentLifetime::Transient, RingHeap(), bytes);
 				buffer->SetName(a_name);
 				void* data = nullptr;
 				auto api = buffer->GetAPIResource();
@@ -257,11 +256,11 @@ namespace RenderGraph::Engine::Buffers
 				const auto creator = creating;
 				if (creator != detail::Creator::kCount && a_buffer && a_desc && IsStaticGeometry(*a_desc, a_data)) {
 					if (auto made = MakeStatic(creator, *a_desc, a_data->pSysMem, creatingFor)) {
-						detail::CensusBuffer(creator, true);
+						detail::CensusBuffer(true);
 						*a_buffer = made.detach();
 						return S_OK;
 					}
-					detail::CensusBuffer(creator, false);
+					detail::CensusBuffer(false);
 					detail::GetCounters().fallbacks.fetch_add(1, std::memory_order_relaxed);
 				}
 				const HRESULT result = func(a_this, a_desc, a_data, a_buffer);

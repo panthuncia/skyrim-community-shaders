@@ -128,6 +128,16 @@ namespace RenderGraph::Engine::Flush
 			return s_counters;
 		}
 
+		/**
+		* @brief Whether an engine draw the context drops is a tap error. Off by default: loading screens and some world draws are still
+		* dropped until their sources are ported. CS_ORG_ENGINE_DRAW_TAP=1 turns it on.
+		*/
+		bool EngineDrawTap()
+		{
+			static const bool on = Switches::On("CS_ORG_ENGINE_DRAW_TAP");
+			return on;
+		}
+
 		// ---- The scene views: Renderer::SubmitAccumulator ---------------------------------------------------------------------
 
 		/**
@@ -210,7 +220,7 @@ namespace RenderGraph::Engine::Flush
 			if (firstFall) {
 				logger::error("[ORG] scene views: the scene from {} on {} fell through to the engine: {} of its draws were dropped", Tripwire::DescribeCaller(a_view.caller),
 					NameOf(thread), a_view.dropped);
-				if (Switches::On("CS_ORG_ENGINE_DRAW_TAP"))
+				if (EngineDrawTap())
 					::RenderGraph::Frame::Driver::NoteTapError(::RenderGraph::Frame::Driver::TapError::EngineDraw, ::RenderGraph::Frame::SegmentId::Count,
 						fmt::format("the engine's scene from {} fell through: {} draws dropped", Tripwire::DescribeCaller(a_view.caller), a_view.dropped));
 			}
@@ -367,16 +377,6 @@ namespace RenderGraph::Engine::Flush
 		}
 
 		// ---- The census ---------------------------------------------------------------------------------------------------
-
-		/**
-		* @brief Whether an engine draw the context drops is a tap error. Off by default: loading screens and some world draws are still
-		* dropped until their sources are ported. CS_ORG_ENGINE_DRAW_TAP=1 turns it on.
-		*/
-		bool EngineDrawTap()
-		{
-			static const bool on = Switches::On("CS_ORG_ENGINE_DRAW_TAP");
-			return on;
-		}
 
 		/**
 		* @brief Whether a dropped draw in a_site is of grass or tree LOD groups, which nobody draws then: their records are DCLF's, and the

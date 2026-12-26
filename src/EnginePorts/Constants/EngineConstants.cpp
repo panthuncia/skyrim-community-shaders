@@ -161,11 +161,7 @@ namespace RenderGraph::Engine::Constants
 				return *tracker;
 			}
 
-			bool Enabled() const { return enabled; }
-
-			bool Active() const { return enabled && RenderGraphRuntime::Get().IsActive(); }
-
-			void Enable() { enabled = true; }
+			bool Active() const { return RenderGraphRuntime::Get().IsActive(); }
 
 			void OnMap(ID3D11Resource* a_resource, D3D11_MAP a_mapType, void* a_data)
 			{
@@ -293,7 +289,7 @@ namespace RenderGraph::Engine::Constants
 
 			void EndFrame()
 			{
-				if (!enabled || !FrameAnchors::IsRenderOwner())
+				if (!FrameAnchors::IsRenderOwner())
 					return;
 				// Every execution of the frame has been submitted, so its chunks go behind the work issued by now.
 				ring.Retire();
@@ -514,7 +510,6 @@ namespace RenderGraph::Engine::Constants
 				window = {};
 			}
 
-			bool enabled = false;
 			bool warnedFull = false;
 			std::uint64_t logFrames = 600;
 
@@ -768,9 +763,7 @@ namespace RenderGraph::Engine::Constants
 
 	void InstallGameHooks()
 	{
-		auto& tracker = Tracker::Get();
-		tracker.ReadSwitches();
-		tracker.Enable();
+		Tracker::Get().ReadSwitches();
 		logger::info("[ORG] engine constants: capturing every engine constant-buffer use");
 		stl::detour_thunk<MapCustomConstantBuffer>(REL::RelocationID(75561, 77362));
 		Tripwire::SetMapHooks({ .map = &MapEnginePool, .unmap = &UnmapEnginePool });
@@ -796,20 +789,17 @@ namespace RenderGraph::Engine::Constants
 
 	void OnMap(ID3D11Resource* a_resource, D3D11_MAP a_mapType, void* a_data)
 	{
-		if (auto& tracker = Tracker::Get(); tracker.Enabled())
-			tracker.OnMap(a_resource, a_mapType, a_data);
+		Tracker::Get().OnMap(a_resource, a_mapType, a_data);
 	}
 
 	void OnUnmap(ID3D11Resource* a_resource)
 	{
-		if (auto& tracker = Tracker::Get(); tracker.Enabled())
-			tracker.OnUnmap(a_resource);
+		Tracker::Get().OnUnmap(a_resource);
 	}
 
 	void OnUpdateSubresource(ID3D11Resource* a_resource, const D3D11_BOX* a_box, const void* a_data)
 	{
-		if (auto& tracker = Tracker::Get(); tracker.Enabled())
-			tracker.OnUpdate(a_resource, a_box, a_data);
+		Tracker::Get().OnUpdate(a_resource, a_box, a_data);
 	}
 
 	void EndFrame() { Tracker::Get().EndFrame(); }

@@ -1,9 +1,6 @@
 /**
 * @brief The engine's side of the set (EngineTargets.h): the four create detours and their install, and the set's begin and end.
 */
-// volk must precede every Vulkan header in this translation unit.
-#include <rhi_interop_vulkan.h>
-
 #include "EnginePorts/Targets/EngineTargetSetInternal.h"
 
 #include "EnginePorts/ImageSpace/ImageSpace.h"

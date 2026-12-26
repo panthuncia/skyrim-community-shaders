@@ -2,11 +2,8 @@
 * @brief The engine targets' objects and handles: each version's D3D11 objects behind the fields, the tripwire handles the fields
 * hold, the accumulation volumes without memory, and the retarget of every changed target's handles when a revision is adopted.
 */
-// volk must precede every Vulkan header in this translation unit.
-#include "Snapshot/Holders.h"
-#include <rhi_interop_vulkan.h>
-
 #include "EnginePorts/Targets/EngineTargetSetInternal.h"
+#include "Snapshot/Holders.h"
 
 namespace RenderGraph::Engine::Targets
 {

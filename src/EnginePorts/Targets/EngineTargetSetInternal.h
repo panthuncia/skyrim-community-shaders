@@ -1,8 +1,5 @@
 #pragma once
 
-// volk must precede every Vulkan header in this translation unit.
-#include <rhi_interop_vulkan.h>
-
 #include "EnginePorts/Targets/EngineTargetSet.h"
 #include "Snapshot/EngineReads.h"
 

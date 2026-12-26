@@ -3,9 +3,6 @@
 * screen (SizesFor) and their check against the engine's own set (CheckSizes), and native resizes (Resize), which size the targets
 * without running the engine's set.
 */
-// volk must precede every Vulkan header in this translation unit.
-#include <rhi_interop_vulkan.h>
-
 #include "EnginePorts/Targets/EngineTargetSetInternal.h"
 
 #include "EnginePorts/ImageSpace/ImageSpace.h"

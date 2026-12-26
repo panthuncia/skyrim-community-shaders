@@ -2,9 +2,6 @@
 * @brief The engine target set's formats and descriptions, every target's shape from the recorded properties and the plans, the
 * engine's size in BSGraphics::State, and the shape variables the features read.
 */
-// volk must precede every Vulkan header in this translation unit.
-#include <rhi_interop_vulkan.h>
-
 #include "EnginePorts/Targets/EngineTargetSetInternal.h"
 #include "Utils/GameThread.h"
 
