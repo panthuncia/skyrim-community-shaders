@@ -1,4 +1,5 @@
 #include "GrassMeshLibrary.h"
+#include "Snapshot/Holders.h"
 
 namespace GrassShared
 {
@@ -8,6 +9,8 @@ namespace GrassShared
 		std::mutex meshMutex;
 		std::unordered_map<const RE::BSMultiStreamInstanceTriShape*, ::GrassMeshLibrary::RegisteredMesh*> meshByShape;
 		std::unordered_map<const RE::BSMultiStreamInstanceTriShape*, GrassWind> windByShape;
+
+		[[maybe_unused]] const bool holders = Snapshot::Holders::Register({ .name = "GrassShared.LodMeshes", .bound = Snapshot::Holders::Bound::Record, .side = Snapshot::Holders::Side::Render, .count = [] { return Snapshot::Holders::Count{ .items = MeshLibrary().LoadedLODMeshes() }; }, .holds = "a grass LOD mesh's model and textures, while a bucket of that grass lives" });
 	}
 
 	::GrassMeshLibrary& MeshLibrary()

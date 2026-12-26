@@ -76,15 +76,14 @@ static const uint kDCLFGrassLitInstances = 65536, kDCLFGrassInstanceLightBytes =
 static const uint kDCLFGrassAlphaParams = 256 + 36;
 // WindRow (at 384): engineStrength.
 static const uint kDCLFGrassEngineWindStrength = 384 + 316;
-// GrassInstances::BucketRow (224 bytes): mesh[3] by tier, flags, ..., diffuse, depth sampler, colour sampler, alpha reference at 32;
-// wavePeriod at 64, pbrFlags at 76, scaleMask at 80, layoutTexel at 92, normal, RMAOS, features textures and the PBR sampler at 96, pbrParams1 and 2,
-// windDirection at 144, pbrParams3 and 4 at 160, fuzz and emissive textures at 192, canopyHeight[3] by tier at 200,
-// fuzz roughness at 212, displacement texture at 220. The displacement scale is pbrParams1's w.
-static const uint kDCLFGrassBucketStride = 224, kDCLFGrassBucketFlags = 12, kDCLFGrassBucketTextures = 32, kDCLFGrassBucketWavePeriod = 64,
-				  kDCLFGrassBucketPbrFlags = 76, kDCLFGrassBucketScaleMask = 80, kDCLFGrassBucketLayoutTexel = 92, kDCLFGrassBucketPbrTextures = 96, kDCLFGrassBucketPbrParams1 = 112,
-				  kDCLFGrassBucketPbrParams2 = 128, kDCLFGrassBucketWindDirection = 144, kDCLFGrassBucketPbrParams3 = 160,
-				  kDCLFGrassBucketPbrParams4 = 176, kDCLFGrassBucketFuzzEmissive = 192, kDCLFGrassBucketCanopyHeight = 200,
-				  kDCLFGrassBucketFuzzRoughness = 212, kDCLFGrassBucketDisplacement = 220;
+// GrassInstances::BucketEntry (288 bytes), the BucketRow first: mesh[3] by tier, flags, ..., PBR sampler, depth sampler, colour sampler and alpha
+// reference at 32; wavePeriod at 64, pbrFlags at 76, scaleMask at 80, canopyHeight[3] by tier at 96, fuzz roughness at 108, pbrParams1 (its w is the
+// displacement scale) and 2, windDirection at 144, pbrParams3 and 4 at 160. Then a TextureRow (32 bytes) per tier: diffuse, layoutTexel, normal, RMAOS,
+// features, fuzz, emissive, displacement.
+static const uint kDCLFGrassBucketStride = 288, kDCLFGrassBucketFlags = 12, kDCLFGrassBucketSamplers = 32, kDCLFGrassBucketWavePeriod = 64,
+				  kDCLFGrassBucketPbrFlags = 76, kDCLFGrassBucketScaleMask = 80, kDCLFGrassBucketCanopyHeight = 96, kDCLFGrassBucketFuzzRoughness = 108,
+				  kDCLFGrassBucketPbrParams1 = 112, kDCLFGrassBucketPbrParams2 = 128, kDCLFGrassBucketWindDirection = 144, kDCLFGrassBucketPbrParams3 = 160,
+				  kDCLFGrassBucketPbrParams4 = 176, kDCLFGrassBucketTextures = 192, kDCLFGrassTextureStride = 32;
 static const uint kDCLFGrassBucketTruePbr = 1u << 0, kDCLFGrassBucketSphereNormal = 1u << 1, kDCLFGrassBucketUnderwater = 1u << 5,
 				  kDCLFGrassBucketPinBase = 1u << 6;  // shifted by the tier
 // GrassInstances::InstanceFrame (12 bytes): windCur and windPrev as halfs; the fade (unorm16) and, in the high 16 bits, the flags (bits 0-1 the
@@ -196,7 +195,8 @@ static const uint kDCLFGrassPackedComplex = 1u << 16;
 static const uint kDCLFGrassPackedFar = 1u << 17;
 static const uint kDCLFGrassPackedTierShift = 18;
 #	define GRASS_IS_FAR(a_input) (((a_input).Bucket & kDCLFGrassPackedFar) != 0)
-#	define GRASS_LOD_TIER(a_input) float((a_input).Bucket >> kDCLFGrassPackedTierShift)
+#	define GRASS_TIER(a_input) ((a_input).Bucket >> kDCLFGrassPackedTierShift)
+#	define GRASS_LOD_TIER(a_input) float(GRASS_TIER(a_input))
 #	define GRASS_BUCKET(a_input) ((a_input).Bucket & kDCLFGrassPackedBucketMask)
 #	define GRASS_IS_COMPLEX(a_input) (((a_input).Bucket & kDCLFGrassPackedComplex) != 0)
 #	define GRASS_LOD_BRIGHTNESS(a_input) GetLODBrightness(GRASS_LOD_TIER(a_input))
@@ -599,22 +599,26 @@ VS_OUTPUT DCLFGrassVertex(VS_INPUT input, float3 a_origin, uint4 a_frame, uint a
 	return vsout;
 }
 
-// The pixel stages' values from the bucket's row, made per vertex so the pixel stages need not read the row: the diffuse, the
+// The textures of the bucket's tier (GrassInstances::TextureRow).
+DeviceRef DCLFGrassTextures(uint a_tier) { return DeviceRefAdd(DCLFGrassBucketRow, kDCLFGrassBucketTextures + kDCLFGrassTextureStride * a_tier); }
+
+// The pixel stages' values from the bucket's row, made per vertex so the pixel stages need not read the row: the tier's diffuse, the
 // pass's sampler, the alpha reference and the complex grass test (a normal map in the diffuse's lower half). The test reads the
 // texel the row packs (GrassInstances::PackLayoutTexel), or the diffuse's own last-row texel when the row has none.
-uint4 DCLFGrassPixelValues()
+uint4 DCLFGrassPixelValues(uint a_tier)
 {
-	const uint4 textures = DeviceLoad(uint4, DeviceRefAdd(DCLFGrassBucketRow, kDCLFGrassBucketTextures), 4);  // diffuse, samplers, alpha ref
+	const uint2 textures = DeviceLoad(uint2, DCLFGrassTextures(a_tier), 4);                                   // diffuse, layoutTexel
+	const uint4 samplers = DeviceLoad(uint4, DeviceRefAdd(DCLFGrassBucketRow, kDCLFGrassBucketSamplers), 4);  // PBR, depth, colour, alpha ref
 #		if defined(RENDER_DEPTH)
-	const uint samplerIndex = textures.y;
+	const uint samplerIndex = samplers.y;
 #		else
-	const uint samplerIndex = textures.z;
+	const uint samplerIndex = samplers.z;
 #		endif
 	uint complex = 0;
 #		if defined(GRASS_LIGHTING)
 	// A True PBR diffuse is never an atlas, whatever its texel holds. The depth pass draws it with the same program as other grass.
 	const uint flags = DCLFGrassBucketFlags;
-	const uint packedTexel = DeviceLoad(uint, DeviceRefAdd(DCLFGrassBucketRow, kDCLFGrassBucketLayoutTexel), 4);
+	const uint packedTexel = textures.y;
 	float3 layoutTexel;
 	[branch] if (packedTexel >> 31)
 		layoutTexel = float3(packedTexel & 1023u, (packedTexel >> 10) & 1023u, (packedTexel >> 20) & 1023u) / 1023.0;
@@ -630,7 +634,7 @@ uint4 DCLFGrassPixelValues()
 	complex = (complexTest.z > 0.0 && abs(length(complexTest) - 1.0) < SharedData::grassLightingSettings.ComplexGrassThreshold) ? 1u : 0u;
 	complex = (flags & kDCLFGrassBucketTruePbr) ? 0u : complex;
 #		endif
-	return uint4(textures.x, samplerIndex, textures.w, complex);
+	return uint4(textures.x, samplerIndex, samplers.w, complex);
 }
 
 // The shape's row, its origin and the cull's values (unpacked InstanceFrame) of instance slot a_index.
@@ -756,7 +760,7 @@ VS_OUTPUT main(uint a_vertex : SV_VertexID, uint a_instance : SV_InstanceID DCLF
 	DCLFGrassMeshVertex(DeviceLoad(uint2, mesh, 8), meshLayout, vertex, input);
 	DCLFGrassInstanceData(index, input);
 	VS_OUTPUT vsout = DCLFGrassVertex(input, instance.origin, instance.frame, bucket);
-	const uint4 values = DCLFGrassPixelValues();
+	const uint4 values = DCLFGrassPixelValues(tier);
 	vsout.BucketPixel = uint4(values.x, values.y | (values.w << 15) | (lead << 16), values.z, index + 1);
 	return vsout;
 }
@@ -926,7 +930,7 @@ static float DCLFGrassMipScale;
 #	endif
 
 #	if defined(DCLF_PULLED)
-// The pass's textures and samplers by descriptor heap index: the bucket's (set by DCLFGrassPixelStatics), the frame's
+// The pass's textures and samplers by descriptor heap index: the tier's (set by DCLFGrassPixelStatics), the frame's
 // shadow mask (the draw row's). A multi-draw's waves may mix buckets, so the indices are non-uniform. PerFrame (b0) is not read.
 static uint DCLFGrassDiffuse, DCLFGrassSampler, DCLFGrassShadowMask;
 static float AlphaTestRefRS;
@@ -969,7 +973,7 @@ static uint DCLFGrassNormal, DCLFGrassRmaos, DCLFGrassFeatures, DCLFGrassFuzz, D
 #			define TexDisplacementSampler DCLFGrassTextureAt(DCLFGrassDisplacement)
 #		endif
 
-// The pixel stage's statics, first in its main: the bucket's diffuse, sampler and alpha reference as the vertex stage passed them.
+// The pixel stage's statics, first in its main: the tier's diffuse, the sampler and alpha reference as the vertex stage passed them.
 // The colour stages then read DCLFGrassStatics and the rest of the bucket's row. The depth stage reads no row.
 void DCLFGrassPixelStatics(PS_INPUT a_input)
 {
@@ -980,40 +984,41 @@ void DCLFGrassPixelStatics(PS_INPUT a_input)
 	AlphaTestRefRS = asfloat(a_input.BucketPixel.z);
 #		else
 	DCLFGrassStatics(GRASS_BUCKET(a_input));
-	const uint4 textures = DeviceLoad(uint4, DeviceRefAdd(DCLFGrassBucketRow, kDCLFGrassBucketTextures), 4);
+	const DeviceRef textureRow = DCLFGrassTextures(GRASS_TIER(a_input));
+	const uint4 textures = DeviceLoad(uint4, textureRow, 4);  // diffuse, layoutTexel, normal, RMAOS
+	const uint4 samplers = DeviceLoad(uint4, DeviceRefAdd(DCLFGrassBucketRow, kDCLFGrassBucketSamplers), 4);
 	DCLFGrassDiffuse = textures.x;
-	DCLFGrassSampler = textures.z;
-	AlphaTestRefRS = asfloat(textures.w);
+	DCLFGrassSampler = samplers.z;
+	AlphaTestRefRS = asfloat(samplers.w);
 	DCLFGrassShadowMask = DCLFGrassDrawUint(kDCLFGrassShadowMaskIndex);
 #			if defined(GRASS_LIGHTING) && defined(TRUE_PBR)
 	PBRFlags = DeviceLoad(uint, DeviceRefAdd(DCLFGrassBucketRow, kDCLFGrassBucketPbrFlags), 4);
-	const uint4 pbrTextures = DeviceLoad(uint4, DeviceRefAdd(DCLFGrassBucketRow, kDCLFGrassBucketPbrTextures), 4);
-	DCLFGrassNormal = pbrTextures.x;
-	DCLFGrassRmaos = pbrTextures.y;
-	DCLFGrassFeatures = pbrTextures.z;
-	DCLFGrassPbrSampler = pbrTextures.w;
+	const uint4 pbrTextures = DeviceLoad(uint4, DeviceRefAdd(textureRow, 16), 4);
+	DCLFGrassNormal = textures.z;
+	DCLFGrassRmaos = textures.w;
+	DCLFGrassFeatures = pbrTextures.x;
+	DCLFGrassFuzz = pbrTextures.y;
+	DCLFGrassEmissive = pbrTextures.z;
+	DCLFGrassDisplacement = pbrTextures.w;
+	DCLFGrassPbrSampler = samplers.x;
 	const float4 params1 = asfloat(DeviceLoad(uint4, DeviceRefAdd(DCLFGrassBucketRow, kDCLFGrassBucketPbrParams1), 4));
 	PBRParams1 = params1.xyz;
 	PBRParams2 = asfloat(DeviceLoad(uint4, DeviceRefAdd(DCLFGrassBucketRow, kDCLFGrassBucketPbrParams2), 4));
 	PBRParams3 = asfloat(DeviceLoad(uint4, DeviceRefAdd(DCLFGrassBucketRow, kDCLFGrassBucketPbrParams3), 4));
 	PBRParams4 = asfloat(DeviceLoad(uint4, DeviceRefAdd(DCLFGrassBucketRow, kDCLFGrassBucketPbrParams4), 4));
 	PBRParams5 = float4(asfloat(DeviceLoad(uint, DeviceRefAdd(DCLFGrassBucketRow, kDCLFGrassBucketFuzzRoughness), 4)), params1.w, 0, 0);
-	const uint2 fuzzEmissive = DeviceLoad(uint2, DeviceRefAdd(DCLFGrassBucketRow, kDCLFGrassBucketFuzzEmissive), 4);
-	DCLFGrassFuzz = fuzzEmissive.x;
-	DCLFGrassEmissive = fuzzEmissive.y;
-	DCLFGrassDisplacement = DeviceLoad(uint, DeviceRefAdd(DCLFGrassBucketRow, kDCLFGrassBucketDisplacement), 4);
 #			endif
 #		endif
 }
 
 #		if defined(DCLF_TEX_FEEDBACK)
 #			include "Common/DCLFTextureFeedback.hlsli"
-// The bucket's word follows the material slots' (TextureFeedback::kSlots).
-void DCLFGrassFeedback(uint a_bucket, float2 a_uv, float2 a_scale, uint2 a_pixel)
+// A draw slot's word follows the material slots' (TextureFeedback::kSlots).
+void DCLFGrassFeedback(PS_INPUT a_input, float2 a_uv, float2 a_scale, uint2 a_pixel)
 {
 	const float2 dx = DCLFGrassUvDdx * a_scale, dy = DCLFGrassUvDdy * a_scale;
 	if (DCLFTextureFeedbackPixel(a_pixel))
-		DCLFReportTexture(DeviceLoad(uint2, DeviceRefAdd(DCLFGrassDraw(), kDCLFGrassFeedback), 4), 65536 + a_bucket, dx, dy);
+		DCLFReportTexture(DeviceLoad(uint2, DeviceRefAdd(DCLFGrassDraw(), kDCLFGrassFeedback), 4), 65536 + GRASS_BUCKET(a_input) * kDCLFGrassTiers + GRASS_TIER(a_input), dx, dy);
 }
 #		endif
 #	else
@@ -1184,7 +1189,7 @@ PS_OUTPUT GRASS_PIXEL_MAIN(PS_INPUT input, bool frontFace : SV_IsFrontFace)
 	DCLFGrassPixelStatics(input);
 #			endif
 #			if defined(DCLF_TEX_FEEDBACK)
-	DCLFGrassFeedback(GRASS_BUCKET(input), input.TexCoord.xy, 1.0, uint2(input.HPosition.xy));
+	DCLFGrassFeedback(input, input.TexCoord.xy, 1.0, uint2(input.HPosition.xy));
 #			endif
 #			if defined(RENDER_DEPTH)
 	float diffuseAlpha = input.Fade * GRASS_SAMPLE(TexBaseSampler, SampBaseSampler, input.TexCoord.xy, 1.0).w;
@@ -1605,7 +1610,7 @@ PS_OUTPUT GRASS_PIXEL_MAIN(PS_INPUT input, bool frontFace : SV_IsFrontFace)
 	const float2 diffuseScale = float2(1.0, complex ? 0.5 : 1.0);
 	const float2 diffuseUV = float2(input.TexCoord.x, input.TexCoord.y * diffuseScale.y);
 #			if defined(DCLF_TEX_FEEDBACK)
-	DCLFGrassFeedback(GRASS_BUCKET(input), diffuseUV, diffuseScale, uint2(input.HPosition.xy));
+	DCLFGrassFeedback(input, diffuseUV, diffuseScale, uint2(input.HPosition.xy));
 #			endif
 #			if defined(RENDER_DEPTH)
 	const float baseAlpha = GRASS_SAMPLE(TexBaseSampler, SampBaseSampler, diffuseUV, diffuseScale).w;
@@ -1965,7 +1970,7 @@ PS_OUTPUT GRASS_PIXEL_MAIN(PS_INPUT input)
 	DCLFGrassPixelStatics(input);
 #		endif
 #		if defined(DCLF_TEX_FEEDBACK)
-	DCLFGrassFeedback(GRASS_BUCKET(input), input.TexCoord.xy, 1.0, uint2(input.HPosition.xy));
+	DCLFGrassFeedback(input, input.TexCoord.xy, 1.0, uint2(input.HPosition.xy));
 #		endif
 
 #		if defined(SKYLIGHTING_SHADOW_VIS)
@@ -2276,7 +2281,7 @@ PS_OUTPUT main(float4 a_position : SV_Position)
 #		else
 	input.DirLightAngle = GRASS_INTERPOLATE(DirLightAngle, weights);
 #		endif
-	input.Bucket |= DCLFGrassPixelValues().w ? kDCLFGrassPackedComplex : 0u;
+	input.Bucket |= DCLFGrassPixelValues(instance.frame.w & kDCLFGrassTierMask).w ? kDCLFGrassPackedComplex : 0u;
 	DCLFGrassLighting(index, vertexInput, instance.origin, instance.frame.w & kDCLFGrassTierMask, input);
 
 	const float3 weightsDdx = weights10 - weights00, weightsDdy = weights01 - weights00;

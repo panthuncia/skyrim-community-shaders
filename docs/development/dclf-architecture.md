@@ -946,6 +946,8 @@ Dense grass is bound by its vertices, so the main view runs them once (`Features
 - The Z-prepass writes an ID per pixel (`cs.dclf.draw-ids`): the instance and the triangle's first vertex. `GrassIndicesCS` orders the indices so that no two
   triangles of a mesh start with the same vertex. `SV_PrimitiveID` would also name the triangle, but it stops the hardware from sharing vertices.
 - A resolve pass shades each pixel once. It takes derivatives from the triangle, because neighbour pixels can belong to other triangles.
+- Each LOD tier has a texture row in its bucket's entry (`GrassInstances::BucketEntry`), so all tiers share the programs. A LOD mesh with a diffuse of its own
+  is drawn with its own textures, any other with the full mesh's. The vertex, resolve and feedback stages read the same row. The ray scene takes the full mesh.
 - The light's slow terms are computed once per instance (`GrassLightingPass`), for up to `kLitInstances` instances. The rest are lit per pixel.
 - A later draw can cover a pixel and leave its ID. The resolve compares the triangle's depth with the depth buffer and skips such a pixel.
 

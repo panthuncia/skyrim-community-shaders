@@ -81,6 +81,8 @@ namespace DCLF::GrassInstances
 	// Shifted by the tier: its mesh's sway is capped by height, so its base stays planted (GrassMeshLibrary::NeedsBasePin).
 	inline constexpr std::uint32_t kBucketPinBase = 1u << 6;
 	inline constexpr std::uint32_t kBucketPinBaseMask = ((1u << kTiers) - 1) * kBucketPinBase;
+	// Shifted by the tier: its mesh has a diffuse of its own but not the maps the material's shading reads, so it always gets simple shading.
+	inline constexpr std::uint32_t kBucketNoMaps = 1u << 9;
 
 	struct BucketRow
 	{
@@ -89,7 +91,7 @@ namespace DCLF::GrassInstances
 		// Tiers 0 and 1 fill upward from their base. Tier 2 shares tier 1's range and fills downward from its end.
 		std::uint32_t visibleBase[kTiers]{};
 		std::uint32_t instanceCount = 0;  // capacity of each visible range. 0 for a free or not yet drawable slot.
-		DescriptorIndex diffuseIndex, depthSampler, colourSampler;
+		DescriptorIndex pbrSampler, depthSampler, colourSampler;
 		float alphaRef = 0.0f;
 		float boundCenter[3]{};
 		float modelRadius = 0.0f;
@@ -97,30 +99,41 @@ namespace DCLF::GrassInstances
 		float distScale = 1.0f, minPixelScale = 1.0f;  // tier 0 mesh cost bias: 1/sqrt(cost) and sqrt(cost)
 		std::uint32_t pbrFlags = 0;
 		float scaleMask[3]{};
-		std::uint32_t layoutTexel = 0;  // PackLayoutTexel's, or 0: the shader reads the texel itself
-		DescriptorIndex normalIndex, rmaosIndex, featuresIndex, pbrSampler;
+		float occlusionRadius = 0.0f;                    // the canopy sphere's radius, the largest of the drawn tiers'
+		float canopyHeight[kTiers]{ 1.0f, 1.0f, 1.0f };  // model-space height per tier
+		float fuzzRoughness = -1.0f;                     // TruePBR's PBRParams5.x: negative uses the base roughness
 		float pbrParams1[4]{};  // roughness scale, specular level, emissive scale, displacement scale (0 without a displacement map)
 		float pbrParams2[4]{};  // subsurface colour rgb, opacity
 		float windDirection[2]{ 0.0f, 1.0f };  // WindVector.xy, the shapes' model Y axis in world space
 		float lodMeshCost[2]{ 1.0f, 1.0f };    // sqrt(cost) of tiers 1 and 2
 		float pbrParams3[4]{};                 // fuzz colour rgb, weight
 		float pbrParams4[4]{};                 // subsurface balance, front and back specular weights, back roughness scale
-		DescriptorIndex fuzzIndex, emissiveIndex;
-		float canopyHeight[kTiers]{ 1.0f, 1.0f, 1.0f };  // model-space height per tier
-		float fuzzRoughness = -1.0f;                      // TruePBR's PBRParams5.x: negative uses the base roughness
-		float occlusionRadius = 0.0f;                    // the canopy sphere's radius, the largest of the drawn tiers'
-		DescriptorIndex displacementIndex;
 	};
-	static_assert(sizeof(BucketRow) == 224);
+	static_assert(sizeof(BucketRow) == 192);
 	static_assert(offsetof(BucketRow, flags) == 12 && offsetof(BucketRow, visibleBase) == 16 && offsetof(BucketRow, instanceCount) == 28 &&
-				  offsetof(BucketRow, diffuseIndex) == 32 && offsetof(BucketRow, alphaRef) == 44 && offsetof(BucketRow, boundCenter) == 48 &&
+				  offsetof(BucketRow, pbrSampler) == 32 && offsetof(BucketRow, depthSampler) == 36 && offsetof(BucketRow, colourSampler) == 40 && offsetof(BucketRow, alphaRef) == 44 && offsetof(BucketRow, boundCenter) == 48 &&
 				  offsetof(BucketRow, modelRadius) == 60 && offsetof(BucketRow, wavePeriod) == 64 && offsetof(BucketRow, distScale) == 68 &&
 				  offsetof(BucketRow, minPixelScale) == 72 && offsetof(BucketRow, pbrFlags) == 76 && offsetof(BucketRow, scaleMask) == 80 &&
-				  offsetof(BucketRow, layoutTexel) == 92 && offsetof(BucketRow, normalIndex) == 96 && offsetof(BucketRow, pbrSampler) == 108 && offsetof(BucketRow, pbrParams1) == 112 &&
+				  offsetof(BucketRow, occlusionRadius) == 92 && offsetof(BucketRow, canopyHeight) == 96 && offsetof(BucketRow, fuzzRoughness) == 108 && offsetof(BucketRow, pbrParams1) == 112 &&
 				  offsetof(BucketRow, pbrParams2) == 128 && offsetof(BucketRow, windDirection) == 144 &&
-				  offsetof(BucketRow, lodMeshCost) == 152 && offsetof(BucketRow, pbrParams3) == 160 && offsetof(BucketRow, pbrParams4) == 176 &&
-				  offsetof(BucketRow, fuzzIndex) == 192 && offsetof(BucketRow, emissiveIndex) == 196 && offsetof(BucketRow, canopyHeight) == 200 &&
-				  offsetof(BucketRow, fuzzRoughness) == 212 && offsetof(BucketRow, occlusionRadius) == 216 && offsetof(BucketRow, displacementIndex) == 220);
+				  offsetof(BucketRow, lodMeshCost) == 152 && offsetof(BucketRow, pbrParams3) == 160 && offsetof(BucketRow, pbrParams4) == 176);
+
+	/** @brief The textures one tier samples. The maps are True PBR grass's. */
+	struct TextureRow
+	{
+		DescriptorIndex diffuseIndex;
+		std::uint32_t layoutTexel = 0;  // PackLayoutTexel's, or 0: the shader reads the texel itself
+		DescriptorIndex normalIndex, rmaosIndex, featuresIndex, fuzzIndex, emissiveIndex, displacementIndex;
+	};
+	static_assert(sizeof(TextureRow) == 32 && offsetof(TextureRow, layoutTexel) == 4 && offsetof(TextureRow, normalIndex) == 8 && offsetof(TextureRow, displacementIndex) == 28);
+
+	/** @brief A bucket's entry in the table. Its rows are uploaded one by one, each with the owners of the descriptors it names. */
+	struct BucketEntry
+	{
+		BucketRow row;
+		TextureRow textures[kTiers];
+	};
+	static_assert(sizeof(BucketEntry) == 288 && offsetof(BucketEntry, textures) == 192);
 
 	/**
 	 * @brief The diffuse's texel that tells complex grass (a normal map in the lower half) from plain, as RunGrass.hlsl unpacks it: 10 bits

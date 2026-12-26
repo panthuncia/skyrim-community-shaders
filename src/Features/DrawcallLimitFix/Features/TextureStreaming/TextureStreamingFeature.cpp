@@ -85,7 +85,7 @@ namespace DCLF::Features::Streaming
 		std::vector<std::uint32_t> feedbackCopy;
 		std::vector<const RE::BSShaderMaterial*> reporter;  // the material each slot's report is of: a slot may pass to another
 
-		// Grass's reports, by bucket. A slot may pass to another bucket, which its diffuse tells.
+		// Grass's reports, by draw slot. A slot may pass to another bucket, which its diffuse tells.
 		struct GrassReport
 		{
 			const ID3D11ShaderResourceView* diffuse = nullptr;
@@ -220,7 +220,7 @@ namespace DCLF::Features::Streaming
 				const bool inView = blind && dx * forward[0] + dy * forward[1] + dz * forward[2] >= distance * cosine - sphere[3];
 				touch(inView ? visibleFootprint : materialFootprint, material, footprint);
 			}
-			// The measurements: each material's and grass bucket's report since the last tick.
+			// The measurements: each material's and grass draw slot's report since the last tick.
 			// A report is a word of the copy's epoch or the one before: a surface drawn in the 64 to 128 frames before the copy.
 			// A later copy that tore the read gives words of the next epoch, which count too.
 			std::uint32_t epoch = 0, previous = 0, next = 0;

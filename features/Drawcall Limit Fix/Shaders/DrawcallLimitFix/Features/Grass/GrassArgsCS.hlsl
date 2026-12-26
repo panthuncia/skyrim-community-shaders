@@ -22,7 +22,7 @@ cbuffer GrassArgsConstants : register(b0)
 // GrassLayout.h.
 static const uint kTiers = 3;
 static const uint kMaxDrawSlots = 3 * 1024;
-static const uint kBucketRowBytes = 224;
+static const uint kBucketRowBytes = 288;
 static const uint kMeshRowBytes = 48;
 static const uint kNoIndices = 0xFFFFFFFFu;
 static const uint kNoMesh = 0xFFFFFFFFu;

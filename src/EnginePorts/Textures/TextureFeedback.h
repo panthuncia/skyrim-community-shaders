@@ -16,7 +16,7 @@ namespace org
 	class RenderPass;
 }
 
-// Texture streaming's feedback. One word per material slot, then one per grass bucket, in video memory, which the colour pass's pixel stages write.
+// Texture streaming's feedback. One word per material slot, then one per grass draw slot, in video memory, which the colour pass's pixel stages write.
 // The colour epoch copies the words into a readback region of its run, and the streaming worker reads the newest done copy.
 // Nothing waits, and the CPU never writes the buffer. A word carries the epoch it was written in, so each word of any copy is
 // valid on its own: a copy torn by a later one, or an older one, only gives older words.
@@ -24,10 +24,10 @@ namespace DCLF::TextureFeedback
 {
 	// A slot's word is at the slot. Slots are 16 bits.
 	inline constexpr std::uint32_t kSlots = 1u << 16;
-	// A grass bucket's word is at kSlots plus the bucket's slot (RunGrass.hlsl).
-	inline constexpr std::uint32_t kGrassSlots = 1024, kWords = kSlots + kGrassSlots;
+	// A grass draw slot is a bucket's tier, whose word is at kSlots plus the slot (RunGrass.hlsl): each tier can have textures of its own.
+	inline constexpr std::uint32_t kGrassSlots = 3072, kWords = kSlots + kGrassSlots;
 
-	/** @brief The textures of each live grass bucket, by slot: identities, never dereferenced. Null for an empty place. */
+	/** @brief The textures of each grass draw slot with a mesh: identities, never dereferenced. Null for an empty place. */
 	using GrassViews = std::vector<std::array<const ID3D11ShaderResourceView*, 7>>;
 	/** @brief Any thread. What the streaming worker asks resolution for, until the next call. */
 	void PublishGrassViews(std::shared_ptr<const GrassViews> a_views);
