@@ -299,8 +299,6 @@ void Deferred::OverrideBlendStates()
 			}
 		}
 	}
-
-	CS_ENGINE_READ(Shaders, RecordTime, globals::game::stateUpdateFlags)->set(RE::BSGraphics::ShaderFlags::DIRTY_ALPHA_BLEND);
 }
 
 void Deferred::ResetBlendStates()
@@ -317,8 +315,6 @@ void Deferred::ResetBlendStates()
 			}
 		}
 	}
-
-	CS_ENGINE_READ(Shaders, Other, globals::game::stateUpdateFlags)->set(RE::BSGraphics::ShaderFlags::DIRTY_ALPHA_BLEND);
 }
 
 namespace
