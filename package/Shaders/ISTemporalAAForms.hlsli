@@ -51,6 +51,21 @@ static float4 NearFar_Menu_EffectThreshold = OrgEngineRow(PerGeometryAt, 5);
 #	define TAA_S6 waterHistorySampler
 #	define TAA_DR2 FrameBuffer::DynamicResolutionParams2
 
+#	if defined(TAA_BLEND_WATER)
+#		ifdef HDR_OUTPUT
+#			include "ISTemporalAAHdr.hlsli"
+#		endif
+/** The source's colour. In HDR it goes above 1 in game gamma, so the form works in PQ, and its water history (t6, o2) stays in PQ. */
+float3 SampleSource(float2 uv)
+{
+	float3 color = TAA_T0.Sample(TAA_S0, uv).xyz;
+#		ifdef HDR_OUTPUT
+	color = ConvertRenderInput(color);
+#		endif
+	return color;
+}
+#	endif
+
 struct TAA_FORM_OUTPUT
 {
 	float4 Color: SV_Target0;
@@ -74,7 +89,7 @@ TAA_FORM_OUTPUT main(float4 position : SV_POSITION0, float2 texCoord : TEXCOORD0
 	r2.y = asuint(1.0);
 	r1.xy = asuint(min(asfloat(r1.xy), asfloat(r2.xy)));
 	r1.z = asuint(TAA_T3.Sample(TAA_S3, asfloat(r1.xy)).x);
-	r3.xyz = asuint(TAA_T0.Sample(TAA_S0, asfloat(r1.xy)).yxz);
+	r3.xyz = asuint(SampleSource(asfloat(r1.xy)).yxz);
 	r4.xyzw = asuint((SampleWeights4567.xyxy * float4(asfloat(0x3f800000u), asfloat(0xbf800000u), asfloat(0x3f800000u), asfloat(0x00000000u)) + v1.xyxy));
 	r5.xyzw = asuint((asfloat(r4.xyzw)));
 	r5.xyzw = asuint(max(asfloat(r5.xyzw), float4(asfloat(0x00000000u), asfloat(0x00000000u), asfloat(0x00000000u), asfloat(0x00000000u))));
@@ -85,7 +100,7 @@ TAA_FORM_OUTPUT main(float4 position : SV_POSITION0, float2 texCoord : TEXCOORD0
 	r1.zw = asuint(max(asfloat(r1.zw), float2(asfloat(0x00000000u), asfloat(0x00000000u))));
 	r1.zw = asuint(min(asfloat(r2.xy), asfloat(r1.zw)));
 	r2.z = asuint(TAA_T3.Sample(TAA_S3, asfloat(r1.zw)).x);
-	r6.xyz = asuint(TAA_T0.Sample(TAA_S0, asfloat(r1.zw)).yxz);
+	r6.xyz = asuint(SampleSource(asfloat(r1.zw)).yxz);
 	r1.y = asuint(min(asfloat(r1.y), asfloat(r2.z)));
 	r1.z = asuint(-(int)(asfloat(r1.y) == asfloat(r2.z)));
 	r0.xy = (r1.zz != 0u ? r0.xy : r0.zw);
@@ -141,29 +156,32 @@ TAA_FORM_OUTPUT main(float4 position : SV_POSITION0, float2 texCoord : TEXCOORD0
 	r0.yz = asuint(min(asfloat(r2.xy), asfloat(r7.zw)));
 	r2.xyzw = asuint(TAA_T6.Sample(TAA_S6, asfloat(r0.yz)).xyzw);
 	r7.xyz = asuint(TAA_T1.Sample(TAA_S1, asfloat(r9.xy)).xzy);
+#		ifdef HDR_OUTPUT
+	r7.x = asuint(DecodeFeedbackLuma(asfloat(r7.x)));
+#		endif
 	r3.w = asuint(dot(asfloat(r3.xzy), float3(asfloat(0x3f000000u), asfloat(0x3e800000u), asfloat(0x3e800000u))));
 	r0.y = asuint(-(int)(asfloat(r3.w) < asfloat(r7.x)));
 	r6.w = asuint(dot(asfloat(r6.xzy), float3(asfloat(0x3f000000u), asfloat(0x3e800000u), asfloat(0x3e800000u))));
 	r0.z = asuint(-(int)(asfloat(r6.w) < asfloat(r7.x)));
-	r9.xyz = asuint(TAA_T0.Sample(TAA_S0, asfloat(r5.xy)).yxz);
-	r5.xyz = asuint(TAA_T0.Sample(TAA_S0, asfloat(r5.zw)).yxz);
+	r9.xyz = asuint(SampleSource(asfloat(r5.xy)).yxz);
+	r5.xyz = asuint(SampleSource(asfloat(r5.zw)).yxz);
 	r9.w = asuint(dot(asfloat(r9.xzy), float3(asfloat(0x3f000000u), asfloat(0x3e800000u), asfloat(0x3e800000u))));
 	r3.x = asuint(-(int)(asfloat(r9.w) < asfloat(r7.x)));
 	r5.w = asuint(dot(asfloat(r5.xzy), float3(asfloat(0x3f000000u), asfloat(0x3e800000u), asfloat(0x3e800000u))));
 	r5.x = asuint(-(int)(asfloat(r5.w) < asfloat(r7.x)));
-	r10.xyz = asuint(TAA_T0.Sample(TAA_S0, asfloat(r8.xy)).yxz);
-	r8.xyz = asuint(TAA_T0.Sample(TAA_S0, asfloat(r8.zw)).yxz);
+	r10.xyz = asuint(SampleSource(asfloat(r8.xy)).yxz);
+	r8.xyz = asuint(SampleSource(asfloat(r8.zw)).yxz);
 	r10.w = asuint(dot(asfloat(r10.xzy), float3(asfloat(0x3f000000u), asfloat(0x3e800000u), asfloat(0x3e800000u))));
 	r6.x = asuint(-(int)(asfloat(r10.w) < asfloat(r7.x)));
 	r8.w = asuint(dot(asfloat(r8.xzy), float3(asfloat(0x3f000000u), asfloat(0x3e800000u), asfloat(0x3e800000u))));
 	r9.x = asuint(-(int)(asfloat(r8.w) < asfloat(r7.x)));
-	r11.xyz = asuint(TAA_T0.Sample(TAA_S0, asfloat(r4.xy)).yxz);
-	r4.xyz = asuint(TAA_T0.Sample(TAA_S0, asfloat(r4.zw)).yxz);
+	r11.xyz = asuint(SampleSource(asfloat(r4.xy)).yxz);
+	r4.xyz = asuint(SampleSource(asfloat(r4.zw)).yxz);
 	r11.w = asuint(dot(asfloat(r11.xzy), float3(asfloat(0x3f000000u), asfloat(0x3e800000u), asfloat(0x3e800000u))));
 	r10.x = asuint(-(int)(asfloat(r11.w) < asfloat(r7.x)));
 	r4.w = asuint(dot(asfloat(r4.xzy), float3(asfloat(0x3f000000u), asfloat(0x3e800000u), asfloat(0x3e800000u))));
 	r12.x = asuint(-(int)(asfloat(r4.w) < asfloat(r7.x)));
-	r12.yzw = asuint(TAA_T0.Sample(TAA_S0, asfloat(r1.xy)).xyz);
+	r12.yzw = asuint(SampleSource(asfloat(r1.xy)).xyz);
 	r13.x = asuint(dot(asfloat(r12.zwy), float3(asfloat(0x3f000000u), asfloat(0x3e800000u), asfloat(0x3e800000u))));
 	r14.x = asuint(-(int)(asfloat(r13.x) < asfloat(r7.x)));
 	r13.yz = r12.yw;
@@ -328,10 +346,13 @@ TAA_FORM_OUTPUT main(float4 position : SV_POSITION0, float2 texCoord : TEXCOORD0
 	r0.x = asuint((asfloat(r7.y) * asfloat(r0.y) + asfloat(r0.x)));
 	o1.yz = r7.yz;
 	r3.xyz = asuint(saturate((asfloat(r0.xxx) * asfloat(r3.xyz) + asfloat(r5.xyz))));
+#		ifndef HDR_OUTPUT
+	// The sharpening overshoots in PQ and leaves dark rims, so HDR goes without it, as the world form does.
 	r7.xyz = asuint((-asfloat(r4.xyz) + asfloat(r3.xyz)));
 	r3.xyz = asuint(saturate((asfloat(r7.xyz) * LowFrequency_HighFrequency_Sharpen_Overlay.zzz + asfloat(r3.xyz))));
 	r4.xyz = asuint((-asfloat(r3.xyz) + asfloat(r4.xyz)));
 	r3.xyz = asuint(saturate((LowFrequency_HighFrequency_Sharpen_Overlay.www * asfloat(r4.xyz) + asfloat(r3.xyz))));
+#		endif
 	r0.y = asuint((NearFar_Menu_EffectThreshold.x + NearFar_Menu_EffectThreshold.y));
 	r0.z = asuint((-NearFar_Menu_EffectThreshold.x + NearFar_Menu_EffectThreshold.y));
 	r0.y = asuint((-asfloat(r0.w) * asfloat(r0.z) + asfloat(r0.y)));
@@ -350,7 +371,11 @@ TAA_FORM_OUTPUT main(float4 position : SV_POSITION0, float2 texCoord : TEXCOORD0
 	r0.yzw = asuint(saturate(asfloat((r1.xxx != 0u ? r0.yzw : r4.xyz))));
 	r3.xyz = (r6.www != 0u ? r0.yzw : r3.xyz);
 	r0.y = asuint(dot(asfloat(r0.zwy), float3(asfloat(0x3f000000u), asfloat(0x3e800000u), asfloat(0x3e800000u))));
+#		ifdef HDR_OUTPUT
+	o0.xyz = asuint(ConvertRenderOutput(asfloat(r3.xyz)));
+#		else
 	o0.xyz = r3.xyz;
+#		endif
 	o2.xyz = (r1.yyy != 0u ? r2.xyz : r3.xyz);
 	o0.w = 0x3f800000u;
 	r0.z = asuint((-asfloat(r13.x) + asfloat(r6.x)));
@@ -361,6 +386,9 @@ TAA_FORM_OUTPUT main(float4 position : SV_POSITION0, float2 texCoord : TEXCOORD0
 	r0.x = (r6.w != 0u ? r0.y : r0.x);
 	o2.w = asuint(min(asfloat(r6.z), asfloat(0x3d008081u)));
 	o1.x = asuint(saturate((asfloat(r1.w) * asfloat(r0.x))));
+#		ifdef HDR_OUTPUT
+	o1.x = asuint(EncodeFeedbackLuma(asfloat(o1.x)));
+#		endif
 	o1.w = 0x3f800000u;
 #	else
 	uint4 r0 = 0, r1 = 0, r2 = 0, r3 = 0, r4 = 0, r5 = 0, r6 = 0, r7 = 0, r8 = 0, r9 = 0, r10 = 0, r11 = 0, r12 = 0, r13 = 0, r14 = 0, r15 = 0, r16 = 0, r17 = 0, r18 = 0, r19 = 0;
