@@ -1232,6 +1232,7 @@ namespace PostChain
 				tiles.srv[1] = ArrayOf(mapping->Graph());
 				tiles.srv[2] = Of(waveSources);
 				tiles.srv[3] = Of(regions);
+				tiles.srv[4] = ArrayOf(waveMax->Graph());
 				tiles.uav[1] = Of(rs.waveTiles);
 				tiles.uav[2] = Of(waveDispatch);
 				tiles.uav[3] = Of(rs.waveWorkTiles);
