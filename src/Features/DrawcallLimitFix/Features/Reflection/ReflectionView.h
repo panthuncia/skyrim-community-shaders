@@ -38,7 +38,6 @@ namespace DCLF::Features::Reflection
 		};
 		std::array<Face, kFaces> faces;
 		winrt::com_ptr<ID3D11Texture2D> cube;  // the cube target the faces render into
-		std::uint32_t width = 0, height = 0;
 		// The LOD roots the last captured face's update added (ReflectionFaces::LodRoots). The next frame's faces draw only their LOD.
 		std::uint32_t lodRoots = ReflectionFaces::kReflectAll;
 		// Since the last report.
