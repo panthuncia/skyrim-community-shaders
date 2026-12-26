@@ -14,11 +14,6 @@
 
 namespace RenderGraph::Frame
 {
-	unsigned SharedWorkers()
-	{
-		return SharedExecutor().Workers();
-	}
-
 	Executor& SharedExecutor()
 	{
 		// Never destroyed, because joining threads in a DLL's static destruction, under the loader lock after ExitProcess ended them, is unreliable.

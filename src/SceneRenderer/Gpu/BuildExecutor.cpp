@@ -63,7 +63,7 @@ namespace SceneRenderer
 
 	unsigned BuildWidth()
 	{
-		return (std::max)(1u, ::RenderGraph::Frame::SharedWorkers() / 2);
+		return (std::max)(1u, ::RenderGraph::Frame::SharedExecutor().Workers() / 2);
 	}
 
 	std::uint64_t BuildPumpBusyNanoseconds()
