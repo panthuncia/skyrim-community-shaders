@@ -212,15 +212,18 @@ namespace
 		{
 			auto& thread = threads[kChain];
 			if (!Pick(12)) {
-				thread.push_back([this] {
+				const auto last = std::make_shared<std::array<std::uint64_t, 2>>();
+				thread.push_back([this, last] {
 					if (lookers)
 						return false;
 					index = {};
+					for (std::size_t s = 0; s < 2; ++s)
+						(*last)[s] = records[s]->LastPublish();
 					return true;
 				});
-				thread.push_back([this] {
-					for (auto& store : records)
-						store->Clear();
+				thread.push_back([this, last] {
+					for (std::size_t s = 0; s < 2; ++s)
+						records[s]->Clear(cleared[s] = (*last)[s]);
 					return true;
 				});
 				for (std::size_t g = 0; g < kGeometries; ++g)
@@ -247,8 +250,13 @@ namespace
 
 		void Take(bool a_seal)
 		{
-			for (std::size_t s = 0; s < 2; ++s)
+			for (std::size_t s = 0; s < 2; ++s) {
 				tables[s] = records[s]->Take(a_seal);
+				tables[s]->ForEach([&](Geometry a_key) {
+					const auto* record = tables[s]->Find(a_key);
+					Require(!record || record->seq > cleared[s], "a record sent after a clear is of before it");
+				});
+			}
 			// A reader that takes some of the tables: what isn't listed has the values it had.
 			const bool reads = Pick(4) != 0;
 			if (reads && tables[0]->version != seen) {
@@ -305,6 +313,7 @@ namespace
 		std::array<std::optional<std::uint64_t>, kGeometries> index{ 1, 2, 3, 4 };  // each one's serial
 		std::array<std::array<std::uint64_t, kGeometries>, 2> since{};              // the newest publish when it came
 		std::array<bool, kGeometries> published{};                                  // by a hook that is over, since then
+		std::array<std::uint64_t, 2> cleared{};                                     // the newest publish at the last clear
 		std::uint64_t serials = kGeometries;
 		std::size_t lookers = 0;  // hooks with the index held
 		bool mainOnly = false;

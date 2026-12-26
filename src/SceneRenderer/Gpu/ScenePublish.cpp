@@ -1513,7 +1513,10 @@ namespace SceneRenderer::ScenePublish
 		if (g_inParticlesJob.load(std::memory_order_acquire)) {
 			for (const auto& key : t_keys)
 				(void)ParticleLogs::Append(key);
-			return;
+			// The job may have taken its keys before these were in: then they are published here too. A read-modify-write, so that the job's
+			// end either comes later and sees the keys, or is seen here.
+			if (g_inParticlesJob.fetch_add(0, std::memory_order_acq_rel))
+				return;
 		}
 		for (const auto& key : t_keys)
 			key.Publish();

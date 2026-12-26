@@ -89,7 +89,8 @@ namespace SceneRenderer::WriterPublish
 			std::atomic<BodiesFn> g_bodies{ nullptr };
 			std::atomic<SurfaceFn> g_surface{ nullptr };
 			std::atomic<std::uint64_t> g_seq{ 0 };
-			constexpr std::uint32_t kRowsPerBone = 3;  // float4 palette rows a bone
+			std::atomic<std::uint64_t> g_clearedAt{ 0 };  // Cleared: records up to this number name geometries that left
+			constexpr std::uint32_t kRowsPerBone = 3;     // float4 palette rows a bone
 
 			// Records published since the last take: the lane's (sealed at the sync point) and the main thread's (taken at every take).
 			// Geometries FrameValues stopped drawing, with the publish order at their removal.
@@ -179,8 +180,10 @@ namespace SceneRenderer::WriterPublish
 				g_pending.removed.emplace_back(a_geometry, a_seq);
 			}
 
-			void Cleared()
+			/** @brief The index was cleared when a_seq was the newest record's number. A publish that sampled before finds it under both locks and stores nothing. */
+			void Cleared(std::uint64_t a_seq)
 			{
+				g_clearedAt.store(a_seq, std::memory_order_release);
 				{
 					std::scoped_lock guard(g_pending.lock);
 					g_pending.lane.clear();
@@ -474,12 +477,16 @@ namespace SceneRenderer::WriterPublish
 				{
 					auto& shard = NewestOf(a_actor);
 					std::scoped_lock guard(shard.lock);
+					if (published->seq <= g_clearedAt.load(std::memory_order_acquire))
+						return;
 					auto& slot = shard.actors[a_actor];
 					if (!slot || slot->seq < published->seq)
 						slot = published;
 				}
 				{
 					const std::scoped_lock guard(g_pending.lock);
+					if (published->seq <= g_clearedAt.load(std::memory_order_acquire))
+						return;
 					(main ? g_pending.main : g_pending.lane).push_back(std::move(published));
 				}
 			}
@@ -886,20 +893,22 @@ namespace SceneRenderer::WriterPublish
 			}
 
 			// Animated cell object update: the nodes Havok wrote while it ran, published at its end.
-			std::atomic<std::uint32_t> g_inHavokJob{ 0 };
 			std::mutex havokLock;
+			std::uint32_t havokJobs = 0;  // under havokLock, as the list is: a key listed while a job runs is there for its end
 			std::vector<const void*> havokKeys;
 
 			void OnHavokNode(const RE::NiAVObject* a_node)
 			{
 				const auto* owner = OwnerOf(a_node);
-				if (g_inHavokJob.load(std::memory_order_acquire)) {
-					g_havokInJob.fetch_add(1, std::memory_order_relaxed);
+				{
 					std::scoped_lock guard(havokLock);
-					havokKeys.push_back(a_node);
-					if (owner)
-						havokKeys.push_back(owner);
-					return;
+					if (havokJobs) {
+						g_havokInJob.fetch_add(1, std::memory_order_relaxed);
+						havokKeys.push_back(a_node);
+						if (owner)
+							havokKeys.push_back(owner);
+						return;
+					}
 				}
 				g_havokOutside.fetch_add(1, std::memory_order_relaxed);
 				PublishKey(a_node, ObjectSource::HavokOther);
@@ -914,14 +923,15 @@ namespace SceneRenderer::WriterPublish
 			void OnAnimatedCellObjects(const SWF_EventHeader* a_event, std::uintptr_t*, void*)
 			{
 				if (SceneWriter::IsPre(a_event)) {
-					g_inHavokJob.fetch_add(1, std::memory_order_acq_rel);
+					std::scoped_lock guard(havokLock);
+					++havokJobs;
 					return;
 				}
-				g_inHavokJob.fetch_sub(1, std::memory_order_acq_rel);
 				g_havokJobs.fetch_add(1, std::memory_order_relaxed);
 				std::vector<const void*> keys;
 				{
 					std::scoped_lock guard(havokLock);
+					--havokJobs;
 					keys.swap(havokKeys);
 				}
 				std::ranges::sort(keys);
@@ -1092,7 +1102,7 @@ namespace SceneRenderer::WriterPublish
 						::RenderGraph::Fatal("simulation snapshot", fmt::format("SceneWriterFramework refused the objects family's call hook {}", call.hook));
 			}
 
-			void Cleared() { g_records.Clear(); }
+			void Cleared(std::uint64_t a_seq) { g_records.Clear(a_seq); }
 
 			std::shared_ptr<const void> Take(bool a_seal, std::uint64_t) { return g_records.Take(a_seal); }
 
@@ -1221,15 +1231,19 @@ namespace SceneRenderer::WriterPublish
 
 	void Clear()
 	{
+		std::uint64_t actorSeq = 0, objectSeq = 0;
 		{
 			std::unique_lock guard(indexLock);
 			index.clear();
 			keyedTargets.clear();
 			++indexGeneration;
+			// Under the lock, as Unindex reads them.
+			actorSeq = Actors::g_seq.load(std::memory_order_acquire);
+			objectSeq = Objects::g_records.LastPublish();
 		}
 		// After the index: a hook that still finds a geometry there may stand on the records that go here.
-		Actors::Cleared();
-		Objects::Cleared();
+		Actors::Cleared(actorSeq);
+		Objects::Cleared(objectSeq);
 	}
 
 	void OnMoved(const void* a_key, std::uint32_t a_swfWriter, std::uint32_t a_keyKind)

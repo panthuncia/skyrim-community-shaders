@@ -321,8 +321,8 @@ namespace SceneRenderer::ScenePublish
 			typename Entries::View entries;
 			typename References::View references;
 			std::uint64_t number = 0;
-			// One more for every edit that can change which portal gates are above an object. Read it before the gates: the answer is then
-			// never older than the number.
+			// One more for every edit of a gate, and every link made or ended with a gate at one of its two ends. A subtree that moves between
+			// two plain nodes under different gates doesn't step it. Read it before the gates: the answer is then never older than the number.
 			std::uint64_t gates = 0;
 
 			const Entry* Find(const void* a_key) const
@@ -549,6 +549,12 @@ namespace SceneRenderer::ScenePublish
 		void Apply(const TreeMessage& a_message)
 		{
 			if (a_message.kind == TreeMessage::Kind::Left) {
+				// An object that its first message already took apart keeps its owner, and waits again: a capture made between the two
+				// messages may still say that it hangs under that parent.
+				if (const auto at = entries.Find(a_message.root); at != kNoEntry && std::exchange(sides[at].kept, false)) {
+					--keptNow;
+					Ends(at);
+				}
 				End(Known(a_message.root), a_message.parent, a_message.number);
 				return;
 			}
