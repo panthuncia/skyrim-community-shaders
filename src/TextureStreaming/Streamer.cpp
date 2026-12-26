@@ -1112,6 +1112,9 @@ namespace TextureStreaming
 					for (const auto& texture : textures) {
 						if (hasWindow(*texture))
 							bytes += texture->bytesFrom[WantedTop(*texture, a_distance, a_visible)];
+						// One whose file can no longer be read keeps the window it has.
+						else if (const auto resident = texture->residentTop.load(std::memory_order_acquire); resident != Policy::kNoWindow)
+							bytes += texture->bytesFrom[resident];
 					}
 					return bytes;
 				});
