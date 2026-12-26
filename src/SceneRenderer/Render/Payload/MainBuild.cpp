@@ -308,9 +308,9 @@ namespace SceneRenderer::Draws
 			std::uint16_t RegionEntry(std::uint32_t o, DrawInput& a_input) const;
 			void RegionAcquire(std::uint64_t a_key, std::uint32_t o);
 			void RegionRelease(std::uint64_t a_key, std::uint32_t o);
-			// A pair's share of the bundle, kept by count.
 			/** @brief The material's pairs that were refused its row are resolved again. */
 			void RetryRefused(std::uint32_t a_material);
+			// A pair's share of the bundle, kept by count.
 			void SetPairRegisters(ResidentRegion::Pair& a_pair, const std::array<std::uint64_t, 2>& a_registers);
 			void SetPairOwners(ResidentRegion::Pair& a_pair, std::uint32_t m, std::uint32_t p, const void* a_binding, const void* a_mask);
 			void AcquireOwner(const void* a_owner, const std::shared_ptr<const void>& a_held);
