@@ -25,7 +25,7 @@
 * Its textures and clients are declared on variables, so they switch in with the revision that changes them. The hudless colour has
 * one texture per format (kHudlessFormats): the one HdrEnabled and the presenter's format choose is at the display size, the others
 * one texel. The hudless client follows the chosen format.
-* Any setup or record failure is fatal. Render thread throughout. Free of ORG/Vulkan includes.
+* A setup failure is fatal. An evaluate the SDK refuses is logged, and the frame keeps the previous output. Render thread throughout.
 */
 class UpscalingPasses : public RenderGraph::Port<UpscalingPasses>
 {
@@ -62,11 +62,11 @@ public:
 	*/
 	bool EvaluateScheduled() const;
 
+	static constexpr std::size_t kEvaluateImages = 6;
 	/**
 	* @brief Records the SDK's commands on the native list, a VkCommandBuffer or ID3D12GraphicsCommandList.
 	* Images in order: colour in (kMAIN), colour out, depth, motion vectors, the reactive mask, the transparency mask. False when the SDK refused, which is logged once a label.
 	*/
-	static constexpr std::size_t kEvaluateImages = 6;
 	using EvaluateRecord = std::function<bool(void* a_nativeList, std::span<const RenderGraph::Engine::Native::ExternalImageInfo> a_images)>;
 
 	/**

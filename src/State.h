@@ -72,7 +72,7 @@ public:
 	void Reset();
 
 	/**
-	 * @brief CS's own engine writes, once per game update: Landscape Seams Fix's geometry release, the sun's shadow mask bits,
+	 * @brief CS's own engine writes, once per game update: Landscape Seams Fix's geometry release,
 	 * reflections on water only and the "improved" snow shader off. Made on the game side, after the capture
 	 * (Snapshot/SideEffects).
 	 */
@@ -328,7 +328,7 @@ public:
 	 */
 	void ModifyRenderTarget(RE::RENDER_TARGETS::RENDER_TARGET a_targetIndex, RE::BSGraphics::RenderTargetProperties& a_properties);
 
-	/** @brief Sizes FeatureData and makes the Tracy context and the profiler's resources. */
+	/** @brief Sizes FeatureData and starts the profiler. */
 	void SetupResources();
 
 	/**

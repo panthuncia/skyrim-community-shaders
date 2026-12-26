@@ -14,7 +14,7 @@ namespace PostChain
 {
 	namespace
 	{
-		constexpr DXGI_FORMAT kGridFormat = DXGI_FORMAT_R16G16B16A16_FLOAT;  // MotionBlur::CheckAndResizeResources' grid textures
+		constexpr DXGI_FORMAT kGridFormat = DXGI_FORMAT_R16G16B16A16_FLOAT;
 		constexpr UINT kGrid = MotionBlur::FixedGridSize;
 		constexpr std::uint32_t kGridGroups = (kGrid + 7) >> 3;
 
@@ -51,7 +51,7 @@ namespace PostChain
 
 			void Commit(const CommitContext& a_commit, PostProcessFeature& a_feature) override
 			{
-				// The target resolution is the full texture size, as UpdateConstantBuffers.
+				// The target resolution is the full texture size.
 				const auto constants = static_cast<MotionBlur&>(a_feature).Constants(size);
 				a_commit.Write(reduction, constants.reduction);
 				a_commit.Write(blur, constants.blur);

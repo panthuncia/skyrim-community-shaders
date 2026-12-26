@@ -135,7 +135,7 @@ public:
 	/** @brief Reports whether height fog contributes in the current scene. */
 	bool IsActive() const { return loaded && settings.enabled && !IsSuppressed() && !IsHiddenInWorldMap(); }
 
-	/** @brief The volumetric fog passes' constants (VolumetricFogCB, b0; the shaders' VolumetricFogConstants). */
+	/** @brief The volumetric fog passes' constants, latched (the shaders' VolumetricFogConstants). */
 	struct VolumetricFogCB
 	{
 		DirectX::XMUINT4 gridSizeAndFlags = {};
@@ -185,10 +185,10 @@ public:
 		bool depthHistoryFar = false;
 	};
 
-	/** @brief The directional shadow map's comparison sampler (s1), for this fog's passes and Atmosphere and Fog's. */
+	/** @brief The directional shadow map's comparison sampler, for this fog's passes and Atmosphere and Fog's. */
 	static D3D11_SAMPLER_DESC ShadowSamplerDesc();
 
-	/** @brief The engine's local shadow lights, one per shadow mask channel (EngineLocalShadowCB, b1). */
+	/** @brief The engine's local shadow lights, one per shadow mask channel. */
 	using EngineLocalShadows = std::array<LightLimitFix::LocalShadowData, LightLimitFix::SHADOW_MASK_CHANNEL_COUNT>;
 
 	/**

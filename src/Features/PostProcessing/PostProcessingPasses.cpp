@@ -58,7 +58,7 @@ namespace PostChain
 		constexpr const char* kCopyShader = "PostProcessing/copy.ps.hlsl";
 		// After any earlier Tonemap client. The chain's images order its passes among themselves.
 		constexpr std::int32_t kOrderBase = 1000;
-		constexpr DXGI_FORMAT kInputFormat = DXGI_FORMAT_R16G16B16A16_FLOAT;  // PostProcessing::texInput's
+		constexpr DXGI_FORMAT kInputFormat = DXGI_FORMAT_R16G16B16A16_FLOAT;
 		// Every chain draw uses it, and the commit opens it on frames the chain runs.
 		constexpr std::uint32_t kDrawEntry = 0;
 	}
@@ -426,7 +426,7 @@ namespace
 
 	constexpr std::size_t kSlots = static_cast<std::size_t>(Index::COUNT);
 
-	/** @brief Every effect is ported, so null is a missing case here, which Setup makes fatal. */
+	/** @brief Null is a missing case here, which Setup makes fatal. */
 	std::unique_ptr<PostChain::Effect> MakeEffect(Index a_index)
 	{
 		switch (a_index) {
@@ -931,7 +931,7 @@ struct PostProcessingPasses::Impl
 		build->order = order;
 		build->single = a_key.observed.single;
 
-		// As BeginLinearProcessing.
+		// Without linear lighting the scene is converted into the input image.
 		const auto copyInput = [&] {
 			PostChain::Builder builder(*next, programSet, shape, linearKey, fusion, "input");
 			auto program = builder.Raster(PostChain::kCopyShader, ShaderBindings::Words<CopyBlock>(), { PostChain::kInputFormat });

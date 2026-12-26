@@ -320,7 +320,7 @@ void SubsurfaceScatteringPasses::Setup(const D3D11_TEXTURE2D_DESC& a_desc)
 		const std::shared_ptr<const Fixed> shared = fixed;
 		auto* self = made.get();
 		// Registered at setup's build, so the first frame has it. A frame whose stage lags draws nothing.
-		// The working textures' size is part of the key, so a new display size registers the client again.
+		// The working textures' size is part of the key, so a new render size registers the client again.
 		auto dependencies = DependsOn(settings.SSMode, Vars::RenderSize());
 		made->client = DeclareClient<Shape>(
 			kClientId, std::move(dependencies),

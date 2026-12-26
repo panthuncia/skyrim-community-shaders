@@ -200,7 +200,6 @@ public:
 	/** @brief Returns the Reflex state required by the active frame generator. */
 	[[nodiscard]] bool GetEffectiveReflex() const;
 
-	/** @brief Returns the monitor refresh rate in hertz. */
 	/// Lowest frame-rate target the divisor list will offer. A divisor that cannot reach this at
 	/// the current refresh rate is clamped in GetFrameRateSettingLimit, so a setting saved against a
 	/// faster display cannot silently cap the game.
@@ -212,6 +211,7 @@ public:
 	/// fallback the stepper shows. Shared by the UI and GetFrameRateSettingLimit so they cannot disagree.
 	static int ResolveFrameRateDivisor(int a_saved, int a_refresh);
 
+	/** @brief Returns the monitor refresh rate in hertz. */
 	[[nodiscard]] int GetMonitorRefreshRate() const;
 
 	/** @brief Publishes the limiter's values, and asks for the display's refresh rate again once a second. Render thread, at every present. */
@@ -239,7 +239,6 @@ public:
 	/** @brief The frame's jitter in UV of its render-size textures, as the depth upscale takes it off. Zero when the frame is not
 	 * upscaled. Render thread. */
 	[[nodiscard]] float2 RenderJitterUv() const;
-	/** @brief The depth upscale's constants for this frame: the jitter, and the wide kernel's choice with its hysteresis. */
 
 	static double GetRefreshRate(HWND a_window);
 

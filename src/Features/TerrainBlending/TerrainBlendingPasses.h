@@ -27,7 +27,7 @@ namespace RenderGraph::Frame
 * The blended depths are exported, because the depth table names them, and all are published for graph readers.
 * All four textures are declared on the world's size and the clients on Enabled (Frame/Declare.h), so a resize or a toggle
 * switches in with a frame revision.
-* Any failure is fatal. Render thread throughout. Free of ORG/Vulkan includes.
+* Any failure is fatal. Render thread throughout.
 */
 class TerrainBlendingPasses : public RenderGraph::Port<TerrainBlendingPasses>
 {

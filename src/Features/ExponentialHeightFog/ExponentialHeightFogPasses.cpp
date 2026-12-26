@@ -907,8 +907,7 @@ struct ExponentialHeightFogPasses::Impl
 		committedWrites = std::array<FogWrites, 2>{ writes(a_state.textures->nearVolume, temporalRun),
 			writes(a_state.textures->farVolume, temporalRun && a_state.shape.observed.farEnabled) };
 		// The histories hold data only once a run with history passes copied into them. The state committed here is the one this
-		// run executes, which lags a new registration by a build. Marking them at Prepass let the next frame read a history no pass
-		// had written: recycled memory, kept by the temporal blend (huge but finite values that overflow the half-float volume).
+		// run executes, which lags a new registration by a build, so only here is it known what was copied.
 		const auto& observedShape = a_state.shape.observed;
 		const bool temporal = observedShape.temporal;
 		const bool temporalFar = temporal && observedShape.farEnabled;

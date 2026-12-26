@@ -25,7 +25,7 @@ namespace DirectX
 * is copied into a graph texture that a capture of that frame then reads.
 * The texture and its client are declared once, at setup. Both follow DisplaySize and HdrEnabled, and the texture is one texel until
 * WantCleanScene asks for it.
-* Render thread throughout, except Crop. Free of ORG/Vulkan includes.
+* Render thread throughout, except Crop.
 */
 class ScreenshotPasses : public RenderGraph::Port<ScreenshotPasses>
 {

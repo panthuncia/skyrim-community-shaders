@@ -583,7 +583,6 @@ void Upscaling::ApplyHardwareDefaults()
 		}
 	}
 
-	// The hardware defaults leave Reflex's low-latency mode off. Streamline::Initialize still loads the feature, for frame generation.
 }
 
 Upscaling::FrameGenMethod Upscaling::GetFrameGenMethod() const

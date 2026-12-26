@@ -16,9 +16,8 @@ namespace RenderGraph::Frame
 
 /**
 * @brief Post Processing's tonemap chain on the render graph at the Tonemap anchor.
-* Every sub-effect has an ORG port. A frame without a build that holds it draws no
-* chain, and an effect that cannot read its inputs is fatal. See PostEffect.h.
-* Render thread. Free of ORG/Vulkan includes.
+* A frame without a build that holds an effect draws no chain, and an effect that cannot read its
+* inputs is fatal. See PostEffect.h. Render thread.
 */
 class PostProcessingPasses : public RenderGraph::Port<PostProcessingPasses>
 {

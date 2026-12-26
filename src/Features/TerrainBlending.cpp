@@ -64,8 +64,8 @@ void TerrainBlending::SaveSettings(json& o_json)
 namespace
 {
 	/**
-	 * @brief Takes the depth fields' own views again when they wrap the saved ones. InstallHandles (CS_ORG_ENGINE_TARGET_HANDLES)
-	 * puts tripwire handles in the fields after SetupResources saved DXVK's views. Restoring those would drop the handles.
+	 * @brief Takes the depth fields' own views again when they wrap the saved ones. InstallHandles (EngineTargets.h) puts tripwire
+	 * handles in the fields after SetupResources saved the real views. Restoring those would drop the handles.
 	 */
 	void RefreshDepthBackups(TerrainBlending& a_singleton)
 	{

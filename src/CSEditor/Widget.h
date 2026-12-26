@@ -265,7 +265,7 @@ public:
 
 	/**
 	 * @brief Applies a copy of the widget's settings to its form on the game thread: now on a game hook or task, else through the
-	 * game-thread queue. A widget is deleted only from the ImGui frame, after a confirmation popup, so the queued apply never outlives it.
+	 * game-thread queue. The queued apply does not hold the widget.
 	 */
 	virtual void RequestApply() = 0;
 

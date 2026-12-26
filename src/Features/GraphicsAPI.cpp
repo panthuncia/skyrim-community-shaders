@@ -162,7 +162,7 @@ namespace
 
 	/**
 	 * @brief Writes the menu's choice into SettingsUser.json now, leaving every other entry as it is. The choice only matters at the
-	 * next start, so it must not wait for the menu's Save button: without that, a restart found no choice and ran on the default.
+	 * next start, so it must not wait for the menu's Save button: a restart right away would lose it.
 	 * Every choice is written, the default's too, so a later change of the default does not move a user who chose a mode.
 	 */
 	bool SaveChoice(GraphicsAPI::Mode a_mode, bool a_multithreaded, bool a_removedModeNoticeShown)

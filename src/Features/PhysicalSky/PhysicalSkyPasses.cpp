@@ -187,7 +187,7 @@ namespace
 		return s_twin;
 	}
 
-	/** @brief The AP shadow, declared on the display size. History: the next frame's reflection faces read it. */
+	/** @brief The AP shadow, declared on the render size. History: the next frame's reflection faces read it. */
 	RenderGraph::Frame::DeclaredTexture2D& ApShadowTwin()
 	{
 		static RenderGraph::Frame::DeclaredTexture2D s_twin;

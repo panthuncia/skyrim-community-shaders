@@ -22,7 +22,7 @@ namespace FrameAnchors
 * The scene, output and UI textures are persistent published twins, which passes name by their slots. They are declared on DisplaySize, so a new display size is a new version of each, adopted with its frame revision.
 * The client is declared on DisplaySize, whatever the HDR state, and registered at setup's build. The back buffer is kFRAMEBUFFER's
 * slot, which the engine target set holds from Engine::Setup on. The interface draws into the UI texture by its slot
-* (Engine::UiTargets). Any failure is fatal. Render thread throughout. Free of ORG/Vulkan includes.
+* (Engine::UiTargets). Any failure is fatal. Render thread throughout.
 */
 class HDRDisplayPasses : public RenderGraph::Port<HDRDisplayPasses>
 {

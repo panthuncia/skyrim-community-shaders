@@ -684,8 +684,8 @@ void PostProcessing::Capture(Snapshot::Builder& a_builder)
 		block.cameraFov = self.cinematicCamera.fovState;
 	}
 
-	// The focus targets, by the DoF console-selection preference. The render thread may replace the DoF instance (SyncPipelineResources),
-	// so its settings are read by name.
+	// The focus targets, by the DoF console-selection preference. The settings are read by name, since the DoF instance is the render
+	// thread's.
 	static const CS::AdoptedSetting<bool> consoleSelection{ "PostProcessing.DoF.consoleSelection" };
 	static const CS::AdoptedSetting<bool> targetFocus{ "PostProcessing.DoF.targetFocus" };
 	const bool console = consoleSelection.Get();

@@ -1541,8 +1541,7 @@ void EditorWindow::Draw()
 {
 	if (open) {
 		lightEditor.GatherLights();
-		// The viewport blur reads the live back buffer, which stops updating while game menus are hidden. The viewport setting and HDR
-		// can change while the editor is open.
+		// The viewport setting and HDR can change while the editor is open.
 		if (IsViewportActive())
 			ShowGameMenus();
 		else

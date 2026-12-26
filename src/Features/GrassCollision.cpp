@@ -469,7 +469,7 @@ void GrassCollision::Capture(Snapshot::Builder& a_builder)
 		return;
 	Block block{};
 	const auto& camera = a_builder.GameCamera();
-	// The adopted value: the menu may write the setting on another thread once rendering moves off the game thread.
+	// The adopted value: the menu writes the setting on the render thread.
 	auto& published = Published();
 	if (!self.settings.EnableGrassCollision.Adopted() || !camera.valid) {
 		if (published.on.exchange(false, std::memory_order_relaxed))

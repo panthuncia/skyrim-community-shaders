@@ -126,7 +126,7 @@ namespace
 		std::uint64_t wanted = 0;
 		// SetSource observes wanted. The client's key reads it, so a new source is an event.
 		RenderGraph::Frame::Observed<std::uint64_t> wantedSeen{ "Screenshot.Source" };
-		// The capture copy, declared on the source SetSource observes (an interim until the source is a variable).
+		// The capture copy, declared on the source SetSource observes.
 		RenderGraph::Frame::DeclaredClientOf<const CaptureKey> client;
 	};
 

@@ -221,7 +221,6 @@ ViewAtmosphereVolume::~ViewAtmosphereVolume() = default;
 void ViewAtmosphereVolume::Setup(const AtlasDeclaration& a_atlas)
 {
 	auto state = std::make_unique<Impl>();
-	// As ViewAtmosphere::Prepare compiles them.
 	std::vector<std::pair<std::string, std::string>> injectDefines{ { "PHYSICAL_SKY", "" } };
 	if (globals::features::exponentialHeightFog.loaded)
 		injectDefines.emplace_back("EXP_HEIGHT_FOG", "");
@@ -310,7 +309,7 @@ std::shared_ptr<GraphResources::Texture2D> ViewAtmosphereVolume::AddPasses(const
 	const auto null = [&](Null a_kind) { return Bind::Handle(impl->nulls(a_kind)); };
 	const auto published = [&](bool a_bound, std::string_view a_id, Null a_kind) { return a_bound ? Bind::Published(a_id) : null(a_kind); };
 
-	// The inject table, as ViewAtmosphere::Render binds it. The pair's entries and the grid are set per dispatch.
+	// The inject table. The pair's entries and the grid are set per dispatch.
 	std::vector<Bind> injectTable(InjectSlot::Count, Bind::Unused());
 	injectTable[InjectSlot::LinearSampler] = Bind::Handle(impl->linearSampler.Index());
 	injectTable[InjectSlot::ShadowSampler] = Bind::Handle(impl->shadowSampler.Index());
@@ -418,7 +417,6 @@ void ViewAtmosphereVolume::RegisterResources(org::RenderGraph& a_graph, const Gr
 
 void ViewAtmosphereVolume::Observe()
 {
-	// As ViewAtmosphere::Render binds them.
 	Seen seen;
 	seen.shadowMap = RenderGraph::DepthViewSource::Of(Deferred::LatchDirectionalShadow().map);
 	auto& lights = globals::features::lightLimitFix;
@@ -469,7 +467,7 @@ ViewAtmosphere::Parameters ViewAtmosphereVolume::Stage()
 	else
 		parameters.history = atmosphere.ParametersFor(layout, useFog, consecutive && !changed && !travelled).history;
 
-	// flags.z as Render finds them. The commit clears what the registration it runs does not bind.
+	// flags.z. The commit clears what the registration it runs does not bind.
 	auto& lights = globals::features::lightLimitFix;
 	auto& ibl = globals::features::ibl;
 	auto& cubemaps = globals::features::dynamicCubemaps;

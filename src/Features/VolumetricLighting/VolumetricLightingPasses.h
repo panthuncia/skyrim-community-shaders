@@ -17,7 +17,7 @@
 * and the client follows it and the inputs the VL render finds: each registration makes its own volume, aliased in its builds'
 * pool. A change switches in with its revision; until then the old one draws.
 * The engine subsystems install it, not the feature. With the feature off it draws the engine's own volumetric lighting. Its volume follows the engine's size (Vars::VolumetricLightingSize), and
-* a frame uses the adopted revision's. Render thread throughout. Free of ORG/Vulkan includes.
+* a frame uses the adopted revision's. Render thread throughout.
 */
 class VolumetricLightingPasses : public RenderGraph::Port<VolumetricLightingPasses>
 {

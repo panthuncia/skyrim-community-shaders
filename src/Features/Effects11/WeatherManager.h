@@ -56,8 +56,8 @@ private:
 	std::atomic<std::shared_ptr<const WeatherList>> weatherList{ std::make_shared<const WeatherList>() };
 	WeatherList ReadWeatherList();
 
-	// Location weather: worldSpaceID -> (locationID -> fakeWeatherID)
-	// Worldspace -> location -> weather. The editor's reload (render side) replaces it whole while the game thread's capture reads it.
+	// Worldspace ID -> location ID -> fake weather ID. The editor's reload (render side) replaces it whole while the game thread's
+	// capture reads it.
 	using LocationWeatherMap = std::unordered_map<uint32_t, std::unordered_map<uint32_t, uint32_t>>;
 	std::atomic<std::shared_ptr<const LocationWeatherMap>> locationWeatherMap;
 

@@ -200,7 +200,7 @@ namespace GpuCounters::Trace
 	std::shared_ptr<const Report> LoadReport(std::string_view label, std::string& error);
 
 	/// Starts a trace (any thread). a_label names its report (empty: the template's name); a_baseline is a report to compare
-	/// it with (empty: none). Fails while a trace or a capture is in progress.
+	/// it with (empty: none). Fails while a trace is in progress; waits for a capture that is.
 	bool Start(std::string_view templateName, std::string_view label, std::string_view baseline, std::string& error);
 	/// Start with a template given as JSON text, in a template file's form ("extends" a known one; e.g. a timing template with
 	/// its own ranges, groups and confidence for one A/B), not added to Templates().

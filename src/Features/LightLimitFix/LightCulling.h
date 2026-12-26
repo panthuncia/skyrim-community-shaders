@@ -15,7 +15,6 @@
 * The cluster buffers are declared on the render size (Frame::DeclareBuffer), so a new render size is a new version of each.
 * The culling is a declared client at the Prepass anchor (the pre-main stage's Prepass step), so it is a member of the frame
 * revisions: the first frame of a revision with a new render size binds the new versions. A failed setup or tap is fatal.
-* Free of ORG/Vulkan includes.
 */
 class LightCulling : public RenderGraph::Port<LightCulling>
 {

@@ -20,7 +20,7 @@
 *   clouds and lightning into kMAIN. On while the fog is on or Physical Sky renders. Its steps are in the
 *   deferred+water and sun stages, beside the water's. It switches in with the revision that holds it, and PostWaterComposite
 *   with it.
-* Setup failures are fatal. Render thread throughout. Free of ORG/Vulkan includes.
+* Setup failures are fatal. Render thread throughout.
 */
 class ViewAtmospherePasses : public RenderGraph::Port<ViewAtmospherePasses>
 {

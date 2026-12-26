@@ -70,8 +70,8 @@ static bool TryParseWeatherID(const std::string& a_key, uint32_t& a_out)
 namespace
 {
 	/**
-	* @brief Tells Effects11 its settings were written, which raises the variables the render graph's declarations follow
-	*. Call it with the manager's lock released, since it reads settings.
+	* @brief Tells Effects11 its settings were written, which raises the variables the render graph's declarations follow.
+	* Call it with the manager's lock released, since it reads settings.
 	*/
 	void NoteEffects11SettingsWrite()
 	{

@@ -93,7 +93,7 @@ public:
 	/** @brief Stands down when the old Windswept Tree LOD plugin is installed, which sways the same trees. */
 	virtual void PostPostLoad() override;
 
-	/** @brief Advances the wind clock once per new snapshot and sets the wind block, once per render frame. */
+	/** @brief Advances the wind clock by the presented game time and sets the wind block, once per render frame. */
 	virtual void Reset() override;
 
 	/** @brief The frame's wind block set in Reset. Drawcall Limit Fix copies it into its tree LOD rows. Render thread. */

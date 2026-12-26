@@ -53,7 +53,7 @@ struct ColorGrading : public PostProcessFeature
 	};
 
 	/**
-	 * @brief A loaded LUT's mip 0 texels. The ORG path makes a graph 3D texture from them (Passes/ColorGrading.cpp).
+	 * @brief A loaded LUT's mip 0 texels, which the pass makes a graph 3D texture from (Passes/ColorGrading.cpp).
 	 */
 	struct LutVolume
 	{

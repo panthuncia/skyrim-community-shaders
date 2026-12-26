@@ -42,7 +42,7 @@ namespace
 	// enough to drown the log. Anything reporting a feature degrading or failing outright stays
 	// visible: those are exactly the lines that explain a silently non-working feature.
 	//
-	// Deliberately NOT suppressed, having each cost real debugging time:
+	// Deliberately NOT suppressed:
 	//   "is NOT supported, plugin will not function properly" — a hook Streamline could not
 	//       install. Three of these fire on the DLSS-G path (CmdBindPipeline,
 	//       CmdBindDescriptorSets, BeginCommandBuffer).
@@ -90,8 +90,6 @@ namespace
 			logger::warn("[Streamline/SL] {}", a_msg);
 			break;
 		case sl::LogType::eWarn:
-			// Previously logged at debug, which the default sink drops — so every surviving
-			// Streamline warning was invisible anyway, and un-suppressing one changed nothing.
 			if (ShouldLogSLWarningOnce(a_msg))
 				logger::warn("[Streamline/SL] {}", a_msg);
 			break;
@@ -560,15 +558,11 @@ namespace StreamlineDetail
 void Streamline::BeginRenderFrame()
 {
 	// The render frame's identity, the id SimulationStart used for the snapshot it renders first. It must be strictly
-	// increasing -- which the tag and constant keying and CS's own once-per-frame guards (s_evalFrameByVp / s_constFrameByVp)
-	// require: a repeated index reads as "already evaluated" and silently dropped every second FSR-FG evaluation, measured
-	// 11-12 evaluations per second against 20-21 rendered frames with output ~24% under target. A second call in one render
-	// frame takes the next id. One id per frame also keeps sl.dlss_g from querying a frame Streamline has no record of at
-	// present time:
-	//   commonInterface.h:622[get] Unable to find 'common' constants for frame
-	//   commonInterface.h:256[getTaggedResource] Failed to find global tag 'kBufferTypeDepth'
-	// which interpolates without depth or motion vectors and shows up as an occasional generated
-	// frame collapsing towards a corner.
+	// increasing, which the tag and constant keying and the once-per-frame guards require: a repeated index reads as "already
+	// evaluated", and FSR-FG's evaluation is silently dropped. A second call in one render frame takes the next id. One id per
+	// frame also keeps sl.dlss_g from querying a frame Streamline has no record of at present time ("Unable to find 'common'
+	// constants for frame"): it then interpolates without depth or motion vectors, and a generated frame now and then collapses
+	// towards a corner.
 	const uint32_t frame = static_cast<uint32_t>(Snapshot::Render().frame);
 	const uint32_t previous = g_sl.renderFrameId.load(std::memory_order_acquire);
 	uint32_t id = frame > previous ? frame : previous + 1u;

@@ -363,7 +363,8 @@ ID3D11ShaderResourceView* ExponentialHeightFog::BuildEngineLocalShadowData(Engin
 	auto& depthStencil = renderer->GetDepthStencilData().depthStencils[RE::RENDER_TARGETS_DEPTHSTENCIL::kSHADOWMAPS];
 	if (!depthStencil.texture || !depthStencil.depthSRV)
 		return nullptr;
-	// The render side: the casters gave every light's maps back on the game side (the light set's capture). No light holds a slice, so no entry is written, and no light is read.
+	// On the render side no light holds a slice: the casters gave every light's maps back on the game side (the light set's
+	// capture). So no entry is written, and no light is read.
 	if (DCLF::Features::Shadows::Native::RenderSet() && !Snapshot::EngineReads::InCapture())
 		return REX::W32::AsReal(depthStencil.depthSRV);
 	auto* smState = CS_ENGINE_READ(ShaderManagerState, RecordTime, globals::game::smState);

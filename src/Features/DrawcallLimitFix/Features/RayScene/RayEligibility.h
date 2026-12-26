@@ -80,7 +80,7 @@ namespace DCLF::Features::RayScene
 	bool IsDeformed(const SceneTables& a_tables, std::uint32_t a_slot);
 	/** @brief Whether a deformed object's vertex stage blends bones. One without keeps its positions as they are uploaded. */
 	bool BlendsBones(const SceneTables& a_tables, std::uint32_t a_slot);
-	/** @brief The vertices of a geometry's buffer. An object LOD range counts its own, and indexes the whole shape's. */
+	/** @brief The vertices of a geometry's buffer: the whole shape's for an object LOD range too, whose indices reach all of them. */
 	inline std::uint32_t VerticesOf(const GeometryBuffers& a_geometry)
 	{
 		return a_geometry.vertexStride ? static_cast<std::uint32_t>(a_geometry.vertexBytes / a_geometry.vertexStride) : 0;

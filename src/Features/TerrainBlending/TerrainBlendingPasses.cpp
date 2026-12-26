@@ -48,7 +48,7 @@ namespace
 struct TerrainBlendingPasses::Impl
 {
 	RenderGraph::Programs::Fixed<ComputeProgram> program;
-	// Declared at Setup on the display size. A new size is a new version, adopted with a frame revision.
+	// Declared at Setup on the main depth's size (Vars::WorldSize). A new size is a new version, adopted with a frame revision.
 	RenderGraph::Frame::DeclaredTexture2D blendedDepth;
 	RenderGraph::Frame::DeclaredTexture2D blendedDepth16;
 	RenderGraph::Frame::DeclaredTexture2D mask;
@@ -169,7 +169,7 @@ namespace
 		return s_client;
 	}
 
-	/** @brief The clear's registration. Its gate opens in the frames that blend, which are the ones that draw terrain depth. */
+	/** @brief The clear's registration, for the session. Its gate opens in the frames that blend, which draw terrain depth. */
 	bool MakeTerrainDepthClear(FrameAnchors::ClientDesc& a_client, const FrameAnchors::Texture& a_depth)
 	{
 		std::shared_ptr<RenderGraph::RunGate> gate = RenderGraph::RunGate::Create(kClearClientId, 1);

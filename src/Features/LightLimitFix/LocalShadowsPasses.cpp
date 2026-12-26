@@ -177,7 +177,7 @@ namespace
 			RenderGraph::Fatal(LocalShadowsPasses::kName, "the engine's shadow maps have no format yet");
 		const auto format = LocalShadowCacheFormat(static_cast<DXGI_FORMAT>(engine.format));
 		const GraphResources::Options options{ .lifetime = GraphResources::Lifetime::Persistent, .birth = Birth::Zero() };
-		// One texel per slot while the cache is off (the existence rule). Named apart from the published id, as before.
+		// One texel per slot while the cache is off (the existence rule).
 		made->texture = DeclareTexture2D(fmt::format("{} (cache)", LocalShadowsPasses::kCacheId), DependsOn(settings.LocalShadowResolution, settings.LocalShadowSlots, Vars::EngineShadowMap()), [format](const Inputs& a_in) { return LocalShadowCacheDesc(LocalShadowCacheResolution(a_in), LocalShadowCacheSlots(a_in), format); }, options, ExistsWhen(DependsOn(settings.EnableLocalShadows, Vars::EngineShadowMap()), [](const Inputs& a_in) { return LocalShadowCacheOn(a_in); }));
 		if (!*made->texture)
 			RenderGraph::Fatal(LocalShadowsPasses::kName, "the cache could not be made");

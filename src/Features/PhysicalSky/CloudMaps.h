@@ -27,7 +27,7 @@ struct PhysicalSky;
 * Generated maps are GraphResources twins, Persistent, exported to D3D11: the menu draws the previews with the export's view.
 * The managers and the cloud renderer's inputs name every texture by a CloudTexture. File textures are imports: an immutable ImportTexture in 2D,
 * ImmutableTextureOf for arrays and volumes.
-* Any setup failure is fatal. Render thread throughout. Free of ORG/Vulkan includes.
+* Any setup failure is fatal. Render thread throughout.
 */
 class CloudMaps : public RenderGraph::Port<CloudMaps>
 {

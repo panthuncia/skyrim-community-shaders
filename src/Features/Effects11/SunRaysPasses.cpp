@@ -465,7 +465,7 @@ namespace
 		return desc;
 	}
 
-	/** @brief As Effects11::EnsureAdditiveBlendState: colour added, the target's alpha kept. */
+	/** @brief Colour added, the target's alpha kept. */
 	rhi::BlendAttachment AdditiveBlend()
 	{
 		rhi::BlendAttachment blend{};

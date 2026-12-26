@@ -12,8 +12,8 @@
 * Separable mode extracts diffuse, then blurs horizontally into a temporary and vertically back into the main target.
 * Burley mode clears, extracts masked pixels, and blurs them back. The engine targets are imported.
 * The commit latches the constants and opens the gate only on frames with skin.
-* The working textures are declared on the display size, the programs and the client on SSMode, so a change switches in with a
-* frame revision. Any failure is fatal. Render thread throughout. Free of ORG/Vulkan includes.
+* The working textures are declared on the render size, the programs and the client on SSMode, so a change switches in with a
+* frame revision. Any failure is fatal. Render thread throughout.
 */
 class SubsurfaceScatteringPasses : public RenderGraph::Port<SubsurfaceScatteringPasses>
 {

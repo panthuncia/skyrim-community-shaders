@@ -67,8 +67,8 @@ constexpr float kDefaultFrameTimeMs = 1000.0f / kDefaultFPS;
 
 /**
  * @brief A graph's top: from zero to a little over the longest value in its history, at least twice the average, within a_floor and
- * a_ceiling. It grows at once to show a spike and shrinks slowly once the spike left the history. A range centred on the mean with a
- * small floor drew a 1 ms jitter at 140 fps as a swing across the whole graph.
+ * a_ceiling. It grows at once to show a spike and shrinks slowly once the spike left the history. It starts at zero, so a small
+ * jitter does not fill the graph.
  */
 static float GraphTop(std::span<const float> a_history, float a_current, float a_empty, float a_floor, float a_ceiling)
 {
@@ -1665,9 +1665,8 @@ void PerformanceOverlay::UpdateMetrics()
 
 	if (state.isFrameGenerationActive) {
 		// Prefer the frame-generation swapchain's own presented-frame counter: differencing it over
-		// time gives the true post-FG rate. The per-present multiplier is a flag that reads 1 on any
-		// present with no prepared frame -- with FSR-FG roughly a third of presents are un-prepared,
-		// so sampling it instantaneously made Post-FG FPS flicker to the un-doubled value.
+		// time gives the true post-FG rate. The per-present multiplier reads 1 on any present with no
+		// prepared frame, which is common with FSR-FG, so a rate made from it would flicker.
 		// Pick the source by who owns present, not by whether the counter happens to read zero. The
 		// counter belongs to FSR-FG's swapchain and is a running total that is never reset, so after
 		// switching to DLSS-G it holds a stale non-zero value: it no longer advances, so the counter
@@ -1722,8 +1721,7 @@ void PerformanceOverlay::UpdateMetrics()
 
 	LogFrameRate(std::span(intervals).first(intervalCount), deltaTime);
 
-	// The readouts: means over the update interval, never one sampled frame (one frame of an uneven stream read as a different
-	// number every half second).
+	// The readouts: means over the update interval, never one sampled frame, which would jump in an uneven stream.
 	state.updateTimer += deltaTime;
 	if (state.updateTimer >= settings.UpdateInterval) {
 		auto& w = state.window;
