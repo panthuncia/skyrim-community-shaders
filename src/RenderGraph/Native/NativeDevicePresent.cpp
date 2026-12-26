@@ -272,8 +272,8 @@ namespace RenderGraph::Engine::Native
 		{
 			ZoneScopedN("CS.Native.ReplacePresentation");
 			const auto describe = [&] {
-				return fmt::format("frame generation {}, {}, vsync {}, tearing {}", static_cast<int>(a_config.method), a_config.hdr ? "HDR10" : "SDR",
-					a_config.vsync, a_config.tearing);
+				return fmt::format("frame generation {}, {}, vsync {}", static_cast<int>(a_config.method), a_config.hdr ? "HDR10" : "SDR",
+					a_config.vsync);
 			};
 			if (Lost())
 				return;
@@ -291,8 +291,9 @@ namespace RenderGraph::Engine::Native
 			rhi::SwapchainDesc desc{};
 			desc.presentationLayer = a_config.method != FrameGen::Method::kNone;
 			// A layer bakes the present mode in (FidelityFX's swap chain does), so make it with the mode the vsync asks for.
-			// BasicRHI picks the first mode from allowTearing.
-			desc.allowTearing = a_config.tearing && !(desc.presentationLayer && a_config.vsync);
+			// BasicRHI picks the first mode from allowTearing. Otherwise tearing is always allowed: a present with vsync does not tear, and
+			// the player can switch vsync off without a new swap chain.
+			desc.allowTearing = !(desc.presentationLayer && a_config.vsync);
 			desc.colorSpace = hdr ? rhi::SwapchainColorSpace::Hdr10St2084 : rhi::SwapchainColorSpace::SrgbNonlinear;
 			// The step gets this request's method: the render thread may already want a frame generation plugin for a later request, and a
 			// plugin loaded now would wrap a swap chain that BasicRHI was not told has a layer.

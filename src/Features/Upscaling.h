@@ -204,8 +204,6 @@ public:
 	static int ResolveFrameRateDivisor(int a_saved, int a_refresh);
 
 	[[nodiscard]] int GetMonitorRefreshRate() const;
-	/** @brief Tearing preference implied by the frame-rate setting: 1 = tearing, 0 = tear-free. */
-	[[nodiscard]] uint32_t GetPresentModePreference() const;
 	static constexpr float kMinReflexFps = 20.0f, kMaxReflexFps = 240.0f;
 	/** @brief The cap on shown frames, generated ones included: the tighter of the Frame Rate setting and the Reflex cap
 	 * (reflexUseFPSLimit). Zero when uncapped. */

@@ -117,23 +117,6 @@ int Upscaling::ResolveFrameRateDivisor(int a_saved, int a_refresh)
 	return best;
 }
 
-uint32_t Upscaling::GetPresentModePreference() const
-{
-	// Match the Streamline sample, which is NVIDIA's reference for DLSS-G presentation on Vulkan.
-	// donut's DeviceManager_VK.cpp builds its swapchain with
-	//
-	//     .setPresentMode(vsyncEnabled ? vk::PresentModeKHR::eFifo : vk::PresentModeKHR::eImmediate)
-	//
-	// and nothing in the sample varies that by frame-generation method or frame cap. MAILBOX is
-	// never used. So the mode follows the sync interval and nothing else: 0 (tear-free) with vsync
-	// on gives FIFO, 1 (tearing) with vsync off gives IMMEDIATE.
-	//
-	// PresentMon rates MAILBOX far better for DLSS-G, but it cannot see through software flip
-	// metering, which submits the frame pair together and spaces the flips below the level
-	// PresentMon observes.
-	return settings.vsync ? 0u : 1u;
-}
-
 double Upscaling::GetTargetFrameRate() const
 {
 	if (!loaded)
