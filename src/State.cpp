@@ -1,5 +1,4 @@
 #include "State.h"
-#include "EnginePorts/ImageSpace/ImageSpace.h"
 #include "RenderGraph/Frame/FrameDriver.h"
 #include "RenderGraph/Frame/Variables.h"
 #include "Simulation/Lane/Lane.h"
@@ -1610,10 +1609,8 @@ void State::UpdateSharedData(bool a_inWorld)
 		if (upscaling.loaded) {
 			auto upscaleMethod = upscaling.FrameUpscaleMethod();
 			if (temporal && upscaleMethod != Upscaling::UpscaleMethod::kTAA) {
-				// Only a frame that draws the world renders below the display size. D3D11 has no frame driver: its world frames are
-				// told apart by nothing, and every frame takes the upscaler's ratio.
-				const bool world = !RenderGraph::Frame::Driver::Installed() || Upscaling::FrameRendersWorld();
-				const auto renderSize = world ? Util::RenderSize() : display;
+				// Only a frame that draws the world renders below the display size.
+				const auto renderSize = Upscaling::FrameRendersWorld() ? Util::RenderSize() : display;
 				data.MipBias = std::log2f(renderSize.x / display.x) - 1.0f;
 			} else {
 				data.MipBias = 0;

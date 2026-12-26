@@ -2223,8 +2223,6 @@ EditorWindow::GameView EditorWindow::PublishedGameView()
 
 void EditorWindow::InstallGameTick()
 {
-	if (REL::Module::IsVR())
-		return;  // no main tick on VR
 	// After the game-thread queue's tasks (added earlier), so the view a frame reads includes the writes it asked for.
 	if (!RenderGraph::Engine::MainTick::AddIdle("CS Editor's game side", [] {
 			auto* editor = GetSingleton();

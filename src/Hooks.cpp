@@ -195,8 +195,8 @@ struct BSShader_LoadShaders
 		// The shadow, occlusion and refraction techniques DCLF composes, which the engine never loads (ShaderPrograms::PrecompileDerivedStages).
 		if (shader->shaderType.get() == RE::BSShader::Type::Utility)
 			DrawcallLimitFix::PrecompileDerivedStages(*shader);
-		if ((shaderCache->IsDiskCache() && !shaderCache->backgroundCompilation) || shaderCache->IsDump()) {
-			if (shaderCache->IsDiskCache() && !shaderCache->backgroundCompilation) {
+		if (csPrecompiles || shaderCache->IsDump()) {
+			if (csPrecompiles) {
 				Feature::ForEachLoadedFeature("GenerateShaderPermutations", [shader](Feature* feature) {
 					feature->GenerateShaderPermutations(shader);
 				});
@@ -1252,7 +1252,7 @@ namespace Hooks
 		logger::info("Hooking WndProcHandler");
 		stl::write_thunk_call<RegisterClassA_Hook, 6>(REL::VariantID(75591, 77226, 0xDC4B90).address() + REL::VariantOffset(0x8E, 0x15C, 0x99).offset());
 		// The call is at +0xA5 on AE 1.6.1170 and 1.7.104 (where the function it calls has a new Address Library id, 524254).
-		if (!REL::Module::IsVR() && Util::Runtime::Gate("native window resize request", Util::Runtime::kAll)) {
+		if (Util::Runtime::Gate("native window resize request", Util::Runtime::kAll)) {
 			logger::info("Hooking WindowProc's window resize request (native: a snapshot event)");
 			stl::write_thunk_call<WindowProc_RequestWindowResize>(REL::RelocationID(35635, 36649).address() + REL::Relocate(0xA1, 0xA5));
 		}
