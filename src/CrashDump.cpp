@@ -53,11 +53,12 @@ namespace CrashDump
 		bool IsFault(DWORD a_code)
 		{
 			return a_code == EXCEPTION_ACCESS_VIOLATION || a_code == EXCEPTION_ILLEGAL_INSTRUCTION || a_code == EXCEPTION_STACK_OVERFLOW ||
-			       a_code == EXCEPTION_INT_DIVIDE_BY_ZERO || a_code == 0xC0000409 /* fast-fail / stack cookie */;
+			       a_code == EXCEPTION_INT_DIVIDE_BY_ZERO;
 		}
 
 		/**
-		 * @brief Whether a fault at this address is dumped at first chance: one in DXVK's DLLs, in ntdll or in Engine Fixes. None has a
+		 * @brief Whether a fault at this address is dumped at first chance: one in the DLLs of other plugins' D3D11 device (DXVK), in ntdll or in
+		 * Engine Fixes. None has a
 		 * __try that expects it. A fault in ntdll is almost always a corrupt heap, which ends the process by fail-fast with no unhandled
 		 * filter. Engine Fixes routes the game's heap to its tbbmalloc, so a fault there is a corrupt game heap; a crash logger's filter
 		 * that runs first then often faults or hangs on that heap while it symbolizes, and the unhandled filter never comes.
@@ -184,7 +185,7 @@ namespace CrashDump
 
 		/**
 		 * @brief First chance: a vectored handler runs before the frame handlers of the code that raised the exception, so a handler
-		 * further down may still catch it (a driver's probe, a __try). It logs, and dumps only a fault in DXVK or ntdll: the session's one
+		 * further down may still catch it (a driver's probe, a __try). It logs, and dumps only a fault in the DLLs DumpsAtFirstChance names: the session's one
 		 * crash dump is otherwise kept for the fault that ends the process (OnUnhandled).
 		 */
 		LONG CALLBACK OnFirstChance(EXCEPTION_POINTERS* a_exception)
@@ -309,20 +310,20 @@ namespace CrashDump
 			}
 
 			SECURITY_ATTRIBUTES inherit{ sizeof(inherit), nullptr, TRUE };
-			HANDLE process = nullptr;
-			DuplicateHandle(GetCurrentProcess(), GetCurrentProcess(), GetCurrentProcess(), &process,
+			winrt::handle process;
+			DuplicateHandle(GetCurrentProcess(), GetCurrentProcess(), GetCurrentProcess(), process.put(),
 				PROCESS_QUERY_INFORMATION | PROCESS_VM_READ | PROCESS_DUP_HANDLE | SYNCHRONIZE, TRUE, 0);
-			const HANDLE request = CreateEventW(&inherit, TRUE, FALSE, nullptr);
-			const HANDLE done = CreateEventW(&inherit, TRUE, FALSE, nullptr);
-			const HANDLE section = CreateFileMappingW(INVALID_HANDLE_VALUE, &inherit, PAGE_READWRITE, 0, sizeof(Shared), nullptr);
-			auto* shared = section ? static_cast<Shared*>(MapViewOfFile(section, FILE_MAP_WRITE, 0, 0, sizeof(Shared))) : nullptr;
+			winrt::handle request{ CreateEventW(&inherit, TRUE, FALSE, nullptr) };
+			winrt::handle done{ CreateEventW(&inherit, TRUE, FALSE, nullptr) };
+			winrt::handle section{ CreateFileMappingW(INVALID_HANDLE_VALUE, &inherit, PAGE_READWRITE, 0, sizeof(Shared), nullptr) };
+			auto* shared = section ? static_cast<Shared*>(MapViewOfFile(section.get(), FILE_MAP_WRITE, 0, 0, sizeof(Shared))) : nullptr;
 			if (!process || !request || !done || !shared) {
 				logger::warn("[CRASH] the crash dump helper's handles could not be made (error {}): crashes and hangs write no dump", GetLastError());
 				return;
 			}
 
 			// The helper inherits these four handles only, not every inheritable handle of the game.
-			HANDLE inherited[4]{ process, request, done, section };
+			HANDLE inherited[4]{ process.get(), request.get(), done.get(), section.get() };
 			SIZE_T attributeBytes = 0;
 			InitializeProcThreadAttributeList(nullptr, 1, 0, &attributeBytes);
 			std::vector<std::byte> attributeStorage(attributeBytes);
@@ -333,19 +334,24 @@ namespace CrashDump
 			startup.StartupInfo.cb = sizeof(startup);
 			startup.lpAttributeList = attributes;
 			std::wstring command = std::format(L"\"{}\" {} {} {} {} \"{}\"", exe.wstring(),
-				reinterpret_cast<std::uintptr_t>(process), reinterpret_cast<std::uintptr_t>(request), reinterpret_cast<std::uintptr_t>(done),
-				reinterpret_cast<std::uintptr_t>(section), dump.wstring());
+				reinterpret_cast<std::uintptr_t>(process.get()), reinterpret_cast<std::uintptr_t>(request.get()), reinterpret_cast<std::uintptr_t>(done.get()),
+				reinterpret_cast<std::uintptr_t>(section.get()), dump.wstring());
 			PROCESS_INFORMATION info{};
 			const BOOL started = CreateProcessW(exe.c_str(), command.data(), nullptr, nullptr, TRUE,
 				CREATE_NO_WINDOW | EXTENDED_STARTUPINFO_PRESENT, nullptr, nullptr, &startup.StartupInfo, &info);
+			const DWORD startError = GetLastError();
 			DeleteProcThreadAttributeList(attributes);
 			if (!started) {
-				logger::warn("[CRASH] {} could not be started (error {}): crashes and hangs write no dump", Util::PathHelpers::ToUtf8(exe), GetLastError());
+				UnmapViewOfFile(shared);
+				logger::warn("[CRASH] {} could not be started (error {}): crashes and hangs write no dump", Util::PathHelpers::ToUtf8(exe), startError);
 				return;
 			}
 			CloseHandle(info.hThread);
 			CloseHandle(info.hProcess);
-			helper = { request, done, shared };
+			// A program that another plugin starts with inherited handles must not get these: it would keep the game's process object alive.
+			SetHandleInformation(request.get(), HANDLE_FLAG_INHERIT, 0);
+			SetHandleInformation(done.get(), HANDLE_FLAG_INHERIT, 0);
+			helper = { request.detach(), done.detach(), shared };
 			logger::info("[CRASH] crash dumps are written by {} (pid {}) to {}", exe.filename().string(), info.dwProcessId, Util::PathHelpers::ToUtf8(dump));
 		}
 
