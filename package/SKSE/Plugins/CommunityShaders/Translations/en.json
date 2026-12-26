@@ -1744,6 +1744,7 @@
     "feature.hdr_display.peak_brightness_nits": "Peak Brightness (nits)",
     "feature.hdr_display.peak_brightness_tooltip_0": "Maximum brightness your display can produce.",
     "feature.hdr_display.peak_brightness_tooltip_1": "Set to match your display's actual peak brightness.",
+    "feature.hdr_display.restart_for_precision": "HDR was off when the game started. Restart the game for smoother gradients.",
     "feature.hdr_display.sdr_display_not_detected": "SDR Display (HDR not detected)",
     "feature.hdr_display.ui_brightness_multiplier": "UI Brightness Multiplier",
     "feature.hdr_display.ui_brightness_multiplier_tooltip_0": "UI brightness = Paper White x this multiplier in HDR mode.",

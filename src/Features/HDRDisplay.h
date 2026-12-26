@@ -6,6 +6,7 @@
 #include <dxgi.h>
 #include <functional>
 #include <mutex>
+#include <optional>
 
 struct HDRDisplay : public Feature
 {
@@ -68,7 +69,7 @@ public:
 	/** @brief Draws the ImGui settings UI for HDR enable, paper white, peak brightness, and UI brightness. */
 	virtual void DrawSettings() override;
 
-	/** @brief Forces bUse64bitsHDRRenderTarget for float16 targets; call right before BSShaderRenderTargets::Create. */
+	/** @brief Sets bUse64bitsHDRRenderTarget for float16 targets while HDR is on; call right before BSShaderRenderTargets::Create. */
 	void PreCreateRenderTargets();
 	/** @brief Declares the HDR, output and UI textures and the render graph's composite. */
 	virtual void SetupResources() override;
@@ -193,5 +194,7 @@ public:
 private:
 	bool showHDRWarningPopup = false;
 	bool hdrEnabledForFrame = false;
+	// HDR at the first PreCreateRenderTargets, which gave the main target its format for the session.
+	std::optional<bool> startedWithHdr;
 	bool presentSuppressed = false;
 };
