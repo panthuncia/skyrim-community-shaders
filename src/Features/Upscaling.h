@@ -214,6 +214,8 @@ public:
 	[[nodiscard]] double GetRenderedFrameRateLimit() const;
 	/** @brief Returns the fixed DLSS-G multiplier clamped to the reported hardware limit. */
 	[[nodiscard]] uint32_t GetFixedDLSSGMultiplier() const;
+	/** @brief Shown frames per rendered frame, for a limiter: 1 while the presents carry no interpolation inputs (menus, load screens). */
+	[[nodiscard]] uint32_t GetFrameGenerationFactor() const;
 	HRESULT PresentWithFrameGeneration(IDXGISwapChain* a_swapChain, UINT a_syncInterval, UINT a_flags,
 		const std::function<HRESULT(IDXGISwapChain*, UINT, UINT)>& a_present);
 
@@ -244,6 +246,9 @@ private:
 	ID3D11Texture2D* HudlessResource() const;
 	bool CopyHudlessColor(ID3D11ShaderResourceView* a_source);
 	void PrepareFrameGeneration(ID3D11Resource* a_hudlessColor);
+
+	// Whether the last present carried interpolation inputs. The present writes it, the input poll's limiter reads it.
+	std::atomic<bool> presentHasInputs{ false };
 
 	struct Main_UpdateJitter
 	{

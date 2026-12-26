@@ -686,7 +686,7 @@ bool Streamline::EnsureDLSSGPresentTag()
 				logger::warn("[Streamline] DLSS-G falling back to passthrough tags - render pass submitted no interpolation inputs this frame");
 		}
 	}
-	return g_sl.dlssgTaggedThisFrame;
+	return hadRealTags;
 }
 
 bool Streamline::CompleteSwapchainTeardown(std::optional<FrameGen::Method> a_madeFor)
