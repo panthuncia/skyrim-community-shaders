@@ -732,7 +732,7 @@ Texture2D<float4> TexCloudDiffuseTransport : register(t70);
 		TexShadowVolume.GetDimensions(dimensions.x, dimensions.y, dimensions.z);
 		if (any(dimensions == 0u))
 			return -1.0;
-		const float2 center = CloudShadowVolume::GridCenter(FrameBuffer::CameraPosAdjust.xy, data.shadowVolumeRange, dimensions.xy);
+		const float2 center = CloudShadowVolume::GridCenter(SharedData::GetWorldEyePosition().xy, data.shadowVolumeRange, dimensions.xy);
 		float3 boundsMin = float3(center - 0.5 * data.shadowVolumeRange, data.volCloudLowBottom);
 		float3 boundsMax = float3(center + 0.5 * data.shadowVolumeRange, data.volCloudLowBottom + data.volCloudLowThickness);
 
