@@ -359,17 +359,6 @@ The ones used most for the graph:
 | `BASICRHI_VK_CRASH_MARKERS=1` | GPU crash markers and fault reports on Vulkan. |
 | `ORG_FRAME_PLACEMENT=0` | Each graph packs its own transients, instead of one layout for the whole frame. |
 | `CS_ORG_DROP_COMMIT_TEST=<n>` | Drops a stage's work every nth commit, to test work that must happen once. |
-| `CS_ORG_FOG_DEBUG=<n>` | Exponential Height Fog's debug modes, below. |
-
-`CS_ORG_FOG_DEBUG` narrows down where wrong fog comes from (`src/Features/ExponentialHeightFog/ORGExponentialHeightFog.cpp`):
-
-| Mode | Effect |
-| --- | --- |
-| 1 | The volumes ignore the scene's depth. |
-| 2 | DCLF's draws get no volume. The screen passes still read it. |
-| 7 | The far volume is empty, so only the near one shows. |
-| 8 | No history. |
-| 9 | The histories are cleared every run and still read. The fog looks faint, because most of each value comes from the history. |
 
 ## Building
 
