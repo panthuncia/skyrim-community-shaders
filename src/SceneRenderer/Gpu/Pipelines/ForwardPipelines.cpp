@@ -105,7 +105,7 @@ namespace SceneRenderer
 		built = {};
 		slot = {};
 		requested = false;
-		failed = programFailed;
+		failed = false;
 		format = DXGI_FORMAT_UNKNOWN;
 		++generation;
 	}
@@ -133,13 +133,7 @@ namespace SceneRenderer
 		if (programFailed.failed) {
 			if (!a_lines && precompile.refractionStartupOnly)
 				return ForgetStartupRefraction(ProgramFailureReason(programFailed));
-			RequireCompiled(programFailed);
-			r.failed = r.programFailed = true;
-			r.counters.failed.fetch_add(1, std::memory_order_relaxed);
-			lane.dirty = true;
-			logger::warn("[DCLF] the refraction program (Utility {:08X}, pulled) failed; refraction draws nothing", kRefractionTechnique);
-			NoteDropped("pipelines", "the refraction pipeline cannot be built", "refraction");
-			return;
+			FailProgram(programFailed);
 		}
 		if (!program)
 			return;
@@ -200,13 +194,7 @@ namespace SceneRenderer
 		if (programFailed.failed) {
 			if (StartupOnly(a_key))
 				return ForgetStartupKey(a_key, ProgramFailureReason(programFailed));
-			RequireCompiled(programFailed);
-			// Its objects are left out of the views that draw with it.
-			PipelineManifest::Get().Forget(std::string(kForwardPipelineTag), manifestIdentity);
-			f.FailForGood(a_key);
-			f.counters.failed.fetch_add(1, std::memory_order_relaxed);
-			lane.dirty = true;
-			return;
+			FailProgram(programFailed);
 		}
 		if (!program) {
 			f.programWaiters[familyKey ? kDrawFamilyLaneSlots[d].forwardProgramId : ShaderPrograms::Get().ForwardProgramId(descriptors)].push_back(a_key);

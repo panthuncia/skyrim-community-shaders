@@ -924,7 +924,7 @@ namespace SceneRenderer
 			t.built = {};
 			t.slot = {};
 			t.requested = false;
-			t.failed = t.programFailed;
+			t.failed = false;
 			if (l.input && l.input->frontCCW)
 				PipelineManifest::Get().Forget(DrawFamilyManifestTag(static_cast<Api::DrawFamily>(d)), DrawFamilyManifestIdentity(l.input->targets, *l.input->frontCCW));
 			l.dirty = true;
@@ -973,10 +973,9 @@ namespace SceneRenderer
 		return a_failure.compile.empty() ? "a source of its program is missing" : "its program does not compile (the compiler's messages are logged above)";
 	}
 
-	void DrawPipelines::Impl::RequireCompiled(const ProgramFailure& a_failure)
+	void DrawPipelines::Impl::FailProgram(const ProgramFailure& a_failure)
 	{
-		if (!a_failure.compile.empty())
-			::RenderGraph::Fatal("DCLF shaders", a_failure.compile);
+		::RenderGraph::Fatal("DCLF shaders", a_failure.compile.empty() ? ProgramFailureReason(a_failure) : std::string_view(a_failure.compile));
 	}
 
 	namespace
@@ -1061,7 +1060,7 @@ namespace SceneRenderer
 	{
 		auto& p = precompile;
 		auto& t = lane.families[a_family];
-		t.asked = t.requested = t.failed = t.programFailed = false;
+		t.asked = t.requested = t.failed = false;
 		p.familyStartupOnly[a_family] = false;
 		p.familyRecordedBits[a_family] = ~0u;
 		if (std::exchange(p.families[a_family], false))
@@ -1076,7 +1075,7 @@ namespace SceneRenderer
 	{
 		auto& p = precompile;
 		auto& r = lane.refraction;
-		r.asked = r.requested = r.failed = r.programFailed = false;
+		r.asked = r.requested = r.failed = false;
 		p.refractionStartupOnly = false;
 		if (std::exchange(p.refraction, false))
 			p.failed.fetch_add(1, std::memory_order_relaxed);

@@ -780,7 +780,6 @@ namespace SceneRenderer
 			StageBinary pulledDepthStage;
 			rhi::SubobjRaster pulledDepthRaster{};
 			DXGI_FORMAT depthFormat = DXGI_FORMAT_UNKNOWN;
-			// Null when the pulled stages would not build. That range then draws device-generated.
 			rhi::PipelinePtr pulledColour;
 			rhi::PipelinePtr pulledDecalDepth;
 			// The foliage visibility path's (FoliageVisibility.h): pulledDepth's variant that also writes IDs, and the compute pipelines. All
@@ -1058,7 +1057,6 @@ namespace SceneRenderer
 				bool asked = false;  // built from here on
 				bool requested = false;
 				bool failed = false;
-				bool programFailed = false;  // for good
 				org::services::PipelinePayload built;
 				std::shared_ptr<org::services::LivePipelineSlot> slot;
 				// Kept for the process, because a recording may still draw with them.
@@ -1076,7 +1074,6 @@ namespace SceneRenderer
 				bool asked = false;
 				bool requested = false;
 				bool failed = false;
-				bool programFailed = false;    // for good
 				std::uint32_t generation = 0;  // Reset starts a new one, so a build for earlier inputs is dropped
 				DXGI_FORMAT format = DXGI_FORMAT_UNKNOWN;
 				org::services::PipelinePayload built;
@@ -1088,7 +1085,7 @@ namespace SceneRenderer
 					std::atomic<std::uint32_t> requested{ 0 }, ready{ 0 }, failed{ 0 };
 				};
 				Counters counters;
-				/** @brief Retires the build, keeping it for the process, and keeps the program's verdict. */
+				/** @brief Retires the build, keeping it for the process. */
 				void Reset();
 			};
 			Refraction refraction;
@@ -1270,8 +1267,8 @@ namespace SceneRenderer
 		void ForgetStartupFamily(std::size_t a_family, std::string_view a_why);
 		void ForgetStartupRefraction(std::string_view a_why);
 		static std::string_view ProgramFailureReason(const ProgramFailure& a_failure);
-		/** @brief Ends the session when a stage of a program the scene needs did not compile, since nothing else draws what needs it. */
-		static void RequireCompiled(const ProgramFailure& a_failure);
+		/** @brief Ends the session: a program the scene needs cannot be made, and nothing else draws what needs it. */
+		[[noreturn]] static void FailProgram(const ProgramFailure& a_failure);
 		/** @brief Lane. A key's build succeeded: records its line if play asked for the expanded key while it was building. */
 		template <class Key, class Hash>
 		static void ListBuilt(ankerl::unordered_dense::map<Key, ManifestLine, Hash>& a_lines, const Key& a_key)
@@ -1606,9 +1603,9 @@ namespace SceneRenderer
 		static org::services::PipelinePayload BuildForwardOrDecal(const ProgramFamilySlot& a_slot, std::string_view a_keyName, rhi::Device a_device,
 			rhi::PipelineLayoutHandle a_layout, rhi::PipelineLayoutHandle a_zLayout, PipelineKey a_key, const ShaderPrograms::Program* a_program, TargetFormats a_targets,
 			EngineState a_state, bool a_frontCCW);
-		/** @brief A forward key's plain colour pipeline. If the pulled stages will not build it stays null and the key's other pipelines stand. */
 		/** @brief The foliage visibility path's pipelines of a key drawn as IDs. a_depth is its Z-prepass pipeline. Throws on failure. */
 		static void BuildFoliage(rhi::Device a_device, const ShaderPrograms::Program& a_program, const PipelineDesc& a_depth, const std::string& a_keyName, Built& a_built);
+		/** @brief a_colour in the Z-prepass layout with the pulled stages, for plain draws. Throws on failure, so the key draws nothing. */
 		static void BuildPulledColour(rhi::Device a_device, rhi::PipelineLayoutHandle a_zLayout, std::span<const std::byte> a_vertex, std::span<const std::byte> a_pixel,
 			const PipelineDesc& a_colour, std::string_view a_name, Built& a_built, rhi::PipelinePtr Built::* a_into = &Built::pulledColour);
 

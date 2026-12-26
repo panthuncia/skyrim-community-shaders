@@ -632,10 +632,10 @@ namespace SceneRenderer
 		// What failed for good is forgotten.
 		for (auto& t : l.families)
 			if (t.failed && !t.built)
-				t.failed = t.programFailed = t.requested = false;
+				t.failed = t.requested = false;
 		for (auto* r : { &l.refraction, &l.refractionLines })
 			if (r->failed && !r->built)
-				r->failed = r->programFailed = r->requested = false;
+				r->failed = r->requested = false;
 		if (main || shadow || forward)
 			logger::info("[DCLF] pipeline lane: the shader sources moved; {} main, {} shadow and {} forward keys waiting on a program or failed are requested again",
 				main, shadow, forward);

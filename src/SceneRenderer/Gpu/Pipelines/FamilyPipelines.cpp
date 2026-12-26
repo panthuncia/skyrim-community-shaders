@@ -124,11 +124,7 @@ namespace SceneRenderer
 		if (programFailed.failed) {
 			if (precompile.familyStartupOnly[f])
 				return ForgetStartupFamily(f, ProgramFailureReason(programFailed));
-			RequireCompiled(programFailed);
-			t.failed = t.programFailed = true;
-			t.counters.failed.fetch_add(1, std::memory_order_relaxed);
-			lane.dirty = true;
-			return;
+			FailProgram(programFailed);
 		}
 		// Colour blends as the engine's write mode the program names. Another mode is asked of the render thread once. If inexpressible,
 		// the family is not drawn.

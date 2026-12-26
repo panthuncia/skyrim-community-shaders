@@ -159,28 +159,12 @@ namespace SceneRenderer
 				a_plan.map.assign(kClassHeaderWords, 0u);
 				a_plan.map[0] = static_cast<std::uint32_t>(a_indirect.classOf.size());
 				a_plan.map.insert(a_plan.map.end(), a_indirect.classOf.begin(), a_indirect.classOf.end());
-				const bool deviceGenerated = DrawPipelines::Get().DeviceGenerated();
-				// Plain buckets for one range. All or nothing: if any set index with draws lacks a plain colour pipeline, there are none,
-				// or a frame would draw some draws twice or not at all.
-				const auto plan = [&](bool a_on, std::span<const std::uint32_t> a_sets, std::span<const std::uint32_t> a_groups, std::span<std::uint32_t> a_firsts,
+				// Plain buckets for one range. Every set index in a class has a plain colour pipeline, or its build would have failed.
+				const auto plan = [&](std::span<const std::uint32_t> a_sets, std::span<const std::uint32_t> a_groups, std::span<std::uint32_t> a_firsts,
 									  std::uint32_t a_halves, std::vector<SetClassPlan::PlainBucket>& a_buckets, std::uint32_t a_count) {
 					a_buckets.clear();
-					bool plain = a_on && std::ranges::any_of(a_sets, [](std::uint32_t a_capacity) { return a_capacity != 0; });
-					std::uint32_t missing = kNoBucket;
-					for (std::uint32_t set = 0; plain && set < a_sets.size(); ++set) {
-						plain = !a_sets[set] || (set < a_indirect.plainColour.size() && a_indirect.plainColour[set].valid());
-						if (!plain)
-							missing = set;
-					}
-					if (!plain) {
-						// Without device-generated commands this is a defect, because such a key should have failed its build.
-						// The range's draws are dropped.
-						static std::atomic<std::uint32_t> logged{ 0 };
-						if (missing != kNoBucket && !deviceGenerated && logged.fetch_add(1) < 4)
-							logger::error("[DCLF] plain buckets: set index {} has draws and no plain colour pipeline, and no device-generated commands draw it",
-								missing);
+					if (std::ranges::none_of(a_sets, [](std::uint32_t a_capacity) { return a_capacity != 0; }))
 						return;
-					}
 					std::vector<std::uint32_t> bucketOf(a_indirect.classOf.size(), kNoBucket);
 					for (std::uint32_t g = 0; g < a_firsts.size(); ++g)
 						for (std::uint32_t set = 0; set < a_sets.size(); ++set) {
@@ -201,48 +185,16 @@ namespace SceneRenderer
 				// The forward section has no buckets: the CPU pipeline's forward site draws the forward family.
 				std::array<std::uint32_t, 1> mainFirst{ 0u };
 				std::array<std::uint32_t, kTerrainGroups> terrainFirsts{ a_layout.sequenceDraws, a_layout.sequenceDraws + a_layout.terrainCapacity[0] };
-				plan(true, a_mainSets, {}, mainFirst, 1, a_plan.main, 2);
+				plan(a_mainSets, {}, mainFirst, 1, a_plan.main, 2);
 				// The buckets whose foliage compute passes light. The passes' tables have room for the first of them.
 				const std::size_t mainRows = a_plan.map.size() - 2 * a_plan.main.size();
 				for (std::size_t b = 0; b < std::min<std::size_t>(a_plan.main.size(), FoliageLayout::kBuckets); ++b)
 					if (LightsFoliage(a_indirect, a_plan.main[b].set))
 						a_plan.map[mainRows + 2 * b + 1] |= FoliageLayout::kMainBucketFoliage;
-				plan(true, a_terrainSets, a_terrainGroups, terrainFirsts, 1, a_plan.terrain, 3);
-				// Decal buckets take two decal sub-ranges per set index, after the classes' ones. All or nothing again, and groups with a
-				// depth prepass also need a plain depth pipeline.
+				plan(a_terrainSets, a_terrainGroups, terrainFirsts, 1, a_plan.terrain, 3);
+				// Decal buckets take two decal sub-ranges per set index, after the classes' ones.
 				a_plan.decals.clear();
-				std::array<bool, kDecalGroups> depthPrepass{};
-				for (const auto& range : Extensions::MainRanges().drawn)
-					if (range.slot < kDecalGroups && range.depthPrepass)
-						depthPrepass[range.slot] = true;
-				bool plainDecals = std::ranges::any_of(a_decalGroups, [](std::uint32_t a_group) { return a_group != 0; });
-				std::uint32_t declinedSet = kNoBucket;
-				const char* declined = "";
-				for (std::uint32_t set = 0; plainDecals && set < a_decalGroups.size(); ++set) {
-					const std::uint32_t group = a_decalGroups[set];
-					if (!group)
-						continue;
-					plainDecals = set < a_indirect.plainColour.size() && a_indirect.plainColour[set].valid();
-					if (!plainDecals)
-						declined = "no plain colour pipeline";
-					if (plainDecals && depthPrepass[group - 1]) {
-						plainDecals = set < a_indirect.plainDepth.size() && a_indirect.plainDepth[set].valid();
-						if (!plainDecals)
-							declined = "no plain depth pipeline for its group's depth prepass";
-					}
-					if (!plainDecals)
-						declinedSet = set;
-				}
-				static std::atomic<std::uint64_t> lastOutcome{ ~0ull };
-				const std::uint64_t outcome = plainDecals ? std::uint64_t(std::ranges::count_if(a_decalGroups, [](std::uint32_t a_group) { return a_group != 0; })) :
-				                                            (1ull << 32) | declinedSet;
-				if (lastOutcome.exchange(outcome, std::memory_order_relaxed) != outcome) {
-					if (plainDecals)
-						logger::info("[DCLF] decal buckets: {} decal set indices drawn plain", outcome);
-					else if (declinedSet != kNoBucket)
-						logger::info("[DCLF] decal buckets: none, decal set index {} (group {}) has {}", declinedSet, a_decalGroups[declinedSet], declined);
-				}
-				if (plainDecals) {
+				if (std::ranges::any_of(a_decalGroups, [](std::uint32_t a_group) { return a_group != 0; })) {
 					std::vector<std::uint32_t> bucketOf(a_indirect.classOf.size(), kNoBucket);
 					std::uint32_t ranges = decals;
 					// The engine draws a group's passes in ascending pass order, so a face's paint goes under its brows and beard.

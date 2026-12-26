@@ -256,9 +256,7 @@ namespace SceneRenderer
 		if (programFailed.failed) {
 			if (StartupOnly(a_key))
 				return ForgetStartupKey(a_key, ProgramFailureReason(programFailed));
-			RequireCompiled(programFailed);
-			// Its objects are not drawn until a shader reload makes its program again.
-			return fail();
+			FailProgram(programFailed);
 		}
 		if (!program) {
 			l.programWaiters[member ? ShaderPrograms::Get().FamilyProgramId(family, a_key) : ShaderPrograms::Get().LightingProgramId(a_key)].push_back(a_key);
@@ -826,27 +824,17 @@ namespace SceneRenderer
 	void DrawPipelines::Impl::BuildPulledColour(rhi::Device a_device, rhi::PipelineLayoutHandle a_zLayout, std::span<const std::byte> a_vertex,
 		std::span<const std::byte> a_pixel, const PipelineDesc& a_colour, std::string_view a_name, Built& a_built, rhi::PipelinePtr Built::* a_into)
 	{
-		static std::atomic<std::uint32_t> loggedFailures{ 0 };
-		try {
-			auto [vertex, pixel] = Parse<2>({ a_vertex, a_pixel });
-			CheckPulledBindings(vertex, false);
-			CheckPulledBindings(pixel, true, true);
-			PipelineDesc plain(a_zLayout, a_vertex, a_pixel, DXGI_FORMAT_UNKNOWN);
-			plain.depthFormat = a_colour.depthFormat;
-			plain.raster = a_colour.raster;
-			plain.depth = a_colour.depth;
-			plain.blend = a_colour.blend;
-			plain.targets = a_colour.targets;
-			plain.topology = a_colour.topology;
-			plain.Create(a_device, a_built.*a_into, fmt::format("{} pulled {}", a_name, a_into == &Built::pulledColour ? "color" : "depth"));
-		} catch (const std::exception& e) {
-			// Without device-generated commands plain draws are the only colour path, so the key fails and draws nothing.
-			if (!DrawPipelines::Get().impl->deviceGenerated)
-				throw std::runtime_error(fmt::format("no plain colour pipeline, and no device-generated commands to draw it: {}", e.what()));
-			a_built.*a_into = {};
-			if (loggedFailures.fetch_add(1) < 8)
-				logger::warn("[DCLF] {}: no plain colour pipeline (its forward draws stay device-generated): {}", a_name, e.what());
-		}
+		auto [vertex, pixel] = Parse<2>({ a_vertex, a_pixel });
+		CheckPulledBindings(vertex, false);
+		CheckPulledBindings(pixel, true, true);
+		PipelineDesc plain(a_zLayout, a_vertex, a_pixel, DXGI_FORMAT_UNKNOWN);
+		plain.depthFormat = a_colour.depthFormat;
+		plain.raster = a_colour.raster;
+		plain.depth = a_colour.depth;
+		plain.blend = a_colour.blend;
+		plain.targets = a_colour.targets;
+		plain.topology = a_colour.topology;
+		plain.Create(a_device, a_built.*a_into, fmt::format("{} pulled {}", a_name, a_into == &Built::pulledColour ? "color" : "depth"));
 	}
 
 	org::services::PipelinePayload DrawPipelines::Impl::BuildForwardOrDecal(const ProgramFamilySlot& a_slot, std::string_view a_keyName, rhi::Device a_device,
@@ -1143,8 +1131,9 @@ namespace SceneRenderer
 		auto fail = [&](std::string_view a_why) {
 			if (StartupOnly(a_key))
 				return ForgetStartupKey(a_key, a_why);
-			RequireCompiled(programFailed);
-			// Its objects are left out until a shader reload makes its programs again.
+			if (programFailed.failed)
+				FailProgram(programFailed);
+			// Its objects are left out until a shader reload asks again.
 			PipelineManifest::Get().Forget(manifestTag, manifestIdentity);
 			l.FailForGood(a_key);
 			l.dirty = true;

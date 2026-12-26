@@ -51,7 +51,7 @@ namespace SceneRenderer
 		std::vector<rhi::PipelineHandle> zFoliageIds, foliagePose, foliageLight;
 		rhi::PipelineLayoutHandle foliagePoseLayout{}, foliageLightLayout{};
 		bool foliageFrontCCW = false;  // the ID pipelines' front faces, which the lighting finds a pixel's side by
-		// By set index, a forward key's plain colour pipeline. Null when the pulled stages would not build.
+		// By set index, the plain colour pipeline. Null for a deferred family key.
 		std::vector<rhi::PipelineHandle> plainColour;
 		// By set index, the colour pipeline for the CPU pipeline's pushed colour draws.
 		std::vector<rhi::PipelineHandle> colour;

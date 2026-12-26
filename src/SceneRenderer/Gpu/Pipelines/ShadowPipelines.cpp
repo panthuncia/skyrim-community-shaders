@@ -155,12 +155,7 @@ namespace SceneRenderer
 		if (programFailed.failed) {
 			if (StartupOnly(a_key))
 				return ForgetStartupKey(a_key, ProgramFailureReason(programFailed));
-			RequireCompiled(programFailed);
-			// Its casters are not drawn in this key's views until a shader reload makes its program again.
-			s.FailForGood(a_key);
-			lane.dirty = true;
-			PipelineManifest::Get().Forget(std::string(kShadowPipelineTag), manifestIdentity);
-			return;
+			FailProgram(programFailed);
 		}
 		if (!program) {
 			s.programWaiters[programTechnique].push_back(a_key);
