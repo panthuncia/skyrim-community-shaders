@@ -80,7 +80,7 @@ namespace SceneRenderer::Draws
 	constexpr std::uint32_t kNoRecord = ~0u;
 	constexpr std::uint32_t kNoSkip = ~0u;
 	// BuildDrawsCS counter words. [0] is drawn, [1] culled, [2] tested. The rest are named below.
-	constexpr std::uint32_t kCountWords = 54;
+	constexpr std::uint32_t kCountWords = 53;
 	// Casters a shadow view dropped because it ran out of caster rows.
 	constexpr std::uint32_t kCountCasterRowsLostWord = 52;
 	/** @brief Zeros uploaded to reset the counters. */
@@ -123,14 +123,10 @@ namespace SceneRenderer::Draws
 	constexpr std::uint32_t kCountDeferredOccludedWord = 46;
 	constexpr std::uint32_t kCountDeferredDroppedWord = 47;
 	// Main phase 1's member stamp rejections: inputs under a fade root with no result for this frame, other inputs with none, and
-	// results whose test said not visible. Must match BuildDrawsCS.hlsl.
+	// results whose test said not visible. Word 51 is unused. Must match BuildDrawsCS.hlsl.
 	constexpr std::uint32_t kCountMemberStaleRootedWord = 48;
 	constexpr std::uint32_t kCountMemberStaleWord = 49;
 	constexpr std::uint32_t kCountMemberRejectedWord = 50;
-	// Main draws in their lean buckets.
-	constexpr std::uint32_t kCountLeanWord = 51;
-	// Main draws in their main buckets with the dry program.
-	constexpr std::uint32_t kCountDryWord = 53;
 	// Phase 2's dispatch reset value. Phase 1 adds one group per 64 retests.
 	inline constexpr std::uint32_t kRetestDispatchReset[4] = { 0, 1, 1, 0 };
 	// Byte offset of a count word the indirect draws read. Must match BuildDrawsCS.hlsl.
@@ -678,9 +674,6 @@ namespace SceneRenderer::Draws
 	};
 	static_assert(sizeof(GpuShadowVolume) == 240);
 
-	// The light spheres a frame's lean draws are tested against. A frame with more lights draws none lean.
-	constexpr std::uint32_t kLeanSpheres = 256;
-
 	/** @brief The main latch block's region per frame slot. */
 	struct MainLatchLayout
 	{
@@ -692,9 +685,7 @@ namespace SceneRenderer::Draws
 		std::uint32_t classes = 0, classMapWords = 0;
 		static constexpr std::uint32_t CascadeOffset() { return static_cast<std::uint32_t>(sizeof(BuildDrawsLatch)); }
 		std::uint32_t ShadowVolumeOffset() const { return CascadeOffset() + SunRegionBytes<GpuCascade>(cascades); }
-		// The colour commit's lean light spheres (LeanDraw in BuildDrawsCS.hlsl), which the volume header's words 1 and 2 describe.
-		std::uint32_t LeanSphereOffset() const { return ShadowVolumeOffset() + SunRegionBytes<GpuShadowVolume>(shadowVolumes); }
-		std::uint32_t BucketTableOffset() const { return LeanSphereOffset() + kLeanSpheres * 4 * static_cast<std::uint32_t>(sizeof(float)); }
+		std::uint32_t BucketTableOffset() const { return ShadowVolumeOffset() + SunRegionBytes<GpuShadowVolume>(shadowVolumes); }
 		std::uint32_t PhaseTwoBucketTableOffset() const { return BucketTableOffset() + buckets * 2 * static_cast<std::uint32_t>(sizeof(std::uint32_t)); }
 		std::uint32_t BucketMapOffset() const { return PhaseTwoBucketTableOffset() + buckets * 2 * static_cast<std::uint32_t>(sizeof(std::uint32_t)); }
 		// Same as the shadow latch, for the depth commit's pool update.

@@ -10,7 +10,6 @@
 #include "RenderGraph/Frame/FrameDriver.h"
 #include "RenderGraph/Native/Native.h"
 #include "SceneRenderer/Extensions/DeferredRanges.h"
-#include "SceneRenderer/Extensions/LightVolumes.h"
 #include "SceneRenderer/Extensions/MainRanges.h"
 #include "SceneRenderer/Extensions/RootStates.h"
 #include "SceneRenderer/Extensions/ShadowViews.h"
@@ -2137,7 +2136,6 @@ namespace SceneRenderer::Direct
 		if (!run)
 			return false;
 		run->refraction = a_refraction;
-		run->bindings.leanForward = Extensions::LeanForwardNow();
 		slot->refractionBegun = a_refraction;
 		DCLF_ZONE("CS.DCLF.Cpu.ForwardHandOff");
 		// The upload job may still run. The pool sorts the forward draws after their culls, and the recording waits for that.

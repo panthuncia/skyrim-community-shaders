@@ -121,8 +121,6 @@ namespace SceneRenderer::Direct
 			case RecordPass::Colour:
 				{
 					const auto& main = *bindings.main;
-					if (bindings.leanForward && index < main.plainLean.size() && main.plainLean[index].valid())
-						return main.plainLean[index];
 					return index < main.plainColour.size() ? main.plainColour[index] : rhi::PipelineHandle{};
 				}
 			case RecordPass::DecalDepth:

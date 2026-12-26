@@ -153,7 +153,6 @@ namespace SceneRenderer::Extensions
 			std::vector<FrameDataEntry> frameData;
 			// An empty name means none.
 			Api::LightVolumesContribution lightVolumes{};
-			Api::ViewMediumContribution viewMedium{};
 			Api::SunVolumeContribution sunVolume{};
 			Api::AncestorValueContribution ancestorValue{};
 			std::vector<Api::LatePoseContribution> latePoses;
@@ -694,15 +693,6 @@ namespace SceneRenderer::Extensions
 				if (!lists.lightVolumes.name.empty())
 					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} contributes light volumes {}, which {} has", feature, a_volumes.name, lists.lightVolumes.name));
 				lists.lightVolumes = a_volumes;
-			}
-
-			void RegisterViewMedium(const Api::ViewMediumContribution& a_medium) override
-			{
-				if (a_medium.name.empty() || !a_medium.on)
-					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} registered an incomplete view medium contribution", feature));
-				if (!lists.viewMedium.name.empty())
-					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} contributes view medium {}, which {} has", feature, a_medium.name, lists.viewMedium.name));
-				lists.viewMedium = a_medium;
 			}
 
 			void RegisterSunVolume(const Api::SunVolumeContribution& a_volume) override
@@ -1329,7 +1319,6 @@ namespace SceneRenderer::Extensions
 		BindClassifyInputNeeds(lists.classifyInputNeeds);
 		BindEngineChannelNeeds(lists.engineChannelNeeds);
 		ResolveLightVolumes(lists.lightVolumes);
-		ResolveViewMedium(lists.viewMedium);
 		ResolveSunVolume(lists.sunVolume);
 		ResolveAncestorValue(lists.ancestorValue);
 		ResolveLatePoses(lists.latePoses);

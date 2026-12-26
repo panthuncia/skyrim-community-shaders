@@ -908,18 +908,6 @@ void LightLimitFix::UpdateLights()
 
 	lightCount = std::min((uint)lightsData.size(), MAX_LIGHTS);
 
-	reach.spheres.clear();
-	reach.bounded = true;
-	for (std::uint32_t i = 0; i < lightCount; ++i) {
-		const auto& light = lightsData[i];
-		if (light.lightFlags.any(LightFlags::Lightning))
-			reach.bounded = false;
-		// The added part covers the rounding of the two positions and of invRadius.
-		reach.spheres.push_back({ light.positionWS.data.x + eyePositionCached.x, light.positionWS.data.y + eyePositionCached.y, light.positionWS.data.z + eyePositionCached.z,
-			light.radius * 1.001f + 1.0f });
-	}
-	reach.frame = globals::state->frameCount;
-
 	UpdateClusterParameters();
 	CullOnRenderGraph(lightsData);
 }

@@ -360,27 +360,15 @@ namespace SceneRenderer::Draws
 				// The main buckets use the same pulled vertex stage as the Z-prepass, so the EQUAL depth test holds.
 				if (a_passes.plainMain)
 					plainDraws([&](const auto& a_draw) {
-						const auto& plan = *frame.classPlan;
-						const auto drawBucket = [&](std::size_t a_index, const auto& a_bucket, rhi::PipelineHandle a_pipeline, std::uint32_t a_countWord) {
+						for (std::size_t b = 0; b < frame.classPlan->main.size(); ++b) {
+							const auto& bucket = frame.classPlan->main[b];
+							const auto pipeline = frame.indirect.plainColour[bucket.set];
 							if (labels) {
-								const auto name = PipelineCensus::Census().NameOf((std::uint64_t(a_pipeline.index) << 32) | a_pipeline.generation);
-								drawLabel(fmt::format("cs.dclf.colour.bucket {}: {}", a_index, name.empty() ? std::string("unnamed pipeline") : name));
+								const auto name = PipelineCensus::Census().NameOf((std::uint64_t(pipeline.index) << 32) | pipeline.generation);
+								drawLabel(fmt::format("cs.dclf.colour.bucket {}: {}", b, name.empty() ? std::string("unnamed pipeline") : name));
 							}
-							a_draw(a_bucket.first, a_pipeline, a_countWord, a_bucket.capacity);
+							a_draw(bucket.first, pipeline, frame.classPlan->MainCountWord(b), bucket.capacity);
 							endDrawLabel();
-						};
-						// A bucket's lean twin follows it, so the buckets keep their order. The twins are in the main buckets' order.
-						std::size_t lean = 0;
-						for (std::size_t b = 0; b < plan.main.size(); ++b) {
-							const auto& bucket = plan.main[b];
-							drawBucket(b, bucket, frame.indirect.plainColour[bucket.set], plan.MainCountWord(b));
-							// The dry twin draws the same sequences. One of the two counts is 0 in every frame.
-							if (plan.dryWords && bucket.set < frame.indirect.plainDry.size() && frame.indirect.plainDry[bucket.set].valid())
-								drawBucket(b, bucket, frame.indirect.plainDry[bucket.set], plan.DryCountWord(b));
-							if (lean < plan.lean.size() && plan.lean[lean].set == bucket.set) {
-								drawBucket(b, plan.lean[lean], frame.indirect.plainLean[bucket.set], plan.LeanCountWord(lean));
-								++lean;
-							}
 						}
 					});
 				endSubRange(drawPart);

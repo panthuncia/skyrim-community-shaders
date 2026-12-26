@@ -69,12 +69,6 @@ public:
 	/** @brief Whether the medium is made and published, so DCLF's frame textures read its ids. False before the first Prepass. */
 	bool MediumPublished() const;
 
-	/**
-	* @brief Render thread, after the frame's Prepass anchor. Whether the shaders' ViewAtmosphere::Enabled() holds for this frame's
-	* main view: the composite is on, and the frame's medium was committed with its parameters.
-	*/
-	bool MediumOnThisFrame() const;
-
 	/** @brief The composite's program builds again. Once it is built, the next revision registers the composite with it. */
 	void ClearShaderCache();
 	~ORGViewAtmosphere();

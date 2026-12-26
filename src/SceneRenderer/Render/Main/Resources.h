@@ -220,7 +220,7 @@ namespace SceneRenderer::Draws
 	{
 		std::vector<SetClassRanges> classes;
 		std::vector<std::uint32_t> table;  // [classes, kClassRanges, 0, 0], then kClassWords per class
-		// Header [set indices, forward, main, terrain, decal, deferred and lean bucket counts], then IndirectState::classOf. Then for each
+		// Header [set indices, forward, main, terrain and decal bucket counts, 0, 0, 0], then IndirectState::classOf. Then for each
 		// bucket kind present, each set index's bucket (kNoBucket for none) and each bucket's (first, capacity).
 		std::vector<std::uint32_t> map;
 		std::uint32_t decalRanges = 0;
@@ -251,17 +251,6 @@ namespace SceneRenderer::Draws
 		 * (header words 5 and 6) and their count words follow the decal buckets'. Empty without a deferred family's key.
 		 */
 		std::array<std::vector<DeferredCall>, kDeferredRanges> deferred;
-		/**
-		 * The main buckets' lean twins, in the main buckets' order: one per main set index with a lean pipeline, as large as its main
-		 * bucket. BuildDraws puts a draw in one of the two. Their map section and count words are the last.
-		 */
-		std::vector<PlainBucket> lean;
-		/**
-		 * The dry twins' count words, the last ones: one per main bucket, or none while no main key has a dry pipeline. A twin draws its
-		 * main bucket's own sequences, and BuildDraws counts a frame's draws in one of the two words. The map marks the buckets that have
-		 * one (kDryTwin).
-		 */
-		std::uint32_t dryWords = 0;
 		bool operator==(const SetClassPlan&) const = default;
 		std::uint32_t DeferredBuckets() const
 		{
@@ -270,14 +259,12 @@ namespace SceneRenderer::Draws
 				buckets += range.size();
 			return static_cast<std::uint32_t>(buckets);
 		}
-		// classCounts' words in order: per class and range, then main, terrain, decal, deferred and lean buckets, then the dry twins.
+		// classCounts' words in order: per class and range, then main, terrain, decal and deferred buckets.
 		std::uint32_t Words() const
 		{
 			return static_cast<std::uint32_t>(classes.size()) * kClassRanges + static_cast<std::uint32_t>(main.size() + terrain.size() + decals.size()) +
-			       DeferredBuckets() + static_cast<std::uint32_t>(lean.size()) + dryWords;
+			       DeferredBuckets();
 		}
-		std::uint32_t LeanCountWord(std::size_t a_bucket) const { return Words() - dryWords - static_cast<std::uint32_t>(lean.size() - a_bucket); }
-		std::uint32_t DryCountWord(std::size_t a_bucket) const { return Words() - dryWords + static_cast<std::uint32_t>(a_bucket); }
 		std::uint32_t DecalCountWord(std::size_t a_bucket) const
 		{
 			return static_cast<std::uint32_t>(classes.size()) * kClassRanges + static_cast<std::uint32_t>(main.size() + terrain.size() + a_bucket);
@@ -294,13 +281,7 @@ namespace SceneRenderer::Draws
 	void PlanSetClasses(const MainLayout& a_layout, const Lookups& a_lookups, const SceneTables& a_tables, const IndirectState& a_indirect, SetClassPlan& a_out);
 	/** @brief The deferred map header word of range a_range, which holds its bucket count. Must match BuildDrawsCS.hlsl. */
 	inline constexpr std::uint32_t DeferredMapHeaderWord(std::uint32_t a_range) { return 5 + a_range; }
-	/** @brief The map header word that holds the lean buckets' count. Must match BuildDrawsCS.hlsl. */
-	inline constexpr std::uint32_t kLeanMapHeaderWord = DeferredMapHeaderWord(kDeferredRanges);
-	static_assert(kLeanMapHeaderWord < kClassHeaderWords);
-	/** @brief In a lean bucket's capacity word: its draws' vertices can leave their bounds by more (BoundReach::Wide). Must match BuildDrawsCS.hlsl. */
-	inline constexpr std::uint32_t kLeanWideBound = 1u << 31;
-	/** @brief In a main bucket's capacity word: the bucket has a dry pipeline. Must match BuildDrawsCS.hlsl. */
-	inline constexpr std::uint32_t kDryTwin = 1u << 31;
+	static_assert(DeferredMapHeaderWord(kDeferredRanges - 1) < kClassHeaderWords);
 
 	/** @brief A main epoch's frame block sizes per stage and register, which its latched copies take. */
 	struct FrameBlockSizes

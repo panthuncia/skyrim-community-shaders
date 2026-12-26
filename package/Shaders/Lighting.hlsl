@@ -2411,11 +2411,7 @@ PS_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace)
 #	else
 	const bool inWorld = (Permutation::ExtraShaderDescriptor & Permutation::ExtraFlags::InWorld);
 #	endif
-#	if defined(DCLF_VIEW_MEDIUM)
-	const bool inReflection = false;
-#	else
 	const bool inReflection = Permutation::ExtraShaderDescriptor & Permutation::ExtraFlags::InReflection;
-#	endif
 
 	float nearFactor = smoothstep(4096.0 * 2.5, 0.0, viewPosition.z);
 
@@ -3963,14 +3959,10 @@ PS_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace)
 	// Interior Sun mapped windows: the sun reaches a receiver only through an open pane
 	// rasterized into the window entry map of its cascade.
 	float windowVisibility = 1.0;
-#	if defined(DCLF_DRY)
-	const bool hasWindowShadows = false;
-#	else
 	const bool hasWindowShadows = SharedData::InInterior && SharedData::HasDirectionalShadows && WindowShadow::AnyActive();
-#	endif
 	// Builds without window entry maps (WindowShadow.hlsli) leave the block out. DCLF's reads the sun record's fields one at a time:
 	// DXC's DXIL lowering crashes copying the whole record out of the latched DirectionalShadowLights array.
-#	if defined(WINDOW_SHADOW_RECEIVERS) && !defined(DCLF_DRY)
+#	if defined(WINDOW_SHADOW_RECEIVERS)
 	if (hasWindowShadows) {
 #		if defined(DCLF_BINDLESS)
 #			define WINDOW_SUN DirectionalShadowLights[0]
@@ -4350,8 +4342,7 @@ PS_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace)
 		transmissionColor += pointLightOutput.transmission;
 	}
 
-// Drawcall Limit Fix's lean build shades only draws that no light of the frame reaches, so it has no light loop.
-#		elif !defined(DCLF_LEAN)
+#		else
 
 	uint numClusteredLights = 0;
 	uint totalLightCount = LightLimitFix::NumStrictLights;
@@ -4901,12 +4892,7 @@ PS_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace)
 #		endif
 
 #		if defined(PHYSICAL_SKY) || defined(EXP_HEIGHT_FOG)
-#			if defined(DCLF_VIEW_MEDIUM)
-	const bool composeMedium = true;
-#			else
-	const bool composeMedium = SharedData::PostWaterComposite && inWorld && !inReflection;
-#			endif
-	if (composeMedium) {
+	if (SharedData::PostWaterComposite && inWorld && !inReflection) {
 		const ViewAtmosphere::Medium medium = ViewMedium::SampleViewMedium(input.WorldPosition.xyz, screenUV, SampColorSampler);
 		const bool additive = (Permutation::ExtraShaderDescriptor & Permutation::ExtraFlags::AdditiveLighting) != 0;
 		color.xyz = ColorManagement::SceneColor::ScaleAndAddLinear(color.xyz, medium.transmittance, additive ? 0.0.xxx : medium.luminance);
@@ -5036,7 +5022,7 @@ PS_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace)
 
 #	if !defined(DCLF_DEPTH_ONLY)
 
-#	if defined(LIGHT_LIMIT_FIX) && defined(LLFDEBUG) && !defined(DCLF_LEAN)
+#	if defined(LIGHT_LIMIT_FIX) && defined(LLFDEBUG)
 	if (SharedData::lightLimitFixSettings.EnableLightsVisualisation) {
 		if (SharedData::lightLimitFixSettings.LightsVisualisationMode == 0) {
 			psout.Diffuse.xyz = Color::TurboColormap(LightLimitFix::NumStrictLights >= 7.0);

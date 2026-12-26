@@ -147,8 +147,6 @@ namespace SceneRenderer::Direct
 		bool offsetDepth = false;
 		// The frame draws the deferred ranges' alternate programs (DeferredRangeContribution::alternate), for a water site's recording.
 		bool alternatePrograms = false;
-		// The frame's forward draws take their lean programs (Extensions::LeanForwardNow), for the forward site's recording.
-		bool leanForward = false;
 		// For each forward draw's sort key, as BuildDrawsCS's StageForwardKey makes it. Indexed by object.
 		std::span<const ForwardSortRow> sortRows;
 		std::array<float, 16> viewProj{};

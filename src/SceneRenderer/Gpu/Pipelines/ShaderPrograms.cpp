@@ -519,14 +519,6 @@ namespace SceneRenderer
 			// A colour stage of a pipeline that writes depth and may drop fragments keeps the late depth test (ShaderStageSpec::lateDepth).
 			if (a_pixel && !a_depthOnly && a_stage.lateDepth)
 				request.defines.push_back({ L"DCLF_LATE_DEPTH", L"1" });
-			if (a_pixel && a_pulled && !a_depthOnly) {
-				if (a_stage.lean == LeanStage::Unlit)
-					request.defines.push_back({ L"DCLF_LEAN", L"1" });
-				if (a_stage.lean == LeanStage::Unlit || a_stage.lean == LeanStage::Dry)
-					request.defines.push_back({ L"DCLF_DRY", L"1" });
-				if (a_stage.lean == LeanStage::ViewMedium)
-					request.defines.push_back({ L"DCLF_VIEW_MEDIUM", L"1" });
-			}
 			// The view set's own build of the pixel stage (ViewKeyRule::pixelDefine).
 			if (a_pixel && a_stage.pixelView)
 				request.defines.push_back({ Widen(Extensions::ViewEntryOf(Api::ViewSetAt(a_stage.pixelView - 1u)).pixelDefine), L"1" });
@@ -1573,13 +1565,6 @@ namespace SceneRenderer
 	void ShaderPrograms::RebuildLighting(const PipelineKey& a_key, const RE::BSShader& a_lighting, Rebuilt<Program> a_done)
 	{
 		CompileProgram<Program>(a_lighting, LightingStages(a_key), std::move(a_done));
-	}
-
-	void ShaderPrograms::CompileLean(const PipelineKey& a_key, LeanStage a_stage, const RE::BSShader& a_shader, Rebuilt<LeanProgram> a_done)
-	{
-		auto stage = KeyFamily(a_key.rasterFlags) == Api::ProgramFamily::Count ? LightingStages(a_key)[5] : FamilyStages(a_key)[5];
-		stage.lean = a_stage;
-		CompileProgram<LeanProgram, 1>(a_shader, { stage }, std::move(a_done));
 	}
 
 	void ShaderPrograms::RebuildFamily(Api::ProgramFamily, const PipelineKey& a_key, const RE::BSShader& a_shader, Rebuilt<Program> a_done)

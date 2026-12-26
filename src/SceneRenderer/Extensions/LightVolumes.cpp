@@ -3,12 +3,9 @@
 // Internal.h first, because volk must precede every Vulkan header in the translation unit.
 #include "SceneRenderer/Extensions/LightVolumes.h"
 #include "RenderGraph/Fatal.h"
-#include "RenderGraph/RenderGraphRuntime.h"
 #include "SceneRenderer/Render/Internal.h"
-#include "SceneRenderer/Settings/Switches.h"
 
 #include <algorithm>
-#include <atomic>
 #include <cstring>
 
 namespace SceneRenderer::Api
@@ -36,19 +33,6 @@ namespace SceneRenderer::Extensions
 	{
 		// Written only during InstallFeatures, before DCLF's threads exist. Read-only after.
 		LightVolumesEntry resolvedVolumes;
-		bool (*viewMediumOn)() = nullptr;
-		std::atomic<bool> leanEnabled{ true };
-
-		/** @brief CS_DCLF_LEAN, or its default: NVIDIA's cards. */
-		bool LeanSwitch()
-		{
-			static const bool wanted = [] {
-				constexpr std::uint32_t kNvidia = 0x10DE;
-				const auto& value = SwitchValue(Switch::Lean);
-				return value.empty() ? RenderGraphRuntime::VendorId() == kNvidia : value != "0";
-			}();
-			return wanted;
-		}
 	}
 
 	void ResolveLightVolumes(const Api::LightVolumesContribution& a_registered)
@@ -61,7 +45,7 @@ namespace SceneRenderer::Extensions
 		// A table needs both: whether it is read, and what fills it.
 		if (!a_registered.pointLightsActive != !a_registered.pointLights)
 			::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{}'s point lights need both pointLightsActive and pointLights", a_registered.name));
-		resolvedVolumes = { true, std::string(a_registered.name), a_registered.landscapeFlags, a_registered.sample, a_registered.leanSpheres, a_registered.dryFrame, a_registered.pointLightsActive, a_registered.pointLights };
+		resolvedVolumes = { true, std::string(a_registered.name), a_registered.landscapeFlags, a_registered.sample, a_registered.pointLightsActive, a_registered.pointLights };
 	}
 
 	const LightVolumesEntry& LightVolumes() { return resolvedVolumes; }
@@ -71,25 +55,6 @@ namespace SceneRenderer::Extensions
 		if (resolvedVolumes.sample)
 			resolvedVolumes.sample(a_sink);
 	}
-
-	void ResolveViewMedium(const Api::ViewMediumContribution& a_registered) { viewMediumOn = a_registered.on; }
-
-	bool LeanDrawsWanted() { return LeanSwitch() && resolvedVolumes.leanSpheres && resolvedVolumes.dryFrame && !PointLightsActive(); }
-
-	bool LeanForwardWanted() { return LeanSwitch() && viewMediumOn; }
-
-	bool LeanForwardNow() { return LeanForwardWanted() && leanEnabled.load(std::memory_order_relaxed) && viewMediumOn(); }
-
-	void EnableLeanDraws(bool a_on) { leanEnabled.store(a_on, std::memory_order_relaxed); }
-
-	std::optional<std::uint32_t> SampleLeanSpheres(Api::LightSphere* a_out, std::uint32_t a_capacity)
-	{
-		if (!LeanDrawsWanted() || !leanEnabled.load(std::memory_order_relaxed))
-			return std::nullopt;
-		return resolvedVolumes.leanSpheres(a_out, a_capacity);
-	}
-
-	bool DryFrame() { return LeanDrawsWanted() && leanEnabled.load(std::memory_order_relaxed) && resolvedVolumes.dryFrame(); }
 
 	bool PointLightsActive()
 	{

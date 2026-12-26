@@ -4,15 +4,10 @@
 #include "Features/DrawcallLimitFix/Features/LocalLights/LocalLights.h"
 #include "Features/DrawcallLimitFix/Features/LocalLights/LocalShadowLights.h"
 
-#include "Features/DrawcallLimitFix/Integrations/InteriorSun/WindowEntries.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
-#include "Features/LightLimitFix.h"
-#include "Features/WetnessEffects.h"
-#include "Globals.h"
 #include "SceneRenderer/Extensions/ClassifyInputs.h"
 #include "SceneRenderer/Extensions/LightVolumes.h"
 #include "SceneRenderer/Extensions/ShadowViews.h"
-#include "State.h"
 
 #include <cstring>
 
@@ -49,23 +44,6 @@ namespace DCLF::Features::LocalLights
 			}
 		}
 
-		// The wetness constants' rain as uploaded, and the window entry maps this frame drew: what the shaders read.
-		bool DryFrame() { return !(globals::features::wetnessEffects.uploadedRaining > 0.0f) && !Integrations::InteriorSun::WindowEntries::DrewThisFrame(); }
-
-		// A light's sphere is where its attenuation reaches zero, so past it the light loop skips the light.
-		std::optional<std::uint32_t> LeanSpheres(Api::LightSphere* a_out, std::uint32_t a_capacity)
-		{
-			const auto& lights = globals::features::lightLimitFix;
-			const auto& state = *globals::state;
-			if (lights.reach.frame != state.frameCount || !lights.reach.bounded || lights.lightsVisualisationDefine || lights.reach.spheres.size() > a_capacity || !DryFrame())
-				return std::nullopt;
-			for (std::size_t i = 0; i < lights.reach.spheres.size(); ++i) {
-				const auto& sphere = lights.reach.spheres[i];
-				a_out[i] = { { sphere.x, sphere.y, sphere.z }, sphere.w };
-			}
-			return static_cast<std::uint32_t>(lights.reach.spheres.size());
-		}
-
 		void Install(Api::InstallContext& a_context)
 		{
 			RegisterLightContexts(a_context);
@@ -74,8 +52,6 @@ namespace DCLF::Features::LocalLights
 			a_context.RegisterLightVolumes({ .name = "local shadow lights",
 				.landscapeFlags = kLandscapeFlags,
 				.sample = &Sample,
-				.leanSpheres = &LeanSpheres,
-				.dryFrame = &DryFrame,
 				.pointLightsActive = &PointLightsActive,
 				.pointLights = &LocalShadowLights::SamplePointLights });
 		}

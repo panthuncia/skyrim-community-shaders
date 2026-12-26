@@ -203,24 +203,6 @@ namespace SceneRenderer
 		const std::uint32_t technique = (a_passDescriptor >> 24) & 0x3f;
 		return technique == 9 || technique == 13 || technique == 15 || technique == 18;
 	}
-	/** @brief How far a Lighting draw's vertices can leave its object's bound, which the light test of the lean draws goes by. */
-	enum class BoundReach
-	{
-		Near,     // by a tree's leaf sway at most, a few units
-		Wide,     // by the turn of a tree's branches in the wind, or the drop of LOD land under the loaded cells
-		Unknown,  // an actor's pose, or the tree wind of an object LOD shape
-	};
-	inline constexpr BoundReach BoundReachOf(std::uint32_t a_passDescriptor)
-	{
-		constexpr std::uint32_t kVertexColours = 1u << 0, kSkinned = 1u << 1;
-		const std::uint32_t technique = (a_passDescriptor >> 24) & 0x3f;
-		if (a_passDescriptor & kSkinned)
-			return technique == 12 ? BoundReach::Wide : BoundReach::Unknown;
-		if (technique == 9 || technique == 18)
-			return BoundReach::Wide;
-		// Only shapes with vertex colours are compiled with the tree wind.
-		return (technique == 13 || technique == 15) && (a_passDescriptor & kVertexColours) ? BoundReach::Unknown : BoundReach::Near;
-	}
 	constexpr std::array<std::string_view, 20> kLightingTechniqueNames{ "none", "envmap", "glowmap", "parallax", "facegen",
 		"facegenRGBTint", "hair", "parallaxOcc", "MTLand", "LODLand", "snow", "multilayerParallax", "treeAnim", "LODObjects",
 		"multiIndexSparkle", "LODObjectHD", "eye", "cloud", "LODLandNoise", "MTLandLODBlend" };

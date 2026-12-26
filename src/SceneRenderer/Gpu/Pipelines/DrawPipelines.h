@@ -276,8 +276,6 @@ namespace SceneRenderer
 	inline constexpr std::uint32_t kColorVariant = 0;
 	inline constexpr std::uint32_t kDepthVariant = 1;
 	inline constexpr std::uint32_t kVariantCount = 2;
-	/** @brief A key's lean pipelines: the unlit or medium one, then the dry one (LeanStage). */
-	inline constexpr std::uint32_t kLeanTwins = 2;
 	/**
 	 * @brief A main pipeline's state class in the high bits and its index in that class's execution sets in the low bits.
 	 * Pipelines in one execution set must share fixed-function state (VUID-vkUpdateIndirectExecutionSetPipelineEXT-None-11040).

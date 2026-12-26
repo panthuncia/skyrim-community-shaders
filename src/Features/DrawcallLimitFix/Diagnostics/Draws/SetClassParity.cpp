@@ -241,9 +241,6 @@ namespace DCLF::Diagnostics
 			};
 			if (const auto* plan = a_readback.plan.get()) {
 				checkBuckets("main", plan->main, [&](std::size_t a_b) { return plan->MainCountWord(a_b); }, 1, otherDraws);
-				if (plan->dryWords)
-					checkBuckets("dry", plan->main, [&](std::size_t a_b) { return plan->DryCountWord(a_b); }, 1, otherDraws);
-				checkBuckets("lean", plan->lean, [&](std::size_t a_b) { return plan->LeanCountWord(a_b); }, 1, otherDraws);
 				checkBuckets("terrain", plan->terrain, [&](std::size_t a_b) { return plan->TerrainCountWord(a_b); }, 1, otherDraws);
 				checkBuckets("decal", plan->decals, [&](std::size_t a_b) { return plan->DecalCountWord(a_b); }, 2, decalDraws);
 			}
