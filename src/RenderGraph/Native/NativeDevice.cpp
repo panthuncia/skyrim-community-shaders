@@ -523,14 +523,14 @@ namespace RenderGraph::Engine::Native
 				std::lock_guard guard(g_device->presentLock);
 				g_device->frameLatency = a_frames ? a_frames : 3;
 				(void)g_device->SetSwapchainLatency();
-				logger::info("[ORG native] the engine set the frame latency to {}", g_device->frameLatency);
+				logger::info("[ORG native] the engine set the frame latency to {}", g_device->frameLatency.load());
 				return S_OK;
 			}
 			HRESULT STDMETHODCALLTYPE GetMaximumFrameLatency(UINT* a_frames) override
 			{
 				if (!a_frames)
 					return E_POINTER;
-				*a_frames = g_device ? g_device->frameLatency : 3;
+				*a_frames = g_device ? g_device->frameLatency.load() : 3;
 				return S_OK;
 			}
 
@@ -659,7 +659,8 @@ namespace RenderGraph::Engine::Native
 		// The presenter owns the swap chain from here.
 		if (!state->MakePresenter(std::move(swapchain), state->width, state->height, state->bufferCount))
 			Fail("the native swap chain", "the present's timeline could not be made");
-		(void)ConfigureSwapchain(state->presenter->Swapchain().Get(), { .hdr = false, .maximumFrameLatency = state->frameLatency });
+		if (!state->SetSwapchainLatency())
+			logger::error("[ORG native] the swap chain refused its frame latency");
 		state->PublishPresentation(0, false);
 		state->framePresentation = state->adoptedPresentation;
 		g_device = state;

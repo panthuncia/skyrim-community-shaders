@@ -335,24 +335,4 @@ namespace RenderGraph::Engine
 		return runtime.error.empty();
 #endif
 	}
-
-	bool ConfigureSwapchain(rhi::Swapchain& a_swapchain, const D3D12PresentOptions& a_options)
-	{
-		bool ok = true;
-		const auto wanted = a_options.hdr ? rhi::SwapchainColorSpace::Hdr10St2084 : rhi::SwapchainColorSpace::SrgbNonlinear;
-		if (a_options.hdr && !a_swapchain.IsColorSpaceSupported(wanted)) {
-			logger::warn("[ORG] HDR is on, but the display path does not take HDR10 (ST.2084, Rec. 2020). Presenting SDR.");
-			ok = false;
-		} else if (a_swapchain.SetColorSpace(wanted) != rhi::Result::Ok) {
-			logger::error("[ORG] The swap chain refused the {} colour space", a_options.hdr ? "HDR10" : "SDR");
-			ok = false;
-		}
-		if (a_options.maximumFrameLatency && a_swapchain.SetMaximumFrameLatency(a_options.maximumFrameLatency) != rhi::Result::Ok) {
-			logger::error("[ORG] The swap chain refused a frame latency of {}", a_options.maximumFrameLatency);
-			ok = false;
-		}
-		logger::info("[ORG] {} swap chain: {}, frame latency {}{}", Backend::Name(Backend::Active()), a_options.hdr && ok ? "HDR10" : "SDR",
-			a_options.maximumFrameLatency, a_swapchain.FrameLatencyWaitableObject() ? " (waitable object)" : "");
-		return ok;
-	}
 }

@@ -321,7 +321,7 @@ namespace RenderGraph::Engine::Native
 	namespace detail
 	{
 		/**
-		 * @brief Upload buffers for context writes (UpdateSubresource), as records, kept and reused like TextureUploadPool's: each
+		 * @brief Upload buffers for context writes (UpdateSubresource), as records, kept and reused: each
 		 * new one is a driver allocation and each drop a driver free. Sizes round up to a power of two; idle ones past a budget are
 		 * freed. A record's size is the size asked for; its buffer may be larger.
 		 */

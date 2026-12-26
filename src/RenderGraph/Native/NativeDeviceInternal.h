@@ -520,8 +520,9 @@ namespace RenderGraph::Engine::Native
 			std::atomic<uint64_t> resizesAsked = 0;
 			// The last of them the submission thread made.
 			std::atomic<uint64_t> resizesDone = 0;
-			uint32_t frameLatency = 2;
-			// What GetBuffer answers: the startup version's handle, then kFRAMEBUFFER's field once the set adopted the slot.
+			std::atomic<uint32_t> frameLatency = 2;  // the engine sets it; the render thread paces on it
+			// What GetBuffer answers: the startup version's handle, then kFRAMEBUFFER's field once the set adopted the slot. The render
+			// thread's to write.
 			winrt::com_ptr<ID3D11Texture2D> backBuffer;
 
 			/**
@@ -758,7 +759,7 @@ namespace RenderGraph::Engine::Native
 			/** @brief Whether nothing more is shown: the device is lost, or the window closed. */
 			bool Lost() const { return !presenter || presenter->Lost(); }
 
-			/** @brief The slot's current version as a present copies it. Empty when it has no readable description. Under presentLock. */
+			/** @brief The slot's current version as a present copies it. Empty when it has no readable description. The slot's owner. */
 			PresentSource CurrentSource() const;
 
 			/**

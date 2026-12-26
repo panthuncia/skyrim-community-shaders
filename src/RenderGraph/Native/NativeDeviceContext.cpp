@@ -1376,6 +1376,14 @@ namespace RenderGraph::Engine::Native
 			a_list.Barriers({ { &barrier, 1 }, {}, {} });
 		}
 
+		/** @brief Logs the first write that got no CPU memory: its contents are missing from what the GPU reads. */
+		void NoMemory(const char* a_operation, const NativeResource& a_record)
+		{
+			static std::atomic_flag logged;
+			if (!logged.test_and_set())
+				logger::error("[ORG native] {} on \"{}\" ({} bytes) got no CPU memory, so its contents are lost (logged once)", a_operation, a_record.name, a_record.size);
+		}
+
 		HRESULT ContextMap(ID3D11Resource* a_resource, UINT a_subresource, D3D11_MAP a_type, UINT a_flags, D3D11_MAPPED_SUBRESOURCE* a_out)
 		{
 			if (!a_out)
@@ -1419,8 +1427,10 @@ namespace RenderGraph::Engine::Native
 				data = MapForLife(*record);
 			else
 				cpu->resource->Map(&data);
-			if (!data)
+			if (!data) {
+				NoMemory("Map", *record);
 				return E_FAIL;
+			}
 			if (cpu->kind == NativeResource::Kind::Staging) {
 				const auto& entry = cpu->layout[a_subresource];
 				a_out->pData = static_cast<std::byte*>(data) + entry.offset;
@@ -1458,6 +1468,14 @@ namespace RenderGraph::Engine::Native
 			if (!a_data)
 				return;
 			const auto record = Resolve(a_resource);
+			const auto map = [&](NativeResource* a_side) {
+				void* data = nullptr;
+				if (a_side)
+					a_side->resource->Map(&data);
+				if (!data)
+					NoMemory("UpdateSubresource", *record);
+				return static_cast<std::byte*>(data);
+			};
 			if (!record) {
 				static std::atomic_flag logged;
 				Unknown(logged, "UpdateSubresource", a_resource);
@@ -1479,20 +1497,15 @@ namespace RenderGraph::Engine::Native
 				// Write directly when the GPU is done with the buffer, else through an upload buffer in the context's order.
 				if (record->hostVisible && !record->readback && g_device->immediate.Done(record->lastUse.load(std::memory_order_acquire)) &&
 					WaitGraphReaders(*record, false) == S_OK) {
-					void* data = nullptr;
-					record->resource->Map(&data);
-					if (data) {
-						std::memcpy(static_cast<std::byte*>(data) + from, a_data, size);
+					if (auto* const data = map(record.get())) {
+						std::memcpy(data + from, a_data, size);
 						record->resource->Unmap(from, size);
 					}
 					return;
 				}
 				NoteRaw("UpdateSubresource (buffer)", *record);
 				auto upload = g_device->MakeUpload(size);
-				if (!upload)
-					return;
-				void* data = nullptr;
-				upload->resource->Map(&data);
+				auto* const data = map(upload.get());
 				if (!data)
 					return;
 				std::memcpy(data, a_data, size);
@@ -1529,15 +1542,14 @@ namespace RenderGraph::Engine::Native
 				if (!g_device->immediate.Wait(record->lastUse.load(std::memory_order_acquire)))
 					return;
 				UnpackStagingIfNewer(*record);
-				void* data = nullptr;
-				record->resource->Map(&data);
+				auto* const data = map(record.get());
 				if (!data)
 					return;
 				const auto& entry = record->layout[a_subresource];
 				const uint32_t block = shape.BlockSize();
 				for (uint32_t z = 0; z < extent.depth; ++z)
 					for (uint32_t row = 0; row < rows; ++row)
-						std::memcpy(static_cast<std::byte*>(data) + entry.offset + uint64_t(at.z + z) * entry.depthPitch + uint64_t(at.y / block + row) * entry.rowPitch +
+						std::memcpy(data + entry.offset + uint64_t(at.z + z) * entry.depthPitch + uint64_t(at.y / block + row) * entry.rowPitch +
 										uint64_t(at.x / block) * shape.blockBytes,
 							static_cast<const std::byte*>(a_data) + size_t(z) * a_depthPitch + size_t(row) * a_rowPitch, rowBytes);
 				record->resource->Unmap(0, record->size);
@@ -1550,13 +1562,9 @@ namespace RenderGraph::Engine::Native
 				const uint32_t depthPitch = (width * 4u + 255u) & ~255u, stencilPitch = (width + 255u) & ~255u;
 				const uint64_t stencilOffset = (uint64_t(depthPitch) * height + 511) & ~uint64_t(511);
 				auto planes = g_device->MakeUpload(stencilOffset + uint64_t(stencilPitch) * height);
-				if (!planes)
+				auto* const base = map(planes.get());
+				if (!base)
 					return;
-				void* mapped = nullptr;
-				planes->resource->Map(&mapped);
-				if (!mapped)
-					return;
-				auto* base = static_cast<std::byte*>(mapped);
 				// Packing only reads the D3D11 texels, so the cast is safe.
 				RepackDepthStencil(false, texel, DepthPlaneFloat(*record), const_cast<std::byte*>(static_cast<const std::byte*>(a_data)), a_rowPitch, base, depthPitch,
 					base + stencilOffset, stencilPitch, width, height);
@@ -1583,13 +1591,10 @@ namespace RenderGraph::Engine::Native
 				return;
 			}
 			auto upload = g_device->MakeUpload(uint64_t(rowPitch) * rows * extent.depth);
-			if (!upload)
-				return;
-			void* data = nullptr;
-			upload->resource->Map(&data);
+			auto* const data = map(upload.get());
 			if (!data)
 				return;
-			writeRows(static_cast<std::byte*>(data));
+			writeRows(data);
 			upload->resource->Unmap(0, upload->size);
 			bool routed = false;
 			const std::array uses{ CopySource(*upload, {}), CopyDest(*record, SubresourceOf(*record, a_subresource)) };
