@@ -964,8 +964,6 @@ namespace SceneRenderer
 		c.moversDue = s.moversDue.exchange(0);
 		c.roots = s.roots.exchange(0);
 		c.rootsDue = s.rootsDue.exchange(0);
-		c.moveKeys = s.moveKeys.exchange(0);
-		c.moveNodes = s.moveNodes.exchange(0);
 		c.npcSettlesSkipped = s.npcSettlesSkipped.exchange(0);
 		c.tableWaits = s.chain.TakeTableWaits();
 		c.stillRows = s.stillRows.exchange(0);

@@ -43,7 +43,6 @@
     "src/SceneRenderer/EngineAccess/Capture/SceneTracker.cpp": 4,
     "src/SceneRenderer/EngineAccess/LiveReads.cpp": 1,
     "src/SceneRenderer/EngineAccess/Walkers.h": 1,
-    "src/SceneRenderer/Gpu/FrameValueMoves.h": 1,
     "src/SceneRenderer/Gpu/FrameValues.cpp": 1,
     "src/SceneRenderer/Gpu/PlacementRows/BillboardRow.cpp": 2,
     "src/SceneRenderer/Gpu/ScenePublish.cpp": 1,

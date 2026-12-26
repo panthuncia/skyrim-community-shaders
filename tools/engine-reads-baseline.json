@@ -62,7 +62,6 @@
   "src/Features/ExtendedMaterials/TerrainVTBake.cpp": 1,
   "src/Features/VolumetricLighting/ORGVolumetricLighting.cpp": 9,
   "src/HangWatchdog.cpp": 1,
-  "src/PoseWatch.cpp": 4,
   "src/Presets/PresetActivation.h": 1,
   "src/RenderGraph/Frame/PostChain.cpp": 14,
   "src/RenderGraph/Native/RenderScene.cpp": 55,

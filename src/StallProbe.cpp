@@ -2,7 +2,6 @@
 
 #if !defined(CS_RELEASE_PROFILE)
 
-#include "PoseWatch.h"
 #include "RenderGraph/Native/Native.h"
 #include "Utils/CameraAngles.h"
 #include "Utils/Switches.h"
@@ -18,7 +17,6 @@
 #include <filesystem>
 #include <fstream>
 #include <limits>
-#include <map>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -200,8 +198,6 @@ namespace StallProbe
 			std::array<std::uint32_t, kWatched> watchedRows{};
 			std::array<std::atomic<std::uint64_t>, kWatched> watchedBlock{};
 			std::array<std::int64_t, kWatched> watchedSeenNs{};  // the watched geometry's last sample, steady ns
-			// Every palette block of the player's skins, by offset: rows and the last sample, steady ns. Under watchMutex.
-			std::map<std::uint32_t, std::pair<std::uint32_t, std::int64_t>> playerBlocks;
 			// The player's and the watched NPC's skin HDT-SMP moved (OnPhysicsSkin), keys; under watchMutex.
 			std::array<const void*, 2> physicsSkin{};
 			// The watched texture transform's draws (OnTextureWatch), in upload order.
@@ -679,7 +675,6 @@ namespace StallProbe
 		if (s.updateCount < kUpdateRecords)
 			s.updates[s.updateCount++] = std::move(record);
 		OnLookHop(LookHop::UpdateEnd, 0.0f);
-		PoseWatch::Sample(PoseWatch::Point::UpdateEnd);
 	}
 
 	void Mark(const std::string& a_name)
@@ -782,7 +777,6 @@ namespace StallProbe
 		chain.rotation = a_rotation;
 		chain.id.store(a_snapshot, std::memory_order_release);
 		OnLookHop(LookHop::Capture, Heading(a_rotation.entry), 0.0f, a_snapshot);
-		PoseWatch::Sample(PoseWatch::Point::Capture);
 	}
 
 	void OnPublish(std::int64_t a_publishedNs) noexcept
@@ -852,8 +846,6 @@ namespace StallProbe
 			return;
 		{
 			std::scoped_lock lock(s.watchMutex);
-			if (row == WatchedRow::Player)
-				s.playerBlocks[a_boneOffset] = { a_boneRows, SteadyNs() };
 			const std::size_t who = row == WatchedRow::Player ? 0 : 1;
 			if (a_geometry && a_geometry == s.physicsSkin[who]) {
 				const auto physics = static_cast<std::size_t>(who ? WatchedRow::NpcPhysics : WatchedRow::PlayerPhysics);
@@ -898,25 +890,6 @@ namespace StallProbe
 		// About half an hour at 144 renders a second.
 		if (s.textures.size() < (1u << 18))
 			s.textures.push_back(a_watch);
-	}
-
-	std::vector<std::pair<std::uint32_t, std::uint32_t>> PlayerBlocks() noexcept
-	{
-		std::vector<std::pair<std::uint32_t, std::uint32_t>> out;
-		if (!On())
-			return out;
-		auto& s = *g_state;
-		const auto now = SteadyNs();
-		std::scoped_lock lock(s.watchMutex);
-		for (auto it = s.playerBlocks.begin(); it != s.playerBlocks.end();) {
-			if (now - it->second.second > 1'000'000'000) {
-				it = s.playerBlocks.erase(it);
-				continue;
-			}
-			out.emplace_back(it->first, it->second.first);
-			++it;
-		}
-		return out;
 	}
 
 	std::pair<std::uint32_t, std::uint32_t> WatchedBlock(WatchedRow a_row) noexcept

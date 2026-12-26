@@ -131,7 +131,6 @@ namespace Testing
 			{ .name = "CS_ORG_VK_RESOURCE_HEAP", .key = "org.vk_resource_heap", .type = Int, .defaultValue = "0" },
 			{ .name = "CS_PAGE_HEAP_READS", .key = "cs.page_heap_reads" },
 			{ .name = "CS_PHYSSKY_CLOUDMAPS_REPEAT", .key = "cs.physsky_cloudmaps_repeat", .type = Int, .defaultValue = "0" },
-			{ .name = "CS_POSE_WATCH", .key = "cs.pose_watch", .type = Bool, .defaultValue = "0" },
 			{ .name = "CS_REFERENCES_MAP_LOCK", .key = "cs.references_map_lock" },
 			{ .name = "CS_REFLEX_REPORT", .type = Bool, .defaultValue = "0" },
 			{ .name = "CS_SIDE_TEXTURES", .key = "cs.side_textures", .type = Bool, .defaultValue = "1" },
