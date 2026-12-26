@@ -490,7 +490,7 @@ namespace FrameAnchors
 	const SegmentNames* NamesOf(std::uint32_t a_segment);
 
 	/** @brief Setup's build point. Builds the graphs waiting clients need before the first frame. Returns whether all joined.
-	*  After the first world frame builds go to the build manager, and this returns false. */
+	*  After the first present builds go to the build manager, and this returns false. */
 	bool BuildPending(std::string_view a_caller);
 
 	/** @brief Before the first frame, asks for the UI stage's recording for every slot. Nothing waits; each slot switches it in once recorded. */

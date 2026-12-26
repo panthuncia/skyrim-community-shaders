@@ -47,7 +47,7 @@ namespace RenderGraph
 		/** @brief Inside the frame's adoption point (Frame::Driver::OnBegin), on the render owner: makes every request Ask kept. */
 		void IssueAdoptionRequests();
 
-		/** @brief Owner thread. Whether the first world frame has ended. From then on every graph build is staged. */
+		/** @brief Owner thread. Whether the first frame was presented. From then on every graph build is staged. */
 		bool Steady();
 
 		/** @brief Inside an extension's build, defers a_attached to the graph's attach and a_failed to its failure. Neither runs if it is dropped.

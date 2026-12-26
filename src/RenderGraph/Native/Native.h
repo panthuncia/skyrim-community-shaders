@@ -231,6 +231,9 @@ namespace RenderGraph::Engine::Native
 	/** @brief The adapter LUID as one 64-bit pattern, or 0. */
 	std::uint64_t AdapterLuid();
 
+	/** @brief The adapter's Direct3D driver version, four 16-bit parts from the highest down, or 0. */
+	std::uint64_t AdapterDriverVersion();
+
 	/** @brief The game's window, or null before the native device exists. */
 	HWND Window();
 

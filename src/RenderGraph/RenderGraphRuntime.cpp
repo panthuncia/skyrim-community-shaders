@@ -61,10 +61,11 @@ namespace
 		describedDevice = std::move(a_description);
 	}
 
-	/** @brief A Vulkan driver version as its vendor packs it: NVIDIA 10.8.8.6, the others Vulkan's packing. */
+	/** @brief A Vulkan driver version as its vendor packs it on Windows: NVIDIA 10.8.8.6, Intel 18.14, the others Vulkan's packing. */
 	std::string VulkanDriverText(std::uint32_t a_vendor, std::uint32_t a_driver)
 	{
 		return a_vendor == 0x10DE ? fmt::format("{}.{:02}", a_driver >> 22, (a_driver >> 14) & 0xFF) :
+		       a_vendor == 0x8086 ? fmt::format("{}.{}", a_driver >> 14, a_driver & 0x3FFF) :
 		                            fmt::format("{}.{}.{}", VK_API_VERSION_MAJOR(a_driver), VK_API_VERSION_MINOR(a_driver), VK_API_VERSION_PATCH(a_driver));
 	}
 
@@ -196,6 +197,9 @@ void RenderGraphRuntime::DescribeDevice(std::unique_ptr<Impl>& state)
 			description.name = adapter.name;
 			description.vendorId = adapter.vendorId;
 			description.deviceId = adapter.deviceId;
+			const std::uint64_t driver = RenderGraph::Engine::Native::AdapterDriverVersion();
+			description.driverVersion = driver;
+			description.driver = fmt::format("{}.{}.{}.{}", driver >> 48, (driver >> 32) & 0xFFFF, (driver >> 16) & 0xFFFF, driver & 0xFFFF);
 			description.dedicatedVideoMemory = adapter.dedicatedVideoMemory;
 			SetDescribedDevice(std::move(description));
 			logger::info("[RenderGraph] D3D12 device: {} (vendor {:#06x}, device {:#06x})", adapter.name, adapter.vendorId, adapter.deviceId);

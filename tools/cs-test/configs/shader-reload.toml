@@ -23,4 +23,4 @@ timeout_s = 420
 reach = "world-ready"
 shots = ["before", "after-all", "after-file"]
 no_log = ["frame tap error", "fatal: frame revision:", "shader reload: every graph asked for", "graph failed to prepare", "shader-reload wait",
-	"graph built on the render thread after the first world frame"]
+	"graph built on the render thread after the first present"]

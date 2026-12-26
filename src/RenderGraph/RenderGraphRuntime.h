@@ -184,7 +184,7 @@ public:
 	/** @brief Owner thread. Whether a requested rebuild leaves frames without the graph until built. Staged CS stages never do. */
 	bool RebuildRequestedUnstaged() const;
 
-	/** @brief Owner thread, at setup. Builds every requested graph now before the first world frame, else acts as a build point. */
+	/** @brief Owner thread, at setup. Builds every requested graph now before the first present, else acts as a build point. */
 	bool BuildSetupGraphs(std::string_view a_caller);
 
 	/** @brief The render thread's ExecuteEpoch time since startup, split three ways. A feature diffs it across its own call. */
@@ -351,7 +351,7 @@ public:
 		std::string backend;  // "vulkan (native)", "d3d12 (native)"; empty without the graph
 		std::string name;
 		std::uint32_t vendorId = 0, deviceId = 0;
-		std::uint32_t driverVersion = 0;  // as the API reports it
+		std::uint64_t driverVersion = 0;  // as the API reports it: Vulkan's 32 bits, or the four 16-bit parts of D3D12's
 		std::string driver;               // the driver version, decoded
 		std::uint32_t apiVersion = 0;
 		float timestampPeriodNs = 0.0f;          // Vulkan's limit: nanoseconds per timestamp tick
