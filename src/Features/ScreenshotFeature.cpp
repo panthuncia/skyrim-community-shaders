@@ -8,17 +8,15 @@
 
 #include <PCH.h>
 
-#include "Features/DrawcallLimitFix.h"
 #include "Features/HDRDisplay.h"
 #include "Features/HDRDisplay/ORGHDRDisplay.h"
 #include "Features/Screenshot/Avif.h"
+#include "Features/Screenshot/BurstTaker.h"
 #include "Features/Screenshot/ORGScreenshot.h"
-#include "Features/Upscaling.h"
 #include "Globals.h"
 #include "I18n/I18n.h"
 #include "Menu.h"
 #include "EnginePorts/Targets/EngineTargetSet.h"
-#include "Snapshot/FrameCamera.h"
 #include "Snapshot/Publication.h"
 #include "State.h"
 #include "Utils/Clipboard.h"
@@ -299,6 +297,22 @@ namespace
 		src.engineTarget = static_cast<std::int32_t>(RE::RENDER_TARGETS::kFRAMEBUFFER);
 		src.importName = "screenshot.framebuffer";
 		return src;
+	}
+
+	/** @brief A selected source's size and format. False, logged, when there is none. */
+	bool DescribeSource(const CaptureSource& a_source, D3D11_TEXTURE2D_DESC& a_desc)
+	{
+		logger::debug("Capturing from {}", a_source.description);
+		const auto* cleanDesc = a_source.graphCleanScene ? ORGScreenshot::Get().CleanSceneDesc() : nullptr;
+		if (cleanDesc) {
+			a_desc = *cleanDesc;
+		} else if (a_source.texture) {
+			a_source.texture->GetDesc(&a_desc);
+		} else {
+			logger::error("Failed to acquire screenshot source texture ({}).", a_source.description);
+			return false;
+		}
+		return true;
 	}
 
 	ORGScreenshot::Source OrgSource(const CaptureSource& a_source)
@@ -845,36 +859,15 @@ bool ScreenshotFeature::HasFreshCleanScene() const
 
 void ScreenshotFeature::ProcessCaptureRequest()
 {
-	// The Present's time, once a Present (a frame may pass here twice).
-	if (const auto present = globals::state->frameCount; present != lastTimedPresent) {
-		lastTimedPresent = present;
-		presentMs[presentsTimed++ % presentMs.size()] = ScreenshotBurst::NowMs();
-	}
 	// A deferred or waiting capture keeps the path it was requested with.
 	if (!captureDeferred && !captureWaiting) {
 		captureOutputPath.clear();
 		captureKeep.reset();
 		captureEngineTarget = -1;
 		std::lock_guard lock(requestedPathsMutex);
-		// A burst takes the Presents from here until it has its frames. Later requests wait behind it.
-		if (!activeBurst && !requestedPaths.empty() && requestedPaths.front().burst) {
-			activeBurst = std::move(requestedPaths.front().burst);
-			requestedPaths.pop();
-		}
-#if !defined(CS_RELEASE_PROFILE)
-		// A watch never ends, so a burst behind it would wait (and hold the steps that wait for it) until the game exits: it is dropped.
-		const bool watching = activeBurst && activeBurst->watch;
-		while (watching && !requestedPaths.empty() && requestedPaths.front().burst) {
-			logger::error("[TEST] burst {}: dropped, a flicker watch holds the Presents for good", requestedPaths.front().burst->directory.filename().string());
-			requestedPaths.pop();
-			scriptedInFlight.fetch_sub(1, std::memory_order_acq_rel);
-		}
-#else
-		constexpr bool watching = false;
-#endif
-		// A request waits for a frame that renders the snapshot it names. Under a watch it takes its Present from the watch (a shot step,
-		// the sun trace's mask shots), which skips that one.
-		if ((!activeBurst || watching) && !requestedPaths.empty() && !requestedPaths.front().burst &&
+		// A request waits for a frame that renders the snapshot it names.
+		if (!requestedPaths.empty() &&
+			!ScreenshotBurst::Taker::HoldsQueue(*this) &&
 			Snapshot::CurrentId() >= requestedPaths.front().minSnapshot) {
 			captureOutputPath = std::move(requestedPaths.front().path);
 			captureKeep = std::move(requestedPaths.front().keep);
@@ -883,10 +876,7 @@ void ScreenshotFeature::ProcessCaptureRequest()
 			captureRequested = true;
 		}
 	}
-#if !defined(CS_RELEASE_PROFILE)
-	if (activeBurst)
-		StepBurst();
-#endif
+	ScreenshotBurst::Taker::Step(*this);
 	if (captureRequested.exchange(false)) {
 		// Hotkeys and the button are handled after the UI draws, so the pre-UI snapshot needs a one-frame wait.
 		// Scripted captures (RequestCapture) keep the frame they were asked for.
@@ -905,19 +895,7 @@ void ScreenshotFeature::ProcessCaptureRequest()
 			}
 			if (captureWaiting)
 				captureRequested = true;
-#if !defined(CS_RELEASE_PROFILE)
-			// A scripted shot names the snapshot its frame rendered (cs-test's cadence comparison reads it).
-			if (!captureWaiting && !captureOutputPath.empty()) {
-				// The eye the frame drew with, to compare with the player's place the shot step logged, and in native what DCLF still withholds.
-				const auto& camera = Snapshot::FrameCamera::Main();
-				const auto& eye = camera.GetCameraPosAdjust();
-				const auto& view = camera.GetCameraView();
-				logger::info("[TEST] shot {} rendered snapshot {} (render frame {}), eye {:.0f} {:.0f} {:.0f}, view rows ({:.2f} {:.2f} {:.2f}) ({:.2f} {:.2f} {:.2f}) ({:.2f} {:.2f} {:.2f}){}",
-					captureOutputPath.stem().string(), Snapshot::CurrentId(), Snapshot::Render().frame, eye.x, eye.y, eye.z, view._11, view._12, view._13, view._21,
-					view._22, view._23, view._31, view._32, view._33,
-					Snapshot::FrameCamera::Owned() ? "; " + DrawcallLimitFix::DescribeLoadHold() + "; " + DrawcallLimitFix::AuditFrameRows() : std::string());
-			}
-#endif
+			ScreenshotBurst::Taker::LogShot(*this);
 		}
 	}
 	// The render graph's readbacks: finished ones go to the screenshot lane.
@@ -949,12 +927,8 @@ void ScreenshotFeature::ProcessScreenshot(PendingScreenshot& a_screenshot)
 		}
 	} comScope{ com };
 	auto& screenshot = a_screenshot;
-#if !defined(CS_RELEASE_PROFILE)
-	if (screenshot.burst) {
-		ProcessBurstEntry(screenshot);
+	if (ScreenshotBurst::Taker::Process(*this, screenshot))
 		return;
-	}
-#endif
 
 	// A render-graph readback (ORGScreenshot): its crop into the image here, off the render thread.
 	if (!screenshot.readback.data.empty()) {
@@ -1050,7 +1024,7 @@ void ScreenshotFeature::ShowInGameNotification(std::string message)
 void ScreenshotFeature::Capture()
 {
 	std::string why;
-	if (CaptureInto(nullptr, &why) || captureWaiting || captureOutputPath.empty())
+	if (TakeCapture(why) || captureWaiting || captureOutputPath.empty())
 		return;
 	// The test runner's exit waits for every scripted capture, so a lost one is counted off.
 	logger::error("[TEST] shot {} was lost ({}); it has no file", captureOutputPath.filename().string(), why);
@@ -1058,117 +1032,65 @@ void ScreenshotFeature::Capture()
 		scriptedInFlight.fetch_sub(1, std::memory_order_acq_rel);
 }
 
-bool ScreenshotFeature::CaptureInto(const std::shared_ptr<ScreenshotBurst::Burst>& a_burst, std::string* a_why)
+bool ScreenshotFeature::Prepare(PendingScreenshot& a_screenshot, const D3D11_TEXTURE2D_DESC& a_source, const std::filesystem::path& a_outputPath, std::string& a_why)
 {
-	const auto fail = [&](std::string a_reason) {
-		if (a_why)
-			*a_why = std::move(a_reason);
-		return false;
-	};
-
-	winrt::com_ptr<ID3D11Texture2D> sourceTextureKeepAlive;
-	const auto src = SelectCaptureSource(sourceTextureKeepAlive, /*forCapture=*/true, a_burst ? a_burst->engineTarget : captureEngineTarget);
-	logger::debug("Capturing from {}", src.description);
-
-	const auto* cleanDesc = src.graphCleanScene ? ORGScreenshot::Get().CleanSceneDesc() : nullptr;
-	if (!src.texture && !cleanDesc) {
-		logger::error("Failed to acquire screenshot source texture ({}).", src.description);
-		return fail("no source");
-	}
-	// A burst keeps the source of its first frame: a frame from another (with or without the HUD) is skipped. A watch follows the
-	// source and starts its window again.
-	if (a_burst && a_burst->source != src.description) {
-		if (!a_burst->watch)
-			return fail(fmt::format("source {}", src.description));
-		logger::info("[TEST] flicker watch {}: source {} (was {})", a_burst->directory.filename().string(), src.description, a_burst->source);
-		a_burst->source = src.description;
-		++a_burst->sourceChanges;
-	}
-	D3D11_TEXTURE2D_DESC srcDesc{};
-	if (cleanDesc)
-		srcDesc = *cleanDesc;
-	else
-		src.texture->GetDesc(&srcDesc);
-
-	uint32_t copyX = 0;
-	uint32_t copyY = 0;
-	uint32_t copyW = srcDesc.Width;
-	uint32_t copyH = srcDesc.Height;
-
+	a_screenshot.width = a_source.Width;
+	a_screenshot.height = a_source.Height;
+	// The whole source is copied, and the screenshot lane crops it.
 	if (applyCropToScreenshot) {
-		auto region = subrect.GetPixelRegion(srcDesc.Width, srcDesc.Height);
-		copyX = region.x;
-		copyY = region.y;
-		copyW = region.w;
-		copyH = region.h;
+		const auto region = subrect.GetPixelRegion(a_source.Width, a_source.Height);
+		a_screenshot.cropX = region.x;
+		a_screenshot.cropY = region.y;
+		a_screenshot.width = region.w;
+		a_screenshot.height = region.h;
 	}
 
 	// Match SelectCaptureSource: only the flat HDR back-buffer path uses HDR encoding.
 	// Do not key off DXGI format alone — kFRAMEBUFFER can be float/HDR-sized in SDR mode.
 	const bool flatHdrCapture = IsFlatHdrScreenshotCapture();
-	if (flatHdrCapture && !IsHdrCaptureFormat(srcDesc.Format)) {
-		logger::error("Unsupported HDR screenshot format: {}", static_cast<uint32_t>(srcDesc.Format));
-		return fail("unsupported HDR format");
+	if (flatHdrCapture && !IsHdrCaptureFormat(a_source.Format)) {
+		logger::error("Unsupported HDR screenshot format: {}", static_cast<uint32_t>(a_source.Format));
+		a_why = "unsupported HDR format";
+		return false;
 	}
-	const bool saveAsHdrPng = flatHdrCapture && !hdrUseAvif;
-	const bool saveAsHdrAvif = flatHdrCapture && hdrUseAvif;
-	const bool saveAsSdrPng = !flatHdrCapture && sdrUsePng;
+	a_screenshot.format = a_source.Format;
+	a_screenshot.saveAsHdrPng = flatHdrCapture && !hdrUseAvif;
+	a_screenshot.saveAsHdrAvif = flatHdrCapture && hdrUseAvif;
+	a_screenshot.saveAsSdrPng = !flatHdrCapture && sdrUsePng;
+	a_screenshot.hdrPngBitDepth = static_cast<int>(hdrPngBitDepth);
+	a_screenshot.fixDiscordHdr = fixDiscordHdr;
 
-	const char* extension = saveAsHdrAvif ? ".avif" : (saveAsHdrPng || saveAsSdrPng ? ".png" : ".bmp");
-	const auto outputPath = a_burst                   ? a_burst->directory / fmt::format("f{:03}{}", a_burst->asked, extension) :
-	                        captureOutputPath.empty() ? BuildScreenshotPath(screenshotPath, extension) :
-	                                                    std::filesystem::path(captureOutputPath).replace_extension(extension);
-	PendingScreenshot screenshot;
-	screenshot.format = srcDesc.Format;
-	screenshot.width = copyW;
-	screenshot.height = copyH;
-	screenshot.saveAsHdrPng = saveAsHdrPng;
-	screenshot.saveAsHdrAvif = saveAsHdrAvif;
-	screenshot.saveAsSdrPng = saveAsSdrPng;
-	screenshot.hdrPngBitDepth = static_cast<int>(hdrPngBitDepth);
-	screenshot.fixDiscordHdr = fixDiscordHdr;
-	screenshot.outputPath = outputPath;
-	screenshot.copyToClipboard = copyToClipboard && captureOutputPath.empty() && !a_burst;
-	screenshot.notify = captureOutputPath.empty() && !a_burst;
-	screenshot.keep = a_burst ? nullptr : captureKeep;
-	screenshot.cubeFace = src.cubeFace;
-	if (a_burst) {
-		const auto& render = Snapshot::Render();
-		screenshot.burst = a_burst;
-		screenshot.burstFrame.index = a_burst->asked;
-		screenshot.burstFrame.timeMs = ScreenshotBurst::NowMs() - a_burst->startMs;
-		screenshot.burstFrame.sourceChanges = a_burst->sourceChanges;
-		if (a_burst->watch) {
-			const auto& camera = Snapshot::FrameCamera::Main();
-			const auto& eye = camera.GetCameraPosAdjust();
-			const auto& view = camera.GetCameraView();
-			screenshot.burstFrame.camera = { eye.x, eye.y, eye.z, view._11, view._12, view._13, view._21, view._22, view._23, view._31, view._32, view._33 };
-		}
-		// The render graph's commit sets the frame it copied, which may be a later one.
-		screenshot.burstFrame.frame = { .present = globals::state->frameCount,
-			.renderFrame = render.frame,
-			.snapshot = Snapshot::CurrentId(),
-			.rendersOfSnapshot = render.rendersOfSnapshot,
-			.repeat = render.repeat };
+	const char* extension = a_screenshot.saveAsHdrAvif ? ".avif" : (a_screenshot.saveAsHdrPng || a_screenshot.saveAsSdrPng ? ".png" : ".bmp");
+	a_screenshot.outputPath = a_outputPath.empty() ? BuildScreenshotPath(screenshotPath, extension) :
+	                                                 std::filesystem::path(a_outputPath).replace_extension(extension);
+	a_screenshot.copyToClipboard = copyToClipboard && a_outputPath.empty();
+	a_screenshot.notify = a_outputPath.empty();
+	return true;
+}
+
+bool ScreenshotFeature::TakeCapture(std::string& a_why)
+{
+	winrt::com_ptr<ID3D11Texture2D> sourceTextureKeepAlive;
+	const auto src = SelectCaptureSource(sourceTextureKeepAlive, /*forCapture=*/true, captureEngineTarget);
+	D3D11_TEXTURE2D_DESC srcDesc{};
+	if (!DescribeSource(src, srcDesc)) {
+		a_why = "no source";
+		return false;
 	}
-
-	// The whole source is copied, and the screenshot lane crops it.
-	screenshot.cropX = copyX;
-	screenshot.cropY = copyY;
-	auto shared = std::make_shared<PendingScreenshot>(std::move(screenshot));
+	auto shared = std::make_shared<PendingScreenshot>();
+	if (!Prepare(*shared, srcDesc, captureOutputPath, a_why))
+		return false;
+	shared->keep = captureKeep;
+	shared->cubeFace = src.cubeFace;
 	auto onPixels = [this, shared](ORGScreenshot::Pixels&& a_pixels) {
-		// A lost capture: a burst gives its frame up by itself; a scripted capture is done, with no file.
+		// A lost capture: a scripted one is done, with no file.
 		if (a_pixels.data.empty()) {
-			if (!shared->burst && !shared->notify) {
+			if (!shared->notify) {
 				logger::error("[TEST] shot {} was lost on the render graph; it has no file", shared->outputPath.filename().string());
 				if (scriptedInFlight.load(std::memory_order_acquire) != 0)
 					scriptedInFlight.fetch_sub(1, std::memory_order_acq_rel);
 			}
 			return;
-		}
-		if (shared->burst) {
-			shared->burstFrame.frame = a_pixels.frame;
-			++shared->burst->handed;
 		}
 		shared->readback = std::move(a_pixels);
 		try {
@@ -1177,19 +1099,19 @@ bool ScreenshotFeature::CaptureInto(const std::shared_ptr<ScreenshotBurst::Burst
 			logger::error("Screenshot failed: could not hand off to the screenshot lane: {}", e.what());
 		}
 	};
-	const auto taken = ORGScreenshot::Get().Capture(OrgSource(src), std::move(onPixels), a_burst != nullptr);
+	const auto taken = ORGScreenshot::Get().Capture(OrgSource(src), std::move(onPixels));
 	if (taken == ORGScreenshot::Taken::Yes) {
 		logger::debug("Screenshot copied on the render graph from {}", src.description);
 		return true;
 	}
-	if (a_burst)
-		return fail("render graph busy");
 	if (taken == ORGScreenshot::Taken::Busy) {
 		captureWaiting = true;
-		return fail("render graph busy");
+		a_why = "render graph busy";
+		return false;
 	}
 	logger::error("Screenshot failed: the render graph cannot copy {}.", src.description);
-	return fail("the render graph cannot copy its source");
+	a_why = "the render graph cannot copy its source";
+	return false;
 }
 
 void ScreenshotFeature::RequestCapture(std::filesystem::path a_outputPath, std::uint64_t a_minSnapshot, std::int32_t a_engineTarget, std::shared_ptr<const void> a_keep)
@@ -1199,189 +1121,6 @@ void ScreenshotFeature::RequestCapture(std::filesystem::path a_outputPath, std::
 	scriptedInFlight.fetch_add(1, std::memory_order_acq_rel);
 }
 
-#if !defined(CS_RELEASE_PROFILE)
-void ScreenshotFeature::RequestBurst(std::filesystem::path a_directory, std::uint32_t a_count, bool a_png, std::uint64_t a_minSnapshot, std::int32_t a_engineTarget)
-{
-	auto burst = std::make_shared<ScreenshotBurst::Burst>();
-	burst->directory = std::move(a_directory);
-	burst->engineTarget = a_engineTarget;
-	burst->count = a_count;
-	burst->png = a_png;
-	burst->minSnapshot = a_minSnapshot;
-	std::lock_guard lock(requestedPathsMutex);
-	requestedPaths.push({ .path = burst->directory, .minSnapshot = a_minSnapshot, .burst = std::move(burst) });
-	scriptedInFlight.fetch_add(1, std::memory_order_acq_rel);
-}
-
-void ScreenshotFeature::RequestWatch(std::filesystem::path a_directory, float a_threshold, bool a_record, std::uint64_t a_minSnapshot)
-{
-	auto burst = std::make_shared<ScreenshotBurst::Burst>();
-	burst->directory = std::move(a_directory);
-	burst->png = false;
-	burst->watch = true;
-	burst->minSnapshot = a_minSnapshot;
-	burst->watchState.threshold = a_threshold;
-	burst->watchState.record = a_record;
-	std::lock_guard lock(requestedPathsMutex);
-	requestedPaths.push({ .path = burst->directory, .minSnapshot = a_minSnapshot, .burst = std::move(burst) });
-}
-
-void ScreenshotFeature::StepBurst()
-{
-	auto& burst = *activeBurst;
-	const std::uint32_t present = globals::state->frameCount;
-	if (burst.lastPresent == present)
-		return;
-	burst.lastPresent = present;
-	// A frame whose present a load hold keeps back is never on screen, so a burst does not take it (Hooks.cpp's frameEnd).
-	if (DrawcallLimitFix::PresentsHeld() && !globals::features::upscaling.IsFrameGenerationActive())
-		return;
-	// Every capture asked (a frame skipped for each that could not be taken, at most as many as the count): once each is handed to
-	// the lane, the lane writes the files after them. A capture the render graph lost is given up after 600 frames.
-	if (!burst.watch && (burst.asked == burst.count || burst.attempts >= 2 * burst.count)) {
-		if (burst.handed < burst.asked && ++burst.idle < 600)
-			return;
-		if (burst.handed < burst.asked)
-			logger::warn("[TEST] burst {}: {} of {} captures were never read back", burst.directory.filename().string(), burst.asked - burst.handed, burst.asked);
-		PendingScreenshot end;
-		end.burst = std::exchange(activeBurst, nullptr);
-		end.burstEnd = true;
-		try {
-			EnqueueScreenshot(std::move(end));
-		} catch (const std::exception& e) {
-			logger::error("[TEST] burst: could not hand off to the screenshot lane: {}", e.what());
-			scriptedInFlight.fetch_sub(1, std::memory_order_acq_rel);
-		}
-		return;
-	}
-	if (!burst.started) {
-		if (Snapshot::CurrentId() < burst.minSnapshot)
-			return;
-		winrt::com_ptr<ID3D11Texture2D> holder;
-		const auto src = SelectCaptureSource(holder, /*forCapture=*/true, burst.engineTarget);
-		// The render graph's ring must be built before the first capture, or the first frames would be skipped.
-		if (ORGScreenshot::Get().IsActive()) {
-			ORGScreenshot::Get().SetRing(ScreenshotBurst::kRing);
-			if (!ORGScreenshot::Get().Ready(OrgSource(src))) {
-				++burst.waited;
-				return;
-			}
-		}
-		burst.started = true;
-		burst.source = src.description;
-		burst.startMs = ScreenshotBurst::NowMs();
-		// The median frame time of the Presents before this one.
-		std::vector<double> intervals;
-		const auto timed = std::min<std::uint32_t>(presentsTimed, static_cast<std::uint32_t>(presentMs.size()));
-		for (std::uint32_t i = 1; i < timed; ++i)
-			intervals.push_back(presentMs[(presentsTimed - i) % presentMs.size()] - presentMs[(presentsTimed - i - 1) % presentMs.size()]);
-		if (!intervals.empty()) {
-			std::ranges::nth_element(intervals, intervals.begin() + intervals.size() / 2);
-			burst.preFrameMs = intervals[intervals.size() / 2];
-		}
-		if (burst.watch) {
-			logger::info("[TEST] flicker watch {}: every frame from Present {} (snapshot {}, render frame {}) until the game exits, source {}, threshold {:.1f}, {:.2f} ms a frame before",
-				burst.directory.filename().string(), present, Snapshot::CurrentId(), Snapshot::Render().frame, burst.source, burst.watchState.threshold, burst.preFrameMs);
-		} else {
-			logger::info("[TEST] burst {}: {} frames from Present {} (snapshot {}, render frame {}), source {}, {:.2f} ms a frame before, {} frames waited for the readback ring",
-				burst.directory.filename().string(), burst.count, present, Snapshot::CurrentId(), Snapshot::Render().frame, burst.source, burst.preFrameMs, burst.waited);
-		}
-	}
-	++burst.attempts;
-	std::string why;
-	if (burst.watch && captureRequested.load()) {
-		// A single capture takes this Present (ProcessCaptureRequest).
-		++burst.skippedTotal;
-		if (burst.skipped.size() < 1000)
-			burst.skipped.push_back({ present, "a shot took this Present" });
-		return;
-	}
-	if (CaptureInto(activeBurst, &why)) {
-		++burst.asked;
-	} else {
-		++burst.skippedTotal;
-		// A watch lists its first skips only; it runs for as long as the game does.
-		if (!burst.watch || burst.skipped.size() < 1000)
-			burst.skipped.push_back({ present, std::move(why) });
-	}
-}
-
-void ScreenshotFeature::ProcessBurstEntry(PendingScreenshot& a_screenshot)
-{
-	auto& burst = *a_screenshot.burst;
-	if (a_screenshot.burstEnd) {
-		try {
-			ScreenshotBurst::Write(burst);
-		} catch (const std::exception& e) {
-			logger::error("[TEST] burst {}: its files could not be written: {}", burst.directory.filename().string(), e.what());
-		}
-		scriptedInFlight.fetch_sub(1, std::memory_order_acq_rel);
-		return;
-	}
-	if (burst.watch) {
-		ProcessWatchFrame(a_screenshot);
-		return;
-	}
-	auto frame = std::move(a_screenshot.burstFrame);
-	bool ok = true;
-	if (!a_screenshot.readback.data.empty()) {
-		ok = ORGScreenshot::Crop(a_screenshot.readback, a_screenshot.cropX, a_screenshot.cropY, a_screenshot.width, a_screenshot.height, a_screenshot.format,
-			a_screenshot.image);
-		a_screenshot.readback = {};
-	}
-	if (ok) {
-		DirectX::ScratchImage converted;
-		if (const auto* image = PrepareSdrImage(a_screenshot.image, converted))
-			frame.grid = ScreenshotBurst::Grid(*image);
-		if (burst.png) {
-			Util::FileHelpers::EnsureDirectoryExists(a_screenshot.outputPath.parent_path());
-			if (!SaveScreenshotToDisk(a_screenshot.image, a_screenshot.outputPath, a_screenshot.format, a_screenshot.hdrPngBitDepth, a_screenshot.saveAsHdrPng,
-					a_screenshot.saveAsHdrAvif, a_screenshot.saveAsSdrPng))
-				logger::error("[TEST] burst {}: frame {} could not be saved", burst.directory.filename().string(), frame.index);
-		}
-	}
-	if (frame.grid.empty())
-		logger::error("[TEST] burst {}: frame {} has no grid (format {})", burst.directory.filename().string(), frame.index, static_cast<int>(a_screenshot.format));
-	std::scoped_lock lock(burst.mutex);
-	burst.width = a_screenshot.width;
-	burst.height = a_screenshot.height;
-	burst.frames.push_back(std::move(frame));
-}
-
-void ScreenshotFeature::ProcessWatchFrame(PendingScreenshot& a_screenshot)
-{
-	auto& burst = *a_screenshot.burst;
-	ScreenshotBurst::WatchFrame entry;
-	entry.frame = std::move(a_screenshot.burstFrame);
-	if (!a_screenshot.readback.data.empty()) {
-		const bool cropped = ORGScreenshot::Crop(a_screenshot.readback, a_screenshot.cropX, a_screenshot.cropY, a_screenshot.width, a_screenshot.height,
-			a_screenshot.format, a_screenshot.image);
-		a_screenshot.readback = {};
-		if (!cropped)
-			return;
-	}
-	{
-		DirectX::ScratchImage converted;
-		if (const auto* image = PrepareSdrImage(a_screenshot.image, converted))
-			entry.frame.grid = ScreenshotBurst::Grid(*image);
-	}
-	if (entry.frame.grid.empty())
-		return;
-	entry.image = std::make_shared<DirectX::ScratchImage>(std::move(a_screenshot.image));
-	burst.width = a_screenshot.width;
-	burst.height = a_screenshot.height;
-	const auto event = ScreenshotBurst::Observe(burst, std::move(entry));
-	if (!event)
-		return;
-	if (event->save) {
-		for (std::size_t i = 0; i < event->window.size(); ++i) {
-			const auto path = ScreenshotBurst::EventPng(burst, *event, i);
-			Util::FileHelpers::EnsureDirectoryExists(path.parent_path());
-			if (!SaveSdrScreenshot(*burst.watchState.window[event->window[i]].image, path, true))
-				logger::error("[TEST] flicker watch {}: {} could not be saved", burst.directory.filename().string(), path.filename().string());
-		}
-	}
-	ScreenshotBurst::RecordEvent(burst, *event);
-}
-#endif
 #undef I18N_KEY_PREFIX
+
+#include "Features/Screenshot/BurstTaker.inl"

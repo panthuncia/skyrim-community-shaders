@@ -191,7 +191,6 @@ namespace Simulation::Physics
 		void MaybeArmWatch();
 
 		void Dump(std::string_view a_why);
-		bool LogBodies(const std::string& a_label, std::string& a_error);
 
 		void AtTickFront();
 		void AtTickEnd();

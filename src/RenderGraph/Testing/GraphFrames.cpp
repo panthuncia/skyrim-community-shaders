@@ -6,28 +6,26 @@
 #	include "Snapshot/Publication.h"
 #	include "Testing/Testing.h"
 
-#	include <atomic>
 #	include <map>
 #	include <mutex>
 #	include <string>
 
 namespace RenderGraph::TestSupport::GraphFrames
 {
-	/** @brief One client's counts. A frame counts once, however many taps it ran. The render owner writes; the report reads. */
-	struct Counts
-	{
-		std::atomic<std::uint64_t> graph{ 0 };
-		std::atomic<std::uint64_t> firstGraphFrame{ 0 };
-		std::atomic<std::uint64_t> firstGraphSnapshot{ 0 };  // the snapshot the first graph frame rendered
-		std::atomic<std::uint64_t> lastGraphFrame{ UINT64_MAX };
-	};
-
 	namespace
 	{
+		/** @brief One client's counts. A frame counts once, however many taps it ran. */
+		struct Counts
+		{
+			std::uint64_t graph = 0;
+			std::uint64_t firstGraphFrame = 0;
+			std::uint64_t firstGraphSnapshot = 0;  // the snapshot the first graph frame rendered
+			std::uint64_t lastGraphFrame = 0;
+		};
+
 		struct GraphFrameTable
 		{
 			std::mutex mutex;
-			// Map nodes never move, so the pointers CountsOf hands out stay valid.
 			std::map<std::string, Counts, std::less<>> clients;
 		};
 
@@ -38,26 +36,24 @@ namespace RenderGraph::TestSupport::GraphFrames
 		}
 	}
 
-	Counts* CountsOf(std::string_view a_client)
+	void Note(std::string_view a_client, std::uint64_t a_frame)
 	{
+		if (!a_frame)
+			return;
 		auto& table = GraphFrameState();
 		const std::lock_guard lock(table.mutex);
 		auto it = table.clients.find(a_client);
 		if (it == table.clients.end())
 			it = table.clients.try_emplace(std::string(a_client)).first;
-		return &it->second;
-	}
-
-	void NoteGraph(Counts* a_counts, std::uint64_t a_frame)
-	{
-		if (!a_counts || a_counts->lastGraphFrame.load(std::memory_order_relaxed) == a_frame)
+		auto& counts = it->second;
+		if (counts.lastGraphFrame == a_frame)
 			return;
-		if (!a_counts->graph.load(std::memory_order_relaxed)) {
-			a_counts->firstGraphFrame.store(a_frame, std::memory_order_relaxed);
-			a_counts->firstGraphSnapshot.store(Snapshot::CurrentId(), std::memory_order_relaxed);
+		if (!counts.graph) {
+			counts.firstGraphFrame = a_frame;
+			counts.firstGraphSnapshot = Snapshot::CurrentId();
 		}
-		a_counts->lastGraphFrame.store(a_frame, std::memory_order_relaxed);
-		a_counts->graph.fetch_add(1, std::memory_order_relaxed);
+		counts.lastGraphFrame = a_frame;
+		++counts.graph;
 	}
 
 	void Report()
@@ -68,13 +64,8 @@ namespace RenderGraph::TestSupport::GraphFrames
 		{
 			const std::lock_guard lock(table.mutex);
 			for (const auto& [id, counts] : table.clients) {
-				const std::uint64_t graph = counts.graph.load(std::memory_order_relaxed);
-				// A registered client that never committed is left out.
-				if (!graph)
-					continue;
-				clients[id] = { { "graph", graph }, { "first_graph_frame", counts.firstGraphFrame.load(std::memory_order_relaxed) },
-					{ "first_graph_snapshot", counts.firstGraphSnapshot.load(std::memory_order_relaxed) } };
-				line += fmt::format("{}{} {}", line.empty() ? "" : ", ", id, graph);
+				clients[id] = { { "graph", counts.graph }, { "first_graph_frame", counts.firstGraphFrame }, { "first_graph_snapshot", counts.firstGraphSnapshot } };
+				line += fmt::format("{}{} {}", line.empty() ? "" : ", ", id, counts.graph);
 			}
 		}
 		const std::uint64_t frames = RenderGraph::Frame::Driver::Current().frame;

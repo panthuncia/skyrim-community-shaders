@@ -10,7 +10,7 @@
 # The names bridge (namespace DCLF uses SceneRenderer): it includes nothing, so any layer may include it. It goes away
 # when the ports qualify the renderer's names.
 layer names-bridge Features/DrawcallLimitFix/SceneRendererNames.h
-# cs-test's hooks (Testing.h, SwitchRegistry.h, the graph frame checks), which production code calls at its test points.
+# cs-test's hooks (Testing.h, the graph frame checks), which production code calls at its test points.
 layer testing Testing/* RenderGraph/Testing/*
 # The diagnostic capture's core. It includes nothing of the game, a feature or the renderer. What a layer has to show, it registers there.
 layer capture Diagnostics/Capture/*

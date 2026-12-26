@@ -1083,11 +1083,7 @@ namespace StallProbe
 		{
 			static void thunk(RE::PlayerCharacter* a_player, float a_delta)
 			{
-				// The "look" command's angle step: straight into the player's yaw, before this update reads it.
-				if (const auto counts = Testing::TakeLookAngle()) {
-					OnLookStep(counts);
-					a_player->data.angle.z += static_cast<float>(counts) * 0.00025f;
-				}
+				Testing::StepLookAngle(a_player);
 				OnLookHop(LookHop::PlayerIn, a_delta);
 				func(a_player, a_delta);
 				OnLookHop(LookHop::PlayerOut, 0.0f);

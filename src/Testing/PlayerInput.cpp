@@ -859,9 +859,12 @@ namespace Testing
 		return { g_lookSteady.load(std::memory_order_acquire) + step, g_lookSteadyY.load(std::memory_order_acquire) + stepY };
 	}
 
-	std::int32_t TakeLookAngle()
+	void StepLookAngle(RE::PlayerCharacter* a_player)
 	{
-		return g_lookAngle.exchange(0, std::memory_order_acq_rel);
+		if (const auto counts = g_lookAngle.exchange(0, std::memory_order_acq_rel)) {
+			StallProbe::OnLookStep(counts);
+			a_player->data.angle.z += static_cast<float>(counts) * 0.00025f;
+		}
 	}
 
 	RE::InputEvent* const* WithStick(RE::InputEvent* const* a_events, RE::InputEvent*& a_head)

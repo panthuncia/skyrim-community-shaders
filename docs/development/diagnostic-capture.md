@@ -1,8 +1,8 @@
 # The diagnostic capture
 
 The player's report of a problem. The menu's "Create diagnostic capture" (Settings, Diagnostic Capture) arms it, and it starts two seconds
-after the menu closes, so the menu is in neither the screenshot nor the timings. The diagnostic capture key and `capture[=<seconds>]` (a
-test step) start it at the next Present. It records for the slider's time (10 s by default), then a worker writes `CS-Capture-<time>.zip` beside the log with
+after the menu closes, so the menu is in neither the screenshot nor the timings. The diagnostic capture key starts it
+at the next Present. It records for the slider's time (10 s by default), then a worker writes `CS-Capture-<time>.zip` beside the log with
 Windows' `tar.exe`. If the zip fails, the folder is kept. It runs with DCLF off, not installed or unavailable too. The parts that
 need DCLF's scene work say "skipped" in the manifest. Everything in it works in Release builds.
 
@@ -13,8 +13,8 @@ sections (logs, memory, frame timings, environment, traces, the AMD and Intel GP
 [Adding something to the zip](#adding-something-to-the-zip).
 
 A section that throws, misses its deadline or passes its size limit is noted in the manifest under its name, and the others go on. A
-cancel, in any phase, turns off everything the sections turned on and deletes the capture's files. The cs-test config `capture-cancel`
-checks the cancel in the game, and `tests/DiagnosticCapture` checks the core alone.
+cancel, in any phase, turns off everything the sections turned on and deletes the capture's files. `tests/DiagnosticCapture`
+checks the core.
 
 ## The window
 
@@ -296,10 +296,7 @@ writes, and up to six slices have a picture each. A volume's picture is over its
 written on a copy queue and formats no shader reads. A pass may declare a write it does not make. Its copy then shows
 what the memory held before, which for an aliased transient is another texture's bytes, often with NaN.
 
-`--set env.CS_TEST_PASS_FAULT=vignette-nan` puts a wrong constant into one pass, which the trace of the screenshot must reach. To check the copies against
-RenderDoc, take both captures of one frame in native D3D12 and run `tools/capture/renderdoc_contents.py <zip> <rdc>`: it replays the capture
-on a desktop of its own and compares the texels after each pass. On Vulkan RenderDoc replays other texels than the game had, so there
-the script can only show that the copies hold what the replay's textures do (exit code 3).
+`CS_TEST_PASS_FAULT=vignette-nan` puts a wrong constant into one pass, which the trace of the screenshot must reach.
 
 ## The capture's mesh folder
 
@@ -399,7 +396,7 @@ The summary line in the log and `manifest.json` gives the counts and what the ho
 
 A wrong sun shadow can come from the cascades' fit, from what was drawn into their maps or from how the mask reads them, and a
 screenshot shows none of the three. In native the capture runs the sun trace (`Features/ShadowMask/SunWatch.cpp`) for its window
-and keeps what tells them apart. `CS_DCLF_SHADOW_TRACE=1` (`dclf.shadow_trace`) runs the same trace for a whole session: rows in
+and keeps what tells them apart. `CS_DCLF_SHADOW_TRACE=1` runs the same trace for a whole session: rows in
 `CommunityShaders-ShadowTrace.csv`, a shot set every five seconds in `ShadowTrace\` beside the log (the newest 20 kept).
 
 | File | What it answers |

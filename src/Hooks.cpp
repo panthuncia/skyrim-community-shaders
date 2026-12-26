@@ -529,11 +529,7 @@ struct IDXGISwapChain_Present
 			streamline->SetPCLMarker(Streamline::PclMarker::PresentEnd);
 
 		const bool presentSucceeded = SUCCEEDED(retval);
-		// A removed device: the test run ends with device-lost.
-		if (retval == DXGI_ERROR_DEVICE_REMOVED || retval == DXGI_ERROR_DEVICE_RESET || retval == DXGI_ERROR_DEVICE_HUNG) {
-			const auto reason = globals::d3d::device ? static_cast<std::uint32_t>(globals::d3d::device->GetDeviceRemovedReason()) : 0u;
-			Testing::ReportDeviceLost(fmt::format("Present returned 0x{:08X}, removed reason 0x{:08X}", static_cast<std::uint32_t>(retval), reason), 0, {}, {});
-		}
+		Testing::NotePresentResult(retval);
 		{
 			ZoneScopedN("CS.Present.SurfaceState");
 			streamline->CaptureDLSSGPresentState();
@@ -669,30 +665,6 @@ static void LogAdapters(IDXGIFactory* a_factory)
 	}
 }
 
-/**
- * @brief CS_TEST_ADAPTER=<part of its name>: the game makes its device on that GPU. A PC with two can then test both: the game
- * itself takes the first one whatever its INI says.
- */
-static void TakeTestAdapter(IDXGIFactory* a_factory)
-{
-	const auto wanted = Switches::Value("CS_TEST_ADAPTER");
-	auto* renderer = wanted.empty() ? nullptr : CS_ENGINE_READ(Renderer, CapturePoint, RE::BSGraphics::Renderer::GetSingleton());
-	if (!renderer)
-		return;
-	winrt::com_ptr<IDXGIAdapter> adapter;
-	for (UINT i = 0; SUCCEEDED(a_factory->EnumAdapters(i, adapter.put())) && adapter; ++i) {
-		DXGI_ADAPTER_DESC desc{};
-		adapter->GetDesc(&desc);
-		adapter = nullptr;
-		if (!Util::WStringToString(desc.Description).contains(wanted))
-			continue;
-		renderer->GetRuntimeData().uiAdapter = i;
-		logger::info("[Display] CS_TEST_ADAPTER: the game gets GPU {}", i);
-		return;
-	}
-	logger::error("[Display] CS_TEST_ADAPTER: no GPU's name contains '{}'", wanted);
-}
-
 /** @brief The game's only call is in its device creation, which reads the adapter and the fullscreen setting after it. */
 HRESULT WINAPI hk_CreateDXGIFactory(REFIID, void** ppFactory)
 {
@@ -700,7 +672,7 @@ HRESULT WINAPI hk_CreateDXGIFactory(REFIID, void** ppFactory)
 	if (SUCCEEDED(hr) && ppFactory && *ppFactory) {
 		auto* factory = static_cast<IDXGIFactory4*>(*ppFactory);
 		LogAdapters(factory);
-		TakeTestAdapter(factory);
+		Testing::TakeAdapter(factory);
 		LeaveFullscreenWithoutOutput(factory);
 	}
 	return hr;
@@ -877,9 +849,9 @@ struct BSInputDeviceManager_PollInputDevices
 
 		FrameTiming::RegisterThread(FrameTiming::Thread::Main);
 
-		// The stall probe's latency chain: the devices were just read. A test's "look" mouse counts join the poll here.
+		// The stall probe's latency chain: the devices were just read.
 		StallProbe::OnInputPoll();
-		const auto look = Testing::TakeLookCounts();
+		Testing::PollInput testInput;
 
 		bool blockedDevice = true;
 
@@ -912,13 +884,11 @@ struct BSInputDeviceManager_PollInputDevices
 			return;
 		}
 
-		RE::InputEvent* stickHead = nullptr;
-		a_events = Testing::WithStick(a_events, stickHead);
+		a_events = testInput.WithStick(a_events);
 		func(a_dispatcher, a_events);
 		CameraLatency::LateLook::OnPollLookOwner(false);
 		CameraLatency::LateLook::OnPollDispatched(a_events);
-		Testing::ApplyLook(look);
-		Testing::DispatchHeldKeys(reinterpret_cast<Testing::InputDispatch>(func.address()), a_dispatcher);
+		testInput.AfterDispatch(func.address(), a_dispatcher);
 		if (StallProbe::On())
 			if (const auto* controls = RE::PlayerControls::GetSingleton())
 				StallProbe::OnLookHop(StallProbe::LookHop::Poll, controls->data.lookInputVec.x);

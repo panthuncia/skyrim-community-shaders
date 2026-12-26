@@ -1,7 +1,6 @@
 #pragma once
 
 #include "Feature.h"
-#include "Features/Screenshot/Burst.h"
 #include "Features/Screenshot/ORGScreenshot.h"
 #include "RenderGraph/Async/Lanes.h"
 #include "Utils/Subrect.h"
@@ -17,6 +16,13 @@
 #include <vector>
 
 class Texture2D;
+
+namespace ScreenshotBurst
+{
+	struct Burst;
+	struct Entry;
+	struct Taker;
+}
 
 struct ScreenshotFeature : public Feature
 {
@@ -73,20 +79,6 @@ struct ScreenshotFeature : public Feature
 	 * of the water reflection cube instead. a_keep is let go once the file is saved or the capture failed.
 	 */
 	void RequestCapture(std::filesystem::path a_outputPath, std::uint64_t a_minSnapshot = 0, std::int32_t a_engineTarget = -1, std::shared_ptr<const void> a_keep = {});
-	/**
-	 * @brief Any thread: a burst (ScreenshotBurst) of a_count captures of consecutive rendered frames, from the first Present whose
-	 * frame renders a_minSnapshot or newer, into a_directory. It waits behind earlier requests and counts as one in
-	 * ScriptedCapturesPending until its files are written.
-	 */
-	void RequestBurst(std::filesystem::path a_directory, std::uint32_t a_count, bool a_png, std::uint64_t a_minSnapshot, std::int32_t a_engineTarget = -1);  // not in Release builds
-	/**
-	 * @brief Any thread: a flicker watch (ScreenshotBurst's Watch) into a_directory: every rendered frame from the first Present whose
-	 * frame renders a_minSnapshot or newer until the game exits, scored as it arrives; a spike over a_threshold is an event. With
-	 * a_record, every frame's grid and drawn camera are also kept (Watch::record). It takes
-	 * the Presents for good: a later single capture takes its Present from the watch (which skips that one), a later burst is dropped,
-	 * and the watch does not count in ScriptedCapturesPending.
-	 */
-	void RequestWatch(std::filesystem::path a_directory, float a_threshold, bool a_record, std::uint64_t a_minSnapshot);  // not in Release builds
 	/** @brief Any thread: whether a RequestCapture capture is still to be saved (requested, read back or being encoded). */
 	bool ScriptedCapturesPending() const { return scriptedInFlight.load(std::memory_order_acquire) != 0; }
 	bool applyCropToScreenshot = true;
@@ -130,10 +122,7 @@ private:
 		ORGScreenshot::Pixels readback;
 		uint32_t cropX = 0;
 		uint32_t cropY = 0;
-		// A burst's frame (saved as a PNG only when the burst asks), or with burstEnd its end: the lane writes its files.
-		std::shared_ptr<ScreenshotBurst::Burst> burst;
-		ScreenshotBurst::Frame burstFrame;
-		bool burstEnd = false;
+		std::shared_ptr<ScreenshotBurst::Entry> burst;  // a burst's frame or its end: the lane hands it to the burst
 		std::shared_ptr<const void> keep;  // RequestCapture's
 		// A face of the water reflection cube (kCubeFaceTarget): the lane logs its mean colour, which the PNG clips.
 		std::int32_t cubeFace = -1;
@@ -151,7 +140,7 @@ private:
 	{
 		std::filesystem::path path;
 		std::uint64_t minSnapshot = 0;
-		std::shared_ptr<ScreenshotBurst::Burst> burst;  // RequestBurst's
+		std::shared_ptr<ScreenshotBurst::Burst> burst;  // a burst, which takes the Presents once it is the first in the queue
 		std::int32_t engineTarget = -1;                 // the engine render target the shot copies, or -1 for the frame
 		std::shared_ptr<const void> keep = {};
 	};
@@ -173,23 +162,15 @@ private:
 	bool captureWaiting = false;
 	// Render thread only: set while the crop preview is drawn so the next frame snapshots the clean scene.
 	bool previewVisible = false;
-	// Render thread only: the burst taking captures, and the last Presents' times (for its frame time before it started).
-	std::shared_ptr<ScreenshotBurst::Burst> activeBurst;
-	std::array<double, 32> presentMs{};
-	std::uint32_t presentsTimed = 0;
-	std::uint32_t lastTimedPresent = ~0u;
+	friend struct ScreenshotBurst::Taker;
 
+	/** @brief Capture()'s work. False, with a_why, when there is no capture; when the graph is only too busy for it, captureWaiting is set. */
+	bool TakeCapture(std::string& a_why);
 	/**
-	* @brief Capture()'s work. For a burst's frame it saves into the burst and returns false, with a_why, when the frame cannot be taken.
-	* A single capture the graph is too busy for returns false with captureWaiting set.
+	* @brief Fills a_screenshot for a source of a_source's size and format: the crop, how it is saved and where. An empty a_outputPath is
+	* the user's capture (BuildScreenshotPath, the clipboard and the "saved" message). False, with a_why, when the format cannot be saved.
 	*/
-	bool CaptureInto(const std::shared_ptr<ScreenshotBurst::Burst>& a_burst, std::string* a_why);
-	/** @brief Once a Present: the active burst's next capture, its start, or its end. */
-	void StepBurst();
-	/** @brief The lane's part of a burst: a frame's grid (and PNG), or the files at its end. */
-	void ProcessBurstEntry(PendingScreenshot& a_screenshot);
-	/** @brief The lane's part of a watch: a frame's grid, its score, and an event's PNGs and line. */
-	void ProcessWatchFrame(PendingScreenshot& a_screenshot);
+	bool Prepare(PendingScreenshot& a_screenshot, const D3D11_TEXTURE2D_DESC& a_source, const std::filesystem::path& a_outputPath, std::string& a_why);
 
 	/** @brief Writes bAllowScreenShot:Display in memory from disableVanillaScreenshot, restoring the ini value when off. */
 	void ApplyVanillaScreenshotSetting();

@@ -12,9 +12,6 @@
 #include "Menu/MenuIcons.h"
 #include "Plugin.h"
 #include "State.h"
-#if !defined(CS_RELEASE_PROFILE)
-#	include "Testing/Testing.h"
-#endif
 #include "Utils/Switches.h"
 #include "Utils/UI.h"
 #include "Utils/VulkanLayers.h"
@@ -192,16 +189,6 @@ void RenderDoc::Load()
 	if (GetEnvironmentVariableA("DXVK_DEBUG", nullptr, 0) == 0) {
 		SetEnvironmentVariableA("DXVK_DEBUG", "markers");
 	}
-
-#if !defined(CS_RELEASE_PROFILE)
-	// For test runs: a "call renderdoc.capture" step captures the next frame (or the configured count), as the panel's button does.
-	::Testing::RegisterFeatureCommand("renderdoc", "capture", [](const std::string&, std::string& a_error) {
-		if (GetSingleton()->CaptureNow())
-			return true;
-		a_error = "RenderDoc could not start a capture (see the log)";
-		return false;
-	});
-#endif
 
 	logger::info("[RenderDoc] Successfully initialized");
 }

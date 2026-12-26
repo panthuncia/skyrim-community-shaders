@@ -1,8 +1,8 @@
 // The test configuration: CommunityShaders-Test.json read at load, its switches checked and applied.
 #include "Testing/Internal.h"
-#include "Testing/SwitchRegistry.h"
 
 #include "Feature.h"
+#include "Utils/SwitchRegistry.h"
 #include "Utils/Switches.h"
 
 #include <fstream>

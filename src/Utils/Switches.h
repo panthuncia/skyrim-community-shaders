@@ -9,7 +9,7 @@
 
 /**
  * @brief CS's `CS_*` switches, and the other variables CS reads by name (DXVK's, BasicRHI's), read once. Every switch read goes
- * through here; src/Testing/SwitchRegistry.cpp lists every name.
+ * through here; SwitchTable.h lists every name.
  *
  * A switch's value comes from the first of:
  * 1. the environment. CommunityShaders.env beside the log (ApplyEnvironmentFile) and a test configuration's [env] are written

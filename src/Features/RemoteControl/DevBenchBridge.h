@@ -31,6 +31,9 @@ namespace DevBenchBridge
 		std::filesystem::file_time_type time; /**< @brief When it arrived (file clock, for Util::FormatTimeAgo). */
 	};
 
+	/** @brief A call of a_tool arrived. Thread-safe. */
+	void NoteRequest(const char* a_tool);
+
 	/** @brief The most recent tool call; nothing before the first one or when the bridge is not built. Thread-safe. */
 	std::optional<Request> GetLastRequest();
 }

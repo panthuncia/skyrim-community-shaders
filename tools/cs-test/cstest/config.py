@@ -396,7 +396,7 @@ def flatten(merged, schema, name):
 
     for var, value in merged.get("env", {}).items():
         if not schema.env_allowed(var):
-            raise ConfigError(f"unknown switch [env] {var}: add it to src/Testing/SwitchRegistry.cpp and regenerate switches.json, or fix the name")
+            raise ConfigError(f"unknown switch [env] {var}: add it to src/Utils/SwitchTable.h and regenerate switches.json, or fix the name")
         key = schema.by_env.get(var)
         if key and schema.get(key).get("use_instead"):
             raise ConfigError(f"[env] {var}: write {schema.get(key)['use_instead']} instead")

@@ -161,7 +161,7 @@ The feature registers view work (`RegisterViewWork`) at a `ViewPoint` and makes 
 
 ## CPU frames
 
-A CPU-pipeline frame (`dclf:pipeline=cpu`, and Auto in interiors) records none of the view epochs' GPU passes: the revision has no
+A CPU-pipeline frame (`CS_DCLF_PIPELINE=cpu`, and Auto in interiors) records none of the view epochs' GPU passes: the revision has no
 recordings for them. A set without `cpuPipeline` therefore draws nothing in a CPU frame and should say so in its report.
 
 With `cpuPipeline`, the CPU pipeline gives the set a list of its own (`Direct::ViewTypeOfSet`), filled from the set's view bit,

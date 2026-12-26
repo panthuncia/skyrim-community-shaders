@@ -3,7 +3,9 @@
 
 #include "Diagnostics/Sections/Recovery.h"
 #include "Globals.h"
+#include "RenderGraph/Fatal.h"
 #include "RenderGraph/Frame/Revision.h"
+#include "RenderGraph/Native/DeviceLoss.h"
 #include "ShaderCache.h"
 #include "Snapshot/Publication.h"
 #include "Utils/LogTee.h"
@@ -11,6 +13,8 @@
 
 #include <spdlog/sinks/base_sink.h>
 
+#include <d3d11.h>
+#include <dxgi.h>
 #include <rhi.h>
 
 #include <fstream>
@@ -23,7 +27,6 @@ namespace Testing
 	{
 		std::atomic<bool> finished{ false };
 		std::atomic<bool> crashing{ false };
-		std::atomic<bool> deviceLossSeen{ false };  // BasicRHI's loss callback ran, in any run
 		std::atomic<bool> dirty{ false };
 
 		/**
@@ -345,9 +348,10 @@ namespace Testing
 		auto& watcher = Watcher();
 		if (watcher)
 			return;
-		// BasicRHI's lost devices (Vulkan's device fault and crash markers, D3D12's DRED report) end a test run.
+		// BasicRHI's lost devices (Vulkan's device fault and crash markers, D3D12's DRED report) end a test run. This replaces
+		// DeviceLoss's callback, so it sets the flag too.
 		rhi::SetDeviceLossCallback([](const rhi::DeviceLossInfo& a_info) {
-			deviceLossSeen.store(true, std::memory_order_release);
+			RenderGraph::Engine::Native::DeviceLoss::Note();
 			ReportDeviceLost(fmt::format("{}: {}", a_info.backend, a_info.where), a_info.faultAddress, a_info.faultKind ? a_info.faultKind : "",
 				a_info.markers ? a_info.markers : "");
 		});
@@ -371,11 +375,6 @@ namespace Testing
 		return progress;
 	}
 
-	bool DeviceLossSeen()
-	{
-		return deviceLossSeen.load(std::memory_order_acquire);
-	}
-
 	void ReportDeviceLost(std::string_view a_where, std::uint64_t a_faultAddress, std::string_view a_faultKind, std::string_view a_markers)
 	{
 		auto& run = Run();
@@ -392,6 +391,20 @@ namespace Testing
 		if (a_faultAddress)
 			reason += fmt::format(", fault {} at 0x{:x}", a_faultKind.empty() ? "address" : a_faultKind, a_faultAddress);
 		Finish("device-lost", std::move(reason), 2000u);
+	}
+
+	void NotePresentResult(long a_result)
+	{
+		if (a_result != DXGI_ERROR_DEVICE_REMOVED && a_result != DXGI_ERROR_DEVICE_RESET && a_result != DXGI_ERROR_DEVICE_HUNG)
+			return;
+		const auto reason = globals::d3d::device ? static_cast<std::uint32_t>(globals::d3d::device->GetDeviceRemovedReason()) : 0u;
+		ReportDeviceLost(fmt::format("Present returned 0x{:08X}, removed reason 0x{:08X}", static_cast<std::uint32_t>(a_result), reason), 0, {}, {});
+	}
+
+	void ReportUnsafeWrite(std::string_view a_where, std::string_view a_what)
+	{
+		if (Configured())
+			::RenderGraph::Fatal("game-thread queue", fmt::format("engine state was written from {} outside GameThread::Write: {}", a_where, a_what));
 	}
 
 	void ReportCrash(std::uint32_t a_code, const void* a_address)
@@ -437,6 +450,13 @@ namespace Testing
 			}
 			if (changed)
 				dirty.store(true, std::memory_order_release);
+		}
+
+		void SetLoad(bool a_active)
+		{
+			Set("dclf:load-hold", a_active);
+			if (!a_active)
+				Set("dclf:load-hold-world", false);
 		}
 
 		bool Any()

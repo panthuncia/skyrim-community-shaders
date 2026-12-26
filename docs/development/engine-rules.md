@@ -64,8 +64,7 @@ Notes:
     `OuterCaller` working ([mod-compatibility.md](./mod-compatibility.md)).
     CS drives the frame, so most of the engine's render functions are never entered, and a hook on one is silent. Port its work instead. A
     hook that does run is declared beside its install with `NativeHooks::Reached` (`src/Utils/NativeHooks.h`), and its thunk calls `Fired`.
-    `tools/check-native-hooks.py` fails without that, and a test run reports each declared hook that never ran, as a `[Native hooks]`
-    warning at exit.
+    `tools/check-native-hooks.py` fails without that.
 11. **Only the game's own poll acquires or releases DirectInput devices.** Two threads doing it can hang on refocus.
 
 #### The one exception to rule 6
@@ -182,16 +181,16 @@ The rules are in [shader-rules.md](./shader-rules.md). These cause the most trou
 | Raw reads of engine memory | `python tools/check-engine-reads.py` (`--list <file>` shows them) |
 | Menu text and debug sections | `python tools/check-hardcoded-ui-strings.py --check`, `python tools/check-debug-sections.py` |
 | Translations | `python tools/extract-i18n.py --write`, then `python tools/sort-i18n.py --write --prune-extra` |
-| It works in game | `python tools/cs-test/cs_test.py run native-vulkan+quick --stage <name>` |
+| It works in game | Start it in the native Vulkan mode, at a save near your change |
 
 Some checkers already report errors on this branch. Run them before and after your change: it must add none.
 
 For the game check:
 
-- **Keep runs short.** One load, one place, one thing to check. Use more runs only for different scenes or code paths.
-- **A flicker lasts one frame.** A single screenshot misses it. Take a burst, or use FlickerScope. The usual cause is CS state that the game and
+- **Check one thing at a time.** One load, one place. Use more only for different scenes or code paths.
+- **A flicker lasts one frame.** A single screenshot misses it: look at consecutive frames. The usual cause is CS state that the game and
   render threads both touch.
-- **Turn on the check for your kind of change:** `--set dclf.mirror_strict=true` for engine reads, `native-vulkan+core-validation` for barriers and
+- **Turn on the check for your kind of change:** `CS_DCLF_MIRROR_STRICT=1` for engine reads, `CS_ORG_NATIVE_VALIDATION=1` for barriers and
   descriptors, `CS_ORG_SHUFFLE_PASSES=<seed>` for missing declarations, `ORG_LATCH_OWNER_CHECK=1` for latch writes.
 
-[debugging.md](./debugging.md) covers setup and picks a tool for each symptom.
+[debugging.md](./debugging.md) picks a tool for each symptom.

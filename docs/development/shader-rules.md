@@ -523,18 +523,18 @@ The lab machine's card changes between rounds; the run's log names the adapter. 
 Users have reported results from RX 7800 XT and RX 9070 XT cards. There is no GCN card in the lab, so test helper-lane rules by
 reading the code against the rule above.
 
-What to run ([testing.md](./testing.md), [tools/cs-test/README.md](../../tools/cs-test/README.md)):
+What to run ([debugging.md](./debugging.md)):
 
-- `native-vulkan+quick` and `native-d3d12+quick` for a first check of each mode.
-- `native-vulkan+core-validation` for the Vulkan validation layer, with `VK_KHRONOS_VALIDATION_GPUAV_ENABLE=1` for GPU-assisted
+- Native Vulkan and native D3D12, for a first check of each mode.
+- `CS_ORG_NATIVE_VALIDATION=1` for the Vulkan validation layer, with `VK_KHRONOS_VALIDATION_GPUAV_ENABLE=1` for GPU-assisted
   validation.
 - Any native run of a development build for undeclared bindless accesses: one stops the game.
-- `--set dclf.parity=true` for GPU culling against the CPU.
-- `perf-taa` composed with a mode, `game.uncapped = true`, for frame times. Compare a pass's own GPU time, in the same scene, on
+- `CS_DCLF_PARITY=1` for GPU culling against the CPU.
+- An uncapped frame rate, for frame times. Compare a pass's own GPU time, in the same scene, on
   the same card.
 
-Run one game at a time on the RX 6600: two share its 8 GB and fail to load. Keep `dxvk.debug = "hang"` on in runs meant to catch a
-lost device.
+Run one game at a time on the RX 6600: two share its 8 GB and fail to load. Keep `DXVK_DEBUG=hang` set when you mean to
+catch a lost device.
 
 Tools for reading what the driver made of a shader:
 

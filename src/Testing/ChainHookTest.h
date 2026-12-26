@@ -8,4 +8,11 @@ namespace Testing::ChainHookTest
 	* only; does nothing in Release. Call it at plugin load, before the engine jobs' install.
 	*/
 	void Install();
+
+	/**
+	* @brief The same switch's two hooks in Main::Update, written before the simulation lane's own: its stage reset call (around the
+	* lane's detour on the reset function, as .NET Script Framework's frame event does) and its temp effects call (a lane site, which the
+	* lane's thunk must call through). The lane's install calls it.
+	*/
+	void InstallLane();
 }

@@ -220,15 +220,13 @@ bool GraphicsAPI::Available(Mode a_mode)
 namespace
 {
 	/**
-	 * @brief Lockstep for a_boot: CS_ORG_NATIVE_LOCKSTEP when set, multithreaded in a test run without it, else the menu's
-	 * choice. In lockstep it sets the switch (RenderGraph::Mode reads it) and turns the simulation lane off unless CS_SIM_LANE is set.
+	 * @brief Lockstep for a_boot: CS_ORG_NATIVE_LOCKSTEP when set, else a_saved, which holds the menu's choice.
+	 * In lockstep it sets the switch (RenderGraph::Mode reads it) and turns the simulation lane off unless CS_SIM_LANE is set.
 	 */
 	void ApplyThreading(Boot& a_boot, const Saved& a_saved)
 	{
 		if (Switches::IsSet("CS_ORG_NATIVE_LOCKSTEP"))
 			a_boot.multithreaded = !Switches::On("CS_ORG_NATIVE_LOCKSTEP");
-		else if (Testing::Configured())
-			a_boot.multithreaded = true;
 		else
 			a_boot.multithreaded = a_saved.multithreaded;
 		if (a_boot.multithreaded)

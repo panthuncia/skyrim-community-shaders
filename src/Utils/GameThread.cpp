@@ -173,8 +173,7 @@ namespace GameThread
 		const char* where = InUiFrame() ? "the ImGui frame" : mainUnsafe ? "the render half beside the frame's jobs" :
 		                                                                   "the render thread";
 		logger::error("[GameThread] an engine write from {} outside GameThread::Write: {}", where, a_what);
-		if (::Testing::Configured())
-			RenderGraph::Fatal("game-thread queue", std::format("engine state was written from {} outside GameThread::Write: {}", where, a_what));
+		::Testing::ReportUnsafeWrite(where, a_what);
 	}
 
 	std::uint64_t UnsafeWrites() noexcept

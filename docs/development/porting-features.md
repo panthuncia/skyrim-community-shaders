@@ -191,19 +191,15 @@ Such a value must be known when the object joins the scene. If a hook sets it la
 
 ### 8. Test it
 
-[debugging.md](./debugging.md) sets up the test runner. Use a place that shows your feature, and run each mode once:
+Use a place that shows your feature, and look at it in each mode ([how to choose one](./debugging.md#the-modes-and-what-a-difference-means)):
 
-```bash
-python tools/cs-test/cs_test.py run native-vulkan+quick --stage mine
-```
-
-1. **`native-vulkan+quick`.** Does it look like your D3D11 pictures?
-2. **`native-vulkan-lockstep+quick`.** Wrong here too: the port. Right here: threads, snapshots, or a hook that native doesn't run.
-3. **`native-d3d12+quick`.** Wrong only here: a barrier, a descriptor or the shader's DXIL build.
-4. **`native-vulkan+core-validation`**, and a run with `CS_ORG_SHUFFLE_PASSES=<seed>`. They find accesses you forgot to declare.
+1. **Vulkan.** Does it look like your D3D11 pictures?
+2. **Vulkan in lockstep.** Wrong here too: the port. Right here: threads, snapshots, or a hook that native doesn't run.
+3. **DirectX 12.** Wrong only here: a barrier, a descriptor or the shader's DXIL build.
+4. **`CS_ORG_NATIVE_VALIDATION=1`**, and then `CS_ORG_SHUFFLE_PASSES=<seed>`. They find accesses you forgot to declare.
 5. **The changes players make:** resolution, upscaler, each setting on and off during play, a cell change, a load, a menu that pauses.
 
-Use a series of pictures, or FlickerScope, for anything that moves. A flicker often lasts one frame, and a single picture misses it.
+Look at consecutive frames for anything that moves. A flicker often lasts one frame, and a single picture misses it.
 
 ## What goes wrong
 

@@ -55,7 +55,7 @@ src/Features/DrawcallLimitFix/          the ports built on the scene renderer (n
   Native/         native mode's world composition (RenderWorld, RenderDepth), which draws the ports' passes in Main::Draw's order
   Diagnostics/    the observers (Install subscribes them to SceneRenderer/Observe/'s hook points), the parity checks that span
                   features (Scene/, Engine/, Draws/), the feature-level probes (Feature/), the periodic report (Reports/),
-                  the schedule dump and the test harness
+                  the schedule dump
   Schedule/       the frame's schedule: its triggers, every epoch and its passes' keys in order (Frame.cpp), which only
                   the shell includes
 ```
@@ -74,7 +74,7 @@ BuildDraws passes of both main phases and phase 2, the latched copies, the index
 frame constants, the z-bucket counts, the native targets and depth (first person draws into them), the shapes, the revisions and the
 view engine (`SceneRenderer/Render/{Main,Epochs/MainEpochs.cpp,Passes/CorePasses.cpp,Passes/MainExtension.cpp}`).
 
-The CPU-driven pipeline (`dclf:pipeline=cpu`; dclf-architecture.md, "The CPU-driven pipeline") is Core's, in `SceneRenderer/Render/Direct/`:
+The CPU-driven pipeline (`CS_DCLF_PIPELINE=cpu`; dclf-architecture.md, "The CPU-driven pipeline") is Core's, in `SceneRenderer/Render/Direct/`:
 `Direct.h` is the contract its parts build against (the batches, the culled batches, the sites, the mode and the report counters);
 `Cull.cpp` the CPU cull and the frame's CPU state, `Recorder.cpp` the direct draws, `PreWork.cpp` the GPU work a site still records
 (each PassDef's `direct`), `Sites.cpp` the frame, its slots, the main depth, colour and

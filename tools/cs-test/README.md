@@ -2,7 +2,7 @@
 
 Runs Community Shaders game sessions, several at once, and reports a definite outcome for each. Every game runs in a lab slot: a copy
 of the game built from the Mod Organizer 2 profile (see [Lab](#lab)). To set it up on a machine, or to choose a tool for a problem, start
-with [debugging.md](../../docs/development/debugging.md). The contract with the game is in [testing.md](../../docs/development/testing.md).
+with [devtools.md](../../docs/development/devtools.md). The contract with the game is in [testing.md](../../docs/development/testing.md).
 
 `<root>` is `CS_TEST_ROOT` (runs, stages, locks, references), `<lab>` is `CS_TEST_LAB` (the slots), `<MO2>` is `CS_TEST_MO2`. Their
 defaults are one development machine's (`cstest/paths.py`). `<root>\lab\settings.json` holds a machine's other settings: `slots` and
@@ -244,7 +244,7 @@ Its configs then need no path, and its keys and commands work with this suite's 
 ## Schema
 
 `switches.json` lists every switch the game knows, one per line. It is a copy of the game's own dump of its table
-(`src/Testing/SwitchRegistry.cpp`), which has a typed config key for some. After a change to the table, or to a feature's `RegisterSwitch`:
+(`src/Utils/SwitchTable.h`), with the typed config keys of `src/Testing/SwitchDump.cpp`. After a change to either, or to a feature's `RegisterSwitch`:
 
 ```
 python tools/cs-test/cs_test.py run list-switches --stage p35

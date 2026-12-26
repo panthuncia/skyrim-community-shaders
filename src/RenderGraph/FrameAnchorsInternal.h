@@ -15,7 +15,6 @@
 #include "RenderGraph/RenderGraphRuntime.h"
 #include "RenderGraph/RunGate.h"
 #include "RenderGraph/SharedConstants.h"
-#include "RenderGraph/Testing/GraphFrames.h"
 
 #include <OpenRenderGraph/Host/EpochRecording.h>
 #include <Render/PassExecutionContext.h>
@@ -330,8 +329,6 @@ namespace FrameAnchors
 			// Made at Publish from desc: the anchors it has passes at (AnchorMask), and each declared segment's steps that hold it.
 			std::uint32_t anchors = 0;
 			std::array<StepMask, kDeclared> steps{};
-			// The id's graph frame counts for test runs (null in Release), found once here rather than at every commit.
-			RenderGraph::TestSupport::GraphFrames::Counts* frames = nullptr;
 		};
 
 		/**

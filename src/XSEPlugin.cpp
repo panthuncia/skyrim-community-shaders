@@ -24,6 +24,7 @@
 #include "Menu/AdvancedSettingsRenderer.h"
 #include "Menu/ThemeManager.h"
 #include "NativeMenu/NativeMenu.h"
+#include "RenderGraph/Native/DeviceLoss.h"
 #include "RenderGraph/Native/Native.h"
 #include "RenderGraph/Native/RenderThread.h"
 #include "EnginePorts/Tripwire/Tripwire.h"
@@ -51,6 +52,7 @@
 #include "Testing/LodCoverage.h"
 #include "Testing/PageHeapReads.h"
 #include "Testing/Testing.h"
+#include "Utils/SwitchRegistry.h"
 #include "Utils/Switches.h"
 #include "Utils/UProfWindow.h"
 #include "Snapshot/Publication.h"
@@ -128,6 +130,7 @@ SKSE_PLUGIN_LOAD(const SKSE::LoadInterface* a_skse)
 	// SKSE::Init replaced the log with CommonLib's; its sinks go behind the fan-out sink, so a diagnostic capture can copy the lines
 	// it logs (Utils/LogTee.h).
 	Util::LogTee::Install();
+	RenderGraph::Engine::Native::DeviceLoss::Install();
 	Testing::InstallLogWatcher();
 	Testing::InstallLodCoverage();
 	GraphicsAPI::LogBoot();
@@ -162,6 +165,9 @@ SKSE_PLUGIN_QUERY(const SKSE::QueryInterface*, SKSE::PluginInfo* pluginInfo)
 
 void MessageHandler(SKSE::MessagingInterface::Message* message)
 {
+	// DCLF's features registered their switches at kPostPostLoad: the names read before that are checked now.
+	if (message->type == SKSE::MessagingInterface::kDataLoaded)
+		SwitchRegistry::CheckPendingReads();
 	// The test runner's milestones (kPostPostLoad's comes after the features').
 	if (message->type != SKSE::MessagingInterface::kPostPostLoad)
 		Testing::OnSkseMessage(message->type);

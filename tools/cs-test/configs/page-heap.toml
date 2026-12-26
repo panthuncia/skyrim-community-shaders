@@ -1,4 +1,4 @@
-# The game under Windows page heap (docs/development/debugging.md, "Page heap"): a minute in the world, then a clean exit.
+# The game under Windows page heap (docs/development/devtools.md, "Page heap"): a minute in the world, then a clean exit.
 # Page heap itself is a registry setting that needs an administrator; this config only makes the game fit for it. ef-crt puts
 # Engine Fixes on the Windows heap (bDisableTBB), since page heap can't see inside its own allocator. Compose it:
 # native-vulkan+page-heap, or native-vulkan+page-heap+<config> for that config's steps.

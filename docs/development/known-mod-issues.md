@@ -31,10 +31,9 @@ flicker and pose hunts don't chase them.
   - Improved Camera hides those parts by setting their local scale to 0.001 from its hook on the call of `RenderShadowMaps`
     in `Main::Draw` (AE 36559 +0x2EC).
   - Native's game half calls the plugin's detour on that point, on the game thread, after the first-person shift and cull
-    (`RenderScene.cpp`). DCLF confirms the shrink (its late poses) at the end of the game half. The bursts still count as many
+    (`RenderScene.cpp`). DCLF confirms the shrink (its late poses) at the end of the game half. A series of frames still has as many
     flickering tiles as when the detour ran on the render thread; which frames miss the shrink in this order is not traced.
-- **Evidence:** cs-test config `fp-body-ic`. Native's bursts show the parts popping in (about 200 to 250 flickering tiles a
-  burst); guest's show none.
+- **Evidence:** consecutive frames in native show the parts popping in (about 200 to 250 flickering tiles in a series).
 - **Possible fixes, if it is taken up:** have the late poses read the plugin's intent rather than the live scale, or the
   view-mask API that `Api/LatePoses.h` stands in for.
 - **Status:** not to be fixed for now (user, 2026-12-01).
@@ -61,8 +60,8 @@ This one is not related to CS: plain D3D11 shows it the same way. It is listed s
   - A D3D11 burst shows the same tilted frame as native Vulkan.
   - With `XPMSEWeaponStyleScaleEffect.pex` hidden from both XPMSE mods, the node never took the default value in
     1,500 frames, and the burst's worst spike fell from 11-17 to 0.8.
-- **Workaround for tests:** ignore one-frame weapon or scabbard jumps in the first few seconds after a load (cs-test config
-  `loadflicker`), or hide that script for the run.
+- **Workaround for tests:** ignore one-frame weapon or scabbard jumps in the first few seconds after a load, or hide
+  that script.
 - **Status:** a mod issue; nothing for CS to fix.
 
 ## Activating plugins whose masters are missing: crash at the first load (not caused by CS)
@@ -85,6 +84,5 @@ doesn't chase it.
     main thread, with the player in no cell.
 - **Related:** a Yes whose plugins do load still frees every form while plugins keep pointers they looked up at
   kDataLoaded, which SKSE sends only once. Those pointers then point at freed memory.
-- **Workaround:** answer No, or install the missing master, or remove the plugins that need it. Lab runs on such saves
-  press the boxes with the `msgbox` step (cs-test config `content-quick`).
+- **Workaround:** answer No, or install the missing master, or remove the plugins that need it.
 - **Status:** an engine and load-order issue; nothing for CS to fix.

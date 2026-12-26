@@ -16,7 +16,7 @@ Related docs, for detail this one leaves out:
 - [render-thread.md](./render-thread.md): the game and render threads in native mode, and the rules between them.
 - [shader-workflow.md](./shader-workflow.md) ("Dual-target shaders") and [shader-rules.md](./shader-rules.md): writing the shaders.
 - [view-sets.md](./view-sets.md): drawing scene objects for a set of view bits.
-- [debugging.md](./debugging.md) and [testing.md](./testing.md): finding problems and running cs-test.
+- [debugging.md](./debugging.md): finding problems.
 
 ## 1. The mental model
 
@@ -345,7 +345,7 @@ and passes declare `twin.Graph()`. Every twin states its lifetime:
   revision. Passes declare the slot (`Versioned()`, or `BufferVersions()` for a buffer), so a new version needs no build.
 - A slot can have its next size before the pass's client is registered for it, so a draw takes its render area from the bound
   version: `AnchorPasses::Draw` without a viewport, or `FrameAnchors::Texture::PreparedSize` in `Prepare`. A render area past an
-  attachment is clipped and logged by the Vulkan backend, which fails a cs-test run.
+  attachment is clipped and logged by the Vulkan backend as an error.
 - `Options::birth` says what a new version holds before its first writer (`Frame::Birth::Zero()`). A history is born zeroed; use
   that instead of a clear pass.
 
@@ -433,16 +433,15 @@ and pick their material through the pipeline rule.
 
 ## 13. Debugging
 
-- **Validation.** `native-vulkan+core-validation` in cs-test runs Vulkan's core validation; `CS_ORG_NATIVE_VALIDATION` turns on
-  BasicRHI's validation in a hand-run game.
+- **Validation.** `CS_ORG_NATIVE_VALIDATION=1` turns on BasicRHI's validation: Vulkan's layer or D3D12's debug layer.
 - **Missing declarations.** `CS_ORG_SHUFFLE_PASSES=<seed>` runs unordered passes in a shuffled order. A picture that changes with
   the seed means some pass uses something it does not declare. The `undeclared access` warnings in `CommunityShaders.log` name
   raw descriptor indices no pass declared.
-- **The schedule.** The schedule window and the `graph-trace` step show each epoch's passes, barriers and waits
+- **The schedule.** The schedule window shows each epoch's passes, barriers and waits
   ([render-graph-schedule.md](./render-graph-schedule.md)).
-- **Intermediate targets.** A cs-test `shot` with `@<target>` captures a target mid-frame. A diagnostic
+- **Intermediate targets.** The menu's Texture Viewer shows graph textures. A diagnostic
   capture has pictures of what every pass of one frame wrote, transients too (`tools/capture/capture.py contents <zip> <pass> --pictures <dir>`).
-- **RenderDoc.** A `call` step with `arg = "renderdoc.capture"`. Resource and pass names come from rule 5.
+- **RenderDoc.** Its panel in the menu captures the next frame. Resource and pass names come from rule 5.
 - **Timing.** `CS_GPU_EVENT_TIMERS=<frames>` logs every pass's GPU time from the graph's own queries. Tracy zones (`ZoneScopedN("CS.<area>.<step>")`)
   mark CPU work on the render thread; the stage code uses them.
 - **Latches.** `ORG_LATCH_OWNER_CHECK=1` or higher reports latch writes from the wrong thread.

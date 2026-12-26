@@ -4,7 +4,6 @@
 
 #include <cstdint>
 #include <filesystem>
-#include <functional>
 #include <string>
 #include <string_view>
 
@@ -12,7 +11,7 @@ namespace SceneRenderer
 {
 	/**
 	 * @brief Every CS_* switch Core reads, in the startup summary's order. Each is a row of the switch table
-	 * (src/Testing/SwitchRegistry.cpp), which has its kind and description. Features register their own and read them by Api::SwitchId.
+	 * (src/Utils/SwitchTable.h), which has its kind and description. Features register their own and read them by Api::SwitchId.
 	 */
 	enum class Switch : std::uint8_t
 	{
@@ -80,15 +79,6 @@ namespace SceneRenderer
 	bool SwitchEnabled(Api::SwitchId a_switch);
 	/** @brief Any thread after registration. A feature switch's value by name, for readers outside the feature that have no id. */
 	const std::string& RegisteredSwitchValue(std::string_view a_name);
-
-	/**
-	 * @brief Every switch the features registered, in registration order. Core's are rows of the switch table.
-	 * a_row gets the name, the lower-case kind, whether it is on by default (a feature that only "0" turns off) and the description.
-	 */
-	void ForEachFeatureSwitch(const std::function<void(std::string_view, std::string_view, bool, std::string_view)>& a_row);
-
-	/** @brief Whether the registry is complete. */
-	bool FeatureSwitchesRegistered();
 
 	/** @brief The switches file's directory, the SKSE log directory, outside MO2's virtual file system. */
 	std::filesystem::path SwitchesDirectory();

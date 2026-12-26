@@ -23,8 +23,8 @@ import sys
 import tempfile
 import zipfile
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "cs-test"))
-from shotdiff import read_rgb, write_grey  # noqa: E402
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "capture"))
+from pngio import read_rgb, write_grey  # noqa: E402
 
 THUMB = 360        # a map's thumbnail, in pixels
 PARTS = ("low", "mid", "high")

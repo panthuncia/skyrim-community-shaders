@@ -238,8 +238,7 @@ still holds that world until the next depth commit, so a consumer must run only 
 
 ## Tracing it
 
-A pass outside DCLF needs three things. `src/Testing/RayProbe.cpp` with `package/Shaders/Testing/RayProbeCS.hlsl` is a small complete
-example.
+A pass outside DCLF needs three things.
 
 1. **At setup**, ask `DrawcallLimitFix::GetRayScene()`. When `available` is false there is no ray scene in this session: declare no client.
 2. **In the client's `active` and `commit`**, ask again. Trace only when `built` is true: this frame's depth epoch built the ray scene. In

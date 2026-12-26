@@ -39,7 +39,7 @@ sample of each source. It draws each source one of its own periods late, blended
   Collision's bodies, the sky root), and Skylighting's occlusion map is placed at the frame eye.
 - **The setting**: "Motion Interpolation" (Advanced, Simulation Lane card; on by default; saved as `Advanced."Motion
   Interpolation"`). Each capture takes it into `FrameSnapshot::motionInterp`, and a render follows the snapshot it adopted
-  (`Frame::enabled`), so a change never lands mid-frame. `CS_MOTION_INTERP` (cs-test `cs.motion_interp`) overrides it when set.
+  (`Frame::enabled`), so a change never lands mid-frame. `CS_MOTION_INTERP` overrides it when set.
   Game-half readers (culling guards) use `PresentationClock::Enabled()`, the newest capture's value. Off, a ticket carries no sample
   times, so nothing blends and held entries draw their newest sample and leave.
 - **The kernels** (`SceneRenderer/Gpu/Blend`): the sampling job writes each palette block a second time as columns of 16 matrices, with
@@ -186,9 +186,6 @@ Game thread, inside Main::Update's call of Main::DrawFrame (`MainUpdate_DrawFram
 8. **Pace** (`Snapshot::PaceGameUpdate`): wait for the next slot of the update-rate cap (setting "Update Rate Cap", Advanced,
    default 60, 0 uncapped).
 
-The test steps (`Testing::OnGamePresent`) run later, after the engine's frame-job wait: a step can run engine code, such as a
-`coc`, which must not run beside the engine's job lists.
-
 Lockstep (setting "Multithreaded engine" off under Graphics API, switch `CS_ORG_NATIVE_LOCKSTEP`) starts no render
 thread: the game thread runs the render half right after Publish, so input, update and render run in order on one thread, as
 frames that draw the interface inline do. There is no update-rate cap or Pace wait, presentation interpolation is off, the
@@ -204,8 +201,8 @@ Render thread (`RenderThread::RenderHalf`), in a loop:
 3. `RecordRouted(payload.prepared)`: DCLF's `BeginFrame` from the ticket, water work, then the driver's render half (shadow maps
    from the light set, world, post chain).
 4. The UI point: `Scaleform::ReplaySnapshotUi(snapshot)`.
-5. Renderer::End through CS's Present hook (`RenderFrameEnd`): DCLF's BeforePresent, present, seal, `State::Reset`, the harness's
-   render side. Then dynamic resolution's scale for the next frame.
+5. Renderer::End through CS's Present hook (`RenderFrameEnd`): DCLF's BeforePresent, present, seal, `State::Reset`.
+   Then dynamic resolution's scale for the next frame.
 
 `Renderer::Lock` is taken only for renders that run engine code: volumetric lighting under the console's TVL flags and an
 inline interface. In steady play the render thread never takes it.
@@ -217,7 +214,7 @@ after loads.
 
 | # | Rule | Why |
 |---|---|---|
-| 1 | Neither thread waits on the other. The render thread renders the newest snapshot or repeats; the game thread paces itself by the update cap. The only wait between them is a park at a route change. The render thread waits only for the GPU to finish a frame (`PacePresent`), and sleeps for the frame limiter. Its one other wait is `Renderer::Lock`, and only while the console's TVL flags are on; add no other case. The render thread does not wait for DCLF's pool jobs (the frame values' upload job, the cull jobs) either: it names buffers and slots, and the late recording or the GPU reads the values. `ThreadSide::RefuseRenderWait` marks what is left of such waits, reports each site once, and cs-test fails a run that logs it. | Any wait couples frame rates and can deadlock with `Renderer::Lock`. |
+| 1 | Neither thread waits on the other. The render thread renders the newest snapshot or repeats; the game thread paces itself by the update cap. The only wait between them is a park at a route change. The render thread waits only for the GPU to finish a frame (`PacePresent`), and sleeps for the frame limiter. Its one other wait is `Renderer::Lock`, and only while the console's TVL flags are on; add no other case. The render thread does not wait for DCLF's pool jobs (the frame values' upload job, the cull jobs) either: it names buffers and slots, and the late recording or the GPU reads the values. `ThreadSide::RefuseRenderWait` marks what is left of such waits, and reports each site once. | Any wait couples frame rates and can deadlock with `Renderer::Lock`. |
 | 2 | Game logic stays on the game thread; only rendering moves. | Engine CPU logic (camera updates, menu PreDisplay, light selection bookkeeping) is not rendering and is not thread-safe. |
 | 3 | Native never calls the engine's render functions, latches engine draws or reads engine-bound GPU state. Port the work instead. | Engine render code assumes the main thread and live engine state. The engine-render detector guards it. |
 | 4 | The render side reads only the snapshot, the payload (ticket, `Prepared`, light set) and its own state. Never live engine memory, never game-half state. | The game thread is already running the next update. The live-read detector counts game-mutated reads in the render half. |
@@ -253,29 +250,23 @@ When you add a feature or a capture:
 
 ## 5. Testing and debugging
 
-How to stage and run is in [tools/cs-test/README.md](../../tools/cs-test/README.md) and [testing.md](testing.md). For this
-mode in particular:
+[debugging.md](debugging.md) has the general workflow. For this mode in particular:
 
 - **Repeats and skipped snapshots.** Lockstep runs both halves on one thread, so cross-thread races never show there. Test
-  with many repeats and many skipped snapshots: `--set snapshot.cadence=repeat:3` and `drop:3` force them
-  (`CS_SNAPSHOT_CADENCE`), and the "Update Rate Cap" setting at 30 or 240 makes them as a player would.
-- **One-frame bugs need bursts.** Shots are a dozen frames apart and miss them. A `burst` step captures consecutive rendered
-  frames, labelled fresh or repeat, and `expect.flicker` scores the spikes.
+  with many repeats and many skipped snapshots: `CS_SNAPSHOT_CADENCE=repeat:3` and `drop:3` force them, and the "Update Rate Cap" setting at 30 or 240 makes them as a player would.
+- **One-frame bugs need consecutive frames.** A single screenshot misses them.
 - **The first frames after a load hold** are where most cross-thread bugs show (the render thread's first render after a park).
-- **Menu configs belong in every validation set** (`menu-scenes`, `menu-main`, `map`): those frames render
-  on the game thread.
+- **Check the menus too** (the main menu, the item, journal and stats menus, the map): those frames render on the game thread.
 - **Brightness varies between runs** (eye adaptation, weather). Check that a difference repeats before calling it a regression.
-- **Hostile NPCs**: start configs with `tgm`; the pinned-scene steps also stop AI and combat.
-- **Saturated CPUs** starve the game to 2-4 updates a second in every mode. `result.json`'s `cpu_load` says so. Don't build
-  while timing.
+- **Saturated CPUs** starve the game to 2-4 updates a second in every mode. Don't build while timing.
 - **Generic struct names** (`Camera`, `Eye`, `Inputs`) in new headers clash in the scene settings catalog generator.
 
 ### Detectors and always-on checks
 
 | Check | How to turn it on | What it tells you |
 |---|---|---|
-| Live-read detector | `--set env.CS_SNAPSHOT_DETECT=1` | `[Snapshot]` tables at loads and exit: engine reads per world frame by site, feature, category and half (capture, game half, record half, frame start, frame end). The record half's game-mutated reads must stay near 0. |
-| Misplaced engine reads | always on in development builds | `[Snapshot] misplaced engine read:` once per site, and `report.engine_reads.misplaced_reads`: the render side read a game-mutated object outside a capture, or the game thread made a read tagged as recording. Raw reads are not seen: `tools/check-engine-reads.py` counts those. |
+| Live-read detector | `CS_SNAPSHOT_DETECT=1` | `[Snapshot]` tables at loads and exit: engine reads per world frame by site, feature, category and half (capture, game half, record half, frame start, frame end). The record half's game-mutated reads must stay near 0. |
+| Misplaced engine reads | always on in development builds | `[Snapshot] misplaced engine read:` once per site: the render side read a game-mutated object outside a capture, or the game thread made a read tagged as recording. Raw reads are not seen: `tools/check-engine-reads.py` counts those. |
 | Engine-render detector | same switch (`CS_ENGINE_ZONES=1` installs only the sites, for Tracy) | `[EngineZones]` tables: engine render calls per frame by kind. Unrouted world frames: 1 (Main::DrawFrame), routed updates 0. |
 | Off-thread `Current()` | always on | `[Snapshot] Current() read off the render thread while it renders` names the call site. |
 | `ThreadSide` | always on | One line per call site that touches owned state from the wrong thread. |
@@ -288,7 +279,7 @@ mode in particular:
 
 ### Device losses and GPU faults
 
-- Every run sets `DXVK_DEBUG=hang` (crash markers; DRED on D3D12). A loss writes `device-lost` with the fault address.
+- Set `DXVK_DEBUG=hang` (crash markers; DRED on D3D12). The log then has the fault address of a loss.
 - BasicRHI retries the fault query for 3 s after a loss and decodes addresses that look like a descriptor heap base plus a float
   index. A float "index" means a shader read an index from the wrong buffer: look for a row-numbering mismatch first.
 - `BASICRHI_VK_VIEW_REF_POISON=1` points released view refs at an unbound address that names them in the fault report.
