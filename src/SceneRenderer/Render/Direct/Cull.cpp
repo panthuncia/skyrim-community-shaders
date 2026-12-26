@@ -26,7 +26,6 @@
 #include <bit>
 #include <cmath>
 #include <cstring>
-#include <mutex>
 #include <new>
 
 #include <Render/Runtime/PushStack.h>
@@ -624,21 +623,23 @@ namespace SceneRenderer::Direct
 
 	namespace
 	{
-		std::mutex liveSpheresLock;
-		std::uint64_t liveSpheresSet = 0, liveSpheresSeq = 0;  // the newest set's serial and its frame values seq
+		/** @brief The newest set whose live spheres are written, by serial, and the frame values they are of. */
+		struct LiveSpheres
+		{
+			std::uint64_t set = 0, seq = 0;
+		};
+		org::async::PublishedValue<const LiveSpheres> liveSpheres;
 	}
 
 	void NoteLiveSpheres(const ViewBatchSet& a_set, std::uint64_t a_seq)
 	{
-		const std::scoped_lock lock(liveSpheresLock);
-		liveSpheresSet = a_set.serial;
-		liveSpheresSeq = a_seq;
+		liveSpheres.Publish(std::make_shared<const LiveSpheres>(LiveSpheres{ a_set.serial, a_seq }));
 	}
 
 	std::uint64_t LiveSpheresSeq(const ViewBatchSet& a_set)
 	{
-		const std::scoped_lock lock(liveSpheresLock);
-		return liveSpheresSet == a_set.serial ? liveSpheresSeq : 0u;
+		const auto live = liveSpheres.Load();
+		return live && live->set == a_set.serial ? live->seq : 0u;
 	}
 
 	std::span<const BindlessPlacement> SampledRows(std::uint64_t a_seq)
