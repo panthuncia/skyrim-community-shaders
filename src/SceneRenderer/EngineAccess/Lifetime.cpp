@@ -101,19 +101,14 @@ namespace SceneRenderer::Engine::Lifetime
 		return nullptr;
 	}
 
-	EngineKey<RE::BSFadeNode> FadeNodeKeyOf(const RE::BSShaderProperty* a_property)
+	const void* FadeNodeKeyOf(const RE::BSShaderProperty* a_property)
 	{
-		return EngineKey<RE::BSFadeNode>(a_property ? a_property->fadeNode : nullptr);  // lifetime-ok: the accessor, a key
+		return a_property ? a_property->fadeNode : nullptr;  // lifetime-ok: the accessor, a key
 	}
 
 	RE::TESObjectREFR* ReferenceOf(const RE::NiAVObject& a_node)
 	{
 		return a_node.parent ? a_node.GetUserData() : nullptr;  // lifetime-ok: the accessor
-	}
-
-	RE::TESObjectREFR* ReferenceAtHook(const RE::NiAVObject& a_node)
-	{
-		return a_node.GetUserData();  // lifetime-ok: the accessor
 	}
 
 	bool SkinBonesReadable(const RE::BSGeometry& a_geometry, const RE::TESObjectREFR& a_reference)

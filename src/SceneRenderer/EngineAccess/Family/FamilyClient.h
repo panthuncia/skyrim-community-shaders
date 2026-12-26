@@ -11,6 +11,8 @@
 #include "SceneRenderer/EngineAccess/Family/DrawStorage.h"
 #include "SceneRenderer/EngineAccess/Family/EngineDrawFamily.h"
 
+#include <ORGModuleServices/Async/PublishedValue.h>
+
 #include <array>
 #include <atomic>
 #include <cstddef>
@@ -34,7 +36,7 @@ namespace SceneRenderer::Family
 		std::string id;
 		FrameAnchors::Anchor anchor = FrameAnchors::Anchor::EngineDraws;
 		// Written by the render thread, read by the host's thread through Current().
-		std::shared_ptr<const Run> run;
+		org::async::PublishedValue<const Run> run;
 		// What run reads, for the commits of its submission. Null outside Client::Submit. Render thread.
 		std::shared_ptr<const Owners> owners;
 		// True while the client's anchor runs for its withheld batch. The registration's active reads it.
@@ -42,7 +44,7 @@ namespace SceneRenderer::Family
 		std::atomic<std::uint64_t> executed{ 0 };  // runs submitted with this client's passes
 
 		/** @brief Any thread. The run the next commit takes. */
-		std::shared_ptr<const Run> Current() const { return std::atomic_load(&run); }
+		std::shared_ptr<const Run> Current() const { return run.Load(); }
 
 		/** @brief The host's thread, from the registration's executed. Counts a run. True for the first, which the family logs. */
 		bool CountExecuted() { return executed.fetch_add(1, std::memory_order_relaxed) == 0; }
@@ -123,7 +125,7 @@ namespace SceneRenderer::Family
 			RecentOwners::Add(client->owners);
 			++runs;
 			draws += a_run->draws.size();
-			std::atomic_store(&client->run, std::shared_ptr<const Run>(std::move(a_run)));
+			client->run.Publish(std::move(a_run));
 			const bool ran = Family::RunClient(family, client->id, client->anchor, client->pending);
 			client->owners.reset();
 			return ran;

@@ -7,7 +7,6 @@
 #include "SceneRenderer/EngineAccess/Capture/SceneCapture.h"
 #include "SceneRenderer/EngineAccess/EngineReleases.h"
 #include "SceneRenderer/EngineAccess/SceneClock.h"
-#include "SceneRenderer/EngineAccess/ShellState.h"
 #include "SceneRenderer/Extensions/ShadingFields.h"
 #include "SceneRenderer/Extensions/ShadowViews.h"
 #include "SceneRenderer/Gpu/Pipelines/DrawPipelines.h"
@@ -37,12 +36,6 @@ namespace SceneRenderer
 	bool EpochsRun()
 	{
 		return DrawsWorld() && !LoadHold::Active();
-	}
-
-	/** @brief The main depth is cleared elsewhere too, as in a menu's 3D scene, and only RenderDepth's clear is the Z-prepass's. Render thread. */
-	bool InDepthPass()
-	{
-		return ShellState::Passes().inDepthPass;
 	}
 }
 

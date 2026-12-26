@@ -9,7 +9,6 @@
 #include "SceneRenderer/EngineAccess/Walkers.h"
 #include "Utils/Zones.h"
 
-#include "SceneRenderer/EngineAccess/ShellState.h"
 #include "SceneRenderer/Extensions/ObjectContributors.h"
 #include "SceneRenderer/Extensions/Registry.h"
 #include "SceneRenderer/Render/LoadHold.h"
