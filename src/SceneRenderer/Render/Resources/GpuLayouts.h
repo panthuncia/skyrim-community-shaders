@@ -127,15 +127,6 @@ namespace SceneRenderer::Draws
 	constexpr std::uint32_t kCountTerrainGroupWord = 28;  // group 1 at word 28, group 2 at word 29
 	constexpr std::uint32_t kCountTerrainNearTestedWord = 30;
 	constexpr std::uint32_t kCountTerrainNearWord = 31;
-	// Forward counters.
-	constexpr std::uint32_t kCountForwardWord = 32;
-	constexpr std::uint32_t kCountForwardTestedWord = 33;
-	constexpr std::uint32_t kCountForwardInViewWord = 34;
-	constexpr std::uint32_t kCountForwardOccludedWord = 35;
-	constexpr std::uint32_t kCountRefractionWord = 36;
-	constexpr std::uint32_t kCountRefractionTestedWord = 37;
-	constexpr std::uint32_t kCountRefractionInViewWord = 38;
-	constexpr std::uint32_t kCountRefractionOccludedWord = 39;
 	// Draws dropped for lack of a state class sub-range, either unplanned or past capacity.
 	// Both must stay 0. A draw is never drawn with another class's state.
 	constexpr std::uint32_t kCountClassUnplannedWord = 40;
