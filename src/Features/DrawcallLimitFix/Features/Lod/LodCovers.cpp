@@ -18,6 +18,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <bit>
 #include <mutex>
 #include <span>
 #include <vector>
@@ -59,6 +60,8 @@ namespace DCLF::Features::Lod::Covers
 		};
 
 		constexpr std::uint32_t kFadedIn = 1u << 14;  // the fade node flag
+		// The fade amount of a held reference. It compares equal to 0, and its sign tells it from the 0 a script writes.
+		constexpr float kHeldAmount = -0.0f;
 
 		// A token's low bits are its slot. NoteDrawn writes the slot, so the engine side never waits for the scene lane.
 		// Two covers for an attached cell and one for a cell of the large reference grid, whose sizes are ini settings.
@@ -268,7 +271,7 @@ namespace DCLF::Features::Lod::Covers
 					continue;  // no fade root, or a cover of the other kind holds it
 				a_cover.held.push_back({ root, fade->GetFadeAmount() });
 				heldCount.fetch_add(1, std::memory_order_relaxed);
-				fade->GetFadeAmount() = 0.0f;
+				fade->GetFadeAmount() = kHeldAmount;
 				SceneWriter::Api()->NotifyWritten(fade, SWF_FIELD_FADE);
 			}
 		}
@@ -277,7 +280,7 @@ namespace DCLF::Features::Lod::Covers
 		{
 			for (const auto& held : a_cover.held) {
 				auto* fade = held.root->AsFadeNode();
-				if (fade->GetFadeAmount() != 0.0f)
+				if (std::bit_cast<std::uint32_t>(fade->GetFadeAmount()) != std::bit_cast<std::uint32_t>(kHeldAmount))
 					continue;  // a script gave it another alpha meanwhile
 				// The fade went on unseen. It starts over, or EndFadeIn ends it.
 				fade->GetFadeAmount() = held.fadeAmount;
