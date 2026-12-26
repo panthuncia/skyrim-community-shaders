@@ -737,9 +737,7 @@ namespace DCLF::Integrations::InteriorSun::Openings
 			state.keptVersion = version;
 			state.results = {};
 		}
-		static auto* const counts = RenderGraph::TestSupport::GraphFrames::CountsOf("cs.interior-sun.openings");
-		if (const auto detected = resources->detectedFrame.load(std::memory_order_relaxed))
-			RenderGraph::TestSupport::GraphFrames::NoteGraph(counts, detected);
+		RenderGraph::TestSupport::GraphFrames::Note("cs.interior-sun.openings", resources->detectedFrame.load(std::memory_order_relaxed));
 
 		const Limits limits{ block->minimumOpeningWidth, block->maximumOpeningWidth, block->minimumDepthDrop, block->minimumRimCoverage, block->traceOpeningRims };
 		const std::uint64_t content = Mix(state.placed.content, block->unculledCasters);

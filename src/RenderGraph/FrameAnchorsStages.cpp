@@ -84,7 +84,6 @@ namespace FrameAnchors
 		{
 			std::shared_ptr<const ClientDesc> desc;
 			std::array<StepMask, kDeclared> steps{};  // Client::steps
-			RenderGraph::TestSupport::GraphFrames::Counts* frames = nullptr;  // Client::frames
 		};
 
 		/** @brief How deep the calling thread is in Run (InRun). */
@@ -628,15 +627,10 @@ namespace FrameAnchors
 			// When the schedule lags the frame's description, work the schedule has off is left out. That is not a mismatch.
 			const SegmentFields& wanted = a_state.frameWanted[a_declared];
 			const bool comparable = wanted.graph == held.graph;
-			// This step's clients that are on in the schedule and have work, by index into the stage's clients, with their counts.
+			// This step's clients that are on in the schedule and have work, by index into the stage's clients.
 			// An active client the schedule turned off is a mismatch, unless the schedule only lags. Only the first kSegmentClients
 			// can be on, so the list never overflows.
-			struct Committed
-			{
-				std::uint32_t index = 0;
-				RenderGraph::TestSupport::GraphFrames::Counts* frames = nullptr;
-			};
-			std::array<Committed, RenderGraph::Frame::kSegmentClients> committed;
+			std::array<std::uint32_t, RenderGraph::Frame::kSegmentClients> committed;
 			std::uint32_t committedCount = 0;
 			const std::uint32_t local = a_state.stepTaps[a_declared][a_step]++;
 			const std::uint32_t instance = step.firstInstance + local;
@@ -668,7 +662,7 @@ namespace FrameAnchors
 							fmt::format("{} at the {} tap, instance {} of {} declared", clients[i]->id, tap, instance, declaredInstances));
 					continue;
 				}
-				committed[committedCount++] = { static_cast<std::uint32_t>(i), found->frames };
+				committed[committedCount++] = static_cast<std::uint32_t>(i);
 			}
 			// The stage runs this frame: its ticket is prepared now if it is not ready, since a stage that skips frames had its copy
 			// named at the frame's start (Schedule) and the host's thread may not have woken since.
@@ -691,19 +685,19 @@ namespace FrameAnchors
 				a_state.tapInstance = instance;
 				a_state.commitStage = a_declared;
 				for (std::uint32_t k = 0; k < committedCount; ++k) {
-					const ClientDesc& client = *clients[committed[k].index];
+					const ClientDesc& client = *clients[committed[k]];
 					ZoneScopedN("CS.Anchors.ClientCommit");
 					ZoneText(client.id.data(), client.id.size());
 					if (client.commit)
 						client.commit(a_point);
-					RenderGraph::TestSupport::GraphFrames::NoteGraph(committed[k].frames, frame.frame);
+					RenderGraph::TestSupport::GraphFrames::Note(client.id, frame.frame);
 				}
 				a_state.tapInstance = 0;
 				a_state.commitStage = kDeclared;
 			}
 			// The values reach the GPU with the stage's commit, before later work reads them. Only then is the work done (executed).
 			for (std::uint32_t k = 0; k < committedCount; ++k) {
-				const auto& client = clients[committed[k].index];
+				const auto& client = clients[committed[k]];
 				if (client->executed)
 					a_state.stagedExecuted[a_declared].emplace_back(client, a_point);
 				if (client->tapped)
@@ -1302,7 +1296,7 @@ namespace FrameAnchors
 		for (const auto i : state.anchorClients[index]) {
 			const auto& client = state.clients[i];
 			if (!client.desc->active || client.desc->active())
-				clients.push_back({ client.desc, client.steps, client.frames });
+				clients.push_back({ client.desc, client.steps });
 		}
 		bool work = !clients.empty();
 		// Declared segments: an anchor a segment holds wholly is one of its taps whenever it fires.

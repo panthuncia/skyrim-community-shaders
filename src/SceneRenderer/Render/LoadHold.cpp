@@ -69,24 +69,16 @@ namespace SceneRenderer::LoadHold
 		bool mistHideArg = false;
 		void PostMistEnd();
 
-		// The test runner treats any state but Idle as a hold.
-		void ReportHold(HoldState a_state)
-		{
-			Testing::Holds::Set("dclf:load-hold", a_state != HoldState::Idle);
-			if (a_state == HoldState::Idle)
-				Testing::Holds::Set("dclf:load-hold-world", false);
-		}
-
 		void StoreState(HoldState a_state)
 		{
 			state.store(a_state, std::memory_order_release);
-			ReportHold(a_state);
+			Testing::Holds::SetLoad(a_state != HoldState::Idle);
 		}
 
 		HoldState ExchangeState(HoldState a_state)
 		{
 			const auto previous = state.exchange(a_state, std::memory_order_acq_rel);
-			ReportHold(a_state);
+			Testing::Holds::SetLoad(a_state != HoldState::Idle);
 			return previous;
 		}
 		// A re-entry that ended at a stall does not start again until a frame without its condition.

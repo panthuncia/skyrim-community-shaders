@@ -105,13 +105,6 @@ public:
 	static bool IsWindowMinimized();
 
 	static void NotifyWindowFocus(bool a_focused);        // WM_ACTIVATEAPP / WM_ACTIVATE
-	/**
-	 * @brief Any thread (a test run's dclf:fg command): frame generation set as the menu's method stepper sets it. The render
-	 * thread writes the settings at the next render frame's start, and a frame revision carries them. 0: off, 1: FSR-FG, 2: DLSS-G.
-	 */
-	static void RequestFrameGenTest(int a_method);
-	/** @brief A test run's upscale method (the "upscale" command: an UpscaleMethod), written as RequestFrameGenTest writes its settings. */
-	static void RequestUpscaleTest(int a_method);
 	static void NotifyWindowModifying(bool a_modifying);  // WM_ENTERSIZEMOVE / WM_EXITSIZEMOVE
 	static void NotifyDisplayState(bool a_on);            // GUID_CONSOLE_DISPLAY_STATE
 
@@ -143,8 +136,6 @@ public:
 	static void LatchWindowState();
 
 	static inline std::atomic<bool> s_windowUnfocused{ false };
-	static inline std::atomic<int> s_frameGenTestRequest{ -1 };  // RequestFrameGenTest's, -1: none
-	static inline std::atomic<int> s_upscaleTestRequest{ -1 };   // RequestUpscaleTest's, -1: none
 	static inline std::atomic<bool> s_windowModifying{ false };
 	static inline std::atomic<bool> s_windowUnusableLatched{ false };
 	static inline std::atomic<bool> s_upscalerSuspendedLatched{ false };
@@ -251,10 +242,6 @@ private:
 
 
 	void BeginRenderFrame();
-	/** @brief Render thread, at the frame's start: applies a test run's pending upscale method and frame generation switches. */
-	void ApplyTestRequests();
-	/** @brief Render thread, in test runs: counts frames and logs the per-second [FGTEST] line and its stall lines. */
-	void LogFrameGenTestStats();
 	ID3D11Resource* CaptureHudlessColor();
 	/** @brief The texture the upscaler's evaluate writes: the display colour. Null when there is none. */
 	ID3D11Texture2D* UpscaledResource() const;

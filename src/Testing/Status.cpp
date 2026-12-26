@@ -3,6 +3,7 @@
 
 #include "Diagnostics/Sections/Recovery.h"
 #include "Globals.h"
+#include "RenderGraph/Fatal.h"
 #include "RenderGraph/Frame/Revision.h"
 #include "RenderGraph/Native/DeviceLoss.h"
 #include "ShaderCache.h"
@@ -12,6 +13,8 @@
 
 #include <spdlog/sinks/base_sink.h>
 
+#include <d3d11.h>
+#include <dxgi.h>
 #include <rhi.h>
 
 #include <fstream>
@@ -390,6 +393,20 @@ namespace Testing
 		Finish("device-lost", std::move(reason), 2000u);
 	}
 
+	void NotePresentResult(long a_result)
+	{
+		if (a_result != DXGI_ERROR_DEVICE_REMOVED && a_result != DXGI_ERROR_DEVICE_RESET && a_result != DXGI_ERROR_DEVICE_HUNG)
+			return;
+		const auto reason = globals::d3d::device ? static_cast<std::uint32_t>(globals::d3d::device->GetDeviceRemovedReason()) : 0u;
+		ReportDeviceLost(fmt::format("Present returned 0x{:08X}, removed reason 0x{:08X}", static_cast<std::uint32_t>(a_result), reason), 0, {}, {});
+	}
+
+	void ReportUnsafeWrite(std::string_view a_where, std::string_view a_what)
+	{
+		if (Configured())
+			::RenderGraph::Fatal("game-thread queue", fmt::format("engine state was written from {} outside GameThread::Write: {}", a_where, a_what));
+	}
+
 	void ReportCrash(std::uint32_t a_code, const void* a_address)
 	{
 		crashing.store(true, std::memory_order_relaxed);
@@ -433,6 +450,13 @@ namespace Testing
 			}
 			if (changed)
 				dirty.store(true, std::memory_order_release);
+		}
+
+		void SetLoad(bool a_active)
+		{
+			Set("dclf:load-hold", a_active);
+			if (!a_active)
+				Set("dclf:load-hold-world", false);
 		}
 
 		bool Any()

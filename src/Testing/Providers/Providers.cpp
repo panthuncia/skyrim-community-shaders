@@ -14,6 +14,8 @@ namespace Testing::Providers
 {
 	void Register()
 	{
+		RegisterBink();
+		RegisterUpscaling();
 		RegisterImageSpace();
 		RegisterPhysics();
 		if (globals::features::cameraLatencyFix.loaded && RenderGraph::Engine::Native::Requested())

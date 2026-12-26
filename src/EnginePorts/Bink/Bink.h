@@ -1,7 +1,5 @@
 #pragma once
 
-#include <string>
-
 /**
  * @brief Bink video drawn by the render graph, in graph mode (Engine::GraphMode).
  *
@@ -17,10 +15,4 @@ namespace RenderGraph::Engine::Bink
 
 	/** @brief Whether InstallHooks detoured BSMoviePlayer::Tick. Any thread, after it. */
 	bool TickHooked();
-
-	/**
-	 * @brief Plays a_file on the main thread at its next frame-job wait (SE 34554, AE 35409), for the test harness.
-	 * The console's PlayBink does nothing as a compiled script and SKSE tasks run on job threads. Only in a cs-test run.
-	 */
-	void RequestPlay(std::string a_file);
 }

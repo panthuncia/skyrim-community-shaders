@@ -464,8 +464,9 @@ void RenderGraphRuntime::StartShaderCompiler()
 #	if defined(CS_SHADER_CHECK)
 		check = RenderGraph::MakeShaderHazardCheck(*impl->shaderCompiler);
 #	endif
-		if (auto inspector = RenderGraph::PassCapture::Inspect(std::move(check)))
-			impl->shaderCompiler->Inspect(std::move(inspector));
+		check = RenderGraph::PassCapture::Inspect(std::move(check));
+		if (check)
+			impl->shaderCompiler->Inspect(std::move(check));
 	}
 	// A reload means files may have changed, so the store must read them again. This listener also runs after a publish, which changes no files.
 	PipelineRegistry()->AddListener([sourcesGeneration = PipelineRegistry()->SourcesGeneration()]() mutable {

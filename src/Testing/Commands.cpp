@@ -30,15 +30,14 @@
 #	include "Features/Effects11/SettingManager.h"
 #	include "Features/HDRDisplay.h"
 #	include "Features/PostProcessing.h"
+#	include "Features/Screenshot/BurstTaker.h"
 #	include "Features/ScreenshotFeature.h"
 #	include "FlickerScope/FlickerScope.h"
-#	include "Features/Upscaling.h"
 #	include "Globals.h"
 #	include "Input/CursorGate.h"
 #	include "Input/InputThread.h"
 #	include "Menu.h"
 #	include "Profiler.h"
-#	include "EnginePorts/Bink/Bink.h"
 #	include "EnginePorts/Targets/EngineTargetSet.h"
 #	include "EnginePorts/Tripwire/ForeignDraws.h"
 #	include "RenderGraph/Frame/Recipe.h"
@@ -725,7 +724,7 @@ namespace Testing
 			std::error_code error;
 			std::filesystem::create_directories(directory, error);
 			const std::uint64_t minSnapshot = Snapshot::InGameUpdate() ? Snapshot::LastGameId() + 1 : 0;
-			globals::features::screenshotFeature.RequestWatch(directory, threshold, record, minSnapshot);
+			ScreenshotBurst::Taker::RequestWatch(directory, threshold, record, minSnapshot);
 			logger::info("[TEST] flicker watch {} asked at game snapshot {}, threshold {:.1f}{}", name, Snapshot::LastGameId(), threshold,
 				record ? ", recording every frame" : "");
 			return true;
@@ -772,7 +771,7 @@ namespace Testing
 			std::filesystem::create_directories(directory, error);
 			// As a shot: inside a game update, from the next update's snapshot.
 			const std::uint64_t minSnapshot = Snapshot::InGameUpdate() ? Snapshot::LastGameId() + 1 : 0;
-			globals::features::screenshotFeature.RequestBurst(directory, frames, png, minSnapshot, target);
+			ScreenshotBurst::Taker::RequestBurst(directory, frames, png, minSnapshot, target);
 			logger::info("[TEST] burst {} of {} frames asked at game snapshot {}: from snapshot {} on{}", name, frames, Snapshot::LastGameId(), minSnapshot,
 				target >= 0 ? fmt::format(", engine target {}", target) : std::string());
 			return true;
@@ -2272,36 +2271,6 @@ namespace Testing
 					manager->Load(a_arg.c_str());
 				return true;
 			});
-			// "bink": <file>, a Bink movie from Data\Video, played at the main thread's next frame-job wait.
-			RegisterCommand("bink", [](const std::string& a_arg, std::string& a_error) {
-				if (a_arg.empty()) {
-					a_error = "no file";
-					return false;
-				}
-				RenderGraph::Engine::Bink::RequestPlay(a_arg);
-				return true;
-			});
-			// "fg": off|fsr|dlss, frame generation as the Upscaling menu switches it.
-			RegisterCommand("fg", [](const std::string& a_arg, std::string& a_error) {
-				if (a_arg != "off" && a_arg != "fsr" && a_arg != "dlss") {
-					a_error = "not off, fsr or dlss";
-					return false;
-				}
-				Upscaling::RequestFrameGenTest(a_arg == "off" ? 0 : a_arg == "fsr" ? 1 :
-																					 2);
-				return true;
-			});
-			// "upscale": none|taa|fsr|dlss|xess, the upscale method as the Upscaling menu sets it.
-			RegisterCommand("upscale", [](const std::string& a_arg, std::string& a_error) {
-				static constexpr std::array<std::string_view, 5> kMethods{ "none", "taa", "fsr", "dlss", "xess" };
-				const auto found = std::ranges::find(kMethods, a_arg);
-				if (found == kMethods.end()) {
-					a_error = "not none, taa, fsr, dlss or xess";
-					return false;
-				}
-				Upscaling::RequestUpscaleTest(static_cast<int>(found - kMethods.begin()));
-				return true;
-			});
 			// "pp": <effect type>=0|1, a Post Processing effect's menu toggle.
 			RegisterCommand("pp", [](const std::string& a_arg, std::string& a_error) {
 				const auto separator = a_arg.rfind('=');
@@ -2623,7 +2592,7 @@ namespace Testing
 	}
 	void RegisterWait(std::string, std::function<bool()>) {}
 	LookCounts TakeLookCounts() { return {}; }
-	std::int32_t TakeLookAngle() { return 0; }
+	void StepLookAngle(RE::PlayerCharacter*) {}
 	void ApplyLook(LookCounts) {}
 	RE::InputEvent* const* WithStick(RE::InputEvent* const* a_events, RE::InputEvent*&) { return a_events; }
 	void DispatchHeldKeys(InputDispatch, RE::BSTEventSource<RE::InputEvent*>*) {}

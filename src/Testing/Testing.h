@@ -4,6 +4,7 @@
 // configured steps and writes CommunityShaders-Test.status.json. It does not depend on any feature. Features add commands, waits
 // and load holds through the functions below.
 
+#include <atomic>
 #include <cstdint>
 #include <nlohmann/json.hpp>
 #include <filesystem>
@@ -11,6 +12,8 @@
 #include <string>
 #include <string_view>
 #include <vector>
+
+struct IDXGIFactory;
 
 namespace Testing
 {
@@ -86,8 +89,46 @@ namespace Testing
 	*/
 	void DispatchHeldKeys(InputDispatch a_dispatch, RE::BSTEventSource<RE::InputEvent*>* a_dispatcher);
 
-	/** @brief PlayerCharacter::Update's start (the stall probe's look hops): the "look angle:<counts>" step, taken once. */
-	std::int32_t TakeLookAngle();
+	/** @brief One input poll's test input (Hooks.cpp's poll thunk), made where the devices were read: the counts are taken even when the menu eats the poll. */
+	struct PollInput
+	{
+		LookCounts look = TakeLookCounts();
+		RE::InputEvent* stick = nullptr;
+
+		/** @brief Before the dispatch: the events to dispatch. */
+		RE::InputEvent* const* WithStick(RE::InputEvent* const* a_events) { return Testing::WithStick(a_events, stick); }
+
+		/** @brief After the dispatch, whose engine function is at a_dispatch: the look counts and the held keys. */
+		void AfterDispatch(std::uintptr_t a_dispatch, RE::BSTEventSource<RE::InputEvent*>* a_dispatcher)
+		{
+			ApplyLook(look);
+			DispatchHeldKeys(reinterpret_cast<InputDispatch>(a_dispatch), a_dispatcher);
+		}
+	};
+
+	/** @brief PlayerCharacter::Update's start (the stall probe's look hops): the "look angle:<counts>" step, straight into the player's yaw before the update reads it. */
+	void StepLookAngle(RE::PlayerCharacter* a_player);
+
+	/** @brief Publication's game-update pacing: CS_TEST_UPDATE_JITTER's wait at the scope's end, after the cap's wait, so the cap's slots do not absorb it. */
+	struct UpdateJitter
+	{
+		~UpdateJitter();
+	};
+
+	/**
+	 * @brief CS_TEST_ADAPTER=<part of its name>: the game makes its device on that GPU. A PC with two can then test both: the game
+	 * itself takes the first one whatever its INI says. At the game's CreateDXGIFactory, before it reads the adapter.
+	 */
+	void TakeAdapter(IDXGIFactory* a_factory);
+
+	/** @brief CS_TEST_UNFOCUSED=1: the run is the tabbed-out window, whatever has the foreground. True, with a_unfocused set, when it is on. */
+	bool HoldUnfocused(std::atomic<bool>& a_unfocused);
+
+	/**
+	 * @brief CS_TEST_PIN_COMPOSITE_SIZE=1: a defect a capture's size check must find. The deferred composite's groups become the smallest
+	 * it ever had, for good.
+	 */
+	void PinCompositeSize(std::uint32_t& a_groupsX, std::uint32_t& a_groupsY);
 
 	/** @brief Whether a test configuration was read: this run is a test run. */
 	bool Configured();
@@ -102,6 +143,9 @@ namespace Testing
 		 * DCLF's load hold reports here as "dclf:load-hold".
 		 */
 		void Set(std::string_view a_name, bool a_active);
+
+		/** @brief Any thread: DCLF's load hold starts or ends. An end also ends its world part, "dclf:load-hold-world". */
+		void SetLoad(bool a_active);
 
 		/** @brief Any thread: whether any hold is active. */
 		bool Any();
@@ -164,6 +208,12 @@ namespace Testing
 	 * seconds later in a test run. a_where names the path that saw it.
 	 */
 	void ReportDeviceLost(std::string_view a_where, std::uint64_t a_faultAddress, std::string_view a_faultKind, std::string_view a_markers);
+
+	/** @brief The presenting thread, after Present: a removed, reset or hung device ends the test run with the outcome device-lost. */
+	void NotePresentResult(long a_result);
+
+	/** @brief Any thread, at an engine write outside GameThread::Write (a_what) from a_where: fatal in a test run. */
+	void ReportUnsafeWrite(std::string_view a_where, std::string_view a_what);
 
 	/** @brief The unhandled exception filter: writes the outcome crashed. Best effort; it does not allocate much. */
 	void ReportCrash(std::uint32_t a_code, const void* a_address);

@@ -4,6 +4,7 @@
 
 #include "Features/Upscaling.h"
 
+#include "Testing/Testing.h"
 #include "Utils/Switches.h"
 #include <Windows.h>
 
@@ -48,16 +49,13 @@ namespace
 	/** @brief The window state now: minimized, unfocused (unless CS_UPSCALE_UNFOCUSED=1), or being sized or moved. */
 	bool ReadWindowUnusable()
 	{
-		// CS_TEST_UNFOCUSED=1: a test run that is the tabbed-out window, whatever has the foreground.
-		static const bool s_forceUnfocused = Switches::On("CS_TEST_UNFOCUSED");
-		if (s_forceUnfocused)
-			Upscaling::s_windowUnfocused.store(true, std::memory_order_relaxed);
-		else if (const auto foregroundWindow = GetForegroundWindow()) {
-			DWORD foregroundProcess = 0;
-			GetWindowThreadProcessId(foregroundWindow, &foregroundProcess);
-			if (foregroundProcess != 0)
-				Upscaling::s_windowUnfocused.store(foregroundProcess != GetCurrentProcessId(), std::memory_order_relaxed);
-		}
+		if (!Testing::HoldUnfocused(Upscaling::s_windowUnfocused))
+			if (const auto foregroundWindow = GetForegroundWindow()) {
+				DWORD foregroundProcess = 0;
+				GetWindowThreadProcessId(foregroundWindow, &foregroundProcess);
+				if (foregroundProcess != 0)
+					Upscaling::s_windowUnfocused.store(foregroundProcess != GetCurrentProcessId(), std::memory_order_relaxed);
+			}
 
 		// CS_UPSCALE_UNFOCUSED=1: unattended test runs on another monitor keep frame generation and HDR's composite while another
 		// process has the foreground; minimized and size/move still suspend.

@@ -25,7 +25,7 @@
 #include "RenderGraph/RunGate.h"
 #include "RenderGraph/ShaderBindings.h"
 #include "RenderGraph/SharedConstants.h"
-#include "Utils/Switches.h"
+#include "Testing/Testing.h"
 
 #include <OpenRenderGraph/Host/HostAccess.h>
 #include <Render/PassBuilders.h>
@@ -406,14 +406,7 @@ struct ORGDeferredComposite::Impl
 				Fatal("the null descriptor could not be made");
 		}
 		const auto program = programs[frame.interior][frame.ssgiSpecular].Get();
-#if !defined(CS_RELEASE_PROFILE)
-		// What a capture's size check must find: the smallest size the composite ever had, kept for good.
-		if (static const bool pinned = Switches::On("CS_TEST_PIN_COMPOSITE_SIZE"); pinned) {
-			static std::uint32_t smallestX = UINT32_MAX, smallestY = UINT32_MAX;
-			frame.groupsX = smallestX = std::min(smallestX, frame.groupsX);
-			frame.groupsY = smallestY = std::min(smallestY, frame.groupsY);
-		}
-#endif
+		Testing::PinCompositeSize(frame.groupsX, frame.groupsY);
 		auto& cached = byNormals[normals];
 		if (cached && cached->program == program && cached->groupsX == frame.groupsX && cached->groupsY == frame.groupsY)
 			return cached;

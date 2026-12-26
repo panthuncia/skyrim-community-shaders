@@ -83,4 +83,11 @@ namespace FlickerScope
 	void RegisterCommands();
 }
 
+#else
+
+namespace FlickerScope
+{
+	inline void OnSceneReady() {}
+}
+
 #endif

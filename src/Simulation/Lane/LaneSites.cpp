@@ -10,6 +10,7 @@
 #include "EnginePorts/MainTick.h"
 #include "RenderGraph/Fatal.h"
 #include "Scheduling/EngineTrace.h"
+#include "Testing/ChainHookTest.h"
 #include "Testing/Testing.h"
 #include "Utils/FrameTiming.h"
 #include "Utils/Runtime.h"
@@ -358,52 +359,6 @@ namespace Simulation::Lane
 		}
 	}
 
-#if !defined(CS_RELEASE_PROFILE)
-	/**
-	* @brief CS_TEST_CHAIN_HOOK=1: a stand-in for another plugin's call-site hooks, written before the lane's own. It hooks Main::Update's
-	* stage reset call (around the lane's detour on the reset function, as .NET Script Framework's frame event does) and its temp
-	* effects call (a lane site, which the lane's thunk must call through) and counts its calls. Test builds only.
-	*/
-	namespace ChainTest
-	{
-		std::atomic<std::uint64_t> g_resets{ 0 }, g_tempEffects{ 0 };
-
-		struct StageReset
-		{
-			static void thunk(void* a_stages)
-			{
-				g_resets.fetch_add(1, std::memory_order_relaxed);
-				func(a_stages);
-			}
-			static inline REL::Relocation<decltype(thunk)> func;
-		};
-
-		struct TempEffects
-		{
-			static void thunk(void* a_this, float a_delta)
-			{
-				g_tempEffects.fetch_add(1, std::memory_order_relaxed);
-				func(a_this, a_delta);
-			}
-			static inline REL::Relocation<decltype(thunk)> func;
-		};
-
-		void Install()
-		{
-			if (!Switches::On("CS_TEST_CHAIN_HOOK"))
-				return;
-			const auto mainUpdate = REL::RelocationID(35565, 36564).address();
-			stl::write_thunk_call<StageReset>(mainUpdate + REL::Relocate(0x1E, 0x3E));
-			stl::write_thunk_call<TempEffects>(InMainUpdate(0x53C, 0x8E6, 0x8F8));
-			logger::info("[Lane] chain test: test hooks on Main::Update's stage reset and temp effects calls, before the lane's");
-			::Testing::RegisterExitReport([] {
-				logger::info("[Lane] chain test: the stage reset hook ran {} times, the temp effects hook {} times; lane totals: {} passes, {} lane steps, {} main-only",
-					g_resets.load(), g_tempEffects.load(), g_totalPasses.load(), g_totalLane.load(), g_totalMainOnly.load());
-			});
-		}
-	}
-#endif
-
 	void Install()
 	{
 		g_frameAnimTime = reinterpret_cast<float*>(REL::RelocationID(516940, 403447).address());
@@ -412,9 +367,7 @@ namespace Simulation::Lane
 		// The sites, struct offsets and job lists were compared on every runtime.
 		if (!Util::Runtime::In(Util::Runtime::kAll))
 			RenderGraph::Fatal("simulation lane", fmt::format("it was checked on {}, and this game is {}", Util::Runtime::Names(Util::Runtime::kAll), REL::Module::get().version().string()));
-#if !defined(CS_RELEASE_PROFILE)
-		ChainTest::Install();
-#endif
+		::Testing::ChainHookTest::InstallLane();
 
 		struct Site
 		{

@@ -144,6 +144,14 @@ namespace ScreenshotBurst
 		Watch watchState;
 	};
 
+	/** @brief What the screenshot lane gets of a burst: a captured frame, or its end, at which the lane writes its files. */
+	struct Entry
+	{
+		std::shared_ptr<Burst> burst;
+		Frame frame;
+		bool end = false;
+	};
+
 	/** @brief The cell lumas (Rec. 601, 8-bit, times 256) of an 8-bit BGRX or RGBA image. Empty for other formats. */
 	std::vector<std::uint16_t> Grid(const DirectX::Image& a_image);
 

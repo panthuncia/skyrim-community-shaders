@@ -37,7 +37,6 @@
 #include "RenderGraph/RunGate.h"
 #include "RenderGraph/SharedConstants.h"
 #include "Snapshot/EngineReads.h"
-#include "RenderGraph/Testing/GraphFrames.h"
 #include "Utils/Hash.h"
 
 #include <DirectXTex.h>
@@ -799,7 +798,6 @@ namespace FrameAnchors
 				a_client.passRows[static_cast<std::size_t>(pass.row) / 64] |= 1ull << (static_cast<std::uint32_t>(pass.row) % 64);
 		Client client;
 		client.desc = std::make_shared<const ClientDesc>(std::move(a_client));
-		client.frames = RenderGraph::TestSupport::GraphFrames::CountsOf(client.desc->id);
 		StageMask stages = StagesHolding(*client.desc);
 		auto* existing = FindClient(state, client.desc->id);
 		std::shared_ptr<const ClientDesc> replaced;

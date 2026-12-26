@@ -308,10 +308,7 @@ namespace DCLF::Integrations::InteriorSun::WindowEntries
 			// Until the revision that makes the maps is adopted they are one texel, so nothing can draw and the sun is not shut in.
 			const bool made = Vars::Adopted(Vars::InteriorSunWindows());
 			Extensions::SetSunWindowMapsPending((panes != 0 && !made) || (openings.wanted && !openings.ready));
-			// A test run's evidence that the window maps drew (expect.graph_frames).
-			static auto* const counts = RenderGraph::TestSupport::GraphFrames::CountsOf("cs.interior-sun.window-entries");
-			if (const auto drawn = resources->drawnFrame.load(std::memory_order_relaxed))
-				RenderGraph::TestSupport::GraphFrames::NoteGraph(counts, drawn);
+			RenderGraph::TestSupport::GraphFrames::Note("cs.interior-sun.window-entries", resources->drawnFrame.load(std::memory_order_relaxed));
 			if (panes != panesSeen) {
 				panesSeen = panes;
 				logger::info("[DCLF] interior sun: {} window panes in the scene", panes);
