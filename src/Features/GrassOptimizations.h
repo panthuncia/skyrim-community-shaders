@@ -44,9 +44,9 @@ public:
 		float CollisionDistance = 2048.0f;
 		bool EnableMeshLOD = true;
 		bool EnableMidLOD = true;
-		float MidLODPixelSize = 8.0f;
+		float MidLODPixelSize = 25.0f;
 		bool EnableFarLOD = true;
-		float FarLODPixelSize = 4.0f;
+		float FarLODPixelSize = 14.0f;
 		float MeshLODBandPixels = 3.0f;
 	};
 
