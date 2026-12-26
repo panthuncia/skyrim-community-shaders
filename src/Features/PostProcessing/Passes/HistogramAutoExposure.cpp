@@ -3,9 +3,11 @@
 
 #include "Features/PostProcessing/PostEffect.h"
 
+#include "Features/DrawcallLimitFix.h"
 #include "Features/LinearLighting.h"
 #include "Features/PostProcessing/HistogramAutoExposure.h"
 #include "Globals.h"
+#include "RenderGraph/Frame/FrameDriver.h"
 #include "RenderGraph/Frame/OneShot.h"
 #include "RenderGraph/GraphResources.h"
 #include "RenderGraph/RenderGraphRuntime.h"
@@ -200,7 +202,10 @@ namespace PostChain
 			}
 			if (restart)
 				effect.restart.Take();
-			a_commit.Write(constants, exposure.Constants(fill || restart));
+			// A menu keeps one picture of the world, the last one drawn before the load hold ends. The eye must be adapted in it, as
+			// it cannot adapt later: the map opened in a dark room would stay overexposed.
+			const bool stillPicture = RenderGraph::Frame::Driver::Current().kind == RenderGraph::Frame::Kind::FrozenWorld && DrawcallLimitFix::PresentsHeld();
+			a_commit.Write(constants, exposure.Constants(fill || restart || stillPicture));
 			effect.readback->Commit(a_commit, stamp);
 			effect.TakeReadbacks(exposure);
 		}

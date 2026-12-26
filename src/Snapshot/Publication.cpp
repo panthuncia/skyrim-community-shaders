@@ -36,6 +36,7 @@
 #include "Simulation/Step.h"
 #include "Utils/AtomicStats.h"
 #include "Utils/Clocks.h"
+#include "Utils/Game.h"
 #include "Utils/GameThread.h"
 #include "Utils/MenuState.h"
 #include "Utils/Switches.h"
@@ -359,7 +360,7 @@ namespace Snapshot
 			const RE::FormID cellId = cell ? cell->GetFormID() : 0;
 			const auto* world = cell && !cell->IsInteriorCell() ? cell->GetRuntimeData().worldSpace : nullptr;
 			const RE::FormID worldId = world ? world->GetFormID() : 0;
-			a_snapshot.interior = cell && cell->IsInteriorCell();
+			a_snapshot.interior = Util::ShowsInterior(cell);
 			a_snapshot.worldLoaded = has3D && cell;
 			// Both roots' bits are taken before the water update (WaterEffects::Capture), as RenderPlayerView takes them before
 			// SetupSunAndSky: the reflection cube's update hides the player's current root and leaves the frame to show it again.

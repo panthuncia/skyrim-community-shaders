@@ -266,7 +266,7 @@ namespace Snapshot
 		FrameKind kind = FrameKind::MainMenu;
 		std::uint64_t loadEpoch = 0;  // loading screens begun this session
 		MenuStates menus{};
-		bool interior = false;                                     // the player's cell is an interior
+		bool interior = false;                                     // the main view shows the player's cell and it is an interior (Util::ShowsInterior)
 		bool worldLoaded = false;                                  // the player has 3D and a parent cell: a frozen menu can draw the world behind it
 		bool firstPersonShown = false;                             // the player's first-person root is not hidden at the capture's start (Main::RenderPlayerView's test)
 		bool thirdPersonShown = false;                             // the player's third-person root is not hidden at the capture's start (a pov switch hides it)

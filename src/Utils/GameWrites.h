@@ -89,6 +89,7 @@ enum class GameWrite : std::uint8_t
 	kScreenshotIni,
 	kAuroraWorldspaces,
 	kSkySyncWorldspaces,
+	kSkySyncLightColors,
 	// The render graph.
 	kScreenSizeAfterResize,
 	// The scene renderer.
@@ -153,6 +154,7 @@ namespace GameThread
 		{ "Screenshot: bAllowScreenShot", kNowOrMainTick },
 		{ "Procedural Aurora's disabled worldspaces", kMainTick },
 		{ "Sky Sync's disabled worldspaces", kMainTick },
+		{ "Sky Sync: the light colours Physical Sky changed", kMainTick },
 		{ "the engine's screen size after a resize", kMainTick },
 		{ "Drawcall Limit Fix: the Mist Menu's end after a load", kMainTick },
 		{ "Run test conditions", kMainTick },

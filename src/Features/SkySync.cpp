@@ -460,7 +460,10 @@ bool SkySync::Update(const RE::Sky* sky)
 	if (!sun || !climate || !player)
 		return false;
 
-	const auto cell = player->GetParentCell();
+	// The world map opened in an interior shows the worldspace outside: no cell, and the worldspace's north.
+	const auto playerCell = player->GetParentCell();
+	const bool mapFromInterior = playerCell && playerCell->IsInteriorCell() && !Util::ShowsInterior(playerCell);
+	const auto cell = mapFromInterior ? nullptr : playerCell;
 	bool resetTransition = false;
 
 	const bool cellChanged = cell != currentCell;
@@ -469,8 +472,9 @@ bool SkySync::Update(const RE::Sky* sky)
 		const bool resetFaderForCellChange = cell && prevCell &&
 		                                     (cell->IsInteriorCell() != currentCellInterior ||
 												 cell->GetRuntimeData().worldSpace != currentCellWorldspace);
-		// Crossing exterior cells must not cut a sun/moon fade short; only a new space or a first cell snaps it
-		resetTransition = !prevCell || resetFaderForCellChange;
+		// Crossing exterior cells must not cut a sun/moon fade short; only a new space or a first cell snaps it.
+		// The map is a new space too, and its one Sky::Update must end the fade, as the game is paused after it.
+		resetTransition = !prevCell || resetFaderForCellChange || mapFromInterior;
 		if (!cell)
 			currentCell = nullptr;  // keep the cache in sync so a cell-less frame doesn't reset every frame
 		if (resetFaderForCellChange)
@@ -478,6 +482,12 @@ bool SkySync::Update(const RE::Sky* sky)
 	}
 	if (cell)
 		SetSkyRotation(sky, cell);
+	if (mapFromInterior) {
+		const auto* tes = CS_ENGINE_READ(TES, CapturePoint, globals::game::tes);
+		currentCellWorldspace = tes ? tes->GetRuntimeData2().worldSpace : nullptr;
+		cellNorthRotation = currentCellWorldspace ? currentCellWorldspace->northRotation : 0.0f;
+		ApplySkyRotation(sky);
+	}
 	if (cellChanged)
 		UpdateWorldspaceDisabled();
 
@@ -542,7 +552,16 @@ bool SkySync::Update(const RE::Sky* sky)
 
 void SkySync::PublishWorkingLightColors(const std::optional<std::array<RE::NiColor, 3>>& a_colors)
 {
+	if (WorkingLightColors() == a_colors)
+		return;
 	workingLightColors.Publish(a_colors ? std::make_shared<const std::array<RE::NiColor, 3>>(*a_colors) : nullptr);
+	GameThread::Write(GameWrite::kSkySyncLightColors, [this] {
+		const auto* sky = CS_ENGINE_READ(Sky, Other, globals::game::sky);
+		if (!active || !sky || !sky->sun)
+			return;
+		globals::features::linearLighting.ClearSunlightColor(sky->sun->light.get());
+		ApplyLightColor(sky);
+	});
 }
 
 std::optional<std::array<RE::NiColor, 3>> SkySync::WorkingLightColors() const
@@ -711,6 +730,11 @@ void SkySync::SetSkyRotation(const RE::Sky* sky, RE::TESObjectCELL* cell)
 		currentCellWorldspace = cell->GetRuntimeData().worldSpace;
 		cellNorthRotation = cell->GetNorthRotation();
 	}
+	ApplySkyRotation(sky);
+}
+
+void SkySync::ApplySkyRotation(const RE::Sky* sky)
+{
 	// A north marker's Z angle has the opposite sign to the cell's north rotation.
 	const float rotation = settings.OverrideSkyNorth.Adopted() ? -DirectX::XMConvertToRadians(settings.SkyNorthAngle.Adopted()) : cellNorthRotation;
 	if (rotation == currentSkyRotation)
