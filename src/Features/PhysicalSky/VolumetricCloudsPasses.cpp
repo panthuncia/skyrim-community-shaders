@@ -756,7 +756,7 @@ void VolumetricCloudsPasses::Stage(PhysicalSky& a_feature, const Frame& a_frame)
 	auto& state = *impl;
 	state.pending.reset();
 	if (!inputs)
-		Fatal("no cloud inputs (ORGCloudInputs) are wired");
+		Fatal("no cloud inputs (CloudInputs) are wired");
 	CloudRegistrationKey key;
 	CloudSeen seen;
 	if (!inputs(f, key.inputs))
