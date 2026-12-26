@@ -183,6 +183,6 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 	/** @brief Diagnostic: the stream an upload made now would belong to. Any thread. */
 	std::uint64_t UploadSequence();
 
-	/** @brief Counts since the last call, for the census line. */
-	std::string TakeStatsLine();
+	/** @brief Diagnostic: how often a texture got new memory because a draw of the open stream read it (StartVersion). Any thread. */
+	std::uint64_t NewVersions();
 }

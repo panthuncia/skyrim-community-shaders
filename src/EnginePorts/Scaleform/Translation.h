@@ -82,7 +82,6 @@ namespace RenderGraph::Engine::Scaleform::Translation
 	constexpr std::uint32_t kNoOffset = ~0u;
 	constexpr std::uint32_t kViewportRenderTexture = 1;
 	constexpr std::uint32_t kViewportScissor = 4;
-	constexpr std::uint64_t kReportEvery = 1000;
 
 	/** @brief GRenderer::BitmapDesc. */
 	struct BitmapDesc
@@ -123,21 +122,15 @@ namespace RenderGraph::Engine::Scaleform::Translation
 	 */
 	struct Counters
 	{
-		std::mutex mutex;
-		std::uint64_t graph = 0;
-		std::uint64_t mixed = 0;
-		std::uint64_t lost = 0;
-		std::uint64_t segments = 0;
-		std::uint64_t scratchSegments = 0;             // into a scratch image, for a GFx render target or a filter pass
-		std::map<std::string, std::uint64_t> reasons;  // a whole display counts once
+		std::atomic<std::uint64_t> graph{ 0 }, mixed{ 0 }, lost{ 0 }, segments{ 0 };
+		std::atomic<std::uint64_t> scratchSegments{ 0 };  // into a scratch image, for a GFx render target or a filter pass
+		std::mutex mutex;                                 // guards reasons
+		std::map<std::string, std::uint64_t> reasons;     // a whole display counts once
 		// Seen counts: translated 3D draws, filter draws, pushed targets and display target switches inside displays.
 		std::atomic<std::uint64_t> draws3D{ 0 }, blurs{ 0 }, colorMatrices{ 0 }, pushes{ 0 }, displayTargets{ 0 };
 	};
 
 	Counters& Count();
-
-	/** @brief Logs the DrawInterface counts and CS's UI objects with the census (Renderer.cpp). */
-	void ReportUi();
 
 	void CountLost(const char* a_reason);
 
@@ -258,8 +251,8 @@ namespace RenderGraph::Engine::Scaleform::Translation
 	};
 
 	/**
-	 * @brief The targets UI::DrawInterface bound, read from the engine's shadow state because the context's state is stale under
-	 * the flush latch. At record time DrawInterface is a game-side producer, so those are capture-point reads. A
+	 * @brief The targets UI::DrawInterface bound, read from the engine's shadow state where DrawInterface
+	 * leaves its target. At record time DrawInterface is a game-side producer, so those are capture-point reads. A
 	 * record-only stream reads them at its replay instead (a_atReplay), on the render owner. a_target is the colour target when the
 	 * caller knows it, and kNONE to read it from the shadow state.
 	 */

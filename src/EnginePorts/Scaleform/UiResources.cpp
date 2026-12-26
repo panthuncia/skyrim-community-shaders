@@ -98,16 +98,7 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 		// The stream an upload made now belongs to: the open one, or the next.
 		std::atomic<std::uint64_t> g_uploadSequence{ 1 };
 
-		struct Stats
-		{
-			std::atomic<std::uint64_t> textures{ 0 }, targets{ 0 }, live{ 0 }, uploads{ 0 }, uploadBytes{ 0 }, applied{ 0 }, versions{ 0 };
-		};
-
-		Stats& Counts()
-		{
-			static Stats s_stats;
-			return s_stats;
-		}
+		std::atomic<std::uint64_t> g_newVersions{ 0 };
 
 		/** @brief The live CS textures, for the census. A texture is in it from CreateTexture to its destructor. */
 		struct Registry
@@ -292,9 +283,6 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 
 		void Queue(Upload a_upload)
 		{
-			auto& counts = Counts();
-			counts.uploads.fetch_add(1, std::memory_order_relaxed);
-			counts.uploadBytes.fetch_add(a_upload.bytes.size(), std::memory_order_relaxed);
 			auto& uploads = UiResources::Queue();
 			std::scoped_lock lock(uploads.mutex);
 			uploads.queue.push_back(std::move(a_upload));
@@ -348,7 +336,7 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 				a_texture.texture = made.detach();
 				a_texture.view = view.detach();
 			}
-			Counts().versions.fetch_add(1, std::memory_order_relaxed);
+			g_newVersions.fetch_add(1, std::memory_order_relaxed);
 			return true;
 		}
 
@@ -364,7 +352,6 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 			}
 			ReleaseData(*a_self);
 			FreeHandlers(a_self->multipleHandlers, a_self->handlers);
-			Counts().live.fetch_sub(1, std::memory_order_relaxed);
 			if (a_flags & 1)
 				delete a_self;
 			return a_self;
@@ -707,7 +694,6 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 			Release(a_self->depth);
 			Release(a_self->target);
 			FreeHandlers(a_self->multipleHandlers, a_self->handlers);
-			Counts().live.fetch_sub(1, std::memory_order_relaxed);
 			if (a_flags & 1)
 				delete a_self;
 			return a_self;
@@ -782,8 +768,6 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 		texture->vtable = g_textureVtable.data() + 1;
 		texture->refCount = 1;
 		texture->renderer = a_renderer;
-		Counts().textures.fetch_add(1, std::memory_order_relaxed);
-		Counts().live.fetch_add(1, std::memory_order_relaxed);
 		{
 			auto& live = Live();
 			std::scoped_lock lock(live.mutex);
@@ -799,8 +783,6 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 		target->vtable = g_targetVtable.data() + 1;
 		target->refCount = 1;
 		target->renderer = a_renderer;
-		Counts().targets.fetch_add(1, std::memory_order_relaxed);
-		Counts().live.fetch_add(1, std::memory_order_relaxed);
 		return target;
 	}
 
@@ -1003,7 +985,6 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 			context->UpdateSubresource(upload.texture.get(), upload.subresource, upload.whole ? nullptr : &upload.box, upload.bytes.data(), upload.rowPitch, 0);
 			textures->push_back(std::move(upload.texture));
 		}
-		Counts().applied.fetch_add(ready.size(), std::memory_order_relaxed);
 		std::uint64_t applied = g_appliedSequence.load(std::memory_order_relaxed);
 		while (applied < a_sequence && !g_appliedSequence.compare_exchange_weak(applied, a_sequence, std::memory_order_relaxed)) {}
 		// The uploads' texture references go to the retire queue: the frame's copies may still read them.
@@ -1115,17 +1096,8 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 		return out;
 	}
 
-	std::string TakeStatsLine()
+	std::uint64_t NewVersions()
 	{
-		auto& counts = Counts();
-		std::size_t queued = 0;
-		{
-			auto& uploads = Queue();
-			std::scoped_lock lock(uploads.mutex);
-			queued = uploads.queue.size();
-		}
-		return fmt::format("CS UI objects: {} textures and {} targets made, {} alive; {} uploads ({} KiB) queued, {} applied, {} waiting, {} new versions; temp pool {} targets, {} stencils",
-			counts.textures.exchange(0), counts.targets.exchange(0), counts.live.load(), counts.uploads.exchange(0), counts.uploadBytes.exchange(0) / 1024,
-			counts.applied.exchange(0), queued, counts.versions.exchange(0), Pool().targets.size(), Pool().stencils.size());
+		return g_newVersions.load(std::memory_order_relaxed);
 	}
 }

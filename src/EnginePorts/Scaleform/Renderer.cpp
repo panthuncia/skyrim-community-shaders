@@ -11,7 +11,6 @@
 #include "EnginePorts/Scaleform/UiTrace.h"
 #include "EnginePorts/Tripwire/ForeignDraws.h"
 #include "EnginePorts/Tripwire/Tripwire.h"
-#include "Features/HDRDisplay.h"
 #include "Features/Upscaling.h"
 #include "Globals.h"
 #include "RenderGraph/Fatal.h"
@@ -350,7 +349,7 @@ namespace RenderGraph::Engine::Scaleform
 			if (!FrameAnchors::IsRenderOwner())
 				g_offProducerCalls.fetch_add(1, std::memory_order_relaxed);
 			else if (g_strayCalls.fetch_add(1, std::memory_order_relaxed) == 0)
-				logger::warn("[ORG] Scaleform: GFx called the renderer on the render owner outside DrawInterface; the call is not drawn (counted in the census line)");
+				logger::warn("[ORG] Scaleform: GFx called the renderer on the render owner outside DrawInterface; the call is not drawn (counted in a capture's UI trace)");
 			return false;
 		}
 
@@ -569,7 +568,7 @@ namespace RenderGraph::Engine::Scaleform
 				RecordPlain(UiOp::PopBlendMode);
 		}
 
-		void DrawIndexedTriList(void*, std::int32_t a_base, std::int32_t a_min, std::int32_t a_count, std::int32_t a_start, std::int32_t a_triangles)
+		void DrawIndexedTriList(void*, std::int32_t a_base, std::int32_t, std::int32_t, std::int32_t a_start, std::int32_t a_triangles)
 		{
 			if (!Recording())
 				return;
@@ -579,8 +578,6 @@ namespace RenderGraph::Engine::Scaleform
 			RecordStyleTextures(stream, Rec().mirror.fill);
 			auto& command = stream.Add(UiOp::DrawIndexedTriList);
 			command.a = a_base;
-			command.b = a_min;
-			command.c = a_count;
 			command.d = a_start;
 			command.e = a_triangles;
 		}
@@ -849,13 +846,6 @@ namespace RenderGraph::Engine::Scaleform
 		ID3D11DeviceContext* GetContext(void*)
 		{
 			return UiResources::Context();
-		}
-
-		/** @brief The destructor stays the D3D1x renderer's (it runs at shutdown). */
-		void* Destroy(void* a_renderer, std::uint32_t a_flags)
-		{
-			using DestroyFn = void* (*)(void*, std::uint32_t);
-			return Original<DestroyFn>(kDestructor)(a_renderer, a_flags);
 		}
 
 		/**
@@ -1254,7 +1244,6 @@ namespace RenderGraph::Engine::Scaleform
 			set(kFillStyleGouraud, &FillStyleGouraud);
 			// And the renderer's own slots: textures, targets and the video mode are CS's.
 			UiResources::Install();
-			set(kDestructor, &Destroy);
 			set(kGetRenderCaps, &GetRenderCaps);
 			set(kCreateTexture, &CreateTexture);
 			set(kCreateTextureYUV, &CreateTextureYUV);
@@ -1317,31 +1306,17 @@ namespace RenderGraph::Engine::Scaleform
 		return false;
 	}
 
-	/** @brief Logs, with the census, how the DrawInterface calls ran and CS's UI objects. */
-	void Translation::ReportUi()
-	{
-		logger::info(
-			"[ORG] Scaleform: DrawInterface {} record-only (replayed at the UI point), {} per display; {} engine render calls inside a record-only "
-			"DrawInterface; {} GFx calls on the render owner outside DrawInterface",
-			g_recordOnly.load(std::memory_order_relaxed), g_perDisplay.load(std::memory_order_relaxed), g_otherWork.load(std::memory_order_relaxed),
-			g_strayCalls.load(std::memory_order_relaxed));
-		logger::info("[ORG] Scaleform: {}", UiResources::TakeStatsLine());
-		logger::info("[ORG] Scaleform: {}", Passes::DescribeInstances());
-	}
-
 	void Install()
 	{
 		logger::info("[ORG] Scaleform: hooking the renderer's factory");
 		stl::detour_thunk<CreateRenderer>(REL::RelocationID(82831, 84952));
-		if (!REL::Module::IsVR()) {
-			stl::detour_thunk<DrawInterface>(REL::RelocationID(79947, 82084));
-			stl::detour_thunk<BookPreDisplay>(REL::RelocationID(50121, 51052));
-			// MapMenu::PreDisplay is a jump into its local map menu's, so the vtable slot is replaced.
-			REL::Relocation<std::uintptr_t> mapMenu{ RE::VTABLE_MapMenu[0] };
-			MapPreDisplay::func = mapMenu.write_vfunc(7, MapPreDisplay::thunk);
-			if (!DrawInterface::func.address() || !BookPreDisplay::func.address())
-				RenderGraph::Fatal("Scaleform", "DrawInterface or BookMenu::PreDisplay could not be hooked");
-		}
+		stl::detour_thunk<DrawInterface>(REL::RelocationID(79947, 82084));
+		stl::detour_thunk<BookPreDisplay>(REL::RelocationID(50121, 51052));
+		// MapMenu::PreDisplay is a jump into its local map menu's, so the vtable slot is replaced.
+		REL::Relocation<std::uintptr_t> mapMenu{ RE::VTABLE_MapMenu[0] };
+		MapPreDisplay::func = mapMenu.write_vfunc(7, MapPreDisplay::thunk);
+		if (!DrawInterface::func.address() || !BookPreDisplay::func.address())
+			RenderGraph::Fatal("Scaleform", "DrawInterface or BookMenu::PreDisplay could not be hooked");
 	}
 
 	bool BookPagesDrawn()
@@ -1360,8 +1335,8 @@ namespace RenderGraph::Engine::Scaleform
 		std::string out;
 		{
 			std::scoped_lock lock(counters.mutex);
-			out += fmt::format("  displays: {} on the graph, {} with draws left out, {} not on the graph; {} graph segments ({} into scratch images)\n", counters.graph,
-				counters.mixed, counters.lost, counters.segments, counters.scratchSegments);
+			out += fmt::format("  displays: {} on the graph, {} with draws left out, {} not on the graph; {} graph segments ({} into scratch images)\n",
+				counters.graph.load(), counters.mixed.load(), counters.lost.load(), counters.segments.load(), counters.scratchSegments.load());
 			for (const auto& [reason, count] : counters.reasons)
 				out += fmt::format("  left out or lost: {} x {}\n", count, reason);
 		}
@@ -1372,7 +1347,8 @@ namespace RenderGraph::Engine::Scaleform
 			"{} on other threads outside a UI producer (dropped); {} engine render calls inside a record-only DrawInterface\n",
 			g_streamsFinished.load(), g_streamsReplayed.load(), g_recordOnly.load(), g_perDisplay.load(), g_strayCalls.load(), g_offProducerCalls.load(), g_otherWork.load());
 		out += fmt::format("  {}\n", Passes::DescribeInstances());
-		out += fmt::format("  uploads: next stream {}, applied through stream {}\n", UiResources::UploadSequence(), UiResources::AppliedSequence());
+		out += fmt::format("  uploads: next stream {}, applied through stream {}; {} textures given new memory after a draw read them\n", UiResources::UploadSequence(),
+			UiResources::AppliedSequence(), UiResources::NewVersions());
 		return out;
 	}
 
@@ -1488,6 +1464,6 @@ namespace RenderGraph::Engine::Scaleform
 		if (t_uiMode != UiMode::RecordOnly)
 			return;
 		if (g_otherWork.fetch_add(1, std::memory_order_relaxed) == 0)
-			logger::warn("[ORG] Scaleform: {} inside a record-only DrawInterface: it draws before the UI point's displays instead of between them (counted in the census line)", a_what);
+			logger::warn("[ORG] Scaleform: {} inside a record-only DrawInterface: it draws before the UI point's displays instead of between them (counted in a capture's UI trace)", a_what);
 	}
 }
