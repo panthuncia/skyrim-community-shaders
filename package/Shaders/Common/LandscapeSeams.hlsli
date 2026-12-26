@@ -3,7 +3,8 @@
 
 #include "Common/Permutation.hlsli"
 
-// Borrowed layers blend color, normal and material only; parallax height stays on the engine's six layers.
+// A page's texel height-blends the borrowed layers like the engine's six (EM_TERRAIN_BORROWED_LAYERS). Without pages, shading
+// blends their color, normal and material by vertex weight, and its parallax height stays on the engine's six layers.
 // Seams are a runtime branch rather than a permutation: every landscape pixel shader carries this code and
 // runs it only on draws whose pass set the seams descriptor bit, which halves the landscape pixel shaders
 // to compile. Every use is gated on IsActive(), so other draws take the same arithmetic as without seams.
@@ -22,6 +23,7 @@ namespace LandscapeSeams
 
 	static const uint FlagPbr = 1u << 0;
 	static const uint FlagGlint = 1u << 8;
+	static const uint FlagDisplacement = 1u << 16;
 	static const uint FlagValid = 1u << 31;
 
 	static const float QuadSize = 2048.0;
@@ -32,9 +34,19 @@ namespace LandscapeSeams
 	// quad's row. Row 0 is all zero.
 	StructuredBuffer<QuadData> DCLFSeamQuads : register(t39);
 
-	uint Descriptor(uint index)
+	// Each of the row's words holds a descriptor in its low DescriptorBits. A borrowed layer's first two words hold the descriptor
+	// of its height map above those, HeightBits in each (Features/Landscape/LandscapeSeams.cpp, PackHeights).
+	static const uint DescriptorBits = 20;
+	static const uint HeightBits = 10;
+	static const uint DescriptorMask = (1u << DescriptorBits) - 1u;
+
+	uint RowWord(uint index)
 	{
 		return DCLFShading[DCLFObjectIndex].LandscapeSeamsTextures[index >> 2][index & 3];
+	}
+	uint Descriptor(uint index)
+	{
+		return RowWord(index) & DescriptorMask;
 	}
 	// A heap index that stays in the heap on a row with no seam data (zero). A compiler may load a descriptor before the branch that
 	// guards its use, and 0xFFFFFFFF reads past the heap: a GPU page fault on AMD.
@@ -51,6 +63,17 @@ namespace LandscapeSeams
 	Texture2D<float4> Borrowed(uint layer, uint texture)
 	{
 		return ResourceDescriptorHeap[DCLF_SEAM_INDEX(HeapIndex(2 + layer * 3 + texture))];
+	}
+	Texture2D<float4> ColorOf(uint layer)
+	{
+		return Borrowed(layer, 0);
+	}
+	Texture2D<float4> DisplacementOf(uint layer)
+	{
+		const uint word = 2 + layer * 3;
+		const uint descriptor = (RowWord(word) >> DescriptorBits) | ((RowWord(word + 1) >> DescriptorBits) << HeightBits);
+		const uint index = max(descriptor, 1u) - 1u;
+		return ResourceDescriptorHeap[DCLF_SEAM_INDEX(index)];
 	}
 
 	/**

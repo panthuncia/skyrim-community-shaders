@@ -60,7 +60,8 @@ void TerrainPages::BeginFrame(const std::vector<std::pair<std::int32_t, std::int
 	const auto wanted = testMode.load(std::memory_order_relaxed);
 	// A resize can bring a pool with more or fewer rows, whose tiles hold nothing yet: every page is wrong, as in a new worldspace.
 	const auto rows = port.TileRows();
-	const bool changed = view.worldSpace != worldSpace || wanted != mode || rows != tileRows;
+	const bool again = reread.exchange(false, std::memory_order_relaxed);
+	const bool changed = view.worldSpace != worldSpace || wanted != mode || rows != tileRows || again;
 	if (rows != tileRows)
 		port.PoolChanged();
 	if (changed) {
@@ -218,8 +219,10 @@ void TerrainPages::Run()
 	// A LOD cell that finished loading changes the LOD background of the pages over it.
 	for (const auto& [x, y] : lod.TakeUploadedCells()) {
 		constexpr float kCell = 4096.0f;
+		// The bake blends neighbouring quads into each other this far past the border (EM_LOD_TERRAIN_SEAM_VERTICES).
+		constexpr float kSeam = 3.0f * 128.0f;
 		++residency.counters.lodUploads;
-		residency.InvalidateWorldRect(x * kCell, y * kCell, (x + 1) * kCell, (y + 1) * kCell);
+		residency.InvalidateWorldRect(x * kCell - kSeam, y * kCell - kSeam, (x + 1) * kCell + kSeam, (y + 1) * kCell + kSeam);
 	}
 	auto next = std::make_unique<Plan>();
 	next->world = laneWorld;

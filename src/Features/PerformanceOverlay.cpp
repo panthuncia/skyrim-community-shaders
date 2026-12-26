@@ -1548,6 +1548,8 @@ void PerformanceOverlay::UpdateMetrics()
 	if (state.frequency == 0) {
 		REX::W32::QueryPerformanceFrequency(&state.frequency);
 		REX::W32::QueryPerformanceCounter(&state.lastFrameCounter);
+		QueryPerformanceFrequency(&state.overlayTimingFrequency);
+		QueryPerformanceCounter(&state.lastUpdateTime);
 		return;
 	}
 
@@ -1567,12 +1569,6 @@ void PerformanceOverlay::UpdateMetrics()
 	}
 
 	// Calculate smooth values for display using the user-defined update interval
-	// Initialize overlay timing frequency if needed
-	if (state.overlayTimingFrequency.QuadPart == 0) {
-		QueryPerformanceFrequency(&state.overlayTimingFrequency);
-		QueryPerformanceCounter(&state.lastUpdateTime);
-	}
-
 	LARGE_INTEGER now;
 	QueryPerformanceCounter(&now);
 	float deltaTime = (now.QuadPart - state.lastUpdateTime.QuadPart) /

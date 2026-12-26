@@ -237,6 +237,12 @@ uint64_t ExtendedMaterials::TerrainVTContentKey() const
 	return contentKey;
 }
 
+void ExtendedMaterials::GameLoaded()
+{
+	if (terrainPages && Util::IsSeasonsOfSkyrimLoaded())
+		terrainPages->Reread();
+}
+
 void ExtendedMaterials::EarlyPrepass()
 {
 	DCLF::HeightBounds::Get().SetWanted(settings.EnableParallax != 0, settings.EnableComplexMaterial != 0);

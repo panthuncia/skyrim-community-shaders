@@ -72,6 +72,9 @@ public:
 	/** @brief Any thread. Every page bakes again, as after a shader reload. */
 	void Reset() { resets.fetch_add(1, std::memory_order_relaxed); }
 
+	/** @brief Any thread. The LAND is read again as well, as in a new worldspace: its textures can differ with the season. */
+	void Reread() { reread.store(true, std::memory_order_relaxed); }
+
 	/** @brief Render thread. The lane's counters over its last window. */
 	const TerrainVT::Counters& Shown();
 
@@ -125,6 +128,7 @@ private:
 	RenderGraph::Frame::LatestSlot<Feedback, RenderGraph::Frame::WholeValue> feedbacks;
 	RenderGraph::Frame::EventQueue<Event, 64> events;
 	std::atomic<std::uint32_t> resets{ 0 };
+	std::atomic<bool> reread{ false };
 	std::atomic<TestMode> testMode{ TestMode::Pages };
 	// Lane to render thread.
 	RenderGraph::Frame::LatestSlot<Plan, RenderGraph::Frame::WholeValue> plans;
