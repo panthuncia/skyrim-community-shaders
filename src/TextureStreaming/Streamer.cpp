@@ -6,9 +6,11 @@
 #include "Globals.h"
 #include "Policy.h"
 #include "RenderGraph/Async/Lanes.h"
+#include "RenderGraph/Fatal.h"
 #include "RenderGraph/Native/Native.h"
 #include "TextureStreaming/GraphWindows.h"
 #include "TextureStreaming/Report.h"
+#include "Utils/FileSystem.h"
 #include "Utils/Logging.h"
 #include "Utils/Switches.h"
 #include "Vram/GraphMemory.h"
@@ -1001,7 +1003,7 @@ namespace TextureStreaming
 				    << t.pinned.load(std::memory_order_relaxed) << '\t' << t.failures.load(std::memory_order_relaxed) << '\t' << (has ? t.bytesFrom[resident] : 0) << '\t'
 				    << t.bytesFrom[t.wantedTop] << '\t' << t.fullBytes << '\t' << side(0) << '\t' << (has ? side(resident) : 0u) << '\t' << side(t.wantedTop) << '\n';
 			}
-			logger::info("[TextureStreaming] wrote {} textures to {}", a_textures.size(), a_path.string());
+			logger::info("[TextureStreaming] wrote {} textures to {}", a_textures.size(), Util::FileSystem::ToUtf8(a_path));
 		}
 
 		// Why the texture's window has the size it has. The tick's thread, after the tick chose what each wants.
@@ -1262,8 +1264,13 @@ namespace TextureStreaming
 		void ScheduleTick()
 		{
 			const bool posted = ::RenderGraph::Frame::DetachAfter(kTick, ::RenderGraph::Frame::Executor::Streaming, "texture streaming tick", [] {
-				static Controller controller;
-				Tick(controller);
+				// The scheduler keeps a job's exception to itself. Without a next tick, no window would be loaded or released any more.
+				try {
+					static Controller controller;
+					Tick(controller);
+				} catch (const std::exception& e) {
+					RenderGraph::Fatal("texture streaming", std::format("the tick failed: {}", e.what()));
+				}
 				ScheduleTick();
 			});
 			if (!posted)
