@@ -233,6 +233,9 @@ public:
 	void PostDisplay();
 	void PerformUpscaling();
 	void UpscaleDepth();
+	/** @brief The frame's jitter in UV of its render-size textures, as the depth upscale takes it off. Zero when the frame is not
+	 * upscaled. Render thread. */
+	[[nodiscard]] float2 RenderJitterUv() const;
 	/** @brief The depth upscale's constants for this frame: the jitter, and the wide kernel's choice with its hysteresis. */
 
 	static double GetRefreshRate(HWND a_window);

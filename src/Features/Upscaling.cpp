@@ -975,6 +975,14 @@ void Upscaling::PerformUpscaling()
 	globals::state->RefreshBufferDim();
 }
 
+float2 Upscaling::RenderJitterUv() const
+{
+	const float2 display = Util::DisplaySize();
+	if (!IsUpscalingActive() || display.x <= 0.0f || display.y <= 0.0f)
+		return { 0.0f, 0.0f };
+	return { jitter.x / (display.x * resolutionScale.x), jitter.y / (display.y * resolutionScale.y) };
+}
+
 void Upscaling::UpscaleDepth()
 {
 	ZoneScoped;
