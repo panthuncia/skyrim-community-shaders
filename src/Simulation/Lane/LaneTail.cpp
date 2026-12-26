@@ -86,21 +86,6 @@ namespace Simulation::Lane
 			std::atomic<std::uint64_t> g_list4DoneNs{ 0 };
 			std::atomic<bool> g_playerRagdollPending{ false };  // the player's Ragdoll post physics waits for the join
 
-			/** @brief The calling thread's slot in Skyrim's TLS, or null before it has one. */
-			std::byte* EngineTls()
-			{
-				static const DWORD index = [] {
-					const auto base = REL::Module::get().base();
-					const auto* dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(base);
-					const auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS64*>(base + dos->e_lfanew);
-					const auto& dir = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_TLS];
-					const auto* tls = reinterpret_cast<const IMAGE_TLS_DIRECTORY64*>(base + dir.VirtualAddress);
-					return *reinterpret_cast<const DWORD*>(tls->AddressOfIndex);
-				}();
-				auto** slots = reinterpret_cast<std::byte**>(__readgsqword(0x58));
-				return slots ? slots[index] : nullptr;
-			}
-
 			/**
 			* @brief The main thread runs a job's body as a job thread would: its stage events go to set 0. TLS +0x880 is the thread's set
 			* (1 on the main thread), so the jobs' own SetJobTaskEvent calls signal what the job threads would have.
@@ -110,7 +95,7 @@ namespace Simulation::Lane
 			public:
 				AsJobThread()
 				{
-					if (auto* tls = EngineTls()) {
+					if (auto* tls = Snapshot::SideEffects::EngineTls()) {
 						set = reinterpret_cast<std::uint32_t*>(tls + 0x880);
 						saved = std::exchange(*set, 0u);
 					}

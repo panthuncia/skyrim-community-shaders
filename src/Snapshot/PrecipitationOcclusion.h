@@ -69,8 +69,7 @@ namespace Snapshot::PrecipitationOcclusion
 		RE::NiPoint3 direction{};  // ComputeProjection's inputs, for DrawnMask
 		float cubeSize = 0.0f;
 		RE::NiPoint3 previousForward{};
-		MapCamera mask{};                        // the precipitation mask's camera on the game side
-		std::array<float, 16> maskProjection{};  // its occlusion projection from the game camera's eye, which the rain emitter holds
+		MapCamera mask{};  // the precipitation mask's camera on the game side
 		bool operator==(const Block&) const = default;
 	};
 

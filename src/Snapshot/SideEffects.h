@@ -2,6 +2,7 @@
 
 #include "Snapshot/FrameSnapshot.h"
 
+#include <cstddef>
 #include <cstdint>
 #include <string>
 
@@ -80,4 +81,7 @@ namespace Snapshot::SideEffects
 
 	/** @brief The counters since the last call, as one log line, or empty outside native. */
 	std::string TakeStatsLine();
+
+	/** @brief The calling thread's slot in Skyrim's TLS (the module's TLS directory index), or null before it has one. */
+	std::byte* EngineTls();
 }
