@@ -30,7 +30,7 @@ namespace FrameAnnotations
 	{
 		static void thunk(RE::BSShader* shader, RE::BSRenderPass* pass, uint32_t renderFlags)
 		{
-			if (GeometryEventsEnabled()) {
+			if (globals::state->AnnotateDraws()) {
 				uint32_t descriptor = 0;
 				if (CS_ENGINE_READ(Shaders, CapturePoint, globals::game::currentPixelShader) && *CS_ENGINE_READ(Shaders, CapturePoint, globals::game::currentPixelShader)) {
 					descriptor = (*CS_ENGINE_READ(Shaders, CapturePoint, globals::game::currentPixelShader))->id;
@@ -53,7 +53,7 @@ namespace FrameAnnotations
 		{
 			func(shader, pass, renderFlags);
 
-			if (GeometryEventsEnabled()) {
+			if (globals::state->AnnotateDraws()) {
 				globals::state->EndPerfEvent();
 			}
 		}
@@ -333,21 +333,10 @@ namespace FrameAnnotations
 		static inline REL::Relocation<decltype(thunk)> func;
 	};
 
-	namespace
-	{
-		bool hooksInstalled = false;
-	}
-
-	bool GeometryEventsEnabled()
-	{
-		return hooksInstalled && globals::state->AnnotateDraws();
-	}
-
 	void OnPostPostLoad()
 	{
 		if (!globals::state->frameAnnotations)
 			return;
-		hooksInstalled = true;
 
 		stl::detour_thunk<Main_RenderShadowmasks>(REL::RelocationID(100422, 107140));
 

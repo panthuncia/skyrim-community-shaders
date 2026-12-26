@@ -208,18 +208,10 @@ void RenderDoc::Load()
 
 void RenderDoc::DrawSettings()
 {
-	// Include enable toggle and annotation forcing logic here
-	bool prevRenderDocCapture = enableRenderDocCapture;
-	if (ImGui::Checkbox(T(TKEY("enable_capture"), "Enable RenderDoc Capture"), &enableRenderDocCapture)) {
-		const bool enabled = enableRenderDocCapture;
-		enableRenderDocCapture = prevRenderDocCapture;
-		SetCaptureEnabled(enabled);
-	}
+	ImGui::Checkbox(T(TKEY("enable_capture"), "Enable RenderDoc Capture"), &enableRenderDocCapture);
 
-	if (auto _tt = Util::HoverTooltipWrapper()) {
+	if (auto _tt = Util::HoverTooltipWrapper())
 		ImGui::Text("%s", T(TKEY("enable_capture_tooltip"), "Enable RenderDoc frame capture for providing debug captures to the Community Shaders team."));
-		ImGui::Text("%s", T(TKEY("enable_capture_tooltip2"), "Enabling capture will force-enable frame annotations for easier debugging and will restore the previous setting when disabled."));
-	}
 
 	bool renderDocCaptureEnabled = enableRenderDocCapture;
 	bool renderDocActive = IsAvailable();
@@ -789,19 +781,6 @@ bool RenderDoc::TriggerConfiguredCapture(bool a_checkDiskSpace)
 	}
 
 	return true;
-}
-
-void RenderDoc::SetCaptureEnabled(bool a_enabled)
-{
-	if (a_enabled == enableRenderDocCapture)
-		return;
-	enableRenderDocCapture = a_enabled;
-	if (a_enabled) {
-		globals::state->useFrameAnnotations = globals::state->frameAnnotations;
-		globals::state->frameAnnotations = true;
-	} else {
-		globals::state->frameAnnotations = globals::state->useFrameAnnotations;
-	}
 }
 
 bool RenderDoc::HandleCaptureHotkey(uint32_t a_vkKey)

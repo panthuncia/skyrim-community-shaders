@@ -3527,7 +3527,6 @@
     "feature.renderdoc.double_click_hint": "Kliknij dwukrotnie, aby otworzyć zrzut bezpośrednio w RenderDoc.",
     "feature.renderdoc.enable_capture": "Włącz przechwytywanie",
     "feature.renderdoc.enable_capture_tooltip": "Aktywuje mechanizm hookowania RenderDoc w silniku gry.",
-    "feature.renderdoc.enable_capture_tooltip2": "Wymaga uruchomienia gry przy wsparciu RenderDoc lub wstrzyknięcia biblioteki DLL.",
     "feature.renderdoc.hide_overlay": "Ukryj ostrzeżenie w nakładce",
     "feature.renderdoc.hide_overlay_tooltip": "Ukrywa ostrzeżenie RenderDoc w nakładce. Nie jest to zapisywane i resetuje się przy każdym uruchomieniu gry.",
     "feature.renderdoc.hover_hint": "Najedź kursorem, aby zobaczyć podgląd lub dodatkowe informacje.",

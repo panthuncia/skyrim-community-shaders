@@ -353,23 +353,17 @@ public:
 	 */
 	[[nodiscard]] static uint32_t GetRuntimePixelBits(const RE::BSShader& a_shader);
 
-	/** @brief Whether perf events reach a consumer: an attached capture tool, a connected Tracy client, or an Nsight Perf pass. */
-	[[nodiscard]] bool PerfEventsConsumed() const;
-	/** @brief Whether Frame Annotations' per-draw events are worth building: the setting is on and consumed. */
-	[[nodiscard]] bool AnnotateDraws() const { return frameAnnotations && PerfEventsConsumed(); }
-	/** @brief Opens a named GPU performance event (D3D annotation + Tracy zone). */
+	/** @brief Whether Frame Annotations' per-draw events are worth building: the setting is on and a Tracy client is connected. */
+	[[nodiscard]] bool AnnotateDraws() const;
+	/** @brief Opens a named perf event: a Tracy CPU zone on this thread, while a Tracy client is connected. */
 	void BeginPerfEvent(std::string_view title);
-	/** @brief Closes the most recent GPU performance event. */
+	/** @brief Closes the most recent perf event of this thread. */
 	void EndPerfEvent();
-	/** @brief Inserts a single-point GPU performance marker. */
-	void SetPerfMarker(std::string_view title);
 
 	/** @brief Converts and stores the GPU adapter description from wide string. */
 	void SetAdapterDescription(const std::wstring& description);
 
 	bool frameAnnotations = false;
-	/** @brief Debugger events are being emitted (Frame Annotations, or a capture tool is attached). */
-	bool debuggerEvents = false;
 
 	// Pass D3DCOMPILE_PARTIAL_PRECISION to fxc. With explicit min16float types this is
 	// mostly belt-and-braces in SM5, but it lets the compiler downgrade unmarked float
@@ -564,8 +558,6 @@ public:
 	void SetFeatureFavorite(const std::string& featureName, bool isFavorite);
 	bool IsFeatureFavorite(const std::string& featureName);
 
-	bool useFrameAnnotations = false;
-
 	// --- Utility Methods ---
 	/**
 	 * @brief Base helper that iterates through valid shader types (excluding None and Total)
@@ -655,13 +647,11 @@ private:
 	uint historyResetFrame = UINT_MAX;
 	uint historyBreakFrame = UINT_MAX;  // the frame historyBreaks last counted
 	std::uint32_t historyBreaks = 0;
-	winrt::com_ptr<ID3DUserDefinedAnnotation> pPerf;
 };
 #pragma warning(pop)
 
 /**
- * @brief A debugger event (Nsight, RenderDoc, PIX) around one scope of GPU work, emitted only while
- * State::debuggerEvents is on, so the name costs nothing otherwise.
+ * @brief A perf event (State::BeginPerfEvent) around one scope, opened only while Frame Annotations is on.
  */
 class ScopedPerfEvent
 {
