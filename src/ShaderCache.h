@@ -264,12 +264,11 @@ namespace SIE
 			completionTime.store(0, std::memory_order_relaxed);
 		}
 
-		/** @brief A compile job's work, taken when the job starts: a queued permutation-matrix task, or -- only once the matrix is
-		 *  empty -- a queued aux closure. None when nothing is queued. The matrix always wins over aux, preserving LPT priority
-		 *  ordering. Under compilationMutex. */
+		/** @brief A compile job's work, taken when the job starts: a queued direct job, or else the
+		 *  permutation-matrix task of the highest priority. None when nothing is queued. Under compilationMutex. */
 		std::optional<std::variant<ShaderCompilationTask, std::function<void()>>> TakeNextLocked();
 		/** @brief Under compilationMutex: how much is queued for compile jobs to take. */
-		size_t QueuedWorkLocked() const { return directTasks.size() + availableTasks.size() + demandedTasks.size() + pendingAuxTasks.size(); }
+		size_t QueuedWorkLocked() const { return directTasks.size() + availableTasks.size() + demandedTasks.size(); }
 		/** @brief Queues a job the compile jobs take before the matrix (ShaderCache::RunCompileJob). */
 		void EnqueueDirect(std::function<void()> work);
 		/** @brief Enqueues a task for compilation. */
@@ -279,10 +278,6 @@ namespace SIE
 		/** @brief A compile job ended, or was dropped before it started (a_started false): frees its slot and dispatches what the
 		 *  slot lets run. */
 		void ReleaseDispatchSlot(bool a_started);
-		/** @brief Queues a compile closure that isn't a ShaderCompilationTask (currently:
-		 *  standalone shader compiles from EnqueueStandaloneShaderCompile)
-		 *  to share the same dispatchedTasksInFlight budget as the main permutation matrix. Dispatches a job for it. */
-		void EnqueueAux(std::function<void()> work);
 		/** @brief Resets all task queues and counters for a fresh compilation pass. */
 		void Clear();
 		/** @brief Formats a millisecond duration into a human-readable time string. */
@@ -346,7 +341,6 @@ namespace SIE
 		std::set<ShaderCompilationTask, TaskPriorityLess> demandedTasks;
 		std::set<ShaderCompilationTask, TaskPriorityLess> tasksInProgress;
 		std::set<ShaderCompilationTask, TaskPriorityLess> processedTasks;  // completed or failed
-		std::deque<std::function<void()>> pendingAuxTasks;                 // see EnqueueAux/TakeNextLocked
 		std::deque<std::function<void()>> directTasks;                     // see EnqueueDirect
 	};
 
@@ -545,58 +539,6 @@ namespace SIE
 		RE::BSGraphics::ComputeShader* GetComputeShader(const RE::BSShader& shader,
 			uint32_t descriptor);
 
-		/// Callback fired once a standalone compute shader finishes compiling or
-		/// loads from disk. Runs on a compilation-pool worker thread; the pointer
-		/// is null on failure (never throws). The caller owns thread-safe storage.
-		/// A non-null pointer is one owned reference: the callback must either
-		/// take ownership (e.g. winrt::com_ptr::attach) or Release() it.
-		using ComputeShaderReadyCallback = std::function<void(ID3D11ComputeShader*)>;
-
-		/// Shader class selector for the standalone (non-BSShader) async compile path.
-		enum class StandaloneShaderClass
-		{
-			Vertex,
-			Pixel,
-			Compute
-		};
-
-		/// Same contract as ComputeShaderReadyCallback, but for any shader class;
-		/// the pointer is the matching ID3D11VertexShader / ID3D11PixelShader /
-		/// ID3D11ComputeShader interface.
-		using StandaloneShaderReadyCallback = std::function<void(ID3D11DeviceChild*)>;
-
-		/// @brief Compile (or load from the persistent shader store) a standalone vertex/pixel/compute
-		///        shader on the shared compilation pool, off the calling thread.
-		/// @param sourcePath  HLSL source path under Data/Shaders (e.g.
-		///                    Data\\Shaders\\PostProcessing\\Vignette\\vignette.ps.hlsl).
-		/// @param entryPoint  HLSL entry function name.
-		/// @param defines     Preprocessor macro name/value pairs; the caller must
-		///                    keep each string alive until the callback fires
-		///                    (string literals satisfy this).
-		/// @param shaderClass Which shader stage to compile for.
-		/// @param onReady     Invoked exactly once when the shader is ready.
-		void EnqueueStandaloneShaderCompile(
-			std::wstring sourcePath,
-			std::string entryPoint,
-			std::vector<std::pair<const char*, const char*>> defines,
-			StandaloneShaderClass shaderClass,
-			StandaloneShaderReadyCallback onReady);
-
-		/// @brief Compile (or load from the persistent shader store) a standalone compute shader
-		///        through Util::CompileShader on the shared compilation pool, off the calling thread.
-		/// @param sourcePath  HLSL source path under Data/Shaders (e.g.
-		///                    Data\\Shaders\\PostProcessing\\DoF\\dof.cs.hlsl).
-		/// @param entryPoint  HLSL entry function name.
-		/// @param defines     Preprocessor macro name/value pairs; the caller must
-		///                    keep each string alive until the callback fires
-		///                    (string literals satisfy this).
-		/// @param onReady     Invoked exactly once when the shader is ready.
-		void EnqueueComputeShaderCompile(
-			std::wstring sourcePath,
-			std::string entryPoint,
-			std::vector<std::pair<const char*, const char*>> defines,
-			ComputeShaderReadyCallback onReady);
-
 		/// @brief Source files may have changed, so the next builds must read them again.
 		///        A feature calls this before it recompiles its own shaders.
 		void ReloadShaderSources();
@@ -637,8 +579,6 @@ namespace SIE
 		 */
 		uint64_t GetCurrentFailedCount();
 		uint64_t GetTotalTasks();
-		/** @brief Standalone compiles queued or running, which IsCompiling() does not count. */
-		uint32_t GetStandalonePending() const { return standalonePending.load(std::memory_order_relaxed); }
 		uint64_t GetDiskHitTasks();
 		void IncCacheHitTasks();
 		/** @brief Where the shader store lives and how much it holds. */
@@ -691,7 +631,6 @@ namespace SIE
 		/** @brief Switches compilation mode, dropping unstarted precompiles when entering background mode, and wakes the dispatcher. */
 		void SetBackgroundCompilation(bool value);
 		std::atomic_bool backgroundCompilation{ false };
-		std::atomic<uint32_t> standalonePending{ 0 };  ///< EnqueueStandaloneShaderCompile calls whose callback has not returned.
 		bool menuLoaded = false;
 
 		enum class LightingShaderTechniques

@@ -2607,37 +2607,6 @@ namespace SIE
 		isDump = value;
 	}
 
-	void ShaderCache::EnqueueStandaloneShaderCompile(
-		std::wstring sourcePath,
-		std::string entryPoint,
-		std::vector<std::pair<const char*, const char*>> defines,
-		StandaloneShaderClass shaderClass,
-		StandaloneShaderReadyCallback onReady)
-	{
-		static constexpr std::array kProfiles{ "vs_5_0", "ps_5_0", "cs_5_0" };
-		static_assert(static_cast<size_t>(StandaloneShaderClass::Compute) + 1 == kProfiles.size());
-		standalonePending.fetch_add(1, std::memory_order_relaxed);
-		compilationSet.EnqueueAux(
-			[this, sourcePath = std::move(sourcePath), entryPoint = std::move(entryPoint), defines = std::move(defines),
-				profile = kProfiles[static_cast<size_t>(shaderClass)], onReady = std::move(onReady)]() {
-				onReady(globals::d3d::device && globals::state ? Util::CompileShader(sourcePath.c_str(), defines, profile, entryPoint.c_str()) : nullptr);
-				standalonePending.fetch_sub(1, std::memory_order_relaxed);
-			});
-	}
-
-	void ShaderCache::EnqueueComputeShaderCompile(
-		std::wstring sourcePath,
-		std::string entryPoint,
-		std::vector<std::pair<const char*, const char*>> defines,
-		ComputeShaderReadyCallback onReady)
-	{
-		EnqueueStandaloneShaderCompile(std::move(sourcePath), std::move(entryPoint), std::move(defines),
-			StandaloneShaderClass::Compute,
-			[onReady = std::move(onReady)](ID3D11DeviceChild* shader) {
-				onReady(static_cast<ID3D11ComputeShader*>(shader));
-			});
-	}
-
 	void ShaderCache::ReloadShaderSources()
 	{
 		Util::BeginShaderStoreGeneration();
@@ -3655,8 +3624,6 @@ namespace SIE
 			directTasks.pop_front();
 			return std::variant<ShaderCompilationTask, std::function<void()>>(std::in_place_index<1>, std::move(work));
 		}
-		// Matrix tasks are checked before aux so queued shader work always wins
-		// admission over standalone compute-shader work when both are ready.
 		if (!availableTasks.empty() || !demandedTasks.empty()) {
 			// Startup policy: keep dispatching the hardest queued work first.
 			// This preserves the existing priority score while preventing light tasks
@@ -3673,12 +3640,6 @@ namespace SIE
 
 			tasksInProgress.insert(task);
 			return std::variant<ShaderCompilationTask, std::function<void()>>(std::in_place_index<0>, task);
-		}
-
-		if (!pendingAuxTasks.empty()) {
-			auto work = std::move(pendingAuxTasks.front());
-			pendingAuxTasks.pop_front();
-			return std::variant<ShaderCompilationTask, std::function<void()>>(std::in_place_index<1>, std::move(work));
 		}
 
 		return std::nullopt;
@@ -3700,15 +3661,6 @@ namespace SIE
 		{
 			std::scoped_lock lock(compilationMutex);
 			directTasks.push_back(std::move(work));
-		}
-		globals::shaderCache->DispatchCompilations();
-	}
-
-	void CompilationSet::EnqueueAux(std::function<void()> work)
-	{
-		{
-			std::scoped_lock lock(compilationMutex);
-			pendingAuxTasks.push_back(std::move(work));
 		}
 		globals::shaderCache->DispatchCompilations();
 	}
@@ -3898,7 +3850,7 @@ namespace SIE
 		std::scoped_lock lock(compilationMutex);
 		availableTasks.clear();
 		demandedTasks.clear();
-		// Aux closures are kept: their owners are promised exactly one callback and discard stale results themselves.
+		// Direct jobs are kept: each counts as compiling until it returns (RunCompileJob).
 		tasksInProgress.clear();
 		processedTasks.clear();
 		totalTasks = 0;
