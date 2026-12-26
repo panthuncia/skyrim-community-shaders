@@ -153,7 +153,7 @@ static bool DrawStepper(const char* a_label, int* a_index, const std::vector<con
 
 static bool DrawToggleStepper(const char* a_label, bool* a_value, bool a_disabled = false)
 {
-	const std::vector<const char*> onOff = { "Off", "On" };
+	const std::vector<const char*> onOff = { T(TKEY("off"), "Off"), T(TKEY("on"), "On") };
 	int idx = *a_value ? 1 : 0;
 	if (DrawStepper(a_label, &idx, onOff, a_disabled)) {
 		*a_value = (idx == 1);
@@ -219,7 +219,7 @@ void Upscaling::DrawSettings()
 
 	ImGui::SeparatorText(T(TKEY("upscaling_header"), "Upscaling"));
 	{
-		std::vector<const char*> techLabels = { "Off", T(TKEY("method_taa"), "TAA"), "FSR" };
+		std::vector<const char*> techLabels = { T(TKEY("off"), "Off"), T(TKEY("method_taa"), "TAA"), "FSR" };
 		std::vector<UpscaleMethod> techMethods = { UpscaleMethod::kNONE, UpscaleMethod::kTAA, UpscaleMethod::kFSR };
 		if (xessAvailable) {
 			techLabels.push_back("XeSS");
@@ -358,7 +358,7 @@ void Upscaling::DrawSettings()
 
 	if (reflexAvailable) {
 		ImGui::SeparatorText(T(TKEY("ll_header"), "Low Latency"));
-		const std::vector<const char*> reflexStates = { "Off", "On", T(TKEY("reflex_on_boost"), "On + Boost") };
+		const std::vector<const char*> reflexStates = { T(TKEY("off"), "Off"), T(TKEY("on"), "On"), T(TKEY("reflex_on_boost"), "On + Boost") };
 		const bool fgForcesReflex = IsFrameGenerationActive() &&
 		                            (GetFrameGenMethod() == FrameGenMethod::kDLSSG || GetFrameGenMethod() == FrameGenMethod::kFSR);
 		if (fgForcesReflex) {
