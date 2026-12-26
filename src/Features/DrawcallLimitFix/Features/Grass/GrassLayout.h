@@ -118,6 +118,9 @@ namespace DCLF::GrassInstances
 				  offsetof(BucketRow, pbrParams2) == 128 && offsetof(BucketRow, windDirection) == 144 &&
 				  offsetof(BucketRow, lodMeshCost) == 152 && offsetof(BucketRow, pbrParams3) == 160 && offsetof(BucketRow, pbrParams4) == 176);
 
+	// PackLayoutTexel's of a black texel, which is never complex grass's. True PBR grass has it whatever its diffuse holds.
+	inline constexpr std::uint32_t kPlainLayoutTexel = 1u << 31;
+
 	/** @brief The textures one tier samples. The maps are True PBR grass's. */
 	struct TextureRow
 	{
@@ -141,7 +144,7 @@ namespace DCLF::GrassInstances
 	 */
 	inline std::uint32_t PackLayoutTexel(const std::array<float, 4>& a_texel)
 	{
-		std::uint32_t packed = 1u << 31;
+		std::uint32_t packed = kPlainLayoutTexel;
 		for (std::uint32_t c = 0; c < 3; ++c)
 			packed |= static_cast<std::uint32_t>(std::clamp(a_texel[c], 0.0f, 1.0f) * 1023.0f + 0.5f) << (10 * c);
 		return packed;

@@ -15,7 +15,7 @@ cbuffer GrassIndicesConstants : register(b0)
 	uint MeshesIndex;  // ByteAddressBuffer: GrassInstances::MeshRow per mesh slot
 	uint ArenaIndex;   // RWByteAddressBuffer: the arena's 16-bit indices
 	uint MeshSlots;    // the slots the dispatch covers
-	uint DrawsIndex;   // RWByteAddressBuffer: the draws buffer, whose header counts the copies
+	uint DrawsIndex;   // RWByteAddressBuffer: the draws buffer, whose header counts the copies (GRASS_STATS)
 }
 
 static const uint kThreads = 64;
@@ -103,10 +103,12 @@ uint3 SourceTriangle(DeviceRef a_source, uint a_triangle, uint a_vertices)
 		if (pair * 2 + 1 < triangles)
 			arena.Store(at + 8, b.y | (b.z << 16));
 	}
+#ifdef GRASS_STATS
 	AllMemoryBarrierWithGroupSync();
 	if (thread == 0 && Copies != 0) {
 		RWByteAddressBuffer draws = ResourceDescriptorHeap[DrawsIndex];
 		uint before;
 		draws.InterlockedAdd(kStatCopies, Copies, before);
 	}
+#endif
 }

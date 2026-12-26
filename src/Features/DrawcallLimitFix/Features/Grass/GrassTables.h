@@ -78,7 +78,7 @@ namespace DCLF::Features::Grass
 	inline constexpr std::uint32_t kGrassIndicesConstantWords = sizeof(GrassIndicesConstants) / 4;
 	static_assert(kGrassIndicesConstantWords == 4);
 
-	/** @brief Cull counts read back per run region, on the graph host's thread. */
+	/** @brief Cull counts read back per run region, on the graph host's thread. Only under CS_DCLF_STATS, which also gives the shaders GRASS_STATS. */
 	struct GrassCounts
 	{
 		std::shared_ptr<org::RunReadback> readback;  // one draws header per stable run

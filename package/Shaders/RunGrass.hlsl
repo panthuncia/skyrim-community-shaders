@@ -336,6 +336,7 @@ DeviceRef DCLFGrassTextures(uint a_tier) { return DeviceRefAdd(DCLFGrassBucketRo
 // The pixel stages' values from the bucket's row, made per vertex so the pixel stages need not read the row: the tier's diffuse, the
 // pass's sampler, the alpha reference and the complex grass test (a normal map in the diffuse's lower half). The test reads the
 // texel the row packs (GrassInstances::PackLayoutTexel), or the diffuse's own last-row texel when the row has none.
+// A True PBR diffuse is never an atlas, whatever its texel holds: its rows pack a texel that is not one's.
 uint4 DCLFGrassPixelValues(uint a_tier)
 {
 	const uint2 textures = DeviceLoad(uint2, DCLFGrassTextures(a_tier), 4);                          // diffuse, layoutTexel
@@ -347,8 +348,6 @@ uint4 DCLFGrassPixelValues(uint a_tier)
 #	endif
 	uint complex = 0;
 #	if defined(GRASS_LIGHTING)
-	// A True PBR diffuse is never an atlas, whatever its texel holds. The depth pass draws it with the same program as other grass.
-	const uint flags = DCLFGrassBucketFlags;
 	const uint packedTexel = textures.y;
 	float3 layoutTexel;
 	[branch] if (packedTexel >> 31)
@@ -363,7 +362,6 @@ uint4 DCLFGrassPixelValues(uint a_tier)
 	const float3 complexTest = layoutTexel * 2.0 - 1.0;
 	// Reject diffuse texels that resemble unit normals but point below the surface.
 	complex = (complexTest.z > 0.0 && abs(length(complexTest) - 1.0) < SharedData::grassLightingSettings.ComplexGrassThreshold) ? 1u : 0u;
-	complex = (flags & kBucketTruePbr) ? 0u : complex;
 #	endif
 	return uint4(textures.x, samplerIndex, samplers.w, complex);
 }

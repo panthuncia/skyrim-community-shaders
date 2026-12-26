@@ -315,7 +315,9 @@ namespace DCLF::Features::Grass
 			a_tier.bound = false;
 			OwnedRow<TextureRow> row;
 			const auto views = BoundViews(a_tier.textures, a_pbr);
-			if (!a_pbr && views[0]) {
+			if (a_pbr) {
+				row.Plain().layoutTexel = kPlainLayoutTexel;
+			} else if (views[0]) {
 				std::array<float, 4> texel{};
 				const auto state = TextureStreaming::FileTexel(views[0], texel);
 				if (state == TextureStreaming::TexelState::Pending)
@@ -428,11 +430,18 @@ namespace DCLF::Features::Grass
 													  ComputeProgram::Desc desc{ .source = kGrassCullShader, .constantWords = kGrassCullConstantWords };
 													  if (globals::features::grassCollision.loaded)
 														  desc.defines.emplace_back(L"GRASS_WIND", L"");
+													  if (Diagnostics::Observe().stats)
+														  desc.defines.emplace_back(L"GRASS_STATS", L"");
 													  return desc;
 												  } };
 		const SetupPrograms::Compute kArgsProgram{ "DCLF grass arguments", [] { return ComputeProgram::Desc{ .source = kGrassArgsShader, .constantWords = kGrassArgsConstantWords }; } };
 		const SetupPrograms::Compute kIndicesProgram{ "DCLF grass indices",
-			[] { return ComputeProgram::Desc{ .source = kGrassIndicesShader, .constantWords = kGrassIndicesConstantWords }; } };
+			[] {
+				ComputeProgram::Desc desc{ .source = kGrassIndicesShader, .constantWords = kGrassIndicesConstantWords };
+				if (Diagnostics::Observe().stats)
+					desc.defines.emplace_back(L"GRASS_STATS", L"");
+				return desc;
+			} };
 
 		// The defines the lighting functions take, as the resolve's program has them.
 		const SetupPrograms::Compute kLightingProgram{ "DCLF grass lighting", [] {
@@ -484,7 +493,7 @@ namespace DCLF::Features::Grass
 				addressed = addressed && static_cast<bool>(refOf(*(*table)->Get()));
 			if (!addressed)
 				::RenderGraph::Fatal("Drawcall Limit Fix", "grass's tables have no buffer view ref");
-			if (RenderGraphRuntime::Get().Host()) {
+			if (Diagnostics::Observe().stats && RenderGraphRuntime::Get().Host()) {
 				auto counts = std::make_shared<GrassCounts>();
 				counts->readback = org::RunReadback::CreateRegions("cs.dclf.grass-counts-readback", sizeof(DrawsHeader), Draws::kReadbackRanges,
 					RenderGraph::FatalHandler("Drawcall Limit Fix"));

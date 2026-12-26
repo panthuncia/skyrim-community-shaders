@@ -233,6 +233,15 @@ void OcclusionSphere(uint4 a_raw0, uint4 a_raw1, float3 a_world, uint a_bucketBa
 	a_radius = asfloat(buckets.Load(a_bucketBase + kBucketOcclusionRadius)) * max(1.0, abs(1.0 + sizeVariance)) * a_tightness;
 }
 
+// One more of a DrawsHeader's kStat* or kTested, which only the report reads.
+void Count(RWByteAddressBuffer a_draws, uint a_counter)
+{
+#ifdef GRASS_STATS
+	uint before;
+	a_draws.InterlockedAdd(a_counter, 1u, before);
+#endif
+}
+
 // Counts the draw and writes the visible entry. Tiers 0 and 1 grow up from their base, tier 2 down from the end it shares with tier 1.
 // Nothing is stored past the bucket's range capacity, and GrassArgsCS clamps the count to it.
 void Append(RWByteAddressBuffer a_draws, uint a_index, uint a_bucket, uint a_tier, uint a_counter)
@@ -349,8 +358,7 @@ bool InActiveCollisionTile(ByteAddressBuffer a_draw, float2 a_viewXY, float a_re
 	const uint bucketBase = bucket * kBucketRowBytes;
 	if (buckets.Load(bucketBase + kBucketInstanceCount) == 0)
 		return;  // not drawable yet, no mesh or texture
-	uint scratch;
-	draws.InterlockedAdd(kStatLive, 1u, scratch);
+	Count(draws, kStatLive);
 
 	ByteAddressBuffer instances = ResourceDescriptorHeap[InstancesIndex];
 	const uint4 raw0 = instances.Load4(index * kInstanceBytes);
@@ -371,11 +379,11 @@ bool InActiveCollisionTile(ByteAddressBuffer a_draw, float2 a_viewXY, float a_re
 	Bound(raw0, raw1, world, asfloat(buckets.Load3(bucketBase + kBucketBoundCenter)), asfloat(buckets.Load(bucketBase + kBucketModelRadius)), centre, radius);
 	const float4x4 viewProj = LatchViewProj(latch, LatchOffset);
 	if (distSq > cull.MaxDistSq) {
-		draws.InterlockedAdd(kStatFar, 1u, scratch);
+		Count(draws, kStatFar);
 		return;
 	}
 	if (!LatchInView(latch, LatchOffset, viewProj, centre, radius)) {
-		draws.InterlockedAdd(kStatOutside, 1u, scratch);
+		Count(draws, kStatOutside);
 		return;
 	}
 
@@ -395,7 +403,7 @@ bool InActiveCollisionTile(ByteAddressBuffer a_draw, float2 a_viewXY, float a_re
 	const float dScale = lerp(1.0, tier == 0 ? asfloat(buckets.Load(bucketBase + kBucketDistScale)) : rcp(meshCost), effCostBias);
 	const float effMaxDistSq = cull.MaxDistSq * dScale * dScale;
 	if (distSq > effMaxDistSq) {
-		draws.InterlockedAdd(kStatFar, 1u, scratch);
+		Count(draws, kStatFar);
 		return;
 	}
 
@@ -415,7 +423,7 @@ bool InActiveCollisionTile(ByteAddressBuffer a_draw, float2 a_viewXY, float a_re
 		lodFade = saturate((cutoff - h) / max(keep * cull.FadeBand, 1e-4));
 	}
 	if (thinned) {
-		draws.InterlockedAdd(kStatThinned, 1u, scratch);
+		Count(draws, kStatThinned);
 		return;
 	}
 
@@ -432,7 +440,7 @@ bool InActiveCollisionTile(ByteAddressBuffer a_draw, float2 a_viewXY, float a_re
 	// Also a fade the alpha test discards everywhere, at the vertex stage's unorm16 precision.
 	const float storedFade = round(saturate(fade) * 65535.0) / 65535.0;
 	if (fade <= cull.InvisibleFadeCull || storedFade < asfloat(buckets.Load(bucketBase + kBucketAlphaRef)) - 1e-3) {
-		draws.InterlockedAdd(kStatFaded, 1u, scratch);
+		Count(draws, kStatFaded);
 		return;
 	}
 
@@ -461,7 +469,7 @@ bool InActiveCollisionTile(ByteAddressBuffer a_draw, float2 a_viewXY, float a_re
 	const uint wind = f32tof16(wave.x) | (f32tof16(wave.y) << 16);
 	frames.Store2(index * kFrameBytes, uint2(wind, uint(saturate(fade) * 65535.0 + 0.5) | (flags << 16)));
 
-	draws.InterlockedAdd(kTested, 1u, scratch);
+	Count(draws, kTested);
 	float3 occlusionCentre;
 	float occlusionRadius;
 	OcclusionSphere(raw0, raw1, world, bucketBase, tier, cull.OcclusionTightness, occlusionCentre, occlusionRadius);

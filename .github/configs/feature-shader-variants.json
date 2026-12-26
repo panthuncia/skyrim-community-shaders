@@ -211,6 +211,14 @@
             { "defines": [], "entry": "Inline" },
             { "defines": ["DCLF_PORTAL_UNIFORM_SCAN"], "entry": "Inline" }
         ],
+        "DrawcallLimitFix/Features/Grass/GrassCullCS.hlsl": [
+            { "defines": [] },
+            { "defines": ["GRASS_WIND", "GRASS_STATS"] }
+        ],
+        "DrawcallLimitFix/Features/Grass/GrassIndicesCS.hlsl": [
+            { "defines": [] },
+            { "defines": ["GRASS_STATS"] }
+        ],
         "InteriorSun/OpeningsOrg.hlsl": [
             { "entry": "ShellVS", "stage": "vs", "defines": ["OPENING_SHELL"] },
             { "entry": "ShellPS", "stage": "ps", "defines": ["OPENING_SHELL"] },
