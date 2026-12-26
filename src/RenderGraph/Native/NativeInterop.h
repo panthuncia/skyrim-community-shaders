@@ -3,14 +3,11 @@
 // The native device's resources and device, as the Vulkan handles behind them. On D3D12 the same descriptions carry D3D12 objects:
 // an ID3D12Resource where the VkImage or VkBuffer goes.
 //
-// Vulkan headers are only included when none are visible, so volk-based translation units can include this after
-// rhi_interop_vulkan.h.
+// volk brings the Vulkan headers: it must be the first of them in every file, whatever order the includes have.
 
 #include <cstdint>
 
-#ifndef VK_VERSION_1_0
-#	include <vulkan/vulkan.h>
-#endif
+#include <volk.h>
 
 /** @brief The native Vulkan device, for profilers and vendor SDKs (Native::DescribeVulkanDevice). */
 struct NativeVulkanDeviceInfo

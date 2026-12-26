@@ -3,15 +3,12 @@
 // The exports of our DXVK build (dxvk_d3d11.dll) that the side device uses, and their types. DXVK compiles the same declarations
 // from extern/dxvk/src/d3d11/d3d11_org_interop.h: keep the names, layouts and version equal.
 //
-// Vulkan headers are only included when none are visible, so volk-based translation units can include this after
-// rhi_interop_vulkan.h.
+// volk brings the Vulkan headers: it must be the first of them in every file, whatever order the includes have.
 
 #include <cstdint>
 #include <d3d11.h>
 
-#ifndef VK_VERSION_1_0
-#	include <vulkan/vulkan.h>
-#endif
+#include <volk.h>
 
 // The version DXVK expects in a resource description.
 #define DXVK_ORG_INTEROP_VERSION 8u
