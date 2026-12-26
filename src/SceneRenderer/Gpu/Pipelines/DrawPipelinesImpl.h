@@ -244,6 +244,7 @@ namespace SceneRenderer
 			// 1 for terrain group 1, whose bucket has a near-block twin. It holds no other slot.
 			std::uint32_t terrainNear = 0;
 			std::uint32_t topology = 0;  // rhi::PrimitiveTopology
+			std::uint64_t foliage = 0;   // the foliage ID stages' hash, 0 for a key not drawn as IDs
 
 			bool operator==(const ZPipelineKey&) const = default;
 		};
@@ -366,6 +367,8 @@ namespace SceneRenderer
 		}
 
 		std::vector<rhi::LayoutBindingRange> MainLayoutRanges(bool a_pulled);
+		/** @brief The pulled ranges of the vertex or the pixel stage, for a compute stage built from it. */
+		std::vector<rhi::LayoutBindingRange> ComputeLayoutRanges(rhi::ShaderStage a_stage);
 		std::vector<rhi::LayoutBindingRange> ShadowLayoutRanges();
 
 		struct KeyDifference
@@ -616,6 +619,8 @@ namespace SceneRenderer
 		rhi::PipelineLayoutPtr layout;
 		rhi::PipelineLayoutPtr shadowLayout;
 		rhi::PipelineLayoutPtr zLayout;
+		// The foliage's compute stages (FoliageVisibility.h), which map a register as the vertex or the pixel stage does. Null without the path.
+		rhi::PipelineLayoutPtr foliagePoseLayout, foliageLightLayout;
 		rhi::CommandSignaturePtr zDrawSignature;
 		// With bound rows, the draw's rows and then its arguments (kSequenceBoundRowsOffset). Else null, and zDrawSignature serves.
 		rhi::CommandSignaturePtr boundRowsDrawSignature;
@@ -848,6 +853,9 @@ namespace SceneRenderer
 			// Null when the pulled stages would not build. That range then draws device-generated.
 			rhi::PipelinePtr pulledColour;
 			rhi::PipelinePtr pulledDecalDepth;
+			// The foliage visibility path's (FoliageVisibility.h): pulledDepth's variant that also writes IDs, and the compute pipelines. All
+			// three or none.
+			rhi::PipelinePtr foliageIds, foliagePose, foliageLight;
 			// A deferred family key's plain pipeline per deferred range, null where it does not draw. Its family's build makes them.
 			std::array<rhi::PipelinePtr, Api::kDeferredRanges> pulledDeferred;
 			// The pipeline of its alternate program in each range (DeferredRangeContribution::alternateKey), null where it has none of its own.
@@ -1504,6 +1512,8 @@ namespace SceneRenderer
 
 		/** @brief Initialize's command signatures. False when a required one could not be made. */
 		bool CreateDrawSignatures();
+		/** @brief The layouts of the foliage's compute stages, on D3D12 from the main layout's ranges. False when one could not be made. */
+		bool CreateFoliageLayouts(std::span<const rhi::LayoutBindingRange> a_d3d12);
 
 		/** @brief A pipeline description with no vertex input, for a triangle list unless Lines says otherwise. Create throws on failure. */
 		// The build thread's code request, while it repeats a build for one: Create adds each colour pipeline's code.
@@ -1669,6 +1679,8 @@ namespace SceneRenderer
 			rhi::PipelineLayoutHandle a_layout, rhi::PipelineLayoutHandle a_zLayout, PipelineKey a_key, const ShaderPrograms::Program* a_program, TargetFormats a_targets,
 			EngineState a_state, bool a_frontCCW);
 		/** @brief A forward key's plain colour pipeline. If the pulled stages will not build it stays null and the key's other pipelines stand. */
+		/** @brief The foliage visibility path's pipelines of a key drawn as IDs. a_depth is its Z-prepass pipeline. Throws on failure. */
+		static void BuildFoliage(rhi::Device a_device, const ShaderPrograms::Program& a_program, const PipelineDesc& a_depth, const std::string& a_keyName, Built& a_built);
 		static void BuildPulledColour(rhi::Device a_device, rhi::PipelineLayoutHandle a_zLayout, std::span<const std::byte> a_vertex, std::span<const std::byte> a_pixel,
 			const PipelineDesc& a_colour, std::string_view a_name, Built& a_built, rhi::PipelinePtr Built::* a_into = &Built::pulledColour);
 

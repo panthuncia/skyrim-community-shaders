@@ -239,6 +239,15 @@ namespace DCLF::Diagnostics
 				a_stats.cullDrawnPhaseTwo = words[17];
 				a_stats.cullRescuedByPhaseTwo = words[18];
 				a_stats.cullRetests = words[kCountRetestsWord];
+				a_stats.foliageNumbers = words[kCountFoliageNumbersWord];
+				a_stats.foliagePoseGroups = words[kCountFoliagePoseGroupsWord];
+				a_stats.foliageRaster = words[kCountFoliageRasterWord];
+				a_stats.foliagePixels = words[kCountFoliagePixelsWord];
+				a_stats.foliageBadIds = words[kCountFoliageBadIdsWord];
+				a_stats.foliageUnlit = words[kCountFoliageUnlitWord];
+				a_stats.foliageChecked = words[kCountFoliageCheckedWord];
+				a_stats.foliageOutside = words[kCountFoliageOutsideWord];
+				a_stats.foliageOffDepth = words[kCountFoliageOffDepthWord];
 				a_stats.decalsCulled = words[kCountDecalsCulledWord];
 				a_stats.decalsTested = words[kCountDecalsTestedWord];
 				a_stats.sunTested = words[kCountSunTestedWord];

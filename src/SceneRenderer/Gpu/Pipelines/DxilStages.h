@@ -22,6 +22,8 @@ namespace SceneRenderer::DxilStages
 	inline constexpr const wchar_t* kFrameDefine = L"DCLF_D3D12_FRAME";
 	/** @brief Marks a D3D12 pulled Utility build, whose blocks come from the shadow view's push words. */
 	inline constexpr const wchar_t* kShadowFrameDefine = L"DCLF_D3D12_SHADOW_FRAME";
+	// Lighting's pixel stage as a compute stage (FoliageVisibility.h): it reads the pixel stage's blocks.
+	inline constexpr const wchar_t* kFoliageLightDefine = L"DCLF_FOLIAGE_LIGHT";
 
 	/** @brief Whether a_binary is a DXIL container. */
 	using org::services::IsDxil;

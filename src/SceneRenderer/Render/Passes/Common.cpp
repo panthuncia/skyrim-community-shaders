@@ -66,6 +66,12 @@ namespace SceneRenderer::Draws
 			Register(a_graph, org::ResourceIdentifier("cs.dclf.pool-firsts"), a_scene.pool->firsts);
 			Register(a_graph, org::ResourceIdentifier("cs.dclf.pool-copies"), a_scene.pool->copies);
 		}
+		Register(a_graph, org::ResourceIdentifier("cs.dclf.draw-ids"), ::RenderGraph::AnchorPasses::TextureOf(*a_scene.drawIds));
+		if (const auto& foliage = a_scene.foliage) {
+			for (const auto* buffer : { &foliage->records, &foliage->tables, &foliage->pixels, &foliage->posed })
+				Register(a_graph, org::ResourceIdentifier((*buffer)->Name()), (*buffer)->BufferVersions());
+			Register(a_graph, org::ResourceIdentifier("cs.dclf.foliage-numbers"), foliage->numbers);
+		}
 		// The features' scene resources, the root state buffers among them. The visibility readback is made only with their rows.
 		Extensions::RegisterSceneResources(a_graph, a_scene.sceneResources);
 		if (a_scene.visibilityEvents) {

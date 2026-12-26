@@ -46,6 +46,11 @@ namespace SceneRenderer
 		std::vector<std::uint8_t> zAlphaTested;
 		// By Z-prepass group, the focus mark variant of its depth pipeline: LessEqual, no depth write, stencil replaced by the reference.
 		std::vector<rhi::PipelineHandle> zMarkPipelines;
+		// By Z-prepass group, the variant of its depth pipeline that writes foliage IDs, null for a group not drawn as IDs. By set index,
+		// the compute pipelines that pose and light its draws then, and their layouts (FoliageVisibility.h).
+		std::vector<rhi::PipelineHandle> zFoliageIds, foliagePose, foliageLight;
+		rhi::PipelineLayoutHandle foliagePoseLayout{}, foliageLightLayout{};
+		bool foliageFrontCCW = false;  // the ID pipelines' front faces, which the lighting finds a pixel's side by
 		// By set index, a forward key's plain colour pipeline. Null when the pulled stages would not build.
 		std::vector<rhi::PipelineHandle> plainColour;
 		// By set index, the colour pipeline for the CPU pipeline's pushed colour draws.
@@ -81,11 +86,15 @@ namespace SceneRenderer
 		auto Fields() const
 		{
 			using enum FieldUse;
-			const auto& [layout_, classes_, classOf_, zGroups_, zPipelines_, zAlphaTested_, zMarkPipelines_, plainColour_, colour_, depth_, plainDepth_, deferred_,
+			const auto& [layout_, classes_, classOf_, zGroups_, zPipelines_, zAlphaTested_, zMarkPipelines_, zFoliageIds_, foliagePose_, foliageLight_,
+				foliagePoseLayout_, foliageLightLayout_, foliageFrontCCW_, plainColour_, colour_, depth_, plainDepth_, deferred_,
 				deferredAlternate_, deferredStencil_, zLayout_, zDrawSignature_, colourDrawSignature_, refraction_, refractionLines_, refractionFormat_, refractionLayout_, refractionDrawSignature_, version_, valid_] = *this;
 			return std::make_tuple(FieldOf("indirect.valid", valid_), FieldOf<Versioned>("indirect.layout", layout_), FieldOf<Versioned>("indirect.classes", classes_),
 				FieldOf<Versioned>("indirect.classOf", classOf_), FieldOf<Versioned>("indirect.zGroups", zGroups_), FieldOf<Versioned>("indirect.zPipelines", zPipelines_),
 				FieldOf<Versioned>("indirect.zAlphaTested", zAlphaTested_), FieldOf<Versioned>("indirect.zMarkPipelines", zMarkPipelines_),
+				FieldOf<Versioned>("indirect.zFoliageIds", zFoliageIds_), FieldOf<Versioned>("indirect.foliagePose", foliagePose_),
+				FieldOf<Versioned>("indirect.foliageLight", foliageLight_), FieldOf<Versioned>("indirect.foliagePoseLayout", foliagePoseLayout_),
+				FieldOf<Versioned>("indirect.foliageLightLayout", foliageLightLayout_), FieldOf("indirect.foliageFrontCCW", foliageFrontCCW_),
 				FieldOf<Versioned>("indirect.plainColour", plainColour_), FieldOf<Versioned>("indirect.colour", colour_), FieldOf<Versioned>("indirect.depth", depth_),
 				FieldOf<Versioned>("indirect.plainDepth", plainDepth_), FieldOf<Versioned>("indirect.deferred", deferred_),
 				FieldOf<Versioned>("indirect.deferredAlternate", deferredAlternate_),

@@ -14,8 +14,13 @@ bool DCLFTextureFeedbackPixel(uint2 a_pixel)
 {
 	// FrameCount stays 0 without temporal AA, and the epochs must move.
 	const uint frame = SharedData::FrameCountAlwaysActive;
+	const bool chosen = ((a_pixel.x + frame) & 7u) == 0u && ((a_pixel.y + (frame >> 3)) & 7u) == 0u;
+#if defined(DCLF_FOLIAGE_LIGHT)
+	return chosen;  // a compute stage has no helper lanes
+#else
 	// Helper lanes report nothing.
-	return ((a_pixel.x + frame) & 7u) == 0u && ((a_pixel.y + (frame >> 3)) & 7u) == 0u && !IsHelperLane();
+	return chosen && !IsHelperLane();
+#endif
 }
 
 void DCLFReportTexture(DeviceRef a_buffer, uint a_slot, float2 a_dx, float2 a_dy)

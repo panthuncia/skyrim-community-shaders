@@ -8,6 +8,7 @@
 #include "Snapshot/Publication.h"
 
 #include "Deferred.h"
+#include "SceneRenderer/Gpu/Pipelines/FoliageVisibility.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneEvents.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneWriter.h"
 #include "SceneRenderer/Gpu/ScenePublish.h"
@@ -315,6 +316,8 @@ void DrawcallLimitFix::PostPostLoad()
 		return;
 	}
 	logger::info("[DCLF] hook preflight: {} sites checked, no conflicts", SceneRenderer::HookSites::Checked());
+	// Before the engine's targets are declared, which asks for the device's support.
+	SceneRenderer::FoliageVisibility::Plan();
 	SceneRenderer::SceneTracker::Get().Install();
 	SceneRenderer::Scene::InstallSceneEvents();
 	// After every load, the loading menu stays up until DCLF draws the load's objects.

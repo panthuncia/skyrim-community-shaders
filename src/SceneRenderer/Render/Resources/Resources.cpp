@@ -859,6 +859,8 @@ namespace SceneRenderer
 		using org::services::GrowableContents;
 		const std::uint32_t objects = InitialObjectUnits();
 		// Every table grows by doubling. The object records, extras and geometry table belong to the payload.
+		buffers->drawIds = DeclareDrawIds();
+		buffers->foliage = MakeFoliageBuffers(objects);
 		// The features' scene resources. The vertex stream comes first, since the sealed set owns its address and capacity.
 		// Without a vertex stream the tables are not made.
 		buffers->sceneResources = Extensions::SetUpSceneResources(a_device, smallStart);

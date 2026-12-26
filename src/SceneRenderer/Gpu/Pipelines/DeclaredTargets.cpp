@@ -57,6 +57,17 @@ namespace SceneRenderer::DeclaredTargets
 		}
 	}
 
+	std::span<const std::uint32_t> MainPassTargets()
+	{
+		static constexpr auto kTargets = [] {
+			std::array<std::uint32_t, kMainPassTargets.size()> targets{};
+			for (std::size_t i = 0; i < targets.size(); ++i)
+				targets[i] = static_cast<std::uint32_t>(kMainPassTargets[i]);
+			return targets;
+		}();
+		return kTargets;
+	}
+
 	TargetFormats MainPass()
 	{
 		TargetFormats formats;

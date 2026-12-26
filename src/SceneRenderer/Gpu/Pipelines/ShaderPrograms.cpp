@@ -6,6 +6,7 @@
 #include "RenderGraph/Mode.h"
 #include "SceneRenderer/Extensions/Views.h"
 #include "SceneRenderer/Gpu/Pipelines/DxilStages.h"
+#include "SceneRenderer/Gpu/Pipelines/FoliageVisibility.h"
 #include "SceneRenderer/Gpu/Pipelines/PipelineCensus.h"
 #include "Utils/Zones.h"
 #include "SceneRenderer/Gpu/Pipelines/PulledSource.h"
@@ -466,7 +467,8 @@ namespace SceneRenderer
 			request.entryPoint = L"main";
 			// D3D12 with Shader Model 6.8: the vertex stages add SV_StartInstanceLocation to their instance (DCLF_START_INSTANCE below).
 			const bool startInstance = ::RenderGraph::Backend::IsD3D12() && !::RenderGraph::Backend::D3D12InstanceWord();
-			request.target = startInstance ? (a_pixel ? L"ps_6_8" : L"vs_6_8") : (a_pixel ? L"ps_6_6" : L"vs_6_6");
+			const bool compute = a_stage.foliage == FoliageStage::Pose || a_stage.foliage == FoliageStage::Light;
+			request.target = std::wstring(compute ? L"cs" : a_pixel ? L"ps" : L"vs") + (startInstance ? L"_6_8" : L"_6_6");
 			// SPIR-V on Vulkan, DXIL on D3D12.
 			::RenderGraph::ShaderTarget::Apply(request);
 			request.warningsAsErrors = false;
@@ -516,6 +518,23 @@ namespace SceneRenderer
 				request.defines.push_back({ L"DCLF_DEPTH_TEX", L"1" });
 			if (a_pulled && a_stage.depthAlpha)
 				request.defines.push_back({ L"DCLF_DEPTH_ALPHA", L"1" });
+			switch (a_stage.foliage) {
+			case FoliageStage::None:
+				break;
+			case FoliageStage::Id:
+				request.defines.push_back({ L"DCLF_FOLIAGE_ID", L"1" });
+				break;
+			case FoliageStage::Pose:
+				request.defines.push_back({ L"DCLF_FOLIAGE", L"1" });
+				request.defines.push_back({ L"DCLF_FOLIAGE_POSE", L"1" });
+				break;
+			case FoliageStage::Light:
+				request.defines.push_back({ L"DCLF_FOLIAGE", L"1" });
+				request.defines.push_back({ DxilStages::kFoliageLightDefine, L"1" });
+				if (FoliageVisibility::Checked())
+					request.defines.push_back({ L"DCLF_FOLIAGE_CHECK", L"1" });
+				break;
+			}
 			// A colour stage of a pipeline that writes depth and may drop fragments keeps the late depth test (ShaderStageSpec::lateDepth).
 			if (a_pixel && !a_depthOnly && a_stage.lateDepth)
 				request.defines.push_back({ L"DCLF_LATE_DEPTH", L"1" });
@@ -535,7 +554,7 @@ namespace SceneRenderer
 			// pixel stage reads the rows its draw binds. The other families' stages share those draws and keep their raw reads.
 			if (a_pulled && ::RenderGraph::Backend::BoundDrawRows()) {
 				request.defines.push_back({ L"DCLF_DRAW_RECORD_STRIDE", std::to_wstring(IndirectDrawStride()) });
-				if (a_pixel && !a_depthOnly && a_sourceName == kSourcePath)
+				if (a_pixel && !a_depthOnly && a_sourceName == kSourcePath && !compute)
 					request.defines.push_back({ L"DCLF_BOUND_ROWS", L"1" });
 			}
 			// D3D12 indexes device refs as uniform. Pushed refs and backing slots are constants, and per-sequence refs come from the
@@ -561,7 +580,12 @@ namespace SceneRenderer
 			constexpr std::uint32_t kAmd = 0x1002, kIntel = 0x8086;
 			const std::uint32_t vulkanVendor = ::RenderGraph::ShaderTarget::IsSpirv() ? RenderGraphRuntime::VendorId() : 0;
 			const bool amdVulkan = vulkanVendor == kAmd;
-			if (a_pixel && !a_depthOnly && a_pulled && (amdVulkan || vulkanVendor == kIntel)) {
+			if (a_stage.foliage == FoliageStage::Light) {
+				// A group's pixels are of one pipeline row and one material row on every vendor (FoliageListsCS.hlsl).
+				request.defines.push_back({ L"DCLF_KEYED_DRAWS", L"1" });
+				if (::RenderGraph::ShaderTarget::IsSpirv())
+					request.defines.push_back({ L"DEVICE_REF_ASSUME_UNIFORM", L"1" });
+			} else if (a_pixel && !a_depthOnly && a_pulled && (amdVulkan || vulkanVendor == kIntel)) {
 				if (stageFile == "Lighting.hlsl" || effectStage) {
 					request.defines.push_back({ L"DCLF_KEYED_DRAWS", L"1" });
 					request.defines.push_back({ L"DEVICE_REF_ASSUME_UNIFORM", L"1" });
@@ -650,7 +674,7 @@ namespace SceneRenderer
 
 		// StageKeyOf's first word: the descriptor, then these fields and the families' bits (ProgramFamilySlots.h, DrawFamilyLaneSlots.h).
 		constexpr std::uint32_t kStagePixelBit = 32, kStageDepthBit = 33, kStageUtilityBit = 34, kStagePulledBit = 35, kStageLiteralsShift = 40, kStageDepthTexBit = 48,
-								kStageDepthAlphaBit = 49, kStageLateDepthBit = 50, kStagePixelViewShift = 51;
+								kStageDepthAlphaBit = 49, kStageLateDepthBit = 50, kStagePixelViewShift = 51, kStageFoliageShift = 57;
 		// The largest pixel view: a view set's index plus one.
 		constexpr std::uint64_t kStagePixelViewMask = std::bit_ceil(std::uint64_t{ Api::kMaxViewSets } + 1) - 1;
 
@@ -667,6 +691,7 @@ namespace SceneRenderer
 				take(1ull << bit);
 			take(std::uint64_t{ kLiteralBoth } << kStageLiteralsShift);
 			take(kStagePixelViewMask << kStagePixelViewShift);
+			take(std::uint64_t{ 3 } << kStageFoliageShift);
 			for (const auto& slot : kProgramFamilySlots)
 				take(slot.stageKeyBit);
 			for (const auto& slot : kDrawFamilyLaneSlots)
@@ -691,7 +716,7 @@ namespace SceneRenderer
 						 (std::uint64_t(literals) << kStageLiteralsShift) | (std::uint64_t(a_pulled && a_stage.depthTex) << kStageDepthTexBit) |
 						 (std::uint64_t(a_pulled && a_stage.depthAlpha) << kStageDepthAlphaBit) |
 						 (std::uint64_t(a_stage.pixel && !a_stage.depth && a_stage.lateDepth) << kStageLateDepthBit) |
-						 (std::uint64_t(a_stage.pixel ? a_stage.pixelView : 0u) << kStagePixelViewShift),
+						 (std::uint64_t(a_stage.pixel ? a_stage.pixelView : 0u) << kStagePixelViewShift) | (std::uint64_t(a_stage.foliage) << kStageFoliageShift),
 				runtime };
 		}
 
@@ -751,7 +776,17 @@ namespace SceneRenderer
 		}
 	}
 
-	std::array<ShaderStageSpec, 8> ShaderPrograms::LightingStages(const PipelineKey& a_key)
+	namespace
+	{
+		/** @brief Empties the foliage stages of a program that has none, whose places repeat its first stage. */
+		void KeepFoliageStages(ShaderPrograms::Program& a_program, bool a_has)
+		{
+			if (!a_has)
+				a_program.foliageIdVertex = a_program.foliageIdPixel = a_program.foliagePose = a_program.foliageLight = {};
+		}
+	}
+
+	std::array<ShaderStageSpec, ShaderPrograms::kLightingStages> ShaderPrograms::LightingStages(const PipelineKey& a_key)
 	{
 		// Lighting.hlsl's vertex stage reads neither runtime descriptor, so its pulled builds take no literals and stay shared
 		// between keys and Z-prepass groups. The pulled pixel builds take both. The pulled depth pixel stage reads its texture indices
@@ -760,10 +795,22 @@ namespace SceneRenderer
 		const std::uint32_t v = a_key.vertexDescriptor, p = a_key.pixelDescriptor, rv = a_key.runtimeVertex, rp = a_key.runtimePixel;
 		const bool late = LateDepthOf(a_key), alpha = LightingDepthAlpha(p);
 		// vertex, pixel, depth pixel, pulled vertex, pulled depth pixel, pulled pixel, pulled depth vertex, pulled depth texture vertex
-		return { ShaderStageSpec{ false, v }, ShaderStageSpec{ true, p, false, false, 0, 0, 0, false, late }, ShaderStageSpec{ true, p, true },
+		std::array<ShaderStageSpec, kLightingStages> list{ ShaderStageSpec{ false, v }, ShaderStageSpec{ true, p, false, false, 0, 0, 0, false, late }, ShaderStageSpec{ true, p, true },
 			ShaderStageSpec{ false, v, false, true }, ShaderStageSpec{ true, p, true, true, kLiteralBoth, rv, rp, true, false, alpha },
 			ShaderStageSpec{ true, p, false, true, kLiteralBoth, rv, rp, false, late }, ShaderStageSpec{ false, v, true, true },
-			ShaderStageSpec{ false, v, false, true, 0, 0, 0, true, false, alpha } };
+			ShaderStageSpec{ false, v, false, true, 0, 0, 0, true, false, alpha }, ShaderStageSpec{ false, v }, ShaderStageSpec{ false, v }, ShaderStageSpec{ false, v },
+			ShaderStageSpec{ false, v } };
+		if (FoliageVisibility::ProgramHasStages(p, rv)) {
+			list[8] = list[7];
+			list[9] = list[4];
+			list[8].foliage = list[9].foliage = FoliageStage::Id;
+			list[10] = list[3];
+			list[10].foliage = FoliageStage::Pose;
+			// Never a late depth build: a compute stage tests no depth of its own.
+			list[11] = ShaderStageSpec{ true, p, false, true, kLiteralBoth, rv, rp };
+			list[11].foliage = FoliageStage::Light;
+		}
+		return list;
 	}
 
 	std::string ShaderPrograms::SourcePathOf(const RE::BSShader& a_shader)
@@ -1198,7 +1245,8 @@ namespace SceneRenderer
 			a_failed.fetch_add(1, std::memory_order_relaxed);
 		}
 		// After a reload every stage is requested here, so skip the on-demand warning.
-		for (std::size_t i = 0; i < created.size() && !entriesGeneration; ++i)
+		// The foliage stages past the flags' bits follow from the key, as the literal ones do.
+		for (std::size_t i = 0; i < std::min<std::size_t>(created.size(), 8) && !entriesGeneration; ++i)
 			entry.onDemand |= created[i] ? static_cast<std::uint8_t>(1u << i) : std::uint8_t(0);
 		entry.requested = std::chrono::steady_clock::now();
 		if (a_requested)
@@ -1499,13 +1547,17 @@ namespace SceneRenderer
 					{ kOnDemandPulledDepthTexVertex, &ArtifactOf(entry.stages[7]) } });
 			FinishEntry(entry, &laneStats.ready, laneStats.failed, [&](std::size_t a_stage, const org::services::ShaderArtifact& a_artifact) {
 				static constexpr const char* kStages[] = { "VS", "PS", "PS (depth)", "VS (pulled)", "PS (pulled depth)", "PS (pulled)", "VS (pulled depth)",
-					"VS (pulled depth texture)" };
-				return fmt::format("SPIR-V build of Lighting {} {:08X} failed:\n{}", kStages[a_stage], a_stage == 0 || a_stage == 3 || a_stage == 6 || a_stage == 7 ? vertex : pixel,
+					"VS (pulled depth texture)", "VS (foliage IDs)", "PS (foliage IDs)", "CS (foliage pose)", "CS (foliage lighting)" };
+				static_assert(std::size(kStages) == kLightingStages);
+				const bool vertexStage = a_stage == 0 || a_stage == 3 || (a_stage >= 6 && a_stage <= 8) || a_stage == 10;
+				return fmt::format("SPIR-V build of Lighting {} {:08X} failed:\n{}", kStages[a_stage], vertexStage ? vertex : pixel,
 						a_artifact.diagnostics.substr(0, 1500));
 			});
 			// DrawPipelines checks the key's vertex layout has these attributes.
-			if (entry.program)
+			if (entry.program) {
 				entry.program->vertexAttributes = entry.stages[0]->vertexAttributes;
+				KeepFoliageStages(*entry.program, FoliageVisibility::ProgramHasStages(pixel, DescriptorsOfId(id).runtimeVertex));
+			}
 		}
 	}
 
@@ -1528,10 +1580,12 @@ namespace SceneRenderer
 			std::array<std::uint32_t, N> attributes{};
 			std::atomic<std::uint32_t> remaining{ static_cast<std::uint32_t>(N) };
 			std::uint64_t generation = 0;
+			bool foliage = false;  // the last stages are the foliage's own
 			Rebuilt<P> done;
 		};
 		auto compiles = std::make_shared<Compiles>();
 		compiles->generation = current->generation;
+		compiles->foliage = a_stages.back().foliage != FoliageStage::None;
 		compiles->done = std::move(a_done);
 		std::array<org::services::ShaderCompileRequest, N> requests;
 		for (std::size_t i = 0; i < N; ++i) {
@@ -1555,8 +1609,11 @@ namespace SceneRenderer
 					fingerprint = MixBinary(fingerprint, artifact->binary);
 				program->fingerprint = fingerprint;
 				program->sourcesGeneration = compiles->generation;
-				if constexpr (std::is_same_v<P, Program>)
+				if constexpr (std::is_same_v<P, Program>) {
 					program->vertexAttributes = compiles->attributes[0];
+					if constexpr (N == kLightingStages)
+						KeepFoliageStages(*program, compiles->foliage);
+				}
 				compiles->done(std::move(program), {});
 			});
 		}

@@ -25,6 +25,7 @@ namespace SceneRenderer
 		CpuBatch,
 		PlainSnowSparkle,
 		ViewOcclusion,
+		FoliageVisbuf,
 
 		// Parity checks: a live path against a from-scratch reference, logging each mismatch.
 		Parity,
@@ -41,6 +42,7 @@ namespace SceneRenderer
 		ReleaseGuard,
 		LifetimeCheck,
 		CoverageStrict,
+		FoliageCheck,
 
 		Count
 	};

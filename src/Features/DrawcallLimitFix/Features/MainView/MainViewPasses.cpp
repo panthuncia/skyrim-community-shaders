@@ -92,14 +92,17 @@ namespace SceneRenderer::Draws
 			const auto counts = a_recording.Resolve(a_bindings.bucketCounts).GetHandle();
 			const RenderGraph::BufferRef sequencesRef = SceneRenderer::Draws::RecordingBufferRef(a_recording, a_bindings.sequences);
 			const std::uint64_t phaseBase = a_prepared.phaseTwo ? std::uint64_t(frame.sequenceDraws) : 0;
-			auto drawCall = [&](const PassFrame::ZCall& a_call, bool a_offsetDepth) {
-				RecordBucketDraw(commands, PlainDepthDraws(frame.indirect), sequences, sequencesRef, phaseBase + a_call.first, a_call.pipeline, counts, a_call.bucket,
+			auto drawCall = [&](const PassFrame::ZCall& a_call, rhi::PipelineHandle a_pipeline, bool a_offsetDepth) {
+				RecordBucketDraw(commands, PlainDepthDraws(frame.indirect), sequences, sequencesRef, phaseBase + a_call.first, a_pipeline, counts, a_call.bucket,
 					a_call.capacity, a_offsetDepth);
 			};
 			// Near terrain twins draw with Terrain Blending's depth offset, as its depth hook does (OFFSET_DEPTH).
 			bool terrainNear = false;
+			const auto writesIds = [&](const PassFrame::ZCall& a_call) { return a_prepared.ids && a_call.foliageIds.valid(); };
 			for (const auto& call : frame.zCalls) {
-				drawCall(call, call.terrainNear);
+				if (writesIds(call))
+					continue;
+				drawCall(call, call.pipeline, call.terrainNear);
 				terrainNear = terrainNear || call.terrainNear;
 			}
 			const auto familyPass = a_prepared.phaseTwo ? Api::DrawFamilyPass::DepthPhaseTwo : Api::DrawFamilyPass::Depth;
@@ -107,25 +110,29 @@ namespace SceneRenderer::Draws
 				if (a_prepared.families[f].drawn && !Extensions::Resolves(f))
 					RecordFamily(f, a_bindings, a_prepared, a_recording, commands, familyPass);
 			commands.EndPass();
-			// A family that writes IDs draws after the buckets, which hide part of it. The other draws attach no colour target, which
-			// keeps their depth-only rate. Phase one's pass starts the frame's IDs, so it runs without a draw too.
-			for (std::size_t f = 0; f < Extensions::kDrawFamilies; ++f)
-				if (a_prepared.families[f].drawn && Extensions::Resolves(f)) {
-					rhi::ColorAttachment ids{};
-					ids.rtv = a_recording.View(a_bindings.familyTargets[f]);
-					ids.resource = a_recording.Resolve(a_bindings.familyTargets[f].Resource()).GetHandle();
-					ids.loadOp = a_prepared.phaseTwo ? rhi::LoadOp::Load : rhi::LoadOp::Clear;
-					ids.clear.rgba[3] = 0.0f;  // all zero: no ID
-					rhi::PassBeginInfo idBegin = begin;
-					idBegin.colors = { &ids, 1u };
-					idBegin.debugName = "DCLF family IDs";
-					commands.BeginPass(idBegin);
-					commands.SetPrimitiveTopology(rhi::PrimitiveTopology::TriangleList);
-					commands.BindLayout(frame.indirect.zLayout);
-					PushFrameWords(commands, a_prepared.framePushWords, a_prepared.frameTextures.get(), a_recording.Run());
-					RecordFamily(f, a_bindings, a_prepared, a_recording, commands, familyPass);
-					commands.EndPass();
-				}
+			// The draws that write IDs go after the buckets, which hide part of them: foliage, then the families. The other draws attach no
+			// colour target, which keeps their depth-only rate. Phase one's pass starts the frame's IDs, so it runs without a draw too.
+			if (a_prepared.ids) {
+				rhi::ColorAttachment ids{};
+				ids.rtv = a_recording.View(a_bindings.ids);
+				ids.resource = a_recording.Resolve(a_bindings.ids.Resource()).GetHandle();
+				ids.loadOp = a_prepared.phaseTwo ? rhi::LoadOp::Load : rhi::LoadOp::Clear;
+				ids.clear.rgba[3] = 0.0f;  // all zero: no ID
+				rhi::PassBeginInfo idBegin = begin;
+				idBegin.colors = { &ids, 1u };
+				idBegin.debugName = "DCLF IDs";
+				commands.BeginPass(idBegin);
+				commands.SetPrimitiveTopology(rhi::PrimitiveTopology::TriangleList);
+				commands.BindLayout(frame.indirect.zLayout);
+				PushFrameWords(commands, a_prepared.framePushWords, a_prepared.frameTextures.get(), a_recording.Run());
+				for (const auto& call : frame.zCalls)
+					if (writesIds(call))
+						drawCall(call, call.foliageIds, false);
+				for (std::size_t f = 0; f < Extensions::kDrawFamilies; ++f)
+					if (a_prepared.families[f].drawn && Extensions::Resolves(f))
+						RecordFamily(f, a_bindings, a_prepared, a_recording, commands, familyPass);
+				commands.EndPass();
+			}
 			if (stats)
 				stats->End(commands, statsSlot, depthKind);
 			// Draw the twins again without the offset into Terrain Blending's terrain depth. BlendPrepassDepths reads it after this epoch.
@@ -142,7 +149,7 @@ namespace SceneRenderer::Draws
 				commands.SetIndexBuffer(rhi::IndexBufferView{ a_recording.Resolve(a_bindings.pool).GetHandle(), 0, 0, rhi::Format::R16_UInt });
 				for (const auto& call : frame.zCalls)
 					if (call.terrainNear)
-						drawCall(call, false);
+						drawCall(call, call.pipeline, false);
 				commands.EndPass();
 			}
 			if (stats)
@@ -512,11 +519,10 @@ namespace SceneRenderer::Draws
 						.arguments = std::span(&bindings.familyArguments[f], 1), .indices = &bindings.familyIndices[f], .depth = depth };
 					family.contribution.main.declare(declare);
 					bindings.familyRows[f] = declare.row;
-					// An interior's graph has none of the passes of a family that writes IDs.
-					if (const auto target = family.contribution.main.target; target && depth && !interior)
-						if (const auto ids = target(*resources->scene); ids.Key())
-							bindings.familyTargets[f] = a_builder.RenderTarget(ids).View();
 				}
+			// An interior's graph has none of the passes that light pixels from their IDs.
+			if (depth && !interior)
+				bindings.ids = a_builder.RenderTarget(::RenderGraph::AnchorPasses::TextureOf(*resources->scene->drawIds)).View();
 			return bindings;
 		}
 
@@ -552,8 +558,9 @@ namespace SceneRenderer::Draws
 			for (std::size_t f = 0; f < Extensions::kDrawFamilies; ++f)
 				if (const auto family = static_cast<Api::DrawFamily>(f); FamilySetUp(*resources->scene, family))
 					prepared.families[f] = { frame->families[f], a_bindings.familyRows[f] };
+			prepared.ids = depth && HasIdTarget(a_preparation, a_bindings.ids);
 			for (std::size_t f = 0; depth && f < Extensions::kDrawFamilies; ++f)
-				if (Extensions::Resolves(f) && !HasIdTarget(a_preparation, a_bindings.familyTargets[f]))
+				if (Extensions::Resolves(f) && !prepared.ids)
 					prepared.families[f] = {};
 			prepared.frame = std::move(frame);
 			prepared.targetCount = resources->targetCount;

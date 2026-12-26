@@ -263,6 +263,14 @@ struct VS_OUTPUT
 #endif
 };
 
+// Drawcall Limit Fix's foliage visibility path (SceneRenderer/FoliageVisibility.hlsli): the Z-prepass's alpha-tested stages also write
+// the pixel's ID (DCLF_FOLIAGE_ID), one compute stage runs the vertex stage's code for a draw's vertices (DCLF_FOLIAGE_POSE), and
+// another the pixel stage's for the pixels of the IDs (DCLF_FOLIAGE_LIGHT).
+#if defined(DCLF_FOLIAGE_ID) || defined(DCLF_FOLIAGE)
+#	include "SceneRenderer/FoliageVisibility.hlsli"
+#	include "Common/LinearDispatch.hlsli"
+#endif
+
 #if defined(DCLF_DEPTH_ALPHA)
 // The Z-prepass's alpha-tested builds whose alpha is the diffuse texture's at the mesh's own coordinates: the two stages carry only
 // what the alpha test reads. The others keep the colour pass's stages up to the test. The plugin decides from the pixel descriptor and
@@ -273,6 +281,9 @@ struct DCLF_DEPTH_ALPHA_VS_OUTPUT
 	float3 Surface: TEXCOORD0;  // the texture coordinates, and the vertex colour's alpha
 	// The diffuse texture's heap index, its sampler's with the draw's kDCLFDepth* bits, the object word, and the draw's instance.
 	nointerpolation uint4 DCLFDraw: TEXCOORD1;
+#	if defined(DCLF_FOLIAGE_ID)
+	nointerpolation uint DCLFFoliageId: TEXCOORD2;  // FoliageIdWord, 0 for a draw without a number
+#	endif
 };
 static const uint kDCLFDepthMeshVariation = 1u << 31;  // Terrain Variation applies to the mesh
 static const uint kDCLFDepthAlphaMask = 1u << 30;      // LightingFlags::AdditionalAlphaMask
@@ -825,6 +836,7 @@ struct DCLF_DEPTH_VS_OUTPUT
 // The draw's lookups (its sequence, rows, statics, object and geometry) by each lane's own instance, with no loop keying them on a
 // wave-uniform draw. A wave can hold lanes of several draws, so the material descriptors are indexed with NonUniformResourceIndex
 // (PulledSource.cpp, PulledTexture).
+#		if !defined(DCLF_FOLIAGE)
 DCLF_PULLED_VS_OUTPUT main(uint index : SV_VertexID, uint a_instance : SV_InstanceID DCLF_START_INSTANCE_INPUT)
 {
 	DCLF_ADD_START_INSTANCE(a_instance);
@@ -840,11 +852,54 @@ DCLF_PULLED_VS_OUTPUT main(uint index : SV_VertexID, uint a_instance : SV_Instan
 		vsout.DCLFDraw.y |= kDCLFDepthMeshVariation;
 	if (Permutation::PixelShaderDescriptor & Permutation::LightingFlags::AdditionalAlphaMask)
 		vsout.DCLFDraw.y |= kDCLFDepthAlphaMask;
+#			if defined(DCLF_FOLIAGE_ID)
+	const uint number = DeviceLoad(uint, DCLFDrawSequence(a_instance));  // plus one (BuildDrawsCS)
+	vsout.DCLFFoliageId = number != 0 ? FoliageIdWord(number - 1, index) : 0;
+#			endif
 #		else
 	vsout = DCLFPulledVertex(index, a_instance);
 #		endif
 	return vsout;
 }
+#		endif  // !DCLF_FOLIAGE
+
+#		if defined(DCLF_FOLIAGE_POSE)
+// A unit vector in 32 bits (octahedral). An axis of no length stays one of no length no vertex has.
+uint FoliagePackAxis(float3 a_axis)
+{
+	const float3 n = a_axis / max(abs(a_axis.x) + abs(a_axis.y) + abs(a_axis.z), 1e-12);
+	const float2 folded = n.z >= 0.0 ? n.xy : (1.0 - abs(n.yx)) * float2(n.x >= 0.0 ? 1.0 : -1.0, n.y >= 0.0 ? 1.0 : -1.0);
+	const int2 packed = int2(round(clamp(folded, -1.0, 1.0) * 32767.0));
+	return (uint(packed.x) & 0xFFFFu) | (uint(packed.y) << 16);
+}
+
+// The vertices of the bucket's draws whose pixels show, 64 a group.
+[numthreads(64, 1, 1)] void main(uint3 a_group : SV_GroupID, uint a_lane : SV_GroupIndex) {
+	ByteAddressBuffer tables = ResourceDescriptorHeap[FoliageTablesIndex];
+	const uint2 groups = tables.Load2(FoliageBucket * kFoliageBucketStride + kFoliageBucketPoseArgs + kFoliageDispatchFirst);
+	const uint order = LinearThread(a_group.xy, 1);
+	if (order >= groups.y)
+		return;
+	const uint word = tables.Load(kFoliagePoses + (groups.x + order) * 4);
+	const uint number = word & 0xFFFFu, local = word >> 16;
+	const uint4 record = DeviceLoad(uint4, DeviceRefAdd(DCLFSequencesAddress, number * kFoliageRecordStride + kFoliageRecordObject), 4);
+	const uint vertex = local * kFoliagePoseGroup + a_lane;
+	if (vertex >= record.z)
+		return;
+	const VS_OUTPUT posed = DCLFPulledVertex(vertex, number);
+	RWByteAddressBuffer output = ResourceDescriptorHeap[FoliagePosedIndex];
+	const uint base = (record.y * kFoliagePoseGroup + vertex) * kFoliagePosedStride;
+	output.Store4(base, asuint(float4(posed.WorldPosition.xyz, posed.PreviousWorldPosition.x)));
+	output.Store2(base + 16, asuint(posed.PreviousWorldPosition.yz));
+#			if defined(SKINNED) || !defined(MODELSPACENORMALS)
+	const float3x3 axes = transpose(float3x3(posed.TBN0, posed.TBN1, posed.TBN2));
+	output.Store3(base + 24, uint3(FoliagePackAxis(axes[0]), FoliagePackAxis(axes[1]), FoliagePackAxis(axes[2])));
+#			endif
+	const uint4 colour = uint4(round(saturate(posed.Color) * 255.0));
+	output.Store3(base + 36, uint3(asuint(posed.TexCoord0.xy), colour.x | (colour.y << 8) | (colour.z << 16) | (colour.w << 24)));
+	output.Store3(base + 48, asuint(posed.ModelPosition));
+}
+#		endif  // DCLF_FOLIAGE_POSE
 #	elif defined(DCLF_PULLED_VERTICES)
 // Drawcall Limit Fix's device-generated draws (the colour pass, and the depth variants): one execution set's call switches
 // pipelines per draw, and so vertex layouts, which no input assembly can follow (an execution set's pipelines share their vertex
@@ -917,6 +972,32 @@ struct PS_OUTPUT
 #endif
 
 #ifdef PSHADER
+
+#	if defined(DCLF_FOLIAGE_LIGHT)
+// A compute stage has no quads: its main sets the pixel's screen derivatives, of the texture coordinates and of the eye-relative position.
+static float2 FoliageUvDdx, FoliageUvDdy;
+static float3 FoliagePositionDdx, FoliagePositionDdy;
+#		define LIGHTING_UV_DDX(a_uv) FoliageUvDdx
+#		define LIGHTING_UV_DDY(a_uv) FoliageUvDdy
+#		define LIGHTING_POSITION_DDX(a_input) FoliagePositionDdx
+#		define LIGHTING_POSITION_DDY(a_input) FoliagePositionDdy
+#		define LIGHTING_SAMPLE(TEX, SAMP, UV) TEX.SampleGrad(SAMP, UV, FoliageUvDdx, FoliageUvDdy)
+#		define LIGHTING_SAMPLE_BIAS(TEX, SAMP, UV, BIAS) TEX.SampleGrad(SAMP, UV, FoliageUvDdx * exp2(BIAS), FoliageUvDdy * exp2(BIAS))
+#		define LIGHTING_SAMPLE_SCREEN(TEX, SAMP, UV) TEX.SampleLevel(SAMP, UV, 0)
+// The Z-prepass tested the pixel's alpha.
+#		define LIGHTING_DISCARD
+#		define CAUSTICS_POSITION_DDX (FoliagePositionDdx.xy * exp2(SharedData::MipBias))
+#		define CAUSTICS_POSITION_DDY (FoliagePositionDdy.xy * exp2(SharedData::MipBias))
+#	else
+#		define LIGHTING_UV_DDX(a_uv) ddx(a_uv)
+#		define LIGHTING_UV_DDY(a_uv) ddy(a_uv)
+#		define LIGHTING_POSITION_DDX(a_input) ddx(a_input.WorldPosition.xyz)
+#		define LIGHTING_POSITION_DDY(a_input) ddy(a_input.WorldPosition.xyz)
+#		define LIGHTING_SAMPLE(TEX, SAMP, UV) TEX.Sample(SAMP, UV)
+#		define LIGHTING_SAMPLE_BIAS(TEX, SAMP, UV, BIAS) TEX.SampleBias(SAMP, UV, BIAS)
+#		define LIGHTING_SAMPLE_SCREEN(TEX, SAMP, UV) TEX.Sample(SAMP, UV)
+#		define LIGHTING_DISCARD discard
+#	endif
 
 // The menus' models bind no inner layer beside the projected textures, so they keep the layer without a projection. In the world a
 // material object's projection is a placed static's.
@@ -2018,7 +2099,7 @@ bool UseSkylightingShadowVisibility()
 // What this material's surface wants, one value however many textures it samples.
 void DCLFTextureFeedback(float2 a_uv, uint2 a_pixel)
 {
-	const float2 dx = ddx(a_uv), dy = ddy(a_uv);
+	const float2 dx = LIGHTING_UV_DDX(a_uv), dy = LIGHTING_UV_DDY(a_uv);
 	if (!DCLFTextureFeedbackPixel(a_pixel))
 		return;
 	// MaterialRowHeader (DrawPipelines.h, at kMaterialRowHeader 768): the animated row, the slot, the buffer's ref.
@@ -2062,7 +2143,7 @@ float TestedAlpha(float alpha, float2 position, float vertexAlpha)
 		};
 
 		if (MaterialData.z - maskValues[alphaMask.x] < 0) {
-			discard;
+			LIGHTING_DISCARD;
 		}
 	}
 	else
@@ -2076,12 +2157,12 @@ float TestedAlpha(float alpha, float2 position, float vertexAlpha)
 #	if defined(DO_ALPHA_TEST)
 #		if defined(DEPTH_WRITE_DECALS)
 	if (alpha - 0.0156862754 < 0) {
-		discard;
+		LIGHTING_DISCARD;
 	}
 	alpha = saturate(1.05 * alpha);
 #		endif  // DEPTH_WRITE_DECALS
 	if (alpha - AlphaTestRefRS < 0) {
-		discard;
+		LIGHTING_DISCARD;
 	}
 #	endif  // DO_ALPHA_TEST
 	return alpha;
@@ -2486,8 +2567,8 @@ PS_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace)
 #	if defined(DCLF_TEX_FEEDBACK)
 	DCLFTextureFeedback(uv, uint2(input.Position.xy));
 #	endif
-	float2 uvOriginal_ddx = ddx(uvOriginal);
-	float2 uvOriginal_ddy = ddy(uvOriginal);
+	float2 uvOriginal_ddx = LIGHTING_UV_DDX(uvOriginal);
+	float2 uvOriginal_ddy = LIGHTING_UV_DDY(uvOriginal);
 
 	// Lattice cell comes from the geometric UV, before the parallax block below rewrites uv.
 #	if !defined(LANDSCAPE) && (defined(TERRAIN_VARIATION_MESH) || defined(EMAT))
@@ -2517,7 +2598,7 @@ PS_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace)
 				}                                                       \
 				else                                                    \
 				{                                                       \
-					DEST = TEX.Sample(SAMP, UV);                        \
+					DEST = LIGHTING_SAMPLE(TEX, SAMP, UV);              \
 				}                                                       \
 			}
 #		define MESH_TV_SAMPLE_BIAS(DEST, TEX, SAMP, UV)                                         \
@@ -2528,7 +2609,7 @@ PS_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace)
 				}                                                                                \
 				else                                                                             \
 				{                                                                                \
-					DEST = TEX.SampleBias(SAMP, UV, SharedData::MipBias);                        \
+					DEST = LIGHTING_SAMPLE_BIAS(TEX, SAMP, UV, SharedData::MipBias);             \
 				}                                                                                \
 			}
 #		define MESH_TV_HEIGHT(DEST, TEX, SAMP, UV, MIP, CHANNEL)                            \
@@ -2543,8 +2624,8 @@ PS_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace)
 				}                                                                            \
 			}
 #	else
-#		define MESH_TV_SAMPLE(DEST, TEX, SAMP, UV) DEST = TEX.Sample(SAMP, UV)
-#		define MESH_TV_SAMPLE_BIAS(DEST, TEX, SAMP, UV) DEST = TEX.SampleBias(SAMP, UV, SharedData::MipBias)
+#		define MESH_TV_SAMPLE(DEST, TEX, SAMP, UV) DEST = LIGHTING_SAMPLE(TEX, SAMP, UV)
+#		define MESH_TV_SAMPLE_BIAS(DEST, TEX, SAMP, UV) DEST = LIGHTING_SAMPLE_BIAS(TEX, SAMP, UV, SharedData::MipBias)
 #		define MESH_TV_HEIGHT(DEST, TEX, SAMP, UV, MIP, CHANNEL) DEST = TEX.SampleLevel(SAMP, UV, MIP)[CHANNEL]
 #	endif
 
@@ -3164,7 +3245,7 @@ PS_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace)
 #	if !defined(LANDSCAPE)
 	[branch] if (HasBackLighting())
 	{
-		backLightColor = TexBackLightSampler.Sample(SampBackLightSampler, uv);
+		backLightColor = LIGHTING_SAMPLE(TexBackLightSampler, SampBackLightSampler, uv);
 #		if defined(CS_HAIR_SHADING)
 		// The back light texture was the flow map; a marked mesh takes flow from its normal map instead.
 		if (useHairFlowMap && !hairNormalFlow) {
@@ -3175,7 +3256,7 @@ PS_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace)
 
 	[branch] if (HasRimLighting() || HasSoftLighting())
 	{
-		rimSoftLightColor = TexRimSoftLightWorldMapOverlaySampler.Sample(SampRimSoftLightWorldMapOverlaySampler, uv);
+		rimSoftLightColor = LIGHTING_SAMPLE(TexRimSoftLightWorldMapOverlaySampler, SampRimSoftLightWorldMapOverlaySampler, uv);
 	}
 #	endif
 
@@ -3267,7 +3348,7 @@ PS_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace)
 		baseShadowUV = input.Position.xy * FrameBuffer::DynamicResolutionParams2.xy;
 		float2 adjustedShadowUV = baseShadowUV * VPOSOffset.xy + VPOSOffset.zw;
 		float2 shadowUV = FrameBuffer::GetDynamicResolutionAdjustedScreenPosition(adjustedShadowUV);
-		shadowColor = TexShadowMaskSampler.Sample(SampShadowMaskSampler, shadowUV);
+		shadowColor = LIGHTING_SAMPLE_SCREEN(TexShadowMaskSampler, SampShadowMaskSampler, shadowUV);
 	}
 
 #	if !defined(DEFERRED) && defined(VOLUMETRIC_SHADOWS)
@@ -3438,8 +3519,9 @@ PS_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace)
 	// Steep faces sample the ground unfolded about the contact line: a point h above the ground reads the ground
 	// h * tan(slope / 2) further in (h along the face from the contact), so the texture climbs the face unstretched.
 	const float2 groundFold = -surfaceNormal.xy / (1.0 + saturate(surfaceNormal.z));
-	const float2 groundDX = ddx(input.WorldPosition.xy) + groundFold * ddx(input.WorldPosition.z);
-	const float2 groundDY = ddy(input.WorldPosition.xy) + groundFold * ddy(input.WorldPosition.z);
+	const float3 positionDX = LIGHTING_POSITION_DDX(input), positionDY = LIGHTING_POSITION_DDY(input);
+	const float2 groundDX = positionDX.xy + groundFold * positionDX.z;
+	const float2 groundDY = positionDY.xy + groundFold * positionDY.z;
 #		if defined(DCLF_BINDLESS)
 	const bool keepsOutOfGround = (DCLFObjects[DCLFObjectIndex].DCLFRecordFlags & 16u) != 0;  // Drawcall Limit Fix, kRecordNoGroundBlend
 #		else
@@ -3464,7 +3546,7 @@ PS_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace)
 				const TerrainVT::Result ground = TerrainVT::Sample(absolutePosition.xy + groundFold * clamp(height, 0.0, band), groundDX, groundDY);
 				// Height blend with the object's luminance against its local mean (a coarse mip) as height: bright relief
 				// stands above the ground and dark crevices fill first, so high-contrast surfaces keep their shapes.
-				const float localMean = Color::RGBToLuminance(TexColorSampler.SampleBias(SampColorSampler, diffuseUv, 6.0).rgb);
+				const float localMean = Color::RGBToLuminance(LIGHTING_SAMPLE_BIAS(TexColorSampler, SampColorSampler, diffuseUv, 6.0).rgb);
 				const float relief = clamp(Color::RGBToLuminance(sampledBaseColor.rgb) / max(localMean, 1e-3) - 1.0, -1.0, 1.0);
 				const float blend = (1.0 - smoothstep(0.0, band, aboveGround + relief * band * 0.5)) * (ground.hit ? ground.albedo.a : 0.0);
 				[branch] if (blend > 0.0)
@@ -4382,7 +4464,7 @@ PS_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace)
 #				else
 	const float localContactVisibility = numClusteredLights > 0 ? ScreenSpaceShadows::GetLocalContactShadow(input.Position.xy, viewPosition.z) : 1.0;
 #				endif
-	const float3 contactFaceNormal = normalize(-cross(ddx(input.WorldPosition.xyz), ddy(input.WorldPosition.xyz)));
+	const float3 contactFaceNormal = normalize(-cross(LIGHTING_POSITION_DDX(input), LIGHTING_POSITION_DDY(input)));
 #			endif
 
 	[loop] for (uint lightIndex = 0; lightIndex < totalLightCount; lightIndex++)
@@ -4556,7 +4638,7 @@ PS_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace)
 #		endif
 	[branch] if (hasEmissive)
 	{
-		float3 glowColor = ColorManagement::TextureToWorking(TexGlowSampler.Sample(SampGlowSampler, uv).xyz, PBRTextures) * SharedData::linearLightingSettings.glowmapMult;
+		float3 glowColor = ColorManagement::TextureToWorking(LIGHTING_SAMPLE(TexGlowSampler, SampGlowSampler, uv).xyz, PBRTextures) * SharedData::linearLightingSettings.glowmapMult;
 
 #		if defined(TRUE_PBR)
 		float3 emitVertexColor = GetPBRVertexColor(input.Color.xyz);
@@ -5223,8 +5305,17 @@ void DCLFRowStatics()
 #		if defined(DCLF_DEPTH_ALPHA)
 // The Z-prepass's alpha test alone (DCLF_DEPTH_ALPHA): the colour stage's alpha and tests (TestedAlpha), from the draw's values its
 // vertex stage passed and the object's row. A parallax surface's alpha is the texture's at the unshifted coordinates (DCLFShadePS).
+#			if defined(DCLF_FOLIAGE_ID)
+uint2 main(DCLF_DEPTH_ALPHA_VS_OUTPUT a_input) : SV_Target0
+{
+	// Read by corner, all of them: DXC marks every flat input of a stage that reads one so.
+	const uint3 corners = uint3(GetAttributeAtVertex(a_input.DCLFFoliageId, 0), GetAttributeAtVertex(a_input.DCLFFoliageId, 1), GetAttributeAtVertex(a_input.DCLFFoliageId, 2));
+	DCLF_DEPTH_ALPHA_VS_OUTPUT input = a_input;
+	input.DCLFDraw = GetAttributeAtVertex(a_input.DCLFDraw, 0);
+#			else
 void main(DCLF_DEPTH_ALPHA_VS_OUTPUT input)
 {
+#			endif
 	DCLFDepthTexIndices = input.DCLFDraw.xy & kDCLFDepthIndexMask;
 	DCLFObjectWord = input.DCLFDraw.z;
 	Permutation::PixelShaderDescriptor = (input.DCLFDraw.y & kDCLFDepthAlphaMask) ? Permutation::LightingFlags::AdditionalAlphaMask : 0u;
@@ -5256,6 +5347,9 @@ void main(DCLF_DEPTH_ALPHA_VS_OUTPUT input)
 	const float alpha = TexColorSampler.SampleBias(SampColorSampler, uv, SharedData::MipBias).w;
 #			endif
 	TestedAlpha(alpha, input.Position.xy, input.Surface.z);
+#			if defined(DCLF_FOLIAGE_ID)
+	return corners.x != 0 ? uint2(corners.x, (corners.y << 16) | (corners.z & 0xFFFFu)) : uint2(0, 0);
+#			endif
 }
 #		else
 // The object's values the DCLF_BINDLESS build's statics hold, assigned once this draw's object word is known.
@@ -5309,6 +5403,144 @@ DCLF_PULLED_OUTPUT DCLFPulledPixel(PS_INPUT input, bool frontFace, uint a_instan
 #		endif
 }
 
+#		if defined(DCLF_FOLIAGE_LIGHT)
+float3 FoliageUnpackAxis(uint a_packed)
+{
+	const float2 folded = clamp(float2(int2(a_packed << 16, a_packed) >> 16) / 32767.0, -1.0, 1.0);
+	float3 n = float3(folded, 1.0 - abs(folded.x) - abs(folded.y));
+	const float t = max(-n.z, 0.0);
+	n.xy += float2(n.x >= 0.0 ? -t : t, n.y >= 0.0 ? -t : t);
+	return normalize(n);
+}
+
+// The homogeneous edge functions of the triangle's clip vertices at a pixel position. Over their sum they are the vertices' weights,
+// perspective-correct, and a triangle that crosses the near plane needs no clipping.
+float3 FoliageEdges(float4 a_clip[3], float2 a_pixel, float2 a_size)
+{
+	const float2 ndc = float2(a_pixel.x / a_size.x * 2.0 - 1.0, 1.0 - a_pixel.y / a_size.y * 2.0);
+	// Relative to the pixel, so that a small triangle's cross products keep their precision.
+	const float2 v0 = a_clip[0].xy - ndc * a_clip[0].w, v1 = a_clip[1].xy - ndc * a_clip[1].w, v2 = a_clip[2].xy - ndc * a_clip[2].w;
+	return float3(v1.x * v2.y - v1.y * v2.x, v2.x * v0.y - v2.y * v0.x, v0.x * v1.y - v0.y * v1.x);
+}
+float3 FoliageWeights(float3 a_edges)
+{
+	const float sum = a_edges.x + a_edges.y + a_edges.z;
+	return a_edges / (sum == 0.0 ? 1.0 : sum);
+}
+
+// One pixel a thread. A group's pixels are one list's, so one pipeline row's and one material row's: the rows, textures and samplers are
+// uniform in it. Every channel is written, as the alpha-tested pipelines' write masks have it.
+[numthreads(64, 1, 1)] void main(uint3 a_group : SV_GroupID, uint a_lane : SV_GroupIndex) {
+	ByteAddressBuffer tables = ResourceDescriptorHeap[FoliageTablesIndex];
+	const uint2 groups = tables.Load2(FoliageBucket * kFoliageBucketStride + kFoliageBucketLightArgs + kFoliageDispatchFirst);
+	const uint order = LinearThread(a_group.xy, 1);
+	if (order >= groups.y)
+		return;
+	const uint2 span = tables.Load2(kFoliageLights + (groups.x + order) * 8);
+	if (a_lane >= (span.y >> 16))
+		return;
+	ByteAddressBuffer pixels = ResourceDescriptorHeap[FoliagePixelsIndex];
+	const uint packedPixel = pixels.Load((span.x + a_lane) * 4);
+	const uint2 pixel = uint2(packedPixel & 0xFFFFu, packedPixel >> 16);
+	Texture2D<uint2> ids = ResourceDescriptorHeap[FoliageIdsIndex];
+	const uint2 id = ids.Load(int3(pixel, 0));
+	const uint number = FoliageNumberOf(id.x);
+	const uint3 vertices = uint3(id.x & 0xFFFFu, id.y >> 16, id.y & 0xFFFFu);
+
+	ByteAddressBuffer posed = ResourceDescriptorHeap[FoliagePosedIndex];
+	const uint first = DeviceLoad(uint, DeviceRefAdd(DCLFSequencesAddress, number * kFoliageRecordStride + kFoliageRecordPose), 4) * kFoliagePoseGroup;
+	const uint3 bases = (first + vertices) * kFoliagePosedStride;
+	float3 world[3];
+	float4 clip[3];
+	[unroll] for (uint c = 0; c < 3; ++c)
+	{
+		world[c] = asfloat(posed.Load3(bases[c]));
+		clip[c] = mul(FrameBuffer::CameraViewProj, float4(world[c], 1.0));
+	}
+	const float2 size = float2(FoliageViewport & 0xFFFFu, FoliageViewport >> 16);
+	const float2 position = float2(pixel) + 0.5;
+	const float3 edges = FoliageEdges(clip, position, size);
+	const float3 weights = FoliageWeights(edges);
+	// The derivatives a 2x2 quad of the triangle's own draw would have: the differences from the quad's top left pixel.
+	const float2 quad = float2(pixel & ~1u) + 0.5;
+	const float3 weights00 = FoliageWeights(FoliageEdges(clip, quad, size));
+	const float3 weights10 = FoliageWeights(FoliageEdges(clip, quad + float2(1, 0), size));
+	const float3 weights01 = FoliageWeights(FoliageEdges(clip, quad + float2(0, 1), size));
+
+	// Something drawn after the IDs can own the pixel's depth: the triangle's depth is then not the pixel's. The rasterizer snaps vertices to
+	// 1/256 of a pixel, which moves the depth by that much of its slope. The test allows 1/16 of a pixel, and a few steps of the depth
+	// format. What it lets through is drawn over by the pixel's owner.
+	Texture2D<float> depthTexture = ResourceDescriptorHeap[FoliageDepthIndex];
+	const float depth = depthTexture.Load(int3(pixel, 0));
+	const float3 clipZ = float3(clip[0].z, clip[1].z, clip[2].z), clipW = float3(clip[0].w, clip[1].w, clip[2].w);
+	const float depth00 = dot(weights00, clipZ) / dot(weights00, clipW);
+	const float slope = abs(dot(weights10, clipZ) / dot(weights10, clipW) - depth00) + abs(dot(weights01, clipZ) / dot(weights01, clipW) - depth00);
+	const float ownDepth = lerp(FoliageDepthRange.x, FoliageDepthRange.y, dot(weights, clipZ) / dot(weights, clipW));
+	const float depthRoom = slope / 16.0 + 1e-6;
+#			if defined(DCLF_FOLIAGE_CHECK)
+	{
+		// The pixel lies in the triangle its ID names, and nothing nearer than that triangle's depth is in the depth buffer's place.
+		const float3 room = abs(weights10 - weights00) + abs(weights01 - weights00);
+		RWByteAddressBuffer counts = ResourceDescriptorHeap[FoliageCountsIndex];
+		uint scratch;
+		counts.InterlockedAdd(kCountFoliageChecked, 1, scratch);
+		if (any(weights < -room / 64.0))
+			counts.InterlockedAdd(kCountFoliageOutside, 1, scratch);
+		if (ownDepth < depth - depthRoom)
+			counts.InterlockedAdd(kCountFoliageOffDepth, 1, scratch);
+	}
+#			endif
+	if (abs(ownDepth - depth) > depthRoom)
+		return;
+
+	uint2 uvs[3];
+	float3 previous[3], axis0[3], axis1[3], axis2[3], model[3];
+	float4 colour[3];
+	[unroll] for (uint v = 0; v < 3; ++v)
+	{
+		previous[v] = asfloat(posed.Load3(bases[v] + 12));
+		const uint3 axes = posed.Load3(bases[v] + 24);
+		axis0[v] = FoliageUnpackAxis(axes.x);
+		axis1[v] = FoliageUnpackAxis(axes.y);
+		axis2[v] = FoliageUnpackAxis(axes.z);
+		const uint3 surface = posed.Load3(bases[v] + 36);
+		uvs[v] = surface.xy;
+		colour[v] = float4(surface.z & 0xFFu, (surface.z >> 8) & 0xFFu, (surface.z >> 16) & 0xFFu, surface.z >> 24) / 255.0;
+		model[v] = asfloat(posed.Load3(bases[v] + 48));
+	}
+#			define FOLIAGE_INTERPOLATE(a_values, a_weights) (a_values[0] + (a_weights).y * (a_values[1] - a_values[0]) + (a_weights).z * (a_values[2] - a_values[0]))
+#			define FOLIAGE_DIFFERENCE(a_values, a_weights) ((a_weights).y * (a_values[1] - a_values[0]) + (a_weights).z * (a_values[2] - a_values[0]))
+	const float2 uv[3] = { asfloat(uvs[0]), asfloat(uvs[1]), asfloat(uvs[2]) };
+	const float3 weightsDdx = weights10 - weights00, weightsDdy = weights01 - weights00;
+	FoliageUvDdx = FOLIAGE_DIFFERENCE(uv, weightsDdx);
+	FoliageUvDdy = FOLIAGE_DIFFERENCE(uv, weightsDdy);
+	FoliagePositionDdx = FOLIAGE_DIFFERENCE(world, weightsDdx);
+	FoliagePositionDdy = FOLIAGE_DIFFERENCE(world, weightsDdy);
+
+	PS_INPUT input = (PS_INPUT)0;
+	input.Position = float4(position, depth, dot(weights, clipW));
+	input.TexCoord0 = FOLIAGE_INTERPOLATE(uv, weights);
+	input.WorldPosition = float4(FOLIAGE_INTERPOLATE(world, weights), 1.0);
+	input.PreviousWorldPosition = float4(FOLIAGE_INTERPOLATE(previous, weights), 1.0);
+#			if defined(SKINNED) || !defined(MODELSPACENORMALS)
+	const float3 t0 = FOLIAGE_INTERPOLATE(axis0, weights), t1 = FOLIAGE_INTERPOLATE(axis1, weights), t2 = FOLIAGE_INTERPOLATE(axis2, weights);
+	input.TBN0 = float3(t0.x, t1.x, t2.x);
+	input.TBN1 = float3(t0.y, t1.y, t2.y);
+	input.TBN2 = float3(t0.z, t1.z, t2.z);
+#			endif
+	input.Color = FOLIAGE_INTERPOLATE(colour, weights);
+	input.ModelPosition = FOLIAGE_INTERPOLATE(model, weights);
+	input.DCLFDrawInstance = number;
+	// The triangle's winding on the screen, from the determinant of its clip vertices.
+	const PS_OUTPUT output = DCLFPulledPixel(input, (dot(edges, clipW) > 0.0) == (FoliageFrontCCW != 0), number);
+	const float4 values[8] = { output.Diffuse, output.MotionVectors, output.NormalGlossiness, output.Albedo, output.Specular, output.Reflectance, output.Masks, output.Masks2 };
+	[unroll] for (uint t = 0; t < 8; ++t)
+	{
+		RWTexture2D<float4> target = ResourceDescriptorHeap[FoliageTargetIndices[t >> 2][t & 3]];
+		target[pixel] = values[t];
+	}
+}
+#		else
 #		if DCLF_EARLY_DEPTH
 [earlydepthstencil]
 #		endif
@@ -5328,6 +5560,7 @@ DCLF_PULLED_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace) DCLF_PU
 	return DCLFPulledPixel(input, frontFace, input.DCLFDrawInstance);
 #		endif
 }
+#		endif  // DCLF_FOLIAGE_LIGHT
 #		endif  // DCLF_DEPTH_ALPHA
 #	endif  // DCLF_PULLED
 #endif  // PSHADER

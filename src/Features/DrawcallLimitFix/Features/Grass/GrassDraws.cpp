@@ -123,8 +123,7 @@ namespace DCLF::Features::Grass
 
 		FrameAnchors::Texture MainTarget(const Draws::SceneBuffers& a_scene)
 		{
-			const auto* tables = TablesOf(a_scene);
-			return tables ? ::RenderGraph::AnchorPasses::TextureOf(*tables->ids) : FrameAnchors::Texture{};
+			return TablesOf(a_scene) ? ::RenderGraph::AnchorPasses::TextureOf(*a_scene.drawIds) : FrameAnchors::Texture{};
 		}
 
 		bool MainDirect(Api::DrawFamilyDirect& a_draw)

@@ -4,6 +4,7 @@
 
 #include <cstdint>
 #include <optional>
+#include <span>
 
 #include "RenderGraph/FrameAnchors.h"
 
@@ -84,4 +85,12 @@ namespace RenderGraph::Engine::Targets
 
 	/** @brief Call before Engine::Setup (DeclareSet). A later call for the same target replaces the plan; one after DeclareSet is fatal. */
 	void PlanTarget(std::uint32_t a_target, const Plan& a_plan);
+
+	/** @brief Whether compute passes will store to targets of these formats, asked once with the declared formats. */
+	using StorageCheck = bool (*)(std::span<const DXGI_FORMAT> a_formats);
+	/**
+	 * @brief Call before Engine::Setup, as PlanTarget. DeclareSet asks a_check, on the native device, and makes all of a_targets with
+	 * unordered access when it says yes.
+	 */
+	void PlanStorage(std::span<const std::uint32_t> a_targets, StorageCheck a_check);
 }

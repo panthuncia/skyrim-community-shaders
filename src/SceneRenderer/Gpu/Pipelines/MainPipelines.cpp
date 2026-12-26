@@ -12,6 +12,7 @@
 #include "SceneRenderer/Extensions/ProgramFamilies.h"
 #include "SceneRenderer/Extensions/Views.h"
 #include "SceneRenderer/Gpu/BuildExecutor.h"
+#include "SceneRenderer/Gpu/Pipelines/FoliageVisibility.h"
 #include "SceneRenderer/Gpu/Pipelines/DrawPipelines.h"
 #include "SceneRenderer/Gpu/Pipelines/DrawPipelinesRhi.h"
 #include "SceneRenderer/Gpu/Pipelines/EngineStates.h"
@@ -171,6 +172,15 @@ namespace SceneRenderer
 				if (Extensions::VertexFrameTexture(t))
 					mainRanges.push_back(FromFrameRecord(LayoutRange(kBindingShiftT + t, 1, rhi::ShaderStage::Vertex, index, offsetof(DrawBindings, textures) + 4 * std::size_t{ t })));
 			return mainRanges;
+		}
+
+		std::vector<rhi::LayoutBindingRange> ComputeLayoutRanges(rhi::ShaderStage a_stage)
+		{
+			auto ranges = MainLayoutRanges(true);
+			std::erase_if(ranges, [&](const rhi::LayoutBindingRange& a_range) { return a_range.visibility != a_stage; });
+			for (auto& range : ranges)
+				range.visibility = rhi::ShaderStage::Compute;
+			return ranges;
 		}
 	}
 
@@ -952,6 +962,53 @@ namespace SceneRenderer
 		return built;
 	}
 
+	namespace
+	{
+		/** @brief Whether a colour pipeline stores its outputs as they are, as a compute store does: no blending, and every channel written. */
+		bool WritesPlainly(const DrawPipelinesDetail::PipelineStateDesc& a_state)
+		{
+			if (a_state.targets.count != 8 || a_state.blend.alphaToCoverage)
+				return false;
+			for (std::uint32_t i = 0; i < a_state.targets.count; ++i) {
+				const auto& attachment = a_state.blend.attachments[a_state.blend.numAttachments ? std::min(i, a_state.blend.numAttachments - 1) : 0u];
+				if (attachment.enable || attachment.writeMask != rhi::ColorWriteEnable::All)
+					return false;
+			}
+			return true;
+		}
+	}
+
+	void DrawPipelines::Impl::BuildFoliage(rhi::Device a_device, const ShaderPrograms::Program& a_program, const PipelineDesc& a_depth, const std::string& a_keyName, Built& a_built)
+	{
+		const auto& impl = *DrawPipelines::Get().impl;
+		auto [idVertex, idPixel, pose, light] = Parse<4>({ a_program.foliageIdVertex, a_program.foliageIdPixel, a_program.foliagePose, a_program.foliageLight });
+		CheckPulledBindings(idVertex, false);
+		CheckPulledBindings(idPixel, true);
+		CheckPulledBindings(pose, false);
+		CheckPulledBindings(light, true);
+		PipelineDesc ids(impl.zLayout->GetHandle(), a_program.foliageIdVertex, a_program.foliageIdPixel, DXGI_FORMAT_UNKNOWN);
+		ids.depthFormat = a_depth.depthFormat;
+		ids.raster = a_depth.raster;
+		ids.depth = a_depth.depth;
+		ids.topology = a_depth.topology;
+		ids.Colour(kFamilyIdFormat);
+		ids.Create(a_device, a_built.foliageIds, fmt::format("{} foliage IDs", a_keyName));
+		const auto compute = [&](const StageBinary& a_stage, const rhi::PipelineLayoutPtr& a_layout, rhi::PipelinePtr& a_out, const char* a_what) {
+			const rhi::SubobjLayout layout{ a_layout->GetHandle() };
+			const rhi::SubobjShader stage{ rhi::ShaderStage::Compute, { a_stage.data(), static_cast<std::uint32_t>(a_stage.size()) }, "main" };
+			const rhi::PipelineStreamItem items[] = { rhi::Make(layout), rhi::Make(stage) };
+			const std::string label = fmt::format("DCLF {} foliage {}", a_keyName, a_what);
+			rhi::vulkan::set_pipeline_statistics_label(label.c_str());
+			const auto result = a_device.CreatePipeline(items, static_cast<std::uint32_t>(std::size(items)), a_out);
+			rhi::vulkan::set_pipeline_statistics_label(nullptr);
+			if (result != rhi::Result::Ok || !a_out)
+				throw std::runtime_error(fmt::format("the foliage {} pipeline was not created ({})", a_what, static_cast<int>(result)));
+		};
+		compute(a_program.foliagePose, impl.foliagePoseLayout, a_built.foliagePose, "pose");
+		compute(a_program.foliageLight, impl.foliageLightLayout, a_built.foliageLight, "lighting");
+		a_built.zKey.foliage = ModuleHash(a_program.foliageIdVertex) ^ std::rotl(ModuleHash(a_program.foliageIdPixel), 1);
+	}
+
 	org::services::PipelinePayload DrawPipelines::Impl::Build(rhi::Device a_device, rhi::PipelineLayoutHandle a_layout, rhi::PipelineLayoutHandle a_zLayout, PipelineKey a_key,
 		const ShaderPrograms::Program* a_program, TargetFormats a_targets, EngineState a_state, bool a_frontCCW)
 	{
@@ -1064,6 +1121,9 @@ namespace SceneRenderer
 			pulled.targets = desc.targets;
 			pulled.topology = desc.topology;
 			pulled.Create(a_device, built->pulledDepth, fmt::format("{} pulled depth", keyName));
+			// The Z key names the stages, so its groups hold either only pipelines that write IDs or none.
+			if (FoliageVisibility::KeyDrawsIds(a_key) && WritesPlainly(built->stateClass.variants[kColorVariant]))
+				BuildFoliage(a_device, *a_program, pulled, keyName, *built);
 			built->pulledDepthStage = zVertex;
 			built->pulledDepthRaster = pulled.raster;
 			built->depthFormat = a_targets.depth;
@@ -1335,6 +1395,7 @@ namespace SceneRenderer
 				state.zPipelines.emplace_back();
 				state.zAlphaTested.push_back(0);
 				state.zMarkPipelines.emplace_back();
+				state.zFoliageIds.emplace_back();
 				continue;
 			}
 			// Effect pipelines have no Z-prepass pipeline.
@@ -1342,6 +1403,7 @@ namespace SceneRenderer
 			state.zPipelines.push_back(pulledDepth ? pulledDepth->GetHandle() : decltype(pulledDepth->GetHandle()){});
 			state.zAlphaTested.push_back(built->zKey.pixel != 0 ? 1 : 0);
 			state.zMarkPipelines.push_back(built->pulledMark ? built->pulledMark->GetHandle() : decltype(built->pulledMark->GetHandle()){});
+			state.zFoliageIds.push_back(built->foliageIds ? built->foliageIds->GetHandle() : rhi::PipelineHandle{});
 		}
 		state.plainColour.reserve(version->pipelines.size());
 		state.plainDepth.reserve(version->pipelines.size());
@@ -1360,6 +1422,8 @@ namespace SceneRenderer
 				state.depth.emplace_back();
 				state.plainColour.emplace_back();
 				state.plainDepth.emplace_back();
+				state.foliagePose.emplace_back();
+				state.foliageLight.emplace_back();
 				if (anyDeferred)
 					for (std::size_t r = 0; r < Api::kDeferredRanges; ++r) {
 						state.deferred[r].emplace_back();
@@ -1375,6 +1439,10 @@ namespace SceneRenderer
 			state.depth.push_back(depth ? depth->GetHandle() : decltype(depth->GetHandle()){});
 			const auto& pulledColour = built->pulledColour;
 			state.plainColour.push_back(pulledColour ? pulledColour->GetHandle() : decltype(pulledColour->GetHandle()){});
+			state.foliagePose.push_back(built->foliagePose ? built->foliagePose->GetHandle() : rhi::PipelineHandle{});
+			state.foliageLight.push_back(built->foliageLight ? built->foliageLight->GetHandle() : rhi::PipelineHandle{});
+			if (built->foliageLight)
+				state.foliageFrontCCW = built->pulledDepthRaster.rs.frontCCW;
 			const auto& pulledDepth = built->pulledDecalDepth ? built->pulledDecalDepth : built->pulledDepth;
 			state.plainDepth.push_back(pulledDepth ? pulledDepth->GetHandle() : decltype(pulledDepth->GetHandle()){});
 			if (anyDeferred)
@@ -1387,6 +1455,10 @@ namespace SceneRenderer
 				}
 		}
 		state.zLayout = impl.zLayout->GetHandle();
+		if (impl.foliagePoseLayout && impl.foliageLightLayout) {
+			state.foliagePoseLayout = impl.foliagePoseLayout->GetHandle();
+			state.foliageLightLayout = impl.foliageLightLayout->GetHandle();
+		}
 		state.zDrawSignature = impl.zDrawSignature->GetHandle();
 		state.colourDrawSignature = impl.boundRowsDrawSignature ? impl.boundRowsDrawSignature->GetHandle() : state.zDrawSignature;
 		if (a_catalog.refraction.pipeline && impl.shadowLayout && impl.shadowDrawSignature) {

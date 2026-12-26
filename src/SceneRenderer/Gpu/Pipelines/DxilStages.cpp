@@ -58,12 +58,15 @@ namespace SceneRenderer::DxilStages
 	void AddFrameTransform(org::services::ShaderCompileRequest& a_request)
 	{
 		FrameSource::Options options;
-		options.pixel = a_request.target.starts_with(L"ps");
+		const auto defined = [&](std::wstring_view a_name) {
+			return std::ranges::any_of(a_request.defines, [&](const org::services::ShaderDefine& a_define) { return a_define.name == a_name; });
+		};
+		options.pixel = a_request.target.starts_with(L"ps") || defined(kFoliageLightDefine);
 		options.vertexBlocks = kFramePushVS;
 		options.pixelBlocks = kFramePushPS;
 		options.keepFirst = kDrawPushBinding;
 		options.keepLast = kFramePushBinding;
-		options.shadow = std::ranges::any_of(a_request.defines, [](const org::services::ShaderDefine& a_define) { return a_define.name == kShadowFrameDefine; });
+		options.shadow = defined(kShadowFrameDefine);
 		options.boundBlocks = true;
 		options.boundTextures = true;
 

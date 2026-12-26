@@ -71,6 +71,33 @@ struct DCLFShadingRow
 // Z-prepass). The second word pair is a device address the layout reads: the shadow views' material rows. The CPU-driven
 // pipeline's direct draws (DrawPipelines.h, kDirectDrawPush*: one draw a sequence) also push the draw's object word and a flag taking
 // it in place of the sequence's (DCLFSequenceObjectWord); the GPU path's draws push both 0.
+#		if defined(DCLF_FOLIAGE)
+// The foliage's compute stages (Lighting.hlsl, DCLF_FOLIAGE_POSE and DCLF_FOLIAGE_LIGHT; FoliagePasses.cpp fills it): their sequences are
+// the foliage records, never a direct draw's.
+cbuffer DCLFPushData : register(b190)
+{
+	uint2 DCLFSequencesAddress : packoffset(c0.x);
+	uint FoliagePosedIndex : packoffset(c0.z);  // ByteAddressBuffer (RWByteAddressBuffer for the pose): the posed vertices
+	uint FoliageBucket : packoffset(c0.w);      // the dispatch's main bucket
+	uint FoliageTablesIndex : packoffset(c1.x);
+	uint FoliageFrontCCW : packoffset(c1.y);
+	uint FoliagePixelsIndex : packoffset(c1.z);
+	uint FoliageIdsIndex : packoffset(c1.w);
+	uint4 FoliageTargetIndices[2] : packoffset(c2);
+	float2 FoliageDepthRange : packoffset(c4.x);
+	uint FoliageCountsIndex : packoffset(c4.z);  // DCLF_FOLIAGE_CHECK: the main view's draw counts
+	uint FoliageDepthIndex : packoffset(c5.z);
+	uint FoliageViewport : packoffset(c5.w);  // the width, and the height from bit 16
+};
+static const uint2 DCLFVertexLayout = uint2(0, 0);
+static const uint DCLFObjectWordOverride = 0;
+static const uint DCLFDirectFlags = 0;
+static const uint4 DCLFRowBases = uint4(0, 0, 0, 0);
+static const uint2 DCLFAnimatedRows = uint2(0, 0);
+static const uint2 DCLFDrawRecords = uint2(0, 0);
+static const uint DCLFAnimatedRowCount = 0;
+static const uint DCLFInstanceWord = 0;
+#		else
 cbuffer DCLFPushData : register(b190)
 {
 	uint2 DCLFSequencesAddress : packoffset(c0.x);
@@ -89,6 +116,7 @@ cbuffer DCLFPushData : register(b190)
 	uint DCLFInstanceWord : packoffset(c5.w);
 #		endif
 };
+#		endif  // DCLF_FOLIAGE
 
 // The object word (below), set by the stage's main from the draw's sequence (the vertex stage) or its vertex stage's output
 // (the pixel stage) before anything reads it.

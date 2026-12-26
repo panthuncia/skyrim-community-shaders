@@ -202,6 +202,8 @@ namespace RenderGraph::Engine::Targets
 			std::array<CubeRecord, kCubeSlots> cubes;
 			std::array<VolumeRecord, kVolumeSlots> volumes;
 			std::array<std::optional<Plan>, kColourSlots> plans;
+			std::vector<std::uint32_t> storageTargets;  // PlanStorage's
+			StorageCheck storageCheck = nullptr;
 			bool inSet = false;
 			ShapeTable adopted{};  // what the field handles point at
 			EngineSize adoptedSize{};

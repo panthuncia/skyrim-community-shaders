@@ -56,6 +56,9 @@ namespace SceneRenderer
 		std::uint32_t cullDrawnPhaseTwo = 0;      // depth draws it added
 		std::uint32_t cullRescuedByPhaseTwo = 0;  // objects it brought back
 		std::uint32_t cullRetests = 0;  // the inputs phase 1 left OccludedRetest
+		// The foliage visibility path (GpuLayouts.h, kCountFoliageNumbersWord on).
+		std::uint32_t foliageNumbers = 0, foliagePoseGroups = 0, foliageRaster = 0, foliagePixels = 0, foliageBadIds = 0, foliageUnlit = 0;
+		std::uint32_t foliageChecked = 0, foliageOutside = 0, foliageOffDepth = 0;
 		// Decals submitted to the second colour pass, and what its single-phase culling did with them.
 		std::uint32_t decalsDrawn = 0;
 		std::uint32_t decalsCulled = 0;

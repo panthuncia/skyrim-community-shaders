@@ -27,6 +27,7 @@ namespace SceneRenderer::Draws
 		org::DeclaredViewToken classCounts;  // colour segment
 		org::DeclaredViewToken objectGates;  // colour segment, the objects' strict-light gates
 		org::DeclaredViewToken retests, retestDispatch;  // phase 1 appends to the list, phase 2 reads it
+		org::DeclaredViewToken foliageRecords, foliageNumbers;  // the main view's foliage IDs
 		org::ResourceBindingToken retestArguments;  // phase 2's dispatch as ExecuteIndirect arguments
 	};
 
@@ -163,6 +164,10 @@ namespace SceneRenderer::Draws
 			if (segment == RenderGraphRuntime::Segment::MainOpaque)
 				if (const auto& gates = Extensions::CullBindingBuffer(Api::CullBindingSlot::ObjectGates, *resources->scene))
 					bindings.objectGates = a_builder.ShaderResource(*gates).View();
+			if (const auto& foliage = resources->scene->foliage; foliage && !conditions.interior) {
+				bindings.foliageRecords = a_builder.UnorderedAccess(org::ResourceResolverAndRange(*foliage->records->BufferVersions())).View();
+				bindings.foliageNumbers = a_builder.UnorderedAccess(*foliage->numbers).View();
+			}
 			if (Sorts()) {
 				bindings.sortCounts = a_builder.UnorderedAccess(resources->sort->counts).View();
 				bindings.sortStaging = a_builder.UnorderedAccess(*resources->sort->staging).View();
@@ -245,6 +250,11 @@ namespace SceneRenderer::Draws
 			if (now == RenderGraphRuntime::Segment::ZPrepass && resources->pool) {
 				views.Set(constants, constants.bucketCountsIndex, a_bindings.bucketCounts);
 				views.Set(constants, constants.poolFirstsIndex, a_bindings.poolFirsts);
+			}
+			// Without them the foliage is drawn as every other object.
+			if (HasFoliageBuffers(a_preparation, a_bindings.foliageRecords)) {
+				views.Set(constants, constants.memberClaimsIndex, a_bindings.foliageRecords);
+				views.Set(constants, constants.memberQueriesIndex, a_bindings.foliageNumbers);
 			}
 			if (Sorts()) {
 				views.Set(constants, constants.sortCountsIndex, a_bindings.sortCounts);
