@@ -25,8 +25,10 @@ namespace
 	struct Boot
 	{
 		GraphicsAPI::Mode mode = GraphicsAPI::Mode::NativeVulkan;
+		GraphicsAPI::Mode asked = GraphicsAPI::Mode::NativeVulkan;  // what source names; mode differs when it cannot run here
 		GraphicsAPI::Source source = GraphicsAPI::Source::Default;
 		bool multithreaded = true;
+		bool threadingSwitched = false;  // CS_ORG_NATIVE_LOCKSTEP was set by the user or a test configuration
 	};
 
 	Boot g_boot;
@@ -225,7 +227,8 @@ namespace
 	 */
 	void ApplyThreading(Boot& a_boot, const Saved& a_saved)
 	{
-		if (Switches::IsSet("CS_ORG_NATIVE_LOCKSTEP"))
+		a_boot.threadingSwitched = Switches::IsSet("CS_ORG_NATIVE_LOCKSTEP");
+		if (a_boot.threadingSwitched)
 			a_boot.multithreaded = !Switches::On("CS_ORG_NATIVE_LOCKSTEP");
 		else
 			a_boot.multithreaded = a_saved.multithreaded;
@@ -277,7 +280,7 @@ void GraphicsAPI::ApplyAtBoot()
 		g_removedMode = removed;
 	if (const auto mode = FromSwitches(); mode != Mode::Count) {
 		// Set by the user or a test configuration: left as it is, but for DirectX 12 where it cannot run.
-		boot.mode = mode;
+		boot.mode = boot.asked = mode;
 		boot.source = Source::Environment;
 		if (FallBackFromD3D12(boot.mode, boot.source))
 			Switches::Set("CS_ORG_NATIVE_BACKEND", "vulkan");
@@ -295,6 +298,7 @@ void GraphicsAPI::ApplyAtBoot()
 		boot.mode = saved.mode;
 		boot.source = Source::Menu;
 	}
+	boot.asked = boot.mode;
 	if (!Available(boot.mode)) {
 		logger::error("[Graphics API] {} (set by {}) is not in this build; running on Native Vulkan", ModeName(boot.mode), SourceName(boot.source));
 		boot.mode = Mode::NativeVulkan;
@@ -413,7 +417,6 @@ void GraphicsAPI::DrawSettings()
 		"Community Shaders. Turn it off when another mod misbehaves."));
 
 	ImGui::Spacing();
-	const bool threadingChanged = multithreaded != BootMultithreaded();
 	if (overridden) {
 		const char* why = source == Source::Ini ?
 		                      T(TKEY("override_ini"), "GraphicsAPI.ini ([Override] Mode) sets the mode, so this choice applies only once that line is removed.") :
@@ -423,8 +426,17 @@ void GraphicsAPI::DrawSettings()
 		ImGui::PushTextWrapPos(0.0f);
 		ImGui::TextColored(theme.StatusPalette.Warning, "%s", why);
 		ImGui::PopTextWrapPos();
-	} else if (selected != boot || threadingChanged) {
+	} else if (selected != boot && selected != g_boot.asked) {
+		// A choice that cannot run here was asked for at this start too, so another start changes nothing.
 		ImGui::TextColored(theme.StatusPalette.RestartNeeded, "%s", T(TKEY("restart"), "Restart the game to switch the graphics API."));
+	}
+	if (g_boot.threadingSwitched) {
+		ImGui::PushTextWrapPos(0.0f);
+		ImGui::TextColored(theme.StatusPalette.Warning, "%s",
+			T(TKEY("threading_override_env"), "The switch CS_ORG_NATIVE_LOCKSTEP sets the threading, so \"Multithreaded engine\" applies only once that switch is unset."));
+		ImGui::PopTextWrapPos();
+	} else if (multithreaded != BootMultithreaded() && source != Source::TestRun) {
+		ImGui::TextColored(theme.StatusPalette.RestartNeeded, "%s", T(TKEY("threading_restart"), "Restart the game to switch the multithreaded engine."));
 	}
 }
 
