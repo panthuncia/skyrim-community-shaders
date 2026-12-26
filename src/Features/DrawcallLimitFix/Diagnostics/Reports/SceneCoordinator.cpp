@@ -13,6 +13,7 @@
 #include "SceneRenderer/Observe/Spread.h"
 #include "SceneRenderer/Runtime/SceneScheduler.h"
 #include "SceneRenderer/Scene/Coordinator/Internal.h"
+#include "SceneRenderer/Scene/FrameView/FrameView.h"
 
 #include <ranges>
 #include <sstream>
@@ -33,6 +34,16 @@ namespace DCLF::Reports
 			for (std::size_t f = 0; f < families.size(); ++f)
 				line += fmt::format("{}{} kept {} ({} replayed)", f ? ", " : "", families[f].name, a_kept[f], Extensions::TakeTableFamilyReplays(static_cast<std::uint32_t>(f)));
 			return line;
+		}
+
+		/** @brief The counts by why an object waits to join the set. */
+		std::string ReasonsText(const std::array<std::uint64_t, SceneRenderer::kSetWaitReasons>& a_counts)
+		{
+			std::string text;
+			for (std::size_t why = 0; why < a_counts.size(); ++why)
+				if (a_counts[why])
+					text += fmt::format("{}{} {}", text.empty() ? "" : ", ", SceneRenderer::kSetWaitReasonNames[why], a_counts[why]);
+			return text.empty() ? "nothing" : text;
 		}
 
 		std::string FanoutLine(Scene::Coordinator& s)
@@ -56,13 +67,17 @@ namespace DCLF::Reports
 		{
 			// The executor's counts are cumulative, so report differences since the last report.
 			static std::unordered_map<std::string, ::RenderGraph::Frame::Executor::ParallelForStatistics> last;
+			// A flush ends a window early, so the renders since the last report divide the time.
+			static std::uint64_t lastRender = 0;
+			const auto render = Scene::FrameView::Get().RenderSerial();
+			const double frames = static_cast<double>(std::max<std::uint64_t>(render - std::exchange(lastRender, render), 1));
 			std::string line;
 			for (const auto& now : ::RenderGraph::Frame::SharedExecutor().GetParallelForStatistics(true)) {
 				auto& before = last[now.name];
 				if (now.calls != before.calls)
 					line += fmt::format("{}{}: {} calls, {} chunks ({} by helpers), {} blocked {:.3f} ms/frame (peak {:.0f} us)", line.empty() ? "" : "; ", now.name,
 						now.calls - before.calls, now.chunks - before.chunks, now.helperChunks - before.helperChunks, now.blocked - before.blocked,
-						double(now.blockedNanoseconds - before.blockedNanoseconds) / 1e6 / Interval(), double(now.maxBlockedNanoseconds) / 1e3);
+						double(now.blockedNanoseconds - before.blockedNanoseconds) / 1e6 / frames, double(now.maxBlockedNanoseconds) / 1e3);
 				before = now;
 			}
 			return line.empty() ? line : "[DCLF] parallel-for waits (W7: callers waiting after their last chunk): " + line;
@@ -377,21 +392,15 @@ namespace DCLF::Reports
 				const double commits = std::max<double>(static_cast<double>(set.commits), 1.0);
 				logger::info(
 					"[DCLF] DCLF set: {:.0f} members and {:.1f} bound objects waiting a frame ({:.1f} with some of their phases ready: whole-object claims) over {} commits; {} joined, {} left, {} evaluated ({} readiness events taking {} waiting ones again, {} members past a shrunk fit, {} "
-					"resyncs), {} members bound again by the joins before the commit (T6b3c: kept when ready at it), {} publications; waiting for: pipeline {}, material {}, shadow mask {}, shared lookups {}, "
-					"geometry {}, decal slot {}, layer partner {}, shadow pipelines {}, reflection (forward pipeline) {}, constants {}, scene buffers' growth {}, past the scene buffers (shadow) {}, a shadow diffuse not imported {}{}{}; members patched by the accumulate phase {}{}; {} left the last commit's decision (LeaveSet: a rebind before this commit, a revocation after)",
+					"resyncs), {} members bound again by the joins before the commit (T6b3c: kept when ready at it), {} publications; waiting for: {}{}{}; members patched by the accumulate phase {}{}; {} left the last commit's decision (LeaveSet: a rebind before this commit, a revocation after)",
 					set.members / commits, set.waiting / commits, set.partial / commits, set.commits, set.joined, set.left, set.evaluated, set.readinessEvents, set.waitingRequeued, set.fitRequeued, set.resyncs, set.rebinding,
-					set.publications, set.waitingBy[0], set.waitingBy[1], set.waitingBy[2], set.waitingBy[3], set.waitingBy[4], set.waitingBy[5], set.waitingBy[6], set.waitingBy[7], set.waitingBy[8],
-					set.waitingBy[9], set.waitingBy[10], set.waitingBy[12], set.waitingBy[13], set.firstWaiting.empty() ? "" : "; first: ", set.firstWaiting, set.patchedMember, set.patchedMember ? " <- SET PATCHED" : "", set.leftAfterCommit);
+					set.publications, ReasonsText(set.waitingBy), set.firstWaiting.empty() ? "" : "; first: ", set.firstWaiting, set.patchedMember, set.patchedMember ? " <- SET PATCHED" : "", set.leftAfterCommit);
 				V::componentsReportLines(s, Api::ReportPoint::SceneCoordinatorSet, a_sceneFrame);
 				// Why members left, once each, by their commit's verdict.
-				std::string waitingText;
-				for (std::size_t why = 0; why < set.leftWaiting.size(); ++why)
-					if (set.leftWaiting[why])
-						waitingText += fmt::format("{}{} {}", waitingText.empty() ? "" : ", ", why, set.leftWaiting[why]);
 				logger::info(
 					"[DCLF] set leaves by cause (T6b3d): {} left; scene not built {}, no phase to take part in (freed, ineligible, phases off) {}, not bound (the joins "
-					"dropped its membership) {}, waiting {} (by the waiting-for index: {}), its layer partner or a phase of the whole object {}",
-					set.left, set.leftBy[0], set.leftBy[1], set.leftBy[2], set.leftBy[3], waitingText.empty() ? "-" : waitingText, set.leftBy[4]);
+					"dropped its membership) {}, waiting {} ({}), its layer partner or a phase of the whole object {}",
+					set.left, set.leftBy[0], set.leftBy[1], set.leftBy[2], set.leftBy[3], ReasonsText(set.leftWaiting), set.leftBy[4]);
 				// A claim the publication cannot draw is a defect. Claims are never taken back from a publication.
 				if (const auto [undrawn, first] = s.TakeUndrawnClaims(); undrawn)
 					logger::warn("[DCLF] claims published that their records do not draw: {} (first: {}) <- UNDRAWN CLAIM", undrawn, first);

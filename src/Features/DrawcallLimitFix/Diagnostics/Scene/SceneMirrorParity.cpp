@@ -62,10 +62,6 @@ namespace DCLF::Diagnostics
 					t.firstMissed = std::move(p.what);
 			}
 			pending.clear();
-			// Only what the mirror holds. An event names many objects outside the world.
-			for (const void* key : a_eventKeys)
-				if (V::mirrorHolds(a_mirror, key))
-					named.insert(key);
 			++t.probes;
 			auto compare = [&](std::uint8_t a_type, const auto& a_live, const auto* a_mirror, auto a_fields, const char* a_name, std::uint32_t a_flagBits) {
 				++t.checked;
@@ -93,17 +89,6 @@ namespace DCLF::Diagnostics
 						what += fmt::format(" (current fade {} -> {}, LOD level {} -> {}, screen door {} -> {}; captured frame {} thread {}, updated frame {}, probed frame {})",
 							a_mirror->currentFade, a_live.currentFade, a_mirror->fadeLevel, a_live.fadeLevel, a_mirror->fadeDoor, a_live.fadeDoor, a_mirror->capturedFrame,
 							a_mirror->thread, a_mirror->updatedFrame, a_live.capturedFrame);
-					if (differ & SceneCapture::NodeRecord::kBody) {
-						// The probe just read this key, so it is alive.
-						const auto* node = static_cast<const RE::NiAVObject*>(a_live.key);
-						const auto* collision = node->collisionObject.get();
-						const auto* ni = collision ? const_cast<RE::NiCollisionObject*>(collision)->AsBhkNiCollisionObject() : nullptr;
-						const auto* body = ni ? ni->body.get() : nullptr;
-						const auto* rtti = body ? const_cast<RE::bhkWorldObject*>(body)->GetRTTI() : nullptr;
-						const auto* entity = body ? reinterpret_cast<const std::byte*>(body->referencedObject.get()) : nullptr;
-						what += fmt::format(" (live: collision {} body {} '{}' entity {} motion {})", static_cast<const void*>(collision), static_cast<const void*>(body),
-							rtti && rtti->name ? rtti->name : "", static_cast<const void*>(entity), entity ? static_cast<int>(*reinterpret_cast<const std::uint8_t*>(entity + 0x160)) : -1);
-					}
 					if (differ & (SceneCapture::NodeRecord::kBody | SceneCapture::NodeRecord::kFade109))
 						what += fmt::format(" (body {} -> {}, +0x109 {:#x} -> {:#x}; captured frame {} thread {}, updated frame {})", a_mirror->body, a_live.body, a_mirror->fade109,
 							a_live.fade109, a_mirror->capturedFrame, a_mirror->thread, a_mirror->updatedFrame);
@@ -221,7 +206,7 @@ namespace DCLF::Diagnostics
 			for (std::size_t k = 0; k < a_event.channelKeys.size(); ++k)
 				if (engineChannels[k].namesKeys)
 					for (const void* key : a_event.channelKeys[k])
-						m.eventKeys.insert(key);
+						m.passKeys.insert(key);
 			if (m.batchProbe)
 				m.probe = std::move(m.batchProbe);
 		}
@@ -263,13 +248,24 @@ namespace DCLF::Diagnostics
 				m.batchProbe.reset();
 				(void)m.probePosted.Take();
 				m.probeAsked.store(false, std::memory_order_release);
+				m.passKeys.clear();
 				m.eventKeys.clear();
 				m.eventFields.clear();
 				return;
 			}
+			// At the end of every pass, since a capture in a later pass clears a name. Only what the mirror holds: an event names many
+			// objects outside the world.
+			const auto& mirror = V::mirror(Scene::Coordinator::Get());
+			for (const void* key : m.passKeys)
+				if (V::mirrorHolds(mirror, key))
+					m.named.insert(key);
+			m.eventKeys.insert(m.passKeys.begin(), m.passKeys.end());
+			m.passKeys.clear();
 			if (m.probe) {
 				DCLF_ZONE("CS.DCLF.Scene.MirrorParity");
-				Check(V::mirror(Scene::Coordinator::Get()), *m.probe, m.eventKeys, m.eventFields);
+				Check(mirror, *m.probe, m.eventKeys, m.eventFields);
+				m.eventKeys.clear();
+				m.eventFields.clear();
 				// The next slice starts with what this one left out.
 				const auto count = V::tracked(Scene::Coordinator::Get()).size();
 				if (const auto left = m.probe->left; left && count)
@@ -277,14 +273,18 @@ namespace DCLF::Diagnostics
 				m.probe.reset();
 				PlayerParity::NoteCheck();
 			}
-			m.eventKeys.clear();
-			m.eventFields.clear();
+			// Most passes bring no probe. Their events still explain a difference that waits for the next check.
+			if (m.pending.empty()) {
+				m.eventKeys.clear();
+				m.eventFields.clear();
+			}
 			PostProbeRequest(Scene::Coordinator::Get());
 		}
 
 		void OnProbePoint(const On<ScenePoint::MirrorProbePoint>&)
 		{
 			// Render thread, frame start.
+			PlayerParity::NameOffenders();
 			auto& m = SceneDiagnostics().mirror;
 			// Take the newest slice and drop older ones with their references.
 			std::shared_ptr<MirrorProbeRequest> request;
@@ -390,7 +390,8 @@ namespace DCLF::Diagnostics
 		subscribe(OnEventsCollecting);
 		subscribe(OnEventsApplied);
 		subscribe(OnCheckPoint);
-		subscribe(OnProbePoint);
+		// Always on, so a slice asked for just before the monitor went off still lets go of its geometries.
+		Subscribe<On<ScenePoint::MirrorProbePoint>>(OnProbePoint);
 	}
 }
 

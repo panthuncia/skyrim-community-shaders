@@ -7,6 +7,7 @@
 #include "RenderGraph/Frame/FrameDriver.h"
 #include "RenderGraph/FrameClock.h"
 #include "Snapshot/EngineReads.h"
+#include "Snapshot/Holders.h"
 #include "Snapshot/Publication.h"
 #include "Utils/Runtime.h"
 #include "Utils/VersionedRelocation.h"
@@ -110,6 +111,16 @@ namespace Snapshot::FaceTint
 			return texture;
 		}
 
+		/** @brief The player's own face texture in native, once the race menu made one. */
+		RE::NiPointer<RE::NiSourceTexture>& PlayerTexture()
+		{
+			// Never destroyed, as GameSide's.
+			static auto& kept = *new RE::NiPointer<RE::NiSourceTexture>;  // holder: FaceTint.PlayerTexture
+			return kept;
+		}
+
+		[[maybe_unused]] const bool g_playerTextureHolder = Holders::Register({ .name = "FaceTint.PlayerTexture", .bound = Holders::Bound::Process, .side = Holders::Side::Game, .count = [] { return Holders::Count{ .items = PlayerTexture() ? 1u : 0u }; }, .limit = "one", .varies = "whether the race menu was open", .holds = "the player's own face tint texture" });
+
 		/**
 		* @brief The texture a job with no head draws for, or null. The race menu's tint changes (SE 51521, AE 52396) queue such a job and
 		* point the player's face material at a new NiSourceTexture named kPlayerFaceTint, whose only view is kPLAYER_FACEGEN_TINT's: the
@@ -118,7 +129,7 @@ namespace Snapshot::FaceTint
 		*/
 		RE::NiSourceTexture* PlayerFaceTint(std::uint32_t a_width, std::uint32_t a_height)
 		{
-			static auto& kept = *new RE::NiPointer<RE::NiSourceTexture>;  // never destroyed, as GameSide's
+			auto& kept = PlayerTexture();
 			auto* player = CS_ENGINE_READ(Player, CapturePoint, RE::PlayerCharacter::GetSingleton());
 			auto* root = player ? player->Get3D1(false) : nullptr;
 			if (!root)

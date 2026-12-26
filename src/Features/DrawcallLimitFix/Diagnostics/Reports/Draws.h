@@ -16,7 +16,7 @@ namespace DCLF::Reports
 	/** @brief Main pass pipeline statistics per frame, over a_samples frames each. */
 	void PassStatsLine(const std::array<std::array<std::uint64_t, 4>, 4>& a_totals, const std::array<std::uint32_t, 4>& a_samples);
 	/** @brief Logs the colour commits whose sun test ran without the sun's cascades. */
-	void ColourSunTestLine(std::uint32_t a_empty);
+	void ColourSunTestLine(std::uint32_t a_empty, std::uint32_t a_frames);
 	/**
 	 * @brief The CPU pipeline's window, or empty when no CPU frame ran. Per view cull time, batches and draws, and per site its record
 	 * time and waits. A site whose callbacks drew nothing all window is tagged.

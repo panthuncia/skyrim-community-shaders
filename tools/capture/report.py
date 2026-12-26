@@ -404,7 +404,7 @@ def pictures(capture, folder, name=None):
                 at = (y * width + x) * 4
                 for c in range(3):
                     v = cells[at + c]
-                    out.append(255 if v != v else max(0, min(255, int((v - least[c]) / spans[c] * 255))))
+                    out.append(255 if v != v else int(max(0.0, min(255.0, (v - least[c]) / spans[c] * 255))))
 
         def chunk(kind, body):
             return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body))

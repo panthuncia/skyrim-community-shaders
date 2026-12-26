@@ -21,9 +21,9 @@ import csv
 import os
 import sys
 import tempfile
-import zipfile
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "capture"))
+from frame import Capture  # noqa: E402
 from pngio import read_rgb, write_grey  # noqa: E402
 
 THUMB = 360        # a map's thumbnail, in pixels
@@ -166,9 +166,14 @@ def main(argv):
     source = args[0]
     with tempfile.TemporaryDirectory() as scratch:
         if os.path.isfile(source):
-            with zipfile.ZipFile(source) as z:
-                z.extractall(scratch, [n for n in z.namelist() if n.replace("\\", "/").lstrip("./").startswith("shadows/")])
-            root = scratch
+            capture = Capture.open(source)
+            os.mkdir(os.path.join(scratch, "shadows"))
+            for name in capture.names:
+                folder, _, file = name.rpartition("/")
+                if folder == "shadows" and file:
+                    with open(os.path.join(scratch, "shadows", os.path.basename(file)), "wb") as f:
+                        f.write(capture.bytes(name))
+            root = scratch if any(n.startswith("shadows/") for n in capture.names) else source
         else:
             root = source
         folder = os.path.join(root, "shadows")

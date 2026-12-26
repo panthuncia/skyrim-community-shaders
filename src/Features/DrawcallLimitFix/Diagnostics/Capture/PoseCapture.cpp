@@ -396,13 +396,14 @@ namespace PoseCapture
 			const auto* data = skin ? skin->skinData.get() : nullptr;
 			if (!data || !skin->boneWorldTransforms || !data->GetBoneCount())
 				return ~0u;
-			const SkinKey key{ &a_geometry, skin->skinPartition.get(), skin };
-			if (const auto it = a_s.skinOf.find(key); it != a_s.skinOf.end())
-				return it->second;
+			// Each time, since the engine may fill or clear an entry of a skin that is known.
 			const std::uint32_t bones = data->GetBoneCount();
 			for (std::uint32_t b = 0; b < bones; ++b)
 				if (!skin->boneWorldTransforms[b])  // lifetime-ok: the caller checked that they are readable
 					return ~0u;
+			const SkinKey key{ &a_geometry, skin->skinPartition.get(), skin };
+			if (const auto it = a_s.skinOf.find(key); it != a_s.skinOf.end())
+				return it->second;
 			const auto mesh = MeshOf(a_s, a_geometry, *skin);
 			const auto id = static_cast<std::uint32_t>(a_s.skins.size());
 			auto& entry = a_s.skins.emplace_back();
@@ -793,7 +794,7 @@ namespace PoseCapture
 				counter->store(0, std::memory_order_relaxed);
 		}
 
-		/** @brief Stops the watch: hits after this are dropped, and every thread's breakpoints are cleared. */
+		/** @brief Stops the watch: hits after this are dropped, and every thread's breakpoints are cleared. Under the lock, after the recording is off. */
 		void StopWatch()
 		{
 			auto& w = W();
@@ -975,6 +976,9 @@ namespace PoseCapture
 					NameBones(s, *actor, found);
 			}
 			std::scoped_lock lock(s.lock);
+			// The recording may have ended since the start, and its end stopped the watch.
+			if (!Recording())
+				return;
 			UpdateWatch(s);
 			// The palette fault's skin: the player's smallest skin with the right hand.
 			if (s.fault == Fault::Palette && s.faultSkin == ~0u) {
@@ -1178,22 +1182,22 @@ namespace PoseCapture
 	void Cancel()
 	{
 		SetRecording(false);
-		StopWatch();
 		auto& s = S();
 		std::scoped_lock lock(s.lock);
+		StopWatch();
 		Reset(s);
 	}
 
 	Result End()
 	{
 		SetRecording(false);
-		StopWatch();
 		auto& s = S();
 		auto& w = W();
 		std::vector<std::byte> out;
 		std::string summary;
 		{
 			std::scoped_lock lock(s.lock);
+			StopWatch();
 			// The watch's hits, then where their frames are.
 			const auto hits = std::min<std::size_t>(w.hits.load(std::memory_order_acquire), w.ring.size());
 			ankerl::unordered_dense::set<std::uint64_t> frames;

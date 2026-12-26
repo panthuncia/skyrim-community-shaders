@@ -378,8 +378,9 @@ namespace SceneRenderer
 			// Frames with no cascades draw sun-lit passes unshadowed. That is only right in interiors (the adopted snapshot's cell).
 			const auto& snapshot = Snapshot::Current();
 			sunTestEmpty += sunCascades.empty() && !(snapshot && snapshot->interior) ? 1 : 0;
+			const std::uint32_t sunTestFrames = sunTestWindow.count + 1;
 			if (sunTestWindow.Tick())
-				DCLF::Diagnostics::Notify(DCLF::Diagnostics::ColourSunTestReport{ std::exchange(sunTestEmpty, 0) });
+				DCLF::Diagnostics::Notify(DCLF::Diagnostics::ColourSunTestReport{ std::exchange(sunTestEmpty, 0), sunTestFrames });
 			// The list stays whole as the build parity's reference. The latch takes the clamped count.
 			shadowVolumes.clear();
 			Api::LightVolumeSink sink(shadowVolumes);

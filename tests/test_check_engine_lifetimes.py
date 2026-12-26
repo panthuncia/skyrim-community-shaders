@@ -11,7 +11,7 @@ SPEC.loader.exec_module(CHECK)
 
 
 def counted(rule: str, line: str) -> bool:
-    code = CHECK.mask(line)
+    code = CHECK.strip_code(line)
     return any(not CHECK.value_only(rule, code, match) for match in CHECK.RULES[rule][0].finditer(code))
 
 
@@ -52,6 +52,7 @@ class EngineLifetimesTest(unittest.TestCase):
             ("keyCast", "auto* node = held.contains(key) ? static_cast<RE::NiNode*>(key) : nullptr;"),
             ("keyCast", "return Find(*static_cast<const RE::NiAVObject*>(key));"),
             ("keyCast", "tracked.find(static_cast<RE::BSGeometry*>("),
+            ("parent", "Foo(10'000, node->parent->name);"),
         ):
             with self.subTest(line=line):
                 self.assertTrue(counted(rule, line))

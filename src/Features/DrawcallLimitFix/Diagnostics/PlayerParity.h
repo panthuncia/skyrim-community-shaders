@@ -22,6 +22,12 @@ namespace DCLF::Diagnostics::PlayerParity
 	inline constexpr bool kBuilt = true;
 #endif
 
+	/** @brief An offender's reference by plugin, base object, and the plugin that last edits it. */
+	struct OffenderName
+	{
+		std::string plugin, lastPlugin, reference;
+	};
+
 	/** @brief One offender: a field of the objects under one reference that changed with no event, counted over the session. */
 	struct Offender
 	{
@@ -32,6 +38,7 @@ namespace DCLF::Diagnostics::PlayerParity
 		std::uint64_t count = 0;       // the probes that found them missed
 		std::uint32_t firstFrame = 0, lastFrame = 0;
 		std::string example;  // the first difference, as the mirror parity logs it
+		OffenderName name{};  // the form's, once the game thread looked it up
 	};
 
 	/** @brief The offender kind besides the mirror's record types: a subtree gone with no detach. */
@@ -61,6 +68,9 @@ namespace DCLF::Diagnostics::PlayerParity
 
 	/** @brief A missed difference on an object of reference a_form. Coordinator thread. */
 	void NoteMissed(const void* a_object, std::uint32_t a_form, std::uint8_t a_type, std::uint32_t a_fields, std::string_view a_example);
+
+	/** @brief Looks up the references of new offenders, which only the game half may do. Called at the mirror's probe point. */
+	void NameOffenders();
 
 	/** @brief Publishes the offenders when they changed, applying a pending clear. Coordinator thread, after each mirror check. */
 	void NoteCheck();
