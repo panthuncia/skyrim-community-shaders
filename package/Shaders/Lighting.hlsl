@@ -220,7 +220,7 @@ cbuffer PerTechnique : register(b0)
 };
 
 // The fog: the frame's, the same in every technique and drifting with the time of day, so Drawcall Limit Fix keeps it in a block
-// of its own for the whole frame (SceneStore::Tables::frameFog) and no technique row changes with it. No other shader uses VS b13.
+// of its own for the whole frame (FrameConstants.cpp) and no technique row changes with it. No other shader uses VS b13.
 cbuffer DCLFFrameFog : register(b13)
 {
 	float4 FogParam : packoffset(c0);
@@ -248,7 +248,7 @@ cbuffer PerGeometry : register(b2)
 
 #		if !defined(__spirv__)
 // DXIL refuses two blocks at one register, and FrameBuffer's PerFrame is b12 too (SPIR-V lets both read the frame's VS b12). Space 1
-// keeps it apart; DCLF's D3D12 builds read both as VS b12 (DrawcallLimitFix FrameSource, DxilReflection).
+// keeps it apart; DCLF's D3D12 builds read both as VS b12 (SceneRenderer FrameSource, SpirvReflection).
 cbuffer VS_PerFrame : register(b12, space1)
 #		else
 cbuffer VS_PerFrame : register(b12)
@@ -1016,7 +1016,7 @@ cbuffer PerGeometry : register(b2)
 
 #	if defined(DCLF_BINDLESS)
 // The frame's lighting: the same in every pipeline's PerGeometry block, so Drawcall Limit Fix keeps it in one block
-// of its own for the whole frame (SceneStore::Tables::frameLighting), and a pipeline's block does not change with the
+// of its own for the whole frame (FrameConstants.cpp), and a pipeline's block does not change with the
 // sun. No other shader uses b13.
 cbuffer DCLFFrameLighting : register(b13)
 {

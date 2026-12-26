@@ -39,7 +39,7 @@ static const uint kFrustumFadeHidden = 0x80000000u;
 static const uint kHeaderWords = 4;
 static const uint kKindRoot = 0;
 static const uint kKindObject = 1;
-// The fade track's events (CS_DCLF_FADE_TRACK). A root's drawn fade, and once a frame the fade eye.
+// The fade track's events (Readbacks.h, FadeTrack). A root's drawn fade, and once a frame the fade eye.
 static const uint kKindRootFade = 2;
 static const uint kKindFrame = 3;
 static const uint kBitVisible = 1u << 0;     // root InView, or an object stamped and not fade-hidden

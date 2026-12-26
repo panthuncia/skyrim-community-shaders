@@ -116,7 +116,7 @@ float2 Halfs(uint a_word)
 }
 
 #ifdef GRASS_WIND
-// The storm waves repeat every 200 pi of their timer (kStormTimerWrap in GrassCollision.h). Wrapped to +/-100 pi, where sin is precise.
+// The storm waves repeat every 200 pi of their timer (GrassWind.hlsli). Wrapped to +/-100 pi, where sin is precise.
 float2 StormTimers(float2 a_timers)
 {
 	const float wrap = 200.0 * kPi;

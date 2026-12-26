@@ -110,7 +110,7 @@ float Distance2(float3 a_position)
 		StructuredBuffer<TreeStatic> trees = ResourceDescriptorHeap[TreesIndex];
 		RWStructuredBuffer<TreeClock> clocks = ResourceDescriptorHeap[ClocksIndex];
 		TreeStatic tree = trees[slot];
-		// The node's values come from its seed, matching TreeWind.h's MergeTreeSeed. With no seed of this generation, no clock step and no entry.
+		// The node's values come from its seed (TreeWindSeeds.cpp). With no seed of this generation, no clock step and no entry.
 		{
 			if (W.TreeSeedsIndex == 0)
 				return;

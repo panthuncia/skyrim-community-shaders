@@ -1,4 +1,4 @@
-// Builds the height pyramids of up to 8 textures a run (C++: EnginePorts/Textures/HeightBounds.cpp). Render graph only.
+// Builds the height pyramids of up to 8 textures a run (C++: EnginePorts/Textures/HeightBounds.cpp).
 //
 // Each cell stores a conservative (min, max) of one channel of a height texture over the cell grown by one cell on every side.
 // Bilinear samples at any mip are blends of top-mip texels near the sample point, so any height the parallax trace or shadow

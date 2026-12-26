@@ -4,7 +4,7 @@
 // Lighting.hlsl's vertex entry points, around its DCLFShade.
 
 // Drawcall Limit Fix's draws have no input assembly: every vertex stage loads its vertex's attributes itself, decoded as the
-// engine's input layout for the draw's vertex layout has them (VertexInput.cpp, BuildVertexElements; DCLFDrawVertexLayout, set
+// engine's input layout for the draw's vertex layout has them (DCLFDrawVertexLayout, set
 // first), then shades them as the input assembler's (DCLFShade). One function for the Z-prepass's build and the colour pass's, so
 // the two compute the same positions (the colour pass tests EQUAL against the prepass's depth). The draw is indexed from the index
 // pool (IndexPool) with no vertex offset, so a_index is the geometry's own vertex index.

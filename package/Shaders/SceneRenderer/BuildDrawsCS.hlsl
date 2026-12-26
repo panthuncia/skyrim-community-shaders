@@ -14,7 +14,7 @@
 #include "SceneRenderer/FoliageVisibility.hlsli"
 
 // Push constants hold only what is fixed for a pass across executions. Per-execution values come from the latch block, written
-// just before submission, so recorded commands can be reused. Must match BuildDrawsConstants and BuildDrawsLatch in Core/GpuLayouts.h.
+// just before submission, so recorded commands can be reused. Must match BuildDrawsConstants and BuildDrawsLatch in GpuLayouts.h.
 cbuffer BuildDrawsConstants : register(b0)
 {
 	uint LatchIndex;          // ByteAddressBuffer: the latch block
@@ -730,9 +730,9 @@ bool PlainBucketOf(uint a_section, uint a_set, out uint a_bucket, out uint2 a_ra
 	return true;
 }
 
-// DrawInput from Core/GpuLayouts.h, 64 bytes.
+// DrawInput from GpuLayouts.h, 64 bytes.
 static const uint kInputStride = 64;
-// GeometryDraw from Core/GpuLayouts.h, 48 bytes.
+// GeometryDraw from GpuLayouts.h, 48 bytes.
 static const uint kGeometryStride = 48;
 static const uint kNoNextRange = 0xFFFFFFFFu;
 // An input's ranges word (Records.h). 0 draws its whole geometry once.

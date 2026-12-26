@@ -1,7 +1,7 @@
 #ifndef FLICKERSCOPE_COMMON_HLSLI
 #define FLICKERSCOPE_COMMON_HLSLI
 
-// FlickerScope's shared layout (src/FlickerScope/Core.h, Analyzer.cpp). One instance keeps a ring of analysis frames: colour as
+// FlickerScope's shared layout (src/FlickerScope/Analyzer.cpp). One instance keeps a ring of analysis frames: colour as
 // YCoCg in RGBA8 (Co and Cg offset by one half), NDC depth and motion vectors, one array slice per frame. Each frame the newest
 // slot is written and the hold starting at s = T - (maxHold + 1) is tested against its baselines b = s - 1 and a = s + h.
 // Frames are named by role: role 0 is b - 1, role 1 is b (the view every role is aligned to), role 2 is s, up to role
