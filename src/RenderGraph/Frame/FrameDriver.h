@@ -52,8 +52,14 @@ namespace RenderGraph::Frame::Driver
 	/** @brief ServingThread::SetLoadingScreenActive's detour: a_active before the loop starts, false once it ended. */
 	void OnLoadingScreen(bool a_active);
 
-	/** @brief Whether a loading screen started this frame. The engine then drops the rest of the frame's world work, so waits on it are not tap errors. */
+	/**
+	* @brief Whether a loading screen started in the current frame (Current). The engine then drops the rest of the frame's world work, so
+	* waits on it are not tap errors. In a Begin the last frame is current until the new one is described. Render owner.
+	*/
 	bool LoadStartedThisFrame();
+
+	/** @brief Whether a loading screen started in the frame before the current one, for what a Begin does once the new frame is current. Render owner. */
+	bool LoadStartedLastFrame();
 
 	/** @brief Marks the calling thread as inside BSMoviePlayer::Tick: a Begin from there begins a Bink frame. */
 	class MovieTickScope

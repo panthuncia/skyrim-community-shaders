@@ -313,7 +313,7 @@ namespace FrameAnchors
 			const auto& info = declaredInfo[a_declared];
 			const auto& clients = SegmentClients(*snapshot, a_declared);
 			std::erase_if(use.clients, [&](const KeyUse::Client& a_client) { return std::ranges::find(clients, a_client.desc) == clients.end(); });
-			const bool load = Driver::LoadStartedThisFrame();
+			const bool load = Driver::LoadStartedLastFrame();
 			if (a_inRecipe) {
 				const auto now = std::chrono::steady_clock::now();
 				if (use.last != std::chrono::steady_clock::time_point{})
@@ -1244,7 +1244,7 @@ namespace FrameAnchors
 		// Drop values the last frame staged but never committed. The driver counts those.
 		for (std::uint32_t d = 0; d < kDeclared; ++d)
 			if (state.stagedFrame[d] && state.stagedFrame[d] != a_frame.frame) {
-				if (!Driver::LoadStartedThisFrame())
+				if (!Driver::LoadStartedLastFrame())
 					logger::warn("[ORG] frame segments: the {} staged values that its commit never took by the frame's end; they are dropped",
 						declaredInfo[d].names.label);
 				DropStaged(state, d);
