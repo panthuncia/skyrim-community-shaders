@@ -23,12 +23,6 @@ struct DxvkOrgInteropTextureWrap;
 struct DxvkOrgInteropDeviceInfo;
 struct DxvkExports;
 
-// The Vulkan handles EmitExternalCommands takes, declared as vulkan_core.h does on 64-bit targets (identical redeclarations),
-// so this header stays free of Vulkan includes.
-typedef struct VkSemaphore_T* VkSemaphore;
-typedef struct VkCommandBuffer_T* VkCommandBuffer;
-typedef std::uint64_t VkPipelineStageFlags2;
-
 namespace org::services
 {
 	class ShaderCompiler;
@@ -54,7 +48,6 @@ namespace RenderGraph
 
 namespace org
 {
-	class ExternalEpochExecution;
 	class GraphHost;
 	class RangePool;
 	class RenderGraph;
@@ -99,8 +92,7 @@ public:
 	/** @brief Start-up: the runtime's rows in the holder table (Snapshot/Holders.h): CS's GPU release queues and ORG's and BasicRHI's holders. */
 	static bool RegisterHolders();
 
-	/** @brief Game frames the graph's work may run behind the render thread. Revision-driven epochs publish this many copies.
-	*  Fewer than DXVK's frame latency would stall the render thread every few frames on those copies. */
+	/** @brief Game frames the graph's work may run behind the render thread. Revision-driven epochs publish this many copies. */
 	static constexpr std::uint32_t kGameFramesInFlight = RenderGraph::FrameClock::kSlots;
 
 	/** @brief The first capacity of run-indexed services, which grow past it when more runs are in flight. */
@@ -158,16 +150,13 @@ public:
 	/** @brief The host's build manager. Null before the host exists. Request rebuilds through RenderGraph::Builds instead. */
 	RenderGraph::BuildManager* Builds();
 
-	/** @brief Render thread, before blocking on GPU work. Flushes the immediate context if graph work in DXVK's stream is unsubmitted,
-	*  since otherwise the wait never ends. Returns the stream submissions that were pending. */
-	std::uint64_t FlushPendingStreamWork();
 	/** @brief The host's frame-wait timeline, signalled from the upload queue after per-frame copies. Null without an upload queue.
-	*  Its signal must be submitted before Present enters DXVK, or AMD's windowed present deadlocks on DXVK's submission lock. */
+	*  Its signal must be submitted before the present, which can block on the frame's GPU work (WaitBeforePresent). */
 	std::shared_ptr<rhi::TimelinePtr> FrameWaitTimeline() const;
 	/** @brief Retains the adopted BasicRHI wrapper for owned external bindings. */
 	std::shared_ptr<const void> DeviceOwner() const;
 
-	/** @brief Runs one graph epoch at the current point of the D3D11 stream. Queue the frame's uploads in a_beforePrepare.
+	/** @brief Runs one graph epoch at the current point of the frame. Queue the frame's uploads in a_beforePrepare.
 	*  Returns false when the graph is inactive or the run was skipped. A failed epoch stops the game. */
 	bool ExecuteEpoch(Segment a_segment, const std::function<void(org::RenderGraph&)>& a_beforePrepare = {},
 		std::shared_ptr<const void> a_resourceOwner = {});
@@ -204,22 +193,12 @@ public:
 	/** @brief Owner thread, at setup. Builds every requested graph now before the first world frame, else acts as a build point. */
 	bool BuildSetupGraphs(std::string_view a_caller);
 
-	/** @brief Render thread. Submits an external epoch whose recording the caller executes in DXVK's command buffer.
-	*  Null when inactive. Throws as the host's SubmitEpoch does. The epoch stays open until EmitExternalEpoch or CloseExternalEpoch.
-	*  The execution is finished on the submission thread: read it only on DXVK's CS thread, in a SegmentRecorder's callback. */
-	std::shared_ptr<org::ExternalEpochExecution> ExecuteExternalEpoch(Segment a_segment, const std::function<void(org::RenderGraph&)>& a_beforePrepare,
-		std::shared_ptr<const void> a_resourceOwner = {});
-	/** @brief Render thread. Closes the open external epoch without executing it: its segments are signalled unexecuted. */
-	void CloseExternalEpoch();
-	/** @brief Any thread, for a stall report. Recent off-stream submissions, stream points and flushes with semaphore values. Read racily. */
-	std::string DescribeStreamOrder(std::size_t a_events = 96) const;
-
 	/** @brief The render thread's ExecuteEpoch time since startup, split three ways. A feature diffs it across its own call. */
 	struct EpochCpuTotals
 	{
 		double inputsUs = 0.0;    // the feature's a_beforePrepare
-		double submitUs = 0.0;    // the submission proper: the ticket (and any wait for it), the queue submission, the stream's close
-		double overheadUs = 0.0;  // the rest: releases, the ticket's check, upload recording, the native flush, completions, posts
+		double submitUs = 0.0;    // the submission proper: the ticket (and any wait for it) and the queue submission
+		double overheadUs = 0.0;  // the rest: releases, the ticket's check, upload recording, completions, posts
 		std::uint64_t epochs = 0;
 	};
 	const EpochCpuTotals& RenderThreadEpochTotals() const { return epochTotals; }
@@ -242,12 +221,11 @@ public:
 	/** @brief Makes the calling thread the owner of the graph's frame upload instance, when rendering changes threads. */
 	void MoveOwnerThread();
 
-	/** @brief Native submission thread. Blocks until every epoch handed to it is on its queue. Free when nothing is queued.
+	/** @brief The submission thread: blocks until every epoch handed to it is on its queue. Free when nothing is queued.
 	*  Call before the render owner's own queue work that must follow them, such as a present or a GPU wait. */
 	void DrainSubmissions(const char* a_why, bool a_anyThread = false);
 
-	/** @brief Whether the render owner's present follows the frame's epochs without a drain. Native mode queues it on the submission
-	*  thread; guest mode's epochs are in DXVK's stream already. */
+	/** @brief Whether the render owner's present follows the frame's epochs without a drain: it is queued on the submission thread. */
 	bool QueuesPresent() const;
 
 	/** @brief Whether the calling thread's queue work can go onto the submission thread's queue, after its epochs: a submission
@@ -266,60 +244,20 @@ public:
 	/** @brief Render thread: the segments submitted since the last call, one bit per Segment. */
 	std::uint64_t TakeSubmittedSegments();
 
-	/** @brief The Vulkan resource behind a D3D11 buffer, texture or SRV, marked stable in DXVK. Fails for mappable buffers.
-	*  Keep the D3D11 object referenced while using it. Synchronizes with DXVK's worker, so resolve once and cache. */
+	/** @brief The Vulkan or D3D12 resource behind a D3D11 buffer, texture or SRV of the native device. Fails for mappable buffers.
+	*  Keep the D3D11 object referenced while using it. */
 	bool DescribeResource(IUnknown* a_object, DxvkOrgInteropResourceInfo& a_info);
-	/** @brief DescribeResource for many objects with one sync. False when DXVK lacks the batched export. */
+	/** @brief DescribeResource for many objects, each with its own result. */
 	bool DescribeResources(std::span<IUnknown* const> a_objects, std::span<DxvkOrgInteropResourceInfo> a_infos, std::span<HRESULT> a_results);
 
-	/** @brief Whether imports can be tracked instead of pinned. Fixed once the runtime is up. False when DXVK lacks the exports. */
-	bool PinlessImports() const;
-	/** @brief DescribeResources without pinning. DXVK may move the resource. Its moves reach Relocation::DxvkSource, where the
-	*  importer registers each success (begin a ticket there before this call). End each success with UntrackResources while the
-	*  D3D11 object is still referenced. */
-	bool TrackResources(std::span<IUnknown* const> a_objects, std::span<DxvkOrgInteropTrackedResource> a_resources, std::span<HRESULT> a_results);
-	/** @brief Ends one import of each object's resource (any thread). */
-	void UntrackResources(std::span<IUnknown* const> a_objects);
 	/**
-	* @brief Guest mode: no epoch is open. The next epoch's compute and copy work then waits for its own place in DXVK's stream,
-	* so it comes after every D3D11 command so far. Read on the render thread.
-	*/
-	bool OffStreamQueuesIdle() const;
-
-	/** @brief A timeline semaphore point an external recording waits for or signals (stages 0: all commands). */
-	struct ExternalCommandsWait
-	{
-		VkSemaphore semaphore;
-		std::uint64_t value;
-		VkPipelineStageFlags2 stages;
-	};
-	/** @brief An ORG timeline point as the semaphore EmitExternalCommands takes (the frame-wait timeline's too); none when it has none. */
-	static ExternalCommandsWait NativeTimelinePoint(const rhi::TimelinePoint& a_point);
-	/** @brief A caller's recording of an external epoch's segments (EmitExternalEpoch), in place of executing them. */
-	struct SegmentRecorder
-	{
-		// DXVK's CS thread, once per segment in order (once when there is none), into DXVK's command buffer. It may bind state.
-		void (*record)(void* a_user, rhi::CommandList& a_commands) = nullptr;
-		void* user = nullptr;
-		ExternalCommandsWait firstWait{};  // the first segment's submission also waits for it (no semaphore: nothing)
-		const char* label = "";
-	};
-	/** @brief Render thread. Emits the open external epoch (ExecuteExternalEpoch) in its place in DXVK's stream and closes it: its
-	*  segments through a_recorder, between the epoch's compute entry and exit. Without an open epoch, a_recorder's recording alone. */
-	bool EmitExternalEpoch(const SegmentRecorder& a_recorder);
-	/**
-	* @brief Render thread. EmitExternalCommands with BasicRHI types, in every mode. a_record starts with nothing bound and runs once on success.
-	* Guest mode adopts DXVK's command buffer. Native mode submits its own list between full barriers. Epoch work belongs in a pass instead.
+	* @brief Render thread. Records commands outside the graph's epochs into a list of their own, submitted after the epochs so far,
+	* between full barriers. a_record starts with nothing bound and runs once on success. Epoch work belongs in a pass instead.
 	*/
 	bool EmitCommands(void (*a_record)(void* a_user, rhi::CommandList& a_commands), void* a_user, const rhi::TimelinePoint* a_waits,
-		std::uint32_t a_waitCount, const rhi::TimelinePoint* a_signals, std::uint32_t a_signalCount, bool a_bindsState, const char* a_label,
-		bool a_fullBarrier = false);
-	/** @brief Whether a RecordAtExecution pass of the epoch records at execution, in DXVK's stream or inline in native mode. */
-	bool RecordsAtExecution(std::uint32_t a_epoch) const;
-	/** @brief The async epochs whose graphics work goes into DXVK's own command stream. Empty in native mode. */
-	std::vector<std::uint32_t> InStreamEpochs() const;
+		std::uint32_t a_waitCount, const rhi::TimelinePoint* a_signals, std::uint32_t a_signalCount, const char* a_label);
 
-	/** @brief Runtime DXC compilation to SPIR-V, saved in the shared shader store. Null without DXC beside the DXVK DLLs. */
+	/** @brief Runtime DXC compilation to SPIR-V, saved in the shared shader store. Null without DXC in CS's runtime folder. */
 	org::services::ShaderCompiler* ShaderCompiler();
 
 	/** @brief Data/Shaders and every .hlsl/.hlsli in it, listed again after each reload that added or removed files. */
@@ -344,17 +282,17 @@ public:
 	winrt::com_ptr<ID3D11Buffer> WrapBuffer(org::Resource& a_buffer, const D3D11_BUFFER_DESC& a_desc);
 
 	/**
-	* @brief Wraps a BasicRHI image the caller owns as a D3D11 texture. a_info.image.layout is its resting layout between DXVK's commands.
-	* DXVK zeroes it, or uploads a_initialData. Any thread. Null when inactive or rejected.
+	* @brief Wraps a BasicRHI image the caller owns as a D3D11 texture. a_info.image.layout is its resting layout between uses.
+	* It is zeroed, or a_initialData uploaded, as a_flags say. Any thread. Null when inactive or rejected.
 	*/
 	winrt::com_ptr<ID3D11Resource> WrapTexture(const rhi::Resource& a_image, const DxvkOrgInteropTextureWrap& a_wrap, DxvkOrgInteropResourceInfo& a_info,
 		const char* a_name, const D3D11_SUBRESOURCE_DATA* a_initialData = nullptr,
 		RenderGraph::Engine::Native::WrapFlags a_flags = RenderGraph::Engine::Native::WrapFlags::None);
 
 	/**
-	* @brief Render thread. Holds a_owner until the GPU finishes every D3D11 command issued so far, so exports outlive D3D11's last use,
-	* and until ORG's frontier taken now is reached (org::FrameArena::ReleaseAfterGpu): every queue ORG knows, the off-stream compute and
-	* copy queues and the uploader's included, which D3D11's completion does not cover.
+	* @brief Render thread. Holds a_owner until the GPU finishes every submission made so far, the graphics queue's own work included,
+	* and until ORG's frontier taken now is reached (org::FrameArena::ReleaseAfterGpu): every queue ORG knows, the compute and copy
+	* queues and the uploader's included.
 	*/
 	void ReleaseAfterD3D11(std::shared_ptr<const void> a_owner);
 
@@ -423,7 +361,7 @@ public:
 	/** @brief The graph device, for reports. Empty before a device was described. */
 	struct DeviceDescription
 	{
-		std::string backend;  // "vulkan (DXVK's device)", "vulkan (native)", "d3d12 (native)"; empty without the graph
+		std::string backend;  // "vulkan (native)", "d3d12 (native)"; empty without the graph
 		std::string name;
 		std::uint32_t vendorId = 0, deviceId = 0;
 		std::uint32_t driverVersion = 0;  // as the API reports it
@@ -441,13 +379,6 @@ public:
 	~RenderGraphRuntime();
 
 private:
-	/**
-	* @brief Render thread. Queues a_record into DXVK's own command buffer in D3D11 stream order, outside render passes. False when unsupported.
-	* The recording finds every image in its DXVK layout and must leave it there. a_bindsState makes DXVK forget all bindings after.
-	*/
-	bool EmitExternalCommands(void (*a_record)(void* a_user, VkCommandBuffer a_commandBuffer), void* a_user,
-		std::span<const ExternalCommandsWait> a_waits, std::span<const ExternalCommandsWait> a_signals, bool a_bindsState,
-		const char* a_label, bool a_fullBarrier = false);
 	/** @brief Render thread. Asks for the live pipelines whose shaders read a define changed between two State defines revisions to be built again. */
 	static void RequestDefinesReload(std::uint64_t a_from, std::uint64_t a_to);
 	RenderGraphRuntime() = default;
@@ -457,7 +388,7 @@ private:
 	void NoteFrameBegin(std::uint64_t a_frame);
 	/** @brief The host's thread, when an epoch completes: moves the frame clock's gpuCompleted forward to a_frame. */
 	static void NoteGpuCompleted(std::uint64_t a_frame);
-	/** @brief Every frame, drops ReleaseAfterD3D11 owners whose query completed. Render thread. */
+	/** @brief Every frame, drops ReleaseAfterD3D11 owners whose GPU work completed. Render thread. */
 	void ServiceD3D11Releases();
 	/** @brief An epoch failed to build or prepare. Graph mode has no other path for its work. */
 	[[noreturn]] void OnEpochFailed(std::uint32_t a_epoch, const std::string& a_error);

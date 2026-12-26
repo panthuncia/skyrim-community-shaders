@@ -165,9 +165,6 @@ void RenderGraphRuntime::Initialize()
 		CouldNotStart("Drawcall Limit Fix did not configure the frame's epochs");
 	auto state = std::make_unique<Impl>();
 	DescribeDevice(state);
-	if ((*state->device)->CreateTimeline(state->nativeTimelines, 0, "CS native timeline lookup") != rhi::Result::Ok || !state->nativeTimelines)
-		CouldNotStart("BasicRHI could not create a timeline on the device");
-
 	MakeGraphHost(state);
 	InstallHostCallbacks(state);
 	ConfigureAsyncEpochs(state);
@@ -294,7 +291,6 @@ void RenderGraphRuntime::MakeGraphHost(std::unique_ptr<Impl>& state)
 			CouldNotStart("no ORG runtime was made with the device");
 		desc.runtime = state->orgRuntime;
 		state->host = std::make_unique<org::GraphHost>(std::move(desc));
-		state->finishingHost.store(state->host.get(), std::memory_order_release);
 		// The build manager makes every rebuild off the render thread and attaches it at a frame boundary.
 		// An epoch with no graph is still built at its first submission.
 		state->host->SetExplicitBuilds(true);
@@ -387,10 +383,10 @@ void RenderGraphRuntime::ConfigureAsyncEpochs(std::unique_ptr<Impl>& state)
 			logger::info("[ORG] frame segments: epochs {} are revision-driven and open", fmt::format("{}", fmt::join(segments, ",")));
 		}
 		logger::info("[ORG] async epochs: {}; revision-driven: {}", fmt::format("{}", fmt::join(epochs, ",")), fmt::format("{}", fmt::join(revisionEpochs, ",")));
-		// No external epochs. Passes recorded at execution go inline into the epoch's own list.
+		// Passes recorded at execution go inline into the epoch's own list.
 		state->host->SetInlineAtExecution(true);
 		logger::info(
-			"[ORG] no external epochs; every epoch submits directly, and passes recorded at execution are recorded "
+			"[ORG] every epoch submits directly, and passes recorded at execution are recorded "
 			"inline into their epoch's command list");
 		// The late batches are recorded on late recording workers: every late pass opts in. The runners share the frame-critical
 		// lanes with DCLF's culls and sorts, so they leave at least one of them free. Two where there is room, so a frame's jobs
@@ -405,7 +401,6 @@ void RenderGraphRuntime::ConfigureAsyncEpochs(std::unique_ptr<Impl>& state)
 		org::SetLateRecordingStrict(strict ? +[](std::string_view a_what) { RenderGraph::Fatal("late recording", a_what); } : nullptr);
 		logger::info("[ORG] late batches are recorded on {} late recording worker(s){}", workers,
 			strict ? "; a batch recorded elsewhere is fatal (CS_ORG_LATE_RECORD_STRICT)" : "");
-		state->host->SetExternalEpochs(state->inStreamEpochs);
 		state->host->SetAsyncEpochs(std::move(epochs), std::move(revisionEpochs));
 		logger::info("[ORG] Async epochs: each epoch is prepared and recorded ahead on the graph host's thread; the render thread submits (the fragment sources' from their fragments)");
 	} catch (const std::exception& e) {

@@ -224,10 +224,7 @@ namespace HangWatchdog
 			// The render graph host's runs in flight and what each waits for (read racily): a stall waiting on the GPU names its points.
 			if (auto* host = RenderGraphRuntime::Get().Host())
 				logger::critical("[HANG] render graph host state: {}", host->DescribeAsyncState());
-			// The order of the graph's work in DXVK's stream and on the compute and copy queues: a GPU wait cycle shows here.
-			if (RenderGraphRuntime::Get().Host())
-				logger::critical("[HANG] render graph stream order: {}", RenderGraphRuntime::Get().DescribeStreamOrder());
-			// BasicRHI's crash markers (DXVK_DEBUG=hang, on native and DXVK's adopted device alike): each command
+			// BasicRHI's crash markers (DXVK_DEBUG=hang): each command
 			// list's last begun and finished marker. A begun marker is written at the top of the pipe, so a list "in flight" at a
 			// pass's begin can still be draining the pass before it (Radeon GPU Detective tells the two apart). No lines on D3D12
 			// (its timeline dump below logs them) or with the markers off.

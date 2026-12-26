@@ -17,8 +17,6 @@
 #include "RenderGraph/Async/EventQueue.h"
 #include "Utils/Resolved.h"
 
-struct DxvkOrgInteropTrackedResource;
-
 namespace org
 {
 	class Range;
@@ -34,16 +32,14 @@ namespace SceneRenderer
 	/**
 	 * @brief The game's D3D11 buffers as the render graph sees them.
 	 *
-	 * A buffer is described once through DXVK, which makes it stable, and handed out as a lease that holds a reference on it.
-	 * An entry lives exactly as long as some lease does. Buffers the game can map cannot be made stable and are not remembered.
+	 * A buffer is described once and handed out as a lease that holds a reference on it. An entry lives exactly as long as some lease
+	 * does. Buffers the game can map cannot be described and are not remembered.
 	 *
 	 * There is one instance per thread domain, and each is its maps' only user, so there is no lock. Scene() is the scene pass's
 	 * thread and Frame() is the render thread. Leases may be released on any thread.
 	 *
 	 * Each description is taken under a reference on the buffer, because the key is the game's pointer and a successor may reuse it.
-	 * With pinless imports DXVK may move a buffer. Each import is registered with Relocation::DxvkSource, which hands the lease's owner
-	 * the old storage and tells the instance. The entry goes at the next BeginFrame, and the next Acquire imports the new storage.
-	 * The engine's static geometry lies in the geometry pool instead. Its lease holds the range the bytes lie in, and BeginFrame reads
+	 * The engine's static geometry lies in the geometry pool. Its lease holds the range the bytes lie in, and BeginFrame reads
 	 * from the pool which objects have another range or other bytes now.
 	 */
 	class GpuResources
@@ -79,8 +75,6 @@ namespace SceneRenderer
 			// Prefetch batches the owner ran itself or waited for, and the time it waited.
 			std::uint64_t prefetchRunByOwner = 0, prefetchWaited = 0;
 			double prefetchWaitMs = 0.0;
-			// Entries a move superseded, and of those, imports a move superseded before they registered.
-			std::uint64_t relocated = 0, supersededAtImport = 0;
 		};
 
 		/** @brief The scene work's instance, used on the pass's thread. */
@@ -88,10 +82,10 @@ namespace SceneRenderer
 		/** @brief The render thread's instance, for tree LOD meshes. */
 		static GpuResources& Frame();
 
-		/** @brief Any thread. Whether resolution is possible, which needs the render graph on DXVK's device. */
+		/** @brief Any thread. Whether resolution is possible, which needs the render graph. */
 		bool Enabled() const;
 
-		/** @brief A lease on the buffer's Vulkan view, resolving it if needed. nullopt if it cannot be made stable. */
+		/** @brief A lease on the buffer's Vulkan view, resolving it if needed. nullopt if it cannot be described. */
 		std::optional<LeasedBuffer> Acquire(ID3D11Buffer* a_buffer, std::source_location a_where = std::source_location::current());
 
 		struct MeshLease
@@ -104,7 +98,7 @@ namespace SceneRenderer
 		 */
 		Util::Resolved<MeshLease> LeaseMesh(ID3D11Buffer* a_vertex, ID3D11Buffer* a_index);
 		/**
-		 * @brief Describes many buffers in one sync with DXVK's worker, on the preparation pool. Returns at once and Acquire finishes it.
+		 * @brief Describes many buffers on the preparation pool. Returns at once and Acquire finishes it.
 		 * Results are kept through the next BeginFrame. Repeats and buffers already held cost nothing.
 		 */
 		void Prefetch(std::span<ID3D11Buffer* const> a_buffers);
@@ -132,17 +126,14 @@ namespace SceneRenderer
 		void Clear();
 
 	private:
-		// A lease's owner. Its last release ends the import, then lets the old storages go (its registration holds them).
+		// A lease's owner. Its last release ends the import.
 		struct Held
 		{
 			winrt::com_ptr<ID3D11Buffer> reference;
 			Buffer place;
 			std::shared_ptr<const org::Range> range;  // static geometry's
 			std::uint64_t contents = 0;               // LeasedBuffer::contents
-			bool tracked = false;
 			std::shared_ptr<const void> refKeep;
-			std::shared_ptr<const void> registration;
-			~Held();
 		};
 		struct Entry
 		{
@@ -154,30 +145,19 @@ namespace SceneRenderer
 		};
 		// Keys whose last lease went, pushed by whichever thread released it and drained by BeginFrame.
 		using Released = RenderGraph::Frame::EventQueue<ID3D11Buffer*, 1024>;
-		// Imports a move superseded, pushed on the committing thread and drained by BeginFrame. The generation tells a new import at
-		// the same key apart.
-		struct MovedImport
-		{
-			ID3D11Buffer* buffer = nullptr;
-			std::uint64_t generation = 0;
-		};
-		using Moved = RenderGraph::Frame::EventQueue<MovedImport, 1024>;
 		// Written by the owner alone with relaxed load and store, read by any thread.
 		struct Counters
 		{
 			std::atomic<std::uint32_t> cached{ 0 }, rejected{ 0 };
 			std::atomic<std::uint64_t> resolvedTotal{ 0 }, prefetchBatches{ 0 }, prefetched{ 0 }, prefetchTaken{ 0 }, prefetchReleased{ 0 };
 			std::atomic<std::uint64_t> prefetchRunByOwner{ 0 }, prefetchWaited{ 0 };
-			std::atomic<std::uint64_t> relocated{ 0 }, supersededAtImport{ 0 };
 			std::atomic<double> resolveMsTotal{ 0.0 }, resolveMsMax{ 0.0 }, prefetchWaitMs{ 0.0 };
 		};
 
 		/** @brief A new entry for a resolved buffer, held by a_reference, and its first lease. */
 		LeasedBuffer Insert(ID3D11Buffer* a_buffer, winrt::com_ptr<ID3D11Buffer> a_reference, const Buffer& a_resolved,
-			const DxvkOrgInteropTrackedResource* a_tracked, RenderGraph::Engine::Buffers::Direct* a_direct = nullptr);
-		/** @brief Called by BeginFrame. Each superseded entry goes. Its leases still read the old storage, which their owner holds. */
-		void TakeMoved();
-		/** @brief TakeMoved's, for static geometry. */
+			RenderGraph::Engine::Buffers::Direct* a_direct = nullptr);
+		/** @brief Called by BeginFrame. The entry of each static geometry the pool moved or wrote goes. Its leases still read the range they hold. */
 		void TakeRangeMoves();
 		using Entries = ankerl::unordered_dense::map<ID3D11Buffer*, Entry>;
 		void Erase(Entries::iterator a_entry);
@@ -197,7 +177,6 @@ namespace SceneRenderer
 		};
 		ankerl::unordered_dense::map<ID3D11Buffer*, Prefetched> prefetched, prefetchedBefore;
 		std::shared_ptr<Released> released = std::make_shared<Released>();
-		std::shared_ptr<Moved> moved = std::make_shared<Moved>();
 		MovedBuffers moves;
 		Counters counters;
 	};

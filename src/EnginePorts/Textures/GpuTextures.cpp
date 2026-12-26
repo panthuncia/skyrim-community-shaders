@@ -22,7 +22,6 @@
 #include "EnginePorts/Textures/EngineTextures.h"
 #include "EnginePorts/Textures/SideTextures.h"
 #include "EnginePorts/Tripwire/Tripwire.h"
-#include "RenderGraph/Relocation/DxvkSource.h"
 #include "RenderGraph/Relocation/Holders.h"
 #include "RenderGraph/RenderGraphRuntime.h"
 #include "RenderGraph/ShaderBindings.h"
@@ -213,8 +212,6 @@ namespace DCLF
 			ankerl::unordered_dense::map<ID3D11ShaderResourceView*, Slot> entries;
 			std::atomic<std::uint32_t> liveCount{ 0 };
 			std::uint64_t nextSerial = 0;
-			// Pinless imports by resource. DXVK's moves reach each entry through its registration with Relocation::DxvkSource.
-			ankerl::unordered_dense::map<std::uint64_t, std::vector<std::weak_ptr<Entry>>> byCookie;
 			// Imports that read a graph texture's own image, by its ID. ORG's moves reach them through FollowMovedTextures.
 			ankerl::unordered_dense::map<std::uint64_t, std::vector<std::weak_ptr<Entry>>> byTexture;
 			// Superseded imports of streamed windows, for DescribeSuperseded. Expired ones go when it doubles.
@@ -223,8 +220,6 @@ namespace DCLF
 			// Superseded views, oldest first, covering [logEnd - log.size(), logEnd).
 			std::deque<ID3D11ShaderResourceView*> log;
 			std::uint64_t logEnd = 0;
-			std::atomic<std::uint64_t> superseded{ 0 };
-			std::atomic<std::uint32_t> pinned{ 0 };
 		};
 		enum class State : std::uint8_t
 		{
@@ -236,25 +231,12 @@ namespace DCLF
 		{
 			winrt::com_ptr<ID3D11ShaderResourceView> view;
 			rhi::ResourcePtr image;
-			IUnknown* tracked = nullptr;  // untrack the same object
-			// The import's registration with Relocation::DxvkSource. It holds the old storage of each move that superseded the import,
-			// which its image still reads.
-			std::shared_ptr<const void> registration;
 			std::shared_ptr<const RenderGraph::Engine::Textures::Texture> engineTexture;
 			// Set when the graph moves the image between layouts, so the descriptor must read the graph's own image.
 			std::shared_ptr<org::Resource> graphResource;
 			// The memory of engineTexture or graphResource the descriptor reads. Held, it stays after a move until the import's owners let
 			// go. A frame target gets other memory under the same ID when it leaves its placement.
 			std::shared_ptr<const org::BackingVersion> graphMemory;
-			~ImportedBacking()
-			{
-				// Release order matters: the wrapper, then the import, then the storage behind it.
-				image = {};
-				if (tracked) {
-					RenderGraphRuntime::Get().UntrackResources({ &tracked, 1 });
-				}
-				registration.reset();
-			}
 		};
 		struct Work
 		{
@@ -277,11 +259,7 @@ namespace DCLF
 			std::weak_ptr<Registry> registry;
 			ID3D11ShaderResourceView* key = nullptr;
 			std::uint64_t serial = 0;
-			std::uint64_t cookie = 0, storageSerial = 0;
 			std::uint64_t textureId = 0;  // of the graph texture whose own image it reads
-			bool pinned = false;
-			// Begun before a pinless import's description, ended once the import registered or failed.
-			RenderGraph::Relocation::DxvkSource::Ticket ticket;
 			const void* window = nullptr;  // an identity
 			std::shared_ptr<const void> graphWindow;
 			std::uint32_t sourceTag = ~0u;  // diagnostics
@@ -298,11 +276,6 @@ namespace DCLF
 					std::scoped_lock lock(owner->mutex);
 					if (const auto found = owner->entries.find(key); found != owner->entries.end() && found->second.serial == serial && !found->second.rejected)
 						owner->entries.erase(found);
-					if (const auto byCookie = owner->byCookie.find(cookie); cookie && byCookie != owner->byCookie.end()) {
-						std::erase_if(byCookie->second, [](const auto& a_entry) { return a_entry.expired(); });
-						if (byCookie->second.empty())
-							owner->byCookie.erase(byCookie);
-					}
 					if (const auto byTexture = owner->byTexture.find(textureId); textureId && byTexture != owner->byTexture.end()) {
 						std::erase_if(byTexture->second, [](const auto& a_entry) { return a_entry.expired(); });
 						if (byTexture->second.empty())
@@ -325,7 +298,7 @@ namespace DCLF
 		// The import lane's step times in ms for the answer in progress, on the thread that runs its pass.
 		struct ImportSteps
 		{
-			float window = 0, track = 0, wrap = 0, view = 0;
+			float window = 0, describe = 0, wrap = 0, view = 0;
 		};
 		static thread_local ImportSteps t_importSteps;  // defined after Impl: Clang needs its member initializers complete
 		/** @brief Adds the scope's time to a step of t_importSteps. */
@@ -548,13 +521,12 @@ namespace DCLF
 
 		/**
 		 * @brief The entry's storage moved, or its window changed. The view leaves the registry, so the next lookup imports it again.
-		 * The entry stays valid for its owners: its registration holds the old storage. Call under the registry lock.
+		 * The entry stays valid for its owners: its backing holds the old memory. Call under the registry lock.
 		 */
 		static void Supersede(Registry& a_registry, Entry& a_entry)
 		{
 			if (a_entry.superseded.exchange(true, std::memory_order_acq_rel))
 				return;
-			a_registry.superseded.fetch_add(1, std::memory_order_relaxed);
 			if (const auto found = a_registry.entries.find(a_entry.key); found != a_registry.entries.end() && found->second.serial == a_entry.serial)
 				a_registry.entries.erase(found);
 			if (a_entry.graphWindow) {
@@ -623,40 +595,17 @@ namespace DCLF
 		}
 
 		/**
-		 * @brief Register a settled import with Relocation::DxvkSource, and one of a graph texture's own image for FollowMovedTextures. A move
-		 * after its description supersedes it, now if the move came before this. Call under the registry lock, before the entry's ticket ends.
+		 * @brief Lists a settled import that reads a graph texture's own image for FollowMovedTextures. A move after its capture
+		 * supersedes it, now if the move came before this. Call under the registry lock.
 		 */
 		static void Register(Registry& a_registry, const std::shared_ptr<Entry>& a_entry)
 		{
-			if (a_entry->textureId) {
-				// Listed first: a move before this is seen here, and a later one finds the entry.
-				a_registry.byTexture[a_entry->textureId].push_back(a_entry);
-				if (GraphTextureMoved(*a_entry))
-					Supersede(a_registry, *a_entry);
-			}
-			if (!a_entry->cookie)
+			if (!a_entry->textureId)
 				return;
-			if (a_entry->pinned) {
-				a_registry.pinned.fetch_add(1, std::memory_order_relaxed);
-				return;
-			}
-			a_registry.byCookie[a_entry->cookie].push_back(a_entry);
-			const auto backing = a_entry->backing.lock();
-			if (!backing)
-				return;
-			// Runs on the committing thread, which holds no lock of ours.
-			auto superseded = [registry = a_entry->registry, weak = std::weak_ptr<Entry>(a_entry)] {
-				const auto owner = registry.lock();
-				const auto entry = weak.lock();
-				if (!owner || !entry)
-					return;
-				std::scoped_lock lock(owner->mutex);
-				Supersede(*owner, *entry);
-			};
-			auto registration = RenderGraph::Relocation::DxvkSource::Hold(a_entry->cookie, a_entry->storageSerial, std::move(superseded));
-			if (registration && registration->Superseded())
+			// Listed first: a move before this is seen here, and a later one finds the entry.
+			a_registry.byTexture[a_entry->textureId].push_back(a_entry);
+			if (GraphTextureMoved(*a_entry))
 				Supersede(a_registry, *a_entry);
-			backing->registration = std::move(registration);
 		}
 
 		static Found Find(Registry& a_registry, ID3D11ShaderResourceView* a_view, Binding& a_binding)
@@ -829,7 +778,7 @@ namespace DCLF
 			return a_reject;
 		}
 
-		/** @brief An engine texture ORG owns. It needs no tracking by DXVK. ORG may move one written once (FollowMovedTextures). */
+		/** @brief An engine texture ORG owns. ORG may move one written once (FollowMovedTextures). */
 		static Reject ImportEngineTexture(Entry& a_entry, std::shared_ptr<const RenderGraph::Engine::Textures::Texture> a_texture,
 			const ImportContext& a_context, std::uint32_t a_sourceTag)
 		{
@@ -924,40 +873,14 @@ namespace DCLF
 
 			DxvkOrgInteropResourceInfo info{};
 			std::shared_ptr<org::Resource> graphResource;
-			// A pinless import is tracked. Its backing ends the tracking once made, otherwise this does.
-			struct Tracking
-			{
-				IUnknown* object = nullptr;
-				~Tracking()
-				{
-					if (object)
-						RenderGraphRuntime::Get().UntrackResources({ &object, 1 });
-				}
-			} tracking;
 			{
 				DCLF_ZONE("CS.DCLF.Texture.Import.DescribeResource");
-				StepTimer timer{ t_importSteps.track };
-				auto& runtime = RenderGraphRuntime::Get();
-				// DXVK accepts image views, but buffer imports must name the underlying resource.
+				StepTimer timer{ t_importSteps.describe };
+				// Images are described through their view, buffers through the resource itself.
 				IUnknown* object = structured ? static_cast<IUnknown*>(bufferResource.get()) : view;
-				if (runtime.PinlessImports()) {
-					// Held until the import registers, so a move in between reaches it.
-					a_entry.ticket = RenderGraph::Relocation::DxvkSource::Begin();
-					DxvkOrgInteropTrackedResource tracked{};
-					HRESULT result = E_FAIL;
-					if (!runtime.TrackResources({ &object, 1 }, { &tracked, 1 }, { &result, 1 }) || FAILED(result))
-						return Refused(a_entry, Reject::NotImage, std::format("the D3D11 device gave no GPU resource for it (error {:#010x})", static_cast<std::uint32_t>(result)));
-					tracking.object = object;
-					info = tracked.info;
-					a_entry.cookie = tracked.cookie;
-					a_entry.storageSerial = tracked.storageSerial;
-					a_entry.pinned = (tracked.flags & DXVK_ORG_TRACKED_PINNED) != 0;
-				} else if (!runtime.DescribeResource(object, info)) {
+				if (!RenderGraphRuntime::Get().DescribeResource(object, info))
 					return Refused(a_entry, Reject::NotImage,
-						RenderGraph::Engine::Native::Active() ?
-							std::format("native mode could not describe its {}: {}", window ? "window" : "view", RenderGraph::Engine::Native::WhyNotDescribed(object)) :
-							std::string("the D3D11 device could not describe its GPU resource"));
-				}
+						std::format("native mode could not describe its {}: {}", window ? "window" : "view", RenderGraph::Engine::Native::WhyNotDescribed(object)));
 				if (info.kind != (structured ? DXVK_ORG_INTEROP_RESOURCE_BUFFER : DXVK_ORG_INTEROP_RESOURCE_IMAGE))
 					return Refused(a_entry, Reject::NotImage, std::format("its view is {} but its GPU resource is kind {}", structured ? "a buffer's" : "an image's", static_cast<int>(info.kind)));
 			}
@@ -1035,7 +958,6 @@ namespace DCLF
 					a_entry.textureId = graphResource->GetGlobalResourceID();
 			}
 			backing->graphResource = std::move(graphResource);
-			backing->tracked = std::exchange(tracking.object, nullptr);
 			a_entry.backing = backing;
 			const rhi::Resource viewed = backing->graphMemory ? backing->graphMemory->allocation.resource :
 			                             backing->graphResource ? backing->graphResource->GetAPIResource() :
@@ -1159,7 +1081,6 @@ namespace DCLF
 				}
 				waiters.swap(a_entry->waiters);
 			}
-			a_entry->ticket = {};
 			for (auto& work : waiters)
 				a_importer.queue.Push(std::move(work));
 			if (!waiters.empty())
@@ -1192,8 +1113,8 @@ namespace DCLF
 					if (answer < 20.0f)
 						return;
 					const auto& s = t_importSteps;
-					counters.slowest.emplace_back(answer, std::format("{:.0f} ms (queued {:.0f} ms; window {:.0f}, track {:.0f}, wrap {:.0f}, view {:.0f}; tag {})", answer, queued,
-															  s.window, s.track, s.wrap, s.view, sourceTag));
+					counters.slowest.emplace_back(answer, std::format("{:.0f} ms (queued {:.0f} ms; window {:.0f}, describe {:.0f}, wrap {:.0f}, view {:.0f}; tag {})", answer, queued,
+															  s.window, s.describe, s.wrap, s.view, sourceTag));
 					std::ranges::sort(counters.slowest, std::greater{}, &std::pair<float, std::string>::first);
 					if (counters.slowest.size() > 6)
 						counters.slowest.resize(6);
@@ -1863,7 +1784,7 @@ namespace DCLF
 			names += std::format("\n    {}: {}", path, TextureStreaming::DescribeState(shell.get()));
 		}
 		std::scoped_lock lock(registry->mutex);
-		for (const auto& [cookie, entries] : registry->byCookie) {
+		for (const auto& [id, entries] : registry->byTexture) {
 			for (const auto& weak : entries) {
 				if (const auto entry = weak.lock(); entry && entry->superseded.load(std::memory_order_acquire)) {
 					++counts[entry->sourceTag];
@@ -1942,8 +1863,6 @@ namespace DCLF
 		result.requestsAnswered = impl->importer->requestsAnswered.load(std::memory_order_relaxed);
 		if (const auto registry = impl->registry.Load()) {
 			result.cached = registry->liveCount.load(std::memory_order_relaxed);
-			result.superseded = registry->superseded.load(std::memory_order_relaxed);
-			result.pinned = registry->pinned.load(std::memory_order_relaxed);
 			std::scoped_lock lock(registry->mutex);
 			result.registrySlots = static_cast<std::uint32_t>(registry->entries.size());
 		}

@@ -1,5 +1,5 @@
 // RenderGraphRuntime's frame boundaries: frame pacing, Renderer::Begin, the seal after a present, the submission thread's
-// queue, and owners released once D3D11's or the graph's work is done.
+// queue, and owners released once the GPU's work is done.
 // volk must precede every Vulkan header in this translation unit.
 #include <rhi_interop_vulkan.h>
 
@@ -51,7 +51,7 @@ namespace
 {
 	/**
 	 * @brief Times the kept recordings per pass while the profiler has a consumer (the performance overlay, DevBench, a test) or a
-	 * diagnostic capture times epochs (BeginCaptureTiming). Every native stage and most guest epochs are kept recordings, and
+	 * diagnostic capture times epochs (BeginCaptureTiming). Most epochs are kept recordings, and
 	 * those record timestamps only in that mode, so without it the overlay listed no render graph pass. Back to the startup mode
 	 * once both have been idle a while. A switch builds nothing: the stages and the scene revision record again, and the frames run
 	 * the recordings they have until then. A capture overrides CS_ORG_RECORDING_TIMESTAMPS; the profiler
@@ -136,16 +136,16 @@ namespace
 	/**
 	* @brief The relocation mover (org::relocation::Mover). Its worker prepares moves out of the sparsest blocks, and each frame's
 	* relocation commit queues the copies of up to 32 MB and 64 of them, which a later commit switches. Render owner.
-	* - The shared blocks and those of the textures loaded from files (org::MemoryGroup::StaticTextures), native mode: textures that are
+	* - The shared blocks and those of the textures loaded from files (org::MemoryGroup::StaticTextures): textures that are
 	*   only read, while video memory use is over the shared target (Vram/Target.h). A shared block with a buffer or a written texture in it never empties, so there is little to gain from
 	*   moving textures while there is room. CS_ORG_DEFRAG=1 compacts them always, 0 never.
-	* - Any graph mode: the spill pool, whose texture streaming windows move by re-version. It is the pool's only compaction.
+	* - The spill pool, whose texture streaming windows move by re-version. It is the pool's only compaction.
 	*/
-	void StartMover(bool a_native)
+	void StartMover()
 	{
 		static const bool always = Switches::On("CS_ORG_DEFRAG"), never = Switches::Off("CS_ORG_DEFRAG");
 		auto& mover = org::relocation::Mover::Get();
-		const bool shared = a_native && !never && (always || Vram::Target().Over());
+		const bool shared = !never && (always || Vram::Target().Over());
 		if (mover.Running()) {
 			mover.SetSharedOn(shared);
 			return;
@@ -205,8 +205,7 @@ void RenderGraphRuntime::SealPresented()
 	}
 	// After the seal's relocation commit: native records follow what moved, and the mover runs.
 	if (impl && impl->host && FrameAnchors::IsRenderOwner()) {
-		if (impl->native)
-			RenderGraph::Engine::Native::FollowRelocations();
+		RenderGraph::Engine::Native::FollowRelocations();
 		FrameAnchors::DropSupersededRecordings();
 		static const std::uint64_t stressFrames = Switches::Number("ORG_RELOCATION_STRESS_FRAMES");
 		static std::uint64_t sealed = 0;
@@ -214,7 +213,7 @@ void RenderGraphRuntime::SealPresented()
 			logger::info("[ORG] relocation: the stress switch stops after {} frames", stressFrames);
 			org::relocation::Service::Get().SetStress(0);
 		}
-		StartMover(impl->native);
+		StartMover();
 		// Short of memory, the frame placement closes its gaps without waiting for quiet.
 		impl->host->SetFramePlacementMemoryShort(Vram::Target().Over());
 	}
@@ -231,8 +230,8 @@ void RenderGraphRuntime::SealPresented()
 		if (!released->empty())
 			ReleaseAfterD3D11(std::move(released));
 	}
-	// Native mode: logs the host's runs in flight every 600 presents, so a run that never retires shows early.
-	if (impl && impl->native && impl->host) {
+	// Logs the host's runs in flight every 600 presents, so a run that never retires shows early.
+	if (impl && impl->host) {
 		static std::uint64_t s_presents = 0;
 		// Once: what DCLF's frame values need (FrameValues::Available), the frame-wait timeline and a streaming queue of the uploader's own.
 		if (s_presents == 0) {
@@ -240,7 +239,7 @@ void RenderGraphRuntime::SealPresented()
 			const bool dedicated = uploads && uploads->HasDedicatedStreamingQueue();
 			logger::info("[ORG native] frame values: frame-wait timeline {}, the uploader's own streaming queue {}", impl->frameWaitTimeline != nullptr, dedicated);
 			// DCLF's payload, view batches and frame values are built on the uploader's own queue. Without one DCLF never draws, and
-			// in native mode nothing else draws the world.
+			// nothing else draws the world.
 			if (!dedicated || !impl->frameWaitTimeline) {
 				logger::error("[ORG native] the uploader has no queue of its own or there is no frame-wait timeline: Drawcall Limit Fix cannot draw, "
 							  "so the world stays empty. The device's queue families are in the CreateVulkanDevice lines above");
@@ -309,8 +308,7 @@ std::vector<std::function<void()>> RenderGraphRuntime::TakePresentWaits()
 
 void RenderGraphRuntime::MoveOwnerThread()
 {
-	// ExecuteEpoch takes the calling thread as DXVK's stream thread at each epoch. The host's owner-thread checks and the upload
-	// service follow the new owner.
+	// The host's owner-thread checks and the upload service follow the new owner.
 	if (impl && impl->host) {
 		impl->host->SetOwnerThread();
 		if (auto* uploads = impl->host->Uploads())
@@ -332,7 +330,7 @@ void RenderGraphRuntime::ReleaseAfterD3D11(std::shared_ptr<const void> a_owner)
 		return;
 	if (!impl)
 		return;
-	// D3D11's completion below covers the graphics queue only. The arena holds a second reference until every
+	// The queue progress below covers the graphics queue only. The arena holds a second reference until every
 	// queue ORG knows reached what was submitted until now, so a reader on another queue (async compute, a graph copy) never outlives
 	// the memory. The owner goes once both let go.
 	if (auto* runtime = org::Runtime::Current(); runtime && runtime->Arena())
