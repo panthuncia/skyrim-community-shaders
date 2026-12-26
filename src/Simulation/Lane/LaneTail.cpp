@@ -633,7 +633,7 @@ namespace Simulation::Lane
 			{
 				static void thunk(RE::Main* a_main)
 				{
-					if (g_housekeepingCase && *g_housekeepingCase == kFaceGenCase && g_outstanding.load(std::memory_order_acquire) && OnMainThread()) {
+					if (*g_housekeepingCase == kFaceGenCase && g_outstanding.load(std::memory_order_acquire) && OnMainThread()) {
 						g_faceGenOwed = true;
 						*g_housekeepingCase = kFaceGenCase + 1;
 						g_stats.faceGenDeferred.fetch_add(1, std::memory_order_relaxed);
@@ -647,7 +647,7 @@ namespace Simulation::Lane
 			/** @brief Main thread, at the join: the FaceGen case a pass beside the tail put off, with the round robin's counter kept. */
 			void RunOwedFaceGen()
 			{
-				if (!std::exchange(g_faceGenOwed, false) || !g_housekeepingCase)
+				if (!std::exchange(g_faceGenOwed, false))
 					return;
 				const auto next = *g_housekeepingCase;
 				*g_housekeepingCase = kFaceGenCase;
@@ -812,8 +812,9 @@ namespace Simulation::Lane
 				stl::write_thunk_call<NrsPostAi>(nrsPostAi);
 				// The engine's round robin, which a plugin's hook at the call site calls on to.
 				g_housekeepingCase = FindHousekeepingCase(REL::RelocationID(35568, 36567).address());
+				// Without the counter the FaceGen case would free what the tail's jobs read.
 				if (!g_housekeepingCase)
-					logger::warn("[Lane] tail: the housekeeping round robin's case counter was not found; its FaceGen case runs beside the tail");
+					RenderGraph::Fatal("simulation lane", "the housekeeping round robin's case counter was not found");
 				stl::write_thunk_call<Housekeeping>(housekeeping);
 				stl::write_thunk_call<EntryBatchEnd>(entryBatchEnd);
 				// Installed before the plugins are known; the window opens only while IED or SDS is loaded.
