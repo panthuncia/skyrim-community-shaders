@@ -70,7 +70,8 @@ Vertex VSMain(uint vertexId : SV_VertexID, uint instance : SV_InstanceID)
 	if (job.Weight <= 0)
 #else
 	float areaWeight = 1;
-	if (CoarsePass != 0 || job.Weight <= 0)
+	// One compare, for AMD's equality miscompile (docs/development/shader-rules.md).
+	if ((CoarsePass != 0 ? 0 : job.Weight) <= 0)
 #endif
 		RETURN_BEAM;
 	if (vertex < 4) {
