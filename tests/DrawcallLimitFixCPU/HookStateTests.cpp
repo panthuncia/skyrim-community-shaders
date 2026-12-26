@@ -197,6 +197,7 @@ namespace
 		{
 			return Hold(a_light, [](const void*) {});
 		}
+		static void KeepAbove(int&, int) {}
 	};
 	using Lights = SceneLights<Types>;
 
@@ -475,7 +476,8 @@ namespace
 				below = floor();
 			Take(taken);
 			Step();
-			scene.Publish(below, [&](const void* a_light, const void*) {
+			scene.Publish(below);
+			scene.ReadFresh([&](const void* a_light) {
 				if (wrong == Wrong::NotAgain)
 					return;
 				const auto record = Read(*static_cast<const Light*>(a_light), true);
@@ -553,11 +555,11 @@ namespace
 		int light = 0, node = 0;
 		scene.Take(LightAdded{ &light, &node, 1 });
 		scene.Take(LightRead<int>{ &light, 1, 7, nullptr, 1, true }, std::array<const void*, 1>{ &node });
-		scene.Publish(2, [](const void*, const void*) {});
+		scene.Publish(2);
 		Require(scene.TakeChanged() && !scene.TakeChanged() && scene.Size() == 1, "the light is there");
 		Require(scene.Sweep([](const Lights::Hold& a_hold) { return a_hold.use_count() > 2; }) == 0, "it stays");
 		Require(scene.Sweep([](const Lights::Hold&) { return true; }) == 1 && !scene.Find(&light) && scene.TakeChanged(), "it leaves");
-		scene.Publish(3, [](const void*, const void*) {});
+		scene.Publish(3);
 		Require(scene.Read()->lights.empty(), "the index doesn't have it");
 	}
 }
