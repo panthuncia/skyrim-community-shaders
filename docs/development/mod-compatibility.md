@@ -171,8 +171,10 @@ the reads off, which shows whether a problem is such a store.
 Some mods are followed without their help, because so many load orders have them:
 
 - **RaceMenu** deep-copies a skin partition, writes the morphed vertices and stores the copy into the skin. `SkinPartitionWatch.h` watches the copy
-  until a capture has it. OBody's morphs go the same way. Values that NiOverride stores into a property are seen only with a later report or texture
-  change.
+  until a capture has it. OBody's morphs go the same way. NiOverride stores its shader
+  values straight into the property and its material. They are seen when a texture override comes with them, and a drawn actor's hair and skin
+  tint always is. An emissive colour or multiple, alpha, glossiness, specular strength or lighting effect that changes alone is seen only with
+  a later report or texture change.
 - **Improved Camera** hides the player's body or arms by storing 0 into the root's `fadeAmount`. The main thread reads that amount of the
   player's two roots at each frame's start. With the arms' root at 0 the first-person view is not drawn.
 - **Faster HDT-SMP** writes bones after the actor's world pass. The capture compares actors' bones with their records and publishes the changed actors
