@@ -340,9 +340,9 @@ namespace RenderGraph::Frame::Vars
 	template <class T>
 	T Written(Var<T> a_variable);
 
-	/** @brief Render thread. The value of the last adopted revision, or T{} before the first adoption. */
+	/** @brief Render thread. The value of the last adopted revision, or T{} before the first adoption. Copy it to keep it past the frame. */
 	template <class T>
-	T Adopted(Var<T> a_variable);
+	const T& Adopted(Var<T> a_variable);
 
 	/**
 	* @brief Any thread. a_listener runs on the render thread inside the adoption point of every revision that changes the adopted

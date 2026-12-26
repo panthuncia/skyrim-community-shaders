@@ -303,12 +303,13 @@ namespace RenderGraph::Frame::Vars
 	}
 
 	template <class T>
-	T Adopted(Var<T> a_variable)
+	const T& Adopted(Var<T> a_variable)
 	{
 		// Every row is declared with T{}.
+		static const T s_initial{};
 		const auto variable = RowOf(a_variable);
 		const auto& adopted = FrameVariableSet().adopted;
-		return adopted ? adopted->Get(variable) : T{};
+		return adopted ? adopted->Get(variable) : s_initial;
 	}
 
 	template <class T>
@@ -338,7 +339,7 @@ namespace RenderGraph::Frame::Vars
 #define CS_FRAME_VARIABLE_INSTANTIATE(T)                      \
 	template bool Set<T>(Var<T>, const T&, std::string_view); \
 	template T Written<T>(Var<T>);                            \
-	template T Adopted<T>(Var<T>);                            \
+	template const T& Adopted<T>(Var<T>);                     \
 	template void OnAdopted<T>(Var<T>, std::function<void(const T&, const T&)>);
 	CS_FRAME_VARIABLE_TYPES(CS_FRAME_VARIABLE_INSTANTIATE)
 #undef CS_FRAME_VARIABLE_INSTANTIATE
@@ -510,13 +511,19 @@ namespace RenderGraph::Frame::Vars
 
 		std::uint32_t SettingIndex(std::uint32_t a_settingId, std::string_view a_name, const void* a_bytes, std::size_t a_size)
 		{
+			// A setting keeps its variable for the session, so each thread takes the lock once per setting.
+			thread_local std::vector<std::uint32_t> t_indices;
+			if (a_settingId < t_indices.size() && t_indices[a_settingId] != UINT32_MAX)
+				return t_indices[a_settingId];
 			auto& variables = FrameVariableSet();
 			const std::lock_guard lock(variables.serialMutex);
 			const bool known = variables.settings.contains(a_settingId);
 			if (!known && !a_bytes)
 				return UINT32_MAX;
 			auto& setting = SettingVariableOf(a_settingId, a_name, known ? Lane::SettingValue{} : MakeSettingValue(nullptr, a_bytes, a_size));
-			return setting.variable.index;
+			if (a_settingId >= t_indices.size())
+				t_indices.resize(a_settingId + 1, UINT32_MAX);
+			return t_indices[a_settingId] = setting.variable.index;
 		}
 
 		template <class T>

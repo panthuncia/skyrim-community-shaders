@@ -481,7 +481,8 @@ namespace RenderGraph::Frame
 	template <class T>
 	T Inputs::Get(Vars::Var<T> a_variable) const
 	{
-		const auto index = Vars::Lane::IndexOf(a_variable.name);
+		// A row's table index is its variable's index. Only a derived variable is found by its name.
+		const auto index = a_variable.index != Vars::kNoTableIndex ? a_variable.index : Vars::Lane::IndexOf(a_variable.name);
 		if (index == UINT32_MAX)
 			RenderGraph::Fatal("frame declaration", fmt::format("{} is no frame variable", a_variable.name));
 		const org::services::Variable<T> variable{ index };
@@ -509,7 +510,7 @@ namespace RenderGraph::Frame
 	{
 		if (!a_id)
 			RenderGraph::Fatal("frame declaration", "a read of a setting that is not bound (CS::Setting::Bind)");
-		const auto index = Vars::Lane::SettingIndex(a_id, CS::SettingRegistry::Name(a_id), nullptr, 0);
+		const auto index = Vars::Lane::SettingIndex(a_id, {}, nullptr, 0);
 		if (const auto* values = DeclaredSnapshotOf(snapshot); values && index != UINT32_MAX && index < values->Size()) {
 			const auto& value = values->Get(org::services::Variable<Vars::Lane::SettingValue>{ index });
 			if (value.size != a_size)
