@@ -159,6 +159,7 @@ namespace SceneRenderer
 			if (a_job.latePlan)
 				BuildLateRows(a_job);
 			EndStep(Step::Late);
+			ReleaseFields(a_job);
 			// Before the rows are sent: what waits for this goes on while they are, and the GPU waits for them anyway.
 			FollowChanges(a_job);
 			Upload(a_job);
@@ -569,27 +570,31 @@ namespace SceneRenderer
 		lateDirtyPalettes.clear();
 	}
 
+	void FrameValues::Impl::ReleaseFields(const Job& a_job)
+	{
+		std::erase_if(heldFields, [&](const auto& a_entry) {
+			const auto& held = a_entry.second;
+			const std::size_t b = kFrameValueBuffers + held.pool;
+			if (b >= a_job.targets.size() || held.row >= a_job.targets[b].units)
+				return false;
+			// The version holds the row now, so the value goes out, again if an earlier upload sent the held bytes.
+			if (const std::uint64_t slot = a_entry.first / Extensions::kShadingRowFields; held.sent && slot < drawn.shading.Size())
+				drawn.shading.Mark(static_cast<std::size_t>(slot));
+			return true;
+		});
+	}
+
 	void FrameValues::Impl::HoldFields(const Job& a_job, std::vector<org::StreamingUploadRange>& a_overrides)
 	{
 		const std::uint64_t shadingUnits = a_job.targets[static_cast<std::size_t>(FrameValueBuffer::Shading)].units;
-		for (auto it = heldFields.begin(); it != heldFields.end();) {
-			auto& held = it->second;
-			const std::size_t b = kFrameValueBuffers + held.pool;
-			const std::uint64_t slot = it->first / Extensions::kShadingRowFields;
-			if (b < a_job.targets.size() && held.row < a_job.targets[b].units) {
-				// The version holds the row now, so the value goes out, again if an earlier upload sent the held bytes.
-				if (held.sent && slot < drawn.shading.Size())
-					drawn.shading.Mark(static_cast<std::size_t>(slot));
-				it = heldFields.erase(it);
-				continue;
-			}
+		for (auto& [key, held] : heldFields) {
+			const std::uint64_t slot = key / Extensions::kShadingRowFields;
 			++fieldsHeld;
-			const auto& range = kShadingFieldRanges[it->first % Extensions::kShadingRowFields];
+			const auto& range = kShadingFieldRanges[key % Extensions::kShadingRowFields];
 			if (slot < drawn.shading.Size() && slot < shadingUnits) {
 				a_overrides.push_back({ held.previous.data(), range.bytes, static_cast<std::size_t>(slot) * sizeof(BindlessShading) + range.offset });
 				held.sent = true;
 			}
-			++it;
 		}
 		std::ranges::sort(a_overrides, {}, &org::StreamingUploadRange::dstOffset);
 	}
