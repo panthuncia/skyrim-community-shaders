@@ -6,8 +6,7 @@ values' sampling job, WriterPublish's indexing, the coordinator's plans) reads r
 object, the worst a reader can then see is a missing or old record, which is counted, never a crash.
 
 The rule exists because guards cannot make a read of an unowned pointer safe. A held geometry's parent, fade node, property,
-material or skin can be freed by the engine at any time outside its own writers. The crash that started this work followed a
-kept scabbard's parent chain to a freed fade node.
+material or skin can be freed by the engine at any time outside its own writers.
 
 ## Where values come from
 
@@ -33,7 +32,7 @@ kept scabbard's parent chain to a freed fade node.
 
 ## When a record is missing
 
-The reader asks `ScenePublish` (`PlacementOf`, `ShadingOf`, `BoundOf`, `PaletteOf`, ...). The answer is `Known`, `OutOfWorld`
+The reader asks `ScenePublish` (`PlacementOf`, `ShadingOf`, `BoundOf`). The answer is `Known`, `OutOfWorld`
 (the object left the world: its row keeps its values and draws nothing) or `Unknown`. On `Unknown` the row keeps its last
 value, or a new row is not drawn until its record arrives, and the reader calls `Engine::LiveReads::NoteMiss` with its
 `Miss` kind. The run's exit line reports `mirror misses` by kind with examples.
@@ -47,7 +46,7 @@ the scene path: a miss is a write hook coverage gap.
    in `src/families/Calls.cpp`, `tests/abi_layout.cpp`, the CHANGELOG, an `SWF_ABI_MINOR` bump and a new version in `cmake/SWFVersion.cmake`), not a CS-local detour.
 2. Subscribe to it, compare the value before and after, and on a change write the record and name the rows that read it.
 3. Read the record downstream. Handle `OutOfWorld`, and count `Unknown` with a `Miss` kind.
-4. Play a few places in native Vulkan with `CS_DCLF_MIRROR_STRICT=1`: outdoors, a town and an interior.
+4. Play a few places with `CS_DCLF_MIRROR_STRICT=1`: outdoors, a town and an interior.
 
 ## Writes between a load and its attach
 

@@ -52,10 +52,8 @@ holds, the end queues the release behind that job, and the row keeps counting th
    must run while no world is open registers with `Holders::AddOutOfWorldDrain(side, fn)`.
 7. A `Process` row states its limit: `limit` in words, and `maxItems` when the limit is a count.
 8. A holder never waits to be an object's last holder (a reference count of 1) before it lets go. Others wait for that
-   too, and two such holders keep each other alive for good. Seen with the engine's model database, whose release
-   queue frees a model only when its count is 1 (the check is AE 75775, run from AE 13261 under `Main::Update`'s
-   housekeeping and `TES::PurgeBufferedCells`), with HDT-SMP, which drops a skeleton's physics when it holds the last
-   reference, and with Landscape Seams Fix, which lets go of a land quad at a count of 1. Let go at an event instead:
+   too, and two such holders keep each other alive for good. The engine's model database frees a model only when its
+   count is 1. Some plugins (HDT-SMP, Landscape Seams Fix) wait in the same way. Let go at an event instead:
    the scene tree lets go of an object when it leaves the world and keeps only its key and the owner it had.
 
 ## The release lanes
@@ -102,7 +100,7 @@ A submodule exposes statistics getters only; its rows are adapters in CS (`Rende
 These run in every build. Each line below is an error.
 
 - **Settle check.** After `End(World)`, once all three sides ran their ends, the table is counted every 30
-  main-thread ticks. When every `World` row reads zero: `[HOLDERS] world 7 released in 36 frames`. After 600 render
+  main-thread ticks. When every `World` row reads zero: `[HOLDERS] world <n> released in <n> frames`. After 600 render
   frames, one error per row still holding: `[HOLDERS] held past world end: <row> ...`.
 - **Record check.** At the same count, the scene lane compares the mirror's geometry records with the record pins
   (`Coordinator::recordPins`): `[HOLDERS] record mismatch: N pins without a record, M records without a pin`.
@@ -119,7 +117,6 @@ holds, plus the scope epochs. Each side counts its own rows at its safe point.
 
 ## Rows that are not bounded
 
-- `Hooks.ShaderBytecode`: a copy of every engine shader's bytecode, keyed by the shader's address. Filled on the
-  D3D11 path only.
+- `Hooks.ShaderBytecode`: a copy of every engine shader's bytecode, keyed by the shader's address. Filled only with shader dumping on.
 - The draw pipeline families' replaced payloads (`DrawPipelines` `retired`): kept for the process because
   recordings bind pipelines by handle. They grow only when shaders are hot-reloaded.

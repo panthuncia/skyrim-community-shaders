@@ -4,8 +4,8 @@ The rules every change to the render engine follows, on one page: which thread r
 and which helper to use. Read it before writing code that runs in a frame. The linked pages hold the reasons and the details.
 
 Community Shaders draws the game itself through [OpenRenderGraph](https://github.com/panthuncia/OpenRenderGraph) (ORG). The default
-mode is **native Vulkan**: no DXVK, no D3D11 device, and a render thread of its own. Native D3D12 runs the same code. There is
-no other renderer. Write GPU work for the graph only.
+API is Vulkan, and D3D12 runs the same code. The game has no D3D11 device, and rendering has a thread of its own. Write GPU work for the
+graph only.
 
 ## The threads
 
@@ -20,7 +20,7 @@ no other renderer. Write GPU work for the graph only.
 
 Notes:
 
-- **The simulation lane may be missing.** Some game versions, and plugins that hook `Main::Update`, keep it off. Native must work
+- **The simulation lane may be missing.** Some game versions, and plugins that hook `Main::Update`, keep it off. Rendering must work
   without it, so never make correctness depend on it.
 - **The render owner can change.** Menus that pause, loading screens and movies render on the thread that produces them while the render
   thread is parked. Code that needs "the thread that renders now" asks `FrameAnchors::IsRenderOwner()`.
@@ -54,7 +54,7 @@ Notes:
 6. **Read engine memory only in the hook that sees it written, or in a snapshot capture.** Everything downstream reads CS's records.
    Don't walk the scene each frame to look for changes. See [engine-mirror.md](./engine-mirror.md). The hidden bits have
    [an exception](#the-one-exception-to-rule-6). Don't add another.
-7. **Write engine state only through `GameThread::Write`.** In native mode the menu runs on the render thread, so a settings callback must not
+7. **Write engine state only through `GameThread::Write`.** The menu runs on the render thread, so a settings callback must not
    write engine state directly.
 8. **An engine writer that CS replays or replaces reports through the same Scene Writer Framework (SWF) hook family**
    (`NotifyWritten`, `Write`). A private side channel would miss other mods' writes.
@@ -77,7 +77,7 @@ in every game update, and goes round the attached world that way. It is a poll, 
 - **No hook can see the store.** The engine's own stores to the bit are patched. But a plugin that calls CommonLib's `SetAppCulled` has the store
   compiled into its own code, so there is no function to hook and no engine instruction to patch.
 - **Asking the authors isn't enough.** They can report their stores
-  ([external-mod-requirements.md](./external-mod-requirements.md#reporting-writes-through-swf)), and should. Many plugins make such stores, some are no
+  ([mod-compatibility.md](./mod-compatibility.md#reporting-writes-through-swf)), and should. Many plugins make such stores, some are no
   longer updated, and each would have to be found first.
 - **A wrong bit is easy to see and stays.** An object that a mod shows is missing, or one that it hides stands there, until something else captures it
   again.
@@ -85,7 +85,7 @@ in every game update, and goes round the attached world that way. It is a poll, 
   It has a fixed limit per update. It holds no engine object and follows no address from an earlier update: it goes down from the root again and compares.
 - **Nothing is drawn from it.** The scene lane compares what was read with the mirror. Only a bit that differs goes on, as an ordinary hidden event.
 
-It does not run where the engine used to draw. That looks like a quiet moment and isn't one: the actor animation job of the same update usually still runs
+It does not run where the engine would draw. That looks like a quiet moment and isn't one: the actor animation job of the same update usually still runs
 then, and attaches armour and weapons to the graph without asking whether another thread walks it.
 
 **What the exception does not allow:**
@@ -120,7 +120,7 @@ then, and attaches armour and weapons to the graph without asking whether anothe
 
 ### Failing
 
-21. **In a graph mode a setup or shader failure is fatal**, with the port's name in the message. There is no D3D11 path to fall back to. A
+21. **A setup or shader failure is fatal**, with the port's name in the message. Nothing else would draw the work. A
     feature the user switched off is not a failure: it records nothing.
 22. **No new switch that brings back an old path.** The default is the best implementation, and the old one is deleted. A switch that only counts or logs is fine.
 23. **No exception handling that hides a crash, and no bounds check that hides a bad index.** Fix the producer.
@@ -181,7 +181,7 @@ The rules are in [shader-rules.md](./shader-rules.md). These cause the most trou
 | Raw reads of engine memory | `python tools/check-engine-reads.py` (`--list <file>` shows them) |
 | Menu text and debug sections | `python tools/check-hardcoded-ui-strings.py --check`, `python tools/check-debug-sections.py` |
 | Translations | `python tools/extract-i18n.py --write`, then `python tools/sort-i18n.py --write --prune-extra` |
-| It works in game | Start it in the native Vulkan mode, at a save near your change |
+| It works in game | Start it on Vulkan, at a save near your change |
 
 Some checkers already report errors on this branch. Run them before and after your change: it must add none.
 
