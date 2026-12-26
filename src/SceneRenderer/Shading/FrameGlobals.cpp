@@ -39,8 +39,6 @@ namespace SceneRenderer
 		using Engine::Global;
 
 		// Address Library ids. The readers' notes name each.
-		constexpr Engine::Offset kTechniqueByte12{ { 390937 }, { 513196 } };
-		constexpr Engine::Offset kTechniqueByte7{ { 391632 }, { 513692 } };
 		constexpr Engine::Offset kShadowGlobal{ { 391108 }, { 513334 } };
 		constexpr std::size_t kAccumulatorDeferredShadow = 0x178;
 		constexpr Engine::Offset kLodRadiusBase{ { 390882 }, { 513158 } };
@@ -326,8 +324,6 @@ namespace SceneRenderer
 		g->envmapEnd = iniEnvmapEnd.Get();
 		g->refractionStart = iniRefractionStart.Get();
 		g->refractionEnd = iniRefractionEnd.Get();
-		g->techniqueByte12 = Global<std::uint8_t>(kTechniqueByte12);
-		g->techniqueByte7 = Global<std::uint8_t>(kTechniqueByte7);
 		g->shadowGlobal = Global<std::uint8_t>(kShadowGlobal);
 		if (const auto* accumulator = Global<std::uint8_t*>(Engine::Address::kMainAccumulator)) {
 			g->accumulator = true;

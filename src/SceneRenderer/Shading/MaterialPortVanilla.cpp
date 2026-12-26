@@ -251,19 +251,6 @@ namespace SceneRenderer::MaterialPort
 			a_out.heightSlot = a_out.heightChannel = 0;
 		}
 
-		/** @brief The +0x94 the draw has, after SetupTechnique's remap (1414db810). Idempotent, so an already remapped descriptor passes unchanged. */
-		std::uint32_t RemapDescriptor(std::uint32_t a_passDescriptor, const VanillaFrame& a_frame)
-		{
-			std::uint32_t d = a_passDescriptor;
-			if ((d & 0x3f000000u) == 0x12000000u) {
-				if (!a_frame.techniqueByte12)
-					d = (d & 0xc9ffffffu) | 0x9000000u;
-			} else if ((d & 0x3f000000u) == 0x7000000u && !a_frame.techniqueByte7) {
-				d &= 0xc0ffffffu;
-			}
-			return d;
-		}
-
 		/** @brief Techniques 8 (MTLand) and 0x13 (MTLandLODBlend). False when the engine would read past the layer arrays. */
 		bool EvaluateLandscape(Port& p, std::uint32_t d, const VanillaFrame& a_frame)
 		{
@@ -433,7 +420,6 @@ namespace SceneRenderer::MaterialPort
 				if (d & kModelSpaceNormals) {
 					// The specular map in t2, filter mode 3.
 					p.Bind(2, kSpecularBackLighting);
-					p.Bind(2, kSpecularBackLighting);
 					p.SetFilter(2, 3);
 				}
 			}
@@ -527,6 +513,15 @@ namespace SceneRenderer::MaterialPort
 			std::memcpy(&frame.ibl[1], shader + (*reinterpret_cast<const std::uint8_t*>(shader + 0xf0) ? 0xd0 : 0xe0), sizeof(float) * 3);
 		}
 
+		if (const auto* graphicsState = CS_ENGINE_READ(GraphicsState, CapturePoint, globals::game::graphicsState)) {
+			const auto& state = graphicsState->GetRuntimeData();
+			frame.defaultBlack = state.defaultTextureBlack.get();
+			frame.defaultWhite = state.defaultTextureWhite.get();
+			frame.defaultNormalMap = state.defaultTextureNormalMap.get();
+			frame.defaultBlackView = ViewOf(frame.defaultBlack);
+			frame.defaultWhiteView = ViewOf(frame.defaultWhite);
+			frame.defaultNormalMapView = ViewOf(frame.defaultNormalMap);
+		}
 		frame.envMaskDefaultView = ViewOf(*reinterpret_cast<const void* const*>(raw(kEnvMaskDefault)));
 		const auto& shaderState = RE::BSShaderManager::State::GetSingleton();
 		frame.worldMapOverlayViews = { ViewOf(shaderState.worldMapOverlayNormal.get()), ViewOf(shaderState.worldMapOverlayNormalSnow.get()) };
@@ -581,7 +576,7 @@ namespace SceneRenderer::MaterialPort
 
 		ResetRecord(a_out);
 
-		const std::uint32_t d = RemapDescriptor(a_passDescriptor, a_frame);
+		const std::uint32_t d = TechniqueDescriptor(a_passDescriptor, a_frame);
 		Port p(a_snapshot, *c, a_frame, a_out);
 		bool bindBase = true;  // t0/t1 at the end for every technique but MTLand
 		if (!EvaluateTechnique(p, d, a_frame, bindBase))

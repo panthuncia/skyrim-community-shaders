@@ -9,7 +9,6 @@
 #include <winrt/base.h>
 
 #include "SceneRenderer/Extensions/Materials.h"
-#include "SceneRenderer/Shading/MaterialHookFrame.h"
 #include "SceneRenderer/Shading/MaterialPortVanilla.h"
 
 namespace SceneRenderer::MaterialPort
@@ -21,8 +20,8 @@ namespace SceneRenderer::MaterialPort
 	 */
 	struct FrameComponentsWitness
 	{
-		// 13 vanilla words, 5 hook words, the contributors' active bits and their witness words.
-		std::array<std::uint32_t, 19 + Extensions::kMaterialContributorWitnessWords> words{};
+		// 13 vanilla words, the contributors' active bits and their witness words.
+		std::array<std::uint32_t, 14 + Extensions::kMaterialContributorWitnessWords> words{};
 		bool operator==(const FrameComponentsWitness&) const = default;
 	};
 
@@ -40,12 +39,11 @@ namespace SceneRenderer::MaterialPort
 	struct MaterialFrame
 	{
 		VanillaFrame vanilla;
-		HookFrame hook;
 		Extensions::MaterialContributorSamples contributors;
 		FrameComponentsWitness components;
 		std::shared_ptr<const FrameViewHold> held;  // the references on the views above
 	};
 
 	/** @brief Pure. a_frame's witness. */
-	FrameComponentsWitness WitnessOf(const VanillaFrame& a_vanilla, const HookFrame& a_hook, const Extensions::MaterialContributorSamples& a_contributors);
+	FrameComponentsWitness WitnessOf(const VanillaFrame& a_vanilla, const Extensions::MaterialContributorSamples& a_contributors);
 }

@@ -2,8 +2,8 @@
 
 #include "Features/DrawcallLimitFix/Integrations/TruePBR/TruePBRIntegration.h"
 #include "SceneRenderer/Extensions/Materials.h"
-#include "SceneRenderer/Shading/MaterialHookFrame.h"
 #include "SceneRenderer/Shading/MaterialPort.h"
+#include "SceneRenderer/Shading/MaterialPortVanilla.h"
 
 #include <algorithm>
 #include <cmath>
@@ -115,17 +115,6 @@ namespace DCLF::Integrations::TruePBR
 		constexpr std::uint16_t Float(std::uint16_t a_base, std::uint32_t a_index) { return Element(a_base, a_index, sizeof(float)); }
 		constexpr std::uint16_t GlintOf(std::uint16_t a_base, std::uint32_t a_index) { return Element(a_base, a_index, sizeof(GlintParameters)); }
 
-		/** @brief SetupTechniqueDescriptor from the frame's bytes. Idempotent, so a held descriptor passes unchanged. */
-		std::uint32_t HeldDescriptor(std::uint32_t a_pass, const MaterialPort::HookFrame& a_frame)
-		{
-			const std::uint32_t technique = a_pass & 0x3f000000u;
-			if (technique == 0x12000000u && !a_frame.techniqueByte12)
-				return (a_pass & 0xc9ffffffu) | 0x9000000u;
-			if (technique == 0x7000000u && !a_frame.techniqueByte7)
-				return a_pass & 0xc0ffffffu;
-			return a_pass;
-		}
-
 		Technique TechniqueOf(std::uint32_t a_held) { return static_cast<Technique>((a_held >> 24) & 0x3f); }
 
 		/** @brief RendererShadowState's Set* calls, in the record's terms. */
@@ -175,7 +164,7 @@ namespace DCLF::Integrations::TruePBR
 		}
 
 		// The textures and constants of MTLand and MTLandLODBlend.
-		void Landscape(const Evaluation& a_snapshot, const MaterialPort::HookFrame& a_frame, Writer& a_write)
+		void Landscape(const Evaluation& a_snapshot, const MaterialPort::VanillaFrame& a_frame, Writer& a_write)
 		{
 			const auto& ps = ShaderConstants::LightingPS::Get();
 			// Every tile's slots, with defaults for missing textures. The black displacement and white RMAOS layers go to t80-t91 as views only, sampled through s0.
@@ -220,7 +209,7 @@ namespace DCLF::Integrations::TruePBR
 		}
 
 		// The textures and constants of None and TreeAnim, with the textures checked present.
-		void Object(const Evaluation& a_snapshot, std::uint32_t a_lightingFlags, const MaterialPort::HookFrame& a_frame, Writer& a_write)
+		void Object(const Evaluation& a_snapshot, std::uint32_t a_lightingFlags, const MaterialPort::VanillaFrame& a_frame, Writer& a_write)
 		{
 			const auto& ps = ShaderConstants::LightingPS::Get();
 			const auto clampMode = static_cast<std::uint32_t>(a_snapshot.At<std::int32_t>(kClampMode));
@@ -342,7 +331,7 @@ namespace DCLF::Integrations::TruePBR
 
 	bool PBRTakesPass(const Evaluation& a_evaluation)
 	{
-		const std::uint32_t held = HeldDescriptor(a_evaluation.Pass(), a_evaluation.hook);
+		const std::uint32_t held = MaterialPort::TechniqueDescriptor(a_evaluation.Pass(), a_evaluation.vanilla);
 		const auto technique = TechniqueOf(held);
 		return technique != Technique::LODLand && technique != Technique::LODLandNoise && (held & ShaderFlagBit(ShaderFlag::TruePbr)) != 0;
 	}
@@ -350,8 +339,8 @@ namespace DCLF::Integrations::TruePBR
 	Api::MaterialOutcome EvaluatePBR(Evaluation& a_evaluation)
 	{
 		// Only called for a pass PBRTakesPass took, while TruePBR is loaded.
-		const auto& frame = a_evaluation.hook;
-		const std::uint32_t held = HeldDescriptor(a_evaluation.Pass(), frame);
+		const auto& frame = a_evaluation.vanilla;
+		const std::uint32_t held = MaterialPort::TechniqueDescriptor(a_evaluation.Pass(), frame);
 		const std::uint32_t lightingFlags = held & 0xffffffu;
 		const auto technique = TechniqueOf(held);
 
@@ -388,8 +377,8 @@ namespace DCLF::Integrations::TruePBR
 			if (frame.characterLightTarget >= 0)
 				write.Texture(kCharacterLightSlot, MaterialPort::RenderTargetView(frame, frame.characterLightTarget), kClamp);
 			std::array<float, 4> params{};
-			if (frame.characterLightEnabled)
-				params = frame.characterLightParams;
+			if (frame.fullBright)
+				params = frame.characterLight;
 			write.PS(ShaderConstants::LightingPS::Get().CharacterLightParams, params.data(), 4);
 		}
 		return Api::MaterialOutcome::Made;

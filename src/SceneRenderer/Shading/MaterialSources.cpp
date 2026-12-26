@@ -184,14 +184,7 @@ namespace SceneRenderer::MaterialSources
 
 	ID3D11ShaderResourceView* FrameCharacterLightView(const MaterialPort::MaterialFrame& a_frame)
 	{
-		// What SetupMaterial binds at t11, from the frame's sample with no engine read: vanilla's render target, or TruePBR's texture.
-		const auto& vanilla = a_frame.vanilla;
-		if (vanilla.characterLightTarget >= 0 && static_cast<std::uint32_t>(vanilla.characterLightTarget) < MaterialPort::VanillaRenderTargets())
-			if (auto* view = vanilla.renderTargetViews[static_cast<std::size_t>(vanilla.characterLightTarget)])
-				return view;
-		const auto& hook = a_frame.hook;
-		if (hook.characterLightTarget >= 0 && static_cast<std::uint32_t>(hook.characterLightTarget) < MaterialPort::kHookRenderTargets)
-			return hook.renderTargetViews[static_cast<std::size_t>(hook.characterLightTarget)];
-		return nullptr;
+		// What SetupMaterial binds at t11, from the frame's sample with no engine read.
+		return MaterialPort::RenderTargetView(a_frame.vanilla, a_frame.vanilla.characterLightTarget);
 	}
 }
