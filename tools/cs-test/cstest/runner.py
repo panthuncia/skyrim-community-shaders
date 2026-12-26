@@ -20,6 +20,8 @@ from .stage import load_manifest
 # SSE Display Tweaks reads this file after its own ini; game.uncapped writes it into the slot for one run.
 DISPLAY_TWEAKS_FILE = "SSEDisplayTweaks_custom.ini"
 DISPLAY_TWEAKS_UNCAPPED = "[Render]\nEnableVSync=false\nEnableTearing=true\nFramerateLimit=0\n"
+START_ON_SAVE_FILE = "po3_StartOnSave.ini"
+START_ON_SAVE_SKIP_KEYS = ("Skip AutoLoad Hotkey", "iSkipAutoLoadHotkey")   # the setting's name now, and in older versions
 SETTINGS_USER = Path("SKSE/Plugins/CommunityShaders/SettingsUser.json")
 LAB_SHADER_STORE_MB = 16384
 STEAM_EXE = "steam.exe"
@@ -287,6 +289,19 @@ def write_saved_settings(slot, saved, log=print):
     log(f"Saved settings: {', '.join(saved)} written into slot {slot.number}'s {SETTINGS_USER.name} for this run")
 
 
+def ignore_skip_key(slot, log=print):
+    """Turns off Start On Save's "skip the autoload" key in the slot. The plugin reads the key (Shift) from the whole desktop as
+    the game starts, so someone typing in another window would leave a run at the main menu."""
+    path = slot.data / "SKSE" / "Plugins" / START_ON_SAVE_FILE
+    if not path.exists():
+        return
+    lines = path.read_text(encoding="utf-8-sig").splitlines()
+    lines = [f"{line.split('=')[0].strip()} = 0" if line.split("=")[0].strip() in START_ON_SAVE_SKIP_KEYS else line for line in lines]
+    path.unlink()   # a link to the mod's own file, which stays as it is
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    log("Start On Save: its skip key is off for this run")
+
+
 def copy_data_files(slot, name, log=print):
     """game.data_files: tools/cs-test/data/<name> copied into the slot's Data for this run. The next run's slot build deletes them."""
     source = extras.data_folder(name)
@@ -393,6 +408,7 @@ def prepare_slot(paths, lab, slot, stage, stage_mod, contract, harness, command,
         tweaks.unlink(missing_ok=True)
         tweaks.write_text(DISPLAY_TWEAKS_UNCAPPED, encoding="utf-8")
         log("Uncapped: SSE Display Tweaks' vsync and limiter off for this run")
+    ignore_skip_key(slot, log)
     for name in harness.get("data_files", []):
         copy_data_files(slot, name, log)
     # The shader store's size limit: a stage's cache holds every graph mode's shaders, more than the default 4 GB. A config's

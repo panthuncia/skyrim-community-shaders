@@ -151,6 +151,8 @@ SKSE_FILES = [
     # Crash Logger's report, and the lab helper's log.
     (re.compile(r"^crash-[\d-]+\.log$"), "copy"),
     (re.compile(r"^CSTestLab\.log$"), "copy"),
+    # Whether the autoload mod asked for the save: a run that never loads needs it.
+    (re.compile(r"^po3_StartOnSave\.log$"), "copy"),
     (re.compile(r"^CSTestLab-cursor\.jsonl$"), "copy"),
 ]
 BOUNDED_LOGS = [re.compile(r"^CommunityShaders\.log$"), re.compile(r"^SkyrimSE_[a-z0-9]+\.log$")]

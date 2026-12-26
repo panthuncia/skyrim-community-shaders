@@ -1,5 +1,6 @@
 """run() end to end against a fake game in a temp lab: no MO2, no game, temp folders only."""
 
+from types import SimpleNamespace
 import json
 import struct
 import zlib
@@ -512,3 +513,15 @@ def test_a_first_session_that_does_not_end_is_not_a_run(fake, two_games):
 def test_first_takes_known_keys_only(fake):
     for bad in ("first.when=1", "first.kill_at_log=1", "first.env={NOT_A_SWITCH=1}"):
         assert runner.run(fake, "native-vulkan+quick", [bad], stage="p35", log=lambda *_: None)["outcome"] == "config-error"
+
+
+def test_start_on_save_ignores_the_desktops_keys(tmp_path):
+    # The slot's file is a hard link to the mod's: only the slot's copy changes.
+    mod = tmp_path / "mod.ini"
+    mod.write_text("[Settings]\nSave Type = 0\nSkip AutoLoad Hotkey = 16\n", encoding="utf-8-sig")
+    plugins = tmp_path / "Data" / "SKSE" / "Plugins"
+    plugins.mkdir(parents=True)
+    (plugins / runner.START_ON_SAVE_FILE).hardlink_to(mod)
+    runner.ignore_skip_key(SimpleNamespace(data=tmp_path / "Data"), log=lambda *_: None)
+    assert (plugins / runner.START_ON_SAVE_FILE).read_text(encoding="utf-8") == "[Settings]\nSave Type = 0\nSkip AutoLoad Hotkey = 0\n"
+    assert "Hotkey = 16" in mod.read_text(encoding="utf-8-sig")
