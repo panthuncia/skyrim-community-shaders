@@ -13,7 +13,6 @@
 #include "RenderGraph/PublishedResources.h"
 #include "RenderGraph/Relocation/Holders.h"
 #include "RenderGraph/RenderGraphRuntime.h"
-#include "RenderGraph/UndeclaredAccess.h"
 #include "SceneRenderer/Extensions/Registry.h"
 #include "SceneRenderer/Render/Internal.h"
 #include "Snapshot/EngineReads.h"
@@ -62,7 +61,6 @@ namespace SceneRenderer::Extensions
 			return false;
 		const auto& buffers = registered[a_buffers];
 		// Only checks the indices exist. The colour passes that read them declare their ids.
-		RenderGraph::UndeclaredAccess::DeclaredIndexScope declared;
 		return buffers.indices(a_out.first(buffers.count));
 	}
 
@@ -144,7 +142,6 @@ namespace SceneRenderer::Extensions
 				Kept kept;
 				if (a_declared && a_declared->Has(a_id)) {
 					kept.Follow(PublishedResources::VersionedSlotOf(a_id));
-					RenderGraph::UndeclaredAccess::DeclaredIndexScope declaredIndex;
 					if (PublishedResources::ShaderResourceIndex(a_id, kept.answer.index))
 						kept.answer.read = a_id;
 				}
@@ -160,11 +157,8 @@ namespace SceneRenderer::Extensions
 					return found->second.answer.read.empty() ? std::nullopt : std::optional(found->second.answer.index);
 				Kept kept;
 				kept.Follow(PublishedResources::VersionedSlotOf(a_id));
-				{
-					RenderGraph::UndeclaredAccess::DeclaredIndexScope declaredIndex;
-					if (PublishedResources::ShaderResourceIndex(a_id, kept.answer.index))
-						kept.answer.read = a_id;
-				}
+				if (PublishedResources::ShaderResourceIndex(a_id, kept.answer.index))
+					kept.answer.read = a_id;
 				published.insert_or_assign(std::string(a_id), kept);
 				return kept.answer.read.empty() ? std::nullopt : std::optional(kept.answer.index);
 			}
@@ -182,7 +176,6 @@ namespace SceneRenderer::Extensions
 						continue;
 					kept.Follow(PublishedResources::VersionedSlotOf(id));
 					// The graph orders the declared read. Only its index comes from the build.
-					RenderGraph::UndeclaredAccess::DeclaredIndexScope declaredIndex;
 					if (PublishedResources::IsExportOf(a_view, id) && PublishedResources::ShaderResourceIndex(id, kept.answer.index)) {
 						kept.answer.read = id;
 						break;
@@ -340,7 +333,6 @@ namespace SceneRenderer::Extensions
 		// The index of the view just declared, which the commit latches. A versioned slot's index follows its versions, which change
 		// only with a frame revision that records its readers against the new one, so the build's index is no
 		// reference for it. ORG checks those readers' version currency instead.
-		RenderGraph::UndeclaredAccess::DeclaredIndexScope declared;
 		// The head before the index, so a move between the two counts as after the latch.
 		entry.latched->journalAt.store(RenderGraph::Relocation::InPlaceHead(), std::memory_order_relaxed);
 		std::uint32_t latched = UINT32_MAX;

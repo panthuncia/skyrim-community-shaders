@@ -28,7 +28,6 @@
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/Frame/FrameDriver.h"
 #include "RenderGraph/PublishedResources.h"
-#include "RenderGraph/UndeclaredAccess.h"
 
 #include <OpenRenderGraph/Host/HostAccess.h>
 #include <OpenRenderGraph/Host/HostOptions.h>
@@ -460,11 +459,7 @@ namespace SceneRenderer
 		for (std::size_t b = 0; b < graphBuffers.size() && !depthOnly; ++b) {
 			if (!((epochResources->graphBuffers >> b) & 1))
 				continue;
-			bool indexed = false;
-			{
-				RenderGraph::UndeclaredAccess::DeclaredIndexScope declaredIndices;
-				indexed = graphBuffers[b].indices(std::span(a_frameTextures).subspan(graphBuffers[b].firstRegister, graphBuffers[b].count));
-			}
+			const bool indexed = graphBuffers[b].indices(std::span(a_frameTextures).subspan(graphBuffers[b].firstRegister, graphBuffers[b].count));
 			// The producer left the graph since the epoch was built. Its registers read null until the next setup.
 			for (std::uint32_t r = 0; !indexed && r < graphBuffers[b].count; ++r) {
 				const std::uint32_t t = graphBuffers[b].firstRegister + r;

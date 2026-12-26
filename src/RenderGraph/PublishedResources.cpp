@@ -9,7 +9,6 @@
 #include "RenderGraph/GraphResources.h"
 #include "RenderGraph/HostHooks.h"
 #include "RenderGraph/RenderGraphRuntime.h"
-#include "RenderGraph/UndeclaredAccess.h"
 
 #include <ORGModuleServices/Host/PublishedGraphResources.h>
 
@@ -35,10 +34,6 @@ namespace PublishedResources
 				org::services::host::PublishedGraphResources::Desc desc;
 				desc.hooks = RenderGraph::MakeHostHooks();
 				desc.extensionId = "cs.org.published-resources";
-				desc.onIndexRead = [](std::string_view a_id, const std::source_location& a_where) {
-					if (RenderGraph::UndeclaredAccess::On())
-						RenderGraph::UndeclaredAccess::NotePublished(a_id, a_where);
-				};
 				return desc;
 			}());
 			return s_core;
