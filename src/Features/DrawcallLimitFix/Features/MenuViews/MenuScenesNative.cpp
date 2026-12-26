@@ -1000,6 +1000,15 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		}
 	}
 
+	bool FadedAway(const RE::NiAVObject& a_object)
+	{
+		if (a_object.GetFadeAmount() != 0.0f)
+			return false;
+		const auto* fade = const_cast<RE::NiAVObject&>(a_object).AsFadeNode();
+		constexpr std::uint8_t kTypeBits = 0xF, kIgnoresAmount = 6;
+		return fade && (fade->GetRuntimeData().unk153 & kTypeBits) != kIgnoresAmount;
+	}
+
 	MembraneFacts FactsOf(const RE::BSGeometry& a_geometry)
 	{
 		MembraneFacts f;
@@ -1013,6 +1022,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			f.flags = property->flags.underlying();
 			f.data = property->effectData.get();
 			f.material = property->material != nullptr;
+			f.materialAlpha = LightingAlphaOf(*property);
 			auto* fadeNode = SceneRenderer::Engine::Lifetime::FadeNodeOf(a_geometry, property);
 			f.fadeBound = fadeNode ? &fadeNode->worldBound : nullptr;
 			if (const auto* material = static_cast<const RE::BSLightingShaderMaterialBase*>(property->material)) {
@@ -1058,7 +1068,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		namespace EF = Effects::EffectFlag;
 		// Property flag bit 17 (kEyeReflect) adds none.
 		const std::uint64_t flags = a_facts.flags;
-		if (!a_facts.lighting || !a_facts.data || (flags & (1ull << 17)))
+		if (!a_facts.lighting || !a_facts.data || (flags & (1ull << 17)) || a_facts.materialAlpha == 0.0f)
 			return 0;
 		const auto& data = *a_facts.data;
 		std::uint32_t d = EF::Membrane | EF::Texture | EF::TexCoord;
@@ -2128,7 +2138,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		void Walk(RE::NiAVObject* a_object, const RE::NiCamera& a_camera, const ShadowCameras::Planes& a_planes, std::int32_t a_group, std::vector<Visible>& a_out,
 			std::vector<const RE::NiNode*>& a_groups)
 		{
-			if (!a_object || a_object->GetFlags().any(RE::NiAVObject::Flag::kHidden) || Family::Outside(a_object->worldBound, a_planes))
+			if (!a_object || a_object->GetFlags().any(RE::NiAVObject::Flag::kHidden) || FadedAway(*a_object) || Family::Outside(a_object->worldBound, a_planes))
 				return;
 			if (auto* geometry = a_object->AsGeometry()) {
 				a_out.push_back({ geometry, a_group });

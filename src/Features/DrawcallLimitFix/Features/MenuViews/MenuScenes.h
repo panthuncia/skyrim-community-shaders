@@ -726,6 +726,7 @@ namespace DCLF::Features::MenuViews::Scenes
 			std::uint64_t flags = 0;                       // the Lighting property's
 			bool lighting = false;                         // a Lighting property
 			bool material = false;                         // with a material
+			float materialAlpha = 1.0f;                    // the material's
 			const RE::NiBound* fadeBound = nullptr;        // the fade node's world bound, null without one
 			const RE::NiTexture* normalTexture = nullptr;  // the material's
 			const RE::NiTexture* diffuseTexture = nullptr;
@@ -745,12 +746,20 @@ namespace DCLF::Features::MenuViews::Scenes
 			RE::NiAlphaProperty::AlphaFunction Destination() const { return static_cast<RE::NiAlphaProperty::AlphaFunction>((alphaFlags >> 5) & 0xF); }
 		};
 
+		/**
+		 * @brief Whether a_object is a fade node whose fadeAmount is 0 (Actor::SetAlpha, a fade out that ended). BSFadeNode::OnVisible
+		 * (SE 0x14128fe30, AE 0x141479f50) doesn't go on to its children then, so nothing under it is drawn, a membrane included. Fade type 6
+		 * doesn't ask for the amount.
+		 */
+		bool FadedAway(const RE::NiAVObject& a_object);
+
 		/** @brief a_geometry's membrane facts, read now. */
 		MembraneFacts FactsOf(const RE::BSGeometry& a_geometry);
 
 		/**
 		 * @brief The membrane pass descriptor BSLightingShaderProperty::GetRenderPasses (AE 0x1414adfb0) adds for a Lighting property with
-		 * effect data (an enchantment glow), or 0 when it adds none.
+		 * effect data (an enchantment glow), or 0 when it adds none. It adds no pass at all with alpha 0. Any other alpha or fade leaves the
+		 * membrane as it is: its colour comes from the effect data alone (AE 0x1414ebbe0).
 		 */
 		std::uint32_t MembranePassOf(const MembraneFacts& a_facts);
 

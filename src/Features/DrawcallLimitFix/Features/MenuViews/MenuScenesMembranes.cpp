@@ -15,9 +15,11 @@
 #include "SceneRenderer/EngineAccess/Family/DrawHelpers.h"
 #include "SceneRenderer/EngineAccess/Walkers.h"
 #include "SceneRenderer/Extensions/MaterialPorts.h"
+#include "SceneRenderer/Extensions/RootStates.h"
 #include "SceneRenderer/Extensions/Views.h"
 #include "SceneRenderer/Gpu/FrameValues.h"
 #include "SceneRenderer/Handoff/ShadowViews.h"
+#include "SceneRenderer/Render/Direct/Cull.h"
 #include "SceneRenderer/Render/FrameDriver.h"
 #include "SceneRenderer/Render/IndirectDraws.h"
 #include "SceneRenderer/Render/Resources/GpuLayouts.h"
@@ -236,7 +238,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		};
 
 		/**
-		 * @brief Where a_geometry is shown, by its parents: not under a hidden one or an unselected switch child. The first-person skeleton
+		 * @brief Where a_geometry is shown, by its parents: not under a hidden one, one that faded away or an unselected switch child. The first-person skeleton
 		 * counts whatever its own hidden bit says: the game hides it between its passes, and its view's set tells whether it is drawn.
 		 */
 		Shown ShownIn(const RE::BSGeometry& a_geometry, const RE::NiAVObject* a_firstPerson)
@@ -244,6 +246,8 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			const RE::NiAVObject* child = nullptr;
 			std::uint32_t depth = 0;
 			for (const RE::NiAVObject* at = &a_geometry; at && depth < SceneRenderer::Engine::kMaxParentDepth; child = at, at = at->parent, ++depth) {  // lifetime-ok: the main thread, on a held shape: a detach clears the parent
+				if (FadedAway(*at))
+					return Shown::No;
 				if (at == a_firstPerson)
 					return Shown::FirstPerson;
 				if (at->GetFlags().any(RE::NiAVObject::Flag::kHidden))
@@ -327,6 +331,27 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		}
 
 		/**
+		 * @brief Whether the world's draws leave out a_slot's object because its fade node faded out: past its fade distance, or by its
+		 * fadeAmount. The engine's own currentFade can be old, so this asks the fade stage's newest answer. This render's may still be on
+		 * its way, and then a shell goes one render after its body.
+		 */
+		bool FadedOut(const SceneTables& a_tables, std::uint32_t a_slot)
+		{
+			const auto frame = Direct::LatestCullFrame();
+			const auto list = SceneRenderer::Extensions::RootListOf(a_tables);
+			const auto root = list.RootOf(a_slot);
+			// A root listed since then has no answer yet.
+			if (!frame || root >= list.rows.size() || root >= frame->rootWords.size() ||
+				(root < frame->rootGenerations.size() && frame->rootGenerations[root] != list.rows[root].generation))
+				return false;
+			const auto word = frame->rootWords[root];
+			if (word & Direct::kRootServiced)
+				return !(word & Direct::kRootDrawn);
+			// Out of view in that render: its fade is where it was left.
+			return root < frame->rootStates.size() && (word & Direct::kRootListed) && !(frame->rootStates[root].currentFade > 0.0f);
+		}
+
+		/**
 		 * @brief Points a_facts at the scene object of a_copy's geometry: the vertex stage reads the placement and palettes the scene's own
 		 * passes draw that object with in this render, so the glow passes its depth test. Both are the frame's blend of the last two poses
 		 * (Motion Interpolation), which its upload job may still be writing: only the slot is known here. A dynamic shape's positions are
@@ -337,7 +362,8 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			const auto& tables = Scene::FrameView::Get().GetTables();
 			const auto slot = ObjectSlotOf(tables, a_copy.geometry.get());
 			a_out.placements = FrameValues::Get().PlacementsIndex();
-			if (slot == ~0u || !a_out.placements)
+			// First person's own fade nodes are not the world camera's to fade.
+			if (slot == ~0u || !a_out.placements || (a_run.view != View::FirstPersonMembrane && FadedOut(tables, slot)))
 				return kNotDrawn;
 			a_out.slot = slot;
 			if (a_copy.skinned) {

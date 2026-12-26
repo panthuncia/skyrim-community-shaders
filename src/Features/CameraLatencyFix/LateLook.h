@@ -13,7 +13,8 @@
 * CS applies look input itself. At each update's early poll (UpdateChain), Apply turns the camera by the input tap's counts the poll
 * consumed, with fixed gains: the heading of the camera's target, its pitch, or third person's free rotation. It then clears the
 * game's look vector, so neither the movement agent, the camera states nor a camera mod applies the same input again. While the camera
-* does not follow look input (menus, scenes, other camera states), the game applies its look vector as it always did.
+* does not follow look input (menus, scenes, other camera states, a seat, a stagger, a package that walks the player), the game applies
+* its look vector as it always did.
 *
 * The game half captures a LookCamera block: whether CS drives the camera, the counts applied through, the gains, and the angles the
 * camera stands at by CS's reckoning (the target's heading and pitch, with free rotation). Each render turns the drawn camera to those
@@ -56,6 +57,7 @@ namespace CameraLatency::LateLook
 		kWhyUiTakesInput = 1u << 4,       // CS's UI swallows the game's input
 		kWhyConsoleOrDialogue = 1u << 5,  // the console or dialogue menu is open
 		kWhyNotApplied = 1u << 6,         // the update's Apply left look input to the game (the camera followed only from the capture on)
+		kWhyHeadingHeld = 1u << 7,        // the game does not turn the camera's target by look input now (LookTurnsHeading)
 		kWhyNoCamera = 1u << 8,           // no PlayerCamera, player, camera state or camera target
 		kWhyCameraState = 1u << 9,        // the camera state is neither first nor third person (nor mounted)
 		kWhyKillMove = 1u << 10,          // the player is in a kill move

@@ -562,6 +562,44 @@ namespace
 		scene.Publish(3);
 		Require(scene.Read()->lights.empty(), "the index doesn't have it");
 	}
+
+	void ALightWrittenWithNoHookIsFollowed()
+	{
+		g_case = "doubted lights";
+		Lights scene;
+		int light = 0, other = 0, node = 0;
+		int engine = 7;  // what the engine has for light
+		std::uint64_t order = 0;
+		std::size_t reads = 0;
+		const auto read = [&](const void* a_light) {
+			++reads;
+			scene.Take(LightRead<int>{ a_light, ++order, a_light == &light ? engine : 1 }, {});
+		};
+		const auto seal = [&] {
+			reads = 0;
+			const auto count = scene.ReadDoubted(read);
+			Require(count == reads, "each doubted light is read once");
+			return reads;
+		};
+		scene.Take(LightAdded{ &light, &node, 1 });
+		scene.Take(LightAdded{ &other, &node, 2 });
+		read(&light), read(&other);
+		Require(seal() == 0, "a light nobody doubts is not read");
+		engine = 8;
+		scene.Doubt(&light), scene.Doubt(&light);
+		(void)scene.TakeChanged();
+		Require(seal() == 1 && *scene.Find(&light) == 8 && scene.TakeChanged(), "a doubted light gets its value");
+		for (engine = 9; engine < 12; ++engine)
+			Require(seal() == 1 && *scene.Find(&light) == engine, "a light that goes on changing is followed");
+		--engine;
+		(void)scene.TakeChanged();
+		Require(seal() == 1 && seal() == 0 && !scene.TakeChanged(), "one that stays the same is left");
+		scene.Doubt(&light);
+		scene.Take(LightRemoved{ &light, 3 });
+		Require(seal() == 0 && !scene.Find(&light), "one that left is forgotten");
+		scene.Doubt(&light);
+		Require(seal() == 0, "a light that isn't here can't be doubted");
+	}
 }
 
 int main()
@@ -570,6 +608,7 @@ int main()
 	EachKeyHasOneFirstAndOneLast();
 	AKeyIsSetOnce();
 	ASweptLightLeaves();
+	ALightWrittenWithNoHookIsFollowed();
 	LightsEndWithWhatTheEngineHolds();
 	std::puts("HookStateTests: passed");
 	return 0;
