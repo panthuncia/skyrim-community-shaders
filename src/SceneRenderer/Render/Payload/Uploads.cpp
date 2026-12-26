@@ -602,8 +602,11 @@ namespace SceneRenderer
 		const auto& latchBlock = a_commit.latchBlock;
 		const auto& layout = a_commit.latchLayout;
 		const auto& plan = a_commit.shape.classPlan;
-		if (!plan || plan->classes.size() > layout.classes || plan->map.size() > kClassHeaderWords + layout.classMapWords)
-			return;  // never: the revision reserved its layout for its plan (RequireMainClasses)
+		if (!plan)
+			return;
+		if (plan->classes.size() > layout.classes || plan->map.size() > kClassHeaderWords + layout.classMapWords)
+			::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} state classes and {} map words past the culling latch's {} and {}", plan->classes.size(), plan->map.size(),
+														   layout.classes, kClassHeaderWords + layout.classMapWords));
 		auto& held = mainClassRegions.Of(a_latchRun, a_commit.shape.latch, a_commit.revisionShape, 0);
 		if (!Draws::LatchRegionsHeld::Hold(held, 0)) {
 			LatchWrite(latchBlock, "main class table", a_latchRun, layout.ClassTableOffset(), std::as_bytes(std::span(plan->table)));
