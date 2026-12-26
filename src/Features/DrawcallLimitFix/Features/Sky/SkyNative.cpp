@@ -150,15 +150,8 @@ namespace DCLF::Features::Sky::Native
 				const auto& world = *::RenderGraph::Engine::Native::WorldPass::Current();
 				Modes m;
 				m.depth = world.depthMode;
-				m.stencil = world.stencil;
-				m.fill = world.fill;
-				m.cull = world.cull;
-				m.depthBias = world.depthBias;
-				m.scissor = world.scissor;
-				m.blend = world.blend;
-				m.alphaToCoverage = world.alphaToCoverage;
-				m.write = world.write;
-				m.blendExtra = world.blendExtra;
+				m.cull = 1;
+				m.write = 1;
 				m.alphaTest = world.alphaTest;
 				return m;
 			}
@@ -346,7 +339,7 @@ namespace DCLF::Features::Sky::Native
 				viewport = Family::LatchViewport(0);
 				const auto& world = *::RenderGraph::Engine::Native::WorldPass::Current();
 				alphaRef = world.alphaRef;
-				stencilRef = world.stencilRef;
+				stencilRef = 255;
 				return true;
 			}
 

@@ -101,16 +101,9 @@ namespace DCLF::Features::Water::Native
 				const auto& world = *::RenderGraph::Engine::Native::WorldPass::Current();
 				Modes m;
 				m.depth = world.depthMode;
-				m.stencil = world.stencil;
-				m.stencilRef = world.stencilRef;
-				m.fill = world.fill;
-				m.cull = world.cull;
-				m.depthBias = world.depthBias;
-				m.scissor = world.scissor;
-				m.blend = world.blend;
-				m.alphaToCoverage = world.alphaToCoverage;
-				m.write = world.write;
-				m.blendExtra = world.blendExtra;
+				m.stencilRef = 255;
+				m.cull = 1;
+				m.write = 1;
 				return m;
 			}
 

@@ -36,9 +36,6 @@ namespace RenderGraph::Engine::Native::WorldPass
 			State s;
 			s.depth = kMainDepth;
 			s.depthMode = a_depthMode;
-			s.stencilRef = 255;
-			s.cull = 1;
-			s.write = 1;
 			return s;
 		}
 

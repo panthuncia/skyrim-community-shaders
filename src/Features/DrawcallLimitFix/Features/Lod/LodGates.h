@@ -84,5 +84,4 @@ namespace DCLF::Features::Lod::LodGates
 	};
 	Totals Take();
 	const char* FlushName(std::size_t a_index);
-	double TicksToMilliseconds(std::int64_t a_ticks);
 }
