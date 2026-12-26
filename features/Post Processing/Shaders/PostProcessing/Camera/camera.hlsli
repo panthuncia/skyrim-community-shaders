@@ -1,8 +1,7 @@
-// Dual-target (Common/OrgResources.hlsli), for camera.ps.hlsl and camera_finish.ps.hlsl. D3D11 (Camera::Draw) binds the
-// registers below and reads CameraCB (Camera::CameraCB) at b1, declared as before. Under ORG (ORG/ORGCamera.cpp) the
-// same fields are the LATCH entry CameraFrame, each copied into a static of the same name (ORG_GLOBAL_LATCH_BEGIN).
-// Film grain reads SharedData's frame count, so both passes list the shared constants, and this header comes before
-// any header that declares them.
+// For camera.ps.hlsl and camera_finish.ps.hlsl. The constants (Camera::CameraCB, filled by ORG/ORGCamera.cpp) are the
+// LATCH entry CameraFrame, each copied into a static of the same name (ORG_GLOBAL_LATCH_BEGIN). Film grain reads
+// SharedData's frame count, so both passes list the shared constants, and this header comes before any header that
+// declares them.
 #define ORG_SHARED_CONSTANTS
 #include "Common/OrgResources.hlsli"
 #include "PostProcessing/fullscreen.hlsli"

@@ -13,8 +13,7 @@ struct ShadowUpdateConstants
 	float2 ZRange;
 };
 
-// D3D11: t0, u0, b0. ORG: the two textures' handles, then the latch region of this dispatch
-// (Common/OrgResources.hlsli).
+// The two textures' handles, then the latch region of this dispatch (Common/OrgResources.hlsli).
 #define SHADOW_UPDATE_RESOURCES(X)                     \
 	X(SRV, Texture2D<float>, TexHeight, 0)             \
 	X(UAV, RWTexture2D<float2>, RWTexShadowHeights, 0) \

@@ -8,7 +8,7 @@ struct ColorCorrectionConstants
 	uint Pad;
 };
 
-// D3D11: u0 and b0. ORG: handles in the push block (Common/OrgResources.hlsli), the values a latch region.
+// Handles in the push block (Common/OrgResources.hlsli), the values a latch region.
 #define COLOR_CORRECTION_RESOURCES(X)             \
 	X(UAV, RWTexture2D<float4>, OutputTexture, 0) \
 	X(LATCH, ColorCorrectionConstants, ColorCorrection, 0)

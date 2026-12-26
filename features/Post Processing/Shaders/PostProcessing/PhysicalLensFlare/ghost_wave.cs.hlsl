@@ -1,5 +1,4 @@
-// Dual-target (Common/OrgResources.hlsli). On ORG the aperture and surface are a latch region, and each dispatch's stage
-// is a push constant.
+// The aperture and surface are a latch region, and each dispatch's stage is a push constant.
 #include "Common/OrgResources.hlsli"
 #define PHYSICAL_LENS_GHOST_WAVE_RESOURCES(X)         \
 	X(SRV, Texture2DArray<float4>, Field, 0)          \

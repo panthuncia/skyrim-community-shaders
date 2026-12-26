@@ -1,4 +1,3 @@
-// Dual-target (Common/OrgResources.hlsli).
 #include "Common/OrgResources.hlsli"
 #define PHYSICAL_LENS_RESOLVE_RESOURCES(X)             \
 	X(SRV, ByteAddressBuffer, AreaArguments, 0)        \

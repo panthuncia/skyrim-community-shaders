@@ -4,8 +4,8 @@
 // constant layout are vanilla's. Temporaries hold raw bits (uint4), as DXBC registers do; integer work goes
 // through asint/asuint and float work through asfloat. Checked against the vanilla shader on random inputs.
 
-// The ORG build (EnginePorts/ImageSpace, CS_ORG_IMAGESPACE): t0 to t2, s0 to s2 and u0 from the heap, and the constants
-// the engine uploaded for this dispatch (CS b0) from the engine-constants capture through the pass's latch.
+// The pass (EnginePorts/ImageSpace): t0 to t2, s0 to s2 and u0 from the heap, and the constants the engine uploaded for
+// this dispatch (CS b0) from the engine-constants capture through the pass's latch.
 #define ORG_SHARED_CONSTANTS
 #include "Common/OrgEngineConstants.hlsli"
 #include "Common/OrgResources.hlsli"

@@ -1,14 +1,13 @@
 // Scaleform GFx 3.3's fill vertex shaders (GRendererD3D1x, the exe's VS-A table), transcribed from the HLSL source the exe
-// embeds beside the bytecode. FXC builds each variant as the game's own: the
-// same signature and constants, and the same instructions as the embedded source compiled by FXC.
+// embeds beside the bytecode.
 //
-// VS_KIND, the D3D11 renderer's vertex shader index:
+// VS_KIND, the game renderer's vertex shader index:
 //   1 XY16i, one texgen (the solid, bitmap and line draws)   2 glyph: XY32f, TEXCOORD0, COLOR0 (DrawBitmaps)
 //   3 XY16iC32, one texgen                                  4 XY16iCF32, one texgen   5 XY16iCF32, two texgens
 // VS_3D: the 3D twin of the kind (the renderer's index + 6): mvp is the full float4x4.
 //
-// The ORG build (CS_ORG_BINDLESS) has no input layout or constant buffer: it reads the vertex and the constants from the
-// display's staging buffer (Scaleform/Fill.hlsli) and computes the same outputs.
+// There is no input layout or constant buffer: the shader reads the vertex and the constants from the display's staging
+// buffer (Scaleform/Fill.hlsli) and computes the same outputs.
 
 #ifndef VS_KIND
 #	define VS_KIND 1

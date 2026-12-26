@@ -1,4 +1,4 @@
-// Dual-target (Common/OrgResources.hlsli). The graph reads the parameters from a latch.
+// The pass reads the parameters from a latch.
 #include "Common/OrgResources.hlsli"
 
 #define LOCAL_NDF_FIELDS(M, A) \

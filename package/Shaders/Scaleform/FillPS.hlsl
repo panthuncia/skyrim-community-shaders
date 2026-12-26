@@ -1,8 +1,7 @@
 // Scaleform GFx 3.3's fill pixel shaders (GRendererD3D1x, the exe's PS-A table), transcribed from the HLSL source the exe
-// embeds beside the bytecode. FXC builds each variant as the game's own: the
-// same signature, constants and resources, and the same instructions as the embedded source compiled by FXC.
+// embeds beside the bytecode.
 //
-// PS_KIND, the D3D11 renderer's pixel shader index (its member +0x240 + 8 * index):
+// PS_KIND, the game renderer's pixel shader index (its member +0x240 + 8 * index):
 //    1 solid colour                     2 bitmap (cxform x texture)           3 bitmap, multiply
 //    4 glyph alpha (colour, texture a)  5 bitmap of DrawBitmaps (cxform x tex) 6 the same, multiply
 //    7 YUV video                        8 YUV, multiply                       9 YUVA video   10 YUVA, multiply
@@ -10,8 +9,8 @@
 //   14 gouraud and two textures        15-18: 11-14, multiply
 // The multiply variants end with lerp(1, colour, alpha): the renderer picks them for the Multiply and Darken blend modes.
 //
-// The ORG build (CS_ORG_BINDLESS) reads the constants from the draw record and the textures and samplers from the
-// descriptor heaps (Scaleform/Fill.hlsli); its inputs are every fill vertex stage's outputs, at fixed locations.
+// It reads the constants from the draw record and the textures and samplers from the descriptor heaps
+// (Scaleform/Fill.hlsli); its inputs are every fill vertex stage's outputs, at fixed locations.
 
 #ifndef PS_KIND
 #	define PS_KIND 1
@@ -131,4 +130,3 @@ float4 main(ScaleformFillVaryings input) : SV_Target
 	return FillColor(input.color, input.factor, input.tc0, input.tc1);
 }
 
-// The D3D11 signatures, as the embedded source declares them (their order fixes the input registers).

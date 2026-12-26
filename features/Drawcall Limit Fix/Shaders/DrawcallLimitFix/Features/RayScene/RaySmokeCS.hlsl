@@ -4,7 +4,6 @@
 // structure, and one turned so that its back faces the rays. Ray 3 passes where there is no instance. Each ray is traced twice,
 // culling back faces and not culling, so the culled instance is known to be there.
 //
-// Only the native path has ray queries, so this shader builds with DXC alone.
 
 // Must match SmokeConstants in RaySmoke.cpp.
 cbuffer SmokeConstants : register(b0)

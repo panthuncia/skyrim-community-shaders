@@ -110,12 +110,11 @@
 //					http://fileadmin.cs.lth.se/cs/education/edan35/lectures/12dof.pdf
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-// Dual-target (Common/OrgResources.hlsli). D3D11 (DoF::Draw) binds the registers below and reads DoFCB (DoF::DoFCB) at b1,
-// declared exactly as before. Under ORG (ORG/ORGDoF.cpp) the same fields are the LATCH entry DoFFrame (struct DoFConstants,
-// with one ORG-only word after them), and each field is copied into a static of the same name, so the passes read them as they
-// do under D3D11 (ORG_GLOBAL_LATCH_BEGIN). The fields are listed once, in DOF_CB_FIELDS. Two things differ under ORG only:
+// The constants (DoF::DoFCB, filled by ORG/ORGDoF.cpp) are the LATCH entry DoFFrame (struct DoFConstants, with one more word
+// after them), and each field is copied into a static of the same name (ORG_GLOBAL_LATCH_BEGIN). The fields are listed once,
+// in DOF_CB_FIELDS.
 // - BokehSamples is a region of the chain's latch (a raw buffer and a byte offset), which the chain fills each frame with the
-//   procedural or the custom shape's table. LoadBokehSample reads it on both paths.
+//   procedural or the custom shape's table. LoadBokehSample reads it.
 // - CS_UpdateFocus updates the focus history in place: it reads the last focus from RWFocus, the history texture that
 //   CS_CalculateCoC then reads as TexPreviousFocus. OrgResetFocus makes it start from the new focus instead.
 #define ORG_SHARED_CONSTANTS
@@ -202,7 +201,7 @@ ORG_GLOBAL_LATCH_END(DoFConstants, DoFFrame, 1)
 DOF_CB_FIELDS(ORG_GLOBAL_STATIC)
 #undef ORG_GLOBAL_LATCH
 
-// The sample table (see the D3D11 declaration below), 16 bytes a sample, at the latch offset the push block gives.
+// The sample table, 16 bytes a sample, at the latch offset the push block gives.
 static ByteAddressBuffer OrgBokehSamples = ResourceDescriptorHeap[OrgHandle_BokehSamples];
 float4 LoadBokehSample(uint a_index) { return OrgBokehSamples.Load<float4>(OrgOffset_BokehSamples + a_index * 16); }
 

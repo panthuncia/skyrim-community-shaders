@@ -340,7 +340,7 @@ PS_OUTPUT main(PS_INPUT input)
 {
 	PS_OUTPUT psout;
 	DCLFTreeProbe(kDCLFStageColourEntry, kDCLFStageColourProbe, input.TexCoord.xy);
-	// A reflection face's trees are reflection draws, as on D3D11 (the pulled permutation statics are zero otherwise).
+	// A reflection face's trees are reflection draws (the pulled permutation statics are zero otherwise).
 	if (DCLFTreeViewBits.x & (1u << 7))
 		Permutation::ExtraShaderDescriptor |= Permutation::ExtraFlags::InReflection;
 

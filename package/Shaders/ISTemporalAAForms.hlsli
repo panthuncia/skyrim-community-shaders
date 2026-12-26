@@ -13,9 +13,8 @@
 // Slots: t0 source, t1 history, t2 motion vectors, t3 depth, t4 the TAA mask. The water form adds t5, the normals target whose z
 // marks water, and t6, the water history. The UI form writes the image and its history, the water form also the water history.
 
-// The ORG build of the water form's pixel stage (EnginePorts/ImageSpace, CS_ORG_IMAGESPACE): the slots and their samplers from the heap,
-// the shared constants, and PerGeometry from the engine-constants capture through the pass's latch. The vertex stage is the
-// graph's fullscreen triangle.
+// The water form's pixel stage (EnginePorts/ImageSpace): the slots and their samplers from the heap, the shared constants, and
+// PerGeometry from the engine-constants capture through the pass's latch. The vertex stage is the graph's fullscreen triangle.
 #define ORG_SHARED_CONSTANTS
 // FrameBuffer is the PerFrame the engine's draw had bound (captured with PerGeometry), not CS's shared snapshot.
 #define ORG_SHARED_FRAMEBUFFER_AT PerGeometryAt
@@ -28,7 +27,7 @@ ISTEMPORALAA_FORM_ORG_RESOURCES(ORG_RESOURCE)
 #include "Common/FrameBuffer.hlsli"
 
 #if defined(PSHADER)
-// PerGeometry by row, as the D3D11 cbuffer below places it.
+// PerGeometry by row, in the engine's constant buffer order.
 static float4 InverseSize_MaxUV = OrgEngineRow(PerGeometryAt, 0);
 static float4 UVOffset_SampleWeight8_Zero = OrgEngineRow(PerGeometryAt, 1);
 static float4 SampleWeights0123 = OrgEngineRow(PerGeometryAt, 2);

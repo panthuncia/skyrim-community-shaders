@@ -1,9 +1,8 @@
 #ifndef DYNAMIC_CUBEMAPS_CAPTURE_COMMON_HLSLI
 #define DYNAMIC_CUBEMAPS_CAPTURE_COMMON_HLSLI
 
-// Dual-target (Common/OrgResources.hlsli). Under ORG the shared constant buffers are heap reads
-// (ORG_SHARED_CONSTANTS) and the capture constants are the frame's latch region. D3D11 reads them
-// from the cbuffer at b0.
+// The shared constant buffers are heap reads (ORG_SHARED_CONSTANTS) and the capture constants are
+// the frame's latch region.
 #define ORG_SHARED_CONSTANTS
 #include "Common/OrgResources.hlsli"
 

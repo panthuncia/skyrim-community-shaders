@@ -12,10 +12,10 @@
 #define GRID_QUANTIZATION 4096
 #define MAX_BLUR_RADIUS 64
 
-// Dual-target (Common/OrgResources.hlsli). D3D11 binds the registers below (LocalExposure::LocalExposureCB at b1). The
-// ORG chain (ORG/ORGLocalExposure.cpp) gives heap handles in the push block and the constants from its latch. Each entry
-// point reads only some of the resources: the others' handles are never dereferenced. The scene pre-exposure is read
-// from SharedData, so the push block, which holds its handles, comes before the headers that declare it.
+// The chain (ORG/ORGLocalExposure.cpp) gives heap handles in the push block and the constants
+// (LocalExposure::LocalExposureCB) from its latch. Each entry point reads only some of the resources: the others'
+// handles are never dereferenced. The scene pre-exposure is read from SharedData, so the push block, which holds its
+// handles, comes before the headers that declare it.
 struct LocalExposureConstants
 {
 	float ManualExposure;

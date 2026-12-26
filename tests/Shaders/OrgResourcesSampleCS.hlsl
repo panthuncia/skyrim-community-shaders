@@ -1,6 +1,6 @@
 // Compile check for Common/OrgResources.hlsli: one entry of every kind and resource type the
-// header covers. tools/check-dual-target-shaders.py builds it for FXC (cs_5_0, registers) and
-// for DXC with CS_ORG_BINDLESS (cs_6_6, SPIR-V and DXIL). It never runs.
+// header covers. tools/check-dual-target-shaders.py builds it with DXC
+// (cs_6_6, SPIR-V and DXIL). It never runs.
 
 #include "Common/OrgResources.hlsli"
 

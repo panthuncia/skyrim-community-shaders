@@ -6,7 +6,6 @@
 // Where more clusters are within the radius than there is room for, whole rings around the eye are left out, the farthest first, so what is
 // there does not change from frame to frame.
 //
-// Only the native path has ray queries, so this shader builds with DXC alone.
 
 #include "Common/DeviceRef.hlsli"
 #include "Common/LinearDispatch.hlsli"

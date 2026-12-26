@@ -1,13 +1,10 @@
-// Dual-target (Common/OrgResources.hlsli). Under ORG the shared constant buffers are heap reads
-// (ORG_SHARED_CONSTANTS), so the shader body reads FrameBuffer and SharedData the same on both paths.
+// The shared constant buffers are heap reads (ORG_SHARED_CONSTANTS).
 #define ORG_SHARED_CONSTANTS
 #include "Common/OrgResources.hlsli"
 
 #include "Common/DirectionalShadowLightData.hlsli"
 
-// The directional shadow data, which D3D11 reads from Deferred's structured buffer at t2. The ORG build
-// reads it from a latch, stored as float4 columns so no load depends on matrix packing. FXC drops the
-// latch's cbuffer: only the ORG build reads it.
+// The directional shadow data, a latch: stored as float4 columns so no load depends on matrix packing.
 struct UpdateProbesShadows
 {
 	float4 ShadowProj[8];   // the two cascades' columns, as DirectionalShadowLightData's column_major matrices

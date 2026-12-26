@@ -21,8 +21,8 @@
 
 #include "PostProcessing/PhysicalGlare/glare.hlsli"
 
-// Dual-target (Common/OrgResources.hlsli). D3D11 binds the registers below (PhysicalGlare::GlareCB at b1). The ORG chain
-// (ORG/ORGPhysicalGlare.cpp) gives heap handles in the push block and the constants from its latch.
+// The chain (ORG/ORGPhysicalGlare.cpp) gives heap handles in the push block and the constants (PhysicalGlare::GlareCB)
+// from its latch.
 #define PSF_RESOURCES(X)                         \
 	X(SRV, Texture2D<float2>, TexDiffraction, 0) \
 	X(UAV, RWTexture2D<float2>, RWTexPSF_R, 0)   \
@@ -44,8 +44,6 @@ static const float PI = 3.14159265358979323846;
 // ---------------------------------------------------------------------------
 float3 WavelengthToXYZ(float lambda)
 {
-	// Use intermediate variables to prevent fxc from constant-folding
-	// the entire expression in double precision (X4122 warnings).
 	float dx1 = (lambda - 599.8f) / 37.9f;
 	float dx2 = (lambda - 442.0f) / 16.0f;
 	float dx3 = (lambda - 501.1f) / 20.4f;

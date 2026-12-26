@@ -2,9 +2,9 @@
 #define __EXPONENTIAL_HEIGHT_FOG_VOLUMETRIC_CONSTANTS_HLSLI__
 
 // The volumetric fog passes' per-frame constants (ExponentialHeightFog::VolumetricFogCB in C++). Each pass lists
-// them as X(LATCH, VolumetricFogConstants, VolumetricFog, 0): the cbuffer at b0 under D3D11, the latch under ORG.
-// Packed as a cbuffer packs them, with no member across a 16-byte row. The matrix is stored as its four rows,
-// so no load depends on matrix packing (DXC's SPIR-V ignores row_major in a raw buffer load).
+// them as X(LATCH, VolumetricFogConstants, VolumetricFog, 0). Packed as a cbuffer packs them, with no member
+// across a 16-byte row. The matrix is stored as its four rows, so no load depends on matrix packing (DXC's SPIR-V
+// ignores row_major in a raw buffer load).
 struct VolumetricFogConstants
 {
 	uint4 GridSizeAndFlags;         // near volume

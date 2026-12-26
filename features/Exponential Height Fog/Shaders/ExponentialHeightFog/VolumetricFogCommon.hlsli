@@ -214,7 +214,7 @@ namespace ExponentialHeightFog
 		return max(localDensity * SharedData::exponentialHeightFogSettings.volumetricFogExtinctionScale * 0.5f, 0.0f);
 	}
 
-	/** @brief Per-layer height density integral; both fog layers are evaluated together so FXC emits one copy. */
+	/** @brief Per-layer height density integral; both fog layers are evaluated together. */
 	float2 HeightDensityIntegral(float2 startHeight, float2 endHeight, float2 heightFalloff)
 	{
 		const float2 lower = min(startHeight, endHeight);

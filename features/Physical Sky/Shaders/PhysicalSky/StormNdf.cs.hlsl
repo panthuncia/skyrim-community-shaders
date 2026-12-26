@@ -1,5 +1,5 @@
-// Community Shaders. Supercell NDF generation from a back template and mesocyclone core.
-// Dual-target (Common/OrgResources.hlsli). The graph reads the storm data from a latch.
+// Community Shaders. Supercell NDF generation from a back template and mesocyclone core. The graph
+// reads the storm data from a latch.
 #include "Common/OrgResources.hlsli"
 #include "PhysicalSky/StormData.hlsli"
 
@@ -16,7 +16,6 @@
 	X(EXTERN, uint, OutputSlice, 0)
 ORG_PUSH_BLOCK(STORM_NDF_RESOURCES(ORG_HANDLE))
 
-// D3D11 keeps the cbuffer name StormGeneration.
 ORG_RESOURCE(LATCH, CloudStormData, Storm, 1)
 ORG_RESOURCE(SRV, Texture2D<float>, Pattern, 0)
 ORG_RESOURCE(SRV, Texture2D<float2>, BackHeight, 1)

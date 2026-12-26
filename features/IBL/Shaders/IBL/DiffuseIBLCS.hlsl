@@ -1,8 +1,8 @@
-// Under ORG the shared constant buffers are heap reads through the push block (ORG_SHARED_CONSTANTS).
+// The shared constant buffers are heap reads through the push block (ORG_SHARED_CONSTANTS).
 #define ORG_SHARED_CONSTANTS
 #include "Common/OrgResources.hlsli"
 
-// D3D11: t0, u0, s0. ORG: the shared constants and three handles in the push block (Common/OrgResources.hlsli).
+// The push block holds the shared constants and three handles (Common/OrgResources.hlsli).
 #define DIFFUSE_IBL_RESOURCES(X)               \
 	X(SHARED, ConstantBuffer, Shared, 0)       \
 	X(SRV, TextureCube<float4>, EnvTexture, 0) \

@@ -5,8 +5,8 @@
 // constant layout are vanilla's. Temporaries hold raw bits (uint4), as DXBC registers do; integer work goes
 // through asint/asuint and float work through asfloat. Checked against the vanilla shader on random inputs.
 
-// The ORG build of the pixel stage (EnginePorts/ImageSpace, CS_ORG_IMAGESPACE): t0-t3 and s0-s3 from the heap (the EDITOR
-// build reads t0-t1), FrameBuffer from the captured PerFrame, PerGeometry from the engine-constants capture through the pass's latch.
+// The pixel stage (EnginePorts/ImageSpace): t0-t3 and s0-s3 from the heap (the EDITOR build reads t0-t1), FrameBuffer from the
+// captured PerFrame, PerGeometry from the engine-constants capture through the pass's latch.
 #define ORG_SHARED_CONSTANTS
 // FrameBuffer is the PerFrame the engine's draw had bound (captured with PerGeometry), not CS's shared snapshot.
 #define ORG_SHARED_FRAMEBUFFER_AT PerGeometryAt

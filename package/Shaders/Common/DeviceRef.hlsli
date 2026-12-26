@@ -15,7 +15,6 @@
 //
 // Words a pipeline layout or the GPU front end reads (pushed and indirect block addresses, index buffer views) stay device
 // addresses; a shader that also reads through one turns it into a ref with DeviceRefFromVA. The alignment argument is ignored.
-// FXC (the D3D11 builds) sees none of this: only DXC builds load through refs.
 // The macros may evaluate the ref more than once: pass expressions without side effects.
 
 #define DeviceRef uint2

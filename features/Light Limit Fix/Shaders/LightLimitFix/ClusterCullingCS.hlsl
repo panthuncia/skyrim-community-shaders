@@ -1,6 +1,6 @@
 #include "LightLimitFix/Common.hlsli"
 
-// See ClusterBuildingCS.hlsl for the LLF_ORG_BINDLESS build.
+// The resources come from the descriptor heap, by the push block's indices.
 #include "LightLimitFix/OrgBindless.hlsli"
 #define LLF_WORLD_TO_VIEW(p) LLFWorldToView(p)
 #define LLF_DECLARE_RESOURCES                                                                    \

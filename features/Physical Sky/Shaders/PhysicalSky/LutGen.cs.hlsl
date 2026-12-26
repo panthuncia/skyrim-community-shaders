@@ -5,9 +5,9 @@
 #	define LUTGEN 0
 #endif
 
-// Dual-target (Common/OrgResources.hlsli). The graph passes (ORGPhysicalSky) give every handle; a LUT a variant does not
-// read is handle 0, which DXC drops with the read. SKY_TAIL also reads the cloud shadow volume, its mean and the cloud
-// diffuse transport: the tail of the push block. Its ORG build reads the headers' resources by handle (ORG_HEADER_RESOURCES).
+// The passes (ORGPhysicalSky) give every handle; a LUT a variant does not read is handle 0, which DXC drops with the read.
+// SKY_TAIL also reads the cloud shadow volume, its mean and the cloud diffuse transport: the tail of the push block. It
+// reads the headers' resources by handle (ORG_HEADER_RESOURCES).
 #define ORG_SHARED_CONSTANTS
 #ifdef SKY_TAIL
 #	define ORG_HEADER_RESOURCES

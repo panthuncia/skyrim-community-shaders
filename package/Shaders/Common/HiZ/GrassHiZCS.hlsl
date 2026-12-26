@@ -1,4 +1,3 @@
-// Dual-target (Common/OrgResources.hlsli).
 #include "Common/OrgResources.hlsli"
 
 // Reduce 4x4 blocks to farthest depth (0 near, 1 far).

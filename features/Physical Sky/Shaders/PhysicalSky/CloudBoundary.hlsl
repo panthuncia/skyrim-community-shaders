@@ -1,5 +1,5 @@
-// Dual-target (Common/OrgResources.hlsli). On the render graph (ORGVolumetricClouds) the parameters are a latch region, and
-// the draw has no index buffer: the vertex stage derives each vertex from SV_VertexID in the D3D11 index buffer's order.
+// The parameters are a latch region, and the draw has no index buffer: the vertex stage derives each vertex from
+// SV_VertexID in the order an index buffer would give.
 #define ORG_SHARED_CONSTANTS
 #include "Common/OrgResources.hlsli"
 
@@ -79,7 +79,7 @@ BoundaryVertex vertexMain(uint vertexId : SV_VertexID, uint instanceId : SV_Inst
 	const float2 scale = frameDimensions.xy / FrameBuffer::DynamicResolutionParams2.xy / (stride * frameDimensions.zw);
 	const float2 offset = (scale - 1.0 + (stride - 1.0 - 2.0 * phase) / (stride * frameDimensions.zw)) * float2(1, -1);
 	output.position.xy = output.position.xy * scale + output.position.w * offset;
-	// D3D11's viewport is the active low-resolution rectangle at the target's top left. The graph's render area is the whole
+	// The clouds use the active low-resolution rectangle at the target's top left. The pass's render area is the whole
 	// target, which is the full-resolution frame's quarter rounded up, so shrink the frame onto that rectangle.
 	const float2 area = frameDimensions.zw / floor((frameDimensions.xy + 3.0) / 4.0);
 	output.position.xy = (output.position.xy + output.position.w * float2(1, -1)) * area - output.position.w * float2(1, -1);

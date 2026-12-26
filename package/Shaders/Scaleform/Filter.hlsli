@@ -1,10 +1,9 @@
 #ifndef __SCALEFORM_FILTER_DEPENDENCY_HLSL__
 #define __SCALEFORM_FILTER_DEPENDENCY_HLSL__
 
-// The ORG side of Scaleform's filter shaders (FilterVS.hlsl, FilterPS.hlsl). Only the ORG build (CS_ORG_BINDLESS) includes
-// this file. A filter draw reads its rectangle's vertices, the vertex stage's matrix and the pixel stage's constants from one
-// staging buffer, at the byte offsets in the push block; the constants are the bytes the D3D11 renderer writes into its
-// PSConstants buffer, in cbuffer packing.
+// The resources of Scaleform's filter shaders (FilterVS.hlsl, FilterPS.hlsl). A filter draw reads its rectangle's vertices,
+// the vertex stage's matrix and the pixel stage's constants from one staging buffer, at the byte offsets in the push block;
+// the constants are the bytes the game's renderer writes into its PSConstants buffer, in cbuffer packing.
 
 #	include "Common/OrgResources.hlsli"
 

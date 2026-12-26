@@ -1,8 +1,8 @@
 #ifndef __LOD_LANDSCAPE_DEPENDENCY_HLSL__
 #define __LOD_LANDSCAPE_DEPENDENCY_HLSL__
 
-// The game's depth pass (Utility) and colour pass (Lighting) must give a vertex the same depth, to the bit, since the colour pass tests EQUAL
-// against it. FXC's output happens to match. DXC's matches only when it is precise, because the driver may contract each module differently.
+// The game's depth pass (Utility) and colour pass (Lighting) must give a vertex the same depth, to the bit, since the colour pass tests
+// EQUAL against it. It matches only when it is precise, because the driver may contract each module differently.
 #if !defined(DCLF_ORG)
 #	define DXC_PRECISE precise
 #else

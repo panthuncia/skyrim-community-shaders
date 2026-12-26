@@ -34,7 +34,7 @@
 #define VolumetricFogHasLocalLights ((VOLUMETRIC_FOG_FLAGS & 32u) != 0u)
 #define VolumetricFogHasLocalShadowCache ((VOLUMETRIC_FOG_FLAGS & 64u) != 0u)
 #define VolumetricFogHasEngineLocalShadows ((VOLUMETRIC_FOG_FLAGS & 128u) != 0u)
-// The world shadow inputs the scattering binds (VolumetricFogLighting.hlsli). The D3D11 path sets them all.
+// The world shadow inputs the scattering binds (VolumetricFogLighting.hlsli).
 #define VolumetricFogHasTerrainShadows ((VOLUMETRIC_FOG_FLAGS & 256u) != 0u)
 #define VolumetricFogHasCloudShadows ((VOLUMETRIC_FOG_FLAGS & 512u) != 0u)
 #define VolumetricFogHasPhysSkyTransmittance ((VOLUMETRIC_FOG_FLAGS & 1024u) != 0u)

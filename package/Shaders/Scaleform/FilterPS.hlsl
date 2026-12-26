@@ -1,7 +1,5 @@
 // Scaleform GFx 3.3's filter pixel shaders (GRendererD3D1x, the exe's PS-B table), transcribed from the HLSL source the exe
-// embeds: blurs, drop shadows, glows and bevels (DrawBlurRect) and the colour
-// matrix (DrawColorMatrixRect). FXC builds each variant as the game's own: the same constants, resources and instructions as
-// the embedded source compiled by FXC.
+// embeds: blurs, drop shadows, glows and bevels (DrawBlurRect) and the colour matrix (DrawColorMatrixRect).
 //
 // FILTER, one per distinct embedded source (in the exe's order), and the PS-B slots that use it:
 //    1 inner shadow (slot 1)             2 inner highlight (2, 6)          3 inner shadow knockout (5)
@@ -13,8 +11,8 @@
 //   23 colour matrix (25)                24 colour matrix, multiply (26)
 // "Highlight" sums the alpha at +offset into a and at -offset into r: a bevel's two sides.
 //
-// The ORG build (CS_ORG_BINDLESS) reads the constants from the staging buffer and the textures and samplers from the
-// descriptor heaps (Scaleform/Filter.hlsli).
+// It reads the constants from the staging buffer and the textures and samplers from the descriptor heaps
+// (Scaleform/Filter.hlsli).
 
 #ifndef FILTER
 #	define FILTER 1

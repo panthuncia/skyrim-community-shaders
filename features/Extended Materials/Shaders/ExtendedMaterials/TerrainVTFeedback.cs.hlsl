@@ -1,19 +1,16 @@
 // Extended Materials terrain RVT feedback: one thread per 8x8 block of the scene depth buffer marks the
 // pages (TerrainVT address space) the block's pixel footprint needs.
 //
-// t0: scene depth. u0: requests, 32-bit words (a byte-address buffer in D3D11, a uint structured buffer in the
-// graph build), cleared each frame:
+// TexDepth: scene depth. Requests: 32-bit words, cleared each frame:
 //   byte 0       header: cameraPageX of mip 0, cameraPageY of mip 0, 0, 0, then counts of blocks: all with a page to ask for,
 //                those without any resident page, those that show a coarser page than they ask for, 0
 //   byte 32      the view, as floats: the camera's position, its forward direction, the length of the view-projection's first row
 //                (the zoom), 0
 //   byte 64      per mip m (512 bytes each): one bit per wrapped page (p & 63), bit = y * 64 + x
-//   byte 6208    per mip m: the absolute window origin int2 the bits assume, floor(camera / side_m) - 32.
-// Each request also sets the same page at mip + 2 (clamped), so a coarse fallback streams in first, and the coarser
-// page TerrainVT::Sample shows until those are baked (t23, the page table), so the LRU never evicts a page on screen.
-// Constant buffer: FrameBuffer::PerFrame (b12).
-// Dual-target (Common/OrgResources.hlsli): the graph build (C++: ORGTerrainVT) reads the frame buffer and the page table from
-// the heap, and clears the requests with ClearRequests first.
+// byte 6208 per mip m: the absolute window origin int2 the bits assume, floor(camera / side_m) - 32. Each request also sets
+// the same page at mip + 2 (clamped), so a coarse fallback streams in first, and the coarser page TerrainVT::Sample shows
+// until those are baked (TerrainVTPageTable), so the LRU never evicts a page on screen. ORGTerrainVT clears the requests
+// with ClearRequests first.
 
 #define ORG_SHARED_CONSTANTS
 #define ORG_HEADER_RESOURCES

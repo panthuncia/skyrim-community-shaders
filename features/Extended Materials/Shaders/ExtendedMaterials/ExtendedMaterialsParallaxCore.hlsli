@@ -107,7 +107,6 @@ float2 GetParallaxCoords(float distance, float2 coords, float mipLevel, float3 v
 {
 	surfaceHeight = float2(0.5, 0.0);
 	const float maxHeight = 0.1 * params.HeightScale;
-	// One return: fxc reports an early return under [branch] here as an uninitialized variable (X4000).
 	float2 result = coords;
 	[branch] if (maxHeight > 1e-5)
 	{
@@ -137,7 +136,6 @@ float2 GetParallaxCoords(float distance, float2 coords, float mipLevel, float3 v
 /// (read from the same source as the march).
 float GetParallaxSoftShadowMultiplier(float2 coords, float mipLevel, float3 L, float sh0, Texture2D<float4> tex, SamplerState texSampler, uint channel, uint2 pyramid, float quality, float noise, DisplacementParams params, bool applyMeshTV, StochasticOffsets meshOffset)
 {
-	// One return: fxc reports an early return under [branch] here as an uninitialized variable (X4000).
 	float shadow = 1.0;
 	[branch] if (quality > 0.0 && params.HeightScale > 1e-4)
 	{
@@ -183,7 +181,6 @@ float2 GetParallaxCoords(PS_INPUT input, float distance, float2 coords, float mi
 #	endif
 
 	const float nearBlendToFar = smoothstep(1024.0 * 1024.0, 2048.0 * 2048.0, distance * distance);
-	// One return: fxc reports an early return under [branch] here as an uninitialized variable (X4000).
 	float2 result = coords;
 	[branch] if (nearBlendToFar < 1.0)
 	{

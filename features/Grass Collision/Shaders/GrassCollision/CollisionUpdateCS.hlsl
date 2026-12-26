@@ -21,7 +21,7 @@ struct BoundingBoxPacked
 	float2 pad0;
 };
 
-// D3D11: b0, t0, t1, u0, u1. ORG: handles in the push block (Common/OrgResources.hlsli), the per-frame values a latch region.
+// Handles in the push block (Common/OrgResources.hlsli), the per-frame values a latch region.
 #define COLLISION_UPDATE_RESOURCES(X)                                      \
 	X(SRV, StructuredBuffer<BoundingBoxPacked>, CollisionBoundingBoxes, 0) \
 	X(SRV, StructuredBuffer<float4>, CollisionInstances, 1)                \

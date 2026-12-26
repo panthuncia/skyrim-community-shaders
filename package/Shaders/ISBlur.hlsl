@@ -1,5 +1,5 @@
-// The ORG build of the pixel stage (EnginePorts/ImageSpace, CS_ORG_IMAGESPACE): t0-t1 and s0-s1 from the heap, FrameBuffer
-// from the shared constants, PerGeometry from the engine-constants capture through the pass's latch.
+// The pixel stage (EnginePorts/ImageSpace): t0-t1 and s0-s1 from the heap, FrameBuffer from the shared constants,
+// PerGeometry from the engine-constants capture through the pass's latch.
 #define ORG_SHARED_CONSTANTS
 // FrameBuffer is the PerFrame the engine's draw had bound (captured with PerGeometry), not CS's shared snapshot.
 #define ORG_SHARED_FRAMEBUFFER_AT PerGeometryAt

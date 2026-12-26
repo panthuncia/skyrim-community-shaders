@@ -83,7 +83,6 @@ float EM_TRACE_CAT(TraceParallaxMarch, EM_TRACE_SUFFIX)(float2 start, float2 del
 		s = sExit + PyramidCellNudge(cellsPerParam);
 	}
 
-	// One return: fxc reports an early return under [branch] here as an uninitialized variable (X4000).
 	float result = saturate(s);
 	[branch] if (hit)
 	{

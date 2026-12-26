@@ -27,9 +27,9 @@ void main(float4 v0 : POSITION0, float2 v1 : TEXCOORD0, out float4 o0 : SV_POSIT
 #endif
 
 #if defined(PSHADER)
-// The ORG build of the pixel stage (EnginePorts/ImageSpace, CS_ORG_IMAGESPACE): t0 and s0 from the heap, the shared
-// constants, and PerGeometry from the engine-constants capture through the pass's latch. The vertex stage is the graph's
-// fullscreen triangle, which writes no TEXCOORD1: this stage never reads it, so the ORG entry does not take it.
+// The pixel stage (EnginePorts/ImageSpace): t0 and s0 from the heap, the shared constants, and PerGeometry from the
+// engine-constants capture through the pass's latch. The vertex stage is the graph's fullscreen triangle, which writes
+// no TEXCOORD1: this stage never reads it, so the ORG entry does not take it.
 #	define ORG_SHARED_CONSTANTS
 #	include "Common/OrgEngineConstants.hlsli"
 #	include "Common/OrgResources.hlsli"

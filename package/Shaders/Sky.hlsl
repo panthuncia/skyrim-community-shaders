@@ -83,7 +83,7 @@ PHYS_SKY_ORG_HANDLES(SkyDraw.PhysSky)
 #include "Common/Random.hlsli"
 #include "Common/SharedData.hlsli"
 
-// CS's extra descriptor of the draw (IsSun, IsMoon, InReflection): the Permutation buffer on D3D11, the draw's latch on ORG.
+// CS's extra descriptor of the draw (IsSun, IsMoon, InReflection), from its latch.
 #define SKY_EXTRA_DESCRIPTOR SkyDraw.ExtraShaderDescriptor
 
 #if defined(PROCEDURAL_AURORA)

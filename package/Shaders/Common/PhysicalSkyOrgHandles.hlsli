@@ -16,7 +16,7 @@ struct PhysSkyOrgHandles
 
 #if defined(CS_ORG_BINDLESS)
 // Physical Sky's header asks ViewAtmosphere::Enabled() whether the medium replaces its aerial perspective and AP shadow, so the
-// draws read the medium through these handles, as D3D11 binds it at t125-t127.
+// draws read the medium through these handles.
 #	define VIEW_ATMOSPHERE_ORG_HANDLES
 // Declares OrgHandle_<name> for each of Physical Sky's header resources from H, a PhysSkyOrgHandles.
 #	define PHYS_SKY_ORG_HANDLES(H)                                   \

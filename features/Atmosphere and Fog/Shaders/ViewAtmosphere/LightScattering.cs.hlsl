@@ -3,11 +3,9 @@
 #endif
 #define PS_LINEAR_SHADOW_SAMPLER
 
-// Dual-target (Common/OrgResources.hlsli). On the render graph every handle this program reads, its own and its headers',
-// comes from one table (ViewAtmosphere/MediumTableList.hlsli), written by ORGViewAtmosphereVolume. The push block holds
-// the shared constants, the table, the engine local shadows' latch, the farthest depth's size, the
-// grid the dispatch works on, the medium's parameters and the sun's shadow light. Under D3D11 every declaration is the register it
-// was, so FXC output is unchanged.
+// Every handle this program reads, its own and its headers', comes from one table (ViewAtmosphere/MediumTableList.hlsli),
+// written by ORGViewAtmosphereVolume. The push block holds the shared constants, the table, the engine local shadows' latch, the
+// farthest depth's size, the grid the dispatch works on, the medium's parameters and the sun's shadow light.
 #define ORG_SHARED_CONSTANTS
 #define ORG_HEADER_RESOURCES
 #define VIEW_ATMOSPHERE_ORG_HANDLES

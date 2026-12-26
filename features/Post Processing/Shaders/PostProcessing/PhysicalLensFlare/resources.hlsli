@@ -1,17 +1,16 @@
 #ifndef PHYSICAL_LENS_FLARE_RESOURCE_LISTS
 #define PHYSICAL_LENS_FLARE_RESOURCE_LISTS
 #include "Common/OrgResources.hlsli"
-// The flare shaders' resource lists (Common/OrgResources.hlsli). Each file expands its own list where it declared its
-// resources, so the D3D11 declarations stay as they were. An entry file puts every list it includes into its push block
-// before the first include, since ORG reads each resource through a handle declared there.
-// On D3D11 several names share a register (u1 is Selected and OutRays). On ORG each name is its own handle.
+// The flare shaders' resource lists (Common/OrgResources.hlsli). Each file expands its own list where it reads its
+// resources. An entry file puts every list it includes into its push block before the first include, since each
+// resource is read through a handle declared there. Each name is its own handle.
 
-// optics.hlsli: the lens block, a constant buffer optics.hlsli declares on ORG, and the ghost paths.
+// optics.hlsli: the lens block, a constant buffer optics.hlsli declares, and the ghost paths.
 #define PHYSICAL_LENS_OPTICS_RESOURCES(X) \
 	X(EXTERN, LensConstants, Lens, 0)     \
 	X(SRV, StructuredBuffer<GhostPath>, Paths, 2)
 
-// exposure.hlsli: Auto Exposure's adaptation and its constants, the chain's latch region on ORG.
+// exposure.hlsli: Auto Exposure's adaptation and its constants, the chain's latch region.
 #define PHYSICAL_LENS_EXPOSURE_RESOURCES(X)                \
 	X(SRV, StructuredBuffer<float>, ExposureAdaptation, 5) \
 	X(EXTERN_LATCH, ExposureConstants, Exposure, 1)

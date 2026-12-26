@@ -1,8 +1,7 @@
-// Dual-target (Common/OrgResources.hlsli). D3D11 binds the registers below. The ORG pass
-// (src/Features/ViewAtmosphere/ORGViewAtmosphere.cpp) passes heap handles in the push block, with the
-// shared constants and the included feature headers' resources. The list is the same in every permutation.
-// With PHYSICAL_SKY the shader reads Physical Sky's transmittance LUT (the fog's sun light), the clouds' filtered targets
-// and their depth (Common/ViewMedium.hlsli) and the lightning channels. It reads nothing else of Physical Sky's header.
+// The pass (src/Features/ViewAtmosphere/ORGViewAtmosphere.cpp) passes heap handles in the push block, with the shared
+// constants and the included feature headers' resources. The list is the same in every permutation. With PHYSICAL_SKY the
+// shader reads Physical Sky's transmittance LUT (the fog's sun light), the clouds' filtered targets and their depth
+// (Common/ViewMedium.hlsli) and the lightning channels. It reads nothing else of Physical Sky's header.
 #define COMPUTESHADER
 #define PS_SKY_SAMPLERS
 #define MEDIUM_COMPOSITE

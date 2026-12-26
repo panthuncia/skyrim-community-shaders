@@ -1,7 +1,6 @@
-// Dual-target (Common/OrgResources.hlsli). D3D11 binds the registers below (ViewAtmosphere::RenderReflection). The ORG passes
-// (src/Features/ViewAtmosphere/ORGViewAtmosphereReflection.cpp) pass heap handles in the push block: the shared constants,
-// this file's own resources, then the included headers' resources. The list is the same in every permutation of an entry.
-// The two entries differ only in their outputs, which come last.
+// The passes (src/Features/ViewAtmosphere/ORGViewAtmosphereReflection.cpp) pass heap handles in the push block: the shared
+// constants, this file's own resources, then the included headers' resources. The list is the same in every permutation of an
+// entry. The two entries differ only in their outputs, which come last.
 #define COMPUTESHADER
 #define PS_LINEAR_SHADOW_SAMPLER
 #define ORG_SHARED_CONSTANTS
@@ -67,7 +66,6 @@ VIEW_ATMOSPHERE_REFLECTION_HEADER_RESOURCES(ORG_RESOURCE)
 #	include "TerrainShadows/TerrainShadows.hlsli"
 #endif
 
-// Where D3D11 declared them, so its bytecode is unchanged.
 VIEW_ATMOSPHERE_REFLECTION_RESOURCES(ORG_RESOURCE)
 VIEW_ATMOSPHERE_REFLECTION_OUTPUTS(ORG_RESOURCE)
 

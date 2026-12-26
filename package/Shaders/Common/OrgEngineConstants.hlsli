@@ -6,8 +6,7 @@
 //
 // The ring's chunk and the offset change every frame, so a kept recording cannot hold them. The
 // pass's own latch holds them instead (an OrgEngineConstantsAt, written at commit), and the shader
-// reads the buffer by 16-byte row from that chunk at that offset. Only ORG builds include this
-// file; the D3D11 build keeps its cbuffer.
+// reads the buffer by 16-byte row from that chunk at that offset.
 //
 //   X(LATCH, OrgEngineConstantsAt, PerGeometryAt, 2)              // in the resource list
 //   static float4 Flags = OrgEngineRow(PerGeometryAt, 0);          // c0, the names the body reads

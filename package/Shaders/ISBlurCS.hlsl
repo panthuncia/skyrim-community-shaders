@@ -9,9 +9,8 @@
 // plus GRIDSIZE_X (horizontal) or GRIDSIZE_Y (vertical). The thread group sizes are vanilla's, because the game sizes the
 // dispatch for them. The weights are vanilla's numbers.
 
-// The ORG build (EnginePorts/ImageSpace, CS_ORG_IMAGESPACE): t0-t1, s0-s1 and u0 from the heap (t1 and s1 are read only
-// with DEPTH_THRESHOLD), and the constants the engine uploaded for this dispatch (CS b0) from the engine-constants capture through
-// the pass's latch.
+// The pass (EnginePorts/ImageSpace): t0-t1, s0-s1 and u0 from the heap (t1 and s1 are read only with DEPTH_THRESHOLD), and the
+// constants the engine uploaded for this dispatch (CS b0) from the engine-constants capture through the pass's latch.
 #define ORG_SHARED_CONSTANTS
 #include "Common/OrgEngineConstants.hlsli"
 #include "Common/OrgResources.hlsli"

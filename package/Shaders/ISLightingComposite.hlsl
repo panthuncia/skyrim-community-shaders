@@ -1,6 +1,5 @@
-// The ORG build of the pixel stage (EnginePorts/ImageSpace, CS_ORG_IMAGESPACE): t0-t7 and s0-s7 from the heap, the shared
-// constants, and PerGeometry from the engine-constants capture through the pass's latch. The vertex stage is the graph's
-// fullscreen triangle.
+// The pixel stage (EnginePorts/ImageSpace): t0-t7 and s0-s7 from the heap, the shared constants, and PerGeometry from the
+// engine-constants capture through the pass's latch. The vertex stage is the graph's fullscreen triangle.
 #define ORG_SHARED_CONSTANTS
 #include "Common/OrgEngineConstants.hlsli"
 #include "Common/OrgResources.hlsli"

@@ -6,17 +6,17 @@
 // constant layout are vanilla's. Temporaries hold raw bits (uint4), as DXBC registers do; integer work goes
 // through asint/asuint and float work through asfloat. Checked against the vanilla shader on random inputs.
 
-// The ORG build (EnginePorts/ImageSpace, CS_ORG_IMAGESPACE): t0-t2, s0-s2 and u0 from the heap, and the constants the
-// engine uploaded for this dispatch (CS b0) from the engine-constants capture through the pass's latch.
+// The pass (EnginePorts/ImageSpace): t0-t2, s0-s2 and u0 from the heap, and the constants the engine uploaded for
+// this dispatch (CS b0) from the engine-constants capture through the pass's latch.
 #define ORG_SHARED_CONSTANTS
 #include "Common/OrgEngineConstants.hlsli"
 #include "Common/OrgResources.hlsli"
 #define ISDOWNSAMPLECS_ORG_RESOURCES(X) X(SHARED, ConstantBuffer, Shared, 0) X(SRV, Texture2D<float4>, SourceTex, 0) X(SRV, Texture2D<float4>, PreviousFrameSourceTex, 1) X(SRV, Texture2D<float4>, MotionVectorsTex, 2) X(SAMPLER, SamplerState, SourceSampler, 0) X(SAMPLER, SamplerState, PreviousFrameSourceSampler, 1) X(SAMPLER, SamplerState, MotionVectorsSampler, 2) X(UAV, RWTexture2D<float4>, g_OutputBuffer, 0) X(LATCH, OrgEngineConstantsAt, PerGeometryAt, 0)
 ORG_PUSH_BLOCK(ISDOWNSAMPLECS_ORG_RESOURCES(ORG_HANDLE))
 ISDOWNSAMPLECS_ORG_RESOURCES(ORG_RESOURCE)
-// Row i of the constants. A row past the bound size reads 0, as on D3D11.
+// Row i of the constants. A row past the bound size reads 0.
 #define CB0(i) OrgEngineRow(PerGeometryAt, (uint)(i))
-// D3D drops stores outside the texture. Vulkan does not promise to, so the ORG build tests first.
+// D3D drops stores outside the texture. Vulkan does not promise to, so the shader tests first.
 void StoreOutput(uint2 a_pos, float4 a_value)
 {
 	uint2 size;

@@ -9,8 +9,7 @@
 #include "Common/OrgResources.hlsli"
 #include "PostProcessing/common.hlsli"
 
-// Dual-target (Common/OrgResources.hlsli). D3D11 binds the registers below; the ORG chain (ORG/ORGMotionBlur.cpp)
-// gives heap handles in the push block. The pass reads no constants.
+// The chain (ORG/ORGMotionBlur.cpp) gives heap handles in the push block. The pass reads no constants.
 // TexHorizontal: the [20 x height] input. RWTexVertical: the [20 x 20] output.
 #define VERTICAL_RESOURCES(X)                    \
 	X(SRV, Texture2D<float4>, TexHorizontal, 0) \

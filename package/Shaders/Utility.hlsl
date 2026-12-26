@@ -22,7 +22,8 @@
 #	if defined(UTILITY_ORG_SCENE)
 // A menu scene draw's latched values (UtilitySceneConstants in Features/DrawcallLimitFix/Features/MenuViews/MenuScenes.h): the
 // rows of the engine's constant buffers as SetupTechnique, SetupMaterial and SetupGeometry wrote them. World is row_major in the
-// D3D11 shader, so its rows are the registers. A skinned draw's palettes are the Bones latch (Common/Skinned.hlsli, OrgBoneRow).
+// engine's shader, so its rows are the registers. A skinned draw's palettes are the Bones latch (Common/Skinned.hlsli,
+// OrgBoneRow).
 struct UtilityOrgSceneDraw
 {
 	float4 VSTechnique[2];  // VS b0: HighDetailRange, ParabolaParam
@@ -807,7 +808,7 @@ VS_OUTPUT main(uint a_vertexID: SV_VertexID)
 #	include "Common/DCLFVertexPull.hlsli"
 
 // The ORG build's vertex stage: the engine's screen quad (ImageSpaceManager's, which every shadow mask pass draws), its vertex pulled as
-// the input assembler reads it (its 16-bit index, then its position), placed as the D3D11 stage places it. The depth the D3D11 stage
+// the input assembler reads it (its 16-bit index, then its position), placed as the engine's stage places it. The depth that stage
 // writes is not read: the pass has no depth target.
 VS_OUTPUT main(uint a_vertexID: SV_VertexID)
 {
@@ -1196,9 +1197,8 @@ PS_OUTPUT main(PS_INPUT input)
 
 	shadowMapDepth = depth;
 
-	// The stencil holds the focus target's index + 1 where a focus target's marks were drawn after the depth pass. An
-	// X24_TYPELESS_G8_UINT view returns the stencil in green (D3D11, DXVK and D3D12 alike). The ORG build reads the main depth's
-	// stencil plane view, which Vulkan returns in red.
+	// The stencil holds the focus target's index + 1 where a focus target's marks were drawn after the depth pass. D3D12's
+	// stencil view returns it in green, Vulkan's stencil plane view in red.
 #			if defined(FOCUS_SHADOW)
 	uint3 stencilDimensions;
 	TexStencilSampler.GetDimensions(0, stencilDimensions.x, stencilDimensions.y, stencilDimensions.z);

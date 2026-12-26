@@ -12,8 +12,8 @@
 
 #include "Common/OrgResources.hlsli"
 
-// Dual-target (Common/OrgResources.hlsli). D3D11 binds the registers below; the ORG chain (ORG/ORGPhysicalGlare.cpp)
-// gives heap handles in the push block. Complex values are RG32F: R is real, G imaginary.
+// The chain (ORG/ORGPhysicalGlare.cpp) gives heap handles in the push block. Complex values are RG32F: R is real, G
+// imaginary.
 #define FFT_RESOURCES(X)                   \
 	X(SRV, Texture2D<float2>, TexInput, 0) \
 	X(UAV, RWTexture2D<float2>, RWTexOutput, 0)

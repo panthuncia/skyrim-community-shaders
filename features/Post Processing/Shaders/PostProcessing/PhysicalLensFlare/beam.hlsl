@@ -1,5 +1,5 @@
-// Dual-target (Common/OrgResources.hlsli). On ORG the draw is not indexed: the vertex stage reads its index from BeamIndices
-// by SV_VertexID. The band and area layer are push constants.
+// The draw is not indexed: the vertex stage reads its index from BeamIndices by SV_VertexID. The band and area layer are
+// push constants.
 #include "PostProcessing/PhysicalLensFlare/resources.hlsli"
 #define PHYSICAL_LENS_BEAM_RESOURCES(X)               \
 	X(SRV, StructuredBuffer<float4>, Rays, 0)         \

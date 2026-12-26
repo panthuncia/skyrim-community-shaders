@@ -14,8 +14,7 @@
 #define SSS_SCATTER_MODE_PRE_POST 2
 
 // The pass constants. Must match SubsurfaceScattering::BlurCB. Each shader lists them as the CBUFFER
-// entry PerFrameSSS (b1): D3D11 binds the constant buffer, ORG a view of the execution's latch region
-// (ORGSubsurfaceScattering.cpp).
+// entry PerFrameSSS , a view of the execution's latch region (ORGSubsurfaceScattering.cpp).
 struct SSSConstants
 {
 	float4 Kernels[SSSS_N_SAMPLES + SSSS_N_SAMPLES];

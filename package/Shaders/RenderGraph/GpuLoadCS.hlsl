@@ -1,6 +1,5 @@
-// The fixed GPU load of CS_PASS_SKIP runs (CS_GPU_LOAD=<groups>), on the render graph at the Present anchor
-// (src/RenderGraph/GpuLoadPass.cpp). The same arithmetic as the D3D11 load in GpuEventTimers.cpp, so both cost the same.
-// The output comes from the descriptor heap by index (BasicRHI's ABI); the push block must match LoadConstants there.
+// A fixed GPU load (CS_GPU_LOAD=<groups>), at the Present anchor (src/RenderGraph/GpuLoadPass.cpp). The output comes
+// from the descriptor heap by index (BasicRHI's ABI); the push block must match LoadConstants there.
 
 cbuffer LoadConstants : register(b0)
 {

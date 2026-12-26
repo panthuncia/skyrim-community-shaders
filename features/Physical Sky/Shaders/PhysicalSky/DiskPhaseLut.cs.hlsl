@@ -1,4 +1,4 @@
-// Dual-target (Common/OrgResources.hlsli). The graph reads the constants from a latch (ORGPhysicalSky).
+// The pass reads the constants from a latch (ORGPhysicalSky).
 #ifndef COMPUTESHADER
 #	define COMPUTESHADER
 #endif

@@ -1,8 +1,8 @@
-// Dual-target (Common/OrgResources.hlsli). Under ORG the shared constant buffers and the included headers'
-// resources (SharedData's depth, IBL, Skylighting, Terrain and Cloud Shadows, Light Limit Fix) are heap reads
-// through the push block (ORG_SHARED_CONSTANTS, ORG_HEADER_RESOURCES): the EXTERN entries below. Light Limit
-// Fix's strict lights are never read here: an UNREAD_LATCH entry. With PHYSICAL_SKY the scattering reads Physical
-// Sky's transmittance LUT, cloud shadow volume and its mean (EXTERN). The rest of Physical Sky's header is UNREAD.
+// The shared constant buffers and the included headers' resources (SharedData's depth, IBL, Skylighting, Terrain
+// and Cloud Shadows, Light Limit Fix) are heap reads through the push block (ORG_SHARED_CONSTANTS,
+// ORG_HEADER_RESOURCES): the EXTERN entries below. Light Limit Fix's strict lights are never read here: an
+// UNREAD_LATCH entry. With PHYSICAL_SKY the scattering reads Physical Sky's transmittance LUT, cloud shadow volume
+// and its mean (EXTERN). The rest of Physical Sky's header is UNREAD.
 #define ORG_SHARED_CONSTANTS
 #define ORG_HEADER_RESOURCES
 #include "Common/OrgResources.hlsli"
@@ -80,8 +80,8 @@ struct EngineLocalShadowConstants
 	LightLimitFix::LocalShadowData Shadows[4];
 };
 ENGINE_LOCAL_SHADOW_RESOURCES(ORG_RESOURCE)
-// One engine local shadow by index. Under ORG it is read from the latch buffer by offset: indexing the latched
-// array per thread made it a private array, which AMD's compiler keeps in scratch memory.
+// One engine local shadow by index. It is read from the latch buffer by offset: indexing the latched array per
+// thread made it a private array, which AMD's compiler keeps in scratch memory.
 LightLimitFix::LocalShadowData EngineLocalShadowAt(uint a_index)
 {
 	// LocalShadowData is 112 bytes: a float4x4 and three float4.

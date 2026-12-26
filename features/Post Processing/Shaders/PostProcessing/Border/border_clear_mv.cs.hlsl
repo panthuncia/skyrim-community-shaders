@@ -1,8 +1,8 @@
 #include "Common/OrgResources.hlsli"
 
-// Dual-target (Common/OrgResources.hlsli). Zeroes the motion vectors under the border, for frame generation. The motion vectors have
-// the size the world drew at, which an upscaler makes smaller than the image the border is drawn on. BufferDim is that size here.
-// D3D11 runs it after Post Processing's copies (Border::ClearMotionVectorsForFrameGen), the ORG chain as Border's last pass.
+// Zeroes the motion vectors under the border, for frame generation. The motion vectors have the size the world drew at, which an
+// upscaler makes smaller than the image the border is drawn on. BufferDim is that size here. The chain runs it as Border's last
+// pass.
 struct BorderConstants
 {
 	float4 BorderColor;  // color in xyz, depth threshold in w

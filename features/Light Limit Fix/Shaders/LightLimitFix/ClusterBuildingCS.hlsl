@@ -1,7 +1,6 @@
 #include "LightLimitFix/Common.hlsli"
 
-// LLF_ORG_BINDLESS: the OpenRenderGraph build (SPIR-V, push constants and descriptor-heap
-// resources). Otherwise the D3D11 build with register bindings and the FrameBuffer cbuffer.
+// The resources come from the descriptor heap, by the push block's indices.
 #include "LightLimitFix/OrgBindless.hlsli"
 #define GetPositionVS LLFGetPositionVS
 #define LLF_DECLARE_RESOURCES                                                         \

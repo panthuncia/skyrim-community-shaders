@@ -2,11 +2,10 @@
 #	define HEIGHTMAP
 #endif
 
-// The ORG build of the pixel stage (EnginePorts/ImageSpace, CS_ORG_IMAGESPACE): the slots each form reads from the heap, the
-// shared constants, and PerGeometry from the engine-constants capture through the pass's latch. The vertex stage is the graph's
-// fullscreen triangle: the heightmaps' four neighbour coordinates are made here instead. The ripple makers draw their own geometry:
-// their ORG vertex stage below pulls it by device address, which the port writes into the latch's PerFrame words (a ripple maker
-// reads no PerFrame).
+// The pixel stage (EnginePorts/ImageSpace): the slots each form reads from the heap, the shared constants, and PerGeometry from the
+// engine-constants capture through the pass's latch. The vertex stage is the graph's fullscreen triangle: the heightmaps' four
+// neighbour coordinates are made here instead. The ripple makers draw their own geometry: their ORG vertex stage below pulls it by
+// device address, which the port writes into the latch's PerFrame words (a ripple maker reads no PerFrame).
 #define ORG_SHARED_CONSTANTS
 // A ripple maker's PerFrame words hold its geometry's addresses instead (its vertex stage, below).
 #if !defined(RIPPLE_MAKER_WADING) && !defined(RIPPLE_MAKER_RAIN)

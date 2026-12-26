@@ -11,7 +11,7 @@
 namespace ImageBasedLighting
 {
 #if defined(IBL_DEFERRED)
-	// The deferred composite's: EXTERN entries of its resource list under ORG.
+	// The deferred composite's: EXTERN entries of its resource list.
 	ORG_RESOURCE(SRV, Texture2D<sh2>, EnvIBLTexture, 14)
 	ORG_RESOURCE(SRV, Texture2D<sh2>, SkyIBLTexture, 15)
 #else

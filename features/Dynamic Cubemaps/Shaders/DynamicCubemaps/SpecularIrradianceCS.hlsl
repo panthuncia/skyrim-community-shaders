@@ -4,9 +4,8 @@
 // Pre-filters environment cube map using GGX NDF importance sampling.
 // Part of specular IBL split-sum approximation.
 
-// Dual-target (Common/OrgResources.hlsli). Under ORG the shared constant buffers are heap reads
-// (ORG_SHARED_CONSTANTS). The mip's roughness is a PUSH struct: under ORG pushed with each mip's
-// dispatch, under D3D11 the cbuffer at b0.
+// The shared constant buffers are heap reads (ORG_SHARED_CONSTANTS). The mip's roughness is a PUSH
+// struct: pushed with each mip's dispatch.
 #define ORG_SHARED_CONSTANTS
 #include "Common/OrgResources.hlsli"
 

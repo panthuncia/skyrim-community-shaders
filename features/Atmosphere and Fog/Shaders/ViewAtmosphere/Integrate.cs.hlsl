@@ -2,9 +2,9 @@
 #	define COMPUTESHADER
 #endif
 
-// Dual-target (Common/OrgResources.hlsli). On the render graph every handle this program reads comes from one table
-// (ViewAtmosphere/MediumTableList.hlsli), written by ORGViewAtmosphereVolume. The push block holds the shared constants,
-// the table, the grid the dispatch works on (D3D11's b0) and the medium's parameters. Under D3D11 every declaration is the register it was, so FXC output is unchanged.
+// Every handle this program reads comes from one table (ViewAtmosphere/MediumTableList.hlsli), written by
+// ORGViewAtmosphereVolume. The push block holds the shared constants, the table, the grid the dispatch works on and the medium's
+// parameters.
 #define ORG_SHARED_CONSTANTS
 #define ORG_HEADER_RESOURCES
 #define VIEW_ATMOSPHERE_ORG_HANDLES

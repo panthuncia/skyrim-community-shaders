@@ -3,7 +3,6 @@
 //
 // The trees stand as DistantTree.hlsl places them, without Tree Wind.
 //
-// Only the native path has ray queries, so this shader builds with DXC alone.
 
 #include "Common/DeviceRef.hlsli"
 #include "Common/LinearDispatch.hlsli"

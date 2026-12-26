@@ -1,7 +1,7 @@
-// The ORG build of the pixel stage (EnginePorts/ImageSpace, CS_ORG_IMAGESPACE): t0 and s0 from the heap, the shared
-// constants, and PerGeometry from the engine-constants capture through the pass's latch. The copies whose vertex shader passes
-// the coordinates through use the graph's fullscreen triangle as their vertex stage. ISCopyScaleBias and ISCopyTextureMask use the
-// ORG vertex stage below: the same triangle, with the coordinates moved as vanilla's vertex shaders move them.
+// The pixel stage (EnginePorts/ImageSpace): t0 and s0 from the heap, the shared constants, and PerGeometry from the
+// engine-constants capture through the pass's latch. The copies whose vertex shader passes the coordinates through use the graph's
+// fullscreen triangle as their vertex stage. ISCopyScaleBias and ISCopyTextureMask use the ORG vertex stage below: the same
+// triangle, with the coordinates moved as vanilla's vertex shaders move them.
 #define ORG_SHARED_CONSTANTS
 // FrameBuffer is the PerFrame the engine's draw had bound (captured with PerGeometry), not CS's shared snapshot.
 #define ORG_SHARED_FRAMEBUFFER_AT PerGeometryAt
