@@ -73,8 +73,7 @@ namespace PostChain
 
 		/**
 		* @brief Velocity reductions into a 20 x 20 grid, its neighbour max, then the blur.
-		* The horizontal grid is declared on the display size. It is History: once the dispatches follow the dynamic size again,
-		* the rows below it carry over across frames.
+		* The horizontal grid is declared on the display size.
 		*/
 		class MotionBlurEffect final : public Effect
 		{
@@ -83,7 +82,7 @@ namespace PostChain
 			{
 				using namespace RenderGraph::Frame;
 				// One texel while the effect is off (the existence rule), so it holds no memory then.
-				horizontal = DeclareTexture2D("PostProcessing::MotionBlur::Horizontal", DependsOn(Vars::DisplaySize()), [](const Inputs& a_in) { return GridDesc((std::max)(a_in.Get(Vars::DisplaySize()).height, 1u)); }, GraphResources::Options{ .lifetime = GraphResources::Lifetime::History }, ExistsWhen(a_feature.enabled));
+				horizontal = DeclareTexture2D("PostProcessing::MotionBlur::Horizontal", DependsOn(Vars::DisplaySize()), [](const Inputs& a_in) { return GridDesc((std::max)(a_in.Get(Vars::DisplaySize()).height, 1u)); }, GraphResources::Options{ .lifetime = GraphResources::Lifetime::Transient }, ExistsWhen(a_feature.enabled));
 			}
 
 			const char* Update(PostProcessFeature&, std::vector<std::uint64_t>&) override

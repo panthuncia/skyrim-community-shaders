@@ -4,6 +4,8 @@
 #include "Features/PostProcessing/PostEffect.h"
 
 #include "Features/PostProcessing/Border.h"
+#include "Features/Upscaling.h"
+#include "Globals.h"
 #include "RenderGraph/ShaderBindings.h"
 
 #include <Resources/ExternalTextureResource.h>
@@ -38,6 +40,8 @@ namespace PostChain
 				// The shader skips pixels past this frame's dynamic size.
 				const auto& border = static_cast<Border&>(a_feature);
 				a_commit.Write(constants, border.Constants(a_commit.DisplaySize()));
+				if (!globals::features::upscaling.IsFrameGenerationActive())
+					return;
 				const auto width = motion.Width();
 				const auto height = motion.Height();
 				if (!width || !height)

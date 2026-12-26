@@ -326,16 +326,6 @@ void Skylighting::RenderOcclusion()
 		PlaceSkyOcclusionMap();
 }
 
-void Skylighting::CaptureShadowCascadeSRV(ID3D11ShaderResourceView* a_shadowMap)
-{
-	ID3D11ShaderResourceView* srv = a_shadowMap;
-	if (srv)
-		srv->AddRef();
-	if (shadowCascadeSRV)
-		shadowCascadeSRV->Release();
-	shadowCascadeSRV = srv;
-}
-
 void Skylighting::Main_Precipitation_RenderOcclusion::thunk()
 {
 	NativeHooks::Fired<Main_Precipitation_RenderOcclusion>();

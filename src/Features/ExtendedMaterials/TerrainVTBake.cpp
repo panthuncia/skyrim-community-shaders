@@ -68,7 +68,7 @@ void TerrainVTBake::TrackLoadedCells(TerrainVT& terrainVT, const std::vector<Lan
 	loadedCells = std::move(current);
 }
 
-bool TerrainVTBake::PassesCoverPage(const TerrainVT::Page& page, const std::unordered_set<uint32_t>& drawnQuads) const
+bool TerrainVTBake::QuadsCoverPage(const TerrainVT::Page& page) const
 {
 	// The border too: filter taps at the page edge read it, and the bake draws into it.
 	const auto rect = page.RectWithBorder();
@@ -81,7 +81,7 @@ bool TerrainVTBake::PassesCoverPage(const TerrainVT::Page& page, const std::unor
 				continue;
 			const int32_t qx = cx * 2 + (q & 1), qy = cy * 2 + (q >> 1);
 			const double minX = qx * kQuadUnits, minY = qy * kQuadUnits;
-			if (minX < rect.maxX && minX + kQuadUnits > rect.minX && minY < rect.maxY && minY + kQuadUnits > rect.minY && !drawnQuads.contains(CellKey(qx, qy)))
+			if (minX < rect.maxX && minX + kQuadUnits > rect.minX && minY < rect.maxY && minY + kQuadUnits > rect.minY && !graphQuads.contains(CellKey(qx, qy)))
 				return false;
 		}
 	}
@@ -98,7 +98,7 @@ std::vector<TerrainVT::Page> TerrainVTBake::TakeGraphPages(TerrainVT& terrainVT,
 		bakedContentKey = contentKey;
 		terrainVT.InvalidateAll();
 	}
-	return terrainVT.TakeBakes([&](const TerrainVT::Page& page) { return GraphBakeOf(terrainVT, page, true) != GraphBake::Wait; });
+	return terrainVT.TakeBakes([&](const TerrainVT::Page& page) { return GraphBakeOf(terrainVT, page) != GraphBake::Wait; });
 }
 
 void TerrainVTBake::MarkChanged(TerrainVT& terrainVT, const QuadVersions& a_before, const QuadVersions& a_now)
@@ -137,9 +137,6 @@ void TerrainVTBake::SetGraphQuads(TerrainVT& terrainVT, const std::vector<GraphQ
 		current[CellKey(x, y)] += quad.version;
 	}
 	MarkChanged(terrainVT, graphQuads, current);
-	graphQuadKeys.clear();
-	for (const auto& [key, version] : current)
-		graphQuadKeys.insert(key);
 	graphQuads = std::move(current);
 }
 
@@ -148,15 +145,14 @@ bool TerrainVTBake::GraphQuadsUnder(const TerrainVT::Page& page) const
 	const auto rect = page.RectWithBorder();
 	for (auto y = static_cast<int32_t>(std::floor(rect.minY / kQuadUnits)); y * kQuadUnits < rect.maxY; ++y)
 		for (auto x = static_cast<int32_t>(std::floor(rect.minX / kQuadUnits)); x * kQuadUnits < rect.maxX; ++x)
-			if (graphQuadKeys.contains(CellKey(x, y)))
+			if (graphQuads.contains(CellKey(x, y)))
 				return true;
 	return false;
 }
 
-TerrainVTBake::GraphBake TerrainVTBake::GraphBakeOf(TerrainVT& terrainVT, const TerrainVT::Page& page, bool a_landDrawn) const
+TerrainVTBake::GraphBake TerrainVTBake::GraphBakeOf(TerrainVT& terrainVT, const TerrainVT::Page& page) const
 {
-	static const std::unordered_set<uint32_t> kNone;
-	if (PassesCoverPage(page, a_landDrawn ? graphQuadKeys : kNone))
+	if (QuadsCoverPage(page))
 		return GraphBake::Complete;
 	return page.mip > kStrictMips && !terrainVT.Published(page) ? GraphBake::Incomplete : GraphBake::Wait;
 }

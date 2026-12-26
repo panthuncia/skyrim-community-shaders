@@ -8,21 +8,21 @@
 
 #if defined(VOLUMETRIC_FOG_FAR_GRID)
 // The far volume variant reads its own grid parameters from the same constant buffer.
-#	define VOLUMETRIC_FOG_FLAGS VolumetricFogFarGridSizeAndFlags.w
-#	define VOLUMETRIC_FOG_GRID_SIZE VolumetricFogFarGridSizeAndFlags.xyz
-#	define VOLUMETRIC_FOG_INV_GRID_SIZE VolumetricFogFarInvGridSizeAndNearFade.xyz
-#	define VOLUMETRIC_FOG_NEAR_FADE_INV VolumetricFogFarInvGridSizeAndNearFade.w
-#	define EXP_HEIGHT_FOG_GRID_SIZE_Z VolumetricFogFarGridSizeAndFlags.z
-#	define EXP_HEIGHT_FOG_GRID_Z_PARAMS VolumetricFogFarGridZParams.xyz
-#	define VOLUMETRIC_FOG_HISTORY_WEIGHT VolumetricFogHistoryParameters.z
+#	define VOLUMETRIC_FOG_FLAGS VolumetricFog.FarGridSizeAndFlags.w
+#	define VOLUMETRIC_FOG_GRID_SIZE VolumetricFog.FarGridSizeAndFlags.xyz
+#	define VOLUMETRIC_FOG_INV_GRID_SIZE VolumetricFog.FarInvGridSizeAndNearFade.xyz
+#	define VOLUMETRIC_FOG_NEAR_FADE_INV VolumetricFog.FarInvGridSizeAndNearFade.w
+#	define EXP_HEIGHT_FOG_GRID_SIZE_Z VolumetricFog.FarGridSizeAndFlags.z
+#	define EXP_HEIGHT_FOG_GRID_Z_PARAMS VolumetricFog.FarGridZParams.xyz
+#	define VOLUMETRIC_FOG_HISTORY_WEIGHT VolumetricFog.HistoryParameters.z
 #else
-#	define VOLUMETRIC_FOG_FLAGS VolumetricFogGridSizeAndFlags.w
-#	define VOLUMETRIC_FOG_GRID_SIZE VolumetricFogGridSizeAndFlags.xyz
-#	define VOLUMETRIC_FOG_INV_GRID_SIZE VolumetricFogInvGridSizeAndNearFade.xyz
-#	define VOLUMETRIC_FOG_NEAR_FADE_INV VolumetricFogInvGridSizeAndNearFade.w
-#	define EXP_HEIGHT_FOG_GRID_SIZE_Z VolumetricFogGridSizeAndFlags.z
-#	define EXP_HEIGHT_FOG_GRID_Z_PARAMS VolumetricFogGridZParams.xyz
-#	define VOLUMETRIC_FOG_HISTORY_WEIGHT VolumetricFogHistoryParameters.x
+#	define VOLUMETRIC_FOG_FLAGS VolumetricFog.GridSizeAndFlags.w
+#	define VOLUMETRIC_FOG_GRID_SIZE VolumetricFog.GridSizeAndFlags.xyz
+#	define VOLUMETRIC_FOG_INV_GRID_SIZE VolumetricFog.InvGridSizeAndNearFade.xyz
+#	define VOLUMETRIC_FOG_NEAR_FADE_INV VolumetricFog.InvGridSizeAndNearFade.w
+#	define EXP_HEIGHT_FOG_GRID_SIZE_Z VolumetricFog.GridSizeAndFlags.z
+#	define EXP_HEIGHT_FOG_GRID_Z_PARAMS VolumetricFog.GridZParams.xyz
+#	define VOLUMETRIC_FOG_HISTORY_WEIGHT VolumetricFog.HistoryParameters.x
 #endif
 
 #define VolumetricFogGridSize VOLUMETRIC_FOG_GRID_SIZE
@@ -42,9 +42,9 @@
 #define VolumetricFogInvGridSize VOLUMETRIC_FOG_INV_GRID_SIZE
 #define VolumetricFogNearFadeInDistanceInv VOLUMETRIC_FOG_NEAR_FADE_INV
 #define VolumetricFogHistoryWeight VOLUMETRIC_FOG_HISTORY_WEIGHT
-#define VolumetricFogHistoryMissSampleCount max(1u, min(16u, (uint)(VolumetricFogHistoryParameters.y + 0.5f)))
-#define VolumetricFogSampleJitterMultiplier VolumetricFogJitterParameters.x
-#define VolumetricFogStateFrameIndexMod8 ((uint)(VolumetricFogJitterParameters.y + 0.5f))
+#define VolumetricFogHistoryMissSampleCount max(1u, min(16u, (uint)(VolumetricFog.HistoryParameters.y + 0.5f)))
+#define VolumetricFogSampleJitterMultiplier VolumetricFog.JitterParameters.x
+#define VolumetricFogStateFrameIndexMod8 ((uint)(VolumetricFog.JitterParameters.y + 0.5f))
 #include "ExponentialHeightFog/VolumetricFogCommon.hlsli"
 
 namespace ExponentialHeightFog

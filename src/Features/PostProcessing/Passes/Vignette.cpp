@@ -51,7 +51,7 @@ namespace PostChain
 					.program = std::move(program),
 					.bindings = { Bind::Srv(a_builder.Current()), Bind::Latch(constants) },
 					.target = image,
-					.viewport = a_builder.DynamicViewport() });
+					.viewport = a_builder.FullViewport() });
 				a_builder.SetCurrent(image);
 				if (a_builder.Failed())
 					return nullptr;

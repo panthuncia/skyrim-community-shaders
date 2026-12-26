@@ -28,7 +28,6 @@ std::uint32_t ExponentialHeightFogPasses::Debug()
 #include <rhi_interop_vulkan.h>
 
 #include "Deferred.h"
-#include "EnginePorts/Targets/TargetRef.h"
 #include "EnginePorts/Tripwire/Tripwire.h"
 #include "Features/CloudShadows.h"
 #include "Features/CloudShadows/CloudShadowsPasses.h"
@@ -51,6 +50,7 @@ std::uint32_t ExponentialHeightFogPasses::Debug()
 #include "Globals.h"
 #include "RenderGraph/AnchorPasses.h"
 #include "RenderGraph/ComputeProgram.h"
+#include "RenderGraph/DepthViewSource.h"
 #include "RenderGraph/Frame/Declare.h"
 #include "RenderGraph/Frame/Observed.h"
 #include "RenderGraph/Frame/TemporalHistory.h"
@@ -481,45 +481,6 @@ namespace
 		Step step;
 	};
 
-	// The sun's shadow light data, from the latch. On a run without the fog's frame it copies zeros nobody reads.
-	struct UploadBindings
-	{
-		org::ResourceBindingToken buffer;
-	};
-
-	struct UploadFrame
-	{
-		std::shared_ptr<const FogState> state;
-	};
-
-	class UploadPass final : public org::TypedRenderGraphPass<UploadPass, UploadFrame, UploadBindings>
-	{
-	public:
-		explicit UploadPass(std::shared_ptr<const FogState> a_state) :
-			state(std::move(a_state)) {}
-
-		UploadBindings Declare(org::PassBuilder& a_builder)
-		{
-			a_builder.PreferQueue(org::QueueKind::Graphics);
-			return { a_builder.CopyDestination(state->textures->directionalShadowLights->Graph()) };
-		}
-
-		void Revision(std::vector<std::uint64_t>& a_out) const { FrameAnchors::RevisionOf(a_out, state.get()); }
-
-		UploadFrame Prepare(const UploadBindings&, const org::PassPrepareContext&) const { return { state }; }
-
-		static void Record(const UploadBindings& a_bindings, const UploadFrame& a_frame, org::PassRecordContext& a_recording)
-		{
-			const auto region = a_frame.state->fixed->latch->At(a_recording.Run());
-			a_recording.Commands().CopyBufferRegion(a_recording.Resolve(a_bindings.buffer).GetHandle(), 0,
-				region.buffer->GetAPIResource().GetHandle(), region.offset + offsetof(LatchData, directionalShadow),
-				sizeof(Deferred::DirectionalShadowLightData));
-		}
-
-	private:
-		std::shared_ptr<const FogState> state;
-	};
-
 	// Copies into the histories. On a run without the fog's frame the history is never read, since
 	// the next graph frame is not consecutive. Each copy takes the whole version it resolves, so a resize needs no new pass.
 	struct HistoryBindings
@@ -625,33 +586,10 @@ namespace
 		return {};
 	}
 
-	/** @brief The engine's depth-stencil import when it is one of the engine's, else its own. */
-	Source ImportDepthView(ID3D11ShaderResourceView* a_view, const char* a_id)
+	/** @brief One of the engine's shadow maps, bound with every slice. */
+	Source ShadowMap(ID3D11ShaderResourceView* a_view, const char* a_id)
 	{
-		if (!a_view)
-			return {};
-		winrt::com_ptr<ID3D11Resource> resource;
-		a_view->GetResource(resource.put());
-		auto texture = resource.try_as<ID3D11Texture2D>();
-		if (!texture)
-			return {};
-		D3D11_SHADER_RESOURCE_VIEW_DESC viewDesc{};
-		a_view->GetDesc(&viewDesc);
-		const bool wholeArray = viewDesc.ViewDimension == D3D11_SRV_DIMENSION_TEXTURE2DARRAY;
-		// An engine field handle names its target. Identify takes handles only, so the view is asked first, then its texture.
-		namespace Targets = RenderGraph::Engine::Targets;
-		using RenderGraph::Engine::Tripwire::IsHandle;
-		std::optional<Targets::TargetRef> target;
-		if (IsHandle(a_view))
-			target = Targets::Identify(static_cast<const ID3D11View*>(a_view));
-		if (!target && IsHandle(texture.get()))
-			target = Targets::Identify(static_cast<const ID3D11Resource*>(texture.get()));
-		if (target && target->kind == Targets::Kind::Depth)
-			return { FrameAnchors::EngineTexture(FrameAnchors::Depth(target->index)), {}, wholeArray };
-		RE::BSGraphics::DepthStencilData imported{};
-		imported.texture = REX::W32::AsW32(texture.get());
-		imported.depthSRV = REX::W32::AsW32(a_view);
-		return { FrameAnchors::ImportTexture(a_id, { .depth = &imported }), {}, wholeArray };
+		return { RenderGraph::DepthViewSource::Of(a_view).Resolve(a_id), {}, true };
 	}
 
 	/** @brief As Util::GetCurrentSceneDepthSRV(true). */
@@ -1038,7 +976,11 @@ struct ExponentialHeightFogPasses::Impl
 		const auto add = [&](std::string_view a_name, FrameAnchors::PassKind a_kind, std::function<std::shared_ptr<org::RenderPass>()> a_make) {
 			passes.Add(a_name, a_kind, std::move(a_make));
 		};
-		add("upload", FrameAnchors::PassKind::Copy, [shared] { return std::make_shared<UploadPass>(shared); });
+		// The sun's shadow light data. On a run without the fog's frame it copies zeros nobody reads.
+		add("upload", FrameAnchors::PassKind::Copy, [shared] {
+			return RenderGraph::AnchorPasses::MakeLatchCopy(
+				{ { shared->textures->directionalShadowLights->Graph(), offsetof(LatchData, directionalShadow), sizeof(Deferred::DirectionalShadowLightData) } }, shared->fixed->latch);
+		});
 		const auto& observedShape = a_shape.observed;
 		if (observedShape.temporal && ExponentialHeightFogPasses::Debug() == 9)
 			AddClears(passes, shared);
@@ -1094,8 +1036,8 @@ void ExponentialHeightFogPasses::Setup()
 	QueuePrograms(fixed->nearPrograms, false);
 	QueuePrograms(fixed->farPrograms, true);
 	// Linear clamp, and the comparison sampler for the directional shadow map.
-	fixed->linearSampler = ShaderBindings::CreateSamplerFromD3D11(ExponentialHeightFog::SamplerDesc(false));
-	fixed->shadowSampler = ShaderBindings::CreateSamplerFromD3D11(ExponentialHeightFog::SamplerDesc(true));
+	fixed->linearSampler = ShaderBindings::Sampler(ShaderBindings::SamplerPreset::LinearClamp);
+	fixed->shadowSampler = ShaderBindings::CreateSamplerFromD3D11(ExponentialHeightFog::ShadowSamplerDesc());
 	fixed->latch = RenderGraph::MakeLatch("cs.exp-height-fog.latch", static_cast<std::uint32_t>(sizeof(LatchData)));
 	fixed->gate = RenderGraph::RunGate::Create("cs.exp-height-fog.gate", 2 * static_cast<std::uint32_t>(Step::Count));
 	if (!fixed->linearSampler || !fixed->shadowSampler)
@@ -1152,7 +1094,7 @@ bool ExponentialHeightFogPasses::Prepass()
 	const auto shadow = Deferred::LatchDirectionalShadow();
 	data.directionalShadow = shadow.light;
 	if (shadow.map) {
-		seen.inputs[kDirectionalShadowMap] = ImportDepthView(shadow.map, "cs.exp-height-fog.directional-shadow-map");
+		seen.inputs[kDirectionalShadowMap] = ShadowMap(shadow.map, "cs.exp-height-fog.directional-shadow-map");
 		if (!seen.inputs[kDirectionalShadowMap])
 			Fatal("the directional shadow map cannot be imported");
 		inputs.directionalShadow = true;
@@ -1201,7 +1143,7 @@ bool ExponentialHeightFogPasses::Prepass()
 			inputs.localShadows = true;
 		}
 		if (auto* view = fog.BuildEngineLocalShadowData(data.engineShadows)) {
-			seen.inputs[kEngineShadowMaps] = ImportDepthView(view, "cs.exp-height-fog.engine-shadow-maps");
+			seen.inputs[kEngineShadowMaps] = ShadowMap(view, "cs.exp-height-fog.engine-shadow-maps");
 			if (!seen.inputs[kEngineShadowMaps])
 				Fatal("the engine's shadow maps cannot be imported");
 			inputs.engineLocalShadows = true;

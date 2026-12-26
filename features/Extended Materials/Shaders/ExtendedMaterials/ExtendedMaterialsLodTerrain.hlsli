@@ -16,8 +16,7 @@
 
 ORG_HEADER_SRV(Texture2D<uint4>, LodTerrainData, 27)
 
-// Bindless builds read the constants from a buffer of float4 rows (t33), the same bytes as the cbuffer below: Drawcall Limit
-// Fix's draws keep b13 for their frame block. Rows, not one structure: a structure this size is over D3D's 2048-byte stride limit.
+// The constants are a buffer of float4 rows (t33): Drawcall Limit Fix's draws keep b13 for their frame block. Rows, not one structure: a structure this size is over D3D's 2048-byte stride limit.
 ORG_HEADER_SRV(StructuredBuffer<float4>, LodTerrainConstants, 33)
 #define LodTerrainWindow LodTerrainConstants[0]
 #define LodTerrainCell asint(LodTerrainConstants[1])

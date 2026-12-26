@@ -202,17 +202,6 @@ ViewAtmosphere::AtlasLayout ViewAtmosphere::LayoutFor(float2 a_screen, std::uint
 	}
 }
 
-D3D11_SAMPLER_DESC ViewAtmosphere::SamplerDesc(bool a_comparison)
-{
-	D3D11_SAMPLER_DESC desc{};
-	desc.Filter = a_comparison ? D3D11_FILTER_COMPARISON_MIN_MAG_LINEAR_MIP_POINT : D3D11_FILTER_MIN_MAG_MIP_LINEAR;
-	desc.AddressU = desc.AddressV = desc.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
-	desc.MaxLOD = D3D11_FLOAT32_MAX;
-	if (a_comparison)
-		desc.ComparisonFunc = D3D11_COMPARISON_LESS_EQUAL;
-	return desc;
-}
-
 std::uint32_t ViewAtmosphere::InputFlags::Bits() const
 {
 	return (directionalShadow ? 1u : 0u) | (ibl ? 4u : 0u) | (probes ? 8u : 0u) | (localLights ? 32u : 0u) | (localShadows ? 64u : 0u) |

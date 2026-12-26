@@ -16,6 +16,8 @@
 #include "Util.h"
 #include "Utils/DebugSection.h"
 #include "Utils/EditorIDCache.h"
+#include "Utils/GameThread.h"
+#include "Utils/GameWrites.h"
 
 #define I18N_KEY_PREFIX "feature.true_pbr."
 
@@ -257,21 +259,24 @@ void TruePBR::DrawSettings()
 				ImGui::TreePop();
 			}
 			if (wasEdited) {
-				std::lock_guard lock(BSLightingShaderMaterialPBR::AllMutex);
-				for (auto& [material, extensions] : BSLightingShaderMaterialPBR::All) {
-					if (extensions.textureSetData == selectedPbrTextureSet) {
-						material->ApplyTextureSetData(*extensions.textureSetData);
-					}
-				}
-				std::lock_guard landscapeLock(BSLightingShaderMaterialPBRLandscape::AllMutex);
-				for (auto& [material, textureSets] : BSLightingShaderMaterialPBRLandscape::All) {
-					for (uint32_t textureSetIndex = 0; textureSetIndex < BSLightingShaderMaterialPBRLandscape::NumTiles; ++textureSetIndex) {
-						if (textureSets[textureSetIndex] == selectedPbrTextureSet) {
-							const DrawcallLimitFix::MaterialWriteScope written{ material };
-							SetupPBRLandscapeTextureParameters(*material, *textureSets[textureSetIndex], textureSetIndex);
+				// A copy: the sliders can change the set again before the write runs.
+				GameThread::Write(GameWrite::kPBRMaterials, [selected = selectedPbrTextureSet, data = *selectedPbrTextureSet] {
+					std::lock_guard lock(BSLightingShaderMaterialPBR::AllMutex);
+					for (auto& [material, extensions] : BSLightingShaderMaterialPBR::All) {
+						if (extensions.textureSetData == selected) {
+							material->ApplyTextureSetData(data);
 						}
 					}
-				}
+					std::lock_guard landscapeLock(BSLightingShaderMaterialPBRLandscape::AllMutex);
+					for (auto& [material, textureSets] : BSLightingShaderMaterialPBRLandscape::All) {
+						for (uint32_t textureSetIndex = 0; textureSetIndex < BSLightingShaderMaterialPBRLandscape::NumTiles; ++textureSetIndex) {
+							if (textureSets[textureSetIndex] == selected) {
+								const DrawcallLimitFix::MaterialWriteScope written{ material };
+								SetupPBRLandscapeTextureParameters(*material, data, textureSetIndex);
+							}
+						}
+					}
+				});
 			}
 			if (selectedPbrTextureSet != nullptr) {
 				if (Util::Button(T(TKEY("save"), "Save"))) {
@@ -375,12 +380,14 @@ void TruePBR::DrawSettings()
 			}
 			if (wasEdited) {
 				UpdateMaterialObjectBinding(*selectedPbrMaterialObject);
-				std::lock_guard lock(BSLightingShaderMaterialPBR::AllMutex);
-				for (auto& [material, extensions] : BSLightingShaderMaterialPBR::All) {
-					if (extensions.materialObjectData == selectedPbrMaterialObject) {
-						material->ApplyMaterialObjectData(*extensions.materialObjectData);
+				GameThread::Write(GameWrite::kPBRMaterials, [selected = selectedPbrMaterialObject, data = *selectedPbrMaterialObject] {
+					std::lock_guard lock(BSLightingShaderMaterialPBR::AllMutex);
+					for (auto& [material, extensions] : BSLightingShaderMaterialPBR::All) {
+						if (extensions.materialObjectData == selected) {
+							material->ApplyMaterialObjectData(data);
+						}
 					}
-				}
+				});
 			}
 			if (selectedPbrMaterialObject != nullptr) {
 				if (Util::Button(T(TKEY("material_save"), "Save"))) {
@@ -463,40 +470,6 @@ void TruePBR::SetupTextureSetData()
 			logger::error("Failed to deserialize config for {}: {}.", editorId, e.what());
 			return false;
 		} }, enableVerboseJsonLogging);
-}
-
-void TruePBR::ReloadTextureSetData()
-{
-	if (enableVerboseJsonLogging) {
-		logger::info("[TruePBR] reloading PBR texture set configs");
-	}
-
-	PNState::ReadPBRRecordConfigs("Data\\PBRTextureSets", [this](const std::string& editorId, const json& config) {
-		try {
-			if (auto it = pbrTextureSets.find(editorId); it != pbrTextureSets.cend()) {
-				it->second = config;
-			}
-			return true;
-		} catch (const std::exception& e) {
-			logger::error("Failed to deserialize config for {}: {}.", editorId, e.what());
-			return false;
-		} }, enableVerboseJsonLogging);
-
-	std::lock_guard lock(BSLightingShaderMaterialPBR::AllMutex);
-	for (const auto& [material, extensions] : BSLightingShaderMaterialPBR::All) {
-		if (extensions.textureSetData != nullptr) {
-			material->ApplyTextureSetData(*extensions.textureSetData);
-		}
-	}
-	std::lock_guard landscapeLock(BSLightingShaderMaterialPBRLandscape::AllMutex);
-	for (const auto& [material, textureSets] : BSLightingShaderMaterialPBRLandscape::All) {
-		for (uint32_t textureSetIndex = 0; textureSetIndex < BSLightingShaderMaterialPBRLandscape::NumTiles; ++textureSetIndex) {
-			if (textureSets[textureSetIndex] != nullptr) {
-				const DrawcallLimitFix::MaterialWriteScope written{ material };
-				SetupPBRLandscapeTextureParameters(*material, *textureSets[textureSetIndex], textureSetIndex);
-			}
-		}
-	}
 }
 
 TruePBR::PBRTextureSetData* TruePBR::GetPBRTextureSetData(const RE::TESForm* textureSet)
@@ -896,25 +869,6 @@ void SetupLandscapeTexture(BSLightingShaderMaterialPBRLandscape& material, RE::T
 		textureSet->SetTexture(BSLightingShaderMaterialPBRLandscape::RmaosTexture, material.landscapeRMAOSTextures[textureIndex]);
 		textureSet->SetTexture(BSLightingShaderMaterialPBRLandscape::DisplacementTexture, material.landscapeDisplacementTextures[textureIndex]);
 		SetupPBRLandscapeTextureParameters(material, *textureSetData, textureIndex);
-		// Once per set: which plugin's record won and what its RMAOS and displacement slots name. A set configured as PBR
-		// whose record names no RMAOS draws with the default (rough and metallic): usually a plugin overriding the record.
-		static std::unordered_set<const RE::BGSTextureSet*> reported;
-		static std::mutex reportedMutex;
-		if (std::scoped_lock lock(reportedMutex); reported.insert(textureSet).second) {
-			const auto* file = textureSet->GetFile(-1);
-			// The record's TX00-TX07 are not in BSTextureSet::Texture's order: the RMAOS slot (the environment mask) is TX02, and
-			// the displacement slot (height) is TX04.
-			const char* rmaos = textureSet->textures[2].textureName.c_str();
-			const char* displacement = textureSet->textures[4].textureName.c_str();
-			const bool missing = material.landscapeRMAOSTextures[textureIndex] == nullptr;
-			const auto text = fmt::format("[TruePBR] landscape PBR set '{}' (record from '{}'): RMAOS '{}'{}, displacement '{}'{}", textureSet->GetFormEditorID(),
-				file ? file->GetFilename() : "?", rmaos ? rmaos : "", missing ? " (missing)" : "", displacement ? displacement : "",
-				material.landscapeDisplacementTextures[textureIndex] == nullptr ? " (missing)" : "");
-			if (missing)
-				logger::warn("{}", text);
-			else
-				logger::info("{}", text);
-		}
 	}
 	material.isPbr[textureIndex] = isPbr;
 

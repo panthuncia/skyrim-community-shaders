@@ -1,12 +1,11 @@
 #include "ViewAtmospherePasses.h"
-#include "Snapshot/EngineReads.h"
 #include "Snapshot/FrameCamera.h"
 
 // volk must precede every Vulkan header in this translation unit.
 #include <rhi_interop_vulkan.h>
 
 #include "EnginePorts/Targets/EngineTargetSet.h"
-#include "EnginePorts/Textures/GpuTextures.h"
+#include "EnginePorts/Textures/NullTextures.h"
 #include "Features/DynamicCubemaps.h"
 #include "Features/DynamicCubemaps/DynamicCubemapsPasses.h"
 #include "Features/ExponentialHeightFog.h"
@@ -45,7 +44,6 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
-#include <cstring>
 #include <optional>
 #include <string>
 #include <vector>
@@ -79,52 +77,6 @@ namespace
 		desc.BindFlags = a_bind;
 		return desc;
 	}
-
-	// Copies the start of the run's latch region into a buffer: the parameters into the published buffer. A run without them
-	// copies the zeros of no medium.
-	struct LatchCopyBindings
-	{
-		org::ResourceBindingToken buffer;
-	};
-
-	struct LatchCopyFrame
-	{
-		std::shared_ptr<const org::LatchBlock> latch;
-		std::uint32_t bytes = 0;
-	};
-
-	class LatchCopyPass final : public org::TypedRenderGraphPass<LatchCopyPass, LatchCopyFrame, LatchCopyBindings>
-	{
-	public:
-		LatchCopyPass(std::shared_ptr<org::Resource> a_buffer, std::shared_ptr<const org::LatchBlock> a_latch, std::uint32_t a_bytes) :
-			buffer(std::move(a_buffer)), latch(std::move(a_latch)), bytes(a_bytes) {}
-
-		LatchCopyBindings Declare(org::PassBuilder& a_builder)
-		{
-			a_builder.PreferQueue(org::QueueKind::Graphics);
-			return { a_builder.CopyDestination(buffer) };
-		}
-
-		void Revision(std::vector<std::uint64_t>& a_out) const
-		{
-			FrameAnchors::RevisionOf(a_out, latch.get());
-			a_out.push_back(bytes);
-		}
-
-		LatchCopyFrame Prepare(const LatchCopyBindings&, const org::PassPrepareContext&) const { return { latch, bytes }; }
-
-		static void Record(const LatchCopyBindings& a_bindings, const LatchCopyFrame& a_frame, org::PassRecordContext& a_recording)
-		{
-			const auto region = a_frame.latch->At(a_recording.Run());
-			a_recording.Commands().CopyBufferRegion(a_recording.Resolve(a_bindings.buffer).GetHandle(), 0, region.buffer->GetAPIResource().GetHandle(),
-				region.offset, a_frame.bytes);
-		}
-
-	private:
-		std::shared_ptr<org::Resource> buffer;
-		std::shared_ptr<const org::LatchBlock> latch;
-		std::uint32_t bytes = 0;
-	};
 
 	/** @brief The medium client's key: the shared volume's inputs while it is on. */
 	struct MediumKey
@@ -204,79 +156,19 @@ struct ViewAtmospherePasses::Impl
 	RenderGraph::Frame::DeclaredClientOf<const CompositeKey> composite;
 	// The composite's stand-in for the clouds' transmittance while it reads no clouds: no cloud, as their neutral clear.
 	RenderGraph::Frame::DeclaredTexture2D noCloud;
-	// The null descriptor, for the clouds' other inputs while they are not read. It reads zero.
-	std::uint32_t nullIndex = DCLF::GpuTextures::kInvalid;
-	std::shared_ptr<const void> nullOwner;
+	// For the clouds' other inputs while they are not read.
+	DCLF::NullTextures nulls{ ViewAtmospherePasses::kName };
 
 	// What the last Prepass found the composite can read, and whether Physical Sky would render if it were on.
 	// The composite's key reads it, the sky flag with Physical Sky's toggle.
 	RenderGraph::Frame::Observed<CompositeSeen> observed{ "ViewAtmosphere.Composite" };
 	std::optional<CompositeRun> pendingRun;
 	std::uint64_t compositeFrame = UINT64_MAX;  // the render frame (FrameClock) the composite last ran in
-	bool reportedRun = false;                   // the first run's inputs are logged once
 	// The parameters Prepass staged. The commit clears what the registration the run executes does not bind.
 	ViewAtmosphere::Parameters frameParameters{};
 	// What the medium's last commit wrote. The composite runs later in the frame, in another run with a latch region of its own.
 	ViewAtmosphere::Parameters committedParameters{};
 	std::shared_ptr<org::LatchBlock> compositeLatch;
-
-	/** @brief One line with what the first run reads, to tell its inputs apart between the modes. */
-	void ReportFirstRun(const D3D11_TEXTURE2D_DESC& a_main, std::uint32_t a_width, std::uint32_t a_height) const
-	{
-		DXGI_FORMAT depthFormat = DXGI_FORMAT_UNKNOWN;
-		if (auto* depth = REX::W32::AsReal(CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer)->GetDepthStencilData().depthStencils[RE::RENDER_TARGETS_DEPTHSTENCIL::kMAIN].texture)) {
-			D3D11_TEXTURE2D_DESC depthDesc{};
-			depth->GetDesc(&depthDesc);
-			depthFormat = depthDesc.Format;
-		}
-		const auto& fog = globals::features::exponentialHeightFog.settings;
-		const auto& atmosphere = globals::features::viewAtmosphere.settings;
-		const auto& fogPasses = ExponentialHeightFogPasses::Get();
-		const auto slices = fogPasses.Slices();
-		const auto& shared = globals::state->lastSharedData;
-		const auto& sky = globals::features::physicalSky.cbData;
-		const auto& camera = Snapshot::FrameCamera::Main().GetCameraPosAdjust();
-		logger::info(
-			"[ORG] Atmosphere and Fog: the first post-water composite: kMAIN {}x{} format {}, groups for {}x{}, depth format {}; "
-			"fog on {}, volumetric {}, density {:.4f}/{:.4f}, start {:.0f}, volumetric start {:.0f}, local range {:.0f}, near range {:.0f}; "
-			"the fog's graph volumes {} (slices {}/{}); Physical Sky renders {}, clouds {}, lightning {:.2f}; PostWaterComposite {}, near plane {:.2f}, "
-			"camera ({:.0f}, {:.0f}, {:.0f})",
-			a_main.Width, a_main.Height, static_cast<int>(a_main.Format), a_width, a_height, static_cast<int>(depthFormat), fog.enabled.Get(), fog.volumetricFogEnabled.Get(),
-			fog.fogDensity.Get(), fog.fogDensity2.Get(), fog.startDistance, fog.volumetricFogStartDistance, atmosphere.localRange, atmosphere.nearRange,
-			fogPasses.Readable() ? "ran this frame" : "did not run this frame", slices ? slices->first : 0u, slices ? slices->second : 0u,
-			sky.enabled, sky.enableVolumetricClouds, sky.lightningColorIntensity.w, shared.PostWaterComposite,
-			shared.CameraData.y, camera.x, camera.y, camera.z);
-		ReportAnalyticInputs();
-	}
-
-	/**
-	* @brief The analytic fog's inputs in the bytes the shared constants latch from, and the opacity the shader should get from them.
-	* Finds the fog's settings block in the FeatureData bytes by content, so a block at the wrong place or stale shows as missing.
-	*/
-	static void ReportAnalyticInputs()
-	{
-		const auto expected = globals::features::exponentialHeightFog.GetCommonBufferData();
-		const auto& bytes = globals::state->lastFeatureData;
-		std::optional<std::size_t> offset;
-		for (std::size_t at = 0; at + sizeof(expected) <= bytes.size(); at += 16)
-			if (std::memcmp(bytes.data() + at, &expected, sizeof(expected)) == 0) {
-				offset = at;
-				break;
-			}
-		const auto& camera = Snapshot::FrameCamera::Main().GetCameraPosAdjust();
-		// The shader's HeightDensityIntegral for a level ray at the camera's height, at 20000 and 100000 units.
-		const auto opacity = [&](float a_length) {
-			const double height = static_cast<double>(camera.z) - expected.fogHeight;
-			const double falloff = expected.fogHeightFalloff * 0.001;
-			const double perUnit = height <= 0.0 ? 0.69314718056 : std::exp2(-falloff * height) * 0.69314718056;
-			return 1.0 - std::exp2(-expected.fogDensity * 0.001 * perUnit * a_length);
-		};
-		logger::info(
-			"[ORG] Atmosphere and Fog: the analytic fog's inputs: settings block {} in FeatureData ({} B); fog height {:.1f}, falloff {:.3f}, "
-			"density {:.4f}, start {:.0f}, camera z {:.1f}; a level ray should get opacity {:.3f} at 20000 units and {:.3f} at 100000",
-			offset ? fmt::format("at offset {}", *offset) : std::string("NOT FOUND"), bytes.size(), expected.fogHeight, expected.fogHeightFalloff,
-			expected.fogDensity, expected.startDistance, camera.z, opacity(20000.0f), opacity(100000.0f));
-	}
 
 	/** @brief The atlas for a revision's values, while it exists (MakeMedium's existence rule). */
 	static D3D11_TEXTURE3D_DESC AtlasDesc(const RenderGraph::Frame::Inputs& a_in)
@@ -329,12 +221,12 @@ struct ViewAtmospherePasses::Impl
 		PublishedResources::Publish(*parameters);
 	}
 
-	/** @brief The medium's registration for a key: the parameters copy, and the shared volume's passes while it is on. */
+	/** @brief The medium's registration for a key: the parameters copy (the zeros of no medium on a run without one), and the shared volume's passes while it is on. */
 	bool MakeMediumClient(const MediumKey& a_key, FrameAnchors::ClientDesc& a_client)
 	{
 		RenderGraph::AnchorPasses::Builder builder(Anchor::Prepass, kMediumClientId, kPrepassOrder);
 		builder.Add("parameters", FrameAnchors::PassKind::Copy, [buffer = parameters->Graph(), latch = std::shared_ptr<const org::LatchBlock>(latch)] {
-			return std::make_shared<LatchCopyPass>(buffer, latch, kParametersBytes);
+			return RenderGraph::AnchorPasses::MakeLatchCopy({ { buffer, 0, kParametersBytes } }, latch);
 		});
 		RenderGraph::AnchorPasses::Builder volumeBuilder(Anchor::Prepass, kMediumClientId, kVolumeOrder, volume.Latch(), volume.Gate());
 		std::shared_ptr<GraphResources::Texture2D> depthPyramid;
@@ -480,8 +372,7 @@ struct ViewAtmospherePasses::Impl
 	{
 		const auto fogVolume = [&](std::string_view a_id) { return a_key.inputs.fog ? Bind::Published(a_id) : Bind::Srv(*noFog); };
 		const auto& inputs = a_key.inputs;
-		MakeNull();
-		const auto null = Bind::Handle(nullIndex);
+		const auto null = Bind::Handle(nulls(DCLF::NullTextures::Kind::Texture2D));
 		const auto cloud = [&](std::string_view a_id) { return inputs.clouds ? Bind::Published(a_id) : null; };
 		RenderGraph::AnchorPasses::Builder builder(Anchor::EngineDraws, kCompositeClientId, 0, compositeLatch, gate);
 		builder.Add(RenderGraph::AnchorPasses::Dispatch{ .name = "dispatch",
@@ -515,18 +406,6 @@ struct ViewAtmospherePasses::Impl
 		logger::info("[ORG] Atmosphere and Fog: a post-water composite for the next revision (fog {}, IBL {}, cubemap {}, Physical Sky {}, clouds {})",
 			inputs.fog, inputs.ibl, inputs.cubemap, inputs.skyLut, inputs.clouds);
 		return true;
-	}
-
-	/** @brief The null descriptor, made once. */
-	void MakeNull()
-	{
-		if (nullIndex != DCLF::GpuTextures::kInvalid)
-			return;
-		auto binding = DCLF::GpuTextures::Get().NullBinding();
-		if (!binding)
-			Fatal("the null descriptor could not be made");
-		nullIndex = binding.index;
-		nullOwner = std::move(binding.owner);
 	}
 
 	/** @brief Setup. The composite's no-cloud texture: one texel, transmittance one, as the clouds' neutral clear. */
@@ -689,8 +568,6 @@ void ViewAtmospherePasses::CompositeAfterWater()
 	impl->pendingRun = CompositeRun{ (width + 7u) / 8u, (height + 7u) / 8u };
 	const auto result = FrameAnchors::Run(Anchor::EngineDraws);
 	impl->pendingRun.reset();
-	if (result && !std::exchange(impl->reportedRun, true))
-		impl->ReportFirstRun(desc, width, height);
 	// PostWaterComposite is on for this frame, so the frame has no fog where this did not run.
 	if (!result) {
 		static Util::ReasonLog s_missed("[ORG] Atmosphere and Fog: the post-water composite did not run this frame, though PostWaterComposite is on");

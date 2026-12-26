@@ -140,7 +140,7 @@ void State::OnShadowMaskDraw(ID3D11ShaderResourceView* a_shadowMap)
 		globals::features::volumetricShadows.OnShadowMaskDraw(a_shadowMap);
 	globals::deferred->CaptureDirectionalShadowMap(a_shadowMap);
 	if (globals::features::skylighting.loaded)
-		globals::features::skylighting.CaptureShadowCascadeSRV(a_shadowMap);
+		globals::features::skylighting.sunMaskDrawn = true;
 }
 
 State::TonemapOwner State::GetTonemapOwner()

@@ -4,6 +4,7 @@
 #include "LightCulling.h"
 
 #include "Globals.h"
+#include "RenderGraph/AnchorPasses.h"
 #include "RenderGraph/ComputeProgram.h"
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/Frame/Declare.h"
@@ -62,7 +63,7 @@ namespace
 
 	// One run's values in its latch region, written by the anchor's commit.
 	// A copy recorded once moves the lights into the buffer the draws read.
-	// The cluster grid and the bound buffers' grid are here too, so neither changes a recorded pass.
+	// The cluster grid is here too, so it changes no recorded pass.
 	struct LLFLatch
 	{
 		float cameraProjInverse[16];
@@ -71,12 +72,10 @@ namespace
 		float lightsFar;
 		uint32_t lightCount;
 		uint32_t padding;
-		uint32_t clusterSize[4];
-		uint32_t clusterCapacity[4];  // the bound buffers' grid. The shaders clamp the run's grid to it
+		uint32_t clusterSize[4];  // the bound buffers' grid
 	};
-	static_assert(sizeof(LLFLatch) == 176);
+	static_assert(sizeof(LLFLatch) == 160);
 	static_assert(offsetof(LLFLatch, clusterSize) == 144);
-	static_assert(offsetof(LLFLatch, clusterCapacity) == 160);
 	constexpr uint32_t kLatchLightsOffset = 256;
 	static_assert(sizeof(LLFLatch) <= kLatchLightsOffset);
 
@@ -91,11 +90,11 @@ namespace
 	}
 
 	// The culling's buffers for the session. The lights and the counter never change size. The clusters, the index list and the
-	// grid are declared on the display size, so a new display size is a new version of each, adopted with its revision.
-	// The lights, index list and grid are exported for D3D11 at t35-t37 and published by id.
+	// grid are declared on the render size, so a new render size is a new version of each, adopted with its revision.
+	// The lights, index list and grid are published by id.
 	struct Resources
 	{
-		Grid setupGrid{};         // the grid Setup was given, used while the display size is zero
+		Grid setupGrid{};         // the grid Setup was given, used while the render size is zero
 		Grid firstGrid{};         // the grid the first versions hold
 		uint32_t lightBytes = 0;  // the light copy always moves the whole capacity
 		std::unique_ptr<GraphResources::StructuredBuffer> lights;
@@ -184,53 +183,6 @@ namespace
 	{
 		return org::ResourceResolverAndRange(*a_buffer->BufferVersions());
 	}
-
-	// Moves the lights from the latch into the lights buffer, which the culling and the draws read.
-	struct LatchCopyBindings
-	{
-		org::ResourceBindingToken lights;
-	};
-
-	struct LatchCopyFrame
-	{
-		std::shared_ptr<const org::LatchBlock> latch;
-		uint32_t bytes = 0;
-	};
-
-	class LatchLightsPass final : public org::TypedRenderGraphPass<LatchLightsPass, LatchCopyFrame, LatchCopyBindings>
-	{
-	public:
-		explicit LatchLightsPass(std::shared_ptr<Resources> a_resources) :
-			resources(std::move(a_resources)) {}
-
-		LatchCopyBindings Declare(org::PassBuilder& a_builder)
-		{
-			a_builder.PreferQueue(org::QueueKind::Graphics);
-			return { a_builder.CopyDestination(resources->lights->Graph()) };
-		}
-
-		void Revision(std::vector<uint64_t>& a_out) const
-		{
-			a_out.push_back(resources->lightBytes);
-		}
-
-		LatchCopyFrame Prepare(const LatchCopyBindings&, const org::PassPrepareContext&) const
-		{
-			return { resources->latch, resources->lightBytes };
-		}
-
-		static void Record(const LatchCopyBindings& a_bindings, const LatchCopyFrame& a_frame, org::PassRecordContext& a_recording)
-		{
-			if (!a_frame.latch || !a_frame.bytes)
-				return;
-			const auto region = a_frame.latch->At(a_recording.Run());
-			a_recording.Commands().CopyBufferRegion(a_recording.Resolve(a_bindings.lights).GetHandle(), 0,
-				region.buffer->GetAPIResource().GetHandle(), region.offset + kLatchLightsOffset, a_frame.bytes);
-		}
-
-	private:
-		std::shared_ptr<Resources> resources;
-	};
 
 	// 64 clusters a group. Also resets the culling counter.
 	struct BuildBindings
@@ -353,7 +305,9 @@ namespace
 			.anchor = FrameAnchors::Anchor::Prepass,
 			.order = -300,
 			.kind = FrameAnchors::PassKind::Copy,
-			.make = [a_resources]() -> std::shared_ptr<org::RenderPass> { return std::make_shared<LatchLightsPass>(a_resources); } });
+			.make = [a_resources] {
+				return RenderGraph::AnchorPasses::MakeLatchCopy({ { a_resources->lights->Graph(), kLatchLightsOffset, a_resources->lightBytes } }, a_resources->latch);
+			} });
 		a_client.passes.push_back({ .name = "cs.llf.build-clusters",
 			.anchor = FrameAnchors::Anchor::Prepass,
 			.order = -299,
@@ -377,20 +331,20 @@ namespace
 		a_client.commit = [a_resources](const FrameAnchors::Point&) {
 			const auto& resources = *a_resources;
 			const org::RunRef run = RenderGraph::RunGate::Current();
-			// The capacity is the bound buffers' grid now, not at the last SetFrame. A frame that reaches the commit without
-			// SetFrame after the buffers shrank would otherwise dispatch and clamp past them.
+			// The grid is the bound buffers' now, not at the last SetFrame: a frame that reaches the commit without SetFrame after the
+			// buffers shrank would otherwise write past them.
 			LLFLatch latch = resources.staged;
-			const Grid capacity = BoundGrid(resources);
-			std::copy(capacity.begin(), capacity.end(), latch.clusterCapacity);
+			const Grid grid = BoundGrid(resources);
+			std::copy(grid.begin(), grid.end(), latch.clusterSize);
 			resources.latch->WriteValue(run, 0, latch);
 			if (resources.stagedBytes)
 				resources.latch->Write(run, kLatchLightsOffset, std::span<const std::byte>(resources.stagedLights.data(), resources.stagedBytes));
-			// The dispatches cover the bound buffers' grid. The shaders skip clusters outside the run's grid.
-			if (!ClustersOf(capacity))
+			// Whole groups. The shaders skip clusters outside the grid.
+			if (!ClustersOf(grid))
 				return;
-			resources.gate->OpenDispatch(kBuildEntry, (ClustersOf(capacity) + 63) / 64);
-			resources.gate->OpenDispatch(kCullEntry, Util::DivideRoundUp(capacity[0], kCullGroupX), Util::DivideRoundUp(capacity[1], kCullGroupY),
-				Util::DivideRoundUp(capacity[2], kCullGroupZ));
+			resources.gate->OpenDispatch(kBuildEntry, (ClustersOf(grid) + 63) / 64);
+			resources.gate->OpenDispatch(kCullEntry, Util::DivideRoundUp(grid[0], kCullGroupX), Util::DivideRoundUp(grid[1], kCullGroupY),
+				Util::DivideRoundUp(grid[2], kCullGroupZ));
 		};
 		a_client.gates = { a_resources->gate };
 	}
@@ -406,41 +360,37 @@ namespace
 		return desc;
 	}
 
-	GraphResources::Options PersistentOptions(bool a_exported)
-	{
-		return { .lifetime = GraphResources::Lifetime::Persistent, .d3d11 = a_exported ? GraphResources::Export::SRV : GraphResources::Export::None };
-	}
+	const GraphResources::Options kPersistent{ .lifetime = GraphResources::Lifetime::Persistent };
 
-	/** @brief Materialized now, living as long as the culling. a_exported adds the D3D11 SRV pixel shaders bind. */
-	std::unique_ptr<GraphResources::StructuredBuffer> CreateStructured(uint32_t a_elements, uint32_t a_stride, bool a_unorderedAccess, bool a_exported,
-		std::string_view a_name)
+	/** @brief Materialized now, living as long as the culling. */
+	std::unique_ptr<GraphResources::StructuredBuffer> CreateStructured(uint32_t a_elements, uint32_t a_stride, bool a_unorderedAccess, std::string_view a_name)
 	{
 		return std::make_unique<GraphResources::StructuredBuffer>(StructuredDesc(a_elements, a_stride, a_unorderedAccess), a_elements, std::string(a_name),
-			PersistentOptions(a_exported));
+			kPersistent);
 	}
 
 	/**
 	* @brief A buffer of a_perCluster elements a cluster of the render size's grid, declared on the render size, so a new render
-	* size is a new version. a_exported adds the D3D11 SRV pixel shaders bind.
+	* size is a new version.
 	*/
-	Frame::DeclaredBuffer DeclareClusterBuffer(const Grid& a_setupGrid, uint32_t a_perCluster, uint32_t a_stride, bool a_exported, std::string_view a_name)
+	Frame::DeclaredBuffer DeclareClusterBuffer(const Grid& a_setupGrid, uint32_t a_perCluster, uint32_t a_stride, std::string_view a_name)
 	{
 		return Frame::DeclareBuffer(
 			std::string(a_name), Frame::DependsOn(Frame::Vars::RenderSize()),
 			[a_setupGrid, a_perCluster, a_stride](const Frame::Inputs& a_values) {
 				return StructuredDesc(ClustersOf(GridFor(a_setupGrid, a_values.Get(Frame::Vars::RenderSize()))) * a_perCluster, a_stride, true);
 			},
-			PersistentOptions(a_exported));
+			kPersistent);
 	}
 
-	bool Made(const std::unique_ptr<GraphResources::StructuredBuffer>& a_buffer, bool a_exported)
+	bool Made(const std::unique_ptr<GraphResources::StructuredBuffer>& a_buffer)
 	{
-		return a_buffer && *a_buffer && (!a_exported || a_buffer->SRV());
+		return a_buffer && *a_buffer;
 	}
 
-	bool Made(const Frame::DeclaredBuffer& a_buffer, bool a_exported)
+	bool Made(const Frame::DeclaredBuffer& a_buffer)
 	{
-		return a_buffer && static_cast<bool>(*a_buffer) && a_buffer->BufferVersions() && (!a_exported || a_buffer->SRV());
+		return a_buffer && static_cast<bool>(*a_buffer) && a_buffer->BufferVersions();
 	}
 }
 
@@ -457,7 +407,7 @@ LightCulling::~LightCulling() = default;
 
 void LightCulling::Setup(const std::array<uint32_t, 3>& a_clusterCapacity, uint32_t a_maxLights, uint32_t a_lightStride, uint32_t a_maxLightsPerCluster)
 {
-	// The cluster buffers follow the display size through their declarations, so one setup serves the session.
+	// The cluster buffers follow the render size through their declarations, so one setup serves the session.
 	if (!BeginSetup())
 		return;
 
@@ -477,16 +427,16 @@ void LightCulling::Setup(const std::array<uint32_t, 3>& a_clusterCapacity, uint3
 		// The grid the first versions are made for: the newest render size's, as the declarations' descriptions read it.
 		resources->firstGrid = GridFor(a_clusterCapacity, Frame::Inputs(nullptr).Get(Frame::Vars::RenderSize()));
 		resources->lightBytes = a_maxLights * a_lightStride;
-		resources->lights = CreateStructured(a_maxLights, a_lightStride, false, true, kLightsId);
+		resources->lights = CreateStructured(a_maxLights, a_lightStride, false, kLightsId);
 		resources->latch = RenderGraph::MakeLatch("cs.llf.latch", kLatchLightsOffset + a_maxLights * a_lightStride);
 		resources->stagedLights.assign(resources->lightBytes, std::byte{ 0 });
-		resources->clusters = DeclareClusterBuffer(a_clusterCapacity, 1, sizeof(float) * 8, false, kClustersName);
-		resources->lightIndexCounter = CreateStructured(1, sizeof(uint32_t), true, false, kLightIndexCounterName);
-		resources->lightIndexList = DeclareClusterBuffer(a_clusterCapacity, a_maxLightsPerCluster, sizeof(uint32_t), true, kLightIndexListId);
-		resources->lightGrid = DeclareClusterBuffer(a_clusterCapacity, 1, sizeof(uint32_t) * 4, true, kLightGridId);
-		if (!Made(resources->lights, true) || !Made(resources->clusters, false) || !Made(resources->lightIndexCounter, false) ||
-			!Made(resources->lightIndexList, true) || !Made(resources->lightGrid, true))
-			Fatal("its buffers could not be created or shared with D3D11");
+		resources->clusters = DeclareClusterBuffer(a_clusterCapacity, 1, sizeof(float) * 8, kClustersName);
+		resources->lightIndexCounter = CreateStructured(1, sizeof(uint32_t), true, kLightIndexCounterName);
+		resources->lightIndexList = DeclareClusterBuffer(a_clusterCapacity, a_maxLightsPerCluster, sizeof(uint32_t), kLightIndexListId);
+		resources->lightGrid = DeclareClusterBuffer(a_clusterCapacity, 1, sizeof(uint32_t) * 4, kLightGridId);
+		if (!Made(resources->lights) || !Made(resources->clusters) || !Made(resources->lightIndexCounter) || !Made(resources->lightIndexList) ||
+			!Made(resources->lightGrid))
+			Fatal("its buffers could not be created");
 		state->resources = resources;
 		// One registration for the session, held by the pre-main stage from the first revision on.
 		state->client = Frame::DeclareClient<CullingKey>(
@@ -501,7 +451,7 @@ void LightCulling::Setup(const std::array<uint32_t, 3>& a_clusterCapacity, uint3
 		PublishedResources::Publish(kLightGridId, *resources->lightGrid);
 		impl = std::move(state);
 		const auto& grid = resources->firstGrid;
-		logger::info("[ORG] Light culling runs on the render graph at the Prepass anchor ({} clusters, grid at most {}x{}x{}; the buffers follow the display size)", ClustersOf(grid),
+		logger::info("[ORG] Light culling runs on the render graph at the Prepass anchor ({} clusters, grid at most {}x{}x{}; the buffers follow the render size)", ClustersOf(grid),
 			grid[0], grid[1], grid[2]);
 	} catch (const std::exception& e) {
 		Fatal(std::format("its setup threw ({})", e.what()));
@@ -513,44 +463,18 @@ void LightCulling::SetFrame(const FrameInputs& a_inputs)
 	auto& resources = *impl->resources;
 	const uint32_t lightCount = a_inputs.lights ? (std::min)(a_inputs.lightCount, impl->maxLights) : 0u;
 	const uint32_t bytes = lightCount * impl->lightStride;
-	// The grid of the adopted revision goes into the run's latch. A grid the bound buffers do not hold is a caller error.
-	const auto capacity = BoundGrid(resources);
-	for (uint32_t axis = 0; axis < 3; ++axis) {
-		if (a_inputs.clusterSize[axis] && a_inputs.clusterSize[axis] <= capacity[axis])
-			continue;
-		Fatal(std::format("its cluster grid {}x{}x{} is outside its buffers' {}x{}x{}", a_inputs.clusterSize[0], a_inputs.clusterSize[1],
-			a_inputs.clusterSize[2], capacity[0], capacity[1], capacity[2]));
-	}
 	auto& latch = resources.staged;
 	std::memcpy(latch.cameraProjInverse, a_inputs.cameraProjInverse.data(), sizeof(latch.cameraProjInverse));
 	std::memcpy(latch.cameraView, a_inputs.cameraView.data(), sizeof(latch.cameraView));
 	latch.lightsNear = a_inputs.lightsNear;
 	latch.lightsFar = a_inputs.lightsFar;
 	latch.lightCount = lightCount;
-	std::copy(a_inputs.clusterSize, a_inputs.clusterSize + 3, latch.clusterSize);
-	std::copy(capacity.begin(), capacity.end(), latch.clusterCapacity);
 	if (bytes)
 		std::memcpy(resources.stagedLights.data(), a_inputs.lights, bytes);
 	resources.stagedBytes = bytes;
 }
 
-bool LightCulling::AdoptedClusterGrid(std::array<uint32_t, 3>& a_grid) const
+std::array<uint32_t, 3> LightCulling::ClusterGrid() const
 {
-	if (!IsActive())
-		return false;
-	const auto& adopted = Frame::Revision::Adopted();
-	const auto display = adopted.Get(Frame::Vars::DisplaySize());
-	const auto render = adopted.Get(Frame::Vars::RenderSize());
-	const auto capacity = BoundGrid(*impl->resources);
-	// Before the display size's first event, the bound buffers' grid.
-	if (!display.width || !display.height) {
-		a_grid = capacity;
-		return true;
-	}
-	// 64 pixels a cluster, over the render size.
-	const auto axis = [](std::uint32_t a_pixels, std::uint32_t a_capacity) {
-		return std::clamp((a_pixels + 63) / 64, 1u, a_capacity);
-	};
-	a_grid = { axis(render.width, capacity[0]), axis(render.height, capacity[1]), capacity[2] };
-	return true;
+	return IsActive() ? BoundGrid(*impl->resources) : std::array<uint32_t, 3>{};
 }

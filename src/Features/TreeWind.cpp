@@ -47,6 +47,12 @@ namespace
 	}
 }
 
+TreeWind::TreeWind()
+{
+	settings.Enabled.Bind(CS::SettingRegistry::Declare("TreeWind.Enabled"));
+	settings.TreeModSupport.Bind(CS::SettingRegistry::Declare("TreeWind.TreeModSupport"));
+}
+
 void TreeWind::DrawSettings()
 {
 	ImGui::Text("%s", std::vformat(T(TKEY("status"), "Weather wind {:.2f}   storminess {:.2f}   gust strength {:.2f}"),
@@ -67,7 +73,7 @@ void TreeWind::DrawSettings()
 	}
 
 	ImGui::SeparatorText(T(TKEY("sway"), "Sway"));
-	ImGui::Checkbox(T(TKEY("enabled"), "Trees Sway"), &settings.Enabled);
+	Util::Checkbox(T(TKEY("enabled"), "Trees Sway"), settings.Enabled);
 	if (auto _tt = Util::HoverTooltipWrapper()) {
 		ImGui::Text("%s", T(TKEY("enabled_tooltip"), "Distant (LOD) trees sway in the wind. Off = still, as without this feature."));
 	}
@@ -101,7 +107,7 @@ void TreeWind::DrawSettings()
 		T(TKEY("gust_rarity_storm_tooltip"), "Higher = rarer, shorter gusts in storms."));
 
 	ImGui::SeparatorText(T(TKEY("tree_mods"), "Tree Mods"));
-	ImGui::Checkbox(T(TKEY("tree_mod_support"), "Tree Mod Support"), &settings.TreeModSupport);
+	Util::Checkbox(T(TKEY("tree_mod_support"), "Tree Mod Support"), settings.TreeModSupport);
 	if (auto _tt = Util::HoverTooltipWrapper()) {
 		ImGui::Text("%s", T(TKEY("tree_mod_support_tooltip"),
 							  "Also sways 3D tree LOD from tree mods built differently from DynDOLOD's own models, such as Happy Little Trees, Nature of the Wild Lands and Ulvenwald."));
@@ -224,7 +230,7 @@ void TreeWind::Reset()
 	}
 
 	// The map menus draw the LOD too, and it should stand still there.
-	const bool swayActive = settings.Enabled && !(snapshot && snapshot->menus.map);
+	const bool swayActive = settings.Enabled.Adopted() && !(snapshot && snapshot->menus.map);
 
 	WindCB data{};
 	data.Wind = float4{ static_cast<float>(phase), static_cast<float>(prevPhase), windSpeed, windAngle };

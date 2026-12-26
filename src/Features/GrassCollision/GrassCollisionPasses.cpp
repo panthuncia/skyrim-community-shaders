@@ -212,6 +212,8 @@ struct GrassCollisionPasses::Impl
 	std::uint32_t instancesBytes = 0;
 	bool stagedFrame = false;  // Stage ran since the last commit
 	bool opened = false;       // the last commit opened the update, whose stage is not submitted yet
+	bool clears = false;       // the staged update is the one that leaves no displacement, as while the setting is off
+	bool cleared = false;      // the last executed update was such a clear, so the texture needs no other
 };
 
 GrassCollisionPasses::GrassCollisionPasses() = default;
@@ -297,8 +299,10 @@ void GrassCollisionPasses::Setup(const Limits& a_limits)
 		current->opened = true;
 	};
 	client.executed = [self](const FrameAnchors::Point&) {
-		if (self->impl && std::exchange(self->impl->opened, false))
+		if (self->impl && std::exchange(self->impl->opened, false)) {
+			self->impl->cleared = self->impl->clears;
 			globals::features::grassCollision.NoteUpdated();
+		}
 	};
 	// When another client runs the anchor without a staged frame, the update stays closed.
 	client.active = [self] { return self->impl && self->impl->stagedFrame; };
@@ -322,6 +326,10 @@ void GrassCollisionPasses::Stage(const Frame& a_frame)
 	if (!impl)
 		return;
 	auto& state = *impl;
+	// A cleared texture reads the same wherever the eye is, so it needs no update until the setting is on again.
+	if (!a_frame.enabled && state.cleared)
+		return;
+	state.clears = !a_frame.enabled;
 	const auto& layout = state.resources->layout;
 	const auto copy = [&](std::span<const std::byte> a_bytes, std::uint32_t a_offset, std::uint32_t a_capacity) {
 		const auto bytes = static_cast<std::uint32_t>((std::min)(a_bytes.size(), static_cast<std::size_t>(a_capacity)));
@@ -330,11 +338,13 @@ void GrassCollisionPasses::Stage(const Frame& a_frame)
 		return bytes;
 	};
 	state.perFrameBytes = copy(a_frame.perFrame, 0, state.limits.perFrameBytes);
-	// No colliders and every cell new, so the update leaves no displacement anywhere.
-	if (!a_frame.enabled && state.perFrameBytes == sizeof(GrassCollision::PerFrame)) {
+	// Every cell new: without colliders the update leaves no displacement anywhere, and after such a clear no cell has a past to move with
+	// the camera.
+	if ((!a_frame.enabled || state.cleared) && state.perFrameBytes == sizeof(GrassCollision::PerFrame)) {
 		GrassCollision::PerFrame values;
 		std::memcpy(&values, state.staged.data(), sizeof(values));
-		values.BoundingBoxCount = 0;
+		if (!a_frame.enabled)
+			values.BoundingBoxCount = 0;
 		values.ValidMargin = { kTextureSize, kTextureSize };
 		std::memcpy(state.staged.data(), &values, sizeof(values));
 	}

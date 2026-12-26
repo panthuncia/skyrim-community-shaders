@@ -197,7 +197,7 @@ namespace DCLF::GrassInstances
 	/** @brief Grass Collision's grass wind (GrassShared::WindFrame), which the cull applies to each instance's wave. */
 	struct WindRow
 	{
-		std::array<std::byte, 304> constants{};  // GrassWindParams in GrassWind.hlsli
+		std::array<std::byte, 304> constants{};  // GrassCollision::GrassWindCB
 		float stormTime[2]{};                    // extra wave time, now and the previous frame's
 		std::uint32_t enabled = 0;
 		float engineStrength = 0.0f;  // the sway strength without the grass wind's scale, for underwater grass

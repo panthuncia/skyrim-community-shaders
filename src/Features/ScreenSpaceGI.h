@@ -65,8 +65,9 @@ public:
 	virtual void DataLoaded() override;
 	/** @brief Declares the graph passes, their textures and programs. */
 	virtual void SetupResources() override;
-	/** @brief Writes the Vanilla SSAO setting to the engine's toggle, once the engine has made its ImageSpace. */
+	/** @brief Writes the Vanilla SSAO setting to the engine's toggle, on the game thread. */
 	void ApplyVanillaSSAO();
+	std::optional<bool> vanillaSSAO;  // the setting Prepass last applied. Render owner
 	/** @brief Before the DeferredPasses anchor: applies the Vanilla SSAO setting and notes new engine inputs. */
 	virtual void Prepass() override;
 	/** @brief Resets the temporal history. */

@@ -11,9 +11,6 @@
 
 namespace PhysicalSkyDetail
 {
-	/** @brief Editor ID of the worldspace the player is in, or empty when there is none. Live engine read. */
-	std::string GetCurrentWorldspaceEditorID();
-
 	/** @brief Zeroes negative or non-finite channels of a light color, since light cannot be negative. */
 	void ClampLightColor(float3& color);
 

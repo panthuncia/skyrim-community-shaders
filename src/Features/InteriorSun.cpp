@@ -156,7 +156,6 @@ void InteriorSun::Capture(Snapshot::Builder& a_builder)
 		return;
 	Block block{};
 	if (const auto* tes = CS_ENGINE_READ(TES, CapturePoint, RE::TES::GetSingleton()); tes && tes->interiorCell) {
-		block.interior = true;
 		block.cellHasSun = CellHasSun(tes->interiorCell);
 		block.cell = tes->interiorCell->GetFormID();
 	}
@@ -170,13 +169,13 @@ void InteriorSun::Capture(Snapshot::Builder& a_builder)
 	block.minimumDepthDrop = std::clamp(settings.MinimumDepthDrop, 8.0f, 512.0f);
 	block.minimumRimCoverage = static_cast<std::uint32_t>(std::clamp(settings.MinimumRimCoverage, 1, 100));
 	a_builder.Set(block);
-	globals::features::interiorSun.UpdateInteriorShadowDistance(IsInteriorWithSun(block.interior, block.cellHasSun));
+	globals::features::interiorSun.UpdateInteriorShadowDistance(block.cellHasSun);
 }
 
 void InteriorSun::EarlyPrepass()
 {
 	const Block* frame = Snapshot::CurrentBlock<Block>();
-	isInteriorWithSun = frame && IsInteriorWithSun(frame->interior, frame->cellHasSun);
+	isInteriorWithSun = frame && frame->cellHasSun;
 }
 
 bool InteriorSun::CellHasSun(const RE::TESObjectCELL* cell)
@@ -185,21 +184,11 @@ bool InteriorSun::CellHasSun(const RE::TESObjectCELL* cell)
 					   static_cast<RE::TESObjectCELL::Flag>(CellFlagExt::kSunlightShadows));
 }
 
-bool InteriorSun::IsInteriorWithSun(bool a_interior, bool a_cellHasSun)
-{
-	return a_interior && a_cellHasSun;
-}
-
-bool InteriorSun::IsInteriorWithSun(const RE::TESObjectCELL* cell)
-{
-	return CellHasSun(cell);
-}
-
 RE::TESWorldSpace* InteriorSun::GetWorldSpace::thunk(RE::TES* tes)
 {
 	NativeHooks::Fired<GetWorldSpace>();
 	if (const auto cell = tes->interiorCell)
-		return IsInteriorWithSun(cell) ? enableInteriorSun : disableInteriorSun;
+		return CellHasSun(cell) ? enableInteriorSun : disableInteriorSun;
 	return func(tes);
 }
 

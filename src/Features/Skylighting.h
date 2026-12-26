@@ -98,8 +98,8 @@ public:
 	/** @brief This frame's zenith capture is in the zenith map, and its placement holds until the next one. Render owner. */
 	void NoteZenithCopied() { zenith = zenithDrawn; }
 
-	// The sun's shadow cascades as the last shadow mask draw bound them. The probe update reads them.
-	ID3D11ShaderResourceView* shadowCascadeSRV = nullptr;
+	// The sun's shadow mask was drawn at least once, so its cascades hold a map. The probe update reads them.
+	bool sunMaskDrawn = false;
 
 	// misc parameters
 	uint probeArrayDims[3] = { 256, 256, 128 };
@@ -176,8 +176,6 @@ public:
 
 	/** @brief Queues a full rebuild of the probes: new versions of their volumes with the next frame revision. */
 	void ResetSkylighting();
-	/** @brief Keeps a_shadowMap, the sun's shadow cascades (the shadow mask's t4). */
-	void CaptureShadowCascadeSRV(ID3D11ShaderResourceView* a_shadowMap);
 	/** @brief Whether a Prepass under the sky ran, so the main view's draws read the volumes also in a frame that does not update them. */
 	bool ProbeVolumesStand() const { return probeVolumesStand; }
 	bool probeVolumesStand = false;

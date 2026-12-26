@@ -161,11 +161,11 @@ public:
 	/** @brief Advances the storm wave time by the grass wave's own time step. */
 	void AdvanceStormTime(float a_step);
 
-	// Gust envelope samples for the gust front: this many, spanning +/- this many seconds around now. Matches GustTable in GrassWind.hlsli.
+	// Gust envelope samples for the gust front: this many, spanning +/- this many seconds around now. GrassWind.hlsli reads them with GustSample.
 	static constexpr uint32_t kGustTableSize = 64;
 	static constexpr float kGustTableHalfWindow = 8.0f;
 	// The shader hard-codes these two numbers in its table lookup (GrassWind.hlsli); change both together.
-	static_assert(kGustTableSize == 64 && kGustTableHalfWindow == 8.0f, "GustTable in GrassWind.hlsli must match");
+	static_assert(kGustTableSize == 64 && kGustTableHalfWindow == 8.0f, "the gust lookup in GrassWind.hlsli must match");
 	// The table covers +/- kGustTableHalfWindow seconds, so grass further downwind than speed x that window would all read the table's end.
 	// 800 units per second covers 6400 units each way; the default grass range is about 8000.
 	static constexpr float kMinFrontSpeed = 800.0f;
@@ -175,7 +175,7 @@ public:
 		return -kGustTableHalfWindow + (2.0f * kGustTableHalfWindow) * static_cast<float>(i) / static_cast<float>(kGustTableSize - 1);
 	}
 
-	// Matches GrassWindParams in GrassWind.hlsli.
+	// DCLF's grass cull reads it from its wind row (GrassCullCS.hlsl), for GrassWind.hlsli.
 	struct alignas(16) GrassWindCB
 	{
 		// Gust strength setting, 0-2: scales the gust envelope the shader looks up per instance.

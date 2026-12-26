@@ -28,10 +28,7 @@ static float4 Surface = GhostWave.Surface;
 static uint4 Stage = GhostStage.Stage;
 PHYSICAL_LENS_GHOST_WAVE_RESOURCES(ORG_RESOURCE)
 static const float Pi = 3.141592653589793;
-#ifndef PHYSICAL_LENS_GHOST_WAVE_SIZE
-#	define PHYSICAL_LENS_GHOST_WAVE_SIZE 512
-#endif
-static const uint Size = PHYSICAL_LENS_GHOST_WAVE_SIZE;
+static const uint Size = 512;
 float2 ComplexMultiply(float2 a, float2 b) { return float2(a.x * b.x - a.y * b.y, a.x * b.y + a.y * b.x); }
 float2 Phasor(float phase)
 {

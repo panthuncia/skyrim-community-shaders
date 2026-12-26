@@ -20,7 +20,6 @@
 #include "Snapshot/FrameSnapshot.h"
 #include "Snapshot/Publication.h"
 
-#include <chrono>
 #include <map>
 
 struct PostProcessing : Feature

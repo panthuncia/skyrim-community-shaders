@@ -8,7 +8,7 @@
 #include "Deferred.h"
 #include "DeferredComposite.h"
 #include "EnginePorts/Targets/TargetRef.h"
-#include "EnginePorts/Textures/GpuTextures.h"
+#include "EnginePorts/Textures/NullTextures.h"
 #include "Features/CloudShadows.h"
 #include "Features/CloudShadows/CloudShadowsPasses.h"
 #include "Features/DynamicCubemaps.h"
@@ -260,9 +260,8 @@ struct PhysicalSkyPasses::Impl
 	RenderGraph::Programs::Fixed<ComputeProgram> shadowFull, shadowHalf, applyAp, skyTail;
 	std::shared_ptr<RenderGraph::RunGate> prepassGate, compositeGate;
 	std::shared_ptr<org::LatchBlock> prepassLatch;
-	// The null descriptor, for inputs a frame does not have: it reads zero and has zero size.
-	std::uint32_t nullIndex = DCLF::GpuTextures::kInvalid;
-	std::shared_ptr<const void> nullOwner;
+	// For inputs a frame does not have.
+	DCLF::NullTextures nulls{ PhysicalSkyPasses::kName };
 
 	// The declared clients. The Prepass and composite keys add what the last Prepass found, which is not a variable yet:
 	// a change is an event, and the next revision registers the client for it.
@@ -330,18 +329,6 @@ struct PhysicalSkyPasses::Impl
 		compositeGate->OpenDispatch(VolumetricCloudsPasses::WrittenSlot(), groups.x, groups.y, 1);
 	}
 
-	/** @brief The null descriptor, made once. */
-	void MakeNull()
-	{
-		if (nullIndex != DCLF::GpuTextures::kInvalid)
-			return;
-		auto binding = DCLF::GpuTextures::Get().NullBinding();
-		if (!binding)
-			Fatal("the null descriptor could not be made");
-		nullIndex = binding.index;
-		nullOwner = std::move(binding.owner);
-	}
-
 	/** @brief The LUT client's registration. It has no dependencies, so it is made once, at the first revision. */
 	bool MakeLutClient(FrameAnchors::ClientDesc& a_client, const std::shared_ptr<Impl>& a_self)
 	{
@@ -390,19 +377,19 @@ struct PhysicalSkyPasses::Impl
 	{
 		namespace AnchorPasses = RenderGraph::AnchorPasses;
 		using Bind = AnchorPasses::Bind;
-		MakeNull();
 		const auto depth = FrameAnchors::EngineTexture(FrameAnchors::Depth(RE::RENDER_TARGETS_DEPTHSTENCIL::kPOST_ZPREPASS_COPY));
 		if (!depth) {
 			logger::error("[ORG] Physical Sky: the depth copy cannot be imported for the AP shadow");
 			return false;
 		}
 		const auto& output = *ApShadowTwin();
-		const auto null = Bind::Handle(nullIndex);
+		using Null = DCLF::NullTextures::Kind;
+		const auto null = [this](Null a_kind) { return Bind::Handle(nulls(a_kind)); };
 		// In ShadowAccum's resource list order.
-		const std::vector<Bind> bindings{ Bind::Shared(), Bind::Srv(depth), a_inputs.shadowMap ? Bind::SrvArray(a_inputs.shadowMap) : null, Bind::Latch(0),
-			a_inputs.terrain.empty() ? null : Bind::Published(a_inputs.terrain),
-			a_inputs.cloud.empty() ? null : Bind::Published(a_inputs.cloud, static_cast<std::uint32_t>(org::SRVViewType::TextureCube)),
-			a_inputs.clouds ? Bind::Published(VolumetricCloudsPasses::kShadowVolumeId) : null, Bind::Uav(output), Bind::Handle(samplers[0].Index()) };
+		const std::vector<Bind> bindings{ Bind::Shared(), Bind::Srv(depth), a_inputs.shadowMap ? Bind::SrvArray(a_inputs.shadowMap) : null(Null::Texture2DArray), Bind::Latch(0),
+			a_inputs.terrain.empty() ? null(Null::Texture2D) : Bind::Published(a_inputs.terrain),
+			a_inputs.cloud.empty() ? null(Null::TextureCube) : Bind::Published(a_inputs.cloud, static_cast<std::uint32_t>(org::SRVViewType::TextureCube)),
+			a_inputs.clouds ? Bind::Published(VolumetricCloudsPasses::kShadowVolumeId) : null(Null::Texture3D), Bind::Uav(output), Bind::Handle(samplers[0].Index()) };
 		AnchorPasses::Builder builder(FrameAnchors::Anchor::Prepass, kPrepassClientId, kPrepassOrder, prepassLatch, prepassGate);
 		// Every version is born zero (no shadow), for readers on frames no AP shadow ran.
 		builder.Add(AnchorPasses::Dispatch{ .name = "ap-shadow", .program = shadowFull.Get(), .bindings = bindings, .gate = kShadowFullEntry });
@@ -416,9 +403,9 @@ struct PhysicalSkyPasses::Impl
 			.program = skyTail.Get(),
 			.bindings = { Bind::Shared(), Bind::Published(PhysicalSkyPasses::kTransmittanceLutId), Bind::Published(PhysicalSkyPasses::kMultiscatterLutId),
 				Bind::Published(PhysicalSkyPasses::kDiskPhaseLutId), Bind::Uav(tailOutput), Bind::Handle(samplers[0].Index()), Bind::Handle(samplers[1].Index()),
-				Bind::Handle(samplers[2].Index()), a_inputs.clouds ? Bind::Published(VolumetricCloudsPasses::kShadowVolumeId) : null,
-				a_inputs.clouds ? Bind::Published(VolumetricCloudsPasses::kCloudShadowMeanId) : null,
-				transport ? Bind::Published(ViewAtmosphereReflection::kSkySHId) : null },
+				Bind::Handle(samplers[2].Index()), a_inputs.clouds ? Bind::Published(VolumetricCloudsPasses::kShadowVolumeId) : null(Null::Texture3D),
+				a_inputs.clouds ? Bind::Published(VolumetricCloudsPasses::kCloudShadowMeanId) : null(Null::Texture2D),
+				transport ? Bind::Published(ViewAtmosphereReflection::kSkySHId) : null(Null::Texture2D) },
 			.gate = kSkyTailEntry });
 		a_client.id = kPrepassClientId;
 		a_client.sharedConstants = builder.ReadsSharedConstants();
@@ -442,14 +429,13 @@ struct PhysicalSkyPasses::Impl
 	{
 		namespace AnchorPasses = RenderGraph::AnchorPasses;
 		using Bind = AnchorPasses::Bind;
-		MakeNull();
 		const auto main = FrameAnchors::EngineTexture(FrameAnchors::Colour(a_inputs.main));
 		const auto depth = a_inputs.depth ? FrameAnchors::EngineTexture(FrameAnchors::Depth(RE::RENDER_TARGETS_DEPTHSTENCIL::kPOST_ZPREPASS_COPY)) : FrameAnchors::Texture{};
 		if (!main || (a_inputs.depth && !depth)) {
 			logger::error("[ORG] Physical Sky: the main target {} or the depth copy cannot be imported for the aerial perspective", a_inputs.main);
 			return false;
 		}
-		const auto null = Bind::Handle(nullIndex);
+		const auto null = Bind::Handle(nulls(DCLF::NullTextures::Kind::Texture2D));
 		const auto srvOr = [&](const FrameAnchors::Texture& a_texture) { return a_texture ? Bind::Srv(a_texture) : null; };
 		// In ApplyAerialPerspectiveCS's resource list order. A null depth reads zero.
 		const auto bindings = [&](std::string_view a_tr, std::string_view a_lum) {

@@ -24,23 +24,16 @@
 #include <OpenRenderGraph/Host/HostAccess.h>
 #include <OpenRenderGraph/Runtime.h>
 #include <Render/LatchBlock.h>
-#include <Render/PassBuilders.h>
-#include <Render/Runtime/IUploadService.h>
-#include <RenderPasses/Base/TypedRenderGraphPass.h>
 #include <Resources/Buffers/Buffer.h>
 #include <Resources/Buffers/VersionedBuffer.h>
-#include <Resources/GloballyIndexedResource.h>
-#include <Resources/VersionedTexture.h>
 #include <rhi_helpers.h>
 
 #include <algorithm>
 #include <array>
-#include <atomic>
 #include <bit>
 #include <cmath>
 #include <cstring>
 #include <format>
-#include <mutex>
 #include <optional>
 #include <span>
 
@@ -120,385 +113,117 @@ namespace PostChain
 			ShaderBindings::Handle depth, previous, linearSampler, focus;
 		};
 
-		/** @brief One entry of a lens shader's push block: the kind and the shader register it reads. */
-		struct Slot
+		// The word of each handle in the lens shaders' push blocks, in the order of their resource lists. A latch takes two words.
+		// trace.cs.hlsl has the first three, and diffraction.cs.hlsl adds the others.
+		namespace Wave
 		{
-			enum class Kind : std::uint8_t
+			enum : uint32_t
 			{
-				Srv,
-				Uav,
-				Cbv,
-				Latch,
-				Sampler,
+				kImaging,
+				kCameraTable,
+				kCameraMaps,
+				kTraceWords,
+				kDiffraction = kTraceWords,
+				kPupil = kDiffraction + 2,
+				kInput,
+				kTransform,
+				kPsf,
+				kKernel,
+				kMax,
+				kWords
 			};
-			Kind kind;
-			std::uint8_t reg;
-		};
-		using Layout = std::vector<Slot>;
-		using K = Slot::Kind;
-
-		// The shaders' resource lists, in order. A pass binds registers, and every entry at a register
-		// takes what is bound there, so names that share a register share a binding.
-		// trace.cs.hlsl's TRACE_RESOURCES.
-		const Layout kTraceLayout{ { K::Cbv, 0 }, { K::Cbv, 1 }, { K::Srv, 0 }, { K::Uav, 0 }, { K::Uav, 1 } };
-		// diffraction.cs.hlsl: the trace list, then its own lists.
-		const Layout kWaveLayout{ { K::Cbv, 0 }, { K::Cbv, 1 }, { K::Srv, 0 }, { K::Uav, 0 }, { K::Uav, 1 }, { K::Latch, 2 }, { K::Uav, 2 }, { K::Srv, 3 },
-			{ K::Uav, 0 }, { K::Srv, 1 }, { K::Uav, 3 }, { K::Uav, 4 }, { K::Uav, 5 }, { K::Uav, 3 }, { K::Srv, 2 } };
-		// flare.cs.hlsl's push block: optics, exposure, flare, pupil and planning lists.
-		const Layout kFlareLayout{ { K::Cbv, 0 }, { K::Srv, 2 }, { K::Srv, 5 }, { K::Latch, 1 }, { K::Srv, 0 }, { K::Srv, 1 }, { K::Uav, 0 }, { K::Uav, 1 },
-			{ K::Uav, 4 }, { K::Uav, 1 }, { K::Uav, 4 }, { K::Uav, 2 }, { K::Uav, 3 }, { K::Srv, 3 }, { K::Srv, 4 }, { K::Uav, 4 }, { K::Srv, 0 }, { K::Uav, 5 },
-			{ K::Srv, 6 }, { K::Uav, 0 }, { K::Uav, 4 }, { K::Srv, 0 } };
-		// diffraction_sources.cs.hlsl: optics, exposure, then its lists.
-		const Layout kSourcesLayout{ { K::Cbv, 0 }, { K::Srv, 2 }, { K::Srv, 5 }, { K::Latch, 1 }, { K::Srv, 3 }, { K::Latch, 2 }, { K::Srv, 4 }, { K::Srv, 1 },
-			{ K::Srv, 3 }, { K::Srv, 1 }, { K::Srv, 0 }, { K::Uav, 0 }, { K::Srv, 2 }, { K::Uav, 1 }, { K::Uav, 2 }, { K::Uav, 3 } };
-		// diffraction_tail.cs.hlsl.
-		const Layout kTailLayout{ { K::Latch, 2 }, { K::Srv, 0 }, { K::Srv, 1 }, { K::Srv, 2 }, { K::Srv, 3 }, { K::Srv, 4 }, { K::Uav, 0 }, { K::Sampler, 0 } };
-		// ghost_wave.cs.hlsl, then its stage push constant.
-		const Layout kGhostWaveLayout{ { K::Srv, 0 }, { K::Srv, 1 }, { K::Uav, 0 }, { K::Uav, 1 }, { K::Uav, 2 }, { K::Latch, 1 } };
-		// beam.hlsl: optics, its list, BeamIndices, then the channel push constant.
-		const Layout kBeamLayout{ { K::Cbv, 0 }, { K::Srv, 2 }, { K::Srv, 0 }, { K::Srv, 1 }, { K::Srv, 3 }, { K::Srv, 4 }, { K::Srv, 5 }, { K::Sampler, 0 },
-			{ K::Srv, 7 } };
-		// area.resolve.cs.hlsl.
-		const Layout kResolveLayout{ { K::Srv, 0 }, { K::Srv, 1 }, { K::Srv, 2 }, { K::Srv, 3 }, { K::Srv, 4 }, { K::Uav, 0 }, { K::Uav, 1 }, { K::Sampler, 0 } };
-
-		/** @brief The push words: a handle per entry, two per latch, then a_push words on a 16-byte boundary (cbuffer packing). */
-		uint32_t WordsOf(const Layout& a_layout, uint32_t a_push = 0)
-		{
-			uint32_t words = 0;
-			for (const auto& slot : a_layout)
-				words += slot.kind == K::Latch ? 2u : 1u;
-			return a_push ? ((words + 3u) & ~3u) + a_push : words;
 		}
-
-		/** @brief What a pass binds at one register. */
-		struct View
+		// flare.cs.hlsl, planning.cs.hlsl and beam.trace.cs.hlsl.
+		namespace Flare
 		{
-			std::shared_ptr<org::Resource> resource;
-			std::shared_ptr<org::VersionedBuffer> versioned;
-			FrameAnchors::Texture texture;  // a chain image, or another effect's output
-			bool array = false;             // the whole-array view, for a shader that declares Texture2DArray
-			uint32_t mip = kAllMips;        // one mip, read with the mips below it as ORG views do
-
-			explicit operator bool() const { return resource || versioned || static_cast<bool>(texture); }
-		};
-
-		View Of(std::shared_ptr<org::Resource> a_resource) { return { .resource = std::move(a_resource) }; }
-		View ArrayOf(std::shared_ptr<org::Resource> a_resource, uint32_t a_mip = kAllMips) { return { .resource = std::move(a_resource), .array = true, .mip = a_mip }; }
-		View MipOf(std::shared_ptr<org::Resource> a_resource, uint32_t a_mip) { return { .resource = std::move(a_resource), .mip = a_mip }; }
-		View ImageOf(const Image& a_image, bool a_array = false) { return { .texture = a_image.graph, .array = a_array }; }
-
-		/** @brief A pass's bindings by register. */
-		struct Binds
-		{
-			std::array<View, 8> srv, uav;
-			std::array<View, 4> cbv;
-			std::array<std::optional<uint32_t>, 4> latch;  // offsets in the chain's latch block
-			std::array<uint32_t, 2> sampler{};
-		};
-
-		/** @brief Declares each bound register of the layout once, so names sharing a register share the view. */
-		struct DeclaredBinds
-		{
-			std::array<std::optional<org::DeclaredViewToken>, 8> srv, uav;
-			std::array<std::optional<org::DeclaredViewToken>, 4> cbv;
-		};
-
-		org::DeclaredViewToken DeclareView(org::PassBuilder& a_builder, const View& a_view, bool a_unordered)
-		{
-			const uint32_t variant = !a_view.array ? UINT32_MAX :
-			                         a_unordered   ? static_cast<uint32_t>(org::UAVViewType::Texture2DArrayFull) :
-			                                         static_cast<uint32_t>(org::SRVViewType::Texture2DArrayFull);
-			if (a_view.versioned)
-				return a_builder.ShaderResource(*a_view.versioned, org::SrvView{}).View();
-			if (a_view.texture && a_view.texture.Slot()) {
-				org::ResourceResolverAndRange declared(*a_view.texture.Slot());
-				return a_unordered ? a_builder.UnorderedAccess(declared, org::UavView{ .variant = variant }).View() :
-				                     a_builder.ShaderResource(declared, org::SrvView{ .variant = variant }).View();
-			}
-			const auto& resource = a_view.texture ? a_view.texture.Plain() : a_view.resource;
-			if (a_view.mip == kAllMips)
-				return a_unordered ? a_builder.UnorderedAccess(resource, org::UavView{ .variant = variant }).View() :
-				                     a_builder.ShaderResource(resource, org::SrvView{ .variant = variant }).View();
-			const auto range = org::Subresources(resource, org::Mip(a_view.mip, 1));
-			return a_unordered ? a_builder.UnorderedAccess(range, org::UavView{ .variant = variant, .mip = a_view.mip }).View() :
-			                     a_builder.ShaderResource(range, org::SrvView{ .variant = variant, .mip = a_view.mip }).View();
-		}
-
-		DeclaredBinds DeclareBinds(org::PassBuilder& a_builder, const Layout& a_layout, const Binds& a_binds)
-		{
-			DeclaredBinds declared;
-			for (const auto& slot : a_layout) {
-				switch (slot.kind) {
-				case K::Srv:
-					if (a_binds.srv[slot.reg] && !declared.srv[slot.reg])
-						declared.srv[slot.reg] = DeclareView(a_builder, a_binds.srv[slot.reg], false);
-					break;
-				case K::Uav:
-					if (a_binds.uav[slot.reg] && !declared.uav[slot.reg])
-						declared.uav[slot.reg] = DeclareView(a_builder, a_binds.uav[slot.reg], true);
-					break;
-				case K::Cbv:
-					if (a_binds.cbv[slot.reg] && !declared.cbv[slot.reg])
-						declared.cbv[slot.reg] = a_builder.ConstantBuffer(a_binds.cbv[slot.reg].resource).View();
-					break;
-				default:
-					break;
-				}
-			}
-			return declared;
-		}
-
-		/** @brief The push words of a pass for its recording's run. Unbound registers are 0: the shader never reads them there. */
-		std::vector<uint32_t> FillWords(const Layout& a_layout, const Binds& a_binds, const DeclaredBinds& a_declared, const org::LatchBlock& a_latch,
-			std::span<const uint32_t> a_push, org::PassRecordContext& a_recording)
-		{
-			std::vector<uint32_t> words;
-			words.reserve(ShaderBindings::kMaxPushWords);
-			const auto index = [&](const std::optional<org::DeclaredViewToken>& a_view) { return a_view ? a_recording.Index(*a_view) : 0u; };
-			for (const auto& slot : a_layout) {
-				switch (slot.kind) {
-				case K::Srv:
-					words.push_back(index(a_declared.srv[slot.reg]));
-					break;
-				case K::Uav:
-					words.push_back(index(a_declared.uav[slot.reg]));
-					break;
-				case K::Cbv:
-					words.push_back(index(a_declared.cbv[slot.reg]));
-					break;
-				case K::Latch:
-					{
-						// Build refuses a layout latch without a binding.
-						const auto latch = ShaderBindings::LatchOf(a_latch, a_recording.Run(), *a_binds.latch[slot.reg]);
-						words.push_back(latch.handle);
-						words.push_back(latch.offset);
-						break;
-					}
-				case K::Sampler:
-					words.push_back(a_binds.sampler[slot.reg]);
-					break;
-				}
-			}
-			if (!a_push.empty()) {
-				words.resize((words.size() + 3u) & ~std::size_t(3));
-				words.insert(words.end(), a_push.begin(), a_push.end());
-			}
-			return words;
-		}
-
-		/**
-		* @brief A dispatch through the chain's run gate: direct, with the counts the commit opened, or indirect, from a GPU-written
-		* arguments buffer, on runs whose commit opened its entry.
-		*/
-		struct LensDispatch
-		{
-			std::string name;
-			std::shared_ptr<const ComputeProgram> program;
-			Layout layout;
-			Binds binds;
-			std::vector<uint32_t> push;
-			std::shared_ptr<const org::LatchBlock> latch;  // the chain's
-			std::shared_ptr<const RenderGraph::RunGate> gate;
-			uint32_t entry = 0;
-			std::shared_ptr<org::Resource> indirect;  // the arguments, else direct
-			uint32_t indirectOffset = 0;
-		};
-
-		struct LensDispatchBindings
-		{
-			DeclaredBinds views;
-			std::optional<org::ResourceBindingToken> arguments;
-		};
-
-		struct LensDispatchFrame
-		{
-			std::shared_ptr<const LensDispatch> spec;
-		};
-
-		class LensDispatchPass final : public org::TypedRenderGraphPass<LensDispatchPass, LensDispatchFrame, LensDispatchBindings>
-		{
-		public:
-			explicit LensDispatchPass(std::shared_ptr<const LensDispatch> a_spec) :
-				spec(std::move(a_spec)) {}
-
-			LensDispatchBindings Declare(org::PassBuilder& a_builder)
+			enum : uint32_t
 			{
-				a_builder.PreferQueue(org::QueueKind::Graphics);
-				LensDispatchBindings bindings{ DeclareBinds(a_builder, spec->layout, spec->binds) };
-				if (spec->indirect)
-					bindings.arguments = a_builder.IndirectArguments(spec->indirect);
-				return bindings;
-			}
-
-			void Revision(std::vector<std::uint64_t>& a_out) const { FrameAnchors::RevisionOf(a_out, spec.get()); }
-
-			LensDispatchFrame Prepare(const LensDispatchBindings&, const org::PassPrepareContext&) const { return { spec }; }
-
-			static bool SkipsAtExecution(const LensDispatchBindings&, const LensDispatchFrame& a_frame, const org::PassRecordContext& a_recording)
-			{
-				return !a_frame.spec->gate->IsOpen(a_recording.Run(), a_frame.spec->entry);
-			}
-
-			static void Record(const LensDispatchBindings& a_bindings, const LensDispatchFrame& a_frame, org::PassRecordContext& a_recording)
-			{
-				const auto& spec = *a_frame.spec;
-				const auto words = FillWords(spec.layout, spec.binds, a_bindings.views, *spec.latch, spec.push, a_recording);
-				if (a_bindings.arguments)
-					spec.program->DispatchIndirect(a_recording, words, a_recording.Resolve(*a_bindings.arguments).GetHandle(), spec.indirectOffset);
-				else
-					spec.gate->Dispatch(a_recording, *spec.program, words, spec.entry);
-			}
-
-		private:
-			std::shared_ptr<const LensDispatch> spec;
-		};
-
-		/** @brief Ghost draws into one target, each with its push words, counts from the GPU-written arguments. */
-		struct LensDraw
-		{
-			struct Step
-			{
-				std::shared_ptr<const RasterProgram> program;
-				std::array<uint32_t, 4> push{};
-				uint32_t indirectOffset = 0;
+				kLens,
+				kPaths,
+				kAdaptation,
+				kExposure,
+				kScene = kExposure + 2,
+				kSources,
+				kCandidates,
+				kSelected,
+				kRegions,
+				kOutRays,
+				kOutBundles,
+				kOutJobs,
+				kArguments,
+				kJobs,
+				kPupils,
+				kOutPupils,
+				kRays,
+				kOutPlans,
+				kPlans,
+				kPlanStatus,
+				kPlanRequests,
+				kRequestedPlans,
+				kWords
 			};
-
-			std::string name;
-			Layout layout;
-			Binds binds;
-			std::shared_ptr<const org::LatchBlock> latch;
-			std::shared_ptr<const RenderGraph::RunGate> gate;
-			uint32_t entry = 0;
-			std::shared_ptr<org::Resource> target;
-			std::optional<uint32_t> slice;  // one slice of an array target
-			RasterProgram::Viewport viewport;
-			std::shared_ptr<org::Resource> arguments;
-			std::vector<Step> steps;  // the first clears the target
-		};
-
-		struct LensDrawBindings
+		}
+		// diffraction_sources.cs.hlsl.
+		namespace WaveSource
 		{
-			DeclaredBinds views;
-			org::DeclaredViewToken target;
-			org::ResourceBindingToken arguments;
-		};
-
-		struct LensDrawFrame
-		{
-			std::shared_ptr<const LensDraw> spec;
-		};
-
-		class LensDrawPass final : public org::TypedRenderGraphPass<LensDrawPass, LensDrawFrame, LensDrawBindings>
-		{
-		public:
-			explicit LensDrawPass(std::shared_ptr<const LensDraw> a_spec) :
-				spec(std::move(a_spec)) {}
-
-			LensDrawBindings Declare(org::PassBuilder& a_builder)
+			enum : uint32_t
 			{
-				LensDrawBindings bindings;
-				bindings.views = DeclareBinds(a_builder, spec->layout, spec->binds);
-				bindings.target = spec->slice ? a_builder.RenderTarget(org::Subresources(spec->target, org::Mip(0, 1), org::Slice(*spec->slice, 1)),
-															 org::RtvView{ .slice = *spec->slice })
-				                                    .View() :
-				                                a_builder.RenderTarget(spec->target).View();
-				bindings.arguments = a_builder.IndirectArguments(spec->arguments);
-				return bindings;
-			}
-
-			void Revision(std::vector<std::uint64_t>& a_out) const { FrameAnchors::RevisionOf(a_out, spec.get()); }
-
-			LensDrawFrame Prepare(const LensDrawBindings&, const org::PassPrepareContext&) const { return { spec }; }
-
-			static bool SkipsAtExecution(const LensDrawBindings&, const LensDrawFrame& a_frame, const org::PassRecordContext& a_recording)
-			{
-				return !a_frame.spec->gate->IsOpen(a_recording.Run(), a_frame.spec->entry);
-			}
-
-			static void Record(const LensDrawBindings& a_bindings, const LensDrawFrame& a_frame, org::PassRecordContext& a_recording)
-			{
-				const auto& spec = *a_frame.spec;
-				const auto arguments = a_recording.Resolve(a_bindings.arguments).GetHandle();
-				for (std::size_t i = 0; i < spec.steps.size(); ++i) {
-					const auto& step = spec.steps[i];
-					const auto words = FillWords(spec.layout, spec.binds, a_bindings.views, *spec.latch, step.push, a_recording);
-					const RasterProgram::Colour colour{ .view = &a_bindings.target, .load = i == 0 ? rhi::LoadOp::Clear : rhi::LoadOp::Load };
-					step.program->Draw(a_recording, RasterProgram::DrawDesc{ .colours = { &colour, 1 },
-														.viewport = spec.viewport,
-														.constants = words,
-														.debugName = spec.name.c_str(),
-														.indirectBuffer = arguments,
-														.indirectBufferOffset = step.indirectOffset });
-				}
-			}
-
-		private:
-			std::shared_ptr<const LensDraw> spec;
-		};
-
-		/** @brief Copies parts of the run's region of the effect's latch block into buffers. Without a gate it copies on every run. */
-		struct LensUpload
-		{
-			struct Part
-			{
-				std::shared_ptr<org::Resource> target;
-				uint32_t offset = 0, bytes = 0;
+				kLens,
+				kPaths,
+				kAdaptation,
+				kExposure,
+				kKernel = kExposure + 2,
+				kDiffraction,
+				kMaxDensity = kDiffraction + 2,
+				kTileMapping,
+				kRegions,
+				kSources,
+				kMapping,
+				kOutSources,
+				kWaveSources,
+				kOutTiles,
+				kDispatch,
+				kWorkTiles,
+				kWords
 			};
-
-			std::shared_ptr<const org::LatchBlock> latch;
-			std::vector<Part> parts;
-			std::shared_ptr<const RenderGraph::RunGate> gate;
-			uint32_t entry = 0;
-		};
-
-		struct LensUploadBindings
+		}
+		// ghost_wave.cs.hlsl. Its stage starts on a 16-byte boundary, as in a constant buffer.
+		namespace GhostWave
 		{
-			std::vector<org::ResourceBindingToken> targets;
-		};
+			enum : uint32_t
+			{
+				kField,
+				kMaterial,
+				kOutField,
+				kAtlas,
+				kOutMaterial,
+				kConstants,
+				kStage = 8,
+				kWords = 12
+			};
+		}
+		constexpr uint32_t kTailWords = 9;
+		constexpr uint32_t kBeamWords = 16;
+		constexpr uint32_t kResolveWords = 8;
 
-		struct LensUploadFrame
+		struct Placed
 		{
-			std::shared_ptr<const LensUpload> spec;
+			uint32_t word;
+			Bind bind;
 		};
 
-		class LensUploadPass final : public org::TypedRenderGraphPass<LensUploadPass, LensUploadFrame, LensUploadBindings>
+		/** @brief A push block of a_words with the entries an entry point reads. The others stay unused. */
+		std::vector<Bind> PushBlock(uint32_t a_words, const std::vector<Placed>& a_entries)
 		{
-		public:
-			explicit LensUploadPass(std::shared_ptr<const LensUpload> a_spec) :
-				spec(std::move(a_spec)) {}
-
-			LensUploadBindings Declare(org::PassBuilder& a_builder)
-			{
-				a_builder.PreferQueue(org::QueueKind::Graphics);
-				LensUploadBindings bindings;
-				for (const auto& part : spec->parts)
-					bindings.targets.push_back(a_builder.CopyDestination(part.target));
-				return bindings;
+			std::vector<Bind> block;
+			for (uint32_t word = 0; word < a_words; ++word) {
+				const auto entry = std::ranges::find(a_entries, word, &Placed::word);
+				block.push_back(entry == a_entries.end() ? Bind::Unused() : entry->bind);
+				if (block.back().kind == Bind::Kind::Latch)
+					++word;
 			}
-
-			void Revision(std::vector<std::uint64_t>& a_out) const { FrameAnchors::RevisionOf(a_out, spec.get()); }
-
-			LensUploadFrame Prepare(const LensUploadBindings&, const org::PassPrepareContext&) const { return { spec }; }
-
-			// A kept recording copies on closed runs too. Its readers then do nothing, so the copy is harmless.
-			static bool SkipsAtExecution(const LensUploadBindings&, const LensUploadFrame& a_frame, const org::PassRecordContext& a_recording)
-			{
-				return a_frame.spec->gate && !a_frame.spec->gate->IsOpen(a_recording.Run(), a_frame.spec->entry);
-			}
-
-			static void Record(const LensUploadBindings& a_bindings, const LensUploadFrame& a_frame, org::PassRecordContext& a_recording)
-			{
-				const auto& spec = *a_frame.spec;
-				const auto region = spec.latch->At(a_recording.Run());
-				const auto source = region.buffer->GetAPIResource().GetHandle();
-				for (std::size_t i = 0; i < spec.parts.size(); ++i)
-					a_recording.Commands().CopyBufferRegion(a_recording.Resolve(a_bindings.targets[i]).GetHandle(), 0, source,
-						region.offset + spec.parts[i].offset, spec.parts[i].bytes);
-			}
-
-		private:
-			std::shared_ptr<const LensUpload> spec;
-		};
+			return block;
+		}
 
 		/**
 		* @brief A buffer whose contents change rarely, such as the ghost paths. Each change is a new version that joins a frame
@@ -624,13 +349,6 @@ namespace PostChain
 			return s_defines;
 		}
 
-		/** @brief A lens compute program: its words follow from the layout and the push words. Builds and plans ask the same. */
-		std::shared_ptr<const ComputeProgram> LensCompute(ProgramSource& a_programs, const char* a_source, std::wstring a_entry, const Defines& a_defines,
-			const Layout& a_layout, uint32_t a_pushWords = 0)
-		{
-			return a_programs.Compute(a_source, WordsOf(a_layout, a_pushWords), a_defines, std::move(a_entry));
-		}
-
 		/** @brief The beam raster programs: two bands, the packed blue and violet, and the area layers. */
 		struct BeamPrograms
 		{
@@ -649,9 +367,8 @@ namespace PostChain
 						.dstAlpha = rhi::BlendFactor::One,
 						.alphaOp = rhi::BlendOp::Add } };
 			};
-			const uint32_t words = WordsOf(kBeamLayout, 4);
 			const auto program = [&](const wchar_t* a_entry, DXGI_FORMAT a_format) {
-				return a_programs.RasterTargets(kBeamShader, words, { additive(a_format) }, AreaDefines(), a_entry, kBeamShader, L"VSMain");
+				return a_programs.RasterTargets(kBeamShader, kBeamWords, { additive(a_format) }, AreaDefines(), a_entry, kBeamShader, L"VSMain");
 			};
 			return { program(L"PSMain", DXGI_FORMAT_R32_FLOAT), program(L"PSPackedViolet", DXGI_FORMAT_R32G32_FLOAT),
 				program(L"PSArea", DXGI_FORMAT_R32G32B32A32_FLOAT) };
@@ -663,28 +380,27 @@ namespace PostChain
 		*/
 		void ListLensPrograms(ProgramSource& a_programs)
 		{
-			const Defines none;
 			a_programs.Compute(kFocusShader, ShaderBindings::Words<FocusBlock>(), {}, L"UpdateFocus");
-			LensCompute(a_programs, kTraceShader, L"BuildCameraMaps", none, kTraceLayout);
+			a_programs.Compute(kTraceShader, Wave::kTraceWords, {}, L"BuildCameraMaps");
 			for (const auto* entry : { L"Extract", L"PrepareRegions", L"ExtractLayers", L"SelectSources" })
-				LensCompute(a_programs, kFlareShader, entry, none, kFlareLayout);
+				a_programs.Compute(kFlareShader, Flare::kWords, {}, entry);
 			for (const auto* entry : { L"BuildDetailedPupil", L"TransformDetailed", L"NormalizeDetailed", L"PrefixDetailed" })
-				LensCompute(a_programs, kDetailShader, entry, none, kWaveLayout);
-			LensCompute(a_programs, kAmplitudeShader, L"FilterAmplitudeSpectrum", none, kWaveLayout);
+				a_programs.Compute(kDetailShader, Wave::kWords, {}, entry);
+			a_programs.Compute(kAmplitudeShader, Wave::kWords, {}, L"FilterAmplitudeSpectrum");
 			for (const auto* entry : { L"PrefixTail", L"BuildCoreKernel", L"BuildWaveMax", L"ReduceWaveMax" })
-				LensCompute(a_programs, kWaveShader, entry, none, kWaveLayout);
-			LensCompute(a_programs, kSourcesShader, L"BuildWaveSources", none, kSourcesLayout);
-			LensCompute(a_programs, kSourcesShader, L"BuildWaveTiles", none, kSourcesLayout);
-			LensCompute(a_programs, kTailShader, L"BuildWaveTail", none, kTailLayout);
+				a_programs.Compute(kWaveShader, Wave::kWords, {}, entry);
+			a_programs.Compute(kSourcesShader, WaveSource::kWords, {}, L"BuildWaveSources");
+			a_programs.Compute(kSourcesShader, WaveSource::kWords, {}, L"BuildWaveTiles");
+			a_programs.Compute(kTailShader, kTailWords, {}, L"BuildWaveTail");
 			for (const auto* entry : { L"BuildMaterial", L"BuildField", L"Transform", L"Accumulate" })
-				LensCompute(a_programs, kGhostWaveShader, entry, none, kGhostWaveLayout, 4);
-			LensCompute(a_programs, kFlareShader, L"BuildJobs", AreaDefines(), kFlareLayout);
+				a_programs.Compute(kGhostWaveShader, GhostWave::kWords, {}, entry);
+			a_programs.Compute(kFlareShader, Flare::kWords, AreaDefines(), L"BuildJobs");
 			for (const auto* entry : { L"ClearPlanStatus", L"RequestPlans", L"BakeRequestedPlans", L"ExpandCachedJobs" })
-				LensCompute(a_programs, kPlanningShader, entry, none, kFlareLayout);
-			LensCompute(a_programs, kBeamTraceShader, L"TraceBeams", PlanningDefines(), kFlareLayout);
-			LensCompute(a_programs, kBeamTraceShader, L"ShadeBeams", AreaDefines(), kFlareLayout);
-			LensCompute(a_programs, kFlareShader, L"ReduceGhosts", PlanningDefines(), kFlareLayout);
-			LensCompute(a_programs, kResolveShader, L"ResolveArea", none, kResolveLayout);
+				a_programs.Compute(kPlanningShader, Flare::kWords, {}, entry);
+			a_programs.Compute(kBeamTraceShader, Flare::kWords, PlanningDefines(), L"TraceBeams");
+			a_programs.Compute(kBeamTraceShader, Flare::kWords, AreaDefines(), L"ShadeBeams");
+			a_programs.Compute(kFlareShader, Flare::kWords, PlanningDefines(), L"ReduceGhosts");
+			a_programs.Compute(kResolveShader, kResolveWords, {}, L"ResolveArea");
 			LoadBeamPrograms(a_programs);
 		}
 
@@ -712,8 +428,6 @@ namespace PostChain
 
 			PhysicalLensEffect& effect;
 			std::shared_ptr<const LensSized> sized;
-			std::shared_ptr<const RenderGraph::RunGate> gate;   // the build's, while it builds
-			std::shared_ptr<const org::LatchBlock> chainLatch;  // the build's, while it builds
 			// The parts the build holds, from its key: the image mapping, the starburst and the ghosts.
 			bool imageEffects = false, waveOn = false, ghostsOn = false;
 			bool publishes = false;  // any part is on, so Composite draws the lens
@@ -829,8 +543,6 @@ namespace PostChain
 					a_builder.Fail("its sized resources could not be made");
 					return nullptr;
 				}
-				r.gate = a_builder.RunGate();
-				r.chainLatch = a_builder.LatchBlock();
 				a_builder.Register(*mapping);
 				a_builder.Register(*focus);
 				a_builder.Register(kImagingName, imagingBuffer);
@@ -860,26 +572,24 @@ namespace PostChain
 				if (r.publishes) {
 					r.diffraction = a_builder.Latch<PhysicalLensImaging::DiffractionParameters>();
 					a_builder.PublishLatch(Published::kPhysicalLensDiffraction, r.diffraction);
-					a_builder.Publish(Published::kPhysicalLensMapping, Image{ mapping->Graph(), kMappingFormat });
+					const Image mappingImage{ mapping->Graph(), kMappingFormat };
+					a_builder.Publish(Published::kPhysicalLensMapping, mappingImage);
 
 					// The reverse optics and mapping table, for the mapping and the diffraction cache.
 					r.imagingEntry = a_builder.Gate();
-					AddUpload(a_builder, r, "imaging-upload", { { imagingBuffer, kImagingOffset, kImagingBytes }, { tableBuffer, kTableOffset, kTableBytes } },
+					AddUpload(a_builder, "imaging-upload", { { imagingBuffer, kImagingOffset, kImagingBytes }, { tableBuffer, kTableOffset, kTableBytes } },
 						r.imagingEntry);
 					r.mappingGate = a_builder.Gate();
-					Binds binds;
-					binds.cbv[0] = Of(imagingBuffer);
-					binds.cbv[1] = Of(tableBuffer);
-					binds.uav[1] = ArrayOf(mapping->Graph());
-					AddDispatch(a_builder, r, "mapping", kTraceShader, L"BuildCameraMaps", {}, kTraceLayout, std::move(binds), r.mappingGate);
+					AddDispatch(a_builder, "mapping", kTraceShader, L"BuildCameraMaps", {}, Wave::kTraceWords,
+						{ { Wave::kImaging, Bind::ConstantBuffer(imagingBuffer) }, { Wave::kCameraTable, Bind::ConstantBuffer(tableBuffer) },
+							{ Wave::kCameraMaps, Bind::UavArray(mappingImage) } },
+						r.mappingGate);
 				}
 
 				if (r.waveOn || r.ghostsOn)
 					BuildFlare(a_builder, r);
 				if (a_builder.Failed())
 					return nullptr;
-				r.gate.reset();
-				r.chainLatch.reset();
 				return run;
 			}
 
@@ -1064,39 +774,25 @@ namespace PostChain
 				paths->Publish(std::move(bytes), std::make_shared<const Parameters>(a_data));
 			}
 
-			void AddUpload(Builder& a_builder, const LensRun& r, std::string_view a_name, std::vector<LensUpload::Part> a_parts, std::optional<GateEntry> a_entry)
+			/** @brief Copies parts of the effect's own latch on every run, or on runs whose commit opened a_entry. */
+			void AddUpload(Builder& a_builder, std::string_view a_name, std::vector<RenderGraph::AnchorPasses::LatchPart> a_parts, std::optional<GateEntry> a_entry)
 			{
-				auto spec = std::make_shared<const LensUpload>(LensUpload{ .latch = constants,
-					.parts = std::move(a_parts),
-					.gate = a_entry ? r.gate : nullptr,
-					.entry = a_entry ? a_entry->index : 0 });
-				a_builder.Add(a_name, FrameAnchors::PassKind::Copy, [spec]() -> std::shared_ptr<org::RenderPass> { return std::make_shared<LensUploadPass>(spec); });
+				a_builder.Add(a_name, FrameAnchors::PassKind::Copy,
+					[parts = std::move(a_parts), latch = constants, gate = a_entry ? a_builder.RunGate() : nullptr, entry = a_entry.value_or(GateEntry{}).index]() {
+						return RenderGraph::AnchorPasses::MakeLatchCopy(parts, latch, gate, entry);
+					});
 			}
 
-			/** @brief A gated direct dispatch, or with a_indirect an indirect one on runs that opened a_entry. */
-			void AddDispatch(Builder& a_builder, const LensRun& r, std::string_view a_name, const char* a_source, std::wstring a_entry, const Defines& a_defines,
-				const Layout& a_layout, Binds a_binds, GateEntry a_gate, std::vector<uint32_t> a_push = {}, std::shared_ptr<org::Resource> a_indirect = nullptr,
-				uint32_t a_indirectOffset = 0)
+			/** @brief A gated direct dispatch, or with a_arguments an indirect one on runs that opened a_gate. */
+			static void AddDispatch(Builder& a_builder, std::string a_name, const char* a_source, const wchar_t* a_entry, const Defines& a_defines, uint32_t a_words,
+				const std::vector<Placed>& a_entries, GateEntry a_gate, std::shared_ptr<org::Resource> a_arguments = nullptr, uint32_t a_argumentsOffset = 0)
 			{
-				for (const auto& slot : a_layout)
-					if (slot.kind == K::Latch && !a_binds.latch[slot.reg]) {
-						a_builder.Fail(std::format("{}: no latch region at b{}", a_name, slot.reg));
-						return;
-					}
-				auto program = LensCompute(a_builder, a_source, std::move(a_entry), a_defines, a_layout, static_cast<uint32_t>(a_push.size()));
-				if (!program)
-					return;
-				auto spec = std::make_shared<const LensDispatch>(LensDispatch{ .name = std::string(a_name),
-					.program = std::move(program),
-					.layout = a_layout,
-					.binds = std::move(a_binds),
-					.push = std::move(a_push),
-					.latch = r.chainLatch,
-					.gate = r.gate,
-					.entry = a_gate.index,
-					.indirect = std::move(a_indirect),
-					.indirectOffset = a_indirectOffset });
-				a_builder.Add(a_name, FrameAnchors::PassKind::Compute, [spec]() -> std::shared_ptr<org::RenderPass> { return std::make_shared<LensDispatchPass>(spec); });
+				a_builder.Dispatch({ .name = std::move(a_name),
+					.program = a_builder.Compute(a_source, a_words, a_defines, a_entry),
+					.bindings = PushBlock(a_words, a_entries),
+					.gate = a_gate,
+					.arguments = std::move(a_arguments),
+					.argumentsOffset = a_argumentsOffset });
 			}
 
 			/** @brief The flare constants, the extraction front end, the diffraction passes and the ghosts. */
@@ -1117,37 +813,37 @@ namespace PostChain
 				const auto autoExposure = a_builder.FindLatch<HistogramAutoExposure::AutoExposureCB>(Published::kAutoExposureConstants);
 				r.hasExposure = adaptation && autoExposure;
 				r.hasLocalExposure = a_builder.FindLatch<LocalExposure::LocalExposureCB>(Published::kLocalExposureConstants).has_value();
-				const uint32_t exposureLatch = r.hasExposure ? autoExposure->offset : r.diffraction.offset;
+				const Bind adapted = r.hasExposure ? Bind::Srv(adaptation) : Bind::Unused();
+				const Bind exposure = r.hasExposure ? Bind::Latch(*autoExposure) : Bind::Latch(r.diffraction);
 
 				r.lensEntry = a_builder.Gate();
-				AddUpload(a_builder, r, "parameters-upload", { { lensBuffer, kLensOffset, kLensBytes } }, r.lensEntry);
+				AddUpload(a_builder, "parameters-upload", { { lensBuffer, kLensOffset, kLensBytes } }, r.lensEntry);
 				// The GPU-written arguments' seeds, on every run, so a kept recording's indirect work has zero counts on runs without it.
-				AddUpload(a_builder, r, "arguments-seed",
+				AddUpload(a_builder, "arguments-seed",
 					{ { waveDispatch, kWaveSeedOffset, kWaveSeedBytes }, { ghostArguments, kGhostSeedOffset, kGhostSeedBytes },
 						{ planArguments, kPlanSeedOffset, kPlanSeedBytes } },
 					std::nullopt);
 
-				const Defines none;
-				Binds front;
-				front.cbv[0] = Of(lensBuffer);
-				front.srv[0] = ImageOf(a_builder.Current());
-				if (r.hasExposure)
-					front.srv[5] = ImageOf(adaptation);
-				front.latch[1] = exposureLatch;
-				front.uav[0] = Of(candidates);
-				front.uav[4] = Of(regions);
 				r.extractEntry = a_builder.Gate();
 				r.extractOneEntry = a_builder.Gate();
-				AddDispatch(a_builder, r, "extract", kFlareShader, L"Extract", none, kFlareLayout, front, r.extractEntry);
-				AddDispatch(a_builder, r, "prepare-regions", kFlareShader, L"PrepareRegions", none, kFlareLayout, front, r.extractOneEntry);
-				AddDispatch(a_builder, r, "extract-layers", kFlareShader, L"ExtractLayers", none, kFlareLayout, front, r.extractEntry);
-				front.uav[1] = Of(sources);
-				AddDispatch(a_builder, r, "select-sources", kFlareShader, L"SelectSources", none, kFlareLayout, front, r.extractOneEntry);
+				const auto lens = Bind::ConstantBuffer(lensBuffer);
+				const auto front = [&](std::string a_name, const wchar_t* a_entry, std::optional<Placed> a_input, GateEntry a_gate) {
+					std::vector<Placed> entries{ { Flare::kLens, lens }, { Flare::kAdaptation, adapted }, { Flare::kExposure, exposure },
+						{ Flare::kCandidates, Bind::Uav(candidates) }, { Flare::kRegions, Bind::Uav(regions) } };
+					if (a_input)
+						entries.push_back(*a_input);
+					AddDispatch(a_builder, std::move(a_name), kFlareShader, a_entry, {}, Flare::kWords, entries, a_gate);
+				};
+				const Placed scene{ Flare::kScene, Bind::Srv(a_builder.Current()) };
+				front("extract", L"Extract", scene, r.extractEntry);
+				front("prepare-regions", L"PrepareRegions", std::nullopt, r.extractOneEntry);
+				front("extract-layers", L"ExtractLayers", scene, r.extractEntry);
+				front("select-sources", L"SelectSources", Placed{ Flare::kSelected, Bind::Uav(sources) }, r.extractOneEntry);
 
 				if (r.waveOn)
-					BuildWave(a_builder, r, adaptation, exposureLatch);
+					BuildWave(a_builder, r, adapted, exposure);
 				if (r.ghostsOn)
-					BuildGhosts(a_builder, r, adaptation, exposureLatch);
+					BuildGhosts(a_builder, r, adapted, exposure);
 
 				a_builder.Publish(Published::kPhysicalLensWaveKernel, Image{ waveKernel });
 				a_builder.Publish(Published::kPhysicalLensWaveRegions, Image{ regions });
@@ -1157,12 +853,11 @@ namespace PostChain
 				a_builder.Publish(Published::kPhysicalLensGhosts, Image{ rs.ghosts->Graph(), DXGI_FORMAT_R32_FLOAT });
 			}
 
-			/** @brief UpdateDiffraction's cache and Draw's per-frame diffraction passes. */
-			void BuildWave(Builder& a_builder, LensRun& r, const Image& a_adaptation, uint32_t a_exposureLatch)
+			/** @brief The diffraction cache and the per-frame diffraction passes. */
+			void BuildWave(Builder& a_builder, LensRun& r, const Bind& a_adaptation, const Bind& a_exposure)
 			{
 				const auto& rs = *r.sized;
-				const Defines none;
-				// The cache, as UpdateDiffraction: t1 the input, the output at the register its shader writes.
+				// The cache.
 				r.cacheEntries.clear();
 				const auto entryFor = [&](std::array<uint32_t, 3> a_groups) {
 					for (const auto& [entry, groups] : r.cacheEntries)
@@ -1171,125 +866,85 @@ namespace PostChain
 					r.cacheEntries.emplace_back(a_builder.Gate(), a_groups);
 					return r.cacheEntries.back().first;
 				};
-				const auto wave = [&](uint32_t a_index) { return waveTextures[a_index]->Graph(); };
+				const auto wave = [&](uint32_t a_index) { return Image{ waveTextures[a_index]->Graph() }; };
+				const Image density{ waveMax->Graph() };
 				uint32_t step = 0;
-				const auto cache = [&](const char* a_source, const wchar_t* a_entry, std::optional<uint32_t> a_input, uint8_t a_slot, View a_output,
-									   std::array<uint32_t, 3> a_groups) {
-					Binds binds;
-					binds.cbv[0] = Of(imagingBuffer);
-					binds.cbv[1] = Of(tableBuffer);
-					binds.latch[2] = r.diffraction.offset;
-					if (a_input)
-						binds.srv[1] = ArrayOf(wave(*a_input));
-					binds.uav[a_slot] = std::move(a_output);
-					AddDispatch(a_builder, r, std::format("wave-cache-{}", step++), a_source, a_entry, none, kWaveLayout, std::move(binds), entryFor(a_groups));
+				const auto cache = [&](const char* a_source, const wchar_t* a_entry, const Image& a_input, uint32_t a_word, const Bind& a_output, std::array<uint32_t, 3> a_groups) {
+					AddDispatch(a_builder, std::format("wave-cache-{}", step++), a_source, a_entry, {}, Wave::kWords,
+						{ { Wave::kImaging, Bind::ConstantBuffer(imagingBuffer) }, { Wave::kDiffraction, Bind::Latch(r.diffraction) },
+							{ Wave::kInput, a_input ? Bind::SrvArray(a_input) : Bind::Unused() }, { a_word, a_output } },
+						entryFor(a_groups));
 				};
 				// The paper path reuses one real-pupil spectrum for all wavelengths. Higher-density pupils are cache-only.
-				cache(kDetailShader, L"BuildDetailedPupil", std::nullopt, 2, ArrayOf(wave(0)), { 128, 128, 1 });
-				cache(kDetailShader, L"TransformDetailed", 0, 3, ArrayOf(wave(2)), { 1024, 1, 1 });
-				cache(kDetailShader, L"TransformDetailed", 2, 3, ArrayOf(wave(0)), { 1024, 1, 1 });
-				cache(kDetailShader, L"NormalizeDetailed", 0, 3, ArrayOf(wave(2)), { 128, 128, 1 });
-				cache(kDetailShader, L"PrefixDetailed", 2, 3, ArrayOf(wave(0)), { 1024, 1, 1 });
-				cache(kDetailShader, L"PrefixDetailed", 0, 3, ArrayOf(wave(2)), { 1024, 1, 1 });
-				cache(kAmplitudeShader, L"FilterAmplitudeSpectrum", 2, 4, ArrayOf(wave(0)), { 64, 64, 3 });
-				cache(kWaveShader, L"PrefixTail", 0, 3, ArrayOf(wave(2)), { 512, 3, 1 });
-				cache(kWaveShader, L"PrefixTail", 2, 3, ArrayOf(wave(1)), { 512, 3, 1 });
-				cache(kWaveShader, L"BuildCoreKernel", 1, 5, Of(waveKernel), { 3, 1, 1 });
-				cache(kWaveShader, L"BuildWaveMax", 1, 3, ArrayOf(waveMax->Graph(), 0), { 64, 64, 3 });
+				cache(kDetailShader, L"BuildDetailedPupil", {}, Wave::kPupil, Bind::UavArray(wave(0)), { 128, 128, 1 });
+				cache(kDetailShader, L"TransformDetailed", wave(0), Wave::kTransform, Bind::UavArray(wave(2)), { 1024, 1, 1 });
+				cache(kDetailShader, L"TransformDetailed", wave(2), Wave::kTransform, Bind::UavArray(wave(0)), { 1024, 1, 1 });
+				cache(kDetailShader, L"NormalizeDetailed", wave(0), Wave::kTransform, Bind::UavArray(wave(2)), { 128, 128, 1 });
+				cache(kDetailShader, L"PrefixDetailed", wave(2), Wave::kTransform, Bind::UavArray(wave(0)), { 1024, 1, 1 });
+				cache(kDetailShader, L"PrefixDetailed", wave(0), Wave::kTransform, Bind::UavArray(wave(2)), { 1024, 1, 1 });
+				cache(kAmplitudeShader, L"FilterAmplitudeSpectrum", wave(2), Wave::kPsf, Bind::UavArray(wave(0)), { 64, 64, 3 });
+				cache(kWaveShader, L"PrefixTail", wave(0), Wave::kTransform, Bind::UavArray(wave(2)), { 512, 3, 1 });
+				cache(kWaveShader, L"PrefixTail", wave(2), Wave::kTransform, Bind::UavArray(wave(1)), { 512, 3, 1 });
+				cache(kWaveShader, L"BuildCoreKernel", wave(1), Wave::kKernel, Bind::Uav(waveKernel), { 3, 1, 1 });
+				cache(kWaveShader, L"BuildWaveMax", wave(1), Wave::kMax, Bind::UavArray(density.Mip(0)), { 64, 64, 3 });
 				for (uint32_t mip = 1; mip < 7; ++mip) {
 					const uint32_t groups = (std::max)(1u, (64u >> mip) / 8);
-					Binds binds;
-					binds.cbv[0] = Of(imagingBuffer);
-					binds.cbv[1] = Of(tableBuffer);
-					binds.latch[2] = r.diffraction.offset;
-					binds.srv[1] = ArrayOf(waveMax->Graph(), mip - 1);
-					binds.uav[3] = ArrayOf(waveMax->Graph(), mip);
-					AddDispatch(a_builder, r, std::format("wave-max-{}", mip), kWaveShader, L"ReduceWaveMax", none, kWaveLayout, std::move(binds),
-						entryFor({ groups, groups, 3 }));
+					cache(kWaveShader, L"ReduceWaveMax", density.Mip(mip - 1), Wave::kMax, Bind::UavArray(density.Mip(mip)), { groups, groups, 3 });
 				}
 
-				// Per frame, as Draw.
-				Binds waveBinds;
-				waveBinds.cbv[0] = Of(lensBuffer);
-				waveBinds.latch[1] = a_exposureLatch;
-				waveBinds.latch[2] = r.diffraction.offset;
-				if (r.hasExposure)
-					waveBinds.srv[5] = ImageOf(a_adaptation);
-				waveBinds.srv[0] = ArrayOf(mapping->Graph());
-				waveBinds.srv[1] = Of(this->sources);
-				waveBinds.srv[3] = Of(waveKernel);
-				waveBinds.srv[4] = ArrayOf(waveMax->Graph());
-				waveBinds.uav[0] = Of(waveSources);
+				// Per frame.
+				const auto lens = Bind::ConstantBuffer(lensBuffer);
+				const auto diffraction = Bind::Latch(r.diffraction);
+				const auto map = Bind::SrvArray(Image{ mapping->Graph() });
 				r.waveOneEntry = a_builder.Gate();
-				AddDispatch(a_builder, r, "wave-sources", kSourcesShader, L"BuildWaveSources", none, kSourcesLayout, waveBinds, r.waveOneEntry);
-
-				Binds tiles;
-				tiles.cbv[0] = Of(lensBuffer);
-				tiles.latch[1] = a_exposureLatch;
-				tiles.latch[2] = r.diffraction.offset;
-				if (r.hasExposure)
-					tiles.srv[5] = ImageOf(a_adaptation);
-				tiles.srv[1] = ArrayOf(mapping->Graph());
-				tiles.srv[2] = Of(waveSources);
-				tiles.srv[3] = Of(regions);
-				tiles.uav[1] = Of(rs.waveTiles);
-				tiles.uav[2] = Of(waveDispatch);
-				tiles.uav[3] = Of(rs.waveWorkTiles);
+				AddDispatch(a_builder, "wave-sources", kSourcesShader, L"BuildWaveSources", {}, WaveSource::kWords,
+					{ { WaveSource::kLens, lens }, { WaveSource::kAdaptation, a_adaptation }, { WaveSource::kExposure, a_exposure }, { WaveSource::kDiffraction, diffraction },
+						{ WaveSource::kKernel, Bind::Srv(waveKernel) }, { WaveSource::kSources, Bind::Srv(sources) }, { WaveSource::kMapping, map },
+						{ WaveSource::kOutSources, Bind::Uav(waveSources) } },
+					r.waveOneEntry);
 				r.waveTilesEntry = a_builder.Gate();
-				AddDispatch(a_builder, r, "wave-tiles", kSourcesShader, L"BuildWaveTiles", none, kSourcesLayout, tiles, r.waveTilesEntry);
-
-				Binds tail;
-				tail.latch[2] = r.diffraction.offset;
-				tail.srv[0] = Of(waveSources);
-				tail.srv[1] = Of(rs.waveTiles);
-				tail.srv[2] = ArrayOf(wave(1));
-				tail.srv[3] = Of(rs.waveWorkTiles);
-				tail.srv[4] = Of(waveDispatch);
-				tail.uav[0] = ArrayOf(rs.waveRadiance->Graph());
-				tail.sampler[0] = sampler.Index();
+				AddDispatch(a_builder, "wave-tiles", kSourcesShader, L"BuildWaveTiles", {}, WaveSource::kWords,
+					{ { WaveSource::kLens, lens }, { WaveSource::kAdaptation, a_adaptation }, { WaveSource::kExposure, a_exposure }, { WaveSource::kDiffraction, diffraction },
+						{ WaveSource::kMaxDensity, Bind::SrvArray(density) }, { WaveSource::kTileMapping, map }, { WaveSource::kRegions, Bind::Srv(regions) },
+						{ WaveSource::kWaveSources, Bind::Srv(waveSources) }, { WaveSource::kOutTiles, Bind::Uav(rs.waveTiles) },
+						{ WaveSource::kDispatch, Bind::Uav(waveDispatch) }, { WaveSource::kWorkTiles, Bind::Uav(rs.waveWorkTiles) } },
+					r.waveTilesEntry);
 				r.waveTailEntry = a_builder.Gate();
-				AddDispatch(a_builder, r, "wave-tail", kTailShader, L"BuildWaveTail", none, kTailLayout, tail, r.waveTailEntry, {}, waveDispatch, 0);
+				a_builder.Dispatch({ .name = "wave-tail",
+					.program = a_builder.Compute(kTailShader, kTailWords, {}, L"BuildWaveTail"),
+					.bindings = { diffraction, Bind::Srv(waveSources), Bind::Srv(rs.waveTiles), Bind::SrvArray(wave(1)), Bind::Srv(rs.waveWorkTiles), Bind::Srv(waveDispatch),
+						Bind::UavArray(Image{ rs.waveRadiance->Graph() }), Bind::Handle(sampler.Index()) },
+					.gate = r.waveTailEntry,
+					.arguments = waveDispatch });
 			}
 
-			/** @brief UpdateGhostWave's cache, then Draw's ghost jobs, planning, tracing, raster and resolve. */
-			void BuildGhosts(Builder& a_builder, LensRun& r, const Image& a_adaptation, uint32_t a_exposureLatch)
+			/** @brief The ghost-wave cache, then the ghost jobs, planning, tracing, raster and resolve. */
+			void BuildGhosts(Builder& a_builder, LensRun& r, const Bind& a_adaptation, const Bind& a_exposure)
 			{
 				const auto& rs = *r.sized;
-				const Defines none;
 				// The ghost-wave cache: material, then for each of 11 samples the field, four transforms and the accumulation.
 				r.ghostWaveLatch = a_builder.Latch<GhostWaveLatch>();
 				r.ghostMaterialEntry = a_builder.Gate();
 				r.ghostFieldEntry = a_builder.Gate();
 				r.ghostTransformEntry = a_builder.Gate();
-				const std::array scratch{ waveTextures[0]->Graph(), waveTextures[2]->Graph() };
-				{
-					Binds binds;
-					binds.latch[1] = r.ghostWaveLatch.offset;
-					binds.uav[2] = Of(material->Graph());
-					AddDispatch(a_builder, r, "ghost-material", kGhostWaveShader, L"BuildMaterial", none, kGhostWaveLayout, std::move(binds), r.ghostMaterialEntry,
-						{ 0, 0, 0, 0 });
-				}
+				const std::array scratch{ Image{ waveTextures[0]->Graph() }, Image{ waveTextures[2]->Graph() } };
+				const Image pupilMaterial{ material->Graph() };
+				const auto cache = [&](std::string a_name, const wchar_t* a_entry, std::vector<Placed> a_entries, GateEntry a_gate, std::array<uint32_t, 3> a_stage = {}) {
+					a_entries.push_back({ GhostWave::kConstants, Bind::Latch(r.ghostWaveLatch) });
+					for (uint32_t i = 0; i < 3; ++i)
+						a_entries.push_back({ GhostWave::kStage + i, Bind::Handle(a_stage[i]) });
+					AddDispatch(a_builder, std::move(a_name), kGhostWaveShader, a_entry, {}, GhostWave::kWords, a_entries, a_gate);
+				};
+				cache("ghost-material", L"BuildMaterial", { { GhostWave::kOutMaterial, Bind::Uav(pupilMaterial) } }, r.ghostMaterialEntry);
 				for (uint32_t sample = 0; sample < 11; ++sample) {
-					Binds field;
-					field.latch[1] = r.ghostWaveLatch.offset;
-					field.srv[1] = Of(material->Graph());
-					field.uav[0] = ArrayOf(scratch[0]);
-					AddDispatch(a_builder, r, std::format("ghost-field-{}", sample), kGhostWaveShader, L"BuildField", none, kGhostWaveLayout, std::move(field),
-						r.ghostFieldEntry, { sample, 0, 0, 0 });
-					for (uint32_t pass = 0; pass < 4; ++pass) {
-						Binds transform;
-						transform.latch[1] = r.ghostWaveLatch.offset;
-						transform.srv[0] = ArrayOf(scratch[pass % 2]);
-						transform.uav[0] = ArrayOf(scratch[1 - pass % 2]);
-						AddDispatch(a_builder, r, std::format("ghost-transform-{}-{}", sample, pass), kGhostWaveShader, L"Transform", none, kGhostWaveLayout,
-							std::move(transform), r.ghostTransformEntry, { sample, pass >= 2 ? 1u : 0u, pass == 2 ? 1u : 0u, 0 });
-					}
-					Binds accumulate;
-					accumulate.latch[1] = r.ghostWaveLatch.offset;
-					accumulate.srv[0] = ArrayOf(scratch[0]);
-					accumulate.uav[1] = MipOf(atlas->Graph(), 0);
-					AddDispatch(a_builder, r, std::format("ghost-accumulate-{}", sample), kGhostWaveShader, L"Accumulate", none, kGhostWaveLayout,
-						std::move(accumulate), r.ghostMaterialEntry, { sample, 0, 0, 0 });
+					cache(std::format("ghost-field-{}", sample), L"BuildField",
+						{ { GhostWave::kMaterial, Bind::Srv(pupilMaterial) }, { GhostWave::kOutField, Bind::UavArray(scratch[0]) } }, r.ghostFieldEntry, { sample });
+					for (uint32_t pass = 0; pass < 4; ++pass)
+						cache(std::format("ghost-transform-{}-{}", sample, pass), L"Transform",
+							{ { GhostWave::kField, Bind::SrvArray(scratch[pass % 2]) }, { GhostWave::kOutField, Bind::UavArray(scratch[1 - pass % 2]) } }, r.ghostTransformEntry,
+							{ sample, pass >= 2 ? 1u : 0u, pass == 2 ? 1u : 0u });
+					cache(std::format("ghost-accumulate-{}", sample), L"Accumulate",
+						{ { GhostWave::kField, Bind::SrvArray(scratch[0]) }, { GhostWave::kAtlas, Bind::Uav(Image{ atlas->Graph() }.Mip(0)) } }, r.ghostMaterialEntry, { sample });
 				}
 				r.mipGroups = a_builder.Latch<MipGroups>();
 				const auto mipProgram = generateMips.For(RenderGraph::Frame::Inputs(nullptr));
@@ -1298,127 +953,73 @@ namespace PostChain
 					return;
 				}
 				a_builder.Add("ghost-mips", FrameAnchors::PassKind::Compute,
-					[program = org::services::GenerateMipsProgram{ mipProgram, false }, texture = atlas->Graph(), latch = r.chainLatch, offset = r.mipGroups.offset]() {
+					[program = org::services::GenerateMipsProgram{ mipProgram, false }, texture = atlas->Graph(), latch = a_builder.LatchBlock(), offset = r.mipGroups.offset]() {
 						return org::services::MakeGenerateMipsPass(program, texture, { latch, offset });
 					});
 
-				// Draw's ghost passes. Every flare-list pass binds the lens block, the exposure and the ghost paths.
-				const auto common = [&]() {
-					Binds binds;
-					binds.cbv[0] = Of(lensBuffer);
-					binds.latch[1] = a_exposureLatch;
-					if (r.hasExposure)
-						binds.srv[5] = ImageOf(a_adaptation);
-					binds.srv[1] = Of(sources);
-					binds.srv[2] = View{ .versioned = paths->Versions() };
-					return binds;
-				};
+				const auto lens = Bind::ConstantBuffer(lensBuffer);
+				const auto lensSources = Bind::Srv(sources);
+				const auto ghostPaths = Bind::SrvBuffer(paths->Versions());
 				r.ghostEntry = a_builder.Gate();
 				r.jobsEntry = a_builder.Gate();
 				r.planClearEntry = a_builder.Gate();
 				r.resolveEntry = a_builder.Gate();
-				const auto& area = AreaDefines();
-				const auto& planning = PlanningDefines();
-				{
-					auto binds = common();
-					binds.uav[2] = Of(jobs);
-					binds.uav[3] = Of(ghostArguments);
-					AddDispatch(a_builder, r, "build-jobs", kFlareShader, L"BuildJobs", area, kFlareLayout, std::move(binds), r.jobsEntry);
-				}
-				{
-					Binds binds = common();
-					binds.uav[0] = Of(planStatus);
-					AddDispatch(a_builder, r, "plan-clear", kPlanningShader, L"ClearPlanStatus", none, kFlareLayout, std::move(binds), r.planClearEntry);
-				}
-				{
-					auto binds = common();
-					binds.uav[0] = Of(planStatus);
-					binds.uav[3] = Of(planArguments);
-					binds.uav[4] = Of(planRequests);
-					binds.srv[3] = Of(jobs);
-					AddDispatch(a_builder, r, "request-plans", kPlanningShader, L"RequestPlans", none, kFlareLayout, std::move(binds), r.ghostEntry, {}, ghostArguments, 32);
-				}
-				{
-					auto binds = common();
-					binds.srv[0] = Of(planRequests);
-					binds.uav[5] = Of(planTable);
-					AddDispatch(a_builder, r, "bake-plans", kPlanningShader, L"BakeRequestedPlans", none, kFlareLayout, std::move(binds), r.ghostEntry, {}, planArguments, 0);
-				}
-				{
-					auto binds = common();
-					binds.uav[2] = Of(jobs);
-					binds.uav[4] = Of(pupils);
-					binds.srv[6] = Of(planTable);
-					AddDispatch(a_builder, r, "expand-jobs", kPlanningShader, L"ExpandCachedJobs", none, kFlareLayout, std::move(binds), r.ghostEntry, {}, ghostArguments, 32);
-				}
-				{
-					auto binds = common();
-					binds.srv[3] = Of(jobs);
-					binds.srv[4] = Of(pupils);
-					binds.uav[1] = Of(rays);
-					AddDispatch(a_builder, r, "trace-beams", kBeamTraceShader, L"TraceBeams", planning, kFlareLayout, binds, r.ghostEntry, {}, ghostArguments, 0);
-					AddDispatch(a_builder, r, "shade-beams", kBeamTraceShader, L"ShadeBeams", area, kFlareLayout, std::move(binds), r.ghostEntry, {}, ghostArguments, 0);
-				}
-				{
-					auto binds = common();
-					binds.srv[0] = Of(rays);
-					binds.srv[3] = Of(jobs);
-					binds.srv[4] = Of(pupils);
-					binds.uav[4] = Of(bundles);
-					AddDispatch(a_builder, r, "reduce-ghosts", kFlareShader, L"ReduceGhosts", planning, kFlareLayout, std::move(binds), r.ghostEntry, {}, ghostArguments, 48);
-				}
+				const auto flare = [&](std::string a_name, const char* a_source, const wchar_t* a_entry, const Defines& a_defines, std::vector<Placed> a_entries, GateEntry a_gate,
+									   std::shared_ptr<org::Resource> a_arguments, uint32_t a_offset = 0) {
+					a_entries.insert(a_entries.end(), { { Flare::kLens, lens }, { Flare::kSources, lensSources }, { Flare::kPaths, ghostPaths } });
+					AddDispatch(a_builder, std::move(a_name), a_source, a_entry, a_defines, Flare::kWords, a_entries, a_gate, std::move(a_arguments), a_offset);
+				};
+				flare("build-jobs", kFlareShader, L"BuildJobs", AreaDefines(), { { Flare::kOutJobs, Bind::Uav(jobs) }, { Flare::kArguments, Bind::Uav(ghostArguments) } }, r.jobsEntry, nullptr);
+				flare("plan-clear", kPlanningShader, L"ClearPlanStatus", {}, { { Flare::kPlanStatus, Bind::Uav(planStatus) } }, r.planClearEntry, nullptr);
+				flare("request-plans", kPlanningShader, L"RequestPlans", {},
+					{ { Flare::kPlanStatus, Bind::Uav(planStatus) }, { Flare::kArguments, Bind::Uav(planArguments) }, { Flare::kPlanRequests, Bind::Uav(planRequests) },
+						{ Flare::kJobs, Bind::Srv(jobs) } },
+					r.ghostEntry, ghostArguments, 32);
+				flare("bake-plans", kPlanningShader, L"BakeRequestedPlans", {}, { { Flare::kRequestedPlans, Bind::Srv(planRequests) }, { Flare::kOutPlans, Bind::Uav(planTable) } },
+					r.ghostEntry, planArguments);
+				flare("expand-jobs", kPlanningShader, L"ExpandCachedJobs", {},
+					{ { Flare::kOutJobs, Bind::Uav(jobs) }, { Flare::kOutPupils, Bind::Uav(pupils) }, { Flare::kPlans, Bind::Srv(planTable) } }, r.ghostEntry, ghostArguments, 32);
+				flare("trace-beams", kBeamTraceShader, L"TraceBeams", PlanningDefines(),
+					{ { Flare::kJobs, Bind::Srv(jobs) }, { Flare::kPupils, Bind::Srv(pupils) }, { Flare::kOutRays, Bind::Uav(rays) } }, r.ghostEntry, ghostArguments);
+				flare("shade-beams", kBeamTraceShader, L"ShadeBeams", AreaDefines(), { { Flare::kJobs, Bind::Srv(jobs) }, { Flare::kOutRays, Bind::Uav(rays) } }, r.ghostEntry,
+					ghostArguments);
+				flare("reduce-ghosts", kFlareShader, L"ReduceGhosts", PlanningDefines(),
+					{ { Flare::kRays, Bind::Srv(rays) }, { Flare::kJobs, Bind::Srv(jobs) }, { Flare::kOutBundles, Bind::Uav(bundles) }, { Flare::kAdaptation, a_adaptation },
+						{ Flare::kExposure, a_exposure } },
+					r.ghostEntry, ghostArguments, 48);
 
-				// The raster, as Draw: two bands into the ghost slices, blue and violet packed, then the three area layers.
-				Binds beam;
-				beam.cbv[0] = Of(lensBuffer);
-				beam.srv[2] = View{ .versioned = paths->Versions() };
-				beam.srv[0] = Of(rays);
-				beam.srv[1] = Of(sources);
-				beam.srv[3] = Of(jobs);
-				beam.srv[4] = Of(bundles);
-				beam.srv[5] = Of(atlas->Graph());
-				beam.srv[7] = View{ .versioned = indices->Versions() };
-				beam.sampler[0] = sampler.Index();
+				// The raster: two bands into the ghost slices, blue and violet packed, then the three area layers.
 				const auto beams = LoadBeamPrograms(a_builder);
 				if (!beams.fine || !beams.violet || !beams.broad)
 					return;
-				const RasterProgram::Viewport output{ .width = rs.ghostSize[0], .height = rs.ghostSize[1] };
-				const auto draw = [&](std::string a_name, std::shared_ptr<org::Resource> a_target, std::optional<uint32_t> a_slice, RasterProgram::Viewport a_viewport,
-									  std::vector<LensDraw::Step> a_steps) {
-					auto spec = std::make_shared<const LensDraw>(LensDraw{ .name = a_name,
-						.layout = kBeamLayout,
-						.binds = beam,
-						.latch = r.chainLatch,
-						.gate = r.gate,
-						.entry = r.ghostEntry.index,
-						.target = std::move(a_target),
+				// beam.hlsl's push block, then its band and area layer from the next 16-byte boundary.
+				const auto draw = [&](std::string a_name, const std::shared_ptr<const RasterProgram>& a_program, const GraphResources::Texture2D& a_target,
+									  std::optional<uint32_t> a_slice, uint32_t a_band, uint32_t a_layer, uint32_t a_offset) {
+					a_builder.Draw({ .name = std::move(a_name),
+						.program = a_program,
+						.bindings = { lens, ghostPaths, Bind::Srv(rays), lensSources, Bind::Srv(jobs), Bind::Srv(bundles), Bind::Srv(*atlas), Bind::Handle(sampler.Index()),
+							Bind::SrvBuffer(indices->Versions()), Bind::Unused(), Bind::Unused(), Bind::Unused(), Bind::Handle(a_band), Bind::Handle(a_layer), Bind::Unused(),
+							Bind::Unused() },
+						.target = { a_target.Graph() },
 						.slice = a_slice,
-						.viewport = a_viewport,
+						.load = a_layer && a_band ? rhi::LoadOp::Load : rhi::LoadOp::Clear,
+						.viewport = RasterProgram::Viewport{ .width = a_target.Desc().Width, .height = a_target.Desc().Height },
+						.gate = r.ghostEntry,
 						.arguments = ghostArguments,
-						.steps = std::move(a_steps) });
-					a_builder.Add(a_name, FrameAnchors::PassKind::Render, [spec]() -> std::shared_ptr<org::RenderPass> { return std::make_shared<LensDrawPass>(spec); });
+						.argumentsOffset = a_offset });
 				};
-				draw("ghosts-red", rs.ghosts->Graph(), 0, output, { { beams.fine, { 0, 0, 0, 0 }, 12 } });
-				draw("ghosts-green", rs.ghosts->Graph(), 1, output, { { beams.fine, { 1, 0, 0, 0 }, 12 } });
-				draw("ghosts-blue", rs.blueViolet->Graph(), std::nullopt, output, { { beams.violet, { 2, 0, 0, 0 }, 12 } });
-				for (uint32_t level = 0; level < 3; ++level) {
-					const auto& desc = rs.areaLayers[level]->Desc();
-					std::vector<LensDraw::Step> steps;
-					for (uint32_t band = 0; band < 3; ++band)
-						steps.push_back({ beams.broad, { band, level + 1, 0, 0 }, 64 + 20 * level });
-					draw(std::format("ghosts-area-{}", level), rs.areaLayers[level]->Graph(), std::nullopt, { .width = desc.Width, .height = desc.Height },
-						std::move(steps));
-				}
-
-				Binds resolve;
-				resolve.srv[0] = Of(ghostArguments);
-				resolve.srv[1] = Of(rs.blueViolet->Graph());
+				draw("ghosts-red", beams.fine, *rs.ghosts, 0, 0, 0, 12);
+				draw("ghosts-green", beams.fine, *rs.ghosts, 1, 1, 0, 12);
+				draw("ghosts-blue", beams.violet, *rs.blueViolet, std::nullopt, 2, 0, 12);
 				for (uint32_t level = 0; level < 3; ++level)
-					resolve.srv[2 + level] = Of(rs.areaLayers[level]->Graph());
-				resolve.uav[0] = ArrayOf(rs.ghosts->Graph());
-				resolve.uav[1] = Of(rs.waveTiles);
-				resolve.sampler[0] = sampler.Index();
-				AddDispatch(a_builder, r, "resolve", kResolveShader, L"ResolveArea", none, kResolveLayout, std::move(resolve), r.resolveEntry);
+					for (uint32_t band = 0; band < 3; ++band)
+						draw(std::format("ghosts-area-{}-{}", level, band), beams.broad, *rs.areaLayers[level], std::nullopt, band, level + 1, 64 + 20 * level);
+
+				a_builder.Dispatch({ .name = "resolve",
+					.program = a_builder.Compute(kResolveShader, kResolveWords, {}, L"ResolveArea"),
+					.bindings = { Bind::Srv(ghostArguments), Bind::Srv(*rs.blueViolet), Bind::Srv(*rs.areaLayers[0]), Bind::Srv(*rs.areaLayers[1]), Bind::Srv(*rs.areaLayers[2]),
+						Bind::UavArray(Image{ rs.ghosts->Graph() }), Bind::Uav(rs.waveTiles), Bind::Handle(sampler.Index()) },
+					.gate = r.resolveEntry });
 			}
 
 			/** @brief The persistent resources made once for the session. False, logged, when they cannot be made. */

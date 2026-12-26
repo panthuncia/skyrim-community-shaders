@@ -31,8 +31,6 @@
 #include "PostProcessFeature.h"
 #include "Utils/Setting.h"
 
-#include <chrono>
-
 struct PhysicalGlare : public PostProcessFeature
 {
 	/** @brief Binds the settings the ORG chain declares on. */

@@ -7,7 +7,7 @@
 #include <rhi_interop_vulkan.h>
 
 #include "Deferred.h"
-#include "EnginePorts/Textures/GpuTextures.h"
+#include "EnginePorts/Textures/NullTextures.h"
 #include "Features/DynamicCubemaps.h"
 #include "Features/DynamicCubemaps/DynamicCubemapsPasses.h"
 #include "Features/IBL/IBLPasses.h"
@@ -58,25 +58,27 @@ namespace
 	};
 	static_assert(sizeof(CompositeBlock) == 104, "matches the shader's push block (check-dual-target-shaders reports 104 bytes)");
 
-	/** @brief Another feature's output: the producer's published id. */
+	using Null = DCLF::NullTextures::Kind;
+
+	/** @brief Another feature's output: the producer's published id, and the dimension the shader declares. */
 	struct SlotSource
 	{
 		std::string_view id;
-		bool cube = false;
+		Null dimension = Null::Texture2D;
 	};
 	// In the order Record gives them to the block. The cubemaps are the uncompressed ones.
 	constexpr std::array<SlotSource, 11> kSlotSources{ {
-		{ DynamicCubemapsPasses::kEnvId, true },
-		{ DynamicCubemapsPasses::kEnvReflectionsId, true },
-		{ SkylightingPasses::kProbeArrayId, false },
-		{ ScreenSpaceGIPasses::kAoId, false },
-		{ ScreenSpaceGIPasses::kYId, false },
-		{ ScreenSpaceGIPasses::kCoCgId, false },
-		{ ScreenSpaceGIPasses::kSpecularId, false },
-		{ IBLPasses::kEnvId, false },
-		{ IBLPasses::kSkyId, false },
-		{ SkylightingPasses::kCoverageId, false },
-		{ SkylightingPasses::kZenithId, false },
+		{ DynamicCubemapsPasses::kEnvId, Null::TextureCube },
+		{ DynamicCubemapsPasses::kEnvReflectionsId, Null::TextureCube },
+		{ SkylightingPasses::kProbeArrayId, Null::Texture3D },
+		{ ScreenSpaceGIPasses::kAoId },
+		{ ScreenSpaceGIPasses::kYId },
+		{ ScreenSpaceGIPasses::kCoCgId },
+		{ ScreenSpaceGIPasses::kSpecularId },
+		{ IBLPasses::kEnvId },
+		{ IBLPasses::kSkyId },
+		{ SkylightingPasses::kCoverageId, Null::Texture3D },
+		{ SkylightingPasses::kZenithId },
 	} };
 
 	/** @brief The producer's published resource, ordered after its writes. Without one, the null descriptor. */
@@ -117,10 +119,11 @@ namespace
 	{
 		std::shared_ptr<const ComputeProgram> program;
 		std::uint32_t groupsX = 0, groupsY = 0;
-		std::uint32_t normals = 0;  // which of kNormalsTargets the composite writes
-		Handle null = 0;            // for a slot with no input
+		std::uint32_t normals = 0;                             // which of kNormalsTargets the composite writes
+		Handle null = 0;                                       // for no depth or reflectance
+		std::array<Handle, kSlotSources.size()> inputNulls{};  // for a slot with no input
 		Handle sampler = 0;
-		std::shared_ptr<const void> nullOwner;  // kept through GPU completion
+		std::shared_ptr<const DCLF::NullTextures> nulls;  // kept through GPU completion
 	};
 
 	struct Shared
@@ -213,7 +216,7 @@ namespace
 			const Handle null = execution->null;
 			std::array<Handle, kSlotSources.size()> inputs{};
 			for (std::size_t i = 0; i < inputs.size(); ++i)
-				inputs[i] = a_bindings.declared[i] ? a_recording.Index(a_bindings.inputs[i]) : null;
+				inputs[i] = a_bindings.declared[i] ? a_recording.Index(a_bindings.inputs[i]) : execution->inputNulls[i];
 			CompositeBlock block{};
 			block.shared = SharedConstants::Index(a_recording, a_bindings.shared);
 			block.specular = a_recording.Index(a_bindings.specular);
@@ -263,7 +266,7 @@ struct DeferredComposite::Impl
 	// By interior, then by Screen Space GI's specular, which a setting switches without a new revision.
 	std::array<std::array<RenderGraph::Programs::Fixed<ComputeProgram>, 2>, 2> programs;
 	org::OwnedDescriptorBinding sampler;
-	DCLF::GpuTextures::Binding null;
+	std::shared_ptr<DCLF::NullTextures> nulls = std::make_shared<DCLF::NullTextures>(DeferredComposite::kName);
 	// What SetFrame last saw, which the declared client's key reads. The engine targets are stable slots.
 	RenderGraph::Frame::Observed<Seen> seen{ "DeferredComposite.Targets" };
 	RenderGraph::Frame::DeclaredClient client;
@@ -298,7 +301,7 @@ struct DeferredComposite::Impl
 		Seen seen{ .main = a_frame.main };
 		for (std::size_t i = 0; i < kSlotSources.size(); ++i) {
 			const auto& source = kSlotSources[i];
-			seen.inputs[i] = { .published = PublishedResources::IsPublished(source.id) ? source.id : std::string_view{}, .cube = source.cube };
+			seen.inputs[i] = { .published = PublishedResources::IsPublished(source.id) ? source.id : std::string_view{}, .cube = source.dimension == Null::TextureCube };
 		}
 		return seen;
 	}
@@ -397,11 +400,8 @@ struct DeferredComposite::Impl
 			samplerDesc.minLod = 0.0f;
 			samplerDesc.maxLod = D3D11_FLOAT32_MAX;
 			sampler = ShaderBindings::CreateSampler(samplerDesc);
-			null = DCLF::GpuTextures::Get().NullBinding();
 			if (!sampler)
 				Fatal("its sampler could not be created");
-			if (!null)
-				Fatal("the null descriptor could not be made");
 		}
 		const auto program = programs[frame.interior][frame.ssgiSpecular].Get();
 		Testing::PinCompositeSize(frame.groupsX, frame.groupsY);
@@ -413,9 +413,11 @@ struct DeferredComposite::Impl
 		next->groupsX = frame.groupsX;
 		next->groupsY = frame.groupsY;
 		next->normals = normals;
-		next->null = null.index;
+		next->null = (*nulls)(Null::Texture2D);
+		for (std::size_t i = 0; i < kSlotSources.size(); ++i)
+			next->inputNulls[i] = (*nulls)(kSlotSources[i].dimension);
 		next->sampler = sampler.Index();
-		next->nullOwner = null.owner;
+		next->nulls = nulls;
 		cached = std::move(next);
 		return cached;
 	}

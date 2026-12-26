@@ -58,7 +58,7 @@ struct ExtendedMaterials : Feature
 	virtual bool HasDebugSection() const override { return true; }
 	virtual void DrawDebugSection() override;
 
-	/** @brief Registers the snapshot block and the terrain pages' test command. */
+	/** @brief Registers the snapshot block. */
 	virtual void PostPostLoad() override;
 
 	/** @brief Makes the terrain virtual texture and the LOD terrain, when the setting asks for them. */

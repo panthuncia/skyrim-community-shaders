@@ -7,7 +7,7 @@
 #include <rhi_interop_vulkan.h>
 
 #include "EnginePorts/Pipeline/Descriptions.h"
-#include "EnginePorts/Textures/GpuTextures.h"
+#include "EnginePorts/Textures/NullTextures.h"
 #include "Feature.h"
 #include "Features/CloudShadows.h"
 #include "Features/CloudShadows/CloudShadowsPasses.h"
@@ -260,8 +260,8 @@ namespace
 		bool windows = false;  // the generate reads Interior Sun's window entry maps (INTERIOR_SUN_WINDOWS)
 		// Taken at a graph build, because the engine fills its table after CS's Setup.
 		std::map<SamplerModes, org::OwnedDescriptorBinding> samplers;
-		// The null descriptor, which the generate reads for the clouds' shadow volume and mean while they are not on the graph.
-		DCLF::GpuTextures::Binding null;
+		// The generate reads them for the clouds' shadow volume and mean while they are not on the graph.
+		DCLF::NullTextures nulls{ VolumetricLightingPasses::kName };
 	};
 
 	/**
@@ -682,13 +682,6 @@ struct VolumetricLightingPasses::Impl
 	bool MakeClient(const VLKey& a_key, FrameAnchors::ClientDesc& a_client)
 	{
 		const auto& inputs = a_key.inputs;
-		if (!fixed->null) {
-			fixed->null = DCLF::GpuTextures::Get().NullBinding();
-			if (!fixed->null) {
-				logger::error("{}: the null descriptor could not be made", kLogPrefix);
-				return false;
-			}
-		}
 		auto made = std::make_shared<VLRegistration>();
 		made->volume = volume.Make(a_key.extent);
 		made->size = { a_key.extent[0], a_key.extent[1], a_key.extent[2] };
@@ -735,7 +728,9 @@ struct VolumetricLightingPasses::Impl
 					.gate = kNoiseEntry });
 			});
 		});
-		add("generate", FrameAnchors::PassKind::Compute, [this, shared, twin]() -> std::shared_ptr<org::RenderPass> {
+		const auto nullTexture = fixed->nulls(DCLF::NullTextures::Kind::Texture2D);
+		const auto nullVolume = fixed->nulls(DCLF::NullTextures::Kind::Texture3D);
+		add("generate", FrameAnchors::PassKind::Compute, [this, shared, twin, nullTexture, nullVolume]() -> std::shared_ptr<org::RenderPass> {
 			const std::string cloudIds[] = { shared->clouds ? std::string(VolumetricCloudsPasses::kShadowVolumeId) : std::string(),
 				shared->clouds ? std::string(VolumetricCloudsPasses::kCloudShadowMeanId) : std::string() };
 			std::array<AnchorPasses::Bind, 3> samplers{};
@@ -747,13 +742,13 @@ struct VolumetricLightingPasses::Impl
 			// The entry maps are one texel outside an interior with mapped windows, which reads as none, as the null texture does.
 			const auto window = [&](std::uint32_t a_cascade) {
 				return shared->windows ? AnchorPasses::Bind::Published(DCLF::Integrations::InteriorSun::WindowEntries::kEntryIds[a_cascade]) :
-				                         AnchorPasses::Bind::Handle(fixed->null.index);
+				                         AnchorPasses::Bind::Handle(nullTexture);
 			};
-			const auto cloud = [&](const std::string& a_id) { return a_id.empty() ? AnchorPasses::Bind::Handle(fixed->null.index) : AnchorPasses::Bind::Published(a_id); };
+			const auto cloud = [&](const std::string& a_id, std::uint32_t a_null) { return a_id.empty() ? AnchorPasses::Bind::Handle(a_null) : AnchorPasses::Bind::Published(a_id); };
 			std::vector<AnchorPasses::Bind> bindings{ AnchorPasses::Bind::Shared(), samplers[0], samplers[1], samplers[2], AnchorPasses::Bind::SrvArray(shared->shadowmap),
 				AnchorPasses::Bind::SrvArray(shared->shadowmapVL), AnchorPasses::Bind::Srv(fixed->noiseVolume->Graph()), AnchorPasses::Bind::Uav(*twin),
-				AnchorPasses::Bind::Latch(offsetof(LatchData, generate)), feature(shared->shadowHeights), feature(shared->cloudShadows), cloud(cloudIds[0]),
-				cloud(cloudIds[1]) };
+				AnchorPasses::Bind::Latch(offsetof(LatchData, generate)), feature(shared->shadowHeights), feature(shared->cloudShadows), cloud(cloudIds[0], nullVolume),
+				cloud(cloudIds[1], nullTexture) };
 			if (fixed->windows)
 				for (std::uint32_t c = 0; c < DCLF::Integrations::InteriorSun::WindowEntries::kCascades; ++c)
 					bindings.push_back(window(c));

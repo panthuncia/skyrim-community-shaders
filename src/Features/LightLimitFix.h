@@ -5,8 +5,9 @@
 #include "Snapshot/Ticks.h"
 #include "Utils/Setting.h"
 
+#include <ORGModuleServices/Async/PublishedValue.h>
+
 #include <memory>
-#include <mutex>
 #include <span>
 #include <string_view>
 #include <vector>
@@ -241,13 +242,6 @@ struct LightLimitFix : OverlayFeature
 	};
 	STATIC_ASSERT_ALIGNAS_16(LocalShadowData);
 
-	/** @brief One engine shadow map slice the frame copies into a cache slot. */
-	struct LocalShadowCopy
-	{
-		uint32_t sourceSlice;
-		uint32_t targetSlot;
-	};
-
 	/** @brief Per-light bookkeeping for the local shadow cache and the caster rotation. */
 	struct LocalShadowCaster
 	{
@@ -344,10 +338,11 @@ struct LightLimitFix : OverlayFeature
 	eastl::hash_map<const RE::NiLight*, AverageFade> contactLightFades;  ///< Owned by ReadLights' thread.
 	std::vector<ContactLight> contactLights;                             ///< This frame's lights flagged LightFlags::ContactShadow. Render owner.
 	std::uint32_t particleLightCount = 0;
-	float lightsNear = 1;
-	float lightsFar = 16384;
 
 	RE::NiPoint3 eyePositionCached{};
+	// The squared distances the frame's lights fade between (LightLimitFixLights).
+	float lightFadeStart = 0.0f;
+	float lightFadeEnd = 0.0f;
 	/** @brief Sets up the light culling and the local shadow cache on the render graph. */
 	virtual void SetupResources() override;
 
@@ -404,13 +399,8 @@ struct LightLimitFix : OverlayFeature
 		RE::NiPoint3 position;
 		float speed = 0.0f;
 	};
-	struct LocalShadowActor
-	{
-		RE::NiPoint3 position;
-		float speed = 0.0f;
-	};
 
-	eastl::vector<LocalShadowActor> localShadowActors;
+	eastl::vector<LocalShadowActorStep> localShadowActors;
 	ankerl::unordered_dense::map<RE::FormID, LocalShadowActorStep> localShadowActorHistory;
 	ankerl::unordered_dense::map<RE::FormID, LocalShadowActorStep> localShadowActorHistoryNext;
 	Snapshot::UpdateTick localShadowActorTick;  // the snapshot the actors' history last stepped for
@@ -429,8 +419,7 @@ struct LightLimitFix : OverlayFeature
 	eastl::vector<LocalShadowDrawnView> localShadowDrawnViews;
 	/** @brief The render pick started this frame's tracking, so EarlyPrepass does not track again. */
 	bool localShadowTrackedForPick = false;
-	mutable std::mutex localShadowRotationLock;
-	std::shared_ptr<const std::vector<const RE::BSShadowLight*>> localShadowRotation;
+	org::async::PublishedValue<const std::vector<const RE::BSShadowLight*>> localShadowRotation;
 	uint32_t localShadowFrame = 0;
 	uint32_t localShadowDrawBudget = SHADOW_MASK_CHANNEL_COUNT - 1;  // the lights the render pick may draw this frame
 	RE::NiPoint3 localShadowCameraPosition{};
@@ -441,11 +430,8 @@ struct LightLimitFix : OverlayFeature
 	uint32_t localShadowEngineResolution = 0;
 	DXGI_FORMAT localShadowCacheFormat = DXGI_FORMAT_UNKNOWN;
 	uint32_t localShadowEngineSlices = 0;
-	// The frame's description: the slices to copy and every slot's data.
-	eastl::vector<LocalShadowCopy> localShadowFrameCopies;
+	// Every slot's data for the frame.
 	eastl::vector<LocalShadowData> localShadowFrameData;
-	RE::Setting* poissonRadiusScaleSetting = nullptr;
-	bool poissonRadiusScaleLookedUp = false;
 
 	uint32_t localShadowStatTracked = 0;
 	uint32_t localShadowStatCached = 0;
@@ -550,10 +536,8 @@ struct LightLimitFix : OverlayFeature
 	 * @brief Engine light LOD fade (fLightLODStartFade to its end distance) for a light.
 	 * @param a_distanceSquared Squared camera distance minus the light's squared radius, as the engine measures it.
 	 */
-	static float GetLightLODDimmer(float a_distanceSquared);
+	float GetLightLODDimmer(float a_distanceSquared) const;
 
-	/** @brief Adjusts the saturation of an RGB color value. */
-	static inline float3 Saturation(float3 color, float saturation);
 	/**
 	 * @brief Checks whether a BSLight is valid (non-null and not hidden).
 	 * @param a_light The light to validate.
@@ -583,11 +567,6 @@ struct LightLimitFix : OverlayFeature
 		// Light attach gate: skips the engine's per-frame attach walk for unchanged dynamic lights.
 		bool SkipRedundantLightAttach = true;
 	};
-
-	uint clusterSize[3] = { 16 };
-
-	/** @brief Updates near/far and the render size's cluster grid for this frame. */
-	void UpdateClusterParameters();
 
 	/** @brief Hands the frame's lights to the render graph, which culls them at the Prepass anchor. */
 	void CullOnRenderGraph(const eastl::vector<LightData>& a_lightsData);
@@ -674,6 +653,11 @@ struct LightLimitFixLights
 	std::uint64_t id = 0;
 	std::array<double, 2> times{};
 	std::vector<LightLimitFix::CapturedLight> lights;
+	// The engine's light LOD fade: the squared distances it starts and ends at.
+	float lightFadeStart = 0.0f;
+	float lightFadeEnd = 0.0f;
+	// fPoissonRadiusScale:Display, the filter radius of the engine's shadow maps.
+	float poissonRadiusScale = LightLimitFix::LOCAL_SHADOW_DEFAULT_POISSON_RADIUS;
 	// The local shadow cache's caster tracking inputs, taken when local shadows were on at start-up.
 	bool casterInputs = false;
 	std::vector<LightLimitFix::CapturedActor> actors;

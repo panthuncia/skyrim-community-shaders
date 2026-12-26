@@ -24,14 +24,6 @@ public:
 	/** @brief At SetupResources. A failure is fatal. */
 	void Setup();
 
-	/**
-	* @brief Before the anchor runs. Fatal when the cascades go away once the client imported them. The client follows the
-	* ShadowCascades frame variable, so nothing here registers it.
-	*/
-	void UpdateImports();
-
-	/** @brief Checks once that the shadow mask's cascades are the cascade map the passes read. A different view is fatal. */
-	void CheckShadowMaskInput(ID3D11ShaderResourceView* a_shadowMap);
 	~VolumetricShadowsPasses();
 
 private:

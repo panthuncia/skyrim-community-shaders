@@ -243,7 +243,6 @@
         "PostProcessing/PhysicalLensFlare/beam.hlsl": [
             { "entry": "VSMain", "stage": "vs", "defines": [] },
             { "entry": "PSMain", "stage": "ps", "defines": [] },
-            { "entry": "PSViolet", "stage": "ps", "defines": [] },
             { "entry": "PSPackedViolet", "stage": "ps", "defines": [] },
             { "entry": "VSMain", "stage": "vs", "defines": ["PHYSICAL_LENS_AREA_LAYERS=1"] },
             { "entry": "PSArea", "stage": "ps", "defines": ["PHYSICAL_LENS_AREA_LAYERS=1"] }
@@ -252,10 +251,6 @@
             { "entry": "VSMain", "stage": "vs", "defines": [] },
             { "entry": "PSMain", "stage": "ps", "defines": [] },
             { "entry": "PSMain", "stage": "ps", "defines": ["DEPTH_COPY_STENCIL"] }
-        ],
-        "RenderGraph/EngineClear.hlsl": [
-            { "entry": "VSMain", "stage": "vs", "defines": [] },
-            { "entry": "PSDepth", "stage": "ps", "defines": [] }
         ],
         "TerrainBlending/DepthBlend.hlsl": [{ "defines": [] }]
     },

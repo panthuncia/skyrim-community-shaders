@@ -192,12 +192,6 @@ public:
 	/** @brief Loads all PBR texture set configurations from JSON files in Data/PBRTextureSets. */
 	void SetupTextureSetData();
 	/**
-	 * @brief Reloads PBR texture set configurations from disk, updating existing entries in place.
-	 *
-	 * Also refreshes all active landscape materials with the updated parameters.
-	 */
-	void ReloadTextureSetData();
-	/**
 	 * @brief Looks up PBR texture set data by the form's editor ID.
 	 * @param textureSet The texture set form to look up.
 	 * @return Pointer to the PBR data if found, nullptr otherwise.

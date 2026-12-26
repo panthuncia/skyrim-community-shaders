@@ -137,7 +137,6 @@ LightLimitFix::LocalShadowData EngineLocalShadowAt(uint a_index)
 {
 	return OrgLatch_EngineLocalShadow.Load<LightLimitFix::LocalShadowData>(OrgOffset_EngineLocalShadow + 112 * a_index);
 }
-#		define VOLUMETRIC_FOG_ENGINE_LOCAL_SHADOW(i) EngineLocalShadowAt(i)
 #	endif
 #	define VolumetricFogGridSize VIEW_ATMOSPHERE_PARAMETERS.grids[MediumLevel].size.xyz
 #	define VolumetricFogInvGridSize (1.0 / VolumetricFogGridSize)

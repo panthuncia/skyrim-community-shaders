@@ -47,7 +47,7 @@ public:
 	virtual void UpdateEffectVariables() {}
 
 	// UI System
-	virtual void RenderImGui();
+	virtual void RenderImGui() {}
 	void LoadUIVariables();
 	void UpdateUIVariables();
 

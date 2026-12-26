@@ -135,9 +135,6 @@ public:
 	*/
 	Parameters ParametersFor(const AtlasLayout& a_layout, bool a_useFog, bool a_continuous) const;
 
-	/** @brief The inject pass's samplers: linear clamp (s0), or the shadow map's comparison sampler (s1). */
-	static D3D11_SAMPLER_DESC SamplerDesc(bool a_comparison);
-
 	/** @brief Stages the medium's frame, before the features' Prepass: the fog and Physical Sky ask IsPrepared there. */
 	void Prepare();
 	/** @brief Reports whether post-water composition is available for the active media. */

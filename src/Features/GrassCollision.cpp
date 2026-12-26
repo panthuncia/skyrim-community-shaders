@@ -826,7 +826,7 @@ void GrassCollision::EarlyPrepass()
 	graph.Stage({ .perFrame = std::as_bytes(std::span(&perFrameData, 1)),
 		.boxes = std::as_bytes(std::span(block.boxes.data(), perFrameData.BoundingBoxCount)),
 		.instances = std::as_bytes(std::span(block.collisions.data(), perFrameData.BoundingBoxCount ? collisions : 0)),
-		.enabled = settings.EnableGrassCollision });
+		.enabled = settings.EnableGrassCollision.Adopted() });
 
 	// DCLF's grass reads these at the depth commit, later on this thread. They place the texture's cells, so DCLF must draw with this
 	// frame's values: they are published every frame. A draw with an older frame's values reads each cell where the eye was then, and

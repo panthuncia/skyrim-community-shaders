@@ -313,12 +313,6 @@ namespace PostChain
 
 	RasterProgram::Viewport Builder::FullViewport() const { return { .width = shape.width, .height = shape.height }; }
 
-	RasterProgram::Viewport Builder::DynamicViewport() const
-	{
-		// After the upscale the dynamic part is the whole of kMAIN. A recording never follows the ratio.
-		return FullViewport();
-	}
-
 	void Builder::Draw(FullscreenDraw a_draw)
 	{
 		state.passes->Add(RenderGraph::AnchorPasses::Draw{ .name = Step(a_draw.name),
@@ -326,8 +320,12 @@ namespace PostChain
 			.bindings = Bases(a_draw.bindings),
 			.target = a_draw.target.graph,
 			.mip = a_draw.target.mip,
+			.slice = a_draw.slice,
 			.viewport = a_draw.viewport.value_or(RasterProgram::Viewport{}),
-			.gate = a_draw.gate ? a_draw.gate->index : kDrawEntry });
+			.load = a_draw.load,
+			.gate = a_draw.gate ? a_draw.gate->index : kDrawEntry,
+			.arguments = std::move(a_draw.arguments),
+			.argumentsOffset = a_draw.argumentsOffset });
 	}
 
 	void Builder::Dispatch(ComputeDispatch a_dispatch)
@@ -335,7 +333,9 @@ namespace PostChain
 		RenderGraph::AnchorPasses::Dispatch dispatch{ .name = Step(a_dispatch.name),
 			.program = std::move(a_dispatch.program),
 			.bindings = Bases(a_dispatch.bindings),
-			.groups = a_dispatch.groups };
+			.groups = a_dispatch.groups,
+			.arguments = std::move(a_dispatch.arguments),
+			.argumentsOffset = a_dispatch.argumentsOffset };
 		if (a_dispatch.gate) {
 			dispatch.gate = a_dispatch.gate->index;
 		} else {

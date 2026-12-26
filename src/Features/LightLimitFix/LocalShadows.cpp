@@ -442,14 +442,12 @@ void LightLimitFix::PublishLocalShadowRotation()
 		for (auto index : order)
 			rotation->push_back(localShadowCasters[index].light);
 	}
-	std::scoped_lock lock(localShadowRotationLock);
-	localShadowRotation = std::move(rotation);
+	localShadowRotation.Publish(std::move(rotation));
 }
 
 std::shared_ptr<const std::vector<const RE::BSShadowLight*>> LightLimitFix::LocalShadowRotation() const
 {
-	std::scoped_lock lock(localShadowRotationLock);
-	return localShadowRotation;
+	return localShadowRotation.Load();
 }
 
 void LightLimitFix::FollowLocalShadowGraph()
@@ -550,7 +548,9 @@ void LightLimitFix::CopyLocalShadowMaps()
 	FollowLocalShadowGraph();
 	if (!localShadowCacheSlots)
 		return;
-	localShadowFrameCopies.clear();
+	// At most one per engine slice: a slice two casters claim is not copied.
+	std::array<LocalShadowsPasses::Copy, LocalShadowsPasses::kMaxCopies> copies{};
+	size_t copyCount = 0;
 
 	const uint32_t frame = localShadowFrame;
 	const uint32_t scale = std::max(localShadowEngineResolution / localShadowCacheResolution, 1u);
@@ -665,7 +665,7 @@ void LightLimitFix::CopyLocalShadowMaps()
 				continue;
 			}
 		}
-		localShadowFrameCopies.push_back({ engineSlice, static_cast<uint32_t>(caster->slice) });
+		copies[copyCount++] = { engineSlice, static_cast<uint32_t>(caster->slice) };
 
 		DirectX::XMMATRIX projection = DirectX::XMLoadFloat4x4(&info.lightTransform);
 		DirectX::XMStoreFloat4x4(&caster->shadowProj, projection);
@@ -735,10 +735,6 @@ void LightLimitFix::CopyLocalShadowMaps()
 		localShadowStatCached++;
 	}
 
-	std::array<LocalShadowsPasses::Copy, LocalShadowsPasses::kMaxCopies> copies{};
-	const size_t copyCount = std::min(localShadowFrameCopies.size(), copies.size());
-	for (size_t i = 0; i < copyCount; ++i)
-		copies[i] = { localShadowFrameCopies[i].sourceSlice, localShadowFrameCopies[i].targetSlot };
 	LocalShadowsPasses::Get().SetFrame({ copies.data(), copyCount }, std::as_bytes(std::span(localShadowFrameData.data(), localShadowFrameData.size())));
 }
 

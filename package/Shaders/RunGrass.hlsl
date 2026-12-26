@@ -242,13 +242,8 @@ void DCLFGrassCollisionStatics()
 {
 	const DeviceRef block = DeviceRefAdd(DCLFGrassDraw(), kDCLFGrassCollisionPerFrame);
 	const uint4 first = DeviceLoad(uint4, block, 4);
-	const uint4 second = DeviceLoad(uint4, DeviceRefAdd(block, 16), 4);
 	GrassCollision::PosOffset = asfloat(first.xy);
 	GrassCollision::ArrayOrigin = first.zw;
-	GrassCollision::ValidMargin = asint(second.xy);
-	GrassCollision::TimeDelta = asfloat(second.z);
-	GrassCollision::BoundingBoxCount = second.w;
-	GrassCollision::CameraHeightDelta = asfloat(DeviceLoad(uint, DeviceRefAdd(block, 32), 4));
 }
 #	endif  // GRASS_COLLISION
 

@@ -310,7 +310,6 @@ private:
 		bool operator==(const MaterialInputs&) const = default;
 	} materialInputs;
 	uint64_t materialRevision = 0;
-	bool texturesDirty = false;
 	uint32_t lastPrune = 0;         ///< the render frame of the last geometry prune
 	uint32_t lastTexturePrune = 0;  ///< the render frame of the last texture prune
 

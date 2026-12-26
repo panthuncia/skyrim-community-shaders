@@ -21,7 +21,6 @@
 #include "Utils/ColorSpace.h"
 #include <bitset>
 
-#include "EnginePorts/Tripwire/Tripwire.h"
 #include "I18n/I18n.h"
 #include "Menu.h"
 #include "Menu/ThemeManager.h"
@@ -36,10 +35,7 @@
 
 #include "DrawcallLimitFix/Integrations/LightLimitFix/LocalShadowViews.h"
 #include "SceneRenderer/Api/LightRecords.h"
-#include "Simulation/Lane/Lane.h"
 #include "Simulation/Publication.h"
-#include "Snapshot/ShadowCameras.h"
-#include "Utils/Switches.h"
 
 #define I18N_KEY_PREFIX "feature.light_limit_fix."
 
@@ -239,11 +235,8 @@ LightLimitFix::PerFrame LightLimitFix::GetCommonBufferData()
 	PerFrame perFrame{};
 	perFrame.EnableLightsVisualisation = settings.EnableLightsVisualisation;
 	perFrame.LightsVisualisationMode = settings.LightsVisualisationMode;
-	// The readers take the adopted revision's grid, as the culling does. The frame packs this block before Prepass
-	// refreshes clusterSize, so on a revision's first frame the member still holds the old grid. Its readers would then index a new
-	// grid version by the old layout, and read entries the culling never wrote.
-	std::array<uint32_t, 3> grid{ clusterSize[0], clusterSize[1], clusterSize[2] };
-	(void)LightCulling::Get().AdoptedClusterGrid(grid);
+	// The grid of the buffers the frame binds, as the culling takes it.
+	const auto grid = LightCulling::Get().ClusterGrid();
 	std::copy(grid.begin(), grid.end(), perFrame.ClusterSize);
 	if (!IsLocalShadowCacheActive())
 		return perFrame;
@@ -254,15 +247,8 @@ LightLimitFix::PerFrame LightLimitFix::GetCommonBufferData()
 	};
 
 	const float texelSize = 1.0f / static_cast<float>(std::max(localShadowCacheResolution, 1u));
-	if (!poissonRadiusScaleLookedUp)
-		if (auto* iniSettings = CS_ENGINE_READ(Ini, RecordTime, globals::game::iniSettingCollection)) {
-			poissonRadiusScaleLookedUp = true;
-			poissonRadiusScaleSetting = iniSettings->GetSetting("fPoissonRadiusScale:Display");
-			if (!poissonRadiusScaleSetting)
-				if (auto* iniPrefSettings = CS_ENGINE_READ(Ini, RecordTime, globals::game::iniPrefSettingCollection))
-					poissonRadiusScaleSetting = iniPrefSettings->GetSetting("fPoissonRadiusScale:Display");
-		}
-	const float poissonRadiusScale = poissonRadiusScaleSetting ? sanitize(poissonRadiusScaleSetting->data.f, 0.0f, LOCAL_SHADOW_MAX_POISSON_RADIUS) : LOCAL_SHADOW_DEFAULT_POISSON_RADIUS;
+	const auto& prepared = RenderGraph::Engine::Native::Scene::Current();
+	const float poissonRadiusScale = prepared.valid && prepared.pointLights ? sanitize(prepared.pointLights->poissonRadiusScale, 0.0f, LOCAL_SHADOW_MAX_POISSON_RADIUS) : LOCAL_SHADOW_DEFAULT_POISSON_RADIUS;
 	const float filterRadius = localShadowEngineResolution ? poissonRadiusScale / static_cast<float>(localShadowEngineResolution) : poissonRadiusScale * texelSize;
 
 	perFrame.LocalShadowSamples = LOCAL_SHADOW_SAMPLE_OPTIONS[FindOptionIndex(LOCAL_SHADOW_SAMPLE_OPTIONS, settings.LocalShadowSamples)];
@@ -274,13 +260,7 @@ LightLimitFix::PerFrame LightLimitFix::GetCommonBufferData()
 void LightLimitFix::SetupResources()
 {
 	const auto* graphicsState = CS_ENGINE_READ(GraphicsState, Other, globals::game::graphicsState);
-	float2 screenSize{ (float)graphicsState->screenWidth, (float)graphicsState->screenHeight };
-	clusterSize[0] = ((uint)screenSize.x + 63) / 64;
-	clusterSize[1] = ((uint)screenSize.y + 63) / 64;
-	clusterSize[2] = 32;
-
-	// The buffers hold the display size's grid. Under an upscaler the render size culls a smaller grid in them.
-	LightCulling::Get().Setup({ clusterSize[0], clusterSize[1], clusterSize[2] }, MAX_LIGHTS, sizeof(LightData), CLUSTER_MAX_LIGHTS);
+	LightCulling::Get().Setup({ ((uint)graphicsState->screenWidth + 63) / 64, ((uint)graphicsState->screenHeight + 63) / 64, 32 }, MAX_LIGHTS, sizeof(LightData), CLUSTER_MAX_LIGHTS);
 
 	// The local shadow cache is declared once and follows its settings through the frame revisions.
 	if (localShadowsAtStartup)
@@ -601,6 +581,20 @@ float LightLimitFix::GetFlickerRestScale(const RE::NiLight* a_niLight, float a_f
 	return a_fade > 0.0f ? average.fade / a_fade : 1.0f;
 }
 
+namespace
+{
+	/** @brief The engine's fPoissonRadiusScale setting, which no code changes after the ini files are read. */
+	const RE::Setting* PoissonRadiusScale()
+	{
+		static constexpr const char* kName = "fPoissonRadiusScale:Display";
+		auto* ini = CS_ENGINE_READ(Ini, CapturePoint, globals::game::iniSettingCollection);
+		if (auto* setting = ini ? ini->GetSetting(kName) : nullptr)
+			return setting;
+		auto* prefs = CS_ENGINE_READ(Ini, CapturePoint, globals::game::iniPrefSettingCollection);
+		return prefs ? prefs->GetSetting(kName) : nullptr;
+	}
+}
+
 std::shared_ptr<const LightLimitFixLights> LightLimitFix::CaptureLights(const Snapshot::FrameSnapshot& a_snapshot)
 {
 	const Snapshot::EngineReads::CaptureScope scope;
@@ -610,6 +604,13 @@ std::shared_ptr<const LightLimitFixLights> LightLimitFix::CaptureLights(const Sn
 	captured->times[static_cast<std::size_t>(Simulation::Publication::Clock::Main)] = Snapshot::PresentationClock::MainTime(a_snapshot);
 	if (a_snapshot.sim)
 		captured->times[static_cast<std::size_t>(Simulation::Publication::Clock::Lane)] = Snapshot::PresentationClock::LaneTime(*a_snapshot.sim);
+	static const auto* fadeStart = reinterpret_cast<const float*>(REL::RelocationID(527668, 414582).address());
+	static const auto* fadeEnd = reinterpret_cast<const float*>(REL::RelocationID(527669, 414583).address());
+	captured->lightFadeStart = *CS_ENGINE_READ(Data, CapturePoint, fadeStart);
+	captured->lightFadeEnd = *CS_ENGINE_READ(Data, CapturePoint, fadeEnd);
+	static const auto* poissonRadiusScale = PoissonRadiusScale();
+	if (poissonRadiusScale)
+		captured->poissonRadiusScale = poissonRadiusScale->data.f;
 	if (auto* smState = CS_ENGINE_READ(ShaderManagerState, CapturePoint, globals::game::smState)) {
 		ReadLights(smState->shadowSceneNode[0], captured->lights);
 		if (localShadowsAtStartup) {
@@ -690,6 +691,8 @@ void LightLimitFix::UpdateLights()
 	if (!prepared.valid || !prepared.pointLights)
 		return;
 	const bool blendLights = SyncLightTrack(*prepared.pointLights);
+	lightFadeStart = prepared.pointLights->lightFadeStart;
+	lightFadeEnd = prepared.pointLights->lightFadeEnd;
 	// The shadow lights this render picked from the game half's candidates: their channels are the render's, and a candidate it did not
 	// pick has no shadow map.
 	const auto* pickedSet = DCLF::Features::Shadows::Native::RenderSet();
@@ -700,21 +703,6 @@ void LightLimitFix::UpdateLights()
 		if (IsLocalShadowsEnabled())
 			strictLightData.WorldEyePosition = float4{ eyePosition.x, eyePosition.y, eyePosition.z, 0.0f };
 	}
-
-	// Under CS_DCLF_STATS: the plain lights in the drawn view whose engine dimmer is not the drawn eye's.
-	static const bool dimmerStats = ::Switches::On("CS_DCLF_STATS");
-	DCLF::ShadowCameras::Planes drawnPlanes{};
-	if (dimmerStats) {
-		const auto& drawn = Snapshot::FrameCamera::View();
-		if (drawn.valid) {
-			RE::NiTransform world;
-			world.rotate = drawn.rotation;
-			world.translate = drawn.position;
-			world.scale = 1.0f;
-			DCLF::ShadowCameras::FrustumPlanes(drawn.frustum, world, drawnPlanes);
-		}
-	}
-	std::uint32_t staleDimmers = 0;
 
 	static eastl::vector<LightData> lightsData;
 	lightsData.clear();
@@ -761,10 +749,6 @@ void LightLimitFix::UpdateLights()
 			// CullAndFade's dimmer without its view test: 1, or the LOD fade by the distance from the drawn eye.
 			const float radius = a_captured.lightRadius;
 			const float dimmer = a_captured.lodFade ? GetLightLODDimmer(position.GetSquaredDistance(eyePositionCached) - radius * radius) : 1.0f;
-			if (drawnPlanes.mask && std::abs(dimmer - a_captured.lodDimmer) > 0.05f) {
-				const float centre[3] = { position.x, position.y, position.z };
-				staleDimmers += DCLF::ShadowCameras::SphereInside(centre, radius, drawnPlanes) ? 1u : 0u;
-			}
 			light.fade *= dimmer;
 		} else {
 			light.fade *= a_captured.lodDimmer;
@@ -828,16 +812,6 @@ void LightLimitFix::UpdateLights()
 
 	for (const auto& captured : prepared.pointLights->lights)
 		addLight(captured);
-	if (drawnPlanes.mask) {
-		static std::uint32_t renders = 0, stale = 0, staleLights = 0;
-		stale += staleDimmers ? 1u : 0u;
-		staleLights += staleDimmers;
-		if (++renders >= 600) {
-			logger::info("[LLF] light dimmers: {} of {} renders drew a plain light whose engine dimmer (from the game camera's cull) is not the drawn eye's, {} lights in all",
-				stale, renders, staleLights);
-			renders = stale = staleLights = 0;
-		}
-	}
 	// A room keeps its number while any light reaches it. DCLF's objects carry the number from its copy of this map, which reaches
 	// their draws a few frames late: a renumbered room would gate them as another room until then. A newly reached room takes the
 	// lowest free number. The shader's room flags hold 128 rooms: a room past them has no number, and its objects are not gated (-1).
@@ -909,26 +883,7 @@ void LightLimitFix::UpdateLights()
 
 	lightCount = std::min((uint)lightsData.size(), MAX_LIGHTS);
 
-	UpdateClusterParameters();
 	CullOnRenderGraph(lightsData);
-}
-
-void LightLimitFix::UpdateClusterParameters()
-{
-	lightsNear = Snapshot::Core().cameraNear;
-	lightsFar = Snapshot::Core().cameraFar;
-
-	// The grid is the adopted revision's, so the culling and this frame's readers agree on it.
-	std::array<uint32_t, 3> adoptedGrid{};
-	if (LightCulling::Get().AdoptedClusterGrid(adoptedGrid)) {
-		std::copy(adoptedGrid.begin(), adoptedGrid.end(), clusterSize);
-		return;
-	}
-
-	auto renderSize = Util::RenderSize();
-	clusterSize[0] = ((uint)renderSize.x + 63) / 64;
-	clusterSize[1] = ((uint)renderSize.y + 63) / 64;
-	clusterSize[2] = 32;
 }
 
 void LightLimitFix::CullOnRenderGraph(const eastl::vector<LightData>& a_lightsData)
@@ -936,9 +891,8 @@ void LightLimitFix::CullOnRenderGraph(const eastl::vector<LightData>& a_lightsDa
 	LightCulling::FrameInputs inputs{};
 	inputs.lights = a_lightsData.data();
 	inputs.lightCount = lightCount;
-	std::copy(clusterSize, clusterSize + 3, inputs.clusterSize);
-	inputs.lightsNear = lightsNear;
-	inputs.lightsFar = lightsFar;
+	inputs.lightsNear = Snapshot::Core().cameraNear;
+	inputs.lightsFar = Snapshot::Core().cameraFar;
 	// The same matrices the shaders read from the FrameBuffer block (row-major).
 	std::memcpy(inputs.cameraProjInverse.data(), &Snapshot::FrameCamera::Main().GetCameraProjInverse(), sizeof(float) * 16);
 	std::memcpy(inputs.cameraView.data(), &Snapshot::FrameCamera::Main().GetCameraView(), sizeof(float) * 16);
@@ -947,11 +901,8 @@ void LightLimitFix::CullOnRenderGraph(const eastl::vector<LightData>& a_lightsDa
 	LightCulling::Get().SetFrame(inputs);
 }
 
-float LightLimitFix::GetLightLODDimmer(float a_distanceSquared)
+float LightLimitFix::GetLightLODDimmer(float a_distanceSquared) const
 {
-	static float& lightFadeStart = *reinterpret_cast<float*>(REL::RelocationID(527668, 414582).address());
-	static float& lightFadeEnd = *reinterpret_cast<float*>(REL::RelocationID(527669, 414583).address());
-
 	if (a_distanceSquared < lightFadeStart || lightFadeEnd == 0.0f || lightFadeEnd <= lightFadeStart)
 		return 1.0f;
 	return a_distanceSquared <= lightFadeEnd ? 1.0f - (a_distanceSquared - lightFadeStart) / (lightFadeEnd - lightFadeStart) : 0.0f;

@@ -715,10 +715,6 @@ void Effect::UpdateUIVariables()
 	}
 }
 
-void Effect::RenderImGui()
-{
-}
-
 org::services::fx::ValueRef Effect::GetValue(const std::string& name)
 {
 	const auto [it, inserted] = valueCache.try_emplace(name);

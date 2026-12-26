@@ -4,7 +4,7 @@
 #include <rhi_interop_vulkan.h>
 
 #include "EnginePorts/Targets/EngineTargetSet.h"
-#include "EnginePorts/Textures/GpuTextures.h"
+#include "EnginePorts/Textures/NullTextures.h"
 #include "Features/ExponentialHeightFog.h"
 #include "Features/ExponentialHeightFog/ExponentialHeightFogPasses.h"
 #include "Features/PhysicalSky.h"
@@ -57,7 +57,7 @@ namespace
 	constexpr std::uint32_t kSkyTableHeight = 32;     //
 	constexpr std::uint32_t kShellVertices = 64 * 6;  // RainLayers::Segments quads
 	constexpr std::uint32_t kGroup = 8;               // The dispatches' group size
-	constexpr float kHistoryWeight = 0.9f;            // Share of the history kept at kHistoryRate, as RainCurtains::HistoryWeight
+	constexpr float kHistoryWeight = 0.9f;            // Share of the history kept at kHistoryRate
 	constexpr float kHistoryRate = 60.0f;             // Frames per second that share was set for
 
 	// The push blocks of the shaders' resource lists: the shared constants, the sampler, two latches, then one handle an entry
@@ -232,8 +232,7 @@ struct RealRainPasses::Impl
 	std::shared_ptr<org::LatchBlock> latch;
 	std::shared_ptr<RenderGraph::RunGate> gate;
 	// Zero through any view: for what a pass's table names and this session or frame does not have
-	std::uint32_t nullIndex = DCLF::GpuTextures::kInvalid;
-	std::shared_ptr<const void> nullOwner;
+	DCLF::NullTextures nulls{ RealRainPasses::kName };
 
 	Frame::Observed<Seen> seen{ "RealRain.Seen" };
 	Frame::Observed<std::uint32_t> programReloads{ "RealRain.Programs" };
@@ -309,15 +308,16 @@ struct RealRainPasses::Impl
 	}
 
 	/** @brief The handle table every pass reads the sky, the clouds and the fog through. Mirrors RAIN_SKY_TABLE in RainOrg.hlsli. */
-	std::vector<Bind> SkyTable(const Reads& a_reads) const
+	std::vector<Bind> SkyTable(const Reads& a_reads)
 	{
-		const auto when = [&](bool a_have, std::string_view a_id) { return a_have ? Bind::Published(a_id) : Bind::Handle(nullIndex); };
+		using Null = DCLF::NullTextures::Kind;
+		const auto when = [&](bool a_have, std::string_view a_id, Null a_null = Null::Texture2D) { return a_have ? Bind::Published(a_id) : Bind::Handle(nulls(a_null)); };
 		return { when(a_reads.sky, PhysicalSkyPasses::kTransmittanceLutId), when(a_reads.sky, PhysicalSkyPasses::kSkyViewLutId), when(a_reads.sky, PhysicalSkyPasses::kSkyTailId),
 			when(a_reads.clouds, VolumetricCloudsPasses::kVolTrId), when(a_reads.clouds, VolumetricCloudsPasses::kVolLumId), when(a_reads.clouds, VolumetricCloudsPasses::kVolAuxId),
-			when(a_reads.clouds, VolumetricCloudsPasses::kVolCubeTrId), when(a_reads.clouds, VolumetricCloudsPasses::kVolCubeLumId),
-			when(a_reads.clouds, VolumetricCloudsPasses::kVolCubeDepthId), when(a_reads.medium, ViewAtmospherePasses::kLuminanceId),
-			when(a_reads.medium, ViewAtmospherePasses::kTransmittanceId), when(a_reads.medium, ViewAtmospherePasses::kParametersId),
-			when(a_reads.fog, ExponentialHeightFogPasses::kNearIntegratedId), when(a_reads.fog, ExponentialHeightFogPasses::kFarIntegratedId) };
+			when(a_reads.clouds, VolumetricCloudsPasses::kVolCubeTrId, Null::TextureCube), when(a_reads.clouds, VolumetricCloudsPasses::kVolCubeLumId, Null::TextureCube),
+			when(a_reads.clouds, VolumetricCloudsPasses::kVolCubeDepthId, Null::TextureCube), when(a_reads.medium, ViewAtmospherePasses::kLuminanceId, Null::Texture3D),
+			when(a_reads.medium, ViewAtmospherePasses::kTransmittanceId, Null::Texture3D), when(a_reads.medium, ViewAtmospherePasses::kParametersId, Null::StructuredBuffer),
+			when(a_reads.fog, ExponentialHeightFogPasses::kNearIntegratedId, Null::Texture3D), when(a_reads.fog, ExponentialHeightFogPasses::kFarIntegratedId, Null::Texture3D) };
 	}
 
 	void MakeClient(const ClientKey& a_key, FrameAnchors::ClientDesc& a_client)
@@ -362,7 +362,7 @@ struct RealRainPasses::Impl
 			dispatch("shells.fields", built.fields, { Bind::Srv(depth), Bind::UavArray(RenderGraph::AnchorPasses::TextureOf(*shellFields)) }, kFieldsEntry);
 			draw("shells", built.shells,
 				{ Bind::Srv(depth), Bind::Srv(occlusion), Bind::Srv(underwater), Bind::SrvArray(RenderGraph::AnchorPasses::TextureOf(*shellFields)), Bind::Srv(*skyTable),
-					a_key.reads.zenith ? Bind::Published(SkylightingPasses::kZenithId) : Bind::Handle(nullIndex) },
+					a_key.reads.zenith ? Bind::Published(SkylightingPasses::kZenithId) : Bind::Handle(nulls(DCLF::NullTextures::Kind::Texture2D)) },
 				kShellsEntry);
 		}
 		a_client.id = kClientId;
@@ -448,11 +448,8 @@ void RealRainPasses::Setup()
 	state->sampler = ShaderBindings::Sampler(ShaderBindings::SamplerPreset::LinearClamp);
 	state->latch = RenderGraph::MakeLatch("cs.real-rain.latch", static_cast<std::uint32_t>(sizeof(PassValues) + RealRain::kDriftTableSize * sizeof(float4)));
 	state->gate = RenderGraph::RunGate::Create("cs.real-rain.gate", kGateEntries);
-	auto null = DCLF::GpuTextures::Get().NullBinding();
-	if (!state->sampler || !null)
-		Fatal("the sampler or the null descriptor could not be made");
-	state->nullIndex = null.index;
-	state->nullOwner = std::move(null.owner);
+	if (!state->sampler)
+		Fatal("the sampler could not be made");
 	state->Declare();
 	impl = std::move(state);
 }

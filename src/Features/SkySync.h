@@ -1,7 +1,9 @@
 #pragma once
 #include <array>
-#include <mutex>
+#include <memory>
 #include <optional>
+
+#include <ORGModuleServices/Async/PublishedValue.h>
 
 #include "RE/M/Moon.h"
 
@@ -274,10 +276,9 @@ private:
 	float4 colors[BodyCount] = {};
 	RE::NiPoint3 rawDirections[BodyCount] = {};  // sky-local, before shadow elevation locking; zero when not computed this frame
 	float currentDim = 1.0f;
-	// Physical Sky's light colours for the sun and the moons: its per-frame Reset (the render side) publishes them and the game side's
-	// Sky::Update reads them. Native runs the two on different threads, so the value is swapped whole under the lock.
-	std::optional<std::array<RE::NiColor, 3>> workingLightColors = {};
-	mutable std::mutex workingLightColorsLock;
+	// Physical Sky's light colours for the sun and the moons, null for none: its per-frame Reset (the render side) publishes them and
+	// the game side's Sky::Update reads them.
+	org::async::PublishedValue<const std::array<RE::NiColor, 3>> workingLightColors;
 	float moonlightFade = 0.0f;
 	float twilightCap = 0.0f;
 	float moonNightWeight = 0.0f;

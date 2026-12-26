@@ -20,17 +20,7 @@ struct VolumetricFogConstants
 	float4 FarRange;  // x = far volume start depth, y = far volume end depth, zw = unused
 };
 
-// The names the shaders read.
-#define VolumetricFogGridSizeAndFlags VolumetricFog.GridSizeAndFlags
-#define VolumetricFogInvGridSizeAndNearFade VolumetricFog.InvGridSizeAndNearFade
-#define VolumetricFogGridZParams VolumetricFog.GridZParams
+// Its rows as a matrix.
 #define VolumetricFogClipToWorld float4x4(VolumetricFog.ClipToWorld[0], VolumetricFog.ClipToWorld[1], VolumetricFog.ClipToWorld[2], VolumetricFog.ClipToWorld[3])
-#define VolumetricFogFrameJitterOffsets VolumetricFog.FrameJitterOffsets
-#define VolumetricFogHistoryParameters VolumetricFog.HistoryParameters
-#define VolumetricFogJitterParameters VolumetricFog.JitterParameters
-#define VolumetricFogFarGridSizeAndFlags VolumetricFog.FarGridSizeAndFlags
-#define VolumetricFogFarInvGridSizeAndNearFade VolumetricFog.FarInvGridSizeAndNearFade
-#define VolumetricFogFarGridZParams VolumetricFog.FarGridZParams
-#define VolumetricFogFarRange VolumetricFog.FarRange
 
 #endif

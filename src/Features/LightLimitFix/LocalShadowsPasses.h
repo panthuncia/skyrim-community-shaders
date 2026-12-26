@@ -35,7 +35,7 @@ public:
 	static constexpr std::string_view kDataId = "LightLimitFix::LocalShadowData";
 	static constexpr std::string_view kCacheId = "LightLimitFix::LocalShadowCache";
 
-	/** @brief LightLimitFix::ENGINE_SHADOW_MAP_SLICES. */
+	/** @brief A frame's copies at most: one per slice of the engine's shadow map. */
 	static constexpr std::uint32_t kMaxCopies = 8;
 
 	struct Copy
