@@ -19,7 +19,8 @@
 * frames never wait and the graph has no pass for them. A worker builds and wraps the window, and the render thread installs it after
 * the next Present; from then on it is Static. The relocation mover moves a shown window by a re-version (Window::PrepareReversion):
 * a copy in new memory that the shell shows in its place at the frame boundary's commit.
-* A window that cannot be made (no memory) leaves what was there, as a file that cannot be read does. Windows built before the graph is up are D3D11's.
+* A window that cannot be made (no memory) leaves what was there, as a file that cannot be read does.
+* Windows built before the graph is up are D3D11's.
 */
 namespace TextureStreaming::GraphWindows
 {
