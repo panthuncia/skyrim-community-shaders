@@ -563,9 +563,6 @@ namespace Simulation::Lane
 					// The epilogue's window ends with Main::Update: IED's and SDS's epilogue hooks are done.
 					if (const auto id = std::exchange(g_epilogueWindow, 0u))
 						CloseWindow(id);
-					// The message loop shuts the engine down next when the game is quitting: the world must have no tail beside it.
-					if (a_main->GetRuntimeData().quitGame)
-						Join(JoinReason::Special);
 				}
 				static inline REL::Relocation<decltype(thunk)> func;
 			};
@@ -581,6 +578,22 @@ namespace Simulation::Lane
 				{
 					Join(JoinReason::Special);
 					func(a_main);
+				}
+				static inline REL::Relocation<decltype(thunk)> func;
+			};
+
+			/**
+			* @brief Engine::Shutdown (SE 35552 / AE 36551), WinMain's last call, for every way out of the message loop. It waits for the
+			* serving thread, which waits for the main thread at list 4's end. A closed window can end the loop without another
+			* Main::Update: the loop updates only while the game's window is active, and quitGame is set as the window is destroyed. The
+			* join comes before the shutdown's first step, since the tail's jobs and the ones deferred to the join use what it frees.
+			*/
+			struct EngineShutdown
+			{
+				static void thunk()
+				{
+					Join(JoinReason::Special);
+					func();
 				}
 				static inline REL::Relocation<decltype(thunk)> func;
 			};
@@ -837,6 +850,7 @@ namespace Simulation::Lane
 				detour(static_cast<ActorJob*>(nullptr), REL::RelocationID(40430, 41446));
 				detour(static_cast<MainUpdate*>(nullptr), REL::RelocationID(35565, 36564));
 				detour(static_cast<ResetGame*>(nullptr), REL::RelocationID(35593, 36601));
+				detour(static_cast<EngineShutdown*>(nullptr), REL::RelocationID(35552, 36551));
 				detour(static_cast<StageReset*>(nullptr), REL::RelocationID(68163, 69510));
 				detour(static_cast<CellAnimations*>(nullptr), REL::RelocationID(38111, 39067));
 				detour(static_cast<RagdollActor*>(nullptr), REL::RelocationID(40431, 41447));
