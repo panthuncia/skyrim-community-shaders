@@ -210,7 +210,15 @@ void ExtendedMaterials::SetupResources()
 	terrainVTAtBoot = settings.EnableTerrainVT != 0;
 	if (!terrainVTAtBoot)
 		return;
+	// Only Drawcall Limit Fix's GPU pipeline bakes and reads the pages. Where it does not draw exteriors the pool would be unused memory.
+	if (!globals::features::drawcallLimitFix.DrawsExteriorsOnGpu()) {
+		logger::info("[Extended Materials] terrain pages: not made, exteriors are not drawn by Drawcall Limit Fix's GPU pipeline");
+		return;
+	}
 	ORGTerrainVT::Get().Setup();
+	// Without the render graph there are no resources to page into.
+	if (!ORGTerrainVT::Get().IsActive())
+		return;
 	terrainPages = std::make_shared<TerrainPages>(terrainVT, terrainVTBake, lodTerrain);
 	terrainPages->Setup();
 }
