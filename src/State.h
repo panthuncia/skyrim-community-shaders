@@ -350,21 +350,6 @@ public:
 	/** @brief Debugger events are being emitted (Frame Annotations, or a capture tool is attached). */
 	bool debuggerEvents = false;
 
-	// Pass D3DCOMPILE_PARTIAL_PRECISION to fxc. With explicit min16float types this is
-	// mostly belt-and-braces in SM5, but it lets the compiler downgrade unmarked float
-	// ops to FP16 where it can prove safety. On by default; toggle off when reversing
-	// shaders or chasing a precision bug.
-	// Atomic: written from the UI thread, read from compilation pool workers.
-	std::atomic_bool enablePartialPrecision{ false };
-
-	// Pass D3DCOMPILE_AVOID_FLOW_CONTROL to fxc. Forces the compiler to flatten branches
-	// into predicated ops instead of using dynamic flow control. Can win on uniform-branch
-	// or short-body branches; can lose on long divergent branches that vanilla flow
-	// control would skip. Transient (session-only); not saved to config because the
-	// right setting depends on the current scene/work, not the user.
-	// Atomic: written from the UI thread, read from compilation pool workers.
-	std::atomic_bool enableAvoidFlowControl{ false };
-
 	/// Size limit of the shader store in MB. It applies at startup, and never evicts what recent starts used.
 	/// Atomic: written from the UI thread.
 	std::atomic<uint32_t> shaderStoreMaxMB{ 4096 };

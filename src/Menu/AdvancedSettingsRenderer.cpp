@@ -53,9 +53,7 @@ namespace
 		{ Ids::kDeveloper, "menu.advanced.dump_feature_defaults", "Dump All Feature Defaults to JSON" },
 		{ Ids::kDeveloper, "menu.advanced.statistics", "Statistics" },
 		{ Ids::kDeveloper, "menu.advanced.frame_annotations", "Frame Annotations" },
-		{ Ids::kDeveloper, "menu.advanced.half_precision", "Half Precision (Partial Precision)" },
 		{ Ids::kDeveloper, "menu.advanced.shader_store_limit", "Shader Store Size Limit" },
-		{ Ids::kDeveloper, "menu.advanced.avoid_flow_control", "Avoid Flow Control" },
 		// Logging
 		{ Ids::kLogging, "menu.advanced.log_level", "Log Level" },
 		{ Ids::kLogging, "menu.advanced.shader_defines", "Shader Defines" },
@@ -272,9 +270,6 @@ void AdvancedSettingsRenderer::RenderDeveloperSection()
 	auto shaderCache = globals::shaderCache;
 	auto state = globals::state;
 
-	if (!ImGui::BeginTable("##DeveloperLayout", 2, ImGuiTableFlags_SizingStretchSame))
-		return;
-	ImGui::TableNextColumn();
 	if (ImGui::Checkbox(T("menu.advanced.enable_developer_mode", "Enable Developer Mode"), &state->enableDeveloperMode)) {
 		logger::info("Developer Mode {}", state->enableDeveloperMode ? "enabled" : "disabled");
 	}
@@ -297,6 +292,8 @@ void AdvancedSettingsRenderer::RenderDeveloperSection()
 		"Automatically recompile shaders on file change. "
 		"Intended for developing."));
 
+	Util::CheckboxTip(T("menu.advanced.frame_annotations", "Frame Annotations"), &state->frameAnnotations, T("menu.advanced.frame_annotations_tooltip", "Enable detailed frame annotations for debugging render passes and draw calls."));
+
 	if (Util::LabeledButton("##DumpDefaults", Icons::TI(ICON_TI_FILE_EXPORT), T("menu.advanced.dump_feature_defaults", "Dump All Feature Defaults to JSON"))) {
 		if (const auto path = state->DumpFeatureDefaults(); !path.empty())
 			Util::FileHelpers::OpenWithShell(path);
@@ -318,48 +315,6 @@ void AdvancedSettingsRenderer::RenderDeveloperSection()
 		ADDRESS_NODE(BSShaderAccumulator);
 		ADDRESS_NODE(RendererShadowState);
 	}
-
-	// The shader compiler flags share a card on the right
-	ImGui::TableNextColumn();
-	if (BrowserUI::BeginCard("##CompilerFlags", ImVec2(0.0f, 0.0f), ImGuiChildFlags_AutoResizeY)) {
-		ImGui::SeparatorText(T("menu.advanced.compiler_flags", "Shader Compiler Flags"));
-		Util::CheckboxTip(T("menu.advanced.frame_annotations", "Frame Annotations"), &globals::state->frameAnnotations, T("menu.advanced.frame_annotations_tooltip", "Enable detailed frame annotations for debugging render passes and draw calls."));
-
-		// Half-precision (partial precision) shader compile flag
-		bool partialPrecision = globals::state->enablePartialPrecision.load(std::memory_order_relaxed);
-		if (ImGui::Checkbox(T("menu.advanced.half_precision", "Half Precision (Partial Precision)"), &partialPrecision)) {
-			globals::state->enablePartialPrecision.store(partialPrecision, std::memory_order_relaxed);
-			// Force a recompile so the flag actually takes effect on subsequent shader builds.
-			globals::shaderCache->Clear();
-		}
-		Util::HoverTip(T("menu.advanced.half_precision_tooltip",
-			"Adds D3DCOMPILE_PARTIAL_PRECISION to the shader compiler flags.\n"
-			"Lets fxc downgrade unmarked float ops to FP16 where it can prove safety, "
-			"on top of the existing min16float type hints.\n"
-			"On FP16-capable GPUs (Pascal+ / GCN+ / Skylake+) this can halve register "
-			"pressure and double ALU throughput, but it can also introduce minor visual "
-			"differences in shaders that haven't been audited for precision sensitivity.\n"
-			"Toggling this clears the shader cache and triggers a full recompile."));
-
-		// Avoid flow control compiler flag (transient — not saved to config because the
-		// right setting depends on the current scene, not the user).
-		bool avoidFlowControl = globals::state->enableAvoidFlowControl.load(std::memory_order_relaxed);
-		if (ImGui::Checkbox(T("menu.advanced.avoid_flow_control", "Avoid Flow Control"), &avoidFlowControl)) {
-			globals::state->enableAvoidFlowControl.store(avoidFlowControl, std::memory_order_relaxed);
-			// Force a recompile so the flag actually takes effect on subsequent shader builds.
-			globals::shaderCache->Clear();
-		}
-		Util::HoverTip(T("menu.advanced.avoid_flow_control_tooltip",
-			"Adds D3DCOMPILE_AVOID_FLOW_CONTROL to the shader compiler flags.\n"
-			"Forces fxc to flatten branches into predicated ops rather than emitting "
-			"dynamic flow control. Often a win for short branch bodies and uniformly-"
-			"taken branches; usually a loss for long divergent branches that vanilla "
-			"flow control would skip entirely.\n"
-			"Resets every launch. Toggling this clears the shader cache and triggers a "
-			"full recompile."));
-	}
-	ImGui::EndChild();
-	ImGui::EndTable();
 
 	// Build statistics are niche, so they come last
 
