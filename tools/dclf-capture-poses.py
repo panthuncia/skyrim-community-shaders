@@ -31,9 +31,8 @@ import numpy as np
 
 STAGES = ("actor-job", "player-3d", "republish", "foreign", "capture")
 FLAGS = {
-    "blending": 1, "first-person": 2, "turned": 4, "matches-lerp": 8, "matches-newest": 16, "rows-stored": 32, "fault": 64, "pivots": 128,
+    "blending": 1, "first-person": 2, "turned": 4, "matches-lerp": 8, "matches-newest": 16, "rows-stored": 32, "pivots": 128,
 }
-FAULTS = {1: "bone", 2: "palette"}
 
 
 class Reader:
@@ -80,7 +79,6 @@ class Capture:
         self.watch_slots = []
         self.hits = []
         self.frames = {}
-        self.faults = []
         self.summary = ""
         last = {}  # actor -> (bones, 13) uint32 words, for the samples' XOR
         p = 16
@@ -172,9 +170,6 @@ class Capture:
             elif tag == 12:
                 rip = r.take("Q")
                 self.frames[rip] = r.string()
-            elif tag == 13:
-                upd, kind, aid, target, amount = r.take("IBIIf")
-                self.faults.append({"update": upd, "kind": FAULTS.get(kind, kind), "actor": aid, "target": target, "amount": amount})
             elif tag == 14:
                 self.summary = r.string()
         # Palette hash -> the samples whose record gave it, per skin.
@@ -564,7 +559,7 @@ class Replay:
                                 ends = (a, src, pa, pb, slerped)
                 per_actor[aid].append((b, pal, src, ends))
                 if flags & FLAGS["rows-stored"] and not flags & (FLAGS["turned"] | FLAGS["first-person"]):
-                    what = "the palette fault test's rows" if flags & FLAGS["fault"] else "rows that are neither its blend's samples nor a record"
+                    what = "rows that are neither its blend's samples nor a record"
                     match = ""
                     for seq, old in reversed(history[sid]):
                         # Float32 rows at world translations hold about 7 digits; the replay's lerp runs in float64.
@@ -794,14 +789,11 @@ def main():
         print(f"updates {first}..{max(cap.updates) if cap.updates else 0}, samples {len(cap.samples)}, renders "
               f"{cap.renders[0]['seq'] if cap.renders else 0}..{cap.renders[-1]['seq'] if cap.renders else 0}, watch slots "
               + ", ".join(f"{w['slot']}: {cap.bone_name(w['actor'], w['bone'])} {'local' if w['local'] else 'world'}" for w in cap.watch_slots)
-              + f", watch hits {len(cap.hits)}, faults {cap.faults}")
+              + f", watch hits {len(cap.hits)}")
     replay = Replay(cap, args)
     if args.obj:
         write_obj(cap, replay, args)
         return
-    for fault in cap.faults:
-        print(f"fault test: {fault['kind']} in update {fault['update']} on {cap.actor_name(fault['actor'])} "
-              + (cap.bone_name(fault["actor"], fault["target"]) if fault["kind"] == "bone" else f"skin {fault['target']}"))
     replay.check_samples()
     replay.check_renders()
     replay.report()

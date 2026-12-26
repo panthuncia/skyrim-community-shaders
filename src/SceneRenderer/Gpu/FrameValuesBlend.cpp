@@ -2,7 +2,6 @@
 // the render's presentation time, by the CPU's widest kernels (Blend/Kernels.h).
 
 #include "SceneRenderer/Gpu/FrameValuesImpl.h"
-#include "SceneRenderer/Observe/Policy.h"
 #include "SceneRenderer/Observe/PoseEvents.h"
 #include "SceneRenderer/Render/Direct/CullSimd.h"
 #include "Utils/Switches.h"
@@ -123,20 +122,13 @@ namespace SceneRenderer
 		return true;
 	}
 
-	// Native, after the blend: a test's wrong palette, then the event for a recorder.
+	// Native, after the blend: the event for a recorder.
 	void FrameValues::Impl::NotifyPalettesDrawn(const Job& a_job)
 	{
 		using ::DCLF::Diagnostics::PalettesDrawn;
 		if (!::DCLF::Diagnostics::Armed<PalettesDrawn>())
 			return;
 		std::vector<float> scratch;
-		if (std::uint32_t offset = 0; Policy::poseFaults.palette && Policy::poseFaults.palette(offset, scratch)) {
-			const auto rows = static_cast<std::uint32_t>(scratch.size() / 4);
-			if (const auto at = PaletteRowsOf(offset, rows); std::size_t(at.current) + rows <= drawn.palettes.Size()) {
-				std::memcpy(drawn.palettes.Mutable()[at.current].v, scratch.data(), scratch.size() * sizeof(float));
-				drawn.palettes.MarkRange(at.current, rows);
-			}
-		}
 		const std::function<bool(std::uint32_t, std::uint32_t, ::DCLF::Diagnostics::DrawnPalette&)> read =
 			[&](std::uint32_t a_offset, std::uint32_t a_rows, ::DCLF::Diagnostics::DrawnPalette& a_out) { return ReadDrawnPalette(a_job, a_offset, a_rows, a_out, scratch); };
 		::DCLF::Diagnostics::Notify(PalettesDrawn{ a_job.seq, read });

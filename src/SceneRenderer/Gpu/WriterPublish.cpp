@@ -1,7 +1,6 @@
 // The actor and object families of the simulation publication. See WriterPublish.h.
 
 #include "SceneRenderer/Gpu/WriterPublish.h"
-#include "SceneRenderer/Observe/Policy.h"
 #include "SceneRenderer/Observe/PoseEvents.h"
 
 #include "SceneRenderer/EngineAccess/Lifetime.h"
@@ -338,8 +337,6 @@ namespace SceneRenderer::WriterPublish
 					return;
 				// A write hook: its reads are on the writer's thread.
 				const Engine::LiveReads::HookScope hook;
-				if (const auto fault = Policy::poseFaults.beforeRecord)
-					fault(*a_actor);
 				auto record = std::make_shared<ActorRecord>();
 				record->actor = a_actor;
 				record->formID = a_actor->GetFormID();
