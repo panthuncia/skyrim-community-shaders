@@ -138,7 +138,7 @@ DCLF's registry, so DCLF's startup summary does not list them.
 | --- | --- | --- |
 | `CS_ORG_RECORDING_TIMESTAMPS` | `RenderGraphRuntime.cpp` | `1`: the recordings kept across frames carry pass and barrier timestamps (`GraphHost::SetRecordingTimestamps`), as a timestamp trace turns on; the others are always timed. |
 | `CS_STREAMLINE_REFLEX` | registry | `0`: Streamline does not load Reflex, PCL or DLSS-G, for Nsight Graphics captures. FSR-FG then holds 32 frames of input copies in VRAM. |
-| `CS_GPU_EVENT_TIMERS` | `GpuEventTimers.cpp` | `<frames>`: GPU time per engine event, logged every that many frames. Works with DCLF off. |
+| `CS_GPU_EVENT_TIMERS` | `RenderGraph/GpuTimingSource.cpp`, lab | `<frames>`: GPU time per render graph range (passes, by queue), logged every that many frames. See [render-graph.md](./render-graph.md#gpu-timers-from-the-graph). |
 | `CS_GPU_TIMERS` | `RenderGraph/GpuTimingSource.cpp` | `graph`: the profiler, `CS_PROFILER_LOG` and `CS_GPU_EVENT_TIMERS` read GPU time from the render graph only, with no D3D11 query. See [render-graph.md](./render-graph.md#gpu-timers-from-the-graph). |
 | `CS_NVPERF_RANGES` | `Features/RemoteControl/NvPerf.cpp` | A headless Nsight Perf range capture (with `CS_NVPERF_START_FRAME`, `CS_NVPERF_SAMPLES`, `CS_NVPERF_METRICS`, `CS_NVPERF_CSV`). See [nsight-perf.md](./nsight-perf.md). |
 | `CS_NVPERF_TEMPLATE` | `Features/RemoteControl/NvPerfTrace.cpp` | A headless Nsight Perf trace of a template (with `CS_NVPERF_LABEL`, `CS_NVPERF_BASELINE`, `CS_NVPERF_START_FRAME`, `CS_NVPERF_SAMPLES`, `CS_NVPERF_REPEATS`). See [nsight-perf.md](./nsight-perf.md). |
@@ -154,10 +154,6 @@ switches file all set it. Those marked "lab" are compiled out of Release builds 
 | `CS_TEST_PIN_COMPOSITE_SIZE` | `ORGDeferredComposite.cpp`, lab | `1`: the deferred composite keeps the smallest size it ever had, so a change to a larger render size leaves the rest of the screen without its work. A capture's `screen/summary.txt` must name it. |
 | `CS_HANG_WATCHDOG`, `CS_TEST_HANG`, `CS_TEST_MAIN_HANG` | `HangWatchdog.cpp` (the `CS_TEST_` ones: lab) | See [Hangs](#hangs). |
 | `CS_AB_PROBE` | `Vram/MemProbe.h`, lab | `1`: a row of memory figures a second in `CS-AB-memory.csv`, which `tools/cs-test/compare.py` reads. |
-| `CS_PASS_SKIP`, `CS_PASS_ROUNDS` | `GpuEventTimers.cpp`, lab | Cost attribution by dropping events' draws; `CS_PASS_ROUNDS` is how many times the list is cycled (default 2). |
-| `CS_PASS_SAMPLE` | `GpuEventTimers.cpp`, lab | Set: a sampler thread profiles the main thread during `CS_PASS_SKIP` runs and logs each thread's share of wall time (`[PassSkip] thread ...`). |
-| `CS_GPU_EVENT_STATS` | `GpuEventTimers.cpp`, lab | `<event>\|<event>...`: D3D11 pipeline statistics for those engine events, logged every `CS_GPU_EVENT_TIMERS` frames (`[GpuStats]`). |
-| `CS_GPU_OP_PROBE` | `GpuEventTimers.cpp`, lab | Set: each D3D11 call is an event of its own, unless it sits inside a native batch. |
 | `CS_SHADER_DXC` | `Utils/DxcShaderStore.cpp` | A regex over `<path>:<target>` choosing the game shaders built with DXC; unset: the image-space blurs only; empty: none. |
 | `CS_FXC_REQUEST_DUMP` | `Utils/FxcShaderStore.cpp` | `<folder>`: one line per FXC request in `fxc-requests.jsonl`, with what is needed to repeat the build outside the game. |
 | `CS_RENDERDOC_DLL` | `Features/RenderDoc.cpp` | The RenderDoc DLL to load instead of the installed one. |
@@ -331,7 +327,7 @@ engine destructor run off the main thread can run Havok teardown and crash.
 
 -   DCLF's epochs replay kept recordings, which record no ORG pass timestamps, so ORG's GPU timing report is empty for them.
     Compare whole frames (`[Perf] rendered N fps (N ms)` in the log) and Tracy's CPU zones.
--   `CS_GPU_EVENT_TIMERS=<frames>` times the engine's events; select them by exact name.
+-   `CS_GPU_EVENT_TIMERS=<frames>` times every render graph pass, by queue.
 -   Nsight Perf's range profiler drains around each range, so many small native ranges each pay a drain and DCLF's few large ones
     look cheaper than they are. Compare whole frames first ([nsight-perf.md](./nsight-perf.md)).
 -   Tracy zone exports are large (gigabytes a run). Export them only when needed.

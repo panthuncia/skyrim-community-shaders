@@ -7,7 +7,7 @@
 
 /**
  * @brief Diagnostics (CS_DCLF_SITE_STATS=1): pipeline statistics per CPU pipeline site and frame, logged every 300 frames.
- * Comparable with CS_GPU_EVENT_STATS on native D3D11. BasicRHI has no clipper counters, so those are not logged.
+ * BasicRHI has no clipper counters, so those are not logged.
  */
 namespace SceneRenderer::Direct::SiteStats
 {

@@ -517,7 +517,6 @@ What the graph source cannot see, compared with the DXVK trace:
 -   The flush type and the app, CS thread and queue times of each DXVK submission.
 
 Remaining DXVK dependency of the timers and diagnostics: `dxvkGetSubmissionCounter` (the profiler's split flag).
-`CS_PASS_SKIP`, `CS_GPU_OP_PROBE` and `CS_GPU_EVENT_STATS` hook or query the D3D11 context and have no graph equivalent.
 
 ## Frame anchors: attaching feature passes
 
@@ -1183,7 +1182,7 @@ commas) is read with `Switches::List`: each item trimmed, empty items left out, 
 | `CS_ORG_ENGINE_DRAW_TAP=1` | Graph modes: an engine draw no port takes (it is dropped) is a tap error instead of a log line. |
 | `CS_ORG_ENGINE_CENSUS_TAP=0` | Graph modes: a game draw outside the engine's draw functions is logged instead of being a tap error. |
 | `CS_ORG_ALIAS_LOG=1` | Log every alias plan's placements, ranks and exclusions (ORG's `autoAliasEnableLogging`), and each pair of one graph's transients that share memory (`Persistent alias overlap: ...`). Each plan line names its epoch and whether it runs in DXVK's stream (`inHostStream`); `Persistent alias epoch N: ... queue slots=...` lists the queues its batches use. The epochs share alias pools; the runtime's alias ledger orders their transients (`GraphHost::SetPrivateAliasEpochs` keeps an epoch out). |
-| `CS_GPU_LOAD=<groups>` | A synthetic GPU load of that many groups each frame (`GpuEventTimers`; a graph pass at the Present anchor with `CS_GPU_TIMERS=graph`). |
+| `CS_GPU_LOAD=<groups>` | A synthetic GPU load of that many groups each frame, a graph pass at the Present anchor (`GpuLoadPass`). |
 | `CS_GPU_EVENT_TIMERS=<frames>` | Log the GPU event timers every that many frames ("GPU timers from the graph"). |
 | `CS_GPU_TIMERS=graph` | GPU timers from the render graph alone ("GPU timers from the graph"): the profiler makes no D3D11 query, its D3D11 ranges keep CPU times only, `CS_GPU_EVENT_TIMERS` logs the graph's ranges (`[GpuEvents] graph ...`), and `CS_GPU_LOAD` runs as a graph pass at the Present anchor. Default `d3d11`. |
 | `CS_PROFILER_LOG=<frames>` | Log the profiling window's rolling averages every that many collected frames, sorted by cost, with `[split N%]` on timers that straddle DXVK submissions. For comparing two configurations from their logs. |

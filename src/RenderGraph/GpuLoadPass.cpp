@@ -6,14 +6,16 @@
 #include "RenderGraph/ComputeProgram.h"
 #include "RenderGraph/Frame/Declare.h"
 #include "RenderGraph/FrameAnchors.h"
-#include "RenderGraph/GpuTimingSource.h"
 #include "RenderGraph/ProgramService.h"
 #include "RenderGraph/RenderGraphRuntime.h"
+#include "Utils/Switches.h"
 
 #include <Render/RenderGraph/RenderGraph.h>
 #include <RenderPasses/Base/TypedRenderGraphPass.h>
 #include <Resources/PixelBuffer.h>
 #include <Resources/TextureDescription.h>
+
+#if !defined(CS_RELEASE_PROFILE)
 
 namespace GpuLoadPass
 {
@@ -102,59 +104,63 @@ namespace GpuLoadPass
 			static State state;
 			return state;
 		}
-	}
+		void Register(std::uint32_t a_groups)
+		{
+			auto& state = Get();
+			auto* host = RenderGraphRuntime::Get().Host();
+			if (!host) {
+				logger::warn("[GpuLoad] no GPU load: the render graph is not running");
+				return;
+			}
+			auto resources = std::make_shared<Resources>();
+			resources->groups = a_groups;
+			// Never built on the render thread. A failed build is fatal on the programs lane.
+			resources->program = RenderGraph::Programs::Queue("GPU load", ComputeProgram::Desc{ .source = "RenderGraph/GpuLoadCS.hlsl", .constantWords = kConstantWords });
+			if (!resources->program) {
+				logger::warn("[GpuLoad] no GPU load: the program service is not available");
+				return;
+			}
+			org::TextureDescription desc{};
+			desc.contentLifetime = rhi::ContentLifetime::Persistent;
+			desc.imageDimensions = { { kTextureSize, kTextureSize, 0, 0 } };
+			desc.channels = 1;
+			desc.format = rhi::Format::R32_Float;
+			desc.hasUAV = true;
+			desc.uavFormat = desc.format;
+			resources->output = org::PixelBuffer::CreateShared(desc);
+			resources->output->SetName(fmt::format("{}.output", kClientId));
 
-	bool Register(std::uint32_t a_groups)
-	{
-		auto& state = Get();
-		auto* host = RenderGraphRuntime::Get().Host();
-		if (!host) {
-			logger::warn("[PassSkip] the GPU load stays on D3D11: the render graph is not running");
-			return false;
-		}
-		auto resources = std::make_shared<Resources>();
-		resources->groups = a_groups;
-		// Never built on the render thread. A failed build is fatal on the programs lane.
-		resources->program = RenderGraph::Programs::Queue("GPU load", ComputeProgram::Desc{ .source = "RenderGraph/GpuLoadCS.hlsl", .constantWords = kConstantWords });
-		if (!resources->program) {
-			logger::warn("[PassSkip] the GPU load stays on D3D11: the program service is not available");
-			return false;
-		}
-		org::TextureDescription desc{};
-		desc.contentLifetime = rhi::ContentLifetime::Persistent;
-		desc.imageDimensions = { { kTextureSize, kTextureSize, 0, 0 } };
-		desc.channels = 1;
-		desc.format = rhi::Format::R32_Float;
-		desc.hasUAV = true;
-		desc.uavFormat = desc.format;
-		resources->output = org::PixelBuffer::CreateShared(desc);
-		resources->output->SetName(fmt::format("{}.output", kClientId));
-
-		const auto make = [resources](const bool&, FrameAnchors::ClientDesc& a_client) {
-			a_client.passes.push_back({ .name = fmt::format("{}.dispatch", kClientId),
-				.anchor = FrameAnchors::Anchor::Present,
-				.kind = FrameAnchors::PassKind::Compute,
-				.make = [resources] { return std::static_pointer_cast<org::RenderPass>(std::make_shared<LoadPass>(resources)); } });
-			a_client.registerResources = [resources](org::RenderGraph& a_graph) {
-				a_graph.RegisterResource(org::ResourceIdentifier(resources->output->GetName()), resources->output);
+			const auto make = [resources](const bool&, FrameAnchors::ClientDesc& a_client) {
+				a_client.passes.push_back({ .name = fmt::format("{}.dispatch", kClientId),
+					.anchor = FrameAnchors::Anchor::Present,
+					.kind = FrameAnchors::PassKind::Compute,
+					.make = [resources] { return std::static_pointer_cast<org::RenderPass>(std::make_shared<LoadPass>(resources)); } });
+				a_client.registerResources = [resources](org::RenderGraph& a_graph) {
+					a_graph.RegisterResource(org::ResourceIdentifier(resources->output->GetName()), resources->output);
+				};
+				// Armed for one Present at a time, so a frame that did not arm it submits nothing.
+				a_client.active = [] { return std::exchange(Get().armed, false); };
+				return true;
 			};
-			// Armed for one Present at a time, so a frame that did not arm it submits nothing.
-			a_client.active = [] { return std::exchange(Get().armed, false); };
-			return true;
-		};
-		// The client never changes, so its key is constant.
-		state.client = RenderGraph::Frame::DeclareClient<bool>(
-			std::string(kClientId), {}, [](const RenderGraph::Frame::Inputs&) -> std::optional<bool> { return true; }, make);
-		state.resources = std::move(resources);
-		logger::info("[PassSkip] GPU load: {} groups on the render graph (Present anchor)", a_groups);
-		return true;
+			// The client never changes, so its key is constant.
+			state.client = RenderGraph::Frame::DeclareClient<bool>(
+				std::string(kClientId), {}, [](const RenderGraph::Frame::Inputs&) -> std::optional<bool> { return true; }, make);
+			state.resources = std::move(resources);
+			logger::info("[GpuLoad] {} groups each frame", a_groups);
+		}
 	}
 
-	void Arm()
+	void OnPresent()
 	{
+		static const auto groups = static_cast<std::uint32_t>(Switches::Number("CS_GPU_LOAD"));
+		if (!groups)
+			return;
+		static std::once_flag registered;
+		std::call_once(registered, [] { Register(groups); });
 		auto& state = Get();
 		if (state.resources)
 			state.armed = true;
 	}
 }
 
+#endif

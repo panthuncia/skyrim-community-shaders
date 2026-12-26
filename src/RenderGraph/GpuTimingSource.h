@@ -34,7 +34,7 @@ namespace GpuTimingSource
 	using org::services::host::Range;
 	using org::services::host::RangeKind;
 
-	/** @brief Whether a consumer reads the graph's frames this session. */
+	/** @brief Whether the event timers read the graph's frames this session (CS_GPU_EVENT_TIMERS; never in Release builds). */
 	bool Collecting();
 
 	/** @brief Render thread, after the runtime submitted the epoch of a host frame. */
@@ -53,6 +53,10 @@ namespace GpuTimingSource
 	/** @brief Render thread, at Present. Hands on every earlier Present whose epochs have all completed, oldest first. */
 	void OnPresent();
 
-	/** @brief Render thread. Frames from the next one on form a window labelled a_label. */
+	/**
+	 * @brief Render thread. Frames from the next one on form a window labelled a_label, logged as one block once its last frame has
+	 * completed ("[GpuEvents] window '<label>': ..."); "-" is not logged. Once a window is started, the interval no longer logs, so a
+	 * test's phases are timed exactly, frames in flight included (the org:gpu-window test command).
+	 */
 	void StartWindow(std::string_view a_label);
 }

@@ -9,8 +9,8 @@
 #	include "Testing/Testing.h"
 
 #	include "Features/RemoteControl/GpuCounters.h"
-#	include "GpuEventTimers.h"
 #	include "RenderGraph/BuildManager.h"
+#	include "RenderGraph/GpuTimingSource.h"
 #	include "RenderGraph/PassCapture.h"
 #	include "RenderGraph/PipelineVersions.h"
 #	include "RenderGraph/RenderGraphRuntime.h"
@@ -173,9 +173,9 @@ namespace RenderGraph::TestSupport
 			});
 			// The GPU event timers from the next frame on, as one window. "-" is not logged. Needs CS_GPU_EVENT_TIMERS.
 			AddOrgCommand("gpu-window", [](const std::string& a_arg, std::string&) {
-				if (!::GpuEventTimers::Requested())
+				if (!GpuTimingSource::Collecting())
 					logger::warn("[ORG] test command org:gpu-window={}: the GPU event timers are off (CS_GPU_EVENT_TIMERS)", a_arg);
-				::GpuEventTimers::StartWindow(a_arg);
+				GpuTimingSource::StartWindow(a_arg);
 				return true;
 			});
 			// "<range>|<range>...[#<samples>][@<metric>,...]": those ranges with NvPerf from the next frame, 3 samples by default.

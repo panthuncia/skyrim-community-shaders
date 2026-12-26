@@ -5,7 +5,6 @@
 #include "Snapshot/EngineReads.h"
 
 #include "CSEditor/EditorWindow.h"
-#include "GpuEventTimers.h"
 #include "HangWatchdog.h"
 #include "EnginePorts/Constants/EngineConstants.h"
 #include "EnginePorts/Engine.h"
@@ -18,6 +17,7 @@
 #include "EnginePorts/Tripwire/GuestDevice.h"
 #include "EnginePorts/Tripwire/Tripwire.h"
 #include "RenderGraph/Fatal.h"
+#include "RenderGraph/GpuLoadPass.h"
 #include "RenderGraph/GpuTimingSource.h"
 #include "RenderGraph/Mode.h"
 #include "ShaderTools/BSShaderHooks.h"
@@ -435,7 +435,7 @@ struct IDXGISwapChain_Present
 			ZoneScopedN("CS.Present.Begin");
 			GpuTimingSource::OnPresent();
 			HangWatchdog::OnPresent();
-			GpuEventTimers::OnPresent();
+			GpuLoadPass::OnPresent();
 		}
 
 		// DLSS-G on Vulkan requires SyncInterval 0.
@@ -498,8 +498,6 @@ struct IDXGISwapChain_Present
 			const bool queuedPresent = !holdsPresent && RenderGraphRuntime::Get().QueuesPresent();
 			if (!queuedPresent)
 				RenderGraphRuntime::Get().DrainSubmissions("the present", true);
-			GpuEventTimers::BeginEvent("mark before native present");
-			GpuEventTimers::EndEvent();
 			// A load without a loading menu (or a re-entry), held until Drawcall Limit Fix draws its objects: the previous frame
 			// stays on screen. The frame's work is sent on as a present would send it. Not with frame generation, which presents
 			// itself.
@@ -519,8 +517,6 @@ struct IDXGISwapChain_Present
 			const auto presented = a_present(sc, si, f);
 			// Queued driver frees. A present the render thread did not make (a menu's, a loading screen's) frees some here.
 			RenderGraph::Engine::Native::FreeSlice::AfterPresent(!RenderGraph::Engine::Native::RenderThread::InRoutedRender());
-			GpuEventTimers::BeginEvent("mark after native present");
-			GpuEventTimers::EndEvent();
 			return presented;
 		};
 
@@ -613,7 +609,6 @@ struct IDXGISwapChain_Present
 		{
 			ZoneScopedN("CS.Present.Reset");
 			FrameTiming::RegisterThread(FrameTiming::Thread::Render);
-			GpuEventTimers::PassSkipAfterPresent();
 			globals::state->Reset();
 		}
 		// The test runner's render side: the render frame count, the live-image shots, the exit. Not a feature's: it runs with every

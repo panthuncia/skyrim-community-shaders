@@ -42,7 +42,6 @@
 #include "Features/Upscaling.h"
 #include "Features/ViewAtmosphere.h"
 #include "Features/VolumetricShadows.h"
-#include "GpuEventTimers.h"
 #include "I18n/I18n.h"
 #include "Menu.h"
 #include "ORGDeferredClears.h"
@@ -53,7 +52,6 @@
 #include "EnginePorts/ImageSpace/ImageSpace.h"
 #include "EnginePorts/Skeleton/Skeleton.h"
 #include "EnginePorts/Targets/EngineTargets.h"
-#include "RenderGraph/GpuLoadPass.h"
 #include "RenderGraph/Port.h"
 #include "RenderGraph/RenderGraphRuntime.h"
 #include "ShaderCache.h"
@@ -814,8 +812,8 @@ void State::LoadFromJson(nlohmann::json& settings)
 			shaderCache->SetFileWatcher(advanced["Use FileWatcher"]);
 		if (advanced.contains("Frame Annotations") && advanced["Frame Annotations"].is_boolean())
 			frameAnnotations = advanced["Frame Annotations"];
-		// The GPU event timers and counters attribute work to the engine's render phases, which only the annotations mark.
-		if ((GpuEventTimers::Requested() || GpuCounters::EnvironmentRequested()) && !frameAnnotations) {
+		// The GPU counters attribute work to the engine's render phases, which only the annotations mark.
+		if (GpuCounters::EnvironmentRequested() && !frameAnnotations) {
 			frameAnnotationsSetting = frameAnnotations;
 			frameAnnotations = true;
 		}
@@ -1466,7 +1464,7 @@ uint32_t State::GetRuntimePixelBits(const RE::BSShader& a_shader)
 bool State::PerfEventsConsumed() const
 {
 	// The GPU event timers read the events too. Native D3D11's GetStatus is false unless a capture tool is attached.
-	if ((pPerf && pPerf->GetStatus()) || GpuCounters::RangesActive() || GpuEventTimers::Requested())
+	if ((pPerf && pPerf->GetStatus()) || GpuCounters::RangesActive())
 		return true;
 #ifdef TRACY_ENABLE
 	return TracyIsConnected;
@@ -1502,7 +1500,6 @@ void State::BeginPerfEvent(std::string_view title)
 	pPerf->BeginEvent(wide.data());
 	if (GpuCounters::RangesActive())
 		GpuCounters::PushRange(title);
-	GpuEventTimers::BeginEvent(title);
 }
 
 void State::EndPerfEvent()
@@ -1526,7 +1523,6 @@ void State::EndPerfEvent()
 	if (GpuCounters::RangesActive())
 		GpuCounters::PopRange();
 	pPerf->EndEvent();
-	GpuEventTimers::EndEvent();
 }
 
 ScopedPerfEvent::ScopedPerfEvent(std::string_view a_name) :

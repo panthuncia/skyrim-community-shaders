@@ -3,7 +3,6 @@
 
 #include "RenderGraph/GpuTimingSource.h"
 
-#include "GpuEventTimers.h"
 #include "RenderGraph/Native/Native.h"
 #include "Utils/Switches.h"
 
@@ -12,6 +11,7 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <chrono>
 #include <map>
 #include <mutex>
 #include <unordered_map>
@@ -47,7 +47,7 @@ namespace GpuTimingSource
 			double graphicsSpanMs = 0.0;
 			std::uint32_t frames = 0;
 			std::uint64_t dropped = 0;
-			// Window 0 is the interval's, as in GpuEventTimers.
+			// Window 0 is the interval's. A window labelled "-" is not logged.
 			std::vector<std::string> labels{ std::string{} };
 			std::uint32_t collecting = 0;
 		};
@@ -58,18 +58,16 @@ namespace GpuTimingSource
 			std::vector<Frame> completed;                 // render thread
 			Events events;                                // render thread
 			std::uint32_t window = 0;                     // render thread; the window StartWindow began, 0 for the interval's
+			// The frames between two StartWindow calls. Render thread.
+			std::string windowLabel;
+			std::chrono::steady_clock::time_point windowBegin{};
+			std::uint64_t windowPresents = 0;
 		};
 
 		State& Get()
 		{
 			static State state;
 			return state;
-		}
-
-		bool EventsOnGraph()
-		{
-			static const bool on = SelectedTimers() == Timers::Graph && GpuEventTimers::Requested();
-			return on;
 		}
 
 		const char* QueueName(Queue a_queue)
@@ -209,8 +207,7 @@ namespace GpuTimingSource
 			auto& events = a_state.events;
 			if (!events.interval) {
 				events.interval = static_cast<std::uint32_t>(std::max<std::uint64_t>(1u, Switches::Number("CS_GPU_EVENT_TIMERS")));
-				logger::info("[GpuEvents] GPU event timers on the render graph (CS_GPU_TIMERS=graph): every graph range's GPU time, logged every {} frames. "
-							 "D3D11 work has no timer here.",
+				logger::info("[GpuEvents] GPU event timers: every graph range's GPU time, logged every {} frames",
 					events.interval);
 			}
 			events.dropped += a_dropped;
@@ -246,8 +243,12 @@ namespace GpuTimingSource
 
 	bool Collecting()
 	{
-		static const bool collecting = EventsOnGraph();
+#if defined(CS_RELEASE_PROFILE)
+		return false;
+#else
+		static const bool collecting = Switches::Number("CS_GPU_EVENT_TIMERS") != 0;
 		return collecting;
+#endif
 	}
 
 	void OnEpochSubmitted(std::uint64_t a_hostFrame, const char* a_stage)
@@ -275,19 +276,27 @@ namespace GpuTimingSource
 
 	void OnPresent()
 	{
+		++Get().windowPresents;
 		if (!Collecting())
 			return;
 		auto& state = Get();
 		const std::uint64_t dropped = state.timings.OnPresent(state.completed);
-		if (EventsOnGraph())
-			OnEventFrames(state, dropped);
+		OnEventFrames(state, dropped);
 	}
 
 	void StartWindow(std::string_view a_label)
 	{
-		if (!EventsOnGraph())
-			return;
 		auto& state = Get();
+		// The window's plain frame time, which the timestamps themselves add to, is logged with the timers off too.
+		const auto now = std::chrono::steady_clock::now();
+		const auto presents = std::exchange(state.windowPresents, 0);
+		if (!state.windowLabel.empty() && state.windowLabel != "-" && presents)
+			logger::info("[GpuEvents] frame time of window '{}': {} presents, {:.3f} ms each", state.windowLabel, presents,
+				std::chrono::duration<double, std::milli>(now - state.windowBegin).count() / static_cast<double>(presents));
+		state.windowLabel = a_label;
+		state.windowBegin = now;
+		if (!Collecting())
+			return;
 		state.events.labels.emplace_back(a_label);
 		state.window = static_cast<std::uint32_t>(state.events.labels.size() - 1);
 		state.timings.SetWindow(state.window);
