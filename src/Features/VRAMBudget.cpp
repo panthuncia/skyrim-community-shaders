@@ -166,7 +166,7 @@ namespace
 
 void VRAMBudget::DrawSettings()
 {
-	ImGui::SliderFloat(T(TKEY("threshold"), "Threshold"), &settings.ThresholdPercent, 50.0f, 100.0f, "%.0f%%");
+	ImGui::SliderFloat(T(TKEY("threshold"), "Threshold"), &settings.ThresholdPercent, 50.0f, 100.0f, "%.0f%%", ImGuiSliderFlags_AlwaysClamp);
 	if (auto _tt = Util::HoverTooltipWrapper()) {
 		ImGui::Text("%s", T(TKEY("threshold_tooltip"),
 							  "Share of the GPU's VRAM budget the game keeps to. Above it, the oldest cached cells are unloaded, "
@@ -364,13 +364,13 @@ void VRAMBudget::Tick()
 				mibPerCell = std::clamp(0.5 * mibPerCell + 0.5 * drop / stepCells, 4.0, 1024.0);
 			mibPerCellShown = static_cast<float>(mibPerCell);
 			logger::info("[VRAM Budget] step response: {:.0f} -> {:.0f} MiB ({:+.0f}) after {} cells; {:.0f} MiB a cell", stepUsageMiB, usageMiB, -drop, stepCells, mibPerCell);
-			if (drop >= kPaidShare * stepExcessMiB) {
+			if (drop >= kPaidShare * stepAimMiB) {
 				hold = 0;
 			} else {
 				hold = hold ? std::min(2 * hold, Ticks(kLongestHold)) : Ticks(kFirstHold);
 				holdUntil = now + hold;
 				++holds;
-				logger::info("[VRAM Budget] the step took {:.0f} of the {:.0f} MiB it aimed at: no step for {:.0f} s", drop, stepExcessMiB,
+				logger::info("[VRAM Budget] the step took {:.0f} of the {:.0f} MiB it aimed at: no step for {:.0f} s", drop, stepAimMiB,
 					std::chrono::duration<double>(std::chrono::steady_clock::duration(hold)).count());
 			}
 			phase = Phase::kIdle;
@@ -391,10 +391,14 @@ void VRAMBudget::Tick()
 		exhausted = false;
 		return;
 	}
+	const auto tes = CS_ENGINE_READ(TES, Other, RE::TES::GetSingleton());
+	const RE::FormID space = tes && tes->interiorCell ? tes->interiorCell->GetFormID() : 0;
+	// What can be unloaded differs inside and outside, so a step that did not pay says nothing about the space the player entered since.
+	if (space != stepSpace)
+		hold = holdUntil = 0;
 	if (now < holdUntil)
 		return;
 
-	const auto tes = CS_ENGINE_READ(TES, Other, RE::TES::GetSingleton());
 	const auto ui = CS_ENGINE_READ(UI, Other, RE::UI::GetSingleton());
 	const auto player = CS_ENGINE_READ(Player, Other, RE::PlayerCharacter::GetSingleton());
 	if (!tes || !tes->gridCells || !ui || ui->IsMenuOpen(RE::LoadingMenu::MENU_NAME) || !player || !player->GetParentCell())
@@ -417,8 +421,12 @@ void VRAMBudget::Tick()
 	++steps;
 	lastStepMs = ms;
 	stepUsageMiB = usageMiB;
-	stepExcessMiB = usageMiB - targetMiB;
+	stepAimMiB = usageMiB - targetMiB;
+	// Far over the target a step takes only a part of the excess, and has paid when it freed that part.
+	if (stepLearns)
+		stepAimMiB = std::min(stepAimMiB, unloaded * mibPerCell);
 	stepCells = unloaded;
+	stepSpace = space;
 	Vram::Target().SetReleasing(stepLearns ? static_cast<std::uint64_t>(unloaded * mibPerCell * kMiB) : 0);
 	phase = Phase::kReleasing;
 	phaseEnd = Now() + Ticks(kRelease);
