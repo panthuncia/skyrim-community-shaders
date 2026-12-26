@@ -100,10 +100,11 @@ jobs:
                     throw "Streamline build did not produce: $($missing -join ', ')"
                   }
 
-            - name: Resolve DXVK submodule SHA
-              id: dxvk_sha
+            # By the build script too, which holds the compiler flags.
+            - name: Resolve DXVK cache key
+              id: dxvk_key
               shell: bash
-              run: echo "sha=$(git -C extern/dxvk rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+              run: echo "key=${{ runner.os }}-dxvk-trusted-v1-$(git -C extern/dxvk rev-parse HEAD)-${{ hashFiles('tools/build-dxvk.ps1') }}" >> "$GITHUB_OUTPUT"
 
             # Keep trusted-saved caches in a versioned namespace so entries
             # written before the restore-only policy cannot be reused.
@@ -112,7 +113,7 @@ jobs:
               uses: actions/cache/restore@v5
               with:
                   path: extern/dxvk/build
-                  key: ${{ runner.os }}-dxvk-trusted-v1-avxndebug-vksdk-${{ steps.dxvk_sha.outputs.sha }}
+                  key: ${{ steps.dxvk_key.outputs.key }}
 
             - name: Install DXVK build tools (meson and ninja)
               if: steps.cache_dxvk.outputs.cache-hit != 'true'
@@ -123,17 +124,14 @@ jobs:
             - name: Build DXVK
               if: steps.cache_dxvk.outputs.cache-hit != 'true'
               shell: pwsh
-              # Match the local release flags and build only staged APIs.
-              run: |
-                  meson setup extern/dxvk/build extern/dxvk --buildtype release -Db_ndebug=true -Dcpp_args="/arch:AVX" -Denable_d3d8=false -Denable_d3d9=false -Denable_d3d10=false
-                  ninja -C extern/dxvk/build
+              run: ./tools/build-dxvk.ps1 -Required
 
             - name: Save DXVK build cache (trusted events only)
               if: github.event_name != 'pull_request' && github.event_name != 'pull_request_target' && steps.cache_dxvk.outputs.cache-hit != 'true'
               uses: actions/cache/save@v5
               with:
                   path: extern/dxvk/build
-                  key: ${{ runner.os }}-dxvk-trusted-v1-avxndebug-vksdk-${{ steps.dxvk_sha.outputs.sha }}
+                  key: ${{ steps.dxvk_key.outputs.key }}
 
             - name: Decode signing certificate
               if: inputs.sign
@@ -359,6 +357,19 @@ jobs:
             - name: Prepare shaders
               if: steps.check-hlsl.outputs.skip != 'true'
               uses: ./.github/actions/prepare-shaders
+            # Finds SPIR-V that a GPU driver compiles wrongly. The two shader steps below use it when it is built. Its packages come
+            # from the vcpkg folder of the step above.
+            - name: Build and test shader-check
+              if: steps.check-hlsl.outputs.skip != 'true'
+              shell: pwsh
+              run: |
+                  $packages = "$PWD/build/ALL/vcpkg_installed/x64-windows-static-md-release"
+                  cmake -S tools/shader-check -B build/shader-check -G Ninja -DCMAKE_BUILD_TYPE=Release "-DCMAKE_TOOLCHAIN_FILE=$PWD/cmake/toolchains/clang-cl.cmake" "-DCMAKE_PREFIX_PATH=$packages"
+                  if ($LASTEXITCODE -ne 0) { throw 'Configuring shader-check failed' }
+                  cmake --build build/shader-check --target shader-check
+                  if ($LASTEXITCODE -ne 0) { throw 'Building shader-check failed' }
+                  python tools/shader-check/tests/run_tests.py
+                  if ($LASTEXITCODE -ne 0) { throw "shader-check's tests failed" }
             # Every shader and variant, to SPIR-V and to DXIL, with the Vulkan SDK's DXC, which is the one that ships.
             # --shader-dir stays on build/ALL: prepare-shaders always populates
             # the ALL preset; inputs.cmake-preset only selects the C++ tier.

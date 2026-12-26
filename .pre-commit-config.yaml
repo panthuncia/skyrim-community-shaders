@@ -90,6 +90,26 @@ repos:
             pass_filenames: false
             files: ^(src/.*\.(cpp|h|hpp|inl)|tools/(check-engine-reads\.py|check-game-writes\.py|cpp_code\.py|engine-reads-baseline\.json))$
 
+    # The scene renderer reads engine pointers it holds no reference to through Engine::Lifetime (docs/development/lifetimes.md).
+    - repo: local
+      hooks:
+          - id: engine-lifetimes
+            name: engine lifetimes check
+            entry: python tools/check-engine-lifetimes.py
+            language: python
+            pass_filenames: false
+            files: ^(src/.*\.(cpp|h|hpp|inl)|tools/(check-engine-lifetimes\.py|cpp_code\.py|engine-lifetimes-baseline\.json))$
+
+    # Engine state is written through GameThread::Write (docs/development/engine-rules.md).
+    - repo: local
+      hooks:
+          - id: game-writes
+            name: game writes check
+            entry: python tools/check-game-writes.py
+            language: python
+            pass_filenames: false
+            files: ^(src/.*\.(cpp|h|hpp|inl)|tools/(check-game-writes|cpp_code)\.py)$
+
     - repo: https://github.com/rbubley/mirrors-prettier
       rev: v3.10.3
       hooks:
