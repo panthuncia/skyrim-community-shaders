@@ -158,7 +158,7 @@ namespace FrameAnchors
 		EarlyPrepass,        // Main::RenderShadowMaps returned, after the features' EarlyPrepass (Deferred::EarlyPrepasses)
 		DepthDone,           // Main::RenderDepth returned (Terrain Blending's depth hook), before the features' Prepass
 		Prepass,             // the main pass's first opaque batch, after the features' Prepass (Deferred::PrepassPasses)
-		Sky,                 // the main pass's sky batch (Drawcall Limit Fix's sky family), after the opaque groups, before the decals
+		Sky,                 // the main pass's sky batch (Drawcall Limit Fix's sky family), just before its opaque draws
 		DeferredPasses,      // the opaque pass done, after the final depth copy, before SSGI, SSS and the composite
 		DeferredComposite,   // after SSGI, SSS and the cubemap update, where the deferred composite runs
 		PostComposite,       // the end of the deferred passes, after the composite, where Effects11's rays run
