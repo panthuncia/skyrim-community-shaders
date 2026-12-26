@@ -465,40 +465,6 @@ void TruePBR::SetupTextureSetData()
 		} }, enableVerboseJsonLogging);
 }
 
-void TruePBR::ReloadTextureSetData()
-{
-	if (enableVerboseJsonLogging) {
-		logger::info("[TruePBR] reloading PBR texture set configs");
-	}
-
-	PNState::ReadPBRRecordConfigs("Data\\PBRTextureSets", [this](const std::string& editorId, const json& config) {
-		try {
-			if (auto it = pbrTextureSets.find(editorId); it != pbrTextureSets.cend()) {
-				it->second = config;
-			}
-			return true;
-		} catch (const std::exception& e) {
-			logger::error("Failed to deserialize config for {}: {}.", editorId, e.what());
-			return false;
-		} }, enableVerboseJsonLogging);
-
-	std::lock_guard lock(BSLightingShaderMaterialPBR::AllMutex);
-	for (const auto& [material, extensions] : BSLightingShaderMaterialPBR::All) {
-		if (extensions.textureSetData != nullptr) {
-			material->ApplyTextureSetData(*extensions.textureSetData);
-		}
-	}
-	std::lock_guard landscapeLock(BSLightingShaderMaterialPBRLandscape::AllMutex);
-	for (const auto& [material, textureSets] : BSLightingShaderMaterialPBRLandscape::All) {
-		for (uint32_t textureSetIndex = 0; textureSetIndex < BSLightingShaderMaterialPBRLandscape::NumTiles; ++textureSetIndex) {
-			if (textureSets[textureSetIndex] != nullptr) {
-				const DrawcallLimitFix::MaterialWriteScope written{ material };
-				SetupPBRLandscapeTextureParameters(*material, *textureSets[textureSetIndex], textureSetIndex);
-			}
-		}
-	}
-}
-
 TruePBR::PBRTextureSetData* TruePBR::GetPBRTextureSetData(const RE::TESForm* textureSet)
 {
 	if (textureSet == nullptr) {
