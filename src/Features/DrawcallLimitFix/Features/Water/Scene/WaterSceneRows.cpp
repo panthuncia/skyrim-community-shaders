@@ -471,9 +471,9 @@ namespace DCLF::Features::Water::WaterScene
 			const auto* lodRoot = a_state.frame.waterLodRoot;
 			for (const auto slot : a_state.members) {
 				const auto& member = a_state.slots[slot];
-				if (static_cast<const RE::BSWaterShaderProperty*>(member.property)->waterFlags.any(RE::BSWaterShaderProperty::WaterFlag::kEnableFlowmap))
+				if (static_cast<const RE::BSWaterShaderProperty*>(member.property)->waterFlags.any(RE::BSWaterShaderProperty::WaterFlag::kEnableFlowmap))  // lifetime-ok: this frame's capture just took it from the kept geometry
 					++flowing[member.row];
-				for (const RE::NiAVObject* at = member.geometry; at && lodRoot; at = at->parent)
+				for (const RE::NiAVObject* at = member.geometry; at && lodRoot; at = at->parent)  // lifetime-ok: the main thread, on a kept geometry
 					if (at == lodRoot) {
 						++tiles[member.row];
 						break;
@@ -483,7 +483,7 @@ namespace DCLF::Features::Water::WaterScene
 			materials.reserve(a_input.rows.size());
 			for (const auto& [at, row] : a_input.rows)
 				materials.push_back({ .row = at,
-					.material = static_cast<const RE::BSWaterShaderMaterial*>(a_state.rows[at].material),
+					.material = static_cast<const RE::BSWaterShaderMaterial*>(a_state.rows[at].material),  // lifetime-ok: its members' properties hold it, as the capture just found
 					.members = a_state.rows[at].users,
 					.flowMembers = flowing[at],
 					.tileMembers = tiles[at],
@@ -509,7 +509,7 @@ namespace DCLF::Features::Water::WaterScene
 			input->count = count;
 			if (state.haveFrame)
 				for (std::uint32_t r = 1; r < count; ++r)
-					if (const auto* material = static_cast<const RE::BSWaterShaderMaterial*>(state.rows[r].material)) {
+					if (const auto* material = static_cast<const RE::BSWaterShaderMaterial*>(state.rows[r].material)) {  // lifetime-ok: as in TraceKick
 						const auto rows = Port::EvaluateMaterial(Port::BytesOf(*material), state.frame);
 						auto& [at, row] = input->rows.emplace_back(r, GpuRowOf(rows));
 						ScrollRate(state.rows[r], state.gameTime, rows, row);

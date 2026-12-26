@@ -155,7 +155,7 @@ namespace DCLF::Features::Precipitation
 		{
 			if (!a_object || !a_object->parent)
 				return false;
-			for (std::uint32_t depth = 0; a_object && depth < 64; a_object = a_object->parent, ++depth)
+			for (std::uint32_t depth = 0; a_object && depth < 64; a_object = a_object->parent, ++depth)  // lifetime-ok: the main thread, on the sky's own geometry
 				if (a_object->GetFlags().any(RE::NiAVObject::Flag::kHidden))
 					return false;
 			return true;
@@ -185,7 +185,7 @@ namespace DCLF::Features::Precipitation
 				return false;
 			const auto& data = a_geometry.GetGeometryRuntimeData();
 			auto* property = netimmerse_cast<RE::BSParticleShaderProperty*>(data.shaderProperty.get());
-			const auto* emitter = property ? reinterpret_cast<const RE::BSParticleShaderCubeEmitter*>(property->particleEmitter) : nullptr;
+			const auto* emitter = property ? reinterpret_cast<const RE::BSParticleShaderCubeEmitter*>(property->particleEmitter) : nullptr;  // lifetime-ok: the engine's GetRenderPasses follows it too for a shown fall
 			if (!emitter)
 				return false;
 			using Type = RE::BSParticleShaderEmitter::EMITTER_TYPE;

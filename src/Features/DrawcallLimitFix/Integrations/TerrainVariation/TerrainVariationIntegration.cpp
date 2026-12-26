@@ -22,7 +22,7 @@ namespace DCLF::Integrations::TerrainVariation
 		std::uint16_t CaptureTexture(const RE::BSShaderProperty& a_property)
 		{
 			auto& variation = globals::features::terrainVariation;
-			const auto* material = static_cast<const RE::BSLightingShaderMaterialBase*>(a_property.material);
+			const auto* material = static_cast<const RE::BSLightingShaderMaterialBase*>(a_property.material);  // lifetime-ok: the property holds its material
 			// Offsetting a UV only makes sense under wrap addressing.
 			if (!variation.loaded || !material || !material->diffuseTexture ||
 				material->textureClampMode != static_cast<std::int32_t>(RE::BSGraphics::TextureAddressMode::kWrapSWrapT))

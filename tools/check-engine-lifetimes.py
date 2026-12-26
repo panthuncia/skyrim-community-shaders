@@ -17,6 +17,9 @@ This check counts, per file, the lines that touch those fields directly, and the
 One more rule keeps the mirror-only rule (docs/development/engine-mirror.md) from eroding: a parent chain walk
 (`->parent`), which outside a write hook can reach a freed node. It is legitimate inside hooks.
 
+A line that only uses the pointer's value is not counted: a null test, a comparison with == or !=, a subscript, or a cast
+passed straight to a find or contains. None of them reads the object.
+
 The names also match DCLF's own records (a mirror PropertyRecord has a fadeNode key too), which is why this
 is a ratchet over today's counts and not an outright ban. When a file's count drops, run with --update to
 lower the baseline, so the old allowance cannot be spent again.
@@ -50,7 +53,7 @@ RULES = {
         "a shader property's fade node: use Engine::Lifetime::FadeNodeOf (or FadeNodeKeyOf for a key)",
     ),
     "userData": (
-        re.compile(r"\bGetUserData\s*\("),
+        re.compile(r"\bGetUserData\s*\(\s*\)"),
         "a node's user data: use Engine::Lifetime::ReferenceOf (attached) or ReferenceAtHook (in the hook)",
     ),
     "bones": (
@@ -70,6 +73,49 @@ RULES = {
         "a cast to an engine pointer: a stored key cast back may name a freed object; store EngineKey or hold it",
     ),
 }
+
+
+# What stands before a field: the postfix expression that names its object, such as `leaf.property->`.
+OWNER = re.compile(r"(?:(?:\b[\w:]+(?:\([^()]*\)|\[[^\[\]]*\])*|\)|\])(?:->|\.))+$")
+NULL_TEST_BEFORE = re.compile(r"(?:&&|\|\||(?<!\w)(?:if|while)(?:\s+constexpr)?\s*\()$")
+LOOKUP_BEFORE = re.compile(r"(?:(?:\.|->)(?:find|contains)\(|\bstd::ranges::(?:find|contains|binary_search)\([^()]*,)$")
+
+
+def close_of(code: str, opening: int) -> int:
+    """The index past the parenthesis that closes the one at `opening`, or -1 when it closes on another line."""
+    depth = 0
+    for at in range(opening, len(code)):
+        depth += {"(": 1, ")": -1}.get(code[at], 0)
+        if depth == 0:
+            return at + 1
+    return -1
+
+
+def value_only(rule: str, code: str, match: re.Match) -> bool:
+    """Whether this use tests, compares or hashes the pointer and never follows it. Unsure means no."""
+    end = close_of(code, match.end() - 1) if rule == "keyCast" else match.end()
+    if end < 0:
+        return False
+    before = code[: match.start()]
+    if rule != "keyCast":
+        # The match may start at the arrow itself; the owner expression then ends with it.
+        before = code[: match.start() + len(re.match(r"->|\.|", match.group()).group())]
+        before = OWNER.sub("", before)
+    before, after = before.rstrip(), code[end:].lstrip()
+    if before.endswith("*") or before.endswith(("->", ".")):
+        return False
+    if after.startswith(("==", "!=")):
+        return True
+    if before.endswith(("==", "!=")):
+        return after.startswith((")", ";", ",", "&&", "||", "?", ":", "}"))
+    if rule == "keyCast" and LOOKUP_BEFORE.search(before):
+        return after.startswith((")", ","))
+    if before.endswith("[") and after.startswith("]"):
+        return True
+    if after.startswith(("&&", "||", "?")):
+        return True
+    negated = before.endswith("!")
+    return after.startswith((")", ";", "&&", "||")) and (negated or bool(NULL_TEST_BEFORE.search(before)))
 
 
 def mask(text: str) -> str:
@@ -122,7 +168,7 @@ def scan():
             if OK_MARK.search(original):
                 continue
             for rule, (pattern, _) in RULES.items():
-                if pattern.search(code):
+                if any(not value_only(rule, code, match) for match in pattern.finditer(code)):
                     found[rule].setdefault(rel, []).append((number, original.strip()))
     return found
 
@@ -142,7 +188,7 @@ def main(argv):
         return 0
     if "--update" in argv:
         data = {rule: dict(sorted(files.items())) for rule, files in now.items()}
-        BASELINE.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+        BASELINE.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8", newline="\n")
         print(f"Wrote {BASELINE.relative_to(ROOT).as_posix()}: {sum(sum(f.values()) for f in now.values())} counted lines")
         return 0
     baseline = json.loads(BASELINE.read_text(encoding="utf-8")) if BASELINE.exists() else {}

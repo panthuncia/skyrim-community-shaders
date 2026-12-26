@@ -64,7 +64,7 @@ namespace DCLF::Features::ParticleShader
 			std::lock_guard lock(census.mutex);
 			census.root = root;
 			census.rootMirrored = node != nullptr;
-			census.rootParent = node ? node->parent : nullptr;
+			census.rootParent = node ? node->parent : nullptr;  // lifetime-ok: the mirror's record, a key
 			std::unordered_set<const void*> now;
 			if (node)
 				for (const void* child : node->children)

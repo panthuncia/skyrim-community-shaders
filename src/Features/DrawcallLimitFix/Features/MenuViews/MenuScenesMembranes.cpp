@@ -223,7 +223,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		{
 			MembraneFacts f;
 			f.geometry = a_copy.geometry.get();
-			f.data = reinterpret_cast<const RE::BSEffectShaderData*>(a_copy.data.data());
+			f.data = reinterpret_cast<const RE::BSEffectShaderData*>(a_copy.data.data());  // lifetime-ok: a_copy's own bytes
 			f.bound = a_copy.worldBound;
 			f.flags = a_copy.flags;
 			f.lighting = true;
@@ -251,7 +251,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			a_out.geometry.reset(&a_geometry);
 			a_out.heldData = property->effectData;
 			std::memcpy(a_out.data.data(), live.data, sizeof(RE::BSEffectShaderData));
-			if (const auto* material = static_cast<const RE::BSLightingShaderMaterialBase*>(property->material)) {
+			if (const auto* material = static_cast<const RE::BSLightingShaderMaterialBase*>(property->material)) {  // lifetime-ok: the property holds its material
 				a_out.normalTexture = material->normalTexture;
 				a_out.diffuseTexture = material->diffuseTexture;
 			}

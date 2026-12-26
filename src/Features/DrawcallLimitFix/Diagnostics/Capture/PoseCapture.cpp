@@ -401,7 +401,7 @@ namespace PoseCapture
 				return it->second;
 			const std::uint32_t bones = data->GetBoneCount();
 			for (std::uint32_t b = 0; b < bones; ++b)
-				if (!skin->boneWorldTransforms[b])
+				if (!skin->boneWorldTransforms[b])  // lifetime-ok: the caller checked that they are readable
 					return ~0u;
 			const auto mesh = MeshOf(a_s, a_geometry, *skin);
 			const auto id = static_cast<std::uint32_t>(a_s.skins.size());
@@ -409,7 +409,7 @@ namespace PoseCapture
 			entry.actor = a_actor.id;
 			entry.bones.reserve(bones);
 			for (std::uint32_t b = 0; b < bones; ++b)
-				entry.bones.push_back(BoneOf(a_s, a_actor, reinterpret_cast<std::uintptr_t>(skin->boneWorldTransforms[b])));
+				entry.bones.push_back(BoneOf(a_s, a_actor, reinterpret_cast<std::uintptr_t>(skin->boneWorldTransforms[b])));  // lifetime-ok: as above, and only the address is taken
 			a_s.skinOf.emplace(key, id);
 			a_s.skinByGeometry[{ &a_geometry, skin->skinPartition.get() }] = id;
 			auto& out = a_s.out;
@@ -453,7 +453,7 @@ namespace PoseCapture
 					a_actor.stamp[id] = stamp;
 					t_ids.push_back(id);
 					std::array<std::uint32_t, kFloatsPerBone> words;
-					std::memcpy(words.data(), skin.instance->boneWorldTransforms[b], sizeof(words));
+					std::memcpy(words.data(), skin.instance->boneWorldTransforms[b], sizeof(words));  // lifetime-ok: SkinOf read them under the same lock
 					auto& last = a_actor.last[id];
 					for (std::size_t w = 0; w < kFloatsPerBone; ++w) {
 						t_words.push_back(words[w] ^ last[w]);
@@ -531,7 +531,7 @@ namespace PoseCapture
 				if (!node)
 					continue;
 				a_out.try_emplace(reinterpret_cast<std::uintptr_t>(&node->world),
-					Found{ node->name.c_str(), node->parent ? reinterpret_cast<std::uintptr_t>(&node->parent->world) : 0u, 2 });
+					Found{ node->name.c_str(), node->parent ? reinterpret_cast<std::uintptr_t>(&node->parent->world) : 0u, 2 });  // lifetime-ok: only its address is taken
 				if (auto* tree = netimmerse_cast<RE::BSFlattenedBoneTree*>(node)) {
 					const auto& data = tree->GetRuntimeData();
 					for (std::uint32_t i = 0; data.boneEntries && i < data.numBones; ++i) {
@@ -827,24 +827,44 @@ namespace PoseCapture
 			if (!Recording() || a_actor.GetFormID() != kPlayer)
 				return;
 			auto& s = S();
-			std::scoped_lock lock(s.lock);
-			if (s.fault != Fault::Bone || s.faultDone || s.update < s.faultUpdate)
-				return;
-			const auto player = s.actors.find(&a_actor);
-			if (player == s.actors.end())
-				return;
-			auto& actor = player->second;
-			const auto it = actor.named.find("NPC R Finger21 [RF21]");
-			if (it == actor.named.end())
-				return;
-			// The writer's thread, in its publish: the engine has written this update's pose. The next world update overwrites the offset.
-			// Along x, which the bone watch watches, so a watched run names this function as the writer.
-			constexpr float kOffset = 10.0f;
-			auto* world = reinterpret_cast<RE::NiTransform*>(actor.bones[it->second].world);
-			world->translate.x += kOffset;
-			s.faultDone = true;
-			WriteFault(s, static_cast<std::uint8_t>(Fault::Bone), actor.id, it->second, kOffset);
-			logger::info("[PoseCapture] fault test: moved the player's NPC R Finger21 [RF21] {} units along x in update {}", kOffset, s.update);
+			std::uint32_t actor = 0, bone = 0;
+			std::uintptr_t address = 0;
+			{
+				std::scoped_lock lock(s.lock);
+				if (s.fault != Fault::Bone || s.faultDone || s.update < s.faultUpdate)
+					return;
+				const auto player = s.actors.find(&a_actor);
+				if (player == s.actors.end())
+					return;
+				const auto it = player->second.named.find("NPC R Finger21 [RF21]");
+				if (it == player->second.named.end())
+					return;
+				actor = player->second.id;
+				bone = it->second;
+				address = player->second.bones[bone].world;
+			}
+			// The address is from the update that named the bone, and the player's 3D may be a new one since. So the bone is moved only
+			// through a skin that has it now.
+			WP::VisitReadableSkins(a_actor, [&](std::span<const RE::BSGeometry* const> a_skins) {
+				RE::NiTransform* world = nullptr;
+				for (const auto* geometry : a_skins) {
+					const auto* skin = geometry->GetGeometryRuntimeData().skinInstance.get();
+					const auto* data = skin && skin->boneWorldTransforms ? skin->skinData.get() : nullptr;
+					for (std::uint32_t b = 0; data && !world && b < data->GetBoneCount(); ++b)
+						if (reinterpret_cast<std::uintptr_t>(skin->boneWorldTransforms[b]) == address)  // lifetime-ok: VisitReadableSkins checked the skin
+							world = const_cast<RE::NiTransform*>(skin->boneWorldTransforms[b]);  // lifetime-ok: as above
+				}
+				if (!world)
+					return;
+				std::scoped_lock lock(s.lock);
+				// The writer's thread, in its publish: the engine has written this update's pose. The next world update overwrites the offset.
+				// Along x, which the bone watch watches, so a watched run names this function as the writer.
+				constexpr float kOffset = 10.0f;
+				world->translate.x += kOffset;
+				s.faultDone = true;
+				WriteFault(s, static_cast<std::uint8_t>(Fault::Bone), actor, bone, kOffset);
+				logger::info("[PoseCapture] fault test: moved the player's NPC R Finger21 [RF21] {} units along x in update {}", kOffset, s.update);
+			});
 		}
 
 		/** @brief A record's pose. The writer's thread, under the record index's lock. */

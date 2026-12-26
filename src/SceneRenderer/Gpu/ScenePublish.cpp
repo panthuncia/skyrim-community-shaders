@@ -1164,6 +1164,24 @@ namespace SceneRenderer::ScenePublish
 		return ChainState::Known;
 	}
 
+	std::string NamesOf(const void* a_object, std::size_t a_most)
+	{
+		// While this version is read, the tree holds what it has in the world.
+		const auto tree = TreeLane::Read();
+		const auto* entry = tree ? tree->Find(a_object) : nullptr;
+		std::string out;
+		if (!entry || !a_most || !tree->InWorld(*entry))
+			return out;
+		const auto add = [&](const auto& a_entry) {
+			// One that only a link named so far isn't held yet.
+			const char* name = a_entry.list ? static_cast<const RE::NiAVObject*>(a_entry.key)->name.c_str() : "?";  // lifetime-ok: held, see above
+			out += fmt::format("{}'{}'", out.empty() ? "" : " < ", name ? name : "");
+		};
+		add(*entry);
+		(void)tree->Above(*entry, a_most - 1, add);
+		return out;
+	}
+
 	void PublishPlacementsUnder(const void* a_node)
 	{
 		const MainTime time(g_writeTimes);
@@ -1290,7 +1308,7 @@ namespace SceneRenderer::ScenePublish
 			out.hit = own;
 			bool world = entry->world;
 			if (entry->parent != kNoEntry) {
-				const Above up = aboveOf(entry->parent);
+				const Above up = aboveOf(entry->parent);  // lifetime-ok: a tree entry's index
 				world = up.world;
 				if (up.steps + 1 > Engine::kMaxParentDepth) {
 					// The chain is cut short of the top: walk it as GateFactsOf does.
@@ -1419,7 +1437,7 @@ namespace SceneRenderer::ScenePublish
 			const auto from = a_out.size();
 			a_out.push_back({ &a_system });
 			const RE::NiAVObject* top = nullptr;
-			for (const RE::NiAVObject* at = &a_system; at; at = at->parent) {
+			for (const RE::NiAVObject* at = &a_system; at; at = at->parent) {  // lifetime-ok: in a_system's update
 				top = at;
 				if (const void* owner = at->GetUserData()) {
 					a_out.resize(from);

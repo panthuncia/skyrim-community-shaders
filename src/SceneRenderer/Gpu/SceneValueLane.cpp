@@ -74,7 +74,7 @@ namespace SceneRenderer::ScenePublish::ValueLane
 			return true;
 		}
 
-		const RE::NiAVObject& At(const void* a_object) { return *static_cast<const RE::NiAVObject*>(a_object); }
+		const RE::NiAVObject& At(const void* a_object) { return *static_cast<const RE::NiAVObject*>(a_object); }  // lifetime-ok: the caller has it from a version of the tree or from records, which hold it
 
 		PropertyFlags ReadFlags(const RE::BSShaderProperty& a_property)
 		{
@@ -83,7 +83,7 @@ namespace SceneRenderer::ScenePublish::ValueLane
 		MaterialAlpha ReadMaterialAlpha(const RE::BSShaderProperty& a_property)
 		{
 			const auto* lighting = netimmerse_cast<const RE::BSLightingShaderProperty*>(&a_property);
-			const auto* material = lighting ? static_cast<const RE::BSLightingShaderMaterialBase*>(lighting->material) : nullptr;
+			const auto* material = lighting ? static_cast<const RE::BSLightingShaderMaterialBase*>(lighting->material) : nullptr;  // lifetime-ok: the property holds its material
 			return material ? MaterialAlpha{ material->materialAlpha } : MaterialAlpha{};
 		}
 		GeometryValues ReadPointers(const RE::BSGeometry& a_geometry)
@@ -197,7 +197,7 @@ namespace SceneRenderer::ScenePublish::ValueLane
 				const auto* const parent = a_object.parent;  // lifetime-ok: in a write hook
 				if (parent && parent == under)
 					return true;  // as the last one
-				for (const auto* at = parent; at; at = at->parent)
+				for (const auto* at = parent; at; at = at->parent)  // lifetime-ok: in a write hook
 					if (is(at)) {
 						under = parent;
 						return true;
@@ -418,11 +418,11 @@ namespace SceneRenderer::ScenePublish::ValueLane
 		const auto now = ReadPointers(a_geometry);
 		for (const void* key : { now.property, now.layer })
 			if (key) {
-				const auto& property = *static_cast<const RE::BSShaderProperty*>(key);
+				const auto& property = *static_cast<const RE::BSShaderProperty*>(key);  // lifetime-ok: in its swap's hook, the geometry holds it
 				reads.Flags(property), reads.Alpha(property), reads.Shading(property);
 			}
 		if (now.alpha)
-			reads.Blend(*static_cast<const RE::NiAlphaProperty*>(now.alpha));
+			reads.Blend(*static_cast<const RE::NiAlphaProperty*>(now.alpha));  // lifetime-ok: as above
 		// Read again: another swap may have come since, and that one's hook logs what it brought.
 		reads.logged += Log(&a_geometry, reads.number, false, [&](Bytes&) { return ReadPointers(a_geometry); });
 	}
@@ -448,7 +448,7 @@ namespace SceneRenderer::ScenePublish::ValueLane
 			all.Assign(a_records->nodes);
 			for (const RE::NiAVObject* at = a_root.parent; at; at = at->parent) {  // lifetime-ok: in the attach's hook
 				all.AddAbove(at);
-				if (const void* reference = at->GetUserData())
+				if (const void* reference = at->GetUserData())  // lifetime-ok: a key, in the attach's hook
 					all.AddAbove(reference);
 			}
 			return all;
@@ -481,13 +481,13 @@ namespace SceneRenderer::ScenePublish::ValueLane
 			const auto pointers = seed(&geometry, [&](Bytes&) { return ReadPointers(geometry); });
 			for (const void* key : { pointers.property, pointers.layer })
 				if (key && shared.insert(key).second) {
-					const auto& property = *static_cast<const RE::BSShaderProperty*>(key);
+					const auto& property = *static_cast<const RE::BSShaderProperty*>(key);  // lifetime-ok: its geometry holds it, and a_records holds that
 					(void)seed(key, [&](Bytes&) { return ReadFlags(property); });
 					(void)seed(key, [&](Bytes&) { return ReadMaterialAlpha(property); });
 					(void)seed(key, [&](Bytes&) { return ReadShadingInputs(property); });
 				}
 			if (pointers.alpha && shared.insert(pointers.alpha).second)
-				(void)seed(pointers.alpha, [&](Bytes&) { return AlphaValues{ static_cast<const RE::NiAlphaProperty*>(pointers.alpha)->alphaFlags }; });
+				(void)seed(pointers.alpha, [&](Bytes&) { return AlphaValues{ static_cast<const RE::NiAlphaProperty*>(pointers.alpha)->alphaFlags }; });  // lifetime-ok: as above
 		}
 		if (before)
 			g_stats.beforeUpdate.fetch_add(before, std::memory_order_relaxed);
@@ -551,15 +551,15 @@ namespace SceneRenderer::ScenePublish::ValueLane
 		ankerl::unordered_dense::set<const RE::NiAVObject*> linked, parents;
 		const auto link = [&](const RE::NiAVObject& a_object) {
 			for (const auto* at = &a_object; at->parent && linked.insert(at).second; at = at->parent) {  // lifetime-ok: in the world
-				if (parents.insert(at->parent).second) {
-					const auto children = Engine::Children(*at->parent);
+				if (parents.insert(at->parent).second) {                                                 // lifetime-ok: a key
+					const auto children = Engine::Children(*at->parent);                                 // lifetime-ok: in the world, on the main thread
 					for (std::uint32_t slot = 0; slot < children.size(); ++slot)
 						if (const auto* child = children[slot].get(); child && child->parent == at->parent)
 							slots[child] = slot;
 				}
 				// A particle system that is simulated in the world's space isn't in its parent's list.
 				if (const auto it = slots.find(at); it != slots.end())
-					reads->links.push_back({ at, at->parent, it->second });
+					reads->links.push_back({ at, at->parent, it->second });  // lifetime-ok: a key
 			}
 		};
 		ankerl::unordered_dense::set<const void*> shared;
@@ -585,13 +585,13 @@ namespace SceneRenderer::ScenePublish::ValueLane
 			const auto pointers = reads->pointers.back().value;
 			for (const void* key : { pointers.property, pointers.layer })
 				if (key && shared.insert(key).second) {
-					const auto& property = *static_cast<const RE::BSShaderProperty*>(key);
+					const auto& property = *static_cast<const RE::BSShaderProperty*>(key);  // lifetime-ok: its geometry is in the world and holds it
 					read(reads->flags, key, [&] { return ReadFlags(property); });
 					read(reads->materials, key, [&] { return ReadMaterialAlpha(property); });
 					read(reads->shading, key, [&] { return ReadShadingInputs(property); });
 				}
 			if (pointers.alpha && shared.insert(pointers.alpha).second)
-				read(reads->alphas, pointers.alpha, [&] { return AlphaValues{ static_cast<const RE::NiAlphaProperty*>(pointers.alpha)->alphaFlags }; });
+				read(reads->alphas, pointers.alpha, [&] { return AlphaValues{ static_cast<const RE::NiAlphaProperty*>(pointers.alpha)->alphaFlags }; });  // lifetime-ok: as above
 		}
 		g_reads.Push(std::move(reads));
 	}
@@ -688,7 +688,7 @@ namespace SceneRenderer::ScenePublish::ValueLane
 		compare(
 			reads->flags, "the flags", [](const PropertyValues& a_held, const PropertyFlags& a_read) { return ValueTypes::Equal(a_held.flags, a_read); },
 			[](const PropertyValues& a_held, const PropertyFlags& a_read) {
-				return fmt::format("has {:016X} {:p} {}, is {:016X} {:p} {}", a_held.flags.flags, a_held.flags.fadeNode, a_held.flags.lighting, a_read.flags, a_read.fadeNode, a_read.lighting);
+				return fmt::format("has {:016X} {:p} {}, is {:016X} {:p} {}", a_held.flags.flags, a_held.flags.fadeNode, a_held.flags.lighting, a_read.flags, a_read.fadeNode, a_read.lighting);  // lifetime-ok: CS's records, keys
 			});
 		compare(
 			reads->materials, "the material alpha", [](const PropertyValues& a_held, const MaterialAlpha& a_read) { return a_held.material.alpha == a_read.alpha; },

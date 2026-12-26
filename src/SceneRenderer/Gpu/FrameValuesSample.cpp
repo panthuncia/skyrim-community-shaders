@@ -221,8 +221,8 @@ namespace SceneRenderer
 				const auto* actors = WriterPublish::ReadActors(a_job.sim.get());
 				const auto* objects = WriterPublish::ReadObjects(a_job.sim.get());
 				for (const void* geometry : *a_table.placed) {
-					const auto* published = actors ? actors->Find(static_cast<const RE::BSGeometry*>(geometry)) : nullptr;
-					if (!(published && published->rows) && !(objects && objects->Find(static_cast<const RE::BSGeometry*>(geometry))))
+					const auto* published = actors ? actors->Find(static_cast<const RE::BSGeometry*>(geometry)) : nullptr;             // lifetime-ok: a key to look up
+					if (!(published && published->rows) && !(objects && objects->Find(static_cast<const RE::BSGeometry*>(geometry))))  // lifetime-ok: a key to look up
 						markKey(geometry);
 				}
 			},

@@ -72,7 +72,7 @@ namespace SceneRenderer::Scene
 	{
 		bool hidden = false;
 		const void* key = a_geometry;
-		for (const auto* record = mirror.Node(key); record && !hidden; key = record->parent, record = key ? mirror.Node(key) : nullptr)
+		for (const auto* record = mirror.Node(key); record && !hidden; key = record->parent, record = key ? mirror.Node(key) : nullptr)  // lifetime-ok: the mirror's records, keys
 			hidden = HiddenForWalk(key, *record);
 		return hidden;
 	}

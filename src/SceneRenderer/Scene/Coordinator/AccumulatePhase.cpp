@@ -530,7 +530,7 @@ namespace SceneRenderer::Scene
 		const auto* record = mirror.Property(a_result.property);
 		if (!record || record->material != a_result.material)
 			return out + fmt::format("; its property {:p} {}", static_cast<const void*>(a_result.property), record ? "names another material now" : "has no record");
-		const auto* rtti = static_cast<const RE::NiRTTI*>(record->rtti);
+		const auto* rtti = static_cast<const RE::NiRTTI*>(record->rtti);  // lifetime-ok: an RTTI is static data
 		return out + fmt::format("; named by the {} {:p}: capture {} of frame {} on thread {}, applied in frame {}; {} properties name it", rtti && rtti->name ? rtti->name : "?",
 						 static_cast<const void*>(a_result.property), record->sequence, record->capturedFrame, record->thread, record->writtenFrame,
 						 mirror.PropertiesOfMaterial(a_result.material).size());
@@ -973,7 +973,7 @@ namespace SceneRenderer::Scene
 		r.property = entry.HeldProperty(layer);
 		if (!propertyRecord || !r.property || propertyRecord->key != r.property)
 			return;
-		r.material = static_cast<const RE::BSShaderMaterial*>(propertyRecord->material);
+		r.material = static_cast<const RE::BSShaderMaterial*>(propertyRecord->material);  // lifetime-ok: a key: the join looks up its capture by it
 		r.flags = propertyRecord->flags;
 		r.alphaBelowOne = propertyRecord->materialAlpha < 1.0f;  // 1 without a material, or for a port without an alpha
 		// A flora's harvest raises the threshold in place.
@@ -1093,8 +1093,8 @@ namespace SceneRenderer::Scene
 		const auto& derived = layer ? a_entry.layerDerived : a_entry.derived;
 		const auto leaf = mirror.Leaf(a_entry.geometry.get());
 		const auto* record = layer ? leaf.layer : leaf.property;
-		const auto* property = record ? static_cast<const RE::BSShaderProperty*>(record->key) : nullptr;
-		const auto* material = record ? static_cast<const RE::BSShaderMaterial*>(record->material) : nullptr;
+		const auto* property = record ? static_cast<const RE::BSShaderProperty*>(record->key) : nullptr;       // lifetime-ok: a key, only compared
+		const auto* material = record ? static_cast<const RE::BSShaderMaterial*>(record->material) : nullptr;  // lifetime-ok: a key, only compared
 		const bool alphaBelowOne = record && record->materialAlpha < 1.0f;
 		const std::uint32_t alphaState = layer ? 0u : leaf.AlphaState();
 		// A blended fade starting or ending changes the synthetic pass's hint, so the binding goes with it.

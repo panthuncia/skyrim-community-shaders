@@ -77,7 +77,7 @@ namespace DCLF::Features::Water::WaterScene
 					break;
 				if (node->userData && !a_reference)
 					a_reference = node->name;
-				at = node->parent;
+				at = node->parent;  // lifetime-ok: the mirror's record, a key
 			}
 			return Placement::CellOrStatic;
 		}
@@ -85,7 +85,7 @@ namespace DCLF::Features::Water::WaterScene
 		void LogShape(const SceneMirror& a_mirror, const void* a_geometry, const Entry& a_entry, const char* a_reference)
 		{
 			const auto* node = a_mirror.Node(a_geometry);
-			const auto* parent = node ? a_mirror.Node(node->parent) : nullptr;
+			const auto* parent = node ? a_mirror.Node(node->parent) : nullptr;  // lifetime-ok: the mirror's record, a key
 			const auto& c = a_entry.classification;
 			logger::info(
 				"[DCLF] water scene: '{}' under '{}' (reference '{}', geometry {}): {}, flags {:#x}, surface {:#x} hint {}, "
@@ -139,7 +139,7 @@ namespace DCLF::Features::Water::WaterScene
 					out.gate = mark.token;
 					out.gateIncoming = mark.side == Lod::Gates::kGateIncoming;
 				}
-				at = node->parent;
+				at = node->parent;  // lifetime-ok: the mirror's record, a key
 			}
 			return out;
 		}

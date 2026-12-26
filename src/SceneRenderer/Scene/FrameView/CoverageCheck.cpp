@@ -57,7 +57,7 @@ namespace SceneRenderer::Scene
 				if (!Extensions::ClaimedBy(facts).empty())
 					return;
 				const char* name = geometry->name.c_str() ? geometry->name.c_str() : "";
-				const char* parent = geometry->parent && geometry->parent->name.c_str() ? geometry->parent->name.c_str() : "";
+				const char* parent = geometry->parent && geometry->parent->name.c_str() ? geometry->parent->name.c_str() : "";  // lifetime-ok: the walk came down through it
 				found.push_back({ geometry, fmt::format("{}' ({}) under '{}' in '{}", name, property->GetRTTI() ? property->GetRTTI()->name : "?", parent, rootName) });
 			}
 		};

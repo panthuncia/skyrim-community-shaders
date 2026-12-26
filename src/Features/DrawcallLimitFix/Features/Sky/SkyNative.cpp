@@ -1014,7 +1014,7 @@ namespace DCLF::Features::Sky::Native
 			}
 			// The weather's aurora model: Procedural Aurora hides it and Effects11 grades it through this bit.
 			if (const auto* sky = CS_ENGINE_READ(Sky, CapturePoint, globals::game::sky); sky && sky->auroraRoot)
-				for (const RE::NiAVObject* node = &a_geometry; node && !out->aurora; node = node->parent)
+				for (const RE::NiAVObject* node = &a_geometry; node && !out->aurora; node = node->parent)  // lifetime-ok: the main thread, on an object of the sky
 					out->aurora = node == sky->auroraRoot.get();
 			return out;
 		}
@@ -1071,7 +1071,7 @@ namespace DCLF::Features::Sky::Native
 			if (!a_object)
 				return nullptr;
 			a_relative = a_object->local;
-			for (const RE::NiNode* node = a_object->parent; node; node = node->parent) {
+			for (const RE::NiNode* node = a_object->parent; node; node = node->parent) {  // lifetime-ok: the main thread, on the sun's query geometry
 				if (netimmerse_cast<RE::NiBillboardNode*>(const_cast<RE::NiNode*>(node)))
 					return node;
 				a_relative = node->local * a_relative;
