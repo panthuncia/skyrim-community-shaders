@@ -2,7 +2,6 @@
 #include "RenderGraph/Native/Native.h"
 
 #include "RenderGraph/Frame/FrameDriver.h"
-#include "RenderGraph/FrameAnchors.h"
 #include "Utils/Switches.h"
 
 // The loading screen's log and the frame driver's loading flag. The render owner's claim point is Renderer::Begin's detour
@@ -21,7 +20,6 @@ namespace RenderGraph::Engine::LoadingScreen
 		{
 			static void thunk(bool a_active)
 			{
-				const std::uint64_t before = FrameAnchors::RenderOwnerChanges();
 				// The loop's frames count as a loading screen from before the loop starts until after it ends.
 				if (a_active)
 					Frame::Driver::OnLoadingScreen(true);
@@ -36,8 +34,7 @@ namespace RenderGraph::Engine::LoadingScreen
 				static std::uint32_t logged = 0;
 				if (logged < 16) {
 					++logged;
-					logger::info("[ORG] loading screen: the load ended ({} ownership changes since it started); the main thread's next frame takes it back",
-						FrameAnchors::RenderOwnerChanges() - before);
+					logger::info("[ORG] loading screen: the load ended; the main thread's next frame takes rendering back");
 				}
 			}
 			static inline REL::Relocation<decltype(thunk)> func;
