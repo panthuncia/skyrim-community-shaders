@@ -526,8 +526,10 @@ namespace DCLF::Features::Shadows::Native
 				if (!refit)
 					*board = *a_set->boards.sun;
 				SunReuse reuse;
-				if (a_set->Find(a_set->sun.light))
-					reuse = ReuseSun(a_set->sun.light, drawn, *board, refitted, transforms);
+				using T = RE::RENDER_TARGETS_DEPTHSTENCIL;
+				if (const auto* sun = a_set->Find(a_set->sun.light))
+					reuse = ReuseSun(a_set->sun.light, drawn, *board, refitted, transforms,
+						std::ranges::any_of(sun->draws, [](const auto& a_draw) { return a_draw.target == T::kVOLUMETRIC_LIGHTING_SHADOWMAPS_ESRAM; }));
 				else
 					ForgetSunMaps();
 				if (refit || reuse.Any()) {
@@ -546,7 +548,6 @@ namespace DCLF::Features::Shadows::Native
 							sunLight->descriptors[i].lightTransform = refitted[i];
 					}
 					set->sun.reused = reuse.reused;
-					using T = RE::RENDER_TARGETS_DEPTHSTENCIL;
 					if (sunLight != set->lights.end())
 						for (auto& draw : sunLight->draws)
 							draw.reused = (draw.target == T::kSHADOWMAPS_ESRAM || draw.target == T::kVOLUMETRIC_LIGHTING_SHADOWMAPS_ESRAM) &&
