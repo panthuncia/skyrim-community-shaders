@@ -3,7 +3,7 @@
 // Per-frame resources that every DCLF draw reads at a fixed register, named by the frame record because they change each frame.
 // Frame bindings are a feature's versioned buffers. Frame textures are render targets or CS features' per-frame textures.
 // Frame graph buffers are other CS features' render graph buffers. Frame data is a structured buffer filled from the CPU. Per-draw buffers are other features' constant buffers bound per draw.
-// Registers are compile-time constants. Features/Manifest.cpp and the install both check them for clashes.
+// Registers are compile-time constants. The install checks them for clashes.
 
 #include <array>
 #include <cstddef>

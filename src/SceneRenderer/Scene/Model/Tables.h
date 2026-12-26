@@ -269,7 +269,7 @@ namespace SceneRenderer
 		// Meaningless without kObjectFadeTest. Positive values scale with the camera's LOD factor, negative ones do not.
 		std::vector<float> fadeDistance;  // parallel to objects
 		// Features' own per-object bits (Api::FeatureObjectBit), written by the Lighting join beside the object flags, whose bits are
-		// all taken. Features/Manifest.cpp checks the owners.
+		// all taken. The install checks the owners.
 		std::vector<std::uint32_t> featureBits;  // parallel to objects
 		std::vector<std::uint8_t> residentSlot;  // parallel to objects
 		// Written by CommitSet alone, and every build selects by it. kObjectMember is the main phase's copy for the GPU.

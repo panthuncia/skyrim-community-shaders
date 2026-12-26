@@ -61,7 +61,7 @@ threads start. Features install in the list's order, then the integrations. The 
 After that the registries are read-only.
 
 An invalid registration stops the game at install with a message: an unknown pass key, two features on one register, a second producer where only one is allowed.
-`Features/Manifest.cpp` checks at compile time that shader registers and flag bits do not clash.
+`Features/Manifest.cpp` checks at compile time that constants shared with the shaders have the shaders' values.
 
 The headers in `Api/` name no engine type. The core defines the contexts that callbacks get in companion headers under `SceneRenderer/Extensions/`. Each
 contract's header documents its thread and lifetime.

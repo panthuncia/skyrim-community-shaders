@@ -60,7 +60,7 @@ namespace SceneRenderer::Extensions
 
 	/**
 	 * @brief Whether Core keeps a_register for the material rows' pixel textures or the frame record's own resources.
-	 * No binding, frame texture or material contributor may take one. Features/Manifest.cpp checks this at compile time too.
+	 * No binding, frame texture or material contributor may take one.
 	 */
 	inline constexpr bool CoreFrameRegister(std::uint32_t a_register)
 	{

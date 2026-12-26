@@ -491,7 +491,7 @@ namespace SceneRenderer::Api
 
 	/**
 	 * @brief A per-object flag a feature's Lighting hook sets, carried as an object flag and a record flag.
-	 * Both bits are compile-time constants that Features/Manifest.cpp checks for clashes. applies runs per join.
+	 * Both bits are compile-time constants. The install checks them for clashes. applies runs per join.
 	 */
 	struct LightingObjectFlag
 	{
@@ -502,7 +502,7 @@ namespace SceneRenderer::Api
 
 	/**
 	 * @brief A bit of an object's feature bits (SceneTables::featureBits), the second per-object word, which a feature's Lighting join rule
-	 * sets. The bit is a compile-time constant that Features/Manifest.cpp checks against the other owners. applies runs per join.
+	 * sets. The bit is a compile-time constant that the install checks against the other owners. applies runs per join.
 	 *
 	 * - excludesSunCasters: shadow inputs carry the bit (DrawInput::SunCasterExclusion), so a sun view whose frame turns it on
 	 *   (BuildDrawsLatch::viewExcludedFeatureBits, CullView::excludedFeatureBits) drops the object from its casters.
