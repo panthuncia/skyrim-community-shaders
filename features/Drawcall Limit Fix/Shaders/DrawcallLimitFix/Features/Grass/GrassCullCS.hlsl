@@ -267,7 +267,10 @@ bool Owner(uint a_index, out float3 a_origin, out float a_spawnStart, out uint a
 	return true;
 }
 
-// The frustum sphere. The model bound turned by the instance's rotation and grown by its scale variance.
+// How far wind and Grass Collision can bend a blade out of its model bound.
+static const float kBendMargin = 128.0;
+
+// The frustum sphere. The model bound turned by the instance's rotation, grown by its scale variance and padded for bending.
 void Bound(uint4 a_raw0, uint4 a_raw1, float3 a_world, float3 a_boundCenter, float a_modelRadius, out float3 a_centre, out float a_radius)
 {
 	const float sizeVariance = f16tof32(a_raw1.z >> 16);
@@ -276,7 +279,7 @@ void Bound(uint4 a_raw0, uint4 a_raw1, float3 a_world, float3 a_boundCenter, flo
 	const float3 rot2 = float3(f16tof32(a_raw1.z & 0xFFFF), f16tof32(a_raw0.w >> 16), f16tof32(a_raw1.y >> 16));
 	const float3 centre = a_boundCenter * (1.0 + max(sizeVariance, 0.0));
 	a_centre = a_world + float3(dot(rot0, centre), dot(rot1, centre), dot(rot2, centre));
-	a_radius = a_modelRadius * (1.0 + max(sizeVariance, 0.0)) + length(a_boundCenter) * abs(sizeVariance);
+	a_radius = a_modelRadius * (1.0 + max(sizeVariance, 0.0)) + length(a_boundCenter) * abs(sizeVariance) + kBendMargin;
 }
 
 // Grass Optimizations' occlusion sphere: about the tier's canopy middle on the instance's up axis, without the frustum's padding.
