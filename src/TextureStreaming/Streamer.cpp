@@ -572,8 +572,12 @@ namespace TextureStreaming
 				std::scoped_lock state(a_texture->stateMutex);
 				NoteStep(*a_texture, BuildStep::Queued, read.top);
 			}
-			auto pending = GraphWindows::Queue(std::move(upload));
-			CountBuild(read);
+			std::string why;
+			auto pending = GraphWindows::Queue(std::move(upload), why);
+			if (pending)
+				CountBuild(read);
+			else if (!why.empty())
+				Fail(*a_texture, read.top, std::move(why));
 			return pending;
 		}
 
