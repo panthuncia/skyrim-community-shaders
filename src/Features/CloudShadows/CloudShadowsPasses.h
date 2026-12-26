@@ -15,6 +15,11 @@ namespace FrameAnchors
 	class Texture;
 }
 
+namespace RenderGraph::Frame
+{
+	class OneShot;
+}
+
 /**
 * @brief Cloud Shadows' occlusion copy and layer operations on the render graph.
 *
@@ -70,6 +75,9 @@ public:
 	* @brief Render thread. A refusal is fatal: no setup, an op out of range, another anchor's ops still queued, no scheduled run of the anchor, or a full scratch array.
 	*/
 	void QueueLayerOp(LayerOpPoint a_point, LayerOp a_op);
+
+	/** @brief The run that takes the queued layer operations does a_shot's work with them. a_shot lives as long as the game. */
+	void TakeWithLayerOps(RenderGraph::Frame::OneShot& a_shot);
 
 	~CloudShadowsPasses();
 

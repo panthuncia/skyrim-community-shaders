@@ -2,6 +2,7 @@
 
 #include "CloudCaptureWindow.h"
 #include "Features/CloudShadows/CloudShadowsPasses.h"
+#include "RenderGraph/Frame/OneShot.h"
 #include "Snapshot/FrameSnapshot.h"
 #include "Utils/Game.h"
 
@@ -72,9 +73,12 @@ public:
 
 	uint32_t renderedLayersMask[6] = {};
 	uint32_t globalRenderedMask = 0;
-	int previouslyRenderedSide = -1;
-	/** @brief Set once the occlusion has been cleared for a weather without cloud layers. */
+	/** @brief A bit per face drawn since the last EarlyPrepass, whose layers it still has to propagate. */
+	uint32_t drawnSides = 0;
+	/** @brief Set once a weather without cloud layers asked for cloudlessClear. */
 	bool occlusionClearedWithoutClouds = false;
+	/** @brief The last layer's clear for a weather without cloud layers. */
+	RenderGraph::Frame::OneShot cloudlessClear{ "the cloud occlusion's clear without clouds" };
 
 	/** @brief The occlusion target's blend, which the sky's graph draws read as a description. */
 	ID3D11BlendState* cloudShadowBlendState = nullptr;
@@ -126,15 +130,14 @@ public:
 	/**
 	 * @brief Clears the cloud occlusion render target for a given cubemap face if not yet cleared this frame.
 	 * @param side Cubemap face index (0-5).
-	 * @param a_point The anchor whose next run does its clears and copies (CloudShadowsPasses::QueueLayerOp).
 	 */
-	void CheckResourcesSide(int side, LayerOpPoint a_point);
+	void CheckResourcesSide(int side);
 	/**
-	 * @brief Copies a finished face's layers into the faces that have not drawn them, and its top layer into the last layer.
+	 * @brief Copies a finished face's layers into the faces that have not drawn them, and its top layer into the last layer. For the
+	 * EarlyPrepass anchor, whose layer operations follow every face's draws.
 	 * @param side Cubemap face index (0-5).
-	 * @param a_point The anchor of its copies, as for CheckResourcesSide.
 	 */
-	void PropagateToCompletion(int side, LayerOpPoint a_point);
+	void PropagateToCompletion(int side);
 
 	/** @brief The layer of a cloud geometry, used only as a key, or -1. */
 	int FindCloudLayer(const void* a_geometry);
