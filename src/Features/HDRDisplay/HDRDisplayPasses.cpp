@@ -75,7 +75,7 @@ namespace
 		ShaderBindings::Latch perFrame;
 	};
 	static_assert(sizeof(OutputBlock) == 36, "matches the shader's push block (check-dual-target-shaders reports 36 bytes)");
-	static_assert(sizeof(HDRDisplay::HDRDataCB) == 48, "the shader's HDROutputConstants, in 16-byte rows");
+	static_assert(sizeof(HDRDisplay::HDRDataCB) == 32, "the shader's HDROutputConstants, in 16-byte rows");
 
 	struct ClearBlock
 	{

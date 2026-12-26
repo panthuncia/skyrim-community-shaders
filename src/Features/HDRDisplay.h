@@ -135,18 +135,14 @@ public:
 	XM_ALIGNED_STRUCT(16)
 	HDRDataCB
 	{
-		float enableHDR;   ///< 1.0 = HDR output with PQ, 0.0 = SDR output with gamma
-		float paperWhite;  ///< Reference white brightness in nits for HDR
-		float peakNits;    ///< Maximum display brightness in nits for HDR, capped to kAutoHDRMaxNits under AutoHDR
-		float pad0;
+		float paperWhite;           ///< Reference white brightness in nits for HDR
+		float peakNits;             ///< Maximum display brightness in nits for HDR, capped to kAutoHDRMaxNits under AutoHDR
 		float uiBrightness;         ///< HDR UI brightness multiplier
 		float isSceneLinear;        ///< 1.0 = Linear Lighting active, scene already linear
 		float isMainOrLoadingMenu;  ///< 1.0 = main menu/loading screen active
 		float omitUI;               ///< 1.0 = the scene alone, without the UI texture (a screenshot's clean composite)
 		float applyAutoHDR;         ///< 1.0 = expand SDR tonemap output (Effects11 or PP SDR tonemapper + AutoHDR) into HDR
-		float pad1;
-		float pad2;
-		float pad3;
+		float pad0;
 	};
 
 	static_assert((sizeof(HDRDataCB) % 16) == 0, "CB size not padded correctly");
@@ -197,7 +193,6 @@ public:
 
 private:
 	bool showHDRWarningPopup = false;
-	bool pendingHDREnable = false;
 	bool hdrEnabledForFrame = false;
 	bool presentSuppressed = false;
 };

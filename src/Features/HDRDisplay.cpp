@@ -439,7 +439,6 @@ void HDRDisplay::DrawSettings()
 				dontShowWarning = settings.dontShowHDRWarning;
 			}
 			if (!dontShowWarning) {
-				pendingHDREnable = true;
 				showHDRWarningPopup = true;
 				ImGui::OpenPopup(hdrWarningPopupTitle.c_str());
 			} else {
@@ -499,7 +498,6 @@ void HDRDisplay::DrawSettings()
 				logger::info("HDR: enableHDR requested: true (forced override)");
 			}
 			showHDRWarningPopup = false;
-			pendingHDREnable = false;
 			ImGui::CloseCurrentPopup();
 		}
 		ImGui::SameLine();
@@ -509,7 +507,6 @@ void HDRDisplay::DrawSettings()
 				settings.enableHDR = false;
 			}
 			showHDRWarningPopup = false;
-			pendingHDREnable = false;
 			ImGui::CloseCurrentPopup();
 		}
 
@@ -543,15 +540,11 @@ void HDRDisplay::DrawSettings()
 	if (isHDREnabled) {
 		ImGui::Spacing();
 
-		uint oldPaperWhite;
 		uint currentPaperWhite;
-		uint oldPeakNits;
 		uint currentPeakNits;
 		{
 			std::lock_guard<std::mutex> lock(settingsMutex);
-			oldPaperWhite = settings.hdrPaperWhite;
 			currentPaperWhite = settings.hdrPaperWhite;
-			oldPeakNits = settings.hdrPeakNits;
 			currentPeakNits = settings.hdrPeakNits;
 		}
 
@@ -1038,10 +1031,8 @@ HDRDisplay::HDRDataCB HDRDisplay::BuildHDRData() const
 	float effectivePeakNits = static_cast<float>(applyAutoHDR ? std::min(settings.hdrPeakNits, kAutoHDRMaxNits) : settings.hdrPeakNits);
 
 	HDRDataCB data{};
-	data.enableHDR = IsHDREnabledForFrame() ? 1.f : 0.f;
 	data.paperWhite = static_cast<float>(settings.hdrPaperWhite);
 	data.peakNits = effectivePeakNits;
-	data.pad0 = 0.0f;
 	data.uiBrightness = settings.hdrUIBrightness;
 	data.isSceneLinear = isSceneLinear ? 1.f : 0.f;
 	data.isMainOrLoadingMenu = isMainOrLoadingMenu ? 1.f : 0.f;
