@@ -152,12 +152,6 @@ namespace RenderGraph::Engine::ImageSpace
 			}
 		}
 
-		/** @brief HDR Display's scene texture in a registration with HDR on, else kFRAMEBUFFER. */
-		std::int32_t FinalName()
-		{
-			return Chain().hdr ? kHdrSceneOutput : static_cast<std::int32_t>(RE::RENDER_TARGET::kFRAMEBUFFER);
-		}
-
 		/** @brief The engine target the adapted luminance of a_parity replaces for a_levels luminance levels, or -1 for none. */
 		std::int32_t AdaptTargetOf(std::uint32_t a_levels, std::uint32_t a_parity)
 		{
@@ -369,7 +363,7 @@ namespace RenderGraph::Engine::ImageSpace
 		{
 		public:
 			ChainStepList(const ChainSteps& a_chain, const ChainKey& a_key) :
-				chain(a_chain), key(a_key), kFinal(a_chain.final) {}
+				chain(a_chain), key(a_key), kFinal(a_key.Final()) {}
 
 			/** @brief The compute SAO, which Main::Draw runs before the chain. Part 0. */
 			void AddSaoCs()
@@ -489,7 +483,7 @@ namespace RenderGraph::Engine::ImageSpace
 					d.samplers[0] = kLinear;
 					Add(1, ChainGroup::kHdr, WorldScope::Hdr, E::ISHDRDownSample4, 0, std::move(d));
 				}
-				const auto levels = chain.levels;
+				const auto levels = key.levels;
 				AddHdrSteps({}, levels, { .adapted = { Owned(chain.adapt[0]), Owned(chain.adapt[1]) }, .bloomSwap = Owned(chain.bloomSwap), .bloom = Owned(chain.bloom) },
 					[&](const HdrStep& a_step, StepDesc a_desc) { Add(1, a_step.group, a_step.key.scope, a_step.key.effect, a_step.key.variant, std::move(a_desc)); });
 			}
@@ -806,24 +800,15 @@ namespace RenderGraph::Engine::ImageSpace
 			const auto& targets = globals::game::renderer->GetRuntimeData().renderTargets;
 			if (!targets[RE::RENDER_TARGET::kMAIN].texture)
 				return false;
-			// The post chain's size is the display pair's, in the revision this build is for: the imports keep the adopted one until then.
-			const auto display = ProgramInputs()->Get(Frame::Vars::DisplaySize());
-			chain.width = display.width;
-			chain.height = display.height;
-			// The key's, not the adopted value: the scene texture is one texel in a revision without HDR, so both have to switch in the same one.
-			chain.hdr = a_key.hdr;
-			chain.final = FinalName();
-			std::tie(chain.finalWidth, chain.finalHeight) = StepOutputExtent(StepTexture::Engine(chain.final), ImportOf(ImportOfName(chain.final)));
-			chain.levels = a_key.levels;
 			a_build.levels = a_key.levels;
 			using T = RE::RENDER_TARGET;
-			if (AdaptTargetOf(chain.levels, 1) < 0) {
+			if (AdaptTargetOf(a_key.levels, 1) < 0) {
 				// The kept pair is one texel then, and no step could write it.
-				logger::error("[ORG] ImageSpace: the luminance chain has {} levels, which the adapted pair cannot follow; the post chain has no CS passes", chain.levels);
+				logger::error("[ORG] ImageSpace: the luminance chain has {} levels, which the adapted pair cannot follow; the post chain has no CS passes", a_key.levels);
 				return false;
 			}
 			for (std::uint32_t parity = 0; parity < 2; ++parity)
-				KeptExtentLike(chain.adapt[parity], AdaptTargetOf(chain.levels, parity));
+				KeptExtentLike(chain.adapt[parity], AdaptTargetOf(a_key.levels, parity));
 			KeptExtentLike(chain.bloom, T::kHDR_BLOOM);
 			for (auto& history : chain.taaHistory)
 				KeptExtentLike(history, T::kTEMPORAL_AA_ACCUMULATION_1);
@@ -847,9 +832,9 @@ namespace RenderGraph::Engine::ImageSpace
 			MakeTransient(chain.fullBlurDown, T::kHDR_BLURSWAP, "ImageSpace::FullBlurDown");
 			MakeTransient(chain.fullBlurSwap, T::kHDR_DOWNSAMPLE0, "ImageSpace::FullBlurSwap");
 			MakeTransientLike(chain.hdrScratch, kDisplayMain, "ImageSpace::HdrScratch");
-			MakeTransientLike(chain.ldrScratch, chain.final, "ImageSpace::LdrScratch");
-			chain.posted.width = chain.width;
-			chain.posted.height = chain.height;
+			MakeTransientLike(chain.ldrScratch, a_key.Final(), "ImageSpace::LdrScratch");
+			chain.posted.width = a_key.display.width;
+			chain.posted.height = a_key.display.height;
 
 			// effects[9] to [15] draw ISBlurN with the HDR flag at +0x95, else ISNonHDRBlurN. None is a bright pass.
 			if (auto* manager = RE::ImageSpaceManager::GetSingleton())
@@ -914,8 +899,9 @@ namespace RenderGraph::Engine::ImageSpace
 			const auto program = source && target ? CaptureProgram(RtvFormatOf(T::kMENUBG, target)) : nullptr;
 			if (source && target && !program)
 				return;
-			// The session has no copy if the sizes differ.
-			if (!program || source.Width() != target.Width() || source.Height() != target.Height()) {
+			// The build has no copy if the sizes differ in its revision. The imports still have the adopted one's, where HDR Display's scene texture
+			// is one texel until HDR is on.
+			if (!program || StepOutputExtent(StepTexture::Engine(a_final), source) != StepOutputExtent(StepTexture::Engine(T::kMENUBG), target)) {
 				logger::error(
 					"[ORG] ImageSpace: the final target and kMENUBG differ in size, or the copy's program could not be built; a frozen "
 					"world's capture frame has no frozen background");
@@ -942,7 +928,7 @@ namespace RenderGraph::Engine::ImageSpace
 			auto& part = build.part;
 			client.batch.clear();
 			part.rowBase = a_rowBase;
-			const std::int32_t kFinal = chain.final;
+			const std::int32_t kFinal = a_build.key.Final();
 			const auto image = [&](bool a_ldr) { return ImportOf(ImportOfName(a_ldr ? kFinal : kDisplayMain)); };
 			std::vector<std::uint32_t> finals;
 			for (const auto& step : a_steps) {
@@ -1034,10 +1020,11 @@ namespace RenderGraph::Engine::ImageSpace
 			std::uint32_t rowBase = 0;
 			for (std::uint8_t p = 0; p < 3; ++p)
 				RegisterChainPart(a_build, p, list.steps, rowBase);
+			const auto [finalWidth, finalHeight] = StepOutputExtent(StepTexture::Engine(a_build.key.Final()), ImportOf(ImportOfName(a_build.key.Final())));
 			logger::info(
 				"[ORG] ImageSpace: the post chain is CS passes: {} composite, {} pre-tonemap and {} post-tonemap passes ({} luminance levels), for {}x{} "
 				"into {}x{} (render-size viewports latched per draw), built for the revision starting now",
-				table->parts[0].count, table->parts[1].count, table->parts[2].count, chain.levels, chain.width, chain.height, chain.finalWidth, chain.finalHeight);
+				table->parts[0].count, table->parts[1].count, table->parts[2].count, a_build.key.levels, a_build.key.display.width, a_build.key.display.height, finalWidth, finalHeight);
 		}
 
 		/**

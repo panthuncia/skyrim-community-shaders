@@ -19,7 +19,7 @@
 namespace FrameGen::PresentationRevision
 {
 	/**
-	 * @brief Render thread. A replacement with a_config's method, vsync and tearing. The colour space stays the one HDR Display
+	 * @brief Render thread. A replacement with a_config's method and vsync. The colour space stays the one HDR Display
 	 * wrote. Every call is a new request, so it replaces the swap chain even with unchanged settings.
 	 * @return The request's number, for Has.
 	 */

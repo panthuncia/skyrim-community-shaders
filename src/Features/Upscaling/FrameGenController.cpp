@@ -62,7 +62,7 @@ namespace FrameGen
 		const auto& upscaling = globals::features::upscaling;
 		// A presentation layer's swap chain has the vsync baked in, so DLSS-G's own vsync limit (SL-VSYNC-011) applies here.
 		const bool dlssgNoVsync = a_method == Method::kDLSSG && !Streamline::GetSingleton()->IsDLSSGVsyncSupported();
-		return { .method = a_method, .hdr = IsHDRActive(), .vsync = upscaling.settings.vsync && !dlssgNoVsync, .tearing = upscaling.GetPresentModePreference() != 0 };
+		return { .method = a_method, .hdr = IsHDRActive(), .vsync = upscaling.settings.vsync && !dlssgNoVsync };
 	}
 
 	void Controller::RequestPresentation(Method a_method, const char* a_reason)
@@ -101,7 +101,6 @@ namespace FrameGen
 		j["dlssgOn"] = dlssgModeOn;
 		j["fsrDelivery"] = fsrDelivered == FSRDeliveryState::kDelivered ? "delivered" : fsrDelivered == FSRDeliveryState::kTornDown ? "torn down" :
 		                                                                                                                              "never";
-		j["fsrVsyncRebakePending"] = fsrVsyncRebakePending;
 		j["surface"] = { { "ready", surface.ready }, { "hdr10", surface.hdr10 }, { "format", static_cast<std::uint32_t>(surface.format) }, { "serial", surface.serial } };
 		j["presentation"] = { { "requested", presenter.RequestedSerial() }, { "adopted", presenter.AdoptedSerial() }, { "pending", PresentationRevision::Pending() },
 			{ "wanted", std::format("{}", Presentation(DesiredMethod())) } };
@@ -126,7 +125,7 @@ namespace FrameGen
 			return;
 		StepLoadState(target);
 		StepFSRDelivery(target);
-		StepDLSSGVsync(target);
+		StepLayerVsync(target);
 	}
 
 	void Controller::RequestStartupPresentation()
@@ -156,21 +155,20 @@ namespace FrameGen
 		fsrDelivered = FSRDeliveryState::kDelivered;
 		fsrDebugSigDelivered = FSRDebugSignature(s);
 		fsrHDRDelivered = hdr;
-		fsrWrapVsync = s.vsync;
 		RequestPresentation(target, "FSR-FG wrap at startup");
 		phase = Phase::kTransitioning;
 	}
 
-	void Controller::StepDLSSGVsync(Method a_target)
+	void Controller::StepLayerVsync(Method a_target)
 	{
 		// A presentation layer that keeps the vsync its swap chain was made with makes a change a replacement.
-		if (a_target != Method::kDLSSG || phase != Phase::kIdle || owner != Method::kDLSSG || !Streamline::GetSingleton()->IsDLSSGLoaded())
+		if (a_target == Method::kNone || phase != Phase::kIdle || owner != a_target)
 			return;
 		const auto layerVsync = ActivePresenter().LayerVsync();
 		if (PresentationRevision::Pending() || !layerVsync)
 			return;
-		if (Presentation(Method::kDLSSG).vsync != *layerVsync)
-			RequestPresentation(Method::kDLSSG, "DLSS-G vsync change");
+		if (Presentation(a_target).vsync != *layerVsync)
+			RequestPresentation(a_target, "vsync change");
 	}
 
 	void Controller::StepPhaseCompletion()
@@ -186,7 +184,7 @@ namespace FrameGen
 
 		if (sl->IsDLSSGLoaded()) {
 			const auto dims = CurrentDims();
-			if (!sl->SetDLSSGMode(false, dims.displayWidth, dims.displayHeight)) {
+			if (!sl->SetDLSSGMode(false, dims.renderWidth, dims.renderHeight, dims.displayWidth, dims.displayHeight)) {
 				if (++phaseCompletionRetries <= 120)
 					return;
 				logger::error("[FrameGen] SetDLSSGMode(false) failed {} times; forcing phase completion",
@@ -215,7 +213,6 @@ namespace FrameGen
 		}
 		if (!sl->IsFSRFGLoaded() && (fsrDelivered == FSRDeliveryState::kDelivered || owner == Method::kFSR)) {
 			fsrDelivered = FSRDeliveryState::kTornDown;
-			fsrVsyncRebakePending = false;
 			if (owner == Method::kFSR)
 				owner = Method::kNone;
 			logger::warn("[FrameGen] FSR-FG was unloaded before mode teardown - reconciled local state");
@@ -224,7 +221,7 @@ namespace FrameGen
 		// Streamline requires DLSS-G to be disabled before teardown.
 		if (dlssgModeOn && a_target != Method::kDLSSG) {
 			const auto dims = CurrentDims();
-			if (!sl->SetDLSSGMode(false, dims.displayWidth, dims.displayHeight))
+			if (!sl->SetDLSSGMode(false, dims.renderWidth, dims.renderHeight, dims.displayWidth, dims.displayHeight))
 				return false;
 			dlssgModeOn = false;
 			logger::info("[FrameGen] DLSS-G interpolation off (leaving DLSS-G)");
@@ -236,7 +233,6 @@ namespace FrameGen
 					s.fgDebugView, s.fgDebugTearLines, s.fgDebugPacingLines, s.fgShowOnlyGenerated))
 				return false;
 			fsrDelivered = FSRDeliveryState::kTornDown;
-			fsrVsyncRebakePending = false;
 			if (owner == Method::kFSR)
 				owner = Method::kNone;
 			logger::info("[FrameGen] FSR-FG unwrapped (leaving FSR-FG)");
@@ -257,7 +253,7 @@ namespace FrameGen
 		if (sl->IsDLSSGLoaded() == wantDLSSG && sl->IsFSRFGLoaded() == wantFSRFG) {
 			if (wantDLSSG && owner != Method::kDLSSG) {
 				const auto dims = CurrentDims();
-				if (!sl->SetDLSSGMode(false, dims.displayWidth, dims.displayHeight))
+				if (!sl->SetDLSSGMode(false, dims.renderWidth, dims.renderHeight, dims.displayWidth, dims.displayHeight))
 					return;
 				owner = Method::kDLSSG;
 				logger::info("[FrameGen] DLSS-G already loaded - registered + adopted as present owner");
@@ -291,19 +287,6 @@ namespace FrameGen
 		if (!wantFSR || phase != Phase::kIdle || !sl->IsFSRFGLoaded())
 			return;
 
-		// Present the new interval once before recreating the FFX-wrapped swapchain.
-		if (fsrDelivered == FSRDeliveryState::kDelivered && upscaling.settings.vsync != fsrWrapVsync) {
-			if (!fsrVsyncRebakePending) {
-				fsrVsyncRebakePending = true;
-			} else {
-				fsrVsyncRebakePending = false;
-				fsrWrapVsync = upscaling.settings.vsync;
-				RequestPresentation(a_target, "FSR-FG vsync change");
-			}
-		} else {
-			fsrVsyncRebakePending = false;
-		}
-
 		const uint32_t debugSig = FSRDebugSignature(upscaling.settings);
 		const bool hdr = IsHDRActive();
 		if (fsrDelivered == FSRDeliveryState::kDelivered && debugSig == fsrDebugSigDelivered && hdr == fsrHDRDelivered)
@@ -320,7 +303,6 @@ namespace FrameGen
 			fsrDebugSigDelivered = debugSig;
 			fsrHDRDelivered = hdr;
 			owner = Method::kFSR;
-			fsrWrapVsync = s.vsync;
 			logger::info("[FrameGen] FSR-FG enable delivered - present owner: {}", Name(owner));
 
 			// FFX installs its interpolation swapchain during vkCreateSwapchainKHR.
@@ -345,7 +327,8 @@ namespace FrameGen
 	void Controller::EngageDLSSG()
 	{
 		auto* sl = Streamline::GetSingleton();
-		if (phase != Phase::kIdle || !sl->IsDLSSGLoaded())
+		// The mode went off for a resize of the swap chain, and stays off until it is done.
+		if (phase != Phase::kIdle || !sl->IsDLSSGLoaded() || ActivePresenter().Surface().resizing)
 			return;
 
 		auto& upscaling = globals::features::upscaling;
@@ -359,7 +342,7 @@ namespace FrameGen
 		const uint32_t numFramesToGenerate = upscaling.GetFixedDLSSGMultiplier() - 1u;
 		const float dynTargetFps = dynamic ? static_cast<float>(upscaling.GetTargetFrameRate()) : 0.0f;
 
-		if (sl->SetDLSSGMode(true, dims.displayWidth, dims.displayHeight,
+		if (sl->SetDLSSGMode(true, dims.renderWidth, dims.renderHeight, dims.displayWidth, dims.displayHeight,
 				numFramesToGenerate, useAuto, useDynamic, dynTargetFps))
 			dlssgModeOn = true;
 	}

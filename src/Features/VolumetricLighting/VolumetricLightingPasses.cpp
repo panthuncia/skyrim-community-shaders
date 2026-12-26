@@ -23,6 +23,7 @@
 #include "Features/VolumetricLighting.h"
 #include "Globals.h"
 #include "RenderGraph/AnchorPasses.h"
+#include "RenderGraph/CommonDefines.h"
 #include "RenderGraph/ComputeProgram.h"
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/Frame/Declare.h"
@@ -240,20 +241,6 @@ namespace
 	// TG_DIM and WINDOW of ISVolumetricLightingBlurHCS/VCS.
 	constexpr std::uint32_t kBlurGroup = 256;
 	constexpr std::uint32_t kBlurWindow = static_cast<std::uint32_t>(VolumetricLighting::BlurWindow);
-
-	/** @brief As ShaderCache's GetImagespaceShaderDefines gives an engine ImageSpace shader. */
-	std::vector<std::pair<std::string, std::string>> FeatureDefines()
-	{
-		std::vector<std::pair<std::string, std::string>> defines;
-		for (auto* feature : Feature::GetFeatureList()) {
-			if (!feature->loaded || !feature->HasShaderDefine(RE::BSShader::Type::ImageSpace))
-				continue;
-			defines.emplace_back(std::string(feature->GetShaderDefineName()), "");
-			for (const auto& [name, value] : feature->GetShaderDefineOptions())
-				defines.emplace_back(std::string(name), std::string(value));
-		}
-		return defines;
-	}
 
 	// ---- State ----
 
@@ -1029,16 +1016,18 @@ void VolumetricLightingPasses::Setup()
 		// With the feature off the engine's shaders get no feature define.
 		fixed->vanilla = !FeatureOn();
 		fixed->windows = !fixed->vanilla && globals::features::interiorSun.HasShaderDefine(RE::BSShader::Type::ImageSpace) && globals::features::interiorSun.loaded;
-		auto defines = fixed->vanilla ? std::vector<std::pair<std::string, std::string>>{} : FeatureDefines();
+		std::vector<std::pair<std::wstring, std::wstring>> defines;
+		if (!fixed->vanilla)
+			defines.emplace_back(RenderGraph::CommonDefines::kImageSpaceFeatures, L"");
 		auto computeDefines = defines;
-		computeDefines.emplace_back("CSHADER", "");
+		computeDefines.emplace_back(L"CSHADER", L"");
 		const auto compute = [&](const char* a_source, std::uint32_t a_words) {
 			return RenderGraph::Programs::Queue("VolumetricLighting",
-				ComputeProgram::Desc{ .source = a_source, .constantWords = a_words, .defines = AnchorPasses::Defines(computeDefines) });
+				ComputeProgram::Desc{ .source = a_source, .constantWords = a_words, .defines = computeDefines });
 		};
 		fixed->noise = compute("ISPerlinNoiseCS.hlsl", ShaderBindings::Words<NoiseBlock>());
 		fixed->generate = compute("ISVolumetricLightingAccumulateCS.hlsl", fixed->windows ? ShaderBindings::Words<WindowGenerateBlock>() : ShaderBindings::Words<GenerateBlock>());
-		computeDefines.emplace_back("WINDOW", std::to_string(VolumetricLighting::BlurWindow));
+		computeDefines.emplace_back(L"WINDOW", std::to_wstring(VolumetricLighting::BlurWindow));
 		fixed->blurH = compute("ISVolumetricLightingBlurHCS.hlsl", ShaderBindings::Words<BlurBlock>());
 		fixed->blurV = compute("ISVolumetricLightingBlurVCS.hlsl", ShaderBindings::Words<BlurBlock>());
 		RasterProgram::Desc apply{};
@@ -1046,7 +1035,7 @@ void VolumetricLightingPasses::Setup()
 		// An FXC-era source.
 		apply.languageVersion = L"2018";
 		apply.constantWords = ShaderBindings::Words<ApplyBlock>();
-		apply.defines = AnchorPasses::Defines(defines);
+		apply.defines = defines;
 		apply.targets = { { .format = fixed->outputFormat } };
 		fixed->apply = RenderGraph::Programs::Queue("VolumetricLighting", std::move(apply));
 

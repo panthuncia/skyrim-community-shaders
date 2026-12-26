@@ -27,6 +27,7 @@ namespace FrameGen
 		bool hdr10 = false;
 		uint64_t serial = 0;
 		bool ready = false;
+		bool resizing = false;  // the game resized, and the swap chain has not followed yet
 	};
 
 	/** @brief How a presenter makes a frame revision's presentation change (FrameGen::PresentationRevision). */

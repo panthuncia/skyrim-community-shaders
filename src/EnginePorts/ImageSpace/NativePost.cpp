@@ -47,6 +47,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <initializer_list>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -1058,16 +1059,23 @@ namespace RenderGraph::Engine::ImageSpace
 			}
 			a_in.dofDynamic = EffectAt(3) && Field<bool>(EffectAt(3), 0x88);
 			a_in.radialDynamic = EffectAt(5) && Field<bool>(EffectAt(5), 0x88);
+			// Not EffectOf: this is the game thread, and the render thread fills its table.
+			const auto effectAmong = [](std::initializer_list<Effects::ImageSpaceEffectEnum> a_effects, const RE::ImageSpaceEffect* a_drawn) {
+				for (const auto effect : a_effects)
+					if (ManagerShader(effect) == a_drawn)
+						return EffectIndexOf(effect);
+				return -1;
+			};
 			// The radial blur draws the one shader its Setup picked by quality (AE 107750): its list's first entry.
 			a_in.radialEffect = -1;
 			if (const auto radial = EffectAt(5))
 				if (const auto* list = Field<RE::ImageSpaceEffect* const*>(radial, 0x18); list && list[0])
-					a_in.radialEffect = EffectOf(static_cast<const RE::BSImagespaceShader*>(list[0]));
+					a_in.radialEffect = effectAmong({ Effects::ISRadialBlur, Effects::ISRadialBlurMedium, Effects::ISRadialBlurHigh }, list[0]);
 			// The world map (slot 0) draws the one shader its Setup picked (AE 0x1414fdb70: with or without the sky blur).
 			a_in.worldMapEffect = -1;
 			if (const auto map = EffectAt(0)) {
 				if (const auto* list = Field<RE::ImageSpaceEffect* const*>(map, 0x18); list && list[0])
-					a_in.worldMapEffect = EffectOf(static_cast<const RE::BSImagespaceShader*>(list[0]));
+					a_in.worldMapEffect = effectAmong({ Effects::ISWorldMap, Effects::ISWorldMapNoSkyBlur }, list[0]);
 				a_in.worldMapDynamic = Field<bool>(map, 0x88);
 			}
 			std::memcpy(a_in.worldMapDof.data(), g.worldMapDof, sizeof(a_in.worldMapDof));
@@ -1110,6 +1118,10 @@ namespace RenderGraph::Engine::ImageSpace
 			static_cast<GameInputs&>(f) = block->inputs;
 			if (!f.read)
 				return;
+			// The engine can make these late, and their passes need a build with them: EffectOf raises the shape at the first sight.
+			for (const auto effect : { f.radialEffect, f.worldMapEffect })
+				if (effect >= 0)
+					(void)EffectOf(ShaderOf(static_cast<std::size_t>(effect)));
 			r.state = EngineState();
 			// The resets come from the snapshot's count (RunHdr), not the engine's flag.
 			r.state.resetPending = false;

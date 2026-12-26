@@ -497,6 +497,14 @@ namespace RenderGraph::Engine::Scaleform::Translation
 			return StageArray(Current().indexArray, a_state.indexData, a_state.indexCount, IndexSize(a_state.indexFormat));
 		}
 
+		/** @brief Appends a command to the segment. */
+		void PushCommand(const Command& a_command)
+		{
+			Current().display.commands.push_back(a_command);
+			if (UiTrace::On())
+				UiTrace::Draw(a_command);
+		}
+
 		/** @brief Appends a draw's 192-byte record and its command. */
 		void Emit(Command& a_command, const DrawRecord& a_record)
 		{
@@ -506,9 +514,7 @@ namespace RenderGraph::Engine::Scaleform::Translation
 			a_command.state.stencil = capture.stencil;
 			a_command.stencilRef = capture.stencilRef;
 			a_command.record = capture.display.Append(&a_record, sizeof(a_record), 16);
-			capture.display.commands.push_back(a_command);
-			if (UiTrace::On())
-				UiTrace::Draw(a_command);
+			PushCommand(a_command);
 		}
 
 		/** @brief BeginDisplay's viewport clipped to the buffer, and the matrix mapping it to clip space, times the user matrix. */
@@ -775,7 +781,7 @@ namespace RenderGraph::Engine::Scaleform::Translation
 			command.samplers[0] = command.samplers[1] = 3;  // clamp, linear
 			command.record = capture.display.Append(&record, sizeof(record), 16);
 			command.vertexCount = 6;
-			capture.display.commands.push_back(command);
+			PushCommand(command);
 		}
 	}
 
@@ -1097,7 +1103,7 @@ namespace RenderGraph::Engine::Scaleform::Translation
 		command.samplers[0] = command.samplers[1] = 3;  // clamp, linear
 		command.record = capture.display.Append(&record, sizeof(record), 16);
 		command.vertexCount = 6;
-		capture.display.commands.push_back(command);
+		PushCommand(command);
 	}
 
 	namespace
@@ -1226,7 +1232,7 @@ namespace RenderGraph::Engine::Scaleform::Translation
 			command.samplers[0] = command.samplers[1] = 3;  // clamp, linear
 			command.record = capture.display.Append(&record, sizeof(record), 16);
 			command.vertexCount = 6;
-			capture.display.commands.push_back(command);
+			PushCommand(command);
 		}
 
 		/**
@@ -1495,7 +1501,9 @@ namespace RenderGraph::Engine::Scaleform::Translation
 		capture.inMask = true;
 		switch (a_mode) {
 		case 0:
-			capture.display.commands.push_back({ .kind = Command::Kind::ClearStencil });
+			if (capture.display.scratch != -1)
+				NoteLeftOut("a mask inside a render target of GFx's (what it clips is drawn whole)");
+			PushCommand({ .kind = Command::Kind::ClearStencil });
 			capture.stencil = Stencil::Clear;
 			capture.stencilRef = 1;
 			capture.maskLevel = 1;

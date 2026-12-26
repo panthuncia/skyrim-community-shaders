@@ -73,9 +73,7 @@ void Upscaling::PrepareFrameGeneration(ID3D11Resource* a_hudlessColor)
 			const auto displaySize = Util::DisplaySize();
 			const auto renderSize = Util::RenderSize();
 			auto& depth = renderer->GetDepthStencilData().depthStencils[RE::RENDER_TARGETS_DEPTHSTENCIL::kMAIN];
-			auto& depthCopy = renderer->GetDepthStencilData().depthStencils[RE::RENDER_TARGETS_DEPTHSTENCIL::kMAIN_COPY];
-			const bool depthIsCopy = IsUpscalingActive() && depthCopy.texture;
-			ID3D11Resource* fgDepth = Unwrap(depthIsCopy ? depthCopy.texture : depth.texture);
+			ID3D11Resource* fgDepth = Unwrap(depth.texture);
 
 			static uint32_t s_lastTagFrame = UINT32_MAX;
 			const uint32_t tagFrame = globals::state->frameCount;
@@ -84,7 +82,7 @@ void Upscaling::PrepareFrameGeneration(ID3D11Resource* a_hudlessColor)
 				Streamline::GetSingleton()->TagDLSSGResources(
 					fgDepth, motionTexture, a_hudlessColor,
 					(uint32_t)renderSize.x, (uint32_t)renderSize.y,
-					(uint32_t)displaySize.x, (uint32_t)displaySize.y, jitter.x, jitter.y, depthIsCopy);
+					(uint32_t)displaySize.x, (uint32_t)displaySize.y, jitter.x, jitter.y);
 			}
 		}
 	} else if (fgMethod == FrameGenMethod::kFSR && !gameplay) {
@@ -93,14 +91,12 @@ void Upscaling::PrepareFrameGeneration(ID3D11Resource* a_hudlessColor)
 		const auto displaySize = Util::DisplaySize();
 		const auto renderSize = Util::RenderSize();
 		auto& depth = renderer->GetDepthStencilData().depthStencils[RE::RENDER_TARGETS_DEPTHSTENCIL::kMAIN];
-		auto& depthCopy = renderer->GetDepthStencilData().depthStencils[RE::RENDER_TARGETS_DEPTHSTENCIL::kMAIN_COPY];
-		const bool depthIsCopy = IsUpscalingActive() && depthCopy.texture;
-		ID3D11Resource* fgDepth = Unwrap(depthIsCopy ? depthCopy.texture : depth.texture);
+		ID3D11Resource* fgDepth = Unwrap(depth.texture);
 		(void)Streamline::GetSingleton()->EvaluateFSRFrameGen(
 			fgDepth, motionTexture, a_hudlessColor,
 			(uint32_t)renderSize.x, (uint32_t)renderSize.y,
 			(uint32_t)displaySize.x, (uint32_t)displaySize.y,
-			jitter.x, jitter.y, depthIsCopy);
+			jitter.x, jitter.y);
 		Streamline::GetSingleton()->CaptureFSRFrameGenState();
 	}
 }

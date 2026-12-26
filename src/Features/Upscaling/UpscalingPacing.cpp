@@ -117,23 +117,6 @@ int Upscaling::ResolveFrameRateDivisor(int a_saved, int a_refresh)
 	return best;
 }
 
-uint32_t Upscaling::GetPresentModePreference() const
-{
-	// Match the Streamline sample, which is NVIDIA's reference for DLSS-G presentation on Vulkan.
-	// donut's DeviceManager_VK.cpp builds its swapchain with
-	//
-	//     .setPresentMode(vsyncEnabled ? vk::PresentModeKHR::eFifo : vk::PresentModeKHR::eImmediate)
-	//
-	// and nothing in the sample varies that by frame-generation method or frame cap. MAILBOX is
-	// never used. So the mode follows the sync interval and nothing else: 0 (tear-free) with vsync
-	// on gives FIFO, 1 (tearing) with vsync off gives IMMEDIATE.
-	//
-	// PresentMon rates MAILBOX far better for DLSS-G, but it cannot see through software flip
-	// metering, which submits the frame pair together and spaces the flips below the level
-	// PresentMon observes.
-	return settings.vsync ? 0u : 1u;
-}
-
 double Upscaling::GetTargetFrameRate() const
 {
 	if (!loaded)
@@ -188,6 +171,17 @@ uint32_t Upscaling::GetFixedDLSSGMultiplier() const
 	return multiplier;
 }
 
+uint32_t Upscaling::GetFrameGenerationFactor() const
+{
+	if (!IsFrameGenerationActive() || !presentHasInputs.load(std::memory_order_acquire))
+		return 1;
+	if (GetFrameGenMethod() != FrameGenMethod::kDLSSG)
+		return 2;
+	// Only DLSS-G knows the count it picks in its dynamic mode. That count is of the frames since the last query, so it is not used for
+	// a fixed multiplier: it can change from query to query, and the limit would jump with it.
+	return settings.dlssgDynamic ? std::max(1u, Streamline::GetSingleton()->GetFrameGenerationMultiplier()) : GetFixedDLSSGMultiplier();
+}
+
 double Upscaling::GetRenderedFrameRateLimit() const
 {
 	const double targetFps = GetTargetFrameRate();
@@ -196,14 +190,9 @@ double Upscaling::GetRenderedFrameRateLimit() const
 
 	switch (GetFrameGenMethod()) {
 	case FrameGenMethod::kFSR:
-		{
-			// FFX's replacement swapchain owns the present loop, so the limiter sees rendered frames
-			// only: the target is divided by what FFX presents per rendered frame. That is not always 2:
-			// where the render pass supplies no interpolation inputs (the main menu, load screens) FFX
-			// presents one frame per rendered frame and passes them through.
-			const uint32_t presented = Streamline::GetSingleton()->GetFrameGenerationMultiplier();
-			return static_cast<double>(targetFps) / static_cast<double>(std::max(1u, presented));
-		}
+		// FFX's replacement swapchain owns the present loop, so the limiter sees rendered frames
+		// only: the target is divided by what FFX presents per rendered frame.
+		return static_cast<double>(targetFps) / static_cast<double>(GetFrameGenerationFactor());
 	case FrameGenMethod::kDLSSG:
 		// sl.dlss_g emits its generated frame from inside the present that Reflex's frame limit
 		// throttles, so the limit lands on the presented cadence. The limiter gets the output
@@ -224,18 +213,15 @@ HRESULT Upscaling::PresentWithFrameGeneration(IDXGISwapChain* a_swapChain, UINT 
 	if (GetFrameGenMethod() != FrameGenMethod::kDLSSG) {
 		// On frames where the render pass prepared no interpolation frame (the main menu, load screens, anywhere Main_UpdateJitter does
 		// not run) FFX passes the real frame through.
-		(void)streamline->EnsureFSRFGPresentState();
+		presentHasInputs.store(streamline->EnsureFSRFGPresentState(), std::memory_order_release);
 		return a_present(a_swapChain, a_syncInterval, a_flags);
 	}
 
 	// DLSS-G requires a valid or passthrough tag for every present -- but only once it actually owns
 	// the present. Between selecting it and sl.dlss_g being loaded (a swapchain recreate apart), the
-	// tag path legitimately has nothing to do, and treating that as a fault tore frame generation
+	// tag call does nothing and says so. Treating that as a fault tore frame generation
 	// down on every enable.
-	if (!streamline->IsDLSSGLoaded())
-		return a_present(a_swapChain, a_syncInterval, a_flags);
-
-	(void)streamline->EnsureDLSSGPresentTag();
+	presentHasInputs.store(streamline->EnsureDLSSGPresentTag(), std::memory_order_release);
 	return a_present(a_swapChain, a_syncInterval, a_flags);
 }
 

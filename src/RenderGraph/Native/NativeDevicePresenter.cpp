@@ -42,6 +42,7 @@ namespace FrameGen
 		// Ready while no replacement is in flight, so the frame's inputs match what it presents into. A revision asks for one at
 		// a frame's Begin and is adopted with its result.
 		surface.ready = state.serial == RequestedSerial();
+		surface.resizing = device->resizesDone.load(std::memory_order_acquire) != device->resizesAsked.load(std::memory_order_acquire);
 		return surface;
 	}
 

@@ -40,8 +40,7 @@ namespace RenderGraph::Engine::ImageSpace
 {
 	namespace
 	{
-		/** @brief Instances of each repeated water step a frame. More in one frame is a mismatch. */
-		constexpr std::uint16_t kFlowInstances = 32;
+		constexpr std::uint16_t kFlowInstances = 32;            // the flow copies of a frame; more wait for the next
 		constexpr std::uint16_t kUnderwaterMaskInstances = 16;  // the water shapes the mask draws in a frame
 
 		/** @brief The water update's heightmap step in seconds (0x3ccccccd, set by ImageSpaceEffectWaterDisplacement's Render). */
@@ -275,6 +274,9 @@ namespace RenderGraph::Engine::ImageSpace
 				Frame::Driver::NoteStepLag(segment, client.id, what());
 				return true;
 			}
+			// A load can ask for more flow copies than a frame has passes for: the rest go to the next frames.
+			if (scope == WorldScope::FlowCopy)
+				return true;
 			start.outcome = StartOutcome::Dropped;
 			Frame::Driver::NoteTapError(Frame::Driver::TapError::NoPass, segment,
 				fmt::format("{} instance {} of the frame is past the pre-depth stage's {} instances; it draws nothing", kEffects[a_effect].effectName, instance, limit));
@@ -316,6 +318,12 @@ namespace RenderGraph::Engine::ImageSpace
 			::DCLF::GpuTextures::Binding binding;
 			if (const auto outcome = ::DCLF::GpuTextures::Get().ResolveBinding(view, kImageSpaceTag).Take(binding); !outcome.Ready()) {
 				client.batch.pop_back();
+				if (outcome.Waits()) {
+					// Its pass goes to the next copy, so textures still loading do not hold up the ones that are there.
+					--start.flows;
+					start.outcome = StartOutcome::Waits;
+					return true;
+				}
 				Frame::Driver::NoteTapError(Frame::Driver::TapError::NoPass, segment,
 					fmt::format("a flow copy's source texture has no heap index: {}", ::DCLF::GpuTextures::DescribeFailure(view, 0, outcome)));
 				return true;
