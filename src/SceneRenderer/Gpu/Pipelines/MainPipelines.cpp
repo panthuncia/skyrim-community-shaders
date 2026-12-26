@@ -1517,6 +1517,11 @@ namespace SceneRenderer
 		return a_catalog.setVersion && DrawPipelines::Get().impl->layout;
 	}
 
+	std::vector<std::uint32_t> ZGroupsOf(const PipelineCatalog& a_catalog)
+	{
+		return IndirectStateValid(a_catalog) ? static_cast<const DrawPipelines::Impl::SetVersion*>(a_catalog.setVersion.get())->zGroupOf : std::vector<std::uint32_t>{};
+	}
+
 	bool ZGroupPipelineReady(const PipelineCatalog& a_catalog, std::uint32_t a_setIndex)
 	{
 		if (!IndirectStateValid(a_catalog))

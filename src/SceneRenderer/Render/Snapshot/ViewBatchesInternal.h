@@ -349,7 +349,7 @@ namespace SceneRenderer::Draws::detail
 			rows(a_rows), sinkTarget(&a_sink), lanes(&a_scratch.lanes), forwardOnly(a_in.forwardOnly), tables(a_in.tables)
 		{
 			if (a_in.catalog)
-				zGroups = GetIndirectState(*a_in.catalog).zGroups;
+				zGroups = ZGroupsOf(*a_in.catalog);
 			// The view sets the CPU pipeline draws, by their own bits. A query set has none and is refused the CPU pipeline.
 			for (std::uint32_t v = 0; v < Api::kMaxViewSets; ++v)
 				if (const auto set = Api::ViewSetAt(v); Extensions::ViewInCpuPipeline(set)) {

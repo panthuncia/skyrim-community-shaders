@@ -657,6 +657,7 @@ namespace SceneRenderer
 		Stats stats;
 
 		friend struct IndirectState GetIndirectState(const PipelineCatalog&);
+		friend std::vector<std::uint32_t> ZGroupsOf(const PipelineCatalog&);
 		friend bool IndirectStateValid(const PipelineCatalog&);
 		friend bool ZGroupPipelineReady(const PipelineCatalog&, std::uint32_t);
 		friend struct ForwardPipelineAccess;  // CatalogFamilyPipelines

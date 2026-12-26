@@ -131,6 +131,8 @@ namespace SceneRenderer
 	 * version is always for them.
 	 */
 	IndirectState GetIndirectState(const PipelineCatalog& a_catalog);
+	/** @brief GetIndirectState's zGroups alone. */
+	std::vector<std::uint32_t> ZGroupsOf(const PipelineCatalog& a_catalog);
 	/** @brief Whether GetIndirectState would be valid, without building it. */
 	bool IndirectStateValid(const PipelineCatalog& a_catalog);
 	/** @brief Whether a set index's Z-prepass group has a depth pipeline, without building the state. */
