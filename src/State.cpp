@@ -46,7 +46,6 @@
 #include "GpuEventTimers.h"
 #include "I18n/I18n.h"
 #include "Menu.h"
-#include "Menu/ImGuiRenderer.h"
 #include "ORGDeferredClears.h"
 #include "ORGDeferredComposite.h"
 #include "PostProcessingMode.h"

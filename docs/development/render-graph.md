@@ -861,16 +861,13 @@ passes on ORG render passes.
 
 ## ImGui on the graph
 
-In graph mode, CS's ImGui frames are drawn by a render-graph pass instead of `imgui_impl_dx11`
-(OMS's `ORGModuleServices/ImGui/ImGuiBackend.h`, behind CS's adapter `src/RenderGraph/ImGuiBasicRHI.{h,cpp}`, chosen in
-`src/Menu/ImGuiRenderer.{h,cpp}`).
+CS's ImGui frames are drawn by a render-graph pass (OMS's `ORGModuleServices/ImGui/ImGuiBackend.h`, behind CS's adapter
+`src/RenderGraph/ImGuiBasicRHI.{h,cpp}`, run by `src/Menu/ImGuiRenderer.{h,cpp}`).
 
--   **When.** `imgui_impl_dx11` draws the first frames: the graph starts after the menu. Once the runtime is active with the
-    `Overlay` anchor's epoch (reserved in `Menu::Init`), the next `NewFrame` shuts the D3D11 backend down and installs the
-    graph's. ImGui then creates its textures again for it. If the graph fails or a frame cannot be drawn, the D3D11 backend is
-    installed again for the rest of the session.
--   **Target.** The render target bound when the overlay draws. That is the engine's framebuffer (`EngineTarget(kFRAMEBUFFER)`),
-    or HDR's UI texture, which is imported as `cs.imgui.target`. A new target refreshes the client.
+-   **When.** `Menu::Init` installs the backend. The first `NewFrame` with the render graph running declares its pipeline and its
+    client. A failure is fatal.
+-   **Target.** The interface's target (`Engine::UiTargets`): the engine's framebuffer, or HDR's UI texture. HDR's switch makes a
+    new registration, and no overlay is drawn until a revision adopts it.
 -   **Textures.** ImGui's own textures use 1.92's protocol (`RendererHasTextures`):
     - The font atlas pages are BasicRHI textures that the backend creates, updates by rectangle and destroys. The graph does
       not track them: the pass records their copies and barriers itself, and the shaders read them by descriptor index.

@@ -13,7 +13,6 @@
 #include "EnginePorts/Tripwire/TripwireHandles.h"
 #include "RenderGraph/Async/Lanes.h"
 #include "RenderGraph/FrameClock.h"
-#include "RenderGraph/ImGuiBasicRHI.h"
 #include "RenderGraph/Mode.h"
 #include "RenderGraph/ShaderBindings.h"
 #include "State.h"
@@ -2519,9 +2518,6 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
 		auto& ring = Ring();
 		std::lock_guard guard(ring.lock);
 		if (ring.newest < 0)
-			return;
-		// The D3D11 backend draws CS's first frames, before the graph's is installed, and cannot read the texture.
-		if (!ImGuiBasicRHI::Installed())
 			return;
 		auto& slot = ring.slots[ring.newest];
 		// The ImGui pass of the frame after the one beginning reads it at the latest (the overlay is drawn at its present).

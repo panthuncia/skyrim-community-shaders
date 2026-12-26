@@ -4,17 +4,12 @@
 #include "Menu/ImGuiRenderer.h"
 #include "Snapshot/EngineReads.h"
 
-#include "EnginePorts/Engine.h"
 #include "Globals.h"
 #include "Menu/IconLoader.h"
 #include "Menu/TextureViewer.h"
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/FrameAnchors.h"
 #include "RenderGraph/ImGuiBasicRHI.h"
-#include "Utils/Switches.h"
-
-#include <imgui_impl_dx11.h>
-#include <imgui_impl_win32.h>
 
 #include "EnginePorts/Textures/GpuTextures.h"
 #include "EnginePorts/Tripwire/ForeignDraws.h"
@@ -35,10 +30,6 @@ namespace ImGuiRenderer
 	{
 		struct State
 		{
-			ID3D11Device* device = nullptr;
-			ID3D11DeviceContext* context = nullptr;
-			bool dx11 = false;    // imgui_impl_dx11 is installed
-			bool org = false;     // ImGuiBasicRHI is installed
 			// The client follows the interface's target (Engine::UiTargets), declared on HdrEnabled.
 			RenderGraph::Frame::DeclaredClient declared;
 			// What the registration the adopted revision holds draws onto. Set by the adopted call.
@@ -69,7 +60,7 @@ namespace ImGuiRenderer
 		}
 
 		constexpr const char* kClientId = "cs.imgui";
-		/** @brief A draw's D3D11 view as a descriptor: an icon's ORG copy, else DXVK's image imported (DCLF::GpuTextures). */
+		/** @brief A draw's D3D11 view as a descriptor: an icon's ORG copy, else its image imported (DCLF::GpuTextures). */
 		ImGuiBasicRHI::Binding Resolve(std::uint64_t a_texture)
 		{
 			if (TextureViewer::IsOutput(a_texture))
@@ -77,7 +68,7 @@ namespace ImGuiRenderer
 			auto* view = reinterpret_cast<ID3D11ShaderResourceView*>(static_cast<std::uintptr_t>(a_texture));
 			if (!view)
 				return {};
-			// Native mode's overlay of other plugins: a texture of DXVK's side device, not one of the engine's.
+			// The overlay of other plugins: a texture of the side device, not one of the engine's.
 			if (ImGuiBasicRHI::Binding overlay; RenderGraph::Engine::Tripwire::ForeignDraws::ResolveNativeOverlay(a_texture, overlay.index, overlay.owner))
 				return overlay;
 			// An icon's ORG copy is one of the backend's exempt textures, read through its own views.
@@ -170,27 +161,12 @@ namespace ImGuiRenderer
 			return true;
 		}
 
-		/**
-		 * @brief imgui_impl_dx11 shut down while ImGui keeps running. Its shutdown destroys every platform window, the main
-		 * viewport's Win32 data included, so the Win32 backend is set up again on the same window.
-		 */
-		void ShutdownDX11()
+		/** @brief Declares the pipeline and the client for the session, keyed on the interface's target, which only HDR switches. */
+		void Declare(State& a_state)
 		{
-			auto* window = static_cast<HWND>(ImGui::GetMainViewport()->PlatformHandleRaw);
-			ImGui_ImplDX11_Shutdown();
-			ImGui_ImplWin32_Shutdown();
-			ImGui_ImplWin32_Init(window);
-		}
-
-		/** @brief The graph's backend installed in the D3D11 backend's place, once the graph runs with the Overlay anchor. */
-		void SwitchToGraph(State& a_state)
-		{
-			if (!RenderGraph::Engine::GraphMode() || !RenderGraphRuntime::Get().IsActive())
-				return;
 			auto* renderer = CS_ENGINE_READ(Renderer, Other, globals::game::renderer);
 			auto* framebufferRTV = renderer ? renderer->GetRuntimeData().renderTargets[RE::RENDER_TARGET::kFRAMEBUFFER].RTV : nullptr;
-			// The pipeline and the client are declared once for the session. Their keys are the interface's target, which only HDR
-			// switches. A revision starts once its target's pipeline is built. A failed build is fatal.
+			// A revision starts once its target's pipeline is built. A failed build is fatal.
 			namespace RF = ::RenderGraph::Frame;
 			if (framebufferRTV) {
 				ImGuiBasicRHI::DeclareProgram();
@@ -208,59 +184,37 @@ namespace ImGuiRenderer
 					});
 			}
 			if (!a_state.declared)
-				RenderGraph::Fatal("ImGui", "the render graph's ImGui backend could not start");
-			ShutdownDX11();
-			a_state.dx11 = false;
-			ImGuiBasicRHI::Init();
-			a_state.org = true;
+				RenderGraph::Fatal("ImGui", "the overlay's client could not be declared");
 		}
 	}
 
-	void Init(ID3D11Device* a_device, ID3D11DeviceContext* a_context)
+	void Init()
 	{
-		auto& state = Renderer();
-		state.device = a_device;
-		state.context = a_context;
-		ImGui_ImplDX11_Init(a_device, a_context);
-		state.dx11 = true;
+		ImGuiBasicRHI::Init();
 	}
 
 	void Shutdown()
 	{
 		auto& state = Renderer();
-		if (state.org) {
+		if (state.declared) {
 			state.declared = {};
 			FrameAnchors::Unregister(kClientId);
-			state.bindings.Clear();
-			ImGuiBasicRHI::Shutdown();
-			state.org = false;
 		}
-		if (state.dx11) {
-			ImGui_ImplDX11_Shutdown();
-			state.dx11 = false;
-		}
+		state.bindings.Clear();
+		ImGuiBasicRHI::Shutdown();
 	}
 
 	void NewFrame()
 	{
 		auto& state = Renderer();
-		if (RenderGraph::Engine::GraphMode() && !state.org)
-			SwitchToGraph(state);
-		if (state.dx11)
-			ImGui_ImplDX11_NewFrame();
+		if (!state.declared && RenderGraphRuntime::Get().IsActive())
+			Declare(state);
 	}
 
 	void RenderDrawData(ImDrawData* a_drawData)
 	{
 		auto& state = Renderer();
-		if (state.dx11) {
-			// The D3D11 backend draws into the targets it finds bound. In graph mode nothing the engine binds reaches D3D11.
-			if (RenderGraph::Engine::GraphMode())
-				RenderGraph::Fatal("ImGui", "the D3D11 backend drew in graph mode");
-			ImGui_ImplDX11_RenderDrawData(a_drawData);
-			return;
-		}
-		if (!state.org || !a_drawData || a_drawData->DisplaySize.x <= 0.0f || a_drawData->DisplaySize.y <= 0.0f)
+		if (!a_drawData || a_drawData->DisplaySize.x <= 0.0f || a_drawData->DisplaySize.y <= 0.0f)
 			return;
 		// HDR's switch is a new registration, switched in with a frame revision: until then the overlay is not drawn.
 		if (!HoldsFrameTarget(state))
@@ -270,18 +224,8 @@ namespace ImGuiRenderer
 		state.pending = nullptr;
 	}
 
-	void InvalidateDeviceObjects()
+	void InvalidateTextures()
 	{
-		auto& state = Renderer();
-		if (state.dx11)
-			ImGui_ImplDX11_InvalidateDeviceObjects();
-		else
-			ImGuiBasicRHI::InvalidateTextures();
-	}
-
-	bool CreateDeviceObjects()
-	{
-		auto& state = Renderer();
-		return state.dx11 ? ImGui_ImplDX11_CreateDeviceObjects() : true;
+		ImGuiBasicRHI::InvalidateTextures();
 	}
 }
