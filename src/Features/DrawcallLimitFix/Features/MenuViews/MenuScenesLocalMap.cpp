@@ -353,7 +353,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		a_out.vertex = a_out.pixel = descriptor;
 		globals::state->ModifyShaderLookup(*shader, a_out.vertex, a_out.pixel);
 		const auto rows = Port::Assemble(Port::EvaluateTechnique(descriptor, a_frame), Port::EvaluateMaterial(a_facts.material, a_frame), Port::EvaluateObject(object, descriptor, a_frame),
-			Port::EvaluateGeometry(object, descriptor, a_frame), Port::PassLights{});
+			Port::EvaluateGeometry(object, a_frame));
 		auto& c = a_out.constants;
 		PutRows(rows.vsTechnique, c.vsTechnique);
 		PutRows(rows.vsMaterial, c.vsMaterial);

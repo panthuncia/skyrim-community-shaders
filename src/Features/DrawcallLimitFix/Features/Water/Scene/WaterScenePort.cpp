@@ -159,7 +159,7 @@ namespace DCLF::Features::Water::WaterScene
 			}
 			const Port::PassShape shape{ .waterFlags = a_property.feature & kFeatureFlagsMask,
 				.vertexDescLow = a_leaf.geometry ? static_cast<std::uint32_t>(a_leaf.geometry->shapeVertexDesc) : 0u };
-			a_passes = Port::DeriveRenderPasses(shape, 0, 0, Port::kNeutralPassFrame);
+			a_passes = Port::DeriveRenderPasses(shape, 0, Port::kNeutralPassFrame);
 			c.waterFlags = shape.waterFlags;
 			c.surfaceDescriptor = a_passes.surfaceDescriptor;
 			c.stencilPass = a_passes.stencil.passEnum;

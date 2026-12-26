@@ -196,7 +196,7 @@ namespace DCLF::Features::Decals
 
 			if (order.decalsRebuild)
 				order.kept = WholeDecalOrder(a_context, order.memberDecals);
-			else if (!order.decalsChanged.empty())
+			else
 				RekeyChanged(order, a_context);
 			order.decalsChanged.clear();
 			order.decalsRebuild = false;

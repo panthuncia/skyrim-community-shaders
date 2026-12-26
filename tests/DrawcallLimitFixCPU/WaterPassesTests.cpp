@@ -32,10 +32,10 @@ namespace
 	void Check(const PassShape& a_shape)
 	{
 		const bool uv = (a_shape.vertexDescLow & 0xF00) != 0;
-		const auto classified = DeriveRenderPasses(a_shape, 0, 0, kNeutralPassFrame);
+		const auto classified = DeriveRenderPasses(a_shape, 0, kNeutralPassFrame);
 		for (std::uint32_t bits = 0; bits < (1u << kFrameInputs); ++bits) {
 			const PassFrame frame = FrameOf(bits);
-			const auto engine = DeriveRenderPasses(a_shape, 0, 0, frame);
+			const auto engine = DeriveRenderPasses(a_shape, 0, frame);
 			if (engine.none || engine.localMap) {
 				// No main water passes. Only the two inputs that say so may do this.
 				if (frame.waterEnabled && !frame.localMapPasses)

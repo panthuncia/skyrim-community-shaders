@@ -29,20 +29,14 @@ namespace DCLF::Features::Decals
 	 */
 	struct OrderKey
 	{
-		std::uint32_t list = 0;
 		bool ordered = false;
-		std::uint32_t position = 0;
 		std::vector<std::uint32_t> path;
 	};
 
 	inline bool Before(const OrderKey& a_a, const OrderKey& a_b)
 	{
-		if (a_a.list != a_b.list)
-			return a_a.list < a_b.list;
 		if (a_a.ordered != a_b.ordered)
 			return !a_a.ordered;
-		if (a_a.position != a_b.position)
-			return a_a.position < a_b.position;
 		return std::lexicographical_compare(a_a.path.begin(), a_a.path.end(), a_b.path.begin(), a_b.path.end());
 	}
 

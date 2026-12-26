@@ -33,7 +33,6 @@ namespace DCLF::Features::Water::Port
 		inline constexpr Engine::Offset kSsrIntensity{ { 391666 }, { 513715 } };        // float 0x141e103b0: SSRParams.x while SSR is on
 		inline constexpr Engine::Offset kSsrBlur{ { 391669 }, { 513717 } };             // float 0x141e103c8: SSRParams.y
 		inline constexpr Engine::Offset kSsrPerturbation{ { 391672 }, { 513719 } };     // float 0x141e103e0: SSRParams2.x
-		inline constexpr Engine::Offset kDefaultLightColor{ { 388604 }, { 512012 } };   // float[4] 0x141e06460: LightColor of a light that does not affect water
 		inline constexpr Engine::Offset kFlowmapSource{ { 414616 }, { 527694 } };       // NiPointer<NiSourceTexture>: SetupGeometry binds its view at t8
 		inline constexpr Engine::Offset kFlowmapSize{ { 414596 }, { 527644 } };         // std::int32_t 0x1431d0e10 (Unified Water's gFlowMapSize)
 		inline constexpr Engine::Offset kMeshFlowCellOffset{ { 415109 }, { 528164 } };  // float[2] 0x143233630 (Unified Water's gDisplacementMeshFlowCellOffset)
@@ -142,7 +141,6 @@ namespace DCLF::Features::Water::Port
 		bool hasFog = false;
 		std::array<float, 3> fogNearColor{}, fogFarColor{};  // the default colour without a fog property
 		float fogNear = 0.0f, fogFar = 0.0f, fogPower = 0.0f, fogClamp = 0.0f;
-		std::array<float, 4> defaultLightColor{};
 		// Flowmap globals as the engine holds them. Unified Water rewrites the first two per draw (unifiedWater below).
 		std::int32_t flowmapSize = 0;
 		std::array<float, 2> meshFlowCellOffset{};
@@ -164,7 +162,6 @@ namespace DCLF::Features::Water::Port
 			std::int32_t width = 0, height = 0, offsetX = 0, offsetY = 0;
 			bool operator==(const Flowmap&) const = default;
 		} unifiedWater;
-		bool physicalSkySampler = false;  // Physical Sky's ModifyWater replaces sampler s13
 		bool cubemapFixInterior = false;  // the cubemap fix's interior test: TES's interior cell or the player's cell
 		bool mapMenuOpen = false;         // the cubemap fix leaves the map menu alone
 		bool operator==(const FrameInputs&) const = default;
@@ -240,7 +237,6 @@ namespace DCLF::Features::Water::Port
 		Row cellTexCoordOffset;             // written only with the Flowmap bit; the displacement mesh's (Wading) is the frame's
 		std::int32_t flowX = 0, flowY = 0;  // what the property holds after Unified Water's hook
 		std::int32_t cellX = 0, cellY = 0;
-		std::uint32_t stencilBit = 0;
 	};
 	ObjectRow EvaluateObject(const ObjectInputs& a_object, std::uint32_t a_descriptor, const FrameInputs& a_frame);
 
@@ -255,20 +251,11 @@ namespace DCLF::Features::Water::Port
 	struct GeometryRows
 	{
 		std::array<Row, 4> world, previousWorld, worldViewProj;
-		std::array<Row, 4> textureProj;  // every technique but the light ones. TextureProj includes the object's world
+		std::array<Row, 4> textureProj;  // includes the object's world
 		Row reflectPlane;                // xyz the property's plane, w its distance to the eye
 		Row projData;                    // a frame value: the projection's [0][0] and [1][1]
 	};
-	GeometryRows EvaluateGeometry(const ObjectInputs& a_object, std::uint32_t a_descriptor, const FrameInputs& a_frame);
-
-	/** @brief A light pass's lights (PS b2 c6-c21), after Linear Lighting's colour rewrite. Empty for other techniques. */
-	struct PassLights
-	{
-		float numLights = 0.0f;  // NumLights.x, which aliases PS b2's first float in CS's shader
-		bool any = false;
-		std::array<Row, 8> lightPos, lightColor;
-	};
-	PassLights EvaluateLights(const RE::BSRenderPass& a_pass, MaterialBytes a_material, std::uint32_t a_descriptor, const FrameInputs& a_frame);
+	GeometryRows EvaluateGeometry(const ObjectInputs& a_object, const FrameInputs& a_frame);
 
 	/**
 	 * @brief The six groups in the latch's layout (Water.h kGroupRows), with each component's written bit. Written at
@@ -283,17 +270,8 @@ namespace DCLF::Features::Water::Port
 		std::array<Row, kGroupRows[4]> psMaterial;
 		std::array<Row, kGroupRows[5]> psGeometry;
 	};
-	Constants Assemble(const TechniqueRows& a_technique, const MaterialRow& a_material, const ObjectRow& a_object, const GeometryRows& a_geometry,
-		const PassLights& a_lights);
+	Constants Assemble(const TechniqueRows& a_technique, const MaterialRow& a_material, const ObjectRow& a_object, const GeometryRows& a_geometry);
 
 	/** @brief DeriveRenderPasses (WaterPasses.h) of a shape in a frame. */
-	RenderPasses DeriveRenderPasses(const ObjectInputs& a_object, std::uint32_t a_renderMode, std::uint32_t a_lightCount, const FrameInputs& a_frame);
-
-	/** @brief The hooks that change what a water draw binds rather than its constants. */
-	struct BindingRewrites
-	{
-		bool physicalSkySampler = false;  // Physical Sky binds its own sampler at s13 for the batch (SetupTechnique)
-		bool nullReflectionCube = false;  // the cubemap fix unbinds t3 when it holds kREFLECTIONS (interiors, not the map menu)
-	};
-	BindingRewrites EvaluateBindingRewrites(const FrameInputs& a_frame);
+	RenderPasses DeriveRenderPasses(const ObjectInputs& a_object, std::uint32_t a_renderMode, const FrameInputs& a_frame);
 }

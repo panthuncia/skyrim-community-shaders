@@ -146,8 +146,8 @@ namespace DCLF::Features::Water::Indirect
 			return source && source->rendererTexture ? static_cast<void*>(source->rendererTexture->resourceView) : nullptr;
 		}
 		/**
-		 * @brief Whether CS's cubemap fix leaves t3 empty where the engine binds kREFLECTIONS: in an interior, outside the map menu
-		 * (Port's nullReflectionCube).
+		 * @brief Whether CS's cubemap fix leaves t3 empty where the engine binds kREFLECTIONS: in an interior, outside the map
+		 * menu, as WaterNative.cpp's draws do.
 		 */
 		bool GlobalCubeUnbound()
 		{

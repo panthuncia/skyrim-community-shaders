@@ -12,7 +12,6 @@
 
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "Features/LinearLighting.h"
-#include "Features/PhysicalSky.h"
 #include "Features/UnifiedWater.h"
 #include "Globals.h"
 #include "State.h"
@@ -86,7 +85,6 @@ namespace DCLF::Features::Water::Port
 		f.ssrBlur = Read<float>(Address::kSsrBlur);
 		f.ssrPerturbation = Read<float>(Address::kSsrPerturbation);
 		f.waterLighting = ReadArray<float, 4>(Address::kWaterLighting);
-		f.defaultLightColor = ReadArray<float, 4>(Address::kDefaultLightColor);
 		f.flowmapSize = Read<std::int32_t>(Address::kFlowmapSize);
 		f.meshFlowCellOffset = ReadArray<float, 2>(Address::kMeshFlowCellOffset);
 		f.displacementOffset = ReadArray<float, 4>(Address::kDisplacementOffset);
@@ -103,7 +101,7 @@ namespace DCLF::Features::Water::Port
 
 	namespace
 	{
-		/** @brief The FrameInputs fields CS's own features set: Linear Lighting, Unified Water, Physical Sky and the map menu. */
+		/** @brief The FrameInputs fields CS's own features set: Linear Lighting, Unified Water and the map menu. */
 		void ReadHooks(FrameInputs& f)
 		{
 			// DCLF draws the water with CS's shader, so Linear Lighting's upload hooks always apply (as WaterNative's batches take it).
@@ -111,7 +109,6 @@ namespace DCLF::Features::Water::Port
 			f.linearLighting = globals::features::linearLighting.IsLinearLightingActive();
 			const auto uw = globals::features::unifiedWater.GetFlowRewrite();
 			f.unifiedWater = { uw.active, uw.width, uw.height, uw.offsetX, uw.offsetY };
-			f.physicalSkySampler = globals::features::physicalSky.IsRendering();
 			f.mapMenuOpen = globals::state && globals::state->isMapMenuOpen;
 		}
 	}

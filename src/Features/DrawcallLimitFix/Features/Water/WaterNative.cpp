@@ -55,11 +55,8 @@ namespace DCLF::Features::Water::Native
 
 		namespace Address
 		{
-			// The engine globals SetupGeometry reads that the water port does not (AE, SE).
+			// The engine global SetupGeometry reads that the water port does not (AE, SE).
 			inline constexpr Engine::Offset kWhiteTexture{ { 411503 }, { 525021 } };  // NiSourceTexture*: a normal map slot without a texture
-			// std::int32_t: the render target the wading displacement reads at t2, kWATER_DISPLACEMENT or its swap. ImageSpaceEffectWaterDisplacement
-			// (vtable slot 1) writes it after each simulation step; BSWaterShader::SetupGeometry reads it (AE 0x1433dcf0c, SE 0x143283adc).
-			inline constexpr Engine::Offset kDisplacementTarget{ { 415235 }, { 528285 } };
 		}
 
 		template <class T>
@@ -150,14 +147,13 @@ namespace DCLF::Features::Water::Native
 			}
 
 			/**
-			 * @brief SetupTechnique for a raw descriptor, after the group step: no culling, the light techniques blend additively, and the
-			 * Stencil and Simple passes (0x5C00006B..70) write the mask's channels, the others kMAIN or kRAW_WATER.
+			 * @brief SetupTechnique for a raw descriptor, after the group step: no culling, and the Stencil and Simple
+			 * passes (0x5C00006B..70) write the mask's channels, the others kMAIN or kRAW_WATER.
 			 */
-			void Technique(std::uint32_t a_passEnum, std::uint32_t a_descriptor, std::uint32_t a_batchBlend)
+			void Technique(std::uint32_t a_passEnum, std::uint32_t a_batchBlend)
 			{
 				cull = 0;
-				const std::uint32_t technique = Port::TechniqueOf(a_descriptor);
-				blend = technique >= 1 && technique <= 7 ? 2u : a_batchBlend;
+				blend = a_batchBlend;
 				write = a_passEnum - 0x5C00006Bu < 6 ? 9u : 1u;
 			}
 
@@ -209,7 +205,6 @@ namespace DCLF::Features::Water::Native
 			BatchInputs inputs;
 			State* state = nullptr;
 			Port::FrameInputs port;
-			Port::BindingRewrites rewrites;
 			Modes start;
 			std::array<std::int32_t, 2> targets{ -1, -1 };  // the view's colour targets
 			std::array<std::uint8_t, 2> colours{};          // their indices in kMaskTargets or kSurfaceTargets
@@ -227,7 +222,6 @@ namespace DCLF::Features::Water::Native
 					return false;
 				}
 				port = Port::CaptureFrame();
-				rewrites = Port::EvaluateBindingRewrites(port);
 				start = Modes::AtPoint();
 				// The mask's targets are the point's. The surface's RT0 is SetupTechnique's: kRAW_WATER for ISWaterBlend, else kMAIN.
 				if (a_inputs.view == View::Mask) {
@@ -303,21 +297,16 @@ namespace DCLF::Features::Water::Native
 				// The material's static cube, or the global reflections cube when it has none or its byte picks the global one.
 				const void* cube = Field<const void*>(a_material, kStaticCube);
 				auto* view = !Field<std::uint8_t>(a_material, kGlobalCubeByte) && cube ? ViewOf(cube) : Unwrap(reflections);
-				if (a_frame.rewrites.nullReflectionCube && view == Unwrap(reflections))
+				// The cubemap fix leaves kREFLECTIONS unbound in interiors, outside the map menu.
+				if (a_frame.port.cubemapFixInterior && !a_frame.port.mapMenuOpen && view == Unwrap(reflections))
 					view = nullptr;
 				bind(3, view, 0, 1);
 			}
 			if (a_descriptor & Port::Flag::kRefractions)
 				bind(1, REX::W32::AsReal(targets[RE::RENDER_TARGET::kMAIN].SRVCopy), 0, 1);
 			if (a_descriptor & Port::Flag::kWading) {
-				// Native draws the simulation itself and knows which texture its last step wrote; else the engine's index says.
-				namespace Water = ::RenderGraph::Engine::Native::WaterEffects;
-				if (!Water::Owns() && !Address::kDisplacementTarget.Known()) {
-					a_why = "a wading pass on a runtime with no address for the displacement target";
-					return false;
-				}
-				const auto target = Water::Owns() ? Water::DisplacementTarget() :
-				                                    Field<std::int32_t>(reinterpret_cast<const void*>(REL::Offset(Address::kDisplacementTarget).address()), 0);
+				// The texture the simulation's last step wrote.
+				const auto target = ::RenderGraph::Engine::Native::WaterEffects::DisplacementTarget();
 				if (target < 0 || target >= RE::RENDER_TARGET::kTOTAL) {
 					a_why = std::format("a wading pass whose displacement target is {}", target);
 					return false;
@@ -387,7 +376,7 @@ namespace DCLF::Features::Water::Native
 
 		/**
 		 * @brief One pass's draw, as SetupTechnique, SetupMaterial, SetupGeometry and CS's hooks on them would make it, from a_object.
-		 * Of a_pass only the shader, the pass enum and its scene lights are read. a_stamp: Modes::Geometry's.
+		 * Of a_pass only the shader and the pass enum are read. a_stamp: Modes::Geometry's.
 		 */
 		bool BuildPass(const Frame& a_frame, RE::BSRenderPass* a_pass, const PassObject& a_object, bool a_stamp, Modes& a_modes, Draw& a_draw,
 			Family::Owners& a_owners, std::string& a_why)
@@ -410,7 +399,7 @@ namespace DCLF::Features::Water::Native
 			std::uint32_t vertexDescriptor = descriptor, pixelDescriptor = descriptor;
 			state->ModifyShaderLookup(shader, vertexDescriptor, pixelDescriptor);
 
-			a_modes.Technique(a_pass->passEnum, descriptor, a_frame.start.blend);
+			a_modes.Technique(a_pass->passEnum, a_frame.start.blend);
 			a_modes.Geometry(a_pass->passEnum, descriptor, a_object.object.stencilBit, a_stamp);
 			auto* depthStencil = Pipeline::EngineDepthStencilState(a_modes.depth, a_modes.stencil);
 			auto* blend = Pipeline::EngineBlendState(a_modes.blend, a_modes.alphaToCoverage, a_modes.write, a_modes.blendExtra);
@@ -457,7 +446,7 @@ namespace DCLF::Features::Water::Native
 			const auto& object = a_object.object;
 			const Port::MaterialBytes bytes(a_object.bytes.data(), Port::kMaterialBytes);
 			const auto rows = Port::Assemble(Port::EvaluateTechnique(descriptor, frame), Port::EvaluateMaterial(bytes, frame), Port::EvaluateObject(object, descriptor, frame),
-				Port::EvaluateGeometry(object, descriptor, frame), Port::EvaluateLights(*a_pass, bytes, descriptor, frame));
+				Port::EvaluateGeometry(object, frame));
 			auto& c = a_draw.latch.constants;
 			PutRows(rows.vsTechnique, c.vsTechnique);
 			PutRows(rows.vsMaterial, c.vsMaterial);
@@ -703,7 +692,7 @@ namespace DCLF::Features::Water::Native
 				if (!std::has_single_bit(bit) || !(bit & tested) || shape.ranged || !(a_claims.PhasesOf(shape.geometry) & kSetMain) ||
 					Outside(shape.bound, a_planes))
 					continue;
-				const auto passes = Port::DeriveRenderPasses(shape.object.object, kMainRenderMode, 0, a_port);
+				const auto passes = Port::DeriveRenderPasses(shape.object.object, kMainRenderMode, a_port);
 				const auto& stencil = passes.stencil;
 				if (stencil.present && stencil.passEnum < kWadingMaskFirst && stencil.passEnum >= a_inputs.first && stencil.passEnum <= a_inputs.last)
 					a_out.push_back({ &shape, stencil.passEnum, stencil.accumulationHint, true });
@@ -739,13 +728,13 @@ namespace DCLF::Features::Water::Native
 			for (const auto& shape : a_scene.shapes) {
 				if (shape.ranged || (claims->ClaimedPhasesOf(shape.geometry) & kSetMain) || Outside(shape.bound, planes))
 					continue;
-				const auto passes = Port::DeriveRenderPasses(shape.object.object, kMainRenderMode, 0, a_port);
+				const auto passes = Port::DeriveRenderPasses(shape.object.object, kMainRenderMode, a_port);
 				if (passes.none || passes.localMap)
 					continue;
 				auto stencil = passes.stencil;
 				if (shape.cachedStencil)
 					stencil.passEnum = shape.cachedStencil;
-				for (const auto& spec : { stencil, passes.surface, passes.lights }) {
+				for (const auto& spec : { stencil, passes.surface }) {
 					if (!spec.present || spec.passEnum < a_inputs.first || spec.passEnum > a_inputs.last || group10 != (spec.accumulationHint == kGroup10Hint))
 						continue;
 					a_out.push_back({ &shape, spec.passEnum, spec.accumulationHint });
@@ -838,7 +827,7 @@ namespace DCLF::Features::Water::Native
 		}
 		Modes modes = frame.start;
 		for (const auto& scenePass : passes) {
-			// BuildPass reads only the shader, the pass enum and the scene lights (none here) of the pass.
+			// BuildPass reads only the shader and the pass enum of the pass.
 			RE::BSRenderPass pass{};
 			pass.shader = shader;
 			pass.passEnum = scenePass.passEnum;
