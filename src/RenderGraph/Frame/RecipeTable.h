@@ -229,16 +229,16 @@ namespace RenderGraph::Frame::Recipes::Table
 				// The post-water composite of the medium into kMAIN, after the water is blended in (ViewAtmosphere::CompositeAfterWater).
 				{ .anchor = Anchor::EngineDraws, .clients = { "cs.view-atmosphere.composite" } },
 				// The sun glare, the post-resolve's last batch.
-				{ .anchor = Anchor::EngineDraws, .clients = { "cs.sky.glare" }, .instanceCount = 2 },
-				{ .anchor = Anchor::EngineQueries, .clients = { "cs.sky.sun" }, .instanceCount = 2 },
+				{ .anchor = Anchor::EngineDraws, .clients = { "cs.sky.glare" } },
+				{ .anchor = Anchor::EngineQueries, .clients = { "cs.sky.sun" } },
 				{ .point = true },
 			} },
 			.commitBefore = Segments({ Segment::FirstPerson, StageSegment(SegmentId::Ui) }),
 			.commit = "just before DCLF's first-person epoch, or RenderWorldPostProcess' entry",
 			.epochs = { Own(StageSegment(SegmentId::Sun)) } },
 		{ .id = StageId::FirstPerson, .owner = Owner::Fragment, .name = "first person", .commit = "Main::RenderFirstPersonView", .epochs = { Covered(Segment::FirstPerson) } },
-		// Post and UI, one stage. In world frames it starts with RenderWorldPostProcess (SE 100430, AE 107148): first person's sun glare
-		// and sun query, VL, the pre-tonemap composite, upscale and tonemap; the upscaler's evaluate is recorded at execution in both modes.
+		// Post and UI, one stage. In world frames it starts with RenderWorldPostProcess (SE 100430, AE 107148): first person's sun glare,
+		// VL, the pre-tonemap composite, upscale and tonemap; the upscaler's evaluate is recorded at execution in both modes.
 		// Then, in every frame kind: frame generation's hudless copy and the screenshot's clean scene, screen blood, menu scenes, Scaleform
 		// displays, clears at three places, the present's clients, overlay, HDR output and capture. Ends at a point just before the present.
 		// Outside world frames the post steps' clients have no passes.
@@ -251,8 +251,7 @@ namespace RenderGraph::Frame::Recipes::Table
 				// The kMAIN copy before the post chain. A menu scene's copy after the chain is the main-copy@ui client's, further down.
 				{ .anchor = Anchor::EngineCopy, .clients = { "cs.engine.skeleton.main-copy" } },
 				// First person's sun glare, drawn over the first-person view.
-				{ .anchor = Anchor::EngineDraws, .clients = { "cs.sky.glare" }, .instanceCount = 2 },
-				{ .anchor = Anchor::EngineQueries, .clients = { "cs.sky.sun" }, .instanceCount = 2 },
+				{ .anchor = Anchor::EngineDraws, .clients = { "cs.sky.glare" } },
 				{ .anchor = Anchor::VolumetricLighting, .clients = { "cs.volumetric-lighting" }, .whole = true },
 				{ .anchor = Anchor::ImageSpace, .clients = { "cs.engine.imagespace.post.composites" } },
 				{ .anchor = Anchor::PostProcessing, .whole = true },
