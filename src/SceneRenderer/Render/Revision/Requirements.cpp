@@ -3,7 +3,6 @@
 #include "RenderGraph/Fatal.h"
 #include "SceneRenderer/Extensions/DeferredRanges.h"
 #include "SceneRenderer/Extensions/FrameRowSets.h"
-#include "SceneRenderer/Extensions/LightVolumes.h"
 #include "SceneRenderer/Extensions/ProgramFamilies.h"
 #include "SceneRenderer/Extensions/SceneResources.h"
 #include "SceneRenderer/Gpu/FrameValues.h"
@@ -217,9 +216,7 @@ namespace SceneRenderer
 		const std::uint64_t phaseDraws = (layout.zBucketFirst.empty() ? 0ull : std::uint64_t(layout.zBucketFirst.back()) + layout.zBucketCapacity.back()) + terrainTwins;
 		const std::uint64_t terrainRange = std::uint64_t(layout.terrainCapacity[0]) + layout.terrainCapacity[1] + 2ull * layout.forwardCapacity + layout.refractionCapacity +
 		                                   std::accumulate(layout.deferredCapacity.begin(), layout.deferredCapacity.end(), std::uint64_t{ 0 });
-		// The lean twins of the main buckets follow the terrain, forward, refraction and deferred ranges in the second half.
-		const std::uint64_t secondHalf = terrainRange + (Extensions::LeanDrawsWanted() ? mainDraws : 0ull);
-		draws = static_cast<std::uint32_t>(std::min<std::uint64_t>(std::max<std::uint64_t>({ draws, phaseDraws, secondHalf, mainDraws }), UINT32_MAX));
+		draws = static_cast<std::uint32_t>(std::min<std::uint64_t>(std::max<std::uint64_t>({ draws, phaseDraws, terrainRange, mainDraws }), UINT32_MAX));
 		layout.buckets = static_cast<std::uint32_t>(layout.zBucketCapacity.size() + terrainSlots);
 		UnitGroup{}.Add(r.zBucketCounts[0]).Add(r.zBucketCounts[1]).Require(a_build, layout.buckets);
 		ReserveMainLatch(producer.latches.main.cascades, producer.latches.main.shadowVolumes, layout.buckets);

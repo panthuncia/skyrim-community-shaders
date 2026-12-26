@@ -52,14 +52,6 @@ std::pair<unsigned char*, size_t> _GetFeatureBufferData(const Ts&... feat_datas)
 
 namespace
 {
-	WetnessEffects::PerFrame WetnessBufferData()
-	{
-		auto& wetness = globals::features::wetnessEffects;
-		const auto data = wetness.GetCommonBufferData();
-		wetness.uploadedRaining = data.Raining;
-		return data;
-	}
-
 	// The render graph's fog volumes take a new slice count at the next frame boundary, so the readers use the count they have.
 	ViewAtmosphere::GpuSettings ViewAtmosphereBufferData()
 	{
@@ -80,7 +72,7 @@ std::pair<unsigned char*, size_t> GetFeatureBufferData(bool a_inWorld)
 		globals::features::dynamicCubemaps.GetCommonBufferData(),
 		globals::features::terrainShadows.GetCommonBufferData(),
 		globals::features::lightLimitFix.GetCommonBufferData(),
-		WetnessBufferData(),
+		globals::features::wetnessEffects.GetCommonBufferData(),
 		globals::features::skylighting.GetCommonBufferData(a_inWorld),
 		globals::features::cloudShadows.GetCommonBufferData(),
 		globals::features::lodBlending.settings,

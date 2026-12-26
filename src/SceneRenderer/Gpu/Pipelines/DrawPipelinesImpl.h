@@ -532,9 +532,6 @@ namespace SceneRenderer
 			std::vector<std::uint32_t> classOf;
 			// Held while a recording holds the version. Null at a free index.
 			std::vector<org::services::PipelinePayload> pipelines;
-			// By set index, the lean colour pipelines built so far (LeanBuilt), null where there is none.
-			// By twin: the unlit or medium one, then the dry one.
-			std::array<std::vector<org::services::PipelinePayload>, kLeanTwins> lean;
 			// kNoZGroup for a free index, and for a free group's first.
 			std::vector<std::uint32_t> zGroupOf, zGroupFirst;
 			std::uint32_t applied = 0;  // the lane's set serial it was brought up to
@@ -608,11 +605,8 @@ namespace SceneRenderer
 					// A version nobody holds lets go of its pipelines until it is used again, so a released pipeline does not outlive
 					// every recording that drew with it. Its reuse assigns them anew.
 					for (auto& other : owned)
-						if (other && other != version && other.use_count() == 1) {
+						if (other && other != version && other.use_count() == 1)
 							other->pipelines = {};
-							if constexpr (requires { other->lean; })
-								other->lean = {};
-						}
 					return PublishResult::Published;
 				}
 			}
@@ -775,19 +769,8 @@ namespace SceneRenderer
 			Artifact artifact;
 			std::shared_ptr<const Live> live;
 		};
-		/** @brief A lean program compiled, or a lean pipeline built. */
-		struct LeanDone
-		{
-			PipelineKey key;
-			std::uint32_t twin = 0;
-			std::uint32_t generation = 0;
-			bool compile = false;
-			std::shared_ptr<const ShaderPrograms::LeanProgram> program;
-			Artifact artifact;
-		};
 		struct Completions
 		{
-			RenderGraph::Frame::EventQueue<LeanDone, 64> lean;
 			RenderGraph::Frame::EventQueue<MainDone, 1024> main;
 			RenderGraph::Frame::EventQueue<ShadowDone, 1024> shadow;
 			std::array<RenderGraph::Frame::EventQueue<FamilyDone, 16>, kDrawFamilyLanes> family;
@@ -848,17 +831,6 @@ namespace SceneRenderer
 		}
 		std::optional<bool> engineFrontCCW;
 		std::uint32_t loggedShadowRasterFailures = 0;
-		/** @brief A plain colour pipeline's vertex stage and fixed-function state. */
-		struct PipelineColourState
-		{
-			StageBinary vertex;
-			rhi::SubobjRaster raster{};
-			rhi::SubobjDepth depth{};
-			rhi::SubobjBlend blend{};
-			rhi::SubobjRTVs targets{};
-			rhi::SubobjDSV depthFormat;
-			rhi::PrimitiveTopology topology = rhi::PrimitiveTopology::TriangleList;
-		};
 		struct Built
 		{
 			std::array<rhi::PipelinePtr, kVariantCount> pipelines;
@@ -888,13 +860,6 @@ namespace SceneRenderer
 			std::shared_ptr<const ConstantTables> tables;
 			// Not the pulled depth pipeline's state, which plain draws bind.
 			StateClassKey stateClass;
-			// What a lean twin of pulledColour is built with. Null for a key that has none (LeanEligible).
-			std::shared_ptr<const PipelineColourState> colourState;
-		};
-		/** @brief A lean colour pipeline: its key's pulledColour with the lean pixel stage. */
-		struct LeanBuilt
-		{
-			rhi::PipelinePtr colour;
 		};
 
 		/** @brief The engine's state behind a key's RasterStateBits, read once and kept in RHI terms so builds never touch D3D11. */
@@ -1165,38 +1130,6 @@ namespace SceneRenderer
 				std::atomic<std::uint32_t> requested{ 0 }, ready{ 0 }, failed{ 0 };
 			};
 			std::array<ProgramFamilyCounters, Extensions::kProgramFamilies> programFamilyCounters;
-			/**
-			 * @brief The lean colour pipelines (ShaderPrograms::LeanProgram). They are extras: no entry, program or load waits for one, a
-			 * failure only leaves its key's draws on the full program, and none is asked for while a full one is still on its way.
-			 */
-			struct Lean
-			{
-				struct Program
-				{
-					std::shared_ptr<const ShaderPrograms::LeanProgram> program;
-					bool asked = false, failed = false;
-					std::vector<PipelineKey> waiting;
-				};
-				struct Twin
-				{
-					// By set index: the pipeline, and whether it was asked for.
-					std::vector<org::services::PipelinePayload> pipelines;
-					std::vector<std::uint8_t> asked;
-				};
-				std::uint32_t generation = 0;                                   // moves when the sources or the full pipelines were swapped
-				// By stage, then by LightingProgramId or FamilyProgramId.
-				std::array<ankerl::unordered_dense::map<std::uint64_t, Program>, static_cast<std::size_t>(LeanStage::Count)> programs;
-				Program& Of(const PipelineKey& a_key, std::uint32_t a_twin);
-				std::array<Twin, kLeanTwins> twins;
-				std::vector<std::pair<PipelineKey, std::uint32_t>> pending;  // keys and twins to ask for, the last first
-				std::uint32_t scannedSerial = 0;   // the set serial pending was made for
-				std::uint32_t inFlight = 0;
-				std::uint32_t unpublished = 0;  // built, but in no set version yet
-				// Since the last log line.
-				std::uint32_t compiled = 0, built = 0, failures = 0;
-				std::chrono::steady_clock::time_point started;
-			};
-			Lean lean;
 			/** @brief The shadow views' set, kept like the main set but built for the shadow map format. */
 			struct Shadow : PipelineFamily<ShadowPipelineKey, ShadowPipelineKeyHash, Entry, ankerl::unordered_dense::map<ShadowPipelineKey, ShadowRequest, ShadowPipelineKeyHash>>
 			{
@@ -1530,21 +1463,6 @@ namespace SceneRenderer
 		bool TakeDrawFamilySources();
 		/** @brief Pipeline lane. Starts the builds RequestCode asked for. */
 		void TakeCodeRequests();
-		/**
-		 * @brief The lean build of a_key's twin, None for a key without that twin. A main key's unlit one needs vertices that stay near
-		 * its bound. A forward key's program must read the medium: Lighting's and the Effect family's do.
-		 */
-		static LeanStage LeanStageOf(const PipelineKey& a_key, std::uint32_t a_twin);
-		static bool LeanEligible(const PipelineKey& a_key);
-		/** @brief Any thread. Builds the lean twin of a_full's plain colour pipeline. */
-		static org::services::PipelinePayload BuildLean(rhi::Device a_device, rhi::PipelineLayoutHandle a_zLayout, const Built& a_full,
-			const ShaderPrograms::LeanProgram& a_program, std::string_view a_name);
-		/** @brief Takes finished lean compiles and builds. Pipelines reach the set versions a batch at a time, since each one is recorded again. */
-		void TakeLean();
-		/** @brief Asks for a few lean programs or pipelines of the scene's keys, once no full pipeline is on its way. */
-		void RequestLean();
-		/** @brief Drops every lean program and pipeline. */
-		void ResetLean();
 		/**
 		 * @brief The key's last scene user left. It leaves the lane: an admitted pipeline gives up its set index, class position and Z
 		 * group membership, and the next set version and catalog leave it out. Older versions keep it until their holders retire.

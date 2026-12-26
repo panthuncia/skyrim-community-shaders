@@ -3,7 +3,6 @@
 #include "EnginePorts/Bink/Bink.h"
 #include "SceneRenderer/EngineAccess/Capture/HiddenSweep.h"
 #include "SceneRenderer/EngineAccess/Capture/LoadedCapture.h"
-#include "SceneRenderer/Extensions/LightVolumes.h"
 #include "SceneRenderer/Settings/Toggles.h"
 #include "Snapshot/EngineReads.h"
 #include "Testing/Testing.h"
@@ -360,11 +359,6 @@ namespace DCLF
 			// "dclf:loaded-capture=<0|1>": references captured on their loader threads, or every attach captures its subtree.
 			if (command.rfind("dclf:loaded-capture=", 0) == 0) {
 				SceneRenderer::LoadedCapture::Enable(command.substr(20) != "0");
-				return true;
-			}
-			// "dclf:lean=<0|1>": the draws no light reaches take their lean programs, or every draw its full one.
-			if (command.rfind("dclf:lean=", 0) == 0) {
-				SceneRenderer::Extensions::EnableLeanDraws(command.substr(10) != "0");
 				return true;
 			}
 			// "dclf:hidden-sweep=<0|1>": the hidden bits that the main thread reads back, for stores no hook sees.

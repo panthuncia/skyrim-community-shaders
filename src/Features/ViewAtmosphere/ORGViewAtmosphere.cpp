@@ -198,7 +198,6 @@ struct ORGViewAtmosphere::Impl
 	std::unique_ptr<GraphResources::StructuredBuffer> parameters;
 	// Each registration keeps its key, so the commit finds the volume inputs of the one the run executes.
 	RenderGraph::Frame::DeclaredClientOf<const MediumKey> medium;
-	std::uint64_t mediumFrame = UINT64_MAX;  // the last frame whose medium was committed with parameters
 	// The shared volume's passes, part of the medium client while the shared volume is on.
 	ORGViewAtmosphereVolume volume;
 	// Each registration keeps its key. The frame composes while the adopted revision holds one (Adopted()).
@@ -367,7 +366,6 @@ struct ORGViewAtmosphere::Impl
 			volume.Commit(inputs, values);
 			latch->WriteValue(org::host::CurrentRun(*host), 0, values);
 			committedParameters = values;
-			mediumFrame = values.flags.x != 0u && values.flags.w == 0u ? RenderGraph::FrameClock::BeginFrame() : UINT64_MAX;
 		};
 		a_client.executed = [this](const FrameAnchors::Point&) { volume.Executed(); };
 		if (const auto& v = a_key.volume)
@@ -722,11 +720,6 @@ bool ORGViewAtmosphere::SharedVolumeAt(const RenderGraph::Frame::Inputs& a_in) c
 bool ORGViewAtmosphere::MediumPublished() const
 {
 	return impl && impl->luminance && impl->transmittance && impl->parameters;
-}
-
-bool ORGViewAtmosphere::MediumOnThisFrame() const
-{
-	return MediumPublished() && CompositeActive() && globals::state->lastSharedData.PostWaterComposite != 0u && impl->mediumFrame == RenderGraph::FrameClock::BeginFrame();
 }
 
 void ORGViewAtmosphere::ClearShaderCache()

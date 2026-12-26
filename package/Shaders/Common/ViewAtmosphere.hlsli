@@ -58,9 +58,6 @@ namespace ViewAtmosphere
 	{
 #if defined(VIEW_ATMOSPHERE_ABSENT)
 		return false;
-#elif defined(DCLF_VIEW_MEDIUM)
-		// The draw's program is chosen only in frames whose medium is on (ShaderPrograms::LeanProgram).
-		return true;
 #else
 		uint count, stride;
 		Data.GetDimensions(count, stride);

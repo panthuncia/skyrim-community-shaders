@@ -42,35 +42,16 @@ namespace SceneRenderer::Extensions
 		std::string name;
 		std::uint64_t landscapeFlags = 0;  // properties that take only affectsLand volumes
 		decltype(Api::LightVolumesContribution::sample) sample = nullptr;
-		decltype(Api::LightVolumesContribution::leanSpheres) leanSpheres = nullptr;
-		decltype(Api::LightVolumesContribution::dryFrame) dryFrame = nullptr;
 		decltype(Api::LightVolumesContribution::pointLightsActive) pointLightsActive = nullptr;
 		decltype(Api::LightVolumesContribution::pointLights) pointLights = nullptr;
 	};
 
 	/** @brief Main thread, once, at the end of InstallFeatures. */
 	void ResolveLightVolumes(const Api::LightVolumesContribution& a_registered);
-	/** @brief Main thread, once, at the end of InstallFeatures. */
-	void ResolveViewMedium(const Api::ViewMediumContribution& a_registered);
 	/** @brief Any thread, after InstallFeatures. */
 	const LightVolumesEntry& LightVolumes();
 	/** @brief Render thread, once per colour commit. The frame's volumes, or nothing without a contribution. */
 	void SampleLightVolumes(Api::LightVolumeSink& a_sink);
-	/**
-	 * @brief Any thread, after InstallFeatures and the device's creation. Whether lean pipelines are built and drawn at all
-	 * (CS_DCLF_LEAN). Unset: only on NVIDIA's cards, whose shaders pay for code that is present and idle.
-	 */
-	bool LeanDrawsWanted();
-	/** @brief As LeanDrawsWanted, for the forward draws' lean programs. */
-	bool LeanForwardWanted();
-	/** @brief Render thread, at the forward epoch. Whether the frame's forward draws take their lean programs. */
-	bool LeanForwardNow();
-	/** @brief Any thread. Draws every object with its full program, or lets the frame decide again (the test command dclf:lean). */
-	void EnableLeanDraws(bool a_on);
-	/** @brief Render thread, once per colour commit. The frame's light spheres for the lean draws, or none when no draw may be lean. */
-	std::optional<std::uint32_t> SampleLeanSpheres(Api::LightSphere* a_out, std::uint32_t a_capacity);
-	/** @brief Render thread, at the colour commit. Whether the frame's main draws take their dry programs where they are not lean. */
-	bool DryFrame();
 	/** @brief Any thread, after InstallFeatures. Whether Lighting draws read the point light table. */
 	bool PointLightsActive();
 	/** @brief Render thread, per commit while PointLightsActive. Writes at most a_capacity point lights and returns how many. */

@@ -12,7 +12,6 @@ namespace SceneRenderer
 #include <ORGModuleServices/Async/PublishedValue.h>
 
 #include "SceneRenderer/Api/LightVolumes.h"
-#include "SceneRenderer/Extensions/LightVolumes.h"
 #include "SceneRenderer/Render/Epochs/ExecutionOwners.h"
 #include "SceneRenderer/Render/Impl/Producer.h"
 #include "SceneRenderer/Render/Impl/SnapshotBuilder.h"
@@ -285,9 +284,6 @@ namespace SceneRenderer
 		// Unclamped, as the build parity's reference. The latch takes a count clamped to the revision's layout.
 		std::vector<GpuShadowVolume> shadowVolumes;
 		std::uint32_t shadowVolumesLatched = 0;
-		// The colour commit's light spheres for the lean draws, and how many. None: no draw is lean this frame.
-		std::array<Api::LightSphere, kLeanSpheres> leanSpheres{};
-		std::optional<std::uint32_t> leanSphereCount;
 		// The volumes of the last view commit that takes them (TakesShadowVolumes), clamped to its layout.
 		std::vector<GpuShadowVolume> viewShadowVolumes;
 		ZBucketPlan zBucketPlan;

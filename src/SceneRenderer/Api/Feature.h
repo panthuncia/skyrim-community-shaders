@@ -155,8 +155,6 @@ namespace SceneRenderer::Api
 		virtual void RegisterFrameData(const FrameData& a_data) = 0;
 		/** @brief Registers the one light volumes contribution. */
 		virtual void RegisterLightVolumes(const LightVolumesContribution& a_volumes) = 0;
-		/** @brief Registers the one view medium contribution. */
-		virtual void RegisterViewMedium(const ViewMediumContribution& a_medium) = 0;
 		/** @brief Registers the one sun volume contribution. */
 		virtual void RegisterSunVolume(const SunVolumeContribution& a_volume) = 0;
 		/** @brief Registers the one ancestor value contribution. */

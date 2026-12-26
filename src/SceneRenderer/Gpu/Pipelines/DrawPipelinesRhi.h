@@ -48,11 +48,6 @@ namespace SceneRenderer
 		std::vector<rhi::PipelineHandle> zMarkPipelines;
 		// By set index, a forward key's plain colour pipeline. Null when the pulled stages would not build.
 		std::vector<rhi::PipelineHandle> plainColour;
-		// By set index, the plain colour pipeline with the lean pixel stage (ShaderPrograms::LeanProgram). Null until it is built,
-		// and for a key that has none. Empty while no key has one.
-		std::vector<rhi::PipelineHandle> plainLean;
-		// As plainLean, a main key's dry one.
-		std::vector<rhi::PipelineHandle> plainDry;
 		// By set index, the colour pipeline for the CPU pipeline's pushed colour draws.
 		std::vector<rhi::PipelineHandle> colour;
 		std::vector<rhi::PipelineHandle> depth;
@@ -66,7 +61,7 @@ namespace SceneRenderer
 		std::array<std::vector<std::uint8_t>, Api::kDeferredRanges> deferredStencil;
 		rhi::PipelineLayoutHandle zLayout{};
 		rhi::CommandSignatureHandle zDrawSignature{};
-		// The signature of the plain colour and decal depth pipelines' draws (plainColour, plainLean, plainDry, plainDepth). With bound rows
+		// The signature of the plain colour and decal depth pipelines' draws (plainColour, plainDepth). With bound rows
 		// it also binds each draw's rows (kSequenceBoundRowsOffset), else it is zDrawSignature.
 		rhi::CommandSignatureHandle colourDrawSignature{};
 		// Null while it waits or once it failed.
@@ -86,12 +81,12 @@ namespace SceneRenderer
 		auto Fields() const
 		{
 			using enum FieldUse;
-			const auto& [layout_, classes_, classOf_, zGroups_, zPipelines_, zAlphaTested_, zMarkPipelines_, plainColour_, plainLean_, plainDry_, colour_, depth_, plainDepth_, deferred_,
+			const auto& [layout_, classes_, classOf_, zGroups_, zPipelines_, zAlphaTested_, zMarkPipelines_, plainColour_, colour_, depth_, plainDepth_, deferred_,
 				deferredAlternate_, deferredStencil_, zLayout_, zDrawSignature_, colourDrawSignature_, refraction_, refractionLines_, refractionFormat_, refractionLayout_, refractionDrawSignature_, version_, valid_] = *this;
 			return std::make_tuple(FieldOf("indirect.valid", valid_), FieldOf<Versioned>("indirect.layout", layout_), FieldOf<Versioned>("indirect.classes", classes_),
 				FieldOf<Versioned>("indirect.classOf", classOf_), FieldOf<Versioned>("indirect.zGroups", zGroups_), FieldOf<Versioned>("indirect.zPipelines", zPipelines_),
 				FieldOf<Versioned>("indirect.zAlphaTested", zAlphaTested_), FieldOf<Versioned>("indirect.zMarkPipelines", zMarkPipelines_),
-				FieldOf<Versioned>("indirect.plainColour", plainColour_), FieldOf<Versioned>("indirect.plainLean", plainLean_), FieldOf<Versioned>("indirect.plainDry", plainDry_), FieldOf<Versioned>("indirect.colour", colour_), FieldOf<Versioned>("indirect.depth", depth_),
+				FieldOf<Versioned>("indirect.plainColour", plainColour_), FieldOf<Versioned>("indirect.colour", colour_), FieldOf<Versioned>("indirect.depth", depth_),
 				FieldOf<Versioned>("indirect.plainDepth", plainDepth_), FieldOf<Versioned>("indirect.deferred", deferred_),
 				FieldOf<Versioned>("indirect.deferredAlternate", deferredAlternate_),
 				FieldOf<Versioned>("indirect.deferredStencil", deferredStencil_), FieldOf<Versioned>("indirect.zLayout", zLayout_),

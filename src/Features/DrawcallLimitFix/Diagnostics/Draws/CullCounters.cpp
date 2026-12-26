@@ -268,9 +268,6 @@ namespace DCLF::Diagnostics
 				a_stats.refractionOccluded = words[kCountRefractionOccludedWord];
 				a_stats.classUnplanned = words[kCountClassUnplannedWord];
 				a_stats.classOverflow = words[kCountClassOverflowWord];
-				a_stats.leanDrawn = words[kCountLeanWord];
-				a_stats.leanOf = words[0];
-				a_stats.dryDrawn = words[kCountDryWord];
 				a_stats.deferredTested = words[kCountDeferredTestedWord];
 				a_stats.deferredInView = words[kCountDeferredInViewWord];
 				a_stats.deferredOccluded = words[kCountDeferredOccludedWord];

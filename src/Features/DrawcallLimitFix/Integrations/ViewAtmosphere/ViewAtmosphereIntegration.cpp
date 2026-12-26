@@ -27,7 +27,6 @@ namespace DCLF::Integrations::ViewAtmosphere
 		// no medium on runs it does not run. Without it the faces read the null texture.
 		void Install(Api::InstallContext& a_context)
 		{
-			a_context.RegisterViewMedium({ .name = "atmosphere and fog", .on = [] { return ORGViewAtmosphere::Get().MediumOnThisFrame(); } });
 			a_context.RegisterFrameTexture({ .name = "atmosphere and fog luminance", .textureRegister = kLuminanceRegister, .view = &NoView, .graphResources = { ORGViewAtmosphere::kLuminanceId }, .facesGraphResources = { ORGViewAtmosphereReflection::kLuminanceId }, .graphId = &MediumId<ORGViewAtmosphere::kLuminanceId> });
 			a_context.RegisterFrameTexture({ .name = "atmosphere and fog transmittance", .textureRegister = kTransmittanceRegister, .view = &NoView, .graphResources = { ORGViewAtmosphere::kTransmittanceId }, .facesGraphResources = { ORGViewAtmosphereReflection::kTransmittanceId }, .graphId = &MediumId<ORGViewAtmosphere::kTransmittanceId> });
 			a_context.RegisterFrameTexture({ .name = "atmosphere and fog parameters", .textureRegister = kParametersRegister, .view = &NoView, .graphResources = { ORGViewAtmosphere::kParametersId }, .facesGraphResources = { ORGViewAtmosphereReflection::kParametersId }, .graphId = &MediumId<ORGViewAtmosphere::kParametersId> });

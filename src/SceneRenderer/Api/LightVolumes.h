@@ -5,7 +5,6 @@
 // Without Light Limit Fix, the same contribution also supplies the frame's point light table.
 
 #include <cstdint>
-#include <optional>
 #include <string_view>
 
 namespace SceneRenderer::Api
@@ -49,36 +48,11 @@ namespace SceneRenderer::Api
 	};
 
 	/**
-	 * @brief What decides the forward draws' lean programs (ShaderPrograms::LeanProgram), which take the view's fog and atmosphere from
-	 * the shared medium only.
-	 *
-	 * - on: render thread, once per frame at the forward epoch. Whether every pixel of the frame's main view gets the medium. False
-	 *   draws the full programs, which also know the frames without it.
-	 */
-	struct ViewMediumContribution
-	{
-		std::string_view name;
-		bool (*on)() = nullptr;
-	};
-
-	/** @brief A sphere past which a light adds nothing, in absolute world units. */
-	struct LightSphere
-	{
-		float centre[3]{};
-		float radius = 0.0f;
-	};
-
-	/**
 	 * @brief The light volumes contribution.
 	 *
 	 * - landscapeFlags: objects with these property flags take only affectsLand volumes.
 	 * - sample: render thread, once per colour commit. Volumes go in the order their mask bits combine.
 	 * - pointLightsActive: whether Lighting draws read the point light table. Constant for the session.
-	 * - leanSpheres: render thread, once per colour commit. A sphere around every light the Lighting pixel stages can add this frame, for
-	 *   the draws of the lean programs (ShaderPrograms::LeanProgram). None when a draw could need the full program whatever its place:
-	 *   rain, interior window maps, a light without a bound, or more lights than a_capacity.
-	 * - dryFrame: render thread, once per colour commit, with leanSpheres. Whether the frame has neither rain nor interior window maps, so
-	 *   every main draw may take its dry program.
 	 * - pointLights: shadow lights first, in mask bit order, then plain lights. Returns how many were written.
 	 */
 	struct LightVolumesContribution
@@ -86,8 +60,6 @@ namespace SceneRenderer::Api
 		std::string_view name;
 		std::uint64_t landscapeFlags = 0;
 		void (*sample)(LightVolumeSink& a_sink) = nullptr;
-		std::optional<std::uint32_t> (*leanSpheres)(LightSphere* a_out, std::uint32_t a_capacity) = nullptr;
-		bool (*dryFrame)() = nullptr;
 		bool (*pointLightsActive)() = nullptr;
 		std::uint32_t (*pointLights)(PointLight* a_out, std::uint32_t a_capacity) = nullptr;
 	};

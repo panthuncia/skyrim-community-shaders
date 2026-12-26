@@ -1120,12 +1120,7 @@ float3 GetLightingColor(float3 msPosition, float3 worldPosition, float2 screenPo
 
 #		if defined(SKYLIGHTING)
 	float skylightingDiffuse = 1.0;
-#			if defined(IBL)
-	// With image based lighting the ambient below does not take it.
-	if (!SharedData::InInterior && !SharedData::iblSettings.EnableIBL) {
-#			else
 	if (!SharedData::InInterior) {
-#			endif
 		float3 positionMSSkylight = worldPosition;
 
 		sh2 skylightingSH = Skylighting::SampleNoBias(positionMSSkylight);
@@ -1661,13 +1656,9 @@ PS_OUTPUT main(PS_INPUT input)
 	float3 blendedColor = lightColor;
 	bool composeMedium = false;
 #	if !defined(DEFERRED) && (defined(PHYSICAL_SKY) || defined(EXP_HEIGHT_FOG))
-#		if defined(DCLF_VIEW_MEDIUM)
-	composeMedium = true;
-#		else
 	composeMedium = SharedData::PostWaterComposite &&
 	                (Permutation::ExtraShaderDescriptor & Permutation::ExtraFlags::InWorld) != 0 &&
 	                (Permutation::ExtraShaderDescriptor & Permutation::ExtraFlags::InReflection) == 0;
-#		endif
 	if (composeMedium) {
 		const ViewAtmosphere::Medium medium = ViewMedium::SampleViewMedium(input.WorldPosition.xyz, screenUV, SampBaseSampler);
 #		if defined(ADDBLEND)

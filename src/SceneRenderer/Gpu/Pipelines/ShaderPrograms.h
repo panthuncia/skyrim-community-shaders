@@ -33,16 +33,6 @@ namespace SceneRenderer
 	/** @brief ShaderStageSpec::literals bits: which runtime descriptors a pulled stage takes as literals. */
 	inline constexpr std::uint8_t kLiteralVertex = 1, kLiteralPixel = 2, kLiteralBoth = kLiteralVertex | kLiteralPixel;
 
-	/** @brief Which lean build a pulled colour pixel stage is (ShaderPrograms::LeanProgram). */
-	enum class LeanStage : std::uint8_t
-	{
-		None,
-		Unlit,       // DCLF_LEAN and DCLF_DRY
-		Dry,         // DCLF_DRY
-		ViewMedium,  // DCLF_VIEW_MEDIUM
-		Count,
-	};
-
 	/** @brief One stage of a program and its depth-only and pulled builds. */
 	struct ShaderStageSpec
 	{
@@ -65,8 +55,6 @@ namespace SceneRenderer
 		bool depthAlpha = false;
 		// A pixel stage with its view set's own define (ViewKeyRule::pixelDefine): the set's index plus one, or 0.
 		std::uint8_t pixelView = 0;
-		// A pulled colour pixel stage without the code its draws cannot need.
-		LeanStage lean = LeanStage::None;
 	};
 
 	/**
@@ -254,23 +242,6 @@ namespace SceneRenderer
 		std::shared_ptr<const ShadowProgram> FindShadow(std::uint32_t a_technique, RE::BSShader& a_utility, bool a_allowRequest = true, bool* a_requested = nullptr,
 			std::uint8_t* a_onDemand = nullptr, ProgramFailure* a_failed = nullptr);
 
-		/**
-		 * @brief A key's lean colour pixel stage, without code that would cost time and registers even in draws where it adds nothing.
-		 *
-		 * A main Lighting key has two. The unlit one (DCLF_LEAN) has no clustered light loop, no rain and no interior window maps. It is
-		 * right only for a draw that no light reaches, in a frame without rain and window maps (LeanDraw in BuildDrawsCS.hlsl,
-		 * Extensions::SampleLeanSpheres). The dry one (DCLF_DRY) keeps the light loop, so it is right for every draw of such a frame
-		 * (Extensions::DryFrame).
-		 *
-		 * A forward key's (DCLF_VIEW_MEDIUM) takes the main view's fog and atmosphere from the shared medium only, without the fog a draw
-		 * evaluates itself. It is right for every main view draw of a frame whose medium is on (Extensions::LeanForwardNow).
-		 */
-		struct LeanProgram
-		{
-			StageBinary pixel;
-			std::uint64_t fingerprint = 0, sourcesGeneration = 0;
-		};
-
 		/** @brief A draw family's programs: colour and depth, each a pulled vertex and pixel stage, plus an optional second colour program. */
 		struct DrawProgram
 		{
@@ -352,8 +323,6 @@ namespace SceneRenderer
 		template <class P>
 		using Rebuilt = std::function<void(std::shared_ptr<const P>, std::string)>;
 		void RebuildLighting(const PipelineKey& a_key, const RE::BSShader& a_lighting, Rebuilt<Program> a_done);
-		/** @brief Any thread. Compiles a_key's lean pixel stage, apart from every program entry, so nothing waits for it. */
-		void CompileLean(const PipelineKey& a_key, LeanStage a_stage, const RE::BSShader& a_shader, Rebuilt<LeanProgram> a_done);
 		void RebuildFamily(Api::ProgramFamily a_family, const PipelineKey& a_key, const RE::BSShader& a_shader, Rebuilt<Program> a_done);
 		void RebuildShadow(std::uint32_t a_technique, const RE::BSShader& a_utility, Rebuilt<ShadowProgram> a_done);
 		void RebuildDrawFamily(Api::DrawFamily a_family, const RE::BSShader& a_shader, Rebuilt<DrawProgram> a_done);
