@@ -110,7 +110,6 @@ namespace SceneRenderer::Direct
 		kLaneSunTest = 1u << 2,     // sun-miss bit computed per draw (kObjectSunTest)
 		kLaneMover = 1u << 3,       // its sphere is resampled per frame (the live column)
 		kLaneForward = 1u << 4,
-		kLaneVolumetricOnly = 1u << 6,  // a shadow caster drawn only by the volumetric copy (kObjectVolumetricOnly)
 		kLaneLandscapeLights = 1u << 7,
 		// Terrain Blending's held groups. Drawn in depth with the rest, but in colour by their own range after the decals.
 		kLaneTerrainGroup1 = 1u << 9,

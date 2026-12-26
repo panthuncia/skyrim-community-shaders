@@ -14,6 +14,7 @@
 #include "SceneRenderer/Gpu/Pipelines/ShaderPrograms.h"
 #include "State.h"
 
+#include <Render/Runtime/NullViews.h>
 #include <atomic>
 
 namespace DCLF::Features::Water::Indirect
@@ -169,7 +170,6 @@ namespace DCLF::Features::Water::Indirect
 			.name = "Water",
 			.keyName = "water",
 			.sourcePath = "Data/Shaders/Water.hlsl",
-			.nativeNote = "water stays the batch hooks'",
 			.build = Api::ProgramBuild::DeferredRanges,
 			// The material values are the water material row set's, so the rows' blocks are not read.
 			.rowBlocks = false,
@@ -221,7 +221,8 @@ namespace DCLF::Features::Water::Indirect
 			.textureRegister = kGlobalCubeRegister,
 			.faces = true,
 			.graphResources = { kGlobalCubeId },
-			.graphId = &GlobalCubeId });
+			.graphId = &GlobalCubeId,
+			.declared = org::runtime::NullViewKind::TextureCube });
 		logger::info("[DCLF] water: the Water program family and the water-mask and water-surface deferred ranges are registered");
 	}
 }

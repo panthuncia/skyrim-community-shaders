@@ -69,12 +69,7 @@ namespace
 
 	D3D11_TEXTURE3D_DESC VolumeDesc(UINT a_bind)
 	{
-		D3D11_TEXTURE3D_DESC desc{};
-		desc.Width = desc.Height = desc.Depth = 1;
-		desc.MipLevels = 1;
-		desc.Format = DXGI_FORMAT_R16G16B16A16_FLOAT;
-		desc.Usage = D3D11_USAGE_DEFAULT;
-		desc.BindFlags = a_bind;
+		CD3D11_TEXTURE3D_DESC desc(DXGI_FORMAT_R16G16B16A16_FLOAT, 1, 1, 1, 1, a_bind);
 		return desc;
 	}
 
@@ -203,12 +198,7 @@ struct ViewAtmospherePasses::Impl
 		noFog = DeclareTexture3D(
 			"ViewAtmosphere::NoFog", Dependencies{}, [](const Inputs&) { return VolumeDesc(D3D11_BIND_SHADER_RESOURCE); },
 			GraphResources::Options{ .lifetime = GraphResources::Lifetime::Persistent, .birth = Birth::Value({ 0.0f, 0.0f, 0.0f, 1.0f }) });
-		D3D11_BUFFER_DESC bufferDesc{};
-		bufferDesc.Usage = D3D11_USAGE_DEFAULT;
-		bufferDesc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
-		bufferDesc.MiscFlags = D3D11_RESOURCE_MISC_BUFFER_STRUCTURED;
-		bufferDesc.StructureByteStride = kParametersBytes;
-		bufferDesc.ByteWidth = kParametersBytes;
+		CD3D11_BUFFER_DESC bufferDesc(kParametersBytes, D3D11_BIND_SHADER_RESOURCE, D3D11_USAGE_DEFAULT, 0, D3D11_RESOURCE_MISC_BUFFER_STRUCTURED, kParametersBytes);
 		parameters = std::make_unique<GraphResources::StructuredBuffer>(bufferDesc, 1, std::string(kParametersId),
 			GraphResources::Options{ .lifetime = GraphResources::Lifetime::Persistent });
 		if (!*parameters || !luminance || !*luminance || !transmittance || !*transmittance)
@@ -415,13 +405,7 @@ struct ViewAtmospherePasses::Impl
 		noCloud = DeclareTexture2D(
 			"ViewAtmosphere::NoCloud", Dependencies{},
 			[](const Inputs&) {
-				D3D11_TEXTURE2D_DESC desc{};
-				desc.Width = desc.Height = 1;
-				desc.MipLevels = desc.ArraySize = 1;
-				desc.Format = DXGI_FORMAT_R16G16B16A16_FLOAT;
-				desc.SampleDesc.Count = 1;
-				desc.Usage = D3D11_USAGE_DEFAULT;
-				desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+				CD3D11_TEXTURE2D_DESC desc(DXGI_FORMAT_R16G16B16A16_FLOAT, 1, 1, 1, 1);
 				return desc;
 			},
 			GraphResources::Options{ .lifetime = GraphResources::Lifetime::Persistent, .birth = Birth::Value({ 1.0f, 1.0f, 1.0f, 1.0f }) });

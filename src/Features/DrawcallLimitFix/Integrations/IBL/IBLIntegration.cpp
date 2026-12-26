@@ -7,6 +7,8 @@
 #include "Features/IBL.h"
 #include "Features/IBL/IBLPasses.h"
 
+#include <Render/Runtime/NullViews.h>
+
 namespace DCLF::Integrations::IBL
 {
 	namespace
@@ -34,8 +36,8 @@ namespace DCLF::Integrations::IBL
 		{
 			a_context.RegisterFrameTexture({ .name = "ibl environment", .textureRegister = kEnvironmentRegister, .faces = true, .graphResources = { IBLPasses::kEnvId }, .graphId = &ShId<IBLPasses::kEnvId> });
 			a_context.RegisterFrameTexture({ .name = "ibl sky", .textureRegister = kSkyRegister, .faces = true, .graphResources = { IBLPasses::kSkyId }, .graphId = &ShId<IBLPasses::kSkyId> });
-			a_context.RegisterFrameTexture({ .name = "ibl static diffuse", .textureRegister = kStaticDiffuseRegister, .faces = true, .graphResources = { ::IBL::kStaticDiffuseId }, .graphId = &StaticId<::IBL::kStaticDiffuseId> });
-			a_context.RegisterFrameTexture({ .name = "ibl static specular", .textureRegister = kStaticSpecularRegister, .faces = true, .graphResources = { ::IBL::kStaticSpecularId }, .graphId = &StaticId<::IBL::kStaticSpecularId> });
+			a_context.RegisterFrameTexture({ .name = "ibl static diffuse", .textureRegister = kStaticDiffuseRegister, .faces = true, .graphResources = { ::IBL::kStaticDiffuseId }, .graphId = &StaticId<::IBL::kStaticDiffuseId>, .declared = org::runtime::NullViewKind::TextureCube });
+			a_context.RegisterFrameTexture({ .name = "ibl static specular", .textureRegister = kStaticSpecularRegister, .faces = true, .graphResources = { ::IBL::kStaticSpecularId }, .graphId = &StaticId<::IBL::kStaticSpecularId>, .declared = org::runtime::NullViewKind::TextureCube });
 		}
 	}
 

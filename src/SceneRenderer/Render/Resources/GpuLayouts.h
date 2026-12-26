@@ -127,15 +127,6 @@ namespace SceneRenderer::Draws
 	constexpr std::uint32_t kCountTerrainGroupWord = 28;  // group 1 at word 28, group 2 at word 29
 	constexpr std::uint32_t kCountTerrainNearTestedWord = 30;
 	constexpr std::uint32_t kCountTerrainNearWord = 31;
-	// Forward counters.
-	constexpr std::uint32_t kCountForwardWord = 32;
-	constexpr std::uint32_t kCountForwardTestedWord = 33;
-	constexpr std::uint32_t kCountForwardInViewWord = 34;
-	constexpr std::uint32_t kCountForwardOccludedWord = 35;
-	constexpr std::uint32_t kCountRefractionWord = 36;
-	constexpr std::uint32_t kCountRefractionTestedWord = 37;
-	constexpr std::uint32_t kCountRefractionInViewWord = 38;
-	constexpr std::uint32_t kCountRefractionOccludedWord = 39;
 	// Draws dropped for lack of a state class sub-range, either unplanned or past capacity.
 	// Both must stay 0. A draw is never drawn with another class's state.
 	constexpr std::uint32_t kCountClassUnplannedWord = 40;
@@ -255,7 +246,7 @@ namespace SceneRenderer::Draws
 	constexpr std::uint32_t kViewPointCaster = 1u << 4;  // the point lights' paraboloids
 	// Bits 5 and 6 are the occlusion maps' (sky and precipitation). Bit 7 is the water reflection's.
 	constexpr std::uint32_t kViewDecal = 1u << 8;        // a decal: the colour segment's fixed ordinal slots only
-	constexpr std::uint32_t kViewForward = 1u << 9;      // a forward object: the colour segment's forward range only
+	constexpr std::uint32_t kViewForward = 1u << 9;      // a forward object, which the CPU pipeline draws
 	constexpr std::uint32_t kViewRefraction = 1u << 10;  // a refraction object (kRasterRefraction): the refraction range only
 	// Bit 11 is First Person's.
 	// An object of a deferred range family (water): the colour segment culls it once into its deferred ranges, which a later epoch
@@ -288,11 +279,9 @@ namespace SceneRenderer::Draws
 	{
 		return MainRangeFixed(a_slot) ? DecalCountWord(a_slot) : kCountTerrainGroupWord + (a_slot - kDecalGroups);
 	}
-	// The forward range follows the terrain ranges. BuildDraws appends a decal bucket's draws to its staging half with their sort key,
-	// then ForwardSortCS fills its sorted half.
+	// BuildDraws appends a decal bucket's draws to its staging half with their sort key, then ForwardSortCS fills its sorted half.
 	constexpr const char* kForwardSortShader = "SceneRenderer/ForwardSortCS.hlsl";
-	// The refraction range follows the forward halves. It is drawn with one plain indexed indirect draw.
-	// The deferred ranges follow the refraction range, Range0 first (Api/DeferredRanges.h). Each is drawn by plain buckets.
+	// The deferred ranges follow the terrain ranges, Range0 first (Api/DeferredRanges.h). Each is drawn by plain buckets.
 	constexpr std::uint32_t kDeferredRanges = 2;
 	// Marks a terrain group 1 bucket whose twin, the next bucket, takes the slot's near blocks.
 	constexpr std::uint32_t kBucketTerrainPair = 1u << 31;
@@ -301,8 +290,7 @@ namespace SceneRenderer::Draws
 	// BuildDrawsCS routes each draw through the latch's class map and class table. Must match BuildDrawsCS.hlsl.
 	constexpr std::uint32_t kClassRangeMain = 0;
 	inline constexpr std::uint32_t ClassRangeOfSlot(std::uint32_t a_slot) { return 1 + a_slot; }
-	constexpr std::uint32_t kClassRangeForward = 1 + kMainRangeSlotCount;
-	constexpr std::uint32_t kClassRanges = kClassRangeForward + 1;
+	constexpr std::uint32_t kClassRanges = 1 + kMainRangeSlotCount;
 	constexpr std::uint32_t kClassHeaderWords = 8;
 	constexpr std::uint32_t kClassWords = 16;
 	static_assert(2 + 2 * kClassRanges <= kClassWords);
@@ -522,8 +510,6 @@ namespace SceneRenderer::Draws
 
 	// A pipeline slot with no bucket (BuildDrawsCS's kNoPipeline).
 	constexpr std::uint32_t kNoBucket = 0xFFFFFFFFu;
-	// A view forward part's slot map word (first person's). The low bits hold its range's table entry.
-	constexpr std::uint32_t kViewForwardBucket = 0x40000000u;
 	constexpr std::uint32_t kSunTestOn = 1u << 31;
 
 	/** @brief One view's row in the table read by BuildDrawsCS's single ShadowViews dispatch. */
@@ -725,9 +711,8 @@ namespace SceneRenderer::Draws
 	constexpr std::uint32_t kCullMinProjected = 0x800000;
 	// A clamped view (0xE) pancakes casters in front of its near plane onto it, so the near plane rejects nothing.
 	constexpr std::uint32_t kCullNoNearPlane = 0x200;
-	// Which caster class a shadow view draws. The volumetric copy draws only volumetric-only casters, other class-split views the rest.
-	constexpr std::uint32_t kCullCastersOnly = 0x400;
-	constexpr std::uint32_t kCullVolumetricOnly = 0x800;
+	// The volumetric lighting copy of a cascade. No object casts into that copy alone, so the view draws nothing.
+	constexpr std::uint32_t kCullNoCasters = 0x800;
 	// A sun view applies the sun's entry rule.
 	constexpr std::uint32_t kCullSunEntry = 0x1000;
 	// Skylighting's occlusion size test. A bound radius <= 32 draws nothing.

@@ -499,9 +499,8 @@ static const uint kDeferredOccluded = kVisibilityOccludedRetest;  // the HZB. Fi
 static const uint kDeferredUndrawable = kVisibilityUnpublished;   // the input has no drawable key
 // A clamped shadow view pancakes casters in front of its near plane onto it, so keep them.
 bool NoNearPlane() { return (CullFlags & 0x200) != 0; }
-// The volumetric lighting copy's views draw only volumetric-only casters, every other shadow view the rest.
-bool CastersOnly() { return (CullFlags & 0x400) != 0; }
-bool VolumetricOnly() { return (CullFlags & 0x800) != 0; }
+// The volumetric lighting copy of a cascade: no object casts into that copy alone, so its view draws nothing.
+bool NoCasters() { return (CullFlags & 0x800) != 0; }
 // A sun view: an input whose entry is outside the full-frustum processes is not a caster (kCullSunEntry).
 bool SunEntry() { return (CullFlags & 0x1000) != 0; }
 // Skylighting's occlusion map draws nothing with a bound radius of 32 or less.
@@ -529,8 +528,6 @@ static const uint kObjectMember = 1u << 30;
 static const uint kObjectFadeTest = 1u << 27;
 // A resident tree, dropped by phase 1 where BSTreeNode::OnVisible's height test would.
 static const uint kObjectHeightTest = 1u << 28;
-// A volumetric-only caster, drawn only by the volumetric copy's views.
-static const uint kObjectVolumetricOnly = 1u << 23;
 // A decal, group in bits 20-21. Never an occluder or depth input. The colour segment tests it once against this frame's HZB and
 // writes fixed slots, so overlapping decals draw in the engine's order.
 static const uint kObjectDecal = 1u << 7;
@@ -627,7 +624,7 @@ static const uint kSetClassShift = 16;
 static const uint kSetClassIndexMask = 0xFFFFu;
 static const uint kNoSetClass = 0xFFFFFFFFu;
 static const uint kClassRangeMain = 0;
-static const uint kClassRanges = 7;
+static const uint kClassRanges = 6;
 static const uint kClassHeaderBytes = 32;  // GpuLayouts.h, kClassHeaderWords
 static const uint kClassBytes = 64;        // kClassWords words
 
@@ -1280,9 +1277,7 @@ bool InputKept(DrawInputWords a_words, uint a_keyWord, uint a_drawKey, uint a_ph
 	}
 	RWByteAddressBuffer count = ResourceDescriptorHeap[CountIndex];
 	uint scratch;
-	// A shadow view draws one caster class, and the mode's inputs hold both.
-	const bool volumetricCaster = (input.w & kObjectVolumetricOnly) != 0;
-	if ((CastersOnly() && volumetricCaster) || (VolumetricOnly() && !volumetricCaster))
+	if (NoCasters())
 		return false;
 	// A sun view the frame has drop casters by feature bits, such as Interior Sun's window panes while their entries are drawn.
 	if ((a_words.words[3].z & ViewExcludedFeatureBits) != 0)  // DrawInput::sunCasterExclusion

@@ -325,7 +325,7 @@ namespace SceneRenderer::Scene
 				a_out.shadowDiffuse = static_cast<ID3D11ShaderResourceView*>(const_cast<void*>(shadowProperty->diffuseView));
 			}
 		};
-		if (shadowReject == ShadowReject::None || shadowReject == ShadowReject::VolumetricOnly) {
+		if (shadowReject == ShadowReject::None) {
 			a_out.shadowTechnique = ShadowUtilityTechnique(leaf);
 			if (shadowProperty && !(shadowProperty->flags & static_cast<std::uint64_t>(PropertyFlag::kTwoSided)) &&
 				(shadowProperty->flags & (static_cast<std::uint64_t>(PropertyFlag::kAssumeShadowmask) | static_cast<std::uint64_t>(PropertyFlag::kSkinned))))
@@ -568,11 +568,8 @@ namespace SceneRenderer::Scene
 			if (std::find_if(a_used.begin(), a_used.end(), [&](const auto& candidate) { return candidate == key; }) == a_used.end())
 				a_used.push_back(key);
 		};
-		const bool volumetricOnly = shadowReject == ShadowReject::VolumetricOnly;
-		if (shadowReject == ShadowReject::None || volumetricOnly) {
+		if (shadowReject == ShadowReject::None) {
 			++stats.shadowCasters;
-			if (volumetricOnly)
-				object.flags |= kObjectVolumetricOnly;
 			tables.shadowTechnique[objectId] = r.shadowTechnique;
 			useKey(tables.shadowKeysUsed, r.shadowTechnique);
 		} else {

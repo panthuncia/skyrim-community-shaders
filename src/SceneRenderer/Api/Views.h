@@ -133,7 +133,7 @@ namespace SceneRenderer::Api
 	 * @brief A view's shape, which tells its epochs apart.
 	 *
 	 * - faces: at most kMaxViewFaces.
-	 * - forwardPart: a forward range sorted by the depth epoch and drawn after the buckets by the colour epoch.
+	 * - forwardPart: the view has blended draws of its own. The CPU pipeline sorts them and draws them after the buckets.
 	 * - depthRange: the viewport's maximum depth until the view's work sets one.
 	 * - pipeline: how the faces cull and draw.
 	 */

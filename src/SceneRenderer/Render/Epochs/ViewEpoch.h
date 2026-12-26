@@ -71,7 +71,7 @@ namespace SceneRenderer::Draws
 		ViewKind kind;
 		std::uint32_t faces;
 		bool trees;        // draw families drawn per face, such as tree LOD
-		bool forwardPart;  // a forward range, sorted by the depth epoch and drawn after the buckets by the colour epoch
+		bool forwardPart;  // the view's blended draws, sorted by the CPU pipeline and drawn after the buckets
 		bool depthPass;    // depth epoch draws depth pipelines into the main depth, colour epoch then the colour ones
 		std::uint32_t viewBits;
 		std::array<std::uint32_t, 2> epochs;  // depth or only epoch, then colour, kNoEpoch for none
@@ -116,21 +116,18 @@ namespace SceneRenderer::Draws
 		std::uint32_t buckets = 0;  // entries a face's table holds
 		std::uint32_t faceBytes = kViewBlockBytes;
 		std::uint32_t frameBytes = 0;     // none when drawing with the main frame constants
-		std::uint32_t classMapWords = 0;  // none without a forward part
 		std::uint32_t phases = 1;         // 2 for a set that culls in two passes: a second table per face, and the face records
 		std::uint32_t shadowVolumes = 0;  // local shadow light volumes the block holds, none unless TakesShadowVolumes
 		static ViewLatchLayout Initial(const ViewTraits& a_traits)
 		{
-			return { a_traits.faces, 64, 4, a_traits.trees ? Extensions::DrawFamilyFaceBytes() : kViewBlockBytes, 0, 0,
+			return { a_traits.faces, 64, 4, a_traits.trees ? Extensions::DrawFamilyFaceBytes() : kViewBlockBytes, 0,
 				a_traits.pipeline.cull == Api::ViewPipeline::Cull::TwoPass ? 2u : 1u, TakesShadowVolumes(a_traits) ? kInitialShadowVolumes : 0u };
 		}
 		std::uint32_t MapOffset() const { return faces * static_cast<std::uint32_t>(sizeof(BuildDrawsLatch)); }
 		// Each phase's tables follow the previous phase's, a table per face.
 		std::uint32_t TableOffset(std::uint32_t a_face, std::uint32_t a_phase = 0) const { return MapOffset() + slots * 4 + (a_phase * faces + a_face) * buckets * 8; }
-		// [set indices, 0, 0, 0] then a word per set index, 16-byte aligned because the table ends on 8.
-		std::uint32_t ClassMapOffset() const { return (TableOffset(0, phases) + 15u) & ~15u; }
 		// With two phases: the retest dispatch's reset arguments, then each face's GpuFaceRecord.
-		std::uint32_t RetestResetOffset() const { return (ClassMapOffset() + (kClassHeaderWords + classMapWords) * 4 + 15u) & ~15u; }
+		std::uint32_t RetestResetOffset() const { return (TableOffset(0, phases) + 15u) & ~15u; }
 		std::uint32_t RecordOffset(std::uint32_t a_face) const { return RetestResetOffset() + 16 + a_face * static_cast<std::uint32_t>(sizeof(GpuFaceRecord)); }
 		// The local shadow lights' volumes, laid out as the main latch's.
 		std::uint32_t ShadowVolumeOffset() const { return phases > 1 ? RecordOffset(faces) : RetestResetOffset(); }
@@ -165,9 +162,7 @@ namespace SceneRenderer::Draws
 			}
 		};
 		std::vector<Bucket> buckets;
-		// Forward range per state class. Staging slots first, the sorted half after. A class without forward slots has capacity 0 and no call.
-		std::vector<SetClassRanges::Range> forwardRanges;
-		std::uint32_t forwardEntry = 0;
+		bool forward = false;  // it has blended slots. The CPU pipeline draws them, so they have no bucket
 		// Per face, the frame push data with VS and PS b12 pointing at the face's block.
 		std::vector<std::array<std::uint32_t, kFramePushWords>> push;
 		std::shared_ptr<FrameTextureTables> frameTextures;  // of the record the push words name (FrameBlockViews::textures)
@@ -193,12 +188,12 @@ namespace SceneRenderer::Draws
 		auto Fields() const
 		{
 			using enum FieldUse;
-			const auto& [kind_, resourceHeap_, samplerHeap_, indirect_, latch_, width_, height_, depthRange_, sequenceDraws_, buckets_, forwardRanges_, forwardEntry_, push_, frameTextures_,
+			const auto& [kind_, resourceHeap_, samplerHeap_, indirect_, latch_, width_, height_, depthRange_, sequenceDraws_, buckets_, forward_, push_, frameTextures_,
 				faces_, latched_, latchLayout_, map_, pyramid_] = *this;
 			return std::make_tuple(FieldOf("kind", kind_), FieldOf("latch", latch_), FieldOf("resourceHeap", resourceHeap_), FieldOf("samplerHeap", samplerHeap_),
 				FieldOf("pyramid", pyramid_), FieldOf("width", width_), FieldOf("height", height_), FieldOf("depthRange", depthRange_),
-				FieldOf("sequenceDraws", sequenceDraws_), FieldOf("forwardEntry", forwardEntry_), FieldOf("latched", latched_), FieldOf("buckets", buckets_),
-				FieldOf("push", push_), FieldOf("frameTextures", frameTextures_), FieldOf("forwardRanges", forwardRanges_), FieldOf("faces", faces_), FieldOf("indirect", indirect_),
+				FieldOf("sequenceDraws", sequenceDraws_), FieldOf("latched", latched_), FieldOf("buckets", buckets_),
+				FieldOf("push", push_), FieldOf("frameTextures", frameTextures_), FieldOf("forward", forward_), FieldOf("faces", faces_), FieldOf("indirect", indirect_),
 				FieldOf<Contents>("map", map_), FieldOf<Implied>("latchLayout", latchLayout_));
 		}
 		bool SameShape(const ViewFrame& o) const { return !DifferingField(*this, o); }
@@ -260,18 +255,16 @@ namespace SceneRenderer::Draws
 	/** @brief The targets a view's latched copies write. Declared by its own epoch or by the main epoch hosting it. */
 	std::vector<LatchedTarget> ViewLatchedTargets(const ViewBuild& a_view, const SceneBuffers& a_scene);
 
-	/** @brief A view's buckets, each slot's bucket, and the forward range after them. */
+	/** @brief A view's buckets and each slot's bucket. */
 	struct ViewPlan
 	{
 		std::vector<std::uint32_t> map;
 		std::vector<ViewFrame::Bucket> buckets;
-		std::uint32_t draws = 0;  // per face, all buckets and the forward range
-		std::vector<SetClassRanges::Range> forwardRanges;
+		std::uint32_t draws = 0;  // per face, all buckets
+		bool forward = false;     // ViewFrame::forward
 	};
 	/** @brief A pipeline slot's Z-prepass group, or kNoBucket. */
 	std::uint32_t ZGroupOf(const Lookups* a_lookups, const IndirectState& a_indirect, std::uint32_t a_slot);
-	/** @brief A pipeline slot's state class word, or kNoSetClass. */
-	std::uint32_t SetClassOf(const Lookups* a_lookups, const IndirectState& a_indirect, std::uint32_t a_slot);
 	void PlanViewBuckets(const ViewTraits& a_traits, const MainLayout& a_main, const Lookups* a_lookups, const IndirectState& a_indirect,
 		std::span<const rhi::PipelineHandle> a_slotPipelines, std::span<const std::uint8_t> a_forwardSlots, ViewPlan& a_out);
 

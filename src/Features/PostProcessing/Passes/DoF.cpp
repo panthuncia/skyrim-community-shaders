@@ -198,14 +198,7 @@ namespace PostChain
 					}
 				}
 				if (!focus) {
-					D3D11_TEXTURE2D_DESC desc{};
-					desc.Width = desc.Height = 1;
-					desc.MipLevels = 1;
-					desc.ArraySize = 1;
-					desc.Format = kFocusFormat;
-					desc.SampleDesc = { 1, 0 };
-					desc.Usage = D3D11_USAGE_DEFAULT;
-					desc.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
+					CD3D11_TEXTURE2D_DESC desc(kFocusFormat, 1, 1, 1, 1, D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS);
 					focus = std::make_unique<GraphResources::Texture2D>(desc, "PostProcessing::DoF::Focus",
 						GraphResources::Options{ .lifetime = GraphResources::Lifetime::History });
 				}

@@ -158,15 +158,7 @@ namespace
 	/** @brief The shader's copy writes the cache as a storage image. */
 	D3D11_TEXTURE2D_DESC LocalShadowCacheDesc(std::uint32_t a_resolution, std::uint32_t a_slots, DXGI_FORMAT a_format)
 	{
-		D3D11_TEXTURE2D_DESC desc{};
-		desc.Width = a_resolution;
-		desc.Height = a_resolution;
-		desc.MipLevels = 1;
-		desc.ArraySize = a_slots;
-		desc.Format = a_format;
-		desc.SampleDesc.Count = 1;
-		desc.Usage = D3D11_USAGE_DEFAULT;
-		desc.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
+		CD3D11_TEXTURE2D_DESC desc(a_format, a_resolution, a_resolution, a_slots, 1, D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS);
 		return desc;
 	}
 
@@ -416,12 +408,7 @@ void LocalShadowsPasses::Setup(std::uint32_t a_dataStride, std::uint32_t a_capac
 	shared->capacity = a_capacity;
 	shared->dataStride = a_dataStride;
 	shared->program = RenderGraph::Programs::Queue("LightLimitFix", ComputeProgram::Desc{ .source = kShader, .constantWords = ShaderBindings::Words<CopyBlock>() });
-	D3D11_BUFFER_DESC dataDesc{};
-	dataDesc.Usage = D3D11_USAGE_DEFAULT;
-	dataDesc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
-	dataDesc.MiscFlags = D3D11_RESOURCE_MISC_BUFFER_STRUCTURED;
-	dataDesc.StructureByteStride = a_dataStride;
-	dataDesc.ByteWidth = a_capacity * a_dataStride;
+	CD3D11_BUFFER_DESC dataDesc(a_capacity * a_dataStride, D3D11_BIND_SHADER_RESOURCE, D3D11_USAGE_DEFAULT, 0, D3D11_RESOURCE_MISC_BUFFER_STRUCTURED, a_dataStride);
 	shared->data = std::make_unique<GraphResources::StructuredBuffer>(dataDesc, a_capacity, std::string(kDataId),
 		GraphResources::Options{ .lifetime = GraphResources::Lifetime::Persistent });
 	if (!*shared->data)

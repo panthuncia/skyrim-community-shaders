@@ -250,7 +250,6 @@ namespace SceneRenderer
 		 */
 		void ResolveViewFrameTextures(ViewEpochState& a_state, std::vector<std::shared_ptr<const void>>& a_owners)
 		{
-			auto& textures = DCLF::GpuTextures::Get();
 			a_state.frameTextures.fill(kInvalidIndex);
 			const auto frameTextures = Extensions::RegisteredFrameTextures();
 			const auto frameTextureAt = Extensions::FrameTextureIndices();
@@ -261,10 +260,10 @@ namespace SceneRenderer
 				if (texture && texture->FacesOwnIds()) {
 					std::uint32_t own = 0;
 					if (Extensions::DeclaredTextureIndex(Extensions::GraphTextureReader::Faces, t, texture->name, texture->facesGraphResources, own)) {
-						HoldFrameTexture(a_state.frameTextureViews[t], a_state.frameTextureBindings[t], nullptr, t, 0u, a_owners);
+						HoldFrameTexture(a_state.frameTextureViews[t], a_state.frameTextureBindings[t], nullptr, t, a_owners);
 						a_state.frameTextures[t] = own;
 					} else {
-						a_state.frameTextures[t] = HoldFrameTexture(a_state.frameTextureViews[t], a_state.frameTextureBindings[t], nullptr, t, textures.NullIndex(), a_owners);
+						a_state.frameTextures[t] = HoldFrameTexture(a_state.frameTextureViews[t], a_state.frameTextureBindings[t], nullptr, t, a_owners);
 					}
 					continue;
 				}
@@ -276,18 +275,18 @@ namespace SceneRenderer
 				const auto reader = Extensions::GraphTextureReader::Faces;
 				if (texture && texture->faces && Extensions::FrameTextureIndex(reader, t, *texture, view, graphIndex)) {
 					// The graph owns the published texture, so there is no import to hold.
-					HoldFrameTexture(a_state.frameTextureViews[t], a_state.frameTextureBindings[t], nullptr, t, 0u, a_owners);
+					HoldFrameTexture(a_state.frameTextureViews[t], a_state.frameTextureBindings[t], nullptr, t, a_owners);
 					a_state.frameTextures[t] = graphIndex;
 					continue;
 				}
 				// The character light's noise reads the published HDR downsample level.
 				if (t == kCharacterLightRegister && (Extensions::AdaptedLuminanceTextureIndex(reader, t, view, graphIndex) ||
 														Extensions::EngineTargetTextureIndex(reader, t, "character light", view, Extensions::CharacterLightGraphTextureIds(), graphIndex))) {
-					HoldFrameTexture(a_state.frameTextureViews[t], a_state.frameTextureBindings[t], nullptr, t, 0u, a_owners);
+					HoldFrameTexture(a_state.frameTextureViews[t], a_state.frameTextureBindings[t], nullptr, t, a_owners);
 					a_state.frameTextures[t] = graphIndex;
 					continue;
 				}
-				a_state.frameTextures[t] = HoldFrameTexture(a_state.frameTextureViews[t], a_state.frameTextureBindings[t], view, t, view ? 0u : textures.NullIndex(), a_owners);
+				a_state.frameTextures[t] = HoldFrameTexture(a_state.frameTextureViews[t], a_state.frameTextureBindings[t], view, t, a_owners);
 			}
 		}
 

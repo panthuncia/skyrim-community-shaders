@@ -41,12 +41,10 @@ namespace SceneRenderer::Extensions
 			a_entry.label = program.label;
 			a_entry.keyName = program.keyName;
 			a_entry.sourcePath = program.sourcePath;
-			a_entry.nativeNote = program.nativeNote;
 			program.name = a_entry.name;
 			program.label = a_entry.label;
 			program.keyName = a_entry.keyName;
 			program.sourcePath = a_entry.sourcePath;
-			program.nativeNote = a_entry.nativeNote;
 			auto& faces = a_entry.contribution.faces;
 			a_entry.rowName = faces.rowName;
 			a_entry.listName = faces.listName;

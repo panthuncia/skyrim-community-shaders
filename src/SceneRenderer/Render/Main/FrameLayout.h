@@ -79,7 +79,7 @@ namespace SceneRenderer::Draws
 		// The colour segment's state class sub-ranges, in creation order. Empty in the depth segment, whose draws are bucketed.
 		std::vector<SetClassRanges> classes;
 		std::array<std::uint32_t, kTerrainGroups> terrainCapacity{};
-		// Each half of the forward range. BuildDraws appends to the staging half, the forward epoch draws the sorted half.
+		// MainLayout's. The CPU pipeline draws both. 0 for a scene without such draws.
 		std::uint32_t forwardCapacity = 0;
 		std::uint32_t refractionCapacity = 0;
 		// The colour segment's deferred ranges, bucket by bucket in draw order. A later epoch sharing this shape draws them.

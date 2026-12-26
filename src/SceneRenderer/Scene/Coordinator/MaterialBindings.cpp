@@ -108,13 +108,15 @@ namespace SceneRenderer::Scene
 		}
 
 		void Bind(ID3D11ShaderResourceView* a_view, std::uint32_t a_sourceTag, std::uint32_t& a_index, bool a_feature, std::uint32_t a_at,
-			ID3D11ShaderResourceView*& a_seen)
+			ID3D11ShaderResourceView*& a_seen, bool a_cube = false)
 		{
 			const void* owner = OwnerOf(a_feature, a_at);
 			// Asked anew if a move superseded its import, holding the old one meanwhile.
 			if (a_seen == a_view && owner && a_index != Lookups::kNone && !(a_view && DCLF::GpuTextures::Superseded(owner)))
 				return;
-			auto binding = self.MaterialViewBinding(a_view, a_sourceTag, slot);
+			// A null view asked for is a Texture2D's, which a cube slot must not read.
+			const auto& fixed = self.sharedBindings.fixed;
+			auto binding = !a_view && a_cube && fixed ? fixed->nullCube : self.MaterialViewBinding(a_view, a_sourceTag, slot);
 			if (binding.pending) {
 				pending = true;
 				holdable = holdable && owner && a_index != Lookups::kNone;
@@ -224,9 +226,10 @@ namespace SceneRenderer::Scene
 		const bool wasResolved = entry.resolved;
 		MaterialTextureBinder binder{ *this, a_slot, wasResolved, entry.bindingBlock.get() };
 		const std::uint32_t textureWritten = material.textureWritten & ~(MaterialSources::FrameCharacterLight(key.second) ? 1u << kCharacterLightTexture : 0u);
+		const std::uint32_t cubes = MaterialSources::CubeSlots(material.kind, key.second);
 		for (std::uint32_t t = 0; t < kPixelTextureSlots; ++t) {
 			if ((textureWritten >> t) & 1)
-				binder.Bind(material.textures[t], t, entry.textureIndex[t], false, t, entry.views[t]);  // a null view: the null descriptor
+				binder.Bind(material.textures[t], t, entry.textureIndex[t], false, t, entry.views[t], ((cubes >> t) & 1) != 0);  // a null view: the null descriptor
 			else
 				binder.Clear(entry.textureIndex[t], false, t, entry.views[t]);
 		}

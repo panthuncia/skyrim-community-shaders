@@ -15,6 +15,7 @@
 #include "Features/LightLimitFix/LightCulling.h"
 #include "Features/LightLimitFix/LocalShadowsPasses.h"
 
+#include <Render/Runtime/NullViews.h>
 #include <algorithm>
 #include <array>
 #include <cstdint>
@@ -82,8 +83,8 @@ namespace DCLF::Integrations::LightLimitFix
 			// t35-t37, which the colour passes declare.
 			a_context.RegisterFrameGraphBuffers({ .name = "light limit fix", .firstRegister = kLightsRegister, .resources = { LightCulling::kLightsId, LightCulling::kLightIndexListId, LightCulling::kLightGridId }, .indices = &GraphBufferIndices });
 			// The local shadow cache. EarlyPrepass updates it after the reflection's faces, which read null.
-			a_context.RegisterFrameTexture({ .name = "light limit fix local shadow data", .textureRegister = kLocalShadowDataRegister, .graphResources = { LocalShadowsPasses::kDataId }, .graphId = &LocalShadowsId<LocalShadowsPasses::kDataId> });
-			a_context.RegisterFrameTexture({ .name = "light limit fix local shadow maps", .textureRegister = kLocalShadowMapsRegister, .graphResources = { LocalShadowsPasses::kCacheId }, .graphId = &LocalShadowsId<LocalShadowsPasses::kCacheId> });
+			a_context.RegisterFrameTexture({ .name = "light limit fix local shadow data", .textureRegister = kLocalShadowDataRegister, .graphResources = { LocalShadowsPasses::kDataId }, .graphId = &LocalShadowsId<LocalShadowsPasses::kDataId>, .declared = org::runtime::NullViewKind::StructuredBuffer });
+			a_context.RegisterFrameTexture({ .name = "light limit fix local shadow maps", .textureRegister = kLocalShadowMapsRegister, .graphResources = { LocalShadowsPasses::kCacheId }, .graphId = &LocalShadowsId<LocalShadowsPasses::kCacheId>, .declared = org::runtime::NullViewKind::Texture2DArray });
 			// The effect sprites that give lights.
 			ParticleSprites::Install(a_context);
 			// StrictLightData, bound per draw, so frame blocks leave PS b3 out.

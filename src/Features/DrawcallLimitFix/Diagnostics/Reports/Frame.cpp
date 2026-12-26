@@ -254,9 +254,6 @@ void DCLF::Reports::Stats(std::uint32_t frame, SceneRenderer::FrameDriver::Count
 				!draws.terrainCpu ? std::string() :
 									fmt::format("; the CPU over the same inputs: {} tested, {} near{}", draws.terrainCpuTested, draws.terrainCpuNear,
 										(draws.terrainNearTested == draws.terrainCpuTested && draws.terrainNear == draws.terrainCpuNear) ? " <- OK" : " <- TB NEAR"));
-		if (draws.forwardTested || draws.forwardDrawn)
-			logger::info("[DCLF] forward (T7d, sampled frame): {} forward inputs tested, {} in the frustum, {} occluded, {} draws sorted for the forward epoch",
-				draws.forwardTested, draws.forwardInView, draws.forwardOccluded, draws.forwardDrawn);
 		// Colour draws dropped for want of a state class sub-range. There must be none.
 		if (indirect.stateClasses)
 			logger::info("[DCLF] state classes (sampled frame): {} colour draws without a class sub-range, {} past their sub-range's capacity{}", draws.classUnplanned,
@@ -265,11 +262,6 @@ void DCLF::Reports::Stats(std::uint32_t frame, SceneRenderer::FrameDriver::Count
 		if (indirect.classParityChecks)
 			logger::info("[DCLF] set classes (CPU, published versions so far): {} checks, {} failed{}", indirect.classParityChecks, indirect.classParityMismatches,
 				indirect.classParityMismatches ? " <- SET CLASS" : " <- OK");
-		if (draws.refractionTested || draws.refractionDrawn)
-			logger::info(
-				"[DCLF] refraction (T7d, sampled frame): {} refraction inputs tested, {} in the frustum, {} occluded or under a faded root, {} draws "
-				"into the refraction normals",
-				draws.refractionTested, draws.refractionInView, draws.refractionOccluded, draws.refractionDrawn);
 		// Printed only while a deferred range has inputs.
 		if (draws.deferredTested || draws.deferredDropped)
 			logger::info("[DCLF] deferred ranges (sampled frame): {} inputs tested, {} in the frustum, {} occluded, {} draws dropped (no bucket or no room){}",

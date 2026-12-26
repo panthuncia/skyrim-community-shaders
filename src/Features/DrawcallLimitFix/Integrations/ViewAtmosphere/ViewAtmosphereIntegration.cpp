@@ -9,6 +9,8 @@
 #include "Features/ViewAtmosphere/ViewAtmospherePasses.h"
 #include "Features/ViewAtmosphere/ViewAtmosphereReflection.h"
 
+#include <Render/Runtime/NullViews.h>
+
 namespace DCLF::Integrations::ViewAtmosphere
 {
 	namespace
@@ -24,9 +26,9 @@ namespace DCLF::Integrations::ViewAtmosphere
 		// no medium on runs it does not run. Without it the faces read the null texture.
 		void Install(Api::InstallContext& a_context)
 		{
-			a_context.RegisterFrameTexture({ .name = "atmosphere and fog luminance", .textureRegister = kLuminanceRegister, .faces = true, .graphResources = { ViewAtmospherePasses::kLuminanceId }, .facesGraphResources = { ViewAtmosphereReflection::kLuminanceId }, .graphId = &MediumId<ViewAtmospherePasses::kLuminanceId> });
-			a_context.RegisterFrameTexture({ .name = "atmosphere and fog transmittance", .textureRegister = kTransmittanceRegister, .faces = true, .graphResources = { ViewAtmospherePasses::kTransmittanceId }, .facesGraphResources = { ViewAtmosphereReflection::kTransmittanceId }, .graphId = &MediumId<ViewAtmospherePasses::kTransmittanceId> });
-			a_context.RegisterFrameTexture({ .name = "atmosphere and fog parameters", .textureRegister = kParametersRegister, .faces = true, .graphResources = { ViewAtmospherePasses::kParametersId }, .facesGraphResources = { ViewAtmosphereReflection::kParametersId }, .graphId = &MediumId<ViewAtmospherePasses::kParametersId> });
+			a_context.RegisterFrameTexture({ .name = "atmosphere and fog luminance", .textureRegister = kLuminanceRegister, .faces = true, .graphResources = { ViewAtmospherePasses::kLuminanceId }, .facesGraphResources = { ViewAtmosphereReflection::kLuminanceId }, .graphId = &MediumId<ViewAtmospherePasses::kLuminanceId>, .declared = org::runtime::NullViewKind::Texture3D });
+			a_context.RegisterFrameTexture({ .name = "atmosphere and fog transmittance", .textureRegister = kTransmittanceRegister, .faces = true, .graphResources = { ViewAtmospherePasses::kTransmittanceId }, .facesGraphResources = { ViewAtmosphereReflection::kTransmittanceId }, .graphId = &MediumId<ViewAtmospherePasses::kTransmittanceId>, .declared = org::runtime::NullViewKind::Texture3D });
+			a_context.RegisterFrameTexture({ .name = "atmosphere and fog parameters", .textureRegister = kParametersRegister, .faces = true, .graphResources = { ViewAtmospherePasses::kParametersId }, .facesGraphResources = { ViewAtmosphereReflection::kParametersId }, .graphId = &MediumId<ViewAtmospherePasses::kParametersId>, .declared = org::runtime::NullViewKind::StructuredBuffer });
 		}
 	}
 

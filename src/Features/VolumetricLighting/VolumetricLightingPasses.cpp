@@ -165,14 +165,7 @@ namespace
 	/** @brief The density volume's description. The engine's accumulation volume format (AE 0x1414c5fa0). */
 	D3D11_TEXTURE3D_DESC VolumeDesc(const VolumeSize& a_size)
 	{
-		D3D11_TEXTURE3D_DESC desc{};
-		desc.Width = (std::max)(a_size.width, 1u);
-		desc.Height = (std::max)(a_size.height, 1u);
-		desc.Depth = (std::max)(a_size.depth, 1u);
-		desc.MipLevels = 1;
-		desc.Format = DXGI_FORMAT_R16_FLOAT;
-		desc.Usage = D3D11_USAGE_DEFAULT;
-		desc.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
+		CD3D11_TEXTURE3D_DESC desc(DXGI_FORMAT_R16_FLOAT, (std::max)(a_size.width, 1u), (std::max)(a_size.height, 1u), (std::max)(a_size.depth, 1u), 1, D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS);
 		return desc;
 	}
 
@@ -1041,14 +1034,7 @@ void VolumetricLightingPasses::Setup()
 		fixed->noiseSize = NoiseSize();
 		if (!fixed->noiseSize)
 			Fatal("the noise volume's INI size (iVolumetricLightingNoiseTexture*:Display) is not readable");
-		D3D11_TEXTURE3D_DESC noise{};
-		noise.Width = fixed->noiseSize.width;
-		noise.Height = fixed->noiseSize.height;
-		noise.Depth = fixed->noiseSize.depth;
-		noise.MipLevels = 1;
-		noise.Format = DXGI_FORMAT_R8_UNORM;
-		noise.Usage = D3D11_USAGE_DEFAULT;
-		noise.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
+		CD3D11_TEXTURE3D_DESC noise(DXGI_FORMAT_R8_UNORM, fixed->noiseSize.width, fixed->noiseSize.height, fixed->noiseSize.depth, 1, D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS);
 		fixed->noiseVolume = std::make_unique<GraphResources::Texture3D>(noise, "VolumetricLighting::Noise", GraphResources::Options{ .lifetime = GraphResources::Lifetime::Persistent });
 
 		auto made = std::make_unique<Impl>();

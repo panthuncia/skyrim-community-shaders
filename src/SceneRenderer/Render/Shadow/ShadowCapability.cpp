@@ -311,7 +311,7 @@ namespace SceneRenderer
 			const std::uint32_t technique = ModeTechnique(tables, m, a_slot);
 			if (!technique)
 				continue;
-			const auto& states = inputs->rasterStates[m].Of(VolumetricClass(m, object.flags));
+			const auto& states = inputs->rasterStates[m].casters;
 			if (states.empty())
 				continue;
 			const ShadowPipelineKey key{ BaseTechnique(tables, m, a_slot), (object.flags & kObjectTwoSided) ? kRasterTwoSided : 0u,

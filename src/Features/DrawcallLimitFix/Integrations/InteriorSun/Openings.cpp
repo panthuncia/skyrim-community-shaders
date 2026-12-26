@@ -654,12 +654,7 @@ namespace DCLF::Integrations::InteriorSun::Openings
 
 		D3D11_BUFFER_DESC BufferDesc(std::uint32_t a_words)
 		{
-			D3D11_BUFFER_DESC desc{};
-			desc.ByteWidth = a_words * 4;
-			desc.Usage = D3D11_USAGE_DEFAULT;
-			desc.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
-			desc.MiscFlags = D3D11_RESOURCE_MISC_BUFFER_STRUCTURED;
-			desc.StructureByteStride = 4;
+			CD3D11_BUFFER_DESC desc(a_words * 4, D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS, D3D11_USAGE_DEFAULT, 0, D3D11_RESOURCE_MISC_BUFFER_STRUCTURED, 4);
 			return desc;
 		}
 
@@ -693,12 +688,7 @@ namespace DCLF::Integrations::InteriorSun::Openings
 		made->work = buffer("InteriorSun::OpeningWork", Vars::InteriorSunOpeningsWork(), WorkWords());
 		const auto depthDesc = [](const Inputs& a_in) {
 			const std::uint32_t size = a_in.Get(Vars::InteriorSunOpeningsWork()) ? kMaxGrid : 1u;
-			D3D11_TEXTURE2D_DESC desc{};
-			desc.Width = desc.Height = size;
-			desc.MipLevels = desc.ArraySize = desc.SampleDesc.Count = 1;
-			desc.Format = DXGI_FORMAT_R32_FLOAT;
-			desc.Usage = D3D11_USAGE_DEFAULT;
-			desc.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET;
+			CD3D11_TEXTURE2D_DESC desc(DXGI_FORMAT_R32_FLOAT, size, size, 1, 1, D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET);
 			return desc;
 		};
 		made->depth = DeclareTexture2D("InteriorSun::OpeningShell", DependsOn(Vars::InteriorSunOpeningsWork()), depthDesc, options);

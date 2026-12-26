@@ -603,6 +603,14 @@ namespace SceneRenderer::Family
 		return true;
 	}
 
+	void SetAlphaOver(ProgramKey& a_key, std::uint32_t a_sourceAlpha)
+	{
+		D3D11_BLEND_DESC desc{};
+		desc.RenderTarget[0] = { TRUE, D3D11_BLEND_SRC_ALPHA, D3D11_BLEND_INV_SRC_ALPHA, D3D11_BLEND_OP_ADD, static_cast<D3D11_BLEND>(a_sourceAlpha), D3D11_BLEND_INV_SRC_ALPHA,
+			D3D11_BLEND_OP_ADD, D3D11_COLOR_WRITE_ENABLE_ALL };
+		EncodeBlend(desc, a_key.blend);
+	}
+
 	EngineDrawPrograms::EngineDrawPrograms(std::string a_family, ProgramSource a_source) :
 		impl(std::make_unique<Impl>(std::move(a_family), std::move(a_source)))
 	{

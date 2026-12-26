@@ -17,6 +17,8 @@
 #include "Features/ViewAtmosphere/ViewAtmosphereReflection.h"
 #include "RenderGraph/PublishedResources.h"
 
+#include <Render/Runtime/NullViews.h>
+
 #include <format>
 
 namespace DCLF::Integrations::PhysicalSky
@@ -82,6 +84,13 @@ namespace DCLF::Integrations::PhysicalSky
 			return GpuTextures::NullView(Kind);
 		}
 
+		constexpr org::runtime::NullViewKind NullKindOf(PhysSkyKind a_kind)
+		{
+			return a_kind == PhysSkyKind::Texture3D ? org::runtime::NullViewKind::Texture3D :
+			       a_kind == PhysSkyKind::Cube      ? org::runtime::NullViewKind::TextureCube :
+			                                          org::runtime::NullViewKind::Texture2D;
+		}
+
 		// The view medium's cloud depth: the clouds' filtered depth target.
 		std::string_view PhysSkyMediumCloudDepthId()
 		{
@@ -101,7 +110,7 @@ namespace DCLF::Integrations::PhysicalSky
 			constexpr std::size_t slot = PhysSkySlotOf(Register);
 			static_assert(slot < kLatchedTextureRegisters.size());
 			a_context.RegisterFrameTexture(
-				{ .name = a_name, .textureRegister = Register, .view = &PhysSkyNullView<kLatchedTextureKinds[slot]>, .graphResources = { kPhysSkySlots[slot].id }, .graphId = &PhysSkyFrameId<Register> });
+				{ .name = a_name, .textureRegister = Register, .view = &PhysSkyNullView<kLatchedTextureKinds[slot]>, .graphResources = { kPhysSkySlots[slot].id }, .graphId = &PhysSkyFrameId<Register>, .declared = NullKindOf(kLatchedTextureKinds[slot]) });
 		}
 
 		// Commits read the LUTs ordered after the LUT passes at EarlyPrepass.

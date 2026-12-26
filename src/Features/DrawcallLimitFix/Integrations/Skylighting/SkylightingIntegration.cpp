@@ -11,6 +11,8 @@
 #include "Features/Skylighting.h"
 #include "Features/Skylighting/SkylightingPasses.h"
 
+#include <Render/Runtime/NullViews.h>
+
 namespace DCLF::Integrations::Skylighting
 {
 	namespace
@@ -42,13 +44,13 @@ namespace DCLF::Integrations::Skylighting
 		// Commits read the published volumes ordered after the update at the Prepass anchor.
 		void Install(Api::InstallContext& a_context)
 		{
-			const auto add = [&]<const std::string_view & Id>(std::string_view a_name, std::uint32_t a_register) {
-				a_context.RegisterFrameTexture({ .name = a_name, .textureRegister = a_register, .faces = true, .graphResources = { Id }, .graphId = &UpdatedId<Id>, .standingGraphId = &StandingId<Id> });
+			const auto add = [&]<const std::string_view & Id>(std::string_view a_name, std::uint32_t a_register, org::runtime::NullViewKind a_declared) {
+				a_context.RegisterFrameTexture({ .name = a_name, .textureRegister = a_register, .faces = true, .graphResources = { Id }, .graphId = &UpdatedId<Id>, .standingGraphId = &StandingId<Id>, .declared = a_declared });
 			};
-			add.operator()<SkylightingPasses::kProbeArrayId>("skylighting probes", kProbeArrayRegister);
-			add.operator()<SkylightingPasses::kShadowVisibilityId>("skylighting shadow visibility", kShadowVisibilityRegister);
-			add.operator()<SkylightingPasses::kCoverageId>("skylighting coverage", kCoverageRegister);
-			add.operator()<SkylightingPasses::kZenithId>("skylighting zenith", kZenithRegister);
+			add.operator()<SkylightingPasses::kProbeArrayId>("skylighting probes", kProbeArrayRegister, org::runtime::NullViewKind::Texture3D);
+			add.operator()<SkylightingPasses::kShadowVisibilityId>("skylighting shadow visibility", kShadowVisibilityRegister, org::runtime::NullViewKind::Texture3D);
+			add.operator()<SkylightingPasses::kCoverageId>("skylighting coverage", kCoverageRegister, org::runtime::NullViewKind::Texture3D);
+			add.operator()<SkylightingPasses::kZenithId>("skylighting zenith", kZenithRegister, org::runtime::NullViewKind::Texture2D);
 		}
 	}
 

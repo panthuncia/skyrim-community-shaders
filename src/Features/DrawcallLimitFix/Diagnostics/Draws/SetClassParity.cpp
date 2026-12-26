@@ -1,7 +1,6 @@
 // Set class parity. Every kInterval-th colour epoch, BuildDraws' state class sub-ranges and count words are copied to staging and
 // read a few epochs later without waiting. Each drawn sequence must name a pipeline its class's execution sets hold, at the
 // index its input's set index maps to. A draw in another class's sub-range would get that class's fixed-function state.
-// The first-person forward range is not checked.
 
 #include "DrawsState.h"
 #include "DrawsView.h"
@@ -21,8 +20,6 @@ namespace DCLF::Diagnostics
 		{
 			if (a_range == Draws::kClassRangeMain)
 				return "main";
-			if (a_range == Draws::kClassRangeForward)
-				return "forward";
 			const std::uint32_t slot = a_range - Draws::ClassRangeOfSlot(0);
 			return slot < kDecalGroups ? fmt::format("decal group {}", slot + 1) : fmt::format("terrain group {}", slot - kDecalGroups + 1);
 		}
@@ -91,7 +88,7 @@ namespace DCLF::Diagnostics
 
 		/** @brief Each sequence with an index count must name a pipeline its class's sets hold, at an index one of its object's set indices maps to. */
 		void CheckSequences(const DrawsState::SetClassReadback& a_readback, std::span<const std::uint32_t> a_classOf, const DrawSequence* a_sequences, const SubRange& a_sub,
-			const char* a_half, ParityCounter& a_parity, std::uint64_t& a_draws)
+			ParityCounter& a_parity, std::uint64_t& a_draws)
 		{
 			std::uint32_t previous = 0;
 			for (std::uint32_t k = 0; k < a_sub.drawn; ++k) {
@@ -100,7 +97,7 @@ namespace DCLF::Diagnostics
 					continue;  // draws nothing, a culled decal or another class's filler
 				++a_draws;
 				const std::uint32_t object = sequence.objectIndex & kObjectIndexMask;
-				const auto where = [&] { return fmt::format("class {} {} sub-range{} slot {} (object {})", a_sub.c, RangeName(a_sub.r), a_half, k, object); };
+				const auto where = [&] { return fmt::format("class {} {} sub-range slot {} (object {})", a_sub.c, RangeName(a_sub.r), k, object); };
 				a_parity.Check(sequence.pipelineIndex < a_sub.pipelines, [&] {
 					return fmt::format("{}: pipeline index {} past the class's {} pipelines", where(), sequence.pipelineIndex, a_sub.pipelines);
 				});
@@ -139,7 +136,6 @@ namespace DCLF::Diagnostics
 				a_parity.Check(false, [&] { return std::string("the shape has no class map"); });
 				return a_readback.classOf;
 			}
-			// The forward buckets' words follow the set indices' class words.
 			const auto words = std::span<const std::uint32_t>(plan->map).subspan(Draws::kClassHeaderWords).first(std::min<std::size_t>(plan->map[0], plan->map.size() - Draws::kClassHeaderWords));
 			a_parity.Check(std::ranges::equal(words, a_readback.classOf), [&] {
 				return fmt::format("the class plan's map ({} words) is not the indirect state's class words ({})", words.size(), a_readback.classOf.size());
@@ -158,7 +154,7 @@ namespace DCLF::Diagnostics
 			const std::uint32_t classCountWords = BufferBytes(a_readback.classCounts.get()) / sizeof(std::uint32_t);
 			const auto& classes = a_readback.classes;
 			ParityCounter parity;
-			std::uint64_t subRanges = 0, draws = 0, decalDraws = 0, forwardDraws = 0, otherDraws = 0;
+			std::uint64_t subRanges = 0, draws = 0, decalDraws = 0, otherDraws = 0;
 			// BuildDraws counts dropped draws here. There must be none, since a dropped draw is an object not drawn.
 			const std::uint32_t unplanned = kCountClassUnplannedWord < countWords ? count[kCountClassUnplannedWord] : 0;
 			const std::uint32_t overflow = kCountClassOverflowWord < countWords ? count[kCountClassOverflowWord] : 0;
@@ -174,7 +170,6 @@ namespace DCLF::Diagnostics
 				for (std::uint32_t r = 0; r < Draws::kClassRanges; ++r) {
 					const auto& range = classes[c].ranges[r];
 					const bool decal = r >= Draws::ClassRangeOfSlot(0) && r < Draws::ClassRangeOfSlot(kDecalGroups);
-					const bool forward = r == Draws::kClassRangeForward;
 					// A decal group's count word covers all its classes' sub-ranges. Otherwise it is the class's own word.
 					const std::uint32_t countWord = decal ? Draws::DecalCountWord(r - Draws::ClassRangeOfSlot(0)) : Draws::ClassCountWord(c, r);
 					const bool counted = decal ? countWord < countWords : countWord < classCountWords;
@@ -196,19 +191,15 @@ namespace DCLF::Diagnostics
 					parity.Check(counted && drawn <= range.capacity, [&] {
 						return fmt::format("class {} {} sub-range: count {} over its capacity {}{}", c, RangeName(r), drawn, range.capacity, counted ? "" : " (no count word)");
 					});
-					parity.Check(std::uint64_t(range.first) + (forward ? 2ull : 1ull) * range.capacity <= sequenceSlots, [&] {
+					parity.Check(std::uint64_t(range.first) + range.capacity <= sequenceSlots, [&] {
 						return fmt::format("class {} {} sub-range [{}, +{}) past the sequences' {} slots", c, RangeName(r), range.first, range.capacity, sequenceSlots);
 					});
-					if (std::uint64_t(range.first) + (forward ? 2ull : 1ull) * range.capacity > sequenceSlots)
+					if (std::uint64_t(range.first) + range.capacity > sequenceSlots)
 						continue;
-					// The forward range has BuildDraws' staging half and ForwardSortCS's sorted half, which the forward epoch draws.
 					const SubRange sub{ c, r, pipelines, std::min(drawn, range.capacity), r == Draws::kClassRangeMain && a_readback.sorted };
 					const std::uint64_t drawsBefore = draws;
-					CheckSequences(a_readback, classOf, sequences + range.first, sub, forward ? " (staging)" : "", parity, draws);
-					if (forward)
-						CheckSequences(a_readback, classOf, sequences + range.first + range.capacity, sub, " (sorted)", parity, draws);
-					(decal ? decalDraws : forward ? forwardDraws :
-													otherDraws) += draws - drawsBefore;
+					CheckSequences(a_readback, classOf, sequences + range.first, sub, parity, draws);
+					(decal ? decalDraws : otherDraws) += draws - drawsBefore;
 				}
 			}
 			// Plain buckets. Each count must be within capacity, each drawn sequence must carry a set index its object's inputs have,
@@ -246,9 +237,9 @@ namespace DCLF::Diagnostics
 				checkBuckets("decal", plan->decals, [&](std::size_t a_b) { return plan->DecalCountWord(a_b); }, 2, decalDraws);
 			}
 			const auto line = fmt::format(
-				"[DCLF] set classes (GPU, colour epoch {}): {} classes, {} sub-ranges, {} draws checked ({} main and terrain, {} decals, {} forward: both halves), "
-				"{} without a class sub-range, {} over capacity; {} checks, {} failed (not the first-person forward range)",
-				a_readback.armedEpoch, classes.size(), subRanges, draws, otherDraws, decalDraws, forwardDraws, unplanned, overflow, parity.checks, parity.mismatches);
+				"[DCLF] set classes (GPU, colour epoch {}): {} classes, {} sub-ranges, {} draws checked ({} main and terrain, {} decals), "
+				"{} without a class sub-range, {} over capacity; {} checks, {} failed",
+				a_readback.armedEpoch, classes.size(), subRanges, draws, otherDraws, decalDraws, unplanned, overflow, parity.checks, parity.mismatches);
 			if (!parity.mismatches)
 				logger::info("{} <- OK", line);
 			else

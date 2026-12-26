@@ -297,8 +297,6 @@ struct RealRain : Feature
 	std::span<const float4> BuildDriftTable();
 	/** @brief How many times the near rain volume is drawn for DropDensity at the rain rate, the engine's own included. */
 	std::uint32_t GetDropCopies() const;
-	/** @brief The refractive drops' alpha blending. Null if it failed to create. */
-	ID3D11BlendState* GetBlendState() const { return alphaBlendState.get(); }
 	/** @brief Why refractive rain cannot be drawn, for the menus: the rendering mode, or the bundled texture's failure. Empty when it can. */
 	std::string UnavailableReason() const;
 	/** @brief True while Effects 11 is active and owns the [RAIN] settings. */
@@ -364,8 +362,6 @@ private:
 	/// sample apart
 	std::array<float4, kDriftTableSize> driftTableUpload{};
 	std::atomic_bool layerRecompileRequested{ false };  ///< Set by ClearShaderCache
-
-	winrt::com_ptr<ID3D11BlendState> alphaBlendState;
 
 	// Cached: the feature buffer is rebuilt several times per frame
 	PerFrame perFrameCache{};

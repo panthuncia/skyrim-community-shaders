@@ -186,7 +186,7 @@ namespace SceneRenderer
 		/** @brief Render thread. Creates a view's graph resources once its targets are known. */
 		bool SetupView(ViewKind a_kind);
 		/** @brief Grows a view's latch layout and buffers. */
-		void RequireView(GrowthBuild& a_build, ViewResources& a_view, std::uint32_t a_slots, std::uint32_t a_buckets, std::uint32_t a_draws, std::uint32_t a_classMapWords);
+		void RequireView(GrowthBuild& a_build, ViewResources& a_view, std::uint32_t a_slots, std::uint32_t a_buckets, std::uint32_t a_draws);
 		/** @brief Imports a DepthTarget view's target, kPOST_ZPREPASS_COPY, again whenever it changes. */
 		bool ImportViewDepthTarget(ViewKind a_kind);
 		/** @brief Imports a ColourWithOwnDepth view's engine target with DCLF's own depth, again whenever it changes. */

@@ -315,14 +315,6 @@ namespace DCLF::Diagnostics
 				a_stats.terrainNearTested = words[kCountTerrainNearTestedWord];
 				a_stats.terrainNear = words[kCountTerrainNearWord];
 				a_stats.terrainCpu = sample->terrainCpu;
-				a_stats.forwardDrawn = words[kCountForwardWord];
-				a_stats.forwardTested = words[kCountForwardTestedWord];
-				a_stats.forwardInView = words[kCountForwardInViewWord];
-				a_stats.forwardOccluded = words[kCountForwardOccludedWord];
-				a_stats.refractionDrawn = words[kCountRefractionWord];
-				a_stats.refractionTested = words[kCountRefractionTestedWord];
-				a_stats.refractionInView = words[kCountRefractionInViewWord];
-				a_stats.refractionOccluded = words[kCountRefractionOccludedWord];
 				a_stats.classUnplanned = words[kCountClassUnplannedWord];
 				a_stats.classOverflow = words[kCountClassOverflowWord];
 				a_stats.deferredTested = words[kCountDeferredTestedWord];

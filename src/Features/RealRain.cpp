@@ -10,7 +10,6 @@
 
 #include "I18n/I18n.h"
 #include "Menu.h"
-#include "RenderGraph/Fatal.h"
 #include "State.h"
 #include "Utils/D3D.h"
 #include "Utils/DebugSection.h"
@@ -285,18 +284,6 @@ void RealRain::SetupResources()
 {
 	defaultRaindrops = LoadRaindropTexture(kDefaultRaindropsPath, "RealRain::DefaultRaindrops");
 
-	D3D11_BLEND_DESC blendDesc{};
-	blendDesc.RenderTarget[0].BlendEnable = TRUE;
-	blendDesc.RenderTarget[0].SrcBlend = D3D11_BLEND_SRC_ALPHA;
-	blendDesc.RenderTarget[0].DestBlend = D3D11_BLEND_INV_SRC_ALPHA;
-	blendDesc.RenderTarget[0].BlendOp = D3D11_BLEND_OP_ADD;
-	blendDesc.RenderTarget[0].SrcBlendAlpha = D3D11_BLEND_ONE;
-	blendDesc.RenderTarget[0].DestBlendAlpha = D3D11_BLEND_INV_SRC_ALPHA;
-	blendDesc.RenderTarget[0].BlendOpAlpha = D3D11_BLEND_OP_ADD;
-	blendDesc.RenderTarget[0].RenderTargetWriteMask = D3D11_COLOR_WRITE_ENABLE_ALL;
-	if (FAILED(globals::d3d::device->CreateBlendState(&blendDesc, alphaBlendState.put())))
-		RenderGraph::Fatal("Real Rain", "its alpha blend state could not be made");
-	Util::SetResourceName(alphaBlendState.get(), "RealRain::AlphaBlendState");
 	RealRainPasses::Get().Setup();
 }
 

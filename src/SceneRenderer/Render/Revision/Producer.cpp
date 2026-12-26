@@ -83,7 +83,7 @@ namespace SceneRenderer
 		{
 			/**
 			 * @brief A slot's state class and colour range. Must route the same way as BuildDrawsCS does by object flags.
-			 * False when the slot has no pipeline in the set version, or no class call draws it, as with refraction.
+			 * False when the slot has no pipeline in the set version, or no class call draws it, as with the forward family.
 			 */
 			bool SlotClassRange(const Lookups& a_lookups, const SceneTables& a_tables, const IndirectState& a_indirect, std::uint32_t a_slot, std::uint32_t& a_class,
 				std::uint32_t& a_range)
@@ -94,20 +94,18 @@ namespace SceneRenderer
 				const auto& key = a_tables.pipelines[a_slot];
 				if (entry.setIndex == Lookups::kNone || !(entry.key == key) || entry.setIndex >= a_indirect.classOf.size() || a_indirect.classOf[entry.setIndex] == kNoSetClass)
 					return false;
-				// The deferred ranges draw these keys, never a class call.
-				if (Extensions::FamilyRules(key.rasterFlags).deferredRanges)
+				// The deferred ranges draw these keys, never a class call, and the CPU pipeline draws the forward family.
+				const std::uint32_t flags = key.rasterFlags;
+				if (Extensions::FamilyRules(flags).deferredRanges || (RasterForward(flags) && !RasterDecalGroup(flags)))
 					return false;
 				a_class = a_indirect.classOf[entry.setIndex] >> kSetClassShift;
-				const std::uint32_t flags = key.rasterFlags;
 				if (const std::uint32_t group = RasterDecalGroup(flags))
 					a_range = ClassRangeOfSlot(group - 1);
-				else if (RasterForward(flags))
-					a_range = kClassRangeForward;
 				else if (const std::uint32_t terrain = RasterTerrainGroup(flags))
 					a_range = ClassRangeOfSlot(kDecalGroups + terrain - 1);
 				else
 					a_range = kClassRangeMain;
-				return a_class < a_indirect.classes.size() && !(a_range == kClassRangeForward && RasterRefraction(flags));
+				return a_class < a_indirect.classes.size();
 			}
 
 			/** @brief Lay out a_plan's sub-ranges from their capacities, and fill its latch words. */
@@ -119,7 +117,6 @@ namespace SceneRenderer
 				auto& classes = a_plan.classes;
 				std::uint32_t keys = 0, main = 0, decals = 0;
 				std::array<std::uint32_t, kTerrainGroups> terrain{ a_layout.sequenceDraws, a_layout.sequenceDraws + a_layout.terrainCapacity[0] };
-				std::uint32_t forward = a_layout.sequenceDraws + a_layout.terrainCapacity[0] + a_layout.terrainCapacity[1];
 				for (std::size_t c = 0; c < classes.size(); ++c) {
 					auto& ranges = classes[c].ranges;
 					classes[c].keyBase = keys;
@@ -132,10 +129,6 @@ namespace SceneRenderer
 						range.first = terrain[g];
 						terrain[g] += range.capacity;
 					}
-					// Forward takes two halves per class, staging then sorted.
-					auto& pair = ranges[kClassRangeForward];
-					pair.first = forward;
-					forward += 2 * pair.capacity;
 				}
 				for (std::uint32_t g = 0; g < kDecalGroups; ++g)
 					for (std::size_t c = 0; c < classes.size(); ++c)
@@ -233,8 +226,7 @@ namespace SceneRenderer
 					range.clear();
 				const auto slots = static_cast<std::uint32_t>(std::min(a_layout.slotCapacity.size(), a_tables.pipelines.size()));
 				const auto sets = static_cast<std::uint32_t>(a_indirect.classOf.size());
-				std::uint64_t first = std::uint64_t(a_layout.sequenceDraws) + a_layout.terrainCapacity[0] + a_layout.terrainCapacity[1] + 2ull * a_layout.forwardCapacity +
-				                      a_layout.refractionCapacity;
+				std::uint64_t first = std::uint64_t(a_layout.sequenceDraws) + a_layout.terrainCapacity[0] + a_layout.terrainCapacity[1];
 				std::uint32_t countWord = static_cast<std::uint32_t>(a_plan.classes.size()) * kClassRanges +
 				                          static_cast<std::uint32_t>(a_plan.main.size() + a_plan.terrain.size() + a_plan.decals.size());
 				std::uint32_t missing = kNoBucket, missingRange = 0;
@@ -366,8 +358,6 @@ namespace SceneRenderer
 				add(a_resources.count.get(), 4 * sizeof(std::uint32_t), kCountDecalGroupWord * sizeof(std::uint32_t));
 				add(a_resources.count.get(), sizeof(std::uint32_t), kCountDecalLayerWord * sizeof(std::uint32_t));
 				add(a_resources.count.get(), kTerrainGroups * sizeof(std::uint32_t), kCountTerrainGroupWord * sizeof(std::uint32_t));
-				add(a_resources.count.get(), 4 * sizeof(std::uint32_t), kCountForwardWord * sizeof(std::uint32_t));
-				add(a_resources.count.get(), 4 * sizeof(std::uint32_t), kCountRefractionWord * sizeof(std::uint32_t));
 				add(a_resources.count.get(), 2 * sizeof(std::uint32_t), kCountClassUnplannedWord * sizeof(std::uint32_t));
 				add(a_resources.count.get(), 4 * sizeof(std::uint32_t), kCountDeferredTestedWord * sizeof(std::uint32_t));
 				if (a_resources.classCounts)
@@ -466,12 +456,6 @@ namespace SceneRenderer
 
 	namespace
 	{
-		void MixWitness(std::uint64_t& a_hash, std::uint64_t a_value)
-		{
-			a_hash = (a_hash ^ a_value) * Util::Fnv1a::kPrime;
-			a_hash ^= a_hash >> 29;
-		}
-
 		/**
 		 * @brief A hash of only the lookup fields the requirements and shapes read. It skips versions and generations, because a
 		 * material lookup write moves those without changing any shape.
@@ -870,8 +854,7 @@ namespace SceneRenderer
 			ViewPlan plan;
 			PlanViewBuckets(traits, producer.mainLayout, &a_make.lookups, a_make.indirect, viewRevisionPipelines[v], traits.forwardPart ? std::span<const std::uint8_t>(viewForwardSlots) : std::span<const std::uint8_t>{}, plan);
 			RequireView(a_build, *view.resources, static_cast<std::uint32_t>(std::max<std::size_t>(plan.map.size(), request.pipelines)),
-				static_cast<std::uint32_t>(plan.buckets.size() + plan.forwardRanges.size()), plan.draws,
-				plan.forwardRanges.empty() ? 0u : static_cast<std::uint32_t>(a_make.indirect.classOf.size()));
+				static_cast<std::uint32_t>(plan.buckets.size()), plan.draws);
 		}
 	}
 
@@ -992,7 +975,7 @@ namespace SceneRenderer
 			for (std::size_t d = 0; traits.trees && d < Extensions::kDrawFamilies; ++d)
 				if (viewRevisionFaces[d].valid() && a_make.familyOn[d] && familyUnits[d])
 					in.faces[d] = { viewRevisionFaces[d], a_make.familyPipelines[d].drawSignature, familyUnits[d] };
-			if (!traits.depthPass || ((!in.plan.buckets.empty() || !in.plan.forwardRanges.empty()) && viewLatches.zeros))
+			if (!traits.depthPass || ((!in.plan.buckets.empty() || in.plan.forward) && viewLatches.zeros))
 				shape = MakeViewShape(*view.resources, in);
 		}
 	}

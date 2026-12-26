@@ -1006,8 +1006,7 @@ object word carries the light's bit.
 #### The caster rule
 
 `ShadowCasterReject` (`SceneRenderer/Handoff/ShadowViews.h`) says why a property casts no shadow: blended, refracting, most decals, `kCastShadows` clear, LOD,
-line lists. Its reasons are the values of `ShadowReject`. Some objects cast only into the sun's volumetric copy (`kObjectVolumetricOnly`). A fade does not
-count, because the GPU decides it.
+line lists. Its reasons are the values of `ShadowReject`. A fade does not count, because the GPU decides it.
 
 #### Shadow draws
 

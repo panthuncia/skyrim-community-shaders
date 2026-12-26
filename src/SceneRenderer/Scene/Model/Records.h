@@ -50,8 +50,6 @@ namespace SceneRenderer
 		kObjectTerrainGroupShift = kObjectDecalGroupShift,
 		// The engine draws no shadow-map pass for it, so no shadow view may accept it.
 		kObjectNoShadow = 1u << 22,
-		// The engine draws it only into the sun's volumetric lighting copy, so every other view skips it.
-		kObjectVolumetricOnly = 1u << 23,
 		// A record for the shadow epochs alone. Always with kObjectNoBindings.
 		kObjectShadowOnly = 1u << 24,
 		// A free slot. Always with kObjectNoBindings and kObjectNoShadow, so loops that skip those skip it too.

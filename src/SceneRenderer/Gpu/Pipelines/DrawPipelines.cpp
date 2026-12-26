@@ -23,6 +23,7 @@
 #include "SceneRenderer/Settings/Switches.h"
 
 #include "EnginePorts/Pipeline/Descriptions.h"
+#include "EnginePorts/Pipeline/StateConversion.h"
 #include "RenderGraph/Backend.h"
 #include "RenderGraph/FrameAnchors.h"
 #include "RenderGraph/RenderGraphRuntime.h"
@@ -54,67 +55,6 @@
 
 namespace SceneRenderer
 {
-	bool DrawPipelines::Impl::ToRHI(D3D11_BLEND a_factor, rhi::BlendFactor& a_out)
-	{
-		switch (a_factor) {
-		case D3D11_BLEND_ONE:
-			a_out = rhi::BlendFactor::One;
-			return true;
-		case D3D11_BLEND_ZERO:
-			a_out = rhi::BlendFactor::Zero;
-			return true;
-		case D3D11_BLEND_SRC_COLOR:
-			a_out = rhi::BlendFactor::SrcColor;
-			return true;
-		case D3D11_BLEND_INV_SRC_COLOR:
-			a_out = rhi::BlendFactor::InvSrcColor;
-			return true;
-		case D3D11_BLEND_SRC_ALPHA:
-			a_out = rhi::BlendFactor::SrcAlpha;
-			return true;
-		case D3D11_BLEND_INV_SRC_ALPHA:
-			a_out = rhi::BlendFactor::InvSrcAlpha;
-			return true;
-		case D3D11_BLEND_DEST_COLOR:
-			a_out = rhi::BlendFactor::DstColor;
-			return true;
-		case D3D11_BLEND_INV_DEST_COLOR:
-			a_out = rhi::BlendFactor::InvDstColor;
-			return true;
-		case D3D11_BLEND_DEST_ALPHA:
-			a_out = rhi::BlendFactor::DstAlpha;
-			return true;
-		case D3D11_BLEND_INV_DEST_ALPHA:
-			a_out = rhi::BlendFactor::InvDstAlpha;
-			return true;
-		default:
-			return false;  // SRC_ALPHA_SAT, BLEND_FACTOR and the SRC1 family are not in the RHI
-		}
-	}
-
-	bool DrawPipelines::Impl::ToRHI(D3D11_BLEND_OP a_op, rhi::BlendOp& a_out)
-	{
-		switch (a_op) {
-		case D3D11_BLEND_OP_ADD:
-			a_out = rhi::BlendOp::Add;
-			return true;
-		case D3D11_BLEND_OP_SUBTRACT:
-			a_out = rhi::BlendOp::Sub;
-			return true;
-		case D3D11_BLEND_OP_REV_SUBTRACT:
-			a_out = rhi::BlendOp::RevSub;
-			return true;
-		case D3D11_BLEND_OP_MIN:
-			a_out = rhi::BlendOp::Min;
-			return true;
-		case D3D11_BLEND_OP_MAX:
-			a_out = rhi::BlendOp::Max;
-			return true;
-		default:
-			return false;
-		}
-	}
-
 	DrawPipelines::Impl::EngineState DrawPipelines::Impl::ReadEngineState(std::uint32_t a_stateBits, std::string& a_error)
 	{
 		EngineState state{};
@@ -143,20 +83,14 @@ namespace SceneRenderer
 		state.slopeScaledDepthBias = rasterDesc.SlopeScaledDepthBias;
 		D3D11_BLEND_DESC blendDesc{};
 		blend->GetDesc(&blendDesc);
-		state.blend.alphaToCoverage = blendDesc.AlphaToCoverageEnable != FALSE;
-		state.blend.independentBlend = true;
-		state.blend.numAttachments = 8;
-		for (std::uint32_t i = 0; i < 8; ++i) {
-			const auto& source = blendDesc.RenderTarget[blendDesc.IndependentBlendEnable ? i : 0];
-			auto& target = state.blend.attachments[i];
-			target.enable = source.BlendEnable != FALSE;
-			target.writeMask = static_cast<rhi::ColorWriteEnable>(source.RenderTargetWriteMask & 0xF);
-			if (!ToRHI(source.SrcBlend, target.srcColor) || !ToRHI(source.DestBlend, target.dstColor) || !ToRHI(source.BlendOp, target.colorOp) ||
-				!ToRHI(source.SrcBlendAlpha, target.srcAlpha) || !ToRHI(source.DestBlendAlpha, target.dstAlpha) || !ToRHI(source.BlendOpAlpha, target.alphaOp)) {
-				a_error = fmt::format("blend [{}][{}][{}][{}] target {} uses a blend factor or op the RHI does not express", blendMode, alphaToCoverage, writeMode, extra, i);
-				return state;
-			}
+		namespace Pipeline = ::RenderGraph::Engine::Pipeline;
+		std::string refused;
+		if (!Pipeline::BlendFromD3D11(blendDesc, state.blend, refused) || Pipeline::ReadsBlendFactor(blendDesc) || Pipeline::UsesDualSource(blendDesc)) {
+			a_error = fmt::format("blend [{}][{}][{}][{}]: {}", blendMode, alphaToCoverage, writeMode, extra, refused.empty() ? "it reads a blend factor or a second source" : refused);
+			return state;
 		}
+		// The builds change single attachments.
+		state.blend.independentBlend = true;
 		state.valid = true;
 		return state;
 	}

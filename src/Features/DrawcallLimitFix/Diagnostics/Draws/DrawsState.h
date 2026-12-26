@@ -19,12 +19,7 @@ namespace DCLF::Diagnostics
 		/** @brief A D3D11 view of a word buffer. */
 		static auto WrapWords(org::Buffer& a_buffer)
 		{
-			D3D11_BUFFER_DESC desc{};
-			desc.ByteWidth = static_cast<UINT>(a_buffer.GetSize());
-			desc.Usage = D3D11_USAGE_DEFAULT;
-			desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
-			desc.MiscFlags = D3D11_RESOURCE_MISC_BUFFER_STRUCTURED;
-			desc.StructureByteStride = sizeof(std::uint32_t);
+			CD3D11_BUFFER_DESC desc(static_cast<UINT>(a_buffer.GetSize()), D3D11_BIND_SHADER_RESOURCE, D3D11_USAGE_DEFAULT, 0, D3D11_RESOURCE_MISC_BUFFER_STRUCTURED, sizeof(std::uint32_t));
 			return RenderGraphRuntime::Get().WrapBuffer(a_buffer, desc);
 		}
 

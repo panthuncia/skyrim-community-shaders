@@ -58,14 +58,7 @@ namespace PostChain
 
 		D3D11_TEXTURE3D_DESC GridDesc(UINT a_width, UINT a_height, UINT a_depth)
 		{
-			D3D11_TEXTURE3D_DESC desc{};
-			desc.Width = (std::max)(1u, a_width);
-			desc.Height = (std::max)(1u, a_height);
-			desc.Depth = (std::max)(1u, a_depth);
-			desc.MipLevels = 1;
-			desc.Format = kGridFormat;
-			desc.Usage = D3D11_USAGE_DEFAULT;
-			desc.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
+			CD3D11_TEXTURE3D_DESC desc(kGridFormat, (std::max)(1u, a_width), (std::max)(1u, a_height), (std::max)(1u, a_depth), 1, D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS);
 			return desc;
 		}
 

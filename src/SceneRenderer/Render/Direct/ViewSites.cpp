@@ -447,8 +447,8 @@ namespace SceneRenderer::Direct::detail
 		const auto& shape = *view.shape;
 		const auto& main = *view.main;
 		const bool forwardPart = a_part == SitePart::Forward;
-		// In a GPU-driven frame the lanes are the forward part, so the ranges of the lists the graph draws say nothing of it.
-		const bool noForward = forwardPart && slot.ownsEpochs && shape.forwardRanges.empty();
+		// In a GPU-driven frame the lanes are the forward part, so the lists the graph draws say nothing of it.
+		const bool noForward = forwardPart && slot.ownsEpochs && !shape.forward;
 		if (noForward && !run->drawsRefraction)
 			return;
 		// The depth site's recording already drained every first-person batch.

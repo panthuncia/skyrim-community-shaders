@@ -48,7 +48,7 @@ namespace SceneRenderer
 		}
 
 		/**
-		 * @brief Fit each pipeline slot's capacity and sum the terrain, forward and refraction ranges from them. Returns the main total.
+		 * @brief Fit each pipeline slot's capacity and sum the terrain and deferred ranges and the forward family's draws from them. Returns the main total.
 		 * The routing must match how BuildDrawsCS routes objects by key.
 		 */
 		std::uint64_t GrowSlotRanges(MainLayout& a_layout, MainLayoutWindows& a_windows, const DrawBoundStore& a_bound, const SceneTables& a_tables,
@@ -182,7 +182,7 @@ namespace SceneRenderer
 			layout.zBucketCapacity.resize(slots, 0u);
 		windows.zBuckets.resize(slots);
 		for (std::uint32_t p = 0; p < slots; ++p) {
-			// Keys outside the depth segment draw only in the forward range and have no Z-prepass pipeline.
+			// Keys outside the depth segment draw only in the forward epoch and have no Z-prepass pipeline.
 			if (!Extensions::FamilyRules(tables.pipelines[p].rasterFlags).depthSegment) {
 				// The slot may have held a key that had a bucket.
 				if (std::exchange(layout.zBucketCapacity[p], 0u)) {
@@ -213,10 +213,9 @@ namespace SceneRenderer
 				terrainTwins += layout.zBucketCapacity[p];
 				++terrainSlots;
 			}
-		// The forward range counts twice, once for staging and once for the sorted half.
 		const std::uint64_t mainDraws = GrowSlotRanges(layout, windows, drawBound, tables, now);
 		const std::uint64_t phaseDraws = (layout.zBucketFirst.empty() ? 0ull : std::uint64_t(layout.zBucketFirst.back()) + layout.zBucketCapacity.back()) + terrainTwins;
-		const std::uint64_t terrainRange = std::uint64_t(layout.terrainCapacity[0]) + layout.terrainCapacity[1] + 2ull * layout.forwardCapacity + layout.refractionCapacity +
+		const std::uint64_t terrainRange = std::uint64_t(layout.terrainCapacity[0]) + layout.terrainCapacity[1] +
 		                                   std::accumulate(layout.deferredCapacity.begin(), layout.deferredCapacity.end(), std::uint64_t{ 0 });
 		draws = static_cast<std::uint32_t>(std::min<std::uint64_t>(std::max<std::uint64_t>({ draws, phaseDraws, terrainRange, mainDraws }), UINT32_MAX));
 		layout.buckets = static_cast<std::uint32_t>(layout.zBucketCapacity.size() + terrainSlots);
@@ -334,8 +333,7 @@ namespace SceneRenderer
 		}
 	}
 
-	void IndirectDraws::Impl::RequireView(GrowthBuild& a_build, ViewResources& a_view, std::uint32_t a_slots, std::uint32_t a_buckets, std::uint32_t a_draws,
-		std::uint32_t a_classMapWords)
+	void IndirectDraws::Impl::RequireView(GrowthBuild& a_build, ViewResources& a_view, std::uint32_t a_slots, std::uint32_t a_buckets, std::uint32_t a_draws)
 	{
 		const auto& traits = *a_view.traits;
 		const std::size_t v = ViewIndex(traits.kind);
@@ -347,15 +345,13 @@ namespace SceneRenderer
 			layout.slots = org::services::GrowthPolicy::Doubling().NextAs(layout.slots, a_slots);
 		if (a_buckets > layout.buckets)
 			layout.buckets = org::services::GrowthPolicy::Doubling().NextAs(layout.buckets, a_buckets);
-		if (a_classMapWords > layout.classMapWords)
-			layout.classMapWords = org::services::GrowthPolicy::Doubling(256).NextAs(layout.classMapWords, a_classMapWords);
 		// The same lights as the main latch holds.
 		if (TakesShadowVolumes(traits))
 			layout.shadowVolumes = std::max(layout.shadowVolumes, producer.latches.main.shadowVolumes);
 		if (!(layout == producer.latches.views[v])) {
 			// A new layout gets a new block at the next seal. Frames in flight keep the old one.
 			producer.latches.views[v] = layout;
-			logger::info("[DCLF] {} latch: {} pipeline slots, {} buckets, {} class map words", traits.name, layout.slots, layout.buckets, layout.classMapWords);
+			logger::info("[DCLF] {} latch: {} pipeline slots, {} buckets", traits.name, layout.slots, layout.buckets);
 		}
 		// A two-pass set's second pass counts into a second block per face.
 		buffers.Require(a_build, a_view.bucketCounts, layout.phases * traits.faces * layout.buckets);

@@ -11,6 +11,11 @@
 #include <span>
 #include <string_view>
 
+namespace org::runtime
+{
+	enum class NullViewKind : std::uint32_t;
+}
+
 namespace SceneRenderer::Api
 {
 	// Defined in SceneRenderer/Extensions/FrameBindings.h.
@@ -54,6 +59,7 @@ namespace SceneRenderer::Api
 	 * - standingGraphId: what the main view reads when graphId is empty: what the feature left from an earlier frame. The faces don't read it.
 	 * - depth: the main layouts' vertex stages map it, and the Z-prepass draws read it too, by graphId, for vertices placed from it. The producer writes
 	 *   it before the depth pass and not again before the colour pass, or the two passes place the same vertex differently.
+	 * - declared: what the shaders declare the register as (Texture2D by default). The null it reads has that dimension.
 	 */
 	struct FrameTexture
 	{
@@ -66,6 +72,7 @@ namespace SceneRenderer::Api
 		std::string_view (*graphId)() = nullptr;
 		std::string_view (*standingGraphId)() = nullptr;
 		bool depth = false;
+		org::runtime::NullViewKind declared{};
 	};
 
 	/**

@@ -12,6 +12,12 @@ namespace SceneRenderer::Scene
 		constexpr std::uint32_t kProjectedSourceTag = DCLF::GpuTextures::Tag(DCLF::GpuTextures::Source::Projected);
 		constexpr std::uint32_t kMaskSourceTag = DCLF::GpuTextures::Tag(DCLF::GpuTextures::Source::Mask);
 		constexpr std::uint32_t kShadowSourceTag = DCLF::GpuTextures::Tag(DCLF::GpuTextures::Source::ShadowDiffuse);
+
+		/** @brief Whether a mask's import was superseded. The null descriptor's own owner is no import and cannot be asked. */
+		bool MaskSuperseded(const Lookups& a_lookups, const Lookups::Pipeline& a_entry)
+		{
+			return a_entry.shadowMaskIndex != a_lookups.nullTexture && DCLF::GpuTextures::Superseded(a_entry.shadowMaskOwner.get());
+		}
 	}
 
 	void Coordinator::UpdateSharedBindings()
@@ -176,8 +182,7 @@ namespace SceneRenderer::Scene
 				const auto& technique = tables.TechniqueOf(a_slot).value;
 				auto* view = technique.shadowMask ? technique.shadowMaskTexture : nullptr;
 				const auto& entry = lookups.pipelines[a_slot];
-				return mask.settled && mask.wanted == technique.shadowMask && entry.shadowMaskView == view &&
-				       !DCLF::GpuTextures::Superseded(entry.shadowMaskOwner.get());
+				return mask.settled && mask.wanted == technique.shadowMask && entry.shadowMaskView == view && !MaskSuperseded(lookups, entry);
 			};
 			auto resolve = [&](std::uint32_t a_slot) {
 				if (a_slot >= tables.pipelines.size() || !tables.PipelineUsed(a_slot) || !tables.TechniqueConstantsValid(a_slot))
@@ -323,8 +328,10 @@ namespace SceneRenderer::Scene
 		const auto& technique = tables.TechniqueOf(a_slot).value;
 		const bool wanted = technique.shadowMask;
 		auto* view = wanted ? technique.shadowMaskTexture : nullptr;
-		if (mask.wanted == wanted && entry.shadowMaskView == view && mask.settled &&
-			!DCLF::GpuTextures::Superseded(entry.shadowMaskOwner.get()))
+		// A superseded import names an image the view no longer has (a resize's old version, which may be freed), so the members read
+		// the null descriptor until the new import arrives.
+		const bool superseded = MaskSuperseded(lookups, entry);
+		if (mask.wanted == wanted && entry.shadowMaskView == view && mask.settled && !superseded)
 			return false;
 		DCLF::GpuTextures::Binding binding{ Lookups::kNone, {} };
 		if (wanted && view) {
@@ -338,9 +345,6 @@ namespace SceneRenderer::Scene
 			else
 				binding.pending = true;
 		}
-		// A superseded import names an image the view no longer has (a resize's old version, which may be freed), so the members read
-		// the null descriptor until the new import arrives.
-		const bool superseded = DCLF::GpuTextures::Superseded(entry.shadowMaskOwner.get());
 		if (binding.pending && superseded && sb.fixed) {
 			binding = sb.fixed->null;
 			binding.pending = true;

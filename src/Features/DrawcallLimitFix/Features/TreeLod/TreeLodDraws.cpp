@@ -80,7 +80,6 @@ namespace DCLF::Features::TreeLod
 			.label = "tree LOD",
 			.keyName = "tree-lod",
 			.sourcePath = "Data/Shaders/DistantTree.hlsl",
-			.nativeNote = "nobody draws tree LOD",
 			.descriptors = { .colour = static_cast<std::uint32_t>(TreeFlag::Deferred) | kTreeAlphaTest,
 				.depth = static_cast<std::uint32_t>(TreeTechnique::Depth) | kTreeAlphaTest,
 				.forward = kTreeAlphaTest },

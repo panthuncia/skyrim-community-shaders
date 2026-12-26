@@ -44,18 +44,6 @@
 
 namespace SceneRenderer
 {
-	namespace
-	{
-		/** @brief The draw family whose forward flags a_flags carry, or Count for a Lighting key. */
-		Api::DrawFamily ForwardFamilyOf(std::uint32_t a_flags)
-		{
-			for (const auto& slot : kDrawFamilyLaneSlots)
-				if (a_flags & slot.forwardFlags)
-					return slot.family;
-			return Api::DrawFamily::Count;
-		}
-	}
-
 	void DrawPipelines::RequestRefraction()
 	{
 		if (impl->refractionAsked)

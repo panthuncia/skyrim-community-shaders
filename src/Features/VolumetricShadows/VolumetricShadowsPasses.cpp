@@ -101,15 +101,7 @@ namespace
 
 	D3D11_TEXTURE2D_DESC CopyDesc()
 	{
-		D3D11_TEXTURE2D_DESC desc{};
-		desc.Width = kCopySize;
-		desc.Height = kCopySize;
-		desc.MipLevels = kMips;
-		desc.ArraySize = 1;
-		desc.Format = DXGI_FORMAT_R16G16_UNORM;
-		desc.SampleDesc.Count = 1;
-		desc.Usage = D3D11_USAGE_DEFAULT;
-		desc.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
+		CD3D11_TEXTURE2D_DESC desc(DXGI_FORMAT_R16G16_UNORM, kCopySize, kCopySize, 1, kMips, D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS);
 		return desc;
 	}
 

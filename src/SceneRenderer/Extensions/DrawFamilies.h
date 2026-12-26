@@ -185,7 +185,7 @@ namespace SceneRenderer::Extensions
 		Api::DrawFamilyContribution contribution;
 		std::string colourRange;
 		// The contribution's string views point into these.
-		std::string name, label, keyName, sourcePath, nativeNote;
+		std::string name, label, keyName, sourcePath;
 		std::string rowName, listName;
 		DrawFamilyFaceLayout faceLayout;
 	};

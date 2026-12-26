@@ -74,7 +74,6 @@ namespace DCLF::Features::Grass
 			.label = "grass",
 			.keyName = "grass",
 			.sourcePath = "Data/Shaders/RunGrass.hlsl",
-			.nativeNote = "grass is not drawn",
 			.descriptors = { .colour = kGrassColour,
 				.depth = static_cast<std::uint32_t>(GrassTechnique::RenderDepth),
 				.forward = 0,

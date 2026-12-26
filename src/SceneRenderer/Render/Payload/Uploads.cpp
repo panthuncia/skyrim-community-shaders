@@ -147,7 +147,6 @@ namespace SceneRenderer
 		const NamedVersions& adopted;
 		CommitUploads& uploads;
 		LatchedUploads& latched;
-		DCLF::GpuTextures& textures;
 		const PassFrame& shape;
 		const std::shared_ptr<const PassFrame>& revisionShape;
 		const ZBucketPlan& writePlan;
@@ -213,8 +212,7 @@ namespace SceneRenderer
 		{
 			const auto& in = a_commit.in;
 			const auto& resources = *a_commit.resources;
-			const std::uint32_t nullIndex = a_commit.textures.NullIndex() != kInvalidIndex ? a_commit.textures.NullIndex() : 0u;
-			const DrawBindings frameRecord = FrameRecordOf(resources.frameConstantsAddress, resources.frameConstantsRef, *resources.frameBlocks, in.vsFrameMask, in.psFrameMask, a_frameTextures, nullIndex, a_commit.parts,
+			const DrawBindings frameRecord = FrameRecordOf(resources.frameConstantsAddress, resources.frameConstantsRef, *resources.frameBlocks, in.vsFrameMask, in.psFrameMask, a_frameTextures, a_commit.parts,
 				{ in.addresses.placementsIndex, in.addresses.palettesIndex, in.addresses.shadingIndex }, a_commit.adopted, *resources.scene, a_commit.frameNumber);
 			a_commit.latched(resources.frameConstants, &frameRecord, sizeof(frameRecord), std::uint64_t(kFrameSlotRecord) * kFrameSlotBytes);
 			if (resources.frameBlocks->textures)
@@ -391,7 +389,6 @@ namespace SceneRenderer
 	void IndirectDraws::Impl::ResolveFrameTextures(const MainCommit& a_commit, std::array<std::uint32_t, kTextureRegisters>& a_frameTextures)
 	{
 		const auto& epochResources = a_commit.resources;
-		auto& textures = a_commit.textures;
 		const bool depthOnly = a_commit.depthOnly;
 		a_frameTextures.fill(kInvalidIndex);
 		// Each registered frame texture view is resolved once per colour commit.
@@ -427,12 +424,12 @@ namespace SceneRenderer
 			// A published export the colour passes declared uses the published texture's descriptor. Nothing is imported.
 			std::uint32_t graphIndex = 0;
 			if (onGraph[t] || copied[t]) {
-				HoldFrameTexture(held.view, held.binding, nullptr, t, 0u, a_commit.bindingOwners);
+				HoldFrameTexture(held.view, held.binding, nullptr, t, a_commit.bindingOwners);
 				continue;
 			}
 			if (texture &&
 				Extensions::FrameTextureIndex(Extensions::GraphTextureReader::Colour, t, *texture, view, graphIndex)) {
-				HoldFrameTexture(held.view, held.binding, nullptr, t, 0u, a_commit.bindingOwners);
+				HoldFrameTexture(held.view, held.binding, nullptr, t, a_commit.bindingOwners);
 				a_frameTextures[t] = graphIndex;
 				continue;
 			}
@@ -440,13 +437,13 @@ namespace SceneRenderer
 			if (t == kCharacterLightRegister && (Extensions::AdaptedLuminanceTextureIndex(Extensions::GraphTextureReader::Colour, t, view, graphIndex) ||
 													Extensions::EngineTargetTextureIndex(Extensions::GraphTextureReader::Colour, t, "character light", view,
 														Extensions::CharacterLightGraphTextureIds(), graphIndex))) {
-				HoldFrameTexture(held.view, held.binding, nullptr, t, 0u, a_commit.bindingOwners);
+				HoldFrameTexture(held.view, held.binding, nullptr, t, a_commit.bindingOwners);
 				a_frameTextures[t] = graphIndex;
 				continue;
 			}
 			if (view && view != held.view)
 				NoteExportRead(t, view);
-			a_frameTextures[t] = HoldFrameTexture(held.view, held.binding, view, t, view ? 0u : textures.NullIndex(), a_commit.bindingOwners);
+			a_frameTextures[t] = HoldFrameTexture(held.view, held.binding, view, t, a_commit.bindingOwners);
 		}
 		// A Z-prepass draw reads only the frame textures registered for it.
 		for (const auto& texture : frameTextures) {
@@ -466,7 +463,7 @@ namespace SceneRenderer
 				if (t >= kTextureRegisters)
 					continue;
 				auto& held = frameTextureBindings[t];
-				a_frameTextures[t] = HoldFrameTexture(held.view, held.binding, nullptr, t, textures.NullIndex(), a_commit.bindingOwners);
+				a_frameTextures[t] = HoldFrameTexture(held.view, held.binding, nullptr, t, a_commit.bindingOwners);
 			}
 		}
 		ZoneNamedN(frameBuffersZone, "CS.DCLF.CMP.FT.FrameBuffers", true);
@@ -515,8 +512,6 @@ namespace SceneRenderer
 			latched(epochResources->count, decalWords.data(), 4 * sizeof(std::uint32_t), kCountDecalGroupWord * sizeof(std::uint32_t));
 			latched(epochResources->count, &decalWords[4], sizeof(std::uint32_t), kCountDecalLayerWord * sizeof(std::uint32_t));
 			latched(epochResources->count, kZeroCounts, kTerrainGroups * sizeof(std::uint32_t), kCountTerrainGroupWord * sizeof(std::uint32_t));
-			latched(epochResources->count, kZeroCounts, 4 * sizeof(std::uint32_t), kCountForwardWord * sizeof(std::uint32_t));
-			latched(epochResources->count, kZeroCounts, 4 * sizeof(std::uint32_t), kCountRefractionWord * sizeof(std::uint32_t));
 			latched(epochResources->count, kZeroCounts, 2 * sizeof(std::uint32_t), kCountClassUnplannedWord * sizeof(std::uint32_t));
 			latched(epochResources->count, kZeroCounts, 4 * sizeof(std::uint32_t), kCountDeferredTestedWord * sizeof(std::uint32_t));
 			// A forward bucket's count word follows the classes'.
@@ -622,7 +617,6 @@ namespace SceneRenderer
 		// The installed PayloadVersions already hold the committed payload. Nothing of it is uploaded here.
 		const PayloadVersions& parts = *InstalledPayload();
 		const std::uint32_t frameNumber = in.frameNumber;
-		auto& textures = DCLF::GpuTextures::Get();
 		const auto& adopted = Adopted();
 		CommitUploads uploads(commitStagedPool, adopted, &a_resources->scene->content);
 		const std::size_t latchedShape = depthOnly ? kDepthShape : kColourShape;
@@ -642,7 +636,7 @@ namespace SceneRenderer
 			a_stats.commitUs[a_part] += std::chrono::duration<double, std::micro>(now - last).count();
 			last = now;
 		};
-		const MainCommit commit{ a_capture, in, a_payload, a_resources, a_stats, a_bindingOwners, tables, parts, adopted, uploads, latched, textures, shape,
+		const MainCommit commit{ a_capture, in, a_payload, a_resources, a_stats, a_bindingOwners, tables, parts, adopted, uploads, latched, shape,
 			revisionShape, writePlan, latchBlock, latchLayout, frameNumber, depthOnly };
 
 		const org::RunRef latchRun = org::host::CurrentRun(*RenderGraphRuntime::Get().Host());
@@ -656,11 +650,6 @@ namespace SceneRenderer
 			DCLF_ZONE("CS.DCLF.CMP.CountMissingFrameTextures");
 			CountMissingFrameTextures(commit, frameTextures, frameTextureBindings);
 		}
-		// Unresolved registers read zero through a null descriptor of their view's kind.
-		if (!depthOnly)
-			for (std::uint32_t t = kPixelTextureSlots; t < kTextureRegisters; ++t)
-				if (frameTextures[t] == kInvalidIndex)
-					frameTextures[t] = textures.NullIndexFor(frameTextureBindings[t].view);
 		{
 			DCLF_ZONE("CS.DCLF.CMP.WriteFrameRecord");
 			WriteFrameRecord(commit, latchRun, frameTextures);

@@ -114,8 +114,7 @@ namespace SceneRenderer::Scene
 		const auto claim = refusedNames.Take(a_reason, hidden, name, parent);
 		if (claim == RefusedNames::Claim::Skipped)
 			return placement;
-		const auto reject = ShadowCasterReject(leaf);
-		const bool caster = reject == ShadowReject::None || reject == ShadowReject::VolumetricOnly;
+		const bool caster = ShadowCasterReject(leaf) == ShadowReject::None;
 		const char* shadow = caster ? "nor is its shadow" : "it casts no shadow";
 		if (a_shadowOnly)
 			shadow = "its shadow is";

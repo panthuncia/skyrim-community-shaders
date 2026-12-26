@@ -259,23 +259,13 @@ void VolumetricCloudsPasses::Setup(const PhysicalSky& a_feature)
 	next->latch = RenderGraph::MakeLatch("cs.physical-sky.clouds.latch", kLatchBytes);
 	next->readback = org::RunReadback::Create("PhysicalSky::LightningCandidates", { SkyLightning::kCandidates * static_cast<std::uint32_t>(sizeof(float4)) },
 		RenderGraph::FatalHandler(kName));
-	D3D11_BUFFER_DESC candidates{};
-	candidates.ByteWidth = SkyLightning::kCandidates * sizeof(float4);
-	candidates.Usage = D3D11_USAGE_DEFAULT;
-	candidates.BindFlags = D3D11_BIND_UNORDERED_ACCESS;
-	candidates.MiscFlags = D3D11_RESOURCE_MISC_BUFFER_STRUCTURED;
-	candidates.StructureByteStride = sizeof(float4);
+	CD3D11_BUFFER_DESC candidates(SkyLightning::kCandidates * sizeof(float4), D3D11_BIND_UNORDERED_ACCESS, D3D11_USAGE_DEFAULT, 0, D3D11_RESOURCE_MISC_BUFFER_STRUCTURED, sizeof(float4));
 	// Written by the query and read back on later runs, so it keeps its contents.
 	next->candidates = std::make_unique<GraphResources::StructuredBuffer>(candidates, SkyLightning::kCandidates, "PhysicalSky::LightningCandidates",
 		GraphResources::Options{ .lifetime = GraphResources::Lifetime::History });
 	// Written by the cube trace and read by the upper pass right after it, so transient.
 	constexpr UINT kCubeTraceTexels = (PhysicalSky::kVolCubeSize / 4u) * (PhysicalSky::kVolCubeSize / 4u) * 6u;
-	D3D11_BUFFER_DESC lower{};
-	lower.ByteWidth = kCubeTraceTexels * sizeof(PhysicalSky::CloudReflectionLayer);
-	lower.Usage = D3D11_USAGE_DEFAULT;
-	lower.BindFlags = D3D11_BIND_UNORDERED_ACCESS;
-	lower.MiscFlags = D3D11_RESOURCE_MISC_BUFFER_STRUCTURED;
-	lower.StructureByteStride = sizeof(PhysicalSky::CloudReflectionLayer);
+	CD3D11_BUFFER_DESC lower(kCubeTraceTexels * sizeof(PhysicalSky::CloudReflectionLayer), D3D11_BIND_UNORDERED_ACCESS, D3D11_USAGE_DEFAULT, 0, D3D11_RESOURCE_MISC_BUFFER_STRUCTURED, sizeof(PhysicalSky::CloudReflectionLayer));
 	next->reflectionLower = std::make_unique<GraphResources::StructuredBuffer>(lower, kCubeTraceTexels, "PhysicalSky::CloudReflectionLower", GraphResources::Options{ .lifetime = GraphResources::Lifetime::Transient });
 	next->tileable = ShaderBindings::Sampler(ShaderBindings::SamplerPreset::LinearWrap);
 	if (!next->readback || !*next->candidates || !*next->reflectionLower || !next->tileable)

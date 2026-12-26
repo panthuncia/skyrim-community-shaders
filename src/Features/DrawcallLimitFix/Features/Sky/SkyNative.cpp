@@ -496,7 +496,7 @@ namespace DCLF::Features::Sky::Native
 			CloudPart cloud;
 			if (a_cloudLayers && cloudShadows.loaded) {
 				cloudShadows.ModifySky(type, a_object.geometry, inputs.view == View::Face);
-				cloud.occlusion = inputs.view == View::Face && cloudShadows.overrideSky && cloudShadows.cloudShadowBlendState;
+				cloud.occlusion = inputs.view == View::Face && cloudShadows.overrideSky;
 				cloud.layer = cloudShadows.currentLayerForDraw;
 			}
 			const bool selfShadow = a_cloudLayers && cloudShadows.loaded && inputs.view == View::Main && cloudShadows.bindLayerSelfShadow;
@@ -509,8 +509,7 @@ namespace DCLF::Features::Sky::Native
 			state->ModifyShaderLookup(shader, vertexDescriptor, pixelDescriptor);
 			a_draw.stencilRef = a_frame.stencilRef;
 			auto* depthStencil = Pipeline::EngineDepthStencilState(a_modes.depth, a_modes.stencil);
-			auto* blend = cloud.occlusion ? cloudShadows.cloudShadowBlendState :
-			                                Pipeline::EngineBlendState(a_modes.blend, a_modes.alphaToCoverage, a_modes.write, a_modes.blendExtra);
+			auto* blend = Pipeline::EngineBlendState(a_modes.blend, a_modes.alphaToCoverage, a_modes.write, a_modes.blendExtra);
 			auto* raster = Pipeline::EngineRasterState(a_modes.fill, a_modes.cull, a_modes.depthBias, a_modes.scissor);
 			if (!depthStencil) {
 				a_why = "a state with no description";
@@ -543,6 +542,8 @@ namespace DCLF::Features::Sky::Native
 					a_why = "a state with no description";
 					return PassResult::Failed;
 				}
+				if (cloud.occlusion)
+					Family::SetAlphaOver(a_draw.key, D3D11_BLEND_SRC_ALPHA);
 				a_draw.key.colourFormats = programInputs.colourFormats;
 				a_draw.key.depthFormat = programInputs.depthFormat;
 				bool building = false;

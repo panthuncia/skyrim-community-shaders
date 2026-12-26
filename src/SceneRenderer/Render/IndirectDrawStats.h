@@ -65,10 +65,6 @@ namespace SceneRenderer
 		// Terrain inputs within Terrain Blending's near distance, against the CPU's test (CS_DCLF_PARITY).
 		std::uint32_t terrainNearTested = 0, terrainNear = 0, terrainCpuTested = 0, terrainCpuNear = 0;
 		bool terrainCpu = false;
-		// Forward inputs through the culling.
-		std::uint32_t forwardTested = 0, forwardInView = 0, forwardOccluded = 0, forwardDrawn = 0;
-		// Refraction inputs through the culling.
-		std::uint32_t refractionTested = 0, refractionInView = 0, refractionOccluded = 0, refractionDrawn = 0;
 		// Colour draws dropped for lack of a state class sub-range, either unplanned or past its capacity.
 		std::uint32_t classUnplanned = 0, classOverflow = 0;
 		// Deferred range inputs through the culling, and their draws dropped for want of a bucket or room.

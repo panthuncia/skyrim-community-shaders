@@ -62,7 +62,7 @@ namespace DCLF::Features::RayScene
 		const std::uint32_t flags = object.flags;
 		// An object with no bindings has no valid pipeline index, so every rule that reads one leaves shadow casters out.
 		const bool shadowOnly = (flags & kObjectShadowOnly) != 0;
-		if ((flags & kObjectVolumetricOnly) || (!shadowOnly && ((flags & kObjectNoBindings) || !(a_tables.setPhases[a_slot] & (kSetMain | FirstPerson::kSetFirstPerson)))))
+		if (!shadowOnly && ((flags & kObjectNoBindings) || !(a_tables.setPhases[a_slot] & (kSetMain | FirstPerson::kSetFirstPerson))))
 			return Refusal::NotDrawn;
 		if (object.geometryIndex >= a_tables.geometries.size() || (!shadowOnly && object.pipelineIndex >= a_tables.pipelines.size()))
 			return Refusal::NoDraw;

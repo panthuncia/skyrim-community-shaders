@@ -72,12 +72,13 @@ namespace SceneRenderer::Draws
 		// Colour calls change only when a slot grows or the slots' classes move.
 		std::vector<std::uint32_t> slotCapacity;
 		std::uint64_t slotsLayout = 0;
-		// Phase 2's ranges in order: terrain groups, forward halves, refraction, then the deferred ranges. Each is the sum of its slots'
+		// Phase 2's ranges in order: terrain groups, then the deferred ranges. Each is the sum of its slots'
 		// capacities.
 		std::array<std::uint32_t, kTerrainGroups> terrainCapacity{};
+		std::array<std::uint32_t, kDeferredRanges> deferredCapacity{};
+		// The CPU pipeline draws these, so they take no room in the sequences. 0 means the scene has none and the forward epoch is empty.
 		std::uint32_t forwardCapacity = 0;
 		std::uint32_t refractionCapacity = 0;
-		std::array<std::uint32_t, kDeferredRanges> deferredCapacity{};
 		bool operator==(const MainLayout&) const = default;
 	};
 	/** @brief The first main layout. CS_DCLF_TABLE_START=small starts with a few draws to test growth. */

@@ -70,15 +70,6 @@ namespace SceneRenderer
 			return true;
 		}
 
-		/** @brief The draw family whose forward flags a forward key carries, or Count for a Lighting key (as ForwardPipelines.cpp). */
-		Api::DrawFamily PrecompileForwardFamilyOf(std::uint32_t a_flags)
-		{
-			for (const auto& slot : kDrawFamilyLaneSlots)
-				if (a_flags & slot.forwardFlags)
-					return slot.family;
-			return Api::DrawFamily::Count;
-		}
-
 		using Clock = std::chrono::steady_clock;
 	}
 
@@ -441,7 +432,7 @@ namespace SceneRenderer
 						continue;
 					}
 					const auto view = Extensions::ForwardKeyView(key.flags);
-					const auto family = PrecompileForwardFamilyOf(key.flags);
+					const auto family = ForwardFamilyOf(key.flags);
 					const bool sourced = family == Api::DrawFamily::Count ? input.lighting != nullptr : impl->drawFamilySource[static_cast<std::size_t>(family)].load(std::memory_order_relaxed) != nullptr;
 					// A view with a second colour target draws into the main pass's first two (the first person), so their formats are known.
 					// A line of another session's, with HDR on or off, must not prime the view.
