@@ -55,6 +55,11 @@ option(
     OFF
 )
 option(
+    CS_STOP_ON_MISMATCH
+    "Stop the game when a frame does not match its declaration (a tap error, a sealed write, a wrong recipe), so a developer sees it at once. Without it the frame's work is left out, logged, and named in the menu. The Dev-Fast preset turns it on, also for the optimized lab builds made from it. Debug builds always have it. Never for users' builds: ALL, PR and Release ship."
+    ${CS_SHADER_CHECK}
+)
+option(
     CS_DCLF_DIAGNOSTICS
     "Build DCLF's compatibility monitor and the diagnostic capture's motion record. OFF compiles both out. The Release preset turns it off."
     ON
@@ -340,6 +345,8 @@ target_compile_definitions(
         "$<$<OR:$<BOOL:${SC_DEVFAST_OPTS}>,$<CONFIG:Debug>>:CS_SHADER_DEBUG_BUILD>"
     PRIVATE
         "$<$<OR:$<BOOL:${CS_SHADER_CHECK}>,$<CONFIG:Debug>>:CS_SHADER_CHECK>"
+    PRIVATE
+        "$<$<OR:$<BOOL:${CS_STOP_ON_MISMATCH}>,$<CONFIG:Debug>>:CS_STOP_ON_MISMATCH>"
     PRIVATE "$<$<BOOL:${ENABLE_ENB_EXTENDER}>:ENABLE_ENB_EXTENDER>"
 )
 

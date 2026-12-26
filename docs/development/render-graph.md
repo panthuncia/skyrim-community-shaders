@@ -79,8 +79,9 @@ An import or a version may only change at that adoption point. Anywhere else it 
 
 An epoch that fails to build, prepare or submit stops the game (`RenderGraph::Fatal`) with the epoch's name and the error. A stage's failed build also
 names its clients. A frame that would otherwise be drawn wrongly, such as work no stage took, is a **tap error**
-(`src/RenderGraph/Frame/FrameDriver.h`). It stops every build but a release profile's, which logs it. `CS_ORG_MISMATCH_FATAL=0` logs it in the others
-too.
+(`src/RenderGraph/Frame/FrameDriver.h`). It stops the game only in builds with `CS_STOP_ON_MISMATCH`: Dev-Fast, the lab builds made from it, and Debug.
+Every build that may reach a player (`ALL`, `PR`, `Release`, and so everything CI makes) leaves the work out, logs the error and shows a warning in
+the menu. `CS_ORG_MISMATCH_FATAL=0` or `=1` overrides that for a run.
 
 ## Frame anchors: attaching feature passes
 

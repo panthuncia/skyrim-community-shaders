@@ -341,7 +341,7 @@ namespace RenderGraph::Frame::Driver
 	namespace
 	{
 		/**
-		* @brief The missed-writer check, in development builds only. A bound CS::Setting whose value
+		* @brief The missed-writer check, in every build but the Release profile. A bound CS::Setting whose value
 		* changed with no raise is logged once and is a tap error. It only reports and never feeds a revision.
 		*/
 		void CheckSettingsWriters()
@@ -679,10 +679,10 @@ namespace RenderGraph::Frame::Driver
 	bool MismatchFatal()
 	{
 		static const bool fatal = [] {
-#if defined(CS_RELEASE_PROFILE)
-			bool on = false;
-#else
+#if defined(CS_STOP_ON_MISMATCH)
 			bool on = true;
+#else
+			bool on = false;
 #endif
 			if (Switches::IsSet("CS_ORG_MISMATCH_FATAL"))
 				on = !Switches::Off("CS_ORG_MISMATCH_FATAL");
