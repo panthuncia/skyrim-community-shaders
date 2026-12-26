@@ -947,7 +947,10 @@ namespace SceneRenderer::Scene
 	{
 		if (!a_node || !FindCategoryNode(a_node, nullptr))
 			return;
+		// A view root is its own category, so it passes above also when its record already went with its detach.
 		const auto* record = mirror.Node(a_node);
+		if (!record)
+			return;
 		// An actor's entries are placed every frame and its sun entry is never tested.
 		if (Extensions::OwnerClassOf(*record).ownMotion)
 			return;

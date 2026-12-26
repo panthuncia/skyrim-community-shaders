@@ -90,7 +90,17 @@ namespace SceneRenderer::Scene
 			}
 			// Read once, since these are the same for every object.
 			frameInterior = globals.interior;
-			frameDecalBias = globals.decalBias;
+			// A decal's binding is made from its group's bias mode, and no event names the change.
+			if (frameDecalBias != globals.decalBias) {
+				frameDecalBias = globals.decalBias;
+				const auto holdsBias = [&](std::uint32_t a_slot) { return a_slot < tables.objects.size() && (tables.objects[a_slot].flags & kDecalBindings); };
+				for (auto& [geometry, entry] : tracked) {
+					if (!holdsBias(entry.slot) && !holdsBias(entry.layerSlot))
+						continue;
+					entry.candidateFrame = 0;
+					pendingEvaluation.push_back(geometry);
+				}
+			}
 			geometryIndex.reserve(tracked.size());
 		}
 		timer.Add(BuildPart::Walk);

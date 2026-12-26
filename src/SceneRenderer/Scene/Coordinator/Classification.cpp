@@ -150,7 +150,9 @@ namespace SceneRenderer::Scene
 			DropRemovedCategories(*capture, removedRoot);
 		std::vector<RE::NiAVObject*> addedRoots;
 		for (const auto& [root, entry] : currentRoots) {
-			if (!alwaysRenderRoots.contains(root) && categoryNodes.contains(entry.category))
+			// A root that changed its category lost its members above, as a removed one does.
+			const auto known = alwaysRenderRoots.find(root);
+			if ((known == alwaysRenderRoots.end() || known->second.category != entry.category) && categoryNodes.contains(entry.category))
 				addedRoots.push_back(entry.object);
 		}
 
