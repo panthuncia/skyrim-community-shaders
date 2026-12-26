@@ -19,6 +19,7 @@
 #include "Snapshot/PresentationClock.h"
 #include "Snapshot/Publication.h"
 #include "StallProbe.h"
+#include "Utils/Clocks.h"
 #include "Utils/Zones.h"
 
 #include <ankerl/unordered_dense.h>
@@ -422,7 +423,7 @@ namespace DCLF::Features::TextureTransforms
 				return;
 			const auto& drawn = built.values[place];
 			const auto& newest = a_newest.values[place];
-			StallProbe::TextureWatch watch{ .ns = StallProbe::ClockNs(),
+			StallProbe::TextureWatch watch{ .ns = Util::ClockNs(),
 				.present = a_input.present.present[static_cast<std::size_t>(Snapshot::PresentationClock::Clock::Lane)],
 				.newestTime = a_values->time,
 				.u = drawn[0],

@@ -1,7 +1,7 @@
 // The engine functions ImageSpace detours in graph mode, and the check for other plugins' hooks on ImageSpace effects.
 
 #include "EnginePorts/ImageSpace/Hooks.h"
-#include "EngineZones.h"
+#include "Utils/EngineCalls.h"
 #include "EnginePorts/CodeCheck.h"
 #include "Compat/LocalMapUpgrade.h"
 #include "EnginePorts/ImageSpace/ChainSteps.h"
@@ -243,7 +243,7 @@ namespace RenderGraph::Engine::ImageSpace
 			const auto call = [](std::uintptr_t a_site, const char* a_what) {
 				if (*reinterpret_cast<const std::uint8_t*>(a_site) != 0xE8)
 					return;
-				if (const auto target = EngineZones::CallTarget(a_site); IsOtherPlugins(target))
+				if (const auto target = Util::EngineCallTarget(a_site); IsOtherPlugins(target))
 					LogReplaced(a_what, target);
 			};
 			call(REL::RelocationID(100430, 107148).address() + REL::Relocate(0x1F0, 0x1E7), "the world's call of the end-of-frame effects");

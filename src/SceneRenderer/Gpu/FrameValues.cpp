@@ -236,10 +236,10 @@ namespace SceneRenderer
 		const auto id = StallProbe::On() && building ? building->id : 0;
 		for (const auto& entry : Extensions::RegisteredRowSets())
 			if (entry.frameStart && entry.perRender == a_perRender) {
-				const auto begin = id ? StallProbe::ClockNs() : 0;
+				const auto begin = id ? Util::ClockNs() : 0;
 				entry.frameStart(start);
 				if (id)
-					StallProbe::OnGroupPart(StallProbe::GroupPart::KickStep, begin, StallProbe::ClockNs(), id, 100, 0, entry.name.c_str());
+					StallProbe::OnGroupPart(StallProbe::GroupPart::KickStep, begin, Util::ClockNs(), id, 100, 0, entry.name.c_str());
 			}
 	}
 
@@ -536,7 +536,7 @@ namespace SceneRenderer
 		s.chain.PushSampling(seq, [&s, pending](std::uint64_t a_chain) {
 			pending->job.chain = a_chain;
 			if (pending->snapshotId)
-				pending->dispatchNs = StallProbe::ClockNs();
+				pending->dispatchNs = Util::ClockNs();
 			// RunSample ends the member once the engine reads are done; the release here covers a job that never reached them.
 			if (!::RenderGraph::Frame::SharedExecutor().DispatchFrameCritical(SceneScheduler::Scope(), "frame values sampling", [&s, pending](const auto&) {
 					s.RunPendingSample(*pending);
@@ -663,7 +663,7 @@ namespace SceneRenderer
 		Impl::Job job;
 		if (StallProbe::On()) {
 			StallProbe::OnValuesKick(seq);
-			job.kickNs = StallProbe::ClockNs();
+			job.kickNs = Util::ClockNs();
 		}
 		job.upload = true;
 		job.seq = seq;
@@ -742,7 +742,7 @@ namespace SceneRenderer
 		s.chain.PushUpload(a_ticketSample, [&s, upload](std::uint64_t a_chain) {
 			upload->chain = a_chain;
 			if (upload->kickNs)
-				upload->dispatchNs = StallProbe::ClockNs();
+				upload->dispatchNs = Util::ClockNs();
 			if (!::RenderGraph::Frame::SharedExecutor().DispatchFrameCritical(SceneScheduler::Scope(), "frame values", [&s, upload](const auto&) {
 					s.RunUpload(*upload);
 				}))

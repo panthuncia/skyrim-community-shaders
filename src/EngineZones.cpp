@@ -2,16 +2,10 @@
 
 #if defined(CS_RELEASE_PROFILE)
 
-#	include "Snapshot/EngineReads.h"
-
-// Release builds compile the detector out. The engine-read detector still begins its frames here, and CallTarget reads the call.
+// Release builds compile the detector out.
 namespace EngineZones
 {
 	void Install() {}
-
-	void BeginFrame(std::uint8_t a_kind) noexcept { Snapshot::EngineReads::BeginFrame(a_kind); }
-
-	std::uintptr_t CallTarget(std::uintptr_t a_callSite) { return a_callSite + 5 + *reinterpret_cast<const std::int32_t*>(a_callSite + 1); }
 
 	void Report(const char*) {}
 }
@@ -22,6 +16,8 @@ namespace EngineZones
 #include "EnginePorts/Scaleform/Scaleform.h"
 #include "RenderGraph/Frame/FrameDescription.h"
 #include "RenderGraph/Frame/FrameDriver.h"
+#include "Utils/Clocks.h"
+#include "Utils/EngineCalls.h"
 #include "Utils/Runtime.h"
 #include "Utils/Switches.h"
 #include "Scheduling/EngineJobs.h"
@@ -519,7 +515,7 @@ namespace EngineZones
 		const char* g_unsupported = "";
 		// Render-function entries since the last Begin, and per frame kind the frames' totals. Begin's thread only.
 		std::atomic<std::uint64_t> g_frameCalls{ 0 };
-		// Read by the producer sites' stubs: 1 while producers count as render calls (CountsAsRender). BeginFrame sets it.
+		// Read by the producer sites' stubs: 1 while producers count as render calls (CountsAsRender). OnFrame sets it.
 		std::atomic<std::uint8_t> g_producersRender{ 1 };
 		std::array<FrameStats, Reads::kKinds> g_frameStats{};
 		bool g_frameBegun = false;
@@ -607,7 +603,7 @@ namespace EngineZones
 				a_code.MovRcxImm(reinterpret_cast<std::uintptr_t>(&g_frameCalls));
 				a_code.Put({ 0xF0, 0x48, 0xFF, 0x01 });  // lock inc qword ptr [rcx]
 			} else if (kSites[a_site].role == Role::Producer) {
-				// A producer adds to the frame's render calls only while g_producersRender is set (BeginFrame refreshes it).
+				// A producer adds to the frame's render calls only while g_producersRender is set (OnFrame refreshes it).
 				a_code.MovRcxImm(reinterpret_cast<std::uintptr_t>(&g_producersRender));
 				a_code.Put({ 0x80, 0x39, 0x00 });  // cmp byte ptr [rcx], 0
 				a_code.Put({ 0x74, 0x0E });        // je past the next 14 bytes
@@ -666,9 +662,9 @@ namespace EngineZones
 			template <std::size_t N>
 			void Timed(void* a_1, void* a_2, void* a_3, void* a_4)
 			{
-				const auto start = StallProbe::Now();
+				const auto start = Util::ClockTicks();
 				g_original[N](a_1, a_2, a_3, a_4);
-				StallProbe::SiteTime(g_slot[N], StallProbe::Now() - start);
+				StallProbe::SiteTime(g_slot[N], Util::ClockTicks() - start);
 				++g_calls[N];
 			}
 
@@ -734,7 +730,7 @@ namespace EngineZones
 			constexpr bool tracy = false;
 #endif
 			if (timed || tracy) {
-				ZoneFrame frame{ *a_return, timed ? StallProbe::Now() : 0, a_site };
+				ZoneFrame frame{ *a_return, timed ? Util::ClockTicks() : 0, a_site };
 #ifdef TRACY_ENABLE
 				frame.tracy = tracy;
 				if (tracy)
@@ -755,7 +751,7 @@ namespace EngineZones
 				___tracy_emit_zone_end(frame.ctx);
 #endif
 			if (frame.start) {
-				const auto now = StallProbe::Now();
+				const auto now = Util::ClockTicks();
 				StallProbe::SiteTime(g_slots[frame.site], now - frame.start);
 				if (g_closesUpdate[frame.site]) {
 					if (!Jobs::g_installed)
@@ -870,6 +866,38 @@ namespace EngineZones
 			Reads::Report(a_when);
 			Report(a_when);
 		}
+
+		/** @brief Util::EngineCallTarget past the counting stubs: the old target of the site at a_callSite, 0 for a call that is no site. */
+		std::uintptr_t StubTarget(std::uintptr_t a_callSite)
+		{
+			for (std::size_t i = 0; i < kCount; ++i)
+				if (g_sources[i] == a_callSite)
+					return g_targets[i];
+			return 0;
+		}
+
+		/** @brief At each frame's begin (Begin's thread): closes the last frame's count, and reports both tables at the first world frame after a load. */
+		void OnFrame(std::uint8_t a_previous, std::uint8_t a_kind) noexcept
+		{
+			// The calls since the last Begin belong to the frame that Begin started.
+			const auto calls = g_frameCalls.exchange(0, std::memory_order_relaxed);
+			if (g_frameBegun) {
+				auto& stats = g_frameStats[a_previous];
+				++stats.frames;
+				stats.calls += calls;
+				stats.max = std::max(stats.max, calls);
+				stats.withCalls += calls != 0;
+			}
+			// The first world frame after a loading screen: a load's tables.
+			const bool afterLoad = g_frameBegun && a_previous == kLoading && a_kind == kWorld;
+			g_frameBegun = true;
+			g_producersRender.store(CountsAsRender(Role::Producer) ? 1 : 0, std::memory_order_relaxed);
+			if (afterLoad)
+				ReportBoth("after a load");
+		}
+
+		// Set at static initialization, so the frames before Install count too.
+		[[maybe_unused]] const bool g_observesFrames = (Reads::g_frameObserver.store(&OnFrame, std::memory_order_release), true);
 	}
 
 	void Install()
@@ -958,6 +986,8 @@ namespace EngineZones
 		}
 		g_wrappedCount.store(written, std::memory_order_relaxed);
 		g_installed.store(true, std::memory_order_release);
+		// So CS's own calls through these sites are not counted as the engine's.
+		Util::g_callStubTarget.store(&StubTarget, std::memory_order_release);
 #ifdef TRACY_ENABLE
 		const char* withZones = zones ? ", with Tracy zones" : "";
 #else
@@ -967,35 +997,6 @@ namespace EngineZones
 			logger::info("[EngineZones] {} sites timed for the stall probe", g_timedSlots);
 		logger::info("[EngineZones] {} of {} engine call sites counted{}{}", written, kCount, withZones,
 			aeOnly ? fmt::format("; {} sites have no SE match, so on SE the detector covers only part of the frame (AE-only sites)", aeOnly) : std::string());
-	}
-
-	std::uintptr_t CallTarget(std::uintptr_t a_callSite)
-	{
-		if (g_installed.load(std::memory_order_acquire))
-			for (std::size_t i = 0; i < kCount; ++i)
-				if (g_sources[i] == a_callSite)
-					return g_targets[i];
-		return a_callSite + 5 + *reinterpret_cast<const std::int32_t*>(a_callSite + 1);
-	}
-
-	void BeginFrame(std::uint8_t a_kind) noexcept
-	{
-		const auto previous = Reads::BeginFrame(a_kind);
-		// The calls since the last Begin belong to the frame that Begin started.
-		const auto calls = g_frameCalls.exchange(0, std::memory_order_relaxed);
-		if (g_frameBegun) {
-			auto& stats = g_frameStats[previous];
-			++stats.frames;
-			stats.calls += calls;
-			stats.max = std::max(stats.max, calls);
-			stats.withCalls += calls != 0;
-		}
-		// The first world frame after a loading screen: a load's tables.
-		const bool afterLoad = g_frameBegun && previous == kLoading && a_kind == kWorld;
-		g_frameBegun = true;
-		g_producersRender.store(CountsAsRender(Role::Producer) ? 1 : 0, std::memory_order_relaxed);
-		if (afterLoad)
-			ReportBoth("after a load");
 	}
 
 	void Report(const char* a_when)

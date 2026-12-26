@@ -219,12 +219,13 @@ namespace Snapshot::EngineReads
 		return t_uiDepth != 0;
 	}
 
-	std::uint8_t BeginFrame(std::uint8_t a_kind) noexcept
+	void BeginFrame(std::uint8_t a_kind) noexcept
 	{
 		g_renderThread.store(::GetCurrentThreadId(), std::memory_order_relaxed);
 		const auto previous = g_kind.exchange(a_kind, std::memory_order_relaxed);
 		g_frames[a_kind].fetch_add(1, std::memory_order_relaxed);
-		return previous;
+		if (const auto observer = g_frameObserver.load(std::memory_order_acquire))
+			observer(previous, a_kind);
 	}
 
 	const std::atomic<std::uint8_t>* CurrentKindAddress() noexcept

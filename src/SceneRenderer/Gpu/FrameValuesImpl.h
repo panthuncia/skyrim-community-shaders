@@ -72,6 +72,7 @@
 #include "RenderGraph/Native/Native.h"
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/FrameStaging.h"
+#include "Utils/Clocks.h"
 #include "Utils/Switches.h"
 #include "RenderGraph/RenderGraphRuntime.h"
 #include "Simulation/Lane/Lane.h"
@@ -1074,7 +1075,7 @@ namespace SceneRenderer
 		void EndStep(StallProbe::ValuesStep a_step)
 		{
 			if (probedAt) {
-				const auto now = StallProbe::ClockNs();
+				const auto now = Util::ClockNs();
 				probed.stepNs[static_cast<std::size_t>(a_step)] += now - std::exchange(probedAt, now);
 			}
 		}

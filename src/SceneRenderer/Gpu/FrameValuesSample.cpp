@@ -789,7 +789,7 @@ namespace SceneRenderer
 		// The stall probe's parts: the loop's wall time against its chunks' summed time and CPU.
 		const auto partId = t_partSnapshot;
 		const auto loopThread = ::GetCurrentThreadId();
-		const auto loopBegin = partId ? StallProbe::ClockNs() : 0;
+		const auto loopBegin = partId ? Util::ClockNs() : 0;
 		std::atomic<std::int64_t> chunkNs{ 0 }, chunkCycles{ 0 };
 		std::atomic<std::uint32_t> helperChunks{ 0 };
 		if (partId) {
@@ -799,22 +799,22 @@ namespace SceneRenderer
 			g_paletteParts.store(true, std::memory_order_relaxed);
 		}
 		executor.ParallelFor("CS.DCLF.FrameValues.Items", a_changed.size(), 1, [&](std::size_t a_begin, std::size_t a_end) {
-			const auto begin = partId ? StallProbe::ClockNs() : 0;
-			const auto cycles = partId ? StallProbe::ThreadCycles() : 0;
+			const auto begin = partId ? Util::ClockNs() : 0;
+			const auto cycles = partId ? Util::ThreadCycles() : 0;
 			for (std::size_t c = a_begin; c < a_end; ++c) {
 				DCLF_ZONE("CS.DCLF.FrameValues.Items");
 				SampleChunk(a_job, a_items, paletteRuns, sampleBounds[c], sampleBounds[c + 1], a_out, a_changed[c]);
 			}
 			if (partId) {
-				chunkNs.fetch_add(StallProbe::ClockNs() - begin, std::memory_order_relaxed);
-				chunkCycles.fetch_add(StallProbe::ThreadCycles() - cycles, std::memory_order_relaxed);
+				chunkNs.fetch_add(Util::ClockNs() - begin, std::memory_order_relaxed);
+				chunkCycles.fetch_add(Util::ThreadCycles() - cycles, std::memory_order_relaxed);
 				if (::GetCurrentThreadId() != loopThread)
 					helperChunks.fetch_add(1, std::memory_order_relaxed);
 			}
 		});
 		if (partId) {
 			const auto chunks = static_cast<std::uint32_t>(a_changed.size());
-			StallProbe::OnGroupPart(StallProbe::GroupPart::SampleItems, loopBegin, StallProbe::ClockNs(), partId, chunks, helperChunks.load());
+			StallProbe::OnGroupPart(StallProbe::GroupPart::SampleItems, loopBegin, Util::ClockNs(), partId, chunks, helperChunks.load());
 			StallProbe::OnGroupPart(StallProbe::GroupPart::SampleItemsWork, 0, chunkNs.load(), partId, chunks, 0, nullptr, chunkCycles.load());
 			g_paletteParts.store(false, std::memory_order_relaxed);
 			StallProbe::OnGroupPart(StallProbe::GroupPart::SamplePalettes, g_paletteUpdateNs.load(), g_paletteUpdateNs.load() + g_paletteWriteNs.load(), partId,
@@ -1158,7 +1158,7 @@ namespace SceneRenderer
 		const float* current = nullptr;
 		const float* previous = nullptr;
 		const bool parts = g_paletteParts.load(std::memory_order_relaxed);
-		const auto begin = parts ? StallProbe::ClockNs() : 0;
+		const auto begin = parts ? Util::ClockNs() : 0;
 		// The block's last written current, which the engine's update would copy to previous: a continued block's current half.
 		const auto at = PaletteRowsOf(item.boneOffset, item.boneRows);
 		const bool lastKnown = a_continued && std::size_t(at.current) + item.boneRows <= a_out.paletteOut.size();
@@ -1210,7 +1210,7 @@ namespace SceneRenderer
 		// A new owner's first palette has no motion: its previous half is its current one.
 		if (!a_continued)
 			previous = current;
-		const auto updated = parts ? StallProbe::ClockNs() : 0;
+		const auto updated = parts ? Util::ClockNs() : 0;
 		++a_mine.skins;
 		::DCLF::Diagnostics::Notify(::DCLF::Diagnostics::PaletteBlockSampled{ clock != kNoClock && a_record ? a_record->actor : nullptr, &geometry,
 			a_published ? a_published->skinPartition : item.skinPartition, item.boneOffset, item.boneRows });
@@ -1218,7 +1218,7 @@ namespace SceneRenderer
 			pivots ? *pivots : std::shared_ptr<const WriterPublish::BonePivots>{});
 		if (parts) {
 			g_paletteUpdateNs.fetch_add(updated - begin, std::memory_order_relaxed);
-			g_paletteWriteNs.fetch_add(StallProbe::ClockNs() - updated, std::memory_order_relaxed);
+			g_paletteWriteNs.fetch_add(Util::ClockNs() - updated, std::memory_order_relaxed);
 			g_paletteRows.fetch_add(item.boneRows, std::memory_order_relaxed);
 		}
 		return written;
@@ -1395,15 +1395,15 @@ namespace SceneRenderer
 		const auto snapshotId = a_pending.snapshotId;
 		if (snapshotId)
 			StallProbe::OnLookHop(StallProbe::LookHop::SampleIn, 0.0f, 0.0f, snapshotId);
-		const auto startNs = snapshotId ? StallProbe::ClockNs() : 0;
-		const auto cycles = snapshotId ? StallProbe::ThreadCycles() : 0;
+		const auto startNs = snapshotId ? Util::ClockNs() : 0;
+		const auto cycles = snapshotId ? Util::ThreadCycles() : 0;
 		t_partSnapshot = snapshotId;
 		RunSample(job, a_pending.member);
 		t_partSnapshot = 0;
 		if (snapshotId) {
 			StallProbe::OnLookHop(StallProbe::LookHop::SampleOut, 0.0f, 0.0f, snapshotId);
-			StallProbe::OnGroupPart(StallProbe::GroupPart::SampleJob, a_pending.dispatchNs, StallProbe::ClockNs(), snapshotId,
-				static_cast<std::uint32_t>((startNs - a_pending.dispatchNs) / 1000), 0, nullptr, StallProbe::ThreadCycles() - cycles);
+			StallProbe::OnGroupPart(StallProbe::GroupPart::SampleJob, a_pending.dispatchNs, Util::ClockNs(), snapshotId,
+				static_cast<std::uint32_t>((startNs - a_pending.dispatchNs) / 1000), 0, nullptr, Util::ThreadCycles() - cycles);
 		}
 		// Never dropped on a worker: once the world is gone, these can be the last references, which run the engine's destructors.
 		for (auto& item : job.shadingItems) {

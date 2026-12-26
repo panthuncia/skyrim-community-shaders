@@ -11,7 +11,6 @@
 #include <OpenRenderGraph/Host/HostAccess.h>
 #include <Render/Runtime/ResourceCleanupQueue.h>
 
-#include "EngineZones.h"
 #include "Globals.h"
 #include "RenderGraph/Frame/BoundaryCheck.h"
 #include "RenderGraph/Frame/Declare.h"
@@ -1235,7 +1234,7 @@ namespace FrameAnchors
 
 	void BeginFrame(RenderGraph::Frame::Description& a_frame)
 	{
-		::EngineZones::BeginFrame(static_cast<std::uint8_t>(a_frame.kind));
+		::Snapshot::EngineReads::BeginFrame(static_cast<std::uint8_t>(a_frame.kind));
 		auto& state = Anchors();
 		if (!state.host || !IsRenderOwner())
 			return;
