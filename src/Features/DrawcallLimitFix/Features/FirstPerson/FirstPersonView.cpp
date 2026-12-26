@@ -36,6 +36,14 @@ namespace DCLF::Features::FirstPerson
 {
 	namespace
 	{
+		// Whether BSFadeNode::OnVisible stops at the root. Camera mods hide the arms by storing 0 into its amount. LOD type 6 is not
+		// culled by its fade.
+		bool RootFadedOut(RE::NiAVObject& a_root)
+		{
+			auto* node = a_root.AsFadeNode();
+			return node && SceneRenderer::Engine::At<float>(node, 0x100) == 0.0f && (SceneRenderer::Engine::At<std::uint8_t>(node, 0x153) & 0xF) != 6;
+		}
+
 		// Recomputes Main::Draw's first-person flag (cVar23, AE 0x1406444b0). The root's bit is the update's snapshot's, taken before
 		// the water update hides the root (which runs in the capture). The camera check reads the current state at
 		// PlayerCamera +0x28, not the free camera at +0xD0. Game half.
@@ -44,12 +52,12 @@ namespace DCLF::Features::FirstPerson
 			bool latch = false;
 			const auto& snapshot = Snapshot::Building();
 			if (auto* player = CS_ENGINE_READ(Player, CapturePoint, RE::PlayerCharacter::GetSingleton()); player && snapshot && snapshot->firstPersonShown)
-				if (const auto* root = player->Get3D(true); root && root != player->Get3D(false)) {
+				if (auto* root = player->Get3D(true); root && root != player->Get3D(false)) {
 					auto* ui = CS_ENGINE_READ(UI, CapturePoint, RE::UI::GetSingleton());
 					const auto* camera = CS_ENGINE_READ(Camera, CapturePoint, RE::PlayerCamera::GetSingleton());
 					const bool mainMenu = ui && ui->IsMenuOpen(RE::MainMenu::MENU_NAME);
 					const bool freeCamera = camera && camera->IsCurrentState(RE::CameraState::kFree, RE::CameraState::kFree);
-					latch = !mainMenu && camera && !freeCamera;
+					latch = !mainMenu && camera && !freeCamera && !RootFadedOut(*root);
 				}
 			return latch;
 		}

@@ -23,6 +23,11 @@ namespace DCLF::Features::Fades
 	 */
 	void RecheckFadeAmount(RE::NiAVObject* a_node);
 	/**
+	 * @brief Main thread, at the frame start before the culls. Reads the fadeAmount of the player's two roots, and sends one that moved.
+	 * Camera mods hide the player's body or arms by storing 0 there themselves, at any point of the update and with no engine call.
+	 */
+	void RecheckPlayerFades();
+	/**
 	 * @brief Main thread. Whether the node's fade was stored straight after a_generation of its state was seeded. The fade the GPU
 	 * reported for that generation must not go over the stored one, or the next seed would start from it.
 	 */

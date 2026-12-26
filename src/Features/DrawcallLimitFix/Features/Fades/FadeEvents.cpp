@@ -10,9 +10,11 @@
 #include "SceneRenderer/EngineAccess/Capture/ChangeOrder.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneEvents.h"  // kFadeStatics, kFadeState
 #include "SceneRenderer/EngineAccess/Capture/SceneWriter.h"
+#include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/Extensions/EngineEvents.h"
 #include "SceneRenderer/Extensions/NodeCaptures.h"
 #include "SceneRenderer/Extensions/RootStates.h"
+#include "Snapshot/EngineReads.h"
 
 #include <ankerl/unordered_dense.h>
 
@@ -157,6 +159,31 @@ namespace DCLF::Features::Fades
 	{
 		if (a_node && a_node->AsFadeNode())
 			PushFadeAmount(a_node);
+	}
+
+	void RecheckPlayerFades()
+	{
+		struct Seen
+		{
+			const void* root = nullptr;  // an identity: a new root is sent whatever its amount
+			float amount = 0.0f;
+			bool operator==(const Seen&) const = default;
+		};
+		static Seen seen[2];
+		auto* player = CS_ENGINE_READ(Player, CapturePoint, RE::PlayerCharacter::GetSingleton());
+		for (const bool firstPerson : { false, true }) {
+			auto* root = player ? player->Get3D(firstPerson) : nullptr;
+			auto* node = root ? root->AsFadeNode() : nullptr;
+			const Seen now{ node, node ? SceneRenderer::Engine::At<float>(node, 0x100) : 0.0f };
+			if (now == seen[firstPerson])
+				continue;
+			seen[firstPerson] = now;
+			if (!node)
+				continue;
+			PushFadeAmount(node);
+			// The store may be the only change of the frame.
+			Extensions::WakeChannel(Scene::FadeAmountsChannelId());
+		}
 	}
 
 	void RegisterEngine(Api::InstallContext& a_context, Api::EngineChannelId& a_snaps, Api::EngineChannelId& a_amounts)

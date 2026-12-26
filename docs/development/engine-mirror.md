@@ -22,7 +22,7 @@ material or skin can be freed by the engine at any time outside its own writers.
   `SceneMirror` holds the scene's node, geometry and property records, built from the same events.
 - **Write points on the main thread.** State the engine writes only on the main thread can be read on the main thread at the
   frame's start or at the frame values' input point (`FrameValues::TakeRootViews`), where none of its writers runs. Those reads
-  also run under `HookScope`. Today: fade and tree seeds,
+  also run under `HookScope`. Today: fade and tree seeds, the fade amounts of the player's two roots (camera mods store them),
   the materials and properties a setter's hook named (`MaterialWrites::ReadAfterSetters`: a plugin may store into them after the
   call), first-person root views, the shading derives' fade-node copies, the
   water materials' kick, and RaceMenu's skin partition stores (`SkinPartitionWatch::CheckHolders`: skee stores partitions only on

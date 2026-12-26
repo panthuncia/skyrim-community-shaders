@@ -1059,6 +1059,7 @@ The first-person skeleton is a root of the one scene (`Features/FirstPerson`). I
 - The camera is the engine's first-person camera: its own field of view, at the first-person eye. The rows are in world space, so the eye that the shaders
   subtract is the world's.
 - A soft effect fades against the arms with the first-person depth range, which the view's camera block gives.
+- It draws nothing while its root's `fadeAmount` is 0, as the engine's `OnVisible` stops there. Camera mods hide the arms that way.
 - The arms cast no first-person shadow. They receive the sun's shadow from the screen-space mask.
 
 ### Portals

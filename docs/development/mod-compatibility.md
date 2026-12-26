@@ -168,11 +168,13 @@ such a store when it comes to the object, and misses a bit that was changed back
 found, once per object: `[DCLF] hidden sweep: '<object>' of reference <form id> was shown by a store that no hook saw`. `CS_DCLF_HIDDEN_SWEEP=0` turns
 the reads off, which shows whether a problem is such a store.
 
-Two mods are followed without their help, because so many load orders have them:
+Some mods are followed without their help, because so many load orders have them:
 
 - **RaceMenu** deep-copies a skin partition, writes the morphed vertices and stores the copy into the skin. `SkinPartitionWatch.h` watches the copy
   until a capture has it. OBody's morphs go the same way. Values that NiOverride stores into a property are seen only with a later report or texture
   change.
+- **Improved Camera** hides the player's body or arms by storing 0 into the root's `fadeAmount`. The main thread reads that amount of the
+  player's two roots at each frame's start. With the arms' root at 0 the first-person view is not drawn.
 - **Faster HDT-SMP** writes bones after the actor's world pass. The capture compares actors' bones with their records and publishes the changed actors
   again (`WriterPublish.cpp`).
 
