@@ -226,7 +226,7 @@ namespace SceneRenderer
 			markKey(globals.thirdPersonOwner);
 		// The last job's keys and the owed ones come due again so previous transforms and palettes settle. Between two main-only passes
 		// of one lane step nothing but the player moved: the NPCs' engine state is what the last job read, so their re-samples would
-		// read the same bytes (they were 2 of every 5 jobs' NPC samples in crowd-anim). Only the player's come due then.
+		// read the same bytes. Only the player's come due then.
 		const bool npcsStill = a_job.mainOnly && a_job.npcGeneration == lastMainOnlyGeneration;
 		lastMainOnlyGeneration = a_job.mainOnly ? a_job.npcGeneration : Snapshot::LaneStep{};
 		const auto markSettling = [&](const void* a_key) {
@@ -612,7 +612,7 @@ namespace SceneRenderer
 		return impl->sphereRequests[static_cast<std::size_t>(a_reader)].slot.Take();
 	}
 
-	// First-person items are sampled by the render thread, except palette rows class items.
+	// First-person items are sampled by the game half, except palette rows class items.
 	void FrameValues::Impl::ListItem(const Plan::Item& a_item, bool a_settles, bool a_mover, std::size_t a_rows, std::size_t a_blocks, std::vector<Listed>& a_items)
 	{
 		if ((a_item.firstPerson && a_item.itemClass == Api::FrameValueItemClass::None) || a_item.slot >= a_rows || !a_item.geometry || listed[a_item.slot])
@@ -1141,8 +1141,7 @@ namespace SceneRenderer
 		if (a_published && a_published->bonesStale)
 			return UnsampledPalette(item, a_own, a_out, a_mine);
 		// A skin its publish saw replaced outside the engine's writers (its capture is asked for) still takes the record's palette when the
-		// row count fits the block. Holding the last rows instead froze the skin in place while the body moved, for as long as the plan
-		// held the older skin. Counted.
+		// row count fits the block. Holding the last rows would freeze the skin in place while the body moves. Counted.
 		if (a_published && a_published->skinUnplanned && a_record && a_published->paletteRows == item.boneRows)
 			++a_mine.unplannedSkins;
 		if (a_published && a_record && a_published->paletteRows == item.boneRows) {

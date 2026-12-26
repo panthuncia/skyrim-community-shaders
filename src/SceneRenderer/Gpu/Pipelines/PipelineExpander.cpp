@@ -19,7 +19,7 @@ namespace SceneRenderer
 	namespace PipelineExpanderDetail
 	{
 		// Caps, as shares of the listed keys a rule reads. All rules together add at most kExpandTotalShare of the listed keys, so the
-		// set stays under 2.5 times what sessions built. Each build costs 20 to 300 ms, and up to 2 s in a cold driver.
+		// set stays under 2.5 times what sessions built.
 		constexpr double kExpandRasterSidesShare = 0.5;
 		constexpr double kExpandLayoutShare = 0.5;
 		constexpr double kExpandRasterGroupShare = 0.25;
@@ -276,7 +276,7 @@ namespace SceneRenderer
 
 		/**
 		 * @brief World map variants. The map draws the world's LOD with the WorldMap flag in every descriptor, and nothing else about
-		 * the key changes. Object LOD draws there both with and without the sun's shadow bits, so its keys get both.
+		 * the key changes. Object LOD draws there both with and without the sun's shadow bits, so a key without the bits gives both.
 		 */
 		void ExpandWorldMap(const ExpandView& a_view, ExpandEmitter& a_out, const PipelineCombinationExpander::StateBitsOf& a_stateBitsOf)
 		{

@@ -279,7 +279,7 @@ namespace SceneRenderer::ScenePublish
 		};
 		// Messages for the tree or values from the hooks wait: a pass is wanted.
 		std::atomic<bool> g_dirtyPending{ false };
-		// To the lane: the newest kept set that the sampling job handed over. To the main thread, for NewestTable: the newest table. Neither is destroyed, as above.
+		// To the lane: the newest kept set that the sampling job handed over. To the main thread, for NewestTable: the newest table.
 		RenderGraph::Frame::LatestSlot<std::shared_ptr<const Kept>, RenderGraph::Frame::WholeValue>& KeptSlot()
 		{
 			static auto* slot = new RenderGraph::Frame::LatestSlot<std::shared_ptr<const Kept>, RenderGraph::Frame::WholeValue>();
@@ -654,7 +654,7 @@ namespace SceneRenderer::ScenePublish
 
 		struct
 		{
-			std::uint64_t every = 0;  // dclf.tree_check, set at install: at every so many cuts
+			std::uint64_t every = 0;  // CS_DCLF_TREE_CHECK, set at install: at every so many cuts
 			std::uint64_t cuts = 0;   // the lane's
 			std::atomic<std::uint64_t> checks{ 0 }, early{ 0 }, values{ 0 }, differences{ 0 }, ns{ 0 };
 		} g_treeCheck;
@@ -749,13 +749,13 @@ namespace SceneRenderer::ScenePublish
 			}
 			table->values = a_state.sealed;
 			table->number = a_state.number;
-			// Before the last one goes: the main thread finds one of the two.
+			// Before the last one goes. NewestTable may still find neither, and returns null then.
 			NewestSlot().Post(std::make_unique<std::weak_ptr<const SceneTable>>(table));
 			a_state.newest = table;
 			return table;
 		}
 
-		std::uint64_t g_checkValuesEvery = 0;  // dclf.value_check, set at install: at every so many seals
+		std::uint64_t g_checkValuesEvery = 0;  // CS_DCLF_VALUE_CHECK, set at install: at every so many seals
 
 		/** @brief The lane: one table for the cuts that wait. Their readers start from here. */
 		void MakeTables(State& a_state)

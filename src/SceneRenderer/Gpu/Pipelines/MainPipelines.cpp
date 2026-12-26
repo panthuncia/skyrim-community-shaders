@@ -266,7 +266,7 @@ namespace SceneRenderer
 			l.blocked.push_back(a_key);
 			return;
 		}
-		// Ask for the engine state once and park the key until the reply. An inexpressible state keeps its objects native.
+		// Ask for the engine state once and park the key until the reply. An inexpressible state leaves its objects undrawn.
 		const auto& states = *input->states;
 		auto stateOf = [&](std::uint32_t a_bits) -> const EngineState* {
 			if (const auto it = states.find(a_bits); it != states.end())
@@ -739,7 +739,7 @@ namespace SceneRenderer
 			a_check(stored == word, [&] {
 				return fmt::format("pipeline {} at class {} index {}: class word {:#x}, expected {:#x}", member, a_class, i, stored, word);
 			});
-			// The bug this guards against: a pipeline in a set whose initial pipeline has different fixed-function state.
+			// A set's pipelines must have its initial pipeline's fixed-function state.
 			if (initial && initial != built) {
 				KeyDifference fields;
 				a_check(SameState(built->stateClass, initial->stateClass, &fields), [&] {
@@ -1366,7 +1366,7 @@ namespace SceneRenderer
 				for (std::uint32_t i = 0; i < range.targets.count; ++i)
 					desc.targets.rt.formats[desc.targets.rt.count++] = range.targets.formats[i];
 				desc.blend.bs.numAttachments = desc.targets.rt.count;
-				// An attachment the pixel stage has no output for keeps its contents, as DXVK builds the engine's pipeline.
+				// An attachment the pixel stage has no output for must keep its contents.
 				for (std::uint32_t i = 0; i < desc.targets.rt.count; ++i)
 					if (!((pulledPixel.outputLocations >> i) & 1u)) {
 						desc.blend.bs.attachments[i].enable = false;

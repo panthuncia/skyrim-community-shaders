@@ -112,18 +112,6 @@ namespace SceneRenderer
 		std::shared_ptr<const std::vector<std::byte>> bytes;
 	};
 
-	// DCLF_BINDLESS builds read the per-object values from the record table at t127 instead of the draw's constant buffers.
-	// That makes the binding record identical for every draw of a (material, pipeline) pair, so it is deduplicated.
-
-	/**
-	 * @brief SPIR-V builds of the shader permutations DCLF draws.
-	 *
-	 * Each stage is compiled once, asynchronously, from the same source and defines as the D3D11 build plus DCLF_ORG. Results are
-	 * content-addressed and cached on disk. Every vertex stage pulls its own attributes.
-	 *
-	 * Completions push to a lock-free queue and wake the pipeline lane, which owns every program entry. Nothing polls a compile.
-	 * For hot reload, every stage, entry and program belongs to one sources generation. When it moves, the lane drops its entries.
-	 */
 	/** @brief Whether a program can never be made from the current sources, and what the compiler said. */
 	struct ProgramFailure
 	{
@@ -137,6 +125,15 @@ namespace SceneRenderer
 	 */
 	inline constexpr std::uint32_t kShadowWindowCasterTechnique = 1u << 31;
 
+	/**
+	 * @brief SPIR-V builds of the shader permutations DCLF draws.
+	 *
+	 * Each stage is compiled once, asynchronously, from the game's shader sources with DCLF_ORG and DCLF_BINDLESS defined. Results are
+	 * content-addressed and cached on disk. Every vertex stage pulls its own attributes.
+	 *
+	 * Completions push to a lock-free queue and wake the pipeline lane, which owns every program entry. Nothing polls a compile.
+	 * For hot reload, every stage, entry and program belongs to one sources generation. When it moves, the lane drops its entries.
+	 */
 	class ShaderPrograms
 	{
 	public:
@@ -158,7 +155,7 @@ namespace SceneRenderer
 			StageBinary pulledDepthTexVertex;
 			// The foliage visibility path's. Empty when the program has none (FoliageVisibility::ProgramHasStages).
 			StageBinary foliageIdVertex, foliageIdPixel, foliagePose, foliageLight;
-			// The vertex attributes the stages read. A key whose vertex layout lacks one fails, as the input assembler's layout did.
+			// The vertex attributes the stages read. A key whose vertex layout lacks one fails.
 			std::uint32_t vertexAttributes = 0;
 			// The sources generation is the oldest the stages were compiled for.
 			std::uint64_t fingerprint = 0, sourcesGeneration = 0;

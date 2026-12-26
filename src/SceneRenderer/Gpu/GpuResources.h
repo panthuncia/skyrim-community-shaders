@@ -87,7 +87,7 @@ namespace SceneRenderer
 		};
 		/**
 		 * @brief Leases on both of a mesh's buffers, with refs a shader can read. Only the start waits, for the graph to come up.
-		 * A buffer that cannot be leased after that never can: the game's static buffers do not change what they are.
+		 * A mesh's static buffer that cannot be leased after that never can.
 		 */
 		Util::Resolved<MeshLease> LeaseMesh(ID3D11Buffer* a_vertex, ID3D11Buffer* a_index);
 

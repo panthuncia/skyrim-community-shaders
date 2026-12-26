@@ -11,7 +11,7 @@
 
 /**
 * The scene tree in the plugin: the engine hooks send it messages, the composer's lane (ScenePublish.cpp) owns it, and any
-* thread reads its versions. dclf.tree_check compares it with a plain copy that gets the same messages (SceneTreeCheck.h).
+* thread reads its versions. CS_DCLF_TREE_CHECK compares it with a plain copy that gets the same messages (SceneTreeCheck.h).
 */
 namespace SceneRenderer::ScenePublish
 {

@@ -103,7 +103,6 @@ namespace SceneRenderer::WriterPublish
 		bool inWater = false;
 	};
 
-	/** @brief One geometry of an actor record. */
 	/**
 	* @brief Each bone's origin in its skin's space, by bone: skin-to-bone's inverse applied to zero. A palette row maps it to the bone's
 	* world translation, so the presentation blend turns and scales each bone's rows about it rather than about the skin's origin.
@@ -112,6 +111,7 @@ namespace SceneRenderer::WriterPublish
 	/** @brief a_data's bone pivots: a_reuse when it holds the same values (records share them while the skin stays), else new ones. */
 	std::shared_ptr<const BonePivots> PivotsOf(const RE::NiSkinData& a_data, const std::shared_ptr<const BonePivots>& a_reuse);
 
+	/** @brief One geometry of an actor record. */
 	struct ActorGeometry
 	{
 		const RE::BSGeometry* geometry = nullptr;  // a key

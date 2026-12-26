@@ -812,7 +812,7 @@ namespace SceneRenderer
 			}
 			if (!formats || !read.count)
 				continue;
-			// The other target sets draw with set 0's pipelines, so they must match it. A set that does not keeps the range's keys native.
+			// The other target sets draw with set 0's pipelines, so they must match it. A set that does not leaves the range's keys undrawn.
 			bool sameSets = true;
 			for (std::uint32_t v = 1; v < entry.contribution.variants && sameSets; ++v)
 				for (std::uint32_t i = 0; i < Api::kDeferredRangeTargets && sameSets; ++i) {

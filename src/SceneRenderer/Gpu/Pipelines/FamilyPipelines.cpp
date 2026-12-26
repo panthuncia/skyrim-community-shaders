@@ -1,4 +1,4 @@
-// Draw family pipelines, rebuilt with the main set, and the lane's admission of family, refraction and forward builds.
+// Draw family pipelines, and the lane's admission of family, refraction and forward builds.
 
 // volk must precede every Vulkan header in this translation unit.
 #include <rhi_interop_vulkan.h>

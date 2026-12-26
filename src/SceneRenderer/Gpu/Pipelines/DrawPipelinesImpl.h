@@ -396,7 +396,7 @@ namespace SceneRenderer
 				StateFields(a_left.variants[v], [&](const char* a_name, std::uint64_t a_value) { left.emplace_back(a_name, a_value); });
 				StateFields(a_right.variants[v], [&](const char* a_name, std::uint64_t a_value) { right.emplace_back(a_name, a_value); });
 				// Names by their text. They are string literals, and each StateFields instantiation may hold its own copy of them
-				// (a build without string pooling, /Od), so comparing their pointers made every pipeline a state class of its own.
+				// (a build without string pooling, /Od), so comparing their pointers would make every pipeline a state class of its own.
 				const auto sameValue = [](const auto& a_a, const auto& a_b) {
 					return std::string_view(a_a.first) == std::string_view(a_b.first) && a_a.second == a_b.second;
 				};
@@ -495,7 +495,7 @@ namespace SceneRenderer
 			org::async::PublishedValue<Version> published;
 			// Previous generations' versions, dropped once nothing holds them.
 			std::vector<std::shared_ptr<Version>> retired;
-			std::uint32_t handedOut = 0;  // pipelines whose Entry::index is set
+			std::uint32_t handedOut = 0;  // what was admitted at the last hand-out: a count, or the main set's setSerial
 
 			void Retire()
 			{
@@ -1046,7 +1046,7 @@ namespace SceneRenderer
 				std::vector<std::uint8_t> discards;
 			};
 			Shadow shadow;
-			/** @brief A draw family's two pipelines, rebuilt with each new main set. */
+			/** @brief A draw family's two pipelines. */
 			struct FamilyLane
 			{
 				bool asked = false;  // built from here on
@@ -1063,7 +1063,7 @@ namespace SceneRenderer
 				Counters counters;
 			};
 			std::array<FamilyLane, kDrawFamilyLanes> families;
-			/** @brief The refraction pipeline, rebuilt with each new main set, normals format or write mask. */
+			/** @brief The refraction pipeline, rebuilt with each new normals format or write mask. */
 			struct Refraction
 			{
 				bool asked = false;
@@ -1592,8 +1592,8 @@ namespace SceneRenderer
 			return !(a_rasterFlags & kRasterEffect) && !RasterBlockOutHost(a_rasterFlags) && ((a_pixel.outputLocations >> 1) & 1u);
 		}
 		/**
-		 * @brief A forward or decal key's pipelines. An attachment the pixel stage does not output keeps its contents, as DXVK builds the
-		 * engine's pipeline. Its Z key is never shared.
+		 * @brief A forward or decal key's pipelines. An attachment the pixel stage does not output must keep its contents.
+		 * Its Z key is never shared.
 		 */
 		static org::services::PipelinePayload BuildForwardOrDecal(const ProgramFamilySlot& a_slot, std::string_view a_keyName, rhi::Device a_device,
 			rhi::PipelineLayoutHandle a_layout, rhi::PipelineLayoutHandle a_zLayout, PipelineKey a_key, const ShaderPrograms::Program* a_program, TargetFormats a_targets,
