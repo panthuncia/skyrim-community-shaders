@@ -37,19 +37,8 @@ namespace RenderGraph::Frame::PostChain
 	/** @brief The post fields of this frame: the game's part from the snapshot, the rest render state. Render owner. read is false without a snapshot of the ImageSpace manager. */
 	PostFields Read();
 
-	/** @brief The RenderWorld scopes (Main::RenderWorld, SE 100424 / AE 107142), in the order it runs them. */
-	enum class Scope : std::uint8_t
-	{
-		Reflections,    // 100428 / 107146
-		Ssao,           // RenderSSAO's first call, up to the raw AO and its blur
-		SsaoComposite,  // RenderSSAO's second call, the composite into kMAIN
-		WaterBlend,     // ISWaterBlend
-		Count,
-		None = Count
-	};
-
-	/** @brief Reads the fields a_scope selects from the engine at its entry. Render owner. */
-	WorldFields ReadWorld(Scope a_scope, const WorldFields& a_base);
+	/** @brief Which steps of Main::RenderWorld's image space scopes are on, from the snapshot. The defaults without one. Render owner. */
+	WorldFields ReadWorld();
 
 	/** @brief Whether the world post chain is running now. Render owner. */
 	bool InChain();

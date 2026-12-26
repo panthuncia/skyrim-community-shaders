@@ -1,20 +1,16 @@
 #include "RenderGraph/Frame/PostChain.h"
-#include "Snapshot/EngineReads.h"
 #include "Snapshot/FrameCamera.h"
 
 #include "Deferred.h"
 #include "EnginePorts/ImageSpace/ImageSpace.h"
 #include "EnginePorts/ImageSpace/ImageSpaceBlock.h"
-#include "EnginePorts/ImageSpace/WorldSteps.h"
 #include "Features/Upscaling.h"
 #include "Features/VolumetricLighting/VolumetricLightingPasses.h"
 #include "Globals.h"
 #include "RenderGraph/Frame/FrameDriver.h"
 #include "RenderGraph/Frame/OneShot.h"
-#include "RenderGraph/Frame/Variables.h"
 #include "RenderGraph/FrameAnchors.h"
 #include "RenderGraph/Native/Native.h"
-#include "RenderGraph/Native/WorldPass.h"
 #include "RenderGraph/RenderGraphRuntime.h"
 #include "State.h"
 #include "Utils/Game.h"
@@ -23,7 +19,6 @@
 
 #include <algorithm>
 #include <array>
-#include <unordered_map>
 
 namespace RenderGraph::Frame::PostChain
 {
@@ -32,47 +27,14 @@ namespace RenderGraph::Frame::PostChain
 		// Engine globals the chain reads, each the value the engine's own test reads (SE 1.5.97 / AE 1.6.1170).
 		// The refraction effect's IsActive: set where refraction geometry draws and cleared by the effect, both on the render side.
 		constexpr REL::RelocationID kRefractionDrawn{ 528346, 415292 };
-		// ImageSpaceEffectHDR::Render (100465 / 107183) state. The adapt target is below 0 when there is none.
-		// The last-level parity flips on each render.
-		constexpr REL::RelocationID kAdaptTarget{ 513465, 391303 };
+		// ImageSpaceEffectHDR::Render (100465 / 107183) state. The last-level parity flips on each render.
 		constexpr REL::RelocationID kLuminanceStopAt2{ 513488, 391336 };
 		constexpr REL::RelocationID kLuminanceStopOverride{ 528106, 415051 };
 		constexpr REL::RelocationID kLuminanceParity{ 528109, 415054 };
 
-		// RenderWorld scope state. The minify loop in RenderSSAO (100520 / 107245) runs levels 1 to count - 1.
-		constexpr REL::RelocationID kSaoLevels{ 528105, 415050 };
-		constexpr REL::RelocationID kSaoContrast{ 528124, 415069 };
-		// When set every SAO target index is one higher.
-		constexpr REL::RelocationID kSaoHalf{ 528122, 415067 };
-		// Tested by the composite together with GetPortalGraph (98984 / 105637).
-		constexpr REL::RelocationID kSaoFog{ 528125, 415070 };
-		constexpr REL::RelocationID kGetPortalGraph{ 98984, 105637 };
-		constexpr REL::RelocationID kPortalIndex{ 513241, 390982 };
-		// ISSAORawAO when set, else ISSAORawAONoTemporal.
-		constexpr REL::RelocationID kSaoTemporal{ 513569, 391450 };
-		// When set the SSR pass (100428 / 107146) blurs through the compute helper (100487).
-		// The SAO composite then reads kSSR_BLURRED0 instead of kSSR_RAW.
-		constexpr REL::RelocationID kSsrBlur{ 528114, 415059 };
-		// The normal mask is downsampled when this is set and the mode is above 1. Mode 4 is the compute form.
-		constexpr REL::RelocationID kSsrDownsample{ 513568, 391448 };
-		constexpr REL::RelocationID kSsrDownsampleMode{ 513454, 391287 };
-		// gFrameCounter: the normals target (WorldPass::NormalsTargetOf) and the water history follow its parity.
-		constexpr REL::RelocationID kFrameCounter{ 525008, 411489 };
-		constexpr std::uintptr_t kReflections = 0x1c0;  // ray march at +0x00, active at +0x10
-		// The SAO helper. +0x50 is the composites' flag and +0x54 its counter.
-		constexpr std::uintptr_t kSao = 0x1c8;
-
-		// ImageSpaceManager members, the same on SE and AE. Raw offsets where CommonLib's names are wrong.
-		constexpr std::uintptr_t kBloomRadius = 0xcc;  // float
-		constexpr std::uintptr_t kFade = 0x118;        // above 0 picks the tonemap's fade form
+		constexpr std::uintptr_t kBloomRadius = 0xcc;  // the ImageSpaceManager's bloom radius, a float; the same on SE and AE
 
 		constexpr std::uint32_t kDownsampleTarget = 26;  // kHDR_DOWNSAMPLE0, whose size sets the luminance chain's level count
-
-		template <class T>
-		T Member(std::uintptr_t a_object, std::uintptr_t a_offset)
-		{
-			return *reinterpret_cast<const T*>(a_object + a_offset);
-		}
 
 		template <class T>
 		T Global(const REL::RelocationID& a_id)
@@ -93,21 +55,6 @@ namespace RenderGraph::Frame::PostChain
 		{
 			static State state;
 			return state;
-		}
-
-		/** @brief The luminance chain's levels from kHDR_DOWNSAMPLE0's size, as ImageSpaceEffectHDR::Render loops over them. */
-		std::uint32_t Levels()
-		{
-			const auto& size = RE::BSGraphics::RenderTargetManager::GetSingleton()->GetRenderTargetProperties(kDownsampleTarget);
-			const std::int32_t least = Global<bool>(kLuminanceStopAt2) && !Global<bool>(kLuminanceStopOverride) ? 2 : 1;
-			std::int32_t width = static_cast<std::int32_t>(size.width), height = static_cast<std::int32_t>(size.height);
-			std::uint32_t levels = 0;
-			while ((least < width || least < height) && levels < 32) {
-				width = std::max((width + 3) / 4, least);
-				height = std::max((height + 3) / 4, least);
-				++levels;
-			}
-			return levels;
 		}
 	}
 
@@ -165,23 +112,12 @@ namespace RenderGraph::Frame::PostChain
 		if (!in || !in->read)
 			return fields;
 		fields.read = true;
-		fields.volumetric = VolumetricLightingPasses::NativeActive();
-		fields.sil = in->sil;
-		fields.lensFlares = in->iblf;
-		fields.eof = in->eof;
 		fields.ldr = in->usesLdr;
 		fields.slots = in->eof ? static_cast<std::uint8_t>(in->gameSlots | (Global<bool>(kRefractionDrawn) ? 2u : 0u)) : std::uint8_t(0);
-		fields.dofCompute = in->dofCompute;
 		fields.hdr = in->hdr;
 		fields.effects11 = globals::state && globals::state->PeekTonemapOwner() == ::State::TonemapOwner::kEffects11;
 		fields.bloom = static_cast<std::uint8_t>(std::clamp(static_cast<std::int32_t>(in->At(kBloomRadius)) - 1, 0, 6));
-		fields.fade = in->At(kFade) > 0.0f;
-		fields.adapt = Global<std::int32_t>(kAdaptTarget) >= 0;
-		fields.lumLevels = static_cast<std::uint8_t>(Levels());
 		fields.taa = Util::GetTemporal();
-		fields.taaMode = static_cast<std::uint8_t>(Engine::Native::WorldPass::TaaForm());
-		fields.taaWater = in->taaWater;
-		fields.screenshot = Engine::ImageSpace::SaveScreenshotDue();
 		// Upscaling turns the engine's TAA on just before the end-of-frame effects and off after, so the flag at Begin says nothing.
 		auto& upscaling = globals::features::upscaling;
 		// The adopted revision's method, so the evaluate switches in with its build and textures.
@@ -207,7 +143,16 @@ namespace RenderGraph::Frame::PostChain
 
 	std::uint32_t LuminanceLevels()
 	{
-		return Levels();
+		const auto& size = RE::BSGraphics::RenderTargetManager::GetSingleton()->GetRenderTargetProperties(kDownsampleTarget);
+		const std::int32_t least = Global<bool>(kLuminanceStopAt2) && !Global<bool>(kLuminanceStopOverride) ? 2 : 1;
+		std::int32_t width = static_cast<std::int32_t>(size.width), height = static_cast<std::int32_t>(size.height);
+		std::uint32_t levels = 0;
+		while ((least < width || least < height) && levels < 32) {
+			width = std::max((width + 3) / 4, least);
+			height = std::max((height + 3) / 4, least);
+			++levels;
+		}
+		return levels;
 	}
 
 	std::uint32_t LuminanceParity()
@@ -234,117 +179,24 @@ namespace RenderGraph::Frame::PostChain
 		a_frame.post = last;
 	}
 
-	namespace
+	WorldFields ReadWorld()
 	{
-		/**
-		* @brief The first SAO level that draws with the contrast form: the first whose source is at most 16 high. Heights halve from the
-		* camera depth's adopted one, which native sizes by the render size (Targets::NativeCameraZExtent).
-		*/
-		std::uint8_t SaoContrastLevel(std::uint32_t a_levels)
-		{
-			const auto height = Vars::Adopted(Vars::EngineTargetShapes()).colours[RE::RENDER_TARGET::kSAO_CAMERAZ].height;
-			for (std::uint32_t level = 1; level < a_levels; ++level)
-				if ((height >> (level - 1)) <= 16)
-					return static_cast<std::uint8_t>(level);
-			return 0;
-		}
-
-		/** @brief The SAO parity: RenderSSAO increments its counter (helper +0x54) and wraps it at 2 before drawing. Render state. */
-		std::uint8_t SaoParity()
-		{
-			const auto* manager = RE::ImageSpaceManager::GetSingleton();
-			const auto sao = manager ? Member<std::uintptr_t>(reinterpret_cast<std::uintptr_t>(manager), kSao) : 0;
-			if (!sao)
-				return 0;
-			const auto counter = Member<std::int32_t>(sao, 0x54) + 1;
-			return static_cast<std::uint8_t>(counter > 1 ? 0 : counter);
-		}
-
-		/** @brief ReadWorld from the snapshot's world settings and frame counter (native). */
-		WorldFields ReadWorldFrom(Scope a_scope, WorldFields a_fields, const Engine::ImageSpace::WorldSettings& a_world, const Engine::ImageSpace::GameInputs& a_inputs)
-		{
-			const auto a_frameCounter = a_inputs.frameCounter;
-			a_fields.read = true;
-			a_fields.normals = static_cast<std::uint8_t>(Engine::Native::WorldPass::NormalsTargetOf(a_world.ssrOn, a_frameCounter));
-			a_fields.ssrBlur = a_world.ssrBlur;
-			a_fields.saoHalf = a_world.saoHalf;
-			switch (a_scope) {
-			case Scope::Reflections:
-				a_fields.ssr = a_world.ssrOn;
-				a_fields.ssrDownsample = 0;
-				if (a_world.ssrDownsample && a_world.ssrDivider > 1)
-					a_fields.ssrDownsample = a_world.ssrDivider == 4 ? 2 : 1;
-				break;
-			case Scope::Ssao:
-				// The native scope stages the same steps (NativeWorld's SsaoSteps).
-				a_fields.saoDraws = Engine::ImageSpace::SaoDraws(a_world);
-				a_fields.saoFocus = a_inputs.FocusFromDepth();
-				a_fields.saoLevels = static_cast<std::uint8_t>(Engine::ImageSpace::WorldSaoLevels(a_world.saoLevels));
-				a_fields.saoTemporal = a_world.saoTemporal;
-				a_fields.saoParity = SaoParity();
-				a_fields.saoContrast = a_world.saoContrastOn ? SaoContrastLevel(a_world.saoLevels) : std::uint8_t(0);
-				break;
-			case Scope::SsaoComposite:
-				{
-					const bool fog = a_world.saoFog && a_world.portalFog;
-					a_fields.saoForm = static_cast<std::uint8_t>(Engine::ImageSpace::SaoDraws(a_world) ? (fog ? 1 : 0) : (fog ? 2 : 3));
-					a_fields.saoComposite = Engine::ImageSpace::WorldCompositeDraws(a_world);
-					break;
-				}
-			default:
-				break;
-			}
-			return a_fields;
-		}
-	}
-
-	WorldFields ReadWorld(Scope a_scope, const WorldFields& a_base)
-	{
-		WorldFields fields = a_base;
-		// Native: the snapshot's values, which the native scopes draw from. Only the SAO counter and kMAIN's height, render state, are
-		// read from the engine there.
-		if (const auto* world = Engine::ImageSpace::SnapshotWorld()) {
-			if (const auto* inputs = Engine::ImageSpace::SnapshotInputs(); inputs && inputs->read)
-				return ReadWorldFrom(a_scope, fields, *world, *inputs);
-		}
-		auto* manager = CS_ENGINE_READ(ImageSpace, RecordTime, RE::ImageSpaceManager::GetSingleton());
-		if (!manager)
+		WorldFields fields;
+		const auto* world = Engine::ImageSpace::SnapshotWorld();
+		const auto* inputs = Engine::ImageSpace::SnapshotInputs();
+		if (!world || !inputs || !inputs->read)
 			return fields;
-		const auto base = reinterpret_cast<std::uintptr_t>(manager);
-		fields.read = true;
-		const auto reflections = Member<std::uintptr_t>(base, kReflections);
-		const bool ssr = reflections && Member<bool>(reflections, 0x10);
-		fields.normals = static_cast<std::uint8_t>(Engine::Native::WorldPass::NormalsTargetOf(ssr, Global<std::uint32_t>(kFrameCounter)));
-		fields.ssrBlur = Global<bool>(kSsrBlur);
-		fields.saoHalf = Global<bool>(kSaoHalf);
-		switch (a_scope) {
-		case Scope::Reflections:
-			fields.ssr = ssr;
-			fields.ssrDownsample = 0;
-			if (Global<bool>(kSsrDownsample) && Global<std::int32_t>(kSsrDownsampleMode) > 1)
-				fields.ssrDownsample = Global<std::int32_t>(kSsrDownsampleMode) == 4 ? 2 : 1;
-			break;
-		case Scope::Ssao:
-			{
-				fields.saoLevels = static_cast<std::uint8_t>(Engine::ImageSpace::WorldSaoLevels(Global<std::uint32_t>(kSaoLevels)));
-				fields.saoTemporal = Global<bool>(kSaoTemporal);
-				// The raw AO target is 62 + 2 * the parity.
-				fields.saoParity = SaoParity();
-				fields.saoContrast = Global<bool>(kSaoContrast) ? SaoContrastLevel(fields.saoLevels) : std::uint8_t(0);
-				break;
-			}
-		case Scope::SsaoComposite:
-			{
-				const auto sao = Member<std::uintptr_t>(base, kSao);
-				const bool form = sao && Member<bool>(sao, 0x50);
-				static REL::Relocation<std::uintptr_t (*)(std::int32_t)> portalGraph{ kGetPortalGraph };
-				const bool fog = Global<bool>(kSaoFog) && portalGraph(Global<std::int32_t>(kPortalIndex)) != 0;
-				fields.saoForm = static_cast<std::uint8_t>(form ? (fog ? 1 : 0) : (fog ? 2 : 3));
-				break;
-			}
-		default:
-			break;
-		}
+		fields.ssr = world->ssrOn;
+		if (world->ssrDownsample && world->ssrDivider > 1)
+			fields.ssrDownsample = world->ssrDivider == 4 ? 2 : 1;
+		fields.ssrBlur = world->ssrBlur;
+		// The native scope stages the same steps (NativeWorld's SsaoSteps).
+		fields.saoDraws = Engine::ImageSpace::SaoDraws(*world);
+		fields.saoFocus = inputs->FocusFromDepth();
+		fields.saoTemporal = world->saoTemporal;
+		const bool fog = world->saoFog && world->portalFog;
+		fields.saoForm = static_cast<std::uint8_t>(fields.saoDraws ? (fog ? 1 : 0) : (fog ? 2 : 3));
+		fields.saoComposite = Engine::ImageSpace::WorldCompositeDraws(*world);
 		return fields;
 	}
 }
