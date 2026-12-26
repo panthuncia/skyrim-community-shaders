@@ -197,7 +197,7 @@ namespace
 		SymSetOptions(SYMOPT_UNDNAME | SYMOPT_DEFERRED_LOADS | SYMOPT_LOAD_LINES | SYMOPT_FAIL_CRITICAL_ERRORS | SYMOPT_NO_PROMPTS);
 		const auto searchPath = SymbolPath(processId);
 		const bool symbols = SymInitializeW(a_process, searchPath.c_str(), TRUE) != FALSE;
-		std::fprintf(out, "Community Shaders hang report: the render thread stopped presenting.\nEvery thread's stack follows, the stuck thread first%s.\n",
+		std::fprintf(out, "Community Shaders hang report: a thread stopped.\nEvery thread's stack follows, the stuck thread first%s.\n",
 			symbols ? "" : " (no symbols: SymInitialize failed)");
 		std::vector<DWORD> threads;
 		const HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);

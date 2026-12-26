@@ -58,7 +58,6 @@ void WaterReflectionCubemapFix::ClearCubemap()
 			return;
 
 	const float clear[4]{};
-	// The faces can be tripwire handles (CS_ORG_ENGINE_TARGET_HANDLES): DXVK's context takes the objects they wrap.
 	for (auto* rtv : reflections.cubeSideRTV)
 		context->ClearRenderTargetView(RenderGraph::Engine::Tripwire::Unwrap(rtv), clear);
 }

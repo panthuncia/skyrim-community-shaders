@@ -732,7 +732,7 @@ bool LandscapeSeamsFix::AddUnloadedCell(uint32_t a_worldSpace, int32_t a_cellX, 
 
 void LandscapeSeamsFix::QueueRebuild(const std::vector<QuadKey>& a_keys)
 {
-	// One lane pass at a time, at low priority. Each quad draws without seams until its pass binds them (rule 19).
+	// One lane pass at a time, at low priority. Each quad draws without seams until its pass binds them.
 	static auto& lane = RenderGraph::Frame::MakeLane({ "landscape seams build", RenderGraph::Frame::Executor::Background, org::async::TaskDispatch::Cpu },
 		[] { GetInstance().DrainRebuilds(); });
 	{

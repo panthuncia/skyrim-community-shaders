@@ -3,7 +3,7 @@
 #include "EngineFix.h"
 
 /**
- * @brief Keeps the engine's automatic dynamic resolution off in every mode.
+ * @brief Keeps the engine's automatic dynamic resolution off.
  *
  * Main::DrawFrame (SE 35556 / AE 36555) calls two pieces of it every frame. At +0x2D, Main::SetDRS (SE 75706) moves the current
  * ratios into the previous ones and steps them toward the frame-time target. Near its end, when bEnableAutoDynamicResolution:Display
@@ -23,9 +23,8 @@ struct AutoDynamicResolutionFix : EngineFix
 /**
  * @brief Clears bEnableAutoDynamicResolution:Display once the INIs are read.
  *
- * CS never writes the engine's ratios or lock, so they keep the values the engine started with. They are expected to
- * be 1: if they are not, they are set to 1 here, so engine code native still runs (FaceGen texture updates, engine viewports)
- * draws at full size.
+ * CS writes the engine's ratios only here: they are set to 1 if they are not, so the engine code that still runs (FaceGen
+ * texture updates, engine viewports) draws at full size.
  */
 struct AutoDynamicResolutionIniFix : EngineFix
 {

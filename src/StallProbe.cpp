@@ -59,7 +59,7 @@ namespace StallProbe
 			std::array<std::uint32_t, kParts> partUs{};
 			std::array<std::uint32_t, kMaxSlots> siteUs{};
 			std::array<std::uint16_t, kMaxSlots> siteCalls{};
-			std::string slow;  // CS's steps of 4 ms or more (SlowScope)
+			std::string slow;  // CS's slow steps (SlowScope)
 			std::string mark;  // the test marks given since the last update
 		};
 
@@ -161,7 +161,7 @@ namespace StallProbe
 			std::array<bool, kMaxSlots> siteJob{};  // a serving-thread frame job's slot
 			std::array<const char*, kMaxSlots> siteNames{};
 			std::array<std::int64_t, kParts> partTicks{};  // game thread
-			std::string slow;                              // game thread: this update's SlowScope steps of 4 ms or more
+			std::string slow;                              // game thread: this update's SlowScope steps
 			std::mutex markMutex;
 			std::string mark;  // under markMutex
 			std::unique_ptr<UpdateRecord[]> updates = std::make_unique<UpdateRecord[]>(kUpdateRecords);

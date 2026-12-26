@@ -329,7 +329,7 @@ namespace Vram
 			if (anyHeap)
 				lines.push_back({ "Device-local heap usage (driver)", usage, Kind::Total, 0,
 					atBudget ? "at the driver's budget: AMD reports no more than the budget, so the real usage may be higher" :
-							   "VK_EXT_memory_budget's process-wide usage of the device-local heaps" });
+							   "the process's usage of the device-local heaps" });
 
 			if (a_graph.present) {
 				lines.push_back({ "ORG allocated", graphAllocated, Kind::Total, 1,
@@ -403,7 +403,7 @@ namespace Vram
 				return lines;
 			lines.push_back({ "System-memory heap usage (driver)", usage, Kind::Total, 0,
 				atBudget ? "at or past the driver's budget for system memory the GPU maps" :
-						   "VK_EXT_memory_budget's process-wide usage of the heaps that are not device-local" });
+						   "the process's usage of the heaps that are not device-local" });
 			std::uint64_t accounted = 0;
 			if (a_graph.hasLedger) {
 				accounted += a_graph.ledgerSystemBytes;
