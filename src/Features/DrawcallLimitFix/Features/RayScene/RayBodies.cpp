@@ -93,7 +93,7 @@ namespace DCLF::Features::RayScene
 			a_positions.push_back(std::exchange(a_body.positions, {}));
 		a_body.pose.reset();
 		a_body.evidence.reset();
-		a_body.proven = false;
+		a_body.proven = a_body.hidden = false;
 	}
 
 	void Bodies::SetDistances(const std::function<float(std::uint32_t)>& a_distanceOf)
@@ -304,12 +304,14 @@ namespace DCLF::Features::RayScene
 			auto& [index, body] = *item;
 			const auto& skin = *body.skin;
 			// Rows past the adopted version wait for the next one, as the draws do.
-			if (skin.streamCount && std::uint64_t(skin.streamFirst) + skin.streamCount > streamVertices) {
+			const bool noRows = skin.streamCount && std::uint64_t(skin.streamFirst) + skin.streamCount > streamVertices;
+			if (noRows || (!body.proven && triangles && triangles + skin.indexCount / 3 > kBodyTriangles)) {
 				++census.late;
-				continue;
-			}
-			if (!body.proven && triangles && triangles + skin.indexCount / 3 > kBodyTriangles) {
-				++census.late;
+				// The run that was to build it may have been let go, and its address went out all the same.
+				if (!body.proven && body.structure.place) {
+					a_addresses[index] = 0;
+					body.hidden = true;
+				}
 				continue;
 			}
 			// What is left of the room is kept for the nearest one that found too little.
@@ -321,9 +323,10 @@ namespace DCLF::Features::RayScene
 			}
 			SendParts(a_frame, body);
 			run->candidates.push_back(CandidateOf(a_frame, body, *a_run, streamRef));
+			if (std::exchange(body.hidden, false) || !body.proven)
+				a_addresses[index] = a_frame.dropEvery && index % a_frame.dropEvery == 0 ? 0 : body.structure.address;
 			if (!body.proven) {
 				triangles += skin.indexCount / 3;
-				a_addresses[index] = a_frame.dropEvery && index % a_frame.dropEvery == 0 ? 0 : body.structure.address;
 				if (!body.evidence)
 					body.evidence = a_run;
 			}
@@ -351,8 +354,10 @@ namespace DCLF::Features::RayScene
 					for (std::size_t row = 0; row < run.poses->weighed.size(); ++row) {
 						std::array<float, kWeightValues> found{};
 						std::memcpy(found.data(), a_bytes + row * sizeof(found), sizeof(found));
-						run.poses->weighed[row]->weightError.store(found[0], std::memory_order_relaxed);
-						run.poses->weighed[row]->swayWeight.store(found[1], std::memory_order_relaxed);
+						if (const auto pose = run.poses->weighed[row].lock()) {
+							pose->weightError.store(found[0], std::memory_order_relaxed);
+							pose->swayWeight.store(found[1], std::memory_order_relaxed);
+						}
 					}
 				});
 			weighing.pop_front();
@@ -364,8 +369,13 @@ namespace DCLF::Features::RayScene
 			return;
 		auto& poses = *a_run->poses;
 		const std::uint32_t results = a_frame.resources.weights->GetUAVShaderVisibleInfo(0).slot.index;
+		const auto isWeighed = [&](const std::shared_ptr<BodyPose>& a_pose) {
+			return std::ranges::any_of(weighing, [&](const auto& a_out) {
+				return std::ranges::any_of(a_out->poses->weighed, [&](const auto& a_other) { return !a_other.owner_before(a_pose) && !a_pose.owner_before(a_other); });
+			});
+		};
 		for (const auto& body : poses.candidates) {
-			if (!(body.key.skin->boneRows || body.key.skin->sways) || body.pose->weightError.load(std::memory_order_relaxed) >= 0.0f || std::ranges::any_of(weighing, [&](const auto& a_out) { return std::ranges::find(a_out->poses->weighed, body.pose) != a_out->poses->weighed.end(); }))
+			if (!(body.key.skin->boneRows || body.key.skin->sways) || body.pose->weightError.load(std::memory_order_relaxed) >= 0.0f || isWeighed(body.pose))
 				continue;
 			const auto first = poses.weighings.size();
 			AppendJobs(poses.weighings, body);
