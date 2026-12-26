@@ -205,7 +205,7 @@ namespace SceneRenderer::Direct::detail
 		bool ownsEpochs = true;
 		std::uint64_t retirePoint = 0;
 		bool retireNoted = false;
-		bool closed = false;                               // a forward slot past its retire point: its continuations do nothing, and it waits only for its jobs
+		bool closed = false;                               // its GPU work is done: its continuations do nothing, and it waits only for its jobs
 		std::vector<CullArena> arenas;                     // a cull arena per pool worker, emptied when the slot is released
 		std::vector<std::unique_ptr<CulledQueue>> queues;  // reused, because an EventQueue's ring is never freed
 		std::size_t queuesUsed = 0;
@@ -237,7 +237,7 @@ namespace SceneRenderer::Direct::detail
 		std::array<SiteRun*, 2> waterRuns{};
 		std::shared_ptr<void> shadowState, viewState, familyState;
 		// Pool work still running for this slot's frame. A continuation that starts after the slot moves on does nothing.
-		// Release waits until none is left.
+		// The slot is released only once none is left.
 		std::atomic<std::uint32_t> outstanding{ 0 };
 		std::atomic<std::uint64_t> generation{ 0 };
 		FrameCounters counters;
@@ -257,6 +257,8 @@ namespace SceneRenderer::Direct::detail
 		std::shared_ptr<rhi::TimelinePtr> timeline;  // cs.dclf.cpu-frames, on the host's device
 		std::uint64_t signalled = 0;                 // the timeline's last value queued
 		std::vector<std::unique_ptr<FrameSlot>> slots;
+		// Slots that changed places with one of slots, whose pool jobs still ran. Never destroyed, since a continuation may still name one.
+		std::vector<std::unique_ptr<FrameSlot>> spareSlots;
 		std::vector<std::unique_ptr<FrameSlot>> forwardSlots;
 		std::uint64_t frames = 0;
 		FrameSlot* current = nullptr;

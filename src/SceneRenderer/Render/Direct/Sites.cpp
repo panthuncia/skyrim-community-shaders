@@ -911,20 +911,12 @@ namespace SceneRenderer::Direct::detail
 		}
 	}
 
-	/** @brief Render thread. Releases a slot's last frame after its signal completed. */
+	/** @brief Render thread. Releases a slot's frame, once its GPU work and its pool jobs are done (TryRelease). */
 	void Release(FrameSlot& a_slot)
 	{
 		DCLF_ZONE("CS.DCLF.Cpu.Release");
 		if (const auto& timeline = S().timeline; timeline && *timeline)
 			SiteStats::Collect((*timeline)->GetCompletedValue());
-		// Nothing of the frame still runs on the pool, and a continuation not started yet will do nothing.
-		a_slot.generation.fetch_add(1, std::memory_order_seq_cst);
-		// A forward slot is released only once its jobs are done (ReleaseForwardSlots).
-		if (a_slot.ownsEpochs && a_slot.outstanding.load(std::memory_order_seq_cst)) {
-			DCLF_ZONE("CS.DCLF.Cpu.ReleaseWait");
-			while (a_slot.outstanding.load(std::memory_order_seq_cst))
-				std::this_thread::yield();
-		}
 		// A late recording still waiting on the frame's views is let go: no cull of it runs any more.
 		for (auto& view : a_slot.views)
 			view.drawable->Open();
@@ -987,18 +979,29 @@ namespace SceneRenderer::Direct::detail
 		a_slot.used = false;
 	}
 
-	/** @brief Render thread. Waits for a slot's last frame on the GPU, then releases it. */
-	void Retire(FrameSlot& a_slot)
+	/** @brief Render thread, once a slot's GPU work is done. Releases it, or false while its pool jobs still run: it stays taken, and is asked again. */
+	bool TryRelease(FrameSlot& a_slot)
+	{
+		// A continuation that starts after this does nothing, so once no job is left none will touch the slot.
+		if (!std::exchange(a_slot.closed, true))
+			a_slot.generation.fetch_add(1, std::memory_order_seq_cst);
+		if (a_slot.outstanding.load(std::memory_order_seq_cst))
+			return false;
+		Release(a_slot);
+		return true;
+	}
+
+	/** @brief Render thread. Waits for a slot's last frame on the GPU. */
+	void AwaitSlot(const FrameSlot& a_slot)
 	{
 		auto& s = S();
-		if (a_slot.signal && s.timeline && *s.timeline && (*s.timeline)->GetCompletedValue() < a_slot.signal) {
-			DCLF_ZONE("CS.DCLF.Cpu.SlotWait");
-			const auto start = Clock::now();
-			(void)(*s.timeline)->HostWait(a_slot.signal);
-			++s.window.slotWaits;
-			s.window.slotWaitMs += MicrosecondsSince(start) / 1000.0;
-		}
-		Release(a_slot);
+		if (!a_slot.signal || !s.timeline || !*s.timeline || (*s.timeline)->GetCompletedValue() >= a_slot.signal)
+			return;
+		DCLF_ZONE("CS.DCLF.Cpu.SlotWait");
+		const auto start = Clock::now();
+		(void)(*s.timeline)->HostWait(a_slot.signal);
+		++s.window.slotWaits;
+		s.window.slotWaitMs += MicrosecondsSince(start) / 1000.0;
 	}
 
 	namespace
@@ -1044,13 +1047,26 @@ namespace SceneRenderer::Direct::detail
 			auto& s = S();
 			const std::uint64_t completed = ::RenderGraph::Frame::Retirement::Clock()->Completed();
 			for (auto& slot : s.forwardSlots)
-				if (slot->used && slot->retireNoted && completed >= slot->retirePoint) {
-					// A continuation that starts after this does nothing, so once no job is left none will touch the slot.
-					if (!std::exchange(slot->closed, true))
-						slot->generation.fetch_add(1, std::memory_order_seq_cst);
-					if (!slot->outstanding.load(std::memory_order_seq_cst))
-						Release(*slot);
-				}
+				if (slot->used && slot->retireNoted && completed >= slot->retirePoint)
+					(void)TryRelease(*slot);
+		}
+
+		/** @brief Render thread. Releases the spare slots whose pool jobs are done. Their GPU work was before they became spares. */
+		void ReleaseSpareSlots()
+		{
+			for (auto& slot : S().spareSlots)
+				if (slot->used)
+					(void)TryRelease(*slot);
+		}
+
+		/** @brief Render thread. A spare slot no frame holds, reused or new. */
+		std::unique_ptr<FrameSlot>& FreeSpareSlot()
+		{
+			auto& spares = S().spareSlots;
+			for (auto& slot : spares)
+				if (!slot->used)
+					return slot;
+			return spares.emplace_back(NewSlot());
 		}
 
 		/**
@@ -1432,8 +1448,13 @@ namespace SceneRenderer::Direct
 		const std::uint32_t slots = host->FramesInFlight();
 		while (s.slots.size() < slots)
 			s.slots.push_back(NewSlot());
-		auto& slot = *s.slots[s.frames++ % slots];
-		Retire(slot);
+		ReleaseSpareSlots();
+		auto& oldest = s.slots[s.frames++ % slots];
+		AwaitSlot(*oldest);
+		// Culls no recording took may still run. They keep their slot until they are done, and this frame gets another.
+		if (oldest->used && !TryRelease(*oldest))
+			std::swap(oldest, FreeSpareSlot());
+		auto& slot = *oldest;
 		EnsureDrawBuffer(slot);
 		slot.used = true;
 		slot.set = a_set;
@@ -1455,7 +1476,8 @@ namespace SceneRenderer::Direct
 		const std::uint64_t completed = s.timeline && *s.timeline ? (*s.timeline)->GetCompletedValue() : ~std::uint64_t{ 0 };
 		for (auto& slot : s.slots)
 			if (slot->used && slot.get() != s.current && slot->signal <= completed)
-				Release(*slot);
+				(void)TryRelease(*slot);
+		ReleaseSpareSlots();
 		ReleaseForwardSlots();
 	}
 
