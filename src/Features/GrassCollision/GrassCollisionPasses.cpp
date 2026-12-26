@@ -211,6 +211,7 @@ struct GrassCollisionPasses::Impl
 	std::uint32_t boxesBytes = 0;
 	std::uint32_t instancesBytes = 0;
 	bool stagedFrame = false;  // Stage ran since the last commit
+	bool opened = false;       // the last commit opened the update, whose stage is not submitted yet
 };
 
 GrassCollisionPasses::GrassCollisionPasses() = default;
@@ -278,6 +279,8 @@ void GrassCollisionPasses::Setup(const Limits& a_limits)
 	client.commit = [self](const FrameAnchors::Point&) {
 		const auto& current = self->impl;
 		auto* graphHost = RenderGraphRuntime::Get().Host();
+		if (current)
+			current->opened = false;
 		if (!current || !graphHost || !std::exchange(current->stagedFrame, false))
 			return;
 		const auto& latch = *current->resources->latch;
@@ -291,6 +294,11 @@ void GrassCollisionPasses::Setup(const Limits& a_limits)
 			latch.Write(run, slotLayout.instancesOffset, staged.subspan(slotLayout.instancesOffset, current->instancesBytes));
 		const auto& resources = *current->resources;
 		resources.gate->OpenDispatch(0, resources.width / kGroupSize, resources.height / kGroupSize, 1);
+		current->opened = true;
+	};
+	client.executed = [self](const FrameAnchors::Point&) {
+		if (self->impl && std::exchange(self->impl->opened, false))
+			globals::features::grassCollision.NoteUpdated();
 	};
 	// When another client runs the anchor without a staged frame, the update stays closed.
 	client.active = [self] { return self->impl && self->impl->stagedFrame; };

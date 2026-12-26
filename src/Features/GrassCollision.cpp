@@ -225,6 +225,9 @@ namespace
 		const std::uint32_t key = a_actor.GetFormID();
 		auto& shard = published.shards[(key * 2654435761u >> 16) % PublishedBodies::kShards];
 		std::scoped_lock guard(shard.lock);
+		// The capture clears it, then prunes each shard once: bodies added after that would stay.
+		if (!published.on.load(std::memory_order_relaxed))
+			return false;
 		++shard.cache.reads;
 		Centres(BodiesOf(shard.cache, key, root, published.step.load(std::memory_order_relaxed)), a_out);
 		return true;
@@ -718,8 +721,7 @@ GrassCollision::PerFrame GrassCollision::NextPerFrame(const RE::NiPoint3& a_eye,
 	PerFrame perFrameData{};
 
 	auto eyePosNI = a_eye;
-	if (!std::exchange(hasPrevEye, true))
-		prevEyePos = eyePosNI;
+	const float previousEyeZ = updated ? updated->eyeZ : eyePosNI.z;
 
 	auto eyePos = float2{ eyePosNI.x, eyePosNI.y };
 
@@ -732,8 +734,11 @@ GrassCollision::PerFrame GrassCollision::NextPerFrame(const RE::NiPoint3& a_eye,
 	cellID = float2{ round(cellID.x), round(cellID.y) };
 	auto cellOrigin = cellID * cellSize;
 
-	float2 cellIDDiff = prevCellID - cellID;
-	prevCellID = cellID;
+	staged = { cellID, eyePosNI.z };
+	// A move of the whole texture or more leaves no cell valid, which the shader sees in a margin of its size.
+	const float dims = static_cast<float>(textureArrayDims);
+	const float2 cellIDDiff = updated ? updated->cellID - cellID : float2{ dims, dims };
+	const bool left = std::abs(cellIDDiff.x) >= dims || std::abs(cellIDDiff.y) >= dims;
 
 	perFrameData.PosOffset = cellOrigin - eyePos;
 
@@ -742,17 +747,23 @@ GrassCollision::PerFrame GrassCollision::NextPerFrame(const RE::NiPoint3& a_eye,
 		((int)cellID.y - textureArrayDims / 2) % textureArrayDims
 	};
 
-	perFrameData.ValidMargin = { (int)cellIDDiff.x, (int)cellIDDiff.y };
+	perFrameData.ValidMargin = left ? DirectX::XMINT2(static_cast<int>(textureArrayDims), static_cast<int>(textureArrayDims)) : DirectX::XMINT2((int)cellIDDiff.x, (int)cellIDDiff.y);
 
 	// The grass springs back in game time (0 while paused), stepped once per new snapshot: a repeat holds it.
-	perFrameData.TimeDelta = Snapshot::StepOnce(steppedSnapshot);
+	unspentTime += Snapshot::StepOnce(steppedSnapshot);
+	perFrameData.TimeDelta = unspentTime;
 
-	perFrameData.CameraHeightDelta = prevEyePos.z - eyePosNI.z;
+	perFrameData.CameraHeightDelta = previousEyeZ - eyePosNI.z;
 
 	perFrameData.BoundingBoxCount = std::min((uint)a_block.boxes.size(), MAX_BOUNDING_BOXES);
 
-	prevEyePos = eyePosNI;
 	return perFrameData;
+}
+
+void GrassCollision::NoteUpdated()
+{
+	updated = staged;
+	unspentTime = 0.0f;
 }
 
 void GrassCollision::LoadSettings(json& o_json)
