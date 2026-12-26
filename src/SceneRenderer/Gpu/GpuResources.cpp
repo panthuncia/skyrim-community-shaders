@@ -121,7 +121,7 @@ namespace SceneRenderer
 		entry.generation = nextGeneration.fetch_add(1, std::memory_order_relaxed);
 		if (!entry.generation)
 			std::terminate();
-		entry.contents = a_direct && a_direct->range ? a_direct->contents : entry.generation | kOutsidePool;
+		entry.contents = a_direct ? a_direct->contents : entry.generation | kOutsidePool;
 		entry.graphMade = a_direct != nullptr;
 		// The lease holds the reference the description was taken under, so the address cannot be reused while it lives.
 		auto* held = new Held;
@@ -132,7 +132,7 @@ namespace SceneRenderer
 				entry.buffer.ref = RenderGraph::ImportBufferRef(org::host::Device(*host), entry.buffer.vkBuffer, entry.buffer.offset, entry.buffer.size, entry.buffer.address, held->refKeep);
 		held->place = entry.buffer;
 		held->contents = entry.contents;
-		if (a_direct && a_direct->range) {
+		if (a_direct) {
 			held->range = std::move(a_direct->range);
 			held->place.size = held->range->Size();
 			geometry.insert_or_assign(entry.contents, a_buffer);

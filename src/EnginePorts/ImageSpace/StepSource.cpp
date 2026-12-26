@@ -3,7 +3,6 @@
 #include "EnginePorts/ImageSpace/StepSource.h"
 #include "EnginePorts/ImageSpace/Core.h"
 #include "EnginePorts/ImageSpace/MenuSteps.h"
-#include "EnginePorts/Tripwire/Tripwire.h"
 #include "Features/Upscaling.h"
 #include "Globals.h"
 #include "RenderGraph/Fatal.h"
@@ -73,27 +72,16 @@ namespace RenderGraph::Engine::ImageSpace
 		void StepConstants(Pending& a_pending, std::vector<std::shared_ptr<const void>>& a_blocks, const Spec* a_spec, std::size_t a_effect, bool a_compute)
 		{
 			auto& native = NativeSteps::Get();
-			if (a_compute && native.computeRows) {
-				const auto rowsAt = Constants::Upload({ native.rows.bytes.data(), native.rows.size });
+			if (a_compute) {
+				// Without rows of the native post chain, the effect filled the engine's CS b0 buffer right before its dispatch.
+				const auto rows = native.computeRows ? std::span<const std::byte>(native.rows.bytes.data(), native.rows.size) : Constants::EngineComputeRows();
+				if (rows.empty())
+					RenderGraph::Fatal(kEffects[a_effect].effectName, "nothing wrote compute constants for its dispatch");
+				const auto rowsAt = Constants::Upload(rows);
 				if (!rowsAt.owner)
 					RenderGraph::Fatal(kEffects[a_effect].effectName, "its computed constants have no ring chunk");
-				a_pending.at = { .srv = rowsAt.srvIndex, .offset = rowsAt.offset, .size = native.rows.size, .rowsView = rowsAt.constantView };
+				a_pending.at = { .srv = rowsAt.srvIndex, .offset = rowsAt.offset, .size = static_cast<std::uint32_t>(rows.size()), .rowsView = rowsAt.constantView };
 				a_blocks.push_back(rowsAt.owner);
-				return;
-			}
-			if (a_compute) {
-				// The effect filled the engine's CS b0 buffer, which the capture reads while it is bound.
-				ID3D11Buffer* constants = Tripwire::Unwrap(Constants::EngineComputeBuffer());
-				if (!constants)
-					RenderGraph::Fatal(kEffects[a_effect].effectName, "no engine compute constant buffer");
-				globals::d3d::context->CSSetConstantBuffers(0, 1, &constants);
-				const auto use = Constants::Capture(Constants::StageBit(Constants::Stage::Compute));
-				const auto* slot = use.Valid() ? Constants::Find(use, Constants::Stage::Compute, 0) : nullptr;
-				const auto at = slot ? Constants::Where(*slot) : Constants::Location{};
-				if (!slot || !at.owner)
-					RenderGraph::Fatal(kEffects[a_effect].effectName, "the capture holds no compute constants for its dispatch");
-				a_pending.at = { .srv = at.srvIndex, .offset = at.offset, .size = at.size, .rowsView = at.constantView };
-				a_blocks.push_back(at.owner);
 				return;
 			}
 			const auto frameAt = NativeSteps::FrameLocation();

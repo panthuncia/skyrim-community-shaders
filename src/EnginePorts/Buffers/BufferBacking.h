@@ -1,6 +1,6 @@
 #pragma once
 
-// Shared by the static buffers and the dynamic ring.
+// Shared by the static buffers, the plugins' copies and the buffer census.
 
 #include <d3d11.h>
 
@@ -8,39 +8,19 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
-#include <optional>
 #include <winrt/base.h>
 
 namespace org
 {
-	class Buffer;
 	class RangeItem;
-	class VersionedBuffer;
 }
 
 namespace RenderGraph::Engine::Buffers::detail
 {
-	/** @brief A ring chunk's ORG buffer, the D3D11 buffer made from it and its mapping. */
-	struct Backing
-	{
-		// Declared first, so it is released after the D3D11 buffer that reads it.
-		std::shared_ptr<org::Buffer> buffer;
-		winrt::com_ptr<ID3D11Buffer> wrapped;
-		std::uint8_t* data = nullptr;
-	};
-
-	/** @brief A ring chunk, persistently mapped. Nullopt when the graph is inactive. Any other failure is fatal. Any thread. */
-	std::optional<Backing> MakeBacking(const D3D11_BUFFER_DESC& a_desc, const char* a_name);
-
 	/**
 	* @brief The D3D11 buffer that stands for a static buffer, and holds it: a native handle. A failure is fatal. Any thread.
 	*/
 	winrt::com_ptr<ID3D11Buffer> GeometryView(const D3D11_BUFFER_DESC& a_desc, std::shared_ptr<org::RangeItem> a_item);
-
-	/**
-	* @brief A ring chunk's tripwire handle. The ORG buffer retires after its last reference. A failure is fatal. Any thread.
-	*/
-	winrt::com_ptr<ID3D11Buffer> EngineView(const D3D11_BUFFER_DESC& a_desc, const Backing& a_backing, const char* a_name);
 
 	/** @brief The engine functions that make vertex and index buffers. Each is detoured, and its CreateBuffer calls are served on ORG. Plugin is the exception. */
 	enum class Creator : std::uint8_t
@@ -72,18 +52,8 @@ namespace RenderGraph::Engine::Buffers::detail
 	{
 		std::atomic<std::uint64_t> created{ 0 }, createdBytes{ 0 }, fallbacks{ 0 };
 		std::atomic<std::uint64_t> servedBy[kCreators]{};  // ORG buffers made per creator
-		std::atomic<std::uint32_t> ringChunks{ 0 };
-		std::atomic<bool> ringActive{ false };
 	};
 	Counters& GetCounters();
-
-	/** @brief The map (75484) and the three unmaps. */
-	void InstallRingHooks();
-
-	/** @brief Made at the first call. Fatal when it cannot be made. Any thread. */
-	const std::shared_ptr<org::VersionedBuffer>& RingVersions();
-
-	void ReleaseEndedFrames();
 
 	/**
 	* @brief The thread census (CS_ORG_BUFFER_CENSUS=1): which threads run the creators and the engine's releases, and which

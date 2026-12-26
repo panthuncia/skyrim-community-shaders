@@ -129,7 +129,6 @@ namespace SwitchRegistry
 		{ .name = "CS_ORG_DEVICE_GENERATED", .kind = Kind::Diagnostic, .description = "0 (lab only): no device-generated commands; native Vulkan leaves VK_EXT_device_generated_commands off and DCLF draws colour with plain indirect draws, so the validation layer's GPU-assisted validation can run" },
 		{ .name = "CS_ORG_DROP_COMMIT_TEST", .kind = Kind::Test, .description = "<n>: development builds: every nth commit of a CS stage is dropped, to test that work which must happen once is done in a later frame. Use a prime, so that every stage has its turn" },
 		{ .name = "CS_ORG_ENGINE_CENSUS_TAP", .kind = Kind::Diagnostic, .description = "0: a game draw outside the engine's draw functions is logged, not a tap error" },
-		{ .name = "CS_ORG_ENGINE_CONSTANTS_LOG_FRAMES", .kind = Kind::Diagnostic, .description = "<n>: the engine constants summary line's window (default 600 frames)" },
 		{ .name = "CS_ORG_ENGINE_DRAW_TAP", .kind = Kind::Diagnostic, .description = "1: an engine draw that no port takes (it is dropped) is a tap error, not a log line" },
 		{ .name = "CS_ORG_FOG_DEBUG", .kind = Kind::Diagnostic, .description = "<n>: a debug mode of Exponential Height Fog's graph path (1, 2 or 7 to 9; docs/development/render-graph.md)" },
 		{ .name = "CS_ORG_GRAPH_RESOURCES_FRAME", .kind = Kind::Diagnostic, .description = "<n>: at frame n, log which pass writes what another epoch reads" },

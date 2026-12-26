@@ -894,9 +894,9 @@ namespace RenderGraph::Engine::Native
 		}
 
 		/**
-		 * @brief An upload buffer's memory, mapped on first use and never unmapped. BufferContents reads a buffer's last mapping after
-		 * Unmap, and the engine writes some constants after it, but vkUnmapMemory may take the address away (Mesa's drivers do).
-		 * Upload memory is coherent, so nothing needs the Unmap. Null when the memory cannot be mapped.
+		 * @brief An upload buffer's memory, mapped on first use and never unmapped. The engine writes some constants after Unmap,
+		 * but vkUnmapMemory may take the address away (Mesa's drivers do). Upload memory is coherent, so nothing needs the Unmap.
+		 * Null when the memory cannot be mapped.
 		 */
 		void* MapForLife(NativeResource& a_record)
 		{
@@ -917,7 +917,7 @@ namespace RenderGraph::Engine::Native
 		/**
 		 * @brief Before the CPU touches a buffer the graph imported, waits for graph work up to the last sealed frame boundary.
 		 * A mid-frame wait must name only sealed work, since later work of the frame may be queued behind this thread.
-		 * Buffers the graph never imported need no wait, since native draws take constants from captures.
+		 * Buffers the graph never imported need no wait.
 		 */
 		HRESULT WaitGraphReaders(const NativeResource& a_record, bool a_doNotWait)
 		{
