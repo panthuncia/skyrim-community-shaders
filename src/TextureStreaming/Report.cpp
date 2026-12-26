@@ -91,13 +91,15 @@ namespace TextureStreaming::Report
 		std::mutex g_leftMutex;
 		std::unordered_map<std::string, const char*> g_left;
 
+		constexpr const char* kNoFile = "made without a file";
+
 		const char* ReasonOf(std::string_view a_name)
 		{
 			constexpr std::string_view kPrefix = "Engine::";
 			if (a_name.starts_with(kPrefix))
 				a_name.remove_prefix(kPrefix.size());
 			if (a_name.starts_with("Texture2D ") || a_name.starts_with("Texture "))
-				return "made without a file";
+				return kNoFile;
 			std::scoped_lock lock(g_leftMutex);
 			const auto found = g_left.find(std::string(a_name));
 			return found == g_left.end() ? "a file texture streaming never saw" : found->second;
@@ -172,11 +174,13 @@ namespace TextureStreaming::Report
 
 		// Loaded whole, by the engine.
 		Sums reasons, engineFiles, references;
-		Sum engine;
+		Sum engine, wholeFiles;
 		largest.clear();
 		for (const auto& texture : RenderGraph::Engine::Textures::Live()) {
 			const char* reason = ReasonOf(texture.name);
 			engine.Add(texture.bytes);
+			if (reason != kNoFile)
+				wholeFiles.Add(texture.bytes);
 			reasons[reason].Add(texture.bytes);
 			// Those made without a file share names.
 			if (texture.name.find('.') != std::string::npos)
@@ -203,7 +207,8 @@ namespace TextureStreaming::Report
 		}
 		logger::info("[TextureReport] images with memory of their own: {} ({:.0f} MiB); largest: {}", own.count, MiB(own.bytes), Largest(largest));
 
-		// The allocator's own count of each kind. Windows carry an owner label under this path; whole textures have a memory group.
+		// The allocator's own count of each kind. Windows and the files loaded whole carry an owner label under this path; whole textures
+		// also have a memory group.
 		Sums folders;
 		Sum labelled;
 		std::uint64_t spilled = 0;
@@ -218,9 +223,9 @@ namespace TextureStreaming::Report
 			spilled += owner.spilledBytes;
 		}
 		const auto windows = shown.bytes + waiting.bytes + leaving.bytes + leftBehind.bytes + released.bytes;
-		logger::info("[TextureReport] the allocator holds {} windows, {:.0f} MiB ({:.0f} in system memory), {:.0f} of it UNEXPLAINED by the windows above (let go, not yet freed)", labelled.count,
-			MiB(labelled.bytes), MiB(spilled), MiB(labelled.bytes) - MiB(windows));
-		logger::info("[TextureReport] windows by folder: {}", Text(folders, kLargest));
+		logger::info("[TextureReport] the allocator holds {} windows and files loaded whole, {:.0f} MiB ({:.0f} in system memory), {:.0f} of it UNEXPLAINED by the lists above (let go, not yet freed)", labelled.count,
+			MiB(labelled.bytes), MiB(spilled), MiB(labelled.bytes) - MiB(windows) - MiB(wholeFiles.bytes));
+		logger::info("[TextureReport] windows and whole files by folder: {}", Text(folders, kLargest));
 
 		org::memory::GroupBlocks groups[org::memory::kMemoryGroups]{};
 		if (org::memory::MemoryGroupBlocks(groups)) {

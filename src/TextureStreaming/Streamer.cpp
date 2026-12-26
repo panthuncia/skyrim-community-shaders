@@ -1172,7 +1172,8 @@ namespace TextureStreaming
 				wantedBytes += t.bytesFrom[wanted];
 				// A pinned texture (a holder that keeps its first import: grass, tree LOD, the engine draw families) counts as on screen: its
 				// upgrade to the full window loads whatever the allowance says, as a visible one's, or the holder would wait for it forever.
-				const bool visible = t.pinned.load(std::memory_order_relaxed) || VisibleTop(t, pullback.visible) <= DistanceTop(t, pullback.distance);
+				const bool visible = t.pinned.load(std::memory_order_relaxed) ||
+				                     (std::isfinite(t.visibleFootprint) && VisibleTop(t, pullback.visible) <= DistanceTop(t, pullback.distance));
 				if (visible) {
 					visibleBytes += t.bytesFrom[wanted];
 					behind += wanted < resident ? 1u : 0u;

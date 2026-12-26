@@ -105,7 +105,7 @@ namespace RenderGraph::Engine::Textures
 			constexpr std::string_view kPrefix = "Engine::";
 			const auto path = a_name.starts_with(kPrefix) ? a_name.substr(kPrefix.size()) : a_name;
 			// Textures without a file ("Engine::Texture2D 256x256") are the engine's own.
-			if (path.starts_with("Texture"))
+			if (path.starts_with("Texture2D ") || path.starts_with("Texture "))
 				return "Game/Engine textures";
 			return Vram::GameTextureOwner(path);
 		}
