@@ -17,7 +17,7 @@
 * once for its size, and another size is fatal. Any failure is fatal. Render thread throughout. Free of ORG/Vulkan
 * includes.
 */
-class ORGDynamicCubemaps : public RenderGraph::Port<ORGDynamicCubemaps>
+class DynamicCubemapsPasses : public RenderGraph::Port<DynamicCubemapsPasses>
 {
 public:
 	static constexpr std::string_view kName = "Dynamic Cubemaps";
@@ -36,11 +36,11 @@ public:
 
 	/** @brief No cubemap counts as encoded until its next publish. The programs reload with every live pipeline. */
 	void ClearShaderCache();
-	~ORGDynamicCubemaps();
+	~DynamicCubemapsPasses();
 
 private:
-	friend class RenderGraph::Port<ORGDynamicCubemaps>;
-	ORGDynamicCubemaps();
+	friend class RenderGraph::Port<DynamicCubemapsPasses>;
+	DynamicCubemapsPasses();
 
 	struct Impl;
 	std::unique_ptr<Impl> impl;

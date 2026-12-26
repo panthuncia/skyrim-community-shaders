@@ -7,12 +7,12 @@
 
 #include "EnginePorts/Textures/GpuTextures.h"
 #include "Features/DynamicCubemaps.h"
-#include "Features/DynamicCubemaps/ORGDynamicCubemaps.h"
+#include "Features/DynamicCubemaps/DynamicCubemapsPasses.h"
 #include "Features/ExponentialHeightFog.h"
-#include "Features/ExponentialHeightFog/ORGExponentialHeightFog.h"
+#include "Features/ExponentialHeightFog/ExponentialHeightFogPasses.h"
 #include "Features/ExtendedHorizon.h"
 #include "Features/IBL.h"
-#include "Features/IBL/ORGIBL.h"
+#include "Features/IBL/IBLPasses.h"
 #include "Features/PhysicalSky.h"
 #include "Features/PhysicalSky/ORGPhysicalSky.h"
 #include "Features/PhysicalSky/ORGVolumetricClouds.h"
@@ -231,8 +231,8 @@ struct ORGViewAtmosphere::Impl
 		}
 		const auto& fog = globals::features::exponentialHeightFog.settings;
 		const auto& atmosphere = globals::features::viewAtmosphere.settings;
-		const auto& orgFog = ORGExponentialHeightFog::Get();
-		const auto slices = orgFog.Slices();
+		const auto& fogPasses = ExponentialHeightFogPasses::Get();
+		const auto slices = fogPasses.Slices();
 		const auto& shared = globals::state->lastSharedData;
 		const auto& sky = globals::features::physicalSky.cbData;
 		const auto& camera = Snapshot::FrameCamera::Main().GetCameraPosAdjust();
@@ -243,7 +243,7 @@ struct ORGViewAtmosphere::Impl
 			"camera ({:.0f}, {:.0f}, {:.0f})",
 			a_main.Width, a_main.Height, static_cast<int>(a_main.Format), a_width, a_height, static_cast<int>(depthFormat), fog.enabled.Get(), fog.volumetricFogEnabled.Get(),
 			fog.fogDensity.Get(), fog.fogDensity2.Get(), fog.startDistance, fog.volumetricFogStartDistance, atmosphere.localRange, atmosphere.nearRange,
-			orgFog.Readable() ? "ran this frame" : "did not run this frame", slices ? slices->first : 0u, slices ? slices->second : 0u,
+			fogPasses.Readable() ? "ran this frame" : "did not run this frame", slices ? slices->first : 0u, slices ? slices->second : 0u,
 			sky.enabled, sky.enableVolumetricClouds, sky.lightningColorIntensity.w, shared.PostWaterComposite,
 			shared.CameraData.y, camera.x, camera.y, camera.z);
 		ReportAnalyticInputs();
@@ -487,9 +487,9 @@ struct ORGViewAtmosphere::Impl
 			.program = a_key.program,
 			.bindings = { Bind::Shared(), Bind::Handle(sampler.Index()), Bind::Srv(a_key.depth), Bind::Uav(a_key.main), Bind::Published(kLuminanceId),
 				Bind::Published(kTransmittanceId), Bind::Published(kParametersId),
-				Bind::Constants(0), fogVolume(ORGExponentialHeightFog::kNearIntegratedId),
-				fogVolume(ORGExponentialHeightFog::kFarIntegratedId), inputs.ibl ? Bind::Published(ORGIBL::kEnvId) : Bind::Unused(),
-				inputs.ibl ? Bind::Published(ORGIBL::kSkyId) : Bind::Unused(), inputs.cubemap ? Bind::Published(ORGDynamicCubemaps::kEnvBC6HId) : Bind::Unused(),
+				Bind::Constants(0), fogVolume(ExponentialHeightFogPasses::kNearIntegratedId),
+				fogVolume(ExponentialHeightFogPasses::kFarIntegratedId), inputs.ibl ? Bind::Published(IBLPasses::kEnvId) : Bind::Unused(),
+				inputs.ibl ? Bind::Published(IBLPasses::kSkyId) : Bind::Unused(), inputs.cubemap ? Bind::Published(DynamicCubemapsPasses::kEnvBC6HId) : Bind::Unused(),
 				// Physical Sky's, the filtered cloud targets, not the reprojected ones.
 				cloud(ORGVolumetricClouds::kVolAuxId), inputs.skyLut ? Bind::Published(ORGPhysicalSky::kTransmittanceLutId) : null,
 				inputs.clouds ? Bind::Published(ORGVolumetricClouds::kVolTrId) : Bind::Srv(*noCloud), cloud(ORGVolumetricClouds::kVolLumId),

@@ -9,7 +9,7 @@
 #include "EditorWidgets.h"
 #include "Features/Effects11.h"
 #include "Features/Effects11/EffectManager.h"
-#include "Features/Effects11/ORG/ORGFxRuntime.h"
+#include "Features/Effects11/Passes/FxRuntime.h"
 #include "Features/Effects11/Overlays/PresetOverlays.h"
 #include "Features/Effects11/PresetManager.h"
 #include "Features/Effects11/SettingManager.h"
@@ -660,7 +660,7 @@ void Effects11Editor::DrawStatus()
 	}
 
 	// Files the render graph cannot run (encrypted, or code it cannot translate).
-	if (const auto skips = ORGFxRuntime::Get().GraphSkips(); !skips.empty()) {
+	if (const auto skips = FxRuntime::Get().GraphSkips(); !skips.empty()) {
 		row(T(TKEY("status_graph"), "Render graph"));
 		const auto text = I18n::GetSingleton()->Format(TKEY("status_graph_skipped"), { { "count", std::to_string(skips.size()) } }, "{count} file(s) do not run");
 		Util::Text::Warning("%s", text.c_str());

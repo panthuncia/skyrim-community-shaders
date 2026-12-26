@@ -7,7 +7,7 @@
 #include "Buffer.h"
 #include "Deferred.h"
 #include "Features/CloudShadows.h"
-#include "Features/CloudShadows/ORGCloudShadows.h"
+#include "Features/CloudShadows/CloudShadowsPasses.h"
 #include "EnginePorts/Textures/GpuTextures.h"
 #include "Features/DynamicCubemaps.h"
 #include "Features/PhysicalSky.h"
@@ -685,7 +685,7 @@ void ORGPhysicalSky::AccumShadow(const PhysicalSky& a_feature)
 		if (globals::features::terrainShadows.IsShadowMapReady())
 			inputs.terrain = ORGTerrainShadows::kShadowHeightId;
 		if (globals::features::cloudShadows.loaded) {
-			inputs.cloud = ORGCloudShadows::PublishedLayerId(CloudShadows::kMaxCloudLayers - 1);
+			inputs.cloud = CloudShadowsPasses::PublishedLayerId(CloudShadows::kMaxCloudLayers - 1);
 			if (inputs.cloud.empty())
 				missing = "Cloud Shadows layer";
 		}

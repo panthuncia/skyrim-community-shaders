@@ -7,8 +7,8 @@
 #include "Effects11/ENBExtender.h"
 #include "Effects11/Editor/Effects11Editor.h"
 #include "Effects11/EffectManager.h"
-#include "Effects11/ORG/ORGFxRuntime.h"
-#include "Effects11/ORGSunRays.h"
+#include "Effects11/Passes/FxRuntime.h"
+#include "Effects11/SunRaysPasses.h"
 #include "Effects11/PresetManager.h"
 #include "Effects11/SettingManager.h"
 #include "Effects11/WeatherManager.h"
@@ -528,7 +528,7 @@ void Effects11::SetupPreset()
 void Effects11::SetupResources()
 {
 	// After SetupPreset: the rays' programs resolve their defines here.
-	ORGSunRays::Get().Setup();
+	SunRaysPasses::Get().Setup();
 }
 
 void Effects11::Reset()
@@ -562,7 +562,7 @@ void Effects11::ClearShaderCache()
 {
 	// The rays' graph programs are a function of this count: the next revision builds them again off the render thread, with the
 	// defines resolved here, after the reload changed them.
-	ORGSunRays::Get().ResolveDefines();
+	SunRaysPasses::Get().ResolveDefines();
 	shaderCacheClears = shaderCacheClears.Get() + 1u;
 }
 
@@ -1155,7 +1155,7 @@ bool Effects11::WantsTonemapOwnership()
 bool Effects11::RenderTonemap()
 {
 	// The ORG FX runtime ran the chain in the Tonemap anchor's epoch, just before this. A frame it has no chain for draws the game's tonemap.
-	if (!ORGFxRuntime::Get().RanThisFrame())
+	if (!FxRuntime::Get().RanThisFrame())
 		return false;
 	tonemapReplacedFrame = globals::state->frameCount;
 	return true;
@@ -1203,7 +1203,7 @@ void Effects11::DrawVolumetricRays()
 	if (!(raysToggles.Adopted() & kVolumetricRaysBit) || frame.sunVisibility <= 0.0f)
 		return;
 
-	ORGSunRays::Get().VolumetricRays();
+	SunRaysPasses::Get().VolumetricRays();
 }
 
 void Effects11::DrawSunRays()
@@ -1255,8 +1255,8 @@ void Effects11::DrawSunRays()
 	const int qualityIndex = std::clamp(static_cast<int>(std::lround(settingManager.GetValue<float>("Quality", "RAYS"))) + 2, 0, 4);
 	const int type = std::clamp(static_cast<int>(std::lround(settingManager.GetValue<float>(light.isSun ? "Type" : "MoonType", "RAYS"))), 0, 4);
 
-	// Each pass's constants, in order: the mask, three blurs and the composite. ORGSunRays fills in the areas it draws.
-	std::array<SunRaysData, ORGSunRays::kSunRaysPasses> passes{};
+	// Each pass's constants, in order: the mask, three blurs and the composite. SunRaysPasses fills in the areas it draws.
+	std::array<SunRaysData, SunRaysPasses::kSunRaysPasses> passes{};
 	SunRaysData data{};
 	data.lightUV = float2{ lightNdc.x * 0.5f + 0.5f, 0.5f - lightNdc.y * 0.5f };
 	data.lightDirection = float3{ light.direction.x, light.direction.y, light.direction.z };
@@ -1285,5 +1285,5 @@ void Effects11::DrawSunRays()
 	data.useNoise = qualityIndex == 4;
 	passes[4] = data;
 
-	ORGSunRays::Get().SunRays(passes);
+	SunRaysPasses::Get().SunRays(passes);
 }

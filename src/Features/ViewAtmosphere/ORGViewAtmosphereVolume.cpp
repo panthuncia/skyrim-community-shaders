@@ -6,15 +6,15 @@
 #include "Deferred.h"
 #include "EnginePorts/Textures/GpuTextures.h"
 #include "Features/CloudShadows.h"
-#include "Features/CloudShadows/ORGCloudShadows.h"
+#include "Features/CloudShadows/CloudShadowsPasses.h"
 #include "Features/DynamicCubemaps.h"
-#include "Features/DynamicCubemaps/ORGDynamicCubemaps.h"
+#include "Features/DynamicCubemaps/DynamicCubemapsPasses.h"
 #include "Features/ExponentialHeightFog.h"
 #include "Features/IBL.h"
-#include "Features/IBL/ORGIBL.h"
+#include "Features/IBL/IBLPasses.h"
 #include "Features/LightLimitFix.h"
-#include "Features/LightLimitFix/ORGLightCulling.h"
-#include "Features/LightLimitFix/ORGLocalShadows.h"
+#include "Features/LightLimitFix/LightCulling.h"
+#include "Features/LightLimitFix/LocalShadowsPasses.h"
 #include "Features/PhysicalSky.h"
 #include "Features/PhysicalSky/ORGPhysicalSky.h"
 #include "Features/PhysicalSky/ORGVolumetricClouds.h"
@@ -339,16 +339,16 @@ std::shared_ptr<GraphResources::Texture2D> ORGViewAtmosphereVolume::AddPasses(co
 	injectTable[InjectSlot::ShadowHeightTexture] = a_inputs.terrain.empty() ? null : Bind::Published(a_inputs.terrain);
 	injectTable[InjectSlot::CloudShadowsTexture] =
 		a_inputs.cloudLayer.empty() ? null : Bind::Published(a_inputs.cloudLayer, static_cast<std::uint32_t>(org::SRVViewType::TextureCube));
-	injectTable[InjectSlot::EnvIBLTexture] = published(a_inputs.ibl, ORGIBL::kEnvId);
-	injectTable[InjectSlot::SkyIBLTexture] = published(a_inputs.ibl, ORGIBL::kSkyId);
-	injectTable[InjectSlot::MediumEnvironment] = published(a_inputs.environment, ORGDynamicCubemaps::kEnvBC6HId);
+	injectTable[InjectSlot::EnvIBLTexture] = published(a_inputs.ibl, IBLPasses::kEnvId);
+	injectTable[InjectSlot::SkyIBLTexture] = published(a_inputs.ibl, IBLPasses::kSkyId);
+	injectTable[InjectSlot::MediumEnvironment] = published(a_inputs.environment, DynamicCubemapsPasses::kEnvBC6HId);
 	injectTable[InjectSlot::SkylightingProbeArray] = published(a_inputs.probes, ORGSkylighting::kProbeArrayId);
-	injectTable[InjectSlot::lights] = published(a_inputs.lights, ORGLightCulling::kLightsId);
-	injectTable[InjectSlot::lightList] = published(a_inputs.lights, ORGLightCulling::kLightIndexListId);
-	injectTable[InjectSlot::lightGrid] = published(a_inputs.lights, ORGLightCulling::kLightGridId);
-	injectTable[InjectSlot::LocalShadows] = published(a_inputs.lights && a_inputs.localShadows, ORGLocalShadows::kDataId);
+	injectTable[InjectSlot::lights] = published(a_inputs.lights, LightCulling::kLightsId);
+	injectTable[InjectSlot::lightList] = published(a_inputs.lights, LightCulling::kLightIndexListId);
+	injectTable[InjectSlot::lightGrid] = published(a_inputs.lights, LightCulling::kLightGridId);
+	injectTable[InjectSlot::LocalShadows] = published(a_inputs.lights && a_inputs.localShadows, LocalShadowsPasses::kDataId);
 	injectTable[InjectSlot::LocalShadowMaps] = a_inputs.lights && a_inputs.localShadows ?
-	                                               Bind::Published(ORGLocalShadows::kCacheId, static_cast<std::uint32_t>(org::SRVViewType::Texture2DArrayFull)) :
+	                                               Bind::Published(LocalShadowsPasses::kCacheId, static_cast<std::uint32_t>(org::SRVViewType::Texture2DArrayFull)) :
 	                                               null;
 	injectTable[InjectSlot::EngineLocalShadowMaps] = a_inputs.engineShadows ? Bind::SrvArray(a_inputs.engineShadows) : null;
 
@@ -438,7 +438,7 @@ void ORGViewAtmosphereVolume::Observe()
 	if (globals::features::terrainShadows.IsShadowMapReady())
 		seen.terrain = ORGTerrainShadows::kShadowHeightId;
 	if (globals::features::cloudShadows.loaded)
-		seen.cloudLayer = ORGCloudShadows::PublishedLayerId(CloudShadows::kMaxCloudLayers - 1);
+		seen.cloudLayer = CloudShadowsPasses::PublishedLayerId(CloudShadows::kMaxCloudLayers - 1);
 	auto& sky = globals::features::physicalSky;
 	seen.clouds = sky.loaded && sky.VolumetricCloudsEnabled() && ORGVolumetricClouds::OutputsWritten();
 	impl->observed.Observe(seen);

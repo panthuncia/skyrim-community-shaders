@@ -1,7 +1,7 @@
 // volk must precede every Vulkan header in this translation unit.
 #include <rhi_interop_vulkan.h>
 
-#include "ORGDynamicCubemaps.h"
+#include "DynamicCubemapsPasses.h"
 #include "Snapshot/EngineReads.h"
 
 #include "Features/DynamicCubemaps.h"
@@ -55,8 +55,8 @@ namespace
 	constexpr const char* kPublishShader = "DynamicCubemaps/PublishCubemapCS.hlsl";
 	constexpr std::string_view kDefaultCubemapId = "DynamicCubemaps::DefaultCubemap";
 
-	constexpr std::array<std::string_view, 2> kEnvNames{ ORGDynamicCubemaps::kEnvId, ORGDynamicCubemaps::kEnvReflectionsId };
-	constexpr std::array<std::string_view, 2> kBC6HNames{ ORGDynamicCubemaps::kEnvBC6HId, ORGDynamicCubemaps::kEnvReflectionsBC6HId };
+	constexpr std::array<std::string_view, 2> kEnvNames{ DynamicCubemapsPasses::kEnvId, DynamicCubemapsPasses::kEnvReflectionsId };
+	constexpr std::array<std::string_view, 2> kBC6HNames{ DynamicCubemapsPasses::kEnvBC6HId, DynamicCubemapsPasses::kEnvReflectionsBC6HId };
 
 	// 256 x 256 down to 1 x 1.
 	constexpr std::uint32_t kMips = 9;
@@ -447,7 +447,7 @@ namespace
 	}
 }
 
-struct ORGDynamicCubemaps::Impl
+struct DynamicCubemapsPasses::Impl
 {
 	UINT size = 0;  // mip 0, the engine's reflections cubemap's size
 	// Built at setup. A shader reload swaps their pipelines (ComputeProgram's live slot).
@@ -489,7 +489,7 @@ struct ORGDynamicCubemaps::Impl
 	std::array<bool, 2> encoded{};
 
 	/** @brief The registration for a new key, when a revision starts. A nested class, so it reads a_self's impl. */
-	static bool MakeClient(ORGDynamicCubemaps* a_self, const ClientKey& a_key, FrameAnchors::ClientDesc& a_client);
+	static bool MakeClient(DynamicCubemapsPasses* a_self, const ClientKey& a_key, FrameAnchors::ClientDesc& a_client);
 
 	FrameAnchors::Texture Default() const { return RenderGraph::AnchorPasses::TextureOf(*defaultCubemap); }
 
@@ -702,10 +702,10 @@ struct ORGDynamicCubemaps::Impl
 	}
 };
 
-ORGDynamicCubemaps::ORGDynamicCubemaps() = default;
-ORGDynamicCubemaps::~ORGDynamicCubemaps() = default;
+DynamicCubemapsPasses::DynamicCubemapsPasses() = default;
+DynamicCubemapsPasses::~DynamicCubemapsPasses() = default;
 
-void ORGDynamicCubemaps::Setup()
+void DynamicCubemapsPasses::Setup()
 {
 	// Once a session. The cubemaps are published, so they are never torn down.
 	if (!BeginSetup())
@@ -803,7 +803,7 @@ void ORGDynamicCubemaps::Setup()
 	}
 }
 
-bool ORGDynamicCubemaps::Impl::MakeClient(ORGDynamicCubemaps* a_self, const ClientKey& a_key, FrameAnchors::ClientDesc& a_client)
+bool DynamicCubemapsPasses::Impl::MakeClient(DynamicCubemapsPasses* a_self, const ClientKey& a_key, FrameAnchors::ClientDesc& a_client)
 {
 	auto* self = a_self;
 	const auto& made = self->impl;
@@ -880,7 +880,7 @@ bool ORGDynamicCubemaps::Impl::MakeClient(ORGDynamicCubemaps* a_self, const Clie
 	return true;
 }
 
-void ORGDynamicCubemaps::AfterUpdate()
+void DynamicCubemapsPasses::AfterUpdate()
 {
 	if (!impl)
 		return;
@@ -889,7 +889,7 @@ void ORGDynamicCubemaps::AfterUpdate()
 	impl->captureMain.Observe(static_cast<std::uint32_t>(globals::deferred->forwardRenderTargets[0]));
 }
 
-void ORGDynamicCubemaps::ClearShaderCache()
+void DynamicCubemapsPasses::ClearShaderCache()
 {
 	// The programs reload with every live pipeline (RenderGraphRuntime::RequestShaderReload). No cubemap counts as valid until
 	// its next encode.

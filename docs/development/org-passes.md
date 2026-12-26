@@ -306,7 +306,7 @@ A client's resources are known only in its own stages. To let a pass elsewhere r
 A pass with several steps may synchronize them itself, on resources it declared. It must leave every resource in its declared state.
 
 - `a_recording.UavBarrier()` between a dispatch that writes a UAV and one that reads it. Dynamic Cubemaps does this between mips
-  (`src/Features/DynamicCubemaps/ORGDynamicCubemaps.cpp`).
+  (`src/Features/DynamicCubemaps/DynamicCubemapsPasses.cpp`).
 - `a_recording.BufferBarriers({ tokens }, before, after)` for declared buffers.
 - `Commands().Barriers(...)` with `PassBuilder::InternalTransition` when the pass moves a resource to another kind of access, as the Bink pass does
   between copying a chunk of a movie and drawing it (`src/EnginePorts/Bink/BinkGraph.cpp`).
@@ -334,7 +334,7 @@ See [view-sets.md](./view-sets.md).
 
 - **A fullscreen pass:** `src/Features/PostProcessing/ORG/ORGVignette.cpp`, a whole effect in one function: an output image, a latch region for the
   constants, one draw. The pass class behind it is `FullscreenPass` in `src/RenderGraph/AnchorPasses.cpp`.
-- **Compute passes of your own:** `src/Features/LightLimitFix/ORGLightCulling.cpp`. `BuildClustersPass` writes the cluster buffers and
+- **Compute passes of your own:** `src/Features/LightLimitFix/LightCulling.cpp`. `BuildClustersPass` writes the cluster buffers and
   `CullLightsPass` reads them; the graph places the barrier between them. The buffers follow the render size (`DeclareClusterBuffer`), matrices are in
   the latch, group counts are in the gate, and the results are published for DCLF.
 - **A result from the last frame:** `src/Features/PostProcessing/ORG/ORGHistogramAutoExposure.cpp`. The adaptation is a `History` buffer. Its first

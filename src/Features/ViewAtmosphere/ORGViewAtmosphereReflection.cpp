@@ -4,11 +4,11 @@
 #include <rhi_interop_vulkan.h>
 
 #include "Features/CloudShadows.h"
-#include "Features/CloudShadows/ORGCloudShadows.h"
+#include "Features/CloudShadows/CloudShadowsPasses.h"
 #include "EnginePorts/Textures/GpuTextures.h"
 #include "Features/ExponentialHeightFog.h"
 #include "Features/IBL.h"
-#include "Features/IBL/ORGIBL.h"
+#include "Features/IBL/IBLPasses.h"
 #include "Features/PhysicalSky.h"
 #include "Features/PhysicalSky/ORGPhysicalSky.h"
 #include "Features/PhysicalSky/ORGVolumetricClouds.h"
@@ -257,7 +257,7 @@ struct ORGViewAtmosphereReflection::Impl
 		inputs.probes = globals::features::skylighting.loaded;
 		inputs.terrain = globals::features::terrainShadows.IsShadowMapReady();
 		if (globals::features::cloudShadows.loaded)
-			inputs.cloudLayer = ORGCloudShadows::PublishedLayerId(CloudShadows::kMaxCloudLayers - 1);
+			inputs.cloudLayer = CloudShadowsPasses::PublishedLayerId(CloudShadows::kMaxCloudLayers - 1);
 		return inputs;
 	}
 
@@ -327,7 +327,7 @@ struct ORGViewAtmosphereReflection::Impl
 				cloud(ORGVolumetricClouds::kShadowVolumeId), cloud(ORGVolumetricClouds::kCloudShadowMeanId), cloud(ORGVolumetricClouds::kVolCubeTrId),
 				cloud(ORGVolumetricClouds::kVolCubeLumId), cloud(ORGVolumetricClouds::kVolCubeDepthId) };
 		};
-		const auto environment = a_inputs.ibl ? Bind::Published(ORGIBL::kEnvId) : null;
+		const auto environment = a_inputs.ibl ? Bind::Published(IBLPasses::kEnvId) : null;
 		const std::vector<Bind> tail{ a_inputs.probes ? Bind::Published(ORGSkylighting::kProbeArrayId) : null,
 			a_inputs.terrain ? Bind::Published(ORGTerrainShadows::kShadowHeightId) : null,
 			a_inputs.cloudLayer.empty() ? null : Bind::Published(a_inputs.cloudLayer, static_cast<std::uint32_t>(org::SRVViewType::TextureCube)) };

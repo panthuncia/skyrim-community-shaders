@@ -30,13 +30,13 @@ namespace
 
 void TerrainPages::Setup()
 {
-	auto& port = ORGTerrainVT::Get();
+	auto& port = TerrainVTPasses::Get();
 	g_pages = this;
 	{
-		ORGTerrainVT::Writes writes;
+		TerrainVTPasses::Writes writes;
 		const std::vector<std::uint32_t> zeros(TerrainVT::kTableSize * TerrainVT::kTableSize, 0u);
 		for (std::uint32_t mip = 0; mip < TerrainVT::kMips; ++mip)
-			writes.WriteTexture(ORGTerrainVT::Target::PageTable, 0, mip, nullptr, zeros.data(), TerrainVT::kTableSize * 4);
+			writes.WriteTexture(TerrainVTPasses::Target::PageTable, 0, mip, nullptr, zeros.data(), TerrainVT::kTableSize * 4);
 		emptyTable = writes.Stage();
 		const LodTerrain::WindowCB window{};
 		writes.WriteLodConstants(std::as_bytes(std::span(&window, 1)));
@@ -55,7 +55,7 @@ void TerrainPages::Setup()
 void TerrainPages::BeginFrame(const std::vector<std::pair<std::int32_t, std::int32_t>>& a_landCells, const std::shared_ptr<const LandscapeSeamsDrawn>& a_seams, std::uint64_t a_contentKey, bool a_land)
 {
 	seams = a_seams;
-	auto& port = ORGTerrainVT::Get();
+	auto& port = TerrainVTPasses::Get();
 	landDrawn = false;
 	auto view = LodTerrain::CurrentView(world);
 	const auto wanted = testMode.load(std::memory_order_relaxed);
@@ -105,9 +105,9 @@ const TerrainVT::Counters& TerrainPages::Shown()
 	return shown;
 }
 
-std::vector<std::shared_ptr<const ORGTerrainVT::Upload>> TerrainPages::TakeGround()
+std::vector<std::shared_ptr<const TerrainVTPasses::Upload>> TerrainPages::TakeGround()
 {
-	std::vector<std::shared_ptr<const ORGTerrainVT::Upload>> uploads;
+	std::vector<std::shared_ptr<const TerrainVTPasses::Upload>> uploads;
 	const bool current = plan && plan->world == world;
 	if (std::exchange(windowStale, false) && !current)
 		uploads.push_back(emptyWindow);
@@ -121,9 +121,9 @@ std::vector<std::shared_ptr<const ORGTerrainVT::Upload>> TerrainPages::TakeGroun
 	return uploads;
 }
 
-ORGTerrainVT::Work TerrainPages::TakeWork()
+TerrainVTPasses::Work TerrainPages::TakeWork()
 {
-	ORGTerrainVT::Work work;
+	TerrainVTPasses::Work work;
 	const bool current = plan && plan->world == world;
 	if (tableStale && !current)
 		work.uploads.push_back(emptyTable);
@@ -139,7 +139,7 @@ ORGTerrainVT::Work TerrainPages::TakeWork()
 				continue;
 			auto* entry = plan->table ? plan->table->TableEntry(page.mip, TerrainVT::EntryX(page), TerrainVT::EntryY(page)) : nullptr;
 			if (!entry)
-				RenderGraph::Fatal(ORGTerrainVT::kName, "a planned page's table slice is not staged");
+				RenderGraph::Fatal(TerrainVTPasses::kName, "a planned page's table slice is not staged");
 			*entry = TerrainVT::Entry(page);
 			work.bakes.push_back({ static_cast<float>(rect.minX), static_cast<float>(rect.minY), static_cast<float>(rect.maxX - rect.minX), page.tileX, page.tileY, i, land });
 			done.baked |= 1u << i;

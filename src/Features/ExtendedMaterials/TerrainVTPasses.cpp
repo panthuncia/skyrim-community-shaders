@@ -1,7 +1,7 @@
 // volk must precede every Vulkan header in this translation unit.
 #include <rhi_interop_vulkan.h>
 
-#include "Features/ExtendedMaterials/ORGTerrainVT.h"
+#include "Features/ExtendedMaterials/TerrainVTPasses.h"
 
 #include "Features/ExtendedMaterials/LodTerrain.h"
 #include "Features/ExtendedMaterials/TerrainVT.h"
@@ -55,7 +55,7 @@ namespace
 
 	constexpr std::uint32_t kTile = TerrainVT::kTileTexels;
 	constexpr std::uint32_t kSlices = TerrainVT::kSlices;
-	constexpr std::uint32_t kMaxBakes = ORGTerrainVT::kMaxBakes;
+	constexpr std::uint32_t kMaxBakes = TerrainVTPasses::kMaxBakes;
 	constexpr std::uint32_t kBlocks = kTile / 4;
 	static_assert(kMaxBakes == TerrainVT::kMaxBakesPerFrame);
 	static_assert(kSlices == 4, "the bake draws one target per slice and the encoder reads four scratch textures");
@@ -125,17 +125,17 @@ namespace
 	/** @brief The uploads of a run, in order. */
 	struct UploadFrame
 	{
-		std::vector<std::shared_ptr<const ORGTerrainVT::Upload>> uploads;
+		std::vector<std::shared_ptr<const TerrainVTPasses::Upload>> uploads;
 	};
 
 	/** @brief A run's pool copies: the pages its encoder wrote, in tile order. */
 	struct PoolFrame
 	{
-		std::vector<ORGTerrainVT::Bake> bakes;
+		std::vector<TerrainVTPasses::Bake> bakes;
 	};
 }
 
-struct ORGTerrainVT::Impl
+struct TerrainVTPasses::Impl
 {
 	RenderGraph::Programs::Fixed<RasterProgram> lodBake;
 	RenderGraph::Programs::Fixed<ComputeProgram> compress, feedback, clearRequests;
@@ -174,7 +174,7 @@ struct ORGTerrainVT::Impl
 
 namespace
 {
-	using Impl = ORGTerrainVT::Impl;
+	using Impl = TerrainVTPasses::Impl;
 
 	/** @brief The holder row's count: the persistent textures and buffers, which live for the process once set up. */
 	std::atomic<std::uint64_t> g_graphBytes{ 0 };
@@ -240,14 +240,14 @@ namespace
 		}
 
 	private:
-		static void RecordUpload(const UploadBindings& a_bindings, const ORGTerrainVT::Upload& a_upload, org::PassRecordContext& a_recording)
+		static void RecordUpload(const UploadBindings& a_bindings, const TerrainVTPasses::Upload& a_upload, org::PassRecordContext& a_recording)
 		{
 			auto& commands = a_recording.Commands();
 			const auto buffer = a_upload.staging->buffer->GetAPIResource().GetHandle();
 			const auto base = a_upload.staging->offset;
 			for (const auto& copy : a_upload.copies) {
-				const auto& token = copy.target == ORGTerrainVT::Target::PageTable ? a_bindings.pageTable :
-				                    copy.target == ORGTerrainVT::Target::LodData   ? a_bindings.lodData :
+				const auto& token = copy.target == TerrainVTPasses::Target::PageTable ? a_bindings.pageTable :
+				                    copy.target == TerrainVTPasses::Target::LodData   ? a_bindings.lodData :
 				                                                                     a_bindings.palette;
 				rhi::BufferTextureCopyFootprint footprint{};
 				footprint.texture = a_recording.Resolve(token).GetHandle();
@@ -335,11 +335,11 @@ namespace
 	{
 		DCLF_ZONE("CS.TerrainVT.Commit");
 		const org::RunRef run = RenderGraph::RunGate::Current();
-		auto work = a_impl.source ? a_impl.source() : ORGTerrainVT::Work{};
+		auto work = a_impl.source ? a_impl.source() : TerrainVTPasses::Work{};
 		a_impl.tableSlots->Store(run, work.uploads.empty() ? nullptr : std::make_shared<UploadFrame>(std::move(work.uploads)));
 		const auto count = static_cast<std::uint32_t>(work.bakes.size());
 		if (count > kMaxBakes)
-			RenderGraph::Fatal(ORGTerrainVT::kName, std::format("a run bakes {} pages", count));
+			RenderGraph::Fatal(TerrainVTPasses::kName, std::format("a run bakes {} pages", count));
 		if (!count) {
 			a_impl.poolSlots->Store(run, nullptr);
 			return;
@@ -350,7 +350,7 @@ namespace
 		for (std::uint32_t i = 0; i < count; ++i) {
 			const auto& bake = work.bakes[i];
 			if (bake.scratch >= kMaxBakes || (taken >> bake.scratch) & 1)
-				RenderGraph::Fatal(ORGTerrainVT::kName, std::format("a page takes scratch tile {}, which is past the row or another page's", bake.scratch));
+				RenderGraph::Fatal(TerrainVTPasses::kName, std::format("a page takes scratch tile {}, which is past the row or another page's", bake.scratch));
 			taken |= 1u << bake.scratch;
 			pages[bake.scratch] = { { bake.minX, bake.minY, bake.side, bake.side }, { static_cast<float>(bake.scratch * kTile), 0.0f, 0.0f, 0.0f } };
 			a_impl.bakeGate->OpenDraw(bake.scratch);
@@ -378,14 +378,14 @@ namespace
 		const Impl* impl = &a_impl;
 		builder.Add("upload", FrameAnchors::PassKind::Copy, [impl]() -> std::shared_ptr<org::RenderPass> { return std::make_shared<UploadPass>(*impl, false); }, true);
 		a_client.id = kGroundClientId;
-		a_client.passes = builder.TakeOrFatal(ORGTerrainVT::kName);
+		a_client.passes = builder.TakeOrFatal(TerrainVTPasses::kName);
 		a_client.registerResources = [impl](org::RenderGraph& a_graph) {
 			impl->lodData->Register(a_graph);
 			impl->palette->Register(a_graph);
 			impl->lodConstants->Register(a_graph);
 		};
 		a_client.commit = [impl](const FrameAnchors::Point&) {
-			auto uploads = impl->ground ? impl->ground() : std::vector<std::shared_ptr<const ORGTerrainVT::Upload>>{};
+			auto uploads = impl->ground ? impl->ground() : std::vector<std::shared_ptr<const TerrainVTPasses::Upload>>{};
 			impl->groundSlots->Store(RenderGraph::RunGate::Current(), uploads.empty() ? nullptr : std::make_shared<UploadFrame>(std::move(uploads)));
 		};
 		return true;
@@ -420,7 +420,7 @@ namespace
 
 		a_client.id = kBakeClientId;
 		a_client.sharedConstants = builder.ReadsSharedConstants();
-		a_client.passes = builder.TakeOrFatal(ORGTerrainVT::kName);
+		a_client.passes = builder.TakeOrFatal(TerrainVTPasses::kName);
 		a_client.gates = { a_impl.bakeGate };
 		a_client.registerResources = [impl](org::RenderGraph& a_graph) {
 			for (const auto* twin : { impl->poolAlbedo.Get(), impl->pool.Get(), impl->poolHeight.Get(), impl->pageTable.get(), impl->lodData.get(), impl->palette.get(), impl->blocks.get(),
@@ -455,7 +455,7 @@ namespace
 			},
 			GraphResources::Options{ .lifetime = GraphResources::Lifetime::Persistent, .array = a_desc.ArraySize > 1 });
 		if (!texture || !texture->Graph())
-			RenderGraph::Fatal(ORGTerrainVT::kName, std::format("{} could not be made", a_name));
+			RenderGraph::Fatal(TerrainVTPasses::kName, std::format("{} could not be made", a_name));
 		return texture;
 	}
 
@@ -482,7 +482,7 @@ namespace
 		using Bind = AnchorPasses::Bind;
 		const auto depth = FrameAnchors::EngineTexture(FrameAnchors::Depth(RE::RENDER_TARGETS_DEPTHSTENCIL::kPOST_ZPREPASS_COPY));
 		if (!depth) {
-			logger::error("[ORG] {}: the depth copy cannot be imported for the feedback", ORGTerrainVT::kName);
+			logger::error("[ORG] {}: the depth copy cannot be imported for the feedback", TerrainVTPasses::kName);
 			return false;
 		}
 		AnchorPasses::Builder builder(FrameAnchors::Anchor::DeferredPasses, kFeedbackClientId, kFeedbackOrder, a_impl.feedbackLatch, a_impl.feedbackGate);
@@ -493,14 +493,14 @@ namespace
 		std::string why;
 		auto copy = a_impl.readback->BufferPass(0, a_impl.requests->Graph(), why);
 		if (!copy) {
-			logger::error("[ORG] {}: the feedback readback cannot be made: {}", ORGTerrainVT::kName, why);
+			logger::error("[ORG] {}: the feedback readback cannot be made: {}", TerrainVTPasses::kName, why);
 			return false;
 		}
 		builder.Add("readback", FrameAnchors::PassKind::Copy, std::move(copy));
 
 		a_client.id = kFeedbackClientId;
 		a_client.sharedConstants = builder.ReadsSharedConstants();
-		a_client.passes = builder.TakeOrFatal(ORGTerrainVT::kName);
+		a_client.passes = builder.TakeOrFatal(TerrainVTPasses::kName);
 		a_client.gates = { a_impl.feedbackGate };
 		const Impl* impl = &a_impl;
 		a_client.registerResources = [impl](org::RenderGraph& a_graph) {
@@ -530,7 +530,7 @@ namespace
 		auto texture = std::make_unique<GraphResources::Texture2D>(a_desc, a_name,
 			GraphResources::Options{ .lifetime = a_lifetime, .array = a_desc.ArraySize > 1 });
 		if (!texture->Graph())
-			RenderGraph::Fatal(ORGTerrainVT::kName, std::format("{} could not be made", a_name));
+			RenderGraph::Fatal(TerrainVTPasses::kName, std::format("{} could not be made", a_name));
 		return texture;
 	}
 
@@ -543,12 +543,12 @@ namespace
 			.StructureByteStride = a_stride };
 		auto buffer = std::make_unique<GraphResources::StructuredBuffer>(desc, a_count, a_name, GraphResources::Options{ .lifetime = a_lifetime });
 		if (!buffer->Graph())
-			RenderGraph::Fatal(ORGTerrainVT::kName, std::format("{} could not be made", a_name));
+			RenderGraph::Fatal(TerrainVTPasses::kName, std::format("{} could not be made", a_name));
 		return buffer;
 	}
 }
 
-void ORGTerrainVT::Setup()
+void TerrainVTPasses::Setup()
 {
 	if (!BeginSetup())
 		return;
@@ -701,18 +701,18 @@ void ORGTerrainVT::Setup()
 		kFeedbackClientId, kMaxBakes, TerrainVT::kTilesX * TileRows(), impl->pool->Desc().ArraySize == kPoolSlices ? " with RMAOS" : "", static_cast<double>(bytes) / 1048576.0);
 }
 
-std::uint32_t ORGTerrainVT::TileRows() const
+std::uint32_t TerrainVTPasses::TileRows() const
 {
 	return impl ? impl->pool->Desc().Height / kTile : 0;
 }
 
-void ORGTerrainVT::PoolChanged()
+void TerrainVTPasses::PoolChanged()
 {
 	if (impl)
 		(void)NoteGraphBytes(*impl);
 }
 
-std::uint32_t* ORGTerrainVT::Upload::TableEntry(std::uint32_t a_mip, std::uint32_t a_x, std::uint32_t a_y) const
+std::uint32_t* TerrainVTPasses::Upload::TableEntry(std::uint32_t a_mip, std::uint32_t a_x, std::uint32_t a_y) const
 {
 	for (const auto& copy : copies)
 		if (copy.target == Target::PageTable && copy.slice == a_mip)
@@ -720,7 +720,7 @@ std::uint32_t* ORGTerrainVT::Upload::TableEntry(std::uint32_t a_mip, std::uint32
 	return nullptr;
 }
 
-void ORGTerrainVT::Writes::WriteTexture(Target a_target, std::uint32_t a_mip, std::uint32_t a_slice, const D3D11_BOX* a_box, const void* a_bytes, std::uint32_t a_rowPitch)
+void TerrainVTPasses::Writes::WriteTexture(Target a_target, std::uint32_t a_mip, std::uint32_t a_slice, const D3D11_BOX* a_box, const void* a_bytes, std::uint32_t a_rowPitch)
 {
 	struct Shape
 	{
@@ -752,7 +752,7 @@ void ORGTerrainVT::Writes::WriteTexture(Target a_target, std::uint32_t a_mip, st
 	pending.push_back(std::move(write));
 }
 
-void ORGTerrainVT::Writes::WriteLodConstants(std::span<const std::byte> a_bytes)
+void TerrainVTPasses::Writes::WriteLodConstants(std::span<const std::byte> a_bytes)
 {
 	if (std::ranges::equal(constants, a_bytes))
 		return;
@@ -760,18 +760,18 @@ void ORGTerrainVT::Writes::WriteLodConstants(std::span<const std::byte> a_bytes)
 	constantsDirty = true;
 }
 
-void ORGTerrainVT::Writes::Reserve(std::uint64_t a_bytes, std::uint32_t a_count)
+void TerrainVTPasses::Writes::Reserve(std::uint64_t a_bytes, std::uint32_t a_count)
 {
 	for (std::uint32_t i = 0; i < a_count; ++i)
 		reserved.push_back({ RenderGraph::AcquireStaging("Extended Materials terrain virtual texture", a_bytes), std::make_shared<std::atomic<bool>>(false) });
 }
 
-bool ORGTerrainVT::Writes::CanStage() const
+bool TerrainVTPasses::Writes::CanStage() const
 {
 	return std::ranges::any_of(reserved, [](const Reserved& a_region) { return !a_region.busy->load(std::memory_order_acquire); });
 }
 
-RenderGraph::Staging ORGTerrainVT::Writes::TakeReserved(std::uint64_t a_bytes)
+RenderGraph::Staging TerrainVTPasses::Writes::TakeReserved(std::uint64_t a_bytes)
 {
 	for (const auto& [region, busy] : reserved) {
 		if (region->size < a_bytes || busy->load(std::memory_order_acquire))
@@ -788,7 +788,7 @@ RenderGraph::Staging ORGTerrainVT::Writes::TakeReserved(std::uint64_t a_bytes)
 	return nullptr;
 }
 
-std::shared_ptr<const ORGTerrainVT::Upload> ORGTerrainVT::Writes::Stage()
+std::shared_ptr<const TerrainVTPasses::Upload> TerrainVTPasses::Writes::Stage()
 {
 	if (pending.empty() && !constantsDirty)
 		return nullptr;
@@ -823,7 +823,7 @@ std::shared_ptr<const ORGTerrainVT::Upload> ORGTerrainVT::Writes::Stage()
 	return upload;
 }
 
-void ORGTerrainVT::SetSources(GroundSource a_ground, WorkSource a_work)
+void TerrainVTPasses::SetSources(GroundSource a_ground, WorkSource a_work)
 {
 	if (IsActive()) {
 		impl->ground = a_ground;
@@ -831,12 +831,12 @@ void ORGTerrainVT::SetSources(GroundSource a_ground, WorkSource a_work)
 	}
 }
 
-const GraphResources::Texture2D* ORGTerrainVT::LandTarget() const
+const GraphResources::Texture2D* TerrainVTPasses::LandTarget() const
 {
 	return impl ? impl->land.get() : nullptr;
 }
 
-void ORGTerrainVT::SetFeedback(bool a_on)
+void TerrainVTPasses::SetFeedback(bool a_on)
 {
 	if (!IsActive())
 		return;
@@ -864,13 +864,13 @@ void ORGTerrainVT::SetFeedback(bool a_on)
 	state.windowFrames = state.windowPages = state.windowLandPages = state.windowReadbacks = state.windowMarks = state.windowReads = 0;
 }
 
-void ORGTerrainVT::NoteRead()
+void TerrainVTPasses::NoteRead()
 {
 	if (IsActive())
 		++impl->windowReads;
 }
 
-void ORGTerrainVT::DropFeedback()
+void TerrainVTPasses::DropFeedback()
 {
 	if (!IsActive())
 		return;
@@ -879,7 +879,7 @@ void ORGTerrainVT::DropFeedback()
 	impl->feedbackStamps.clear();
 }
 
-std::vector<std::uint32_t> ORGTerrainVT::TakeFeedback()
+std::vector<std::uint32_t> TerrainVTPasses::TakeFeedback()
 {
 	if (!IsActive())
 		return {};
@@ -902,5 +902,5 @@ std::vector<std::uint32_t> ORGTerrainVT::TakeFeedback()
 	return words;
 }
 
-ORGTerrainVT::ORGTerrainVT() = default;
-ORGTerrainVT::~ORGTerrainVT() = default;
+TerrainVTPasses::TerrainVTPasses() = default;
+TerrainVTPasses::~TerrainVTPasses() = default;

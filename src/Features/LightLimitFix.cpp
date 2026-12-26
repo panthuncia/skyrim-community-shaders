@@ -13,8 +13,8 @@
 #include "LightLimitFix/Common.h"
 #include "LightLimitFix/LightAttach.h"
 #include "LightLimitFix/LightLimitFixInternal.h"
-#include "LightLimitFix/ORGLightCulling.h"
-#include "LightLimitFix/ORGLocalShadows.h"
+#include "LightLimitFix/LightCulling.h"
+#include "LightLimitFix/LocalShadowsPasses.h"
 #include "LinearLighting.h"
 #include "PhysicalSky.h"
 #include "ScreenSpaceShadows.h"
@@ -243,7 +243,7 @@ LightLimitFix::PerFrame LightLimitFix::GetCommonBufferData()
 	// refreshes clusterSize, so on a revision's first frame the member still holds the old grid. Its readers would then index a new
 	// grid version by the old layout, and read entries the culling never wrote.
 	std::array<uint32_t, 3> grid{ clusterSize[0], clusterSize[1], clusterSize[2] };
-	(void)ORGLightCulling::Get().AdoptedClusterGrid(grid);
+	(void)LightCulling::Get().AdoptedClusterGrid(grid);
 	std::copy(grid.begin(), grid.end(), perFrame.ClusterSize);
 	if (!IsLocalShadowCacheActive())
 		return perFrame;
@@ -280,11 +280,11 @@ void LightLimitFix::SetupResources()
 	clusterSize[2] = 32;
 
 	// The buffers hold the display size's grid. Under an upscaler the render size culls a smaller grid in them.
-	ORGLightCulling::Get().Setup({ clusterSize[0], clusterSize[1], clusterSize[2] }, MAX_LIGHTS, sizeof(LightData), CLUSTER_MAX_LIGHTS);
+	LightCulling::Get().Setup({ clusterSize[0], clusterSize[1], clusterSize[2] }, MAX_LIGHTS, sizeof(LightData), CLUSTER_MAX_LIGHTS);
 
 	// The local shadow cache is declared once and follows its settings through the frame revisions.
 	if (localShadowsAtStartup)
-		ORGLocalShadows::Get().Setup(static_cast<uint32_t>(sizeof(LocalShadowData)), MAX_LOCAL_SHADOW_SLOTS);
+		LocalShadowsPasses::Get().Setup(static_cast<uint32_t>(sizeof(LocalShadowData)), MAX_LOCAL_SHADOW_SLOTS);
 }
 
 void LightLimitFix::SaveSettings(json& o_json)
@@ -919,7 +919,7 @@ void LightLimitFix::UpdateClusterParameters()
 
 	// The grid is the adopted revision's, so the culling and this frame's readers agree on it.
 	std::array<uint32_t, 3> adoptedGrid{};
-	if (ORGLightCulling::Get().AdoptedClusterGrid(adoptedGrid)) {
+	if (LightCulling::Get().AdoptedClusterGrid(adoptedGrid)) {
 		std::copy(adoptedGrid.begin(), adoptedGrid.end(), clusterSize);
 		return;
 	}
@@ -932,7 +932,7 @@ void LightLimitFix::UpdateClusterParameters()
 
 void LightLimitFix::CullOnRenderGraph(const eastl::vector<LightData>& a_lightsData)
 {
-	ORGLightCulling::FrameInputs inputs{};
+	LightCulling::FrameInputs inputs{};
 	inputs.lights = a_lightsData.data();
 	inputs.lightCount = lightCount;
 	std::copy(clusterSize, clusterSize + 3, inputs.clusterSize);
@@ -943,7 +943,7 @@ void LightLimitFix::CullOnRenderGraph(const eastl::vector<LightData>& a_lightsDa
 	std::memcpy(inputs.cameraView.data(), &Snapshot::FrameCamera::Main().GetCameraView(), sizeof(float) * 16);
 
 	// The Prepass anchor's commit writes these into its run. Its passes report their own GPU time (RenderGraphRuntime::ProfilerName).
-	ORGLightCulling::Get().SetFrame(inputs);
+	LightCulling::Get().SetFrame(inputs);
 }
 
 float LightLimitFix::GetLightLODDimmer(float a_distanceSquared)

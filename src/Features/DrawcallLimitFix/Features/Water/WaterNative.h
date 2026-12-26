@@ -20,7 +20,7 @@ namespace DCLF::Features::Water::Native
 		std::int32_t group = -1;            // its geometry group, or -1
 		std::uint32_t depthFormat = 0;
 		const void* directionalShadow = nullptr;  // kDirectionalShadowBytes, the batch's t98 record
-		Integrations::PhysicalSky::OrgHandles physSky{};
+		Integrations::PhysicalSky::LatchedHandles physSky{};
 	};
 
 	/**

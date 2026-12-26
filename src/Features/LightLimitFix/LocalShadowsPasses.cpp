@@ -1,7 +1,7 @@
 // volk must precede every Vulkan header in this translation unit.
 #include <rhi_interop_vulkan.h>
 
-#include "ORGLocalShadows.h"
+#include "LocalShadowsPasses.h"
 
 #include "Features/LightLimitFix.h"
 #include "Globals.h"
@@ -56,7 +56,7 @@ namespace
 	static_assert(sizeof(CopyConstants) == 16);
 
 	// The copies, then the slots' data.
-	constexpr std::uint32_t kDataOffset = ORGLocalShadows::kMaxCopies * sizeof(CopyConstants);
+	constexpr std::uint32_t kDataOffset = LocalShadowsPasses::kMaxCopies * sizeof(CopyConstants);
 
 	// In list order.
 	struct CopyBlock
@@ -68,7 +68,7 @@ namespace
 	/** @brief A run's copies, for the pass that is recorded at execution. */
 	struct RunCopies
 	{
-		std::array<ORGLocalShadows::Copy, ORGLocalShadows::kMaxCopies> copies{};
+		std::array<LocalShadowsPasses::Copy, LocalShadowsPasses::kMaxCopies> copies{};
 		std::uint32_t count = 0;
 	};
 
@@ -85,7 +85,7 @@ namespace
 		std::uint32_t capacity = 0;
 		std::uint32_t dataStride = 0;
 		// Written into the latch at the commit. staged means SetFrame ran since the last commit.
-		std::vector<CopyConstants> copies = std::vector<CopyConstants>(ORGLocalShadows::kMaxCopies);
+		std::vector<CopyConstants> copies = std::vector<CopyConstants>(LocalShadowsPasses::kMaxCopies);
 		std::uint32_t copyCount = 0;
 		std::uint32_t groups = 0;
 		std::vector<std::byte> slotData;
@@ -183,17 +183,17 @@ namespace
 		// The engine's shadow maps exist by now, and neither their format nor a declared texture's changes in a session.
 		const auto engine = Inputs(nullptr).Get(Vars::EngineShadowMap());
 		if (!engine.format)
-			RenderGraph::Fatal(ORGLocalShadows::kName, "the engine's shadow maps have no format yet");
+			RenderGraph::Fatal(LocalShadowsPasses::kName, "the engine's shadow maps have no format yet");
 		const auto format = LocalShadowCacheFormat(static_cast<DXGI_FORMAT>(engine.format));
 		// Never aliased, and born zero as an export.
 		const GraphResources::Options exported{ .lifetime = GraphResources::Lifetime::Persistent, .d3d11 = GraphResources::Export::SRV };
 		// One texel per slot while the cache is off (the existence rule). Named apart from the published id, as before.
-		made->texture = DeclareTexture2D(fmt::format("{} (cache)", ORGLocalShadows::kCacheId),
+		made->texture = DeclareTexture2D(fmt::format("{} (cache)", LocalShadowsPasses::kCacheId),
 			DependsOn(settings.LocalShadowResolution, settings.LocalShadowSlots, Vars::EngineShadowMap()),
 			[format](const Inputs& a_in) { return LocalShadowCacheDesc(LocalShadowCacheResolution(a_in), LocalShadowCacheSlots(a_in), format); },
 			exported, ExistsWhen(DependsOn(settings.EnableLocalShadows, Vars::EngineShadowMap()), [](const Inputs& a_in) { return LocalShadowCacheOn(a_in); }));
 		if (!made->texture->SRV())
-			RenderGraph::Fatal(ORGLocalShadows::kName, "the cache could not be made and exported");
+			RenderGraph::Fatal(LocalShadowsPasses::kName, "the cache could not be made and exported");
 		return made;
 	}
 
@@ -312,7 +312,7 @@ namespace
 				return;
 			CopyBlock block{ a_recording.Index(a_bindings.source), a_recording.Index(a_bindings.cache), {} };
 			// An unstaged copy has zero groups, so it does no work.
-			for (std::uint32_t copy = 0; copy < ORGLocalShadows::kMaxCopies; ++copy) {
+			for (std::uint32_t copy = 0; copy < LocalShadowsPasses::kMaxCopies; ++copy) {
 				block.copy = ShaderBindings::LatchOf(*a_frame.latch, a_recording.Run(), copy * sizeof(CopyConstants));
 				a_frame.gate->Dispatch(a_recording, *a_frame.program, ShaderBindings::Data(block), copy);
 			}
@@ -426,7 +426,7 @@ namespace
 	}
 }
 
-struct ORGLocalShadows::Impl
+struct LocalShadowsPasses::Impl
 {
 	std::shared_ptr<LocalShadowShared> shared;
 	// The session's cache: kCacheId publishes it and every registration copies into it. Its slot count follows its versions.
@@ -449,10 +449,10 @@ struct ORGLocalShadows::Impl
 	}
 };
 
-ORGLocalShadows::ORGLocalShadows() = default;
-ORGLocalShadows::~ORGLocalShadows() = default;
+LocalShadowsPasses::LocalShadowsPasses() = default;
+LocalShadowsPasses::~LocalShadowsPasses() = default;
 
-void ORGLocalShadows::Setup(std::uint32_t a_dataStride, std::uint32_t a_capacity)
+void LocalShadowsPasses::Setup(std::uint32_t a_dataStride, std::uint32_t a_capacity)
 {
 	// Once a session. The cache and its data are published, so they are never torn down.
 	if (!BeginSetup())
@@ -508,7 +508,7 @@ void ORGLocalShadows::Setup(std::uint32_t a_dataStride, std::uint32_t a_capacity
 	logger::info("[ORG] LLF local shadows run on the render graph at EarlyPrepass; the cache and its client follow the frame revisions");
 }
 
-ORGLocalShadows::Shape ORGLocalShadows::Adopted() const
+LocalShadowsPasses::Shape LocalShadowsPasses::Adopted() const
 {
 	if (!IsActive())
 		return {};
@@ -536,7 +536,7 @@ ORGLocalShadows::Shape ORGLocalShadows::Adopted() const
 	return impl->shape;
 }
 
-void ORGLocalShadows::SetFrame(std::span<const Copy> a_copies, std::span<const std::byte> a_data)
+void LocalShadowsPasses::SetFrame(std::span<const Copy> a_copies, std::span<const std::byte> a_data)
 {
 	const auto shape = Adopted();
 	if (!shape)

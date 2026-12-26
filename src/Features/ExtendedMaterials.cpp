@@ -3,7 +3,7 @@
 #include "EngineFixes/LandscapeSeamsFix.h"
 #include "EnginePorts/Textures/HeightBounds.h"
 #include "Features/DrawcallLimitFix.h"
-#include "Features/ExtendedMaterials/ORGTerrainVT.h"
+#include "Features/ExtendedMaterials/TerrainVTPasses.h"
 #include "Features/ExtendedMaterials/TerrainPages.h"
 #include "Snapshot/EngineReads.h"
 #include "Snapshot/Publication.h"
@@ -200,9 +200,9 @@ void ExtendedMaterials::SetupResources()
 		logger::info("[Extended Materials] terrain pages: not made, exteriors are not drawn by Drawcall Limit Fix's GPU pipeline");
 		return;
 	}
-	ORGTerrainVT::Get().Setup();
+	TerrainVTPasses::Get().Setup();
 	// Without the render graph there are no resources to page into.
-	if (!ORGTerrainVT::Get().IsActive())
+	if (!TerrainVTPasses::Get().IsActive())
 		return;
 	terrainPages = std::make_shared<TerrainPages>(terrainVT, terrainVTBake, lodTerrain);
 	terrainPages->Setup();

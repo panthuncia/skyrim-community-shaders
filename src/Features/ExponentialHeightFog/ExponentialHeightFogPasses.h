@@ -21,7 +21,7 @@
 * written yet is left out of the client, and its flag is off.
 * Render thread throughout. Free of ORG/Vulkan includes.
 */
-class ORGExponentialHeightFog : public RenderGraph::Port<ORGExponentialHeightFog>
+class ExponentialHeightFogPasses : public RenderGraph::Port<ExponentialHeightFogPasses>
 {
 public:
 	static constexpr std::string_view kName = "Exponential Height Fog";
@@ -62,11 +62,11 @@ public:
 
 	/** @brief Whether the adopted revision has the volumes on. They stay declared while off, at one texel. Render thread. */
 	bool VolumesOn() const;
-	~ORGExponentialHeightFog();
+	~ExponentialHeightFogPasses();
 
 private:
-	friend class RenderGraph::Port<ORGExponentialHeightFog>;
-	ORGExponentialHeightFog();
+	friend class RenderGraph::Port<ExponentialHeightFogPasses>;
+	ExponentialHeightFogPasses();
 
 	struct Impl;
 	std::unique_ptr<Impl> impl;

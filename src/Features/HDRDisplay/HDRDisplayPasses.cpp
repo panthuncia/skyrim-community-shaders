@@ -1,7 +1,7 @@
 // volk must precede every Vulkan header in this translation unit.
 #include <rhi_interop_vulkan.h>
 
-#include "Features/HDRDisplay/ORGHDRDisplay.h"
+#include "Features/HDRDisplay/HDRDisplayPasses.h"
 
 #include <winrt/base.h>
 
@@ -39,7 +39,7 @@ namespace
 {
 	namespace Vars = RenderGraph::Frame::Vars;
 
-	constexpr std::size_t kTextureCount = static_cast<std::size_t>(ORGHDRDisplay::Texture::Count);
+	constexpr std::size_t kTextureCount = static_cast<std::size_t>(HDRDisplayPasses::Texture::Count);
 
 	/** @brief The declared twins, kept for the session: their ids are published once. An entry is null before its declaration. */
 	struct DeclaredTextures
@@ -164,14 +164,14 @@ namespace
 	/** @brief A declared twin's slot. HDR Display's textures are always twins (MakeTexture), so there is no import. */
 	FrameAnchors::Texture TwinSlot(const Texture2D& a_texture)
 	{
-		return ORGHDRDisplay::Get().GraphOf(a_texture.resource.get());
+		return HDRDisplayPasses::Get().GraphOf(a_texture.resource.get());
 	}
 }
 
 // C4324: the aligned HDR constants pad the struct.
 #pragma warning(push)
 #pragma warning(disable: 4324)
-struct ORGHDRDisplay::Impl
+struct HDRDisplayPasses::Impl
 {
 	// Queued at setup.
 	RenderGraph::Programs::Fixed<ComputeProgram> program;
@@ -195,13 +195,13 @@ struct ORGHDRDisplay::Impl
 };
 #pragma warning(pop)
 
-ORGHDRDisplay::ORGHDRDisplay() = default;
-ORGHDRDisplay::~ORGHDRDisplay() = default;
+HDRDisplayPasses::HDRDisplayPasses() = default;
+HDRDisplayPasses::~HDRDisplayPasses() = default;
 
 namespace
 {
 	/** @brief The registration for a_key and its inputs. Null is fatal (Declare.h). */
-	std::shared_ptr<const Inputs> MakeComposite(ORGHDRDisplay::Impl& a_state, const CompositeKey& a_key, FrameAnchors::ClientDesc& a_client)
+	std::shared_ptr<const Inputs> MakeComposite(HDRDisplayPasses::Impl& a_state, const CompositeKey& a_key, FrameAnchors::ClientDesc& a_client)
 	{
 		auto& hdr = globals::features::hdrDisplay;
 		if (!hdr.hdrTexture || !hdr.hdrTexture->srv || !hdr.outputTexture || !hdr.outputTexture->uav || !hdr.outputTexture->srv || !hdr.uiTexture ||
@@ -215,7 +215,7 @@ namespace
 		inputs->output = TwinSlot(*hdr.outputTexture);
 		// Scaleform, Bink and the ImGui overlay draw into the same slot (Engine::UiTargets).
 		inputs->ui = TwinSlot(*hdr.uiTexture);
-		inputs->clean = ORGHDRDisplay::Get().Slot(ORGHDRDisplay::Texture::CleanOutput);
+		inputs->clean = HDRDisplayPasses::Get().Slot(HDRDisplayPasses::Texture::CleanOutput);
 		if (!inputs->scene || !inputs->output || !inputs->ui) {
 			logger::error("[ORG] HDR Display: the {} is not a graph texture", !inputs->ui ? "UI texture" : !inputs->scene ? "scene" : "output texture");
 			return nullptr;
@@ -248,7 +248,7 @@ namespace
 	}
 }
 
-bool ORGHDRDisplay::Setup()
+bool HDRDisplayPasses::Setup()
 {
 	if (!BeginSetup())
 		return IsActive();
@@ -314,13 +314,13 @@ bool ORGHDRDisplay::Setup()
 namespace
 {
 	/** @brief The twin for a_texture, declared on its first call. A later call (a rebuild) returns the same twin; another format is fatal. */
-	const RenderGraph::Frame::DeclaredTexture2D& DeclareTwin(ORGHDRDisplay::Texture a_texture, const D3D11_TEXTURE2D_DESC& a_desc, const char* a_name)
+	const RenderGraph::Frame::DeclaredTexture2D& DeclareTwin(HDRDisplayPasses::Texture a_texture, const D3D11_TEXTURE2D_DESC& a_desc, const char* a_name)
 	{
 		auto& twin = Declared().twins[static_cast<std::size_t>(a_texture)];
 		// Its id is published once, for the session.
 		if (twin) {
 			if (twin->Desc().Format != a_desc.Format)
-				RenderGraph::Fatal(ORGHDRDisplay::kName, fmt::format("{} was declared in format {} and is asked for in format {}; a declared texture keeps its format", a_name,
+				RenderGraph::Fatal(HDRDisplayPasses::kName, fmt::format("{} was declared in format {} and is asked for in format {}; a declared texture keeps its format", a_name,
 					static_cast<int>(twin->Desc().Format), static_cast<int>(a_desc.Format)));
 			return twin;
 		}
@@ -330,7 +330,7 @@ namespace
 			GraphResources::Options{ .lifetime = GraphResources::Lifetime::Persistent, .d3d11 = GraphResources::Export::SRV },
 			RenderGraph::Frame::ExistsWhen(RenderGraph::Frame::Vars::HdrEnabled()));
 		if (!texture->D3D11())
-			RenderGraph::Fatal(ORGHDRDisplay::kName, fmt::format("{} could not be declared on the render graph", a_name));
+			RenderGraph::Fatal(HDRDisplayPasses::kName, fmt::format("{} could not be declared on the render graph", a_name));
 		// The composite, Bink, Scaleform, Upscaling's hudless copy and the screenshot declare it in their graphs, by its slot.
 		PublishedResources::Publish(*texture);
 		const auto& desc = texture->Desc();
@@ -341,7 +341,7 @@ namespace
 	}
 }
 
-Texture2D* ORGHDRDisplay::MakeTexture(Texture a_texture, const D3D11_TEXTURE2D_DESC& a_desc, const char* a_name)
+Texture2D* HDRDisplayPasses::MakeTexture(Texture a_texture, const D3D11_TEXTURE2D_DESC& a_desc, const char* a_name)
 {
 	if (a_texture >= Texture::Count || a_texture == Texture::CleanOutput)
 		return nullptr;
@@ -354,7 +354,7 @@ Texture2D* ORGHDRDisplay::MakeTexture(Texture a_texture, const D3D11_TEXTURE2D_D
 	return HdrWrapTwin(twin, a_name);
 }
 
-ID3D11Texture2D* ORGHDRDisplay::NewExport(Texture a_texture, ID3D11Texture2D* a_current)
+ID3D11Texture2D* HDRDisplayPasses::NewExport(Texture a_texture, ID3D11Texture2D* a_current)
 {
 	if (a_texture >= Texture::Count)
 		return nullptr;
@@ -371,13 +371,13 @@ ID3D11Texture2D* ORGHDRDisplay::NewExport(Texture a_texture, ID3D11Texture2D* a_
 	return d3d11;
 }
 
-void ORGHDRDisplay::ReleaseTextures()
+void HDRDisplayPasses::ReleaseTextures()
 {
 	// The twins stay: their ids are published for the session, and the next MakeTexture wraps them again.
 	Declared().wrapped.fill(nullptr);
 }
 
-FrameAnchors::Texture ORGHDRDisplay::GraphOf(ID3D11Texture2D* a_texture) const
+FrameAnchors::Texture HDRDisplayPasses::GraphOf(ID3D11Texture2D* a_texture) const
 {
 	if (!a_texture)
 		return nullptr;
@@ -389,14 +389,14 @@ FrameAnchors::Texture ORGHDRDisplay::GraphOf(ID3D11Texture2D* a_texture) const
 	return nullptr;
 }
 
-FrameAnchors::Texture ORGHDRDisplay::Slot(Texture a_texture) const
+FrameAnchors::Texture HDRDisplayPasses::Slot(Texture a_texture) const
 {
 	if (a_texture >= Texture::Count)
 		return nullptr;
 	return SlotOf(Declared().twins[static_cast<std::size_t>(a_texture)]);
 }
 
-FrameAnchors::Texture ORGHDRDisplay::ImportOf(ID3D11Texture2D* a_texture) const
+FrameAnchors::Texture HDRDisplayPasses::ImportOf(ID3D11Texture2D* a_texture) const
 {
 	const auto held = impl ? impl->client.Adopted() : nullptr;
 	if (!held || !a_texture)
@@ -411,12 +411,12 @@ FrameAnchors::Texture ORGHDRDisplay::ImportOf(ID3D11Texture2D* a_texture) const
 	return nullptr;
 }
 
-bool ORGHDRDisplay::TakeUIClear()
+bool HDRDisplayPasses::TakeUIClear()
 {
 	return std::exchange(uiCleared, false);
 }
 
-void ORGHDRDisplay::Compose(const HDRDisplay::HDRDataCB& a_constants, bool a_clearScene, bool a_clean)
+void HDRDisplayPasses::Compose(const HDRDisplay::HDRDataCB& a_constants, bool a_clearScene, bool a_clean)
 {
 	uiCleared = false;
 	if (!IsActive())
@@ -453,7 +453,7 @@ void ORGHDRDisplay::Compose(const HDRDisplay::HDRDataCB& a_constants, bool a_cle
 	uiCleared = true;
 }
 
-ID3D11Texture2D* ORGHDRDisplay::CleanOutputThisFrame() const
+ID3D11Texture2D* HDRDisplayPasses::CleanOutputThisFrame() const
 {
 	const auto& clean = Declared().twins[static_cast<std::size_t>(Texture::CleanOutput)];
 	return clean && cleanFrame == globals::state->frameCount ? clean->D3D11() : nullptr;

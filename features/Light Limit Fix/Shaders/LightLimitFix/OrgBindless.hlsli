@@ -7,7 +7,7 @@
 // grid and the bound buffers' grid are the execution's, read from its region of the latch
 // block (org::LatchBlock), which the host writes just before submission - so the recorded
 // dispatch never changes with the frame or the display size. Layouts must match
-// OrgClusterConstants and LLFLatch in ORGLightCulling.cpp.
+// ClusterConstants and LLFLatch in LightCulling.cpp.
 
 cbuffer LLFOrgConstants : register(b0)
 {

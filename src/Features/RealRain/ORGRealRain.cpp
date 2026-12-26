@@ -6,7 +6,7 @@
 #include "EnginePorts/Targets/EngineTargetSet.h"
 #include "EnginePorts/Textures/GpuTextures.h"
 #include "Features/ExponentialHeightFog.h"
-#include "Features/ExponentialHeightFog/ORGExponentialHeightFog.h"
+#include "Features/ExponentialHeightFog/ExponentialHeightFogPasses.h"
 #include "Features/PhysicalSky.h"
 #include "Features/PhysicalSky/ORGPhysicalSky.h"
 #include "Features/PhysicalSky/ORGVolumetricClouds.h"
@@ -317,7 +317,7 @@ struct ORGRealRain::Impl
 			when(a_reads.clouds, ORGVolumetricClouds::kVolCubeTrId), when(a_reads.clouds, ORGVolumetricClouds::kVolCubeLumId),
 			when(a_reads.clouds, ORGVolumetricClouds::kVolCubeDepthId), when(a_reads.medium, ORGViewAtmosphere::kLuminanceId),
 			when(a_reads.medium, ORGViewAtmosphere::kTransmittanceId), when(a_reads.medium, ORGViewAtmosphere::kParametersId),
-			when(a_reads.fog, ORGExponentialHeightFog::kNearIntegratedId), when(a_reads.fog, ORGExponentialHeightFog::kFarIntegratedId) };
+			when(a_reads.fog, ExponentialHeightFogPasses::kNearIntegratedId), when(a_reads.fog, ExponentialHeightFogPasses::kFarIntegratedId) };
 	}
 
 	void MakeClient(const ClientKey& a_key, FrameAnchors::ClientDesc& a_client)

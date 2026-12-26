@@ -9,7 +9,7 @@
 #include <PCH.h>
 
 #include "Features/HDRDisplay.h"
-#include "Features/HDRDisplay/ORGHDRDisplay.h"
+#include "Features/HDRDisplay/HDRDisplayPasses.h"
 #include "Features/Screenshot/Avif.h"
 #include "Features/Screenshot/BurstTaker.h"
 #include "Features/Screenshot/ORGScreenshot.h"
@@ -231,9 +231,9 @@ namespace
 		}
 
 		if (IsFlatHdrScreenshotCapture()) {
-			// The graph composed the scene alone this frame, since the menu is open (ORGHDRDisplay::Compose).
+			// The graph composed the scene alone this frame, since the menu is open (HDRDisplayPasses::Compose).
 			if (forCapture && Menu::GetSingleton()->IsOpen()) {
-				if (auto* clean = ORGHDRDisplay::Get().CleanOutputThisFrame()) {
+				if (auto* clean = HDRDisplayPasses::Get().CleanOutputThisFrame()) {
 					src.texture = clean;
 					src.description = "HDR clean composite on the render graph (no UI, no menu blur)";
 					src.importName = "screenshot.hdr-clean";

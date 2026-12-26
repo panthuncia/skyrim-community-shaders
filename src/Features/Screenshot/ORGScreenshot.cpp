@@ -33,7 +33,7 @@ bool ORGScreenshot::Crop(const Pixels& a_pixels, std::uint32_t a_x, std::uint32_
 // volk must precede every Vulkan header in this translation unit.
 #include <rhi_interop_vulkan.h>
 
-#include "Features/HDRDisplay/ORGHDRDisplay.h"
+#include "Features/HDRDisplay/HDRDisplayPasses.h"
 #include "Globals.h"
 #include "RenderGraph/AnchorPasses.h"
 #include "RenderGraph/Native/Native.h"
@@ -244,7 +244,7 @@ namespace
 			if (auto cube = FrameAnchors::EngineTexture(FrameAnchors::Cubemap(RE::RENDER_TARGETS_CUBEMAP::kREFLECTIONS)))
 				return cube;
 		// HDR Display's ORG passes write these, so use their import to order the copy after those writes.
-		if (auto hdr = ORGHDRDisplay::Get().ImportOf(a_source.texture))
+		if (auto hdr = HDRDisplayPasses::Get().ImportOf(a_source.texture))
 			return hdr;
 		return a_source.importName ? FrameAnchors::ImportTexture(fmt::format("cs.d3d11.{}", a_source.importName), { .texture = a_source.texture, .srv = a_source.srv }) : nullptr;
 	}

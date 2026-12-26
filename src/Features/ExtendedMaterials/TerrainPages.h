@@ -1,7 +1,7 @@
 #pragma once
 
 #include "Features/ExtendedMaterials/LodTerrain.h"
-#include "Features/ExtendedMaterials/ORGTerrainVT.h"
+#include "Features/ExtendedMaterials/TerrainVTPasses.h"
 #include "Features/ExtendedMaterials/TerrainVT.h"
 #include "Features/ExtendedMaterials/TerrainVTBake.h"
 #include "RenderGraph/Async/EventQueue.h"
@@ -36,7 +36,7 @@ public:
 	TerrainPages(TerrainVT& a_residency, TerrainVTBake& a_bake, LodTerrain& a_lod) :
 		residency(a_residency), bake(a_bake), lod(a_lod) {}
 
-	/** @brief At SetupResources, after ORGTerrainVT's. */
+	/** @brief At SetupResources, after TerrainVTPasses'. */
 	void Setup();
 
 	/** @brief A page of a plan. Its index in the plan is its scratch tile and land layer. */
@@ -49,9 +49,9 @@ public:
 	struct Plan
 	{
 		std::uint64_t world = 0;
-		std::shared_ptr<const ORGTerrainVT::Upload> content;  // LOD data and layers: right in any worldspace
-		std::shared_ptr<const ORGTerrainVT::Upload> window;   // the window's constants
-		std::shared_ptr<const ORGTerrainVT::Upload> table;    // the page table
+		std::shared_ptr<const TerrainVTPasses::Upload> content;  // LOD data and layers: right in any worldspace
+		std::shared_ptr<const TerrainVTPasses::Upload> window;   // the window's constants
+		std::shared_ptr<const TerrainVTPasses::Upload> table;    // the page table
 		std::vector<PlannedPage> pages;
 	};
 
@@ -111,9 +111,9 @@ private:
 	};
 	using Event = std::variant<std::monostate, Done, LandQuads>;
 
-	/** @brief ORGTerrainVT's sources. A frame asks for the ground first. */
-	std::vector<std::shared_ptr<const ORGTerrainVT::Upload>> TakeGround();
-	ORGTerrainVT::Work TakeWork();
+	/** @brief TerrainVTPasses' sources. A frame asks for the ground first. */
+	std::vector<std::shared_ptr<const TerrainVTPasses::Upload>> TakeGround();
+	TerrainVTPasses::Work TakeWork();
 
 	void Run();
 	void ScanLand(const LandQuads& a_land);
@@ -138,7 +138,7 @@ private:
 
 	// Render thread.
 	std::unique_ptr<Plan> plan;
-	std::shared_ptr<const ORGTerrainVT::Upload> emptyTable, emptyWindow;  // no page, and a window without data
+	std::shared_ptr<const TerrainVTPasses::Upload> emptyTable, emptyWindow;  // no page, and a window without data
 	std::uint64_t world = 0;
 	RE::TESWorldSpace* worldSpace = nullptr;
 	std::shared_ptr<const LandscapeSeamsDrawn> seams;  // this frame's
@@ -150,7 +150,7 @@ private:
 	TerrainVT::Counters shown;
 
 	// The lane's.
-	ORGTerrainVT::Writes contentWrites, windowWrites, tableWrites;
+	TerrainVTPasses::Writes contentWrites, windowWrites, tableWrites;
 	State state;
 	bool seen = false;         // a state came
 	bool outstanding = false;  // the last plan's report has not come

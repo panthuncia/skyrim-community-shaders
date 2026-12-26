@@ -1,7 +1,7 @@
 // volk must precede every Vulkan header in this translation unit.
 #include <rhi_interop_vulkan.h>
 
-#include "ORGGrassCollision.h"
+#include "GrassCollisionPasses.h"
 
 #include <algorithm>
 #include <cstring>
@@ -199,7 +199,7 @@ namespace
 	}
 }
 
-struct ORGGrassCollision::Impl
+struct GrassCollisionPasses::Impl
 {
 	std::shared_ptr<Resources> resources;
 	// Registered at the next revision start, which waits for the stage builds that hold it.
@@ -213,10 +213,10 @@ struct ORGGrassCollision::Impl
 	bool stagedFrame = false;  // Stage ran since the last commit
 };
 
-ORGGrassCollision::ORGGrassCollision() = default;
-ORGGrassCollision::~ORGGrassCollision() = default;
+GrassCollisionPasses::GrassCollisionPasses() = default;
+GrassCollisionPasses::~GrassCollisionPasses() = default;
 
-void ORGGrassCollision::Setup(const Limits& a_limits)
+void GrassCollisionPasses::Setup(const Limits& a_limits)
 {
 	impl.reset();
 	SetupHost();
@@ -309,7 +309,7 @@ void ORGGrassCollision::Setup(const Limits& a_limits)
 		resources->width, resources->height, layout.slotBytes);
 }
 
-void ORGGrassCollision::Stage(const Frame& a_frame)
+void GrassCollisionPasses::Stage(const Frame& a_frame)
 {
 	if (!impl)
 		return;

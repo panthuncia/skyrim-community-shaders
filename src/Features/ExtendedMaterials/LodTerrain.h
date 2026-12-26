@@ -10,7 +10,7 @@
 #include <variant>
 #include <vector>
 
-#include "ORGTerrainVT.h"
+#include "TerrainVTPasses.h"
 #include "RenderGraph/Async/EventQueue.h"
 #include "RenderGraph/Async/Lanes.h"
 
@@ -47,7 +47,7 @@ public:
 	 * @brief Starts the reading lane. The data and the palette go to a_writes and the constants to a_constants. a_wake runs on that
 	 * lane when a result is in.
 	 */
-	void SetupGraph(ORGTerrainVT::Writes& a_writes, ORGTerrainVT::Writes& a_constants, std::function<void()> a_wake);
+	void SetupGraph(TerrainVTPasses::Writes& a_writes, TerrainVTPasses::Writes& a_constants, std::function<void()> a_wake);
 
 	/** @brief What the window follows. */
 	struct View
@@ -185,12 +185,12 @@ private:
 	void ClearSlot(int32_t x, int32_t y);
 	/** @brief Writes a box of the data texture (the whole of it when a_box is null). */
 	void WriteData(const D3D11_BOX* a_box, const void* a_bytes, uint32_t a_rowPitch);
-	/** @brief Sends cbData to ORGTerrainVT. */
+	/** @brief Sends cbData to TerrainVTPasses. */
 	void WriteConstants();
 	static uint32_t Key(int32_t x, int32_t y) { return (static_cast<uint32_t>(x) & 0xFFFF) | (static_cast<uint32_t>(y) << 16); }
 
-	// ORGTerrainVT holds the GPU side.
-	ORGTerrainVT::Writes *writes = nullptr, *constantWrites = nullptr;
+	// TerrainVTPasses holds the GPU side.
+	TerrainVTPasses::Writes *writes = nullptr, *constantWrites = nullptr;
 	std::function<void()> wake;
 
 	// The owner's.

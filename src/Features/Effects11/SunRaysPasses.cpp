@@ -1,4 +1,4 @@
-#include "ORGSunRays.h"
+#include "SunRaysPasses.h"
 #include "Snapshot/EngineReads.h"
 
 #include "RenderGraph/Fatal.h"
@@ -9,7 +9,7 @@
 #include <rhi_interop_vulkan.h>
 
 #include "Features/CloudShadows.h"
-#include "Features/CloudShadows/ORGCloudShadows.h"
+#include "Features/CloudShadows/CloudShadowsPasses.h"
 #include "Features/TerrainBlending/ORGTerrainBlending.h"
 #include "Features/TerrainShadows.h"
 #include "Features/TerrainShadows/ORGTerrainShadows.h"
@@ -86,7 +86,7 @@ namespace
 	struct LatchData
 	{
 		VLData vl;
-		std::array<Effects11::SunRaysData, ORGSunRays::kSunRaysPasses> sun;
+		std::array<Effects11::SunRaysData, SunRaysPasses::kSunRaysPasses> sun;
 	};
 	static_assert(offsetof(LatchData, sun) % 16 == 0 && sizeof(Effects11::SunRaysData) % 16 == 0);
 
@@ -179,7 +179,7 @@ namespace
 	*/
 	struct Shape
 	{
-		ORGSunRays::Sizes sizes;
+		SunRaysPasses::Sizes sizes;
 		FrameAnchors::Texture main;
 		Source depth, shadowHeights, cloudShadows;
 		std::shared_ptr<const RaysPrograms> programs;
@@ -370,7 +370,7 @@ namespace
 		SunRaysBindings Declare(org::PassBuilder& a_builder)
 		{
 			const auto& s = *state;
-			const bool composite = pass == ORGSunRays::kSunRaysPasses - 1;
+			const bool composite = pass == SunRaysPasses::kSunRaysPasses - 1;
 			// The mask and the second blur write A, the other blurs write B.
 			const auto& written = pass % 2 == 0 ? s.fixed->sunA : s.fixed->sunB;
 			const auto& read = pass % 2 == 0 ? s.fixed->sunB : s.fixed->sunA;
@@ -397,7 +397,7 @@ namespace
 
 		RaysFrame Prepare(const SunRaysBindings&, const org::PassPrepareContext& a_context) const
 		{
-			const bool composite = pass == ORGSunRays::kSunRaysPasses - 1;
+			const bool composite = pass == SunRaysPasses::kSunRaysPasses - 1;
 			const auto target = composite ? state->shape.main : Slot(pass % 2 == 0 ? state->fixed->sunA : state->fixed->sunB);
 			return { state, AreaOn(*state, target, !composite, a_context), pass };
 		}
@@ -407,7 +407,7 @@ namespace
 			const auto& s = *a_frame.state;
 			const auto& programs = *s.shape.programs;
 			const std::uint32_t pass = a_frame.index;
-			const bool composite = pass == ORGSunRays::kSunRaysPasses - 1;
+			const bool composite = pass == SunRaysPasses::kSunRaysPasses - 1;
 			SunRaysBlock block{};
 			block.shared = SharedConstants::Index(a_recording, a_bindings.shared);
 			block.sampler = s.fixed->linearSampler.Index();
@@ -418,7 +418,7 @@ namespace
 			// The half-res passes write every texel. The composite adds to kMAIN.
 			const RasterProgram::Colour colour{ .view = &a_bindings.target, .load = composite ? rhi::LoadOp::Load : rhi::LoadOp::DontCare };
 			const auto& program = pass == 0 ? programs.sunMask : (composite ? programs.sunComposite : programs.sunBlur);
-			static constexpr std::array<const char*, ORGSunRays::kSunRaysPasses> kNames{ "Effects11::SunRays Mask", "Effects11::SunRays Blur 1",
+			static constexpr std::array<const char*, SunRaysPasses::kSunRaysPasses> kNames{ "Effects11::SunRays Mask", "Effects11::SunRays Blur 1",
 				"Effects11::SunRays Blur 2", "Effects11::SunRays Blur 3", "Effects11::SunRays Composite" };
 			GatedDraw(s, kSunDraws, *program, { .colours = { &colour, 1 }, .viewport = a_frame.area, .constants = ShaderBindings::Data(block), .debugName = kNames[pass] },
 				a_recording);
@@ -597,11 +597,11 @@ namespace
 	* @brief The areas a revision's values give, as Effects11's Draw* calls compute them: the half-size textures from kMAIN, the rays
 	* over the render size, which is the part of kMAIN the world draws in every mode.
 	*/
-	ORGSunRays::Sizes SizesFor(const RF::Inputs& a_in)
+	SunRaysPasses::Sizes SizesFor(const RF::Inputs& a_in)
 	{
 		const auto display = DisplayOf(a_in);
 		const auto render = a_in.Get(RF::Vars::RenderSize());
-		ORGSunRays::Sizes sizes;
+		SunRaysPasses::Sizes sizes;
 		sizes.halfTexWidth = (display.width + 1) / 2;
 		sizes.halfTexHeight = (display.height + 1) / 2;
 		sizes.width = render.width;
@@ -628,7 +628,7 @@ namespace
 	}
 
 	/** @brief One blur's thread groups over the drawn area. */
-	std::array<std::uint32_t, 3> BlurGroups(const ORGSunRays::Sizes& a_sizes, bool a_horizontal)
+	std::array<std::uint32_t, 3> BlurGroups(const SunRaysPasses::Sizes& a_sizes, bool a_horizontal)
 	{
 		if (a_horizontal)
 			return { Util::DivideRoundUp(a_sizes.halfWidth, kBlurGroupPixels), a_sizes.halfHeight, 1 };
@@ -660,7 +660,7 @@ namespace
 	}
 }
 
-struct ORGSunRays::Impl
+struct SunRaysPasses::Impl
 {
 	std::shared_ptr<Fixed> fixed;
 	// Declared at setup and kept. A new kMAIN format or shader cache clear is a program built off the render thread.
@@ -691,7 +691,7 @@ struct ORGSunRays::Impl
 		// No stage of this frame kind holds the rays. Without a registration the client comes with the next revision.
 		noStage = held.Reason() != FrameAnchors::Reason::Unregistered && !held.Placement().InStage();
 		if (held.Lagging() && !held.Placement().MayLag())
-			RenderGraph::Fatal(ORGSunRays::kName, fmt::format("the stage will never hold the rays ({})", FrameAnchors::ReasonName(held.Reason())));
+			RenderGraph::Fatal(SunRaysPasses::kName, fmt::format("the stage will never hold the rays ({})", FrameAnchors::ReasonName(held.Reason())));
 		frameState = held.Shared();
 	}
 
@@ -840,18 +840,18 @@ struct ORGSunRays::Impl
 		// raymarch reads nothing.
 		if (terrainShadows.loaded && ORGTerrainShadows::Get().HasHeightmap())
 			now.shadowHeights = { nullptr, std::string(ORGTerrainShadows::kShadowHeightId) };
-		// Cloud Shadows publishes its occlusion cubemap at setup, for the session (ORGCloudShadows).
+		// Cloud Shadows publishes its occlusion cubemap at setup, for the session (CloudShadowsPasses).
 		if (globals::features::cloudShadows.loaded)
-			now.cloudShadows = { nullptr, std::string(ORGCloudShadows::kOcclusionId) };
+			now.cloudShadows = { nullptr, std::string(CloudShadowsPasses::kOcclusionId) };
 		now.ready = true;
 		return result;
 	}
 };
 
-ORGSunRays::ORGSunRays() = default;
-ORGSunRays::~ORGSunRays() = default;
+SunRaysPasses::SunRaysPasses() = default;
+SunRaysPasses::~SunRaysPasses() = default;
 
-void ORGSunRays::Setup()
+void SunRaysPasses::Setup()
 {
 	auto* host = BeginSetup();
 	if (!host)
@@ -911,13 +911,13 @@ void ORGSunRays::Setup()
 	logger::info("[ORG] Effects11 rays run on the render graph; their textures, programs and client follow the frame revisions");
 }
 
-void ORGSunRays::ResolveDefines()
+void SunRaysPasses::ResolveDefines()
 {
 	if (impl)
 		impl->descs->Set(ResolveDescs());
 }
 
-void ORGSunRays::PrepareFrame()
+void SunRaysPasses::PrepareFrame()
 {
 	const std::uint32_t frame = globals::state->frameCount;
 	if (impl->preparedFrame == frame)
@@ -938,7 +938,7 @@ void ORGSunRays::PrepareFrame()
 		impl->frameReasons.Report("this frame draws no rays (the client lags behind a revision)");
 }
 
-void ORGSunRays::VolumetricRays()
+void SunRaysPasses::VolumetricRays()
 {
 	if (!IsActive())
 		return;
@@ -948,7 +948,7 @@ void ORGSunRays::VolumetricRays()
 		impl->pendingVolumetric = true;
 }
 
-void ORGSunRays::SunRays(const std::array<Effects11::SunRaysData, kSunRaysPasses>& a_passes)
+void SunRaysPasses::SunRays(const std::array<Effects11::SunRaysData, kSunRaysPasses>& a_passes)
 {
 	if (!IsActive())
 		return;

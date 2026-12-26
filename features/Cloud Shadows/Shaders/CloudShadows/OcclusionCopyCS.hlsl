@@ -1,6 +1,6 @@
 #include "Common/OrgResources.hlsli"
 
-// Cloud Shadows' occlusion copy on the render graph (src/Features/CloudShadows/ORGCloudShadows.cpp): one mip of the last cloud
+// Cloud Shadows' occlusion copy on the render graph (src/Features/CloudShadows/CloudShadowsPasses.cpp): one mip of the last cloud
 // layer's six faces into the occlusion cubemap. A group's z is its face. A dispatch through the client's run gate, so a run
 // that does not copy dispatches no groups.
 #define OCCLUSION_COPY_RESOURCES(X)               \

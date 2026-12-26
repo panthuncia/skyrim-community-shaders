@@ -1,7 +1,7 @@
 // volk must precede every Vulkan header in this translation unit.
 #include <rhi_interop_vulkan.h>
 
-#include "Features/CloudShadows/ORGCloudShadows.h"
+#include "Features/CloudShadows/CloudShadowsPasses.h"
 
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/Frame/FrameDriver.h"
@@ -53,7 +53,7 @@ namespace
 	};
 }
 
-struct ORGCloudShadows::Impl
+struct CloudShadowsPasses::Impl
 {
 	RenderGraph::Programs::Fixed<ComputeProgram> program;
 	std::shared_ptr<RenderGraph::RunGate> gate;
@@ -71,7 +71,7 @@ struct ORGCloudShadows::Impl
 
 namespace
 {
-	using Impl = ORGCloudShadows::Impl;
+	using Impl = CloudShadowsPasses::Impl;
 
 	struct CopyBindings
 	{
@@ -187,21 +187,21 @@ namespace
 	}
 }
 
-std::string ORGCloudShadows::PublishedLayerId(int a_layer)
+std::string CloudShadowsPasses::PublishedLayerId(int a_layer)
 {
 	if (a_layer < 0 || a_layer >= CloudShadows::kMaxCloudLayers || !Layers()[a_layer])
 		return {};
 	return Layers()[a_layer]->Name();
 }
 
-FrameAnchors::Texture ORGCloudShadows::ImportLayer(int a_layer)
+FrameAnchors::Texture CloudShadowsPasses::ImportLayer(int a_layer)
 {
 	if (a_layer < 0 || a_layer >= CloudShadows::kMaxCloudLayers || !Layers()[a_layer])
 		return nullptr;
 	return RenderGraph::AnchorPasses::TextureOf(*Layers()[a_layer]);
 }
 
-void ORGCloudShadows::Setup(const D3D11_TEXTURE2D_DESC& a_reflections)
+void CloudShadowsPasses::Setup(const D3D11_TEXTURE2D_DESC& a_reflections)
 {
 	// Once a session. The cubemaps are published, so they are never torn down.
 	if (!BeginSetup())
@@ -262,7 +262,7 @@ void ORGCloudShadows::Setup(const D3D11_TEXTURE2D_DESC& a_reflections)
 	SetupLayerOps(desc);
 }
 
-void ORGCloudShadows::QueueOcclusionCopy()
+void CloudShadowsPasses::QueueOcclusionCopy()
 {
 	if (!IsActive())
 		Fatal("an occlusion copy was asked for before setup");
@@ -331,9 +331,9 @@ namespace
 				a_out[3 * j + b] |= ((a_handles[kPackedWords + j] >> (8 * b)) & 0xFFu) << 24;
 	}
 
-	FrameAnchors::Anchor AnchorOf(ORGCloudShadows::LayerOpPoint a_point)
+	FrameAnchors::Anchor AnchorOf(CloudShadowsPasses::LayerOpPoint a_point)
 	{
-		using Point = ORGCloudShadows::LayerOpPoint;
+		using Point = CloudShadowsPasses::LayerOpPoint;
 		switch (a_point) {
 		case Point::ReflectionsPrepass:
 			return FrameAnchors::Anchor::ReflectionsPrepass;
@@ -347,7 +347,7 @@ namespace
 	}
 }
 
-struct ORGCloudShadows::LayerOps
+struct CloudShadowsPasses::LayerOps
 {
 	// Made at setup, then only read on the graph host's thread.
 	RenderGraph::Programs::Fixed<ComputeProgram> gather, scatter;
@@ -387,7 +387,7 @@ struct ORGCloudShadows::LayerOps
 
 namespace
 {
-	using LayerOps = ORGCloudShadows::LayerOps;
+	using LayerOps = CloudShadowsPasses::LayerOps;
 
 	struct LayerBindings
 	{
@@ -519,7 +519,7 @@ namespace
 	}
 }
 
-void ORGCloudShadows::SetupLayerOps(const D3D11_TEXTURE2D_DESC& a_layer)
+void CloudShadowsPasses::SetupLayerOps(const D3D11_TEXTURE2D_DESC& a_layer)
 {
 	layerOps.reset();
 	auto next = std::make_shared<LayerOps>();
@@ -583,7 +583,7 @@ void ORGCloudShadows::SetupLayerOps(const D3D11_TEXTURE2D_DESC& a_layer)
 	logger::info("[ORG] Cloud Shadows: the layers' clears and copies run on the render graph ({} scratch slots)", kScratchSlots);
 }
 
-void ORGCloudShadows::QueueLayerOp(LayerOpPoint a_point, LayerOp a_op)
+void CloudShadowsPasses::QueueLayerOp(LayerOpPoint a_point, LayerOp a_op)
 {
 	auto* ops = layerOps.get();
 	if (!ops)
@@ -633,6 +633,6 @@ void ORGCloudShadows::QueueLayerOp(LayerOpPoint a_point, LayerOp a_op)
 	ops->ops.push_back(a_op);
 }
 
-ORGCloudShadows::ORGCloudShadows() = default;
-ORGCloudShadows::~ORGCloudShadows() = default;
+CloudShadowsPasses::CloudShadowsPasses() = default;
+CloudShadowsPasses::~CloudShadowsPasses() = default;
 

@@ -23,7 +23,7 @@
 * A failed setup or an input the graph cannot read is fatal. A frame kind with no stage for the rays draws none.
 * Render thread throughout. Free of ORG/Vulkan includes.
 */
-class ORGSunRays : public RenderGraph::Port<ORGSunRays>
+class SunRaysPasses : public RenderGraph::Port<SunRaysPasses>
 {
 public:
 	static constexpr std::string_view kName = "Effects11 rays";
@@ -54,13 +54,13 @@ public:
 
 	/** @brief As VolumetricRays, with a_passes' constants. Their areas are filled in with the adopted revision's. */
 	void SunRays(const std::array<Effects11::SunRaysData, kSunRaysPasses>& a_passes);
-	~ORGSunRays();
+	~SunRaysPasses();
 
 	struct Impl;
 
 private:
-	friend class RenderGraph::Port<ORGSunRays>;
-	ORGSunRays();
+	friend class RenderGraph::Port<SunRaysPasses>;
+	SunRaysPasses();
 
 	/** @brief Observes the frame's inputs, once per frame. A missing input is fatal. */
 	void PrepareFrame();

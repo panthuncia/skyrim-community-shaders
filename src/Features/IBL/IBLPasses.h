@@ -13,7 +13,7 @@
 * mode (Frame/Declare.h), so a change of either switches in with a frame revision. Any failure is fatal.
 * Render thread throughout. Free of ORG/Vulkan includes.
 */
-class ORGIBL : public RenderGraph::Port<ORGIBL>
+class IBLPasses : public RenderGraph::Port<IBLPasses>
 {
 public:
 	static constexpr std::string_view kName = "IBL";
@@ -24,11 +24,11 @@ public:
 
 	/** @brief At SetupResources, once a session. A failure is fatal. */
 	void Setup();
-	~ORGIBL();
+	~IBLPasses();
 
 private:
-	friend class RenderGraph::Port<ORGIBL>;
-	ORGIBL();
+	friend class RenderGraph::Port<IBLPasses>;
+	IBLPasses();
 
 	struct Impl;
 	std::unique_ptr<Impl> impl;

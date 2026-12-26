@@ -211,8 +211,8 @@ namespace DCLF::Features::Precipitation::PrecipitationDraws
 			using Depth = RE::RENDER_TARGET_DEPTHSTENCIL;
 			a_inputs.Add(Family::RegisteredIdsAt(Water::kHeaderRegisters));
 			// The clouds' shade on the sun's light reads Physical Sky's shadow volume.
-			a_inputs.Add(Family::RegisteredIdsAt(Integrations::PhysicalSky::kOrgTextureRegisters));
-			a_inputs.Add(Integrations::PhysicalSky::OrgMediumIds());
+			a_inputs.Add(Family::RegisteredIdsAt(Integrations::PhysicalSky::kLatchedTextureRegisters));
+			a_inputs.Add(Integrations::PhysicalSky::LatchedMediumIds());
 			a_inputs.Add(ORGVolumetricClouds::kVolAuxId);
 			for (const auto depth : { Depth::kPOST_ZPREPASS_COPY, Depth::kMAIN_COPY, Depth::kPRECIPITATION_OCCLUSION_MAP })
 				a_inputs.AddEngine(depth);

@@ -1,7 +1,7 @@
 // volk must precede every Vulkan header in this translation unit.
 #include <rhi_interop_vulkan.h>
 
-#include "ORGLightCulling.h"
+#include "LightCulling.h"
 
 #include "Globals.h"
 #include "RenderGraph/ComputeProgram.h"
@@ -46,7 +46,7 @@ namespace
 	constexpr uint32_t kCullEntry = 1;
 
 	// Push block of both shaders, only view and latch indices. Must match LLFOrgConstants in OrgBindless.hlsli.
-	struct alignas(16) OrgClusterConstants
+	struct alignas(16) ClusterConstants
 	{
 		uint32_t clustersIndex;
 		uint32_t lightsIndex;
@@ -57,8 +57,8 @@ namespace
 		uint32_t latchOffset;
 		uint32_t matrixOffset;  // offsetof(LLFLatch, cameraProjInverse) or offsetof(LLFLatch, cameraView)
 	};
-	static_assert(sizeof(OrgClusterConstants) == 32);
-	constexpr uint32_t kConstantWords = sizeof(OrgClusterConstants) / sizeof(uint32_t);
+	static_assert(sizeof(ClusterConstants) == 32);
+	constexpr uint32_t kConstantWords = sizeof(ClusterConstants) / sizeof(uint32_t);
 
 	// One run's values in its latch region, written by the anchor's commit.
 	// A copy recorded once moves the lights into the buffer the draws read.
@@ -136,7 +136,7 @@ namespace
 		if (ClustersOf(grid) != bound)
 			grid = a_resources.firstGrid;
 		if (ClustersOf(grid) != bound)
-			RenderGraph::Fatal(ORGLightCulling::kName,
+			RenderGraph::Fatal(LightCulling::kName,
 				std::format("its buffers hold {} clusters, which is neither the adopted render size's grid nor their first one", bound));
 		return grid;
 	}
@@ -144,7 +144,7 @@ namespace
 	struct DispatchFrame
 	{
 		std::shared_ptr<const ComputeProgram> program;
-		OrgClusterConstants constants{};
+		ClusterConstants constants{};
 		uint32_t entry = 0;
 		std::shared_ptr<const org::LatchBlock> latch;  // its run's region is found at record time
 		std::shared_ptr<const RenderGraph::RunGate> gate;
@@ -156,7 +156,7 @@ namespace
 	}
 
 	// a_constants carry the pass's view indices. The group counts are the run's, in the gate.
-	void RecordDispatch(const DispatchFrame& a_frame, OrgClusterConstants a_constants, org::PassRecordContext& a_recording)
+	void RecordDispatch(const DispatchFrame& a_frame, ClusterConstants a_constants, org::PassRecordContext& a_recording)
 	{
 		auto constants = a_constants;
 		const auto region = a_frame.latch->At(a_recording.Run());
@@ -172,9 +172,9 @@ namespace
 		a_out.push_back(reinterpret_cast<uintptr_t>(a_program));
 	}
 
-	OrgClusterConstants BaseConstants(uint32_t a_matrixOffset)
+	ClusterConstants BaseConstants(uint32_t a_matrixOffset)
 	{
-		OrgClusterConstants constants{};
+		ClusterConstants constants{};
 		constants.matrixOffset = a_matrixOffset;
 		return constants;
 	}
@@ -444,7 +444,7 @@ namespace
 	}
 }
 
-struct ORGLightCulling::Impl
+struct LightCulling::Impl
 {
 	std::shared_ptr<Resources> resources;
 	RenderGraph::Frame::DeclaredClient client;
@@ -452,10 +452,10 @@ struct ORGLightCulling::Impl
 	uint32_t lightStride = 0;
 };
 
-ORGLightCulling::ORGLightCulling() = default;
-ORGLightCulling::~ORGLightCulling() = default;
+LightCulling::LightCulling() = default;
+LightCulling::~LightCulling() = default;
 
-void ORGLightCulling::Setup(const std::array<uint32_t, 3>& a_clusterCapacity, uint32_t a_maxLights, uint32_t a_lightStride, uint32_t a_maxLightsPerCluster)
+void LightCulling::Setup(const std::array<uint32_t, 3>& a_clusterCapacity, uint32_t a_maxLights, uint32_t a_lightStride, uint32_t a_maxLightsPerCluster)
 {
 	// The cluster buffers follow the display size through their declarations, so one setup serves the session.
 	if (!BeginSetup())
@@ -508,7 +508,7 @@ void ORGLightCulling::Setup(const std::array<uint32_t, 3>& a_clusterCapacity, ui
 	}
 }
 
-void ORGLightCulling::SetFrame(const FrameInputs& a_inputs)
+void LightCulling::SetFrame(const FrameInputs& a_inputs)
 {
 	auto& resources = *impl->resources;
 	const uint32_t lightCount = a_inputs.lights ? (std::min)(a_inputs.lightCount, impl->maxLights) : 0u;
@@ -534,7 +534,7 @@ void ORGLightCulling::SetFrame(const FrameInputs& a_inputs)
 	resources.stagedBytes = bytes;
 }
 
-bool ORGLightCulling::AdoptedClusterGrid(std::array<uint32_t, 3>& a_grid) const
+bool LightCulling::AdoptedClusterGrid(std::array<uint32_t, 3>& a_grid) const
 {
 	if (!IsActive())
 		return false;

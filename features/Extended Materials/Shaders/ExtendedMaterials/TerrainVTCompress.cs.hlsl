@@ -6,7 +6,7 @@
 
 static const uint kBlocks = 36;  // (144 / 4) blocks per side
 
-// The graph build (C++: ORGTerrainVT) encodes a row of tiles at once: a texture per slice, tile t at x = 144 t, and
+// The graph build (C++: TerrainVTPasses) encodes a row of tiles at once: a texture per slice, tile t at x = 144 t, and
 // z = slice + 4 t. Tile t's blocks go to x = 36 t: the normals and RMAOS to Blocks' slices, albedo and height to SmallBlocks'.
 // Those textures hold the LOD land. The loaded land is layer t of Land, a slice per channel as RGBA8 (Lighting.hlsl,
 // DCLFTerrainBakePS), and covers the LOD land wherever it was drawn: where its albedo's alpha is set.

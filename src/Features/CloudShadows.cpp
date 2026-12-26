@@ -6,7 +6,7 @@
 #include "../I18n/I18n.h"
 #include "Effects11.h"
 #include "Effects11/SettingManager.h"
-#include "Features/CloudShadows/ORGCloudShadows.h"
+#include "Features/CloudShadows/CloudShadowsPasses.h"
 #include "Globals.h"
 #include "Utils/D3D.h"
 
@@ -69,14 +69,14 @@ CloudShadows::Settings CloudShadows::GetCommonBufferData()
 
 void CloudShadows::ClearLayerFace(int a_layer, int a_face, LayerOpPoint a_point)
 {
-	const ORGCloudShadows::LayerOp op{ static_cast<std::uint8_t>(a_layer), ORGCloudShadows::kClearOp, static_cast<std::uint8_t>(a_face) };
-	ORGCloudShadows::Get().QueueLayerOp(a_point, op);
+	const CloudShadowsPasses::LayerOp op{ static_cast<std::uint8_t>(a_layer), CloudShadowsPasses::kClearOp, static_cast<std::uint8_t>(a_face) };
+	CloudShadowsPasses::Get().QueueLayerOp(a_point, op);
 }
 
 void CloudShadows::CopyLayerFace(int a_to, int a_from, int a_face, LayerOpPoint a_point)
 {
-	const ORGCloudShadows::LayerOp op{ static_cast<std::uint8_t>(a_to), static_cast<std::uint8_t>(a_from), static_cast<std::uint8_t>(a_face) };
-	ORGCloudShadows::Get().QueueLayerOp(a_point, op);
+	const CloudShadowsPasses::LayerOp op{ static_cast<std::uint8_t>(a_to), static_cast<std::uint8_t>(a_from), static_cast<std::uint8_t>(a_face) };
+	CloudShadowsPasses::Get().QueueLayerOp(a_point, op);
 }
 
 void CloudShadows::CheckResourcesSide(int side, LayerOpPoint a_point)
@@ -208,7 +208,7 @@ void CloudShadows::ReflectionsPrepass()
 		// The ReflectionsPrepass anchor, which follows, copies the last layer into the occlusion cubemap. It copies only a changed
 		// occlusion while the window is current, since nothing reads it otherwise.
 		if (occlusionChanged && OcclusionCurrent()) {
-			ORGCloudShadows::Get().QueueOcclusionCopy();
+			CloudShadowsPasses::Get().QueueOcclusionCopy();
 			occlusionChanged = false;
 		}
 	}
@@ -242,7 +242,7 @@ void CloudShadows::SetupResources()
 {
 	D3D11_TEXTURE2D_DESC reflections{};
 	REX::W32::AsReal(CS_ENGINE_READ(Renderer, Other, globals::game::renderer)->GetRendererData().cubemapRenderTargets[RE::RENDER_TARGET_CUBEMAP::kREFLECTIONS].texture)->GetDesc(&reflections);
-	ORGCloudShadows::Get().Setup(reflections);
+	CloudShadowsPasses::Get().Setup(reflections);
 
 	// The graph's cloud draws read the blend of the occlusion target from this state's description.
 	D3D11_BLEND_DESC blendDesc = {};

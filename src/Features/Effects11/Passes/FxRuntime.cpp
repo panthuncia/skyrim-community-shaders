@@ -1,7 +1,7 @@
 // volk must precede every Vulkan header in this translation unit.
 #include <rhi_interop_vulkan.h>
 
-#include "ORGFxRuntime.h"
+#include "FxRuntime.h"
 #include "Snapshot/EngineReads.h"
 
 #include "RenderGraph/Fatal.h"
@@ -61,7 +61,7 @@
 #include <variant>
 #include <vector>
 
-namespace OrgFx = org::services::fx;
+namespace FxServices = org::services::fx;
 
 namespace
 {
@@ -69,7 +69,7 @@ namespace
 	constexpr std::int32_t kFirstOrder = 100;
 	constexpr std::uint32_t kRegionAlignment = 16;
 
-	static_assert(OrgFx::kMaxPushWords == ShaderBindings::kMaxPushWords, "OrgFx::kMaxPushWords must match ShaderBindings::kMaxPushWords");
+	static_assert(FxServices::kMaxPushWords == ShaderBindings::kMaxPushWords, "FxServices::kMaxPushWords must match ShaderBindings::kMaxPushWords");
 
 	using Res = FrameAnchors::Texture;
 	using Lifetime = GraphResources::Lifetime;
@@ -319,8 +319,8 @@ namespace
 		};
 
 		std::string name;  // the file's
-		std::shared_ptr<const OrgFx::EffectDesc> desc;
-		OrgFx::LoweredEffect lowered;
+		std::shared_ptr<const FxServices::EffectDesc> desc;
+		FxServices::LoweredEffect lowered;
 		std::vector<bool> files;  // per resource slot: a ResourceName texture is bound
 		std::unordered_map<std::string, std::uint32_t> techniques;
 		std::unordered_map<std::string, std::vector<Link>> chains;  // by the technique the UI selects
@@ -334,7 +334,7 @@ namespace
 		std::string name;
 		std::string reason;                       // why it cannot run on the graph, else empty
 		std::shared_ptr<const FxSource> source;   // null with a reason
-		std::shared_ptr<OrgFx::Values> compiled;  // the effect's values as loaded; a reload makes new ones
+		std::shared_ptr<FxServices::Values> compiled;  // the effect's values as loaded; a reload makes new ones
 		std::int32_t screenSize = -1;
 		std::uint32_t screenSizeBytes = 0;
 		std::vector<org::OwnedDescriptorBinding> samplers;  // per resource slot, empty for textures
@@ -453,8 +453,8 @@ namespace
 	struct EffectValues
 	{
 		EffectBase* owner = nullptr;
-		std::shared_ptr<OrgFx::Values> compiled;  // kept, so a shape planned before a reload still reads the values it was planned for
-		std::vector<OrgFx::ValueRegion> regions;  // each constant buffer's place in a pass's region
+		std::shared_ptr<FxServices::Values> compiled;  // kept, so a shape planned before a reload still reads the values it was planned for
+		std::vector<FxServices::ValueRegion> regions;  // each constant buffer's place in a pass's region
 		std::uint32_t valuesSize = 0;
 		std::int32_t screenSize = -1;
 		std::uint32_t screenSizeBytes = 0;
@@ -566,18 +566,18 @@ namespace
 	// ---- helpers ----
 
 	/** @brief The D3D11 description of a parsed sampler. */
-	D3D11_SAMPLER_DESC D3D11SamplerOf(const OrgFx::SamplerDesc& a_sampler)
+	D3D11_SAMPLER_DESC D3D11SamplerOf(const FxServices::SamplerDesc& a_sampler)
 	{
-		const auto type = [](OrgFx::FilterMode a_mode) { return a_mode == OrgFx::FilterMode::Point ? D3D11_FILTER_TYPE_POINT : D3D11_FILTER_TYPE_LINEAR; };
-		const auto address = [](OrgFx::AddressMode a_mode) {
+		const auto type = [](FxServices::FilterMode a_mode) { return a_mode == FxServices::FilterMode::Point ? D3D11_FILTER_TYPE_POINT : D3D11_FILTER_TYPE_LINEAR; };
+		const auto address = [](FxServices::AddressMode a_mode) {
 			switch (a_mode) {
-			case OrgFx::AddressMode::Wrap:
+			case FxServices::AddressMode::Wrap:
 				return D3D11_TEXTURE_ADDRESS_WRAP;
-			case OrgFx::AddressMode::Mirror:
+			case FxServices::AddressMode::Mirror:
 				return D3D11_TEXTURE_ADDRESS_MIRROR;
-			case OrgFx::AddressMode::Border:
+			case FxServices::AddressMode::Border:
 				return D3D11_TEXTURE_ADDRESS_BORDER;
-			case OrgFx::AddressMode::MirrorOnce:
+			case FxServices::AddressMode::MirrorOnce:
 				return D3D11_TEXTURE_ADDRESS_MIRROR_ONCE;
 			default:
 				return D3D11_TEXTURE_ADDRESS_CLAMP;
@@ -585,13 +585,13 @@ namespace
 		};
 		D3D11_FILTER_REDUCTION_TYPE reduction = D3D11_FILTER_REDUCTION_TYPE_STANDARD;
 		switch (a_sampler.reduction) {
-		case OrgFx::FilterReduction::Comparison:
+		case FxServices::FilterReduction::Comparison:
 			reduction = D3D11_FILTER_REDUCTION_TYPE_COMPARISON;
 			break;
-		case OrgFx::FilterReduction::Minimum:
+		case FxServices::FilterReduction::Minimum:
 			reduction = D3D11_FILTER_REDUCTION_TYPE_MINIMUM;
 			break;
-		case OrgFx::FilterReduction::Maximum:
+		case FxServices::FilterReduction::Maximum:
 			reduction = D3D11_FILTER_REDUCTION_TYPE_MAXIMUM;
 			break;
 		default:
@@ -613,7 +613,7 @@ namespace
 		return desc;
 	}
 
-	rhi::SamplerDesc SamplerOf(const OrgFx::SamplerDesc& a_sampler)
+	rhi::SamplerDesc SamplerOf(const FxServices::SamplerDesc& a_sampler)
 	{
 		auto desc = ShaderBindings::SamplerFromD3D11(D3D11SamplerOf(a_sampler));
 		// D3D11's default minimum is -FLT_MAX, but there is nothing below mip 0.
@@ -622,9 +622,9 @@ namespace
 		return desc;
 	}
 
-	rhi::BlendFactor BlendFactorOf(OrgFx::BlendFactor a_factor)
+	rhi::BlendFactor BlendFactorOf(FxServices::BlendFactor a_factor)
 	{
-		using F = OrgFx::BlendFactor;
+		using F = FxServices::BlendFactor;
 		switch (a_factor) {
 		case F::Zero:
 			return rhi::BlendFactor::Zero;
@@ -664,16 +664,16 @@ namespace
 		return rhi::BlendFactor::One;
 	}
 
-	rhi::BlendOp BlendOpOf(OrgFx::BlendOp a_op)
+	rhi::BlendOp BlendOpOf(FxServices::BlendOp a_op)
 	{
 		switch (a_op) {
-		case OrgFx::BlendOp::Subtract:
+		case FxServices::BlendOp::Subtract:
 			return rhi::BlendOp::Sub;
-		case OrgFx::BlendOp::RevSubtract:
+		case FxServices::BlendOp::RevSubtract:
 			return rhi::BlendOp::RevSub;
-		case OrgFx::BlendOp::Min:
+		case FxServices::BlendOp::Min:
 			return rhi::BlendOp::Min;
-		case OrgFx::BlendOp::Max:
+		case FxServices::BlendOp::Max:
 			return rhi::BlendOp::Max;
 		default:
 			return rhi::BlendOp::Add;
@@ -687,7 +687,7 @@ namespace
 	}
 
 	/** @brief Applies a pass's named states on top of a_state. False when a state is missing or the pass sets FX9-style render states. */
-	bool ApplyPassStates(const OrgFx::EffectDesc& a_desc, const OrgFx::Pass& a_pass, PassState& a_state, std::string& a_reason)
+	bool ApplyPassStates(const FxServices::EffectDesc& a_desc, const FxServices::Pass& a_pass, PassState& a_state, std::string& a_reason)
 	{
 		if (!a_pass.otherStates.empty()) {
 			a_reason = fmt::format("pass '{}' sets render state '{}' in the FX9 form", a_pass.name, a_pass.otherStates.front().key);
@@ -698,7 +698,7 @@ namespace
 			a_state.alphaToCoverage = false;
 			if (!IsNullState(a_pass.blendState)) {
 				const auto* state = a_desc.FindState(a_pass.blendState);
-				if (!state || state->kind != OrgFx::StateKind::Blend || state->arraySize) {
+				if (!state || state->kind != FxServices::StateKind::Blend || state->arraySize) {
 					a_reason = fmt::format("pass '{}' sets blend state '{}', which is not a blend state block", a_pass.name, a_pass.blendState);
 					return false;
 				}
@@ -722,13 +722,13 @@ namespace
 			a_state.raster = rhi::RasterState{};
 			if (!IsNullState(a_pass.rasterizerState)) {
 				const auto* state = a_desc.FindState(a_pass.rasterizerState);
-				if (!state || state->kind != OrgFx::StateKind::Rasterizer || state->arraySize) {
+				if (!state || state->kind != FxServices::StateKind::Rasterizer || state->arraySize) {
 					a_reason = fmt::format("pass '{}' sets rasterizer state '{}', which is not a rasterizer state block", a_pass.name, a_pass.rasterizerState);
 					return false;
 				}
 				const auto& r = state->rasterizer;
-				a_state.raster.fill = r.fill == OrgFx::FillMode::Wireframe ? rhi::FillMode::Wireframe : rhi::FillMode::Solid;
-				a_state.raster.cull = r.cull == OrgFx::CullMode::None ? rhi::CullMode::None : (r.cull == OrgFx::CullMode::Front ? rhi::CullMode::Front : rhi::CullMode::Back);
+				a_state.raster.fill = r.fill == FxServices::FillMode::Wireframe ? rhi::FillMode::Wireframe : rhi::FillMode::Solid;
+				a_state.raster.cull = r.cull == FxServices::CullMode::None ? rhi::CullMode::None : (r.cull == FxServices::CullMode::Front ? rhi::CullMode::Front : rhi::CullMode::Back);
 				a_state.raster.frontCCW = r.frontCounterClockwise;
 				a_state.raster.depthClip = r.depthClip;
 				// Depth bias needs a depth target. Effects11 sets no scissor, and the render area covers the target.
@@ -745,7 +745,7 @@ namespace
 	}
 
 	/** @brief $Globals when a_cbuffer is empty. Null when the pass has none. */
-	const OrgFx::ValueRegion* RegionOf(const OrgFx::LoweredEffect& a_lowered, std::string_view a_cbuffer)
+	const FxServices::ValueRegion* RegionOf(const FxServices::LoweredEffect& a_lowered, std::string_view a_cbuffer)
 	{
 		for (const auto& region : a_lowered.regions)
 			if (region.cbuffer == a_cbuffer)
@@ -753,10 +753,10 @@ namespace
 		return nullptr;
 	}
 
-	std::string FirstError(const std::vector<OrgFx::Diagnostic>& a_diagnostics)
+	std::string FirstError(const std::vector<FxServices::Diagnostic>& a_diagnostics)
 	{
 		for (const auto& d : a_diagnostics)
-			if (d.severity == OrgFx::Severity::Error)
+			if (d.severity == FxServices::Severity::Error)
 				return fmt::format("line {}: {}", d.line, d.message);
 		return "unknown error";
 	}
@@ -818,7 +818,7 @@ namespace
 		std::shared_ptr<const FxSource> source;
 		std::string chain;    // the selected technique
 		std::string enabled;  // per technique of that chain, '1' when its UIBindings let it run
-		OrgFx::IndexValues indices;  // FxSource::indexVariables' values: which shaders and states the passes take
+		FxServices::IndexValues indices;  // FxSource::indexVariables' values: which shaders and states the passes take
 
 		bool operator==(const EffectShape&) const = default;
 	};
@@ -1394,17 +1394,17 @@ namespace
 				indexKey += fmt::format("|{}={}", name, value);
 			for (std::uint32_t p = 0; p < technique.passes.size(); ++p) {
 				std::string reason;
-				const auto pass = OrgFx::SelectPass(*e.desc, technique.passes[p], indices);
+				const auto pass = FxServices::SelectPass(*e.desc, technique.passes[p], indices);
 				if (!ApplyPassStates(*e.desc, pass, state, reason)) {
 					Fail(a_fx, fmt::format("technique '{}': {}", technique.name, reason));
 					return false;
 				}
 				// Tessellation needs a patch list and the quad is a triangle list, so D3D11 draws nothing.
-				const auto sets = [&](OrgFx::Stage a_stage) {
+				const auto sets = [&](FxServices::Stage a_stage) {
 					const auto& binding = pass.shaders[static_cast<std::size_t>(a_stage)];
 					return binding.set && !binding.null;
 				};
-				if (sets(OrgFx::Stage::Hull) || sets(OrgFx::Stage::Domain)) {
+				if (sets(FxServices::Stage::Hull) || sets(FxServices::Stage::Domain)) {
 					logger::info("[ORG] Effects11: {} technique '{}' pass {} sets tessellation shaders on a quad and draws nothing, as on D3D11", e.name, technique.name, p);
 					// D3D11 applies the pass and draws, so the technique counts as rendered.
 					drawn = true;
@@ -1418,7 +1418,7 @@ namespace
 					continue;
 				}
 				// Entries past the pass's words read black or any sampler.
-				const auto layout = OrgFx::LayoutPass(e.lowered, *e.desc, a_technique, p, indices);
+				const auto layout = FxServices::LayoutPass(e.lowered, *e.desc, a_technique, p, indices);
 				if (!layout.ok) {
 					Fail(a_fx, fmt::format("technique '{}' pass {}: {}", technique.name, p, layout.error));
 					return false;
@@ -1437,14 +1437,14 @@ namespace
 				draw.push[0] = { PushWord::Kind::LatchHandle, 0 };
 				draw.push[1] = { PushWord::Kind::LatchOffset, region };
 				if (layout.shared) {
-					draw.push[OrgFx::kUnusedTextureWord] = { PushWord::Kind::Input, draw.Input(Black()) };
-					draw.push[OrgFx::kUnusedSamplerWord] = { PushWord::Kind::Sampler, draw.AddSampler({}) };
+					draw.push[FxServices::kUnusedTextureWord] = { PushWord::Kind::Input, draw.Input(Black()) };
+					draw.push[FxServices::kUnusedSamplerWord] = { PushWord::Kind::Sampler, draw.AddSampler({}) };
 				}
 				for (std::size_t i = 0; i < e.lowered.resources.size(); ++i) {
 					const auto word = layout.words[i];
-					if (layout.shared && (word == OrgFx::kUnusedTextureWord || word == OrgFx::kUnusedSamplerWord))
+					if (layout.shared && (word == FxServices::kUnusedTextureWord || word == FxServices::kUnusedSamplerWord))
 						continue;
-					if (e.lowered.resources[i].kind == OrgFx::ResourceSlot::Kind::Sampler)
+					if (e.lowered.resources[i].kind == FxServices::ResourceSlot::Kind::Sampler)
 						draw.push[word] = { PushWord::Kind::Sampler, draw.AddSampler({ a_fx, static_cast<std::uint32_t>(i) }) };
 					else
 						draw.push[word] = { PushWord::Kind::Input, draw.Input(Resolve(a_fx, i, a_names, a_color, target)) };
@@ -1565,7 +1565,7 @@ namespace
 		const auto& effect = a_shape.effects[static_cast<std::size_t>(a_pass.effect)];
 		const auto& e = *effect.source;
 		const auto& technique = e.desc->techniques[a_pass.technique];
-		const auto lowered = OrgFx::LowerPass(e.lowered, *e.desc, a_pass.technique, a_pass.pass, effect.indices);
+		const auto lowered = FxServices::LowerPass(e.lowered, *e.desc, a_pass.technique, a_pass.pass, effect.indices);
 		if (!lowered.ok) {
 			a_reason = fmt::format("technique '{}' pass {} could not be lowered, {}", technique.name, a_pass.pass, FirstError(lowered.diagnostics));
 			return nullptr;
@@ -1573,8 +1573,8 @@ namespace
 		RasterProgram::Desc desc{};
 		desc.pixelSource = fmt::format("Effects11/ORG/{}/{}.{}.hlsl", e.name, technique.name, a_pass.pass);
 		desc.vertexSource = desc.pixelSource;
-		desc.pixelEntry = std::wstring(OrgFx::kPixelEntry, OrgFx::kPixelEntry + std::strlen(OrgFx::kPixelEntry));
-		desc.vertexEntry = std::wstring(OrgFx::kVertexEntry, OrgFx::kVertexEntry + std::strlen(OrgFx::kVertexEntry));
+		desc.pixelEntry = std::wstring(FxServices::kPixelEntry, FxServices::kPixelEntry + std::strlen(FxServices::kPixelEntry));
+		desc.vertexEntry = std::wstring(FxServices::kVertexEntry, FxServices::kVertexEntry + std::strlen(FxServices::kVertexEntry));
 		desc.pixelText = lowered.source;
 		desc.vertexText = lowered.source;
 		// Effects11 builds this code without CS's shader defines.
@@ -1687,7 +1687,7 @@ namespace
 	}
 }
 
-struct ORGFxRuntime::Impl
+struct FxRuntime::Impl
 {
 	// Each loaded effect, made when it first runs after a reload. Null until then.
 	std::array<std::shared_ptr<const FxEffect>, kEffects> effects{};
@@ -1752,7 +1752,7 @@ struct ORGFxRuntime::Impl
 		source->desc = owner->desc;
 		e.compiled = owner->values;
 		const auto& desc = *source->desc;
-		source->lowered = OrgFx::LowerEffect(owner->preprocessedSource, desc);
+		source->lowered = FxServices::LowerEffect(owner->preprocessedSource, desc);
 		const auto& lowered = source->lowered;
 		if (!lowered.ok)
 			return fail("lowering failed, " + FirstError(lowered.diagnostics));
@@ -1771,8 +1771,8 @@ struct ORGFxRuntime::Impl
 		std::unordered_map<std::string, std::shared_ptr<const GraphResources::Texture2D>> textures;  // by file, which slots can share
 		for (std::size_t i = 0; i < slots.size(); ++i) {
 			const auto& slot = slots[i];
-			if (slot.kind == OrgFx::ResourceSlot::Kind::Sampler) {
-				const OrgFx::SamplerDesc parsed = slot.state >= 0 ? desc.states[slot.state].sampler : OrgFx::SamplerDesc{};
+			if (slot.kind == FxServices::ResourceSlot::Kind::Sampler) {
+				const FxServices::SamplerDesc parsed = slot.state >= 0 ? desc.states[slot.state].sampler : FxServices::SamplerDesc{};
 				e.samplers[i] = ShaderBindings::CreateSampler(SamplerOf(parsed));
 				if (!e.samplers[i])
 					return fail(fmt::format("sampler '{}' could not be created", slot.name));
@@ -1780,7 +1780,7 @@ struct ORGFxRuntime::Impl
 			}
 			if (slot.variable < 0)
 				continue;
-			const auto file = OrgFx::AnnotationText(desc.variables[slot.variable].annotations, "ResourceName");
+			const auto file = FxServices::AnnotationText(desc.variables[slot.variable].annotations, "ResourceName");
 			if (file.empty())
 				continue;
 			auto [texture, isNew] = textures.try_emplace(file);
@@ -1802,7 +1802,7 @@ struct ORGFxRuntime::Impl
 
 		for (std::uint32_t t = 0; t < desc.techniques.size(); ++t)
 			source->techniques.emplace(desc.techniques[t].name, t);
-		source->indexVariables = OrgFx::IndexVariables(desc);
+		source->indexVariables = FxServices::IndexVariables(desc);
 		for (const auto& [name, links] : owner->techniques) {
 			auto& chain = source->chains[name];
 			for (const auto& link : links)
@@ -1927,7 +1927,7 @@ struct ORGFxRuntime::Impl
 				draw->target = texture(fx->target);
 				draw->width = width(fx->size);
 				draw->height = height(fx->size);
-				draw->vertexCount = OrgFx::kQuadVertexCount;
+				draw->vertexCount = FxServices::kQuadVertexCount;
 				draw->blendFactor = fx->blendFactor;
 				draw->push = fx->push;
 				for (auto& word : draw->push) {
@@ -2017,17 +2017,17 @@ struct ORGFxRuntime::Impl
 		// Read at each Begin: while Post Processing or the game owns the tonemap, the passes record only their barriers.
 		desc.declared = [] {
 			const bool owner = globals::state && globals::state->PeekTonemapOwner() == State::TonemapOwner::kEffects11;
-			if (auto& self = ORGFxRuntime::Get(); self.impl)
+			if (auto& self = FxRuntime::Get(); self.impl)
 				self.impl->declaredOwner = owner;
 			return owner;
 		};
 		desc.active = [] {
-			const auto& self = ORGFxRuntime::Get();
+			const auto& self = FxRuntime::Get();
 			return self.impl && self.impl->activeNow;
 		};
 		// The newest registration's commit runs for the one the schedule holds (it taps by id), so it writes the held plan.
 		desc.commit = [](const FrameAnchors::Point&) {
-			if (auto& self = ORGFxRuntime::Get(); self.impl && self.impl->heldFrame)
+			if (auto& self = FxRuntime::Get(); self.impl && self.impl->heldFrame)
 				self.impl->SafeCommit(*self.impl->heldFrame);
 		};
 		// A schedule that still holds an older plan taps as it, and that plan is committed, so a new plan never drops a frame to the game's tonemap.
@@ -2280,10 +2280,10 @@ struct ORGFxRuntime::Impl
 	}
 };
 
-ORGFxRuntime::ORGFxRuntime() = default;
-ORGFxRuntime::~ORGFxRuntime() = default;
+FxRuntime::FxRuntime() = default;
+FxRuntime::~FxRuntime() = default;
 
-void ORGFxRuntime::Invalidate()
+void FxRuntime::Invalidate()
 {
 	if (!impl)
 		return;
@@ -2293,7 +2293,7 @@ void ORGFxRuntime::Invalidate()
 	impl->store->Reset(++impl->generation);
 }
 
-void ORGFxRuntime::Prepare(const RenderGraph::Engine::TonemapTargets& a_targets)
+void FxRuntime::Prepare(const RenderGraph::Engine::TonemapTargets& a_targets)
 {
 	if (!impl)
 		impl = std::make_unique<Impl>();
@@ -2308,7 +2308,7 @@ void ORGFxRuntime::Prepare(const RenderGraph::Engine::TonemapTargets& a_targets)
 	}
 }
 
-void ORGFxRuntime::Impl::PrepareFrame(const RenderGraph::Engine::TonemapTargets& a_targets)
+void FxRuntime::Impl::PrepareFrame(const RenderGraph::Engine::TonemapTargets& a_targets)
 {
 	if (!RenderGraphRuntime::Get().Host())
 		Fatal("the render graph is not available");
@@ -2345,12 +2345,12 @@ void ORGFxRuntime::Impl::PrepareFrame(const RenderGraph::Engine::TonemapTargets&
 	}
 }
 
-bool ORGFxRuntime::RanThisFrame() const
+bool FxRuntime::RanThisFrame() const
 {
 	return impl && impl->ranFrame == globals::state->frameCount;
 }
 
-std::vector<std::pair<std::string, std::string>> ORGFxRuntime::GraphSkips() const
+std::vector<std::pair<std::string, std::string>> FxRuntime::GraphSkips() const
 {
 	std::vector<std::pair<std::string, std::string>> skips;
 	if (!impl)

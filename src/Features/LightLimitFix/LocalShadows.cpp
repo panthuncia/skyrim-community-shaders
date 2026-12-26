@@ -6,7 +6,7 @@
 #include "Features/LightLimitFix.h"
 #include "LightLimitFixInternal.h"
 #include "LocalShadowCandidates.h"
-#include "ORGLocalShadows.h"
+#include "LocalShadowsPasses.h"
 
 #include "Features/DrawcallLimitFix/Features/Portals/Diagnostics/PortalHistory.h"
 #include "Features/DrawcallLimitFix/Features/Shadows/Native/LightSet.h"
@@ -452,7 +452,7 @@ std::shared_ptr<const std::vector<const RE::BSShadowLight*>> LightLimitFix::Loca
 
 void LightLimitFix::FollowLocalShadowGraph()
 {
-	const auto shape = ORGLocalShadows::Get().Adopted();
+	const auto shape = LocalShadowsPasses::Get().Adopted();
 	if (shape.slots == localShadowCacheSlots && shape.resolution == localShadowCacheResolution && shape.engineResolution == localShadowEngineResolution &&
 		shape.engineSlices == localShadowEngineSlices)
 		return;
@@ -730,16 +730,16 @@ void LightLimitFix::CopyLocalShadowMaps()
 		localShadowStatCached++;
 	}
 
-	std::array<ORGLocalShadows::Copy, ORGLocalShadows::kMaxCopies> copies{};
+	std::array<LocalShadowsPasses::Copy, LocalShadowsPasses::kMaxCopies> copies{};
 	const size_t copyCount = std::min(localShadowFrameCopies.size(), copies.size());
 	for (size_t i = 0; i < copyCount; ++i)
 		copies[i] = { localShadowFrameCopies[i].sourceSlice, localShadowFrameCopies[i].targetSlot };
-	ORGLocalShadows::Get().SetFrame({ copies.data(), copyCount }, std::as_bytes(std::span(localShadowFrameData.data(), localShadowFrameData.size())));
+	LocalShadowsPasses::Get().SetFrame({ copies.data(), copyCount }, std::as_bytes(std::span(localShadowFrameData.data(), localShadowFrameData.size())));
 }
 
 bool LightLimitFix::LocalShadowsOnGraph() const
 {
-	return localShadowsAtStartup && ORGLocalShadows::Get().Adopted();
+	return localShadowsAtStartup && LocalShadowsPasses::Get().Adopted();
 }
 
 void LightLimitFix::EarlyPrepass()

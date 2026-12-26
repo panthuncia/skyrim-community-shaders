@@ -8,7 +8,7 @@ anchor.
 | --- | --- |
 | Load a preset's files, values and menu | `src/Features/Effects11/Effects/` |
 | Parse the FX language and turn each pass into HLSL that DXC compiles | `extern/ORGModuleServices/include/ORGModuleServices/Fx/`, described in `extern/ORGModuleServices/docs/fx.md` |
-| Plan the passes and run them | `src/Features/Effects11/ORG/ORGFxRuntime.h` |
+| Plan the passes and run them | `src/Features/Effects11/Passes/FxRuntime.h` |
 
 **The rule behind the details:** where a preset can see a difference (lookup order, a state a pass leaves unset, an unbound texture), the runtime
 gives FX11's answer. Preset authors tuned their files against it.
@@ -28,7 +28,7 @@ gives FX11's answer. Preset authors tuned their files against it.
 | 9 | Dithered copy (CS's own) | the last result | the tonemap's output |
 
 Other files of a preset, such as `enbeffectprepass.fx`, `enbunderwater.fx` and `enbsunsprite.fx`, are not run. The volumetric and sun rays are CS's
-own shaders (`ORGSunRays`).
+own shaders (`SunRaysPasses`).
 
 **Techniques form chains.** `Name`, `Name1`, `Name2` and so on are one chain. Each reads the result of the one before as `TextureColor` and writes the
 other texture of a pair. One with a `RenderTarget` annotation writes that texture instead and leaves the chain where it was. A technique whose
@@ -46,7 +46,7 @@ with the preset folder's includes, and parses it. The result is a model of the e
 
 ## Running
 
-**The plan.** At each tonemap, `ORGFxRuntime::Prepare` notes what the chain depends on: the targets, which effects run, and which techniques are on.
+**The plan.** At each tonemap, `FxRuntime::Prepare` notes what the chain depends on: the targets, which effects run, and which techniques are on.
 From that shape a worker makes the plan, the list of passes with fixed textures, and builds every program in it. A frame revision then switches the
 plan, its textures and its programs in together. A value moved in the menu does not change the shape, so it costs no new plan. A toggle that turns a
 technique on or off does.
@@ -63,7 +63,7 @@ passes. A slot that names the pass's own target reads black, as on D3D11.
 ## When a file does not run
 
 One bad file does not stop the game or the preset. It is skipped, and the chain runs without it. Without `enbeffect.fx` there is no chain, and the
-game's tonemap draws. The overlay and the Effects11 editor list each skipped file with the reason (`ORGFxRuntime::GraphSkips`). The reasons:
+game's tonemap draws. The overlay and the Effects11 editor list each skipped file with the reason (`FxRuntime::GraphSkips`). The reasons:
 
 - **An encrypted file** (it starts with `KIEFX`). There is no source to read.
 - **HLSL that DXC rejects.** Presets were written for Microsoft's older compiler, FXC. The FX compiler rewrites the known differences; for others,

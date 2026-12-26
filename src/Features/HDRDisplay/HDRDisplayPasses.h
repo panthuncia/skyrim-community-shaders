@@ -26,7 +26,7 @@ namespace FrameAnchors
 * slot, which the engine target set holds from Engine::Setup on. The interface draws into the UI texture by its slot
 * (Engine::UiTargets). Any failure is fatal. Render thread throughout. Free of ORG/Vulkan includes.
 */
-class ORGHDRDisplay : public RenderGraph::Port<ORGHDRDisplay>
+class HDRDisplayPasses : public RenderGraph::Port<HDRDisplayPasses>
 {
 public:
 	static constexpr std::string_view kName = "HDR Display";
@@ -90,13 +90,13 @@ public:
 	* second import of the same image would be a separate graph resource with no ordering after these writes.
 	*/
 	FrameAnchors::Texture ImportOf(ID3D11Texture2D* a_texture) const;
-	~ORGHDRDisplay();
+	~HDRDisplayPasses();
 
 	struct Impl;
 
 private:
-	friend class RenderGraph::Port<ORGHDRDisplay>;
-	ORGHDRDisplay();
+	friend class RenderGraph::Port<HDRDisplayPasses>;
+	HDRDisplayPasses();
 
 	std::unique_ptr<Impl> impl;
 	bool uiCleared = false;

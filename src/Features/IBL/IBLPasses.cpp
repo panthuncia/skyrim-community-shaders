@@ -1,10 +1,10 @@
 // volk must precede every Vulkan header in this translation unit.
 #include <rhi_interop_vulkan.h>
 
-#include "ORGIBL.h"
+#include "IBLPasses.h"
 
 #include "Features/DynamicCubemaps.h"
-#include "Features/DynamicCubemaps/ORGDynamicCubemaps.h"
+#include "Features/DynamicCubemaps/DynamicCubemapsPasses.h"
 #include "Features/IBL.h"
 #include "Globals.h"
 #include "Utils/Switches.h"
@@ -78,7 +78,7 @@ namespace
 	};
 }
 
-struct ORGIBL::Impl
+struct IBLPasses::Impl
 {
 	RenderGraph::Programs::Fixed<ComputeProgram> program;
 	org::OwnedDescriptorBinding sampler;
@@ -93,7 +93,7 @@ struct ORGIBL::Impl
 	{
 		const Source skySource{ a_key.sky ? FrameAnchors::EngineTexture(FrameAnchors::Cubemap(RE::RENDER_TARGETS_CUBEMAP::kREFLECTIONS)) : FrameAnchors::Texture{}, {} };
 		// Only the published twin is read, since an import is not ordered after its producer. Without it the SH is zero.
-		const Source envSource{ {}, a_key.envPublished ? ORGDynamicCubemaps::kEnvId : std::string_view{} };
+		const Source envSource{ {}, a_key.envPublished ? DynamicCubemapsPasses::kEnvId : std::string_view{} };
 		if (a_key.sky && !skySource.resource)
 			logger::warn("[ORG] IBL: the engine's reflection cubemap cannot be imported; the sky SH is zero");
 		a_client.id = kClientId;
@@ -118,7 +118,7 @@ struct ORGIBL::Impl
 		if (a_key.environment)
 			add("env-sh", kEnvEntry, envSource, *env);
 		add("sky-sh", kSkyEntry, skySource, *sky);
-		a_client.passes = builder.TakeOrFatal(ORGIBL::kName);
+		a_client.passes = builder.TakeOrFatal(IBLPasses::kName);
 		a_client.sharedConstants = true;
 		a_client.gates = { gate };
 		a_client.commit = [gate = gate](const FrameAnchors::Point&) {
@@ -137,7 +137,7 @@ struct ORGIBL::Impl
 	}
 };
 
-void ORGIBL::Setup()
+void IBLPasses::Setup()
 {
 	// Once a session. The SH textures are published, so they are never torn down.
 	if (!BeginSetup())
@@ -179,5 +179,5 @@ void ORGIBL::Setup()
 }
 
 // After Impl's definition: Clang instantiates unique_ptr<Impl>'s deleter where these are defined.
-ORGIBL::ORGIBL() = default;
-ORGIBL::~ORGIBL() = default;
+IBLPasses::IBLPasses() = default;
+IBLPasses::~IBLPasses() = default;

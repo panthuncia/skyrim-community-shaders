@@ -17,7 +17,7 @@
 * EarlyPrepass runs after Main::Update queued the colliders and before every main-view grass draw.
 * A setup failure is fatal. Render thread throughout. Free of ORG/Vulkan includes.
 */
-class ORGGrassCollision : public RenderGraph::Port<ORGGrassCollision>
+class GrassCollisionPasses : public RenderGraph::Port<GrassCollisionPasses>
 {
 public:
 	static constexpr std::string_view kName = "Grass Collision";
@@ -50,11 +50,11 @@ public:
 	*/
 	void Stage(const Frame& a_frame);
 
-	~ORGGrassCollision();
+	~GrassCollisionPasses();
 
 private:
-	friend class RenderGraph::Port<ORGGrassCollision>;
-	ORGGrassCollision();
+	friend class RenderGraph::Port<GrassCollisionPasses>;
+	GrassCollisionPasses();
 
 	struct Impl;
 	std::unique_ptr<Impl> impl;

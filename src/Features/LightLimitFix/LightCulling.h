@@ -17,7 +17,7 @@
 * revisions: the first frame of a revision with a new display size binds the new versions. A failed setup or tap is fatal.
 * Free of ORG/Vulkan includes.
 */
-class ORGLightCulling : public RenderGraph::Port<ORGLightCulling>
+class LightCulling : public RenderGraph::Port<LightCulling>
 {
 public:
 	static constexpr std::string_view kName = "Light culling";
@@ -58,11 +58,11 @@ public:
 	*/
 	bool AdoptedClusterGrid(std::array<uint32_t, 3>& a_grid) const;
 
-	~ORGLightCulling();
+	~LightCulling();
 
 private:
-	friend class RenderGraph::Port<ORGLightCulling>;
-	ORGLightCulling();
+	friend class RenderGraph::Port<LightCulling>;
+	LightCulling();
 
 	struct Impl;
 	std::unique_ptr<Impl> impl;

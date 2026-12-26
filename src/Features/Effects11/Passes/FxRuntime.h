@@ -32,7 +32,7 @@ namespace RenderGraph::Engine
 * revision) draws the game's own tonemap, logged. A reload after the plan runs the plan's last values.
 * Render thread, except the program builds. Free of ORG/Vulkan includes.
 */
-class ORGFxRuntime : public RenderGraph::Port<ORGFxRuntime>
+class FxRuntime : public RenderGraph::Port<FxRuntime>
 {
 public:
 	static constexpr std::string_view kName = "Effects11";
@@ -51,13 +51,13 @@ public:
 
 	/** @brief The .fx files that do not run, with why: file name, then reason. Render thread. */
 	std::vector<std::pair<std::string, std::string>> GraphSkips() const;
-	~ORGFxRuntime();
+	~FxRuntime();
 
 	struct Impl;
 
 private:
-	friend class RenderGraph::Port<ORGFxRuntime>;
-	ORGFxRuntime();
+	friend class RenderGraph::Port<FxRuntime>;
+	FxRuntime();
 
 	std::unique_ptr<Impl> impl;
 };

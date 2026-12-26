@@ -3,10 +3,10 @@
 
 #include "EnginePorts/ImageSpace/Core.h"
 #include "EnginePorts/Textures/GpuTextures.h"
-#include "Features/DynamicCubemaps/ORGDynamicCubemaps.h"
-#include "Features/ExponentialHeightFog/ORGExponentialHeightFog.h"
+#include "Features/DynamicCubemaps/DynamicCubemapsPasses.h"
+#include "Features/ExponentialHeightFog/ExponentialHeightFogPasses.h"
 #include "Features/HDRDisplay.h"
-#include "Features/IBL/ORGIBL.h"
+#include "Features/IBL/IBLPasses.h"
 #include "Features/PhysicalSky/ORGPhysicalSky.h"
 #include "Globals.h"
 #include "RenderGraph/AnchorPasses.h"
@@ -350,11 +350,11 @@ namespace RenderGraph::Engine::ImageSpace
 			const auto read = [&](bool a_included, std::string_view a_id) {
 				a_out.push_back(a_included ? AnchorPasses::Bind::Published(a_id) : AnchorPasses::Bind::Unused());
 			};
-			read(has("IBL"), ORGIBL::kEnvId);
-			read(has("IBL"), ORGIBL::kSkyId);
-			read(fog, ORGExponentialHeightFog::kNearIntegratedId);
-			read(fog, ORGExponentialHeightFog::kFarIntegratedId);
-			read(fog && has("DYNAMIC_CUBEMAPS"), ORGDynamicCubemaps::kEnvBC6HId);
+			read(has("IBL"), IBLPasses::kEnvId);
+			read(has("IBL"), IBLPasses::kSkyId);
+			read(fog, ExponentialHeightFogPasses::kNearIntegratedId);
+			read(fog, ExponentialHeightFogPasses::kFarIntegratedId);
+			read(fog && has("DYNAMIC_CUBEMAPS"), DynamicCubemapsPasses::kEnvBC6HId);
 			// The fog header reads Physical Sky's transmittance LUT for the directional light's inscattering.
 			read(fog && has("PHYSICAL_SKY"), ORGPhysicalSky::kTransmittanceLutId);
 		}

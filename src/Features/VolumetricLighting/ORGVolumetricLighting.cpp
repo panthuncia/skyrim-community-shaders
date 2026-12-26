@@ -9,7 +9,7 @@
 #include "Feature.h"
 #include "Features/InteriorSunWindowEntries.h"
 #include "Features/CloudShadows.h"
-#include "Features/CloudShadows/ORGCloudShadows.h"
+#include "Features/CloudShadows/CloudShadowsPasses.h"
 #include "EnginePorts/Textures/GpuTextures.h"
 #include "Features/DrawcallLimitFix/Features/Shadows/Native/LightSet.h"
 #include "Features/InteriorSun.h"
@@ -681,7 +681,7 @@ struct ORGVolumetricLighting::Impl
 		auto& terrainShadows = globals::features::terrainShadows;
 		auto& cloudShadows = globals::features::cloudShadows;
 		seen.shadowHeights = FeatureInput(!fixed->vanilla && terrainShadows.loaded, ORGTerrainShadows::kShadowHeightId);
-		seen.cloudShadows = FeatureInput(!fixed->vanilla && cloudShadows.loaded, ORGCloudShadows::kOcclusionId);
+		seen.cloudShadows = FeatureInput(!fixed->vanilla && cloudShadows.loaded, CloudShadowsPasses::kOcclusionId);
 		// The shadow volume Physical Sky's clouds wrote last frame,
 		// since they write it after the generate. Until a cloud run wrote them the generate reads the null texture, which is no cloud.
 		const auto& physicalSky = globals::features::physicalSky;

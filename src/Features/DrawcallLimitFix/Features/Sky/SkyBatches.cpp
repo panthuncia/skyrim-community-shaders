@@ -191,7 +191,7 @@ namespace DCLF::Features::Sky
 		 * is not drawn.
 		 */
 		bool ReadInputs(View a_view, const PublishedInputIds& a_published, std::array<std::uint32_t, 4>& a_headerIndices, std::uint32_t& a_sceneDepthIndex,
-			Integrations::PhysicalSky::OrgHandles& a_physSky, Family::Owners& a_owners)
+			Integrations::PhysicalSky::LatchedHandles& a_physSky, Family::Owners& a_owners)
 		{
 			DCLF_ZONE("CS.DCLF.Sky.ReadInputs");
 			const auto read = [&](std::uint32_t a_register, const std::string& a_id, std::uint32_t& a_index) {
@@ -215,7 +215,7 @@ namespace DCLF::Features::Sky
 				return result == Family::InputResult::Graph;
 			};
 			std::string why;
-			if (!Integrations::PhysicalSky::ResolveOrgHandles(a_physSky, a_owners, readPhysSky, why, a_view == View::Face)) {
+			if (!Integrations::PhysicalSky::ResolveLatchedHandles(a_physSky, a_owners, readPhysSky, why, a_view == View::Face)) {
 				Refusals().Report(std::format("a {} batch", NameOf(a_view)), why);
 				return false;
 			}

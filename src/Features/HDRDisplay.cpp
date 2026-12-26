@@ -7,7 +7,7 @@
 
 #include "Buffer.h"
 #include "Effects11.h"
-#include "Features/HDRDisplay/ORGHDRDisplay.h"
+#include "Features/HDRDisplay/HDRDisplayPasses.h"
 #include "Globals.h"
 #include "I18n/I18n.h"
 #include "LinearLighting.h"
@@ -796,9 +796,9 @@ void HDRDisplay::SetupResources()
 	srvDesc.Format = texDesc.Format;
 	uavDesc.Format = texDesc.Format;
 
-	// The textures are graph-owned, exported to D3D11 (ORGHDRDisplay::MakeTexture).
-	auto& graphTextures = ORGHDRDisplay::Get();
-	hdrTexture = graphTextures.MakeTexture(ORGHDRDisplay::Texture::Scene, texDesc, "HDR::HdrTexture");
+	// The textures are graph-owned, exported to D3D11 (HDRDisplayPasses::MakeTexture).
+	auto& graphTextures = HDRDisplayPasses::Get();
+	hdrTexture = graphTextures.MakeTexture(HDRDisplayPasses::Texture::Scene, texDesc, "HDR::HdrTexture");
 	hdrTexture->CreateSRV(srvDesc);
 	hdrTexture->CreateUAV(uavDesc);
 
@@ -814,7 +814,7 @@ void HDRDisplay::SetupResources()
 	srvDesc.Format = texDesc.Format;
 	uavDesc.Format = texDesc.Format;
 
-	outputTexture = graphTextures.MakeTexture(ORGHDRDisplay::Texture::Output, texDesc, "HDR::OutputTexture");
+	outputTexture = graphTextures.MakeTexture(HDRDisplayPasses::Texture::Output, texDesc, "HDR::OutputTexture");
 	outputTexture->CreateSRV(srvDesc);
 	outputTexture->CreateUAV(uavDesc);
 
@@ -831,7 +831,7 @@ void HDRDisplay::SetupResources()
 	D3D11_UNORDERED_ACCESS_VIEW_DESC uiUavDesc = uavDesc;
 	uiUavDesc.Format = uiTexDesc.Format;
 
-	uiTexture = graphTextures.MakeTexture(ORGHDRDisplay::Texture::Ui, uiTexDesc, "HDR::UiTexture");
+	uiTexture = graphTextures.MakeTexture(HDRDisplayPasses::Texture::Ui, uiTexDesc, "HDR::UiTexture");
 	uiTexture->CreateSRV(uiSrvDesc);
 	uiTexture->CreateUAV(uiUavDesc);
 
@@ -842,7 +842,7 @@ void HDRDisplay::SetupResources()
 	uiTexture->CreateRTV(rtvDesc);
 
 	// ApplyHDR composes on the render graph from here on. A failure is fatal.
-	ORGHDRDisplay::Get().Setup();
+	HDRDisplayPasses::Get().Setup();
 }
 
 void HDRDisplay::BeginRenderFrame()
@@ -892,11 +892,11 @@ namespace
 void HDRDisplay::FollowGraphTextures()
 {
 	// After the frame's adoption point: a new display size is a new version of each graph texture, with a new D3D11 export.
-	auto& graph = ORGHDRDisplay::Get();
-	const std::pair<ORGHDRDisplay::Texture, Texture2D**> textures[] = {
-		{ ORGHDRDisplay::Texture::Scene, &hdrTexture },
-		{ ORGHDRDisplay::Texture::Output, &outputTexture },
-		{ ORGHDRDisplay::Texture::Ui, &uiTexture },
+	auto& graph = HDRDisplayPasses::Get();
+	const std::pair<HDRDisplayPasses::Texture, Texture2D**> textures[] = {
+		{ HDRDisplayPasses::Texture::Scene, &hdrTexture },
+		{ HDRDisplayPasses::Texture::Output, &outputTexture },
+		{ HDRDisplayPasses::Texture::Ui, &uiTexture },
 	};
 	static constexpr const char* kNames[] = { "HDR::HdrTexture", "HDR::OutputTexture", "HDR::UiTexture" };
 	for (std::size_t i = 0; i < std::size(textures); ++i) {
@@ -914,7 +914,7 @@ void HDRDisplay::PrepareMovieDraw()
 {
 	if (!IsHDREnabledForFrame() || !hdrTexture)
 		return;
-	// The clear is a pass before the composite (ORGHDRDisplay::Compose): the movie draws into the UI texture, and nothing reads or
+	// The clear is a pass before the composite (HDRDisplayPasses::Compose): the movie draws into the UI texture, and nothing reads or
 	// writes the scene until the composite.
 	sceneClearFrame = globals::state->frameCount;
 	movieDrawnFrame = globals::state->frameCount;
@@ -1179,7 +1179,7 @@ HRESULT HDRDisplay::HandleSwapChainPresent(
 void HDRDisplay::ClearUIBuffer()
 {
 	auto* context = globals::d3d::context;
-	if (!context || !uiTexture || !uiTexture->rtv || ORGHDRDisplay::Get().TakeUIClear())
+	if (!context || !uiTexture || !uiTexture->rtv || HDRDisplayPasses::Get().TakeUIClear())
 		return;
 	const float clearColor[4]{};
 	globals::profiler->BeginPass("HDRDisplay::ClearUI");
@@ -1200,7 +1200,7 @@ void HDRDisplay::ApplyHDR()
 	const bool clearScene = std::exchange(sceneClearFrame, UINT32_MAX) == globals::state->frameCount;
 
 	// With the menu open the graph also composes the scene alone, which a screenshot copies so it shows no menu.
-	ORGHDRDisplay::Get().Compose(BuildHDRData(), clearScene, Menu::GetSingleton()->IsOpen());
+	HDRDisplayPasses::Get().Compose(BuildHDRData(), clearScene, Menu::GetSingleton()->IsOpen());
 }
 
 void HDRDisplay::DestroyResources()
@@ -1232,7 +1232,7 @@ void HDRDisplay::DestroyResources()
 	}
 
 	// The twins stay for the session.
-	ORGHDRDisplay::Get().ReleaseTextures();
+	HDRDisplayPasses::Get().ReleaseTextures();
 }
 
 void HDRDisplay::ClearShaderCache()

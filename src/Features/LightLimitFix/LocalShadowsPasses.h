@@ -26,7 +26,7 @@
 * frames longer. The data buffer holds every slot the setting allows, so it never changes.
 * Render thread only. Free of ORG/Vulkan includes.
 */
-class ORGLocalShadows : public RenderGraph::Port<ORGLocalShadows>
+class LocalShadowsPasses : public RenderGraph::Port<LocalShadowsPasses>
 {
 public:
 	static constexpr std::string_view kName = "LLF local shadows";
@@ -72,11 +72,11 @@ public:
 	*/
 	void SetFrame(std::span<const Copy> a_copies, std::span<const std::byte> a_data);
 
-	~ORGLocalShadows();
+	~LocalShadowsPasses();
 
 private:
-	friend class RenderGraph::Port<ORGLocalShadows>;
-	ORGLocalShadows();
+	friend class RenderGraph::Port<LocalShadowsPasses>;
+	LocalShadowsPasses();
 
 	struct Impl;
 	std::unique_ptr<Impl> impl;

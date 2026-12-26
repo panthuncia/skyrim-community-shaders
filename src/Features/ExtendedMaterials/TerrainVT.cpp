@@ -1,5 +1,5 @@
 #include "TerrainVT.h"
-#include "ORGTerrainVT.h"
+#include "TerrainVTPasses.h"
 
 #include <algorithm>
 #include <bit>
@@ -27,7 +27,7 @@ uint32_t* TerrainVT::TableEntry(const Page& page)
 	return &cpuTable[page.mip * kTableEntries + (static_cast<uint32_t>(page.y) & (kTableSize - 1)) * kTableSize + (static_cast<uint32_t>(page.x) & (kTableSize - 1))];
 }
 
-void TerrainVT::SetupGraph(ORGTerrainVT::Writes& a_writes, uint32_t a_tileRows)
+void TerrainVT::SetupGraph(TerrainVTPasses::Writes& a_writes, uint32_t a_tileRows)
 {
 	writes = &a_writes;
 	tiles.assign(static_cast<size_t>(kTilesX) * a_tileRows, Tile{});
@@ -297,7 +297,7 @@ void TerrainVT::UploadPageTable()
 		if (!(dirtyMips & (1u << mip)))
 			continue;
 		// Each mip of the virtual texture is a slice of the table.
-		writes->WriteTexture(ORGTerrainVT::Target::PageTable, 0, mip, nullptr, &cpuTable[mip * kTableEntries], kTableSize * sizeof(uint32_t));
+		writes->WriteTexture(TerrainVTPasses::Target::PageTable, 0, mip, nullptr, &cpuTable[mip * kTableEntries], kTableSize * sizeof(uint32_t));
 	}
 	dirtyMips = 0;
 }

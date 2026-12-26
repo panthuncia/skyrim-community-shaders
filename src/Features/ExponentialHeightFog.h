@@ -35,7 +35,7 @@ public:
 	virtual void DrawSettings() override;
 	/** @brief Sets up the volumetric fog on the render graph. */
 	virtual void SetupResources() override;
-	/** @brief Stages the volumetric fog's frame (ORGExponentialHeightFog::Prepass). */
+	/** @brief Stages the volumetric fog's frame (ExponentialHeightFogPasses::Prepass). */
 	virtual void Prepass() override;
 
 	virtual void RestoreDefaultSettings() override;
@@ -195,7 +195,7 @@ public:
 	ID3D11ShaderResourceView* BuildEngineLocalShadowData(EngineLocalShadows& a_shadows) const;
 
 private:
-	friend class ORGExponentialHeightFog;
+	friend class ExponentialHeightFogPasses;
 
 	/** @brief The volumes' grid sizes for a_size (the area the grid covers) and the grid settings. */
 	static GridSizes GridSizesFor(float2 a_size, uint32_t a_nearPixelSize, uint32_t a_nearSlices, uint32_t a_middlePixelSize, uint32_t a_middleSlices);

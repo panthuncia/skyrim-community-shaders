@@ -15,7 +15,7 @@ void ORGVolumetricClouds::SetInputSource(InputSource a_source) { inputs = std::m
 #include "Buffer.h"
 #include "Deferred.h"
 #include "Features/CloudShadows.h"
-#include "Features/CloudShadows/ORGCloudShadows.h"
+#include "Features/CloudShadows/CloudShadowsPasses.h"
 #include "Features/PhysicalSky/ORGPhysicalSky.h"
 #include "Features/TerrainShadows.h"
 #include "Features/TerrainShadows/ORGTerrainShadows.h"
@@ -437,7 +437,7 @@ namespace
 			if (globals::features::terrainShadows.IsShadowMapReady())
 				key.terrain = ORGTerrainShadows::kShadowHeightId;
 			if (globals::features::cloudShadows.loaded)
-				key.cloudLayer = ORGCloudShadows::PublishedLayerId(CloudShadows::kMaxCloudLayers - 1);
+				key.cloudLayer = CloudShadowsPasses::PublishedLayerId(CloudShadows::kMaxCloudLayers - 1);
 		} else if (const auto* last = state.observed.Latest()) {
 			seen.shadowDepth = last->shadowDepth;
 			seen.shadowOther = last->shadowOther;

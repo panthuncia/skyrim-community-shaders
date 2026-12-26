@@ -5,7 +5,7 @@
 
 #include "EngineFixes/LandscapeSeamsFix.h"
 #include "Features/ExtendedMaterials.h"
-#include "Features/ExtendedMaterials/ORGTerrainVT.h"
+#include "Features/ExtendedMaterials/TerrainVTPasses.h"
 #include "Snapshot/Publication.h"
 #include "State.h"
 #include "TruePBR.h"
@@ -284,12 +284,12 @@ namespace
 	}
 }
 
-void LodTerrain::SetupGraph(ORGTerrainVT::Writes& a_writes, ORGTerrainVT::Writes& a_constants, std::function<void()> a_wake)
+void LodTerrain::SetupGraph(TerrainVTPasses::Writes& a_writes, TerrainVTPasses::Writes& a_constants, std::function<void()> a_wake)
 {
 	writes = &a_writes;
 	constantWrites = &a_constants;
 	wake = std::move(a_wake);
-	// The data's first contents are unloaded texels (ORGTerrainVT::Setup).
+	// The data's first contents are unloaded texels (TerrainVTPasses::Setup).
 	StartLane();
 }
 
@@ -328,7 +328,7 @@ std::vector<uint32_t> LodTerrain::UnloadedTexels(size_t texels)
 
 void LodTerrain::WriteData(const D3D11_BOX* a_box, const void* a_bytes, uint32_t a_rowPitch)
 {
-	writes->WriteTexture(ORGTerrainVT::Target::LodData, 0, 0, a_box, a_bytes, a_rowPitch);
+	writes->WriteTexture(TerrainVTPasses::Target::LodData, 0, 0, a_box, a_bytes, a_rowPitch);
 }
 
 void LodTerrain::WriteConstants()
@@ -467,7 +467,7 @@ void LodTerrain::Upload(PaletteJob& job)
 	for (uint32_t layer = 0; layer < kPaletteLayers; ++layer) {
 		for (uint32_t mip = 0; mip < kPaletteMips; ++mip) {
 			const uint32_t blocks = std::max((kPaletteResolution >> mip) / 4, 1u);
-			writes->WriteTexture(ORGTerrainVT::Target::LodPalette, mip, job.slice * kPaletteLayers + layer, nullptr, job.pixels.data() + offset, blocks * 16);
+			writes->WriteTexture(TerrainVTPasses::Target::LodPalette, mip, job.slice * kPaletteLayers + layer, nullptr, job.pixels.data() + offset, blocks * 16);
 			offset += static_cast<size_t>(blocks) * blocks * 16;
 		}
 	}

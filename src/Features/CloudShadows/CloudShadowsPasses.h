@@ -26,7 +26,7 @@ namespace FrameAnchors
 * A setup failure, and any refusal of the occlusion copy or a layer operation, is fatal. Render thread
 * throughout. Free of ORG/Vulkan includes.
 */
-class ORGCloudShadows : public RenderGraph::Port<ORGCloudShadows>
+class CloudShadowsPasses : public RenderGraph::Port<CloudShadowsPasses>
 {
 public:
 	static constexpr std::string_view kName = "Cloud Shadows";
@@ -71,15 +71,15 @@ public:
 	*/
 	void QueueLayerOp(LayerOpPoint a_point, LayerOp a_op);
 
-	~ORGCloudShadows();
+	~CloudShadowsPasses();
 
 	struct Impl;
 
 	struct LayerOps;
 
 private:
-	friend class RenderGraph::Port<ORGCloudShadows>;
-	ORGCloudShadows();
+	friend class RenderGraph::Port<CloudShadowsPasses>;
+	CloudShadowsPasses();
 
 	/** @brief After Setup made the layers, whose description is a_layer. */
 	void SetupLayerOps(const D3D11_TEXTURE2D_DESC& a_layer);

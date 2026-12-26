@@ -81,7 +81,7 @@ namespace DCLF::Features::Precipitation
 		RenderGraph::BufferRef indexRef;   // the index buffer's
 		std::uint32_t vertexLayout[2];  // the draw's VertexDesc
 		std::uint32_t padding[2];
-		Integrations::PhysicalSky::OrgHandles physSky;  // the same for every draw of a run
+		Integrations::PhysicalSky::LatchedHandles physSky;  // the same for every draw of a run
 		RainConstants rain;
 	};
 	static_assert(sizeof(DrawConstants) == 736, "ParticleOrgDraw's layout");

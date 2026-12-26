@@ -291,7 +291,7 @@ namespace DCLF::Features::Precipitation
 			ID3D11ShaderResourceView* underwaterMask = nullptr;
 			std::array<std::byte, Water::kStrictLightBytes> strictLights{};
 			Deferred::DirectionalShadowLightData directionalShadow{};
-			Integrations::PhysicalSky::OrgHandles physSky;
+			Integrations::PhysicalSky::LatchedHandles physSky;
 			RainConstants rain{};                    // but its index count
 			ID3D11BlendState* rainBlend = nullptr;  // Real Rain's, or null for the engine's
 			double behind = 0.0;                     // game seconds the drawn frame is behind the ticket
@@ -568,7 +568,7 @@ namespace DCLF::Features::Precipitation
 			a_why = Family::ReasonOf(result);
 			return result == Family::InputResult::Graph;
 		};
-		if (std::string why; !Integrations::PhysicalSky::ResolveOrgHandles(frame.physSky, run->owners, readPhysSky, why, false, true)) {
+		if (std::string why; !Integrations::PhysicalSky::ResolveLatchedHandles(frame.physSky, run->owners, readPhysSky, why, false, true)) {
 			NativeRefusals().Report("a run's Physical Sky resources", why);
 			PrecipitationDraws::Keep(std::move(run->owners));
 			return;

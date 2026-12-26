@@ -118,7 +118,7 @@ public:
 	*/
 	static const Block& PresentedBlock(const Block& a_block);
 
-	/** @brief Sets up the collision update on the render graph (ORGGrassCollision). */
+	/** @brief Sets up the collision update on the render graph (GrassCollisionPasses). */
 	virtual void SetupResources() override;
 
 	/** @brief Stages this frame's per-frame values and colliders for the EarlyPrepass anchor that runs right after, and publishes the values for DCLF's grass. */

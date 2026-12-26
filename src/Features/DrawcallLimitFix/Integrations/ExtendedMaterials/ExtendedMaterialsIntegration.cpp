@@ -10,7 +10,7 @@
 
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "Features/ExtendedMaterials.h"
-#include "Features/ExtendedMaterials/ORGTerrainVT.h"
+#include "Features/ExtendedMaterials/TerrainVTPasses.h"
 #include "Features/ExtendedMaterials/TerrainPages.h"
 #include "Features/TerrainBlending.h"
 #include "RenderGraph/AnchorPasses.h"
@@ -32,7 +32,7 @@ namespace DCLF::Integrations::ExtendedMaterials
 	{
 		using ViewSubmit = IndirectDraws::ViewSubmit;
 
-		constexpr std::uint32_t kFaces = ::ORGTerrainVT::kMaxBakes;
+		constexpr std::uint32_t kFaces = ::TerrainVTPasses::kMaxBakes;
 		constexpr std::uint32_t kTile = TerrainVT::kTileTexels;
 		// The depth range around the world's zero height: more than any worldspace's land.
 		constexpr float kHeightRange = 262144.0f;
@@ -123,12 +123,12 @@ namespace DCLF::Integrations::ExtendedMaterials
 			if (!state)
 				return;
 			const auto& feature = globals::features::extendedMaterials;
-			const auto* land = ::ORGTerrainVT::Get().LandTarget();
+			const auto* land = ::TerrainVTPasses::Get().LandTarget();
 			if (!feature.loaded || !land || !feature.TerrainVTActive()) {
 				draws.DropViewPipelines(gView);
 				return;
 			}
-			const ForwardTargets targets{ ::ORGTerrainVT::kLandFormat, DXGI_FORMAT_D32_FLOAT };
+			const ForwardTargets targets{ ::TerrainVTPasses::kLandFormat, DXGI_FORMAT_D32_FLOAT };
 			if (!(state->targets == targets)) {
 				draws.SetViewOwnedTarget(gView, ::RenderGraph::AnchorPasses::TextureOf(*land));
 				draws.SetViewTargets(gView, targets);
@@ -210,7 +210,7 @@ namespace DCLF::Integrations::ExtendedMaterials
 
 		void Lines(std::string& a_text)
 		{
-			if (!globals::features::extendedMaterials.loaded || !::ORGTerrainVT::Get().LandTarget())
+			if (!globals::features::extendedMaterials.loaded || !::TerrainVTPasses::Get().LandTarget())
 				return;
 			auto& state = State();
 			const auto& s = state.skipped;
@@ -227,11 +227,11 @@ namespace DCLF::Integrations::ExtendedMaterials
 		template <const std::string_view& Id>
 		std::string_view VirtualTextureId()
 		{
-			auto& port = ::ORGTerrainVT::Get();
+			auto& port = ::TerrainVTPasses::Get();
 			if (!port.LandTarget())
 				return {};
 			// Lighting is built with EM_TERRAIN_VT exactly while the texture is active.
-			if (Id == ::ORGTerrainVT::kPoolId && globals::features::extendedMaterials.TerrainVTActive())
+			if (Id == ::TerrainVTPasses::kPoolId && globals::features::extendedMaterials.TerrainVTActive())
 				port.NoteRead();
 			return Id;
 		}
@@ -255,7 +255,7 @@ namespace DCLF::Integrations::ExtendedMaterials
 		bool KeepsOutOfGround(const Api::LightingJoinView& a_view)
 		{
 			using Flag = RE::BSShaderProperty::EShaderPropertyFlag;
-			if (!::ORGTerrainVT::Get().LandTarget())
+			if (!::TerrainVTPasses::Get().LandTarget())
 				return false;
 			return (a_view.PropertyFlags() & static_cast<std::uint64_t>(Flag::kNoTransparencyMultiSample)) != 0 || a_view.Fact(movableFact);
 		}
@@ -268,12 +268,12 @@ namespace DCLF::Integrations::ExtendedMaterials
 			a_context.RegisterReportLines({ .name = "terrain bake", .point = Api::ReportPoint::AsyncWorkViews, .text = &Lines });
 
 			// LOD land's vertex stage takes the land's heights from the LOD terrain data, in the depth pass too.
-			RegisterTexture<::ORGTerrainVT::kPageTableId>(a_context, "terrain virtual texture page table", kPageTableRegister);
-			RegisterTexture<::ORGTerrainVT::kLodDataId>(a_context, "LOD terrain data", kLodDataRegister, true);
-			RegisterTexture<::ORGTerrainVT::kPoolId>(a_context, "terrain virtual texture pool", kPoolRegister);
-			RegisterTexture<::ORGTerrainVT::kAlbedoId>(a_context, "terrain virtual texture albedo", kAlbedoRegister);
-			RegisterTexture<::ORGTerrainVT::kHeightId>(a_context, "terrain virtual texture height", kHeightRegister);
-			RegisterTexture<::ORGTerrainVT::kLodConstantsId>(a_context, "LOD terrain constants", kLodConstantsRegister, true);
+			RegisterTexture<::TerrainVTPasses::kPageTableId>(a_context, "terrain virtual texture page table", kPageTableRegister);
+			RegisterTexture<::TerrainVTPasses::kLodDataId>(a_context, "LOD terrain data", kLodDataRegister, true);
+			RegisterTexture<::TerrainVTPasses::kPoolId>(a_context, "terrain virtual texture pool", kPoolRegister);
+			RegisterTexture<::TerrainVTPasses::kAlbedoId>(a_context, "terrain virtual texture albedo", kAlbedoRegister);
+			RegisterTexture<::TerrainVTPasses::kHeightId>(a_context, "terrain virtual texture height", kHeightRegister);
+			RegisterTexture<::TerrainVTPasses::kLodConstantsId>(a_context, "LOD terrain constants", kLodConstantsRegister, true);
 
 			movableFact = a_context.RegisterReferenceFact({ .name = "moves over the ground", .none = false, .sample = &MovesOverGround });
 			a_context.RegisterFeatureObjectBit({ .bit = kFeatureNoGroundBlend, .applies = &KeepsOutOfGround, .recordFlag = kRecordNoGroundBlend });

@@ -28,7 +28,7 @@
  * The pool, page table, LOD data and constants are persistent and published, so Drawcall Limit Fix's epochs read them by id.
  * Render thread. Any failure is fatal.
  */
-class ORGTerrainVT : public RenderGraph::Port<ORGTerrainVT>
+class TerrainVTPasses : public RenderGraph::Port<TerrainVTPasses>
 {
 public:
 	static constexpr std::string_view kName = "Extended Materials terrain virtual texture";
@@ -162,13 +162,13 @@ public:
 
 	static constexpr std::uint32_t kMaxBakes = 24;
 
-	~ORGTerrainVT();
+	~TerrainVTPasses();
 
 	struct Impl;
 
 private:
-	friend class RenderGraph::Port<ORGTerrainVT>;
-	ORGTerrainVT();
+	friend class RenderGraph::Port<TerrainVTPasses>;
+	TerrainVTPasses();
 
 	std::shared_ptr<Impl> impl;
 };

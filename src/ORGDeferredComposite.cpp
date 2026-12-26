@@ -8,8 +8,8 @@
 
 #include "Deferred.h"
 #include "Features/DynamicCubemaps.h"
-#include "Features/DynamicCubemaps/ORGDynamicCubemaps.h"
-#include "Features/IBL/ORGIBL.h"
+#include "Features/DynamicCubemaps/DynamicCubemapsPasses.h"
+#include "Features/IBL/IBLPasses.h"
 #include "Features/ScreenSpaceGI.h"
 #include "Features/ScreenSpaceGI/ORGScreenSpaceGI.h"
 #include "Features/Skylighting/ORGSkylighting.h"
@@ -67,15 +67,15 @@ namespace
 	};
 	// In the order Record gives them to the block. The cubemaps are the uncompressed ones.
 	constexpr std::array<SlotSource, 11> kSlotSources{ {
-		{ ORGDynamicCubemaps::kEnvId, true },
-		{ ORGDynamicCubemaps::kEnvReflectionsId, true },
+		{ DynamicCubemapsPasses::kEnvId, true },
+		{ DynamicCubemapsPasses::kEnvReflectionsId, true },
 		{ ORGSkylighting::kProbeArrayId, false },
 		{ ORGScreenSpaceGI::kAoId, false },
 		{ ORGScreenSpaceGI::kYId, false },
 		{ ORGScreenSpaceGI::kCoCgId, false },
 		{ ORGScreenSpaceGI::kSpecularId, false },
-		{ ORGIBL::kEnvId, false },
-		{ ORGIBL::kSkyId, false },
+		{ IBLPasses::kEnvId, false },
+		{ IBLPasses::kSkyId, false },
 		{ ORGSkylighting::kCoverageId, false },
 		{ ORGSkylighting::kZenithId, false },
 	} };

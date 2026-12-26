@@ -1,4 +1,4 @@
-#include "ORGExponentialHeightFog.h"
+#include "ExponentialHeightFogPasses.h"
 #include "Snapshot/CoreFrame.h"
 #include "Snapshot/EngineReads.h"
 #include "Snapshot/Publication.h"
@@ -9,7 +9,7 @@
 #include "RenderGraph/FrameClock.h"
 #include "Utils/Switches.h"
 
-std::uint32_t ORGExponentialHeightFog::Debug()
+std::uint32_t ExponentialHeightFogPasses::Debug()
 {
 	static const std::uint32_t s_mode = [] {
 		const auto mode = Switches::Number("CS_ORG_FOG_DEBUG", 0);
@@ -29,13 +29,13 @@ std::uint32_t ORGExponentialHeightFog::Debug()
 
 #include "Deferred.h"
 #include "Features/CloudShadows.h"
-#include "Features/CloudShadows/ORGCloudShadows.h"
+#include "Features/CloudShadows/CloudShadowsPasses.h"
 #include "Features/ExponentialHeightFog.h"
 #include "Features/IBL.h"
-#include "Features/IBL/ORGIBL.h"
+#include "Features/IBL/IBLPasses.h"
 #include "Features/LightLimitFix.h"
-#include "Features/LightLimitFix/ORGLightCulling.h"
-#include "Features/LightLimitFix/ORGLocalShadows.h"
+#include "Features/LightLimitFix/LightCulling.h"
+#include "Features/LightLimitFix/LocalShadowsPasses.h"
 #include "Features/PhysicalSky.h"
 #include "Features/PhysicalSky/ORGPhysicalSky.h"
 #include "Features/PhysicalSky/ORGVolumetricClouds.h"
@@ -90,7 +90,7 @@ namespace
 	constexpr std::int32_t kOrder = 300;
 
 	/** @brief Mode 9 clears the histories. It also turns off the scattering's history guard, so the symptom shows as it was. */
-	bool ClearsHistories() { return ORGExponentialHeightFog::Debug() == 9; }
+	bool ClearsHistories() { return ExponentialHeightFogPasses::Debug() == 9; }
 
 	using ShaderBindings::Handle;
 
@@ -672,10 +672,10 @@ namespace
 	FogSeen FirstObservation()
 	{
 		FogSeen first;
-		first.temporal = Util::GetTemporal() && ORGExponentialHeightFog::Debug() != 8;
+		first.temporal = Util::GetTemporal() && ExponentialHeightFogPasses::Debug() != 8;
 		first.inputs[kDepth] = { FrameAnchors::EngineTexture(FrameAnchors::Depth(RE::RENDER_TARGETS_DEPTHSTENCIL::kPOST_ZPREPASS_COPY)), {} };
 		if (!first.inputs[kDepth])
-			RenderGraph::Fatal(ORGExponentialHeightFog::kName, "the engine's depth cannot be imported for the first client");
+			RenderGraph::Fatal(ExponentialHeightFogPasses::kName, "the engine's depth cannot be imported for the first client");
 		return first;
 	}
 
@@ -741,7 +741,7 @@ namespace
 	}
 }
 
-struct ORGExponentialHeightFog::Impl
+struct ExponentialHeightFogPasses::Impl
 {
 	std::shared_ptr<const Fixed> fixed;
 	// Declared at Setup and kept. A new extent is a new version, a new shape a new client.
@@ -814,7 +814,7 @@ struct ORGExponentialHeightFog::Impl
 		const auto dependencies = DependsOn(Vars::DisplaySize(), quality.nearPixelSize, quality.nearSlices, quality.middlePixelSize, quality.middleSlices);
 		// Atmosphere and Fog sets up first (the feature list's order), so its switch can be read here.
 		if (ORGViewAtmosphere::Get().SharedVolumeDependencies().empty())
-			RenderGraph::Fatal(ORGExponentialHeightFog::kName, "Atmosphere and Fog's render graph path is not set up before the fog's");
+			RenderGraph::Fatal(ExponentialHeightFogPasses::kName, "Atmosphere and Fog's render graph path is not set up before the fog's");
 		auto existenceDependencies = DependsOn(fog.enabled, fog.volumetricFogEnabled, fog.volumetricFogExtinctionScale, fog.fogDensity, fog.fogDensity2);
 		for (const auto& dependency : ORGViewAtmosphere::Get().SharedVolumeDependencies())
 			existenceDependencies.push_back(dependency);
@@ -852,12 +852,12 @@ struct ORGExponentialHeightFog::Impl
 			v.vBuffer = volume(isFar, prefix + "VBufferA", DXGI_FORMAT_R16G16B16A16_FLOAT, own);
 			v.scattering = volume(isFar, prefix + "LightScattering", DXGI_FORMAT_R32G32B32A32_FLOAT, own);
 			v.scatteringHistory = volume(isFar, prefix + "LightScatteringHistory", DXGI_FORMAT_R32G32B32A32_FLOAT, history);
-			v.integrated = volume(isFar, std::string(isFar ? ORGExponentialHeightFog::kFarIntegratedId : ORGExponentialHeightFog::kNearIntegratedId),
+			v.integrated = volume(isFar, std::string(isFar ? ExponentialHeightFogPasses::kFarIntegratedId : ExponentialHeightFogPasses::kNearIntegratedId),
 				DXGI_FORMAT_R16G16B16A16_FLOAT, published);
 			v.conservativeDepth = depth(isFar, prefix + "ConservativeDepth", own);
 			v.conservativeDepthHistory = depth(isFar, prefix + "ConservativeDepthHistory", history);
 			if (!v.Complete())
-				RenderGraph::Fatal(ORGExponentialHeightFog::kName, fmt::format("the {} volume's textures could not be made", isFar ? "far" : "near"));
+				RenderGraph::Fatal(ExponentialHeightFogPasses::kName, fmt::format("the {} volume's textures could not be made", isFar ? "far" : "near"));
 		}
 		D3D11_BUFFER_DESC bufferDesc{};
 		bufferDesc.Usage = D3D11_USAGE_DEFAULT;
@@ -868,7 +868,7 @@ struct ORGExponentialHeightFog::Impl
 		made->directionalShadowLights = std::make_unique<GraphResources::StructuredBuffer>(bufferDesc, 1, "ExponentialHeightFog::DirectionalShadowLights",
 			GraphResources::Options{ .lifetime = GraphResources::Lifetime::Transient });
 		if (!*made->directionalShadowLights)
-			RenderGraph::Fatal(ORGExponentialHeightFog::kName, "the shadow light buffer could not be made");
+			RenderGraph::Fatal(ExponentialHeightFogPasses::kName, "the shadow light buffer could not be made");
 		// Published once, for the session. Readers follow the versions, so neither a resize nor turning the fog off publishes again.
 		PublishedResources::Publish(*made->nearVolume.integrated);
 		PublishedResources::Publish(*made->farVolume.integrated);
@@ -904,19 +904,19 @@ struct ORGExponentialHeightFog::Impl
 				// so the binding stays.
 				const auto& ibl = globals::features::ibl;
 				if (ibl.loaded && a_in.Get(ibl.settings.EnableIBL) != 0) {
-					shape.observed.inputs[kEnvIBL] = { nullptr, std::string(ORGIBL::kEnvId) };
-					shape.observed.inputs[kSkyIBL] = { nullptr, std::string(ORGIBL::kSkyId) };
+					shape.observed.inputs[kEnvIBL] = { nullptr, std::string(IBLPasses::kEnvId) };
+					shape.observed.inputs[kSkyIBL] = { nullptr, std::string(IBLPasses::kSkyId) };
 				}
 				if (globals::features::skylighting.loaded)
 					shape.observed.inputs[kProbes] = { nullptr, std::string(ORGSkylighting::kProbeArrayId) };
 				// Physical Sky's transmittance LUT and Light Limit Fix's culling lists are published at setup, for the session
-				// (ORGPhysicalSky::MakeTextures, ORGLightCulling). Whether a feature is loaded is fixed for the session too.
+				// (ORGPhysicalSky::MakeTextures, LightCulling). Whether a feature is loaded is fixed for the session too.
 				if (globals::features::physicalSky.loaded)
 					shape.observed.inputs[kPhysSkyTransmittance] = { nullptr, std::string(ORGPhysicalSky::kTransmittanceLutId) };
 				if (globals::features::lightLimitFix.loaded) {
-					shape.observed.inputs[kLights] = { nullptr, std::string(ORGLightCulling::kLightsId) };
-					shape.observed.inputs[kLightList] = { nullptr, std::string(ORGLightCulling::kLightIndexListId) };
-					shape.observed.inputs[kLightGrid] = { nullptr, std::string(ORGLightCulling::kLightGridId) };
+					shape.observed.inputs[kLights] = { nullptr, std::string(LightCulling::kLightsId) };
+					shape.observed.inputs[kLightList] = { nullptr, std::string(LightCulling::kLightIndexListId) };
+					shape.observed.inputs[kLightGrid] = { nullptr, std::string(LightCulling::kLightGridId) };
 				}
 				return shape;
 			},
@@ -1040,7 +1040,7 @@ struct ORGExponentialHeightFog::Impl
 		};
 		add("upload", FrameAnchors::PassKind::Copy, [shared] { return std::make_shared<UploadPass>(shared); });
 		const auto& observedShape = a_shape.observed;
-		if (observedShape.temporal && ORGExponentialHeightFog::Debug() == 9)
+		if (observedShape.temporal && ExponentialHeightFogPasses::Debug() == 9)
 			AddClears(passes, shared);
 		const auto addVolume = [&](bool a_far) {
 			const std::string volume = a_far ? "far." : "near.";
@@ -1082,10 +1082,10 @@ struct ORGExponentialHeightFog::Impl
 	}
 };
 
-ORGExponentialHeightFog::ORGExponentialHeightFog() = default;
-ORGExponentialHeightFog::~ORGExponentialHeightFog() = default;
+ExponentialHeightFogPasses::ExponentialHeightFogPasses() = default;
+ExponentialHeightFogPasses::~ExponentialHeightFogPasses() = default;
 
-void ORGExponentialHeightFog::Setup()
+void ExponentialHeightFogPasses::Setup()
 {
 	// Once a session. The volumes are published, so they are never torn down.
 	if (!BeginSetup())
@@ -1109,7 +1109,7 @@ void ORGExponentialHeightFog::Setup()
 	logger::info("[ORG] Exponential Height Fog: the volumetric fog runs on the render graph; its volumes and client follow the frame revisions");
 }
 
-bool ORGExponentialHeightFog::VolumesOn() const
+bool ExponentialHeightFogPasses::VolumesOn() const
 {
 	const auto& adopted = RenderGraph::Frame::Revision::Adopted();
 	const auto& f = globals::features::exponentialHeightFog.settings;
@@ -1119,7 +1119,7 @@ bool ORGExponentialHeightFog::VolumesOn() const
 	       !ORGViewAtmosphere::Get().SharedVolumeActive();
 }
 
-bool ORGExponentialHeightFog::Prepass()
+bool ExponentialHeightFogPasses::Prepass()
 {
 	if (!IsActive())
 		return false;
@@ -1172,8 +1172,8 @@ bool ORGExponentialHeightFog::Prepass()
 
 	auto& cloudShadows = globals::features::cloudShadows;
 	if (cloudShadows.loaded && !skyless) {
-		// Cloud Shadows publishes its occlusion cubemap at setup, for the session (ORGCloudShadows).
-		seen.inputs[kCloudShadows] = { nullptr, std::string(ORGCloudShadows::kOcclusionId) };
+		// Cloud Shadows publishes its occlusion cubemap at setup, for the session (CloudShadowsPasses).
+		seen.inputs[kCloudShadows] = { nullptr, std::string(CloudShadowsPasses::kOcclusionId) };
 		inputs.cloudShadows = true;
 	}
 
@@ -1196,8 +1196,8 @@ bool ORGExponentialHeightFog::Prepass()
 	if (lightLimitFix.loaded) {
 		inputs.localLights = true;
 		if (lightLimitFix.IsLocalShadowCacheActive() && lightLimitFix.LocalShadowsOnGraph()) {
-			seen.inputs[kLocalShadows] = { nullptr, std::string(ORGLocalShadows::kDataId) };
-			seen.inputs[kLocalShadowMaps] = { nullptr, std::string(ORGLocalShadows::kCacheId), true };
+			seen.inputs[kLocalShadows] = { nullptr, std::string(LocalShadowsPasses::kDataId) };
+			seen.inputs[kLocalShadowMaps] = { nullptr, std::string(LocalShadowsPasses::kCacheId), true };
 			inputs.localShadows = true;
 		}
 		if (auto* view = fog.BuildEngineLocalShadowData(data.engineShadows)) {
@@ -1260,13 +1260,13 @@ bool ORGExponentialHeightFog::Prepass()
 	return true;
 }
 
-bool ORGExponentialHeightFog::Readable() const
+bool ExponentialHeightFogPasses::Readable() const
 {
 	// VolumesOn as well: the adopted revision can turn them off before the next Prepass clears ranLastFrame.
 	return IsActive() && impl->state && impl->ranLastFrame && VolumesOn() && impl->IntegratedWritten();
 }
 
-std::optional<std::pair<std::uint32_t, std::uint32_t>> ORGExponentialHeightFog::Slices() const
+std::optional<std::pair<std::uint32_t, std::uint32_t>> ExponentialHeightFogPasses::Slices() const
 {
 	if (!Readable())
 		return std::nullopt;

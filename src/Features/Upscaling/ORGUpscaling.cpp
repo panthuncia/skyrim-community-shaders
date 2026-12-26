@@ -7,7 +7,7 @@
 #include "Snapshot/EngineReads.h"
 #include "Snapshot/Publication.h"
 
-#include "Features/HDRDisplay/ORGHDRDisplay.h"
+#include "Features/HDRDisplay/HDRDisplayPasses.h"
 #include "Features/Upscaling.h"
 #include "Globals.h"
 #include "RenderGraph/AnchorPasses.h"
@@ -610,7 +610,7 @@ namespace
 		const auto& framebuffer = CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer)->GetRuntimeData().renderTargets[RE::RENDER_TARGETS::kFRAMEBUFFER];
 		if (REX::W32::AsReal(framebuffer.texture) == a_texture)
 			return RenderGraph::Engine::UiTargets::Current().backBuffer;
-		if (auto slot = ORGHDRDisplay::Get().GraphOf(a_texture))
+		if (auto slot = HDRDisplayPasses::Get().GraphOf(a_texture))
 			return slot;
 		return FrameAnchors::ImportTexture("cs.d3d11.Upscaling::HudlessSource", { .texture = a_texture, .srv = a_view });
 	}
