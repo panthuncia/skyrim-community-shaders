@@ -70,8 +70,6 @@
 #include "TruePBR.h"
 #include "Utils/Game.h"
 #include "TextureStreaming/Census.h"
-// Last: DXVK's interop header includes vulkan.h only when no Vulkan header is in, so volk users come first.
-#include "DxvkExports.h"
 
 #include <array>
 #include <atomic>

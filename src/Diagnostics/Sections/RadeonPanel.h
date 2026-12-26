@@ -4,9 +4,8 @@
 // CommunityShaders/bin/RadeonDeveloperPanel) run beside the game as a child process. The driver connects to it when the game
 // creates its graphics device, so it starts at plugin load. Its mode comes from the "AMD GPU capture" setting, kept in
 // CommunityShaders/AmdGpuCapture.json and read at plugin load, so a change applies at the next launch:
-// - Profile: an RGP profile, taken once in the middle of a diagnostic capture's window. Profilers see pass names: DXVK forwards
-//   D3D11 annotations as debug labels (DXVK_DEBUG=capture unless DXVK_DEBUG is set), and native Vulkan turns on debug labels
-//   without the validation layer (CS_ORG_NATIVE_DEBUG_LABELS).
+// - Profile: an RGP profile, taken once in the middle of a diagnostic capture's window. Profilers see pass names: native
+//   Vulkan turns on debug labels without the validation layer (CS_ORG_NATIVE_DEBUG_LABELS).
 // - Memory trace: the RMV trace of the whole session, with snapshot markers at the window's start and end, written at the end.
 // - Crash dump: an RGD dump and its text and JSON summaries when the GPU crashes or hangs. The tool outlives the game here, so it
 //   can finish the dump; the next launch stops it.

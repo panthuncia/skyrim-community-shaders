@@ -12,7 +12,7 @@
 #include <utility>
 #include <vector>
 
-#include "Utils/DxcShaderStore.h"
+#include "Utils/ShaderReflection.h"
 
 #include <rhi.h>
 

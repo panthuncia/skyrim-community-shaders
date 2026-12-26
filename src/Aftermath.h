@@ -16,8 +16,7 @@ namespace Aftermath
 	 * @brief Arms GPU crash dump collection.
 	 *
 	 * Must run before any D3D or Vulkan device exists -- the SDK installs itself into the driver at
-	 * device creation, and enabling it afterwards silently collects nothing. In practice that means
-	 * before DxvkLoader::Load().
+	 * device creation, and enabling it afterwards silently collects nothing.
 	 *
 	 * @return Whether crash dump collection is armed.
 	 */

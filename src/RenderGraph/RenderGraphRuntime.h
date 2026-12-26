@@ -21,7 +21,6 @@ struct DxvkOrgInteropTrackedResource;
 struct DxvkOrgInteropRelocation;
 struct DxvkOrgInteropTextureWrap;
 struct DxvkOrgInteropDeviceInfo;
-struct DxvkExports;
 
 namespace org::services
 {

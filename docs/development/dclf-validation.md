@@ -158,7 +158,6 @@ switches file all set it. Those marked "lab" are compiled out of Release builds 
 | `CS_PASS_SAMPLE` | `GpuEventTimers.cpp`, lab | Set: a sampler thread profiles the main thread during `CS_PASS_SKIP` runs and logs each thread's share of wall time (`[PassSkip] thread ...`). |
 | `CS_GPU_EVENT_STATS` | `GpuEventTimers.cpp`, lab | `<event>\|<event>...`: D3D11 pipeline statistics for those engine events, logged every `CS_GPU_EVENT_TIMERS` frames (`[GpuStats]`). |
 | `CS_GPU_OP_PROBE` | `GpuEventTimers.cpp`, lab | Set: each D3D11 call is an event of its own, unless it sits inside a native batch. |
-| `CS_SHADER_DXC` | `Utils/DxcShaderStore.cpp` | A regex over `<path>:<target>` choosing the game shaders built with DXC; unset: the image-space blurs only; empty: none. |
 | `CS_FXC_REQUEST_DUMP` | `Utils/FxcShaderStore.cpp` | `<folder>`: one line per FXC request in `fxc-requests.jsonl`, with what is needed to repeat the build outside the game. |
 | `CS_RENDERDOC_DLL` | `Features/RenderDoc.cpp` | The RenderDoc DLL to load instead of the installed one. |
 | `CS_RENDERDOC_REF_ALL` | `Features/RenderDoc.cpp` | `0`: RenderDoc's "reference all resources" option off (on by default: DXVK resources outlive its frame tracking). |
@@ -497,11 +496,9 @@ and state); with the shadow site on it loses the device (dclf-architecture.md, "
 -   **Aftermath dumps** are armed whenever Community Shaders is built with `AFTERMATH=ON` (the default; it needs the Nsight
     Aftermath SDK). A GPU fault writes `gpu-crash-<stamp>.nv-gpudmp`, plus `gpu-crash-<stamp>-shader-<id>.nvdbg` shader debug
     info, into the SKSE log directory, and logs `[Aftermath] GPU crash dump written to ...`.
--   **Fault details need a diagnostic configuration.** With `DXVK_DEBUG=hang` DXVK records checkpoints and debug-utils labels
-    for its work and ORG's, and Community Shaders turns its crash markers on (`DxvkLoader.cpp`). It serialises command recording, so it is a diagnostic configuration, not a
-    default. Without it a dump has no fault details or markers. The fault address, resources and warp PCs also need
-    `DXVK_AFTERMATH_RESOURCE_TRACKING=1`, `DXVK_AFTERMATH_SHADER_DEBUG_INFO=1` and `DXVK_AFTERMATH_SHADER_ERROR_REPORTING=1`
-    (`extern/dxvk/src/dxvk/dxvk_adapter.cpp`).
+-   **Fault details need a diagnostic configuration.** `DXVK_DEBUG=hang` turns BasicRHI's crash markers on
+    (`src/RenderGraph/Native/NativeDevice.cpp`). It serialises command recording, so it is a diagnostic configuration, not a
+    default. Without it a dump has no fault details or markers.
 -   **Decoding.** NVIDIA Nsight Graphics opens a `.nv-gpudmp`: the device status, the page fault (address, access, client,
     resources), the active shaders and the last markers per context. Its search paths take the `.nvdbg` files written beside the dump and
     the SPIR-V modules, which map the faulting warps to HLSL lines with `CS_DCLF_SHADER_DEBUG` on (the default).
