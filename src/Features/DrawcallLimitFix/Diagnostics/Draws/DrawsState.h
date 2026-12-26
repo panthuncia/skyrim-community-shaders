@@ -75,7 +75,8 @@ namespace DCLF::Diagnostics
 		struct SetParityFrame
 		{
 			winrt::com_ptr<ID3D11Buffer> staging;
-			std::uint32_t frame = 0;
+			std::uint32_t frame = 0;   // the scene step, which the GPU's words carry
+			std::uint64_t render = 0;  // the render's ordinal: steps skip the numbers game halves take, so only this tells consecutive renders
 			std::uint32_t framesLeft = 0;
 			std::vector<std::uint8_t> depthState, colourState;  // MainBody::objectState of the two builds
 			// Per object. Bit 0 in the main set, bit 1 bound, bit 2 alpha tested, bit 3 kObjectMember disagrees with the set.
@@ -124,7 +125,7 @@ namespace DCLF::Diagnostics
 		// Gap detector per geometry. State 0 is not resident, 1 drawn, 2 in the set and GPU-culled.
 		struct GapHistory
 		{
-			std::uint32_t frame = 0, first = 0;
+			std::uint64_t render = 0, first = 0;  // SetParityFrame::render
 			std::uint8_t last = 0;
 			// The current culled run. drawnBy is 1 for outside the set, 2 for DCLF.
 			std::uint8_t run = 0, runClass = 0, runVerdict = 0, runInView = 0, drawnBy = 0, runDrawnBy = 0;
