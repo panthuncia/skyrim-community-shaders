@@ -5,8 +5,6 @@
 #include <source_location>
 #include <vector>
 
-#include <winrt/base.h>
-
 #include "Utils/Resolved.h"
 
 struct ID3D11ShaderResourceView;
@@ -41,8 +39,7 @@ namespace RenderGraph
 	private:
 		struct Entry
 		{
-			winrt::com_ptr<ID3D11ShaderResourceView> key;  // holds the view, so its address names it while kept
-			Kept kept;
+			Kept kept;  // holds the view, so its address names it while kept
 			std::uint32_t generation = 0;
 			std::uint64_t lastFrame = 0;
 		};

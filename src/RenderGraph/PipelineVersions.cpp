@@ -1,21 +1,5 @@
 #include "RenderGraph/PipelineVersions.h"
 
-#include <atomic>
-
-namespace RenderGraph::PipelineVersions
-{
-	namespace
-	{
-		// The adopted revision's ShaderGeneration, for any thread.
-		std::atomic<std::uint64_t> adoptedGeneration{ 0 };
-	}
-
-	std::uint64_t Adopted()
-	{
-		return adoptedGeneration.load(std::memory_order_acquire);
-	}
-}
-
 #include "RenderGraph/BuildManager.h"
 #include "RenderGraph/Frame/Revision.h"
 #include "RenderGraph/Frame/Variables.h"
@@ -26,7 +10,9 @@ namespace RenderGraph::PipelineVersions
 #include <ORGModuleServices/PipelinePins.h>
 #include <ORGModuleServices/PipelineRegistry.h>
 
+#include <atomic>
 #include <functional>
+#include <mutex>
 #include <utility>
 
 namespace RenderGraph::PipelineVersions
@@ -35,6 +21,9 @@ namespace RenderGraph::PipelineVersions
 	{
 		namespace Vars = Frame::Vars;
 		namespace Revision = Frame::Revision;
+
+		// The adopted revision's ShaderGeneration, for any thread.
+		std::atomic<std::uint64_t> adoptedGeneration{ 0 };
 
 		/** @brief Every graph build's pipeline pin. Its builds on the build lane count once staged or attached. */
 		org::services::PipelinePins& Pins()
@@ -76,6 +65,11 @@ namespace RenderGraph::PipelineVersions
 	std::shared_ptr<const org::services::PipelineVersion> VersionFor(const org::services::LivePipelineSlot& a_slot, const org::RecordingContext& a_recording)
 	{
 		return org::services::VersionFor(a_slot, a_recording);
+	}
+
+	std::uint64_t Adopted()
+	{
+		return adoptedGeneration.load(std::memory_order_acquire);
 	}
 
 	void Attach(org::GraphHost& a_host)

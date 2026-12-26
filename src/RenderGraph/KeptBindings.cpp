@@ -26,7 +26,7 @@ namespace RenderGraph
 			prunedFrame = frame;
 			std::erase_if(entries, [&](const Entry& a_entry) { return a_entry.generation != generation || a_entry.lastFrame + kIdleFrames < frame; });
 		}
-		const auto found = std::ranges::find_if(entries, [&](const Entry& a_entry) { return a_entry.key.get() == a_view; });
+		const auto found = std::ranges::find_if(entries, [&](const Entry& a_entry) { return a_entry.kept.view.get() == a_view; });
 		if (found != entries.end() && !UndeclaredAccess::On() && found->generation == generation && !::DCLF::GpuTextures::Superseded(found->kept.owner.get())) {
 			found->lastFrame = frame;
 			return Result::Ready(&found->kept);
@@ -40,8 +40,7 @@ namespace RenderGraph
 			                                                 Result::Never(outcome.why);
 		}
 		Entry* entry = found != entries.end() ? &*found : &entries.emplace_back();
-		if (!entry->key) {
-			entry->key.copy_from(a_view);
+		if (!entry->kept.view) {
 			// One reference for every frame that holds this view, released once the last of them retires.
 			a_view->AddRef();
 			entry->kept.view = std::shared_ptr<const void>(a_view, [](const void* a_held) {

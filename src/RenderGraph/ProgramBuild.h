@@ -11,8 +11,6 @@ namespace RenderGraph::ProgramBuild
 {
 	using Defines = org::services::ProgramDefines;
 
-	using org::services::program_build::ReadSource;
-
 	/**
 	 * @brief Any thread. a_own, marked to take the defines every program shares (State::GetCommonDefines) and the stage's. They join at each
 	 * build (RefreshDefines), because they can change while the program lives. The environment's commonDefines.
