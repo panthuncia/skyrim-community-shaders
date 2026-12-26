@@ -162,18 +162,6 @@ namespace DCLF::Features::Water::Trace
 			return name && *name ? name : "unnamed";
 		}
 
-		/** @brief a_text as a quoted CSV field. */
-		std::string Quoted(std::string_view a_text)
-		{
-			std::string out = "\"";
-			for (const char c : a_text) {
-				if (c == '"')
-					out += '"';
-				out += c;
-			}
-			return out + '"';
-		}
-
 		/** @brief The flow map and who set it, for summary.txt. Game thread. */
 		std::string FlowText()
 		{
@@ -244,6 +232,17 @@ namespace DCLF::Features::Water::Trace
 				return "looks still: its normal amplitudes are all zero";
 			return {};
 		}
+	}
+
+	std::string Quoted(std::string_view a_text)
+	{
+		std::string out = "\"";
+		for (const char c : a_text) {
+			if (c == '"')
+				out += '"';
+			out += c;
+		}
+		return out + '"';
 	}
 
 	void Begin()

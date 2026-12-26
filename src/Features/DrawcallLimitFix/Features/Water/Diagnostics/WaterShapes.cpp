@@ -5,6 +5,7 @@
 #include "Features/DrawcallLimitFix/Diagnostics/Draws/DrawsState.h"
 #include "Features/DrawcallLimitFix/Diagnostics/Draws/DrawsView.h"
 #include "Features/DrawcallLimitFix/Features/Lod/LodGateTrace.h"
+#include "Features/DrawcallLimitFix/Features/Water/Diagnostics/WaterTrace.h"
 #include "RenderGraph/HostCopy.h"
 #include "SceneRenderer/Api/CoordinatorComponents.h"
 #include "SceneRenderer/Gpu/FrameValues.h"
@@ -33,6 +34,8 @@ namespace DCLF::Features::Water::Shapes
 {
 	namespace
 	{
+		using Trace::Quoted;
+
 		constexpr std::size_t kMaxShapes = 1u << 16;
 		// Not-drawn shapes listed by name in shapes.txt, nearest first: of the distant water, and of the rest.
 		constexpr std::size_t kListedDistant = 30, kListedOther = 10;
@@ -275,17 +278,6 @@ namespace DCLF::Features::Water::Shapes
 				a_row.gpu = "undrawable";
 				return set("undrawable", "its draw input has no drawable key");
 			}
-		}
-
-		std::string Quoted(std::string_view a_text)
-		{
-			std::string out = "\"";
-			for (const char c : a_text) {
-				if (c == '"')
-					out += '"';
-				out += c;
-			}
-			return out + '"';
 		}
 
 		bool Distant(Placement a_placement) { return a_placement == Placement::Lod || a_placement == Placement::Tile; }
