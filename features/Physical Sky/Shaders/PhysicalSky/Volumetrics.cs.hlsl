@@ -1718,9 +1718,8 @@ float ShadowExtinction(float lowExtinction, NDFInfo ndf, float middleExtinction)
 	uint read_base = 0;
 	[unroll] for (uint offset = 1; offset < NTHREADS; offset <<= 1)
 	{
-		// Uniform across the group; vertical columns need only six scan steps.
-		if (offset >= ray_steps)
-			continue;
+		// Vertical columns need only six steps, but the barriers stay outside branches: native D3D12 on NVIDIA does not hold the group
+		// at a barrier under a branch. The extra steps add nothing, because the lanes they read are in other columns, thus other segments.
 		g_density[read_base + gtid] = accumulated_density;
 		GroupMemoryBarrierWithGroupSync();
 		if (is_valid && gtid >= offset) {

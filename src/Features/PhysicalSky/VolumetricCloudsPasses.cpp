@@ -691,7 +691,8 @@ void CloudFrameStager::StageMainView()
 		Impl::Put(frame, kBoundaryOffset, boundary);
 		frame.boundary = true;
 
-		const auto stormRect = storms.ScreenRect(c.bottomZ, lowW, lowH, { c.lowCloudTraceBottomAltitude, c.lowCloudTraceTopAltitude }, c.cloudCurvatureRadius);
+		const auto stormRect = c.stormCount ? storms.ScreenRect(c.bottomZ, lowW, lowH, { c.lowCloudTraceBottomAltitude, c.lowCloudTraceTopAltitude }, c.cloudCurvatureRadius) :
+		                                      Util::ScreenRect{};
 		const bool stormVisible = !stormRect.Empty();
 		Impl::Put(frame, kStormRectOffset, stormRect);
 		if (stormVisible)
@@ -778,15 +779,19 @@ void VolumetricCloudsPasses::Stage(PhysicalSky& a_feature, const Frame& a_frame)
 	seen.key = std::move(key);
 	state.observed.Observe(seen);
 	// Until the adopted revision holds a registration the clouds render nothing, and the targets keep their neutral clears.
-	if (!state.client.Adopted())
+	const auto adopted = state.client.Adopted();
+	if (!adopted)
 		return;
 
 	auto& frame = state.pending.emplace();
 	state.pendingFrame = RenderGraph::FrameClock::BeginFrame();
-	const auto& c = *a_frame.cloud;
+	auto c = *a_frame.cloud;
 	const bool mapMenu = globals::state->isMapMenuOpen;
 	const auto& storms = f.cloudStormManager;
-	const bool volcanic = storms.VolcanicOnly();
+	// The adopted registration can be older than the first storm. Its passes have no storm maps, so the storms wait for the next one.
+	if (const auto& maps = adopted->observed.inputs; !maps.stormHeight || !maps.stormModeling)
+		c.stormCount = 0;
+	const bool volcanic = c.stormCount > 0 && storms.VolcanicOnly();
 
 	CloudFrameStager stager{ state, frame, f, a_frame, c, mapMenu, storms, volcanic };
 
