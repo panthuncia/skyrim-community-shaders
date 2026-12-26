@@ -5,7 +5,6 @@
 #include "SceneRenderer/Observe/Policy.h"
 #include "SceneRenderer/Observe/PoseEvents.h"
 #include "SceneRenderer/Render/Direct/CullSimd.h"
-#include "Utils/Switches.h"
 
 #include <bit>
 
@@ -14,10 +13,9 @@ namespace SceneRenderer
 	const Blend::Kernels& Blend::Active()
 	{
 		static const Blend::Kernels& kernels = [] -> const Blend::Kernels& {
-			const bool scalar = ::Switches::Value("CS_SIMD_LEVEL") == "scalar";
 			const auto level = Direct::Simd::Supported();
-			logger::info("[DCLF] presentation blend: {} kernels", scalar ? "scalar" : org::cpu::NameOf(level));
-			return scalar ? Blend::kScalar : Blend::Of(level);
+			logger::info("[DCLF] presentation blend: {} kernels", org::cpu::NameOf(level));
+			return Blend::Of(level);
 		}();
 		return kernels;
 	}

@@ -14,13 +14,6 @@ set_source_files_properties(
         COMPILE_OPTIONS /arch:AVX
 )
 set_source_files_properties(
-    ${_cs_blend_kernels}/KernelsAvx2.cpp
-    PROPERTIES
-        SKIP_PRECOMPILE_HEADERS ON
-        SKIP_UNITY_BUILD_INCLUSION ON
-        COMPILE_OPTIONS /arch:AVX2
-)
-set_source_files_properties(
     ${_cs_blend_kernels}/KernelsAvx512.cpp
     PROPERTIES
         SKIP_PRECOMPILE_HEADERS ON

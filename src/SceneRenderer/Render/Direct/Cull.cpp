@@ -744,9 +744,9 @@ namespace SceneRenderer::Direct
 				const Level detected = org::cpu::Supported();
 				// A test can ask for less than the CPU has, never for more.
 				const auto asked = ::Switches::Value("CS_SIMD_LEVEL");
-				const Level most = asked == "scalar" || asked == "sse" ? Level::Sse : asked == "avx" ? Level::Avx :
-				                                                                  asked == "avx2"    ? Level::Avx2 :
-				                                                                                       Level::Avx512;
+				const Level most = asked == "sse" ? Level::Sse : asked == "avx" ? Level::Avx :
+				                                             asked == "avx2"    ? Level::Avx2 :
+				                                                                  Level::Avx512;
 				const Level used = std::min(detected, most);
 				logger::info("[DCLF] CPU pipeline: the cull's widest kernels: {} (the CPU has {})", NameOf(used), NameOf(detected));
 				return used;

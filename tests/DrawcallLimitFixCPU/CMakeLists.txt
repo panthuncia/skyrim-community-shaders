@@ -221,7 +221,6 @@ if(WIN32)
         ${_cs_blend_kernels}/Reference.cpp
         ${_cs_blend_kernels}/KernelsSse.cpp
         ${_cs_blend_kernels}/KernelsAvx.cpp
-        ${_cs_blend_kernels}/KernelsAvx2.cpp
         ${_cs_blend_kernels}/KernelsAvx512.cpp
     )
     target_compile_features(DclfBlendKernelTests PRIVATE cxx_std_20)
