@@ -169,11 +169,6 @@ namespace RenderGraph::Engine::Native
 		Stage("checks", "no other mod loaded DXVK");
 	}
 
-	std::filesystem::path RuntimeDirectory()
-	{
-		return DxvkLoader::GetRuntimeDir();
-	}
-
 	void NoteDeviceCreationCaller(const void* a_caller)
 	{
 		logger::info("[ORG native] device creation: CS's hook was called by {}", Tripwire::DescribeCode(a_caller));

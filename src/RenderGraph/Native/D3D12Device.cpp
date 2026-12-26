@@ -1,5 +1,6 @@
 #include "RenderGraph/Native/D3D12Device.h"
 
+#include "DxvkLoader.h"
 #include "RenderGraph/Backend.h"
 #include "RenderGraph/GraphSwitches.h"
 #include "RenderGraph/Native/Native.h"
@@ -50,7 +51,7 @@ namespace RenderGraph::Engine
 
 		std::filesystem::path ShippedSdkDirectory()
 		{
-			const auto runtime = Native::RuntimeDirectory();
+			const auto runtime = DxvkLoader::GetRuntimeDir();
 			return runtime.empty() ? std::filesystem::path("Data/SKSE/Plugins/CommunityShaders/D3D12") : runtime.parent_path() / "D3D12";
 		}
 

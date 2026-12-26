@@ -12,6 +12,7 @@
 #include <rhi_interop_vulkan.h>
 #include <rhi_memcheck.h>
 
+#include "DxvkLoader.h"
 #include "RenderGraph/Async/Lanes.h"
 #include "RenderGraph/DeviceFeatures.h"
 #include "RenderGraph/Fatal.h"
@@ -439,7 +440,7 @@ void RenderGraphRuntime::Activate(std::unique_ptr<Impl>& state)
 void RenderGraphRuntime::StartShaderCompiler()
 {
 	// Load DXC from CS's runtime DLLs, not by name. Another dxcompiler.dll without SPIR-V may already be loaded.
-	const std::filesystem::path compilerDirectory = RenderGraph::Engine::Native::RuntimeDirectory();
+	const std::filesystem::path compilerDirectory = DxvkLoader::GetRuntimeDir();
 	impl->shaderCompiler = std::make_unique<org::services::ShaderCompiler>(std::filesystem::path{}, compilerDirectory, Util::SharedShaderStore());
 	// Compiles are long CPU work: the background arena. DCLF points it at its build pump once it compiles stages.
 	impl->shaderCompiler->Configure([](org::services::ServiceTask a_task) {
