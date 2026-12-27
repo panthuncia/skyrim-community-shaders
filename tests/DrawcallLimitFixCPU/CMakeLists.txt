@@ -91,7 +91,7 @@ if(WIN32)
     target_include_directories(DclfSceneMirrorTests BEFORE PRIVATE Stubs)
     target_compile_definitions(DclfSceneMirrorTests PRIVATE NOMINMAX)
     target_link_libraries(DclfSceneMirrorTests PRIVATE fmt::fmt-header-only)
-    # The presentation blend's kernels, each instruction set the CPU has against the scalar reference. With "time" it times them too.
+    # The presentation blend's kernels, each instruction set the CPU has against the scalar reference.
     include(../../cmake/BlendKernels.cmake)
     include(../../extern/ORGModuleServices/cmake/SphereCull.cmake)
     dclf_test(DclfBlendKernelTests BlendKernelTests.cpp)

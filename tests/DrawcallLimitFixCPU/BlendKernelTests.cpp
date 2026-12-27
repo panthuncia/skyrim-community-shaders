@@ -5,13 +5,11 @@
 #include "SceneRenderer/Gpu/Blend/Tracks.h"
 
 #include <algorithm>
-#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <random>
-#include <string>
 #include <vector>
 
 using namespace SceneRenderer::Blend;
@@ -449,79 +447,9 @@ namespace
 			slerps += l > 1e-3f && lo > 1e-3f && std::abs(out[0] / lo - plain[0] / l) > 1e-3f;
 		}
 	}
-
-	/** @brief Nanoseconds a matrix, over blocks of 40 matrices as a skin has, in a working set that a frame's blocks take. */
-	void Time(const Kernels& a_kernels, const char* a_name)
-	{
-		constexpr std::uint32_t kMatrices = 40, kBlocks = 128;
-		std::vector<float> b;
-		const auto a = Matrices(kMatrices * kBlocks, b);
-		std::vector<float> pivots(kMatrices * 3, 12.0f), current(a.size()), previous(a.size());
-		const auto stride = GroupsOf(kMatrices);
-		std::vector<MatrixGroup> ga(stride * kBlocks), gb(ga.size());
-		std::uint64_t redo[1];
-		const auto best = [&](auto&& a_call) {
-			double least = 1e30;
-			for (int round = 0; round < 400; ++round) {
-				const auto begin = std::chrono::steady_clock::now();
-				a_call();
-				least = std::min(least, std::chrono::duration<double, std::nano>(std::chrono::steady_clock::now() - begin).count());
-			}
-			return least;
-		};
-		const double prepare = best([&] {
-			for (std::uint32_t k = 0; k < kBlocks; ++k)
-				a_kernels.prepare(a.data() + k * kMatrices * 12, kMatrices, pivots.data(), nullptr, ga.data() + k * stride);
-		});
-		for (std::uint32_t k = 0; k < kBlocks; ++k)
-			a_kernels.prepare(b.data() + k * kMatrices * 12, kMatrices, pivots.data(), nullptr, gb.data() + k * stride);
-		float alpha = 0.0f;
-		const double block = best([&] {
-			alpha = alpha > 0.9f ? 0.1f : alpha + 0.01f;
-			for (std::uint32_t k = 0; k < kBlocks; ++k)
-				a_kernels.block({ ga.data() + k * stride, gb.data() + k * stride, alpha, kMatrices, true, nullptr, nullptr, current.data() + k * kMatrices * 12,
-					previous.data() + k * kMatrices * 12, redo });
-		});
-		constexpr std::uint32_t kRows = 1024;
-		std::vector<float> ra(kRows * kRowFloats, 1.0f), rb(ra), out(ra);
-		for (std::uint32_t i = 0; i < kRows; ++i)
-			Pair(ra.data() + i * kRowFloats, rb.data() + i * kRowFloats);
-		const double rows = best([&] {
-			for (std::uint32_t at = 0; at < kRows; at += kGroup) {
-				RowBatch batch;
-				batch.count = kGroup;
-				for (std::uint32_t i = 0; i < kGroup; ++i) {
-					batch.a[i] = ra.data() + (at + i) * kRowFloats;
-					batch.b[i] = rb.data() + (at + i) * kRowFloats;
-					batch.out[i] = out.data() + (at + i) * kRowFloats;
-					batch.alpha[i] = alpha;
-				}
-				a_kernels.rows(batch);
-			}
-		});
-		constexpr std::uint32_t kEntries = 2048;
-		std::vector<float> ta(kEntries * 4, 0.1f), tb(kEntries * 4, 0.2f), tv(kEntries * 4);
-		std::vector<std::uint32_t> wraps(kEntries * 4, ~0u);
-		std::vector<std::uint64_t> changed(kEntries / 64);
-		const double transforms = best([&] {
-			alpha = alpha > 0.9f ? 0.1f : alpha + 0.01f;
-			a_kernels.transforms({ ta.data(), tb.data(), wraps.data(), alpha, 0.25f, kEntries, tv.data(), changed.data() });
-		});
-		// Baseline SSE code right after a kernel: the cost of a missing vzeroupper would show here.
-		volatile float sink = 0.0f;
-		const double after = best([&] {
-			a_kernels.jumps(ga.data(), gb.data(), 16, kJump);
-			float sum = 0.0f;
-			for (int k = 0; k < 4096; ++k)
-				sum = sum * 0.5f + a[std::size_t(k)];
-			sink = sum;
-		});
-		std::printf("%-8s ns each: prepare a matrix %.2f, blend a matrix %.2f, blend a row %.2f, blend a transform %.2f; 4096 SSE steps after a kernel %.0f\n", a_name,
-			prepare / (kMatrices * kBlocks), block / (kMatrices * kBlocks), rows / kRows, transforms / kEntries, after);
-	}
 }
 
-int main(int a_count, char** a_args)
+int main()
 {
 	const auto supported = org::cpu::Supported();
 	std::vector<Level> levels;
@@ -550,11 +478,6 @@ int main(int a_count, char** a_args)
 				CheckTransforms(kernels, count);
 		std::printf("%s: exact, %llu matrices, %.2f%% left to the slerp\n", org::cpu::NameOf(level), static_cast<unsigned long long>(matricesChecked),
 			100.0 * static_cast<double>(matricesRedone) / static_cast<double>(matricesChecked));
-	}
-	if (a_count > 1 && std::string(a_args[1]) == "time") {
-		Time(kScalar, "scalar");
-		for (const Level level : levels)
-			Time(Of(level), org::cpu::NameOf(level));
 	}
 	std::puts("ok");
 }
