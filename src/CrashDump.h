@@ -6,7 +6,8 @@
 // A crash: an unhandled exception filter, chained to the one installed before it, writes CommunityShaders.dmp beside the game for
 // the session's first exception that no handler took, the one that ends the process. A vectored handler also logs the first
 // faults (access violations and the like) at first chance, with module and offset: a handler of the code that raised them may still
-// catch them, so most only log. One in ntdll, Engine Fixes or a plugin's DXVK is dumped at once, and a later crash is dumped over it.
+// catch them, so most only log. One in this DLL is logged with its callers. One in ntdll, Engine Fixes or a plugin's DXVK is dumped at
+// once, and a later crash is dumped over it.
 // abort (std::terminate, a pure virtual call) is reported the same way. The helper keeps serving requests
 // after a crash dump (a hang report that follows is still written).
 //
