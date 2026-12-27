@@ -28,7 +28,7 @@ namespace RenderGraph
 			                                                                        std::string();
 			if (!advice.empty())
 				text += fmt::format("\n\n{}\n{}", T("ui.fatal.try", "What you can try:"), advice);
-			text += "\n\n" + I18n::GetSingleton()->Format("ui.fatal.report", { { "log", Util::PathHelpers::GetLogPath().string() }, { "details", std::string(a_details) } },
+			text += "\n\n" + I18n::GetSingleton()->Format("ui.fatal.report", { { "log", Util::PathHelpers::ToUtf8(Util::PathHelpers::GetLogPath()) }, { "details", std::string(a_details) } },
 								 "If you report this, please attach the log file:\n{log}\n\nTechnical details:\n{details}");
 			return text;
 		}
@@ -37,7 +37,7 @@ namespace RenderGraph
 	std::string GeneralFatalAdvice()
 	{
 		// Says nothing of the running mode: this also serves errors found while the mode is being chosen.
-		return I18n::GetSingleton()->Format("ui.fatal.advice", { { "ini", Util::PathHelpers::GetFeatureIniPath("GraphicsAPI").string() } },
+		return I18n::GetSingleton()->Format("ui.fatal.advice", { { "ini", Util::PathHelpers::ToUtf8(Util::PathHelpers::GetFeatureIniPath("GraphicsAPI")) } },
 			"Start the game again. If it keeps happening, choose another graphics API in the Community Shaders menu (Graphics API), or with "
 			"these lines in {ini}:\n\n[Override]\nMode = d3d12\n\nIf it already uses d3d12, try vulkan.");
 	}
