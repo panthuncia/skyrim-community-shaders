@@ -662,6 +662,17 @@ namespace RenderGraph::Engine::Native
 			*a_out = first.detach();
 			return S_OK;
 		}
+
+		HRESULT SwapChainGetFactory(REFIID a_riid, void** a_out)
+		{
+			if (!a_out)
+				return E_POINTER;
+			*a_out = nullptr;
+			return g_device->adapter ? g_device->adapter->GetParent(a_riid, a_out) : DXGI_ERROR_NOT_FOUND;
+		}
+
+		// Wraps as DXGI's does.
+		UINT SwapChainLastPresentCount() { return static_cast<UINT>(g_device->queuedPresents.load(std::memory_order_relaxed)); }
 	}
 
 	std::shared_ptr<org::VersionedTexture> BackBufferSlot()

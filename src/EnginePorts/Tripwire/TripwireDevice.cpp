@@ -928,6 +928,47 @@ namespace RenderGraph::Engine::Tripwire
 		return E_FAIL;
 	}
 
+	HRESULT STDMETHODCALLTYPE SwapChainHandle::GetParent(REFIID a_riid, void** a_out)
+	{
+		TW_SWAP_CHAIN_SITE(GetParent);
+		// An overlay takes the factory from here, for its own window's swap chain or to look at the adapters.
+		if (twNative && twNative->getFactory)
+			return twNative->getFactory(a_riid, a_out);
+		core.Record(twSlot, "GetParent", twCaller, false, {});
+		Detail::Zero(a_out);
+		return E_FAIL;
+	}
+
+	HRESULT STDMETHODCALLTYPE SwapChainHandle::GetLastPresentCount(UINT* a_out)
+	{
+		TW_SWAP_CHAIN_SITE(GetLastPresentCount);
+		if (twNative && twNative->lastPresentCount) {
+			if (!a_out)
+				return E_POINTER;
+			*a_out = twNative->lastPresentCount();
+			return S_OK;
+		}
+		core.Record(twSlot, "GetLastPresentCount", twCaller, false, {});
+		Detail::Zero(a_out);
+		return E_FAIL;
+	}
+
+	HRESULT STDMETHODCALLTYPE SwapChainHandle::GetFrameStatistics(DXGI_FRAME_STATISTICS* a_out)
+	{
+		TW_SWAP_CHAIN_SITE(GetFrameStatistics);
+		// On Vulkan nothing counts the display's refreshes this way. On D3D12 only the real swap chain does, and it can't be asked while a
+		// present runs, which may take a whole frame. So this answers as DXGI does for a window that isn't presented by flips, which a
+		// caller has to expect. DISJOINT would tell it to try again.
+		if (twNative) {
+			Detail::Zero(a_out);
+			PluginGaps::Note(twCaller, "IDXGISwapChain", "GetFrameStatistics", "the refresh counts are not known, so it fails as for a window without flips");
+			return DXGI_ERROR_INVALID_CALL;
+		}
+		core.Record(twSlot, "GetFrameStatistics", twCaller, false, {});
+		Detail::Zero(a_out);
+		return E_FAIL;
+	}
+
 #undef TW_SWAP_CHAIN_SITE
 
 	HRESULT STDMETHODCALLTYPE DeviceHandle::CheckFeatureSupport(D3D11_FEATURE a_feature, void* a_data, UINT a_size)
