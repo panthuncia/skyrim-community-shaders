@@ -365,8 +365,8 @@ namespace SceneRenderer
 		/** @brief The LOD roots (Api::ViewRootBit) the view's faces can draw now. */
 		std::uint32_t ViewLodRootsOwned(Api::ViewSetId a_view);
 		/**
-		 * @brief The LOD roots (Api::ViewRootBit) the view's faces cannot draw only because of their family's pipelines: those still to
-		 * come, and those that cannot be built.
+		 * @brief The LOD roots (Api::ViewRootBit) the view's faces cannot draw only because of their family's pipelines or tables:
+		 * those still to come or to grow, and those that cannot be built.
 		 */
 		struct LodRootGaps
 		{

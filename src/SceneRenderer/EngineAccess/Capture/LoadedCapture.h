@@ -15,7 +15,7 @@ namespace SceneRenderer::LoadedCapture
 	 * @brief A loader thread finishes a reference's 3D some time before the main thread attaches it. The capture an attach needs is taken
 	 * then, and waits in a table by its root. Every write hook marks what it wrote. At the attach, after it took its number:
 	 * - the root's own record is read again, since the engine writes it without a hook;
-	 * - a write below the root on a node, a geometry or a skin, or another list of the root's children, refuses the capture;
+	 * - a write below the root on a node, a geometry, a skin or a mesh (a plugin's release of it), or another list of the root's children, refuses the capture;
 	 * - a write on a property, an alpha property or a material costs only those records, which are read again.
 	 * Nothing depends on the table: an attach that finds no entry captures the subtree itself.
 	 */

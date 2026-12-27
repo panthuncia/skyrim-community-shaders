@@ -365,6 +365,8 @@ namespace SceneRenderer::SceneCapture
 		// With kChildren, the child an attach put into childSlot of the node's list. Null when the record carries the whole list.
 		const void* child = nullptr;
 		std::uint32_t childSlot = 0;
+		// A mesh another plugin released, a key. The update then has no fields and no record (MeshReleaseWatch).
+		const void* releasedMesh = nullptr;
 	};
 
 	/**

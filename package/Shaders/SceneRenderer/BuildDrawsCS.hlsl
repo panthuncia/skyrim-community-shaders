@@ -521,6 +521,8 @@ bool NoNearPlane() { return (CullFlags & 0x200) != 0; }
 bool NoCasters() { return (CullFlags & 0x800) != 0; }
 // A sun view: an input whose entry is outside the full-frustum processes is not a caster (kCullSunEntry).
 bool SunEntry() { return (CullFlags & 0x1000) != 0; }
+// The world map hides the world: 1 where an input's kObjectMapHidden bit drops it in this view (kCullMapHides, bit 24).
+uint MapHides() { return (CullFlags >> 24) & 1; }
 // Skylighting's occlusion map draws nothing with a bound radius of 32 or less.
 bool MinRadius() { return (CullFlags & 0x2000) != 0; }
 // The occlusion map tests fade roots as OnVisible without cameraRelatedUpdates.
@@ -536,6 +538,7 @@ static const uint kObjectCrossfadeCopy = 1u << 30;
 uint KeyWord() { return (CullFlags >> 16) & 3; }
 
 // Object flags from Records.h. The object word also marks a draw that misses every cascade, for the pixel stage.
+static const uint kObjectMapHiddenShift = 23;  // kObjectMapHidden
 static const uint kObjectSunTest = 1u << 26;
 static const uint kObjectSunMiss = 1u << 31;
 // The object word's local shadow lights, and a landscape flag.
@@ -1271,6 +1274,9 @@ bool InputKept(DrawInputWords a_words, uint a_keyWord, uint a_drawKey, uint a_ph
 		return false;
 	// A focus-only caster, a hidden actor part, is the focus views' alone.
 	if (FocusRoot == 0 && (input.w & kObjectFocusOnly) == kObjectFocusOnly)
+		return false;
+	// An object of the world while the world map hides it.
+	if (((input.w >> kObjectMapHiddenShift) & MapHides()) != 0)
 		return false;
 	const uint objectIndex = a_words.words[2].x;
 	// A row its ticket hides (LightingConstants.h's kHiddenBoundRadius): every view leaves it out.

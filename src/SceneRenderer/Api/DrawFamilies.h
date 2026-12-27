@@ -127,6 +127,8 @@ namespace SceneRenderer::Api
 			std::uint32_t rowBytes = 0, headerBytes = 0, unitWords = 0, cullGroup = 0;
 			ViewRoot root = ViewRoot::Count;
 			void (*face)(DrawFamilyFaceWrite& a_face) = nullptr;
+			// Optional: the family's tables are too small for its content and a larger set is on its way, so its faces draw nothing yet.
+			bool (*growing)(const Draws::SceneBuffers& a_scene) = nullptr;
 		} faces;
 		DrawFamilyProgram program;
 	};

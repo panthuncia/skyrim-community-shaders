@@ -830,6 +830,8 @@ namespace SceneRenderer::Direct
 		DCLF_ZONE("CS.DCLF.Cpu.CullLanes");
 		const auto test = [&](std::uint32_t i) {
 			const Lane lane = LaneOf(a_batch, spheres, i);
+			if ((lane.flags & kLaneMapHidden) && (a_view.cullFlags & Draws::kCullMapHides))
+				return;
 			// A focus view only draws its target's members.
 			if (a_view.focusRoot != 0 && lane.root != a_view.focusRoot - 1)
 				return;

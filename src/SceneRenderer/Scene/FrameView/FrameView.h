@@ -207,6 +207,12 @@ namespace SceneRenderer::Scene
 		bool HasInstalled() const { return RenderSide() ? renderFrame->publication != nullptr : installed != nullptr; }
 		const ScenePublication* InstalledPublication() const { return RenderSide() ? renderFrame->publication.get() : installed.get(); }
 		/**
+		 * @brief Render thread. The world map hides the world this frame: every view skips the objects marked kObjectMapHidden. When the
+		 * map opens, that waits for a scene that was judged with the map open, since that one has the map's LOD. When it closes, the world
+		 * shows at once.
+		 */
+		bool MapHidesWorld() const;
+		/**
 		 * @brief True before DCLF's first covered frame, and after an adoption stopped it (StopDrawing) until its next covered frame.
 		 * Its epochs draw nothing then. While DCLF draws the claims stay: the adopted snapshot stays
 		 * in use until a Begin adopts a newer current one. The render side reads its adopted frame's value; a stop it asked after

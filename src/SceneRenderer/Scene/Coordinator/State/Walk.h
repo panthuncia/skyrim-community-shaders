@@ -85,6 +85,7 @@ namespace SceneRenderer::Scene
 			bool entryTaken = false;  // a taken entry class's: its snapshot is the merge's (ComponentsResolve)
 			std::uint16_t drawnRanges = 0;
 			bool lodChain = false;
+			bool mapHidden = false;          // under a node the world map hides (kObjectMapHidden)
 			bool skinCandidate = false;      // in this walk's skinnedObjects
 			std::uint32_t boneRows = 0;      // 0 without a palette, or with one that does not fit
 			std::uint32_t particleRows = 0;  // a particle member's block of the frame's palettes (its palette rows class's rule)

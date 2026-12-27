@@ -182,28 +182,16 @@ namespace DCLF::Features::Fades
 				return;
 			// If the epoch did not run for the armed run, FadeStateCS did not report either, so the next run reports those changes.
 			const auto commit = writeBack.list->CommitList(org::host::CurrentRun(*host), [&](const org::RunReadback::ListRead& a_read) {
-				if (a_read.region >= writeBack.armed.size() || !std::exchange(writeBack.armed[a_read.region].armed, false) || !a_read.words)
-					return;
-				if (const std::uint32_t events = std::min(a_read.count, a_read.capacity)) {
-					auto* batch = new FadeWriteBack::Batch();
-					batch->frame = writeBack.armed[a_read.region].frame;
-					const auto* list = reinterpret_cast<const FadeEvent*>(a_read.words + kFadeEventHeaderWords);
-					batch->events.assign(list, list + events);
-					writeBack.Push(batch);
-					writeBack.harvestedWithEvents.fetch_add(1, std::memory_order_relaxed);
-					writeBack.events.fetch_add(events, std::memory_order_relaxed);
-				}
-				writeBack.harvested.fetch_add(1, std::memory_order_relaxed);
+				if (const auto frame = writeBack.armed.Take(a_read.region))
+					writeBack.Harvest(*frame, a_read);
 			});
 			const std::uint32_t frameSlot = commit.region;
-			if (frameSlot >= writeBack.armed.size())
+			if (frameSlot >= writeBack.armed.Size())
 				return;
 			// Header with a zero count and the run's stamp, which the read matches.
 			const std::uint32_t header[kFadeEventHeaderWords]{ 0u, commit.stamp, 0u, 0u };
 			a_uploads(a_scene.fadeEvents, header, sizeof(header), 0);
-			auto& armed = writeBack.armed[frameSlot];
-			armed.armed = true;
-			armed.frame = Scene::FrameView::Get().SceneStep();
+			writeBack.armed.Arm(frameSlot, Scene::FrameView::Get().SceneStep());
 		}
 
 		void CommitFadeRoots(const Api::CommitContext& a_commit)

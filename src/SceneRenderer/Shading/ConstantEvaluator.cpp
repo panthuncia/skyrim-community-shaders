@@ -1,6 +1,7 @@
 // ConstantEvaluator.h's layouts, and SetupTechnique's port: SampleTechniqueInputs at the frame's start, and the pure EvaluateTechnique.
 
 #include "SceneRenderer/Shading/ConstantEvaluator.h"
+#include "SceneRenderer/EngineAccess/Capture/MapScene.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "Snapshot/EngineReads.h"
 
@@ -62,9 +63,8 @@ namespace SceneRenderer
 		TechniqueInputs in;
 		// The loaded grid's centre and half extents (0x142033094, written by FUN_141480ab0), less 15 units in z and w (0x141ad28d0).
 		// SetupTechnique also subtracts posAdjust from the centre. DCLF's vertex shader subtracts its own eye, so this only changes with the grid.
-		static const REL::Relocation<const float*> highDetailRange{ REL::Offset(Engine::Address::kHighDetailRange) };
 		static const REL::Relocation<const float*> margin{ REL::Offset(Engine::Address::kHighDetailMargin) };
-		const float* range = highDetailRange.get();
+		const auto range = MapScene::HighDetailRange();
 		in.highDetailRange = { range[0], range[1], range[2] - *margin.get(), range[3] - *margin.get() };
 		// The shadow mask in t14: its view, its filter, point unless iShadowMaskQuarter is 4, and its inverse size.
 		if (auto* renderer = CS_ENGINE_READ(Renderer, CapturePoint, globals::game::renderer)) {
@@ -147,7 +147,10 @@ namespace SceneRenderer
 				// Bilinear diffuse and normal, and HighDetailRange with its centre absolute.
 				constexpr auto kBilinear = static_cast<std::uint32_t>(RE::BSGraphics::TextureFilterMode::kBilinear);
 				a_out.filterModes[0] = a_out.filterModes[1] = kBilinear;
-				std::memcpy(&a_out.vs.floats[LightingVSLayout().offset[kVSHighDetailRange]], a_inputs.highDetailRange.data(), sizeof(a_inputs.highDetailRange));
+				// The world map has no loaded land to make room for.
+				constexpr std::uint32_t kWorldMap = 1u << 18;
+				const auto range = (a_passDescriptor & kWorldMap) ? std::array<float, 4>{} : a_inputs.highDetailRange;
+				std::memcpy(&a_out.vs.floats[LightingVSLayout().offset[kVSHighDetailRange]], range.data(), sizeof(range));
 				break;
 			}
 		default:

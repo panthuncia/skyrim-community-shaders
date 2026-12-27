@@ -70,7 +70,7 @@ namespace DCLF::Features::Sky::SkyDraws
 		{
 			SharedConstants::Handles shared;
 			ShaderBindings::Latch draw;
-			ShaderBindings::Latch bones;  // never read: the sky's effects are not skinned
+			ShaderBindings::Latch bones;  // read by a skinned effect's program only
 			ShaderBindings::Latch frame;
 		};
 		static_assert(sizeof(EffectBlock) == 40, "Effect.hlsl's push block is 40 bytes");
@@ -270,7 +270,8 @@ namespace DCLF::Features::Sky::SkyDraws
 					const bool effect = !latched.effect.empty();
 					if (effect) {
 						effectBlock.draw = ShaderBindings::LatchOf(*storage.latch, latchRun, latched.effectOffset);
-						effectBlock.bones = effectBlock.draw;
+						// An unskinned effect has no bone rows, and its program does not read them.
+						effectBlock.bones = latched.effect.size() > kEffectBonesAt ? ShaderBindings::LatchOf(*storage.latch, latchRun, latched.effectOffset + kEffectBonesAt) : effectBlock.draw;
 						effectBlock.frame = ShaderBindings::LatchOf(*storage.latch, latchRun, latched.effectOffset + kEffectFrameAt);
 					}
 					const bool clears = std::exchange(clearFirst, false);

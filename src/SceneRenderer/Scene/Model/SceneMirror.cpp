@@ -174,6 +174,7 @@ namespace SceneRenderer
 			if (g.alpha)
 				++alphas[g.alpha].uses;
 			auto [it, inserted] = geometries.try_emplace(g.key);
+			const void* meshBefore = it->second.rendererData;
 			if (!inserted) {
 				NoteChange(g.key, 1, it->second.Differ(g));
 				Use(it->second.property, it->second.layerProperty, it->second.alpha, -1);
@@ -185,6 +186,7 @@ namespace SceneRenderer
 			else
 				it->second = g;
 			it->second.sequence = a_records.sequence;
+			meshHolders.Move(g.key, meshBefore, it->second.rendererData);
 			if (g.skin) {
 				LinkSkin(g.skin, g.key);
 				ShareSkinPartition(g.key, sequence);
@@ -317,6 +319,7 @@ namespace SceneRenderer
 				Use(it->second.property, it->second.layerProperty, it->second.alpha, -1);
 				if (it->second.skin)
 					UnlinkSkin(it->second.skin, geometry);
+				meshHolders.Move(geometry, it->second.rendererData, nullptr);
 				geometries.erase(it);
 			}
 			if (nodes.erase(geometry))
@@ -416,6 +419,7 @@ namespace SceneRenderer
 		++batch;
 		// The floor of the batch before, all of which has been applied.
 		const std::uint64_t settled = std::exchange(floor, a_floor);
+		meshHolders.Settle(settled);
 		std::erase_if(left, [settled](const auto& a_left) { return a_left.second < settled; });
 		if (left.empty())
 			leftNewest = 0;
@@ -429,6 +433,16 @@ namespace SceneRenderer
 		}
 		if (recent.empty())
 			recentNewest = 0;
+	}
+
+	void SceneMirror::MeshReleased(const void* a_mesh, std::uint64_t a_sequence)
+	{
+		if (!meshHolders.On())
+			meshHolders.Start([this](auto&& a_add) {
+				for (const auto& [key, record] : geometries)
+					a_add(key, record.rendererData);
+			});
+		meshHolders.Release(a_mesh, a_sequence);
 	}
 
 	void SceneMirror::Remember(std::uintptr_t a_key, SceneCapture::Update&& a_update)
@@ -600,6 +614,7 @@ namespace SceneRenderer
 					// RaceMenu stores a cloned skin instance straight into an overlay, so a skin update moves the lookup.
 					const auto before = geometries.find(key);
 					const void* skinBefore = before != geometries.end() ? before->second.skin : nullptr;
+					const void* meshBefore = before != geometries.end() ? before->second.rendererData : nullptr;
 					assign(geometries, [](auto& a_value) -> GeometryRecord& { return a_value; });
 					if (const auto after = geometries.find(key); after != geometries.end() && !a_update.leaf && after->second.skin != skinBefore) {
 						if (skinBefore)
@@ -607,6 +622,8 @@ namespace SceneRenderer
 						if (after->second.skin)
 							LinkSkin(after->second.skin, key);
 					}
+					if (const auto after = geometries.find(key); after != geometries.end())
+						meshHolders.Move(key, meshBefore, after->second.rendererData);
 					if (held && !a_update.leaf && (a_update.fields & GeometryRecord::kSkin))
 						ShareSkinPartition(key, a_update.sequence);
 				} else if constexpr (std::is_same_v<T, PropertyRecord>) {

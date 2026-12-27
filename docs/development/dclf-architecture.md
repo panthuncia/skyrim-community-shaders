@@ -136,7 +136,7 @@ written while the load is up.
   texture, the claims no longer change, and no draw family or view is missing something. It also ends if nothing progresses for a while, and logs what still waits.
 - **Engine work it runs itself.** References that stand in two rooms are committed by the engine in a game update, which the open menu stops. The hold
   runs that commit, or walls would appear only after it.
-- **Without a loading menu**, and when the map opens or closes, it holds the presents instead: the last frame stays on screen.
+- **Without a loading menu**, and when the map opens, it holds the presents instead: the last frame stays on screen.
 
 ## Threads
 
@@ -215,6 +215,8 @@ writes that are common and not reported are handled here:
 
 - **RaceMenu's body morphs** store a copied skin partition into the skin instance. `SkinPartitionWatch` notes each partition being copied, and compares the skins that hold
   its source until one has the copy.
+- **XPMF's mesh swaps** store a new TriShape into a geometry and release the old one through the game. `MeshReleaseWatch` takes the release as the event:
+  the shapes whose records name that mesh are compared on the main thread, and captured again when they have another one.
 - **Buffers that a plugin maps and rewrites** draw from a copy that follows each write (`EnginePorts/Buffers/PluginGeometry.h`).
 - **Hidden bits** that plugins store themselves are found by the hidden sweep.
 
@@ -233,8 +235,12 @@ between job threads.
 
 - **Hides that belong to a render are not scene changes.** The engine hides the player around the reflection's faces, for example. These bits are captured with the
   frame (`FrameGlobals::cullHidden`).
+- **The world map hides the world by a value.** While its scene is up, the engine hides the category nodes of every loaded cell. The objects stay in the set, marked
+  `kObjectMapHidden`, and `FrameGlobals::mapHidesWorld` (`SceneRenderer/EngineAccess/Capture/MapScene.h`) makes every view, the fades and the ray scene skip them. So
+  nothing joins again when the map closes, and the world shows in that frame. When the map opens, the views wait for the first publication that was judged with the map open
+  (`FrameView::MapHidesWorld`).
 - **Plugins' own stores.** CommonLib's `SetAppCulled` is compiled into the plugin that calls it, so no stub sees it. The hidden sweep (`SceneRenderer/EngineAccess/Capture/HiddenSweep.h`)
-  reads up to 256 child slots of the live scene in every update and compares them with the mirror. A bit that differs becomes an ordinary hidden event.
+  reads up to 256 child slots of the live scene in every update (4096 while many of the bits are wrong) and compares them with the mirror. A bit that differs becomes an ordinary hidden event.
   [engine-rules.md](./engine-rules.md#the-one-exception-to-rule-6) says why this poll is allowed.
 
 ### Scene writer framework
@@ -530,6 +536,8 @@ A pass at the end of the depth epoch (`core.z.visibility-events`) compares each 
 (`SceneRenderer/Render/Readback/Readbacks.h`), and a task decodes the batches in order.
 
 - A region of the readback is read only when its copy holds the stamp of the run last committed there, so nothing waits for the GPU.
+- A region holds its frame's tables until it is read. It is read when its frame's GPU work completes, also when no later run uses the region
+  (a pipeline switch, a load, a graph rebuild).
 - A change that does not fit stays unreported on the GPU and comes again in the next frame, while the list grows.
 - Both sides start again together when a world ends, and when the reported words grow (`resetEpoch`).
 

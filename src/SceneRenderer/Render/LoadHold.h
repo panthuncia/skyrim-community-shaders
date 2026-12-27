@@ -3,7 +3,7 @@
 // The hold after every load. The loading screen stays up until DCLF draws the load's objects, so nothing pops in.
 // The load coordinator (SE 13214 / AE 13363) ends a load by posting the loading menu's close at +0x211. The hold keeps that
 // message, so the menu stays open, keeps presenting and pauses the game while the world's frames run under it.
-// A load with no loading menu, or a re-entry when the map menu opens or closes, holds the presents instead.
+// A load with no loading menu, or a re-entry when the map menu opens, holds the presents instead.
 // A menu that freezes the background does so only once the hold ended (FreezeTest).
 // It ends after two settled frames in a row, or after a stall. The main thread standing still behind the kept menu is not one.
 //
@@ -47,7 +47,7 @@ namespace SceneRenderer::LoadHold
 	 */
 	void NoteUndrawable(View a_view, std::string_view a_why);
 
-	/** @brief Game half, frame start. Starts the hold at the world's first frame under a held menu, and at a map menu that opens or closes. */
+	/** @brief Game half, frame start. Starts the hold at the world's first frame under a held menu, and at a map menu that opens. */
 	void OnFrameStart();
 	/** @brief Render thread, frame end. Judges the hold and ends it once settled. */
 	void OnFrameEnd();

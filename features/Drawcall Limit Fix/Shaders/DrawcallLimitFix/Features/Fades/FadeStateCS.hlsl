@@ -44,6 +44,7 @@ static const uint kFadeRootTreeThresholds = 1u << 17;
 static const uint kLatchFadeRootBounds = 344;
 static const uint kNoObject = 0xFFFFFFFFu;
 static const uint kFadeRootEntryOwned = 1u << 19;
+static const uint kFadeRootMapHiddenShift = 18;
 static const uint kFadeEventHeaderWords = 4;
 static const uint kFadeEventWords = 8;  // FadeRecords.h, FadeEvent
 
@@ -493,7 +494,9 @@ void ReportMilestone(uint a_index, FadeRootStatic a_root, FadeNodeState a_state)
 		StructuredBuffer<FadeRootStatic> roots = ResourceDescriptorHeap[RootsIndex];
 		FadeRootStatic root = roots[slot];
 		float4 bound;
-		if (min(root.Object ^ kNoObject, root.Generation) != 0u && MergeSeed(slot, root) &&
+		// One the world map hides stays rejected: the main view doesn't visit it, and its fade stands still.
+		const uint shown = 1u - ((root.Bits >> kFadeRootMapHiddenShift) & F.MapHides);
+		if (min(root.Object ^ kNoObject, root.Generation) * shown != 0u && MergeSeed(slot, root) &&
 			RootBound(slot, root.Generation, bound)) {
 			ByteAddressBuffer latch = ResourceDescriptorHeap[LatchIndex];
 			query.Bound = bound;

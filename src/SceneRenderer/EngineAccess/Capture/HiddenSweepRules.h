@@ -96,6 +96,12 @@ namespace SceneRenderer::HiddenSweep
 		std::uint32_t slot = 0;        // the next one to read, of the innermost open node
 	};
 
+	/** @brief Whether a batch's wrong bits are a mod's store to a whole part of the world, and not the few that one toggles all the time. */
+	constexpr bool ManyDiffer(std::uint32_t a_differ, std::uint32_t a_count)
+	{
+		return a_differ >= 16 && a_differ * 8 >= a_count;
+	}
+
 	enum class Verdict : std::uint8_t
 	{
 		Unknown,  // no record: nothing here is drawn from it

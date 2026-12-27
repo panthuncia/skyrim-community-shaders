@@ -314,6 +314,7 @@ namespace SceneRenderer::Draws::detail
 		out |= (f & kObjectForward) ? Direct::kLaneForward : 0u;
 		out |= (f & kObjectLandscapeLights) ? Direct::kLaneLandscapeLights : 0u;
 		out |= ObjectFocusOnly(f) ? Direct::kLaneFocusOnly : 0u;
+		out |= (f & kObjectMapHidden) ? Direct::kLaneMapHidden : 0u;
 		const std::uint32_t terrain = ObjectTerrainGroup(f);
 		out |= terrain == 1 ? Direct::kLaneTerrainGroup1 : terrain == 2 ? Direct::kLaneTerrainGroup2 :
 		                                                                  0u;

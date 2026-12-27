@@ -17,7 +17,7 @@ namespace SceneRenderer::Draws::detail
 
 		constexpr std::uint32_t kLocalCaster = kViewSpotCaster | kViewPointCaster;
 		// What the shadow culls and draws read of an object's flags.
-		constexpr std::uint32_t kReadFlags = kFeatureObjectFlags | kObjectPaletteBlock | kObjectFocusOnly;
+		constexpr std::uint32_t kReadFlags = kFeatureObjectFlags | kObjectPaletteBlock | kObjectFocusOnly | kObjectMapHidden;
 
 		/** @brief What a caster's shadow draws are made of, but for its rows. */
 		struct Caster

@@ -52,13 +52,8 @@ namespace DCLF::Features::Fades
 			std::uint32_t frame = 0;  // scene frame whose FadeStateCS appended these events
 			Batch* next = nullptr;
 		};
-		// Render thread only.
-		struct Armed
-		{
-			bool armed = false;
-			std::uint32_t frame = 0;
-		};
-		std::vector<Armed> armed;
+		// Render thread only. By region, the scene frame its run stepped.
+		Draws::ArmedRegions<std::uint32_t> armed;
 		org::runtime::IntrusiveStack<Batch, &Batch::next> batches;
 		// Owned by the write-back task. Per root slot, the scene frame of the last applied event, so a late older list cannot overwrite it.
 		std::vector<std::uint32_t> appliedFrame;
@@ -91,6 +86,8 @@ namespace DCLF::Features::Fades
 		std::atomic<std::uint64_t> harvested{ 0 }, harvestedWithEvents{ 0 }, events{ 0 };
 		std::atomic<std::uint64_t> pendingBatches{ 0 }, readyStores{ 0 };
 
+		/** @brief Render thread, once a region's run is done. Its events go to the write-back task. */
+		void Harvest(std::uint32_t a_frame, const org::RunReadback::ListRead& a_read);
 		void Push(Batch* a_batch)
 		{
 			pendingBatches.fetch_add(1, std::memory_order_relaxed);

@@ -13,6 +13,7 @@
 
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/FrameAnchors.h"
+#include "SceneRenderer/EngineAccess/Capture/MapScene.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneCapture.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneTracker.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
@@ -384,6 +385,8 @@ namespace SceneRenderer
 			}
 		}
 		g->viewRootBits = rootBitsSerial;
+		g->mapSequence = SceneCapture::NextSequence();
+		g->mapHidesWorld = MapScene::HidesWorld();
 		// The snapshot's bit, taken before the water update hides the player's current root for its faces.
 		if (auto* player = CS_ENGINE_READ(Player, CapturePoint, RE::PlayerCharacter::GetSingleton())) {
 			g->thirdPersonRoot = player->Get3D1(false);

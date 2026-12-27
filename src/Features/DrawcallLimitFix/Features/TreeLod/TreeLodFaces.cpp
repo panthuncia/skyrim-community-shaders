@@ -218,6 +218,12 @@ namespace DCLF::Features::TreeLod
 			header.phaseOne[0] = header.phaseTwo[0] = header.colour[0] = std::max(row.maxIndices, 1u);
 			std::memcpy(a_face.header.data(), &header, sizeof(header));
 		}
+
+		bool FacesGrowing(const Draws::SceneBuffers& a_scene)
+		{
+			const auto* tables = TablesOf(a_scene);
+			return tables && tables->growing.load(std::memory_order_acquire);
+		}
 	}
 
 	Api::DrawFamilyContribution::Faces FacesContribution()
@@ -233,7 +239,8 @@ namespace DCLF::Features::TreeLod
 			.unitWords = TreeInstances::kMaxGroupInstances,
 			.cullGroup = kTreeLodCullGroup,
 			.root = kFacesRoot,
-			.face = &FacesFace };
+			.face = &FacesFace,
+			.growing = &FacesGrowing };
 	}
 
 	void RegisterFacesCull(Api::InstallContext& a_context)

@@ -252,6 +252,19 @@ namespace SceneRenderer::Scene
 			switches.insert_or_assign(record->treeLodSwitch, a_root);
 		}
 
+		/** @brief Marks a root by its member's kObjectMapHidden. All its members are below the same node, so any of them has it right. */
+		void MarkMapHidden(const Api::CoordinatorComponentContext& a_context, const LiveRoots& a_live, std::uint32_t a_root, std::uint32_t a_slot)
+		{
+			const auto& flags = a_context.tables.sceneFlags;
+			const bool hidden = a_slot < flags.size() && (flags[a_slot] & kObjectMapHidden);
+			auto& row = a_live.roots.fadeRoots[a_root];
+			const std::uint32_t bits = (row.bits & ~kFadeRootMapHidden) | (hidden ? kFadeRootMapHidden : 0u);
+			if (bits == row.bits)
+				return;
+			row.bits = bits;
+			a_live.family.Mark(a_root);
+		}
+
 		std::uint32_t ListNewRoot(const Api::CoordinatorComponentContext& a_context, const LiveRoots& a_live, const void* a_node, std::uint32_t a_slot,
 			RE::NiPointer<RE::NiAVObject>&& a_owner)
 		{
@@ -305,8 +318,10 @@ namespace SceneRenderer::Scene
 				family.NoteWrite();
 				family.objectRow.resize(std::size_t(a_slot) + 1, kNoFadeRoot);
 			}
-			if (const std::uint32_t current = family.objectRow[a_slot]; node && current < roots.fadeRootNode.size() && roots.fadeRootNode[current] == node)
+			if (const std::uint32_t current = family.objectRow[a_slot]; node && current < roots.fadeRootNode.size() && roots.fadeRootNode[current] == node) {
+				MarkMapHidden(a_context, live, current, a_slot);
 				return;
+			}
 			if (!node && family.objectRow[a_slot] == kNoFadeRoot)
 				return;
 			family.NoteWrite();
@@ -322,6 +337,7 @@ namespace SceneRenderer::Scene
 			++roots.fadeRootRefs[it->second];
 			a_context.State<FadeRootState>().members.Add(it->second, a_slot);
 			family.objectRow[a_slot] = it->second;
+			MarkMapHidden(a_context, live, it->second, a_slot);
 		}
 
 		void MarkFadeRootOwned(const LiveRoots& a_live, const void* a_node, bool a_owned)
@@ -361,7 +377,7 @@ namespace SceneRenderer::Scene
 			FollowTreeSwitch(a_context, live, a_node, it->second);
 			auto& row = roots.fadeRoots[it->second];
 			const std::uint32_t object = row.object;
-			const std::uint32_t kept = row.bits & (kFadeRootEntryOwned | kFadeRootSeedOdd);
+			const std::uint32_t kept = row.bits & (kFadeRootMapHidden | kFadeRootEntryOwned | kFadeRootSeedOdd);
 			row = FadeRootFromMirror(a_context, a_node);
 			row.object = object;
 			row.bits |= kept;
@@ -589,7 +605,7 @@ namespace SceneRenderer::Scene
 		{
 			json names = json::array();
 			constexpr std::pair<std::uint32_t, const char*> kBits[] = { { kFadeRootEntryOwned, "EntryOwned" },
-				{ kFadeRootSeedOdd, "SeedOdd" }, { kFadeRootTreeLod, "TreeLod" }, { kFadeRootAlwaysDraw, "AlwaysDraw" } };
+				{ kFadeRootSeedOdd, "SeedOdd" }, { kFadeRootTreeLod, "TreeLod" }, { kFadeRootMapHidden, "MapHidden" }, { kFadeRootAlwaysDraw, "AlwaysDraw" } };
 			for (const auto& [bit, name] : kBits)
 				if (a_bits & bit)
 					names.push_back(name);

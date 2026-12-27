@@ -7,6 +7,7 @@
 #include "RenderGraph/Fatal.h"
 #include "SceneRenderer/Extensions/RootStates.h"
 #include "SceneRenderer/Render/Payload/Versioned.h"
+#include "SceneRenderer/Render/Readback/ArmedRegions.h"
 #include "SceneRenderer/Render/Resources/GpuLayouts.h"
 #include <Render/RunReadback.h>
 
@@ -126,10 +127,9 @@ namespace SceneRenderer::Draws
 			std::vector<VisibilityEvent> events;
 			Batch* next = nullptr;
 		};
-		/** @brief What a range's last arm was for. Render thread. */
+		/** @brief What a region's last arm was for. Render thread. */
 		struct Armed
 		{
-			bool armed = false;
 			std::uint32_t frame = 0;
 			std::uint32_t resetEpoch = 0;
 			std::uint64_t publication = 0;
@@ -138,12 +138,14 @@ namespace SceneRenderer::Draws
 			std::shared_ptr<const EntrySpace> candidates;
 		};
 
-		// Render thread state. Each range's arm, and harvested batches not yet handed to a task, in frame order.
-		std::vector<Armed> armed;
+		// Render thread state. Each region's arm, and harvested batches not yet handed to a task.
+		ArmedRegions<Armed> armed;
 		std::vector<Batch*> pending;
 		// Raising it starts both sides again: the pass takes words reported in an earlier epoch as never reported, and the decoder
 		// drops its verdicts at the first batch of a new one. The depth commit writes it into the list's header.
 		std::uint32_t resetEpoch = 1;
+		// A CPU frame's batch was taken since the last GPU arm, so the GPU's reported words are not what the decoder knows.
+		bool cpuReported = false;
 		// Lock-free stack of decoded batches. The task pushes and the render thread takes all.
 		org::runtime::IntrusiveStack<Batch, &Batch::next> decoded;
 		std::atomic<bool> running{ false };

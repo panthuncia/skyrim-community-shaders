@@ -99,6 +99,10 @@ namespace SceneRenderer
 		// The sequence just before cullHidden was read. A hidden event numbered after it may be newer than the captured bit,
 		// so it is announced again at a newer capture.
 		std::uint64_t cullHiddenSequence = 0;
+		// The world map hides the world (MapScene). The objects stay in the scene, and every view skips those marked kObjectMapHidden.
+		bool mapHidesWorld = false;
+		// The sequence just before mapHidesWorld was read. A hidden event numbered from it on is ahead of the value.
+		std::uint64_t mapSequence = 0;
 		// Geometry keys under the first-person root, sorted. Null without a root or while loading. A new list for each change of the
 		// membership, so a reader compares pointers.
 		std::shared_ptr<const std::vector<const RE::NiAVObject*>> firstPersonGeometry;

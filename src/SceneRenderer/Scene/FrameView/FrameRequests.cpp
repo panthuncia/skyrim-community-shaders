@@ -8,6 +8,7 @@
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/Native/Native.h"
 #include "SceneRenderer/EngineAccess/Capture/GeometryRoots.h"
+#include "SceneRenderer/EngineAccess/Capture/MapScene.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneCapture.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneTracker.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneWriter.h"
@@ -322,12 +323,16 @@ namespace SceneRenderer::Scene
 				}
 			};
 			auto addCell = [&](RE::TESObjectCELL* a_cell) {
-				if (!a_cell || !a_cell->IsAttached())
-					return;
-				auto* loaded = a_cell->GetRuntimeData().loadedData;
+				auto* loaded = a_cell ? a_cell->GetRuntimeData().loadedData : nullptr;
 				if (!loaded || !loaded->cell3D)
 					return;
 				auto& children = loaded->cell3D->GetChildren();
+				// Also of a cell that is not attached yet: its land is in the scene through the cell's own node.
+				for (const auto index : MapScene::kHiddenCategories)
+					if (index < children.free_idx() && children[index])
+						a_capture.mapHidden.insert(children[index].get());
+				if (!a_cell->IsAttached())
+					return;
 				for (auto category : kDrawnCategories) {
 					const auto index = static_cast<std::uint16_t>(category);
 					if (index < children.free_idx() && children[index]) {
@@ -386,6 +391,7 @@ namespace SceneRenderer::Scene
 		{
 			a_out.viewRoots = a_previous.viewRoots;
 			a_out.classRoots = a_previous.classRoots;
+			a_out.mapHidden = a_previous.mapHidden;
 			GatherUnheldRoots(a_out);
 			for (auto* node : a_previous.nodes)
 				if (!a_previous.unheld.contains(node))

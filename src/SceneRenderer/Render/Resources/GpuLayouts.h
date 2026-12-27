@@ -709,6 +709,8 @@ namespace SceneRenderer::Draws
 	constexpr std::uint32_t kCullSphere = 0x400000;
 	// A view set's least projected size: bounds whose projected radius is under minPixels are dropped.
 	constexpr std::uint32_t kCullMinProjected = 0x800000;
+	// The world map hides the world: inputs with kObjectMapHidden draw nothing. In every view, an untested one too.
+	constexpr std::uint32_t kCullMapHides = 0x1000000;
 	// A clamped view (0xE) pancakes casters in front of its near plane onto it, so the near plane rejects nothing.
 	constexpr std::uint32_t kCullNoNearPlane = 0x200;
 	// The volumetric lighting copy of a cascade. No object casts into that copy alone, so the view draws nothing.

@@ -433,6 +433,34 @@ namespace
 		Check(drawn(Object(13)) == kNewPartition, "an older capture on the skin takes the newest partition");
 	}
 
+	/** @brief A plugin's release of a mesh names the geometries whose records have it, whatever wrote the records. */
+	void AReleasedMesh()
+	{
+		const void* const oldMesh = Object(40);
+		const void* const newMesh = Object(41);
+		const auto drawing = [](const void* a_key, const void* a_mesh) {
+			GeometryRecord record;
+			record.key = a_key;
+			record.rendererData = a_mesh;
+			record.property = kProperty;
+			return record;
+		};
+		auto scene = World();
+		CaptureSkinned(scene, 2, drawing(kA, oldMesh));
+		CaptureSkinned(scene, 3, drawing(kB, oldMesh));
+		scene.mirror.MeshReleased(oldMesh, 5);
+		Check(scene.mirror.TakeMeshHolders() == std::vector<const void*>{ kA, kB }, "both geometries on the released mesh");
+
+		SceneCapture::Update update{ GeometryRecord::kRenderer, drawing(kA, newMesh) };
+		update.sequence = 6;
+		scene.mirror.UpdateTaking(update);
+		CaptureSkinned(scene, 7, drawing(kB, newMesh));
+		scene.mirror.MeshReleased(oldMesh, 8);
+		Check(scene.mirror.TakeMeshHolders().empty(), "an update and a capture both move a geometry off the old mesh");
+		scene.mirror.MeshReleased(newMesh, 9);
+		Check(scene.mirror.TakeMeshHolders() == std::vector<const void*>{ kA, kB }, "and onto the new one");
+	}
+
 	void WriteHidden(Scene& a_scene, std::uint64_t a_number, bool a_hidden)
 	{
 		NodeRecord record;
@@ -665,6 +693,7 @@ int main()
 	ChangedFieldsAreReported();
 	ASkinsShownPartitions();
 	ASkinsNewPartition();
+	AReleasedMesh();
 	AMaterialWrittenInPlace();
 	std::puts("scene mirror tests passed");
 	return 0;

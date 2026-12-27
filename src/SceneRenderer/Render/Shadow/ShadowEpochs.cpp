@@ -297,6 +297,7 @@ namespace SceneRenderer
 					auto latch = ShadowViewLatch(view, inputCount, frameNumber, seedsIndex);
 					latch.cullFlags = (view.hasViewProj ? (1u | (view.renderMode == 0xE ? kCullNoNearPlane : 0u)) : 0u) | (view.casterClass ? kCullNoCasters : 0u) |
 					                  (view.sunEntry ? kCullSunEntry : 0u) | KeyWordOf(view.modeIndex);
+					LatchMapHide(latch);
 					// Only sun views drop casters below the texel threshold. Occlusion maps use their own minRadius.
 					if (view.sunView && view.hasViewProj)
 						if (const float radius = SunCasterMinRadius(latch.viewProj, view.width, view.height, minTexels); radius > 0.0f) {
@@ -395,6 +396,7 @@ namespace SceneRenderer
 					auto latch = ShadowViewLatch(view, inputCount, frameNumber, seedsIndex);
 					const auto& map = Extensions::OcclusionMapOf(v);
 					latch.cullFlags = 1u | (map.minRadius ? kCullMinRadius : 0u) | (FrameGlobals::Current().fadesOn ? kCullFadeOnVisible : 0u) | KeyWordOf(mode);
+					LatchMapHide(latch);
 					// Skylighting's probe grid floor, as an upward-facing cull plane at this commit's height.
 					if (map.floorHeight) {
 						latch.cullPlanes[0][0] = 0.0f;

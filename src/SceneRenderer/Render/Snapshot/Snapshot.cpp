@@ -216,7 +216,7 @@ namespace SceneRenderer
 			if (next.tables != prior.tables || next.lookups != prior.lookups || next.catalog != prior.catalog || next.claims != prior.claims)
 				return false;
 			if (next.tablesGeneration != prior.tablesGeneration || next.togglesGeneration != prior.togglesGeneration || next.lackingCount != prior.lackingCount ||
-				next.TransientWaiting() != prior.TransientWaiting() || next.built != prior.built ||
+				next.TransientWaiting() != prior.TransientWaiting() || next.built != prior.built || next.mapHidesWorld != prior.mapHidesWorld ||
 				next.revision.pipelines != prior.revision.pipelines ||
 				next.revision.shadowSlotKeys != prior.revision.shadowSlotKeys || next.revision.shadowKeys != prior.revision.shadowKeys)
 				return false;
@@ -1131,6 +1131,15 @@ namespace SceneRenderer
 				return ::Snapshot::Holders::Count{ .items = (s->adoptedSnapshot ? 1u : 0u) + (s->installedPayload ? 1u : 0u) + (s->installedDraws ? 1u : 0u) }; }, .holds = "the render side's adopted scene snapshot, installed payload and draws", .end = [] {
 					Get().LeaveWorld();
 					Get().LeaveWorldVisibility(); }, .endSide = ::Snapshot::Holders::Side::Render, .order = ::Snapshot::Holders::EndOrder::IndirectDraws });
+		::Snapshot::Holders::Register({ .name = "DCLF.Visibility.Armed", .bound = ::Snapshot::Holders::Bound::Frame, .side = ::Snapshot::Holders::Side::Render, .count = [] {
+										   const auto* s = Get().impl.get();
+										   ::Snapshot::Holders::Count count;
+										   if (!s || !s->scene || !s->scene->visibilityReadback)
+											   return count;
+										   s->scene->visibilityReadback->armed.ForEach([&](const Draws::VisibilityReadback::Armed& a_armed) {
+											   count.oldest = count.items++ ? std::min<std::uint64_t>(count.oldest, a_armed.frame) : a_armed.frame;
+										   });
+										   return count; }, .watch = true, .holds = "a visibility region's frame, until its GPU work is done: its scene tables and their retirement (oldest: its scene frame)" });
 		::Snapshot::Holders::Register({ .name = "DCLF.CommitStagedPool", .bound = ::Snapshot::Holders::Bound::Process, .side = ::Snapshot::Holders::Side::Render, .count = [] {
 										   const auto* s = Get().impl.get();
 										   if (!s)

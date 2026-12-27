@@ -3,6 +3,7 @@
 // The main thread then writes them as kAccumulated at Main::Update's entry, on the roots DCLF lists and their geometry.
 // See dclf-architecture.md, "The visibility events".
 
+#include "RenderGraph/Async/Retirement.h"
 #include "RenderGraph/Fatal.h"
 #include "SceneRenderer/EngineAccess/EngineReleases.h"
 #include "SceneRenderer/EngineAccess/Walkers.h"
@@ -49,6 +50,9 @@ namespace SceneRenderer
 			bool rootsHeld = false;
 			std::uint32_t cutVisited = 0;                  // the cut whose pass visited everything
 			std::uint32_t resetEpoch = 0;                  // the reported words' epoch the verdicts are of
+			std::uint32_t startedFrame = 0;                // the frame of the batch the verdicts began again with
+			std::uint32_t passedFrame = 0;                 // the newest frame a write pass was made for
+			bool restarted = false;                        // the verdicts began again since that pass
 			std::shared_ptr<const EntrySpace> candidates;  // the snapshot entryMembers indexes into
 			// Per root slot: class as last judged (0 not written, 1 owned, 2 wide), node, and the object slots under it.
 			std::vector<std::uint8_t> rootClass;
@@ -98,8 +102,10 @@ namespace SceneRenderer
 			const auto& tables = *a_batch.tables;
 			const auto rootList = Extensions::RootListOf(tables);
 			const bool reset = a_batch.reset || (a_batch.resetEpoch && a_batch.resetEpoch != a_decode.resetEpoch);
-			if (reset)
+			if (reset) {
 				StartAgain(a_readback, a_decode);
+				a_decode.startedFrame = a_batch.frame;
+			}
 			if (a_batch.resetEpoch)
 				a_decode.resetEpoch = a_batch.resetEpoch;
 			if (a_readback.roots.size() < rootList.rows.size()) {
@@ -716,36 +722,35 @@ namespace SceneRenderer
 		// For the fade track's report: armed regions harvested, and those whose copy was not found.
 		std::atomic<std::uint64_t> harvestedRegions{ 0 }, unreadRegions{ 0 };
 
-		/** @brief Render thread, at a region's depth commit. Copies the region's last events into a batch if its copy was found.
-		 * That run's lease retired, and the next one is not submitted yet. */
-		void Harvest(Readback& a_readback, const org::RunReadback::ListRead& a_read)
+		/** @brief Render thread, once a region's run is done and before the next one is submitted. Copies the region's events into a
+		 * batch if its copy was found. */
+		void Harvest(Readback& a_readback, Readback::Armed&& a_armed, const org::RunReadback::ListRead& a_read)
 		{
-			if (a_read.region >= a_readback.armed.size())
-				return;
-			auto& armed = a_readback.armed[a_read.region];
-			if (!armed.armed)
-				return;
-			armed.armed = false;
 			(a_read.words ? harvestedRegions : unreadRegions).fetch_add(1, std::memory_order_relaxed);
 			// Events past the list's end are appended again next frame, and the list grows.
 			if (a_read.words) {
 				auto* batch = new Readback::Batch();
-				batch->frame = armed.frame;
-				batch->resetEpoch = armed.resetEpoch;
-				batch->tables = std::move(armed.tables);
-				batch->publication = armed.publication;
-				batch->retirement = std::move(armed.retirement);
-				batch->candidates = std::move(armed.candidates);
+				batch->frame = a_armed.frame;
+				batch->resetEpoch = a_armed.resetEpoch;
+				batch->tables = std::move(a_armed.tables);
+				batch->publication = a_armed.publication;
+				batch->retirement = std::move(a_armed.retirement);
+				batch->candidates = std::move(a_armed.candidates);
 				batch->complete = a_read.count <= a_read.capacity;
 				const auto* list = reinterpret_cast<const VisibilityEvent*>(a_read.words + kVisibilityEventHeaderWords);
 				batch->events.assign(list, list + std::min(a_read.count, a_read.capacity));
 				a_readback.pending.push_back(batch);
-				return;
 			}
-			// No readback ran for that frame, so the GPU reports its changes next frame.
-			armed.tables.reset();
-			armed.candidates.reset();
-			armed.retirement.reset();
+			// Without words no readback ran for that frame, so the GPU reports its changes next frame.
+		}
+
+		/** @brief Render thread. Harvests the regions whose GPU work is done, so none keeps its scene until its run commits again. */
+		void HarvestCompleted(Readback& a_readback)
+		{
+			a_readback.armed.Submitted([] { return ::RenderGraph::Frame::Retirement::SubmittedPoint(); });
+			a_readback.armed.TakeCompleted(::RenderGraph::Frame::Retirement::Clock()->Completed(), [&](std::uint32_t a_region, Readback::Armed&& a_armed) {
+				a_readback.list->ReadList(a_region, [&](const org::RunReadback::ListRead& a_read) { Harvest(a_readback, std::move(a_armed), a_read); });
+			});
 		}
 	}
 
@@ -1134,14 +1139,21 @@ namespace SceneRenderer
 				DCLF_ZONE("CS.DCLF.VisibilityDecode");
 				auto& state = DecodeOf(*readback);
 				const auto start = std::chrono::steady_clock::now();
-				bool reset = false;
 				for (auto* batch : batches) {
-					reset = Apply(*readback, state, *batch) || reset;
+					// A GPU frame's batch can arrive after the CPU batch that began the verdicts again. Its verdicts are over.
+					if (batch->frame < state.startedFrame)
+						readback->stale.fetch_add(batch->events.size(), std::memory_order_relaxed);
+					else
+						state.restarted = Apply(*readback, state, *batch) || state.restarted;
 					if (FadeTrack::Enabled())
 						FadeTrack::Take(*batch);
 				}
-				if (auto* writes = PrepareWrites(*readback, state, *batches.back(), reset))
-					readback->writes.Push(writes);
+				// A pass never goes back to older tables: what a late batch marked is judged by the next newer one.
+				if (batches.back()->frame >= state.passedFrame) {
+					state.passedFrame = batches.back()->frame;
+					if (auto* writes = PrepareWrites(*readback, state, *batches.back(), std::exchange(state.restarted, false)))
+						readback->writes.Push(writes);
+				}
 				// Back to the render thread, which releases their tables.
 				for (auto* batch : batches)
 					readback->decoded.Push(batch);
@@ -1164,11 +1176,14 @@ namespace SceneRenderer
 		auto* host = RenderGraphRuntime::Get().Host();
 		if (!host)
 			return;
-		// Reads the run's region, whose last copy is done because the lease retired, and stamps this run.
+		// Reads the run's region if its last run was not harvested yet (it is done: the lease retired), and stamps this run.
 		const std::size_t harvested = readback.pending.size();
-		const auto commit = readback.list->CommitList(org::host::CurrentRun(*host), [&](const org::RunReadback::ListRead& a_read) { Harvest(readback, a_read); });
+		const auto commit = readback.list->CommitList(org::host::CurrentRun(*host), [&](const org::RunReadback::ListRead& a_read) {
+			if (auto last = readback.armed.Take(a_read.region))
+				Harvest(readback, std::move(*last), a_read);
+		});
 		const std::uint32_t frameSlot = commit.region;
-		if (frameSlot >= readback.armed.size())
+		if (frameSlot >= readback.armed.Size())
 			return;
 		// A reported-words version the decoder has not followed is zero-filled from growth. Only one of the two may be new, so both start again.
 		auto& followed = a_scene.visibilityReportedFollowed;
@@ -1178,17 +1193,20 @@ namespace SceneRenderer
 			followed[1].Filled(objects);
 			++readback.resetEpoch;
 		}
+		// After CPU frames the reported words are of the last GPU frame, not of what the decoder last heard.
+		if (std::exchange(readback.cpuReported, false))
+			++readback.resetEpoch;
 		// A zero count, the run's stamp, which the read matches, and the reset epoch, which the pass reads.
 		const std::uint32_t header[kVisibilityEventHeaderWords]{ 0u, commit.stamp, readback.resetEpoch, 0u };
 		a_uploads(a_scene.visibilityEvents, header, sizeof(header), 0);
-		auto& armed = readback.armed[frameSlot];
-		armed.armed = true;
+		VisibilityReadback::Armed armed;
 		armed.frame = Scene::FrameView::Get().SceneStep();
 		armed.resetEpoch = readback.resetEpoch;
 		armed.tables = Scene::FrameView::Get().AcceptedTables();
 		armed.publication = Scene::FrameView::Get().InstalledSequence();
 		armed.retirement = Scene::FrameView::Get().InstalledRetirement();
 		armed.candidates = Scene::FrameView::Get().GetEntryCandidates();
+		readback.armed.Arm(frameSlot, std::move(armed));
 		// Decode a harvested batch now so its writes reach the next Main::Update, a frame sooner.
 		if (readback.pending.size() > harvested)
 			Dispatch(a_scene.visibilityReadback);
@@ -1205,14 +1223,17 @@ namespace SceneRenderer
 		for (auto* batch = cpuVisibility.TakeAll(); batch;) {
 			auto* following = batch->next;
 			batch->next = nullptr;
-			if (impl->scene && impl->scene->visibilityReadback)
+			if (impl->scene && impl->scene->visibilityReadback) {
 				impl->scene->visibilityReadback->pending.push_back(batch);
-			else
+				impl->scene->visibilityReadback->cpuReported = true;
+			} else {
 				delete batch;
+			}
 			batch = following;
 		}
 		if (!impl->scene || !impl->scene->visibilityReadback)
 			return;
+		HarvestCompleted(*impl->scene->visibilityReadback);
 		ReleaseDecoded(*impl->scene->visibilityReadback);
 		Dispatch(impl->scene->visibilityReadback);
 	}
@@ -1225,8 +1246,7 @@ namespace SceneRenderer
 		// The next world gives the slots to other objects, and what the frames below reported is dropped unread.
 		++r.resetEpoch;
 		Direct::RestartCpuVisibility();
-		for (auto& armed : r.armed)
-			armed = {};
+		r.armed.Clear();
 		for (auto* batch : r.pending)
 			delete batch;
 		r.pending.clear();

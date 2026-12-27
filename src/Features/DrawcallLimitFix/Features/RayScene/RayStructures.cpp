@@ -68,7 +68,7 @@ namespace DCLF::Features::RayScene
 
 		Api::SceneResourcesId resourcesId;                                                                                                                                                                       // install
 		Api::SwitchId dropSwitch, shiftAnchorSwitch, skipAlphaSwitch, lateMoversSwitch, skipFadesSwitch, lateSkinsSwitch, otherWindSwitch, highLandSwitch, solidSurfacesSwitch, keepPosesSwitch, poseAllSwitch;  // install
-		constexpr std::uint32_t kTestSkipAlpha = 1u << 0, kTestLateMovers = 1u << 1, kTestSkipFades = 1u << 2, kTestSolidSurfaces = 1u << 3;                                                                     // as RayInstancesCS.hlsl has them
+		constexpr std::uint32_t kTestSkipAlpha = 1u << 0, kTestLateMovers = 1u << 1, kTestSkipFades = 1u << 2, kTestSolidSurfaces = 1u << 3, kMapHides = 1u << 4;                                                // as RayInstancesCS.hlsl has them
 
 		enum class State : std::uint8_t
 		{
@@ -1091,7 +1091,7 @@ namespace DCLF::Features::RayScene
 			run->animatedRows = animated.ref;
 			run->animatedCount = animated.ref ? animated.count : 0;
 			run->testFlags = (SwitchEnabled(skipAlphaSwitch) ? kTestSkipAlpha : 0) | (SwitchEnabled(lateMoversSwitch) ? kTestLateMovers : 0) | (SwitchEnabled(skipFadesSwitch) ? kTestSkipFades : 0) |
-			                 (SwitchEnabled(solidSurfacesSwitch) ? kTestSolidSurfaces : 0);
+			                 (SwitchEnabled(solidSurfacesSwitch) ? kTestSolidSurfaces : 0) | (SceneRenderer::Scene::FrameView::Get().MapHidesWorld() ? kMapHides : 0);
 			// As the depth pass culls: by what the last frame decided for the roots it had in view (RayInstancesCS.hlsl).
 			if (Draws::RootRowsCurrent(a_commit.scene)) {
 				run->fadeRootsIndex = Draws::CullBindingIndex(Api::CullBindingSlot::RootRows, a_commit.scene, a_commit.frame, a_commit.adopted);

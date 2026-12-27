@@ -28,6 +28,7 @@ stays in the feature and asks `IsLoaded`. To add a mod, add it to the enum and t
 | `ImprovedCamera`   | Keeps the player's last character controllers referenced, so that a new one never has an address the mod knows                   |
 | `Precision`        | Keeps the mod's main update and hit jobs from running beside the simulation lane's Havok step, and follows its trails' materials |
 | `LocalMapUpgrade`  | Reads the look the mod asks for, since CS draws the local map with its own shader                                                |
+| `LocalMapEnhanced` | Reads the mod's filter settings, since CS draws the local map with its own shader                                                |
 
 `Compat::UncheckedHavokMods()` names the mods that use the Havok world from their own hooks and were not checked against a step that runs beside
 the main thread's work. While one is loaded, every lane step runs inside its pass, which costs frame time.
@@ -115,7 +116,10 @@ A hook on a **call** that `RenderPlayerView` makes still runs. CS calls the call
 - SSE Engine Fixes replaces the water's flow timer in `BSWaterShader::SetupMaterial`. CS reads the plugin's timer (`WaterPortCapture.cpp`).
 - A plugin that measures the frame between `Main::Update` and Present, as Shadow Boost does, measures the game's update and not the drawing. It
   then always chooses its longest shadow and object distances. Turn it off, or set its maximums to the distances you want.
-- Replacing the pixel shader of an engine ImageSpace effect has no effect. The log names it once
+- Replacing the pixel shader of an engine ImageSpace effect has no effect. The log names it once. The local map (`ISLocalMap`) is the exception: a
+  replaced shader there says that a mod wants its own map, and `ImageSpace::ReadLocalMapLook` picks the look that CS's shader draws. Local Map Upgrade
+  names its look in a message, Local Map Enhanced's comes from its settings file, and the map of any other mod gets the scene's colours. While the
+  effect has the game's shader, as when Local Map Enhanced's colours are turned off, the game's black and white map is drawn
   (`[ORG] image effects: a plugin replaced the pixel shader of ...`).
 - A plugin that calls the engine's `LocalMapRenderer::Render`, or submits a local map scene as a minimap does, gets its map in `kLOCAL_MAP` in a later
   frame, not when the call returns (`MenuViews/PluginMapScenes.h`). Any other scene that a plugin submits is not drawn, and the log names the plugin
@@ -260,8 +264,10 @@ Look here before you hunt one of these. The first two happen without CS too.
   its address. An address that comes back leaves the new controller narrow. `src/Compat/ImprovedCamera.cpp` prevents it.
 - **Cloaks and hair blow further at a low update rate.** HDT-SMP's wind depends on the length of its step. The game shows the same when it is limited
   to that rate.
-- **Plugins that swap meshes in the world without a report** keep the old mesh: Responsive Foliage's plants stand still when they should bend, and
-  Smooth Terrain's land keeps the mesh it was attached with.
+- **Plugins that swap meshes in the world without a report** are followed only when they store the new mesh and then release the old one through the
+  game, as XPMF does (`MeshReleaseWatch`). Responsive Foliage's plants stand still when they should bend, and Smooth Terrain's land keeps the mesh it
+  was attached with. A plugin that releases first and stores later may be missed too. Report the store instead (`SWF_FIELD_MESH`).
+- **Local Map Enhanced's relief shading** is not drawn. It needs the map's depth, which CS's shader doesn't have.
 - **Candles, markers and hair that appear or go late** (Dynamic Candles NG, Debug Menu, Dynamic Helmet Hair) are hidden bits stored without a report.
   Dynamic Helmet Hair also moves hair from a hook in the engine's cull, which does not run, so hair can show over the helmet.
 - **XPMF's own projected textures** are not used. It swaps them in for one `SetupGeometry` call, which CS doesn't make, so projected snow has the

@@ -17,6 +17,7 @@
 #include "SceneRenderer/Handoff/ShadowViews.h"
 #include "SceneRenderer/Scene/Coordinator/Coordinator.h"
 #include "SceneRenderer/Scene/EntrySpace.h"
+#include "SceneRenderer/Scene/Model/MapHide.h"
 #include "SceneRenderer/Settings/Switches.h"
 #include "SceneRenderer/Settings/Toggles.h"
 #include "SceneRenderer/Shading/FrameGlobals.h"

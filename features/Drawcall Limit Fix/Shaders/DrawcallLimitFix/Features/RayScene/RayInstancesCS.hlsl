@@ -83,12 +83,14 @@ static const uint kFading = 1u << 29;
 static const uint kCutout = 1u << 30;
 static const uint kTwoSided = 1u << 31;
 static const uint kVertexAlpha = 1u << 23;
-static const uint kMaterialSlotMask = 0x007FFFFF;
+static const uint kMaterialMapHidden = 1u << 22;
+static const uint kMaterialSlotMask = 0x003FFFFF;
 
 static const uint kTestSkipAlpha = 1u << 0;      // cutouts are solid
 static const uint kTestLateMovers = 1u << 1;     // moving objects are where they were a frame ago
 static const uint kTestSkipFades = 1u << 2;      // objects that faded out stay
 static const uint kTestSolidSurfaces = 1u << 3;  // every kind of surface has the solid ones' mask too
+static const uint kMapHides = 1u << 4;           // the world map hides the world: no object of it is in the structure
 
 static const uint kMaterialRowBytes = 1024;
 static const uint kMaterialRowTexcoord = 32;
@@ -190,7 +192,8 @@ bool FadedOut(Row a_row, float3 a_fadeNode, out bool a_fading)
 		fading = fading && !fadedOut;
 		// In first person the frame hides the player's body from every view (kHiddenBoundRadius), also from what decides fades.
 		const bool hidden = placement.Bound.w < 0.0f;
-		const bool shown = hidden || !fadedOut || (TestFlags & kTestSkipFades);
+		const bool mapHidden = (row.Material & kMaterialMapHidden) && (TestFlags & kMapHides);
+		const bool shown = !mapHidden && (hidden || !fadedOut || (TestFlags & kTestSkipFades));
 		const bool cutout = (row.Geometry & kCutout) != 0, seeThrough = (row.Geometry & kSeeThrough) != 0;
 		const uint kind = (row.Geometry >> kSurfaceShift) & 7, surface = hidden ? kRaySceneSurfaceShadowOnly : kind;
 

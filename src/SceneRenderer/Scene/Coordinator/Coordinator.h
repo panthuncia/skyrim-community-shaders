@@ -530,6 +530,8 @@ namespace SceneRenderer
 		void ApplyMirrorEvents(const EventBatch& a_batch, BatchIndex& a_index);
 		/** @brief Hands back the pins of the records the mirror let go of, then keeps the batch's pins of the records it holds. */
 		void PinRecords(const EventBatch& a_batch, std::span<const void* const> a_letGo);
+		/** @brief After PinRecords: the main thread compares the mesh of each geometry whose record names one a plugin released. */
+		void CheckReleasedMeshes();
 		void ListSwitchCatchUps(const EventBatch& a_batch, std::span<const void* const> a_letGo, std::span<const void* const> a_selected);
 		/**
 		 * @brief Settles the attaches whose parent the mirror holds no record of. A parent still missing once every older capture is in came
@@ -846,6 +848,8 @@ namespace SceneRenderer
 		 * Live bits would drop the player's face on cube-map reflection update frames.
 		 */
 		bool HiddenForWalk(const void* a_object, const SceneCapture::NodeRecord& a_record) const;
+		/** @brief Whether the world map hides a node on the entry's chain up to its category node. */
+		bool UnderMapNode(const Tracked& a_tracked) const;
 		/** @brief True when changed. */
 		bool WriteObjectExtras(std::uint32_t a_object);
 		void BuildScenePhase();

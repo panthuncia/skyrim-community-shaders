@@ -153,6 +153,7 @@ namespace DCLF::Features::TreeLod
 			// A new backing holds nothing, so it is sent every slot and mesh.
 			std::vector<std::uint32_t> slots, meshes;
 			const bool fits = a_mirror.ShapeSlots() <= shapeSlots && a_mirror.MeshSlots() <= meshSlots;
+			a_tables.growing.store(!fits, std::memory_order_release);
 			if (!fits) {
 				a_draw = false;
 			} else {

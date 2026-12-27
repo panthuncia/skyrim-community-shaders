@@ -324,6 +324,9 @@ namespace DCLF::Features::Fades
 		/** @brief Mirrors the GPU fade query's choice between the frustum test and the portal program. */
 		bool RootInView(const CpuStageInput& a_input, std::uint32_t a_program, const FadeRootStatic& a_root, const float a_centre[3], float a_radius)
 		{
+			// The world map hides it: the main view doesn't visit it, and its fade stands still.
+			if (((a_root.bits >> kFadeRootMapHiddenShift) & a_input.frame.mapHides) != 0u)
+				return false;
 			// Both tests use absolute planes, so a margin keeps rounding from culling. A zero radius stays zero so the portal test culls it.
 			const float margin = ::SceneRenderer::Draws::CullPlaneMargin(a_input.fadeEye[0], a_input.fadeEye[1], a_input.fadeEye[2]);
 			const float radius = a_radius > 0.0f ? a_radius + margin : a_radius;

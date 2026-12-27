@@ -379,6 +379,7 @@ namespace SceneRenderer
 			PayloadLatch(*InstalledPayload(), latch);
 			LatchCullCamera(latch, face.viewProj, face.eye);
 			ApplyViewCullShape(face.cull, latch);
+			LatchMapHide(latch);
 			latch.bucketMapOffset = region + layout.MapOffset();
 			latch.bucketTableOffset = region + layout.TableOffset(f);
 			if (TakesShadowVolumes(traits)) {

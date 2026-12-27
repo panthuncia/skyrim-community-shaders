@@ -145,6 +145,7 @@ namespace SceneRenderer::LoadHold
 			std::chrono::steady_clock::time_point progress;
 			std::chrono::steady_clock::time_point updated;                         // when a frame last counted (OnFrameEnd): the game updates until then
 			std::uint32_t firstFrame = 0, lastScene = 0, frames = 0, settled = 0;  // frames: game updates under the hold
+			bool mapSeen = false;                                                  // a frame under the hold showed the map menu
 			std::uint32_t held = 0, heldOcclusion = 0, heldShadow = 0, heldReflection = 0;
 			std::uint32_t best = ~0u;  // fewer than this is progress
 			// The pool reuses claim objects, so compare by object and publication frame.
@@ -562,18 +563,16 @@ namespace SceneRenderer::LoadHold
 		/**
 		 * @brief The world map opening is a camera cut. The map's LOD under TES::lodLandRoot is attached only in its first
 		 * frames, and DCLF's set does not hold it yet, so the frame is held as a re-entry until the map camera's set settles. Closing
-		 * the world map is held the same way. In an interior the map opens on the local map, and the world map is the picture behind it.
+		 * needs no hold: the world stayed in the set (FrameGlobals::mapHidesWorld). In an interior the map opens on the local map, and the
+		 * world map is the picture behind it.
 		 */
 		void WatchMapStart()
 		{
 			auto* ui = CS_ENGINE_READ(UI, CapturePoint, RE::UI::GetSingleton());
 			const bool now = ui && ui->IsMenuOpen(RE::MapMenu::MENU_NAME);
-			if (now == mapOpen)
-				return;
+			if (now && !mapOpen)
+				StartReentry("the map menu opened (a camera cut: the map's LOD is not in the set culled with the world camera)", Snapshot::Building().get());
 			mapOpen = now;
-			StartReentry(now ? "the map menu opened (a camera cut: the map's LOD is not in the set culled with the world camera)" :
-							   "the map menu closed (a camera cut back: the world is not in the set culled with the map camera)",
-				Snapshot::Building().get());
 		}
 	}
 
@@ -790,6 +789,15 @@ namespace SceneRenderer::LoadHold
 		if (now.menu && !MenuOpenInFrame() && Snapshot::Current() && Snapshot::Current()->loadEpoch == hold.begun.loadEpoch) {
 			Release(now, "the loading menu closed by itself", true);
 			return;
+		}
+		// The map closed before its hold ended. The world is in the set, so nothing is left to wait for.
+		if (hold.begun.reentry && Snapshot::Current()) {
+			const bool map = Snapshot::Current()->menus.map;
+			if (hold.mapSeen && !map) {
+				Release(now, "the map closed", false);
+				return;
+			}
+			hold.mapSeen |= map;
 		}
 		// A menu that freezes the world keeps one picture of it. Under a hold that picture still misses what the hold waits for, so the
 		// next frame draws the world again, and the last one drawn, the settled one, stays.

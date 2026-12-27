@@ -61,6 +61,8 @@ namespace SceneRenderer
 		std::uint32_t commitFrame = 0;  // the scene frame of the commit it applies (CommitSet's; stats and the install delay)
 		// The scene frame of the frame inputs its pass took. A pass that committed nothing still has, so a load's hold reads this.
 		std::uint32_t passFrame = 0;
+		// The map value its pass judged the scene by (FrameGlobals::mapHidesWorld).
+		bool mapHidesWorld = false;
 		std::uint32_t togglesGeneration = 0;  // the toggles generation that commit was made under (FrameInputs)
 		// The frames use this toggle set while the publication is installed.
 		ToggleSet toggles{};

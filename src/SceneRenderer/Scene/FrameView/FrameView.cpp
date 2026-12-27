@@ -442,6 +442,12 @@ namespace SceneRenderer::Scene
 		const auto* publication = InstalledPublication();
 		return publication ? publication->tables.get() : nullptr;
 	}
+
+	bool FrameView::MapHidesWorld() const
+	{
+		const auto* publication = InstalledPublication();
+		return FrameGlobals::Current().mapHidesWorld && publication && publication->mapHidesWorld;
+	}
 }
 
 namespace SceneRenderer

@@ -2,6 +2,7 @@
 
 #include "SceneRenderer/EngineAccess/Capture/SceneCapture.h"
 #include "SceneRenderer/EngineAccess/Walkers.h"
+#include "SceneRenderer/Scene/Model/MeshHolders.h"
 
 #include <ankerl/unordered_dense.h>
 
@@ -156,6 +157,11 @@ namespace SceneRenderer
 		 */
 		void BeginBatch(std::uint64_t a_floor);
 
+		/** @brief A plugin released a_mesh, numbered a_sequence: the geometries whose records name it are listed for TakeMeshHolders. */
+		void MeshReleased(const void* a_mesh, std::uint64_t a_sequence);
+		/** @brief The geometries that named a released mesh since the last call. Compare their live mesh with the record's. */
+		std::vector<const void*> TakeMeshHolders() { return meshHolders.Take(); }
+
 		const SceneCapture::NodeRecord* Node(const void* a_key) const;
 		const void* Parent(const void* a_key) const
 		{
@@ -228,6 +234,7 @@ namespace SceneRenderer
 		void ShareSkinPartition(const void* a_key, std::uint64_t a_sequence);
 		void LinkSkin(const void* a_skin, const void* a_key);
 		void UnlinkSkin(const void* a_skin, const void* a_key);
+		MeshHolders meshHolders;
 		// WriteMaterial finds the properties that cache a material's values through this.
 		ankerl::unordered_dense::map<const void*, std::vector<const void*>> propertiesByMaterial;
 		std::vector<const void*> materialsLetGo;

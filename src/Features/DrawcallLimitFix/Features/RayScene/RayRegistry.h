@@ -105,7 +105,8 @@ namespace DCLF::Features::RayScene
 	inline constexpr std::uint32_t kRowFading = 1u << 29;  // drawn blended while it fades
 	inline constexpr std::uint32_t kRowCutout = 1u << 30;
 	inline constexpr std::uint32_t kRowTwoSided = 1u << 31;
-	inline constexpr std::uint32_t kMaterialSlotMask = 0x007FFFFFu;
+	inline constexpr std::uint32_t kMaterialSlotMask = 0x003FFFFFu;
+	inline constexpr std::uint32_t kMaterialMapHidden = 1u << 22;  // out of the structure while the world map hides the world (kObjectMapHidden)
 	inline constexpr std::uint32_t kMaterialThresholdShift = 24;
 	inline constexpr std::uint32_t kMaterialVertexAlpha = 1u << 23;  // the surface's alpha is its texture's times the vertices'
 

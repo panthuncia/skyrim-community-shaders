@@ -5,6 +5,8 @@
 #include "RenderGraph/Fatal.h"
 #include "SceneRenderer/EngineAccess/Capture/EffectDataShapes.h"
 #include "SceneRenderer/EngineAccess/Capture/GeometryRoots.h"
+#include "SceneRenderer/EngineAccess/Capture/MapScene.h"
+#include "SceneRenderer/EngineAccess/Capture/MeshReleaseWatch.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneWriter.h"
 #include "SceneRenderer/EngineAccess/Capture/SkinPartitionWatch.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
@@ -819,6 +821,9 @@ namespace SceneRenderer::Scene
 		ScenePublish::SubscribeWriters();
 		// RaceMenu's skin partition swaps, which no writer reports.
 		SkinPartitionWatch::Install();
+		// XPMF's mesh swaps, which no writer reports either.
+		MeshReleaseWatch::Install();
+		MapScene::Install();
 	}
 }
 

@@ -4,6 +4,7 @@
 #include "Internal.h"
 #include "SceneRenderer/EngineAccess/Capture/HiddenSweep.h"
 #include "SceneRenderer/EngineAccess/Capture/HiddenSweepRules.h"
+#include "SceneRenderer/EngineAccess/Capture/MeshReleaseWatch.h"
 #include "SceneRenderer/EngineAccess/LiveReads.h"
 #include "SceneRenderer/EngineAccess/SceneClock.h"
 #include "SceneRenderer/EngineAccess/Walkers.h"
@@ -271,6 +272,7 @@ namespace SceneRenderer::Scene
 		{
 			const auto letGo = mirror.TakeRecordsLetGo();
 			PinRecords(*batch, letGo);
+			CheckReleasedMeshes();
 			ListSwitchCatchUps(*batch, letGo, mirror.TakeSwitchesSelected());
 		}
 		// Its events hold detached subtrees a published table may still name, so it is retired through the chain.
@@ -583,6 +585,10 @@ namespace SceneRenderer::Scene
 			ankerl::unordered_dense::set<const void*>& a_mirrorSkinGeometries, std::vector<CoordinatorHidden::BatchHidden>& a_batchHidden,
 			std::vector<const void*>& a_fadeChanged)
 		{
+			if (a_event.update.releasedMesh) {
+				a_mirror.MeshReleased(a_event.update.releasedMesh, a_event.update.sequence);
+				return;
+			}
 			// A fade node crossing 1 or changing its door byte changes its members' synthetic pass hint, so it goes in as a property event.
 			using Node = SceneCapture::NodeRecord;
 			const void* fadeKey = nullptr;
@@ -725,6 +731,7 @@ namespace SceneRenderer::Scene
 		std::uint32_t unknown = 0, outranked = 0;
 		// Every event numbered below the floor is applied by now, so a store that a hook reported is never taken for one that nobody saw.
 		while (auto* batch = HiddenSweep::Take(a_floor)) {
+			std::uint32_t differ = 0;
 			for (const auto& sample : batch->Samples()) {
 				const auto* record = mirror.Node(sample.Key());
 				const auto verdict = HiddenSweep::Judge(record, sample.Hidden(), batch->sequence);
@@ -732,6 +739,7 @@ namespace SceneRenderer::Scene
 				outranked += verdict == HiddenSweep::Verdict::Outranked;
 				if (verdict != HiddenSweep::Verdict::Differs)
 					continue;
+				++differ;
 				HiddenSweep::NoteMismatch({ .key = sample.Key(), .hidden = sample.Hidden(), .name = record->name.c_str(), .form = formOf(record) });
 				Node bit;
 				bit.key = sample.Key();
@@ -743,6 +751,7 @@ namespace SceneRenderer::Scene
 				event.update.hiddenSite = HiddenSweep::Site();
 				ApplyMirrorUpdate(mirror, event, mirrorMotionNodes, mirrorSkinGeometries, batchHidden, propertyChanged);
 			}
+			HiddenSweep::NoteShare(differ, batch->count);
 			HiddenSweep::Return(batch);
 		}
 		HiddenSweep::NoteJudged(unknown, outranked);
@@ -861,6 +870,18 @@ namespace SceneRenderer::Scene
 			}
 		}
 		referenceStats.recordPins = recordPins.size();
+	}
+
+	void Coordinator::CheckReleasedMeshes()
+	{
+		for (const void* key : mirror.TakeMeshHolders()) {
+			const auto* record = mirror.Geometry(key);
+			const auto pin = recordPins.find(key);
+			if (!record || pin == recordPins.end())
+				continue;
+			auto* geometry = static_cast<RE::BSGeometry*>(pin->second.get());  // lifetime-ok: the record's pin holds it
+			MeshReleaseWatch::NoteHolder(RE::NiPointer<RE::BSGeometry>(geometry), record->rendererData);
+		}
 	}
 
 	void Coordinator::PinMirrorBatch(const EventBatch& a_batch, std::vector<const SceneCapture::Records*>& a_captures, std::size_t& a_records)
@@ -1122,6 +1143,30 @@ namespace SceneRenderer::Scene
 			} else
 				++it;
 		}
+		// The map's nodes. The value and the engine's bits are judged together: a store ahead of the value waits in mapAhead, and a moved
+		// value judges the nodes that are hidden again.
+		const bool mapMoved = std::exchange(verdictMapHides, globals.mapHidesWorld) != globals.mapHidesWorld;
+		if (mapMoved)
+			publishForced = true;  // the frames compare the publication's value with their own (ScenePublication::mapHidesWorld)
+		if (categoryTaken) {
+			if (std::exchange(mapNodesGeneration, categoryTaken->generation) != categoryTaken->generation) {
+				for (const void* key : categoryTaken->mapHidden)
+					if (!mapNodesJudged.contains(key))
+						announceKey(key);
+				mapNodesJudged = categoryTaken->mapHidden;
+			}
+			for (auto it = mapAhead.begin(); it != mapAhead.end();) {
+				if (!MapHide::Ahead(it->second, globals.mapSequence)) {
+					announceKey(it->first);
+					it = mapAhead.erase(it);
+				} else
+					++it;
+			}
+			if (mapMoved)
+				for (const void* key : categoryTaken->mapHidden)
+					if (const auto* record = mirror.Node(key); record && (record->flags & static_cast<std::uint32_t>(RE::NiAVObject::Flag::kHidden)))
+						announceKey(key);
+		}
 		auto aheadOfCapture = [&](const BatchHidden& a_event) {
 			if (a_event.sequence < globals.cullHiddenSequence)
 				return false;
@@ -1133,6 +1178,11 @@ namespace SceneRenderer::Scene
 		stats.hiddenEvents += batchHidden.size();
 		for (const auto& a_event : std::exchange(batchHidden, {})) {
 			const void* a_key = a_event.key;
+			if (categoryTaken && MapHide::Ahead(a_event.sequence, globals.mapSequence) && categoryTaken->mapHidden.contains(a_key)) {
+				auto& sequence = mapAhead[a_key];
+				sequence = std::max(sequence, a_event.sequence);
+				continue;
+			}
 			if (aheadOfCapture(a_event)) {
 				auto& sequence = hiddenAhead[a_key];
 				sequence = std::max(sequence, a_event.sequence);
@@ -1144,8 +1194,12 @@ namespace SceneRenderer::Scene
 		for (auto* geometry : announced)
 			if (const auto entry = tracked.find(geometry); entry != tracked.end()) {
 				auto& kept = entry->second;
-				// The engine stores an actor's bits again and again, so an actor's entry is written again only for another verdict.
-				if (kept.owner.everyFrame && kept.candidateFrame) {
+				// The engine stores an actor's bits again and again, and the map hides every cell's nodes at once. So the entries of both are
+				// written again only for another verdict or another mark.
+				const bool underMap = UnderMapNode(kept);
+				const bool recorded = kept.objectStamp == objectStamp && kept.objectId < tables.objects.size();
+				const bool marked = recorded ? (tables.objects[kept.objectId].flags & kObjectMapHidden) != 0 : underMap;
+				if ((kept.owner.everyFrame || underMap) && marked == underMap && kept.candidateFrame) {
 					const auto reason = kept.candidateReason;
 					const bool frameVerdict = reason == Ineligible::None || reason == Ineligible::Switch || reason == Ineligible::Hidden || reason == Ineligible::Actor;
 					stats.verdictsChecked += frameVerdict ? 1u : 0u;

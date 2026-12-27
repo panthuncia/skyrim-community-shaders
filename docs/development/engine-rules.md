@@ -85,7 +85,8 @@ Development builds stop at a wait that breaks this (`org::runtime::NoteLateWait`
 #### The one exception to rule 6
 
 The hidden sweep (`SceneRenderer/EngineAccess/Capture/HiddenSweep.h`) reads the hidden bits of up to 256 child slots of the live scene graph
-in every game update, and goes round the attached world that way. It is a poll, which rule 6 forbids.
+in every game update, and goes round the attached world that way. While an eighth or more of the bits it reads are wrong, as after a mod hid or showed
+the whole world, it reads up to 4096 slots an update instead. It is a poll, which rule 6 forbids.
 
 **Why the rule is bent here:**
 

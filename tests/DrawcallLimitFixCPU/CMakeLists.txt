@@ -57,6 +57,10 @@ dclf_test(DclfMovedBuffersTests MovedBuffersTests.cpp)
 dclf_test(DclfSharedCountTests SharedCountTests.cpp)
 dclf_test(DclfLoadedCaptureTests LoadedCaptureTests.cpp)
 dclf_test(DclfHiddenSweepTests HiddenSweepTests.cpp)
+dclf_test(DclfMapHideTests MapHideTests.cpp)
+# The geometries compared after another plugin released a mesh.
+dclf_test(DclfMeshHoldersTests MeshHoldersTests.cpp)
+dclf_test(DclfArmedRegionsTests ArmedRegionsTests.cpp)
 dclf_test(LightAttachGateTests LightAttachGateTests.cpp)
 # The kept texture transforms, against a read of every entry.
 dclf_test(DclfTexcoordFollowTests TexcoordFollowTests.cpp)

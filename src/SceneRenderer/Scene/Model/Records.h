@@ -50,6 +50,8 @@ namespace SceneRenderer
 		kObjectTerrainGroupShift = kObjectDecalGroupShift,
 		// The engine draws no shadow-map pass for it, so no shadow view may accept it.
 		kObjectNoShadow = 1u << 22,
+		// Under a node the world map hides. A view skips it while the map hides the world (kCullMapHides).
+		kObjectMapHidden = 1u << 23,
 		// A record for the shadow epochs alone. Always with kObjectNoBindings.
 		kObjectShadowOnly = 1u << 24,
 		// A free slot. Always with kObjectNoBindings and kObjectNoShadow, so loops that skip those skip it too.
@@ -441,6 +443,9 @@ namespace SceneRenderer
 	// A root whose every part DCLF draws (EntryOwnership). FadeStateCS alone owns its state, and the fade write-back gives the
 	// node the GPU's result.
 	inline constexpr std::uint32_t kFadeRootEntryOwned = 1u << 19;
+	// Its members are under a node the world map hides (kObjectMapHidden). The main view doesn't visit it while FadeFrame::mapHides is 1.
+	inline constexpr std::uint32_t kFadeRootMapHiddenShift = 18;
+	inline constexpr std::uint32_t kFadeRootMapHidden = 1u << kFadeRootMapHiddenShift;
 	inline constexpr std::uint32_t kNoFadeRoot = ~0u;
 	// Which of the slot's two seed rows holds the current generation. Toggling it keeps a new seed off the row the installed tables still read.
 	inline constexpr std::uint32_t kFadeRootSeedOdd = 1u << 23;
@@ -451,7 +456,8 @@ namespace SceneRenderer
 	// Bits from the node's seed, and bits from the coordinator's row.
 	inline constexpr std::uint32_t kFadeRootNodeBits = kFadeRootPlanMask | (0xFFu << kFadeRootBitsShift) | kFadeRootTreeThresholds | kFadeRootAlwaysDraw |
 	                                                   kFadeRootPreprocessed | kFadeRootPreprocessHidden;
-	inline constexpr std::uint32_t kFadeRootCoordinatorBits = kFadeRootTreeLod | kFadeRootEntryOwned | kFadeRootSeedOdd | kFadeRootTypeMask | kFadeRootTyped;
+	inline constexpr std::uint32_t kFadeRootCoordinatorBits = kFadeRootTreeLod | kFadeRootMapHidden | kFadeRootEntryOwned | kFadeRootSeedOdd |
+	                                                          kFadeRootTypeMask | kFadeRootTyped;
 	inline constexpr std::size_t FadeSeedRow(std::uint32_t a_slot, std::uint32_t a_bits) { return 2ull * a_slot + ((a_bits & kFadeRootSeedOdd) ? 1u : 0u); }
 	/** @brief False while no seed of the row's generation is there. Must match FadeStateCS.hlsl's MergeSeed. */
 	inline bool MergeFadeSeed(const FadeRootStatic& a_root, const FadeRootStatic* a_seeds, std::size_t a_seedCount, std::uint32_t a_slot, FadeRootStatic& a_out)
@@ -526,8 +532,8 @@ namespace SceneRenderer
 		float animLodAdjust = 0.0f;
 		std::int32_t animCounter = 0;
 		float animDeltaTime = 0.0f;
-		float animStepMax = 0.0f;  // stepMax for one update: the job's updates step one at a time
-		std::uint32_t animPadding = 0;
+		float animStepMax = 0.0f;    // stepMax for one update: the job's updates step one at a time
+		std::uint32_t mapHides = 0;  // 1 while the world map hides the world (FrameView::MapHidesWorld)
 	};
 	// Per root, the scene frame of the batch that updated it and how many updates it made. The job can update a node more than once between culls.
 	inline constexpr std::uint32_t kFadeAnimatedCountBits = 4;

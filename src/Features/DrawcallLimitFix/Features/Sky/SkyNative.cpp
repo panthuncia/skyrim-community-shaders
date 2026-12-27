@@ -12,6 +12,7 @@
 #include "Features/DrawcallLimitFix/Features/Sky/SkyNative.h"
 #include "RenderGraph/Native/WorldPass.h"
 #include "SceneRenderer/EngineAccess/Family/DrawHelpers.h"
+#include "SceneRenderer/EngineAccess/SkinMesh.h"
 #include "SceneRenderer/Gpu/PlacementRows/BillboardRow.h"
 #include "SceneRenderer/Render/FrameDriver.h"
 #include "SceneRenderer/Shading/FrameGlobals.h"
@@ -903,25 +904,64 @@ namespace DCLF::Features::Sky::Native
 		/**
 		 * @brief A sky-object effect (a BSEffectShaderProperty with flag bit 45) as the game half took it: what its Effect draw reads
 		 * (EffectFactsOf), its buffers and the states its setup takes from the property and the alpha property. Not drawable, with
-		 * why, when the draw cannot be computed.
+		 * why, when the draw cannot be computed. Nothing, with why, when the engine has nothing to draw it with either.
 		 */
 		struct SkyEffect
 		{
-			bool drawable = false;
+			bool drawable = false, nothing = false;
 			std::string why;
 			Scenes::Native::EffectFacts facts;
-			// Held, since the draw reads the buffers and the material's textures after the capture.
+			// Held, since the draw reads the material's textures after the capture.
 			RE::NiPointer<RE::BSGeometry> geometry;
 			RE::NiPointer<RE::BSShaderProperty> property;
-			const Family::TriShape* shape = nullptr;
-			std::uint32_t triangles = 0;
-			float radius = 0.0f;  // the world bound's
+			Scenes::Native::ShapeFacts shape;  // holds the buffers, which the engine may replace after the capture
+			std::vector<float> bones;          // a skinned effect's palettes (BoneRows), in the world as the capture found it
+			float radius = 0.0f;               // the world bound's
 			bool twoSided = false, depthTest = false, depthWrite = false;
 			bool blending = false, alphaTest = false;
 			std::uint32_t blendMode = 0;  // the alpha property's pair (AlphaBlendModeOf), 0 for a pair the setup leaves as it finds it
 			bool sourceAlpha = false;     // Linear Lighting decodes its source alpha (LinearLighting::DecodesSourceAlpha)
 			bool aurora = false;          // under the sky's aurora root: CS's IsAurora bit
 		};
+
+		/**
+		 * @brief Takes a_out's buffers, and its palettes for a skinned effect. The vanilla aurora is skinned: its buffers are its skin
+		 * partitions' and it has no renderer data. False, with why, when the effect cannot be drawn. The engine's draw of a shape without
+		 * buffers leaves no pixels, so such a shape is left out here too (SkyEffect::nothing).
+		 */
+		bool TakeShape(const RE::BSGeometry& a_geometry, SkyEffect& a_out)
+		{
+			a_out.shape = Scenes::Native::ShapeFactsOf(a_geometry);
+			const auto& runtime = a_geometry.GetGeometryRuntimeData();
+			const auto* skin = runtime.skinInstance.get();
+			if (!a_out.shape.vertexBuffer || !a_out.shape.indexBuffer) {
+				if (a_out.shape.skinMesh) {
+					const auto mesh = SkinMesh::Capture(a_geometry, *skin->skinPartition);
+					if (const char* refusal = mesh->Refusal()) {
+						a_out.why = std::format("its skin's mesh: {}", refusal);
+						return false;
+					}
+					if (mesh->VertexBuffer() && mesh->EndsOf(SkinMesh::ShownOf(*skin)).back()) {
+						a_out.why = std::format("its skin's index list is not made yet ({})", GpuTextures::kLaterBatch);
+						return false;
+					}
+				}
+				a_out.nothing = true;
+				a_out.why = a_out.shape.skinMesh      ? (a_out.shape.vertexBuffer ? "its skin shows no partition" : "its skin partitions have no vertex buffer") :
+				            !runtime.rendererData     ? (skin ? "no renderer data, and its skin has no partitions" : "no renderer data and no skin") :
+				            !a_out.shape.vertexBuffer ? (a_out.shape.indexBuffer ? "no vertex buffer" : "no vertex buffer and no index buffer") :
+				                                        "no index buffer";
+				return false;
+			}
+			if (a_out.facts.vertex & Effects::EffectFlag::Skinned) {
+				a_out.bones = Scenes::Native::BoneRows(a_geometry);
+				if (a_out.bones.empty()) {
+					a_out.why = std::format("its skin's palettes could not be computed ({} matrices)", skin ? skin->numMatrices : 0u);
+					return false;
+				}
+			}
+			return true;
+		}
 
 		/** @brief Takes a sky-object effect from a geometry under the sky root. Reads the engine. */
 		std::shared_ptr<const SkyEffect> TakeEffect(RE::BSGeometry& a_geometry, RE::BSShaderProperty& a_property)
@@ -938,11 +978,11 @@ namespace DCLF::Features::Sky::Native
 			}
 			if (!Scenes::Native::EffectFactsOf(a_geometry, true, out->facts, out->why))
 				return out;
+			if (!TakeShape(a_geometry, *out))
+				return out;
 			out->drawable = true;
 			out->geometry.reset(&a_geometry);
 			out->property.reset(&a_property);
-			out->shape = reinterpret_cast<const Family::TriShape*>(a_geometry.GetGeometryRuntimeData().rendererData);
-			out->triangles = static_cast<const RE::BSTriShape&>(a_geometry).GetTrishapeRuntimeData().triangleCount;
 			out->radius = a_geometry.worldBound.radius;
 			out->twoSided = a_property.flags.any(Flag::kTwoSided);
 			out->depthTest = a_property.flags.any(Flag::kZBufferTest);
@@ -1260,6 +1300,36 @@ namespace DCLF::Features::Sky::Native
 	namespace
 	{
 		static_assert(sizeof(Scenes::EffectSceneConstants) == kEffectFrameAt, "a sky effect's FrameBuffer rows follow its constants");
+		static_assert(kEffectFrameAt + Scenes::kFrameBytes == kEffectBonesAt, "a skinned sky effect's bones follow its FrameBuffer rows");
+
+		/**
+		 * @brief Appends a skinned effect's palettes to a_bytes. As BuildEffect places a rigid effect: the bones keep their places
+		 * relative to the snapshot's camera, around this render's eye and the previous one.
+		 */
+		void AppendBones(const Frame& a_frame, std::span<const float> a_bones, std::vector<std::byte>& a_bytes)
+		{
+			std::vector<float> rows(a_bones.begin(), a_bones.end());
+			if (a_frame.anchored) {
+				const auto current = a_frame.posAdjust - a_frame.snapshotEye;
+				const auto previous = a_frame.previousPosAdjust - a_frame.snapshotEye;
+				// Each row pair is the previous palette's row, then the current one's. The translation is a row's last value.
+				for (std::size_t pair = 0; pair * 8 < rows.size(); ++pair) {
+					float* const row = &rows[pair * 8];
+					std::copy_n(row + 4, 4, row);
+					row[3] += previous[static_cast<std::uint32_t>(pair % 3)];
+					row[7] += current[static_cast<std::uint32_t>(pair % 3)];
+				}
+			}
+			const auto bytes = std::as_bytes(std::span(rows));
+			a_bytes.insert(a_bytes.end(), bytes.begin(), bytes.end());
+		}
+
+		/** @brief A sky-object effect the engine has nothing to draw with, each object's missing part logged once. */
+		Util::ReasonLog& NothingToDraw()
+		{
+			static Util::ReasonLog log("[DCLF] sky: a sky-object effect has nothing to draw, as in the engine", spdlog::level::info);
+			return log;
+		}
 
 		/** @brief A sky-object effect that cannot be drawn, each reason logged once. */
 		Family::RefusalLog& EffectRefusals()
@@ -1342,7 +1412,8 @@ namespace DCLF::Features::Sky::Native
 			auto c = result.constants;
 			Family::Geometry latched;
 			std::string detail;
-			if (const auto latchResult = Family::LatchGeometry(effect.shape, 0, effect.triangles, Family::kEveryAttribute, D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST, latched, a_owners, &detail);
+			const Family::TriShape shape{ effect.shape.vertexBuffer.get(), effect.shape.indexBuffer.get(), effect.shape.vertexDesc };
+			if (const auto latchResult = Family::LatchGeometry(&shape, 0, effect.shape.triangles, Family::kEveryAttribute, D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST, latched, a_owners, &detail);
 				latchResult != Family::GeometryResult::Ok) {
 				a_why = std::format("geometry: {} {}", Family::ReasonOf(latchResult), detail);
 				return PassResult::Failed;
@@ -1418,6 +1489,8 @@ namespace DCLF::Features::Sky::Native
 			a_draw.effect.resize(kEffectFrameAt + Scenes::kFrameBytes);
 			std::memcpy(a_draw.effect.data(), &c, sizeof(c));
 			std::memcpy(a_draw.effect.data() + kEffectFrameAt, frame, Scenes::kFrameBytes);
+			if (result.vertex & EF::Skinned)
+				AppendBones(a_frame, effect.bones, a_draw.effect);
 			a_draw.viewport = a_frame.viewport;
 			return PassResult::Drawn;
 		}
@@ -1486,6 +1559,10 @@ namespace DCLF::Features::Sky::Native
 			// The effects' states carry from pass to pass. The clouds' techniques set every state the effects change.
 			modes = a_groupModes;
 			for (const auto* object : a_effects) {
+				if (object->effect && object->effect->nothing) {
+					(void)NothingToDraw().Report(object->name, object->effect->why);
+					continue;
+				}
 				if (!object->effect || !object->effect->drawable) {
 					EffectRefusals().Report(object->name, object->effect ? object->effect->why : std::string());
 					continue;
