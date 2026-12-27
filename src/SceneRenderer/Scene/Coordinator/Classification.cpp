@@ -70,36 +70,6 @@ namespace SceneRenderer::Scene
 		return found;
 	}
 
-	RE::NiNode* Coordinator::FindCategoryNodeLive(RE::NiAVObject* a_object, Ineligible* a_parentReason) const
-	{
-		Snapshot::CopyGroup::Touch("Coordinator::FindCategoryNodeLive");
-		if (ViewRoot(a_object)) {
-			if (a_parentReason)
-				*a_parentReason = Ineligible::None;
-			return static_cast<RE::NiNode*>(a_object);
-		}
-		Ineligible reason = Ineligible::None;
-		const RE::NiAVObject* top = a_object;
-		RE::NiNode* node = a_object ? a_object->parent : nullptr;
-		for (std::uint32_t depth = 0; node && depth < kMaxParentDepth; ++depth, node = node->parent) {
-			if (categoryNodes.contains(node)) {
-				if (a_parentReason)
-					*a_parentReason = reason;
-				return node;
-			}
-			reason = Eligibility::CombineParentReasons(reason, Eligibility::ParentReason(node));
-			top = node;
-		}
-		if (!node && top && !top->parent && !alwaysRenderRoots.empty()) {
-			if (const auto it = alwaysRenderRoots.find(top); it != alwaysRenderRoots.end()) {
-				if (a_parentReason)
-					*a_parentReason = reason;
-				return it->second.category;
-			}
-		}
-		return nullptr;
-	}
-
 	void Coordinator::TakeCategoryCapture()
 	{
 		// Taken before the drains so the portal roots it pushed are in this pass's batch.

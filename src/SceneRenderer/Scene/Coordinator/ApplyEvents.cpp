@@ -20,8 +20,6 @@
 
 #include "TextureStreaming/Streamer.h"
 
-#include "RenderGraph/Frame/FrameDriver.h"
-
 namespace SceneRenderer::Scene
 {
 	namespace
@@ -243,13 +241,6 @@ namespace SceneRenderer::Scene
 		RefreshBatchCategories(index);
 		ApplyAttachDetach(index);
 
-		{
-			// Parity only. Never a live walk while a load screen is up.
-			DCLF_SCENE_PART(Validate, "CS.DCLF.Scene.Validate");
-			if (Policy::ValidateTrackedSlice() && !channels.loadingSeen.load(std::memory_order_acquire) &&
-				std::exchange(validatedFrame, PassStamp()) != PassStamp())
-				ValidateSlice(*batch);
-		}
 		DCLF_SCENE_PART(StructuralEvents, "CS.DCLF.Scene.StructuralEvents");
 		ComponentsChannelKeys(Api::ChannelApply::BeforeStructural, *batch);
 		propertyChanged.insert(propertyChanged.end(), batch->properties.begin(), batch->properties.end());
@@ -1006,78 +997,6 @@ namespace SceneRenderer::Scene
 					Reclassify(entry->first, entry->second);
 			return true;
 		});
-	}
-
-	void Coordinator::ValidateSlice(const EventBatch& a_batch)
-	{
-		// Missed-detach net. A slice per frame keeps the cost flat.
-		if (tracked.empty())
-			return;
-		std::vector<RE::BSGeometry*> stale;
-		// The engine is ahead of the events: a detach is held for a re-attach until the game update's capture, many passes later, and a
-		// hook may still be running on another thread. So a suspect counts only once every event from before it was found is applied:
-		// the batch's floor is past it and the held detaches were pushed twice (the push in progress may have missed one). One captured
-		// again meanwhile has moved, and any difference now is a new one.
-		const auto suspect = [this](RE::BSGeometry* a_geometry) {
-			const auto* record = mirror.Node(a_geometry);
-			validationSuspects.push_back({ a_geometry, record ? record->sequence : 0, SceneCapture::NextSequence(), SceneTracker::HeldDetachRounds() });
-		};
-		ankerl::unordered_dense::set<const RE::BSGeometry*> waiting;
-		for (const auto& entry : std::exchange(validationSuspects, {})) {
-			const auto it = tracked.find(entry.geometry);
-			if (it == tracked.end() || FindCategoryNodeLive(entry.geometry, nullptr) == it->second.categoryNode)
-				continue;
-			const auto* record = mirror.Node(entry.geometry);
-			if ((record ? record->sequence : 0) != entry.captured) {
-				suspect(entry.geometry);
-			} else if (a_batch.floor <= entry.number || a_batch.heldDetachRounds < entry.round + 2) {
-				validationSuspects.push_back(entry);
-			} else {
-				stale.push_back(entry.geometry);
-			}
-			waiting.insert(entry.geometry);
-		}
-		const std::size_t size = tracked.size();
-		const std::size_t count = std::min(kValidationSlice, size);
-		for (std::size_t i = 0; i < count; ++i) {
-			validationCursor = (validationCursor + 1) % size;
-			auto it = tracked.begin() + static_cast<std::ptrdiff_t>(validationCursor);
-			Ineligible reason = Ineligible::None;
-			if (FindCategoryNodeLive(it->first, &reason) != it->second.categoryNode) {
-				if (!waiting.contains(it->first))
-					suspect(it->first);
-			} else if (it->second.parentReason != reason) {
-				it->second.parentReason = reason;
-				it->second.candidateFrame = 0;
-				pendingEvaluation.push_back(it->first);
-			}
-		}
-		// What the engine shows now, so the log names the engine change that had no event. A node is named only while it is a category node.
-		const auto describe = [&](RE::BSGeometry* a_geometry) {
-			const auto nameOf = [](const RE::NiAVObject* a_object) { return a_object && a_object->name.c_str() ? a_object->name.c_str() : ""; };
-			RE::NiNode* const was = [&]() -> RE::NiNode* { const auto it = tracked.find(a_geometry); return it != tracked.end() ? it->second.categoryNode : nullptr; }();
-			std::string chain;
-			const RE::NiAVObject* top = a_geometry;
-			for (const auto* node = a_geometry->parent; node && chain.size() < 1024; node = node->parent) {
-				chain += fmt::format(" <- '{}' {}{}", nameOf(node), fmt::ptr(node), categoryNodes.contains(const_cast<RE::NiNode*>(node)) ? " (category)" : "");
-				top = node;
-			}
-			const auto* owner = a_geometry->GetUserData();
-			for (const RE::NiAVObject* at = a_geometry; at && !owner; at = at->parent)
-				owner = at->GetUserData();
-			const auto* live = FindCategoryNodeLive(a_geometry, nullptr);
-			return fmt::format("'{}' {} of {:08X} '{}': tracked under {}{}, now under {} '{}'; chain{}{}", nameOf(a_geometry), fmt::ptr(a_geometry),
-				owner ? owner->GetFormID() : 0u, owner && owner->GetBaseObject() && owner->GetBaseObject()->GetName() ? owner->GetBaseObject()->GetName() : "",
-				fmt::ptr(was), was && categoryNodes.contains(was) ? fmt::format(" '{}' (still a category node)", nameOf(was)) : std::string(" (no longer a category node)"),
-				fmt::ptr(live), nameOf(live), chain, top && !top->parent ? " (top has no parent)" : "");
-		};
-		// A missed detach is a defect: fatal in development builds. Elsewhere it is counted and the entry dropped.
-		for (auto* geometry : stale) {
-			::RenderGraph::Frame::Driver::NoteTapError(::RenderGraph::Frame::Driver::TapError::SceneMismatch, ::RenderGraph::Frame::SegmentId::Count,
-				fmt::format("tracked-set check: geometry {} is tracked under a category node it no longer has (a missed detach)", describe(geometry)));
-			EraseTracked(geometry, "missed detach");
-			++stats.validationDrops;
-		}
 	}
 
 	void Coordinator::ListHiddenChain(RE::BSGeometry* a_geometry, Tracked& a_tracked)

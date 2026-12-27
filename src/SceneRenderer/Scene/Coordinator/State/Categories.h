@@ -25,6 +25,5 @@ namespace SceneRenderer::Scene
 		// before the hidden test, and its hidden events announce nothing.
 		std::array<const RE::NiNode*, Extensions::kViewSets> viewRoots{};
 		CoordinatorTracked::TrackSource addSource = CoordinatorTracked::TrackSource::AttachEvent;
-		std::size_t validationCursor = 0;
 	};
 }

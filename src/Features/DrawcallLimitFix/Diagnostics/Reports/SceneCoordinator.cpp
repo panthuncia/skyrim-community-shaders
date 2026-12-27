@@ -466,9 +466,9 @@ namespace DCLF::Reports
 				stats.materialsEvaluated, stats.materialWrites, stats.materialsRewritten, stats.materialsHeld,
 				stats.frameMaterialSamples,
 				stats.materialCacheEntries, stats.materialCacheEvicted, stats.materialEvictedMember);
-			logger::info("[DCLF] tracked {} under {} category nodes: {} objects, {} geometries, {} pipelines, {} materials; left native:{}; events +{} -{} ({} geometries moved), validation drops {}{}{}",
+			logger::info("[DCLF] tracked {} under {} category nodes: {} objects, {} geometries, {} pipelines, {} materials; left native:{}; events +{} -{} ({} geometries moved){}",
 				stats.tracked, stats.categoryNodes, stats.objects, stats.geometries, stats.pipelines, stats.materials, ineligibleText,
-				stats.attachedEvents, stats.detachedEvents, stats.detachMoves, stats.validationDrops, stats.validationDrops ? " <- DETACH" : "", partText);
+				stats.attachedEvents, stats.detachedEvents, stats.detachMoves, partText);
 			{
 				// What only the coordinator's references keep alive.
 				Diagnostics::SoleHolds geometries, properties, sources, fadeNodes, takenPins, takenNodes, renderRoots;

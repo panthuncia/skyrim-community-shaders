@@ -3,7 +3,6 @@
 
 #include "RenderGraph/Relocation/Holders.h"
 #include "RenderGraph/RenderGraphRuntime.h"
-#include "SceneRenderer/Settings/Switches.h"
 
 #include <ORGModuleServices/BackingPool.h>
 #include <ORGModuleServices/ElasticCapacity.h>

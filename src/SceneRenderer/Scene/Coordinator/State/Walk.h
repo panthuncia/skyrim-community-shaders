@@ -131,7 +131,6 @@ namespace SceneRenderer::Scene
 		std::vector<PerFrameItem> perFrameSet;
 		std::uint64_t trackedLayout = 0;
 		std::uint64_t perFrameLayout = ~0ull;
-		std::uint32_t validatedFrame = ~0u;  // the pass that ran the validation slice: once a pass
 		std::vector<RE::BSGeometry*> pendingEvaluation;
 		std::array<std::uint32_t, static_cast<std::size_t>(Ineligible::Count)> buckets{};
 		struct DeltaStats

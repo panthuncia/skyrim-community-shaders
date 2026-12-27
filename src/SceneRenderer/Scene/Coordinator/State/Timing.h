@@ -36,7 +36,6 @@ namespace SceneRenderer
 	{
 		CategoryNodes,     // the attach queue's drain and RefreshCategoryNodes
 		AttachDetach,      // MergeSubtree per attach, EraseTracked per detach
-		Validate,          // ValidateSlice
 		StructuralEvents,  // the fade, property, node and switch queues' drains
 		Prologue,          // used sets, change log trim, LOD fade settings, GpuResources::BeginFrame
 		SweepSlots,        // UpdateSlotReferences and the slot expiry
@@ -66,7 +65,7 @@ namespace SceneRenderer
 	};
 
 	inline constexpr std::array<const char*, static_cast<std::size_t>(ScenePart::Count)> kScenePartNames{
-		"category nodes", "attach/detach", "validate", "structural events", "prologue", "sweep slots", "cull hidden bits",
+		"category nodes", "attach/detach", "structural events", "prologue", "sweep slots", "cull hidden bits",
 		"schedule", "switch events", "evaluate", "geometry scan", "later rounds", "shadow sets",
 		"object sweep", "entry candidates", "face walk", "shading", "placement plan", "joins", "commit", "publish",
 		"evaluate (fan-out)", "evaluate merge", "joins (fan-out)", "joins merge", "subtrees (fan-out)", "subtrees merge"
