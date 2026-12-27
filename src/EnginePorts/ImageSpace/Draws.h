@@ -75,11 +75,4 @@ namespace RenderGraph::Engine::ImageSpace
 	* is an error naming it and draws nothing.
 	*/
 	void RenderStep(const RE::BSImagespaceShader* a_shader, const void* a_param);
-
-	/**
-	* @brief The current effect's DispatchComputeShader (AE 0x1414f8be0: PreRender, the compute shader's Dispatch, PostRender) as a CS
-	* step. The effect wrote its CS b0 rows before the call, and Renderer::DispatchCSShader (AE 0x140e49cb0) only applies state, binds
-	* that buffer and dispatches, so the step is staged from the buffer with neither.
-	*/
-	void DispatchStep(RE::BSImagespaceShader* a_shader, std::array<std::uint32_t, 3> a_groups);
 }

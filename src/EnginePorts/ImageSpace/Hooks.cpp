@@ -91,36 +91,19 @@ namespace RenderGraph::Engine::ImageSpace
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
 
-		/** @brief BSImagespaceShader::DispatchComputeShader (100952 / 107734), which the engine still calls for the compute SAO. */
+		/**
+		* @brief BSImagespaceShader::DispatchComputeShader (100952 / 107734). CS stands in for every engine function that calls it, so only a
+		* plugin's call reaches it, and there is no step for that.
+		*/
 		struct DispatchComputeShader
 		{
-			static void thunk(RE::BSImagespaceShader* a_shader, std::uint32_t a_x, std::uint32_t a_y, std::uint32_t a_z)
+			static void thunk(RE::BSImagespaceShader* a_shader, std::uint32_t, std::uint32_t, std::uint32_t)
 			{
 				if (!CanTake(a_shader))
 					return;
 				EnterScope();
-				WithEffect(a_shader, true, {}, [&] { DispatchStep(a_shader, { a_x, a_y, a_z }); });
+				NoPassDraw(a_shader, true, "a dispatch outside every CS step");
 				LeaveScope();
-			}
-			static inline REL::Relocation<decltype(thunk)> func;
-		};
-
-		/**
-		* @brief The compute SAO (100526 / 107252). CS's frame calls it after the world render, before the post chain, when its
-		* helper's flag is set (bSAO_CS_Enable:Display or ToggleSAOCS). Its this is the helper at ImageSpaceManager+0x1d0.
-		*/
-		struct RenderSaoCs
-		{
-			static void thunk(void* a_helper, void* a_camera)
-			{
-				// Its batch stays open: it runs before the post chain, where the sun stage may still be open, and its steps belong to the
-				// post stage.
-				EnterScope(true);
-				{
-					const SaoCsGuard guard(a_helper);
-					func(a_helper, a_camera);
-					LeaveScope();
-				}
 			}
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
@@ -192,13 +175,12 @@ namespace RenderGraph::Engine::ImageSpace
 			std::uintptr_t Address() const { return id.address(); }
 		};
 
-		std::array<HookedEntry, 6>& HookedEntries()
+		std::array<HookedEntry, 5>& HookedEntries()
 		{
-			static std::array<HookedEntry, 6> entries{ {
+			static std::array<HookedEntry, 5> entries{ {
 				{ REL::RelocationID(100950, 107732), "an ImageSpace effect's draw (BSImagespaceShader::Render)", nullptr },
 				{ REL::RelocationID(100951, 107733), "an ImageSpace effect's draw into targets its caller set", nullptr },
 				{ REL::RelocationID(100952, 107734), "an ImageSpace effect's compute dispatch", nullptr },
-				{ REL::RelocationID(100526, 107252), "the compute ambient occlusion", [] { return RenderSaoCs::func.address(); } },
 				{ REL::RelocationID(99025, 105676), "ImageSpaceManager::RenderEffect", [] { return RenderEffect::func.address(); } },
 				{ REL::RelocationID(99029, 105680), "ImageSpaceManager::RenderEffect's texture form (a book's pages)", [] { return RenderTextureEffect::func.address(); } },
 			} };
@@ -378,13 +360,12 @@ namespace RenderGraph::Engine::ImageSpace
 		stl::detour_thunk<ShaderRender>(REL::RelocationID(100950, 107732));
 		stl::detour_thunk<ExplicitRender>(REL::RelocationID(100951, 107733));
 		stl::detour_thunk<DispatchComputeShader>(REL::RelocationID(100952, 107734));
-		stl::detour_thunk<RenderSaoCs>(REL::RelocationID(100526, 107252));
 		stl::detour_thunk<DrawTriShape>(REL::RelocationID(75477, 77263));
 		stl::detour_thunk<DispatchCSShader>(REL::RelocationID(75532, 77329));
 		stl::detour_thunk<RenderEffect>(REL::RelocationID(99025, 105676));
 		stl::detour_thunk<RenderTextureEffect>(REL::RelocationID(99029, 105680));
 		auto& state = IS();
-		state.installed = ShaderRender::func.address() && ExplicitRender::func.address() && DispatchComputeShader::func.address() && RenderSaoCs::func.address() &&
+		state.installed = ShaderRender::func.address() && ExplicitRender::func.address() && DispatchComputeShader::func.address() &&
 		                  DrawTriShape::func.address() && DispatchCSShader::func.address() && RenderEffect::func.address() &&
 		                  RenderTextureEffect::func.address();
 		if (!state.installed)
@@ -392,7 +373,7 @@ namespace RenderGraph::Engine::ImageSpace
 		SaveHookedEntries();
 		MainTick::Add("the ImageSpace shader check", &ReplacedShadersTick);
 		logger::info(
-			"[ORG] ImageSpace: hooks installed (BSImagespaceShader::Render and its explicit-target form, DispatchComputeShader, the compute SAO, DrawTriShape, "
+			"[ORG] ImageSpace: hooks installed (BSImagespaceShader::Render and its explicit-target form, DispatchComputeShader, DrawTriShape, "
 			"DispatchCSShader, RenderEffect and its texture form)");
 	}
 

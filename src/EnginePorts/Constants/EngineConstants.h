@@ -33,12 +33,6 @@ namespace RenderGraph::Engine::Constants
 	/** @brief Copies a_bytes into this frame's ring, padded to whole rows (at most 64 KiB). Empty when inactive. Render owner. */
 	Location Upload(std::span<const std::byte> a_bytes);
 
-	/**
-	* @brief What the engine last wrote to its CS b0 buffer. An engine function that prepares a dispatch fills it just before. Empty
-	* when it was never written. Valid until the engine's next map of it. Render owner.
-	*/
-	std::span<const std::byte> EngineComputeRows();
-
 	/** @brief Answers the pool buffers' maps (Tripwire::SetMapHooks). */
 	void InstallGameHooks();
 

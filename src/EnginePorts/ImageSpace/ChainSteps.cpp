@@ -114,8 +114,6 @@ namespace RenderGraph::Engine::ImageSpace
 				return "the frozen background's copy";
 			case kLensFlare:
 				return "the lens flares";
-			case kSaoCs:
-				return "the compute SAO";
 			default:
 				return fmt::format("group {}", a_group);
 			}
@@ -124,7 +122,7 @@ namespace RenderGraph::Engine::ImageSpace
 		/** @brief Which of the chain's temporal steps can run at a revision's values. */
 		struct Temporal
 		{
-			bool taa = false, taaWater = false, saoCs = false;
+			bool taa = false, taaWater = false;
 		};
 
 		/**
@@ -137,7 +135,7 @@ namespace RenderGraph::Engine::ImageSpace
 		{
 			const auto shape = a_values.Get(Frame::Vars::EngineImageSpace());
 			const bool taa = !globals::features::upscaling.loaded || a_values.Get(Frame::Vars::UpscaleMethod()) == Frame::Vars::Upscaler::TAA;
-			return { .taa = taa, .taaWater = taa && shape.taaWater, .saoCs = shape.saoCs };
+			return { .taa = taa, .taaWater = taa && shape.taaWater };
 		}
 
 		/** @brief The chain's key at a revision's values, or none while the engine is not ready for it. */
@@ -149,14 +147,14 @@ namespace RenderGraph::Engine::ImageSpace
 				return std::nullopt;
 			const auto temporal = TemporalOf(a_values);
 			return ChainKey{ a_values.Get(Frame::Vars::DisplaySize()), Frame::Vars::WorldSize(a_values), Engine::UiTargets::With(a_values.Get(Frame::Vars::HdrEnabled())).hdr,
-				shape->luminanceLevels, shape->effects, shape->states, temporal.taa, temporal.taaWater, temporal.saoCs,
+				shape->luminanceLevels, shape->effects, shape->states, temporal.taa, temporal.taaWater,
 				Engine::Targets::DisplayFill::WorldAtDisplaySize(a_values) && a_values.Get(Frame::Vars::UpscaleMethod()) <= Frame::Vars::Upscaler::TAA,
 				PostProcessingPasses::PostsScene(a_values) };
 		}
 
 		/**
-		* @brief The engine target an owned texture is made like: a_target when the engine made it, else a_full. The compute SAO's downscaled
-		* targets exist only with bSAO_CS_Downscaled, and TAA's water targets only with bTAAWater at boot.
+		* @brief The engine target an owned texture is made like: a_target when the engine made it, else a_full. TAA's water targets
+		* exist only with bTAAWater at boot.
 		*/
 		std::int32_t OwnedLike(std::int32_t a_target, std::int32_t a_full, const Frame::Inputs* a_in = ProgramInputs())
 		{
@@ -173,8 +171,6 @@ namespace RenderGraph::Engine::ImageSpace
 			on[ChainGroup::kComposite] = true;
 			// The engine draws lens flares only for the lights it sees this frame, which Begin cannot know. Gated, so frames without them skip.
 			on[ChainGroup::kLensFlare] = true;
-			// The compute SAO runs while its helper's flag is set, which the console's ToggleSAOCS flips at any time. Gated, so frames without it skip.
-			on[ChainGroup::kSaoCs] = true;
 			for (std::uint32_t slot = 0; slot < 8; ++slot) {
 				if (!(post.slots >> slot & 1u))
 					continue;
@@ -321,42 +317,6 @@ namespace RenderGraph::Engine::ImageSpace
 		public:
 			ChainStepList(const ChainSteps& a_chain, const ChainKey& a_key) :
 				chain(a_chain), key(a_key), kFinal(a_key.Final()) {}
-
-			/** @brief The compute SAO, which runs before the chain. Part 0. */
-			void AddSaoCs()
-			{
-				if (!key.saoCs)
-					return;
-				// The compute SAO (100526 / 107252), which runs after the world render and before the chain. The camera Z pass is half the
-				// render size in groups and writes the first three mips of kSAO_CAMERAZ. With bSAO_CS_Downscaled the later passes use the
-				// half-size targets (DS, + 1). The raw AO writes kSAO_RAWAO + DS + 2 x parity and reads the other history; the parity is
-				// the helper's (+0x24), flipped at each call. The engine's t1 sampler is point clamp.
-				{
-					StepDesc z{ .name = "saocs.cameraz", .output = Engine(T::kSAO_CAMERAZ, 0), .output1 = Engine(T::kSAO_CAMERAZ, 1), .output2 = Engine(T::kSAO_CAMERAZ, 2) };
-					z.inputs[0] = mainDepth;
-					Add(0, ChainGroup::kSaoCs, WorldScope::SaoCs, E::ISSAOCameraZAndMipsCS, 0, std::move(z));
-					for (std::uint16_t ds = 0; ds < 2; ++ds)
-						for (std::uint16_t p = 0; p < 2; ++p) {
-							const auto variant = Variant::SaoCs(ds, p);
-							StepDesc a{ .name = fmt::format("saocs.rawao.d{}.h{}", ds, p), .output = Owned(chain.saoCsHistory[ds + 2 * p]) };
-							a.inputs[0] = Engine(T::kSAO_CAMERAZ);
-							a.inputs[1] = Owned(chain.saoCsHistory[ds + 2 * (1 - p)]);
-							a.inputs[2] = Engine(T::kMOTION_VECTOR);
-							a.samplers[0] = { 0, 2 };
-							a.samplers[1] = kPoint;  // the engine's
-							a.samplers[2] = kLinear;
-							Add(0, ChainGroup::kSaoCs, WorldScope::SaoCs, E::ISSAORawAOCS, variant, std::move(a));
-							StepDesc h{ .name = fmt::format("saocs.blur.h.d{}.h{}", ds, p), .output = Owned(chain.saoCsTemp[ds]) };
-							h.inputs[0] = Owned(chain.saoCsHistory[ds + 2 * p]);
-							Add(0, ChainGroup::kSaoCs, WorldScope::SaoCs, E::ISSAOBlurHCS, variant, std::move(h));
-						}
-					for (std::uint16_t ds = 0; ds < 2; ++ds) {
-						StepDesc v{ .name = fmt::format("saocs.blur.v.d{}", ds), .output = Owned(chain.saoCsOut[ds]) };
-						v.inputs[0] = Owned(chain.saoCsTemp[ds]);
-						Add(0, ChainGroup::kSaoCs, WorldScope::SaoCs, E::ISSAOBlurVCS, ds, std::move(v));
-					}
-				}
-			}
 
 			/** @brief The lens flares' visibility and sprite passes. Part 0. */
 			void AddLensFlares()
@@ -771,15 +731,6 @@ namespace RenderGraph::Engine::ImageSpace
 				KeptExtentLike(history, T::kTEMPORAL_AA_ACCUMULATION_1);
 			for (std::uint32_t i = 0; i < chain.taaWaterHistory.size(); ++i)
 				KeptExtentLike(chain.taaWaterHistory[i], OwnedLike(static_cast<std::int32_t>(T::kTEMPORAL_AA_WATER_1) + static_cast<std::int32_t>(i), T::kTEMPORAL_AA_ACCUMULATION_1));
-			for (std::uint32_t i = 0; i < chain.saoCsHistory.size(); ++i)
-				KeptExtentLike(chain.saoCsHistory[i], OwnedLike(static_cast<std::int32_t>(T::kSAO_RAWAO) + static_cast<std::int32_t>(i), static_cast<std::int32_t>(T::kSAO_RAWAO) + static_cast<std::int32_t>(i & 2)));
-			for (std::int32_t ds = 0; ds < 2; ++ds) {
-				D3D11_TEXTURE2D_DESC desc{};
-				if (OwnedDescLike(OwnedLike(static_cast<std::int32_t>(T::kSAO_TEMP_BLUR) + ds, T::kSAO_TEMP_BLUR), desc))
-					MakeTransient(chain.saoCsTemp[ds], desc, fmt::format("ImageSpace::SAOCSBlurTemp{}", ds));
-				if (OwnedDescLike(OwnedLike(static_cast<std::int32_t>(T::kSAO) + ds, T::kSAO), desc))
-					MakeTransient(chain.saoCsOut[ds], desc, fmt::format("ImageSpace::SAOCS{}", ds));
-			}
 			MakeTransient(chain.bloomSwap, T::kHDR_BLURSWAP, "ImageSpace::BloomSwap");
 			MakeTransient(chain.dofDown, T::kLDR_DOWNSAMPLE0, "ImageSpace::DofDownsample");
 			MakeTransient(chain.dofSwap, T::kLDR_BLURSWAP, "ImageSpace::DofBlurSwap");
@@ -962,7 +913,6 @@ namespace RenderGraph::Engine::ImageSpace
 				return;
 			const auto& chain = Chain();
 			ChainStepList list(chain, a_build.key);
-			list.AddSaoCs();
 			list.AddLensFlares();
 			list.AddComposites();
 			list.AddPreTonemapSlots();
@@ -1112,13 +1062,6 @@ namespace RenderGraph::Engine::ImageSpace
 			state.postKeep.push_back(vertexAt.owner);
 			++state.taken;
 		}
-
-		/** @brief bSAO_CS_Downscaled as the helper's constructor copied it (528131 / 415076). The steps after camera Z then use the half-size targets. */
-		bool SaoCsDownscaled()
-		{
-			static REL::Relocation<const bool*> downscaled{ REL::RelocationID(528131, 415076) };
-			return *downscaled.get();
-		}
 	}
 
 	ChainSteps& Chain()
@@ -1149,14 +1092,6 @@ namespace RenderGraph::Engine::ImageSpace
 			DeclareKept(chain.taaWaterHistory[i], fmt::format("ImageSpace::TAAWaterHistory{}", i), temporalDependencies,
 				[like](const Frame::Inputs& a_in, D3D11_TEXTURE2D_DESC& a_desc) {
 					return HistoryDescLike(OwnedLike(like, T::kTEMPORAL_AA_ACCUMULATION_1, &a_in), TemporalOf(a_in).taaWater, a_desc, a_in);
-				});
-		}
-		for (std::uint32_t i = 0; i < chain.saoCsHistory.size(); ++i) {
-			const auto like = static_cast<std::int32_t>(T::kSAO_RAWAO) + static_cast<std::int32_t>(i);
-			const auto full = static_cast<std::int32_t>(T::kSAO_RAWAO) + static_cast<std::int32_t>(i & 2);
-			DeclareKept(chain.saoCsHistory[i], fmt::format("ImageSpace::SAOCSRawAO{}", i), temporalDependencies,
-				[like, full](const Frame::Inputs& a_in, D3D11_TEXTURE2D_DESC& a_desc) {
-					return HistoryDescLike(OwnedLike(like, full, &a_in), TemporalOf(a_in).saoCs, a_desc, a_in);
 				});
 		}
 		// The pair follows the luminance chain's last level. One texel like the first level while the levels have no pair.
@@ -1387,45 +1322,6 @@ namespace RenderGraph::Engine::ImageSpace
 			return StageStep(client, entry, part.SpecOf(entry), a_effect, false, {});
 		StageLensFlareSprite(client, entry, part.count);
 		return true;
-	}
-
-	bool SaoCsStepNow()
-	{
-		return Chain().saoCsHelper && IS().on && Chain().group.Registered();
-	}
-
-	bool TakeSaoCsStep(std::size_t a_effect, std::array<std::uint32_t, 3> a_groups)
-	{
-		using E = Effects;
-		auto& state = IS();
-		auto& chain = Chain();
-		// The first run asks for the textures and steps. Until the revision with them is adopted, the draws below are lag.
-		if (!std::exchange(state.saoCsRan, true))
-			RaiseShape("ImageSpace: the compute SAO ran");
-		const auto id = kEffects[a_effect].id;
-		constexpr auto segment = Frame::SegmentId::Ui;
-		const auto downscaled = static_cast<std::uint16_t>(SaoCsDownscaled() ? 1u : 0u);
-		const auto parity = static_cast<std::uint16_t>(*reinterpret_cast<const std::uint32_t*>(chain.saoCsHelper + 0x24) & 1u);
-		std::uint16_t variant = 0;
-		if (id == E::ISSAORawAOCS || id == E::ISSAOBlurHCS)
-			variant = Variant::SaoCs(downscaled, parity);
-		else if (id == E::ISSAOBlurVCS)
-			variant = downscaled;
-		const StepKey key{ WorldScope::SaoCs, id, variant };
-		const auto what = [&] { return fmt::format("compute SAO step {} (variant {:#x})", kEffects[a_effect].effectName, variant); };
-		const auto find = chain.group.Find(key);
-		// Behind: the engine dispatches for variables the build the frame runs was not made for, such as a new size.
-		if (!chain.group.Draws(find, segment, what, "in Main::Draw's compute SAO"))
-			return true;
-		const auto entry = find.at.entry;
-		const auto& part = find.Part();
-		auto& client = state.post[static_cast<std::size_t>(chain.group.PartOf(find.at.part))];
-		// The group is always on, so a row off is a build made without it, and a pass not made was left out by its graph build (MakePass).
-		if (!RowOn(segment, part.RowOf(entry)) || !part.Made(entry) || !part.SpecOf(entry)) {
-			Frame::Driver::NoteStepLag(segment, client.id, what());
-			return true;
-		}
-		return StageStep(client, entry, part.SpecOf(entry), a_effect, true, a_groups);
 	}
 
 	void OpenThrough()

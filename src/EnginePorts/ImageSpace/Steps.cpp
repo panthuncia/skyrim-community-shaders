@@ -156,12 +156,9 @@ namespace RenderGraph::Engine::ImageSpace
 		});
 
 		/** @brief Development builds: an error, once per effect, when a step's rows hold another size than the texture it binds. */
-		void CheckSizeRows(const Spec& a_spec, std::size_t a_effect, bool a_compute)
+		void CheckSizeRows(const Spec& a_spec, std::size_t a_effect)
 		{
 			const auto& native = NativeSteps::Get();
-			// The rows of a dispatch whose constants are the engine's buffer are not here.
-			if (a_compute && !native.computeRows)
-				return;
 			const auto found = std::ranges::find(kSizeRows, kEffects[a_effect].id, &SizeRow::effect);
 			if (found == kSizeRows.end() || found->row >= native.rows.count)
 				return;
@@ -320,7 +317,7 @@ namespace RenderGraph::Engine::ImageSpace
 		auto& state = IS();
 #if !defined(CS_RELEASE_PROFILE)
 		if (a_spec)
-			CheckSizeRows(*a_spec, a_effect, a_compute);
+			CheckSizeRows(*a_spec, a_effect);
 #endif
 		Pending pending{ .entry = a_entry, .compute = a_compute, .groups = a_groups };
 		std::vector<std::shared_ptr<const void>> blocks;

@@ -34,8 +34,7 @@ namespace RenderGraph::Engine::ImageSpace
 		inline constexpr std::uint8_t kScreenshot = 28;
 		inline constexpr std::uint8_t kCapture = 29;    // a frozen world's capture frame copies the final target into kMENUBG
 		inline constexpr std::uint8_t kLensFlare = 30;  // the lens flares' visibility and sprite passes
-		inline constexpr std::uint8_t kSaoCs = 31;      // the compute SAO, which Main::Draw runs before the chain
-		inline constexpr std::uint8_t kCount = 32;
+		inline constexpr std::uint8_t kCount = 31;
 	}
 
 	/**
@@ -50,7 +49,7 @@ namespace RenderGraph::Engine::ImageSpace
 		bool hdr = false;  // HDR Display's scene texture is the final target
 		std::uint32_t levels = 0, effects = 0, states = 0;
 		// The steps whose histories the revision makes at full size (TemporalOf).
-		bool taa = false, taaWater = false, saoCs = false;
+		bool taa = false, taaWater = false;
 		// The world has the display's size and no SDK upscaler writes the display colour, so kMAIN is the scene that refraction reads.
 		bool refractionDirect = false;
 		// Post Processing's chain writes PostedScene in this revision (PostProcessingPasses::PostsScene), so the tonemap has the steps that read it.
@@ -82,10 +81,6 @@ namespace RenderGraph::Engine::ImageSpace
 		OwnedTarget posted;
 		// The adapted luminance pair, published for DCLF's character light, which reads it in place of the engine's target.
 		std::array<OwnedTarget, 2> adapt;
-		// The compute SAO's own textures. The engine's SAO targets have no memory (the pixel SAO port has its own), and nothing
-		// later reads the compute SAO's results. History by downscale + 2 x parity, the others by downscale.
-		std::array<OwnedTarget, 4> saoCsHistory;
-		std::array<OwnedTarget, 2> saoCsTemp, saoCsOut;
 		// The TAA water form's history, standing in for kTEMPORAL_AA_WATER_1 and _2 ([0] and [1]). The engine makes those only when
 		// bTAAWater is on at boot, and the console (ttaaw) turns the form on at any time.
 		std::array<OwnedTarget, 2> taaWaterHistory;
@@ -100,8 +95,6 @@ namespace RenderGraph::Engine::ImageSpace
 		// The kLENSFLAREVIS channel the visibility pass writes: native's gather sets it for its pass (LensFlares.cpp); the engine's draw
 		// takes channel 0.
 		std::uint16_t lensVisibilityChannel = 0;
-		// The compute SAO's helper (ImageSpaceManager+0x1d0) while its render function runs, else null (SaoCsGuard). Render owner.
-		const std::byte* saoCsHelper = nullptr;
 	};
 
 	ChainSteps& Chain();
@@ -229,31 +222,6 @@ namespace RenderGraph::Engine::ImageSpace
 	* stages a record for the one sprite pass.
 	*/
 	bool TakeLensFlareStep(std::size_t a_effect);
-
-	/** @brief Whether a dispatch is a compute SAO step: the compute SAO's render function is running (SaoCsGuard). Render owner. */
-	bool SaoCsStepNow();
-
-	/**
-	* @brief Matches a compute SAO dispatch to its pass in the build the frame runs, by the downscale flag and the helper's parity, and
-	* stages its constants and group counts. Its batch runs with the composites' (LeaveScope).
-	*/
-	bool TakeSaoCsStep(std::size_t a_effect, std::array<std::uint32_t, 3> a_groups);
-
-	/** @brief Marks the dispatches inside the compute SAO's render function as its steps. Render owner. */
-	struct SaoCsGuard
-	{
-		explicit SaoCsGuard(void* a_helper) : active(a_helper && IS().on && FrameAnchors::IsRenderOwner())
-		{
-			if (active)
-				Chain().saoCsHelper = static_cast<const std::byte*>(a_helper);
-		}
-		~SaoCsGuard()
-		{
-			if (active)
-				Chain().saoCsHelper = nullptr;
-		}
-		bool active = false;
-	};
 
 	/** @brief In a routed frame whose TAA and depth of field drew nothing, copies the scratch into the final target. Render owner. */
 	void OpenThrough();

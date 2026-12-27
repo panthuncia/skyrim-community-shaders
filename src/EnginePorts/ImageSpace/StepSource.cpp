@@ -9,18 +9,16 @@
 
 namespace RenderGraph::Engine::ImageSpace
 {
-	ArmedStep::ArmedStep(std::size_t a_effect, const RE::BSImagespaceShader* a_shader, bool a_computeRows)
+	ArmedStep::ArmedStep(std::size_t a_effect, const RE::BSImagespaceShader* a_shader)
 	{
 		auto& native = NativeSteps::Get();
 		native.effect = a_effect;
 		native.shader = a_shader;
-		native.computeRows = a_computeRows;
 	}
 
 	ArmedStep::~ArmedStep()
 	{
 		auto& native = NativeSteps::Get();
-		native.computeRows = false;
 		native.flowSource = nullptr;
 		native.masks = nullptr;
 	}
@@ -73,8 +71,7 @@ namespace RenderGraph::Engine::ImageSpace
 		{
 			auto& native = NativeSteps::Get();
 			if (a_compute) {
-				// Without rows of the native post chain, the effect filled the engine's CS b0 buffer right before its dispatch.
-				const auto rows = native.computeRows ? std::span<const std::byte>(native.rows.bytes.data(), native.rows.size) : Constants::EngineComputeRows();
+				const std::span<const std::byte> rows(native.rows.bytes.data(), native.rows.size);
 				if (rows.empty())
 					RenderGraph::Fatal(kEffects[a_effect].effectName, "nothing wrote compute constants for its dispatch");
 				const auto rowsAt = Constants::Upload(rows);

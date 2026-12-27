@@ -197,7 +197,7 @@ namespace RenderGraph::Engine::ImageSpace
 					for (std::uint32_t i = 0; i < 8; ++i)
 						NativePost::SetBits(rows, i / 4, i % 4, copy.region[i]);
 					StepSource::SetRows(rows);
-					const ArmedStep armed(effect, ShaderOf(effect), true);
+					const ArmedStep armed(effect, ShaderOf(effect));
 					NativeSteps::Get().flowSource = copy.source.get();
 					TakeStartStep(effect, true, { (copy.region[2] + 7) >> 3, (copy.region[3] + 7) >> 3, 1 });
 					return start.outcome != StartOutcome::Waits;

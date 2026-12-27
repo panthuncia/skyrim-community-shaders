@@ -31,7 +31,6 @@ namespace RenderGraph::Engine::ImageSpace
 
 		struct State
 		{
-			bool computeRows = false;                                                 // a compute step's CS b0 rows are these (the native post chain), not the engine's buffer
 			ID3D11ShaderResourceView* flowSource = nullptr;                           // a flow copy's source
 			const std::array<ID3D11ShaderResourceView*, kMaxSlots>* masks = nullptr;  // a face tint bake's mask views (StageFaceTint)
 			Rows rows;

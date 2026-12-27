@@ -30,7 +30,6 @@ namespace RenderGraph::Engine::ImageSpace
 		Screenshot,
 		LdrSlot,    // after the tonemap (usesLDR)
 		LensFlare,  // BSLensFlare's frame function (SE 100274), before the composites
-		SaoCs,      // the compute SAO (100526 / 107252), from Main::Draw before the post chain
 		// The pre-depth stage's water effects (StartSteps.cpp).
 		WaterDisplacement,  // 31385 / 32176
 		FlowCopy,           // 35561 / 36560
@@ -145,12 +144,6 @@ namespace RenderGraph::Engine::ImageSpace
 
 		/** @brief Refraction from kMAIN straight into the display colour (ChainKey::refractionDirect). */
 		inline constexpr std::uint16_t kRefractionDirect = 1;
-
-		/** @brief The compute SAO's raw AO and horizontal blur: the downscale flag in bit 0, the helper's parity in bit 1. Its vertical blur has the flag alone. */
-		constexpr std::uint16_t SaoCs(std::uint32_t a_downscaled, std::uint32_t a_parity)
-		{
-			return static_cast<std::uint16_t>(a_downscaled | (a_parity << 1));
-		}
 
 		// The pre-depth stage's water steps (StartSteps.cpp).
 
