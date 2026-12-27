@@ -4,7 +4,6 @@
 #include "I18n/I18n.h"
 #include "Utils/CppException.h"
 #include "Utils/FileSystem.h"
-#include "Utils/Switches.h"
 
 // The dumps are written out of process, by CommunityShadersCrashDump.exe beside this DLL (tools/crash-dump-helper). MiniDumpWriteDump
 // suspends every other thread and then allocates from the process heap and takes loader locks: called in here, a thread suspended
@@ -14,7 +13,6 @@
 #include <csignal>
 #include <cstring>
 #include <mutex>
-#include <thread>
 
 namespace CrashDump
 {
@@ -423,45 +421,6 @@ namespace CrashDump
 			logger::info("[CRASH] crash dumps are written by {} (pid {}) to {}", exe.filename().string(), info.dwProcessId, Util::PathHelpers::ToUtf8(dump));
 		}
 
-#if !defined(CS_RELEASE_PROFILE)
-		/** @brief A read of a bad address inside ntdll that is caught, as another plugin's might be. */
-		__declspec(noinline) void TestCaughtFault()
-		{
-			using Compare = SIZE_T(NTAPI*)(const void*, const void*, SIZE_T);
-			const auto compare = reinterpret_cast<Compare>(GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "RtlCompareMemory"));
-			const char bytes[16]{};
-			__try {
-				if (compare)
-					compare(bytes, reinterpret_cast<const void*>(std::uintptr_t{ 16 }), sizeof(bytes));
-			} __except (EXCEPTION_EXECUTE_HANDLER) {
-			}
-		}
-#endif
-
-		/** @brief Any thread, after CommunityShaders.env was read. */
-		void StartTestCrash()
-		{
-#if !defined(CS_RELEASE_PROFILE)
-			// CS_TEST_CRASH=<seconds> (a development switch, not in Release builds): a worker thread faults that long after load, to
-			// exercise the handler and the helper end to end. "<seconds> abort" ends through abort instead, and "<seconds> caught" catches
-			// a fault in ntdll first.
-			if (const auto test = Switches::Value("CS_TEST_CRASH"); !test.empty()) {
-				const int seconds = std::max(1, std::atoi(test.c_str()));
-				const bool aborts = test.find("abort") != std::string::npos, caught = test.find("caught") != std::string::npos;
-				logger::warn("[CRASH] CS_TEST_CRASH: a deliberate {} in {} s", aborts ? "abort" : "access violation", seconds);
-				std::thread([seconds, aborts, caught] {
-					SetThreadDescription(GetCurrentThread(), L"CS crash test");
-					std::this_thread::sleep_for(std::chrono::seconds(seconds));
-					if (caught)
-						TestCaughtFault();
-					if (aborts)
-						std::abort();
-					*static_cast<volatile int*>(nullptr) = 0;
-				}).detach();
-			}
-#endif
-		}
-
 		void CopyPath(wchar_t (&a_to)[1024], const std::filesystem::path& a_from)
 		{
 			wcsncpy_s(a_to, a_from.c_str(), _TRUNCATE);
@@ -479,7 +438,6 @@ namespace CrashDump
 
 	void KeepFilter()
 	{
-		StartTestCrash();
 		const auto current = SetUnhandledExceptionFilter(&OnUnhandled);
 		if (current == &OnUnhandled)
 			return;

@@ -53,12 +53,12 @@ in, and the lines say so.
 
 ### Switches for one run
 
-| Switch                                                          | Effect                                                                                                                                                                                |
-| --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `CS_DISABLE_FEATURES=<short name>,...`                          | Those features are off for this run. The saved settings stay. Shaders compile on demand then, so wait before you judge a picture. Set it in the environment, not in a file that stays |
-| `CS_DCLF_PIPELINE=gpu` or `cpu`                                 | Draws are culled and recorded by the GPU, or by the CPU, in every cell. The default takes the GPU outdoors and the CPU indoors                                                        |
-| `CS_DCLF_CULL=off` or `frustum`                                 | GPU culling off, or without occlusion                                                                                                                                                 |
-| `CS_DCLF_TEX_STREAM_FULL=1`, `CS_DCLF_TEX_STREAM_DELAY_MS=<ms>` | [Texture streaming](./texture-streaming.md#switches): every texture at full size; late windows                                                                                        |
+| Switch                                 | Effect                                                                                                                                                                                |
+| -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `CS_DISABLE_FEATURES=<short name>,...` | Those features are off for this run. The saved settings stay. Shaders compile on demand then, so wait before you judge a picture. Set it in the environment, not in a file that stays |
+| `CS_DCLF_PIPELINE=gpu` or `cpu`        | Draws are culled and recorded by the GPU, or by the CPU, in every cell. The default takes the GPU outdoors and the CPU indoors                                                        |
+| `CS_DCLF_CULL=off` or `frustum`        | GPU culling off, or without occlusion                                                                                                                                                 |
+| `CS_DCLF_TEX_STREAM_FULL=1`            | [Texture streaming](./texture-streaming.md#switches): every texture at full size                                                                                                      |
 
 ## Parity checks
 
@@ -72,7 +72,7 @@ harmless.
 | --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Set parity (`SetParity.cpp`)            | The set of objects with what the GPU drew, read back some frames later                                                                                                   | `<- SET PARITY`: drawn by nobody, drawn outside the set, or in only one of depth and colour. `<- FADE`: rejected by the fade test while the engine shows it. `<- CLAIMS`: claims and members differ |
 | Set classes (`SetClassParity.cpp`)      | Each generated draw's pipeline with the class it was drawn in. Pipelines of one execution set must share their fixed-function state, so DCLF has one set per state class | `<- SET CLASS`; `<- SET CLASS DROP`: a draw was dropped                                                                                                                                             |
-| Kept stores (`KeptChecks.cpp`)          | Records, draws and bounds that are kept, with ones computed again. Every 60 frames                                                                        | `<- DIFFER`; `<- UNSAMPLED`: an object whose shading row nobody wrote                                                                                                                               |
+| Kept stores (`KeptChecks.cpp`)          | Records, draws and bounds that are kept, with ones computed again. Every 60 frames                                                                                       | `<- DIFFER`; `<- UNSAMPLED`: an object whose shading row nobody wrote                                                                                                                               |
 | Mirror parity (`SceneMirrorParity.cpp`) | A slice of the engine's live objects with the scene mirror, every frame                                                                                                  | `<- MIRROR`: a change that no hook reported                                                                                                                                                         |
 
 Reading a log:
@@ -172,7 +172,6 @@ turns those off), and synchronization validation doesn't see reads through descr
   address by the nearest known symbol, which can be wrong: look at the function itself first.
 - **Heap corruption** faults later, somewhere else. In DCLF look for an engine object that is read while nothing holds it, and for a last release on
   the wrong thread (`CS_DCLF_RELEASE_GUARD`).
-- `CS_TEST_CRASH=<seconds>` faults a thread on purpose, to test the path. `<seconds> abort` calls `abort`, `<seconds> caught` catches a fault in ntdll first.
 
 ### Hangs
 
@@ -184,7 +183,6 @@ turns those off), and synchronization validation doesn't see reads through descr
   and no report is written.
 - **`[HANG] engine lock` lines** name the thread that holds one of the engine's global locks. If that thread's stack is in none of the lock's
   functions, it left without unlocking.
-- `CS_TEST_HANG=<seconds>` and `CS_TEST_MAIN_HANG=<seconds>` stop a thread on purpose.
 
 ### GPU crashes
 

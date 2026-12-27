@@ -271,10 +271,6 @@ static FrameGenHardware ProbeFrameGenHardware(uint64_t a_luid, bool a_opticalFlo
 	if (a_opticalFlow)
 		logger::info("[Streamline] hardware probe: DLSS-G-class GPU (VK_NV_optical_flow) {}{}", found ? "present" : "absent",
 			a_luid ? " on the native device's adapter" : "");
-	if (Switches::On("CS_FORCE_FSR_FG")) {
-		logger::info("[Streamline] CS_FORCE_FSR_FG=1: hardware probe reports no DLSS-G (FSR-FG path forced)");
-		found = false;
-	}
 	// The device is made with the same cap (NativeDevice.cpp).
 	if (const auto cap = Switches::Number("CS_ORG_VK_QUEUES"); a_luid && cap > 0)
 		hardware.graphicsQueues = std::min(hardware.graphicsQueues, static_cast<uint32_t>(cap));
