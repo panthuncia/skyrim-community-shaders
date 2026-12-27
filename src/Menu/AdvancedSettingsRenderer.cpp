@@ -11,6 +11,7 @@
 
 #include "CSEditor/EditorWindow.h"
 #include "FeatureIssues.h"
+#include "Features/CameraLatencyFix.h"
 #include "Features/PerformanceOverlay/ABTesting/ABTesting.h"
 #include "Fonts.h"
 #include "Globals.h"
@@ -307,6 +308,11 @@ void AdvancedSettingsRenderer::RenderDeveloperSection()
 	Util::HoverTip(T("menu.advanced.dump_feature_defaults_tooltip",
 		"Writes every feature's built-in default settings to FeatureDefaults.json and opens it. "
 		"Defaults come from the running build; Baseline packs and your edits are not included."));
+
+	if (state->IsDeveloperMode() && globals::features::cameraLatencyFix.loaded) {
+		Util::SeparatorTextWithFont(globals::features::cameraLatencyFix.GetDisplayName().c_str(), Menu::FontRole::Subheading);
+		globals::features::cameraLatencyFix.DrawDeveloperOptions();
+	}
 
 	// Engine object addresses, for attaching a debugger; each button copies its address
 	ImGui::Spacing();

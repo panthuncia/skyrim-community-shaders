@@ -615,7 +615,6 @@ namespace CameraLatency::LateLook
 		void Capture(Snapshot::Builder& a_builder)
 		{
 			ThreadSide::ExpectGame("Camera Latency Fix's look capture");
-			const auto& settings = globals::features::cameraLatencyFix.settings;
 			const auto& snapshot = a_builder.Built();
 			auto& game = Game();
 			LookCamera block;
@@ -631,7 +630,7 @@ namespace CameraLatency::LateLook
 				block.lockWhy |= kWhyNoView;
 			if (!game.lastApplyTurned)
 				block.lockWhy |= kWhyNotApplied;
-			const bool on = settings.LateLook.Adopted() && InputTap::Installed();
+			const bool on = globals::features::cameraLatencyFix.lateLook.Adopted() && InputTap::Installed();
 			block.lock = on ? LockOf(block.lockWhy) : LookLock::Off;
 			block.follows = block.lock == LookLock::None;
 			if (block.follows) {
@@ -775,7 +774,7 @@ namespace CameraLatency::LateLook
 		LookTarget target;
 		row.why = GameReasons(target);
 		row.cameraState = target.cameraState;
-		const bool lateLook = globals::features::cameraLatencyFix.settings.LateLook.Adopted();
+		const bool lateLook = globals::features::cameraLatencyFix.lateLook.Adopted();
 		// Another actor as the camera's target (SetCameraTarget, the console's `tc`): with free rotation left on, the look input would circle
 		// the camera and not turn that actor. The target isn't turned to the camera: the direction was the player's.
 		if (game.yawUnlocked && target.third && target.actor && target.actor.get() != target.player && !target.mounted) {
@@ -783,7 +782,7 @@ namespace CameraLatency::LateLook
 			target.third->freeRotation = {};
 			target.third->freeRotationEnabled = false;
 		}
-		// After the menu that changed the setting closed, when the camera is the game's to turn again.
+		// After the menu that changed an option closed, when the camera is the game's to turn again.
 		if (game.yawUnlocked && !row.why && !(lateLook && YawUnlocked())) {
 			game.yawUnlocked = false;
 			ReleaseYaw(target);
@@ -1148,7 +1147,7 @@ namespace CameraLatency::LateLook
 		const auto& settings = feature.settings;
 		section("settings (as adopted)");
 		line(fmt::format("loaded {}, early poll {}, late look {}, unlock third-person yaw {}, raw input {}", feature.loaded,
-			settings.EarlyPoll.Adopted(), settings.LateLook.Adopted(), settings.UnlockThirdPersonYaw.Adopted(),
+			feature.earlyPoll.Adopted(), feature.lateLook.Adopted(), settings.UnlockThirdPersonYaw.Adopted(),
 			settings.RawInput.Adopted()));
 		line(fmt::format("installed: early poll {}, input tap {}; True Directional Movement loaded {}, third-person yaw unlocked {}", UpdateChain::Installed(),
 			InputTap::Installed(), TrueDirectionalMovementLoaded(), YawUnlocked()));

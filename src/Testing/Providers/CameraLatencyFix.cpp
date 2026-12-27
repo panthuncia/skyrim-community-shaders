@@ -1,15 +1,29 @@
-// The test command "camfix.mount", for the horse camera: the first call places a horse at the player, the next has the player mount
-// it, once the horse's 3D has loaded.
+// The test commands of Camera Latency Fix. "camfix.late-look" and "camfix.early-poll" (0|1) switch its developer options. "camfix.mount" is for
+// the horse camera: the first call places a horse at the player, the next has the player mount it, once the horse's 3D has loaded.
 #include "Testing/Providers/Providers.h"
 
 #if !defined(CS_RELEASE_PROFILE)
 
+#	include "Features/CameraLatencyFix.h"
+#	include "Globals.h"
 #	include "Testing/Testing.h"
 
 namespace Testing::Providers
 {
 	void RegisterCameraLatencyFix()
 	{
+		const auto option = [](const char* a_name, CS::Setting<bool>& a_option) {
+			RegisterFeatureCommand("camfix", a_name, [&a_option](const std::string& a_arg, std::string& a_error) {
+				if (a_arg != "0" && a_arg != "1") {
+					a_error = fmt::format("'{}' is not 0 or 1", a_arg);
+					return false;
+				}
+				a_option = a_arg == "1";
+				return true;
+			});
+		};
+		option("late-look", globals::features::cameraLatencyFix.lateLook);
+		option("early-poll", globals::features::cameraLatencyFix.earlyPoll);
 		RegisterFeatureCommand("camfix", "mount", [](const std::string&, std::string& a_error) {
 			auto* tasks = SKSE::GetTaskInterface();
 			if (!tasks) {
