@@ -123,7 +123,8 @@ Report what your change adds or saves in its own passes, hooks or jobs. A whole 
 - `[Memory]` lines in the log: a load or a preparation was refused memory, waited, and got it or gave up. BasicRHI's `refusal` warnings name
   the resource, the heap that refused it and the number of allocations. To make a texture or a buffer off the render thread, use
   `RenderGraph::WithMemory` (`src/RenderGraph/MemoryWait.h`), so a full card makes it wait instead of ending the game.
-  `BASICRHI_LOCAL_BUDGET_MIB` makes the Vulkan device refuse video memory past a limit.
+  `BASICRHI_LOCAL_BUDGET_MIB` makes the Vulkan device refuse video memory past a limit, and with
+  `BASICRHI_LOCAL_BUDGET_ONLY=1` system memory does not step in.
 - What CS still holds after a world's end, and which caches grow: the holder table's census and checks
   ([lifetimes.md](./lifetimes.md)).
 
