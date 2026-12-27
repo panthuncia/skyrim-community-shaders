@@ -317,9 +317,6 @@ void DrawcallLimitFix::PostPostLoad()
 
 void DrawcallLimitFix::SetupResources()
 {
-	// On D3D12 DCLF draws with pulled builds and plain indirect draws only. Anything without a D3D12 port is turned off
-	// by the switches CS sets, each named in its log line.
-	const bool d3d12 = ::RenderGraph::Backend::IsD3D12();
 	auto& graph = RenderGraphRuntime::Get();
 	if (graph.IsActive())
 		SceneRenderer::ShaderPrograms::Get().StartPrecompile();
@@ -330,10 +327,8 @@ void DrawcallLimitFix::SetupResources()
 	if (!SceneRenderer::DrawPipelines::Get().Enabled())
 		RenderGraph::Engine::Native::RequireDclf(
 			"the GPU or driver lacks the indirect pipelines DCLF draws with (see the [DCLF] Indirect pipelines line)");
-	// The device's indirect-command features, read once at DrawPipelines' setup, decide plain draws on D3D12. No switch is set for it.
-	if (d3d12)
-		logger::info("[DCLF] D3D12: on, the GPU pipeline; colour draws with {}",
-			SceneRenderer::DrawPipelines::Get().DeviceGenerated() ? "device-generated commands" : "plain indirect draws (the device has no pipeline sets)");
+	if (::RenderGraph::Backend::IsD3D12())
+		logger::info("[DCLF] D3D12: on, the GPU pipeline");
 	// The frame-time setups read these, so CS's setup join builds them before the first frame.
 	SceneRenderer::SetupPrograms::Queue();
 }

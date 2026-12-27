@@ -617,9 +617,8 @@ namespace DCLF::CaptureSections
 			const auto& pipelines = DrawPipelines::Get();
 			if (!pipelines.Enabled())
 				return "not set up";
-			return pipelines.DeviceGenerated() ? "device-generated commands with pipeline sets" :
-			       pipelines.GpuDriven()       ? "plain counted indirect draws per pipeline bucket" :
-			                                     "CPU-driven (no counted indirect draws)";
+			return pipelines.GpuDriven() ? "plain counted indirect draws per pipeline bucket" :
+			                               "CPU-driven (no counted indirect draws)";
 		}
 
 		void FillEnvironment(json& a_json)

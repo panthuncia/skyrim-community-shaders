@@ -120,7 +120,7 @@ namespace SceneRenderer
 				for (std::size_t c = 0; c < classes.size(); ++c) {
 					auto& ranges = classes[c].ranges;
 					classes[c].keyBase = keys;
-					classes[c].size = a_indirect.classes[c].pipelines;
+					classes[c].size = a_indirect.classes[c];
 					keys += classes[c].size;
 					ranges[kClassRangeMain].first = main;
 					main += ranges[kClassRangeMain].capacity;

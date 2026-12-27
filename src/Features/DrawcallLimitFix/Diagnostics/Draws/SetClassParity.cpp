@@ -1,5 +1,5 @@
 // Set class parity. Every kInterval-th colour epoch, BuildDraws' state class sub-ranges and count words are copied to staging and
-// read a few epochs later without waiting. Each drawn sequence must name a pipeline its class's execution sets hold, at the
+// read a few epochs later without waiting. Each drawn sequence must name a pipeline its class holds, at the
 // index its input's set index maps to. A draw in another class's sub-range would get that class's fixed-function state.
 
 #include "DrawsState.h"
@@ -294,9 +294,7 @@ namespace DCLF::Diagnostics
 		armed.classes = shape->classes;
 		armed.plan = shape->classPlan;
 		armed.classOf = shape->indirect.classOf;
-		armed.pipelines.reserve(shape->indirect.classes.size());
-		for (const auto& entry : shape->indirect.classes)
-			armed.pipelines.push_back(entry.pipelines);
+		armed.pipelines = shape->indirect.classes;
 		armed.sequenceDecals = shape->sequenceDecals;
 		armed.sorted = resources->sort != nullptr;
 		// Each object's set indices, from the payload's inputs. Refraction and the deferred ranges are plain draws outside the classes.

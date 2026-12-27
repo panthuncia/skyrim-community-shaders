@@ -69,12 +69,12 @@ and a record that names a freed slot is made harmless.
 
 `CS_DCLF_PARITY=1` runs these:
 
-| Check                                   | Compares                                                                                                                                                                 | A fault's tag                                                                                                                                                                                       |
-| --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Set parity (`SetParity.cpp`)            | The set of objects with what the GPU drew, read back some frames later                                                                                                   | `<- SET PARITY`: drawn by nobody, drawn outside the set, or in only one of depth and colour. `<- FADE`: rejected by the fade test while the engine shows it. `<- CLAIMS`: claims and members differ |
-| Set classes (`SetClassParity.cpp`)      | Each generated draw's pipeline with the class it was drawn in. Pipelines of one execution set must share their fixed-function state, so DCLF has one set per state class | `<- SET CLASS`; `<- SET CLASS DROP`: a draw was dropped                                                                                                                                             |
-| Kept stores (`KeptChecks.cpp`)          | Records, draws, bounds and shadow builds that are kept, with ones computed again. Every 60 frames                                                                        | `<- DIFFER`; `<- UNSAMPLED`: an object whose shading row nobody wrote                                                                                                                               |
-| Mirror parity (`SceneMirrorParity.cpp`) | A slice of the engine's live objects with the scene mirror, every frame                                                                                                  | `<- MIRROR`: a change that no hook reported                                                                                                                                                         |
+| Check                                   | Compares                                                                                          | A fault's tag                                                                                                                                                                                       |
+| --------------------------------------- | ------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Set parity (`SetParity.cpp`)            | The set of objects with what the GPU drew, read back some frames later                            | `<- SET PARITY`: drawn by nobody, drawn outside the set, or in only one of depth and colour. `<- FADE`: rejected by the fade test while the engine shows it. `<- CLAIMS`: claims and members differ |
+| Set classes (`SetClassParity.cpp`)      | Each drawn sequence's pipeline with the bucket and the state class it was drawn in                | `<- SET CLASS`; `<- SET CLASS DROP`: a draw was dropped                                                                                                                                             |
+| Kept stores (`KeptChecks.cpp`)          | Records, draws, bounds and shadow builds that are kept, with ones computed again. Every 60 frames | `<- DIFFER`; `<- UNSAMPLED`: an object whose shading row nobody wrote                                                                                                                               |
+| Mirror parity (`SceneMirrorParity.cpp`) | A slice of the engine's live objects with the scene mirror, every frame                           | `<- MIRROR`: a change that no hook reported                                                                                                                                                         |
 
 Reading a log:
 
@@ -148,9 +148,8 @@ layer reads its own settings from the environment:
   synchronization and GPU-assisted validation.
 - It stops after 10 reports of one id, which hides how many places have the fault. `VK_KHRONOS_VALIDATION_DUPLICATE_MESSAGE_LIMIT=400` raises that.
 
-Core validation must be clean. The run `native-vulkan+core-validation` covers the menus, upscalers, frame generation, a resize and cell loads. The
-other two don't check DCLF's main passes: GPU-assisted validation can't instrument pipelines in an indirect execution set (`CS_ORG_DEVICE_GENERATED=0`
-turns those off), and synchronization validation doesn't see reads through descriptor heaps.
+Core validation must be clean. The run `native-vulkan+core-validation` covers the menus, upscalers, frame generation, a resize and cell loads. Synchronization
+validation doesn't check DCLF's main passes, because it doesn't see reads through descriptor heaps.
 
 **Messages that are not ours.** They come from the vendors' SDKs:
 

@@ -152,7 +152,6 @@ namespace SceneRenderer::Draws
 		// Phase 2's dispatch arguments. The depth commit resets them, phase 1 adds a group per 64 retest entries.
 		std::shared_ptr<org::Buffer> retestDispatch;
 		std::shared_ptr<PassStats> passStats;
-		std::shared_ptr<PreprocessStates> preprocessMain;
 		std::shared_ptr<const ComputeProgram> forwardSort;
 		// Null without the depth pyramid's producer. nativeDepth is imported with SRV and DSV so the graph sees one depth resource.
 		// The texture and counter of hzbPyramid, the main view's (Resources/DepthPyramids.h).
@@ -188,7 +187,7 @@ namespace SceneRenderer::Draws
 		std::array<org::DeclaredViewToken, kColorTargets> targets{};
 		org::DeclaredViewToken depth;
 		org::DeclaredViewToken terrainDepth;
-		org::ResourceBindingToken sequences, count;
+		org::ResourceBindingToken sequences;
 		org::ResourceBindingToken classCounts;
 		org::ResourceBindingToken pool, bucketCounts;
 		std::array<org::ResourceBindingToken, Extensions::kDrawFamilies> familyArguments;
@@ -516,7 +515,6 @@ namespace SceneRenderer::Draws
 	struct PreparedDraws
 	{
 		PassStats* stats = nullptr;
-		PreprocessStates* preprocess = nullptr;  // a list per run lease index
 		std::array<std::uint32_t, kFramePushWords> framePushWords{};
 		std::shared_ptr<FrameTextureTables> frameTextures;  // PushFrameWords
 		std::shared_ptr<const PassFrame> frame;

@@ -155,8 +155,6 @@ namespace RenderGraph::Engine::Native
 			RequireDclf("CS_DISABLE_FEATURES names DrawcallLimitFix");
 		if (::Switches::Value("CS_DCLF") == "0")
 			RequireDclf("CS_DCLF=0");
-		// D3D12 sets no DCLF switch. DCLF reads the device's indirect-command features at setup: without pipeline sets it draws
-		// colour with plain draws only (DrawPipelines::DeviceGenerated).
 	}
 
 	void CheckStartup()

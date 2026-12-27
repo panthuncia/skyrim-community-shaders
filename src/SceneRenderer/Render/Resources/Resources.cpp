@@ -430,7 +430,6 @@ namespace SceneRenderer::Draws
 			a_next.retests = a_from.retests;
 			a_next.retestDispatch = a_from.retestDispatch;
 			a_next.passStats = a_from.passStats;
-			a_next.preprocessMain = a_from.preprocessMain;
 			a_next.forwardSort = a_from.forwardSort;
 			a_next.graphBuffers = a_from.graphBuffers;
 			a_next.sort = a_from.sort;
@@ -658,7 +657,6 @@ namespace SceneRenderer
 		a_state.retests = MakeVersioned(CreateWords(objects, true, "cs.dclf.retests"), { .extent = { 0, 4, 4 } });
 		a_state.retestDispatch = CreateWords(4, true, "cs.dclf.retest-dispatch");
 		CreatePassStats(a_state, a_device);
-		a_state.preprocessMain = PreprocessStates::Create(a_device, "the main segment");
 		a_state.buildDraws = std::move(buildDraws);
 		a_state.clearPortalQueries = std::move(clearPortalQueries);
 		a_state.preparePortalQueries = std::move(preparePortalQueries);
