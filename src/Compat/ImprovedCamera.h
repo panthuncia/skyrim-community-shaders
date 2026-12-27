@@ -6,6 +6,8 @@
 // slides off ledges the wide shape stands on, until the next load. Which address comes back depends on what else allocates
 // during the load, so each run can differ. This file keeps the player's last controllers referenced, so a new
 // one never has an address the plugin knows.
+//
+// It also makes the engine call the plugin sets the camera's near distance in, which native doesn't need for itself.
 
 namespace Compat::ImprovedCamera
 {

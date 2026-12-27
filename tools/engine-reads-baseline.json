@@ -12,7 +12,7 @@
   "src/EnginePorts/Scaleform/Renderer.cpp": 1,
   "src/EnginePorts/Scaleform/Translation.cpp": 2,
   "src/EnginePorts/Scaleform/UiStream.cpp": 5,
-  "src/Features/CameraLatencyFix/LateLook.cpp": 2,
+  "src/Features/CameraLatencyFix/LateLook.cpp": 1,
   "src/Features/CameraLatencyFix/UpdateChain.cpp": 2,
   "src/Features/DrawcallLimitFix.cpp": 1,
   "src/Features/DrawcallLimitFix/Features/Actors/ActorRate.cpp": 1,
