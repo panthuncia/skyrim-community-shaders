@@ -31,8 +31,6 @@ namespace SceneRenderer::Api
 		AsyncWorkFamilies,
 		// Render thread scene lines, every report. Text.
 		SceneFrame,
-		// LOD gate releases, once per report window. Logged.
-		GateReleases,
 		// Coordinator gate lines, on the scene lane. Logged.
 		SceneCoordinatorGates,
 		// Coordinator set lines, on the scene lane, right after the "DCLF set:" line. Logged.

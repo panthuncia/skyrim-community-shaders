@@ -97,7 +97,6 @@ namespace SceneRenderer::Api
 		std::uint64_t token = 0;
 		std::span<const void* const> pinned, named;
 		std::uint64_t stampNs = 0;
-		std::uint32_t stampFrame = 0;
 	};
 
 	/**

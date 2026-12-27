@@ -30,8 +30,8 @@ namespace DCLF::Diagnostics
 		std::uint32_t frame;
 	};
 
-	/** @brief The GateReleases report point, for the frame's scene step. Game half, frame start. */
-	struct GateReleasesReport
+	/** @brief The game half's lines are due, for the frame's scene step. Game half, frame start. */
+	struct GameHalfReport
 	{
 		std::uint32_t frame;
 	};

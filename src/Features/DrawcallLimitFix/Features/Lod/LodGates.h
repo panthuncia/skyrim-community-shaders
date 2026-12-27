@@ -9,7 +9,6 @@
 #include <atomic>
 #include <cstdint>
 #include <span>
-#include <string>
 
 namespace RE
 {
@@ -70,18 +69,4 @@ namespace DCLF::Features::Lod::LodGates
 	{
 		DrainOutcomes([](void* a_context, const Outcome& a_outcome) { (*static_cast<F*>(a_context))(a_outcome); }, &a_visit);
 	}
-
-	/** @brief Counters since the last Take, then reset. */
-	inline constexpr std::size_t kFlushKinds = 8;
-	struct Totals
-	{
-		std::uint64_t opened = 0, initialOpened = 0, initialLoadScreen = 0, flipped = 0, flipMisses = 0, forced = 0, superseded = 0, held = 0, released = 0;
-		std::uint64_t reused = 0, handedOff = 0, deferred = 0, reattached = 0, kept = 0, reusedHidden = 0, orphansShown = 0, vetoes = 0;
-		std::uint64_t flipFrames = 0, releases = 0;
-		std::int64_t flipTicks = 0, flipTicksMax = 0, releaseTicks = 0, releaseTicksMax = 0, oldestTicks = 0;
-		std::uint32_t open = 0, oldestFrames = 0;
-		std::array<std::uint64_t, kFlushKinds> flushes{};
-	};
-	Totals Take();
-	const char* FlushName(std::size_t a_index);
 }

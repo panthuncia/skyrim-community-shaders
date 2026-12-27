@@ -84,12 +84,10 @@ namespace SceneRenderer::Api
 
 	/**
 	 * @brief What the adoption hook receives on the game thread, in the game half.
-	 * claims is null before DCLF's first covered frame. deltas are this component's, oldest first.
+	 * deltas are this component's, oldest first.
 	 */
 	struct AdoptionContext
 	{
-		std::uint32_t frame = 0;
-		const void* claims = nullptr;
 		std::span<const std::shared_ptr<const void>> deltas;
 	};
 

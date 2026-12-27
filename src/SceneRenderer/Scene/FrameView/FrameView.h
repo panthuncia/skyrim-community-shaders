@@ -248,7 +248,6 @@ namespace SceneRenderer::Scene
 		/** @brief Render side, when the world ended: the installed frame goes through the frame lane. */
 		void LeaveWorldRenderSide();
 		/** @brief Game thread, in the game half. The deltas are by component, oldest first, cleared by ClearAdoptedDeltas. */
-		const SetSnapshot* AdoptedClaims() const;
 		std::span<const std::vector<std::shared_ptr<const void>>> AdoptedDeltas() const { return frameComponentDeltas; }
 		void ClearAdoptedDeltas();
 		PublicationStats TakePublicationStats() { return std::exchange(publicationStats, PublicationStats{}); }

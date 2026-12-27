@@ -79,7 +79,7 @@ namespace DCLF::Reports
 		}
 	}
 
-	void GateReleases(std::uint32_t a_frame)
+	void GameHalf(std::uint32_t a_frame)
 	{
 		// Once a report window. The game half sees each frame number once.
 		static Crossing crossing;
@@ -88,6 +88,5 @@ namespace DCLF::Reports
 		std::istringstream lines(CaptureLines());
 		for (std::string line; std::getline(lines, line);)
 			logger::info("{}", line);
-		Extensions::ReportLinesAt(Api::ReportPoint::GateReleases, a_frame);
 	}
 }

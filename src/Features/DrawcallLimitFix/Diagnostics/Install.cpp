@@ -18,7 +18,7 @@ namespace DCLF::Diagnostics
 	void InstallReports()
 	{
 		Subscribe<RenderThreadReport>([](const RenderThreadReport& a_event) { DCLF::Reports::RenderThread(a_event.frame); });
-		Subscribe<GateReleasesReport>([](const GateReleasesReport& a_event) { DCLF::Reports::GateReleases(a_event.frame); });
+		Subscribe<GameHalfReport>([](const GameHalfReport& a_event) { DCLF::Reports::GameHalf(a_event.frame); });
 		Subscribe<ScenePassReport>([](const ScenePassReport& a_event) { DCLF::Reports::ScenePassEnd(a_event.store, a_event.sceneFrame); });
 		Subscribe<PassStatsReport>([](const PassStatsReport& a_event) { DCLF::Reports::PassStatsLine(a_event.totals, a_event.samples); });
 		Subscribe<ColourSunTestReport>([](const ColourSunTestReport& a_event) { DCLF::Reports::ColourSunTestLine(a_event.empty, a_event.frames); });
