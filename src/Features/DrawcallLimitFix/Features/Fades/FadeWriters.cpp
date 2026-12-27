@@ -156,6 +156,23 @@ namespace DCLF::Features::Fades
 		};
 
 		/**
+		 * @brief Whether BSFadeNode::OnVisible (AE 0x141479f50) goes on into a_node's children, from the node's fields as the write-back
+		 * left them. a_cameraUpdates: the process's cameraRelatedUpdates.
+		 */
+		bool ShowsChildren(const void* a_node, bool a_cameraUpdates)
+		{
+			const float one = Global<float>(Address::kFloatOne);
+			const float amount = At<float>(a_node, kFadeAmount), current = At<float>(a_node, kCurrentFade);
+			const bool settled = (At<std::uint32_t>(a_node, kObjectFlags) & kFlagFadeSettled) && amount == one && current == one;
+			if (!Global<std::uint8_t>(Engine::Address::kFadesOn) || settled)
+				return true;
+			if (a_cameraUpdates && (At<std::uint8_t>(a_node, kFadeLodType) & 0xF) == 6 &&
+				!(Global<float>(Engine::Address::kFadeSpecialA) != Global<float>(Engine::Address::kFadeSpecialB)))
+				return true;
+			return !(current <= 0.0f || amount == 0.0f);
+		}
+
+		/**
 		 * @brief BSFadeNode::OnVisible (AE 0x141479f50) with the same control flow but none of its stores.
 		 * The fade update, the type-6 step and the +0x13C store are skipped.
 		 */
@@ -163,21 +180,8 @@ namespace DCLF::Features::Fades
 		{
 			using NodeOnVisible = void (*)(void*, RE::NiCullingProcess*, std::int32_t);
 			static const auto children = reinterpret_cast<NodeOnVisible>(REL::Module::get().base() + kNodeOnVisible);
-			const float one = Global<float>(Address::kFloatOne);
-			const float amount = At<float>(a_node, kFadeAmount);
-			const bool settled = (At<std::uint32_t>(a_node, kObjectFlags) & kFlagFadeSettled) && amount == one && At<float>(a_node, kCurrentFade) == one;
-			if (!Global<std::uint8_t>(Engine::Address::kFadesOn) || settled) {
+			if (ShowsChildren(a_node, At<std::uint8_t>(a_process, kProcessCameraUpdates) != 0))
 				children(a_node, a_process, a_arg);
-				return;
-			}
-			if (At<std::uint8_t>(a_process, kProcessCameraUpdates) && (At<std::uint8_t>(a_node, kFadeLodType) & 0xF) == 6 &&
-				!(Global<float>(Engine::Address::kFadeSpecialA) != Global<float>(Engine::Address::kFadeSpecialB))) {
-				children(a_node, a_process, a_arg);
-				return;
-			}
-			if (At<float>(a_node, kCurrentFade) <= 0.0f || amount == 0.0f)
-				return;
-			children(a_node, a_process, a_arg);
 		}
 
 		struct FadeOnVisible
@@ -289,6 +293,11 @@ namespace DCLF::Features::Fades
 		const auto* tables = fadeWriterTables.load(std::memory_order_acquire);
 		const auto* roots = tables ? RootsOf(tables) : nullptr;
 		return roots && roots->fadeRootIndex.contains(a_node);
+	}
+
+	bool WrittenFadeHides(const RE::NiAVObject& a_node)
+	{
+		return FadeState::PlanOf(a_node) != kFadeRootOther && !ShowsChildren(&a_node, true) && FadeWrittenByDclf(&a_node);
 	}
 
 	FadeWriterCounts TakeFadeWriterCounts()

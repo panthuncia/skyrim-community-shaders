@@ -24,6 +24,7 @@ namespace DCLF::Integrations::InteriorSun
 		// The mesh class in the low bits, then whether the base object is a static. Set at install before any capture.
 		constexpr std::uint32_t kStaticBase = 1u << InteriorSunWindows::kMeshClassBits;
 		Api::ReferenceFactId referenceFact;
+		Api::GeometryExtraId ownEmitExtra;
 
 		std::uint16_t CaptureRule(const RE::BSShaderProperty&, const RE::BSShaderMaterial* a_material)
 		{
@@ -49,11 +50,13 @@ namespace DCLF::Integrations::InteriorSun
 
 		bool PaneCaster(const Api::LightingJoinView& a_view) { return !InteriorSunWindows::TransmitOnly(RuleCodeOf(a_view)) && Pane(a_view); }
 
-		// Only a window with External Emittance glows from the sky behind it. One without an emissive colour has none to scale.
+		// Only windows authored with both External Emittance and Own Emit. Others with External Emittance keep the glow of their mesh.
 		bool PaneGlows(const Api::LightingJoinView& a_view)
 		{
+			using Flag = RE::BSShaderProperty::EShaderPropertyFlag;
 			const std::uint32_t code = RuleCodeOf(a_view);
-			return code != 0 && (a_view.PropertyFlags() & static_cast<std::uint64_t>(RE::BSShaderProperty::EShaderPropertyFlag::kExternalEmittance)) != 0 &&
+			return code != 0 && (a_view.PropertyFlags() & static_cast<std::uint64_t>(Flag::kExternalEmittance)) != 0 &&
+			       ((a_view.PropertyFlags() & static_cast<std::uint64_t>(Flag::kOwnEmit)) != 0 || a_view.Extra(ownEmitExtra) == 1) &&
 			       InteriorSunWindows::Passes(code, MeshClass(a_view));
 		}
 
@@ -96,6 +99,7 @@ namespace DCLF::Integrations::InteriorSun
 				return;
 			::DCLF::Features::Shadows::Native::SetSunCascadeHold(&HoldCascades);
 			a_context.RegisterPropertyBits({ .name = "window rule", .bits = kPaneRule, .capture = &CaptureRule, .ports = true });
+			ownEmitExtra = a_context.DeclareGeometryExtra(InteriorSunWindows::kOwnEmitExtra);
 			// Class 0 for a node without a reference: what a mesh no list names passes, as Interior Sun's glow test reads it.
 			referenceFact = a_context.RegisterReferenceFact(
 				{ .name = "window mesh class and static base", .width = InteriorSunWindows::kMeshClassBits + 1, .noneValue = 0, .value = &ReferenceFactOf });

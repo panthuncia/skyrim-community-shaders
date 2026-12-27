@@ -240,6 +240,9 @@ namespace DCLF
 		/** @brief Any thread. Whether a binding's owner was superseded. */
 		static bool Superseded(const void* a_owner);
 
+		/** @brief Any thread. What an imported view is: its file's kind, which need not be the one its slot is for. a_owner is a view's import. */
+		static ViewKind KindOf(const void* a_owner);
+
 		/** @brief For reports. The window a binding's owner imported, as an identity, or null. */
 		static const void* ImportedWindow(const void* a_owner);
 

@@ -56,7 +56,7 @@ namespace Compat::LocalMapUpgrade
 		return g_functions.get != nullptr;
 	}
 
-	Look Read()
+	LocalMapLook Read()
 	{
 		if (!Heard())
 			return {};

@@ -59,6 +59,7 @@
 #include "SceneRenderer/Shading/MaterialSources.h"
 #include "SceneRenderer/Shading/MaterialWrites.h"
 #include "ShaderCache.h"
+#include "Utils/FileSystem.h"
 #include "Utils/NativeHooks.h"
 #include "Utils/VersionedRelocation.h"
 
@@ -90,13 +91,6 @@
 
 namespace
 {
-	// Every engine hook and offset is an Engine::Offset. Site positions inside functions are only checked against SE 1.5.97, AE 1.6.1170
-	// and AE 1.7.104, and another build may move them. SceneWriterFramework has tables for the same three.
-	bool SupportedGame()
-	{
-		return SceneRenderer::Engine::Supported();
-	}
-
 	// The render graph's frame and CS's frame call DCLF through these, set before any frame runs.
 	[[maybe_unused]] const bool clientHooksSet = [] {
 		RenderGraph::Frame::Driver::wantsWideBackground = [] {
@@ -121,9 +115,8 @@ namespace
 
 void DrawcallLimitFix::PostLoad()
 {
-	// SceneWriterFramework's election, only when PostPostLoad will install. Without CS's, the engine's stores stay unpatched unless another plugin's SWF elects.
-	if (SupportedGame())
-		SceneRenderer::SceneWriter::Elect();
+	// SceneWriterFramework's election. Without CS's, the engine's stores stay unpatched unless another plugin's SWF elects.
+	SceneRenderer::SceneWriter::Elect();
 }
 
 namespace
@@ -219,6 +212,11 @@ DrawcallLimitFix::DrawCounts DrawcallLimitFix::GetDrawCounts()
 	return counts;
 }
 
+bool DrawcallLimitFix::LoadHeld() const
+{
+	return installed && SceneRenderer::LoadHold::Active();
+}
+
 bool DrawcallLimitFix::WantsWideBackground() const
 {
 	return installed && (SceneRenderer::LoadHold::PresentsHeld() || SceneRenderer::GetForegroundBuildProgress().active);
@@ -253,11 +251,6 @@ namespace
 void DrawcallLimitFix::PostPostLoad()
 {
 	SceneRenderer::SceneWriter::Connect();
-	if (!SupportedGame()) {
-		const auto game = REL::Module::get().version();
-		RenderGraph::Engine::Native::RequireDclf(
-			fmt::format("DCLF supports Skyrim SE 1.5.97, AE 1.6.1170 and AE 1.7.104 only (this game is {})", game.string(".")));
-	}
 	// The patch sites DCLF cannot run without, checked before any hook is written. Optional sites warn and skip at their own install.
 	if (const auto missing = SceneRenderer::SceneWriter::MissingReason(); !missing.empty())
 		RenderGraph::Engine::Native::RequireDclf(missing);
@@ -357,14 +350,7 @@ Feature::BootToggleLock DrawcallLimitFix::GetBootToggleLock() const
 {
 	return { T("feature.dclf.graph_mode_locked", "Locked by the render graph"),
 		T("feature.dclf.graph_mode_locked_tooltip",
-			"The render graph draws the world through Drawcall Limit Fix, so it cannot be turned off while the game runs. "
-			"A change saved in the settings applies at the next launch.") };
-}
-
-bool DrawcallLimitFix::ToggleAtBootSetting()
-{
-	logger::info("[DCLF] the on/off toggle is locked; nothing changed");
-	return globals::state->IsFeatureDisabled(GetShortName());
+			"The render graph draws the world through Drawcall Limit Fix, so it cannot be turned off.") };
 }
 
 void DrawcallLimitFix::Hooks::Main_Update_Entry::thunk(void* a_stages)
@@ -665,7 +651,7 @@ namespace
 			I18n::GetSingleton()->Format(TKEY("violation_kinds"), { { "kinds", list } }, "Error: {kinds}").c_str());
 		ImGui::TextColored(theme.StatusPalette.Warning, "%s",
 			I18n::GetSingleton()
-				->Format(TKEY("violation_logs"), { { "folder", folder ? folder->string() : std::string() } },
+				->Format(TKEY("violation_logs"), { { "folder", folder ? Util::PathHelpers::ToUtf8(*folder) : std::string() } },
 					"Please send your logs to the Community Shaders developers: CommunityShaders.log, which also holds the DCLF log, from the SKSE "
 					"log folder ({folder}). This warning stays until you exit the game.")
 				.c_str());
@@ -789,11 +775,33 @@ void DrawcallLimitFix::DrawSettings()
 	ImGui::TreePop();
 }
 
+namespace
+{
+	/**
+	 * @brief Every setting SaveSettings writes, at the code's default. State takes the defaults before DCLF installs, so they come from
+	 * the code. The seeded toggles won't do: a switch may have set them for this run.
+	 */
+	json DefaultSettings()
+	{
+		const auto defaults = SceneRenderer::DefaultToggles();
+		json toggles = json::object();
+		for (const auto& toggle : SceneRenderer::ToggleTable())
+			toggles[std::string(toggle.name)] = SceneRenderer::ToggleValue(defaults, toggle);
+		json settings = json::object();
+		settings["Toggles"] = std::move(toggles);
+		settings["CullMode"] = defaults.cullMode;
+		settings["Pipeline"] = std::string(SceneRenderer::PipelineName(defaults.pipeline));
+		if constexpr (DCLF::Diagnostics::PlayerParity::kBuilt)
+			settings["CompatibilityMonitor"] = false;
+		return settings;
+	}
+}
+
 void DrawcallLimitFix::SaveSettings(json& o_json)
 {
-	// Not installed yet, so nothing was seeded and what was loaded is kept as is.
+	// Not installed yet, so there are no toggles to read: what was loaded, or the defaults before the first load.
 	if (!installed) {
-		o_json = savedSettings;
+		o_json = savedSettings.is_null() ? DefaultSettings() : savedSettings;
 		return;
 	}
 	const auto requested = SceneRenderer::Toggles::Get().Requested();
@@ -816,9 +824,6 @@ void DrawcallLimitFix::SaveSettings(json& o_json)
 	}
 	o_json["Toggles"] = std::move(toggles);
 	write(o_json, saved, "CullMode", SceneRenderer::Switch::Cull, requested.cullMode == seeded.cullMode, requested.cullMode);
-	// Save the cull mode only when not the default, so a later default reaches settings saved before it.
-	if (const auto cull = o_json.find("CullMode"); cull != o_json.end() && *cull == json(SceneRenderer::DefaultCullMode()))
-		o_json.erase(cull);
 	write(o_json, saved, "Pipeline", SceneRenderer::Switch::CpuPipeline, requested.pipeline == seeded.pipeline, std::string(SceneRenderer::PipelineName(requested.pipeline)));
 	o_json.erase("InteriorPipeline");
 	o_json.erase("ExteriorPipeline");

@@ -779,7 +779,23 @@ namespace SceneRenderer::Scene
 		if (it != cullHidden.end() && it->first == object)
 			return it->second;
 		// A gated LOD block's own hide belongs to the gate, not the scene.
-		return (a_record.flags & static_cast<std::uint32_t>(RE::NiAVObject::Flag::kHidden)) != 0 && !mirror.Gated(a_object);
+		if (!(a_record.flags & static_cast<std::uint32_t>(RE::NiAVObject::Flag::kHidden)) || mirror.Gated(a_object))
+			return false;
+		const bool mapNode = categoryTaken && categoryTaken->mapHidden.contains(a_object);
+		return MapHide::LeavesOut(mapNode, FrameGlobals::Current().mapHidesWorld, mapAhead.contains(a_object));
+	}
+
+	bool Coordinator::UnderMapNode(const Tracked& a_tracked) const
+	{
+		if (!categoryTaken || categoryTaken->mapHidden.empty())
+			return false;
+		const auto& nodes = categoryTaken->mapHidden;
+		if (nodes.contains(a_tracked.categoryNode))
+			return true;
+		for (const void* key = a_tracked.geometry.get(); key && key != a_tracked.categoryNode; key = mirror.Parent(key))
+			if (nodes.contains(key))
+				return true;
+		return false;
 	}
 
 	void Coordinator::ViewDecalForward(const Tracked& a_tracked, LightingDescriptors& a_descriptors) const

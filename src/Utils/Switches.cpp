@@ -194,6 +194,15 @@ namespace Switches
 		state.values.insert_or_assign(std::move(name), std::string(a_value));
 	}
 
+	void SetForCS(std::string_view a_name, std::string_view a_value)
+	{
+		auto& state = Get();
+		std::scoped_lock lock(state.mutex);
+		std::string name(a_name);
+		SwitchRegistry::NoteRead(name);
+		state.values.insert_or_assign(std::move(name), std::string(a_value));
+	}
+
 	bool SetUnlessInEnvironment(std::string_view a_name, std::string_view a_value)
 	{
 		if (GetEnvironmentVariableA(std::string(a_name).c_str(), nullptr, 0) != 0)

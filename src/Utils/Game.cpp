@@ -276,12 +276,15 @@ namespace Util
 
 	float GetWorldFOVDegrees()
 	{
-		if (!Snapshot::EngineReads::InCapture())
-			return Snapshot::Core().fovDegrees;
+		return Snapshot::EngineReads::InCapture() ? GetGameWorldFOVDegrees() : Snapshot::Core().fovDegrees;
+	}
+
+	float GetGameWorldFOVDegrees()
+	{
 		// The FOV Main::SetWorldFOV last gave the world scene graph (+0x13C): PlayerCamera::worldFOV plus the camera node's
 		// fovOffset, the FOV the world camera's frustum was made from (SE 100409 / AE 107127).
 		static const auto worldSceneGraph = REL::RelocationID(528087, 415032).address();
-		if (const auto* graph = CS_ENGINE_READ(Camera, CapturePoint, *reinterpret_cast<const std::byte* const*>(worldSceneGraph)))
+		if (const auto* graph = CS_ENGINE_READ(Camera, RecordTime, *reinterpret_cast<const std::byte* const*>(worldSceneGraph)))
 			return *reinterpret_cast<const float*>(graph + 0x13C);
 		static const auto* setting = RE::GetINISetting("fDefaultWorldFOV:Display");
 		return setting ? setting->GetFloat() : 80.0f;
@@ -546,10 +549,7 @@ namespace Util
 		if (!Snapshot::EngineReads::InCapture())
 			return Snapshot::Core().noSky;
 		auto tes = CS_ENGINE_READ(TES, CapturePoint, RE::TES::GetSingleton());
-		const auto* shaderState = CS_ENGINE_READ(ShaderManagerState, CapturePoint, globals::game::smState);
-		// The world map opened in an interior draws a worldspace while the cell stays loaded. The engine clears its flag for that time.
-		const bool showsCell = tes && tes->interiorCell && (!shaderState || shaderState->interior);
-		if (tes && !showsCell) {
+		if (tes && !ShowsInterior(tes->interiorCell)) {
 			if (auto worldSpace = tes->GetRuntimeData2().worldSpace) {
 				if (!worldSpace->flags.any(RE::TESWorldSpace::Flag::kNoSky, RE::TESWorldSpace::Flag::kFixedDimensions)) {
 					return false;
@@ -557,6 +557,13 @@ namespace Util
 			}
 		}
 		return true;
+	}
+
+	bool ShowsInterior(const RE::TESObjectCELL* a_cell)
+	{
+		// The world map opened in an interior draws a worldspace while the cell stays loaded. The engine clears its flag for that time.
+		const auto* shaderState = CS_ENGINE_READ(ShaderManagerState, CapturePoint, globals::game::smState);
+		return a_cell && a_cell->IsInteriorCell() && (!shaderState || shaderState->interior);
 	}
 
 	RE::TESWorldSpace* GetLandDataWorldspace(RE::TESWorldSpace* worldSpace)

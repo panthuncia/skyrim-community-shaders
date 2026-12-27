@@ -25,6 +25,7 @@
 #include "RenderGraph/Native/WaterEffects.h"
 #include "RenderGraph/RenderGraphRuntime.h"
 #include "RenderGraph/RunGate.h"
+#include "Snapshot/EngineReads.h"
 #include "Utils/Logging.h"
 
 #include <Render/LatchBlock.h>
@@ -36,6 +37,7 @@
 #include <filesystem>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string_view>
 #include <utility>
@@ -147,11 +149,23 @@ namespace RenderGraph::Engine::ImageSpace
 			RaiseShape("ImageSpace: the engine's targets were resized");
 	}
 
-	bool MenuSceneHdr(std::int32_t a_source, std::int32_t a_final)
+	std::optional<MenuOverride> ReadMenuOverride()
+	{
+		const auto* manager = CS_ENGINE_READ(ImageSpace, CapturePoint, RE::ImageSpaceManager::GetSingleton());
+		const RE::ImageSpaceBaseData* const data = manager ? manager->GetOverrideBaseData() : nullptr;
+		if (!data)
+			return std::nullopt;
+		MenuOverride values;
+		static_assert(sizeof(values) <= sizeof(*data));
+		std::memcpy(values.data(), data, sizeof(values));
+		return values;
+	}
+
+	bool MenuSceneHdr(std::int32_t a_source, std::int32_t a_final, const MenuOverride& a_override)
 	{
 		if (!IS().on)
 			return false;
-		return NativePost::RunMenuHdr(a_source, a_final);
+		return NativePost::RunMenuHdr(a_source, a_final, a_override);
 	}
 
 	bool LocalMapEffect(const LocalMapForm& a_form)
@@ -159,10 +173,10 @@ namespace RenderGraph::Engine::ImageSpace
 		return IS().on && NativePost::RunLocalMap(a_form);
 	}
 
-	Compat::LocalMapUpgrade::Look MapMenuLook()
+	Compat::LocalMapLook MapMenuLook()
 	{
 		const auto* block = NativePost::NativeBlock();
-		return block ? block->mapLook : Compat::LocalMapUpgrade::Look{};
+		return block ? block->mapLook : Compat::LocalMapLook{};
 	}
 
 	std::string_view AdaptedLuminanceId()

@@ -1,5 +1,6 @@
 #include "Compat/Compat.h"
 #include "Compat/ImprovedCamera.h"
+#include "Compat/LocalMapEnhanced.h"
 #include "Compat/LocalMapUpgrade.h"
 #include "Compat/SimpleDualSheath.h"
 #include "CrashDump.h"
@@ -17,6 +18,7 @@
 #include "Features/RenderDoc.h"
 #include "Features/Upscaling.h"
 #include "FrameAnnotations.h"
+#include "GameExit.h"
 #include "Globals.h"
 #include "HangWatchdog.h"
 #include "Hooks.h"
@@ -43,8 +45,10 @@
 #include "Snapshot/Publication.h"
 #include "State.h"
 #include "Utils/EditorIDCache.h"
+#include "Utils/Format.h"
 #include "Utils/LogTee.h"
 #include "Utils/MenuState.h"
+#include "Utils/Runtime.h"
 #include "Utils/SwitchRegistry.h"
 #include "Utils/Switches.h"
 #include "Utils/UProfWindow.h"
@@ -53,6 +57,23 @@
 std::list<std::string> errors;
 
 bool Load();
+
+/**
+ * @brief Tells Windows that the game's sizes are in pixels. The game never says so, and Windows then enlarges its window by the display's
+ * scaling: at 150% a window as large as the screen would reach past its edges, blurred. Per monitor, since displays can have different
+ * scalings, and one can get another when its resolution changes. The first of the two per monitor modes: in the second,
+ * title bars grow with the display, and the engine's window sizes do not count with that. It must come before the first window.
+ */
+static void UsePixelSizes()
+{
+	// Refused when another plugin or a compatibility setting chose before. That choice stays.
+	if (::SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE))
+		return;
+	if (::IsProcessDPIAware())
+		logger::info("[Display] the game's awareness of the display's scaling was set before Community Shaders loaded");
+	else
+		logger::warn("[Display] Windows scales the game's window: something made the game unaware of the display's scaling before Community Shaders loaded");
+}
 
 void InitializeLog([[maybe_unused]] spdlog::level::level_enum a_level = spdlog::level::info)
 {
@@ -93,18 +114,29 @@ SKSE_PLUGIN_LOAD(const SKSE::LoadInterface* a_skse)
 	FrameAnchors::LatchMainThread();
 	CrashDump::Start();
 	logger::info("Loaded {} {} (build {})", Plugin::NAME, Plugin::VERSION.string(), Plugin::BUILD_DESCRIBE);
+	UsePixelSizes();
 	// VR's engine loop was never checked against the render graph, which is the only renderer. Before anything of CS's is installed.
 	if (REL::Module::IsVR())
 		RenderGraph::Fatal("Skyrim VR", "Community Shaders has no renderer for this game",
 			{ .what = T("ui.fatal.vr", "This version of Community Shaders does not support Skyrim VR."),
 				.advice = T("ui.fatal.vr_advice", "Turn Community Shaders off in your mod manager, or install an older version that supports Skyrim VR.") });
+	// The hooks go to places inside functions, which another build of the game may have moved.
+	if (Util::Runtime::Running() == Util::Runtime::Game::Unsupported) {
+		const auto game = Util::GetFormattedVersion(REL::Module::get().version());
+		const auto supported = Util::Runtime::Names(Util::Runtime::kAll);
+		RenderGraph::Fatal("game version", fmt::format("this game is {}, and the supported ones are {}", game, supported),
+			{ .what = I18n::GetSingleton()->Format("ui.fatal.game_version", { { "game", game }, { "supported", supported } },
+				  "This version of Community Shaders does not support Skyrim {game}. It supports Skyrim {supported}."),
+				.advice = T("ui.fatal.game_version_advice", "Change the game to one of these versions, or turn Community Shaders off in your mod manager.") });
+	}
 	// CommunityShaders.env, before anything reads a switch.
 	Switches::ApplyEnvironmentFile();
 #ifdef CS_RELEASE_PROFILE
 	// Release builds turn crash diagnostics on unless something already set DXVK_DEBUG: device faults, GPU checkpoints and CS's
-	// crash markers name the GPU work that was running when a device is lost.
+	// crash markers name the GPU work that was running when a device is lost. For CS alone: a DXVK that is the system's d3d11.dll (Proton)
+	// would read it from the environment, and its own hang mode crashes on AMD cards when a plugin makes a D3D11 device there.
 	if (!Switches::IsSet("DXVK_DEBUG"))
-		Switches::Set("DXVK_DEBUG", "hang");
+		Switches::SetForCS("DXVK_DEBUG", "hang");
 #endif
 	// The graphics API (Vulkan or DirectX 12): sets CS_ORG_NATIVE_BACKEND for it.
 	GraphicsAPI::ApplyAtBoot();
@@ -176,6 +208,7 @@ void MessageHandler(SKSE::MessagingInterface::Message* message)
 			// Every SKSE plugin is loaded: the other mods CS works around.
 			Compat::Detect();
 			Compat::LocalMapUpgrade::Listen();
+			Compat::LocalMapEnhanced::ReadSettings();
 			// Every plugin is loaded: SceneWriterFramework's copies elect the one that patches the engine's scene writers.
 			if (errors.empty() && globals::features::drawcallLimitFix.loaded)
 				globals::features::drawcallLimitFix.PostLoad();
@@ -399,9 +432,13 @@ bool Load()
 		// With the simulation lane or without it, as the setting says.
 		Simulation::Install();
 		Simulation::Publication::Install();
+		GameExit::Install();
 		DrawcallLimitFix::InstallPublishers();
 		logger::info("Calling feature Load methods");
 		Feature::ForEachLoadedFeature("Load", [](Feature* feature) { feature->Load(); });
+	} else {
+		// Nothing of CS runs in this session, so nothing would mark its end as a good one, and the next start would report a crash.
+		Diagnostics::Sections::Recovery::EndedWell();
 	}
 
 	return true;

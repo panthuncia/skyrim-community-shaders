@@ -1,6 +1,7 @@
 #include "Compat/Precision.h"
 
 #include "Compat/Compat.h"
+#include "SceneRenderer/Api/MaterialWrites.h"
 #include "Simulation/Lane/Lane.h"
 #include "Simulation/Lane/Physics.h"
 #include "Utils/VersionedRelocation.h"
@@ -9,13 +10,16 @@ namespace Compat::Precision
 {
 	namespace
 	{
-		/** @brief Precision's call in Main::Update (its main update): the tail's step proper does not run beside it. */
+		/** @brief Precision's call in Main::Update (its main update): the tail's step proper does not run beside it, and its trails are followed. */
 		struct MainUpdateCall
 		{
 			static void thunk()
 			{
 				const bool held = Simulation::Physics::PluginBegin();
+				// A weapon trail fades by its material's alpha, stored here on each run of the fade.
+				SceneRenderer::Api::BeginRepeatedWriter();
 				func();
+				SceneRenderer::Api::EndRepeatedWriter();
 				if (held)
 					Simulation::Physics::PluginEnd();
 			}

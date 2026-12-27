@@ -150,6 +150,7 @@ void TerrainShadows::Capture(Snapshot::Builder& a_builder)
 	if (!globals::features::terrainShadows.loaded)
 		return;
 	Block block{};
+	block.timeJumps = Util::GetCompletedCelestialTransitionGeneration();
 	const auto* tes = CS_ENGINE_READ(TES, CapturePoint, globals::game::tes);
 	// Heightmaps are keyed by the worldspace that provides the land data.
 	if (const auto* worldspace = Util::GetLandDataWorldspace(tes ? tes->GetRuntimeData2().worldSpace : nullptr))
@@ -402,7 +403,8 @@ void TerrainShadows::EarlyPrepass()
 		needRefresh = true;
 	}
 
-	const auto requestedRefreshGeneration = Util::GetCompletedCelestialTransitionGeneration();
+	const auto* frame = Snapshot::CurrentBlock<Block>();
+	const auto requestedRefreshGeneration = frame ? frame->timeJumps : handledTimeJumpRefreshGeneration;
 	const bool timeJumpRefresh = requestedRefreshGeneration != handledTimeJumpRefreshGeneration;
 	if (!settings.EnableTerrainShadow)
 		return;

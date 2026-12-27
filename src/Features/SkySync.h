@@ -20,7 +20,10 @@ private:
 	static constexpr std::string_view MOD_ID = "153543";
 
 public:
-	/** @brief Physical Sky's light colours for the sun, Masser and Secunda; none leaves the weather's sunlight. Any thread. */
+	/**
+	* @brief Physical Sky's light colours for the sun, Masser and Secunda; none leaves the weather's sunlight. Render thread. Changed
+	* colours reach the sun light at the next main tick, as a paused game runs no Sky::Update to apply them.
+	*/
 	void PublishWorkingLightColors(const std::optional<std::array<RE::NiColor, 3>>& a_colors);
 	/** @brief The last published light colours. Any thread. */
 	std::optional<std::array<RE::NiColor, 3>> WorkingLightColors() const;
@@ -333,7 +336,10 @@ private:
 	/** @brief The alternate path's tilt in degrees, from the adopted sun path settings. */
 	float GetSunAngle() const;
 
+	/** @brief Game thread. Keeps the cell's north and turns the sky to it. */
 	void SetSkyRotation(const RE::Sky* sky, RE::TESObjectCELL* cell);
+	/** @brief Game thread. Turns the sky to cellNorthRotation, or to the chosen north. */
+	void ApplySkyRotation(const RE::Sky* sky);
 	void ResetSkyRotation(const RE::Sky* sky);
 
 	/** @brief Whether the worldspace's editor ID is in a_list. */

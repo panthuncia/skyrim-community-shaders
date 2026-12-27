@@ -2,7 +2,7 @@
 #define PHYSICAL_SKY_SHADOW_VOLUME_HLSLI
 
 #include "Common/OrgResources.hlsli"
-#include "PhysicalSky/CloudGeometry.hlsli"
+#include "Common/PhysicalSky/CloudGeometry.hlsli"
 
 namespace CloudShadowVolume
 {

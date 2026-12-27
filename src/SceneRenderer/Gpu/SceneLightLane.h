@@ -17,10 +17,11 @@ namespace RE
 */
 namespace SceneRenderer::ScenePublish::LightLane
 {
-	/** @brief What Check found. */
+	/** @brief What Check found, and the seals' own reads. */
 	struct Counters
 	{
 		std::atomic<std::uint64_t> checked{ 0 }, unreported{ 0 };
+		std::atomic<std::uint64_t> doubted{ 0 };  // reads at the seal of lights that a capture found with other values
 	};
 	extern Counters g_counts;
 
@@ -54,6 +55,12 @@ namespace SceneRenderer::ScenePublish::LightLane
 	void Check(bool a_read);
 	/** @brief The last Seal's, null before the first. */
 	const std::shared_ptr<const SceneStep::Lights>& Sealed();
+	/**
+	* @brief Main thread, where a capture visits the drawn lights: a_held is what it takes for a_light. A plugin that animates a light (Light Placer's keyframes and pulses,
+	* region colours) stores into the NiLight, and no hook sees that. If the light has other values now, the seals read it from the next one on, until its values stay. They are
+	* not used here: the step's writers may be at them.
+	*/
+	void Compare(const RE::BSLight& a_light, const LightRecord& a_held);
 	/** @brief a_light's newest values, or null. Until the next call to anything here. */
 	const LightRecord* Newest(const void* a_light);
 }

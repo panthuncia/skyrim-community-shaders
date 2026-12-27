@@ -412,7 +412,7 @@ namespace SceneRenderer::Direct
 
 		/**
 		 * @brief A main-camera lane. Writes the stamp for kAccumulated, then decides the draw. Main uses the stamp and the
-		 * height test, the other lists the frustum alone, and refraction also drops a root whose OnVisible stopped.
+		 * height test, water the frustum alone, and the other lists also drop a root whose OnVisible stopped.
 		 */
 		bool MainCameraKept(const CullView& a_view, const CullFrame& a_frame, const Lane& a_lane, bool a_inFrustum, const std::uint8_t* a_portalRejected)
 		{
@@ -429,12 +429,15 @@ namespace SceneRenderer::Direct
 			}
 			if (!a_inFrustum)
 				return false;
-			if ((a_view.type == ViewType::Forward || a_view.type == ViewType::Refraction) && a_lane.root != kNoRoot) {
+			const bool rooted = a_view.type == ViewType::Decal || a_view.type == ViewType::Forward || a_view.type == ViewType::Refraction;
+			if (rooted && a_lane.root != kNoRoot) {
 				const std::uint32_t rootWord = RootWordOf(a_frame, a_lane.root);
 				if ((rootWord & kRootServiced) && !(rootWord & kRootDrawn))
 					return false;
 			}
-			return true;
+			const auto& fadeRows = a_frame.fadeNode;  // lifetime-ok: the frame's copied rows, no engine pointer
+			return a_view.type != ViewType::Decal || a_lane.object >= fadeRows.size() ||
+			       DecalLodFade(a_frame.lodFade, a_frame.decalFade, fadeRows[a_lane.object].data(), a_lane.bound) > 0.0f;
 		}
 
 		/** @brief Whether a view set's reach drops a bound: outside its sphere, or projected smaller than its least size. Mirrors BuildDrawsCS. */
@@ -825,6 +828,8 @@ namespace SceneRenderer::Direct
 		DCLF_ZONE("CS.DCLF.Cpu.CullLanes");
 		const auto test = [&](std::uint32_t i) {
 			const Lane lane = LaneOf(a_batch, spheres, i);
+			if ((lane.flags & kLaneMapHidden) && (a_view.cullFlags & Draws::kCullMapHides))
+				return;
 			// A focus view only draws its target's members.
 			if (a_view.focusRoot != 0 && lane.root != a_view.focusRoot - 1)
 				return;

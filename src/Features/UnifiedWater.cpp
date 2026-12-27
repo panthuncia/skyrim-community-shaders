@@ -4,6 +4,7 @@
 #include "RenderGraph/Native/RenderThread.h"
 #include "Snapshot/EngineReads.h"
 #include "Snapshot/Publication.h"
+#include "Utils/FormReload.h"
 #include "Utils/Hash.h"
 
 #include "I18n/I18n.h"
@@ -217,8 +218,11 @@ void UnifiedWater::DrawDebugSection()
 			SetFlowmapTex();
 	}
 
-	if (Util::Button(T(TKEY("regenerate_caches"), "Regenerate Caches")) && IsWaterDataReady())
-		waterCache->RegenerateCaches(false);
+	if (Util::Button(T(TKEY("regenerate_caches"), "Regenerate Caches")) && IsWaterDataReady()) {
+		// The loading screen draws this menu too while the game replaces its forms.
+		if (const Util::FormReload::Reading reading; reading)
+			waterCache->RegenerateCaches(false);
+	}
 }
 
 void UnifiedWater::DrawOverlay()
@@ -366,6 +370,32 @@ void UnifiedWater::DataLoaded()
 	if (!MenuOpenCloseEventHandler::Register()) {
 		logger::warn("[Unified Water] MenuOpenCloseEventHandler registration failed");
 	}
+}
+
+void UnifiedWater::FormsUnloading()
+{
+	if (IsWaterDataReady())
+		cachesIncomplete = waterCache->DropForms();
+}
+
+void UnifiedWater::FormsReloaded()
+{
+	if (!IsWaterDataReady())
+		return;
+	const LoadWatchdog watchdog;
+	uint64_t loadOrderHash = 0;
+	// The files name water by form ID, so they are only good for the load order they were built with.
+	const bool loadOrderChanged = LoadOrderChanged(loadOrderHash);
+	const bool started = loadOrderChanged || cachesIncomplete ? waterCache->RegenerateCaches(true) : waterCache->LoadOrGenerateCaches();
+	while (waterCache->IsBuildRunning())
+		std::this_thread::sleep_for(100ms);
+	cachesIncomplete = false;
+	if (!started || waterCache->HasBuildFailed()) {
+		logger::error("[Unified Water] Water cache initialization failed after the game loaded its data again; distant water falls back to vanilla LOD");
+		return;
+	}
+	if (loadOrderChanged)
+		PersistLoadOrderHash(loadOrderHash);
 }
 
 RE::BSEventNotifyControl UnifiedWater::MenuOpenCloseEventHandler::ProcessEvent(const RE::MenuOpenCloseEvent* event, RE::BSTEventSource<RE::MenuOpenCloseEvent>*)

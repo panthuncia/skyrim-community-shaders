@@ -31,6 +31,7 @@ namespace Snapshot::FrameCamera
 		{
 			std::uint64_t id = 0;
 			CameraMode mode = CameraMode::Locked;
+			std::uint32_t shot = 0;
 			RE::NiPoint3 position{};
 			RE::NiMatrix3 rotation{};
 			bool hasPivot = false;
@@ -45,7 +46,7 @@ namespace Snapshot::FrameCamera
 
 		/**
 		* @brief The camera's Presented traits: position, pivot, offset, heading and game turn lerp, rotation slerps, and a run stays only when
-		* both samples are in it. A change of camera mode, or a step further than kMaxBlendDistance (a jump the events missed), breaks.
+		* both samples are in it. A change of camera mode or of a killcam's shot, or a step further than kMaxBlendDistance (a jump the events missed), breaks.
 		*/
 		struct PoseTraits
 		{
@@ -271,6 +272,7 @@ namespace Snapshot::FrameCamera
 		{
 			a_out.id = a_b.id;
 			a_out.mode = a_b.mode;
+			a_out.shot = a_b.shot;
 			a_out.position = FrameCamera::Lerp(a_a.position, a_b.position, a_t);
 			a_out.rotation = a_b.mode == CameraMode::Locked ? Slerp(a_a.rotation, a_b.rotation, a_t) : a_b.rotation;
 			a_out.hasPivot = a_a.hasPivot && a_b.hasPivot;
@@ -287,7 +289,7 @@ namespace Snapshot::FrameCamera
 		bool PoseTraits::Discontinuous(const Pose& a_a, const Pose& a_b)
 		{
 			const auto jump = a_b.position - a_a.position;
-			return a_a.mode != a_b.mode || jump.x * jump.x + jump.y * jump.y + jump.z * jump.z > kMaxBlendDistance * kMaxBlendDistance;
+			return a_a.mode != a_b.mode || a_a.shot != a_b.shot || jump.x * jump.x + jump.y * jump.y + jump.z * jump.z > kMaxBlendDistance * kMaxBlendDistance;
 		}
 
 		/** @brief The blend's sample of a camera sample, with its game-driven turn. */
@@ -296,6 +298,7 @@ namespace Snapshot::FrameCamera
 			Pose pose;
 			pose.id = a_sample.id;
 			pose.mode = a_sample.mode;
+			pose.shot = a_sample.shot;
 			pose.position = a_sample.view.position;
 			pose.rotation = a_sample.view.rotation;
 			pose.heading = Util::CameraAngles::Heading(a_sample.view.rotation.entry);

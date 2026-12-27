@@ -4,6 +4,7 @@
 #undef NDEBUG
 #include "TextureStreaming/MeshChunks.h"
 #include "TextureStreaming/Policy.h"
+#include "TextureStreaming/UpgradeQueue.h"
 
 #include <cassert>
 #include <cmath>
@@ -193,10 +194,64 @@ namespace
 		assert(TopForFootprint(256, floor, 1) == 0);
 		assert(FootprintAtRadii(1.0f, k, 1.0f) < floor);
 	}
+
+	// A build that ends starts the next upgrade, in order, and the tick hears of it.
+	void UpgradesFollowEachOther()
+	{
+		TextureStreaming::UpgradeQueue queue(2);
+		const auto first = queue.Offer({ { 1, 0 }, { 2, 1 }, { 3, 2 }, { 4, 3 } });
+		assert(first.size() == 2 && first[0].texture == 1 && first[1].texture == 2);
+		assert(!queue.Finished(9));  // a base window's build frees no place
+		const auto next = queue.Finished(2);
+		assert(next && next->texture == 3 && next->top == 2);
+		assert(!queue.Finished(2));
+		// The tick takes back what waits, and what still runs keeps its place.
+		const auto started = queue.Recall();
+		assert(started.size() == 1 && started[0].texture == 3);
+		assert(!queue.Finished(1));
+		assert(queue.Offer({ { 4, 3 }, { 5, 0 } }).size() == 1);
+		// A lost build gives its place up at the next offer.
+		queue.Recall();
+		queue.Forget(3);
+		const auto last = queue.Offer({ { 5, 0 }, { 6, 0 } });
+		assert(last.size() == 1 && last[0].texture == 5);
+	}
+
+	// A file that can't be read is given up, a window there was no room for never is. Either way nobody waits for it forever.
+	void LackOfRoomIsNotGivenUp()
+	{
+		FailedLoads window;
+		for (std::uint32_t i = 1; i <= kMaxLoadTries * 3; ++i) {
+			assert(window.Add(LoadFailure::Window) == i);
+			assert(!window.GaveUp() && window.StopWaiting() == (i >= kMaxLoadTries));
+		}
+		// One that is shown ends the row.
+		assert(window.End() && !window.Count() && !window.StopWaiting() && !window.End());
+		FailedLoads file;
+		file.Add(LoadFailure::Window);
+		for (std::uint32_t i = 1; i <= kMaxLoadTries; ++i) {
+			assert(!file.GaveUp());
+			file.Add(LoadFailure::File);
+		}
+		assert(file.GaveUp() && file.StopWaiting());
+		// It is still tried, each wait twice the last up to the longest. The try that works ends the row.
+		std::uint32_t wait = file.BrokenWait();
+		assert(wait == kBrokenAskAgainTicks);
+		for (std::uint32_t i = 1; i <= kBrokenDoublings; ++i) {
+			file.Add(LoadFailure::File);
+			assert(file.BrokenWait() == wait * 2);
+			wait = file.BrokenWait();
+		}
+		file.Add(LoadFailure::File);
+		assert(file.BrokenWait() == wait);
+		assert(file.End() && !file.GaveUp());
+	}
 }
 
 int main()
 {
+	LackOfRoomIsNotGivenUp();
+	UpgradesFollowEachOther();
 	GrassFloorIsModest();
 	MergedMeshAsksByItsParts();
 	FlatUvAsksForNothing();

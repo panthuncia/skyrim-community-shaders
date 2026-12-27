@@ -6,6 +6,7 @@
 #include "Features/DrawcallLimitFix/Features/Effects/Effects.h"
 #include "Globals.h"
 #include "RenderGraph/Native/WorldPass.h"
+#include "RenderGraph/PublishedResources.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/Shading/FrameGlobals.h"
 #include "Snapshot/EngineReads.h"
@@ -17,6 +18,7 @@
 #include <array>
 #include <cstddef>
 #include <cstring>
+#include <string_view>
 
 namespace DCLF::Features::Effects
 {
@@ -99,11 +101,17 @@ namespace DCLF::Features::Effects
 			std::memcpy(a_out, value.data(), sizeof(a_out));
 		}
 
-		// The depth copy SetupTechnique binds for a Soft pass. With Terrain Blending's ORG path, the published blended depth is read instead.
-		void* SoftDepthView()
+		constexpr std::string_view kDepthCopyId = "Engine::Depth::kPOST_ZPREPASS_COPY";
+
+		/**
+		 * @brief The depth copy SetupTechnique binds for a Soft pass. While Terrain Blending blends, the engine's field holds its blended
+		 * depth, which is read instead. Read by id, so that the read is the one the colour passes declare.
+		 */
+		std::string_view SoftDepthId()
 		{
-			return CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer) ? static_cast<void*>(CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer)->GetDepthStencilData().depthStencils[RE::RENDER_TARGETS_DEPTHSTENCIL::kPOST_ZPREPASS_COPY].depthSRV) :
-			                                                                       nullptr;
+			auto* const renderer = CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer);
+			const auto* const view = renderer ? REX::W32::AsReal(renderer->GetDepthStencilData().depthStencils[RE::RENDER_TARGETS_DEPTHSTENCIL::kPOST_ZPREPASS_COPY].depthSRV) : nullptr;
+			return PublishedResources::IsExportOf(view, TerrainBlendingPasses::kBlendedDepthId) ? TerrainBlendingPasses::kBlendedDepthId : kDepthCopyId;
 		}
 	}
 
@@ -115,6 +123,10 @@ namespace DCLF::Features::Effects
 		a_context.RegisterFrameConstantRow({ "effect light", kEffectLightFrameRow, &SampleGameRow<kLightRow> });
 		a_context.RegisterFrameConstantRow({ "effect blood", kEffectBloodFrameRow, &SampleGameRow<kBloodRow> });
 		a_context.RegisterFrameConstantRow({ "effect cloud light", kEffectCloudLightFrameRow, &SampleGameRow<kCloudLightRow> });
-		a_context.RegisterFrameTexture({ .name = "effect soft depth", .textureRegister = kSoftDepthRegister, .view = &SoftDepthView, .graphResources = { TerrainBlendingPasses::kBlendedDepthId } });
+		a_context.RegisterFrameTexture({ .name = "effect soft depth",
+			.textureRegister = kSoftDepthRegister,
+			.faces = true,
+			.graphResources = { TerrainBlendingPasses::kBlendedDepthId, kDepthCopyId },
+			.graphId = &SoftDepthId });
 	}
 }

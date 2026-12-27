@@ -639,7 +639,7 @@ namespace RenderGraph::Engine::ImageSpace
 		}
 		const auto size = static_cast<std::uint32_t>(cells) << 6;
 		using CreateTexture2D = RE::BSGraphics::Texture*(RE::BSGraphics::Renderer*, std::uint32_t, std::uint32_t, const void*, D3D11_USAGE, DXGI_FORMAT, bool);
-		using CreateUav = void(RE::BSGraphics::Renderer*, RE::BSGraphics::Texture*, DXGI_FORMAT);
+		using CreateUav = void(RE::BSGraphics::Renderer*, RE::BSGraphics::Texture*, DXGI_FORMAT, std::uint32_t);  // the last one is the mip
 		using MakeSourceTexture = RE::NiSourceTexture*(const RE::BSFixedString*);
 		static REL::Relocation<CreateTexture2D*> createTexture{ REL::RelocationID(75511, 77303) };
 		static REL::Relocation<CreateUav*> createUav{ REL::RelocationID(75533, 77330) };
@@ -651,7 +651,7 @@ namespace RenderGraph::Engine::ImageSpace
 		auto* texture = createTexture(renderer, size, size, zeros.data(), D3D11_USAGE_DEFAULT, DXGI_FORMAT_R8G8B8A8_UNORM, true);
 		if (!texture)
 			RenderGraph::Fatal("ImageSpace", "the flow map could not be made");
-		createUav(renderer, texture, DXGI_FORMAT_R8G8B8A8_UNORM);
+		createUav(renderer, texture, DXGI_FORMAT_R8G8B8A8_UNORM, 0);
 		const RE::BSFixedString name{ "FlowMap" };
 		auto* source = makeSourceTexture(&name);
 		if (!source)
@@ -756,7 +756,7 @@ namespace RenderGraph::Engine::ImageSpace
 			ShaderBindings::Handle colorInput;
 		};
 		static Frame::ProgramSet<rhi::Format, RasterProgram> programs{ "ImageSpace.CapturePrograms", [](const rhi::Format& a_format) {
-																		  return RasterProgram::Desc{ .pixelSource = "Upscaling/CopyHudlessPS.hlsl",
+																		  return RasterProgram::Desc{ .pixelSource = "Common/CopyHudlessPS.hlsl",
 																			  .constantWords = ShaderBindings::Words<CopyBlock>(),
 																			  .targets = { { .format = a_format } } };
 																	  } };

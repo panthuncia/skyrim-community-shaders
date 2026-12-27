@@ -28,7 +28,7 @@ ORG_PUSH_BLOCK(UPDATE_PROBES_RESOURCES(ORG_HANDLE))
 
 #include "Common/FrameBuffer.hlsli"
 #include "Common/Math.hlsli"
-#include "Skylighting/Skylighting.hlsli"
+#include "Common/Skylighting.hlsli"
 
 UPDATE_PROBES_RESOURCES(ORG_RESOURCE)
 

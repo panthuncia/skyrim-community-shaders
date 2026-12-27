@@ -761,6 +761,29 @@ void SceneSettingsManager::Update()
 		OnLoadingTransition();
 	else
 		ResolveAndApply();
+	PostControlledFeatures();
+}
+
+void SceneSettingsManager::PostControlledFeatures()
+{
+	// Addresses sort by feature first, so each feature is one run and the names come out sorted.
+	std::size_t count = 0;
+	bool changed = false;
+	const std::string* last = nullptr;
+	for (const auto& [address, value] : appliedSettings) {
+		if (last && *last == address.featureShortName)
+			continue;
+		last = &address.featureShortName;
+		changed = changed || count >= postedControlledFeatures.size() || postedControlledFeatures[count] != *last;
+		++count;
+	}
+	if (!changed && count == postedControlledFeatures.size())
+		return;
+	postedControlledFeatures.clear();
+	for (const auto& [address, value] : appliedSettings)
+		if (postedControlledFeatures.empty() || postedControlledFeatures.back() != address.featureShortName)
+			postedControlledFeatures.push_back(address.featureShortName);
+	controlledFeatures.Post(std::make_unique<std::vector<std::string>>(postedControlledFeatures));
 }
 
 void SceneSettingsManager::OnLoadingTransition()
@@ -1081,6 +1104,12 @@ bool SceneSettingsManager::IsFeatureSceneControlled(const std::string& featureSh
 	return HasActiveSettingsForFeature(featureShortName);
 }
 
+bool SceneSettingsManager::IsFeatureSceneControlledInGameMenu(const std::string& featureShortName)
+{
+	controlledFeatures.TakeInto(gameControlledFeatures);
+	return std::ranges::binary_search(gameControlledFeatures, featureShortName);
+}
+
 void SceneSettingsManager::SuspendSceneLayer()
 {
 	if (++sceneLayerSuspendDepth > 1)
@@ -1185,6 +1214,20 @@ void SceneSettingsManager::OnDataLoaded()
 	gameDataReady = true;
 }
 
+void SceneSettingsManager::DropForms()
+{
+	// Written under the new load order's IDs, these settings would go to other weathers.
+	if (deferredSceneChangesPending)
+		WriteUserSettings();
+	gameDataReady = false;
+	weatherDataLoaded = false;
+	weatherSceneConfigs.clear();
+	unresolvedWeatherUserSettings = json::object();
+	cachedLocationCatalog.reset();
+	locationTargetsCached = false;
+	MarkEntriesLoaded();
+}
+
 bool SceneSettingsManager::TryEnsureLocationDataLoaded()
 {
 	if (locationDataLoaded)
@@ -1215,7 +1258,7 @@ bool SceneSettingsManager::TryEnsureWeatherDataLoaded()
 	if (weatherDataLoaded)
 		return true;
 	const auto* context = CapturedContext();
-	if (!context || !context->skyReady || !context->dataReady)
+	if (!gameDataReady || !context || !context->skyReady || !context->dataReady)
 		return false;
 	if (!userSettingsDocumentLoaded)
 		LoadAllUserSettings();

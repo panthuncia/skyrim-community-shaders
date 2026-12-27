@@ -1195,8 +1195,9 @@ void Menu::ProcessInputEventQueue()
 		if (event.device == RE::INPUT_DEVICE::kKeyboard) {
 			uint32_t key = Util::Input::DIKToVK(event.keyCode);
 			logger::trace("Detected key code {} ({})", event.keyCode, key);
+			// The layout is per thread, and the player switches the one of the window's thread.
 			if (key == event.keyCode)
-				key = MapVirtualKeyEx(event.keyCode, MAPVK_VSC_TO_VK_EX, GetKeyboardLayout(0));
+				key = MapVirtualKeyEx(event.keyCode, MAPVK_VSC_TO_VK_EX, GetKeyboardLayout(GetWindowThreadProcessId(Util::GameWindow(), nullptr)));
 
 			const bool wasCapturingHotkey = IsCapturingHotkeyInput();
 

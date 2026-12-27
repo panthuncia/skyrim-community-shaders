@@ -44,6 +44,7 @@ namespace SceneRenderer::HiddenSweep
 
 		bool g_on = false;  // the main thread's
 		std::atomic<std::uint32_t> g_site{ ~0u };
+		std::atomic<bool> g_many{ false };  // the last batch judged had many wrong bits
 
 		// Leaked with the process: the scene lane may still hold one at its end.
 		using Batches = org::runtime::IntrusiveStack<Batch, &Batch::next, org::runtime::QueueTeardown::Leak>;
@@ -267,7 +268,7 @@ namespace SceneRenderer::HiddenSweep
 			Reader reader(*batch);
 			std::uint32_t slots = ReadPlayer(*player, reader, kPlayerSlots, now);
 			slots += ReadActors(reader, kActorSlots, now);
-			slots += ReadWorld(*tes, reader, kSlots - slots, now);
+			slots += ReadWorld(*tes, reader, (g_many.load(std::memory_order_relaxed) ? kManySlots : kSlots) - slots, now);
 			Add(g_counts.updates, 1);
 			Add(g_counts.slots, slots);
 			Add(g_counts.objects, batch->count);
@@ -338,6 +339,8 @@ namespace SceneRenderer::HiddenSweep
 		Add(g_counts.unknown, a_unknown);
 		Add(g_counts.outranked, a_outranked);
 	}
+
+	void NoteShare(std::uint32_t a_differ, std::uint32_t a_count) { g_many.store(ManyDiffer(a_differ, a_count), std::memory_order_relaxed); }
 
 	Stats Totals()
 	{

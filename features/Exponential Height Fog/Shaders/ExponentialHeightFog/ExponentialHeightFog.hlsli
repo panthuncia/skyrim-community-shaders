@@ -17,7 +17,7 @@
 #endif
 
 #if defined(PHYSICAL_SKY)
-#	include "PhysicalSky/Common.hlsli"
+#	include "Common/PhysicalSky/Common.hlsli"
 #endif
 
 ORG_HEADER_SRV(Texture3D<float4>, ExponentialHeightFogIntegratedLightScattering, 19)

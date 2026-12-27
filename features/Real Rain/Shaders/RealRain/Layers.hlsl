@@ -147,7 +147,7 @@ static float3 TextureSize = float3(RainPass.OcclusionSize, SharedData::BufferDim
 #	define SampColorSampler SampSourceTexture
 #	if defined(PHYSICAL_SKY) || defined(EXP_HEIGHT_FOG)
 #		if defined(PHYSICAL_SKY)
-#			include "PhysicalSky/Common.hlsli"
+#			include "Common/PhysicalSky/Common.hlsli"
 #		endif
 #		if defined(EXP_HEIGHT_FOG)
 #			include "ExponentialHeightFog/ExponentialHeightFog.hlsli"

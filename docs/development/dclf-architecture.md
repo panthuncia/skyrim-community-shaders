@@ -58,7 +58,7 @@ The [hidden sweep](./engine-rules.md#the-one-exception-to-rule-6) is the excepti
 Community Shaders' features take part through an **integration** each (`Integrations/IntegrationList.cpp`). It supplies the feature's textures and per-object
 values as data. No feature's code is called per draw.
 
-DCLF supports SE 1.5.97, AE 1.6.1170, AE 1.7.104 and the GOG build 1.6.1179, and does not install on another runtime.
+DCLF supports SE 1.5.97, AE 1.6.1170, AE 1.7.104 and the GOG build 1.6.1179. On any other build Community Shaders stops the game when it loads, with a message that names these.
 
 ## The frame
 
@@ -136,7 +136,7 @@ written while the load is up.
   texture, the claims no longer change, and no draw family or view is missing something. It also ends if nothing progresses for a while, and logs what still waits.
 - **Engine work it runs itself.** References that stand in two rooms are committed by the engine in a game update, which the open menu stops. The hold
   runs that commit, or walls would appear only after it.
-- **Without a loading menu**, and when the map opens or closes, it holds the presents instead: the last frame stays on screen.
+- **Without a loading menu**, and when the map opens, it holds the presents instead: the last frame stays on screen.
 
 ## Threads
 
@@ -215,6 +215,8 @@ writes that are common and not reported are handled here:
 
 - **RaceMenu's body morphs** store a copied skin partition into the skin instance. `SkinPartitionWatch` notes each partition being copied, and compares the skins that hold
   its source until one has the copy.
+- **XPMF's mesh swaps** store a new TriShape into a geometry and release the old one through the game. `MeshReleaseWatch` takes the release as the event:
+  the shapes whose records name that mesh are compared on the main thread, and captured again when they have another one.
 - **Buffers that a plugin maps and rewrites** draw from a copy that follows each write (`EnginePorts/Buffers/PluginGeometry.h`).
 - **Hidden bits** that plugins store themselves are found by the hidden sweep.
 
@@ -233,8 +235,12 @@ between job threads.
 
 - **Hides that belong to a render are not scene changes.** The engine hides the player around the reflection's faces, for example. These bits are captured with the
   frame (`FrameGlobals::cullHidden`).
+- **The world map hides the world by a value.** While its scene is up, the engine hides the category nodes of every loaded cell. The objects stay in the set, marked
+  `kObjectMapHidden`, and `FrameGlobals::mapHidesWorld` (`SceneRenderer/EngineAccess/Capture/MapScene.h`) makes every view, the fades and the ray scene skip them. So
+  nothing joins again when the map closes, and the world shows in that frame. When the map opens, the views wait for the first publication that was judged with the map open
+  (`FrameView::MapHidesWorld`).
 - **Plugins' own stores.** CommonLib's `SetAppCulled` is compiled into the plugin that calls it, so no stub sees it. The hidden sweep (`SceneRenderer/EngineAccess/Capture/HiddenSweep.h`)
-  reads up to 256 child slots of the live scene in every update and compares them with the mirror. A bit that differs becomes an ordinary hidden event.
+  reads up to 256 child slots of the live scene in every update (4096 while many of the bits are wrong) and compares them with the mirror. A bit that differs becomes an ordinary hidden event.
   [engine-rules.md](./engine-rules.md#the-one-exception-to-rule-6) says why this poll is allowed.
 
 ### Scene writer framework
@@ -392,6 +398,10 @@ Some material values move every frame: the texture offset of scrolling water, or
 sends them, and a pass at the start of the depth epoch (`texture-transforms.apply`) writes a copy of each animated material row for this frame. The culling shader points a draw at the copy when its
 row has one. The installed payload is never written, because frames in flight share it.
 
+The game half keeps the texture transforms between updates and reads again only the materials that were written, and those that still move
+(`TexcoordFollow.h`, over `SceneRenderer/Gpu/TexcoordRecords.h`). The frame variables are read in every update, because other plugins store an effect's colour
+into its material with no hook that says so. `CS_DCLF_VALUE_CHECK=n` compares the kept transforms with a full read at every n-th one.
+
 ### Pooled versions and the retirement clock
 
 All growable buffers are versions in pooled memory (`SceneRenderer/Gpu/PooledBackings.h`).
@@ -475,7 +485,7 @@ occlusion maps, reflection, first person, decal, forward, refraction, water. A v
 1. the view's bits, then flags such as "casts no shadow";
 2. the frustum. Corners behind the eye count, because the test is made before the divide;
 3. the portals of the room it is in ([Portals](#portals));
-4. fades: an object whose root is faded out is dropped;
+4. fades: an object whose root is faded out is dropped, and so are its decals. A decal past its distance fade is dropped too;
 5. occlusion, in the main view.
 
 The cull uses the camera without its subpixel offset, so that verdicts do not flicker with it. `CS_DCLF_CULL` picks `off`, `frustum` or `occlusion`.
@@ -526,6 +536,8 @@ A pass at the end of the depth epoch (`core.z.visibility-events`) compares each 
 (`SceneRenderer/Render/Readback/Readbacks.h`), and a task decodes the batches in order.
 
 - A region of the readback is read only when its copy holds the stamp of the run last committed there, so nothing waits for the GPU.
+- A region holds its frame's tables until it is read. It is read when its frame's GPU work completes, also when no later run uses the region
+  (a pipeline switch, a load, a graph rebuild).
 - A change that does not fit stays unreported on the GPU and comes again in the next frame, while the list grows.
 - Both sides start again together when a world ends, and when the reported words grow (`resetEpoch`).
 
@@ -688,6 +700,9 @@ steps the fades (`Features/Fades`, `FadeStateCS.hlsl`).
   colour pass read the same value.
 - **Alpha.** Every draw multiplies its alpha by its root's fade (`DCLFAlphaFade`). The alpha test's reference is scaled too, so a fading cut-out keeps its
   shape.
+- **Decals** also fade by distance, at the engine's `fDecalLODFadeStart` and `fDecalLODFadeEnd`: by their fade node's LOD metric, or by their own bound when
+  they have no fade node (`Shading/LodFade.h`, `DecalLodFade`). The pixel rows multiply the fade into the alpha. A blended decal fades smoothly. An opaque one
+  stays whole between the two distances, where the engine blends it, and is dropped at the second.
 - **Animated references** get fade updates outside the cull in the engine. A hook records them (`Features/Fades/FadeWriters.cpp`), and the frame ticket carries
   them to the pass.
 - **`Features/Fades/FadeState.cpp`** is the same state machine in C++. The CPU-driven pipeline and the forward family use it.
@@ -695,6 +710,9 @@ steps the fades (`Features/Fades`, `FadeStateCS.hlsl`).
 **Blended fades.** While a member's root fades and the fade is not a screen-door one, the engine draws the object blended. DCLF gives it a forward binding for
 that time. Two things differ from the engine: a fading part writes depth when its property asks for it, and the parts of one root sort as one group at the
 fade node's centre (`StoreForwardSort`). Without that, an actor's back parts show through its front.
+
+An opaque decal on a fading object is blended too, as in the engine, and whether or not the object fades by screen door (`DecalFading`). It moves from the
+opaque decal group to the blended one while the fade lasts.
 
 ### DCLF as the single fade writer
 
@@ -1059,6 +1077,7 @@ The first-person skeleton is a root of the one scene (`Features/FirstPerson`). I
 - The camera is the engine's first-person camera: its own field of view, at the first-person eye. The rows are in world space, so the eye that the shaders
   subtract is the world's.
 - A soft effect fades against the arms with the first-person depth range, which the view's camera block gives.
+- It draws nothing while its root's `fadeAmount` is 0, as the engine's `OnVisible` stops there. Camera mods hide the arms that way.
 - The arms cast no first-person shadow. They receive the sun's shadow from the screen-space mask.
 
 ### Portals

@@ -401,7 +401,7 @@ static float AlphaTestRefRS = SkyDraw.AlphaTestRef;
 
 #	if defined(PHYSICAL_SKY)
 #		define PS_SKY_SAMPLERS
-#		include "PhysicalSky/Common.hlsli"
+#		include "Common/PhysicalSky/Common.hlsli"
 #		if defined(TEX) && defined(CLOUDS)
 #			define PS_CLOUDS
 #		endif
@@ -427,7 +427,7 @@ float GetPhysSkyCloudShadow(float3 viewDir, uint2 pxCoord)
 {
 	if ((Permutation::ExtraShaderDescriptor & Permutation::ExtraFlags::InReflection) != 0) {
 #		if defined(CLOUD_SHADOWS)
-		float cloudCubeSample = CloudShadows::CloudShadowsTexture.SampleLevel(SampBaseSampler, viewDir, 0).x;
+		float cloudCubeSample = CloudShadows::SampleOcclusion(SampBaseSampler, viewDir);
 		return saturate(cloudCubeSample * SharedData::cloudShadowsSettings.Opacity);
 #		else
 		return 0.0;
@@ -582,7 +582,7 @@ PS_OUTPUT main(PS_INPUT input)
 		baseColor.w = sunCoverage;
 #			if defined(CLOUD_SHADOWS)
 		if (sunCoverage > 0.0f && SharedData::proceduralSunSettings.cloudOcclusionStrength > 0.0f) {
-			float cloudOpacity = CloudShadows::CloudShadowsTexture.SampleLevel(SampBaseSampler, viewDirection, 0).x;
+			float cloudOpacity = CloudShadows::SampleOcclusion(SampBaseSampler, viewDirection);
 			sunCloudTransmission = StandaloneSun::GetCloudTransmission(cloudOpacity, SharedData::proceduralSunSettings.cloudOcclusionStrength);
 		}
 #			endif
@@ -603,7 +603,7 @@ PS_OUTPUT main(PS_INPUT input)
 
 #			if defined(CLOUD_SHADOWS)
 		// The clouds drawn next hide the sun only as much as the sky; dimming it here by their total opacity makes them hide it harder
-		float cloudOpacity = saturate(CloudShadows::CloudShadowsTexture.SampleLevel(SampBaseSampler, viewDirection, 0));
+		float cloudOpacity = saturate(CloudShadows::SampleOcclusion(SampBaseSampler, viewDirection));
 		proceduralSunColor *= pow(1.0 - cloudOpacity, (ProceduralSun::CloudExtinction - 1.0) * cloudOpacity);
 #			endif
 
@@ -637,7 +637,7 @@ PS_OUTPUT main(PS_INPUT input)
 
 #			if defined(CLOUD_SHADOWS)
 		if (physicalSkyHdrSun && !standaloneSunActive) {
-			float cloudMult = CloudShadows::GetCloudShadowMult(input.WorldPosition.xyz, SampBaseSampler);
+			float cloudMult = CloudShadows::GetOcclusionShadowMult(input.WorldPosition.xyz, SampBaseSampler);
 			baseColor.xyz *= cloudMult;
 #				if defined(ENABLE_LL)
 			alphaTransmittance = cloudMult;

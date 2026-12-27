@@ -7,6 +7,7 @@
 #include "Utils/Zones.h"
 
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include "RenderGraph/Async/Retirement.h"
 #include "RenderGraph/Fatal.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneCapture.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneTracker.h"
@@ -18,6 +19,7 @@
 #include "SceneRenderer/Scene/FrameView/FrameView.h"
 #include "SceneRenderer/Scene/Model/Tables.h"
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <memory>
@@ -123,6 +125,22 @@ namespace DCLF::Features::Fades
 		a_writeBack.Push(batch);
 	}
 
+	void FadeWriteBack::Harvest(std::uint32_t a_frame, const org::RunReadback::ListRead& a_read)
+	{
+		if (!a_read.words)
+			return;
+		if (const std::uint32_t count = std::min(a_read.count, a_read.capacity)) {
+			auto* batch = new Batch();
+			batch->frame = a_frame;
+			const auto* first = reinterpret_cast<const FadeEvent*>(a_read.words + kFadeEventHeaderWords);
+			batch->events.assign(first, first + count);
+			Push(batch);
+			harvestedWithEvents.fetch_add(1, std::memory_order_relaxed);
+			events.fetch_add(count, std::memory_order_relaxed);
+		}
+		harvested.fetch_add(1, std::memory_order_relaxed);
+	}
+
 	void KickFadeWriteBack()
 	{
 		const auto* scene = IndirectDraws::Get().Scene();
@@ -134,6 +152,11 @@ namespace DCLF::Features::Fades
 			std::lock_guard lock(censusMutex);
 			censusWriteBack.store(&writeBack, std::memory_order_relaxed);
 		}
+		// The runs that are done, also those that never commit again: after a pipeline switch or a graph rebuild.
+		writeBack.armed.Submitted([] { return ::RenderGraph::Frame::Retirement::SubmittedPoint(); });
+		writeBack.armed.TakeCompleted(::RenderGraph::Frame::Retirement::Clock()->Completed(), [&](std::uint32_t a_region, std::uint32_t a_frame) {
+			writeBack.list->ReadList(a_region, [&](const org::RunReadback::ListRead& a_read) { writeBack.Harvest(a_frame, a_read); });
+		});
 		// A batch pushed after this waits for the next kick.
 		if (writeBack.batches.Empty())
 			return;

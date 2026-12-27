@@ -2,6 +2,7 @@
 
 #include "EnginePorts/Buffers/EngineBuffers.h"
 #include "RenderGraph/Fatal.h"
+#include "RenderGraph/MemoryWait.h"
 
 #include "Utils/Switches.h"
 
@@ -140,7 +141,8 @@ namespace RenderGraph::Engine::Buffers
 				auto& uploads = org::host::GetRuntime(*host).Uploads();
 				if (!uploads)
 					RenderGraph::Fatal("engine buffers", "the graph has no upload service");
-				item = pool->Create(a_contents, a_desc.ByteWidth, KindName(a_creator, vertex), *uploads);
+				const char* const kind = KindName(a_creator, vertex);
+				item = WithMemory(kind, MemoryNeed::Must, [&] { return pool->Create(a_contents, a_desc.ByteWidth, kind, *uploads); });
 				GeometryHistory::Created(item, a_contents, a_maker);
 			} catch (const std::exception& e) {
 				RenderGraph::Fatal("engine buffers", fmt::format("a static buffer of {} bytes could not be made ({})", a_desc.ByteWidth, e.what()));
@@ -247,6 +249,7 @@ namespace RenderGraph::Engine::Buffers
 		stl::detour_thunk<CreateGeometry<DynamicFromMemory, void*(Arg, Arg, Arg, Arg, Arg, Arg, Arg)>>(REL::RelocationID(75482, 77269));
 		stl::detour_thunk<CreateGeometry<SharedVertexBuffer, void*(Arg, Arg, Arg, Arg, Arg, Arg)>>(REL::RelocationID(75502, 77293));
 		stl::detour_thunk<CreateGeometry<IndexBuffer, void*(Arg, Arg, Arg)>>(REL::RelocationID(75503, 77294));
+		detail::InstallTriShapeReleaseHook();
 		detail::InstallCensusHooks();
 	}
 

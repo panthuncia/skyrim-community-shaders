@@ -1,6 +1,7 @@
 // Drawcall Limit Fix: culls this frame's draw inputs and writes their indirect draw sequences (DrawSequence, Records.h) from the
 // inputs and the geometry table. Compiled to SPIR-V at runtime (ComputeProgram) with BasicRHI's descriptor-heap ABI.
 
+#include "Common/DCLFPlacement.hlsli"
 #include "Common/DeviceRef.hlsli"
 
 #include "Common/LinearDispatch.hlsli"
@@ -275,6 +276,9 @@ struct PlacementRows
 static const uint kObjectBoundRow = 6;
 static const uint kObjectSunEntryRow = 7;
 static const uint kObjectFadeNodeRow = 8;
+// BuildDrawsLatch's frameRowsRef, two words, and frameRowsCount: the frame's DCLFPixelObjectRow per object.
+static const uint kLatchFrameRows = 356;
+static const uint kPixelObjectRowBytes = 48;
 // The frame's 160-byte placement rows. A move rewrites the row, never the inputs.
 static uint PlacementsIndex;
 // The installed publication's payload buffers.
@@ -290,6 +294,20 @@ float4 ObjectRow(uint a_object, uint a_row)
 {
 	StructuredBuffer<PlacementRows> placements = ResourceDescriptorHeap[PlacementsIndex];
 	return placements[a_object].rows[a_row];
+}
+
+// Whether a decal's distance fade is over, where GetRenderPasses registers no pass: the alpha of the frame's row, which the depth
+// segment wrote first (DCLFObjects.hlsli, DCLFPixelObjectRow: MaterialData.z). Only a decal that fades by distance is asked.
+bool DecalFadedOut(uint a_object)
+{
+	ByteAddressBuffer latch = ResourceDescriptorHeap[LatchIndex];
+	const uint3 rows = latch.Load3(LatchOffset + kLatchFrameRows);
+	// Without a row to read (a null ref counts no rows) nothing is faded out.
+	if (a_object >= rows.z)
+		return false;
+	if ((uint(max(ObjectRow(a_object, kObjectFadeNodeRow).w, 0.0)) & kLodFadeDecal) == 0u)
+		return false;
+	return DeviceLoadUniform(float, DeviceRefAdd(rows.xy, a_object * kPixelObjectRowBytes + 8)) <= 0.0;
 }
 
 void LoadViewLatch()
@@ -500,6 +518,8 @@ bool NoNearPlane() { return (CullFlags & 0x200) != 0; }
 bool NoCasters() { return (CullFlags & 0x800) != 0; }
 // A sun view: an input whose entry is outside the full-frustum processes is not a caster (kCullSunEntry).
 bool SunEntry() { return (CullFlags & 0x1000) != 0; }
+// The world map hides the world: 1 where an input's kObjectMapHidden bit drops it in this view (kCullMapHides, bit 24).
+uint MapHides() { return (CullFlags >> 24) & 1; }
 // Skylighting's occlusion map draws nothing with a bound radius of 32 or less.
 bool MinRadius() { return (CullFlags & 0x2000) != 0; }
 // The occlusion map tests fade roots as OnVisible without cameraRelatedUpdates.
@@ -513,6 +533,7 @@ static const uint kObjectCrossfadeCopy = 1u << 30;
 uint KeyWord() { return (CullFlags >> 16) & 3; }
 
 // Object flags from Records.h. The object word also marks a draw that misses every cascade, for the pixel stage.
+static const uint kObjectMapHiddenShift = 23;  // kObjectMapHidden
 static const uint kObjectSunTest = 1u << 26;
 static const uint kObjectSunMiss = 1u << 31;
 // The object word's local shadow lights, and a landscape flag.
@@ -1248,6 +1269,9 @@ bool InputKept(DrawInputWords a_words, uint a_keyWord, uint a_drawKey, uint a_ph
 	// A focus-only caster, a hidden actor part, is the focus views' alone.
 	if (FocusRoot == 0 && (input.w & kObjectFocusOnly) == kObjectFocusOnly)
 		return false;
+	// An object of the world while the world map hides it.
+	if (((input.w >> kObjectMapHiddenShift) & MapHides()) != 0)
+		return false;
 	const uint objectIndex = a_words.words[2].x;
 	// A row its ticket hides (LightingConstants.h's kHiddenBoundRadius): every view leaves it out.
 	if (ObjectRow(objectIndex, kObjectBoundRow).w < 0.0)
@@ -1343,7 +1367,10 @@ void BuildInput(uint draw, DrawInputWords a_words)
 		if (decalDrawable && CullMode() != 0) {
 			count.InterlockedAdd(kCountDecalsTested, 1, scratch);
 			const float4 bound = ObjectRow(objectIndex, kObjectBoundRow);
-			culled = Culled(bound.xyz, bound.w) || (CullMode() >= 2 && Occluded(bound.xyz, bound.w));
+			// OnVisible stops at a faded-out root, so its decals go with it.
+			bool fadeHidden = false;
+			RootDecides(a_words.words[3].x, fadeHidden);
+			culled = fadeHidden || DecalFadedOut(objectIndex) || Culled(bound.xyz, bound.w) || (CullMode() >= 2 && Occluded(bound.xyz, bound.w));
 			if (culled)
 				count.InterlockedAdd(kCountDecalsCulled, 1, scratch);
 		}

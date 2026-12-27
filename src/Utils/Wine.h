@@ -38,4 +38,11 @@ namespace Util::Wine
 
 	/** @brief Whether the process runs under Wine. Any thread; cached. */
 	bool Running();
+
+	/**
+	 * @brief Whether the host is Linux: Wine on any host that does not say it is macOS. DirectX 12 is not offered there, since
+	 * Wine translates it to Vulkan, which CS uses directly. CS_ORG_D3D12_SIMULATE=linux makes it true for tests. Any thread; cached,
+	 * so not before the switches are read.
+	 */
+	bool OnLinux();
 }

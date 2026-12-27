@@ -6,6 +6,7 @@
 #include <dxgi.h>
 #include <functional>
 #include <mutex>
+#include <optional>
 
 struct HDRDisplay : public Feature
 {
@@ -68,7 +69,7 @@ public:
 	/** @brief Draws the ImGui settings UI for HDR enable, paper white, peak brightness, and UI brightness. */
 	virtual void DrawSettings() override;
 
-	/** @brief Forces bUse64bitsHDRRenderTarget for float16 targets; call right before BSShaderRenderTargets::Create. */
+	/** @brief Sets bUse64bitsHDRRenderTarget for float16 targets while HDR is on; call right before BSShaderRenderTargets::Create. */
 	void PreCreateRenderTargets();
 	/** @brief Declares the HDR, output and UI textures and the render graph's composite. */
 	virtual void SetupResources() override;
@@ -148,15 +149,16 @@ public:
 
 	/** @brief The composite's constants from the current settings and game state. */
 	HDRDataCB BuildHDRData() const;
+	/** @brief BuildHDRData under the settings' lock. Render thread. */
+	HDRDataCB FrameHDRData();
 
 	uint movieDrawnFrame = UINT32_MAX;  // frameCount when a Bink movie was last drawn into the UI buffer
 	uint sceneClearFrame = UINT32_MAX;  // frameCount whose movie draw asked ApplyHDR to clear the scene
 
 	/** @brief Detects whether Windows HDR is currently active on the swap chain's monitor. */
 	static bool DetectHDR();
-	static bool isHDRMonitor;            // Windows HDR is active (enabled in OS settings)
-	static bool isHDRCapableMonitor;     // Monitor supports HDR but Windows HDR may be off
-	static bool wasExclusiveFullscreen;  // EFS detected at swapchain creation; incompatible with HDR
+	static bool isHDRMonitor;         // Windows HDR is active (enabled in OS settings)
+	static bool isHDRCapableMonitor;  // Monitor supports HDR but Windows HDR may be off
 
 	/** @brief Under Wine, the part of the host that keeps HDR away, found by DetectHDR when no HDR display was detected. */
 	enum class HostHdr
@@ -193,5 +195,7 @@ public:
 private:
 	bool showHDRWarningPopup = false;
 	bool hdrEnabledForFrame = false;
+	// HDR at the first PreCreateRenderTargets, which gave the main target its format for the session.
+	std::optional<bool> startedWithHdr;
 	bool presentSuppressed = false;
 };

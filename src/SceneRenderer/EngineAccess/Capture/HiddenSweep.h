@@ -20,8 +20,13 @@
 
 namespace SceneRenderer::HiddenSweep
 {
-	/** @brief Child slots read an update. The actors' shares go to the world's when they are not used up. */
+	/**
+	* @brief Child slots read an update. The actors' shares go to the world's when they are not used up. After a batch with many wrong bits
+	* (ManyDiffer) the next updates read kManySlots, until a batch has few again: a mod that hides or shows the whole world is followed within a fraction
+	* of a second then, and nothing is paid for it otherwise.
+	*/
 	inline constexpr std::uint32_t kSlots = 256;
+	inline constexpr std::uint32_t kManySlots = 4096;
 	inline constexpr std::uint32_t kPlayerSlots = 64;
 	inline constexpr std::uint32_t kActorSlots = 64;
 
@@ -43,7 +48,7 @@ namespace SceneRenderer::HiddenSweep
 		Batch* next = nullptr;
 		std::uint64_t sequence = 0;  // SceneCapture::NextSequence before the first read: any store numbered below it is in them
 		std::uint32_t count = 0;
-		std::array<Sample, kSlots> samples;
+		std::array<Sample, kManySlots> samples;
 
 		std::span<const Sample> Samples() const { return { samples.data(), count }; }
 	};
@@ -68,6 +73,8 @@ namespace SceneRenderer::HiddenSweep
 	};
 	void NoteMismatch(const Mismatch& a_mismatch);
 	void NoteJudged(std::uint32_t a_unknown, std::uint32_t a_outranked);
+	/** @brief Once for each batch: how many of its a_count bits differed. It sets how much the next updates read. */
+	void NoteShare(std::uint32_t a_differ, std::uint32_t a_count);
 
 	// ---- Reports ----
 

@@ -9,18 +9,83 @@
 
 #include "../../Globals.h"
 #include "../../RenderGraph/Backend.h"
+#include "../../RenderGraph/Frame/HistoryReset.h"
 #include "../../RenderGraph/Native/Native.h"
+#include "../../RenderGraph/RenderGraphRuntime.h"
 #include "../../State.h"
 #include "../../Utils/Game.h"
+#include "../../Utils/RefusalLog.h"
+#include "UpscalerMemory.h"
 #include "UpscalingPasses.h"
 
 #include <array>
 #include <atomic>
 #include <cmath>
 #include <mutex>
+#include <optional>
 #include <span>
 
 using namespace StreamlineDetail;
+
+namespace
+{
+	// The history the upscalers keep between their evaluates. Render thread.
+	RenderGraph::Frame::HistoryReset g_upscalerHistory;
+
+	/** @brief Never destroyed: a command list may let go of its evaluate while the process tears down. */
+	UpscalerMemory& Memory()
+	{
+		static auto* memory = new UpscalerMemory;
+		return *memory;
+	}
+
+	sl::Feature FeatureOf(UpscalerMemory::Kind a_kind)
+	{
+		return a_kind == UpscalerMemory::Kind::DLSS ? sl::kFeatureDLSS : a_kind == UpscalerMemory::Kind::XeSS ? sl::kFeatureXeSS :
+		                                                                                                        sl::kFeatureFSR;
+	}
+
+	UpscalerMemory::Kind KindOf(sl::Feature a_feature)
+	{
+		return a_feature == sl::kFeatureDLSS ? UpscalerMemory::Kind::DLSS : a_feature == sl::kFeatureXeSS ? UpscalerMemory::Kind::XeSS :
+		                                                                                                    UpscalerMemory::Kind::FSR;
+	}
+
+	const char* NameOf(UpscalerMemory::Kind a_kind)
+	{
+		return a_kind == UpscalerMemory::Kind::DLSS ? "DLSS" : a_kind == UpscalerMemory::Kind::XeSS ? "XeSS" :
+		                                                                                              "FSR";
+	}
+
+	/** @brief What was logged about an upscaler's refused frames. Never destroyed: a late recording may use it while the process ends. */
+	Util::RefusalLog& Refusals(UpscalerMemory::Kind a_kind)
+	{
+		static auto* logs = new std::array<Util::RefusalLog, static_cast<std::size_t>(UpscalerMemory::Kind::Count)>;
+		return (*logs)[static_cast<std::size_t>(a_kind)];
+	}
+
+	/** @brief One of the frame's calls to an upscaler failed. A driver or a card that cannot run it fails in every frame. */
+	void NoteRefused(sl::Feature a_feature, const char* a_call, sl::Result a_result)
+	{
+		const auto kind = KindOf(a_feature);
+		const auto cause = fmt::format("{} failed (result {})", a_call, static_cast<int>(a_result));
+		if (Refusals(kind).Refused(cause))
+			logger::error("[Streamline] {}: {}. Frames have no newly upscaled picture while this lasts (logged once)", NameOf(kind), cause);
+	}
+
+	/** @brief Frees what an upscaler made for its viewport. Frame generation's plugins have features of their own, which this leaves alone. */
+	void FreeUpscaler(UpscalerMemory::Kind a_kind)
+	{
+		const char* name = NameOf(a_kind);
+		const sl::Result result = g_sl.slFreeResources(FeatureOf(a_kind), g_sl.viewport);
+		if (result == sl::Result::eOk)
+			logger::info("[Streamline] {} was switched off and the GPU is done with it: its memory is freed", name);
+		else if (result == sl::Result::eErrorMissingOrInvalidAPI)
+			logger::info("[Streamline] {} was switched off, but its plugin cannot free its memory before the game closes", name);
+		else
+			logger::warn("[Streamline] {} was switched off, but its memory could not be freed (result {})", name, static_cast<int>(result));
+	}
+}
 
 // Returns false until the engine camera matrices are finite and invertible.
 static bool cs_IsFiniteMatrix(const Matrix& a_matrix)
@@ -38,7 +103,7 @@ static bool cs_IsFiniteMatrix(const Matrix& a_matrix)
 namespace StreamlineDetail
 {
 	bool cs_BuildConstants(sl::Constants& a_consts, uint32_t a_outputWidth, uint32_t a_outputHeight,
-		float a_jitterX, float a_jitterY)
+		float a_jitterX, float a_jitterY, bool a_reset)
 	{
 		a_consts = {};
 		a_consts.cameraAspectRatio = static_cast<float>(a_outputWidth) / static_cast<float>(a_outputHeight);
@@ -68,8 +133,7 @@ namespace StreamlineDetail
 		const auto& posAdj = Snapshot::FrameCamera::Main().GetCameraPosAdjust();
 		const auto& prevPosAdj = Snapshot::FrameCamera::Main().GetCameraPreviousPosAdjust();
 		Matrix camDelta = Matrix::CreateTranslation(posAdj.x - prevPosAdj.x, posAdj.y - prevPosAdj.y, posAdj.z - prevPosAdj.z);
-		// A camera cut or load (State::RequestHistoryReset) resets the history.
-		a_consts.reset = globals::state->ShouldResetHistory() ? sl::Boolean::eTrue : sl::Boolean::eFalse;
+		a_consts.reset = a_reset ? sl::Boolean::eTrue : sl::Boolean::eFalse;
 		Matrix clipToPrevClip = curVP.Invert() * camDelta * prevVP;
 		Matrix prevClipToClip = clipToPrevClip.Invert();
 
@@ -169,7 +233,7 @@ namespace StreamlineDetail
  * output is the previous one.
  */
 	sl::Result cs_EvaluateFeatureAsPass(sl::Feature a_feature, const sl::ViewportHandle& a_viewport,
-		uint32_t a_renderWidth, uint32_t a_renderHeight, uint32_t a_outputWidth, uint32_t a_outputHeight,
+		uint32_t a_renderWidth, uint32_t a_renderHeight, uint32_t a_outputWidth, uint32_t a_outputHeight, uint32_t a_qualityMode,
 		float a_jitterX, float a_jitterY, bool& a_outputReady, bool& a_skipped, cs_SetOptions a_options)
 	{
 		using RenderGraph::Engine::Native::ExternalImageInfo;
@@ -190,11 +254,13 @@ namespace StreamlineDetail
 		const uint32_t frame = g_sl.renderFrameId.load(std::memory_order_acquire);
 		if (vpId < 2 && s_evalFrameByVp[vpId] == frame)
 			return skip("the viewport already evaluated this frame id");
+		// Every way out below without a recorded evaluate lets the order go unserved, so the next evaluate resets instead.
+		const auto reset = g_upscalerHistory.Next({ static_cast<uint32_t>(a_feature), a_qualityMode, a_outputWidth, a_outputHeight }, globals::state->HistoryBreaks());
 		sl::Constants consts;
-		if (!cs_BuildConstants(consts, a_outputWidth, a_outputHeight, a_jitterX, a_jitterY))
+		if (!cs_BuildConstants(consts, a_outputWidth, a_outputHeight, a_jitterX, a_jitterY, reset != nullptr))
 			return skip("the constants could not be built");
 		if (const sl::Result constantsRes = g_sl.slSetConstants(consts, *token, a_viewport); constantsRes != sl::Result::eOk) {
-			logger::error("[Streamline] slSetConstants failed for viewport {} (result {})", vpId, static_cast<int>(constantsRes));
+			NoteRefused(a_feature, "slSetConstants", constantsRes);
 			return constantsRes;
 		}
 		if (vpId == 0)
@@ -206,11 +272,10 @@ namespace StreamlineDetail
 		                                                                                                        "Streamline FSR";
 		// Runs later, in the evaluate pass's Record: everything it uses is captured by value. The token stays valid: Streamline keeps a
 		// ring of them, and the pass records within the frames in flight. The options too are this frame's, set where it records.
-		auto record = [=](void* a_list, std::span<const ExternalImageInfo> a_infos) {
+		const auto evaluate = [=](void* a_list, std::span<const ExternalImageInfo> a_infos) {
 			if (a_options) {
 				if (const sl::Result optionsRes = a_options(); optionsRes != sl::Result::eOk) {
-					logger::error("[Streamline] the options of feature {} viewport {} failed (result {})", static_cast<uint32_t>(a_feature), static_cast<uint32_t>(viewport),
-						static_cast<int>(optionsRes));
+					NoteRefused(a_feature, "setting its options", optionsRes);
 					return false;
 				}
 			}
@@ -251,18 +316,24 @@ namespace StreamlineDetail
 			const auto tagCount = static_cast<uint32_t>(a_feature == sl::kFeatureFSR ? tags.size() : tags.size() - 1);
 			auto* commandBuffer = static_cast<sl::CommandBuffer*>(a_list);
 			if (const sl::Result tagRes = g_sl.slSetTagForFrame(*token, viewport, tags.data(), tagCount, commandBuffer); tagRes != sl::Result::eOk) {
-				logger::error("[Streamline] slSetTagForFrame failed for feature {} viewport {} (result {})", static_cast<uint32_t>(a_feature), static_cast<uint32_t>(viewport),
-					static_cast<int>(tagRes));
+				NoteRefused(a_feature, "slSetTagForFrame", tagRes);
 				return false;
 			}
 			const sl::BaseStructure* inputs[] = { &viewport };
 			const sl::Result evalRes = g_sl.slEvaluateFeature(a_feature, *token, inputs, static_cast<uint32_t>(std::size(inputs)), commandBuffer);
 			if (evalRes != sl::Result::eOk && evalRes != sl::Result::eWarnOutOfVRAM) {
-				logger::error("[Streamline] slEvaluateFeature failed for feature {} viewport {} (result {})", static_cast<uint32_t>(a_feature), static_cast<uint32_t>(viewport),
-					static_cast<int>(evalRes));
+				NoteRefused(a_feature, "slEvaluateFeature", evalRes);
 				return false;
 			}
+			if (const auto refused = Refusals(KindOf(a_feature)).Accepted())
+				logger::info("[Streamline] {} works again after {} refused frames", NameOf(KindOf(a_feature)), refused);
+			if (reset)
+				reset->Served();
 			return true;
+		};
+		// The pass keeps its work until the GPU is done with the list, and with it the upscaler's use.
+		auto record = [evaluate, use = Memory().Hold(KindOf(a_feature))](void* a_list, std::span<const ExternalImageInfo> a_infos) {
+			return use->Record([&] { return evaluate(a_list, a_infos); });
 		};
 		if (!UpscalingPasses::Get().QueueEvaluate(label, std::move(record))) {
 			static std::once_flag logged;
@@ -284,6 +355,26 @@ static Streamline::EvaluationResult cs_ClassifyEvaluation(
 	if (a_outputReady)
 		return Streamline::EvaluationResult::kReady;
 	return a_skipped ? Streamline::EvaluationResult::kSkipped : Streamline::EvaluationResult::kFailed;
+}
+
+void Streamline::NoteWorldWithoutUpscaler()
+{
+	g_upscalerHistory.Stale();
+}
+
+void Streamline::FreeUnusedUpscalers(std::optional<UpscalerMemory::Kind> a_running)
+{
+	if (!g_sl.slFreeResources)
+		return;
+	auto& memory = Memory();
+	memory.KeepOnly(a_running);
+	// On the submission thread, which also makes the presents: DLSS-G runs in those, and Streamline frees an upscaler's old size there too.
+	memory.TakeEnded([](UpscalerMemory::Kind a_kind, std::uint64_t a_use) {
+		RenderGraphRuntime::Get().QueueOnSubmitThread([a_kind, a_use] {
+			ZoneScopedN("CS.Upscaling.FreeUpscaler");
+			Memory().Free(a_kind, a_use, [a_kind] { FreeUpscaler(a_kind); });
+		});
+	});
 }
 
 Streamline::EvaluationResult Streamline::EvaluateDLSS(uint32_t a_renderWidth, uint32_t a_renderHeight,
@@ -371,7 +462,7 @@ Streamline::EvaluationResult Streamline::EvaluateDLSS(uint32_t a_renderWidth, ui
 	const cs_SetOptions setOptions = [viewport, options] { return g_sl.slDLSSSetOptions(viewport, options); };
 
 	const sl::Result evalRes = cs_EvaluateFeatureAsPass(sl::kFeatureDLSS, g_sl.viewport,
-		a_renderWidth, a_renderHeight, a_outputWidth, a_outputHeight, a_jitterX, a_jitterY,
+		a_renderWidth, a_renderHeight, a_outputWidth, a_outputHeight, a_qualityMode, a_jitterX, a_jitterY,
 		outputReady, evaluationSkipped, setOptions);
 	result = cs_ClassifyEvaluation(evalRes, outputReady, evaluationSkipped);
 
@@ -429,7 +520,7 @@ Streamline::EvaluationResult Streamline::EvaluateXeSS(uint32_t a_renderWidth, ui
 	const cs_SetOptions setOptions = [viewport, xessOpts] { return g_sl.slXeSSSetOptions(viewport, xessOpts); };
 
 	const sl::Result evalRes = cs_EvaluateFeatureAsPass(sl::kFeatureXeSS, g_sl.viewport,
-		a_renderWidth, a_renderHeight, a_outputWidth, a_outputHeight, a_jitterX, a_jitterY,
+		a_renderWidth, a_renderHeight, a_outputWidth, a_outputHeight, a_qualityMode, a_jitterX, a_jitterY,
 		outputReady, evaluationSkipped, setOptions);
 	result = cs_ClassifyEvaluation(evalRes, outputReady, evaluationSkipped);
 
@@ -487,7 +578,7 @@ Streamline::EvaluationResult Streamline::EvaluateFSR(uint32_t a_renderWidth, uin
 	const cs_SetOptions setOptions = [viewport, fsrOpts] { return g_sl.slFSRSetOptions(viewport, fsrOpts); };
 
 	const sl::Result evalRes = cs_EvaluateFeatureAsPass(sl::kFeatureFSR, g_sl.viewport,
-		a_renderWidth, a_renderHeight, a_outputWidth, a_outputHeight, a_jitterX, a_jitterY,
+		a_renderWidth, a_renderHeight, a_outputWidth, a_outputHeight, a_qualityMode, a_jitterX, a_jitterY,
 		outputReady, evaluationSkipped, setOptions);
 	result = cs_ClassifyEvaluation(evalRes, outputReady, evaluationSkipped);
 

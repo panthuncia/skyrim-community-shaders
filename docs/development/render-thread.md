@@ -53,11 +53,19 @@ render thread is **parked**:
 | A loading screen                                                               | the thread that runs it                          |
 | A movie                                                                        | the movie's thread                               |
 
-A park happens when the route changes, and lasts at most one render. It is the only time the threads wait for each other. Code that needs "the thread that renders now" asks
+A park happens when the route changes, or as the game closes, and lasts at most one render. It is the only time the threads wait for each other. Code that needs "the thread that renders now" asks
 `FrameAnchors::IsRenderOwner()`.
 
 **Lockstep** (the "Multithreaded engine" setting off, or `CS_ORG_NATIVE_LOCKSTEP`): there is no render thread. The game thread runs both halves in order, without
 interpolation and without the simulation lane.
+
+### The game closes
+
+`src/GameExit.{h,cpp}` owns the end. The process ends at the entry of `Engine::Shutdown`, before the engine frees anything: the render thread, the workers and the
+driver's threads never see freed memory, and nothing waits for them one by one. The engine's queued saves, its preferences and CS's settings are written first. Code that must run at the end registers
+with `GameExit::OnExit`, since the exit handlers don't run.
+
+`RenderThread::StopForClose` is the one place that stops the render thread for this. The frame in progress ends. If the render thread waits for the player in a file dialog, it stays there.
 
 ## 2. Where things live
 

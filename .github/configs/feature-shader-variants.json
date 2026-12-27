@@ -237,6 +237,7 @@
         ],
         "InteriorSun/WindowEntriesOrg.hlsl": [
             { "entry": "InitializeDepthPS", "stage": "ps", "defines": ["WINDOW_ENTRY_INIT"] },
+            { "entry": "CloseClearPS", "stage": "ps", "defines": ["WINDOW_ENTRY_CLOSE"] },
             { "entry": "PaneVS", "stage": "vs", "defines": [] },
             { "entry": "PanePS", "stage": "ps", "defines": [] },
             { "entry": "PanePS", "stage": "ps", "defines": ["WINDOW_ENTRY_ERASE"] }

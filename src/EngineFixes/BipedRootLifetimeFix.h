@@ -18,7 +18,7 @@
  * any skeleton node at or below the skeleton root (DCLF keeps scene nodes in its records and events) keeps the weapon's parent
  * alive, and the destructor follows the freed nodes.
  *
- * The fix takes a reference to both roots when a biped enters the queue and drops them after the biped's destructor, as if the
+ * The fix takes a reference to both roots when a biped enters the queue and drops them after the biped's parts are removed for good, as if the
  * biped owned its 3D while it waits. Holding the skeleton root alone is not enough: it keeps the weapon's parent while the fade
  * node above it is freed. Holding the fade node alone would rely on nothing taking the skeleton off it meanwhile.
  */

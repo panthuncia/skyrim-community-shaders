@@ -91,9 +91,11 @@ namespace FrameGen::PresentationRevision
 			auto& requests = Requests();
 			std::call_once(requests.registered, [&] {
 				Revision::RegisterInputProducer("PresentationConfig", &ProducePresentation);
-				// The switch the producer left for the adoption.
+				// The colour space the frames compose for from here, and the switch the producer left for the adoption.
 				Vars::OnAdopted(Vars::PresentationConfig(),
 					std::function<void(const PresentationConfig&, const PresentationConfig&)>([](const PresentationConfig&, const PresentationConfig& a_now) {
+						// HDR Display writes HdrEnabled and this colour space together, so one revision carries both.
+						NativePresenter::Get().SetFramesComposeHdr10(a_now.hdr);
 						auto& state = Requests();
 						if (!state.switchAtAdoption || !(*state.switchAtAdoption == a_now))
 							return;

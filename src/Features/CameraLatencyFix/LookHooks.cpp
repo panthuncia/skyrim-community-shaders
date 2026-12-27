@@ -2,6 +2,7 @@
 
 #include "EnginePorts/CodeCheck.h"
 #include "Features/CameraLatencyFix/InputTap.h"
+#include "Features/CameraLatencyFix/LateLook.h"
 #include "Features/CameraLatencyFix/UpdateChain.h"
 
 #include <ankerl/unordered_dense.h>
@@ -92,6 +93,8 @@ namespace CameraLatency::LookHooks
 		// Camera Latency Fix's own hooks.
 		auto own = UpdateChain::OwnHooks();
 		for (auto& hook : InputTap::OwnHooks())
+			own.push_back(hook);
+		for (auto& hook : LateLook::OwnHooks())
 			own.push_back(hook);
 		if (own.empty())
 			lines.push_back("CS's hooks: none installed");

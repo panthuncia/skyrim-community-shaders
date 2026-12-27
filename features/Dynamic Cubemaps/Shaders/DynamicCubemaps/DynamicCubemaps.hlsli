@@ -6,7 +6,7 @@
 #include "Common/OrgResources.hlsli"
 
 #if defined(SKYLIGHTING)
-#	include "Skylighting/Skylighting.hlsli"
+#	include "Common/Skylighting.hlsli"
 #endif
 
 #if defined(IBL)

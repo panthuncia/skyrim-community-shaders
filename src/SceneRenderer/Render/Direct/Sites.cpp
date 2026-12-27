@@ -29,6 +29,7 @@
 #include "SceneRenderer/Render/Snapshot/ViewBatches.h"
 #include "SceneRenderer/Runtime/SceneScheduler.h"
 #include "SceneRenderer/Settings/Toggles.h"
+#include "Snapshot/Holders.h"
 #include "Utils/ThreadSide.h"
 #include "Utils/Zones.h"
 
@@ -1868,5 +1869,22 @@ namespace SceneRenderer::Direct
 	const std::array<std::uint32_t, kViewTypes>& LastDrawn()
 	{
 		return S().lastDrawn;
+	}
+
+	namespace
+	{
+		/** @brief Render thread. The slots that hold a frame's batches. */
+		Snapshot::Holders::Count SlotsHeld()
+		{
+			Snapshot::Holders::Count count;
+			const auto& s = S();
+			for (const auto* slots : { &s.slots, &s.spareSlots, &s.forwardSlots })
+				for (const auto& slot : *slots)
+					if (slot->used && slot->set)
+						count.oldest = count.items++ ? std::min<std::uint64_t>(count.oldest, slot->sceneFrame) : slot->sceneFrame;
+			return count;
+		}
+
+		[[maybe_unused]] const bool g_slotHolders = Snapshot::Holders::Register({ .name = "DCLF.Direct.FrameSlots", .bound = Snapshot::Holders::Bound::Frame, .side = Snapshot::Holders::Side::Render, .count = &SlotsHeld, .watch = true, .holds = "a CPU pipeline or forward slot's frame, until its GPU work and pool jobs are done: its view batches, draws and tables (oldest: its scene frame)" });
 	}
 }

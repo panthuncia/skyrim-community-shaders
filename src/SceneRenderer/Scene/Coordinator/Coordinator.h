@@ -530,6 +530,8 @@ namespace SceneRenderer
 		void ApplyMirrorEvents(const EventBatch& a_batch, BatchIndex& a_index);
 		/** @brief Hands back the pins of the records the mirror let go of, then keeps the batch's pins of the records it holds. */
 		void PinRecords(const EventBatch& a_batch, std::span<const void* const> a_letGo);
+		/** @brief After PinRecords: the main thread compares the mesh of each geometry whose record names one a plugin released. */
+		void CheckReleasedMeshes();
 		void ListSwitchCatchUps(const EventBatch& a_batch, std::span<const void* const> a_letGo, std::span<const void* const> a_selected);
 		/**
 		 * @brief Settles the attaches whose parent the mirror holds no record of. A parent still missing once every older capture is in came
@@ -686,6 +688,8 @@ namespace SceneRenderer
 		void PrewarmLoadTextures(const BatchIndex& a_index);
 
 		void NameShading(std::uint32_t a_slot, bool a_member);
+		/** @brief The units a_slot's emissive colour is stored in. */
+		EmissiveUnits EmissiveUnitsOfSlot(std::uint32_t a_slot) const;
 		/** @brief Every slot is named while the shading events are not installed. */
 		void NameShadingEvents(std::vector<std::uint32_t>* a_slots = nullptr);
 		void NameShadingKeys(const std::vector<const void*>& a_keys, std::vector<std::uint32_t>* a_slots);
@@ -770,8 +774,15 @@ namespace SceneRenderer
 
 		void UpdateMaterialBindings();
 		void ResolveMaterialBinding(std::uint32_t a_slot, bool a_force = false);
+		/** @brief What GpuTextures::RelocatedViews named since the last pass. Read before the replies: a rejection it reopens is among them. */
+		struct RelocatedTextures
+		{
+			std::vector<ID3D11ShaderResourceView*> views;
+			bool complete = true;  // false: the log overran, so any view may have moved
+		};
+		static RelocatedTextures TakeRelocated(std::uint64_t& a_cursor);
 		/** @brief A binding superseded by a texture move is never kept or cached. It is held until the new one is answered. */
-		void FollowRelocatedTextures();
+		void FollowRelocatedTextures(const RelocatedTextures& a_relocated);
 		struct MaterialTextureBinder;
 		/** @brief Reuses a block another slot of a_material sealed for the same owners. Null when none is held. */
 		std::shared_ptr<const Lookups::MaterialOwners> SealMaterialOwners(const RE::BSShaderMaterial* a_material, const Lookups::MaterialOwners* a_held,
@@ -791,10 +802,10 @@ namespace SceneRenderer
 		/** @brief An answer to an earlier request is stale after this. */
 		void ResetMaterialBindings();
 		void UpdateSharedBindings();
-		void FollowRelocatedSharedTextures();
+		void FollowRelocatedSharedTextures(const RelocatedTextures& a_relocated);
 		std::uint32_t DrainSharedReplies();
 		void TakeFixedBindings();
-		void ResolveMaskBindings();
+		void ResolveMaskBindings(const RelocatedTextures& a_relocated);
 		void ApplyShadowTextureChanges(const std::vector<std::pair<ID3D11ShaderResourceView*, bool>>& a_changes);
 		void SealSharedBindingBlock();
 		DCLF::GpuTextures::Binding SharedViewBinding(ID3D11ShaderResourceView* a_view, std::uint32_t a_sourceTag, SharedBindings::Kind a_kind);
@@ -837,6 +848,8 @@ namespace SceneRenderer
 		 * Live bits would drop the player's face on cube-map reflection update frames.
 		 */
 		bool HiddenForWalk(const void* a_object, const SceneCapture::NodeRecord& a_record) const;
+		/** @brief Whether the world map hides a node on the entry's chain up to its category node. */
+		bool UnderMapNode(const Tracked& a_tracked) const;
 		/** @brief True when changed. */
 		bool WriteObjectExtras(std::uint32_t a_object);
 		void BuildScenePhase();

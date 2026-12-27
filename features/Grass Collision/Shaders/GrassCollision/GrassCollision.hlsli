@@ -71,7 +71,8 @@ namespace GrassCollision
 				uint2 cellTexID = (cellID + ArrayOrigin.xy) % TEXTURE_SIZE;
 
 				precise float4 collisionSample = Collision[cellTexID];
-				collisionSample = lerp(ZRANGE.x, ZRANGE.y, collisionSample);
+				// Written out, as `precise` has no effect on lerp in SPIR-V.
+				collisionSample = ZRANGE.x + (ZRANGE.y - ZRANGE.x) * collisionSample;
 
 				collisionHeights += collisionSample.x * w;
 				precise float penetration = max(0, min(maximumDepth, worldPosition.z - collisionSample.x));
@@ -159,7 +160,7 @@ namespace GrassCollision
 	{
 		if (alpha > 0.0 && nearFactor > 0.0) {
 			// Sample near the clump centre to limit stretching.
-			precise float3 remappedWorldPosition = lerp(worldPosition, worldPositionCentre, float3(0.95, 0.95, 0.0));
+			precise float3 remappedWorldPosition = worldPosition + (worldPositionCentre - worldPosition) * float3(0.95, 0.95, 0.0);
 
 			precise float distanceFromCenter = length(worldPosition - worldPositionCentre) + 0.01;
 			precise float maximumDepth = worldPosition.z - worldPositionCentre.z;

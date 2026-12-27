@@ -138,7 +138,7 @@ field list (Depth of Field's `OrgResetFocus`) go between it and `ORG_GLOBAL_LATC
 **Not covered.** Resource arrays (`Texture2D t[4]`) and append/consume counters.
 
 **Resources that headers declare.** A header used by several shaders declares its own resource with `ORG_RESOURCE` (as
-`IBL/IBL.hlsli` and `Skylighting/Skylighting.hlsli` do for the deferred composite). The shader lists it as an `EXTERN`
+`IBL/IBL.hlsli` and `Common/Skylighting.hlsli` do for the deferred composite). The shader lists it as an `EXTERN`
 entry. Its handle must exist before the header is included, so such a shader expands its push block first, then includes
 the headers, then expands its own declarations.
 

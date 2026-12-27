@@ -135,7 +135,7 @@ namespace SceneRenderer::Draws
 		if (slot == kFrameSlotLighting)
 			return within < sizeof(FrameLighting)                        ? "frame constants: frame lighting" :
 			       within < sizeof(FrameLighting) + sizeof(LodFadeFrame) ? "frame constants: LOD fade frame" :
-			       within < kExtrasPixelFrameOffset % kFrameSlotBytes    ? "frame constants: view bits" :
+			       within < kExtrasPixelFrameOffset % kFrameSlotBytes    ? "frame constants: view bits, decal fade" :
 			                                                               "frame constants PS b13 (features' rows)";
 		if (slot == kFrameSlotRecord)
 			return "frame constants: frame record";

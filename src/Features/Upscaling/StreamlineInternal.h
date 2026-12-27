@@ -44,6 +44,7 @@ namespace StreamlineDetail
 		PFun_slEvaluateFeature* slEvaluateFeature = nullptr;
 		PFun_slGetFeatureFunction* slGetFeatureFunction = nullptr;
 		PFun_slSetFeatureLoaded* slSetFeatureLoaded = nullptr;
+		PFun_slFreeResources* slFreeResources = nullptr;
 
 		PFun_slDLSSSetOptions* slDLSSSetOptions = nullptr;
 		PFun_slReflexSetOptions* slReflexSetOptions = nullptr;
@@ -144,9 +145,12 @@ namespace StreamlineDetail
 
 	// StreamlineUpscalers.cpp
 
-	/** @brief Fills the frame's Streamline constants from the camera. False when the camera data is not finite. */
+	/**
+	 * @brief Fills the frame's Streamline constants from the camera. a_reset: the reader starts its history again. False when the camera
+	 * data is not finite.
+	 */
 	bool cs_BuildConstants(sl::Constants& a_consts, uint32_t a_outputWidth, uint32_t a_outputHeight,
-		float a_jitterX, float a_jitterY);
+		float a_jitterX, float a_jitterY, bool a_reset);
 
 	/**
 	 * @brief Sets one evaluate's SDK options (mode, output size, pre-exposure), built from its frame's values. Called right before the
@@ -156,7 +160,7 @@ namespace StreamlineDetail
 
 	/** @brief Sets the frame's constants and queues the evaluate as the post stage's pass (UpscalingPasses::QueueEvaluate). */
 	sl::Result cs_EvaluateFeatureAsPass(sl::Feature a_feature, const sl::ViewportHandle& a_viewport,
-		uint32_t a_renderWidth, uint32_t a_renderHeight, uint32_t a_outputWidth, uint32_t a_outputHeight,
+		uint32_t a_renderWidth, uint32_t a_renderHeight, uint32_t a_outputWidth, uint32_t a_outputHeight, uint32_t a_qualityMode,
 		float a_jitterX, float a_jitterY, bool& a_outputReady, bool& a_skipped, cs_SetOptions a_options);
 
 	/** @brief The image aspect a view of a_format uses: depth for depth formats, else colour. */

@@ -7,6 +7,7 @@
 
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/Frame/Revision.h"
+#include "RenderGraph/Frame/SlotParity.h"
 
 #include <OpenRenderGraph/Host/GraphHostClass.h>
 #include <Resources/BackedResource.h>
@@ -31,8 +32,8 @@ namespace FrameAnchors
 			std::array<Slot, RenderGraphRuntime::kGameFramesInFlight> slots{};
 			// The staged build the slots are recorded on (0: the attached one), with what describes it.
 			std::uint64_t staged = 0;
-			std::uint64_t stagedSince = 0;  // the frame the revision first saw that build
-			RenderGraph::Frame::SegmentFields stagedFields;
+			std::uint64_t stagedSince = 0;                                  // the frame the revision first saw that build
+			std::array<RenderGraph::Frame::SegmentFields, 2> stagedFields;  // by the slots' parity
 			std::shared_ptr<const Snapshot> stagedBuilt;
 			std::shared_ptr<const BuildKey> stagedKey;
 		};
@@ -161,8 +162,9 @@ namespace FrameAnchors
 			}
 			if (member.staged) {
 				++progress.builds;
-				member.stagedFields = DescribeDeclaredFrom(state, declared, true, member.stagedBuilt, state.stagedPasses[declared].load(std::memory_order_acquire),
-					member.staged, member.stagedKey.get(), true);
+				const auto passes = state.stagedPasses[declared].load(std::memory_order_acquire);
+				for (std::uint32_t parity = 0; parity < 2; ++parity)
+					member.stagedFields[parity] = DescribeDeclaredFrom(state, declared, true, member.stagedBuilt, passes, member.staged, member.stagedKey.get(), true, parity);
 			}
 			// Nothing is recorded on a build the member will not install. Its passes were made for the clients' old keys, so with this
 			// revision's versions they can be wrong: a copy at the old size does not fit a smaller texture.
@@ -182,8 +184,8 @@ namespace FrameAnchors
 				// without a current schedule binds nothing yet; after adoption Schedule records it against the adopted versions.
 				const RenderGraph::Frame::SegmentFields* wanted = nullptr;
 				if (member.staged) {
-					if (member.stagedFields.graph)
-						wanted = &member.stagedFields;
+					if (const auto& staged = member.stagedFields[RenderGraph::Frame::ParityOfSlot(s)]; staged.graph)
+						wanted = &staged;
 				} else if (const auto& scheduled = state.schedule[declared][s]; scheduled.recording && host.EpochRecordingCurrent(*scheduled.recording)) {
 					wanted = &scheduled.fields;
 				}
@@ -265,12 +267,15 @@ namespace FrameAnchors
 				if (host.BuildGeneration(EpochOfDeclared(declared)) != member.staged)
 					fail(declared, 0, fmt::format("lost its staged build {}", member.staged));
 				std::array<State::Scheduled, RenderGraphRuntime::kGameFramesInFlight> next{};
-				for (std::uint32_t s = 0; s < RenderGraphRuntime::kGameFramesInFlight && member.stagedFields.graph; ++s) {
+				for (std::uint32_t s = 0; s < RenderGraphRuntime::kGameFramesInFlight; ++s) {
+					const auto& fields = member.stagedFields[RenderGraph::Frame::ParityOfSlot(s)];
+					if (!fields.graph)
+						continue;
 					const auto& slot = member.slots[s];
 					auto recorded = slot.entry ? recordings.cache.RecordingOf(*slot.entry) : nullptr;
-					if (!recorded || !host.EpochRecordingCurrent(*recorded) || !(slot.fields == member.stagedFields))
+					if (!recorded || !host.EpochRecordingCurrent(*recorded) || !(slot.fields == fields))
 						fail(declared, s, "lost its staged build's recording");
-					next[s] = { member.stagedFields, std::move(recorded), member.stagedBuilt };
+					next[s] = { fields, std::move(recorded), member.stagedBuilt };
 				}
 				// For a build asked for by a new key, how many frames its passes took to arrive.
 				std::string keyNote;
@@ -281,7 +286,7 @@ namespace FrameAnchors
 				}
 				const auto& before = state.schedule[declared][0];
 				const auto what = fmt::format("build {} attached with its frame revision and its recordings for every frame slot{}{}", member.staged,
-					before.recording ? fmt::format(" ({})", RenderGraph::Frame::DiffFields(before.fields, member.stagedFields)) : std::string(), keyNote);
+					before.recording ? fmt::format(" ({})", RenderGraph::Frame::DiffFields(before.fields, member.stagedFields[RenderGraph::Frame::ParityOfSlot(0)])) : std::string(), keyNote);
 				state.schedule[declared] = next;
 				// The replaced build's recordings are never used again. Each keeps that build's graph and alias pools alive.
 				recordings.cache.EraseIf([&](const SegmentRecording& a_kept) {

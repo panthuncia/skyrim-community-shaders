@@ -159,7 +159,8 @@ namespace RenderGraph::Frame::Revision
 				const Boundary::Caller caller("revision");
 				// The frame reads the variables of the revision it runs, and takes what their changes made outside the frame.
 				Vars::Lane::Adopt(revision->variables);
-				a_coordinator.adoptedSerial.store(revision->serial, std::memory_order_release);
+				a_coordinator.markAdoptedVariables.store(revision->variables->Serial(), std::memory_order_release);
+				a_coordinator.markRevision.store(revision->serial, std::memory_order_release);
 				for (const auto& input : revision->inputWaits)
 					if (input.wait.adopt)
 						input.wait.adopt();

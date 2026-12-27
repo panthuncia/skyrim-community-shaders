@@ -13,6 +13,7 @@
 
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/FrameAnchors.h"
+#include "SceneRenderer/EngineAccess/Capture/MapScene.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneCapture.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneTracker.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
@@ -67,6 +68,8 @@ namespace SceneRenderer
 		// GetRenderPasses' refraction LOD fade settings, AE 0x142033408 and 0x142033420.
 		CachedSetting iniRefractionStart{ "fRefractionLODFadeStart:LightingShader", 0.025f };
 		CachedSetting iniRefractionEnd{ "fRefractionLODFadeEnd:LightingShader", 0.03f };
+		CachedSetting iniDecalStart{ "fDecalLODFadeStart:LightingShader", 0.05f };
+		CachedSetting iniDecalEnd{ "fDecalLODFadeEnd:LightingShader", 0.06f };
 
 		bool Hidden(const RE::NiAVObject* a_object) { return Engine::IsHidden(a_object); }
 
@@ -301,6 +304,8 @@ namespace SceneRenderer
 		g->envmapEnd = iniEnvmapEnd.Get();
 		g->refractionStart = iniRefractionStart.Get();
 		g->refractionEnd = iniRefractionEnd.Get();
+		g->decalStart = iniDecalStart.Get();
+		g->decalEnd = iniDecalEnd.Get();
 		g->shadowGlobal = Global<std::uint8_t>(kShadowGlobal);
 		if (const auto* accumulator = Global<std::uint8_t*>(Engine::Address::kMainAccumulator)) {
 			g->accumulator = true;
@@ -380,6 +385,8 @@ namespace SceneRenderer
 			}
 		}
 		g->viewRootBits = rootBitsSerial;
+		g->mapSequence = SceneCapture::NextSequence();
+		g->mapHidesWorld = MapScene::HidesWorld();
 		// The snapshot's bit, taken before the water update hides the player's current root for its faces.
 		if (auto* player = CS_ENGINE_READ(Player, CapturePoint, RE::PlayerCharacter::GetSingleton())) {
 			g->thirdPersonRoot = player->Get3D1(false);

@@ -74,6 +74,8 @@ namespace SceneRenderer::Scene
 			RE::NiAVObject* object = nullptr;
 		};
 		ankerl::unordered_dense::map<const RE::NiAVObject*, Root> roots;
+		// The loaded cells' nodes that the world map hides (MapScene::kHiddenCategories). Keys only.
+		ankerl::unordered_dense::set<const void*> mapHidden;
 		// Holds the unheld roots until the batch that applied the capture is done. The coordinator reads them only at the capture's first
 		// application.
 		mutable std::vector<RE::NiPointer<RE::NiRefObject>> pins;

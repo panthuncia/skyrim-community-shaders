@@ -73,12 +73,13 @@ namespace DCLF::Features::RayScene
 		{
 			using Technique = SIE::ShaderCache::LightingShaderTechniques;
 			const auto& object = a_tables.objects[a_slot];
+			const std::uint32_t mapHidden = (object.flags & kObjectMapHidden) ? kMaterialMapHidden : 0u;
 			if (object.flags & kObjectNoBindings)
-				return 0;
+				return mapHidden;
 			const auto& pipeline = a_tables.pipelines[object.pipelineIndex];
 			// A blended surface without a threshold is there where it is not invisible.
 			const std::uint32_t threshold = SeeThrough(a_tables, a_slot) && !(object.flags & kObjectAlphaTest) ? 1u : (object.flags >> kObjectAlphaThresholdShift) & 0xFFu;
-			std::uint32_t material = (object.materialIndex & kMaterialSlotMask) | (threshold << kMaterialThresholdShift);
+			std::uint32_t material = (object.materialIndex & kMaterialSlotMask) | mapHidden | (threshold << kMaterialThresholdShift);
 			if ((pipeline.rasterFlags & kRasterEffect) && (pipeline.vertexDescriptor & Effects::EffectFlag::Vc))
 				material |= kMaterialVertexAlpha;
 			// As Lighting.hlsl's TestedAlpha: the vertices of the object LOD have no opacity, and a tree's say how far the wind moves them.

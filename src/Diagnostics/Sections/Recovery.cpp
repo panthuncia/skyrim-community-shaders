@@ -3,6 +3,7 @@
 #include "SectionsInternal.h"
 
 #include "Diagnostics/Capture/Capture.h"
+#include "GameExit.h"
 #include "RenderGraph/Async/Lanes.h"
 #include "Utils/FileSystem.h"
 #include "Utils/Format.h"
@@ -302,7 +303,7 @@ namespace Diagnostics::Sections::Recovery
 		}
 		note = path;
 		WriteNote();
-		std::atexit(&EndedWell);
+		GameExit::OnExit(&EndedWell);
 		if (!kept)
 			look.ended = 0;  // no session to look for: only the cut-off captures
 		Look(look);

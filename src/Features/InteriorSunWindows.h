@@ -39,6 +39,15 @@ namespace InteriorSunWindows
 	/** @brief Any thread after DataLoaded. The rule code of a_material by its diffuse texture, 0 for null. The caller holds the material. */
 	std::uint32_t RuleCode(const RE::BSShaderMaterial* a_material);
 
+	/**
+	 * The integer extra data on a geometry whose property was authored with both External Emittance and Own Emit. The engine clears the
+	 * Own Emit flag when it binds an outside colour, so the flag alone does not tell.
+	 */
+	inline constexpr const char* kOwnEmitExtra = "CommunityShadersExternalOwnEmit";
+
+	/** @brief PostPostLoad. Installs the hook that adds kOwnEmitExtra. */
+	void InstallHooks();
+
 	/** @brief Any thread after DataLoaded. Whether a rule code's panes are transmitOnly. */
 	bool TransmitOnly(std::uint32_t a_code);
 

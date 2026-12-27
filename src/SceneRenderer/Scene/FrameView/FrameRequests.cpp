@@ -8,6 +8,7 @@
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/Native/Native.h"
 #include "SceneRenderer/EngineAccess/Capture/GeometryRoots.h"
+#include "SceneRenderer/EngineAccess/Capture/MapScene.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneCapture.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneTracker.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneWriter.h"
@@ -21,6 +22,8 @@
 #include "SceneRenderer/Extensions/DrawFamilies.h"
 #include "SceneRenderer/Extensions/ObjectContributors.h"
 #include "SceneRenderer/Extensions/Views.h"
+#include "SceneRenderer/Gpu/ScenePublish.h"
+#include "SceneRenderer/Gpu/WriterPublish.h"
 #include "SceneRenderer/Observe/Hooks.h"
 #include "SceneRenderer/Observe/SceneEvents.h"
 #include "SceneRenderer/Runtime/SceneScheduler.h"
@@ -320,12 +323,16 @@ namespace SceneRenderer::Scene
 				}
 			};
 			auto addCell = [&](RE::TESObjectCELL* a_cell) {
-				if (!a_cell || !a_cell->IsAttached())
-					return;
-				auto* loaded = a_cell->GetRuntimeData().loadedData;
+				auto* loaded = a_cell ? a_cell->GetRuntimeData().loadedData : nullptr;
 				if (!loaded || !loaded->cell3D)
 					return;
 				auto& children = loaded->cell3D->GetChildren();
+				// Also of a cell that is not attached yet: its land is in the scene through the cell's own node.
+				for (const auto index : MapScene::kHiddenCategories)
+					if (index < children.free_idx() && children[index])
+						a_capture.mapHidden.insert(children[index].get());
+				if (!a_cell->IsAttached())
+					return;
 				for (auto category : kDrawnCategories) {
 					const auto index = static_cast<std::uint16_t>(category);
 					if (index < children.free_idx() && children[index]) {
@@ -384,6 +391,7 @@ namespace SceneRenderer::Scene
 		{
 			a_out.viewRoots = a_previous.viewRoots;
 			a_out.classRoots = a_previous.classRoots;
+			a_out.mapHidden = a_previous.mapHidden;
 			GatherUnheldRoots(a_out);
 			for (auto* node : a_previous.nodes)
 				if (!a_previous.unheld.contains(node))
@@ -489,10 +497,16 @@ namespace SceneRenderer::Scene
 				continue;
 			if (CatchUpSwitch(*switchNode))
 				++caughtUp;
-			else
-				// The engine's own update of the switch may have made the child current first, and it raises no event. Until the mirror
-				// has it the child stays out of the scene. The catch-up's event pushes the switch itself.
+			else {
+				// The engine's own update of the switch may have made the child current first (a harvested plant's), and it raises no event.
+				// So this does what the event's handler does: until its placements are published and the mirror has the switch, the
+				// child stays out of the scene.
+				if (const auto selection = Engine::SelectionOf(*switchNode, Engine::ReadSwitch(*switchNode)); selection.child && selection.current) {
+					ScenePublish::PublishPlacementsUnder(selection.child);
+					WriterPublish::OnSubtreeUpdated(selection.child);
+				}
 				PushSwitch(switchNode);
+			}
 		}
 		channels.catchUps.fetch_add(caughtUp, std::memory_order_relaxed);
 		channels.catchUpNs.fetch_add(static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - start).count()),

@@ -639,30 +639,30 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			return out;
 		}
 
-		/**
-		 * @brief A skinned geometry's palettes after the engine's per-frame palette update, row by row: the previous frame's, then this
-		 * one's (OrgBoneRow). Empty without skin or with more bones than a vertex can name.
-		 */
-		std::vector<float> BoneRows(const RE::BSGeometry& a_geometry)
-		{
-			std::vector<float> out;
-			auto* skin = a_geometry.GetGeometryRuntimeData().skinInstance.get();
-			if (!skin)
-				return out;
-			// The update also makes the matrices: a skin no engine draw reads has none before it.
-			SkinPalettes::Update(skin, a_geometry.world);
-			const std::uint32_t rows = skin->numMatrices * SkinPalettes::kRowsPerBone;
-			const float *current = nullptr, *previous = nullptr;
-			if (!SkinPalettes::Fits(rows) || !SkinPalettes::Of(a_geometry, rows, current, previous))
-				return out;
-			out.reserve(std::size_t(rows) * 8);
-			for (std::uint32_t row = 0; row < rows; ++row) {
-				out.insert(out.end(), previous + row * 4, previous + row * 4 + 4);
-				out.insert(out.end(), current + row * 4, current + row * 4 + 4);
-			}
-			return out;
-		}
+	}
 
+	std::vector<float> BoneRows(const RE::BSGeometry& a_geometry)
+	{
+		std::vector<float> out;
+		auto* skin = a_geometry.GetGeometryRuntimeData().skinInstance.get();
+		if (!skin)
+			return out;
+		// The update also makes the matrices: a skin no engine draw reads has none before it.
+		SkinPalettes::Update(skin, a_geometry.world);
+		const std::uint32_t rows = skin->numMatrices * SkinPalettes::kRowsPerBone;
+		const float *current = nullptr, *previous = nullptr;
+		if (!SkinPalettes::Fits(rows) || !SkinPalettes::Of(a_geometry, rows, current, previous))
+			return out;
+		out.reserve(std::size_t(rows) * 8);
+		for (std::uint32_t row = 0; row < rows; ++row) {
+			out.insert(out.end(), previous + row * 4, previous + row * 4 + 4);
+			out.insert(out.end(), current + row * 4, current + row * 4 + 4);
+		}
+		return out;
+	}
+
+	namespace
+	{
 		/** @brief An Effect constant variable's floats in a block. */
 		float* Variable(ConstantBlock& a_block, const StageLayout& a_layout, std::uint32_t a_variable)
 		{
@@ -1000,6 +1000,15 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		}
 	}
 
+	bool FadedAway(const RE::NiAVObject& a_object)
+	{
+		if (a_object.GetFadeAmount() != 0.0f)
+			return false;
+		const auto* fade = const_cast<RE::NiAVObject&>(a_object).AsFadeNode();
+		constexpr std::uint8_t kTypeBits = 0xF, kIgnoresAmount = 6;
+		return fade && (fade->GetRuntimeData().unk153 & kTypeBits) != kIgnoresAmount;
+	}
+
 	MembraneFacts FactsOf(const RE::BSGeometry& a_geometry)
 	{
 		MembraneFacts f;
@@ -1013,6 +1022,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			f.flags = property->flags.underlying();
 			f.data = property->effectData.get();
 			f.material = property->material != nullptr;
+			f.materialAlpha = LightingAlphaOf(*property);
 			auto* fadeNode = SceneRenderer::Engine::Lifetime::FadeNodeOf(a_geometry, property);
 			f.fadeBound = fadeNode ? &fadeNode->worldBound : nullptr;
 			if (const auto* material = static_cast<const RE::BSLightingShaderMaterialBase*>(property->material)) {
@@ -1058,7 +1068,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		namespace EF = Effects::EffectFlag;
 		// Property flag bit 17 (kEyeReflect) adds none.
 		const std::uint64_t flags = a_facts.flags;
-		if (!a_facts.lighting || !a_facts.data || (flags & (1ull << 17)))
+		if (!a_facts.lighting || !a_facts.data || (flags & (1ull << 17)) || a_facts.materialAlpha == 0.0f)
 			return 0;
 		const auto& data = *a_facts.data;
 		std::uint32_t d = EF::Membrane | EF::Texture | EF::TexCoord;
@@ -2128,7 +2138,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		void Walk(RE::NiAVObject* a_object, const RE::NiCamera& a_camera, const ShadowCameras::Planes& a_planes, std::int32_t a_group, std::vector<Visible>& a_out,
 			std::vector<const RE::NiNode*>& a_groups)
 		{
-			if (!a_object || a_object->GetFlags().any(RE::NiAVObject::Flag::kHidden) || Family::Outside(a_object->worldBound, a_planes))
+			if (!a_object || a_object->GetFlags().any(RE::NiAVObject::Flag::kHidden) || FadedAway(*a_object) || Family::Outside(a_object->worldBound, a_planes))
 				return;
 			if (auto* geometry = a_object->AsGeometry()) {
 				a_out.push_back({ geometry, a_group });
@@ -2514,7 +2524,8 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		RE::BSSpinLockGuard locker(a_manager->GetRuntimeData().lock);
 		const auto scheme = static_cast<std::int32_t>(a_manager->GetSchemeData().currentlightScheme);
 		static const REL::Relocation<bool (*)(void*)> uiShowing{ RELOCATION_ID(79939, 82076) };
-		if ((scheme != a_scheme && a_scheme != 0) || !uiShowing(RE::UI::GetSingleton()))
+		// The journal asks for scheme 0, which has no 3D scene. The engine draws nothing for it, whichever scheme is current.
+		if (a_scheme == 0 || scheme != a_scheme || !uiShowing(RE::UI::GetSingleton()))
 			return 0;
 		auto& native = GetNative();
 		if (scheme < 0 || scheme >= static_cast<std::int32_t>(native.schemeRenders.size()))
@@ -2525,9 +2536,9 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		// The page targets get their memory once the book is open. Until its pages are drawn the book would show empty ones.
 		if (scheme == static_cast<std::int32_t>(RE::INTERFACE_LIGHT_SCHEME::kBook) && !::RenderGraph::Engine::Scaleform::BookPagesDrawn())
 			return 0;
-		// The journal's scheme (0) has no 3D scene, and no menu pushes scheme 5 (the light scheme push, AE 0x1409738f0, has callers for 0 to
-		// 4, 6 and 7 only). What the engine would set for a scene of theirs (its targets, its TAA) is not known here.
-		if (scheme == 0 || scheme == 5) {
+		// No menu pushes scheme 5 (the light scheme push, AE 0x1409738f0, has callers for 0 to 4, 6 and 7 only). What the engine would set
+		// for such a scene (its targets, its TAA) is not known here.
+		if (scheme == 5) {
 			if (!root->GetChildren().empty())
 				::RenderGraph::Frame::Driver::NoteTapError(::RenderGraph::Frame::Driver::TapError::NoPass, ::RenderGraph::Frame::SegmentId::Ui,
 					std::format("a menu's 3D scene has light scheme {}, which no menu of the game draws one with; it is not drawn", scheme));
@@ -2537,8 +2548,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		// A plugin may render the scene again in a frame. A later render draws over the back buffer at the next place in the UI stage. What
 		// the stage has once, a loading screen's targets and shadows and the HDR effect, only the first can use. A render without a place
 		// returns here, before its clears could erase what an earlier one drew.
-		const auto* imageSpace = RE::ImageSpaceManager::GetSingleton();
-		const bool hdr = imageSpace && imageSpace->GetOverrideBaseData();
+		const auto hdr = ::RenderGraph::Engine::ImageSpace::ReadMenuOverride();
 		if (const auto now = ::RenderGraph::FrameClock::BeginFrame(); std::exchange(native.placesFrame, now) != now)
 			native.placesUsed = 0;
 		const bool first = native.placesUsed == 0;
@@ -2655,7 +2665,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			++native.placesUsed;
 		// A light scheme with an ImageSpace override (manager +0xB0) runs the HDR effect from kMAIN into the back buffer, as the engine's
 		// RenderEndOfFrameEffects(1, 0) here does. Without one, and with the engine's TAA off (as CS keeps it while menus draw), nothing follows.
-		if (hdr && !::RenderGraph::Engine::ImageSpace::MenuSceneHdr(kMainTarget, kFramebufferTarget))
+		if (hdr && !::RenderGraph::Engine::ImageSpace::MenuSceneHdr(kMainTarget, kFramebufferTarget, *hdr))
 			::RenderGraph::Fatal("menu scenes", std::format("scheme {}: the menu scene's HDR effect could not be staged", scheme));
 		++native.renders;
 		if (static_cast<std::uint32_t>(scheme) < native.schemesLogged.size()) {

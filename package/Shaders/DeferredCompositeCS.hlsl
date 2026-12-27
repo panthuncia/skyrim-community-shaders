@@ -52,7 +52,7 @@ DEFERRED_COMPOSITE_RESOURCES(ORG_RESOURCE)
 #if defined(SKYLIGHTING)
 #	define SKYLIGHTING_PROBE_REGISTER t8
 #	define SKYLIGHTING_COVERAGE_REGISTER t21
-#	include "Skylighting/Skylighting.hlsli"
+#	include "Common/Skylighting.hlsli"
 #endif
 
 #if defined(SSGI)

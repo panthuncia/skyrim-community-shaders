@@ -1,5 +1,7 @@
 #include "Utils/Wine.h"
 
+#include "Utils/Switches.h"
+
 namespace Util::Wine
 {
 	namespace
@@ -57,6 +59,12 @@ namespace Util::Wine
 			return ntdll && ::GetProcAddress(ntdll, "wine_get_version") != nullptr;
 		}();
 		return running;
+	}
+
+	bool OnLinux()
+	{
+		static const bool linuxHost = Switches::EqualsNoCase("CS_ORG_D3D12_SIMULATE", "linux") || (Running() && Detect().host != "Darwin");
+		return linuxHost;
 	}
 
 	Environment Detect()

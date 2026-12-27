@@ -40,6 +40,7 @@ cbuffer InstanceConstants : register(b0)
 	uint RangesIndex;      // for the frame row
 	uint PartsIndex;       // likewise
 	float4 FadeEye;        // the camera fades are measured from, and its LOD factor. 0: none was seen yet.
+	uint MapHides;         // 1: the world map hides the world, so no object of it is in the structure
 }
 
 // Must match SlotRow in RayRegistry.h.
@@ -81,7 +82,8 @@ static const uint kFading = 1u << 29;
 static const uint kCutout = 1u << 30;
 static const uint kTwoSided = 1u << 31;
 static const uint kVertexAlpha = 1u << 23;
-static const uint kMaterialSlotMask = 0x007FFFFF;
+static const uint kMaterialMapHidden = 1u << 22;
+static const uint kMaterialSlotMask = 0x003FFFFF;
 
 static const uint kMaterialRowBytes = 1024;
 static const uint kMaterialRowTexcoord = 32;
@@ -183,7 +185,8 @@ bool FadedOut(Row a_row, float3 a_fadeNode, out bool a_fading)
 		fading = fading && !fadedOut;
 		// In first person the frame hides the player's body from every view (kHiddenBoundRadius), also from what decides fades.
 		const bool hidden = placement.Bound.w < 0.0f;
-		const bool shown = hidden || !fadedOut;
+		const bool mapHidden = MapHides && (row.Material & kMaterialMapHidden);
+		const bool shown = !mapHidden && (hidden || !fadedOut);
 		const bool cutout = (row.Geometry & kCutout) != 0, seeThrough = (row.Geometry & kSeeThrough) != 0;
 		const uint kind = (row.Geometry >> kSurfaceShift) & 7, surface = hidden ? kRaySceneSurfaceShadowOnly : kind;
 

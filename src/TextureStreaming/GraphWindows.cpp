@@ -109,6 +109,7 @@ namespace TextureStreaming::GraphWindows
 			std::size_t livePruneAt = 1024;
 			std::atomic<bool> ready{ false };
 			std::atomic<std::uint64_t> serial{ 0 };
+			std::atomic<std::uint64_t> frameTicks{ 0 };
 		};
 
 		// Never destroyed, since a window let go during process exit still finds it.
@@ -218,7 +219,7 @@ namespace TextureStreaming::GraphWindows
 		}
 
 		/**
-		* @brief The wrap uploads the mips and waits for them, so no graph pass copies them and the graph never rebuilds. Without mips
+		* @brief The wrap submits the mips' upload, so no graph pass copies them and the graph never rebuilds. Without mips
 		* (a re-version) the image is left Undefined for the relocation batch's copy to discard. Any thread. The import is safe off the render thread, the same path
 		* engine textures take.
 		*/
@@ -246,8 +247,9 @@ namespace TextureStreaming::GraphWindows
 			window->shell = std::move(a_shell);
 			// From here on the wrap's work may touch the image, so it goes only through the window's release.
 			window->image = std::move(a_image);
-			// A wrap without data would zero the image and wait for it; the copy gives it its contents instead.
-			const auto flags = !a_mips ? RenderGraph::Engine::Native::WrapFlags::DeferInitialize : RenderGraph::Engine::Native::WrapFlags::None;
+			// A wrap without data would zero the image; the copy gives it its contents instead. With mips, FrameTick shows the window once
+			// they are in.
+			const auto flags = !a_mips ? RenderGraph::Engine::Native::WrapFlags::DeferInitialize : RenderGraph::Engine::Native::WrapFlags::ReadyLater;
 			window->d3d11 = runtime.WrapTexture(window->image->Resource(), wrap, info, a_path.c_str(), a_mips ? a_mips->data() : nullptr, flags);
 			if (!window->d3d11)
 				return nullptr;
@@ -262,6 +264,8 @@ namespace TextureStreaming::GraphWindows
 			desc.format = format;
 			desc.hasSRV = true;
 			desc.srvFormat = format;
+			// Read by its index alone, which names the whole chain. One descriptor slot a window, where a device may have only 65,535.
+			desc.wholeChainSrvOnly = true;
 			for (UINT mip = 0; mip < a_desc.MipLevels; ++mip)
 				desc.imageDimensions.push_back({ (std::max)(a_desc.Width >> mip, 1u), (std::max)(a_desc.Height >> mip, 1u), 0, 0 });
 			// No graph pass names it, so the graph never moves it out of its resting layout.
@@ -324,12 +328,22 @@ namespace TextureStreaming::GraphWindows
 			a_why = IgnoreReason::Stale;
 			return nullptr;
 		}
-		auto memory = AllocateWindow(desc, path, true);
-		if (!memory) {
+		std::shared_ptr<Window> next;
+		try {
+			auto memory = AllocateWindow(desc, path, true);
+			if (!memory) {
+				a_why = IgnoreReason::NoRoom;
+				return nullptr;
+			}
+			next = MakeWindow(path, desc, std::move(memory), nullptr, shell);
+		} catch (const std::exception& e) {
+			// A full descriptor heap. The window stays where it is.
+			static std::atomic_flag logged;
+			if (!logged.test_and_set())
+				logger::warn("[TextureStreaming] {}: could not be moved: {} (logged once)", path, e.what());
 			a_why = IgnoreReason::NoRoom;
 			return nullptr;
 		}
-		auto next = MakeWindow(path, desc, std::move(memory), nullptr, shell);
 		if (!next) {
 			a_why = IgnoreReason::Failed;
 			return nullptr;
@@ -361,6 +375,7 @@ namespace TextureStreaming::GraphWindows
 		if (!FrameAnchors::IsRenderOwner())
 			return;
 		auto& state = S();
+		state.frameTicks.fetch_add(1, std::memory_order_relaxed);
 		ServiceRetired();
 		auto& runtime = RenderGraphRuntime::Get();
 		const bool up = TextureStreaming::Enabled() && !TextureStreaming::FullMode() && runtime.IsActive();
@@ -371,20 +386,29 @@ namespace TextureStreaming::GraphWindows
 		}
 		std::vector<std::shared_ptr<Staged>> staged;
 		{
+			// The others stay for a later tick: a window is read by its index on any queue, so its mips must be in.
 			std::scoped_lock lock(state.mutex);
-			staged.swap(state.staged);
+			const auto waiting = std::ranges::stable_partition(state.staged,
+				[](const auto& a_item) { return !a_item->window || !RenderGraph::Engine::Native::ContentsReady(a_item->window->d3d11.get()); });
+			staged.assign(std::make_move_iterator(waiting.begin()), std::make_move_iterator(waiting.end()));
+			state.staged.erase(waiting.begin(), waiting.end());
 		}
 		if (staged.empty())
 			return;
-		// Their mips were uploaded as they were made, so the shells may name them now.
+		// Their mips are in, so the shells may name them now.
 		for (const auto& item : staged) {
 			if (item->install)
 				item->install(item->window);
-			// The mips are in, so nothing writes it again.
+			// Nothing writes it again.
 			if (item->window)
 				item->window->Seal();
 			item->completion->Finish();
 		}
+	}
+
+	std::uint64_t FrameTicks()
+	{
+		return S().frameTicks.load(std::memory_order_relaxed);
 	}
 
 	bool Available()

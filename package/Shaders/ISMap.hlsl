@@ -44,7 +44,7 @@ PS_OUTPUT main(PS_INPUT input)
 			colorBT += -j * centerMul * currentColor;
 		}
 	}
-	float4 convolved = pow(colorLR, 2) + pow(colorBT, 2);
+	float4 convolved = colorLR * colorLR + colorBT * colorBT;
 
 	float3 mapColor = min(0.275, dot(float3(0.2, 0.2, 0.15), convolved.xyz) + min(0.1, 10 * convolved.w).xxx);
 	psout.Color.xyz = mapColor;

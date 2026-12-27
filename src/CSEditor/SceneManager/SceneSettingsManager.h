@@ -23,6 +23,7 @@ using json = nlohmann::json;
 #include "Feature.h"
 #include "Globals.h"
 #include "Presets/UnifiedPresetCatalog.h"
+#include "RenderGraph/Async/LatestSlot.h"
 #include "Snapshot/EngineReads.h"
 #include "Snapshot/FrameSnapshot.h"
 #include "Utils/Form.h"
@@ -305,6 +306,8 @@ public:
 	/// Whether the scene layer is currently driving this feature, so a settings UI without sketch
 	/// support must not offer its base settings: the next resolve would revert the edit.
 	bool IsFeatureSceneControlled(const std::string& featureShortName) const;
+	/** @brief The game's own menu, one thread at a time: IsFeatureSceneControlled as of the last Update, whose thread owns the values. */
+	bool IsFeatureSceneControlledInGameMenu(const std::string& featureShortName);
 	/// Whether any applied value of the feature differs from its base, i.e. a layer is visibly overriding it.
 	bool IsFeatureOverridingBase(const std::string& featureShortName) const;
 
@@ -880,6 +883,11 @@ public:
 
 	/// Enables location discovery once Skyrim form data is guaranteed to be available.
 	void OnDataLoaded();
+	/**
+	 * @brief Main thread, render thread parked, before the game frees its forms: writes a waiting save, and forgets the weathers'
+	 * settings, which are kept by form ID. They are read again once OnDataLoaded says the new forms are there.
+	 */
+	void DropForms();
 
 	/// Current and outgoing weather with the sky's blend factor. Ids are 0 when no weather is active.
 	struct WeatherBlend
@@ -1082,7 +1090,7 @@ private:
 	static const LocationSceneConfig kEmptyLocationConfig;
 	json unresolvedLocationUserSettings = json::object();
 	bool locationDataLoaded = false;
-	std::atomic<bool> gameDataReady = false;  // Set on the SKSE thread, read by the render thread
+	std::atomic<bool> gameDataReady = false;  // Set on the main thread, read by the render thread
 
 	using SettingAddress = SettingIdentity;
 	/** @brief One value pushed into a feature through its catalog-backed settings document. */
@@ -1098,6 +1106,12 @@ private:
 	using ResolvedSettingMap = std::map<SettingAddress, json>;
 	ResolvedSettingMap baselineSettings;
 	ResolvedSettingMap appliedSettings;
+	/// The features appliedSettings names, sorted, as last posted to the game's side.
+	std::vector<std::string> postedControlledFeatures;
+	RenderGraph::Frame::LatestSlot<std::vector<std::string>, RenderGraph::Frame::WholeValue> controlledFeatures;
+	std::vector<std::string> gameControlledFeatures;  ///< The game's side: the newest list it took.
+	/// Posts the scene-controlled features when they changed.
+	void PostControlledFeatures();
 	/// Pre-map values lifted by a suspend while the map is open; the map cannot re-resolve them on resume.
 	ResolvedSettingMap mapHeldSettings;
 	/// Sketched addresses, each with the base it held before its first sketch. One feature at a time.
@@ -1142,8 +1156,6 @@ private:
 	/// Signature each feature last kept, verified once: later values of that update set are trusted.
 	std::map<std::string, size_t> verifiedApplySignatures;
 	bool resolverDirty = true;
-	/// A base snapshot was refused while settings showed defaults; the resolve reruns once that ends.
-	bool baselineSnapshotDeferred = false;
 	bool resolverSuspended = false;
 	bool activeEntryCacheDirty = true;
 	bool hasActiveSceneEntries = false;

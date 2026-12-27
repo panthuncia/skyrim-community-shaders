@@ -9,6 +9,7 @@
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/PipelineCache.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
+#include "SceneRenderer/Extensions/DeferredRanges.h"
 #include "SceneRenderer/Extensions/DrawFamilies.h"
 #include "SceneRenderer/Extensions/ObjectContributors.h"
 #include "SceneRenderer/Extensions/ProgramFamilies.h"
@@ -213,15 +214,15 @@ namespace SceneRenderer
 		return EngineStateFromWords(a_inputs, a_bits, a_state);
 	}
 
-	PipelineWords DrawPipelines::Impl::ShadowManifestIdentity(const ShadowPipelineKey& a_key, DXGI_FORMAT a_format, const ShadowRasterState& a_state)
+	PipelineWords DrawPipelines::Impl::ShadowManifestIdentity(const ShadowPipelineKey& a_key, const ShadowRasterState& a_state)
 	{
 		using namespace PipelinePrecompileDetail;
 		return { a_key.technique, a_key.rasterFlags, static_cast<std::uint32_t>(a_key.vertexLayout), static_cast<std::uint32_t>(a_key.vertexLayout >> 32),
-			static_cast<std::uint32_t>(a_format), FloatWord(a_state.depthBias), FloatWord(a_state.depthBiasClamp), FloatWord(a_state.slopeScaledDepthBias),
+			static_cast<std::uint32_t>(a_state.depthFormat), FloatWord(a_state.depthBias), FloatWord(a_state.depthBiasClamp), FloatWord(a_state.slopeScaledDepthBias),
 			static_cast<std::uint32_t>(a_state.cull), a_state.frontCCW ? 1u : 0u, (a_state.depthClip ? 1u : 0u) | (a_state.windowClip ? 2u : 0u) };
 	}
 
-	bool DrawPipelines::Impl::ShadowFromManifest(const PipelineWords& a_identity, ShadowPipelineKey& a_key, DXGI_FORMAT& a_format, ShadowRasterState& a_state)
+	bool DrawPipelines::Impl::ShadowFromManifest(const PipelineWords& a_identity, ShadowPipelineKey& a_key, ShadowRasterState& a_state)
 	{
 		using namespace PipelinePrecompileDetail;
 		if (a_identity.size() != kShadowManifestIdentityWords)
@@ -233,7 +234,7 @@ namespace SceneRenderer
 		a_key.technique = w[0];
 		a_key.rasterFlags = w[1];
 		a_key.vertexLayout = std::uint64_t{ w[2] } | (std::uint64_t{ w[3] } << 32);
-		a_format = static_cast<DXGI_FORMAT>(w[4]);
+		a_state.depthFormat = static_cast<DXGI_FORMAT>(w[4]);
 		a_state.depthBias = WordFloat(w[5]);
 		a_state.depthBiasClamp = WordFloat(w[6]);
 		a_state.slopeScaledDepthBias = WordFloat(w[7]);
@@ -405,14 +406,13 @@ namespace SceneRenderer
 				const bool expanded = keys.IsExpanded(tag, identity);
 				if (shadowTag) {
 					ShadowPipelineKey key{};
-					DXGI_FORMAT format = DXGI_FORMAT_UNKNOWN;
 					Impl::ShadowRasterState raster{};
-					if (!Impl::ShadowFromManifest(identity, key, format, raster)) {
+					if (!Impl::ShadowFromManifest(identity, key, raster)) {
 						++malformed;
 						continue;
 					}
 					// While no feature clips the sun's casters (Extensions::SetSunCasterClipIds), the lines with window-clip states are skipped too.
-					if (format != input.shadowFormat || (raster.windowClip && Extensions::SunCasterClipIds().empty())) {
+					if ((raster.depthFormat != input.shadowFormat && raster.depthFormat != input.occlusionFormat) || (raster.windowClip && Extensions::SunCasterClipIds().empty())) {
 						++job->otherTargets;
 						continue;
 					}
@@ -525,6 +525,15 @@ namespace SceneRenderer
 				}
 			}
 		}
+		// The listed deferred range keys' states. The key alone names them, and the engine's state objects exist since its renderer started.
+		for (const auto& key : job->deferred) {
+			const auto draws = Extensions::DeferredDrawsOf(key);
+			const Api::DeferredKey rangeKey{ key.vertexDescriptor, key.pixelDescriptor, key.rasterFlags, key.passDescriptor, key.vertexLayout };
+			for (std::size_t r = 0; r < Extensions::kDeferredRanges; ++r)
+				if (Api::DeferredRangeState wanted{}; ((draws.ranges >> r) & 1u) && Extensions::DeferredRanges()[r].contribution.state(rangeKey, wanted))
+					impl->pendingDeferredStates.push_back(Impl::PackDeferredState(wanted));
+		}
+		(void)impl->CaptureDeferredInputs();
 		// Among the listed keys and among the guesses, the world map's come first: opening the map asks for all of them at once.
 		std::ranges::stable_partition(job->main.keys, [](const PipelineKey& a_key) {
 			return KeyFamily(a_key.rasterFlags) == Api::ProgramFamily::Count && (a_key.passDescriptor & static_cast<std::uint32_t>(SIE::ShaderCache::LightingShaderFlags::WorldMap));
@@ -704,10 +713,7 @@ namespace SceneRenderer
 			leave(job->main.keys.size() + job->deferred.size() + job->forward.keys.size(), "main, deferred range and forward");
 		} else {
 			askMain(false);
-			// Deferred range keys wait for the range states and targets a world frame posts. One built before that counts as built;
-			// the rest are left for play, and build once the first world frame posts them.
 			for (const auto& key : job->deferred) {
-				p.listedDeferred.insert(key);
 				if (!l.asked.try_emplace(key, ~0u).second) {
 					p.deferred.fetch_add(1, std::memory_order_relaxed);
 					continue;
@@ -1026,7 +1032,7 @@ namespace SceneRenderer
 			return;
 		// Its request found the view state among these.
 		if (const auto* input = lane.input.get(); input && input->shadowStates && key.viewState && key.viewState <= input->shadowStates->size())
-			DropStartupLine(std::string(kShadowPipelineTag), ShadowManifestIdentity(key, input->shadowFormat, (*input->shadowStates)[key.viewState - 1]));
+			DropStartupLine(std::string(kShadowPipelineTag), ShadowManifestIdentity(key, (*input->shadowStates)[key.viewState - 1]));
 		logger::warn(
 			"[DCLF] pipeline precompile: shadow technique {:08X}, raster {:X}, vertex layout {:016X}, view state {} failed: {}; left out of the next startup, "
 			"built again if a view asks for it",

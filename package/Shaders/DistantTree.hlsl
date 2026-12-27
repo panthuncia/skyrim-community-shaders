@@ -238,7 +238,7 @@ const static float DepthOffsets[16] = {
 #	endif
 
 #	if defined(PHYSICAL_SKY)
-#		include "PhysicalSky/Common.hlsli"
+#		include "Common/PhysicalSky/Common.hlsli"
 #	endif
 
 #	define LinearSampler SampDiffuse

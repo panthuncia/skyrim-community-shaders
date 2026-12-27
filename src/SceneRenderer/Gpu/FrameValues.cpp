@@ -409,8 +409,10 @@ namespace SceneRenderer
 		auto views = std::make_shared<RootViews>();
 		if (a_claims)
 			s.SampleRootViews(a_plans, *a_claims, views->samples);
-		// The frame values' input point is a main-thread write point: the skins the sampling jobs named are read here.
+		// The frame values' input point is a main-thread write point: the skins the sampling jobs named are read here, and the meshes of
+		// the shapes the scene lane named.
 		SkinPartitionWatch::CheckHolders();
+		MeshReleaseWatch::CheckHolders();
 		MaterialWrites::ReadAfterSetters();
 		return views;
 	}

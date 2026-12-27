@@ -129,6 +129,8 @@ namespace SceneRenderer::Direct
 		kLaneSunCasterExclusionMask = 0xFFu << kLaneSunCasterExclusionShift,
 		// With kLaneRefraction: a line list (kRasterRefractionLines).
 		kLaneRefractionLines = 1u << 24,
+		// Skipped while the world map hides the world (kObjectMapHidden, kCullMapHides).
+		kLaneMapHidden = 1u << 25,
 	};
 
 	/**

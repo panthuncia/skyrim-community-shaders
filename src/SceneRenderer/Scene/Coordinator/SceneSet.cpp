@@ -851,6 +851,7 @@ namespace SceneRenderer::Scene
 		publication->sequence = ++publicationSequence;
 		publication->commitFrame = publicationCommitFrame;
 		publication->passFrame = sceneFrame;
+		publication->mapHidesWorld = verdictMapHides;
 		publication->togglesGeneration = publicationCommitToggles;
 		publication->toggles = publicationCommitToggleSet;
 		publication->tablesGeneration = tablesGeneration;

@@ -69,7 +69,7 @@ namespace DCLF::Features::Fades
 					{ .extent = { 0, 8, 8 }, .contents = GrowableContents::Zero });
 				auto writeBack = std::make_shared<FadeWriteBack>();
 				writeBack->list = Draws::MakeEventList("cs.dclf.fade-events-readback", sizeof(FadeEvent), events);
-				writeBack->armed.resize(writeBack->list->Regions());
+				writeBack->armed.Resize(writeBack->list->Regions());
 				postedWriteBack = writeBack;
 				scene->fadeWriteBack = std::move(writeBack);
 			}

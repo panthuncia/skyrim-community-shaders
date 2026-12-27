@@ -90,6 +90,8 @@ namespace RenderGraph::Engine::Native::RenderThread
 			bool started = false;
 			bool parkAsked = false;  // a producer asked the render thread to stop after its frame
 			bool parked = false;     // the render thread stopped (or has not rendered yet)
+			bool inDialog = false;   // the render thread waits for the player in a dialog, inside a frame
+			bool closing = false;    // StopForClose's work runs: the render thread stays in the dialog
 			std::atomic<bool> running{ false };
 			// Parks by producer since the last line, and the producers' wait.
 			std::uint64_t parks = 0;
@@ -429,6 +431,10 @@ namespace RenderGraph::Engine::Native::RenderThread
 				return "movie";
 			case ParkReason::Interface:
 				return "interface";
+			case ParkReason::Closing:
+				return "closing";
+			case ParkReason::FormReload:
+				return "form reload";
 			default:
 				return "unknown";
 			}
@@ -911,6 +917,44 @@ namespace RenderGraph::Engine::Native::RenderThread
 		thread.parkWaitMs += ms;
 		thread.parkWaitMaxMs = (std::max)(thread.parkWaitMaxMs, ms);
 		++thread.parksBy[static_cast<std::size_t>(a_reason)];
+	}
+
+	void StopForClose(const std::function<void()>& a_work)
+	{
+		auto& thread = Get();
+		std::unique_lock lock(thread.mutex);
+		if (thread.started) {
+			// Another producer may have asked already, and the frame may still run.
+			if (!std::exchange(thread.parkAsked, true))
+				++thread.parksBy[static_cast<std::size_t>(ParkReason::Closing)];
+			thread.changed.wait(lock, [&] { return thread.parked || thread.inDialog; });
+		}
+		thread.closing = true;
+		lock.unlock();
+		a_work();
+		lock.lock();
+		thread.closing = false;
+		thread.changed.notify_all();
+	}
+
+	void EnterDialog()
+	{
+		if (!t_renderThread)
+			return;
+		auto& thread = Get();
+		const std::scoped_lock lock(thread.mutex);
+		thread.inDialog = true;
+		thread.changed.notify_all();
+	}
+
+	void LeaveDialog()
+	{
+		if (!t_renderThread)
+			return;
+		auto& thread = Get();
+		std::unique_lock lock(thread.mutex);
+		thread.changed.wait(lock, [&] { return !thread.closing; });
+		thread.inDialog = false;
 	}
 
 	bool Running()

@@ -86,7 +86,7 @@ namespace DCLF::Features::Effects
 		shading.emitColor[1] = inputs.hasEmissive ? inputs.emissive[1] : 1.0f;
 		shading.emitColor[2] = inputs.hasEmissive ? inputs.emissive[2] : 1.0f;
 		// Linear Lighting's EffectGeometryUpload converts it unless the pass maps greyscale to colour. The port draws no membrane.
-		if (const auto* space = Integrations::LinearLighting::LiveWorkingSpace(); space && !(a_shading.pass & EffectFlag::GrayscaleToColor))
+		if (const auto* space = a_shading.units.space; space && !(a_shading.pass & EffectFlag::GrayscaleToColor))
 			Integrations::LinearLighting::ToWorking(*space, shading.emitColor);
 		shading.ssrSpecular = 0.0f;
 		row.written = 4u | 0x70u;  // MaterialData.w is DCLF-only, with no engine write to compare

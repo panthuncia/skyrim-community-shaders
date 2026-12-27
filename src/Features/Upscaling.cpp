@@ -103,14 +103,14 @@ HRESULT WINAPI hk_D3D11CreateDeviceAndSwapChainUpscaling(
 	}
 
 	auto refreshRate = Upscaling::GetRefreshRate(pSwapChainDesc->OutputWindow);
+	if (refreshRate < 1.0) {
+		logger::warn("[Upscaling] Windows gave no refresh rate for the display; 60 Hz is used until it does");
+		refreshRate = 60.0;
+	}
 	upscaling.refreshRate = refreshRate;
-
-	upscaling.isWindowed = pSwapChainDesc->Windowed;
 
 	// There is no D3D11 device. Hooks.cpp leaves device creation to this hook while Upscaling is loaded, so the native
 	// device and swap chain are made here as they are there.
-	if (globals::features::hdrDisplay.loaded)
-		HDRDisplay::wasExclusiveFullscreen = !pSwapChainDesc->Windowed;
 	return RenderGraph::Engine::Native::CreateDeviceAndSwapChain(pAdapter, pSwapChainDesc, ppSwapChain, ppDevice, pFeatureLevel, ppImmediateContext);
 }
 
@@ -210,8 +210,9 @@ void Upscaling::DrawSettings()
 			if (divisorOptions[i] == effective)
 				sel = i;
 		}
-		DrawStepper(T(TKEY("frame_rate"), "Frame Rate"), &sel, fpsLabels);
-		settings.frameRateLimitDivisor = divisorOptions[std::clamp(sel, 0, maxSel)];
+		// Only an edit is stored: a slower display may not offer the saved divisor, and shows another in its place.
+		if (DrawStepper(T(TKEY("frame_rate"), "Frame Rate"), &sel, fpsLabels))
+			settings.frameRateLimitDivisor = divisorOptions[std::clamp(sel, 0, maxSel)];
 	}
 
 	ImGui::SeparatorText(T(TKEY("upscaling_header"), "Upscaling"));
@@ -404,6 +405,10 @@ void Upscaling::SaveSettings(json& o_json)
 void Upscaling::LoadSettings(json& o_json)
 {
 	settings = o_json;
+	// Released versions wrote these. Nothing here does what they did, so the log says that they are left out.
+	for (const char* name : { "frameLimitMode", "frameGenerationForceEnable", "frameGenerationAllowInMenus", "streamlineLogLevel" })
+		if (o_json.contains(name))
+			logger::info("[Upscaling] The saved setting {} is from an earlier version and is no longer used", name);
 
 	constexpr auto enumCount = 5;
 	if (settings.upscaleMethod >= static_cast<uint>(enumCount)) {
@@ -567,6 +572,10 @@ void Upscaling::ApplyHardwareDefaults()
 		return;
 	settings.hardwareDefaultsApplied = true;
 
+	// FSR is the code's default, so the value alone does not say that somebody chose it.
+	if (globals::state->IsSettingChosen(this, "upscaleMethod"))
+		return;
+
 	auto* sl = Streamline::GetSingleton();
 
 	if (settings.upscaleMethod == (uint)UpscaleMethod::kFSR) {
@@ -698,6 +707,10 @@ void Upscaling::ConfigureUpscaling(std::array<float, 2>& a_jitter)
 	const uint qualityMode = FrameQualityMode();
 
 	FrameGen::Controller::GetSingleton()->Reconcile();
+	Streamline::FreeUnusedUpscalers(upscaleMethod == UpscaleMethod::kDLSS ? std::optional(UpscalerMemory::Kind::DLSS) :
+									upscaleMethod == UpscaleMethod::kFSR  ? std::optional(UpscalerMemory::Kind::FSR) :
+									upscaleMethod == UpscaleMethod::kXeSS ? std::optional(UpscalerMemory::Kind::XeSS) :
+																			std::nullopt);
 
 	auto state = globals::state;
 	// The full display size: the adopted DisplaySize frame variable.
@@ -837,8 +850,10 @@ void Upscaling::Upscale()
 {
 	ZoneScoped;
 
-	if (IsWindowMinimized())
+	if (IsWindowMinimized()) {
+		Streamline::NoteWorldWithoutUpscaler();
 		return;
+	}
 
 	auto state = globals::state;
 	const auto method = FrameUpscaleMethod();
@@ -885,6 +900,8 @@ void Upscaling::Upscale()
 		}
 		// Without an upscaled image the frame shows kMAIN at the render size. Logged, up to a bound.
 		if (result != Streamline::EvaluationResult::kReady) {
+			// The world was drawn, so the next evaluate's history is of an older view.
+			Streamline::NoteWorldWithoutUpscaler();
 			static std::atomic<std::uint32_t> s_logged{ 0 };
 			if (s_logged.fetch_add(1, std::memory_order_relaxed) < 64)
 				logger::warn("[Upscaling] render frame {}: the evaluate (method {}) was {}; kMAIN is not upscaled", Snapshot::Render().frame, static_cast<int>(method),
@@ -979,12 +996,13 @@ void Upscaling::AroundEndOfFrame(const std::function<void()>& a_effects)
 	const bool sdkMethod = upscaleMethod == UpscaleMethod::kFSR || upscaleMethod == UpscaleMethod::kXeSS || upscaleMethod == UpscaleMethod::kDLSS;
 	UpscalingPasses::Trace(UpscalingPasses::kTracePostHook | (sdkMethod ? UpscalingPasses::kTraceSdkMethod : 0u) |
 						   (Upscaling::IsUpscalerSuspended() ? UpscalingPasses::kTraceSuspended : 0u));
-	if (!Upscaling::IsUpscalerSuspended() && sdkMethod) {
-		if (UpscalingPasses::Get().EvaluateScheduled()) {
-			UpscalingPasses::Trace(UpscalingPasses::kTraceEvaluateScheduled | UpscalingPasses::kTracePerformed);
-			upscaling.PerformUpscaling();
-		} else
+	if (!Upscaling::IsUpscalerSuspended() && sdkMethod && UpscalingPasses::Get().EvaluateScheduled()) {
+		UpscalingPasses::Trace(UpscalingPasses::kTraceEvaluateScheduled | UpscalingPasses::kTracePerformed);
+		upscaling.PerformUpscaling();
+	} else {
+		if (!Upscaling::IsUpscalerSuspended() && sdkMethod)
 			NoteEvaluateLag();
+		Streamline::NoteWorldWithoutUpscaler();
 	}
 	// A world smaller than the display that the upscaler did not draw this frame: the display pair is sampled from it, and what draws after
 	// reads the display size.

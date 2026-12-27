@@ -9,7 +9,7 @@
 #include "Common/Random.hlsli"
 #include "Common/SharedData.hlsli"
 #include "Common/ViewAtmosphere.hlsli"
-#include "PhysicalSky/ShadowVolume.hlsli"
+#include "Common/PhysicalSky/ShadowVolume.hlsli"
 
 #if defined(CLOUD_SHADOWS)
 #	include "CloudShadows/CloudShadows.hlsli"
@@ -56,7 +56,7 @@ ORG_HEADER_SRV(Texture2D<float4>, TexDirLightTr, 54)
 ORG_HEADER_SRV(Texture2D<float4>, TexSkyTail, 66)
 #endif
 
-#include "PhysicalSky/DiskPhase.hlsli"
+#include "Common/PhysicalSky/DiskPhase.hlsli"
 
 	static const float RCP_PI = 1 / Math::PI;  // PI
 	static const float AP_MAX_DIST = 40000.0f / GAME_UNIT_TO_M;

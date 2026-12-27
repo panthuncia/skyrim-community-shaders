@@ -42,8 +42,9 @@ namespace DCLF::Features::RayScene
 			std::uint32_t topOrShading = 0, objects = 0;
 			std::uint32_t fadeRoots = 0, fadeStates = 0, ranges = 0, parts = 0;
 			float fadeEye[4] = {};
+			std::uint32_t mapHides = 0;
 		};
-		static_assert(sizeof(InstanceConstants) == 112);
+		static_assert(sizeof(InstanceConstants) == 116);
 
 		const SetupPrograms::Compute kInstanceProgram{ "DCLF ray scene",
 			[] { return ComputeProgram::Desc{ .source = "DrawcallLimitFix/Features/RayScene/RayInstancesCS.hlsl", .constantWords = sizeof(InstanceConstants) / 4 }; }, &Wanted };
@@ -355,6 +356,7 @@ namespace DCLF::Features::RayScene
 				constants.ranges = a_recording.Index(a_bindings.ranges);
 				constants.parts = a_recording.Index(a_bindings.parts);
 				std::copy_n(run->fadeEye.data(), 4, constants.fadeEye);
+				constants.mapHides = run->mapHides;
 				std::copy_n(run->anchor.data(), 3, constants.anchor);
 				// Consumers of the last run declare only the frame buffer, so this also orders their traces before the writes below, and the
 				// frame's copy of the animated material rows before its reads.

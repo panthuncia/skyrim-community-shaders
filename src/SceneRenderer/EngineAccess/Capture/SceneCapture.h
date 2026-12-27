@@ -120,7 +120,7 @@ namespace SceneRenderer::SceneCapture
 	};
 
 	// The integer extra datas features may have the geometry record keep (Api::InstallContext::DeclareGeometryExtra).
-	inline constexpr std::size_t kGeometryExtraSlots = 2;
+	inline constexpr std::size_t kGeometryExtraSlots = 3;
 
 	struct GeometryRecord
 	{
@@ -172,7 +172,7 @@ namespace SceneRenderer::SceneCapture
 		winrt::com_ptr<ID3D11Buffer> altIndexHeld;
 		std::uint32_t altPrimCount = 0;
 		static constexpr std::int64_t kNoExtra = -1, kWrongExtra = -2;
-		std::array<std::int64_t, kGeometryExtraSlots> extraValues = { kNoExtra, kNoExtra };  // by GeometryExtraId::index
+		std::array<std::int64_t, kGeometryExtraSlots> extraValues = { kNoExtra, kNoExtra, kNoExtra };  // by GeometryExtraId::index
 		// materialProjection (16), materialParams (4), materialScale, normalDampener.
 		std::array<float, 22> multiParams{};
 		// Compared by triangles, since object LOD's rebuild moves run starts but not triangles.
@@ -365,6 +365,8 @@ namespace SceneRenderer::SceneCapture
 		// With kChildren, the child an attach put into childSlot of the node's list. Null when the record carries the whole list.
 		const void* child = nullptr;
 		std::uint32_t childSlot = 0;
+		// A mesh another plugin released, a key. The update then has no fields and no record (MeshReleaseWatch).
+		const void* releasedMesh = nullptr;
 	};
 
 	/**

@@ -133,8 +133,20 @@ namespace FrameGen
 	std::optional<bool> NativePresenter::OutputTakesHdr10() const
 	{
 		const auto* device = NativeDevice::g_device;
-		if (!device || !device->presenter || !device->presenter->Swapchain())
+		if (!device)
 			return std::nullopt;
 		return device->hdr10Supported.load(std::memory_order_relaxed);
+	}
+
+	void NativePresenter::NoteOutputChanged()
+	{
+		if (auto* device = NativeDevice::g_device)
+			device->outputChanged.store(true, std::memory_order_release);
+	}
+
+	bool NativePresenter::LayerSurfaceLost() const
+	{
+		const auto* device = NativeDevice::g_device;
+		return device && device->layerSurfaceLost.load(std::memory_order_acquire);
 	}
 }

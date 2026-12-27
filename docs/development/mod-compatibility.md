@@ -22,12 +22,13 @@ Contents: [src/Compat](#where-a-workaround-goes-srccompat), [overlays](#overlays
 A workaround for one mod goes in its own file there. One that belongs to a feature (EVLaS in Sky Sync, SSE Display Tweaks in Upscaling)
 stays in the feature and asks `IsLoaded`. To add a mod, add it to the enum and to the table in `Compat.cpp`, in the same order. A mod that is only named in the log goes in `kNamedOnly`.
 
-| File               | What it does                                                                                                   |
-| ------------------ | -------------------------------------------------------------------------------------------------------------- |
-| `SimpleDualSheath` | Reports the weapons the mod shows with a store of its own                                                      |
-| `ImprovedCamera`   | Keeps the player's last character controllers referenced, so that a new one never has an address the mod knows |
-| `Precision`        | Keeps the mod's main update and hit jobs from running beside the simulation lane's Havok step                  |
-| `LocalMapUpgrade`  | Reads the look the mod asks for, since CS draws the local map with its own shader                              |
+| File               | What it does                                                                                                                     |
+| ------------------ | -------------------------------------------------------------------------------------------------------------------------------- |
+| `SimpleDualSheath` | Reports the weapons the mod shows with a store of its own                                                                        |
+| `ImprovedCamera`   | Keeps the player's last character controllers referenced, so that a new one never has an address the mod knows                   |
+| `Precision`        | Keeps the mod's main update and hit jobs from running beside the simulation lane's Havok step, and follows its trails' materials |
+| `LocalMapUpgrade`  | Reads the look the mod asks for, since CS draws the local map with its own shader                                                |
+| `LocalMapEnhanced` | Reads the mod's filter settings, since CS draws the local map with its own shader                                                |
 
 `Compat::UncheckedHavokMods()` names the mods that use the Havok world from their own hooks and were not checked against a step that runs beside
 the main thread's work. While one is loaded, every lane step runs inside its pass, which costs frame time.
@@ -49,7 +50,10 @@ What a plugin sees:
 - **Render targets.** An engine render target that the plugin binds is replaced by the overlay. The swap chain's `GetBuffer` gives it the overlay too.
   State getters answer with the plugin's own state.
 - **Reading the scene.** A plugin may read engine textures (depth, the main colour). It gets a copy, made at the present that runs its list. A CPU
-  read of one gives the last finished contents without a wait.
+  read of one gives the last finished contents without a wait. A staging resource whose first copy has not run yet has none and reads zeros, so a
+  plugin that copies and maps once, such as a screenshot of its own, gets a black picture. It has to keep the staging resource and map it a few
+  frames later, or map it with `D3D11_MAP_FLAG_DO_NOT_WAIT` until that succeeds. The map can't wait instead: the copy runs at a present, which may
+  itself wait for the calling thread.
 - **Writing the scene does not work.** A plugin's copy, update or clear into an engine texture is dropped: outside the render graph it would run at
   the wrong point of the frame. An effect that writes its result into the engine's main target therefore does not show.
 - **Reading a draw back in the same frame does not work** when the draw goes through the engine. It runs later in the frame.
@@ -57,7 +61,12 @@ What a plugin sees:
   overlay and not on the scene.
 - **Queries around draws measure nothing.** An occlusion, statistics or timestamp query is answered at once, and the draws between its begin and end
   run at the present, so an occlusion query finds no samples.
-- `CreateDeferredContext` fails on D3D12, where D3D11On12 faulted with such lists. It works on Vulkan.
+- `CreateDeferredContext` fails on D3D12, where D3D11On12 faulted with such lists. It works on Vulkan
+  for the plugin's own objects and the texture from the swap chain's `GetBuffer`. Engine objects are not translated there, and binding one crashes.
+  The log names each plugin that makes such a context.
+- **Constant, vertex and index buffers keep their order.** An `UpdateSubresource` between two draws acts between them. An update of a texture runs
+  before all of the frame's draws on the overlay.
+- The swap chain's frame statistics fail with `DXGI_ERROR_INVALID_CALL`.
 - The swap chain is always borderless, and `ResizeBuffers` to another size from a Present hook is refused.
 
 The log lists what a plugin asked for and did not get (`PluginGaps.h`). `CS_FOREIGN_DRAWS=0` drops all these draws, which shows whether a problem
@@ -101,7 +110,16 @@ A hook on a **call** that `RenderPlayerView` makes still runs. CS calls the call
   which moves collision objects in Havok. So the plugins' hooks run on the game thread, with CS's own hook doing nothing
   (`Deferred::Hooks::Main_RenderShadowMaps::PluginsOnly`), and the render thread runs CS's hook alone.
 - A redirect of `Main::DrawFrame`'s interface call (PGLite, SKSE Menu Framework) is called after CS recorded the interface.
-- Replacing the pixel shader of an engine ImageSpace effect has no effect. The log names it once
+- The hooks on `Main::DrawFrame`'s call of the screenshot function (Photo Mode) run one frame after the request, with a file name that saves
+  nothing (`EnginePorts/ImageSpace/Screenshots.cpp`). The menus come back, but a picture that the hook reads from `kSCREENSHOT` is black, as described
+  under "Reading the scene". The game's own screenshot is saved in every case.
+- SSE Engine Fixes replaces the water's flow timer in `BSWaterShader::SetupMaterial`. CS reads the plugin's timer (`WaterPortCapture.cpp`).
+- A plugin that measures the frame between `Main::Update` and Present, as Shadow Boost does, measures the game's update and not the drawing. It
+  then always chooses its longest shadow and object distances. Turn it off, or set its maximums to the distances you want.
+- Replacing the pixel shader of an engine ImageSpace effect has no effect. The log names it once. The local map (`ISLocalMap`) is the exception: a
+  replaced shader there says that a mod wants its own map, and `ImageSpace::ReadLocalMapLook` picks the look that CS's shader draws. Local Map Upgrade
+  names its look in a message, Local Map Enhanced's comes from its settings file, and the map of any other mod gets the scene's colours. While the
+  effect has the game's shader, as when Local Map Enhanced's colours are turned off, the game's black and white map is drawn
   (`[ORG] image effects: a plugin replaced the pixel shader of ...`).
 - A plugin that calls the engine's `LocalMapRenderer::Render`, or submits a local map scene as a minimap does, gets its map in `kLOCAL_MAP` in a later
   frame, not when the call returns (`MenuViews/PluginMapScenes.h`). Any other scene that a plugin submits is not drawn, and the log names the plugin
@@ -154,7 +172,9 @@ Rules:
 - **Report after the stores, and before you release what they replaced.** DCLF knows a mesh by its `TriShape`'s address. Once the old one is freed, another
   shape can get the address, and one of the two is then drawn with the other's mesh.
 - **Objects that are not in the world yet need no report.** DCLF captures an object whole when it is attached. Finish an object first, then attach it.
-- **Use the engine's setters where they exist.** `SetMaterial`, `SetFlags` and `SetMaterialAlpha` are hooked.
+- **Use the engine's setters where they exist.** `SetMaterial`, `SetFlags` and `SetMaterialAlpha` are hooked. What you store into a Lighting or
+  effect material or property right after `SetMaterial` or `SetFlags`, in the same update, is seen too. A store in a later update needs a
+  report.
 - **A tint needs no report** when `AcceptsEffectData` is asked first on the main thread, as CommonLib's `TintScenegraph` does. The property is read
   again after it.
 - **New skin data needs a new `NiSkinPartition`.** Each partition needs its buffers and, if there are several, its CPU indices (`rawIndexData`). A
@@ -162,15 +182,26 @@ Rules:
 
 **A hidden bit that is not reported comes late.** CommonLib's `SetAppCulled` is compiled into the plugin, so nothing can hook it. DCLF reads some
 hidden bits of the world back in every update ([engine-rules.md](./engine-rules.md#the-one-exception-to-rule-6)), the player's most often. It finds
-such a store when it comes to the object, and misses a bit that was changed back before that. No other field is read back. The log names what was
+such a store when it comes to the object, and misses a bit that was changed back before that. Of a scene object no other field is read back. The log names what was
 found, once per object: `[DCLF] hidden sweep: '<object>' of reference <form id> was shown by a store that no hook saw`. `CS_DCLF_HIDDEN_SWEEP=0` turns
 the reads off, which shows whether a problem is such a store.
 
-Two mods are followed without their help, because so many load orders have them:
+**A light's radius, fade and diffuse colour need no report.** Any plugin may store them straight into the `NiLight` of a light in the scene, as Light
+Placer does for keyframes, pulses and region colours, and light editors do from their menus. CS compares each active light with its record where it gathers the lights of a frame. A light that
+differs is read at the end of every game update from the next one on, also while the game is paused or its time is frozen, until an update leaves it as it was (`LightLane::Compare`). So a change that
+comes with no engine call can show one update late when it begins, and is followed from there. A light that keeps its values costs no read of its own.
+Move a light through the engine's update (`NiAVObject::Update`), or report it with `SWF_FIELD_TRANSFORM`. A report on the light's `NiLight` also
+reads all its values.
+
+Some mods are followed without their help, because so many load orders have them:
 
 - **RaceMenu** deep-copies a skin partition, writes the morphed vertices and stores the copy into the skin. `SkinPartitionWatch.h` watches the copy
-  until a capture has it. OBody's morphs go the same way. Values that NiOverride stores into a property are seen only with a later report or texture
-  change.
+  until a capture has it. OBody's morphs go the same way. NiOverride stores its shader
+  values straight into the property and its material. They are seen when a texture override comes with them, and a drawn actor's hair and skin
+  tint always is. An emissive colour or multiple, alpha, glossiness, specular strength or lighting effect that changes alone is seen only with
+  a later report or texture change.
+- **Improved Camera** hides the player's body or arms by storing 0 into the root's `fadeAmount`. The main thread reads that amount of the
+  player's two roots at each frame's start. With the arms' root at 0 the first-person view is not drawn.
 - **Faster HDT-SMP** writes bones after the actor's world pass. The capture compares actors' bones with their records and publishes the changed actors
   again (`WriterPublish.cpp`).
 
@@ -233,8 +264,10 @@ Look here before you hunt one of these. The first two happen without CS too.
   its address. An address that comes back leaves the new controller narrow. `src/Compat/ImprovedCamera.cpp` prevents it.
 - **Cloaks and hair blow further at a low update rate.** HDT-SMP's wind depends on the length of its step. The game shows the same when it is limited
   to that rate.
-- **Plugins that swap meshes in the world without a report** keep the old mesh: Responsive Foliage's plants stand still when they should bend, and
-  Smooth Terrain's land keeps the mesh it was attached with.
+- **Plugins that swap meshes in the world without a report** are followed only when they store the new mesh and then release the old one through the
+  game, as XPMF does (`MeshReleaseWatch`). Responsive Foliage's plants stand still when they should bend, and Smooth Terrain's land keeps the mesh it
+  was attached with. A plugin that releases first and stores later may be missed too. Report the store instead (`SWF_FIELD_MESH`).
+- **Local Map Enhanced's relief shading** is not drawn. It needs the map's depth, which CS's shader doesn't have.
 - **Candles, markers and hair that appear or go late** (Dynamic Candles NG, Debug Menu, Dynamic Helmet Hair) are hidden bits stored without a report.
   Dynamic Helmet Hair also moves hair from a hook in the engine's cull, which does not run, so hair can show over the helmet.
 - **XPMF's own projected textures** are not used. It swaps them in for one `SetupGeometry` call, which CS doesn't make, so projected snow has the

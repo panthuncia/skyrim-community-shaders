@@ -56,9 +56,9 @@ ORG_PUSH_BLOCK(VIEW_ATMOSPHERE_REFLECTION_RESOURCES(ORG_HANDLE) VIEW_ATMOSPHERE_
 VIEW_ATMOSPHERE_REFLECTION_HEADER_RESOURCES(ORG_RESOURCE)
 
 #include "IBL/IBL.hlsli"
-#include "PhysicalSky/Common.hlsli"
+#include "Common/PhysicalSky/Common.hlsli"
 #define SKYLIGHTING_PROBE_REGISTER t50
-#include "Skylighting/Skylighting.hlsli"
+#include "Common/Skylighting.hlsli"
 #ifdef EXP_HEIGHT_FOG
 #	include "ExponentialHeightFog/VolumetricFogCommon.hlsli"
 #endif

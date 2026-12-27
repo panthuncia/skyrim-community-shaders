@@ -50,7 +50,7 @@ VIEW_ATMOSPHERE_COMPOSITE_RESOURCES(ORG_RESOURCE)
 
 #include "Common/SharedData.hlsli"
 #ifdef PHYSICAL_SKY
-#	include "PhysicalSky/Common.hlsli"
+#	include "Common/PhysicalSky/Common.hlsli"
 #endif
 #ifdef EXP_HEIGHT_FOG
 #	include "ExponentialHeightFog/ExponentialHeightFog.hlsli"

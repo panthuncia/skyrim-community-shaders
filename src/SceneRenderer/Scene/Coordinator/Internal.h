@@ -17,6 +17,7 @@
 #include "SceneRenderer/Handoff/ShadowViews.h"
 #include "SceneRenderer/Scene/Coordinator/Coordinator.h"
 #include "SceneRenderer/Scene/EntrySpace.h"
+#include "SceneRenderer/Scene/Model/MapHide.h"
 #include "SceneRenderer/Settings/Switches.h"
 #include "SceneRenderer/Settings/Toggles.h"
 #include "SceneRenderer/Shading/FrameGlobals.h"
@@ -49,6 +50,8 @@ namespace SceneRenderer
 		using Engine::kMaxParentDepth;
 		constexpr std::size_t kValidationSlice = 256;
 		constexpr std::uint32_t kIndexFormatR16 = 57;  // DXGI_FORMAT_R16_UINT
+		// The texture field of a Lighting material's snapshot whose view the property records hold too.
+		constexpr std::size_t kDiffuseTextureField = offsetof(RE::BSLightingShaderMaterialBase, diffuseTexture);
 
 		template <class Map, class At, class Key>
 		void List(Map& a_map, At& a_at, Key a_key, RE::BSGeometry* a_geometry)

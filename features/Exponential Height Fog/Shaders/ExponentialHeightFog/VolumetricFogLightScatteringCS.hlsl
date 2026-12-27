@@ -89,10 +89,10 @@ LightLimitFix::LocalShadowData EngineLocalShadowAt(uint a_index)
 }
 #endif
 #if defined(PHYSICAL_SKY)
-#	include "PhysicalSky/Common.hlsli"
+#	include "Common/PhysicalSky/Common.hlsli"
 #endif
 #define SKYLIGHTING_PROBE_REGISTER t50
-#include "Skylighting/Skylighting.hlsli"
+#include "Common/Skylighting.hlsli"
 
 // The largest history value the scattering keeps. Above it the integrated volume, in half floats, would overflow.
 static const float kMaxHistoryValue = 65504.0f;

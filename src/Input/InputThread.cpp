@@ -1,5 +1,6 @@
 #include "Input/InputThread.h"
 
+#include "GameExit.h"
 #include "Input/CursorClip.h"
 #include "Input/CursorGate.h"
 #include "Input/Seqlock.h"
@@ -529,7 +530,7 @@ namespace Input::Thread
 			CloseHandle(thread);
 		else
 			SKSE::stl::report_and_fail("Input thread: CreateThread failed");
-		std::atexit([] {
+		GameExit::OnExit([] {
 			if (Get().clipped.exchange(false, std::memory_order_acq_rel))
 				ClipCursor(nullptr);
 		});

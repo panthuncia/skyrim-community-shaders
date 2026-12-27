@@ -27,6 +27,7 @@ namespace Compat
 		MoonAndStars,
 		FlatMapMarkers,
 		LocalMapUpgrade,
+		LocalMapEnhanced,
 		Count
 	};
 

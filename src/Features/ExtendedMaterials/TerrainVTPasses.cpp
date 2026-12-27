@@ -3,6 +3,7 @@
 
 #include "Features/ExtendedMaterials/TerrainVTPasses.h"
 
+#include "Features/DrawcallLimitFix.h"
 #include "Features/ExtendedMaterials/LodTerrain.h"
 #include "Features/ExtendedMaterials/TerrainVT.h"
 #include "Features/TerrainVariation.h"
@@ -853,6 +854,9 @@ void TerrainVTPasses::SetFeedback(bool a_on)
 	// A health line every kWindow frames with land on screen. Feedback that never comes back or marks nothing, land that never
 	// bakes a page, or a texture no draw reads, is an error.
 	constexpr std::uint32_t kWindow = 600;
+	// The world's frames under a kept loading screen wait for shaders and textures, for as long as those take.
+	if (globals::features::drawcallLimitFix.LoadHeld())
+		return;
 	if (++state.windowFrames < kWindow)
 		return;
 	logger::info("[ORG] {}: {} pages baked, {} of them with loaded land, and {} feedback readbacks marking {} pages (camera on page {}, {}), read by {} commits, over {} frames with land, {} pages in all",

@@ -275,6 +275,7 @@ namespace SceneRenderer
 					auto latch = ShadowViewLatch(view, inputCount, frameNumber, seedsIndex);
 					latch.cullFlags = (view.hasViewProj ? (1u | (view.renderMode == 0xE ? kCullNoNearPlane : 0u)) : 0u) | (view.casterClass ? kCullNoCasters : 0u) |
 					                  (view.sunEntry ? kCullSunEntry : 0u) | KeyWordOf(view.modeIndex);
+					LatchMapHide(latch);
 					latch.viewBits = ShadowViewBits(view.modeIndex, view.sunView);
 					// The cascades and their volumetric copies drop the casters the frame's hooks excluded.
 					if (view.sunView)
@@ -367,6 +368,7 @@ namespace SceneRenderer
 					auto latch = ShadowViewLatch(view, inputCount, frameNumber, seedsIndex);
 					const auto& map = Extensions::OcclusionMapOf(v);
 					latch.cullFlags = 1u | (map.minRadius ? kCullMinRadius : 0u) | (FrameGlobals::Current().fadesOn ? kCullFadeOnVisible : 0u) | KeyWordOf(mode);
+					LatchMapHide(latch);
 					// Skylighting's probe grid floor, as an upward-facing cull plane at this commit's height.
 					if (map.floorHeight) {
 						latch.cullPlanes[0][0] = 0.0f;
@@ -747,7 +749,7 @@ namespace SceneRenderer
 		for (std::uint32_t m = 0; m < kShadowModeCount; ++m)
 			if (modeUsed[m])
 				a_modeRasterStates[m] = readyStates[m];
-		// One pipeline set per shadow map format. Every engine target is D16.
+		// The three engine targets have one format (DeclaredTargets::ShadowMap).
 		const DXGI_FORMAT dsvFormat = pendingViews.empty() ? shadowTargetFormat : pendingViews.front().dsvFormat;
 		if (dsvFormat != shadowTargetFormat) {
 			shadowTargetFormat = dsvFormat;

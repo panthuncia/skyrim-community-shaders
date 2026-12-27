@@ -8,7 +8,7 @@ ORG_PUSH_BLOCK(CLOUD_BOUNDARY_RESOURCES(ORG_HANDLE))
 
 #include "Common/FrameBuffer.hlsli"
 #include "Common/Game.hlsli"
-#include "PhysicalSky/CloudGeometry.hlsli"
+#include "Common/PhysicalSky/CloudGeometry.hlsli"
 #include "PhysicalSky/CloudMotion.hlsli"
 #include "PhysicalSky/CloudPhase.hlsli"
 

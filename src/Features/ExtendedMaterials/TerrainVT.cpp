@@ -92,8 +92,14 @@ void TerrainVT::DecodeRequests(const uint32_t* data)
 				if (it != resident.end()) {
 					auto& tile = tiles[it->second];
 					tile.lastRequested = readbackSerial;
-					if (tile.ready)
+					if (tile.ready) {
+						// A page 64 over shares the table entry and may have taken it since.
+						if (!Published(tile.page)) {
+							*TableEntry(tile.page) = Entry(tile.page);
+							dirtyMips |= 1u << mip;
+						}
 						continue;
+					}
 				}
 				if (!Published(page)) {
 					const auto key = Key(mip, page.x, page.y);

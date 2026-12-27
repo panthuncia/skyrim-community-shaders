@@ -29,6 +29,11 @@ namespace RenderGraph::Engine::Buffers
 {
 	void InstallGameHooks();
 
+	/** @brief A TriShape that a plugin's own code releases, and that code. On its thread, before the release: the mesh is still alive. */
+	using PluginReleaseHandler = void (*)(const void* a_triShape, const void* a_caller);
+	/** @brief Any thread. The one handler of such releases. The game's own releases and CS's don't reach it. */
+	void SetPluginReleaseHandler(PluginReleaseHandler a_handler);
+
 	/** @brief After InitD3D. Detours the device's CreateBuffer when requested. */
 	void InstallDeviceHooks(ID3D11Device* a_device);
 

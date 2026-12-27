@@ -269,7 +269,7 @@ namespace RenderGraph::Engine::Native
 			}
 		}
 		// No graph may read it before its transfer is done.
-		if (!g_device->immediate.Wait(record->readyValue)) {
+		if (!g_device->creations.Wait(record->readyValue)) {
 			logger::warn("[ORG native] {}: its transfer did not finish; not handed to the graph", record->name);
 			return nullptr;
 		}
@@ -359,6 +359,12 @@ namespace RenderGraph::Engine::Native
 		return true;
 	}
 
+	bool ContentsReady(const IUnknown* a_object)
+	{
+		const auto record = g_device ? Resolve(a_object) : nullptr;
+		return !record || g_device->creations.Done(record->readyValue);
+	}
+
 	bool DescribeResource(const IUnknown* a_object, NativeResourceInfo& a_info)
 	{
 		// An engine target the set keeps without memory is a tripwire unbacked handle, which no graph may import.
@@ -382,6 +388,10 @@ namespace RenderGraph::Engine::Native
 			return window && DescribeResource(window.get(), a_info);
 		}
 		a_info = {};
+		// Its reader may be on another queue, which does not come after the contents by itself. An exempt texture's graph resource
+		// waits in ImmutableTextureOf instead.
+		if (record->ownership != NativeResource::Ownership::Exempt && !g_device->creations.Wait(record->readyValue))
+			return false;
 		if (record->kind == NativeResource::Kind::Buffer) {
 			if (record->geometry && !DescribeGeometry(*record))
 				return false;
@@ -492,6 +502,9 @@ namespace RenderGraph::Engine::Native
 			LogOnce(loggedInitialize, request.name, "the image to wrap could not be moved into GENERAL or given its contents");
 			return nullptr;
 		}
+		// The caller may use the image on any queue at once, unless it said that it asks first.
+		if (!deferred && a_flags != WrapFlags::ReadyLater && !g_device->creations.Wait(record->readyValue))
+			return nullptr;
 		a_info = {};
 		a_info.kind = NativeResourceKind::Image;
 		a_info.image = record->image;

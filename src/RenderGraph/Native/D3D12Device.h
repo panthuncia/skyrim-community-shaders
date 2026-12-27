@@ -36,9 +36,9 @@ namespace RenderGraph::Engine
 	bool CreateD3D12Device(const D3D12DeviceOptions& a_options, std::shared_ptr<rhi::DevicePtr>& a_device, std::string& a_reason);
 
 	/**
-	* @brief Chooses, once per process, the D3D12 runtime the device is made on. BasicRHI's D3D12 backend needs ID3D12Device10
-	* (enhanced barriers), which Windows 10's runtime lacks, and only an executable can export D3D12SDKVersion. So the system
-	* runtime is used when it has ID3D12Device10, else the Agility SDK shipped in SKSE/Plugins/CommunityShaders/D3D12, loaded
+	* @brief Chooses, once per process, the D3D12 runtime the device is made on. BasicRHI's D3D12 backend needs enhanced
+	* barriers, which the runtimes of Windows 10 and Windows 11 22H2 lack, and only an executable can export D3D12SDKVersion. So the
+	* system runtime is used when it has them, else the Agility SDK shipped in SKSE/Plugins/CommunityShaders/D3D12, loaded
 	* through the system runtime's device factory (independent devices: Windows 10 22H2 with its 2023 updates, or Windows 11).
 	* CS_ORG_D3D12_SDK forces one, for tests. Makes and drops a device to check, on the default adapter or, where that fails,
 	* the first that makes one.

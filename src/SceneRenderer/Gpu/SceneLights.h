@@ -23,6 +23,9 @@
 * one: whoever wrote before finds the index too late, but is seen by that read. Whoever writes after finds the light. Those reads follow the light's parents, so they wait until
 * nothing else changes the graph (ReadFresh).
 *
+* A writer that no hook sees leaves an old value. Whoever comes by such a light says so (Doubt), and the owner reads it itself while no writer runs (ReadDoubted), for as
+* long as each read finds another value. A light that keeps its value is not read.
+*
 * What a value takes from the objects above the light is right only in a read with keys (Types::KeepAbove).
 */
 namespace SceneRenderer::ScenePublish
@@ -195,6 +198,35 @@ namespace SceneRenderer::ScenePublish
 				a_read(light);
 		}
 
+		/** @brief a_light may have another value than its newest one here. */
+		void Doubt(const void* a_light)
+		{
+			if (const auto it = states.find(a_light); it != states.end() && !std::exchange(it->second.doubted, true))
+				doubted.push_back(a_light);
+		}
+		/**
+		* @brief After the logs were taken, while no writer runs: a_read(light) for each doubted light. It has to Take a read made in this call. A light that had another value stays
+		* doubted: its writer is likely to go on. The others leave.
+		* @return How many were read.
+		*/
+		template <class ReadAgain>
+		std::size_t ReadDoubted(ReadAgain&& a_read)
+		{
+			std::size_t reads = 0;
+			std::erase_if(doubted, [&](const void* a_light) {
+				const auto it = states.find(a_light);
+				if (it == states.end())
+					return true;
+				auto& state = it->second;
+				const auto before = state.value;
+				++reads;
+				a_read(a_light);
+				state.doubted = state.value != before;
+				return !state.doubted;
+			});
+			return reads;
+		}
+
 		/** @brief Whether a light came or went or has another value since the last call. */
 		bool TakeChanged() { return std::exchange(changed, false); }
 		/** @brief a_light's newest value, null for one that isn't here. */
@@ -205,7 +237,8 @@ namespace SceneRenderer::ScenePublish
 		}
 		/**
 		* @brief For a check: 0 when a_read's light has its value and can be found by all its keys, or isn't here. Else the order of the newest read it has. a_read was
-		* made with keys, sorted ones, and not taken. A light that was detached with what is above it keeps the keys it had in the world.
+		* made with keys, sorted ones, and not taken. A light that was detached with what is above it keeps the keys and the cell it had in the world:
+		* the engine may drop it later without a call, and until the owner sweeps it, its writers find it by more than it has.
 		*/
 		std::uint64_t Differs(const LightRead<Value>& a_read, std::span<const void* const> a_keys) const
 		{
@@ -213,9 +246,19 @@ namespace SceneRenderer::ScenePublish
 			if (it == states.end())
 				return 0;
 			const auto& state = it->second;
-			const bool same = state.value == a_read.value && state.cell == a_read.cell && std::ranges::includes(state.keys, a_keys.first(a_read.keys)) &&
-			                  std::ranges::equal(state.above | std::views::take(a_keys.size() - a_read.keys), a_keys.subspan(a_read.keys));
-			return same ? 0 : state.order;
+			return state.value == a_read.value && !*Unfound(a_read, a_keys) ? 0 : state.order;
+		}
+		/** @brief For a check: which of a_read's places a writer looks in and doesn't find its light. Empty when there is none. */
+		const char* Unfound(const LightRead<Value>& a_read, std::span<const void* const> a_keys) const
+		{
+			const auto it = states.find(a_read.light);
+			if (it == states.end())
+				return "";
+			const auto& state = it->second;
+			return a_read.cell && state.cell != a_read.cell                                                                      ? "cell" :
+			       !std::ranges::includes(state.keys, a_keys.first(a_read.keys))                                                 ? "keys" :
+			       !std::ranges::equal(state.above | std::views::take(a_keys.size() - a_read.keys), a_keys.subspan(a_read.keys)) ? "objects above it" :
+			                                                                                                                       "";
 		}
 		/** @brief a_visit(light, node, value). */
 		template <class Visit>
@@ -238,6 +281,7 @@ namespace SceneRenderer::ScenePublish
 			std::vector<const void*> keys, above;
 			bool fresh = false;  // its keys aren't in the index that the hooks read
 			bool owed = false;   // they are, and the owner hasn't read it since
+			bool doubted = false;
 		};
 		void SetValue(State& a_state, const Value& a_value)
 		{
@@ -257,6 +301,7 @@ namespace SceneRenderer::ScenePublish
 		std::unique_ptr<const Index> current;
 		org::async::PinnedVersion<Index, Points> index;
 		org::async::Retired<std::unique_ptr<const Index>, Points> retired;
+		std::vector<const void*> doubted;  // may name a light that left
 		bool changed = false, indexChanged = false, anyOwed = false;
 	};
 }

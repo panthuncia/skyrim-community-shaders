@@ -55,10 +55,11 @@ namespace WindowShadow
 	static const float DepthCodes = 4095.0;
 	// The first codes order the panes sunward of the cascade's near plane; the rest cover its depth range.
 	static const float SunwardCodes = 63.0;
-	// Coverage codes 0 to 11 are an ordinary pane's, from closed to open. 12 to 15 are a transmit-only pane's, whose own geometry
-	// keeps casting. The upper half of either passes the alpha test.
+	// Coverage codes 0 to 11 are an ordinary pane's, from closed to open. 12 is an opening's, which is open. 12 plus 1 to 3 are a
+	// transmit-only pane's, whose own geometry keeps casting; a closed one is code 0, since no light reaches a caster there. The upper
+	// half of a pane's levels passes the alpha test.
 	static const uint PlainLevels = 11u;
-	static const uint TransmitOnlyCode = 12u;
+	static const uint OpeningCode = 12u;
 	static const uint TransmitOnlyLevels = 3u;
 
 	/// The depth as a code with its fraction, which entries round up: towards the room, so a wall just behind its pane is cut.
@@ -82,14 +83,25 @@ namespace WindowShadow
 		const uint passing = (levels + 1u) / 2u;
 		uint level = (uint)round(saturate(coverage) * levels);
 		level = open ? max(level, passing) : min(level, passing - 1u);
-		const uint code = ((uint)clamp(ceil(DepthCode(depth)), 1.0, DepthCodes) << 4u) | (level + (transmitOnly ? TransmitOnlyCode : 0u));
+		const uint code = ((uint)clamp(ceil(DepthCode(depth)), 1.0, DepthCodes) << 4u) | (level + (transmitOnly && level != 0 ? OpeningCode : 0u));
 		return float(code) / EntryMax;
 	}
+
+	/// An opening is a hole: it is open, and every caster around it still casts.
+	float EncodeOpening(float depth)
+	{
+		const uint code = ((uint)clamp(ceil(DepthCode(depth)), 1.0, DepthCodes) << 4u) | OpeningCode;
+		return float(code) / EntryMax;
+	}
+
+	bool IsOpening(float entry) { return (EntryCode(entry) & 0xFu) == OpeningCode; }
 
 	float Coverage(float entry)
 	{
 		const uint code = EntryCode(entry) & 0xFu;
-		return code < TransmitOnlyCode ? float(code) / PlainLevels : float(code - TransmitOnlyCode) / TransmitOnlyLevels;
+		if (code == OpeningCode)
+			return 1.0;
+		return code < OpeningCode ? float(code) / PlainLevels : float(code - OpeningCode) / TransmitOnlyLevels;
 	}
 
 	bool Open(float entry)
@@ -102,10 +114,10 @@ namespace WindowShadow
 		return DepthCode(depth) >= EntryDepthCode(entry);
 	}
 
-	// A transmit-only pane (a trellis or grate) lets its own geometry keep casting shadows.
+	// A transmit-only pane (a trellis or grate) lets its own geometry keep casting shadows, and an opening has none.
 	bool KeepCaster(float depth, float entry)
 	{
-		return (EntryCode(entry) & 0xFu) >= TransmitOnlyCode || ReachesPane(depth, entry);
+		return (EntryCode(entry) & 0xFu) >= OpeningCode || ReachesPane(depth, entry);
 	}
 
 	void ClipSunwardCaster(Texture2D<float> casterEntries, float2 rasterPosition, float casterDepth)

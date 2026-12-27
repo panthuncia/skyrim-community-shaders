@@ -17,6 +17,7 @@
 #include "RenderGraph/Frame/PostChain.h"
 #include "RenderGraph/Frame/Recipe.h"
 #include "RenderGraph/Frame/Revision.h"
+#include "RenderGraph/Frame/SlotParity.h"
 #include "RenderGraph/Frame/Variables.h"
 #include "RenderGraph/FrameAnchors.h"
 #include "RenderGraph/FrameClock.h"
@@ -416,7 +417,8 @@ namespace RenderGraph::Frame::Driver
 		Description next{};
 		next.frame = clock.beginFrame;
 		next.slot = clock.slot;
-		next.parity = static_cast<std::uint32_t>(next.frame & 1);
+		static_assert(FrameClock::kSlots % 2 == 0, "a slot must always have the same parity");
+		next.parity = ParityOfSlot(next.slot);
 		{
 			ZoneScopedN("CS.Frame.Begin.DecideKind");
 			next.kind = DecideKind(state, next.capture);

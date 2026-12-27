@@ -1,11 +1,12 @@
 #pragma once
 
-#include "Compat/LocalMapUpgrade.h"
+#include "Compat/LocalMapLook.h"
 
 #include <array>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -98,19 +99,30 @@ namespace RenderGraph::Engine::ImageSpace
 	/** @brief The world chain's RenderEndOfFrameEffects. True at entry with the target it runs into, false at return. Render owner. */
 	void OnEndOfFrame(bool a_begin, std::int32_t a_final = -1);
 
+	/** @brief The start of an ImageSpace override's data: the HDR, cinematic, tint and depth of field values. */
+	using MenuOverride = std::array<float, 20>;
+
+	/**
+	* @brief The ImageSpace override (manager +0xB0) the game has set now, or none. For a menu scene's render, which copies the scene from
+	* the game in the same call: the game thread makes it, or the thread that runs a loading screen, never the render thread. The data is
+	* an ImageSpace form's or the map's own, which no menu frees when it closes. But a menu that closes sets the pointer back, so read it
+	* once for each render.
+	*/
+	std::optional<MenuOverride> ReadMenuOverride();
+
 	/**
 	* @brief Native: a menu scene's HDR effect from a_source into a_final, as UI3DSceneManager::Render's RenderEndOfFrameEffects draws it
-	* for a light scheme with an ImageSpace override (manager +0xB0): the menu composite's HDR steps with CS's rows from the override's
-	* data, and no engine call. False without an override or with CS's ImageSpace off. Render owner, inside the UI stage.
+	* for a light scheme with an ImageSpace override: the menu composite's HDR steps with CS's rows from the override's data, and no
+	* engine call. False with CS's ImageSpace off. Render owner, inside the UI stage.
 	*/
-	bool MenuSceneHdr(std::int32_t a_source, std::int32_t a_final);
+	bool MenuSceneHdr(std::int32_t a_source, std::int32_t a_final, const MenuOverride& a_override);
 	/** @brief What ISLocalMap makes of the local map's scene. */
 	struct LocalMapForm
 	{
 		std::array<float, 2> texel{};  // 1 / the local map's size
 		// Whether the fog of war was drawn into the scene's alpha. Without it the whole map shows.
 		bool fogOfWar = true;
-		Compat::LocalMapUpgrade::Look look{};
+		Compat::LocalMapLook look{};
 	};
 	/** @brief Native: the local map's ISLocalMap from kLOCAL_MAP_SWAP into kLOCAL_MAP. False when not staged. */
 	bool LocalMapEffect(const LocalMapForm& a_form);
@@ -119,8 +131,13 @@ namespace RenderGraph::Engine::ImageSpace
 	* returns true the call belongs to a map drawn another way, and nothing is drawn for it.
 	*/
 	void SetForeignLocalMap(bool (*a_take)(const void* a_caller));
+	/**
+	* @brief Game thread, inside a capture: how the local map is drawn now. Local Map Upgrade says it itself. Any other mod says it by
+	* putting its pixel shader in ISLocalMap: Local Map Enhanced's look comes from its settings, another mod's map gets the scene's colours.
+	*/
+	Compat::LocalMapLook ReadLocalMapLook();
 	/** @brief The look of the map menu's local map, from the frame's snapshot. Render owner. */
-	Compat::LocalMapUpgrade::Look MapMenuLook();
+	Compat::LocalMapLook MapMenuLook();
 
 	/**
 	* @brief The world post chain (Frame::PostChain::RunWorld): volumetric lighting, the snapshot's B fields, then CS's steps in the

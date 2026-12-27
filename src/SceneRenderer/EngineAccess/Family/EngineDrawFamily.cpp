@@ -15,6 +15,8 @@
 #include "SceneRenderer/Gpu/GpuResources.h"
 #include "SceneRenderer/Render/LoadHold.h"
 
+#include <Render/Runtime/NullViews.h>
+
 #include "EnginePorts/Targets/TargetRef.h"
 #include "EnginePorts/Tripwire/Tripwire.h"
 #include "Globals.h"
@@ -226,6 +228,17 @@ namespace SceneRenderer::Family
 			const auto outcome = resolved.Take(binding);
 			if (a_failure)
 				*a_failure = outcome;
+			// Some files are of another kind than their slot, and so is the engine's own default cube map, a flat picture. A shader's read of
+			// such a descriptor is undefined, so it reads zero, as in D3D11. A cube gets the null descriptor, whose size is zero: the
+			// shader takes a real cube of one texel for a request of a dynamic cubemap.
+			if (binding.owner) {
+				using enum DCLF::GpuTextures::ViewKind;
+				const auto kind = DCLF::GpuTextures::KindOf(binding.owner.get());
+				if (kind != a_kind && a_kind == Cube)
+					binding = textures.NullBinding(org::runtime::NullViewKind::TextureCube);
+				else if (kind != a_kind && (kind == Cube || kind == Texture3D))
+					binding = textures.NullOf(a_kind);
+			}
 		}
 		if (binding.index == DCLF::GpuTextures::kInvalid)
 			return SlotResult::Failed;

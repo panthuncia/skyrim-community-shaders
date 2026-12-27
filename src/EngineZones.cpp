@@ -351,6 +351,7 @@ namespace EngineZones
 			{ 0, 0x0, 0, 36564, 0x8FE, 13292, Role::Update, "TES late node update (in Main::Update)", true },
 			{ 0, 0x0, 0, 36564, 0x951, 13409, Role::Update, "Scene cull setup (in Main::Update)", true },
 			{ 0, 0x0, 0, 36564, 0x9BF, 13408, Role::Update, "Scene cull (in Main::Update)", true },
+			{ 0, 0x0, 0, 13408, 0x3F1, 31811, Role::Update, "Distant objects' cull (in the scene cull)", true },
 			{ 0, 0x0, 0, 36564, 0xAAD, 35409, Role::Update, "WaitForFrameJobs (in Main::Update)", true },
 			{ 0, 0x0, 0, 36581, 0x201, 13288, Role::Update, "TES grid update on a cell change (in Main::UpdatePlayer)", true },
 			// The grid update's parts. The grid shift itself is GridCellArray::SetCenter, a virtual call: its cell

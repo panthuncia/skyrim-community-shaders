@@ -62,6 +62,7 @@
 #include "RenderGraph/FrameStaging.h"
 #include "RenderGraph/Native/Native.h"
 #include "RenderGraph/RenderGraphRuntime.h"
+#include "SceneRenderer/EngineAccess/Capture/MeshReleaseWatch.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneEvents.h"
 #include "SceneRenderer/EngineAccess/Capture/SkinPartitionWatch.h"
 #include "SceneRenderer/Gpu/FrameValuesScatter.h"

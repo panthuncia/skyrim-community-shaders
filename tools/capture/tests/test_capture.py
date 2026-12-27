@@ -491,8 +491,49 @@ def test_summary_of_contents():
     rows = [{"kind": "epoch", "epoch": 1, "name": "sun", "otherLists": 1, "commands": {"lists": 4, "words": 9, "otherWords": 2, "changedPasses": ["cs.draw.1", "cs.draw.2"]}},
         {"kind": "epoch", "epoch": 2, "name": "sky", "failed": "it had no run in the frame"},
         {"kind": "pass", "epoch": 1, "batch": 0, "pass": 0, "name": "cs.sun"},
-        {"kind": "copy", "epoch": 1, "batch": 0, "pass": 0, "name": "Sun", "nan": 3, "texels": 8}]
+        {"kind": "copy", "epoch": 1, "batch": 0, "pass": 0, "name": "Sun"}]
     findings, notes, about = [], [], []
     checks.contents_summary(rows, findings, notes, about)
     assert [line for _, lines in findings for line in lines] == ["  sky: it had no run in the frame", "  sun: 1 of 4 lists"]
-    assert notes[0][1] == ["  sun: 2 of 9 words"] and "  sun: cs.draw.*  (x2)" in notes[1][1] and "first in cs.sun, 3 of 8 texels" in notes[2][1][0]
+    assert notes[0][1] == ["  sun: 2 of 9 words"] and "  sun: cs.draw.*  (x2)" in notes[1][1]
+
+
+def values_of(copies, compute=()):
+    """What the summary says of one pass's copies, each a row and its bytes."""
+    rows = [{"kind": "pass", "epoch": 1, "batch": 0, "pass": 0, "name": "cs.sun"}]
+    data = {}
+    for row, blob in copies:
+        rows.append({"kind": "copy", "epoch": 1, "batch": 0, "pass": 0, **row})
+        data[row["name"], row["what"]] = blob
+    findings, notes, about = [], [], []
+    looked = checks.values_summary(rows, lambda row: data[row["name"], row["what"]], set(compute), findings, notes, about)
+    return looked, findings, notes, about
+
+
+def test_summary_looks_through_every_copy():
+    counts = {"what": "reduced", "name": "Sun", "format": "R16_Float", "nan": 0, "inf": 3, "texels": 8}
+    looked, findings, notes, about = values_of([(counts, b"")])
+    assert looked == 1 and findings[0][1] == ["  Sun: first in cs.sun, 3 infinite of 8 texels"] and not notes
+    looked, findings, notes, _ = values_of([({**counts, "nan": 1}, b"")], compute=["cs.sun"])
+    assert not findings and "compute passes" in notes[0][0] and notes[0][1] == ["  Sun: first in cs.sun, 1 NaN, 3 infinite of 8 texels"]
+    looked, findings, notes, _ = values_of([({**counts, "input": True}, b"")])
+    assert not findings and "before the pass" in notes[0][0]
+
+
+def test_summary_reads_a_copy_without_counts():
+    # Two rows of two texels, each with four bytes past its texels that read as NaN.
+    texels = b"".join(struct.pack("<2f", *line) + b"\xff" * 4 for line in ((1, NAN), (-float("inf"), 2)))
+    full = {"what": "full", "name": "Depth", "format": "R32_Float", "width": 2, "height": 2, "rowPitch": 12, "rows": 2}
+    looked, findings, _, _ = values_of([(full, texels)])
+    assert looked == 1 and findings[0][1] == ["  Depth: first in cs.sun, 1 NaN, 1 infinite of 4 texels"]
+    # The same copy of a texture whose texels were counted is not looked through again.
+    counted = {"what": "reduced", "name": "Depth", "format": "R32_Float", "nan": 0, "inf": 0, "texels": 4}
+    looked, findings, _, _ = values_of([(full, texels), (counted, b"")])
+    assert looked == 1 and not findings
+    looked, findings, notes, _ = values_of([({**full, "format": "BC6H_UF16"}, texels), ({**full, "name": "Ids", "format": "R32_UInt"}, texels)])
+    assert not looked and not findings and notes[0][1] == ["  Depth: BC6H_UF16"]
+
+
+def test_summary_looks_through_buffers():
+    looked, findings, notes, _ = values_of([({"what": "buffer", "name": "Rows"}, struct.pack("<4I", 7, 0x7FC00000, 0xFF800000, 0xFFFFFFFF))])
+    assert looked == 1 and not findings and notes[0][1] == ["  Rows: first in cs.sun, 1 NaN, 1 infinite of 4 words"]

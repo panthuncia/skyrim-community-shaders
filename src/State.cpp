@@ -299,6 +299,7 @@ void State::Setup()
 	Feature::ForEachLoadedFeature("SetupResources", [](Feature* feature) { feature->SetupResources(); });
 	globals::deferred->SetupResources();
 	Feature::ForEachLoadedFeature("PostSetupResources", [](Feature* feature) { feature->PostSetupResources(); });
+	featuresSetUp = true;
 	// The engine subsystems that read features' resources, then the setup's graph build: the primary-path clients join here.
 	RenderGraph::Engine::PostSetup();
 	PostProcessingMode::ApplyPending();
@@ -471,6 +472,17 @@ void State::Load(bool a_allowReload)
 	} else {
 		logger::info("No usable user config at: {}", userConfigFilePath.string());
 	}
+	// A file that is there but can't be read (a stray comma, a file cut short) may hold all of the user's settings. The next save replaces
+	// it, so keep a copy, and don't let this start be the one that saves.
+	std::error_code fileError;
+	const bool unreadable = userSettings.empty() && std::filesystem::file_size(userConfigFilePath, fileError) > 2 && !fileError;
+	if (unreadable) {
+		auto copy = std::filesystem::path(userConfigFilePath);
+		copy += ".broken";
+		std::filesystem::copy_file(userConfigFilePath, copy, std::filesystem::copy_options::overwrite_existing, fileError);
+		logger::error("The settings in {} could not be read, so the defaults are used. {}", userConfigFilePath.string(),
+			fileError ? "No copy of the file could be made: " + fileError.message() : "Its copy: " + copy.string());
+	}
 
 	// Renamed features keep the settings and boot toggle saved under their former names
 	for (auto* feature : Feature::GetFeatureList()) {
@@ -581,7 +593,10 @@ void State::Load(bool a_allowReload)
 					logger::info("Feature '{}' is enabled at boot by CS_ENABLE_FEATURES (this run only)", featureName);
 					CompileOnDemandForRunFeatureSet(feature, "CS_ENABLE_FEATURES");
 				}
-				if (!isDisabled) {
+				if (!isDisabled && featuresSetUp && !feature->loaded) {
+					// Loaded now it would run without its resources, and the next save would replace its stored settings with defaults.
+					logger::info("Feature '{}' was not loaded at boot, so it needs a restart", featureName);
+				} else if (!isDisabled) {
 					logger::info("Loading Feature: '{}'", featureName);
 
 					// Settings arrive already layered: defaults, Baseline packs, then the user's edits
@@ -601,8 +616,9 @@ void State::Load(bool a_allowReload)
 
 		if (settings["Version"].is_string() && settings["Version"].get<std::string>() != Plugin::VERSION.string()) {
 			logger::info("Found older config for version {}; upgrading to {}", (std::string)settings["Version"], Plugin::VERSION.string());
-			Save();
-		} else if (packBootToggles) {
+			if (!unreadable)
+				Save();
+		} else if (packBootToggles && !unreadable) {
 			// Unsaved, the pack's boot toggles would fall back to the feature defaults next launch.
 			Save();
 		}
@@ -901,6 +917,17 @@ json State::BuildFeatureBase(Feature* feature)
 	json base = found != defaultSettings.end() && found->is_object() ? *found : json::object();
 	BaselineManager::GetSingleton()->ApplyBaselines(feature->GetShortName(), base);
 	return base;
+}
+
+bool State::IsSettingChosen(Feature* feature, const std::string& key) const
+{
+	const auto name = feature->GetName();
+	const auto released = releasedFeatureEdits.find(name);
+	const bool isReleased = released != releasedFeatureEdits.end() && (released->second.is_boolean() || released->second.contains(key));
+	const auto edits = userFeatureEdits.find(name);
+	if (!isReleased && edits != userFeatureEdits.end() && edits->second.contains(key))
+		return true;
+	return std::ranges::any_of(BaselineManager::GetSingleton()->GetFeatureFiles(feature->GetShortName()), [&](const auto* file) { return file->values.contains(key); });
 }
 
 json State::DiffFromFeatureBase(const std::string& featureName, const json& current) const

@@ -11,6 +11,7 @@
 #include "SceneRenderer/Extensions/PaletteRows.h"
 #include "SceneRenderer/Extensions/ShadowViews.h"
 #include "SceneRenderer/Runtime/SceneScheduler.h"
+#include "SceneRenderer/Scene/Model/LodEnds.h"
 #include "Utils/Zones.h"
 
 #include <atomic>
@@ -202,6 +203,7 @@ namespace SceneRenderer::Scene
 		a_out.write = EvalResult::Write::Record;
 		a_out.entryTaken = entryTaken;
 		EvaluateRecordInputs(geometry, leaf, a_out);
+		a_out.mapHidden = UnderMapNode(entry);
 		const bool rootAdmitted = RootAdmitted(entry, leaf.Type());
 		if (rootAdmitted && a_out.reason == Ineligible::None)
 			++c.rootAdmitted;
@@ -522,7 +524,8 @@ namespace SceneRenderer::Scene
 		// BuildDrawsCS rejects kObjectNoBindings before reading the indices.
 		object.materialIndex = 0;
 		object.pipelineIndex = 0;
-		object.flags = kObjectNoBindings | (shadowOnly ? (r.focusOnly ? kObjectFocusOnly : kObjectShadowOnly) : 0u);
+		object.flags = kObjectNoBindings | (shadowOnly ? (r.focusOnly ? kObjectFocusOnly : kObjectShadowOnly) : 0u) |
+		               (r.mapHidden ? kObjectMapHidden : 0u);
 		// Set here, not by the accumulate phase, since the shadow epochs key pipelines on them and read the alpha reference before it runs.
 		using PropertyFlag = RE::BSShaderProperty::EShaderPropertyFlag;
 		if (leaf.property && (leaf.property->flags & static_cast<std::uint64_t>(PropertyFlag::kTwoSided)))
@@ -665,7 +668,7 @@ namespace SceneRenderer::Scene
 		tables.objectSeen[slot] = walkSerial;
 		// A skinned shape's layer is posed by the shape's own palette. The base's write, which can move the block, rewrites its layer.
 		tables.BorrowBones(slot, a_base);
-		object.flags |= tables.objects[a_base].flags & kObjectPaletteBlock;
+		object.flags |= tables.objects[a_base].flags & (kObjectPaletteBlock | kObjectMapHidden);
 		tables.shadowTechnique[slot] = 0;
 		tables.shadowReject[slot] = static_cast<std::uint8_t>(ShadowReject::Layer);
 		for (std::uint32_t v = 0; v < kOcclusionViews; ++v)
@@ -873,7 +876,6 @@ namespace SceneRenderer::Scene
 			record.vertexCount = a_source.vertexCount;
 			record.indexCount = a_source.indexCount;
 			record.firstIndex = a_source.firstIndex;
-			record.lodEnds = a_source.lodEnds;
 			if (!vertexLease->buffer.ref || !indexLease->buffer.ref) {
 				static std::atomic<bool> logged{ false };
 				if (!logged.exchange(true))
@@ -891,6 +893,7 @@ namespace SceneRenderer::Scene
 				if (record.indexCount != a_source.indexCount)
 					NoteClampedIndices(a_source, record.indexCount, record.indexBytes);
 			}
+			record.lodEnds = ClampLodEnds(a_source.lodEnds, record.indexCount);
 			const std::uint32_t slot = staleGeometry ? geometryIt->second : AllocateGeometrySlot();
 			// Other objects' draws copied the old record, so the delta walk re-evaluates the ones it kept.
 			if (staleGeometry) {

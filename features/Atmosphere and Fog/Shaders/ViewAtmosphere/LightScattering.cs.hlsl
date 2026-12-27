@@ -68,7 +68,7 @@ static float2 FarthestDepthSize = DepthPyramid.Size;
 
 #include "Common/Random.hlsli"
 #include "Common/ViewAtmosphere.hlsli"
-#include "PhysicalSky/Common.hlsli"
+#include "Common/PhysicalSky/Common.hlsli"
 
 ORG_HEADER_SAMPLER(SamplerState, LinearSampler, 0)
 ORG_HEADER_SAMPLER(SamplerComparisonState, ShadowSampler, 1)
@@ -126,7 +126,7 @@ float MediumVisibility(float3 position, out float atmosphereVisibility, out floa
 #	include "IBL/IBL.hlsli"
 ORG_HEADER_SRV(TextureCube<float3>, MediumEnvironment, 31)
 #	define SKYLIGHTING_PROBE_REGISTER t50
-#	include "Skylighting/Skylighting.hlsli"
+#	include "Common/Skylighting.hlsli"
 #	ifdef LIGHT_LIMIT_FIX
 #		include "LightLimitFix/LightLimitFix.hlsli"
 ORG_HEADER_SRV(Texture2DArray<float>, EngineLocalShadowMaps, 5)

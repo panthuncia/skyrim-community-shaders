@@ -1225,7 +1225,8 @@ namespace SceneRenderer
 			if (!entry.contribution.state(key, wanted))
 				return fail(fmt::format("range {} has no state for it", entry.name));
 			range.twoSided = wanted.twoSided;
-			// The render thread reads the engine's state objects once, at its next capture, and the key waits for them.
+			// The startup step read its listed keys' states. For another key's, the render thread reads the engine's state objects
+			// once, at its next capture, and the key waits for them.
 			const auto packed = PackDeferredState(wanted);
 			const auto* states = input->deferredStates.get();
 			const DeferredEngineState* state = nullptr;
@@ -1262,6 +1263,11 @@ namespace SceneRenderer
 		const auto joined = JoinDeferredPrograms(std::move(programs));
 		auto live = MakeLive(id, ShaderPrograms::SourcePathOf(*shader), *joined, [family, keys = std::move(programKeys), shader](ShaderPrograms::Rebuilt<DeferredPrograms> a_done) { RebuildDeferredPrograms(family, keys, *shader, std::move(a_done)); }, build);
 		l.entries.try_emplace(a_key);
+		// As TryRequest's: the startup step's build queues behind play's until play asks for its key.
+		const bool startup = precompile.main.keys.contains(a_key);
+		std::shared_ptr<BackgroundBuild> background;
+		if (startup && !precompile.main.playAsked.contains(a_key))
+			background = precompile.main.Background(a_key);
 		RequestBuild([build, joined] { return build(*joined); },
 			[completions = completions, key = a_key, live = std::move(live), manifestTag, manifestIdentity = std::move(manifestIdentity)](
 				Artifact a_artifact) {
@@ -1272,11 +1278,11 @@ namespace SceneRenderer
 					PipelineManifest::Get().Forget(manifestTag, manifestIdentity);
 				completions->main.Push({ key, a_artifact, live });
 				WakePipelineLane();
-			});
+			},
+			std::move(background));
 		l.counters.requested.fetch_add(1, std::memory_order_relaxed);
 		l.programFamilyCounters[f].requested.fetch_add(1, std::memory_order_relaxed);
-		// A key the manifest listed was requested by the startup step and waited for a world frame's range states.
-		if (!precompile.listedDeferred.contains(a_key) && !l.warmed.contains(a_key))
+		if (!startup && !l.warmed.contains(a_key))
 			LogOnDemandBuild(a_key, family, a_slot);
 	}
 

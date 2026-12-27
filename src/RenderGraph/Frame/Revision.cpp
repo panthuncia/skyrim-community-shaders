@@ -105,6 +105,8 @@ namespace RenderGraph::Frame::Revision
 		ReleaseRetired(coordinator, frame);
 		// The same snapshot, with no allocation, while no variable changed.
 		auto previous = std::exchange(coordinator.variables, Vars::Lane::Take());
+		if (coordinator.variables)
+			coordinator.markTakenVariables.store(coordinator.variables->Serial(), std::memory_order_release);
 		if (coordinator.variables != previous) {
 			// The first change no revision carries yet starts the wait.
 			if (previous == coordinator.startedVariables)
@@ -156,5 +158,14 @@ namespace RenderGraph::Frame::Revision
 		return it != coordinator.adoptedPayloads.end() && !it->second.buffer.expired() ? it->second.payload : nullptr;
 	}
 
-	std::uint64_t AdoptedSerial() { return GetCoordinator().adoptedSerial.load(std::memory_order_acquire); }
+	AdoptionMark Mark()
+	{
+		auto& coordinator = GetCoordinator();
+		AdoptionMark mark;
+		mark.running = coordinator.installed;
+		mark.revision = coordinator.markRevision.load(std::memory_order_acquire);
+		mark.adoptedVariables = coordinator.markAdoptedVariables.load(std::memory_order_acquire);
+		mark.takenVariables = coordinator.markTakenVariables.load(std::memory_order_acquire);
+		return mark;
+	}
 }

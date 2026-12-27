@@ -61,6 +61,10 @@ namespace RenderGraph::Engine::Buffers::detail
 	*/
 	bool CensusOn();
 	void InstallCensusHooks();
+	/** @brief The detour of ReleaseTriShape (TriShapeRelease.cpp), always installed. */
+	void InstallTriShapeReleaseHook();
+	/** @brief A release of a TriShape by anyone, on its thread, before it. */
+	void CensusTriShapeRelease(const void* a_triShape);
 	/** @brief A creator's call, on its thread. */
 	void CensusCreate(Creator a_creator);
 	/** @brief A buffer a creator asked for: served on ORG or not. On the creator's thread. */

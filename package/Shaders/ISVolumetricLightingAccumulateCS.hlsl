@@ -102,7 +102,7 @@ static float DensityContribution = PerTechnique.Rows[23].z;
 
 // The fog and sky occlusion. On ORG the list above names these headers' resources; only the cloud shadow volume and its mean are read.
 #	if defined(PHYSICAL_SKY)
-#		include "PhysicalSky/Common.hlsli"
+#		include "Common/PhysicalSky/Common.hlsli"
 #	endif
 
 #	if defined(EXP_HEIGHT_FOG)

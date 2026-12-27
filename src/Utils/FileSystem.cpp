@@ -1,13 +1,51 @@
 #include "FileSystem.h"
+#include "FileRename.h"
+#include "Globals.h"
+#include "RenderGraph/Native/RenderThread.h"
 #include <Windows.h>
 #include <cmath>
 #include <commdlg.h>
+#include <dxgi.h>
 #include <filesystem>
 #include <fstream>
 #include <psapi.h>
 
 namespace Util
 {
+	HWND GameWindow()
+	{
+		DXGI_SWAP_CHAIN_DESC desc{};
+		auto* chain = globals::d3d::swapChain;
+		return chain && SUCCEEDED(chain->GetDesc(&desc)) ? desc.OutputWindow : nullptr;
+	}
+
+	DialogOwner::DialogOwner() :
+		game(GameWindow()), onGameThread(game && GetWindowThreadProcessId(game, nullptr) == GetCurrentThreadId())
+	{
+		RenderGraph::Engine::Native::RenderThread::EnterDialog();
+		if (onGameThread)
+			return;
+		// It covers the game's window, unseen, so the dialog opens over the game.
+		RECT area{};
+		if (game)
+			GetWindowRect(game, &area);
+		standIn = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW, L"STATIC", L"", WS_POPUP, area.left, area.top, area.right - area.left,
+			area.bottom - area.top, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
+		if (!standIn)
+			logger::warn("Could not make the owner window of a dialog (Win32 error {}): the dialog may open behind the game", GetLastError());
+	}
+
+	DialogOwner::~DialogOwner()
+	{
+		if (standIn) {
+			// Windows would activate whatever lies below. This doesn't wait for the game's thread.
+			if (game)
+				SetForegroundWindow(game);
+			DestroyWindow(standIn);
+		}
+		RenderGraph::Engine::Native::RenderThread::LeaveDialog();
+	}
+
 	FileDialogResult ShowFileDialog(const FileDialogOptions& a_options)
 	{
 		std::array<wchar_t, 32768> buffer{};
@@ -17,7 +55,8 @@ namespace Util
 		std::copy(initial.begin(), initial.end(), buffer.begin());
 		OPENFILENAMEW dialog{};
 		dialog.lStructSize = static_cast<DWORD>(sizeof(dialog));
-		dialog.hwndOwner = GetActiveWindow();
+		const DialogOwner owner;
+		dialog.hwndOwner = owner.Window();
 		dialog.lpstrFilter = a_options.filter;
 		dialog.lpstrFile = buffer.data();
 		dialog.nMaxFile = static_cast<DWORD>(buffer.size());
@@ -471,19 +510,25 @@ namespace Util
 				return false;
 			}
 
-			if (::MoveFileExW(temporaryPath.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
-				return true;
+			// On the disk before the rename: a power cut in between must not leave the new name on an empty file.
+			if (const HANDLE written = ::CreateFileW(temporaryPath.c_str(), GENERIC_WRITE, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+				written != INVALID_HANDLE_VALUE) {
+				::FlushFileBuffers(written);
+				::CloseHandle(written);
 			}
+			std::error_code moveError;
+			Util::RenameSerialized(temporaryPath, path, moveError);
+			if (!moveError)
+				return true;
 
-			const auto moveError = ::GetLastError();
 			// Virtual filesystems can reject the replace while still allowing a direct write.
 			const bool wroteDirectly = WriteRawContent(path, content);
 			std::filesystem::remove(temporaryPath, ec);
 			if (wroteDirectly) {
-				logger::warn("Replaced {} '{}' by direct write (Win32 error {})", context, Util::PathHelpers::ToUtf8(path), moveError);
+				logger::warn("Replaced {} '{}' by direct write (Win32 error {})", context, Util::PathHelpers::ToUtf8(path), moveError.value());
 				return true;
 			}
-			logger::error("Could not replace {} '{}' (Win32 error {})", context, Util::PathHelpers::ToUtf8(path), moveError);
+			logger::error("Could not replace {} '{}' (Win32 error {})", context, Util::PathHelpers::ToUtf8(path), moveError.value());
 			return false;
 		}
 

@@ -1029,7 +1029,7 @@ float GetWaterDeltaLightDistributionFromCos(float3 normal, float3 viewDirection,
 }
 
 #		if defined(SKYLIGHTING)
-#			include "Skylighting/Skylighting.hlsli"
+#			include "Common/Skylighting.hlsli"
 #		endif
 
 #		if defined(EXP_HEIGHT_FOG)
@@ -1037,7 +1037,7 @@ float GetWaterDeltaLightDistributionFromCos(float3 normal, float3 viewDirection,
 #		endif
 
 #		if defined(PHYSICAL_SKY)
-#			include "PhysicalSky/Common.hlsli"
+#			include "Common/PhysicalSky/Common.hlsli"
 #		endif
 
 #		if defined(EXTENDED_HORIZON) && (defined(PHYSICAL_SKY) || defined(EXP_HEIGHT_FOG))

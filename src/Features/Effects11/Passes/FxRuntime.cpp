@@ -17,6 +17,7 @@
 #include "EnginePorts/ImageSpace/ImageSpace.h"
 #include "EnginePorts/Targets/DisplayFill.h"
 #include "EnginePorts/Targets/EngineTargetSet.h"
+#include "EnginePorts/Textures/NullTextures.h"
 #include "EnginePorts/TonemapAnchor.h"
 #include "Features/Effects11.h"
 #include "Features/Effects11/EffectManager.h"
@@ -340,8 +341,8 @@ namespace
 		std::shared_ptr<FxServices::Values> compiled;  // the effect's values as loaded; a reload makes new ones
 		std::int32_t screenSize = -1;
 		std::uint32_t screenSizeBytes = 0;
-		std::vector<org::OwnedDescriptorBinding> samplers;                    // per resource slot, empty for textures
-		std::vector<std::shared_ptr<const GraphResources::Texture2D>> files;  // per resource slot, its ResourceName texture or null
+		std::vector<org::OwnedDescriptorBinding> samplers;                   // per resource slot, empty for textures
+		std::vector<std::shared_ptr<const GraphResources::Resource>> files;  // per resource slot, its ResourceName texture or null
 	};
 
 	// The UAV, then the latch.
@@ -481,7 +482,7 @@ namespace
 		// The Transient rows the steps use, by kTextures row: this plan's own, aliased in its builds' pool.
 		std::vector<std::pair<std::uint32_t, std::shared_ptr<GraphResources::Texture2D>>> transients;
 		// The ResourceName textures the steps read, kept past a reload that drops their effect.
-		std::vector<std::shared_ptr<const GraphResources::Texture2D>> files;
+		std::vector<std::shared_ptr<const GraphResources::Resource>> files;
 		// ImageSpace's adapted pair when the plan publishes the adaptation into it. Declared, so alive for the session.
 		std::array<const GraphResources::Resource*, 2> adapted{};
 		std::uint32_t fxPasses = 0;
@@ -623,6 +624,54 @@ namespace
 		desc.minLod = (std::max)(desc.minLod, 0.0f);
 		desc.maxLod = (std::max)(desc.maxLod, desc.minLod);
 		return desc;
+	}
+
+	/** @brief The nearest description every backend can make: no min/max reduction, and a border from the three built-in colours. */
+	rhi::SamplerDesc PortableSampler(rhi::SamplerDesc a_desc)
+	{
+		if (a_desc.reduction == rhi::ReductionMode::Min || a_desc.reduction == rhi::ReductionMode::Max)
+			a_desc.reduction = rhi::ReductionMode::Standard;
+		if (a_desc.borderPreset != rhi::BorderPreset::Custom)
+			return a_desc;
+		struct Preset
+		{
+			rhi::BorderPreset preset;
+			float color[4];
+		};
+		constexpr Preset presets[] = {
+			{ rhi::BorderPreset::TransparentBlack, { 0.0f, 0.0f, 0.0f, 0.0f } },
+			{ rhi::BorderPreset::OpaqueBlack, { 0.0f, 0.0f, 0.0f, 1.0f } },
+			{ rhi::BorderPreset::OpaqueWhite, { 1.0f, 1.0f, 1.0f, 1.0f } },
+		};
+		const auto distance = [&](const Preset& a_preset) {
+			float sum = 0.0f;
+			for (int i = 0; i < 4; ++i)
+				sum += (a_desc.borderColor[i] - a_preset.color[i]) * (a_desc.borderColor[i] - a_preset.color[i]);
+			return sum;
+		};
+		const Preset* nearest = &presets[0];
+		for (const auto& preset : presets)
+			if (distance(preset) < distance(*nearest))
+				nearest = &preset;
+		a_desc.borderPreset = nearest->preset;
+		std::copy(std::begin(nearest->color), std::end(nearest->color), a_desc.borderColor);
+		return a_desc;
+	}
+
+	/** @brief Render thread. An effect file's sampler, or the nearest one the backend can make: Vulkan has no min/max filter or free border colour here. */
+	org::OwnedDescriptorBinding EffectSampler(const rhi::SamplerDesc& a_desc, const std::string& a_effect, const std::string& a_name)
+	{
+		std::string why;
+		auto binding = ShaderBindings::TryCreateSampler(a_desc, why);
+		if (binding)
+			return binding;
+		binding = ShaderBindings::TryCreateSampler(PortableSampler(a_desc), why);
+		if (binding)
+			logger::warn("[ORG] Effects11: {}: sampler '{}' has a min/max filter or border colour that this graphics API can't make, the nearest one is used",
+				a_effect, a_name);
+		else
+			logger::error("[ORG] Effects11: {}: sampler '{}': {}", a_effect, a_name, why);
+		return binding;
 	}
 
 	rhi::BlendFactor BlendFactorOf(FxServices::BlendFactor a_factor)
@@ -925,6 +974,7 @@ namespace
 			Depth,    // the main depth, at the display size
 			Adapted,  // CS's adapted luminance pair, index is the parity
 			File,     // a ResourceName texture of effect, index is the resource slot
+			Null,     // the null texture of a .fx slot that is not 2D, index is its kind (NullViewKind)
 		};
 		Kind kind = Kind::None;
 		Fx effect = Fx::Count;
@@ -933,6 +983,16 @@ namespace
 		explicit operator bool() const { return kind != Kind::None; }
 		bool operator==(const PlanImage&) const = default;
 	};
+
+	/** @brief The null texture for a .fx slot declared as a_type. None for a type that reads the black 2D texture. */
+	std::optional<org::runtime::NullViewKind> NullKindOf(std::string_view a_type)
+	{
+		using Kind = org::runtime::NullViewKind;
+		constexpr std::array<std::pair<std::string_view, Kind>, 4> kKinds{ { { "Texture3D", Kind::Texture3D }, { "TextureCube", Kind::TextureCube },
+			{ "TextureCubeArray", Kind::TextureCubeArray }, { "Texture2DArray", Kind::Texture2DArray } } };
+		const auto it = std::ranges::find(kKinds, a_type, &std::pair<std::string_view, Kind>::first);
+		return it != kKinds.end() ? std::optional(it->second) : std::nullopt;
+	}
 
 	constexpr std::uint32_t kDisplaySize = 0;  // as TextureSpec::size
 
@@ -1374,8 +1434,10 @@ namespace
 			if (!image && slot.name == "TextureAperture")
 				image = aperture;
 			// A pass cannot read its own target. Presets rely on D3D11's answer, zero.
-			if (!image || image == a_target)
-				image = Black();
+			if (!image || image == a_target) {
+				const auto null = slot.variable >= 0 ? NullKindOf(source.desc->variables[slot.variable].type.name) : std::nullopt;
+				image = null ? PlanImage{ PlanImage::Kind::Null, Fx::Count, static_cast<std::uint32_t>(*null) } : Black();
+			}
 			return image;
 		}
 
@@ -1704,6 +1766,7 @@ struct FxRuntime::Impl
 	RF::DeclaredProgram<FxPlan> programs;
 	std::shared_ptr<ProgramStore> store = std::make_shared<ProgramStore>();
 	std::uint64_t generation = 0;  // Invalidate's count
+	DCLF::NullTextures nulls{ "Effects11" };
 	// The plan this frame's schedule holds. Every registration's commit runs it, since the client taps by id.
 	std::shared_ptr<Frame> heldFrame;
 	// Why a frame drew no chain, each reason logged once. The game's own tonemap draws then.
@@ -1720,18 +1783,23 @@ struct FxRuntime::Impl
 		return frames;
 	}();
 
-	/** @brief A ResourceName picture as a graph texture. Null when it is not 2D or has no format the graph can use. */
-	static std::shared_ptr<const GraphResources::Texture2D> FileTexture(const DirectX::ScratchImage& a_image, std::string a_name)
+	/** @brief A ResourceName picture or volume as a graph texture. Null when it is 1D or has no format the graph can use. */
+	static std::shared_ptr<const GraphResources::Resource> FileTexture(const DirectX::ScratchImage& a_image, std::string a_name)
 	{
+		const auto make = [&](const DirectX::ScratchImage& a_source) -> std::shared_ptr<const GraphResources::Resource> {
+			if (a_source.GetMetadata().dimension == DirectX::TEX_DIMENSION_TEXTURE3D)
+				return RenderGraph::MakeVolumeTexture(a_source, std::move(a_name));
+			return RenderGraph::MakeImageTexture(a_source, std::move(a_name));
+		};
 		const auto& metadata = a_image.GetMetadata();
 		if (rhi::helpers::ToRHI(metadata.format) != rhi::Format::Unknown)
-			return RenderGraph::MakeImageTexture(a_image, std::move(a_name));
+			return make(a_image);
 		// Packed formats such as B5G6R5 and R9G9B9E5. Half floats are precise enough for them.
 		DirectX::ScratchImage converted;
 		if (FAILED(DirectX::Convert(a_image.GetImages(), a_image.GetImageCount(), metadata, DXGI_FORMAT_R16G16B16A16_FLOAT, DirectX::TEX_FILTER_DEFAULT,
 				DirectX::TEX_THRESHOLD_DEFAULT, converted)))
 			return nullptr;
-		return RenderGraph::MakeImageTexture(converted, std::move(a_name));
+		return make(converted);
 	}
 
 	/** @brief Render thread. A loaded effect's source and bindings. With a reason, logged, and no source when the graph cannot run it. */
@@ -1771,12 +1839,12 @@ struct FxRuntime::Impl
 		e.samplers.resize(slots.size());
 		e.files.resize(slots.size());
 		source->files.resize(slots.size());
-		std::unordered_map<std::string, std::shared_ptr<const GraphResources::Texture2D>> textures;  // by file, which slots can share
+		std::unordered_map<std::string, std::shared_ptr<const GraphResources::Resource>> textures;  // by file, which slots can share
 		for (std::size_t i = 0; i < slots.size(); ++i) {
 			const auto& slot = slots[i];
 			if (slot.kind == FxServices::ResourceSlot::Kind::Sampler) {
 				const FxServices::SamplerDesc parsed = slot.state >= 0 ? desc.states[slot.state].sampler : FxServices::SamplerDesc{};
-				e.samplers[i] = ShaderBindings::CreateSampler(SamplerOf(parsed));
+				e.samplers[i] = EffectSampler(SamplerOf(parsed), e.name, slot.name);
 				if (!e.samplers[i])
 					return fail(fmt::format("sampler '{}' could not be created", slot.name));
 				continue;
@@ -1793,9 +1861,11 @@ struct FxRuntime::Impl
 					continue;  // the file could not be read, so black
 				texture->second = FileTexture(*image->second, fmt::format("Effects11::{} {}", e.name, file));
 				if (!texture->second)
-					return fail(fmt::format("texture file '{}' is not a 2D texture the graph can make", file));
+					logger::error("[EFFECTS11] {}: texture file '{}' is 1D or has a format the graph cannot make, so it reads as black", e.name, file);
 			}
-			if (!texture->second)
+			// A view of another dimension than the shader's reads anything on Vulkan. D3D11 read zero.
+			const bool volume = dynamic_cast<const GraphResources::Texture3D*>(texture->second.get()) != nullptr;
+			if (!texture->second || volume != (desc.variables[slot.variable].type.name == "Texture3D"))
 				continue;
 			e.files[i] = texture->second;
 			source->files[i] = true;
@@ -1876,6 +1946,7 @@ struct FxRuntime::Impl
 				a_frame.files.push_back(e.files[a_image.index]);
 				return AP::TextureOf(*a_frame.files.back());
 			}
+		case PlanImage::Kind::Null:  // a descriptor, not a texture (Assemble)
 		case PlanImage::Kind::None:
 			break;
 		}
@@ -1935,7 +2006,11 @@ struct FxRuntime::Impl
 				draw->push = fx->push;
 				for (auto& word : draw->push) {
 					if (word.kind == PushWord::Kind::Input) {
-						word.value = draw->Input(texture(fx->inputs[word.value]));
+						const auto& image = fx->inputs[word.value];
+						if (image.kind == PlanImage::Kind::Null)
+							word = { PushWord::Kind::Literal, nulls(static_cast<org::runtime::NullViewKind>(image.index)) };
+						else
+							word.value = draw->Input(texture(image));
 					} else if (word.kind == PushWord::Kind::Sampler) {
 						const auto& planned = fx->samplers[word.value];
 						const auto& sampler = planned.effect == Fx::Count ? linearSampler : a_key.observed.loaded[static_cast<std::size_t>(planned.effect)]->samplers[planned.slot];

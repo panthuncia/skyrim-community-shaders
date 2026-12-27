@@ -85,6 +85,9 @@ public:
 	virtual void PostPostLoad() override;
 	/** @brief Looks up the default PBR land texture set by editor ID after data files are loaded. */
 	virtual void DataLoaded() override;
+	/** @brief Gives the default land texture its own texture set back: the game keeps that texture when it frees its forms. */
+	virtual void FormsUnloading() override;
+	virtual void FormsReloaded() override;
 
 	/**
 	 * @brief Serializes current PBR settings to JSON.
@@ -138,7 +141,7 @@ public:
 	struct GrassPBRConstants
 	{
 		uint32_t flags;
-		float params1[3];
+		float params1[3];  // roughness scale, specular level, emissive scale: 1 here, Linear Lighting's is the frame's
 		float params2[4];
 		float params3[4];
 		float params4[4];
@@ -207,13 +210,14 @@ public:
 	/**
 	 * @brief Replaces the default land texture set with a PBR variant if one named "DefaultPBRLand" exists.
 	 *
-	 * Only performs the replacement once; subsequent calls are no-ops.
+	 * Only performs the replacement once per load of the game's data; subsequent calls are no-ops.
 	 */
 	void SetupDefaultPBRLandTextureSet();
 
 	std::unordered_map<std::string, PBRTextureSetData> pbrTextureSets;
 	RE::BGSTextureSet* defaultPbrLandTextureSet = nullptr;
 	bool defaultLandTextureSetReplaced = false;
+	RE::BGSTextureSet* vanillaLandTextureSet = nullptr;  // what the default land texture had before; the game's own, never freed
 	std::string selectedPbrTextureSetName;
 	PBRTextureSetData* selectedPbrTextureSet = nullptr;
 

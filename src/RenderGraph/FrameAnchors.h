@@ -409,6 +409,10 @@ namespace FrameAnchors
 	*  A rows callback then sets every row a frame may pick, plus requested and always-present rows. */
 	bool DescribingKey();
 
+	/** @brief Inside a rows callback, the frame parity to describe: that of the frame slot the rows are for, which may not be the current
+	*  frame's. A build key takes both parities. Render owner. */
+	std::uint32_t DescribedParity();
+
 	/** @brief Inside a rows callback, whether the build the frame is described against has a_row present. Empty when unknown. Render owner. */
 	std::optional<bool> DescribedBuildHasRow(std::uint32_t a_row);
 

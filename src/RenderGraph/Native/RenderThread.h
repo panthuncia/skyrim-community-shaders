@@ -4,6 +4,7 @@
 
 #include <chrono>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <string>
 
@@ -98,6 +99,8 @@ namespace RenderGraph::Engine::Native::RenderThread
 		LoadingScreen,  // the loading screen's serving loop
 		MovieTick,      // a Bink tick
 		Interface,      // a routed update whose interface the producer draws
+		Closing,        // the game closes (StopForClose)
+		FormReload,     // the game frees its forms (Util::FormReload)
 		Count
 	};
 
@@ -106,6 +109,17 @@ namespace RenderGraph::Engine::Native::RenderThread
 	* Returns at once on the render thread, before it exists, or while parked. a_reason names the producer for the counts.
 	*/
 	void Park(ParkReason a_reason);
+
+	/**
+	* @brief Main thread, as the game closes: runs a_work while the render thread stands. It finishes its frame first. That ends, since
+	* a frame waits only for the GPU and a lost device ends that wait. A thread that waits for the player in a dialog
+	* counts as standing, and does not leave the dialog before a_work returns. The next routed publish wakes a parked thread.
+	*/
+	void StopForClose(const std::function<void()>& a_work);
+
+	/** @brief Around a dialog that waits for the player (Util::DialogOwner). For StopForClose. No-ops off the render thread. */
+	void EnterDialog();
+	void LeaveDialog();
 
 	/** @brief Whether the render thread exists and is not parked: the game thread's update-rate cap applies. Any thread. */
 	bool Running();

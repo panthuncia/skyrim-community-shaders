@@ -13,6 +13,7 @@
 #include "RenderGraph/RasterProgram.h"
 #include "RenderGraph/RenderGraphRuntime.h"
 #include "ShaderCache.h"
+#include "Utils/FileRename.h"
 #include "Utils/Logging.h"
 #include "Utils/SharedShaderStore.h"
 
@@ -270,8 +271,14 @@ namespace SceneRenderer::Family
 						return;
 					}
 					out << text;
+					out.close();
+					// A full disk cuts the text short. The file from before is worth more than the cut one.
+					if (!out) {
+						logger::warn("[DCLF] engine draw programs: the manifest could not be written whole ({})", Util::WStringToString(temporary.wstring()));
+						return;
+					}
 				}
-				std::filesystem::rename(temporary, path, ec);
+				Util::RenameSerialized(temporary, path, ec);
 				if (ec)
 					logger::warn("[DCLF] engine draw programs: the manifest could not be replaced: {}", ec.message());
 			}

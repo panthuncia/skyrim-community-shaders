@@ -150,7 +150,7 @@ namespace SceneRenderer::Draws
 		auto& resolvedFor = a_state.shadowResolvedScratch;
 		resolvedFor.clear();
 		resolvedFor.push_back(a_lookups.instance);
-		resolvedFor.push_back(a_catalog->shadowFormat);
+		resolvedFor.push_back((std::uint64_t(a_catalog->occlusionFormat) << 32) | a_catalog->shadowFormat);
 		for (std::uint32_t m = 0; m < kShadowModeCount; ++m) {
 			if (!a_inputs.modes[m])
 				continue;
@@ -175,10 +175,10 @@ namespace SceneRenderer::Draws
 		for (std::uint32_t m = 0; m < kShadowModeCount; ++m) {
 			if (!a_inputs.modes[m])
 				continue;
-			// The shadow set is built for one format. A mode whose views draw into another format has no pipeline in it.
+			// The set's pipelines have the declared format of their mode's map. A map in another format has no pipeline in it.
 			const auto& keys = IsOcclusionMode(m) ? a_tables.occlusionKeysUsed[OcclusionOfMode(m)] : a_tables.shadowKeysUsed;
 			const DXGI_FORMAT format = IsOcclusionMode(m) ? a_inputs.occlusionFormats[OcclusionOfMode(m)] : a_inputs.dsvFormat;
-			const bool inSet = format != DXGI_FORMAT_UNKNOWN && format == a_catalog->shadowFormat;
+			const bool inSet = format != DXGI_FORMAT_UNKNOWN && format == (IsOcclusionMode(m) ? a_catalog->occlusionFormat : a_catalog->shadowFormat);
 			for (const auto& key : keys) {
 				const std::uint32_t technique = ViewPipelineTechnique(key.technique, m);
 				const ShadowPipelineKey slotKey{ key.technique, key.rasterFlags, key.vertexLayout };

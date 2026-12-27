@@ -917,8 +917,7 @@ namespace RenderGraph::Engine::Skeleton
 			case ColourTarget::kWATER_2:
 			case ColourTarget::kRAW_WATER:
 				return Host::ImageSpace;
-			// The underwater depth of field (ImageSpaceEffectDepthOfField::Render, inside the post chain) clears the mask once its
-			// masked composites read it, so the pre-depth stage's mask draws begin the next frame on an empty mask.
+			// The post chain clears the mask after its last reader, so the pre-depth stage's mask draws begin the next frame on an empty mask.
 			case ColourTarget::kUNDERWATER_MASK:
 				return Host::PostChain;
 			// The post chain clears it when TAA is turned on.

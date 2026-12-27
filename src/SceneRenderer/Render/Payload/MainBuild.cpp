@@ -759,7 +759,10 @@ namespace SceneRenderer::Draws
 			if (sampler == kShadowMaskSlot)
 				continue;
 			std::uint32_t address = 0, filter = 0;
-			if ((material.textureWritten >> sampler) & 1) {
+			if (sampler == kTerrainVTSamplerSlot && technique.filterModes[sampler] != kUnwrittenFilterMode) {
+				// Only Lighting techniques write this mode. A material may have a texture at the slot, but reads it with another sampler.
+				filter = technique.filterModes[sampler];
+			} else if ((material.textureWritten >> sampler) & 1) {
 				address = material.addressModes[sampler];
 				filter = material.filterModes[sampler] != kUnwrittenFilterMode ? material.filterModes[sampler] : technique.filterModes[sampler];
 			} else if (ProjectedSlot(projected, noiseSlot, sampler) >= 0) {

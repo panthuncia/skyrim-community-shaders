@@ -12,6 +12,7 @@
 #include "Utils/Notifications.h"
 #include "Utils/Switches.h"
 #include "Utils/UI.h"
+#include "Utils/Wine.h"
 
 #include <array>
 #include <cstdlib>
@@ -42,6 +43,8 @@ namespace
 	Boot g_boot;
 	// Why the chosen DirectX 12 runs on Vulkan this session, or empty.
 	std::string g_d3d12Fallback;
+	// The chosen DirectX 12 runs on Vulkan because the host is Linux.
+	bool g_d3d12OnLinux = false;
 	// DirectX 12 runs on the Agility SDK CS ships, not the system's runtime.
 	bool g_d3d12Agility = false;
 	// The removed mode the settings file or the ini names, until its notice is shown. Empty for none.
@@ -250,18 +253,22 @@ namespace
 namespace
 {
 	/**
-	 * @brief A DirectX 12 choice runs on Vulkan when neither the system's D3D12 runtime nor the Agility SDK CS ships can make
+	 * @brief A DirectX 12 choice runs on Vulkan on Linux (Util::Wine::OnLinux), and when neither the system's D3D12 runtime nor the Agility SDK CS ships can make
 	 * the device it needs (RenderGraph::Engine::ResolveD3D12Runtime). Vulkan draws the same frames, so the game starts instead of
 	 * failing. CS_ORG_D3D12_SDK forces a runtime for tests, so with it set the device creation reports the failure instead.
 	 * @return True when the mode changed to Vulkan.
 	 */
 	bool FallBackFromD3D12(GraphicsAPI::Mode& a_mode, Source a_source)
 	{
-		if (a_mode != GraphicsAPI::Mode::NativeD3D12 || Switches::IsSet("CS_ORG_D3D12_SDK"))
+		if (a_mode != GraphicsAPI::Mode::NativeD3D12)
 			return false;
 		std::string reason;
-		if (RenderGraph::Engine::ResolveD3D12Runtime(reason, g_d3d12Agility))
+		if (Util::Wine::OnLinux()) {
+			g_d3d12OnLinux = true;
+			reason = "it is not available on Linux";
+		} else if (Switches::IsSet("CS_ORG_D3D12_SDK") || RenderGraph::Engine::ResolveD3D12Runtime(reason, g_d3d12Agility)) {
 			return false;
+		}
 		logger::warn("[Graphics API] DirectX 12 (set by {}) cannot run here: {}. Running on Native Vulkan", SourceName(a_source), reason);
 		g_d3d12Fallback = std::move(reason);
 		a_mode = GraphicsAPI::Mode::NativeVulkan;
@@ -369,7 +376,12 @@ void GraphicsAPI::DrawSettings()
 		ImGui::Text("%s %s", T(TKEY("running_on"), "Running on:"), ModeLabel(boot));
 
 	const bool overridden = source == Source::Environment || source == Source::Ini;
-	if (!g_d3d12Fallback.empty()) {
+	if (g_d3d12OnLinux) {
+		ImGui::PushTextWrapPos(0.0f);
+		ImGui::TextColored(theme.StatusPalette.Warning, "%s",
+			T(TKEY("d3d12_linux_fallback"), "DirectX 12 was chosen, but it is not available on Linux, so the game runs on Vulkan."));
+		ImGui::PopTextWrapPos();
+	} else if (!g_d3d12Fallback.empty()) {
 		ImGui::PushTextWrapPos(0.0f);
 		ImGui::TextColored(theme.StatusPalette.Warning, "%s",
 			I18n::GetSingleton()->Format(TKEY("d3d12_fallback"), { { "reason", g_d3d12Fallback } },
@@ -388,14 +400,17 @@ void GraphicsAPI::DrawSettings()
 	ImGui::TextUnformatted(T(TKEY("next_start"), "At the next start:"));
 	for (const auto mode : { Mode::NativeVulkan, Mode::NativeD3D12 }) {
 		const auto i = static_cast<size_t>(mode);
-		Util::DisableGuard disable(!Available(mode));
+		const bool notOnLinux = mode == Mode::NativeD3D12 && Util::Wine::OnLinux();
+		Util::DisableGuard disable(!Available(mode) || notOnLinux);
 		if (ImGui::RadioButton(ModeLabel(mode), selected == mode) && selected != mode) {
 			selected = mode;
 			SaveChoice(selected, multithreaded, removedModeNoticeShown);
 		}
 		if (auto _tt = Util::HoverTooltipWrapper()) {
 			ImGui::TextUnformatted(tooltips[i]);
-			if (!Available(mode))
+			if (notOnLinux)
+				ImGui::TextUnformatted(T(TKEY("not_on_linux"), "Not available on Linux: DirectX 12 would be translated to Vulkan there. Use Vulkan."));
+			else if (!Available(mode))
 				ImGui::TextUnformatted(T(TKEY("not_built"), "This build does not include this mode."));
 		}
 	}

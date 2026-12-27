@@ -30,9 +30,14 @@ endfunction()
 # The scheduler's tests are OMS's (extern/ORGModuleServices/tests/Async/TbbSchedulerTests.cpp) and SSETaskSchedulingFramework's.
 # What a water draw comes to in each frame, against GetRenderPasses.
 dclf_test(DclfWaterPassesTests WaterPassesTests.cpp)
+# What the log says about a call that is refused in every frame.
+dclf_test(RefusalLogTests RefusalLogTests.cpp)
+# The claimed water a wading mask gets stamps from.
+dclf_test(DclfWadingStampsTests WadingStampsTests.cpp)
 dclf_test(DclfPortalProgramModelTests PortalProgramModelTests.cpp)
 dclf_test(DclfPortalBytecodeTests PortalBytecodeTests.cpp)
 dclf_test(DclfStreamingPolicyTests StreamingPolicyTests.cpp)
+dclf_test(DclfCppExceptionTests CppExceptionTests.cpp)
 # A skin's one index list, against the engine's rule for each of its partitions.
 dclf_test(DclfSkinIndicesTests SkinIndicesTests.cpp)
 # A graph program's own defines and the common ones, at each of its builds.
@@ -52,11 +57,34 @@ dclf_test(DclfMovedBuffersTests MovedBuffersTests.cpp)
 dclf_test(DclfSharedCountTests SharedCountTests.cpp)
 dclf_test(DclfLoadedCaptureTests LoadedCaptureTests.cpp)
 dclf_test(DclfHiddenSweepTests HiddenSweepTests.cpp)
+dclf_test(DclfMapHideTests MapHideTests.cpp)
+# The geometries compared after another plugin released a mesh.
+dclf_test(DclfMeshHoldersTests MeshHoldersTests.cpp)
+dclf_test(DclfArmedRegionsTests ArmedRegionsTests.cpp)
 dclf_test(LightAttachGateTests LightAttachGateTests.cpp)
+# The kept texture transforms, against a read of every entry.
+dclf_test(DclfTexcoordFollowTests TexcoordFollowTests.cpp)
 dclf_test(DclfPushStackTests PushStackTests.cpp)
+# A plugin that goes on storing into the materials it gave.
+dclf_test(DclfFollowedWritesTests FollowedWritesTests.cpp)
 dclf_test(DclfIndexContentsTests IndexContentsTests.cpp)
+# When a stage's build key asks for a build.
+dclf_test(BuildKeyTests BuildKeyTests.cpp)
 dclf_test(DclfChangeOrderTests ChangeOrderTests.cpp)
+# The distance fade of decals.
+dclf_test(DclfLodFadeTests LodFadeTests.cpp)
+dclf_test(DclfLodEndsTests LodEndsTests.cpp)
+# The lights a full point light table keeps.
+dclf_test(DclfNearestLightsTests NearestLightsTests.cpp)
 dclf_test(CameraAnglesTests CameraAnglesTests.cpp)
+# What late look turns the drawn camera by.
+dclf_test(LookMathTests LookMathTests.cpp)
+dclf_test(DueMenuTests DueMenuTests.cpp)
+dclf_test(HistoryResetTests HistoryResetTests.cpp)
+dclf_test(SlotParityTests SlotParityTests.cpp)
+dclf_test(UpscalerMemoryTests UpscalerMemoryTests.cpp)
+# When the readers of the cloud occlusion may use it.
+dclf_test(CloudCaptureWindowTests CloudCaptureWindowTests.cpp)
 if(WIN32)
     # The scene mirror's source itself, over stand-ins for the engine's names.
     dclf_test(DclfSceneMirrorTests SceneMirrorTests.cpp)

@@ -3,7 +3,9 @@
 // - PaneVS/PanePS: one pane, its vertices pulled from the geometry's buffers, its transform from the frame's placements.
 //   With WINDOW_ENTRY_ERASE it writes no entry instead, where a pane covers detected openings (OpeningsOrg.hlsl).
 // - InitializeDepthPS: the cascade's depth before its casters, from the finished entry map: the far plane where a window is open,
-//   the near plane elsewhere, so only light through an opening reaches a receiver.
+//   the near plane elsewhere, so only light through an opening reaches a receiver. A detected opening starts just short of the far plane.
+// - CloseClearPS: after the casters, closes the detected openings behind which the cascade has no caster. No receiver of the room is
+//   there, and the light would go past its shell.
 #include "Common/OrgResources.hlsli"
 
 struct WindowPane
@@ -29,8 +31,17 @@ struct WindowEntryInit
 	uint3 Padding;
 };
 
+struct WindowEntryClose
+{
+	uint ShadowMaps;  // the cascades' heap index, an array
+	uint Slice;       // the cascade's
+	uint2 Padding;
+};
+
 #if defined(WINDOW_ENTRY_INIT)
 #	define WINDOW_ENTRIES_ORG_RESOURCES(X) X(PUSH, WindowEntryInit, Init, 0)
+#elif defined(WINDOW_ENTRY_CLOSE)
+#	define WINDOW_ENTRIES_ORG_RESOURCES(X) X(PUSH, WindowEntryClose, Close, 0)
 #else
 #	define WINDOW_ENTRIES_ORG_RESOURCES(X) X(PUSH, WindowPane, Pane, 0)
 #endif
@@ -40,12 +51,37 @@ WINDOW_ENTRIES_ORG_RESOURCES(ORG_RESOURCE)
 #define INTERIOR_SUN_WINDOWS
 #include "Common/WindowShadow.hlsli"
 
+// A cascade's depth before its casters, where only a detected opening lets the sun in: just short of the far plane, which stays the
+// panes' own. Both formats of the sun map hold it, 16-bit and 32-bit. A depth from ClearOpeningNear to it counts as no caster.
+static const float ClearOpeningDepth = 65534.0 / 65535.0;
+static const float ClearOpeningNear = 65533.5 / 65535.0;
+
 #if defined(WINDOW_ENTRY_INIT)
 
 float InitializeDepthPS(float4 a_position : SV_Position) : SV_Depth
 {
 	Texture2D<float> entries = ResourceDescriptorHeap[Init.Entries];
-	return WindowShadow::Open(entries.Load(int3(int2(a_position.xy) >> 1, 0))) ? 1.0 : 0.0;
+	const float entry = entries.Load(int3(int2(a_position.xy) >> 1, 0));
+	if (WindowShadow::IsOpening(entry))
+		return ClearOpeningDepth;
+	return WindowShadow::Open(entry) ? 1.0 : 0.0;
+}
+
+#elif defined(WINDOW_ENTRY_CLOSE)
+
+float CloseClearPS(float4 a_position : SV_Position) : SV_Target0
+{
+	Texture2DArray<float> shadowMaps = ResourceDescriptorHeap[Close.ShadowMaps];
+	const int2 first = int2(a_position.xy) * 2;
+	bool clear = true;
+	for (int y = 0; y < 2; ++y)
+		for (int x = 0; x < 2; ++x) {
+			const float depth = shadowMaps.Load(int4(first + int2(x, y), Close.Slice, 0));
+			clear = clear && depth >= ClearOpeningNear && depth < 1.0;
+		}
+	if (!clear)
+		discard;
+	return 0;
 }
 
 #else

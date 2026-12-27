@@ -7,8 +7,9 @@
 //   byte 32      the view, as floats: the camera's position, its forward direction, the length of the view-projection's first row
 //                (the zoom), 0
 //   byte 64      per mip m (512 bytes each): one bit per wrapped page (p & 63), bit = y * 64 + x
-// byte 6208 per mip m: the absolute window origin int2 the bits assume, floor(camera / side_m) - 32. Each request also sets
-// the same page at mip + 2 (clamped), so a coarse fallback streams in first, and the coarser page TerrainVT::Sample shows
+// byte 6208 per mip m: the absolute window origin int2 the bits assume, floor(camera / side_m) - 32. A page outside its mip's
+// window is asked for at the finest mip whose window holds it. Each request also sets the page two mips up (clamped), so a
+// coarse fallback streams in first, and the coarser page TerrainVT::Sample shows
 // until those are baked (TerrainVTPageTable), so the LRU never evicts a page on screen. TerrainVTPasses clears the requests
 // with ClearRequests first.
 
@@ -65,14 +66,31 @@ float3 ReconstructWorld(uint2 pixel, uint2 size, float depth)
 	return position.xyz / position.w;
 }
 
-void Request(float2 worldXY, uint mip)
+// The page of mip `mip` over `worldXY`, and whether it is in the 64-page window around the camera (REQUEST_ORIGINS).
+bool PageInWindow(float2 worldXY, uint mip, out int2 page)
 {
 	const float pageUnits = EM_VT_PAGE_TEXELS * EM_VT_TEXEL0 * (float)(1u << mip);
-	const int2 page = (int2)floor(worldXY / pageUnits);
-	// The CPU decodes the wrapped bit against this mip's 64-page window (REQUEST_ORIGINS): a page outside it would
-	// decode as the page 64 over, on the other side of the camera.
+	page = (int2)floor(worldXY / pageUnits);
 	const int2 origin = (int2)floor(FrameBuffer::CameraPosAdjust.xy / pageUnits) - 32;
-	if (any(page < origin) || any(page >= origin + 64))
+	return all(page >= origin) && all(page < origin + 64);
+}
+
+// The finest mip from `mip` up whose window holds the page: the finest one that can ever be baked there. A temporal upscaler's
+// mip bias at a high display resolution asks for pages past their mip's window from mid distance on.
+uint FinestInWindow(float2 worldXY, uint mip)
+{
+	int2 page;
+	while (mip < EM_VT_MIPS - 1 && !PageInWindow(worldXY, mip, page))
+		mip++;
+	return mip;
+}
+
+void Request(float2 worldXY, uint mip)
+{
+	// The CPU decodes the wrapped bit against the mip's window: a page outside it would decode as the page 64 over, on the
+	// other side of the camera.
+	int2 page;
+	if (!PageInWindow(worldXY, mip, page))
 		return;
 	const uint bit = (uint)(page.y & 63) * 64 + (uint)(page.x & 63);
 	OrWord(REQUEST_BITMAPS + mip * 512 + (bit >> 5) * 4, 1u << (bit & 31));
@@ -137,22 +155,24 @@ void Request(float2 worldXY, uint mip)
 
 	// The page or pair TerrainVT::Sample blends, and a coarse fallback.
 	const float level = TerrainVT::MipLevel(dx, dy);
-	const uint mip = (uint)level;
 	const float w = TerrainVT::CoarserWeight(level);
+	const uint finer = FinestInWindow(worldXY, (uint)level);
+	const uint coarser = FinestInWindow(worldXY, min((uint)level + 1, EM_VT_MIPS - 1));
+	const uint fallback = min(finer + 2, EM_VT_MIPS - 1);
 	if (w < 1.0)
-		Request(worldXY, mip);
+		Request(worldXY, finer);
 	if (w > 0.0)
-		Request(worldXY, min(mip + 1, EM_VT_MIPS - 1));
-	Request(worldXY, min(mip + 2, EM_VT_MIPS - 1));
+		Request(worldXY, coarser);
+	Request(worldXY, fallback);
 	uint2 tile;
 	uint shown;
-	const uint wanted = w < 1.0 ? mip : min(mip + 1, EM_VT_MIPS - 1);
+	const uint wanted = w < 1.0 ? finer : coarser;
 	CountBlock(REQUEST_BLOCKS);
 	if (!TerrainVT::Lookup(worldXY, wanted, tile, shown))
 		CountBlock(REQUEST_BLOCKS + 4);
 	else if (shown > wanted) {
 		CountBlock(REQUEST_BLOCKS + 8);
-		if (shown > mip + 2)
+		if (shown > fallback)
 			Request(worldXY, shown);
 	}
 }

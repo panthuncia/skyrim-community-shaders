@@ -136,6 +136,9 @@ namespace RenderGraph::Engine::Native
 	/** @brief The Vulkan or D3D12 resource behind a buffer, texture or view the native device made. */
 	bool DescribeResource(const IUnknown* a_object, NativeResourceInfo& a_info);
 
+	/** @brief Whether the first contents of a native texture or buffer are in, so any queue may read it. Never waits. Any thread. */
+	bool ContentsReady(const IUnknown* a_object);
+
 	/** @brief For a report: why DescribeResource refused a_object, as it looks now. Any thread. */
 	std::string WhyNotDescribed(const IUnknown* a_object);
 
@@ -258,6 +261,8 @@ namespace RenderGraph::Engine::Native
 		 * (the revision lane). The image is still Undefined, so its graph resource must say so and give its first contents.
 		 */
 		DeferInitialize = 1,
+		/** @brief As None, without the wait: the caller hands the image to a graph only once ContentsReady says so. */
+		ReadyLater = 2,
 	};
 
 	/**

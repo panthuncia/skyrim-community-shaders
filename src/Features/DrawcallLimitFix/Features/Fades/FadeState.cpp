@@ -8,6 +8,7 @@
 #include "RenderGraph/Native/Native.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/Render/FrameDriver.h"
+#include "SceneRenderer/Scene/FrameView/FrameView.h"
 #include "SceneRenderer/Shading/FrameGlobals.h"
 #include "Snapshot/Publication.h"
 
@@ -431,6 +432,7 @@ namespace DCLF::FadeState
 		const auto treeHeight = TreeHeightTest();
 		frame.treeHeightBase = treeHeight[0];
 		frame.treeHeightLimit = treeHeight[1];
+		frame.mapHides = Scene::FrameView::Get().MapHidesWorld() ? 1u : 0u;
 		return frame;
 	}
 

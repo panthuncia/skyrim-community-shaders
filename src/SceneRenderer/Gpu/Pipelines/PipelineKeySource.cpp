@@ -5,6 +5,7 @@
 #include "RenderGraph/Async/Lanes.h"
 #include "RenderGraph/Backend.h"
 #include "RenderGraph/RenderGraphRuntime.h"
+#include "Utils/FileRename.h"
 #include "Utils/SharedShaderStore.h"
 
 #include <Windows.h>
@@ -271,7 +272,7 @@ namespace SceneRenderer
 				return;
 			}
 		}
-		std::filesystem::rename(temporary, path, ec);
+		Util::RenameSerialized(temporary, path, ec);
 		if (ec)
 			logger::warn("[DCLF] {}: {} could not be replaced: {}", label, path.string(), ec.message());
 	}

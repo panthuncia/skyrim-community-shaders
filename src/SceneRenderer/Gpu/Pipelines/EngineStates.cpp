@@ -5,6 +5,7 @@
 #include "Snapshot/EngineReads.h"
 
 #include "Deferred.h"
+#include "EnginePorts/Pipeline/Descriptions.h"
 
 namespace SceneRenderer
 {
@@ -36,7 +37,10 @@ namespace SceneRenderer
 	ID3D11BlendState* ForwardBlendState(std::uint32_t a_blendMode, std::uint32_t a_alphaToCoverage, std::uint32_t a_writeMode, std::uint32_t a_extra)
 	{
 		auto* deferred = globals::deferred;
-		return deferred ? BlendStateAt(deferred->forwardBlendStates, a_blendMode, a_alphaToCoverage, a_writeMode, a_extra) : nullptr;
+		// Entry [0][0][1][0] always exists, so it tells whether the table is kept.
+		if (deferred && deferred->forwardBlendStates[0][0][1][0])
+			return BlendStateAt(deferred->forwardBlendStates, a_blendMode, a_alphaToCoverage, a_writeMode, a_extra);
+		return ::RenderGraph::Engine::Pipeline::EngineBlendState(a_blendMode, a_alphaToCoverage, a_writeMode, a_extra);
 	}
 
 	std::uint32_t DecalDepthBiasMode(std::uint32_t a_decalGroup)

@@ -223,9 +223,15 @@ namespace RenderGraph::Engine::Buffers::detail
 		if (!CensusOn())
 			return;
 		logger::info("[ORG] engine buffers census: on (creator and release threads, logged every 600 frames when changed)");
-		stl::detour_thunk<ReleaseHook<Release::TriShape>>(REL::RelocationID(75480, 77267));
+		// ReleaseTriShape has its own detour, which calls CensusTriShapeRelease: with two, the outer one's caller would hide the real one.
 		stl::detour_thunk<ReleaseHook<Release::DynamicData>>(REL::RelocationID(75492, 77280));
 		stl::detour_thunk<ReleaseHook<Release::SharedVertexBuffer>>(REL::RelocationID(75506, 77297));
+	}
+
+	void CensusTriShapeRelease(const void* a_triShape)
+	{
+		if (CensusOn())
+			NoteRelease(Release::TriShape, a_triShape);
 	}
 
 	void CensusCreate(Creator a_creator)

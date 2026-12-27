@@ -772,6 +772,9 @@ namespace RenderGraph::Engine::Tripwire
 		HRESULT STDMETHODCALLTYPE SetFullscreenState(BOOL a_fullscreen, IDXGIOutput* a_target) override;
 		HRESULT STDMETHODCALLTYPE ResizeTarget(const DXGI_MODE_DESC* a_parameters) override;
 		HRESULT STDMETHODCALLTYPE GetContainingOutput(IDXGIOutput** a_out) override;
+		HRESULT STDMETHODCALLTYPE GetParent(REFIID a_riid, void** a_out) override;
+		HRESULT STDMETHODCALLTYPE GetLastPresentCount(UINT* a_out) override;
+		HRESULT STDMETHODCALLTYPE GetFrameStatistics(DXGI_FRAME_STATISTICS* a_out) override;
 
 		const DXGI_SWAP_CHAIN_DESC desc;
 	};

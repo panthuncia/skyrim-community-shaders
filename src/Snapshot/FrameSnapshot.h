@@ -177,7 +177,8 @@ namespace Snapshot
 		std::int64_t timeNs = 0;  // steady_clock (QPC) nanoseconds at the capture
 		CameraView view{};
 		CameraMode mode = CameraMode::Locked;
-		bool hasPivot = false;  // third person: the camera's orbit pivot (GameCameraAccess::OrbitPivot) was captured
+		std::uint32_t shot = 0;  // the killcam's camera shot (a form id), 0 outside one: a new shot is a cut, however near it stands
+		bool hasPivot = false;   // third person: the camera's orbit pivot (GameCameraAccess::OrbitPivot) was captured
 		RE::NiPoint3 pivot{};
 		// First person: the first-person eye, FirstPersonState::firstPersonCameraObj's world position. The engine draws the first-person
 		// view from it (PlayerCamera::GetFirstPersonNodePosition, Main::DrawWorld's eye). It is a node of the first-person skeleton, so it
@@ -266,7 +267,7 @@ namespace Snapshot
 		FrameKind kind = FrameKind::MainMenu;
 		std::uint64_t loadEpoch = 0;  // loading screens begun this session
 		MenuStates menus{};
-		bool interior = false;                                     // the player's cell is an interior
+		bool interior = false;                                     // the main view shows the player's cell and it is an interior (Util::ShowsInterior)
 		bool worldLoaded = false;                                  // the player has 3D and a parent cell: a frozen menu can draw the world behind it
 		bool firstPersonShown = false;                             // the player's first-person root is not hidden at the capture's start (Main::RenderPlayerView's test)
 		bool thirdPersonShown = false;                             // the player's third-person root is not hidden at the capture's start (a pov switch hides it)

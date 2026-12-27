@@ -555,6 +555,16 @@ void SceneManager::DataLoaded()
 	MenuOpenCloseEventHandler::Register();
 }
 
+void SceneManager::FormsUnloading()
+{
+	SceneSettingsManager::DropForms();
+}
+
+void SceneManager::FormsReloaded()
+{
+	SceneSettingsManager::OnDataLoaded();
+}
+
 void SceneManager::PostPostLoad()
 {
 	Snapshot::RegisterCapture(&SceneSettingsManager::Capture);

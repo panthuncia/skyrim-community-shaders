@@ -38,6 +38,7 @@ public:
 		FrameAnchors::Texture texture;
 		DXGI_FORMAT format = DXGI_FORMAT_UNKNOWN;
 		const char* description = "(none)";
+		bool frame = true;  // the frame as it is shown, so HDR when HDR is on. False for an engine target asked for by number.
 	};
 
 	/** @brief Rows rowPitch bytes apart, in the mapped readback buffer itself. The buffer is taken again once every copy of hold is gone. */

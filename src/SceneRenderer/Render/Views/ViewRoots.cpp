@@ -36,12 +36,13 @@ namespace SceneRenderer
 			return gaps;
 		const auto& state = impl->View(a_view);
 		for (std::size_t f = 0; f < Extensions::kDrawFamilies; ++f) {
-			const auto root = Extensions::DrawFamilies()[f].contribution.faces.root;
+			const auto& faces = Extensions::DrawFamilies()[f].contribution.faces;
+			const auto root = faces.root;
 			if (root >= Api::ViewRoot::Count || state.facesOwned[f])
 				continue;
 			if (impl->familyFailed[f] || state.faces[f].failed)
 				gaps.failed |= Api::ViewRootBit(root);
-			else if (impl->familyBuilding[f] || state.faces[f].building)
+			else if (impl->familyBuilding[f] || state.faces[f].building || impl->familyWaiting[f] || (faces.growing && impl->scene && faces.growing(*impl->scene)))
 				gaps.waiting |= Api::ViewRootBit(root);
 		}
 		return gaps;

@@ -70,9 +70,10 @@ bool LodTerrainElevation(float2 world, out float z, out float3 normal)
 {
 	z = 0.0;
 	normal = float3(0, 0, 1);
-	const float2 p = world / EM_LOD_TERRAIN_VERTEX_UNITS;
+	// The height moves LOD land's vertices, which the depth and the colour vertex modules must place the same, to the bit.
+	precise float2 p = world / EM_LOD_TERRAIN_VERTEX_UNITS;
 	const int2 g = (int2)floor(p);
-	const float2 f = p - g;
+	precise float2 f = p - g;
 	const int2 quad = (int2)floor(g / 16.0);
 	int2 texel;
 	uint2 unusedSlices;
@@ -83,7 +84,11 @@ bool LodTerrainElevation(float2 world, out float z, out float3 normal)
 		const float h10 = asfloat(LodTerrainData.Load(int3(texel + int2(1, 0), 0)).z);
 		const float h01 = asfloat(LodTerrainData.Load(int3(texel + int2(0, 1), 0)).z);
 		const float h11 = asfloat(LodTerrainData.Load(int3(texel + int2(1, 1), 0)).z);
-		z = lerp(lerp(h00, h10, f.x), lerp(h01, h11, f.x), f.y);
+		// Written out, as `precise` has no effect on lerp in SPIR-V.
+		precise float south = h00 + (h10 - h00) * f.x;
+		precise float north = h01 + (h11 - h01) * f.x;
+		precise float height = south + (north - south) * f.y;
+		z = height;
 		const float2 slope = float2(lerp(h10 - h00, h11 - h01, f.y), lerp(h01 - h00, h11 - h10, f.x)) / EM_LOD_TERRAIN_VERTEX_UNITS;
 		normal = normalize(float3(-slope, 1.0));
 		found = min(min(h00, h10), min(h01, h11)) > -1e30;
@@ -111,15 +116,16 @@ bool LodTerrainElevation(float2 world, out float z, out float3 normal)
 /// @param eye xyz: what `world` is relative to, w: 1 to snap, 0 to leave the vertex.
 float LodTerrainSnap(float3 world, float4 eye)
 {
-	const float cells = max(abs(world.x), abs(world.y)) / EM_LOD_TERRAIN_CELL_UNITS;
-	const float weight = eye.w * saturate((EM_LOD_TERRAIN_SNAP_CELLS + EM_LOD_TERRAIN_SNAP_FADE_CELLS - cells) / EM_LOD_TERRAIN_SNAP_FADE_CELLS);
-	float offset = 0.0;
+	precise float cells = max(abs(world.x), abs(world.y)) / EM_LOD_TERRAIN_CELL_UNITS;
+	precise float weight = eye.w * saturate((EM_LOD_TERRAIN_SNAP_CELLS + EM_LOD_TERRAIN_SNAP_FADE_CELLS - cells) / EM_LOD_TERRAIN_SNAP_FADE_CELLS);
+	precise float offset = 0.0;
 	[branch] if (weight > 0.0)
 	{
 		float landZ;
 		float3 unusedNormal;
-		if (LodTerrainElevation(world.xy + eye.xy, landZ, unusedNormal)) {
-			const float height = landZ - eye.z - world.z;
+		precise float2 absolute = world.xy + eye.xy;
+		if (LodTerrainElevation(absolute, landZ, unusedNormal)) {
+			precise float height = landZ - eye.z - world.z;
 			offset = height < EM_LOD_TERRAIN_SKIRT_DEPTH ? height * weight : 0.0;
 		}
 	}

@@ -112,6 +112,7 @@ namespace SceneRenderer::Scene
 			if (const auto sequence = a_loaded.sequence; a_loaded.view)
 				textureLoaded.Add(std::move(a_loaded), sequence);
 		});
+		bool diffuseLoaded = false;
 		textureLoaded.Apply(materialCaptureFloor, [&](const MaterialWrites::TextureLoaded& a_loaded) {
 			for (auto& [material, entry] : materialSnapshots) {
 				if (!entry.held)
@@ -126,11 +127,26 @@ namespace SceneRenderer::Scene
 					field.view = a_loaded.view.get();
 					held.views[i] = a_loaded.view;
 					named = true;
+					// The property records hold the diffuse view too, for the casters' alpha test.
+					if (!held.snapshot.port && field.offset == kDiffuseTextureField) {
+						mirror.WriteMaterial(material, { .diffuse = { a_loaded.view, a_loaded.sequence } });
+						diffuseLoaded = true;
+					}
 				}
 				if (named)
 					materialRewritesPending.push_back(material);
 			}
 		});
+		if (diffuseLoaded)
+			FollowRecordChanges();
+		// The signatures refresh only the parts of a record that every record of a signature shares. What a contributor makes of the
+		// material's own values, such as Linear Lighting's specular colour, needs the material's evaluation.
+		const auto& sources = FrameGlobals::Current().material;
+		if (const auto witness = Extensions::WitnessOf(sources.contributors); sources.vanilla.sampled && contributorWitness != witness) {
+			contributorWitness = witness;
+			for (const auto& [material, slots] : materialDependents)
+				materialRewritesPending.push_back(material);
+		}
 		std::vector<const RE::BSShaderMaterial*> materials = std::exchange(materialsCaptured, {});
 		const std::size_t captured = materials.size();
 		materials.insert(materials.end(), materialRewritesPending.begin(), materialRewritesPending.end());
@@ -141,7 +157,6 @@ namespace SceneRenderer::Scene
 		materials.erase(std::unique(materials.begin(), materials.end()), materials.end());
 		r.captured += captured;
 		stats.materialWrites = static_cast<std::uint32_t>(captured);
-		const auto& sources = FrameGlobals::Current().material;
 		auto& items = materialRewriteItems;
 		items.clear();
 		auto gather = [&](const RE::BSShaderMaterial* a_material) {
@@ -364,7 +379,14 @@ namespace SceneRenderer::Scene
 		item.slot = a_slot;
 		item.pass = tables.pipelines[tables.objects[a_slot].pipelineIndex].passDescriptor;
 		item.member = a_member;
-		item.emissiveScale = shadingEmissive.Of(tables.featureBits[a_slot]);
+		item.emissive = EmissiveUnitsOfSlot(a_slot);
+	}
+
+	EmissiveUnits Coordinator::EmissiveUnitsOfSlot(std::uint32_t a_slot) const
+	{
+		EmissiveUnits units = shadingUnits;
+		units.scale *= shadingEmissive.Of(tables.featureBits[a_slot]);
+		return units;
 	}
 
 	void Coordinator::NameShadingKeys(const std::vector<const void*>& a_keys, std::vector<std::uint32_t>* a_slots)
@@ -424,7 +446,7 @@ namespace SceneRenderer::Scene
 					item.slot = slot;
 					item.pass = named.pass;
 					item.member = named.member;
-					item.emissiveScale = shadingEmissive.Of(tables.featureBits[slot]);
+					item.emissive = EmissiveUnitsOfSlot(slot);
 				}
 				if ((tables.objects[slot].flags & (kObjectProjectedUV | kObjectLandBlend)) && WriteObjectExtras(slot))
 					tables.NoteChange(slot, kChangeExtras);
@@ -446,6 +468,8 @@ namespace SceneRenderer::Scene
 		MaterialWrites::DrainShadingChanges(lodFadeChanged);
 		const auto emissive = Extensions::CurrentEmissiveScale(frameInterior);
 		const bool rescaled = emissive.scale != std::exchange(shadingEmissive, emissive).scale;
+		const auto units = EmissiveUnitsOf(FrameGlobals::Current().material.contributors);
+		const bool converted = !(units == std::exchange(shadingUnits, units));
 		if (!shadingNamedAll) {
 			// The events name changes only, so the first walk names every slot.
 			shadingNamedAll = true;
@@ -457,10 +481,10 @@ namespace SceneRenderer::Scene
 			shadingStats.resampled += tables.objects.size();
 			return;
 		}
-		// No event names a change of the scale itself.
-		if (rescaled)
+		// No event names a change of the scale or the units themselves.
+		if (rescaled || converted)
 			for (std::uint32_t o = 0; o < tables.objects.size() && o < tables.objectGeometry.size(); ++o)
-				if (tables.featureBits[o] & shadingEmissive.bit) {
+				if (converted || (tables.featureBits[o] & shadingEmissive.bit)) {
 					NameShading(o, IsResidentSlot(o));
 					++shadingStats.resampled;
 				}

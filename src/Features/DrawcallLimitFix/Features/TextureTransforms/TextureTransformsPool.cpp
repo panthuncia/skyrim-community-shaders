@@ -1,5 +1,6 @@
-// The texture transforms' frame row set. The game half reads every installed entry's texcoord records and frame variables at
-// each ticket's frame start. Each render's upload builds its rows from those values for the list its own payload installed, and sends
+// The texture transforms' frame row set. The game half brings every installed entry's values up to date at each ticket's frame start: the
+// texcoord records written since, and all frame variables. Those have writers no hook reports: other plugins store an effect's colour
+// into its material directly. Each render's upload builds its rows from those values for the list its own payload installed, and sends
 // the rows that moved. A second pool is the render's copy of the animated rows, written only by the GPU.
 // The rows follow the render's list, never the newest: a repeated render keeps its ticket's payload while later tickets may install
 // newer ones, and the draws point into the copy by their payload's animated slots.
@@ -10,6 +11,7 @@
 #include "SceneRenderer/Gpu/Blend/Kernels.h"
 #include "SceneRenderer/Gpu/FrameValues.h"
 #include "SceneRenderer/Gpu/Pipelines/DrawPipelines.h"
+#include "SceneRenderer/Gpu/TexcoordRecords.h"
 #include "SceneRenderer/Gpu/WriterPublish.h"
 #include "SceneRenderer/Runtime/KeptState.h"
 #include "SceneRenderer/Shading/FrameGlobals.h"
@@ -20,6 +22,7 @@
 #include "Snapshot/Publication.h"
 #include "StallProbe.h"
 #include "Utils/Clocks.h"
+#include "Utils/Switches.h"
 #include "Utils/Zones.h"
 
 #include <ankerl/unordered_dense.h>
@@ -210,8 +213,38 @@ namespace DCLF::Features::TextureTransforms
 			const void* space = nullptr;
 			std::size_t buffer = ~std::size_t{ 0 };
 			std::uint64_t step = 0;
+			std::shared_ptr<const Values> values;  // what it read
 		};
 		LastRead lastRead;
+		TexcoordFollower<TextureTransformList, RE::BSShaderMaterial> follower;
+		std::uint64_t checkEvery = 0;  // CS_DCLF_VALUE_CHECK, set at install: the kept texcoords are compared at every so many reads
+
+		/** @brief The check: every texcoord entry's kept value against a read of its records. */
+		void CheckKept(const Values& a_values, std::uint32_t a_buffer, std::uint64_t a_flips)
+		{
+			const auto& records = WriterPublish::FollowedTexcoords();
+			const auto& entries = a_values.list->entries;
+			std::uint64_t checked = 0, stale = 0;
+			std::size_t firstStale = 0;
+			for (std::size_t i = 0; i < entries.size(); ++i) {
+				std::array<float, 4> found{};
+				// A material written since the read is read at the next one.
+				if (entries[i].components || !records.AtForCheck(entries[i].material, a_buffer, a_flips, found))
+					continue;
+				++checked;
+				if (std::memcmp(found.data(), a_values.values[i].data(), sizeof(found)) != 0 && stale++ == 0)
+					firstStale = i;
+			}
+			static std::uint64_t reports = 0;
+			if (stale && reports++ < 60) {
+				const auto& kept = a_values.values[firstStale];
+				logger::error("[DCLF] value check: {} of {} kept texcoord values are not their records', first material {:p}: kept {} {} {} {}", stale, checked,
+					static_cast<const void*>(entries[firstStale].material), kept[0], kept[1], kept[2], kept[3]);
+			}
+			static bool logged = false;
+			if (checked && !std::exchange(logged, true))
+				logger::info("[DCLF] value check: comparing the kept texcoord values, {} at the first check", checked);
+		}
 
 		/** @brief Game half, at each ticket's frame start: the values of every entry the installed list names. */
 		void FrameStart(const Api::FrameRowSetFrameStart& a_start)
@@ -226,15 +259,14 @@ namespace DCLF::Features::TextureTransforms
 			const auto* space = Integrations::LinearLighting::LiveWorkingSpace();
 			TextureTransformStats::frameStarts.fetch_add(1, std::memory_order_relaxed);
 			// The controllers and the frame variables' writers run in the simulation lane's step, and the buffer flips once a step when it
-			// is decoupled: between two steps every entry reads the same, so the last values are kept.
-			LastRead now{ list, space, buffer, Simulation::TextureFlips() };
+			// is decoupled: between two steps every entry reads the same, so the last values are kept. A plugin can write a material at any
+			// time, and in a paused game no step follows, so a written record is read at once.
+			LastRead now{ list, space, buffer, Simulation::TextureFlips(), nullptr };
 			if (now.list == lastRead.list && now.space == lastRead.space && now.buffer == lastRead.buffer && now.step == lastRead.step &&
-				published.Load()) {
+				lastRead.values && !follower.Written(WriterPublish::FollowedTexcoords())) {
 				TextureTransformStats::frameStartsKept.fetch_add(1, std::memory_order_relaxed);
 				return;
 			}
-			lastRead = std::move(now);
-			TextureTransformStats::entriesRead.fetch_add(list->entries.size(), std::memory_order_relaxed);
 			std::shared_ptr<Values> values;
 			for (auto& spare : spares) {
 				if (!spare)
@@ -248,23 +280,26 @@ namespace DCLF::Features::TextureTransforms
 				values = std::make_shared<Values>();
 			values->list = list;
 			values->read = ++reads;
-			values->values.resize(list->entries.size());
 			// TexcoordOffset comes from the material's records, taken at the flip count captured with the buffer.
 			const std::uint64_t flips = a_start.globals ? a_start.globals->material.vanilla.textureFlips : 0u;
-			for (std::size_t i = 0; i < list->entries.size(); ++i) {
-				const auto& entry = list->entries[i];
-				if (!entry.components) {
-					if (!WriterPublish::TexcoordsAt(entry.material, static_cast<std::uint32_t>(buffer), flips, values->values[i]))
-						::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("no texcoord record for material {:p}, which the installed list names", static_cast<const void*>(entry.material)));
-					continue;
-				}
-				float read[4];
-				ReadVariable(entry, space, read);
-				values->values[i] = { read[0], read[1], read[2], read[3] };
+			static const std::vector<std::array<float, 4>> none;
+			const std::size_t read = follower.Read(*list, lastRead.list.get(), lastRead.values ? lastRead.values->values : none, values->values,
+				WriterPublish::FollowedTexcoords(), static_cast<std::uint32_t>(buffer), flips);
+			if (read == follower.kMissing)
+				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("no texcoord record for material {:p}, which the installed list names", static_cast<const void*>(follower.missing)));
+			for (const std::uint32_t i : list->index.variables) {
+				float variable[4];
+				ReadVariable(list->entries[i], space, variable);
+				values->values[i] = { variable[0], variable[1], variable[2], variable[3] };
 			}
+			TextureTransformStats::entriesRead.fetch_add(read + list->index.variables.size(), std::memory_order_relaxed);
+			if (checkEvery && values->read % checkEvery == 0)
+				CheckKept(*values, static_cast<std::uint32_t>(buffer), flips);
 			if (const auto& building = Snapshot::Building(); building && building->sim)
 				values->time = Snapshot::PresentationClock::LaneTime(*building->sim);
 			std::shared_ptr<const Values> made(std::move(values));
+			lastRead = std::move(now);
+			lastRead.values = made;
 			if (const auto& building = Snapshot::Building(); building && building->motionInterp) {
 				auto ring = std::make_shared<Reads>();
 				// A read in the same lane step as the newest (a new list or working space, no new values) replaces it: a pair needs two
@@ -521,6 +556,7 @@ namespace DCLF::Features::TextureTransforms
 
 	void RegisterPool(Api::InstallContext& a_context)
 	{
+		checkEvery = Switches::Number("CS_DCLF_VALUE_CHECK");
 		pool = a_context.RegisterFrameRowSet({ .name = "texture-transforms",
 			.stride = sizeof(TextureTransformRow),
 			.perRender = true,

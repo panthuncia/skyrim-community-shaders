@@ -32,8 +32,9 @@ namespace Skinned
 		float3x4 boneMatrix2 = float3x4(OrgBoneRow(palette, boneIndices.y), OrgBoneRow(palette, boneIndices.y + 1), OrgBoneRow(palette, boneIndices.y + 2));
 		float3x4 boneMatrix3 = float3x4(OrgBoneRow(palette, boneIndices.z), OrgBoneRow(palette, boneIndices.z + 1), OrgBoneRow(palette, boneIndices.z + 2));
 		float3x4 boneMatrix4 = float3x4(OrgBoneRow(palette, boneIndices.w), OrgBoneRow(palette, boneIndices.w + 1), OrgBoneRow(palette, boneIndices.w + 2));
-		return (boneMatrix1 - pivotMatrix) * boneWeights.x + (boneMatrix2 - pivotMatrix) * boneWeights.y + (boneMatrix3 - pivotMatrix) * boneWeights.z +
-		       (boneMatrix4 - pivotMatrix) * boneWeights.w;
+		precise float3x4 blended = (boneMatrix1 - pivotMatrix) * boneWeights.x + (boneMatrix2 - pivotMatrix) * boneWeights.y + (boneMatrix3 - pivotMatrix) * boneWeights.z +
+		                           (boneMatrix4 - pivotMatrix) * boneWeights.w;
+		return blended;
 	}
 
 	float3x3 GetBoneRSMatrix(uint palette, int4 boneIndices, float4 boneWeights)
@@ -68,7 +69,9 @@ namespace Skinned
 		precise float3x4 boneMatrix2 = float3x4(DCLFPalettes[base + boneIndices.y], DCLFPalettes[base + boneIndices.y + 1], DCLFPalettes[base + boneIndices.y + 2]) - pivotMatrix;
 		precise float3x4 boneMatrix3 = float3x4(DCLFPalettes[base + boneIndices.z], DCLFPalettes[base + boneIndices.z + 1], DCLFPalettes[base + boneIndices.z + 2]) - pivotMatrix;
 		precise float3x4 boneMatrix4 = float3x4(DCLFPalettes[base + boneIndices.w], DCLFPalettes[base + boneIndices.w + 1], DCLFPalettes[base + boneIndices.w + 2]) - pivotMatrix;
-		return boneMatrix1 * boneWeights.x + boneMatrix2 * boneWeights.y + boneMatrix3 * boneWeights.z + boneMatrix4 * boneWeights.w;
+		// Named: the colour pass tests EQUAL against the prepass, and in SPIR-V a caller's `precise` does not reach in here.
+		precise float3x4 blended = boneMatrix1 * boneWeights.x + boneMatrix2 * boneWeights.y + boneMatrix3 * boneWeights.z + boneMatrix4 * boneWeights.w;
+		return blended;
 	}
 
 	float3x3 GetBoneRSMatrixBindless(uint base, uint rows, int4 boneIndices, float4 boneWeights)

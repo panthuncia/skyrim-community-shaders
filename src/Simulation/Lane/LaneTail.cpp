@@ -525,9 +525,6 @@ namespace Simulation::Lane
 					// The epilogue's window ends with Main::Update: IED's and SDS's epilogue hooks are done.
 					if (const auto id = std::exchange(g_epilogueWindow, 0u))
 						CloseWindow(id);
-					// The message loop shuts the engine down next when the game is quitting: the world must have no tail beside it.
-					if (a_main->GetRuntimeData().quitGame)
-						Join(JoinReason::Special);
 				}
 				static inline REL::Relocation<decltype(thunk)> func;
 			};

@@ -144,6 +144,9 @@ namespace SceneRenderer::LoadedCapture
 				// The dismember writers know only the skin.
 				if (const auto* skin = data.skinInstance.get())
 					keys.structure.push_back(keyOf(skin));
+				// A plugin that swaps a mesh names only the old mesh, by its release.
+				if (const void* mesh = data.rendererData)
+					keys.structure.push_back(keyOf(mesh));
 				addProperty(data.shaderProperty.get());
 				if (MultiIndexGeometryType(static_cast<std::uint8_t>(geometry->GetType().get())))
 					addProperty(static_cast<RE::BSMultiIndexTriShape*>(geometry)->GetMultiIndexTrishapeMaterialData().additionalShaderProperty.get());  // lifetime-ok: a live geometry's field

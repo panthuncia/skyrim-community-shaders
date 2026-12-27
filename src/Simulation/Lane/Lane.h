@@ -49,6 +49,9 @@ namespace Simulation::Lane
 	*/
 	bool StepUnsealed() noexcept;
 
+	/** @brief Main thread: joins the last lane step's tail now, if it runs (engine code about to run). No-op elsewhere. */
+	void JoinTail();
+
 	/**
 	* @brief How many tails have been joined. A reader that a running tail may still use stays alive until this moves past the
 	* value seen while TailOutstanding() held. Any thread.

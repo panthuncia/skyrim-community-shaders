@@ -10,6 +10,7 @@
 #include "EnginePorts/ImageSpace/StartSteps.h"
 #include "EnginePorts/ImageSpace/Steps.h"
 #include "EnginePorts/ImageSpace/WorldSteps.h"
+#include "RenderGraph/Frame/HistoryReset.h"
 #include "RenderGraph/Frame/PostChain.h"
 #include "RenderGraph/Frame/TemporalHistory.h"
 #include "RenderGraph/Native/WaterEffects.h"
@@ -18,6 +19,7 @@
 #include <array>
 #include <atomic>
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -137,6 +139,7 @@ namespace RenderGraph::Engine::ImageSpace
 			NativeSteps::Rows rows;
 			bool compute = false;
 			std::array<std::uint32_t, 3> groups{};
+			std::shared_ptr<Frame::HistoryReset::Order> reset;  // TAA's, when this frame starts its history again
 		};
 
 		struct Runtime
@@ -150,6 +153,7 @@ namespace RenderGraph::Engine::ImageSpace
 			std::uint32_t taaResets = 0, taaResetsApplied = 0;
 			std::uint64_t taaResetFrame = UINT64_MAX;
 			bool taaResetNow = false;
+			::RenderGraph::Frame::HistoryReset taaHistory;       // TAAHistory0 and 1
 			::RenderGraph::Frame::TemporalHistory waterHistory;  // the water blend's last output, kWATER_1 or kWATER_2 by the frame's parity (native)
 			// Native: Main::RenderWorld's camera test for the full-screen blur, kept by CS per render (StepBlurCamera).
 			std::array<float, 3> blurRotation{}, blurPosition{};
@@ -230,7 +234,7 @@ namespace RenderGraph::Engine::ImageSpace
 		/** @brief The VL composite (AE 107213) when VL is on. */
 		std::vector<NativeStep> CompositeSteps(const ImageSpaceFrame& a_f);
 
-		/** @brief Stages a predicted step as the frame's own, from its rows. False when the build the frame runs has no pass for it. */
+		/** @brief Stages a predicted step as the frame's own, from its rows. Returns whether its pass was queued: false when the step lags. */
 		bool Stage(const NativeStep& a_step);
 
 		/** @brief The shadow state's render targets as a container leaves them: a_target as RT0 (none for -1), nothing else bound. */
@@ -241,13 +245,13 @@ namespace RenderGraph::Engine::ImageSpace
 
 		/**
 		* @brief Native: the menu scene's HDR effect (UI3DSceneManager::Render's RenderEndOfFrameEffects with an override; AE 0x140972590),
-		* staged with CS's rows into the menu composite's steps, through the tonemap call site as the world's. False without an override.
+		* staged with CS's rows into the menu composite's steps, through the tonemap call site as the world's. False without the frame's inputs.
 		*/
-		bool RunMenuHdr(std::int32_t a_source, std::int32_t a_final);
+		bool RunMenuHdr(std::int32_t a_source, std::int32_t a_final, const MenuOverride& a_override);
 
 		/**
 		* @brief Native: the local map's ISLocalMap (LocalMapRenderer::Render's RenderEffect(0x62) from kLOCAL_MAP_SWAP into kLOCAL_MAP, AE
-		* 0x140242e00), staged with CS's rows into its menu composite step: row 0 = (1 / width, 1 / height) of the local map's size, row 1 = its form.
+		* 0x140242e00), staged with CS's rows into its menu composite step: row 0 = (1 / width, 1 / height) of the local map's size, rows 1 to 3 = its form.
 		*/
 		bool RunLocalMap(const LocalMapForm& a_form);
 	}

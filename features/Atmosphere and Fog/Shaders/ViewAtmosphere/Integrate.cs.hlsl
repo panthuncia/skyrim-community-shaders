@@ -45,10 +45,10 @@ ORG_RESOURCE(UNREAD, TextureCube<float>, TexVolCubeTr, 114)
 ORG_RESOURCE(UNREAD, TextureCube<float4>, TexVolCubeLum, 115)
 
 #include "Common/ViewAtmosphere.hlsli"
-#include "PhysicalSky/Common.hlsli"
-#include "PhysicalSky/Lightning.hlsli"
+#include "Common/PhysicalSky/Common.hlsli"
+#include "Common/PhysicalSky/Lightning.hlsli"
 #define SKYLIGHTING_PROBE_REGISTER t50
-#include "Skylighting/Skylighting.hlsli"
+#include "Common/Skylighting.hlsli"
 
 ORG_HEADER_SRV(Texture3D<float4>, MediumSource, 0)
 ORG_HEADER_UAV(RWTexture3D<float4>, IntegratedLuminance, 0)

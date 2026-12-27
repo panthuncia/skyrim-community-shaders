@@ -3,8 +3,10 @@
 
 #include "StreamlineInternal.h"
 
+#include "../../Globals.h"
 #include "../../RenderGraph/Backend.h"
 #include "../../RenderGraph/Native/Native.h"
+#include "../../State.h"
 #include "UpscalingPasses.h"
 
 #include <array>
@@ -117,7 +119,7 @@ static sl::Result cs_RecordFrameGenInputs(uint32_t a_renderWidth, uint32_t a_ren
 	// Frame generation's own viewport, apart from the upscalers' tags and constants.
 	const sl::ViewportHandle viewport{ 1 };
 	sl::Constants consts;
-	if (!cs_BuildConstants(consts, a_outputWidth, a_outputHeight, a_jitterX, a_jitterY)) {
+	if (!cs_BuildConstants(consts, a_outputWidth, a_outputHeight, a_jitterX, a_jitterY, globals::state->ShouldResetHistory())) {
 		Streamline::NoteFrameGenSkip("the camera constants are not finite");
 		return sl::Result::eOk;
 	}
@@ -196,7 +198,7 @@ static bool cs_EnsureDLSSGConstants(uint32_t a_displayWidth, uint32_t a_displayH
 	if (g_viewport0ConstantsFrame.load(std::memory_order_acquire) == frame)
 		return true;
 	sl::Constants consts;
-	if (!cs_BuildConstants(consts, a_displayWidth, a_displayHeight, a_jitterX, a_jitterY))
+	if (!cs_BuildConstants(consts, a_displayWidth, a_displayHeight, a_jitterX, a_jitterY, globals::state->ShouldResetHistory()))
 		return false;
 	if (const sl::Result constantsRes = g_sl.slSetConstants(consts, *token, g_sl.viewport); constantsRes != sl::Result::eOk) {
 		logger::error("[Streamline] slSetConstants failed for DLSS-G's viewport (result {})", static_cast<int>(constantsRes));

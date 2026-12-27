@@ -10,6 +10,7 @@
 #include "Utils/DebugSection.h"
 #include "Utils/FileSystem.h"
 #include "Utils/Format.h"
+#include "Utils/NativeHooks.h"
 
 #define I18N_KEY_PREFIX "feature.interior_sun."
 
@@ -20,7 +21,7 @@ namespace
 		RE::NiSourceTexturePtr mask;
 		bool useDiffuseMask{};
 		bool transmitOnly{};
-		std::uint8_t code{};  // InteriorSunWindows::RuleCode
+		std::uint8_t code{};  // InteriorSunWindows::RuleCode; 0 while its mask could not be loaded: the glass is no window
 		std::optional<std::vector<std::string>> whitelist;
 		std::vector<std::string> blacklist;
 
@@ -29,6 +30,9 @@ namespace
 			return (!whitelist || std::ranges::find(*whitelist, mesh) != whitelist->end()) &&
 			       std::ranges::find(blacklist, mesh) == blacklist.end();
 		}
+
+		/** @brief Whether there is something to draw a pane with: the glass's own diffuse, or the mask file. */
+		bool HasMask() const { return useDiffuseMask || (mask && mask->rendererTexture && mask->rendererTexture->resourceView); }
 	};
 
 	struct WindowState
@@ -195,6 +199,8 @@ void InteriorSun::IndexWindowRules()
 	std::vector<std::pair<const std::string*, WindowTextureRule*>> listed;
 	std::uint32_t nextCode = W::kRuleCodeFirstListed;
 	for (auto& [key, rule] : rules) {
+		if (!rule->HasMask())
+			continue;
 		if (!rule->whitelist && rule->blacklist.empty()) {
 			rule->code = static_cast<std::uint8_t>(rule->transmitOnly ? W::kRuleCodeTransmitUnlisted : 1u);
 			continue;
@@ -281,11 +287,42 @@ void InteriorSun::IndexWindowRules()
 	}
 }
 
+namespace
+{
+	using ShaderFlag = RE::BSShaderProperty::EShaderPropertyFlag;
+
+	/**
+	 * Runs as a mesh loads, on the loading thread, before a reference can bind an outside colour (AE 0x141480fc0), which
+	 * clears Own Emit. A copy of a bound property lacks the flag too, but the engine copies extra data with the geometry, so the tag is
+	 * on every copy. The tag is on the geometry, not the property: plugins add extra data to the properties of glowing meshes from
+	 * threads of their own, without the engine's lock.
+	 */
+	struct BSLightingShaderProperty_SetupGeometry
+	{
+		static bool thunk(RE::BSLightingShaderProperty* a_property, RE::BSGeometry* a_geometry)
+		{
+			NativeHooks::Fired<BSLightingShaderProperty_SetupGeometry>();
+			static const RE::BSFixedString key{ InteriorSunWindows::kOwnEmitExtra };
+			if (a_geometry && a_property->flags.all(ShaderFlag::kExternalEmittance, ShaderFlag::kOwnEmit) && !a_geometry->HasExtraData(key))
+				if (const RE::NiPointer tag{ RE::NiIntegerExtraData::Create(key, 1) })
+					a_geometry->AddExtraData(tag.get());
+			return func(a_property, a_geometry);
+		}
+		static inline REL::Relocation<decltype(thunk)> func;
+	};
+}
+
 namespace InteriorSunWindows
 {
 	bool Wanted()
 	{
 		return globals::features::interiorSun.loaded;
+	}
+
+	void InstallHooks()
+	{
+		stl::write_vfunc<0x27, BSLightingShaderProperty_SetupGeometry>(RE::VTABLE_BSLightingShaderProperty[0]);
+		NativeHooks::Reached<BSLightingShaderProperty_SetupGeometry>();
 	}
 
 	std::uint32_t RuleCode(const RE::BSShaderMaterial* a_material)

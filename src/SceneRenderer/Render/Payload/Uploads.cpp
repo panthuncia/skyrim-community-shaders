@@ -345,6 +345,7 @@ namespace SceneRenderer
 			FoldEyeIntoViewProj(a_cull.viewProj, a_commit.capture.eye, foldedViewProj);
 			std::copy(std::begin(foldedViewProj), std::end(foldedViewProj), a_commit.payload.cullViewProj.begin());
 			a_commit.payload.culled = a_latch.cullFlags != 0;
+			LatchMapHide(a_latch);
 			if (depthOnly) {
 				// Captured at frame start by Features/Fades.
 				Extensions::RootStatesLatchGlobals(a_latch.fadeEye, a_latch.treeHeight);

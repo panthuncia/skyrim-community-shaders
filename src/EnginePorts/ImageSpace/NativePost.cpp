@@ -335,8 +335,11 @@ namespace RenderGraph::Engine::ImageSpace
 				return steps;
 			}
 
-			/** @brief ISTemporalAA's six rows (AE 107276) for an output of a_output's size. */
-			NativeSteps::Rows TaaRows(const ImageSpaceFrame& a_f, const Extent& a_output)
+			/**
+			* @brief ISTemporalAA's six rows (AE 107276) for an output of a_output's size. a_reset goes in the one value the engine always leaves
+			* zero: CS's shader then writes the frame as it is and starts the history from it.
+			*/
+			NativeSteps::Rows TaaRows(const ImageSpaceFrame& a_f, const Extent& a_output, bool a_reset)
 			{
 				auto rows = ExplicitRows(6);
 				const auto [w, h] = a_output;
@@ -349,7 +352,7 @@ namespace RenderGraph::Engine::ImageSpace
 				const float ta = tent(x0 * k * 0.5f), tb = tent(k * y0 * 0.5f), tc = tent(k * (y0 + sy) * 0.5f), td = tent((x0 + sx) * k * 0.5f);
 				const float sum = tb * ta + tc * ta + tb * td + tc * td;
 				SetId(rows, 0, 1.0f / w, 1.0f / h, w * (1.0f / w), h * (1.0f / h));
-				SetId(rows, 1, jx * 0.5f, jy * 0.5f);
+				SetId(rows, 1, jx * 0.5f, jy * 0.5f, 0.0f, a_reset ? 1.0f : 0.0f);
 				SetId(rows, 2, tb * ta / sum, tc * ta / sum, tb * td / sum, tc * td / sum);
 				SetId(rows, 3, sx * (1.0f / w), sy * (1.0f / h));
 				SetId(rows, 4, a_f.taaBlend[0], a_f.taaBlend[1], a_f.taaBlend[2], a_f.taaBlend[3]);
@@ -403,9 +406,12 @@ namespace RenderGraph::Engine::ImageSpace
 					const auto normals = EngineNormalsParity();
 					const auto effect = a_f.taaWater ? E::ISTemporalAA_Water : E::ISTemporalAA;
 					NativeStep taa{ .key = { WorldScope::Taa, effect, Variant::Taa(history, normals) }, .group = ChainGroup::kTaa, .effect = EffectIndex(effect) };
-					taa.rows = TaaRows(a_f, OutputExtent(taa.key));
+					const auto output = OutputExtent(taa.key);
+					taa.reset = R().taaHistory.Next({ static_cast<std::uint32_t>(output.first), static_cast<std::uint32_t>(output.second) }, globals::state->HistoryBreaks());
+					taa.rows = TaaRows(a_f, output, taa.reset != nullptr);
 					steps.push_back(std::move(taa));
-				}
+				} else
+					R().taaHistory.Stale();
 				// The copy reads the final target, before the post-tonemap slots draw into it.
 				if (a_f.screenshot)
 					steps.push_back(Step(WorldScope::Screenshot, E::ISCopy, 0, ChainGroup::kScreenshot));
@@ -771,19 +777,13 @@ namespace RenderGraph::Engine::ImageSpace
 			}
 
 			/**
-			* @brief A menu scene's ImageSpace data in a_data: the manager's override (+0xB0) as ImageSpaceManager's copy (AE 0x141482ba0: clear
+			* @brief A menu scene's ImageSpace data in a_data: a_override as ImageSpaceManager's copy (AE 0x141482ba0: clear
 			* 0x1414cab10, copy 0x1414cab40, clear) and finish (AE 0x141482c90, 0x1414cabb0) make it, in their float operations. Data 0x6C to
-			* 0x83 keep what a_data held (the HDR effect reads none of it). False without an override.
+			* 0x83 keep what a_data held (the HDR effect reads none of it).
 			*/
-			bool MenuData(std::array<float, 37>& a_data)
+			void MenuData(const MenuOverride& a_override, std::array<float, 37>& a_data)
 			{
-				const auto base = ManagerBase();
-				const auto override = base ? Field<std::uintptr_t>(base, 0xb0) : 0;
-				if (!override)
-					return false;
-				const auto* source = reinterpret_cast<const float*>(override);
-				for (std::uint32_t i = 0; i < 20; ++i)
-					a_data[i] = source[i];
+				std::ranges::copy(a_override, a_data.begin());
 				// The copy keeps +0x30 at +0x98 and scales +0x34 to +0x3C by it; the finish divides them back while +0x30 is positive.
 				const float kept = a_data[12];
 				a_data[13] = kept * a_data[13];
@@ -801,7 +801,6 @@ namespace RenderGraph::Engine::ImageSpace
 					a_data[i] = 0.0f;
 				for (std::uint32_t i = 0; i < 4; ++i)
 					a_data[33 + i] = a_data[16 + i];
-				return true;
 			}
 
 			/** @brief A menu scene's HDR steps from a_source into a_final: the world HDR effect's, from a_data with the adaptation reset (AE 0x1414d13c0). */
@@ -832,11 +831,8 @@ namespace RenderGraph::Engine::ImageSpace
 				const auto& g = G();
 				ZoneScopedN("CS.PostNative.SlotEffect");
 				const auto steps = SlotSteps(r.frame, a_slot, a_ldr);
-				bool composite = false;
-				for (const auto& step : steps) {
+				for (const auto& step : steps)
 					Stage(step);
-					composite |= step.key.effect != Effects::ISHDRDownSample4 && !step.compute;
-				}
 				// The full-screen blur sets alpha blend mode 1 around its blended upsample and leaves mode 0.
 				if (a_slot == 6 && r.frame.D(0x128) < 1.0f) {
 					auto& shadow = RE::BSGraphics::RendererShadowState::GetSingleton()->GetRuntimeData();
@@ -853,14 +849,6 @@ namespace RenderGraph::Engine::ImageSpace
 				if (a_slot == 1) {
 					g.refractionDrawn[0] = false;
 					g.refractionDrawn[1] = false;
-				}
-				// The depth of field's Render (AE 107385) clears the underwater mask to zero after a composite once the mask was drawn, and
-				// its flag.
-				// CS draws the mask, so the flag is the render side's.
-				if (a_slot == 3 && composite && Start().maskDrawn) {
-					constexpr float kZero[4]{};
-					Native::Access::MustTake(Skeleton::ClearColour(RE::RENDER_TARGET::kUNDERWATER_MASK, kZero), "the underwater mask's clear");
-					Start().maskDrawn = false;
 				}
 			}
 		}
@@ -1091,6 +1079,8 @@ namespace RenderGraph::Engine::ImageSpace
 			if (!block)
 				return;
 			f.slots = f.gameSlots;
+			if (globals::features::postProcessing.SkipsVanillaDoF())
+				f.slots &= static_cast<std::uint8_t>(~Frame::PostChain::kDepthOfFieldSlot);
 			// Refraction's IsActive returns this flag, which its geometry's draws set on the render side.
 			if (f.eof && G().refractionDrawn[1])
 				f.slots |= 1u << 1;
@@ -1221,13 +1211,9 @@ namespace RenderGraph::Engine::ImageSpace
 		{
 			ZoneScopedN("CS.PostNative.Stage");
 			StepSource::SetRows(a_step.rows);
-			bool taken = false;
-			{
-				const ArmedStep armed(a_step.effect, ShaderOf(a_step.effect), a_step.compute);
-				taken = WorldStepKey(a_step.key) ? StageWorldKey(a_step.key, a_step.effect, a_step.compute, a_step.groups) :
-				                                   StageChainKey(a_step.key, a_step.group, a_step.effect, a_step.compute, a_step.groups);
-			}
-			return taken;
+			const ArmedStep armed(a_step.effect, ShaderOf(a_step.effect), a_step.compute);
+			return WorldStepKey(a_step.key) ? StageWorldKey(a_step.key, a_step.effect, a_step.compute, a_step.groups) :
+			                                  StageChainKey(a_step.key, a_step.group, a_step.effect, a_step.compute, a_step.groups);
 		}
 
 		void KeepTargets(std::int32_t a_target)
@@ -1277,13 +1263,14 @@ namespace RenderGraph::Engine::ImageSpace
 			KeepTargets(a_output);
 		}
 
-		bool RunMenuHdr(std::int32_t a_source, std::int32_t a_final)
+		bool RunMenuHdr(std::int32_t a_source, std::int32_t a_final, const MenuOverride& a_override)
 		{
 			ZoneScopedN("CS.PostNative.MenuHdr");
 			auto& r = R();
 			auto f = r.frame;
-			if (!f.read || !MenuData(f.data))
+			if (!f.read)
 				return false;
+			MenuData(a_override, f.data);
 			const auto held = Menu().group.Held(0);
 			if (!Menu().group.Registered())
 				return true;
@@ -1311,10 +1298,12 @@ namespace RenderGraph::Engine::ImageSpace
 			ZoneScopedN("CS.PostNative.LocalMap");
 			using T = RE::RENDER_TARGET;
 			auto step = Step(WorldScope::MenuCopy, Effects::ISLocalMap, Variant::InOut(T::kLOCAL_MAP_SWAP, T::kLOCAL_MAP), 0);
-			// CS's shader has a second row, which the engine's does not know: colour, round, no fog of war, lowest opacity.
-			step.rows = ExplicitRows(2);
+			// CS's shader has three rows the engine's does not know: the map's form, then Local Map Enhanced's look in two.
+			step.rows = ExplicitRows(4);
 			SetId(step.rows, 0, a_form.texel[0], a_form.texel[1]);
 			SetId(step.rows, 1, a_form.look.colour ? 1.0f : 0.0f, a_form.look.round ? 1.0f : 0.0f, a_form.fogOfWar ? 0.0f : 1.0f, a_form.look.minOpacity);
+			SetId(step.rows, 2, a_form.look.enhanced ? 1.0f : 0.0f, a_form.look.brightness, a_form.look.saturation, a_form.look.warmth);
+			SetId(step.rows, 3, a_form.look.paper, a_form.look.outline);
 			// As the engine's RenderEffect: one effect scope, whose end runs the staged step at the ImageSpace anchor.
 			EnterScope();
 			if (IS().scopeDepth == 0)
@@ -1371,10 +1360,29 @@ namespace RenderGraph::Engine::ImageSpace
 			for (const auto& step : tail) {
 				if (step.key.scope == WorldScope::Screenshot)
 					SaveShot().Offer();
-				Stage(step);
+				const bool queued = Stage(step);
+				if (step.key.scope != WorldScope::Taa)
+					continue;
+				// The game asks for TAA some frames before a build with its pass runs. Those frames write no history.
+				if (!queued) {
+					r.taaHistory.Stale();
+				} else if (step.reset) {
+					step.reset->Served();
+					static std::uint32_t s_logged = 0;
+					if (s_logged < 64) {
+						++s_logged;
+						logger::info("[ORG] TAA: frame {} starts the history again", Frame::Driver::Current().frame);
+					}
+				}
 			}
 			for (const auto slot : route.ldr)
 				RunSlot(slot, true);
+			// Each frame draws the underwater mask over what the mask holds, and rain and snow leave out what it marks. The game clears it
+			// only after its own depth of field (AE 107385), which most frames at the waterline don't draw.
+			if (std::exchange(Start().maskDrawn, false)) {
+				constexpr float kZero[4]{};
+				Native::Access::MustTake(Skeleton::ClearColour(RE::RENDER_TARGET::kUNDERWATER_MASK, kZero), "the underwater mask's clear");
+			}
 			LeaveScope();
 			if (f.screenshot)
 				globals::game::renderer->UpdateViewPort(0, 0, false);

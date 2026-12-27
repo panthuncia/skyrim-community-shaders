@@ -11,6 +11,7 @@
 #include "SceneRenderer/Render/Passes/DrawHelpers.h"
 #include "SceneRenderer/Render/Payload/PayloadVersions.h"
 #include "SceneRenderer/Render/Payload/Uploads.h"
+#include "SceneRenderer/Scene/FrameView/FrameView.h"
 
 #include <Render/RunRef.h>
 
@@ -98,6 +99,13 @@ namespace SceneRenderer::Draws
 		a_constants.materialRowStride = kMaterialRowBytes;
 		a_constants.pipelineRowStride = kPipelineRowBytes;
 	}
+	/** @brief Every view's latch takes this once its own cull flags are set. */
+	inline void LatchMapHide(BuildDrawsLatch& a_latch)
+	{
+		if (Scene::FrameView::Get().MapHidesWorld())
+			a_latch.cullFlags |= kCullMapHides;
+	}
+
 	/** @brief Writes the installed payload's main parts into a culling latch. */
 	inline void PayloadLatch(const PayloadVersions& a_payload, BuildDrawsLatch& a_latch)
 	{

@@ -10,6 +10,7 @@
 #include "EnginePorts/Tripwire/Tripwire.h"
 #include "Globals.h"
 #include "RenderGraph/ImageRegistry.h"
+#include "RenderGraph/MemoryWait.h"
 #include "RenderGraph/Native/NativeInterop.h"
 #include "RenderGraph/Relocation/Holders.h"
 #include "RenderGraph/RenderGraphRuntime.h"
@@ -142,9 +143,9 @@ namespace RenderGraph::Engine::Textures
 		/**
 		* @brief An ORG texture (persistent, never aliased) under a native handle. Its contents go through the graphs' upload
 		* service, which copies them ahead of the next work that can use it, so nothing waits here. Without contents the handle's wrap
-		* zeroes it. Null on success, else why not.
+		* zeroes it. Empty on success, else why not. Throws org::OutOfMemory, with a_record untouched.
 		*/
-		const char* MakeNative(const CreateInfo& a_info, rhi::Format a_format, const NativeTextureWrap& a_wrap, NativeResourceInfo& a_out,
+		std::string MakeNative(const CreateInfo& a_info, rhi::Format a_format, const NativeTextureWrap& a_wrap, NativeResourceInfo& a_out,
 			Record& a_record, winrt::com_ptr<ID3D11Resource>& a_texture)
 		{
 			const UINT layers = a_info.Slices();
@@ -157,8 +158,10 @@ namespace RenderGraph::Engine::Textures
 				graph = org::PixelBuffer::CreateShared(desc);
 				graph->SetName(a_info.name);
 				org::memory::SetResourceOwner(*graph, OwnerOf(a_info.name));
-			} catch (const std::exception&) {
-				return "ORG could not make the texture";
+			} catch (const org::OutOfMemory&) {
+				throw;
+			} catch (const std::exception& e) {
+				return std::format("ORG could not make the texture: {}", e.what());
 			}
 			const bool contents = a_info.initialData != nullptr;
 			a_texture = Native::WrapGraphTexture(graph, a_wrap, a_out, a_info.name.c_str(), contents ? Native::WrapFlags::DeferInitialize : Native::WrapFlags::None);
@@ -178,14 +181,20 @@ namespace RenderGraph::Engine::Textures
 						return "a subresource has no contents";
 					sources.push_back({ source.pSysMem, source.SysMemPitch, source.SysMemSlicePitch });
 				}
-				uploads->UploadTextureSubresources(org::runtime::UploadTarget::FromShared(graph), a_format, a_info.width, a_info.height,
-					a_info.Depth(), a_info.MipCount(), layers, sources.data(), subresources, __FILE__, __LINE__);
+				try {
+					uploads->UploadTextureSubresources(org::runtime::UploadTarget::FromShared(graph), a_format, a_info.width, a_info.height,
+						a_info.Depth(), a_info.MipCount(), layers, sources.data(), subresources, __FILE__, __LINE__);
+				} catch (const org::OutOfMemory&) {
+					throw;
+				} catch (const std::exception& e) {
+					return std::format("its contents could not be staged: {}", e.what());
+				}
 				// The queued upload holds the texture, so no move starts before its contents are there.
 				if (writtenOnce)
 					RenderGraph::Relocation::Seal(graph);
 			}
 			a_record.graph = std::move(graph);
-			return nullptr;
+			return {};
 		}
 	}
 
@@ -235,7 +244,13 @@ namespace RenderGraph::Engine::Textures
 		auto record = std::make_shared<Record>();
 		g_live.fetch_add(1, std::memory_order_relaxed);
 		const auto graphDesc = RenderGraph::DescribeTexture(rhi::ContentLifetime::Persistent, a_info, ViewsOf(a_info, format, 0), RenderGraph::ImageEntries::PerMip);
-		if (const char* why = MakeNative(a_info, format, wrap, info, *record, texture))
+		std::string why;
+		try {
+			why = RenderGraph::WithMemory(a_info.name, RenderGraph::MemoryNeed::CanDoWithout, [&] { return MakeNative(a_info, format, wrap, info, *record, texture); });
+		} catch (const org::OutOfMemory& e) {
+			why = e.what();
+		}
+		if (!why.empty())
 			return fail(g_loggedImage, why);
 		// An import of this texture returns this resource instead of importing it again.
 		RenderGraph::ImageRegistry::Register(reinterpret_cast<std::uint64_t>(info.image.image), { record->graph, nullptr,

@@ -17,7 +17,7 @@ namespace DCLF::Features::Fades::Address
 	inline constexpr SceneRenderer::Engine::Offset kFloatOne{ { 186482 }, { 228662 } };          // float 1.0
 	inline constexpr SceneRenderer::Engine::Offset kFadeOnVisible{ { 105485 }, { 98848 } };      // BSFadeNode::OnVisible
 	inline constexpr SceneRenderer::Engine::Offset kLeafOnVisible{ { 105588 }, { 98937 } };      // BSLeafAnimNode::OnVisible, which steps the leaf LOD and then calls BSFadeNode's
-	inline constexpr SceneRenderer::Engine::Offset kFadeDistance{ { 105506 }, { 98862 } };       // FUN_14147b110(node, camera, out), returns the distance and LOD level
+	inline constexpr SceneRenderer::Engine::Offset kFadeDistance{ { 105506 }, { 98862 } };       // FUN_14147b110(node, camera, float* distance), returns the fade
 	// BSFadeNode's fade and LOD globals.
 	inline constexpr SceneRenderer::Engine::Offset kFadeOutTime{ { 390878 }, { 513154 } };
 	inline constexpr SceneRenderer::Engine::Offset kFadeInAbove{ { 390879 }, { 513155 } };

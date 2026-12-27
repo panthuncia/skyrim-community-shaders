@@ -651,6 +651,7 @@ namespace SceneRenderer
 			catalog->shadowEntries.emplace(key, out);
 		}
 		catalog->shadowFormat = l.input ? l.input->shadowFormat : DXGI_FORMAT_UNKNOWN;
+		catalog->occlusionFormat = l.input ? l.input->occlusionFormat : DXGI_FORMAT_UNKNOWN;
 		catalog->shadowSetVersion = s.versions.published.Load();
 		for (std::size_t d = 0; d < kDrawFamilyLanes; ++d)
 			catalog->families[d] = { l.families[d].built, l.families[d].failed };
@@ -772,7 +773,7 @@ namespace SceneRenderer
 	{
 		bool changed = false;
 		completions->deferredStateRequests.Drain([&](std::uint64_t&& a_packed) { pendingDeferredStates.push_back(a_packed); });
-		// The engine's own blend table is kept once Community Shaders' deferred pass first ran. Until then the states wait.
+		// Until the engine has made its blend states, the requests wait.
 		if (!pendingDeferredStates.empty() && ForwardBlendState(0, 0, 1, 0)) {
 			for (const std::uint64_t packed : std::exchange(pendingDeferredStates, {})) {
 				if (deferredEngineStates.contains(packed))

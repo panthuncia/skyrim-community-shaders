@@ -51,6 +51,9 @@ struct PhysicalSky final : public Feature
 
 	// Settings & UI
 	void DataLoaded() override;
+	/// The storms' replaced references are looked up again.
+	void FormsUnloading() override;
+	void FormsReloaded() override;
 	void RestoreDefaultSettings() override;
 	void LoadSettings(json& o_json) override;
 	void SaveSettings(json& o_json) override;
@@ -110,7 +113,7 @@ struct PhysicalSky final : public Feature
 		static constexpr Snapshot::BlockId kId = Snapshot::BlockId::PhysicalSky;
 
 		std::string worldspace;         // the current worldspace's editor ID (the TES worldspace, else the player cell's), empty for none
-		bool interior = false;          // the player's cell is an interior, for the settings page
+		bool interior = false;          // the view shows an interior (Util::ShowsInterior), for the settings page
 		std::uint32_t screenWidth = 0;  // BSGraphics::State's screen size
 		std::uint32_t screenHeight = 0;
 		bool skyRoot = false;  // the sky has a root node: the billboard tangents below are set

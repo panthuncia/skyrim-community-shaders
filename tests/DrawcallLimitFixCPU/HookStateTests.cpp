@@ -562,6 +562,65 @@ namespace
 		scene.Publish(3);
 		Require(scene.Read()->lights.empty(), "the index doesn't have it");
 	}
+
+	void ADetachedLightIsNoDifference()
+	{
+		g_case = "check of a detached light";
+		Lights scene;
+		int light = 0, cell = 0, other = 0;
+		std::array<int, 3> nodes{};  // the light's own node, a reference, the node above, in the order the keys are sorted by
+		const std::array<const void*, 3> attached{ &nodes[0], &nodes[1], &nodes[2] };
+		scene.Take(LightAdded{ &light, &nodes[0], 1 });
+		scene.Take(LightRead<int>{ &light, 5, 7, &cell, 2, true }, attached);
+		const auto differs = [&](const void* a_cell, std::uint32_t a_keys, std::span<const void* const> a_places) {
+			const LightRead<int> read{ &light, 6, 7, a_cell, a_keys, true };
+			Require(!*scene.Unfound(read, a_places) == !scene.Differs(read, a_places), "a difference has a name");
+			return scene.Differs(read, a_places);
+		};
+		Require(!differs(&cell, 2, attached), "nothing changed");
+		Require(!differs(nullptr, 1, std::span(attached).first(1)), "a light that left the graph and still waits for its removal keeps what it had");
+		Require(differs(&other, 2, attached) == 5, "another cell is a difference");
+		Require(differs(&cell, 3, attached) == 5, "so is a key it can't be found by");
+		Require(differs(&cell, 1, std::array<const void*, 2>{ &nodes[0], &nodes[1] }) == 5, "and an object above it that it doesn't know");
+	}
+
+	void ALightWrittenWithNoHookIsFollowed()
+	{
+		g_case = "doubted lights";
+		Lights scene;
+		int light = 0, other = 0, node = 0;
+		int engine = 7;  // what the engine has for light
+		std::uint64_t order = 0;
+		std::size_t reads = 0;
+		const auto read = [&](const void* a_light) {
+			++reads;
+			scene.Take(LightRead<int>{ a_light, ++order, a_light == &light ? engine : 1 }, {});
+		};
+		const auto seal = [&] {
+			reads = 0;
+			const auto count = scene.ReadDoubted(read);
+			Require(count == reads, "each doubted light is read once");
+			return reads;
+		};
+		scene.Take(LightAdded{ &light, &node, 1 });
+		scene.Take(LightAdded{ &other, &node, 2 });
+		read(&light), read(&other);
+		Require(seal() == 0, "a light nobody doubts is not read");
+		engine = 8;
+		scene.Doubt(&light), scene.Doubt(&light);
+		(void)scene.TakeChanged();
+		Require(seal() == 1 && *scene.Find(&light) == 8 && scene.TakeChanged(), "a doubted light gets its value");
+		for (engine = 9; engine < 12; ++engine)
+			Require(seal() == 1 && *scene.Find(&light) == engine, "a light that goes on changing is followed");
+		--engine;
+		(void)scene.TakeChanged();
+		Require(seal() == 1 && seal() == 0 && !scene.TakeChanged(), "one that stays the same is left");
+		scene.Doubt(&light);
+		scene.Take(LightRemoved{ &light, 3 });
+		Require(seal() == 0 && !scene.Find(&light), "one that left is forgotten");
+		scene.Doubt(&light);
+		Require(seal() == 0, "a light that isn't here can't be doubted");
+	}
 }
 
 int main()
@@ -570,6 +629,8 @@ int main()
 	EachKeyHasOneFirstAndOneLast();
 	AKeyIsSetOnce();
 	ASweptLightLeaves();
+	ADetachedLightIsNoDifference();
+	ALightWrittenWithNoHookIsFollowed();
 	LightsEndWithWhatTheEngineHolds();
 	std::puts("HookStateTests: passed");
 	return 0;

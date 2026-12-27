@@ -111,6 +111,7 @@ namespace DCLF::Features::Grass
 		bool windy = false;                  // wind is in use
 		bool smallStart = false;             // CS_DCLF_TABLE_START=small: the tables start and stay small (no floors in Require)
 		std::uint64_t relocationCursor = 0;  // GpuTextures::RelocatedViews
+		float emissiveScale = 1.0f;          // what the True PBR rows' own emissive scale is multiplied by (SceneRenderer::EmissiveUnits)
 		std::vector<std::uint32_t> unbound;
 		// Slot counts as of the last commit that fit. An outgrown commit draws these until growth is adopted.
 		std::uint32_t sentInstanceSlots = 0, sentShapeSlots = 0, sentBucketSlots = 0;

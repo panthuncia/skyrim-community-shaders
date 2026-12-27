@@ -114,7 +114,7 @@ PHYS_SKY_ORG_HANDLES(ParticleDraw.PhysSky)
 #	include "Common/DCLFObjects.hlsli"
 #endif
 #if defined(PHYSICAL_SKY) && defined(RAIN)
-#	include "PhysicalSky/Lightning.hlsli"
+#	include "Common/PhysicalSky/Lightning.hlsli"
 #endif
 
 #if !defined(DYNAMIC_CUBEMAPS) && defined(IBL)
@@ -636,7 +636,7 @@ Texture2D<float4> TexGrayscaleTexture : register(t1);
 #	include "Common/Permutation.hlsli"
 #	include "Common/ShadowSampling.hlsli"
 #	if defined(PHYSICAL_SKY)
-#		include "PhysicalSky/Common.hlsli"
+#		include "Common/PhysicalSky/Common.hlsli"
 #	endif
 
 #	if defined(IBL)

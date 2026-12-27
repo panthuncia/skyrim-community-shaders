@@ -69,6 +69,8 @@ struct ExtendedMaterials : Feature
 
 	/** @brief Reads the LOD terrain again and rebakes its pages when Seasons of Skyrim is loaded: a save can hold another season in the same worldspace. */
 	virtual void GameLoaded() override;
+	/** @brief The terrain pages read the land again: the new forms may be another load order's. */
+	virtual void FormsReloaded() override;
 
 	/** @brief Bakes every page of the terrain virtual texture again. */
 	virtual void ClearShaderCache() override;
@@ -89,7 +91,7 @@ struct ExtendedMaterials : Feature
 	{
 		static constexpr Snapshot::BlockId kId = Snapshot::BlockId::ExtendedMaterials;
 
-		RE::TESWorldSpace* landWorldSpace = nullptr;       // LandWorldSpace()
+		RE::FormID landWorldSpace = 0;                     // LandWorldSpace()
 		std::vector<LandCell> landCells;                   // TerrainVTBake::LandCells()
 		std::shared_ptr<const LandscapeSeamsDrawn> seams;  // LandscapeSeamsFix::GetDrawn(), as of the update before
 		bool operator==(const Block&) const = default;
@@ -98,8 +100,8 @@ struct ExtendedMaterials : Feature
 	/** @brief Fills the block while the terrain virtual texture runs. Registered with Snapshot::RegisterCapture in PostPostLoad. Game thread. */
 	static void Capture(Snapshot::Builder& a_builder);
 
-	/** @brief The worldspace whose LAND the player's exterior cell uses (parents that share land data), or null indoors. Game state. */
-	static RE::TESWorldSpace* LandWorldSpace();
+	/** @brief The worldspace whose LAND the player's exterior cell uses (parents that share land data), or 0 indoors. Game state. */
+	static RE::FormID LandWorldSpace();
 
 	/** @brief What a page holds depends on these: a change evicts every page. */
 	uint64_t TerrainVTContentKey() const;

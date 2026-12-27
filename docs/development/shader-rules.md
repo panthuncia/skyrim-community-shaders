@@ -393,7 +393,8 @@ shows the background through the surface, often in stripes or patches that look 
 
 **How.**
 
-- Mark position math `precise` (`DXC_PRECISE` in shared headers).
+- Mark position math `precise`, also the result inside every function that makes part of it: DXC's SPIR-V output does not carry a
+  caller's `precise` into a called function. Write `lerp` out as `a + (b - a) * t`: there `precise` has no effect on it.
 - Decode 8-bit UNORM attributes exactly as the input assembler does. A plain `/ 255` is a reciprocal and a multiply, and half the
   values come out an ulp off (`package/Shaders/Common/DCLFVertexPull.hlsli`).
 - Make translations eye-relative before adding model-space offsets, so sums never round at world magnitude

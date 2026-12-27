@@ -291,6 +291,10 @@ namespace RenderGraph::Engine::Tripwire
 		HRESULT (*resizeBuffers)(UINT a_count, UINT a_width, UINT a_height, DXGI_FORMAT a_format, UINT a_flags) = nullptr;
 		HRESULT (*getDesc)(DXGI_SWAP_CHAIN_DESC* a_out) = nullptr;
 		HRESULT (*getContainingOutput)(IDXGIOutput** a_out) = nullptr;
+		/** @brief The swap chain's parent: the factory of the adapter the game renders on. */
+		HRESULT (*getFactory)(REFIID a_riid, void** a_out) = nullptr;
+		/** @brief How many presents the game has asked for, those that still wait for their frame included. */
+		UINT (*lastPresentCount)() = nullptr;
 		/** @} */
 		/** @name The device's queries. */
 		/** @{ */

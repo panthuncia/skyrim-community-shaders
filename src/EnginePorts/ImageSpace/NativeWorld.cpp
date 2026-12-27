@@ -6,6 +6,7 @@
 //
 // The globals are SE/AE pairs.
 
+#include "Compat/LocalMapEnhanced.h"
 #include "Compat/LocalMapUpgrade.h"
 #include "EnginePorts/ImageSpace/ChainSteps.h"
 #include "EnginePorts/ImageSpace/Core.h"
@@ -580,11 +581,13 @@ namespace RenderGraph::Engine::ImageSpace
 			block.taaResets = s_taaResets;
 			block.heightmapSteps = HeightmapStepBound();
 			CaptureScreenshots(block);
-			// The mod's settings can change while the map is closed, so its file is read as the map opens.
+			// A map mod's settings can change while the map is closed, so its file is read as the map opens.
 			static bool s_mapWasOpen = false;
-			if (const bool open = globals::state->isMapMenuOpen; std::exchange(s_mapWasOpen, open) != open && open)
+			if (const bool open = globals::state->isMapMenuOpen; std::exchange(s_mapWasOpen, open) != open && open) {
 				Compat::LocalMapUpgrade::ReadSettings();
-			block.mapLook = Compat::LocalMapUpgrade::Read();
+				Compat::LocalMapEnhanced::ReadSettings();
+			}
+			block.mapLook = ReadLocalMapLook();
 			a_builder.Set(block);
 		}
 

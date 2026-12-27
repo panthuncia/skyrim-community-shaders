@@ -105,7 +105,7 @@ namespace ShaderBindings
 		return desc;
 	}
 
-	org::OwnedDescriptorBinding CreateSampler(const rhi::SamplerDesc& a_desc)
+	org::OwnedDescriptorBinding TryCreateSampler(const rhi::SamplerDesc& a_desc, std::string& a_why)
 	{
 		std::shared_ptr<org::runtime::IDescriptorService> retained;
 		auto* service = Service(retained);
@@ -114,11 +114,21 @@ namespace ShaderBindings
 		try {
 			auto binding = service->CreateOwnedSampler(RenderGraphRuntime::Get().DeviceOwner(), a_desc);
 			if (!binding)
-				RenderGraph::Fatal("shader bindings", "the backend could not create a sampler");
+				a_why = "the backend could not create a sampler";
 			return binding;
 		} catch (const std::exception& e) {
-			RenderGraph::Fatal("shader bindings", fmt::format("the backend could not create a sampler: {}", e.what()));
+			a_why = fmt::format("the backend could not create a sampler: {}", e.what());
+			return {};
 		}
+	}
+
+	org::OwnedDescriptorBinding CreateSampler(const rhi::SamplerDesc& a_desc)
+	{
+		std::string why;
+		auto binding = TryCreateSampler(a_desc, why);
+		if (!binding)
+			RenderGraph::Fatal("shader bindings", why);
+		return binding;
 	}
 
 	org::OwnedDescriptorBinding Sampler(SamplerPreset a_preset)

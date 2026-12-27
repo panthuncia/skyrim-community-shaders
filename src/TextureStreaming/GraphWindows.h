@@ -26,6 +26,8 @@ namespace TextureStreaming::GraphWindows
 {
 	/** @brief Render thread, after each Present. Releases let-go windows and installs new ones. */
 	void FrameTick();
+	/** @brief Any thread. How many FrameTicks could show windows so far. A window that is made shows only at the next one. */
+	std::uint64_t FrameTicks();
 
 	/** @brief Any thread. Requested, and the graph is up. */
 	bool Available();
@@ -85,6 +87,7 @@ namespace TextureStreaming::GraphWindows
 	/**
 	* @brief On a window build's thread, while Available. Makes the window and queues it for the next FrameTick.
 	* @return Done once installed. Null when no window could be made, with why in a_why; a_why stays empty while the game exits.
+	* Throws when the graph has no room for the window: a full descriptor heap, or no memory for the upload.
 	*/
 	std::shared_ptr<PendingWindow> Queue(Upload a_upload, std::string& a_why);
 }

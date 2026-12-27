@@ -6,6 +6,7 @@
 #include "Diagnostics/Capture/Section.h"
 #include "DxvkLoader.h"
 #include "Features/GraphicsAPI.h"
+#include "GameExit.h"
 #include "I18n/I18n.h"
 #include "Menu.h"
 #include "Utils/FileSystem.h"
@@ -646,7 +647,7 @@ namespace Diagnostics::Sections::Radeon
 			logger::error("[AMD capture] the tool did not start: {}", tool.detail);
 			return;
 		}
-		std::atexit(&Shutdown);
+		GameExit::OnExit(&Shutdown);
 		// The driver connects when the game creates its device, which follows: wait until the tool listens.
 		std::unique_lock lock(tool.mutex);
 		if (!tool.changed.wait_for(lock, kReadyTimeout, [&] { return tool.state != State::Starting; }))

@@ -221,8 +221,21 @@ namespace
 	}
 }
 
+namespace
+{
+	/** @brief The limit follows what the reads find: a world shown at once is followed fast, a few objects that flicker cost nothing. */
+	void TheLimitFollowsTheShare()
+	{
+		using namespace SceneRenderer::HiddenSweep;
+		Require(ManyDiffer(200, 256) && ManyDiffer(32, 256) && ManyDiffer(512, 4096), "a part of the world");
+		Require(!ManyDiffer(31, 256) && !ManyDiffer(511, 4096), "a few in many");
+		Require(!ManyDiffer(4, 5) && !ManyDiffer(0, 0), "a few in a small batch");
+	}
+}
+
 int main()
 {
+	TheLimitFollowsTheShare();
 	ARoundReadsEachOnce();
 	NothingToRead();
 	WhatLeavesIsNotFollowed();

@@ -54,8 +54,8 @@ namespace GraphResources
 	/** @brief How long a resource's contents live. */
 	enum class Lifetime : std::uint8_t
 	{
-		Transient,   // written before any read, every frame, and read only within that frame: aliasable unless exported (a declared,
-					 // versioned one only by ORG's frame placement, which also places a native-owned export's versions)
+		Transient,  // written before any read, every frame, and read only within that frame: aliasable unless exported (a declared,
+		// versioned one only by ORG's frame placement, which also places a native-owned export's versions)
 		History,     // read in a later frame (ping-pong, temporal accumulation): never aliased
 		Persistent,  // written once or on a settings change: never aliased
 	};
@@ -390,7 +390,7 @@ namespace GraphResources
 
 		const D3D11_TEXTURE3D_DESC& Desc() const { return desc; }
 		ID3D11Texture3D* D3D11() const { return static_cast<ID3D11Texture3D*>(d3d11.get()); }
-		/** @brief Texture2D::Upload for mip 0 only: one entry per depth slice, in order. Mips past the first are left as they are. */
+		/** @brief Texture2D::Upload with one entry per depth slice, mip by mip. Mips past the last one given are left as they are. */
 		void Upload(std::span<const SubresourceData> a_depthSlices) const;
 
 		Extent CurrentExtent() const override;

@@ -567,8 +567,7 @@ float OpeningPS(OpeningVertex a_input) : SV_Target0
 {
 	const float rim = a_input.Depth.x / a_input.Depth.y;
 	const float depth = a_input.Clearance > 0 ? max(rim, 0.0) + a_input.Clearance : rim;
-	// Transmit-only: an opening is a hole, so every caster around it still casts.
-	return WindowShadow::EncodePane(depth, 0.0, 0.5, true);
+	return WindowShadow::EncodeOpening(depth);
 }
 
 #endif

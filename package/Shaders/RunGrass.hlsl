@@ -664,7 +664,7 @@ SamplerState DCLFGrassWrapSampler()
 }
 #			define SKYLIGHTING_LINEAR_WRAP_SAMPLER DCLFGrassWrapSampler()
 #		endif
-#		include "Skylighting/Skylighting.hlsli"
+#		include "Common/Skylighting.hlsli"
 #	endif
 
 #	if defined(IBL)
@@ -672,7 +672,7 @@ SamplerState DCLFGrassWrapSampler()
 #	endif
 
 #	if defined(PHYSICAL_SKY)
-#		include "PhysicalSky/Common.hlsli"
+#		include "Common/PhysicalSky/Common.hlsli"
 #	endif
 
 #	if defined(WATER_EFFECTS)

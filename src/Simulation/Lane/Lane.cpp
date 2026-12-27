@@ -263,6 +263,11 @@ namespace Simulation::Lane
 		return Tail::g_step.load(std::memory_order_acquire);
 	}
 
+	void JoinTail()
+	{
+		Tail::Join(Tail::JoinReason::Other);
+	}
+
 	std::uint64_t TailJoins() noexcept
 	{
 		return Tail::g_joins.load(std::memory_order_acquire);

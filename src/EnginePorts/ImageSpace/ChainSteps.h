@@ -217,7 +217,7 @@ namespace RenderGraph::Engine::ImageSpace
 
 	/**
 	* @brief Stages a chain step by its key in the build the frame runs (NativePost.cpp). The tonemap, TAA and the depth of field take their routed
-	* form when the held build has it.
+	* form when the held build has it. Returns whether the step's pass was queued: a step that lags draws nothing this frame.
 	*/
 	bool StageChainKey(StepKey a_key, std::uint8_t a_group, std::size_t a_effect, bool a_compute, std::array<std::uint32_t, 3> a_groups);
 

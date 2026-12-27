@@ -52,8 +52,22 @@ holds, the end queues the release behind that job, and the row keeps counting th
 7. A `Process` row states its limit: `limit` in words, and `maxItems` when the limit is a count.
 8. A holder never waits to be an object's last holder (a reference count of 1) before it lets go. Others wait for that
    too, and two such holders keep each other alive for good. The engine's model database frees a model only when its
-   count is 1. HDT-SMP and CS's own Landscape Seams Fix wait in the same way. Let go at an event instead:
-   the scene tree lets go of an object when it leaves the world and keeps only its key and the owner it had.
+   count is 1. HDT-SMP waits in the same way. Let go at an event instead: the scene tree lets go of an object when it
+   leaves the world and keeps only its key and the owner it had, and Landscape Seams Fix lets go of a land's quads when
+   the game releases the land's 3D.
+
+## Forms
+
+A `TESForm*` is not good for the session. After the Creations menu changes the content, after a save that needs inactive content, or
+after the console's `ForceReset`, the game frees every form and loads its data again (`Main::ResetGame` with `Main::fullReset`). The new forms are other
+objects, `PlayerCharacter` included, and their IDs can change with the load order. SKSE sends no message.
+
+- Keep the form's ID, or look the form up where it is used.
+- What must keep pointers, or data built from forms, lets go in `Feature::FormsUnloading` and rebuilds in `FormsReloaded`
+  (`Util::FormReload::Register` outside a feature).
+- A worker that reads forms holds a `Util::FormReload::Reading` while it does, and reads none when that is false.
+
+The `full-reset` command of cs-test runs one; the config `full-reset` runs three.
 
 ## The release lanes
 

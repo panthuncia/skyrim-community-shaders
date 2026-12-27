@@ -35,12 +35,12 @@
  * recorded no draw, so a closed menu leaves the screen, and any list goes after a second without a boundary.
  *
  * The deferred context also captures a plugin's discard maps of its dynamic buffers, so the data a list draws with is the data the
- * plugin wrote, however late the list runs.
+ * plugin wrote, however late the list runs. It takes updates of buffers that the thread's draws read too (OrderedWork).
  *
  * A thread's frame is cut where its draws change between the overlay and the plugin's own textures. A piece that writes the
  * plugin's own resources runs exactly once, also when a newer frame replaced it before a present: first at the next present, oldest
  * first. A replaced piece that only draws on the overlay is dropped, unless it holds maps. The newest frame's pieces run in their own
- * order, and nothing of a frame runs until there is a ring texture to show it in. Copies and updates run at once, or are recorded
+ * order, and nothing of a frame runs until there is a ring texture to show it in. Copies and other updates run at once, or are recorded
  * after such a piece that still waits (OrderedWork). While frames are rendered but not presented, what has to run does so
  * without composing (RunHeldPresent). When no frame is rendered at all, what waits is limited, and a drop is logged.
  *
@@ -118,13 +118,18 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 	 */
 	void EndWorkerList();
 
+	/** @brief The calling thread's draws may read a_buffer from now on: a plugin bound it as vertices, indices or a drawing stage's constants. */
+	void NoteDrawBuffer(ID3D11Buffer* a_buffer);
+
 	/**
 	 * @brief One copy, update, resolve or mip generation of another plugin, for the call's duration. It runs at once on the
 	 * side immediate context, after the compute recorded before it (RunCompute). When work the thread recorded into the plugin's own
 	 * resources still waits for a present, or the source is an engine texture, whose mirror only a present fills, it is recorded into
 	 * the thread's list instead, so the order is the plugin's.
 	 *
-	 * An update between two draws on the overlay still runs before both: only draws into the plugin's own resources hold it back.
+	 * An update of a buffer that the thread's draws read (NoteDrawBuffer) is always recorded, so each draw reads what the plugin wrote
+	 * before it. The first update of a buffer can come before anything bound it and runs at once. So does an update of a texture, or from
+	 * another thread than the draws': between two draws on the overlay it runs before both.
 	 */
 	class OrderedWork
 	{
@@ -469,10 +474,28 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 		/** @brief Shader resource views go through ShaderResource: native reads an engine texture through its mirror. */
 		ID3D11ShaderResourceView* Plain(ID3D11ShaderResourceView* a_view) const { return Noted(a_view, ShaderResource(a_view)); }
 
+		/** @brief A constant buffer, or a stream output target. A compute shader's isn't noted for draws: RunCompute keeps compute's order. */
+		ID3D11Buffer* Plain(ID3D11Buffer* a_buffer) const
+		{
+			auto* const taken = Noted(a_buffer, ForeignDraws::Plain(a_buffer));
+			const std::string_view bind = method;
+			if (!bind.starts_with("CS") && !bind.starts_with("SO"))
+				NoteDrawBuffer(taken);
+			return taken;
+		}
+
 		template <class T>
 		T* Essential(T* a_object) const
 		{
 			return Noted(a_object, ForeignDraws::Essential(a_object));
+		}
+
+		/** @brief Vertices or indices. */
+		ID3D11Buffer* Essential(ID3D11Buffer* a_buffer) const
+		{
+			auto* const taken = Noted(a_buffer, ForeignDraws::Essential(a_buffer));
+			NoteDrawBuffer(taken);
+			return taken;
 		}
 
 		template <class T>

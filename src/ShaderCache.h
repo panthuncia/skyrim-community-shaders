@@ -309,6 +309,8 @@ namespace SIE
 		void SetDiskCache(bool value);
 		/** @brief Deletes the shader store, so every shader compiles again. */
 		void DeleteDiskCache();
+		/** @brief Deletes the drivers' pipeline caches, so every pipeline builds again (RenderGraph::PipelineCache::Clear). */
+		void DeletePipelineCaches();
 		/** @brief True after a user action cleared every shader, until the menu banner is dismissed. */
 		bool IsRecachePending() const { return recachePending; }
 		void SetRecachePending(bool value) { recachePending = value; }
@@ -431,8 +433,10 @@ namespace SIE
 			uint64_t artifacts = 0;
 			uint64_t bytes = 0;
 			uint64_t maxBytes = 0;
+			uint64_t pipelineFiles = 0;  ///< The drivers' pipeline caches beside the store, of every device configuration
+			uint64_t pipelineBytes = 0;
 		};
-		/** @brief Measures the shader store on disk. This walks its folder, so call it away from the frame. */
+		/** @brief Measures the shader store and the pipeline caches on disk. This walks their folder, so call it away from the frame. */
 		ShaderStoreUsage GetShaderStoreUsage();
 		void ToggleErrorMessages();
 		bool IsHideErrors();

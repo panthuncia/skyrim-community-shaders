@@ -6,7 +6,6 @@
 #include "CSEditor/SceneManager/SceneManager.h"
 #include "CSEditor/SceneManager/SceneSettingsManager.h"
 #include "Deferred.h"
-#include "Diagnostics/Sections/Recovery.h"
 #include "Features/AtmosphericOptics.h"
 #include "Features/CSEditor.h"
 #include "Features/CameraLatencyFix.h"
@@ -160,7 +159,6 @@ namespace globals
 		float* cameraFar = nullptr;
 		float* deltaTime = nullptr;
 		RE::BSUtilityShader* utilityShader = nullptr;
-		RE::PlayerCharacter* player = nullptr;
 		RE::BGSGrassManager* grassManager = nullptr;
 		RE::Sky* sky = nullptr;
 		RE::UI* ui = nullptr;
@@ -276,7 +274,6 @@ namespace globals
 	{
 		using namespace game;
 		RefreshTES();
-		player = RE::PlayerCharacter::GetSingleton();
 		grassManager = RE::BGSGrassManager::GetSingleton();
 		tes = RE::TES::GetSingleton();
 		sky = RE::Sky::GetSingleton();
@@ -288,16 +285,6 @@ namespace globals
 
 		bShadowsOnGrass = RE::GetINISetting("bShadowsOnGrass:Display");
 		shadowMaskQuarter = RE::GetINISetting("iShadowMaskQuarter:Display");
-	}
-
-	void OnGameWindowClose()
-	{
-		game::quitGame = true;
-		Diagnostics::Sections::Recovery::Closing();
-		RenderGraph::Engine::Tripwire::Stop();
-		RenderGraph::Engine::Native::Shutdown();
-		if (shaderCache)
-			shaderCache->StopCompilation();
 	}
 
 	/**

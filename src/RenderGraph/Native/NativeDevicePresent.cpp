@@ -1,6 +1,8 @@
 // Submission and presentation: debug labels, commands outside the graphs (EmitCommands), the swap chain and its handle's
 // methods, kFRAMEBUFFER's slot and back buffer, and the present itself (queued on the submission thread, paced, timed).
 
+#include "I18n/I18n.h"
+#include "RenderGraph/Fatal.h"
 #include "RenderGraph/Native/FreeSlice.h"
 #include "RenderGraph/Native/NativeDeviceInternal.h"
 #include "StallProbe.h"
@@ -147,6 +149,7 @@ namespace RenderGraph::Engine::Native
 				return {};
 			source.width = desc.texture.width;
 			source.height = desc.texture.height;
+			source.hdr10 = FrameGen::NativePresenter::Get().FramesComposeHdr10();
 			return source;
 		}
 
@@ -228,7 +231,47 @@ namespace RenderGraph::Engine::Native
 
 		void NativeState::ResizeSwapchain(uint32_t a_count, uint32_t a_width, uint32_t a_height)
 		{
-			(void)presenter->Resize(a_count, a_width, a_height);
+			NotePresenterOutcome(presenter->Resize(a_count, a_width, a_height));
+		}
+
+		void NativeState::NotePresenterOutcome(org::services::Presenter::Outcome a_outcome)
+		{
+			using Outcome = org::services::Presenter::Outcome;
+			if (a_outcome == Outcome::ColorSpaceLost) {
+				// HDR Display then writes SDR for the composite and the swap chain, and one frame revision switches both.
+				hdr10Refused = true;
+				if (hdr10Supported.exchange(false, std::memory_order_relaxed))
+					logger::warn("[ORG native] the display no longer takes HDR10: nothing is shown until a frame revision switches to SDR");
+				return;
+			}
+			if (a_outcome == Outcome::SurfaceLost) {
+				if (madeFor.config.method == FrameGen::Method::kNone) {
+					logger::warn("[ORG native] the window's surface is lost; the next present makes the swap chain again");
+					waitingReplacement = madeFor;
+				} else if (!layerSurfaceLost.exchange(true, std::memory_order_acq_rel)) {
+					logger::warn("[ORG native] the window's surface is lost; frame generation's swap chain has to be made again");
+				}
+				return;
+			}
+			if (!presenter->Swapchain() || !presenter->WindowDrawable())
+				return;
+			const bool changed = outputChanged.exchange(false, std::memory_order_acq_rel);
+			if (!changed && presenter->Remakes() == outputReadAt)
+				return;
+			if (changed)
+				hdr10Refused = false;
+			ReadHdr10Support();
+		}
+
+		void NativeState::ReadHdr10Support()
+		{
+			outputReadAt = presenter->Remakes();
+			if (presenter->Swapchain()->ColorSpace() == rhi::SwapchainColorSpace::Hdr10St2084)
+				hdr10Refused = false;
+			// HDR10's images are 10-bit, and the present copies kFRAMEBUFFER bit for bit: a kFRAMEBUFFER the surface made 8-bit has no HDR10.
+			const bool hdr10 = !hdr10Refused && presenter->Hdr10Usable(format == DXGI_FORMAT_R10G10B10A2_UNORM);
+			if (hdr10Supported.exchange(hdr10, std::memory_order_relaxed) != hdr10)
+				logger::info("[ORG native] the display {} HDR10 now", hdr10 ? "takes" : "does not take");
 		}
 
 		void NativeState::LeaveWaiting()
@@ -248,8 +291,7 @@ namespace RenderGraph::Engine::Native
 			auto& swapchain = presenter->Swapchain();
 			const bool hdr10 = swapchain->ColorSpace() == rhi::SwapchainColorSpace::Hdr10St2084;
 			const bool layer = swapchain->Caps().presentationLayer;
-			// HDR10's images are 10-bit, and the present copies kFRAMEBUFFER bit for bit: a kFRAMEBUFFER the surface made 8-bit has no HDR10.
-			hdr10Supported.store(presenter->Hdr10Usable(format == DXGI_FORMAT_R10G10B10A2_UNORM), std::memory_order_relaxed);
+			ReadHdr10Support();
 			std::lock_guard guard(presentationLock);
 			adoptedPresentation.serial = a_serial;
 			adoptedPresentation.format = static_cast<std::uint32_t>(hdr10 ? rhi::Format::R10G10B10A2_UNorm : swapchainFormat);
@@ -267,16 +309,18 @@ namespace RenderGraph::Engine::Native
 			};
 			if (Lost())
 				return;
+			// The newest request. An older one that still waits is superseded.
+			waitingReplacement.reset();
 			const auto start = std::chrono::steady_clock::now();
 			WaitPresents();
 			if (Lost())
 				return;
 			// HDR10 the output cannot show presents SDR, and so does a kFRAMEBUFFER the surface made 8-bit: HDR10's images are 10-bit,
-			// and the present copies bit for bit.
-			const bool hdr = a_config.hdr && presenter->Hdr10Usable(format == DXGI_FORMAT_R10G10B10A2_UNORM);
-			if (a_config.hdr && !hdr)
-				logger::warn("[ORG native] HDR is on, but the display path does not take HDR10 (ST.2084, Rec. 2020){}. Presenting SDR.",
-					format == DXGI_FORMAT_R10G10B10A2_UNORM ? "" : ", and kFRAMEBUFFER is not 10-bit");
+			// and the present copies bit for bit. HDR Display only asks for HDR10 while the output takes it, so this is an output that
+			// changed since. The frames composed for HDR10 are not shown, and hdr10Supported makes HDR Display ask for SDR. Without a
+			// swap chain to ask (an earlier try found the window without a client area), making it tells.
+			const bool tenBit = format == DXGI_FORMAT_R10G10B10A2_UNORM;
+			bool hdr = a_config.hdr && (presenter->Swapchain() ? presenter->Hdr10Usable(tenBit) : tenBit);
 			// The presenter keeps the window, size, image count and format.
 			rhi::SwapchainDesc desc{};
 			desc.presentationLayer = a_config.method != FrameGen::Method::kNone;
@@ -284,7 +328,6 @@ namespace RenderGraph::Engine::Native
 			// BasicRHI picks the first mode from allowTearing. Otherwise tearing is always allowed: a present with vsync does not tear, and
 			// the player can switch vsync off without a new swap chain.
 			desc.allowTearing = !(desc.presentationLayer && a_config.vsync);
-			desc.colorSpace = hdr ? rhi::SwapchainColorSpace::Hdr10St2084 : rhi::SwapchainColorSpace::SrgbNonlinear;
 			// The step gets this request's method: the render thread may already want a frame generation plugin for a later request, and a
 			// plugin loaded now would wrap a swap chain that BasicRHI was not told has a layer.
 			const auto tornDown = [&] {
@@ -293,11 +336,33 @@ namespace RenderGraph::Engine::Native
 			};
 			// A presentation layer keeps the vsync it was made for in its presents.
 			rhi::Result created = rhi::Result::Ok;
-			const auto replaced = presenter->Replace(desc, desc.presentationLayer ? std::optional<bool>(a_config.vsync) : std::nullopt, tornDown, &created);
-			if (replaced == org::services::Presenter::Outcome::Failed)
-				RenderGraph::Fatal("native device", fmt::format("the swap chain could not be made for {} (BasicRHI result {}). {}", describe(), static_cast<int>(created), DiscordOverlayNote()));
-			if (replaced != org::services::Presenter::Outcome::Done)
+			using Outcome = org::services::Presenter::Outcome;
+			const auto replace = [&] {
+				desc.colorSpace = hdr ? rhi::SwapchainColorSpace::Hdr10St2084 : rhi::SwapchainColorSpace::SrgbNonlinear;
+				return presenter->Replace(desc, desc.presentationLayer ? std::optional<bool>(a_config.vsync) : std::nullopt, tornDown, &created);
+			};
+			auto replaced = replace();
+			// The output changed between the question and the creation.
+			const bool refused = replaced == Outcome::ColorSpaceLost;
+			if (refused) {
+				hdr10Refused = true;
+				hdr = false;
+				replaced = replace();
+			}
+			if (replaced == Outcome::Lost)
 				return;
+			if (replaced == Outcome::Deferred) {
+				waitingReplacement = Replacement{ a_config, a_serial };
+				logger::info("[ORG native] presentation request {} ({}) waits for a present with a client area", a_serial, describe());
+				return;
+			}
+			if (replaced != Outcome::Done)
+				RenderGraph::Fatal("native device", fmt::format("the swap chain could not be made for {} (BasicRHI result {}). {}", describe(), static_cast<int>(created), DiscordOverlayNote()));
+			if (a_config.hdr && !hdr)
+				logger::warn("[ORG native] HDR is on, but the display path does not take HDR10 (ST.2084, Rec. 2020){}. Presenting SDR.",
+					tenBit ? "" : ", and kFRAMEBUFFER is not 10-bit");
+			madeFor = { a_config, a_serial };
+			layerSurfaceLost.store(false, std::memory_order_release);
 			if (!SetSwapchainLatency())
 				RenderGraph::Fatal("native device", fmt::format("the new swap chain refused a frame latency of {}", frameLatency.load() + 1));
 			PublishPresentation(a_serial, a_config.vsync);
@@ -312,8 +377,10 @@ namespace RenderGraph::Engine::Native
 			if (a_flags & DXGI_PRESENT_TEST)
 				return S_OK;
 			// Once a frame, what finished context work kept goes.
-			if (g_device)
+			if (g_device) {
 				g_device->immediate.ReleaseDone();
+				g_device->creations.ReleaseDone();
+			}
 			if (RenderGraphRuntime::Get().QueuesPresent())
 				return QueuePresent(a_syncInterval);
 			// The render owner's epochs must reach the queue before this present, and so must what they wait for. Nothing is queued
@@ -401,6 +468,16 @@ namespace RenderGraph::Engine::Native
 			// This frame's, taken also when nothing presents: a later present must not wait for them.
 			auto waits = RenderGraphRuntime::Get().TakePresentWaits();
 			const uint64_t queued = queuedPresents.load(std::memory_order_relaxed);
+			if (Lost() && presenter && !windowCloses.load(std::memory_order_acquire)) {
+				// Frame generation can answer that the device is lost while it is not, and then nothing else ever fails: the picture would
+				// stand still with no word. A device that is lost fails this frame's submissions first, which run before this task and report it.
+				RenderGraphRuntime::Get().QueueOnSubmitThread([] {
+					RenderGraph::Fatal("Presentation", "the swap chain no longer takes frames",
+						{ .what = T("ui.fatal.present", "The game's picture can no longer be shown on the screen."),
+							.advice = T("ui.fatal.present_advice", "Start the game again. If it keeps happening, turn frame generation off, or choose another kind of it.") });
+				});
+				return S_OK;
+			}
 			if (Lost() || !backBuffer)
 				return S_OK;
 			// The version current now, since the render thread may adopt the next one before this present runs.
@@ -455,10 +532,24 @@ namespace RenderGraph::Engine::Native
 
 		HRESULT NativeState::PresentLocked(UINT a_syncInterval, const PresentSource& a_source)
 		{
+			// A replacement that waited for the window, before this frame is shown.
+			if (waitingReplacement && presenter->WindowDrawable()) {
+				// A copy: ReplacePresentation clears it. A newer request is queued behind this present and replaces the swap chain itself.
+				if (const Replacement waiting = *waitingReplacement; waiting.serial == FrameGen::NativePresenter::Get().RequestedSerial())
+					ReplacePresentation(waiting.config, waiting.serial);
+				else
+					waitingReplacement.reset();
+			}
+			// The picture and the swap chain have to agree on the colour space, or the frame would show HDR10's values as SDR ones or the
+			// other way round. The screen keeps the last frame until they do: until the revision that waits for this swap chain is
+			// adopted, or the one that HDR Display's next answer to hdr10Supported makes.
+			auto& shown = presenter->Swapchain();
+			const bool agrees = shown && (shown->ColorSpace() == rhi::SwapchainColorSpace::Hdr10St2084) == a_source.hdr10;
 			// The slot is the graph's, so the copy always goes through the ledger. A lost device is already reported, and the game's
 			// frame still ends.
-			(void)presenter->Present(backBuffer && a_source.graph ? a_source.graph.get() : nullptr, a_source.graph, a_source.width, a_source.height,
+			const auto outcome = presenter->Present(backBuffer && agrees ? a_source.graph.get() : nullptr, a_source.graph, a_source.width, a_source.height,
 				a_syncInterval > 0);
+			NotePresenterOutcome(outcome);
 			// The vendor's present makes and shows frames of its own, on its own queues.
 			if (auto&& chain = presenter->Swapchain(); chain && chain->Caps().presentationLayer)
 				org::capture::NoteOpaque("frame generation", {});
@@ -531,30 +622,51 @@ namespace RenderGraph::Engine::Native
 			return S_OK;
 		}
 
+		namespace
+		{
+			/** @brief a_adapter's output that shows a_monitor, null when it has none. a_first gets its first output when it is empty. */
+			winrt::com_ptr<IDXGIOutput> OutputOf(IDXGIAdapter& a_adapter, HMONITOR a_monitor, winrt::com_ptr<IDXGIOutput>& a_first)
+			{
+				winrt::com_ptr<IDXGIOutput> output;
+				for (UINT i = 0; SUCCEEDED(a_adapter.EnumOutputs(i, output.put())); ++i, output = nullptr) {
+					DXGI_OUTPUT_DESC desc{};
+					if (SUCCEEDED(output->GetDesc(&desc)) && desc.Monitor == a_monitor)
+						return output;
+					if (!a_first)
+						a_first = output;
+				}
+				return nullptr;
+			}
+		}
+
 		HRESULT SwapChainGetContainingOutput(IDXGIOutput** a_out)
 		{
 			if (!a_out)
 				return E_POINTER;
 			*a_out = nullptr;
-			if (!g_device->adapter)
-				return DXGI_ERROR_NOT_FOUND;
 			// Prefer the output whose monitor holds most of the window.
 			const HMONITOR monitor = ::MonitorFromWindow(g_device->window, MONITOR_DEFAULTTONEAREST);
 			winrt::com_ptr<IDXGIOutput> first;
-			for (UINT i = 0;; ++i) {
-				winrt::com_ptr<IDXGIOutput> output;
-				if (FAILED(g_device->adapter->EnumOutputs(i, output.put())))
-					break;
-				DXGI_OUTPUT_DESC desc{};
-				if (SUCCEEDED(output->GetDesc(&desc)) && desc.Monitor == monitor) {
+			if (g_device->adapter)
+				if (auto output = OutputOf(*g_device->adapter, monitor, first)) {
 					*a_out = output.detach();
 					return S_OK;
 				}
-				if (!first)
-					first = output;
+			// Laptops and PCs with several GPUs: the monitor hangs on another one, and Windows copies the frames there. Its size, refresh rate
+			// and HDR state are what counts. A new factory also lists what was plugged in since the start.
+			winrt::com_ptr<IDXGIFactory1> factory;
+			if (SUCCEEDED(::CreateDXGIFactory1(IID_PPV_ARGS(factory.put())))) {
+				winrt::com_ptr<IDXGIAdapter> adapter;
+				for (UINT i = 0; SUCCEEDED(factory->EnumAdapters(i, adapter.put())); ++i, adapter = nullptr) {
+					winrt::com_ptr<IDXGIOutput> other;
+					if (auto output = OutputOf(*adapter, monitor, other)) {
+						*a_out = output.detach();
+						return S_OK;
+					}
+				}
 			}
-			// The window is on a monitor of another GPU, or of none: the caller gets one of this GPU's, whose size, refresh rate and HDR
-			// state may differ. Logged once per monitor.
+			// No GPU lists the window's monitor: the caller gets one of this GPU's, whose size, refresh rate and HDR state may differ. Logged
+			// once per monitor.
 			static std::atomic<HMONITOR> logged{ nullptr };
 			if (logged.exchange(monitor, std::memory_order_relaxed) != monitor)
 				logger::warn("[Display] the game asked for the window's output, and got {}: {}",
@@ -564,6 +676,17 @@ namespace RenderGraph::Engine::Native
 			*a_out = first.detach();
 			return S_OK;
 		}
+
+		HRESULT SwapChainGetFactory(REFIID a_riid, void** a_out)
+		{
+			if (!a_out)
+				return E_POINTER;
+			*a_out = nullptr;
+			return g_device->adapter ? g_device->adapter->GetParent(a_riid, a_out) : DXGI_ERROR_NOT_FOUND;
+		}
+
+		// Wraps as DXGI's does.
+		UINT SwapChainLastPresentCount() { return static_cast<UINT>(g_device->queuedPresents.load(std::memory_order_relaxed)); }
 	}
 
 	std::shared_ptr<org::VersionedTexture> BackBufferSlot()

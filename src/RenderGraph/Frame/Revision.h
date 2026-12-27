@@ -275,8 +275,19 @@ namespace RenderGraph::Frame::Revision
 	*/
 	bool ReturnPostedFragment(Fragment a_fragment);
 
-	/** @brief Any thread. The last adopted revision's serial, 0 before the first. */
-	std::uint64_t AdoptedSerial();
+	/** @brief Where adoption stands. */
+	struct AdoptionMark
+	{
+		bool running = false;                // the coordinator is installed, so revisions adopt
+		std::uint64_t revision = 0;          // the last adopted revision's serial, 0 before the first
+		std::uint64_t adoptedVariables = 0;  // the change serial of the variables that revision carried
+		std::uint64_t takenVariables = 0;    // the change serial of the newest variables a Begin took
+	};
+
+	/**
+	* @brief Any thread. A write a Begin took is adopted once adoptedVariables reaches the takenVariables read after that Begin.
+	*/
+	AdoptionMark Mark();
 
 	/** @brief A version an adoption replaced that something still holds. */
 	struct HeldVersion

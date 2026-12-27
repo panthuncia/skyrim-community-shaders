@@ -58,26 +58,25 @@ namespace GameThread
 			std::scoped_lock lock(queue.mutex);
 			queue.tasks.push_back({ std::string(a_what), std::move(a_task) });
 		}
+	}
 
-		/** @brief The main tick: runs the tasks queued so far, in order. */
-		void RunTasks()
+	void RunQueued()
+	{
+		std::vector<Task> tasks;
 		{
-			std::vector<Task> tasks;
-			{
-				auto& queue = Get();
-				std::scoped_lock lock(queue.mutex);
-				tasks.swap(queue.tasks);
-			}
-			for (auto& task : tasks)
-				RunTask(task);
+			auto& queue = Get();
+			std::scoped_lock lock(queue.mutex);
+			tasks.swap(queue.tasks);
 		}
+		for (auto& task : tasks)
+			RunTask(task);
 	}
 
 	void Install()
 	{
 		if (g_installed.exchange(true))
 			return;
-		if (!RenderGraph::Engine::MainTick::AddIdle("the game-thread command queue", RunTasks))
+		if (!RenderGraph::Engine::MainTick::AddIdle("the game-thread command queue", RunQueued))
 			RenderGraph::Fatal("game-thread queue", "the frame-job wait is not hooked, so the UI's engine writes would never run");
 	}
 

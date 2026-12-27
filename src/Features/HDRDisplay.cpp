@@ -214,7 +214,6 @@ namespace
 
 bool HDRDisplay::isHDRMonitor = false;
 bool HDRDisplay::isHDRCapableMonitor = false;
-bool HDRDisplay::wasExclusiveFullscreen = false;
 HDRDisplay::HostHdr HDRDisplay::hostHdr = HDRDisplay::HostHdr::kNone;
 bool HDRDisplay::hostSnap = false;
 std::string HDRDisplay::hostWaylandSocket;
@@ -332,15 +331,6 @@ void HDRDisplay::DrawSettings()
 			Util::Text::WrappedWarning("%s", message.c_str());
 	}
 
-	const bool isExclusiveFullscreen = globals::features::upscaling.loaded ? !globals::features::upscaling.isWindowed : wasExclusiveFullscreen;
-
-	if (isExclusiveFullscreen) {
-		ImGui::Spacing();
-		Util::Text::WrappedWarning(T(TKEY("exclusive_fullscreen_warning"), "WARNING: Exclusive Fullscreen detected."));
-		Util::Text::WrappedWarning(T(TKEY("exclusive_fullscreen_warning_detail"), "HDR is not compatible with Exclusive Fullscreen and may not work correctly. Switch to Borderless Windowed mode for proper HDR support."));
-		ImGui::Spacing();
-	}
-
 	ImGui::Spacing();
 
 	bool oldEnableHDR;
@@ -418,6 +408,10 @@ void HDRDisplay::DrawSettings()
 		if (!isHDRMonitor && settings.enableHDR) {
 			ImGui::Spacing();
 			Util::Text::WrappedWarning(T(TKEY("enabled_without_detected_display"), "HDR is enabled but no HDR display was detected."));
+		}
+		if (settings.enableHDR && startedWithHdr == false) {
+			ImGui::Spacing();
+			Util::Text::WrappedInfo("%s", T(TKEY("restart_for_precision"), "HDR was off when the game started. Restart the game for smoother gradients."));
 		}
 	}
 
@@ -634,10 +628,9 @@ void HDRDisplay::PreCreateRenderTargets()
 			enableHDR = settings.enableHDR;
 		}
 		// The session's first value stays, so kMAIN's format never changes at a later target set (a fatal shape change).
-		static std::optional<bool> s_first;
-		if (!s_first)
-			s_first = enableHDR;
-		enableHDR = *s_first;
+		if (!startedWithHdr)
+			startedWithHdr = enableHDR;
+		enableHDR = *startedWithHdr;
 		setting->data.b = enableHDR;
 		logger::info("[HDR Display] bUse64bitsHDRRenderTarget set to {}, as HDR is", enableHDR);
 	} else {
@@ -667,13 +660,21 @@ namespace
 	};
 
 	/**
-	* @brief The HDR setting as a frame variable. Written every frame, so only a change is an event. The setting is also the swap chain's colour space, so a revision that changes it waits for the swap chain.
+	* @brief The HDR setting as a frame variable, while the display takes HDR10. Written every frame, so only a change is an event.
+	* It is also the swap chain's colour space, and both writes reach the frame in one revision. So when Windows' HDR switch goes off
+	* or the window moves to an SDR monitor, the composite and the swap chain switch to SDR together, and back once HDR10 returns.
+	* The setting stays as the player left it. Render thread.
 	*/
 	void RaiseHdrVariable(bool a_enableHDR, std::string_view a_writer)
 	{
 		namespace Vars = RenderGraph::Frame::Vars;
-		Vars::Set(Vars::HdrEnabled(), a_enableHDR, a_writer);
-		FrameGen::PresentationRevision::SetHdr(a_enableHDR, a_writer);
+		const bool shown = a_enableHDR && FrameGen::NativePresenter::Get().OutputTakesHdr10().value_or(false);
+		static bool s_withheld = false;
+		if (const bool withheld = a_enableHDR && !shown; std::exchange(s_withheld, withheld) != withheld)
+			logger::info("[HDR] {}", withheld ? "HDR is on, but the display does not take HDR10: the frame is SDR" : a_enableHDR ? "the display takes HDR10 again" :
+																																   "HDR is off");
+		Vars::Set(Vars::HdrEnabled(), shown, a_writer);
+		FrameGen::PresentationRevision::SetHdr(shown, a_writer);
 	}
 }
 
@@ -893,11 +894,7 @@ void HDRDisplay::ClearUIBuffer()
 void HDRDisplay::ApplyHDR()
 {
 	ZoneScoped;
-	HDRDataCB constants{};
-	{
-		std::lock_guard<std::mutex> lock(settingsMutex);
-		constants = BuildHDRData();
-	}
+	const HDRDataCB constants = FrameHDRData();
 
 	// A movie frame's scene clear, made before the composite (PrepareMovieDraw). One from an earlier frame whose composite never ran
 	// is dropped, since that frame's scene was never read.
@@ -974,6 +971,12 @@ float4 HDRDisplay::GetSharedDataHDR() const
 		static_cast<float>(settings.hdrPeakNits),
 		menuSceneEncoding
 	};
+}
+
+HDRDisplay::HDRDataCB HDRDisplay::FrameHDRData()
+{
+	std::lock_guard<std::mutex> lock(settingsMutex);
+	return BuildHDRData();
 }
 
 HDRDisplay::HDRDataCB HDRDisplay::BuildHDRData() const

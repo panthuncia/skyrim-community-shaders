@@ -28,6 +28,11 @@ namespace RE
 * @brief Writers publish what they moved: the actor and object families of the simulation publication (further down). FrameValues'
 * move keys index the movers: a writer's key (its reference or node) names the movers whose rows it publishes.
 */
+namespace SceneRenderer
+{
+	class TexcoordRecords;
+}
+
 namespace SceneRenderer::WriterPublish
 {
 	/** @brief What a mover's row is sampled from. Pointers the frame values' kept movers hold. */
@@ -284,4 +289,6 @@ namespace SceneRenderer::WriterPublish
 	TexcoordRead TryTexcoordsAt(const RE::BSShaderMaterial* a_material, std::uint32_t a_buffer, std::uint64_t a_flips, std::array<float, 4>& a_out);
 	/** @brief Whether a_material's newest texcoord record holds different values in its two buffers. The address is only a key. Any thread. */
 	bool TexcoordBuffersDiffer(const RE::BSShaderMaterial* a_material);
+	/** @brief The records, for the one reader that follows them: the texture transforms' frame start (TexcoordRecords::Follow). Game half. */
+	TexcoordRecords& FollowedTexcoords();
 }

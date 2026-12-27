@@ -654,10 +654,22 @@ namespace SceneRenderer::ScenePublish::ValueLane
 			}
 		};
 		static ankerl::unordered_dense::set<const void*> loggedLinks;
+		// Where the next reads found the objects. Made when an object is missing: most checks have none.
+		ankerl::unordered_dense::map<const void*, const Reads::Link*> later;
+		const auto stillThere = [&](const Reads::Link& a_link) {
+			if (later.empty())
+				for (const auto& link : last->links)
+					later.emplace(link.key, &link);
+			const auto it = later.find(a_link.key);
+			return it != later.end() && it->second->parent == a_link.parent && it->second->slot == a_link.slot;
+		};
 		for (const auto& link : reads->links) {
 			g_stats.checked.fetch_add(1, std::memory_order_relaxed);
 			const auto* entry = tree.Find(link.key);
 			if (entry && (entry->link > reads->linksNumber || !tree.InWorld(*entry)))
+				continue;
+			// One that left since may be forgotten already: what takes the subtree apart names it again, out of the world.
+			if (!entry && !stillThere(link))
 				continue;
 			const void* parent = entry ? tree.entries[entry->parent].key : nullptr;
 			if (parent == link.parent && entry->slot == link.slot)

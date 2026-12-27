@@ -25,7 +25,6 @@
 #include "Features/LinearLighting.h"
 #include "Utils/ColorSpace.h"
 #include "Utils/GameThread.h"
-#include "Utils/NativeHooks.h"
 
 #include <algorithm>
 #include <array>
@@ -54,20 +53,9 @@ namespace
 		       std::ranges::any_of(kActivateKeys, [](auto key) { return ImGui::IsKeyPressed(key); });
 	}
 
-	bool skipVanillaDoF = false;
 	bool skipVanillaBloom = false;
 	std::optional<bool> savedVanillaLensFlare;  // game thread
 	bool lensFlareReplaced = false;             // the choice last handed to the game thread
-
-	struct VanillaDoF_IsActive
-	{
-		static bool thunk(RE::ImageSpaceEffectDepthOfField* effect)
-		{
-			NativeHooks::Fired<VanillaDoF_IsActive>();
-			return !skipVanillaDoF && func(effect);
-		}
-		static inline REL::Relocation<decltype(thunk)> func;
-	};
 }
 
 namespace
@@ -553,7 +541,6 @@ void PostProcessing::SetupResources()
 
 void PostProcessing::Reset()
 {
-	skipVanillaDoF = false;
 	skipVanillaBloom = false;
 }
 
@@ -562,7 +549,7 @@ PostProcessing::CopyCB PostProcessing::OutputConversion(bool a_colorGraded, bool
 	auto& ll = globals::features::linearLighting;
 	const bool sceneOutput = globals::state->GetTonemapOwner() != State::TonemapOwner::kPostProcessing;
 	const auto sceneGamut = ll.IsACEScgActive() ? Gamut::ACEScg : Gamut::Rec709;
-	const auto displayGamut = globals::features::hdrDisplay.loaded && globals::features::hdrDisplay.settings.enableHDR ? Gamut::Rec2020 : Gamut::Rec709;
+	const auto displayGamut = globals::features::hdrDisplay.loaded && globals::features::hdrDisplay.IsHDREnabledForFrame() ? Gamut::Rec2020 : Gamut::Rec709;
 	return {
 		.inputGamut = a_colorGraded ? displayGamut : sceneGamut,
 		.outputGamut = sceneOutput ? sceneGamut : displayGamut,
@@ -597,18 +584,22 @@ bool PostProcessing::WantsAutoHDR() const
 	return colorGrading && colorGrading->IsActive() && colorGrading->WantsAutoHDR();
 }
 
+bool PostProcessing::Replaces(FeaturePipelineIndex a_index, bool a_active) const
+{
+	const auto& feature = pipeline[static_cast<size_t>(a_index)];
+	return a_active && loaded && !bypass && feature && feature->IsActive() &&
+	       (!globals::state->IsMainOrLoadingMenuOpen() || (!globals::features::linearLighting.IsLinearLightingActive() && !feature->DisableInMainLoadingMenu()));
+}
+
+bool PostProcessing::SkipsVanillaDoF() const
+{
+	return Replaces(FeaturePipelineIndex::DoF, globals::state->PeekTonemapOwner() == State::TonemapOwner::kPostProcessing);
+}
+
 void PostProcessing::UpdateVanillaEffects(bool active)
 {
-	const bool runnable = active && loaded && !bypass;
-	const bool inMainLoadingMenu = globals::state->IsMainOrLoadingMenuOpen();
-	const bool linear = globals::features::linearLighting.IsLinearLightingActive();
-	const auto replaces = [&](FeaturePipelineIndex idx) {
-		const auto& feature = pipeline[static_cast<size_t>(idx)];
-		return runnable && feature && feature->IsActive() &&
-		       (!inMainLoadingMenu || (!linear && !feature->DisableInMainLoadingMenu()));
-	};
+	const auto replaces = [&](FeaturePipelineIndex idx) { return Replaces(idx, active); };
 
-	skipVanillaDoF = replaces(FeaturePipelineIndex::DoF);
 	skipVanillaBloom = replaces(FeaturePipelineIndex::PhysicalGlare) || replaces(FeaturePipelineIndex::CODBloom);
 	// A settings change writes the vanilla lens flare's INI value: game state, written on the game thread when the choice changes.
 	const bool replaceLensFlare = replaces(FeaturePipelineIndex::LensFlare);
@@ -701,7 +692,7 @@ void PostProcessing::Capture(Snapshot::Builder& a_builder)
 		if (auto* target = resolver.FindTarget(console, block.consoleRef))
 			block.dofTarget = resolve(target);
 	}
-	if (auto* player = CS_ENGINE_READ(Player, CapturePoint, globals::game::player)) {
+	if (auto* player = CS_ENGINE_READ(Player, CapturePoint, RE::PlayerCharacter::GetSingleton())) {
 		auto* ui = CS_ENGINE_READ(UI, CapturePoint, globals::game::ui);
 		block.raceMenu = ui && ui->IsMenuOpen(RE::RaceSexMenu::MENU_NAME);
 		if (block.raceMenu)
@@ -743,7 +734,4 @@ void PostProcessing::PostPostLoad()
 	Diagnostics::Capture::RegisterSnapshot("post-processing.json", Diagnostics::Capture::Thread::Render, Diagnostics::Capture::Moment::StartAndEnd,
 		[](std::string_view) { return globals::features::postProcessing.DescribeState(); });
 	Snapshot::RegisterCapture(&PostProcessing::Capture);
-	logger::info("Hooking preprocess passes");
-	stl::write_vfunc<0x6, VanillaDoF_IsActive>(RE::VTABLE_ImageSpaceEffectDepthOfField[0]);
-	NativeHooks::Reached<VanillaDoF_IsActive>("a frame whose post chain reads the engine's image effects");
 }

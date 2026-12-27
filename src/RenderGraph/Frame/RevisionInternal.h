@@ -290,7 +290,8 @@ namespace RenderGraph::Frame::Revision
 			std::uint64_t adoptedLines = 0;
 			// Which frame placements follow from a size change. Only where the driver needs its slots kept.
 			org::runtime::SizeChangeMoves sizeMoves;
-			std::atomic<std::uint64_t> adoptedSerial{ 0 };  // AdoptedSerial's
+			// Mark's values, any thread.
+			std::atomic<std::uint64_t> markRevision{ 0 }, markAdoptedVariables{ 0 }, markTakenVariables{ 0 };
 			// The input producers by variable name (RegisterInputProducer).
 			std::mutex producerMutex;
 			std::map<std::string, InputProducer, std::less<>> producers;

@@ -23,6 +23,7 @@
 #include "Features/InteriorSun.h"
 #include "Features/TreeWind.h"
 #include "RenderGraph/Async/Lanes.h"
+#include "RenderGraph/PipelineCache.h"
 #include "RenderGraph/RenderGraphRuntime.h"
 
 #include "Plugin.h"
@@ -1120,6 +1121,11 @@ namespace SIE
 		logger::info("Deleted disk cache");
 	}
 
+	void ShaderCache::DeletePipelineCaches()
+	{
+		RenderGraph::PipelineCache::Clear();
+	}
+
 	ShaderCache::ShaderCache() = default;
 
 	bool ShaderCache::UseFileWatcher() const
@@ -1302,11 +1308,12 @@ namespace SIE
 	ShaderCache::ShaderStoreUsage ShaderCache::GetShaderStoreUsage()
 	{
 		const auto usage = Util::SharedShaderStore()->MeasureArtifacts();
+		const auto pipelines = RenderGraph::PipelineCache::MeasureDisk();
 		std::error_code ec;
 		const std::filesystem::path relative = Util::ShaderStoreFolder();
 		const auto absolute = std::filesystem::absolute(relative, ec);
 		return { Util::WStringToString((ec ? relative : absolute).wstring()), usage.count, usage.bytes,
-			static_cast<uint64_t>(globals::state->shaderStoreMaxMB.load(std::memory_order_relaxed)) << 20 };
+			static_cast<uint64_t>(globals::state->shaderStoreMaxMB.load(std::memory_order_relaxed)) << 20, pipelines.files, pipelines.bytes };
 	}
 
 	bool ShaderCache::IsHideErrors()

@@ -4,6 +4,7 @@
 #include "Deferred.h"
 #include "EnginePorts/ImageSpace/ImageSpace.h"
 #include "EnginePorts/ImageSpace/ImageSpaceBlock.h"
+#include "Features/PostProcessing.h"
 #include "Features/Upscaling.h"
 #include "Features/VolumetricLighting/VolumetricLightingPasses.h"
 #include "Globals.h"
@@ -112,6 +113,8 @@ namespace RenderGraph::Frame::PostChain
 		fields.read = true;
 		fields.ldr = in->usesLdr;
 		fields.slots = in->eof ? static_cast<std::uint8_t>(in->gameSlots | (Global<bool>(kRefractionDrawn) ? 2u : 0u)) : std::uint8_t(0);
+		if (globals::features::postProcessing.SkipsVanillaDoF())
+			fields.slots &= static_cast<std::uint8_t>(~kDepthOfFieldSlot);
 		fields.hdr = in->hdr;
 		fields.effects11 = globals::state && globals::state->PeekTonemapOwner() == ::State::TonemapOwner::kEffects11;
 		fields.bloom = static_cast<std::uint8_t>(std::clamp(static_cast<std::int32_t>(in->At(kBloomRadius)) - 1, 0, 6));

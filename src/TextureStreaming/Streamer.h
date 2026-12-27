@@ -85,8 +85,8 @@ namespace TextureStreaming
 	bool BaseReady(const ID3D11ShaderResourceView* a_view);
 
 	/**
-	 * @brief Whether a view is a shell whose window, if it has none, may still come: a failed load is tried again until it failed several
-	 * times in a row. The window listener hears of the window that ends such a wait. Any thread.
+	 * @brief Whether a view is a shell whose window, if it has none, is worth waiting for. False once its file counts as broken: that is
+	 * still tried now and then, and the window listener hears of a window that comes after all. Any thread.
 	 */
 	bool TriesAgain(const ID3D11ShaderResourceView* a_view);
 
@@ -111,7 +111,7 @@ namespace TextureStreaming
 	 * @brief A holder keeps this view's first import rather than follow swaps (tree LOD, the engine draw families): its texture stays at full resolution,
 	 * from the first call on, and whether or not the full window is there already.
 	 * @param a_holder A literal that names the code asking, for the reports, which show the first.
-	 * @return whether the full window is there, or its load was given up; if not, it was asked for (again every second while it is missing, since the
+	 * @return whether the full window is there, or its load has failed too often to wait for; if not, it was asked for (again every second while it is missing, since the
 	 * controller's later requests replace the ask), and the holder asks again later. A pinned texture's upgrade counts as on screen.
 	 */
 	bool PinFull(const ID3D11ShaderResourceView* a_view, const char* a_holder);

@@ -21,6 +21,7 @@ namespace SceneRenderer::Scene
 			lookups.materials.resize(tables.materials.size());
 		if (mb.held.size() < tables.materials.size())
 			mb.held.resize(tables.materials.size(), 0);
+		const auto relocated = TakeRelocated(mb.relocationCursor);
 		// A rejection is written too. An owner's last release runs on the cleanup queue, never on this thread.
 		std::vector<std::uint32_t> waiting;
 		mb.replies.Drain([&](DCLF::GpuTextures::Reply&& a_reply) {
@@ -58,7 +59,7 @@ namespace SceneRenderer::Scene
 		for (const std::uint32_t slot : waiting)
 			ResolveMaterialBinding(slot);
 		mb.arrived.clear();
-		FollowRelocatedTextures();
+		FollowRelocatedTextures(relocated);
 		UpdateHeightBounds();
 		// A cursor behind the log resolves every used slot.
 		const auto& log = tables.materialLog;
@@ -120,6 +121,15 @@ namespace SceneRenderer::Scene
 			if (binding.pending) {
 				pending = true;
 				holdable = holdable && owner && a_index != Lookups::kNone;
+			} else if (a_view && !a_feature && fixed && binding.owner) {
+				// Some meshes name a file of another kind than the slot's: the Ebony Mail has a flat picture as its environment map. The shader's
+				// read of such a descriptor is undefined, so the slot reads zero, as it does in D3D11. The slot remembers no view then, since
+				// the owner of a null binding is not a view's import.
+				using enum DCLF::GpuTextures::ViewKind;
+				if (DCLF::GpuTextures::KindOf(binding.owner.get()) != (a_cube ? Cube : Texture2D)) {
+					binding = a_cube ? fixed->nullCube : fixed->null;
+					a_view = nullptr;
+				}
 			}
 			changes[count++] = { &a_index, &a_seen, a_view, std::move(binding), a_feature, false, a_at };
 		}
@@ -156,11 +166,17 @@ namespace SceneRenderer::Scene
 		}
 	};
 
-	void Coordinator::FollowRelocatedTextures()
+	Coordinator::RelocatedTextures Coordinator::TakeRelocated(std::uint64_t& a_cursor)
+	{
+		RelocatedTextures relocated;
+		relocated.complete = DCLF::GpuTextures::Get().RelocatedViews(a_cursor, relocated.views);
+		return relocated;
+	}
+
+	void Coordinator::FollowRelocatedTextures(const RelocatedTextures& a_relocated)
 	{
 		auto& mb = materialBindings;
-		std::vector<ID3D11ShaderResourceView*> moved;
-		const bool complete = DCLF::GpuTextures::Get().RelocatedViews(mb.relocationCursor, moved);
+		const auto& [moved, complete] = a_relocated;
 		if (complete && moved.empty())
 			return;
 		// The log overran, so every slot checks its bindings.
@@ -174,13 +190,15 @@ namespace SceneRenderer::Scene
 				names = names || (view && views.contains(view));
 			for (auto* view : entry.featureViews)
 				names = names || (view && views.contains(view));
-			// A null view's owner is the null descriptor, not an import.
-			if (!complete && entry.bindingBlock) {
-				const auto& block = *entry.bindingBlock;
+			// A null view's owner is the null descriptor, not an import. A view with no owner was rejected, and may be importable now.
+			if (!complete) {
+				const Lookups::MaterialOwners none;
+				const auto& block = entry.bindingBlock ? *entry.bindingBlock : none;
+				auto moves = [](const auto* a_view, const auto& a_owner) { return a_view && (!a_owner || DCLF::GpuTextures::Superseded(a_owner.get())); };
 				for (std::size_t t = 0; t < std::min(block.textures.size(), entry.views.size()); ++t)
-					names = names || (entry.views[t] && DCLF::GpuTextures::Superseded(block.textures[t].get()));
+					names = names || moves(entry.views[t], block.textures[t]);
 				for (std::size_t f = 0; f < std::min(block.features.size(), entry.featureViews.size()); ++f)
-					names = names || (entry.featureViews[f] && DCLF::GpuTextures::Superseded(block.features[f].get()));
+					names = names || moves(entry.featureViews[f], block.features[f]);
 			}
 			if (!names)
 				continue;

@@ -31,6 +31,7 @@
 #include "SceneRenderer/Scene/FrameView/FrameView.h"
 #include "SceneRenderer/Scene/Model/Tables.h"
 #include "SceneRenderer/Shading/LightingConstants.h"
+#include "SceneRenderer/Shading/LightingDescriptors.h"
 #include "Snapshot/ShadowCameras.h"
 
 #include <Tracy/Tracy.hpp>
@@ -66,6 +67,8 @@ namespace DCLF::Features::Fades
 			ShadowCameras::Planes camera;  // no active planes when there is no camera
 			std::array<float, 4> fadeEye{};
 			std::array<float, 2> treeHeight{};
+			LodFadeFrame lodFade{};
+			DecalFadeFrame decalFade{};
 			std::shared_ptr<const AnimatedBatch> animated;                   // the animation job's fade updates to step, or null
 			std::shared_ptr<const std::vector<std::uint32_t>> rootPrograms;  // by root slot
 			std::vector<std::uint32_t> programs;
@@ -241,6 +244,8 @@ namespace DCLF::Features::Fades
 			TracyCZoneEnd(fadeSample);
 			input->fadeEye = FadeState::FadeEye();
 			input->treeHeight = FadeState::TreeHeightTest();
+			input->lodFade = SampleLodFadeFrame();
+			input->decalFade = SampleDecalFadeFrame();
 			(void)::DCLF::Portals::DrawnPlanes(input->camera);
 			TakeAnimated(*input);
 			input->rootPrograms = RootPrograms(*tables);
@@ -319,6 +324,9 @@ namespace DCLF::Features::Fades
 		/** @brief Mirrors the GPU fade query's choice between the frustum test and the portal program. */
 		bool RootInView(const CpuStageInput& a_input, std::uint32_t a_program, const FadeRootStatic& a_root, const float a_centre[3], float a_radius)
 		{
+			// The world map hides it: the main view doesn't visit it, and its fade stands still.
+			if (((a_root.bits >> kFadeRootMapHiddenShift) & a_input.frame.mapHides) != 0u)
+				return false;
 			// Both tests use absolute planes, so a margin keeps rounding from culling. A zero radius stays zero so the portal test culls it.
 			const float margin = ::SceneRenderer::Draws::CullPlaneMargin(a_input.fadeEye[0], a_input.fadeEye[1], a_input.fadeEye[2]);
 			const float radius = a_radius > 0.0f ? a_radius + margin : a_radius;
@@ -407,8 +415,7 @@ namespace DCLF::Features::Fades
 			const FadeRootStatic& row = a_context.list.rows[a_slot];
 			FadeNodeState& state = a_context.states[a_slot];
 			auto& storage = a_context.storage;
-			if (!input.observer)
-				storage.rootGenerations[a_slot] = row.generation;
+			storage.rootGenerations[a_slot] = row.generation;
 			const bool listed = row.object != kNoObject && row.generation != 0;
 			FadeRootStatic root = row;
 			const bool merged = listed && MergeFadeSeed(row, a_context.seeds.data(), a_context.seeds.size(), a_slot, root);
@@ -493,6 +500,8 @@ namespace DCLF::Features::Fades
 			}
 			frame->fadeEye = a_input.fadeEye;
 			frame->treeHeight = a_input.treeHeight;
+			frame->lodFade = a_input.lodFade;
+			frame->decalFade = a_input.decalFade;
 			frame->tables = a_input.tables;
 			frame->publication = a_input.publication;
 			frame->retirement = a_input.retirement;
@@ -529,11 +538,12 @@ namespace DCLF::Features::Fades
 			auto* storage = TakeStorage();
 			const auto rows = Direct::SampledRows(a_producer.seq);
 			storage->rootWords.assign(roots, 0u);
+			// 0 for a root the stage does not step, so a reader can tell that its word is no answer.
+			storage->rootGenerations.assign(roots, 0u);
 			// An observer's frame is only read for its root words.
 			if (observer) {
 				storage->sunEntry.clear();
 				storage->fadeNode.clear();
-				storage->rootGenerations.clear();
 				storage->rootStates.clear();
 				storage->rootPrograms.clear();
 				storage->programs.clear();
@@ -543,7 +553,6 @@ namespace DCLF::Features::Fades
 					ZoneValue(rows.size());
 					CopyRows(rows, *storage);
 				}
-				storage->rootGenerations.assign(roots, 0u);
 				storage->rootStates.assign(roots, FadeNodeState{});
 				// A program index past this frame's count falls back to the frustum test.
 				const std::uint32_t count = input->programs.size() > kPortalSetBytes / 4 ? input->programs[kPortalSetBytes / 4] : 0u;

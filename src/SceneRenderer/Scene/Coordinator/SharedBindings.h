@@ -51,10 +51,10 @@ namespace SceneRenderer
 		struct Mask
 		{
 			bool wanted = false;   // the technique binds a mask
-			bool settled = false;  // answered (resolved or rejected: a rejection is permanent) or binding none: not looked up again
+			bool settled = false;  // answered (resolved or rejected: an engine target's view is not retried) or binding none: not looked up again
 			bool listed = false;   // on `dirty`
 		};
-		/** @brief Answered entries are permanent. */
+		/** @brief Answered entries stand until the view's import is superseded or, for a rejected one, its texture loads after all. */
 		struct ShadowTexture
 		{
 			bool pending = true;
@@ -83,7 +83,7 @@ namespace SceneRenderer
 		std::vector<std::uint32_t> dirty;
 		std::vector<std::uint64_t> usedSeen;       // the used pipelines as the last pass saw them
 		std::vector<std::uint32_t> techniqueSeen;  // each technique row's bindingVersion then
-		std::uint64_t relocationCursor = 0;        // GpuTextures::RelocatedViews' cursor for the frame's shadow mask
+		std::uint64_t relocationCursor = 0;        // GpuTextures::RelocatedViews' cursor
 		void MarkMask(std::uint32_t a_slot)
 		{
 			if (masks.size() <= a_slot)

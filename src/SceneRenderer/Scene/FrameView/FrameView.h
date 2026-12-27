@@ -207,6 +207,12 @@ namespace SceneRenderer::Scene
 		bool HasInstalled() const { return RenderSide() ? renderFrame->publication != nullptr : installed != nullptr; }
 		const ScenePublication* InstalledPublication() const { return RenderSide() ? renderFrame->publication.get() : installed.get(); }
 		/**
+		 * @brief Render thread. The world map hides the world this frame: every view skips the objects marked kObjectMapHidden. When the
+		 * map opens, that waits for a scene that was judged with the map open, since that one has the map's LOD. When it closes, the world
+		 * shows at once.
+		 */
+		bool MapHidesWorld() const;
+		/**
 		 * @brief True before DCLF's first covered frame, and after an adoption stopped it (StopDrawing) until its next covered frame.
 		 * Its epochs draw nothing then. While DCLF draws the claims stay: the adopted snapshot stays
 		 * in use until a Begin adopts a newer current one. The render side reads its adopted frame's value; a stop it asked after
@@ -391,8 +397,9 @@ namespace SceneRenderer::Scene
 		std::shared_ptr<const Lookups> frameLookups;
 		std::shared_ptr<const PipelineCatalog> frameCatalog;
 		std::shared_ptr<const Tables> acceptedTables;
-		bool loadingPosted = false;     // the load's marker is posted
-		bool loadSinceCapture = false;  // a load came since the last category capture (the next one is full)
+		bool loadingPosted = false;        // the load's marker is posted
+		std::uint64_t loadEpochNoted = 0;  // Snapshot::LoadEpoch at the last NoteLoadingScreen
+		bool loadSinceCapture = false;     // a load came since the last category capture (the next one is full)
 		std::vector<std::vector<std::shared_ptr<const void>>> frameComponentDeltas;
 		std::shared_ptr<const ScenePublication> installed;
 		// Render side (native): the installed frame its ticket carried, and its claims for FrameClaims from any thread.

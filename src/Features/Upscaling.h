@@ -108,7 +108,6 @@ public:
 	};
 
 	// Runtime state
-	bool isWindowed = false;
 	bool hardwareKnown = false;  // SetupResources ran: Streamline says what the adapter supports
 
 	/** @brief Returns whether the game window is minimized. */
@@ -240,6 +239,7 @@ public:
 	 * upscaled. Render thread. */
 	[[nodiscard]] float2 RenderJitterUv() const;
 
+	/** @brief The refresh rate of the display a_window is on, or 0 when Windows gives none. */
 	static double GetRefreshRate(HWND a_window);
 
 	/**

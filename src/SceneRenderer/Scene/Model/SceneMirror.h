@@ -2,6 +2,7 @@
 
 #include "SceneRenderer/EngineAccess/Capture/SceneCapture.h"
 #include "SceneRenderer/EngineAccess/Walkers.h"
+#include "SceneRenderer/Scene/Model/MeshHolders.h"
 
 #include <ankerl/unordered_dense.h>
 
@@ -94,6 +95,27 @@ namespace SceneRenderer
 		std::pair<std::uint8_t, const void*> UpdateTaking(SceneCapture::Update& a_update);
 		/** @brief Returns a copy, since an update may change the set. */
 		std::vector<const void*> PropertiesOfMaterial(const void* a_material) const;
+		/** @brief What the property records cache of a material. Each part has the number of its read, or 0 when it is not given. */
+		struct MaterialValues
+		{
+			struct Surface
+			{
+				float alpha = 1.0f;
+				bool emptyOverlay = false;
+				std::uint64_t sequence = 0;
+			} surface;
+			struct Diffuse
+			{
+				winrt::com_ptr<ID3D11ShaderResourceView> view;
+				std::uint64_t sequence = 0;
+			} diffuse;
+		};
+		/**
+		 * @brief A material written in place. Its properties cache the values and have no event of their own, so their records take them
+		 * here, each in the order of the numbers. Kept for the records and updates numbered before them that are still to come: an
+		 * attach's capture can be applied after the material's.
+		 */
+		void WriteMaterial(const void* a_material, const MaterialValues& a_values);
 		/** @brief Whether a mirror property names a_material. */
 		bool MaterialInUse(const void* a_material) const { return propertiesByMaterial.contains(a_material); }
 		/** @brief The materials whose last naming property went since the last call (detach, swap, eviction or Clear). */
@@ -134,6 +156,11 @@ namespace SceneRenderer
 		 * numbered below a_floor is in the batch that begins or an earlier one.
 		 */
 		void BeginBatch(std::uint64_t a_floor);
+
+		/** @brief A plugin released a_mesh, numbered a_sequence: the geometries whose records name it are listed for TakeMeshHolders. */
+		void MeshReleased(const void* a_mesh, std::uint64_t a_sequence);
+		/** @brief The geometries that named a released mesh since the last call. Compare their live mesh with the record's. */
+		std::vector<const void*> TakeMeshHolders() { return meshHolders.Take(); }
 
 		const SceneCapture::NodeRecord* Node(const void* a_key) const;
 		const void* Parent(const void* a_key) const
@@ -207,7 +234,8 @@ namespace SceneRenderer
 		void ShareSkinPartition(const void* a_key, std::uint64_t a_sequence);
 		void LinkSkin(const void* a_skin, const void* a_key);
 		void UnlinkSkin(const void* a_skin, const void* a_key);
-		// A material's capture finds the properties that cache its alpha through this.
+		MeshHolders meshHolders;
+		// WriteMaterial finds the properties that cache a material's values through this.
 		ankerl::unordered_dense::map<const void*, std::vector<const void*>> propertiesByMaterial;
 		std::vector<const void*> materialsLetGo;
 		std::vector<const void*> recordsLetGo;
@@ -233,6 +261,11 @@ namespace SceneRenderer
 		std::vector<std::pair<const void*, std::uint64_t>> returned;  // TakeOrphans: captures applied after a newer detach
 		std::uint64_t floor = 0;                                      // BeginBatch
 		void IndexMaterial(const void* a_property, const void* a_before, const void* a_after);
+		ankerl::unordered_dense::map<const void*, MaterialValues> materialValues;  // WriteMaterial
+		/** @brief Gives a property's record the parts of a_values that are newer than it and numbered after a_after. */
+		void TakeMaterialValues(const void* a_property, const MaterialValues& a_values, std::uint64_t a_after);
+		/** @brief The kept values of the material the record names now. */
+		void TakeKeptMaterialValues(const void* a_property, std::uint64_t a_after);
 		// The last two batches' updates, and older ones a capture still to come may be numbered before. They are replayed onto captures
 		// numbered before them. Each entry links to the previous one of its key.
 		// A capture numbered at or after recentNewest replays nothing.

@@ -44,7 +44,7 @@ ISCOMPOSITE_ORG_RESOURCES(ORG_RESOURCE)
 #include "Common/SharedData.hlsli"
 
 #if defined(PSHADER) && defined(VOLUMETRIC_LIGHTING) && defined(PHYSICAL_SKY)
-#	include "PhysicalSky/Common.hlsli"
+#	include "Common/PhysicalSky/Common.hlsli"
 #endif
 
 typedef VS_OUTPUT PS_INPUT;

@@ -14,6 +14,7 @@
 #include "SceneRenderer/Render/Direct/Direct.h"
 #include "SceneRenderer/Runtime/SceneGraph.h"
 #include "SceneRenderer/Runtime/SceneScheduler.h"
+#include "SceneRenderer/Scene/FrameView/FrameView.h"
 #include "SceneRenderer/Scene/Model/Lookups.h"
 #include "SceneRenderer/Scene/Model/Publication.h"
 #include "SceneRenderer/Scene/Model/Tables.h"
@@ -36,8 +37,44 @@ namespace DCLF::Features::Streaming
 {
 	namespace
 	{
-		std::atomic<float> cameraX{ 0.0f }, cameraY{ 0.0f }, cameraZ{ 0.0f }, pixelsPerRadian{ 0.0f };
-		std::atomic<float> forwardX{ 1.0f }, forwardY{ 0.0f }, forwardZ{ 0.0f }, viewCos{ -1.0f };  // the view's axis, and the cosine of its corner's angle from it
+		/** @brief The camera an estimate is made for. */
+		struct CameraView
+		{
+			float eye[3]{};
+			float forward[3]{ 1.0f, 0.0f, 0.0f };  // the view's axis
+			float cosine = -1.0f;                  // of its corner's angle from it
+			float pixelsPerRadian = 0.0f;
+		};
+		struct SharedCamera
+		{
+			std::array<std::atomic<float>, 3> eye{}, forward{};
+			std::atomic<float> cosine{ -1.0f }, pixelsPerRadian{ 0.0f };
+
+			void Store(const CameraView& a_view)
+			{
+				for (std::size_t i = 0; i < 3; ++i) {
+					eye[i].store(a_view.eye[i], std::memory_order_relaxed);
+					forward[i].store(a_view.forward[i], std::memory_order_relaxed);
+				}
+				cosine.store(a_view.cosine, std::memory_order_relaxed);
+				pixelsPerRadian.store(a_view.pixelsPerRadian, std::memory_order_relaxed);
+			}
+			CameraView Load() const
+			{
+				CameraView view;
+				for (std::size_t i = 0; i < 3; ++i) {
+					view.eye[i] = eye[i].load(std::memory_order_relaxed);
+					view.forward[i] = forward[i].load(std::memory_order_relaxed);
+				}
+				view.cosine = cosine.load(std::memory_order_relaxed);
+				view.pixelsPerRadian = pixelsPerRadian.load(std::memory_order_relaxed);
+				return view;
+			}
+		};
+		// The frame's camera, and the last one that showed the world. They differ while the world map hides the world: its objects keep the
+		// textures that camera asked for, so the map closes on a sharp world.
+		SharedCamera frameCamera, worldCamera;
+		std::atomic<bool> worldHidden{ false };
 
 		// CS_DCLF_STATS: each window build's wait for the streaming workers and its own time in ms, base windows ([0]) and the others apart.
 		struct WindowTimes
@@ -46,7 +83,7 @@ namespace DCLF::Features::Streaming
 			std::array<std::vector<float>, 2> waits, runs;
 		} windowTimes;
 
-		// The render thread's only part in the demand: a position, a direction and two ratios a frame, read by the worker.
+		// The render thread's only part in the demand: a camera a frame, read by the worker.
 		void Commit(const Api::CommitContext& a_commit)
 		{
 			if (a_commit.kind == Api::CommitKind::Colour)
@@ -58,18 +95,23 @@ namespace DCLF::Features::Streaming
 			const auto& position = view.position;
 			const auto& rotation = view.rotation;
 			const auto& frustum = view.frustum;
-			cameraX.store(position.x, std::memory_order_relaxed);
-			cameraY.store(position.y, std::memory_order_relaxed);
-			cameraZ.store(position.z, std::memory_order_relaxed);
+			static CameraView camera;  // the render thread's
+			camera.eye[0] = position.x;
+			camera.eye[1] = position.y;
+			camera.eye[2] = position.z;
 			const auto [screenWidth, screenHeight] = RE::BSGraphics::Renderer::GetScreenSize();
 			const float top = frustum.fTop;
 			if (top > 0.0f) {
-				pixelsPerRadian.store(static_cast<float>(screenHeight) / (2.0f * top), std::memory_order_relaxed);
-				viewCos.store(1.0f / std::sqrt(1.0f + top * top + frustum.fRight * frustum.fRight), std::memory_order_relaxed);
+				camera.pixelsPerRadian = static_cast<float>(screenHeight) / (2.0f * top);
+				camera.cosine = 1.0f / std::sqrt(1.0f + top * top + frustum.fRight * frustum.fRight);
 			}
-			forwardX.store(rotation.entry[0][0], std::memory_order_relaxed);
-			forwardY.store(rotation.entry[1][0], std::memory_order_relaxed);
-			forwardZ.store(rotation.entry[2][0], std::memory_order_relaxed);
+			for (std::size_t i = 0; i < 3; ++i)
+				camera.forward[i] = rotation.entry[i][0];
+			frameCamera.Store(camera);
+			const bool hidden = Scene::FrameView::Get().MapHidesWorld();
+			if (!hidden)
+				worldCamera.Store(camera);
+			worldHidden.store(hidden, std::memory_order_relaxed);
 		}
 
 		// The worker's: the bounds it last took (a producer posts the next one when it runs).
@@ -113,9 +155,9 @@ namespace DCLF::Features::Streaming
 		constexpr float kGrassRadii = 4.0f;
 		constexpr float kGrassRadiiUnmeasured = 1.0f;  // with feedback off nothing asks for the nearest plants
 
-		/** @brief Grass's demand. a_reported gives a word's footprint if it is of the newest copy's epochs. */
+		/** @brief Grass's demand. a_reported gives a word's footprint if it is of the newest copy's epochs. a_hidden: no grass is drawn, so no report grows old. */
 		template <class Reported>
-		void GrassDemand(TextureStreaming::DemandSink& a_sink, bool a_feedback, float a_pixelsPerRadian, float a_scale, const Reported& a_reported)
+		void GrassDemand(TextureStreaming::DemandSink& a_sink, bool a_feedback, float a_pixelsPerRadian, float a_scale, bool a_hidden, const Reported& a_reported)
 		{
 			const auto views = TextureFeedback::PublishedGrassViews();
 			if (!views)
@@ -133,7 +175,7 @@ namespace DCLF::Features::Streaming
 				if (float footprint = 0.0f; a_feedback && a_reported(TextureFeedback::kSlots + slot, footprint)) {
 					report.footprint = footprint;
 					report.age = 0;
-				} else if (report.age < kFeedbackTicks) {
+				} else if (!a_hidden && report.age < kFeedbackTicks) {
 					++report.age;
 				}
 				const bool measured = a_feedback && report.age < kFeedbackTicks;
@@ -164,12 +206,10 @@ namespace DCLF::Features::Streaming
 				grassReports.clear();
 			}
 			const auto scene = LatestPublishedScene();
-			const float k = pixelsPerRadian.load(std::memory_order_relaxed);
-			if (!scene.tables || !scene.lookups || k <= 0.0f)
+			const bool hidden = worldHidden.load(std::memory_order_relaxed);
+			const CameraView shown = frameCamera.Load(), world = hidden ? worldCamera.Load() : shown;
+			if (!scene.tables || !scene.lookups || shown.pixelsPerRadian <= 0.0f)
 				return;
-			const float eye[3] = { cameraX.load(std::memory_order_relaxed), cameraY.load(std::memory_order_relaxed), cameraZ.load(std::memory_order_relaxed) };
-			const float forward[3] = { forwardX.load(std::memory_order_relaxed), forwardY.load(std::memory_order_relaxed), forwardZ.load(std::memory_order_relaxed) };
-			const float cosine = viewCos.load(std::memory_order_relaxed);
 			const auto touch = [](std::vector<float>& a_footprints, std::uint32_t a_material, float a_footprint) {
 				if (materialFootprint[a_material] == std::numeric_limits<float>::infinity() && visibleFootprint[a_material] == std::numeric_limits<float>::infinity())
 					touched.push_back(a_material);
@@ -201,6 +241,7 @@ namespace DCLF::Features::Streaming
 				const bool blind = !useFeedback || !Reports(tables, tables.objects[slot]);
 				const auto geometry = tables.objects[slot].geometryIndex;
 				const auto* chunks = slot < spheres->world.size() && geometry < tables.geometryImports.size() ? MeshDetail::ChunksOf(tables.geometryImports[geometry].detail.get()) : nullptr;
+				const auto& [eye, forward, cosine, k] = tables.objects[slot].flags & kObjectMapHidden ? world : shown;
 				TextureStreaming::MeshChunks::View view;
 				if (chunks && TextureStreaming::MeshChunks::ToModel(spheres->world[slot], eye, forward, cosine, view)) {
 					const auto footprints = TextureStreaming::MeshChunks::FootprintsOf(*chunks, view, k, distanceScale);
@@ -245,7 +286,7 @@ namespace DCLF::Features::Streaming
 						feedbackFootprint[material] = footprint;
 						feedbackAge[material] = 0;
 						reporter[material] = lookups.materials[material].key.first;
-					} else if (feedbackAge[material] < kFeedbackTicks) {
+					} else if (!hidden && feedbackAge[material] < kFeedbackTicks) {
 						++feedbackAge[material];
 					}
 					if (reporter[material] != lookups.materials[material].key.first)
@@ -254,7 +295,7 @@ namespace DCLF::Features::Streaming
 						touch(visibleFootprint, material, feedbackFootprint[material]);
 				}
 			}
-			GrassDemand(a_sink, measuring, k, distanceScale, reportedBy);
+			GrassDemand(a_sink, measuring, world.pixelsPerRadian, distanceScale, hidden, reportedBy);
 			for (const auto material : touched) {
 				const auto& entry = lookups.materials[material];
 				for (const auto kind : { TextureStreaming::DemandKind::Distance, TextureStreaming::DemandKind::Visible }) {

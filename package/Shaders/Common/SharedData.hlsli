@@ -217,7 +217,8 @@ namespace SharedData
 	struct CloudShadowsSettings
 	{
 		float Opacity;
-		float3 pad0;
+		float OcclusionCurrent;  // 1 while Cloud Shadows' occlusion cubemap holds the current sky, else 0
+		float2 pad0;
 	};
 
 	struct LODBlendingSettings

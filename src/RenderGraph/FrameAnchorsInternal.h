@@ -5,6 +5,7 @@
 // volk must precede every Vulkan header in this translation unit.
 #include <rhi_interop_vulkan.h>
 
+#include "RenderGraph/BuildKey.h"
 #include "RenderGraph/Frame/EpochRecordings.h"
 #include "RenderGraph/Frame/FrameDescription.h"
 #include "RenderGraph/Frame/FrameDriver.h"
@@ -181,34 +182,7 @@ namespace FrameAnchors
 		/** @brief One recording of a segment, for one key. Its state is read through its segment's cache. */
 		using SegmentRecording = SegmentRecordings::Cache::Entry;
 
-		/**
-		* @brief Which passes a stage's build includes. A left-out pass gets no barriers and no recording.
-		* Unlisted clients are present whole. Instances are never cut because the engine picks counts late.
-		*/
-		struct BuildKey
-		{
-			struct Client
-			{
-				std::shared_ptr<const ClientDesc> desc;
-				bool present = true;
-				std::array<std::uint64_t, 4> rows{};  // rows present, a bit per row
-			};
-			bool all = true;  // every pass, before the stage's first key or with absence off
-			std::vector<Client> clients;
-			std::uint64_t serial = 0;  // keys are numbered as they are made
-			std::uint64_t frame = 0;   // the frame whose Begin made it
-
-			/** @brief a_hint is where the client likely is: keys list clients in the stage's order. */
-			const Client* Find(const ClientDesc* a_desc, std::size_t a_hint = SIZE_MAX) const
-			{
-				if (a_hint < clients.size() && clients[a_hint].desc.get() == a_desc)
-					return &clients[a_hint];
-				for (const auto& client : clients)
-					if (client.desc.get() == a_desc)
-						return &client;
-				return nullptr;
-			}
-		};
+		using BuildKey = BuildKeyOf<ClientDesc>;
 
 		/** @brief A stage's pass use for its next key, on a clock that only ticks in frames that run the stage. Render owner. */
 		struct KeyUse
@@ -335,6 +309,7 @@ namespace FrameAnchors
 			// While a client's rows are described for a frame: the build's key the frame is described against, and the client.
 			const BuildKey* describingAgainst = nullptr;
 			const ClientDesc* describingClient = nullptr;
+			std::uint32_t describingParity = 0;  // the parity of the frame slots the rows are for
 			// Each stage's frame inputs, staged by its taps until the commit. stagedFrame is 0 when nothing is staged. Render owner.
 			std::array<std::uint64_t, kDeclared> stagedFrame{};
 			std::array<org::RunRef, kDeclared> stagingRun{};
@@ -389,10 +364,7 @@ namespace FrameAnchors
 		bool SameClient(const std::shared_ptr<const ClientDesc>& a_built, const std::shared_ptr<const ClientDesc>& a_desc);
 		bool PointEnded(std::uint32_t a_declared);
 		std::uint32_t EpochOfDeclared(std::uint32_t a_declared);
-		std::pair<bool, std::array<std::uint64_t, 4>> KeyPart(const BuildKey* a_key, const ClientDesc& a_client, std::size_t a_hint = SIZE_MAX);
 		std::string DiffKeys(const BuildKey* a_before, const BuildKey* a_after, const std::vector<std::shared_ptr<const ClientDesc>>& a_clients);
-		bool KeyCovers(const BuildKey* a_outer, const BuildKey* a_inner, const std::vector<std::shared_ptr<const ClientDesc>>& a_clients);
-		bool KeyProvisional(const BuildKey* a_key, const std::vector<std::shared_ptr<const ClientDesc>>& a_clients);
 		State& Anchors();
 		std::unique_lock<std::recursive_mutex> Guard();
 		Client* FindClient(State& a_state, std::string_view a_id);
@@ -409,7 +381,8 @@ namespace FrameAnchors
 
 		// Defined in FrameAnchorsStages.cpp.
 		SegmentFields DescribeDeclaredFrom(State& a_state, std::uint32_t a_declared, bool a_declaredByKind, const std::shared_ptr<const Snapshot>& a_built,
-			const std::shared_ptr<std::vector<std::weak_ptr<org::RenderPass>>>& a_passes, std::uint64_t a_graph, const BuildKey* a_key, bool a_keyed);
+			const std::shared_ptr<std::vector<std::weak_ptr<org::RenderPass>>>& a_passes, std::uint64_t a_graph, const BuildKey* a_key, bool a_keyed,
+			std::uint32_t a_parity);
 		std::shared_ptr<SegmentRecording> RequestDeclared(State& a_state, std::uint32_t a_declared, const SegmentFields& a_fields, std::uint32_t a_slot,
 			std::uint64_t a_frame, std::string_view a_why, bool* a_asked = nullptr, const RecordVersions& a_versions = {});
 		void DropStaged(State& a_state, std::uint32_t a_declared);

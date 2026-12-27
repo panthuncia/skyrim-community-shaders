@@ -72,6 +72,13 @@ namespace DCLF::Features::TextureTransforms
 				++a_list.leftOut[verdict - 1];
 		}
 
+		/** @brief Whether two builds list the same: the slots that moved had other changes. */
+		bool SameEntries(const TextureTransformList& a_left, const TextureTransformList& a_right)
+		{
+			return a_left.leftOut == a_right.leftOut && a_left.entries == a_right.entries && a_left.entrySlots == a_right.entrySlots &&
+			       a_left.slotVerdicts == a_right.slotVerdicts;
+		}
+
 		std::shared_ptr<TextureTransformList> BuildWhole(const Draws::MainRows& a_rows, const SceneTables& a_tables, std::size_t a_slots)
 		{
 			auto list = std::make_shared<TextureTransformList>();
@@ -132,9 +139,16 @@ namespace DCLF::Features::TextureTransforms
 				for (std::size_t m = previous->slotVerdicts.size(); m < slots; ++m)
 					moved.push_back(static_cast<std::uint32_t>(m));
 				std::sort(moved.begin(), moved.end());
-				list = moved.empty() ? previous : BuildFrom(*previous, rows, tables, slots, moved);
+				list = previous;
+				if (!moved.empty())
+					if (auto next = BuildFrom(*previous, rows, tables, slots, moved); !SameEntries(*next, *previous)) {
+						next->index.Build(next->entries);
+						list = std::move(next);
+					}
 			} else {
-				list = BuildWhole(rows, tables, slots);
+				auto whole = BuildWhole(rows, tables, slots);
+				whole->index.Build(whole->entries);
+				list = std::move(whole);
 			}
 			if (list->animatedSlots != rows.animated.slotOf) {
 				auto withRows = list == previous ? std::make_shared<TextureTransformList>(*list) : std::const_pointer_cast<TextureTransformList>(list);

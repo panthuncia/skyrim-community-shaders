@@ -22,7 +22,7 @@ ORG_RESOURCE(SAMPLER, SamplerState, SampSourceTexture, 0)
 #define LinearSampler SampSourceTexture
 #define SampColorSampler SampSourceTexture
 #if defined(PHYSICAL_SKY)
-#	include "PhysicalSky/Common.hlsli"
+#	include "Common/PhysicalSky/Common.hlsli"
 #endif
 #include "RealRain/DropLight.hlsli"
 

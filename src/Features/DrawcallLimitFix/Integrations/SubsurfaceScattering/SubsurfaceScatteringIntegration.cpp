@@ -120,9 +120,11 @@ namespace DCLF::Integrations::SubsurfaceScattering
 			const auto& tables = a_commit.tables;
 			skinSlots.Follow(tables, SceneRenderer::Scene::FrameView::Get().GetTablesGeneration());
 			frameSkin.clear();
+			// Skin the world map hides is in no view.
+			const std::uint32_t hidden = SceneRenderer::Scene::FrameView::Get().MapHidesWorld() ? kObjectMapHidden : 0u;
 			for (const std::uint32_t slot : skinSlots.slots) {
 				// The first person's arms lack the member flag: they draw after the scattering, with a camera of their own.
-				if (slot < tables.objects.size() && (tables.objects[slot].flags & kObjectMember))
+				if (slot < tables.objects.size() && (tables.objects[slot].flags & kObjectMember) && !(tables.objects[slot].flags & hidden))
 					frameSkin.push_back({ slot, slot < tables.featureBits.size() && (tables.featureBits[slot] & kFeatureFixedBound) });
 			}
 			sss.validMaterials = !frameSkin.empty();

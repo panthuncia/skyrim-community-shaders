@@ -254,6 +254,7 @@ namespace Util
 			return true;
 		}
 
+		// The menu's draw holds the game's forms (OverlayRenderer::RenderOverlay).
 		const auto* worldspace = Snapshot::Core().worldspace;
 		const std::string editorID = worldspace && worldspace->GetFormEditorID() ? worldspace->GetFormEditorID() : "";
 		auto addGuard = DisableGuard(editorID.empty() || IsWorldspaceListed(a_list, worldspace));
@@ -839,6 +840,8 @@ namespace Util
 			if (shaderCache->IsDiskCache()) {
 				shaderCache->DeleteDiskCache();
 			}
+			// Written whether the disk cache is on or not.
+			shaderCache->DeletePipelineCaches();
 			shaderCache->SetRecachePending(true);
 		}
 	}

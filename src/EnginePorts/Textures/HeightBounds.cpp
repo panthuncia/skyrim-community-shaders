@@ -16,6 +16,7 @@
 #include "RenderGraph/ShaderBindings.h"
 #include "RenderGraph/UndeclaredAccess.h"
 #include "RenderGraph/Validation/Memcheck.h"
+#include "Snapshot/Publication.h"
 #include "TextureStreaming/Streamer.h"
 
 #include <Render/LatchBlock.h>
@@ -390,7 +391,8 @@ namespace DCLF
 			return found != a_chunk && a_chunk->free == ~0ull;
 		});
 		if (!found) {
-			if (failed)
+			const auto load = Snapshot::LoadEpoch() + 1;
+			if (failedIn == load)
 				return nullptr;
 			try {
 				auto chunk = std::make_shared<Chunk>();
@@ -409,8 +411,8 @@ namespace DCLF
 				logger::warn("[ORG] {}: no memory for height bounds ({})", kName, e.what());
 			}
 			if (!found) {
-				failed = true;
-				logger::warn("[ORG] {}: height textures joining from now on have no height bounds, so their parallax takes even steps", kName);
+				failedIn = load;
+				logger::warn("[ORG] {}: height textures joining until the next load have no height bounds, so their parallax takes even steps", kName);
 				return nullptr;
 			}
 			chunks.push_back(found);

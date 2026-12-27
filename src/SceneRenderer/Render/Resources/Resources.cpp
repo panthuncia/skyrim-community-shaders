@@ -886,7 +886,7 @@ namespace SceneRenderer
 					{ .extent = { 0, 4, 4 }, .contents = GrowableContents::Zero });
 				auto readback = std::make_shared<VisibilityReadback>();
 				readback->list = MakeEventList("cs.dclf.visibility-events-readback", sizeof(VisibilityEvent), events);
-				readback->armed.resize(readback->list->Regions());
+				readback->armed.Resize(readback->list->Regions());
 				buffers->visibilityReadback = std::move(readback);
 			}
 		}

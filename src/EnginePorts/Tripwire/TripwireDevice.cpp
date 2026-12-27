@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <atomic>
 #include <mutex>
+#include <string>
 #include <unordered_set>
 
 namespace RenderGraph::Engine::Tripwire
@@ -656,19 +657,39 @@ namespace RenderGraph::Engine::Tripwire
 		TW_FAIL(a_levels);
 	}
 
+	namespace
+	{
+		/** @brief Once per plugin, so that a crash inside DXVK on one of its deferred contexts has an explanation in the log. */
+		void NoteDeferredContext(const void* a_caller)
+		{
+			static std::mutex lock;
+			static auto* const logged = new std::unordered_set<std::string>;  // never destroyed: plugins may call during shutdown
+			auto plugin = ModuleNameAt(a_caller);                             // takes the loader's lock, so before this one
+			{
+				const std::scoped_lock guard(lock);
+				if (!logged->insert(plugin).second)
+					return;
+			}
+			logger::info("[ORG] foreign draws: {} records on a D3D11 deferred context of its own. It may use its own objects and the back buffer there; an engine object crashes it", plugin);
+		}
+	}
+
 	HRESULT STDMETHODCALLTYPE DeviceHandle::CreateDeferredContext(UINT a_flags, ID3D11DeviceContext** a_out)
 	{
 		TW_DEVICE_SITE(CreateDeferredContext);
 		// On Vulkan another plugin's deferred context is one of its own device's, like its resources. It records there with its own
 		// objects, and the command list it ends with runs where it executes it: on the engine's context that is the thread's foreign
 		// list (ForeignDraws), on its own device. Magelight UI records its pages on a thread of its own this way. On D3D12 its frame
-		// faults inside D3D11On12 with such lists, so there the call fails and Magelight runs its pages in its frame.
+		// faults inside D3D11On12 with such lists, so there the call fails and Magelight runs its pages in its frame. Nothing
+		// translates an engine handle on such a context, as For's callers do on the engine's.
 		if (twNative && !::RenderGraph::Backend::IsD3D12())
 			if (auto* const side = ForeignDraws::NativeDevice(twCaller)) {
 				const HRESULT result = ForeignDraws::Adopted(side->CreateDeferredContext(a_flags, a_out), a_out);
 				// The plugin ends its lists on that context itself, so their class is taken from an empty one.
 				if (winrt::com_ptr<ID3D11CommandList> empty; SUCCEEDED(result) && a_out && *a_out && SUCCEEDED((*a_out)->FinishCommandList(FALSE, empty.put())))
 					ForeignDraws::AdoptSideObject(empty.get());
+				if (SUCCEEDED(result))
+					NoteDeferredContext(twCaller);
 				return result;
 			}
 		TW_FAIL(a_out);
@@ -924,6 +945,47 @@ namespace RenderGraph::Engine::Tripwire
 		if (twNative && twNative->getContainingOutput)
 			return twNative->getContainingOutput(a_out);
 		core.Record(twSlot, "GetContainingOutput", twCaller, false, {});
+		Detail::Zero(a_out);
+		return E_FAIL;
+	}
+
+	HRESULT STDMETHODCALLTYPE SwapChainHandle::GetParent(REFIID a_riid, void** a_out)
+	{
+		TW_SWAP_CHAIN_SITE(GetParent);
+		// An overlay takes the factory from here, for its own window's swap chain or to look at the adapters.
+		if (twNative && twNative->getFactory)
+			return twNative->getFactory(a_riid, a_out);
+		core.Record(twSlot, "GetParent", twCaller, false, {});
+		Detail::Zero(a_out);
+		return E_FAIL;
+	}
+
+	HRESULT STDMETHODCALLTYPE SwapChainHandle::GetLastPresentCount(UINT* a_out)
+	{
+		TW_SWAP_CHAIN_SITE(GetLastPresentCount);
+		if (twNative && twNative->lastPresentCount) {
+			if (!a_out)
+				return E_POINTER;
+			*a_out = twNative->lastPresentCount();
+			return S_OK;
+		}
+		core.Record(twSlot, "GetLastPresentCount", twCaller, false, {});
+		Detail::Zero(a_out);
+		return E_FAIL;
+	}
+
+	HRESULT STDMETHODCALLTYPE SwapChainHandle::GetFrameStatistics(DXGI_FRAME_STATISTICS* a_out)
+	{
+		TW_SWAP_CHAIN_SITE(GetFrameStatistics);
+		// On Vulkan nothing counts the display's refreshes this way. On D3D12 only the real swap chain does, and it can't be asked while a
+		// present runs, which may take a whole frame. So this answers as DXGI does for a window that isn't presented by flips, which a
+		// caller has to expect. DISJOINT would tell it to try again.
+		if (twNative) {
+			Detail::Zero(a_out);
+			PluginGaps::Note(twCaller, "IDXGISwapChain", "GetFrameStatistics", "the refresh counts are not known, so it fails as for a window without flips");
+			return DXGI_ERROR_INVALID_CALL;
+		}
+		core.Record(twSlot, "GetFrameStatistics", twCaller, false, {});
 		Detail::Zero(a_out);
 		return E_FAIL;
 	}

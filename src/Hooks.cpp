@@ -18,7 +18,9 @@
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/GpuTimingSource.h"
 #include "ShaderTools/LegacyGraphicsCompatibility.h"
+#include "Simulation/Lane/Lane.h"
 #include "StallProbe.h"
+#include "Utils/FormReload.h"
 #include "Utils/GameThread.h"
 #include "Utils/NativeHooks.h"
 #include "Utils/Runtime.h"
@@ -29,9 +31,9 @@
 
 #include "Aftermath.h"
 #include "D3DX9MathUpgrade.h"
-#include "Diagnostics/Sections/Recovery.h"
 #include "EngineFix.h"
 #include "Feature.h"
+#include "GameExit.h"
 #include "Globals.h"
 #include "Input/CursorGate.h"
 #include "Menu.h"
@@ -658,8 +660,6 @@ HRESULT WINAPI hk_D3D11CreateDeviceAndSwapChain(
 		if (modifiedDesc.BufferCount < 2)
 			modifiedDesc.BufferCount = 2;
 
-		HDRDisplay::wasExclusiveFullscreen = !modifiedDesc.Windowed;
-
 		logger::info("[HDR] Upgraded swap chain: R10G10B10A2_UNORM + FLIP_DISCARD");
 	}
 
@@ -947,6 +947,17 @@ namespace Hooks
 			case WM_KILLFOCUS:
 				Upscaling::NotifyWindowFocus(false);
 				break;
+			case WM_DISPLAYCHANGE:
+				// Windows' HDR switch sends it too.
+				FrameGen::NativePresenter::Get().NoteOutputChanged();
+				break;
+			case WM_WINDOWPOSCHANGED:
+				{
+					static HMONITOR s_monitor = nullptr;
+					if (const HMONITOR monitor = ::MonitorFromWindow(a_hwnd, MONITOR_DEFAULTTONEAREST); std::exchange(s_monitor, monitor) != monitor)
+						FrameGen::NativePresenter::Get().NoteOutputChanged();
+				}
+				break;
 			case WM_ENTERSIZEMOVE:
 				Upscaling::NotifyWindowModifying(true);
 				break;
@@ -957,8 +968,14 @@ namespace Hooks
 				break;
 			}
 			if (a_msg == WM_CLOSE) {
-				globals::OnGameWindowClose();
+				GameExit::WindowCloses();
+			} else if (a_msg == WM_ENDSESSION && a_wParam) {
+				// Windows shuts down or signs out, and ends the process soon after.
+				GameExit::WindowsEnds();
 			}
+			// The game's sizes are in pixels, so the window keeps its own at another display scaling. AE would resize it.
+			if (a_msg == WM_DPICHANGED)
+				return 0;
 			return func(a_hwnd, a_msg, a_wParam, a_lParam);
 		}
 		static inline REL::Relocation<decltype(thunk)> func;
@@ -1168,7 +1185,7 @@ namespace Hooks
 			// The main loop ends after this update. A quit from the menu or the console sends no WM_CLOSE, and the process can end without
 			// its exit handlers.
 			if (a_this->GetRuntimeData().quitGame)
-				Diagnostics::Sections::Recovery::Closing();
+				GameExit::LoopEnds();
 		}
 		static inline REL::Relocation<decltype(thunk)> func;
 	};
@@ -1257,6 +1274,11 @@ namespace Hooks
 		Snapshot::InstallHooks();
 		// Other plugins' draws on the engine's context: the main thread's list ends at the update's end.
 		RenderGraph::Engine::Tripwire::ForeignDraws::Install();
+		// The features first: Scene Manager writes its waiting save before the CS Editor looks for unsaved changes.
+		Util::FormReload::Install(&Simulation::Lane::JoinTail);
+		Util::FormReload::Register({ .name = "features",
+			.drop = [] { Feature::ForEachLoadedFeature("FormsUnloading", [](Feature* feature) { feature->FormsUnloading(); }); },
+			.reload = [] { Feature::ForEachLoadedFeature("FormsReloaded", [](Feature* feature) { feature->FormsReloaded(); }); } });
 		// The queue the UI's engine and game writes go through, then the game view the menus read (scene settings use it without
 		// the CS Editor too).
 		GameThread::Install();

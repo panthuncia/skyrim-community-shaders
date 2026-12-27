@@ -158,9 +158,9 @@ namespace SceneRenderer::Extensions
 	}
 
 	void SamplePortShading(std::uint8_t a_kind, const RE::BSShaderProperty& a_property, std::uint32_t a_pass, bool a_member, BindlessShading& a_out,
-		const LightingShadingInputs* a_inputs)
+		const EmissiveUnits& a_units, const LightingShadingInputs* a_inputs)
 	{
-		Api::MaterialPortShading shading{ a_property, a_pass, a_member, a_out, a_inputs };
+		Api::MaterialPortShading shading{ a_property, a_pass, a_member, a_out, a_units, a_inputs };
 		PortTable()[a_kind].shading(shading);
 	}
 }

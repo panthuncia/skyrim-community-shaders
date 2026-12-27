@@ -13,6 +13,8 @@
 
 #include <ORGModuleServices/Async/ThreadLogs.h>
 
+#include <algorithm>
+
 namespace SceneRenderer::ScenePublish::LightLane
 {
 	Counters g_counts;
@@ -171,8 +173,10 @@ namespace SceneRenderer::ScenePublish::LightLane
 				return true;
 			});
 			scene.Publish(floor);
-			if (a_seal)
-				scene.ReadFresh([](const void* a_light) { ReadAgain(a_light, true); });
+			if (!a_seal)
+				return;
+			scene.ReadFresh([](const void* a_light) { ReadAgain(a_light, true); });
+			g_counts.doubted.fetch_add(scene.ReadDoubted([](const void* a_light) { ReadAgain(a_light, false); }), std::memory_order_relaxed);
 		}
 
 		/** @brief Lights that the engine let go of without a removal call (its purge drops a light whose NiLight only the BSLight holds). */
@@ -304,7 +308,7 @@ namespace SceneRenderer::ScenePublish::LightLane
 				const auto* held = scene.Find(light);
 				const auto& live = found.read.value;
 				if (g_counts.unreported.fetch_add(1, std::memory_order_relaxed) < 16)
-					logger::error("[SimPub] light check: '{}' changed with no hook: {}", light->light->name.c_str(), *held == live ? "its keys or its cell" : fmt::format("position ({} {} {}) / ({} {} {}), radius {}/{}, fade {}/{}, diffuse ({} {} {}) / ({} {} {}), hidden {}/{}, the main thread's {}/{}", held->position[0], held->position[1], held->position[2], live.position[0], live.position[1], live.position[2], held->radius, live.radius, held->fade, live.fade, held->diffuse[0], held->diffuse[1], held->diffuse[2], live.diffuse[0], live.diffuse[1], live.diffuse[2], held->hidden, live.hidden, held->mainOwned, live.mainOwned));
+					logger::error("[SimPub] light check: '{}' changed with no hook: {}", light->light->name.c_str(), *held == live ? fmt::format("its {}", scene.Unfound(found.read, found.keys)) : fmt::format("position ({} {} {}) / ({} {} {}), radius {}/{}, fade {}/{}, diffuse ({} {} {}) / ({} {} {}), hidden {}/{}, the main thread's {}/{}", held->position[0], held->position[1], held->position[2], live.position[0], live.position[1], live.position[2], held->radius, live.radius, held->fade, live.fade, held->diffuse[0], held->diffuse[1], held->diffuse[2], live.diffuse[0], live.diffuse[1], live.diffuse[2], held->hidden, live.hidden, held->mainOwned, live.mainOwned));
 			}
 		differing.clear();
 		if (!a_read)
@@ -322,6 +326,17 @@ namespace SceneRenderer::ScenePublish::LightLane
 	}
 
 	const std::shared_ptr<const SceneStep::Lights>& Sealed() { return Table(); }
+
+	void Compare(const RE::BSLight& a_light, const LightRecord& a_held)
+	{
+		const auto* node = a_light.light.get();
+		if (!node)
+			return;
+		const auto live = RecordOf(*node);
+		// Moves and the hidden bit have hooks, and the bit has the sweep.
+		if (live.radius != a_held.radius || live.fade != a_held.fade || !std::ranges::equal(live.diffuse, a_held.diffuse))
+			Scene().Doubt(&a_light);
+	}
 
 	const LightRecord* Newest(const void* a_light)
 	{

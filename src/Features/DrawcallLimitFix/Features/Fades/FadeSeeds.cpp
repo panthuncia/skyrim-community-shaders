@@ -55,6 +55,7 @@ namespace DCLF::Features::Fades
 		void FadeSeedsFrameStart(const Api::FrameRowSetFrameStart& a_start)
 		{
 			const SceneRenderer::Engine::LiveReads::HookScope hook;
+			RecheckPlayerFades();
 			auto seeds = Scene::FrameView::Get().TakeComponentSeeds(Scene::FadeRootComponentId());
 			// A seed is drawn before FadeStateCS has stepped its generation, so it takes what the engine's OnVisible does before the
 			// node's first draw: a node last visible more than a frame ago goes straight to 1 or 0 by its fade value, and a tree or plant

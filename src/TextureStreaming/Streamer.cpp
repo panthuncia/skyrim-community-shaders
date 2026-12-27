@@ -10,6 +10,7 @@
 #include "RenderGraph/Native/Native.h"
 #include "TextureStreaming/GraphWindows.h"
 #include "TextureStreaming/Report.h"
+#include "TextureStreaming/UpgradeQueue.h"
 #include "Utils/FileSystem.h"
 #include "Utils/Logging.h"
 #include "Utils/Switches.h"
@@ -45,21 +46,22 @@ namespace TextureStreaming
 		constexpr std::uint32_t kHeaderBytes = 0x80, kDx10HeaderBytes = 0x94;
 		constexpr std::uint32_t kMaxDimension = 0x4000;
 		constexpr std::chrono::milliseconds kTick{ 250 };
-		// Upgrades asked for and not there yet, at most. The streaming workers take window builds in order, and a base window, which an
-		// object waits for before it is drawn, queued behind every upgrade posted before it: hundreds after a load, for ten seconds.
-		// One still pending after kInFlightTicks stops counting, so a lost build cannot stall the rest.
+		// Upgrades the streaming workers have at a time, at most. They take window builds in order, so a base window, which an object waits
+		// for before it is drawn, would queue behind every upgrade posted before it: hundreds after a load. The next one is posted as one is
+		// built (UpgradeQueue). One still pending after kInFlightTicks stops counting, so a lost build cannot stall the rest.
 		constexpr std::uint32_t kMaxUpgradesInFlight = 8;
 		constexpr std::uint32_t kInFlightTicks = 8;
 		// The same for windows that give memory back. A change of worldspace wants hundreds at once, and the new place's base windows would
 		// queue behind them. They are short jobs: this many hold a base window up for well under a tick.
 		constexpr std::uint32_t kMaxDowngradesInFlight = 32;
-		// A window asked for and not there after this many ticks is asked for again: its job failed, or a later one replaced it.
+		// A window asked for and not there after this many ticks with frames is asked for again: its job failed, or a later one replaced it.
 		constexpr std::uint32_t kAskAgainTicks = 40;
 		// The same for a base window whose load failed, which its objects are drawn without: about a second.
 		constexpr std::uint32_t kBaseAskAgainTicks = 4;
-		// A read can fail for a moment (a file another process holds), and a file can be broken for good. After
-		// this many failures in a row the texture stays as it is.
-		constexpr std::uint32_t kMaxLoadTries = 8;
+		// While the last window could not be made for want of memory or descriptor slots, a tick asks for this many failed base windows and
+		// upgrades only: each try reads its file. The first window that is made shows that there is room again.
+		constexpr std::size_t kBaseTriesWithoutRoom = 8;
+		constexpr std::size_t kUpgradesWithoutRoom = 1;
 		// The driver's use at this share of its budget may be clamped to it.
 		constexpr double kClampedShare = 0.995;
 		constexpr std::uint64_t kWindowSlackShare = 8;  // a part in this many of the windows' bytes: see MeasureAllowance
@@ -145,9 +147,9 @@ namespace TextureStreaming
 
 			std::mutex buildMutex;  // one build of a texture at a time
 			std::atomic<std::uint32_t> residentTop{ Policy::kNoWindow };
-			std::atomic<bool> baseReady{ false };      // a window exists, or a load failed
-			std::atomic<std::uint32_t> failures{ 0 };  // loads failed in a row; a window that is shown ends the row
-			bool GaveUp() const { return failures.load(std::memory_order_relaxed) >= kMaxLoadTries; }
+			std::atomic<bool> baseReady{ false };  // a window exists, or a load failed
+			Policy::FailedLoads failures;
+			bool GaveUp() const { return failures.GaveUp(); }
 			std::atomic<bool> baseRequested{ false };
 			std::atomic<const char*> pinnedBy{ "" };  // set before pinned
 			std::atomic<bool> pinned{ false };        // set under stateMutex, so an install sees it or has ended before
@@ -164,6 +166,7 @@ namespace TextureStreaming
 			Policy::Pace pace;
 			std::uint32_t pendingTop = Policy::kNoWindow;  // asked for, not there yet
 			std::uint32_t pendingTicks = 0;
+			std::uint32_t brokenTicks = 0;                                     // since the last try of a file that counts as broken
 			float distanceFootprint = std::numeric_limits<float>::infinity();  // this tick's demand: the finest noted of each kind
 			float visibleFootprint = std::numeric_limits<float>::infinity();
 			std::uint32_t wantedTop = 0;
@@ -194,10 +197,13 @@ namespace TextureStreaming
 		std::mutex g_directMutex;
 		std::vector<std::pair<TextureId, std::uint32_t>> g_direct;  // builds with no scheduler: the tick runs them
 
+		UpgradeQueue g_upgradeQueue{ kMaxUpgradesInFlight };
+
 		std::mutex g_texelMutex;
 		std::vector<TextureId> g_texelRequests;  // FileTexel's, for the tick
 
 		std::atomic<bool> g_ticking{ false };
+		std::atomic<bool> g_noRoom{ false };  // the last window build that read its file could not make the window
 
 		std::atomic<std::uint64_t> g_cardBytes{ 0 }, g_driverBudgetBytes{ 0 }, g_budgetBytes{ 0 }, g_targetBytes{ 0 }, g_usedBytes{ 0 }, g_overflowBytes{ 0 }, g_otherBytes{ 0 }, g_outsideBytes{ 0 }, g_allowanceBytes{ 0 }, g_visibleBytes{ 0 };
 		std::atomic<float> g_distancePullback{ 0.0f }, g_visiblePullback{ 0.0f };
@@ -341,14 +347,21 @@ namespace TextureStreaming
 			a_texture.lastStepAt = std::chrono::steady_clock::now();
 		}
 
-		void Fail(Texture& a_texture, std::uint32_t a_top, std::string a_why)
+		void Fail(Texture& a_texture, std::uint32_t a_top, Policy::LoadFailure a_failure, std::string a_why)
 		{
 			g_loadFailures.fetch_add(1, std::memory_order_relaxed);
-			const auto failures = a_texture.failures.fetch_add(1, std::memory_order_acq_rel) + 1;
-			if (failures == 1)
+			const bool hadGivenUp = a_texture.GaveUp();
+			const auto failures = a_texture.failures.Add(a_failure);
+			if (a_failure == Policy::LoadFailure::Window) {
+				// Without room every load fails, for the same reason.
+				if (!g_noRoom.exchange(true, std::memory_order_relaxed) && failures == 1)
+					logger::warn("[TextureStreaming] {}: {}; it is tried again, and so are others, which are not logged until a window can be made", a_texture.path, a_why);
+			} else if (a_texture.GaveUp()) {
+				if (!hadGivenUp)
+					logger::warn("[TextureStreaming] {}: {}; {} failures in a row; it is tried again now and then", a_texture.path, a_why, failures);
+			} else if (failures == 1) {
 				logger::warn("[TextureStreaming] {}: {}; it is tried again", a_texture.path, a_why);
-			else if (failures == kMaxLoadTries)
-				logger::warn("[TextureStreaming] {}: {}; given up after {} failures in a row", a_texture.path, a_why, failures);
+			}
 			{
 				std::scoped_lock state(a_texture.stateMutex);
 				a_texture.failure = std::move(a_why);
@@ -394,7 +407,7 @@ namespace TextureStreaming
 				return skip(a_read.top);
 			a_read.bytes = BytesFrom(a_texture.desc, a_read.top);
 			if (!ReadFile(a_texture.path, WindowOffset(a_texture, a_read.top), a_read.bytes, a_read.contents)) {
-				Fail(a_texture, a_read.top, std::format("could not read {} bytes at offset {} of the file (missing, shorter than its header says, or unreadable)", a_read.bytes, WindowOffset(a_texture, a_read.top)));
+				Fail(a_texture, a_read.top, Policy::LoadFailure::File, std::format("could not read {} bytes at offset {} of the file (missing, shorter than its header says, or unreadable)", a_read.bytes, WindowOffset(a_texture, a_read.top)));
 				return ReadResult::Failed;
 			}
 			a_read.desc = a_texture.desc;
@@ -405,9 +418,10 @@ namespace TextureStreaming
 			return ReadResult::Ready;
 		}
 
-		// Counts a texture's first window, for BaseWindowsBuilt.
-		void CountBase(const WindowRead& a_read)
+		// A window was made. Counts a texture's first one, for BaseWindowsBuilt.
+		void CountBuild(const WindowRead& a_read)
 		{
+			g_noRoom.store(false, std::memory_order_relaxed);
 			if (a_read.resident == Policy::kNoWindow)
 				g_baseBuilds.fetch_add(1, std::memory_order_relaxed);
 		}
@@ -438,7 +452,7 @@ namespace TextureStreaming
 				if (replaced)
 					GraphWindows::NoteHidden(*replaced);
 				resident = a_texture.residentTop.exchange(a_top, std::memory_order_acq_rel);
-				hadFailed = a_texture.failures.exchange(0, std::memory_order_acq_rel) != 0;
+				hadFailed = a_texture.failures.End();
 				NoteStep(a_texture, BuildStep::Shown, a_top);
 			}
 			if (resident == Policy::kNoWindow)
@@ -492,40 +506,50 @@ namespace TextureStreaming
 			if (SUCCEEDED(result))
 				result = a_texture.device->CreateShaderResourceView(window.get(), nullptr, view.put());
 			if (FAILED(result))
-				return Fail(a_texture, a_read.top, std::format("could not create a {}x{} {} texture with {} mips (error {:#010x})", a_read.desc.Width, a_read.desc.Height, Util::FormatName(a_read.desc.Format), a_read.desc.MipLevels, static_cast<std::uint32_t>(result)));
+				return Fail(a_texture, a_read.top, Policy::LoadFailure::Window, std::format("could not create a {}x{} {} texture with {} mips (error {:#010x})", a_read.desc.Width, a_read.desc.Height, Util::FormatName(a_read.desc.Format), a_read.desc.MipLevels, static_cast<std::uint32_t>(result)));
 			Util::SetResourceNameIfUnnamed(window.get(), a_texture.path);
 			Util::SetResourceName(view.get(), "TextureStreaming::Window %s SRV", a_texture.path.c_str());
-			CountBase(a_read);
+			CountBuild(a_read);
 			Install(a_texture, a_read.top, a_read.bytes, view.get(), nullptr);
+		}
+
+		/**
+		 * @brief Runs a_build, a window build of a_texture. What it throws (a full descriptor heap, no memory for the upload) is a failed load
+		 * like any other: whoever waits for the base window goes on, and the tick asks for it again.
+		 */
+		template <class Step>
+		void FailOnThrow(Texture& a_texture, const WindowRead& a_read, Step&& a_build)
+		{
+			try {
+				a_build();
+			} catch (const std::exception& e) {
+				Fail(a_texture, a_read.top, Policy::LoadFailure::Window, std::format("making its window failed: {}", e.what()));
+			} catch (...) {
+				Fail(a_texture, a_read.top, Policy::LoadFailure::Window, "making its window failed, with an exception that has no message");
+			}
 		}
 
 		void Build(Texture& a_texture, std::uint32_t a_top)
 		{
 			std::scoped_lock build(a_texture.buildMutex);
 			WindowRead read;
-			if (ReadWindow(a_texture, a_top, read) == ReadResult::Ready)
-				CreateOnD3D11(a_texture, read);
+			FailOnThrow(a_texture, read, [&] {
+				if (ReadWindow(a_texture, a_top, read) == ReadResult::Ready)
+					CreateOnD3D11(a_texture, read);
+			});
 		}
 
 		/**
 		 * @brief A scheduled build. With graph windows the mips are staged here, and the window is made and installed on the render thread
-		 * (GraphWindows::Queue). Before the graph is up it is built through the device at once.
+		 * (GraphWindows::Queue). The caller holds the texture's build lock.
 		 */
-		std::shared_ptr<PendingWindow> BuildAsync(const std::shared_ptr<Texture>& a_texture, std::uint32_t a_top)
+		std::shared_ptr<PendingWindow> QueueWindow(const std::shared_ptr<Texture>& a_texture, const WindowRead& a_read)
 		{
-			if (!GraphWindows::Available()) {
-				Build(*a_texture, a_top);
-				return nullptr;
-			}
-			std::scoped_lock build(a_texture->buildMutex);
-			WindowRead read;
-			if (ReadWindow(*a_texture, a_top, read) != ReadResult::Ready)
-				return nullptr;
 			GraphWindows::Upload upload;
-			upload.desc = read.desc;
+			upload.desc = a_read.desc;
 			upload.path = a_texture->path;
-			upload.mips = read.data;
-			upload.install = [texture = std::weak_ptr<Texture>(a_texture), top = read.top, bytes = read.bytes](const std::shared_ptr<GraphWindows::Window>& a_window) {
+			upload.mips = a_read.data;
+			upload.install = [texture = std::weak_ptr<Texture>(a_texture), top = a_read.top, bytes = a_read.bytes](const std::shared_ptr<GraphWindows::Window>& a_window) {
 				if (const auto locked = texture.lock(); locked && a_window)
 					Install(*locked, top, bytes, GraphWindows::ViewOf(*a_window), a_window);
 			};
@@ -543,14 +567,31 @@ namespace TextureStreaming
 			{
 				// Before the queue has it, so that its install's own note comes after.
 				std::scoped_lock state(a_texture->stateMutex);
-				NoteStep(*a_texture, BuildStep::Queued, read.top);
+				NoteStep(*a_texture, BuildStep::Queued, a_read.top);
 			}
 			std::string why;
 			auto pending = GraphWindows::Queue(std::move(upload), why);
 			if (pending)
-				CountBase(read);
+				CountBuild(a_read);
 			else if (!why.empty())
-				Fail(*a_texture, read.top, std::move(why));
+				Fail(*a_texture, a_read.top, Policy::LoadFailure::Window, std::move(why));
+			return pending;
+		}
+
+		/** @brief Before the graph is up the window is built through the device at once. */
+		std::shared_ptr<PendingWindow> BuildAsync(const std::shared_ptr<Texture>& a_texture, std::uint32_t a_top)
+		{
+			if (!GraphWindows::Available()) {
+				Build(*a_texture, a_top);
+				return nullptr;
+			}
+			std::scoped_lock build(a_texture->buildMutex);
+			WindowRead read;
+			std::shared_ptr<PendingWindow> pending;
+			FailOnThrow(*a_texture, read, [&] {
+				if (ReadWindow(*a_texture, a_top, read) == ReadResult::Ready)
+					pending = QueueWindow(a_texture, read);
+			});
 			return pending;
 		}
 
@@ -565,6 +606,23 @@ namespace TextureStreaming
 			}
 			std::scoped_lock lock(g_directMutex);
 			g_direct.emplace_back(a_texture.id, a_top);
+		}
+
+		void PostUpgrade(Texture& a_texture, std::uint32_t a_top)
+		{
+			g_upgrades.fetch_add(1, std::memory_order_relaxed);
+			PostBuild(a_texture, a_texture.nextRevision.fetch_add(1, std::memory_order_relaxed), a_top);
+		}
+
+		// A build of a_id has ended: the next upgrade takes its place, past those whose texture has gone.
+		void StartNextUpgrade(TextureId a_id)
+		{
+			for (auto next = g_upgradeQueue.Finished(a_id); next; next = g_upgradeQueue.Finished(next->texture)) {
+				if (const auto texture = Find(next->texture)) {
+					PostUpgrade(*texture, next->top);
+					return;
+				}
+			}
 		}
 
 		// The view's destructor has begun: nothing may name it from here on.
@@ -768,6 +826,7 @@ namespace TextureStreaming
 			std::uint64_t otherBytes = 0;    // what is not windows, smoothed
 			const void* world = nullptr;     // an identity: the worldspace last seen
 			std::uint32_t worldChangeTicks = 0;
+			std::uint64_t frameTicks = 0;  // GraphWindows::FrameTicks at the last tick
 			bool measured = false;
 			std::uint64_t reportedBytes = 0;  // the highest use a report was written for
 			bool reportedOver = false;        // use has been over the target since the last report of it
@@ -896,6 +955,8 @@ namespace TextureStreaming
 				std::scoped_lock lock(g_retiredMutex);
 				retired.swap(g_retired);
 			}
+			for (const auto id : retired)
+				g_upgradeQueue.Forget(id);
 			std::shared_lock lock(g_hooksMutex);
 			if (g_scheduler.retire)
 				for (const auto id : retired)
@@ -958,7 +1019,7 @@ namespace TextureStreaming
 				const auto side = [&](std::uint32_t a_top) { return std::max(std::max(t.desc.Width, t.desc.Height) >> a_top, 1u); };
 				out << t.path << '\t' << t.desc.Width << '\t' << t.desc.Height << '\t' << t.baseTop << '\t' << (has ? static_cast<int>(resident) : -1) << '\t' << t.wantedTop << '\t'
 				    << (t.pendingTop == Policy::kNoWindow ? -1 : static_cast<int>(t.pendingTop)) << '\t' << t.pendingTicks << '\t' << t.visibleFootprint << '\t' << t.distanceFootprint << '\t'
-				    << t.pinned.load(std::memory_order_relaxed) << '\t' << t.failures.load(std::memory_order_relaxed) << '\t' << (has ? t.bytesFrom[resident] : 0) << '\t'
+				    << t.pinned.load(std::memory_order_relaxed) << '\t' << t.failures.Count() << '\t' << (has ? t.bytesFrom[resident] : 0) << '\t'
 				    << t.bytesFrom[t.wantedTop] << '\t' << t.fullBytes << '\t' << side(0) << '\t' << (has ? side(resident) : 0u) << '\t' << side(t.wantedTop) << '\n';
 			}
 			logger::info("[TextureStreaming] wrote {} textures to {}", a_textures.size(), Util::PathHelpers::ToUtf8(a_path));
@@ -969,8 +1030,8 @@ namespace TextureStreaming
 		{
 			const auto resident = a_texture.residentTop.load(std::memory_order_acquire);
 			if (resident == Policy::kNoWindow)
-				return a_texture.GaveUp() ? "nothing loaded, given up" : a_texture.baseRequested.load(std::memory_order_relaxed) ? "nothing loaded yet" :
-				                                                                                                                   "never asked for";
+				return a_texture.GaveUp() ? "nothing loaded, the file can't be read" : a_texture.baseRequested.load(std::memory_order_relaxed) ? "nothing loaded yet" :
+				                                                                                                                                 "never asked for";
 			if (a_texture.pinned.load(std::memory_order_relaxed))
 				return "pinned to full size";
 			if (resident >= a_texture.baseTop)
@@ -1059,6 +1120,15 @@ namespace TextureStreaming
 				return;
 			}
 
+			// What the workers started of the last tick's upgrades is pending like what the tick posted. The rest is chosen anew.
+			for (const auto& upgrade : g_upgradeQueue.Recall()) {
+				if (const auto texture = Find(upgrade.texture)) {
+					texture->pendingTop = upgrade.top;
+					texture->pendingTicks = 0;
+					texture->pace.upgradeTicks = 0;
+				}
+			}
+
 			for (auto& texture : textures) {
 				texture->distanceFootprint = std::numeric_limits<float>::infinity();
 				texture->visibleFootprint = std::numeric_limits<float>::infinity();
@@ -1104,24 +1174,36 @@ namespace TextureStreaming
 				std::uint32_t top;
 				std::uint32_t short_;
 				std::uint64_t bytes;  // an upgrade's: what it adds. A release's: what it frees.
-				bool visible;
+				bool visible;         // what is on screen decides its size
+				bool onScreen;        // coarser than what is on screen wants
 			};
 			std::uint64_t wantedBytes = 0, visibleBytes = 0;
 			std::uint64_t committed = g_residentBytes.load(std::memory_order_relaxed);  // with what is on its way
 			std::vector<Candidate> upgrades;
 			std::vector<Candidate> downgrades;
-			std::uint32_t inFlight = 0;          // upgrades asked for and not there yet (kMaxUpgradesInFlight)
-			std::uint32_t releasesInFlight = 0;  // the same for downgrades (kMaxDowngradesInFlight)
+			const bool noRoom = g_noRoom.load(std::memory_order_relaxed);
+			std::vector<Texture*> failedBases;                            // to ask for again
+			std::vector<std::pair<Texture*, std::uint32_t>> brokenFiles;  // to try again, with the window to ask for
+			// Made windows are shown by frames, and a game without the focus draws next to none. A window that no frame could show is not lost:
+			// asked for again and again, its copies would fill the memory.
+			const auto frameTicks = GraphWindows::FrameTicks();
+			const bool framesRan = std::exchange(a_controller.frameTicks, frameTicks) != frameTicks || !GraphWindows::Available();
+			std::uint32_t releasesInFlight = 0;  // downgrades asked for and not there yet (kMaxDowngradesInFlight)
 			for (auto& texture : textures) {
 				auto& t = *texture;
 				if (!hasWindow(t)) {
 					t.wantedTop = t.baseTop;
-					// A base window whose load failed is asked for again. Its first request came from whoever needs it (RequestBase).
-					if (t.failures.load(std::memory_order_relaxed) && !t.GaveUp() && t.residentTop.load(std::memory_order_acquire) == Policy::kNoWindow &&
-						++t.pendingTicks >= kBaseAskAgainTicks) {
-						t.pendingTicks = 0;
-						PostBuild(t, t.nextRevision.fetch_add(1, std::memory_order_relaxed), kBaseTop);
+					if (t.GaveUp()) {
+						const auto resident = t.residentTop.load(std::memory_order_acquire);
+						const auto top = resident == Policy::kNoWindow ? kBaseTop : WantedTop(t, pullback.distance, pullback.visible);
+						if (++t.brokenTicks >= t.failures.BrokenWait() && top != resident)
+							brokenFiles.emplace_back(&t, top);
+						continue;
 					}
+					// A base window whose load failed is asked for again. Its first request came from whoever needs it (RequestBase).
+					if (t.failures.Count() && t.residentTop.load(std::memory_order_acquire) == Policy::kNoWindow &&
+						++t.pendingTicks >= kBaseAskAgainTicks)
+						failedBases.push_back(&t);
 					continue;
 				}
 				const auto resident = t.residentTop.load(std::memory_order_acquire);
@@ -1137,16 +1219,19 @@ namespace TextureStreaming
 
 				// What was asked for and not there yet stays asked for, unless it takes too long (the job failed or was replaced).
 				if (t.pendingTop != Policy::kNoWindow) {
-					if (t.pendingTop != resident && ++t.pendingTicks < kAskAgainTicks) {
-						const std::uint32_t counts = t.pendingTicks < kInFlightTicks ? 1u : 0u;
+					t.pendingTicks += framesRan ? 1u : 0u;
+					if (t.pendingTop != resident && t.pendingTicks < kAskAgainTicks) {
+						const bool late = t.pendingTicks >= kInFlightTicks;
 						if (t.pendingTop < resident) {
 							committed += t.bytesFrom[t.pendingTop] - t.bytesFrom[resident];
-							inFlight += counts;
+							if (late)
+								g_upgradeQueue.Forget(t.id);
 						} else {
-							releasesInFlight += counts;
+							releasesInFlight += late ? 0u : 1u;
 						}
 						continue;
 					}
+					g_upgradeQueue.Forget(t.id);
 					t.pendingTop = Policy::kNoWindow;
 					t.pendingTicks = 0;
 				}
@@ -1154,9 +1239,24 @@ namespace TextureStreaming
 				if (a_controller.worldChangeTicks && wanted > resident)
 					action = Policy::Action::Downgrade;
 				if (action == Policy::Action::Upgrade)
-					upgrades.push_back({ &t, wanted, resident - wanted, t.bytesFrom[wanted] - t.bytesFrom[resident], visible });
+					upgrades.push_back({ &t, wanted, resident - wanted, t.bytesFrom[wanted] - t.bytesFrom[resident], visible, visible || VisibleTop(t, pullback.visible) < resident });
 				else if (action == Policy::Action::Downgrade)
-					downgrades.push_back({ &t, wanted, 0, t.bytesFrom[resident] - t.bytesFrom[wanted], visible });
+					downgrades.push_back({ &t, wanted, 0, t.bytesFrom[resident] - t.bytesFrom[wanted], visible, false });
+			}
+			if (noRoom && failedBases.size() > kBaseTriesWithoutRoom) {
+				// Those that wait longest, so that each has its turn.
+				std::partial_sort(failedBases.begin(), failedBases.begin() + kBaseTriesWithoutRoom, failedBases.end(),
+					[](const Texture* a_a, const Texture* a_b) { return a_a->pendingTicks > a_b->pendingTicks; });
+				failedBases.resize(kBaseTriesWithoutRoom);
+			}
+			for (auto* texture : failedBases) {
+				texture->pendingTicks = 0;
+				PostBuild(*texture, texture->nextRevision.fetch_add(1, std::memory_order_relaxed), kBaseTop);
+			}
+			for (const auto& [texture, top] : brokenFiles) {
+				texture->brokenTicks = 0;
+				texture->pendingTop = Policy::kNoWindow;  // of before it was given up
+				PostBuild(*texture, texture->nextRevision.fetch_add(1, std::memory_order_relaxed), top);
 			}
 			g_wantedBytes.store(wantedBytes, std::memory_order_relaxed);
 			g_visibleBytes.store(visibleBytes, std::memory_order_relaxed);
@@ -1186,7 +1286,7 @@ namespace TextureStreaming
 					const auto resident = t.residentTop.load(std::memory_order_acquire);
 					if (!hasWindow(t) || t.pendingTop != Policy::kNoWindow || t.wantedTop <= resident)
 						continue;
-					surplus.push_back({ &t, t.wantedTop, 0, t.bytesFrom[resident] - t.bytesFrom[t.wantedTop], false });
+					surplus.push_back({ &t, t.wantedTop, 0, t.bytesFrom[resident] - t.bytesFrom[t.wantedTop], false, false });
 				}
 				std::sort(surplus.begin(), surplus.end(), [](const Candidate& a_a, const Candidate& a_b) { return a_a.bytes > a_b.bytes; });
 				std::uint64_t over = committed - allowance;
@@ -1197,26 +1297,38 @@ namespace TextureStreaming
 					over -= std::min(over, surplus[i].bytes);
 				}
 			}
-			// What is on screen first, then the furthest short. The rate caps what starts this tick, and the next tick takes the rest. What is on screen
+			// What is on screen first, then the furthest short. A texture can be on screen and get its size from a nearer object out of view, whose
+			// material shares it. The rate caps what starts this tick, and the next tick takes the rest. What is on screen
 			// loads whatever the allowance says: the controller has already stepped it down as far as the setting lets it. Another upgrade that does
 			// not fit is skipped rather than ending the list: a smaller one may still.
 			std::sort(upgrades.begin(), upgrades.end(), [](const Candidate& a_a, const Candidate& a_b) {
-				return a_a.visible != a_b.visible ? a_a.visible : a_a.short_ > a_b.short_;
+				return a_a.onScreen != a_b.onScreen ? a_a.onScreen : a_a.short_ > a_b.short_;
 			});
 			const std::uint64_t rate = std::uint64_t(GetSettings().rateMB) << 20;
 			std::uint64_t uploadLeft = rate / 4;
+			std::vector<Upgrade> chosen;
+			chosen.reserve(upgrades.size());
 			for (auto& candidate : upgrades) {
 				if (candidate.bytes > uploadLeft && uploadLeft != rate / 4)
 					break;
-				if (inFlight >= kMaxUpgradesInFlight)
+				if (noRoom && chosen.size() == kUpgradesWithoutRoom)
 					break;
 				if (!candidate.visible && (candidate.bytes > allowance || committed > allowance - candidate.bytes))
 					continue;
 				uploadLeft -= std::min(uploadLeft, candidate.bytes);
 				committed += candidate.bytes;
-				++inFlight;
-				g_upgrades.fetch_add(1, std::memory_order_relaxed);
-				post(candidate);
+				chosen.push_back({ candidate.texture->id, candidate.top });
+			}
+			// Each has done its wait: one that isn't started before the next tick is chosen again there.
+			for (const auto& candidate : upgrades)
+				candidate.texture->pace.upgradeTicks = Policy::kSettleTicks;
+			for (const auto& upgrade : g_upgradeQueue.Offer(std::move(chosen))) {
+				if (const auto texture = Find(upgrade.texture)) {
+					texture->pendingTop = upgrade.top;
+					texture->pendingTicks = 0;
+					texture->pace.upgradeTicks = 0;
+					PostUpgrade(*texture, upgrade.top);
+				}
 			}
 			if (bounded)
 				ReportMemory(a_controller, textures, settled);
@@ -1422,7 +1534,7 @@ namespace TextureStreaming
 		if (!Enabled() || !a_view)
 			return true;
 		const auto texture = FindShell(a_view);
-		if (!texture || texture->GaveUp())
+		if (!texture || texture->failures.StopWaiting())
 			return true;
 		// Pinned even when the full window is there: the controller would shrink it once nothing on screen wants it.
 		const bool first = !texture->pinned.load(std::memory_order_acquire);
@@ -1466,7 +1578,9 @@ namespace TextureStreaming
 	{
 		TestDelay();
 		const auto texture = Find(a_id);
-		return texture ? BuildAsync(texture, a_top) : nullptr;
+		auto pending = texture ? BuildAsync(texture, a_top) : nullptr;
+		StartNextUpgrade(a_id);
+		return pending;
 	}
 
 	void SetScheduler(Scheduler a_scheduler)

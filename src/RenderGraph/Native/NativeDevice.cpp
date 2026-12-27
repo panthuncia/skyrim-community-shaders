@@ -616,6 +616,8 @@ namespace RenderGraph::Engine::Native
 		::RenderGraph::ExternalWork::Start(state->graphRuntime, state->Rhi());
 		if (!state->immediate.Init(state->Rhi()))
 			Fail("the native device", "the context's timeline or descriptor heaps could not be made");
+		if (!state->creations.Init(state->Rhi(), state->graphics))
+			Fail("the native device", "the timeline of new resources' contents could not be made");
 
 		// Native never takes exclusive fullscreen.
 		state->window = a_desc->OutputWindow;
@@ -641,7 +643,15 @@ namespace RenderGraph::Engine::Native
 		// DLSS-G attaches to every swap chain made while it is loaded, and this one has no presentation layer.
 		Streamline::GetSingleton()->UnloadDLSSGBeforeFirstSwapchain();
 		rhi::SwapchainPtr swapchain;
-		if (state->Rhi().CreateSwapchain(swapchainDesc, swapchain) != rhi::Result::Ok || !swapchain)
+		rhi::Result created = state->Rhi().CreateSwapchain(swapchainDesc, swapchain);
+		if (created == rhi::Result::PresentOccluded) {
+			// A minimized Vulkan window can have no swap chain, and the engine takes its back buffer from this one. This is the
+			// window's own thread, so the window has its size back when the call returns.
+			logger::info("[ORG native] the game's window is minimized: restoring it for the first swap chain");
+			::ShowWindow(state->window, SW_SHOWNOACTIVATE);
+			created = state->Rhi().CreateSwapchain(swapchainDesc, swapchain);
+		}
+		if (created != rhi::Result::Ok || !swapchain)
 			Fail("the native swap chain", "BasicRHI could not create a swap chain on the game's window");
 		// A surface without the format asked for gets another (NVIDIA's X11 has no 10-bit format at 24-bit depth). kFRAMEBUFFER takes
 		// the images' format, since the present copies it bit for bit: a 10-bit frame copied into 8-bit images shows as noise.
@@ -686,6 +696,8 @@ namespace RenderGraph::Engine::Native
 		services.resizeBuffers = &SwapChainResizeBuffers;
 		services.getDesc = &SwapChainGetDesc;
 		services.getContainingOutput = &SwapChainGetContainingOutput;
+		services.getFactory = &SwapChainGetFactory;
+		services.lastPresentCount = &SwapChainLastPresentCount;
 		services.checkFeatureSupport = &CheckFeatureSupport;
 		services.checkFormatSupport = &CheckFormatSupport;
 		services.map = &ContextMap;
@@ -872,6 +884,7 @@ namespace RenderGraph::Engine::Native
 		RenderGraphRuntime::Get().DrainSubmissions("the window closing", true);
 		std::lock_guard guard(g_device->presentLock);
 		g_device->WaitPresents();
+		g_device->windowCloses.store(true, std::memory_order_release);
 		g_device->presenter->MarkLost();  // nothing more is presented
 		logger::info("[ORG native] the window closes: presents stopped after {} frames", g_device->presenter->Presents());
 	}

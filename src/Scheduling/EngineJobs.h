@@ -2,6 +2,7 @@
 
 #include <atomic>
 #include <cstdint>
+#include <functional>
 
 #include <tsf/tsf_engine.h>
 
@@ -70,6 +71,18 @@ namespace Scheduling::EngineJobs
 
 	/** @brief Barriers fired. Equal to FrameRounds() once an update's barrier fired, or in an update with no frame jobs. Any thread. */
 	std::uint64_t RenderSafeRounds() noexcept;
+
+	/**
+	 * @brief Whether this thread is in an engine job that this update's render-safe barrier still waits for. The frame's snapshot starts at
+	 * the barrier, and with it all that the render and submission threads and the GPU wait for, so such a job must wait for none of them.
+	 */
+	bool BeforeRenderSafe() noexcept;
+
+	/**
+	 * @brief Test runner: a_fn runs once in the next engine job of list 4 that the render-safe barrier waits for, on the thread that runs
+	 * the job. False when another is still waiting to run. Any thread.
+	 */
+	bool RunBeforeRenderSafe(std::function<void()> a_fn);
 
 	/**
 	* @brief Main thread, after Main::Update joined its frame jobs: fatal unless every list 1 round had its barrier. A frame-job

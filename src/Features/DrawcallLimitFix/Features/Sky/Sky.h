@@ -79,9 +79,10 @@ namespace DCLF::Features::Sky
 
 	/**
 	 * @brief A sky-object effect's latched bytes (Draw::effect): Effect.hlsl's EffectOrgDraw (MenuViews' EffectSceneConstants), then its
-	 * FrameBuffer rows from this offset.
+	 * FrameBuffer rows from this offset. A skinned effect's bone rows (OrgBoneRow) come last.
 	 */
 	inline constexpr std::uint32_t kEffectFrameAt = 752;
+	inline constexpr std::uint32_t kEffectBonesAt = kEffectFrameAt + 720;
 
 	struct Draw
 	{

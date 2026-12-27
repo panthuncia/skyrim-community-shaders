@@ -48,7 +48,7 @@ struct FadeFrame
 	int AnimCounter;
 	float AnimDeltaTime;
 	float AnimStepMax;
-	uint AnimPadding;
+	uint MapHides;  // 1 while the world map hides the world
 };
 
 static const uint kFadeFlagFadedIn = 1u << 14;

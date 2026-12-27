@@ -263,7 +263,7 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws::Readbacks
 		auto& table = GetTable();
 		if (!a_resource || !a_out || a_type != D3D11_MAP_READ || table.count.load(std::memory_order_acquire) == 0)
 			return false;
-		bool stale = false;
+		bool stale = false, empty = false;
 		{
 			const SideDevice::ContextLock context(a_side);
 			std::scoped_lock lock(table.lock);
@@ -273,6 +273,7 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws::Readbacks
 			Finish(a_side.immediate.get(), *readback);
 			auto& copy = readback->copies[readback->finished];
 			stale = copy.serial < readback->recorded;
+			empty = copy.serial == 0;
 			if (stale && (a_flags & D3D11_MAP_FLAG_DO_NOT_WAIT)) {
 				*a_out = {};
 				a_result = DXGI_ERROR_WAS_STILL_DRAWING;
@@ -285,8 +286,11 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws::Readbacks
 				readback->maps.emplace_back(a_subresource, readback->finished);
 			}
 		}
-		if (stale)
-			PluginGaps::Note(a_caller, "ID3D11DeviceContext", "Map", "of a copy that has not run yet, answered with the last finished contents (zeros before the first)");
+		if (empty)
+			PluginGaps::Note(a_caller, "ID3D11DeviceContext", "Map",
+				"of the first copy into a staging resource, which runs at the present, so it reads zeros: a picture taken this way is black. Reading it a few frames later works, and DO_NOT_WAIT tells when");
+		else if (stale)
+			PluginGaps::Note(a_caller, "ID3D11DeviceContext", "Map", "of a copy that has not run yet, answered with the last finished contents");
 		return true;
 	}
 

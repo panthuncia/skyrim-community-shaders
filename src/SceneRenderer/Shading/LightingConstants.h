@@ -15,8 +15,18 @@
 #include "SceneRenderer/Scene/Model/Tables.h"
 #include "SceneRenderer/Shading/ConstantEvaluator.h"
 
+namespace DCLF::Integrations::LinearLighting
+{
+	struct WorkingSpace;
+}
+
 namespace SceneRenderer
 {
+	namespace Extensions
+	{
+		struct MaterialContributorSamples;
+	}
+
 	/** @brief Constant groups PerTechnique, PerMaterial and PerGeometry, b0-b2 in Lighting.hlsl. */
 	inline constexpr std::uint32_t kPerTechnique = 0;
 	inline constexpr std::uint32_t kPerMaterial = 1;
@@ -187,6 +197,19 @@ namespace SceneRenderer
 	static_assert(sizeof(BindlessShading) == 128);
 
 	/**
+	 * @brief What Linear Lighting makes of an emissive colour. Shading rows hold colours already converted, so a change has to sample
+	 * every row again. The default leaves the colour in the engine's units.
+	 */
+	struct EmissiveUnits
+	{
+		const DCLF::Integrations::LinearLighting::WorkingSpace* space = nullptr;  // null while Linear Lighting is off. Never freed.
+		float scale = 1.0f;                                                       // of a Lighting property's colour
+		bool operator==(const EmissiveUnits&) const = default;
+	};
+	/** @brief Any thread. The units under the working space that a_samples hold. */
+	EmissiveUnits EmissiveUnitsOf(const Extensions::MaterialContributorSamples& a_samples);
+
+	/**
 	 * @brief An object's shading from its property now, as SetupGeometry writes it for a_pass. Wetness is left as is.
 	 * With a_member, fades are DCLF's and stay out of alpha. Any thread in a copy group member. Port properties use SamplePortShading.
 	 * a_geometry is the property's geometry, so the derives get its fade node only while it is alive. Null gives them none.
@@ -222,10 +245,10 @@ namespace SceneRenderer
 
 	/**
 	 * @brief SampleShading from recorded inputs: a Lighting property's row, with the derives given a_fadeNode (null: none). a_property is
-	 * passed to the derives only, as a key. Reads no engine memory itself.
+	 * passed to the derives only, as a key. a_units is what the emissive colour is stored in. Reads no engine memory itself.
 	 */
 	void SampleShadingFrom(const LightingShadingInputs& a_inputs, const RE::BSShaderProperty& a_property, const RE::BSFadeNode* a_fadeNode,
-		std::uint32_t a_pass, bool a_member, BindlessShading& a_out, bool a_engineUnits = false);
+		std::uint32_t a_pass, bool a_member, BindlessShading& a_out, const EmissiveUnits& a_units);
 
 	// BindlessObject::recordFlags: bit 0 is a Lighting object flag's record bit, such as SubsurfaceScattering's beast race,
 	// and the alpha-blended bit marks an alpha-tested object whose alpha property blends.
