@@ -412,8 +412,7 @@ namespace DCLF::Features::Fades
 			const FadeRootStatic& row = a_context.list.rows[a_slot];
 			FadeNodeState& state = a_context.states[a_slot];
 			auto& storage = a_context.storage;
-			if (!input.observer)
-				storage.rootGenerations[a_slot] = row.generation;
+			storage.rootGenerations[a_slot] = row.generation;
 			const bool listed = row.object != kNoObject && row.generation != 0;
 			FadeRootStatic root = row;
 			const bool merged = listed && MergeFadeSeed(row, a_context.seeds.data(), a_context.seeds.size(), a_slot, root);
@@ -536,11 +535,12 @@ namespace DCLF::Features::Fades
 			auto* storage = TakeStorage();
 			const auto rows = Direct::SampledRows(a_producer.seq);
 			storage->rootWords.assign(roots, 0u);
+			// 0 for a root the stage does not step, so a reader can tell that its word is no answer.
+			storage->rootGenerations.assign(roots, 0u);
 			// An observer's frame is only read for its root words.
 			if (observer) {
 				storage->sunEntry.clear();
 				storage->fadeNode.clear();
-				storage->rootGenerations.clear();
 				storage->rootStates.clear();
 				storage->rootPrograms.clear();
 				storage->programs.clear();
@@ -550,7 +550,6 @@ namespace DCLF::Features::Fades
 					ZoneValue(rows.size());
 					CopyRows(rows, *storage);
 				}
-				storage->rootGenerations.assign(roots, 0u);
 				storage->rootStates.assign(roots, FadeNodeState{});
 				// A program index past this frame's count falls back to the frustum test.
 				const std::uint32_t count = input->programs.size() > kPortalSetBytes / 4 ? input->programs[kPortalSetBytes / 4] : 0u;
