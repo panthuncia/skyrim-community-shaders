@@ -240,6 +240,7 @@ public:
 	 * upscaled. Render thread. */
 	[[nodiscard]] float2 RenderJitterUv() const;
 
+	/** @brief The refresh rate of the display a_window is on, or 0 when Windows gives none. */
 	static double GetRefreshRate(HWND a_window);
 
 	/**

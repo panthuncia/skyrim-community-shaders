@@ -247,12 +247,12 @@ double Upscaling::GetRefreshRate(HWND a_window)
 					if (DisplayConfigGetDeviceInfo(&sourceName.header) == ERROR_SUCCESS && wcscmp(info.szDevice, sourceName.viewGdiDeviceName) == 0) {
 						UINT numerator = p.targetInfo.refreshRate.Numerator;
 						UINT denominator = p.targetInfo.refreshRate.Denominator;
-						return (double)numerator / (double)denominator;
+						if (denominator)
+							return (double)numerator / (double)denominator;
 					}
 				}
 			}
 		}
 	}
-	logger::error("Failed to retrieve refresh rate from swap chain");
-	return 60;
+	return 0;
 }
