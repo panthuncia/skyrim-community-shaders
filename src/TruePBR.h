@@ -138,7 +138,7 @@ public:
 	struct GrassPBRConstants
 	{
 		uint32_t flags;
-		float params1[3];
+		float params1[3];  // roughness scale, specular level, emissive scale: 1 here, Linear Lighting's is the frame's
 		float params2[4];
 		float params3[4];
 		float params4[4];
