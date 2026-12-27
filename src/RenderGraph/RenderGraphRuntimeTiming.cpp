@@ -118,7 +118,6 @@ void RenderGraphRuntime::Impl::ReadCompletedEpoch(std::uint64_t a_frameNumber, c
 			range.us = timestamp.milliseconds * 1000.0;
 			range.beginTick = timestamp.beginTick;
 			range.endTick = timestamp.endTick;
-			range.usPerTick = toMs * 1000.0;
 			a_out.ranges.push_back(std::move(range));
 		}
 	}

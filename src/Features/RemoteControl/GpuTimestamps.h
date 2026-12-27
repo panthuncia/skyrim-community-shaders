@@ -34,14 +34,13 @@ namespace GpuCounters::Timestamps
 		bool nested = false;    // a part of a pass, inside its range (GpuCounters::PushCommandBufferRange: a shadow view, a draw group)
 		bool replayed = false;  // from a recording kept across frames (its own queries)
 		double us = 0.0;        // end - begin
-		// The queue's ticks (comparable within one queue, across its epochs) and their length: a trace's spans (GpuCountersTrace.h).
+		// The queue's ticks (comparable within one queue, across its epochs).
 		std::uint64_t beginTick = 0, endTick = 0;
-		double usPerTick = 0.0;
 	};
 
 	struct Frame
 	{
-		std::uint64_t frame = 0;  // CurrentFrame() + 1 when its epochs were submitted
+		std::uint64_t frame = 0;        // CurrentFrame() + 1 when its epochs were submitted
 		std::uint32_t timedEpochs = 0;  // epochs that came back with timestamps
 		std::vector<Range> ranges;      // every epoch's, in completion order
 	};
