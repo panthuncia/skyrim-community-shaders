@@ -11,7 +11,7 @@
  * @brief Graphics API: which API Community Shaders runs the game on. The choice takes effect at the next start.
  *
  * - Vulkan: the render graph makes its own Vulkan device and owns Present. The default.
- * - DirectX 12: the same on BasicRHI's D3D12 device (CS_ORG_NATIVE_BACKEND=d3d12).
+ * - DirectX 12: the same on BasicRHI's D3D12 device (CS_ORG_NATIVE_BACKEND=d3d12). Not on Linux, where Vulkan runs instead.
  *
  * Where the mode comes from, first match wins:
  * 1. The switch CS_ORG_NATIVE_BACKEND, set by the user (environment, CommunityShaders.env or the switches file).

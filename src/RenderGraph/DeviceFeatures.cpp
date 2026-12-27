@@ -4,6 +4,7 @@
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/Mode.h"
 #include "Utils/FileSystem.h"
+#include "Utils/Wine.h"
 
 #include <rhi.h>
 #include <rhi_feature_info.h>
@@ -24,6 +25,8 @@ namespace RenderGraph
 		std::string Advice()
 		{
 			const bool toD3D12 = !Mode::NativeD3D12();
+			if (toD3D12 && Util::Wine::OnLinux())
+				return T("ui.gpu_features.advice_driver", "Update the GPU driver.");
 			return I18n::GetSingleton()->Format("ui.gpu_features.advice",
 				{ { "fallback", ApiLabel(toD3D12) }, { "ini", Util::PathHelpers::ToUtf8(Util::PathHelpers::GetFeatureIniPath("GraphicsAPI")) }, { "key", toD3D12 ? "d3d12" : "vulkan" } },
 				"Update the GPU driver. If that does not help, choose the other graphics API, {fallback}, with these lines in {ini}:\n\n[Override]\nMode = {key}");
