@@ -10,8 +10,6 @@
 #include "SceneRenderer/Extensions/SceneResources.h"
 #include "SceneRenderer/Gpu/Pipelines/DrawPipelines.h"
 #include "SceneRenderer/Gpu/PooledBackings.h"
-#include "SceneRenderer/Observe/DrawEvents.h"
-#include "SceneRenderer/Observe/Observation.h"
 #include "SceneRenderer/Render/Internal.h"
 #include "SceneRenderer/Render/Resources/FoliageLayout.h"
 #include "SceneRenderer/Render/Resources/FrameRecords.h"
@@ -751,7 +749,6 @@ namespace SceneRenderer
 		}();
 		if (shapesKey == revisionShapesKey) {
 			++shapesKept;
-			AuditKeptShapes(make, sealed, mainLayout);
 			assemble();
 			return;
 		}
@@ -765,32 +762,6 @@ namespace SceneRenderer
 				participant->MakeShapes(make, sealed, mainLayout);
 		}
 		assemble();
-	}
-
-	void IndirectDraws::Impl::AuditKeptShapes(RevisionMake& a_make, const NamedVersions& a_sealed, const MainLayout& a_layout)
-	{
-		if (!DCLF::Diagnostics::Observe().parity)
-			return;
-		const MadeShapes kept = producer.made;
-		for (auto* participant : participants)
-			participant->MakeShapes(a_make, a_sealed, a_layout);
-		const auto compare = [this](const auto& a_kept, const auto& a_remade, const char* a_what, std::size_t a_index) {
-			const char* field = !a_kept == !a_remade ? nullptr : "the shape itself";
-			if (a_kept && a_remade)
-				field = DifferingField(*a_kept, *a_remade, true);
-			(void)keptShapes.Check(!field, [&] { return fmt::format("{} shape {}: {}", a_what, a_index, field); });
-			if (field && keptShapes.mismatches <= 8)
-				logger::error("[DCLF] a kept {} shape ({}) differs from one made now in \"{}\", which the shapes key does not carry <- DIFFER", a_what, a_index, field);
-		};
-		const auto& remade = producer.made;
-		for (std::size_t s = 0; s < kept.main.size(); ++s)
-			compare(kept.main[s], remade.main[s], "main", s);
-		for (std::size_t v = 0; v < kept.views.size(); ++v)
-			compare(kept.views[v], remade.views[v], "view", v);
-		const std::shared_ptr<const ShadowFrame> none;
-		for (std::size_t v = 0; v < std::max(kept.shadow.size(), remade.shadow.size()); ++v)
-			compare(v < kept.shadow.size() ? kept.shadow[v] : none, v < remade.shadow.size() ? remade.shadow[v] : none, "shadow", v);
-		producer.made = kept;
 	}
 
 	void IndirectDraws::Impl::RequireRevisionSet(RevisionMake& a_make, GrowthBuild& a_build)

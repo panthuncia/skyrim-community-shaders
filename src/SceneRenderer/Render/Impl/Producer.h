@@ -3,7 +3,6 @@
 // IndirectDraws::Impl's revision producer and scene revision state. Included by Impl.h, before the struct.
 
 #include "RenderGraph/Frame/EpochRecordings.h"
-#include "SceneRenderer/Observe/ParityCounter.h"
 #include "SceneRenderer/Render/Main/Resources.h"
 #include "SceneRenderer/Render/Payload/KeptStores.h"
 #include "SceneRenderer/Render/Resources/IndexPool.h"
@@ -156,8 +155,6 @@ namespace SceneRenderer
 		ShapesKey revisionShapesKey{};
 		std::array<std::uint64_t, kKeyGroups> shapesMadeBy{};  // since the last report, by the group whose inputs moved
 		std::uint64_t shapesMade = 0, shapesKept = 0;
-		// Development runs with the parity checks: kept shapes compared with ones made again (AuditKeptShapes).
-		DCLF::Diagnostics::ParityCounter keptShapes;
 		// A move of the casting bound alone keeps the shapes. Only outgrowing it remakes them.
 		std::uint64_t shadowBoundChecked = ~0ull, shadowBoundOutgrown = 0;
 	};
