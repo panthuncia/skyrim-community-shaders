@@ -1,4 +1,5 @@
 #include "FileSystem.h"
+#include "FileRename.h"
 #include "Globals.h"
 #include "RenderGraph/Native/RenderThread.h"
 #include <Windows.h>
@@ -509,19 +510,25 @@ namespace Util
 				return false;
 			}
 
-			if (::MoveFileExW(temporaryPath.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
-				return true;
+			// On the disk before the rename: a power cut in between must not leave the new name on an empty file.
+			if (const HANDLE written = ::CreateFileW(temporaryPath.c_str(), GENERIC_WRITE, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+				written != INVALID_HANDLE_VALUE) {
+				::FlushFileBuffers(written);
+				::CloseHandle(written);
 			}
+			std::error_code moveError;
+			Util::RenameSerialized(temporaryPath, path, moveError);
+			if (!moveError)
+				return true;
 
-			const auto moveError = ::GetLastError();
 			// Virtual filesystems can reject the replace while still allowing a direct write.
 			const bool wroteDirectly = WriteRawContent(path, content);
 			std::filesystem::remove(temporaryPath, ec);
 			if (wroteDirectly) {
-				logger::warn("Replaced {} '{}' by direct write (Win32 error {})", context, Util::PathHelpers::ToUtf8(path), moveError);
+				logger::warn("Replaced {} '{}' by direct write (Win32 error {})", context, Util::PathHelpers::ToUtf8(path), moveError.value());
 				return true;
 			}
-			logger::error("Could not replace {} '{}' (Win32 error {})", context, Util::PathHelpers::ToUtf8(path), moveError);
+			logger::error("Could not replace {} '{}' (Win32 error {})", context, Util::PathHelpers::ToUtf8(path), moveError.value());
 			return false;
 		}
 
