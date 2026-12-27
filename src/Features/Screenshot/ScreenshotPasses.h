@@ -39,6 +39,7 @@ public:
 		DXGI_FORMAT format = DXGI_FORMAT_UNKNOWN;
 		const char* description = "(none)";
 		std::int32_t cubeFace = -1;  // the face to copy when texture is a cube
+		bool frame = true;           // the frame as it is shown, so HDR when HDR is on. False for an engine target asked for by number.
 	};
 
 	/** @brief The frame a capture copied: its Present (State::frameCount), render frame and snapshot. */

@@ -85,8 +85,8 @@ namespace TextureStreaming
 	bool BaseReady(const ID3D11ShaderResourceView* a_view);
 
 	/**
-	 * @brief Whether a view is a shell whose window, if it has none, may still come: a failed load is tried again until it failed several
-	 * times in a row. The window listener hears of the window that ends such a wait. Any thread.
+	 * @brief Whether a view is a shell whose window, if it has none, may still come: a failed load is tried again, at growing intervals
+	 * once it failed several times in a row. The window listener hears of the window that ends such a wait. Any thread.
 	 */
 	bool TriesAgain(const ID3D11ShaderResourceView* a_view);
 

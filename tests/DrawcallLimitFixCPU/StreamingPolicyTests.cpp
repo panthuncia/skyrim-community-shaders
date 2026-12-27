@@ -234,6 +234,16 @@ namespace
 			file.Add(LoadFailure::File);
 		}
 		assert(file.GaveUp() && file.StopWaiting());
+		// It is still tried, each wait twice the last up to the longest. The try that works ends the row.
+		std::uint32_t wait = file.BrokenWait();
+		assert(wait == kBrokenAskAgainTicks);
+		for (std::uint32_t i = 1; i <= kBrokenDoublings; ++i) {
+			file.Add(LoadFailure::File);
+			assert(file.BrokenWait() == wait * 2);
+			wait = file.BrokenWait();
+		}
+		file.Add(LoadFailure::File);
+		assert(file.BrokenWait() == wait);
 		assert(file.End() && !file.GaveUp());
 	}
 }

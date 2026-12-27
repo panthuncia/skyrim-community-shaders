@@ -583,22 +583,6 @@ namespace Simulation::Lane
 			};
 
 			/**
-			* @brief Engine::Shutdown (SE 35552 / AE 36551), WinMain's last call, for every way out of the message loop. It waits for the
-			* serving thread, which waits for the main thread at list 4's end. A closed window can end the loop without another
-			* Main::Update: the loop updates only while the game's window is active, and quitGame is set as the window is destroyed. The
-			* join comes before the shutdown's first step, since the tail's jobs and the ones deferred to the join use what it frees.
-			*/
-			struct EngineShutdown
-			{
-				static void thunk()
-				{
-					Join(JoinReason::Special);
-					func();
-				}
-				static inline REL::Relocation<decltype(thunk)> func;
-			};
-
-			/**
 			* @brief Main::Update's last call (SE 35565 +0x754 / AE 36564 +0xC37): the epilogue's read window opens after it. IED and SDS
 			* jump from the epilogue (SE +0x759 / AE +0xC3C) to code that writes actor 3D (display, sheath and weapon nodes), after the
 			* capture and beside a running tail: the tail's writers wait until Main::Update returns.
@@ -850,7 +834,6 @@ namespace Simulation::Lane
 				detour(static_cast<ActorJob*>(nullptr), REL::RelocationID(40430, 41446));
 				detour(static_cast<MainUpdate*>(nullptr), REL::RelocationID(35565, 36564));
 				detour(static_cast<ResetGame*>(nullptr), REL::RelocationID(35593, 36601));
-				detour(static_cast<EngineShutdown*>(nullptr), REL::RelocationID(35552, 36551));
 				detour(static_cast<StageReset*>(nullptr), REL::RelocationID(68163, 69510));
 				detour(static_cast<CellAnimations*>(nullptr), REL::RelocationID(38111, 39067));
 				detour(static_cast<RagdollActor*>(nullptr), REL::RelocationID(40431, 41447));

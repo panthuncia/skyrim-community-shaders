@@ -61,6 +61,7 @@
 #include "SceneRenderer/Shading/MaterialSources.h"
 #include "SceneRenderer/Shading/MaterialWrites.h"
 #include "ShaderCache.h"
+#include "Utils/FileSystem.h"
 #include "Utils/NativeHooks.h"
 #include "Utils/VersionedRelocation.h"
 
@@ -655,7 +656,7 @@ namespace
 			I18n::GetSingleton()->Format(TKEY("violation_kinds"), { { "kinds", list } }, "Error: {kinds}").c_str());
 		ImGui::TextColored(theme.StatusPalette.Warning, "%s",
 			I18n::GetSingleton()
-				->Format(TKEY("violation_logs"), { { "folder", folder ? folder->string() : std::string() } },
+				->Format(TKEY("violation_logs"), { { "folder", folder ? Util::PathHelpers::ToUtf8(*folder) : std::string() } },
 					"Please send your logs to the Community Shaders developers: CommunityShaders.log, which also holds the DCLF log, from the SKSE "
 					"log folder ({folder}). This warning stays until you exit the game.")
 				.c_str());

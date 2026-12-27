@@ -17,6 +17,7 @@
 #include "Features/RenderDoc.h"
 #include "Features/Upscaling.h"
 #include "FrameAnnotations.h"
+#include "GameExit.h"
 #include "Globals.h"
 #include "HangWatchdog.h"
 #include "Hooks.h"
@@ -435,6 +436,7 @@ bool Load()
 		// With the simulation lane or without it, as the setting says.
 		Simulation::Install();
 		Simulation::Publication::Install();
+		GameExit::Install();
 		DrawcallLimitFix::InstallPublishers();
 		logger::info("Calling feature Load methods");
 		Feature::ForEachLoadedFeature("Load", [](Feature* feature) { feature->Load(); });

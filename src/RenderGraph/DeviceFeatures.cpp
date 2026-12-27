@@ -25,7 +25,7 @@ namespace RenderGraph
 		{
 			const bool toD3D12 = !Mode::NativeD3D12();
 			return I18n::GetSingleton()->Format("ui.gpu_features.advice",
-				{ { "fallback", ApiLabel(toD3D12) }, { "ini", Util::PathHelpers::GetFeatureIniPath("GraphicsAPI").string() }, { "key", toD3D12 ? "d3d12" : "vulkan" } },
+				{ { "fallback", ApiLabel(toD3D12) }, { "ini", Util::PathHelpers::ToUtf8(Util::PathHelpers::GetFeatureIniPath("GraphicsAPI")) }, { "key", toD3D12 ? "d3d12" : "vulkan" } },
 				"Update the GPU driver. If that does not help, choose the other graphics API, {fallback}, with these lines in {ini}:\n\n[Override]\nMode = {key}");
 		}
 	}

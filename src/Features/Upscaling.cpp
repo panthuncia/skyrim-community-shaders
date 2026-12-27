@@ -105,6 +105,10 @@ HRESULT WINAPI hk_D3D11CreateDeviceAndSwapChainUpscaling(
 	}
 
 	auto refreshRate = Upscaling::GetRefreshRate(pSwapChainDesc->OutputWindow);
+	if (refreshRate < 1.0) {
+		logger::warn("[Upscaling] Windows gave no refresh rate for the display; 60 Hz is used until it does");
+		refreshRate = 60.0;
+	}
 	upscaling.refreshRate = refreshRate;
 
 	upscaling.isWindowed = pSwapChainDesc->Windowed;

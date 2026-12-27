@@ -126,7 +126,8 @@ namespace
 			return { .texture = FrameAnchors::EngineTexture(cube),
 				.format = Targets::ViewFormat(cube),
 				.description = "a face of the water reflection cube (the request's)",
-				.cubeFace = a_engineTarget - ScreenshotFeature::kCubeFaceTarget };
+				.cubeFace = a_engineTarget - ScreenshotFeature::kCubeFaceTarget,
+				.frame = false };
 		}
 		const char* backBuffer = "the back buffer";
 		// CS_ORG_SHOT_TARGET=<n> (a diagnostic): every shot copies engine render target n, as it is at the capture point.
@@ -138,7 +139,7 @@ namespace
 			// The use of a target with no memory is fatal, so it is not asked for.
 			if (!Targets::Unbacked(target))
 				if (auto texture = FrameAnchors::EngineTexture(target))
-					return { .texture = std::move(texture), .format = Targets::ViewFormat(target), .description = "an engine target (the request's)" };
+					return { .texture = std::move(texture), .format = Targets::ViewFormat(target), .description = "an engine target (the request's)", .frame = false };
 			static std::atomic_flag logged;
 			if (!logged.test_and_set())
 				logger::warn("[Screenshot] engine target {} has no texture to read; the capture takes the frame's source instead (logged once)", a_engineTarget);
@@ -784,7 +785,7 @@ bool ScreenshotFeature::Prepare(PendingScreenshot& a_screenshot, const Screensho
 	}
 
 	// Not from the format alone: the back buffer has an HDR format in SDR too, once HDR Display is loaded.
-	const bool flatHdrCapture = IsFlatHdrScreenshotCapture();
+	const bool flatHdrCapture = a_source.frame && IsFlatHdrScreenshotCapture();
 	if (flatHdrCapture && !IsHdrCaptureFormat(a_source.format)) {
 		logger::error("Unsupported HDR screenshot format: {}", static_cast<uint32_t>(a_source.format));
 		a_why = "unsupported HDR format";
