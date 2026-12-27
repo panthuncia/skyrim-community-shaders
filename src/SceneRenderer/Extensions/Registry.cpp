@@ -591,7 +591,7 @@ namespace SceneRenderer::Extensions
 			{
 				if (a_product.name.empty() || !a_product.build || !a_product.install)
 					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} registered an incomplete payload product", feature));
-				lists.products.push_back({ std::string(a_product.name), a_product.build, a_product.carried, a_product.install });
+				lists.products.push_back({ std::string(a_product.name), a_product.build, a_product.install });
 			}
 
 			Api::SceneResourcesId RegisterSceneResources(const Api::SceneResources& a_resources) override

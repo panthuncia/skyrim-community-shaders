@@ -44,8 +44,6 @@ namespace SceneRenderer::Extensions
 
 	/** @brief Snapshot builder. Builds every product into a_out from its previous product. */
 	void BuildPayloadProducts(const Api::PayloadProductBuild& a_build, const PayloadProducts& a_previous, PayloadProducts& a_out);
-	/** @brief Snapshot builder. Each product's carried, with the main payload's. */
-	void CarryPayloadProducts(const PayloadProducts& a_main);
 	/** @brief Render thread. Each product's install, with a_installed's, or null for no payload. */
 	void InstallPayloadProducts(const PayloadProducts* a_installed);
 }
