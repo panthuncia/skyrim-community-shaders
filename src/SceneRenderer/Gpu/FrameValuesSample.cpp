@@ -890,9 +890,15 @@ namespace SceneRenderer
 			const bool lastLayer = own && item.layerSlot != kNoObjectSlot && item.layerSlot < out.size();
 			KeptOtherHalf(own ? &out[item.slot] : nullptr, lastLayer ? &out[item.layerSlot] : nullptr, scene);
 		}
-		if (firstPerson)
-			row = out[item.slot];
-		else {
+		if (firstPerson) {
+			// Its class writes only the transform half. The scene has no other half for it, so a new owner takes neutral values.
+			if (own)
+				row = out[item.slot];
+			else {
+				KeptOtherHalf(nullptr, nullptr, scene);
+				ItemFromLast(item, nullptr, scene, row, layer);
+			}
+		} else {
 			if (published) {
 				ItemFromRecords(item, published->transform, scene, row, layer);
 				turn = published->turn;
@@ -1070,7 +1076,7 @@ namespace SceneRenderer
 			// A first-person row is relative to its sample's eye, so it is staged with every sample: the eye moves while the row stays.
 			const bool anchored = item.firstPerson && write.placed;
 			const bool differs = std::memcmp(&out[item.slot], &row, sizeof(row)) != 0;
-			if (differs || anchored) {
+			if (differs || anchored || !deferred.listed->own) {
 				out[item.slot] = row;
 				a_out.rowPrevious[item.slot] = kSampledPrevious;
 				a_out.rowClock[item.slot] = anchored ? kMainClock | kFirstPersonRow | (write.blends ? 0 : kNewestOnly) : kNoClock;
@@ -1090,10 +1096,11 @@ namespace SceneRenderer
 					continue;
 				}
 			}
-			// A class's block has no previous rows.
+			// A new owner's block is staged even when equal: the drawn rows may hold the last owner's expansion. A class's block has no
+			// previous rows.
 			const auto at = PaletteRowsOf(item.boneOffset, item.boneRows);
 			const std::size_t bytes = std::size_t(item.boneRows) * sizeof(PaletteRow);
-			if (deferred.renderExpands || std::memcmp(&paletteOut[at.current], write.palette, bytes) != 0) {
+			if (deferred.renderExpands || !deferred.listed->paletteOwn || std::memcmp(&paletteOut[at.current], write.palette, bytes) != 0) {
 				std::memcpy(&paletteOut[at.current], write.palette, bytes);
 				a_mine.paletteRuns.emplace(a_mine.paletteRuns.begin() + static_cast<std::ptrdiff_t>(deferred.paletteRunsAt), at.current, item.boneRows);
 				changes = true;
