@@ -625,6 +625,54 @@ namespace
 		return desc;
 	}
 
+	/** @brief The nearest description every backend can make: no min/max reduction, and a border from the three built-in colours. */
+	rhi::SamplerDesc PortableSampler(rhi::SamplerDesc a_desc)
+	{
+		if (a_desc.reduction == rhi::ReductionMode::Min || a_desc.reduction == rhi::ReductionMode::Max)
+			a_desc.reduction = rhi::ReductionMode::Standard;
+		if (a_desc.borderPreset != rhi::BorderPreset::Custom)
+			return a_desc;
+		struct Preset
+		{
+			rhi::BorderPreset preset;
+			float color[4];
+		};
+		constexpr Preset presets[] = {
+			{ rhi::BorderPreset::TransparentBlack, { 0.0f, 0.0f, 0.0f, 0.0f } },
+			{ rhi::BorderPreset::OpaqueBlack, { 0.0f, 0.0f, 0.0f, 1.0f } },
+			{ rhi::BorderPreset::OpaqueWhite, { 1.0f, 1.0f, 1.0f, 1.0f } },
+		};
+		const auto distance = [&](const Preset& a_preset) {
+			float sum = 0.0f;
+			for (int i = 0; i < 4; ++i)
+				sum += (a_desc.borderColor[i] - a_preset.color[i]) * (a_desc.borderColor[i] - a_preset.color[i]);
+			return sum;
+		};
+		const Preset* nearest = &presets[0];
+		for (const auto& preset : presets)
+			if (distance(preset) < distance(*nearest))
+				nearest = &preset;
+		a_desc.borderPreset = nearest->preset;
+		std::copy(std::begin(nearest->color), std::end(nearest->color), a_desc.borderColor);
+		return a_desc;
+	}
+
+	/** @brief Render thread. An effect file's sampler, or the nearest one the backend can make: Vulkan has no min/max filter or free border colour here. */
+	org::OwnedDescriptorBinding EffectSampler(const rhi::SamplerDesc& a_desc, const std::string& a_effect, const std::string& a_name)
+	{
+		std::string why;
+		auto binding = ShaderBindings::TryCreateSampler(a_desc, why);
+		if (binding)
+			return binding;
+		binding = ShaderBindings::TryCreateSampler(PortableSampler(a_desc), why);
+		if (binding)
+			logger::warn("[ORG] Effects11: {}: sampler '{}' has a min/max filter or border colour that this graphics API can't make, the nearest one is used",
+				a_effect, a_name);
+		else
+			logger::error("[ORG] Effects11: {}: sampler '{}': {}", a_effect, a_name, why);
+		return binding;
+	}
+
 	rhi::BlendFactor BlendFactorOf(FxServices::BlendFactor a_factor)
 	{
 		using F = FxServices::BlendFactor;
@@ -1776,7 +1824,7 @@ struct FxRuntime::Impl
 			const auto& slot = slots[i];
 			if (slot.kind == FxServices::ResourceSlot::Kind::Sampler) {
 				const FxServices::SamplerDesc parsed = slot.state >= 0 ? desc.states[slot.state].sampler : FxServices::SamplerDesc{};
-				e.samplers[i] = ShaderBindings::CreateSampler(SamplerOf(parsed));
+				e.samplers[i] = EffectSampler(SamplerOf(parsed), e.name, slot.name);
 				if (!e.samplers[i])
 					return fail(fmt::format("sampler '{}' could not be created", slot.name));
 				continue;

@@ -266,6 +266,8 @@ namespace TextureStreaming::GraphWindows
 			desc.format = format;
 			desc.hasSRV = true;
 			desc.srvFormat = format;
+			// Read by its index alone, which names the whole chain. One descriptor slot a window, where a device may have only 65,535.
+			desc.wholeChainSrvOnly = true;
 			for (UINT mip = 0; mip < a_desc.MipLevels; ++mip)
 				desc.imageDimensions.push_back({ (std::max)(a_desc.Width >> mip, 1u), (std::max)(a_desc.Height >> mip, 1u), 0, 0 });
 			// No graph pass names it, so the graph never moves it out of its resting layout.
@@ -330,12 +332,22 @@ namespace TextureStreaming::GraphWindows
 			a_why = IgnoreReason::Stale;
 			return nullptr;
 		}
-		auto memory = AllocateWindow(desc, path, true);
-		if (!memory) {
+		std::shared_ptr<Window> next;
+		try {
+			auto memory = AllocateWindow(desc, path, true);
+			if (!memory) {
+				a_why = IgnoreReason::NoRoom;
+				return nullptr;
+			}
+			next = MakeWindow(path, desc, std::move(memory), nullptr, shell);
+		} catch (const std::exception& e) {
+			// A full descriptor heap. The window stays where it is.
+			static std::atomic_flag logged;
+			if (!logged.test_and_set())
+				logger::warn("[TextureStreaming] {}: could not be moved: {} (logged once)", path, e.what());
 			a_why = IgnoreReason::NoRoom;
 			return nullptr;
 		}
-		auto next = MakeWindow(path, desc, std::move(memory), nullptr, shell);
 		if (!next) {
 			a_why = IgnoreReason::Failed;
 			return nullptr;

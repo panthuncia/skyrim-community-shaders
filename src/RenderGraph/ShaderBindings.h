@@ -35,6 +35,9 @@ namespace ShaderBindings
 	/** @brief A sampler in the graph's sampler heap. Render thread, with the runtime active. Fatal when the backend cannot make it. */
 	org::OwnedDescriptorBinding CreateSampler(const rhi::SamplerDesc& a_desc);
 
+	/** @brief As CreateSampler, for a description that is not ours (a preset's): empty when the backend cannot make it, with why in a_why. */
+	org::OwnedDescriptorBinding TryCreateSampler(const rhi::SamplerDesc& a_desc, std::string& a_why);
+
 	/** @brief Converts a D3D11 sampler description, the one converter for every port. Fatal for an enum that is not a D3D11 value. */
 	rhi::SamplerDesc SamplerFromD3D11(const D3D11_SAMPLER_DESC& a_desc);
 
