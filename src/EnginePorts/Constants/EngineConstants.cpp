@@ -94,7 +94,6 @@ namespace RenderGraph::Engine::Constants
 				else if (a_type != D3D11_MAP_WRITE_NO_OVERWRITE)
 					RenderGraph::Fatal("engine constants", fmt::format("the engine mapped a pool constant buffer with map type {}, which CS does not answer", static_cast<int>(a_type)));
 				pool->mapped = true;
-				pool->written = true;
 				a_out->pData = pool->copies[pool->current].get();
 				a_out->RowPitch = a_out->DepthPitch = pool->byteWidth;
 				return true;
@@ -112,15 +111,6 @@ namespace RenderGraph::Engine::Constants
 				return true;
 			}
 
-			/** @brief What the engine last wrote to a_buffer. Empty before its first map, during one, and for any other buffer. */
-			std::span<const std::byte> LastWritten(const ID3D11Buffer* a_buffer)
-			{
-				const Pool* pool = a_buffer ? Find(a_buffer) : nullptr;
-				if (!pool || !pool->written || pool->mapped)
-					return {};
-				return { pool->copies[pool->current].get(), pool->byteWidth };
-			}
-
 		private:
 			/** @brief kEngineBlockSlots buffers in a list this short: a sorted array of their keys. */
 			struct Pool
@@ -129,7 +119,6 @@ namespace RenderGraph::Engine::Constants
 				std::uint32_t byteWidth = 0;
 				std::uint32_t current = 0;
 				bool mapped = false;
-				bool written = false;
 				std::array<std::unique_ptr<std::byte[]>, 2> copies;
 			};
 
@@ -217,13 +206,6 @@ namespace RenderGraph::Engine::Constants
 		std::memset(at->data + a_bytes.size(), 0, size - a_bytes.size());
 		const auto& region = static_cast<ConstantsChunk*>(at->chunk)->region;
 		return { region, region->srvIndex, static_cast<std::uint32_t>(region->offset) + at->offset, size, region->ConstantView(at->offset) };
-	}
-
-	std::span<const std::byte> EngineComputeRows()
-	{
-		// CreateConstantBufferPools keeps the compute buffer at +0x478.
-		constexpr std::uint32_t kComputeSlot = 143;
-		return EnginePools::Get().LastWritten(EngineBlock()[kComputeSlot]);
 	}
 
 	void InstallGameHooks()

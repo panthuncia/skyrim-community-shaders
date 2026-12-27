@@ -316,7 +316,7 @@ namespace DCLF::Features::RayScene
 			::RayTracingFeatureInfo info{};
 			if (rhi::IsOk(device.QueryFeatureInfo(&info.header)))
 				made->scratchAlignment = std::max<std::uint64_t>(info.scratchAlignment, 256);
-			const std::uint32_t slots = a_setup.smallStart ? 1024u : kInitialSlots;
+			const std::uint32_t slots = kInitialSlots;
 			made->rows = Draws::MakeVersioned(a_setup.StructuredBuffer(slots, sizeof(SlotRow), "RayScene::Rows"), { .extent = { 0, sizeof(SlotRow), sizeof(SlotRow) } });
 			made->objects = Draws::MakeVersioned(a_setup.StructuredBuffer(slots, sizeof(ObjectRow), "RayScene::Objects", true), { .extent = { 0, sizeof(ObjectRow), sizeof(ObjectRow) } });
 			const auto instances = a_setup.StructuredBuffer(slots, sizeof(rhi::PackedRayTracingInstanceDesc), "RayScene::Instances", true);

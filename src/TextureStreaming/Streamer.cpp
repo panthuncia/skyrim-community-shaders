@@ -808,8 +808,6 @@ namespace TextureStreaming
 				g_textures[entry->id] = entry;
 				g_shells[entry->shell] = entry;
 			}
-			if (FullMode())
-				Build(*entry, 0);
 
 			auto* block = static_cast<RE::BSGraphics::Texture*>(RE::malloc(sizeof(RE::BSGraphics::Texture)));
 			std::memset(static_cast<void*>(block), 0, sizeof(RE::BSGraphics::Texture));
@@ -958,7 +956,7 @@ namespace TextureStreaming
 		// The window a texture's demand asks for at this pull-back. A holder that does not follow swaps stays pinned at full.
 		std::uint32_t WantedTop(const Texture& a_texture, float a_distance, float a_visible)
 		{
-			if (a_texture.pinned.load(std::memory_order_relaxed) || FullMode())
+			if (a_texture.pinned.load(std::memory_order_relaxed))
 				return 0;
 			return LimitTop(a_texture, std::min(VisibleTop(a_texture, a_visible), DistanceTop(a_texture, a_distance)));
 		}
@@ -1385,11 +1383,9 @@ namespace TextureStreaming
 		}
 
 		// Shells need a renderer that schedules their windows and holds objects back until a base exists. Without one (DCLF off or forced off),
-		// every first bind would load on the render thread, so the textures stay the engine's. The full chain needs neither.
+		// every first bind would load on the render thread, so the textures stay the engine's.
 		bool HasRenderer()
 		{
-			if (FullMode())
-				return true;
 			std::shared_lock lock(g_hooksMutex);
 			return static_cast<bool>(g_scheduler.post);
 		}
@@ -1422,12 +1418,6 @@ namespace TextureStreaming
 	{
 		std::scoped_lock lock(g_settingsMutex);
 		return CurrentSettings();
-	}
-
-	bool FullMode()
-	{
-		static const bool full = Switches::On("CS_DCLF_TEX_STREAM_FULL");
-		return full;
 	}
 
 	RE::BSGraphics::Texture* LoadShell(ID3D11Device* a_device, RE::NiBinaryStream* a_stream, void* a_header, const std::string& a_name, bool a_plain)

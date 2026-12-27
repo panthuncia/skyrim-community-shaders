@@ -92,23 +92,11 @@ namespace RenderGraph::Engine::Native::RenderThread
 	*/
 	void OnPublished();
 
-	/** @brief The producer that parks the render thread, counted by kind in the stats line. */
-	enum class ParkReason : std::uint8_t
-	{
-		DrawFrame,      // Main::DrawFrame
-		LoadingScreen,  // the loading screen's serving loop
-		MovieTick,      // a Bink tick
-		Interface,      // a routed update whose interface the producer draws
-		Closing,        // the game closes (StopForClose)
-		FormReload,     // the game frees its forms (Util::FormReload)
-		Count
-	};
-
 	/**
 	* @brief A producer that renders on its own thread: the render thread finishes its frame and stops until the next routed publish.
-	* Returns at once on the render thread, before it exists, or while parked. a_reason names the producer for the counts.
+	* Returns at once on the render thread, before it exists, or while parked.
 	*/
-	void Park(ParkReason a_reason);
+	void Park();
 
 	/**
 	* @brief Main thread, as the game closes: runs a_work while the render thread stands. It finishes its frame first. That ends, since
@@ -173,26 +161,23 @@ namespace RenderGraph::Engine::Native::RenderThread
 	 */
 	void Superseded(const Snapshot::FrameSnapshot& a_old, const Snapshot::FrameSnapshot& a_fresh);
 
-	/** @brief The waits the stats line totals: the game thread's and the render thread's, by what they wait on. */
+	/** @brief The waits in the stats line: the game thread's and the render thread's, by what they wait on. */
 	enum class Wait : std::uint8_t
 	{
 		UpdateCap,    // game thread: the update-rate cap (Snapshot::PaceGameUpdate)
 		FrameJobs,    // game thread: the game frame's wait for the UI jobs
 		ReflexSleep,  // render thread: Reflex's sleep before a render's adoption (the input poll's without the render thread)
 		RenderLock,   // render thread: taking Renderer::Lock
+		Park,         // a producer: the render thread's stop (Park)
 		Count
 	};
 
-	/** @brief Adds a_duration to a_wait's total for the stats line. Any thread. */
+	/** @brief Keeps a_wait's longest a_duration for the stats line. Any thread. */
 	void CountWait(Wait a_wait, std::chrono::steady_clock::duration a_duration);
 
 	/** @brief Whether this thread is inside a routed render half: its Present belongs to no game update. */
 	bool InRoutedRender();
 
-	/**
-	* @brief One line for the snapshot log, since the last line: routed and unrouted updates, inline interfaces, parks; renders of fresh
-	* and repeated snapshots, the time from a snapshot's publish to its first render's adoption and end; each thread's waits. Empty
-	* outside native.
-	*/
+	/** @brief One line for the snapshot log, since the last line: routed and unrouted updates, renders and repeats, each wait's longest. */
 	std::string TakeStatsLine();
 }

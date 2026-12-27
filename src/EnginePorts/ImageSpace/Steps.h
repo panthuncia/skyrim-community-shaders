@@ -77,7 +77,7 @@ namespace RenderGraph::Engine::ImageSpace
 		Effects::ImageSpaceEffectEnum effect = Effects::ISCopy;
 		StepTexture output;
 		StepTexture output1;
-		StepTexture output2;  // a dispatch's third UAV
+		StepTexture output2;
 		std::array<StepTexture, kMaxSlots> inputs{};
 		std::array<StepSampler, kMaxSlots> samplers{};
 		std::uint32_t blend = PackBlend(0, 0, 2, 0);  // no blending, all channels written

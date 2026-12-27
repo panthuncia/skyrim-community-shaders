@@ -317,10 +317,8 @@ namespace SceneRenderer::Draws
 			out->views = &a_views;
 			out->main = a_main;
 			out->shadow = a_shadow;
-			if (a_main) {
+			if (a_main)
 				out->products = a_main->body->products;
-				Extensions::CarryPayloadProducts(out->products);
-			}
 			// The main and shadow payloads share the same geometry table.
 			out->geometries = a_main ? &a_main->body->geometryDraws : &a_shadow->geometries;
 			// The scene list is the region, then the main frame inputs, then the shadow inputs. The last two are written whole into each version.

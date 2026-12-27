@@ -48,7 +48,7 @@ namespace TextureStreaming::Policy
 	}
 
 	/**
-	 * @brief The footprint a distance gives an object without chunks (MeshChunks.h), assuming one UV repeat across its diameter.
+	 * @brief The footprint a distance gives an object, assuming one UV repeat across its diameter.
 	 * a_pixelsPerRadian is screen height / (2 tan(vertical fov / 2)). The object's near side counts, never closer than a tenth of its radius.
 	 * a_scale above 1 asks for finer mips.
 	 */

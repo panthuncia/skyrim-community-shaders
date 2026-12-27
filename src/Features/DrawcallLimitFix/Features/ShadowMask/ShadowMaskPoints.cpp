@@ -74,8 +74,6 @@ namespace DCLF::Features::ShadowMask
 		std::string why;
 		if (!Native::Build(View::World, *run, lights.lights, lights.mask, lights.sun, why))
 			::RenderGraph::Fatal("shadow masks", std::format("native's world masks cannot be built: {}", why));
-		WatchSun(set, *run);
-		TraceSun(set, *run);
 		// Volumetric Shadows, Exponential Height Fog and Skylighting take the sun's cascades at the mask draw.
 		if (auto* sun = Native::SunMap(lights.lights))
 			globals::state->OnShadowMaskDraw(sun);

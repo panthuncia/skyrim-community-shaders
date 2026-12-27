@@ -46,7 +46,4 @@ namespace DCLF::Features::Shadows::Native
 
 	/** @brief Render side: a frame without a sun fit. Every cascade is drawn again when the sun returns. */
 	void ForgetSunMaps();
-
-	/** @brief Any thread: turns the reuse on or off from the next frame (the test command dclf:sun-reuse). CS_DCLF_SUN_REUSE=0 starts it off. */
-	void SetSunReuse(bool a_on);
 }

@@ -43,7 +43,6 @@
 
 #include "SceneRenderer/Gpu/Pipelines/PipelineCensus.h"
 #include "SceneRenderer/Observe/Observation.h"
-#include "SceneRenderer/Observe/ParityCounter.h"
 #include "SceneRenderer/Observe/Policy.h"
 #include <algorithm>
 #include <atomic>
@@ -245,8 +244,7 @@ namespace SceneRenderer
 			return a_pixel ? std::span<const std::string_view>(kLightingPSNames) : std::span<const std::string_view>(kLightingVSNames);
 		}
 
-		// No DCLF pipeline has vertex input, which an execution set would otherwise have to share. Every vertex stage pulls its attributes,
-		// so a key's vertex layout must hold the inputs its vertex stage needs.
+		// No DCLF pipeline has vertex input. Every vertex stage pulls its attributes, so a key's vertex layout must hold the inputs its vertex stage needs.
 		inline void CheckVertexAttributes(std::uint32_t a_attributes, std::uint64_t a_vertexLayout)
 		{
 			// Some skinned eye meshes omit TEXCOORD2. The native input assembler supplies zero, and DCLFPullFloat does the same.
@@ -311,20 +309,8 @@ namespace SceneRenderer
 		std::vector<rhi::LayoutBindingRange> ComputeLayoutRanges(rhi::ShaderStage a_stage);
 		std::vector<rhi::LayoutBindingRange> ShadowLayoutRanges();
 
-		struct KeyDifference
-		{
-			std::string fields;
-			void Field(const char* a_name, std::uint64_t a_from, std::uint64_t a_to)
-			{
-				if (a_from == a_to)
-					return;
-				fields += fmt::format("{}{} {:X} -> {:X} (bits {:X})", fields.empty() ? "" : ", ", a_name, a_from, a_to, a_from ^ a_to);
-			}
-		};
-
 		/**
-		 * @brief Everything of one variant's pipeline but its shader modules. An execution set's pipelines must agree on all of it
-		 * (VK_EXT_device_generated_commands), so this keys a state class.
+		 * @brief Everything of one variant's pipeline but its shader modules, which keys a state class.
 		 */
 		struct PipelineStateDesc
 		{
@@ -334,7 +320,6 @@ namespace SceneRenderer
 			rhi::RenderTargets targets{};
 			rhi::Format depthFormat = rhi::Format::Unknown;
 			rhi::PrimitiveTopology topology = rhi::PrimitiveTopology::TriangleList;
-			rhi::PipelineFlags flags = rhi::PipelineFlags_None;
 			std::uint32_t outputLocations = 0;
 			bool hasPixel = false, exportsDepth = false, exportsSampleMask = false, defersDepth = false;
 		};
@@ -379,7 +364,6 @@ namespace SceneRenderer
 				a_field("target format", (std::uint64_t(i) << 32) | static_cast<std::uint64_t>(a_state.targets.formats[i]));
 			a_field("depth format", static_cast<std::uint64_t>(a_state.depthFormat));
 			a_field("topology", static_cast<std::uint64_t>(a_state.topology));
-			a_field("flags", static_cast<std::uint64_t>(a_state.flags));
 			a_field("output locations", a_state.outputLocations);
 			a_field("pixel stage", a_state.hasPixel);
 			a_field("FragDepth", a_state.exportsDepth);
@@ -387,32 +371,21 @@ namespace SceneRenderer
 			a_field("defers depth", a_state.defersDepth);
 		}
 
-		/** @brief Whether two keys are one state class. a_fields gets the differing fields, for the set class parity. */
-		inline bool SameState(const StateClassKey& a_left, const StateClassKey& a_right, KeyDifference* a_fields = nullptr)
+		/** @brief Whether two keys are one state class. */
+		inline bool SameState(const StateClassKey& a_left, const StateClassKey& a_right)
 		{
-			bool same = true;
 			for (std::uint32_t v = 0; v < kVariantCount; ++v) {
 				std::vector<std::pair<const char*, std::uint64_t>> left, right;
 				StateFields(a_left.variants[v], [&](const char* a_name, std::uint64_t a_value) { left.emplace_back(a_name, a_value); });
 				StateFields(a_right.variants[v], [&](const char* a_name, std::uint64_t a_value) { right.emplace_back(a_name, a_value); });
 				// Names by their text. They are string literals, and each StateFields instantiation may hold its own copy of them
 				// (a build without string pooling, /Od), so comparing their pointers would make every pipeline a state class of its own.
-				const auto sameValue = [](const auto& a_a, const auto& a_b) {
-					return std::string_view(a_a.first) == std::string_view(a_b.first) && a_a.second == a_b.second;
-				};
-				if (std::ranges::equal(left, right, sameValue))
-					continue;
-				same = false;
-				if (!a_fields)
-					break;
-				const std::size_t common = std::min(left.size(), right.size());
-				for (std::size_t f = 0; f < common; ++f)
-					if (!sameValue(left[f], right[f]))
-						a_fields->Field(fmt::format("{}: {}", v == kDepthVariant ? "depth" : "colour", left[f].first).c_str(), left[f].second, right[f].second);
-				if (left.size() != right.size())
-					a_fields->Field(v == kDepthVariant ? "depth: fields" : "colour: fields", left.size(), right.size());
+				if (!std::ranges::equal(left, right, [](const auto& a_a, const auto& a_b) {
+						return std::string_view(a_a.first) == std::string_view(a_b.first) && a_a.second == a_b.second;
+					}))
+					return false;
 			}
-			return same;
+			return true;
 		}
 		struct StateClassHash
 		{
@@ -451,24 +424,12 @@ namespace SceneRenderer
 		};
 
 		/**
-		 * @brief One version of the state classes' execution sets and signatures. New pipelines are written only into a version nothing
-		 * references, at indices it never held, then published. Recordings keep the version they used, so a set is never written while
-		 * in use (VUID-VkGeneratedCommandsInfoEXT-preprocessSize-11071, VUID-VkWriteIndirectExecutionSetPipelineEXT-index-11029).
+		 * @brief One version of the main set: its pipelines, their state classes and Z groups. A version nothing references is brought up to
+		 * the lane's set and published. Recordings keep the version they used, so its pipelines live as long as they do.
 		 */
 		struct SetVersion
 		{
-			/** @brief A state class's sets, one per variant with the same index in both, and their signatures. */
-			struct ClassSets
-			{
-				std::array<rhi::IndirectPipelineSetPtr, kVariantCount> sets;
-				std::array<rhi::CommandSignaturePtr, kVariantCount> signatures;
-				std::array<std::vector<rhi::PipelineHandle>, kVariantCount> written;
-				std::array<std::uint32_t, kVariantCount> capacity{};
-				// The pipeline each set was created with. The set may outlive it as a member, so the set keeps it.
-				std::array<org::services::PipelinePayload, kVariantCount> initial;
-				std::uint32_t applied = 0;  // positions in the class, free ones included
-			};
-			std::vector<ClassSets> classes;
+			std::vector<std::uint32_t> classes;  // each state class's positions, free ones included, and 0 for one without members
 			// By set index: class << kSetClassShift | index in the class. kNoSetClass for a free index.
 			std::vector<std::uint32_t> classOf;
 			// Held while a recording holds the version. Null at a free index.
@@ -586,7 +547,6 @@ namespace SceneRenderer
 		bool d3d12 = false;  // layouts of root constants and tables, plain draws only
 		// D3D12 below Shader Model 6.8: the plain draws' signatures write the first instance into kDrawPushInstance (Backend::D3D12InstanceWord).
 		bool instanceWord = false;
-		bool deviceGenerated = false;
 		bool gpuDriven = false;
 		bool attempted = false;
 		/** @brief A build's result: the pipeline, or why it failed. */
@@ -1000,7 +960,7 @@ namespace SceneRenderer
 			std::vector<std::array<RegisterUsage, kVariantCount>> usage;
 			std::vector<std::shared_ptr<const ConstantTables>> constantTables;
 			// State classes in admission order, each pipeline's class word, and each class's members by position, kFreeMember where
-			// one left. A new member takes a free position first, so a class's sets grow only with its live members.
+			// one left. A new member takes a free position first, so a class grows only with its live members.
 			std::vector<std::uint32_t> classOf;
 			std::vector<std::vector<std::uint32_t>> classMembers;
 			std::vector<std::vector<std::uint32_t>> classFree;
@@ -1032,8 +992,6 @@ namespace SceneRenderer
 			ankerl::unordered_dense::map<PipelineKey, std::chrono::steady_clock::time_point, PipelineKeyHash> usedSince;
 			Residency residency;
 			std::atomic<std::uint32_t> stateClasses{ 0 }, largestClass{ 0 };
-			DCLF::Diagnostics::ParityCounter classParity;
-			std::atomic<std::uint64_t> classParityChecks{ 0 }, classParityMismatches{ 0 };
 			std::uint64_t revision = 0;
 			bool dirty = false;  // publish the catalog at the end of the pass
 			struct ProgramFamilyCounters
@@ -1451,7 +1409,6 @@ namespace SceneRenderer
 			rhi::SubobjRTVs targets{};
 			rhi::SubobjDSV depthFormat;
 			rhi::SubobjInputLayout input{};  // always empty, the vertex stages pull their attributes
-			rhi::SubobjFlags flags{};
 			rhi::PrimitiveTopology topology = rhi::PrimitiveTopology::TriangleList;
 
 			/** @brief Whether the draws' indices are a line list. Binding the pipeline sets the list's topology. */
@@ -1490,7 +1447,6 @@ namespace SceneRenderer
 				state.targets = targets.rt;
 				state.depthFormat = depthFormat.dsv;
 				state.topology = topology;
-				state.flags = flags.flags;
 				state.hasPixel = hasPixel;
 				if (hasPixel) {
 					const std::span<const std::byte> module(static_cast<const std::byte*>(pixel.bytecode.data), pixel.bytecode.size);
@@ -1515,7 +1471,6 @@ namespace SceneRenderer
 					rhi::Make(depthFormat),
 					rhi::Make(list),
 					rhi::Make(input),
-					rhi::Make(flags),
 					rhi::Make(pixel),
 				};
 				// DXVK_PIPELINE_STATS logs statistics under this name.
@@ -1647,64 +1602,9 @@ namespace SceneRenderer
 		static org::services::PipelinePayload BuildShadow(rhi::Device a_device, rhi::PipelineLayoutHandle a_layout, ShadowPipelineKey a_key,
 			const ShaderPrograms::ShadowProgram* a_program, ShadowRasterState a_state);
 
-		rhi::Result CreateSignature(SetVersion::ClassSets& a_class, std::uint32_t a_variant);
 		/** @brief a_index's place in its state class: a free position if the class has one, else a new one. Makes the class when it is the first. */
 		void AdmitToClass(const Built& a_built, std::uint32_t a_index);
-		/**
-		 * @brief Brings every class's sets of a_version to the lane's members. A free position holds a live member of its class, and a class
-		 * with none left has no sets. Fatal when the device cannot make a set: no pipeline admitted from then on would draw.
-		 */
+		/** @brief Brings a_version's state classes to the lane's members. */
 		void ApplyClasses(SetVersion& a_version);
-		/**
-		 * @brief CS_DCLF_PARITY. Checks every class of a just-published version against its members.
-		 * A member whose state differs from its class's first pipeline would draw with the wrong fixed-function state.
-		 */
-		void CheckClasses(const SetVersion& a_version);
-		/** @brief CheckClasses for one class. */
-		template <class Check>
-		static void CheckClassMembers(const SetVersion& a_version, std::uint32_t a_class, const std::vector<std::uint32_t>& a_members,
-			std::vector<std::uint8_t>& a_seen, Check&& a_check);
-
-		/**
-		 * @brief Brings a_set's positions [0, a_count) to a_pipeline's handles, writing only the runs that differ from a_written, and creating
-		 * the set and its signatures if absent. Nothing references the set's version, so any position may be written.
-		 */
-		template <class GetPipeline, class CreateSignatures>
-		rhi::Result ApplyToSet(rhi::IndirectPipelineSetPtr& a_set, std::vector<rhi::PipelineHandle>& a_written, std::uint32_t a_count, std::uint32_t a_capacity, const char* a_name,
-			GetPipeline&& a_pipeline, CreateSignatures&& a_createSignatures)
-		{
-			if (!a_set) {
-				a_written.clear();
-				if (const auto made = device.CreateIndirectPipelineSet(rhi::IndirectPipelineSetDesc{ a_pipeline(0), a_capacity }, a_set); made != rhi::Result::Ok)
-					return made;
-				a_set->SetName(a_name);
-				if (const auto made = a_createSignatures(); made != rhi::Result::Ok)
-					return made;
-				a_written.push_back(a_pipeline(0));
-			}
-			if (a_written.size() > a_count)
-				a_written.resize(a_count);
-			const auto same = [](const rhi::PipelineHandle& a_left, const rhi::PipelineHandle& a_right) {
-				return a_left.index == a_right.index && a_left.generation == a_right.generation;
-			};
-			std::vector<rhi::PipelineHandle> run;
-			for (std::uint32_t position = 0; position < a_count;) {
-				if (position < a_written.size() && same(a_written[position], a_pipeline(position))) {
-					++position;
-					continue;
-				}
-				const std::uint32_t from = position;
-				run.clear();
-				for (; position < a_count && !(position < a_written.size() && same(a_written[position], a_pipeline(position))); ++position)
-					run.push_back(a_pipeline(position));
-				if (const auto written = device.UpdateIndirectPipelineSet(a_set->GetHandle(), from, { run.data(), static_cast<std::uint32_t>(run.size()) });
-					written != rhi::Result::Ok)
-					return written;
-				if (a_written.size() < position)
-					a_written.resize(position);
-				std::copy(run.begin(), run.end(), a_written.begin() + from);
-			}
-			return rhi::Result::Ok;
-		}
 	};
 }

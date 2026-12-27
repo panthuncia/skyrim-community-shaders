@@ -31,7 +31,6 @@
 #include <intrin.h>
 
 #include "Aftermath.h"
-#include "D3DX9MathUpgrade.h"
 #include "EngineFix.h"
 #include "Feature.h"
 #include "GameExit.h"
@@ -1230,8 +1229,6 @@ namespace Hooks
 	 */
 	void Install()
 	{
-		D3DX9MathUpgrade::Install();
-
 		logger::info("Hooking BSImageSpace::Init::IBLF");
 		stl::detour_thunk<BSImageSpace_Init_IBLF>(REL::RelocationID(100480, 107198));
 		NativeHooks::Reached<BSImageSpace_Init_IBLF>();

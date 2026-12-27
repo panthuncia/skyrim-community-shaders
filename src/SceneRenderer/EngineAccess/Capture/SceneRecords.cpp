@@ -168,7 +168,6 @@ namespace SceneRenderer::SceneCapture
 			levelEnds = a_o.levelEnds;
 			particles = a_o.particles;
 			copy = a_o.copy;
-			detail = a_o.detail;
 		}
 		if (a_f & kSkin) {
 			skin = a_o.skin;

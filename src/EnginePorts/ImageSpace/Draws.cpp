@@ -43,7 +43,6 @@ namespace RenderGraph::Engine::ImageSpace
 			shape.luminanceLevels = Frame::PostChain::LuminanceLevels();
 			shape.saoLevels = EngineSaoLevels();
 			shape.taaWater = TaaWaterNow();
-			shape.saoCs = IS().saoCsRan;
 			shape.sao = SaoWanted();
 			WaterShapeNow(shape);
 			// A pass needs its blend state when its build makes it.
@@ -143,9 +142,9 @@ namespace RenderGraph::Engine::ImageSpace
 			return;
 		logger::info(
 			"[ORG] ImageSpace: the engine's shape changed ({}): luminance {}, SAO {}, displacement {}, flow copies {}, effects {}, states {}, "
-			"heightmap steps {}, TAA water {}, compute SAO {}, SAO on {}",
+			"heightmap steps {}, TAA water {}, SAO on {}",
 			a_writer, shape.luminanceLevels, shape.saoLevels, shape.displacementSize, shape.flowCopySize, shape.effects, shape.states, shape.heightmapSteps,
-			shape.taaWater, shape.saoCs, shape.sao);
+			shape.taaWater, shape.sao);
 		// The composites' programs build from the first shape with their effects, not from their first revision.
 		WantMenuPrograms(shape);
 	}
@@ -219,8 +218,6 @@ namespace RenderGraph::Engine::ImageSpace
 			return;
 		// A lens flare scope leaves its batch for the next flush, so the frame's sprites run in one pass. The composites' scope,
 		// the next one, runs it. So does any engine draw or dispatch CS does not take.
-		// The compute SAO's scope leaves its batch the same way. It runs before the post chain, where the sun stage may still be
-		// open, and its steps belong to the post stage.
 		if (--state.scopeDepth == 0 && FrameAnchors::IsRenderOwner() && !state.keepOpen)
 			Flush();
 	}
@@ -251,26 +248,5 @@ namespace RenderGraph::Engine::ImageSpace
 			TakeMenuStep(effect);
 		}
 		shader->PostRender();
-	}
-
-	void DispatchStep(RE::BSImagespaceShader* a_shader, std::array<std::uint32_t, 3> a_groups)
-	{
-		const auto& current = *IS().current;
-		const char* why = !current.covered     ? "an effect CS does not cover" :
-		                  !Constants::Active() ? "the render graph is not active" :
-		                  !SaoCsStepNow()      ? "outside every CS step" :
-		                                         nullptr;
-		if (why) {
-			NoPassDraw(a_shader, true, why);
-			return;
-		}
-		a_shader->PreRender();
-		{
-			const ArmedStep armed(current.effect, a_shader);
-			// With a zero count the engine's call would do nothing either.
-			if (a_groups[0] && a_groups[1] && a_groups[2])
-				TakeSaoCsStep(current.effect, a_groups);
-		}
-		a_shader->PostRender();
 	}
 }

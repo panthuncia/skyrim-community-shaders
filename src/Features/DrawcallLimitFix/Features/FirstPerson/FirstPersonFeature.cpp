@@ -42,7 +42,7 @@ namespace DCLF::Features::FirstPerson
 					// The skinned weapon's bound can fail the frustum test at some angles.
 					// The view holds a handful of objects that are always in front of the camera, so it skips the test.
 					// Its depth goes into the main depth, and its colour tests LESS_EQUAL over it.
-					.pipeline = { .cull = Api::ViewPipeline::Cull::None, .depth = Api::ViewPipeline::Depth::Main, .colour = Api::ViewPipeline::Colour::Direct } },
+					.pipeline = { .cull = Api::ViewPipeline::Cull::None, .depth = Api::ViewPipeline::Depth::Main } },
 				.life = Api::ViewShapeLife::DropWhenNone,
 				.area = Api::ViewArea::MainColourViewport,
 				.targetImport = Api::ViewTargetImport::DepthTarget,

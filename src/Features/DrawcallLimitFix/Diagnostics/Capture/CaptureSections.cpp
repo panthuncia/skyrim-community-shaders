@@ -18,19 +18,16 @@
 #include "Features/DrawcallLimitFix/Features/Fades/FadeCensus.h"
 #include "Features/DrawcallLimitFix/Features/Portals/Diagnostics/PortalCapture.h"
 #include "Features/DrawcallLimitFix/Features/Portals/Diagnostics/PortalHistory.h"
-#include "Features/DrawcallLimitFix/Features/ShadowMask/ShadowMask.h"
 #include "Features/DrawcallLimitFix/Features/Water/Diagnostics/WaterShapes.h"
 #include "Features/DrawcallLimitFix/Features/Water/Diagnostics/WaterTrace.h"
 #include "Features/DrawcallLimitFix/Integrations/AdvancedSkin/AdvancedSkin.h"
 #include "Features/DrawcallLimitFix/Integrations/IntegrationList.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
-#include "Features/ScreenshotFeature.h"
 #include "Globals.h"
 #include "RenderGraph/Async/EventQueue.h"
 #include "RenderGraph/Async/Lanes.h"
 #include "RenderGraph/Frame/SizeHistory.h"
 #include "RenderGraph/RenderGraphRuntime.h"
-#include "SceneRenderer/EngineAccess/Capture/SkinPartitionWatch.h"
 #include "SceneRenderer/EngineAccess/RenderThreadBudget.h"
 #include "SceneRenderer/Gpu/Pipelines/DrawPipelines.h"
 #include "SceneRenderer/Gpu/Pipelines/PipelineCensus.h"
@@ -175,10 +172,6 @@ namespace DCLF::CaptureSections
 					loop.chunks, loop.helperChunks, loop.blocked, loop.blockedNanoseconds / 1e6, loop.maxBlockedNanoseconds / 1e6));
 			section("scene executor (cumulative since start)", executor);
 			section("render-thread growth", Fades::RenderGrowthLines());
-			const auto skins = SkinPartitionWatch::GetCounts();
-			section("skin partition watch (RaceMenu's morph copies)",
-				{ fmt::format("copies since start {} (watches ended by a capture of the copy {}, by its free {}), watched now {}", skins.copies, skins.captured, skins.freed,
-					skins.watched) });
 			return text;
 		}
 
@@ -192,6 +185,11 @@ namespace DCLF::CaptureSections
 				Take(a_context, "end");
 				a_context.RunOn(Capture::Thread::Game, "end/actor-shapes.tsv", [](Capture::Answer& a_answer) { a_answer.File("end/actor-shapes.tsv", ActorShapes::Text()); });
 				a_context.RunOn(Capture::Thread::Game, "end/face-tints.tsv", [](Capture::Answer& a_answer) { a_answer.File("end/face-tints.tsv", Snapshot::FaceTint::Text()); });
+				if (auto tables = Installed() ? Scene::FrameView::Get().AcceptedTables() : nullptr)
+					a_context.RunOn(Capture::Thread::Game, "end/slots.txt",
+						[tables = std::move(tables)](Capture::Answer& a_answer) { a_answer.File("end/slots.txt", Diagnostics::SlotTableText(*tables)); });
+				else
+					a_context.Note("end/slots.txt", fmt::format("skipped: {}", kNoSceneWork));
 			}
 
 		private:
@@ -450,57 +448,6 @@ namespace DCLF::CaptureSections
 			std::shared_ptr<Features::Portals::History::Recording> rows;
 		};
 
-		/**
-		 * @brief shadows/: the sun trace's rows and its shot set, three shots of the shadow mask that show both sun cascades' maps and name a
-		 * caster flattened across one. The lighting is wrong on the renders they take.
-		 */
-		class Shadows final : public Contributor
-		{
-		public:
-			std::string Unavailable() const override
-			{
-				return Installed() ? std::string{} : "DCLF is not installed";
-			}
-			void Begin(Context& a_context) override
-			{
-				Features::ShadowMask::BeginSunTrace(a_context.Folder("shadows"), a_context.Hold());
-				audit.clear();
-			}
-			void End(Context& a_context) override
-			{
-				Features::ShadowMask::EndSunTrace();
-				// The slot table the shots' object slots are read against, and the frame's rows and palettes against the engine now.
-				if (auto tables = Scene::FrameView::Get().AcceptedTables())
-					a_context.RunOn(Capture::Thread::Game, "shadows/slots.txt",
-						[tables = std::move(tables)](Capture::Answer& a_answer) { a_answer.File("shadows/slots.txt", Diagnostics::SlotTableText(*tables)); });
-				else
-					a_context.Note("shadows/slots.txt", fmt::format("skipped: {}", kNoSceneWork));
-				audit = Diagnostics::AuditFrameRows() + '\n' + Diagnostics::AuditFramePalettes() + '\n';
-			}
-			// The set's last shot may still be on its way to its file.
-			bool Poll(Context& a_context) override { return !globals::features::screenshotFeature.ScriptedCapturesPending() || a_context.LastPoll(); }
-			void Cancel() override
-			{
-				if (Features::ShadowMask::SunTraceRecording())
-					Features::ShadowMask::EndSunTrace();
-			}
-			bool Armed() const override { return Features::ShadowMask::SunTraceRecording(); }
-			void Write(Writer& a_writer) override
-			{
-				const auto written = [&](const std::string& a_file, const char* a_missing) {
-					std::error_code error;
-					a_writer.Note(a_file, std::filesystem::exists(a_writer.Folder() / a_file, error) ? "ok" : a_missing);
-				};
-				written("shadows/sun.csv", "failed: not written");
-				for (const auto* part : { "low", "mid", "high" })
-					written(fmt::format("shadows/mask-slots-{}.png", part), "failed: the shot was not taken in the window");
-				a_writer.Text("shadows/audit.txt", std::exchange(audit, {}));
-			}
-
-		private:
-			std::string audit;
-		};
-
 		/** @brief water/: what moves the water's surface, and every tracked water shape with why one was not drawn. */
 		class Water final : public Contributor
 		{
@@ -657,8 +604,8 @@ namespace DCLF::CaptureSections
 
 		std::string ToggleText(const ToggleSet& a_set)
 		{
-			std::string text = fmt::format("cull {}, pipeline {}, interiors {}, exteriors {}, cpu record {}", a_set.cullMode, PipelineName(a_set.pipeline),
-				Draws::CpuPipelineForCell(a_set, true) ? "cpu" : "gpu", Draws::CpuPipelineForCell(a_set, false) ? "cpu" : "gpu", a_set.cpuRecord);
+			std::string text = fmt::format("cull {}, pipeline {}, interiors {}, exteriors {}", a_set.cullMode, PipelineName(a_set.pipeline),
+				Draws::CpuPipelineForCell(a_set, true) ? "cpu" : "gpu", Draws::CpuPipelineForCell(a_set, false) ? "cpu" : "gpu");
 			for (const auto& toggle : ToggleTable())
 				text += fmt::format(", {} {}", toggle.name, ToggleValue(a_set, toggle) ? 1 : 0);
 			return text;
@@ -670,9 +617,8 @@ namespace DCLF::CaptureSections
 			const auto& pipelines = DrawPipelines::Get();
 			if (!pipelines.Enabled())
 				return "not set up";
-			return pipelines.DeviceGenerated() ? "device-generated commands with pipeline sets" :
-			       pipelines.GpuDriven()       ? "plain counted indirect draws per pipeline bucket" :
-			                                     "CPU-driven (no counted indirect draws)";
+			return pipelines.GpuDriven() ? "plain counted indirect draws per pipeline bucket" :
+			                               "CPU-driven (no counted indirect draws)";
 		}
 
 		void FillEnvironment(json& a_json)
@@ -759,7 +705,6 @@ namespace DCLF::CaptureSections
 		Capture::Register({ .name = "water/" }, std::make_unique<Water>());
 		Capture::Register({ .name = "portals.txt" }, std::make_unique<PortalDump>());
 		Capture::Register({ .name = "portals/" }, std::make_unique<PortalRows>());
-		Capture::Register({ .name = "shadows", .perturbs = Perturbs::Yes }, std::make_unique<Shadows>());
 		// After the counters' section, whose measurement it waits for.
 		Capture::Register({ .name = "intel/isa", .stage = Stage::Finish, .deadline = std::chrono::minutes(4), .order = 10 }, std::make_unique<IntelCode>());
 		Capture::Register({ .name = "pipelines, compatibility", .stage = Stage::Finish }, std::make_unique<SessionReports>());

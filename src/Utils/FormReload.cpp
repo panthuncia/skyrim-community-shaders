@@ -53,7 +53,7 @@ namespace Util::FormReload
 				state.finishFrame();
 				// The render side reads forms from its last snapshot. It stays parked until the first update after the reset.
 				using namespace RenderGraph::Engine::Native;
-				RenderThread::Park(RenderThread::ParkReason::FormReload);
+				RenderThread::Park();
 				// Queued writes hold the forms they write to.
 				GameThread::RunQueued();
 				{

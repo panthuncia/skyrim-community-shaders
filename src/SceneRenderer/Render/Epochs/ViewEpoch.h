@@ -61,8 +61,6 @@ namespace SceneRenderer::Draws
 	constexpr std::uint32_t kMaxViewFaces = Api::kMaxViewFaces;
 	// A face's VS_PerFrame (b12, VS and PS) as the engine writes it for the view's camera: at most a D3D11 block's worth.
 	constexpr std::uint32_t kViewBlockBytes = 1024;
-	// A two-pass set's retest list, in (input, face) entries. A face's first pass draws what does not fit instead of listing it.
-	constexpr std::uint32_t kViewRetestCapacity = 1u << 16;
 	static_assert(kViewBlockBytes % 256 == 0);  // pushed per face, 16-byte aligned for the descriptor-buffer model's pointer loads
 
 	/** @brief What tells the views apart. */
@@ -84,11 +82,9 @@ namespace SceneRenderer::Draws
 		{
 			const char *map, *tables, *latches, *blocks, *trees;
 		} labels;
-		bool frustumCull;  // false draws every member untested
-		bool clearColour;  // each face clears its layer of the target first, as an Owned target's faces do
-		bool depthOnly;    // the faces draw the main depth pipelines into their layer of a depth array, with no colour
-		Api::ViewPipeline pipeline;
-		std::span<const std::string_view> stages;  // Api::ViewPipelineStages(pipeline)
+		bool frustumCull;                          // false draws every member untested
+		bool clearColour;                          // each face clears its layer of the target first, as an Owned target's faces do
+		std::span<const std::string_view> stages;  // Api::ViewPipelineStages of its pipeline
 	};
 	/** @brief Whether a_key is one of the set's stages, so its pass is made for the set. */
 	bool HasViewStage(const ViewTraits& a_traits, std::string_view a_key);
@@ -116,21 +112,17 @@ namespace SceneRenderer::Draws
 		std::uint32_t buckets = 0;  // entries a face's table holds
 		std::uint32_t faceBytes = kViewBlockBytes;
 		std::uint32_t frameBytes = 0;     // none when drawing with the main frame constants
-		std::uint32_t phases = 1;         // 2 for a set that culls in two passes: a second table per face, and the face records
 		std::uint32_t shadowVolumes = 0;  // local shadow light volumes the block holds, none unless TakesShadowVolumes
 		static ViewLatchLayout Initial(const ViewTraits& a_traits)
 		{
 			return { a_traits.faces, 64, 4, a_traits.trees ? Extensions::DrawFamilyFaceBytes() : kViewBlockBytes, 0,
-				a_traits.pipeline.cull == Api::ViewPipeline::Cull::TwoPass ? 2u : 1u, TakesShadowVolumes(a_traits) ? kInitialShadowVolumes : 0u };
+				TakesShadowVolumes(a_traits) ? kInitialShadowVolumes : 0u };
 		}
 		std::uint32_t MapOffset() const { return faces * static_cast<std::uint32_t>(sizeof(BuildDrawsLatch)); }
-		// Each phase's tables follow the previous phase's, a table per face.
-		std::uint32_t TableOffset(std::uint32_t a_face, std::uint32_t a_phase = 0) const { return MapOffset() + slots * 4 + (a_phase * faces + a_face) * buckets * 8; }
-		// With two phases: the retest dispatch's reset arguments, then each face's GpuFaceRecord.
-		std::uint32_t RetestResetOffset() const { return (TableOffset(0, phases) + 15u) & ~15u; }
-		std::uint32_t RecordOffset(std::uint32_t a_face) const { return RetestResetOffset() + 16 + a_face * static_cast<std::uint32_t>(sizeof(GpuFaceRecord)); }
+		// A table per face.
+		std::uint32_t TableOffset(std::uint32_t a_face) const { return MapOffset() + slots * 4 + a_face * buckets * 8; }
 		// The local shadow lights' volumes, laid out as the main latch's.
-		std::uint32_t ShadowVolumeOffset() const { return phases > 1 ? RecordOffset(faces) : RetestResetOffset(); }
+		std::uint32_t ShadowVolumeOffset() const { return (TableOffset(faces) + 15u) & ~15u; }
 		std::uint32_t FaceOffset(std::uint32_t a_face) const
 		{
 			const std::uint32_t volumes = ShadowVolumeOffset() + (shadowVolumes ? SunRegionBytes<GpuShadowVolume>(shadowVolumes) : 0u);
@@ -181,17 +173,15 @@ namespace SceneRenderer::Draws
 		ViewLatchLayout latchLayout;
 		// Each pipeline slot's bucket. Part of the shape, as PassFrame::zPlan is.
 		std::shared_ptr<const std::vector<std::uint32_t>> map;
-		// Set when the set culls in two passes this revision: its pyramid, whose per-layer history the commit reads and moves on.
-		std::shared_ptr<DepthPyramid> pyramid;
 
 		/** @brief The shape's field list (ShapeFields.h). A member added above must be added here. */
 		auto Fields() const
 		{
 			using enum FieldUse;
 			const auto& [kind_, resourceHeap_, samplerHeap_, indirect_, latch_, width_, height_, depthRange_, sequenceDraws_, buckets_, forward_, push_, frameTextures_,
-				faces_, latched_, latchLayout_, map_, pyramid_] = *this;
+				faces_, latched_, latchLayout_, map_] = *this;
 			return std::make_tuple(FieldOf("kind", kind_), FieldOf("latch", latch_), FieldOf("resourceHeap", resourceHeap_), FieldOf("samplerHeap", samplerHeap_),
-				FieldOf("pyramid", pyramid_), FieldOf("width", width_), FieldOf("height", height_), FieldOf("depthRange", depthRange_),
+				FieldOf("width", width_), FieldOf("height", height_), FieldOf("depthRange", depthRange_),
 				FieldOf("sequenceDraws", sequenceDraws_), FieldOf("latched", latched_), FieldOf("buckets", buckets_),
 				FieldOf("push", push_), FieldOf("frameTextures", frameTextures_), FieldOf("forward", forward_), FieldOf("faces", faces_), FieldOf("indirect", indirect_),
 				FieldOf<Contents>("map", map_), FieldOf<Implied>("latchLayout", latchLayout_));
@@ -234,12 +224,6 @@ namespace SceneRenderer::Draws
 		bool rebuildPending = false;
 		std::shared_ptr<const ComputeProgram> buildDraws;
 		rhi::CommandSignaturePtr dispatchSignature;
-		// TwoPass sets. The pyramid comes from Core's store and is made with the faces' depth array. The retest list holds
-		// kViewRetestCapacity entries; its dispatch arguments are reset from the latch each frame.
-		std::shared_ptr<DepthPyramid> pyramid;
-		std::shared_ptr<org::Buffer> retests, retestDispatch;
-		std::shared_ptr<const ComputeProgram> retestProgram, hzbProgram;
-		rhi::CommandSignaturePtr retestSignature;
 	};
 
 	struct BuildState;
@@ -297,8 +281,6 @@ namespace SceneRenderer::Draws
 			std::uint32_t units = 0;
 		};
 		std::array<Faces, Extensions::kDrawFamilies> faces;
-		// The set's pyramid when it culls in two passes this revision, else null.
-		std::shared_ptr<DepthPyramid> pyramid;
 	};
 	std::shared_ptr<ViewFrame> MakeViewShape(const ViewResources& a_resources, const ViewShapeInputs& a_in);
 
@@ -353,8 +335,7 @@ namespace SceneRenderer::Draws
 		ForwardTargets targets;
 		std::uint32_t width = 0, height = 0;
 		float depthRange = 1.0f;
-		std::uint64_t techniquesLeftOut = 0;    // lighting techniques (bit = technique) the view does not draw
-		std::shared_ptr<DepthPyramid> pyramid;  // a TwoPass set's, once its depth array is made
+		std::uint64_t techniquesLeftOut = 0;  // lighting techniques (bit = technique) the view does not draw
 		bool operator==(const ViewInputs&) const = default;
 	};
 }

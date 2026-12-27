@@ -23,8 +23,6 @@
     "src/SceneRenderer/Shading/FrameGlobals.cpp": 1
   },
   "bones": {
-    "src/Features/DrawcallLimitFix/Diagnostics/Draws/SetParity.cpp": 1,
-    "src/Features/DrawcallLimitFix/Diagnostics/Scene/FrameAudit.cpp": 1,
     "src/SceneRenderer/Gpu/WriterPublish.cpp": 1,
     "src/SceneRenderer/LatePoses/LatePoseOverrides.cpp": 2
   },
@@ -36,7 +34,7 @@
   },
   "parent": {
     "src/Features/DrawcallLimitFix/Diagnostics/Draws/SetParity.cpp": 2,
-    "src/Features/DrawcallLimitFix/Diagnostics/Scene/FrameAudit.cpp": 5,
+    "src/Features/DrawcallLimitFix/Diagnostics/Scene/FrameAudit.cpp": 2,
     "src/Features/DrawcallLimitFix/Diagnostics/Scene/SceneMirrorParity.cpp": 2,
     "src/Features/DrawcallLimitFix/Diagnostics/TestHarness.cpp": 1,
     "src/Features/DrawcallLimitFix/Features/FirstPerson/Diagnostics/RootViewChecks.cpp": 3,
@@ -59,7 +57,7 @@
     "src/SceneRenderer/Scene/Model/SceneMirror.h": 1
   },
   "keyCast": {
-    "src/Features/DrawcallLimitFix/Diagnostics/Draws/SetParity.cpp": 3,
+    "src/Features/DrawcallLimitFix/Diagnostics/Draws/SetParity.cpp": 2,
     "src/Features/DrawcallLimitFix/Diagnostics/TestHarness.cpp": 2,
     "src/Features/DrawcallLimitFix/Features/Actors/ActorEvents.cpp": 1,
     "src/Features/DrawcallLimitFix/Features/BloodSplatter/BloodSplatterNative.cpp": 1,

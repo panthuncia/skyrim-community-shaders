@@ -57,25 +57,17 @@ namespace RenderGraph::Engine::Native::Scene
 
 		std::uintptr_t PlayerView() { return REL::RelocationID(35560, 36559).address(); }
 
-		/** @brief What a point's CALL is meant to lead to. */
-		enum class PointTarget : bool
-		{
-			Hook,    // CS's hook chain at the call site
-			Engine,  // the engine's function, which CS detours inside (its prologue)
-		};
-
 		/**
 		* @brief A call of Main::RenderPlayerView (SE, AE and AE 1.7.104 offsets): the function its CALL leads to, past a diagnostic's counting
 		* stub. Each is CS's hook chain in native, which enters no engine function. A point still leading to the engine's own function (a
-		* feature that did not hook it) is logged once: the engine's function then runs, as it did inside RenderPlayerView. A point marked
-		* PointTarget::Engine is meant to call the engine's function and is not logged.
+		* feature that did not hook it) is logged once: the engine's function then runs, as it did inside RenderPlayerView.
 		*/
 		template <class F>
-		F Point(std::uint32_t a_se, std::uint32_t a_ae, std::uint32_t a_ae17, const char* a_what, PointTarget a_expected = PointTarget::Hook)
+		F Point(std::uint32_t a_se, std::uint32_t a_ae, std::uint32_t a_ae17, const char* a_what)
 		{
 			const auto target = Util::EngineCallTarget(PlayerView() + Util::VersionedRelocation::Select(a_se, a_ae, a_ae17));
 			const auto text = REL::Module::get().segment(REL::Segment::textx);
-			if (a_expected == PointTarget::Hook && target >= text.address() && target < text.address() + text.size()) {
+			if (target >= text.address() && target < text.address() + text.size()) {
 				static Util::ReasonLog log("[ORG native] skeleton: a point of Main::RenderPlayerView is not hooked, so the engine's function runs");
 				log.Report(a_what);
 			}
@@ -255,7 +247,6 @@ namespace RenderGraph::Engine::Native::Scene
 			}
 			Prepared p;
 			p.valid = true;
-			p.camera = a_camera;
 			// The reflections' camera (SE 528353, AE 415299): the radial blur modifier's projection reads it on the game side (AE 107753).
 			Global<RE::NiCamera*>(528353, 415299) = a_camera;
 			auto* const firstPersonRoot = ReadBranches(a_player, a_snapshot, p);
@@ -332,10 +323,7 @@ namespace RenderGraph::Engine::Native::Scene
 			}
 			// The end-of-frame ImageSpace (SE 527654 / AE 414573 and gEnableEOFImageSpace SE 513299 / AE 391055).
 			p.endOfFrame = Global<const bool>(527654, 414573) && Global<const bool>(513299, 391055);
-			// The compute SAO when its helper's flag is set; the screen splatter when ScreenSplatter's root has children.
-			auto* sao = Field<std::byte*>(Global<std::byte*>(527731, 414660), 0x1D0);
-			p.saoHelper = sao;
-			p.saoCompute = sao && Field<bool>(sao, 0x20);
+			// The screen splatter when ScreenSplatter's root has children.
 			auto* splatter = RE::ScreenSplatter::GetSingleton();
 			auto* splatterRoot = splatter ? Field<std::byte*>(splatter, 0x8) : nullptr;
 			p.splatter = splatterRoot && Field<std::uint16_t>(splatterRoot, 0x124) != 0;
@@ -371,9 +359,9 @@ namespace RenderGraph::Engine::Native::Scene
 
 		/**
 		* @brief The driver's render half: CS's points from the shadow maps on, through their call sites' hook chains, with the game half's
-		* values. a_camera only goes to the engine's RenderSaoCs, whose dispatches ImageSpace takes as steps.
+		* values.
 		*/
-		void RecordFrame(const Prepared& a_frame, RE::NiCamera* a_camera, std::uint32_t a_target)
+		void RecordFrame(const Prepared& a_frame, std::uint32_t a_target)
 		{
 			// A routed render: DCLF's frame start renders the game half's ticket.
 			if (a_frame.sceneTicket)
@@ -412,9 +400,6 @@ namespace RenderGraph::Engine::Native::Scene
 			}
 			if (!a_frame.endOfFrame)
 				return;
-			// +0xA4C, the compute SAO: the engine's function, whose dispatches ImageSpace takes as steps.
-			if (a_frame.saoCompute)
-				Point<void (*)(void*, RE::NiCamera*)>(0xA3E, 0xA4C, 0xA69, "RenderSaoCs", PointTarget::Engine)(a_frame.saoHelper, a_camera);
 			// +0xA54, RenderWorldPostProcess.
 			Frame::PostChain::RunWorld(a_target);
 			// +0xA73, the screen splatter.
@@ -441,7 +426,7 @@ namespace RenderGraph::Engine::Native::Scene
 			if (snapshot->kind != Snapshot::FrameKind::World)
 				WaterEffects::SetupSunAndSky();
 			const auto prepared = PrepareFrame(a_main, *player, camera, *snapshot);
-			RecordFrame(prepared, camera, a_target);
+			RecordFrame(prepared, a_target);
 			globals::state->EndPerfEvent();
 		}
 
@@ -498,7 +483,7 @@ namespace RenderGraph::Engine::Native::Scene
 	{
 		ZoneScopedN("CS.Native.RenderScene");
 		globals::state->BeginPerfEvent("Player View");
-		RecordFrame(a_frame, a_frame.camera, 0);
+		RecordFrame(a_frame, 0);
 		globals::state->EndPerfEvent();
 	}
 

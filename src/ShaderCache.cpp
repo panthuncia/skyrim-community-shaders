@@ -911,7 +911,6 @@ namespace SIE
 		{
 			std::unique_lock lockM{ mapMutex };
 			shaderMap.clear();
-			++shaderMapChanges;
 		}
 		{
 			std::unique_lock lockH{ hlslMapMutex };
@@ -950,7 +949,6 @@ namespace SIE
 				shaderMap.erase(key);
 				logger::debug("Marking recompile for shader: {}", key);
 			}
-			++shaderMapChanges;
 		}
 
 		if (!keys.empty()) {
@@ -979,7 +977,6 @@ namespace SIE
 		{
 			std::unique_lock lockM{ mapMutex };
 			shaderMap.insert_or_assign(key, std::move(a_result));
-			++shaderMapChanges;
 		}
 		const std::wstring path = SIE::SShaderCache::GetShaderPath(SIE::SShaderCache::GetSourceName(shader));
 		auto pathString = Util::WStringToString(path);
@@ -1042,7 +1039,7 @@ namespace SIE
 	bool ShaderCache::IsCompiling()
 	{
 		// The compile jobs outside the matrix (RunCompileJob) count too.
-		return (compilationSet.totalTasks && compilationSet.completedTasks + compilationSet.failedTasks < compilationSet.totalTasks) ||
+		return (compilationSet.totalTasks && compilationSet.completedTasks < compilationSet.totalTasks) ||
 		       compilationSet.dispatchedTasksInFlight.load(std::memory_order_relaxed) != 0;
 	}
 
@@ -1054,7 +1051,7 @@ namespace SIE
 	void ShaderCache::StopCompilation()
 	{
 		if (IsCompiling()) {
-			logger::info("Stopping {} remaining shader compilation tasks", compilationSet.totalTasks - compilationSet.completedTasks - compilationSet.failedTasks);
+			logger::info("Stopping {} remaining shader compilation tasks", compilationSet.totalTasks - compilationSet.completedTasks);
 		}
 		{
 			// No more compile jobs start; running ones finish without completing their task.
@@ -1102,7 +1099,7 @@ namespace SIE
 				compilationSet.totalTasks -= compilationSet.availableTasks.size();
 				compilationSet.availableTasks.clear();
 				if (compilationSet.totalTasks != 0 &&
-					compilationSet.completedTasks + compilationSet.failedTasks >= compilationSet.totalTasks &&
+					compilationSet.completedTasks >= compilationSet.totalTasks &&
 					compilationSet.completionTime.load(std::memory_order_relaxed) == 0) {
 					LARGE_INTEGER now;
 					QueryPerformanceCounter(&now);
@@ -1276,26 +1273,6 @@ namespace SIE
 	{
 		return compilationSet.completedTasks;
 	}
-	uint64_t ShaderCache::GetFailedTasks()
-	{
-		return compilationSet.failedTasks;
-	}
-
-	uint64_t ShaderCache::GetCurrentFailedCount()
-	{
-		std::scoped_lock lock(mapMutex);
-		// Counted again only after the map changed.
-		if (failedCountChanges != shaderMapChanges) {
-			failedCount = 0;
-			for (const auto& [key, result] : shaderMap) {
-				if (result.status == ShaderCompilationTask::Status::Failed) {
-					++failedCount;
-				}
-			}
-			failedCountChanges = shaderMapChanges;
-		}
-		return failedCount;
-	}
 
 	uint64_t ShaderCache::GetTotalTasks()
 	{
@@ -1408,7 +1385,6 @@ namespace SIE
 
 		std::unique_lock lockM{ SIE::ShaderCache::mapMutex };
 		logger::debug("Clearing shaderMap of {}", shaderTypeStr);
-		++shaderMapChanges;
 		for (auto it = shaderMap.begin(); it != shaderMap.end();) {
 			auto typeInKey = SIE::SShaderCache::GetTypeFromShaderString(it->first);
 			if (typeInKey == shaderTypeStr) {
@@ -1542,8 +1518,7 @@ namespace SIE
 		// Use saturating math: without a lock, Clear() can zero totalTasks while completedTasks
 		// still reads high briefly, which would otherwise underflow uint64_t (logs as ~2^64-1).
 		const uint64_t total = compilationSet.totalTasks.load(std::memory_order_relaxed);
-		const uint64_t done = compilationSet.completedTasks.load(std::memory_order_relaxed) +
-		                      compilationSet.failedTasks.load(std::memory_order_relaxed);
+		const uint64_t done = compilationSet.completedTasks.load(std::memory_order_relaxed);
 		// This task has already finished running, but Complete(task) has not yet updated the counters.
 		// Include the current task in the local progress snapshot so the logged remaining count is accurate.
 		const uint64_t doneIncludingCurrent = (done < total) ? (done + 1) : total;
@@ -1771,8 +1746,7 @@ namespace SIE
 			bool batchStarted = false;
 			if (wasAdded) {
 				// Counted inside the lock, with the task, so that IsCompiling() never reads the new work as done.
-				const uint64_t doneTasks = completedTasks.load(std::memory_order_relaxed) +
-				                           failedTasks.load(std::memory_order_relaxed);
+				const uint64_t doneTasks = completedTasks.load(std::memory_order_relaxed);
 				const uint64_t prevTotal = totalTasks.load(std::memory_order_relaxed);
 
 				// If every previously-known task is done (either a fresh session after
@@ -1823,13 +1797,11 @@ namespace SIE
 		bool shouldLogCompletion = false;
 		double completionTimeMs = 0.0;
 		uint64_t completedCount = 0;
-		uint64_t failedCount = 0;
 #ifdef DEVBENCH_BRIDGE_ENABLED
 		// Snapshot of the counters latched under the lock at the moment completion is
 		// detected, so the emitted event reflects that exact state — not whatever a
 		// concurrent Complete()/Clear() may have changed it to after we release the lock.
 		uint64_t completedSnapshot = 0;
-		uint64_t failedSnapshot = 0;
 		uint64_t totalSnapshot = 0;
 #endif
 
@@ -1846,13 +1818,8 @@ namespace SIE
 				return;
 			processedTasks.insert(task);
 
-			// Update task counters
-			if (compiled) {
-				logger::debug("Compiling Task succeeded: {}", key);
-				completedTasks++;
-			} else {
-				failedTasks++;
-			}
+			// A failed task is done too: IsCompiling() waits for every one.
+			completedTasks++;
 
 			if (wasDiskHit)
 				diskHitTasks++;
@@ -1874,27 +1841,27 @@ namespace SIE
 			lastCalculation = now;
 
 			// Check if compilation is complete and set completion time if needed
-			if (completionTime.load(std::memory_order_relaxed) == 0 && completedTasks + failedTasks >= totalTasks) {
+			if (completionTime.load(std::memory_order_relaxed) == 0 && completedTasks >= totalTasks) {
 				completionTime.store(now.QuadPart, std::memory_order_relaxed);
 				completionTimeMs = static_cast<double>(now.QuadPart - lastReset.QuadPart) * 1000.0 / frequency.QuadPart;
 				shouldLogCompletion = true;
 				completedCount = completedTasks.load(std::memory_order_relaxed);
-				failedCount = failedTasks.load(std::memory_order_relaxed);
 #ifdef DEVBENCH_BRIDGE_ENABLED
 				completedSnapshot = completedTasks.load(std::memory_order_relaxed);
-				failedSnapshot = failedTasks.load(std::memory_order_relaxed);
 				totalSnapshot = totalTasks.load(std::memory_order_relaxed);
 #endif
 			}
 		}
 
-		// Every failure the player sees counted has a line here, also one no compile error explains.
-		if (!compiled)
-			logger::error("Shader task counted as failed (its state is {}): {}", magic_enum::enum_name(cache.GetShaderStatus(key)), key);
+		// Every failure has a line here, also one no compile error explains.
+		if (compiled)
+			logger::debug("Compiling Task succeeded: {}", key);
+		else
+			logger::error("Shader task failed (its state is {}): {}", magic_enum::enum_name(cache.GetShaderStatus(key)), key);
 
 		// Log completion outside the lock
 		if (shouldLogCompletion) {
-			logger::info("Compilation completed in {}: {} built or loaded, {} failed", GetHumanTime(completionTimeMs), completedCount, failedCount);
+			logger::info("Compilation completed in {}: {} built or loaded", GetHumanTime(completionTimeMs), completedCount);
 			Util::FinishShaderStoreBatch("shader compilation");
 			// The workers are free from here until the game's data has loaded.
 			globals::features::drawcallLimitFix.PreparePipelineStages();
@@ -1902,12 +1869,10 @@ namespace SIE
 #ifdef DEVBENCH_BRIDGE_ENABLED
 			// A compilation batch finished (initial build OR a hot-reload recompile).
 			// Emit one summary event so a benchmark scenario can split its A/B window
-			// precisely on the moment a recompiled shader went live, and detect failures
-			// without polling. Guarded on the devbench host being present.
+			// precisely on the moment a recompiled shader went live. Guarded on the devbench host being present.
 			if (auto* dvb = DevBenchAPI::GetDevBenchInterface001()) {
 				const nlohmann::json payload{
 					{ "completedTasks", completedSnapshot },
-					{ "failedTasks", failedSnapshot },
 					{ "totalTasks", totalSnapshot },
 					{ "durationMs", completionTimeMs },
 				};
@@ -1927,7 +1892,6 @@ namespace SIE
 		processedTasks.clear();
 		totalTasks = 0;
 		completedTasks = 0;
-		failedTasks = 0;
 		diskHitTasks = 0;
 		slowTasks = 0;
 		verySlowTasks = 0;
@@ -1960,10 +1924,9 @@ namespace SIE
 		if (a_timeOnly)
 			return GetHumanTime(totalMs);
 
-		return fmt::format("{}/{} (successful/total)\tfailed: {}\tdisk cache: {}\nElapsed Time: {}",
+		return fmt::format("{}/{} (done/total)\tdisk cache: {}\nElapsed Time: {}",
 			(std::uint64_t)completedTasks,
 			(std::uint64_t)totalTasks,
-			(std::uint64_t)failedTasks,
 			(std::uint64_t)diskHitTasks,
 			GetHumanTime(totalMs));
 	}

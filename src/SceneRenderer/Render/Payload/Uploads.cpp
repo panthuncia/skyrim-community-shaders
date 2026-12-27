@@ -159,22 +159,21 @@ namespace SceneRenderer
 	namespace
 	{
 		/**
-		 * @brief Depth segment: hands phase 1 the camera that drew the main pyramid, its slot 0
-		 * history, and keeps this frame's camera for the next. Without a build this frame the next frame has no camera to use.
+		 * @brief Depth segment: hands phase 1 the camera that drew the pyramid, and keeps this frame's camera for the next. Without a build this frame the next frame has no camera to use.
 		 */
 		void LatchPreviousCamera(const Draws::MainCommit& a_commit, const org::RunRef& a_latchRun, BuildDrawsLatch& a_latch)
 		{
 			auto* pyramid = a_commit.resources ? a_commit.resources->hzbPyramid.get() : nullptr;
-			if (!pyramid || pyramid->history.empty())
+			if (!pyramid)
 				return;
-			auto& history = pyramid->history[0];
+			auto& history = pyramid->history;
 			if (history.valid) {
-				GpuFaceRecord record{};
+				GpuPyramidCamera record{};
 				std::memcpy(record.viewProj, history.viewProj.data(), sizeof(record.viewProj));
 				std::memcpy(record.eye, history.eye.data(), sizeof(record.eye));
 				const std::uint32_t offset = a_commit.latchLayout.PreviousCameraOffset();
 				LatchWriteValue(a_commit.latchBlock, "main previous camera", a_latchRun, offset, record);
-				a_latch.faceRecordOffset = static_cast<std::uint32_t>(a_commit.latchBlock.Offset(a_latchRun)) + offset;
+				a_latch.pyramidCameraOffset = static_cast<std::uint32_t>(a_commit.latchBlock.Offset(a_latchRun)) + offset;
 			}
 			std::memcpy(history.viewProj.data(), a_latch.viewProj, sizeof(a_latch.viewProj));
 			history.eye = { a_latch.cullEye[0], a_latch.cullEye[1], a_latch.cullEye[2] };

@@ -13,7 +13,6 @@
 #include "CSEditor/EditorWindow.h"
 #include "EnginePorts/Tripwire/ForeignDraws.h"
 #include "Feature.h"
-#include "FeatureIssues.h"
 #include "Features/Effects11/Editor/Effects11Editor.h"
 #include "Features/Effects11/EffectManager.h"
 #include "Features/Effects11/Passes/FxRuntime.h"
@@ -257,20 +256,6 @@ namespace
 		return globals::shaderCache->IsHideErrors() || now - since >= kShownFor ? kNone : errors;
 	}
 
-	void DrawShaderCompilationFailures(uint64_t failed, const Menu::ThemeSettings& themeSettings)
-	{
-		if (failed) {
-			ImGui::TextColored(themeSettings.StatusPalette.Error, "%s",
-				I18n::GetSingleton()->Format("overlay.shaders_failed", { { "count", std::to_string(failed) } },
-										"ERROR: {count} shaders failed to compile. Check installation and CommunityShaders.log")
-					.c_str());
-
-			if (FeatureIssues::HasPotentialShaderModifyingFeatures()) {
-				ImGui::TextColored(themeSettings.StatusPalette.Error, "%s", T("overlay.modified_features", "Features that may have modified shaders detected. Check Feature Issues in the Menu."));
-			}
-		}
-	}
-
 	void DrawEffects11Errors(const Menu::ThemeSettings& themeSettings)
 	{
 		const auto& errors = ShownEffectErrors();
@@ -473,11 +458,14 @@ void OverlayRenderer::RenderOverlay(
 	FinalizeImGuiFrame();
 }
 
+bool OverlayRenderer::HasEffectErrors()
+{
+	return FindEffectErrors().files != 0;
+}
+
 bool OverlayRenderer::ShouldSkipRendering()
 {
 	auto shaderCache = globals::shaderCache;
-	auto failed = shaderCache->GetCurrentFailedCount();
-	auto hide = shaderCache->IsHideErrors();
 	auto* abTestingManager = ABTestingManager::GetSingleton();
 	auto* renderDoc = RenderDoc::GetSingleton();
 
@@ -494,7 +482,6 @@ bool OverlayRenderer::ShouldSkipRendering()
 			 Util::Notifications::HasAny() ||
 			 Effects11Editor::GetSingleton().IsOpen() ||
 			 abTestingManager->IsEnabled() ||
-			 (failed && !hide) ||
 			 effectFailed ||
 			 globals::features::performanceOverlay.IsOverlayVisible() ||
 			 globals::features::performanceOverlay.settings.ShowWeatherPicker ||
@@ -555,8 +542,6 @@ void OverlayRenderer::InitializeImGuiFrame(Menu& menu)
 void OverlayRenderer::RenderShaderCompilationStatus(const std::function<const char*(std::vector<InputCombo>)>& keyIdToString)
 {
 	auto shaderCache = globals::shaderCache;
-	auto failed = shaderCache->GetCurrentFailedCount();
-	auto hide = shaderCache->IsHideErrors();
 
 	const float scale = Util::GetUIScale();
 	const float pos = ThemeManager::Constants::OVERLAY_WINDOW_POSITION * scale;
@@ -568,7 +553,6 @@ void OverlayRenderer::RenderShaderCompilationStatus(const std::function<const ch
 	auto& themeSettings = Menu::GetSingleton()->GetTheme();
 
 	const bool effectFailed = ShownEffectErrors().files != 0;
-	const bool showFailures = (failed && !hide) || effectFailed;
 	// The pool can hold tasks the compilation set does not count (ORG requests). With nothing counted the card would show
 	// "0/0" for a frame or two after a load, so it shows only counted work.
 	const bool compiling = shaderCache->IsCompiling() && totalShaders > 0;
@@ -578,11 +562,11 @@ void OverlayRenderer::RenderShaderCompilationStatus(const std::function<const ch
 	const auto playPipelines = globals::features::drawcallLimitFix.GetPlayPipelineProgress();
 	const bool showPlayPipelines = !pipelines.pending && ShowPlayPipelines(playPipelines);
 	const bool showFeatureShaders = ShowFeatureShaders();
-	if (!compiling && !pipelines.pending && !showPlayPipelines && !showFeatureShaders && !showFailures)
+	if (!compiling && !pipelines.pending && !showPlayPipelines && !showFeatureShaders && !effectFailed)
 		return;
 
 	// Card accent: errors win, else plain progress
-	const ImVec4 accent = showFailures ? themeSettings.StatusPalette.Error : themeSettings.StatusPalette.InfoColor;
+	const ImVec4 accent = effectFailed ? themeSettings.StatusPalette.Error : themeSettings.StatusPalette.InfoColor;
 
 	if (!BeginOverlayCard(ImVec2(pos, pos))) {
 		EndOverlayCard(accent);
@@ -668,10 +652,8 @@ void OverlayRenderer::RenderShaderCompilationStatus(const std::function<const ch
 		ImGui::TextUnformatted(T("overlay.feature_shaders_pending", "Some effects (e.g. Physical Sky) can stay inactive until this finishes."));
 	}
 
-	if (showFailures) {
-		DrawShaderCompilationFailures(hide ? 0 : failed, themeSettings);
+	if (effectFailed)
 		DrawEffects11Errors(themeSettings);
-	}
 
 	EndOverlayCard(accent);
 }

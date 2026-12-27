@@ -26,11 +26,6 @@
 #include "SceneRenderer/Shading/FrameGlobals.h"
 #include <ORGModuleServices/Async/SlotTable.h>
 
-namespace SceneRenderer::MeshDetail
-{
-	class Detail;
-}
-
 namespace SceneRenderer
 {
 	inline constexpr std::uint32_t kNoObjectSlot = ~0u;
@@ -67,7 +62,6 @@ namespace SceneRenderer
 		{
 			std::uint64_t vertexGeneration = 0, indexGeneration = 0;
 			std::shared_ptr<const void> vertexOwner, indexOwner;
-			std::shared_ptr<MeshDetail::Detail> detail;  // for texture streaming, or null
 		};
 		// Import leases are independent of GpuResources' age-based cache.
 		std::vector<GeometryImport> geometryImports;  // parallel to geometries

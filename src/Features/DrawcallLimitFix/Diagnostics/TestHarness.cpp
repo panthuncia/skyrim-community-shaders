@@ -1,8 +1,6 @@
 // DCLF's test commands ("dclf:<name>=<arg>") and waits, registered with the test runner when DCLF installs.
 #include "TestHarness.h"
 #include "EnginePorts/Bink/Bink.h"
-#include "SceneRenderer/EngineAccess/Capture/HiddenSweep.h"
-#include "SceneRenderer/EngineAccess/Capture/LoadedCapture.h"
 #include "SceneRenderer/Settings/Toggles.h"
 #include "Snapshot/EngineReads.h"
 #include "Testing/Testing.h"
@@ -33,8 +31,6 @@
 
 #include "EnginePorts/Textures/TextureFeedback.h"
 #include "EnginePorts/Tripwire/Tripwire.h"
-#include "Features/DrawcallLimitFix/Features/ShadowMask/ShadowMask.h"
-#include "Features/DrawcallLimitFix/Features/Shadows/Native/SunReuse.h"
 #include "Features/DrawcallLimitFix/Features/TextureStreaming/TextureStreaming.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "RenderGraph/RenderGraphRuntime.h"
@@ -303,12 +299,7 @@ namespace DCLF
 					});
 				return true;
 			}
-			// "dclf:shadow-map-watch=0|1" turns the sun maps' watch on or off (Features/ShadowMask, SetMapWatch).
-			if (command.rfind("dclf:shadow-map-watch=", 0) == 0) {
-				Features::ShadowMask::SetMapWatch(command.substr(22) != "0");
-				return true;
-			}
-			// "dclf:slot-table=<name>" writes the object slots by name into the run folder, as a capture's slots.txt.
+			// "dclf:slot-table=<name>" writes the object slots by name into the run folder, as a capture's end/slots.txt.
 			if (command.rfind("dclf:slot-table=", 0) == 0) {
 				const auto path = ::Testing::RunDirectory() / (command.substr(16) + ".txt");
 				if (auto* tasks = SKSE::GetTaskInterface())
@@ -316,11 +307,6 @@ namespace DCLF
 						if (!tables || !Util::FileHelpers::WriteFileAtomically(path, Diagnostics::SlotTableText(*tables), "slot table"))
 							logger::error("[DCLF] slot table: could not write {}", path.string());
 					});
-				return true;
-			}
-			// "dclf:sun-reuse=0|1" draws the far sun cascades every frame, or reuses their maps (Features/Shadows/Native/SunReuse.h).
-			if (command.rfind("dclf:sun-reuse=", 0) == 0) {
-				Features::Shadows::Native::SetSunReuse(command.substr(15) != "0");
 				return true;
 			}
 			// "dclf:shadow-min-texels=<texels>" sets the sun cascades' size cull, 0 for off.
@@ -335,8 +321,7 @@ namespace DCLF
 				                                                                     0;
 				return true;
 			}
-			// "dclf:pipeline=auto|gpu|cpu" applies with the revision that carries it. Also cpu-record=serial|indirect and cpu-batch, which
-			// applies from the next snapshot.
+			// "dclf:pipeline=auto|gpu|cpu" applies with the revision that carries it.
 			if (command.rfind("dclf:pipeline=", 0) == 0) {
 				if (const auto pipeline = SceneRenderer::PipelineOf(command.substr(14)))
 					a_toggles.pipeline = *pipeline;
@@ -344,23 +329,9 @@ namespace DCLF
 					a_error = fmt::format("{}: not a pipeline (auto, gpu, cpu)", command);
 				return true;
 			}
+			// "dclf:cpu-batch=<lanes>" applies from the next snapshot.
 			if (command.rfind("dclf:cpu-batch=", 0) == 0) {
 				SceneRenderer::Draws::SetBatchLanes(static_cast<std::uint32_t>(std::strtoul(command.c_str() + 15, nullptr, 10)));
-				return true;
-			}
-			if (command.rfind("dclf:cpu-record=", 0) == 0) {
-				const auto record = command.substr(16);
-				a_toggles.cpuRecord = record == "serial" ? 0 : 2;
-				return true;
-			}
-			// "dclf:loaded-capture=<0|1>": references captured on their loader threads, or every attach captures its subtree.
-			if (command.rfind("dclf:loaded-capture=", 0) == 0) {
-				SceneRenderer::LoadedCapture::Enable(command.substr(20) != "0");
-				return true;
-			}
-			// "dclf:hidden-sweep=<0|1>": the hidden bits that the main thread reads back, for stores no hook sees.
-			if (command.rfind("dclf:hidden-sweep=", 0) == 0) {
-				SceneRenderer::HiddenSweep::Enable(command.substr(18) != "0");
 				return true;
 			}
 			if (RunTextureStreamingCommand(command))

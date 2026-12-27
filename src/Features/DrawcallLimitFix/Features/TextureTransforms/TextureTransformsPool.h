@@ -36,5 +36,5 @@ namespace DCLF::Features::TextureTransforms
 	}
 
 	// The line's counts every frame, at the end of the producer's sample.
-	void CountPoolLine(std::size_t a_count, std::uint64_t a_changed, std::uint64_t a_refused, std::size_t a_variables, std::uint64_t a_variablesChanged);
+	void CountPoolLine(std::size_t a_count, std::uint64_t a_changed, std::uint64_t a_unread);
 }

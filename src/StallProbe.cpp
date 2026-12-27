@@ -205,9 +205,6 @@ namespace StallProbe
 			std::array<std::int64_t, kWatched> watchedSeenNs{};  // the watched geometry's last sample, steady ns
 			// The player's and the watched NPC's skin HDT-SMP moved (OnPhysicsSkin), keys; under watchMutex.
 			std::array<const void*, 2> physicsSkin{};
-			// The watched texture transform's draws (OnTextureWatch), in upload order.
-			std::mutex textureMutex;
-			std::vector<TextureWatch> textures;
 			std::unique_ptr<DrawnRows[]> drawnRows = std::make_unique<DrawnRows[]>(kDrawnRows);
 			std::unique_ptr<ValuesJob[]> valuesJobs = std::make_unique<ValuesJob[]>(kValuesJobs);
 			std::atomic<std::size_t> valuesJobCount{ 0 };
@@ -461,14 +458,6 @@ namespace StallProbe
 					out << ',' << j.tickets << ',' << j.stagedRows << ',' << j.stagedPaletteRows << ',' << j.blendRows << ',' << j.blendBlocks << ',' << j.blendPaletteRows
 					    << ',' << j.copiedKb << ',' << j.runs << ',' << j.sentKb << ',' << j.cpu << '\n';
 				}
-			}
-			{
-				std::ofstream out(directory / "stall-texture.csv");
-				out << "ns,present,alpha,from_time,to_time,newest_time,u,v,newest_u,newest_v,blend,jump,key,jumps,lerps\n";
-				std::scoped_lock lock(s.textureMutex);
-				for (const auto& t : s.textures)
-					out << t.ns << ',' << t.present << ',' << t.alpha << ',' << t.fromTime << ',' << t.toTime << ',' << t.newestTime << ',' << t.u << ',' << t.v << ','
-					    << t.newestU << ',' << t.newestV << ',' << int(t.blend) << ',' << int(t.jump) << ',' << t.key << ',' << t.jumps << ',' << t.lerps << '\n';
 			}
 			{
 				std::ofstream out(directory / "stall-looks.csv");
@@ -885,17 +874,6 @@ namespace StallProbe
 		std::scoped_lock lock(s.watchMutex);
 		// The newest skin named takes the watch: one moved while its 3D attached may be gone since.
 		s.physicsSkin[who] = a_geometry;
-	}
-
-	void OnTextureWatch(const TextureWatch& a_watch) noexcept
-	{
-		if (!On())
-			return;
-		auto& s = *g_state;
-		std::scoped_lock lock(s.textureMutex);
-		// About half an hour at 144 renders a second.
-		if (s.textures.size() < (1u << 18))
-			s.textures.push_back(a_watch);
 	}
 
 	std::pair<std::uint32_t, std::uint32_t> WatchedBlock(WatchedRow a_row) noexcept

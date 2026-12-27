@@ -38,7 +38,7 @@ namespace DCLF::Features::Portals
 		const auto buffer = [&](std::uint32_t stride, const char* suffix, std::uint32_t count) {
 			return Draws::MakeVersioned(a_setup.StructuredBuffer(count, stride, (batch->name + suffix).c_str(), true), { .extent = { 0, stride, stride } });
 		};
-		const auto roots = a_setup.smallStart ? 4u : 4096u;
+		const auto roots = 4096u;
 		batch->queries = buffer(sizeof(DCLF::Portals::Query), "-queries", roots);
 		batch->results = buffer(sizeof(DCLF::Portals::Result), "-results", roots);
 		return batch;

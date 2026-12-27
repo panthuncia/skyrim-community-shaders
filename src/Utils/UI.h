@@ -717,8 +717,6 @@ namespace Util
 		const char* title = "";              /**< @brief Heading-sized title. */
 		const char* status = nullptr;        /**< @brief Short status line under the title, or null. */
 		ImVec4 statusColor{ 1, 1, 1, 1 };    /**< @brief Colour of the status line. */
-		const char* status2 = nullptr;       /**< @brief Second status segment after a divider, in its own colour, or null. */
-		ImVec4 status2Color{ 1, 1, 1, 1 };   /**< @brief Colour of the second status segment. */
 		const char* cornerIcon = nullptr;    /**< @brief Tabler glyph of a small button on the top right corner (e.g. a power toggle), or null. */
 		const char* cornerTooltip = nullptr; /**< @brief Hover text of the corner button, or null. */
 		bool cornerActive = false;           /**< @brief Tints the corner button with the accent while the option is on. */

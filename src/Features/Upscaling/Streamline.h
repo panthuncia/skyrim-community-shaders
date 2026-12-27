@@ -104,9 +104,7 @@ public:
 		uint32_t a_outputWidth, uint32_t a_outputHeight,
 		float a_jitterX, float a_jitterY);
 
-	[[nodiscard]] bool SetFSRFrameGen(bool a_enable, bool a_hdr,
-		bool a_debugView = false, bool a_debugTearLines = false, bool a_debugPacingLines = false,
-		bool a_onlyPresentGenerated = false);
+	[[nodiscard]] bool SetFSRFrameGen(bool a_enable, bool a_hdr);
 
 	void CaptureFSRFrameGenState();
 

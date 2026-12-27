@@ -886,9 +886,7 @@ void HDRDisplay::ClearUIBuffer()
 	if (passes.TakeUIClear() || !target)
 		return;
 	const float clearColor[4]{};
-	globals::profiler->BeginPass("HDRDisplay::ClearUI");
 	globals::d3d::context->ClearRenderTargetView(target, clearColor);
-	globals::profiler->EndPass();
 }
 
 void HDRDisplay::ApplyHDR()

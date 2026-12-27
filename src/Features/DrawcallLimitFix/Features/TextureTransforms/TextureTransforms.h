@@ -9,7 +9,6 @@
 #include "SceneRenderer/Api/Feature.h"
 
 #include <array>
-#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -60,25 +59,12 @@ namespace DCLF::Features::TextureTransforms
 		};
 		std::vector<Entry> entries;
 		EntryIndex<RE::BSShaderMaterial> index;  // of entries, made with them
-		std::size_t variables = 0;               // the entries of declared frame variables
 		// Per row of the frame copy, the material slot copied into it (~0u when free).
 		std::vector<std::uint32_t> animatedSlots;
 		// The build's own state, so the next build rewrites only the slots that moved.
 		std::vector<std::uint32_t> entrySlots;
-		std::vector<std::uint8_t> slotVerdicts;
-		std::array<std::uint64_t, 4> leftOut{};
+		std::size_t slots = 0;  // the material slots the build covered
 	};
-
-	/** @brief Per-stage counters on the list's way to the frame. Any thread, relaxed. */
-	namespace TextureTransformStats
-	{
-		inline std::atomic<std::uint64_t> built{ 0 }, builtEntries{ 0 }, builtVariables{ 0 }, rowsUnpacked{ 0 }, rowsNoTexcoord{ 0 }, rowsFreeSlot{ 0 }, rowsStale{ 0 };
-		inline std::atomic<std::uint64_t> published{ 0 }, publishedEntries{ 0 }, publishedNone{ 0 };
-		inline std::atomic<std::uint64_t> adopted{ 0 }, adoptedEntries{ 0 }, adoptedNone{ 0 };
-		// The game half's frame starts: frame variables and texcoord materials read, and frame starts that kept the last values (no lane
-		// step since).
-		inline std::atomic<std::uint64_t> frameStarts{ 0 }, frameStartsKept{ 0 }, entriesRead{ 0 };
-	}
 
 	Api::Feature Feature();
 	void RegisterPool(Api::InstallContext& a_context);

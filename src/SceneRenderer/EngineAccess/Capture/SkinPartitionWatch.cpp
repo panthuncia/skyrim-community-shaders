@@ -28,9 +28,6 @@ namespace SceneRenderer::SkinPartitionWatch
 		std::mutex mutex;
 		std::vector<Watched> watched;
 		std::atomic<std::uint32_t> watchedCount{ 0 };
-		std::atomic<std::uint64_t> copies{ 0 };
-		std::atomic<std::uint64_t> endedCaptured{ 0 };
-		std::atomic<std::uint64_t> endedFreed{ 0 };
 		// Every live copy, until its destructor. Under the lock.
 		ankerl::unordered_dense::set<const void*> live;
 		std::atomic<std::uint32_t> liveCount{ 0 };
@@ -75,18 +72,15 @@ namespace SceneRenderer::SkinPartitionWatch
 		void Publish() { watchedCount.store(static_cast<std::uint32_t>(watched.size()), std::memory_order_relaxed); }
 
 		/** @brief Ends the watch on a_copy, if any. Under the lock. */
-		bool EndLocked(const void* a_copy)
+		void EndLocked(const void* a_copy)
 		{
-			const auto erased = std::erase_if(watched, [&](const Watched& a_entry) { return a_entry.copy == a_copy; });
-			if (erased)
+			if (std::erase_if(watched, [&](const Watched& a_entry) { return a_entry.copy == a_copy; }))
 				Publish();
-			return erased != 0;
 		}
 
 		void Note(const void* a_source, const void* a_copy)
 		{
 			std::lock_guard lock(mutex);
-			copies.fetch_add(1, std::memory_order_relaxed);
 			Watched entry{ a_copy, { a_source } };
 			for (const auto& other : watched)
 				if (other.copy == a_source)
@@ -119,8 +113,7 @@ namespace SceneRenderer::SkinPartitionWatch
 			{
 				if (liveCount.load(std::memory_order_relaxed)) {
 					std::lock_guard lock(mutex);
-					if (EndLocked(a_this))
-						endedFreed.fetch_add(1, std::memory_order_relaxed);
+					EndLocked(a_this);
 					if (live.erase(a_this))
 						liveCount.store(static_cast<std::uint32_t>(live.size()), std::memory_order_relaxed);
 				}
@@ -212,13 +205,6 @@ namespace SceneRenderer::SkinPartitionWatch
 		if (!a_partition || !Any())
 			return;
 		std::lock_guard lock(mutex);
-		if (EndLocked(a_partition))
-			endedCaptured.fetch_add(1, std::memory_order_relaxed);
-	}
-
-	Counts GetCounts()
-	{
-		return { copies.load(std::memory_order_relaxed), endedCaptured.load(std::memory_order_relaxed), endedFreed.load(std::memory_order_relaxed),
-			watchedCount.load(std::memory_order_relaxed) };
+		EndLocked(a_partition);
 	}
 }

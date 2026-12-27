@@ -55,8 +55,7 @@ depend on a texture's size, so one value serves all textures of a material.
 A material measured in the last 8 s ignores its estimates. A wrong estimate would ask for more than any surface shows.
 
 **Inside a bounding sphere** the distance says nothing about how near the surface is, so the object asks for nothing there and waits for its
-measurement. Merged meshes that span a cell are therefore blurred for a moment when they come into view. `CS_DCLF_TEX_MESH_CHUNKS=1` estimates by
-parts of a mesh instead, at the cost of a copy of its vertices (`TextureStreaming/MeshChunks.h`).
+measurement. Merged meshes that span a cell are therefore blurred for a moment when they come into view.
 
 **How feedback gets back** (`EnginePorts/Textures/TextureFeedback.h`): the shader writes a word per material slot, from one pixel in 64, on a pattern
 that moves each frame. A word holds the epoch it was written in (64 frames, once through the pattern), so the CPU never clears it, and a copy that is
@@ -132,7 +131,6 @@ A leak is a figure that grows from report to report while the place stays the sa
 | Switch                                                                                                                                                            | Effect                                                                                               |
 | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
 | `CS_DCLF_TEX_STREAM`                                                                                                                                              | `0` turns streaming off, for comparisons. Over the menu's setting                                    |
-| `CS_DCLF_TEX_STREAM_FULL=1`                                                                                                                                       | Every window has the whole chain, and is made as the texture loads                                   |
 | `CS_DCLF_TEX_STREAM_DELAY_MS`                                                                                                                                     | Delays each window, to show what late ones look like                                                 |
 | `CS_DCLF_TEX_DISTANCE`, `CS_DCLF_TEX_FEEDBACK`                                                                                                                    | `0` turns one source off                                                                             |
 | `CS_DCLF_TEX_STREAM_BASE`, `CS_DCLF_TEX_STREAM_BUDGET_MB`, `CS_DCLF_TEX_STREAM_RATE_MB`, `CS_DCLF_TEX_STREAM_DISTANCE_SCALE`, `CS_DCLF_TEX_STREAM_VISIBLE_OFFSET` | Over the menu's settings                                                                             |

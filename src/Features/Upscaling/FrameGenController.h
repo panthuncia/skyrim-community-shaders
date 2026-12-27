@@ -66,7 +66,6 @@ namespace FrameGen
 
 		// sl.fsr_g accepted being switched on.
 		bool fsrDelivered = false;
-		uint32_t fsrDebugSigDelivered = 0;
 		bool fsrHDRDelivered = false;
 		// The presentation request a switch waits for (PresentationRevision::Request).
 		uint32_t awaitedRequest = 0;

@@ -475,7 +475,6 @@ public:
 		static constexpr ImU32 SHADER_BAR_FAST = IM_COL32(80, 180, 80, 255);
 		static constexpr ImU32 SHADER_BAR_SLOW = IM_COL32(220, 180, 50, 255);
 		static constexpr ImU32 SHADER_BAR_VERY_SLOW = IM_COL32(220, 60, 60, 255);
-		static constexpr ImU32 SHADER_BAR_FAILED = IM_COL32(160, 30, 30, 255);
 
 		// CS Editor (sizes are before UI scale unless noted)
 		static constexpr float CSE_PALETTE_BUTTON_SIZE = 24.0f;                                // Palette swatch button edge, before UI scale

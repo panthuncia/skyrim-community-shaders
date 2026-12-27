@@ -49,13 +49,10 @@ namespace SceneRenderer
 			{ Dclf, "CS_DCLF", Reduced::Zero },
 			{ Shrink, "CS_DCLF_SHRINK", N },
 			{ Cull, "CS_DCLF_CULL", Reduced::Cull },
-			// The pipeline choice and how the CPU-driven one records: they seed the live toggles. See dclf-architecture.md, "The CPU-driven pipeline".
+			// The pipeline choice, which seeds the live toggle, and the CPU-driven one's batches. See dclf-architecture.md, "The CPU-driven pipeline".
 			{ CpuPipeline, "CS_DCLF_PIPELINE", N },
-			{ CpuRecord, "CS_DCLF_CPU_RECORD", N },
 			{ CpuBatch, "CS_DCLF_CPU_BATCH", N },
 			{ PlainSnowSparkle, "CS_DCLF_PLAIN_SNOW_SPARKLE", Reduced::UnlessOne },
-			// A view set's or the main view's pipeline choice, over its own, for measurement.
-			{ ViewOcclusion, "CS_DCLF_VIEW_OCCLUSION", N },
 			{ FoliageVisbuf, "CS_DCLF_FOLIAGE_VISBUF", Reduced::Zero },
 			// Parity checks: a live path against a from-scratch reference, logging each mismatch.
 			{ Parity, "CS_DCLF_PARITY", N },
@@ -67,7 +64,6 @@ namespace SceneRenderer
 			{ ShaderDebug, "CS_DCLF_SHADER_DEBUG", N },
 			{ ShaderSourceDir, "CS_DCLF_SHADER_SOURCE_DIR", N },
 			{ StageDump, "CS_DCLF_STAGE_DUMP", N },
-			{ TableStart, "CS_DCLF_TABLE_START", N },
 			{ ReleaseGuard, "CS_DCLF_RELEASE_GUARD", N },
 			{ LifetimeCheck, "CS_DCLF_LIFETIME_CHECK", N },
 			{ CoverageStrict, "CS_DCLF_COVERAGE_STRICT", N },

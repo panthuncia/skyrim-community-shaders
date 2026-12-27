@@ -60,10 +60,6 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(
 	frameGenMethod,
 	frameGenMultiplier,
 	dlssgDynamic,
-	fgShowOnlyGenerated,
-	fgDebugView,
-	fgDebugTearLines,
-	fgDebugPacingLines,
 	hardwareDefaultsApplied,
 	vsync,
 	frameRateLimitDivisor);

@@ -2,7 +2,6 @@
 
 #include <array>
 #include <atomic>
-#include <functional>
 #include <map>
 #include <string>
 #include <string_view>
@@ -10,9 +9,7 @@
 #include <vector>
 
 /**
- * @brief GPU and CPU profiler: named ranges per frame with rolling statistics (average, p95, p99).
- *
- * GPU times are the render graph's pass times (AddExternalSample). The ranges (BeginPass) have CPU times only.
+ * @brief GPU profiler: the render graph's pass times (AddExternalSample) per frame, with rolling statistics (average, p95, p99).
  */
 class Profiler
 {
@@ -21,8 +18,6 @@ public:
 	// Must exceed the longest legitimate gap between samples of a still-running pass;
 	// the DynamicCubemaps state machine spreads its passes over 6 frames.
 	static constexpr uint64_t kTimerRetireFrames = 60;
-
-	using PerfEventCallback = std::function<void(std::string_view)>;
 
 	/** @brief Circular buffer tracking per-timer timing samples with statistics. */
 	struct RollingHistory
@@ -58,7 +53,7 @@ public:
 		mutable bool sortedDirty = true;
 	};
 
-	/** @brief Snapshot of GPU/CPU timing data for a single named pass. */
+	/** @brief Snapshot of GPU timing data for a single named pass. */
 	struct TimerResult
 	{
 		std::string name;
@@ -67,10 +62,6 @@ public:
 		float avgMs = 0.0f;
 		float p95Ms = 0.0f;
 		float p99Ms = 0.0f;
-		float cpuTimeMs = 0.0f;
-		float cpuAvgMs = 0.0f;
-		float cpuP95Ms = 0.0f;
-		float cpuP99Ms = 0.0f;
 		bool valid = false;
 
 		const float* historyBuffer = nullptr;
@@ -99,51 +90,26 @@ public:
 		uint32_t count = 0;
 	};
 
-	/** @brief Resets all state; ranges and samples are taken from here on. */
+	/** @brief Resets all state; samples are taken from here on. */
 	void Initialize();
 
-	/** @brief Drops every timer and stops taking ranges and samples. */
+	/** @brief Drops every timer and stops taking samples. */
 	void Release();
 
 	/**
-	 * @brief Registers optional callbacks invoked at pass begin/end (e.g. for RenderDoc markers).
-	 * @param beginCb Called with the pass name when a pass begins.
-	 * @param endCb Called when a pass ends.
-	 */
-	void SetPerfEventCallbacks(PerfEventCallback beginCb, PerfEventCallback endCb)
-	{
-		beginPerfEvent = std::move(beginCb);
-		endPerfEvent = std::move(endCb);
-	}
-
-	/**
-	 * @brief Begins a new profiling frame and collects what finished since the last one. EndFrame calls it for the next frame
-	 * while timing is active, so frames are contiguous and collection runs every frame, ranges or not.
-	 */
-	void BeginFrame();
-
-	/**
-	 * @brief Begins a named CPU timing pass within the current frame.
-	 * @param name Pass identifier (e.g. "Feature::PassName"). Implicitly calls BeginFrame if needed.
-	 */
-	void BeginPass(std::string_view name);
-
-	/** @brief Ends the current timing pass and records its CPU time. */
-	void EndPass();
-
-	/**
 	 * @brief Records a zero sample for a pass skipped on purpose this frame, so its row reads 0 instead of its last cost.
-	 * @param name Pass identifier, as given to BeginPass or AddExternalSample. Ignored if that pass began this frame, has an
-	 * external sample waiting for the next collection, or has no row yet.
-	 * @note Needs an active profiler. A mark made while no profiling frame is open (before timing starts) waits for the next frame, and is dropped if none begins before EndFrame. Zero samples do not keep a row alive, so a pass skipped for kTimerRetireFrames retires.
+	 * @param name Pass identifier, as given to AddExternalSample. Ignored if that pass has an external sample waiting for the next
+	 * collection, or has no row yet.
+	 * @note Needs an active profiler: a mark made while no profiling frame is open is dropped. Zero samples do not keep a row alive, so a
+	 * pass that stays skipped still retires.
 	 */
 	void MarkPassSkipped(std::string_view name);
 
-	/** @brief Ends the current profiling frame, and begins the next frame while timing is active. */
+	/** @brief Ends the current profiling frame, and begins the next one while timing is active, so frames are contiguous. */
 	void EndFrame();
 
 	/**
-	 * @brief Keeps GPU/CPU pass timing running for the next few frames; call it each frame a consumer reads the results.
+	 * @brief Keeps pass timing running for the next few frames; call it each frame a consumer reads the results.
 	 * @param frameCount Frames to stay active for. Timing stops once no consumer has asked within that window.
 	 * A shorter request never cuts a longer one short, so the overlay cannot end a DevBench window.
 	 */
@@ -184,7 +150,7 @@ public:
 	const std::vector<TimerResult>& GetResults() const { return results; }
 
 	/**
-	 * @brief Computes the rolling CPU and GPU statistics of every tracked pass.
+	 * @brief Computes the rolling statistics of every tracked pass.
 	 * Re-sorts every history that gained samples since the last call, so callers should throttle it.
 	 * Not synchronized: call it only on the thread that calls EndFrame, like GetResults.
 	 * @param timerPrefix Includes only passes starting with this prefix, or all passes when empty.
@@ -201,34 +167,6 @@ public:
 	/** @brief Gets the sum of every pass's current GPU time (the values GetResults gives), in milliseconds. */
 	float GetTotalTimeMs() const { return totalTimeMs; }
 
-	/** @brief Gets the sum of every pass's current CPU time, in milliseconds. */
-	float GetCpuTotalTimeMs() const { return cpuTotalTimeMs; }
-
-	/** @brief Resets all timer history and results. */
-	void ClearTimers()
-	{
-		results.clear();
-		knownTimers.clear();
-		knownTimerIndex.clear();
-		collectedFrames = 0;
-		lastLoggedFrame = 0;
-		totalTimeMs = 0.0f;
-		cpuTotalTimeMs = 0.0f;
-	}
-
-	/**
-	 * @brief Removes all timers whose names start with the given feature prefix.
-	 * @param featureName Feature name; timers matching "featureName::*" are removed.
-	 */
-	void ClearTimersForFeature(const std::string& featureName)
-	{
-		std::string prefix = featureName + "::";
-		std::erase_if(knownTimers, [&prefix](const KnownTimer& kt) {
-			return kt.name.starts_with(prefix);
-		});
-		RebuildTimerIndex();
-	}
-
 private:
 	/** @brief Pass names marked skipped for one frame. The string slots are reused, so marking allocates only on first use. */
 	struct SkipMarks
@@ -240,30 +178,20 @@ private:
 	};
 
 	bool graphGpuTimes = true;
-	// The open range, and the CPU times of the frame being recorded.
-	std::string cpuRangeName;
-	LARGE_INTEGER cpuRangeBegin{};
-	std::unordered_map<std::string, float> cpuFrame;
-	// Each closed frame's CPU times, one sample each at the next collection.
-	std::vector<std::unordered_map<std::string, float>> closedCpuFrames;
-	// The skip marks of the frame being recorded, and those of each closed frame, beside closedCpuFrames.
-	SkipMarks cpuSkipped;
-	std::vector<SkipMarks> closedCpuSkipped;
-
 	bool initialized = false;
 	bool frameActive = false;
-	bool passOpen = false;
+	// A frame ended and its skip marks wait for the next collection.
+	bool frameClosed = false;
+	// The skip marks of the open frame, or of the closed one.
+	SkipMarks skipped;
 	static double QpcTicksToMs();
 
 	uint64_t lastLoggedFrame = 0;
-	double cpuTicksToMs = QpcTicksToMs();
+	double ticksToMs = QpcTicksToMs();
 	std::atomic<uint64_t> frameCounter{ 0 };
 	std::atomic<uint64_t> activeUntilFrame{ 0 };
 	RollingHistory frameHistory;
 	int64_t lastFrameTicks = 0;
-
-	PerfEventCallback beginPerfEvent;
-	PerfEventCallback endPerfEvent;
 
 	std::vector<TimerResult> results;
 
@@ -271,7 +199,6 @@ private:
 	{
 		std::string name;
 		RollingHistory gpu;
-		RollingHistory cpu;
 		uint64_t lastSampleFrame = 0;  // frameCounter at its last sample
 	};
 	// External samples by the render frame they were submitted in, until that frame settles (AddExternalSample).
@@ -280,25 +207,25 @@ private:
 	std::map<uint64_t, std::unordered_map<std::string, float>> pendingExternal;
 	std::vector<KnownTimer> knownTimers;
 	std::unordered_map<std::string, size_t> knownTimerIndex;
-	/** @brief Skip marks made before the frame's first BeginPass; they join that frame. */
-	SkipMarks pendingSkipped;
 	uint64_t collectedFrames = 0;
 	float totalTimeMs = 0.0f;
-	float cpuTotalTimeMs = 0.0f;
 
-	/** @brief The CPU times of the frames ended since the last call; false when none ended. */
-	bool CollectCpuFrame(std::unordered_map<std::string, std::pair<float, float>>& activeTimers);
-	/** @brief Collects every ended frame's times, oldest first, then rebuilds the results. */
+	/** @brief Collects what finished since the last frame, and opens the next one while timing is active. */
+	void BeginFrame();
+	/** @brief Takes the ended frame's skip marks and the settled samples, then rebuilds the results. */
 	void CollectResults();
-	/** @brief Pushes one history sample per name for each settled render frame of external samples; false when none settled. */
-	bool CollectExternalFrames(std::unordered_map<std::string, std::pair<float, float>>& activeTimers);
+	/**
+	 * @brief Pushes one history sample per name for each settled render frame of external samples, and leaves the newest one's times in
+	 * activeTimers. False when none settled.
+	 */
+	bool CollectExternalFrames(std::unordered_map<std::string, float>& activeTimers);
 	/** @brief Whether an external sample of this name waits for its frame to settle. */
 	bool ExternalPending(const std::string& a_name) const;
 	/** @brief The timer of this name, made on first use. */
 	KnownTimer& Known(const std::string& a_name);
 
-	/** @brief Pushes a zero sample for each marked pass that has a row, did not run this frame (a_ran) and has no external sample waiting. */
-	void PushSkipSamples(const SkipMarks& a_marks, const std::function<bool(const std::string&)>& a_ran);
+	/** @brief Pushes a zero sample for each marked pass that has a row and no external sample waiting, and clears the marks. */
+	void PushSkipSamples();
 
 	/** @brief Drops timers that have not been sampled for kTimerRetireFrames, so disabled passes stop reporting stale values. */
 	void RetireStaleTimers();

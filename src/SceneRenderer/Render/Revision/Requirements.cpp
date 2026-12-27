@@ -353,8 +353,7 @@ namespace SceneRenderer
 			producer.latches.views[v] = layout;
 			logger::info("[DCLF] {} latch: {} pipeline slots, {} buckets", traits.name, layout.slots, layout.buckets);
 		}
-		// A two-pass set's second pass counts into a second block per face.
-		buffers.Require(a_build, a_view.bucketCounts, layout.phases * traits.faces * layout.buckets);
+		buffers.Require(a_build, a_view.bucketCounts, traits.faces * layout.buckets);
 		buffers.Require(a_build, a_view.sequences, a_draws);
 	}
 

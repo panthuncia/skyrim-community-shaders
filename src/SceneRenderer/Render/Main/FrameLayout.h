@@ -1,6 +1,6 @@
 #pragma once
 
-// A main segment's shape (PassFrame), the frame buffers, the sorts and the DGC preprocess state lists.
+// A main segment's shape (PassFrame), the frame buffers and the sorts.
 // The commits and the shape producer make them, and the render thread records against them. Self-contained so features can include it.
 
 // volk must come before every Vulkan header.
@@ -249,60 +249,6 @@ namespace SceneRenderer::Draws
 	};
 
 	struct PassStats;
-
-	/**
-	 * @brief Graphics lists, never submitted, that one site's explicit DGC preprocesses run against, one per run lease index.
-	 * The preprocess must see exactly the state the execution will have, so each pass is set up on this list first.
-	 */
-	class PreprocessStates
-	{
-	public:
-		static std::shared_ptr<PreprocessStates> Create(rhi::Device a_device, const char* a_site)
-		{
-			auto states = std::make_shared<PreprocessStates>();
-			states->device = a_device;
-			states->site = a_site ? a_site : "a site";
-			// One allocator for the site's lists, since a command pool costs the driver about 2 MB. A site records on one thread at a time.
-			if (rhi::Failed(a_device.CreateCommandAllocator(rhi::QueueKind::Graphics, states->allocator)) || !states->allocator) {
-				logger::error("[DCLF] DGC preprocess: no state allocator for {}; its draws cannot execute", states->site);
-				return nullptr;
-			}
-			// D3D12 cannot hold several open lists on one allocator, so each list keeps its own there.
-			states->shared = states->allocator->SupportsSharedLists();
-			return states;
-		}
-
-		// The run's list, reset and recording. Throws when it cannot be made, which fails the epoch.
-		rhi::CommandList& Begin(const org::RunRef& a_run)
-		{
-			DCLF_ZONE("CS.DCLF.Record.RecyclePreprocessState");
-			if (slots.size() <= a_run.lease)
-				slots.resize(static_cast<std::size_t>(a_run.lease) + 1);
-			auto& slot = slots[a_run.lease];
-			if (!slot.list) {
-				if (!shared && (rhi::Failed(device.CreateCommandAllocator(rhi::QueueKind::Graphics, slot.allocator)) || !slot.allocator))
-					throw std::runtime_error(fmt::format("DGC preprocess: no state allocator for {}", site));
-				auto& owner = shared ? allocator : slot.allocator;
-				if (rhi::Failed(device.CreateCommandList(rhi::QueueKind::Graphics, owner.Get(), slot.list)) || !slot.list)
-					throw std::runtime_error(fmt::format("DGC preprocess: no state list for {}", site));
-			}
-			slot.list->Recycle(slot.allocator ? slot.allocator.Get() : allocator.Get());
-			return slot.list.Get();
-		}
-
-	private:
-		struct Slot
-		{
-			rhi::CommandAllocatorPtr allocator;  // D3D12 only
-			rhi::CommandListPtr list;
-		};
-		rhi::Device device;
-		std::string site;
-		bool shared = true;
-		// Declared before the lists so it outlives them.
-		rhi::CommandAllocatorPtr allocator;
-		std::vector<Slot> slots;  // by lease index
-	};
 
 	struct IndexPool;
 }

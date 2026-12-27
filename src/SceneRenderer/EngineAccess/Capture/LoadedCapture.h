@@ -5,7 +5,6 @@
 #include "SceneRenderer/EngineAccess/Capture/SceneCapture.h"
 #include "SceneRenderer/EngineAccess/Capture/WriteStamps.h"
 
-#include <atomic>
 #include <cstdint>
 #include <variant>
 
@@ -23,12 +22,10 @@ namespace SceneRenderer::LoadedCapture
 	namespace Detail
 	{
 		inline WriteStamps<> stamps;
-		inline std::atomic<bool> on{ false };
 	}
 
 	/**
-	 * @brief Any thread, in a write hook: a_key was written. After the engine's store and before the write takes its sequence number. Also
-	 * while the captures are off: one that starts after they are turned on must not miss a write that began before.
+	 * @brief Any thread, in a write hook: a_key was written. After the engine's store and before the write takes its sequence number.
 	 */
 	inline void NoteWrite(const void* a_key) noexcept
 	{
@@ -50,9 +47,6 @@ namespace SceneRenderer::LoadedCapture
 
 	/** @brief Subscribes to the loaded event. Fatal with a SceneWriterFramework that has none. */
 	void Install();
-	inline bool On() { return Detail::on.load(std::memory_order_relaxed); }
-	/** @brief Any thread. While off, loads are not captured and attaches take no entry. Waiting entries leave by age. */
-	void Enable(bool a_on);
 
 	/**
 	 * @brief In the attach hook, inside its SequenceHold and after a_out.sequence was taken. The subtree's records, references and material

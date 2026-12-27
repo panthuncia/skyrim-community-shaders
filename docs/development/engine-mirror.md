@@ -57,8 +57,8 @@ the scene path: a miss is a write hook coverage gap.
 ## Writes between a load and its attach
 
 A loader thread finishes a reference's 3D some time before the main thread attaches it. DCLF captures the subtree there, on SWF's 3D
-loaded event, and the attach uses that capture (`SceneRenderer/EngineAccess/Capture/LoadedCapture.h`). `CS_DCLF_LOADED_CAPTURE=0`
-makes every attach capture its subtree itself.
+loaded event, and the attach uses that capture (`SceneRenderer/EngineAccess/Capture/LoadedCapture.h`). An attach that
+finds no capture, or one that no longer holds, captures its subtree itself.
 
 - **Every write hook marks the object it names** (`LoadedCapture::NoteWrite`) after the engine's store and before it takes its sequence
   number. A mark adds one to a counter chosen by the address. Objects can share a counter, which only refuses a good capture.
@@ -72,12 +72,6 @@ makes every attach capture its subtree itself.
 - What isn't attached within 30 seconds is let go on the engine lane. So is everything when a save is loaded.
 
 The exit report's `[DCLF] loaded capture:` lines have the loaders' time and the totals.
-
-## Comparing with the engine
-
-`CS_MIRROR_OBSERVE_LIVE=1` runs the shot audits (`AuditFrameRows`, `AuditFramePalettes`), which
-compare every drawn row and palette with the engine on the render thread. Those reads are exactly what this rule forbids: they
-race the writers and can crash on a freed object. Use it only to find writers that have no hook.
 
 ## The ratchet
 

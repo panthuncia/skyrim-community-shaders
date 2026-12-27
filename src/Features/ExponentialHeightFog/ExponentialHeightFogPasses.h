@@ -31,16 +31,6 @@ public:
 	static constexpr std::string_view kFarIntegratedId = "ExponentialHeightFog::FarIntegratedLightScattering";
 
 	/**
-	* @brief CS_ORG_FOG_DEBUG, a diagnostic of the fog's graph path. 0 when off. Any thread.
-	* 1: the volumes ignore the scene depth (no conservative-depth culling).
-	* 2: DCLF's draws get no volume at t19 and t22; the graph readers still read them by published id.
-	* 7: the far volume is cleared to no fog every run, so every reader sees only the near volume.
-	* 8: no history: the volumes take no temporal history.
-	* 9: the histories are cleared every run, and the scattering's history guard is off.
-	*/
-	static std::uint32_t Debug();
-
-	/**
 	* @brief At SetupResources, once a session. Declares the volumes and the client on their settings (Frame/Declare.h). The client
 	* registers when a revision starts with the fog on, with the inputs the last Prepass saw (before the first, the engine's depth
 	* alone). A failure is fatal.

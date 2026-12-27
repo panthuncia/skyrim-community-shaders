@@ -20,10 +20,8 @@ namespace SceneRenderer
 		Shrink,
 		Cull,
 		CpuPipeline,
-		CpuRecord,
 		CpuBatch,
 		PlainSnowSparkle,
-		ViewOcclusion,
 		FoliageVisbuf,
 
 		// Parity checks: a live path against a from-scratch reference, logging each mismatch.
@@ -37,7 +35,6 @@ namespace SceneRenderer
 		ShaderDebug,
 		ShaderSourceDir,
 		StageDump,
-		TableStart,
 		ReleaseGuard,
 		LifetimeCheck,
 		CoverageStrict,

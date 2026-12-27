@@ -88,8 +88,6 @@ struct DrawcallLimitFix : Feature
 	static bool PresentsHeld();
 	/** @brief What the load hold waits for, for a screenshot's caption. */
 	static std::string DescribeLoadHold();
-	/** @brief The frame rows' audit, for a screenshot's caption. */
-	static std::string AuditFrameRows();
 	/** @brief TESWaterReflections::Update of a reflection CS owns, which no hooked call runs. */
 	static void UpdateWaterReflection(RE::TESWaterReflections* a_reflection);
 	/** @brief The Lighting technique the engine's GetRenderPasses selects from a property's flags. */
@@ -217,11 +215,10 @@ struct DrawcallLimitFix : Feature
 	 * there is one, and in the pass's commit whether this frame has built it.
 	 */
 	static SceneRenderer::Api::RaySceneAccess GetRayScene();
-	/** @brief The local maps other plugins asked the engine for, and the time the drawn ones took on each thread, summed. */
+	/** @brief The local maps other plugins asked the engine for, and how many were drawn. */
 	struct PluginLocalMaps
 	{
 		std::uint64_t asked = 0, drawn = 0;
-		std::uint64_t gameUs = 0, renderUs = 0;
 	};
 	/** @brief Any thread. */
 	static PluginLocalMaps GetPluginLocalMaps();

@@ -88,14 +88,9 @@ namespace SceneRenderer::Api
 	 * @brief How a view set's faces are culled and drawn. Core derives the set's stages from it (ViewPipelineStages).
 	 *
 	 * - cull: None draws every member untested (first person, whose skinned bounds do not follow its camera). Frustum tests each
-	 *   face's frustum and cull shape. TwoPass also tests each face's depth pyramid: last frame's with the camera that built it,
-	 *   then rebuilds it from this frame's first draws and retests what the first test rejected, drawing the rescued in a second
-	 *   range. It needs a per-face depth layer, and turns into Frustum where there are no pyramids (no gpu-occlusion feature, or
-	 *   the cull mode below 2) and in CPU-pipeline frames.
-	 * - depth: Own draws the depth pipelines into the set's per-face depth (a depth-only set). Main draws them into the main depth
-	 *   (first person). None draws no depth stage: colour writes depth.
-	 * - colour: None draws no colour (a depth-only set). Direct draws the colour pipelines with depth writes, over the set's depth
-	 *   stage if it has one.
+	 *   face's frustum and cull shape.
+	 * - depth: Main draws the depth pipelines into the main depth before the colour (first person). None draws no depth stage:
+	 *   colour writes depth.
 	 */
 	struct ViewPipeline
 	{
@@ -103,29 +98,20 @@ namespace SceneRenderer::Api
 		{
 			None,
 			Frustum,
-			TwoPass,
 		};
 		enum class Depth : std::uint8_t
 		{
 			None,
-			Own,
 			Main,
-		};
-		enum class Colour : std::uint8_t
-		{
-			None,
-			Direct,
 		};
 		Cull cull = Cull::Frustum;
 		Depth depth = Depth::None;
-		Colour colour = Colour::Direct;
 	};
 
 	/**
-	 * @brief The pass keys a_pipeline's stages take, in order: view.build-draws; view.depth with a depth stage, else view.faces with
-	 * colour; under TwoPass view.hzb, view.retest and then view.depth-phase2 with a depth stage, else view.faces-phase2; then
-	 * view.colour for colour after a depth stage. A set's epochs must name each once, in this order (in frame order across them);
-	 * they may name other view keys, which make nothing for the set.
+	 * @brief The pass keys a_pipeline's stages take, in order: view.build-draws, then view.depth and view.colour with a depth stage,
+	 * else view.faces. A set's epochs must name each once, in this order (in frame order across them); they may name other view keys,
+	 * which make nothing for the set.
 	 */
 	std::span<const std::string_view> ViewPipelineStages(const ViewPipeline& a_pipeline);
 
@@ -174,11 +160,6 @@ namespace SceneRenderer::Api
 		// and draws its own layer. Later passes read it as the graph resource "<prefix>.<target>". A feature whose own passes read it
 		// may make the array itself instead (IndirectDraws::SetViewOwnedTarget).
 		Owned,
-		// Depth only (depth Own, colour None): a depth array Core makes in the main depth's format and the shape's size, with no
-		// colour. Each face clears and draws its own layer with the main depth pipelines, which leave out the pixel stage of opaque
-		// slots and keep it for alpha-tested ones. Later passes read it as the graph resource "<prefix>.<target>". Only a query set
-		// without trees can have one, and its pipeline rule is not used.
-		OwnedDepth,
 	};
 
 	/**

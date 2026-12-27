@@ -50,7 +50,6 @@ namespace SceneRenderer::Extensions
 	{
 		std::string name;
 		decltype(Api::PayloadProduct::build) build = nullptr;
-		decltype(Api::PayloadProduct::carried) carried = nullptr;
 		decltype(Api::PayloadProduct::install) install = nullptr;
 	};
 	/** @brief Total words all scene resources may post with the revision inputs. Grow it before registering more. */

@@ -75,11 +75,11 @@ namespace DCLF::Features::TreeLod
 		{
 			auto tables = std::make_shared<TreeLodTables>();
 			tables->cull = kCullProgram.Get();
-			const std::uint32_t shapes = a_setup.smallStart ? 4u : kInitialShapes;
+			const std::uint32_t shapes = kInitialShapes;
 			tables->shapes = Draws::MakeVersioned(Draws::CreateWords(ShapeWords(shapes), false, "cs.dclf.tree-lod-shapes"), { .extent = { 0, sizeof(ShapeRow), 4 } });
 			tables->instances = Draws::MakeVersioned(Draws::CreateWords(InstanceWords(shapes), false, "cs.dclf.tree-lod-instances"),
 				{ .extent = { 0, kMaxGroupInstances * sizeof(Instance), 4 } });
-			tables->meshes = Draws::MakeVersioned(Draws::CreateWords(MeshWords(a_setup.smallStart ? 4u : kInitialMeshes), false, "cs.dclf.tree-lod-meshes"),
+			tables->meshes = Draws::MakeVersioned(Draws::CreateWords(MeshWords(kInitialMeshes), false, "cs.dclf.tree-lod-meshes"),
 				{ .extent = { 0, sizeof(MeshRow), 4 } });
 			tables->draw = Draws::CreateWords(sizeof(DrawRow) / 4, false, "cs.dclf.tree-lod-draw");
 			tables->visible = Draws::MakeVersioned(Draws::CreateWords(VisibleWords(shapes), true, "cs.dclf.tree-lod-visible"),

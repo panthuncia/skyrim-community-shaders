@@ -17,12 +17,12 @@ namespace RenderGraph::Engine::ImageSpace
 	/**
 	* @brief Arms NativeSteps for one step while it lives, with the effect and shader it stands for: StageStep and the step lookups
 	* read the step's rows, shader and geometry from it. The caller sets the rows, sprite, masks or flow source the step
-	* reads. Leaving disarms it and clears the per-step switches (compute rows, flow source, masks).
+	* reads. Leaving disarms it and clears the flow source and the masks.
 	*/
 	class ArmedStep
 	{
 	public:
-		ArmedStep(std::size_t a_effect, const RE::BSImagespaceShader* a_shader, bool a_computeRows = false);
+		ArmedStep(std::size_t a_effect, const RE::BSImagespaceShader* a_shader);
 		~ArmedStep();
 		ArmedStep(const ArmedStep&) = delete;
 		ArmedStep& operator=(const ArmedStep&) = delete;
@@ -57,7 +57,7 @@ namespace RenderGraph::Engine::ImageSpace
 
 		/**
 		* @brief A step's constants into a_pending (and the vertex count of a render-size quad), holding their ring chunks in a_blocks:
-		* the step's rows and CS's FrameBuffer, or the CS b0 buffer a compute effect filled. a_spec is the step's spec in the build the
+		* the step's rows, and for a draw CS's FrameBuffer. a_spec is the step's spec in the build the
 		* frame runs, or null for a copy. Missing constants are fatal.
 		*/
 		void StepConstants(Pending& a_pending, std::vector<std::shared_ptr<const void>>& a_blocks, const Spec* a_spec, std::size_t a_effect, bool a_compute);

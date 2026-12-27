@@ -65,7 +65,7 @@ namespace HangWatchdog
 		std::uint64_t Progress()
 		{
 			auto* cache = globals::shaderCache;
-			return progressEvents.load(std::memory_order_relaxed) + (cache ? cache->GetCompletedTasks() + cache->GetFailedTasks() : 0);
+			return progressEvents.load(std::memory_order_relaxed) + (cache ? cache->GetCompletedTasks() : 0);
 		}
 
 #if !defined(CS_RELEASE_PROFILE)

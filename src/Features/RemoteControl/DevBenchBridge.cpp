@@ -400,8 +400,6 @@ namespace
 						{ "gpuAvgMs", r.avgMs },
 						{ "gpuP95Ms", r.p95Ms },
 						{ "gpuP99Ms", r.p99Ms },
-						{ "cpuMs", r.cpuTimeMs },
-						{ "cpuAvgMs", r.cpuAvgMs },
 					};
 					json hist = json::array();
 					for (uint32_t i = 0; i < r.historyCount; ++i)
@@ -420,7 +418,6 @@ namespace
 								   { "frameGeneration", globals::features::upscaling.IsFrameGenerationActive() },
 							   } },
 					{ "totalGpuMs", profiler->GetTotalTimeMs() },
-					{ "totalCpuMs", profiler->GetCpuTotalTimeMs() },
 					{ "frame_count", EnqueuedFrame() },
 					{ "passes", passes },
 				};
@@ -428,8 +425,7 @@ namespace
 		}
 		if (kind == "shadercache") {
 			// Built from thread-safe ShaderCache accessors. Poll completedTasks against a
-			// pre-deploy snapshot to know a hot-reloaded shader finished; a rising
-			// failedTasks / currentFailedCount surfaces an otherwise-invisible failed compile.
+			// pre-deploy snapshot to know a hot-reloaded shader finished.
 			auto* cache = globals::shaderCache;
 			if (!cache)
 				return json{ { "error", "shader cache unavailable" } };
@@ -437,8 +433,6 @@ namespace
 				{ "compiling", cache->IsCompiling() },
 				{ "completedTasks", cache->GetCompletedTasks() },
 				{ "totalTasks", cache->GetTotalTasks() },
-				{ "failedTasks", cache->GetFailedTasks() },
-				{ "currentFailedCount", cache->GetCurrentFailedCount() },
 				{ "frame_count", EnqueuedFrame() },
 			};
 		}
@@ -1117,7 +1111,7 @@ namespace DevBenchBridge
 		dvb->RegisterTool("communityshaders.feature", featureDesc, &FeatureToolHandler, nullptr);
 
 		static constexpr const char* inspectDesc =
-			R"({"description":"Read non-feature Community Shaders engine state. Kind-dispatched; response is a JSON object. kind=state -> {plugin,frame_count}. kind=shadercache -> {compiling,completedTasks,totalTasks,failedTasks,currentFailedCount,frame_count}. kind=profiler -> {frame:{ms,avgMs,p95Ms,p99Ms,samples,frameGeneration} (engine-frame wall clock; presents run ~2x when frameGeneration),totalGpuMs,totalCpuMs,frame_count,passes:[{name,gpuMs,gpuAvgMs,gpuP95Ms,gpuP99Ms,cpuMs,cpuAvgMs,gpuHistory:[...]}]}; optional filter param to match pass names.","readOnly":true,"inputSchema":{"type":"object","properties":{"kind":{"type":"string","enum":["state","shadercache","profiler"]},"filter":{"type":"string"}},"required":["kind"]}})";
+			R"({"description":"Read non-feature Community Shaders engine state. Kind-dispatched; response is a JSON object. kind=state -> {plugin,frame_count}. kind=shadercache -> {compiling,completedTasks,totalTasks,frame_count}. kind=profiler -> {frame:{ms,avgMs,p95Ms,p99Ms,samples,frameGeneration} (engine-frame wall clock; presents run ~2x when frameGeneration),totalGpuMs,frame_count,passes:[{name,gpuMs,gpuAvgMs,gpuP95Ms,gpuP99Ms,gpuHistory:[...]}]}; optional filter param to match pass names.","readOnly":true,"inputSchema":{"type":"object","properties":{"kind":{"type":"string","enum":["state","shadercache","profiler"]},"filter":{"type":"string"}},"required":["kind"]}})";
 		dvb->RegisterTool("communityshaders.inspect", inspectDesc, &InspectToolHandler, nullptr);
 
 		static constexpr const char* shadercacheDesc =

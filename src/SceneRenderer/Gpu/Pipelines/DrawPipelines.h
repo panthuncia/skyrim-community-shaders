@@ -36,7 +36,7 @@ namespace SceneRenderer
 	// Skin's per-geometry block and PS b11 the alpha test reference.
 	inline constexpr std::uint32_t kFramePushPS = (1u << 3) | (1u << 5) | (1u << 6) | (1u << 8) | (1u << 9) | (1u << 10) | (1u << 12) | (1u << 13);
 	inline constexpr std::uint32_t kFramePushBinding = 191;
-	// The draw's push range. Per draw under device-generated commands, once per call for plain draws.
+	// The draw's push range, pushed once per call for plain indirect draws.
 	inline constexpr std::uint32_t kDrawPushBinding = 190;
 	// The frame push words: the frame record's address and its buffer view ref (Common/DCLFFrameRecord.hlsli), then the first
 	// heap slot of the pass-wide blocks' table (FrameBlockViews::TableBase), which the layout's PushIndex ranges bind, and on D3D12
@@ -111,7 +111,7 @@ namespace SceneRenderer
 	static_assert(offsetof(DrawSequence, indexCount) == kSequenceDrawOffset);
 	/**
 	 * @brief With bound rows, where a plain draw's arguments start when they name its rows: the pipeline and material rows' addresses in
-	 * place of the index buffer view, which only a device-generated draw reads, then the draw's arguments (BuildDrawsCS, StoreShadowSequence).
+	 * place of the index buffer view, which a plain draw does not read, then the draw's arguments (BuildDrawsCS, StoreShadowSequence).
 	 */
 	inline constexpr std::uint32_t kSequenceBoundRowsOffset = kSequenceDrawOffset - 16;
 	static_assert(offsetof(DrawSequence, indexBufferAddress) == kSequenceBoundRowsOffset);
@@ -277,8 +277,8 @@ namespace SceneRenderer
 	inline constexpr std::uint32_t kDepthVariant = 1;
 	inline constexpr std::uint32_t kVariantCount = 2;
 	/**
-	 * @brief A main pipeline's state class in the high bits and its index in that class's execution sets in the low bits.
-	 * Pipelines in one execution set must share fixed-function state (VUID-vkUpdateIndirectExecutionSetPipelineEXT-None-11040).
+	 * @brief A main pipeline's state class in the high bits and its position in that class in the low bits. A class's pipelines share
+	 * their fixed-function state.
 	 */
 	inline constexpr std::uint32_t kSetClassShift = 16, kSetClassIndexMask = 0xFFFFu, kNoSetClass = ~0u;
 	/**
@@ -437,12 +437,12 @@ namespace SceneRenderer
 	};
 
 	/**
-	 * @brief The graphics pipelines for DCLF's indirect draws and the execution sets the draws select them from.
+	 * @brief The graphics pipelines for DCLF's indirect draws.
 	 *
 	 * Main pipelines share one layout and are built asynchronously from a key and its SPIR-V program. Only the keys the scene uses stay
 	 * built (PostUsedKeys); the startup step's builds warm the driver's caches and are dropped unless the scene uses them. Vertex stages pull their own
 	 * attributes, so there is no vertex input. A program that needs a register or attribute the layout cannot supply fails, and its
-	 * objects are not drawn. Pipelines with the same fixed-function state share an execution set per variant.
+	 * objects are not drawn.
 	 *
 	 * The pipeline lane is the only owner. Render-thread state reaches it only as posted frame inputs, and the render thread only
 	 * posts requests and reads its frame's catalog.
@@ -452,8 +452,6 @@ namespace SceneRenderer
 	public:
 		static constexpr std::uint32_t kNotReady = ~0u;
 		static constexpr std::uint32_t kMaxPipelines = 4096;
-		// The initial capacity of a state class's sets. They double past it, up to kMaxPipelines.
-		static constexpr std::uint32_t kFirstClassSetPipelines = 32;
 
 		struct Stats
 		{
@@ -462,7 +460,6 @@ namespace SceneRenderer
 			std::uint32_t failed = 0;
 			std::uint32_t zPipelines = 0, zDepthOnly = 0;
 			std::uint32_t stateClasses = 0, largestClass = 0;
-			std::uint64_t classParityChecks = 0, classParityMismatches = 0;
 			std::uint32_t shadowRequested = 0;
 			std::uint32_t shadowReady = 0;
 			std::uint32_t shadowFailed = 0;
@@ -500,12 +497,8 @@ namespace SceneRenderer
 		static DrawPipelines& Get();
 
 		bool Enabled() const;
-		/** @brief Whether the device has device-generated commands with pipeline sets. Without them colour uses plain indirect draws only. */
-		bool DeviceGenerated() const;
 		/** @brief Whether the device can draw the GPU path at all, which needs counted indirect draws. Otherwise every cell is CPU-driven. */
 		bool GpuDriven() const;
-		/** @brief Whether the main set's pipelines are built indirect-bindable. */
-		bool IndirectBindable() const;
 
 		/**
 		 * @brief Render thread, once at setup. The main pass's target formats, from the engine target set's declarations. They never

@@ -233,8 +233,6 @@ namespace SceneRenderer
 			auto& track = tracks[t];
 			const std::uint32_t slot = track.first;
 			const auto at = a_blending.At(track);
-			if (a_blending.newest)
-				std::memcpy(a_blending.newest->worlds[slot].data(), track.Newest().Row(), 12 * sizeof(float));
 			const bool firstPerson = track.clock & kFirstPersonRow, turns = a_blending.Turns(track.clock);
 			if (at.pair && !firstPerson && !turns) {
 				(void)track.NoteDrawn(false);
@@ -331,11 +329,6 @@ namespace SceneRenderer
 			}
 			if (changed)
 				drawn.palettes.MarkRange(place.current, 2ull * track.numbers);
-			if (a_blending.newest) {
-				auto& rowsMade = a_blending.newest->blocks[track.first];
-				rowsMade.resize(track.numbers);
-				std::memcpy(rowsMade.data(), track.Newest().Palette(), std::size_t(track.numbers) * sizeof(PaletteRow));
-			}
 			if (track.NoteDrawn(!at.pair && !turns) && !firstPerson)
 				blockBlends.Remove(track);
 			else
@@ -403,20 +396,17 @@ namespace SceneRenderer
 				probed.blendPaletteRows += track.numbers;
 		}
 		const bool bodyTurns = a_job.bodyTurn.valid && a_job.bodyTurn.yaw != 0.0f;
-		const auto made = newestWanted.load(std::memory_order_relaxed) ? std::make_shared<Newest>() : nullptr;
 		const Blending blending{ .job = a_job,
 			.kernels = Blend::Active(),
 			// First-person members are placed at the render's first-person anchor, which its first-person view draws from.
 			.place = a_job.havePlace ? a_job.place : appliedCamera,
 			.reset = reset,
 			.bodyTurns = bodyTurns,
-			.bodyTurn = Blend::HeadingOf(bodyTurns ? a_job.bodyTurn.yaw : 0.0f, a_job.bodyTurn.pivot.x, a_job.bodyTurn.pivot.y),
-			.newest = made.get() };
+			.bodyTurn = Blend::HeadingOf(bodyTurns ? a_job.bodyTurn.yaw : 0.0f, a_job.bodyTurn.pivot.x, a_job.bodyTurn.pivot.y) };
 		BlendRows(blending);
 		EndStep(StallProbe::ValuesStep::BlendRows);
 		BlendBlocks(blending);
 		BlendTurns(blending);
-		newest = made;
 		blendUs += static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - start).count());
 	}
 
