@@ -69,13 +69,13 @@ namespace CameraLatency::UpdateChain
 			static void thunk(RE::PlayerCharacter* a_player, float a_delta)
 			{
 				auto& state = Get();
-				const auto& settings = globals::features::cameraLatencyFix.settings;
+				const auto& feature = globals::features::cameraLatencyFix;
 				// The job's frame delta (SE 523661, AE 410200), as the job passes it.
 				static REL::Relocation<float*> pollDelta{ REL::RelocationID(523661, 410200) };
 				// The simulation lane's main-only pass runs no Poll controls job: the input is polled here, whatever the settings, and the
 				// job's skip is left alone. Otherwise one early poll an update, and only in an update whose frame jobs run (they would poll
 				// again otherwise). CS's look application needs it: the job's poll would hand the game a look vector after Apply.
-				const bool early = settings.EarlyPoll.Adopted() || (settings.LateLook.Adopted() && InputTap::Installed());
+				const bool early = feature.earlyPoll.Adopted() || (feature.lateLook.Adopted() && InputTap::Installed());
 				if (Simulation::Lane::MainPollsInput()) {
 					if (auto* manager = RE::BSInputDeviceManager::GetSingleton()) {
 						PollInputDevices(manager, *pollDelta);

@@ -1031,7 +1031,7 @@ void Menu::DrawDisableAtBootSettings()
 	const std::string query(disableAtBootSearch.data());
 	std::vector<std::pair<std::string, std::string>> entries;  // display name, short name
 	for (auto* feature : Feature::GetFeatureList()) {
-		if (feature->IsHiddenUnreleased() || !Util::FeatureMatchesSearch(feature, query))
+		if (feature->IsAlwaysEnabled() || feature->IsHiddenUnreleased() || !Util::FeatureMatchesSearch(feature, query))
 			continue;
 		const std::string shortName(feature->GetShortName());
 		if (disableAtBootDisabledOnly && !(disabledFeatures.contains(shortName) && disabledFeatures[shortName]))

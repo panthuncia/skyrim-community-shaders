@@ -14,45 +14,55 @@
 
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(
 	CameraLatencyFix::Settings,
-	EarlyPoll,
-	LateLook,
 	UnlockThirdPersonYaw,
 	RawInput)
 
 CameraLatencyFix::CameraLatencyFix()
 {
-	settings.EarlyPoll.Bind(CS::SettingRegistry::Declare("CameraLatencyFix.EarlyPoll"));
-	settings.LateLook.Bind(CS::SettingRegistry::Declare("CameraLatencyFix.LateLook"));
+	earlyPoll.Bind(CS::SettingRegistry::Declare("CameraLatencyFix.EarlyPoll"));
+	lateLook.Bind(CS::SettingRegistry::Declare("CameraLatencyFix.LateLook"));
 	settings.UnlockThirdPersonYaw.Bind(CS::SettingRegistry::Declare("CameraLatencyFix.UnlockThirdPersonYaw"));
 	settings.RawInput.Bind(CS::SettingRegistry::Declare("CameraLatencyFix.RawInput"));
 }
 
-void CameraLatencyFix::DrawSettings()
+Feature::BootToggleLock CameraLatencyFix::GetBootToggleLock() const
 {
-	Util::Checkbox(T(TKEY("early_poll"), "Early Input Poll"), settings.EarlyPoll);
+	return { T(TKEY("always_on"), "Always on"),
+		T(TKEY("always_on_tooltip"),
+			"Without it the view turns only as often as the game updates, which looks like stutter at higher frame rates.") };
+}
+
+void CameraLatencyFix::DrawDeveloperOptions()
+{
+	Util::Checkbox(T(TKEY("early_poll"), "Early Input Poll"), earlyPoll);
 	if (auto _tt = Util::HoverTooltipWrapper()) {
 		ImGui::Text("%s", T(TKEY("early_poll_tooltip"),
 							  "Reads mouse, keyboard and gamepad at the start of each game update instead of near its end, so the update that follows "
 							  "a move already uses it. Saves one game update of look and control latency. Always on while Late Look is on."));
 	}
 
-	Util::Checkbox(T(TKEY("late_look"), "Late Look"), settings.LateLook);
+	Util::Checkbox(T(TKEY("late_look"), "Late Look"), lateLook);
 	if (auto _tt = Util::HoverTooltipWrapper()) {
 		ImGui::Text("%s", T(TKEY("late_look_tooltip"),
 							  "Community Shaders turns the camera by your mouse and gamepad itself, with the game's sensitivity "
 							  "settings, and each rendered frame turns the view by the input read since the last game update, so the view follows the "
-							  "mouse at the render rate. Camera mods that change how look input turns the camera have no effect while this is on."));
+							  "mouse at the render rate. Camera mods that change how look input turns the camera have no effect while this is on. "
+							  "Not saved: it is on again the next time the game starts."));
 	}
+}
+
+void CameraLatencyFix::DrawSettings()
+{
 	{
 		const bool tdm = CameraLatency::LateLook::TrueDirectionalMovementLoaded();
-		auto _ = Util::DisableGuard(!settings.LateLook || tdm);
+		auto _ = Util::DisableGuard(!lateLook || tdm);
 		bool unlock = settings.UnlockThirdPersonYaw || tdm;
 		if (ImGui::Checkbox(T(TKEY("unlock_third_person_yaw"), "Free Third-Person Camera"), &unlock) && !tdm)
 			settings.UnlockThirdPersonYaw = unlock;
 	}
 	if (auto _tt = Util::HoverTooltipWrapper()) {
 		ImGui::Text("%s", T(TKEY("unlock_third_person_yaw_tooltip"),
-							  "With Late Look, in third person: turning the mouse turns the camera around the character instead of turning the "
+							  "In third person: turning the mouse turns the camera around the character instead of turning the "
 							  "character, as the game does while you stand with your weapon sheathed. The character then keeps facing its way when it "
 							  "moves or draws a weapon, unless a mod turns it. Always on while True Directional Movement is installed, which turns "
 							  "the character toward where it moves."));
