@@ -6,6 +6,7 @@
 
 #include "Features/DrawcallLimitFix/Features/LocalLights/LightSelection.h"
 #include "Features/DrawcallLimitFix/Features/LocalLights/LocalLights.h"
+#include "Features/DrawcallLimitFix/Features/LocalLights/NearestLights.h"
 #include "Features/DrawcallLimitFix/Features/Shadows/Native/LightSet.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "RenderGraph/Native/RenderThread.h"
@@ -204,17 +205,25 @@ namespace DCLF
 			plain = CapturePlainLights(nullptr);
 		if (!plain)
 			return count;
-		for (const auto& light : plain->lights) {
-			if (count >= a_capacity)
-				break;
+		const auto put = [&](const PlainLights::Light& a_light) {
 			auto& out = a_out[count++];
-			if (!blends || !PlainLightTrack().Evaluate(light.key, out.position))
-				std::ranges::copy(light.position, out.position);
-			out.radius = light.radius;
-			std::ranges::copy(light.color, out.color);
+			if (!blends || !PlainLightTrack().Evaluate(a_light.key, out.position))
+				std::ranges::copy(a_light.position, out.position);
+			out.radius = a_light.radius;
+			std::ranges::copy(a_light.color, out.color);
 			out.shadowMaskIndex = ~0u;
-			out.affectsLand = light.affectsLand;
+			out.affectsLand = a_light.affectsLand;
+		};
+		const std::size_t room = a_capacity - count;
+		if (plain->lights.size() <= room) {
+			std::ranges::for_each(plain->lights, put);
+			return count;
 		}
+		// The engine has no limit for the scene, so a full table leaves out the lights farthest from the eye.
+		const auto drawnEye = ::Snapshot::FrameCamera::DrawnEye();
+		const float eye[3]{ drawnEye.x, drawnEye.y, drawnEye.z };
+		for (const auto index : NearestLights(std::span<const PlainLights::Light>(plain->lights), eye, room))
+			put(plain->lights[index]);
 		return count;
 	}
 }

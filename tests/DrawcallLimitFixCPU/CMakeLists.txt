@@ -68,6 +68,8 @@ dclf_test(DclfChangeOrderTests ChangeOrderTests.cpp)
 # The distance fade of decals.
 dclf_test(DclfLodFadeTests LodFadeTests.cpp)
 dclf_test(DclfLodEndsTests LodEndsTests.cpp)
+# The lights a full point light table keeps.
+dclf_test(DclfNearestLightsTests NearestLightsTests.cpp)
 dclf_test(CameraAnglesTests CameraAnglesTests.cpp)
 dclf_test(DueMenuTests DueMenuTests.cpp)
 dclf_test(HistoryResetTests HistoryResetTests.cpp)
