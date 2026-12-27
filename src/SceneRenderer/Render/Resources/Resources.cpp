@@ -147,11 +147,6 @@ namespace SceneRenderer::Draws
 			return address;
 		}
 
-		/** @brief A per-object buffer's first size. CS_DCLF_TABLE_START=small starts tiny to test growth. */
-		std::uint32_t InitialObjectUnits()
-		{
-			return SwitchValue(Switch::TableStart) == "small" ? 64u : kInitialObjects;
-		}
 	}
 }
 
@@ -159,17 +154,14 @@ namespace SceneRenderer::Draws
 {
 	ShadowLatchLayout InitialShadowLatchLayout()
 	{
-		const bool smallSlots = SwitchValue(Switch::TableStart) == "small";
-		return { smallSlots ? 2u : kInitialShadowViewSlots, smallSlots ? 16u : kInitialShadowKeySlots, smallSlots ? 1u : kInitialShadowRasterStates,
-			smallSlots ? 1u : kInitialSunProcesses };
+		return { kInitialShadowViewSlots, kInitialShadowKeySlots, kInitialShadowRasterStates, kInitialSunProcesses };
 	}
 
 	MainLayout InitialMainLayout()
 	{
-		const bool smallTables = SwitchValue(Switch::TableStart) == "small";
 		MainLayout layout;
-		layout.sequenceDraws = smallTables ? 64u : kInitialSequenceDraws;
-		layout.sequenceDecals = smallTables ? 16u : kInitialDecalDraws;
+		layout.sequenceDraws = kInitialSequenceDraws;
+		layout.sequenceDecals = kInitialDecalDraws;
 		return layout;
 	}
 
@@ -653,7 +645,6 @@ namespace SceneRenderer
 		auto preparePortalQueries = kPreparePortalQueries.Get();
 		auto forwardSort = kForwardSort.Get();
 		// The sequence ranges start at the first layout's sizes. RequireMain grows them to the scene's draw bound.
-		const bool smallTables = SwitchValue(Switch::TableStart) == "small";
 		const MainLayout firstLayout = InitialMainLayout();
 		a_state.sequences = MakeVersioned(CreateWords(SequenceSlots(firstLayout.sequenceDraws, firstLayout.sequenceDecals, firstLayout.decalRanges) * sizeof(DrawSequence) / 4,
 											  true, "cs.dclf.sequences"),
@@ -661,7 +652,7 @@ namespace SceneRenderer
 		a_state.count = CreateWords(kCountWords, true, "cs.dclf.draw-count");
 		a_state.classCounts = MakeVersioned(CreateWords(64, true, "cs.dclf.class-counts"), { .extent = { 0, 4, 4 }, .policy = org::services::GrowthPolicy::Doubling(64) });
 		// The depth segment's culling verdict, one word per object, so the colour segment draws exactly the same set.
-		const std::uint32_t objects = InitialObjectUnits();
+		const std::uint32_t objects = kInitialObjects;
 		a_state.visibility = MakeVersioned(CreateWords(objects, true, "cs.dclf.visibility"), { .extent = { 0, 4, 4 } });
 		a_state.frustum = MakeVersioned(CreateWords(objects, true, "cs.dclf.frustum"), { .extent = { 0, 4, 4 } });
 		// Phase 1's retest list, one word per object slot.
@@ -685,7 +676,7 @@ namespace SceneRenderer
 		const GrowableSpec bucketWords{ .extent = { 0, 4, 4 }, .policy = org::services::GrowthPolicy::Doubling(64) };
 		a_state.zBucketCounts[0] = MakeVersioned(CreateWords(64, true, "cs.dclf.z.bucket-counts"), bucketWords);
 		a_state.zBucketCounts[1] = MakeVersioned(CreateWords(64, true, "cs.dclf.z.bucket-counts2"), bucketWords);
-		a_state.pool = EnsureIndexPool(*scene, a_device, smallTables);
+		a_state.pool = EnsureIndexPool(*scene, a_device);
 		// The view covers every count word. A short view would read zeros that look clean.
 		a_state.frameConstants = FrameDeviceBuffer(kFrameConstantBytes, "cs.dclf.frame-constants");
 		a_state.frameConstantsAddress = AddressOf(a_device, *a_state.frameConstants);
@@ -836,24 +827,23 @@ namespace SceneRenderer
 		if (scene)
 			return true;
 		auto buffers = std::make_shared<SceneBuffers>();
-		const bool smallStart = SwitchValue(Switch::TableStart) == "small";
 		using org::services::GrowableContents;
-		const std::uint32_t objects = InitialObjectUnits();
+		const std::uint32_t objects = kInitialObjects;
 		// Every table grows by doubling. The object records, extras and geometry table belong to the payload.
 		buffers->drawIds = DeclareDrawIds();
 		buffers->foliage = MakeFoliageBuffers(objects);
 		// The features' scene resources. The vertex stream comes first, since the sealed set owns its address and capacity.
 		// Without a vertex stream the tables are not made.
-		buffers->sceneResources = Extensions::SetUpSceneResources(a_device, smallStart);
+		buffers->sceneResources = Extensions::SetUpSceneResources(a_device);
 		buffers->vertexStream = Extensions::SelectVertexStream(buffers->sceneResources);
 		if (Extensions::VertexStream().registered && !buffers->vertexStream)
 			return false;
 		// The visibility readback reads the root states' rows, so it is not made without them.
 		if (Extensions::CullBindingBuffer(Api::CullBindingSlot::RootRows, *buffers)) {
-			const std::uint32_t roots = smallStart ? 4u : kInitialVisibilityRoots;
+			const std::uint32_t roots = kInitialVisibilityRoots;
 			if (RenderGraphRuntime::Get().Host()) {
 				buffers->visibilityEventsProgram = kVisibilityEvents.Get();
-				const std::uint32_t events = smallStart ? 4u : kInitialVisibilityEvents;
+				const std::uint32_t events = kInitialVisibilityEvents;
 				buffers->visibilityEvents = MakeVersioned(CreateWords(VisibilityEventBytes(events) / 4, true, "cs.dclf.visibility-events"),
 					{ .extent = { kVisibilityEventHeaderWords * 4, 16, 4 } });
 				// Per root its listing's generation, the visibility bits, the fade track's word and the reset epoch last reported.
@@ -871,7 +861,7 @@ namespace SceneRenderer
 		// They grow a quarter past the rows asked: palettes reach tens of MB.
 		{
 			constexpr auto kRowGrowth = org::services::GrowthPolicy::Headroom(25, 1024);
-			const std::uint32_t paletteRows = 2 * (smallStart ? 4096u : 65536u);
+			const std::uint32_t paletteRows = 2 * 65536u;
 			const auto make = [&](std::uint32_t a_rows, std::uint32_t a_stride, const char* a_name) {
 				return MakeVersioned(StructuredBuffer(a_rows, a_stride, a_name, true), { .extent = { 0, a_stride, a_stride }, .policy = kRowGrowth });
 			};
@@ -885,7 +875,7 @@ namespace SceneRenderer
 			const auto pools = Extensions::RegisteredRowSets();
 			buffers->framePools.clear();
 			for (const auto& pool : pools)
-				buffers->framePools.push_back(make(smallStart ? 4u : 64u, pool.stride, fmt::format("cs.dclf.frame-values.{}", pool.name).c_str()));
+				buffers->framePools.push_back(make(64u, pool.stride, fmt::format("cs.dclf.frame-values.{}", pool.name).c_str()));
 			FrameValueBuffers set(fv.begin(), fv.end());
 			set.insert(set.end(), buffers->framePools.begin(), buffers->framePools.end());
 			FrameValues::Get().SetBuffers(std::move(set));
@@ -976,7 +966,6 @@ namespace SceneRenderer
 			return ShadowNotReady(2, "no device address for the face positions");
 		}
 		state->scene = std::move(scene);
-		const bool smallSlots = SwitchValue(Switch::TableStart) == "small";
 		const auto firstLayout = InitialShadowLatchLayout();
 		AddShadowViewSlots(*state, firstLayout.viewSlots, 64u, 64u);
 		// One row per view slot, matching the latch layout.
@@ -985,7 +974,7 @@ namespace SceneRenderer
 			shadowSetupFailed = true;
 			return ShadowNotReady(2, "no device address for the shadow view blocks");
 		}
-		const std::uint32_t objects = InitialObjectUnits();
+		const std::uint32_t objects = kInitialObjects;
 		state->visibility = MakeVersioned(CreateWords(objects, true, "cs.dclf.shadow.visibility"), { .extent = { 0, 4, 4 } });
 		state->casterRows = MakeVersioned(CreateWords(64u * sizeof(DrawSequence) / 4, true, "cs.dclf.shadow.caster-rows"),
 			{ .extent = { 0, sizeof(DrawSequence), 4 }, .policy = org::services::GrowthPolicy::Headroom(25, 64) });
@@ -1004,7 +993,7 @@ namespace SceneRenderer
 			shadowSetupFailed = true;
 			return ShadowNotReady(1, "the BuildDraws dispatch signature could not be created");
 		}
-		state->pool = EnsureIndexPool(*state->scene, device, smallSlots);
+		state->pool = EnsureIndexPool(*state->scene, device);
 		state->constantsAddress = AddressOf(device, *state->constants);
 		state->constantsRef = RenderGraph::DeclaredRefOf(device, *state->constants);
 		if (!state->constantsAddress || !state->constantsRef) {

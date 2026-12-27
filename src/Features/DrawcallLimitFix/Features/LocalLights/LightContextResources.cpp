@@ -112,7 +112,7 @@ namespace DCLF::Features::LocalLights
 				return nullptr;
 			scene->atlasVersions = org::VersionedBuffer::CreateLateBound(std::move(atlasStandIn));
 			scene->gateVersions = org::VersionedBuffer::CreateLateBound(std::move(gatesStandIn));
-			scene->objectGates = Draws::MakeVersioned(a_setup.StructuredBuffer(a_setup.smallStart ? 4u : 4096u, sizeof(std::uint32_t), kObjectGatesName), { .extent = { 0, 4, 4 } });
+			scene->objectGates = Draws::MakeVersioned(a_setup.StructuredBuffer(4096u, sizeof(std::uint32_t), kObjectGatesName), { .extent = { 0, 4, 4 } });
 			scene->gates.Reset();
 			return scene;
 		}

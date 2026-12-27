@@ -15,7 +15,7 @@ namespace SceneRenderer
 			const SetupPrograms::Compute kIndexPoolProgram{ "DCLF index pool", [] { return ComputeProgram::Desc{ .source = kIndexPoolShader, .constantWords = kIndexPoolConstantWords }; } };
 		}
 
-		std::shared_ptr<IndexPool> EnsureIndexPool(SceneBuffers& a_scene, rhi::Device a_device, bool a_small)
+		std::shared_ptr<IndexPool> EnsureIndexPool(SceneBuffers& a_scene, rhi::Device a_device)
 		{
 			if (a_scene.pool)
 				return a_scene.pool;
@@ -25,10 +25,10 @@ namespace SceneRenderer
 			if (!pool->dispatchSignature)
 				::RenderGraph::Fatal("Drawcall Limit Fix", "the index pool's dispatch signature could not be created");
 			// Units are 16-bit indices. The pool is DCLF's largest table, so it grows by a quarter rather than to a power of two.
-			pool->indices = MakeVersioned(CreateWords((a_small ? 4096u : kInitialPoolIndices) / 2, true, "cs.dclf.index-pool"),
+			pool->indices = MakeVersioned(CreateWords(kInitialPoolIndices / 2, true, "cs.dclf.index-pool"),
 				{ .extent = { 0, sizeof(std::uint16_t), 4 }, .policy = org::services::GrowthPolicy::Headroom(25, 2) });
-			pool->firsts = MakeVersioned(CreateWords(a_small ? 64u : kInitialGeometries, false, "cs.dclf.pool-firsts"), { .extent = { 0, 4, 4 } });
-			auto copies = org::Buffer::CreateUnmaterializedStructuredBuffer(rhi::ContentLifetime::Persistent, a_small ? 16u : 1024u, 4 * sizeof(std::uint32_t), false);
+			pool->firsts = MakeVersioned(CreateWords(kInitialGeometries, false, "cs.dclf.pool-firsts"), { .extent = { 0, 4, 4 } });
+			auto copies = org::Buffer::CreateUnmaterializedStructuredBuffer(rhi::ContentLifetime::Persistent, 1024u, 4 * sizeof(std::uint32_t), false);
 			copies->SetName("cs.dclf.pool-copies");
 			copies->Materialize();
 			pool->copies = MakeVersioned(std::move(copies), { .extent = { 0, 4 * sizeof(std::uint32_t), 4 * sizeof(std::uint32_t) } });

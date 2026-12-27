@@ -50,7 +50,7 @@ namespace DCLF::Features::Fades
 			}
 			scene->fadeState = std::move(fadeState);
 			// Indexed by root slot. New state is reseeded from the static rows. The published outputs are zero-filled.
-			const std::uint32_t roots = a_setup.smallStart ? 4u : Draws::kInitialFadeRoots;
+			const std::uint32_t roots = Draws::kInitialFadeRoots;
 			scene->fadeRoots = Draws::MakeVersioned(a_setup.StructuredBuffer(roots, sizeof(FadeRootStatic), "cs.dclf.fade-roots"),
 				{ .extent = { 0, sizeof(FadeRootStatic), sizeof(FadeRootStatic) } });
 			scene->fadeStates = Draws::MakeVersioned(a_setup.StructuredBuffer(roots, sizeof(FadeNodeState), "cs.dclf.fade-states", true),
@@ -62,7 +62,7 @@ namespace DCLF::Features::Fades
 			scene->fadeRootPrograms = Draws::MakeVersioned(a_setup.StructuredBuffer(roots, sizeof(std::uint32_t), "cs.dclf.fade-root-programs"), { .extent = { 0, 4, 4 } });
 			scene->fadeAnimated = Draws::MakeVersioned(a_setup.StructuredBuffer(roots, sizeof(std::uint32_t), "cs.dclf.fade-animated"), { .extent = { 0, 4, 4 } });
 			if (RenderGraphRuntime::Get().Host()) {
-				const std::uint32_t events = a_setup.smallStart ? 4u : kInitialFadeEvents;
+				const std::uint32_t events = kInitialFadeEvents;
 				scene->fadeEvents = Draws::MakeVersioned(Draws::CreateWords(FadeWriteBack::BytesFor(events) / 4, true, "cs.dclf.fade-events"),
 					{ .extent = { kFadeEventHeaderWords * 4, kFadeEventWords * 4, 4 } });
 				scene->fadeReported = Draws::MakeVersioned(a_setup.StructuredBuffer(roots, 2 * sizeof(std::uint32_t), "cs.dclf.fade-reported", true),

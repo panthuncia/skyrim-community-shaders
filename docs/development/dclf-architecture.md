@@ -433,7 +433,6 @@ No table has a fixed capacity. All buffers that recordings bind are one set (`Sc
 3. The **sealed set** names one version of every buffer. Recordings are made against it, and the frame adopts it with them.
 
 The sequence buffers can hold every draw the scene can produce. A bound past the device's limits is a hard failure, never a silent drop.
-`CS_DCLF_TABLE_START=small` starts all tables small, to test growth.
 
 ## Epochs and the graph
 

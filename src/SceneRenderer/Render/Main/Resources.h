@@ -81,7 +81,7 @@ namespace SceneRenderer::Draws
 		std::uint32_t refractionCapacity = 0;
 		bool operator==(const MainLayout&) const = default;
 	};
-	/** @brief The first main layout. CS_DCLF_TABLE_START=small starts with a few draws to test growth. */
+	/** @brief The first main layout. */
 	MainLayout InitialMainLayout();
 
 	/**

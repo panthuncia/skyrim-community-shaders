@@ -205,7 +205,7 @@ namespace DCLF::Features::Water::WaterScene
 		std::shared_ptr<void> SetupRowsScene(const Api::SceneResourcesSetup& a_setup)
 		{
 			auto scene = std::make_shared<WaterRowsScene>();
-			const std::uint32_t rows = a_setup.smallStart ? 4u : kInitialWaterRows;
+			const std::uint32_t rows = kInitialWaterRows;
 			scene->rows = Draws::MakeVersioned(a_setup.StructuredBuffer(rows, sizeof(WaterObjectRow), "cs.dclf.water-rows"),
 				{ .extent = { 0, sizeof(WaterObjectRow), sizeof(WaterObjectRow) } });
 			scene->frame = Draws::MakeVersioned(a_setup.StructuredBuffer(1, sizeof(WaterFrameRow), "cs.dclf.water-frame"),

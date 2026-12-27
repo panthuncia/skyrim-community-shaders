@@ -77,7 +77,7 @@ namespace DCLF::Features::Faces
 		std::shared_ptr<void> Setup(const Api::SceneResourcesSetup& a_setup)
 		{
 			auto state = std::make_shared<FacePositions>();
-			state->positions = Draws::MakeVersioned(DeviceBuffer(std::uint64_t(a_setup.smallStart ? 1024u : kInitialFaceVertices) * Draws::kStreamVertexBytes,
+			state->positions = Draws::MakeVersioned(DeviceBuffer(std::uint64_t(kInitialFaceVertices) * Draws::kStreamVertexBytes,
 														"cs.dclf.face-positions"),
 				{ .extent = { 0, Draws::kStreamVertexBytes, 0 } });
 			// Only checks that a ref can be made. Readers use each sealed version's ref.

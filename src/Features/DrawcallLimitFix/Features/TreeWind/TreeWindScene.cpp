@@ -123,7 +123,7 @@ namespace DCLF::Features::TreeWind
 			using org::services::GrowableContents;
 			auto scene = std::make_shared<TreeWindScene>();
 			scene->treeWind = kTreeWindProgram.Get();
-			const std::uint32_t trees = a_setup.smallStart ? 4u : kInitialTrees;
+			const std::uint32_t trees = kInitialTrees;
 			scene->trees = Draws::MakeVersioned(a_setup.StructuredBuffer(trees, sizeof(TreeStatic), "cs.dclf.trees"), { .extent = { 0, sizeof(TreeStatic), sizeof(TreeStatic) } });
 			// A tree's clock restarts from its static row at a new generation. A growth's clocks carry from the last stepped (CarryClocks).
 			scene->treeClocks = Draws::MakeVersioned(a_setup.StructuredBuffer(trees, sizeof(TreeClock), "cs.dclf.tree-clocks", true),

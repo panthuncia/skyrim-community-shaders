@@ -639,12 +639,11 @@ namespace SceneRenderer
 				handles.viewZeros[v] = buffers.RegisterLatch(fmt::format("{}.zeros", TraitsOf(slot.view).prefix), shared);
 			}
 		}
-		const bool smallTables = SwitchValue(Switch::TableStart) == "small";
 		// The main latch outlives any one set of main resources, so it starts at their first sizes.
 		if (!latches.mainLaidOut && inputs.main) {
 			latches.main = {};
-			latches.main.cascades = smallTables ? 1u : kInitialSunCascades;
-			latches.main.shadowVolumes = smallTables ? 1u : kInitialShadowVolumes;
+			latches.main.cascades = kInitialSunCascades;
+			latches.main.shadowVolumes = kInitialShadowVolumes;
 			latches.mainLaidOut = true;
 		}
 		if (!latches.shadowLaidOut && inputs.shadow) {
