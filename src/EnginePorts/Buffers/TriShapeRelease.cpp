@@ -1,4 +1,4 @@
-// The one detour of the renderer's ReleaseTriShape. It names the meshes that other plugins release, and counts for the buffer census.
+// The one detour of the renderer's ReleaseTriShape. It names the meshes that other plugins release.
 
 #include "EnginePorts/Buffers/BufferBacking.h"
 #include "EnginePorts/Buffers/EngineBuffers.h"
@@ -20,7 +20,6 @@ namespace RenderGraph::Engine::Buffers
 				// The buffer manager's virtual release jumps here, so this is the caller of that one too. A geometry's destructor is game code,
 				// whoever dropped the geometry's last reference.
 				const void* caller = _ReturnAddress();
-				detail::CensusTriShapeRelease(a_triShape);
 				// Before the release: the address can't belong to another mesh yet when the handler takes its place in the order of writes.
 				if (a_triShape && !Tripwire::IsGameCode(caller) && !Tripwire::IsOwnCode(caller))
 					if (const auto handler = g_onPluginRelease.load(std::memory_order_acquire))

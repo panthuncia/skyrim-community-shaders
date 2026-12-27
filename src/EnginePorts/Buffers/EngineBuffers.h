@@ -37,7 +37,7 @@ namespace RenderGraph::Engine::Buffers
 	/** @brief After InitD3D. Detours the device's CreateBuffer when requested. */
 	void InstallDeviceHooks(ID3D11Device* a_device);
 
-	/** @brief After Present, on the presenting thread. The buffer census and the geometry history count the frame. */
+	/** @brief After Present, on the presenting thread. The geometry history counts the frame. */
 	void EndFrame();
 
 	struct Direct
@@ -69,14 +69,4 @@ namespace RenderGraph::Engine::Buffers
 	* and the next graph submission copies them before its own work. Null while the graph has no pool.
 	*/
 	winrt::com_ptr<ID3D11Buffer> CreateOwnGeometry(bool a_index, const void* a_data, std::uint32_t a_bytes);
-
-	/** @brief Like Resolve, without making a ref. Any thread. */
-	bool Owns(ID3D11Buffer* a_buffer);
-
-	struct Stats
-	{
-		std::uint64_t created = 0, createdBytes = 0;
-		std::uint64_t fallbacks = 0;
-	};
-	Stats GetStats();
 }
