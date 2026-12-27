@@ -332,12 +332,22 @@ namespace TextureStreaming::GraphWindows
 			a_why = IgnoreReason::Stale;
 			return nullptr;
 		}
-		auto memory = AllocateWindow(desc, path, true);
-		if (!memory) {
+		std::shared_ptr<Window> next;
+		try {
+			auto memory = AllocateWindow(desc, path, true);
+			if (!memory) {
+				a_why = IgnoreReason::NoRoom;
+				return nullptr;
+			}
+			next = MakeWindow(path, desc, std::move(memory), nullptr, shell);
+		} catch (const std::exception& e) {
+			// A full descriptor heap. The window stays where it is.
+			static std::atomic_flag logged;
+			if (!logged.test_and_set())
+				logger::warn("[TextureStreaming] {}: could not be moved: {} (logged once)", path, e.what());
 			a_why = IgnoreReason::NoRoom;
 			return nullptr;
 		}
-		auto next = MakeWindow(path, desc, std::move(memory), nullptr, shell);
 		if (!next) {
 			a_why = IgnoreReason::Failed;
 			return nullptr;

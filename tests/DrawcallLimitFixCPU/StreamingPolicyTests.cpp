@@ -216,10 +216,31 @@ namespace
 		const auto last = queue.Offer({ { 5, 0 }, { 6, 0 } });
 		assert(last.size() == 1 && last[0].texture == 5);
 	}
+
+	// A file that can't be read is given up, a window there was no room for never is. Either way nobody waits for it forever.
+	void LackOfRoomIsNotGivenUp()
+	{
+		FailedLoads window;
+		for (std::uint32_t i = 1; i <= kMaxLoadTries * 3; ++i) {
+			assert(window.Add(LoadFailure::Window) == i);
+			assert(!window.GaveUp() && window.StopWaiting() == (i >= kMaxLoadTries));
+		}
+		// One that is shown ends the row.
+		assert(window.End() && !window.Count() && !window.StopWaiting() && !window.End());
+		FailedLoads file;
+		file.Add(LoadFailure::Window);
+		for (std::uint32_t i = 1; i <= kMaxLoadTries; ++i) {
+			assert(!file.GaveUp());
+			file.Add(LoadFailure::File);
+		}
+		assert(file.GaveUp() && file.StopWaiting());
+		assert(file.End() && !file.GaveUp());
+	}
 }
 
 int main()
 {
+	LackOfRoomIsNotGivenUp();
 	UpgradesFollowEachOther();
 	GrassFloorIsModest();
 	MergedMeshAsksByItsParts();

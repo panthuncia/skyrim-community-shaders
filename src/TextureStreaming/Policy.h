@@ -1,6 +1,7 @@
 #pragma once
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdint>
 
@@ -209,4 +210,41 @@ namespace TextureStreaming::Policy
 		a_pace.downgradeTicks = 0;
 		return Action::None;
 	}
+
+	/** @brief What failed when no window came of a load. */
+	enum class LoadFailure : std::uint8_t
+	{
+		File,   // it could not be read. That can pass (a file another process holds), or the file is broken for good
+		Window  // it was read, and the window could not be made: no memory or no descriptor slot, which come back as others let go
+	};
+
+	// The tries after which a file counts as broken, and after which nobody waits for a texture's full window any longer.
+	inline constexpr std::uint32_t kMaxLoadTries = 8;
+
+	/** @brief A texture's loads that failed in a row. Any thread. */
+	class FailedLoads
+	{
+	public:
+		/** @return How many there are now. */
+		std::uint32_t Add(LoadFailure a_failure)
+		{
+			if (a_failure == LoadFailure::File)
+				unreadable.fetch_add(1, std::memory_order_relaxed);
+			return count.fetch_add(1, std::memory_order_acq_rel) + 1;
+		}
+		/** @brief A window is shown, which ends the row. Returns whether there was one. */
+		bool End()
+		{
+			unreadable.store(0, std::memory_order_relaxed);
+			return count.exchange(0, std::memory_order_acq_rel) != 0;
+		}
+		std::uint32_t Count() const { return count.load(std::memory_order_relaxed); }
+		/** @brief The file is taken as broken, so the texture stays as it is. A lack of room never comes to this. */
+		bool GaveUp() const { return unreadable.load(std::memory_order_relaxed) >= kMaxLoadTries; }
+		/** @brief Whoever waits for a window should go on with what there is. The load may still be tried again. */
+		bool StopWaiting() const { return Count() >= kMaxLoadTries; }
+
+	private:
+		std::atomic<std::uint32_t> count{ 0 }, unreadable{ 0 };
+	};
 }

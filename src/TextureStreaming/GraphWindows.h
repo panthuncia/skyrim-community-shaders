@@ -85,6 +85,7 @@ namespace TextureStreaming::GraphWindows
 	/**
 	* @brief On a window build's thread, while Available. Makes the window and queues it for the next FrameTick.
 	* @return Done once installed. Null when no window could be made, with why in a_why; a_why stays empty while the game exits.
+	* Throws when the graph has no room for the window: a full descriptor heap, or no memory for the upload.
 	*/
 	std::shared_ptr<PendingWindow> Queue(Upload a_upload, std::string& a_why);
 
