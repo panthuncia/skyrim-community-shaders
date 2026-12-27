@@ -164,9 +164,6 @@ namespace SceneRenderer
 		/** @brief Any thread. The unheld roots owner's child edits and the edits CountUnheldEdit counted, since the start. */
 		static std::uint64_t UnheldEdits();
 
-		/** @brief Any thread. Held detaches PushCaptured pushed ahead of a capture of their root since the last call. */
-		static std::uint64_t TakeHeldDetachesBeforeCapture();
-
 	private:
 		void Push(Event* a_event);
 		/** @brief The first attach in the world pushes the world root's capture before its own, under its SequenceHold. */

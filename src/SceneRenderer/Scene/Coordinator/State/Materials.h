@@ -28,10 +28,6 @@ namespace SceneRenderer::Scene
 		{
 			std::uint64_t captured = 0, replaced = 0, stale = 0, aged = 0, made = 0, uncovered = 0, missing = 0;
 			std::uint64_t deduped = 0, transformsOnly = 0, relisted = 0;
-			std::uint64_t fieldsMoved = 0;
-			std::array<std::uint32_t, MaterialPort::kMaxMaterialBytes / 4> wordMoved{};
-			const void* fieldsMovedVtable = nullptr;
-			std::array<std::pair<const void*, std::uint32_t>, 8> fieldsMovedBy{};  // by vtable, the first eight seen
 		} materialSnapshotStats;
 		struct MaterialEvaluation
 		{

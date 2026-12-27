@@ -85,11 +85,8 @@ namespace SceneRenderer
 		if (!a_records.sequence)
 			return;
 		// Captured after every kept update, so no update is newer than what it read.
-		if (a_records.sequence >= recentNewest) {
-			++work.replaysSkipped;
+		if (a_records.sequence >= recentNewest)
 			return;
-		}
-		++work.replaysWalked;
 		DCLF_ZONE("CS.DCLF.Scene.Mirror.Replay");
 		// Updates numbered after this capture started may be newer than what it read.
 		for (const auto& n : a_records.nodes)
@@ -249,10 +246,9 @@ namespace SceneRenderer
 			const auto* record = Node(key);
 			if (!record)
 				continue;
-			if (CapturedAfter(key, a_sequence)) {
-				++subtree.keptNewer;
+			// A newer capture took it, and no entry names it.
+			if (CapturedAfter(key, a_sequence))
 				continue;
-			}
 			if (record->kind & SceneCapture::kKindGeometry)
 				subtree.geometries.push_back(static_cast<RE::BSGeometry*>(const_cast<void*>(key)));
 			else
@@ -429,7 +425,6 @@ namespace SceneRenderer
 				recentLast.erase(it);
 			recent.pop_front();
 			++recentBase;
-			++work.forgotten;
 		}
 		if (recent.empty())
 			recentNewest = 0;
@@ -451,7 +446,6 @@ namespace SceneRenderer
 		const auto [it, inserted] = recentLast.try_emplace(a_key, index);
 		const std::uint64_t previous = inserted ? ~0ull : std::exchange(it->second, index);
 		recentNewest = std::max(recentNewest, a_update.sequence);
-		++work.remembered;
 		recent.push_back(Recent{ batch, a_key, previous, std::move(a_update) });
 	}
 

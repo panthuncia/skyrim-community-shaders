@@ -311,29 +311,6 @@ namespace SceneRenderer
 			std::uint64_t lookupsCopied = 0, lookupsShared = 0, lookupsChunks = 0;
 			double lookupsMs = 0.0, lookupsMaxMs = 0.0;
 		};
-		/** @brief The retirement chain's counts since the last call, and what waits in it now. */
-		std::string TakeRetirementReport()
-		{
-			const auto s = std::exchange(retirementStats, RetirementStats{});
-			// The oldest held snapshot keeps every later node alive.
-			std::vector<std::tuple<std::uint64_t, long, const void*>> held;
-			for (const auto& pooled : tablesPool)
-				if (pooled.use_count() > 1 && pooled != publishedTables)
-					held.emplace_back(pooled->publishedSequence, pooled.use_count() - 1, pooled.get());
-			std::sort(held.begin(), held.end());
-			std::string heldText;
-			for (std::size_t i = 0; i < held.size() && i < 8; ++i)
-				heldText += fmt::format(" {}:{}", std::get<0>(held[i]), std::get<1>(held[i]));
-			if (!held.empty())
-				heldText += fmt::format(" (oldest at {})", std::get<2>(held.front()));
-			return fmt::format(
-				"{} retired, {} recycled in {} batches, {} dropped by a clear; {} object slots retiring; pipeline slots {} of {} alive "
-				"({} top cuts); {} snapshots held past the pool (publication:holders){}, published {}; engine references {} released "
-				"(through publication {}, publication {})",
-				s.retired, s.recycled, s.batches, s.dropped, tables.objectsRetiring, tables.pipelineSlots.AliveCount(), tables.pipelines.size(),
-				s.pipelinesTrimmed, held.size(), heldText, publishedTables ? publishedTables->publishedSequence : 0, std::exchange(referencesReleased, 0),
-				EngineReleases::pushedThrough.load(std::memory_order_relaxed), publicationSequence);
-		}
 		TablesPublication TakeTablesPublication() { return std::exchange(tablesPublication, TablesPublication{ .pool = tablesPool.size() }); }
 		const Stats& GetStats() const { return stats; }
 		/** @brief Start-up: the coordinator's rows in the holder table (Snapshot/Holders.h). */
@@ -456,7 +433,6 @@ namespace SceneRenderer
 		// to recycle it, or the menu would keep what it holds.
 		static void RetiredReturned();
 		org::services::RetirementChain<RetiredBatch> retirement{ &RetiredReturned };
-		std::size_t referencesReleased = 0;  // since the last report
 		void ReleaseMaterial(MaterialReference&& a_material)
 		{
 			if (a_material)
@@ -476,11 +452,6 @@ namespace SceneRenderer
 		/** @brief Call after a_slot's record was stored from a_held. Both must still be alive. */
 		void PinMaterialViews(std::uint32_t a_slot, const MaterialPort::HeldSnapshot& a_held, const MaterialPort::MaterialFrame& a_frame);
 		void ReleaseMaterialViews(std::uint32_t a_slot);
-		struct RetirementStats
-		{
-			std::uint64_t retired = 0, recycled = 0, dropped = 0, batches = 0;
-			std::uint64_t pipelinesTrimmed = 0;  // recycles that cut the pipeline table's top (RecycleRetired)
-		} retirementStats;
 
 		void MirrorSubtree(const void* a_root, Ineligible a_reason, std::vector<std::pair<RE::BSGeometry*, Ineligible>>& a_out, bool& a_unmirrored) const;
 		MirrorReadStats& MirrorReads() const { return mirrorReadSink ? *mirrorReadSink : mirrorReads; }
@@ -536,7 +507,6 @@ namespace SceneRenderer
 		 */
 		void ResolveUnparented(const EventBatch& a_batch);
 		void PinMirrorBatch(const EventBatch& a_batch, std::vector<const SceneCapture::Records*>& a_captures, std::size_t& a_records);
-		void CountMirrorWork();
 
 		void ListDependents(RE::BSGeometry* a_geometry, Tracked& a_tracked);
 		/** @brief Lists or unlists a_geometry among the shapes with effect data. */
@@ -587,7 +557,6 @@ namespace SceneRenderer
 		/** @brief The caller merges the results in order. Nothing in between may write the mirror, category nodes or portal roots. */
 		void PrepareSubtrees(const std::vector<std::pair<RE::NiAVObject*, SubtreeSource>>& a_roots, bool a_parallel, std::vector<SubtreePrep>& a_out);
 		void AddSubtrees(const std::vector<std::pair<RE::NiAVObject*, SubtreeSource>>& a_roots);
-		std::string TakeAttachLine();
 		void HoldProperties(Tracked& a_entry) { HoldProperties(a_entry, HeldKeysOf(a_entry.geometry.get())); }
 		void HoldProperties(Tracked& a_entry, const HeldKeys& a_keys);
 		void EraseTracked(RE::BSGeometry* a_geometry, const char* a_why = "erased");

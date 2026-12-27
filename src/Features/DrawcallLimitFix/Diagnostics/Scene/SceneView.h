@@ -63,7 +63,6 @@ namespace DCLF::Diagnostics
 		static const auto& stats(const Store& s) { return s.stats; }
 		static const auto& entryTable(const Store& s) { return s.entryTable; }
 		static auto& fanoutStats(Store& s) { return s.fanoutStats; }
-		static std::string attachLine(Store& s) { return s.TakeAttachLine(); }
 		static auto& placementStats(Store& s) { return s.placementStats; }
 		static auto& shadingStats(Store& s) { return s.shadingStats; }
 		static auto& mirrorReads(Store& s) { return s.mirrorReads; }

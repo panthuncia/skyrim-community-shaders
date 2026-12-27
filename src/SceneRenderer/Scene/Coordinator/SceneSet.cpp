@@ -1173,27 +1173,22 @@ namespace SceneRenderer::Scene
 	void Coordinator::RetireIntoChain()
 	{
 		auto& batch = retirement.Open();
-		const auto before = batch.slots.size();
 		batch.slots.insert(batch.slots.end(), tables.retiring.begin(), tables.retiring.end());
 		tables.retiring.clear();
 		const std::uint32_t epoch = tables.slotEpoch;
 		tables.geometrySlots.TakeRetiring([&](std::uint32_t a_slot, std::uint32_t a_generation) { batch.slots.push_back({ Tables::kRetiredGeometrySlot, 0, a_slot, a_generation, epoch }); });
 		tables.materialSlots.TakeRetiring([&](std::uint32_t a_slot, std::uint32_t a_generation) { batch.slots.push_back({ Tables::kRetiredMaterialSlot, 0, a_slot, a_generation, epoch }); });
 		tables.pipelineSlots.TakeRetiring([&](std::uint32_t a_slot, std::uint32_t a_generation) { batch.slots.push_back({ Tables::kRetiredPipelineSlot, 0, a_slot, a_generation, epoch }); });
-		retirementStats.retired += batch.slots.size() - before;
 	}
 
 	void Coordinator::RecycleRetired()
 	{
 		DCLF_ZONE("CS.DCLF.Scene.RecycleRetired");
-		retirementStats.batches += retirement.Drain([&](RetiredBatch&& a_batch) {
+		retirement.Drain([&](RetiredBatch&& a_batch) {
 			for (const auto& retired : a_batch.slots) {
 				const std::uint32_t slot = retired.slot;
-				if (retired.epoch != tables.slotEpoch) {
-					++retirementStats.dropped;
+				if (retired.epoch != tables.slotEpoch)
 					continue;
-				}
-				++retirementStats.recycled;
 				switch (retired.kind) {
 				case Tables::kRetiredObject:
 					if (tables.objectsRetiring)
@@ -1236,7 +1231,6 @@ namespace SceneRenderer::Scene
 			// Imports go to the epochs. Engine references go to the retire queue's engine lane, let go on the main thread.
 			for (auto& owner : a_batch.imports)
 				retiredImports.push_back(std::move(owner));
-			referencesReleased += a_batch.references.size() + a_batch.owners.size();
 			EngineReleases::PushRetired(a_batch.lastPublication, std::move(a_batch.references), std::move(a_batch.owners), std::move(a_batch.plain));
 		});
 		// Past the last slot alive or retiring nothing names a pipeline slot, so the columns and every GPU table sized from them are cut there.
@@ -1245,7 +1239,6 @@ namespace SceneRenderer::Scene
 			tables.TrimPipelineUsed(static_cast<std::uint32_t>(top));
 			tables.NotePipelinesWrite();
 			tables.NoteConstantsWrite();
-			++retirementStats.pipelinesTrimmed;
 		}
 	}
 
@@ -1928,7 +1921,6 @@ namespace SceneRenderer::Scene
 			DCLF_ZONE("CS.DCLF.Scene.PublishTables.Retirement");
 			retirement.Open().lastPublication = publicationSequence;
 			publishedRetirement = retirement.Publish();
-			snapshot.publishedSequence = publicationSequence;
 		}
 		publishedTables = target;
 		++publication.published;
