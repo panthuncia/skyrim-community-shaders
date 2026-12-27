@@ -51,8 +51,8 @@ namespace SceneRenderer
 		bool operator==(const ToggleSet&) const = default;
 	};
 
-	/** @brief The cull mode with no CS_DCLF_CULL: 2, frustum and occlusion, on every GPU. */
-	std::uint8_t DefaultCullMode();
+	/** @brief Any thread. The set with no CS_DCLF_* switch, no saved settings and no edits. It needs nothing installed. */
+	ToggleSet DefaultToggles();
 
 	/** @brief The CPU pipeline's state in a_set. Main is always per frame. */
 	Direct::Mode ModeOf(const ToggleSet& a_set);
