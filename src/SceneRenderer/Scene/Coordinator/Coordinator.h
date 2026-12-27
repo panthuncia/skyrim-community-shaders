@@ -626,7 +626,6 @@ namespace SceneRenderer
 		void RemovePlannedSlots(const PlannedKey& a_key, const PlannedOwner& a_owner);
 		/** @brief a_reset diffs against an empty set. */
 		void DiffPlacementSet(PlacementPlan& a_plan, bool a_reset);
-		void ReportPlacementDeltas();
 		/** @brief The node is a key and is not dereferenced. */
 		void ApplyMotionUpdate(const void* a_node);
 		/** @brief Movers are listed in every plan and sampled every frame. */
@@ -636,7 +635,6 @@ namespace SceneRenderer
 		void SyncPlacementSet();
 		/** @brief The light path's gate: whether the entry or a node it moves with moved lately. */
 		bool MoverDue(const Tracked& a_tracked, const RE::BSGeometry* a_geometry) const;
-		void ReportMoverGate();
 		void QueueRoots();
 		PlacementPlan::Item PlanItemOf(RE::BSGeometry* a_geometry, Tracked& a_tracked);
 		PlannedKey PlacedKeyOf(RE::BSGeometry* a_geometry, Tracked& a_tracked);
@@ -1147,9 +1145,8 @@ namespace SceneRenderer
 		bool PublicationNeeded();
 		void NotePublished();
 		/** @brief False means the pass defers. */
-		bool PublicationDue(PublishReason& a_why) const;
+		bool PublicationDue() const;
 		void PublishIfDue();
-		void ReportPublicationPacing();
 		void ScenePass();
 	};
 }
