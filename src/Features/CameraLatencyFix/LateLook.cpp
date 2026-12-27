@@ -343,11 +343,12 @@ namespace CameraLatency::LateLook
 		struct LookTarget
 		{
 			RE::PlayerCharacter* player = nullptr;
-			RE::NiPointer<RE::Actor> actor;             // the camera's target: the player, or the mount the player rides
+			RE::NiPointer<RE::Actor> actor;             // the camera's target: the player, the mount the player rides, or whom a script or the console chose
 			RE::ThirdPersonState* third = nullptr;      // third person or mounted
 			std::uint8_t cameraState = kNoCameraState;  // RE::CameraState
+			bool mounted = false;                       // the target is the player's mount
 
-			bool Mounted() const { return actor && actor.get() != player; }
+			bool Mounted() const { return mounted; }
 			bool Free() const { return third && third->freeRotationEnabled; }
 		};
 
@@ -428,6 +429,14 @@ namespace CameraLatency::LateLook
 					a_target.third = static_cast<RE::ThirdPersonState*>(camera->currentState.get());
 					if (a_target.third->toggleAnimCam)
 						why |= kWhyAnimCam;
+				}
+				if (a_target.actor.get() != a_target.player) {
+					RE::NiPointer<RE::Actor> mount;
+					a_target.mounted = camera->IsCurrentState(RE::CameraState::kMount, RE::CameraState::kMount) ||
+					                   (a_target.player->GetMount(mount) && mount == a_target.actor);
+					// SetCameraTarget or the console's `tc`: the game steers that actor by the look input itself.
+					if (!a_target.mounted)
+						why |= kWhyHeadingHeld;
 				}
 				// The horse camera and free rotation, which the yaw unlock keeps on, turn around their target, whatever moves that.
 				const bool around = a_target.Mounted() || a_target.Free() || (third && YawUnlocked());

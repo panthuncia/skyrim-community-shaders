@@ -60,7 +60,7 @@ namespace CameraLatency::LateLook
 		kWhyUiTakesInput = 1u << 4,       // CS's UI swallows the game's input
 		kWhyConsoleOrDialogue = 1u << 5,  // the console or dialogue menu is open
 		kWhyNotApplied = 1u << 6,         // the update's Apply left look input to the game (the camera followed only from the capture on)
-		kWhyHeadingHeld = 1u << 7,        // the game does not turn the camera's target by look input now (LookTurnsHeading)
+		kWhyHeadingHeld = 1u << 7,        // the game does not turn the camera's target by look input now (LookTurnsHeading), or the target is neither the player nor the mount
 		kWhyNoCamera = 1u << 8,           // no PlayerCamera, player, camera state or camera target
 		kWhyCameraState = 1u << 9,        // the camera state is neither first nor third person (nor mounted)
 		kWhyKillMove = 1u << 10,          // the player is in a kill move
