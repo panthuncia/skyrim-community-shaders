@@ -1496,8 +1496,6 @@
     "feature.hdr_display.enable_hdr_tooltip_not_detected": "Ingen HDR-skärm identifierades. Använd knappen Avancerat för att åsidosätta detta.",
     "feature.hdr_display.enable_hdr_tooltip_windows_off": "Bildskärmen stöder HDR men Windows HDR är avstängt. Aktivera HDR i Windows bildskärmsinställningar och starta sedan om spelet.",
     "feature.hdr_display.enabled_without_detected_display": "HDR är aktiverat, men ingen HDR-skärm identifierades.",
-    "feature.hdr_display.exclusive_fullscreen_warning": "VARNING: Exklusivt helskärmsläge identifierades.",
-    "feature.hdr_display.exclusive_fullscreen_warning_detail": "HDR är inte kompatibelt med exklusivt helskärmsläge och kanske inte fungerar korrekt. Byt till kantlöst fönsterläge för fullt HDR-stöd.",
     "feature.hdr_display.force_enable_hdr": "Tvinga fram HDR",
     "feature.hdr_display.force_enable_hdr_confirm": "Fortsätt bara om du har en HDR-kompatibel skärm som inte identifierades korrekt.",
     "feature.hdr_display.force_enable_hdr_detected_warning": "HDR identifierades inte på din bildskärm.",

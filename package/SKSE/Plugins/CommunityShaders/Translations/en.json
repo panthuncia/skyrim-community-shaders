@@ -1721,8 +1721,6 @@
     "feature.hdr_display.enable_hdr_tooltip_not_detected": "HDR display not detected. Use Advanced button to override.",
     "feature.hdr_display.enable_hdr_tooltip_windows_off": "Monitor supports HDR but Windows HDR is off. Enable HDR in Windows Display Settings, then restart the game.",
     "feature.hdr_display.enabled_without_detected_display": "HDR is enabled but no HDR display was detected.",
-    "feature.hdr_display.exclusive_fullscreen_warning": "WARNING: Exclusive Fullscreen detected.",
-    "feature.hdr_display.exclusive_fullscreen_warning_detail": "HDR is not compatible with Exclusive Fullscreen and may not work correctly. Switch to Borderless Windowed mode for proper HDR support.",
     "feature.hdr_display.force_enable_hdr": "Force Enable HDR",
     "feature.hdr_display.force_enable_hdr_confirm": "Only proceed if you have an HDR-capable display that was not detected correctly.",
     "feature.hdr_display.force_enable_hdr_detected_warning": "HDR was not detected on your monitor.",

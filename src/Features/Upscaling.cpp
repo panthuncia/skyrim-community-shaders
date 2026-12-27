@@ -111,12 +111,8 @@ HRESULT WINAPI hk_D3D11CreateDeviceAndSwapChainUpscaling(
 	}
 	upscaling.refreshRate = refreshRate;
 
-	upscaling.isWindowed = pSwapChainDesc->Windowed;
-
 	// There is no D3D11 device. Hooks.cpp leaves device creation to this hook while Upscaling is loaded, so the native
 	// device and swap chain are made here as they are there.
-	if (globals::features::hdrDisplay.loaded)
-		HDRDisplay::wasExclusiveFullscreen = !pSwapChainDesc->Windowed;
 	return RenderGraph::Engine::Native::CreateDeviceAndSwapChain(pAdapter, pSwapChainDesc, ppSwapChain, ppDevice, pFeatureLevel, ppImmediateContext);
 }
 

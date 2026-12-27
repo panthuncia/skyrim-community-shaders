@@ -155,9 +155,8 @@ public:
 
 	/** @brief Detects whether Windows HDR is currently active on the swap chain's monitor. */
 	static bool DetectHDR();
-	static bool isHDRMonitor;            // Windows HDR is active (enabled in OS settings)
-	static bool isHDRCapableMonitor;     // Monitor supports HDR but Windows HDR may be off
-	static bool wasExclusiveFullscreen;  // EFS detected at swapchain creation; incompatible with HDR
+	static bool isHDRMonitor;         // Windows HDR is active (enabled in OS settings)
+	static bool isHDRCapableMonitor;  // Monitor supports HDR but Windows HDR may be off
 
 	/** @brief Under Wine, the part of the host that keeps HDR away, found by DetectHDR when no HDR display was detected. */
 	enum class HostHdr

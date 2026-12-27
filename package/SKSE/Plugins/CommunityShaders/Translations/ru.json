@@ -1496,8 +1496,6 @@
     "feature.hdr_display.enable_hdr_tooltip_not_detected": "HDR-дисплей не обнаружен. Используйте кнопку «Дополнительно» для переопределения.",
     "feature.hdr_display.enable_hdr_tooltip_windows_off": "Монитор поддерживает HDR, но Windows HDR выключен. Включите HDR в настройках дисплея Windows, затем перезапустите игру.",
     "feature.hdr_display.enabled_without_detected_display": "HDR включён, но HDR-дисплей не обнаружен.",
-    "feature.hdr_display.exclusive_fullscreen_warning": "ПРЕДУПРЕЖДЕНИЕ: обнаружен эксклюзивный полноэкранный режим.",
-    "feature.hdr_display.exclusive_fullscreen_warning_detail": "HDR несовместим с эксклюзивным полноэкранным режимом и может работать некорректно. Переключитесь в режим оконного без рамок для правильной поддержки HDR.",
     "feature.hdr_display.force_enable_hdr": "Принудительно включить HDR",
     "feature.hdr_display.force_enable_hdr_confirm": "Продолжайте только при наличии HDR-совместимого дисплея, который не был обнаружен корректно.",
     "feature.hdr_display.force_enable_hdr_detected_warning": "HDR не обнаружен на вашем мониторе.",

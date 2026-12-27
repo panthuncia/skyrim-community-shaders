@@ -108,7 +108,6 @@ public:
 	};
 
 	// Runtime state
-	bool isWindowed = false;
 	bool hardwareKnown = false;  // SetupResources ran: Streamline says what the adapter supports
 
 	/** @brief Returns whether the game window is minimized. */

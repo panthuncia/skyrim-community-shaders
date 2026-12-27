@@ -214,7 +214,6 @@ namespace
 
 bool HDRDisplay::isHDRMonitor = false;
 bool HDRDisplay::isHDRCapableMonitor = false;
-bool HDRDisplay::wasExclusiveFullscreen = false;
 HDRDisplay::HostHdr HDRDisplay::hostHdr = HDRDisplay::HostHdr::kNone;
 bool HDRDisplay::hostSnap = false;
 std::string HDRDisplay::hostWaylandSocket;
@@ -330,15 +329,6 @@ void HDRDisplay::DrawSettings()
 			Util::Text::WrappedInfo("%s", message.c_str());
 		else
 			Util::Text::WrappedWarning("%s", message.c_str());
-	}
-
-	const bool isExclusiveFullscreen = globals::features::upscaling.loaded ? !globals::features::upscaling.isWindowed : wasExclusiveFullscreen;
-
-	if (isExclusiveFullscreen) {
-		ImGui::Spacing();
-		Util::Text::WrappedWarning(T(TKEY("exclusive_fullscreen_warning"), "WARNING: Exclusive Fullscreen detected."));
-		Util::Text::WrappedWarning(T(TKEY("exclusive_fullscreen_warning_detail"), "HDR is not compatible with Exclusive Fullscreen and may not work correctly. Switch to Borderless Windowed mode for proper HDR support."));
-		ImGui::Spacing();
 	}
 
 	ImGui::Spacing();
