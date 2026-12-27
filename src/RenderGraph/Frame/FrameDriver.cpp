@@ -118,7 +118,7 @@ namespace RenderGraph::Frame::Driver
 		{
 			static void thunk()
 			{
-				Engine::Native::RenderThread::Park(Engine::Native::RenderThread::ParkReason::LoadingScreen);
+				Engine::Native::RenderThread::Park();
 				const bool outer = std::exchange(t_inLoadingLoop, true);
 				func();
 				t_inLoadingLoop = outer;
@@ -297,7 +297,7 @@ namespace RenderGraph::Frame::Driver
 		outer(std::exchange(t_inMovieTick, true)),
 		outerNext(std::exchange(t_movieFrameNext, true))
 	{
-		Engine::Native::RenderThread::Park(Engine::Native::RenderThread::ParkReason::MovieTick);
+		Engine::Native::RenderThread::Park();
 	}
 
 	MovieTickScope::~MovieTickScope()

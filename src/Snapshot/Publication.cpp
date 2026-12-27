@@ -551,7 +551,7 @@ namespace Snapshot
 				// The render thread stops before the unrouted snapshot is published: it renders the newest publish, and this one has no
 				// routed payload. Main::DrawFrame's own park would come after the publish. A menu that freezes its background can open in the
 				// same update's UI pump, which runs on the main thread when no frame jobs run (the simulation lane's main-only pass).
-				Routed::Park(Routed::ParkReason::DrawFrame);
+				Routed::Park();
 				Publish(fresh);
 				LogFirst(*fresh);
 				// A load that starts inside a render (a console coc) ends the update's repeats: the engine's kept scene lists still name
@@ -610,7 +610,7 @@ namespace Snapshot
 				// plugins' hooks at the timer call in place, on this thread.
 				const bool renderHere = interfaceInline || RenderGraph::Mode::Lockstep();
 				if (interfaceInline)
-					Routed::Park(Routed::ParkReason::Interface);
+					Routed::Park();
 				else if (!renderHere)
 					Routed::RunPresentHooks();  // other plugins' hooks at End's timer call, on this thread where DrawFrame's End runs them
 				Routed::RunEndCallHook();
