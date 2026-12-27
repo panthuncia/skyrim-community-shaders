@@ -64,6 +64,19 @@ std::list<std::string> errors;
 
 bool Load();
 
+/**
+ * @brief Tells Windows that the game's sizes are in pixels. The game never says so, and Windows then enlarges its window by the display's
+ * scaling: at 150% a window as large as the screen would reach past its edges, blurred. The system's awareness is enough for a window
+ * that stays on the main display, and it brings no WM_DPICHANGED, which AE answers by resizing its window. It must come before the first window.
+ */
+static void UsePixelSizes()
+{
+	// Leaves an awareness that another plugin or a compatibility setting chose before.
+	::SetProcessDPIAware();
+	if (!::IsProcessDPIAware())
+		logger::warn("[Display] Windows scales the game's window: something made the game unaware of the display's scaling before Community Shaders loaded");
+}
+
 void InitializeLog([[maybe_unused]] spdlog::level::level_enum a_level = spdlog::level::info)
 {
 #ifndef NDEBUG
@@ -103,6 +116,7 @@ SKSE_PLUGIN_LOAD(const SKSE::LoadInterface* a_skse)
 	FrameAnchors::LatchMainThread();
 	CrashDump::Start();
 	logger::info("Loaded {} {} (build {})", Plugin::NAME, Plugin::VERSION.string(), Plugin::BUILD_DESCRIBE);
+	UsePixelSizes();
 	// VR's engine loop was never checked against the render graph, which is the only renderer. Before anything of CS's is installed.
 	if (REL::Module::IsVR())
 		RenderGraph::Fatal("Skyrim VR", "Community Shaders has no renderer for this game",

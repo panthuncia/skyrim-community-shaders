@@ -1496,8 +1496,6 @@
     "feature.hdr_display.enable_hdr_tooltip_not_detected": "Opcja niedostępna - nie wykryto wyświetlacza zgodnego z HDR",
     "feature.hdr_display.enable_hdr_tooltip_windows_off": "Opcja niedostępna - włącz HDR w systemie Windows",
     "feature.hdr_display.enabled_without_detected_display": "HDR włączony awaryjnie (brak poprawnej detekcji monitora)",
-    "feature.hdr_display.exclusive_fullscreen_warning": "Wykryto tryb ekskluzywnego pełnego ekranu",
-    "feature.hdr_display.exclusive_fullscreen_warning_detail": "HDR działa najlepiej w trybie okna bez ramek (Borderless Windowed). Pełny ekran może powodować błędy.",
     "feature.hdr_display.force_enable_hdr": "Wymuś włączenie HDR",
     "feature.hdr_display.force_enable_hdr_confirm": "Czy na pewno chcesz wymusić tryb HDR? Może to spowodować niestabilność lub zniekształcenie barw.",
     "feature.hdr_display.force_enable_hdr_detected_warning": "Ostrzeżenie: Twój monitor nie zgłasza kompatybilności z szeroką rozpiętością tonalną.",

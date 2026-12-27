@@ -30,6 +30,8 @@ endfunction()
 # The scheduler's tests are OMS's (extern/ORGModuleServices/tests/Async/TbbSchedulerTests.cpp) and SSETaskSchedulingFramework's.
 # What a water draw comes to in each frame, against GetRenderPasses.
 dclf_test(DclfWaterPassesTests WaterPassesTests.cpp)
+# What the log says about a call that is refused in every frame.
+dclf_test(RefusalLogTests RefusalLogTests.cpp)
 # The claimed water a wading mask gets stamps from.
 dclf_test(DclfWadingStampsTests WadingStampsTests.cpp)
 dclf_test(DclfPortalProgramModelTests PortalProgramModelTests.cpp)

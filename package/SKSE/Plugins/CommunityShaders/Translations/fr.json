@@ -1496,8 +1496,6 @@
     "feature.hdr_display.enable_hdr_tooltip_not_detected": "Écran HDR non détecté. Utilisez le bouton Avancé pour forcer.",
     "feature.hdr_display.enable_hdr_tooltip_windows_off": "L'écran prend en charge le HDR, mais le HDR de Windows est désactivé. Activez le HDR dans les paramètres d'affichage de Windows, puis redémarrez le jeu.",
     "feature.hdr_display.enabled_without_detected_display": "Le HDR est activé, mais aucun écran HDR n'a été détecté.",
-    "feature.hdr_display.exclusive_fullscreen_warning": "AVERTISSEMENT : plein écran exclusif détecté.",
-    "feature.hdr_display.exclusive_fullscreen_warning_detail": "Le HDR n'est pas compatible avec le plein écran exclusif et peut ne pas fonctionner correctement. Passez en mode Fenêtré sans bordure pour une prise en charge correcte du HDR.",
     "feature.hdr_display.force_enable_hdr": "Forcer l'activation du HDR",
     "feature.hdr_display.force_enable_hdr_confirm": "Continuez uniquement si vous disposez d'un écran compatible HDR qui n'a pas été correctement détecté.",
     "feature.hdr_display.force_enable_hdr_detected_warning": "Le HDR n'a pas été détecté sur votre écran.",
