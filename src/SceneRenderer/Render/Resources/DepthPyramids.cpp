@@ -11,22 +11,15 @@
 
 namespace SceneRenderer::Draws
 {
-
-	bool DepthPyramidsEnabled()
-	{
-		return Extensions::DepthPyramidOf() != nullptr;
-	}
-
 	std::shared_ptr<DepthPyramid> MakeDepthPyramid(std::string_view a_name, const org::services::HzbLayout& a_layout)
 	{
-		if (!DepthPyramidsEnabled() || !a_layout.width || !a_layout.height || !a_layout.mips)
+		if (!Extensions::DepthPyramidOf() || !a_layout.width || !a_layout.height || !a_layout.mips)
 			return nullptr;
 		auto pyramid = std::make_shared<DepthPyramid>();
 		pyramid->layout = a_layout;
 		pyramid->texture = org::PixelBuffer::CreateSharedUnmaterialized(org::services::HzbTextureDescription(a_layout));
 		pyramid->texture->SetName(std::string(a_name));
 		pyramid->counter = CreateWords(std::max(a_layout.layers, 1u), true, fmt::format("{}-counter", a_name).c_str());
-		pyramid->history.resize(std::max(a_layout.layers, 1u));
 		return pyramid;
 	}
 }

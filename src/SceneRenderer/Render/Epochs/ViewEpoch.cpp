@@ -4,7 +4,6 @@
 #include "SceneRenderer/Extensions/LightVolumes.h"
 #include "SceneRenderer/Gpu/NamedRefs.h"
 #include "SceneRenderer/Render/Internal.h"
-#include "SceneRenderer/Render/Resources/DepthPyramids.h"
 #include "SceneRenderer/Render/Resources/FrameRecords.h"
 #include "Snapshot/CoreFrame.h"
 #include "Snapshot/EngineReads.h"
@@ -36,7 +35,7 @@ namespace SceneRenderer
 						epochs.epochs, { epochs.segments[0], epochs.segments[1] }, entry.name.c_str(), entry.prefix.c_str(), entry.blocks.c_str(), entry.target.c_str(),
 						{ entry.labels[0].c_str(), entry.labels[1].c_str(), entry.labels[2].c_str(), entry.labels[3].c_str(), entry.labels[4].c_str() },
 						pipeline.cull != Api::ViewPipeline::Cull::None, entry.targetImport == Api::ViewTargetImport::Owned,
-						entry.targetImport == Api::ViewTargetImport::OwnedDepth, pipeline, Api::ViewPipelineStages(pipeline) };
+						Api::ViewPipelineStages(pipeline) };
 				}
 				return traits;
 			}();
@@ -145,20 +144,8 @@ namespace SceneRenderer
 			// Slots whose depth and colour pipelines match share a bucket, in the order they are first seen.
 			org::services::BucketGrouping<std::pair<rhi::PipelineHandle, rhi::PipelineHandle>> grouping;
 			for (std::uint32_t p = 0; p < slots; ++p) {
-				if (!a_traits.depthOnly && (p >= a_slotPipelines.size() || !a_slotPipelines[p].valid() || !a_main.zBucketCapacity[p]))
+				if (p >= a_slotPipelines.size() || !a_slotPipelines[p].valid() || !a_main.zBucketCapacity[p])
 					continue;
-				// A depth-only set draws every slot that has a depth pipeline, with no colour pipeline.
-				if (a_traits.depthOnly) {
-					const std::uint32_t group = ZGroupOf(a_lookups, a_indirect, p);
-					if (!a_main.zBucketCapacity[p] || group >= a_indirect.zPipelines.size() || !a_indirect.zPipelines[group].valid())
-						continue;
-					const std::uint32_t bucket = grouping.Add({ a_indirect.zPipelines[group], rhi::PipelineHandle{} });
-					if (bucket == a_out.buckets.size())
-						a_out.buckets.push_back(ViewFrame::Bucket{ a_indirect.zPipelines[group], {}, 0, 0 });
-					a_out.buckets[bucket].capacity += a_main.zBucketCapacity[p];
-					a_out.map[p] = bucket;
-					continue;
-				}
 				rhi::PipelineHandle depth{};
 				if (a_traits.depthPass) {
 					const std::uint32_t group = ZGroupOf(a_lookups, a_indirect, p);
@@ -198,7 +185,6 @@ namespace SceneRenderer
 			frame->forward = a_in.plan.forward;
 			frame->latchLayout = latches.layout;
 			frame->map = std::make_shared<const std::vector<std::uint32_t>>(a_in.plan.map);
-			frame->pyramid = a_in.pyramid;
 			// Each draw family's faces: a cull thread per word of its lists' units.
 			for (std::size_t d = 0; d < Extensions::kDrawFamilies; ++d) {
 				const auto& in = a_in.faces[d];
@@ -236,9 +222,6 @@ namespace SceneRenderer
 			for (std::uint32_t f = 0; f < traits.faces; ++f) {
 				const std::uint32_t face = latches.layout.FaceOffset(f);
 				fromZeros.copies.push_back({ a_resources.bucketCounts->Key(), 0, bucketBytes, std::uint64_t(f) * latches.layout.buckets * 4 });
-				// The second pass's count block for the face.
-				if (frame->pyramid)
-					fromZeros.copies.push_back({ a_resources.bucketCounts->Key(), 0, bucketBytes, std::uint64_t(traits.faces + f) * latches.layout.buckets * 4 });
 				fromLatch.copies.push_back({ a_resources.blocks.get(), face, kViewBlockBytes, std::uint64_t(f) * kViewBlockBytes });
 				for (std::size_t d = 0; d < Extensions::kDrawFamilies; ++d)
 					if (frame->faces[d].pipeline.valid() && a_resources.faceRows[d][f] && a_resources.faceLists[d][f]) {
@@ -246,11 +229,6 @@ namespace SceneRenderer
 						fromLatch.copies.push_back({ a_resources.faceRows[d][f].get(), face + entry.faceLayout.rowInFace, entry.contribution.faces.rowBytes, 0 });
 						fromLatch.copies.push_back({ a_resources.faceLists[d][f]->Key(), face + entry.faceLayout.headerInFace, entry.contribution.faces.headerBytes, 0 });
 					}
-			}
-			// The retest list's dispatch starts each frame at no groups, and SPD's counter at zero.
-			if (frame->pyramid) {
-				fromLatch.copies.push_back({ a_resources.retestDispatch.get(), latches.layout.RetestResetOffset(), static_cast<std::uint32_t>(sizeof(kRetestDispatchReset)), 0 });
-				fromZeros.copies.push_back({ frame->pyramid->counter.get(), 0, frame->pyramid->layout.layers * 4, 0 });
 			}
 			if (!a_in.frameCopies.empty()) {
 				auto& fromFrame = frame->latched[ViewFrame::kFrameList];
@@ -334,18 +312,6 @@ namespace SceneRenderer
 		// ViewFaces scans the inputs once for every face, with face 0's dispatch. A face not drawn, or not given, tests nothing.
 		static const ViewFace kNotDrawn{};
 		const bool anyDrawn = std::any_of(a_faces.begin(), a_faces.begin() + std::min<std::size_t>(a_faces.size(), traits.faces), [](const ViewFace& a_face) { return a_face.drawn; });
-		// Two passes: the pyramid's area over the rendered area, and the dispatch the retest list's appends grow.
-		auto* pyramid = a_shape.pyramid.get();
-		std::uint32_t hzbUvScale = 0;
-		if (pyramid) {
-			const auto domain = org::services::HzbDomain(pyramid->layout);
-			const auto scale = [](std::uint32_t a_rendered, std::uint32_t a_covered) {
-				const double ratio = a_covered ? std::min(1.0, double(a_rendered) / double(a_covered)) : 0.0;
-				return static_cast<std::uint32_t>(std::lround(ratio * 65535.0)) & 0xFFFFu;
-			};
-			hzbUvScale = scale(a_shape.width, domain.width) | (scale(a_shape.height, domain.height) << 16);
-			LatchWrite(latchBlock, labels.latches, latchRun, layout.RetestResetOffset(), std::as_bytes(std::span(kRetestDispatchReset)));
-		}
 		for (std::uint32_t f = 0; f < traits.faces; ++f) {
 			const auto& face = f < a_faces.size() ? a_faces[f] : kNotDrawn;
 			// The face's bucket table.
@@ -357,12 +323,6 @@ namespace SceneRenderer
 				}
 				if (!table.empty())
 					LatchWrite(latchBlock, labels.tables, latchRun, layout.TableOffset(f), std::as_bytes(std::span(table)));
-				// The second pass's table: the same buckets in the face's range after every face's first.
-				if (layout.phases > 1 && !table.empty()) {
-					for (std::size_t i = 0; i < table.size(); i += 2)
-						table[i] += traits.faces * a_shape.sequenceDraws;
-					LatchWrite(latchBlock, labels.tables, latchRun, layout.TableOffset(f, 1), std::as_bytes(std::span(table)));
-				}
 			}
 			const std::uint32_t inputs = face.drawn ? a_inputs : 0u;
 			BuildDrawsLatch latch{};
@@ -386,26 +346,6 @@ namespace SceneRenderer
 				latch.localShadowOffset = region + layout.ShadowVolumeOffset();
 				latch.lightContextsIndex = CullBindingIndex(Api::CullBindingSlot::LightContexts, *scene, frameNumber, Adopted());
 				latch.strictGatesIndex = CullBindingIndex(Api::CullBindingSlot::StrictGates, *scene, frameNumber, Adopted());
-			}
-			if (pyramid) {
-				// The face's layer, and the camera that drew it last if that build can guide this frame's first pass.
-				const std::uint32_t slot = std::min(f, pyramid->layout.layers - 1);
-				auto& history = pyramid->history[slot];
-				latch.phaseTwoBucketTableOffset = region + layout.TableOffset(f, 1);
-				latch.hzbUvScalePacked = hzbUvScale;
-				latch.faceSlot = slot;
-				latch.retestCapacity = kViewRetestCapacity;
-				if (face.drawn && history.valid) {
-					GpuFaceRecord record{};
-					std::memcpy(record.viewProj, history.viewProj.data(), sizeof(record.viewProj));
-					std::memcpy(record.eye, history.eye.data(), sizeof(record.eye));
-					LatchWriteValue(latchBlock, labels.latches, latchRun, layout.RecordOffset(f), record);
-					latch.faceRecordOffset = region + layout.RecordOffset(f);
-				}
-				// A face not drawn leaves its layer cleared, so the next frame has nothing to test against.
-				history.viewProj = face.viewProj;
-				history.eye = { face.eye.x, face.eye.y, face.eye.z };
-				history.valid = face.drawn;
 			}
 			LatchWriteValue(latchBlock, labels.latches, latchRun, f * static_cast<std::uint32_t>(sizeof(BuildDrawsLatch)), latch);
 			if (!face.block.empty())

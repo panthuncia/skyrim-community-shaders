@@ -54,8 +54,6 @@ namespace SceneRenderer
 			{ CpuRecord, "CS_DCLF_CPU_RECORD", N },
 			{ CpuBatch, "CS_DCLF_CPU_BATCH", N },
 			{ PlainSnowSparkle, "CS_DCLF_PLAIN_SNOW_SPARKLE", Reduced::UnlessOne },
-			// A view set's or the main view's pipeline choice, over its own, for measurement.
-			{ ViewOcclusion, "CS_DCLF_VIEW_OCCLUSION", N },
 			{ FoliageVisbuf, "CS_DCLF_FOLIAGE_VISBUF", Reduced::Zero },
 			// Parity checks: a live path against a from-scratch reference, logging each mismatch.
 			{ Parity, "CS_DCLF_PARITY", N },
