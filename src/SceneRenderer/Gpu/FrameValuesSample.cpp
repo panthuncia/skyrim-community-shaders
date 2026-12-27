@@ -449,15 +449,12 @@ namespace SceneRenderer
 						a_visit(slot);
 		};
 		const std::size_t slots = a_out.size();
-		const auto copyColumn = [&](auto& a_column, auto BindlessPlacement::* a_field) {
-			a_column.resize(slots);
-			for (std::size_t i = 0; i < slots; ++i)
-				std::memcpy(a_column[i].data(), a_out[i].*a_field, sizeof(a_out[i].*a_field));
-		};
 		const auto make = [&](bool a_owners) {
 			auto table = std::make_unique<Direct::SnapshotSpheres>();
 			table->seq = a_job.seq;
-			copyColumn(table->sphere, &BindlessPlacement::bound);
+			table->sphere.resize(slots);
+			for (std::size_t i = 0; i < slots; ++i)
+				std::memcpy(table->sphere[i].data(), a_out[i].bound, sizeof(a_out[i].bound));
 			if (a_owners) {
 				table->owner.resize(slots, nullptr);
 				for (std::size_t i = 0; i < std::min(rowOwners.size(), slots); ++i)
@@ -470,8 +467,6 @@ namespace SceneRenderer
 		if (asked(SphereReader::Streaming)) {
 			DCLF_ZONE("CS.DCLF.FrameValues.StreamingSpheres");
 			auto table = make(true);
-			if (MeshDetail::Enabled())
-				copyColumn(table->world, &BindlessPlacement::world);
 			forStaged([&](std::uint32_t a_slot) {
 				if (a_slot < slots)
 					table->owner[a_slot] = nullptr;

@@ -55,12 +55,12 @@ in, and the lines say so.
 
 ### Switches for one run
 
-| Switch                                                          | Effect                                                                                                                                                                                |
-| --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `CS_DISABLE_FEATURES=<short name>,...`                          | Those features are off for this run. The saved settings stay. Shaders compile on demand then, so wait before you judge a picture. Set it in the environment, not in a file that stays |
-| `CS_DCLF_PIPELINE=gpu` or `cpu`                                 | Draws are culled and recorded by the GPU, or by the CPU, in every cell. The default takes the GPU outdoors and the CPU indoors                                                        |
-| `CS_DCLF_CULL=off` or `frustum`                                 | GPU culling off, or without occlusion                                                                                                                                                 |
-| `CS_DCLF_TEX_STREAM_FULL=1`, `CS_DCLF_TEX_STREAM_DELAY_MS=<ms>` | [Texture streaming](./texture-streaming.md#switches): every texture at full size; late windows                                                                                        |
+| Switch                                 | Effect                                                                                                                                                                                |
+| -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `CS_DISABLE_FEATURES=<short name>,...` | Those features are off for this run. The saved settings stay. Shaders compile on demand then, so wait before you judge a picture. Set it in the environment, not in a file that stays |
+| `CS_DCLF_PIPELINE=gpu` or `cpu`        | Draws are culled and recorded by the GPU, or by the CPU, in every cell. The default takes the GPU outdoors and the CPU indoors                                                        |
+| `CS_DCLF_CULL=off` or `frustum`        | GPU culling off, or without occlusion                                                                                                                                                 |
+| `CS_DCLF_TEX_STREAM_DELAY_MS=<ms>`     | [Texture streaming](./texture-streaming.md#switches): late windows                                                                                                                    |
 
 ## Parity checks
 

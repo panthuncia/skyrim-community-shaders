@@ -15,7 +15,6 @@
 #include "SceneRenderer/Extensions/Views.h"
 #include "SceneRenderer/Gpu/DrawnChanges.h"
 #include "SceneRenderer/Gpu/FrameValues.h"
-#include "SceneRenderer/Gpu/MeshDetail.h"
 #include "SceneRenderer/Gpu/ShadowEvents.h"
 #include "SceneRenderer/LatePoses/LatePoseOverrides.h"
 #include "SceneRenderer/Runtime/OnceGate.h"

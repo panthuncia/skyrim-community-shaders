@@ -11,7 +11,6 @@
 #include "SceneRenderer/EngineAccess/Walkers.h"
 #include "Snapshot/EngineReads.h"
 
-#include "SceneRenderer/Gpu/MeshDetail.h"
 #include "SceneRenderer/Gpu/ScenePublish.h"
 
 #include "Globals.h"
@@ -368,8 +367,6 @@ namespace SceneRenderer::SceneCapture
 			ranges(&a_geometry, r.ranges);
 		if (const auto copy = a_copy ? Extensions::GeometryTypeContributionOf(r.type).copy : nullptr)
 			r.copy = copy(&a_geometry);
-		if (a_copy)
-			r.detail = MeshDetail::Capture(a_geometry);
 		return r;
 	}
 

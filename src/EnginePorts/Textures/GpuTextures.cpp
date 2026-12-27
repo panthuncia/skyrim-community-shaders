@@ -1534,7 +1534,7 @@ namespace DCLF
 		if (!Impl::MakeContext(context))
 			return;
 		// Must run before any material row is packed. A row is written once and names the feedback buffer.
-		if (TextureStreaming::Enabled() && !TextureStreaming::FullMode())
+		if (TextureStreaming::Enabled())
 			TextureFeedback::Ensure();
 		impl->cleanup.store(context.cleanup, std::memory_order_release);
 		const auto registry = impl->RegistryOrMake(*context.cleanup);

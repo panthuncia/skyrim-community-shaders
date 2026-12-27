@@ -7,11 +7,6 @@
 // The slot tables, their indices by key, object indices, slot references and the geometry scan's index.
 // A private base of Scene::Coordinator. Its functions are declared in Coordinator.h.
 
-namespace SceneRenderer::MeshDetail
-{
-	class Detail;
-}
-
 namespace SceneRenderer::Scene
 {
 	/**
@@ -99,9 +94,8 @@ namespace SceneRenderer::Scene
 			std::uint32_t indexCount = 0;
 			std::uint32_t firstIndex = 0;            // an index range (object LOD's visible ranges); 0: the whole
 			std::array<std::uint32_t, 2> lodEnds{};  // GeometryBuffers::lodEnds
-			std::shared_ptr<MeshDetail::Detail> detail;
-			bool layer = false;        // a non-TriShape key (Tables::geometryLayerKey): a layer's second index list, particle quads
-			bool ownsBuffers = false;  // key is DCLF's own and never reused: its slot follows it to other buffers, for every object on it
+			bool layer = false;                      // a non-TriShape key (Tables::geometryLayerKey): a layer's second index list, particle quads
+			bool ownsBuffers = false;                // key is DCLF's own and never reused: its slot follows it to other buffers, for every object on it
 
 			GeometryKey SlotKey() const { return ownsBuffers ? GeometryKey{ key } : GeometryKey{ key, vertexBuffer, indexBuffer }; }
 
