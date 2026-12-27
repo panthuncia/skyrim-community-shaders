@@ -11,6 +11,7 @@
 #include "SceneRenderer/Extensions/ProgramFamilies.h"
 #include "SceneRenderer/Extensions/Views.h"
 #include "SceneRenderer/Gpu/BuildExecutor.h"
+#include "SceneRenderer/Gpu/Pipelines/DeclaredTargets.h"
 #include "SceneRenderer/Gpu/Pipelines/DrawPipelines.h"
 #include "SceneRenderer/Gpu/Pipelines/DrawPipelinesRhi.h"
 #include "SceneRenderer/Gpu/Pipelines/EngineStates.h"
@@ -36,6 +37,7 @@
 #include "SceneRenderer/Observe/Observation.h"
 #include "SceneRenderer/Observe/Policy.h"
 #include "SceneRenderer/Render/Dropped.h"
+#include "SceneRenderer/Render/Resources/GpuLayouts.h"
 #include <algorithm>
 #include <atomic>
 #include <limits>
@@ -97,14 +99,14 @@ namespace SceneRenderer
 		WakePipelineLane();
 	}
 
-	void DrawPipelines::InitShadowInputs(DXGI_FORMAT a_format, RE::BSShader& a_utility)
+	void DrawPipelines::InitShadowInputs(DXGI_FORMAT a_format, DXGI_FORMAT a_occlusionFormat, RE::BSShader& a_utility)
 	{
 		auto& input = impl->renderInput;
-		if (a_format == DXGI_FORMAT_UNKNOWN)
-			::RenderGraph::Fatal("Drawcall Limit Fix", "the engine's shadow map has no declared format");
-		// A second call with the same format does nothing.
+		if (a_format == DXGI_FORMAT_UNKNOWN || a_occlusionFormat == DXGI_FORMAT_UNKNOWN)
+			::RenderGraph::Fatal("Drawcall Limit Fix", "the engine's shadow map or its precipitation map has no declared format");
+		// A second call with the same formats does nothing.
 		if (input.shadowFormat != DXGI_FORMAT_UNKNOWN) {
-			if (input.shadowFormat != a_format)
+			if (input.shadowFormat != a_format || input.occlusionFormat != a_occlusionFormat)
 				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("the shadow map format changed ({} -> {}); it is fixed for the session",
 															   static_cast<int>(input.shadowFormat), static_cast<int>(a_format)));
 			return;
@@ -112,6 +114,7 @@ namespace SceneRenderer
 		if (!Enabled())
 			return;
 		input.shadowFormat = a_format;
+		input.occlusionFormat = a_occlusionFormat;
 		input.utility = &a_utility;
 		impl->PostInput(*this);
 	}
@@ -150,8 +153,7 @@ namespace SceneRenderer
 			logger::warn("[DCLF] on-demand SPIR-V compile: Utility {} of technique {:08X} outside the derived stage batch, unexpected ({}), {}", ShaderPrograms::OnDemandStages(onDemand),
 				a_key.technique, SIE::ShaderCache::Instance().IsCompiling() ? "Community Shaders' compile workers still busy" : "Community Shaders' compile workers idle",
 				casters);
-		const DXGI_FORMAT depthFormat = input->shadowFormat;
-		auto manifestIdentity = ShadowManifestIdentity(a_key, depthFormat, rasterState);
+		auto manifestIdentity = ShadowManifestIdentity(a_key, rasterState);
 		if (programFailed.failed) {
 			if (StartupOnly(a_key))
 				return ForgetStartupKey(a_key, ProgramFailureReason(programFailed));
@@ -166,8 +168,8 @@ namespace SceneRenderer
 			return;
 		}
 		const std::string id = fmt::format("dclf.shadow.{:08X}.{:X}.{:016X}.{}", a_key.technique, a_key.rasterFlags, a_key.vertexLayout, a_key.viewState);
-		const auto build = [device = device, layout = ShadowLayout(), key = a_key, depthFormat, rasterState](const ShaderPrograms::ShadowProgram& a_program) {
-			return BuildShadow(device, layout, key, &a_program, depthFormat, rasterState);
+		const auto build = [device = device, layout = ShadowLayout(), key = a_key, rasterState](const ShaderPrograms::ShadowProgram& a_program) {
+			return BuildShadow(device, layout, key, &a_program, rasterState);
 		};
 		auto live = MakeLive(id, ShaderPrograms::SourcePathOf(*input->utility), *program, [technique = programTechnique, utility = input->utility](ShaderPrograms::Rebuilt<ShaderPrograms::ShadowProgram> a_done) { ShaderPrograms::Get().RebuildShadow(technique, *utility, std::move(a_done)); }, build);
 		s.entries.try_emplace(a_key);
@@ -191,7 +193,7 @@ namespace SceneRenderer
 		s.counters.requested.fetch_add(1, std::memory_order_relaxed);
 		if (!startup)
 			logger::warn("[DCLF] on-demand pipeline build: shadow technique {:08X}, raster {:X}, vertex layout {:016X}, view state {}, format {}, {}", a_key.technique,
-				a_key.rasterFlags, a_key.vertexLayout, a_key.viewState, static_cast<int>(depthFormat), casters);
+				a_key.rasterFlags, a_key.vertexLayout, a_key.viewState, static_cast<int>(rasterState.depthFormat), casters);
 	}
 
 	void DrawPipelines::Impl::AdmitShadow()
@@ -238,7 +240,7 @@ namespace SceneRenderer
 	}
 
 	org::services::PipelinePayload DrawPipelines::Impl::BuildShadow(rhi::Device a_device, rhi::PipelineLayoutHandle a_layout, ShadowPipelineKey a_key,
-		const ShaderPrograms::ShadowProgram* a_program, DXGI_FORMAT a_depthFormat, ShadowRasterState a_state)
+		const ShaderPrograms::ShadowProgram* a_program, ShadowRasterState a_state)
 	{
 		auto [vertex, pixel] = Parse<2>({ a_program->vertex, a_program->pixel });
 		CheckBindings(vertex, false);
@@ -247,11 +249,11 @@ namespace SceneRenderer
 		AddUsage(vertex, false, built->usage[kColorVariant]);
 		AddUsage(pixel, true, built->usage[kColorVariant]);
 		// No vertex input state. It is bound by its draws, not from an execution set.
-		PipelineDesc desc(a_layout, a_program->vertex, a_program->pixel, a_depthFormat);
+		PipelineDesc desc(a_layout, a_program->vertex, a_program->pixel, a_state.depthFormat);
 		desc.raster.rs.cull = (a_key.rasterFlags & kRasterTwoSided) ? rhi::CullMode::None : a_state.cull;
 		desc.raster.rs.frontCCW = a_state.frontCCW;
-		// The integer DepthBias passes through as the constant factor. Shadow maps are D16_UNORM, where Vulkan's default
-		// representation matches the engine's D3D11 bias.
+		// The integer DepthBias passes through as the constant factor. Vulkan's default representation matches the engine's D3D11 bias
+		// for D16_UNORM and for D32_FLOAT, the formats of the shadow maps.
 		desc.raster.rs.depthBias = a_state.depthBias;
 		desc.raster.rs.depthBiasClamp = a_state.depthBiasClamp;
 		desc.raster.rs.slopeScaledDepthBias = a_state.slopeScaledDepthBias;
@@ -283,13 +285,14 @@ namespace SceneRenderer
 		state.cull = a_desc.CullMode == D3D11_CULL_NONE ? rhi::CullMode::None : a_desc.CullMode == D3D11_CULL_FRONT ? rhi::CullMode::Front :
 		                                                                                                              rhi::CullMode::Back;
 		state.frontCCW = a_desc.FrontCounterClockwise != FALSE;
+		state.depthFormat = a_renderMode == Draws::kOcclusionRenderMode ? DeclaredTargets::OcclusionMap() : DeclaredTargets::ShadowMap();
 		bool added = false;
 		const std::uint32_t id = impl->ShadowRasterStateIdOf(state, added);
 		if (!added)
 			return id;
-		logger::info("[DCLF] shadow view rasterizer state {} (mode {:#x}): depth bias {} (clamp {}, slope {}), cull {}, front {}, depth {}", id, a_renderMode,
+		logger::info("[DCLF] shadow view rasterizer state {} (mode {:#x}): depth bias {} (clamp {}, slope {}), cull {}, front {}, depth {}, format {}", id, a_renderMode,
 			state.depthBias, state.depthBiasClamp, state.slopeScaledDepthBias, static_cast<int>(a_desc.CullMode), a_desc.FrontCounterClockwise ? "CCW" : "CW",
-			state.depthClip ? "clipped" : "clamped");
+			state.depthClip ? "clipped" : "clamped", static_cast<int>(state.depthFormat));
 		// Keys of this id wait in the lane until it arrives with the frame's inputs.
 		if (Enabled())
 			impl->PostInput(*this);

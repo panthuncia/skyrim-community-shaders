@@ -740,6 +740,8 @@ namespace SceneRenderer
 			bool windowClip = false;
 			// Only names an unculled twin's id (ShadowTwoSidedTwin). No pipeline is built from such a state, so no manifest line has one.
 			bool twoSidedTwin = false;
+			// The view's map's. The occlusion maps can have another one than the shadow maps.
+			DXGI_FORMAT depthFormat = DXGI_FORMAT_UNKNOWN;
 
 			bool operator==(const ShadowRasterState&) const = default;
 		};
@@ -869,7 +871,7 @@ namespace SceneRenderer
 			RE::BSShader* lighting = nullptr;
 			std::array<const void*, Extensions::kProgramFamilies> familySource{};
 			RE::BSShader* utility = nullptr;
-			DXGI_FORMAT shadowFormat = DXGI_FORMAT_UNKNOWN;
+			DXGI_FORMAT shadowFormat = DXGI_FORMAT_UNKNOWN, occlusionFormat = DXGI_FORMAT_UNKNOWN;
 			std::shared_ptr<const std::vector<ShadowRasterState>> shadowStates;
 			std::array<ForwardTargets, Extensions::kViewSets> viewTargets{};
 			// Every deferred state asked for, valid or not, and each range's target formats.
@@ -1230,10 +1232,10 @@ namespace SceneRenderer
 		/** @brief Decodes a main line. False when malformed. */
 		static bool MainFromManifest(const PipelineWords& a_identity, const PipelineWords& a_inputs, PipelineKey& a_key, TargetFormats& a_targets, bool& a_frontCCW,
 			std::uint32_t& a_bits, EngineState& a_state);
-		/** @brief A shadow key's manifest identity: the key's words without the session's view state id, the format and the view's rasterizer state. */
-		static PipelineWords ShadowManifestIdentity(const ShadowPipelineKey& a_key, DXGI_FORMAT a_format, const ShadowRasterState& a_state);
+		/** @brief A shadow key's manifest identity: the key's words without the session's view state id, and the view's state. */
+		static PipelineWords ShadowManifestIdentity(const ShadowPipelineKey& a_key, const ShadowRasterState& a_state);
 		/** @brief Decodes a shadow line. The key's view state is left 0. False when malformed. */
-		static bool ShadowFromManifest(const PipelineWords& a_identity, ShadowPipelineKey& a_key, DXGI_FORMAT& a_format, ShadowRasterState& a_state);
+		static bool ShadowFromManifest(const PipelineWords& a_identity, ShadowPipelineKey& a_key, ShadowRasterState& a_state);
 		/** @brief Decodes state words (EngineStateWords). False when malformed or not for a_bits. */
 		static bool EngineStateFromWords(const PipelineWords& a_inputs, std::uint32_t a_bits, EngineState& a_state);
 		/** @brief A forward key's manifest identity: the key's words, its view's targets and the winding. */
@@ -1643,7 +1645,7 @@ namespace SceneRenderer
 
 		/** @brief One shadow pipeline, depth only with LESS and writes. A two-sided caster draws without culling, as the engine's Utility pass does. */
 		static org::services::PipelinePayload BuildShadow(rhi::Device a_device, rhi::PipelineLayoutHandle a_layout, ShadowPipelineKey a_key,
-			const ShaderPrograms::ShadowProgram* a_program, DXGI_FORMAT a_depthFormat, ShadowRasterState a_state);
+			const ShaderPrograms::ShadowProgram* a_program, ShadowRasterState a_state);
 
 		rhi::Result CreateSignature(SetVersion::ClassSets& a_class, std::uint32_t a_variant);
 		/** @brief a_index's place in its state class: a free position if the class has one, else a new one. Makes the class when it is the first. */

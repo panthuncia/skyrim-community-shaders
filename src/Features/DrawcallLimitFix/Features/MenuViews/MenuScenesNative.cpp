@@ -2524,7 +2524,8 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		RE::BSSpinLockGuard locker(a_manager->GetRuntimeData().lock);
 		const auto scheme = static_cast<std::int32_t>(a_manager->GetSchemeData().currentlightScheme);
 		static const REL::Relocation<bool (*)(void*)> uiShowing{ RELOCATION_ID(79939, 82076) };
-		if ((scheme != a_scheme && a_scheme != 0) || !uiShowing(RE::UI::GetSingleton()))
+		// The journal asks for scheme 0, which has no 3D scene. The engine draws nothing for it, whichever scheme is current.
+		if (a_scheme == 0 || scheme != a_scheme || !uiShowing(RE::UI::GetSingleton()))
 			return 0;
 		auto& native = GetNative();
 		if (scheme < 0 || scheme >= static_cast<std::int32_t>(native.schemeRenders.size()))
@@ -2535,9 +2536,9 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		// The page targets get their memory once the book is open. Until its pages are drawn the book would show empty ones.
 		if (scheme == static_cast<std::int32_t>(RE::INTERFACE_LIGHT_SCHEME::kBook) && !::RenderGraph::Engine::Scaleform::BookPagesDrawn())
 			return 0;
-		// The journal's scheme (0) has no 3D scene, and no menu pushes scheme 5 (the light scheme push, AE 0x1409738f0, has callers for 0 to
-		// 4, 6 and 7 only). What the engine would set for a scene of theirs (its targets, its TAA) is not known here.
-		if (scheme == 0 || scheme == 5) {
+		// No menu pushes scheme 5 (the light scheme push, AE 0x1409738f0, has callers for 0 to 4, 6 and 7 only). What the engine would set
+		// for such a scene (its targets, its TAA) is not known here.
+		if (scheme == 5) {
 			if (!root->GetChildren().empty())
 				::RenderGraph::Frame::Driver::NoteTapError(::RenderGraph::Frame::Driver::TapError::NoPass, ::RenderGraph::Frame::SegmentId::Ui,
 					std::format("a menu's 3D scene has light scheme {}, which no menu of the game draws one with; it is not drawn", scheme));

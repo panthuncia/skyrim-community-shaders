@@ -68,6 +68,7 @@ dclf_test(DclfChangeOrderTests ChangeOrderTests.cpp)
 # The distance fade of decals.
 dclf_test(DclfLodFadeTests LodFadeTests.cpp)
 dclf_test(CameraAnglesTests CameraAnglesTests.cpp)
+dclf_test(DueMenuTests DueMenuTests.cpp)
 dclf_test(HistoryResetTests HistoryResetTests.cpp)
 dclf_test(UpscalerMemoryTests UpscalerMemoryTests.cpp)
 if(WIN32)

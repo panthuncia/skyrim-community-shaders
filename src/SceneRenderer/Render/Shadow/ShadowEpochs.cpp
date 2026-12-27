@@ -775,7 +775,7 @@ namespace SceneRenderer
 		for (std::uint32_t m = 0; m < kShadowModeCount; ++m)
 			if (modeUsed[m])
 				a_modeRasterStates[m] = readyStates[m];
-		// One pipeline set per shadow map format. Every engine target is D16.
+		// The three engine targets have one format (DeclaredTargets::ShadowMap).
 		const DXGI_FORMAT dsvFormat = pendingViews.empty() ? shadowTargetFormat : pendingViews.front().dsvFormat;
 		if (dsvFormat != shadowTargetFormat) {
 			shadowTargetFormat = dsvFormat;

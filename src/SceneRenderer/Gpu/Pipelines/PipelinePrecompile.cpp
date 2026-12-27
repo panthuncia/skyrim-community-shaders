@@ -213,15 +213,15 @@ namespace SceneRenderer
 		return EngineStateFromWords(a_inputs, a_bits, a_state);
 	}
 
-	PipelineWords DrawPipelines::Impl::ShadowManifestIdentity(const ShadowPipelineKey& a_key, DXGI_FORMAT a_format, const ShadowRasterState& a_state)
+	PipelineWords DrawPipelines::Impl::ShadowManifestIdentity(const ShadowPipelineKey& a_key, const ShadowRasterState& a_state)
 	{
 		using namespace PipelinePrecompileDetail;
 		return { a_key.technique, a_key.rasterFlags, static_cast<std::uint32_t>(a_key.vertexLayout), static_cast<std::uint32_t>(a_key.vertexLayout >> 32),
-			static_cast<std::uint32_t>(a_format), FloatWord(a_state.depthBias), FloatWord(a_state.depthBiasClamp), FloatWord(a_state.slopeScaledDepthBias),
+			static_cast<std::uint32_t>(a_state.depthFormat), FloatWord(a_state.depthBias), FloatWord(a_state.depthBiasClamp), FloatWord(a_state.slopeScaledDepthBias),
 			static_cast<std::uint32_t>(a_state.cull), a_state.frontCCW ? 1u : 0u, (a_state.depthClip ? 1u : 0u) | (a_state.windowClip ? 2u : 0u) };
 	}
 
-	bool DrawPipelines::Impl::ShadowFromManifest(const PipelineWords& a_identity, ShadowPipelineKey& a_key, DXGI_FORMAT& a_format, ShadowRasterState& a_state)
+	bool DrawPipelines::Impl::ShadowFromManifest(const PipelineWords& a_identity, ShadowPipelineKey& a_key, ShadowRasterState& a_state)
 	{
 		using namespace PipelinePrecompileDetail;
 		if (a_identity.size() != kShadowManifestIdentityWords)
@@ -233,7 +233,7 @@ namespace SceneRenderer
 		a_key.technique = w[0];
 		a_key.rasterFlags = w[1];
 		a_key.vertexLayout = std::uint64_t{ w[2] } | (std::uint64_t{ w[3] } << 32);
-		a_format = static_cast<DXGI_FORMAT>(w[4]);
+		a_state.depthFormat = static_cast<DXGI_FORMAT>(w[4]);
 		a_state.depthBias = WordFloat(w[5]);
 		a_state.depthBiasClamp = WordFloat(w[6]);
 		a_state.slopeScaledDepthBias = WordFloat(w[7]);
@@ -405,14 +405,13 @@ namespace SceneRenderer
 				const bool expanded = keys.IsExpanded(tag, identity);
 				if (shadowTag) {
 					ShadowPipelineKey key{};
-					DXGI_FORMAT format = DXGI_FORMAT_UNKNOWN;
 					Impl::ShadowRasterState raster{};
-					if (!Impl::ShadowFromManifest(identity, key, format, raster)) {
+					if (!Impl::ShadowFromManifest(identity, key, raster)) {
 						++malformed;
 						continue;
 					}
 					// While no feature clips the sun's casters (Extensions::SetSunCasterClipIds), the lines with window-clip states are skipped too.
-					if (format != input.shadowFormat || (raster.windowClip && Extensions::SunCasterClipIds().empty())) {
+					if ((raster.depthFormat != input.shadowFormat && raster.depthFormat != input.occlusionFormat) || (raster.windowClip && Extensions::SunCasterClipIds().empty())) {
 						++job->otherTargets;
 						continue;
 					}
@@ -1026,7 +1025,7 @@ namespace SceneRenderer
 			return;
 		// Its request found the view state among these.
 		if (const auto* input = lane.input.get(); input && input->shadowStates && key.viewState && key.viewState <= input->shadowStates->size())
-			DropStartupLine(std::string(kShadowPipelineTag), ShadowManifestIdentity(key, input->shadowFormat, (*input->shadowStates)[key.viewState - 1]));
+			DropStartupLine(std::string(kShadowPipelineTag), ShadowManifestIdentity(key, (*input->shadowStates)[key.viewState - 1]));
 		logger::warn(
 			"[DCLF] pipeline precompile: shadow technique {:08X}, raster {:X}, vertex layout {:016X}, view state {} failed: {}; left out of the next startup, "
 			"built again if a view asks for it",
