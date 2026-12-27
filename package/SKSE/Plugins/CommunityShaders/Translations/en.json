@@ -942,7 +942,7 @@
     "feature.camera_latency_fix.raw_input": "Read the Mouse With Raw Input",
     "feature.camera_latency_fix.raw_input_tooltip": "Community Shaders reads the mouse and gamepad on its own thread. On: the mouse comes from Windows Raw Input, every report as it arrives, and the cursor is kept inside the game window while you play. Off: the same thread reads the game's DirectInput mouse 1000 times a second instead. Turn it off if another mod that reads the mouse stops working. The thread also switches to DirectInput by itself when another program keeps taking Raw Input.",
     "feature.camera_latency_fix.unlock_third_person_yaw": "Free Third-Person Camera",
-    "feature.camera_latency_fix.unlock_third_person_yaw_tooltip": "With Late Look, in third person: turning the mouse turns the camera around the character instead of turning the character, as the game does while you stand with your weapon sheathed. Always on while True Directional Movement is installed, which turns the character toward where it moves.",
+    "feature.camera_latency_fix.unlock_third_person_yaw_tooltip": "With Late Look, in third person: turning the mouse turns the camera around the character instead of turning the character, as the game does while you stand with your weapon sheathed. The character then keeps facing its way when it moves or draws a weapon, unless a mod turns it. Always on while True Directional Movement is installed, which turns the character toward where it moves.",
     "feature.category.characters": "Characters",
     "feature.category.display": "Display",
     "feature.category.grass": "Grass",

@@ -1,11 +1,13 @@
 #pragma once
 
 #include "Features/CameraLatencyFix/InputTap.h"
+#include "Features/CameraLatencyFix/LookHooks.h"
 #include "Snapshot/FrameSnapshot.h"
 
 #include <array>
 #include <cstdint>
 #include <string>
+#include <vector>
 
 /**
 * @brief Camera Latency Fix's late look.
@@ -16,10 +18,11 @@
 * does not follow look input (menus, scenes, other camera states, a seat, a stagger, a package that walks the player), the game applies
 * its look vector as it always did.
 *
-* The game half captures a LookCamera block: whether CS drives the camera, the counts applied through, the gains, and the angles the
-* camera stands at by CS's reckoning (the target's heading and pitch, with free rotation). Each render turns the drawn camera to those
-* angles plus the counts read since, times the same gains. The engine's own lag behind the heading (first person's 3D root, third
-* person's chase) drops out, and so does any doubt about which poll a camera holds.
+* The game half captures a LookCamera block: whether CS drives the camera, the counts applied through, the gains, the angles the
+* camera stands at by CS's reckoning (the target's heading and pitch, with free rotation), and the look angles the game built its camera
+* from. Each render turns the drawn camera by the difference of the two plus the counts read since, times the same gains. So the
+* engine's own lag behind the heading (first person's 3D root, third person's chase) drops out, and what the game puts on top of the
+* look (a camera shake, an animation) stays (LookMath.h).
 *
 * Third person's yaw unlock (the setting, or True Directional Movement loaded): the camera keeps free rotation always, so yaw input
 * turns the camera alone and the character's heading is left to the game and its mods.
@@ -65,6 +68,7 @@ namespace CameraLatency::LateLook
 		kWhyNoControls = 1u << 12,        // no PlayerControls or ControlMap
 		kWhyInputBlocked = 1u << 13,      // PlayerControls::blockPlayerInput
 		kWhyLookingDisabled = 1u << 14,   // ControlMap's looking controls are disabled
+		kWhyZoom = 1u << 15,              // third person with Toggle POV held: look input zooms (PlayerControlsData::fovSlideMode)
 	};
 
 	/** @brief LookCamera::cameraState without a camera state. */
@@ -88,10 +92,12 @@ namespace CameraLatency::LateLook
 		float yawPerCount = 0.0f;                        // radians of heading a count of x (positive turns right)
 		float pitchPerCount = 0.0f;                      // radians of elevation a count of y (positive looks up)
 		float yaw = 0.0f, elevation = 0.0f;              // the camera's angles by CS's reckoning: the target's heading and pitch, free rotation added
-		float cameraYaw = 0.0f, cameraElevation = 0.0f;  // the snapshot camera's angles, which can lag those
+		float cameraYaw = 0.0f, cameraElevation = 0.0f;  // the snapshot camera's angles
+		// The look angles the game built the snapshot camera from, before its shake and animation: they can lag yaw and elevation.
+		float baseYaw = 0.0f, baseElevation = 0.0f;
 		std::array<float, 3> pivot{};
 		// The game-driven turn: the heading and elevation change CS's look application did not make (the game turning the player, a
-		// scripted angle, a mod turning the character under free rotation). Summed over the captures of one run, so the presentation
+		// scripted angle, a mod turning the character under free rotation, a camera shake). Summed over the captures of one run, so the presentation
 		// blend can spread it over a main pass while look input stays immediate. Run 0: unknown at this capture.
 		std::uint64_t gameTurnRun = 0;
 		std::array<double, 2> gameTurn{};      // radians of heading and elevation, summed since the run started
@@ -105,6 +111,9 @@ namespace CameraLatency::LateLook
 	struct LookGains
 	{
 		float sensitivity = 0.0125f, xScale = 0.02f, yScale = 0.85f, horseMult = 1.0f, fov = 70.0f;
+		float lookingSpeed = 0.1f, defaultFov = 80.0f, freeRotationSpeed = 3.0f;
+		// Radians a second a look vector of 1 turns the camera's target or, in free rotation, the camera. ReadGains leaves the default.
+		float headingSpeed = 3.14159265f;
 		bool invertY = false;
 		bool mounted = false;
 	};
@@ -112,6 +121,9 @@ namespace CameraLatency::LateLook
 
 	/** @brief Registers the capture and finds whether True Directional Movement is loaded. At load. */
 	void Install();
+
+	/** @brief Late look's own hooks, for LookHooks. Any thread, after Install. */
+	std::vector<LookHooks::OwnHook> OwnHooks();
 
 	/** @brief Whether third person's yaw is unlocked: the setting, or True Directional Movement is loaded. Any thread. */
 	bool YawUnlocked();
@@ -158,7 +170,7 @@ namespace CameraLatency::LateLook
 
 	/**
 	* @brief The drawn main camera for this render: a_view (a_snapshot's main camera, placed by the presentation blend) turned by what
-	* the snapshot camera lags CS's angles, plus the counts read since the capture. Third person orbits a_pivot when given (the blended
+	* the angles the game built it from lag CS's, plus the counts read since the capture. Third person orbits a_pivot when given (the blended
 	* pivot, which goes with a_view's blended position), else the block's. Returns false (a_out untouched) when there is nothing to
 	* correct. Render owner, once a render frame.
 	*/
@@ -175,7 +187,7 @@ namespace CameraLatency::LateLook
 		std::uint64_t noBlock = 0, noView = 0, noInput = 0, degenerate = 0;
 		std::uint64_t pitchAtLimit = 0;  // corrected renders whose elevation was held at the limit
 		double meanCorrectionDeg = 0.0, maxCorrectionDeg = 0.0;
-		double meanLagDeg = 0.0, maxLagDeg = 0.0;  // how far the snapshot cameras stood from CS's angles (the engine's lag)
+		double meanLagDeg = 0.0, maxLagDeg = 0.0;  // how far the snapshot cameras' look was behind CS's angles (the engine's lag)
 		// Game thread: updates whose Apply turned the camera, and those that left look input to the game.
 		std::uint64_t applied = 0, leftToGame = 0;
 	};

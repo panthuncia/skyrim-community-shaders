@@ -21,7 +21,7 @@ namespace
 		RE::NiSourceTexturePtr mask;
 		bool useDiffuseMask{};
 		bool transmitOnly{};
-		std::uint8_t code{};  // InteriorSunWindows::RuleCode
+		std::uint8_t code{};  // InteriorSunWindows::RuleCode; 0 while its mask could not be loaded: the glass is no window
 		std::optional<std::vector<std::string>> whitelist;
 		std::vector<std::string> blacklist;
 
@@ -30,6 +30,9 @@ namespace
 			return (!whitelist || std::ranges::find(*whitelist, mesh) != whitelist->end()) &&
 			       std::ranges::find(blacklist, mesh) == blacklist.end();
 		}
+
+		/** @brief Whether there is something to draw a pane with: the glass's own diffuse, or the mask file. */
+		bool HasMask() const { return useDiffuseMask || (mask && mask->rendererTexture && mask->rendererTexture->resourceView); }
 	};
 
 	struct WindowState
@@ -196,6 +199,8 @@ void InteriorSun::IndexWindowRules()
 	std::vector<std::pair<const std::string*, WindowTextureRule*>> listed;
 	std::uint32_t nextCode = W::kRuleCodeFirstListed;
 	for (auto& [key, rule] : rules) {
+		if (!rule->HasMask())
+			continue;
 		if (!rule->whitelist && rule->blacklist.empty()) {
 			rule->code = static_cast<std::uint8_t>(rule->transmitOnly ? W::kRuleCodeTransmitUnlisted : 1u);
 			continue;

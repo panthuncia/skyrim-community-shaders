@@ -2,6 +2,7 @@
 
 #include "Features/CameraLatencyFix.h"
 #include "Features/CameraLatencyFix/LookHooks.h"
+#include "Features/CameraLatencyFix/LookMath.h"
 #include "Features/CameraLatencyFix/UpdateChain.h"
 #include "Globals.h"
 #include "Input/InputThread.h"
@@ -21,6 +22,7 @@
 #include <cstring>
 #include <mutex>
 #include <numbers>
+#include <optional>
 
 namespace CameraLatency::LateLook
 {
@@ -30,17 +32,8 @@ namespace CameraLatency::LateLook
 		constexpr float kDegrees = 180.0f / kPi;
 		// The elevation a render turns the camera to at most: the game's own limit (Actor::SetLooking).
 		constexpr float kMaxElevation = kPi * 0.5f;
-		// The heading's speed for a look vector of 1, radians a second: the player's movement type turns at 180 degrees a second, and
-		// the movement agent integrates the look vector's x (counts * sensitivity * x scale over the poll's delta) over the update.
-		constexpr float kHeadingSpeed = kPi;
-		// PlayerCamera::ApplyPitchInput: the pitch moves by 0.1 of the look vector's y, scaled down by the world FOV below 80 degrees.
-		constexpr float kPitchGain = 0.1f;
-		constexpr float kPitchFullFov = 80.0f;
 
-		float Wrap(float a_angle)
-		{
-			return std::remainder(a_angle, 2.0f * kPi);
-		}
+		using LookMath::Wrap;
 
 		std::atomic<bool> g_trueDirectionalMovement{ false };
 
@@ -50,12 +43,14 @@ namespace CameraLatency::LateLook
 			InputTap::TapCounts applied{};  // the tap's consumed counts at the last Apply: those are turned or left to the game
 			bool lastApplyTurned = false;   // the last Apply turned the camera (else it left look input to the game)
 			bool yawUnlocked = false;       // Apply keeps third person's free rotation on for the setting (not for True Directional Movement)
+			// The angles this update's camera was built from (CameraShake), before the game's shake and animation. Apply clears it.
+			std::optional<LookMath::Angles> cameraBase;
 			// The turn Apply made since the last capture (radians): the capture's split leaves it out of the game-driven turn.
 			double appliedYaw = 0.0, appliedElevation = 0.0;
 			// The game-driven turn's run (LookCamera::gameTurn): the last capture's values while the camera followed look input.
 			bool turnKnown = false;
 			bool turnThird = false, turnFree = false, turnMounted = false;
-			float yaw = 0.0f, elevation = 0.0f;
+			float yaw = 0.0f, elevation = 0.0f;  // the look target's angles with the game's additions
 			std::uint64_t turnId = 0, turnRun = 0, nextRun = 1;
 			std::array<double, 2> gameTurn{};
 			std::atomic<std::uint64_t> applies{ 0 }, leftToGame{ 0 };
@@ -203,7 +198,7 @@ namespace CameraLatency::LateLook
 				{ kWhyNoView, "no-view" }, { kWhyMenuOwnsLook, "menu-owns-look" }, { kWhyUiTakesInput, "cs-ui-takes-input" },
 				{ kWhyConsoleOrDialogue, "console-or-dialogue" }, { kWhyNotApplied, "not-applied" }, { kWhyNoCamera, "no-camera" },
 				{ kWhyCameraState, "camera-state" }, { kWhyKillMove, "kill-move" }, { kWhyAnimCam, "anim-cam" }, { kWhyHeadingHeld, "heading-held" }, { kWhyNoControls, "no-controls" },
-				{ kWhyInputBlocked, "input-blocked" }, { kWhyLookingDisabled, "looking-disabled" } };
+				{ kWhyInputBlocked, "input-blocked" }, { kWhyLookingDisabled, "looking-disabled" }, { kWhyZoom, "zoom" } };
 			std::string text;
 			for (const auto& [bit, name] : kNames)
 				if (a_why & bit)
@@ -224,7 +219,7 @@ namespace CameraLatency::LateLook
 			bool third = false, free = false, mounted = false, menuOwns = false;
 			InputTap::TapCounts consumed{}, totals{};
 			float yawPerCount = 0.0f, pitchPerCount = 0.0f;
-			float lagYaw = 0.0f, lagElevation = 0.0f;  // radians the snapshot camera stood from CS's angles
+			float lagYaw = 0.0f, lagElevation = 0.0f;  // radians the snapshot camera was built from behind CS's angles
 			float yaw = 0.0f, elevation = 0.0f;        // radians turned
 			bool pitchAtLimit = false;
 		};
@@ -301,6 +296,9 @@ namespace CameraLatency::LateLook
 			RE::Setting* yScale = nullptr;
 			RE::Setting* horseMult = nullptr;
 			RE::Setting* invertY = nullptr;
+			RE::Setting* lookingSpeed = nullptr;
+			RE::Setting* defaultFov = nullptr;
+			RE::Setting* freeRotationSpeed = nullptr;
 		};
 
 		RE::Setting* FindSetting(std::string_view a_name)
@@ -317,7 +315,8 @@ namespace CameraLatency::LateLook
 		const SettingRefs& Settings()
 		{
 			static const SettingRefs refs{ FindSetting("fMouseHeadingSensitivity:Controls"), FindSetting("fMouseHeadingXScale:Controls"),
-				FindSetting("fMouseHeadingYScale:Controls"), FindSetting("fHorseHeadingMovementMult:Controls"), FindSetting("bInvertYValues:Controls") };
+				FindSetting("fMouseHeadingYScale:Controls"), FindSetting("fHorseHeadingMovementMult:Controls"), FindSetting("bInvertYValues:Controls"),
+				FindSetting("fLookingSpeed:Camera"), FindSetting("fDefaultWorldFOV:Display"), FindSetting("fFreeRotationSpeed:Camera") };
 			return refs;
 		}
 
@@ -332,10 +331,12 @@ namespace CameraLatency::LateLook
 		void Gains(const LookGains& a_gains, float& a_yawPerCount, float& a_pitchPerCount)
 		{
 			const float horse = a_gains.mounted ? a_gains.horseMult : 1.0f;
-			const float fov = a_gains.fov > 0.0f && a_gains.fov < kPitchFullFov ? a_gains.fov / kPitchFullFov : 1.0f;
-			a_yawPerCount = a_gains.sensitivity * a_gains.xScale * horse * kHeadingSpeed;
+			// PlayerCamera::ApplyPitchInput: the pitch moves by the looking speed times the look vector's y, less while zoomed in.
+			const float fov = a_gains.fov > 0.0f && a_gains.fov < a_gains.defaultFov ? a_gains.fov / a_gains.defaultFov : 1.0f;
+			// The look vector's x is counts * sensitivity * x scale over the poll's delta, and the game integrates it over the update.
+			a_yawPerCount = a_gains.sensitivity * a_gains.xScale * horse * a_gains.headingSpeed;
 			// Mouse down raises the pitch angle (looks down) unless inverted; elevation is up.
-			a_pitchPerCount = -(a_gains.invertY ? -1.0f : 1.0f) * a_gains.sensitivity * a_gains.yScale * horse * kPitchGain * fov;
+			a_pitchPerCount = -(a_gains.invertY ? -1.0f : 1.0f) * a_gains.sensitivity * a_gains.yScale * horse * a_gains.lookingSpeed * fov;
 		}
 
 		/** @brief What look input turns now: the camera, its state and the actor it follows. */
@@ -349,6 +350,24 @@ namespace CameraLatency::LateLook
 			bool Mounted() const { return actor && actor.get() != player; }
 			bool Free() const { return third && third->freeRotationEnabled; }
 		};
+
+		/** @brief ReadGains with the horizontal speed of what look input turns now. Game thread. */
+		LookGains ReadGains(const LookTarget& a_target)
+		{
+			auto gains = LateLook::ReadGains();
+			gains.mounted = a_target.Mounted();
+			if (a_target.third && (a_target.Free() || gains.mounted)) {
+				// ThirdPersonState's and HorseCameraState's HandleLookInput: the camera turns around its target.
+				gains.headingSpeed = gains.freeRotationSpeed;
+			} else {
+				// The player controls' movement agent turns the player at the current movement type's speed (rotate in place, run), also
+				// while moving: a drawn bow, an attack, a sprint and the beast forms each have their own.
+				RE::Movement::MaxSpeeds speeds{};
+				a_target.player->AsActorState()->DoGetCurrentMaxSpeeds(speeds);
+				gains.headingSpeed = speeds.speeds[RE::Movement::SPEED_DIRECTIONS::kRotations][RE::Movement::MaxSpeeds::kRun];
+			}
+			return gains;
+		}
 
 		/** @brief MovementControllerNPC::movementMode's values in which the player's controls turn the player. */
 		enum MovementMode : std::uint32_t
@@ -420,6 +439,9 @@ namespace CameraLatency::LateLook
 			if (!controls || !controlMap)
 				why |= kWhyNoControls;
 			else {
+				// Held Toggle POV: ThirdPersonState::Update zooms by the look input. First person has no such mode.
+				if (a_target.third && controls->data.fovSlideMode)
+					why |= kWhyZoom;
 				if (controls->GetRuntimeData().blockPlayerInput)
 					why |= kWhyInputBlocked;
 				if (!controlMap->IsLookingControlsEnabled())
@@ -435,7 +457,7 @@ namespace CameraLatency::LateLook
 				return LookLock::NotWorld;
 			if (a_why & (kWhyMenuOwnsLook | kWhyUiTakesInput | kWhyConsoleOrDialogue))
 				return LookLock::Menu;
-			if (a_why & (kWhyNoCamera | kWhyCameraState | kWhyKillMove | kWhyAnimCam | kWhyHeadingHeld | kWhyNotApplied))
+			if (a_why & (kWhyNoCamera | kWhyCameraState | kWhyKillMove | kWhyAnimCam | kWhyHeadingHeld | kWhyZoom | kWhyNotApplied))
 				return LookLock::Camera;
 			if (a_why & (kWhyNoControls | kWhyInputBlocked | kWhyLookingDisabled))
 				return LookLock::Input;
@@ -484,7 +506,8 @@ namespace CameraLatency::LateLook
 
 		/**
 		* @brief Splits the capture's turn into CS's look application and the game's: the game's is the change Apply did not make since
-		* the previous capture, for heading and elevation alike. Game thread.
+		* the previous capture, for heading and elevation alike. What the game added to the camera (a shake, an animation) counts too:
+		* the drawn camera keeps it, so the presentation blend spreads its changes with the rest. Game thread.
 		*/
 		void SplitTurn(LookCamera& a_block, std::uint64_t a_id)
 		{
@@ -495,13 +518,15 @@ namespace CameraLatency::LateLook
 				game.turnKnown = false;
 				return;
 			}
+			const auto added = LookMath::Added({ a_block.cameraYaw, a_block.cameraElevation }, { a_block.baseYaw, a_block.baseElevation });
+			const float yaw = Wrap(a_block.yaw + added.yaw), elevation = a_block.elevation + added.elevation;
 			std::array<double, 2> step{};
 			bool continues = game.turnKnown && game.turnThird == a_block.thirdPerson && game.turnFree == a_block.freeRotation &&
 			                 game.turnMounted == a_block.mounted;
 			if (continues) {
 				// Several applies between two captures can together pass half a turn, so CS's part comes off before the wrap.
-				step[0] = Wrap(static_cast<float>(a_block.yaw - game.yaw - appliedYaw));
-				step[1] = (a_block.elevation - game.elevation) - appliedElevation;
+				step[0] = Wrap(static_cast<float>(yaw - game.yaw - appliedYaw));
+				step[1] = (elevation - game.elevation) - appliedElevation;
 				continues = std::sqrt(step[0] * step[0] + step[1] * step[1]) <= kMaxGameTurnBlend;
 			}
 			if (continues) {
@@ -520,10 +545,65 @@ namespace CameraLatency::LateLook
 			game.turnThird = a_block.thirdPerson;
 			game.turnFree = a_block.freeRotation;
 			game.turnMounted = a_block.mounted;
-			game.yaw = a_block.yaw;
-			game.elevation = a_block.elevation;
+			game.yaw = yaw;
+			game.elevation = elevation;
 			game.turnId = a_id;
 		}
+
+		/**
+		* @brief PlayerCamera::ApplyCameraShake, which the first- and third-person states call once their rotation is built and before
+		* anything goes on top. Keeps the look angles that rotation stands for. Third person's rotation is them (the chased heading and
+		* the pitch, or the horse camera's). First person's has the animated camera node's own turn in it as well, so its angles are the
+		* parts the look gives it: the heading of the player's first-person 3D, which its last update took from the player, and the
+		* player's pitch. Main thread, in PlayerCamera::Update.
+		*/
+		struct CameraShake
+		{
+			static RE::NiQuaternion* thunk(RE::PlayerCamera* a_camera, RE::NiQuaternion* a_out, const RE::NiQuaternion* a_rotation)
+			{
+				ThreadSide::ExpectGame("Camera Latency Fix's camera base");
+				const auto is = [&](RE::CameraState a_state) { return a_camera->IsCurrentState(a_state, a_state); };
+				auto& base = Game().cameraBase;
+				// A transition between states updates both of them and draws neither's rotation.
+				if (is(RE::CameraState::kThirdPerson) || is(RE::CameraState::kMount))
+					base = LookMath::OfQuaternion(a_rotation->w, a_rotation->x, a_rotation->y, a_rotation->z);
+				else if (is(RE::CameraState::kFirstPerson)) {
+					const auto* player = RE::PlayerCharacter::GetSingleton();
+					if (const auto* root = player ? player->Get3D(true) : nullptr) {
+						const auto& r = root->world.rotate.entry;
+						base = LookMath::Angles{ std::atan2(r[0][1], r[1][1]), -player->data.angle.x };
+					}
+				}
+				return func(a_camera, a_out, a_rotation);
+			}
+			static inline REL::Relocation<decltype(thunk)> func;
+		};
+
+		/**
+		* @brief ThirdPersonState::SetFreeRotationMode (vtable slot 0xD): PlayerCamera::Update asks each update for free rotation only
+		* while the weapon is sheathed, and the game ends it as well while the player moves, turning the player to the camera. While the
+		* yaw unlock drives the camera, the game sees free rotation off, so it has nothing to end, and the turn and the mode are put back
+		* after it. The call always goes on, so another plugin's hook on the slot runs. True Directional Movement keeps the mode on in
+		* its own hook, so then this one isn't installed. Main thread, in PlayerCamera::Update.
+		*/
+		struct FreeRotationMode
+		{
+			static void thunk(RE::ThirdPersonState* a_state, bool a_weaponSheathed)
+			{
+				ThreadSide::ExpectGame("Camera Latency Fix's free rotation");
+				const auto& game = Game();
+				const bool hold = game.yawUnlocked && game.lastApplyTurned && a_state->freeRotationEnabled && a_state->camera &&
+				                  a_state->camera->currentState.get() == a_state;
+				if (!hold)
+					return func(a_state, a_weaponSheathed);
+				const auto turn = a_state->freeRotation;
+				a_state->freeRotationEnabled = false;
+				func(a_state, a_weaponSheathed);
+				a_state->freeRotation = turn;
+				a_state->freeRotationEnabled = true;
+			}
+			static inline REL::Relocation<decltype(thunk)> func;
+		};
 
 		void Capture(Snapshot::Builder& a_builder)
 		{
@@ -553,12 +633,14 @@ namespace CameraLatency::LateLook
 				block.freeRotation = target.Free();
 				block.yawUnlocked = block.thirdPerson && YawUnlocked();
 				block.consumed = game.applied;
-				auto gains = ReadGains();
-				gains.mounted = block.mounted;
-				Gains(gains, block.yawPerCount, block.pitchPerCount);
+				Gains(ReadGains(target), block.yawPerCount, block.pitchPerCount);
 				TargetAngles(target, block.yaw, block.elevation);
 				block.cameraYaw = Util::CameraAngles::Heading(view.rotation.entry);
 				block.cameraElevation = Util::CameraAngles::Elevation(view.rotation.entry);
+				// Without the base (another mod builds the camera) the camera's own angles stand for it: all of it counts as lag.
+				const auto base = game.cameraBase.value_or(LookMath::Angles{ block.cameraYaw, block.cameraElevation });
+				block.baseYaw = base.yaw;
+				block.baseElevation = base.elevation;
 				if (const auto* anchor = target.third ? target.third->thirdPersonCameraObj : nullptr) {
 					const auto p = Snapshot::GameCameraAccess::OrbitPivot(*anchor, target.actor.get());
 					block.pivot = { p.x, p.y, p.z };
@@ -570,46 +652,12 @@ namespace CameraLatency::LateLook
 			a_builder.Set(block);
 		}
 
-		/** @brief Rotation about a unit axis (Rodrigues). */
-		RE::NiMatrix3 AxisRotation(const RE::NiPoint3& a_axis, float a_angle)
-		{
-			const float c = std::cos(a_angle), s = std::sin(a_angle), t = 1.0f - c;
-			const float x = a_axis.x, y = a_axis.y, z = a_axis.z;
-			RE::NiMatrix3 m;
-			m.entry[0][0] = c + t * x * x;
-			m.entry[0][1] = t * x * y - s * z;
-			m.entry[0][2] = t * x * z + s * y;
-			m.entry[1][0] = t * x * y + s * z;
-			m.entry[1][1] = c + t * y * y;
-			m.entry[1][2] = t * y * z - s * x;
-			m.entry[2][0] = t * x * z - s * y;
-			m.entry[2][1] = t * y * z + s * x;
-			m.entry[2][2] = c + t * z * z;
-			return m;
-		}
-
-		/** @brief The turn Turn applies to a_rotation: elevation about its right axis, then heading about world up. Identity without a right axis. */
+		/** @brief The turn Turn applies to a_rotation (LookMath::TurnMatrix). */
 		RE::NiMatrix3 TurnMatrix(const RE::NiMatrix3& a_rotation, float a_yaw, float a_elevation)
 		{
-			// Elevation about the camera's right axis (its local Z, the view's x), then heading about world up.
-			const auto& r = a_rotation.entry;
-			RE::NiPoint3 right{ r[0][2], r[1][2], r[2][2] };
-			const float length = std::sqrt(right.x * right.x + right.y * right.y + right.z * right.z);
-			if (length < 1e-6f)
-				return RE::NiMatrix3{};
-			right = { right.x / length, right.y / length, right.z / length };
-			RE::NiMatrix3 heading;
-			const float c = std::cos(a_yaw), s = std::sin(a_yaw);
-			heading.entry[0][0] = c;
-			heading.entry[0][1] = s;
-			heading.entry[0][2] = 0.0f;
-			heading.entry[1][0] = -s;
-			heading.entry[1][1] = c;
-			heading.entry[1][2] = 0.0f;
-			heading.entry[2][0] = 0.0f;
-			heading.entry[2][1] = 0.0f;
-			heading.entry[2][2] = 1.0f;
-			return heading * AxisRotation(right, a_elevation);
+			RE::NiMatrix3 turn;
+			LookMath::TurnMatrix(a_rotation.entry, a_yaw, a_elevation, turn.entry);
+			return turn;
 		}
 
 		/** @brief Keeps a new snapshot's block for the report and records its row. Render owner. */
@@ -659,6 +707,12 @@ namespace CameraLatency::LateLook
 			gains.horseMult = refs.horseMult->GetFloat();
 		if (refs.invertY)
 			gains.invertY = refs.invertY->GetBool();
+		if (refs.lookingSpeed)
+			gains.lookingSpeed = refs.lookingSpeed->GetFloat();
+		if (refs.defaultFov)
+			gains.defaultFov = refs.defaultFov->GetFloat();
+		if (refs.freeRotationSpeed)
+			gains.freeRotationSpeed = refs.freeRotationSpeed->GetFloat();
 		if (auto* camera = RE::PlayerCamera::GetSingleton())
 			gains.fov = camera->GetRuntimeData2().worldFOV;
 		const auto* player = RE::PlayerCharacter::GetSingleton();
@@ -669,9 +723,24 @@ namespace CameraLatency::LateLook
 	void Install()
 	{
 		g_trueDirectionalMovement.store(GetModuleHandleW(L"TrueDirectionalMovement.dll") != nullptr, std::memory_order_release);
+		stl::detour_thunk<CameraShake>(REL::RelocationID(49896, 50829));
+		if (!TrueDirectionalMovementLoaded())
+			stl::write_vfunc<0xD, FreeRotationMode>(RE::VTABLE_ThirdPersonState[0]);
 		Snapshot::RegisterCapture(&Capture);
 		logger::info("[CameraLatencyFix] late look: the look capture is registered{}",
 			TrueDirectionalMovementLoaded() ? "; True Directional Movement is loaded: third person's yaw is unlocked" : "");
+	}
+
+	std::vector<LookHooks::OwnHook> OwnHooks()
+	{
+		std::vector<LookHooks::OwnHook> hooks;
+		if (CameraShake::func.address())
+			hooks.push_back({ "PlayerCamera::ApplyCameraShake (entry)", REL::RelocationID(49896, 50829).address(), false, CameraShake::func.address(), 0 });
+		if (FreeRotationMode::func.address()) {
+			const auto vtable = REL::Relocation<std::uintptr_t>{ RE::VTABLE_ThirdPersonState[0] }.address();
+			hooks.push_back({ "ThirdPersonState::SetFreeRotationMode (vtable slot 0xD)", vtable + 0xD * sizeof(std::uintptr_t), true, FreeRotationMode::func.address(), 0 });
+		}
+		return hooks;
 	}
 
 	bool TrueDirectionalMovementLoaded()
@@ -695,6 +764,7 @@ namespace CameraLatency::LateLook
 		row.counts = { now.x - game.applied.x, now.y - game.applied.y };
 		game.applied = now;
 		game.lastApplyTurned = false;
+		game.cameraBase.reset();
 		LookTarget target;
 		row.why = GameReasons(target);
 		row.cameraState = target.cameraState;
@@ -716,12 +786,11 @@ namespace CameraLatency::LateLook
 		const bool mounted = target.Mounted();
 		// The horse camera keeps its own yaw offset (HandleLookInput below), so the unlock has nothing to free there.
 		if (third && !mounted && YawUnlocked()) {
-			third->freeRotationEnabled = true;
+			third->freeRotationEnabled = true;  // kept on by FreeRotationMode
 			// True Directional Movement keeps it on by itself, so then it is not CS's to turn off.
 			game.yawUnlocked = !TrueDirectionalMovementLoaded();
 		}
-		auto gains = ReadGains();
-		gains.mounted = mounted;
+		const auto gains = ReadGains(target);
 		{
 			auto& diagnostics = GameDiagnostics();
 			std::scoped_lock lock(diagnostics.mutex);
@@ -910,17 +979,16 @@ namespace CameraLatency::LateLook
 		// applies them. Counts read since never reach the camera.
 		const auto totals = row.menuOwns ? InputTap::Consumed() : InputTap::Read();
 		row.totals = totals;
-		// The snapshot camera can stand behind CS's angles (first person follows the 3D root an update late, third person chases the
-		// heading): the drawn camera goes to CS's angles, then on by the counts read since the capture.
-		row.lagYaw = Wrap(block->yaw - block->cameraYaw);
-		row.lagElevation = block->elevation - block->cameraElevation;
-		const float yaw = row.lagYaw + static_cast<float>(totals.x - block->consumed.x) * block->yawPerCount;
-		const float elevationAsked = row.lagElevation + static_cast<float>(totals.y - block->consumed.y) * block->pitchPerCount;
-		const float viewElevation = Util::CameraAngles::Elevation(a_view.rotation.entry);
-		// Within the game's pitch limits, and never further out than the view already stands.
-		const float low = std::min(-kMaxElevation, viewElevation), high = std::max(kMaxElevation, viewElevation);
-		const float elevation = std::clamp(viewElevation + elevationAsked, low, high) - viewElevation;
-		row.pitchAtLimit = std::abs(elevation) < std::abs(elevationAsked) - 1e-6f;
+		// The snapshot camera can be built from angles behind CS's (first person follows the 3D root an update late, third person
+		// chases the heading): the drawn camera turns by that lag, then on by the counts read since the capture.
+		const LookMath::Angles input{ static_cast<float>(totals.x - block->consumed.x) * block->yawPerCount,
+			static_cast<float>(totals.y - block->consumed.y) * block->pitchPerCount };
+		const float placed = Util::CameraAngles::Elevation(a_view.rotation.entry) - block->cameraElevation;
+		const auto look = LookMath::TurnOf({ block->yaw, block->elevation }, { block->baseYaw, block->baseElevation }, input, placed, kMaxElevation);
+		row.lagYaw = look.lag.yaw;
+		row.lagElevation = look.lag.elevation;
+		const float yaw = look.total.yaw, elevation = look.total.elevation;
+		row.pitchAtLimit = look.atLimit;
 		row.yaw = yaw;
 		row.elevation = elevation;
 		{
@@ -1045,12 +1113,12 @@ namespace CameraLatency::LateLook
 				deg(a.elevationAsked), deg(a.yaw), deg(a.elevation), deg(a.yawAfter), deg(a.elevationAfter));
 		out.updates =
 			"ms,snapshot,history_break,lock,why,camera_state,follows,third,free,unlocked,mounted,orbit,consumed_x,consumed_y,yaw_deg,pitch_deg,"
-			"camera_yaw_deg,camera_pitch_deg,yaw_per_count,pitch_per_count,game_turn_run,game_turn_step_yaw_deg,game_turn_step_pitch_deg\n";
+			"camera_yaw_deg,camera_pitch_deg,base_yaw_deg,base_pitch_deg,yaw_per_count,pitch_per_count,game_turn_run,game_turn_step_yaw_deg,game_turn_step_pitch_deg\n";
 		for (const auto& u : updates) {
 			const auto& b = u.block;
-			out.updates += fmt::format("{:.3f},{},{:d},{},{},{},{:d},{:d},{:d},{:d},{:d},{:d},{:.2f},{:.2f},{:.4f},{:.4f},{:.4f},{:.4f},{:.8f},{:.8f},{},{:.4f},{:.4f}\n",
+			out.updates += fmt::format("{:.3f},{},{:d},{},{},{},{:d},{:d},{:d},{:d},{:d},{:d},{:.2f},{:.2f},{:.4f},{:.4f},{:.4f},{:.4f},{:.4f},{:.4f},{:.8f},{:.8f},{},{:.4f},{:.4f}\n",
 				u.ms, u.snapshot, u.historyBreak, LockName(b.lock), WhyNames(b.lockWhy), CameraStateName(b.cameraState), b.follows, b.thirdPerson, b.freeRotation,
-				b.yawUnlocked, b.mounted, b.orbit, b.consumed.x, b.consumed.y, deg(b.yaw), deg(b.elevation), deg(b.cameraYaw), deg(b.cameraElevation),
+				b.yawUnlocked, b.mounted, b.orbit, b.consumed.x, b.consumed.y, deg(b.yaw), deg(b.elevation), deg(b.cameraYaw), deg(b.cameraElevation), deg(b.baseYaw), deg(b.baseElevation),
 				b.yawPerCount, b.pitchPerCount, b.gameTurnRun, deg(b.gameTurnStep[0]), deg(b.gameTurnStep[1]));
 		}
 		return out;
@@ -1111,8 +1179,8 @@ namespace CameraLatency::LateLook
 				Gains(g, yawPerCount, pitchPerCount);
 				line(fmt::format(
 					"fMouseHeadingSensitivity {:.5f}, fMouseHeadingXScale {:.5f}, fMouseHeadingYScale {:.5f}, fHorseHeadingMovementMult {:.3f}, "
-					"bInvertYValues {}, world FOV {:.1f}, mounted {}: yaw {:.8f}, pitch {:.8f} rad a count",
-					g.sensitivity, g.xScale, g.yScale, g.horseMult, g.invertY, g.fov, g.mounted, yawPerCount, pitchPerCount));
+					"bInvertYValues {}, fLookingSpeed {:.3f}, world FOV {:.1f} of {:.1f}, turning speed {:.3f} rad/s, mounted {}: yaw {:.8f}, pitch {:.8f} rad a count",
+					g.sensitivity, g.xScale, g.yScale, g.horseMult, g.invertY, g.lookingSpeed, g.fov, g.defaultFov, g.headingSpeed, g.mounted, yawPerCount, pitchPerCount));
 			}
 		}
 
@@ -1128,9 +1196,9 @@ namespace CameraLatency::LateLook
 					render.seenId, LockName(b.lock), WhyNames(b.lockWhy), CameraStateName(b.cameraState), b.follows, b.thirdPerson, b.freeRotation, b.yawUnlocked,
 					b.mounted, b.orbit));
 				line(fmt::format(
-					"applied through ({:.1f}, {:.1f}); CS's angles yaw {:.3f} deg, elevation {:.3f} deg; snapshot camera yaw {:.3f} deg, elevation {:.3f} deg; "
+					"applied through ({:.1f}, {:.1f}); CS's angles yaw {:.3f} deg, elevation {:.3f} deg; snapshot camera yaw {:.3f} deg, elevation {:.3f} deg, built from yaw {:.3f} deg, elevation {:.3f} deg; "
 					"yaw {:.8f}, pitch {:.8f} rad a count; game turn run {}, step ({:.4f}, {:.4f}) deg",
-					b.consumed.x, b.consumed.y, b.yaw * kDegrees, b.elevation * kDegrees, b.cameraYaw * kDegrees, b.cameraElevation * kDegrees, b.yawPerCount,
+					b.consumed.x, b.consumed.y, b.yaw * kDegrees, b.elevation * kDegrees, b.cameraYaw * kDegrees, b.cameraElevation * kDegrees, b.baseYaw * kDegrees, b.baseElevation * kDegrees, b.yawPerCount,
 					b.pitchPerCount, b.gameTurnRun, b.gameTurnStep[0] * kDegrees, b.gameTurnStep[1] * kDegrees));
 			}
 		}
