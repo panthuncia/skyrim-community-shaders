@@ -5140,7 +5140,7 @@
     "menu.settings.desc_header_effects": "Значки и расположение заголовка, строка состояния и затухание меню.",
     "menu.settings.desc_keybindings": "Клавиши, которые открывают меню и редакторы, переключают оверлеи, делают скриншоты и управляют отладкой.",
     "menu.settings.desc_language": "Язык меню Community Shaders.",
-    "menu.settings.desc_shaders_cache": "Как хранится скомпилированный кэш и сколько потоков его собирают.",
+    "menu.settings.desc_shaders_cache": "Как хранится скомпилированный кэш.",
     "menu.settings.desc_styling": "Анимации, расположение, отступы и скругления, а также подложки карточек, всплывающих уведомлений и панелей.",
     "menu.settings.desc_theme": "Выберите пресет темы или сохраните текущий вид как собственную тему.",
     "menu.settings.description": "Описание",

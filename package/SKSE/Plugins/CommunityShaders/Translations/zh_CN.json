@@ -5138,7 +5138,7 @@
     "menu.settings.desc_header_effects": "标题栏的图标和布局、状态栏，以及菜单淡入淡出。",
     "menu.settings.desc_keybindings": "用于打开菜单和编辑器、切换覆盖层、截图以及调试的按键。",
     "menu.settings.desc_language": "Community Shaders 菜单的语言。",
-    "menu.settings.desc_shaders_cache": "已编译着色器如何缓存，以及使用多少线程进行编译。",
+    "menu.settings.desc_shaders_cache": "已编译着色器如何缓存。",
     "menu.settings.desc_styling": "动画、布局、间距和圆角，以及卡片、提示和面板背后的表面。",
     "menu.settings.desc_theme": "选择一个主题预设，或将当前外观保存为你自己的主题。",
     "menu.settings.description": "描述",

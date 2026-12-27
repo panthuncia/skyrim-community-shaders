@@ -5116,7 +5116,7 @@
     "menu.settings.desc_header_effects": "ヘッダーのアイコンとレイアウト、ステータスバー、メニューのフェードです。",
     "menu.settings.desc_keybindings": "メニューとエディターを開いたり、オーバーレイを切り替えたり、スクリーンショットを撮ったり、デバッグを操作したりするキーです。",
     "menu.settings.desc_language": "Community Shaders のメニューの言語です。",
-    "menu.settings.desc_shaders_cache": "コンパイル済みのシェーダーをどのようにキャッシュするか、何個のスレッドでコンパイルするかです。",
+    "menu.settings.desc_shaders_cache": "コンパイル済みのシェーダーをどのようにキャッシュするかです。",
     "menu.settings.desc_styling": "アニメーション、レイアウト、間隔と角の丸み、カード、トースト、パネルの背後の面です。",
     "menu.settings.desc_theme": "テーマのプリセットを選ぶか、現在の見た目を自分のテーマとして保存します。",
     "menu.settings.description": "説明",

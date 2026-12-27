@@ -5117,7 +5117,7 @@
     "menu.settings.desc_header_effects": "Rubrikens ikoner och layout, statusfältet samt menytoning.",
     "menu.settings.desc_keybindings": "Tangenter som öppnar menyn och redigerare, växlar överlagringar, tar skärmbilder och styr felsökning.",
     "menu.settings.desc_language": "Språket i Community Shaders-menyn.",
-    "menu.settings.desc_shaders_cache": "Hur kompilerade shaders cachelagras och hur många trådar som kompilerar dem.",
+    "menu.settings.desc_shaders_cache": "Hur kompilerade shaders cachelagras.",
     "menu.settings.desc_styling": "Animeringar, layout, mellanrum och avrundning samt ytorna bakom kort, meddelanderutor och paneler.",
     "menu.settings.desc_theme": "Välj en temaförinställning eller spara det aktuella utseendet som ditt eget tema.",
     "menu.settings.description": "Beskrivning",

@@ -5118,7 +5118,7 @@
     "menu.settings.desc_header_effects": "Los iconos y la disposición del encabezado, la barra de estado y el fundido del menú.",
     "menu.settings.desc_keybindings": "Las teclas que abren el menú y los editores, muestran u ocultan superposiciones, hacen capturas y controlan la depuración.",
     "menu.settings.desc_language": "El idioma del menú de Community Shaders.",
-    "menu.settings.desc_shaders_cache": "Cómo se guardan en caché los shaders compilados y cuántos hilos los compilan.",
+    "menu.settings.desc_shaders_cache": "Cómo se guardan en caché los shaders compilados.",
     "menu.settings.desc_styling": "Animaciones, disposición, espaciado y redondeo, y las superficies de tarjetas, notificaciones y paneles.",
     "menu.settings.desc_theme": "Elija un preset de tema, o guarde el aspecto actual como su propio tema.",
     "menu.settings.description": "Descripción",

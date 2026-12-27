@@ -5118,7 +5118,7 @@
     "menu.settings.desc_header_effects": "De pictogrammen en de indeling van de kop, de statusbalk en het menuverval.",
     "menu.settings.desc_keybindings": "Toetsen die het menu en de editors openen, overlays wisselen, schermafbeeldingen maken en foutopsporing aansturen.",
     "menu.settings.desc_language": "De taal van het menu van Community Shaders.",
-    "menu.settings.desc_shaders_cache": "Hoe gecompileerde shaders worden gecachet en hoeveel threads ze compileren.",
+    "menu.settings.desc_shaders_cache": "Hoe gecompileerde shaders worden gecachet.",
     "menu.settings.desc_styling": "Animaties, indeling, afstanden en afronding, en de vlakken achter kaarten, meldingen en panelen.",
     "menu.settings.desc_theme": "Kies een themapreset, of sla de huidige look op als je eigen thema.",
     "menu.settings.description": "Beschrijving",

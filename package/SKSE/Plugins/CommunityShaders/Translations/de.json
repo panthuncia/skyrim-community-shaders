@@ -5118,7 +5118,7 @@
     "menu.settings.desc_header_effects": "Symbole und Anordnung der Kopfzeile, die Statusleiste sowie die Menüausblendung.",
     "menu.settings.desc_keybindings": "Tasten, die das Menü und Editoren öffnen, Overlays umschalten, Screenshots aufnehmen und das Debugging steuern.",
     "menu.settings.desc_language": "Die Sprache des Community-Shaders-Menüs.",
-    "menu.settings.desc_shaders_cache": "Wie kompilierte Shader zwischengespeichert werden und wie viele Threads sie kompilieren.",
+    "menu.settings.desc_shaders_cache": "Wie kompilierte Shader zwischengespeichert werden.",
     "menu.settings.desc_styling": "Animationen, Anordnung, Abstände und Abrundungen sowie die Flächen hinter Karten, Hinweisen und Panels.",
     "menu.settings.desc_theme": "Wähle ein Theme-Preset oder speichere das aktuelle Aussehen als eigenes Theme.",
     "menu.settings.description": "Beschreibung",
