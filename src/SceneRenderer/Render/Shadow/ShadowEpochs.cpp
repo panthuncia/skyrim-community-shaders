@@ -219,7 +219,6 @@ namespace SceneRenderer
 				Extensions::RunCommitHooks({ Api::CommitKind::Shadow, adopted, Scene::FrameView::Get().GetTables(), Scene::FrameView::Get().SceneStep(), scene, uploads, nullptr,
 					a_frameOwners, &a_commit.pending });
 				shadowStats.records = static_cast<std::uint32_t>(payload.materialRows.Count());
-				shadowStats.skippedTexture = payload.skippedTexture;
 				shadowStats.skippedPipeline = payload.skippedPipeline;
 				std::size_t casterInputs = 0;
 				for (std::uint32_t m = 0; m < kShadowModeCount; ++m)
@@ -552,8 +551,8 @@ namespace SceneRenderer
 						views += fmt::format("{}view {} mode {:#x} target {} slice {} at ({} {}) {}x{} {} inputs (capacity {})", views.empty() ? "" : "; ", p.viewId,
 							p.renderMode, view.target, view.slice, view.x, view.y, view.width, view.height, payload.ModeInputs(view.modeIndex), view.capacity);
 					}
-					logger::info("[DCLF] shadow epoch: {} views ({} without a pipeline, {} without a texture), {} material rows ({} in the payload): {}",
-						target.views.size(), shadowStats.skippedPipeline, shadowStats.skippedTexture, shadowStats.records, a_commit.parts[PayloadPart::ShadowRows].units, views);
+					logger::info("[DCLF] shadow epoch: {} views ({} without a pipeline), {} material rows ({} in the payload): {}",
+						target.views.size(), shadowStats.skippedPipeline, shadowStats.records, a_commit.parts[PayloadPart::ShadowRows].units, views);
 				}
 			}
 		}

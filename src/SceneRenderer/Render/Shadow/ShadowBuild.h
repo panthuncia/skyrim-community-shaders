@@ -176,10 +176,6 @@ namespace SceneRenderer::Draws
 		std::uint64_t builds = 0, entriesWritten = 0, rowsWritten = 0, resyncs = 0;
 	};
 
-	/** @brief The payload built from the tables alone, with nothing kept. The reference the parity check compares the kept build with. */
-	void BuildShadowPayload(const ShadowInputs& a_in, const SceneTables& a_tables, const Lookups& a_lookups, ShadowPayload& a_out,
-		std::shared_ptr<const StreamViews> a_streams);
-
 	/** @brief What the shared half of the shadow build passes to the region half. The vectors are reused across builds. */
 	struct ShadowBuildSplit
 	{

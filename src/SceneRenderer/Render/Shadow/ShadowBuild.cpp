@@ -5,8 +5,6 @@
 #include "SceneRenderer/Extensions/MaterialWrites.h"
 #include "SceneRenderer/Extensions/ObjectContributors.h"
 #include "SceneRenderer/Gpu/WriterPublish.h"
-#include "SceneRenderer/Observe/DrawEvents.h"
-#include "SceneRenderer/Render/Dropped.h"
 #include "SceneRenderer/Render/Internal.h"
 #include "Snapshot/EngineReads.h"
 #include "Utils/Zones.h"
@@ -611,8 +609,6 @@ namespace SceneRenderer::Draws
 		{
 			a_out.Reset();
 			a_out.inputs = a_in;
-			for (std::uint32_t m = 0; m < kShadowModeCount; ++m)
-				a_out.modeBits[m] = ModeViewBits(m);
 			if (a_lookups.sharedBindingBlock)
 				a_out.bindingOwners.push_back(a_lookups.sharedBindingBlock);
 
@@ -638,135 +634,6 @@ namespace SceneRenderer::Draws
 			plain.diffuse = nullIndex;
 			return plain;
 		}
-
-		/**
-		 * @brief Non-kept path. Builds the material rows and returns each caster's and Skylighting occluder's row, or ~0u when it cannot draw.
-		 */
-		std::vector<std::uint32_t> BuildMaterialRows(const ShadowInputs& a_in, const SceneTables& a_tables, const Lookups& a_lookups, ShadowPayload& a_out,
-			const ShadowMaterialRow& a_plain)
-		{
-			std::vector<ShadowMaterialRow> rows;
-			rows.push_back(a_plain);
-			std::vector<std::uint32_t> objectRecord(a_tables.objects.size(), ~0u);
-			ankerl::unordered_dense::map<const RE::BSShaderMaterial*, std::uint32_t> recordByMaterial;
-			const bool haveShadowMaterials = a_tables.shadowMaterial.size() == a_tables.objects.size();
-			for (std::size_t o = 0; o < a_tables.objects.size(); ++o) {
-				const auto& object = a_tables.objects[o];
-				const std::uint32_t occlusion = OcclusionTechniques(a_tables, a_in.modeUsed, o);
-				if ((object.flags & kObjectNoShadow) && !occlusion)
-					continue;
-				if (!(((object.flags & kObjectNoShadow) ? 0u : a_tables.shadowTechnique[o]) & 0x80) && !(occlusion & 0x80)) {
-					objectRecord[o] = 0;
-					continue;
-				}
-				// Alpha-tested: one record per material.
-				const auto* material = haveShadowMaterials ? a_tables.shadowMaterial[o] : nullptr;
-				if (!material) {
-					++a_out.skippedTexture;
-					continue;
-				}
-				if (auto it = recordByMaterial.find(material); it != recordByMaterial.end()) {
-					objectRecord[o] = it->second;
-					continue;
-				}
-				auto* srv = a_tables.shadowDiffuse[o];
-				const auto textureIt = srv ? a_lookups.shadowTextures.find(srv) : a_lookups.shadowTextures.end();
-				if (textureIt == a_lookups.shadowTextures.end()) {
-					++a_out.skippedTexture;
-					continue;
-				}
-				if (textureIt->second == Lookups::kNone) {
-					++a_out.skippedTexture;
-					continue;
-				}
-				ShadowMaterialRow row;
-				if (!WriterPublish::TexcoordsAt(material, a_in.textureBuffer, a_in.textureFlips, row.texcoord)) {
-					++a_out.skippedTexture;
-					continue;
-				}
-				row.diffuse = textureIt->second;
-				if (const auto owner = a_lookups.shadowTextureOwners.find(srv); owner != a_lookups.shadowTextureOwners.end())
-					a_out.bindingOwners.push_back(owner->second);
-				const auto index = static_cast<std::uint32_t>(rows.size());
-				rows.push_back(row);
-				recordByMaterial.emplace(material, index);
-				objectRecord[o] = index;
-			}
-			a_out.materialRows = { std::make_shared<const std::vector<ShadowMaterialRow>>(std::move(rows)), {} };
-			return objectRecord;
-		}
-
-		/** @brief Non-kept path. Finds the modes that draw each object, then writes one input per object. */
-		void BuildModeInputs(const ShadowInputs& a_in, const SceneTables& a_tables, const Lookups& a_lookups, const std::vector<std::uint32_t>& a_records, ShadowPayload& a_out)
-		{
-			std::vector<std::uint8_t> heldModes(a_tables.objects.size(), 0);
-			std::vector<std::uint32_t> streams(a_tables.objects.size(), ~0u);
-			for (std::uint32_t m = 0; m < kShadowModeCount; ++m) {
-				if (!a_in.modeUsed[m])
-					continue;
-				const bool occlusionMode = IsOcclusionMode(m);
-				for (std::size_t o = 0; o < a_tables.objects.size(); ++o) {
-					const auto& object = a_tables.objects[o];
-					if (occlusionMode ? !ModeTechnique(a_tables, m, o) : (object.flags & kObjectNoShadow) != 0)
-						continue;
-					// A set member skipped below is a defect and is counted.
-					const bool member = SetCaster(a_tables, static_cast<std::uint32_t>(o), m);
-					if (!member)
-						continue;
-					struct MemberSkip
-					{
-						bool armed;
-						std::uint32_t& count;
-						~MemberSkip() { count += armed ? 1 : 0; }
-					} memberSkip{ member, a_out.setWaiting };
-					if (a_records[o] == ~0u || !ObjectFits(a_tables, static_cast<std::uint32_t>(o), a_in.addresses.fit)) {
-						continue;
-					}
-					const auto& classStates = a_in.modeRasterStates[m].casters;
-					// No view of the mode draws casters.
-					if (classStates.empty())
-						memberSkip.armed = false;
-					const std::uint32_t technique = ModeTechnique(a_tables, m, o);
-					const ShadowPipelineKey key{ BaseTechnique(a_tables, m, o), (object.flags & kObjectTwoSided) ? kRasterTwoSided : 0u,
-						VertexLayoutOf(a_tables.geometries[object.geometryIndex].vertexDesc) };
-					const auto slotIt = a_lookups.shadowSlots.find(key);
-					if (slotIt == a_lookups.shadowSlots.end()) {
-						++a_out.deferredPipelines;
-						++a_out.skippedPipeline;
-						continue;
-					}
-					// Every view of the mode must be able to draw it, or none does.
-					bool deferred = false, missing = false;
-					for (const std::uint32_t state : classStates) {
-						if (a_lookups.ShadowMapPipeline(m, state, slotIt->second) == Lookups::kNone) {
-							// shadowPipelines tells "not resolved yet" apart from "resolved to nothing".
-							const auto pipelineIt = a_lookups.shadowPipelines.find({ technique, key.rasterFlags, key.vertexLayout, state });
-							(pipelineIt == a_lookups.shadowPipelines.end() ? deferred : missing) = true;
-						}
-					}
-					if (deferred || missing || classStates.empty()) {
-						if (missing)
-							NoteDropped("shadows", "no shadow pipeline exists for its technique, layout and state",
-								fmt::format("technique {:X}, layout {:X}", technique, key.vertexLayout));
-						a_out.deferredPipelines += deferred ? 1 : 0;
-						++a_out.skippedPipeline;
-						continue;
-					}
-					// Faces and second-stream casters need this walk's positions.
-					const std::uint32_t streamIndex = StreamGeometry(a_tables, o, a_in.addresses.streamBuffer);
-					if (streamIndex == ~0u && (IsStreamObject(a_tables, o) || PositionInSecondStream(key.vertexLayout))) {
-						continue;
-					}
-					// No plane test here. BuildDraws tests the sun entry sphere on the GPU.
-					heldModes[o] |= static_cast<std::uint8_t>(1u << m);
-					streams[o] = streamIndex;
-					memberSkip.armed = false;
-				}
-			}
-			for (std::uint32_t o = 0; o < heldModes.size(); ++o)
-				if (heldModes[o])
-					a_out.inputList.push_back(ShadowEntry(a_tables, a_lookups, o, a_records[o], heldModes[o], streams[o]));
-		}
 	}
 
 	void BuildShadowPayloadShared(const ShadowInputs& a_in, const SceneTables& a_tables, const Lookups& a_lookups, ShadowPayload& a_out,
@@ -783,14 +650,5 @@ namespace SceneRenderer::Draws
 		DCLF_ZONE("CS.DCLF.BuildShadowPayload.Region");
 		a_split.pending = false;
 		BuildKeptShadowRegion(a_in, a_tables, a_lookups, a_out, a_kept, a_scene, a_split);
-		DCLF::Diagnostics::Notify(DCLF::Diagnostics::ShadowBuilt{ a_in, a_tables, a_lookups, a_out, a_kept });
-	}
-
-	void BuildShadowPayload(const ShadowInputs& a_in, const SceneTables& a_tables, const Lookups& a_lookups, ShadowPayload& a_out,
-		std::shared_ptr<const StreamViews> a_streams)
-	{
-		DCLF_ZONE("CS.DCLF.BuildShadowPayload");
-		const ShadowMaterialRow plain = WriteShared(a_in, a_tables, a_lookups, a_out, a_streams);
-		BuildModeInputs(a_in, a_tables, a_lookups, BuildMaterialRows(a_in, a_tables, a_lookups, a_out, plain), a_out);
 	}
 }

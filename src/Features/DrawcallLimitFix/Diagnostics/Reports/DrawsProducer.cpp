@@ -245,19 +245,10 @@ namespace SceneRenderer
 			const std::size_t entries = static_cast<std::size_t>(std::count_if(k.heldModes.begin(), k.heldModes.end(), [](std::uint8_t a_modes) { return a_modes != 0; }));
 			text += fmt::format(
 				"[DCLF] persistent shadow state: {} builds, {:.1f} entries and {:.1f} material rows written a build, {} entries "
-				"and {} material rows held, {} resyncs; parity {} inputs checked, {} differ{}\n",
+				"and {} material rows held, {} resyncs\n",
 				k.builds, static_cast<double>(k.entriesWritten) / k.builds, static_cast<double>(k.rowsWritten) / k.builds,
-				entries, k.rows.Size(), k.resyncs, kept.shadow.checks, kept.shadow.mismatches, kept.shadow.Verdict(true));
-			if (!kept.shadowMissingBy.empty()) {
-				std::string why;
-				for (const auto& [reason, count] : kept.shadowMissingBy)
-					why += fmt::format("{}{} {} (first {})", why.empty() ? "" : ", ", reason, count, kept.shadowMissingFirst[reason]);
-				text += fmt::format("[DCLF] persistent shadow state: inputs of the per-frame build only, by why: {}\n", why);
-				kept.shadowMissingBy.clear();
-				kept.shadowMissingFirst.clear();
-			}
+				entries, k.rows.Size(), k.resyncs);
 			k.builds = k.entriesWritten = k.rowsWritten = k.resyncs = 0;
-			kept.shadow.Reset();
 		}
 		if (auto* store = &extrasStore; store->updates || kept.extras.checks) {
 			// Each extras version against its own mirror.
