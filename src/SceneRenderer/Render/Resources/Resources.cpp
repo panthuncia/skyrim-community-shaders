@@ -19,7 +19,6 @@
 
 #include "SceneRenderer/Gpu/BuildExecutor.h"
 #include "SceneRenderer/Gpu/FrameValues.h"
-#include "SceneRenderer/Gpu/Pipelines/FoliageVisibility.h"
 #include "SceneRenderer/Gpu/PooledBackings.h"
 #include "SceneRenderer/Gpu/SetupPrograms.h"
 #include "SceneRenderer/Render/Dropped.h"
@@ -45,10 +44,7 @@ namespace SceneRenderer::Draws
 		}
 		ComputeProgram::Desc BuildDrawsDesc(const wchar_t* a_entry = L"main")
 		{
-			auto defines = SequenceDefines();
-			if (FoliageVisibility::Checked())
-				defines.push_back({ L"DCLF_FOLIAGE_CHECK", L"1" });
-			return { .source = kBuildDrawsShader, .entry = a_entry, .constantWords = kBuildDrawsConstantWords, .defines = std::move(defines) };
+			return { .source = kBuildDrawsShader, .entry = a_entry, .constantWords = kBuildDrawsConstantWords, .defines = SequenceDefines() };
 		}
 		// The main and view setups share this one.
 		const SetupPrograms::Compute kBuildDraws{ "DCLF BuildDraws", [] { return BuildDrawsDesc(); } };

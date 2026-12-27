@@ -88,28 +88,19 @@ namespace SceneRenderer::Draws
 	constexpr std::uint32_t kNoRecord = ~0u;
 	constexpr std::uint32_t kNoSkip = ~0u;
 	// BuildDrawsCS counter words. [0] is drawn, [1] culled, [2] tested. The rest are named below.
-	constexpr std::uint32_t kCountWords = 91;
+	constexpr std::uint32_t kCountWords = 63;
 	// Casters a shadow view dropped because it ran out of caster rows.
 	constexpr std::uint32_t kCountCasterRowsLostWord = 52;
 	// The foliage visibility path's counters (FoliageVisibility.hlsli): numbers and pose groups asked for, objects drawn as before for want of
-	// room, pixels listed, IDs that name no draw or vertex, IDs of draws not lit, and the ID check's pixels, those outside their triangle
-	// and those whose triangle is nearer than the depth buffer.
+	// room, pixels listed, IDs that name no draw or vertex, and IDs of draws not lit.
 	constexpr std::uint32_t kCountFoliageNumbersWord = 53;
 	constexpr std::uint32_t kCountFoliagePoseGroupsWord = 54;
 	constexpr std::uint32_t kCountFoliageRasterWord = 55;
 	constexpr std::uint32_t kCountFoliagePixelsWord = 56;
 	constexpr std::uint32_t kCountFoliageBadIdsWord = 57;
 	constexpr std::uint32_t kCountFoliageUnlitWord = 58;
-	constexpr std::uint32_t kCountFoliageCheckedWord = 59;
-	constexpr std::uint32_t kCountFoliageOutsideWord = 60;
-	constexpr std::uint32_t kCountFoliageMissedWord = 61;
-	// The check's pixels that something drawn later owns, and by main target how the others differ from the raster draws.
-	constexpr std::uint32_t kCountFoliageHiddenWord = 62;
-	constexpr std::uint32_t kCountFoliageDiffersWord = 63;
-	constexpr std::uint32_t kCountFoliageDifferenceWord = 71;
-	constexpr std::uint32_t kCountFoliageLargestWord = 79;
 	// One of the IDs that name nothing: its two words, then the draws numbered and the vertices of the draw it names.
-	constexpr std::uint32_t kCountFoliageBadIdWord = 87;
+	constexpr std::uint32_t kCountFoliageBadIdWord = 59;
 	/** @brief Zeros uploaded to reset the counters. */
 	inline constexpr std::uint32_t kZeroCounts[kCountWords] = {};
 	// Sun test counters. Inputs tested, and those that missed every cascade.

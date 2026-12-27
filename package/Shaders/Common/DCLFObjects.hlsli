@@ -86,7 +86,6 @@ cbuffer DCLFPushData : register(b190)
 	uint FoliageIdsIndex : packoffset(c1.w);
 	uint4 FoliageTargetIndices[2] : packoffset(c2);
 	float2 FoliageDepthRange : packoffset(c4.x);
-	uint FoliageCountsIndex : packoffset(c4.z);  // DCLF_FOLIAGE_CHECK: the main view's draw counts
 	uint FoliageDepthIndex : packoffset(c5.z);
 	uint FoliageViewport : packoffset(c5.w);  // the width, and the height from bit 16
 };

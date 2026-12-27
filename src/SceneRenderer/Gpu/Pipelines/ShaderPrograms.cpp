@@ -533,8 +533,6 @@ namespace SceneRenderer
 			case FoliageStage::Light:
 				request.defines.push_back({ L"DCLF_FOLIAGE", L"1" });
 				request.defines.push_back({ DxilStages::kFoliageLightDefine, L"1" });
-				if (FoliageVisibility::Checked())
-					request.defines.push_back({ L"DCLF_FOLIAGE_CHECK", L"1" });
 				break;
 			}
 			// A colour stage of a pipeline that writes depth and may drop fragments keeps the late depth test (ShaderStageSpec::lateDepth).

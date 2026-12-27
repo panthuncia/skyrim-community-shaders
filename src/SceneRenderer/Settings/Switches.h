@@ -39,7 +39,6 @@ namespace SceneRenderer
 		TableStart,
 		ReleaseGuard,
 		LifetimeCheck,
-		FoliageCheck,
 
 		Count
 	};

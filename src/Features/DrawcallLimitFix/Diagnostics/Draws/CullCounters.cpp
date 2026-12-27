@@ -20,7 +20,6 @@
 
 #include <OpenRenderGraph/Host/HostAccess.h>
 #include <Render/RenderGraph/RenderGraphExtension.h>
-#include <bit>
 
 namespace DCLF::Diagnostics
 {
@@ -118,50 +117,6 @@ namespace DCLF::Diagnostics
 
 	namespace
 	{
-		/**
-		 * @brief The foliage check (CS_DCLF_FOLIAGE_CHECK): adds a colour commit's counts to the sums, and logs them every
-		 * kCheckedFrames frames that show trees. Every frame counts, so a scene drawn slowly or for a moment is checked too.
-		 */
-		void NoteFoliageCheck(const std::array<std::uint32_t, Draws::kCountWords>& a_words)
-		{
-			using namespace Draws;
-			constexpr std::uint32_t kCheckedFrames = 30;
-			static std::uint32_t frames = 0;
-			static std::array<std::uint64_t, kCountWords> sums{};
-			static std::array<float, 8> largest{};
-			if (!a_words[kCountFoliageCheckedWord])
-				return;
-			for (std::size_t w = 0; w < sums.size(); ++w)
-				sums[w] += a_words[w];
-			for (std::size_t t = 0; t < largest.size(); ++t)
-				largest[t] = std::max(largest[t], std::bit_cast<float>(a_words[kCountFoliageLargestWord + t]));
-			if (a_words[kCountFoliageCheckedWord] != a_words[kCountFoliagePixelsWord])
-				logger::error("[DCLF] foliage lists: {} pixels counted but {} lit, so some are listed twice and others not at all", a_words[kCountFoliagePixelsWord], a_words[kCountFoliageCheckedWord]);
-			if (++frames < kCheckedFrames)
-				return;
-			const auto checked = sums[kCountFoliageCheckedWord], hidden = sums[kCountFoliageHiddenWord];
-			logger::info("[DCLF] foliage ID check: {} pixels in {} frames, {} outside the triangle they name, {} left out though they show, of {} left out as hidden",
-				checked, frames, sums[kCountFoliageOutsideWord], sums[kCountFoliageMissedWord], hidden);
-			// The motion's in pixels, the others' relative.
-			const double compared = static_cast<double>(std::max<std::uint64_t>(checked - std::min(hidden, checked), 1));
-			// The hardware samples the raster draws' derivatives and the compute's gradients with small differences. More than this, over
-			// enough pixels, is an input that is wrong.
-			constexpr double kMostApart = 0.10, kEnoughPixels = 10000.0;
-			std::string line, apart;
-			for (std::size_t t = 0; t < largest.size(); ++t) {
-				if (compared >= kEnoughPixels && sums[kCountFoliageDiffersWord + t] > kMostApart * compared)
-					apart += fmt::format(" {}", t);
-				line += fmt::format("{}{:.3f}% differ, mean {:.5f}, largest {:.3f}", t ? "; " : "", 100.0 * sums[kCountFoliageDiffersWord + t] / compared,
-					sums[kCountFoliageDifferenceWord + t] / 1024.0 / compared, largest[t]);
-			}
-			logger::info("[DCLF] foliage against raster, by target: {}", line);
-			if (!apart.empty())
-				logger::error("[DCLF] foliage light: more than {:.0f}% of the pixels differ from the raster draws' in target{}", 100.0 * kMostApart, apart);
-			frames = 0;
-			sums = {};
-			largest = {};
-		}
-
 		/** @brief Hands the range's last execution to the cull history, and holds this one's row until the range comes round again. */
 		void NoteHistory(CullCounterState& a_counters, const std::shared_ptr<Draws::CounterReadback>& a_readback, const Draws::BuildDrawsLatch& a_latch)
 		{
@@ -181,8 +136,6 @@ namespace DCLF::Diagnostics
 			if (auto& last = pending[range]) {
 				last->read = a_readback->Read(range, 0, last->stamp, [&](const std::uint32_t* a_words) { std::copy_n(a_words, Draws::kCountWords, last->words.begin()); });
 				CullHistory::NoteCounters(*last);
-				if (last->read)
-					NoteFoliageCheck(last->words);
 			}
 			auto& row = pending[range].emplace();
 			row.renderFrame = globals::state ? globals::state->frameCountAtomic.load(std::memory_order_relaxed) : 0;

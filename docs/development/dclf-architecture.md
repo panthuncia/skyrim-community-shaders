@@ -976,7 +976,6 @@ The main view's alpha-tested trees are lit in compute from IDs too (`Features/Fo
 - `foliage.lists` sorts the pixels by pipeline and material, `foliage.pose` runs the vertex stage for the visible draws, and `foliage.light` runs the pixel
   stage's code.
 - A draw that finds no room in the records or the posed vertices is drawn as an ordinary object.
-- `CS_DCLF_FOLIAGE_CHECK=1` draws both ways and compares.
 - Interiors, other views and trees with projected or PBR materials do not use it.
 
 #### LOD gates: the scene side

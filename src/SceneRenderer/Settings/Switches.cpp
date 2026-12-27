@@ -69,7 +69,6 @@ namespace SceneRenderer
 			{ TableStart, "CS_DCLF_TABLE_START", N },
 			{ ReleaseGuard, "CS_DCLF_RELEASE_GUARD", N },
 			{ LifetimeCheck, "CS_DCLF_LIFETIME_CHECK", N },
-			{ FoliageCheck, "CS_DCLF_FOLIAGE_CHECK", N },
 		};
 		static_assert(std::size(kCore) == static_cast<std::size_t>(Switch::Count));
 		static_assert([] {

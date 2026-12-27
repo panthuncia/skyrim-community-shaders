@@ -74,12 +74,6 @@ namespace SceneRenderer::FoliageVisibility
 
 	bool Supported() { return supported.load(std::memory_order_acquire); }
 
-	bool Checked()
-	{
-		static const bool checked = SwitchEnabled(Switch::FoliageCheck);
-		return checked;
-	}
-
 	bool ProgramHasStages(std::uint32_t a_pixelDescriptor, std::uint32_t a_runtimeVertex)
 	{
 		using Flags = SIE::ShaderCache::LightingShaderFlags;
