@@ -37,7 +37,6 @@ public:
 	{
 		CS::Setting<bool> EnableGrassCollision = true;
 		bool TrackRagdolls = 1;
-		bool EnableBlur = 1;
 		// Grass wind: lean along the shared Wind service direction, and sway harder with storminess (0 = off).
 		bool WindFollowShared = true;
 		float WindStormBoost = 1.0f;
